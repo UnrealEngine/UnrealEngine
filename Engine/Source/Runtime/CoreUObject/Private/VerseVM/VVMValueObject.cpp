@@ -50,7 +50,7 @@ ECompares VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, cons
 
 	// TODO: Optimize for when objects share emergent type
 	VObject& OtherObject = Other->StaticCast<VObject>();
-	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields; It; ++It)
+	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields.CreateConstIterator(); It; ++It)
 	{
 		FOpResult Field = LoadField(Context, *EmergentType, &It->Value);
 		if (!Field.IsReturn())
@@ -87,7 +87,7 @@ uint32 VValueObject::GetTypeHashImpl()
 
 	// Hash nominal type
 	uint32 Result = PointerHash(EmergentType->Type.Get());
-	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields; It; ++It)
+	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields.CreateConstIterator(); It; ++It)
 	{
 		// Hash Field Name
 		Result = ::HashCombineFast(Result, GetTypeHash(It.Key()));
