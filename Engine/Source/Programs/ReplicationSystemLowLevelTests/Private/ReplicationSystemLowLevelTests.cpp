@@ -74,7 +74,7 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogUObjectGlobals, ELogVerbosity::Fatal);
 		LOG_SCOPE_VERBOSITY_OVERRIDE(LogStreaming, ELogVerbosity::Error);
 		InitAll(true, true);
-		AutoRTFM::InitializeForUE();
+		AutoRTFM::InitializeForUE(nullptr);
 	}
 
 	for (const FName ModuleToLoad : {"IrisCore", "ReplicationSystemTestPlugin"})

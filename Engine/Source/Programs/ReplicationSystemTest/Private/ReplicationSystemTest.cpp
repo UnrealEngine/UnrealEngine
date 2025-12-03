@@ -130,7 +130,7 @@ static void PreInit()
 #endif
 	FPlatformMemory::Init();
 	
-	AutoRTFM::InitializeForUE();
+	AutoRTFM::InitializeForUE(nullptr);
 
 	// Initialize trace
 	FString Parameter;
