@@ -13,12 +13,14 @@ class SWidget;
 class UDataflowEditorVertexAttributePaintTool;
 class UDataflowEditorVertexAttributePaintToolProperties;
 
+enum class EDataflowEditorToolValueQueryType : uint8;
+
 namespace UE::Dataflow::Editor
 {
 	class FVertexAttributePaintToolDetailCustomization : public IDetailCustomization
 	{
 	public:
-
+		FVertexAttributePaintToolDetailCustomization();
 		virtual ~FVertexAttributePaintToolDetailCustomization() override;
 
 		static TSharedRef<IDetailCustomization> MakeInstance();
@@ -41,6 +43,8 @@ namespace UE::Dataflow::Editor
 		void AddBrushRadiusRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushValueRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushFalloffRow(IDetailCategoryBuilder& BrushCategory) const;
+		void AddBrushValueAtBrushRow(IDetailCategoryBuilder& BrushCategory) const;
+		void AddBrushValueQueryMethodRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushHitBackFacesRow(IDetailCategoryBuilder& BrushCategory) const;
 		
 
@@ -65,6 +69,10 @@ namespace UE::Dataflow::Editor
 		IDetailLayoutBuilder* CurrentDetailBuilder = nullptr;
 		TWeakObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties;
 		TWeakObjectPtr<UDataflowEditorVertexAttributePaintTool> Tool;
+
+		TArray<FName> BrushQueryTypeNames;
+		TMap<FName, EDataflowEditorToolValueQueryType> BrushQueryTypeEnumFromNames;
+		TMap<EDataflowEditorToolValueQueryType, FName> BrushQueryTypeNameFromEnum;
 
 		static float WeightSliderWidths;
 		static float WeightEditingLabelsPercent;

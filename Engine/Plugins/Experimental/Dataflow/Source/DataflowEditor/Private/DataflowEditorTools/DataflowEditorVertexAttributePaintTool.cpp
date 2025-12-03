@@ -1986,8 +1986,20 @@ int32 UDataflowEditorVertexAttributePaintTool::FindHitTargetMeshTriangleConst(co
 
 void UDataflowEditorVertexAttributePaintTool::UpdateHitSculptMeshTriangle(int32 TriangleID, const FRay3d& LocalRay)
 {
-	// TODO: Figure out what the actual position on the triangle is when hit.
-	CurrentBaryCentricCoords = FVector3d(1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0);
+	using namespace UE::Geometry;
+
+	CurrentBaryCentricCoords = FVector3d::Zero();
+
+	const FDynamicMesh3* const Mesh = GetSculptMesh();
+
+	if (Mesh->IsTriangle(TriangleID))
+	{
+		FTriangle3d Triangle;
+		Mesh->GetTriVertices(TriangleID, Triangle.V[0], Triangle.V[1], Triangle.V[2]);
+		FIntrRay3Triangle3d Query(LocalRay, Triangle);
+		Query.Find();
+		CurrentBaryCentricCoords = Query.TriangleBaryCoords;
+	}
 }
 
 bool UDataflowEditorVertexAttributePaintTool::UpdateBrushPosition(const FRay& WorldRay)
@@ -2317,8 +2329,48 @@ void UDataflowEditorVertexAttributePaintTool::PrecomputeFilterData()
 
 float UDataflowEditorVertexAttributePaintTool::GetCurrentWeightValueUnderBrush() const
 {
-	const int32 VertexID = GetBrushNearestVertex();
-	return VertexData.GetValue(VertexID);
+	using namespace UE::Geometry;
+
+	float Value = 0;
+	if (ToolProperties)
+	{
+		switch (ToolProperties->BrushProperties.ValueQueryType)
+		{
+
+		case EDataflowEditorToolValueQueryType::Interpolated:
+		{
+			const int32 Tid = GetBrushTriangleID();
+			if (Tid != IndexConstants::InvalidID)
+			{
+				const FDynamicMesh3* Mesh = GetSculptMesh();
+				const FIndex3i Vertices = Mesh->GetTriangle(Tid);
+				Value = 0.0f;
+				for (int32 TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
+				{
+					const float VertexWeight = VertexData.GetValue(Vertices[TriangleVertexIndex]);
+					Value += CurrentBaryCentricCoords[TriangleVertexIndex] * VertexWeight;
+				}
+			}
+		}
+		break;
+
+		case EDataflowEditorToolValueQueryType::NearestVertexFast:
+		{
+			const int32 VertexID = GetBrushNearestVertex();
+			Value = VertexData.GetValue(VertexID);
+		}
+		break;
+
+		case EDataflowEditorToolValueQueryType::NearestVertexAccurate:
+		{
+			const int32 VertexID = GetBrushNearestVertexAccurate();
+			Value = VertexData.GetValue(VertexID);
+		}
+
+		break;
+		}
+	}
+	return Value;
 }
 
 int32 UDataflowEditorVertexAttributePaintTool::GetBrushNearestVertex() const
@@ -2350,6 +2402,41 @@ int32 UDataflowEditorVertexAttributePaintTool::GetBrushNearestVertex() const
 
 	UE::Geometry::FIndex3i Vertices = Mesh->GetTriangle(Tid);
 	return Vertices[TriangleVertex];
+}
+
+
+int32 UDataflowEditorVertexAttributePaintTool::GetBrushNearestVertexAccurate() const
+{
+	using namespace UE::Geometry;
+
+	int32 NearestVertexIndex = INDEX_NONE;
+	const int32 Tid = GetBrushTriangleID();
+
+	if (Tid != IndexConstants::InvalidID)
+	{
+		const FDynamicMesh3* const Mesh = GetSculptMesh();
+
+		FVector3d PointOnSurface(0, 0, 0);
+		const FIndex3i Vertices = Mesh->GetTriangle(Tid);
+		for (int32 TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
+		{
+			PointOnSurface += CurrentBaryCentricCoords[TriangleVertexIndex] * Mesh->GetVertex(Vertices[TriangleVertexIndex]);
+		}
+
+		double MinDist = UE_BIG_NUMBER;
+		for (const int32 VertexIndex : VertexROI)
+		{
+			const FVector3d& VertexPosition = Mesh->GetVertex(VertexIndex);
+			const double CurrDist = FVector3d::Distance(VertexPosition, PointOnSurface);
+			if (CurrDist < MinDist)
+			{
+				MinDist = CurrDist;
+				NearestVertexIndex = VertexIndex;
+			}
+		}
+	}
+
+	return NearestVertexIndex;
 }
 
 void UDataflowEditorVertexAttributePaintTool::UpdateBrushType(EDataflowEditorToolEditOperation BrushMode)

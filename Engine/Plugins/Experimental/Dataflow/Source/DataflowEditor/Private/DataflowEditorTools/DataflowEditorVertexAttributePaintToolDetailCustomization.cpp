@@ -15,6 +15,7 @@
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Drawing/MeshElementsVisualizer.h"
 
@@ -27,6 +28,27 @@ namespace UE::Dataflow::Editor
 	float FVertexAttributePaintToolDetailCustomization::WeightEditingLabelsPercent = 0.40f;
 	float FVertexAttributePaintToolDetailCustomization::WeightEditVerticalPadding = 4.0f;
 	float FVertexAttributePaintToolDetailCustomization::WeightEditHorizontalPadding = 2.0f;
+
+	static const FName QueryTypeInterpolated(TEXT("Interpolated"));
+	static const FName QueryTypeVertexFast(TEXT("Nearest Vertex Fast"));
+	static const FName QueryTypeVertexAccurate(TEXT("Nearest Vertex Accurate"));
+
+	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+	FVertexAttributePaintToolDetailCustomization::FVertexAttributePaintToolDetailCustomization()
+	{
+		BrushQueryTypeNames.Add(QueryTypeInterpolated);
+		BrushQueryTypeNames.Add(QueryTypeVertexFast);
+		BrushQueryTypeNames.Add(QueryTypeVertexAccurate);
+
+		BrushQueryTypeEnumFromNames.Add(QueryTypeInterpolated, EDataflowEditorToolValueQueryType::Interpolated);
+		BrushQueryTypeEnumFromNames.Add(QueryTypeVertexFast, EDataflowEditorToolValueQueryType::NearestVertexFast);
+		BrushQueryTypeEnumFromNames.Add(QueryTypeVertexAccurate, EDataflowEditorToolValueQueryType::NearestVertexAccurate);
+
+		BrushQueryTypeNameFromEnum.Add(EDataflowEditorToolValueQueryType::Interpolated, QueryTypeInterpolated);
+		BrushQueryTypeNameFromEnum.Add(EDataflowEditorToolValueQueryType::NearestVertexFast, QueryTypeVertexFast);
+		BrushQueryTypeNameFromEnum.Add(EDataflowEditorToolValueQueryType::NearestVertexAccurate, QueryTypeVertexAccurate);
+
+	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -331,13 +353,19 @@ namespace UE::Dataflow::Editor
 				return GradientEditor;
 			};
 
-		auto MakeColorRampOptionMenuWidget = [this]()
+		auto MakeColorRampOptionMenuWidget = [this](TWeakObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> WeakToolProperties)
 		{
 			return SNew(SComboButton)
 				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButtonWithIcon"))
 				.ForegroundColor(FSlateColor::UseStyle())
 				.ToolTipText(LOCTEXT("ColorRampOptionMenuToolTip", "Color Ramp Options Menu"))
-				.OnGetMenuContent(this, &FVertexAttributePaintToolDetailCustomization::BuildColorRampMenu);
+				.OnGetMenuContent(this, &FVertexAttributePaintToolDetailCustomization::BuildColorRampMenu)
+				.Visibility_Lambda([WeakToolProperties]()
+					{
+						return (WeakToolProperties.IsValid() && (WeakToolProperties->DisplayProperties.ColorMode == EDataflowEditorToolColorMode::Ramp))
+							? EVisibility::Visible
+							: EVisibility::Collapsed;
+					});
 		};
 
 		if (ToolProperties.IsValid())
@@ -348,7 +376,7 @@ namespace UE::Dataflow::Editor
 			TSharedRef<SColorGradientEditor> CustomRampWidget =
 				MakeColorRampWidget(EDataflowEditorToolColorMode::Ramp, &ToolProperties->DisplayProperties.ColorRamp, ToolProperties);
 
-			TSharedRef<SComboButton> CustomRampWidgetOptionMenu = MakeColorRampOptionMenuWidget();
+			TSharedRef<SComboButton> CustomRampWidgetOptionMenu = MakeColorRampOptionMenuWidget(ToolProperties);
 
 			TSharedRef<SColorGradientEditor> MaterialRampWidget =
 				MakeColorRampWidget(EDataflowEditorToolColorMode::FullMaterial, &ToolProperties->DisplayProperties.WhiteColorRamp, ToolProperties);
@@ -418,6 +446,17 @@ namespace UE::Dataflow::Editor
 				AddSelectionUI(DetailBuilder);
 				break;
 			}
+		}
+
+		// MeQuery category
+		IDetailCategoryBuilder& QueryCategory = DetailBuilder.EditCategory("Query", FText::GetEmpty(), ECategoryPriority::Important);
+		QueryCategory.InitiallyCollapsed(false);
+		{
+			// Value at brush
+			AddBrushValueAtBrushRow(QueryCategory);
+
+			// Value at brush query method
+			AddBrushValueQueryMethodRow(QueryCategory);
 		}
 
 		// Mesh Display category
@@ -638,6 +677,75 @@ namespace UE::Dataflow::Editor
 	}
 
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void FVertexAttributePaintToolDetailCustomization::AddBrushValueAtBrushRow(IDetailCategoryBuilder& BrushCategory) const
+	{
+		BrushCategory.AddCustomRow(LOCTEXT("ValueAtBrushCategory", "ValueAtBrush"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("ValueAtBrushLabel", "Value At Brush"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("ValueAtBrushTooltip", "The value where the brush is loclated. The exact method used to compute it can be changed in the combobox below"))
+			]
+			.ValueContent()
+			[
+				SNew(STextBlock)
+					.Justification(ETextJustify::Left)
+					.IsEnabled(false)
+					.Text_Lambda([this]()
+						{
+							return FText::AsNumber(ToolProperties.IsValid() ? ToolProperties->BrushProperties.ValueAtBrush: 1.f);
+						})
+			];
+	}
+
+	void FVertexAttributePaintToolDetailCustomization::AddBrushValueQueryMethodRow(IDetailCategoryBuilder& BrushCategory) const
+	{
+		BrushCategory.AddCustomRow(LOCTEXT("ValueQueryMethodBrushCategory", "ValueAtBrush"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("ValueQueryMethodBrushLabel", "Value At Brush Query Type"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("ValueQueryMethodBrushTooltip", "The method used to query the value under the brush"))
+			]
+			.ValueContent()
+			[
+				SNew(SComboBox<FName>)
+					.ComboBoxStyle(&FAppStyle::Get().GetWidgetStyle<FComboBoxStyle>(TEXT("ComboBox")))
+					.OptionsSource(&BrushQueryTypeNames)
+					.HasDownArrow(false)
+					.InitiallySelectedItem(QueryTypeVertexFast)
+					.ContentPadding(0.f)
+					.OnGenerateWidget_Lambda([this](FName Item)
+						{
+							return SNew(STextBlock)
+								.Margin(FMargin(2,1))
+								.Justification(ETextJustify::Left)
+								.Text(FText::FromString(Item.ToString()));
+						})
+					.OnSelectionChanged_Lambda([this](const FName InSelection, ESelectInfo::Type InSelectInfo)
+						{
+							if (ToolProperties.IsValid())
+							{
+								ToolProperties->BrushProperties.ValueQueryType = BrushQueryTypeEnumFromNames.FindRef(InSelection, EDataflowEditorToolValueQueryType::NearestVertexFast);
+							}
+						})
+					.Content()
+					[
+						SNew(STextBlock)
+							.Margin(FMargin(2, 1))
+							.Text_Lambda([this]()
+								{
+									const FName CurrentItemName = ToolProperties.IsValid()
+										? BrushQueryTypeNameFromEnum.FindRef(ToolProperties->BrushProperties.ValueQueryType, QueryTypeVertexFast)
+										: QueryTypeVertexFast;
+									return FText::FromName(CurrentItemName);
+								})
+					]
+			];
+	}
 
 	void FVertexAttributePaintToolDetailCustomization::AddBrushHitBackFacesRow(IDetailCategoryBuilder& BrushCategory) const
 	{

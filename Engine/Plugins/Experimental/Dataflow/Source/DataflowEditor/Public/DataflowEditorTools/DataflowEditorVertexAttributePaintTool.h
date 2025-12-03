@@ -120,6 +120,10 @@ struct FDataflowEditorVertexAttributePaintToolBrushProperties
 	/** The weight value at the brush indicator */
 	UPROPERTY(VisibleAnywhere, Transient, Category = Query, meta = (NoResetToDefault))
 	double ValueAtBrush = 0;
+
+	/** method used for querying the value at brush */
+	UPROPERTY(EditAnywhere, Category = Filters)
+	EDataflowEditorToolValueQueryType ValueQueryType = EDataflowEditorToolValueQueryType::NearestVertexFast;
 };
 
 USTRUCT()
@@ -472,6 +476,7 @@ protected:
 	UE_API float GetCurrentWeightValueUnderBrush() const;
 	FVector3d CurrentBaryCentricCoords;
 	UE_API int32 GetBrushNearestVertex() const;
+	UE_API int32 GetBrushNearestVertexAccurate() const;
 
 	TSet<int32> AccumulatedTriangleROI;
 	bool bUndoUpdatePending = false;
