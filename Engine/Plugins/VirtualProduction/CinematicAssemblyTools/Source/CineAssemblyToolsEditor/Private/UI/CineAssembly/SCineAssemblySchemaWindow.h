@@ -134,6 +134,9 @@ public:
 	/** Searches the asset registry for a Cine Assembly Schema matching the input ID and updates the UI */
 	void FindSchema(FGuid SchemaID);
 
+	/** Callback to cleanup this widget when the containing window is closed */
+	void OnWindowClosed(const TSharedRef<SWindow>& InWindow);
+
 private:
 	/** Constructs the main UI for the widget */
 	TSharedRef<SWidget> BuildUI();
@@ -273,8 +276,8 @@ private:
 	/** Update the list of assets to create from the current set in the tree view */
 	void UpdateAssetList();
 
-	/** Returns the current editor world to use as the playback context for the timeline template */
-	UObject* GetPlaybackContextForSequencer() const;
+	/** Callback when an actor is added to the template sequence, used to remove the actor(s) from the binding */
+	void OnActorAddedToSequencer(AActor* InActor, const FGuid InBinding);
 
 	/** Extends the sequencer widget's toolbar */
 	void AddSequencerToolbarExtension(FToolBarBuilder& Builder);

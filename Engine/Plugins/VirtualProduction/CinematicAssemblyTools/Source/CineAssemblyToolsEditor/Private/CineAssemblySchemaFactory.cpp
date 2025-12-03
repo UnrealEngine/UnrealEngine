@@ -43,6 +43,7 @@ bool UCineAssemblySchemaFactory::ConfigureProperties()
 		.SupportsMinimize(false);
 
 	NewSchemaWindow->SetContent(SchemaWidget);
+	NewSchemaWindow->SetOnWindowClosed(FOnWindowClosed::CreateSP(SchemaWidget, &SCineAssemblySchemaWindow::OnWindowClosed));
 
 	const IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
 	const TSharedPtr<SWindow> ParentWindow = MainFrameModule.GetParentWindow();

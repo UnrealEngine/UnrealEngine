@@ -20,6 +20,8 @@
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
+#include "Sequencer/CineAssemblySchemaSpawnRegister.h"
+#include "SequencerUtilities.h"
 #include "SequencerSettings.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "Styling/StyleColors.h"
@@ -111,19 +113,25 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 	ContentBrowserSettings->SetDisplayPluginFolders(bShowPluginContent);
 
 	// Create the Sequencer that will be displayed on the Timeline tab for editing the template sequence
+	TSharedRef<FCineAssemblySchemaSpawnRegister> SpawnRegister = MakeShared<FCineAssemblySchemaSpawnRegister>();
+
 	FSequencerInitParams SequencerInitParams;
 	SequencerInitParams.RootSequence = SchemaToConfigure->TemplateSequence;
 	SequencerInitParams.bEditWithinLevelEditor = false;
-	SequencerInitParams.PlaybackContext.Bind(this, &SCineAssemblySchemaWindow::GetPlaybackContextForSequencer);
+	SequencerInitParams.SpawnRegister = SpawnRegister;
 
 	SequencerInitParams.ViewParams.UniqueName = TEXT("CineAssemblySchemaTemplateSequencer");
 
 	SequencerInitParams.ViewParams.ToolbarExtender = MakeShared<FExtender>();
 	SequencerInitParams.ViewParams.ToolbarExtender->AddToolBarExtension("Snapping", EExtensionHook::After, nullptr, FToolBarExtensionDelegate::CreateSP(this, &SCineAssemblySchemaWindow::AddSequencerToolbarExtension));
 
-	SequencerInitParams.HostCapabilities.bSupportsDragAndDrop = false;
+	//SequencerInitParams.HostCapabilities.bSupportsCurveEditor = true;
+	SequencerInitParams.HostCapabilities.bSupportsAddFromContentBrowser = true;
+	SequencerInitParams.HostCapabilities.bSupportsDragAndDrop = true;
+	SequencerInitParams.HostCapabilities.bSupportsSidebar = true;
 
 	Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer").CreateSequencer(SequencerInitParams);
+	Sequencer->OnActorAddedToSequencer().AddSP(this, &SCineAssemblySchemaWindow::OnActorAddedToSequencer);
 
 	return SNew(SBorder)
 		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
@@ -221,6 +229,13 @@ FString SCineAssemblySchemaWindow::GetSchemaName()
 	return TEXT("CineAssemblySchema");
 }
 
+void SCineAssemblySchemaWindow::OnWindowClosed(const TSharedRef<SWindow>& InWindow)
+{
+	if (Sequencer)
+	{
+		Sequencer->Close();
+	}
+}
 
 bool SCineAssemblySchemaWindow::DoesSchemaExistWithName(const FString& SchemaName) const
 {
@@ -1514,19 +1529,11 @@ void SCineAssemblySchemaWindow::UpdateAssetList()
 	}
 }
 
-UObject* SCineAssemblySchemaWindow::GetPlaybackContextForSequencer() const
+void SCineAssemblySchemaWindow::OnActorAddedToSequencer(AActor* InActor, const FGuid InBinding)
 {
-	UWorld* EditorWorld = nullptr;
-	for (const FWorldContext& Context : GEngine->GetWorldContexts())
-	{
-		if (Context.WorldType == EWorldType::Editor)
-		{
-			EditorWorld = Context.World();
-			break;
-		}
-	}
-
-	return EditorWorld;
+	// Possessables in our template sequence may not actually bind to any actors in the world
+	FMovieSceneBindingProxy Proxy = FMovieSceneBindingProxy(InBinding, SchemaToConfigure->TemplateSequence);
+	FSequencerUtilities::RemoveActorsFromBinding(Sequencer.ToSharedRef(), { InActor }, Proxy);
 }
 
 void SCineAssemblySchemaWindow::AddSequencerToolbarExtension(FToolBarBuilder& Builder)
