@@ -457,19 +457,20 @@ FMassEntityHandle UMassReplicationSubsystem::ResetEntityIfValid(const FMassNetwo
 
 	FMassReplicationEntityInfo* EntityInfo = FindMassEntityInfoMutable(NetworkID);
 
-	checkf(EntityInfo, TEXT("EntityData must have been added to EntityInfoMap!"));
-	checkf(EntityInfo->ReplicationID >= ReplicationID, TEXT("We must not be removing an item we've never added!"));
-
-	// Only reset the item if its currently Set / Valid and its the most recent ReplicationID. Stale removes after more recent adds are ignored
-	// We do need to check the ReplicationID in this case
-	if (EntityInfo->Entity.IsSet() && (EntityInfo->ReplicationID == ReplicationID))
+	if (ensureMsgf(EntityInfo, TEXT("EntityData must have been added to EntityInfoMap!")))
 	{
-		OnRemovingMassAgent.Broadcast(NetworkID, EntityReset);
+		checkf(EntityInfo->ReplicationID >= ReplicationID, TEXT("We must not be removing an item we've never added!"));
 
-		EntityReset = EntityInfo->Entity;
+		// Only reset the item if its currently Set / Valid and its the most recent ReplicationID. Stale removes after more recent adds are ignored
+		// We do need to check the ReplicationID in this case
+		if (EntityInfo->Entity.IsSet() && (EntityInfo->ReplicationID == ReplicationID))
+		{
+			EntityReset = EntityInfo->Entity;
+			OnRemovingMassAgent.Broadcast(NetworkID, EntityReset);
 
-		//Unset the Entity handle, this indicates that its currently removed from the bubble
-		EntityInfo->Entity = FMassEntityHandle();
+			//Unset the Entity handle, this indicates that its currently removed from the bubble
+			EntityInfo->Entity = FMassEntityHandle();
+		}
 	}
 
 	return EntityReset;

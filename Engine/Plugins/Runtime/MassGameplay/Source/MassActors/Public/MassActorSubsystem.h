@@ -24,6 +24,12 @@ struct FMassGuidFragment : public FObjectWrapperFragment
 {
 	GENERATED_BODY()
 
+	bool operator==(const FMassGuidFragment& Other) const
+	{
+		return Guid == Other.Guid;
+	}
+
+	UPROPERTY()
 	FGuid Guid;
 };
 

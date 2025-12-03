@@ -133,7 +133,7 @@ public:
 protected:
 
 	UE_API void SwitchToState(EAgentComponentState NewState);
-	UE_API void SetEntityHandleInternal(const FMassEntityHandle NewHandle);
+	UE_API virtual void SetEntityHandleInternal(const FMassEntityHandle NewHandle);
 	UE_API void ClearEntityHandleInternal();
 	UE_API void DebugCheckStateConsistency();
 

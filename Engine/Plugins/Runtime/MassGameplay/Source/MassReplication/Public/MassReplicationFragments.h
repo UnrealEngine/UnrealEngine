@@ -149,6 +149,11 @@ public:
 	UPROPERTY(Transient)
 	mutable TObjectPtr<UMassReplicatorBase> CachedReplicator = nullptr;
 
+	bool IsValid() const
+	{
+		return BubbleInfoClassHandle.IsValid() && CachedReplicator;
+	}
+
 	template<typename T>
 	T& GetTypedClientBubbleInfoChecked(FMassClientHandle Handle)
 	{

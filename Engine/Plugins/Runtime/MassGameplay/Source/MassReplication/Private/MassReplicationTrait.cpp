@@ -38,8 +38,13 @@ void UMassReplicationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Build
 	if (LIKELY(!BuildContext.IsInspectingData()))
 	{
 		check(ReplicationSubsystem);
-		FSharedStruct SharedFragment = EntityManager.GetOrCreateSharedFragment<FMassReplicationSharedFragment>(FConstStructView::Make(Params), *ReplicationSubsystem, Params);
-		BuildContext.AddSharedFragment(SharedFragment);
+
+		FMassReplicationSharedFragment ReplicationFragment(*ReplicationSubsystem, Params);
+		if (ensureMsgf(ReplicationFragment.IsValid(), TEXT("Created FMassReplicationSharedFragment instance is not valid")))
+		{
+			FSharedStruct SharedFragment = EntityManager.GetOrCreateSharedFragment(*FMassReplicationSharedFragment::StaticStruct(), reinterpret_cast<uint8*>(&ReplicationFragment));
+			BuildContext.AddSharedFragment(SharedFragment);
+		}
 	}
 	else
 	{

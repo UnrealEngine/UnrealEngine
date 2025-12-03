@@ -4,6 +4,7 @@
 #include "MassReplicationSubsystem.h"
 #include "MassReplicationProcessor.h"
 #include "MassExecutionContext.h"
+#include "MassClientBubbleInfoBase.h"
 #include "Engine/World.h"
 
 //----------------------------------------------------------------------//
@@ -81,8 +82,10 @@ FMassReplicationParameters::FMassReplicationParameters()
 //----------------------------------------------------------------------//
 FMassReplicationSharedFragment::FMassReplicationSharedFragment(UMassReplicationSubsystem& ReplicationSubsystem, const FMassReplicationParameters& Params)
 {
-	LODCalculator.Initialize(Params.LODDistance, Params.BufferHysteresisOnDistancePercentage / 100.0f, Params.LODMaxCountPerViewer); // Setting the LODMaxCoundPerViewer as the MAXCount as the processor will be called for each client and will recalculate it per client
+	// Setting the LODMaxCoundPerViewer as the MAXCount as the processor will be called for each client and will recalculate it per client
+	LODCalculator.Initialize(Params.LODDistance, Params.BufferHysteresisOnDistancePercentage / 100.0f, Params.LODMaxCountPerViewer); 
 	BubbleInfoClassHandle = ReplicationSubsystem.GetBubbleInfoClassHandle(Params.BubbleInfoClass);
+	checkf(BubbleInfoClassHandle.IsValid(), TEXT("%s has not been registered as a bubble info class (yet)"), *GetNameSafe(Params.BubbleInfoClass.Get()));
 
 	CachedReplicator = Params.ReplicatorClass.GetDefaultObject();
 	checkf(CachedReplicator, TEXT("Expecting a valid replicator class"))

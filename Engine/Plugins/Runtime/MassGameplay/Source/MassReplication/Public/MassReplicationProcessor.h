@@ -106,7 +106,8 @@ protected:
 };
 
 template<typename AgentArrayItem, typename CacheViewsCallback, typename AddEntityCallback, typename ModifyEntityCallback, typename RemoveEntityCallback>
-void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Context, FMassReplicationContext& ReplicationContext, CacheViewsCallback&& CacheViews, AddEntityCallback&& AddEntity, ModifyEntityCallback&& ModifyEntity, RemoveEntityCallback&& RemoveEntity)
+void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Context, FMassReplicationContext& ReplicationContext, CacheViewsCallback&& CacheViews
+	, AddEntityCallback&& AddEntity, ModifyEntityCallback&& ModifyEntity, RemoveEntityCallback&& RemoveEntity)
 {
 #if UE_REPLICATION_COMPILE_SERVER_CODE
 	TConstArrayView<FMassNetworkIDFragment> NetworkIDList = Context.GetFragmentView<FMassNetworkIDFragment>();
@@ -157,7 +158,14 @@ void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Cont
 			// as this is a fresh handle, if its valid then we can use the unsafe remove function
 			if (AgentData.Handle.IsValid())
 			{
-				RemoveEntity(Context, AgentData.Handle, ClientHandle);
+				if constexpr (std::is_invocable_v<RemoveEntityCallback, FMassExecutionContext&, FMassEntityHandle, FMassReplicatedAgentHandle, FMassClientHandle>)
+				{
+					RemoveEntity(Context, Context.GetEntity(EntityIt), AgentData.Handle, ClientHandle);
+				}
+				else
+				{
+					RemoveEntity(Context, AgentData.Handle, ClientHandle);
+				}
 				AgentData.Invalidate();
 			}
 		}
@@ -170,7 +178,14 @@ void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Cont
 		FMassReplicatedAgentData& AgentData = It.Value();
 		if (AgentData.Handle.IsValid() && AgentData.bPendingDestruction)
 		{
-			RemoveEntity(Context, AgentData.Handle, ClientHandle);
+			if constexpr (std::is_invocable_v<RemoveEntityCallback, FMassExecutionContext&, FMassEntityHandle, FMassReplicatedAgentHandle, FMassClientHandle>)
+			{
+				RemoveEntity(Context, It.Key(), AgentData.Handle, ClientHandle);
+			}
+			else
+			{
+				RemoveEntity(Context, AgentData.Handle, ClientHandle);
+			}
 			AgentData.Invalidate();
 		}
 	}
