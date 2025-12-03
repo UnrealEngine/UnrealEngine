@@ -340,6 +340,16 @@ public:
 	 */
 	COREUOBJECT_API static void RenameDefaultSubobjects(UObject* InObject);
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// used to rename "subobjects" of module-scope globals so that the serialization system across
+	// the server/cooker/editor refers to these objects using consistent names. (this is the
+	// module-scope vvm analogue of RenameDefaultSubobjects.)
+	AUTORTFM_DISABLE COREUOBJECT_API static void RenameSubobjectsOfGlobalField(Verse::FAllocationContext Context,
+		UObject* Module,
+		const FString& GlobalFieldName,
+		Verse::VValue Value);
+#endif
+
 	/**
 	 * Checks that the sub-objects of a given Verse object are using the correct sub-archetype.
 	 * @param  InObject Object whose default sub-objects we are validating

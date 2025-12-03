@@ -4125,6 +4125,25 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
+	FOpResult RenameSubobjectsOfGlobalFieldImpl(OpType& Op)
+	{
+		const VValue Operand = GetOperand(Op.Value);
+
+		// TODO: this REQUIRE_CONCRETE call is too shallow; it'll miss nonconcrete subexpressions in
+		//       Operand
+		REQUIRE_CONCRETE(Operand);
+
+		VUniqueString& FieldName = *Op.FieldName.Get();
+		UVerseClass::RenameSubobjectsOfGlobalField(
+			Context,
+			FInstantiationScope::Context.Outer,
+			FString::Printf(TEXT("%hs"), *FUtf8String{FieldName.AsStringView()}),
+			Operand);
+
+		return FOpResult{FOpResult::Return};
+	}
+
+	template <typename OpType>
 	FOpResult BeginProfileBlockImpl(OpType& Op)
 	{
 		DEF(Op.Dest, VInt(Context, BitCast<int64>(FPlatformTime::Cycles64())));
@@ -4825,6 +4844,59 @@ class AUTORTFM_DISABLE FInterpreter
 		OP_IMPL_HELPER(EndDefaultConstructorImpl)
 	}
 	END_OP_CASE(EndDefaultConstructor)
+	BEGIN_OP_CASE(BeginModule)
+	{
+		const FString ModuleName = FString::Printf(TEXT("%hs"), *FUtf8String{Op.ModuleName.Get()->AsStringView()});
+		V_DIE_IF(ModuleName.IsEmpty());
+		UPackage* Package = Cast<UPackage>(FInstantiationScope::Context.Outer);
+		if (!Package)
+		{
+			Package = GetTransientPackage();
+		}
+		UClass* Module = FindObject<UClass>(Package, ModuleName);
+		if (!Module)
+		{
+			Module = NewObject<UClass>(Package, *ModuleName, RF_Public);
+			UStruct* Super = UObject::StaticClass();
+			Module->SetSuperStruct(Super);
+			Module->PropertyLink = Super->PropertyLink;
+			Module->Bind();
+			Module->StaticLink(/* bRelinkExistingProperties = */ true);
+			Module->CollectBytecodeAndPropertyReferencedObjectsRecursively();
+			Module->AssembleReferenceTokenStream(/* bForce = */ true);
+		}
+		UObject* ModuleCDO = nullptr;
+		if (CVarUObjectLeniency.GetValueOnAnyThread())
+		{
+			ModuleCDO = Module->GetDefaultObject();
+		}
+		else
+		{
+			V_DIE_IF(Context.NativeFrame()->EffectToken.Follow().IsPlaceholder());
+			V_DIE_UNLESS(Context.NativeFrame()->IsCurrent(Context));
+			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+				ModuleCDO = Module->GetDefaultObject();
+			});
+			if (Status != AutoRTFM::EContextStatus::OnTrack)
+			{
+				return Context.HandleAutoRTFMFailure(Status).Kind;
+			}
+		}
+		V_DIE_UNLESS(ModuleCDO);
+
+		// copy the previous instantiation context and only specify a new Outer
+		FInstantiationContext ModuleContext{FInstantiationScope::Context};
+		ModuleContext.Outer = ModuleCDO;
+		InstantiationContext.Emplace(ModuleContext);
+	}
+	END_OP_CASE(BeginModule)
+	BEGIN_OP_CASE(EndModule)
+	{
+		V_DIE_IF(InstantiationContext.IsEmpty());
+		InstantiationContext.RemoveAt(InstantiationContext.Num() - 1);
+	}
+	END_OP_CASE(EndModule)
+	OP(RenameSubobjectsOfGlobalField)
 
 	OP(LoadConstructor)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl, AwaitPC, BatchedRefs)
@@ -5615,6 +5687,7 @@ class AUTORTFM_DISABLE FInterpreter
 						OP(BindNativeClass)
 						OP_IMPL_CAPTURES_EFFECT_TOKENS(ConstructNativeDefaultObject, Op.AwaitPC, Op.BatchedRefs.Get())
 						OP(EndDefaultConstructor)
+						OP(RenameSubobjectsOfGlobalField)
 						OP(RequireConcreteDefaultField)
 						OP(MoveConcreteDefaultObject)
 

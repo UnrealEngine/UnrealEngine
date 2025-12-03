@@ -908,14 +908,14 @@ void UVerseClass::InstanceNewSubobjects(TNotNull<UObject*> InObj)
 namespace VerseClassPrivate
 {
 
-void GenerateSubobjectName(FString& OutName, const FString& InPrefix, const FProperty* InProperty, int32 Index)
+void GenerateSubobjectName(FString& OutName, const FString& InPrefix, const FString& PropName, int32 Index)
 {
 	if (InPrefix.Len())
 	{
 		OutName = InPrefix;
 		OutName += TEXT("_");
 	}
-	OutName += InProperty->GetName();
+	OutName += PropName;
 	if (Index > 0)
 	{
 		OutName += FString::Printf(TEXT("_%d"), Index);
@@ -940,8 +940,8 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 AUTORTFM_DISABLE bool TraverseValueInternal(
 	Verse::FAllocationContext Context, bool bTransactional,
-	UObject* InObject, Verse::VValue Value, FVRestValueProperty* ValueProp, const FString& Prefix, int32 Index,
-	const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags);
+	UObject* InObject, Verse::VValue Value, const FString& PropName, const FString& Prefix, int32 Index,
+	ETraverseSubobjectsFlag Flags, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation);
 #endif
 
 void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty* RefProperty, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags)
@@ -972,7 +972,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 
 				if (bShouldGenerateSubobjectName)
 				{
-					GenerateSubobjectName(CanonicalSubobjectName, Prefix, ObjProp, ObjectIndex);
+					GenerateSubobjectName(CanonicalSubobjectName, Prefix, ObjProp->GetName(), ObjectIndex);
 				}
 
 				Operation(Subobject, CanonicalSubobjectName);
@@ -996,7 +996,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 
 				if (bShouldGenerateSubobjectName)
 				{
-					GenerateSubobjectName(NewPrefix, Prefix, ArrayProp, ElementIndex);
+					GenerateSubobjectName(NewPrefix, Prefix, ArrayProp->GetName(), ElementIndex);
 				}
 
 				void* ElementAddress = ArrayHelper.GetRawPtr(ElementIndex);
@@ -1021,7 +1021,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 
 					if (bShouldGenerateSubobjectName)
 					{
-						GenerateSubobjectName(NewPrefix, Prefix, SetProp, ElementIndex);
+						GenerateSubobjectName(NewPrefix, Prefix, SetProp->GetName(), ElementIndex);
 					}
 
 					void* ElementAddress = SetHelper.GetElementPtr(ElementIndex);
@@ -1048,7 +1048,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 
 					if (bShouldGenerateSubobjectName)
 					{
-						GenerateSubobjectName(NewPrefix, Prefix, MapProp, ElementIndex);
+						GenerateSubobjectName(NewPrefix, Prefix, MapProp->GetName(), ElementIndex);
 					}
 
 					uint8* ValuePairPtr = MapHelper.GetPairPtr(ElementIndex);
@@ -1069,7 +1069,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 
 			if (bShouldGenerateSubobjectName)
 			{
-				GenerateSubobjectName(NewPrefix, Prefix, StructProp, Index);
+				GenerateSubobjectName(NewPrefix, Prefix, StructProp->GetName(), Index);
 			}
 
 			void* StructAddress = StructProp->ContainerPtrToValuePtr<void>(ContainerPtr, Index);
@@ -1090,7 +1090,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 			{
 				if (bShouldGenerateSubobjectName)
 				{
-					GenerateSubobjectName(NewPrefix, Prefix, OptionProp, Index);
+					GenerateSubobjectName(NewPrefix, Prefix, OptionProp->GetName(), Index);
 				}
 			}
 			TraverseSubobjectsInternal(InObject, ValueAddress, ValueProp, NewPrefix, Operation, Flags);
@@ -1113,7 +1113,7 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 					Value = Ref->Get(Context).Follow();
 				}
 
-				if (!TraverseValueInternal(Context, bTransactional, InObject, Value, ValueProp, Prefix, Index, Operation, Flags))
+				if (!TraverseValueInternal(Context, bTransactional, InObject, Value, ValueProp->GetName(), Prefix, Index, Flags, Operation))
 				{
 					return;
 				}
@@ -1134,8 +1134,8 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 bool TraverseValueInternal(
 	Verse::FAllocationContext Context, bool bTransactional,
-	UObject* InObject, Verse::VValue Value, FVRestValueProperty* ValueProp, const FString& Prefix, int32 Index,
-	const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags)
+	UObject* InObject, Verse::VValue Value, const FString& PropName, const FString& Prefix, int32 Index,
+	ETraverseSubobjectsFlag Flags, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation)
 {
 	bool bShouldGenerateSubobjectName = !(Flags & ETraverseSubobjectsFlag::NoNameGeneration);
 
@@ -1147,7 +1147,7 @@ bool TraverseValueInternal(
 
 			if (bShouldGenerateSubobjectName)
 			{
-				GenerateSubobjectName(CanonicalSubobjectName, Prefix, ValueProp, Index);
+				GenerateSubobjectName(CanonicalSubobjectName, Prefix, PropName, Index);
 			}
 
 			if (bTransactional)
@@ -1172,10 +1172,10 @@ bool TraverseValueInternal(
 
 			if (bShouldGenerateSubobjectName)
 			{
-				GenerateSubobjectName(NewPrefix, Prefix, ValueProp, ElementIndex);
+				GenerateSubobjectName(NewPrefix, Prefix, PropName, ElementIndex);
 			}
 
-			TraverseValueInternal(Context, bTransactional, InObject, Array->GetValue(ElementIndex), ValueProp, NewPrefix, 0, Operation, Flags);
+			TraverseValueInternal(Context, bTransactional, InObject, Array->GetValue(ElementIndex), PropName, NewPrefix, 0, Flags, Operation);
 		}
 	}
 	else if (Verse::VMapBase* Map = Value.DynamicCast<Verse::VMapBase>())
@@ -1187,11 +1187,11 @@ bool TraverseValueInternal(
 
 			if (bShouldGenerateSubobjectName)
 			{
-				GenerateSubobjectName(NewPrefix, Prefix, ValueProp, ElementIndex);
+				GenerateSubobjectName(NewPrefix, Prefix, PropName, ElementIndex);
 			}
 
-			TraverseValueInternal(Context, bTransactional, InObject, Pair.Key, ValueProp, NewPrefix + TEXT("_Key"), 0, Operation, Flags);
-			TraverseValueInternal(Context, bTransactional, InObject, Pair.Value, ValueProp, NewPrefix + TEXT("_Value"), 0, Operation, Flags);
+			TraverseValueInternal(Context, bTransactional, InObject, Pair.Key, PropName, NewPrefix + TEXT("_Key"), 0, Flags, Operation);
+			TraverseValueInternal(Context, bTransactional, InObject, Pair.Value, PropName, NewPrefix + TEXT("_Value"), 0, Flags, Operation);
 
 			++ElementIndex;
 		}
@@ -1202,7 +1202,7 @@ bool TraverseValueInternal(
 
 		if (bShouldGenerateSubobjectName)
 		{
-			GenerateSubobjectName(NewPrefix, Prefix, ValueProp, Index);
+			GenerateSubobjectName(NewPrefix, Prefix, PropName, Index);
 		}
 
 		void* StructAddress = NativeStruct->GetStruct();
@@ -1226,7 +1226,7 @@ bool TraverseValueInternal(
 
 		if (bShouldGenerateSubobjectName)
 		{
-			GenerateSubobjectName(NewPrefix, Prefix, ValueProp, Index);
+			GenerateSubobjectName(NewPrefix, Prefix, PropName, Index);
 		}
 
 		Verse::VEmergentType& EmergentType = *Struct->GetEmergentType();
@@ -1236,7 +1236,7 @@ bool TraverseValueInternal(
 			V_DIE_UNLESS(LoadResult.IsReturn());
 
 			// TODO: Compute the property name for It->Key and incorporate it into NewPrefix.
-			TraverseValueInternal(Context, bTransactional, InObject, LoadResult.Value, ValueProp, NewPrefix, 0, Operation, Flags);
+			TraverseValueInternal(Context, bTransactional, InObject, LoadResult.Value, PropName, NewPrefix, 0, Flags, Operation);
 		}
 	}
 	else if (Verse::VOption* Option = Value.DynamicCast<Verse::VOption>())
@@ -1245,10 +1245,10 @@ bool TraverseValueInternal(
 
 		if (bShouldGenerateSubobjectName)
 		{
-			GenerateSubobjectName(NewPrefix, Prefix, ValueProp, Index);
+			GenerateSubobjectName(NewPrefix, Prefix, PropName, Index);
 		}
 
-		TraverseValueInternal(Context, bTransactional, InObject, Option->GetValue(), ValueProp, NewPrefix, 0, Operation, Flags);
+		TraverseValueInternal(Context, bTransactional, InObject, Option->GetValue(), PropName, NewPrefix, 0, Flags, Operation);
 	}
 	return true;
 }
@@ -1262,6 +1262,26 @@ void UVerseClass::RenameDefaultSubobjects(UObject* InObject)
 		VerseClassPrivate::RenameSubobject(Subobject, CanonicalSubobjectName);
 	});
 }
+
+#if WITH_VERSE_VM
+AUTORTFM_DISABLE void UVerseClass::RenameSubobjectsOfGlobalField(Verse::FAllocationContext Context,
+	UObject* Module,
+	const FString& GlobalFieldName,
+	Verse::VValue Value)
+{
+	check(Module);
+	check(!GlobalFieldName.IsEmpty());
+	VerseClassPrivate::TraverseValueInternal(Context,
+		false,
+		Module,
+		Value,
+		GlobalFieldName,
+		FString{},
+		0,
+		VerseClassPrivate::ETraverseSubobjectsFlag::None,
+		[](UObject* UEObject, const FString& Name) { VerseClassPrivate::RenameSubobject(UEObject, Name); });
+}
+#endif
 
 bool UVerseClass::ValidateSubobjectArchetypes(UObject* InObject, UObject* InArchetype)
 {
