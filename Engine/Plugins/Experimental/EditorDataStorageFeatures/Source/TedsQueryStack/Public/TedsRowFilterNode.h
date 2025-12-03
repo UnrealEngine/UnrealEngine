@@ -85,6 +85,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		FRowHandleArray Rows;
 		TSharedPtr<IRowNode> ParentRowNode;
 		RevisionId CachedParentRevisionID = UninitializedRevisionId;
+		RevisionId Revision = UninitializedRevisionId;
 		ICoreProvider::EFilterOptions Options;
 	};
 }

@@ -16,7 +16,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	IRowNode::RevisionId FRowFilterNode::GetRevision() const
 	{
-		return CachedParentRevisionID;
+		return Revision;
 	}
 
 	void FRowFilterNode::Update(FTimespan AllottedTime)
@@ -26,6 +26,7 @@ namespace UE::Editor::DataStorage::QueryStack
 			Rows.Reset();
 			Storage->FilterRowsBy(Rows, ParentRowNode->GetRows(), Options, Filter);
 
+			++Revision;
 			CachedParentRevisionID = ParentRowNode->GetRevision();
 		}
 	}
