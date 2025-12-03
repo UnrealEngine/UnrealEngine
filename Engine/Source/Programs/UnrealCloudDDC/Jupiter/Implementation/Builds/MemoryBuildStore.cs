@@ -102,6 +102,46 @@ public class MemoryBuildStore : IBuildStore
 		await Task.CompletedTask;
 	}
 
+	public Task PutBuildAppendixAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string appendixName, uint ttl)
+	{
+		string key = BuildKey(ns, bucket, buildId);
+
+		if (!_builds.TryGetValue(key, out MemoryBuildRecord? build))
+		{
+			return Task.CompletedTask;
+		}
+
+		build.BuildAppendix[appendixName] = appendixName;
+		return Task.CompletedTask;
+	}
+
+	public async IAsyncEnumerable<string> GetBuildAppendixesAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
+	{
+		string key = BuildKey(ns, bucket, buildId);
+
+		if (_builds.TryGetValue(key, out MemoryBuildRecord? value))
+		{
+			foreach (string appendixName in value.BuildAppendix.Keys)
+			{
+				yield return appendixName;
+			}
+		}
+
+		await Task.CompletedTask;
+	}
+
+	public Task DeleteBuildAppendixAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string appendixFileName)
+	{
+		string key = BuildKey(ns, bucket, buildId);
+
+		if (_builds.TryGetValue(key, out MemoryBuildRecord? value))
+		{
+			value.BuildAppendix.Remove(appendixFileName, out _);
+		}
+
+		return Task.CompletedTask;
+	}
+
 	public Task UpdateTTL(NamespaceId ns, BucketId bucket, CbObjectId buildId, uint ttl)
 	{
 		string key = BuildKey(ns, bucket, buildId);
@@ -148,6 +188,7 @@ internal class MemoryBuildRecord
 	public DateTime ExpireTime { get; set; }
 	public CbObject BuildObject { get; set; } = CbObject.Empty;
 	public ConcurrentDictionary<string, MemoryBuildPart> BuildParts { get; set; } = new();
+	public ConcurrentDictionary<string, string> BuildAppendix { get; set; } = new();
 	public NamespaceId Namespace { get; set; }
 	public BucketId Bucket { get; set; }
 	public CbObjectId BuildId { get; set; }

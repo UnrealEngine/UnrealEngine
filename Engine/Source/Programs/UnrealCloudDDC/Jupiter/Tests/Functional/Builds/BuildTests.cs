@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Mime;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using EpicGames.AspNet;
@@ -453,6 +454,19 @@ namespace Jupiter.FunctionalTests.Builds
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
+			// upload a file appendix
+			{
+				using HttpContent requestContent = new StringContent("{\"value\":\"foo\"}");
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.json", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+
 			// fetch the submitted build
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
@@ -504,6 +518,18 @@ namespace Jupiter.FunctionalTests.Builds
 				Assert.AreEqual(10ul, response.TotalSize);
 				Assert.AreEqual(3, response.Paths.Length);
 				CollectionAssert.AreEqual(new [] {"looseFile", "block0", "largeFile"}, response.Paths);
+			}
+
+			// fetch the build appendix
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.json", UriKind.Relative));
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				string s = await result.Content.ReadAsStringAsync();
+
+				Assert.AreEqual("{\"value\":\"foo\"}", s);
 			}
 
 			// copy the build
@@ -653,6 +679,19 @@ namespace Jupiter.FunctionalTests.Builds
 				await result.EnsureSuccessStatusCodeWithMessageAsync();
 			}
 
+			// upload a file appendix
+			{
+				using HttpContent requestContent = new StringContent("{\"value\":\"foo\"}");
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.json", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+
 			// fetch the submitted build
 			{
 				using HttpResponseMessage result = await _httpClient!.GetAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}.uecb", UriKind.Relative));
@@ -687,6 +726,18 @@ namespace Jupiter.FunctionalTests.Builds
 				CbObject o = new CbObject(response);
 
 				CollectionAssert.AreEqual(o.ToList(), sampleBuildPartObject.ToList());
+			}
+
+			// fetch the submitted build appendix
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.json", UriKind.Relative));
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				string s = await result.Content.ReadAsStringAsync();
+
+				Assert.AreEqual("{\"value\":\"foo\"}", s);
 			}
 
 			// copy the build
@@ -759,6 +810,18 @@ namespace Jupiter.FunctionalTests.Builds
 				CbObject o = new CbObject(response);
 
 				CollectionAssert.AreEqual(o.ToList(), sampleBuildPartObject.ToList());
+			}
+
+			// fetch the copied build appendix
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespaceCopy}/{copyBuildBucketId}/{copyBuildId}/appendix/test.json", UriKind.Relative));
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				string s = await result.Content.ReadAsStringAsync();
+
+				Assert.AreEqual("{\"value\":\"foo\"}", s);
 			}
 
 			// delete the copied build
@@ -3045,6 +3108,137 @@ namespace Jupiter.FunctionalTests.Builds
 				GetBucketsResponse? response = await result.Content.ReadAsCompactBinaryAsync<GetBucketsResponse>();
 				Assert.IsNotNull(response);
 				Assert.IsTrue(response.Buckets.Contains(BucketId));
+			}
+		}
+
+		[TestMethod]
+		public async Task AppendixUploadsAsync()
+		{
+			CbObjectId buildId = CbObjectId.NewObjectId();
+			await UploadSampleBuildAsync(buildId);
+
+			CbWriter writer = new CbWriter();
+			writer.BeginObject();
+			writer.WriteString("value", "foo");
+			writer.EndObject();
+
+			byte[] contents = await File.ReadAllBytesAsync("ContentId/Payloads/smallerfile");
+
+			CbObject cbObject = writer.ToObject();
+
+			// upload a file appendix as json
+			{
+				using HttpContent requestContent = new StringContent("{\"value\":\"foo\"}");
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Json);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.json", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+
+			// upload a file appendix as cb
+			{
+				using HttpContent requestContent = new ByteArrayContent(writer.ToByteArray());
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.cbo", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+			
+			// upload a file appendix as binary blob
+			{
+				using HttpContent requestContent = new ByteArrayContent(Encoding.ASCII.GetBytes("foo"));
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(MediaTypeNames.Application.Octet);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.txt", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+
+			// upload a file appendix as compressed buffer
+			{
+				using HttpContent requestContent = new ByteArrayContent(contents);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.bin", UriKind.Relative), requestContent);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				PutObjectResponse response = await result.Content.ReadAsAsync<PutObjectResponse>();
+
+				// all parts are now present
+				Assert.AreEqual(0, response.Needs.Length);
+			}
+
+			// fetch the build appendix as json
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.json", UriKind.Relative));
+				request.Headers.Add("Accept", MediaTypeNames.Application.Json);
+
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				string s = await result.Content.ReadAsStringAsync();
+
+				Assert.AreEqual("{\"value\":\"foo\"}", s);
+			}
+
+			// fetch the build appendix as cb object
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.cbo", UriKind.Relative));
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				byte[] b = await result.Content.ReadAsByteArrayAsync();
+
+				Assert.AreEqual(IoHash.Compute(cbObject.GetView().ToArray()), IoHash.Compute(b));
+			}
+
+			// fetch the build appendix as binary blob
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.txt", UriKind.Relative));
+				request.Headers.Add("Accept", MediaTypeNames.Application.Octet);
+
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				string s = await result.Content.ReadAsStringAsync();
+
+				Assert.AreEqual("foo", s);
+			}
+
+			// fetch the build appendix as compressed buffer
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix/test.bin", UriKind.Relative));
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompressedBuffer);
+
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				byte[] b = await result.Content.ReadAsByteArrayAsync();
+
+				Assert.AreEqual(IoHash.Compute(contents), IoHash.Compute(b));
+			}
+
+			// list all appendices for the build
+			{
+				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, new Uri($"api/v2/builds/{TestNamespace}/{BucketId}/{buildId}/appendix", UriKind.Relative));
+				request.Headers.Add("Accept", CustomMediaTypeNames.UnrealCompactBinary);
+
+				using HttpResponseMessage result = await _httpClient!.SendAsync(request);
+				await result.EnsureSuccessStatusCodeWithMessageAsync();
+				byte[] b = await result.Content.ReadAsByteArrayAsync();
+				CbObject o = new CbObject(b);
+
+				string[] found = o["appendices"].AsArray().Select(f => f.AsString()).ToArray();
+				string[] expected = new[] {"test.cbo", "test.bin", "test.json", "test.txt"};
+				CollectionAssert.AreEquivalent(expected, found);
 			}
 		}
 

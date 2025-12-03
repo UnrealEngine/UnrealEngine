@@ -307,6 +307,12 @@ namespace Jupiter.Controllers
 					await _refService.DeleteAsync(ns, bucket, refId);
 				}
 
+				await foreach (string appendixName in _buildStore.GetBuildAppendixesAsync(ns, bucket, buildId))
+				{
+					RefId refId = RefId.FromName($"{buildId}/appendix/{appendixName}");
+					await _refService.DeleteAsync(ns, bucket, refId);
+				}
+
 				await _buildStore.DeleteBuild(ns, bucket, buildId);
 			}
 			catch (RemoteServiceException e)
@@ -726,9 +732,9 @@ namespace Jupiter.Controllers
 
 				BlockContext newBlockContext = BlockContext.FromObject(newBuildObject);
 
-				await foreach ((string partName, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
-				{
-					(RefRecord refRecord, BlobContents? contents) = await _refService.GetAsync(ns, bucket, RefId.FromName($"{buildId}/{partId}"));
+				async Task CopyRefAsync(NamespaceId ns, BucketId bucket, RefId oldRefId, NamespaceId targetNamespace, BucketId targetBucket, RefId newRefId, CbObjectId? buildPart = null)
+				{ 
+					(RefRecord refRecord, BlobContents? contents) = await _refService.GetAsync(ns, bucket, oldRefId);
 					if (contents == null)
 					{
 						// large blob that is not inlined, needs to be copied
@@ -758,13 +764,11 @@ namespace Jupiter.Controllers
 								// we are remapping the blobs so the raw hash is not valid
 								referencedBlobs.Clear();
 
-								IAsyncEnumerable<ContentIdMapping> mappings =
-									contentIdStore.GetContentIdMappingsAsync(ns, contentIdAttachment.Identifier, CancellationToken.None);
+								IAsyncEnumerable<ContentIdMapping> mappings = contentIdStore.GetContentIdMappingsAsync(ns, contentIdAttachment.Identifier, CancellationToken.None);
 								await foreach (ContentIdMapping mapping in mappings)
 								{
 									// copy the content id
-									await contentIdStore.PutAsync(targetNamespace, contentIdAttachment.Identifier, mapping.ReferencedBlobs,
-										mapping.Weight);
+									await contentIdStore.PutAsync(targetNamespace, contentIdAttachment.Identifier, mapping.ReferencedBlobs, mapping.Weight);
 
 									referencedBlobs.AddRange(mapping.ReferencedBlobs);
 								}
@@ -781,14 +785,22 @@ namespace Jupiter.Controllers
 						}
 					}
 
-					await _buildStore.PutBuildPartAsync(targetNamespace, targetBucket, newBuildId, partId, partName, ttl);
-
 					List<ContentHash> missingHashes = new List<ContentHash>();
 					const int RetryAttempts = 3;
 					for (int i = 0; i < RetryAttempts; i++)
 					{
-						missingHashes = await PutBuildPartRefAsync(targetNamespace, targetBucket, newBuildId, partId, newBlockContext, payloadObject,
-							payloadHash);
+						if (buildPart != null)
+						{
+							missingHashes = await PutBuildPartRefAsync(targetNamespace, targetBucket, newBuildId, buildPart.Value, newBlockContext, payloadObject, payloadHash);
+						}
+						else
+						{
+							(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(targetNamespace, targetBucket, newRefId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
+
+							missingHashes = new List<ContentHash>(missingReferences);
+							missingHashes.AddRange(missingBlobs);
+						}
+						
 						if (missingHashes.Count != 0)
 						{
 							using TelemetrySpan scope = _tracer.StartActiveSpan("copy.blobs").SetAttribute("operation.name", "copy.blobs");
@@ -811,6 +823,23 @@ namespace Jupiter.Controllers
 					{
 						throw new Exception($"Hashes missing when copying build after {RetryAttempts} attempts.");
 					}
+				}
+
+				await foreach (string name in _buildStore.GetBuildAppendixesAsync(ns, bucket, buildId))
+				{
+					RefId oldAppendixRef = RefId.FromName($"{buildId}/appendix/{name}");
+					RefId newAppendixRef = RefId.FromName($"{newBuildId}/appendix/{name}");
+					await CopyRefAsync(ns, bucket, oldAppendixRef, targetNamespace, targetBucket, newAppendixRef, buildPart: null);
+
+					await _buildStore.PutBuildAppendixAsync(targetNamespace, targetBucket, newBuildId, name, ttl);
+				}
+
+				await foreach ((string partName, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
+				{
+					RefId oldRefId = RefId.FromName($"{buildId}/{partId}");
+					RefId newRefId = RefId.FromName($"{newBuildId}/{partId}");
+					await CopyRefAsync(ns, bucket, oldRefId, targetNamespace, targetBucket, newRefId, buildPart: partId);
+					await _buildStore.PutBuildPartAsync(targetNamespace, targetBucket, newBuildId, partId, partName, ttl);
 				}
 
 				return Ok(new CopyBuildResponse {BuildId = newBuildId});
@@ -1003,7 +1032,10 @@ namespace Jupiter.Controllers
 			BuildRecord? buildRecord = await GetBuildWithRetriesAsync(ns, bucket, buildId);
 			if (buildRecord == null)
 			{
-				throw new NotImplementedException($"No build found for namespace {ns} bucket {bucket} name {buildId}");
+				return BadRequest(new ProblemDetails
+				{
+					Title = $"No build found for namespace {ns} bucket {bucket} name {buildId}"
+				});
 			}
 
 			// build is finalized, we should not modify it
@@ -1209,6 +1241,373 @@ namespace Jupiter.Controllers
 				await _blockStore.AddBlockToContextAsync(ns, blockContext, metadataBlobId);
 			});
 		}
+
+		#region Appendix file endpoints
+		[HttpGet("{ns}/{bucket}/{buildId}/appendix/{appendixFileName}")]
+		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Json)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> GetAppendixFileAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string appendixFileName)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			LogAuditEntry(HttpMethod.Get, nameof(GetAppendixFileAsync), ns, bucket, buildId, null);
+
+			try
+			{
+				Tracer.CurrentSpan.SetAttribute("filename", appendixFileName);
+				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+				
+				RefId refId = RefId.FromName($"{buildId}/appendix/{appendixFileName}");
+				(RefRecord objectRecord, BlobContents? maybeBlob) = await _refService.GetAsync(ns, bucket, refId, Array.Empty<string>());
+
+				if (maybeBlob == null)
+				{
+					throw new InvalidOperationException($"Blob was null when attempting to fetch {ns} {bucket} {buildId}");
+				}
+
+				await using BlobContents blob = maybeBlob;
+
+				if (!objectRecord.IsFinalized)
+				{
+					// we do not consider un-finalized objects as valid
+					return BadRequest(new ProblemDetails { Title = $"Build {buildId} in bucket {objectRecord.Bucket} with appendix {appendixFileName} stored as ref {objectRecord.Name} is not finalized." });
+				}
+
+				Response.Headers[CommonHeaders.HashHeaderName] = objectRecord.BlobIdentifier.ToString();
+				Response.Headers[CommonHeaders.LastAccessHeaderName] = objectRecord.LastAccess.ToString(CultureInfo.InvariantCulture);
+
+				async Task WriteBody(BlobContents blobContents, string contentType)
+				{
+					IServerTiming? serverTiming = Request.HttpContext.RequestServices.GetService<IServerTiming>();
+					using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope("body.write", "Time spent writing body");
+
+					long contentLength = blobContents.Length;
+					using TelemetrySpan scope = _tracer.StartActiveSpan("body.write").SetAttribute("operation.name", "body.write");
+					scope.SetAttribute("content-length", contentLength);
+					const int BufferSize = 64 * 1024;
+					Stream outputStream = Response.Body;
+					Response.ContentLength = contentLength;
+					Response.ContentType = contentType;
+					Response.StatusCode = StatusCodes.Status200OK;
+					try
+					{
+						await StreamCopyOperation.CopyToAsync(blobContents.Stream, outputStream, count: null, bufferSize: BufferSize, cancel: Response.HttpContext.RequestAborted);
+					}
+					catch (OperationCanceledException)
+					{
+						// do not raise exceptions for cancelled writes
+						// as we have already started writing a response we can not change the status code
+						// so we just drop a warning and proceed
+						_logger.LogWarning("The operation was canceled while writing the body");
+					}
+				}
+
+				string responseType = _formatResolver.GetResponseType(Request, null, CustomMediaTypeNames.UnrealCompactBinary);
+				Tracer.CurrentSpan.SetAttribute("response-type", responseType);
+
+				switch (responseType)
+				{
+					case CustomMediaTypeNames.UnrealCompactBinary:
+						{
+							// for compact binary we can just serialize our internal object
+							await WriteBody(blob, CustomMediaTypeNames.UnrealCompactBinary);
+
+							break;
+						}
+					case MediaTypeNames.Application.Json:
+						{
+							byte[] blobMemory;
+							{
+								using TelemetrySpan scope = _tracer.StartActiveSpan("json.readblob").SetAttribute("operation.name", "json.readblob");
+								blobMemory = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
+							}
+							CbObject cb = new CbObject(blobMemory);
+							string s = cb.ToJson();
+							await using BlobContents contents = new BlobContents(Encoding.UTF8.GetBytes(s));
+							await WriteBody(contents, MediaTypeNames.Application.Json);
+							break;
+						}
+
+					case CustomMediaTypeNames.UnrealCompressedBuffer:
+					case MediaTypeNames.Application.Octet:
+						{
+							byte[] blobMemory = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
+							CbObject cb = new CbObject(blobMemory);
+							IoHash rawHash = cb["RawHash"].AsBinaryAttachment().Hash;
+							(BlobContents blobContents, string mediaType, BlobId? contentHash) = await _blobStore.GetCompressedObjectAsync(ns, ContentId.FromIoHash(rawHash), HttpContext.RequestServices);
+
+							StringValues acceptHeader = Request.Headers["Accept"];
+							if (!acceptHeader.Contains("*/*") && acceptHeader.Count != 0 && !acceptHeader.Contains(mediaType))
+							{
+								return new UnsupportedMediaTypeResult();
+							}
+
+							if (contentHash != null && Request.Headers.Range.Count == 0)
+							{
+								// send the hash of the object is we are fetching the full blob
+								Response.Headers[CommonHeaders.HashHeaderName] = contentHash.ToString();
+							}
+
+							if (blobContents.RedirectUri != null)
+							{
+								return Redirect(blobContents.RedirectUri.ToString());
+							}
+
+							if (_nginxRedirectHelper.CanRedirect(Request, blobContents))
+							{
+								return _nginxRedirectHelper.CreateActionResult(blobContents, mediaType);
+							}
+
+							return File(blobContents.Stream, mediaType, enableRangeProcessing: true);
+						}
+					default:
+						throw new NotImplementedException($"Unknown expected response type {responseType}");
+				}
+
+				// this result is ignored as we write to the body explicitly
+				return new EmptyResult();
+
+			}
+			catch (NamespaceNotFoundException e)
+			{
+				return NotFound(new ProblemDetails { Title = $"Namespace {e.Namespace} did not exist" });
+			}
+			catch (RefNotFoundException)
+			{
+				return NotFound(new ProblemDetails { Title = $"Appendix \'{appendixFileName}\' in build {buildId} and bucket {bucket} did not exist" });
+			}
+			catch (BlobNotFoundException e)
+			{
+				return NotFound(new ProblemDetails { Title = $"Blob {e.Blob} in {e.Ns} not found" });
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
+		}
+
+		[HttpPut("{ns}/{bucket}/{buildId}/appendix/{appendixFileName}")]
+		[DisableRequestSizeLimit]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json, CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> PutAppendixFileAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string appendixFileName)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			_diagnosticContext.Set("Content-Length", Request.ContentLength ?? -1);
+			
+			Tracer.CurrentSpan.SetAttribute("filename", appendixFileName);
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			LogAuditEntry(HttpMethod.Put, nameof(PutAppendixFileAsync), ns, bucket, buildId, null);
+
+			CbObject payloadObject;
+			BlobId payloadHash;
+			try
+			{
+				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, "put-appendix", HttpContext.RequestAborted);
+
+				switch (Request.ContentType)
+				{
+					case MediaTypeNames.Application.Json:
+						{
+							await using MemoryStream ms = new MemoryStream();
+							await using Stream payloadStream = payload.GetStream();
+							await payloadStream.CopyToAsync(ms);
+							byte[] b = ms.ToArray();
+							string s = Encoding.UTF8.GetString(b);
+							payloadObject = CbObject.FromJson(s);
+							payloadHash = BlobId.FromBlob(payloadObject.GetView().ToArray());
+							break;
+						}
+					case CustomMediaTypeNames.UnrealCompactBinary:
+						{
+							await using MemoryStream ms = new MemoryStream();
+							await using Stream payloadStream = payload.GetStream();
+							await payloadStream.CopyToAsync(ms);
+							payloadObject = new CbObject(ms.ToArray());
+							payloadHash = BlobId.FromBlob(payloadObject.GetView().ToArray());
+							break;
+						}
+					case CustomMediaTypeNames.UnrealCompressedBuffer:
+						{
+							bool? bypassCache = _namespacePolicyResolver.GetPoliciesForNs(ns).BypassCacheOnWrite;
+							ContentId cid = await _blobStore.PutCompressedObjectAsync(ns, payload, null, HttpContext.RequestServices, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
+
+							CbWriter writer = new CbWriter();
+							writer.BeginObject();
+							writer.WriteBinaryAttachment("RawHash", cid.AsIoHash());
+							writer.WriteInteger("RawSize", payload.Length);
+							writer.EndObject();
+
+							byte[] blob = writer.ToByteArray();
+							payloadObject = new CbObject(blob);
+							payloadHash = BlobId.FromBlob(blob);
+
+							break;
+						}
+					case MediaTypeNames.Application.Octet:
+						{
+							await using MemoryStream ms = new MemoryStream();
+							await using Stream payloadStream = payload.GetStream();
+							await payloadStream.CopyToAsync(ms);
+							byte[] b = ms.ToArray();
+							BlobId hash = BlobId.FromBlob(b);
+
+							bool? bypassCache = _namespacePolicyResolver.GetPoliciesForNs(ns).BypassCacheOnWrite;
+							BlobId id = await _blobStore.PutObjectAsync(ns, b, hash, bucketHint:bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
+
+							CbWriter writer = new CbWriter();
+							writer.BeginObject();
+							writer.WriteBinaryAttachment("RawHash", id.AsIoHash());
+							writer.WriteInteger("RawSize", payload.Length);
+							writer.EndObject();
+
+							byte[] blob = writer.ToByteArray();
+							payloadObject = new CbObject(blob);
+							payloadHash = BlobId.FromBlob(blob);
+
+							break;
+						}
+					default:
+						throw new Exception($"Unknown request type {Request.ContentType}");
+				}
+			}
+			catch (HashMismatchException e)
+			{
+				return BadRequest(new ProblemDetails
+				{
+					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\""
+				});
+			}
+			catch (ClientSendSlowException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
+			}
+
+			BuildRecord? buildRecord = await GetBuildWithRetriesAsync(ns, bucket, buildId);
+			if (buildRecord == null)
+			{
+				return BadRequest(new ProblemDetails
+				{
+					Title = $"No build found for namespace {ns} bucket {bucket} name {buildId}"
+				});
+			}
+
+			try
+			{
+				RefId refId = RefId.FromName($"{buildId}/appendix/{appendixFileName}");
+				using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put").SetAttribute("resource.name", refId.ToString());
+
+				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
+
+				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
+				missingHashes.AddRange(missingBlobs);
+				ContentHash[] missingArray = missingHashes.ToArray();
+				scope.SetAttribute("NeedsCount", missingArray.Length);
+
+				if (missingHashes.Count == 0)
+				{
+					uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
+					await _buildStore.PutBuildAppendixAsync(ns, bucket, buildId, appendixFileName, ttl);
+				}
+				return Ok(new PutObjectResponse(missingHashes.ToArray()));
+			}
+			catch (RefAlreadyExistsException)
+			{
+				return Problem($"Appendix {appendixFileName} for build {ns} {bucket} {buildId} already exists", statusCode: (int)HttpStatusCode.Conflict);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
+		}
+
+		[HttpDelete("{ns}/{bucket}/{buildId}/appendix/{appendixFileName}")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> DeleteAppendixFileAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string appendixFileName)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.DeleteObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			_diagnosticContext.Set("Content-Length", Request.ContentLength ?? -1);
+			
+			Tracer.CurrentSpan.SetAttribute("filename", appendixFileName);
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			LogAuditEntry(HttpMethod.Delete, nameof(DeleteAppendixFileAsync), ns, bucket, buildId, null);
+
+			BuildRecord? buildRecord = await GetBuildWithRetriesAsync(ns, bucket, buildId);
+			if (buildRecord == null)
+			{
+				return BadRequest(new ProblemDetails { Title = $"No build found for namespace {ns} bucket {bucket} name {buildId}" });
+			}
+
+			try
+			{
+				RefId refId = RefId.FromName($"{buildId}/appendix/{appendixFileName}");
+				using TelemetrySpan scope = _tracer.StartActiveSpan("ref.delete").SetAttribute("operation.name", "ref.delete").SetAttribute("resource.name", refId.ToString());
+
+				await _refService.DeleteAsync(ns, bucket, refId, cancellationToken: HttpContext.RequestAborted);
+
+				await _buildStore.DeleteBuildAppendixAsync(ns, bucket, buildId, appendixFileName);
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
+
+			return Ok();
+		}
+
+		[HttpGet("{ns}/{bucket}/{buildId}/appendix")]
+		[Produces(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> ListAppendixFilesAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			LogAuditEntry(HttpMethod.Get, nameof(ListAppendixFilesAsync), ns, bucket, buildId, null);
+
+			try
+			{
+				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+				List<string> appendixes = await _buildStore.GetBuildAppendixesAsync(ns, bucket, buildId).ToListAsync();
+
+				return Ok(new ListAppendixFileResponse {Appendices = appendixes});
+			}
+			catch (NamespaceNotFoundException e)
+			{
+				return NotFound(new ProblemDetails { Title = $"Namespace {e.Namespace} did not exist" });
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
+		}
+
+		#endregion
 
 		[HttpGet("{ns}/{bucket}/{buildId}/parts/{partId}/fileList")]
 		[ProducesDefaultResponseType]
@@ -2201,6 +2600,14 @@ namespace Jupiter.Controllers
 
 		[CbField("newPlatform")]
 		public string? NewPlatform { get; set; }
+	}
+
+	public class ListAppendixFileResponse
+	{
+		[CbField("appendices")]
+#pragma warning disable CA2227
+		public List<string> Appendices { get; set; } = null!;
+#pragma warning restore CA2227
 	}
 
 	public class BuildSearchResult

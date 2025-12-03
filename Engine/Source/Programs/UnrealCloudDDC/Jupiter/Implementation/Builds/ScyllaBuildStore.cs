@@ -52,6 +52,15 @@ public class ScyllaBuildStore : IBuildStore
 					PRIMARY KEY ((namespace, bucket_id, build_id), part_id)
 				);"
 			));
+
+			_session.Execute(new SimpleStatement(@$"CREATE TABLE IF NOT EXISTS build_appendixes (
+					namespace text,
+					bucket_id text,
+					build_id blob,
+					appendix_name text,
+					PRIMARY KEY ((namespace, bucket_id, build_id), appendix_name)
+				);"
+			));
 		}
 		_getTtlStatement = _session.Prepare("SELECT TTL(build_object) as ttl FROM builds WHERE namespace = ? AND bucket_id = ? AND build_id = ?");
 	}
@@ -169,6 +178,55 @@ public class ScyllaBuildStore : IBuildStore
 		}
 	}
 
+	public async Task PutBuildAppendixAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string appendixName, uint ttl)
+	{
+		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.put_build_appendix");
+
+		try
+		{
+			await _mapper.InsertAsync<ScyllaBuildAppendixEntry>(new ScyllaBuildAppendixEntry(ns, bucket, buildId, appendixName), insertNulls: false, ttl: (int)ttl);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+	}
+
+	public async IAsyncEnumerable<string> GetBuildAppendixesAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId)
+	{
+		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_build_appendixes");
+		
+		IEnumerable<ScyllaBuildAppendixEntry> entries;
+		try
+		{
+			entries = await _mapper.FetchAsync<ScyllaBuildAppendixEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(),
+				bucket.ToString(), buildId.ToByteArray());
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+		
+		foreach (ScyllaBuildAppendixEntry entry in entries)
+		{
+			yield return entry.AppendixName;
+		}
+	}
+
+	public async Task DeleteBuildAppendixAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string appendixName)
+	{
+		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.delete_build_appendix");
+
+		try
+		{
+			await _mapper.DeleteAsync<ScyllaBuildAppendixEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ? AND appendix_name = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray(), appendixName);
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+	}
+
 	public async Task<uint?> GetTTL(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_build_ttl");
@@ -252,12 +310,29 @@ public class ScyllaBuildStore : IBuildStore
 		{
 			await _mapper.InsertAsync<ScyllaBuildPartEntry>(buildPartEntry, false, (int)ttl);
 		}
+
+		
+		IEnumerable<ScyllaBuildAppendixEntry> appendixes;
+		try
+		{
+			appendixes = await _mapper.FetchAsync<ScyllaBuildAppendixEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
+
+		foreach (ScyllaBuildAppendixEntry appendixEntry in appendixes)
+		{
+			await _mapper.InsertAsync<ScyllaBuildAppendixEntry>(appendixEntry, false, (int)ttl);
+		}
 	}
 
 	public async Task DeleteBuild(NamespaceId ns, BucketId bucket, CbObjectId buildId)
 	{
 		try
 		{
+			await _mapper.DeleteAsync<ScyllaBuildAppendixEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
 			await _mapper.DeleteAsync<ScyllaBuildPartEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
 			await _mapper.DeleteAsync<ScyllaBuildEntry>("WHERE namespace = ? AND bucket_id = ? AND build_id = ?", ns.ToString(), bucket.ToString(), buildId.ToByteArray());
 		}
@@ -357,4 +432,39 @@ public class ScyllaBuildPartEntry
 	[Cassandra.Mapping.Attributes.Column("part_id")]
 	[Cassandra.Mapping.Attributes.ClusteringKey]
 	public byte[] PartId { get; set; }
+}
+
+[Cassandra.Mapping.Attributes.Table("build_appendixes")]
+public class ScyllaBuildAppendixEntry
+{
+	public ScyllaBuildAppendixEntry()
+	{
+		Namespace = null!;
+		BucketId = null!;
+		BuildId = null!;
+		AppendixName = null!;
+	}
+	
+	public ScyllaBuildAppendixEntry(NamespaceId @namespace, BucketId bucketId, CbObjectId buildId, string appendixName)
+	{
+		Namespace = @namespace.ToString();
+		BucketId = bucketId.ToString();
+		BuildId = buildId.ToByteArray();
+		AppendixName = appendixName;
+	}
+
+	[Cassandra.Mapping.Attributes.PartitionKey]
+	public string Namespace { get; set; }
+
+	[Cassandra.Mapping.Attributes.Column("bucket_id")]
+	[Cassandra.Mapping.Attributes.PartitionKey]
+	public string BucketId { get; set; }
+
+	[Cassandra.Mapping.Attributes.Column("build_id")]
+	[Cassandra.Mapping.Attributes.PartitionKey]
+	public byte[] BuildId { get; set; }
+
+	[Cassandra.Mapping.Attributes.Column("appendix_name")]
+	[Cassandra.Mapping.Attributes.ClusteringKey]
+	public string AppendixName { get; set; }
 }
