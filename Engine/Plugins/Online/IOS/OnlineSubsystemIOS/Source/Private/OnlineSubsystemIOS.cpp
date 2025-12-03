@@ -172,7 +172,8 @@ bool FOnlineSubsystemIOS::Init()
 		if (IsInAppPurchasingEnabled())
 		{
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS		// tvOS & VisionOS ONLY support AppStore
-			if (FMarketplaceKitModule::GetCurrentTypeStatic() == EMarketplaceType::AppStore)
+			EMarketplaceType CurrentMarketplace = FMarketplaceKitModule::GetCurrentTypeStatic();
+			if (CurrentMarketplace == EMarketplaceType::AppStore || CurrentMarketplace == EMarketplaceType::TestFlight)
 #endif
 			{
 				StoreV2Interface = MakeShareable(new FOnlineStoreIOS(this));
