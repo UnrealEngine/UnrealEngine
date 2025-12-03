@@ -24,7 +24,7 @@ UE_AUTORTFM_API void InitializeForUE(RollbackWriteFn RollbackWrite = nullptr);
 
 #else
 
-inline void InitializeForUE(RollbackWriteFn) {}
+inline void InitializeForUE([[maybe_unused]] RollbackWriteFn RollbackWrite = nullptr) {}
 
 #endif
 
