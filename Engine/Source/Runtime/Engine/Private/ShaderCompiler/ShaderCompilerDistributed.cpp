@@ -610,6 +610,13 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 					// Dumping debug info in case the compile job crashes the cooker
 					FShaderCompileInternalUtilities::DumpDebugInfo(*Job);
 
+					Job->ForEachSingleShaderJob(
+						[](FShaderCompileJob& SingleJob)
+						{
+							SingleJob.Output = FShaderCompilerOutput();
+							SingleJob.bFinalized = false;
+						});
+
 					FShaderCompileUtilities::ExecuteShaderCompileJob(*Job);
 				}
 			}
