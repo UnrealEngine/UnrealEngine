@@ -39,7 +39,7 @@ FBoneTransform LoadSkinningBoneObjectSpace(uint BufferOffset, uint BoneIndex)
 
 uint GetSkinningBoneTransformOffset(FSkinningHeader SkinningHeader, uint InstanceIndex, bool bPrevious)
 {
-	return SkinningHeader.TransformBufferOffset + (InstanceIndex + (bPrevious ^ SkinningHeader.CurrentTransformSlot)) * SkinningHeader.MaxTransformCount;
+	return SkinningHeader.TransformBufferOffset + (InstanceIndex * (SkinningHeader.bIsRefPose ? 0 : 1) + (bPrevious ^ SkinningHeader.CurrentTransformSlot)) * SkinningHeader.MaxTransformCount;
 }
 
 uint GetSkinningBoneTransformOffset(uint PrimitiveIndex, uint InstanceIndex, bool bPrevious)

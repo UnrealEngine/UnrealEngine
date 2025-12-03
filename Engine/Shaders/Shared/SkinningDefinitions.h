@@ -20,40 +20,21 @@ namespace UE::HLSL
 {
 #endif
 
-struct FBankRecordHeader
+struct FAnimBankBlockHeader
 {
-	uint BoneCount;
+	float Time;
+	uint BoneMapOffset;
+	uint SequenceTransformIndex;
+	uint MappingTransformIndex;
+	uint OutputTransformIndex;
 	uint FrameCount;
-
-	float SampleRate;
-	float PlayRate;
-
-	float CurrentTime;
-	float PreviousTime;
-
-	uint TransformOffset	: 29;
-	uint Playing			: 1;
-	uint Interpolating		: 1;
-	uint HasScale			: 1;
+	uint BoneCount                      : 16;
+	uint OutputTransformCopyIndexOffset : 16;
+	uint BlockLocalIndex                : 16;
+	uint BlockTransformCount            : 16;
 };
 
-struct FBankBlockHeader
-{
-	uint BlockLocalIndex;
-	uint BlockBoneCount;
-	uint BlockTransformOffset;
-	uint BankRecordOffset;
-};
-
-struct FBankScatterHeader
-{
-	uint BlockLocalIndex;
-	uint BlockSrcBoneMapOffset;
-	uint BlockSrcTransformOffset;
-	uint BlockDstTransformOffset;
-	uint BlockTransformCount : 8;
-	uint TotalTransformCount : 24;
-};
+static_assert(sizeof(FAnimBankBlockHeader) == 32);
 
 #define ANIM_BANK_FLAG_NONE			0x0
 #define ANIM_BANK_FLAG_LOOPING		0x1
@@ -68,6 +49,9 @@ struct FBankScatterHeader
 #else
 #define UINT_TYPE uint
 #endif
+
+// Animation is always sampled at 30hz
+#define ANIM_BANK_SAMPLE_RATE 30.0f
 
 #define SKINNING_BUFFER_HIERARCHY_OFFSET_BITS 22
 #define SKINNING_BUFFER_HIERARCHY_OFFSET_MAX (1 << SKINNING_BUFFER_HIERARCHY_OFFSET_BITS) - 1
@@ -89,9 +73,12 @@ struct FSkinningHeader
 	UINT_TYPE MaxTransformCount       : 16;
 	UINT_TYPE CurrentTransformSlot    : 1;
 	UINT_TYPE MaxInfluenceCount       : SKINNING_BUFFER_INFLUENCE_BITS;
-	UINT_TYPE UniqueAnimationCount    : 7;
 	UINT_TYPE bHasScale               : 1;
+	UINT_TYPE bIsRefPose              : 1;
+	UINT_TYPE Unused                  : 6;
 };
+
+static_assert(sizeof(FSkinningHeader) == 16);
 
 #endif // defined(__cplusplus) || COMPILER_SUPPORTS_HLSL2021
 

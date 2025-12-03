@@ -547,6 +547,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FGPUSkinVertexFactoryCommonShaderParameters, )
 	// number of influences for this draw call, 4 or 8
 	SHADER_PARAMETER(uint32, NumBoneInfluencesParam)
 	SHADER_PARAMETER(uint32, bIsMorphTarget)
+	SHADER_PARAMETER(uint32, bIsRefPose)
 	SHADER_PARAMETER(uint32, TransformStorageMode)
 	SHADER_PARAMETER(uint32, SectionBoneOffset)
 	SHADER_PARAMETER(uint32, TransformBufferOffset)
@@ -585,6 +586,7 @@ void GetGPUSkinVertexFactoryCommonShaderParameters(
 		ShaderParameters.MaxTransformCount = 0;
 		ShaderParameters.CurrentTransformSlot = 0;
 		ShaderParameters.TransformStorageMode = GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
+		ShaderParameters.bIsRefPose = false;
 	}
 	else
 	{
@@ -605,6 +607,7 @@ void GetGPUSkinVertexFactoryCommonShaderParameters(
 		ShaderParameters.CurrentTransformSlot = SkinningHeader->CurrentTransformSlot;
 		ShaderParameters.SectionBoneOffset = VertexFactory->GetBoneOffset();
 		ShaderParameters.TransformStorageMode = ShaderData.SectionBoneMapBuffer.IsValid() ? GPUSKIN_TRANSFORM_STORAGE_DIRECT : GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
+		ShaderParameters.bIsRefPose = SkinningHeader->bIsRefPose;
 	}
 	ShaderParameters.BoneUpdatedFrameNumber = ShaderData.UpdatedFrameNumber;
 	ShaderParameters.SectionBoneMap = ShaderData.SectionBoneMapBuffer ? ShaderData.SectionBoneMapBuffer : GNullVertexBuffer.VertexBufferSRV;

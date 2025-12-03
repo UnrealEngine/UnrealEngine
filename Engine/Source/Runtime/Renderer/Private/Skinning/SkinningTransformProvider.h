@@ -58,6 +58,7 @@ enum class EDirtyBoneTransforms : uint8
 ENUM_CLASS_FLAGS(EDirtyBoneTransforms);
 
 class FSkinningSceneExtensionProxy;
+class FRDGScatterUploadBuilder;
 
 class FSkinningTransformProvider : public ISceneExtension
 {
@@ -99,6 +100,7 @@ public:
 			const TConstArrayView<FSkeletonBatch> InSkeletonBatches,
 			const FSceneViewFamily& InViewFamily,
 			FRDGBuilder& InGraphBuilder,
+			FRDGScatterUploadBuilder& InScatterUploadBuilder,
 			FRDGBufferRef InTransformBuffer,
 			FRDGBufferSRVRef InHierarchyBufferSRV
 		)
@@ -107,6 +109,7 @@ public:
 		, Indirections(InIndirections)
 		, SkeletonBatches(InSkeletonBatches)
 		, GraphBuilder(InGraphBuilder)
+		, ScatterUploadBuilder(InScatterUploadBuilder)
 		, TransformBuffer(InTransformBuffer)
 		, HierarchyBufferSRV(InHierarchyBufferSRV)
 		, ViewFamily(InViewFamily)
@@ -119,6 +122,7 @@ public:
 		TConstArrayView<FSkeletonBatch> SkeletonBatches;
 
 		FRDGBuilder& GraphBuilder;
+		FRDGScatterUploadBuilder& ScatterUploadBuilder;
 		FRDGBufferRef TransformBuffer;
 		FRDGBufferSRVRef HierarchyBufferSRV;
 

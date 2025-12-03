@@ -510,7 +510,7 @@ FComputeBoneMatrixInputs GetComputeBoneMatrixInputs(FInstanceSceneData SceneData
 	FComputeBoneMatrixInputs Inputs;
 	Inputs.BoneMatrices = BoneMatrices;
 	Inputs.SectionBoneMap = GPUSkinVF.SectionBoneMap;
-	Inputs.BoneTransformOffset = GetSkinningBoneTransformOffset(GPUSkinVF.TransformBufferOffset, SceneData.SkinningData, GPUSkinVF.CurrentTransformSlot, GPUSkinVF.MaxTransformCount, bPreviousTransform);
+	Inputs.BoneTransformOffset = GetSkinningBoneTransformOffset(GPUSkinVF.TransformBufferOffset, SceneData.SkinningData * (GPUSkinVF.bIsRefPose ? 0 : 1), GPUSkinVF.CurrentTransformSlot, GPUSkinVF.MaxTransformCount, bPreviousTransform);
 	Inputs.TransformStorageMode = GPUSkinVF.TransformStorageMode;
 	Inputs.SectionBoneOffset = GPUSkinVF.SectionBoneOffset;
 	return Inputs;

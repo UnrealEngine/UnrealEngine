@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/AnimBank.h"
-#include "Animation/AnimBank.h"
 #include "Animation/AnimBoneCompressionCodec.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimSequenceDecompressionContext.h"
@@ -25,6 +24,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UObjectThreadContext.h"
+#include "UObject/AnimObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBank)
 
@@ -566,54 +566,58 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 			BoneIndices[Index] = (FBoneIndexType)Index;
 		}
 
-		FBoneContainer BoneContainer(BoneIndices, UE::Anim::FCurveFilterSettings(), *AnimBank->Asset);
-
-		int32 KeyIndex = 0;
-
-		for (uint32 Frame = 0; Frame < BankEntry.FrameCount; ++Frame)
 		{
-			// Some paths in the decompression code use mem stack, so make sure we put a mark here.
-			FMemMark Mark(FMemStack::Get());
+			TRACE_CPUPROFILER_EVENT_SCOPE(FAnimBankBuildAsyncCacheTask::BuildData);
+			FBoneContainer BoneContainer(BoneIndices, UE::Anim::FCurveFilterSettings(), *AnimBank->Asset);
 
-			const double SeekTime = Sequence->GetSamplingFrameRate().AsSeconds(FFrameTime(int32(Frame)));
+			int32 KeyIndex = 0;
 
-			FCompactPose AnimPose;
-			AnimPose.SetBoneContainer(&BoneContainer);
-			FBlendedCurve AnimCurve;
-			AnimCurve.InitFrom(BoneContainer);
-			UE::Anim::FStackAttributeContainer AnimAttributes;
-
-			FAnimExtractContext ExtractionContext(SeekTime);
-			FAnimationPoseData AnimationPoseData(AnimPose, AnimCurve, AnimAttributes);
-			Sequence->GetAnimationPose(AnimationPoseData, ExtractionContext);
-
-			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
+			for (uint32 Frame = 0; Frame < BankEntry.FrameCount; ++Frame)
 			{
-				const FCompactPoseBoneIndex CompactIndex = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIndex));
-				const int32 ParentIndex = MeshRefSkeleton.GetParentIndex(MeshBoneIndex);
-				if (SampledGlobalMeshPose.IsValidIndex(ParentIndex) && ParentIndex < MeshBoneIndex)
-				{
-					SampledGlobalMeshPose[MeshBoneIndex] = AnimationPoseData.GetPose()[CompactIndex] * SampledGlobalMeshPose[ParentIndex];
-				}
-				else
-				{
-					SampledGlobalMeshPose[MeshBoneIndex] = MeshLocalRefPose[MeshBoneIndex];
-				}
-			}
+				TRACE_CPUPROFILER_EVENT_SCOPE(FAnimBankBuildAsyncCacheTask::Frame);
+				// Some paths in the decompression code use mem stack, so make sure we put a mark here.
+				FMemMark Mark(FMemStack::Get());
 
-			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
-			{
-				BankEntry.PositionKeys[KeyIndex] = FVector3f(SampledGlobalMeshPose[MeshBoneIndex].GetTranslation());
-				BankEntry.RotationKeys[KeyIndex] = FQuat4f(SampledGlobalMeshPose[MeshBoneIndex].GetRotation());
+				const double SeekTime = Sequence->GetSamplingFrameRate().AsSeconds(FFrameTime(int32(Frame)));
 
-				// Expand animated bounds
+				FCompactPose AnimPose;
+				AnimPose.SetBoneContainer(&BoneContainer);
+				FBlendedCurve AnimCurve;
+				AnimCurve.InitFrom(BoneContainer);
+				UE::Anim::FStackAttributeContainer AnimAttributes;
+
+				FAnimExtractContext ExtractionContext(SeekTime);
+				FAnimationPoseData AnimationPoseData(AnimPose, AnimCurve, AnimAttributes);
+				Sequence->GetAnimationPose(AnimationPoseData, ExtractionContext);
+
+				for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
 				{
-					const VectorRegister4Float VecBonePosition = VectorLoadFloat3(&BankEntry.PositionKeys[KeyIndex].X);
-					VecAnimatedBoundsMin = VectorMin(VecAnimatedBoundsMin, VecBonePosition);
-					VecAnimatedBoundsMax = VectorMax(VecAnimatedBoundsMax, VecBonePosition);
+					const FCompactPoseBoneIndex CompactIndex = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIndex));
+					const int32 ParentIndex = MeshRefSkeleton.GetParentIndex(MeshBoneIndex);
+					if (SampledGlobalMeshPose.IsValidIndex(ParentIndex) && ParentIndex < MeshBoneIndex)
+					{
+						SampledGlobalMeshPose[MeshBoneIndex] = AnimationPoseData.GetPose()[CompactIndex] * SampledGlobalMeshPose[ParentIndex];
+					}
+					else
+					{
+						SampledGlobalMeshPose[MeshBoneIndex] = MeshLocalRefPose[MeshBoneIndex];
+					}
 				}
 
-				++KeyIndex;
+				for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
+				{
+					BankEntry.PositionKeys[KeyIndex] = FVector3f(SampledGlobalMeshPose[MeshBoneIndex].GetTranslation());
+					BankEntry.RotationKeys[KeyIndex] = FQuat4f(SampledGlobalMeshPose[MeshBoneIndex].GetRotation());
+
+					// Expand animated bounds
+					{
+						const VectorRegister4Float VecBonePosition = VectorLoadFloat3(&BankEntry.PositionKeys[KeyIndex].X);
+						VecAnimatedBoundsMin = VectorMin(VecAnimatedBoundsMin, VecBonePosition);
+						VecAnimatedBoundsMax = VectorMax(VecAnimatedBoundsMax, VecBonePosition);
+					}
+
+					++KeyIndex;
+				}
 			}
 		}
 
@@ -661,6 +665,8 @@ void FAnimBankBuildAsyncCacheTask::Reschedule(FQueuedThreadPool* InThreadPool, E
 }
 
 #endif
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 
 void UAnimBank::Serialize(FArchive& Ar)
 {
@@ -1152,6 +1158,247 @@ void UAnimBank::NotifyOnGPUDataChanged()
 
 #endif
 
+float UAnimBank::GetSequencePlayLength(int32 SequenceIndex) const
+{
+#if WITH_EDITORONLY_DATA
+	if (IsCompiling())
+	{
+		if (Sequences.IsValidIndex(SequenceIndex))
+		{
+			if (Sequences[SequenceIndex].Sequence)
+			{
+				return Sequences[SequenceIndex].Sequence->GetPlayLength();
+			}
+		}
+	}
+	else
+#endif
+	if (Data.Entries.IsValidIndex(SequenceIndex))
+	{
+		const float SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
+		return static_cast<float>(Data.Entries[SequenceIndex].FrameCount - 1) * SampleInterval;
+	}
+
+	return 0.0f;
+}
+
+bool UAnimBank::IsSequenceLooping(int32 SequenceIndex) const
+{
+#if WITH_EDITORONLY_DATA
+	if (IsCompiling())
+	{
+		if (Sequences.IsValidIndex(SequenceIndex))
+		{
+			if (Sequences[SequenceIndex].Sequence)
+			{
+				return Sequences[SequenceIndex].bLooping;
+			}
+		}
+	}
+	else
+#endif
+	if (Data.Entries.IsValidIndex(SequenceIndex))
+	{
+		return Data.Entries[SequenceIndex].IsLooping();
+	}
+
+	return false;
+}
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+inline float GetLoopedPosition(float Position, float TrackLength)
+{
+	if (TrackLength >= 0.0f)
+	{
+		Position = TrackLength == 0.0f ? 0.0f : FMath::Fmod(Position, TrackLength);
+
+		// Returns a negative range if input is negative.
+		if (Position < 0.0f)
+		{
+			Position += TrackLength;
+		}
+	}
+	return Position;
+}
+
+void FAnimBankTrackPackedData::Update(float SequenceLength, bool bLooping, float DeltaTime)
+{
+	if (bAutoPlay)
+	{
+		PreviousPosition = Position;
+		Position += PlayRate * DeltaTime;
+		bHasPreviousPosition = false;
+		Wrap(SequenceLength, bLooping);
+	}
+}
+
+void FAnimBankTrackPackedData::Wrap(float SequenceLength, bool bLooping)
+{
+	const EAnimBankTrackLoopMode LoopModeEnum = GetLoopMode();
+
+	if (LoopModeEnum == EAnimBankTrackLoopMode::Loop || (LoopModeEnum == EAnimBankTrackLoopMode::Auto && bLooping))
+	{
+		Position         = GetLoopedPosition(Position, SequenceLength);
+		PreviousPosition = GetLoopedPosition(PreviousPosition, SequenceLength);
+	}
+	else
+	{
+		Position         = FMath::Clamp(Position, 0.0f, SequenceLength);
+		PreviousPosition = FMath::Clamp(PreviousPosition, 0.0f, SequenceLength);
+	}
+}
+
+void FAnimBankTrackPackedData::Serialize(FArchive& Ar)
+{
+	constexpr auto MakeBitMask = [] (uint32 Index) -> uint32 { return ~((1 << Index) - 1); };
+
+	constexpr uint32 ItemIndexBits = 20;
+	constexpr uint32 ItemIndexMask = MakeBitMask(ItemIndexBits);
+
+	constexpr uint32 LoopModeShift = ItemIndexBits;
+	constexpr uint32 LoopModeBits  = 2;
+	constexpr uint32 LoopModeMask  = MakeBitMask(LoopModeBits);
+
+	constexpr uint32 AutoPlayShift = LoopModeShift + LoopModeBits;
+	constexpr uint32 AutoPlayBits  = 1;
+	constexpr uint32 AutoPlayMask  = MakeBitMask(AutoPlayBits);
+	
+	constexpr uint32 HasPreviousPositionShift = AutoPlayShift + AutoPlayBits;
+	constexpr uint32 HasPreviousPositionBits  = 1;
+	constexpr uint32 HasPreviousPositionMask  = MakeBitMask(HasPreviousPositionBits);
+
+	uint32 PackedBits;
+	if (Ar.IsSaving())
+	{
+		PackedBits =
+			   (ItemIndex & ItemIndexMask)
+			| ((LoopMode  & LoopModeMask ) << LoopModeShift)
+			| ((bAutoPlay & AutoPlayMask ) << AutoPlayShift)
+			| ((bHasPreviousPosition & HasPreviousPositionMask) << HasPreviousPositionShift);
+		Ar << PackedBits;
+		Ar << Position;
+
+		if (bAutoPlay)
+		{
+			Ar << PlayRate;
+		}
+		else
+		{
+			Ar << PreviousPosition;
+		}
+	}
+	else
+	{
+		Ar << PackedBits;
+		ItemIndex =  PackedBits & ItemIndexMask;
+		LoopMode  = (PackedBits >> LoopModeShift) & LoopModeMask;
+		bAutoPlay = (PackedBits >> AutoPlayShift) & AutoPlayMask;
+		bHasPreviousPosition = (PackedBits >> HasPreviousPositionShift) & HasPreviousPositionMask;
+		Ar << Position;
+
+		if (bAutoPlay)
+		{
+			Ar << PlayRate;
+		}
+		else
+		{
+			Ar << PreviousPosition;
+		}
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAnimBankRenderData::~FAnimBankRenderData()
+{
+	check(Proxies.Num() == 0);
+}
+
+void FAnimBankRenderData::InsertProxy(FInstancedSkinningSceneExtensionProxy* Proxy)
+{
+	Proxies.FindOrAdd(Proxy);
+}
+
+void FAnimBankRenderData::RemoveProxy(FInstancedSkinningSceneExtensionProxy* Proxy)
+{
+	Proxies.Remove(Proxy);
+}
+
+void FAnimBankRenderData::Patch(FAnimBankTrackPool::FPatch&& Patch)
+{
+	if (Patch.GetNumTracks() != Tracks.GetNumTracks())
+	{
+		for (FInstancedSkinningSceneExtensionProxy* Proxy : Proxies)
+		{
+			Proxy->SetUniqueAnimationCount(Patch.GetNumTracks());
+		}
+	}
+	Tracks.Patch(MoveTemp(Patch));
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAnimBankTransformProviderProxy::FAnimBankTransformProviderProxy(TConstArrayView<FAnimBankItem> InAnimBankItems, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy)
+	: AnimBankItems(InAnimBankItems)
+	, TrackAllocator(new FAnimBankTrackPool)
+	, Tracks(TrackAllocator.Get())
+	, SceneExtensionProxy(InSceneExtensionProxy)
+{
+	TrackAllocator->Reserve(AnimBankItems.Num());
+
+	for (int32 ItemIndex = 0; ItemIndex < AnimBankItems.Num(); ++ItemIndex)
+	{
+		const FAnimBankItem& Item = AnimBankItems[ItemIndex];
+		const FAnimBankData& BankData = Item.BankAsset->GetData();
+		const FAnimBankEntry& BankEntry = BankData.Entries[Item.SequenceIndex];
+
+		FAnimBankTrackAutoPlayData Data;
+		Data.ItemIndex            = ItemIndex;
+		Data.Position             = BankEntry.Position;
+		Data.PlayRate             = BankEntry.PlayRate;
+
+		TrackAllocator->AllocateTrack(FAnimBankTrackPackedData::Pack(Data));
+	}
+}
+
+FAnimBankTransformProviderProxy::FAnimBankTransformProviderProxy(TConstArrayView<FAnimBankItem> InAnimBankItems, FInstancedSkinningSceneExtensionProxy* InSceneExtensionProxy, FAnimBankRenderData& InRenderData)
+	: AnimBankItems(InAnimBankItems)
+	, RenderData(&InRenderData)
+	, Tracks(&InRenderData.Tracks)
+	, SceneExtensionProxy(InSceneExtensionProxy)
+{}
+
+void FAnimBankTransformProviderProxy::CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
+{
+	if (RenderData)
+	{
+		RenderData->InsertProxy(SceneExtensionProxy);
+	}
+
+	AnimBankTransformProvider = Scene.GetAnimBankTransformProvider();
+
+	if (AnimBankTransformProvider)
+	{
+		AnimBankTransformProvider->RegisterAnimBank(this);
+	}
+}
+
+void FAnimBankTransformProviderProxy::DestroyRenderThreadResources()
+{
+	if (RenderData)
+	{
+		RenderData->RemoveProxy(SceneExtensionProxy);
+	}
+
+	if (AnimBankTransformProvider)
+	{
+		AnimBankTransformProvider->UnregisterAnimBank(this);
+		AnimBankTransformProvider = nullptr;
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
 bool UAnimBankData::IsEnabled() const
 {
 	for (const FAnimBankItem& BankItem : AnimBankItems)
@@ -1161,12 +1408,12 @@ bool UAnimBankData::IsEnabled() const
 			return false;
 		}
 
-	#if WITH_EDITORONLY_DATA
 		if (BankItem.BankAsset->Asset == nullptr)
 		{
 			return false;
 		}
 
+	#if WITH_EDITORONLY_DATA
 		if (BankItem.SequenceIndex >= BankItem.BankAsset->Sequences.Num())
 		{
 			return false;
@@ -1193,14 +1440,14 @@ const FGuid& UAnimBankData::GetTransformProviderID() const
 	}
 }
 
+uint32 UAnimBankData::GetUniqueAnimationCount() const
+{
+	return AnimBankItems.Num();
+}
+
 bool UAnimBankData::UsesSkeletonBatching() const
 {
 	return false;
-}
-
-const uint32 UAnimBankData::GetUniqueAnimationCount() const
-{
-	return AnimBankItems.Num();
 }
 
 bool UAnimBankData::HasAnimationBounds() const
@@ -1230,7 +1477,7 @@ bool UAnimBankData::GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& Out
 uint32 UAnimBankData::GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const
 {
 	const uint32 AnimationIndex = InstanceData.AnimationIndex;
-	if (ensure(AnimationIndex < uint32(AnimBankItems.Num())))
+	if (AnimationIndex < uint32(AnimBankItems.Num()))
 	{
 		return AnimationIndex * 2u;
 	}
@@ -1238,17 +1485,33 @@ uint32 UAnimBankData::GetSkinningDataOffset(int32 InstanceIndex, const FTransfor
 	return 0u;
 }
 
-FTransformProviderRenderProxy* UAnimBankData::CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
+bool UAnimBankData::IsAnimBankValid(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const
 {
-	FAnimBankDataRenderProxy* ProviderProxy = new FAnimBankDataRenderProxy(this, SceneProxy, Scene);
-	ProviderProxy->CreateRenderThreadResources(RHICmdList);
-	return ProviderProxy;
+	for (const FAnimBankItem& Item : AnimBankItems)
+	{
+		if (Item.BankAsset == nullptr || Item.BankAsset->Asset != ExtensionProxy->GetSkinnedAsset())
+		{
+			return false;
+		}
+
+		const FAnimBankData& BankData = Item.BankAsset->GetData();
+
+		if (Item.SequenceIndex >= BankData.Entries.Num())
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
-void UAnimBankData::DestroyRenderThreadResources(FTransformProviderRenderProxy* ProviderProxy)
+FTransformProviderRenderProxy* UAnimBankData::CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy) const
 {
-	ProviderProxy->DestroyRenderThreadResources();
-	delete ProviderProxy;
+	if (IsAnimBankValid(SceneExtensionProxy))
+	{
+		return new FAnimBankTransformProviderProxy(AnimBankItems, SceneExtensionProxy);
+	}
+	return nullptr;
 }
 
 bool UAnimBankData::IsCompiling() const
@@ -1284,74 +1547,195 @@ bool UAnimBankData::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Targ
 
 #endif
 
-FAnimBankDataRenderProxy::FAnimBankDataRenderProxy(UAnimBankData* BankData, FSkinningSceneExtensionProxy* InSceneProxy, FSceneInterface& InScene)
-: SceneProxy(InSceneProxy)
-, Scene(InScene)
+float UAnimBankData::GetSequencePlayLength(int32 ItemIndex) const
 {
-	UniqueAnimationCount = SceneProxy->GetUniqueAnimationCount();
-	SkinnedAsset = SceneProxy->GetSkinnedAsset();
-	AnimBankItems = BankData->AnimBankItems;
-	check(SkinnedAsset != nullptr);
+	if (AnimBankItems.IsValidIndex(ItemIndex))
+	{
+		const FAnimBankItem& AnimBankItem = AnimBankItems[ItemIndex];
+
+		if (const UAnimBank* BankAsset = AnimBankItem.BankAsset)
+		{
+			return BankAsset->GetSequencePlayLength(AnimBankItem.SequenceIndex);
+		}
+	}
+	return 0.0f;
 }
 
-FAnimBankDataRenderProxy::~FAnimBankDataRenderProxy()
+///////////////////////////////////////////////////////////////////////////////////////////////////
+
+UAnimBankDataInstance* UAnimBankDataInstance::Create(UAnimBankData* AnimBank, UInstancedSkinnedMeshComponent* Owner)
 {
+	if (IsValid(Owner))
+	{
+		UAnimBankDataInstance* AnimBankInstance = NewObject<UAnimBankDataInstance>(Owner);
+		AnimBankInstance->AnimBankItems = AnimBank->AnimBankItems;
+		AnimBankInstance->bEnabled = true;
+		AnimBankInstance->InitSequences();
+		return AnimBankInstance;
+	}
+
+	return nullptr;
 }
 
-void FAnimBankDataRenderProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
+bool UAnimBankDataInstance::IsEnabled() const
 {
-	TArray<FAnimBankDesc> Descs;
-	Descs.Reserve(AnimBankItems.Num());
+	return Tracks.GetNumTracks() != 0 && Super::IsEnabled();
+}
+
+uint32 UAnimBankDataInstance::GetUniqueAnimationCount() const
+{
+	return Tracks.GetNumTracks();
+}
+
+bool UAnimBankDataInstance::GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const
+{
+	if (Tracks.IsActiveIndex(AnimationIndex))
+	{
+		return Super::GetAnimationBounds(Tracks.GetData(AnimationIndex).GetItemIndex(), OutBounds);
+	}
+
+	return false;
+}
+
+uint32 UAnimBankDataInstance::GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const
+{
+	const uint32 AnimationIndex = InstanceData.AnimationIndex;
+	if (AnimationIndex < uint32(Tracks.GetNumTracks()))
+	{
+		return AnimationIndex * 2u;
+	}
+
+	return 0u;
+}
+
+FTransformProviderRenderProxy* UAnimBankDataInstance::CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy) const
+{
+	if (IsAnimBankValid(SceneExtensionProxy))
+	{
+		return new FAnimBankTransformProviderProxy(AnimBankItems, SceneExtensionProxy, *RenderData);
+	}
+	return nullptr;
+}
+
+void UAnimBankDataInstance::BeginDestroy()
+{
+	ENQUEUE_RENDER_COMMAND(AnimBankDataInstanceRelease)([RenderData = MoveTemp(RenderData)](FRHICommandList&) mutable
+	{
+		// Move destruction onto the render thread.
+	});
+
+	Super::BeginDestroy();
+}
+
+void UAnimBankDataInstance::SubmitChanges()
+{
+	check(RenderData);
+
+	if (Tracks.GetNumDirtyTracks() > 0)
+	{
+		ENQUEUE_RENDER_COMMAND(AnimBankDataInstanceSubmit)([&RenderData = *RenderData, Patch = Tracks.Finalize()] (FRHICommandList&) mutable
+		{
+			RenderData.Patch(MoveTemp(Patch));
+		});
+	}
+}
+
+void UAnimBankDataInstance::InitRenderData()
+{
+	check(RenderData);
+	RenderData->Tracks = Tracks;
+}
+
+void UAnimBankDataInstance::InitSequences()
+{
+	Sequences.Reserve(AnimBankItems.Num());
 
 	for (const FAnimBankItem& Item : AnimBankItems)
 	{
-		if (Item.BankAsset == nullptr || SkinnedAsset == nullptr)
+		if (Item.BankAsset)
 		{
-			Descs.Emplace(FAnimBankDesc());
-			continue;
+			const bool bLooping = Item.BankAsset->IsSequenceLooping(Item.SequenceIndex);
+			const float PlayLength = Item.BankAsset->GetSequencePlayLength(Item.SequenceIndex);
+			Sequences.Emplace(PlayLength, bLooping);
 		}
-
-		const FAnimBankData& BankData = Item.BankAsset->GetData();
-
-		if (Item.SequenceIndex >= BankData.Entries.Num())
-		{
-			Descs.Emplace(FAnimBankDesc());
-			continue;
-		}
-
-		const FAnimBankEntry& BankEntry = BankData.Entries[Item.SequenceIndex];
-
-		FAnimBankDesc& Desc = Descs.Emplace_GetRef();
-
-		Desc.BankAsset = MakeWeakObjectPtr(Item.BankAsset);
-		Desc.SequenceIndex = Item.SequenceIndex;
-		Desc.Asset = MakeWeakObjectPtr(SkinnedAsset);
-		Desc.Position = BankEntry.Position;
-		Desc.PlayRate = BankEntry.PlayRate;
-		Desc.bLooping = BankEntry.IsLooping() ? 1 : 0;
-		Desc.bAutoStart = BankEntry.IsAutoStart() ? 1 : 0;
 	}
+}
 
-	AnimBankHandles = Scene.RegisterAnimBank(Descs);
-	AnimBankIds.Reset(AnimBankHandles.Num());
-	for (const FAnimBankRecordHandle& Handle : AnimBankHandles)
+void UAnimBankDataInstance::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FAnimObjectVersion::GUID);
+	Super::Serialize(Ar);
+	Tracks.Serialize(Ar);
+
+	if (Ar.IsLoading())
 	{
-		AnimBankIds.Emplace((uint64)Handle.Id);
+		InitRenderData();
+		InitSequences();
 	}
 }
 
-void FAnimBankDataRenderProxy::DestroyRenderThreadResources()
+int32 UAnimBankDataInstance::AllocateAutoPlayTrack(const FAnimBankTrackAutoPlayData& Data)
 {
-	Scene.UnregisterAnimBank(AnimBankHandles);
-	AnimBankHandles.Reset();
-	AnimBankIds.Reset();
+	FAnimBankTrackPackedData PackedData = FAnimBankTrackPackedData::Pack(Data);
+
+	if (Sequences.IsValidIndex(Data.ItemIndex))
+	{
+		const FSequence& Sequence = Sequences[Data.ItemIndex];
+		PackedData.Wrap(Sequence.PlayLength, Sequence.bLooping);
+		return Tracks.AllocateTrack(PackedData);
+	}
+
+	return INDEX_NONE;
 }
 
-const TConstArrayView<uint64> FAnimBankDataRenderProxy::GetProviderData(bool& bOutValid) const
+int32 UAnimBankDataInstance::AllocateManualTrack(const FAnimBankTrackManualData& Data)
 {
-	bOutValid = (AnimBankIds.Num() == UniqueAnimationCount);
-	return AnimBankIds;
+	FAnimBankTrackPackedData PackedData = FAnimBankTrackPackedData::Pack(Data);
+
+	if (Sequences.IsValidIndex(Data.ItemIndex))
+	{
+		const FSequence& Sequence = Sequences[Data.ItemIndex];
+		PackedData.Wrap(Sequence.PlayLength, Sequence.bLooping);
+		return Tracks.AllocateTrack(PackedData);
+	}
+
+	return INDEX_NONE;
 }
+
+bool UAnimBankDataInstance::UpdateAutoPlayTrack(int32 TrackIndex, const FAnimBankTrackAutoPlayData& Data)
+{
+	FAnimBankTrackPackedData PackedData = FAnimBankTrackPackedData::Pack(Data);
+
+	if (Sequences.IsValidIndex(Data.ItemIndex))
+	{
+		const FSequence& Sequence = Sequences[Data.ItemIndex];
+		PackedData.Wrap(Sequence.PlayLength, Sequence.bLooping);
+		return Tracks.UpdateTrack(TrackIndex, PackedData);
+	}
+
+	return false;
+}
+
+bool UAnimBankDataInstance::UpdateManualTrack(int32 TrackIndex, const FAnimBankTrackManualData& Data)
+{
+	FAnimBankTrackPackedData PackedData = FAnimBankTrackPackedData::Pack(Data);
+
+	if (Sequences.IsValidIndex(Data.ItemIndex))
+	{
+		const FSequence& Sequence = Sequences[Data.ItemIndex];
+		PackedData.Wrap(Sequence.PlayLength, Sequence.bLooping);
+		return Tracks.UpdateTrack(TrackIndex, PackedData);
+	}
+
+	return false;
+}
+
+bool UAnimBankDataInstance::DeallocateTrack(int32 TrackIndex)
+{
+	return Tracks.DeallocateTrack(TrackIndex);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FAnimBankSequence::ValidatePosition()
 {
@@ -1365,43 +1749,7 @@ void FAnimBankSequence::ValidatePosition()
 	Position = FMath::Clamp<float>(Position, Min, Max);
 }
 
-uint32 FAnimBankDesc::GetHash() const
-{
-	struct FHashKey
-	{
-		uint32	BankHash;
-		uint32	SequenceIndex;
-		uint32	AssetHash;
-		float	Position;
-		float	PlayRate;
-		uint8	Flags;
-
-		static inline uint32 PointerHash(const void* Key)
-		{
-			// Ignoring the lower 4 bits since they are likely zero anyway.
-			// Higher bits are more significant in 64 bit builds.
-			return reinterpret_cast<UPTRINT>(Key) >> 4;
-		};
-
-	} HashKey;
-
-	FMemory::Memzero(HashKey);
-
-	const UAnimBank* BankPtr = BankAsset.Get();
-	const USkinnedAsset* AssetPtr = Asset.Get();
-
-	HashKey.BankHash		= FHashKey::PointerHash(BankPtr);
-	HashKey.SequenceIndex	= SequenceIndex;
-	HashKey.AssetHash		= FHashKey::PointerHash(AssetPtr);
-	HashKey.Flags			= 0;
-	HashKey.Flags		   |= bLooping   ? 0x1u : 0x0u;
-	HashKey.Flags		   |= bAutoStart ? 0x2u : 0x0u;
-	HashKey.Position		= Position;
-	HashKey.PlayRate		= PlayRate;
-
-	const uint64 DescHash = CityHash64((char*)&HashKey, sizeof(FHashKey));
-	return HashCombineFast(uint32(DescHash & 0xFFFFFFFF), uint32((DescHash >> 32) & 0xFFFFFFFF));
-}
+///////////////////////////////////////////////////////////////////////////////////////////////////
 
 namespace UE::AnimBank
 {

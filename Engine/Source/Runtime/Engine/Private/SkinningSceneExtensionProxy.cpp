@@ -105,11 +105,17 @@ void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 	check(BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap);
 	TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(LODIndex);
 
+	MaxBoneTransformIndex = 0;
 	MaxBoneTransformCount = 0;
 	for (const FSkelMeshRenderSection& Section : Sections)
 	{
 		if (Section.IsValid())
 		{
+			for (uint32 Index : Section.BoneMap)
+			{
+				MaxBoneTransformIndex = FMath::Max<uint32>(MaxBoneTransformIndex, Index);
+			}
+
 			MaxBoneTransformCount += Section.BoneMap.Num();
 		}
 	}
@@ -126,32 +132,34 @@ void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 	check(MaxBoneTransformCount > 0);
 }
 
-TConstArrayView<uint64> FSkinningSceneExtensionProxy::GetAnimationProviderData(bool& bOutValid) const
-{
-	bOutValid = false;
-	return {};
-}
-
 const FGuid& FSkinningSceneExtensionProxy::GetTransformProviderId() const
 {
 	static FGuid AnimRuntimeId(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
 	return AnimRuntimeId;
 }
 
-FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(TObjectPtr<UTransformProviderData> InTransformProvider, const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
+FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(const UTransformProviderData* TransformProvider, const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)
 	: FSkinningSceneExtensionProxy(InMeshObject, InSkinnedAsset, bAllowScaling)
-	, TransformProvider(InTransformProvider)
 {
 	bUseInstancing = true;
+
+	bool bSucceeded = false;
 
 	const bool bForceRefPose = CVarInstancedSkinnedMeshesForceRefPose.GetValueOnAnyThread() != 0;
 	if (!bForceRefPose && GetSkinnedAsset() && TransformProvider != nullptr && TransformProvider->IsEnabled())
 	{
-		TransformProviderId  = TransformProvider->GetTransformProviderID();
-		UniqueAnimationCount = TransformProvider->GetUniqueAnimationCount();
-		bUseSkeletonBatching = TransformProvider->UsesSkeletonBatching();
+		TransformProviderProxy = TransformProvider->CreateRenderProxy(this);
+
+		if (TransformProviderProxy)
+		{
+			TransformProviderId    = TransformProvider->GetTransformProviderID();
+			bUseSkeletonBatching   = TransformProvider->UsesSkeletonBatching();
+			SetUniqueAnimationCount(TransformProvider->GetUniqueAnimationCount());
+			bSucceeded             = true;
+		}
 	}
-	else
+
+	if (!bSucceeded)
 	{
 		UniqueAnimationCount = 1;
 		bUseSkeletonBatching = false;
@@ -163,49 +171,28 @@ FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(TOb
 
 void FInstancedSkinningSceneExtensionProxy::CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
 {
-	if (TransformProvider != nullptr && TransformProvider->GetTransformProviderID() == TransformProviderId)
+	if (TransformProviderProxy)
 	{
-		TransformProviderProxy = TransformProvider->CreateRenderThreadResources(this, Scene, RHICmdList);
-	}
-	else
-	{
-		TransformProviderProxy = nullptr;
+		TransformProviderProxy->CreateRenderThreadResources(Scene, RHICmdList);
 	}
 }
 
 void FInstancedSkinningSceneExtensionProxy::DestroyRenderThreadResources()
 {
-	if (TransformProviderProxy != nullptr)
+	if (TransformProviderProxy)
 	{
-		TransformProvider->DestroyRenderThreadResources(TransformProviderProxy);
+		TransformProviderProxy->DestroyRenderThreadResources();
+		delete TransformProviderProxy;
 		TransformProviderProxy = nullptr;
 	}
 }
 
-TConstArrayView<uint64> FInstancedSkinningSceneExtensionProxy::GetAnimationProviderData(bool& bOutValid) const
-{
-	if (TransformProviderProxy != nullptr)
-	{
-		return TransformProviderProxy->GetProviderData(bOutValid);
-	}
-
-	bOutValid = false;
-	return {};
-}
-
 const FGuid& FInstancedSkinningSceneExtensionProxy::GetTransformProviderId() const
 {
-	// If the proxy is current in an invalid state, use the
-	// reference pose transform provider
-	if (TransformProviderId.IsValid())
+	if (!TransformProviderProxy)
 	{
-		bool bIsValid = false;
-		GetAnimationProviderData(bIsValid);
-		if (!bIsValid)
-		{
-			static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
-			return RefPoseProviderId;
-		}
+		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
+		return RefPoseProviderId;
 	}
 
 	return TransformProviderId;

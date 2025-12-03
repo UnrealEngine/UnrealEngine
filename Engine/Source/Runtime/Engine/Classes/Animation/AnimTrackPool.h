@@ -1,0 +1,306 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Serialization/Archive.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+
+/**
+ * An pool / allocator class that manages a pool of tracks of type DataType. Supports allocation / deallocation / updates of track data, as well as
+ * a mechanism to build diffs into a Patch data structure which can be marshaled and applied to another instance for thread-safe game / render updates.
+ * Track are pool allocated and so only a subset may be active at one time.
+ */
+template <typename DataType>
+class TAnimTrackPool
+{
+public:
+	class FPatch
+	{
+	public:
+		int32 GetNumTracks() const
+		{
+			return NumTracks;
+		}
+
+	private:
+		struct FActivateOp
+		{
+			FActivateOp(int32 InIndex, const DataType& InData)
+				: Index(InIndex)
+				, Data(InData)
+			{}
+
+			uint32 Index;
+			DataType Data;
+		};
+
+		struct FDeactivateOp
+		{
+			FDeactivateOp(int32 InIndex)
+				: Index(InIndex)
+			{}
+
+			uint32 Index;
+		};
+
+		int32 NumTracks;
+		int32 NumActiveTracks;
+		TArray<FActivateOp, FConcurrentLinearArrayAllocator> ActivateOps;
+		TArray<FDeactivateOp, FConcurrentLinearArrayAllocator> DeactivateOps;
+
+		friend class TAnimTrackPool;
+	};
+
+	void Reserve(int32 Num)
+	{
+		Datas.Reserve(Num);
+		ActiveBits.Reserve(Num);
+		DirtyBits.Reserve(Num);
+	}
+
+	int32 AllocateTrack(const DataType& Data)
+	{
+		const int32 Index = ActiveBits.FindAndSetFirstZeroBit();
+		NumActiveTracks++;
+
+		if (Index != INDEX_NONE)
+		{
+			SetDirty(Index);
+			Datas[Index] = Data;
+			return Index;
+		}
+
+		Datas.Emplace(Data);
+		ActiveBits.Add(true);
+		DirtyBits.Add(true);
+		NumDirtyTracks++;
+
+		return Datas.Num() - 1;
+	}
+
+	bool UpdateTrack(int32 Index, const DataType& Data)
+	{
+		if (IsActiveIndex(Index))
+		{
+			SetDirty(Index);
+			Datas[Index] = Data;
+			return true;
+		}
+		return false;
+	}
+
+	bool DeallocateTrack(int32 Index)
+	{
+		if (IsActiveIndex(Index))
+		{
+			SetDirty(Index);
+			ActiveBits[Index] = false;
+			NumActiveTracks--;
+			return true;
+		}
+		return false;
+	}
+
+	FPatch Finalize()
+	{
+		FPatch Patch;
+		Patch.NumTracks = Datas.Num();
+		Patch.NumActiveTracks = NumActiveTracks;
+		Patch.DeactivateOps.Reserve(Datas.Num());
+		Patch.ActivateOps.Reserve(Datas.Num());
+
+		for (TConstSetBitIterator<> BitIt(DirtyBits); BitIt; ++BitIt)
+		{
+			const uint32 Index = BitIt.GetIndex();
+			if (ActiveBits[Index])
+			{
+				Patch.ActivateOps.Emplace(Index, Datas[Index]);
+			}
+			else
+			{
+				Patch.DeactivateOps.Emplace(Index);
+			}
+		}
+		SetAllClean();
+
+		return Patch;
+	}
+
+	void Patch(FPatch&& Patch)
+	{
+		Datas.SetNumUninitialized(Patch.NumTracks);
+		ActiveBits.SetNum(Patch.NumTracks, false);
+		DirtyBits.SetNum(Patch.NumTracks, false);
+		NumActiveTracks = Patch.NumActiveTracks;
+
+		for (typename FPatch::FDeactivateOp Op : Patch.DeactivateOps)
+		{
+			ActiveBits[Op.Index] = false;
+			SetDirty(Op.Index);
+		}
+
+		for (const typename FPatch::FActivateOp& Op : Patch.ActivateOps)
+		{
+			ActiveBits[Op.Index] = true;
+			Datas[Op.Index] = Op.Data;
+			SetDirty(Op.Index);
+		}
+	}
+
+	void Serialize(FArchive& Ar)
+	{
+		Ar << NumActiveTracks;
+		Ar << Datas;
+		Ar << ActiveBits;
+
+		if (Ar.IsLoading())
+		{
+			DirtyBits.Init(false, GetNumTracks());
+			NumDirtyTracks = 0;
+		}
+	}
+
+	int32 GetNumTracks() const
+	{
+		return Datas.Num();
+	}
+
+	int32 GetNumActiveTracks() const
+	{
+		return NumActiveTracks;
+	}
+
+	int32 GetNumDirtyTracks() const
+	{
+		return NumDirtyTracks;
+	}
+
+	template <typename LambdaType>
+	void EnumerateDirtyTracks(LambdaType&& Lambda)
+	{
+		for (TConstSetBitIterator<> BitIt(DirtyBits); BitIt; ++BitIt)
+		{
+			Lambda(BitIt.GetIndex());
+		}
+	}
+
+	template <typename LambdaType>
+	void EnumerateDirtyTracks(LambdaType&& Lambda) const
+	{
+		for (TConstSetBitIterator<> BitIt(DirtyBits); BitIt; ++BitIt)
+		{
+			Lambda(BitIt.GetIndex());
+		}
+	}
+
+	template <typename LambdaType>
+	void EnumerateActiveTracks(LambdaType&& Lambda)
+	{
+		for (TConstSetBitIterator<> BitIt(ActiveBits); BitIt; ++BitIt)
+		{
+			Lambda(BitIt.GetIndex());
+		}
+	}
+
+	template <typename LambdaType>
+	void EnumerateActiveTracks(LambdaType&& Lambda) const
+	{
+		for (TConstSetBitIterator<> BitIt(ActiveBits); BitIt; ++BitIt)
+		{
+			Lambda(BitIt.GetIndex());
+		}
+	}
+	
+	template <typename LambdaType>
+	void EnumerateActiveDirtyTracks(LambdaType&& Lambda)
+	{
+		for (TConstDualSetBitIterator<> BitIt(ActiveBits, DirtyBits); BitIt; ++BitIt)
+		{
+			Lambda(BitIt.GetIndex());
+		}
+	}
+
+	template <typename LambdaType>
+	void EnumerateActiveDirtyTracks(LambdaType&& Lambda) const
+	{
+		for (TConstDualSetBitIterator<> BitIt(ActiveBits, DirtyBits); BitIt; ++BitIt)
+		{
+			Lambda(BitIt.GetIndex());
+		}
+	}
+
+	bool IsValidIndex(int32 Index) const
+	{
+		return Datas.IsValidIndex(Index);
+	}
+
+	bool IsActiveIndex(int32 Index) const
+	{
+		return IsValidIndex(Index) && ActiveBits[Index];
+	}
+
+	bool IsActiveIndexChecked(int32 Index) const
+	{
+		return ActiveBits[Index];
+	}
+
+	bool IsDirtyIndex(int32 Index) const
+	{
+		return IsValidIndex(Index) && DirtyBits[Index];
+	}
+
+	bool IsDirtyIndexChecked(int32 Index) const
+	{
+		return DirtyBits[Index];
+	}
+	
+	DataType& GetData(int32 Index)
+	{
+		check(IsActiveIndex(Index));
+		return Datas[Index];
+	}
+
+	const DataType& GetData(int32 Index) const
+	{
+		check(IsActiveIndex(Index));
+		return Datas[Index];
+	}
+
+	void SetAllDirty()
+	{
+		NumDirtyTracks = DirtyBits.Num();
+		DirtyBits.Init(true, NumDirtyTracks);
+	}
+
+	void SetDirty(int32 Index)
+	{
+		FBitReference Bit = DirtyBits[Index];
+		NumDirtyTracks += Bit ? 0 : 1;
+		Bit = true;
+	}
+
+	bool SetClean(int32 Index)
+	{
+		FBitReference Bit = DirtyBits[Index];
+		bool bWasDirty = Bit;
+		NumDirtyTracks -= bWasDirty ? 1 : 0;
+		Bit = false;
+		return bWasDirty;
+	}
+
+	void SetAllClean()
+	{
+		if (NumDirtyTracks > 0)
+		{
+			NumDirtyTracks = 0;
+			DirtyBits.Init(false, DirtyBits.Num());
+		}
+	}
+
+protected:
+	TArray<DataType> Datas;
+	TBitArray<> ActiveBits;
+	TBitArray<> DirtyBits;
+	int32 NumActiveTracks = 0;
+	int32 NumDirtyTracks = 0;
+};

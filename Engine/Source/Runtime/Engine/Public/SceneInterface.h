@@ -14,8 +14,7 @@
 #include "PathTracingOutputInvalidateReason.h"
 
 class AWorldSettings;
-struct FAnimBankDesc;
-struct FAnimBankRecordHandle;
+class IAnimBankTransformProvider;
 class FArchive;
 class FFloat16Color;
 class FInstanceCullingManager;
@@ -432,8 +431,7 @@ public:
 	virtual void AddSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) = 0;
 	virtual void RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) = 0;
 
-	virtual TArray<FAnimBankRecordHandle> RegisterAnimBank(const TConstArrayView<FAnimBankDesc> Descs) = 0;
-	virtual void UnregisterAnimBank(const TConstArrayView<FAnimBankRecordHandle> Handles) = 0;
+	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() = 0;
 
 	/**
 	 * Adds the unique volumetric cloud component to the scene

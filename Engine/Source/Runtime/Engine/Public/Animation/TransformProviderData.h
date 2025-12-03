@@ -10,7 +10,7 @@
 
 struct FRenderBounds;
 struct FSkinnedMeshInstanceData;
-class FSkinningSceneExtensionProxy;
+class FInstancedSkinningSceneExtensionProxy;
 class FSceneInterface;
 class FRHICommandListBase;
 class ITargetPlatform;
@@ -18,17 +18,11 @@ class ITargetPlatform;
 class FTransformProviderRenderProxy
 {
 public:
-	FTransformProviderRenderProxy()
-	{
-	}
-
 	virtual ~FTransformProviderRenderProxy() = default;
 
-	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) = 0;
+	virtual void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) = 0;
 
 	virtual void DestroyRenderThreadResources() = 0;
-
-	virtual const TConstArrayView<uint64> GetProviderData(bool& bOutValid) const = 0;
 };
 
 UCLASS(Abstract, config=Engine, hidecategories=Object, MinimalAPI, BlueprintType)
@@ -48,7 +42,7 @@ public:
 		return InvalidID;
 	}
 
-	virtual const uint32 GetUniqueAnimationCount() const
+	virtual uint32 GetUniqueAnimationCount() const
 	{
 		return 1u;
 	}
@@ -73,18 +67,14 @@ public:
 		return 0u;
 	}
 
-	virtual FTransformProviderRenderProxy* CreateRenderThreadResources(FSkinningSceneExtensionProxy* SceneProxy, FSceneInterface& Scene, FRHICommandListBase& RHICmdList)
-	{
-		return nullptr;
-	}
-
-	virtual void DestroyRenderThreadResources(FTransformProviderRenderProxy* ProviderProxy)
-	{
-	}
-
 	virtual bool IsCompiling() const
 	{
 		return false;
+	}
+
+	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionSceneProxy) const
+	{
+		return nullptr;
 	}
 
 #if WITH_EDITOR

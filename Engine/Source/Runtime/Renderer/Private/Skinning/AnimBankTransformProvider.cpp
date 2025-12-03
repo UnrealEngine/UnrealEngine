@@ -20,14 +20,12 @@
 #include "SceneView.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
+#include "RendererModule.h"
 
 static FGuid AnimBankGPUProviderId(ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID);
 static FGuid AnimBankCPUProviderId(ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID);
 
 IMPLEMENT_SCENE_EXTENSION(FAnimBankTransformProvider);
-
-// Animation is always sampled at 30hz
-#define ANIM_BANK_SAMPLE_RATE 30.0f
 
 static TAutoConsoleVariable<bool> CVarAnimBankInterp(
 	TEXT("r.AnimBank.Interpolation"),
@@ -79,52 +77,31 @@ private:
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HeaderBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BankBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SequenceTransformBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BankBlockBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneMapBuffer)
 		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_UAV(TransformBuffer)
+		SHADER_PARAMETER(uint32, bInterpolating)
+		SHADER_PARAMETER(float, SampleInterval)
 	END_SHADER_PARAMETER_STRUCT()
 };
 
 IMPLEMENT_GLOBAL_SHADER(FAnimBankEvaluateCS, "/Engine/Private/Skinning/AnimBankEval.usf", "BankEvaluateCS", SF_Compute);
 
-class FAnimBankScatterCS : public FGlobalShader
-{
-public:
-	static constexpr uint32 BonesPerGroup = FAnimBankEvaluateCS::BonesPerGroup;
+FAnimBankTransformProvider::FProxyData::FProxyData(FAnimBankTransformProviderProxy* Proxy)
+	: Tracks(Proxy->GetTracks())
+	, SceneExtensionProxy(*Proxy->GetSceneExtensionProxy())
+	, TransformStorageMode(SceneExtensionProxy.GetBoneTransformStorageMode())
+{}
 
-private:
-	DECLARE_GLOBAL_SHADER(FAnimBankScatterCS);
-	SHADER_USE_PARAMETER_STRUCT(FAnimBankScatterCS, FGlobalShader);
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return true;
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		OutEnvironment.SetDefine(TEXT("BONES_PER_GROUP"), BonesPerGroup);
-
-		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
-		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
-		OutEnvironment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
-	}
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, HeaderBuffer)
-		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_SRV(SrcTransformBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SrcBoneMapBuffer)
-		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_UAV(TransformBuffer)
-	END_SHADER_PARAMETER_STRUCT()
-};
-
-IMPLEMENT_GLOBAL_SHADER(FAnimBankScatterCS, "/Engine/Private/Skinning/AnimBankEval.usf", "BankScatterCS", SF_Compute);
+FAnimBankTransformProvider::FAnimBankTransformProvider(FScene& InScene)
+	: ISceneExtension(InScene)
+	, SequenceTransformPersistentBuffer(0, TEXT("AnimBank.SequenceTransformBuffer"))
+{}
 
 bool FAnimBankTransformProvider::ShouldCreateExtension(FScene& InScene)
 {
-	return IsGPUSkinSceneExtensionEnabled() || (NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true));
+	return IsGPUSkinSceneExtensionEnabled();
 }
 
 void FAnimBankTransformProvider::InitExtension(FScene& InScene)
@@ -147,357 +124,369 @@ void FAnimBankTransformProvider::InitExtension(FScene& InScene)
 	}
 }
 
-FAnimBankRecordHandle FAnimBankTransformProvider::RegisterBank(const FAnimBankDesc& Desc)
+void FAnimBankTransformProvider::RegisterAnimBank(FAnimBankTransformProviderProxy* Proxy)
 {
-	FAnimBankRecordHandle Handle;
+	TConstArrayView<FAnimBankItem> AnimBankItems = Proxy->GetAnimBankItems();
 
-	const FAnimBankDesc::FDescHash DescHash = BankRecordMap.ComputeHash(Desc);
-	FAnimBankRecord::FRecordId RecordId = BankRecordMap.FindOrAddIdByHash(DescHash, Desc, FAnimBankRecord());
+	FProxyData& ProxyData = ProxyDataMap.Emplace(Proxy->GetSceneExtensionProxy(), Proxy);
+	ProxyData.Sequences.Reserve(AnimBankItems.Num());
+	check(ProxyData.Sequences.IsEmpty());
 
-	Handle.Id	= RecordId.GetIndex();
-	Handle.Hash	= DescHash.AsUInt();
-
-	FAnimBankRecord& BankRecord = BankRecordMap.GetByElementId(RecordId).Value;
-	if (BankRecord.ReferenceCount == 0)
+	for (const FAnimBankItem& Item : Proxy->GetAnimBankItems())
 	{
-		// First reference
-		BankRecord.Desc = Desc;
-		BankRecord.RecordId = Handle.Id;
+		const FAnimBankData& AnimBankData = Item.BankAsset->GetData();
+		const FSequenceRegistryKey SequenceRegistryKey(Item);
 
-		// Calculate total number of sequence rot/pos keys
-		const FAnimBankData& BankData = Desc.BankAsset.Get()->GetData();
+		FMapping& Mapping = MappingRegistry.FindOrAdd(SequenceRegistryKey.BankAsset);
+		if (Mapping.RefCount == 0)
+		{
+			const FSkinnedAssetMapping& AnimBankMapping = AnimBankData.Mapping;
 
-		check(Desc.SequenceIndex < uint32(BankData.Entries.Num()));
-		const FAnimBankEntry& BankEntry = BankData.Entries[Desc.SequenceIndex];
+			Mapping.RegistryKey   = SequenceRegistryKey.BankAsset;
+			Mapping.Keys.Position = AnimBankMapping.PositionKeys;
+			Mapping.Keys.Rotation = AnimBankMapping.RotationKeys;
+			Mapping.BoneCount     = AnimBankMapping.BoneCount;
 
-		const float SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
-		const float TrackLength = float(BankEntry.FrameCount - 1) * SampleInterval;
+			MappingsToUpload.Add(&Mapping);
+		}
+		++Mapping.RefCount;
 
-		BankRecord.KeyOffset	= BankAllocator.Allocate(BankEntry.KeyCount);
-		BankRecord.KeyCount		= BankEntry.KeyCount;
-		BankRecord.CurrentTime	= FMath::Clamp<float>(BankEntry.Position, 0.0f, TrackLength);
-		BankRecord.PreviousTime = BankRecord.CurrentTime;
-		BankRecord.Playing		= BankEntry.IsAutoStart() ? 1 : 0;
-		BankRecord.FrameCount	= BankEntry.FrameCount;
-		BankRecord.PositionKeys = BankEntry.PositionKeys; // TODO: Avoid copy
-		BankRecord.RotationKeys = BankEntry.RotationKeys; // TODO: Avoid copy
-		BankRecord.AssetMapping = BankData.Mapping; // TODO: Avoid copy
+		FSequence& Sequence = SequenceRegistry.FindOrAdd(SequenceRegistryKey);
+		if (Sequence.RefCount == 0)
+		{
+			const FAnimBankEntry& AnimBankEntry = AnimBankData.Entries[SequenceRegistryKey.SequenceIndex];
 
-		check(BankEntry.KeyCount == BankRecord.PositionKeys.Num() && BankEntry.KeyCount == BankRecord.RotationKeys.Num());
-	}
+			Sequence.RegistryKey   = SequenceRegistryKey;
+			Sequence.Keys.Position = AnimBankEntry.PositionKeys;
+			Sequence.Keys.Rotation = AnimBankEntry.RotationKeys;
+			Sequence.PlayLength    = AnimBankEntry.GetPlayLength();
+			Sequence.FrameCount    = AnimBankEntry.FrameCount;
+			Sequence.KeyCount      = AnimBankEntry.KeyCount;
+			Sequence.BoneCount     = Mapping.BoneCount;
+			Sequence.Mapping       = &Mapping;
+			Sequence.bLooping      = AnimBankEntry.IsLooping();
 
-	++BankRecord.ReferenceCount;
-	return Handle;
-}
+			SequencesToUpload.AddUnique(&Sequence);
+		}
+		++Sequence.RefCount;
 
-void FAnimBankTransformProvider::UnregisterBank(const FAnimBankRecordHandle& Handle)
-{
-	FAnimBankRecord::FRecordId RecordId(Handle.Id);
-	check(RecordId.IsValid());
-
-	FAnimBankRecord& BankRecord = BankRecordMap.GetByElementId(RecordId).Value;
-	check(BankRecord.ReferenceCount > 0);
-	--BankRecord.ReferenceCount;
-
-	if (BankRecord.ReferenceCount == 0)
-	{
-		BankAllocator.Free(BankRecord.KeyOffset, BankRecord.KeyCount);
-		BankRecordMap.RemoveByElementId(RecordId);
+		ProxyData.Sequences.Emplace(SequenceRegistryKey, Mapping, Sequence);
 	}
 }
 
-struct FAnimBankGPUData
+void FAnimBankTransformProvider::UnregisterAnimBank(FAnimBankTransformProviderProxy* Proxy)
 {
-	TArray<uint32, SceneRenderingAllocator> IdToOffsetMapping;
+	const FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy = Proxy->GetSceneExtensionProxy();
+	const uint32 SceneExtensionProxyHash = GetTypeHash(SceneExtensionProxy);
 
-	FRDGBufferRef BoneBlockBuffer	= nullptr;
-	FRDGBufferRef BankDataBuffer	= nullptr;
-	FRDGBufferRef TransformBuffer	= nullptr;
+	FProxyData& ProxyData = ProxyDataMap.FindByHashChecked(SceneExtensionProxyHash, SceneExtensionProxy);
 
-	uint32 RecordCount = 0;
-	uint32 TransformCount = 0;
-	uint32 BlockCount = 0;
-	uint32 KeyCount = 0;
+	for (const FSequenceView& SequenceView : ProxyData.Sequences)
+	{
+		const uint32 BankAssetHash = GetTypeHash(SequenceView.Key.BankAsset);
+		FMapping& Mapping = MappingRegistry.FindByHashChecked(BankAssetHash, SequenceView.Key.BankAsset);
+		check(Mapping.RefCount > 0);
+		--Mapping.RefCount;
 
-	bool bValid = false;
-};
+		if (Mapping.RefCount == 0)
+		{
+			if (Mapping.BufferAllocation.IsValid())
+			{
+				SequenceTransformAllocator.Free(Mapping.BufferAllocation.Offset, Mapping.BufferAllocation.Count);
+				Mapping.BufferAllocation = {};
+			}
 
-struct FAnimBankCPUData
+			MappingsToUpload.Remove(&Mapping);
+			MappingRegistry.RemoveByHash(BankAssetHash, SequenceView.Key.BankAsset);
+		}
+
+		const uint32 SequenceRegistryKeyHash = GetTypeHash(SequenceView.Key);
+		FSequence& Sequence = SequenceRegistry.FindByHashChecked(SequenceRegistryKeyHash, SequenceView.Key);
+		check(Sequence.RefCount > 0);
+		--Sequence.RefCount;
+
+		if (Sequence.RefCount == 0)
+		{
+			if (Sequence.BufferAllocation.IsValid())
+			{
+				SequenceTransformAllocator.Free(Sequence.BufferAllocation.Offset, Mapping.BufferAllocation.Count);
+				Sequence.BufferAllocation = {};
+			}
+
+			SequencesToUpload.Remove(&Sequence);
+			SequenceRegistry.RemoveByHash(SequenceRegistryKeyHash, SequenceView.Key);
+		}
+	}
+
+	ProxyDataMap.RemoveByHash(SceneExtensionProxyHash, SceneExtensionProxy);
+}
+
+void FAnimBankTransformProvider::ProvideGPUBankTransforms(FSkinningTransformProvider::FProviderContext& Context)
 {
-	TArray<uint32, SceneRenderingAllocator> IdToOffsetMapping;
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimBankTransformProvider::ProvideGPUBankTransforms);
+	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
 
-	FRDGBufferRef TransformBuffer = nullptr;
+	int32 TotalSequenceTransformCount = 0;
+	SequenceTransformAllocator.Consolidate();
 
-	uint32 TransformCount = 0;
-	uint32 RecordCount = 0;
+	static_assert(sizeof(FAnimBankTransformProvider::FSequenceTransform) == 7 * sizeof(float));
 
-	bool bValid = false;
-};
+	for (FMapping* Mapping : MappingsToUpload)
+	{
+		const int32 TransformCount = Mapping->BoneCount;
+		Mapping->BufferAllocation.Count  = TransformCount;
+		Mapping->BufferAllocation.Offset = SequenceTransformAllocator.Allocate(TransformCount);
+		TotalSequenceTransformCount += TransformCount;
+	}
 
-static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecordMap, FRDGBuilder& GraphBuilder)
-{
+	for (FSequence* Sequence : SequencesToUpload)
+	{
+		const int32 TransformCount = Sequence->KeyCount;
+		Sequence->BufferAllocation.Count  = TransformCount;
+		Sequence->BufferAllocation.Offset = SequenceTransformAllocator.Allocate(TransformCount);
+		TotalSequenceTransformCount += TransformCount;
+	}
+
+	FRDGBuffer* SequenceTransformBuffer = SequenceTransformPersistentBuffer.ResizeBufferIfNeeded(GraphBuilder, SequenceTransformAllocator.GetMaxSize());
+
+	if (TotalSequenceTransformCount > 0)
+	{
+		Context.ScatterUploadBuilder.AddPass(GraphBuilder, SequenceTransformUploadBuffer, SequenceTransformBuffer, TotalSequenceTransformCount, sizeof(FSequenceTransform), TEXT("AnimBank.SequenceTransforms"),
+			[MappingsToUpload = MoveTemp(MappingsToUpload), SequencesToUpload = MoveTemp(SequencesToUpload)] (FRDGScatterUploader& ScatterUploader)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FAnimBankTransformProvider::UploadSequences);
+
+			for (const FMapping* Mapping : MappingsToUpload)
+			{
+				TArrayView<FSequenceTransform> DstTransforms = ScatterUploader.Add_GetRef<FSequenceTransform>(Mapping->BufferAllocation.Offset, Mapping->BoneCount);
+
+				for (uint32 Index = 0; Index < Mapping->BoneCount; ++Index)
+				{
+					DstTransforms[Index].SetRotation(Mapping->Keys.Rotation[Index]);
+					DstTransforms[Index].SetPosition(Mapping->Keys.Position[Index]);
+				}
+			}
+
+			for (const FSequence* Sequence : SequencesToUpload)
+			{
+				TArrayView<FSequenceTransform> DstTransforms = ScatterUploader.Add_GetRef<FSequenceTransform>(Sequence->BufferAllocation.Offset, Sequence->KeyCount);
+
+				for (uint32 Index = 0; Index < Sequence->KeyCount; ++Index)
+				{
+					DstTransforms[Index].SetRotation(Sequence->Keys.Rotation[Index]);
+					DstTransforms[Index].SetPosition(Sequence->Keys.Position[Index]);
+				}
+			}
+		});
+
+		Context.ScatterUploadBuilder.Execute(Context.GraphBuilder);
+	}
+
+	uint32 BlockCountMax = 0;
 	const uint32 BonesPerGroup = FAnimBankEvaluateCS::BonesPerGroup;
 
-	FAnimBankGPUData BankData{};
+	TArrayView<FProxyData*> ProxyDatas = GraphBuilder.AllocPODArrayView<FProxyData*>(Context.Proxies.Num());
 
-	int32 MaxOffsetIndex = INDEX_NONE;
-
-	for (const auto& RecordPair : BankRecordMap)
+	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
 	{
-		const FAnimBankRecord& BankRecord = RecordPair.Value;
-		check(BankRecord.PositionKeys.Num() == BankRecord.RotationKeys.Num());
+		FProxyData& ProxyData = ProxyDataMap.FindChecked(Context.Proxies[Indirection.Index]);
+		ProxyDatas[Indirection.Index] = &ProxyData;
 
-		MaxOffsetIndex = FMath::Max<int32>(MaxOffsetIndex, BankRecord.RecordId);
+		const uint32 ActiveTrackCount  = ProxyData.Tracks.GetNumActiveTracks();
+		const uint32 LocalBlockCount   = FMath::DivideAndRoundUp(ProxyData.SceneExtensionProxy.GetMaxBoneTransformCount(), BonesPerGroup);
 
-		if (BankRecord.PositionKeys.Num() == 0 || !BankRecord.Playing)
-		{
-			continue;
-		}
-
-		++BankData.RecordCount;
-
-		const FAnimBankData& AnimBankData = BankRecord.Desc.BankAsset->GetData();
-		const uint32 BoneCount = AnimBankData.Mapping.BoneCount;
-
-		BankData.TransformCount += BoneCount;
-		BankData.BlockCount += FMath::DivideAndRoundUp(BoneCount, BonesPerGroup);
-		BankData.KeyCount += BankRecord.PositionKeys.Num();
+		BlockCountMax += ActiveTrackCount * LocalBlockCount * 2;
 	}
 
-	BankData.IdToOffsetMapping.SetNumZeroed(MaxOffsetIndex + 1);
-
-	for (auto& RecordPair : BankRecordMap)
+	if (!BlockCountMax)
 	{
-		const FAnimBankRecord& BankRecord = RecordPair.Value;
-		BankData.IdToOffsetMapping[BankRecord.RecordId] = ~uint32(0);
+		return;
 	}
 
-	BankData.bValid = BankData.BlockCount > 0;
-	if (BankData.bValid)
+	TArrayView<UE::HLSL::FAnimBankBlockHeader> BlockHeaders = GraphBuilder.AllocPODArrayView<UE::HLSL::FAnimBankBlockHeader>(BlockCountMax);
+	int32& BlockCount = *GraphBuilder.AllocPOD<int32>();
+	BlockCount = 0;
+
+	GraphBuilder.AddSetupTask([this, ProxyDatas, BlockHeaders, &ViewFamily = Context.ViewFamily, Indirections = Context.Indirections, &BlockCount, BonesPerGroup]
 	{
-		const bool bInterpolating = CVarAnimBankInterp.GetValueOnRenderThread();
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAnimBankTransformProvider::BuildBoneBlocks);
+		const float GlobalTimeScale = CVarAnimBankTimeScale.GetValueOnRenderThread();
+		const float DeltaTime = ViewFamily.Time.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
 
-		// Transform Buffer
+		for (const FSkinningTransformProvider::FProviderIndirection Indirection : Indirections)
 		{
-			BankData.TransformBuffer = GraphBuilder.CreateBuffer(GetCompressedBoneTransformBufferDesc(BankData.TransformCount), TEXT("AnimBank.Transforms"));
-		}
+			FProxyData& ProxyData = *ProxyDatas[Indirection.Index];
+			FAnimBankTrackPool& Tracks = ProxyData.Tracks;
+			ProxyData.TrackHistories.SetNum(Tracks.GetNumTracks());
 
-		// Bank Record Data
-		const uint32 BankHeaderSize = sizeof(UE::HLSL::FBankRecordHeader) * BankData.RecordCount;
-		const uint32 BankMappingSize = sizeof(float) * 7 * BankData.TransformCount;
-		const uint32 BankKeySize = sizeof(float) * 7 * BankData.KeyCount;
-		const uint32 BankDataSize = BankHeaderSize + BankMappingSize + BankKeySize;
-		uint8* BankRecordData = GraphBuilder.AllocPODArray<uint8>(BankDataSize);
+			const uint32 MaxTransformCount     = ProxyData.SceneExtensionProxy.GetMaxBoneTransformCount();
+			const uint32 FullBlockCount        = MaxTransformCount / BonesPerGroup;
+			const uint32 PartialTransformCount = MaxTransformCount - (FullBlockCount * BonesPerGroup);
+			const uint32 BoneMapOffset         = ProxyData.TransformStorageMode == EBoneTransformStorageMode::BoneMap ? Indirection.HierarchyOffset : ~uint32(0);
 
-		// Bone Block Headers
-		UE::HLSL::FBankBlockHeader* BlockHeaders = GraphBuilder.AllocPODArray<UE::HLSL::FBankBlockHeader>(BankData.BlockCount);
+			const uint32 CurrentTransformIndex  = Indirection.CurrentTransformOffset  / sizeof(FCompressedBoneTransform);
+			const uint32 PreviousTransformIndex = Indirection.PreviousTransformOffset / sizeof(FCompressedBoneTransform);
+			const uint32 CurrentTransformSlot   = CurrentTransformIndex < PreviousTransformIndex ? 0 : 1;
 
-		// Construct Headers and Indirections
-		{
-			uint32 BlockWrite = 0;
-			uint32 TransformOffset = 0;
-
-			uint8* BankRecordWrite = BankRecordData;
-
-			for (auto& RecordPair : BankRecordMap)
+			Tracks.EnumerateActiveTracks([&] (int32 TrackIndex)
 			{
-				const FAnimBankRecord& BankRecord = RecordPair.Value;
-				if (BankRecord.KeyCount == 0 || !BankRecord.Playing)
+				FAnimBankTrackPackedData& Data      = Tracks.GetData(TrackIndex);
+				const FSequenceView& SequenceView   = ProxyData.GetSequenceView(Data);
+				const FSequence& Sequence           = SequenceView.Sequence;
+				const uint32 SequenceTransformIndex = Sequence.BufferAllocation.Offset;
+				const uint32 MappingTransformIndex  = SequenceView.Mapping.BufferAllocation.Offset;
+				const uint32 LocalTransformIndex    = TrackIndex * MaxTransformCount * 2;
+
+				bool bNeedsCurrentUpdate, bNeedsPreviousUpdate;
+				ProxyData.TrackHistories[TrackIndex].Update(Data, CurrentTransformSlot, bNeedsCurrentUpdate, bNeedsPreviousUpdate);
+
+				// Dirty previous transforms means the whole allocation is dirty. Rebuild everything.
+				const bool bDirtyTransformAllocation = EnumHasAnyFlags(Indirection.DirtyBoneTransforms, EDirtyBoneTransforms::Previous);
+				bNeedsCurrentUpdate  |= bDirtyTransformAllocation;
+				bNeedsPreviousUpdate |= bDirtyTransformAllocation;
+
+				const float Position              = Data.GetPosition();
+				const float PreviousPosition      = Data.GetPreviousPosition();
+
+				EPreviousBoneTransformUpdateMode UpdateMode = EPreviousBoneTransformUpdateMode::None;
+
+				if (bNeedsPreviousUpdate)
 				{
-					continue;
+					UpdateMode = bNeedsCurrentUpdate && bNeedsPreviousUpdate && Position == PreviousPosition
+						? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious
+						: EPreviousBoneTransformUpdateMode::UpdatePrevious;
 				}
 
-				const FAnimBankData& AnimBankData = BankRecord.Desc.BankAsset->GetData();
-				const uint32 BoneCount = AnimBankData.Mapping.BoneCount;
-
-				const uint32 BankRecordOffset = UE_PTRDIFF_TO_UINT32(BankRecordWrite - BankRecordData);
-
-				UE::HLSL::FBankRecordHeader& Header = *reinterpret_cast<UE::HLSL::FBankRecordHeader*>(BankRecordWrite);
-				BankRecordWrite += sizeof(UE::HLSL::FBankRecordHeader);
-
-				Header.BoneCount		= BoneCount;
-				Header.FrameCount		= BankRecord.FrameCount;
-				Header.SampleRate		= ANIM_BANK_SAMPLE_RATE;
-				Header.PlayRate			= BankRecord.Desc.PlayRate;
-				Header.CurrentTime		= BankRecord.CurrentTime;
-				Header.PreviousTime		= BankRecord.PreviousTime;
-				Header.TransformOffset	= TransformOffset;
-				Header.Playing			= BankRecord.Playing;
-				Header.Interpolating	= bInterpolating;
-				Header.HasScale			= false;
-				checkSlow(Header.TransformOffset == TransformOffset);
-
-				BankData.IdToOffsetMapping[BankRecord.RecordId] = Header.TransformOffset;
-				
-				TransformOffset += sizeof(FCompressedBoneTransform) * Header.BoneCount;
-
-				// Full bone blocks
-				uint32 BlockTransformOffset = Header.TransformOffset;
-				const uint32 FullBlockCount = Header.BoneCount / BonesPerGroup;
-				for (uint32 BlockIndex = 0; BlockIndex < FullBlockCount; ++BlockIndex)
+				const auto AddBlockHeaders = [&] (float Time, uint32 TransformIndex, uint32 OutputTransformCopyIndexOffset)
 				{
-					BlockHeaders[BlockWrite].BlockLocalIndex		= BlockIndex;
-					BlockHeaders[BlockWrite].BlockBoneCount			= BonesPerGroup;
-					BlockHeaders[BlockWrite].BlockTransformOffset	= BlockTransformOffset;
-					BlockHeaders[BlockWrite].BankRecordOffset		= BankRecordOffset;
-					++BlockWrite;
-
-					BlockTransformOffset += (sizeof(FCompressedBoneTransform) * BonesPerGroup);
-				}
-
-				// Partial bone block (remainder)
-				const uint32 PartialBoneCount = Header.BoneCount - (FullBlockCount * BonesPerGroup);
-				if (PartialBoneCount > 0)
-				{
-					BlockHeaders[BlockWrite].BlockLocalIndex		= FullBlockCount;
-					BlockHeaders[BlockWrite].BlockBoneCount			= PartialBoneCount;
-					BlockHeaders[BlockWrite].BlockTransformOffset	= BlockTransformOffset;
-					BlockHeaders[BlockWrite].BankRecordOffset		= BankRecordOffset;
-					++BlockWrite;
-				}
-
-				// Asset Mapping
-				{
-					const FVector3f* PositionKeys	= BankRecord.AssetMapping.PositionKeys.GetData();
-					const FQuat4f* RotationKeys		= BankRecord.AssetMapping.RotationKeys.GetData();
-
-					for (uint32 KeyIndex = 0; KeyIndex < Header.BoneCount; ++KeyIndex)
+					for (uint32 BlockIndex = 0; BlockIndex < FullBlockCount; ++BlockIndex)
 					{
-						float* KeyWrite = reinterpret_cast<float*>(BankRecordWrite);
+						UE::HLSL::FAnimBankBlockHeader& BlockHeader = BlockHeaders[BlockCount++];
 
-						KeyWrite[0] = RotationKeys[KeyIndex].X;
-						KeyWrite[1] = RotationKeys[KeyIndex].Y;
-						KeyWrite[2] = RotationKeys[KeyIndex].Z;
-						KeyWrite[3] = RotationKeys[KeyIndex].W;
-
-						KeyWrite[4] = PositionKeys[KeyIndex].X;
-						KeyWrite[5] = PositionKeys[KeyIndex].Y;
-						KeyWrite[6] = PositionKeys[KeyIndex].Z;
-
-						BankRecordWrite += sizeof(float) * 7;
+						BlockHeader.Time                      = Time;
+						BlockHeader.BoneMapOffset             = BoneMapOffset;
+						BlockHeader.SequenceTransformIndex    = SequenceTransformIndex;
+						BlockHeader.MappingTransformIndex     = MappingTransformIndex;
+						BlockHeader.OutputTransformIndex      = TransformIndex;
+						BlockHeader.FrameCount                = Sequence.FrameCount;
+						BlockHeader.BoneCount                 = Sequence.BoneCount;
+						BlockHeader.OutputTransformCopyIndexOffset = OutputTransformCopyIndexOffset;
+						BlockHeader.BlockLocalIndex           = BlockIndex;
+						BlockHeader.BlockTransformCount       = BonesPerGroup;
 					}
-				}
 
-				// Position and Rotation Keys
-				{
-					const FVector3f* PositionKeys	= BankRecord.PositionKeys.GetData();
-					const FQuat4f* RotationKeys		= BankRecord.RotationKeys.GetData();
-
-					for (uint32 KeyIndex = 0; KeyIndex < BankRecord.KeyCount; ++KeyIndex)
+					if (PartialTransformCount > 0)
 					{
-						float* KeyWrite = reinterpret_cast<float*>(BankRecordWrite);
-
-						KeyWrite[0] = RotationKeys[KeyIndex].X;
-						KeyWrite[1] = RotationKeys[KeyIndex].Y;
-						KeyWrite[2] = RotationKeys[KeyIndex].Z;
-						KeyWrite[3] = RotationKeys[KeyIndex].W;
-
-						KeyWrite[4] = PositionKeys[KeyIndex].X;
-						KeyWrite[5] = PositionKeys[KeyIndex].Y;
-						KeyWrite[6] = PositionKeys[KeyIndex].Z;
-
-						BankRecordWrite += sizeof(float) * 7;
+						UE::HLSL::FAnimBankBlockHeader& BlockHeader = BlockHeaders[BlockCount++];
+						
+						BlockHeader.Time                      = Time;
+						BlockHeader.BoneMapOffset             = BoneMapOffset;
+						BlockHeader.SequenceTransformIndex    = SequenceTransformIndex;
+						BlockHeader.MappingTransformIndex     = MappingTransformIndex;
+						BlockHeader.OutputTransformIndex      = TransformIndex;
+						BlockHeader.FrameCount                = Sequence.FrameCount;
+						BlockHeader.BoneCount                 = Sequence.BoneCount;
+						BlockHeader.OutputTransformCopyIndexOffset = OutputTransformCopyIndexOffset;
+						BlockHeader.BlockLocalIndex           = FullBlockCount;
+						BlockHeader.BlockTransformCount       = PartialTransformCount;
 					}
+				};
+
+				if (bNeedsCurrentUpdate)
+				{
+					uint32 PrimaryOutputIndex = CurrentTransformIndex;
+					uint32 SecondaryOutputIndexOffset = 0;
+
+					if (UpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
+					{
+						PrimaryOutputIndex = CurrentTransformSlot == 0 ? CurrentTransformIndex : PreviousTransformIndex;
+						SecondaryOutputIndexOffset = MaxTransformCount;
+					}
+
+					AddBlockHeaders(Position, PrimaryOutputIndex + LocalTransformIndex, SecondaryOutputIndexOffset);
 				}
-				
-			}
-		
-			check(UE_PTRDIFF_TO_UINT32(BankRecordWrite - BankRecordData) == BankDataSize);
+
+				if (UpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious)
+				{
+					AddBlockHeaders(PreviousPosition, PreviousTransformIndex + LocalTransformIndex, 0);
+				}
+
+				Data.Update(Sequence.PlayLength, Sequence.bLooping, DeltaTime);
+			});
 		}
+	});
 
-		// Create and upload buffers
+	FRDGBuffer* BankBlockBuffer = CreateByteAddressBuffer(
+		GraphBuilder,
+		TEXT("AnimBank.BlockHeaders"),
+		// NumElements
+		[&BlockCount] { return BlockCount * (sizeof(UE::HLSL::FAnimBankBlockHeader) / 4); },
+		// InitialData
+		[Data = BlockHeaders.GetData()] { return Data; },
+		// InitialDataSize
+		[&BlockCount] { return BlockCount * sizeof(UE::HLSL::FAnimBankBlockHeader); }
+	);
 
-		BankData.BoneBlockBuffer = CreateByteAddressBuffer(
-			GraphBuilder,
-			TEXT("AnimBank.BlockHeaders"),
-			FMath::RoundUpToPowerOfTwo(sizeof(UE::HLSL::FBankBlockHeader) * BankData.BlockCount),
-			BlockHeaders,
-			sizeof(UE::HLSL::FBankBlockHeader) * BankData.BlockCount,
-			// The buffer data is allocated above on the RDG timeline
-			ERDGInitialDataFlags::NoCopy
-		);
+	const bool bInterpolating = CVarAnimBankInterp.GetValueOnRenderThread();
 
-		BankData.BankDataBuffer = CreateByteAddressBuffer(
-			GraphBuilder,
-			TEXT("AnimBank.BankData"),
-			FMath::RoundUpToPowerOfTwo(BankDataSize),
-			BankRecordData,
-			BankDataSize,
-			// The buffer data is allocated above on the RDG timeline
-			ERDGInitialDataFlags::NoCopy
-		);
-	}
+	FAnimBankEvaluateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAnimBankEvaluateCS::FParameters>();
+	PassParameters->SequenceTransformBuffer = GraphBuilder.CreateSRV(SequenceTransformBuffer);
+	PassParameters->BankBlockBuffer = GraphBuilder.CreateSRV(BankBlockBuffer);
+	PassParameters->BoneMapBuffer = Context.HierarchyBufferSRV;
+	PassParameters->TransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
+	PassParameters->bInterpolating = bInterpolating;
+	PassParameters->SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
 
-	return BankData;
+	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FAnimBankEvaluateCS>();
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("AnimBankEvaluate"),
+		ComputeShader,
+		PassParameters,
+		[&BlockCount] { return FIntVector(BlockCount, 1, 1); }
+	);
 }
 
-static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecordMap, FRDGBuilder& GraphBuilder)
+void FAnimBankTransformProvider::ProvideCPUBankTransforms(FSkinningTransformProvider::FProviderContext& Context)
 {
-	FAnimBankCPUData BankData{};
+	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
 
-	int32 MaxOffsetIndex = INDEX_NONE;
+	uint32 GlobalTransformCount = 0;
 
-	for (const auto& RecordPair : BankRecordMap)
+	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
 	{
-		const FAnimBankRecord& BankRecord = RecordPair.Value;
-		check(BankRecord.PositionKeys.Num() == BankRecord.RotationKeys.Num());
+		const FInstancedSkinningSceneExtensionProxy* Proxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Context.Proxies[Indirection.Index]);
+		FAnimBankTransformProviderProxy* AnimBankProxy = static_cast<FAnimBankTransformProviderProxy*>(Proxy->GetTransformProviderProxy());
 
-		MaxOffsetIndex = FMath::Max<int32>(MaxOffsetIndex, BankRecord.RecordId);
-
-		if (BankRecord.PositionKeys.Num() == 0 || !BankRecord.Playing)
-		{
-			continue;
-		}
-
-		const FAnimBankData& AnimBankData = BankRecord.Desc.BankAsset->GetData();
-		const uint32 BoneCount = AnimBankData.Mapping.BoneCount;
-
-		++BankData.RecordCount;
-
-		BankData.TransformCount += BoneCount;
+		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
+		const uint32 ActiveAnimationCount = AnimBankProxy->GetTracks().GetNumActiveTracks();
+		GlobalTransformCount += ActiveAnimationCount * TransformCount * 2; // Current and Previous
 	}
 
-	BankData.IdToOffsetMapping.SetNumZeroed(MaxOffsetIndex + 1);
-
-	for (auto& RecordPair : BankRecordMap)
+	if (GlobalTransformCount == 0)
 	{
-		const FAnimBankRecord& BankRecord = RecordPair.Value;
-		BankData.IdToOffsetMapping[BankRecord.RecordId] = ~uint32(0);
+		return;
 	}
 
-	BankData.bValid = BankData.RecordCount > 0;
-	if (BankData.bValid)
+	Context.ScatterUploadBuilder.AddPass(GraphBuilder, SkinningTransformUploadBuffer, Context.TransformBuffer, GlobalTransformCount, sizeof(FCompressedBoneTransform), TEXT("Skinning.AnimTransforms"),
+		[this, Indirections = Context.Indirections, Proxies = Context.Proxies, &ViewFamily = Context.ViewFamily, GlobalTransformCount] (FRDGScatterUploader& ScatterUploader)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideAnimBankRuntimeTransformsTask);
+		TArray<FCompressedBoneTransform, SceneRenderingAllocator> SourceTransforms;
+		TBitArray<SceneRenderingBitArrayAllocator> SourceTransformMap;
 		const bool bInterpolating = CVarAnimBankInterp.GetValueOnRenderThread();
 
-		TArrayView<FCompressedBoneTransform> Transforms = GraphBuilder.AllocPODArrayView<FCompressedBoneTransform>(BankData.TransformCount);
-
-		uint32 TransformOffset = 0;
-
-		for (const auto& RecordPair : BankRecordMap)
+		const auto SampleAnimBank = [&SourceTransforms, &SourceTransformMap, bInterpolating] (
+			const FInstancedSkinningSceneExtensionProxy* Proxy,
+			TArrayView<FCompressedBoneTransform> Transforms,
+			TArrayView<FCompressedBoneTransform> DuplicatePreviousTransforms,
+			const FSequence& Sequence,
+			const FMapping& Mapping,
+			float TimeOffset)
 		{
-			const FAnimBankRecord& BankRecord = RecordPair.Value;
-			if (BankRecord.PositionKeys.Num() == 0 || !BankRecord.Playing)
-			{
-				continue;
-			}
-
-			check(BankRecord.PositionKeys.Num() == BankRecord.RotationKeys.Num());
-
-			BankData.IdToOffsetMapping[BankRecord.RecordId] = (TransformOffset * sizeof(FCompressedBoneTransform));
-
-			const float SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
-			const float TrackLength = float(BankRecord.FrameCount - 1) * SampleInterval;
-
-			double Time = TrackLength == 0.0f ? 0.0 : (double)FMath::Fmod(BankRecord.CurrentTime, TrackLength);
-			if (Time < 0.0)
-			{
-				Time += TrackLength;
-			}
-
 			int32 KeyIndex0, KeyIndex1;
 			float Alpha;
-			FAnimationRuntime::GetKeyIndicesFromTime(KeyIndex0, KeyIndex1, Alpha, Time, BankRecord.FrameCount, TrackLength);
+			FAnimationRuntime::GetKeyIndicesFromTime(KeyIndex0, KeyIndex1, Alpha, TimeOffset, Sequence.FrameCount, Sequence.PlayLength);
 
 			if (!bInterpolating)
 			{
@@ -505,29 +494,26 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 				Alpha = 0.0f;
 			}
 
-			const FAnimBankData& AnimBankData = BankRecord.Desc.BankAsset->GetData();
-			const uint32 BoneCount = AnimBankData.Mapping.BoneCount;
-
-			for (uint32 TransformIndex = 0; TransformIndex < BoneCount; ++TransformIndex)
+			const auto SampleTransform = [&] (int32 TransformIndex) -> FMatrix44f
 			{
-				const FTransform InvGlobalRefPoseXform = FTransform(FQuat(BankRecord.AssetMapping.RotationKeys[TransformIndex]), FVector(BankRecord.AssetMapping.PositionKeys[TransformIndex]));
+				const FTransform InvGlobalRefPoseXform = FTransform(FQuat(Mapping.Keys.Rotation[TransformIndex]), FVector(Mapping.Keys.Position[TransformIndex]));
 
 				FTransform MeshGlobalAnimPoseXform;
 
 				if (Alpha <= 0.f)
 				{
-					MeshGlobalAnimPoseXform = FTransform(FQuat(BankRecord.RotationKeys[(KeyIndex0 * BoneCount) + TransformIndex]), FVector(BankRecord.PositionKeys[(KeyIndex0 * BoneCount) + TransformIndex]));
+					MeshGlobalAnimPoseXform = FTransform(FQuat(Sequence.Keys.Rotation[(KeyIndex0 * Mapping.BoneCount) + TransformIndex]), FVector(Sequence.Keys.Position[(KeyIndex0 * Mapping.BoneCount) + TransformIndex]));
 					MeshGlobalAnimPoseXform.NormalizeRotation();
 				}
 				else if (Alpha >= 1.f)
 				{
-					MeshGlobalAnimPoseXform = FTransform(FQuat(BankRecord.RotationKeys[(KeyIndex1 * BoneCount) + TransformIndex]), FVector(BankRecord.PositionKeys[(KeyIndex1 * BoneCount) + TransformIndex]));
+					MeshGlobalAnimPoseXform = FTransform(FQuat(Sequence.Keys.Rotation[(KeyIndex1 * Mapping.BoneCount) + TransformIndex]), FVector(Sequence.Keys.Position[(KeyIndex1 * Mapping.BoneCount) + TransformIndex]));
 					MeshGlobalAnimPoseXform.NormalizeRotation();
 				}
 				else
 				{
-					FTransform MeshGlobalXformA = FTransform(FQuat(BankRecord.RotationKeys[(KeyIndex0 * BoneCount) + TransformIndex]), FVector(BankRecord.PositionKeys[(KeyIndex0 * BoneCount) + TransformIndex]));
-					FTransform MeshGlobalXformB = FTransform(FQuat(BankRecord.RotationKeys[(KeyIndex1 * BoneCount) + TransformIndex]), FVector(BankRecord.PositionKeys[(KeyIndex1 * BoneCount) + TransformIndex]));
+					FTransform MeshGlobalXformA = FTransform(FQuat(Sequence.Keys.Rotation[(KeyIndex0 * Mapping.BoneCount) + TransformIndex]), FVector(Sequence.Keys.Position[(KeyIndex0 * Mapping.BoneCount) + TransformIndex]));
+					FTransform MeshGlobalXformB = FTransform(FQuat(Sequence.Keys.Rotation[(KeyIndex1 * Mapping.BoneCount) + TransformIndex]), FVector(Sequence.Keys.Position[(KeyIndex1 * Mapping.BoneCount) + TransformIndex]));
 
 					// Ensure rotations are normalized
 					MeshGlobalXformA.NormalizeRotation();
@@ -539,246 +525,108 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 
 				MeshGlobalAnimPoseXform = InvGlobalRefPoseXform * MeshGlobalAnimPoseXform;
 
-				FMatrix44f Transform = (FMatrix44f)MeshGlobalAnimPoseXform.ToMatrixNoScale();
-
-				StoreCompressedBoneTransform(&Transforms[TransformOffset], Transform);
-				++TransformOffset;
-			}
-		}
-
-		// Transform Buffer
-		{
-			BankData.TransformBuffer = GraphBuilder.CreateBuffer(GetCompressedBoneTransformBufferDesc(BankData.TransformCount), TEXT("AnimBank.Transforms"));
-			GraphBuilder.QueueBufferUpload(BankData.TransformBuffer, Transforms.GetData(), Transforms.Num() * sizeof(FCompressedBoneTransform), ERDGInitialDataFlags::NoCopy);
-		}
-	}
-
-	return BankData;
-}
-
-void FAnimBankTransformProvider::AdvanceAnimation(FSkinningTransformProvider::FProviderContext& Context)
-{
-	if (LastAnimationFrame == GFrameNumberRenderThread)
-	{
-		return;
-	}
-
-	const float GlobalTimeScale = CVarAnimBankTimeScale.GetValueOnRenderThread();
-	const float DeltaTime = Context.ViewFamily.Time.GetDeltaWorldTimeSeconds();
-
-	for (auto& RecordPair : BankRecordMap)
-	{
-		FAnimBankRecord& BankRecord = RecordPair.Value;
-		if (!BankRecord.Playing)
-		{
-			continue;
-		}
-
-		BankRecord.PreviousTime = BankRecord.CurrentTime;
-		BankRecord.CurrentTime += (DeltaTime * BankRecord.Desc.PlayRate) * GlobalTimeScale;
-	}
-
-	LastAnimationFrame = GFrameNumberRenderThread;
-}
-
-void FAnimBankTransformProvider::ScatterAnimation(
-	FSkinningTransformProvider::FProviderContext& Context,
-	const TConstArrayView<uint32> IdToOffsetMapping,
-	FRDGBufferRef TransformBuffer
-)
-{
-	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
-
-	const uint32 BonesPerGroup = FAnimBankScatterCS::BonesPerGroup;
-
-	uint32 BlockCount = 0;
-	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
-	{
-		const FPrimitiveSceneInfo* Primitive = Context.Primitives[Indirection.Index];
-		const FSkinningSceneExtensionProxy* Proxy = Context.Proxies[Indirection.Index];
-		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
-		const uint32 AnimationCount = Proxy->GetUniqueAnimationCount();
-		BlockCount += FMath::DivideAndRoundUp(TransformCount, BonesPerGroup) * AnimationCount;
-	}
-
-	TArrayView<UE::HLSL::FBankScatterHeader> BlockHeaders = GraphBuilder.AllocPODArrayView<UE::HLSL::FBankScatterHeader>(BlockCount);
-	uint32 BlockWriteIndex = 0;
-
-	for (const FSkinningTransformProvider::FProviderIndirection Indirection : Context.Indirections)
-	{
-		const FSkinningSceneExtensionProxy* Proxy = Context.Proxies[Indirection.Index];
-		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
-		check(Proxy->UseInstancing());
-
-		bool bIsValid = false;
-		const TConstArrayView<uint64> BankIds = Proxy->GetAnimationProviderData(bIsValid);
-		check(bIsValid && BankIds.Num() == Proxy->GetUniqueAnimationCount());
-
-		const uint32 FullBlockCount = TransformCount / BonesPerGroup;
-		const uint32 PartialTransformCount = TransformCount - (FullBlockCount * BonesPerGroup);
-
-		// The proxy may need bones laid out with the bone map indirection built-in.
-		const bool bUseBoneMapBuffer = Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap;
-
-		uint32 DstTransformOffset = Indirection.CurrentTransformOffset;
-
-		for (const uint64 BankId : BankIds)
-		{
-			if (BankId == ~uint64(0))
-			{
-				continue;
-			}
-
-			check(BankId < uint64(IdToOffsetMapping.Num()));
-			uint32 SrcTransformOffset = IdToOffsetMapping[int32(BankId)];
-
-			const bool bIsPending = (SrcTransformOffset == ~uint32(0));
-			const uint32 BlockStart = BlockWriteIndex;
-
-			uint32 BlockBoneMapOffset = bUseBoneMapBuffer ? Indirection.HierarchyOffset : ~uint32(0);
-
-			auto WriteBlockHeaderFunction = [&SrcTransformOffset, &BlockBoneMapOffset, &DstTransformOffset, TransformCount, bUseBoneMapBuffer]
-				(UE::HLSL::FBankScatterHeader& BlockHeader, uint32 BlockIndex, uint32 BlockTransformCount) mutable
-			{
-				BlockHeader.BlockLocalIndex         = BlockIndex;
-				BlockHeader.BlockSrcTransformOffset = SrcTransformOffset;
-				BlockHeader.BlockSrcBoneMapOffset   = BlockBoneMapOffset;
-				BlockHeader.BlockDstTransformOffset = DstTransformOffset;
-				BlockHeader.BlockTransformCount     = BlockTransformCount;
-				BlockHeader.TotalTransformCount     = TransformCount;
-
-				// When using the bone map, increment the source bone map offset for each block.
-				if (bUseBoneMapBuffer)
-				{
-					BlockBoneMapOffset += (BlockTransformCount * sizeof(uint32));
-				}
-				// Otherwise increment the source transform offset for each block.
-				else
-				{
-					SrcTransformOffset += (BlockTransformCount * sizeof(FCompressedBoneTransform));
-				}
-
-				DstTransformOffset += (BlockTransformCount * sizeof(FCompressedBoneTransform));
+				return (FMatrix44f)MeshGlobalAnimPoseXform.ToMatrixNoScale();
 			};
 
-			for (uint32 BlockIndex = 0; BlockIndex < FullBlockCount; ++BlockIndex)
+			if (Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap)
 			{
-				WriteBlockHeaderFunction(BlockHeaders[BlockWriteIndex], BlockIndex, BonesPerGroup);
-				++BlockWriteIndex;
-			}
+				const uint32 NumSourceTransforms = Proxy->GetMaxBoneTransformIndex() + 1;
+				TConstArrayView<uint32> BoneHierarchy = Proxy->GetBoneHierarchy();
+				SourceTransformMap.Init(false, NumSourceTransforms);
+				SourceTransforms.SetNumUninitialized(NumSourceTransforms, EAllowShrinking::No);
+				int32 DstTransformIndex = 0;
 
-			if (PartialTransformCount > 0)
-			{
-				WriteBlockHeaderFunction(BlockHeaders[BlockWriteIndex], FullBlockCount, PartialTransformCount);
-				++BlockWriteIndex;
-			}
-
-			if (bIsPending)
-			{
-				for (uint32 BlockIndex = 0; BlockIndex < FullBlockCount; ++BlockIndex)
+				for (uint32 SrcTransformIndex : Proxy->GetBoneHierarchy())
 				{
-					BlockHeaders[BlockStart + BlockIndex].BlockSrcTransformOffset = ~uint32(0);
+					if (!SourceTransformMap[SrcTransformIndex])
+					{
+						SourceTransformMap[SrcTransformIndex] = true;
+						StoreCompressedBoneTransform(&SourceTransforms[SrcTransformIndex], SampleTransform(SrcTransformIndex));
+					}
+
+					Transforms[DstTransformIndex] = SourceTransforms[SrcTransformIndex];
+
+					if (!DuplicatePreviousTransforms.IsEmpty())
+					{
+						DuplicatePreviousTransforms[DstTransformIndex] = SourceTransforms[SrcTransformIndex];
+					}
+
+					DstTransformIndex++;
+				}
+			}
+			else
+			{
+				for (uint32 TransformIndex = 0; TransformIndex < Mapping.BoneCount; ++TransformIndex)
+				{
+					StoreCompressedBoneTransform(&Transforms[TransformIndex], SampleTransform(TransformIndex));
+
+					if (!DuplicatePreviousTransforms.IsEmpty())
+					{
+						StoreCompressedBoneTransform(&DuplicatePreviousTransforms[TransformIndex], SampleTransform(TransformIndex));
+					}
+				}
+			}
+		};
+
+		const float GlobalTimeScale = CVarAnimBankTimeScale.GetValueOnRenderThread();
+		const float DeltaTime = ViewFamily.Time.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
+
+		for (const FSkinningTransformProvider::FProviderIndirection Indirection : Indirections)
+		{
+			const FInstancedSkinningSceneExtensionProxy* Proxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Proxies[Indirection.Index]);
+			FProxyData& ProxyData = ProxyDataMap.FindChecked(Proxy);
+			FAnimBankTrackPool& Tracks = ProxyData.Tracks;
+			ProxyData.TrackHistories.SetNum(Tracks.GetNumTracks());
+
+			const uint32 MaxTransformCount = Proxy->GetMaxBoneTransformCount();
+			const uint32 UniqueAnimationCount = Proxy->GetUniqueAnimationCount();
+			const uint32 MaxTotalTransformCount = MaxTransformCount * 2u; // Current and Previous
+
+			const uint32 CurrentTransformIndex  = Indirection.CurrentTransformOffset  / sizeof(FCompressedBoneTransform);
+			const uint32 PreviousTransformIndex = Indirection.PreviousTransformOffset / sizeof(FCompressedBoneTransform);
+			const uint32 CurrentTransformSlot   = CurrentTransformIndex < PreviousTransformIndex ? 0 : 1;
+
+			Tracks.EnumerateActiveTracks([&] (int32 TrackIndex)
+			{
+				FAnimBankTrackPackedData& Data    = Tracks.GetData(TrackIndex);
+				const FSequenceView& SequenceView = ProxyData.GetSequenceView(Data);
+	
+				bool bNeedsCurrentUpdate, bNeedsPreviousUpdate;
+				ProxyData.TrackHistories[TrackIndex].Update(Data, CurrentTransformSlot, bNeedsCurrentUpdate, bNeedsPreviousUpdate);
+
+				// Dirty previous transforms means the whole allocation is dirty. Rebuild everything.
+				const bool bDirtyTransformAllocation = EnumHasAnyFlags(Indirection.DirtyBoneTransforms, EDirtyBoneTransforms::Previous);
+				bNeedsCurrentUpdate  |= bDirtyTransformAllocation;
+				bNeedsPreviousUpdate |= bDirtyTransformAllocation;
+
+				const float Position              = Data.GetPosition();
+				const float PreviousPosition      = Data.GetPreviousPosition();
+
+				EPreviousBoneTransformUpdateMode UpdateMode = EPreviousBoneTransformUpdateMode::None;
+				TArrayView<FCompressedBoneTransform> DstTransformsPrevious;
+
+				if (bNeedsPreviousUpdate)
+				{
+					UpdateMode = bNeedsCurrentUpdate && bNeedsPreviousUpdate && Position == PreviousPosition
+						? EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious
+						: EPreviousBoneTransformUpdateMode::UpdatePrevious;
+
+					DstTransformsPrevious = ScatterUploader.Add_GetRef<FCompressedBoneTransform>(PreviousTransformIndex + TrackIndex * MaxTotalTransformCount, MaxTransformCount);
 				}
 
-				if (PartialTransformCount > 0)
+				if (bNeedsCurrentUpdate)
 				{
-					BlockHeaders[BlockStart + FullBlockCount].BlockSrcTransformOffset = ~uint32(0);
+					TArrayView<FCompressedBoneTransform> DstTransforms = ScatterUploader.Add_GetRef<FCompressedBoneTransform>(CurrentTransformIndex + TrackIndex * MaxTotalTransformCount, MaxTransformCount);
+					SampleAnimBank(Proxy, DstTransforms, UpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious ? DstTransformsPrevious : TArrayView<FCompressedBoneTransform>{}, SequenceView.Sequence, SequenceView.Mapping, Position);
 				}
-			}
 
-			// Advance past all the previous transforms as well
-			DstTransformOffset += (sizeof(FCompressedBoneTransform) * TransformCount);
+				if (UpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious)
+				{
+					SampleAnimBank(Proxy, DstTransformsPrevious, {}, SequenceView.Sequence, SequenceView.Mapping, PreviousPosition);
+				}
+
+				Data.Update(SequenceView.Sequence.PlayLength, SequenceView.Sequence.bLooping, DeltaTime);
+			});
 		}
-	}
-
-	FRDGBufferRef ScatterBlockHeaders = CreateByteAddressBuffer(
-		GraphBuilder,
-		TEXT("AnimBank.ScatterHeaders"),
-		FMath::RoundUpToPowerOfTwo(sizeof(UE::HLSL::FBankScatterHeader) * BlockCount),
-		BlockHeaders.GetData(),
-		sizeof(UE::HLSL::FBankScatterHeader) * BlockCount,
-		// The buffer data is allocated above on the RDG timeline
-		ERDGInitialDataFlags::NoCopy
-	);
-
-	// Can be null if there are banks, but all are pending (so evaluation is skipped)
-	// None of the blocks will be sourcing from this buffer, ref pose will be written
-	FRDGBufferRef SrcTransformBuffer = TransformBuffer ? TransformBuffer : GetDefaultCompressedBoneTransformBuffer(GraphBuilder);
-
-	FAnimBankScatterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAnimBankScatterCS::FParameters>();
-	PassParameters->TransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
-	PassParameters->SrcTransformBuffer = GetCompressedBoneTransformSRV(GraphBuilder, SrcTransformBuffer);
-	PassParameters->SrcBoneMapBuffer = Context.HierarchyBufferSRV;
-	PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(ScatterBlockHeaders);
-
-	auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FAnimBankScatterCS>();
-	FComputeShaderUtils::AddPass(
-		GraphBuilder,
-		RDG_EVENT_NAME("AnimBankScatter"),
-		ComputeShader,
-		PassParameters,
-		FIntVector(BlockCount, 1, 1)
-	);
-}
-
-void FAnimBankTransformProvider::ProvideGPUBankTransforms(FSkinningTransformProvider::FProviderContext& Context)
-{
-	AdvanceAnimation(Context);
-
-	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
-	const FAnimBankGPUData BankData = BuildAnimBankGPUData(BankRecordMap, GraphBuilder);
-	if (!BankData.bValid)
-	{
-		return;
-	}
-
-	// Evaluate animation banks
-	{
-		FAnimBankEvaluateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAnimBankEvaluateCS::FParameters>();
-		PassParameters->TransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, BankData.TransformBuffer);
-		PassParameters->BankBuffer = GraphBuilder.CreateSRV(BankData.BankDataBuffer);
-		PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(BankData.BoneBlockBuffer);
-
-		auto ComputeShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FAnimBankEvaluateCS>();
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("AnimBankEvaluate"),
-			ComputeShader,
-			PassParameters,
-			FIntVector(BankData.BlockCount, 1, 1)
-		);
-	}
-
-	// Scatter animation bank results
-	ScatterAnimation(Context, MakeConstArrayView(BankData.IdToOffsetMapping), BankData.TransformBuffer);
-}
-
-void FAnimBankTransformProvider::ProvideCPUBankTransforms(FSkinningTransformProvider::FProviderContext& Context)
-{
-	AdvanceAnimation(Context);
-
-	// Evaluate animation banks on the CPU, and then upload
-	// the results to the GPU as input to the scatter.
-
-	FRDGBuilder& GraphBuilder = Context.GraphBuilder;
-	const FAnimBankCPUData BankData = BuildAnimBankCPUData(BankRecordMap, GraphBuilder);
-	if (!BankData.bValid)
-	{
-		return;
-	}
-
-	// Scatter animation bank results
-	ScatterAnimation(Context, MakeConstArrayView(BankData.IdToOffsetMapping), BankData.TransformBuffer);
-}
-
-const FSkinningTransformProvider::FProviderId& GetAnimBankProviderId()
-{
-	if (CVarAnimBankGPU.GetValueOnRenderThread())
-	{
-		return AnimBankGPUProviderId;
-	}
-	else
-	{
-		return AnimBankCPUProviderId;
-	}
+	});
 }

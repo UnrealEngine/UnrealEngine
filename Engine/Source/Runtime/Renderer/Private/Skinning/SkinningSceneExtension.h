@@ -117,17 +117,23 @@ private:
 		uint32 HierarchyBufferCount              = 0;
 		uint32 TransformBufferOffset             = INDEX_NONE;
 		uint32 TransformBufferCount              = 0;
+		uint32 UniqueAnimationCount              = 1;
 		uint16 MaxTransformCount                 = 0;
 		uint16 MaxHierarchyCount                 = 0;
 		uint16 MaxObjectSpaceCount               = 0;
 		EDirtyBoneTransforms DirtyBoneTransforms = EDirtyBoneTransforms::All;
 		uint8  MaxInfluenceCount                 = 0;
-		uint8  UniqueAnimationCount              = 1;
 		uint8  bHasScale : 1                     = false;
 		uint8  bIsBatched : 1                    = false;
-		uint8  bAlwaysUpdateTransforms : 1       = false;
+		uint8  bIsInstanced : 1                  = false;
+		uint8  bIsRefPose : 1                    = false;
 		uint8  bVertexFactoryDirty : 1           = false;
 		uint8  CurrentTransformSlot : 1          = 0;
+
+		bool IsFirstUpdate() const
+		{
+			return UpdateCounter == 0;
+		}
 
 		FSkinningHeader Pack() const
 		{
@@ -139,8 +145,8 @@ private:
 			Output.ObjectSpaceBufferOffset	= ObjectSpaceBufferOffset != INDEX_NONE ? ObjectSpaceBufferOffset : 0;
 			Output.MaxTransformCount		= MaxTransformCount;
 			Output.MaxInfluenceCount		= MaxInfluenceCount;
-			Output.UniqueAnimationCount		= UniqueAnimationCount;
 			Output.bHasScale				= bHasScale;
+			Output.bIsRefPose				= bIsRefPose;
 			Output.CurrentTransformSlot		= CurrentTransformSlot;
 			return Output;
 		}
@@ -199,18 +205,28 @@ private:
 	// Wait for tasks that modify HeaderData - after this the size and main fields do not change.
 	void WaitForHeaderDataUpdateTasks() const;
 
+	bool HasUpdatedThisFrame() const
+	{
+		return LastUpdateFrameNumber == GFrameNumberRenderThread;
+	}
+
 private:
+	bool GetHeaderFromMeshObject(const FSkeletalMeshObject* MeshObject, FHeaderData*& OutHeaderData, int32& OutPrimitiveIndex);
+
 	FSpanAllocator ObjectSpaceAllocator;
 	FSpanAllocator HierarchyAllocator;
 	FSpanAllocator TransformAllocator;
 	TSparseArray<FHeaderData> HeaderDatas;
-	TSet<int32> HeaderDataIndices;
+	TSet<int32> AllocatedHeaderDataIndices;
+	TSet<int32> InstancedHeaderDataIndices;
 	TMap<FSkeletonBatchKey, FHeaderData> BatchHeaderDatas;
 	TUniquePtr<FBuffers> Buffers;
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 	uint32 UpdateCounter = 0;
+	uint32 LastUpdateFrameNumber = 0;
 	int32 VertexFactoryUpdateRequests = 0;
+	TArray<int32> VertexFactoryUpdateList;
 	bool bVertexFactoryFullUpload = false;
 
 	bool Tick(float DeltaTime);

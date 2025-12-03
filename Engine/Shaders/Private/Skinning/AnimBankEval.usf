@@ -8,13 +8,13 @@
 #include "/Engine/Private/Skinning/SkinningDataDecode.ush"
 #include "/Engine/Shared/SkinningDefinitions.h"
 
-ByteAddressBuffer HeaderBuffer;
-ByteAddressBuffer BankBuffer;
-FCompressedBoneTransformBuffer SrcTransformBuffer;
-ByteAddressBuffer SrcBoneMapBuffer;
+ByteAddressBuffer SequenceTransformBuffer;
+ByteAddressBuffer BankBlockBuffer;
+ByteAddressBuffer BoneMapBuffer;
 FCompressedBoneTransformRWBuffer TransformBuffer;
 
-float DeltaTime;
+float SampleInterval;
+uint bInterpolating;
 
 struct FKeyIndices
 {
@@ -74,125 +74,79 @@ FKeyIndices GetKeyIndicesFromTime(float Time, int KeyCount, float SequenceLength
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void BankEvaluateCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-	const uint BoneBlock		= GroupId.x;
-	const uint LocalBoneIndex	= GroupIndex;
+	const uint BoneBlock           = GroupId.x;
+	const uint LocalTransformIndex = GroupIndex;
 
-	const FBankBlockHeader BoneBlockHeader = HeaderBuffer.Load<FBankBlockHeader>(BoneBlock * uint(sizeof(FBankBlockHeader)));
-	if (LocalBoneIndex < BoneBlockHeader.BlockBoneCount)
+	const FAnimBankBlockHeader BoneBlockHeader = BankBlockBuffer.Load<FAnimBankBlockHeader>(BoneBlock * uint(sizeof(FAnimBankBlockHeader)));
+	if (LocalTransformIndex < BoneBlockHeader.BlockTransformCount)
 	{
-		const uint BankRecordHeaderOffset = BoneBlockHeader.BankRecordOffset;
-		const FBankRecordHeader BankRecordHeader = BankBuffer.Load<FBankRecordHeader>(BankRecordHeaderOffset);
-		if (BankRecordHeader.Playing)
+		const uint BoneTransformSize      = sizeof(FBoneTransform);
+		const uint MappingTransformIndex  = BoneBlockHeader.MappingTransformIndex;
+		const uint SequenceTransformIndex = BoneBlockHeader.SequenceTransformIndex;
+		const uint TransformIndex         = LocalTransformIndex + (BoneBlockHeader.BlockLocalIndex * BONES_PER_GROUP);
+
+		uint BoneIndex = TransformIndex;
+	
+		if (BoneBlockHeader.BoneMapOffset != ~uint(0))
 		{
-			const uint BoneTransformSize	= (uint)select(BankRecordHeader.HasScale != 0, sizeof(FBoneTransformWithScale), sizeof(FBoneTransform));
-			const uint BoneTransformRange	= BankRecordHeader.BoneCount * BoneTransformSize;
-			const uint MappingKeyOffset 	= BankRecordHeaderOffset + (uint)sizeof(FBankRecordHeader);
-			const uint BoneKeyOffset		= MappingKeyOffset + BoneTransformRange;
-
-			const float SampleInterval = 1.0f / BankRecordHeader.SampleRate;
-			const float TrackLength = (BankRecordHeader.FrameCount - 1) * SampleInterval;
-
-			float Time = fmod(BankRecordHeader.CurrentTime, TrackLength);
-			if (Time < 0.0f) 
-			{
-				Time += TrackLength;
-			}
-
-			const float FramesPerSecond = -1.0f;
-			FKeyIndices KeyIndices = GetKeyIndicesFromTime(Time, BankRecordHeader.FrameCount, TrackLength, FramesPerSecond);
-
-			if (!BankRecordHeader.Interpolating)
-			{
-				// Forcing alpha to zero disables pose interpolation (interpolation method is "step")
-				KeyIndices.Alpha = 0.0f;
-			}
-
-			const uint BoneIndex = (BoneBlockHeader.BlockLocalIndex * BONES_PER_GROUP) + LocalBoneIndex;
-
-			// TODO: Scale version
-
-			FBoneTransform InvGlobalRefPoseTransform = BankBuffer.Load<FBoneTransform>(MappingKeyOffset + ((uint)BoneIndex * BoneTransformSize));
-			FBoneTransform MeshGlobalAnimPoseTransform;
-		
-			if (KeyIndices.Alpha <= 0.0f)
-			{
-				const uint KeyIndex = (KeyIndices.KeyIndex1 * BankRecordHeader.BoneCount) + BoneIndex;
-				MeshGlobalAnimPoseTransform = BankBuffer.Load<FBoneTransform>(BoneKeyOffset + (KeyIndex * BoneTransformSize));
-				QuatNormalize(MeshGlobalAnimPoseTransform.Rotation);
-			}
-			else if (KeyIndices.Alpha >= 1.0f)
-			{
-				const uint KeyIndex = (KeyIndices.KeyIndex2 * BankRecordHeader.BoneCount) + BoneIndex;
-				MeshGlobalAnimPoseTransform = BankBuffer.Load<FBoneTransform>(BoneKeyOffset + (KeyIndex * BoneTransformSize));
-				QuatNormalize(MeshGlobalAnimPoseTransform.Rotation);
-			}
-			else
-			{
-				const uint KeyIndexA = (KeyIndices.KeyIndex1 * BankRecordHeader.BoneCount) + BoneIndex;
-				const uint KeyIndexB = (KeyIndices.KeyIndex2 * BankRecordHeader.BoneCount) + BoneIndex;
-
-				FBoneTransform MeshGlobalTransformA = BankBuffer.Load<FBoneTransform>(BoneKeyOffset + (KeyIndexA * BoneTransformSize));
-				FBoneTransform MeshGlobalTransformB = BankBuffer.Load<FBoneTransform>(BoneKeyOffset + (KeyIndexB * BoneTransformSize));
-
-				// Ensure rotations are normalized before blending
-				QuatNormalize(MeshGlobalTransformA.Rotation);
-				QuatNormalize(MeshGlobalTransformB.Rotation);
-
-				// NOTE: Rotation will already be normalized
-				MeshGlobalAnimPoseTransform = BlendBoneTransforms(MeshGlobalTransformA, MeshGlobalTransformB, KeyIndices.Alpha);
-			}
-
-			MeshGlobalAnimPoseTransform = MultiplyBoneTransform(InvGlobalRefPoseTransform, MeshGlobalAnimPoseTransform);
-			const float4x4 CurrentTransform44 = MatrixFromBoneTransform(MeshGlobalAnimPoseTransform);
-			const float3x4 CurrentTransform = (float3x4)transpose(CurrentTransform44);
-
-			StoreCompressedBoneTransform(TransformBuffer, BankRecordHeader.TransformOffset, BoneIndex, transpose(CurrentTransform));
+			BoneIndex = BoneMapBuffer.Load<uint>(BoneBlockHeader.BoneMapOffset + TransformIndex * uint(sizeof(uint)));
 		}
-	}
-}
 
-[numthreads(BONES_PER_GROUP, 1, 1)]
-void BankScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
-{
-	const uint GlobalBlockIndex		= GroupId.x;
-	const uint LocalTransformIndex	= GroupIndex;
+		const float TrackLength = (BoneBlockHeader.FrameCount - 1) * SampleInterval;
+		const float Time = BoneBlockHeader.Time;
 
-	const FBankScatterHeader BlockHeader = HeaderBuffer.Load<FBankScatterHeader>(GlobalBlockIndex * uint(sizeof(FBankScatterHeader)));
-	if (LocalTransformIndex < BlockHeader.BlockTransformCount)
-	{
-		float4x3 PreviousTransform;
-		float4x3 CurrentTransform;
+		const float FramesPerSecond = -1.0f;
+		FKeyIndices KeyIndices = GetKeyIndicesFromTime(Time, BoneBlockHeader.FrameCount, TrackLength, FramesPerSecond);
 
-		BRANCH
-		if (BlockHeader.BlockSrcTransformOffset == ~uint(0))
+		if (!bInterpolating)
 		{
-			PreviousTransform[0] = float3(1.0f, 0.0f, 0.0f);
-			PreviousTransform[1] = float3(0.0f, 1.0f, 0.0f);
-			PreviousTransform[2] = float3(0.0f, 0.0f, 1.0f);
-			PreviousTransform[3] = float3(0.0f, 0.0f, 0.0f);
+			// Forcing alpha to zero disables pose interpolation (interpolation method is "step")
+			KeyIndices.Alpha = 0.0f;
+		}
 
-			CurrentTransform[0] = float3(1.0f, 0.0f, 0.0f);
-			CurrentTransform[1] = float3(0.0f, 1.0f, 0.0f);
-			CurrentTransform[2] = float3(0.0f, 0.0f, 1.0f);
-			CurrentTransform[3] = float3(0.0f, 0.0f, 0.0f);
+		// TODO: Scale version
+
+		FBoneTransform InvGlobalRefPoseTransform = SequenceTransformBuffer.Load<FBoneTransform>((MappingTransformIndex + BoneIndex) * BoneTransformSize);
+		FBoneTransform MeshGlobalAnimPoseTransform;
+
+		if (KeyIndices.Alpha <= 0.0f)
+		{
+			const uint KeyIndex = (KeyIndices.KeyIndex1 * BoneBlockHeader.BoneCount) + BoneIndex;
+			MeshGlobalAnimPoseTransform = SequenceTransformBuffer.Load<FBoneTransform>((SequenceTransformIndex + KeyIndex) * BoneTransformSize);
+			QuatNormalize(MeshGlobalAnimPoseTransform.Rotation);
+		}
+		else if (KeyIndices.Alpha >= 1.0f)
+		{
+			const uint KeyIndex = (KeyIndices.KeyIndex2 * BoneBlockHeader.BoneCount) + BoneIndex;
+			MeshGlobalAnimPoseTransform = SequenceTransformBuffer.Load<FBoneTransform>((SequenceTransformIndex + KeyIndex) * BoneTransformSize);
+			QuatNormalize(MeshGlobalAnimPoseTransform.Rotation);
 		}
 		else
 		{
-			PreviousTransform	= LoadCompressedBoneTransform(TransformBuffer, BlockHeader.BlockDstTransformOffset, LocalTransformIndex);
+			const uint KeyIndexA = (KeyIndices.KeyIndex1 * BoneBlockHeader.BoneCount) + BoneIndex;
+			const uint KeyIndexB = (KeyIndices.KeyIndex2 * BoneBlockHeader.BoneCount) + BoneIndex;
 
-			if (BlockHeader.BlockSrcBoneMapOffset != ~uint(0))
-			{
-				uint BoneMapOffset         = BlockHeader.BlockSrcBoneMapOffset + LocalTransformIndex * uint(sizeof(uint));
-				uint BoneMapTransformIndex = SrcBoneMapBuffer.Load<uint>(BoneMapOffset);
-				CurrentTransform           = LoadCompressedBoneTransform(SrcTransformBuffer, BlockHeader.BlockSrcTransformOffset, BoneMapTransformIndex);
-			}
-			else
-			{
-				CurrentTransform = LoadCompressedBoneTransform(SrcTransformBuffer, BlockHeader.BlockSrcTransformOffset, LocalTransformIndex);
-			}
+			FBoneTransform MeshGlobalTransformA = SequenceTransformBuffer.Load<FBoneTransform>((SequenceTransformIndex + KeyIndexA) * BoneTransformSize);
+			FBoneTransform MeshGlobalTransformB = SequenceTransformBuffer.Load<FBoneTransform>((SequenceTransformIndex + KeyIndexB) * BoneTransformSize);
+
+			// Ensure rotations are normalized before blending
+			QuatNormalize(MeshGlobalTransformA.Rotation);
+			QuatNormalize(MeshGlobalTransformB.Rotation);
+
+			// NOTE: Rotation will already be normalized
+			MeshGlobalAnimPoseTransform = BlendBoneTransforms(MeshGlobalTransformA, MeshGlobalTransformB, KeyIndices.Alpha);
 		}
 
-		StoreCompressedBoneTransform(TransformBuffer, BlockHeader.BlockDstTransformOffset, LocalTransformIndex, CurrentTransform);
-		StoreCompressedBoneTransform(TransformBuffer, BlockHeader.BlockDstTransformOffset, BlockHeader.TotalTransformCount + LocalTransformIndex, PreviousTransform);
+		MeshGlobalAnimPoseTransform = MultiplyBoneTransform(InvGlobalRefPoseTransform, MeshGlobalAnimPoseTransform);
+		const float4x3 CurrentTransform = (float4x3)MatrixFromBoneTransform(MeshGlobalAnimPoseTransform);
+
+		const uint OutputTransformOffset = BoneBlockHeader.OutputTransformIndex * sizeof(FCompressedBoneTransform);
+		StoreCompressedBoneTransform(TransformBuffer, OutputTransformOffset, TransformIndex, CurrentTransform);
+
+		if (BoneBlockHeader.OutputTransformCopyIndexOffset != 0)
+		{
+			const uint SecondaryOutputTransformOffset = (BoneBlockHeader.OutputTransformIndex + BoneBlockHeader.OutputTransformCopyIndexOffset) * sizeof(FCompressedBoneTransform);
+			StoreCompressedBoneTransform(TransformBuffer, SecondaryOutputTransformOffset, TransformIndex, CurrentTransform);
+		}
 	}
 }
