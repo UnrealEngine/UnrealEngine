@@ -34,10 +34,10 @@ static TAutoConsoleVariable<bool> CVarCustomDepthEnableFastClear(
 
 static TAutoConsoleVariable<int32> CVarPSOPrecacheCustomDepth(
 	TEXT("r.PSOPrecache.CustomDepth"),
-	2,
+	1,
 	TEXT("Also Precache PSOs with for custom depth pass.")  \
 	TEXT(" 0: No PSOs are compiled for this pass.\n") \
-	TEXT(" 1: PSOs are compiled for all primitives which explicitly request custom depth rendering (default).\n") \
+	TEXT(" 1: PSOs are compiled for all primitives which explicitly request custom depth rendering (PSOs are precached again on custom depth toggle on component) (default).\n") \
 	TEXT(" 2: PSOs are compiled for all primitives which also request regular depth rendering.\n"),
 	ECVF_ReadOnly
 );

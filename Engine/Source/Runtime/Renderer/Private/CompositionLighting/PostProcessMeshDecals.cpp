@@ -473,6 +473,7 @@ void FMeshDecalMeshProcessor::CollectPSOInitializers(
 
 	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 	const FDecalBlendDesc DecalBlendDesc = DecalRendering::ComputeDecalBlendDesc(ShaderPlatform, Material);
+	const bool bPlatformUsesDBuffers = IsUsingDBuffers(ShaderPlatform);
 
 	for (uint32 DecalStageIter = 0; DecalStageIter < (uint32)EDecalRenderStage::Num; ++DecalStageIter)
 	{
@@ -483,15 +484,14 @@ void FMeshDecalMeshProcessor::CollectPSOInitializers(
 		{
 			continue;
 		}
-		
-		// Mobile only runs decal pass when dbuffers are enabled
-		bool bCollectDecalPassPSOInitializers = GDeferredDecalPassMaterialPSOPrecache > 0;
-		if (IsMobilePlatform(ShaderPlatform) && !IsUsingDBuffers(ShaderPlatform))
+
+		EDecalRenderTargetMode LocalRenderTargetMode = DecalRendering::GetRenderTargetMode(DecalBlendDesc, LocalDecalRenderStage);
+		if (LocalRenderTargetMode == EDecalRenderTargetMode::DBuffer && !bPlatformUsesDBuffers)
 		{
-			bCollectDecalPassPSOInitializers = false;
+			continue;
 		}
 		
-		if (bCollectDecalPassPSOInitializers)
+		if (GDeferredDecalPassMaterialPSOPrecache)
 		{
 			// Collect decal pass PSOs
 			CollectDeferredDecalPassPSOInitializers(PSOCollectorIndex, FeatureLevel, SceneTexturesConfig, Material, LocalDecalRenderStage, PSOInitializers);

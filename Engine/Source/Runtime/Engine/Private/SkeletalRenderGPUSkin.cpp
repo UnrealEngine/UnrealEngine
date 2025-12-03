@@ -182,7 +182,7 @@ inline ESkeletalMeshGPUSkinTechnique GetGPUSkinTechnique(USkinnedMeshComponent* 
 		{
 			GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::MeshDeformer;
 		}
-		else if (!AreInlineSkinningShadersEnabled(GetFeatureLevelShaderPlatform(FeatureLevel)) || MeshComponent->IsSkinCacheAllowed(LODIndex))
+		else if (!AreInlineSkinningShadersEnabled(GetFeatureLevelShaderPlatform(FeatureLevel)) || MeshComponent->IsSkinCacheAllowed(LODIndex, FeatureLevel))
 		{
 			GPUSkinTechnique = ESkeletalMeshGPUSkinTechnique::GPUSkinCache;
 
@@ -2424,7 +2424,8 @@ void FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(
 		}
 	}
 
-	if (GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::MeshDeformer)
+	// Only add GPU skin cache vertex factory if run inline (not GPUSkinCache or MeshDeformer)
+	if (GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::Inline)
 	{
 		// Add GPU skin cloth vertex factory type is needed
 		const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);

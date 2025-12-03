@@ -4965,6 +4965,14 @@ void UPrimitiveComponent::SetRenderCustomDepth(bool bValue)
 	if( bRenderCustomDepth != bValue )
 	{
 		bRenderCustomDepth = bValue;
+
+		// Precache the PSOs again when custom depth mode is set to 1 (only precache custom depth PSOs when bRenderCustomDepth is explicitly set)
+		static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.CustomDepth"));
+		if (CVar && CVar->GetInt() == 1)
+		{
+			PrecachePSOs();
+		}
+
 		MarkRenderStateDirty();
 	}
 }

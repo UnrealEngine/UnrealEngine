@@ -52,6 +52,7 @@ struct FPSOPrecacheParams
 		bHasWPODistance = false;
 		bHasPixelDistance = false;
 		bIgnoreMaskMaterial = false;
+		bRequireRTDynamicGeometryUpdate = false;
 
 		Unused = 0;
 	}
@@ -141,7 +142,9 @@ struct FPSOPrecacheParams
 			uint64 bHasPixelDistance : 1;
 			uint64 bIgnoreMaskMaterial : 1;
 
-			uint64 Unused : 15;
+			uint64 bRequireRTDynamicGeometryUpdate : 1;
+
+			uint64 Unused : 14;
 		};
 		uint64 Data;
 	};

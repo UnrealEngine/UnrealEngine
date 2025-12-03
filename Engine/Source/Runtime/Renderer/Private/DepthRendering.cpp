@@ -82,8 +82,8 @@ static TAutoConsoleVariable<int32> CVarPSOPrecacheProjectedShadows(
 	TEXT("r.PSOPrecache.ProjectedShadows"),
 	1,
 	TEXT("Also Precache PSOs with for projected shadows.")  \
-	TEXT(" 0: No PSOs are compiled for this pass.\n") \
-	TEXT(" 1: PSOs are compiled for all primitives which render to depth pass (default).\n"),
+	TEXT(" 0: No PSOs are compiled for projected shadows.\n") \
+	TEXT(" 1: PSOs are compiled for all primitives which render to depth pass when VSMs are disabled (default).\n"),
 	ECVF_ReadOnly
 );
 
@@ -918,7 +918,9 @@ void FDepthPassMeshProcessor::CollectPSOInitializersInternal(
 		PSOInitializers);
 
 	// Also cache with project shadow depth stencil state (see FProjectedShadowInfo::SetupMeshDrawCommandsForProjectionStenciling)
-	if (CVarPSOPrecacheProjectedShadows.GetValueOnAnyThread() > 0)
+	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(SceneTexturesConfig.FeatureLevel);
+	bool bUseVirtualShadowMaps = UseVirtualShadowMaps(ShaderPlatform, SceneTexturesConfig.FeatureLevel);
+	if (CVarPSOPrecacheProjectedShadows.GetValueOnAnyThread() > 0 && !bUseVirtualShadowMaps)
 	{
 		// Set stencil to one.
 		DrawRenderState.SetDepthStencilState(

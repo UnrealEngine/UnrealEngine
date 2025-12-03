@@ -1228,6 +1228,7 @@ public:
 	ENGINE_API bool GetTwistAndSwingAngleOfDeltaRotationFromRefPose(FName BoneName, float& OutTwistAngle, float& OutSwingAngle) const;
 
 	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx) const;
+	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx, ERHIFeatureLevel::Type FeatureLevel) const;
 
 	ENGINE_API bool HasMeshDeformer() const;
 	ENGINE_API bool HasMeshDeformer(int32 LodIdx) const;

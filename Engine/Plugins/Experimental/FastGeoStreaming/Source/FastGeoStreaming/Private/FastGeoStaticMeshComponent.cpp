@@ -451,6 +451,11 @@ float FFastGeoStaticMeshComponentBase::GetNanitePixelProgrammableDistance() cons
 	return GetStaticMeshSceneProxyDesc().GetNanitePixelProgrammableDistance();
 }
 
+bool FFastGeoStaticMeshComponentBase::EvaluateWorldPositionOffsetInRayTracing() const
+{
+	return GetStaticMeshSceneProxyDesc().EvaluateWorldPositionOffsetInRayTracing();
+}
+
 #if WITH_EDITORONLY_DATA
 bool FFastGeoStaticMeshComponentBase::IsDisplayNaniteFallbackMesh() const
 {

@@ -480,6 +480,11 @@ public:
 		return WorldPositionOffsetDisableDistance;
 	}
 
+	bool EvaluateWorldPositionOffsetInRayTracing() const
+	{
+		return bEvaluateWorldPositionOffsetInRayTracing;
+	}
+
 	/** Get the initial value of bEvaluateWorldPositionOffset. This is the value when BeginPlay() was last called, or if UpdateInitialEvaluateWorldPositionOffset is called. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering|LOD")
 	bool GetInitialEvaluateWorldPositionOffset() { return bInitialEvaluateWorldPositionOffset; }

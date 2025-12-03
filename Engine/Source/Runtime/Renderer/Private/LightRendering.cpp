@@ -2378,7 +2378,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				}
 			}};
 
-			// Two seperate light loop:
+			// Two separate light loop:
 			// * For GBuffer inputs (and hair input for light having RT shadows)
 			// * For Hair inputs if any hair data are present
 			UnbatchedLightsPass(false/*bIsHairPass*/);
@@ -3764,7 +3764,6 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 	};
 
 	// Create variations for given render & depth stencil compare states - influence raster state culling for non directional only
-	const bool bCameraInsideLightGeometry = true;
 	const bool bReverseCulling = false;
 
 	// Precache PSOs are never required
@@ -3791,7 +3790,11 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 				ESubstrateTileType SubstrateTileMaterialType = Substrate::IsSubstrateEnabled() ? (ESubstrateTileType) PermutationVector.Get< Substrate::FSubstrateTileType >() : ESubstrateTileType::ECount;
 				bool bIsHairShader = PermutationVector.Get<FDeferredLightPS::FHairLighting>() > 0;
 
-				AddPSOInitializer(bIsHairShader, bCameraInsideLightGeometry, bReverseCulling, bIsDirectional, SubstrateTileMaterialType, RHIPixelShader);
+				AddPSOInitializer(bIsHairShader, true /*bCameraInsideLightGeometry*/, bReverseCulling, bIsDirectional, SubstrateTileMaterialType, RHIPixelShader);
+				if (!bIsDirectional)
+				{
+					AddPSOInitializer(bIsHairShader, false /*bCameraInsideLightGeometry*/, bReverseCulling, bIsDirectional, SubstrateTileMaterialType, RHIPixelShader);
+				}
 			}
 		}
 	}

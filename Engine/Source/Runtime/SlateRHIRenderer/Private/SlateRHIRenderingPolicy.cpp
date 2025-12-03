@@ -1861,7 +1861,7 @@ void SlateGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesConfig, in
 		ESlateShader ShaderType = (ESlateShader) ShaderTypeIndex;
 		for (int32 DrawEffectsIndex = 0; DrawEffectsIndex <= (int32)ESlateDrawEffect::ReverseGamma; ++DrawEffectsIndex)
 		{
-			ESlateDrawEffect DrawEffects = (ESlateDrawEffect) ShaderTypeIndex;
+			ESlateDrawEffect DrawEffects = (ESlateDrawEffect) DrawEffectsIndex;
 			for (int32 UseTextureGreyScaleIndex = 0; UseTextureGreyScaleIndex < 2; ++UseTextureGreyScaleIndex)
 			{
 				bool bUseTextureGrayscale = UseTextureGreyScaleIndex > 0;

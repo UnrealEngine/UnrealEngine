@@ -721,6 +721,7 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 	FPSOPrecacheParams PrecachePSOParams = BasePrecachePSOParams;
 	PrecachePSOParams.bCastShadow = PrecachePSOParams.bCastShadow && bAnySectionCastsShadows;
 	PrecachePSOParams.bSkinnedMesh = true;
+	PrecachePSOParams.bRequireRTDynamicGeometryUpdate = PrecachePSOParams.bAnyMaterialHasWorldPositionOffset;
 
 	// Skinned assets shouldn't need dynamic indirect lighting but MDCs for LumenCardCapture can still be setup and created (but not actually used) causing PSO precache misses
 	//PrecachePSOParams.bAffectDynamicIndirectLighting = false;
@@ -2421,7 +2422,13 @@ bool USkinnedMeshComponent::GetTwistAndSwingAngleOfDeltaRotationFromRefPose(FNam
 
 bool USkinnedMeshComponent::IsSkinCacheAllowed(int32 LodIdx) const
 {
-	if (!GetScene() || !GetScene()->GetGPUSkinCache() || !FGPUSkinCache::IsGPUSkinCacheEnabled(GetScene()->GetFeatureLevel()))
+	ERHIFeatureLevel::Type FeatureLevel = GetScene() ? GetScene()->GetFeatureLevel() : GMaxRHIFeatureLevel;
+	return IsSkinCacheAllowed(LodIdx, FeatureLevel);
+}
+
+bool USkinnedMeshComponent::IsSkinCacheAllowed(int32 LodIdx, ERHIFeatureLevel::Type FeatureLevel) const
+{
+	if (!FGPUSkinCache::IsGPUSkinCacheEnabled(FeatureLevel))
 	{
 		return false;
 	}
@@ -2442,7 +2449,7 @@ bool USkinnedMeshComponent::IsSkinCacheAllowed(int32 LodIdx) const
 
 	if (FSkeletalMeshRenderData* SkelMeshRenderData = GetSkinnedAsset()->GetResourceForRendering())
 	{
-		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(GetScene()->GetFeatureLevel()) && IsRayTracingEnabled())
+		if (SkelMeshRenderData->bSupportRayTracing && FGPUSkinCache::IsGPUSkinCacheRayTracingSupported(FeatureLevel) && IsRayTracingEnabled())
 		{
 			return true;
 		}

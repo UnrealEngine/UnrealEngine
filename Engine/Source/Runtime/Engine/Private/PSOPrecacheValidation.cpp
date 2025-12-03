@@ -286,6 +286,8 @@ bool PSOCollectorStats::FPrecacheStatsCollector::UpdatePrecacheStats(EPSOPrecach
 		}
 	}	
 
+	// Make sure something was precached already
+	bUpdateStats = bUpdateStats && Stats.PrecacheData.Count > 0;
 	if (bUpdateStats)
 	{
 		Stats.UsageData.UpdateStats(PrecacheType, PSOCollectorIndex, VertexFactoryType);

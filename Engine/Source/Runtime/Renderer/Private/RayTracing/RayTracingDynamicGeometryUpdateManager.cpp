@@ -242,13 +242,13 @@ void FRayTracingDynamicGeometryPSOCollector::CollectPSOInitializers(
 	TArray<FPSOPrecacheData>& PSOInitializers
 )
 {
-	// check if raytracing is runtime enabled
-	static IConsoleVariable* CVarRayTracingEnable = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Enable"));
-	if (CVarRayTracingEnable->GetInt() == 0)
+	// Check if RT dynamic geometry update is needed or not for this component
+	if (!PreCacheParams.bRequireRTDynamicGeometryUpdate)
 	{
 		return;
 	}
 
+	// Should be check?
 	if (!VertexFactoryData.VertexFactoryType->SupportsRayTracingDynamicGeometry())
 	{
 		return;
@@ -285,7 +285,9 @@ void FRayTracingDynamicGeometryPSOCollector::CollectPSOInitializers(
 
 IPSOCollector* CreateRayTracingDynamicGeometryPSOCollector(ERHIFeatureLevel::Type FeatureLevel)
 {
-	return new FRayTracingDynamicGeometryPSOCollector(FeatureLevel);
+	// check if raytracing is runtime enabled
+	static IConsoleVariable* CVarRayTracingEnable = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Enable"));
+	return (CVarRayTracingEnable->GetInt() != 0) ? new FRayTracingDynamicGeometryPSOCollector(FeatureLevel) : nullptr;
 }
 FRegisterPSOCollectorCreateFunction RegisterRayTracingDynamicGeometryPSOCollector(&CreateRayTracingDynamicGeometryPSOCollector, EShadingPath::Deferred, RayTracingDynamicGeometryPSOCollectorName);
 

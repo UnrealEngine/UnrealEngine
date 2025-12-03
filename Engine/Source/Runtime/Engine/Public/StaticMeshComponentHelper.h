@@ -220,6 +220,7 @@ void FStaticMeshComponentHelper::CollectPSOPrecacheDataImpl(const T& Component, 
 	PrecachePSOParams.bForceLODModel = Component.GetForcedLodModel() > 0;
 	PrecachePSOParams.bHasWPODistance = Component.GetWorldPositionOffsetDisableDistance() > 0;
 	PrecachePSOParams.bHasPixelDistance = Component.GetNanitePixelProgrammableDistance() > 0;
+	PrecachePSOParams.bRequireRTDynamicGeometryUpdate = Component.EvaluateWorldPositionOffsetInRayTracing();
 
 	for (FPSOPrecacheVertexFactoryDataPerMaterialIndex& VFsPerMaterial : VFTypesPerMaterialIndex)
 	{

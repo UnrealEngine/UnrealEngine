@@ -2511,6 +2511,8 @@ void UStaticMeshComponent::SetEvaluateWorldPositionOffsetInRayTracing(bool NewVa
 
 	if (bHasChanged)
 	{
+		PrecachePSOs();
+
 		// Update render thread data
 		ENQUEUE_RENDER_COMMAND(UpdateEvaluateWPORTCmd)
 			([NewValue, SceneProxy = SceneProxy](FRHICommandList& RHICmdList)

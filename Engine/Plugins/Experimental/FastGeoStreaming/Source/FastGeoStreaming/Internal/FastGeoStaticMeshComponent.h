@@ -47,6 +47,7 @@ public:
 	bool GetForceNaniteForMasked() const;
 	int32 GetWorldPositionOffsetDisableDistance() const;
 	float GetNanitePixelProgrammableDistance() const;
+	bool EvaluateWorldPositionOffsetInRayTracing() const;
 #if WITH_EDITORONLY_DATA
 	bool IsDisplayNaniteFallbackMesh() const;
 #endif

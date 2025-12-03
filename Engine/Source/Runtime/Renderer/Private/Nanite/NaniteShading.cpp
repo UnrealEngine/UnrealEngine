@@ -845,7 +845,7 @@ inline void RecordShadingCommand(
 	RHICmdList.DispatchIndirectComputeShader(IndirectArgsBuffer, IndirectOffset);
 }
 
-inline bool PrepareShadingCommand(FNaniteShadingCommand& ShadingCommand)
+inline bool PrepareShadingCommand(FNaniteShadingCommand& ShadingCommand, int32 PSOCollectorIndex)
 {
 	if (!PipelineStateCache::IsPSOPrecachingEnabled())
 	{
@@ -884,7 +884,6 @@ inline bool PrepareShadingCommand(FNaniteShadingCommand& ShadingCommand)
 	}
 
 #if PSO_PRECACHING_VALIDATE
-	static int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, TEXT("NaniteShading"));
 	PSOCollectorStats::CheckComputePipelineStateInCache(*ShadingCommand.Pipeline->ComputeShader, PSOPrecacheResult, ShadingCommand.Pipeline->MaterialProxy, PSOCollectorIndex);
 #endif
 
@@ -954,6 +953,7 @@ static void DispatchComputeShaderBundle(
 	const FShaderBundleRHIRef& ShaderBundle,
 	const FNaniteShadingPassIntermediates& Intermediates,
 	uint32 DataByteOffset,
+	int32 PSOCollectorIndex,
 	EParallelForFlags ParallelForFlags = EParallelForFlags::None)
 {
 	RHICmdList.DispatchComputeShaderBundle([&](FRHICommandDispatchComputeShaderBundle& Command)
@@ -977,8 +977,8 @@ static void DispatchComputeShaderBundle(
 			{
 				FNaniteShadingCommand& ShadingCommand = ShadingCommands.Commands[CommandIndex];
 				ShadingCommand.bVisible = Intermediates.VisibilityData.IsEmpty() || Intermediates.VisibilityData.AccessCorrespondingBit(FRelativeBitReference(ShadingCommand.ShadingBin));
-
-				if (ShadingCommand.bVisible && PrepareShadingCommand(ShadingCommand))
+								
+				if (ShadingCommand.bVisible && PrepareShadingCommand(ShadingCommand, PSOCollectorIndex))
 				{
 					FRHIShaderBundleComputeDispatch& Dispatch = Command.Dispatches[ShadingCommand.ShadingBin];
 
@@ -1337,6 +1337,8 @@ void DispatchBasePass(
 	ShadingConfig.bBundleShading	= ShaderBundle != nullptr && UseShadingShaderBundle(ShaderPlatform);
 	ShadingConfig.bShowDrawEvents	= GShowMaterialDrawEvents != 0;
 	ShadingConfig.BundleMethod		= GetShadingShaderBundleMethod(ShaderPlatform);
+		
+	static int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, TEXT("NaniteShading"));
 
 	const bool bParallelDispatch = GRHICommandList.UseParallelAlgorithms() && CVarParallelBasePassBuild.GetValueOnRenderThread() != 0 &&
 								   FParallelMeshDrawCommandPass::IsOnDemandShaderCreationEnabled();
@@ -1359,7 +1361,7 @@ void DispatchBasePass(
 				{
 					FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
 					TRACE_CPUPROFILER_EVENT_SCOPE(RecordBundleShadingCommandsTask);
-					DispatchComputeShaderBundle(*RHICmdListTask, ShadingCommands, ShadingConfig, ShaderBundle, *Intermediates, DataByteOffset);
+					DispatchComputeShaderBundle(*RHICmdListTask, ShadingCommands, ShadingConfig, ShaderBundle, *Intermediates, DataByteOffset, PSOCollectorIndex);
 					RHICmdListTask->FinishRecording();
 				});
 			}
@@ -1388,7 +1390,7 @@ void DispatchBasePass(
 						{
 							FNaniteShadingCommand& ShadingCommand = ShadingCommands.Commands[StartIndex + CommandIndex];
 							ShadingCommand.bVisible = Intermediates->VisibilityData.IsEmpty() || Intermediates->VisibilityData.AccessCorrespondingBit(FRelativeBitReference(ShadingCommand.ShadingBin));
-							if (ShadingCommand.bVisible && PrepareShadingCommand(ShadingCommand))
+							if (ShadingCommand.bVisible && PrepareShadingCommand(ShadingCommand, PSOCollectorIndex))
 							{
 								FRHIBatchedShaderParameters& ShadingParameters = RHICmdListTask->GetScratchShaderParameters();
 
@@ -1432,7 +1434,7 @@ void DispatchBasePass(
 			if (ShadingConfig.bBundleShading)
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RecordBundleShadingCommands);
-				DispatchComputeShaderBundle(RHICmdList, ShadingCommands, ShadingConfig, ShaderBundle, *Intermediates, DataByteOffset, EParallelForFlags::ForceSingleThread);
+				DispatchComputeShaderBundle(RHICmdList, ShadingCommands, ShadingConfig, ShaderBundle, *Intermediates, DataByteOffset, PSOCollectorIndex, EParallelForFlags::ForceSingleThread);
 			}
 			else
 			{
@@ -1440,7 +1442,7 @@ void DispatchBasePass(
 				for (FNaniteShadingCommand& ShadingCommand : ShadingCommands.Commands)
 				{
 					ShadingCommand.bVisible = Intermediates->VisibilityData.IsEmpty() || Intermediates->VisibilityData.AccessCorrespondingBit(FRelativeBitReference(ShadingCommand.ShadingBin));
-					if (ShadingCommand.bVisible && PrepareShadingCommand(ShadingCommand))
+					if (ShadingCommand.bVisible && PrepareShadingCommand(ShadingCommand, PSOCollectorIndex))
 					{
 						FRHIBatchedShaderParameters& ShadingParameters = RHICmdList.GetScratchShaderParameters();
 						RecordShadingParameters(ShadingParameters, ShadingCommand, ShadingConfig, DataByteOffset, Intermediates->ViewRect, Intermediates->ShadingOutputs);
@@ -2762,13 +2764,15 @@ void DispatchLumenMeshCapturePass(
 			FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
 			check(!BatchedParameters.HasParameters());
 
+			static int32 PSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(EShadingPath::Deferred, TEXT("NaniteLumenCard"));
+
 			for (const FLumenCapturePass& CapturePass : CapturePasses)
 			{
 				const int32 CommandIndex = ShadingCommands.CommandLookup[CapturePass.ShadingBin.BinIndex];
 				FNaniteShadingCommand& ShadingCommand = ShadingCommands.Commands[CommandIndex];
 				check(ShadingCommand.ShadingBin == CapturePass.ShadingBin.BinIndex);
 				
-				if (!Nanite::PrepareShadingCommand(ShadingCommand))
+				if (!Nanite::PrepareShadingCommand(ShadingCommand, PSOCollectorIndex))
 				{
 					break;
 				}

@@ -708,6 +708,11 @@ void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 	{
 		return;
 	}
+	
+	if (!PipelineStateCache::IsPSOPrecachingEnabled() && !IsPSOShaderPreloadingEnabled())
+	{
+		return;
+	}
 
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPrecacheRequestIDs;
 
@@ -725,16 +730,17 @@ void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 	{
 		if (GDefaultMaterials[Domain])
 		{
-			PrecachePSOParams.Mobility = EComponentMobility::Static;
-			if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
+			auto PrecachePSOs = [ & ](EComponentMobility::Type Mobility, bool bReverseCulling)
 			{
-				GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
-			}
-			PrecachePSOParams.Mobility = EComponentMobility::Movable;
-			if (PipelineStateCache::IsPSOPrecachingEnabled() || IsPSOShaderPreloadingEnabled())
-			{
-				GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);
-			}
+				PrecachePSOParams.Mobility = Mobility;			
+				PrecachePSOParams.bReverseCulling = bReverseCulling;
+				GDefaultMaterials[Domain]->PrecachePSOs(AllVertexFactoryTypes, PrecachePSOParams, EPSOPrecachePriority::High, MaterialPrecacheRequestIDs);			
+			};
+
+			PrecachePSOs(EComponentMobility::Static, false /*bReverseCulling*/);
+			PrecachePSOs(EComponentMobility::Movable, false /*bReverseCulling*/);
+			PrecachePSOs(EComponentMobility::Static, true /*bReverseCulling*/);
+			PrecachePSOs(EComponentMobility::Movable, true /*bReverseCulling*/);
 		}
 	}
 }
@@ -4810,8 +4816,11 @@ void UMaterial::PostLoad()
 	}
 	else if (IsDeferredDecal() || IsUIMaterial() || (MaterialDomain == MD_LightFunction) || IsPostProcessMaterial())
 	{
+		TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
+		FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
+		VertexFactoryDataList.Add(FPSOPrecacheVertexFactoryData(&FLocalVertexFactory::StaticType));
 		FPSOPrecacheParams PSOPrecacheParams;
-		UMaterialInterface::PrecachePSOs(&FLocalVertexFactory::StaticType, PSOPrecacheParams);
+		PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
 	}
 #if !WITH_EDITOR
 	CacheTexturesSamplingInfo();

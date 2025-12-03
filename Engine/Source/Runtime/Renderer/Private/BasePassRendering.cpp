@@ -210,6 +210,12 @@ static bool IsStandardTranslucenyPassSeparated()
 	return TranslucencyStandardSeparatedCVar && TranslucencyStandardSeparatedCVar->GetValueOnAnyThread() != 0;
 }
 
+static bool IsPrimitiveAlphaHoldoutEnabled()
+{
+	static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Deferred.SupportPrimitiveAlphaHoldout"));
+	return CVar && CVar->GetBool();
+}
+
 template<uint32 StencilRef> void SetTranslucentPassDepthStencilState(FMeshPassProcessorRenderState& DrawRenderState, bool bDisableDepthTest)
 {
 	if (bDisableDepthTest)
@@ -2145,8 +2151,7 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 	const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
 	const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(Material, OverrideSettings);
 	const bool bIsValidTranslucentNonDeferredDecal = PrimitiveSceneProxy && bIsTranslucent && !Material.IsDeferredDecal();
-
-
+	
 	bool bShouldDraw = false;
 	if (AutoBeforeDOFTranslucencyBoundary > 0.0f && bIsValidTranslucentNonDeferredDecal)
 	{
@@ -2189,7 +2194,7 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 		}
 		else if (TranslucencyPassType == ETranslucencyPass::TPT_TranslucencyHoldout)
 		{
-			bShouldDraw = true;
+			bShouldDraw = IsPrimitiveAlphaHoldoutEnabled();
 		}
 		else
 		{
@@ -2203,7 +2208,7 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 		// Only translucent materials should be drawn in the holdout pass.
 		if (TranslucencyPassType == ETranslucencyPass::TPT_TranslucencyHoldout)
 		{
-			bShouldDraw = bIsValidTranslucentNonDeferredDecal;
+			bShouldDraw = bIsValidTranslucentNonDeferredDecal && IsPrimitiveAlphaHoldoutEnabled();
 		}
 	}
 
@@ -2522,8 +2527,20 @@ void FBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& 
 		return;
 	}
 
+	// Ignore UI materials for PSO precaching on base pass
+	if (Material.IsUIMaterial())
+	{
+		return;
+	}
+
 	// PSO precaching enabled for TranslucencyAll
 	if (MeshPassType == EMeshPass::TranslucencyAll && CVarPSOPrecacheTranslucencyAllPass.GetValueOnAnyThread() == 0)
+	{
+		return;
+	}
+
+	// Is hold out enabled
+	if (MeshPassType == EMeshPass::TranslucencyHoldout && !IsPrimitiveAlphaHoldoutEnabled())
 	{
 		return;
 	}

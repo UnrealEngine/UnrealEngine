@@ -119,6 +119,11 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 		return NanitePixelProgrammableDistance;
 	}
 
+	bool EvaluateWorldPositionOffsetInRayTracing() const
+	{
+		return bEvaluateWorldPositionOffsetInRayTracing;
+	}
+
 	bool IsDisplayNaniteFallbackMesh() const
 	{
 		return bDisplayNaniteFallbackMesh;
