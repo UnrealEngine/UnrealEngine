@@ -153,7 +153,7 @@ public:
 
 	UE_API static const FStateCentricViewPerUserSetting& GetSchemaSettingsDefaultFallback(const TSubclassOf<UStateTreeSchema> InSchema)
 	{
-		if (const FStateCentricViewPerUserSetting* SchemaSettings = UStateCentricViewPerUserSettings::Get().PerSchemaSettings.Find(InSchema))
+		if (const FStateCentricViewPerUserSetting* SchemaSettings = UStateCentricViewPerUserSettings::Get().PerSchemaSettings.Find(TSoftClassPtr<UStateTreeSchema>(InSchema)))
 		{
 			return *SchemaSettings;
 		}
@@ -164,8 +164,8 @@ public:
 public:
 
 	/** Per schema settings. Defined per schema since we have no need for an editor schema to be defined. */
-	UPROPERTY(EditAnywhere, Category="Appearance", Config, meta = (EditCondition = "StateTreeEditorModule.StateCentricViewSettings.IsStateCentricViewEnabled", EditConditionHides))
-	TMap<TSubclassOf<UStateTreeSchema>, FStateCentricViewPerUserSetting> PerSchemaSettings;
+	UPROPERTY(EditAnywhere, Category="Appearance", Config, meta = (AllowAbstract = "true", EditCondition = "StateTreeEditorModule.StateCentricViewSettings.IsStateCentricViewEnabled", EditConditionHides))
+	TMap<TSoftClassPtr<UStateTreeSchema>, FStateCentricViewPerUserSetting> PerSchemaSettings;
 
 protected:
 
