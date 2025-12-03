@@ -38,6 +38,11 @@ namespace UE::Audio::Insights
 		return Factory->GenerateWidgetForColumn(Data->AsShared(), Column);
 	}
 
+	FTraceTableDashboardViewFactory::FTraceTableDashboardViewFactory()
+		: FTraceDashboardViewFactoryBase()
+	{
+	}
+
 	TSharedRef<SWidget> FTraceTableDashboardViewFactory::GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column)
 	{
 		const FColumnData& ColumnData = GetColumns()[Column];
@@ -372,62 +377,9 @@ namespace UE::Audio::Insights
 		}
 	}
 
-	const FText& FTraceTableDashboardViewFactory::GetSearchFilterText() const
-	{
-		return SearchBoxFilterText;
-	}
-
-	void FTraceTableDashboardViewFactory::Tick(float InElapsed)
-	{
-		for (TSharedPtr<FTraceProviderBase> Provider : Providers)
-		{
-			if (!Provider.IsValid())
-			{
-				continue;
-			}
-
-			if (Provider->ShouldForceUpdate())
-			{
-				Provider->ResetShouldForceUpdate();
-
-				UpdateFilterReason = EProcessReason::EntriesUpdated;
-			}
-			else if (const uint64* CurrentUpdateId = UpdateIds.Find(Provider->GetName()))
-			{
-				if (*CurrentUpdateId != Provider->GetLastUpdateId())
-				{
-					UpdateFilterReason = EProcessReason::EntriesUpdated;
-				}
-			}
-			else
-			{
-				UpdateFilterReason = EProcessReason::EntriesUpdated;
-			}
-		}
-
-		if (UpdateFilterReason != EProcessReason::None)
-		{
-			ProcessEntries(UpdateFilterReason);
-			if (UpdateFilterReason == EProcessReason::EntriesUpdated)
-			{
-				for (TSharedPtr<FTraceProviderBase> Provider : Providers)
-				{
-					if (!Provider.IsValid())
-					{
-						continue;
-					}
-
-					const FName ProviderName = Provider->GetName();
-					const uint64 LastUpdateId = Provider->GetLastUpdateId();
-					UpdateIds.FindOrAdd(ProviderName) = LastUpdateId;
-				}
-			}
-
-			RefreshFilteredEntriesListView();
-			UpdateFilterReason = EProcessReason::None;
-		}
-
 #if WITH_EDITOR
+	void FTraceTableDashboardViewFactory::UpdateDebugDraw(const float DeltaTime)
+	{
 		if (IsDebugDrawEnabled())
 		{
 			if (FilteredEntriesListView.IsValid())
@@ -436,28 +388,19 @@ namespace UE::Audio::Insights
 
 				if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 				{
-					AudioDeviceManager->IterateOverAllDevices([this, &SelectedItems, InElapsed](::Audio::FDeviceId DeviceId, FAudioDevice* Device)
+					AudioDeviceManager->IterateOverAllDevices([this, &SelectedItems, DeltaTime](::Audio::FDeviceId DeviceId, FAudioDevice* Device)
 					{
-						DebugDraw(InElapsed, SelectedItems, DeviceId);
+						DebugDraw(DeltaTime, SelectedItems, DeviceId);
 					});
 				}
 			}
 		}
+	}
 #endif // WITH_EDITOR
-	}
 
-	FTraceTableDashboardViewFactory::FTraceTableDashboardViewFactory()
+	const FText& FTraceTableDashboardViewFactory::GetSearchFilterText() const
 	{
-		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("TraceTableDashboardViewFactory"), 0.0f, [this](float DeltaTime)
-		{
-			Tick(DeltaTime);
-			return true;
-		});
-	}
-
-	FTraceTableDashboardViewFactory::~FTraceTableDashboardViewFactory()
-	{
-		FTSTicker::RemoveTicker(TickerHandle);
+		return SearchBoxFilterText;
 	}
 
 	FText FSoundAssetDashboardEntry::GetDisplayName() const

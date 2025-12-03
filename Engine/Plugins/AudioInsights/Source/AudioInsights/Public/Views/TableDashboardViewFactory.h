@@ -65,7 +65,7 @@ namespace UE::Audio::Insights
 	{
 	public:
 		UE_API FTraceTableDashboardViewFactory();
-		UE_API virtual ~FTraceTableDashboardViewFactory();
+		virtual ~FTraceTableDashboardViewFactory() = default;
 
 	protected:
 		struct SRowWidget : public SMultiColumnTableRow<TSharedPtr<IDashboardDataViewEntry>>
@@ -87,18 +87,9 @@ namespace UE::Audio::Insights
 		UE_API virtual TSharedRef<SWidget> GenerateWidgetForColumn(TSharedRef<IDashboardDataViewEntry> InRowData, const FName& Column);
 		UE_API virtual FReply OnDataRowKeyInput(const FGeometry& Geometry, const FKeyEvent& KeyEvent) const;
 		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
-		UE_API virtual void RefreshFilteredEntriesListView();
-
-		enum class EProcessReason : uint8
-		{
-			None,
-			FilterUpdated,
-			EntriesUpdated
-		};
+		UE_API virtual void RefreshFilteredEntriesListView() override;
 
 	protected:
-		UE_API void Tick(float InElapsed);
-
 		template<typename TableProviderType>
 		bool FilterEntries(TFunctionRef<bool(const IDashboardDataViewEntry&)> IsFiltered)
 		{
@@ -190,7 +181,6 @@ namespace UE::Audio::Insights
 		};
 
 		virtual const TMap<FName, FColumnData>& GetColumns() const = 0;
-		virtual void ProcessEntries(EProcessReason Reason) = 0;
 
 		UE_API const FText& GetSearchFilterText() const;
 
@@ -217,13 +207,9 @@ namespace UE::Audio::Insights
 		virtual const FTableRowStyle* GetRowStyle() const { return nullptr; }
 		UE_API virtual FSlateColor GetRowColor(const TSharedPtr<IDashboardDataViewEntry>& InRowDataPtr);
 
-		EProcessReason UpdateFilterReason = EProcessReason::None;
-		FTSTicker::FDelegateHandle TickerHandle;
-
 		FDelegateHandle OnEntriesUpdatedHandle;
 
 		TArray<TSharedPtr<IDashboardDataViewEntry>> DataViewEntries;
-		TMap<FName, uint64> UpdateIds;
 
 		TSharedPtr<SWidget> DashboardWidget;
 		TSharedPtr<SHeaderRow> HeaderRowWidget;
@@ -234,6 +220,10 @@ namespace UE::Audio::Insights
 		EColumnSortMode::Type SortMode = EColumnSortMode::None;
 
 	private:
+#if WITH_EDITOR
+		UE_API virtual void UpdateDebugDraw(const float DeltaTime) override;
+#endif // WITH_EDITOR
+
 		UE_API TSharedRef<SHeaderRow> MakeHeaderRowWidget();
 		UE_API void SetSearchBoxFilterText(const FText& NewText);
 
