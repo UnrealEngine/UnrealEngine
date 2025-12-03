@@ -7887,8 +7887,7 @@ TMap<FGuid, FName> ALandscapeProxy::GetObsoleteEditLayersInComponents()
 {
 	TMap<FGuid, FName> ObsoleteEditLayers;
 
-	ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
-	if (!LandscapeSubsystem || !GetLandscapeActor())
+	if (!GetLandscapeActor())
 	{
 		UE_LOG(LogLandscape, Error, TEXT("GetObsoleteEditLayersInComponents: Cannot get obsolete edit layer data until proxy is registered with parent ALandscape."));
 		return ObsoleteEditLayers;
