@@ -236,8 +236,20 @@ static TAutoConsoleVariable<bool> CVarMegaLightsDebugTraceStats(
 	TEXT("Whether to print ray tracing stats on screen."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<float> CVarMegaLightsHairNonShadowedLightMaxTraceDistance(
+	TEXT("r.MegaLights.Hair.NonShadowedLightMaxDistance"),
+	20.f,
+	TEXT("Maximum distance in world space for non-shadowed lights ray tracing."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 namespace MegaLights
 {
+	float GetHairNonShadowedLightMaxTraceDistance()
+	{
+		return CVarMegaLightsHairNonShadowedLightMaxTraceDistance.GetValueOnRenderThread();
+	}
+
 	bool IsSoftwareRayTracingSupported(const FSceneViewFamily& ViewFamily)
 	{
 		return DoesProjectSupportDistanceFields() && CVarMegaLightsSoftwareRayTracingAllow.GetValueOnRenderThread() != 0;
@@ -672,6 +684,7 @@ class FHardwareRayTraceLightSamples : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER(float, NearFieldMaxTraceDistanceDitherScale)
 		SHADER_PARAMETER(float, FarFieldBias)
 		SHADER_PARAMETER(float, FarFieldMaxTraceDistance)
+		SHADER_PARAMETER(float, HairNonShadowedLightMaxTraceDistance)
 		SHADER_PARAMETER(uint32, MaxTraversalIterations)
 		SHADER_PARAMETER(uint32, MeshSectionVisibilityTest)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
@@ -1007,6 +1020,7 @@ class FScreenSpaceRayTraceLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, HairScreenTraceBias)
 		SHADER_PARAMETER(float, MaxHierarchicalScreenTraceIterations)
 		SHADER_PARAMETER(float, MaxTraceDistance)
+		SHADER_PARAMETER(float, HairNonShadowedLightMaxTraceDistance)
 		SHADER_PARAMETER(float, RelativeDepthThickness)
 		SHADER_PARAMETER(float, RelativeDepthThicknessNoFallback)
 		SHADER_PARAMETER(uint32, MinimumTracingThreadOccupancy)
@@ -1277,6 +1291,9 @@ namespace MegaLights
 		PassParameters->NearFieldMaxTraceDistanceDitherScale = Lumen::GetNearFieldMaxTraceDistanceDitherScale(bUseFarField);
 		PassParameters->FarFieldBias = CVarMegaLightsHardwareRayTracingFarFieldBias.GetValueOnRenderThread();
 		PassParameters->FarFieldMaxTraceDistance = CVarMegaLightsHardwareRayTracingFarFieldMaxDistance.GetValueOnRenderThread();
+		
+		// Non-Shadowed light
+		PassParameters->HairNonShadowedLightMaxTraceDistance = MegaLights::GetHairNonShadowedLightMaxTraceDistance();
 
 		// Inline
 		PassParameters->HitGroupData = View.LumenHardwareRayTracingHitDataBuffer ? GraphBuilder.CreateSRV(View.LumenHardwareRayTracingHitDataBuffer) : nullptr;
@@ -1615,6 +1632,7 @@ void MegaLights::RayTraceLightSamples(
 		PassParameters->HairScreenTraceBias = CVarMegaLightsHairScreenTracesBias.GetValueOnRenderThread();
 		PassParameters->MaxHierarchicalScreenTraceIterations = CVarMegaLightsScreenTracesMaxIterations.GetValueOnRenderThread();
 		PassParameters->MaxTraceDistance = CVarMegaLightsScreenTracesMaxDistance.GetValueOnRenderThread();
+		PassParameters->HairNonShadowedLightMaxTraceDistance = GetHairNonShadowedLightMaxTraceDistance();
 		PassParameters->RelativeDepthThickness = RelativeDepthThickness;
 		PassParameters->RelativeDepthThicknessNoFallback = RelativeDepthThicknessNoFallback;
 		PassParameters->MinimumTracingThreadOccupancy = CVarMegaLightsScreenTracesMinimumOccupancy.GetValueOnRenderThread();

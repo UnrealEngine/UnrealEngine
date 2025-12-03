@@ -28,6 +28,7 @@ float NearFieldMaxTraceDistance;
 float NearFieldMaxTraceDistanceDitherScale;
 float FarFieldBias;
 float FarFieldMaxTraceDistance;
+float HairNonShadowedLightMaxTraceDistance;
 
 float DistantScreenTraceSlopeCompareTolerance;
 float DistantScreenTraceStartDistance;
@@ -84,7 +85,13 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		const bool bTransmissionRay = LightSampleRay.IsTransmission() && bRayEntersSurface;
 		const bool bFlipNormalBiasDirection = LightSampleRay.IsTwoSided() && bRayEntersSurface;
 
-		const float MaxTraceDistance = LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData);
+		float MaxTraceDistance = LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData);
+
+		// Optionally force a short shadow ray for hair pixel even if light is unshadowed. This is useful for hair self-shadowing.
+		if (LightSampleRay.IsHair() && !UnpackCastShadow(ForwardLightData))
+		{
+			MaxTraceDistance = min(MaxTraceDistance, HairNonShadowedLightMaxTraceDistance);
+		}
 
 		FRayDesc Ray = (FRayDesc)0;
 		Ray.Origin = TranslatedWorldPosition;

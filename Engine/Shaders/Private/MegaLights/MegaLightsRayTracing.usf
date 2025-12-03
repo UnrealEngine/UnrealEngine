@@ -50,6 +50,7 @@ uint2 SampleViewSize;
 uint DebugMode;
 float MaxHierarchicalScreenTraceIterations;
 float MaxTraceDistance;
+float HairNonShadowedLightMaxTraceDistance;
 float RelativeDepthThickness;
 float RelativeDepthThicknessNoFallback;
 uint MinimumTracingThreadOccupancy;
@@ -258,7 +259,13 @@ void ScreenSpaceRayTraceLightSamplesCS(
 		if (bValidRay)
 		{
 			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
-			const float TraceDistance = clamp(LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData), 0.0f, MaxTraceDistance);
+			float TraceDistance = clamp(LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData), 0.0f, MaxTraceDistance);
+
+			// Optionally force a short shadow ray for hair pixel even if light is unshadowed. This is useful for hair self-shadowing.
+			if (LightSampleRay.IsHair() && !UnpackCastShadow(ForwardLightData))
+			{
+				TraceDistance = min(TraceDistance, HairNonShadowedLightMaxTraceDistance);
+			}
 
 			bool bHit;
 			bool bUncertain;

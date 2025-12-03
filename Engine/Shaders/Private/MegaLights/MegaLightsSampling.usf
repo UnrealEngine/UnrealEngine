@@ -64,6 +64,7 @@ int bVisualizeLightLoopIterations;
 int DebugMode;
 uint DebugVisualizeLight;
 uint DebugLightId;
+float HairNonShadowedLightMaxTraceDistance;
 
 RWTexture2D<float> RWDownsampledSceneDepth;
 RWTexture2D<UNORM float3> RWDownsampledSceneWorldNormal;
@@ -583,7 +584,7 @@ void GenerateLightSamplesCS(
 					if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 					{
 						const bool bCastShadows = UnpackCastShadow(ForwardLightData);
-						LightSampleRay.bCompleted = bCastShadows ? false : true;
+						LightSampleRay.bCompleted = (bCastShadows || (Material.bIsHair && HairNonShadowedLightMaxTraceDistance>0)) ? false : true;
 
 						float WeightCorrection = 1.0f;
 						if (WEIGHT_HIDDEN_SAMPLES_AS_VISIBLE && !CandidateLightSample.bLightWasVisible)

@@ -42,6 +42,8 @@ static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryAreaLightHiddenWe
 
 namespace MegaLights
 {
+	float GetHairNonShadowedLightMaxTraceDistance();
+
 	float GetDirectionalLightSampleRatio()
 	{
 		float Fraction = CVarMegaLightsDirectionalLightSampleFraction.GetValueOnRenderThread();
@@ -79,6 +81,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, AreaLightHiddenPDFWeight)
 		SHADER_PARAMETER(float, DirectionalLightSampleRatio)
 		SHADER_PARAMETER(float, MinSampleClampingWeight)
+		SHADER_PARAMETER(float, HairNonShadowedLightMaxTraceDistance)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowMaskBits)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, MegaLightsDepthHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
@@ -404,6 +407,7 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->AreaLightHiddenPDFWeight = bGuideAreaLightsByHistory ? CVarMegaLightsGuideByHistoryAreaLightHiddenWeight.GetValueOnRenderThread() : 1.0f;
 			PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
 			PassParameters->MinSampleClampingWeight = CVarMegaLightsMinSampleClampingWeight.GetValueOnRenderThread();
+			PassParameters->HairNonShadowedLightMaxTraceDistance = MegaLights::GetHairNonShadowedLightMaxTraceDistance();
 			PassParameters->MegaLightsDepthHistory = SceneDepthHistory;
 			PassParameters->PackedPixelDataTexture = PackedPixelData;
 			PassParameters->EncodedReprojectionVectorTexture = EncodedReprojectionVector;
