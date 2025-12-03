@@ -13,6 +13,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
+class FPCGLoadDataAssetChangeTracker;
 class ILevelEditor;
 // Logs
 DECLARE_LOG_CATEGORY_EXTERN(LogPCGEditor, Log, All);
@@ -101,4 +102,6 @@ protected:
 
 	EPCGEditorPermissionMode PermissionMode = EPCGEditorPermissionMode::All;
 	FPermissionModeChanged PermissionModeChangedEvent;
+
+	TUniquePtr<FPCGLoadDataAssetChangeTracker> LoadDataAssetChangeTracker;
 };

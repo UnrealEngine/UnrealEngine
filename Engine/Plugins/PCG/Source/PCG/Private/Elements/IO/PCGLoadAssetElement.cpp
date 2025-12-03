@@ -15,6 +15,12 @@
 
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "UObject/ObjectSaveContext.h"
+
+#if WITH_EDITOR
+#include "UObject/UObjectIterator.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGLoadAssetElement)
 
@@ -29,6 +35,15 @@ UPCGLoadDataAssetSettings::UPCGLoadDataAssetSettings()
 {
 	Pins = Super::OutputPinProperties();
 	bTagOutputsBasedOnOutputPins = true;
+}
+
+void UPCGLoadDataAssetSettings::PostLoad()
+{
+	Super::PostLoad();
+
+#if WITH_EDITOR
+	UpdateFromData(/*bShouldLoadAsset=*/false);
+#endif // WITH_EDITOR
 }
 
 #if WITH_EDITOR
@@ -59,6 +74,7 @@ EPCGChangeType UPCGLoadDataAssetSettings::GetChangeTypeForProperty(const FName& 
 	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName) | EPCGChangeType::Cosmetic;
 
 	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGLoadDataAssetSettings, bLoadFromInput) ||
+		InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGLoadDataAssetSettings, Asset) ||
 		InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGLoadDataAssetSettings, bSetDefaultAttributeOverridesFromInput))
 	{
 		ChangeType |= EPCGChangeType::Structural;
@@ -117,58 +133,31 @@ FPCGDataTypeIdentifier UPCGLoadDataAssetSettings::GetCurrentPinTypesID(const UPC
 
 void UPCGLoadDataAssetSettings::SetFromAsset(const FAssetData& InAsset)
 {
-	Asset = nullptr;
+	// First verify that the asset if the right class, in the very unlikely possibility that the same path would now point to a different asset class.
+	const UClass* AssetClass = InAsset.GetClass();
+	const bool bIsRightClass = AssetClass && AssetClass->IsChildOf(UPCGDataAsset::StaticClass());
 
-	if (const UClass* AssetClass = InAsset.GetClass())
+	FSoftObjectPath InAssetPath = InAsset.GetSoftObjectPath();
+	if (bIsRightClass && InAssetPath == Asset.ToSoftObjectPath())
 	{
-		if (AssetClass->IsChildOf(UPCGDataAsset::StaticClass()))
-		{
-			Asset = TSoftObjectPtr<UPCGDataAsset>(InAsset.GetSoftObjectPath());
-		}
+		// Nothing to do
+		return;
 	}
+
+	// If it is not the right class, reset.
+	Asset = bIsRightClass ? TSoftObjectPtr<UPCGDataAsset>(MoveTemp(InAssetPath)) : TSoftObjectPtr<UPCGDataAsset>{};
 
 	UpdateFromData();
-	// TODO : notify?
+#if WITH_EDITOR
+	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Structural);
+#endif // WITH_EDITOR
 }
 
-void UPCGLoadDataAssetSettings::UpdateFromData()
+void UPCGLoadDataAssetSettings::UpdateFromData(bool bShouldLoadAsset)
 {
-	// Populate pins based on data present, in order, in the data collection.
-	if (UPCGDataAsset* AssetData = Asset.LoadSynchronous())
-	{
-		TArray<FPCGPinProperties> NewPins;
-		const FPCGDataCollection& Data = AssetData->Data;
+	Modify(/*bAlwaysMarkDirty=*/bShouldLoadAsset);
 
-		for (const FPCGTaggedData& TaggedData : Data.TaggedData)
-		{
-			if (!TaggedData.Data)
-			{
-				continue;
-			}
-
-			FPCGPinProperties* MatchingPin = NewPins.FindByPredicate([&TaggedData](const FPCGPinProperties& PinProperty) { return PinProperty.Label == TaggedData.Pin; });
-
-			if (!MatchingPin)
-			{
-				NewPins.Emplace(TaggedData.Pin, TaggedData.Data->GetDataTypeId());
-			}
-			else
-			{
-				MatchingPin->AllowedTypes |= TaggedData.Data->GetDataTypeId();
-			}
-		}
-
-		Pins = NewPins;
-		bTagOutputsBasedOnOutputPins = false;
-
-		// Update rest of cached data (name, tooltip, color, ...)
-		AssetName = AssetData->Name;
-#if WITH_EDITOR
-		AssetDescription = AssetData->Description;
-		AssetColor = AssetData->Color;
-#endif
-	}
-	else
+	if (Asset.IsNull())
 	{
 		Pins = Super::OutputPinProperties();
 		bTagOutputsBasedOnOutputPins = true;
@@ -177,9 +166,43 @@ void UPCGLoadDataAssetSettings::UpdateFromData()
 #if WITH_EDITOR
 		AssetDescription = FText::GetEmpty();
 		AssetColor = FLinearColor::White;
+#endif // WITH_EDITOR
+	}
+	else
+	{
+		PCGDataAsset::FGetAssetDataOutput AssetRegistryData = UPCGDataAsset::GetAssetRegistryData(Asset, bShouldLoadAsset);
+		
+		bTagOutputsBasedOnOutputPins = false;
+
+		// Update rest of cached data (name, tooltip, color, ...)
+		AssetName = MoveTemp(AssetRegistryData.Name);
+		
+#if WITH_EDITOR
+		// We don't have any info, so we can't update.
+		if (AssetRegistryData.CachedPins.bHasCachedPins)
+		{
+			Pins = MoveTemp(AssetRegistryData.CachedPins.CachedPins);
+		}
+		
+		AssetDescription = MoveTemp(AssetRegistryData.Description);
+		if (AssetRegistryData.Color.IsSet())
+		{
+			AssetColor = MoveTemp(AssetRegistryData.Color.GetValue());
+		}
 #endif
 	}
 }
+
+#if WITH_EDITOR
+void UPCGLoadDataAssetSettings::OnPreObjectSaved(UObject* Object, FObjectPreSaveContext SaveContext)
+{
+	if (Object && Asset == Object)
+	{
+		UpdateFromData();
+		OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Structural);
+	}
+}
+#endif // WITH_EDITOR
 
 bool FPCGLoadDataAssetElement::PrepareDataInternal(FPCGContext* InContext) const
 {
@@ -406,5 +429,28 @@ bool FPCGLoadDataAssetElement::ExecuteInternal(FPCGContext* InContext) const
 
 	return true;
 }
+
+#if WITH_EDITOR
+FPCGLoadDataAssetChangeTracker::FPCGLoadDataAssetChangeTracker()
+{
+	Handle = FCoreUObjectDelegates::OnObjectPreSave.AddStatic(&FPCGLoadDataAssetChangeTracker::OnPreObjectSaved);
+}
+
+FPCGLoadDataAssetChangeTracker::~FPCGLoadDataAssetChangeTracker()
+{
+	FCoreUObjectDelegates::OnObjectPreSave.Remove(Handle);
+}
+
+void FPCGLoadDataAssetChangeTracker::OnPreObjectSaved(UObject* InObject, FObjectPreSaveContext InSaveContext)
+{
+	if (InObject->IsA<UPCGDataAsset>())
+	{
+		for (TObjectIterator<UPCGLoadDataAssetSettings> It; It; ++It)
+		{
+			It->OnPreObjectSaved(InObject, InSaveContext);
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

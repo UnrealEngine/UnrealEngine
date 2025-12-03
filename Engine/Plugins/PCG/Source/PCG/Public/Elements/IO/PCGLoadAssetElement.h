@@ -12,8 +12,6 @@ struct FAssetData;
 
 #include "PCGLoadAssetElement.generated.h"
 
-#define UE_API PCG_API
-
 /** Loader/Executor of PCG data assets */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGLoadDataAssetSettings : public UPCGSettings
@@ -21,11 +19,12 @@ class UPCGLoadDataAssetSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGLoadDataAssetSettings();
+	PCG_API UPCGLoadDataAssetSettings();
 
 	//~UObject interface implementation
+	PCG_API virtual void PostLoad() override;
 #if WITH_EDITOR
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	PCG_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	//~End UObject interface implementation
 
@@ -36,29 +35,33 @@ public:
 	virtual FText GetNodeTooltipText() const override { return AssetDescription; }
 	virtual FLinearColor GetNodeTitleColor() const override { return AssetColor; }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::InputOutput; }
-	UE_API virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
+	PCG_API virtual void GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const override;
 	virtual bool CanDynamicallyTrackKeys() const override { return true; }
 #endif // WITH_EDITOR
 
 	virtual bool HasDynamicPins() const override { return true; }
 	virtual bool HasFlippedTitleLines() const override { return true; }
-	UE_API virtual FString GetAdditionalTitleInformation() const override;
-	UE_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const;
+	PCG_API virtual FString GetAdditionalTitleInformation() const override;
+	PCG_API virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const;
 
 protected:
-	UE_API virtual FPCGElementPtr CreateElement() const override;
+	PCG_API virtual FPCGElementPtr CreateElement() const override;
 #if WITH_EDITOR
-	UE_API virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
+	PCG_API virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
 #endif
 	// TODO tracking if data is stored in external asset
 
-	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
+	PCG_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return Pins; }
 	// ~End UPCGSettings interface
 
 public:
-	UE_API virtual void SetFromAsset(const FAssetData& InAsset);
-	UE_API virtual void UpdateFromData();
+	PCG_API virtual void SetFromAsset(const FAssetData& InAsset);
+	PCG_API virtual void UpdateFromData(bool bShouldLoadAsset = true);
+
+#if WITH_EDITOR
+	PCG_API void OnPreObjectSaved(UObject* Object, FObjectPreSaveContext SaveContext);
+#endif // WITH_EDITOR
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, meta = (PCG_Overridable))
 	TSoftObjectPtr<UPCGDataAsset> Asset;
@@ -131,8 +134,21 @@ public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 
 protected:
-	UE_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
-	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	PCG_API virtual bool PrepareDataInternal(FPCGContext* Context) const override;
+	PCG_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
 };
 
-#undef UE_API
+// Extra class to handle when a PCG Data Asset is changed to update all loaded Load PCG Data Asset nodes
+// Will be registered by the PCG Editor.
+#if WITH_EDITOR
+class FPCGLoadDataAssetChangeTracker
+{
+public:
+	PCG_API FPCGLoadDataAssetChangeTracker();
+	PCG_API ~FPCGLoadDataAssetChangeTracker();
+
+	PCG_API static void OnPreObjectSaved(UObject* InObject, FObjectPreSaveContext InSaveContext);
+private:
+	FDelegateHandle Handle;
+};
+#endif // WITH_EDITOR

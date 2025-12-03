@@ -7,6 +7,8 @@
 
 #include "PCGDataAsset.generated.h"
 
+class UPCGDataAsset;
+
 namespace PCGLevelToAssetConstants
 {
 	const FName MaterialAttributeName = TEXT("Material");
@@ -20,6 +22,36 @@ namespace PCGLevelToAssetConstants
 	const FName ExcludedActorTag = TEXT("PCGLevelToAssetExclude");
 }
 
+USTRUCT(BlueprintInternalUseOnly)
+struct FPCGDataAssetCachedPins
+{
+	GENERATED_BODY();
+	
+	/** Cached pins to be able to update the Load PCG Data Asset node, without loading the asset. */
+	UPROPERTY()
+	TArray<FPCGPinProperties> CachedPins;
+
+	/** For deprecation, to know if the asset has cached pins. */
+	UPROPERTY()
+	bool bHasCachedPins = false;
+};
+
+namespace PCGDataAsset
+{
+	struct FGetAssetDataOutput
+	{
+		// Can be null if the asset is not loaded.
+		UPCGDataAsset* Asset = nullptr;
+		FString Name;
+		FPCGDataAssetCachedPins CachedPins;
+		
+#if WITH_EDITOR
+		FText Description;
+		TOptional<FLinearColor> Color;
+#endif // WITH_EDITOR
+	};
+}
+
 /** Container for PCG data exported as standalone objects */
 UCLASS(MinimalAPI, hidecategories=Object, BlueprintType, ClassGroup=(Procedural))
 class UPCGDataAsset : public UObject
@@ -31,6 +63,14 @@ public:
 	// TODO: add compression on serialization
 	// TODO: add array of references to other assets for recursive parsing
 	// TODO: additional embedded graph?
+
+	//~ Begin UObject interface
+	PCG_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	//~ End UObject interface
+
+	PCG_API TArray<FPCGPinProperties> GetPins() const;
+
+	static PCG_API PCGDataAsset::FGetAssetDataOutput GetAssetRegistryData(const TSoftObjectPtr<UPCGDataAsset>& InSoftAsset, const bool bShouldLoadAsset);
 
 	/** Contains direct data owned by this data asset */
 	UPROPERTY(BlueprintReadWrite, VisibleAnywhere, Category = Data, meta = (NoResetToDefault))
@@ -58,7 +98,7 @@ public:
 	FSoftObjectPath ObjectPath;
 
 	/** Custom node color to use for this specific asset */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, AssetRegistrySearchable)
 	FLinearColor Color = FLinearColor::White;
 
 	/** Controls whether the asset will be visible from the palette & contextual menus. */
@@ -72,5 +112,10 @@ public:
 	/** Additional description (tooltip) shown on the asset/loader node. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable)
 	FText Description;
+
+private:
+	/** Cached data to be able to update the pins without loading the asset. */
+	UPROPERTY(AssetRegistrySearchable)
+	FPCGDataAssetCachedPins CachedPins;
 #endif // WITH_EDITORONLY_DATA
 };

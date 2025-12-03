@@ -23,6 +23,7 @@
 #include "Data/PCGTextureData.h"
 #include "Data/PCGVirtualTextureData.h"
 #include "Data/PCGVolumeData.h"
+#include "Elements/IO/PCGLoadAssetElement.h"
 #include "Grid/PCGPartitionActor.h"
 #include "WorldPartitionBuilder/PCGWorldPartitionBuilder.h"
 
@@ -109,6 +110,8 @@ void FPCGEditorModule::StartupModule()
 	RegisterPinColorAndIcons();
 	RegisterTrackerFactories();
 
+	LoadDataAssetChangeTracker = MakeUnique<FPCGLoadDataAssetChangeTracker>();
+
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FPCGEditorModule::RegisterMenuExtensions));
 
 	FPCGEditorStyle::Register();
@@ -150,6 +153,8 @@ void FPCGEditorModule::ShutdownModule()
 	FCoreDelegates::OnPreExit.RemoveAll(this);
 
 	IPCGEditorModule::SetEditorModule(nullptr);
+
+	LoadDataAssetChangeTracker.Reset();
 
 	UnregisterTrackerFactories();
 	UnregisterPCGDataVisualizations();

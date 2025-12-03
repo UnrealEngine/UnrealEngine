@@ -11,6 +11,11 @@
 
 bool UPCGDataCollectionExporter::ExportAsset(const FString& PackageName, UPCGDataAsset* Asset)
 {
+	if (!ShouldSave(Asset))
+	{
+		return false;
+	}
+
 	// Relies on default behavior to duplicate if needed
 	Asset->Data = Data;
 #if WITH_EDITOR
@@ -23,6 +28,17 @@ bool UPCGDataCollectionExporter::ExportAsset(const FString& PackageName, UPCGDat
 UPackage* UPCGDataCollectionExporter::UpdateAsset(const FAssetData& PCGAsset)
 {
 	return nullptr;
+}
+
+bool UPCGDataCollectionExporter::ShouldSave(const UPCGDataAsset* Asset)
+{
+	Data.ComputeCrcs(/*bFullDataCrc=*/true);
+	
+#if WITH_EDITOR
+	return Data.DataCrcs != Asset->Data.DataCrcs || AssetColor != Asset->Color || AssetDescription != Asset->Description.ToString();
+#else
+	return Data.DataCrcs != Asset->Data.DataCrcs;
+#endif // WITH_EDITOR
 }
 
 UPCGSaveDataAssetSettings::UPCGSaveDataAssetSettings()

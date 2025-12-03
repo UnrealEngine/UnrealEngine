@@ -11,8 +11,6 @@ struct FAssetData;
 
 #include "PCGSaveAssetElement.generated.h"
 
-#define UE_API PCG_API
-
 /** Default exporter to save data collections, with no capacity for update. */
 UCLASS(MinimalAPI, BlueprintType)
 class UPCGDataCollectionExporter : public UPCGAssetExporter
@@ -21,11 +19,14 @@ class UPCGDataCollectionExporter : public UPCGAssetExporter
 
 protected:
 	//~Begin UPCGAssetExporter interface
-	UE_API virtual bool ExportAsset(const FString& PackageName, UPCGDataAsset* Asset);
-	UE_API virtual UPackage* UpdateAsset(const FAssetData& PCGAsset);
+	PCG_API virtual bool ExportAsset(const FString& PackageName, UPCGDataAsset* Asset);
+	PCG_API virtual UPackage* UpdateAsset(const FAssetData& PCGAsset);
 	//~End UPCGAssetExporter interface
 
 public:
+	// @todo_pcg: Should it be a base class function? 
+	PCG_API bool ShouldSave(const UPCGDataAsset* Asset);
+	
 	UPROPERTY(BlueprintReadWrite, VisibleAnywhere, Category = Data)
 	FPCGDataCollection Data;
 
@@ -45,7 +46,7 @@ class UPCGSaveDataAssetSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
-	UE_API UPCGSaveDataAssetSettings();
+	PCG_API UPCGSaveDataAssetSettings();
 
 	//~UPCGSettings interface implementation
 #if WITH_EDITOR
@@ -59,7 +60,7 @@ public:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override { return TArray<FPCGPinProperties>(); }
 
 protected:
-	UE_API virtual FPCGElementPtr CreateElement() const override;
+	PCG_API virtual FPCGElementPtr CreateElement() const override;
 	// ~End UPCGSettings interface
 
 public:
@@ -83,10 +84,9 @@ class FPCGSaveDataAssetElement : public IPCGElement
 {
 public:
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
+	virtual bool IsCacheable(const UPCGSettings* InSettings) const override { return false; }
 
 protected:
-	UE_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	PCG_API virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
 };
-
-#undef UE_API
