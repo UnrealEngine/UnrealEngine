@@ -98,10 +98,9 @@ struct FSpline
 	/* Misc Interface */
 	
 	ENGINE_API bool operator==(const FSpline& Other) const;
-	bool operator!=(const FSpline& Other) const
-	{
-		return !(*this == Other);
-	}
+	ENGINE_API bool operator!=(const FSpline& Other) const;
+
+	ENGINE_API bool IsNearlyEqual(const FSpline& Other, const float RelativeTolerance, const float AbsoluteTolerance) const;
 	
 	friend FArchive& operator<<(FArchive& Ar, FSpline& Spline)
 	{
