@@ -382,9 +382,10 @@ namespace Private
 			return ArrayIndex;
 		}
 	};
-}
 
-};
+} //namespace Private
+
+} // namespace UE::StateTree::Editor
 
 FStateTreeViewModel::FStateTreeViewModel()
 	: TreeDataWeak(nullptr)
@@ -2123,6 +2124,68 @@ const UStateTreeState* FStateTreeViewModel::GetTargetParentStateFromTransition(T
 	}
 
 	return nullptr;
+}
+
+FStateTreeTransition& FStateTreeViewModel::AddTransition(TNotNull<UStateTreeState*> State, const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState) const
+{
+	FStateTreeTransition* Result = nullptr;
+	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
+	{
+		static const FString TransitionsPropertyNodeName = GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions).ToString();
+
+		auto AddFunc = [&](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+		{
+			Result = &State->AddTransition(InTrigger, InType, InState);
+		};
+
+		UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
+			LOCTEXT("AddTransitionTransaction", "Add Transition"),
+			State,
+			EditorData,
+			TransitionsPropertyNodeName,
+			AddFunc,
+			State->Transitions.Num(),
+			EPropertyChangeType::ArrayAdd);
+	}
+
+	// No editor, still add the state
+	if (!Result)
+	{
+		Result = &State->AddTransition(InTrigger, InType, InState);
+	}
+
+	return *Result;
+}
+
+FStateTreeTransition& FStateTreeViewModel::AddTransition(TNotNull<UStateTreeState*> State, const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState) const
+{
+	FStateTreeTransition* Result = nullptr;
+	if (UStateTreeEditorData* EditorData = TreeDataWeak.Get())
+	{
+		static const FString TransitionsPropertyNodeName = GET_MEMBER_NAME_CHECKED(UStateTreeState, Transitions).ToString();
+
+		auto AddFunc = [&](TNotNull<UStateTreeState*> InOwnerState, TNotNull<UStateTreeEditorData*> InEditorData, const FStateTreeEditPropertyPath& InPropertyPath)
+		{
+			Result = &State->AddTransition(InTrigger, InEventTag, InType, InState);
+		};
+
+		UE::StateTree::PropertyHelpers::ModifyStateInPreAndPostEdit(
+			LOCTEXT("AddTransitionTransaction", "Add Transition"),
+			State,
+			EditorData,
+			TransitionsPropertyNodeName,
+			AddFunc,
+			State->Transitions.Num(),
+			EPropertyChangeType::ArrayAdd);
+	}
+
+	// No editor, still add the state
+	if (!Result)
+	{
+		Result = &State->AddTransition(InTrigger, InEventTag, InType, InState);
+	}
+
+	return *Result;
 }
 
 FLinearColor FStateTreeViewModel::GetStateColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment) const

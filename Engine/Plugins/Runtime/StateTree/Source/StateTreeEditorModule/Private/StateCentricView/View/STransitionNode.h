@@ -29,6 +29,8 @@ class STransitionNode : public SStateTreeExtendableNode
 
 public:
 
+	virtual ~STransitionNode() override;
+
 	void Construct(const SExtendableNode::FArguments& InArgs
 		, TSharedRef<FStateTreeViewModel> InViewModel
 		, TNotNull<UStateTreeState*> InViewState
@@ -37,10 +39,16 @@ public:
 protected:
 
 	//~ Begin SExtendableNode Interface
+	virtual void Construct_InitializeNodePersistentPreLOD() override;
 	virtual void Construct_GenerateBuiltInExtensions(const EExtendableNodeLOD InLOD) override;
 	virtual TSharedRef<SWidget> Construct_GenerateNodeHeader(const EExtendableNodeLOD InLOD) override;
 	virtual TSharedRef<SWidget> Construct_GenerateNodeBody(const EExtendableNodeLOD InLOD) override;
 	//~ End SExtendableNode Interface
+
+protected:
+
+	/** Callback for transtion modified */
+	void HandleOnTransitionModified(const UStateTreeState* OwningState, const FGuid& InTransitionID);
 
 protected:
 

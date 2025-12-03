@@ -115,6 +115,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return FGuid::Combine(ID, FGuid::NewDeterministicGuid(TEXT("Event")));
 	}
 
+	bool operator==(const FStateTreeTransition& Other) const
+	{
+		return ID == Other.ID;
+	}
+
 	UE_API void PostSerialize(const FArchive& Ar);
 
 	/** When to try trigger the transition. */
@@ -461,6 +466,11 @@ public:
 
 	UPROPERTY(meta = (ExcludeFromHash))
 	TObjectPtr<UStateTreeState> Parent = nullptr;
+
+private:
+
+	/** Transaction temporary. Transitions we captured in PreEdit for remove / move comparision */
+	TArray<FStateTreeTransition> PreEditTransitions;
 };
 
 #undef UE_API

@@ -34,6 +34,9 @@ SStateCentricViewMainStateNode::~SStateCentricViewMainStateNode()
 	if (ViewModel)
 	{
 		ViewModel->GetOnSelectionChanged().RemoveAll(this);
+		ViewModel->GetOnStateAdded().RemoveAll(this);
+		ViewModel->GetOnStatesRemoved().RemoveAll(this);
+		ViewModel->GetOnStatesMoved().RemoveAll(this);
 
 		if (UStateTreeEditorData* EditorData = const_cast<UStateTreeEditorData*>(ViewModel->GetStateTreeEditorData()))
 		{
@@ -60,12 +63,18 @@ void SStateCentricViewMainStateNode::Construct_InitializeNodePersistentPreLOD()
 	// Remove any prior bindings in case of issues with lifetime
 	{
 		ViewModel->GetOnSelectionChanged().RemoveAll(this);
+		ViewModel->GetOnStateAdded().RemoveAll(this);
+		ViewModel->GetOnStatesRemoved().RemoveAll(this);
+		ViewModel->GetOnStatesMoved().RemoveAll(this);
 
 		StateCentricEditorData->PerStateTreeUserSettings.OnNumParentsShownChanged.RemoveAll(this);
 		StateCentricEditorData->PerStateTreeUserSettings.OnParentHireachyLOD_Changed.RemoveAll(this);
 	}
 
 	ViewModel->GetOnSelectionChanged().AddSP(this, &SStateCentricViewMainStateNode::HandleOnSelectionChanged);
+	ViewModel->GetOnStateAdded().AddSP(this, &SStateCentricViewMainStateNode::HandleOnStateAdded);
+	ViewModel->GetOnStatesRemoved().AddSP(this, &SStateCentricViewMainStateNode::HandleOnStateRemoved);
+	ViewModel->GetOnStatesMoved().AddSP(this, &SStateCentricViewMainStateNode::HandleOnStateMoved);
 
 	StateCentricEditorData->PerStateTreeUserSettings.OnNumParentsShownChanged.AddSP(this, &SStateCentricViewMainStateNode::HandleOnNumParentsShownChanged);
 	StateCentricEditorData->PerStateTreeUserSettings.OnParentHireachyLOD_Changed.AddSP(this, &SStateCentricViewMainStateNode::HandleOnParentHireachyLOD_Changed);
@@ -295,6 +304,21 @@ void SStateCentricViewMainStateNode::HandleOnParentHireachyLOD_Changed(TOptional
 }
 
 void SStateCentricViewMainStateNode::HandleOnNumParentsShownChanged(TOptional<uint32> InNumParentShown)
+{
+	RegenerateWidgetForLOD(CurrentLOD);
+}
+
+void SStateCentricViewMainStateNode::HandleOnStateAdded(UStateTreeState*, UStateTreeState*)
+{
+	RegenerateWidgetForLOD(CurrentLOD);
+}
+
+void SStateCentricViewMainStateNode::HandleOnStateRemoved(const TSet<UStateTreeState*>&)
+{
+	RegenerateWidgetForLOD(CurrentLOD);
+}
+
+void SStateCentricViewMainStateNode::HandleOnStateMoved(const TSet<UStateTreeState*>&, const TSet<UStateTreeState*>&)
 {
 	RegenerateWidgetForLOD(CurrentLOD);
 }

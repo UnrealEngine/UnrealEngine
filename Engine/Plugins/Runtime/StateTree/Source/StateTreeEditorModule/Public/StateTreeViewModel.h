@@ -5,6 +5,8 @@
 #include "UObject/WeakObjectPtr.h"
 #include "EditorUndoClient.h"
 #include "IStateTreeEditorHost.h"
+#include "StateTreeTransitionViewModel.h"
+
 #include "StateTreeViewModel.generated.h"
 
 #define UE_API STATETREEEDITORMODULE_API
@@ -25,8 +27,11 @@ class UStateTreeState;
 enum class ECheckBoxState : uint8;
 enum class EStateTreeBreakpointType : uint8;
 enum class EStateTreeNodeFormatting : uint8;
+enum class EStateTreeTransitionTrigger : uint8;
+enum class EStateTreeTransitionType : uint8;
 enum class EStateTreeVisitor : uint8;
 
+struct FGameplayTag;
 struct FSlateBrush;
 struct FPropertyBindingPath;
 struct FPropertyChangedEvent;
@@ -162,6 +167,10 @@ public:
 	UE_API const UStateTreeState* GetTargetStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const;
 	UE_API const UStateTreeState* GetTargetParentStateFromTransition(TNotNull<const FStateTreeTransition*> Transition) const;
 
+	// Transition Manipulation
+	UE_API FStateTreeTransition& AddTransition(TNotNull<UStateTreeState*> State, const EStateTreeTransitionTrigger InTrigger, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr) const;
+	UE_API FStateTreeTransition& AddTransition(TNotNull<UStateTreeState*> State, const EStateTreeTransitionTrigger InTrigger, const FGameplayTag InEventTag, const EStateTreeTransitionType InType, const UStateTreeState* InState = nullptr) const;
+
 	// Color manipulation
 	UE_API FLinearColor GetStateColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment = EStateTreeViewModelColorAdjustment::Normal) const;
 	UE_API FLinearColor GetHierarchyBasedHighlightColor(TNotNull<const UStateTreeState*> State, EStateTreeViewModelColorAdjustment ColorAdjustment = EStateTreeViewModelColorAdjustment::Normal) const;
@@ -263,6 +272,17 @@ public:
 		return OnBringBindingPathToFocus;
 	}
 
+	// Get View Model for transitions. Holds various callbacks for transtions added / modified / etc.
+	FStateTreeTransitionViewModel& GetTransitionViewModel()
+	{
+		return TransitionViewModel;
+	}
+
+	const FStateTreeTransitionViewModel& GetTransitionViewModel() const
+	{
+		return TransitionViewModel;
+	}
+
 protected:
 	UE_API void GetExpandedStatesRecursive(UStateTreeState* State, TSet<TWeakObjectPtr<UStateTreeState>>& ExpandedStates);
 
@@ -297,6 +317,9 @@ protected:
 	FOnSelectionChanged OnSelectionChanged;
 	FOnBringNodeToFocus OnBringNodeToFocus;
 	FOnBringBindingPathToFocus OnBringBindingPathToFocus;
+
+	/** Viewmodel for transition modifications */
+	FStateTreeTransitionViewModel TransitionViewModel;
 };
 
 /** Helper class to allow to copy bindings into clipboard. */

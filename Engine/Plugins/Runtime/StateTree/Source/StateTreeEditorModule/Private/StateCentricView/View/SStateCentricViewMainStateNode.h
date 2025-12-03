@@ -49,6 +49,15 @@ protected:
 	/** Callback whenever num parents shown changes */
 	void HandleOnNumParentsShownChanged(TOptional<uint32> InNumParentShown);
 
+	/** Callback whenever states added */
+	void HandleOnStateAdded(UStateTreeState* /*ParentState*/, UStateTreeState* /*NewState*/);
+
+	/** Callback whenever states removed */
+	void HandleOnStateRemoved(const TSet<UStateTreeState*>& /*AffectedParents*/);
+
+	/** Callback whenever states moved */
+	void HandleOnStateMoved(const TSet<UStateTreeState*>& /*AffectedParents*/, const TSet<UStateTreeState*>& /*MovedStates*/);
+
 private:
 
 	TArray<TSharedPtr<FDeferredCleanupSlateBrush>> ChildStateBrushes;

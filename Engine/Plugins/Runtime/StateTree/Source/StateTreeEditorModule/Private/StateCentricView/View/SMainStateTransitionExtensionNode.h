@@ -48,6 +48,9 @@ private:
 	/** Callback for when LOD settings change */
 	void HandleOnTransitionViewLOD_SettingsChanged(TOptional<EExtendableNodeLOD> InLOD);
 
+	/** Callback for transtions added / removed */
+	void HandleOnTransitionsNumChanged(const UStateTreeState* /*OwningState*/, const TSet<FGuid>& /*TransitionIDs*/);
+
 	/** Minor UI / UX callbacks */
 	FSlateColor GetAddTransitionColor() const;
 	FSlateColor GetHideButtonColor() const;

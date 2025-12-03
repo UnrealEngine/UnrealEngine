@@ -6,6 +6,7 @@
 #include "StateCentricView/View/StateCentricViewUtils.h"
 #include "StateTreeEditorStyle.h"
 
+#include "Containers/Ticker.h"
 #include "Customizations/StateTreeTransitionDetails.h"
 #include "DetailsViewArgs.h"
 #include "IDetailsView.h"
@@ -34,14 +35,28 @@ namespace UE::StateTree::Editor::StateCentricView
 //////////////////////////////////////////////////////////////////////////
 // STransitionNode
 
+STransitionNode::~STransitionNode()
+{
+	if (ViewModel)
+	{
+		ViewModel->GetTransitionViewModel().GetOnTransitionModified().RemoveAll(this);
+	}
+}
+
 void STransitionNode::Construct(const SExtendableNode::FArguments& InArgs
-		, TSharedRef<FStateTreeViewModel> InViewModel
-		, TNotNull<UStateTreeState*> InViewState
-		, TNotNull<FStateTreeTransition*> InTransition)
+	, TSharedRef<FStateTreeViewModel> InViewModel
+	, TNotNull<UStateTreeState*> InViewState
+	, TNotNull<FStateTreeTransition*> InTransition)
 {
 	TransitionID = InTransition->ID;
 
 	SStateTreeExtendableNode::Construct(InArgs, InViewModel, InViewState);
+}
+
+
+void STransitionNode::Construct_InitializeNodePersistentPreLOD()
+{
+	ViewModel->GetTransitionViewModel().GetOnTransitionModified().AddSP(this, &STransitionNode::HandleOnTransitionModified);
 }
 
 void STransitionNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeLOD InLOD)
@@ -282,6 +297,37 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeHeader(const EExtenda
 					]
 				];
 		}
+		else
+		{
+			// State Invalid. Indicate so
+			return SNew(SOverlay)
+				+ SOverlay::Slot()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(12.0, 0.0, 2.0, 0.0))
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.None"))
+						.ColorAndOpacity(FStyleColors::Foreground)
+						.Visibility(EVisibility::HitTestInvisible)
+					]
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("TransitionNodeMissingState", "Invalid State"))
+						.TextStyle(&FStateTreeEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("Normal.Normal"))
+						.ColorAndOpacity(FStyleColors::White)
+						.Visibility(EVisibility::HitTestInvisible)
+					]
+				];
+		}
 	}
 
 	return SNullWidget::NullWidget;
@@ -368,6 +414,28 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeBody(const EExtendabl
 	return SNullWidget::NullWidget;
 }
 
+void STransitionNode::HandleOnTransitionModified(const UStateTreeState* OwningState, const FGuid& InTransitionID)
+{
+	if (TransitionID == InTransitionID)
+	{
+		TWeakPtr<STransitionNode> ThisWeak = StaticCastSharedRef<STransitionNode>(AsShared());
+		auto RefreshTransitionNode = [ThisWeak](float)
+		{
+			if (TSharedPtr<STransitionNode> ThisPinned = ThisWeak.Pin())
+			{
+				ThisPinned->RegenerateWidgetForLOD(ThisPinned->CurrentLOD);
+			}
+
+			// Run just once
+			return false;
+		};
+
+		// Refresh on a delay. We might have been modified from our own details panel
+		// If we instantly refresh we can kill that details mid-update which can remove property handles & cause update issues
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(RefreshTransitionNode));
+	}
+}
+
 
 //////////////////////////////////////////////////////////////////////////
 // SInTransitionNode
@@ -382,6 +450,7 @@ FName SInTransitionNode::GetNodeName() const
 void SInTransitionNode::Construct_InitializeNodePersistentPreLOD()
 {
 	TransitionDirection = EStateTransitionDirection::In;
+	STransitionNode::Construct_InitializeNodePersistentPreLOD();
 }
 
 
@@ -398,6 +467,7 @@ FName SOutTransitionNode::GetNodeName() const
 void SOutTransitionNode::Construct_InitializeNodePersistentPreLOD()
 {
 	TransitionDirection = EStateTransitionDirection::Out;
+	STransitionNode::Construct_InitializeNodePersistentPreLOD();
 }
 
 

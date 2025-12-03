@@ -9,6 +9,7 @@
 #include "StateTreeTaskBase.h"
 #include "StateTreeDelegates.h"
 #include "StateTreePropertyHelpers.h"
+#include "StateTreeViewModel.h"
 
 #include "Customizations/StateTreeEditorNodeUtils.h"
 
@@ -105,6 +106,7 @@ void UStateTreeState::PreEditChange(FEditPropertyChain& PropertyAboutToChange)
 	const FStateTreeEditPropertyPath PropertyChainPath(PropertyAboutToChange);
 
 	static const FStateTreeEditPropertyPath StateTypePath(UStateTreeState::StaticClass(), TEXT("Type"));
+	static const FStateTreeEditPropertyPath StateTransitionsPath(UStateTreeState::StaticClass(), TEXT("Transitions"));
 
 	if (PropertyChainPath.IsPathExact(StateTypePath))
 	{
@@ -114,6 +116,12 @@ void UStateTreeState::PreEditChange(FEditPropertyChain& PropertyAboutToChange)
 		{
 			Parameters.ResetParametersAndOverrides();
 		}
+	}
+
+	if (PropertyChainPath.IsPathExact(StateTransitionsPath))
+	{
+		// Copy Transitions so we can do diff compares later
+		PreEditTransitions = Transitions;
 	}
 }
 
@@ -138,6 +146,16 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 
 	UStateTree* StateTree = GetTypedOuter<UStateTree>();
 	ensure(StateTree);
+
+	TSharedPtr<FStateTreeViewModel> StateTreeViewModel = nullptr;
+	if (UStateTreeEditorData* TreeData = GetTypedOuter<UStateTreeEditorData>())
+	{
+		if (UStateTreeEditingSubsystem* StateTreeEditingSubsystem = TreeData ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr)
+		{
+			// Only find, don't create a view model if it doesn't exist
+			StateTreeViewModel = StateTreeEditingSubsystem->FindViewModel(TreeData->GetOuterUStateTree());
+		}
+	}
 
 	// Broadcast name changes so that the UI can update.
 	if (ChangePropertyPath.IsPathExact(StateNamePath))
@@ -224,7 +242,6 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 		}
 	}
 
-	// Reset delay on completion transitions
 	if (ChangePropertyPath.ContainsPath(StateTransitionsPath))
 	{
 		const int32 TransitionsIndex = ChangePropertyPath.GetPropertyArrayIndex(StateTransitionsPath);
@@ -232,28 +249,86 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 		{
 			FStateTreeTransition& Transition = Transitions[TransitionsIndex];
 
+			// Reset delay on completion transitions
 			if (EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnStateCompleted))
 			{
 				Transition.bDelayTransition = false;
 			}
+
+			// Let ViewModel know the transition was modified
+			if (StateTreeViewModel)
+			{
+				StateTreeViewModel->GetTransitionViewModel().HandleOnTransitionModified(this, Transition.ID);
+			}
 		}
 	}
 
-	// Set default state to root and Id on new transitions.
-	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
+	// Test exact path for array modifications
+	if (ChangePropertyPath.IsPathExact(StateTransitionsPath))
 	{
-		if (ChangePropertyPath.IsPathExact(StateTransitionsPath))
+		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
 		{
 			const int32 TransitionsIndex = ChangePropertyPath.GetPropertyArrayIndex(StateTransitionsPath);
 			if (Transitions.IsValidIndex(TransitionsIndex))
 			{
+				// Set default state to root and Id on new transitions.
 				FStateTreeTransition& Transition = Transitions[TransitionsIndex];
 				Transition.Trigger = EStateTreeTransitionTrigger::OnStateCompleted;
 				const UStateTreeState* RootState = GetRootState();
 				Transition.State = RootState->GetLinkToState();
 				Transition.ID = FGuid::NewGuid();
+
+				// Notify Transtions ViewModel of new transtion
+				if (StateTreeViewModel)
+				{
+					StateTreeViewModel->GetTransitionViewModel().HandleOnTransitionsAdded(this, { Transition.ID });
+				}
 			}
 		}
+		else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove || PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayClear)
+		{
+			TSet<FGuid> RemovedTransitions;
+			RemovedTransitions.Reserve(PreEditTransitions.Num());
+
+			for (const FStateTreeTransition& PreEditTransition : PreEditTransitions)
+			{
+				if (!Transitions.Contains(PreEditTransition))
+				{
+					RemovedTransitions.Add(PreEditTransition.ID);
+				}
+			}
+
+			// Notify Transtions ViewModel of removed transtions
+			if (StateTreeViewModel)
+			{
+				StateTreeViewModel->GetTransitionViewModel().HandleOnTransitionsRemoved(this, RemovedTransitions);
+			}
+		}
+		else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayMove)
+		{
+			TSet<FGuid> MovedTransitions;
+			MovedTransitions.Reserve(PreEditTransitions.Num());
+
+			if (ensure(PreEditTransitions.Num() == Transitions.Num()))
+			{
+				for (int32 Index = 0; Index < PreEditTransitions.Num(); Index++)
+				{
+					if (PreEditTransitions[Index].ID != Transitions[Index].ID)
+					{
+						MovedTransitions.Add(PreEditTransitions[Index].ID);
+					}
+				}
+			}
+
+			// Notify Transtions ViewModel of removed transtions
+			if (StateTreeViewModel)
+			{
+				StateTreeViewModel->GetTransitionViewModel().HandleOnTransitionsMoved(this, MovedTransitions);
+			}
+		}
+
+		// Always reset temp captured old transitions
+		PreEditTransitions.Reset();
 	}
 
 	if (StateTree)

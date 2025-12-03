@@ -35,6 +35,10 @@ SMainStateTransitionExtensionNode::~SMainStateTransitionExtensionNode()
 				StateCentricEditorData->PerStateTreeUserSettings.OnOutTransitionViewLOD_Changed.RemoveAll(this);
 			}
 		}
+
+		ViewModel->GetTransitionViewModel().GetOnTransitionsAdded().RemoveAll(this);
+		ViewModel->GetTransitionViewModel().GetOnTransitionsRemoved().RemoveAll(this);
+		ViewModel->GetTransitionViewModel().GetOnTransitionsMoved().RemoveAll(this);
 	}
 }
 
@@ -46,6 +50,9 @@ void SMainStateTransitionExtensionNode::Construct_InitializeNodePersistentPreLOD
 	// Remove any prior bindings in case of issues with lifetime
 	StateCentricEditorData->PerStateTreeUserSettings.OnInTransitionViewLOD_Changed.RemoveAll(this);
 	StateCentricEditorData->PerStateTreeUserSettings.OnOutTransitionViewLOD_Changed.RemoveAll(this);
+	ViewModel->GetTransitionViewModel().GetOnTransitionsAdded().RemoveAll(this);
+	ViewModel->GetTransitionViewModel().GetOnTransitionsRemoved().RemoveAll(this);
+	ViewModel->GetTransitionViewModel().GetOnTransitionsMoved().RemoveAll(this);
 
 	TOptional<EExtendableNodeLOD> TransitionViewUserSetLOD;
 	if (TransitionDirection == EStateTransitionDirection::In)
@@ -64,6 +71,10 @@ void SMainStateTransitionExtensionNode::Construct_InitializeNodePersistentPreLOD
 	{
 		CurrentLOD = TransitionViewUserSetLOD.GetValue();
 	}
+
+	ViewModel->GetTransitionViewModel().GetOnTransitionsAdded().AddSP(this, &SMainStateTransitionExtensionNode::HandleOnTransitionsNumChanged);
+	ViewModel->GetTransitionViewModel().GetOnTransitionsRemoved().AddSP(this, &SMainStateTransitionExtensionNode::HandleOnTransitionsNumChanged);
+	ViewModel->GetTransitionViewModel().GetOnTransitionsMoved().AddSP(this, &SMainStateTransitionExtensionNode::HandleOnTransitionsNumChanged);
 }
 
 void SMainStateTransitionExtensionNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeLOD InLOD)
@@ -302,10 +313,7 @@ FReply SMainStateTransitionExtensionNode::HandleOnAddTransitionClicked()
 	if (ViewState.IsValid())
 	{
 		FStateTreeTransition DefaultTransition = {};
-		ViewState->AddTransition(DefaultTransition.Trigger, EStateTreeTransitionType::None);
-
-		// @TODO: Temp local LOD regen instead of listening to delegate
-		RegenerateWidgetForLOD(CurrentLOD);
+		ViewModel->AddTransition(ViewState.Get(), DefaultTransition.Trigger, EStateTreeTransitionType::None);
 	}
 	return FReply::Handled();
 }
@@ -339,6 +347,11 @@ void SMainStateTransitionExtensionNode::HandleOnTransitionViewLOD_SettingsChange
 			RegenerateWidgetForLOD(Config.InitialLOD);
 		}
 	}
+}
+
+void SMainStateTransitionExtensionNode::HandleOnTransitionsNumChanged(const UStateTreeState* /*OwningState*/, const TSet<FGuid>& /*TransitionIDs*/)
+{
+	RegenerateWidgetForLOD(CurrentLOD);
 }
 
 FSlateColor SMainStateTransitionExtensionNode::GetAddTransitionColor() const
