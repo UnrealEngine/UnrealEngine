@@ -287,6 +287,26 @@ FBoneChain* FRetargetDefinition::GetEditableBoneChainByName(FName ChainName)
 	return nullptr;
 }
 
+bool FRetargetDefinition::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FIKRigObjectVersion::GUID);
+	// doesn't actually serialize, just write the custom version for PostSerialize
+	return false;
+}
+
+void FRetargetDefinition::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::AddedRootBoneToRetargetDefinition)
+		{
+			// we used to call "Pelvis" the "RetargetRoot"
+			// but now we also want to characterize the actual skeleton "root" bone itself
+			PelvisBone = RootBone;
+		}
+	}
+}
+
 void UIKRigDefinition::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);

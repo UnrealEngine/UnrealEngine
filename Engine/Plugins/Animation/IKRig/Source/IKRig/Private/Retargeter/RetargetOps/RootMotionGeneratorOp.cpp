@@ -197,23 +197,37 @@ void FIKRetargetRootMotionOp::PostInitialize(
 void FIKRetargetRootMotionOp::OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp)
 {
 #if WITH_EDITOR
-	// get the root of the SOURCE skeleton
-	if (const USkeletalMesh* Mesh = InRetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Source))
+
+	// first try and get the root bone from the characterization data on the IK Rig assets
+	if (const UIKRigDefinition* SourceIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Source))
 	{
-		Settings.SourceRoot = Mesh->GetRefSkeleton().GetBoneName(0);
+		Settings.SourceRoot = SourceIKRig->GetRoot();
 	}
-	
-	// get the root of the TARGET skeleton
-	if (const USkeletalMesh* Mesh = InRetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Target))
+	if (const UIKRigDefinition* TargetIKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target))
 	{
-		Settings.TargetRoot = Mesh->GetRefSkeleton().GetBoneName(0);
+		Settings.TargetRoot = TargetIKRig->GetRoot();
+		// get the target pelvis bone too
+		Settings.TargetPelvis = TargetIKRig->GetPelvis();
 	}
 
-	// get the pelvis bone
-	if (const UIKRigDefinition* IKRig = InRetargetAsset->GetIKRig(ERetargetSourceOrTarget::Target))
+	// if source root bone was not registered, fallback to the root of the SOURCE skeleton
+	if (Settings.SourceRoot.BoneName == NAME_None)
 	{
-		Settings.TargetPelvis = IKRig->GetPelvis();
+		if (const USkeletalMesh* Mesh = InRetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Source))
+		{
+			Settings.SourceRoot = Mesh->GetRefSkeleton().GetBoneName(0);
+		}
 	}
+
+	// if target root bone was not registered, fallback to the root of the TARGET skeleton
+	if (Settings.TargetRoot.BoneName == NAME_None)
+	{
+		if (const USkeletalMesh* Mesh = InRetargetAsset->GetPreviewMesh(ERetargetSourceOrTarget::Target))
+		{
+			Settings.TargetRoot = Mesh->GetRefSkeleton().GetBoneName(0);
+		}
+	}
+	
 #endif
 }
 

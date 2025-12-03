@@ -67,10 +67,10 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 	}
 
 	// set the root of the solver
-	const bool bSetRoot = IKRigController.SetStartBone(CharacterizeResults.AutoRetargetDefinition.RetargetDefinition.RootBone, SolverIndex);
+	const bool bSetRoot = IKRigController.SetStartBone(CharacterizeResults.AutoRetargetDefinition.RetargetDefinition.PelvisBone, SolverIndex);
 	if (!bSetRoot)
 	{
-		Results.Outcome = EAutoFBIKResult::MissingRootBone;
+		Results.Outcome = EAutoFBIKResult::MissingPelvisBone;
 		return;
 	}
 

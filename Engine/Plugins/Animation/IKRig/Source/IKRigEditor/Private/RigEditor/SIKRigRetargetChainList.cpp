@@ -281,21 +281,13 @@ void SIKRigRetargetChainRow::OnRenameChain(const FText& InText, ETextCommit::Typ
 
 const FReferenceSkeleton& SIKRigRetargetChainRow::GetReferenceSkeleton() const
 {
-	static const FReferenceSkeleton DummySkeleton;
+	if (ChainList.IsValid())
+	{
+		return ChainList.Pin()->GetReferenceSkeleton();	
+	}
 	
-	const TSharedPtr<FIKRigEditorController> Controller = ChainList.Pin()->EditorController.Pin();
-	if (!Controller.IsValid())
-	{
-		return DummySkeleton; 
-	}
-
-	USkeletalMesh* SkeletalMesh = Controller->AssetController->GetSkeletalMesh();
-	if (SkeletalMesh == nullptr)
-	{
-		return DummySkeleton;
-	}
-
-	return SkeletalMesh->GetRefSkeleton();
+	static const FReferenceSkeleton DummySkeleton;
+	return DummySkeleton;
 }
 
 void SIKRigRetargetChainList::Construct(const FArguments& InArgs, TSharedRef<FIKRigEditorController> InEditorController)
@@ -325,17 +317,40 @@ void SIKRigRetargetChainList::Construct(const FArguments& InArgs, TSharedRef<FIK
 				.Text(LOCTEXT("PelvisLabel", "Pelvis:"))
 				.TextStyle(FAppStyle::Get(), "NormalText")
 			]
-				
-			+ SHorizontalBox::Slot()
+        	
+        	+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(3.0f, 1.0f)
+			[
+				SNew(SBoneSelectionWidget)
+				.OnBoneSelectionChanged(this, &SIKRigRetargetChainList::OnPelvisBoneComboSelectionChanged)
+				.OnGetSelectedBone(this, &SIKRigRetargetChainList::GetPelvisBoneName)
+				.OnGetReferenceSkeleton(this, &SIKRigRetargetChainList::GetReferenceSkeleton)
+			]
+
+        	+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			.Padding(3.0f, 3.0f)
 			[
-				SAssignNew(PelvisTextBox, SEditableTextBox)
-				.Text(FText::FromName(InEditorController->AssetController->GetRetargetRoot()))
-				.Font(FAppStyle::GetFontStyle(TEXT("BoldFont")))
-				.IsReadOnly(true)
+				SNew(STextBlock)
+				.Text(LOCTEXT("RootLabel", "Root Motion:"))
+				.TextStyle(FAppStyle::Get(), "NormalText")
+			]
+        	
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(3.0f, 1.0f)
+			[
+				SNew(SBoneSelectionWidget)
+				.OnBoneSelectionChanged(this, &SIKRigRetargetChainList::OnRootBoneComboSelectionChanged)
+				.OnGetSelectedBone(this, &SIKRigRetargetChainList::GetRootBoneName)
+				.OnGetReferenceSkeleton(this, &SIKRigRetargetChainList::GetReferenceSkeleton)
 			]
         ]
 
@@ -437,6 +452,73 @@ TArray<FName> SIKRigRetargetChainList::GetSelectedChains() const
 	}
 	
 	return SelectedChainNames;
+}
+
+void SIKRigRetargetChainList::OnPelvisBoneComboSelectionChanged(FName InName)
+{
+	const TSharedPtr<FIKRigEditorController> Controller = EditorController.Pin();
+	if (!Controller.IsValid())
+	{
+		return; 
+	}
+	
+	Controller->AssetController->SetRetargetRoot(InName);
+	RefreshView();
+}
+
+void SIKRigRetargetChainList::OnRootBoneComboSelectionChanged(FName InName)
+{
+	const TSharedPtr<FIKRigEditorController> Controller = EditorController.Pin();
+	if (!Controller.IsValid())
+	{
+		return; 
+	}
+	
+	Controller->AssetController->SetRootBone(InName);
+	RefreshView();
+}
+
+FName SIKRigRetargetChainList::GetPelvisBoneName(bool& bMultipleValues) const
+{
+	const TSharedPtr<FIKRigEditorController> Controller = EditorController.Pin();
+	if (!Controller.IsValid())
+	{
+		return NAME_None; 
+	}
+
+	bMultipleValues = false;
+	return Controller->AssetController->GetRetargetRoot();
+}
+
+FName SIKRigRetargetChainList::GetRootBoneName(bool& bMultipleValues) const
+{
+	const TSharedPtr<FIKRigEditorController> Controller = EditorController.Pin();
+	if (!Controller.IsValid())
+	{
+		return NAME_None; 
+	}
+
+	bMultipleValues = false;
+	return Controller->AssetController->GetRootBone();
+}
+
+const FReferenceSkeleton& SIKRigRetargetChainList::GetReferenceSkeleton() const
+{
+	static const FReferenceSkeleton DummySkeleton;
+	
+	const TSharedPtr<FIKRigEditorController> Controller = EditorController.Pin();
+	if (!Controller.IsValid())
+	{
+		return DummySkeleton; 
+	}
+
+	USkeletalMesh* SkeletalMesh = Controller->AssetController->GetSkeletalMesh();
+	if (SkeletalMesh == nullptr)
+	{
+		return DummySkeleton;
+	}
+
+	return SkeletalMesh->GetRefSkeleton();
 }
 
 void SIKRigRetargetChainList::OnFilterTextChanged(const FText& SearchText)
@@ -563,9 +645,6 @@ void SIKRigRetargetChainList::RefreshView()
 		return TextFilter->TestTextFilter(FBasicStringFilterExpressionContext(StringToTest));
 	};
 	
-	// refresh pelvis
-	PelvisTextBox.Get()->SetText(FText::FromName(Controller->AssetController->GetRetargetRoot()));
-
 	// refresh list of chains
 	ListViewItems.Reset();
 	const TArray<FBoneChain>& Chains = Controller->AssetController->GetRetargetChains();

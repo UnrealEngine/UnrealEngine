@@ -166,8 +166,13 @@ struct FRetargetDefinition
 {
 	GENERATED_BODY()
 
+	// The bone that contains root motion, located at the origin
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=RetargetRoot)
 	FName RootBone;
+
+	// The bone located at the hips or pelvis area, that translates the whole character
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=RetargetPelvis)
+	FName PelvisBone;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Chains)
 	TArray<FBoneChain> BoneChains;
@@ -180,6 +185,21 @@ struct FRetargetDefinition
 		const FName& GoalName = NAME_None);
 	
 	IKRIG_API FBoneChain* GetEditableBoneChainByName(FName ChainName);
+
+	// post load patch old data
+	IKRIG_API bool Serialize(FArchive& Ar);
+	IKRIG_API void PostSerialize(const FArchive& Ar);
+};
+
+// load-patch FRetargetDefinition
+template<>
+struct TStructOpsTypeTraits<FRetargetDefinition> : public TStructOpsTypeTraitsBase2<FRetargetDefinition>
+{
+	enum
+	{
+		WithPostSerialize = true,
+		WithSerializer = true,
+	};
 };
 
 UCLASS(MinimalAPI, BlueprintType)
@@ -208,7 +228,10 @@ public:
 	const TArray<FBoneChain>& GetRetargetChains() const { return RetargetDefinition.BoneChains; };
 
 	/** runtime, read-only access to Pelvis, all modifications must go through UIKRigController */
-	const FName& GetPelvis() const { return RetargetDefinition.RootBone; };
+	const FName& GetPelvis() const { return RetargetDefinition.PelvisBone; };
+
+	/** runtime, read-only access to Root bone, all modifications must go through UIKRigController */
+	const FName& GetRoot() const { return RetargetDefinition.RootBone; };
 
 	/** runtime, read-only access to read a bone chain, all modifications must go through UIKRigController */
 	IKRIG_API const FBoneChain* GetRetargetChainByName(FName ChainName) const;

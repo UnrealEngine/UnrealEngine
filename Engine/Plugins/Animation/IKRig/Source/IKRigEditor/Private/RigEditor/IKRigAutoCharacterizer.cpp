@@ -9,7 +9,6 @@
 #define LOCTEXT_NAMESPACE "AutoCharacterizer"
 
 // core
-const FName FCharacterizationStandard::Root("Root");
 const FName FCharacterizationStandard::Spine("Spine");
 const FName FCharacterizationStandard::Neck("Neck");
 const FName FCharacterizationStandard::Head("Head");
@@ -470,8 +469,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& UE4 = AddTemplateHierarchy(UE4Name, UE4Bones, UE4ParentIndices);
 		FRetargetDefinition& UE4Retarget = UE4.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		UE4Retarget.RootBone = FName("pelvis");
-		UE4Retarget.AddBoneChain(FCharacterizationStandard::Root, FName("root"), FName("root"));
+		UE4Retarget.PelvisBone = FName("pelvis");
+		UE4Retarget.RootBone = FName("root");
 		UE4Retarget.AddBoneChain(FCharacterizationStandard::Spine, FName("spine_01"), FName("spine_02"));
 		UE4Retarget.AddBoneChain(FCharacterizationStandard::Neck, FName("neck_01"), FName("neck_01"));
 		UE4Retarget.AddBoneChain(FCharacterizationStandard::Head, FName("head"), FName("head"));
@@ -526,8 +525,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& UE5 = AddTemplateHierarchy(UE5Name, UE5Bones, UE5ParentIndices); 
 		FRetargetDefinition& UE5Retarget = UE5.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		UE5Retarget.RootBone = FName("pelvis");
-		UE5Retarget.AddBoneChain(FCharacterizationStandard::Root, FName("root"), FName("root"));
+		UE5Retarget.PelvisBone = FName("pelvis");
+		UE5Retarget.RootBone = FName("root");
 		UE5Retarget.AddBoneChain(FCharacterizationStandard::Spine, FName("spine_01"), FName("spine_02"));
 		UE5Retarget.AddBoneChain(FCharacterizationStandard::Neck, FName("neck_01"), FName("neck_02"));
 		UE5Retarget.AddBoneChain(FCharacterizationStandard::Head, FName("head"), FName("head"));
@@ -590,7 +589,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& Daz3d = AddTemplateHierarchy(Daz3dName, Daz3dBones, Daz3dParentIndices);
 		FRetargetDefinition& DazRetarget = Daz3d.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		DazRetarget.RootBone = FName("hip");
+		DazRetarget.PelvisBone = FName("hip");
 		DazRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("abdomenLower"), FName("chestUpper"));
 		DazRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("neckLower"), FName("neckUpper"));
 		DazRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("head"), FName("head"));
@@ -663,7 +662,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& Mixamo = AddTemplateHierarchy(Mixamo_Name, Mixamo_Bones, Mixamo_ParentIndices);
 		FRetargetDefinition& MixamoRetarget = Mixamo.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		MixamoRetarget.RootBone = FName("Hips");
+		MixamoRetarget.PelvisBone = FName("Hips");
 		MixamoRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("Spine"), FName("Spine2"));
 		MixamoRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("Neck"), FName("Neck"));
 		MixamoRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("Head"), FName("Head"));
@@ -708,8 +707,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& CC4 = AddTemplateHierarchy(CC4Name, CC4Bones, CC4ParentIndices);
 		FRetargetDefinition& CC4Retarget = CC4.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		CC4Retarget.RootBone = FName("Hip");
-		CC4Retarget.AddBoneChain(FCharacterizationStandard::Root, FName("BoneRoot"), FName("BoneRoot"));
+		CC4Retarget.PelvisBone = FName("Hip");
+		CC4Retarget.RootBone = FName("BoneRoot");
 		CC4Retarget.AddBoneChain(FCharacterizationStandard::Spine, FName("Waist"), FName("Spine02"));
 		CC4Retarget.AddBoneChain(FCharacterizationStandard::Neck, FName("NeckTwist01"), FName("NeckTwist02"));
 		CC4Retarget.AddBoneChain(FCharacterizationStandard::Head, FName("Head"), FName("Head"));
@@ -765,8 +764,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& Xsens = AddTemplateHierarchy(XsensName, XsenseBones, XsensParentIndices);
 		FRetargetDefinition& XsensRetarget = Xsens.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		XsensRetarget.RootBone = FName("Hips");
-		XsensRetarget.AddBoneChain(FCharacterizationStandard::Root, FName("Reference"), FName("Reference"));
+		XsensRetarget.PelvisBone = FName("Hips");
+		XsensRetarget.RootBone = FName("Reference");
 		XsensRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("Spine"), FName("Spine3"));
 		XsensRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("Neck"), FName("Neck"));
 		XsensRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("Head"), FName("Head"));
@@ -811,8 +810,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& mGear = AddTemplateHierarchy(mGearName, mGearBones, mGearParentIndices);
 		FRetargetDefinition& mGearRetarget = mGear.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		mGearRetarget.RootBone = FName("spine_C0_pelvis_jnt");
-		mGearRetarget.AddBoneChain(FCharacterizationStandard::Root, FName("Reference"), FName("Reference"));
+		mGearRetarget.PelvisBone = FName("spine_C0_pelvis_jnt");
+		mGearRetarget.RootBone = FName("Reference");
 		mGearRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("spine_C0_01_jnt"), FName("spine_C0_05_jnt"));
 		mGearRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("neck_C0_01_jnt"), FName("neck_C0_02_jnt"));
 		mGearRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("neck_C0_head_jnt"), FName("neck_C0_head_jnt"));
@@ -874,7 +873,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& HumanIK = AddTemplateHierarchy(HumanIKName, HumanIKBones, HumanIKParentIndices);
 		FRetargetDefinition& HumanIKRetarget = HumanIK.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		HumanIKRetarget.RootBone = FName("Hips");
+		HumanIKRetarget.PelvisBone = FName("Hips");
 		HumanIKRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("Spine"), FName("Spine3"));
 		HumanIKRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("Neck"), FName("Neck"));
 		HumanIKRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("Head"), FName("Head"));
@@ -920,7 +919,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& Vicon = AddTemplateHierarchy(ViconName, ViconBones, ViconParentIndices);
 		FRetargetDefinition& ViconRetarget = Vicon.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		ViconRetarget.RootBone = FName("Hips");
+		ViconRetarget.PelvisBone = FName("Hips");
 		ViconRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("Spine"), FName("Spine3"));
 		ViconRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("Neck"), FName("Neck1"));
 		ViconRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("Head"), FName("Head"));
@@ -970,8 +969,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& Optitrak = AddTemplateHierarchy(OptitrakName, OptitrakBones, OptitrakParentIndices);
 		FRetargetDefinition& OptitrakRetarget = Optitrak.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		OptitrakRetarget.RootBone = FName("pelvis");
-		OptitrakRetarget.AddBoneChain(FCharacterizationStandard::Root, FName("root"), FName("root"));
+		OptitrakRetarget.PelvisBone = FName("pelvis");
+		OptitrakRetarget.RootBone = FName("root");
 		OptitrakRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("spine_01"), FName("spine_02"));
 		OptitrakRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("neck_01"), FName("neck_01"));
 		OptitrakRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("head"), FName("head"));
@@ -1005,7 +1004,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		static TArray<int32> MocopiParentIndices = {-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 7, 12, 13, 14, 15, 7, 17, 18, 19, 20, 0, 22, 23, 24, 25, 0, 27, 28, 29, 30};
 		FTemplateHierarchy& Mocopi = AddTemplateHierarchy(MocopiName, MocopiBones, MocopiParentIndices);
 		FRetargetDefinition& MocopiRetarget = Mocopi.AutoRetargetDefinition.RetargetDefinition;
-		MocopiRetarget.RootBone = FName("root");
+		MocopiRetarget.PelvisBone = FName("root");
 		MocopiRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("torso_1"), FName("torso_7"));
 		MocopiRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("neck_1"), FName("neck_2"));
 		MocopiRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("head"), FName("head"));
@@ -1042,7 +1041,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& AdvancedSkeleton = AddTemplateHierarchy(AdvancedSkeletonName, AdvancedSkeletonBones, AdvancedSkeletonParentIndices);
 		FRetargetDefinition& AdvSkelRetarget = AdvancedSkeleton.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		AdvSkelRetarget.RootBone = FName("Root_M");
+		AdvSkelRetarget.PelvisBone = FName("Root_M");
 		AdvSkelRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("RootPart1_M"), FName("Chest_M"));
 		AdvSkelRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("Neck_M"), FName("NeckPart2_M"));
 		AdvSkelRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("Head_M"), FName("Head_M"));
@@ -1101,7 +1100,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& MoveOne = AddTemplateHierarchy(MoveOneName, MoveOneBones, MoveOneParentIndices);
 		FRetargetDefinition& MoveOneRetarget = MoveOne.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		MoveOneRetarget.RootBone = FName("Hips");
+		MoveOneRetarget.PelvisBone = FName("Hips");
 		MoveOneRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("Spine"), FName("Spine1"));
 		MoveOneRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("Neck"), FName("Neck"));
 		MoveOneRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("Head"), FName("Head"));
@@ -1155,7 +1154,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& Qualisys = AddTemplateHierarchy(QualisysName, QualisysBones, QualisysParentIndices);
 		FRetargetDefinition& QualisysRetarget = Qualisys.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		QualisysRetarget.RootBone = FName("Hips");
+		QualisysRetarget.PelvisBone = FName("Hips");
 		QualisysRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("Spine"), FName("Spine2"));
 		QualisysRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("Neck"), FName("Neck"));
 		QualisysRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("Head"), FName("Head"));
@@ -1211,8 +1210,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& FNHuman = AddTemplateHierarchy(FNHumanName, FNHumanBones, FNHumanParentIndices);
 		FRetargetDefinition& FNHumanRetarget = FNHuman.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		FNHumanRetarget.RootBone = FName("pelvis");
-		FNHumanRetarget.AddBoneChain(FCharacterizationStandard::Root, FName("root"), FName("root"));
+		FNHumanRetarget.PelvisBone = FName("pelvis");
+		FNHumanRetarget.RootBone = FName("root");
 		FNHumanRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("spine_01"), FName("spine_05"));
 		FNHumanRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("neck_01"), FName("neck_02"));
 		FNHumanRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("head"), FName("head"));
@@ -1274,7 +1273,7 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& FNQuadruped = AddTemplateHierarchy(FNQuadrupedName, FNQuadrupedBones, FNQuadrupedParentIndices);
 		FRetargetDefinition& FNQuadrupedRetarget = FNQuadruped.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		FNQuadrupedRetarget.RootBone = FName("QuadSpine_A_Pelvis_C");
+		FNQuadrupedRetarget.PelvisBone = FName("QuadSpine_A_Pelvis_C");
 		FNQuadrupedRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("QuadSpine_A_Spine1_C"), FName("QuadSpine_A_Spine3_C"));
 		FNQuadrupedRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("BipedHeadNeck_A_NeckBase_C"), FName("BipedHeadNeck_A_NeckMid_C"));
 		FNQuadrupedRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("BipedHeadNeck_A_Head_C"), FName("BipedHeadNeck_A_Head_C"));
@@ -1303,7 +1302,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& FNRaptor = AddTemplateHierarchy(FNRaptorName, FNRaptorBones, FNRaptorParentIndices);
 		FRetargetDefinition& FNRaptorRetarget = FNRaptor.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		FNRaptorRetarget.RootBone = FName("QuadSpine_A_Pelvis_C");
+		FNRaptorRetarget.PelvisBone = FName("QuadSpine_A_Pelvis_C");
+		FNRaptorRetarget.RootBone = "root";
 		FNRaptorRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("QuadSpine_A_Spine1_C"), FName("QuadSpine_A_Spine3_C"));
 		FNRaptorRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("BipedHeadNeck_A_NeckBase_C"), FName("BipedHeadNeck_A_NeckMid_C"));
 		FNRaptorRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("BipedHeadNeck_A_Head_C"), FName("BipedHeadNeck_A_Head_C"));
@@ -1343,7 +1343,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& FNAmphibian = AddTemplateHierarchy(FNAmphibianName, FNAmphibianBones, FNAmphibianParentIndices);
 		FRetargetDefinition& FNAmphibianRetarget = FNAmphibian.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		FNAmphibianRetarget.RootBone = FName("QuadSpine_A_Pelvis_C");
+		FNAmphibianRetarget.PelvisBone = FName("QuadSpine_A_Pelvis_C");
+		FNAmphibianRetarget.RootBone = FName("root");
 		FNAmphibianRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("QuadSpine_A_Spine1_C"), FName("QuadSpine_A_Spine3_C"));
 		FNAmphibianRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("BipedHeadNeck_A_NeckBase_C"), FName("BipedHeadNeck_A_NeckMid_C"));
 		FNAmphibianRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("BipedHeadNeck_A_Head_C"), FName("BipedHeadNeck_A_Head_C"));
@@ -1384,7 +1385,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& FNButtercake = AddTemplateHierarchy(FNButtercakeName, FNButtercakeBones, FNButtercakeParentIndices);
 		FRetargetDefinition& FNButtercakeRetarget = FNButtercake.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		FNButtercakeRetarget.RootBone = FName("C_QuadSpine_A_Pelvis_Jnt");
+		FNButtercakeRetarget.PelvisBone = FName("C_QuadSpine_A_Pelvis_Jnt");
+		FNButtercakeRetarget.RootBone = FName("C_Root_Main_Root_Jnt");
 		FNButtercakeRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("C_QuadSpine_A_Spine1_Jnt"), FName("C_QuadSpine_A_Chest_Jnt"));
 		FNButtercakeRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("C_BipedHeadNeck_A_NeckBase_Jnt"), FName("C_BipedHeadNeck_A_NeckMid_Jnt"));
 		FNButtercakeRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("C_BipedHeadNeck_A_Head_Jnt"), FName("C_BipedHeadNeck_A_Head_Jnt"));
@@ -1408,8 +1410,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& FNBiped = AddTemplateHierarchy(FNBipedName, FNBipedBones, FNBipedParentIndices);
 		FRetargetDefinition& FNBipedRetarget = FNBiped.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		FNBipedRetarget.RootBone = FName("C_BipedSpine_Main_Pelvis_Jnt");
-		FNBipedRetarget.AddBoneChain(FCharacterizationStandard::Root, FName("C_Root_Main_Root_Jnt"), FName("C_Root_Main_Root_Jnt"));
+		FNBipedRetarget.PelvisBone = FName("C_BipedSpine_Main_Pelvis_Jnt");
+		FNBipedRetarget.RootBone = FName("C_Root_Main_Root_Jnt");
 		FNBipedRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("C_BipedSpine_Main_Spine1_Jnt"), FName("C_BipedSpine_Main_Spine3_Jnt"));
 		FNBipedRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("C_BipedHeadNeck_A_NeckBase_Jnt"), FName("C_BipedHeadNeck_A_NeckMid_Jnt"));
 		FNBipedRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("C_BipedHeadNeck_A_Head_Jnt"), FName("C_BipedHeadNeck_A_Head_Jnt"));
@@ -1474,7 +1476,8 @@ FKnownTemplateHierarchies::FKnownTemplateHierarchies()
 		FTemplateHierarchy& Rokoko = AddTemplateHierarchy(RokokoName, RokokoBones, RokokoParentIndices);
 		FRetargetDefinition& RokokoRetarget = Rokoko.AutoRetargetDefinition.RetargetDefinition;
 		// core
-		RokokoRetarget.RootBone = FName("Hips");
+		RokokoRetarget.PelvisBone = FName("Hips");
+		RokokoRetarget.RootBone = FName("Root");
 		RokokoRetarget.AddBoneChain(FCharacterizationStandard::Spine, FName("Spine1"), FName("Spine4"));
 		RokokoRetarget.AddBoneChain(FCharacterizationStandard::Neck, FName("Neck"), FName("Neck"));
 		RokokoRetarget.AddBoneChain(FCharacterizationStandard::Head, FName("Head"), FName("Head"));
@@ -1614,13 +1617,27 @@ void FAutoCharacterizer::AdaptTemplateToHierarchy(
 	// reset the retarget definition, we're about to adapt it to the given hierarchy
 	Results.AutoRetargetDefinition.RetargetDefinition = FRetargetDefinition();
 
+	// adapt the root bone
+	const int32 RootBoneIndex = TargetHierarchy.GetBoneIndex(Template.AutoRetargetDefinition.RetargetDefinition.RootBone, ECleanOrFullName::Clean);
+	if (RootBoneIndex != INDEX_NONE)
+	{
+		// convert to the full, non-clean name to use for the actual bone chain
+		const FName RootBoneName =  TargetHierarchy.GetBoneName(RootBoneIndex, ECleanOrFullName::Full);
+		Results.AutoRetargetDefinition.RetargetDefinition.RootBone = RootBoneName;
+	}
+	else
+	{
+		// default to the first bone if none was explictly specified
+		Results.AutoRetargetDefinition.RetargetDefinition.RootBone = TargetHierarchy.GetBoneName(0, ECleanOrFullName::Full);
+	}
+
 	// adapt the pelvis bone
-	const int32 PelvisBoneIndex = TargetHierarchy.GetBoneIndex(Template.AutoRetargetDefinition.RetargetDefinition.RootBone, ECleanOrFullName::Clean);
+	const int32 PelvisBoneIndex = TargetHierarchy.GetBoneIndex(Template.AutoRetargetDefinition.RetargetDefinition.PelvisBone, ECleanOrFullName::Clean);
 	if (PelvisBoneIndex != INDEX_NONE)
 	{
 		// convert to the full, non-clean name to use for the actual bone chain
 		const FName PelvisBoneName =  TargetHierarchy.GetBoneName(PelvisBoneIndex, ECleanOrFullName::Full);
-		Results.AutoRetargetDefinition.RetargetDefinition.RootBone = PelvisBoneName;
+		Results.AutoRetargetDefinition.RetargetDefinition.PelvisBone = PelvisBoneName;
 	}
 
 	// adapt the bone chains by shrinking from start and end until a valid chain is found on the target hierarchy

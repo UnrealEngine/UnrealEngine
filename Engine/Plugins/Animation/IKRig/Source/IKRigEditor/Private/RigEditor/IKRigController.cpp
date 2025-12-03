@@ -409,20 +409,20 @@ const TArray<FBoneChain>& UIKRigController::GetRetargetChains() const
 	return Asset->GetRetargetChains();
 }
 
-bool UIKRigController::SetRetargetRoot(const FName RootBoneName) const
+bool UIKRigController::SetRetargetRoot(const FName InPelvisBoneName) const
 {
 	check(Asset)
 
-	FName NewRootBone = RootBoneName;
-	if (RootBoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(RootBoneName) == INDEX_NONE)
+	FName NewPelvisBone = InPelvisBoneName;
+	if (InPelvisBoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(InPelvisBoneName) == INDEX_NONE)
 	{
-		NewRootBone = NAME_None;
+		NewPelvisBone = NAME_None;
 	}
 
 	FScopedTransaction Transaction(LOCTEXT("SetPelvisBone_Label", "Set Pelvis Bone"));
 	FScopedReinitializeIKRig Reinitialize(this);
 	Asset->Modify();
-	Asset->RetargetDefinition.RootBone = NewRootBone;
+	Asset->RetargetDefinition.PelvisBone = NewPelvisBone;
 	return true;
 }
 
@@ -430,6 +430,29 @@ FName UIKRigController::GetRetargetRoot() const
 {
 	check(Asset)
 
+	return Asset->RetargetDefinition.PelvisBone;
+}
+
+bool UIKRigController::SetRootBone(const FName InRootBoneName) const
+{
+	check(Asset)
+
+	FName NewRootBone = InRootBoneName;
+	if (InRootBoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(InRootBoneName) == INDEX_NONE)
+	{
+		NewRootBone = NAME_None;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SetRootBone_Label", "Set Root Bone"));
+	FScopedReinitializeIKRig Reinitialize(this);
+	Asset->Modify();
+	Asset->RetargetDefinition.RootBone = NewRootBone;
+	return true;
+}
+
+FName UIKRigController::GetRootBone() const
+{
+	check(Asset);
 	return Asset->RetargetDefinition.RootBone;
 }
 

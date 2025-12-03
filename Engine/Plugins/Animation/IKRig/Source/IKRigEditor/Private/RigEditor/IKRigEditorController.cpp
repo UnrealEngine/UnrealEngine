@@ -614,7 +614,8 @@ void FIKRigEditorController::AutoGenerateFBIK() const
 			Info.ExpireDuration = 3.0f;
 			FSlateNotificationManager::Get().AddNotification(Info);
 		}
-	case EAutoFBIKResult::MissingRootBone:
+		break;
+	case EAutoFBIKResult::MissingPelvisBone:
 		{
 			FNotificationInfo Info(LOCTEXT("AutoIKMissingRootBone", "Auto FBIK setup, but root bone was missing. Please assign a root bone manually."));
 			Info.ExpireDuration = 3.0f;

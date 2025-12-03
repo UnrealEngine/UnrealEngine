@@ -29,7 +29,6 @@ struct FCharacterizationStandard
 	//
 	
 	// core
-	static const FName Root;
 	static const FName Spine;
 	static const FName Neck;
 	static const FName Head;

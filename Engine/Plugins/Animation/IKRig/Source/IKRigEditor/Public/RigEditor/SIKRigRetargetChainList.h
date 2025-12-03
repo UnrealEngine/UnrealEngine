@@ -135,8 +135,12 @@ private:
 	/** editor controller */
 	TWeakPtr<FIKRigEditorController> EditorController;
 
-	/** pelvis widget */
-	TSharedPtr<SEditableTextBox> PelvisTextBox;
+	/** pelvis / root bone widgets */
+	void OnPelvisBoneComboSelectionChanged(FName InName);
+	void OnRootBoneComboSelectionChanged(FName InName);
+	FName GetPelvisBoneName(bool& bMultipleValues) const;
+	FName GetRootBoneName(bool& bMultipleValues) const;
+	const FReferenceSkeleton& GetReferenceSkeleton() const;
 	
 	/** list view */
 	TSharedPtr<SRetargetChainListViewType> ListView;
