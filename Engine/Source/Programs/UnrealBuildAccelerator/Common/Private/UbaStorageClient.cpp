@@ -372,7 +372,8 @@ namespace uba
 				NetworkMessage msg(*client, ServiceId, StorageMessageType_FetchBegin, writer);
 				writer.WriteByte(wantsProxy ? 1 : 0);
 				writer.WriteCasKey(casKey);
-				writer.WriteStringKey(keyHint);
+				if constexpr (StorageNetworkVersion >= 5)
+					writer.WriteStringKey(keyHint);
 				writer.WriteString(hint);
 				BinaryReader reader(slot, 0, SendMaxSize);
 				if (!msg.Send(reader))
