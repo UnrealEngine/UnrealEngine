@@ -7,7 +7,7 @@
 namespace PCGDataView::Helpers
 {
 	// Append all non-property attributes to the provided array of selectors.
-	void AppendAllAttributeSelectors(const UPCGData* InData, TArray<FPCGAttributePropertySelector>& InOutSelectors);
+	void AppendAllAttributeSelectors(const UPCGData* InData, TArray<FPCGAttributePropertySelector>& InOutSelectors, TOptional<FPCGMetadataDomainID> OptionalDomain = {});
 
 	// Append all relevant point properties avoiding redundancy, i.e. Transform already includes Positions, Rotation, Scale
 	void AppendAllPointPropertySelectors(TArray<FPCGAttributePropertySelector>& InOutSelectors);

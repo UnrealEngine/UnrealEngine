@@ -4,6 +4,7 @@
 
 #include "PCGCommon.h"
 #include "PCGPoint.h"
+#include "Metadata/PCGMetadataCommon.h"
 
 #include "EngineDefines.h" // For UE_ENABLE_DEBUG_DRAWING
 #include "Containers/Ticker.h"
@@ -25,6 +26,7 @@ class UPCGMetadata;
 class UPCGSettings;
 class UWorld;
 struct FPCGContext;
+struct FPCGMetadataDomainID;
 struct FPCGPoint;
 
 namespace PCGHelpers
@@ -187,9 +189,11 @@ namespace PCGHelpers
 		}
 	}
 
-	// Create keys for a hypothetical attribute in the 'Elements' domain, get its count, and create a const value accessor for retrieving it
-	// Only available if the data supports the Elements domain 
-	PCG_API int32 GetNumberOfElements(const UPCGData* InData);
+	/**
+	 * Create keys for a hypothetical attribute in the provided domain ('Elements' by default), get its count, and create
+	 * a const value accessor for retrieving it. Only available if the data supports the provided domain.
+	 */
+	PCG_API int32 GetNumberOfElements(const UPCGData* InData, const FPCGMetadataDomainID& InDomainID = PCGMetadataDomainID::Elements);
 
 #if UE_ENABLE_DEBUG_DRAWING 
 	PCG_API void DebugDrawGenerationVolume(FPCGContext* InContext, const FColor* InOverrideColor = nullptr);

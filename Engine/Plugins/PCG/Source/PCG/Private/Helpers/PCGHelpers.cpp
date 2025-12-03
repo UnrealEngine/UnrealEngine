@@ -774,19 +774,20 @@ namespace PCGHelpers
 		}
 	}
 
-	int32 GetNumberOfElements(const UPCGData* InData)
+	int32 GetNumberOfElements(const UPCGData* InData, const FPCGMetadataDomainID& InDomainID)
 	{
-		if (!InData->IsSupportedMetadataDomainID(PCGMetadataDomainID::Elements))
+		if (!InData->IsSupportedMetadataDomainID(InDomainID))
 		{
 			return 0;
 		}
-		
-		FPCGAttributePropertyInputSelector ElementSelector;
-		ElementSelector.SetAttributeName(NAME_None);
-		InData->SetDomainFromDomainID(PCGMetadataDomainID::Elements, ElementSelector);
-		TUniquePtr<const IPCGAttributeAccessorKeys> ElementKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InData, ElementSelector);
-		return ElementKeys ? ElementKeys->GetNum() : 0;
+
+		FPCGAttributePropertyInputSelector DomainSelector;
+		DomainSelector.SetAttributeName(NAME_None);
+		InData->SetDomainFromDomainID(InDomainID, DomainSelector);
+		TUniquePtr<const IPCGAttributeAccessorKeys> DomainKeys = PCGAttributeAccessorHelpers::CreateConstKeys(InData, DomainSelector);
+		return DomainKeys ? DomainKeys->GetNum() : 0;
 	}
+
 #if UE_ENABLE_DEBUG_DRAWING
 
 	void DebugDrawGenerationVolume(FPCGContext* InContext, const FColor* InOverrideColor)

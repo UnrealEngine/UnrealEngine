@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Data/DataView/PCGDataView.h"
 #include "Data/DataView/PCGDataViewInterface.h"
 
 #include "PCGDataViewNativeJsonConverters.generated.h"
@@ -12,6 +13,9 @@ USTRUCT()
 struct FPCGDataViewJsonParameters
 {
 	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Json")
+	EPCGDataViewAttributeLayout AttributeLayout = EPCGDataViewAttributeLayout::ByElement;
 
 	UPROPERTY(EditAnywhere, Category = "Json")
 	bool bPrettyJson = false;

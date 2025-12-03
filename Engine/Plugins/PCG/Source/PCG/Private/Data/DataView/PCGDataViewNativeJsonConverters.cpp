@@ -10,6 +10,15 @@
 TValueOrError<FInstancedStruct, FText> UPCGDataViewJsonConverter::SerializeToTargetStruct(const FPCGDataView& InDataView, const FInstancedStruct& Parameters) const
 {
 	using namespace PCG::IO;
+	if (!InDataView.IsValid() || !Parameters.IsValid())
+	{
+		return MakeError(LOCTEXT("SerializeStructInvalidData", "Couldn't serialize to target struct: Data View or Parameters were invalid."));
+	}
+
+	if (!ensure(Parameters.GetScriptStruct() == FPCGDataViewJsonParameters::StaticStruct()))
+	{
+		return MakeError(LOCTEXT("ParametersTypeMismatch", "Mismatch between Parameters type and FPCGDataViewJsonParameters."));
+	}
 
 	TSharedPtr<FJsonObject> RootJsonObject = MakeShared<FJsonObject>();
 
@@ -26,38 +35,34 @@ TValueOrError<FInstancedStruct, FText> UPCGDataViewJsonConverter::SerializeToTar
 			return MakeError(LOCTEXT("InvalidViewedData", "Viewed data was invalid"));
 		}
 
-		// @todo_pcg: Currently only support Data Domain and Elements domain, but should be extended eventually to handle any domain.
+		const FPCGDataViewJsonParameters& JsonParameters = Parameters.Get<FPCGDataViewJsonParameters>();
 
-		if (ViewedData->IsSupportedMetadataDomainID(PCGMetadataDomainID::Data))
+		auto GetDomainAttributes = [&Selection, ViewedData, Layout = JsonParameters.AttributeLayout, &RootJsonObject](FPCGMetadataDomainID DomainID)
 		{
-			// Serialize Data Domain attributes first, immediately after the header.
-			const bool bDataIsDefaultDomain = InDataView.ViewedData->GetDefaultMetadataDomainID() == PCGMetadataDomainID::Data;
-			const TArray<FPCGAttributePropertySelector> DataDomainAttributes = Selection.FilterByPredicate([ViewedData, bDataIsDefaultDomain](const FPCGAttributePropertySelector& Selector)
+			const TArray<FPCGAttributePropertySelector> DomainAttributes = Selection.FilterByPredicate([ViewedData, &DomainID, &RootJsonObject](const FPCGAttributePropertySelector& Selector)
 			{
-				const FPCGMetadataDomainID DomainID = ViewedData->GetMetadataDomainIDFromSelector(Selector);
-				return (DomainID == PCGMetadataDomainID::Data) || (bDataIsDefaultDomain && DomainID == PCGMetadataDomainID::Default);
-			});
-			Json::Helpers::AppendSelectionByAttribute(RootJsonObject, ViewedData, DataDomainAttributes);
-		}
-
-		// If this data supports the element domain, catalogue the elements and serialize them based on the provided layout.
-		if (InDataView.ViewedData->IsSupportedMetadataDomainID(PCGMetadataDomainID::Elements))
-		{
-			const bool bElementsAreDefaultDomain = InDataView.ViewedData->GetDefaultMetadataDomainID() == PCGMetadataDomainID::Elements;
-			const TArray<FPCGAttributePropertySelector> ElementsDomainAttributes = Selection.FilterByPredicate([&ViewedData = InDataView.ViewedData, bElementsAreDefaultDomain](const FPCGAttributePropertySelector& Selector)
-			{
-				const FPCGMetadataDomainID DomainID = ViewedData->GetMetadataDomainIDFromSelector(Selector);
-				return (DomainID == PCGMetadataDomainID::Elements) || (bElementsAreDefaultDomain && DomainID == PCGMetadataDomainID::Default);
+				const FPCGMetadataDomainID SelectorDomainID = ViewedData->GetMetadataDomainIDFromSelector(Selector);
+				return (SelectorDomainID == DomainID);
 			});
 
-			if (InDataView.AttributeLayout == EPCGDataViewAttributeLayout::ByElement)
+			if (DomainAttributes.IsEmpty())
 			{
-				Json::Helpers::AppendSelectionByElement(RootJsonObject, InDataView.ViewedData, ElementsDomainAttributes);
+				return;
 			}
-			else if (InDataView.AttributeLayout == EPCGDataViewAttributeLayout::ByAttribute)
+
+			if (Layout == EPCGDataViewAttributeLayout::ByElement)
 			{
-				Json::Helpers::AppendSelectionByAttribute(RootJsonObject, InDataView.ViewedData, ElementsDomainAttributes);
+				Json::Helpers::AppendSelectionByElement(RootJsonObject, ViewedData, DomainAttributes);
 			}
+			else if (Layout == EPCGDataViewAttributeLayout::ByAttribute)
+			{
+				Json::Helpers::AppendSelectionByAttribute(RootJsonObject, ViewedData, DomainAttributes);
+			}
+		};
+
+		for (const FPCGMetadataDomainID DomainID : InDataView.GetAllMetadataDomainIDs())
+		{
+			GetDomainAttributes(DomainID);
 		}
 	}
 
@@ -75,24 +80,15 @@ TValueOrError<FString, FText> UPCGDataViewJsonConverter::SerializeToString(const
 	}
 
 	const FInstancedStruct DataStruct = Result.GetValue();
-	if (!ensure(DataStruct.GetScriptStruct() == FPCGDataViewJsonOutput::StaticStruct()))
+	if (!ensure(DataStruct.IsValid() && DataStruct.GetScriptStruct() == FPCGDataViewJsonOutput::StaticStruct()))
 	{
 		return MakeError(LOCTEXT("DataStructTypesMismatch", "Struct types between result and FPCGDataViewJsonOutput."));
 	}
 
-	if (DataStruct.IsValid() && Parameters.IsValid())
-	{
-		const FPCGDataViewJsonOutput& JsonData = DataStruct.Get<FPCGDataViewJsonOutput>();
-		if (!ensure(Parameters.GetScriptStruct() == FPCGDataViewJsonParameters::StaticStruct()))
-		{
-			return MakeError(LOCTEXT("ParamStructTypesMismatch", "Struct types between parameters and FPCGDataViewJsonParameters."));
-		}
-
-		const FPCGDataViewJsonParameters& JsonParams = Parameters.Get<FPCGDataViewJsonParameters>();
-		return MakeValue(PCG::IO::Json::Helpers::ToJsonString(JsonData.JsonObject, JsonParams.bPrettyJson));
-	}
-
-	return MakeError(LOCTEXT("DataInvalid", "The Data View data or parameters were invalid."));
+	check(Parameters.IsValid()); // already validated in SerializeToTargetStruct call.
+	const FPCGDataViewJsonOutput& JsonData = DataStruct.Get<FPCGDataViewJsonOutput>();
+	const FPCGDataViewJsonParameters& JsonParams = Parameters.Get<FPCGDataViewJsonParameters>();
+	return MakeValue(PCG::IO::Json::Helpers::ToJsonString(JsonData.JsonObject, JsonParams.bPrettyJson));
 }
 
 TValueOrError<UPCGData*, FText> UPCGDataViewJsonConverter::ConstructDataFromTarget(const FInstancedStruct& InTargetStruct, UObject* Outer) const

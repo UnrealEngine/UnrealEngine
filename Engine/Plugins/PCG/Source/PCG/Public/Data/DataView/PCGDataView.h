@@ -3,8 +3,8 @@
 #pragma once
 
 #include "PCGData.h"
-#include "Helpers/IO/PCGIOHelpers.h"
 #include "Metadata/PCGAttributePropertySelector.h"
+#include "Metadata/PCGMetadataCommon.h"
 
 #include "Serialization/CustomVersion.h"
 #include "Templates/SubclassOf.h"
@@ -37,14 +37,6 @@ namespace PCGDataView::Constants
 } // namespace PCGDataView::Constants
 
 UENUM()
-enum class EPCGDataViewConversion : uint32
-{
-	Json UMETA(Tooltip = "Convert the data view into Json format. See 'EPCGDataViewAttributeLayout' for how properties and attributes can be serialized."),
-
-	// @todo_pcg: Binary (Archive)
-};
-
-UENUM()
 enum class EPCGDataViewAttributeLayout : uint8
 {
 	ByElement UMETA(Tooltip = "Use the elements as the main data object. Each element contains all its attributes."),
@@ -60,9 +52,21 @@ struct FPCGDataViewSelection
 	UPROPERTY(EditAnywhere, Category = Selection)
 	bool bAllAttributes = true;
 
+	// Limit the selection to a specific domain.
+	UPROPERTY(EditAnywhere, Category = Selection, meta = (EditConditionHides, InlineEditConditionToggle))
+	bool bLimitByDomain = false;
+
+	// Ignore default attributes of the viewed data (properties). Ex. $Transform, $Density for Point Data.
+	UPROPERTY(EditAnywhere, Category = Selection, DisplayName = "Ignore Static Attributes", meta = (EditCondition = "bAllAttributes", EditConditionHides))
+	bool bIgnoreProperties = false;
+
 	// @todo_pcg: Extend to use EPCGMetadataFilterMode for more complex selections
 	UPROPERTY(EditAnywhere, Category = Selection, meta = (EditCondition = "!bAllAttributes", EditConditionHides))
 	TArray<FPCGAttributePropertySelector> Attributes;
+
+	// If "Limit By Domain" is enabled and a domain is provided, attributes from other domains will be filtered out.
+	UPROPERTY(EditAnywhere, Category = Selection, DisplayName = "Limit by Domain", meta = (EditCondition = "bLimitByDomain"))
+	FName Domain = TEXT("Data");
 };
 
 /** This wrapper class maintains a reference to unowned "viewed" data and also contains a "selection" of
@@ -96,8 +100,4 @@ struct FPCGDataView
 	// An optionally filtered collection of attributes and properties to perform an operation on, such as data export.
 	UPROPERTY(VisibleAnywhere, Category = Data, meta = (ShowOnlyInnerProperties))
 	FPCGDataViewSelection Selection;
-
-	// How the attribute data should be exported, assuming the data supports the elements domain.
-	UPROPERTY(VisibleAnywhere, Category = Data)
-	EPCGDataViewAttributeLayout AttributeLayout = EPCGDataViewAttributeLayout::ByElement;
 };

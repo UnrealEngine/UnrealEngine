@@ -5,6 +5,8 @@
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/IO/PCGIOHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+
+#include "Algo/Find.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 
 #include "Serialization/JsonSerializer.h"
@@ -238,7 +240,32 @@ namespace PCG::IO::Json
 			const Accessor::FCache AccessorCache = Private::CreateAccessorCache(InData, Selectors, InOptionalContext);
 			JsonKeyValuesMap KeyValuesMap;
 			Private::BuildKeyValuesMap(KeyValuesMap, AccessorCache);
-			Private::AppendSelectionByElement(InOutJsonObject, KeyValuesMap, PCGHelpers::GetNumberOfElements(InData));
+
+			FPCGMetadataDomainID DomainID = InData->GetMetadataDomainIDFromSelector(Selectors[0]);
+			const FPCGAttributePropertySelector* MismatchedSelector = Algo::FindByPredicate(Selectors, [InData, &DomainID](const FPCGAttributePropertySelector& InSelector)
+			{
+				return InData->GetMetadataDomainIDFromSelector(InSelector) != DomainID;
+			});
+
+			if (MismatchedSelector)
+			{
+				FString Domain1 = Selectors[0].GetDomainString();
+				Domain1 = Domain1.IsEmpty() ? TEXT("Default") : Domain1;
+				FString Domain2 = MismatchedSelector->GetDomainString();
+				Domain2 = Domain2.IsEmpty() ? TEXT("Default") : Domain2;
+
+				const FText Warning = FText::Format(
+					LOCTEXT("SelectorsFromMultipleDomains",
+							"[Json] Could not append selection by element. All selectors must share the same domain: {0} vs {1}"),
+					FText::FromString(Domain1),
+					FText::FromString(Domain2));
+
+				PCGLog::LogWarningOnGraph(Warning, InOptionalContext);
+
+				return;
+			}
+
+			Private::AppendSelectionByElement(InOutJsonObject, KeyValuesMap, PCGHelpers::GetNumberOfElements(InData, DomainID));
 		}
 
 		FString ToJsonString(const TSharedPtr<FJsonObject>& JsonObject, const bool bPrettyJson)

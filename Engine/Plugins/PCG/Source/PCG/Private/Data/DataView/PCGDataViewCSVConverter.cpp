@@ -63,7 +63,7 @@ namespace PCGDataViewCSVConverter::Helpers
 				const TArray<FPCGAttributePropertySelector> DomainAttributes = Selection.FilterByPredicate([ViewedData, &SupportedDomainID, bIsDefaultDomain](const FPCGAttributePropertySelector& Selector)
 				{
 					const FPCGMetadataDomainID DomainID = ViewedData->GetMetadataDomainIDFromSelector(Selector);
-					return (!bIsDefaultDomain && DomainID == SupportedDomainID) || (bIsDefaultDomain && DomainID == PCGMetadataDomainID::Default);
+					return (DomainID == SupportedDomainID) || (bIsDefaultDomain && DomainID == PCGMetadataDomainID::Default);
 				});
 
 				for (const FPCGAttributePropertySelector& DomainSelector : DomainAttributes)

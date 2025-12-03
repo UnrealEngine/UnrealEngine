@@ -2,6 +2,8 @@
 
 #include "Data/DataView/PCGDataViewNativePropertySelectors.h"
 
+#include "Data/PCGBasePointData.h"
+#include "Data/PCGSplineData.h"
 #include "Data/PCGSplineStruct.h"
 #include "Data/DataView/PCGDataView.h"
 
@@ -38,19 +40,28 @@ namespace PCGDataView
 
 	namespace Helpers
 	{
-		void AppendAllAttributeSelectors(const UPCGData* InData, TArray<FPCGAttributePropertySelector>& InOutSelectors)
+		void AppendAllAttributeSelectors(const UPCGData* InData, TArray<FPCGAttributePropertySelector>& InOutSelectors, TOptional<FPCGMetadataDomainID> OptionalDomain)
 		{
 			check(InData);
 			check(InData->ConstMetadata());
 
-			TArray<FPCGAttributeIdentifier> AttributeNames;
+			TArray<FPCGAttributeIdentifier> AttributeIDs;
 			TArray<EPCGMetadataTypes> AttributeTypes;
-			InData->ConstMetadata()->GetAllAttributes(AttributeNames, AttributeTypes);
+			InData->ConstMetadata()->GetAllAttributes(AttributeIDs, AttributeTypes);
 
-			for (int32 Index = 0; Index < AttributeNames.Num(); ++Index)
+			for (const FPCGAttributeIdentifier& AttributeID : AttributeIDs)
 			{
-				const bool bIsDefaultDomain = AttributeNames[Index].MetadataDomain.IsDefault();
-				InOutSelectors.Add(FPCGAttributePropertySelector::CreateAttributeSelector(AttributeNames[Index].Name, bIsDefaultDomain ? NAME_None : AttributeNames[Index].MetadataDomain.DebugName));
+				FPCGMetadataDomainID MetadataDomain = AttributeID.MetadataDomain.IsDefault() ? InData->GetDefaultMetadataDomainID() : AttributeID.MetadataDomain;
+
+				// Add the selectors if no optional domain is provided, or if provided, it matches the attribute's domain.
+				if (!OptionalDomain.IsSet() || OptionalDomain.GetValue() == MetadataDomain)
+				{
+					FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(AttributeID.Name);
+					InData->SetDomainFromDomainID(MetadataDomain, Selector);
+					check(!MetadataDomain.IsDefault())
+
+					InOutSelectors.Add(Selector);
+				}
 			}
 		}
 
@@ -58,7 +69,7 @@ namespace PCGDataView
 		{
 			for (const EPCGPointProperties Property : Constants::AllPointProperties)
 			{
-				InOutSelectors.Add(FPCGAttributePropertySelector::CreatePointPropertySelector(Property));
+				InOutSelectors.Add(FPCGAttributePropertySelector::CreatePointPropertySelector(Property, PCGPointDataConstants::ElementsDomainName));
 			}
 		}
 
@@ -69,7 +80,7 @@ namespace PCGDataView
 				for (const EPCGSplineStructProperties Attribute : Constants::AllSplineProperties)
 				{
 					const FName DisplayName = FName(SplinePropertiesEnum->GetNameStringByValue(static_cast<int32>(Attribute)));
-					InOutSelectors.Add(FPCGAttributePropertySelector::CreatePropertySelector(DisplayName));
+					InOutSelectors.Add(FPCGAttributePropertySelector::CreatePropertySelector(DisplayName, PCGSplineData::ControlPointDomainName));
 				}
 			}
 		}

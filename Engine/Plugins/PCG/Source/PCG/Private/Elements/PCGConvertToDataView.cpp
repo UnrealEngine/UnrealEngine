@@ -88,8 +88,6 @@ bool FPCGConvertToDataViewElement::ExecuteInternal(FPCGContext* InContext) const
 			DataView.Selection = Settings->Selection;
 		}
 
-		DataView.AttributeLayout = Settings->AttributeLayout;
-
 		UPCGDataViewData* DataViewData = InContext->NewObject_AnyThread<UPCGDataViewData>(InContext);
 		DataViewData->Initialize(MoveTemp(DataView));
 

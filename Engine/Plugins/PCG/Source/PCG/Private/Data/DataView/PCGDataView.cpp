@@ -20,7 +20,16 @@ TArray<FPCGMetadataDomainID> FPCGDataView::GetAllMetadataDomainIDs() const
 {
 	if (const UPCGData* Data = Cast<UPCGData>(ViewedData))
 	{
-		if (Selection.bAllAttributes)
+		if (Selection.bLimitByDomain)
+		{
+			const FPCGAttributePropertySelector DummySelector = FPCGAttributePropertySelector::CreateAttributeSelector(FName{}, Selection.Domain);
+			FPCGMetadataDomainID DomainID = Data->GetMetadataDomainIDFromSelector(DummySelector);
+			if (Data->IsSupportedMetadataDomainID(DomainID))
+			{
+				return {DomainID};
+			}
+		}
+		else if (Selection.bAllAttributes)
 		{
 			return Data->GetAllSupportedMetadataDomainIDs();
 		}
@@ -49,14 +58,31 @@ TArray<FPCGAttributePropertySelector> FPCGDataView::GetResolvedSelection() const
 	{
 		TArray<FPCGAttributePropertySelector> SelectedAttributes;
 
-		// Collect all properties defined by the data type
-		const FPCGDataViewRegistry& DataViewRegistry = FPCGModule::GetConstPCGDataViewRegistry();
-		if (const IPCGDataViewPropertySelector* PropertySelection = DataViewRegistry.GetPropertySelector(*this))
+		if (!Selection.bIgnoreProperties)
 		{
-			SelectedAttributes.Append(PropertySelection->GetSelection(*this));
+			// Collect all properties defined by the data type
+			const FPCGDataViewRegistry& DataViewRegistry = FPCGModule::GetConstPCGDataViewRegistry();
+			if (const IPCGDataViewPropertySelector* PropertySelection = DataViewRegistry.GetPropertySelector(*this))
+			{
+				SelectedAttributes.Append(PropertySelection->GetSelection(*this));
+			}
 		}
 
-		PCGDataView::Helpers::AppendAllAttributeSelectors(ViewedData, SelectedAttributes);
+		TOptional<FPCGMetadataDomainID> OptionalDomain;
+
+		if (Selection.bLimitByDomain)
+		{
+			const FPCGAttributePropertySelector DummySelector = FPCGAttributePropertySelector::CreateAttributeSelector(FName{}, Selection.Domain);
+			OptionalDomain = ViewedData->GetMetadataDomainIDFromSelector(DummySelector);
+
+			SelectedAttributes.RemoveAll([this, &OptionalDomain](const FPCGAttributePropertySelector& InSelector)
+			{
+				const FPCGMetadataDomainID Domain = ViewedData->GetMetadataDomainIDFromSelector(InSelector);
+				return !OptionalDomain || Domain != OptionalDomain.GetValue();
+			});
+		}
+
+		PCGDataView::Helpers::AppendAllAttributeSelectors(ViewedData, SelectedAttributes, OptionalDomain);
 
 		return SelectedAttributes;
 	}

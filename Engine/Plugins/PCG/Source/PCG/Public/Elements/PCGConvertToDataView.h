@@ -46,10 +46,6 @@ public:
 	/** Manually select attributes or properties for this data view. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (EditCondition = "!bSelectionAsInput", EditConditionHides))
 	FPCGDataViewSelection Selection;
-
-	/** How the attribute data should be exported, assuming the data supports the elements domain. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (PCG_Overridable))
-	EPCGDataViewAttributeLayout AttributeLayout = EPCGDataViewAttributeLayout::ByElement;
 };
 
 class FPCGConvertToDataViewElement : public IPCGElement
