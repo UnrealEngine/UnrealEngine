@@ -627,13 +627,9 @@ public:
 	void OnPostPopulatePerInstanceData() { OnPostLoadPerInstanceData(); }
 
 	/** Request to navigation system to update only part of navmesh occupied by specified instance. */
-	ENGINE_API virtual void PartialNavigationUpdate(int32 InstanceIdx, bool bUpdateCachedNavigationBounds);
-	UE_DEPRECATED(5.8, "Use the overload with the flag indicating whether the bounds need to be updated.")
 	ENGINE_API virtual void PartialNavigationUpdate(int32 InstanceIdx) final;
 
 	/** Request to navigation system to update only part of navmesh occupied specified instances transforms. */
-	ENGINE_API virtual void PartialNavigationUpdates(TConstArrayView<FTransform> InstanceTransforms, bool bUpdateCachedNavigationBounds);
-	UE_DEPRECATED(5.8, "Use the overload with the flag indicating whether the bounds need to be updated.")
 	ENGINE_API virtual void PartialNavigationUpdates(TConstArrayView<FTransform> InstanceTransforms) final;
 
 	ENGINE_API TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> GetOrCreateInstanceDataSceneProxy();
@@ -695,6 +691,7 @@ protected:
 
 	void InvalidateCachedBounds();
 
+	UE_DEPRECATED(5.8, "Navigation bounds are now lazily updated and no longer require explicit calls to update them.")
 	ENGINE_API void CalcAndCacheNavigationBounds();
 
 	/** Creates body instances for all instances owned by this component. */
