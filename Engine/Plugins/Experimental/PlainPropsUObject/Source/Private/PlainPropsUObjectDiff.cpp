@@ -1,11 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlainPropsUObjectDiffInternal.h"
+#include "PlainPropsInternalPrivateMemberPtr.h"
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "Containers/StringFwd.h"
+
+// Temp hacks for non-intrusive prototype
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FFieldPath_Private)
+PP_DEFINE_PRIVATE_MEMBER_PTR(FFieldPath, ResolvedOwner,	TWeakObjectPtr<UStruct>);
+PP_DEFINE_PRIVATE_MEMBER_PTR(FFieldPath, Path,			TArray<FName>);
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 namespace PlainProps::UE
 {
@@ -54,6 +61,99 @@ FAnsiStringView ToString(EDiffObjectNodeType Type)
 	return Types[(uint8)Type];
 }
 
+// Slow FName based IsChildOf implementation that does not require any dependencies
+static bool IsChildOf(const UStruct* Struct, FName BaseName)
+{
+	for (const UStruct* It : Struct->GetSuperStructIterator())
+	{
+		if (It->GetFName() == BaseName)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+static bool IgnoreDiff(const void* A, const void* B, const FProperty* Property, FDiffObjectContext& Ctx)
+{
+	const FDiffObjectFilter& Flt = Ctx.Filter;
+	const uint64 CastFlags = Property->GetCastFlags();
+	const FName PropertyName = Property->GetFName();
+	const UStruct* OwnerStruct = Property->GetOwnerStruct();
+
+	auto ReturnDiff = [&Ctx](bool bDiff) FORCENOINLINE
+	{
+		// place breakpoint(s) here
+		if (bDiff)
+		{
+			++Ctx.NumIgnoredDiffs;
+			return true;
+		}
+		return false;
+	};
+
+	// 1. Silence diffs for FProperty types missing a custom PlainPropsUObjectDiff implementation
+
+	if (CastFlags & Flt.IgnoreCastFlags)
+	{
+		return ReturnDiff(true);
+	}
+
+	// 2. Silence diffs for missing owner structs and unique runtime derived properties
+
+	if (Flt.IgnoreStructs.Contains(OwnerStruct->GetFName()))
+	{
+		return ReturnDiff(true);
+	}
+
+	if (Flt.IgnorePropertiesForStructs.Contains(TPair<FName, FName>{ PropertyName, OwnerStruct->GetFName() }))
+	{
+		return ReturnDiff(true);
+	}
+
+	// 3. Silence diffs for unique runtime derived properties for some specific base classes
+
+	if (const FName* BaseName = Flt.IgnorePropertiesForBases.Find(PropertyName))
+	{
+		return ReturnDiff(IsChildOf(OwnerStruct, *BaseName));
+	}
+
+	// 4. Silence diffs for missing structs in struct properties (inside containers)
+	
+	TArray<FName, TInlineAllocator<2>> StructNames;
+	if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
+	{
+		StructNames.Add(StructProp->Struct->GetFName());
+	}
+	else if (const FArrayProperty* ArrayProp = CastField<FArrayProperty>(Property))
+	{
+		if (const FStructProperty* InnerProp = CastField<FStructProperty>(ArrayProp->Inner))
+		{
+			StructNames.Add(InnerProp->Struct->GetFName());
+		}
+	}
+	else if (const FMapProperty* MapProp = CastField<FMapProperty>(Property))
+	{
+		if (const FStructProperty* KeyProp = CastField<FStructProperty>(MapProp->GetKeyProperty()))
+		{
+			StructNames.Add(KeyProp->Struct->GetFName());
+		}
+		if (const FStructProperty* ValueProp = CastField<FStructProperty>(MapProp->GetValueProperty()))
+		{
+			StructNames.Add(ValueProp->Struct->GetFName());
+		}
+	}
+	for (FName StructName : StructNames)
+	{
+		if (Flt.IgnoreStructs.Contains(StructName))
+		{
+			return ReturnDiff(true);
+		}
+	}
+
+	return ReturnDiff(false);
+};
+
 ///////////////////////////////////////////////////////////////////////////////
 
 bool DiffStructs(   const void* A, const void* B, const UStruct*   Struct,   FDiffObjectContext& Ctx);
@@ -69,8 +169,16 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 	const UClass* Class = A ? A->GetClass() : B->GetClass();
 	if (!A || !B)
 	{
-		Ctx.Diffs.Emplace(EDiffObjectNodeType::Object, A, B, Class);
+		// place breakpoint here
+		Ctx.Diffs.Emplace(!A ? EDiffObjectNodeType::NotInA : EDiffObjectNodeType::NotInB, A, B, Class);
 		return true;
+	}
+
+	bool bAlreadyInSet;
+	Ctx.Visited.Add({A, B}, &bAlreadyInSet);
+	if (bAlreadyInSet)
+	{
+		return false;
 	}
 
 	if (Class != B->GetClass())
@@ -80,7 +188,7 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 			B->GetClass()->HasAnyClassFlags(CLASS_Native) ||
 			DiffObjectReferences(Class, B->GetClass(), Ctx))
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::Class, A, B);
+			Ctx.Diffs.Emplace(EDiffObjectNodeType::Class, A, B, Class);
 			return true;
 		}
 	}
@@ -96,6 +204,7 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 		bool bDiff = FStringView(PathA) != FStringView(PathB);
 		if (bDiff)
 		{
+			// place breakpoint here
 			Ctx.Diffs.Emplace(EDiffObjectNodeType::Object, A, B, Class);
 		}
 		return bDiff;
@@ -164,7 +273,7 @@ bool DiffObjects(const UObject* A, const UObject* B, FDiffObjectContext& Ctx)
 			B->GetClass()->HasAnyClassFlags(CLASS_Native) ||
 			DiffObjectReferences(Class, B->GetClass(), Ctx))
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::Class, A, B);
+			Ctx.Diffs.Emplace(EDiffObjectNodeType::Class, A, B, Class);
 			return true;
 		}
 	}
@@ -191,19 +300,25 @@ bool DiffStructProperties(const void* A, const void* B, const FStructProperty* P
 	// see ScriptStruct->CompareScriptStruct(A, B, /*PortFlags*/ 0);
 	if (ScriptStruct->StructFlags & STRUCT_IdenticalNative)
 	{
-		bool bResult;
-		if (ScriptStruct->GetCppStructOps()->Identical(A, B, /*PortFlags*/0, bResult))
+		if (Ctx.Filter.BypassNativeIdenticalStructs.Contains(ScriptStruct->GetFName()))
 		{
-			if (!bResult)
+			; // fall through to default struct diffing doing one property at a time
+		}
+		else
+		{
+			bool bResult;
+			if (ScriptStruct->GetCppStructOps()->Identical(A, B, /*PortFlags*/0, bResult))
 			{
-				// place breakpoint here
-				if (Ctx.IgnoreDiff(A, B, Property))
+				if (!bResult)
 				{
-					return false;
+					if (IgnoreDiff(A, B, Property, Ctx))
+					{
+						return false;
+					}
+					Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
 				}
-				Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+				return !bResult;
 			}
-			return !bResult;
 		}
 	}
 	if (DiffStructs(A, B, ScriptStruct, Ctx))
@@ -233,6 +348,10 @@ bool DiffArrayProperties(const void* A, const void* B, const FArrayProperty* Pro
 
 	if (ArrayA.Num() != ArrayB.Num())
 	{
+		if (IgnoreDiff(A, B, Property, Ctx))
+		{
+			return false;
+		}
 		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
 		return true;
 	}
@@ -257,6 +376,10 @@ bool DiffSetProperties(const void* A, const void* B, const FSetProperty* Propert
 	FScriptSetHelper SetB(Property, B);
 	if (SetA.Num() != SetB.Num())
 	{
+		if (IgnoreDiff(A, B, Property, Ctx))
+		{
+			return false;
+		}
 		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
 		return true;
 	}
@@ -283,6 +406,10 @@ bool DiffMapProperties(const void* A, const void* B, const FMapProperty* Propert
 	FScriptMapHelper MapB(Property, B);
 	if (MapA.Num() != MapB.Num())
 	{
+		if (IgnoreDiff(A, B, Property, Ctx))
+		{
+			return false;
+		}
 		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
 		return true;
 	}
@@ -329,6 +456,31 @@ bool DiffDelegateProperties(const void* A, const void* B, const FDelegatePropert
 	const FScriptDelegate* DelegateB = (const FScriptDelegate*)B;
 	if (DelegateA->GetFunctionName() != DelegateB->GetFunctionName() ||
 		DiffObjectReferences(DelegateA->GetUObject(), DelegateB->GetUObject(), Ctx))
+	{
+		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		return true;
+	}
+	return false;
+}
+
+bool DiffFieldPathProperties(const void* A, const void* B, const FFieldPathProperty* Property, FDiffObjectContext& Ctx)
+{
+	using namespace FFieldPath_Private;
+	const FFieldPath& ValueA = FFieldPathProperty::GetPropertyValue(A);
+	const FFieldPath& ValueB = FFieldPathProperty::GetPropertyValue(B);
+	if (ValueA.*_Path != ValueB.*_Path)
+	{
+		if (IgnoreDiff(A, B, Property, Ctx))
+		{
+			return false;
+		}
+		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		return true;
+	}
+
+	const UObject* OwnerA = (ValueA.*_ResolvedOwner).Get();
+	const UObject* OwnerB = (ValueB.*_ResolvedOwner).Get();
+	if (DiffObjectReferences(OwnerA, OwnerB, Ctx))
 	{
 		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
 		return true;
@@ -389,12 +541,18 @@ bool DiffProperties(const void* A, const void* B, const FProperty* Property, FDi
 			return true;
 		}
 	}
+	else if (HasAnyCastClassFlags<CASTCLASS_FFieldPathProperty>(Flags))
+	{
+		if (DiffFieldPathProperties(A, B, static_cast<const FFieldPathProperty*>(Property), Ctx))
+		{
+			return true;
+		}
+	}
 	else
 	{
 		if (!Property->Identical(A, B, PPF_DeepComparison))
 		{
-			// place breakpoint here
-			if (Ctx.IgnoreDiff(A, B, Property))
+			if (IgnoreDiff(A, B, Property, Ctx))
 			{
 				return false;
 			}
@@ -408,7 +566,6 @@ bool DiffProperties(const void* A, const void* B, const FProperty* Property, FDi
 bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjectContext& Ctx)
 {
 	const static FName ClassDefaultObject{"ClassDefaultObject"};
-	const bool bIsUClass = Struct->IsChildOf<UClass>();
 	for (FProperty* Property = Struct->PropertyLink; Property; Property = Property->PropertyLinkNext)
 	{
 		if (!Property->ShouldDuplicateValue()) //Should the property be compared at all?
@@ -416,7 +573,7 @@ bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjec
 			continue;
 		}
 		// don't compare the CDO property for classes to prevent infinite recursion
-		if (bIsUClass && Property->GetName() == ClassDefaultObject)
+		if (Property->GetFName() == ClassDefaultObject && Struct->IsChildOf<UClass>())
 		{
 			continue;
 		}
@@ -458,6 +615,7 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 			return true;
 		}
 
+		Ctx.Visited.Reset();
 		if (DiffObjects(A, *B, Ctx))
 		{
 			return true;
@@ -470,7 +628,7 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 		const UObject** A = ObjectsA.Find(PairB.Key);
 		if (!A)
 		{
-			Ctx.Diffs.Emplace(EDiffObjectNodeType::NotInA, B, nullptr, B->GetClass());
+			Ctx.Diffs.Emplace(EDiffObjectNodeType::NotInA, nullptr, B, B->GetClass());
 			return true;
 		}
 	}
@@ -481,14 +639,11 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 
 void PrintDiff(FUtf8StringBuilderBase& Out, FDiffObjectContext& Ctx)
 {
+	check(Ctx.Diffs.Num());
 	const FDiffObjectNode& LeafNode = Ctx.Diffs[0];
 	const FDiffObjectNode& RootNode = Ctx.Diffs.Last();
 
-	// Append diff type
-	Out << ToString(LeafNode.Type) << ": ";
-
-	// Build ('ValueA' != 'ValueB') string from the first/innermost node
-	Out << "('";
+	// Build DiffType:('ValueA' != 'ValueB') string from the first/innermost node
 	if (LeafNode.Type == EDiffObjectNodeType::Property)
 	{
 		const FProperty* Property = LeafNode.GetProperty();
@@ -496,12 +651,17 @@ void PrintDiff(FUtf8StringBuilderBase& Out, FDiffObjectContext& Ctx)
 		FString B;
 		Property->ExportTextItem_Direct(A, LeafNode.A, nullptr, (UObject*)Ctx.RootA, PPF_None, nullptr);
 		Property->ExportTextItem_Direct(B, LeafNode.B, nullptr, (UObject*)Ctx.RootB, PPF_None, nullptr);
+		Out << Property->GetClass()->GetFName();
+		Out << ": ('";
 		A.ReplaceInline(TEXT("\r\n"), TEXT(" "));
 		B.ReplaceInline(TEXT("\r\n"), TEXT(" "));
 		Out << A << "' != '" << B;
 	}
 	else
 	{
+		// Append diff type
+		Out << ToString(LeafNode.Type);
+		Out << ": ('";
 		const UObject* A = static_cast<const UObject*>(LeafNode.A);
 		const UObject* B = static_cast<const UObject*>(LeafNode.B);
 		Out << (A ? A->GetFullName() : "<null>");
@@ -528,7 +688,7 @@ void PrintDiff(FUtf8StringBuilderBase& Out, FDiffObjectContext& Ctx)
 	bool bPrintPropertyPath = true;
 	for (const FDiffObjectNode& Diff : ReverseIterate(Ctx.Diffs))
 	{
-		if (Diff.Type != EDiffObjectNodeType::Property)
+		if (Diff.Type != EDiffObjectNodeType::Property && Diff.Type != EDiffObjectNodeType::Class)
 		{
 			// all intermediate diff nodes should be properties
 			check(&Diff == &LeafNode || &Diff == &RootNode);
@@ -538,13 +698,22 @@ void PrintDiff(FUtf8StringBuilderBase& Out, FDiffObjectContext& Ctx)
 		// skip for inner properties coming after a range property, they just repeat the same type info again
 		if (bPrintPropertyPath)
 		{
-			const FProperty* Property = Diff.GetProperty();
-			FString ExtendedTypeText;
-			FString TypeText = Property->GetCPPType(&ExtendedTypeText);
-			Out << '.';
-			Out << Property->GetFName();
-			Out << ':';
-			Out << TypeText << ExtendedTypeText;
+			if (Diff.Type == EDiffObjectNodeType::Property)
+			{
+				const FProperty* Property = Diff.GetProperty();
+				FString ExtendedTypeText;
+				FString TypeText = Property->GetCPPType(&ExtendedTypeText);
+				Out << '.';
+				Out << Property->GetFName();
+				Out << ':';
+				Out << TypeText << ExtendedTypeText;
+			}
+			else
+			{
+				check(Diff.Type == EDiffObjectNodeType::Class);
+				Out << ".Class:";
+				Out << Diff.GetClass()->GetFName();
+			}
 		}
 		// Append range index
 		if (Diff.Idx != ~0ull)

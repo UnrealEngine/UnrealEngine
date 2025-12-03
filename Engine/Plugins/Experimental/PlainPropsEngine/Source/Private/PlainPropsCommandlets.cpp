@@ -7,131 +7,180 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Misc/AsciiSet.h"
 #include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "UObject/PackageReload.h"
 
-UTestPlainPropsCommandlet::UTestPlainPropsCommandlet(const FObjectInitializer& Init)
-: Super(Init)
-{}
-
-// Slow FName based IsChildOf implementation that avoids additional dependencies
-static bool IsChildOf(const UStruct* Struct, FName Base)
-{
-	for (const UStruct* It : Struct->GetSuperStructIterator())
-	{
-		if (It->GetFName() == Base)
-		{
-			return true;
-		}
-	}
-	return false;
-}
+#if WITH_EDITOR
+#include "Engine/AssetManager.h"
+#include "Engine/Blueprint.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "PackageTools.h"
+#endif
 
 // Temporary maintained filter to ignore diffs reported by RoundtripViaLinkerBatch
 // that currently relies on IsIdentical property comparisons of loaded objects.
 // This will be replaced with a more robust and scalable approach that also captures custom bound data.
-static bool IgnoreLinkerDiff(const void* A, const void* B, const FProperty* Property)
+static PlainProps::UE::FLinkerDiffFilter LinkerDiffFilter
 {
-	const static FName GameplayEffectVersion{"GameplayEffectVersion"};
-	const static FName GraphGuid{"GraphGuid"};
-	const static FName LandscapeLayerInfoObject{"LandscapeLayerInfoObject"};
-	const static FName LayerUsageDebugColor{"LayerUsageDebugColor"};
-	const static FName NiagaraParameterDefinitionsBase{"NiagaraParameterDefinitionsBase"};
-	const static FName NodeGuid{"NodeGuid"};
-	const static FName OptimusDeformer{"OptimusDeformer"};
-	const static FName Status{"Status"};
-	const static FName UniqueId{"UniqueId"};
+	.BypassNativeIdenticalStructs
+	{
+		"FontData",							// Native FFontData::operator== with object pointers
+		"GameplayEffectVersion",			// FGameplayEffectVersion::Identical is hardcoded to return false
+		"NiagaraMeshMaterialOverride",		// Native FNiagaraMeshMaterialOverride::operator== with object pointers
+	},
+	.IgnoreStructs
+	{
+		// Runtime struct ignore diff list
+		"NiagaraCompileHash",				// FNiagaraCompileHash has just a single TArray<uint8> DataHash property
 
-
-	const static TSet<FName> MissingStructBindings
+		// Missing struct bindings
+		"InstancedPropertyBag",				// FInstancedPropertyBag in CoreUObject
+		"InstancedStruct",					// FInstancedStruct in CoreUObject
+		"MovieSceneFrameRange",				// FMovieSceneFrameRange in MovieScene,
+											// requires Math bindings for TRange<T> and TRangeBound<T>
+		"ShaderValueTypeHandle",			// FShaderValueTypeHandle in ComputeFramework
+		"Spline",							// FSpline in Engine,
+											// requires GeometryCore binding for TMultiSpline
+		"UniversalObjectLocator",			// FUniversalObjectLocator in Engine,
+											// requires Engine binding for FUniversalObjectLocatorFragment
+	},
+	.IgnorePropertiesForStructs
 	{
-		"InstancedStruct",			// FInstancedStruct in CoreUObject
-		"MovieSceneFrameRange",		// FMovieSceneFrameRange in MovieScene,
-									// requires Math bindings for TRange<T> and TRangeBound<T>
-		"ShaderValueTypeHandle",	// FShaderValueTypeHandle in ComputeFramework
-		"Spline",					// FSpline in Engine,
-									// requires GeometryCore binding for TMultiSpline
-	};
-
-	const uint64 CastFlags = Property->GetCastFlags();
-	const FName PropertyName = Property->GetFName();
-	const UStruct* OwnerStruct = Property->GetOwnerStruct();
-
-	// 1. Silence diffs for known missing custom bindings for custom serialized structs.
-	// These exceptions should be removed one by one as we implement these custom bindings.
-
-	if (CastFlags & CASTCLASS_FTextProperty) // FText is tricky to bind non-intrusively
+		TPair<FName, FName>("BaseId",							"NiagaraGraphScriptUsageInfo"		),
+		TPair<FName, FName>("ChangeId",							"NiagaraNode"						),
+		TPair<FName, FName>("ChangeId",							"NiagaraGraph"						),
+		TPair<FName, FName>("LastBuiltTraversalDataChangeId",	"NiagaraGraph"						),
+		TPair<FName, FName>("LayerUsageDebugColor",				"LandscapeLayerInfoObject"			),
+		TPair<FName, FName>("UniqueId",							"NiagaraParameterDefinitionsBase"	),
+		TPair<FName, FName>("Version",							"NiagaraDataChannelVariable"		),
+	},
+	.IgnorePropertiesForBases
 	{
-		return true;
-	}
-	else if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
-	{
-		// check missing bindings for struct properties
-		FName StructName = StructProp->Struct->GetFName();
-		if (MissingStructBindings.Contains(StructName))
-		{
-			return true;
-		}
-		else if (StructName == GameplayEffectVersion)
-		{
-			// FGameplayEffectVersion::Identical always return false to disable UE delta serialization,
-			// don't report this as a diff when the data is actually identical
-			return FMemory::Memcmp(A, B, StructProp->Struct->GetCppStructOps()->GetSize()) == 0;
-		}
-	}
-	else if (const FMapProperty* MapProp = CastField<FMapProperty>(Property))
-	{
-		// check missing bindings for struct properties inside map properties
-		if (const FStructProperty* KeyProp = CastField<FStructProperty>(MapProp->GetKeyProperty()))
-		{
-			if (MissingStructBindings.Contains(KeyProp->Struct->GetFName()))
-			{
-				return true;
-			}
-		}
-		if (const FStructProperty* ValueProp = CastField<FStructProperty>(MapProp->GetValueProperty()))
-		{
-			if (MissingStructBindings.Contains(ValueProp->Struct->GetFName()))
-			{
-				return true;
-			}
-		}
-	}
-	else if (OwnerStruct->GetFName() == OptimusDeformer)
-	{
-		// Symptom from the missing FText binding.
-		// UOptimusNode::PostLoad() calls UOptimusNode_CustomComputeKernel::PostLoadNodeSpecificData()
-		// which is doing SetDisplayName()/UOptimusNodeGraph::Notify()/Deformer->MarkModified()
-		// that sets status based on a modified FText
-		return PropertyName == Status;
-	}
-
-	// 2. Ignore diffs for runtime mutated properties, e.g. properties were
-	// generation is non-deterministic, session uniqueness is enforced, generation is dependent on path name, etc
-
-	if (PropertyName == GraphGuid)
-	{
-		// UEdGraph::PostInitProperties() calls FGuid::NewGuid();
-		return IsChildOf(OwnerStruct, "EdGraph");
-	}
-	else if (PropertyName == NodeGuid)
-	{
-		// UEdGraphNode::CreateDeterministicGuid() calls FGuid::NewDeterministicGuid(GetPathName());
-		return IsChildOf(OwnerStruct, "EdGraphNode");
-	}
-	else if (PropertyName == LayerUsageDebugColor)
-	{
-		// ULandscapeLayerInfoObject constructor is calls GenerateLayerUsageDebugColor() that depends on GetPathName()
-		return OwnerStruct->GetFName() == LandscapeLayerInfoObject;
-	}
-	else if (OwnerStruct->GetFName() == NiagaraParameterDefinitionsBase)
-	{
-		// UNiagaraParameterDefinitions::PostLoad() is doing FNiagaraEditorModule::EnsureReservedDefinitionUnique() to force a new unique id
-		return PropertyName == UniqueId;
-	}
-
-	return false;
+		{"GraphGuid",	"EdGraph"},
+		{"NodeGuid",	"EdGraphNode"},
+	},
+	.IgnoreCastFlags = CASTCLASS_FMulticastInlineDelegateProperty | CASTCLASS_FMulticastSparseDelegateProperty,
 };
+
+static FName GenerateDroppedPackageName(FName Name, int32 NewNumber = INDEX_NONE)
+{
+	if (NewNumber == INDEX_NONE)
+	{
+		return MakeUniqueObjectName(nullptr, UPackage::StaticClass(), NAME_TrashedPackage);
+	}
+	// Transform /Game/Package_01 which is represented as "/Game/Package" and number 1 into being
+	// represented as "/Game/Package_01" and number 0, so that number 0 can be replace by the new number.
+	// This works for packages named: /Game/Package_01, /Game/Package_02, ..., /Game/Package_10
+	if (Name.GetNumber())
+	{
+		Name = FName(*Name.ToString(), 0);
+	}
+	return FName(Name, NewNumber + 1);
+}
+
+// Code inspired by UPackageTools::ReloadPackages
+static void DropPackages(TArray<UPackage*>&& Packages, int32 NewNumber)
+{
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FlushLoading);
+		FlushAsyncLoading();
+		(*GFlushStreamingFunc)();
+#if WITH_EDITOR
+		UPackageTools::FlushAsyncCompilation(Packages);
+#endif
+	}
+
+	TArray<UObject*> AllObjects;
+	TArray<UObject*> ObjectsInPackage;
+	TArray<FName> NewNames;
+
+	SortPackagesForReload(Packages);
+	NewNames.Reserve(Packages.Num());
+	AllObjects.Reserve(10*Packages.Num());
+	for (UPackage* Package : Packages)
+	{
+		GetObjectsWithPackage(Package, ObjectsInPackage, true, RF_Transient, EInternalObjectFlags::Garbage);
+		AllObjects.Append(ObjectsInPackage);
+		FName NewName = GenerateDroppedPackageName(Package->GetFName(), NewNumber);
+		NewNames.Add(NewName);
+		UE_LOGFMT(LogPlainPropsEngine, Log, " Dropping package {Package} with {Num} objects => {NewName}",
+			Package->GetFName(), ObjectsInPackage.Num(), NewName);
+		ObjectsInPackage.Reset();
+	}
+
+	FCoreDelegates::CleanupUnloadingObjects.Broadcast(AllObjects);
+
+#if WITH_EDITOR
+	for (UObject* Obj : AllObjects)
+	{
+		// Asset manager can hold hard references to this object and prevent GC
+		{
+			const FPrimaryAssetId PrimaryAssetId = UAssetManager::Get().GetPrimaryAssetIdForObject(Obj);
+			if (PrimaryAssetId.IsValid())
+			{
+				UAssetManager::Get().UnloadPrimaryAsset(PrimaryAssetId);
+			}
+		}
+
+		if (UBlueprint* BP = Cast<UBlueprint>(Obj))
+		{
+			BP->ClearEditorReferences();
+
+			// Remove from cached dependent lists.
+			for (const TWeakObjectPtr<UBlueprint> Dependency : BP->CachedDependencies)
+			{
+				if (UBlueprint* ResolvedDependency = Dependency.Get())
+				{
+					ResolvedDependency->CachedDependents.Remove(BP);
+				}
+			}
+
+			BP->CachedDependencies.Reset();
+
+			// Remove from cached dependency lists.
+			for (const TWeakObjectPtr<UBlueprint> Dependent : BP->CachedDependents)
+			{
+				if (UBlueprint* ResolvedDependent = Dependent.Get())
+				{
+					ResolvedDependent->CachedDependencies.Remove(BP);
+				}
+			}
+
+			BP->CachedDependents.Reset();
+		}
+		else if (UBlueprintGeneratedClass* BPGC = Cast<UBlueprintGeneratedClass>(Obj))
+		{
+			FKismetEditorUtilities::OnBlueprintGeneratedClassUnloaded.Broadcast(BPGC);
+		}
+		// else if (UWorld* World = Cast<UWorld>(Obj))
+		// {
+		// 	if (World->bIsWorldInitialized)
+		// 	{
+		// 		World->CleanupWorld();
+		// 	}
+		// }
+	}
+#endif
+
+	for (UObject* Obj : AllObjects)
+	{
+		Obj->SetFlags(RF_NewerVersionExists);
+	}
+
+	for (int32 I = 0; I < Packages.Num(); ++I)
+	{
+		Packages[I]->Rename(*NewNames[I].ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		Packages[I]->SetFlags(RF_NewerVersionExists);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+UTestPlainPropsCommandlet::UTestPlainPropsCommandlet(const FObjectInitializer& Init)
+: Super(Init)
+{}
 
 int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 {
@@ -188,22 +237,23 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 			{
 				FSoftObjectPath AssetPath(AssetString.Left(CommaIndex)); 
 				UObject* Object = AssetPath.TryLoad();
-				check(Object);
+				checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(AssetString.Left(CommaIndex)));
 				Objects.Add(Object);
 				AssetString.RightChopInline(CommaIndex + 1);
 			}
 
 			FSoftObjectPath AssetPath(AssetString);
 			UObject* Object = AssetPath.TryLoad();
-			check(Object);
+			checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(AssetString));
 			Objects.Add(Object);
 		}
 	}
 
 	UE_LOGFMT(LogPlainPropsEngine, Display, "FlushAsyncLoading ...");
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(LoadAssets);
+		TRACE_CPUPROFILER_EVENT_SCOPE(InitialFlushLoading);
 		FlushAsyncLoading();
+		(*GFlushStreamingFunc)();
 	}
 	UE_LOGFMT(LogPlainPropsEngine, Display, "Starting test...");
 
@@ -257,7 +307,7 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	// Roundtrip
 	if (BatchType == EBatchType::Linker)
 	{
-		RoundtripViaLinkerBatch(Objects, Options, IgnoreLinkerDiff);
+		RoundtripViaLinkerBatch(Objects, Options, LinkerDiffFilter, DropPackages);
 	}
 	else
 	{ 

@@ -8,8 +8,10 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/Map.h"
 #include "Containers/StringFwd.h"
 #include "Templates/Function.h"
+#include "UObject/NameTypes.h"
 
 class FProperty;
 class UClass;
@@ -51,17 +53,33 @@ struct FDiffObjectNode
 	}
 };
 
+struct FDiffObjectFilter
+{
+	// Structs for which to bypass the native identical function
+	TSet<FName> BypassNativeIdenticalStructs;
+	// Structs for which to ignore any diffs
+	TSet<FName> IgnoreStructs;
+	// Struct specific properties for which to ignore any diffs
+	TSet<TPair<FName, FName>> IgnorePropertiesForStructs;
+	// Base class properties for which to ignore any diffs (more expensive to check)
+	TMap<FName, FName> IgnorePropertiesForBases;
+	// Cast flags for properties for which to ignore any diffs
+	uint64 IgnoreCastFlags = 0;//CASTCLASS_FMulticastInlineDelegateProperty|CASTCLASS_FMulticastSparseDelegateProperty;
+};
+
 struct FDiffObjectContext
 {
-	using FIgnoreFilter = TFunction<bool(const void* A, const void* B, const FProperty*)>;
-
 	// in
 	const UObject* const RootA = nullptr;
 	const UObject* const RootB = nullptr;
-	FIgnoreFilter IgnoreDiff;
+	const FDiffObjectFilter& Filter;
+
+	// temporary data structures	
+	TSet<TPair<const UObject*, const UObject*>> Visited;
 
 	// out
 	TArray<FDiffObjectNode> Diffs;
+	uint32 NumIgnoredDiffs = 0;
 };
 
 bool DiffObjects(FDiffObjectContext& Ctx);

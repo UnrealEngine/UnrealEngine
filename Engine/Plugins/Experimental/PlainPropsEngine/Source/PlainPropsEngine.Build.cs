@@ -21,5 +21,10 @@ public class PlainPropsEngine : ModuleRules
 				"PlainProps",
 				"PlainPropsUObject"
 		});
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
 	}
 }

@@ -15,7 +15,7 @@ public class PlainPropsUObject : ModuleRules
 				"Core",
 				"CoreUObject",
 				"CorePreciseFP",
-				"JsonUtilities", 	// for FJsonObjectConverter::UStructToJsonObjectString
+				"JsonObjectGraph",	// for UE::JsonObjectGraph::Stringify for debugging
 				"PlainProps"
 		});
 	}
