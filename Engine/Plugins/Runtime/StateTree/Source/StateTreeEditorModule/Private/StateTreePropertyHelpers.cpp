@@ -279,6 +279,12 @@ void ModifyStateInPreAndPostEdit(
 	FPropertyChangedEvent ChangedEvent(PropertyChain.GetActiveNode()->GetValue(), ChangeType);
 	ChangedEvent.SetArrayIndexPerObject(ArrayIndicesPerObject);
 
+	// Set ObjectIteratorIndex to index we used above as FPropertyChangedEvent::GetArrayIndex uses that to read the array indexes.
+	if (ArrayIndex != INDEX_NONE)
+	{
+		ChangedEvent.ObjectIteratorIndex = 0;
+	}
+
 	FPropertyChangedChainEvent ChainEvent(PropertyChain, ChangedEvent);
 	State->PostEditChangeChainProperty(ChainEvent);
 }
