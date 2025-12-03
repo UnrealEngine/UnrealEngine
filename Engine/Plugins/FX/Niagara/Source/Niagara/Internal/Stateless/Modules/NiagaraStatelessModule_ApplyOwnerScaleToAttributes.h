@@ -8,7 +8,7 @@
 #include "NiagaraStatelessModule_ApplyOwnerScaleToAttributes.generated.h"
 
 // Allows you to control how Engine.Owner.Scale is applied to attributes
-UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Apply Owner Scale To Attributes"))
+UCLASS(MinimalAPI, EditInlineNew, meta = (DisplayName = "Apply Owner Scale To Attributes", ShowTopLevelCategories))
 class UNiagaraStatelessModule_ApplyOwnerScaleToAttributes : public UNiagaraStatelessModule
 {
 	GENERATED_BODY()

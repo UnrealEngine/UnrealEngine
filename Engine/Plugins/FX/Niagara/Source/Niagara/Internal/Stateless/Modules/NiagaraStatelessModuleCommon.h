@@ -15,71 +15,71 @@ struct FNiagaraStatelessSystemScaleBuildData
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Enable bits
-	UPROPERTY(EditAnywhere, Category = "Parameters|Camera", meta = (DisplayPriority = 600))
+	UPROPERTY(EditAnywhere, Category = "Camera", meta = (DisplayPriority = 600))
 	uint32 bScaleCameraOffset : 1 = false;
 
 	// Not including drag scale right now as we have separate solver passes which is harder to handle
-	//UPROPERTY(EditAnywhere, Category = "Parameters|Drag", meta = (DisplayPriority = 500))
+	//UPROPERTY(EditAnywhere, Category = "Drag", meta = (DisplayPriority = 500))
 	//uint32 bScaleDrag : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Forces", meta = (DisplayPriority = 200))
+	UPROPERTY(EditAnywhere, Category = "Forces", meta = (DisplayPriority = 200))
 	uint32 bScaleForces : 1 = false;
 
 	// Mesh scale in a no-op for local space with standard emitters
 	//UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayPriority = 400))
 	//uint32 bScaleInitialMeshSize : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Ribbon", meta = (DisplayPriority = 700))
+	UPROPERTY(EditAnywhere, Category = "Ribbon", meta = (DisplayPriority = 700))
 	uint32 bScaleInitialRibbonWidth : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Sprite", meta = (DisplayPriority = 300))
+	UPROPERTY(EditAnywhere, Category = "Sprite", meta = (DisplayPriority = 300))
 	uint32 bScaleInitialSpriteSize : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Velocity", meta = (DisplayPriority = 100))
+	UPROPERTY(EditAnywhere, Category = "Velocity", meta = (DisplayPriority = 100))
 	uint32 bScaleInitialVelocity : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Decal", meta = (DisplayPriority = 800))
+	UPROPERTY(EditAnywhere, Category = "Decal", meta = (DisplayPriority = 800))
 	uint32 bScaleInitialDecalSize : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Lights", meta = (DisplayPriority = 900))
+	UPROPERTY(EditAnywhere, Category = "Lights", meta = (DisplayPriority = 900))
 	uint32 bScaleInitialLightRadius : 1 = false;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Bitfields
-	UPROPERTY(EditAnywhere, Category = "Parameters|Sprite", meta = (DisplayPriority = 302, EditCondition = "bScaleInitialSpriteSize", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Sprite", meta = (DisplayPriority = 302, EditCondition = "bScaleInitialSpriteSize", EditConditionHides))
 	uint32 bScaleInitialSpriteSizeBySingleAxis : 1 = false;
 
 	//UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayPriority = 403, EditCondition = "bScaleInitialMeshSize", EditConditionHides))
 	//uint32 bScaleInitialMeshSizeAbsoluteScale : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Ribbon", meta = (DisplayPriority = 702, EditCondition = "bScaleInitialRibbonWidth", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Ribbon", meta = (DisplayPriority = 702, EditCondition = "bScaleInitialRibbonWidth", EditConditionHides))
 	uint32 bScaleInitialRibbonWidthBySingleAxis : 1 = false;
 
-	//UPROPERTY(EditAnywhere, Category = "Parameters|Drag", meta = (DisplayPriority = 502))
+	//UPROPERTY(EditAnywhere, Category = "Drag", meta = (DisplayPriority = 502))
 	//uint32 bInverseDragScaling : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Lights", meta = (DisplayPriority = 902, EditCondition = "bScaleInitialLightRadius", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Lights", meta = (DisplayPriority = 902, EditCondition = "bScaleInitialLightRadius", EditConditionHides))
 	uint32 bScaleInitialLightRadiusBySingleAxis : 1 = false;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Velocity
-	UPROPERTY(EditAnywhere, Category = "Parameters|Velocity", meta = (DisplayPriority = 101, EditCondition = "bScaleInitialVelocity", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Velocity", meta = (DisplayPriority = 101, EditCondition = "bScaleInitialVelocity", EditConditionHides))
 	FVector3f ScaleInitialVelocityScaleAmount = FVector3f::OneVector;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Forces
-	UPROPERTY(EditAnywhere, Category = "Parameters|Forces", meta = (DisplayPriority = 201, EditCondition = "bScaleForces", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Forces", meta = (DisplayPriority = 201, EditCondition = "bScaleForces", EditConditionHides))
 	FVector3f ScaleForcesScaleAmount = FVector3f::OneVector;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Forces", meta = (DisplayPriority = 202, EditCondition = "bScaleForces", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Forces", meta = (DisplayPriority = 202, EditCondition = "bScaleForces", EditConditionHides))
 	uint32 bScaleForcesInverseScaling : 1 = false;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Sprites
-	UPROPERTY(EditAnywhere, Category = "Parameters|Sprite", meta = (DisplayPriority = 301, EditCondition = "bScaleInitialSpriteSize", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Sprite", meta = (DisplayPriority = 301, EditCondition = "bScaleInitialSpriteSize", EditConditionHides))
 	float ScaleInitialSpriteSizeScaleAmount = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Parameters|Sprite", meta = (DisplayPriority = 303, EditCondition = "bScaleInitialSpriteSize && bScaleInitialSpriteSizeBySingleAxis", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Sprite", meta = (DisplayPriority = 303, EditCondition = "bScaleInitialSpriteSize && bScaleInitialSpriteSizeBySingleAxis", EditConditionHides))
 	ENiagaraOrientationAxis ScaleInitialSpriteSizeAxis = ENiagaraOrientationAxis::XAxis;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -92,31 +92,31 @@ struct FNiagaraStatelessSystemScaleBuildData
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Drag
-	//UPROPERTY(EditAnywhere, Category = "Parameters|Drag", meta = (DisplayPriority = 501, EditCondition = "bScaleDrag", EditConditionHides))
+	//UPROPERTY(EditAnywhere, Category = "Drag", meta = (DisplayPriority = 501, EditCondition = "bScaleDrag", EditConditionHides))
 	//float ScaleDragScaleAmount = 1.0f;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Camera
-	UPROPERTY(EditAnywhere, Category = "Parameters|Camera", meta = (DisplayPriority = 601, EditCondition = "bScaleCameraOffset", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Camera", meta = (DisplayPriority = 601, EditCondition = "bScaleCameraOffset", EditConditionHides))
 	float ScaleCameraOffsetAmount = 1.0f;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Ribbons
-	UPROPERTY(EditAnywhere, Category = "Parameters|Ribbon", meta = (DisplayPriority = 701, EditCondition = "bScaleInitialRibbonWidth", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Ribbon", meta = (DisplayPriority = 701, EditCondition = "bScaleInitialRibbonWidth", EditConditionHides))
 	float ScaleInitialRibbonWidthScaleAmount = 1.0f;
-	UPROPERTY(EditAnywhere, Category = "Parameters|Ribbon", meta = (DisplayPriority = 703, EditCondition = "bScaleInitialRibbonWidth && bScaleInitialRibbonWidthBySingleAxis", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Ribbon", meta = (DisplayPriority = 703, EditCondition = "bScaleInitialRibbonWidth && bScaleInitialRibbonWidthBySingleAxis", EditConditionHides))
 	ENiagaraOrientationAxis ScaleInitialRibbonWidthScalingAxis = ENiagaraOrientationAxis::XAxis;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Decals
-	UPROPERTY(EditAnywhere, Category = "Parameters|Decal", meta = (DisplayPriority = 801, EditCondition = "bScaleInitialDecalSize", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Decal", meta = (DisplayPriority = 801, EditCondition = "bScaleInitialDecalSize", EditConditionHides))
 	FVector3f ScaleInitialDecalSizeScaleAmount = FVector3f::OneVector;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Lights
-	UPROPERTY(EditAnywhere, Category = "Parameters|Lights", meta = (DisplayPriority = 901, EditCondition = "bScaleInitialLightRadius", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Lights", meta = (DisplayPriority = 901, EditCondition = "bScaleInitialLightRadius", EditConditionHides))
 	float ScaleInitialLightRadiusScaleAmount = 1.0f;
-	UPROPERTY(EditAnywhere, Category = "Parameters|Lights", meta = (DisplayPriority = 903, EditCondition = "bScaleInitialLightRadius && bScaleInitialLightRadiusBySingleAxis", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Lights", meta = (DisplayPriority = 903, EditCondition = "bScaleInitialLightRadius && bScaleInitialLightRadiusBySingleAxis", EditConditionHides))
 	ENiagaraOrientationAxis ScaleInitialLightRadiusScalingAxis = ENiagaraOrientationAxis::XAxis;
 };
 

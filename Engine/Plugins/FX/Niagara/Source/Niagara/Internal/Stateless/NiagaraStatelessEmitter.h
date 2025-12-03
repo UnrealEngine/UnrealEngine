@@ -28,7 +28,7 @@ using FNiagaraStatelessEmitterDataPtr = TSharedPtr<const FNiagaraStatelessEmitte
 * Editor data for stateless emitters
 * Generates runtime data to be consumed by the game
 */
-UCLASS(MinimalAPI, EditInlineNew)
+UCLASS(MinimalAPI, EditInlineNew, meta = (ShowTopLevelCategories))
 class UNiagaraStatelessEmitter : public UNiagaraEmitterBase
 {
 	GENERATED_BODY()
@@ -174,10 +174,10 @@ protected:
 	TObjectPtr<UClass> EmitterTemplateClass_DEPRECATED;
 #endif
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Properties")
+	UPROPERTY(EditAnywhere, Category = "Emitter")
 	TObjectPtr<UNiagaraStatelessEmitterTemplate> EmitterTemplate;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Properties")
+	UPROPERTY(EditAnywhere, Category = "Emitter")
 	uint32 bDeterministic : 1 = false;
 
 #if WITH_EDITORONLY_DATA
@@ -185,24 +185,24 @@ protected:
 	When enabled the emitter will output all available attributes.
 	You should not need to modify this with the exception of debugging / testing and as it will impact cooked performance and memory
 	*/
-	UPROPERTY(EditAnywhere, Category = "Emitter Properties", AdvancedDisplay)
+	UPROPERTY(EditAnywhere, Category = "Emitter", AdvancedDisplay)
 	uint32 bForceOutputAllAttributes : 1 = false;
 
 	/**
 	When enabled the emitter will always include UniqueID in the output attributes.
 	You should not need to modify this with the exception of debugging / testing and as it will impact cooked performance and memory
 	*/
-	UPROPERTY(EditAnywhere, Category = "Emitter Properties", AdvancedDisplay, meta = (EditCondition = "!bForceOutputAllAttributes"))
+	UPROPERTY(EditAnywhere, Category = "Emitter", AdvancedDisplay, meta = (EditCondition = "!bForceOutputAllAttributes"))
 	uint32 bForceOutputUniqueID : 1 = false;
 #endif
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Properties", AdvancedDisplay, meta = (Bitmask, BitMaskEnum = "/Script/Niagara.ENiagaraStatelessFeatureMask"))
+	UPROPERTY(EditAnywhere, Category = "Emitter", AdvancedDisplay, meta = (Bitmask, BitMaskEnum = "/Script/Niagara.ENiagaraStatelessFeatureMask"))
 	uint32 AllowedFeatureMask = uint32(ENiagaraStatelessFeatureMask::All);
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Properties")
+	UPROPERTY(EditAnywhere, Category = "Emitter")
 	int32 RandomSeed = 0;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Properties")
+	UPROPERTY(EditAnywhere, Category = "Emitter")
 	FBox FixedBounds = FBox(FVector(-100), FVector(100));
 
 	UPROPERTY(EditAnywhere, Category = "Emitter State")

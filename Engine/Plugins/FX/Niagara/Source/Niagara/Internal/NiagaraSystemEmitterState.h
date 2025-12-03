@@ -104,67 +104,67 @@ struct FNiagaraEmitterStateData
 	//UPROPERTY(EditAnywhere, Category="Emitter State")
 	//ENiagaraStatelessEmitterState_SelfSystem LifeCycleMode = ENiagaraStatelessEmitterState_SelfSystem::Self;
 
-	UPROPERTY(EditAnywhere, Category="Emitter State", meta=(SegmentedDisplay))
+	UPROPERTY(EditAnywhere, Category="Life Cycle", meta=(SegmentedDisplay))
 	ENiagaraEmitterInactiveResponse InactiveResponse = ENiagaraEmitterInactiveResponse::Complete;
 
-	UPROPERTY(EditAnywhere, Category="Emitter State", meta=(SegmentedDisplay))
+	UPROPERTY(EditAnywhere, Category="Life Cycle", meta=(SegmentedDisplay))
 	ENiagaraLoopBehavior LoopBehavior = ENiagaraLoopBehavior::Infinite;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter State", meta = (ClampMin = "1", EditCondition = "LoopBehavior == ENiagaraLoopBehavior::Multiple", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Life Cycle", meta = (ClampMin = "1", EditCondition = "LoopBehavior == ENiagaraLoopBehavior::Multiple", EditConditionHides))
 	int32 LoopCount = 1;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter State", meta = (EditCondition = "LoopBehavior == ENiagaraLoopBehavior::Once", EditConditionHides, SegmentedDisplay))
+	UPROPERTY(EditAnywhere, Category = "Life Cycle", meta = (EditCondition = "LoopBehavior == ENiagaraLoopBehavior::Once", EditConditionHides, SegmentedDisplay))
 	ENiagaraLoopDurationMode LoopDurationMode = ENiagaraLoopDurationMode::Fixed;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter State", meta = (EditCondition = "LoopBehavior != ENiagaraLoopBehavior::Once || (LoopBehavior == ENiagaraLoopBehavior::Once && LoopDurationMode == ENiagaraLoopDurationMode::Fixed)", EditConditionHides, ClampMin = "0.0", Units="s"))
+	UPROPERTY(EditAnywhere, Category = "Life Cycle", meta = (EditCondition = "LoopBehavior != ENiagaraLoopBehavior::Once || (LoopBehavior == ENiagaraLoopBehavior::Once && LoopDurationMode == ENiagaraLoopDurationMode::Fixed)", EditConditionHides, ClampMin = "0.0", Units="s"))
 	FNiagaraDistributionRangeFloat LoopDuration = FNiagaraDistributionRangeFloat(1.0f);
 
-	UPROPERTY(EditAnywhere, Category = "Emitter State", meta = (ClampMin = "0.0", Units="s", EditCondition="bLoopDelayEnabled"))
+	UPROPERTY(EditAnywhere, Category = "Life Cycle", meta = (ClampMin = "0.0", Units="s", EditCondition="bLoopDelayEnabled"))
 	FNiagaraDistributionRangeFloat LoopDelay = FNiagaraDistributionRangeFloat(0.0f);
 
-	UPROPERTY(EditAnywhere, Category = "Emitter State", meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Life Cycle", meta = (InlineEditConditionToggle))
 	uint32 bLoopDelayEnabled : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter State", meta = (EditCondition = "LoopBehavior != ENiagaraLoopBehavior::Once", EditConditionHides, DisplayAfter = "LoopDuration"))
+	UPROPERTY(EditAnywhere, Category = "Life Cycle", meta = (EditCondition = "LoopBehavior != ENiagaraLoopBehavior::Once", EditConditionHides, DisplayAfter = "LoopDuration"))
 	uint32 bRecalculateDurationEachLoop : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter State", meta = (EditCondition = "LoopBehavior != ENiagaraLoopBehavior::Once && bLoopDelayEnabled", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Life Cycle", meta = (EditCondition = "LoopBehavior != ENiagaraLoopBehavior::Once && bLoopDelayEnabled", EditConditionHides))
 	uint32 bDelayFirstLoopOnly : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter State", meta = (EditCondition = "LoopBehavior != ENiagaraLoopBehavior::Once && bLoopDelayEnabled && !bDelayFirstLoopOnly", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Life Cycle", meta = (EditCondition = "LoopBehavior != ENiagaraLoopBehavior::Once && bLoopDelayEnabled && !bDelayFirstLoopOnly", EditConditionHides))
 	uint32 bRecalculateDelayEachLoop : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability")
+	UPROPERTY(EditAnywhere, Category = "Scalability")
 	uint32 bEnableDistanceCulling : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability", meta = (DisplayAfter = "MaxDistanceReaction"))
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (DisplayAfter = "MaxDistanceReaction"))
 	uint32 bEnableVisibilityCulling : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability", meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (InlineEditConditionToggle))
 	uint32 bMinDistanceEnabled : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability", meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (InlineEditConditionToggle))
 	uint32 bMaxDistanceEnabled : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability", meta = (DisplayAfter = "VisibilityCullDelay"))
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (DisplayAfter = "VisibilityCullDelay"))
 	uint32 bResetAgeOnAwaken : 1 = false;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability", meta = (DisplayAfter = "bEnableDistanceCulling", EditCondition = "bMinDistanceEnabled"))
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (DisplayAfter = "bEnableDistanceCulling", EditCondition = "bMinDistanceEnabled"))
 	float MinDistance = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability", meta = (DisplayAfter = "MinDistance"))
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (DisplayAfter = "MinDistance"))
 	ENiagaraExecutionStateManagement MinDistanceReaction = ENiagaraExecutionStateManagement::Awaken;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability", meta = (DisplayAfter = "bEnableDistanceCulling", EditCondition = "bMaxDistanceEnabled"))
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (DisplayAfter = "bEnableDistanceCulling", EditCondition = "bMaxDistanceEnabled"))
 	float MaxDistance = 5000.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability", meta = (DisplayAfter = "MaxDistance"))
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (DisplayAfter = "MaxDistance"))
 	ENiagaraExecutionStateManagement MaxDistanceReaction = ENiagaraExecutionStateManagement::SleepAndLetParticlesFinish;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability", meta = (EditCondition = "bEnableVisibilityCulling", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (EditCondition = "bEnableVisibilityCulling", EditConditionHides))
 	ENiagaraExecutionStateManagement VisibilityCullReaction = ENiagaraExecutionStateManagement::SleepAndLetParticlesFinish;
 
-	UPROPERTY(EditAnywhere, Category = "Emitter Scalability", meta = (EditCondition = "bEnableVisibilityCulling", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Scalability", meta = (EditCondition = "bEnableVisibilityCulling", EditConditionHides))
 	float VisibilityCullDelay = 1.0f;
 
 #if WITH_EDITORONLY_DATA
