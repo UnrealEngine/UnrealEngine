@@ -210,7 +210,13 @@ public:
 	// Mark object as no longer scopable, object will be removed from scope for all connections
 	void RemoveFromScope(FInternalNetRefIndex InternalIndex);
 
-	TArrayView<const FInternalNetRefIndex> GetObjectsPendingDestroy() const { return MakeArrayView(PendingDestroyInternalIndices); }
+	struct FPendingDestroyInfo
+	{
+		FInternalNetRefIndex InternalIndex;
+		FNetRefHandle RefHandle;
+	};
+
+	TConstArrayView<FPendingDestroyInfo> GetObjectsPendingDestroy() const { return MakeArrayView(PendingDestroyInfos); }
 	void DestroyObjectsPendingDestroy();
 
 	const FReplicatedObjectData& GetReplicatedObjectDataNoCheck(FInternalNetRefIndex InternalIndex) const { return ReplicatedObjectData[InternalIndex]; }
@@ -555,8 +561,8 @@ private:
 	// Map DestructionInfoIndex -> Orignal
 	TMap<uint32, uint32> DestroyedStartupObject;
 
-	// Array used in order to track objects pending destroy
-	TArray<FInternalNetRefIndex> PendingDestroyInternalIndices;
+	// Array used in order to track objects pending destroy/stopreplication
+	TArray<FPendingDestroyInfo> PendingDestroyInfos;
 
 	// Just an array containing data about our replicated objects
 	TNetChunkedArray<FReplicatedObjectData> ReplicatedObjectData;

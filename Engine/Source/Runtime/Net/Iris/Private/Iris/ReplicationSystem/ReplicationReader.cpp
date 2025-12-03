@@ -2325,9 +2325,10 @@ void FReplicationReader::UpdateUnresolvableReferenceTracking()
 	TArray<uint32, TInlineAllocator<AssumedMaxDependentCount>> Dependents;
 
 	// Naively go through every object pending destroy, see if it's dynamic and update dependent's unresolved tracking
-	TArrayView<const FInternalNetRefIndex> ObjectsPendingDestroy = NetRefHandleManager->GetObjectsPendingDestroy();
-	for (const FInternalNetRefIndex InternalIndex : ObjectsPendingDestroy)
+	for (const FNetRefHandleManager::FPendingDestroyInfo& PendingDestroyInfo : NetRefHandleManager->GetObjectsPendingDestroy())
 	{
+		FInternalNetRefIndex InternalIndex = PendingDestroyInfo.InternalIndex;
+
 		const FNetRefHandleManager::FReplicatedObjectData& ObjectData = NetRefHandleManager->GetReplicatedObjectDataNoCheck(InternalIndex);
 		const FNetRefHandle DestroyedHandle = ObjectData.RefHandle;
 		if (!DestroyedHandle.IsDynamic())
