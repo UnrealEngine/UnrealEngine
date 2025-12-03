@@ -130,6 +130,8 @@ namespace uba
 		return false;
 	}
 
+	bool UsingNativeSockets();
+
 	ReaderWriterLock* g_exitLock = new ReaderWriterLock();
 	LoggerWithWriter* g_logger;
 	SessionClient* g_sessionClient;
@@ -836,6 +838,10 @@ namespace uba
 			extraInfo.Append(TCV(", MsQuic"));
 		if (hasCrypto)
 			extraInfo.Append(TCV(", Encrypted"));
+		#if PLATFORM_WINDOWS
+		if (IsRunningWine() && UsingNativeSockets())
+			extraInfo.Append(TCV(", NativeSock"));
+		#endif
 
 		if (!description.empty())
 			extraInfo.Append(TCV(", ")).Append(description);

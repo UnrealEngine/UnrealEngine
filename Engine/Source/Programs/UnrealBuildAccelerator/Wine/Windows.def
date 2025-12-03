@@ -4,3 +4,27 @@ EXPORTS
 	GetCongestionAlgorithm
 	SetCongestionAlgorithm
 	GetTcpAutoTuning
+	SocketCreate
+	SocketConnect
+	SocketClose
+	SocketSetBlocking
+	SocketReuseAddr
+	SocketBind
+	SocketListen
+	SocketSetKeepAlive
+	SocketPoll
+	SocketAccept
+	SocketSetNoDelay
+	SocketSetLinger
+	SocketSetTimeout
+	SocketSetRecvBuf
+	SocketSetSendBuf
+	SocketSetPriority
+	SocketRecv
+	SocketSend
+	SocketCheckConnect
+	SocketShouldPoll
+	SocketShutdown
+	SocketGetCongestionAlgorithm
+	SocketGetRecvBuf
+	SocketGetSendBuf

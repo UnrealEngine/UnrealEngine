@@ -111,12 +111,8 @@ namespace uba
 		bool Connect(Logger& logger, const char* host);
 
 		char m_host[256];
-		#if PLATFORM_WINDOWS
 		u64 m_socket;
 		bool m_wsaInitDone = false;
-		#else
-		int m_socket;
-		#endif
 		u32 m_connectTimeOutMs = 0;
 	};
 }
