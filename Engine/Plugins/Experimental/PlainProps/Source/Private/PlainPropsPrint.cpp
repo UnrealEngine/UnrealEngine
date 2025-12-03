@@ -1496,7 +1496,7 @@ void PrintDiff(FUtf8Builder& Out, const FIds& Ids, const FDiffPath& Diff)
 {
 	check(Diff.Num());
 
-	for (FDiffNode Node : ReverseIterate(Diff))
+	for (FDiffNode Node : Diff)
 	{
 		Ids.AppendString(Out, Node.Name);
 		Out << '.';
@@ -1504,7 +1504,7 @@ void PrintDiff(FUtf8Builder& Out, const FIds& Ids, const FDiffPath& Diff)
 	Out.RemoveSuffix(1);
 	Out << ' ';
 	Out << '(';
-	for (FDiffNode Node : ReverseIterate(Diff))
+	for (FDiffNode Node : Diff)
 	{
 		if (Node.Type.IsStruct())
 		{
@@ -1526,6 +1526,16 @@ void PrintDiff(FUtf8Builder& Out, const FIds& Ids, const FDiffPath& Diff)
 	}
 	Out.RemoveSuffix(1);
 	Out << ')';
+}
+
+void PrintDiffs(FUtf8Builder& Out, const FIds& Ids, TConstArrayView<FDiffPath> Diffs)
+{
+	check(Diffs.Num());
+
+	for (const FDiffPath& Diff : Diffs)
+	{
+		PrintDiff(Out, Ids, Diff);
+	}
 }
 
 void PrintDiff(FUtf8Builder& Out, const FBatchIds& Ids, const FReadDiffPath& Diff)

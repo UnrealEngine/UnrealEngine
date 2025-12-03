@@ -130,6 +130,7 @@ bool DiffItemSlice(const uint8* A, const uint8* B, uint64 Num, uint32 Stride, Co
 	{
 		if (DiffItem(A, B, Ctx, Member))
 		{
+			// Only gather first item even in EDiffGather::All to avoid a bloated diff.
 			return true;
 		}
 	}

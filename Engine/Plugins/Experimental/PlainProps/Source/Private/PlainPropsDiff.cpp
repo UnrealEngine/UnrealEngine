@@ -11,6 +11,21 @@
 namespace PlainProps
 {
 
+int32 FDiffContext::AddDiff(FDiffNode&& Node)
+{
+	int32 Index = Diffs.Add(Node);
+
+	LastSibling = Index;
+
+	return Index;
+}
+
+void FDiffContext::Reset()
+{
+	Diffs.Reset();
+	LastSibling = INDEX_NONE;
+}
+
 inline bool DiffMember(FLeafMemberBinding Member, const void* OwnerA, const void* OwnerB, const FBindContext&, FOptionalMemberId)
 {
 	return !!DiffLeaf(At(OwnerA, Member.Offset), At(OwnerB, Member.Offset), Member.Leaf);
@@ -22,11 +37,35 @@ inline bool DiffMember(FLeafMemberBinding Member, const void* OwnerA, const void
 	if (DiffLeaf(A, B, Member.Leaf))
 	{
 		// place breakpoint here
-		Ctx.Out.Add({Member.Leaf.Pack(), Name, {Member.Enum}, A, B});
+		Ctx.AddDiff({Member.Leaf.Pack(), Name, {Member.Enum}, A, B, Ctx.LastSibling});
 		return true;
 	}
 	return false;
 }
+
+template<typename ContextType>
+struct TLastSiblingScope
+{
+	TLastSiblingScope(ContextType& InCtx) : Ctx(InCtx)
+	{
+		if constexpr (std::is_same_v<ContextType, FDiffContext>)
+		{
+			OldLastSibling = InCtx.LastSibling;
+			InCtx.LastSibling = INDEX_NONE;
+		}
+	}
+
+	~TLastSiblingScope()
+	{
+		if constexpr (std::is_same_v<ContextType, FDiffContext>)
+		{
+			Ctx.LastSibling = OldLastSibling;
+		}
+	}
+
+	ContextType& Ctx;
+	int32 OldLastSibling;
+};
 
 template<typename ContextType>
 bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const void* OwnerB, ContextType& Ctx, FOptionalMemberId Name)
@@ -65,7 +104,7 @@ bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const void* Owne
 		if (bDiff)
 		{
 			// place breakpoint here
-			Ctx.Out.Add({FMemberBindType(Binding.GetSizeType()), Name, {.Range = Binding}, A, B});
+			Ctx.AddDiff({FMemberBindType(Binding.GetSizeType()), Name, {.Range = Binding}, A, B, Ctx.LastSibling});
 		}
 	}
 	return bDiff;
@@ -96,7 +135,7 @@ static bool DiffMember(FStructMemberBinding Member, const void* OwnerA, const vo
 	if (DiffStruct(Member.Id, A, B, Ctx))
 	{
 		// place breakpoint here
-		Ctx.Out.Add({FMemberBindType(Member.Type), Name, {.Struct = Member.Id}, A, B});
+		Ctx.AddDiff({FMemberBindType(Member.Type), Name, {.Struct = Member.Id}, A, B, Ctx.LastSibling});
 		return true;
 	}
 	return false;
@@ -120,25 +159,31 @@ bool DiffMembers(FBindId Id, const void* A, const void* B, ContextType& Ctx)
 	const FStructDeclaration* Declaration;
 	const FSchemaBinding& Schema = Ctx.Schemas.GetStruct(Id, /* out */ Declaration);
 
+	bool bDiff = false;
+
 	FMemberVisitor It(Schema);
 	if (Schema.HasSuper())
 	{
 		if (DiffMembers(It.GrabSuper(), A, B, Ctx))
 		{
-			return true;
+			bDiff = true;
+			if (StopOnFirstDiff(Ctx)) { return true; }
 		}
 	}
+
+	TLastSiblingScope ScopeLastSibling(Ctx);
 
 	for (FMemberId Name : Declaration->GetMemberOrder())
 	{
 		if (DiffMember(/* in-out */It, A, B, Ctx, Name))
 		{
-			return true;
+			bDiff = true;
+			if (StopOnFirstDiff(Ctx)) { return true; }
 		}
 	}
 
 	check(!It.HasMore());
-	return false;
+	return bDiff;
 }
 
 template<typename ContextType>
@@ -564,6 +609,39 @@ static bool DiffMembers(FStructView A, FStructView B, FReadDiffPath& Out)
 bool DiffStruct(FStructView A, FStructView B, FReadDiffPath& Out)
 {
 	return DiffMembers(A, B, Out);
+}
+
+bool operator==(const FDiffPath& A, const FDiffPath& B)
+{
+	if (A.Num() != B.Num())
+	{
+		return false;
+	}
+	else
+	{
+		for (int32 N = 0; N < A.Num(); ++N)
+		{
+			if (A[N].Name != B[N].Name)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+uint32 GetTypeHash(const FDiffPath& Path)
+{
+	uint32 Hash = 0;
+
+	for (const FDiffNode& Node : Path)
+	{
+		uint32 NameHash = GetTypeHash(Node.Name);
+		Hash = HashCombineFast(Hash, NameHash);
+	}
+
+	return Hash;
 }
 
 } // namespace PlainProps

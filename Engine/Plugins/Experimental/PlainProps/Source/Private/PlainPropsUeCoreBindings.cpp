@@ -90,26 +90,26 @@ void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const F
 	}
 }
 
-inline FDiffNode MakeStructDiff(const void* A, const void* B, FMemberId Name, FBindId Id)
+inline FDiffNode MakeStructDiff(const void* A, const void* B, FMemberId Name, FBindId Id, FDiffContext& Ctx)
 {
-	return { DefaultStructBindType, Name, {.Struct = Id}, A, B };
+	return { DefaultStructBindType, Name, {.Struct = Id}, A, B, Ctx.LastSibling };
 }
 
 bool FTransformBinding::Diff(const FTransform& A, const FTransform& B, FDiffContext& Ctx) const
 {
 	if (!A.TranslationEquals(B, 0.0))
 	{
-		Ctx.Out.Emplace(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Translate], VectorId));
+		Ctx.AddDiff(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Translate], VectorId, Ctx));
 		return true;
 	}
-	else if (!A.RotationEquals(B, 0.0))
+	if (!A.RotationEquals(B, 0.0))
 	{
-		Ctx.Out.Emplace(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Rotate], QuatId));
+		Ctx.AddDiff(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Rotate], QuatId, Ctx));
 		return true;
 	}
-	else if (!A.Scale3DEquals(B, 0.0))
+	if (!A.Scale3DEquals(B, 0.0))
 	{
-		Ctx.Out.Emplace(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Scale], VectorId));
+		Ctx.AddDiff(MakeStructDiff(&A, &B, MemberIds[(uint8)EMember::Scale], VectorId, Ctx));
 		return true;
 	}
 

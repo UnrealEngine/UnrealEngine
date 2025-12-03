@@ -21,7 +21,7 @@ inline bool Track(bool bDiff, FDiffContext& Ctx, FMemberBindType Type, FMemberId
 {
 	if (bDiff)
 	{
-		Ctx.Out.Emplace(Type, ToOptional(Name), Meta, A, B);
+		Ctx.AddDiff({Type, ToOptional(Name), Meta, A, B, Ctx.LastSibling});
 	}
 	
 	return bDiff;

@@ -1614,6 +1614,43 @@ static bool IsNativeCDO(UObject* Object)
 	return Object->HasAllFlags(RF_ClassDefaultObject) && Object->GetClass()->HasAllClassFlags(CLASS_Native);
 }
 
+using FDiffSet = TSet<FDiffPath>;
+
+FDiffSet Flatten(const FDiffTree& DiffTree)
+{
+	FDiffSet DiffSet;
+
+	FDiffPath CurrentPath;
+	CurrentPath.Reserve(DiffTree.Num());
+
+	for (int32 N = DiffTree.Num() - 1; N >= 0; --N)
+	{
+		FDiffNode Node = DiffTree[N];
+
+		int32 PrecedingSibling = Node.PrecedingSibling;
+
+		// The preceding sibling index has no meaning when we convert into a path.
+		Node.PrecedingSibling = INDEX_NONE;
+		CurrentPath.Add(Node);
+
+		bool bHasPrecedingSibling = (PrecedingSibling != INDEX_NONE);
+
+		// Terminate the path if we have finished a 'run'.
+		if ((N == 0) || bHasPrecedingSibling)
+		{
+			DiffSet.Add(CurrentPath);
+
+			if (bHasPrecedingSibling)
+			{
+				// The previous sibling shares the same parent path as this node.
+				CurrentPath.Pop();
+			}
+		}
+	}
+
+	return DiffSet;
+}
+
 int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripViaPlainBatch);
@@ -1693,10 +1730,89 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 		check(!Instance.UPS || (Instance.UPS != Instance.Base));
 	}
 
-	// Save
-	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to PlainProps with InMemoryNames...");
 	FMemoryBatch Plain;
 	TCustomPropertyBindings<FMemoryPropertyBatch> Customs(Plain.Properties, GUE.Customs);
+
+	// We want to ignore diffs that happen during TPS serialization when comparing the
+	// results of PlainProps serialization. For this reason we start with TPS. Such
+	// differences could be a result of the way objects are instantiated in the test.
+	FArchivedProperties Tps;
+	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to TPS archive...");
+		FPropertyWriter Archive(/* out */ Tps);
+		SaveArchive<false>(Archive, Instances);
+	}
+
+	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
+	{
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from TPS archive...");
+		FPropertyReader Archive(Tps);
+		LoadArchive<false>(Archive, Instances);
+	}
+
+	static const FName SkipClasses[] = {
+	"BodySetup", // Skips some structs due to native FCollisionResponse::operator==
+	"NiagaraScript", "NiagaraNodeFunctionCall", "NiagaraMeshRendererProperties", // FNiagaraTypeDefinition::Serialize resets ClassStructOrEnum
+	};
+
+	const EDiffGather GatherMode = EDiffGather::All;
+
+	// Map: OriginalInstance -> Diff Paths, that we use as an ignore list.
+	// When a diff happens during the original vs TPS comparison we want to
+	// exclude it during the original vs PlainProps comparison.
+	TMap<UObject*, FDiffSet> IgnoreDiffMap;
+
+	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
+	{
+		// Diff original vs TPS
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via TPS...");
+		FDiffContext DiffCtx = { {GUE.Schemas, Customs.Overlay }, GatherMode };
+		TUtf8StringBuilder<256> TpsDiffs;
+		TArray<int32> TpsDiffIdxs;
+		for (FInstance& Instance : Instances)
+		{
+			if (Algo::Find(SkipClasses, Instance.Orig->GetClass()->GetFName()))
+			{
+				continue;
+			}
+
+			if (DiffStructs(Instance.Orig, Instance.TPS, Instance.Id, /* in-out */ DiffCtx))
+			{
+				check(!DiffCtx.Diffs.IsEmpty());
+
+				FDiffSet DiffSet = Flatten(DiffCtx.Diffs);
+				check((GatherMode == EDiffGather::All) || (DiffSet.Num() == 1));
+
+				GTpsDiff.Instances.Add(&Instance);
+				PrintDiffs(/* out */ TpsDiffs, GUE.Names, DiffSet.Array());
+
+				IgnoreDiffMap.Add(Instance.Orig, MoveTemp(DiffSet));
+
+				DiffCtx.Reset();
+				TpsDiffs.Append(" in ");
+				TpsDiffs.Append(Instance.Orig->GetFullName());
+				TpsDiffs.Append("\n");
+				TpsDiffIdxs.Add(&Instance - &Instances[0]);
+				
+				//FArchivedProperties Tmp;
+				//FPropertyWriter(/* out */ Tmp).WriteProperties(Instance.Orig, Instance.Base);
+				//FPropertyReader(Tmp).ReadProperties(Instance.UPS, Instance.Base);
+
+				//FDiffContext TmpCtx = DiffCtx;
+				//bool bOU = DiffStructs(Instance.Id, Instance.Orig, Instance.UPS, /* in-out */ TmpCtx);
+				//bool bOT = DiffStructs(Instance.Id, Instance.Orig, Instance.TPS, /* in-out */ TmpCtx);
+				//bool bOP = DiffStructs(Instance.Id, Instance.Orig, Instance.PP, /* in-out */ TmpCtx);
+				//TUtf8StringBuilder<256> TmpDiff;
+				//PrintDiff(/* out */ TmpDiff, TmpCtx.Out, GUE.Names);
+			}
+		}
+		GTpsDiff.Str = TpsDiffs.GetData();
+		UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using TPS", TpsDiffIdxs.Num(), Instances.Num(), Tps.Data.NumBytes() / 1024);
+	}
+
+	// Save
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to PlainProps with InMemoryNames...");
 	{
 		FBatchSaver Batch(Customs.Overlay, GUObjectArray.GetObjectArrayNum());
 		SavePlainProps(Batch, Instances);
@@ -1727,21 +1843,40 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 
 		// Diff original vs PlainProps
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via PlainProps...");
-		FDiffContext DiffCtx = {{ GUE.Schemas, Customs.Overlay }};
+		FDiffContext DiffCtx = { {GUE.Schemas, Customs.Overlay }, GatherMode };
 		TUtf8StringBuilder<256> PpDiffPaths;
+
 		for (FInstance& Instance : Instances)
 		{
 			if (DiffStructs(Instance.Orig, Instance.PP, Instance.Id, /* in-out */ DiffCtx))
 			{
-				PpDiffPaths.Append("\n");
-				GPpDiff.Instances.Add(&Instance);
-				PrintDiff(/* out */ PpDiffPaths, GUE.Names, DiffCtx.Out);
+				check(!DiffCtx.Diffs.IsEmpty());
 
-				//Batch.Reload(Instance.UPS, &Instance - Instances.GetData());
-				DiffCtx.Out.Reset();
-				PpDiffPaths.Append(" in ");
-				PpDiffPaths.Append(Instance.Orig->GetFullName());
-				++NumPpDiffs;
+				FDiffSet DiffSet = Flatten(DiffCtx.Diffs);
+				check((GatherMode == EDiffGather::All) || (DiffSet.Num() == 1));
+
+				FDiffSet FiltertedDiffs;
+				const FDiffSet* IgnoreDiffs = IgnoreDiffMap.Find(Instance.Orig);
+				if (IgnoreDiffs)
+				{
+					FiltertedDiffs = DiffSet.Difference(*IgnoreDiffs);
+				}
+
+				FDiffSet& Diffs = IgnoreDiffs ? FiltertedDiffs : DiffSet;
+
+				if (!Diffs.IsEmpty())
+				{
+					PpDiffPaths.Append("\n");
+					GPpDiff.Instances.Add(&Instance);
+					PrintDiffs(/* out */ PpDiffPaths, GUE.Names, Diffs.Array());
+
+					//Batch.Reload(Instance.UPS, &Instance - Instances.GetData());
+					PpDiffPaths.Append(" in ");
+					PpDiffPaths.Append(Instance.Orig->GetFullName());
+					++NumPpDiffs;
+				}
+
+				DiffCtx.Reset();
 			}
 		}
 		GPpDiff.Str = PpDiffPaths.GetData();
@@ -1752,68 +1887,6 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 			DumpUObjectToJsonFile(Instance->PP);
 		}
 	}
-
-	FArchivedProperties Tps;
-	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
-	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Saving UObjects to TPS archive...");
-		FPropertyWriter Archive(/* out */ Tps);
-		SaveArchive<false>(Archive, Instances);
-	}
-
-	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
-	{
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Loading UObjects from TPS archive...");
-		FPropertyReader Archive(Tps);
-		LoadArchive<false>(Archive, Instances);
-	}
-
-	static const FName SkipClasses[] = {
-		"BodySetup", // Skips some structs due to native FCollisionResponse::operator==
-		"NiagaraScript", "NiagaraNodeFunctionCall", "NiagaraMeshRendererProperties", // FNiagaraTypeDefinition::Serialize resets ClassStructOrEnum
-	};
-
-	if (EnumHasAnyFlags(Options, ERoundtrip::TPS))
-	{
-		// Diff original vs TPS
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via TPS...");
-		FDiffContext DiffCtx = {{ GUE.Schemas, Customs.Overlay }};
-		TUtf8StringBuilder<256> TpsDiffs;
-		TArray<int32> TpsDiffIdxs;
-		for (FInstance& Instance : Instances)
-		{
-			if (Algo::Find(SkipClasses, Instance.Orig->GetClass()->GetFName()))
-			{
-				continue;
-			}
-
-			if (DiffStructs(Instance.Orig, Instance.TPS, Instance.Id, /* in-out */ DiffCtx))
-			{
-				GTpsDiff.Instances.Add(&Instance);
-				PrintDiff(/* out */ TpsDiffs, GUE.Names, DiffCtx.Out);
-				
-				DiffCtx.Out.Reset();
-				TpsDiffs.Append(" in ");
-				TpsDiffs.Append(Instance.Orig->GetFullName());
-				TpsDiffs.Append("\n");	
-				TpsDiffIdxs.Add(&Instance - &Instances[0]);
-				
-				//FArchivedProperties Tmp;
-				//FPropertyWriter(/* out */ Tmp).WriteProperties(Instance.Orig, Instance.Base);
-				//FPropertyReader(Tmp).ReadProperties(Instance.UPS, Instance.Base);
-
-				//FDiffContext TmpCtx = DiffCtx;
-				//bool bOU = DiffStructs(Instance.Id, Instance.Orig, Instance.UPS, /* in-out */ TmpCtx);
-				//bool bOT = DiffStructs(Instance.Id, Instance.Orig, Instance.TPS, /* in-out */ TmpCtx);
-				//bool bOP = DiffStructs(Instance.Id, Instance.Orig, Instance.PP, /* in-out */ TmpCtx);
-				//TUtf8StringBuilder<256> TmpDiff;
-				//PrintDiff(/* out */ TmpDiff, TmpCtx.Out, GUE.Names);
-			}
-		}
-		GTpsDiff.Str = TpsDiffs.GetData();
-		UE_LOGFMT(LogPlainPropsUObject, Display, "Detected {Diffs} diffs in {Objs} UObjects saved in a {KB}KB value stream using TPS", TpsDiffIdxs.Num(), Instances.Num(), Tps.Data.NumBytes() / 1024);
-	}
-
 
 	if (EnumHasAnyFlags(Options, ERoundtrip::UPS))
 	{
@@ -1832,7 +1905,7 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 
 		// Diff original vs UPS
 		UE_LOGFMT(LogPlainPropsUObject, Display, "Diffing UObjects roundtripped via UPS...");
-		FDiffContext DiffCtx = {{ GUE.Schemas, Customs.Overlay }};
+		FDiffContext DiffCtx = { {GUE.Schemas, Customs.Overlay }, GatherMode };
 		TUtf8StringBuilder<256> UpsDiffs;
 		TArray<int32> UpsDiffIdxs;
 		for (FInstance& Instance : Instances)
@@ -1844,10 +1917,15 @@ int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Optio
 
 			if (DiffStructs(Instance.Orig, Instance.UPS, Instance.Id, /* in-out */ DiffCtx))
 			{
+				check(!DiffCtx.Diffs.IsEmpty());
+
+				FDiffSet DiffSet = Flatten(DiffCtx.Diffs);
+				check((GatherMode == EDiffGather::All) || (DiffSet.Num() == 1));
+
 				GUpsDiff.Instances.Add(&Instance);
-				PrintDiff(/* out */ UpsDiffs, GUE.Names, DiffCtx.Out);
+				PrintDiffs(/* out */ UpsDiffs, GUE.Names, DiffSet.Array());
 				
-				DiffCtx.Out.Reset();
+				DiffCtx.Reset();
 				UpsDiffs.Append(" in ");
 				UpsDiffs.Append(Instance.Orig->GetFullName());
 				UpsDiffs.Append("\n");	

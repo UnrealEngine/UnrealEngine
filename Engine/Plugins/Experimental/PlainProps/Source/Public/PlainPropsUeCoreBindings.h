@@ -56,7 +56,7 @@ public:
 	inline static FSensitiveName FromUnstableInt(IntType UnstableInt) { return FSensitiveName(UnstableInt); }
 	[[nodiscard]] inline bool operator==(FSensitiveName Other) const { return ToUnstableInt() == Other.ToUnstableInt(); }
 	[[nodiscard]] inline bool operator!=(FSensitiveName Other) const { return !(*this == Other); }
-	[[nodiscard]] friend inline uint32 GetTypeHash(FSensitiveName Name) { return GetTypeHash(Name.ToUnstableInt()); }
+	[[nodiscard]] friend inline uint32 GetTypeHash(FSensitiveName Name) { return ::GetTypeHash(Name.ToUnstableInt()); }
 
 private:
 	inline explicit FSensitiveName(IntType);

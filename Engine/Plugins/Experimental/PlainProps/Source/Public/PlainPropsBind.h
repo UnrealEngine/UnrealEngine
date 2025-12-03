@@ -261,7 +261,7 @@ struct ICustomBinding
 	// Overload to load via a single memcpy call instead of LoadCustom, Out.Offset is 0 by default
 	virtual void	PlanCustom(FMemcpyLoadPlan& Out) const {}
 
-	// Overload to track the first diffing member, see FDiffPath
+	// Overload to track the first or all diffing members, see FDiffTree
 	PLAINPROPS_API virtual bool	DiffCustom(const void* StructA, const void* StructB, FDiffContext& Ctx) const;
 	
 };
