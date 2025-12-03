@@ -181,7 +181,7 @@ static int32 RegisterTextureParameter(FMaterialIRValueAnalyzer& Analyzer, UObjec
 	const FMaterialTextureParameterInfo TextureParameterInfo
 	{
 		.ParameterInfo = ParameterInfo,
-		.TextureIndex = Analyzer.Material->GetReferencedTextures().Find(Texture),
+		.TextureIndex = Analyzer.Material->GetDefaultTextureIdx(Texture),
 		.SamplerSource = SSM_FromTextureAsset,
 		.VirtualTextureLayerIndex = static_cast<uint8>(VTLayerIndex == INDEX_NONE ? UINT8_MAX : VTLayerIndex),
 	};

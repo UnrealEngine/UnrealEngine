@@ -1217,10 +1217,7 @@ private:
 	 * These are always valid and non-null, but only the entries affected by CacheResourceShadersForRendering are actually valid for rendering.
 	 */
 	TArray<FMaterialResource*> MaterialResources;
-#if WITH_EDITOR
-	/** Material resources being cached for cooking. */
-	TMap<const ITargetPlatform*, TArray<FMaterialResourceForCooking>> CachedMaterialResourcesForCooking;
-#endif
+
 	/** Flag used to guarantee that the RT is finished using various resources in this UMaterial before cleanup. */
 	FThreadSafeBool ReleasedByRT;
 
@@ -1355,6 +1352,9 @@ public:
 	ENGINE_API virtual int32 CompilePropertyEx( class FMaterialCompiler* Compiler, const FGuid& AttributeID ) override;
 	ENGINE_API virtual bool ShouldForcePlanePreview() override;
 	ENGINE_API virtual void ForceRecompileForRendering(EMaterialShaderPrecompileMode CompileMode = EMaterialShaderPrecompileMode::Default) override;
+
+	/* returns whether valid compilation output exists. Outputs all default textures used by the material, based on the compilation output. */
+	ENGINE_API virtual bool TryGetUsedTexturesInCookCache(TArray<TObjectPtr<UObject>>& OutTextures) override;
 #endif // WITH_EDITOR
 	//~ End UMaterialInterface Interface.
 
@@ -1930,6 +1930,13 @@ protected:
 #endif
 
 public:
+	/**
+	 * Looks through the ReferencedDefaultTextures array for the texture present at the given Idx.
+	 * At editor time, it looks through all default textures. 
+	 * At runtime, it has access to default textures based on cook output, if ShouldStripUnusedDefaultTextures returns true.
+	 * @return The default texture that is relevant to the given Idx or nullptr if not present.
+	 */
+	ENGINE_API virtual TObjectPtr<UObject> GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard = TMicRecursionGuard()) override;
 	ENGINE_API virtual void DumpDebugInfo(FOutputDevice& OutputDevice) const override;
 	void SaveShaderStableKeys(const class ITargetPlatform* TP);
 	ENGINE_API virtual void SaveShaderStableKeysInner(const class ITargetPlatform* TP, const struct FStableShaderKeyAndValue& SaveKeyVal) override;

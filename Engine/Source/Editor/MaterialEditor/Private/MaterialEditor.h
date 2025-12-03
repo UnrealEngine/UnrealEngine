@@ -52,7 +52,7 @@ typedef TSet<class UObject*> FGraphPanelSelectionSet;
 /**
  * Class for rendering previews of material expressions in the material editor's linked object viewport.
  */
-class FMatExpressionPreview : public FMaterial, public FMaterialRenderProxy
+class FMatExpressionPreview : public FEditorMaterialResourceBase, public FMaterialRenderProxy
 {
 public:
 	FMatExpressionPreview();
@@ -84,10 +84,7 @@ public:
 	 * @return true if the shader should be compiled
 	 */
 	virtual bool ShouldCache(const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const override;
-
-	virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override;
-	virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const override;
-
+	
 	////////////////
 	// FMaterialRenderProxy interface.
 	virtual const FMaterial* GetMaterialNoFallback(ERHIFeatureLevel::Type InFeatureLevel) const override
@@ -178,10 +175,7 @@ public:
 	float UnrelatedNodesOpacity;
 
 private:
-	TUniquePtr<FMaterialCachedExpressionData> CachedExpressionData;
 	TWeakObjectPtr<UMaterialExpression> Expression;
-	TArray<TObjectPtr<UObject>> ReferencedTextures;
-	TArray<TObjectPtr<UTextureCollection>> ReferencedTextureCollections;
 	FGuid Id;
 };
 

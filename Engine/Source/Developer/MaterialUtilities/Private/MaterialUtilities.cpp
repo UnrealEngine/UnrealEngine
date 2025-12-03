@@ -453,26 +453,27 @@ struct FExportMaterialCompiler : public FProxyMaterialCompiler
 	virtual EMaterialCompilerType GetCompilerType() const override { return EMaterialCompilerType::MaterialProxy; }
 };
 
-
-class FExportMaterialProxy : public FMaterial, public FMaterialRenderProxy
+class FExportMaterialProxy : public FEditorMaterialResourceBase, public FMaterialRenderProxy
 {
 public:
 	FExportMaterialProxy()
-		: FMaterial()
+		: FEditorMaterialResourceBase()
 		, FMaterialRenderProxy(TEXT("FExportMaterialProxy"))
 	{
 		SetQualityLevelProperties(GMaxRHIShaderPlatform);
 	}
 
 	FExportMaterialProxy(UMaterialInterface* InMaterialInterface, EMaterialProperty InPropertyToCompile)
-		: FMaterial()
+		: FEditorMaterialResourceBase()
 		, FMaterialRenderProxy(GetPathNameSafe(InMaterialInterface->GetMaterial()))
 		, MaterialInterface(InMaterialInterface)
 		, PropertyToCompile(InPropertyToCompile)
 	{
 		SetQualityLevelProperties(GMaxRHIShaderPlatform);
 		Material = InMaterialInterface->GetMaterial();
-		ReferencedTextures = InMaterialInterface->GetReferencedTextures();
+		ReferencedTextures = InMaterialInterface->GetDefaultTextures();
+		ReferencedTextureCollections = MaterialInterface->GetReferencedTextureCollections();
+
 		FPlatformMisc::CreateGuid(Id);
 
 		FMaterialResource* Resource = InMaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform);
@@ -532,11 +533,6 @@ public:
 	{
 		// Always cache - decreases performance but avoids missing shaders during exports.
 		return true;
-	}
-
-	virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override
-	{
-		return ReferencedTextures;
 	}
 
 	////////////////
@@ -796,7 +792,6 @@ private:
 	/** The material interface for this proxy */
 	UMaterialInterface* MaterialInterface;
 	UMaterial* Material;	
-	TArray<TObjectPtr<UObject>> ReferencedTextures;
 	/** The property to compile for rendering the sample */
 	EMaterialProperty PropertyToCompile;
 	FGuid Id;

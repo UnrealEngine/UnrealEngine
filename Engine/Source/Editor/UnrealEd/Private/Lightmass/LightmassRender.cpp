@@ -241,10 +241,10 @@ struct FLightmassMaterialCompiler : public FProxyMaterialCompiler
 /**
  * Class for rendering previews of material expressions in the material editor's linked object viewport.
  */
-class FLightmassMaterialProxy : public FMaterial, public FMaterialRenderProxy
+class FLightmassMaterialProxy : public FEditorMaterialResourceBase, public FMaterialRenderProxy
 {
 public:
-	FLightmassMaterialProxy(): FMaterial(), FMaterialRenderProxy(TEXT("FLightmassMaterialProxy"))
+	FLightmassMaterialProxy(): FEditorMaterialResourceBase(), FMaterialRenderProxy(TEXT("FLightmassMaterialProxy"))
 	{
 		SetQualityLevelProperties(GMaxRHIShaderPlatform);
 	}
@@ -260,7 +260,7 @@ public:
 			PropertyToCompile = InPropertyToCompile;
 			Usage = InUsage;
 
-			ReferencedTextures = MaterialInterface->GetReferencedTextures();
+			ReferencedTextures = MaterialInterface->GetDefaultTextures();
 			ReferencedTextureCollections = MaterialInterface->GetReferencedTextureCollections();
 
 			FMaterialResource* Resource = InMaterialInterface->GetMaterialResource(GMaxRHIShaderPlatform);
@@ -285,16 +285,6 @@ public:
 				CacheShaders(ResourceId);
 			}
 		}
-	}
-
-	virtual TArrayView<const TObjectPtr<UObject>> GetReferencedTextures() const override
-	{
-		return ReferencedTextures;
-	}
-
-	virtual TConstArrayView<TObjectPtr<UTextureCollection>> GetReferencedTextureCollections() const override
-	{
-		return ReferencedTextureCollections;
 	}
 
 	/**
