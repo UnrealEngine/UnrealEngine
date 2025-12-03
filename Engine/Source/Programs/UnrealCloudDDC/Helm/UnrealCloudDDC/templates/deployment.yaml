@@ -207,7 +207,7 @@ spec:
     {{- end }}
     {{- if .Values.nginx.enabled }}
       - name: nginx
-        image: nginx:1.25.4
+        image: nginx:1.29.3
         {{- if .Values.nginx.env }}
         env:
         {{- include "common.tplvalues.render" ( dict "value" .Values.nginx.env "context" $ ) | nindent 8 }}
