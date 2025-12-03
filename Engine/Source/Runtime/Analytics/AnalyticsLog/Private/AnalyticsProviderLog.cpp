@@ -32,18 +32,29 @@ FAnalyticsProviderLog::FAnalyticsProviderLog(const FAnalyticsProviderConfigurati
 	}
 
 	// Create the full output path
-	FString FilePath = FolderPath / FileName;
-	FileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FilePath, FILEWRITE_EvenIfReadOnly));
-
-	if (FileWriter.IsValid())
+	if (FolderPath.IsEmpty()==false)
 	{
-		WriterPipe = MakeUnique<UE::Tasks::FPipe>(TEXT("FAnalyticsProviderLog_Writer"));
+		if (FolderPath.IsEmpty() == false)
+		{
+			if (IFileManager::Get().MakeDirectory(*FolderPath, true))
+			{
+				WriterPipe = MakeUnique<UE::Tasks::FPipe>(TEXT("FAnalyticsProviderLog_Writer"));
+
+				FString FilePath = FolderPath / FileName;
+				FileWriter = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FilePath, FILEWRITE_EvenIfReadOnly));
+			}
+		}
 	}
 }
 
 FAnalyticsProviderLog::~FAnalyticsProviderLog()
 {
-
+	if (WriterPipe.IsValid())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAnalyticsProviderLog::EndSession::ClosePipe);
+		WriterPipe->WaitUntilEmpty();
+		WriterPipe.Reset();
+	}
 }
 
 bool FAnalyticsProviderLog::SetSessionID(const FString& InSessionID)
@@ -89,7 +100,7 @@ int32 FAnalyticsProviderLog::GetDefaultEventAttributeCount() const
 
 FAnalyticsEventAttribute FAnalyticsProviderLog::GetDefaultEventAttribute(int AttributeIndex) const
 {
-	return DefaultEventAttributes[AttributeIndex];
+	return AttributeIndex < DefaultEventAttributes.Num() ? DefaultEventAttributes[AttributeIndex] : FAnalyticsEventAttribute();
 }
 
 bool FAnalyticsProviderLog::StartSession(const TArray<FAnalyticsEventAttribute>& Attributes)
@@ -109,9 +120,7 @@ void FAnalyticsProviderLog::EndSession()
 
 	if (WriterPipe.IsValid())
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FAnalyticsProviderLog::EndSession::ClosePipe);
 		WriterPipe->WaitUntilEmpty();
-		WriterPipe.Reset();
 	}
 
 	if (FileWriter.IsValid())
@@ -143,8 +152,13 @@ void FAnalyticsProviderLog::RecordEvent(const FString& EventName, const TArray<F
 		Builder.Appendf(TEXT(",\"RecordId\":%d"), RecordId++);
 
 		// Accumulate all the attributes together. We could have had two loops but this seems cleaner
-		TArray<FAnalyticsEventAttribute> EventAttributes(DefaultEventAttributes);
-		EventAttributes.Append(Attributes);
+		TArray<FAnalyticsEventAttribute> EventAttributes(Attributes);
+
+		if (DefaultEventAttributes.Num())
+		{
+			// Append the defaults
+			EventAttributes.Append(DefaultEventAttributes);
+		}
 
 		// Add all the attributes
 		for (const FAnalyticsEventAttribute& Attribute : EventAttributes)

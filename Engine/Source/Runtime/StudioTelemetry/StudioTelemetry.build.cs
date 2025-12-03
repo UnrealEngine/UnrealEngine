@@ -15,9 +15,10 @@ public class StudioTelemetry : ModuleRules
 				"HTTP",
                 "BuildSettings",
                 "Analytics",
-                "AnalyticsET",
-				"AnalyticsLog",
+				"AnalyticsCSV",
+				"AnalyticsET",
 				"AnalyticsHorde",
+				"AnalyticsLog",
 				"TelemetryUtils"
 			}
 		);
