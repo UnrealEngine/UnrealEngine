@@ -107,9 +107,9 @@ namespace UnrealBuildBase
 
 			DirectoryReference CsProjBuildHook.EngineDirectory => Unreal.EngineDirectory;
 
-			DirectoryReference CsProjBuildHook.DotnetDirectory => Unreal.DotnetDirectory;
+			DirectoryReference IMsBuildRegistration.DotnetDirectory => Unreal.DotnetDirectory;
 
-			FileReference CsProjBuildHook.DotnetPath => Unreal.DotnetPath;
+			FileReference IMsBuildRegistration.DotnetPath => Unreal.DotnetPath;
 		}
 
 		/// <summary>

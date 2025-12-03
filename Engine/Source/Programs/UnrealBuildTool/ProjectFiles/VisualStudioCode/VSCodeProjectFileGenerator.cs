@@ -431,7 +431,7 @@ namespace UnrealBuildTool
 				public UnrealTargetPlatform Platform { get; set; }
 				public EOutputType OutputType { get; set; }
 
-				public CsProjectInfo? CSharpInfo { get; set; }
+				public IDotnetProjectInfo? CSharpInfo { get; set; }
 
 				public override string ToString()
 				{
@@ -558,7 +558,7 @@ namespace UnrealBuildTool
 
 					foreach (UnrealTargetConfiguration Config in Configs)
 					{
-						CsProjectInfo? Info = VCSharpProject.GetProjectInfo(Config)!;
+						IDotnetProjectInfo? Info = VCSharpProject.GetProjectInfo(Config)!;
 
 						{
 							ProjectData.EOutputType OutputType;

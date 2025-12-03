@@ -3,13 +3,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 using System.Xml.Serialization;
 using System.Linq;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
+using UnrealBuildBase;
 
 namespace AutomationTool
 {
@@ -264,7 +264,7 @@ namespace AutomationTool
 		/// <param name="Project"></param>
 		/// <param name="HashType"></param>
 		/// <returns></returns>
-		public static bool AddCsProjectInfo(this HashCollection Hasher, CsProjectInfo Project, HashCollection.HashType HashType)
+		public static bool AddCsProjectInfo(this HashCollection Hasher, IDotnetProjectInfo Project, HashCollection.HashType HashType)
 		{
 			// Get the output assembly and pdb file
 			FileReference OutputFile;

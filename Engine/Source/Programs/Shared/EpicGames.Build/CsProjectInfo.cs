@@ -26,32 +26,37 @@ namespace EpicGames.Core
 	/// <summary>
 	/// Basic information from a preprocessed C# project file. Supports reading a project file, expanding simple conditions in it, parsing property values, assembly references and references to other projects.
 	/// </summary>
-	public class CsProjectInfo
+	public class CsProjectInfo : IDotnetProjectInfo
 	{
 		/// <summary>
 		/// Evaluated properties from the project file
 		/// </summary>
 		public Dictionary<string, string> Properties { get; }
+		IReadOnlyDictionary<string, string> IDotnetProjectInfo.Properties => Properties;
 
 		/// <summary>
 		/// Mapping of referenced assemblies to their 'CopyLocal' (aka 'Private') setting.
 		/// </summary>
 		public Dictionary<FileReference, bool> References { get; } = [];
+		IReadOnlyDictionary<FileReference, bool> IDotnetProjectInfo.References => References;
 
 		/// <summary>
 		/// Mapping of referenced projects to their 'CopyLocal' (aka 'Private') setting.
 		/// </summary>
 		public Dictionary<FileReference, bool> ProjectReferences { get; } = [];
+		IReadOnlyDictionary<FileReference, bool> IDotnetProjectInfo.ProjectReferences => ProjectReferences;
 
 		/// <summary>
 		/// List of compile references in the project.
 		/// </summary>
 		public List<FileReference> CompileReferences { get; } = [];
+		IReadOnlyList<FileReference> IDotnetProjectInfo.CompileReferences => CompileReferences;
 
 		/// <summary>
 		/// Mapping of content IF they are flagged Always or Newer
 		/// </summary>
 		public Dictionary<FileReference, bool> ContentReferences { get; } = [];
+		IReadOnlyDictionary<FileReference, bool> IDotnetProjectInfo.ContentReferences => ContentReferences;
 
 		/// <summary>
 		/// Path to the CSProject file
@@ -69,282 +74,6 @@ namespace EpicGames.Core
 			Properties = new Dictionary<string, string>(inProperties);
 			Properties.TryAdd("MSBuildProjectFile", inProjectPath.FullName);
 			Properties.TryAdd("MSBuildThisFileDirectory", inProjectPath.Directory.FullName);
-		}
-
-		/// <summary>
-		/// Get the ouptut file for this project
-		/// </summary>
-		/// <param name="file">If successful, receives the assembly path</param>
-		/// <returns>True if the output file was found</returns>
-		public bool TryGetOutputFile([NotNullWhen(true)] out FileReference? file)
-		{
-			DirectoryReference? outputDir;
-			if(!TryGetOutputDir(out outputDir))
-			{
-				file = null;
-				return false;
-			}
-
-			string? assemblyName;
-			if(!TryGetAssemblyName(out assemblyName))
-			{
-				file = null;
-				return false;
-			}
-
-			file = FileReference.Combine(outputDir, assemblyName + ".dll");
-			return true;
-		}
-
-		/// <summary>
-		/// Returns whether or not this project is a modern dotnet project
-		/// </summary>
-		/// <returns>True if this is a netcore project</returns>
-		private bool IsNetCoreProject()
-		{
-			string? framework;
-			return Properties.TryGetValue("TargetFramework", out framework)
-				&& (framework.StartsWith("netcoreapp", StringComparison.Ordinal) || Regex.Match(framework, @"net\d+\.0").Success);
-		}
-
-		/// <summary>
-		/// Resolve the project's output directory
-		/// </summary>
-		/// <param name="baseDirectory">Base directory to resolve relative paths to</param>
-		/// <returns>The configured output directory</returns>
-		public DirectoryReference GetOutputDir(DirectoryReference baseDirectory)
-		{
-			string? outputPath;
-			if (Properties.TryGetValue("OutputPath", out outputPath))
-			{
-				return DirectoryReference.Combine(baseDirectory, outputPath);
-			}
-			else if (IsNetCoreProject())
-			{
-				string configuration = Properties.TryGetValue("Configuration", out string? value) ? value : "Development";
-				return !Properties.TryGetValue("AppendTargetFrameworkToOutputPath", out string? appendFrameworkStr) || appendFrameworkStr.Equals("true", StringComparison.OrdinalIgnoreCase)
-					? DirectoryReference.Combine(baseDirectory, "bin", configuration, Properties["TargetFramework"])
-					: DirectoryReference.Combine(baseDirectory, "bin", configuration);
-			}
-			else
-			{
-				return baseDirectory;
-			}
-		}
-
-		/// <summary>
-		/// Resolve the project's output directory
-		/// </summary>
-		/// <param name="outputDir">If successful, receives the output directory</param>
-		/// <returns>True if the output directory was found</returns>
-		public bool TryGetOutputDir([NotNullWhen(true)] out DirectoryReference? outputDir)
-		{
-			string? outputPath;
-			if (Properties.TryGetValue("OutputPath", out outputPath))
-			{
-				outputDir = DirectoryReference.Combine(ProjectPath.Directory, outputPath);
-				return true;
-			}
-			else if (IsNetCoreProject())
-			{
-				string configuration = Properties.ContainsKey("Configuration") ? Properties["Configuration"] : "Development";
-				outputDir = DirectoryReference.Combine(ProjectPath.Directory, "bin", configuration, Properties["TargetFramework"]);
-				return true;
-			}
-			else
-			{
-				outputDir = null;
-				return false;
-			}
-		}
-
-		/// <summary>
-		/// Returns the assembly name used by this project
-		/// </summary>
-		/// <returns></returns>
-		public bool TryGetAssemblyName([NotNullWhen(true)] out string? assemblyName)
-		{
-			if (Properties.TryGetValue("AssemblyName", out assemblyName))
-			{
-				return true;
-			}
-			else if (IsNetCoreProject())
-			{
-				assemblyName = ProjectPath.GetFileNameWithoutExtension();
-				return true;
-			}
-			return false;
-		}
-
-		/// <summary>
-		/// Finds all build products from this project. This includes content and other assemblies marked to be copied local.
-		/// </summary>
-		/// <param name="outputDir">The output directory</param>
-		/// <param name="buildProducts">Receives the set of build products</param>
-		/// <param name="projectFileToInfo">Map of project file to information, to resolve build products from referenced projects copied locally</param>
-		public void FindBuildProducts(DirectoryReference outputDir, HashSet<FileReference> buildProducts, Dictionary<FileReference, CsProjectInfo> projectFileToInfo)
-		{
-			// Add the standard build products
-			FindCompiledBuildProducts(outputDir, buildProducts);
-
-			// Add the referenced assemblies which are marked to be copied into the output directory. This only happens for the main project, and does not happen for referenced projects.
-			foreach(KeyValuePair<FileReference, bool> reference in References)
-			{
-				if (reference.Value)
-				{
-					FileReference outputFile = FileReference.Combine(outputDir, reference.Key.GetFileName());
-					AddReferencedAssemblyAndSupportFiles(outputFile, buildProducts);
-				}
-			}
-
-			// Copy the build products for any referenced projects. Note that this does NOT operate recursively.
-			foreach(KeyValuePair<FileReference, bool> projectReference in ProjectReferences)
-			{
-				CsProjectInfo? otherProjectInfo;
-				if(projectFileToInfo.TryGetValue(projectReference.Key, out otherProjectInfo))
-				{
-					otherProjectInfo.FindCompiledBuildProducts(outputDir, buildProducts);
-				}
-			}
-
-			// Add any copied content. This DOES operate recursively.
-			FindCopiedContent(outputDir, buildProducts, projectFileToInfo);
-		}
-
-		/// <summary>
-		/// Determines all the compiled build products (executable, etc...) directly built from this project.
-		/// </summary>
-		/// <param name="outputDir">The output directory</param>
-		/// <param name="buildProducts">Receives the set of build products</param>
-		public void FindCompiledBuildProducts(DirectoryReference outputDir, HashSet<FileReference> buildProducts)
-		{
-			string? outputType, assemblyName;
-			if (Properties.TryGetValue("OutputType", out outputType) && TryGetAssemblyName(out assemblyName))
-			{
-				switch (outputType)
-				{
-					case "Exe":
-					case "WinExe":
-						string executableExtension = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? ".exe" : "";
-						buildProducts.Add(FileReference.Combine(outputDir, assemblyName + executableExtension));
-						// dotnet outputs a apphost executable and a dll with the actual assembly
-						AddOptionalBuildProduct(FileReference.Combine(outputDir, assemblyName + ".dll"), buildProducts);
-						AddOptionalBuildProduct(FileReference.Combine(outputDir, assemblyName + ".pdb"), buildProducts);
-						AddOptionalBuildProduct(FileReference.Combine(outputDir, assemblyName + ".exe.config"), buildProducts);
-						AddOptionalBuildProduct(FileReference.Combine(outputDir, assemblyName + ".exe.mdb"), buildProducts);
-						break;
-					case "Library":
-						buildProducts.Add(FileReference.Combine(outputDir, assemblyName + ".dll"));
-						AddOptionalBuildProduct(FileReference.Combine(outputDir, assemblyName + ".pdb"), buildProducts);
-						AddOptionalBuildProduct(FileReference.Combine(outputDir, assemblyName + ".dll.config"), buildProducts);
-						AddOptionalBuildProduct(FileReference.Combine(outputDir, assemblyName + ".dll.mdb"), buildProducts);
-						break;
-				}
-			}
-		}
-
-		/// <summary>
-		/// Finds all content which will be copied into the output directory for this project. This includes content from any project references as "copy local" recursively (though MSBuild only traverses a single reference for actual binaries, in such cases)
-		/// </summary>
-		/// <param name="outputDir">The output directory</param>
-		/// <param name="outputFiles">Receives the set of build products</param>
-		/// <param name="projectFileToInfo">Map of project file to information, to resolve build products from referenced projects copied locally</param>
-		private void FindCopiedContent(DirectoryReference outputDir, HashSet<FileReference> outputFiles, Dictionary<FileReference, CsProjectInfo> projectFileToInfo)
-		{
-			// Copy any referenced projects too.
-			foreach(KeyValuePair<FileReference, bool> projectReference in ProjectReferences)
-			{
-				CsProjectInfo? otherProjectInfo;
-				if(projectFileToInfo.TryGetValue(projectReference.Key, out otherProjectInfo))
-				{
-					otherProjectInfo.FindCopiedContent(outputDir, outputFiles, projectFileToInfo);
-				}
-			}
-
-			// Add the content which is copied to the output directory
-			foreach (KeyValuePair<FileReference, bool> contentReference in ContentReferences)
-			{
-				FileReference contentFile = contentReference.Key;
-				if (contentReference.Value)
-				{
-					outputFiles.Add(FileReference.Combine(outputDir, contentFile.GetFileName()));
-				}
-			}
-		}
-
-		/// <summary>
-		/// Adds the given file and any additional build products to the output set
-		/// </summary>
-		/// <param name="outputFile">The assembly to add</param>
-		/// <param name="outputFiles">Set to receive the file and support files</param>
-		public static void AddReferencedAssemblyAndSupportFiles(FileReference outputFile, HashSet<FileReference> outputFiles)
-		{
-			outputFiles.Add(outputFile);
-
-			FileReference symbolFile = outputFile.ChangeExtension(".pdb");
-			if (FileReference.Exists(symbolFile))
-			{
-				outputFiles.Add(symbolFile);
-			}
-
-			FileReference documentationFile = outputFile.ChangeExtension(".xml");
-			if (FileReference.Exists(documentationFile))
-			{
-				outputFiles.Add(documentationFile);
-			}
-		}
-
-		/// <summary>
-		/// Determines if a TargetFramework is a .NET core framework
-		/// </summary>
-		/// <returns>True if the TargetFramework is a .NET core framework</returns>
-		static bool IsDotNETCoreFramework(string targetFramework)
-		{
-			if (targetFramework.ToLower().Contains("netstandard", StringComparison.Ordinal) || targetFramework.ToLower().Contains("netcoreapp", StringComparison.Ordinal))
-			{
-				return true;
-			}
-			else if (targetFramework.StartsWith("net", StringComparison.OrdinalIgnoreCase))
-			{
-				string[] versionSplit = targetFramework.Substring(3).Split('.');
-				if (versionSplit.Length >= 1 && Int32.TryParse(versionSplit[0], out int majorVersion))
-				{
-					return majorVersion >= 5;
-				}
-			}
-			return false;
-		}
-
-		/// <summary>
-		/// Determines if this project is a .NET core project
-		/// </summary>
-		/// <returns>True if the project is a .NET core project</returns>
-		public bool IsDotNETCoreProject()
-		{
-			if (Properties.TryGetValue("TargetFramework", out string? targetFramework))
-			{
-				return IsDotNETCoreFramework(targetFramework);
-			}
-
-			if (Properties.TryGetValue("TargetFrameworks", out string? targetFrameworks))
-			{
-				return targetFramework?.Split(';', StringSplitOptions.RemoveEmptyEntries).Any(x => IsDotNETCoreFramework(x.Trim())) ?? false;
-			}
-
-			return false;
-		}
-
-		/// <summary>
-		/// Adds a build product to the output list if it exists
-		/// </summary>
-		/// <param name="buildProduct">The build product to add</param>
-		/// <param name="buildProducts">List of output build products</param>
-		public static void AddOptionalBuildProduct(FileReference buildProduct, HashSet<FileReference> buildProducts)
-		{
-			if (FileReference.Exists(buildProduct))
-			{
-				buildProducts.Add(buildProduct);
-			}
 		}
 
 		/// <summary>

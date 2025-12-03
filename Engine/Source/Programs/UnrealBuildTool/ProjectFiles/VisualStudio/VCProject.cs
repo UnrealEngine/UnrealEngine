@@ -2627,7 +2627,7 @@ namespace UnrealBuildTool
 
 				// Parse all the configurations and platforms
 				// Parse the basic structure of the document, updating properties and recursing into other referenced projects as we go
-				if (!IsDotNETCoreProject())
+				if (!IsDotnetCoreOrDotnet5Plus())
 				{
 					foreach (XmlElement Element in Document.DocumentElement.ChildNodes.OfType<XmlElement>())
 					{
@@ -2712,16 +2712,16 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Extract information from the csproj file based on the supplied configuration
 		/// </summary>
-		public CsProjectInfo? GetProjectInfo(UnrealTargetConfiguration InConfiguration)
+		public IDotnetProjectInfo? GetProjectInfo(UnrealTargetConfiguration InConfiguration)
 		{
-			if (CachedProjectInfo.ContainsKey(InConfiguration))
+			if (CachedProjectInfo.TryGetValue(InConfiguration, out IDotnetProjectInfo? value))
 			{
-				return CachedProjectInfo[InConfiguration];
+				return value;
 			}
 
 			CsProjectInfo? Info;
 
-			Dictionary<string, string> Properties = new Dictionary<string, string>();
+			Dictionary<string, string> Properties = [];
 			Properties.Add("Platform", "AnyCPU");
 			Properties.Add("Configuration", InConfiguration.ToString());
 			Properties.Add("EngineDirectory", Unreal.EngineDirectory.FullName);
@@ -2734,12 +2734,12 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// Determine if this project is a .NET Core project
+		/// Determine if this project is a .NET Core or .NET 5+ project
 		/// </summary>
-		public bool IsDotNETCoreProject()
+		public bool IsDotnetCoreOrDotnet5Plus()
 		{
-			CsProjectInfo Info = GetProjectInfo(UnrealTargetConfiguration.Debug)!;
-			return Info.IsDotNETCoreProject();
+			IDotnetProjectInfo Info = GetProjectInfo(UnrealTargetConfiguration.Debug)!;
+			return Info.IsDotnetCoreOrDotnet5Plus();
 		}
 
 		/// <summary>
@@ -2747,7 +2747,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public string GetProjectProperty(string property)
 		{
-			CsProjectInfo Info = GetProjectInfo(UnrealTargetConfiguration.Debug)!;
+			IDotnetProjectInfo Info = GetProjectInfo(UnrealTargetConfiguration.Debug)!;
 			Info.Properties.TryGetValue(property, out string? value);
 			return value ?? String.Empty;
 		}
@@ -2806,6 +2806,6 @@ namespace UnrealBuildTool
 		}
 
 		/// Cache of parsed info about this project
-		protected readonly Dictionary<UnrealTargetConfiguration, CsProjectInfo> CachedProjectInfo = new Dictionary<UnrealTargetConfiguration, CsProjectInfo>();
+		protected readonly Dictionary<UnrealTargetConfiguration, IDotnetProjectInfo> CachedProjectInfo = [];
 	}
 }

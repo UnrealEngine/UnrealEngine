@@ -14,7 +14,6 @@ using System.Xml;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Build.Evaluation;
-using Microsoft.Build.Locator;
 using Microsoft.Extensions.Logging;
 
 namespace EpicGames.MsBuild
@@ -62,11 +61,10 @@ namespace EpicGames.MsBuild
 			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook hook, IEnumerable<DirectoryReference> baseDirectories,
 			IEnumerable<string> defineConstants, ILogger logger)
 		{
-
 			// Register the MS build path prior to invoking the internal routine.  By not having the internal routine
 			// inline, we avoid having the issue of the Microsoft.Build libraries being resolved prior to the build path
 			// being set.
-			RegisterMsBuildPath(hook);
+			MsBuildSupport.RegisterMsBuildPath(hook);
 			return BuildInternal(foundProjects, bForceCompile, out bBuildSuccess, hook, baseDirectories, defineConstants, logger);
 		}
 
@@ -549,59 +547,6 @@ namespace EpicGames.MsBuild
 			logger.LogInformation("Build {Count} projects time: {TimeSeconds:0.00} s", projects.Count(), stopwatch.Elapsed.TotalSeconds);
 
 			return result;
-		}
-
-		static bool s_hasRegisteredMsBuildPath = false;
-
-		/// <summary>
-		/// Register our bundled dotnet installation to be used by Microsoft.Build
-		/// This needs to happen in a function called before the first use of any Microsoft.Build types
-		/// </summary>
-		public static void RegisterMsBuildPath(CsProjBuildHook hook)
-		{
-			if (s_hasRegisteredMsBuildPath)
-			{
-				return;
-			}
-			s_hasRegisteredMsBuildPath = true;
-
-			// Find our bundled dotnet SDK
-			List<string> listOfSdks = [];
-			ProcessStartInfo startInfo = new ProcessStartInfo
-			{
-				FileName = hook.DotnetPath.FullName,
-				RedirectStandardOutput = true,
-				UseShellExecute = false,
-				ArgumentList = { "--list-sdks" }
-			};
-			startInfo.EnvironmentVariables["DOTNET_MULTILEVEL_LOOKUP"] = "0"; // use only the bundled dotnet installation - ignore any other/system dotnet install
-
-			Process dotnetProcess = Process.Start(startInfo);
-			{
-				string line;
-				while ((line = dotnetProcess.StandardOutput.ReadLine()) != null)
-				{
-					listOfSdks.Add(line);
-				}
-			}
-			dotnetProcess.WaitForExit();
-
-			if (listOfSdks.Count != 1)
-			{
-				throw new Exception("Expected only one sdk installed for bundled dotnet");
-			}
-
-			// Expected output has this form:
-			// 3.1.403 [D:\UE5_Main\engine\binaries\ThirdParty\DotNet\Windows\sdk]
-			string sdkVersion = listOfSdks[0].Split(' ')[0];
-
-			DirectoryReference dotnetSdkDirectory = DirectoryReference.Combine(hook.DotnetDirectory, "sdk", sdkVersion);
-			if (!DirectoryReference.Exists(dotnetSdkDirectory))
-			{
-				throw new Exception($"Failed to find .NET SDK directory: {dotnetSdkDirectory.FullName}");
-			}
-
-			MSBuildLocator.RegisterMSBuildPath(dotnetSdkDirectory.FullName);
 		}
 	}
 }

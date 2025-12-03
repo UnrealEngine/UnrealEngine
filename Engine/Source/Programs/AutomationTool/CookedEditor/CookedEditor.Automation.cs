@@ -580,31 +580,6 @@ public class MakeCookedEditor : BuildCommand
 		}
 	}
 
-	static void ReadProjectsRecursively(FileReference File, Dictionary<string, string> InitialProperties, Dictionary<FileReference, CsProjectInfo> FileToProjectInfo)
-	{
-		// Early out if we've already read this project
-		if (!FileToProjectInfo.ContainsKey(File))
-		{
-			// Try to read this project
-			CsProjectInfo ProjectInfo;
-			if (!CsProjectInfo.TryRead(File, InitialProperties, out ProjectInfo))
-			{
-				throw new AutomationException("Couldn't read project '{0}'", File.FullName);
-			}
-
-			// Add it to the project lookup, and try to read all the projects it references
-			FileToProjectInfo.Add(File, ProjectInfo);
-			foreach (FileReference ProjectReference in ProjectInfo.ProjectReferences.Keys)
-			{
-				if (!FileReference.Exists(ProjectReference))
-				{
-					throw new AutomationException("Unable to find project '{0}' referenced by '{1}'", ProjectReference, File);
-				}
-				ReadProjectsRecursively(ProjectReference, InitialProperties, FileToProjectInfo);
-			}
-		}
-	}
-
 	protected virtual void StageUAT(ProjectParams Params, DeploymentContext SC, ModifyStageContext Context)
 	{
 		// now look in the .json file that UAT made that lists its script files

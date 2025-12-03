@@ -261,16 +261,16 @@ namespace AutomationTool.Tasks
 			outReferences = new HashSet<FileReference>();
 
 			// Read all the project information into a dictionary
-			Dictionary<FileReference, CsProjectInfo> fileToProjectInfo = new Dictionary<FileReference, CsProjectInfo>();
+			Dictionary<FileReference, IDotnetProjectInfo> fileToProjectInfo = [];
 			foreach (FileReference projectFile in projectFiles)
 			{
 				// Read all the projects
 				ReadProjectsRecursively(projectFile, initialProperties, fileToProjectInfo);
 
 				// Find all the outputs for each project
-				foreach (KeyValuePair<FileReference, CsProjectInfo> pair in fileToProjectInfo)
+				foreach (KeyValuePair<FileReference, IDotnetProjectInfo> pair in fileToProjectInfo)
 				{
-					CsProjectInfo projectInfo = pair.Value;
+					IDotnetProjectInfo projectInfo = pair.Value;
 
 					// Add all the build projects from this project
 					DirectoryReference outputDir = projectInfo.GetOutputDir(pair.Key.Directory);
@@ -279,7 +279,7 @@ namespace AutomationTool.Tasks
 					// Add any files which are only referenced
 					foreach (KeyValuePair<FileReference, bool> reference in projectInfo.References)
 					{
-						CsProjectInfo.AddReferencedAssemblyAndSupportFiles(reference.Key, outReferences);
+						projectInfo.AddReferencedAssemblyAndSupportFiles(reference.Key, outReferences);
 					}
 				}
 			}
@@ -295,7 +295,7 @@ namespace AutomationTool.Tasks
 		/// <param name="initialProperties">Mapping of property name to value for the initial project</param>
 		/// <param name="fileToProjectInfo"></param>
 		/// <returns>True if the projects were read correctly, false (and prints an error to the log) if not</returns>
-		static void ReadProjectsRecursively(FileReference file, Dictionary<string, string> initialProperties, Dictionary<FileReference, CsProjectInfo> fileToProjectInfo)
+		static void ReadProjectsRecursively(FileReference file, Dictionary<string, string> initialProperties, Dictionary<FileReference, IDotnetProjectInfo> fileToProjectInfo)
 		{
 			// Early out if we've already read this project
 			if (!fileToProjectInfo.ContainsKey(file))

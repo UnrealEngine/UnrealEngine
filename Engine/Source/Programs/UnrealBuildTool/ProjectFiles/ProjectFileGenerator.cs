@@ -3851,7 +3851,7 @@ namespace UnrealBuildTool
 				{
 					// Parse the project and check if UnrealEngine.csproj.props is imported
 					bool configsFound = false;
-					if (InProject is VCSharpProjectFile csProject && csProject.IsDotNETCoreProject())
+					if (InProject is VCSharpProjectFile csProject && csProject.IsDotnetCoreOrDotnet5Plus())
 					{
 						configsFound = true;
 						bFoundDevelopmentConfig = csProject.Configurations.Contains("Development");
