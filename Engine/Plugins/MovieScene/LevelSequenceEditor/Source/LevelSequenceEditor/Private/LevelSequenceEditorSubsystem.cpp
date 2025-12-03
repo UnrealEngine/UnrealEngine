@@ -1347,7 +1347,7 @@ bool ULevelSequenceEditorSubsystem::BakeTransformWithSettings(const TArray<FMovi
 		Settings.EndFrame = ConvertFrameTime(Settings.EndFrame, DisplayRate, TickResolution).GetFrame();
 	}
 
-	return FSequencerUtilities::BakeTransform(Sequencer.ToSharedRef(), ObjectBindings, InSettings);
+	return FSequencerUtilities::BakeTransform(Sequencer.ToSharedRef(), ObjectBindings, Settings);
 }
 
 void ULevelSequenceEditorSubsystem::FixActorReferences()
