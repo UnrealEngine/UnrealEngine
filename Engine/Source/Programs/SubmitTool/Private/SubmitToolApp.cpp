@@ -48,6 +48,7 @@ public:
 private:
 
 	FModelInterface* ModelInterface;
+	FSubmitToolCommandHandler CommandHandler;
 	SubmitToolWindow Window;
 	TSharedRef<SDockTab> MainDockTab;
 	TSharedRef<FUICommandList> CommandList;
@@ -73,7 +74,6 @@ void FSlateUI::Build(FSubmitToolUserPrefs* UserPrefs)
 	TabManager->SetCanDoDragOperation(false);
 
 	// set the main menu commands and interface
-	FSubmitToolCommandHandler CommandHandler;
 	CommandHandler.AddToCommandList(ModelInterface, CommandList);
 
 	FMenuBarBuilder MenuBarBuilder = FMenuBarBuilder(CommandList);
