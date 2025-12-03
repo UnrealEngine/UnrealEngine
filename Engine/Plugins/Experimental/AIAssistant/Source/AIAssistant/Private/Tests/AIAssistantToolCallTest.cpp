@@ -1,0 +1,118 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "AIAssistantToolCallTest.h"
+
+#include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
+
+#include "AIAssistantLog.h"
+#include "Tests/AIAssistantTestFlags.h"
+#include "JsonSchema/JsonSchemaGenerator.h"
+
+#include "AIAssistantToolCall.h"
+
+
+using namespace UE::AIAssistant;
+	
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
+#define PRINT_JSONS_TO_LOG 1
+
+static void MaybePrintJsonToLog(const TCHAR* Name, const TSharedRef<FJsonObject>& JsonObject)
+{
+#if PRINT_JSONS_TO_LOG
+	
+	FString JsonString;
+	const TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonString);
+	FJsonSerializer::Serialize(JsonObject, JsonWriter);
+	UE_LOG(LogAIAssistant, Warning, TEXT("[%s]\n%s"), Name, *JsonString);
+	
+#endif
+}
+
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantToolCallExecuteToolCallFunction,
+	"AI.Assistant.ToolCall.ExecuteToolCallFunction",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantToolCallExecuteToolCallFunction::RunTest(const FString& Parameters)
+{
+	static const FName FunctionName = "TestFunc";
+	static constexpr float FunctionInputFloatValue = 3.0f;
+	static constexpr float ClassFloatValue = 20.0f;
+	static const FString FunctionInputParamsJsonString = FString::Printf(TEXT("{\n\"InFloat\": %f\n}"), FunctionInputFloatValue);
+
+	// Create an object and provide it specific internal state. 
+	// (For this test - Using TStrongObjectPtr to prevent GC.)
+	
+	const TStrongObjectPtr InstanceObject = TStrongObjectPtr(NewObject<UToolCallFakeClass>());
+
+	InstanceObject->Float = ClassFloatValue;
+	
+	// Execute.
+	
+	const TOptional<FObjectFunctionToolCall> ToolCall = FObjectFunctionToolCall::FromNamedClassFunction(InstanceObject.Get(), FunctionName);
+	if (!TestTrue("Tool call created from class and function name.", ToolCall.IsSet()))
+	{
+		return false;
+	}
+	
+	FObjectFunctionToolCall::FFunctionInputParamsJson JsonInputParamsJson;
+	JsonInputParamsJson.Set<FString>(FunctionInputParamsJsonString);
+	const FObjectFunctionToolCall::FToolCallResult ToolCallResult = ToolCall->Execute(JsonInputParamsJson);
+	
+	if (!TestTrue("Execute tool call result does not have error.", !ToolCallResult.HasError()))
+	{
+		UE_LOG(LogAIAssistant, Error, TEXT("Tool call error - %s"), *ToolCallResult.GetError().ToString());
+		return false;
+	}
+	if (!TestTrue("Execute tool call result has value.", ToolCallResult.HasValue()))
+	{
+		return false;
+	}
+
+	const TSharedPtr<FJsonObject> JsonObject = ToolCallResult.GetValue();
+
+	MaybePrintJsonToLog(TEXT("ToolCallReturnedJsonObject"), JsonObject.ToSharedRef());
+	
+	if (!TestTrue("Execute tool call result has valid value.", JsonObject.IsValid()))
+	{
+		return false;
+	}
+	if (!TestTrue("Return object is not empty (has values.)", JsonObject->Values.Num() > 0))
+	{
+		return false;
+	}	
+	if (!TestTrue(TEXT("Return object has float returnValue."), JsonObject->HasTypedField(TEXT("returnValue"), EJson::Number)))
+	{
+		return false;
+	}
+	
+	// Check.
+	
+	const float ReturnValueFloat = JsonObject->GetNumberField(TEXT("returnValue"));
+	const float ReturnValueFloatExpected = InstanceObject->TestFunc(FunctionInputFloatValue);
+	const FString TestMessage = FString::Printf(TEXT("Return value %f is expected value %f."), ReturnValueFloat, ReturnValueFloatExpected);
+	if (!TestTrue(TestMessage, ReturnValueFloat == ReturnValueFloatExpected))
+	{
+		return false;
+	}
+	
+	// Success.
+	
+	return true;
+}
+
+
+#endif
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+

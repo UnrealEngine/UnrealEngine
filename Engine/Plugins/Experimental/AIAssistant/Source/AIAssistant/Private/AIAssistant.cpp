@@ -18,6 +18,7 @@
 #include "AIAssistantSlateQuerier.h"
 #include "AIAssistantStyle.h"
 #include "AIAssistantWebBrowser.h"
+#include "AIAssistantToolCall.h"
 
 #define LOCTEXT_NAMESPACE "FAIAssistantModule"
 
@@ -44,11 +45,13 @@ static const FName AIAssistantTabName("AIAssistant");
 		return;
 	}
 	
-		
+
 	FAIAssistantStyle::Initialize();
 	FAIAssistantStyle::ReloadTextures();
 
 
+	UE::AIAssistant::FObjectFunctionToolCall::Initialize();
+	
 	FAIAssistantCommands::Register();
 
 	PluginCommands = MakeShareable(new FUICommandList);

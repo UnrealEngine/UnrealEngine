@@ -48,6 +48,7 @@ public class AIAssistant : ModuleRules
 				"DeveloperSettings",
 				"Json",
 				"JsonUtilities",
+				"JsonUtilitiesEditor",
 				"EditorSubsystem",
 				"HTTP",
                 "EditorScriptingUtilities",
