@@ -23,12 +23,12 @@ UTG_AsyncExportTask* UTG_AsyncExportTask::TG_AsyncExportTask( UTextureGraphBase*
 	Task->bSave = bSave;
 	Task->bExportAll = bExportAll;
 
-	Task->bBlobberCachingState = TextureGraphEngine::GetBlobber()->IsCacheEnabled();
-	if (bDisableCache)
-		TextureGraphEngine::GetBlobber()->SetEnableCache(false);
-
 	if (InTextureGraph != nullptr)
 	{
+		Task->bBlobberCachingState = TextureGraphEngine::GetBlobber()->IsCacheEnabled();
+		if (bDisableCache)
+			TextureGraphEngine::GetBlobber()->SetEnableCache(false);
+
 		Task->OriginalTextureGraphPtr = InTextureGraph;
 		Task->TextureGraphPtr = Cast<UTextureGraphBase>(StaticDuplicateObject(Task->OriginalTextureGraphPtr, GetTransientPackage(), NAME_None, RF_Standalone));
 		Task->TextureGraphPtr->Initialize();
@@ -41,6 +41,11 @@ UTG_AsyncExportTask* UTG_AsyncExportTask::TG_AsyncExportTask( UTextureGraphBase*
 
 const TArray<UTextureRenderTarget2D*>& UTG_AsyncExportTask::ActivateBlocking(JobBatchPtr Batch)
 {
+	if (!IsValid(TextureGraphPtr))
+	{
+		UE_LOG(LogTextureGraph, Warning, TEXT("TG_AsyncExportTask::Cannot export Texture Graph not selected"));
+		return OutputRts;
+	}
 	TargetExportSettings = FExportSettings();
 	TargetExportSettings.OnDone.BindUFunction(this, "OnExportDone");
 
