@@ -771,7 +771,7 @@ void SSceneOutliner::Populate()
 	{
 		if (FSceneOutlinerTreeItemPtr* Item = TreeItemMap.Find(Folder))
 		{
-			OutlinerTreeView->SetItemSelection(*Item, true);
+			AddToSelection(*Item);
 		}
 	}
 	PendingFoldersSelect.Empty();
@@ -1037,8 +1037,7 @@ bool SSceneOutliner::AddItemToTree(FSceneOutlinerTreeItemRef Item)
 		{
 			if (*ActionMask & SceneOutliner::ENewItemAction::Select)
 			{
-				OutlinerTreeView->ClearSelection();
-				OutlinerTreeView->SetItemSelection(Item, true);
+				SetItemSelection(Item, true);
 			}
 
 			if (*ActionMask & SceneOutliner::ENewItemAction::Rename && CanExecuteRenameRequest(*Item))
@@ -1303,6 +1302,11 @@ void SSceneOutliner::RemoveFromSelection(const TArray<FSceneOutlinerTreeItemPtr>
 	OutlinerTreeView->SetItemSelection(InItems, false, SelectInfo);
 }
 
+void SSceneOutliner::RemoveFromSelection(const FSceneOutlinerTreeItemPtr& InItem, ESelectInfo::Type SelectInfo)
+{
+	OutlinerTreeView->SetItemSelection(InItem, false, SelectInfo);
+}
+
 void SSceneOutliner::AddFolderToSelection(const FName& FolderName)
 {
 	// Not used (but public) : For backward compatibility, we use Mode->GetRootObject()
@@ -1311,7 +1315,7 @@ void SSceneOutliner::AddFolderToSelection(const FName& FolderName)
 	{
 		if (FSceneOutlinerTreeItemPtr* ItemPtr = TreeItemMap.Find(FFolder(RootObject, FolderName)))
 		{
-			OutlinerTreeView->SetItemSelection(*ItemPtr, true);
+			AddToSelection(*ItemPtr);
 		}
 	}
 }
@@ -1324,7 +1328,7 @@ void SSceneOutliner::RemoveFolderFromSelection(const FName& FolderName)
 	{
 		if (FSceneOutlinerTreeItemPtr* ItemPtr = TreeItemMap.Find(FFolder(RootObject, FolderName)))
 		{
-			OutlinerTreeView->SetItemSelection(*ItemPtr, false);
+			RemoveFromSelection(*ItemPtr);
 		}
 	}
 }
@@ -1777,7 +1781,7 @@ void SSceneOutliner::DuplicateFoldersHierarchy()
 	{
 		if (Item->IsA<FFolderTreeItem>())
 		{
-			OutlinerTreeView->SetItemSelection(Item, true);
+			AddToSelection(Item);
 		}
 		for (const TWeakPtr<ISceneOutlinerTreeItem>& Child : Item->GetChildren())
 		{

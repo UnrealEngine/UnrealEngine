@@ -1064,6 +1064,20 @@ void FActorBrowsingMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr TreeIt
 	if (UTypedElementSelectionSet* SelectionSet = ActorSelection->GetElementSelectionSet())
 	{
 		TSet<AActor*> EditorSelectedActors(SelectionSet->GetSelectedObjects<AActor>());
+		
+		const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
+		if (ModifierKeys.IsControlDown())
+		{
+			for (AActor* SelectedActor : EditorSelectedActors)
+			{
+				// If we can't find item in tree == item is filtered out, since CTRL is held, add it to current selection
+				FSceneOutlinerTreeItemPtr Outliner = SceneOutliner->GetTreeItem(SelectedActor);
+				if (!Outliner && SelectedActor != nullptr)
+				{
+					OutlinerSelectedActors.Add(SelectedActor);
+				}
+			}
+		}
 
 		bool bChanged = false;
 		bool bAnyInPIE = false;
