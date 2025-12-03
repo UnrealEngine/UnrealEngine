@@ -1132,6 +1132,37 @@ bool FAIAssistantWebApiTestCreateConversation::RunTest(const FString& UnusedPara
 		*this, nullptr, TEXT("createConversation"), TEXT(""), Result, TEXT(""), false);
 }
 
+BEGIN_DEFINE_SPEC(FAIAssistantWebApiTest, "AI.Assistant.WebApi", AIAssistantTest::Flags);
+	FConversation Conversation;
+END_DEFINE_SPEC(FAIAssistantWebApiTest)
+
+void FAIAssistantWebApiTest::Define()
+{
+	Describe("GetConversation", [this]
+		{
+			It("passes the ConversationId to getConversation when supplied", [this]
+				{
+					FFakeWebApiContainer WebApi;
+					TOptional<FConversationId> ConversationId = MakeConversationId(123);
+					auto Result = WebApi->GetConversation(ConversationId);
+					return WebApi->TestExpectAsyncFunctionCallAndComplete(
+						*this, nullptr, TEXT("getConversation"),
+						TEXT(R"json({"id":"Conversation123","type":"ConversationId"})json"),
+						Result, *Conversation.ToJson(false), false);
+				});
+			It("passes null to getConversation when the optional is a nullopt", [this]
+				{
+					FFakeWebApiContainer WebApi;
+					TOptional<FConversationId> ConversationId;
+					auto Result = WebApi->GetConversation(ConversationId);
+					return WebApi->TestExpectAsyncFunctionCallAndComplete(
+						*this, nullptr, TEXT("getConversation"),
+						TEXT(R"json(null)json"), Result, *Conversation.ToJson(false), false);
+				});
+		});
+}
+
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApiTestAddMessageToConversation,
 	"AI.Assistant.WebApi.AddMessageToConversation",

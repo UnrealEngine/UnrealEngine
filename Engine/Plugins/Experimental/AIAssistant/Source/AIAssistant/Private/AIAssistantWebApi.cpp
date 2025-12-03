@@ -83,6 +83,21 @@ try {
 		return ExecutionFunctionParseJson<void>(*WebApiObjectName, TEXT("createConversation"));
 	}
 
+	TFuture<TValueOrError<FConversation, FString>> FWebApi::GetConversation(
+		const TOptional<FConversationId>& ConversationId)
+	{
+		if (ConversationId.IsSet())
+		{
+			return ExecutionFunctionParseJson<FConversation>(
+				*WebApiObjectName, TEXT("getConversation"), *ConversationId);
+		}
+		else
+		{
+			return ExecutionFunctionParseJson<FConversation>(
+				*WebApiObjectName, TEXT("getConversation"), nullptr);
+		}
+	}
+
 	TFuture<TValueOrError<FAgentEnvironmentHandle, FString>> FWebApi::AddAgentEnvironment(
 		const FAgentEnvironment& AgentEnvironment)
 	{

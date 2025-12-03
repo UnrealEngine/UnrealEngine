@@ -29,6 +29,7 @@ namespace UE::AIAssistant
 	{
 		FConversationId ConversationId;
 		ConversationId.Id = FString::Printf(TEXT("Conversation%i"), Index);
+		ConversationId.Type = TEXT("ConversationId");
 		return ConversationId;
 	}
 

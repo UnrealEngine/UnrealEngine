@@ -237,14 +237,16 @@ namespace UE::AIAssistant
 	{
 		// Unique ID of the conversation.
 		FString Id;
+		FString Type;
 
 		bool operator==(const FConversationId& Other) const
 		{
-			return Id == Other.Id;
+			return Id == Other.Id && Type == Other.Type;
 		}
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("id", Id);
+			JSON_SERIALIZE("type", Type);
 		END_JSON_SERIALIZER
 	};
 
@@ -436,6 +438,11 @@ namespace UE::AIAssistant
 		// Create a new conversation.
 		TFuture<TValueOrError<void, FString>> CreateConversation();
 
+		// Get a conversation by ID.
+		// If no ID is specified, the current conversation should be returned.
+		virtual TFuture<TValueOrError<FConversation, FString>> GetConversation(
+			const TOptional<FConversationId>& ConversationId);
+
 		// Add an agent environment for the currently logged in user
 		// returning the ID. If a matching environment already exists for the
 		// user, this should return the existing environment (i.e upsert).
@@ -497,6 +504,14 @@ namespace UE::AIAssistant
 			const JsonSerializableArgType& Argument)
 		{
 			return ExecuteFunction(InstanceName, FunctionName, *Argument.ToJson(false));
+		}
+		
+		// Execute a javascript function converting an empty argument to JSON null.
+		TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult> ExecuteFunctionWithJsonArgument(
+			const TCHAR* InstanceName, const TCHAR* FunctionName,
+			std::nullptr_t NullPtr)
+		{
+			return ExecuteFunction(InstanceName, FunctionName, TEXT("null"));
 		}
 
 		// Create a promise and handler for the execution of a JavaScript function that optionally
@@ -608,7 +623,7 @@ namespace UE::AIAssistant
 
 FORCEINLINE uint32 GetTypeHash(const UE::AIAssistant::FConversationId& Id)
 {
-	return GetTypeHash(Id.Id);
+	return HashCombine(GetTypeHash(Id.Id), GetTypeHash(Id.Type));
 }
 
 FORCEINLINE uint32 GetTypeHash(const UE::AIAssistant::FMessageId& Id)
