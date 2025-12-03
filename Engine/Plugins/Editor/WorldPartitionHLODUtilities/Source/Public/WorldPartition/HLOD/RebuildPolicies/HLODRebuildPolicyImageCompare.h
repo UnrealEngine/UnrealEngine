@@ -29,6 +29,12 @@ struct FHLODCaptureImage
 {
 	GENERATED_BODY()
 
+	FHLODCaptureImage()
+	: Width(0)
+	, Height(0)
+	, BytesPerPixel(0)
+	{}
+
 	UPROPERTY()
 	int32 Width;
 
@@ -49,6 +55,13 @@ USTRUCT()
 struct FHLODCaptureFrame
 {
 	GENERATED_BODY()
+
+	FHLODCaptureFrame()
+		: CameraLocation(ForceInitToZero)
+		, CameraRotation(ForceInitToZero)
+		, OrthoWidth(0.0f)
+	{
+	}
 
 	UPROPERTY()
 	FVector CameraLocation;
