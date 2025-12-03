@@ -414,6 +414,36 @@ UContextualAnimSceneAsset::UContextualAnimSceneAsset(const FObjectInitializer& O
 	SampleRate = 15;
 }
 
+void UContextualAnimSceneAsset::PostLoad()
+{
+	Super::PostLoad();
+
+
+	// Only do this during editor time because that is when we can fix it up.
+// This means that properties will be fixed up during a cook!
+#if WITH_EDITORONLY_DATA
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+		if (CollisionBehavior_DEPRECATED != EContextualAnimCollisionBehavior::None)
+		{
+			UE_LOG(LogContextualAnim, Log, TEXT("UContextualAnimSceneAsset::PostLoad - Collision Behavior Deprecation, Adding Entry For %s (%s)"), *GetNameSafe(this), *UEnum::GetValueAsString(CollisionBehavior_DEPRECATED));
+
+			FContextualAnimCollisionBehaviorParams BehaviourParams;
+			BehaviourParams.CollisionBehavior = CollisionBehavior_DEPRECATED;
+			BehaviourParams.CollisionChannelsToIgnoreParams = CollisionChannelsToIgnoreParams_DEPRECATED;
+
+			CollisionBehaviors.Insert(BehaviourParams, 0);
+
+			CollisionBehavior_DEPRECATED = EContextualAnimCollisionBehavior::None;
+			CollisionChannelsToIgnoreParams_DEPRECATED.Empty();
+		}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
+
+	
+}
+
 void UContextualAnimSceneAsset::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -928,20 +958,6 @@ void UContextualAnimSceneAsset::GetAlignmentPointsForSecondaryRoleConsideringSel
 			}
 		}
 	}
-}
-
-const TArray<TEnumAsByte<ECollisionChannel>>& UContextualAnimSceneAsset::GetCollisionChannelsToIgnoreForRole(FName Role) const
-{
-	if (CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreChannels)
-	{
-		if (const FContextualAnimIgnoreChannelsParam* Param = CollisionChannelsToIgnoreParams.FindByPredicate([Role](const FContextualAnimIgnoreChannelsParam& Item){ return Item.Role == Role; }))
-		{
-			return Param->Channels;
-		}
-	}
-
-	static const TArray<TEnumAsByte<ECollisionChannel>> EmptyArray;
-	return EmptyArray;
 }
 
 // Blueprint Interface

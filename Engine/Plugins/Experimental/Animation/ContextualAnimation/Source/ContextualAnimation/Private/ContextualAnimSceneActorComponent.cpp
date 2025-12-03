@@ -23,6 +23,7 @@
 #include "Engine/World.h"
 #include "SceneView.h"
 #include "TimerManager.h"
+#include "Engine/CollisionProfile.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ContextualAnimSceneActorComponent)
 
@@ -1008,26 +1009,37 @@ void UContextualAnimSceneActorComponent::SetCollisionState(const FContextualAnim
 {
 	if (const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset())
 	{
-		const EContextualAnimCollisionBehavior CollisionBehavior = Asset->GetCollisionBehavior();
-		if (CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreActorWhenMoving)
+		const TArray<FContextualAnimCollisionBehaviorParams>& CollisionBehaviorParams = Asset->GetCollisionBehaviors();
+		for (const FContextualAnimCollisionBehaviorParams& CollisionBehaviorParam : CollisionBehaviorParams)
 		{
-			SetIgnoreCollisionWithOtherActors(true);
-		}
-		else if (CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreChannels)
-		{
-			if (UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(GetOwner()->GetRootComponent()))
+			if (CollisionBehaviorParam.CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreActorWhenMoving)
 			{
-				const TArray<TEnumAsByte<ECollisionChannel>>& ChannelsToIgnore = Asset->GetCollisionChannelsToIgnoreForRole(Bindings.GetRoleFromBinding(Binding));
-				if (ChannelsToIgnore.Num() > 0)
+				SetIgnoreCollisionWithOtherActors(true);
+			}
+			else if (CollisionBehaviorParam.CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreChannels)
+			{
+				if (UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(GetOwner()->GetRootComponent()))
 				{
-					CharacterPropertiesBackup.CollisionResponses.Reset(ChannelsToIgnore.Num());
-					for (ECollisionChannel Channel : ChannelsToIgnore)
+					const TArray<TEnumAsByte<ECollisionChannel>>& ChannelsToIgnore = CollisionBehaviorParam.GetCollisionChannelsToIgnoreForRole(Bindings.GetRoleFromBinding(Binding));
+					if (ChannelsToIgnore.Num() > 0)
 					{
-						ECollisionResponse Response = RootPrimitiveComponent->GetCollisionResponseToChannel(Channel);
-						CharacterPropertiesBackup.CollisionResponses.Add(MakeTuple(Channel, Response));
+						CharacterPropertiesBackup.CollisionResponses.Reset(ChannelsToIgnore.Num());
+						for (ECollisionChannel Channel : ChannelsToIgnore)
+						{
+							ECollisionResponse Response = RootPrimitiveComponent->GetCollisionResponseToChannel(Channel);
+							CharacterPropertiesBackup.CollisionResponses.Add(MakeTuple(Channel, Response));
 
-						RootPrimitiveComponent->SetCollisionResponseToChannel(Channel, ECR_Ignore);
+							RootPrimitiveComponent->SetCollisionResponseToChannel(Channel, ECR_Ignore);
+						}
 					}
+				}
+			}
+			else if (CollisionBehaviorParam.CollisionBehavior == EContextualAnimCollisionBehavior::CollisionProfile)
+			{
+				if (UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(GetOwner()->GetRootComponent()))
+				{
+					CharacterPropertiesBackup.CollisionProfileResponses = RootPrimitiveComponent->GetCollisionResponseToChannels();
+					RootPrimitiveComponent->SetCollisionProfileName(CollisionBehaviorParam.GetCollisionProfileNameForRole(Bindings.GetRoleFromBinding(Binding)).Name);
 				}
 			}
 		}
@@ -1038,21 +1050,35 @@ void UContextualAnimSceneActorComponent::RestoreCollisionState(const FContextual
 {
 	if (const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset())
 	{
-		const EContextualAnimCollisionBehavior CollisionBehavior = Asset->GetCollisionBehavior();
-		if (CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreActorWhenMoving)
+		const TArray<FContextualAnimCollisionBehaviorParams>& CollisionBehaviorParams = Asset->GetCollisionBehaviors();
+		for (const FContextualAnimCollisionBehaviorParams& CollisionBehaviorParam : CollisionBehaviorParams)
 		{
-			SetIgnoreCollisionWithOtherActors(false);
-		}
-		else if (CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreChannels)
-		{
-			if (UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(GetOwner()->GetRootComponent()))
+			if (CollisionBehaviorParam.CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreActorWhenMoving)
 			{
-				for (const TTuple<ECollisionChannel, ECollisionResponse>& Response : CharacterPropertiesBackup.CollisionResponses)
+				SetIgnoreCollisionWithOtherActors(false);
+			}
+			else if (CollisionBehaviorParam.CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreChannels)
+			{
+				if (UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(GetOwner()->GetRootComponent()))
 				{
-					RootPrimitiveComponent->SetCollisionResponseToChannel(Response.Get<0>(), Response.Get<1>());
-				}
+					for (const TTuple<ECollisionChannel, ECollisionResponse>& Response : CharacterPropertiesBackup.CollisionResponses)
+					{
+						RootPrimitiveComponent->SetCollisionResponseToChannel(Response.Get<0>(), Response.Get<1>());
+					}
 
-				CharacterPropertiesBackup.CollisionResponses.Reset();
+					CharacterPropertiesBackup.CollisionResponses.Reset();
+				}
+			}
+			else if (CollisionBehaviorParam.CollisionBehavior == EContextualAnimCollisionBehavior::CollisionProfile)
+			{
+				if (UPrimitiveComponent* RootPrimitiveComponent = Cast<UPrimitiveComponent>(GetOwner()->GetRootComponent()))
+				{
+					if (CharacterPropertiesBackup.CollisionProfileResponses.IsSet())
+					{
+						RootPrimitiveComponent->SetCollisionResponseToChannels(CharacterPropertiesBackup.CollisionProfileResponses.GetValue());
+						CharacterPropertiesBackup.CollisionProfileResponses.Reset();
+					}
+				}
 			}
 		}
 	}
@@ -1184,10 +1210,13 @@ void UContextualAnimSceneActorComponent::OtherActorLeftScene(AActor& Actor)
 	{
 		if (const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset())
 		{
-			const EContextualAnimCollisionBehavior CollisionBehavior = Asset->GetCollisionBehavior();
-			if (CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreActorWhenMoving)
+			const TArray<FContextualAnimCollisionBehaviorParams>& CollisionBehaviorParams = Asset->GetCollisionBehaviors();
+			for (const FContextualAnimCollisionBehaviorParams& CollisionBehaviorParam : CollisionBehaviorParams)
 			{
-				SetIgnoreCollisionWithActor(Actor, false);
+				if (CollisionBehaviorParam.CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreActorWhenMoving)
+				{
+					SetIgnoreCollisionWithActor(Actor, false);
+				}
 			}
 
 			Bindings.RemoveActor(Actor);

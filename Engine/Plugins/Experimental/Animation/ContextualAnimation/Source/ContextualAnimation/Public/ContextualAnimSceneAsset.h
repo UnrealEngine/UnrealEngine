@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Engine/CollisionProfile.h"
 #include "Engine/DataAsset.h"
 #include "ContextualAnimTypes.h"
 #include "ContextualAnimSceneAsset.generated.h"
@@ -16,7 +17,8 @@ enum class EContextualAnimCollisionBehavior : uint8
 {
 	None,
 	IgnoreActorWhenMoving,
-	IgnoreChannels
+	IgnoreChannels,
+	CollisionProfile
 };
 
 USTRUCT(BlueprintType)
@@ -29,6 +31,61 @@ struct FContextualAnimIgnoreChannelsParam
 
 	UPROPERTY(EditAnywhere, Category = "Defaults")
 	TArray<TEnumAsByte<ECollisionChannel>> Channels;
+};
+
+USTRUCT(BlueprintType)
+struct FContextualAnimCollisionProfileParam
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Defaults", meta = (GetOptions = "GetRoles"))
+	FName Role = NAME_None;
+
+	UPROPERTY(EditAnywhere, Category = "Defaults")
+	FCollisionProfileName Profile;
+};
+
+USTRUCT(BlueprintType)
+struct FContextualAnimCollisionBehaviorParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	EContextualAnimCollisionBehavior CollisionBehavior = EContextualAnimCollisionBehavior::None;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "CollisionBehavior==EContextualAnimCollisionBehavior::IgnoreChannels", EditConditionHides))
+	TArray<FContextualAnimIgnoreChannelsParam> CollisionChannelsToIgnoreParams;
+
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "CollisionBehavior==EContextualAnimCollisionBehavior::CollisionProfile", EditConditionHides))
+	TArray<FContextualAnimCollisionProfileParam> CollisionProfileParams;
+
+	const TArray<TEnumAsByte<ECollisionChannel>>& GetCollisionChannelsToIgnoreForRole(FName Role) const
+	{
+		if (CollisionBehavior == EContextualAnimCollisionBehavior::IgnoreChannels)
+		{
+			if (const FContextualAnimIgnoreChannelsParam* Param = CollisionChannelsToIgnoreParams.FindByPredicate([Role](const FContextualAnimIgnoreChannelsParam& Item) { return Item.Role == Role; }))
+			{
+				return Param->Channels;
+			}
+		}
+
+		static const TArray<TEnumAsByte<ECollisionChannel>> EmptyArray;
+		return EmptyArray;
+	}
+
+	FCollisionProfileName GetCollisionProfileNameForRole(FName Role) const
+	{
+		if (CollisionBehavior == EContextualAnimCollisionBehavior::CollisionProfile)
+		{
+			if (const FContextualAnimCollisionProfileParam* Param = CollisionProfileParams.FindByPredicate([Role](const FContextualAnimCollisionProfileParam& Item) { return Item.Role == Role; }))
+			{
+				return Param->Profile;
+			}
+		}
+
+		return FCollisionProfileName();
+	}
+
 };
 
 USTRUCT()
@@ -227,6 +284,9 @@ public:
 	typedef TFunctionRef<UE::ContextualAnim::EForEachResult(const FContextualAnimTrack& AnimTrack)> FForEachAnimTrackFunction;
 
 	UE_API UContextualAnimSceneAsset(const FObjectInitializer& ObjectInitializer);
+	
+	/** Migrate deprecated objects. */
+	UE_API virtual void PostLoad() override;
 
 	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 
@@ -235,15 +295,16 @@ public:
 	UE_API void ForEachAnimTrack(FForEachAnimTrackFunction Function) const;
 
 	inline const FName& GetPrimaryRole() const { return PrimaryRole; }
-	inline EContextualAnimCollisionBehavior GetCollisionBehavior() const { return CollisionBehavior; }
+	UE_DEPRECATED(5.9, "Direct access has been deprecated, Please use CollisionBehaviors array version instead")
+	inline EContextualAnimCollisionBehavior GetCollisionBehavior() const { return CollisionBehaviors.Num() > 0 ? CollisionBehaviors[0].CollisionBehavior : EContextualAnimCollisionBehavior::None; }
+
+	inline const TArray<FContextualAnimCollisionBehaviorParams>&  GetCollisionBehaviors() const { return CollisionBehaviors; }
 	inline int32 GetSampleRate() const { return SampleRate; }
 	inline float GetRadius() const { return Radius; }
 	inline bool ShouldPrecomputeAlignmentTracks() const { return bPrecomputeAlignmentTracks; }
 	inline bool ShouldIgnoreClientMovementErrorChecksAndCorrection() const { return bIgnoreClientMovementErrorChecksAndCorrection; }
 	inline bool ShouldDisableMovementReplicationForSimulatedProxy() const { return bDisableMovementReplicationForSimulatedProxy; }
-
-	UE_API const TArray<TEnumAsByte<ECollisionChannel>>& GetCollisionChannelsToIgnoreForRole(FName Role) const;
-	
+		
 	const TArray<FContextualAnimAttachmentParams>& GetAttachmentParams() const { return AttachmentParams; }
 
 	const FContextualAnimAttachmentParams* GetAttachmentParamsForRole(FName Role) const
@@ -358,11 +419,16 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	float Radius = 0.f;
 
-	UPROPERTY(EditAnywhere, Category = "Settings")
-	EContextualAnimCollisionBehavior CollisionBehavior = EContextualAnimCollisionBehavior::None;
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Direct access has been deprecated, Please use CollisionBehaviors array version instead"))
+	EContextualAnimCollisionBehavior CollisionBehavior_DEPRECATED = EContextualAnimCollisionBehavior::None;
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "CollisionBehavior==EContextualAnimCollisionBehavior::IgnoreChannels", EditConditionHides))
-	TArray<FContextualAnimIgnoreChannelsParam> CollisionChannelsToIgnoreParams;
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Direct access has been deprecated, Please use CollisionBehaviors array version instead"))
+	TArray<FContextualAnimIgnoreChannelsParam> CollisionChannelsToIgnoreParams_DEPRECATED;
+#endif  // WITH_EDITORONLY_DATA
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FContextualAnimCollisionBehaviorParams> CollisionBehaviors;
 
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TArray<FContextualAnimAttachmentParams> AttachmentParams;

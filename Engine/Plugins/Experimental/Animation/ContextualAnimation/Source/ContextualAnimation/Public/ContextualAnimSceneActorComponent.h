@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "ContextualAnimTypes.h"
 #include "ActorComponents/IKRigInterface.h"
 #include "Components/ActorComponent.h"
+#include "ContextualAnimTypes.h"
+
 #include "ContextualAnimSceneActorComponent.generated.h"
 
 #define UE_API CONTEXTUALANIMATION_API
@@ -292,6 +293,7 @@ protected:
 		TOptional<EMovementMode> MovementMode;
 		uint8 CustomMovementMode = 0;
 		TArray<TTuple<ECollisionChannel, ECollisionResponse>> CollisionResponses;
+		TOptional<struct FCollisionResponseContainer> CollisionProfileResponses;
 	};
 	FCharacterProperties CharacterPropertiesBackup;
 
