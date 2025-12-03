@@ -28,6 +28,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/STextBlock.h"
 #include "ZenServiceInstanceManager.h"
@@ -307,7 +308,7 @@ public:
 		Window =
 			SNew(SWindow)
 			.Title(GetWindowTitle())
-			.ClientSize(FVector2D(1000.0f, 600.0f))
+			.ClientSize(FVector2D(1280.0f, 720.0f))
 			.ActivationPolicy(EWindowActivationPolicy::Always)
 			.SizingRule(ESizingRule::UserSized)
 			.IsTopmostWindow(false)
@@ -319,53 +320,59 @@ public:
 				SNew(SBorder)
 				.BorderImage(FCoreStyle::Get().GetBrush("ToolPanel.GroupBorder"))
 				[
-					SNew(SVerticalBox)
-
-					// Menu
-					+ SVerticalBox::Slot()
-					.AutoHeight()
+					SNew(SScrollBox)
+					.Orientation(EOrientation::Orient_Horizontal)
+					+ SScrollBox::Slot()
+					.FillSize(1.0f)
 					[
-						MakeMainMenu()
-					]
+						SNew(SVerticalBox)
 
-					// Login panel
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					.Padding(0.0f, 10.0f, 5.0f, 0.0f)
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Top)
-					[
-						SNew(SBuildLogin)
-						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
-						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
-					]
+						// Menu
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							MakeMainMenu()
+						]
 
-					// Selection panel
-					+ SVerticalBox::Slot()
-					.Padding(0.0f, 10.0f, 5.0f, 10.0f)
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Fill)
-					[
-						SNew(SBuildSelection)
-						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
-						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
-						.OnBuildTransferStarted_Lambda([this]
-							(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform)
-							{
-								BuildActivity->AddBuildTransfer(Transfer, Name, Platform);
-							})
-					]
+						// Login panel
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0.0f, 10.0f, 5.0f, 0.0f)
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Top)
+						[
+							SNew(SBuildLogin)
+							.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+							.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
+						]
 
-					// Activity panel
-					+ SVerticalBox::Slot()
-					.AutoHeight()
-					.Padding(0.0f, 10.0f, 5.0f, 0.0f)
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Bottom)
-					[
-						SAssignNew(BuildActivity, SBuildActivity)
-						.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
-						.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
+						// Selection panel
+						+ SVerticalBox::Slot()
+						.Padding(0.0f, 10.0f, 5.0f, 10.0f)
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Fill)
+						[
+							SNew(SBuildSelection)
+							.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+							.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
+							.OnBuildTransferStarted_Lambda([this]
+								(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform)
+								{
+									BuildActivity->AddBuildTransfer(Transfer, Name, Platform);
+								})
+						]
+
+						// Activity panel
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(0.0f, 10.0f, 5.0f, 0.0f)
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Bottom)
+						[
+							SAssignNew(BuildActivity, SBuildActivity)
+							.ZenServiceInstance(ZenServiceInstanceManager.ToSharedRef(), &UE::Zen::FServiceInstanceManager::GetZenServiceInstance)
+							.BuildServiceInstance(BuildServiceInstanceManager.ToSharedRef(), &UE::Zen::Build::FServiceInstanceManager::GetBuildServiceInstance)
+						]
 					]
 				]
 			];
