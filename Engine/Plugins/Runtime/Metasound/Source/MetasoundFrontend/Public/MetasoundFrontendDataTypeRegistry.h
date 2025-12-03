@@ -325,6 +325,9 @@ namespace Metasound
 			/** Returns DataType info associated with the provided object. */
 			virtual bool GetDataTypeInfo(const UObject* InObject, FDataTypeRegistryInfo& OutInfo) const = 0;
 
+			/** Returns DataType info associated with the provided object class. */
+			virtual bool GetDataTypeInfo(UClass* InClass, FDataTypeRegistryInfo& OutInfo) const = 0;
+
 			/** Returns DataType info associated with the provided DataType name. */
 			virtual bool GetDataTypeInfo(const FName& InDataType, FDataTypeRegistryInfo& OutInfo) const = 0;
 

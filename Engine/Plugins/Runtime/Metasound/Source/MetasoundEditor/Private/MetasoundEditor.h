@@ -119,7 +119,6 @@ namespace Metasound::Editor
 		COUNT
 	};
 
-
 	class FEditor : public IMetasoundEditor, public FNotifyHook, public FEditorUndoClient, public FTickableEditorObject
 	{
 	public:
@@ -256,6 +255,11 @@ namespace Metasound::Editor
 		}
 
 		void SetDelayedRename();
+
+		void SetDroppedObjectsInfo(FDroppedObjectsInfo InInfo);
+		const TOptional<FDroppedObjectsInfo>& GetDroppedObjectsInfo() const;
+
+		void ClearDroppedObjectsInfo();
 
 	protected:
 		// Callbacks for action tree
@@ -650,5 +654,8 @@ namespace Metasound::Editor
 		};
 
 		TSharedPtr<FDocumentListener> DocListener;
+
+		// Objects that are currently being dropped onto the editor
+		TOptional<FDroppedObjectsInfo> DroppedObjectsInfo;
 	};
 } // namespace Metasound::Editor

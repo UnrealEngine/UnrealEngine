@@ -581,6 +581,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				virtual const IDataTypeRegistryEntry* FindDataTypeRegistryEntry(const FName& InDataTypeName) const override;
 				virtual bool GetDataTypeInfo(const UObject* InObject, FDataTypeRegistryInfo& OutInfo) const override;
+				virtual bool GetDataTypeInfo(UClass* InClass, FDataTypeRegistryInfo& OutInfo) const override;
 				virtual bool GetDataTypeInfo(const FName& InDataType, FDataTypeRegistryInfo& OutInfo) const override;
 
 				virtual void IterateDataTypeInfo(TFunctionRef<void(const FDataTypeRegistryInfo&)> InFunction) const override;
@@ -783,6 +784,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				}
 
+				return false;
+			}
+			
+			bool FDataTypeRegistry::GetDataTypeInfo(UClass* InClass, FDataTypeRegistryInfo& OutInfo) const
+			{
+				if (InClass)
+				{
+					UE::TScopeLock Lock(RegistryObjectMapMutex);
+					for (UClass* Class = InClass; Class != UObject::StaticClass(); Class = Class->GetSuperClass())
+					{
+						if (const FName* DataTypeName = RegisteredObjectClasses.Find(Class))
+						{
+							if (const IDataTypeRegistryEntry* Entry = FindDataTypeEntry(*DataTypeName))
+							{
+								const FDataTypeRegistryInfo& Info = Entry->GetDataTypeInfo();
+								if (Info.bIsExplicit && Class != InClass)
+								{
+									return false;
+								}
+								OutInfo = Info;
+								return true;
+							}
+						}
+					}
+				}
 				return false;
 			}
 

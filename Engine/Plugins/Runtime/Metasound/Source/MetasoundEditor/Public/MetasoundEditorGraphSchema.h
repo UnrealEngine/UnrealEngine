@@ -5,6 +5,7 @@
 #include "ConnectionDrawingPolicy.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphUtilities.h"
+#include "IMetasoundEditor.h"
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendController.h"
 #include "MetasoundFrontendNodesCategories.h"
@@ -22,6 +23,7 @@ class UEdGraph;
 class UEdGraphNode;
 class UMetaSoundPatch;
 class UMetasoundEditorGraphNode;
+class UMetasoundEditorGraph;
 
 
 namespace Metasound::Editor
@@ -87,7 +89,7 @@ namespace Metasound::Editor
 
 	namespace SchemaUtils
 	{
-		UEdGraphNode* PromoteToInput(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode);
+		UEdGraphNode* PromoteToInput(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode, TOptional<FMetasoundFrontendLiteral> Literal = {});
 		UEdGraphNode* PromoteToOutput(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode);
 		UEdGraphNode* PromoteToVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode);
 		UEdGraphNode* PromoteToDeferredVariable(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const UE::Slate::FDeprecateVector2DParameter& InLocation, bool bSelectNewNode);
@@ -165,7 +167,7 @@ struct FMetasoundGraphSchemaAction_NodeWithMultipleOutputs : public FMetasoundGr
 	//~ End FEdGraphSchemaAction Interface
 };
 
-/** Action to add an input reference to the graph */
+/** Action to add an input node of an existing graph input to the graph */
 USTRUCT()
 struct FMetasoundGraphSchemaAction_NewInput : public FMetasoundGraphSchemaAction_NodeWithMultipleOutputs
 {
@@ -191,6 +193,104 @@ struct FMetasoundGraphSchemaAction_NewInput : public FMetasoundGraphSchemaAction
 	{
 		return NodeID.ToString();
 	}
+	//~ End FMetasoundGraphSchemaAction Interface
+
+	//~ Begin FEdGraphSchemaAction Interface
+	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	//~ End FEdGraphSchemaAction Interface
+};
+
+/** Action to add a new graph member and member node to the graph, with the given default literal */
+USTRUCT()
+struct FMetasoundGraphSchemaAction_NewGraphMember : public FMetasoundGraphSchemaAction_NodeWithMultipleOutputs
+{
+	GENERATED_BODY();
+
+	FMetasoundGraphSchemaAction_NewGraphMember()
+		: FMetasoundGraphSchemaAction_NodeWithMultipleOutputs()
+	{}
+
+	UE_API FMetasoundGraphSchemaAction_NewGraphMember(FName InDataType, FMetasoundFrontendLiteral InLiteral, FText InNodeCategory, FText InMenuDesc, FText InToolTip, Metasound::Editor::EPrimaryContextGroup InGroup)
+		: FMetasoundGraphSchemaAction_NodeWithMultipleOutputs(InNodeCategory, InMenuDesc, InToolTip, InGroup)
+		, DataType(InDataType)
+		, DefaultLiteral(InLiteral)
+	{}
+
+	virtual ~FMetasoundGraphSchemaAction_NewGraphMember() = default;
+
+protected: 
+	FName DataType;
+	FMetasoundFrontendLiteral DefaultLiteral;
+};
+
+/** Action to add a new graph input and input node to the graph, with the given default literal */
+USTRUCT()
+struct FMetasoundGraphSchemaAction_NewGraphInput : public FMetasoundGraphSchemaAction_NewGraphMember
+{
+	GENERATED_BODY();
+
+	FMetasoundGraphSchemaAction_NewGraphInput()
+		: FMetasoundGraphSchemaAction_NewGraphMember()
+	{}
+
+	UE_API FMetasoundGraphSchemaAction_NewGraphInput(FName DataType, FMetasoundFrontendLiteral InLiteral);
+
+	virtual ~FMetasoundGraphSchemaAction_NewGraphInput() = default;
+
+	//~ Begin FMetasoundGraphSchemaAction Interface
+	UE_API virtual const FSlateBrush* GetIconBrush() const override;
+	UE_API virtual const FLinearColor& GetIconColor() const override;
+	//~ End FMetasoundGraphSchemaAction Interface
+
+	//~ Begin FEdGraphSchemaAction Interface
+	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	//~ End FEdGraphSchemaAction Interface
+};
+
+/** Action to add a new graph output and output node to the graph, with the given default literal */
+USTRUCT()
+struct FMetasoundGraphSchemaAction_NewGraphOutput : public FMetasoundGraphSchemaAction_NewGraphMember
+{
+	GENERATED_BODY();
+
+	FMetasoundGraphSchemaAction_NewGraphOutput()
+		: FMetasoundGraphSchemaAction_NewGraphMember()
+	{}
+
+	UE_API FMetasoundGraphSchemaAction_NewGraphOutput(FName DataType, FMetasoundFrontendLiteral InLiteral);
+
+	virtual ~FMetasoundGraphSchemaAction_NewGraphOutput() = default;
+
+	//~ Begin FMetasoundGraphSchemaAction Interface
+	UE_API virtual const FSlateBrush* GetIconBrush() const override;
+	UE_API virtual const FLinearColor& GetIconColor() const override;
+	//~ End FMetasoundGraphSchemaAction Interface
+
+	//~ Begin FEdGraphSchemaAction Interface
+	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
+	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+	//~ End FEdGraphSchemaAction Interface
+};
+
+/** Action to add a new graph variable and getter node to the graph, with the given default literal */
+USTRUCT()
+struct FMetasoundGraphSchemaAction_NewGraphVariable : public FMetasoundGraphSchemaAction_NewGraphMember
+{
+	GENERATED_BODY();
+
+	FMetasoundGraphSchemaAction_NewGraphVariable()
+		: FMetasoundGraphSchemaAction_NewGraphMember()
+	{}
+
+	UE_API FMetasoundGraphSchemaAction_NewGraphVariable(FName DataType, FMetasoundFrontendLiteral InLiteral);
+
+	virtual ~FMetasoundGraphSchemaAction_NewGraphVariable() = default;
+
+	//~ Begin FMetasoundGraphSchemaAction Interface
+	UE_API virtual const FSlateBrush* GetIconBrush() const override;
+	UE_API virtual const FLinearColor& GetIconColor() const override;
 	//~ End FMetasoundGraphSchemaAction Interface
 
 	//~ Begin FEdGraphSchemaAction Interface
@@ -427,8 +527,9 @@ struct FMetasoundGraphSchemaAction_NewNode : public FMetasoundGraphSchemaAction_
 		: FMetasoundGraphSchemaAction_NodeWithMultipleOutputs()
 	{}
 
-	FMetasoundGraphSchemaAction_NewNode(const FText& InNodeCategory, const FText& InMenuDesc, const FText& InToolTip, Metasound::Editor::EPrimaryContextGroup InGroup, FText InKeywords = FText::GetEmpty())
+	FMetasoundGraphSchemaAction_NewNode(const FText& InNodeCategory, const FText& InMenuDesc, const FText& InToolTip, Metasound::Editor::EPrimaryContextGroup InGroup, FText InKeywords = FText::GetEmpty(), TOptional<Metasound::Editor::FDroppedObjectsInfo> InDroppedObjectsInfo = {})
 		: FMetasoundGraphSchemaAction_NodeWithMultipleOutputs(InNodeCategory, InMenuDesc, InToolTip, InGroup, InKeywords)
+		, DroppedObjectsInfo(InDroppedObjectsInfo)
 	{}
 
 	virtual ~FMetasoundGraphSchemaAction_NewNode() = default;
@@ -445,6 +546,8 @@ struct FMetasoundGraphSchemaAction_NewNode : public FMetasoundGraphSchemaAction_
 	using FEdGraphSchemaAction::PerformAction; // Prevent hiding of deprecated base class function with FVector2D
 	UE_API virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
 	//~ End FEdGraphSchemaAction Interface
+private: 
+	TOptional<Metasound::Editor::FDroppedObjectsInfo> DroppedObjectsInfo;
 };
 
 /** Action to add nodes to the graph based on selected objects*/
@@ -604,7 +707,7 @@ private:
 
 	/** Adds actions for creating actions associated with graph DataTypes */
 	void GetConversionActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionVertexFilters InFilters = Metasound::Editor::FActionVertexFilters(), bool bShowSelectedActions = true) const;
-	void GetFunctionActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionVertexFilters InFilters = Metasound::Editor::FActionVertexFilters(), bool bShowSelectedActions = true, Metasound::Frontend::FConstGraphHandle InGraphHandle = Metasound::Frontend::IGraphController::GetInvalidHandle()) const;
+	void GetFunctionActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionVertexFilters InFilters = Metasound::Editor::FActionVertexFilters(), bool bShowSelectedActions = true, Metasound::Frontend::FConstGraphHandle InGraphHandle = Metasound::Frontend::IGraphController::GetInvalidHandle(), const UEdGraph* CurrentGraph = nullptr) const;
 	void GetVariableActions(FGraphActionMenuBuilder& ActionMenuBuilder, Metasound::Editor::FActionVertexFilters InFilters = Metasound::Editor::FActionVertexFilters(), bool bShowSelectedActions = true, Metasound::Frontend::FConstGraphHandle InGraphHandle = Metasound::Frontend::IGraphController::GetInvalidHandle()) const;
 
 	void BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin, bool bShouldTransact) const;
@@ -614,6 +717,14 @@ private:
 
 	/** Adds action for creating a comment */
 	void GetCommentAction(FGraphActionMenuBuilder& ActionMenuBuilder, const UEdGraph* CurrentGraph = nullptr) const;
+
+	// Process dropped assets
+	void DroppedMetaSoundAssetsOnGraph(const TArray<FMetasoundAssetBase*>& MetaSoundAssets, const FVector2f& GraphPosition, UMetasoundEditorGraph* MetaSoundGraph) const;
+	void DroppedNonMetaSoundAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UMetasoundEditorGraph* MetaSoundGraph) const;
+
+	// Validate dropped assets, returning true if valid
+	bool ValidateDroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString* OutTooltipText = nullptr) const;
+	bool ValidateDroppedAssetsOnPin(const TArray<FAssetData>& Assets, const UEdGraphPin* Pin, FString* OutTooltipText = nullptr) const;
 
 	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
 };

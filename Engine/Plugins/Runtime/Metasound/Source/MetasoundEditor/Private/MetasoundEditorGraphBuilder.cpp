@@ -32,6 +32,7 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocumentAccessPtr.h"
 #include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendDocumentIdGenerator.h"
 #include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendQuery.h"
 #include "MetasoundFrontendQuerySteps.h"
@@ -1291,13 +1292,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FMetasoundFrontendClassInput FGraphBuilder::CreateUniqueClassInput(UObject& InMetaSound, const FCreateNodeVertexParams& InParams, const TArray<FMetasoundFrontendClassInputDefault>& InDefaultLiterals, const FName* InNameBase)
 		{
 			using namespace Engine;
+			using namespace Frontend;
 
 			FMetasoundFrontendClassInput ClassInput;
 			UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(InMetaSound);
-			ClassInput.Name = Builder.GetConstBuilder().GenerateUniqueInputName(InNameBase ? InNameBase->ToString() : TEXT("Input"));
+			const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder.GetConstBuilder();
+			const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
+			ClassInput.Name = DocBuilder.GenerateUniqueInputName(InNameBase ? InNameBase->ToString() : TEXT("Input"));
 			ClassInput.TypeName = InParams.DataType;
-			ClassInput.VertexID = FGuid::NewGuid();
-			ClassInput.NodeID = FGuid::NewGuid();
+			ClassInput.VertexID = FDocumentIDGenerator::Get().CreateVertexID(Document);
+			ClassInput.NodeID = FDocumentIDGenerator::Get().CreateNodeID(Document);
 
 			// Can be unset if attempting to mirror parameters from a reroute, so default to reference
 			ClassInput.AccessType = InParams.AccessType == EMetasoundFrontendVertexAccessType::Unset ? EMetasoundFrontendVertexAccessType::Reference : InParams.AccessType;

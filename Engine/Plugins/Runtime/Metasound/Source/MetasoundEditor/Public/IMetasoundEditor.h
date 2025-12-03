@@ -29,3 +29,14 @@ public:
 	/** Whether or not the given editor is current associated with a UAudioComponent that is actively playing. */
 	virtual bool IsPlaying() const = 0;
 };
+
+namespace Metasound::Editor
+{
+	// For tracking objects being dropped onto the editor graph
+	struct FDroppedObjectsInfo
+	{
+		TArray<UObject*> DroppedObjects;
+		FModifierKeysState ModifierKeys;
+		FName TypeName;
+	};
+}

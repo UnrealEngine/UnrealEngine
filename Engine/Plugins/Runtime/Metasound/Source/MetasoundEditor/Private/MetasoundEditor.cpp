@@ -5968,6 +5968,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				FGraphBuilder::RegisterGraphWithFrontend(ParentMetasound, MoveTemp(RegOptions));
 			}
 		}
+
+		void FEditor::SetDroppedObjectsInfo(FDroppedObjectsInfo InInfo)
+		{
+			DroppedObjectsInfo = TOptional<FDroppedObjectsInfo>(MoveTemp(InInfo));
+		}
+
+		const TOptional<FDroppedObjectsInfo>& FEditor::GetDroppedObjectsInfo() const
+		{
+			return DroppedObjectsInfo;
+		}
+
+		void FEditor::ClearDroppedObjectsInfo()
+		{
+			DroppedObjectsInfo.Reset();
+		}
 	}
 }
 
