@@ -2702,5 +2702,10 @@ bool URigVMEdGraphSchema::IsRigVMDefaultEvent(const FName& InEventName) const
 	return false;
 }
 
+bool URigVMEdGraphSchema::ShouldHidePinOnNode(const URigVMPin* InModelPin) const
+{
+	return false;
+}
+
 #undef LOCTEXT_NAMESPACE
 

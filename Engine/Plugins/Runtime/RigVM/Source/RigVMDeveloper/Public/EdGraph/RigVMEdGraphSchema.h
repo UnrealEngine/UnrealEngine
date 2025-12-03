@@ -397,6 +397,9 @@ public:
 
 	UE_API virtual bool IsRigVMDefaultEvent(const FName& InEventName) const;
 
+	// Allows to hide an input variable pin from node node
+	UE_API virtual bool ShouldHidePinOnNode(const URigVMPin* InModelPin) const;
+
 private:
 
 	const UEdGraphPin* LastPinForCompatibleCheck = nullptr;

@@ -18,6 +18,7 @@ class UAnimNextEdGraphSchema : public URigVMEdGraphSchema
 
 	// URigVMEdGraphSchema interface
 	virtual TSubclassOf<URigVMEdGraphNode> GetGraphNodeClass(const URigVMEdGraph* InGraph) const override { return UAnimNextEdGraphNode::StaticClass(); }
+	UE_API virtual bool ShouldHidePinOnNode(const URigVMPin* InModelPin) const override;
 
 	// UEdGraphSchema interface
 	UE_API virtual void GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const override;

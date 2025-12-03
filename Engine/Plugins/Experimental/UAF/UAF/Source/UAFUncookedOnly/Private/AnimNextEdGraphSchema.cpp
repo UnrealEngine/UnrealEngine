@@ -11,6 +11,21 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextEdGraphSchema"
 
+bool UAnimNextEdGraphSchema::ShouldHidePinOnNode(const URigVMPin* InModelPin) const
+{
+	if (InModelPin)
+	{
+		if (const URigVMPin* RootPin = InModelPin->GetRootPin())
+		{
+			if (RootPin->IsDefinedAsInputVariable() && !RootPin->GetBoundVariableName().IsEmpty())
+			{
+				return true;
+			}
+		}
+	}
+	return Super::ShouldHidePinOnNode(InModelPin);
+}
+
 void UAnimNextEdGraphSchema::GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const
 {
 	Super::GetGraphDisplayInformation(Graph, DisplayInfo);

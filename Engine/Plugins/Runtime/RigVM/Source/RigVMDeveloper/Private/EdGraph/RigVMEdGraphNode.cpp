@@ -773,6 +773,15 @@ bool URigVMEdGraphNode::CreateGraphPinFromModelPin(const URigVMPin* InModelPin, 
 		return false;
 	}
 
+	// obey to the schema. certain pins may be hidden as per schema contract.
+	if (const URigVMEdGraphSchema* Schema = Cast<URigVMEdGraphSchema>(GetSchema()))
+	{
+		if (Schema->ShouldHidePinOnNode(InModelPin))
+		{
+			return false;
+		}
+	}
+
 	const FString Category = InModelPin->GetCategory();
 	if(!Category.IsEmpty())
 	{
