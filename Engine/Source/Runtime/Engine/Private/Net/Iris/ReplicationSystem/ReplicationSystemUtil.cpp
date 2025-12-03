@@ -238,7 +238,10 @@ UReplicationSystem* FReplicationSystemUtil::GetReplicationSystem(const AActor* A
 
 	if (const UNetConnection* NetConnection = Actor->GetNetConnection())
 	{
-		return NetConnection->Driver->GetReplicationSystem();
+		if (NetConnection->Driver)
+		{
+			return NetConnection->Driver->GetReplicationSystem();
+		}
 	}
 
 	UNetDriver* NetDriver = Actor->GetNetDriver();
