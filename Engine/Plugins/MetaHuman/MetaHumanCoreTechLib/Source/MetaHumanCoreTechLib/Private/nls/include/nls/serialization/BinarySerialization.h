@@ -150,11 +150,18 @@ template <class T>
 bool FromBinaryFile(FILE* pFile, Eigen::SparseMatrix<T>& mat) {
     int rows, cols, nnz;
 
-    bool success = true;
-
-    success &= (fread(&rows, sizeof(int), 1, pFile) == 1);
-    success &= (fread(&cols, sizeof(int), 1, pFile) == 1);
-    success &= (fread(&nnz,  sizeof(int), 1, pFile) == 1);
+    if (fread(&rows, sizeof(int), 1, pFile) != 1)
+    {
+        return false;
+    }
+    if (fread(&cols, sizeof(int), 1, pFile) != 1)
+    {
+        return false;
+    }
+    if (fread(&nnz, sizeof(int), 1, pFile) != 1)
+    {
+        return false;
+    }
 
     std::vector<Eigen::Triplet<T>> triplets;
     triplets.reserve(nnz);
@@ -162,26 +169,45 @@ bool FromBinaryFile(FILE* pFile, Eigen::SparseMatrix<T>& mat) {
     for (int i = 0; i < nnz; ++i) {
         int row, col;
         T value;
-        success &= (fread(&row, sizeof(int), 1, pFile) == 1);
-        success &= (fread(&col, sizeof(int), 1, pFile) == 1);
-        success &= (fread(&value, sizeof(T), 1, pFile) == 1);
+
+        if (fread(&row, sizeof(int), 1, pFile) != 1)
+        {
+            return false;
+        }
+        if (fread(&col, sizeof(int), 1, pFile) != 1)
+        {
+            return false;
+        }
+
+        if (fread(&value, sizeof(T), 1, pFile) != 1)
+        {
+            return false;
+        }
+
         triplets.emplace_back(row, col, value);
     }
 
     mat.resize(rows, cols);
     mat.setFromTriplets(triplets.begin(), triplets.end());
-    return success;
+    return true;
 }
 
 //! Deserializes a column-major matrix from binary format
 template <class T, int R, int C>
 bool FromBinaryFile(FILE* pFile, Eigen::Matrix<T, R, C>& mat)
 {
-    bool success = true;
     int r = 0;
     int c = 0;
-    success &= (fread(&r, sizeof(r), 1, pFile) == 1);
-    success &= (fread(&c, sizeof(c), 1, pFile) == 1);
+
+    if (fread(&r, sizeof(r), 1, pFile) != 1)
+    {
+        return false;
+    }
+    if (fread(&c, sizeof(c), 1, pFile) != 1)
+    {
+        return false;
+    }
+
     if constexpr (R >= 0)
     {
         if (r != R) { return false; }
@@ -193,9 +219,12 @@ bool FromBinaryFile(FILE* pFile, Eigen::Matrix<T, R, C>& mat)
     mat.resize(r, c);
     if (mat.size() > 0)
     {
-        success &= (fread(mat.data(), sizeof(T) * r * c, 1, pFile) == 1);
+        if (fread(mat.data(), sizeof(T) * r * c, 1, pFile) != 1)
+        {
+            return false;
+        }
     }
-    return success;
+    return true;
 }
 
 template <typename S, typename T>
