@@ -39,6 +39,8 @@ struct FButtonArgs : public TSharedFromThis<FButtonArgs>
 	FOnGetContent OnGetMenuContent;
 	FGetDecoratedButtonDelegate GetDecoratedButtonDelegate;
 
+	TAttribute<EVisibility> VisibilityOverride;
+
 	explicit FButtonArgs() {}
 };
 

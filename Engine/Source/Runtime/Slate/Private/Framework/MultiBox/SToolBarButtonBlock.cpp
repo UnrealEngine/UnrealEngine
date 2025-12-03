@@ -28,6 +28,10 @@ FToolBarButtonBlock::FToolBarButtonBlock(FButtonArgs ButtonArgs)
 	, bForceSmallIcons(false)
 	, GetDecoratedButtonDelegate(ButtonArgs.GetDecoratedButtonDelegate)
 {
+	if (ButtonArgs.VisibilityOverride.IsSet())
+	{
+		SetVisibilityOverride(ButtonArgs.VisibilityOverride);
+	}
 }
 
 FToolBarButtonBlock::FToolBarButtonBlock(

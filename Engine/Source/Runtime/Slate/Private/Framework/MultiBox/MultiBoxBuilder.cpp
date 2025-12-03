@@ -692,6 +692,11 @@ void FToolBarBuilder::AddToolBarButton(const FButtonArgs& Args)
 	NewToolBarButtonBlock->SetOnGetMenuContent(Args.OnGetMenuContent);
 	NewToolBarButtonBlock->SetGetDecoratedButtonDelegate( Args.GetDecoratedButtonDelegate );
 	
+	if (Args.VisibilityOverride.IsSet())
+	{
+		NewToolBarButtonBlock->SetVisibilityOverride(Args.VisibilityOverride);
+	}	
+
 	if (bHasUserInteractionType)
 	{
 		NewToolBarButtonBlock->SetStyleNameOverride(CurrentStyleOverride);
