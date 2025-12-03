@@ -304,7 +304,7 @@ static constexpr AutoRTFM::EWriteFlags AutoRTFMWriteFlagsFor = Detail::TAutoRTFM
 // the AutoRTFM::EWriteFlags::CustomRollback flag. This flag is used exclusively
 // by TWriteBarrier so that write-barriers are performed for rollbacks of the
 // TWriteBarrier value.
-void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, autortfm_write_flags Flags);
+COREUOBJECT_API void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, autortfm_write_flags Flags);
 
 } // namespace Verse
 

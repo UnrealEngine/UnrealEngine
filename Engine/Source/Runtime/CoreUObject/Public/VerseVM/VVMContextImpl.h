@@ -478,8 +478,8 @@ struct FContextImpl
 	COREUOBJECT_API void StartComputationWatchdog();
 	void PauseComputationWatchdog() { bVerseIsRunning.store(false, std::memory_order_seq_cst); }
 	void StopComputationWatchdog();
-	static void AttachedDebugger();
-	static void DetachedDebugger();
+	COREUOBJECT_API static void AttachedDebugger();
+	COREUOBJECT_API static void DetachedDebugger();
 
 	COREUOBJECT_API VPackage* SetCurrentPackage(VPackage* Package);
 	VPackage* GetCurrentPackage()
