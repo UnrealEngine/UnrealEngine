@@ -22,6 +22,7 @@ class UViewportInteractionsBehaviorSource;
 struct FSlateBrush;
 struct FToolMenuContext;
 class SDepthBar;
+class SEditorViewportGridPanel;
 
 class SEditorViewport
 	: public SCompoundWidget
@@ -329,8 +330,14 @@ protected:
 	 */
 	static UNREALED_API TSharedPtr<SWidget> CreateViewportIndicatorWidget(const TAttribute<EVisibility>& InVisibility);
 
+	UNREALED_API void SetAspectRatio(float AspectRatioIn);
+	UNREALED_API void SetUsePlatformAspectRatio();
+	UNREALED_API void UnsetAspectRatio();
+
 protected:
 	TSharedPtr<SOverlay> ViewportOverlay;
+
+	TSharedPtr<SEditorViewportGridPanel> ViewportAspectRatioManager;
 
 	/** Viewport that renders the scene provided by the viewport client */
 	TSharedPtr<FSceneViewport> SceneViewport;

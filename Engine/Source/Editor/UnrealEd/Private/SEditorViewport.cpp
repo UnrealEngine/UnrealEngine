@@ -272,28 +272,15 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 		}
 	}
 
-	if (bIsMainViewport)
-	{
-		// We wrap the main editor viewport in the middle of a 3x3 grid in order to restrict aspect ratio for preview platforms that request it.
-		VerticalBox->AddSlot()
-			[
-				SNew(SGlobalPlayWorldActions)
-					[
-						SNew(SEditorViewportGridPanel)
-						.ViewportWidget(ViewportWidget)
-					]
-			];
-	}
-	else
-	{
-		VerticalBox->AddSlot()
-			[
-				SNew(SGlobalPlayWorldActions)
-					[
-						ViewportWidget.ToSharedRef()
-					]
-			];
-	}
+	// We wrap the viewports in the middle of a 3x3 grid in order to restrict aspect ratio for preview platforms that request it or for manual aspect ratio restrictions.
+	VerticalBox->AddSlot()
+		[
+			SNew(SGlobalPlayWorldActions)
+				[
+					SAssignNew(ViewportAspectRatioManager, SEditorViewportGridPanel)
+					.ViewportWidget(ViewportWidget)
+				]
+		];
 	// clang-format on
 	
 	if (TSharedPtr<SWidget> DepthBarWidget = BuildViewportDepthBar())
@@ -1374,6 +1361,22 @@ TSharedPtr<SWidget> SEditorViewport::CreateViewportIndicatorWidget(const TAttrib
 			.GradientColors(GradientStops)
 			.Orientation(EOrientation::Orient_Vertical)
 		];
+}
+
+void SEditorViewport::SetAspectRatio(float AspectRatioIn)
+{	
+	ViewportAspectRatioManager->SetAspectRatioConstraint(AspectRatioIn);
+	ViewportAspectRatioManager->SetAspectRatioMode(SEditorViewportGridPanel::EAspectRatioMode::Constrained);
+}
+
+void SEditorViewport::SetUsePlatformAspectRatio()
+{
+	ViewportAspectRatioManager->SetAspectRatioMode(SEditorViewportGridPanel::EAspectRatioMode::Platform);
+}
+
+void SEditorViewport::UnsetAspectRatio()
+{
+	ViewportAspectRatioManager->SetAspectRatioMode(SEditorViewportGridPanel::EAspectRatioMode::Unconstrained);	
 }
 
 bool SEditorViewport::IsPreviewingScreenPercentage() const
