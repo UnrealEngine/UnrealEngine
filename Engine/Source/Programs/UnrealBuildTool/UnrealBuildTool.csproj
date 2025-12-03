@@ -109,10 +109,6 @@
     <!-- Required by Ionic -->
     <PackageReference Include="System.Security.Permissions" Version="8.0.0" />
     <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
-
-    <!-- Added as a temporary workaround to running from visual studio where the system version of dotnet is run. 
-         Adding a loader context resolves many of the issues, but it still fails when MSBuild tries to write the json -->
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
 
   <!-- Various batch files and shell scripts that build or run UnrealBuildTool -->

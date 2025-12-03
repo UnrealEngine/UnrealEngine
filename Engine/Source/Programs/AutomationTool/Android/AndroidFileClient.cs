@@ -18,7 +18,6 @@ using AutomationScripts;
 using System.Net;
 using System.Net.Sockets;
 using System.IO.Compression;
-using Newtonsoft.Json.Linq;
 using Microsoft.Extensions.Logging;
 
 using static AutomationTool.CommandUtils;
