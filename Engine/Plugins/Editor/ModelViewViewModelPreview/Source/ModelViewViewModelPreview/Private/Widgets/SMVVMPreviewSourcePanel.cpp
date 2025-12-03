@@ -70,14 +70,20 @@ namespace UE::MVVM::Private
 		ChildSlot
 		[
 			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
-			.Padding(FMargin(4.f))
+			.BorderImage(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>("ListView").BackgroundBrush)
+			.Padding(4.f)
 			[
 				SAssignNew(SourceListView, Private::SPreviewSourceView)
 				.ListItemsSource(&SourceList)
 				.SelectionMode(ESelectionMode::Single)
 				.OnGenerateRow(this, &SPreviewSourcePanel::GenerateWidget)
 				.OnSelectionChanged(this, &SPreviewSourcePanel::HandleSourceSelectionChanged)
+				.HeaderRow(
+					SNew(SHeaderRow)
+					+ SHeaderRow::Column("Sources")
+					.FillWidth(1.f)
+					.DefaultLabel(LOCTEXT("Sources", "Sources"))
+				)
 			]
 		];
 

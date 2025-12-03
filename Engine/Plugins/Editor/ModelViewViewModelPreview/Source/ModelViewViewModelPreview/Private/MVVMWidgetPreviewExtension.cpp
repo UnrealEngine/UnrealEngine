@@ -5,7 +5,7 @@
 #include "Framework/Docking/LayoutExtender.h"
 #include "IWidgetPreviewToolkit.h"
 #include "Styling/MVVMWidgetPreviewStyle.h"
-#include "Widgets/SMVVMPreviewSourcePanel.h"
+#include "Widgets/SMVVMPreviewViewmodels.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "MVVMWidgetPreviewExtension"
@@ -71,9 +71,7 @@ namespace UE::MVVM::Private
 
 		if (InWeakPreviewEditor.IsValid())
 		{
-			DockTab->SetContent(
-				SNew(UE::MVVM::Private::SPreviewSourcePanel, InWeakPreviewEditor.Pin())
-				.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("PreviewSourcePanel"))));
+			DockTab->SetContent(SNew(UE::MVVM::Private::SMVVMPreviewViewmodels, InWeakPreviewEditor.Pin()));
 		}
 		else
 		{

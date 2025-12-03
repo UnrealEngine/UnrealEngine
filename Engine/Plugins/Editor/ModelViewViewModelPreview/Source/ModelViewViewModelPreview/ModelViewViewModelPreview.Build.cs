@@ -16,14 +16,18 @@ public class ModelViewViewModelPreview : ModuleRules
 			new string[]
 			{
 				"AdvancedWidgets",
+				"ApplicationCore",
 				"Core",
 				"CoreUObject",
+				"FieldNotification",
 				"InputCore",
+				"MessageLog",
 				"ModelViewViewModel",
 				"ModelViewViewModelBlueprint",
 				"Projects",
 				"Slate",
 				"SlateCore",
+				"UMG",
 				"UMGWidgetPreview",
 			});
 	}
