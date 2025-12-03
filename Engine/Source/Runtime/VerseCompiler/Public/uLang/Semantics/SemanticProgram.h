@@ -14,7 +14,7 @@
 #include "uLang/Semantics/SemanticInterface.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/UnknownType.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 
 #define UE_API VERSECOMPILER_API
 
@@ -108,14 +108,14 @@ public:
     // CLogicalScope interface
     UE_API virtual SmallDefinitionArray FindDefinitions(
         const CSymbol& Name,
-        EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
-        const SQualifier& Qualifier = SQualifier::Unknown(),
-        const CAstPackage* ContextPackage = nullptr,
-        VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
-    UE_API virtual void ForAllDefinitions(EMemberOrigin, const TFunction<void(const CDefinition&)>&, VisitStampType) const override;
+        EMemberOrigin Origin,
+        const SQualifier& Qualifier,
+        const CAstPackage* ContextPackage,
+        CVisitSet& VisitSet) const override;
+    UE_API virtual void ForAllDefinitions(EMemberOrigin, const TFunction<void(const CDefinition&)>&, CVisitSet&) const override;
 
     // CTypeBase interface.
-    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
+    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const override;
     virtual bool IsPersistable() const override { return false; }
     virtual bool IsExplicitlyCastable() const override { return false; }
     virtual bool IsExplicitlyConcrete() const override { return false; }
@@ -271,8 +271,8 @@ public:
     // CScope interface
     virtual CSymbol GetScopeName() const override { return GetSymbols()->AddChecked("CompatConstraintRoot"); }
 
-    UE_API virtual SmallDefinitionArray FindDefinitions(const CSymbol& Name, EMemberOrigin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType) const override;
-    UE_API virtual void ForAllDefinitions(EMemberOrigin, const TFunction<void(const CDefinition&)>&, VisitStampType) const override;
+    UE_API virtual SmallDefinitionArray FindDefinitions(const CSymbol& Name, EMemberOrigin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet&) const override;
+    UE_API virtual void ForAllDefinitions(EMemberOrigin, const TFunction<void(const CDefinition&)>&, CVisitSet&) const override;
 };
 
 using SSymbolDefinitionArray = TArrayG<const CDefinition*, TInlineElementAllocator<1>>;

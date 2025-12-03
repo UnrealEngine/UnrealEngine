@@ -7,7 +7,7 @@
 #include "uLang/Common/Misc/Optional.h"
 #include "uLang/Common/Text/Named.h"
 #include "uLang/Semantics/Attributable.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 #include "uLang/Semantics/AccessLevel.h"
 
 #define UE_API VERSECOMPILER_API
@@ -154,13 +154,12 @@ public:
 
     UE_API ~CDefinition();
 
-    // If this definition has the given visit stamp, return false.
-    // Otherwise, mark this definition *and all definitions it overrides* with the visit stamp and
+    // If this definition is in the given visit set, return false.
+    // Otherwise, add this definition *and all definitions it overrides* to the visit set and
     // return true.
-    // Use CScope::GenerateNewVisitStamp to get a new visit stamp.
-    bool TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStampType VisitStamp) const
+    bool TryMarkOverriddenAndConstrainedDefinitionsVisited(CVisitSet& VisitSet) const
     {
-        if (_PrototypeDefinition->_LastOverridingVisitStamp == VisitStamp)
+        if (!VisitSet.TryVisit(_PrototypeDefinition->_LastOverridingVisitKey))
         {
             return false;
         }
@@ -170,13 +169,13 @@ public:
             OverriddenDefinition;
             OverriddenDefinition = OverriddenDefinition->GetOverriddenDefinition())
         {
-            OverriddenDefinition->GetPrototypeDefinition()->_LastOverridingVisitStamp = VisitStamp;
+            VisitSet.TryVisit(OverriddenDefinition->GetPrototypeDefinition()->_LastOverridingVisitKey);
         }
 
         // TODO? Should this one also use _PrototypeDefinition-> instead of this-> as above?
         if (_ConstrainedDefinition)
         {
-            _ConstrainedDefinition->GetPrototypeDefinition()->_LastOverridingVisitStamp = VisitStamp;
+            VisitSet.TryVisit(_ConstrainedDefinition->GetPrototypeDefinition()->_LastOverridingVisitKey);
         }
 
         return true;
@@ -353,8 +352,8 @@ protected:
 private:
     const EKind _Kind;
 
-    // The stamp for the last time an overriding definition was visited.
-    mutable VisitStampType _LastOverridingVisitStamp{};
+    // The visit key used to identify whether this definition or an overriding definition is in a visit set.
+    CVisitKey _LastOverridingVisitKey{};
 
     // If the definition was instantiated from a polymorphic prototype, this will reference the
     // prototype definition. Otherwise, it will reference this definition.

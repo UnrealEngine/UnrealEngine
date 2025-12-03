@@ -8,7 +8,7 @@
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeVariable.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 #include "uLang/SourceProject/VerseVersion.h"
 
 #include "uLang/Semantics/Expression.h"
@@ -124,9 +124,9 @@ bool CClass::IsUnique() const
     return false;
 }
 
-bool CClass::HasOrInheritsVar(VisitStampType VisitStamp) const
+bool CClass::HasOrInheritsVar(CVisitSet& VisitSet) const
 {
-    if (!TryMarkVisited(VisitStamp))
+    if (!TryMarkVisited(VisitSet))
     {
         return false;
     }
@@ -134,13 +134,13 @@ bool CClass::HasOrInheritsVar(VisitStampType VisitStamp) const
     {
         return true;
     }
-    if (_Superclass && _Superclass->HasOrInheritsVar(VisitStamp))
+    if (_Superclass && _Superclass->HasOrInheritsVar(VisitSet))
     {
         return true;
     }
     for (CInterface* SuperInterface : _SuperInterfaces)
     {
-        if (SuperInterface->HasOrInheritsVar(VisitStamp))
+        if (SuperInterface->HasOrInheritsVar(VisitSet))
         {
             return true;
         }
@@ -277,12 +277,12 @@ CUTF8String CClass::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArra
     return Builder.MoveToString();
 }
 
-SmallDefinitionArray CClass::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CClass::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
-    SmallDefinitionArray Result = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+    SmallDefinitionArray Result = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     if (Origin != EMemberOrigin::Original)
     {
-        Result.Append(FindInstanceMember(Name, EMemberOrigin::Inherited, Qualifier, ContextPackage, VisitStamp));
+        Result.Append(FindInstanceMember(Name, EMemberOrigin::Inherited, Qualifier, ContextPackage, VisitSet));
     }
     return Result;
 }
@@ -290,48 +290,48 @@ SmallDefinitionArray CClass::FindDefinitions(const CSymbol& Name, EMemberOrigin 
 void CClass::ForAllDefinitions(
     EMemberOrigin Origin,
     const TFunction<void(const CDefinition&)>& Functor,
-    VisitStampType VisitStamp) const
+    CVisitSet& VisitSet) const
 {
-    if (TryMarkVisited(VisitStamp))
+    if (TryMarkVisited(VisitSet))
     {
-        CLogicalScope::ForAllDefinitions(Origin, Functor, VisitStamp);
+        CLogicalScope::ForAllDefinitions(Origin, Functor, VisitSet);
         if (Origin != EMemberOrigin::Original)
         {
             if (_Superclass)
             {
-                _Superclass->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitStamp);
+                _Superclass->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitSet);
             }
             for (CInterface* SuperInterface : _SuperInterfaces)
             {
-                SuperInterface->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitStamp);
+                SuperInterface->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitSet);
             }
         }
     }
 }
 
-SmallDefinitionArray CClass::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CClass::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
     SmallDefinitionArray Result;
     // Diamond inheritance (of interfaces) makes it necessary to 
     // first do class inheritance ...
     const CClass* OriginClass = Origin == EMemberOrigin::Inherited ? this->_Superclass : this;
-    while (OriginClass && OriginClass->TryMarkVisited(VisitStamp))
+    while (OriginClass && OriginClass->TryMarkVisited(VisitSet))
     {
         // FindDefinition will filter on Qualifier
-        Result.Append(OriginClass->FindDefinitions(Name, EMemberOrigin::Original, Qualifier, ContextPackage, VisitStamp));
+        Result.Append(OriginClass->FindDefinitions(Name, EMemberOrigin::Original, Qualifier, ContextPackage, VisitSet));
         OriginClass = Origin == EMemberOrigin::Original ? nullptr : OriginClass->_Superclass;
     }
 
     // .. and then all interfaces.
     if (Origin != EMemberOrigin::Original)
     {
-        VisitStampType InterfaceVisitStamp = GenerateNewVisitStamp();
+        CVisitSet InterfaceVisitSet;
         OriginClass = this;
-        while (OriginClass && OriginClass->TryMarkVisited(InterfaceVisitStamp))
+        while (OriginClass && OriginClass->TryMarkVisited(InterfaceVisitSet))
         {
             for (CInterface* SuperInterface : OriginClass->_SuperInterfaces)
             {
-                Result.Append(SuperInterface->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitStamp));
+                Result.Append(SuperInterface->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
             }
 
             OriginClass = OriginClass->_Superclass;
@@ -342,10 +342,11 @@ SmallDefinitionArray CClass::FindInstanceMember(const CSymbol& Name, EMemberOrig
 
 EComparability CClass::GetComparability() const
 {
-    return GetComparability(GenerateNewVisitStamp());
+    CVisitSet VisitSet;
+    return GetComparability(VisitSet);
 }
 
-EComparability CClass::GetComparability(VisitStampType VisitStamp) const
+EComparability CClass::GetComparability(CVisitSet& VisitSet) const
 {
     const CSemanticProgram& Program = GetProgram();
 
@@ -390,7 +391,7 @@ EComparability CClass::GetComparability(VisitStampType VisitStamp) const
     // or its interface inheritance chain.
     for (const CClass* DefinitionClass = this; DefinitionClass; DefinitionClass = DefinitionClass->_Superclass)
     {
-        if (!DefinitionClass->TryMarkVisited(VisitStamp))
+        if (!DefinitionClass->TryMarkVisited(VisitSet))
         {
             break;
         }
@@ -404,7 +405,7 @@ EComparability CClass::GetComparability(VisitStampType VisitStamp) const
 
         for (CInterface* Interface : DefinitionClass->_SuperInterfaces)
         {
-            if (Interface->GetComparability(VisitStamp) == EComparability::ComparableAndHashable)
+            if (Interface->GetComparability(VisitSet) == EComparability::ComparableAndHashable)
             {
                 return EComparability::ComparableAndHashable;
             }

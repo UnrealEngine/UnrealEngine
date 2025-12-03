@@ -36,7 +36,7 @@
 #include "uLang/Semantics/TypeScope.h"
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/Semantics/UnknownType.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 #include "uLang/SourceProject/PackageRole.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 #include "uLang/SourceProject/VerseVersion.h"
@@ -1847,7 +1847,7 @@ public:
         if (DefinitionType != nullptr)
         {
             SQualifier DataDefinitionQualifier = SQualifier::Unknown(); // TODO: should pass in DataDefinition->_Qualifier.
-            SmallDefinitionArray OverriddenDefinitions = Interface->FindInstanceMember(
+            SmallDefinitionArray OverriddenDefinitions = Interface->CNormalType::FindInstanceMember(
                 DataDefinition->GetName(),
                 EMemberOrigin::Inherited,
                 DataDefinitionQualifier,
@@ -1868,7 +1868,7 @@ public:
         if (DefinitionType != nullptr)
         {
             SQualifier DataDefinitionQualifier = SQualifier::Unknown(); // TODO: should pass in DataDefinition->_Qualifier.
-            SmallDefinitionArray OverriddenDefinitions = Class->FindInstanceMember(
+            SmallDefinitionArray OverriddenDefinitions = Class->CNormalType::FindInstanceMember(
                 DataDefinition->GetName(),
                 EMemberOrigin::Inherited,
                 DataDefinitionQualifier,
@@ -3131,7 +3131,7 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void LinkFunctionCompatConstraints(CFunction& ConstrainedFunction, CFunction& CompatConstraintFunction, VisitStampType VisitStamp)
+    void LinkFunctionCompatConstraints(CFunction& ConstrainedFunction, CFunction& CompatConstraintFunction, CVisitSet& VisitSet)
     {
         // Parametric classes/interfaces will exist as definitions in the function's scope, and need
         // to be linked, but variable definitions should not be.
@@ -3139,7 +3139,7 @@ public:
         {
             if (CompatConstraintDefinition->GetKind() != Cases<CDefinition::EKind::Data, CDefinition::EKind::TypeVariable, CDefinition::EKind::Function>)
             {
-                LinkDefinitionCompatConstraint(ConstrainedFunction, CompatConstraintDefinition, VisitStamp);
+                LinkDefinitionCompatConstraint(ConstrainedFunction, CompatConstraintDefinition, VisitSet);
             }
         }
     }
@@ -3210,7 +3210,7 @@ public:
     void LinkDefinitionCompatConstraint(
         CLogicalScope& ConstrainedDefinitionScope,
         const TSRef<CDefinition>& CompatConstraintDefinition,
-        VisitStampType VisitStamp)
+        CVisitSet& VisitSet)
     {
         if (CompatConstraintDefinition->GetConstrainedDefinition())
         {
@@ -3270,19 +3270,19 @@ public:
                 switch (Definition.GetKind())
                 {
                 case CDefinition::EKind::Class:
-                    LinkScopeCompatConstraints(Definition.AsChecked<CClassDefinition>(), CompatConstraintDefinition->AsChecked<CClassDefinition>(), VisitStamp);
+                    LinkScopeCompatConstraints(Definition.AsChecked<CClassDefinition>(), CompatConstraintDefinition->AsChecked<CClassDefinition>(), VisitSet);
                     break;
                 case CDefinition::EKind::Enumeration:
-                    LinkScopeCompatConstraints(Definition.AsChecked<CEnumeration>(), CompatConstraintDefinition->AsChecked<CEnumeration>(), VisitStamp);
+                    LinkScopeCompatConstraints(Definition.AsChecked<CEnumeration>(), CompatConstraintDefinition->AsChecked<CEnumeration>(), VisitSet);
                     break;
                 case CDefinition::EKind::Interface:
-                    LinkScopeCompatConstraints(Definition.AsChecked<CInterface>(), CompatConstraintDefinition->AsChecked<CInterface>(), VisitStamp);
+                    LinkScopeCompatConstraints(Definition.AsChecked<CInterface>(), CompatConstraintDefinition->AsChecked<CInterface>(), VisitSet);
                     break;
                 case CDefinition::EKind::Module:
-                    LinkScopeCompatConstraints(Definition.AsChecked<CModule>(), CompatConstraintDefinition->AsChecked<CModule>(), VisitStamp);
+                    LinkScopeCompatConstraints(Definition.AsChecked<CModule>(), CompatConstraintDefinition->AsChecked<CModule>(), VisitSet);
                     break;
                 case CDefinition::EKind::Function:
-                    LinkFunctionCompatConstraints(Definition.AsChecked<CFunction>(), CompatConstraintDefinition->AsChecked<CFunction>(), VisitStamp);
+                    LinkFunctionCompatConstraints(Definition.AsChecked<CFunction>(), CompatConstraintDefinition->AsChecked<CFunction>(), VisitSet);
                     break;
 
                 case CDefinition::EKind::Data:
@@ -3373,9 +3373,9 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
-    void LinkScopeCompatConstraints(CLogicalScope& Scope, CLogicalScope& CompatConstraintScope, VisitStampType VisitStamp)
+    void LinkScopeCompatConstraints(CLogicalScope& Scope, CLogicalScope& CompatConstraintScope, CVisitSet& VisitSet)
     {
-        if (!CompatConstraintScope.TryMarkVisited(VisitStamp))
+        if (!CompatConstraintScope.TryMarkVisited(VisitSet))
         {
             return;
         }
@@ -3389,13 +3389,13 @@ public:
             {
                 EnqueueDeferredTask(Deferred_ValidateType, [this, &Scope, CompatConstraintDefinition]
                 {
-                    VisitStampType VisitStamp = CScope::GenerateNewVisitStamp();
-                    LinkDefinitionCompatConstraint(Scope, CompatConstraintDefinition, VisitStamp);
+                    CVisitSet VisitSet;
+                    LinkDefinitionCompatConstraint(Scope, CompatConstraintDefinition, VisitSet);
                 });
             }
             else
             {
-                LinkDefinitionCompatConstraint(Scope, CompatConstraintDefinition, VisitStamp);
+                LinkDefinitionCompatConstraint(Scope, CompatConstraintDefinition, VisitSet);
             }
         }
     }
@@ -3469,7 +3469,7 @@ public:
                 {
                     continue;
                 }
-                VisitStampType VisitStamp = CScope::GenerateNewVisitStamp();
+                CVisitSet VisitSet;
                 // Ignore scopes between the package root modules and the common ancestor.
                 CScope* CommonRootModule = LowestCommonAncestorByName(*RootModule, *SourceRootModule);
                 if (CommonRootModule != RootModule)
@@ -3481,7 +3481,7 @@ public:
                         {
                             continue;
                         }
-                        (void)LogicalScope->TryMarkVisited(VisitStamp);
+                        (void)LogicalScope->TryMarkVisited(VisitSet);
                     }
                 }
                 // Link starting at the package root modules.  This allows for
@@ -3490,13 +3490,13 @@ public:
                 // due to the possiblity of changing Verse path and UEFN and
                 // cook Verse paths not being equal).
                 RootModule->SetConstrainedDefinition(*SourceRootModule);
-                LinkScopeCompatConstraints(*SourceRootModule, *RootModule, VisitStamp);
+                LinkScopeCompatConstraints(*SourceRootModule, *RootModule, VisitSet);
                 // Link starting at the program roots to handle references to
                 // symbols outside the package root modules.  This is required
                 // to properly handle package dependencies - i.e., pointers to
                 // anything from the root module of the package out of the
                 // package.
-                LinkScopeCompatConstraints(*_Program, *Root, VisitStamp);
+                LinkScopeCompatConstraints(*_Program, *Root, VisitSet);
             }
         }
     }
@@ -5321,12 +5321,12 @@ private:
             EnqueueDeferredTask(Deferred_ValidateCycles, [this, DefinitionAst, Class]()
             {
                 // Validate that there is no cycle in the inheritance hierarchy
-                VisitStampType VisitStamp = CScope::GenerateNewVisitStamp();
+                CVisitSet VisitSet;
                 for (CClass* AncestorClass = Class->_Superclass;
                     AncestorClass;
                     AncestorClass = AncestorClass->_Superclass)
                 {
-                    if (!AncestorClass->TryMarkVisited(VisitStamp))
+                    if (!AncestorClass->TryMarkVisited(VisitSet))
                     {
                         AppendGlitch(
                             AncestorClass->_Definition->GetAstNode() && AncestorClass->_Definition->GetAstNode()->GetMappedVstNode()
@@ -5366,7 +5366,7 @@ private:
                 for (const CDataDefinition* DataMember : Class->GetDefinitionsOfKind<CDataDefinition>())
                 {
                     SQualifier DataMemberQualifier = SQualifier::Unknown(); // TODO: should pass in DataDefinition->_Qualifier.
-                    SmallDefinitionArray OverriddenMembers = Class->FindInstanceMember(
+                    SmallDefinitionArray OverriddenMembers = Class->CNormalType::FindInstanceMember(
                         DataMember->GetName(),
                         EMemberOrigin::Inherited,
                         DataMemberQualifier,
@@ -5489,7 +5489,7 @@ private:
                                 continue;
                             }
                             // Check if implementation is required but absent
-                            const SmallDefinitionArray Definitions = Class->FindInstanceMember(
+                            const SmallDefinitionArray Definitions = Class->CNormalType::FindInstanceMember(
                                 AbstractFunction->GetName(),
                                 EMemberOrigin::InheritedOrOriginal,
                                 AbstractFunction->_Qualifier,
@@ -5665,11 +5665,11 @@ private:
             EnqueueDeferredTask(Deferred_NonFunctionExpressions, [this, DefinitionAst, Class]()
                 {
                     // Any changes here should probably be reflected in `RecursivelyPopulateStruct()` lambda in `GenerateUClassesForPackage()` in `SolarisClassGenerator.cpp`
-                    VisitStampType VisitStamp = CScope::GenerateNewVisitStamp();
+                    CVisitSet VisitSet;
                     CUTF8StringBuilder MemberChainStr;
                     const Verse::Vst::Node* TopmostMemberVST = nullptr;  // Topmost member for error location
 
-                    auto ContainsCycle = [VisitStamp, &MemberChainStr, &TopmostMemberVST, Class](const CTypeBase* Type, const auto& ContainsCycleRef)
+                    auto ContainsCycle = [&VisitSet, &MemberChainStr, &TopmostMemberVST, Class](const CTypeBase* Type, const auto& ContainsCycleRef)
                     {
                         const CNormalType& NormalType = Type->GetNormalType();
                         if (const CClass* ClassType = NormalType.AsNullable<CClass>())
@@ -5680,7 +5680,7 @@ private:
                                 return false;
                             }
 
-                            if (!ClassType->TryMarkVisited(VisitStamp))
+                            if (!ClassType->TryMarkVisited(VisitSet))
                             {
                                 // If it has been tested or in the middle of testing ignore
                                 // - unless it is also the original top-level type then found circular nesting!
@@ -5704,7 +5704,7 @@ private:
                         else if (const CTupleType* TupleType = NormalType.AsNullable<CTupleType>())
                         {
                             // If we have already tested this tuple type before, ignore it.
-                            if (!TupleType->TryMarkVisited(VisitStamp))
+                            if (!TupleType->TryMarkVisited(VisitSet))
                             {
                                 return false;
                             }
@@ -15707,17 +15707,17 @@ private:
         TArray<SDataMemberInfo> _DataMemberInfos;
     };
 
-    void PopulateArchetypeInstantiationMemberIndex(SDataMemberIndex& DataMemberIndex, VisitStampType VisitStamp, const CClass* IndexingClass, const CInterface& Interface)
+    void PopulateArchetypeInstantiationMemberIndex(SDataMemberIndex& DataMemberIndex, CVisitSet& VisitSet, const CClass* IndexingClass, const CInterface& Interface)
     {
         for (CInterface* SuperInterface : Interface._SuperInterfaces)
         {
-            PopulateArchetypeInstantiationMemberIndex(DataMemberIndex, VisitStamp, IndexingClass, *SuperInterface);
+            PopulateArchetypeInstantiationMemberIndex(DataMemberIndex, VisitSet, IndexingClass, *SuperInterface);
         }
 
         for (const TSRef<CDataDefinition>& DataMember : Interface.GetDefinitionsOfKind<CDataDefinition>())
         {
             // if we are already marked as visited, skip further processing
-            if (!DataMember->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
+            if (!DataMember->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitSet))
             {
                 // already marked as visited (by an overriding member)
                 continue;
@@ -15733,14 +15733,14 @@ private:
     {
         SDataMemberIndex DataMemberIndex;
 
-        VisitStampType VisitStamp = CScope::GenerateNewVisitStamp();
+        CVisitSet VisitSet;
 
         for (const CClass* IndexingClass = &Class; IndexingClass; IndexingClass = IndexingClass->_Superclass)
         {
             for (const TSRef<CDataDefinition>& DataMember : IndexingClass->GetDefinitionsOfKind<CDataDefinition>())
             {
                 // if we are already marked as visited, skip further processing
-                if (!DataMember->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
+                if (!DataMember->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitSet))
                 {
                     // already marked as visited (by an overriding member)
                     continue;
@@ -15752,7 +15752,7 @@ private:
             }
             for (CInterface* Interface : IndexingClass->_SuperInterfaces)
             {
-                PopulateArchetypeInstantiationMemberIndex(DataMemberIndex, VisitStamp, IndexingClass, *Interface);
+                PopulateArchetypeInstantiationMemberIndex(DataMemberIndex, VisitSet, IndexingClass, *Interface);
             }
         }
 
@@ -17690,7 +17690,7 @@ private:
                     else if (QualifiedType->IsA<CClassDefinition>())
                     {
                         const CClassDefinition& ClassDefinition = QualifiedType->AsChecked<CClassDefinition>();
-                        const SmallDefinitionArray DefinitionsFound = ClassDefinition.FindDefinitions(Definition.GetName());
+                        const SmallDefinitionArray DefinitionsFound = ClassDefinition.CLogicalScope::FindDefinitions(Definition.GetName());
                         if (DefinitionsFound.Num() == 0)
                         {
                             AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_InvalidQualifier,
@@ -17754,7 +17754,7 @@ private:
                         break;
                     }
 
-                    SmallDefinitionArray LeaderboardMembers = LeaderboardType.FindInstanceMember(_Program->_IntrinsicSymbols._VersePath, EMemberOrigin::Original);
+                    SmallDefinitionArray LeaderboardMembers = LeaderboardType.CNormalType::FindInstanceMember(_Program->_IntrinsicSymbols._VersePath, EMemberOrigin::Original, SQualifier::Unknown());
                     ULANG_ASSERTF((LeaderboardMembers.Num() == 1), "Leaderboard must have exactly one 'VersePath' member");
                     if (const CDataDefinition* MemberPathDataDefinition = LeaderboardMembers[0]->AsNullable<CDataDefinition>())
                     {

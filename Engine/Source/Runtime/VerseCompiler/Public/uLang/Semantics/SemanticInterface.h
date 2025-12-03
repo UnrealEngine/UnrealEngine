@@ -15,7 +15,7 @@
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Semantics/Signature.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 
 #define UE_API VERSECOMPILER_API
 
@@ -88,9 +88,9 @@ public:
 
     // CTypeBase interface.
     UE_API virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable, ETypeStringFlag Flag) const override;
-    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier = SQualifier::Unknown(), const CAstPackage* ContextPackage = nullptr, VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const override;
+    UE_API virtual SmallDefinitionArray FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const override;
     UE_API virtual EComparability GetComparability() const override;
-    UE_API EComparability GetComparability(VisitStampType) const;
+    UE_API EComparability GetComparability(CVisitSet&) const;
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
     virtual bool CanBePredictsVarDataType() const override { return true; }
 
@@ -103,15 +103,15 @@ public:
     // CLogicalScope interface.
     UE_API virtual SmallDefinitionArray FindDefinitions(
         const CSymbol& Name,
-        EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
-        const SQualifier& Qualifier = SQualifier::Unknown(),
-        const CAstPackage* ContextPackage = nullptr,
-        VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
+        EMemberOrigin Origin,
+        const SQualifier& Qualifier,
+        const CAstPackage* ContextPackage,
+        CVisitSet& VisitSet) const override;
 
     UE_API virtual void ForAllDefinitions(
         EMemberOrigin Origin,
         const TFunction<void(const CDefinition&)>& Functor,
-        VisitStampType VisitStamp = GenerateNewVisitStamp()) const override;
+        CVisitSet& VisitSet) const override;
 
     // CNominalType interface.
     virtual const CDefinition* Definition() const override { return this; }
@@ -138,7 +138,13 @@ public:
 
     UE_API bool IsUnique() const;
 
-    UE_API bool HasOrInheritsVar(VisitStampType VisitStamp = CScope::GenerateNewVisitStamp()) const;
+    UE_API bool HasOrInheritsVar(CVisitSet&) const;
+
+    bool HasOrInheritsVar() const
+    {
+        CVisitSet VisitSet;
+        return HasOrInheritsVar(VisitSet);
+    }
 
     /// Does this interface hold a castable attribute?
     UE_API bool HasCastableAttribute() const;

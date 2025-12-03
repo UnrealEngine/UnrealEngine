@@ -16,7 +16,7 @@
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeScope.h"
 #include "uLang/Semantics/TypeVariable.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 #include "uLang/SourceProject/UploadedAtFNVersion.h"
 
 #ifdef _MSC_VER
@@ -450,7 +450,6 @@ void CScope::ResolvedDefnsAppendWithContext(SResolvedDefinitionArray* ResolvedDe
 SResolvedDefinitionArray CScope::ResolveDefinition(const CSymbol& Name, const SQualifier& Qualifier, const CAstPackage* ContextPackage) const
 {
     ULANG_ASSERTF(!Name.IsNull(), "Null names are reserved for anonymous variables");
-    VisitStampType VisitStamp = GenerateNewVisitStamp();
     SResolvedDefinitionArray Result;
 
     // NOTE: (yiliang.siew) For `(local:)`, we first figure out which function's scope will act as the point where we
@@ -471,25 +470,26 @@ SResolvedDefinitionArray CScope::ResolveDefinition(const CSymbol& Name, const SQ
         }
     }
 
-    // Every time you call FindInstanceMember it should use a new visit stamp, which ensures that
+    // Every time you call FindInstanceMember it should use a new visit set, which ensures that
     // it will resolve ambiguous references to instance members from different using{Instance}
     // statements to multiple definitions instead of only finding the first. To make that work
     // correctly, it needs to walk the scope hierarchy twice:
-    //   1. Generate a new visit stamp
+    //   1. Create a new visit set
     //   2. Walk up the parent chain, calling FindDefinitions on each scope and its used scopes,
-    //      passing in the visit stamp from step 1.
+    //      passing in the visit set from step 1.
     //   3. Walk up the parent chain a second time, calling FindInstanceMember on each scope's used
-    //      instances, using a new visit stamp each time (which is the default if you don't pass
+    //      instances, using a new visit set each time (which is the default if you don't pass
     //      one in).
+    CVisitSet VisitSet;
 
     // Traverse scope's parent chain to the root scope, trying to find definitions in each scope
     // and any `using` scopes.
     for (const CScope* Scope = this; Scope != LimitingScope; Scope = Scope->GetParentScope())
     {
         const CLogicalScope* LogicalScope = Scope->AsLogicalScopeNullable();
-        if (LogicalScope && LogicalScope->TryMarkVisited(VisitStamp))
+        if (LogicalScope && LogicalScope->TryMarkVisited(VisitSet))
         {
-            SmallDefinitionArray FoundDefinitions = LogicalScope->FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitStamp);
+            SmallDefinitionArray FoundDefinitions = LogicalScope->FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet);
             ResolvedDefnsAppend(&Result, FoundDefinitions);
         }
 
@@ -498,9 +498,9 @@ SResolvedDefinitionArray CScope::ResolveDefinition(const CSymbol& Name, const SQ
             // Check each of the using declarations
             for (const CLogicalScope* Using : Scope->GetUsingScopes())
             {
-                if (Using->TryMarkVisited(VisitStamp))
+                if (Using->TryMarkVisited(VisitSet))
                 {
-                    ResolvedDefnsAppend(&Result, Using->FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitStamp));
+                    ResolvedDefnsAppend(&Result, Using->FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
                 }
             }
         }
@@ -528,7 +528,7 @@ SResolvedDefinitionArray CScope::ResolveDefinition(const CSymbol& Name, const SQ
                     ContextNormalValueType = &ContextNormalType;
                 }
 
-                // Note that each call to `FindInstanceMember()` uses a new visit stamp and it returns
+                // Note that each call to `FindInstanceMember()` uses a new visit set and it returns
                 // an array - so if a match is not found it only appends an empty array
                 ResolvedDefnsAppendWithContext(&Result, ContextNormalValueType->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier), UsingContext);
             }
@@ -555,12 +555,6 @@ TSRef<CTypeScope> CScope::CreateNestedTypeScope()
 {
     _NestedTypeScopes.AddNew(*this);
     return _NestedTypeScopes.Last();
-}
-
-VisitStampType CScope::GenerateNewVisitStamp()
-{
-    static VisitStampType CurrentStamp = 0;
-    return ++CurrentStamp;
 }
 
 namespace {
@@ -860,7 +854,7 @@ EIterateResult CLogicalScope::IterateRecurseLogicalScopes(TFunction<EVisitResult
     return IterateRecurseLogicalScopes(Functor);
 }
 
-SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
     SmallDefinitionArray Result;
 
@@ -880,7 +874,7 @@ SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMember
                         continue;
                     }
 
-                    if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
+                    if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitSet))
                     {
                         Result.Add(Definition);
                     }
@@ -895,13 +889,13 @@ SmallDefinitionArray CLogicalScope::FindDefinitions(const CSymbol& Name, EMember
 void CLogicalScope::ForAllDefinitions(
     EMemberOrigin Origin,
     const TFunction<void(const CDefinition&)>& Functor,
-    VisitStampType VisitStamp) const
+    CVisitSet& VisitSet) const
 {
     if (Origin != EMemberOrigin::Inherited)
     {
         for (CDefinition* Definition : _Definitions)
         {
-            if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
+            if (Definition->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitSet))
             {
                 Functor(*Definition);
             }

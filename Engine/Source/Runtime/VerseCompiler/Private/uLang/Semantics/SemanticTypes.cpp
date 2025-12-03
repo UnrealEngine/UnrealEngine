@@ -64,12 +64,14 @@ const char* GetConstraintTypeAsCString(ETypeConstraintFlags TypeConstraints, boo
 
 SmallDefinitionArray CNormalType::FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage) const
 {
-    return FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, CScope::GenerateNewVisitStamp());
+    CVisitSet VisitSet;
+    return FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitSet);
 }
 
 SmallDefinitionArray CNormalType::FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier) const
 {
-    return FindTypeMember(MemberName, Origin, Qualifier, CScope::GenerateNewVisitStamp());
+    CVisitSet VisitSet;
+    return FindTypeMember(MemberName, Origin, Qualifier, VisitSet);
 }
 
 //=======================================================================================
@@ -1590,13 +1592,13 @@ namespace {
         }
     }
 
-    void CollectAllInterfaces(TInterfaceSet& FoundInterfaces, const CClass* Class, VisitStampType VisitStamp)
+    void CollectAllInterfaces(TInterfaceSet& FoundInterfaces, const CClass* Class, CVisitSet& VisitSet)
     {
         for (const CClass* SuperClass = Class;
             SuperClass;
             SuperClass = SuperClass->_Superclass)
         {
-            if (!SuperClass->TryMarkVisited(VisitStamp))
+            if (!SuperClass->TryMarkVisited(VisitSet))
             {
                 break;
             }
@@ -1610,7 +1612,8 @@ namespace {
 
     void CollectAllInterfaces(TInterfaceSet& FoundInterfaces, const CClass* Class)
     {
-        CollectAllInterfaces(FoundInterfaces, Class, CScope::GenerateNewVisitStamp());
+        CVisitSet VisitSet;
+        CollectAllInterfaces(FoundInterfaces, Class, VisitSet);
     }
 
     TArray<STypeVariableSubstitution> JoinTypeVariableSubstitutions(
@@ -3224,10 +3227,10 @@ const CClass* JoinClasses(const CClass& Class1, const CClass& Class2, const uint
     auto CollectHierarchy = [] (const CClass* Class) -> TArray<const CClass*>
     {
         TArray<const CClass*> Hierarchy;
-        VisitStampType VisitStamp = CScope::GenerateNewVisitStamp();
+        CVisitSet VisitSet;
         while (Class)
         {
-            if (!Class->TryMarkVisited(VisitStamp))
+            if (!Class->TryMarkVisited(VisitSet))
             {
                 return {};
             }

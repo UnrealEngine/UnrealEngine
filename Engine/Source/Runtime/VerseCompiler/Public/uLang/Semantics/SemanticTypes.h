@@ -17,7 +17,7 @@
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/Revision.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 #include <cmath> // isnan
 
 #define UE_API VERSECOMPILER_API
@@ -263,9 +263,9 @@ public:
      * Look up a member in this type.
      */
     UE_API SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage = nullptr) const;
-    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const { return {}; }
+    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const { return {}; }
     UE_API SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier) const;
-    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, VisitStampType VisitStamp) const { return {}; }
+    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const { return {}; }
 
     // CTypeBase interface.
     virtual const CNormalType& GetNormalType() const override { return *this; }
@@ -396,9 +396,9 @@ public:
         EMemberOrigin Origin,
         const SQualifier& Qualifier,
         const CAstPackage* ContextPackage,
-        VisitStampType VisitStamp) const override
+        CVisitSet& VisitSet) const override
     {
-        return PositiveType()->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitStamp);
+        return PositiveType()->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitSet);
     }
 
     const CTypeBase* NegativeType() const { return _NegativeType; }
@@ -516,13 +516,13 @@ public:
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 
-    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const override
+    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const override
     {
-        return _SuperType->GetNormalType().FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitStamp);
+        return _SuperType->GetNormalType().FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitSet);
     }
-    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, VisitStampType VisitStamp) const override
+    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const override
     {
-        return _SuperType->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitStamp);
+        return _SuperType->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitSet);
     }
 
 protected:
@@ -589,13 +589,13 @@ public:
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
 
-    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const override
+    virtual SmallDefinitionArray FindInstanceMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const override
     {
-        return _SuperType->GetNormalType().FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitStamp);
+        return _SuperType->GetNormalType().FindInstanceMember(MemberName, Origin, Qualifier, ContextPackage, VisitSet);
     }
-    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, VisitStampType VisitStamp) const override
+    virtual SmallDefinitionArray FindTypeMember(const CSymbol& MemberName, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const override
     {
-        return _SuperType->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitStamp);
+        return _SuperType->GetNormalType().FindTypeMember(MemberName, Origin, Qualifier, VisitSet);
     }
 
 protected:
@@ -1015,10 +1015,9 @@ public:
         : CNormalType(ETypeKind::Tuple, Program)
         , _Elements(Move(Elements))
         , _FirstNamedIndex(FirstNamedIndex)
-        , _LastVisitStamp(0u)
     {}
 
-    ULANG_FORCEINLINE bool TryMarkVisited(VisitStampType VisitStamp) const { if (_LastVisitStamp == VisitStamp) { return false; } else { _LastVisitStamp = VisitStamp; return true; } }
+    ULANG_FORCEINLINE bool TryMarkVisited(CVisitSet& VisitSet) const { return VisitSet.TryVisit(_LastVisitKey); }
 
     ULANG_FORCEINLINE int32_t Num() const { return _Elements.Num(); }
     const CTypeBase* operator[](int32_t Index) const { return _Elements[Index]; }
@@ -1048,7 +1047,7 @@ private:
     int32_t _FirstNamedIndex;
 
     // Used to detect reentrant visits to a tuple.
-    mutable VisitStampType _LastVisitStamp;
+    CVisitKey _LastVisitKey;
 };
 
 class CFunctionType : public CNormalType

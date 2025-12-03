@@ -7,7 +7,7 @@
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeVariable.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 
 namespace uLang
 {
@@ -77,12 +77,12 @@ CUTF8String CInterface::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, T
     return Builder.MoveToString();
 }
 
-SmallDefinitionArray CInterface::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CInterface::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
-    SmallDefinitionArray Result = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+    SmallDefinitionArray Result = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     if (Origin != EMemberOrigin::Original)
     {
-        Result.Append(FindInstanceMember(Name, EMemberOrigin::Inherited, Qualifier, ContextPackage, VisitStamp));
+        Result.Append(FindInstanceMember(Name, EMemberOrigin::Inherited, Qualifier, ContextPackage, VisitSet));
     }
     return Result;
 }
@@ -90,37 +90,37 @@ SmallDefinitionArray CInterface::FindDefinitions(const CSymbol& Name, EMemberOri
 void CInterface::ForAllDefinitions(
     EMemberOrigin Origin,
     const TFunction<void(const CDefinition&)>& Functor,
-    VisitStampType VisitStamp) const
+    CVisitSet& VisitSet) const
 {
-    if (TryMarkVisited(VisitStamp))
+    if (TryMarkVisited(VisitSet))
     {
-        CLogicalScope::ForAllDefinitions(Origin, Functor, VisitStamp);
+        CLogicalScope::ForAllDefinitions(Origin, Functor, VisitSet);
         if (Origin != EMemberOrigin::Original)
         {
             for (CInterface* SuperInterface : _SuperInterfaces)
             {
-                SuperInterface->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitStamp);
+                SuperInterface->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitSet);
             }
         }
     }
 }
 
-SmallDefinitionArray CInterface::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CInterface::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
     SmallDefinitionArray Result;
-    if (Origin == EMemberOrigin::Inherited || TryMarkVisited(VisitStamp))
+    if (Origin == EMemberOrigin::Inherited || TryMarkVisited(VisitSet))
     {
         if (Origin != EMemberOrigin::Inherited)
         {
             // FindDefinition will filter on Qualifier
-            Result.Append(FindDefinitions(Name, EMemberOrigin::Original, Qualifier, ContextPackage, VisitStamp));
+            Result.Append(FindDefinitions(Name, EMemberOrigin::Original, Qualifier, ContextPackage, VisitSet));
         }
 
         if (Origin != EMemberOrigin::Original)
         {
             for (const CInterface* SuperInterface : _SuperInterfaces)
             {
-                Result.Append(SuperInterface->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitStamp));
+                Result.Append(SuperInterface->FindInstanceMember(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
             }
         }
     }
@@ -130,12 +130,13 @@ SmallDefinitionArray CInterface::FindInstanceMember(const CSymbol& Name, EMember
 
 EComparability CInterface::GetComparability() const
 {
-    return GetComparability(GenerateNewVisitStamp());
+    CVisitSet VisitSet;
+    return GetComparability(VisitSet);
 }
 
-EComparability CInterface::GetComparability(VisitStampType VisitStamp) const
+EComparability CInterface::GetComparability(CVisitSet& VisitSet) const
 {
-    if (!TryMarkVisited(VisitStamp))
+    if (!TryMarkVisited(VisitSet))
     {
         return EComparability::Incomparable;
     }
@@ -151,7 +152,7 @@ EComparability CInterface::GetComparability(VisitStampType VisitStamp) const
 
     for (const CInterface* Interface : _SuperInterfaces)
     {
-        if (Interface->GetComparability(VisitStamp) == EComparability::ComparableAndHashable)
+        if (Interface->GetComparability(VisitSet) == EComparability::ComparableAndHashable)
         {
             return EComparability::ComparableAndHashable;
         }
@@ -180,9 +181,9 @@ bool CInterface::IsUnique() const
     return false;
 }
 
-bool CInterface::HasOrInheritsVar(VisitStampType VisitStamp) const
+bool CInterface::HasOrInheritsVar(CVisitSet& VisitSet) const
 {
-    if (!TryMarkVisited(VisitStamp))
+    if (!TryMarkVisited(VisitSet))
     {
         return false;
     }
@@ -195,7 +196,7 @@ bool CInterface::HasOrInheritsVar(VisitStampType VisitStamp) const
     }
     for (CInterface* SuperInterface : _SuperInterfaces)
     {
-        if (SuperInterface->HasOrInheritsVar(VisitStamp))
+        if (SuperInterface->HasOrInheritsVar(VisitSet))
         {
             return true;
         }

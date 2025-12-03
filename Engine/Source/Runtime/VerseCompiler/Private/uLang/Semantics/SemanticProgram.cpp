@@ -9,7 +9,7 @@
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/TypeAlias.h"
 #include "uLang/Semantics/TypeVariable.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 #include "uLang/SourceProject/VerseVersion.h"
 
 #include <initializer_list>
@@ -46,11 +46,11 @@ bool CModule::IsExplicitDefinition() const
     return false;
 }
 
-SmallDefinitionArray CModule::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CModule::FindInstanceMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
-    if (TryMarkVisited(VisitStamp))
+    if (TryMarkVisited(VisitSet))
     {
-        return FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+        return FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     }
     return SmallDefinitionArray();
 }
@@ -87,14 +87,14 @@ void CModule::MarkEntitlementCompatConstraint() const
     }
 }
 
-SmallDefinitionArray CModule::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CModule::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
-    SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+    SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     if (GetConstrainedDefinition() && Origin != EMemberOrigin::Original)
     {
         if (const CModule* ConstrainedModule = GetConstrainedDefinition()->AsNullable<CModule>())
         {
-            Definitions.Append(ConstrainedModule->FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp));
+            Definitions.Append(ConstrainedModule->FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet));
         }
     }
     return Definitions;
@@ -103,14 +103,14 @@ SmallDefinitionArray CModule::FindDefinitions(const CSymbol& Name, EMemberOrigin
 void CModule::ForAllDefinitions(
     EMemberOrigin Origin,
     const TFunction<void(const CDefinition&)>& Functor,
-    VisitStampType VisitStamp) const
+    CVisitSet& VisitSet) const
 {
-    CLogicalScope::ForAllDefinitions(Origin, Functor, VisitStamp);
+    CLogicalScope::ForAllDefinitions(Origin, Functor, VisitSet);
     if (GetConstrainedDefinition() && Origin != EMemberOrigin::Original)
     {
         if (const CModule* ConstrainedModule = GetConstrainedDefinition()->AsNullable<CModule>())
         {
-            ConstrainedModule->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitStamp);
+            ConstrainedModule->ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitSet);
         }
     }
 }
@@ -244,12 +244,12 @@ bool CIntrinsicSymbols::IsPostfixOpName(CSymbol Name) const
     return View.StartsWith(_PostfixOpNamePrefix) && View.EndsWith(_OpNameSuffix);
 }
 
-SmallDefinitionArray CCompatConstraintRoot::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+SmallDefinitionArray CCompatConstraintRoot::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
-    SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+    SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     if (Origin != EMemberOrigin::Original)
     {
-        Definitions.Append(GetProgram().FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitStamp));
+        Definitions.Append(GetProgram().FindDefinitions(Name, EMemberOrigin::InheritedOrOriginal, Qualifier, ContextPackage, VisitSet));
     }
     return Definitions;
 }
@@ -257,12 +257,12 @@ SmallDefinitionArray CCompatConstraintRoot::FindDefinitions(const CSymbol& Name,
 void CCompatConstraintRoot::ForAllDefinitions(
     EMemberOrigin Origin,
     const TFunction<void(const CDefinition&)>& Functor,
-    VisitStampType VisitStamp) const
+    CVisitSet& VisitSet) const
 {
-    CLogicalScope::ForAllDefinitions(Origin, Functor, VisitStamp);
+    CLogicalScope::ForAllDefinitions(Origin, Functor, VisitSet);
     if (Origin != EMemberOrigin::Original)
     {
-        GetProgram().ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitStamp);
+        GetProgram().ForAllDefinitions(EMemberOrigin::InheritedOrOriginal, Functor, VisitSet);
     }
 }
 

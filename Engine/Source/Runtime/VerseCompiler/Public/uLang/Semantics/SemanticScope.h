@@ -14,7 +14,7 @@
 #include "uLang/Semantics/Revision.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/StructOrClass.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 
 #define UE_API VERSECOMPILER_API
 
@@ -187,9 +187,6 @@ public:
 
     UE_API TSRef<CTypeScope> CreateNestedTypeScope();
 
-    /// Generates a new stamp id
-    static UE_API VisitStampType GenerateNewVisitStamp();
-
     // Determines whether this scope was authored by Epic
     UE_API bool IsAuthoredByEpic() const;
 
@@ -242,7 +239,7 @@ class CLogicalScope : public CScope
 {
 public:
 
-    CLogicalScope(EKind Kind, CScope* Parent, CSemanticProgram& Program) : CScope(Kind, Parent, Program), _LastVisitStamp(0) {}
+    CLogicalScope(EKind Kind, CScope* Parent, CSemanticProgram& Program) : CScope(Kind, Parent, Program) {}
     UE_API virtual ~CLogicalScope();
 
     // Delete the generated move/copy constructors so that they don't require full definitions of the types referenced by TSRefArray.
@@ -261,43 +258,61 @@ public:
 
     UE_API virtual SmallDefinitionArray FindDefinitions(
         const CSymbol& Name,
+        EMemberOrigin Origin,
+        const SQualifier& Qualifier,
+        const CAstPackage* ContextPackage,
+        CVisitSet& VisitSet) const;
+
+    SmallDefinitionArray FindDefinitions(
+        const CSymbol& Name,
         EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
         const SQualifier& Qualifier = SQualifier::Unknown(),
-        const CAstPackage* ContextPackage = nullptr,
-        VisitStampType VisitStamp = GenerateNewVisitStamp()) const;
+        const CAstPackage* ContextPackage = nullptr) const
+    {
+        CVisitSet VisitSet;
+        return FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
+    }
 
     UE_API virtual void ForAllDefinitions(
         EMemberOrigin Origin,
         const TFunction<void(const CDefinition&)>& Functor,
-        VisitStampType VisitStamp = GenerateNewVisitStamp()) const;
+        CVisitSet& VisitSet) const;
+
+    void ForAllDefinitions(
+        EMemberOrigin Origin,
+        const TFunction<void(const CDefinition&)>& Functor) const
+    {
+        CVisitSet VisitSet;
+        ForAllDefinitions(Origin, Functor, VisitSet);
+    }
+
+    template<typename FilterClass>
+    FilterClass* FindFirstDefinitionOfKind(
+        const CSymbol& Name,
+        EMemberOrigin Origin,
+        const SQualifier& Qualifier,
+        const CAstPackage* ContextPackage,
+        CVisitSet& VisitSet) const;
 
     template<typename FilterClass>
     FilterClass* FindFirstDefinitionOfKind(
         const CSymbol& Name,
         EMemberOrigin Origin = EMemberOrigin::InheritedOrOriginal,
         const SQualifier& Qualifier = SQualifier::Unknown(),
-        const CAstPackage* ContextPackage = nullptr,
-        VisitStampType VisitStamp = GenerateNewVisitStamp()) const;
+        const CAstPackage* ContextPackage = nullptr) const
+    {
+        CVisitSet VisitSet;
+        return FindFirstDefinitionOfKind<FilterClass>(Name, Origin, Qualifier, ContextPackage, VisitSet);
+    }
 
     UE_API virtual void SetRevision(SemanticRevision Revision);
     SemanticRevision GetRevision() const { return _CumulativeRevision; }
 
-    // If this scope has the given visit stamp, return false.
-    // Otherwise, mark this scope with the visit stamp and return true.
-    // Use CScope::GenerateNewVisitStamp to get a new visit stamp.
-    ULANG_FORCEINLINE bool TryMarkVisited(VisitStampType VisitStamp) const
+    // If this scope is in the given visit set, return false.
+    // Otherwise, add this scope to the visit set and return true.
+    ULANG_FORCEINLINE bool TryMarkVisited(CVisitSet& VisitSet) const
     {
-        ULANG_ASSERTF(VisitStamp >= _LastVisitStamp, "Guard against situations where this is used in a nested context.");
-
-        if (_LastVisitStamp == VisitStamp)
-        {
-            return false;
-        }
-        else
-        {
-            _LastVisitStamp = VisitStamp;
-            return true;
-        }
+        return VisitSet.TryVisit(_LastVisitKey);
     }
 
     // Allocates an ordinal for the next definition in this scope.
@@ -334,7 +349,7 @@ protected:
     SemanticRevision _CumulativeRevision = 1; // Initialize semantic revision to 1 to trigger full rebuild on first compile
 
     // To make sure we don't visit the same scope twice during an iteration
-    mutable VisitStampType _LastVisitStamp { 0 };
+    CVisitKey _LastVisitKey;
 
 private:
     // All definitions in this scope.
@@ -357,9 +372,9 @@ TFilteredDefinitionRange<FilterClass> CLogicalScope::GetDefinitionsOfKind() cons
 }
 
 template<typename FilterClass>
-FilterClass* CLogicalScope::FindFirstDefinitionOfKind(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
+FilterClass* CLogicalScope::FindFirstDefinitionOfKind(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, CVisitSet& VisitSet) const
 {
-    SmallDefinitionArray Definitions = FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);
+    SmallDefinitionArray Definitions = FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitSet);
     for (CDefinition* Definition : Definitions)
     {
         if (FilterClass* Result = Definition->AsNullable<FilterClass>())

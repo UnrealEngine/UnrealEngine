@@ -7,7 +7,7 @@
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
-#include "uLang/Semantics/VisitStamp.h"
+#include "uLang/Semantics/VisitSet.h"
 
 namespace uLang
 {
@@ -68,9 +68,9 @@ CEnumerator& CEnumeration::CreateEnumerator(const CSymbol& EnumeratorName, int32
     return Enumerator;
 }
 
-SmallDefinitionArray CEnumeration::FindTypeMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, VisitStampType VisitStamp) const
+SmallDefinitionArray CEnumeration::FindTypeMember(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, CVisitSet& VisitSet) const
 {
-    return CLogicalScope::FindDefinitions(Name, Origin, Qualifier, nullptr, VisitStamp);
+    return CLogicalScope::FindDefinitions(Name, Origin, Qualifier, nullptr, VisitSet);
 }
 
 bool CEnumeration::IsPersistable() const
