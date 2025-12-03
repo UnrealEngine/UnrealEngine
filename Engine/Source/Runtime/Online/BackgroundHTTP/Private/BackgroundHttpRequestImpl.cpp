@@ -10,12 +10,9 @@ DEFINE_LOG_CATEGORY(LogBackgroundHttpRequest);
 FBackgroundHttpRequestImpl::FBackgroundHttpRequestImpl()
 	: DownloadCompleteNotificationObject(nullptr)
 	, Response(nullptr)
-	, URLList()
-	, RequestID()
 	, NumberOfTotalRetries(0)
 	, RequestPriority(EBackgroundHTTPPriority::Normal)
-	, HttpRequestCompleteDelegate()
-	, HttpProgressUpdateDelegate()
+	, ExpectedResultSize{0}
 {
 }
 

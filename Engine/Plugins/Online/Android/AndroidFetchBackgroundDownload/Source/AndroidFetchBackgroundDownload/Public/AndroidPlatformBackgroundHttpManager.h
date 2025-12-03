@@ -63,7 +63,7 @@ public:
 protected:
 	void UpdateRequestProgress();
 
-	FAndroidBackgroundHttpRequestPtr FindRequestByID(FString RequestID);
+	FAndroidBackgroundHttpRequestPtr FindRequestByDestinationLocation(const FString& DestinationLocation);
 	void HandlePendingCompletes();
 
 	void HandleJavaWorkerReconciliation();
@@ -73,9 +73,9 @@ protected:
 	//Handlers for our download progressing in the underlying java implementation so that we can bubble it up to UE code.
 	void Java_OnWorkerStart(FString WorkID, jobject UnderlyingWorker);
 	void Java_OnWorkerStop(FString WorkID, jobject UnderlyingWorker);
-	void Java_OnDownloadProgress(jobject UnderlyingWorker, FString RequestID, int64_t BytesWrittenSinceLastCall, int64_t TotalBytesWritten);
-	void Java_OnDownloadComplete(jobject UnderlyingWorker, FString RequestID, FString CompleteLocation, bool bWasSuccess);
-	void Java_OnDownloadMetrics(jobject UnderlyingWorker, FString RequestID, int64_t TotalBytesDownloaded, int64_t DownloadDuration, int64_t DownloadStartTimeUTC, int64_t DownloadEndTimeUTC);
+	void Java_OnDownloadProgress(jobject UnderlyingWorker, FString DestinationLocation, int64_t TotalBytesWritten, int64_t BytesWrittenSinceLastCall);
+	void Java_OnDownloadComplete(jobject UnderlyingWorker, FString DestinationLocation, bool bWasSuccess);
+	void Java_OnDownloadMetrics(jobject UnderlyingWorker, FString DestinationLocation, int64_t TotalBytesDownloaded, int64_t DownloadDuration, int64_t DownloadStartTimeUTC, int64_t DownloadEndTimeUTC);
 	void Java_OnAllDownloadsComplete(jobject UnderlyingWorker, bool bDidAllRequestsSucceed);
 	void Java_OnTick(JNIEnv* Env, jobject UnderlyingWorker);
 

@@ -54,15 +54,24 @@ public class AsyncDownloader {
 	public synchronized boolean Submit(AsyncDownloadRequest Request, AsyncDownloadRequestListener Listener) {
 		//Log.debug("Submit: Id=" + Request.Id);
 		DownloadEntry Existing = Entries.get(Request.Id);
-		if (Existing != null) {
-			Existing.Listener = Listener;
-			//Log.debug("Submit: pre-Existing, updated Listener");
-			return false;
+		if (Existing == null) {
+			if (Request.RequestId == null || Request.RequestId.isEmpty()) {
+				DownloadEntry Entry = new DownloadEntry(Request, Listener);
+				Entries.put(Request.Id, Entry);
+				StartOrQueue(Entry);
+				return true;
+			}
+			Existing = Entries.values().stream().filter(Entry -> Request.RequestId.equals(Entry.Request.RequestId)).findFirst().orElse(null);
+			if (Existing == null) {
+				DownloadEntry Entry = new DownloadEntry(Request, Listener);
+				Entries.put(Request.Id, Entry);
+				StartOrQueue(Entry);
+				return true;
+			}
 		}
-		DownloadEntry Entry = new DownloadEntry(Request, Listener);
-		Entries.put(Request.Id, Entry);
-		StartOrQueue(Entry);
-		return true;
+		Existing.Listener = Listener;
+		//Log.debug("Submit: pre-Existing, updated Listener");
+		return false;
 	}
 
 	public synchronized void Pause(String Id) {
@@ -245,7 +254,7 @@ public class AsyncDownloader {
 				}
 			}
 
-			if (CurrentLen > 0) {
+			if (CurrentLen > 0 && Entry.Request.TotalSize > 0) {
 				if (CurrentLen <= Entry.Request.TotalSize) {
 					rb.header("Range", "bytes=" + CurrentLen + "-");
 					//Log.debug("StartOrQueue: requesting partial content for id " + Entry.Request.Id + " | Offset " + CurrentLen);
@@ -310,7 +319,7 @@ public class AsyncDownloader {
 						} else {
 							TotalContentLen = ContentLen;
 						}
-						if (TotalContentLen != Entry.Request.TotalSize) {
+						if (TotalContentLen != Entry.Request.TotalSize && Entry.Request.TotalSize > 0) {
 							Log.error("onResponse: error: content length mismatch: TotalContentLen="+TotalContentLen+" != TotalExpectedSize="+Entry.Request.TotalSize+" | ContentLen="+ContentLen+" | FileOnDiskLen=" + FileOnDiskLen);
 							HandleAttemptFailure(Entry,
 									new IOException("HTTP " + Code + " " + response.message()),

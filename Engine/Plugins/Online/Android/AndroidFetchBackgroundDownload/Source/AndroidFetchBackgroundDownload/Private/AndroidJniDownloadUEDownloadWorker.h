@@ -14,8 +14,8 @@ namespace UE::Jni::Download
 
 		static void JNICALL nativeAndroidBackgroundDownloadOnWorkerStart(JNIEnv* env, jobject thiz, jstring WorkID);
 		static void JNICALL nativeAndroidBackgroundDownloadOnWorkerStop(JNIEnv* env, jobject thiz, jstring WorkID);
-		static void JNICALL nativeAndroidBackgroundDownloadOnProgress(JNIEnv* env, jobject thiz, jstring TaskID, jlong BytesWrittenSinceLastCall, jlong TotalBytesWritten);
-		static void JNICALL nativeAndroidBackgroundDownloadOnComplete(JNIEnv* env, jobject thiz, jstring TaskID, jstring CompleteLocation, jboolean bWasSuccess);
+		static void JNICALL nativeAndroidBackgroundDownloadOnProgress(JNIEnv* env, jobject thiz, jstring TaskID, jlong TotalBytesWritten, jlong BytesWrittenSinceLastCall);
+		static void JNICALL nativeAndroidBackgroundDownloadOnComplete(JNIEnv* env, jobject thiz, jstring TaskID, jboolean bWasSuccess);
 		static void JNICALL nativeAndroidBackgroundDownloadOnMetrics(JNIEnv* env, jobject thiz, jstring TaskID, jlong TotalBytesDownloaded, jlong DownloadDuration, jlong DownloadStartTimeUTC, jlong DownloadEndTimeUTC);
 		static void JNICALL nativeAndroidBackgroundDownloadOnAllComplete(JNIEnv* env, jobject thiz, jboolean bDidAllRequestsSucceed);
 		static void JNICALL nativeAndroidBackgroundDownloadOnTick(JNIEnv* env, jobject thiz);

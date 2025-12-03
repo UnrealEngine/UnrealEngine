@@ -34,18 +34,19 @@ private:
 private:
 	//NOTE: These must match the keys used in the DownloadDescription.java file in The AndroidBackgoundService module!
 	//We use these keys to convert our request into a DownloadDescription on the java side through JSON serialization!
-	static const FString URLKey;
-	static const FString RequestIDKey;
-	static const FString DestinationLocationKey;
-	static const FString MaxRetryCountKey;
-	static const FString IndividualURLRetryCountKey;
-	static const FString RequestPriorityKey;
-	static const FString GroupIDKey;
-	static const FString bHasCompletedKey;
-	static const FString bIsPausedKey;
-	static const FString TotalBytesNeededKey;
+	static const FStringView URLKey;
+	static const FStringView RequestIDKey;
+	static const FStringView DestinationLocationKey;
+	static const FStringView MaxRetryCountKey;
+	static const FStringView IndividualURLRetryCountKey;
+	static const FStringView RequestPriorityKey;
+	static const FStringView GroupIDKey;
+	static const FStringView bHasCompletedKey;
+	static const FStringView bIsPausedKey;
+	static const FStringView TotalBytesNeededKey;
 
 private:
+    mutable FString DestinationLocation;
 	volatile int32 bIsPaused;
 	volatile int32 bIsCompleted;
 	volatile int64 DownloadProgress;

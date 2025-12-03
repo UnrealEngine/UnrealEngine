@@ -82,7 +82,8 @@ public class FetchManagerNew implements FetchManagerInterface
 
 			final boolean bSuccess = AsyncDownloader.Submit(
 				new AsyncDownloadRequest.Builder()
-					.SetId(DownloadDescription.RequestID)
+					.SetId(DownloadDescription.DestinationLocation)
+					.SetRequestId(DownloadDescription.RequestID)
 					.SetUrls(List.copyOf(DownloadDescription.URLs))
 					.SetMaxRetries(DownloadDescription.MaxRetryCount)
 					.SetGroupID(DownloadDescription.GroupID)
@@ -91,7 +92,7 @@ public class FetchManagerNew implements FetchManagerInterface
 					.SetTotalSize(DownloadDescription.TotalBytesNeeded)
 					.Build(),
 				new AsyncDownloadRequestListenerImpl(this, GlobalDownloadProgressListener, TargetLocation, DownloadLocation));
-			GlobalDownloadProgressListener.OnDownloadEnqueued(DownloadDescription.RequestID, bSuccess);
+			GlobalDownloadProgressListener.OnDownloadEnqueued(DownloadDescription.DestinationLocation, bSuccess);
 		}
 
 		// clear flag that stops downloader from downloading
@@ -99,15 +100,15 @@ public class FetchManagerNew implements FetchManagerInterface
 	}
 
 	@Override
-	public synchronized void PauseDownload(String RequestID, boolean bPause)
+	public synchronized void PauseDownload(String DestinationLocation, boolean bPause)
 	{
 		if (AsyncDownloader == null) {
 			return;
 		}
 		if (bPause) {
-			AsyncDownloader.Pause(RequestID);
+			AsyncDownloader.Pause(DestinationLocation);
 		} else {
-			AsyncDownloader.Resume(RequestID);
+			AsyncDownloader.Resume(DestinationLocation);
 		}
 	}
 
@@ -130,21 +131,21 @@ public class FetchManagerNew implements FetchManagerInterface
 	}
 
 	@Override
-	public synchronized void CancelDownload(String RequestID)
+	public synchronized void CancelDownload(String DestinationLocation)
 	{
 		if (AsyncDownloader == null) {
 			return;
 		}
-		AsyncDownloader.Cancel(RequestID);
+		AsyncDownloader.Cancel(DestinationLocation);
 	}
 
 	@Override
-	public synchronized void RetryDownload(String RequestID)
+	public synchronized void RetryDownload(String DestinationLocation)
 	{
 		if (AsyncDownloader == null) {
 			return;
 		}
-		AsyncDownloader.Retry(RequestID);
+		AsyncDownloader.Retry(DestinationLocation);
 	}
 
 	@Override
@@ -293,7 +294,7 @@ public class FetchManagerNew implements FetchManagerInterface
 			}
 
 			ProgressListener.OnDownloadMetrics(Id, TotalBytes, Duration, StartTime, EndTime);
-			ProgressListener.OnDownloadComplete(Id, TargetLocation, Reason);
+			ProgressListener.OnDownloadComplete(Id, Reason);
 		}
 
 		private long LastDownloadedSoFar = 0;

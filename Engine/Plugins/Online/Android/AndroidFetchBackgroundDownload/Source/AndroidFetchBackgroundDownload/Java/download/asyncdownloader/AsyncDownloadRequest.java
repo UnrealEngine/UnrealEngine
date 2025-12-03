@@ -11,7 +11,8 @@ import java.util.Map;
 import java.util.Objects;
 
 final public class AsyncDownloadRequest {
-    public final String Id;
+    public final String Id;								// internal unique Id used for tracking
+    public final String RequestId;						// optional request Id used for deduplication
     public final List<String> Urls;						// cycle through these on failure
     public final int MaxRetries;						// total retry attempts across all URLs
     public final File TargetFile;
@@ -22,6 +23,7 @@ final public class AsyncDownloadRequest {
 
     private AsyncDownloadRequest(Builder b) {
         this.Id = Objects.requireNonNull(b.Id, "id");
+        this.RequestId = b.RequestId;
         this.Urls = List.copyOf(Objects.requireNonNull(b.Urls, "urls"));
         if (this.Urls.isEmpty()) 
 			throw new IllegalArgumentException("urls must not be empty");
@@ -35,6 +37,7 @@ final public class AsyncDownloadRequest {
 
     public static class Builder {
         private String Id;
+        private String RequestId;
         private List<String> Urls = new ArrayList<>();
         private int MaxRetries = 3;
         private File TargetFile;
@@ -45,6 +48,10 @@ final public class AsyncDownloadRequest {
 
         public Builder SetId(String Id) { 
 			this.Id = Id; 
+			return this; 
+		}
+        public Builder SetRequestId(String RequestId) { 
+			this.Id = RequestId; 
 			return this; 
 		}
         public Builder SetUrls(List<String> Urls) { 

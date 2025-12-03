@@ -81,6 +81,16 @@ const FString& FBackgroundHttpFileHashHelper::GetTemporaryRootPath()
 	return BackgroundHttpDir;
 }
 
+const FString& FBackgroundHttpFileHashHelper::GetTemporaryDownloadPath()
+{
+#if PLATFORM_ANDROID || PLATFORM_IOS
+    static FString DownloadDir = FPaths::Combine(GetTemporaryRootPath(), BuildSettings::GetBranchName());
+    return DownloadDir;
+#else
+    return GetTemporaryRootPath();
+#endif
+}
+
 const FString& FBackgroundHttpFileHashHelper::GetTempFileExtension()
 {
 	static FString TempExtension = ".tmp";
@@ -97,10 +107,7 @@ FString FBackgroundHttpFileHashHelper::GetFullPathOfTempFilename(const FString& 
 {
 	// don't take lock here, as other methods taking lock call it
 	FString FullFileName = FPaths::SetExtension(FPaths::GetCleanFilename(TempFilename), GetTempFileExtension());
-#if PLATFORM_ANDROID || PLATFORM_IOS
-	FullFileName = FPaths::Combine(BuildSettings::GetBranchName(), FullFileName);
-#endif
-	return FPaths::Combine(GetTemporaryRootPath(), FullFileName);
+	return FPaths::Combine(GetTemporaryDownloadPath(), FullFileName);
 }
 
 FString FBackgroundHttpFileHashHelper::ToString() const

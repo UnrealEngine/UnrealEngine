@@ -90,6 +90,9 @@ public:
 	// Get our base directory used to store Temp files
 	static BACKGROUNDHTTPFILEHASH_API const FString& GetTemporaryRootPath();
 
+    // Get temporary download path
+    static BACKGROUNDHTTPFILEHASH_API const FString& GetTemporaryDownloadPath();
+    
 	// Helper function that returns the file extension used by our BackgroundHTTP temp files
 	static BACKGROUNDHTTPFILEHASH_API const FString& GetTempFileExtension();
 

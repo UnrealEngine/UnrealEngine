@@ -18,11 +18,11 @@ public interface FetchManagerInterface
 
 	public void StopWork(String WorkID);
 	public void EnqueueRequests(@NonNull Context context, @NonNull DownloadQueueDescription QueueDescription);
-	public void PauseDownload(String RequestID, boolean bPause);
+	public void PauseDownload(String DestinationLocation, boolean bPause);
 	public void PauseAllDownloads();
 	public void ResumeAllDownloads();
-	public void CancelDownload(String RequestID);
-	public void RetryDownload(String RequestID);
+	public void CancelDownload(String DestinationLocation);
+	public void RetryDownload(String DestinationLocation);
 	public void RequestGroupProgressUpdate(int GroupID, DownloadProgressListener ListenerToUpdate);
 	public void SetAllDownloadsCompletedListener(@NonNull AllDownloadsCompletedListener Listener);
 	default public void NetworkAvailable() {}

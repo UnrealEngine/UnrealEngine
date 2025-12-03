@@ -11,18 +11,18 @@ import com.tonyodev.fetch2core.Func;
 public interface FetchEnqueueResultListener
 {
 	//Function called on this FetchEnqueueResultListener by the FetchEnqueueRequestCallback
-	public void OnFetchEnqueueRequestCallback(@NonNull String RequestID, @NonNull Request EnqueuedRequest);
+	public void OnFetchEnqueueRequestCallback(@NonNull String DestinationLocation, @NonNull Request EnqueuedRequest);
 	
 	//Function called on this FetchEnqueueResultListener by the FetchEnqueueErrorCallback
-	public void OnFetchEnqueueErrorCallback(@NonNull String RequestID, @NonNull Error EnqueueError);
+	public void OnFetchEnqueueErrorCallback(@NonNull String DestinationLocation, @NonNull Error EnqueueError);
 	
 	//Helper class passed in to the Fetch.enqueue command to pass back the results of the enqueue operation on success.
 	public class FetchEnqueueRequestCallback implements Func<Request>
 	{
-		public FetchEnqueueRequestCallback(@NonNull FetchEnqueueResultListener Owner, @NonNull String CachedRequestID)
+		public FetchEnqueueRequestCallback(@NonNull FetchEnqueueResultListener Owner, @NonNull String DestinationLocation)
 		{
 			this.Owner = Owner;
-			this.CachedRequestID = CachedRequestID;
+			this.DestinationLocation = DestinationLocation;
 		}
 
 		@Override
@@ -30,22 +30,22 @@ public interface FetchEnqueueResultListener
 		{
 			if (Owner != null) 
 			{
-				Owner.OnFetchEnqueueRequestCallback(CachedRequestID, result);
+				Owner.OnFetchEnqueueRequestCallback(DestinationLocation, result);
 			}			
 			Owner = null;
 		}
 
 		FetchEnqueueResultListener Owner = null;
-		String CachedRequestID = null;
+		String DestinationLocation = null;
 	}
 
 	//Helper class passed in to the Fetch.enqueue command to pass back the results of the enqueue operation on error
 	public class FetchEnqueueErrorCallback implements Func<Error>
 	{
-		public FetchEnqueueErrorCallback(@NonNull FetchEnqueueResultListener Owner, @NonNull String CachedRequestID)
+		public FetchEnqueueErrorCallback(@NonNull FetchEnqueueResultListener Owner, @NonNull String DestinationLocation)
 		{
 			this.Owner = Owner;
-			this.CachedRequestID = CachedRequestID;
+			this.DestinationLocation = DestinationLocation;
 		}
 
 		@Override
@@ -53,12 +53,12 @@ public interface FetchEnqueueResultListener
 		{
 			if (Owner != null) 
 			{
-				Owner.OnFetchEnqueueErrorCallback(CachedRequestID, error);
+				Owner.OnFetchEnqueueErrorCallback(DestinationLocation, error);
 			}
 			Owner = null;
 		}
 		
 		FetchEnqueueResultListener Owner = null;
-		String CachedRequestID = null;
+		String DestinationLocation = null;
 	}
 }

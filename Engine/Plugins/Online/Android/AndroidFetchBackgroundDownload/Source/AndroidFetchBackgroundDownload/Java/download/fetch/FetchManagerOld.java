@@ -115,7 +115,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 	public synchronized void EnqueueRequests(Context context, DownloadQueueDescription QueueDescription)
 	{
 		runningState = ETaskRunningState.Unknown;
-		InitFetch(context);
+		InitFetch(context, QueueDescription.MaxConcurrentDownloads);
 		
 		int NumDownloads = QueueDescription.DownloadDescriptions.size();
 		Log.debug("EnqueueRequests called with " + NumDownloads + " DownloadDescriptions. Current RequestedDownloads Size: " + RequestedDownloads.size());
@@ -142,8 +142,8 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 	{
 		//Create reference copy of RequestedDownloads and clear original lists for
 		//RequestedDownloads, CompletedDownloads, and FailedDownloads to allow them to re-populate with new work state
-		HashMap<String,DownloadDescription> TempRequestedDownloadsCopy =  new HashMap<String,DownloadDescription>(RequestedDownloads);
-		RequestedDownloads.clear();
+		HashMap<String, DownloadDescription> TempRequestedDownloadsCopy = RequestedDownloads;
+		RequestedDownloads = new HashMap<String, DownloadDescription>();
 		CompletedDownloads.clear();
 		FailedDownloads.clear();
 
@@ -154,34 +154,38 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			
 			//Set any DownloadDescription settings that need to come from our QueueDescription
 			NewDownloadDescription.ProgressListener = QueueDescription.ProgressListener;
-							
-			String RequestIDKey = NewDownloadDescription.RequestID;
-			//Don't even have an entry for this RequestID in the old list, so it's completely new
+			
+			DownloadDescription ActiveDescription = TempRequestedDownloadsCopy.get(NewDownloadDescription.DestinationLocation);
 			boolean LastRequest = (NumNewDownloadDescriptions-1) == DescriptionIndex;
-			if (!TempRequestedDownloadsCopy.containsKey(RequestIDKey))
+			
+			if (ActiveDescription == null)
 			{
-				QueueNewDownloadDescription(NewDownloadDescription, LastRequest);
+				if (NewDownloadDescription.RequestID == null || NewDownloadDescription.RequestID.isEmpty())
+				{
+					//Don't even have an entry in the old list, so it's completely new
+					QueueNewDownloadDescription(NewDownloadDescription, LastRequest);
+					continue;
+				}
+				
+				ActiveDescription = TempRequestedDownloadsCopy.values().stream().filter(Description -> NewDownloadDescription.RequestID.equals(Description.RequestID)).findFirst().orElse(null);
+				
+				if (ActiveDescription == null)
+				{
+					//Don't even have an entry for this RequestID in the old list, so it's completely new
+					QueueNewDownloadDescription(NewDownloadDescription, LastRequest);
+					continue;
+				}
 			}
+			
 			//Need to update our DownloadDescription
-			else
-			{
-				DownloadDescription ActiveDescription = TempRequestedDownloadsCopy.get(RequestIDKey);
-				HandleChangedDownloadDescription(ActiveDescription, NewDownloadDescription, LastRequest);
-			}
+			HandleChangedDownloadDescription(ActiveDescription, NewDownloadDescription, LastRequest);
 		}
 	}
 	
 	public synchronized void ResetDownloadCompleteTracking(DownloadDescription Description)
 	{
-		if (CompletedDownloads.containsKey(Description.RequestID))
-		{
-			CompletedDownloads.remove(Description.RequestID);
-		}
-
-		if (FailedDownloads.containsKey(Description.RequestID))
-		{
-			FailedDownloads.remove(Description.RequestID);
-		}
+		CompletedDownloads.remove(Description.DestinationLocation);
+		FailedDownloads.remove(Description.DestinationLocation);
 	}
 
 	public synchronized ECompleteReason GetCompleteReasonForDownload(DownloadDescription Description)
@@ -191,7 +195,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			return ECompleteReason.Cancelled;
 		}
 
-		if (FailedDownloads.containsKey(Description.RequestID))
+		if (FailedDownloads.containsKey(Description.DestinationLocation))
 		{
 			return ECompleteReason.Error;
 		}
@@ -208,13 +212,13 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			Log.error("Call to QueueNewDownloadDescription after FetchInstance is invalidated! RequestID:" + Description.RequestID);
 			return;
 		}
-		RequestedDownloads.put(Description.RequestID, Description);
+		RequestedDownloads.put(Description.DestinationLocation, Description);
 		ResetDownloadCompleteTracking(Description);
 
 		if (!CheckForPreviouslyCompletedDownload(Description))
 		{	
-			FetchEnqueueResultListener.FetchEnqueueRequestCallback RequestCallback = new FetchEnqueueResultListener.FetchEnqueueRequestCallback(this, Description.RequestID);
-			FetchEnqueueResultListener.FetchEnqueueErrorCallback ErrorCallback = new FetchEnqueueResultListener.FetchEnqueueErrorCallback(this, Description.RequestID);
+			FetchEnqueueResultListener.FetchEnqueueRequestCallback RequestCallback = new FetchEnqueueResultListener.FetchEnqueueRequestCallback(this, Description.DestinationLocation);
+			FetchEnqueueResultListener.FetchEnqueueErrorCallback ErrorCallback = new FetchEnqueueResultListener.FetchEnqueueErrorCallback(this, Description.DestinationLocation);
 		
 			Request FetchRequest = BuildFetchRequest(Description);
 			if (FetchRequest == null)
@@ -247,7 +251,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 
 	private synchronized boolean CheckForPreviouslyCompletedDownload(DownloadDescription Description)
 	{
-		boolean bInCompleteList = CompletedDownloads.containsKey(Description.RequestID);
+		boolean bInCompleteList = CompletedDownloads.containsKey(Description.DestinationLocation);
 		
 		File CompleteLocation = new File(Description.DestinationLocation);
 		boolean bHasFileInCompleteLocation = CompleteLocation.exists();
@@ -256,21 +260,21 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 	}
 
 	@Override
-	public synchronized void PauseDownload(String RequestID, boolean bPause)
+	public synchronized void PauseDownload(String DestinationLocation, boolean bPause)
 	{
 		runningState = ETaskRunningState.Unknown;
 
 		//Early out if we have invalidated our FetchInstance and thus would crash if trying to do work
 		if (!IsFetchInstanceValid())
 		{
-			Log.error("Call to PauseDownload after FetchInstance has been invalidated. Skipping as no work can be done. RequestID: " + RequestID);
+			Log.error("Call to PauseDownload after FetchInstance has been invalidated. Skipping as no work can be done. DestinationLocation: " + DestinationLocation);
 			return;
 		}	
 
-		DownloadDescription MatchedDesc = RequestedDownloads.get(RequestID);
+		DownloadDescription MatchedDesc = RequestedDownloads.get(DestinationLocation);
 		if (null == MatchedDesc)
 		{
-			Log.error("No DownloadDescription found for RequestID " + RequestID +" during PauseDownload!");
+			Log.error("No DownloadDescription found for DestinationLocation " + DestinationLocation +" during PauseDownload!");
 			return;
 		}
 		
@@ -303,7 +307,6 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 		int pauseCount = 0;
 		int totalCount = 0;
 
-		HashMap<String,DownloadDescription> TempRequestedDownloadsCopy =  new HashMap<String,DownloadDescription>(RequestedDownloads);
 		for(Map.Entry<String, DownloadDescription> entry : RequestedDownloads.entrySet()) 
 		{
 			
@@ -346,7 +349,6 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 		int resumeCount = 0;
 		int totalCount = 0;
 		
-		HashMap<String,DownloadDescription> TempRequestedDownloadsCopy =  new HashMap<String,DownloadDescription>(RequestedDownloads);
 		for(Map.Entry<String, DownloadDescription> entry : RequestedDownloads.entrySet()) 
 		{
 			
@@ -372,28 +374,28 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 	}
 
 	@Override
-	public synchronized void CancelDownload(String RequestID)
+	public synchronized void CancelDownload(String DestinationLocation)
 	{
 		if (!IsFetchInstanceValid())
 		{
-			Log.error("Call to CancelDownload with an invalid fetch instance. Skipping fetch work to avoid crashing. RequestID: " + RequestID);
+			Log.error("Call to CancelDownload with an invalid fetch instance. Skipping fetch work to avoid crashing. DestinationLocation: " + DestinationLocation);
 			return;
 		}
 
-		DownloadDescription MatchedDesc = RequestedDownloads.get(RequestID);
+		DownloadDescription MatchedDesc = RequestedDownloads.get(DestinationLocation);
 		if (null == MatchedDesc)
 		{
-			Log.error("No DownloadDescription found for RequestID " + RequestID +" during CancelDownload!");
+			Log.error("No DownloadDescription found for DestinationLocation " + DestinationLocation +" during CancelDownload!");
 			return;
 		}
 		
 		if (false == MatchedDesc.bIsCancelled)
 		{
-			Log.verbose("Cancelling download:" + RequestID);
+			Log.verbose("Cancelling download:" + MatchedDesc.RequestID);
 			
 			//Set download as complete since it was cancelled intentionally
 			MatchedDesc.PreviousDownloadPercent = 100;
-			CompletedDownloads.put(RequestID, MatchedDesc);
+			CompletedDownloads.put(DestinationLocation, MatchedDesc);
 			MatchedDesc.bIsCancelled = true;
 
 			FetchInstance.delete(MatchedDesc.CachedFetchID);
@@ -407,9 +409,9 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 		String TempDownloadLoc = GetTempDownloadDestination(Description);
 
 		//Can not build a valid FetchRequest with a null URL (will crash when trying to enqueue)
-		if ((URL == null) || (TempDownloadLoc == null))
+		if ((URL == null) || (Description.DestinationLocation == null))
 		{
-			Log.error("URL or TempDownloadLoction to build Uri from are null! Can not create a valid FetchRequest! RequestID:" + Description.RequestID);
+			Log.error("URL or DestinationLocation to build Uri from are null! Can not create a valid FetchRequest! RequestID:" + Description.RequestID);
 			return null;
 		}
 
@@ -418,7 +420,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 
 		Request FetchRequest = new Request(URL, DownloadUri);
 		FetchRequest.setPriority(GetFetchPriority(Description));
-		FetchRequest.setTag(Description.RequestID);
+		FetchRequest.setTag(Description.DestinationLocation);
 		FetchRequest.setGroupId(Description.GroupID);
 		FetchRequest.setAutoRetryMaxAttempts(Description.IndividualURLRetryCount);
 		
@@ -442,7 +444,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 
 		//Handle the change by cancelling and recreating the fetch2 download
 		RecreateDownloadByTagFunc RecreateFunc = new RecreateDownloadByTagFunc(this, NewDescription, LastRequest);
-		FetchInstance.getDownloadsByTag(NewDescription.RequestID, RecreateFunc);
+		FetchInstance.getDownloadsByTag(OldDescription.DestinationLocation, RecreateFunc);
 	}
 	
 	//Copies over the non-serialized values that track download state from our old descrition to our new description so that changing
@@ -503,7 +505,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 		}
 	}
 	
-	private synchronized void InitFetch(Context context)
+	private synchronized void InitFetch(Context context, int MaxConcurrentDownloads)
 	{
 		Log.debug("InitFetch called");
 
@@ -563,6 +565,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 						.setLogger(FetchLog)
 						.enableRetryOnNetworkGain(true)
 						.setProgressReportingInterval(200)
+						.setDownloadConcurrentLimit(MaxConcurrentDownloads)
 						.build());
 				}
 				else
@@ -573,7 +576,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 						.setLogger(FetchLog)
 						.enableRetryOnNetworkGain(true)
 						.setProgressReportingInterval(200)
-						.setDownloadConcurrentLimit(10)
+						.setDownloadConcurrentLimit(MaxConcurrentDownloads)
 						.setHttpDownloader(new OkHttpDownloader(okHttpClient))
 						.build());
 				}
@@ -730,7 +733,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 	@Override
 	public void OnDownloadQueued(@NonNull Download download)
 	{
-		Log.verbose("OnDownloadQueued: " + GetRequestID(download));
+		Log.verbose("OnDownloadQueued: " + GetDestinationLocation(download));
 
 		//Treat this as just an un-pause for now to make sure we handle cases where Fetch resumes downloads that we paused (This can happen when retrying for networkgain as an example)
 		OnDownloadChangePauseState(download, false);
@@ -739,13 +742,13 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 	@Override
 	public void OnDownloadStarted(@NonNull Download download)
 	{
-		String DownloadRequestID = GetRequestID(download);
-		Log.verbose("OnDownloadStarted: " + DownloadRequestID);
+		String DestinationLocation = GetDestinationLocation(download);
+		Log.verbose("OnDownloadStarted: " + DestinationLocation);
 
-		DownloadDescription MatchedDownload = RequestedDownloads.get(DownloadRequestID);
+		DownloadDescription MatchedDownload = RequestedDownloads.get(DestinationLocation);
 		if (null == MatchedDownload)
 		{
-			Log.error("OnDownloadStarted called from DownloadProgressOwner implementation with a download that doesn't match any DownloadDesc! Download's Tag: " + DownloadRequestID);
+			Log.error("OnDownloadStarted called from DownloadProgressOwner implementation with a download that doesn't match any DownloadDesc! Download's Tag: " + DestinationLocation);
 			return;
 		}
 
@@ -758,14 +761,14 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 	@Override
 	public void OnDownloadProgress(@NonNull Download download, boolean indeterminate, long downloadedBytesPerSecond, long etaInMilliSeconds)
 	{
-		String DownloadRequestID = GetRequestID(download);
+		String DestinationLocation = GetDestinationLocation(download);
 
-		Log.verbose("OnDownloadProgress: " + DownloadRequestID + " bytes/s:" + downloadedBytesPerSecond + " eta:" + etaInMilliSeconds);
+		Log.verbose("OnDownloadProgress: " + DestinationLocation + " bytes/s:" + downloadedBytesPerSecond + " eta:" + etaInMilliSeconds);
 
-		DownloadDescription MatchedDownload = RequestedDownloads.get(DownloadRequestID);
+		DownloadDescription MatchedDownload = RequestedDownloads.get(DestinationLocation);
 		if (null == MatchedDownload)
 		{
-			Log.error("OnDownloadProgress called from DownloadProgressOwner implementation with a download that doesn't match any DownloadDesc! Download's Tag: " + DownloadRequestID);
+			Log.error("OnDownloadProgress called from DownloadProgressOwner implementation with a download that doesn't match any DownloadDesc! Download's Tag: " + DestinationLocation);
 			return;
 		}
 		
@@ -776,18 +779,18 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			long TotalDownloaded = download.getDownloaded();
 			//If our TotalDownload size has gone down, we likely had an error and restarted the download since the previous update.
 			//Don't want to return a negative value, so just use 0 for now
-			if (MatchedDownload.PreviousDownloadedBytes > TotalDownloaded)
+			if (MatchedDownload.TotalDownloadedBytes > TotalDownloaded)
 			{
 				TotalDownloadedSinceLastCall = 0;
 			}
 			else
 			{
-				TotalDownloadedSinceLastCall = (TotalDownloaded - MatchedDownload.PreviousDownloadedBytes);
+				TotalDownloadedSinceLastCall = (TotalDownloaded - MatchedDownload.TotalDownloadedBytes);
 			}
 			MatchedDownload.PreviousDownloadPercent = download.getProgress();
 			MatchedDownload.PreviousDownloadedBytes = TotalDownloadedSinceLastCall;
 			MatchedDownload.TotalDownloadedBytes = TotalDownloaded;
-			MatchedDownload.ProgressListener.OnDownloadProgress(GetRequestID(download), TotalDownloadedSinceLastCall, TotalDownloaded);
+			MatchedDownload.ProgressListener.OnDownloadProgress(GetDestinationLocation(download), TotalDownloaded, TotalDownloadedSinceLastCall);
 			MatchedDownload.TotalBytesNeeded = download.getTotal();
 			
 		}
@@ -802,26 +805,26 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 	{
 		runningState = ETaskRunningState.Unknown;
 
-		String DownloadRequestID = GetRequestID(download);
-		Log.verbose("OnDownloadChangePauseState: " + DownloadRequestID);
+		String DestinationLocation = GetDestinationLocation(download);
+		Log.verbose("OnDownloadChangePauseState: " + DestinationLocation);
 
-		DownloadDescription MatchedDownload = RequestedDownloads.get(DownloadRequestID);
+		DownloadDescription MatchedDownload = RequestedDownloads.get(DestinationLocation);
 		if (null == MatchedDownload)
 		{
-			Log.error("OnDownloadChangePauseState called from DownloadProgressOwner implementation with a download that doesn't match any DownloadDesc! Download's Tag: " + DownloadRequestID);
+			Log.error("OnDownloadChangePauseState called from DownloadProgressOwner implementation with a download that doesn't match any DownloadDesc! Download's Tag: " + DestinationLocation);
 			return;
 		}
 		
 		if (!IsFetchInstanceValid())
 		{
-			Log.error("Call to OnDownloadChangePauseState with an invalid fetch instance. Skipping fetch work to avoid crashing. RequestID: " + DownloadRequestID);
+			Log.error("Call to OnDownloadChangePauseState with an invalid fetch instance. Skipping fetch work to avoid crashing. RequestID: " + MatchedDownload.RequestID);
 			return;
 		}
 
 		//the DownloadDescription is always definitive, so make sure the new download state matches our expectations
 		if (bIsPaused != MatchedDownload.bIsPaused)
 		{
-			Log.verbose("OnDownloadChangePauseState required Fetch action. RequestID:" + DownloadRequestID + " New bIsPaused:" + MatchedDownload.bIsPaused + " Old Fetch bIsPaused:" + bIsPaused);			
+			Log.verbose("OnDownloadChangePauseState required Fetch action. RequestID:" + MatchedDownload.RequestID + " New bIsPaused:" + MatchedDownload.bIsPaused + " Old Fetch bIsPaused:" + bIsPaused);			
 			
 			if (MatchedDownload.bIsPaused)
 			{
@@ -864,13 +867,13 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 	@Override
 	public void OnDownloadComplete(@NonNull Download download, ECompleteReason completeReason)
 	{
-		String DownloadRequestID = GetRequestID(download);
-		Log.debug("OnDownloadComplete: " + DownloadRequestID + " Reason:" + completeReason);
+		String DestinationLocation = GetDestinationLocation(download);
+		Log.debug("OnDownloadComplete: " + DestinationLocation + " Reason:" + completeReason);
 
-		DownloadDescription MatchedDownload = RequestedDownloads.get(DownloadRequestID);
+		DownloadDescription MatchedDownload = RequestedDownloads.get(DestinationLocation);
 		if (null == MatchedDownload)
 		{
-			Log.error("OnDownloadComplete called from DownloadProgressOwner implementation with a download that doesn't match any DownloadDesc! Download's Tag: " + DownloadRequestID);
+			Log.error("OnDownloadComplete called from DownloadProgressOwner implementation with a download that doesn't match any DownloadDesc! Download's Tag: " + DestinationLocation);
 			return;
 		}
 		
@@ -881,24 +884,24 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 	// FetchEnqueueResultListener Implementation
 	//
 	@Override
-	public void OnFetchEnqueueRequestCallback(@NonNull String RequestID, @NonNull Request EnqueuedRequest)
+	public void OnFetchEnqueueRequestCallback(@NonNull String DestinationLocation, @NonNull Request EnqueuedRequest)
 	{
-		Log.verbose("Enqueued Request Success. ID:" + RequestID);
+		Log.verbose("Enqueued Request Success. DestinationLocation:" + DestinationLocation);
 		
-		DownloadDescription MatchingDescription = RequestedDownloads.get(RequestID);
+		DownloadDescription MatchingDescription = RequestedDownloads.get(DestinationLocation);
 		if (null == MatchingDescription)
 		{
-			Log.error("OnFetchEnqueueRequestCallback called on request is missing from our RequestedDownloads list! RequestID:" + RequestID);
+			Log.error("OnFetchEnqueueRequestCallback called on request is missing from our RequestedDownloads list! DestinationLocation:" + DestinationLocation);
 			return;
 		}
 
-		MatchingDescription.ProgressListener.OnDownloadEnqueued(RequestID, true);
+		MatchingDescription.ProgressListener.OnDownloadEnqueued(DestinationLocation, true);
 	}
 
 	@Override
-	public synchronized void OnFetchEnqueueErrorCallback(@NonNull String RequestID, @NonNull Error EnqueueError)
+	public synchronized void OnFetchEnqueueErrorCallback(@NonNull String DestinationLocation, @NonNull Error EnqueueError)
 	{
-		Log.error("Error Enqueing Request! " + RequestID + " Error: " + EnqueueError);
+		Log.error("Error Enqueing Request! " + DestinationLocation + " Error: " + EnqueueError);
 
 		Throwable thrown = EnqueueError.getThrowable();
 		if (thrown != null) {
@@ -911,25 +914,25 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 		//If no real error supplied, lets check for fetch having already enqueued this in a separate listener
 		if (IsFetchInstanceValid() && IsErrorPossiblyIndicatingPreviouslyQueued(EnqueueError))
 		{
-			Log.error("Enqueue Error " + EnqueueError + " could be because of a previous enqueue already succeeding. Checking if Request is already enqueued before erroring. " + RequestID);
+			Log.error("Enqueue Error " + EnqueueError + " could be because of a previous enqueue already succeeding. Checking if Request is already enqueued before erroring. " + DestinationLocation);
 						
-			CheckForQueuedDownload CheckForQueueFunc = new CheckForQueuedDownload(this, RequestID);
-			FetchInstance.getDownloadsByTag(RequestID,CheckForQueueFunc);
+			CheckForQueuedDownload CheckForQueueFunc = new CheckForQueuedDownload(this, DestinationLocation);
+			FetchInstance.getDownloadsByTag(DestinationLocation, CheckForQueueFunc);
 		
 			return;
 		}
 
-		DownloadDescription MatchingDescription = RequestedDownloads.get(RequestID);
+		DownloadDescription MatchingDescription = RequestedDownloads.get(DestinationLocation);
 		if (null == MatchingDescription)
 		{
-			Log.error("OnFetchEnqueueErrorCallback called on request is missing from our RequestedDownloads list! RequestID:" + RequestID);
+			Log.error("OnFetchEnqueueErrorCallback called on request is missing from our RequestedDownloads list! DestinationLocation:" + DestinationLocation);
 			return;
 		}
 
-		MatchingDescription.ProgressListener.OnDownloadEnqueued(RequestID, false);
+		MatchingDescription.ProgressListener.OnDownloadEnqueued(DestinationLocation, false);
 	}
 	
-	public synchronized void HandleEnqueueCheckCallback(String RequestID, @Nullable Download FetchDownload)
+	public synchronized void HandleEnqueueCheckCallback(String DestinationLocation, @Nullable Download FetchDownload)
 	{
 		boolean bIsAlreadyEnqueued = false;
 
@@ -952,7 +955,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 		}
 
 		
-		DownloadDescription MatchingDescription = RequestedDownloads.get(RequestID);
+		DownloadDescription MatchingDescription = RequestedDownloads.get(DestinationLocation);
 		
 		//If we weren't already enqueued or this request does't map to an existing download we should remove it from the fetch instance
 		//to try and allow any future retries to complete successfully
@@ -966,7 +969,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 				
 		if (null == MatchingDescription)
 		{
-			Log.debug("No DownloadDescription matches " + RequestID + " can not send enqueue callback with result " + bIsAlreadyEnqueued);
+			Log.debug("No DownloadDescription matches " + DestinationLocation + " can not send enqueue callback with result " + bIsAlreadyEnqueued);
 			return;
 		}
 		
@@ -976,7 +979,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			MatchingDescription.CachedFetchID = FetchDownload.getId();
 		}
 
-		MatchingDescription.ProgressListener.OnDownloadEnqueued(RequestID, bIsAlreadyEnqueued);
+		MatchingDescription.ProgressListener.OnDownloadEnqueued(DestinationLocation, bIsAlreadyEnqueued);
 	}
 
 	public boolean IsErrorPossiblyIndicatingPreviouslyQueued(@NonNull Error EnqueueError)
@@ -1003,25 +1006,25 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 		return false;
 	}
 
-	//if UEDownloadableWorker is calling into it, the only thing it should need is the RequestID
+	//if UEDownloadableWorker is calling into it, the only thing it should need is the DestinationLocation
 	@Override
-	public void RetryDownload(String RequestID)
+	public void RetryDownload(String DestinationLocation)
 	{
-		RetryDownload(RequestID, null);
+		RetryDownload(DestinationLocation, null);
 	}
 	
-	private synchronized void RetryDownload(String RequestID, @Nullable Download FetchDownload)
+	private synchronized void RetryDownload(String DestinationLocation, @Nullable Download FetchDownload)
 	{
-		DownloadDescription MatchingDescription = RequestedDownloads.get(RequestID);
+		DownloadDescription MatchingDescription = RequestedDownloads.get(DestinationLocation);
 		if (null == MatchingDescription)
 		{
-			Log.error("RetryDownload called on invalid download that was never requested! RequestID:" + RequestID);
+			Log.error("RetryDownload called on invalid download that was never requested! DestinationLocation:" + DestinationLocation);
 			return;
 		}
 
 		if (!IsFetchInstanceValid())
 		{
-			Log.debug("Call to RetryDownload with an invalid fetch instance. Skipping fetch work and completing to avoid crashing. RequestID:" + RequestID);
+			Log.debug("Call to RetryDownload with an invalid fetch instance. Skipping fetch work and completing to avoid crashing. RequestID:" + MatchingDescription.RequestID);
 			CompleteDownload(MatchingDescription, FetchRequestProgressListener.ECompleteReason.Error, true);
 			return;
 		}
@@ -1073,10 +1076,10 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 
 	private class CheckForQueuedDownload implements Func<List<Download>>
 	{
-		public CheckForQueuedDownload (FetchManagerOld Owner, String CachedRequestID)
+		public CheckForQueuedDownload(FetchManagerOld Owner, String DestinationLocation)
 		{
 			this.Owner = Owner;
-			this.CachedRequestID = CachedRequestID;
+			this.DestinationLocation = DestinationLocation;
 		}
 
 		@Override
@@ -1085,7 +1088,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			//Callback for first found download
 			if ((MatchingDownloads != null) && (MatchingDownloads.size() > 0))
 			{
-				Owner.HandleEnqueueCheckCallback(CachedRequestID, MatchingDownloads.get(0));
+				Owner.HandleEnqueueCheckCallback(DestinationLocation, MatchingDownloads.get(0));
 			}
 			//remove and delete any other downloads that might have been found after the first
 			synchronized (this.Owner)
@@ -1105,7 +1108,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 		}
 
 		private FetchManagerOld Owner;
-		private String CachedRequestID = null;
+		private String DestinationLocation = null;
 	}
 
 	private class RetryDownloadFunc implements Func2<Download>
@@ -1226,7 +1229,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 		{
 			DownloadDesc.PreviousDownloadPercent = 100;
 		}
-		CompletedDownloads.put(DownloadDesc.RequestID, DownloadDesc);
+		CompletedDownloads.put(DownloadDesc.DestinationLocation, DownloadDesc);
 
 		//Only bubble up to the UEDownloadWorker non-intenional completes as we initiated any other completes internally
 		if (IsCompleteReasonIntentional(CompleteReason))
@@ -1268,13 +1271,13 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 				
 					//Overwrite our successful complete reason with an error.
 					CompleteReasonToSend = EDownloadCompleteReason.Error;
-					FailedDownloads.put(DownloadDesc.RequestID, DownloadDesc);
+					FailedDownloads.put(DownloadDesc.DestinationLocation, DownloadDesc);
 				}
 			}
 		}
 		else
 		{
-			FailedDownloads.put(DownloadDesc.RequestID, DownloadDesc);
+			FailedDownloads.put(DownloadDesc.DestinationLocation, DownloadDesc);
 		}
 
 		long DownloadDuration = -1;
@@ -1287,9 +1290,9 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 			DownloadDuration = ElapsedDownloadTime - DownloadDesc.TotalPausedTime;
 		}
 
-		DownloadDesc.ProgressListener.OnDownloadMetrics(DownloadDesc.RequestID, DownloadDesc.TotalDownloadedBytes, DownloadDuration, DownloadDesc.DownloadStartTime, DownloadFinishTime);
+		DownloadDesc.ProgressListener.OnDownloadMetrics(DownloadDesc.DestinationLocation, DownloadDesc.TotalDownloadedBytes, DownloadDuration, DownloadDesc.DownloadStartTime, DownloadFinishTime);
 
-		DownloadDesc.ProgressListener.OnDownloadComplete(DownloadDesc.RequestID, DownloadDesc.DestinationLocation, CompleteReasonToSend);
+		DownloadDesc.ProgressListener.OnDownloadComplete(DownloadDesc.DestinationLocation, CompleteReasonToSend);
 		
 		if (CheckForAllCompleted)
 		{
@@ -1338,7 +1341,7 @@ public class FetchManagerOld implements FetchDownloadProgressOwner, FetchEnqueue
 		}
 	}
 	
-	private String GetRequestID(Download download)
+	private String GetDestinationLocation(Download download)
 	{
 		if (null != download)
 		{

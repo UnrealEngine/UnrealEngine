@@ -232,7 +232,7 @@ void FBackgroundHttpManagerImpl::GatherAllTempFilenames(TArray<FString>& OutAllT
 {
 	OutAllTempFilenames.Empty();
 	
-	const FString DirectoryToCheck = GetFileHashHelper()->GetTemporaryRootPath();
+	const FString& DirectoryToCheck = FBackgroundHttpFileHashHelper::GetTemporaryDownloadPath();
 	
 	TArray<FString> AllFilenames;
 	IFileManager::Get().FindFiles(AllFilenames, *DirectoryToCheck, *FBackgroundHttpFileHashHelper::GetTempFileExtension());
@@ -272,7 +272,7 @@ void FBackgroundHttpManagerImpl::DeleteAllTemporaryFiles()
 
 	//Default implementation is to just delete everything in the Root Folder non-recursively.
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-	PlatformFile.FindFiles(FilesToDelete, *FBackgroundHttpFileHashHelper::GetTemporaryRootPath(), *FBackgroundHttpFileHashHelper::GetTempFileExtension());
+	PlatformFile.FindFiles(FilesToDelete, *FBackgroundHttpFileHashHelper::GetTemporaryDownloadPath(), *FBackgroundHttpFileHashHelper::GetTempFileExtension());
 
 	for (const FString& File : FilesToDelete)
 	{

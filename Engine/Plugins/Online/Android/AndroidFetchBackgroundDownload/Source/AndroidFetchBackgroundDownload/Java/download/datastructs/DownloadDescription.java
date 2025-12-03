@@ -241,7 +241,7 @@ public class DownloadDescription
 
 			if (false == jObject.isNull(TotalBytesNeededKey))
 			{
-				ReturnedDescription.TotalBytesNeeded = jObject.optInt(TotalBytesNeededKey);
+				ReturnedDescription.TotalBytesNeeded = jObject.optLong(TotalBytesNeededKey);
 			}
 		}
 		catch( JSONException e )
