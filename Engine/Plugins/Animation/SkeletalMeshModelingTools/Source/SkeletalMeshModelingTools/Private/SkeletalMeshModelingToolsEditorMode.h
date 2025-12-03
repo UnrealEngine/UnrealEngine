@@ -9,6 +9,7 @@
 #include "Interfaces/ISKMBackedDynaMeshComponentProvider.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Changes/ValueWatcher.h"
+#include "Misc/Change.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 
 #include "SkeletalMeshModelingToolsEditorMode.generated.h"
@@ -181,7 +182,7 @@ private:
 	TWeakPtr<ISkeletalMeshEditorBinding> EditorBinding;
 	TWeakObjectPtr<USkeletalMesh> SkeletalMesh;
 
-	UPROPERTY()
+	UPROPERTY(NonTransactional)
 	TObjectPtr<USkeletalMeshEditingCache> CurrentEditingCache = nullptr;
 
 	void RecreateEditingCache(EMeshLODIdentifier InLOD);
@@ -191,7 +192,8 @@ private:
 	// Represents the collection of bones currently selected in the viewport for whichever skeleton that is currently active
 	// Helps maintain consistent bone selection state as different skeleton tree widget activates
 	TArray<FName> SelectedBones;
-	
+
+	UPROPERTY()
 	FName EditingMorphTarget = NAME_None;
 	
 	// Stylus support is currently disabled; this is left in for reference if/when it is brought back
@@ -207,7 +209,7 @@ private:
 	bool IsSkeletalMeshBoneManipulationEnabled();
 
 	// A dummy read-only modifier to host the current edited skeleton for RefSkeletonTree UI
-	UPROPERTY()
+	UPROPERTY(NonTransactional)
 	TObjectPtr<USkeletonModifier> SkeletonReader = nullptr;
 
 	TValueWatcher<int32> CacheChangeCountWatcher;

@@ -263,6 +263,7 @@ USkeletalMeshModelingToolsEditorMode::~USkeletalMeshModelingToolsEditorMode()
 void USkeletalMeshModelingToolsEditorMode::Initialize()
 {
 	UBaseLegacyWidgetEdMode::Initialize();
+	SetFlags(RF_Transactional);
 }
 
 
@@ -521,7 +522,6 @@ TArray<FName> USkeletalMeshModelingToolsEditorMode::GetSelectedBones() const
 	return SelectedBones;
 }
 
-
 FName USkeletalMeshModelingToolsEditorMode::GetEditingMorphTarget()
 {
 	if (!GetCurrentEditingCache())
@@ -537,8 +537,12 @@ FName USkeletalMeshModelingToolsEditorMode::GetEditingMorphTarget()
 	return EditingMorphTarget;
 }
 
+
+
 void USkeletalMeshModelingToolsEditorMode::HandleSetEditingMorphTarget(FName InMorphTarget)
 {
+	// Such that EditingMorphTarget is recorded for undo/redo 
+	Modify();
 	FName OldEditingMorphTarget = EditingMorphTarget;
 	EditingMorphTarget = InMorphTarget;
 
@@ -569,7 +573,11 @@ float USkeletalMeshModelingToolsEditorMode::GetMorphTargetWeight(FName MorphTarg
 
 FName USkeletalMeshModelingToolsEditorMode::HandleAddMorphTarget(FName InName)
 {
-	return GetCurrentEditingCache()->AddMorphTarget(InName);
+	FName NewMorphTarget = GetCurrentEditingCache()->AddMorphTarget(InName);
+	
+	HandleSetEditingMorphTarget(NewMorphTarget);
+	
+	return NewMorphTarget;
 }
 
 FName USkeletalMeshModelingToolsEditorMode::HandleRenameMorphTarget(FName OldName, FName NewName)
@@ -1289,6 +1297,8 @@ void USkeletalMeshModelingToolsEditorMode::RecreateEditingCache(EMeshLODIdentifi
 	CurrentEditingCache->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
 	CurrentEditingCache->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
 }
+
+
 
 USkeletalMeshEditingCache* USkeletalMeshModelingToolsEditorMode::GetCurrentEditingCache() const
 {
