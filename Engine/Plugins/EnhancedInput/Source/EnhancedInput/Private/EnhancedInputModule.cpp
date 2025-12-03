@@ -36,6 +36,12 @@ public:
 
 	virtual ETickableTickType GetTickableTickType() const override
 	{
+		// Input can only possibly exist on the client, so never attempt to tick it on the server.
+		if (IsRunningDedicatedServer())
+		{
+			return ETickableTickType::Never;
+		}
+		
 		return ETickableTickType::Always;
 	}
 
