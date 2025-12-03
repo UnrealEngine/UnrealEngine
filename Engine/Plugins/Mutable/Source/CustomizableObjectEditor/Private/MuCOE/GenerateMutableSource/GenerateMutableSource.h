@@ -197,12 +197,30 @@ public:
 	TArray<FMaterialBreakParameter> MaterialBreakParameterStack;
 	
 	int32 ReferenceTextureSize = -1;
+
+	/** Name of the parameter. A parameter node can be redefined if it is inside a macro and the name comes from outside the graph. */
+	FString ParameterName;
 };
 
 
 uint32 GetTypeHash(const FMaterialBreakParameter& Key);
 
 uint32 GetTypeHash(const FGeneratedKey& Key);
+
+// Cache key of the generated parameter nodes
+struct FGeneratedParameterKey
+{
+	// ID of the node
+	FGuid NodeId;
+
+	// Name of the parameter.
+	FString ParameterName;
+
+	bool operator==(const FGeneratedParameterKey& Other) const = default;
+};
+
+uint32 GetTypeHash(const FGeneratedParameterKey& Key);
+
 
 // Struct used for external options of the GenerateMutableSourceX functions.
 struct FSourceExternalOptions
@@ -707,20 +725,20 @@ struct FMutableGraphGenerationContext
 
 	TMap<FGeneratedGroupProjectorsKey, FGroupProjectorTempData> GeneratedGroupProjectors;
 
-	/** Key is the Node Uid. */
-	TMap<FGuid, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>> GeneratedScalarParameters;
+	/** Key is the Node Uid and the parameter name. */
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>> GeneratedScalarParameters;
 
-	/** Key is the Node Uid. */
-	TMap<FGuid, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter>> GeneratedEnumParameters;
+	/** Key is the Node Uid and the parameter name. */
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter>> GeneratedEnumParameters;
 
-	/** Key is the Node Uid. */
-	TMap<FGuid, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter>> GeneratedImageParameters;
+	/** Key is the Node Uid and the parameter name. */
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter>> GeneratedImageParameters;
 
-	/** Key is the Node Uid. */
-	TMap<FGuid, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshParameter>> GeneratedSkeletalMeshParameters;
+	/** Key is the Node Uid and the parameter name. */
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSkeletalMeshParameter>> GeneratedSkeletalMeshParameters;
 
-	/** Key is the Node Uid. */
-	TMap<FGuid, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>> GeneratedMaterialParameters;
+	/** Key is the Node Uid and the parameter name. */
+	TMap<FGeneratedParameterKey, UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>> GeneratedMaterialParameters;
 	
 	struct FGeneratedCompositeDataTablesData
 	{

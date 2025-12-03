@@ -1299,8 +1299,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> GenerateMuta
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> Result;
 
-	const FGuid NodeGUID = ParameterNode->NodeGuid;
-	if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter>* GeneratedImageParameter = GenerationContext.GeneratedImageParameters.Find(NodeGUID))
+	const FGeneratedParameterKey Key = { ParameterNode->NodeGuid, ParameterNode->GetParameterName(&GenerationContext.MacroNodesStack) };
+	if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter>* GeneratedImageParameter = GenerationContext.GeneratedImageParameters.Find(Key))
 	{
 		return GeneratedImageParameter->get();
 	}
@@ -1330,7 +1330,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageParameter> GenerateMuta
 		Result->SetMessageContext(ParameterNode);
 	}
 	
-	GenerationContext.GeneratedImageParameters.Add(NodeGUID,Result);
+	GenerationContext.GeneratedImageParameters.Add(Key, Result);
 	GenerationContext.GeneratedNodes.Add(ParameterNode);
 	
 	return Result;

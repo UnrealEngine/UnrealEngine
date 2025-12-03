@@ -70,8 +70,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> GenerateM
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> Result;
 
-	const FGuid NodeGUID = ParameterNode->NodeGuid;
-	if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>* GeneratedMaterialParameter = GenerationContext.GeneratedMaterialParameters.Find(NodeGUID))
+	const FGeneratedParameterKey Key = { ParameterNode->NodeGuid, ParameterNode->GetParameterName(&GenerationContext.MacroNodesStack) };
+	if (const UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter>* GeneratedMaterialParameter = GenerationContext.GeneratedMaterialParameters.Find(Key))
 	{
 		return GeneratedMaterialParameter->get();
 	}
@@ -82,7 +82,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> GenerateM
 		MaterialNode->Name = MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack);
 		MaterialNode->UID = GenerationContext.GetNodeIdUnique(ParameterNode).ToString();
 		
-		GenerationContext.MaterialParameterDefaultValues.Add(MaterialParameterNode->GetParameterName(), UE::Mutable::Private::LoadObject(MaterialParameterNode->DefaultValue));
+		GenerationContext.MaterialParameterDefaultValues.Add(MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), UE::Mutable::Private::LoadObject(MaterialParameterNode->DefaultValue));
 		GenerationContext.ParameterUIDataMap.Add(MaterialParameterNode->GetParameterName(&GenerationContext.MacroNodesStack), FMutableParameterData(
 			MaterialParameterNode->ParamUIMetadata,
 			EMutableParameterType::Material));
@@ -99,7 +99,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialParameter> GenerateM
 		Result->SetMessageContext(ParameterNode);
 	}
 	
-	GenerationContext.GeneratedMaterialParameters.Add(NodeGUID, Result);
+	GenerationContext.GeneratedMaterialParameters.Add(Key, Result);
 	GenerationContext.GeneratedNodes.Add(ParameterNode);
 	
 	return Result;

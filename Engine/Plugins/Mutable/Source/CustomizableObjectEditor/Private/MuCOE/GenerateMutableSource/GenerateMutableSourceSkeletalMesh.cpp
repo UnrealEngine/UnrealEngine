@@ -27,8 +27,8 @@ namespace UE::Mutable::Private
 
 		Ptr<NodeSkeletalMeshParameter> Result;
 
-		const FGuid NodeGUID = ParameterNode->NodeGuid;
-		if (const Ptr<NodeSkeletalMeshParameter>* GeneratedSkeletalMeshParameter = GenerationContext.GeneratedSkeletalMeshParameters.Find(NodeGUID))
+		const FGeneratedParameterKey Key = { ParameterNode->NodeGuid, ParameterNode->GetParameterName(&GenerationContext.MacroNodesStack) };
+		if (const Ptr<NodeSkeletalMeshParameter>* GeneratedSkeletalMeshParameter = GenerationContext.GeneratedSkeletalMeshParameters.Find(Key))
 		{
 			return GeneratedSkeletalMeshParameter->get();
 		}
@@ -58,7 +58,7 @@ namespace UE::Mutable::Private
 			Result->SetMessageContext(ParameterNode);
 		}
 	
-		GenerationContext.GeneratedSkeletalMeshParameters.Add(NodeGUID,Result);
+		GenerationContext.GeneratedSkeletalMeshParameters.Add(Key, Result);
 		GenerationContext.GeneratedNodes.Add(ParameterNode);
 	
 		return Result;

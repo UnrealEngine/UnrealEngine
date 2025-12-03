@@ -405,17 +405,25 @@ FGeneratedKey::FGeneratedKey(void* InFunctionAddress, const UEdGraphPin& InPin, 
 	{
 		MaterialBreakParameterStack = GenerationContext.MaterialBreakParameterStack;
 	}
-	
-	// Do not use the Stack of macros as Key if the Node is a Parameter Node. 
-	// By doing so, we can define parameters inside mutable macros and reuse them without having repeated nodes.
-	MacroContext = Node.IsA(UCustomizableObjectNodeParameter::StaticClass()) ? TArray<const UCustomizableObjectNodeMacroInstance*>{} : GenerationContext.MacroNodesStack;
 
-	if (UseMesh)
+	if (const UCustomizableObjectNodeParameter* ParameterNode = Cast<UCustomizableObjectNodeParameter>(&Node))
 	{
-		Flags = GenerationContext.MeshGenerationFlags.Last();
-		LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
-		MeshMorphStack = GenerationContext.MeshMorphStack;
-		bOnlyConnectedLOD = InbOnlyConnectedLOD;
+		// Do not use the Stack of macros as Key if the Node is a Parameter Node. 
+		// By doing so, we can define parameters inside mutable macros and reuse them without having repeated nodes.
+		MacroContext = TArray<const UCustomizableObjectNodeMacroInstance*>{};
+		ParameterName = ParameterNode->GetParameterName(&GenerationContext.MacroNodesStack);
+	}
+	else
+	{
+		MacroContext = GenerationContext.MacroNodesStack;
+
+		if (UseMesh)
+		{
+			Flags = GenerationContext.MeshGenerationFlags.Last();
+			LayoutFlags = GenerationContext.LayoutGenerationFlags.Last();
+			MeshMorphStack = GenerationContext.MeshMorphStack;
+			bOnlyConnectedLOD = InbOnlyConnectedLOD;
+		}
 	}
 }
 
@@ -467,6 +475,15 @@ uint32 GetTypeHash(const FGeneratedSourceExternalKey& Key)
 uint32 GetTypeHash(const FGeneratedSourceSkeletalMeshKey& Key)
 {
 	return GetTypeHash(Key.Pin);
+}
+
+
+uint32 GetTypeHash(const FGeneratedParameterKey& Key)
+{
+	uint32 Hash = GetTypeHash(Key.NodeId);
+	Hash = HashCombine(Hash, GetTypeHash(Key.ParameterName));
+
+	return Hash;
 }
 
 

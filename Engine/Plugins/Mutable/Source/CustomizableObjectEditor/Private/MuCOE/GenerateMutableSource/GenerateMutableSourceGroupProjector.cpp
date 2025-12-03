@@ -317,16 +317,25 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 
 	if (GroupProjectorTempData.NodeProjectorParameterPtr)
 	{
+		FString ParameterName = ProjParamNode->GetParameterName(&GenerationContext.MacroNodesStack);
+
 		// Use the projector parameter uid + num to identify parameters derived from this node
 		// TODO(Max UE-247783): Get Node UID taking into account the macro context
 		FGuid NumLayersParamUid = ProjParamNode->NodeGuid;
 		NumLayersParamUid.D += 1;
+		FGeneratedParameterKey NumLayerParamKey = { NumLayersParamUid, ParameterName };
+
 		FGuid SelectedPoseParamUid = ProjParamNode->NodeGuid;
 		SelectedPoseParamUid.D += 2;
+		FGeneratedParameterKey SelectedPoseParamKey = { SelectedPoseParamUid, ParameterName };
+
 		FGuid OpacityParamUid = ProjParamNode->NodeGuid;
 		OpacityParamUid.D += 3;
+		FGeneratedParameterKey OpacityParamKey = { OpacityParamUid, ParameterName };
+
 		FGuid SelectedImageParamUid = ProjParamNode->NodeGuid;
 		SelectedImageParamUid.D += 4;
+		FGeneratedParameterKey SelectedImageParamKey = { SelectedImageParamUid, ParameterName };
 
 		// Add to UCustomizableObjectNodeGroupProjectorParameter::OptionTextures those textures that are present in
 		// UCustomizableObjectNodeGroupProjectorParameter::OptionTexturesDataTable avoiding any repeated element
@@ -342,7 +351,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		GroupProjectorTempData.CustomizableObjectNodeGroupProjectorParameter = ProjParamNode;
 
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter> NodeScalarParam;
-		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>* FindResult = GenerationContext.GeneratedScalarParameters.Find(NumLayersParamUid))
+		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>* FindResult = GenerationContext.GeneratedScalarParameters.Find(NumLayerParamKey))
 		{
 			NodeScalarParam = *FindResult;
 		}
@@ -357,7 +366,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 			GenerationContext.ParameterUIDataMap.Add(NodeScalarParamName,
 		FMutableParameterData(ProjParamNode->ParamUIMetadata, EMutableParameterType::Int));
 					
-			GenerationContext.GeneratedScalarParameters.Add(NumLayersParamUid, NodeScalarParam);
+			GenerationContext.GeneratedScalarParameters.Add(NumLayerParamKey, NodeScalarParam);
 		}
 
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeRangeFromScalar> NodeRangeFromScalar = new UE::Mutable::Private::NodeRangeFromScalar;
@@ -367,7 +376,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		GroupProjectorTempData.NodeProjectorParameterPtr->SetRange(0, NodeRangeFromScalar);
 		
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter> PoseEnumParameterNode;
-		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter>* FindResult = GenerationContext.GeneratedEnumParameters.Find(SelectedPoseParamUid))
+		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter>* FindResult = GenerationContext.GeneratedEnumParameters.Find(SelectedPoseParamKey))
 		{
 			PoseEnumParameterNode = *FindResult;
 		}
@@ -381,14 +390,14 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 			PoseEnumParameterNode->DefaultValue = 0;
 			GroupProjectorTempData.PoseOptionsParameter = PoseEnumParameterNode;
 
-			GenerationContext.GeneratedEnumParameters.Add(SelectedPoseParamUid, PoseEnumParameterNode);
+			GenerationContext.GeneratedEnumParameters.Add(SelectedPoseParamKey, PoseEnumParameterNode);
 
 			GenerationContext.ParameterUIDataMap.Add(PoseNodeEnumParamName,
 		FMutableParameterData(ProjParamNode->ParamUIMetadata, EMutableParameterType::Int));
 		}
 		
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter> OpacityParameterNode;
-		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>* FindResult = GenerationContext.GeneratedScalarParameters.Find(OpacityParamUid))
+		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarParameter>* FindResult = GenerationContext.GeneratedScalarParameters.Find(OpacityParamKey))
 		{
 			OpacityParameterNode = *FindResult;
 		}
@@ -402,7 +411,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 			OpacityParameterNode->Ranges.SetNum(1);
 			OpacityParameterNode->Ranges[0] = NodeRangeFromScalar;
 
-			GenerationContext.GeneratedScalarParameters.Add(OpacityParamUid, OpacityParameterNode);
+			GenerationContext.GeneratedScalarParameters.Add(OpacityParamKey, OpacityParameterNode);
 					
 			FMutableParamUIMetadata OpacityMetadata = ProjParamNode->ParamUIMetadata;
 			OpacityMetadata.ObjectFriendlyName = FString("Opacity");
@@ -451,7 +460,7 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 		}
 	
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter> EnumParameterNode;
-		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter>* FindResult = GenerationContext.GeneratedEnumParameters.Find(SelectedImageParamUid))
+		if (UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarEnumParameter>* FindResult = GenerationContext.GeneratedEnumParameters.Find(SelectedImageParamKey))
 		{
 			EnumParameterNode = *FindResult;
 		}
@@ -467,8 +476,8 @@ TOptional<FGroupProjectorTempData> GenerateMutableGroupProjector(UCustomizableOb
 			EnumParameterNode->Ranges.SetNum(1);
 			EnumParameterNode->Ranges[0] = NodeRangeFromScalar;
 
-			GenerationContext.GeneratedEnumParameters.Add(SelectedImageParamUid, EnumParameterNode);
-					
+			GenerationContext.GeneratedEnumParameters.Add(SelectedImageParamKey, EnumParameterNode);
+
 			FMutableParameterData ParameterUIData;
 			ParameterUIData.ParamUIMetadata = ProjParamNode->ParamUIMetadata;
 			ParameterUIData.Type = EMutableParameterType::Int;
