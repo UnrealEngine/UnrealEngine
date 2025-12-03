@@ -7,6 +7,7 @@
 #include "MaterialBridge/Context/AvaMaterialBridgeStoreStateContext.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeWriteSlotContext.h"
 #include "MaterialBridge/Slot/AvaMaterialBridgeReadSlot.h"
+#include "MaterialBridge/Slot/CommonFeatures/AvaMaterialBridgeBlendModeFeature.h"
 
 namespace UE::Ava
 {
@@ -14,13 +15,17 @@ namespace UE::Ava
 namespace Private
 {
 
-TOptional<EAvaShapeParametricMaterialTranslucency> GetTranslucency(EMaterialBridgeRequestedFeatures InRequestedFeatures)
+EAvaShapeParametricMaterialTranslucency GetTargetTranslucency(EBlendMode InBlendMode)
 {
-	if (EnumHasAnyFlags(InRequestedFeatures, EMaterialBridgeRequestedFeatures::Translucency))
+	switch (InBlendMode)
 	{
+	case BLEND_Masked:
+	case BLEND_Translucent:
 		return EAvaShapeParametricMaterialTranslucency::Enabled;
+
+	default:
+		return EAvaShapeParametricMaterialTranslucency::Auto;
 	}
-	return TOptional<EAvaShapeParametricMaterialTranslucency>();
 }
 
 } // UE::Ava::Private
@@ -37,17 +42,23 @@ void FShapeMaterialWriteSlot::OnMaterialChanged()
 	Shape->SetMaterial(MeshIndex, GetMaterial());
 }
 
-void FShapeMaterialWriteSlot::OnRequestFeatures(EMaterialBridgeRequestedFeatures InFeatures)
+bool FShapeMaterialWriteSlot::OnFeatureRequest(TConstStructView<FAvaMaterialBridgeFeature> InFeature)
 {
-	if (EnumHasAnyFlags(InFeatures, EMaterialBridgeRequestedFeatures::Translucency))
+	// Blend mode feature
+	if (const FAvaMaterialBridgeBlendModeFeature* BlendModeFeature = InFeature.GetPtr<FAvaMaterialBridgeBlendModeFeature>())
 	{
+		const EAvaShapeParametricMaterialTranslucency TargetTranslucency = Private::GetTargetTranslucency(BlendModeFeature->BlendMode);
+
 		FAvaShapeParametricMaterial* const ParametricMaterial = Shape->GetParametricMaterialPtr(MeshIndex);
-		if (ParametricMaterial && Shape->GetMaterialType(MeshIndex) == EMaterialType::Parametric)
+		if (ParametricMaterial && ParametricMaterial->GetTranslucency() != TargetTranslucency && Shape->GetMaterialType(MeshIndex) == EMaterialType::Parametric)
 		{
-			ParametricMaterial->SetTranslucency(EAvaShapeParametricMaterialTranslucency::Enabled);
+			ParametricMaterial->SetTranslucency(TargetTranslucency);
 			SetMaterialInternal(Shape->GetMaterial(MeshIndex));
 		}
+		return true;
 	}
+
+	return false;
 }
 
 const UStruct* FShapeMaterialBridge::OnGetBridgedType() const

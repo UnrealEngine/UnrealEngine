@@ -52,7 +52,7 @@ public:
 protected:
 	//~ Begin FMaterialBridgeSlot
 	UE_API virtual void OnMaterialChanged() override;
-	UE_API virtual void OnRequestFeatures(EMaterialBridgeRequestedFeatures InFeatures) override;
+	UE_API virtual bool OnFeatureRequest(TConstStructView<FAvaMaterialBridgeFeature> InFeature) override;
 	//~ End FMaterialBridgeSlot
 
 	/** The dynamic mesh shape component owning the slot */

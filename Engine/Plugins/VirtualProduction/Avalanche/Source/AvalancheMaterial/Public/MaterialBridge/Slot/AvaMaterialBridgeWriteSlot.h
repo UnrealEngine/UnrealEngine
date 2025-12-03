@@ -2,12 +2,13 @@
 
 #pragma once
 
-#include "MaterialBridge/AvaMaterialBridgeEnums.h"
+#include "StructUtils/StructView.h"
 #include "UObject/ObjectPtr.h"
 
 #define UE_API AVALANCHEMATERIAL_API
 
 class UMaterialInterface;
+struct FAvaMaterialBridgeFeature;
 
 namespace UE::Ava
 {
@@ -29,12 +30,12 @@ public:
 	/** Sets the new material for the slot */
 	UE_API void SetMaterial(UMaterialInterface* InMaterial);
 
-	/**
-	 * Requests features for this material slot
-	 * NOTE: this is not meant to modify any property of the material, 
-	 * but rather meant to modify the state of the material container to adapt to the requested features.
+	/** 
+	 * Requests a feature for this material slot 
+	 * @param InFeature the feature to request
+	 * @return true if the feature was recognized by the slot
 	 */
-	UE_API void RequestFeatures(EMaterialBridgeRequestedFeatures InFeatures);
+	UE_API bool RequestFeature(TConstStructView<FAvaMaterialBridgeFeature> InFeature);
 
 protected:
 	/** Sets the material property directly without calling the change notification */
@@ -45,9 +46,14 @@ protected:
 	{
 	}
 
-	/** Requests features for this material slot */
-	virtual void OnRequestFeatures(EMaterialBridgeRequestedFeatures InFeatures)
+	/**
+	 * Requests a feature for this material slot
+	 * @param InFeature the feature to request
+	 * @return true if the feature was recognized by the slot
+	 */
+	virtual bool OnFeatureRequest(TConstStructView<FAvaMaterialBridgeFeature> InFeature)
 	{
+		return false;
 	}
 
 private:

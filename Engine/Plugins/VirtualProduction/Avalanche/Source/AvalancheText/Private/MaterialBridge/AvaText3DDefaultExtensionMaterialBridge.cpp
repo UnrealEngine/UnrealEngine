@@ -5,6 +5,7 @@
 #include "MaterialBridge/Context/AvaMaterialBridgeApplyStateContext.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeStoreStateContext.h"
 #include "MaterialBridge/Context/AvaMaterialBridgeWriteSlotContext.h"
+#include "MaterialBridge/Slot/CommonFeatures/AvaMaterialBridgeBlendModeFeature.h"
 #include "Text3DComponent.h"
 
 namespace UE::Ava
@@ -12,6 +13,20 @@ namespace UE::Ava
 
 namespace Private
 {
+// Gets the target Text3D blend mode for a given input blend mode
+EText3DMaterialBlendMode GetText3DTargetBlendMode(EBlendMode InBlendMode)
+{
+	switch (InBlendMode)
+	{
+	case BLEND_Masked:
+	case BLEND_Translucent:
+		return EText3DMaterialBlendMode::Translucent;
+
+	default:
+		return EText3DMaterialBlendMode::Opaque;
+	}
+}
+
 // Sets the material extension's blend mode and updating Text3D Component immediately to update any material properties
 // returns true if the blend mode was changed, or false if the blend mode was already the requested one.
 bool SetText3DBlendMode(TNotNull<UText3DDefaultMaterialExtension*> InMaterialExtension, EText3DMaterialBlendMode InBlendMode)
@@ -32,21 +47,25 @@ bool SetText3DBlendMode(TNotNull<UText3DDefaultMaterialExtension*> InMaterialExt
 	
 } // UE::Ava::Private
 
-void FText3DDefaultMaterialWriteSlot::OnRequestFeatures(EMaterialBridgeRequestedFeatures InFeatures)
+bool FText3DDefaultMaterialWriteSlot::OnFeatureRequest(TConstStructView<FAvaMaterialBridgeFeature> InFeature)
 {
 	UText3DDefaultMaterialExtension* MaterialExtension = Cast<UText3DDefaultMaterialExtension>(BaseMaterialExtension);
 	if (!ensure(MaterialExtension))
 	{
-		return;
+		return false;
 	}
 
-	if (EnumHasAnyFlags(InFeatures, EMaterialBridgeRequestedFeatures::Translucency))
+	// Blend mode feature
+	if (const FAvaMaterialBridgeBlendModeFeature* BlendModeFeature = InFeature.GetPtr<FAvaMaterialBridgeBlendModeFeature>())
 	{
-		if (Private::SetText3DBlendMode(MaterialExtension, EText3DMaterialBlendMode::Translucent))
+		if (Private::SetText3DBlendMode(MaterialExtension, Private::GetText3DTargetBlendMode(BlendModeFeature->BlendMode)))
 		{
 			SetMaterialInternal(MaterialExtension->GetMaterial(MaterialParameters));
 		}
+		return true;
 	}
+
+	return false;
 }
 
 const UStruct* FText3DDefaultExtensionMaterialBridge::OnGetBridgedType() const

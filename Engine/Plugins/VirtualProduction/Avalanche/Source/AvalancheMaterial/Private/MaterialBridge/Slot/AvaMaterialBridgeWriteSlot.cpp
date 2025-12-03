@@ -19,12 +19,13 @@ void FMaterialBridgeWriteSlot::SetMaterial(UMaterialInterface* InMaterial)
 	}
 }
 
-void FMaterialBridgeWriteSlot::RequestFeatures(EMaterialBridgeRequestedFeatures InFeatures)
+bool FMaterialBridgeWriteSlot::RequestFeature(TConstStructView<FAvaMaterialBridgeFeature> InFeature)
 {
-	if (InFeatures != EMaterialBridgeRequestedFeatures::None)
+	if (InFeature.IsValid())
 	{
-		OnRequestFeatures(InFeatures);
+		return OnFeatureRequest(InFeature);
 	}
+	return false;
 }
 
 void FMaterialBridgeWriteSlot::SetMaterialInternal(UMaterialInterface* InMaterial)
