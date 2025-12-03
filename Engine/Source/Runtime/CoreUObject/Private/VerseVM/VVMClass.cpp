@@ -1212,19 +1212,22 @@ FOpResult VClass::InitSuperDefaultObject(FRunningContext Context, VValue Self, T
 	if (UVerseClass* SuperVerseClass = Cast<UVerseClass>(Object->GetClass()->GetSuperClass()))
 	{
 		VEmergentType* EmergentType = Wrapper.GetEmergentType();
-		for (auto It = SuperVerseClass->Shape.Get(Context).StaticCast<VShape>().CreateFieldsIterator(); It; ++It)
-		{
-			if (It.Value().IsProperty())
-			{
-				int32 FieldIndex = It.GetId().AsInteger();
-				if (!EmergentType->IsFieldCreated(FieldIndex))
+		VClass* SuperClass = SuperVerseClass->Class.Get();
+		int32 BaseIndex = 0;
+		VShape& Shape = CastChecked<UVerseClass>(Object->GetClass())->Shape.Get(Context).StaticCast<VShape>();
+		WalkArchetypeFields(Context, *SuperClass->Archetype.Get(), *SuperClass, SuperClass->Archetype->NextArchetype.Get(Context).DynamicCast<VArchetype>(), BaseIndex, {},
+			[&](VArchetype::VEntry& Entry, int32, VClass& Class) {
+				if (Entry.HasDefaultValueExpression())
 				{
-					EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
-					VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
-					V_DIE_IF(Placeholder);
+					int32 FieldIndex = Shape.GetFieldIndex(*Entry.Name.Get());
+					if (!EmergentType->IsFieldCreated(FieldIndex))
+					{
+						EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
+						VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
+						V_DIE_IF(Placeholder);
+					}
 				}
-			}
-		}
+			});
 		Wrapper.SetEmergentType(Context, EmergentType);
 	}
 	V_RETURN(Arguments[0]);

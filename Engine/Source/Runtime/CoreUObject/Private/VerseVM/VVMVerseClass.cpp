@@ -826,19 +826,21 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 		Context.EnterVM([&] {
 			Verse::VNativeConstructorWrapper& Wrapper = Verse::VNativeConstructorWrapper::New(Context, *Class, InObj);
 			Verse::VEmergentType* EmergentType = Wrapper.GetEmergentType();
-			for (auto It = Shape.Get(Context).StaticCast<Verse::VShape>().CreateFieldsIterator(); It; ++It)
-			{
-				if (It->Value.IsProperty())
-				{
-					int32 FieldIndex = It.GetId().AsInteger();
-					if (!EmergentType->IsFieldCreated(FieldIndex))
+			Verse::VShape& ClassShape = Shape.Get(Context).StaticCast<Verse::VShape>();
+			int32 BaseIndex = 0;
+			Verse::VClass::WalkArchetypeFields(Context, *Class->Archetype.Get(), *Class, Class->Archetype->NextArchetype.Get(Context).DynamicCast<Verse::VArchetype>(), BaseIndex, {},
+				[&](Verse::VArchetype::VEntry& Entry, int32, Verse::VClass& Class) {
+					if (Entry.HasDefaultValueExpression())
 					{
-						EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
-						Verse::VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
-						V_DIE_IF(Placeholder);
+						int32 FieldIndex = ClassShape.GetFieldIndex(*Entry.Name.Get());
+						if (!EmergentType->IsFieldCreated(FieldIndex))
+						{
+							EmergentType = EmergentType->MarkFieldAsCreated(Context, FieldIndex);
+							Verse::VValue Placeholder = Wrapper.UnifyField(Context, FieldIndex);
+							V_DIE_IF(Placeholder);
+						}
 					}
-				}
-			}
+				});
 			Wrapper.SetEmergentType(Context, EmergentType);
 
 			Verse::VFunction::Args Arguments{
