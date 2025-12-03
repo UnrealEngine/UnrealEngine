@@ -42,6 +42,7 @@ class UObject;
 class FCbFieldView;
 class FCbWriter;
 class ICookArtifactReader;
+namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 #endif
 
 struct FShaderCodeLibraryPipeline
@@ -331,13 +332,11 @@ struct FShaderLibraryCooker
 	// At cook time, add shader code to collection
 	static RENDERCORE_API bool AddShaderCode(EShaderPlatform ShaderPlatform, const FShaderMapResourceCode* Code, const FShaderMapAssetPaths& AssociatedAssets);
 
-#if WITH_EDITOR
 	/** Called from a CookWorker to send all contents of the ShaderLibrary to the CookDirector */
 	static RENDERCORE_API void CopyToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData, bool& bOutRanOutOfRoom, int64 MaxShaderSize);
 
 	/** Called On the CookDirector to receive ShaderLibrary contents from a CookWorker */
 	static RENDERCORE_API bool AppendFromCompactBinary(FCbFieldView Field);
-#endif
 
 	// We check this early in the callstack to avoid creating a bunch of FName and keys and things we will never save anyway. 
 	// Pass the shader platform to check or EShaderPlatform::SP_NumPlatforms to check if any of the registered types require
@@ -350,6 +349,15 @@ struct FShaderLibraryCooker
 	/** Finishes collection of data that should be in the named code library. This includes loading data from a previous iterative cook. */
 	static RENDERCORE_API void FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name, FString const& SandboxDestinationPath,
 		FString const& SandboxMetadataPath);
+
+	/** Called by the cooker to report which assets are referenced in the current cook or in incrementalcook oplog. */
+	static RENDERCORE_API void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context);
+
+	/**
+	 * Called by the cooker to ask the library to prune the non-longer referenced shaders from its incremental cook library,
+	 * called only after UpdateOplogPackages has been called on every platform.
+	 */
+	static RENDERCORE_API void PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name);
 
 	/**
 	 * Given multiple Cooked Metadata directories will attempt to merge the ShaderByteCode and the ShaderStableInfo into the given OutputDir.
@@ -406,4 +414,4 @@ struct FShaderLibraryCooker
 	// Create a smaller 'patch' library that only contains data from 'NewMetaDataDir' not contained in any of 'OldMetaDataDirs'
 	static RENDERCORE_API bool CreatePatchLibrary(TArray<FString> const& OldMetaDataDirs, FString const& NewMetaDataDir, FString const& OutDir, bool bNativeFormat, bool bNeedsDeterministicOrder);
 };
-#endif
+#endif // WITH_EDITOR

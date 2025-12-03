@@ -231,6 +231,11 @@ void FShaderLibraryCookArtifact::CleanIntermediateFiles(const ITargetPlatform* T
 	}
 }
 
+void FShaderLibraryCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
+{
+	FShaderLibraryCooker::UpdateOplogPackages(Context);
+}
+
 } // namespace UE::Cook
 
 void UCookOnTheFlyServer::RegisterShaderLibraryIncrementalCookArtifact(FBeginCookContext& BeginContext)
@@ -589,6 +594,11 @@ void UCookOnTheFlyServer::FinishPopulateShaderLibrary(const ITargetPlatform* Tar
 	GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath);
 
 	FShaderLibraryCooker::FinishPopulateShaderLibrary(TargetPlatform, Name, ShaderCodeDir, MetaDataPath);
+}
+
+void UCookOnTheFlyServer::PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)
+{
+	FShaderLibraryCooker::PruneShaderLibrary(TargetPlatform, Name);
 }
 
 void UCookOnTheFlyServer::SaveShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)

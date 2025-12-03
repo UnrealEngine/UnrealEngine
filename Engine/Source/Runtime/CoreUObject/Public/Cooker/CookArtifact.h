@@ -3,6 +3,7 @@
 #pragma once
 
 #if WITH_EDITOR
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
@@ -11,6 +12,7 @@
 class ITargetPlatform;
 class UCookOnTheFlyServer;
 namespace UE::Cook { class ICookInfo; }
+namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 
 namespace UE::Cook::Artifact
 {
@@ -51,6 +53,64 @@ private:
 	const FString& PreviousFileName;
 	bool bRequestInvalidate = false;
 	bool bRequestFullRecook = false;
+
+	friend UCookOnTheFlyServer;
+};
+
+/**
+ * Information about the status of each OplogPackage that is held by FUpdateOplogPackagesContext.
+ * An OplogPackage is a package cooked in the current cook session or cooked in a previous incrementalcook session
+ * that is still available for future cooks that reference it.
+ */
+struct FOplogPackageData
+{
+public:
+	/**
+	 * True if the package was referenced in the current cook (and for DLC cooks is not a basegame package cooked
+	 * elsewhere), and will therefore be staged during staging.
+	 */
+	bool IsReferenced() const;
+	/**
+	 * True if the package was referenced, and was either not present in an earlier incremental cook (NewCooked) or
+	 * was found to be modified and was Recooked.
+	 */
+	bool WasIncrementallyCooked() const;
+	/**
+	 * True if the package was referenced, and was found to be cooked in a previous cook and not modified so it was
+	 * not Recooked.
+	 */
+	bool WasIncrementallySkipped() const;
+
+private:
+	bool bReferenced = false;
+	bool bIncrementallyCooked = false;
+
+	friend FUpdateOplogPackagesContext;
+	friend UCookOnTheFlyServer;
+};
+
+/** Argument and return value passing structure for ICookArtifact::UpdateOplogPackages. */
+struct FUpdateOplogPackagesContext
+{
+public:
+	ICookInfo& GetCookInfo() const;
+	/** The TargetPlatform being reported. Non-null. */
+	const ITargetPlatform* GetTargetPlatform() const;
+
+	/** 
+	 * Get the list of OplogPackages that were present in the current CookSession, and data about their cookstatus.
+	 * An OplogPackage is a package cooked in the current cook session or cooked in a previous incrementalcook session
+	 * that is still available for future cooks that reference it. Data includes whether it was referenced and whether
+	 * it was cooked, @see FOplogPackageData.
+	 */
+	const TMap<FName, FOplogPackageData>& GetOplogPackages() const;
+
+private:
+	FUpdateOplogPackagesContext(ICookInfo& InCookInfo);
+
+	TMap<FName, FOplogPackageData> OplogPackages;
+	ICookInfo& CookInfo;
+	const ITargetPlatform* TargetPlatform = nullptr;
 
 	friend UCookOnTheFlyServer;
 };
@@ -107,6 +167,18 @@ public:
 	 * for cleaning invalidated files stored elsewhere.
 	 */
 	virtual void OnFullRecook(const ITargetPlatform* TargetPlatform)
+	{
+	}
+
+	/**
+	 * Called from cooker, on CookDirector only, during CookByTheBookFinished. The cooker provides the list
+	 * of Oplog packages. Oplog packages include every package cooked in the current session, but also any packages
+	 * cooked in previous sessions that still have IncrementalCook data stored for them and might be referenced
+	 * again in a future cook. Each package has flags for whether it was referenced and whether it was incrementally
+	 * recooked. The artifact should prune any information it has about packages no longer in the list, and may
+	 * need to prune stale information from packages that were incrementally recooked.
+	 */
+	virtual void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
 	{
 	}
 };
@@ -167,6 +239,40 @@ inline void FCompareSettingsContext::RequestInvalidate(bool bValue)
 inline void FCompareSettingsContext::RequestFullRecook(bool bValue)
 {
 	bRequestFullRecook = bValue;
+}
+
+inline FUpdateOplogPackagesContext::FUpdateOplogPackagesContext(ICookInfo& InCookInfo)
+	: CookInfo(InCookInfo)
+{
+}
+inline ICookInfo& FUpdateOplogPackagesContext::GetCookInfo() const
+{
+	return CookInfo;
+}
+
+inline const ITargetPlatform* FUpdateOplogPackagesContext::GetTargetPlatform() const
+{
+	return TargetPlatform;
+}
+
+inline const TMap<FName, FOplogPackageData>& FUpdateOplogPackagesContext::GetOplogPackages() const
+{
+	return OplogPackages;
+}
+
+inline bool FOplogPackageData::IsReferenced() const
+{
+	return bReferenced;
+}
+
+inline bool FOplogPackageData::WasIncrementallyCooked() const
+{
+	return bReferenced && bIncrementallyCooked;
+}
+
+inline bool FOplogPackageData::WasIncrementallySkipped() const
+{
+	return bReferenced && !bIncrementallyCooked;
 }
 
 } // namespace UE::Cook::Artifact

@@ -808,7 +808,7 @@ void UCookOnTheFlyServer::AddCookOnTheFlyPlatformFromGameThread(ITargetPlatform*
 	InitializeShadersForCookOnTheFly(BeginContext.TargetPlatforms);
 	// SaveAssetRegistry is done in CookByTheBookFinished for CBTB, but we need at the start of CookOnTheFly to send as startup information to connecting clients
 	uint64 DevelopmentAssetRegistryHash = 0;
-	PlatformData->RegistryGenerator->SaveAssetRegistry(GetSandboxAssetRegistryFilename(), true, false, DevelopmentAssetRegistryHash);
+	PlatformData->RegistryGenerator->SaveAssetRegistry(GetSandboxAssetRegistryFilename(), true, false, DevelopmentAssetRegistryHash, TSet<FName>());
 
 	// Initialize systems that nothing in AddCookOnTheFlyPlatformFromGameThread references
 	// Functions in this section are not dependent upon each other and can be ordered arbitrarily or for async performance
@@ -9402,28 +9402,38 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	struct FEndCookPlatformData
 	{
 		TSet<FName> CookedPackageNames;
+		TArray<FPackageData*> CookedPackageDatas;
+		TArray<FPackageData*> IgnorePackageDatas;
 	};
 	TArray<FEndCookPlatformData> EndCookPlatformDatas;
 	EndCookPlatformDatas.SetNum(PlatformManager->GetSessionPlatforms().Num());
 
+	// Call FinishPopulateShaderLibrary to load the previous version of the shader libraries for all platforms, and
+	// call UpdateOplogPackages to report which assets are still referenced, before pruning any no-longer-referenced
+	// shaders from any platforms. We do it in this order because platforms can share shaderformats, so we need to
+	// know if any platform is referencing shaderformat X before we can prune it.
 	int32 PlatformIndex = 0;
 	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 	{
 		FEndCookPlatformData& EndCookPlatformData = EndCookPlatformDatas[PlatformIndex++];
-		if (FindOrCreateSaveContext(TargetPlatform).PackageWriterCapabilities.bReadOnly)
+		FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
+		if (SaveContext.PackageWriterCapabilities.bReadOnly)
 		{
 			continue;
 		}
 
 		FPlatformData* PlatformData = PlatformManager->GetPlatformData(TargetPlatform);
 		FAssetRegistryGenerator& Generator = *PlatformData->RegistryGenerator;
-		TArray<FPackageData*> CookedPackageDatas;
-		TArray<FPackageData*> IgnorePackageDatas;
 
-		FString PlatformNameString = TargetPlatform->PlatformName();
+		if (bCacheShaderLibraries)
+		{
+			UE_SCOPED_HIERARCHICAL_COOKTIMER(FinishPopulateShaderLibrary);
+			FinishPopulateShaderLibrary(TargetPlatform, LibraryName);
+		}
 
-		TSet<FName>& CookedPackageNames = EndCookPlatformData.CookedPackageNames;
-		TSet<FName> IgnorePackageNames;
+		TArray<FPackageData*>& CookedPackageDatas = EndCookPlatformData.CookedPackageDatas;
+		TArray<FPackageData*>& IgnorePackageDatas = EndCookPlatformData.IgnorePackageDatas;
+
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(CalculateReferencedSet);
 
@@ -9445,27 +9455,91 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 					}
 				}
 			}
+		}
 
-			CookedPackageNames.Reserve(CookedPackageDatas.Num());
+		// Call UpdateOplogPackages on all Cook Artifacts. We have to do it at this point to handle shader libraries
+		// correctly. FShaderLibraryCookArtifact needs UpdateOplogPackages called after FinishPopulateShaderLibrary,
+		// so that it has all of its data loaded and ready to be pruned. But it has to do this pruning before any calls
+		// to FinalizeChunkIds or SaveShaderLibrary; those functions need to write out the pruned version of the data.
+		// Another reason: We call Generator.GetPreviousIncrementalCookPackages to calculate the data we pass to 
+		// UpdateOplogPackages, and the data read by that function is cleared during FinalizeChunkIds.
+		if (!bLegacyBuildDependencies)
+		{
+			UE_SCOPED_HIERARCHICAL_COOKTIMER(CookArtifacts.UpdateOplogPackages);
+			using namespace UE::Cook::Artifact;
+			FUpdateOplogPackagesContext OplogContext(*this);
+			OplogContext.TargetPlatform = TargetPlatform;
 			for (FPackageData* PackageData : CookedPackageDatas)
 			{
-				CookedPackageNames.Add(PackageData->GetPackageName());
+				FOplogPackageData& Data = OplogContext.OplogPackages.FindOrAdd(PackageData->GetPackageName());
+				Data.bReferenced = true;
+				const FPackagePlatformData& PackagePlatformData = PackageData->FindOrAddPlatformData(TargetPlatform);
+				Data.bIncrementallyCooked = !PackagePlatformData.IsIncrementallySkipped();
 			}
-
-			IgnorePackageNames.Reserve(IgnorePackageDatas.Num());
-			for (FPackageData* PackageData : IgnorePackageDatas)
+			for (FName PackageName : Generator.GetPreviousIncrementalCookPackages())
 			{
-				IgnorePackageNames.Add(PackageData->GetPackageName());
+				// We rely on Data.bReferenced being initialized to false for newly added elements. In that case,
+				// calling FindOrAdd is sufficient to add the entry we need because we only need to add entries for
+				// any non-referenced-set packages; all of the referenced-set packages were added in the
+				// for (PackageData : CookedPackageDatas) loop above.
+				OplogContext.OplogPackages.FindOrAdd(PackageName);
+			}
+
+			for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact : CookArtifacts)
+			{
+				Artifact->UpdateOplogPackages(OplogContext);
 			}
 		}
-		
-		if (bCacheShaderLibraries)
+	}
+
+	// Trigger the ShaderLibrary to prune the ShaderFormats used by each platform, now that we have reported
+	// which assets are still in use by each platform.
+	if (!bLegacyBuildDependencies && bCacheShaderLibraries)
+	{
+		UE_SCOPED_HIERARCHICAL_COOKTIMER(PruneShaderLibrary);
+
+		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 		{
-			UE_SCOPED_HIERARCHICAL_COOKTIMER(FinishPopulateShaderLibrary);
-			FinishPopulateShaderLibrary(TargetPlatform, LibraryName);
+			FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
+			if (SaveContext.PackageWriterCapabilities.bReadOnly)
+			{
+				continue;
+			}
+
+			PruneShaderLibrary(TargetPlatform, LibraryName);
+		}
+	}
+
+	PlatformIndex = 0;
+	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
+	{
+		FEndCookPlatformData& EndCookPlatformData = EndCookPlatformDatas[PlatformIndex++];
+		FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
+		if (SaveContext.PackageWriterCapabilities.bReadOnly)
+		{
+			continue;
 		}
 
-		FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
+		FPlatformData* PlatformData = PlatformManager->GetPlatformData(TargetPlatform);
+		FAssetRegistryGenerator& Generator = *PlatformData->RegistryGenerator;
+
+		FString PlatformNameString = TargetPlatform->PlatformName();
+
+		TArray<FPackageData*>& CookedPackageDatas = EndCookPlatformData.CookedPackageDatas;
+		TArray<FPackageData*>& IgnorePackageDatas = EndCookPlatformData.IgnorePackageDatas;
+		TSet<FName>& CookedPackageNames = EndCookPlatformData.CookedPackageNames;
+		TSet<FName> IgnorePackageNames;
+		CookedPackageNames.Reserve(CookedPackageDatas.Num());
+		for (FPackageData* PackageData : CookedPackageDatas)
+		{
+			CookedPackageNames.Add(PackageData->GetPackageName());
+		}
+		IgnorePackageNames.Reserve(IgnorePackageDatas.Num());
+		for (FPackageData* PackageData : IgnorePackageDatas)
+		{
+			IgnorePackageNames.Add(PackageData->GetPackageName());
+		}
+	
 		if (bSaveManifests || bSaveAssetRegistry)
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(GeneratorPreSave);
@@ -9525,7 +9599,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		if (bSaveAssetRegistry)
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(SaveAssetRegistry);
-			Generator.SaveAssetRegistry(SandboxRegistryFilename, bSaveDevelopmentAssetRegistry, bForceNoFilterAssetsFromAssetRegistry, DevelopmentAssetRegistryHash);
+			Generator.SaveAssetRegistry(SandboxRegistryFilename, bSaveDevelopmentAssetRegistry,
+				bForceNoFilterAssetsFromAssetRegistry, DevelopmentAssetRegistryHash, CookedPackageNames);
 		}
 
 		if (bSaveManifests || bSaveAssetRegistry)

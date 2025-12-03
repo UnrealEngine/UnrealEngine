@@ -1104,6 +1104,11 @@ private:
 	 * incremental cook)
 	 */
 	void FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name);
+	/**
+	 * Prune the named ShaderLibrary of any data no longer referenced by assets in the current cook or
+	 * IncrementalCook oplog.
+	 */
+	void PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name);
 
 	/** Invokes the necessary FShaderCodeLibrary functions to save and close a named code library. */
 	void SaveShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name);

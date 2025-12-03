@@ -146,6 +146,12 @@ public:
 		TMap<FName, FGeneratorPackageInfo>& OutGeneratorPackages, int32& OutNumNeverCookPlaceHolderPackages);
 
 	/**
+	 * Return the list of packages from Previous IncrementalCooks the Generator received from the PackageWriter during
+	 * StartCookByTheBook.
+	 */
+	TArray<FName> GetPreviousIncrementalCookPackages();
+
+	/**
 	 * FinalizeChunkIDs 
 	 * Create the list of packages to store in each Chunk; each Chunk corresponds to a pak file, or group of pak files if the chunk is split.
 	 * Each package may be in multiple chunks. The selection of chunks for each package is based on
@@ -218,7 +224,8 @@ public:
 	/**
 	* Saves generated asset registry data for each platform.
 	*/
-	bool SaveAssetRegistry(const FString& SandboxPath, bool bSerializeDevelopmentAssetRegistry, bool bForceNoFilterAssets, uint64& OutDevelopmentAssetRegistryHash);
+	bool SaveAssetRegistry(const FString& SandboxPath, bool bSerializeDevelopmentAssetRegistry,
+		bool bForceNoFilterAssets, uint64& OutDevelopmentAssetRegistryHash, const TSet<FName>& CookedPackages);
 
 	/** 
 	 * Writes out CookerOpenOrder.log file 
@@ -288,8 +295,12 @@ private:
 	/**
 	 * Updates AssetData with previous TagsAndValues, and updates PackageData values with previous PackageData,
 	 * for all packages kept from a previous cook.
+	 * 
+	 * InOutAllPackages: Initially contains the list of packages that were referenced in the current cook. The function
+	 * appends to it to also include any packages that were present in a previous incremental cook so that we can keep
+	 * the information for them in case they are referenced again in a later cook.
 	 */
-	void UpdateKeptPackages();
+	void UpdateKeptPackages(TSet<FName>& InOutAllPackages);
 
 	static UE::Cook::FAssetRegistryPackageMessage RecordUpdateAssetRegistryData(FName PackageName,
 		const ITargetPlatform* TargetPlatform, UE::Cook::ECookResult CookResult,
@@ -323,12 +334,6 @@ private:
 		TArray<FAssetDependency> PackageReferencers;
 	};
 	TMap<FName, FIterativelySkippedPackageUpdateData> PreviousPackagesToUpdate;
-	/** List of packages that were successfully cooked */
-	TSet<FName> CookedPackages;
-	/** List of packages that were filtered out from cooking */
-	TSet<FName> DevelopmentOnlyPackages;
-	/** List of packages that were kept from a previous cook */
-	TArray<FName> KeptPackages;
 	/** Map of Package name to Sandbox Paths */
 	typedef TMap<FName, FString> FChunkPackageSet;
 	/** Holds a reference to asset registry */

@@ -62,6 +62,7 @@ ShaderCodeLibrary.cpp: Bound shader state cache implementation.
 #include "Serialization/CompactBinaryWriter.h"
 #include "RHIStrings.h"
 #include "CookArtifactReader.h"
+#include "Cooker/CookArtifact.h"
 #endif
 
 // allow introspection (e.g. dumping the contents) for easier debugging
@@ -2290,7 +2291,6 @@ bool FShaderLibraryCooker::AddShaderCode(EShaderPlatform ShaderPlatform, const F
 	return false;
 }
 
-#if WITH_EDITOR
 void FShaderLibraryCooker::CopyToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData,
 	bool& bOutRanOutOfRoom, int64 MaxShaderSize)
 {
@@ -2309,7 +2309,6 @@ bool FShaderLibraryCooker::AppendFromCompactBinary(FCbFieldView Field)
 	}
 	return false;
 }
-#endif
 
 bool FShaderLibraryCooker::NeedsShaderStableKeys(EShaderPlatform ShaderPlatform)
 {
@@ -2387,6 +2386,16 @@ void FShaderLibraryCooker::FinishPopulateShaderLibrary(const ITargetPlatform* Ta
 	{
 		FShaderLibrariesCollection::Impl->FinishPopulateShaderCode(ShaderCodeDir, MetaDataPath, ShaderFormats);
 	}
+}
+
+void FShaderLibraryCooker::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
+{
+
+}
+
+void FShaderLibraryCooker::PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)
+{
+
 }
 
 bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedMetadataDirs, const FString& OutputDir, TArray<FString>& OutWrittenFiles)

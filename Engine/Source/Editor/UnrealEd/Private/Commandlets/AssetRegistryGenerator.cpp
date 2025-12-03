@@ -777,7 +777,7 @@ bool FAssetRegistryGenerator::GenerateStreamingInstallManifest(int64 InOverrideC
 				PakChunkOptions += TEXT(" encryptionkeyguid=") + Guid.ToString();
 			}
 
-			// If this chunk has a seperate unique asset registry, add it to first subchunk's manifest here
+			// If this chunk has a separate unique asset registry, add it to first subchunk's manifest here
 			if (SubChunkIndex == 0)
 			{
 				// For chunks with unique asset registry name, pakchunkIndex should equal chunkid
@@ -1183,7 +1183,7 @@ FAssetPackageData* FAssetRegistryGenerator::GetAssetPackageData(const FName& Pac
 	return State.CreateOrGetAssetPackageData(PackageName);
 }
 
-void FAssetRegistryGenerator::UpdateKeptPackages()
+void FAssetRegistryGenerator::UpdateKeptPackages(TSet<FName>& InOutAllPackages)
 {
 	for (TPair<FName, FIterativelySkippedPackageUpdateData>& Pair : PreviousPackagesToUpdate)
 	{
@@ -1201,8 +1201,20 @@ void FAssetRegistryGenerator::UpdateKeptPackages()
 		{
 			State.AddReferencers(FAssetIdentifier(Pair.Key), Pair.Value.PackageReferencers);
 		}
+
+		// Keep each of currently unreferenced but previously referenced (or previously development-only)
+		// packages from an earlier incremental cook in our development AssetRegistry, but not in the list
+		// of referenced packages for the current cook.
+		InOutAllPackages.Add(Pair.Key); // May already be present
 	}
 	PreviousPackagesToUpdate.Empty();
+}
+
+TArray<FName> FAssetRegistryGenerator::GetPreviousIncrementalCookPackages()
+{
+	TArray<FName> PackageNames;
+	PreviousPackagesToUpdate.GetKeys(PackageNames);
+	return PackageNames;
 }
 
 TMap<int32, FString> FAssetRegistryGenerator::GetPakChunkIdToStringOverrideMap()
@@ -1774,8 +1786,8 @@ void FAssetRegistryGenerator::ComputePackageRemovals(const FAssetRegistryState& 
 	OutRemovedPackages = RemovedPackageSet.Array();
 }
 
-void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& InCookedPackages,
-	const TSet<FName>& InDevelopmentOnlyPackages, UE::Cook::FCookSandbox& InSandboxFile,
+void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& CookedPackages,
+	const TSet<FName>& DevelopmentOnlyPackages, UE::Cook::FCookSandbox& InSandboxFile,
 	bool bGenerateStreamingInstallManifest, const TSet<FName>& StartupPackages)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
@@ -1795,17 +1807,14 @@ void FAssetRegistryGenerator::FinalizeChunkIDs(const TSet<FName>& InCookedPackag
 		bGenerateChunks = ShouldPlatformGenerateStreamingInstallManifest(TargetPlatform);
 	}
 
-	CookedPackages = InCookedPackages;
-	DevelopmentOnlyPackages = InDevelopmentOnlyPackages;
-
-	// Possibly apply previous AssetData and AssetPackageData for packages kept from a previous cook
-	UpdateKeptPackages();
-
 	TSet<FName> AllPackages;
 	AllPackages.Append(CookedPackages);
 	AllPackages.Append(DevelopmentOnlyPackages);
 
-	// Prune our asset registry to cooked + dev only list
+	// Possibly apply previous AssetData and AssetPackageData for packages kept from a previous cook
+	UpdateKeptPackages(AllPackages);
+
+	// Prune our asset registry to union of cooked + dev only + (previously cooked or dev only)
 	{
 		FAssetRegistrySerializationOptions DevelopmentSaveOptions;
 		AssetRegistry.InitializeSerializationOptions(DevelopmentSaveOptions, TargetPlatform, UE::AssetRegistry::ESerializationTarget::ForDevelopment);
@@ -1951,7 +1960,7 @@ void FAssetRegistryGenerator::AddAssetToFileOrderRecursive(const FName& InPackag
 }
 
 bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool bSerializeDevelopmentAssetRegistry, 
-	bool bForceNoFilter, uint64& OutDevelopmentAssetRegistryHash)
+	bool bForceNoFilter, uint64& OutDevelopmentAssetRegistryHash, const TSet<FName>& CookedPackages)
 {
 	LLM_SCOPE_BYTAG(Cooker_GeneratedAssetRegistry);
 	UE_LOG(LogAssetRegistryGenerator, Display, TEXT("Saving asset registry v%d."), FAssetRegistryVersion::Type::LatestVersion);
