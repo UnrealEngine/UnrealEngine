@@ -5,8 +5,8 @@ import * as d3 from "d3";
 import { getHordeStyling, preloadFonts } from "horde/styles/Styles";
 import { useEffect, useRef } from "react";
 import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
-import { AbortedStr, ChangeHeader, ColumnHeader, encodeStepNameFromStepNameHeader, isChangeHeader, isDateHeader, isLabelOutcome, isStepOutcome, isSummary, isSummaryHeader, StepNameHeader, StepOutcomeTable, SummaryTableEntry, TableEntry } from "./StepOutcomeDataTypes";
-import { getCellAccents, getCellClasses, getCellStyle, getColorRecords, IncrementalRefreshIndicatorPanel, NOT_APPLICABLE_LABEL, resetCellClasses, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
+import { AbortedStr, ChangeHeader, ColumnHeader, encodeStepNameFromStepNameHeader, isChangeHeader, isDateHeader, isLabelOutcome, isStepOutcome, isSummary, isSummaryHeader, StepNameHeader, StepOutcomeTable, TableEntry } from "./StepOutcomeDataTypes";
+import { getCellAccents, getCellClasses, getCellSortClasses, getCellStyle, getColorRecords, IncrementalRefreshIndicatorPanel, NOT_APPLICABLE_LABEL, resetCellClasses, sharedBorderStyle, headerStyles } from "./StepOutcomeSharedUIComponents";
 import { getHordeTheme } from "horde/styles/theme";
 import { observer } from "mobx-react-lite";
 import { isTerminalState, toLocalISOString } from "./StepOutcomeUtilities";
@@ -67,6 +67,10 @@ function exportStepOutcomeDataToCSV(stepOutcomeTable: StepOutcomeTable, handler:
 
     saveFile(labelOrderedCsvContent, `${filename}-LabelOrderedData-${defaultName}.csv`);
     saveFile(labelchangeOrderedCsvContent, `${filename}-LabelChangeOrderedData-${defaultName}.csv`);
+
+    const summaryOrderedCsvContent = stepOutcomeTable.summaryToRowOrderedCSV();
+
+    saveFile(summaryOrderedCsvContent, `${filename}-SummaryData-${defaultName}.csv`);
 }
 
 // #endregion -- Step Outcome Table Download Handlers --
@@ -189,7 +193,6 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
 
     let generateTableTooltipRow = (tooltipContent: HTMLDivElement, label: string, value: string) => {
         const tooltipRowElement = document.createElement("div");
-
         const tooltipLabelElement = document.createElement("strong");
         tooltipLabelElement.textContent = `${label}:`;
 
@@ -200,52 +203,6 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
         tooltipRowElement.appendChild(tooltipLabelElement);
         tooltipRowElement.appendChild(tooltipValueElement);
         tooltipContent.appendChild(tooltipRowElement);
-    }
-
-    let computePassRatio = (entry: SummaryTableEntry) => {
-        let ratio: number = -1;
-
-        if (entry.steps > 0 && entry.stepsIncluded > 0) {
-            let numerator: number = entry.stepsPass;
-
-            if (!stepOutcomeTable.viewModelOptions.warningsAsSummaryFailure) {
-                numerator += entry.stepsWarning;
-            }
-
-            ratio = numerator / entry.stepsIncluded;
-        }
-
-        let ratioStr: string = ratio === -1 ? NOT_APPLICABLE_LABEL : `${(ratio * 100).toFixed(1)}%`;
-        return { ratio, ratioStr };
-    }
-
-    let computeSkipRatio = (entry: SummaryTableEntry) => {
-        let skippedRatio: number = -1;
-
-        if (entry.steps > 0 && entry.stepsIncluded > 0) {
-            let numerator: number = entry.stepsSkipped;
-            skippedRatio = numerator / entry.stepsIncluded;
-        }
-
-        let skippedRatioStr: string = skippedRatio === -1 ? NOT_APPLICABLE_LABEL : `${(skippedRatio * 100).toFixed(1)}%`;
-        return { skippedRatio, skippedRatioStr };
-    }
-
-    let computeCompletedPassRatio = (entry: SummaryTableEntry) => {
-        let truePassRatio: number = -1;
-
-        if (entry.steps > 0 && entry.stepsIncluded > 0) {
-            let numerator: number = entry.stepsPass;
-
-            if (!stepOutcomeTable.viewModelOptions.warningsAsSummaryFailure) {
-                numerator += entry.stepsWarning;
-            }
-
-            truePassRatio = numerator / (entry.stepsIncluded - entry.stepsSkipped);
-        }
-
-        let truePassRatioStr: string = truePassRatio === -1 ? NOT_APPLICABLE_LABEL : `${(truePassRatio * 100).toFixed(1)}%`;
-        return { truePassRatio, truePassRatioStr };
     }
 
     // #endregion -- Tooltip Helpers --
@@ -308,7 +265,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             .style("padding", "6px 12px")
             .style("background", "rgba(0,0,0,0.95)")
             .style("color", "#fff")
-            .style("z-index", "5")
+            .style("z-index", "100")
             .style("min-width", "250px")
             .style("font-size", "12px")
             .style("border-radius", "2px")
@@ -316,17 +273,6 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             .style("opacity", 0);
 
         const theaderrow = thead.append("tr").style("height", "100px");
-
-        // First column header; (0,0) - we just want to hide this; sits on top of group; guarantee the width of groups TH.
-        theaderrow.append("th")
-            .style("position", "sticky")
-            .style("z-index", "6")
-            .style("top", "0")
-            .style("left", "0")
-            .style("background-color", modeColors.background)
-            .style("width", "30px")
-            .style("min-width", "30px")
-            .style("max-width", "30px");
 
         scaffold.current = { wrapper, table, thead, theaderrow, tbody, tooltip };
 
@@ -339,41 +285,93 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
     useEffect(() => {
         if (!containerRef.current || !scaffold.current) return;
 
+        // First column header; (0,0) - this will be responsible for resetting to step insertion order
+        scaffold.current.theaderrow
+            .selectAll("th.start-header")
+            .data(["start"])
+            .join(
+                enter => enter.append("th")
+                    .attr("class", d => `start-header ${getCellSortClasses("start", stepOutcomeTable.sortField, stepOutcomeTable.sortDirectionAsc)}`)
+                    .call(th => th
+                        .style("position", "sticky")
+                        .style("z-index", "7")
+                        .style("top", "0")
+                        .style("background-color", modeColors.content)
+                        .style("width", "30px")
+                        .style("min-width", "30px")
+                        .style("max-width", "30px")
+                        .style("cursor", "pointer")
+                    ),
+                update => update
+                    .attr("class", d => `start-header ${getCellSortClasses("start", stepOutcomeTable.sortField, stepOutcomeTable.sortDirectionAsc)}`)
+                    .call(th => th
+                        .style("background-color", modeColors.content)
+                    ),
+                exit => exit.remove()
+            )
+            .on("mouseover", function (_event, _d) {
+                d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
+
+                const tooltipContent = document.createElement("div");
+                tooltipContent.style.paddingLeft = "4px";
+                let tooltipLabel: string = "";
+                let tooltipValue: string = "";
+
+                if (stepOutcomeTable.sortField !== "start") {
+                    tooltipLabel = "Click to sort by";
+                    tooltipValue = "Start";
+                } else {
+                    tooltipLabel = "Sort by Start";
+                    tooltipValue = stepOutcomeTable.sortDirectionAsc ? "Asc" : "Desc"
+                }
+
+                generateTableTooltipRow(tooltipContent, tooltipLabel, tooltipValue);
+                attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
+            })
+            .on("mouseout", function () {
+                scaffold.current!.tooltip.style("opacity", 0);
+                d3.select(this).style("background-color", modeColors.content);
+            })
+            .on("click", (_event, _d) => {
+                scaffold.current!.tooltip.style("opacity", 0);
+                stepOutcomeTable.changeOrderingBy("start");
+            });
+
+
         // Second Column Header; (0, 1) - used to display refresh time - this sits on top of step name; guarantee the width of step name TH.
         scaffold.current.theaderrow
             .selectAll("th.refresh-header")
-            .data([handler.lastRefreshDate])
-            .join("th")
-            .attr("class", "refresh-header")
+            .data(d3.range(1))
+            .join(enter => enter.append("th")
+                .attr("class", d => `refresh-header ${getCellSortClasses("name", stepOutcomeTable.sortField, stepOutcomeTable.sortDirectionAsc)}`),
+                update => update.attr("class", d => `refresh-header ${getCellSortClasses("name", stepOutcomeTable.sortField, stepOutcomeTable.sortDirectionAsc)}`),
+                exit => exit.remove())
             .style("position", "sticky")
             .style("z-index", "6")
             .style("top", "0")
             .style("left", "30px")
-            .style("background-color", modeColors.background)
+            .style("background-color", modeColors.content)
             .style("width", "320px")
             .style("min-width", "320px")
             .style("max-width", "320px")
             .style("cursor", "pointer")
-            .text(d =>
-                d
-                    ? `Last Refresh: ${d.toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit',
-                        timeZoneName: 'short'
-                    })}`
-                    : ""
-            )
+            .text("Step Name")
             .on("mouseover", function (_event, _d) {
                 d3.select(this).style("background-color", theme.semanticColors.bodyBackgroundHovered);
-                const totalSeconds = Math.floor(handler.refreshTime / 1000);
-                const minutes = Math.floor(totalSeconds / 60);
-                const seconds = totalSeconds % 60;
-                const formatted = `${minutes}m ${seconds}s`;
-
                 const tooltipContent = document.createElement("div");
                 tooltipContent.style.paddingLeft = "4px";
-                generateTableTooltipRow(tooltipContent, "Refresh Rate", formatted);
+                let tooltipLabel: string = "";
+                let tooltipValue: string = "";
+
+                if (stepOutcomeTable.sortField !== "name") {
+                    tooltipLabel = "Click to sort by";
+                    tooltipValue = "Step Name";
+                } else {
+                    tooltipLabel = "Sort by Step Name";
+                    tooltipValue = stepOutcomeTable.sortDirectionAsc ? "Asc" : "Desc"
+                }
+
+                generateTableTooltipRow(tooltipContent, tooltipLabel, tooltipValue);
                 attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
             })
             .on("mouseout", function () {
@@ -384,36 +382,64 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 if (handler.isInFullDataRefresh || handler.isInIncrementalDataRefresh) {
                     return;
                 }
-
-                handler.poll();
+                scaffold.current!.tooltip.style("opacity", 0);
+                stepOutcomeTable.changeOrderingBy("name");
             });
 
         // Add all columns to the header row; these will be the changelists & the summary; these control downstream widths
         scaffold.current.theaderrow.selectAll("th.col")
             .data([...stepOutcomeTable.getColumnHeaders()] as ColumnHeader[])
             .join("th")
-            .attr("class", "col")
+            .attr("class", d => {
+                if (!isSummaryHeader(d)) {
+                    return "col";
+                }
+                const arrowClass = getCellSortClasses("summary", stepOutcomeTable.sortField, stepOutcomeTable.sortDirectionAsc);
+                return `col ${arrowClass}`;
+            })
             .style("position", "sticky")
             .style("top", "0")
             .style("z-index", "3")
             .style("background-color", modeColors.content)
-            .style("width", d => isSummaryHeader(d) ? "70px" : "30px")
-            .style("font-size", d => (isDateHeader(d) || isSummaryHeader(d) ? "large" : "small"))
-            .style("right", d => isSummaryHeader(d) ? "0" : null)
-            .style("z-index", d => isSummaryHeader(d) ? 4 : 3)
+            .style("width", d => (isSummaryHeader(d) ? "70px" : "30px"))
+            .style("font-size", d =>
+                isDateHeader(d) || isSummaryHeader(d) ? "large" : "small"
+            )
+            .style("right", d => (isSummaryHeader(d) ? "0" : null))
+            .style("z-index", d => (isSummaryHeader(d) ? 4 : 3))
             .style("box-sizing", "border-box")
-            .style("writing-mode", "vertical-rl")
-            .style("transform", "rotate(180deg)")
             .style("padding-bottom", "5px")
-            .style("text-align", "right")
             .style("border", `1px solid ${modeColors.background}`)
-            .style("border", d => isSummaryHeader(d) ? `2px solid ${modeColors.content}` : `1px solid ${modeColors.background}`)
-
-            .text(entry => isSummaryHeader(entry) ? entry.name : (isChangeHeader(entry) ? entry.change : (entry.date ?? "")))
+            .style("border", d =>
+                isSummaryHeader(d)
+                    ? `2px solid ${modeColors.content}`
+                    : `1px solid ${modeColors.background}`
+            )
+            .style("cursor", entry => (isSummaryHeader(entry) ? "pointer" : ""))
+            .html(entry => `<span class="${headerStyles.verticalText}">${isSummaryHeader(entry) ? entry.name : isChangeHeader(entry) ? entry.change : entry.date ?? ""}</span>`)
             .on("mouseover", function (_event, d) {
                 const entry = d as unknown as ChangeHeader;
 
-                if (isDateHeader(entry) || isSummaryHeader(entry)) {
+                if (isDateHeader(entry)) {
+                    return;
+                }
+
+                if (isSummaryHeader(entry)) {
+                    const tooltipContent = document.createElement("div");
+                    tooltipContent.style.paddingLeft = "4px";
+                    let tooltipLabel: string = "";
+                    let tooltipValue: string = "";
+
+                    if (stepOutcomeTable.sortField !== "summary") {
+                        tooltipLabel = "Click to sort by";
+                        tooltipValue = "Success Ratio";
+                    } else {
+                        tooltipLabel = "Sort by Success Ratio";
+                        tooltipValue = stepOutcomeTable.sortDirectionAsc ? "Asc" : "Desc"
+                    }
+
+                    generateTableTooltipRow(tooltipContent, tooltipLabel, tooltipValue);
+                    attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
                     return;
                 }
 
@@ -441,6 +467,13 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             .on("mouseout", function () {
                 scaffold.current!.tooltip.style("opacity", 0);
                 d3.select(this).style("background-color", modeColors.content);
+            })
+            .on("click", (_event, d) => {
+                const entry = d as unknown as ChangeHeader;
+                if (isSummaryHeader(entry)) {
+                    scaffold.current!.tooltip.style("opacity", 0);
+                    stepOutcomeTable.changeOrderingBy("summary");
+                }
             });
 
         const rows = scaffold.current.tbody.selectAll("tr")
@@ -656,9 +689,9 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                 })
                         getCellClasses(entry, handler.getJobResponseData(entry.jobId)).forEach(cls => div.classed(cls, true));
                     } else if (isSummary(entry)) { // SummaryTableEntry
-                        let { ratio, ratioStr }: { ratio: number; ratioStr: string; } = computePassRatio(entry);
-                        let { skippedRatio, skippedRatioStr }: { skippedRatio: number; skippedRatioStr: string; } = computeSkipRatio(entry);
-                        let { truePassRatio, truePassRatioStr }: { truePassRatio: number; truePassRatioStr: string; } = computeCompletedPassRatio(entry);
+                        let { ratio, ratioStr }: { ratio: number; ratioStr: string; } = entry.computePassRatio(stepOutcomeTable.viewModelOptions.warningsAsSummaryFailure);
+                        let { skippedRatio, skippedRatioStr }: { skippedRatio: number; skippedRatioStr: string; } = entry.computeSkipRatio();
+                        let { truePassRatio, truePassRatioStr }: { truePassRatio: number; truePassRatioStr: string; } = entry.computeCompletedPassRatio(stepOutcomeTable.viewModelOptions.warningsAsSummaryFailure);
 
                         div.style("cursor", "default")
                             .style("background-color", summaryColorScale(ratio))
@@ -728,7 +761,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 .style("height", "25px");
         });
 
-    }, [stepOutcomeTable.tableEntries, stepOutcomeTable.viewModelOptions, handler.lastRefreshDate, getCellStyle]);
+    }, [stepOutcomeTable.tableEntries, stepOutcomeTable.viewModelOptions, handler.lastRefreshDate, stepOutcomeTable.sortingKey, getCellStyle]);
 
     const gridStyle: React.CSSProperties = {
         display: 'grid',
@@ -767,7 +800,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
             window.removeEventListener("resize", updateMaxHeight);
         };
     }, []);
-
+    ""
     return (
         <div style={gridStyle}>
             {/* Left side: table */}
@@ -791,11 +824,12 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                 }}
             >
                 {/* Top: spinner */}
+                {/* SubTop: refresh button*/}
                 <IncrementalRefreshIndicatorPanel handler={handler} />
-                {/* Bottom: button */}
+                {/* Bottom: download button */}
                 <TooltipHost
                     content="Export the current step outcome history data to CSV."
-                    directionalHint={DirectionalHint.topLeftEdge}
+                    directionalHint={DirectionalHint.leftCenter}
                 >
                     <IconButton
                         iconProps={{ iconName: 'Download' }}

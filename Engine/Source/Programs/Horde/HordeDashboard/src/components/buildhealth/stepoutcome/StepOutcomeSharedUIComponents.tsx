@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { mergeStyleSets, Spinner, SpinnerSize } from "@fluentui/react";
+import { DirectionalHint, IconButton, mergeStyleSets, Spinner, SpinnerSize, TooltipHost } from "@fluentui/react";
 import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { observer } from "mobx-react-lite";
 import { StepOutcomeDataHandler } from "./StepOutcomeDataHandler";
@@ -15,6 +15,57 @@ export const ROW_HEADER_NAME: string = "stepName" as const;
 // #endregion -- Constants --
 
 // #region -- Styles --
+
+/**
+ * Step outcome table Header styles.
+ */
+export const headerStyles = mergeStyleSets({
+    verticalText: {
+        writingMode: "vertical-rl",
+        transform: "rotate(180deg)",
+        display: "inline-block",
+    }
+})
+
+const sortStyles = mergeStyleSets({
+    upArrow: {
+        '::after': {
+            content: '"▲"',
+            position: 'absolute',
+            bottom: 4,
+            right: 4,
+            fontSize: 12,
+            lineHeight: 1,
+        }
+    },
+    downArrow: {
+        position: "relative",
+        selectors: {
+            '::after': {
+                content: '"▼"',
+                position: 'absolute',
+                bottom: 4,
+                right: 4,
+                fontSize: 12,
+                lineHeight: 1,
+            }
+        }
+    },
+
+    dash: {
+        position: "relative",
+        selectors: {
+            '::after': {
+                content: '"-"',
+                position: 'absolute',
+                bottom: 4,
+                right: 4,
+                fontSize: 12,
+                lineHeight: 1,
+            }
+        },
+    }
+});
 
 export const sharedBorderStyle = {
     bottomBorder: {
@@ -138,6 +189,22 @@ export function getCellClasses(entry: OutcomeTableEntry | null, jobState: JobRes
 }
 
 /**
+ * Gets the classes for a step outcome table header cell. These are used to add styling to a sortable column.
+ * @param sourceSortField The requesting cells sort field type.
+ * @param sortField The current sort field type.
+ * @param sortDirectionAsc The sort direction.
+ * @returns Class string as it relates to the requestor.
+ */
+export function getCellSortClasses(sourceSortField: "name" | "summary" | "start", sortField: "name" | "summary" | "start" | "none", sortDirectionAsc: boolean): string {
+    if (sourceSortField != sortField) {
+        return sortStyles.dash;
+    }
+
+    return sortDirectionAsc ? sortStyles.upArrow : sortStyles.downArrow;
+}
+
+
+/**
  * Gets the accents for a step outcome table entry cell. These are used to highlight steps that are currently in flight, or have not run to completion (Aborted OR Skipped).
  * @param entry The step outcome table entry of which to base the accents on.
  * @param jobState The job response data which will be used to style applicable table entries.
@@ -213,16 +280,35 @@ export function getCellStyle(entry: OutcomeTableEntry | null): { bgColor: string
  * @param handler The data handler used to query step outcome data.
  * @returns React Component.
  */
-export const IncrementalRefreshIndicatorPanel: React.FC<{ handler: StepOutcomeDataHandler }> = observer(({ handler }) => (
-    <div
-        style={{
-            gridRow: '1 / span 2',
-            gridColumn: 3,
-            overflowY: 'auto',
-            width: 30,
-            height: 30,
-        }}
-    >
-        {handler.isInIncrementalDataRefresh && <Spinner size={SpinnerSize.small} />}
-    </div>
-));
+export const IncrementalRefreshIndicatorPanel: React.FC<{ handler: StepOutcomeDataHandler }> = observer(({ handler }) => {
+    const totalSeconds = Math.floor(handler.refreshTime / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    const formatted = `${minutes}m ${seconds}s`;
+
+    return (
+
+        <div
+            style={{
+                gridRow: '1 / span 2',
+                gridColumn: 3,
+                overflowY: 'auto',
+                width: 50,
+                height: 50,
+            }}
+        >
+            {handler.isInIncrementalDataRefresh && <Spinner size={SpinnerSize.medium} />}
+            {!handler.isInIncrementalDataRefresh &&
+                <TooltipHost
+                    content={`Refresh the table. (Refresh rate: ${formatted})`}
+                    directionalHint={DirectionalHint.leftCenter}
+                >
+                    <IconButton
+
+                        iconProps={{ iconName: 'Refresh' }}
+                        onClick={() => handler.poll()}
+                    />
+                </TooltipHost>}
+        </div>
+    )
+});

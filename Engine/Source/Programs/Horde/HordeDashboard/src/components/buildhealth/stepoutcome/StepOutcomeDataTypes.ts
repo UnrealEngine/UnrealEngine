@@ -3,7 +3,7 @@
 import { ChangeSummaryData, GetJobResponse, GetJobStepRefResponse, GetLabelStateResponse, GetStepResponse, IssueData, JobStepOutcome, JobStepState, LabelOutcome, LabelState } from "horde/backend/Api";
 import { computeDuration, DURATION_NOT_SET, formatDurationFromMs, toDate } from "./StepOutcomeUtilities";
 import { StepOutcomeDataHandler, StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
-import { action, makeObservable, observable } from "mobx";
+import { action, computed, makeObservable, observable } from "mobx";
 import { NOT_APPLICABLE_LABEL } from "./StepOutcomeSharedUIComponents";
 
 export const WarningStr: string = "Warnings";
@@ -65,7 +65,7 @@ export type UpdatedChangeSummaryData = ChangeSummaryData & {
 */
 export type JobResponseData = GetJobResponse & {
     summarizedOutcome: JobStepOutcome;
-    isManualJobInvocation : boolean;
+    isManualJobInvocation: boolean;
 }
 
 // #region -- Table Entry Types --
@@ -113,6 +113,82 @@ export class SummaryTableEntry {
     stepsWarning: number = 0;
     stepsPending: number = 0;
     stepsSkipped: number = 0;
+
+    /**
+     * Computes the pass ratio of the summary entry.
+     * @param warningsAsSummaryFailre Whether to include warnings as failures.
+     * @returns The numerical and string representation of the pass ratio.
+     */
+    computePassRatio(warningsAsSummaryFailre: boolean) {
+        let ratio: number = -1;
+
+        if (this.steps > 0 && this.stepsIncluded > 0) {
+            let numerator: number = this.stepsPass;
+
+            if (!warningsAsSummaryFailre) {
+                numerator += this.stepsWarning;
+            }
+
+            ratio = numerator / this.stepsIncluded;
+        }
+
+        let ratioStr: string = ratio === -1 ? NOT_APPLICABLE_LABEL : `${(ratio * 100).toFixed(1)}%`;
+        return { ratio, ratioStr };
+    }
+
+    /**
+     * Computes the skip ratio of the summary entry.
+     * @returns The numerical and string representation of the skip ratio.
+     */
+    computeSkipRatio() {
+        let skippedRatio: number = -1;
+
+        if (this.steps > 0 && this.stepsIncluded > 0) {
+            let numerator: number = this.stepsSkipped;
+            skippedRatio = numerator / this.stepsIncluded;
+        }
+
+        let skippedRatioStr: string = skippedRatio === -1 ? NOT_APPLICABLE_LABEL : `${(skippedRatio * 100).toFixed(1)}%`;
+        return { skippedRatio, skippedRatioStr };
+    }
+
+    /**
+     * Computes the completed pass ratio of the summary entry.
+     * @param warningsAsSummaryFailre Whether to include warnings as failures.
+     * @returns The numerical and string representation of the completed pass ratio.
+     */
+    computeCompletedPassRatio(warningsAsSummaryFailre: boolean) {
+        let truePassRatio: number = -1;
+
+        if (this.steps > 0 && this.stepsIncluded > 0) {
+            let numerator: number = this.stepsPass;
+
+            if (!warningsAsSummaryFailre) {
+                numerator += this.stepsWarning;
+            }
+
+            truePassRatio = (this.stepsIncluded - this.stepsSkipped) === 0 ? -1 : numerator / (this.stepsIncluded - this.stepsSkipped);
+        }
+
+        let truePassRatioStr: string = truePassRatio === -1 ? NOT_APPLICABLE_LABEL : `${(truePassRatio * 100).toFixed(1)}%`;
+        return { truePassRatio, truePassRatioStr };
+    }
+
+    /**
+     * The CSV representation of the summary entry.
+     * @returns String representation of CSV row.
+     */
+    toCSVRepresentation() {
+        return `${this.steps},${this.stepsIncluded},${this.stepsPass},${this.stepsFail},${this.stepsWarning},${this.stepsPending},${this.stepsSkipped},${this.stepsFail - this.stepsSkipped},${this.computePassRatio(true).ratioStr},${this.computePassRatio(false).ratioStr},${this.computeCompletedPassRatio(true).truePassRatioStr},${this.computeCompletedPassRatio(false).truePassRatioStr},${this.computeSkipRatio().skippedRatioStr}\n`
+    }
+
+    /**
+     * The CSV header of the summary entry.
+     * @returns The CSV header representing the columns.
+     */
+    static getCSVHeader(): string {
+        return "Step,StepCount,StepsIncluded,StepsPassed,StepsFailed,StepsWarning,StepsPending,StepsSkipped,FailedCompletedSteps,PassRatio(WarningsAsError),PassRatio(WarningsNotAsError),CompletedPassRatio(WarningsAsError),ComplatePassRatio,SkipRatio\n";
+    }
 }
 
 /**
@@ -626,6 +702,9 @@ export type StreamMetadata = {
 export class StepOutcomeTable {
     // #region -- Public Members --
 
+    @observable sortField: "name" | "summary" | "start" | "none" = "none";
+    @observable sortDirectionAsc: boolean = true;
+
     dataCount: number = 0;
 
     /**
@@ -728,6 +807,15 @@ export class StepOutcomeTable {
     // #endregion -- Private API --
 
     // #region -- Public API --
+
+    /**
+     * Gets the current sort key.
+     * @returns The current sort key of the table.
+     */
+    @computed
+    get sortingKey() {
+        return `${this.sortField}:${this.sortDirectionAsc}`;
+    }
 
     /**
      * Resets the table data. This will remove all data from the container.
@@ -974,13 +1062,76 @@ export class StepOutcomeTable {
     }
 
     /**
-     * Sets the table data's step (row) order.
+     * Requests a change of ordering type.
+     * @param requestedOrdering The requested ordering field type.
+     * @param toggleIfSameOrdering If true, will togggle the sort direction if the sort field hasn't changed types.
+     */
+    changeOrderingBy(requestedOrdering: "name" | "summary" | "start" | "none", toggleIfSameOrdering: boolean = true): void {
+        let newSortDirectionAsc: boolean = toggleIfSameOrdering && this.sortField === requestedOrdering ? !this.sortDirectionAsc : this.sortDirectionAsc;
+        switch (requestedOrdering) {
+            case "name":
+                this.orderTableDataByStepName(newSortDirectionAsc);
+                break;
+            case "summary":
+                this.orderTableDataBySummaryPassRatio(newSortDirectionAsc);
+                break;
+            case "start":
+                this.orderTableDataByStepStart(newSortDirectionAsc);
+                break;
+            case "none":
+                this.sortField = "none";
+                break;
+        }
+    }
+
+    /**
+     * Orders table data based on step "start".
      * @param ascending True for ascending order; false for descending order.
      */
-    orderTableDataByStepName(ascending: boolean): void {
+    @action
+    orderTableDataByStepStart(ascending: boolean): void {
+        this.sortField = "start";
+        this.sortDirectionAsc = ascending;
+
         this.stepNameRowHeaders.sort((a, b) => {
-            if (a < b) return ascending ? -1 : 1;
-            if (a > b) return ascending ? 1 : -1;
+            let aInsertionRow = this.stepRowLookup.get(encodeStepNameFromStepNameHeader(a))!;
+            let bInsertionRow = this.stepRowLookup.get(encodeStepNameFromStepNameHeader(b))!;
+            if (aInsertionRow < bInsertionRow) return ascending ? -1 : 1;
+            if (aInsertionRow > bInsertionRow) return ascending ? 1 : -1;
+            return 0;
+        });
+    }
+
+    /**
+     * Orders table data based on step name.
+     * @param ascending True for ascending order; false for descending order.
+     */
+    @action
+    orderTableDataByStepName(ascending: boolean): void {
+        this.sortField = "name";
+        this.sortDirectionAsc = ascending;
+
+        this.stepNameRowHeaders.sort((a, b) => {
+            if (a.stepName < b.stepName) return ascending ? -1 : 1;
+            if (a.stepName > b.stepName) return ascending ? 1 : -1;
+            return 0;
+        });
+    }
+
+    /**
+     * Orders table by the summary pass ratio.
+     * @param ascending True for ascending order; false for descending order.
+     */
+    @action
+    orderTableDataBySummaryPassRatio(ascending: boolean): void {
+        this.sortField = "summary";
+        this.sortDirectionAsc = ascending;
+        this.stepNameRowHeaders.sort((a, b) => {
+            let aSummary = this.summaryLookup.get(encodeStepNameFromStepNameHeader(a));
+            let bSummary = this.summaryLookup.get(encodeStepNameFromStepNameHeader(b));
+
+            if (aSummary?.computePassRatio(false).ratio! < bSummary?.computePassRatio(false).ratio!) return ascending ? -1 : 1;
+            if (aSummary?.computePassRatio(false).ratio! > bSummary?.computePassRatio(false).ratio!) return ascending ? 1 : -1;
             return 0;
         });
     }
@@ -1086,6 +1237,23 @@ export class StepOutcomeTable {
                 let jobResponseData: JobResponseData | undefined = contextHandler.getJobResponseData(tableEntry.jobId);
                 resultString += castedEntry.toCSVRepresntation(jobResponseData);
             }
+        }
+
+        return resultString!;
+    }
+
+    /**
+     * Generates the csv string representation of the step outcome table's summary column.
+     * @returns A string in CSV format that represents the underyling step outcome table's summary column.
+     */
+    summaryToRowOrderedCSV() {
+        let resultString: string | undefined;
+
+        for (let [stepName, summary] of this.summaryLookup.entries()) {
+            if (resultString === undefined) {
+                resultString = SummaryTableEntry.getCSVHeader();
+            }
+            resultString += `${stepName},` + summary.toCSVRepresentation();
         }
 
         return resultString!;

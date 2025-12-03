@@ -9,6 +9,7 @@ import { prettyPrintStepOutcomeFilters, prettyPrintStepOutcomeFiltersSummary, St
 import { AbortedStr, OutcomeTableEntry, isLabelOutcome, isStepOutcome, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
 import { NOT_APPLICABLE_LABEL, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
 import { isTerminalState, toDate } from "./StepOutcomeUtilities";
+import { getHordeTheme } from "horde/styles/theme";
 
 // #region -- View Components --
 
@@ -216,6 +217,7 @@ const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ h
     handler.updated;
     uiOptions;
     const [dataCount, setDataCount] = useState(() => handler.StepOutcomeTableData.dataCount);
+    const theme = getHordeTheme();
 
     useEffect(() => {
         setDataCount(handler.StepOutcomeTableData.dataCount);
@@ -234,6 +236,7 @@ const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ h
                             <Stack horizontalAlign="center" styles={{ root: { paddingTop: 8, paddingBottom: 8 } }}>
                                 <Text styles={{ root: { fontSize: "large", fontWeight: 'bold' } }}>{header}</Text>
                                 <Text styles={{ root: { fontSize: "small", fontWeight: 'bold' } }} >{subHeader} - {subSubHeader}</Text>
+                                <Text styles={{ root: { color: theme.semanticColors.bodyBackgroundHovered } }}>Last refresh: {handler.lastRefreshDate?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' })}</Text>
                             </Stack>
                             <StepOutcomeD3Table
                                 stepOutcomeTable={handler.StepOutcomeTableData}

@@ -462,6 +462,8 @@ export class StepOutcomeDataHandler extends PollBase {
 
         this.stepOutcomeTableData.orderTableDataByChange(true);
 
+        this.stepOutcomeTableData.changeOrderingBy(this.stepOutcomeTableData.sortField, false);
+
         this.setUpdated();
 
         runInAction(() => {
