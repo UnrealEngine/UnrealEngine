@@ -408,28 +408,36 @@ public:
 		FString Architecture = PlatformsSettings->GetArchitectureForPlatform(IniPlatformName);
 		if (!Architecture.IsEmpty())
 		{
-			switch (BuildTargetInfo->Type)
+			if (BuildTargetInfo)
 			{
-				case EBuildTargetType::Server:
+				switch (BuildTargetInfo->Type)
 				{
-					BuildCookRunParams += FString::Printf(TEXT(" -serverarchitecture=%s"), *Architecture);
-				}
-				break;
+					case EBuildTargetType::Server:
+					{
+						BuildCookRunParams += FString::Printf(TEXT(" -serverarchitecture=%s"), *Architecture);
+					}
+					break;
 
-				case EBuildTargetType::Editor:
-				{
-					BuildCookRunParams += FString::Printf(TEXT(" -editorarchitecture=%s"), *Architecture);
-				}
-				break;
+					case EBuildTargetType::Editor:
+					{
+						BuildCookRunParams += FString::Printf(TEXT(" -editorarchitecture=%s"), *Architecture);
+					}
+					break;
 
-				default:
-				{
-					BuildCookRunParams += FString::Printf(TEXT(" -clientarchitecture=%s"), *Architecture);
+					default:
+					{
+						BuildCookRunParams += FString::Printf(TEXT(" -clientarchitecture=%s"), *Architecture);
+					}
+					break;
 				}
-				break;
+			}
+			else
+			{
+				// Added in 5.7.2 to help diagnose UE-316569, a crash at the switch statement above because BuildTargetInfo is null.
+				ensureMsgf(BuildTargetInfo, TEXT("CookOrPackage BuildTargetName='%s' IniPlatformName='%s' Mode='%i' BuildCookRunParams='%s 'where BuildTargetInfo is null and architecture '%s' is specified.  One way to do this is to add c++ code to a project, but not build the project editor, then package. Returning without cook or package instead of asserting."), *BuildTargetName, *IniPlatformName.ToString(), Mode, *BuildCookRunParams, *Architecture);
+				return;
 			}
 		}
-
 
 		// per mode settings
 		FText ContentPrepDescription;
