@@ -33,7 +33,7 @@ private:
 
 	void OnTagCollectionMenuOpenChanged(bool bInIsOpened);
 
-	void OnTagCollectionSelected(const FAssetData& InAssetData);
+	DLLEXPORT void OnTagCollectionSelected(const FAssetData& InAssetData);
 
 	void CloseTagCollectionPicker();
 
@@ -42,4 +42,6 @@ private:
 	TSharedPtr<SComboButton> TagCollectionPickerButton;
 
 	FSimpleDelegate OnTagCollectionChanged;
+
+	friend class UAvaTagCollectionHelper;
 };
