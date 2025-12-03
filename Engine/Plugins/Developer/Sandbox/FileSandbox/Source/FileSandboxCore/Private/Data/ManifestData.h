@@ -3,9 +3,13 @@
 #pragma once
 
 #include "AbsoluteFilePathArray.h"
+#include "Data/VersionInfo.h"
 #include "ManifestData.generated.h"
 
-/** Internal bookkeeping data for the sandbox logic. */
+/** 
+ * Internal bookkeeping data for the sandbox logic.
+ * This data is owned by the sandbox system and should not be directly modified via public API.
+ */
 USTRUCT()
 struct FFileSandboxCore_ManifestData
 {
@@ -22,6 +26,19 @@ struct FFileSandboxCore_ManifestData
 	/** Absolute non-sandbox paths to files added in sandbox. */
 	UPROPERTY()
 	FFileSandboxCore_AbsoluteFilePathArray AddedFiles;
+	
+	/**
+	 * Version info when this sandbox was created.
+	 * Holds info about the file version, engine version, and custom versions (for FArchives).
+	 * 
+	 * This information is saved in the manifest to minimize the risk of API users directly editing and corrupting it.
+	 * It could also have been saved in the metadata file but that has API for mutating it (= risk of corruption / mutation via API).
+	 * 
+	 * May be needed to parse the content in FFileSandboxCore_SandboxMetaData. 
+	 * TODO UE-350242: This information can also be used to reject loading a sandbox with newer version info than the current engine version.
+	 */
+	UPROPERTY()
+	FFileSandboxCore_VersionInfo VersionInfo;
 
 	void Empty()
 	{

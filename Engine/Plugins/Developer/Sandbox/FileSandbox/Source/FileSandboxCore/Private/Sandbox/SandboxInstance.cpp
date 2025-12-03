@@ -34,6 +34,8 @@ TUniquePtr<FSandboxInstance> FSandboxInstance::CreateNewSandbox(
 	)
 {
 	FFileSandboxCore_ManifestData ManifestData;
+	ManifestData.VersionInfo.Initialize();
+	
 	const bool bSuccess = FileSandboxCore::SaveManifest(ManifestData, *InRootDirectory) && SaveMetaData(InMetaData, InRootDirectory);
 	return bSuccess ? MakeUnique<FSandboxInstance>(MoveTemp(InRootDirectory), InInitArgs, ManifestData, InMetaData) : nullptr;
 }
