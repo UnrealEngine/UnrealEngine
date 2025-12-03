@@ -129,13 +129,6 @@ UChaosClothAssetSKMClothingAsset::UChaosClothAssetSKMClothingAsset(const FObject
 	}
 }
 
-void UChaosClothAssetSKMClothingAsset::PostLoad()
-{
-	Super::PostLoad();
-
-	CalculateLODHasAnySimulationMeshData();
-}
-
 #if WITH_EDITOR
 void UChaosClothAssetSKMClothingAsset::SetAsset(const UChaosClothAssetBase* InAsset)
 {
@@ -199,10 +192,6 @@ void UChaosClothAssetSKMClothingAsset::OnAssetChanged(const bool bReregisterComp
 		ClothSimulationModelIndex = ModelIndex;
 
 		OnModelChanged();
-	}
-	else
-	{
-		CalculateLODHasAnySimulationMeshData();
 	}
 
 	if (const USkeletalMesh* const OwnerMesh = Cast<USkeletalMesh>(GetOuter()))
@@ -547,7 +536,6 @@ void UChaosClothAssetSKMClothingAsset::OnModelChanged()
 		RestoreClothingFromBackup(*SkeletalMesh, *this, ClothingBindings);
 		SkeletalMesh->InvalidateDeriveDataCacheGUID();  // The DDC key only changes with the ClothingAsset GUID, but a model change still requires a mesh rebuild
 	}
-	CalculateLODHasAnySimulationMeshData();
 }
 
 FGuid UChaosClothAssetSKMClothingAsset::GetClothSimulationModelGuid() const
@@ -587,20 +575,19 @@ TArray<FString> UChaosClothAssetSKMClothingAsset::GetClothSimulationModelIds() c
 	return ClothSimulationModelIds;
 }
 
-void UChaosClothAssetSKMClothingAsset::CalculateLODHasAnySimulationMeshData()
+bool UChaosClothAssetSKMClothingAsset::HasAnySimulationMeshData(const int32 LODIndex) const
 {
-	LODHasAnySimulationMeshData.Reset();
-	if (Asset && ClothSimulationModelIndex != INDEX_NONE)
+	if (Asset && ClothSimulationModelIndex >= 0 && ClothSimulationModelIndex < Asset->GetNumClothSimulationModels())
 	{
 		if (const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset->GetClothSimulationModel(ClothSimulationModelIndex))
 		{
-			LODHasAnySimulationMeshData.SetNumUninitialized(ClothSimulationModel->GetNumLods());
-			for (int32 LODIndex = 0; LODIndex < ClothSimulationModel->GetNumLods(); ++LODIndex)
-			{
-				LODHasAnySimulationMeshData[LODIndex] = ClothSimulationModel->GetNumVertices(LODIndex) > 0 && ClothSimulationModel->GetNumTriangles(LODIndex) > 0;
-			}
+			return
+				ClothSimulationModel->IsValidLodIndex(LODIndex) &&
+				ClothSimulationModel->GetNumVertices(LODIndex) > 0 &&
+				ClothSimulationModel->GetNumTriangles(LODIndex) > 0;
 		}
 	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

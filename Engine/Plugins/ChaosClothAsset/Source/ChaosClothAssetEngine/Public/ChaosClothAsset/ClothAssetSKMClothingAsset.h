@@ -47,14 +47,10 @@ public:
 		return ClothSimulationModelIndex;
 	}
 
-	bool HasAnySimulationMeshData(const int32 LODIndex) const
-	{
-		return LODHasAnySimulationMeshData.IsValidIndex(LODIndex) && LODHasAnySimulationMeshData[LODIndex];
-	}
+	bool HasAnySimulationMeshData(const int32 LODIndex) const;
 
 private:
 	//~ Begin UObject Interface
-	virtual void PostLoad() override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
@@ -72,8 +68,6 @@ private:
 	}
 	virtual void PostUpdateAllAssets() override {}
 	//~ End UClothingAssetBase Interface
-
-	void CalculateLODHasAnySimulationMeshData();
 
 #if WITH_EDITOR
 	void OnModelChanged();
@@ -100,9 +94,6 @@ private:
 
 	UPROPERTY()
 	int32 ClothSimulationModelIndex = INDEX_NONE;
-
-	// Calculated from Asset during PostLoad or OnAssetChanged
-	TBitArray<> LODHasAnySimulationMeshData;
 };
 
 #undef UE_API
