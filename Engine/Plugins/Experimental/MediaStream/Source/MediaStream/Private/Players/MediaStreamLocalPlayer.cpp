@@ -392,7 +392,7 @@ bool UMediaStreamLocalPlayer::ApplyRequestedSeekFrame()
 
 		if (FrameRate > 0.f)
 		{
-			bSuccess = Player->Seek(static_cast<float>(RequestedSeekFrame) / FrameRate);
+			bSuccess = Player->Seek(FTimespan::FromSeconds(static_cast<float>(RequestedSeekFrame) / FrameRate));
 		}
 	}
 
