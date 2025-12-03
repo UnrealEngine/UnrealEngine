@@ -120,6 +120,9 @@ namespace UE::Editor::DataStorage
 		// Recursively Collapse all rows currently present in the viewer
 		TEDSTABLEVIEWER_API void CollapseAll() const;
 
+		// Expand this row, and all its parents
+		TEDSTABLEVIEWER_API void ExpandWithParents(RowHandle Row);
+
 	private:
 		// Row Node passed to the SearchBox that receives the searched result
 		TSharedPtr<QueryStack::IRowNode> SearchNode;

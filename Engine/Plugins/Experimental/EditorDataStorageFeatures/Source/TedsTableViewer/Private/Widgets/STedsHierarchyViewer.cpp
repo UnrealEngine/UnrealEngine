@@ -92,7 +92,8 @@ namespace UE::Editor::DataStorage
 			.OnGenerateRow(this, &SHierarchyViewer::MakeTableRowWidget)
 			.OnExpansionChanged(this, &SHierarchyViewer::OnExpansionChanged)
 			.OnSelectionChanged(this, &SHierarchyViewer::OnListSelectionChanged)
-			.SelectionMode(InArgs._ListSelectionMode);
+			.SelectionMode(InArgs._ListSelectionMode)
+			.AllowInvisibleItemSelection(InArgs._AllowInvisibleItemSelection);
 
 		CreateInternalWidget();
 		
@@ -415,6 +416,19 @@ namespace UE::Editor::DataStorage
 			{
 				SetExpansionState_Internal(RowNode->GetRows(), false);
 			}
+		}
+	}
+
+	void SHierarchyViewer::ExpandWithParents(RowHandle Row)
+	{
+		FTedsRowHandle TedsRowHandle{ .RowHandle = Row };
+		int32 SanityCheckCount = 0;
+		constexpr int32 SANITY_CHECK_LIMIT = 1000;
+
+		while (TedsRowHandle.IsValid() && ensure(SanityCheckCount++ < SANITY_CHECK_LIMIT))
+		{
+			TreeView->SetItemExpansion(TedsRowHandle, true);
+			TedsRowHandle = GetParentRow(TedsRowHandle);
 		}
 	}
 

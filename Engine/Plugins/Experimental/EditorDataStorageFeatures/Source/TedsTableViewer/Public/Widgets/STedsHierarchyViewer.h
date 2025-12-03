@@ -58,6 +58,7 @@ namespace UE::Editor::DataStorage
 		SLATE_BEGIN_ARGS(SHierarchyViewer)
 			: _CanSelectGeneratedColumn(true)
 			, _ListSelectionMode(ESelectionMode::Type::Single)
+			, _AllowInvisibleItemSelection(false)
 		{
 			
 		}
@@ -94,6 +95,9 @@ namespace UE::Editor::DataStorage
 
 		// The primary column in the hierarchy viewer is the one where the expansion row shows up
 		SLATE_ARGUMENT(TWeakObjectPtr<const UScriptStruct>, PrimaryColumn)
+
+		// Allows collapsed or temporarily hidden items to still be selected
+		SLATE_ARGUMENT(bool, AllowInvisibleItemSelection);
 
 		SLATE_END_ARGS()
 
@@ -144,6 +148,9 @@ namespace UE::Editor::DataStorage
 
 		// Recursively Collapse all rows currently present in the viewer
 		TEDSTABLEVIEWER_API void CollapseAll() const;
+
+		// Expand this row and all its parents
+		TEDSTABLEVIEWER_API void ExpandWithParents(RowHandle Row);
 
 	protected:
 		

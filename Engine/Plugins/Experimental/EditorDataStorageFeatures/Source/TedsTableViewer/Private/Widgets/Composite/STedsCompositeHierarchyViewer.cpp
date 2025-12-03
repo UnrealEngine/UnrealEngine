@@ -244,4 +244,10 @@ namespace UE::Editor::DataStorage
 	{
 		HierarchyViewer->CollapseAll();
 	}
+
+	void STedsCompositeHierarchyViewer::ExpandWithParents(RowHandle Row)
+	{
+		HierarchyViewer->ExpandWithParents(Row);
+	}
+
 } // namespace UE::Editor::DataStorage

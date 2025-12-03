@@ -39,6 +39,9 @@ namespace UE::Editor::DataStorage
 
 			/** The header row widget to use */
 			SLATE_ARGUMENT( TSharedPtr<SHeaderRow>, HeaderRow )
+
+			/** Allows collapsed or temporarily hidden items to still be selected */
+			SLATE_ARGUMENT(bool, AllowInvisibleItemSelection);
 			
 		SLATE_END_ARGS()
 		

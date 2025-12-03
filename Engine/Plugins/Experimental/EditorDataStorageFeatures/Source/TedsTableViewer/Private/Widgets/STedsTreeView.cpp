@@ -29,7 +29,8 @@ namespace UE::Editor::DataStorage
 			.OnContextMenuOpening(Binder.BindEvent(&FWidgetContextMenuColumn::OnContextMenuOpening))
 			.OnItemScrolledIntoView(Binder.BindEvent(&FWidgetRowScrolledIntoView::OnItemScrolledIntoView))
 			.OnMouseButtonDoubleClick(Binder.BindEvent(&FWidgetDoubleClickedColumn::OnMouseButtonDoubleClick))
-			.OnGetChildren(this, &STedsTreeView::GetChildren_Internal));
+			.OnGetChildren(this, &STedsTreeView::GetChildren_Internal)
+			.AllowInvisibleItemSelection(InArgs._AllowInvisibleItemSelection));
 	}
 
 	void STedsTreeView::Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime )
