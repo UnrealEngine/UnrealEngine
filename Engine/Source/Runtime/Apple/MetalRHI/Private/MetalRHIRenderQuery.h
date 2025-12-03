@@ -27,7 +27,7 @@ typedef TSharedPtr<FMetalBuffer, ESPMode::ThreadSafe> FMetalBufferPtr;
 #pragma mark - Metal RHI Private Query Buffer Resource Class -
 
 
-class FMetalQueryBuffer : public FRHIResource
+class FMetalQueryBuffer : public FRefCountedObject
 {
 public:
 	FMetalQueryBuffer(FMetalQueryBufferPool* Pool, FMetalBufferPtr InBuffer);
@@ -35,7 +35,7 @@ public:
 
 	uint64 GetResult(uint32 Offset);
 
-	FMetalQueryBufferPool* Pool;
+	FMetalQueryBufferPool* Pool = nullptr;
 	FMetalBufferPtr Buffer;
 	uint32 WriteOffset;
 };
