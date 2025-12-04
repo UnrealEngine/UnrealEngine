@@ -740,7 +740,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 
 			if ([self IsFeatureActive:EAudioFeature::BluetoothMicrophone])
 			{
-				Options |= AVAudioSessionCategoryOptionAllowBluetoothHFP;
+				Options |= AVAudioSessionCategoryOptionAllowBluetooth;
 			}
 #endif
 
@@ -765,7 +765,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 #if !PLATFORM_TVOS
 			if ([self IsFeatureActive:EAudioFeature::BluetoothMicrophone])
 			{
-				Options |= AVAudioSessionCategoryOptionAllowBluetoothHFP;
+				Options |= AVAudioSessionCategoryOptionAllowBluetooth;
 			}
 #endif
 		}
