@@ -1440,6 +1440,15 @@ const UGameFeatureData* UGameFeaturesSubsystem::GetGameFeatureDataForRegisteredP
 	return nullptr;
 }
 
+bool UGameFeaturesSubsystem::IsGameFeaturePluginInErrorState(const FString& PluginURL) const
+{
+	if (const UGameFeaturePluginStateMachine* StateMachine = FindGameFeaturePluginStateMachine(PluginURL))
+	{
+		return StateMachine->IsInErrorState();
+	}
+	return false;
+}
+
 bool UGameFeaturesSubsystem::IsGameFeaturePluginInstalled(const FString& PluginURL) const
 {
 	if (const UGameFeaturePluginStateMachine* StateMachine = FindGameFeaturePluginStateMachine(PluginURL))
@@ -2383,6 +2392,32 @@ void UGameFeaturesSubsystem::TerminateGameFeaturePlugin(TConstArrayView<FString>
 	}
 }
 
+bool UGameFeaturesSubsystem::CancellAmortizedLoads(const FString& PluginURL)
+{
+	bool bDidCancellAnything = false;
+	const FString CancellingPluginName = GetPluginNameFromPluginURL(PluginURL);
+	if (!CancellingPluginName.IsEmpty())
+	{
+		for (TPair<FGuid, TWeakPtr<FAmmortizedLoadContext>>& AmmortizedLoad : ActiveAmmoritzedLoads)
+		{
+			if (AmmortizedLoad.Value.IsValid())
+			{
+				for (const TPair<FString, UE::GameFeatures::FResult>& PluginToResult : AmmortizedLoad.Value.Pin()->Results)
+				{
+					if (PluginToResult.Key.Equals(CancellingPluginName, ESearchCase::IgnoreCase))
+					{
+						AmmortizedLoad.Value.Pin()->bCancelled = true;
+						bDidCancellAnything = true;
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	return bDidCancellAnything;
+}
+
 void UGameFeaturesSubsystem::CancelGameFeatureStateChange(const FString& PluginURL)
 {
 	CancelGameFeatureStateChange(PluginURL, FGameFeaturePluginChangeStateComplete());
@@ -2390,6 +2425,8 @@ void UGameFeaturesSubsystem::CancelGameFeatureStateChange(const FString& PluginU
 
 void UGameFeaturesSubsystem::CancelGameFeatureStateChange(const FString& PluginURL, const FGameFeaturePluginChangeStateComplete& CompleteDelegate)
 {
+	CancellAmortizedLoads(PluginURL);
+
 	if (UGameFeaturePluginStateMachine* StateMachine = FindGameFeaturePluginStateMachine(PluginURL))
 	{
 		const bool bCancelPending = StateMachine->TryCancel(FGameFeatureStateTransitionCanceled::CreateWeakLambda(this, [CompleteDelegate](UGameFeaturePluginStateMachine* Machine)
@@ -2692,54 +2729,11 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TShare
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins");
 
-	struct FLoadContext
-	{
-		FScopeLogTime ScopeLogTime{TEXT("BuiltInGameFeaturePlugins loaded."), nullptr, FConditionalScopeLogTime::ScopeLog_Seconds};
+	TSharedRef<FAmmortizedLoadContext> LoadContext = MakeShared<FAmmortizedLoadContext>();
+	FGuid ReferenceGuid = FGuid::NewGuid();
+	LoadContext->GUID = ReferenceGuid;
+	ActiveAmmoritzedLoads.Add(ReferenceGuid, LoadContext);
 
-		TArray<TSharedRef<IPlugin>> AmortizedPluginsRemaining;
-		TMap<FString, UE::GameFeatures::FResult> Results;
-		FBuiltInGameFeaturePluginsLoaded CompleteDelegate;
-
-		int32 NumPluginsLoaded = 0;
-		int32 PluginAmortizeRate = 0;
-		bool bPushedTagsBroadcast = false;
-		bool bPushedAssetBulkScanning = false;
-
-		FLoadContext()
-		{
-			if (UAssetManager* AssetManager = UAssetManager::GetIfInitialized())
-			{
-				AssetManager->PushBulkScanning();
-				bPushedAssetBulkScanning = true;
-			}
-			if (UGameplayTagsManager* TagsManager = UGameplayTagsManager::GetIfAllocated())
-			{
-				TagsManager->PushDeferOnGameplayTagTreeChangedBroadcast();
-				bPushedTagsBroadcast = true;
-			}
-		}
-
-		~FLoadContext()
-		{
-			if (bPushedTagsBroadcast)
-			{
-				if (UGameplayTagsManager* TagsManager = UGameplayTagsManager::GetIfAllocated())
-				{
-					TagsManager->PopDeferOnGameplayTagTreeChangedBroadcast();
-				}
-			}
-			if (bPushedAssetBulkScanning)
-			{
-				if (UAssetManager* AssetManager = UAssetManager::GetIfInitialized())
-				{
-					AssetManager->PopBulkScanning();
-				}
-			}
-
-			CompleteDelegate.ExecuteIfBound(Results);
-		}
-	};
-	TSharedRef<FLoadContext> LoadContext = MakeShared<FLoadContext>();
 	LoadContext->CompleteDelegate = InCompleteDelegate;
 
 	FBuiltInPluginLoadTimeTracker PluginLoadTimeTracker;
@@ -2777,7 +2771,7 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TShare
 
 	Algo::TopologicalSort(Plugins, GetPluginDependencies);
 
-	auto ProcessGameFeaturePlugin = [this](const TSharedRef<IPlugin>& PluginToProcess, const TSharedRef<FLoadContext>& LoadContextToProcess, const FBuiltInPluginAdditionalFilters& AdditionalFilterForProcess)
+	auto ProcessGameFeaturePlugin = [this](const TSharedRef<IPlugin>& PluginToProcess, const TSharedRef<FAmmortizedLoadContext>& LoadContextToProcess, const FBuiltInPluginAdditionalFilters& AdditionalFilterForProcess)
 	{
 		LoadBuiltInGameFeaturePlugin(PluginToProcess, AdditionalFilterForProcess, FGameFeaturePluginLoadComplete::CreateLambda([LoadContextToProcess, PluginToProcess](const UE::GameFeatures::FResult& Result)
 		{
@@ -2794,7 +2788,7 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TShare
 		// Note that we are using AdditionalFilter_Copyable here. We need to make a copy of thus function so that the captured properties in lambdas are not destroyed
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, LoadContext, AdditionalFilter_Copyable, ProcessGameFeaturePlugin](float)
 		{
-			if (GameSpecificPolicies)
+			if (GameSpecificPolicies && !LoadContext->bCancelled)
 			{
 				int32 NumPluginsThisFrame = FMath::Min(LoadContext->PluginAmortizeRate, LoadContext->AmortizedPluginsRemaining.Num());
 				
@@ -2802,12 +2796,11 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TShare
 				{
 					const TSharedRef<IPlugin>& Plugin = LoadContext->AmortizedPluginsRemaining[PluginIdx];
 					ProcessGameFeaturePlugin(Plugin, LoadContext, AdditionalFilter_Copyable);
-					
 				}
 
 				LoadContext->AmortizedPluginsRemaining.RemoveAt(0, NumPluginsThisFrame);
 			}
-			return GameSpecificPolicies && LoadContext->AmortizedPluginsRemaining.Num() > 0;
+			return GameSpecificPolicies && LoadContext->AmortizedPluginsRemaining.Num() > 0 && !LoadContext->bCancelled;
 		}));
 	}
 	else
@@ -4807,4 +4800,39 @@ void UGameFeaturesSubsystem::SetExplanationForNotMountingPlugin(const FString& P
 		UnmountedPluginNameToExplanation.FindOrAdd(FString(PluginName)) = Explanation;
 	}
 #endif
+}
+
+UGameFeaturesSubsystem::FAmmortizedLoadContext::FAmmortizedLoadContext()
+{
+	if (UAssetManager* AssetManager = UAssetManager::GetIfInitialized())
+	{
+		AssetManager->PushBulkScanning();
+		bPushedAssetBulkScanning = true;
+	}
+	if (UGameplayTagsManager* TagsManager = UGameplayTagsManager::GetIfAllocated())
+	{
+		TagsManager->PushDeferOnGameplayTagTreeChangedBroadcast();
+		bPushedTagsBroadcast = true;
+	}
+}
+
+UGameFeaturesSubsystem::FAmmortizedLoadContext::~FAmmortizedLoadContext()
+{
+	if (bPushedTagsBroadcast)
+	{
+		if (UGameplayTagsManager* TagsManager = UGameplayTagsManager::GetIfAllocated())
+		{
+			TagsManager->PopDeferOnGameplayTagTreeChangedBroadcast();
+		}
+	}
+	if (bPushedAssetBulkScanning)
+	{
+		if (UAssetManager* AssetManager = UAssetManager::GetIfInitialized())
+		{
+			AssetManager->PopBulkScanning();
+		}
+	}
+
+	CompleteDelegate.ExecuteIfBound(Results);
+	UGameFeaturesSubsystem::Get().ActiveAmmoritzedLoads.Remove(GUID);
 }

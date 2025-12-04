@@ -6,7 +6,9 @@
 #include "Delegates/Delegate.h"
 #include "Engine/Engine.h"
 #include "GameFeatureTypesFwd.h"
+#include "GameFeaturePluginOperationResult.h"
 #include "Misc/TransactionallySafeRWLock.h"
+#include "Stats/StatsMisc.h"
 
 #include "GameFeaturesSubsystem.generated.h"
 
@@ -580,6 +582,9 @@ public:
 	/** Returns the game feature data for a registered plugin specified by PluginURL */
 	UE_API const UGameFeatureData* GetGameFeatureDataForRegisteredPluginByURL(const FString& PluginURL, bool bCheckForRegistering = false);
 
+	/** Determines if a plugin is in an error state */
+	UE_API bool IsGameFeaturePluginInErrorState(const FString& PluginURL) const;
+
 	/** Determines if a plugin is in the Installed state (or beyond) */
 	UE_API bool IsGameFeaturePluginInstalled(const FString& PluginURL) const;
 
@@ -1010,6 +1015,29 @@ private:
 	bool bInitializedPolicyManager = false;
 
 	static UE_API TSet<FString> DlcPlugins;
+
+	struct FAmmortizedLoadContext
+	{
+		FScopeLogTime ScopeLogTime{ TEXT("BuiltInGameFeaturePlugins loaded."), nullptr, FConditionalScopeLogTime::ScopeLog_Seconds };
+
+		TArray<TSharedRef<IPlugin>> AmortizedPluginsRemaining;
+		TMap<FString, UE::GameFeatures::FResult> Results;
+		FBuiltInGameFeaturePluginsLoaded CompleteDelegate;
+
+		int32 NumPluginsLoaded = 0;
+		int32 PluginAmortizeRate = 0;
+		bool bPushedTagsBroadcast = false;
+		bool bPushedAssetBulkScanning = false;
+		bool bCancelled = false;
+		FGuid GUID;
+
+		FAmmortizedLoadContext();
+
+		~FAmmortizedLoadContext();
+	};
+
+	bool CancellAmortizedLoads(const FString& PluginURL);
+	TMap<FGuid, TWeakPtr<FAmmortizedLoadContext>> ActiveAmmoritzedLoads;
 };
 
 #undef UE_API
