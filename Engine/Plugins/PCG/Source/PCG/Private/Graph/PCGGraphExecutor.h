@@ -192,7 +192,7 @@ private:
 	{
 		FPCGTaskId TaskId = InvalidPCGTaskId;
 		FPCGDataCollection Output;
-		const FPCGStack* Stack = nullptr;
+		FPCGStackHandle Stack;
 		const UPCGNode* Node = nullptr;
 		bool bDoDynamicTaskCulling = false;
 		bool bIsPostGraphTask = false;		

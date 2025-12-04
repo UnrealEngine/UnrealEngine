@@ -1443,7 +1443,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		if (PCGGraphExecutor::CVarDynamicTaskCulling.GetValueOnAnyThread() && TaskSettings && TaskSettings->OutputPinsCanBeDeactivated() && OutCachedResult->Output.InactiveOutputPinBitmask != 0)
 		{
 			OutCachedResult->bDoDynamicTaskCulling = true;
-			OutCachedResult->Stack = Task.GetStack();
+			OutCachedResult->Stack = Task.GetStackHandle();
 			OutCachedResult->Node = Task.Node;
 		}
 
@@ -2081,7 +2081,7 @@ void FPCGGraphExecutor::ProcessCachedResultsInternal(TConstArrayView<FCachedResu
 		{
 			CullInactiveDownstreamNodes(CachedResult->TaskId, CachedResult->Output.InactiveOutputPinBitmask);
 #if WITH_EDITOR
-			SendInactivePinNotification(CachedResult->Node, CachedResult->Stack, CachedResult->Output.InactiveOutputPinBitmask);
+			SendInactivePinNotification(CachedResult->Node, CachedResult->Stack.GetStack(), CachedResult->Output.InactiveOutputPinBitmask);
 #endif
 		}
 
