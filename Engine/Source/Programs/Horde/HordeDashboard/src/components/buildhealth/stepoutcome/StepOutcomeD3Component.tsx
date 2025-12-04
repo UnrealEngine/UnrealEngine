@@ -301,6 +301,8 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                         .style("min-width", "30px")
                         .style("max-width", "30px")
                         .style("cursor", "pointer")
+                        .style("left", "0")
+
                     ),
                 update => update
                     .attr("class", d => `start-header ${getCellSortClasses("start", stepOutcomeTable.sortField, stepOutcomeTable.sortDirectionAsc)}`)

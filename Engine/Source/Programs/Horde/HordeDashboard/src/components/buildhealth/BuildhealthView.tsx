@@ -175,7 +175,7 @@ const SearchableDropdown: React.FC<ISearchableDropdownProps> = (props) => {
                     calloutMain: {
                         width: 500,
                         minWidth: 500,
-                        height: 500,
+                        height: 750,
                         maxHeight: 1000
                     }
                 },
