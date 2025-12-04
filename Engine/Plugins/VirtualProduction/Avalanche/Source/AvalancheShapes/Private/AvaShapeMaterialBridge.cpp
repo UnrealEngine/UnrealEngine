@@ -31,7 +31,7 @@ EAvaShapeParametricMaterialTranslucency GetTargetTranslucency(EBlendMode InBlend
 } // UE::Ava::Private
 
 FShapeMaterialWriteSlot::FShapeMaterialWriteSlot(TNotNull<UAvaShapeDynamicMeshBase*> InShape, int32 InMeshIndex)
-	: FMaterialBridgeWriteSlot(InShape->GetMaterial(InMeshIndex))
+	: FMaterialBridgeWriteSlot(InShape->GetMaterial(InMeshIndex), FSlotId(InMeshIndex))
 	, Shape(InShape)
 	, MeshIndex(InMeshIndex)
 {
@@ -72,7 +72,7 @@ EControlFlow FShapeMaterialBridge::OnAccessSlots(const FReadSlotContext& InConte
 
 	for (const TPair<int32, FAvaShapeMeshData>& Pair : Shape.GetMeshDatas())
 	{
-		const FReadSlot Slot(Pair.Value.GetMaterial());
+		const FReadSlot Slot(Pair.Value.GetMaterial(), FSlotId(Pair.Key));
 		if (InFunc(InContext, Slot) == EControlFlow::Break)
 		{
 			return EControlFlow::Break;

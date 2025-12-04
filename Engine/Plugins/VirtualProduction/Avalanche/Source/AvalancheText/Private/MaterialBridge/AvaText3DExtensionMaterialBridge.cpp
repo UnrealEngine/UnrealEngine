@@ -12,8 +12,20 @@
 namespace UE::Ava
 {
 
+namespace Private
+{
+
+// Creates a Slot Id out of the Material Parameters
+FAvaMaterialBridgeSlotId CreateSlotId(const Text3D::Material::FMaterialParameters& InParameters)
+{
+	const int32 GroupIndex = static_cast<int32>(InParameters.Group);
+	return FAvaMaterialBridgeSlotId(InParameters.Tag, GroupIndex);
+}
+
+} // UE::Ava::Private
+
 FText3DMaterialWriteSlot::FText3DMaterialWriteSlot(TNotNull<UText3DMaterialExtensionBase*> InMaterialExtension, const UE::Text3D::Material::FMaterialParameters& InMaterialParameters)
-	: FMaterialBridgeWriteSlot(InMaterialExtension->GetMaterial(InMaterialParameters))
+	: FMaterialBridgeWriteSlot(InMaterialExtension->GetMaterial(InMaterialParameters), Private::CreateSlotId(InMaterialParameters))
 	, BaseMaterialExtension(InMaterialExtension)
 	, MaterialParameters(InMaterialParameters)
 {
@@ -36,9 +48,9 @@ EControlFlow FText3DExtensionMaterialBridge::OnAccessSlots(const FReadSlotContex
 	EControlFlow ControlFlow = EControlFlow::Continue;
 
 	Extension.ForEachMaterial(
-		[&InFunc, &InContext, &ControlFlow](const UE::Text3D::Material::FMaterialParameters&, UMaterialInterface* InMaterial)->bool
+		[&InFunc, &InContext, &ControlFlow](const UE::Text3D::Material::FMaterialParameters& InMaterialParameters, UMaterialInterface* InMaterial)->bool
 		{
-			const FReadSlot Slot(InMaterial);
+			const FReadSlot Slot(InMaterial, Private::CreateSlotId(InMaterialParameters));
 			ControlFlow = InFunc(InContext, Slot);
 			return ControlFlow == EControlFlow::Continue;
 		});

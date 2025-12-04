@@ -22,6 +22,13 @@ TMaterialBridgeContext<InContextType>::TMaterialBridgeContext(FDataViewType InMa
 }
 
 template<typename InContextType>
+TMaterialBridgeContext<InContextType>::TMaterialBridgeContext(FDataViewType InMaterialContainer, TNotNull<const InContextType*> InParentContext)
+	: MaterialContainer(InMaterialContainer)
+	, ParentContext(InParentContext)
+{
+}
+
+template<typename InContextType>
 TMaterialBridgeContext<InContextType>::TMaterialBridgeContext(UObjectType* InMaterialContainer)
 	: MaterialContainer(InMaterialContainer)
 {

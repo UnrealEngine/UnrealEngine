@@ -7,10 +7,19 @@
 #include "MaterialBridge/Context/AvaMaterialBridgeWriteSlotContext.h"
 #include "MaterialBridge/Slot/AvaMaterialBridgeReadSlot.h"
 #include "MaterialBridge/Slot/AvaMaterialBridgeWriteSlot.h"
+#include "Misc/EnumerateRange.h"
 
 namespace UE::Ava
 {
 
+namespace Private
+{
+
+static const FLazyName BaseSlot(TEXT("Base"));
+static const FLazyName OverlaySlot(TEXT("Overlay"));
+
+} // UE::Ava::Private
+	
 const UStruct* FStaticMeshMaterialBridge::OnGetBridgedType() const
 {
 	return UStaticMesh::StaticClass();
@@ -35,11 +44,11 @@ EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FReadSlotContext& In
 		return EControlFlow::Continue;
 	}
 
-	for (const FStaticMaterial& StaticMaterial : StaticMesh.GetStaticMaterials())
+	for (TConstEnumerateRef<FStaticMaterial> StaticMaterial : EnumerateRange(StaticMesh.GetStaticMaterials()))
 	{
 		// Base Material
 		{
-			const FReadSlot Slot(StaticMaterial.MaterialInterface);
+			const FReadSlot Slot(StaticMaterial->MaterialInterface, FSlotId(Private::BaseSlot, StaticMaterial.GetIndex()));
 			if (InFunc(InContext, Slot) == EControlFlow::Break)
 			{
 				return EControlFlow::Break;
@@ -48,7 +57,7 @@ EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FReadSlotContext& In
 
 		// Overlay Material
 		{
-			const FReadSlot Slot(StaticMaterial.OverlayMaterialInterface);
+			const FReadSlot Slot(StaticMaterial->OverlayMaterialInterface, FSlotId(Private::OverlaySlot, StaticMaterial.GetIndex()));
 			if (InFunc(InContext, Slot) == EControlFlow::Break)
 			{
 				return EControlFlow::Break;
@@ -77,14 +86,14 @@ EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FWriteSlotContext& I
 		return EControlFlow::Continue;
 	}
 
-	for (FStaticMaterial& StaticMaterial : StaticMesh.GetStaticMaterials())
+	for (TEnumerateRef<FStaticMaterial> StaticMaterial : EnumerateRange(StaticMesh.GetStaticMaterials()))
 	{
 		// Base Material
 		{
-			FWriteSlot Slot(StaticMaterial.MaterialInterface);
+			FWriteSlot Slot(StaticMaterial->MaterialInterface, FSlotId(Private::BaseSlot, StaticMaterial.GetIndex()));
 
 			const EControlFlow ControlFlow = InFunc(InContext, Slot);
-			StaticMaterial.MaterialInterface = Slot.GetMaterial();
+			StaticMaterial->MaterialInterface = Slot.GetMaterial();
 
 			if (ControlFlow == EControlFlow::Break)
 			{
@@ -94,10 +103,10 @@ EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FWriteSlotContext& I
 
 		// Overlay Material
 		{
-			FWriteSlot Slot(StaticMaterial.OverlayMaterialInterface);
+			FWriteSlot Slot(StaticMaterial->OverlayMaterialInterface, FSlotId(Private::OverlaySlot, StaticMaterial.GetIndex()));
 
 			const EControlFlow ControlFlow = InFunc(InContext, Slot);
-			StaticMaterial.OverlayMaterialInterface = Slot.GetMaterial();
+			StaticMaterial->OverlayMaterialInterface = Slot.GetMaterial();
 
 			if (ControlFlow == EControlFlow::Break)
 			{

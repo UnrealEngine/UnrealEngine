@@ -52,6 +52,7 @@ public:
 	TMaterialBridgeContext() = default;
 
 	UE_API explicit TMaterialBridgeContext(FDataViewType InMaterialContainer);
+	UE_API explicit TMaterialBridgeContext(FDataViewType InMaterialContainer, TNotNull<const InContextType*> InParentContext);
 	UE_API explicit TMaterialBridgeContext(UObjectType* InMaterialContainer);
 	UE_API explicit TMaterialBridgeContext(UObjectType* InMaterialContainer, TNotNull<const InContextType*> InParentContext);
 

@@ -5,11 +5,6 @@
 namespace UE::Ava
 {
 
-FMaterialBridgeWriteSlot::FMaterialBridgeWriteSlot(UMaterialInterface* InMaterial)
-	: Material(InMaterial)
-{
-}
-
 void FMaterialBridgeWriteSlot::SetMaterial(UMaterialInterface* InMaterial)
 {
 	if (InMaterial != Material)

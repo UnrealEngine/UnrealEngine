@@ -22,7 +22,7 @@ EControlFlow FDecalComponentMaterialBridge::OnAccessSlots(const FReadSlotContext
 {
 	const UDecalComponent& Component = InContext.MaterialContainer.Get<const UDecalComponent>();
 
-	const FReadSlot Slot(Component.GetDecalMaterial());
+	const FReadSlot Slot(Component.GetDecalMaterial(), FSlotId(0));
 	return InFunc(InContext, Slot);
 }
 
@@ -30,7 +30,7 @@ EControlFlow FDecalComponentMaterialBridge::OnAccessSlots(const FWriteSlotContex
 {
 	UDecalComponent& Component = InContext.MaterialContainer.GetMutable<UDecalComponent>();
 
-	FWriteSlot Slot(Component.GetDecalMaterial());
+	FWriteSlot Slot(Component.GetDecalMaterial(), FSlotId(0));
 
 	const EControlFlow ControlFlow = InFunc(InContext, Slot);
 

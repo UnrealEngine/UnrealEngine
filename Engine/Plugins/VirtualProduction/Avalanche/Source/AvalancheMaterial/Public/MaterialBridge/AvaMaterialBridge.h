@@ -11,6 +11,7 @@
 
 #define UE_API AVALANCHEMATERIAL_API
 
+struct FAvaMaterialBridgeSlotId;
 struct FAvaMaterialContainerState;
 
 namespace UE::Ava
@@ -57,6 +58,7 @@ namespace UE::Ava
 class FMaterialBridge
 {
 public:
+	using FSlotId            = FAvaMaterialBridgeSlotId;
 	using FReadSlot          = FMaterialBridgeReadSlot;
 	using FReadSlotOptions   = FMaterialBridgeReadSlotOptions;
 	using FReadSlotContext   = FMaterialBridgeReadSlotContext;

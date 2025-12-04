@@ -24,7 +24,7 @@ EControlFlow FPrimitiveComponentMaterialBridge::OnAccessSlots(const FReadSlotCon
 
 	for (int32 MaterialIndex = 0; MaterialIndex < Component.GetNumMaterials(); ++MaterialIndex)
 	{
-		const FReadSlot Slot(Component.GetMaterial(MaterialIndex));
+		const FReadSlot Slot(Component.GetMaterial(MaterialIndex), FSlotId(MaterialIndex));
 		if (InFunc(InContext, Slot) == EControlFlow::Break)
 		{
 			return EControlFlow::Break;
@@ -40,7 +40,7 @@ EControlFlow FPrimitiveComponentMaterialBridge::OnAccessSlots(const FWriteSlotCo
 
 	for (int32 MaterialIndex = 0; MaterialIndex < Component.GetNumMaterials(); ++MaterialIndex)
 	{
-		FWriteSlot Slot(Component.GetMaterial(MaterialIndex));
+		FWriteSlot Slot(Component.GetMaterial(MaterialIndex), FSlotId(MaterialIndex));
 		const EControlFlow ControlFlow = InFunc(InContext, Slot);
 
 		if (Component.GetMaterial(MaterialIndex) != Slot.GetMaterial())

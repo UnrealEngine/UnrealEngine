@@ -2,30 +2,19 @@
 
 #pragma once
 
-#include "UObject/ObjectPtr.h"
+#include "AvaMaterialBridgeSlot.h"
 
 #define UE_API AVALANCHEMATERIAL_API
 
-class UMaterialInterface;
 
 namespace UE::Ava
 {
 
 /** Short-lived representation of an accessed material slot for read */
-class FMaterialBridgeReadSlot
+class FMaterialBridgeReadSlot : public FMaterialBridgeSlot
 {
 public:
-	UE_API explicit FMaterialBridgeReadSlot(UMaterialInterface* InMaterial);
-
-	/** Gets the material for this slot */
-	UMaterialInterface* GetMaterial() const
-	{
-		return Material;
-	}
-
-protected:
-	/** Material in this slot */
-	TObjectPtr<UMaterialInterface> Material;
+	using FMaterialBridgeSlot::FMaterialBridgeSlot;
 };
 
 } // UE::Ava

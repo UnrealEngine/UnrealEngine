@@ -2,30 +2,21 @@
 
 #pragma once
 
+#include "AvaMaterialBridgeSlot.h"
 #include "StructUtils/StructView.h"
-#include "UObject/ObjectPtr.h"
 
 #define UE_API AVALANCHEMATERIAL_API
 
-class UMaterialInterface;
 struct FAvaMaterialBridgeFeature;
 
 namespace UE::Ava
 {
 
 /** Base struct for short-lived representation of an accessed material slot for write */
-class FMaterialBridgeWriteSlot
+class FMaterialBridgeWriteSlot : public FMaterialBridgeSlot
 {
 public:
-	UE_API explicit FMaterialBridgeWriteSlot(UMaterialInterface* InMaterial);
-
-	virtual ~FMaterialBridgeWriteSlot() = default;
-
-	/** Gets the material for this slot */
-	UMaterialInterface* GetMaterial() const
-	{
-		return Material;
-	}
+	using FMaterialBridgeSlot::FMaterialBridgeSlot;
 
 	/** Sets the new material for the slot */
 	UE_API void SetMaterial(UMaterialInterface* InMaterial);
@@ -55,10 +46,6 @@ protected:
 	{
 		return false;
 	}
-
-private:
-	/** Material in this slot */
-	TObjectPtr<UMaterialInterface> Material;
 };
 
 } // UE::Ava
