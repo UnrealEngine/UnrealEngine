@@ -3447,6 +3447,7 @@ void FSceneRenderer::PrepareViewRectsForRendering()
 		for (int32 i = 0; i < Views.Num(); i++)
 		{
 			Views[i].ViewRect -= TopLeftShift;
+			Views[i].UpperBoundViewRect -= TopLeftShift;
 		}
 	}
 
