@@ -594,36 +594,10 @@ public:
 	 */
 	T DistanceSquared(const TVector2<T>& QueryPoint, int& NearestSegIndexOut, T& NearestSegParamOut) const
 	{
-		NearestSegIndexOut = -1;
-		NearestSegParamOut = TNumericLimits<T>::Max();
-		T dist = TNumericLimits<T>::Max();
-		int N = Vertices.Num();
-		for (int vi = 0; vi < N; ++vi) 
-		{
-			// @todo can't we just use segment function here now?
-			TSegment2<T> seg = TSegment2<T>(Vertices[vi], Vertices[(vi + 1) % N]);
-			T t = (QueryPoint - seg.Center).Dot(seg.Direction);
-			T d = TNumericLimits<T>::Max();
-			if (t >= seg.Extent)
-			{
-				d = UE::Geometry::DistanceSquared(seg.EndPoint(), QueryPoint);
-			}
-			else if (t <= -seg.Extent)
-			{
-				d = UE::Geometry::DistanceSquared(seg.StartPoint(), QueryPoint);
-			}
-			else
-			{
-				d = (seg.PointAt(t) - QueryPoint).SquaredLength();
-			}
-			if (d < dist) 
-			{
-				dist = d;
-				NearestSegIndexOut = vi;
-				NearestSegParamOut = TMathUtil<T>::Clamp(t, -seg.Extent, seg.Extent);
-			}
-		}
-		return dist;
+		TVector2<T> NearestPoint_Unused;
+		T DistSq, UnitParam_Unused;
+		CurveUtil::ProjectToCurve<T, TVector2<T>>(Vertices, true, QueryPoint, DistSq, NearestSegIndexOut, NearestPoint_Unused, UnitParam_Unused, &NearestSegParamOut);
+		return DistSq;
 	}
 
 
@@ -634,8 +608,11 @@ public:
 	 */
 	T DistanceSquared(const TVector2<T>& QueryPoint) const
 	{
-		int seg; T segt;
-		return DistanceSquared(QueryPoint, seg, segt);
+		int Seg_Unused;
+		TVector2<T> NearestPoint_Unused;
+		T DistSq, UnitParam_Unused;
+		CurveUtil::ProjectToCurve<T, TVector2<T>>(Vertices, true, QueryPoint, DistSq, Seg_Unused, NearestPoint_Unused, UnitParam_Unused, nullptr);
+		return DistSq;
 	}
 
 

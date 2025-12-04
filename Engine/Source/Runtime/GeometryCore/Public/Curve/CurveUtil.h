@@ -6,7 +6,8 @@
 #include "SegmentTypes.h"
 #include "LineTypes.h"
 #include "BoxTypes.h"
-#include "SegmentTypes.h"
+
+#include "Math/NumericLimits.h"
 
 namespace UE
 {
@@ -163,6 +164,94 @@ using namespace UE::Math;
 			A = B;
 		}
 		return Sum / FMathd::TwoPi;
+	}
+	
+	/**
+	 * Project ToProject to a segment connecting points SegA,SegB, and return the unit interpolation parameter
+	 * 
+	 * @param SegA First point of the segment
+	 * @param SegB Second point of the segment
+	 * @param OutSegLenSq Will be set to the squared length of the segment
+	 * @param ToProject Point to project
+	 * @param ToleranceSquared If the squared segment length is less than this, will fall back to using the segment midpoint. (Defaults to 1e-16, which is FMathd::ZeroTolerance squared.)
+	 * @return Unit interpolation parameter, s.t. Lerp(SegA, SegB, ReturnValue) will give the projected point
+	 */
+	template<typename VectorType, typename RealType = VectorType::FReal>
+	inline RealType ProjectToSegment(const VectorType& SegA, const VectorType& SegB, RealType& OutSegLenSq, const VectorType& ToProject, RealType ToleranceSquared = (RealType)1e-16)
+	{
+		VectorType ABVec = SegB - SegA;
+		OutSegLenSq = ABVec.SquaredLength();
+		return FMath::Clamp(OutSegLenSq > ToleranceSquared ? ((ToProject - SegA) | ABVec) / OutSegLenSq : .5, (RealType)0., (RealType)1.);
+	}
+
+	/**
+	 * Project the QueryPoint to the given curve, reporting squared distance, segment, and closest point
+	 * 
+	 * @param Vertices Vertices of the curve
+	 * @param bLoop Whether the curve is a loop (i.e., whether we should include a segment from the last vertex to the first)
+	 * @param QueryPoint Point to query for distance from curve
+	 * @param OutDistanceSq Squared distance to query point
+	 * @param OutNearestSegIndex Index of the nearest segment on the curve, or INDEX_NONE if the curve has no segments (has length < 2)
+	 * @param OutNearestPoint The nearest point on the curve
+	 * @param OutNearestSegmentUnitParam The 'unit parameter' along the closest segment -- i.e. the parameter from 0 to 1 that you would pass to a Lerp to get the closest point on that segment
+	 * @param OutNearestSegmentParam If non-null, will be set to the 'segment parameter' along the closest segment -- i.e. the parameter from -SegmentExtent to +SegmentExtent where 0 is the segment midpoint
+	 * @return true if a closest point was found (i.e. if the curve had vertices)
+	 */
+	template<typename RealType, typename VectorType>
+	bool ProjectToCurve(const TArrayView<const VectorType>& Vertices, bool bLoop, const VectorType& QueryPoint, RealType& OutDistanceSq, int& OutNearestSegIndex, VectorType& OutNearestPoint, RealType& OutNearestSegmentUnitParam, RealType* OutNearestSegmentParam = nullptr)
+	{
+		OutDistanceSq = TNumericLimits<RealType>::Max();
+		OutNearestSegIndex = INDEX_NONE;
+		OutNearestSegmentUnitParam = TNumericLimits<RealType>::Max();
+		if (OutNearestSegmentParam)
+		{
+			*OutNearestSegmentParam = TNumericLimits<RealType>::Max();
+		}
+		
+		// handle if we don't have a curve
+		if (Vertices.Num() < 2)
+		{
+			if (Vertices.Num() == 1)
+			{
+				OutNearestPoint = Vertices[0];
+				OutDistanceSq = VectorType::DistSquared(OutNearestPoint, QueryPoint);
+				return true;
+			}
+			else
+			{
+				return false;
+			}
+		}
+
+		auto ProjectToSegmentHelper = [&Vertices, &QueryPoint, &OutNearestSegIndex, &OutNearestPoint, &OutNearestSegmentUnitParam, OutNearestSegmentParam, &OutDistanceSq](int32 SegIdx, int32 EndIdx)
+		{
+			VectorType A = Vertices[SegIdx], B = Vertices[EndIdx];
+			RealType SegLenSq;
+			RealType LerpParam = ProjectToSegment(A, B, SegLenSq, QueryPoint);
+			VectorType ProjectedSegmentPoint = FMath::Lerp(A, B, LerpParam);
+			RealType DSq = VectorType::DistSquared(ProjectedSegmentPoint, QueryPoint);
+			if (DSq < OutDistanceSq)
+			{
+				OutDistanceSq = DSq;
+				OutNearestSegIndex = SegIdx;
+				OutNearestPoint = ProjectedSegmentPoint;
+				OutNearestSegmentUnitParam = LerpParam;
+				if (OutNearestSegmentParam)
+				{
+					// Convert LerpParam (0 to 1 range) to SegParam (+/- Extent aka Half-Length range)
+					*OutNearestSegmentParam = (LerpParam - (RealType).5) * FMath::Sqrt(SegLenSq);
+				}
+			}
+		};
+		for (int SegIdx = 0, N = Vertices.Num(); SegIdx + 1 < N; ++SegIdx)
+		{
+			ProjectToSegmentHelper(SegIdx, SegIdx + 1);
+		}
+		if (bLoop)
+		{
+			ProjectToSegmentHelper(Vertices.Num() - 1, 0);
+		}
+		return true;
 	}
 
 	/**

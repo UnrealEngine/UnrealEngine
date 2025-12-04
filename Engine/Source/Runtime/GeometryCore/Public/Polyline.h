@@ -4,6 +4,7 @@
 
 #include "VectorTypes.h"
 #include "SegmentTypes.h"
+#include "Curve/CurveUtil.h"
 #include "LineTypes.h"
 #include "BoxTypes.h"
 
@@ -394,36 +395,10 @@ public:
 	 */
 	T DistanceSquared(const VectorType& QueryPoint, int& NearestSegIndexOut, T& NearestSegParamOut) const
 	{
-		NearestSegIndexOut = -1;
-		NearestSegParamOut = TNumericLimits<T>::Max();
-		T dist = TNumericLimits<T>::Max();
-		int N = SegmentCount();
-		for (int vi = 0; vi < N; ++vi)
-		{
-			// @todo can't we just use segment function here now?
-			SegmentType seg = SegmentType(Vertices[vi], Vertices[vi+1]);
-			T t = (QueryPoint - seg.Center).Dot(seg.Direction);
-			T d = TNumericLimits<T>::Max();
-			if (t >= seg.Extent)
-			{
-				d = UE::Geometry::DistanceSquared(seg.EndPoint(), QueryPoint);
-			}
-			else if (t <= -seg.Extent)
-			{
-				d = UE::Geometry::DistanceSquared(seg.StartPoint(), QueryPoint);
-			}
-			else
-			{
-				d = UE::Geometry::DistanceSquared(seg.PointAt(t), QueryPoint);
-			}
-			if (d < dist)
-			{
-				dist = d;
-				NearestSegIndexOut = vi;
-				NearestSegParamOut = TMathUtil<T>::Clamp(t, -seg.Extent, seg.Extent);
-			}
-		}
-		return dist;
+		VectorType NearestPoint_Unused;
+		T DistSq, UnitParam_Unused;
+		CurveUtil::ProjectToCurve<T, VectorType>(Vertices, false, QueryPoint, DistSq, NearestSegIndexOut, NearestPoint_Unused, UnitParam_Unused, &NearestSegParamOut);
+		return DistSq;
 	}
 
 
@@ -435,8 +410,11 @@ public:
 	 */
 	T DistanceSquared(const VectorType& QueryPoint) const
 	{
-		int seg; T segt;
-		return DistanceSquared(QueryPoint, seg, segt);
+		int NearestSegIndex_Unused;
+		VectorType NearestPoint_Unused;
+		T DistSq, UnitParam_Unused;
+		CurveUtil::ProjectToCurve<T, VectorType>(Vertices, false, QueryPoint, DistSq, NearestSegIndex_Unused, NearestPoint_Unused, UnitParam_Unused, nullptr);
+		return DistSq;
 	}
 
 

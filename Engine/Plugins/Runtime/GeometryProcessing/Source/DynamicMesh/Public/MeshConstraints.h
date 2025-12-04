@@ -216,10 +216,18 @@ public:
 
 	virtual FVector3d Project(const FVector3d& Point, int /*Identifier*/) override
 	{
-		int32 NearestSegmentIdx;
-		double NearestSegmentParam;
-		double DistSqr = DistanceSquared(Point, NearestSegmentIdx, NearestSegmentParam);
-		return GetSegmentPoint(NearestSegmentIdx, NearestSegmentParam);
+		int32 NearestSegmentIdx_Unused;
+		double DistSq_Unused, UnitParam_Unused;
+		FVector3d ClosestPoint;
+		if (CurveUtil::ProjectToCurve<double, FVector3d>(Vertices, false, Point, DistSq_Unused, NearestSegmentIdx_Unused, ClosestPoint, UnitParam_Unused, nullptr))
+		{
+			return ClosestPoint;
+		}
+		else
+		{
+			// Just return the input if the projection fails (i.e., if the constraint curve is empty)
+			return Point;
+		}
 	}
 };
 
