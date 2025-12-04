@@ -394,7 +394,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					string name = $"Z_CompiledInDeferFile_{headerInfo.FileId}_{PackageInfos[package.PackageTypeIndex].StrippedName}";
 					string staticsName = $"{name}_Statics";
 
-					uint combinedHash = UInt32.MaxValue;
+					IoHash combinedHash = new(UInt64.MaxValue, UInt64.MaxValue, UInt32.MaxValue);
 
 					using UhtCodeBlockComment blockComment = new(builder, "Registration");
 					builder.Append($"struct {staticsName}\r\n");
@@ -421,13 +421,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder => builder.Append("\tstatic constexpr FEnumRegisterCompiledInInfo EnumInfo[] = {\r\n"),
 							(builder, enumObj) =>
 							{ 
-								uint hash = ObjectInfos[enumObj.ObjectTypeIndex].Hash;
+								IoHash hash = ObjectInfos[enumObj.ObjectTypeIndex].Hash;
 								builder
 									.Append($"\t\t{{ {enumObj.SourceName}_StaticEnum, ")
 									.Append($"TEXT(\"{enumObj.EngineName}\"), ")
 									.Append($"&Z_Registration_Info_UEnum_{enumObj.SourceName}, ")
-									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FEnumReloadVersionInfo, {hash}U) }},\r\n");
-								combinedHash = HashCombine(combinedHash, hash);
+									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FEnumReloadVersionInfo, {(uint)hash}U) }},\r\n");
+								combinedHash = IoHash.Combine(combinedHash, hash);
 							},
 							builder => builder.Append("\t};\r\n"));
 
@@ -435,14 +435,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder => builder.Append("\tstatic constexpr FStructRegisterCompiledInInfo ScriptStructInfo[] = {\r\n"),
 							(builder, scriptStruct) =>
 							{
-								uint hash = ObjectInfos[scriptStruct.ObjectTypeIndex].Hash;
+								IoHash hash = ObjectInfos[scriptStruct.ObjectTypeIndex].Hash;
 								builder
 									.Append($"\t\t{{ {scriptStruct.FullyQualifiedSourceName}::StaticStruct, ")
 									.Append($"{GetSingletonName(scriptStruct, UhtSingletonType.Statics)}::NewStructOps, ")
 									.Append($"TEXT(\"{scriptStruct.EngineName}\"),")
 									.Append($"&Z_Registration_Info_UScriptStruct_{scriptStruct.SourceName}, ")
-									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FStructReloadVersionInfo, sizeof({scriptStruct.FullyQualifiedSourceName}), {hash}U) }},\r\n");
-								combinedHash = HashCombine(combinedHash, hash);
+									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FStructReloadVersionInfo, sizeof({scriptStruct.FullyQualifiedSourceName}), {(uint)hash}U) }},\r\n");
+								combinedHash = IoHash.Combine(combinedHash, hash);
 							},
 							builder => builder.Append("\t};\r\n"));
 
@@ -450,14 +450,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							builder => builder.Append("\tstatic constexpr FClassRegisterCompiledInInfo ClassInfo[] = {\r\n"),
 							(builder, classObj) =>
 							{
-								uint hash = ObjectInfos[classObj.ObjectTypeIndex].Hash;
+								IoHash hash = ObjectInfos[classObj.ObjectTypeIndex].Hash;
 								builder
 									.Append($"\t\t{{ {GetSingletonName(classObj, UhtSingletonType.Registered)}, ")
 									.Append($"{classObj.FullyQualifiedSourceName}::StaticClass, ")
 									.Append($"TEXT(\"{(classObj.IsVerseField ? classObj.EngineName : classObj.SourceName)}\"), ")
 									.Append($"&Z_Registration_Info_UClass_{classObj.SourceName}, ")
-									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FClassReloadVersionInfo, sizeof({classObj.FullyQualifiedSourceName}), {hash}U) }},\r\n");
-								combinedHash = HashCombine(combinedHash, hash);
+									.Append($"CONSTRUCT_RELOAD_VERSION_INFO(FClassReloadVersionInfo, sizeof({classObj.FullyQualifiedSourceName}), {(uint)hash}U) }},\r\n");
+								combinedHash = IoHash.Combine(combinedHash, hash);
 							},
 							builder => builder.Append("\t};\r\n"));
 					}
@@ -521,7 +521,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 
 					// Save the hash of the generated body 
-					HeaderInfos[HeaderFile.HeaderFileTypeIndex].BodyHash = UhtHash.GenenerateTextHash(generatedBody.Span[generatedBodyStart..generatedBodyEnd]);
+					HeaderInfos[HeaderFile.HeaderFileTypeIndex].BodyHash = IoHash.Compute(generatedBody.Span[generatedBodyStart..generatedBodyEnd]);
 				}
 			}
 		}
@@ -821,7 +821,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			{
 				using UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer(hashCodeBlockStart, builder.Length - hashCodeBlockStart);
-				ObjectInfos[enumObj.ObjectTypeIndex].Hash = UhtHash.GenenerateTextHash(borrowBuffer.Buffer.Memory.Span);
+				ObjectInfos[enumObj.ObjectTypeIndex].Hash = IoHash.Compute<char>(borrowBuffer.Buffer.Memory.Span);
 			}
 			return builder;
 		}
@@ -1179,7 +1179,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			using (UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer(hashCodeBlockStart, builder.Length - hashCodeBlockStart))
 			{
-				ObjectInfos[scriptStruct.ObjectTypeIndex].Hash = UhtHash.GenenerateTextHash(borrowBuffer.Buffer.Memory.Span);
+				ObjectInfos[scriptStruct.ObjectTypeIndex].Hash = IoHash.Compute<char>(borrowBuffer.Buffer.Memory.Span);
 			}
 
 			// if this struct has RigVM methods we need to implement both the 
@@ -1507,7 +1507,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			using (UhtRentedPoolBuffer<char> borrowBuffer = builder.RentPoolBuffer(hashCodeBlockStart, builder.Length - hashCodeBlockStart))
 			{
-				ObjectInfos[function.ObjectTypeIndex].Hash = UhtHash.GenenerateTextHash(borrowBuffer.Buffer.Memory.Span);
+				ObjectInfos[function.ObjectTypeIndex].Hash = IoHash.Compute<char>(borrowBuffer.Buffer.Memory.Span);
 			}
 			return builder;
 		}
@@ -3089,7 +3089,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 				// Append base class' hash at the end of the generated code, this will force update derived classes
 				// when base class changes during hot-reload.
-				uint baseClassHash = 0;
+				IoHash baseClassHash = IoHash.Zero;
 				if (classObj.SuperClass != null && !classObj.SuperClass.ClassFlags.HasAnyFlags(EClassFlags.Intrinsic))
 				{
 					baseClassHash = ObjectInfos[classObj.SuperClass.ObjectTypeIndex].Hash;
@@ -3134,7 +3134,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Calculate generated class initialization code hash so that we know when it changes after hot-reload
 				{
 					using UhtRentedPoolBuffer<char> borrowBuffer = hashBuilder.RentPoolBuffer();
-					ObjectInfos[classObj.ObjectTypeIndex].Hash = UhtHash.GenenerateTextHash(borrowBuffer.Buffer.Memory.Span);
+					ObjectInfos[classObj.ObjectTypeIndex].Hash = IoHash.Compute<char>(borrowBuffer.Buffer.Memory.Span);
 				}
 			}
 
@@ -3385,7 +3385,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			public int GetObjectIndex(UhtObject obj) => _codeGenerator.GetObjectIndex(obj);
 
-			public uint GetTypeHash(UhtObject obj)
+			public IoHash GetTypeHash(UhtObject obj)
 			{
 				return _codeGenerator.ObjectInfos[obj.ObjectTypeIndex].Hash;
 			}

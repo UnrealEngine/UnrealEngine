@@ -150,7 +150,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public Task? Task { get; set; }
 			public string IncludePath { get; set; }
 			public string FileId { get; set; }
-			public uint BodyHash { get; set; }
+			public IoHash BodyHash { get; set; }
 			public bool NeedsPushModelHeaders { get; set; }
 			public bool NeedsFastArrayHeaders { get; set; }
 			public bool NeedsVerseValue { get; set; }
@@ -185,7 +185,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public string StaticsName { get; set; }
 			public UhtClass? NativeInterface { get; set; }
 			public UhtProperty? FastArrayProperty { get; set; }
-			public uint Hash { get; set; }
+			public IoHash Hash { get; set; }
 		}
 		public ObjectInfo[] ObjectInfos { get; set; }
 

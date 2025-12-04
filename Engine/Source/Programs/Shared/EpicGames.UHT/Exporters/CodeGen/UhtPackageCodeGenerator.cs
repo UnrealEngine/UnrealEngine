@@ -126,38 +126,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			return false;
 		}
-
-		/// <summary>
-		/// Combines two hash values to get a third.
-		/// Note - this function is not commutative.
-		///
-		/// This function cannot change for backward compatibility reasons.
-		/// You may want to choose HashCombineFast for a better in-memory hash combining function.
-		/// 
-		/// NOTE: This is a copy of the method in TypeHash.h
-		/// </summary>
-		/// <param name="A">Hash to merge</param>
-		/// <param name="C">Previously combined hash</param>
-		/// <returns>Resulting hash value</returns>
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "<Pending>")]
-		[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE2001:Embedded statements must be on their own line", Justification = "<Pending>")]
-		public static uint HashCombine(uint A, uint C)
-		{
-			uint B = 0x9e3779b9;
-			A += B;
-
-			A -= B; A -= C; A ^= (C >> 13);
-			B -= C; B -= A; B ^= (A << 8);
-			C -= A; C -= B; C ^= (B >> 13);
-			A -= B; A -= C; A ^= (C >> 12);
-			B -= C; B -= A; B ^= (A << 16);
-			C -= A; C -= B; C ^= (B >> 5);
-			A -= B; A -= C; A ^= (C >> 3);
-			B -= C; B -= A; B ^= (A << 10);
-			C -= A; C -= B; C ^= (B >> 15);
-
-			return C;
-		}
 		#endregion
 	}
 

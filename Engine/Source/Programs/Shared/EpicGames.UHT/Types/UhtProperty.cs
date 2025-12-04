@@ -684,7 +684,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		/// <param name="obj">Object in question</param>
 		/// <returns>Hash code</returns>
-		public uint GetTypeHash(UhtObject obj);
+		public IoHash GetTypeHash(UhtObject obj);
 
 	}
 
@@ -2847,8 +2847,8 @@ namespace EpicGames.UHT.Types
 			}
 
 			builder.Append(builder.Length == startingLength ? " // " : " ");
-			uint hash = context.GetTypeHash(obj);
-			if (hash == 0)
+			IoHash hash = context.GetTypeHash(obj);
+			if (hash == IoHash.Zero)
 			{
 				string type = referingType is UhtProperty ? "property" : "object";
 				referingType.LogError($"The {type} \"{referingType.SourceName}\" references type \"{obj.SourceName}\" but the code generation hash is zero.  Check for circular dependencies or missing includes.");
