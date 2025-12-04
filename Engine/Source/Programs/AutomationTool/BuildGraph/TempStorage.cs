@@ -1428,7 +1428,7 @@ namespace AutomationTool
 			foreach (FileInfo file in dir.GetFiles())
 			{
 				string targetFilePath = Path.Combine(destinationDir.FullName, file.Name);
-				file.CopyTo(targetFilePath);
+				file.CopyTo(targetFilePath, true);
 			}
 
 			foreach (DirectoryInfo subDir in dirs)
