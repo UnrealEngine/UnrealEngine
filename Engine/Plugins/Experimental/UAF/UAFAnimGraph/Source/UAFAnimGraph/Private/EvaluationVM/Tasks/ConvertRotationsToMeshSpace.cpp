@@ -24,7 +24,7 @@ void FAnimNextConvertRotationsToMeshSpaceTask::Execute(UE::UAF::FEvaluationVM& V
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		for (int32 PoseIndex = 0; PoseIndex < NumPoses; ++PoseIndex)
 		{

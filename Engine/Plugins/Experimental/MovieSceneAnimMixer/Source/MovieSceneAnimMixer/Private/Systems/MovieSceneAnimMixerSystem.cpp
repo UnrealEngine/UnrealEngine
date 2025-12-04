@@ -350,7 +350,7 @@ void FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Execute(UE::UAF::FEvaluat
 	using namespace UE::UAF;
 	using namespace UE::MovieScene;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		// TODO: Implement with new attribute runtime
 		TUniquePtr<FAttributeCollection> DiscardedCollection;
@@ -485,7 +485,7 @@ void FMovieSceneAccumulateAbsoluteBlendTask::Execute(UE::UAF::FEvaluationVM& VM)
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		// TODO: Implement with new attribute runtime
 		TUniquePtr<FAttributeCollection> DiscardedCollection;

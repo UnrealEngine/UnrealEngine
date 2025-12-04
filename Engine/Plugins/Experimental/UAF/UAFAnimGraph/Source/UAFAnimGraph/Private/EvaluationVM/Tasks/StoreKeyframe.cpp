@@ -32,7 +32,7 @@ void FAnimNextStoreKeyframeTransformsTask::Execute(UE::UAF::FEvaluationVM& VM) c
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		// TODO: Implement with new attribute runtime
 		return;
@@ -61,10 +61,10 @@ void FAnimNextDuplicateTopKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		// TODO: Implement with new attribute runtime
-		FAttributeCollectionStack Collection(VM.GetContext().GetNamedSet());
+		FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
 		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));

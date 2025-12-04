@@ -405,10 +405,10 @@ void FMovieSceneSkeletalAnimationEvaluationTask::Execute(UE::UAF::FEvaluationVM&
 	using namespace UE::UAF;
 	using namespace UE::MovieScene;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		// TODO: Implement with new attribute runtime
-		FAttributeCollectionStack Collection(VM.GetContext().GetNamedSet());
+		FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
 		Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 		VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));

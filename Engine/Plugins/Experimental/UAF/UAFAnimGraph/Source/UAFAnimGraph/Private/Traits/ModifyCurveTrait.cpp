@@ -51,7 +51,7 @@ void FModifyCurveTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		if (const TUniquePtr<FAttributeCollection>* Collection = VM.PeekValue<TUniquePtr<FAttributeCollection>>(ATTRIBUTE_STACK_NAME, 0))
 		{

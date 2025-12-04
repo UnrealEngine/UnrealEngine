@@ -151,7 +151,6 @@ namespace UE::UAF
 	 */
 	struct FEvaluationVM
 	{
-		FEvaluationVM() = default;
 		UE_API FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, int32 InCurrentLOD);
 		UE_API FEvaluationVM(EEvaluationFlags EvaluationFlags, const UAbstractSkeletonSetBinding& SetBinding, FName SetName, int32 CurrentLOD);
 
@@ -198,8 +197,23 @@ namespace UE::UAF
 		// Returns an uninitialized keyframe with memory pre-allocated
 		[[nodiscard]] UE_API FKeyframeState MakeUninitializedKeyframe(bool bAdditiveKeyframe) const;
 
-		// Returns the VM context that controls what state we produce
-		[[nodiscard]] UE_API const FAttributeEvaluationContext& GetContext() const;
+		// Returns the evaluation context that controls what state we produce
+		[[nodiscard]] UE_API const FAttributeEvaluationContext& GetActiveEvaluationContext() const;
+
+		// Returns the named set we are currently evaluating with
+		[[nodiscard]] UE_API const FAttributeNamedSetPtr& GetActiveNamedSet() const;
+
+		// Pushes a new binding and named set to evaluate with
+		// Returns true if we succeeded and the set exists in the specified binding, false otherwise
+		[[nodiscard]] UE_API bool PushEvaluationContext(const UAbstractSkeletonSetBinding& SetBinding, FName SetName);
+
+		// Pushes a new named set to evaluate with
+		// Returns true if we succeeded and the set exists in the currently active binding, false otherwise
+		[[nodiscard]] UE_API bool PushEvaluationContext(FName SetName);
+
+		// Pops the current active named set
+		// Returns whether or not we succeeded (we need to retain at least one named set)
+		UE_API bool PopEvaluationContext();
 
 		// Returns the current LOD
 		[[nodiscard]] int32 GetCurrentLOD() const { return CurrentLOD; }
@@ -228,8 +242,7 @@ namespace UE::UAF
 		const FReferencePose* ReferencePose = nullptr;
 
 		// The internal context that controls what state we are producing
-		// TODO: Should be a stack, push/pop a set mask
-		FAttributeEvaluationContext InternalContext;
+		TArray<FAttributeEvaluationContext> EvaluationContextStack;
 
 		// Shared map of attribute value transformers
 		FAttributeValueTransformerMapPtr AttributeValueTransformerMap;

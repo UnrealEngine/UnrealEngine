@@ -24,7 +24,7 @@ void FAnimNextConvertRotationsToLocalSpaceTask::Execute(UE::UAF::FEvaluationVM& 
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		for (int32 PoseIndex = 0; PoseIndex < NumPoses; ++PoseIndex)
 		{

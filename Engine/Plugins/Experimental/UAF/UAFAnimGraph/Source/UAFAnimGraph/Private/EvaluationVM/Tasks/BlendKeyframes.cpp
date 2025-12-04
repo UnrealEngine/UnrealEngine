@@ -35,7 +35,7 @@ void FAnimNextBlendTwoKeyframesTask::Execute(UE::UAF::FEvaluationVM& VM) const
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		// Pop our top two poses, we'll re-use the top keyframe for our result
 
@@ -216,7 +216,7 @@ void FAnimNextBlendOverwriteKeyframeWithScaleTask::Execute(UE::UAF::FEvaluationV
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		TUniquePtr<FAttributeCollection> Collection;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, Collection))
@@ -277,7 +277,7 @@ void FAnimNextBlendAddKeyframeWithScaleTask::Execute(UE::UAF::FEvaluationVM& VM)
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		// Pop our top two poses, we'll re-use the top keyframe for our result
 

@@ -14,7 +14,7 @@ void FAnimNextNormalizeKeyframeRotationsTask::Execute(UE::UAF::FEvaluationVM& VM
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		TUniquePtr<FAttributeCollection> Collection;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, Collection))

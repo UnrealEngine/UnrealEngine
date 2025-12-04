@@ -34,56 +34,45 @@ namespace UE::UAF
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)
 	{
-		//const UE::Anim::FCurveFilterSettings CurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll);
-		//if(USkeleton* Skeleton = const_cast<USkeleton*>(InReferencePose.Skeleton.Get())) // const_cast because the bone container takes a mutable reference
-		{
-			//BoneContainer.InitializeTo(InReferencePose.GetLODBoneIndexToMeshBoneIndexMap(InCurrentLOD), CurveFilterSettings, *Skeleton);
-
-			// TODO: In AnimInstanceProxy this is how we initialize the bone container, we need to get the component somehow or we
-			// gotta figure out how to support ref pose overrides
-#if 0
-			// Use the shared bone container
-			RequiredBones = Component->GetSharedRequiredBones();
-
-			// The first anim instance will initialize the required bones, all others will re-use it
-			if (!RequiredBones->IsValid())
-			{
-				RequiredBones->InitializeTo(Component->RequiredBones, Component->GetCurveFilterSettings(), *Asset);
-
-				// If there is a ref pose override, we want to replace ref pose in RequiredBones
-				// Update ref pose in required bones structure (either set it, or clear it, depending on if one is set on the Component)
-				RequiredBones->SetRefPoseOverride(Component->GetRefPoseOverride());
-			}
-#endif
-		}
+		// Push an invalid context
+		EvaluationContextStack.Push(FAttributeEvaluationContext());
 	}
 
 	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UAbstractSkeletonSetBinding& InSetBinding, FName InSetName, int32 InCurrentLOD)
-		: InternalContext(&InSetBinding, InSetName)
-		, AttributeValueTransformerMap(FAttributeRuntimeRegistry::Get().GetTransformerMap())
+		: AttributeValueTransformerMap(FAttributeRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)
 	{
+		EvaluationContextStack.Push(FAttributeEvaluationContext(InSetBinding, InSetName));
 	}
 
 	// REMOVE ME: Exclusively for testing that before/after yields the same results
 	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, const UAbstractSkeletonSetBinding* InSetBinding, FName InSetName, int32 InCurrentLOD)
 		: ReferencePose(&InReferencePose)
-		, InternalContext(InSetBinding, InSetName)
 		, AttributeValueTransformerMap(FAttributeRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)
 	{
+		if (InSetBinding != nullptr)
+		{
+			EvaluationContextStack.Push(FAttributeEvaluationContext(*InSetBinding, InSetName));
+		}
+		else
+		{
+			// Push an invalid context
+			EvaluationContextStack.Push(FAttributeEvaluationContext());
+		}
 	}
 
 	bool FEvaluationVM::IsValid() const
 	{
-		return ReferencePose != nullptr || InternalContext.IsValid();
+		return ReferencePose != nullptr || EvaluationContextStack.Last().IsValid();
 	}
 
 	void FEvaluationVM::Shrink()
 	{
 		InternalStacks.Shrink();
+		EvaluationContextStack.Shrink();
 	}
 
 	FKeyframeState FEvaluationVM::MakeReferenceKeyframe(bool bAdditiveKeyframe) const
@@ -130,9 +119,53 @@ namespace UE::UAF
 		return Keyframe;
 	}
 
-	const FAttributeEvaluationContext& FEvaluationVM::GetContext() const
+	const FAttributeEvaluationContext& FEvaluationVM::GetActiveEvaluationContext() const
 	{
-		return InternalContext;
+		return EvaluationContextStack.Last();
+	}
+
+	const FAttributeNamedSetPtr& FEvaluationVM::GetActiveNamedSet() const
+	{
+		return EvaluationContextStack.Last().GetNamedSet();
+	}
+
+	bool FEvaluationVM::PushEvaluationContext(const UAbstractSkeletonSetBinding& SetBinding, FName SetName)
+	{
+		FAttributeEvaluationContext NewContext(SetBinding, SetName);
+		if (NewContext.IsValid())
+		{
+			EvaluationContextStack.Push(MoveTemp(NewContext));
+			return true;
+		}
+
+		// New evaluation context isn't valid
+		return false;
+	}
+
+	bool FEvaluationVM::PushEvaluationContext(FName SetName)
+	{
+		// Copy the currently active context
+		FAttributeEvaluationContext NewContext = EvaluationContextStack.Last();
+		if (NewContext.SetNamedSet(SetName))
+		{
+			EvaluationContextStack.Push(MoveTemp(NewContext));
+			return true;
+		}
+
+		// Failed to find the named set in our currently active binding
+		return false;
+	}
+
+	bool FEvaluationVM::PopEvaluationContext()
+	{
+		if (EvaluationContextStack.Num() > 1)
+		{
+			EvaluationContextStack.Pop(EAllowShrinking::No);
+			return true;
+		}
+
+		// Cannot pop an entry from an empty stack or the last entry
+		return false;
 	}
 
 	const FAttributeValueTransformerMapPtr& FEvaluationVM::GetTransformerMap() const

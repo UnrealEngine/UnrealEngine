@@ -22,7 +22,7 @@ namespace UE::UAF
 	{
 	public:
 		UE_API FAttributeEvaluationContext();
-		UE_API FAttributeEvaluationContext(const UAbstractSkeletonSetBinding* SetBinding, FName SetName);
+		UE_API FAttributeEvaluationContext(const UAbstractSkeletonSetBinding& SetBinding, FName SetName);
 
 		// Returns whether or not this context is valid
 		[[nodiscard]] UE_API bool IsValid() const;
@@ -35,6 +35,10 @@ namespace UE::UAF
 
 		// Returns the named set we are currently evaluating with (or nullptr if we aren't valid)
 		[[nodiscard]] UE_API const FAttributeNamedSetPtr& GetNamedSet() const;
+
+		// Sets the named set
+		// Returns true if we succeeded and the set exists in the current binding, false otherwise
+		[[nodiscard]] UE_API bool SetNamedSet(FName SetName);
 
 		// Returns the default attribute values for the current named set (or nullptr if we aren't valid)
 		[[nodiscard]] UE_API const FAttributeCollectionPtr& GetDefaultAttributeValues() const;

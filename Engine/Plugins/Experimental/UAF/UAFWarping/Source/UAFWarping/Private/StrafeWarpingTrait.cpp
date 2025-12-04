@@ -186,7 +186,7 @@ void FAnimNextStrafeWarpingTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	using namespace UE::UAF;
 	QUICK_SCOPE_CYCLE_COUNTER(FAnimNextStrafeWarpingTask_Execute);
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		// TODO: Implement with new attribute runtime
 		return;

@@ -34,7 +34,7 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 {
 	using namespace UE::UAF;
 	
-	const FAttributeEvaluationContext& VMContext = VM.GetContext();
+	const FAttributeEvaluationContext& VMContext = VM.GetActiveEvaluationContext();
 
 	if(const UAnimSequence* AnimSequencePtr = AnimSequence.Get())
 	{
@@ -57,7 +57,7 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 				ValueSpace = FValueSpace(EValueSpaceType::Local, bIsAdditive);
 			}
 
-			FAttributeCollectionStack Collection(VM.GetContext().GetNamedSet());
+			FAttributeCollectionStack Collection(VMContext.GetNamedSet());
 			Collection.InitWithValueSpace(ValueSpace);
 
 			FDecompressionTools::GetAnimationPose(AnimSequencePtr, ExtractionContext, VMContext, Collection, bUseRawData);
@@ -128,7 +128,7 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 	{
 		if (VMContext.IsValid())
 		{
-			FAttributeCollectionStack Collection(VM.GetContext().GetNamedSet());
+			FAttributeCollectionStack Collection(VMContext.GetNamedSet());
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));

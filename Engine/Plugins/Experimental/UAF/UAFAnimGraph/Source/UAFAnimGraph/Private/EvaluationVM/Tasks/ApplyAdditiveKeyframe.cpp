@@ -32,13 +32,13 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 {
 	using namespace UE::UAF;
 
-	if (VM.GetContext().IsValid())
+	if (VM.GetActiveNamedSet())
 	{
 		TUniquePtr<FAttributeCollection> AdditiveCollection;
 		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, AdditiveCollection))
 		{
 			// We have no inputs, nothing to do
-			FAttributeCollectionStack Collection(VM.GetContext().GetNamedSet());
+			FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
@@ -51,7 +51,7 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 		{
 			// We have a single input, discard it since it must be the additive pose, either way something went wrong
 			// Push the reference pose since we'll expect a non-additive pose
-			FAttributeCollectionStack Collection(VM.GetContext().GetNamedSet());
+			FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
@@ -63,7 +63,7 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 		if (!AdditiveSpace.IsAdditive())
 		{
 			// Additive input must be additive, push reference pose if not the case
-			FAttributeCollectionStack Collection(VM.GetContext().GetNamedSet());
+			FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
@@ -81,6 +81,7 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 			bConvertBaseToMeshSpace = BaseSpace.GetMixedSpaceFlags() != EMixedSpaceFlags::MeshRotation;
 		}
 
+		// Modify our base input in-place
 		if (bConvertBaseToMeshSpace)
 		{
 			Transformers::FBoneSpace::LocalToMeshRotation(*BaseCollection, *BaseCollection);
@@ -120,7 +121,7 @@ void FAnimNextApplyAdditiveKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) con
 
 		if (!AdditiveKeyframe->Pose.IsAdditive())
 		{
-			// Additive must be addtive type, push reference pose if not the case
+			// Additive must be additive type, push reference pose if not the case
 			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
 			UE_LOG(LogAnimation, Warning, TEXT("FAnimNextApplyAdditiveKeyframeTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
 			return;
