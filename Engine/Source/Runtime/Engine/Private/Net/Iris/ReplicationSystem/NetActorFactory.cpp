@@ -489,6 +489,27 @@ void UNetActorFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle Ro
 	}
 }
 
+void UNetActorFactory::SubObjectDetachedFromReplication(const FDestroyedContext& Context)
+{
+	if (!Context.DestroyedInstance)
+	{
+		return;
+	}
+
+	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff ||
+		Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy ||
+		!EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
+	{
+		// Nothing to do if the subobject shouldn't be destroyed
+		return;
+	}
+
+	if (AActor* ActorOwner = Cast<AActor>(Context.RootObject))
+	{
+		ActorOwner->OnSubobjectDestroyFromReplication(Context.DestroyedInstance);
+	}
+}
+
 void UNetActorFactory::DetachedFromReplication(const FDestroyedContext& Context)
 {
 	UEngineReplicationBridge* ActorBridge = CastChecked<UEngineReplicationBridge>(Bridge);
