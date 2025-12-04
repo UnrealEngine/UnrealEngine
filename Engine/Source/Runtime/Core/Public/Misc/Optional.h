@@ -449,14 +449,18 @@ public:
 	}
 
 	/** @return The optional value; undefined when IsSet() returns false. */
-	[[nodiscard]] constexpr OptionalType& GetValue()
+	[[nodiscard]] constexpr OptionalType& GetValue() &
 	{
 		checkf(IsSet(), TEXT("It is an error to call GetValue() on an unset TOptional. Please either check IsSet() or use Get(DefaultValue) instead."));
 		return this->TypedValue;
 	}
-	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& GetValue() const
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& GetValue() const&
 	{
 		return const_cast<TOptional*>(this)->GetValue();
+	}
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr OptionalType&& GetValue() &&
+	{
+		return MoveTempIfPossible(GetValue());
 	}
 
 	[[nodiscard]] constexpr OptionalType* operator->()
@@ -468,13 +472,17 @@ public:
 		return const_cast<TOptional*>(this)->operator->();
 	}
 
-	[[nodiscard]] constexpr OptionalType& operator*()
+	[[nodiscard]] constexpr OptionalType& operator*() &
 	{
 		return GetValue();
 	}
-	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& operator*() const
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr const OptionalType& operator*() const&
 	{
 		return const_cast<TOptional*>(this)->operator*();
+	}
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr OptionalType&& operator*() &&
+	{
+		return MoveTempIfPossible(operator*());
 	}
 
 	/** @return The optional value when set; DefaultValue otherwise. */
