@@ -282,7 +282,7 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 						}
 						else
 						{
-							Streamable->RequestAsyncLoad(AssetsToStream, OnAssetLoadCallback, true);
+							Streamable->RequestAsyncLoad(AssetsToStream, OnAssetLoadCallback, FStreamableManager::AsyncLoadHighPriority - 1);
 						}
 					}
 				};

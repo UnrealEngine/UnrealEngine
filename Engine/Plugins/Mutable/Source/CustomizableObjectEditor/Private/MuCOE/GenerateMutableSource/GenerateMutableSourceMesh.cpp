@@ -1182,8 +1182,12 @@ UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext>
 	const uint32 MeshId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
 
 	const USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Source.Mesh.Get());
-
-	checkf(SkeletalMesh, TEXT("SkeletalMesh cast failed for mesh '%s' (MeshId: %u)"), *MeshName, MeshId);
+	if (!SkeletalMesh)
+	{
+		const FString Msg = FString::Printf(TEXT("The SkeletalMesh [%s] failed to load."), *MeshName);
+		Context.Log(FText::FromString(Msg), Source.MessageContext);
+		return UE::Tasks::MakeCompletedTask<void>();
+	}
 
 	const FSkeletalMeshModel* ImportedModel = SkeletalMesh->GetImportedModel();
 	if (!ImportedModel)
