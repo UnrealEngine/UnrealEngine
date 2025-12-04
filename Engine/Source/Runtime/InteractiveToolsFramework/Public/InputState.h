@@ -245,6 +245,18 @@ struct FMouseInputDeviceState
 	UPROPERTY(transient, BlueprintReadWrite, Category = MouseInputDeviceState)
 	FRay WorldRay;
 
+	/** The 2D position of the mouse, unconstrained by screen real-estate. Computed by summing unbound deltas. */
+	UPROPERTY(transient, BlueprintReadWrite, Category = MouseInputDeviceState)
+	FVector2D UnboundedPosition2D;
+
+	/** Change in 2D mouse position, valid also for movements outside the display bounds */
+	UPROPERTY(transient, BlueprintReadWrite, Category = MouseInputDeviceState)
+	FVector2D UnboundedMouseDelta2D;
+
+	/** Ray into current 3D scene at current unbounded 2D mouse position */
+	UPROPERTY(transient, BlueprintReadWrite, Category = MouseInputDeviceState)
+	FRay UnboundedWorldRay;
+
 	FMouseInputDeviceState()
 	{
 		Left = FDeviceButtonState(EKeys::LeftMouseButton);
@@ -254,6 +266,9 @@ struct FMouseInputDeviceState
 		Position2D = FVector2D::ZeroVector;
 		Delta2D = FVector2D::ZeroVector;
 		WorldRay = FRay();
+		UnboundedPosition2D = FVector2D::ZeroVector;
+		UnboundedMouseDelta2D = FVector2D::ZeroVector;
+		UnboundedWorldRay = FRay();
 	}
 };
 

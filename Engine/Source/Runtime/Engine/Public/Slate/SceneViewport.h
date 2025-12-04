@@ -97,6 +97,12 @@ public:
 	ENGINE_API virtual void GetMousePos( FIntPoint& MousePosition, const bool bLocalPosition = true) override;
 
 	/**
+	 * Retrieve current unbounded mouse position. Valid while a mouse button is pressed.
+	 * Useful e.g. for drag operations hiding the mouse cursor.
+	 */
+	ENGINE_API virtual void GetUnboundedMousePos(FIntPoint& OutUnboundedMousePosition, const bool bLocalPosition = true) override;
+
+	/**
 	 * Not implemented                   
 	 */
 	ENGINE_API virtual void SetMouse( int32 X, int32 Y ) override;
@@ -386,6 +392,11 @@ private:
 	TMap<FKey,bool> KeyStateMap;
 	/** The last known mouse position in local space, -1, -1 if unknown */
 	FIntPoint CachedCursorPos;
+	/** 
+	 * Mouse position, unbounded: it might be outside the physical display area. 
+	 * Valid while a mouse button is pressed - useful e.g. for drag operations hiding the mouse cursor
+	 */
+	FIntPoint CachedUnboundedCursorPos;
 	/** The last known geometry info */
 	FGeometry CachedGeometry;
 	/** Mouse position before the latest capture */

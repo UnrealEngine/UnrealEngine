@@ -212,6 +212,20 @@ void FSceneViewport::GetMousePos( FIntPoint& MousePosition, const bool bLocalPos
 	}
 }
 
+void FSceneViewport::GetUnboundedMousePos(FIntPoint& OutUnboundedMousePosition, const bool bLocalPosition)
+{
+	if (bLocalPosition)
+	{
+		OutUnboundedMousePosition = CachedUnboundedCursorPos;
+	}
+	else
+	{
+		const FVector2D AbsoluteMousePos = CachedGeometry.LocalToAbsolute(FVector2D(CachedUnboundedCursorPos.X / CachedGeometry.Scale, CachedUnboundedCursorPos.Y / CachedGeometry.Scale));
+		OutUnboundedMousePosition.X = AbsoluteMousePos.X;
+		OutUnboundedMousePosition.Y = AbsoluteMousePos.Y;
+	}
+}
+
 void FSceneViewport::SetMouse( int32 X, int32 Y )
 {
 	const FVector2D NormalizedLocalMousePosition = FVector2D(X, Y) / GetSizeXY();
@@ -236,6 +250,9 @@ void FSceneViewport::UpdateCachedCursorPos( const FGeometry& InGeometry, const F
 
 		CachedCursorPos = LocalPixelMousePos.IntPoint();
 	}
+
+	CachedUnboundedCursorPos.X += InMouseEvent.GetCursorDelta().X;
+	CachedUnboundedCursorPos.Y += InMouseEvent.GetCursorDelta().Y;
 }
 
 void FSceneViewport::UpdateCachedGeometry( const FGeometry& InGeometry )
@@ -601,6 +618,16 @@ FReply FSceneViewport::OnMouseButtonDown( const FGeometry& InGeometry, const FPo
 
 	// Re-set prevent throttling here as it can get reset when inside of InputKey()
 	CurrentReplyState.PreventThrottling();
+
+	const uint32 DownButtonsCount = InMouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton)
+								  + InMouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton)
+								  + InMouseEvent.IsMouseButtonDown(EKeys::RightMouseButton);
+
+	// This is the first pressed button: initialize unbounded cursor position to match current cursor position
+	if (DownButtonsCount == 1)
+	{
+		CachedUnboundedCursorPos = CachedCursorPos;
+	}
 
 	return CurrentReplyState;
 }

@@ -158,7 +158,16 @@ public:
 	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetBindings(const TArray<UE::Editor::ViewportInteractions::FButtonBinding>& InBindings);
 
 	/** @return current 3D world ray and optional 2D position for Target Device */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputDeviceRay GetDeviceRay(const FInputDeviceState& input);
+	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual FInputDeviceRay GetDeviceRay(const FInputDeviceState& InInputDeviceState);
+
+	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual const FVector2D& GetMousePosition(const FInputDeviceState& InInputDeviceState) const;
+
+	EDITORINTERACTIVETOOLSFRAMEWORK_API virtual bool UsesUnboundedCursor() const;
+
+	/**
+	 * Call to set the default unbounded cursor attribute.
+	 */
+	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor);
 
 	bool IsDragging() const { return bDragging; }
 
@@ -209,6 +218,8 @@ protected:
 
 	/** True when capturing and dragging */
 	bool bDragging = false;
+
+	TAttribute<bool> UnboundedCursor;
 };
 
 /**

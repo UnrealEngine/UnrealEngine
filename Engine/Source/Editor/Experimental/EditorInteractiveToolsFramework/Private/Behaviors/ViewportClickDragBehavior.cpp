@@ -35,6 +35,8 @@ FInputCapturePriority UViewportClickDragBehavior::GetPriority()
 
 FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDeviceState& InInputState)
 {
+	const FVector2D& MousePosition = GetMousePosition(InInputState);
+
 	if (!MouseTraveledDistance.IsSet())
 	{
 		ActiveBindingComplexity = GetBindingComplexity(EInputStage::Start, InInputState);
@@ -47,7 +49,7 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 			MouseTraveledDistance = 0.0f;
 
 			// Cache button down location
-			MouseDownPosition = InInputState.Mouse.Position2D;
+			MouseDownPosition = MousePosition;
 		}
 		else
 		{
@@ -66,7 +68,7 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 			}
 		}
 		
-		MouseTraveledDistance = static_cast<float>(FVector2D::Distance(InInputState.Mouse.Position2D, MouseDownPosition));
+		MouseTraveledDistance = static_cast<float>(FVector2D::Distance(MousePosition, MouseDownPosition));
 	}
 
 	const FInputRayHit HitResult = Target->CanBeginClickDragSequence(GetDeviceRay(InInputState));
@@ -92,6 +94,8 @@ FInputCaptureUpdate UViewportClickDragBehavior::BeginCapture(const FInputDeviceS
 
 FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDeviceState& InputState, const FInputCaptureData& CaptureData)
 {
+	const FVector2D& MousePosition = GetMousePosition(InputState);
+
 	// This happens when a keyboard event is routed to the active mouse capture for updating modifier states
 	// The behavior should always continue here so that subsequent mouse updates can end capture more correctly	
 	if (!InputState.IsFromDevice(EInputDevices::Mouse))
@@ -112,7 +116,7 @@ FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDevice
 		return FInputCaptureUpdate::End();
 	}
 	
-	MouseTraveledDistance = static_cast<float>(FVector2D::Distance(InputState.Mouse.Position2D, MouseDownPosition));
+	MouseTraveledDistance = static_cast<float>(FVector2D::Distance(MousePosition, MouseDownPosition));
 
 	if (!bDragging)
 	{
@@ -153,6 +157,34 @@ void UViewportClickDragBehavior::SetBindings(const TArray<UE::Editor::ViewportIn
 	bRequiresTrigger = Algo::FindByPredicate(Bindings, [](const UE::Editor::ViewportInteractions::FButtonBinding& InBinding) { return InBinding.bTriggersStart; }) != nullptr;
 }
 
+FInputDeviceRay UViewportClickDragBehavior::GetDeviceRay(const FInputDeviceState& InInputDeviceState)
+{
+	if (InInputDeviceState.IsFromDevice(EInputDevices::Mouse))
+	{
+		const FVector2D& MousePosition = GetMousePosition(InInputDeviceState);
+		const FRay& WorldRay = UsesUnboundedCursor() ? InInputDeviceState.Mouse.UnboundedWorldRay : InInputDeviceState.Mouse.WorldRay;
+
+		return FInputDeviceRay(WorldRay, MousePosition);
+	}
+
+	return FInputDeviceRay(FRay(FVector::ZeroVector, FVector(0, 0, 1), true));
+}
+
+const FVector2D& UViewportClickDragBehavior::GetMousePosition(const FInputDeviceState& InInputDeviceState) const
+{
+	return UsesUnboundedCursor() ? InInputDeviceState.Mouse.UnboundedPosition2D : InInputDeviceState.Mouse.Position2D;
+}
+
+bool UViewportClickDragBehavior::UsesUnboundedCursor() const
+{
+	return UnboundedCursor.IsSet() ? UnboundedCursor.Get() : false;
+}
+
+void UViewportClickDragBehavior::SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor)
+{
+	UnboundedCursor = InUsesUnboundedCursor;
+}
+
 namespace UE::Editor::ViewportInteractions::Private
 {
 	FDeviceButtonState DownState(const FKey& InKey, bool bInDown)
@@ -187,7 +219,7 @@ void UViewportClickDragBehavior::ProcessBinding(EInputStage Stage, const FInputD
 				{
 					OutComplexity += ChordComplexity;
 					bOutTrigger = bOutTrigger || bHasTrigger; 
-					return;	
+					return;
 				}
 			}
 		}
@@ -296,16 +328,6 @@ void UViewportClickDragBehavior::OnClickDragInternal(const FInputDeviceState& In
 void UViewportClickDragBehavior::OnDragEndInternal(const FInputDeviceState& InputState, const FInputCaptureData& Data)
 {
 	Target->OnDragEnd(GetDeviceRay(InputState));
-}
-
-FInputDeviceRay UViewportClickDragBehavior::GetDeviceRay(const FInputDeviceState& input)
-{
-	if (input.IsFromDevice(EInputDevices::Mouse))
-	{
-		return FInputDeviceRay(input.Mouse.WorldRay, input.Mouse.Position2D);
-	}
-
-	return FInputDeviceRay(FRay(FVector::ZeroVector, FVector(0, 0, 1), true));
 }
 
 void UViewportClickDragBehavior::OnStateUpdatedInternal(const FInputDeviceState& InInputDeviceState)
