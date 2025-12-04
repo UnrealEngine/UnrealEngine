@@ -140,6 +140,9 @@ namespace UE::UAF
 		// Returns a copy of this set map using the specified allocator
 		[[nodiscard]] virtual FAttributeSetMap* Duplicate(FReallocFun InReallocFun) const override;
 
+		// Initializes every value to the specified one
+		void FillWithValue(InValueType Value);
+
 		// Initializes every value to its identity, optionally additive
 		virtual void FillWithIdentity(bool bIsAdditive) override;
 
@@ -282,6 +285,24 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
+	inline void TAttributeSetMap<InValueType>::FillWithValue(InValueType Value)
+	{
+		if (NumValues == 0)
+		{
+			return;
+		}
+
+		InValueType* ValuePtr = GetData();
+		InValueType* ValuePtrEnd = ValuePtr + NumValues;
+		while (ValuePtr < ValuePtrEnd)
+		{
+			*ValuePtr = Value;
+
+			ValuePtr++;
+		}
+	}
+
+	template<class InValueType>
 	inline void TAttributeSetMap<InValueType>::FillWithIdentity(bool bIsAdditive)
 	{
 		InValueType Identity{};
@@ -303,14 +324,7 @@ namespace UE::UAF
 			// Everything else uses the default value
 		}
 
-		InValueType* ValuePtr = GetData();
-		InValueType* ValuePtrEnd = ValuePtr + NumValues;
-		while (ValuePtr < ValuePtrEnd)
-		{
-			*ValuePtr = Identity;
-
-			ValuePtr++;
-		}
+		FillWithValue(Identity);
 	}
 
 	template<class InValueType>

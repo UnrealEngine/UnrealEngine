@@ -31,6 +31,13 @@ namespace UE::UAF
 			return FSkeletonPoseBoneIndex(BoneIndex);
 		}
 
+		// Returns the skeleton bone index that maps to this binding index (only valid for bones)
+		operator FSkeletonPoseBoneIndex() const
+		{
+			// For now, the skeleton bone indices map directly to the attribute binding indices
+			return FSkeletonPoseBoneIndex(BoneIndex);
+		}
+
 		UE_BONE_INDEX_OPERATORS(FAttributeBindingIndex)
 	};
 }
