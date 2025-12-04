@@ -641,6 +641,189 @@ EProcessDiagnosticFlags FGenericPlatformMisc::GetProcessDiagnostics()
 	return FoundDiagnostics;
 }
 
+
+#if PLATFORM_CPU_X86_FAMILY
+
+#ifdef _MSC_VER
+#include <intrin.h>
+#define CpuIdEx __cpuidex
+#define CpuId __cpuid
+static inline uint64 xgetbv(uint32 xcr)
+{
+#if _MSC_VER >= 1500 // VC++2008 or later
+	return _xgetbv(xcr);
+#else
+	return 0;
+#endif
+}
+#else
+// GCC/Clang
+
+// 64-bit: GCC/Clang won't let us use "=b" constraint on Mac64, and we need to preserve RBX
+// (PIC/PIE base)
+#define CpuIdEx(out, leaf_id, subleaf_id)\
+			asm("xchgq %%rbx,%q1\n" \
+				"cpuid\n" \
+				"xchgq %%rbx,%q1\n" \
+				: "=a" (out[0]), "=&r" (out[1]), "=c" (out[2]), "=d" (out[3]): "0" (leaf_id), "2"(subleaf_id));
+
+#define CpuId(out, leaf_id) CpuIdEx(out, leaf_id, 0)
+static inline uint64 xgetbv(uint32 xcr)
+{
+	uint32 lo, hi;
+	__asm__ __volatile__("xgetbv" : "=a"(lo), "=d"(hi) : "c"(xcr));
+	return ((uint64)hi << 32) | lo;
+}
+#endif // if not msc
+
+static std::atomic_uint32_t CachedX86FeatureBits = 0;
+uint32 FGenericPlatformMisc::GetFeatureBits_X86()
+{
+	//
+	// Note we are 64bit+ now so we know we have cpuid.
+	//
+
+	uint32 FeatureBits = CachedX86FeatureBits.load(std::memory_order_relaxed);
+	if (FeatureBits)
+	{
+		return FeatureBits;
+	}
+
+	int CpuInfo[4];
+	uint32 MaxLeaf;
+
+	// Basic CPUID information
+	CpuId(CpuInfo, 0);
+	MaxLeaf = CpuInfo[0];
+
+	// Basic feature flags
+	CpuId(CpuInfo, 1);
+
+	FeatureBits |= (CpuInfo[3] & (1u << 26)) ? ECPUFeatureBits_X86::SSE2 : 0;
+	FeatureBits |= (CpuInfo[2] & (1u << 9)) ? ECPUFeatureBits_X86::SSSE3 : 0;
+	FeatureBits |= (CpuInfo[2] & (1u << 20)) ? ECPUFeatureBits_X86::SSE42 : 0;
+
+	// Feature flags we don't report directly (because they need further checks), but use internally
+	bool bHasFMA = (CpuInfo[2] & (1u << 12)) != 0;
+	bool bHasPopcnt = (CpuInfo[2] & (1u << 23)) != 0;
+	bool bHasOsXsave = (CpuInfo[2] & (1u << 27)) != 0;
+	bool bHasAVX = (CpuInfo[2] & (1u << 28)) != 0;
+	bool bHasF16C = (CpuInfo[2] & (1u << 29)) != 0;
+
+	// Get XCR0 if available (context save bits) - required for AVX and other extensions
+	// to test this, on Admin command prompt: (WARNING: this can brick your machine
+	// depending on your drivers. You might need to boot from a recovery/install USB
+	// image to undo if that's the case!)
+	//     bcdedit /set xsavedisable 1
+	// (be sure to "/set xsavedisable 0" again once you're done testing)
+	uint64 Xcr0 = 0;
+	if (bHasOsXsave)
+	{
+		Xcr0 = xgetbv(0);
+	}
+
+	// Required context save bits to use AVX and AVX-512, respectively
+	bool bAVXContextSupport = (Xcr0 & 0x6) == 0x6;
+	bool bAVX512ContextSupport = (Xcr0 & 0xe6) == 0xe6;
+
+	// Combine these to determine effective AVX support
+	if (bAVXContextSupport)
+	{
+		if (bHasAVX)
+		{
+			FeatureBits |= ECPUFeatureBits_X86::AVX;
+		}
+
+		// Even though F16C does not require using AVX registers, the relevant instructions
+		// fault if XSAVE support is disabled
+		if (bHasF16C)
+		{
+			FeatureBits |= ECPUFeatureBits_X86::F16C;
+		}
+
+		if (bHasFMA)
+		{
+			FeatureBits |= ECPUFeatureBits_X86::FMA;
+		}
+	}
+
+	if (MaxLeaf >= 7)
+	{
+		// "Structured extended feature flags enumeration"
+		CpuIdEx(CpuInfo, 7, 0);
+
+		// Some (Celeron) Skylakes erroneously report BMI1/BMI2 even though they don't have it.
+		// These Celerons also don't have AVX.
+		//
+		// All CPUs that actually have BMI1/BMI2 (as of this writing, 2016-05-11) have AVX.
+		// (The ones we care about, anyway.) So only report BMI1/BMI2 if AVX is present.
+		// Also only report AVX or the BMIs if POPCNT is present; all processors I know of
+		// have either both or neither, and it's convenient for us to be able to assume
+		// that either BMI1/BMI2 or AVX2 implies POPCNT.
+		if (bAVXContextSupport && bHasAVX && bHasPopcnt)
+		{
+			// These don't actually require XSAVE support to use, but let's not increase
+			// the size of the testing matrix further.
+			FeatureBits |= (CpuInfo[1] & (1u << 3)) ? ECPUFeatureBits_X86::BMI1 : 0;
+			FeatureBits |= (CpuInfo[1] & (1u << 8)) ? ECPUFeatureBits_X86::BMI2 : 0;
+
+			// In addition to the above, only report AVX2 if BMI1 (and thus LZCNT/TZCNT)
+			// are also reported present; finally VC++ with /arch:AVX2 will emit BMI2
+			// instructions for things like variable shifts so we require BMI2 for AVX2
+			// as well.
+			//
+			// In practice this is not a limitation, AVX2 and BMI2 are a package deal on
+			// all uArchs I'm aware of.
+			const uint32 Avx2Bits = (1u << 3) /* BMI1 */ | (1u << 5) /* AVX2 */ | (1u << 8) /* BMI2 */;
+			if ((CpuInfo[1] & Avx2Bits) == Avx2Bits)
+			{
+				FeatureBits |= ECPUFeatureBits_X86::AVX2;
+			}
+
+			if (bAVX512ContextSupport)
+			{
+				// For us to report AVX512, we want the Skylake feature set
+				const uint32 Avx512Bits = (1u << 31) /* AVX512VL */ | (1u << 30) /* AVX512BW */ | (1u << 17) /* AVX512DQ */ | (1u << 16) /* AVX512F */;
+				if ((CpuInfo[1] & Avx512Bits) == Avx512Bits)
+				{
+					FeatureBits |= ECPUFeatureBits_X86::AVX512;
+				}
+
+				// Use the VBMI2 bit (set on ICL+) to set the NOCAVEATS flag. This is available
+				// on a generation of cores where AVX-512 has no major clock penalty anymore so
+				// whether to use AVX-512 or not is a much more straightforward calculation,
+				// and not so dependent on what else is running at the same time.
+				if (CpuInfo[2] & (1u << 6))
+				{
+					FeatureBits |= ECPUFeatureBits_X86::AVX512_NOCAVEATS;
+				}
+			}
+		}
+	}
+
+	// write detected features
+	// only write value once at end of the function!
+	FeatureBits |= 1; // initialized flag
+
+	CachedX86FeatureBits.store(FeatureBits, std::memory_order_release);
+	return FeatureBits;
+}
+#undef CpuIdEx
+#undef CpuId
+#else
+
+uint32 FGenericPlatformMisc::GetFeatureBits_X86()
+{
+	return 0;
+}
+
+#endif //PLATFORM_CPU_X86_FAMILY
+
+bool FGenericPlatformMisc::HasAVX2InstructionSupport()
+{
+	return CheckFeatureBit_X86(ECPUFeatureBits_X86::AVX2);
+}
+
 FString FGenericPlatformMisc::GetCPUVendor()
 {
 	// Not implemented cross-platform. Each platform may or may not choose to implement this.
