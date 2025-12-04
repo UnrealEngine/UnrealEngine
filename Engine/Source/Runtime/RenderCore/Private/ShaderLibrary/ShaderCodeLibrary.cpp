@@ -1403,10 +1403,9 @@ public:
 		FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[Platform];
 		checkf(CodeArchive, TEXT("EditorShaderCodeArchive for (EShaderPlatform)%d is null!"), (int32)Platform);
 
-		CodeArchive->AddShaderCode(CodeStats, Code, AssociatedAssets);
+		CodeArchive->AddShaderCode(CodeStats, Code, AssociatedAssets, ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
 	}
 
-#if WITH_EDITOR
 	void CopyToCompactBinaryAndClear(FCbWriter& Writer, bool& bOutHasData, bool& bOutRanOutOfRoom, int64 MaxShaderSize)
 	{
 		bOutRanOutOfRoom = false;
@@ -1451,7 +1450,8 @@ public:
 					int64 MaxShaderSizeThisCall = RemainingSize;
 					int64 MaxShaderCount = -1;
 					bool bRanOutOfRoom;
-					CodeArchive->CopyToArchiveAndClear(TransferArchive, TransferCode, bRanOutOfRoom, MaxShaderSizeThisCall, MaxShaderCount);
+					CodeArchive->CopyToArchiveAndClear(TransferArchive, TransferCode, bRanOutOfRoom, MaxShaderSizeThisCall,
+						MaxShaderCount, ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
 					bOutRanOutOfRoom |= bRanOutOfRoom;
 					if (bRanOutOfRoom && TransferCode.IsEmpty() && RemainingSize == MaxShaderSize)
 					{
@@ -1461,7 +1461,8 @@ public:
 						MaxShaderSizeThisCall = -1;
 						MaxShaderCount = 1;
 						TransferArchive.Empty();
-						CodeArchive->CopyToArchiveAndClear(TransferArchive, TransferCode, bRanOutOfRoom, MaxShaderSizeThisCall, MaxShaderCount);
+						CodeArchive->CopyToArchiveAndClear(TransferArchive, TransferCode, bRanOutOfRoom,
+							MaxShaderSizeThisCall, MaxShaderCount, ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
 					}
 					if (!TransferArchive.IsEmpty())
 					{
@@ -1510,7 +1511,8 @@ public:
 				if (CodeArchive)
 				{
 					FShaderCodeStats& CodeStats = EditorShaderCodeStats[Platform];
-					bOk = CodeArchive->AppendFromCompactBinary(CodeArchiveField, CodeStats) && bOk;
+					bOk = CodeArchive->AppendFromCompactBinary(CodeArchiveField, CodeStats,
+						ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook) && bOk;
 				}
 				else
 				{
@@ -1532,7 +1534,6 @@ public:
 		}
 		return bOk;
 	}
-#endif
 
 	void AddShaderStableKeyValue(EShaderPlatform InShaderPlatform, FStableShaderKeyAndValue& StableKeyValue)
 	{
@@ -1559,13 +1560,42 @@ public:
 			FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[SPlatform];
 			if (CodeArchive)
 			{
-				CodeArchive->FinishPopulate(ShaderCodeDir, CodeStats);
+				CodeArchive->FinishPopulate(ShaderCodeDir, CodeStats,
+					ShaderCodeArchive::ECookShaderLibrarySource::PreviousIncremental);
 			}
 
 			FEditorShaderStableInfo* StableArchive = EditorShaderStableInfo[SPlatform];
 			if (StableArchive)
 			{
 				StableArchive->FinishPopulate(MetaOutputDir);
+			}
+		}
+	}
+
+	void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context, const TArray<FName>& ShaderFormats)
+	{
+		for (FName ShaderFormatName : ShaderFormats)
+		{
+			EShaderPlatform SPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormatName);
+
+			FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[SPlatform];
+			if (CodeArchive)
+			{
+				CodeArchive->UpdateOplogPackages(Context);
+			}
+		}
+	}
+
+	void PruneShaderLibrary(const TArray<FName>& ShaderFormats)
+	{
+		for (FName ShaderFormatName : ShaderFormats)
+		{
+			EShaderPlatform SPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormatName);
+
+			FEditorShaderCodeArchive* CodeArchive = EditorShaderCodeArchive[SPlatform];
+			if (CodeArchive)
+			{
+				CodeArchive->Prune();
 			}
 		}
 	}
@@ -1814,7 +1844,7 @@ public:
 			PlatformId++;
 		}
 	}
-#endif// WITH_EDITOR
+#endif // WITH_EDITOR
 
 	void PreloadPackageShaderMapsDelegate(TArrayView<const FSHAHash> ShaderMapHashes, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
 	{
@@ -2390,12 +2420,22 @@ void FShaderLibraryCooker::FinishPopulateShaderLibrary(const ITargetPlatform* Ta
 
 void FShaderLibraryCooker::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
 {
-
+	TArray<FName> ShaderFormats;
+	Context.GetTargetPlatform()->GetAllTargetedShaderFormats(ShaderFormats);
+	if (ShaderFormats.Num() > 0)
+	{
+		FShaderLibrariesCollection::Impl->UpdateOplogPackages(Context, ShaderFormats);
+	}
 }
 
 void FShaderLibraryCooker::PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)
 {
-
+	TArray<FName> ShaderFormats;
+	TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
+	if (ShaderFormats.Num() > 0)
+	{
+		FShaderLibrariesCollection::Impl->PruneShaderLibrary(ShaderFormats);
+	}
 }
 
 bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedMetadataDirs, const FString& OutputDir, TArray<FString>& OutWrittenFiles)
@@ -2423,7 +2463,8 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 		{
 			if (ShaderCodeArchives.Contains(ByteCodeFile))
 			{
-				ShaderCodeArchives[ByteCodeFile].Key.AddShaderCodeLibraryFromDirectory(ShaderCodeDir, ShaderCodeArchives[ByteCodeFile].Value);
+				ShaderCodeArchives[ByteCodeFile].Key.AddShaderCodeLibraryFromDirectory(ShaderCodeDir,
+					ShaderCodeArchives[ByteCodeFile].Value, ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
 			}
 			else
 			{
@@ -2434,7 +2475,8 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 					FEditorShaderCodeArchive NewCodeArchive(ShaderFormat, bNeedsDeterministicOrder);
 					FShaderCodeStats NewCodeStats;
 					NewCodeArchive.OpenLibrary(FindShaderFormat.GetCaptureGroup(1));
-					NewCodeArchive.AddShaderCodeLibraryFromDirectory(ShaderCodeDir, NewCodeStats);
+					NewCodeArchive.AddShaderCodeLibraryFromDirectory(ShaderCodeDir, NewCodeStats,
+						ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook);
 
 					ShaderCodeArchives.FindOrAdd(ByteCodeFile, { MoveTemp(NewCodeArchive), MoveTemp(NewCodeStats) });
 				}

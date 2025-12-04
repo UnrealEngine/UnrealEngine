@@ -354,7 +354,7 @@ struct FShaderLibraryCooker
 	static RENDERCORE_API void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context);
 
 	/**
-	 * Called by the cooker to ask the library to prune the non-longer referenced shaders from its incremental cook library,
+	 * Called by the cooker to ask the library to prune the no-longer referenced shaders from its incremental cook library,
 	 * called only after UpdateOplogPackages has been called on every platform.
 	 */
 	static RENDERCORE_API void PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name);

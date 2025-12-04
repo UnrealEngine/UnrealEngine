@@ -84,10 +84,38 @@ struct FShaderCodeEntry
 #pragma pack(pop)
 #endif
 
+#if WITH_EDITOR
+namespace ShaderCodeArchive
+{
+
+/**
+ * Descriptor when loading a ShaderLibrary during cooking for which operation is loading the ShaderLibrary.
+ * When the operation is loading data from previous incremental cooks, we have more strict validation requirements
+ * and we ignore data for stale Assets that have been recooked.
+ * Smaller values are newer sources and override larger values which come from older (more stale) sources.
+ */
+enum class ECookShaderLibrarySource : uint8
+{
+	/** The data is provided by compilation that executed during the current cook; this is the most up-to-date. */
+	CurrentCook = 0,
+	/** The current cook is a DLC cook and the data being provided came from the basegame cook. */
+	PatchBase,
+	/** The data was written to the ShaderLibrary artifacts in a previous incremental cook. */
+	PreviousIncremental,
+	Count,
+};
+ 
+}
+
+#endif // WITH_EDITOR
+
 // Portion of shader code archive that's serialize to disk
 class FSerializedShaderArchive
 {
 public:
+#if WITH_EDITOR
+	using ECookShaderLibrarySource = ShaderCodeArchive::ECookShaderLibrarySource;
+#endif
 #if USE_MMAPPED_SHADERARCHIVE
 	template<typename T> using TArrayType = TArrayView<T>;
 	// Ensure use of the const Get functions when mmapping is used.
@@ -128,7 +156,58 @@ public:
 	FHashTable ShaderHashTable;
 
 #if WITH_EDITOR
-	/** Mapping from shadermap hashes to an array of asset names - this is used for on-disk storage as it is shorter. */
+	/**
+	 * Bi-directional mapping from shadermap hashes to an array of asset names.
+	 * Assets are identified by LongPackageName.
+	 * ShaderMaps are identified by their SHAHash.
+	 * This structure is used to identify the ShaderMaps required in the projection of this library for a pakfile chunk
+	 * based on assets in the chunk, and to remove stale ShaderMaps and their Shaders from this library when the assets
+	 * are recooked or are pruned from the incremental cook oplog.
+	 */
+	class FShaderMapAssetAssociations
+	{
+	public:
+		struct FAssociatedAssetData
+		{
+			TArray<FSHAHash> ShaderMaps;
+			ECookShaderLibrarySource LatestSource = ECookShaderLibrarySource::PreviousIncremental;
+			// These reference flags are transient, intialized to false, and are read/written only during end of cook.
+			/** Set to true if the Asset is needed either for incremental cook or for staging, and should therefore not be pruned. */
+			bool bReferencedByOplog = false;
+			/** Set to true if the Asset is needed for runtime and staging, and should therefore be added to the staging artifacts. */
+			bool bReferencedByStaging = false;
+
+			/** this->LatestSource = NewestOf(LatestSource, InCookSource). */
+			void MergeSource(ECookShaderLibrarySource InCookSource);
+		};
+		bool IsEmpty() const;
+		SIZE_T GetAllocatedSize() const;
+		TMap<FName, FAssociatedAssetData>& ViewAssets();
+		const TMap<FName, FAssociatedAssetData>& ViewAssets() const;
+		const TMap<FSHAHash, FShaderMapAssetPaths>& ViewShaderMaps() const;
+
+		FAssociatedAssetData* FindAsset(FName AssetName);
+		const FAssociatedAssetData* FindAsset(FName AssetName) const;
+		FShaderMapAssetPaths* FindShaderMap(const FSHAHash& ShaderMap);
+		const FShaderMapAssetPaths* FindShaderMap(const FSHAHash& ShaderMap) const;
+
+		void Empty();
+		RENDERCORE_API void ReserveAssets(int32 NumAssets);
+		RENDERCORE_API FAssociatedAssetData& FindOrAddAsset(FName Asset, const FSHAHash& ShaderMap);
+		RENDERCORE_API void RemoveAsset(FName Asset);
+		RENDERCORE_API void SortForSaving();
+
+	private:
+		TMap<FSHAHash, FShaderMapAssetPaths> ShaderMapToAssets;
+		TMap<FName, FAssociatedAssetData> AssetToShaderMaps;
+	};
+private:
+	FShaderMapAssetAssociations ShaderMapAssetAssociations;
+public:
+	FShaderMapAssetAssociations& GetShaderMapAssetAssociations();
+	const FShaderMapAssetAssociations& GetShaderMapAssetAssociations() const;
+
+	UE_DEPRECATED(5.8, "No longer referenced. Use GetShaderMapAssetAssociations() instead.")
 	TMap<FSHAHash, FShaderMapAssetPaths> ShaderCodeToAssets;
 
 	struct FShaderTypeHashes
@@ -186,11 +265,15 @@ public:
 		/** Compressed (individually) size of all shaders of a given frequency. */
 		uint64 CompressedSizePerFrequency[SF_NumFrequencies];
 	};
-#endif
+#endif // WITH_EDITOR
 
 	FSerializedShaderArchive()
 	{
 	}
+	FSerializedShaderArchive(FSerializedShaderArchive&&);
+	FSerializedShaderArchive(const FSerializedShaderArchive&);
+	FSerializedShaderArchive& operator=(FSerializedShaderArchive&&);
+	FSerializedShaderArchive& operator=(const FSerializedShaderArchive&);
 
 	int64 GetAllocatedSize() const
 	{
@@ -210,7 +293,7 @@ public:
 			ShaderIndices.GetAllocatedSize()
 #endif
 #if WITH_EDITOR
-			+ ShaderCodeToAssets.GetAllocatedSize()
+			+ ShaderMapAssetAssociations.GetAllocatedSize()
 			+ ShaderTypes.GetAllocatedSize()
 #endif // WITH_EDITOR
 			;
@@ -239,7 +322,7 @@ public:
 #endif
 		ShaderMapHashTable.Clear();
 #if WITH_EDITOR
-		ShaderCodeToAssets.Empty();
+		ShaderMapAssetAssociations.Empty();
 #endif
 	}
 
@@ -257,7 +340,7 @@ public:
 	{
 		return ShaderMapEntries.IsEmpty() && ShaderEntries.IsEmpty() && PreloadEntries.IsEmpty()
 #if WITH_EDITOR
-			&& ShaderCodeToAssets.IsEmpty()
+			&& ShaderMapAssetAssociations.IsEmpty()
 			&& ShaderTypes.IsEmpty()
 #endif
 			;
@@ -270,18 +353,25 @@ public:
 
 #if !USE_MMAPPED_SHADERARCHIVE
 	RENDERCORE_API bool FindOrAddShader(const FSHAHash& Hash, int32& OutIndex);
+	UE_DEPRECATED(5.8, "Call FindOrAddShaderMapNonEditor or FindOrAddShaderMapEditor.")
 	RENDERCORE_API bool FindOrAddShaderMap(const FSHAHash& Hash, int32& OutIndex, const FShaderMapAssetPaths* AssociatedAssets);
+#if WITH_EDITOR
+	RENDERCORE_API bool FindOrAddShaderMapEditor(const FSHAHash& Hash, int32& OutIndex,
+		const FShaderMapAssetPaths* AssociatedAssets, ECookShaderLibrarySource CookSource);
+#else
+	RENDERCORE_API bool FindOrAddShaderMapNonEditor(const FSHAHash& Hash, int32& OutIndex);
+#endif
 	RENDERCORE_API void RemoveLastAddedShader();
 	RENDERCORE_API void Finalize();
-#endif
+#endif // !USE_MMAPPED_SHADERARCHIVE
 
 	RENDERCORE_API void DecompressShader(int32 Index, const TArray<FSharedBuffer>& ShaderCode, TArray<uint8>& OutDecompressedShader) const;
 
 	RENDERCORE_API void Serialize(FArchive& Ar);
 #if WITH_EDITOR
 	RENDERCORE_API void SaveAssetInfo(FArchive& Ar);
-	RENDERCORE_API bool LoadAssetInfo(const FString& Filename);
-	RENDERCORE_API bool LoadAssetInfo(FArchive* Ar);
+	RENDERCORE_API bool LoadAssetInfo(const FString& Filename, ECookShaderLibrarySource CookSource = ECookShaderLibrarySource::CurrentCook);
+	RENDERCORE_API bool LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySource CookSource = ECookShaderLibrarySource::CurrentCook);
 	RENDERCORE_API void CreateAsChunkFrom(const FSerializedShaderArchive& Parent, const TSet<FName>& PackagesInChunk, TArray<int32>& OutShaderCodeEntriesNeeded);
 	RENDERCORE_API void CollectStatsAndDebugInfo(FDebugStats& OutDebugStats, FExtendedDebugStats* OutExtendedDebugStats);
 	RENDERCORE_API void DumpContentsInPlaintext(FString& OutText) const;
@@ -294,6 +384,11 @@ public:
 		Ref.Serialize(Ar);
 		return Ar;
 	}
+
+private:
+#if !USE_MMAPPED_SHADERARCHIVE
+	bool FindOrAddShaderMapNonEditorInternal(const FSHAHash& Hash, int32& OutIndex);
+#endif
 };
 
 // run-time only debugging facility
@@ -800,3 +895,98 @@ private:
 	/** debug visualizer - in Shipping compiles out to an empty struct with no-op functions */
 	FShaderUsageVisualizer DebugVisualizer;
 };
+
+
+///////////////////////////////////////////////////////
+// Inline implementations
+///////////////////////////////////////////////////////
+
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+inline FSerializedShaderArchive::FSerializedShaderArchive(FSerializedShaderArchive&&) = default;
+inline FSerializedShaderArchive::FSerializedShaderArchive(const FSerializedShaderArchive&) = default;
+inline FSerializedShaderArchive& FSerializedShaderArchive::operator=(FSerializedShaderArchive&&) = default;
+inline FSerializedShaderArchive& FSerializedShaderArchive::operator=(const FSerializedShaderArchive&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+#if WITH_EDITOR
+
+inline FSerializedShaderArchive::FShaderMapAssetAssociations&
+FSerializedShaderArchive::GetShaderMapAssetAssociations()
+{
+	return ShaderMapAssetAssociations;
+}
+
+inline const FSerializedShaderArchive::FShaderMapAssetAssociations&
+FSerializedShaderArchive::GetShaderMapAssetAssociations() const
+{
+	return ShaderMapAssetAssociations;
+}
+
+inline bool FSerializedShaderArchive::FShaderMapAssetAssociations::IsEmpty() const
+{
+	return ShaderMapToAssets.IsEmpty();
+}
+
+inline SIZE_T FSerializedShaderArchive::FShaderMapAssetAssociations::GetAllocatedSize() const
+{
+	return ShaderMapToAssets.GetAllocatedSize() + AssetToShaderMaps.GetAllocatedSize();
+}
+
+inline TMap<FName, FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData>&
+FSerializedShaderArchive::FShaderMapAssetAssociations::ViewAssets()
+{
+	return AssetToShaderMaps;
+}
+
+inline const TMap<FName, FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData>&
+FSerializedShaderArchive::FShaderMapAssetAssociations::ViewAssets() const
+{
+	return AssetToShaderMaps;
+}
+
+inline const TMap<FSHAHash, FShaderMapAssetPaths>&
+FSerializedShaderArchive::FShaderMapAssetAssociations::ViewShaderMaps() const
+{
+	return ShaderMapToAssets;
+}
+
+inline FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData*
+FSerializedShaderArchive::FShaderMapAssetAssociations::FindAsset(FName AssetName)
+{
+	return AssetToShaderMaps.Find(AssetName);
+}
+
+inline const FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData*
+FSerializedShaderArchive::FShaderMapAssetAssociations::FindAsset(FName AssetName) const
+{
+	return AssetToShaderMaps.Find(AssetName);
+
+}
+
+inline FShaderMapAssetPaths*
+FSerializedShaderArchive::FShaderMapAssetAssociations::FindShaderMap(const FSHAHash& ShaderMap)
+{
+	return ShaderMapToAssets.Find(ShaderMap);
+}
+
+inline const FShaderMapAssetPaths*
+FSerializedShaderArchive::FShaderMapAssetAssociations::FindShaderMap(const FSHAHash& ShaderMap) const
+{
+	return ShaderMapToAssets.Find(ShaderMap);
+}
+
+inline void FSerializedShaderArchive::FShaderMapAssetAssociations::Empty()
+{
+	ShaderMapToAssets.Empty();
+	AssetToShaderMaps.Empty();
+}
+
+inline void FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData::MergeSource(
+	ShaderCodeArchive::ECookShaderLibrarySource InCookSource)
+{
+	using namespace ShaderCodeArchive;
+	LatestSource = (ECookShaderLibrarySource)FMath::Min((uint8)LatestSource, (uint8)InCookSource);
+}
+
+#endif // WITH_EDITOR

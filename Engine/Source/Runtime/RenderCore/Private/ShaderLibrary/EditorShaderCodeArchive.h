@@ -20,6 +20,7 @@
 
 
 class IShaderFormat;
+namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 
 /**
  * Shader code statistics structure used by FEditorShaderCodeArchive.
@@ -42,6 +43,8 @@ struct FShaderCodeStats
  */
 class FEditorShaderCodeArchive
 {
+	using ECookShaderLibrarySource = ShaderCodeArchive::ECookShaderLibrarySource;
+
 	const FName FormatName;
 	FString LibraryName;
 	FSerializedShaderArchive SerializedShaders;
@@ -90,7 +93,8 @@ public:
 	}
 
 	/** Adds and deduplicates shader code from the specified shader map resoure to the list of serialized shaders. */
-	int32 AddShaderCode(FShaderCodeStats& CodeStats, const FShaderMapResourceCode* Code, const FShaderMapAssetPaths& AssociatedAssets);
+	int32 AddShaderCode(FShaderCodeStats& CodeStats, const FShaderMapResourceCode* Code,
+		const FShaderMapAssetPaths& AssociatedAssets, ECookShaderLibrarySource CookSource);
 
 	/** Returns true if this archive has any data that can be copied in CopyToArchiveAndClear(). */
 	bool HasDataToCopy() const;
@@ -100,34 +104,44 @@ public:
 	void CopyToCompactBinary(FCbWriter& Writer, FSerializedShaderArchive& TransferArchive, TArray<uint8>& TransferCode);
 
 	/** Loads (LoadFromCompactBinary) and appends (AppendFromArchive) all serialized shaders from the specified compact binary field to this archive. */
-	bool AppendFromCompactBinary(FCbFieldView Field, FShaderCodeStats& CodeStats);
+	bool AppendFromCompactBinary(FCbFieldView Field, FShaderCodeStats& CodeStats, ECookShaderLibrarySource CookSource);
 
 	/** Copies all serialized shaders to the target archive and its flat shader code array.
 	 * This also flushes the shared buffer of all serialized shaders in this archive to release potentially large amounts of memory.
 	 * If output parameter bOutRanOutOfRoom is true after this call, additional serialized shaders should be copied into the next target archive. */
 	void CopyToArchiveAndClear(FSerializedShaderArchive& TargetArchive, TArray<uint8>& TargetFlatShaderCode,
-		bool& bOutRanOutOfRoom, int64 MaxShaderSize, int64 MaxShaderCount);
+		bool& bOutRanOutOfRoom, int64 MaxShaderSize, int64 MaxShaderCount, ECookShaderLibrarySource CookSource);
 
 	/** Appends all entries of the source archive to the list of serialized shaders in this archive, including copies of the shader code. */
-	bool AppendFromArchive(const FSerializedShaderArchive& SourceArchive, TConstArrayView64<uint8> SourceFlatShaderCode, FShaderCodeStats& CodeStats);
+	bool AppendFromArchive(const FSerializedShaderArchive& SourceArchive, TConstArrayView64<uint8> SourceFlatShaderCode,
+		FShaderCodeStats& CodeStats, ECookShaderLibrarySource CookSource);
 
 	/** Produces another archive that contains the code only for these assets */
 	FEditorShaderCodeArchive* CreateChunk(int ChunkId, const TSet<FName>& PackagesInChunk);
 
 	/** Adds entries for the specified shader map from another archive with all its individual shaders and their code to this archive. */
-	int32 AddShaderCode(int32 OtherShaderMapIndex, const FEditorShaderCodeArchive& OtherArchive);
+	int32 AddShaderCode(int32 OtherShaderMapIndex, const FEditorShaderCodeArchive& OtherArchive,
+		ECookShaderLibrarySource CookSource);
 
 	/** Shortcut to add shader code library from directory . */
-	FORCEINLINE void AddShaderCodeLibraryFromDirectory(const FString& BaseDir, FShaderCodeStats& CodeStats)
+	FORCEINLINE void AddShaderCodeLibraryFromDirectory(const FString& BaseDir, FShaderCodeStats& CodeStats,
+		ECookShaderLibrarySource CookSource)
 	{
-		AddShaderCodeLibraryByName(BaseDir, LibraryName, CodeStats);
+		AddShaderCodeLibraryByName(BaseDir, LibraryName, CodeStats, CookSource);
 	}
 
 	/** Reads all existing shader code entries from file and adds them to this library. This marks the end of populating this archive. */
-	FORCEINLINE void FinishPopulate(const FString& OutputDir, FShaderCodeStats& CodeStats)
+	FORCEINLINE void FinishPopulate(const FString& OutputDir, FShaderCodeStats& CodeStats,
+		ECookShaderLibrarySource CookSource)
 	{
-		AddExistingShaderCodeLibrary(OutputDir, CodeStats);
+		AddExistingShaderCodeLibrary(OutputDir, CodeStats, CookSource);
 	}
+
+	/** Called by the cooker to report which assets are referenced in the current cook or in incrementalcook oplog. */
+	void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context);
+
+	/** Called by the cooker to ask the archive to prune no-longer referenced shaders. */
+	void Prune();
 
 	/** Saves this shader archive to disk:
 	 * Shader entries and all their code to *.ushaderbytecode file,
@@ -157,9 +171,12 @@ private:
 		int32 Size;
 	};
 
-	void AddExistingShaderCodeLibrary(FString const& OutputDir, FShaderCodeStats& CodeStats);
-	bool LoadExistingShaderCodeLibrary(FString const& MetaDataDir);
-	int32 PrepareAddShaderCode(FShaderCodeStats& CodeStats, int32 OtherShaderMapIndex, const FSerializedShaderArchive& OtherShaders, TArray<FShaderCodeReadInfo>& ReadInfo);
+	void AddExistingShaderCodeLibrary(FString const& OutputDir, FShaderCodeStats& CodeStats,
+		ECookShaderLibrarySource CookSource);
+	bool LoadExistingShaderCodeLibrary(FString const& MetaDataDir, ECookShaderLibrarySource CookSource);
+	int32 PrepareAddShaderCode(FShaderCodeStats& CodeStats, int32 OtherShaderMapIndex,
+		const FSerializedShaderArchive& OtherShaders, TArray<FShaderCodeReadInfo>& ReadInfo,
+		ECookShaderLibrarySource CookSource);
 
 	enum class EShaderCodeReadStatus : uint8
 	{
@@ -169,7 +186,8 @@ private:
 		VersionMismatch,
 	};
 
-	EShaderCodeReadStatus AddShaderCodeLibraryByName(const FString& BaseDir, const FString& InLibraryName, FShaderCodeStats& CodeStats);
+	EShaderCodeReadStatus AddShaderCodeLibraryByName(const FString& BaseDir, const FString& InLibraryName,
+		FShaderCodeStats& CodeStats, ECookShaderLibrarySource CookSource);
 	EShaderCodeReadStatus ReadShaderCode(FArchive& Ar, TArray<FShaderCodeReadInfo>& ReadInfo);
 	EShaderCodeReadStatus ReadShaderCodeBlock(FArchive& Ar, int64 StartOffset, const TArrayView<FShaderCodeReadInfo>& BlockReadInfo);
 

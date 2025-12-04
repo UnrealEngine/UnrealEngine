@@ -137,7 +137,7 @@ int32 FSerializedShaderArchive::FindShaderMap(const FSHAHash& Hash) const
 }
 
 #if !USE_MMAPPED_SHADERARCHIVE
-bool FSerializedShaderArchive::FindOrAddShaderMap(const FSHAHash& Hash, int32& OutIndex, const FShaderMapAssetPaths* AssociatedAssets)
+bool FSerializedShaderArchive::FindOrAddShaderMapNonEditorInternal(const FSHAHash& Hash, int32& OutIndex)
 {
 	const uint32 Key = GetTypeHash(Hash);
 	int32 Index = FindShaderMapWithKey(Hash, Key);
@@ -149,18 +149,93 @@ bool FSerializedShaderArchive::FindOrAddShaderMap(const FSHAHash& Hash, int32& O
 		check(ShaderMapEntries.Num() == ShaderMapHashes.Num());
 		ShaderMapHashTable.Add(Key, Index);
 	}
-#if WITH_EDITOR
-	if (AssociatedAssets && AssociatedAssets->Num())
-	{
-		ShaderCodeToAssets.FindOrAdd(Hash).Append(*AssociatedAssets);
-	}
-#endif
-
-
 	OutIndex = Index;
 	return bAdded;
 }
+
+bool FSerializedShaderArchive::FindOrAddShaderMap(const FSHAHash& Hash, int32& OutIndex,
+	const FShaderMapAssetPaths* AssociatedAssets)
+{
+#if WITH_EDITOR
+	FShaderMapAssetPaths Buffer;
+	if (!AssociatedAssets)
+	{
+		AssociatedAssets = &Buffer;
+	}
+	return FindOrAddShaderMapEditor(Hash, OutIndex, AssociatedAssets, ECookShaderLibrarySource::CurrentCook);
+#else
+	return FindOrAddShaderMapNonEditor(Hash, OutIndex);
 #endif
+}
+
+#if WITH_EDITOR
+bool FSerializedShaderArchive::FindOrAddShaderMapEditor(const FSHAHash& Hash, int32& OutIndex,
+	const FShaderMapAssetPaths* AssociatedAssets, ECookShaderLibrarySource CookSource)
+{
+	bool bResult = FindOrAddShaderMapNonEditorInternal(Hash, OutIndex);
+
+	TOptional<FShaderMapAssetPaths> Buffer;
+	const FShaderMapAssetPaths* NormalizedAssets = AssociatedAssets;
+	if (!AssociatedAssets || AssociatedAssets->IsEmpty())
+	{
+		UE_LOG(LogShaderLibrary, Error,
+			TEXT("FindOrAddShaderMapEditor must be called with non-empty AssociatedAssets using the ShaderMap. ")
+			TEXT("ShaderMaps without assets will be pruned. Pass NAME_None for ShaderMaps that are readded on every cook. ")
+			TEXT("Hash %s is being assigned to NAME_None and will be pruned next cook."),
+			*Hash.ToString());
+		Buffer.Emplace();
+		Buffer->Add(NAME_None);
+		NormalizedAssets = Buffer.GetPtrOrNull();
+	}
+	for (FName Asset : *NormalizedAssets)
+	{
+		FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(Asset);
+		if (AssetData)
+		{
+			// When loading ShaderArchive data from a previous cook, if we have recooked the Asset and
+			// already have data from the current cook, do not add the stale references.
+			if (CookSource >= ECookShaderLibrarySource::PreviousIncremental
+				&& AssetData->LatestSource < ECookShaderLibrarySource::PreviousIncremental)
+			{
+				continue;
+			}
+			// When recooking an asset, the first time we add a ShaderMap for it remove any Assets added from a
+			// previous cook.
+			if (CookSource == ECookShaderLibrarySource::CurrentCook
+				&& AssetData->LatestSource >= ECookShaderLibrarySource::PreviousIncremental)
+			{
+				ShaderMapAssetAssociations.RemoveAsset(Asset);
+				// Add the current ShaderMap to ShaderMapAssetAssociations.
+				AssetData = &ShaderMapAssetAssociations.FindOrAddAsset(Asset, Hash);
+			}
+			else
+			{
+				// We keep both the previous and current ShaderMap in ShaderMapAssetAssociations, so add the current
+				// ShaderMap to the existing ShaderMaps.
+				ShaderMapAssetAssociations.FindOrAddAsset(Asset, Hash);
+			}
+
+			// Report the lower of previous and current source as the current source; lower sources are newer
+			// and we report the newest.
+			AssetData->MergeSource(CookSource);
+		}
+		else
+		{
+			// Add the new Asset to ShaderMapAssetAssociations with the current ShaderMap.
+			ShaderMapAssetAssociations.FindOrAddAsset(Asset, Hash).LatestSource = CookSource;
+		}
+	}
+
+	return bResult;
+}
+#else // WITH_EDITOR
+bool FSerializedShaderArchive::FindOrAddShaderMapNonEditor(const FSHAHash& Hash, int32& OutIndex)
+{
+	return FindOrAddShaderMapNonEditorInternal(Hash, OutIndex);
+}
+#endif // #else !WITH_EDITOR
+
+#endif // !USE_MMAPPED_SHADERARCHIVE
 
 int32 FSerializedShaderArchive::FindShaderWithKey(const FSHAHash& Hash, uint32 Key) const
 {
@@ -233,15 +308,14 @@ FCbWriter& operator<<(FCbWriter& Writer, const FSerializedShaderArchive& Archive
 		SerializedBytes.Empty();
 
 		// Serialize is meant for runtime fields only, so copy the editor-only fields separately
-		Writer.BeginArray("ShaderCodeToAssets");
-		for (const TPair<FSHAHash, FShaderMapAssetPaths>& Pair : Archive.ShaderCodeToAssets)
+		Writer.BeginArray("ShaderMapAssetAssociations");
+		for (const TPair<FName, FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData>& Pair
+			: Archive.ShaderMapAssetAssociations.ViewAssets())
 		{
-			Writer << Pair.Key;
 			Writer.BeginArray();
-			for (FName AssetName : Pair.Value)
-			{
-				Writer << AssetName;
-			}
+			Writer << Pair.Key;
+			Writer << (uint8)Pair.Value.LatestSource;
+			Writer << Pair.Value.ShaderMaps;
 			Writer.EndArray();
 		}
 		Writer.EndArray();
@@ -276,31 +350,57 @@ bool LoadFromCompactBinary(FCbFieldView Field, FSerializedShaderArchive& OutArch
 	}
 
 	bool bOk = true;
-
 	{
 		FCbFieldView ShaderCodeToAssetsField = Field["ShaderCodeToAssets"];
-		// Map size is array size divided by two because pairs are written as successive elements
-		int32 NumShaderCodeToAssets = ShaderCodeToAssetsField.AsArrayView().Num() / 2;
-		bOk = !ShaderCodeToAssetsField.HasError();
-		OutArchive.ShaderCodeToAssets.Empty(NumShaderCodeToAssets);
-		FCbFieldViewIterator It = ShaderCodeToAssetsField.CreateViewIterator();
-		while (It)
+		if (ShaderCodeToAssetsField.AsArrayView().Num() > 0)
 		{
-			FSHAHash ShaderMapHash;
-			if (!LoadFromCompactBinary(*It++, ShaderMapHash))
+			// Legacy field, no longer supported
+			OutArchive = FSerializedShaderArchive();
+			return false;
+		}
+	}
+
+	{
+
+		FCbFieldView ShaderMapAssetAssociationsField = Field["ShaderMapAssetAssociations"];
+		int32 NumAssets = ShaderMapAssetAssociationsField.AsArrayView().Num() / 2;
+		bOk = !ShaderMapAssetAssociationsField.HasError() && bOk;
+		OutArchive.ShaderMapAssetAssociations.ReserveAssets(NumAssets);
+
+		for (FCbFieldView AssetFieldIter : ShaderMapAssetAssociationsField)
+		{
+			FCbArrayView AssetField = AssetFieldIter.AsArrayView();
+			if (AssetField.Num() < 3)
 			{
 				bOk = false;
 				continue;
 			}
-			FShaderMapAssetPaths& Paths = OutArchive.ShaderCodeToAssets.FindOrAdd(ShaderMapHash);
-			FCbFieldView AssetNameArrayField = *It++;
-			Paths.Reserve((*It).AsArrayView().Num());
-			bOk = (!AssetNameArrayField.HasError()) && bOk;
-			for (FCbFieldView AssetNameField : AssetNameArrayField)
+			FCbFieldViewIterator ArrayIter = AssetField.CreateViewIterator();
+			FName AssetName;
+			TArray<FSHAHash> ShaderMaps;
+			ShaderCodeArchive::ECookShaderLibrarySource LatestSource
+				= ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook;
+			bOk = LoadFromCompactBinary(*ArrayIter++, AssetName) && bOk;
+			uint8 LatestSourceInt;
+			if (LoadFromCompactBinary(*ArrayIter++, LatestSourceInt)
+				&& LatestSourceInt < (uint8) ShaderCodeArchive::ECookShaderLibrarySource::Count)
 			{
-				FName AssetName;
-				bOk = LoadFromCompactBinary(AssetNameField, AssetName) && bOk;
-				Paths.Add(AssetName);
+				LatestSource = (ShaderCodeArchive::ECookShaderLibrarySource)LatestSourceInt;
+			}
+			else
+			{
+				bOk = false;
+			}
+			bOk = LoadFromCompactBinary(*ArrayIter++, ShaderMaps) && bOk;
+			if (bOk && ShaderMaps.Num() > 0)
+			{
+				FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData* AssetData;
+				AssetData = &OutArchive.ShaderMapAssetAssociations.FindOrAddAsset(AssetName, ShaderMaps[0]);
+				AssetData->LatestSource = LatestSource;
+				for (int32 Index = 1; Index < ShaderMaps.Num(); ++Index)
+				{
+					OutArchive.ShaderMapAssetAssociations.FindOrAddAsset(AssetName, ShaderMaps[Index]);
+				}
 			}
 		}
 	}
@@ -664,16 +764,12 @@ void FSerializedShaderArchive::SaveAssetInfo(FArchive& Ar)
 			Writer->WriteValue(TEXT("AssetInfoVersion"), static_cast<int32>(EAssetInfoVersion::CurrentVersion));
 
 			TArray<const TPair<FSHAHash, FShaderMapAssetPaths>*> SortedData;
-			SortedData.Reserve(ShaderCodeToAssets.Num());
-			for (TPair<FSHAHash, FShaderMapAssetPaths>& Pair : ShaderCodeToAssets)
+			ShaderMapAssetAssociations.SortForSaving();
+			SortedData.Reserve(ShaderMapAssetAssociations.ViewShaderMaps().Num());
+			for (const TPair<FSHAHash, FShaderMapAssetPaths>& Pair : ShaderMapAssetAssociations.ViewShaderMaps())
 			{
 				SortedData.Add(&Pair);
-				Pair.Value.Sort(FNameLexicalLess());
 			}
-			Algo::Sort(SortedData, [](const TPair<FSHAHash, FShaderMapAssetPaths>* const a, const TPair<FSHAHash, FShaderMapAssetPaths>* const b)
-				{
-					return GetTypeHash(a->Key) < GetTypeHash(b->Key);
-				});
 
 			Writer->WriteArrayStart(TEXT("ShaderCodeToAssets"));
 			for (const TPair<FSHAHash, FShaderMapAssetPaths>* Pair : SortedData)
@@ -702,13 +798,13 @@ void FSerializedShaderArchive::SaveAssetInfo(FArchive& Ar)
 	}
 }
 
-bool FSerializedShaderArchive::LoadAssetInfo(const FString& Filename)
+bool FSerializedShaderArchive::LoadAssetInfo(const FString& Filename, ECookShaderLibrarySource CookSource)
 {
 	TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*Filename));
-	return LoadAssetInfo(Reader.Get());
+	return LoadAssetInfo(Reader.Get(), CookSource);
 }
 
-bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar)
+bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySource CookSource)
 {
 	if (!Ar)
 	{
@@ -789,18 +885,72 @@ bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar)
 			);
 			return false;
 		}
-			
-		FShaderMapAssetPaths Paths;
-		TArray<TSharedPtr<FJsonValue>> AssetPathsArray = AssetPathsArrayValue->AsArray();
-		for (int32 IdxAsset = 0, NumAssets = AssetPathsArray.Num(); IdxAsset < NumAssets; ++IdxAsset)
-		{
-			Paths.Add(FName(*AssetPathsArray[IdxAsset]->AsString()));
-		}
 
-		ShaderCodeToAssets.Add(ShaderMapHash, Paths);
+		TArray<TSharedPtr<FJsonValue>> AssetPathsArray = AssetPathsArrayValue->AsArray();
+		for (TSharedPtr<FJsonValue>& AssetPath : AssetPathsArray)
+		{
+			FShaderMapAssetAssociations::FAssociatedAssetData& AssetData
+				= ShaderMapAssetAssociations.FindOrAddAsset(FName(*AssetPath->AsString()), ShaderMapHash);
+			AssetData.MergeSource(CookSource);
+		}
 	}
 
 	return true;
+}
+
+void FSerializedShaderArchive::FShaderMapAssetAssociations::ReserveAssets(int32 NumAssets)
+{
+	ShaderMapToAssets.Reserve(NumAssets);
+	AssetToShaderMaps.Reserve(NumAssets);
+}
+
+FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData&
+FSerializedShaderArchive::FShaderMapAssetAssociations::FindOrAddAsset(FName Asset, const FSHAHash& ShaderMap)
+{
+	FAssociatedAssetData& Result = AssetToShaderMaps.FindOrAdd(Asset);
+	FShaderMapAssetPaths& Assets = ShaderMapToAssets.FindOrAdd(ShaderMap);
+	bool bAlreadyExists = false;
+	Assets.Add(Asset, &bAlreadyExists);
+	if (!bAlreadyExists)
+	{
+		Result.ShaderMaps.AddUnique(ShaderMap);
+	}
+	check(AssetToShaderMaps.IsEmpty() == ShaderMapToAssets.IsEmpty());
+	return Result;
+}
+
+void FSerializedShaderArchive::FShaderMapAssetAssociations::RemoveAsset(FName Asset)
+{
+	FAssociatedAssetData Removed;
+	if (AssetToShaderMaps.RemoveAndCopyValue(Asset, Removed))
+	{
+		for (const FSHAHash& ShaderMap : Removed.ShaderMaps)
+		{
+			FShaderMapAssetPaths* AssetsUsingShader = ShaderMapToAssets.Find(ShaderMap);
+			if (AssetsUsingShader)
+			{
+				AssetsUsingShader->Remove(Asset);
+				if (AssetsUsingShader->IsEmpty())
+				{
+					ShaderMapToAssets.Remove(ShaderMap);
+				}
+			}
+		}
+	}
+	check(AssetToShaderMaps.IsEmpty() == ShaderMapToAssets.IsEmpty());
+}
+
+void FSerializedShaderArchive::FShaderMapAssetAssociations::SortForSaving()
+{
+	ShaderMapToAssets.KeySort(
+		[](const FSHAHash& A, const FSHAHash& B)
+		{
+			return GetTypeHash(A) < GetTypeHash(B);
+		});
+	for (TPair<FSHAHash, FShaderMapAssetPaths>& Pair : ShaderMapToAssets)
+	{
+		Pair.Value.Sort(FNameLexicalLess());
+	}
 }
 
 void FSerializedShaderArchive::CreateAsChunkFrom(const FSerializedShaderArchive& Parent, const TSet<FName>& PackagesInChunk, TArray<int32>& OutShaderCodeEntriesNeeded)
@@ -813,7 +963,7 @@ void FSerializedShaderArchive::CreateAsChunkFrom(const FSerializedShaderArchive&
 	for (int32 IdxSM = 0, NumSMs = Parent.ShaderMapHashes.Num(); IdxSM < NumSMs; ++IdxSM)
 	{
 		const FSHAHash& ShaderMapHash = Parent.ShaderMapHashes[IdxSM];
-		const FShaderMapAssetPaths* Assets = Parent.ShaderCodeToAssets.Find(ShaderMapHash);
+		const FShaderMapAssetPaths* Assets = Parent.ShaderMapAssetAssociations.FindShaderMap(ShaderMapHash);
 		bool bIncludeSM = false;
 		if (UNLIKELY(Assets == nullptr))
 		{
@@ -837,7 +987,7 @@ void FSerializedShaderArchive::CreateAsChunkFrom(const FSerializedShaderArchive&
 		{
 			// add this shader map
 			int32 ShaderMapIndex = INDEX_NONE;
-			if (FindOrAddShaderMap(ShaderMapHash, ShaderMapIndex, Assets))
+			if (FindOrAddShaderMapEditor(ShaderMapHash, ShaderMapIndex, Assets, ECookShaderLibrarySource::CurrentCook))
 			{
 				// if we're in this scope, it means it's a new shadermap for the chunk and we need more information about it from the parent
 				int32 ParentShaderMapIndex = IdxSM;
@@ -863,9 +1013,7 @@ void FSerializedShaderArchive::CreateAsChunkFrom(const FSerializedShaderArchive&
 
 						// copy the entry as is
 						ShaderEntries[ShaderIndex] = Parent.ShaderEntries[ParentShaderIndex];
-#if WITH_EDITOR
 						ShaderTypes[ShaderIndex] = Parent.ShaderTypes[ParentShaderIndex];
-#endif
 					}
 					ShaderIndices[ShaderMapDescriptor.ShaderIndicesOffset + ShaderIdx] = ShaderIndex;
 				}
@@ -898,19 +1046,7 @@ void FSerializedShaderArchive::CollectStatsAndDebugInfo(FDebugStats& OutDebugSta
 	}
 	OutDebugStats.NumShaders = TotalShaders;
 	OutDebugStats.ShadersSize = TotalShaderSize;
-
-	// this is moderately expensive, consider moving to ExtendedStats?
-	{
-		TSet<FName> AllAssets;
-		for (TMap<FSHAHash, FShaderMapAssetPaths>::TConstIterator Iter(ShaderCodeToAssets); Iter; ++Iter)
-		{
-			for (const FName& AssetName : Iter.Value())
-			{
-				AllAssets.Add(AssetName);
-			}
-		}
-		OutDebugStats.NumAssets = AllAssets.Num();
-	}
+	OutDebugStats.NumAssets = ShaderMapAssetAssociations.ViewAssets().Num();
 
 	int64 ActuallySavedShaderSize = 0;
 	for (const FShaderCodeEntry& ShaderEntry : ShaderEntries)
