@@ -81,9 +81,9 @@ float LumenScene::GetCardMaxDistance(const FViewInfo& View)
 	return MaxCardDistanceFromCamera + CVarLumenSceneCardCaptureMargin.GetValueOnRenderThread();
 }
 
-float LumenScene::GetCardTexelDensity()
+float LumenScene::GetCardTexelDensity(float SurfaceCacheResolution)
 {
-	return CVarLumenSceneCardTexelDensityScale.GetValueOnRenderThread() * (GLumenFastCameraMode ? .2f : 1.0f);
+	return CVarLumenSceneCardTexelDensityScale.GetValueOnRenderThread() * SurfaceCacheResolution * (GLumenFastCameraMode ? .2f : 1.0f);
 }
 
 float LumenScene::GetFarFieldCardTexelDensity()
@@ -96,17 +96,21 @@ float LumenScene::GetFarFieldCardMaxDistance()
 	return CVarLumenSceneFarFieldDistance.GetValueOnRenderThread();
 }
 
-int32 LumenScene::GetCardMinResolution(bool bOrthographicCamera)
+int32 LumenScene::GetCardMinResolution(bool bOrthographicCamera, float LumenSceneDetail, float SurfaceCacheResolution)
 {
+	int32 CardMinResolution = 0;
 	if (bOrthographicCamera)
 	{
-		int32 OrthoMinCardResolution = CVarOrthoLumenSceneMinCardResolution.GetValueOnRenderThread();
-		if(OrthoMinCardResolution > 0)
-		{
-			return OrthoMinCardResolution;
-		}
+		CardMinResolution = CVarOrthoLumenSceneMinCardResolution.GetValueOnRenderThread();
 	}
-	return FMath::Clamp(CVarLumenSceneCardMinResolution.GetValueOnRenderThread(), 1, 1024);
+	if (CardMinResolution <= 0)
+	{
+		CardMinResolution = CVarLumenSceneCardMinResolution.GetValueOnRenderThread();
+	}
+
+	CardMinResolution = FMath::Clamp(FMath::RoundToInt((CardMinResolution / LumenSceneDetail) * SurfaceCacheResolution), 1, 1024);
+
+	return CardMinResolution;
 }
 
 FLumenSceneReadback::FLumenSceneReadback()
@@ -360,10 +364,10 @@ void LumenScene::GPUDrivenUpdate(FRDGBuilder& GraphBuilder, const FScene* Scene,
 		PassParameters->MaxSceneAddOps = LumenSceneData.SceneReadback.GetMaxAddOps();
 		PassParameters->MaxSceneRemoveOps = LumenSceneData.SceneReadback.GetMaxRemoveOps();
 		PassParameters->CardMaxDistanceSq = CardMaxDistance * CardMaxDistance;
-		PassParameters->CardTexelDensity = LumenScene::GetCardTexelDensity();
+		PassParameters->CardTexelDensity = LumenScene::GetCardTexelDensity(LumenSceneData.SurfaceCacheResolution);
 		PassParameters->FarFieldCardMaxDistanceSq = LumenScene::GetFarFieldCardMaxDistance() * LumenScene::GetFarFieldCardMaxDistance();
 		PassParameters->FarFieldCardTexelDensity = LumenScene::GetFarFieldCardTexelDensity();
-		PassParameters->MinCardResolution = FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bHasOrthographicView) / LumenSceneDetail), 1, 1024);
+		PassParameters->MinCardResolution = LumenScene::GetCardMinResolution(bHasOrthographicView, LumenSceneDetail, LumenSceneData.SurfaceCacheResolution);
 		for (int32 OriginIndex = 0; OriginIndex < NumViewOrigins; ++OriginIndex)
 		{
 			PassParameters->WorldCameraOrigins[OriginIndex] = FrameTemporaries.ViewOrigins[OriginIndex].WorldCameraOrigin;

@@ -63,10 +63,10 @@ private:
 namespace LumenScene
 {
 	float GetCardMaxDistance(const FViewInfo& View);
-	float GetCardTexelDensity();
+	float GetCardTexelDensity(float SurfaceCacheResolution);
 	float GetFarFieldCardTexelDensity();
 	float GetFarFieldCardMaxDistance();
-	int32 GetCardMinResolution(bool bOrthographicCamera);
+	int32 GetCardMinResolution(bool bOrthographicCamera, float LumenSceneDetail, float SurfaceCacheResolution);
 
 	void GPUDrivenUpdate(FRDGBuilder& GraphBuilder, const FScene* Scene, TArray<FViewInfo>& Views, const FLumenSceneFrameTemporaries& FrameTemporaries);
 };

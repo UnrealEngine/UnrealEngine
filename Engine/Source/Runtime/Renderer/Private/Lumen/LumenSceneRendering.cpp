@@ -291,14 +291,15 @@ bool Lumen::IsSurfaceCacheUpdateFrameFrozen()
 	return GLumenSurfaceCacheFreeze != 0 || GLumenSurfaceCacheFreezeUpdateFrame != 0;
 }
 
-int32 GetCardMaxResolution()
+int32 GetCardMaxResolution(float InSurfaceCacheResolution)
 {
+	int32 CardMaxResolution = GLumenSceneCardMaxResolution;
 	if (GLumenFastCameraMode)
 	{
-		return GLumenSceneCardMaxResolution / 2;
+		CardMaxResolution /= 2;
 	}
-
-	return GLumenSceneCardMaxResolution;
+	CardMaxResolution = FMath::Max(1, FMath::RoundToInt(CardMaxResolution * InSurfaceCacheResolution));
+	return CardMaxResolution;
 }
 
 int32 GetMaxLumenSceneCardCapturesPerFrame()
@@ -429,6 +430,7 @@ public:
 		TSparseArray<FLumenPrimitiveGroupCullingInfo>& InPrimitiveCullingInfos,
 		const TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>>& InViewOrigins,
 		bool bInOrthographicCamera,
+		float InSurfaceCacheResolution,
 		float InLumenSceneDetail,
 		float InMaxDistanceFromCamera,
 		int32 InFirstCullingInfoIndex,
@@ -441,8 +443,8 @@ public:
 		, NumCullingInfosPerPacket(InNumCullingInfosPerPacket)
 		, LumenSceneDetail(InLumenSceneDetail)
 		, MaxDistanceFromCameraSq(InMaxDistanceFromCamera * InMaxDistanceFromCamera)
-		, TexelDensityScale(LumenScene::GetCardTexelDensity())
-		, MinCardResolution(FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bInOrthographicCamera) / LumenSceneDetail), 1, 1024))
+		, TexelDensityScale(LumenScene::GetCardTexelDensity(InSurfaceCacheResolution))
+		, MinCardResolution(LumenScene::GetCardMinResolution(bInOrthographicCamera, InLumenSceneDetail, InSurfaceCacheResolution))
 		, MaxMeshCardsRemoves(LumenScene::GetMaxMeshCardsRemovesPerFrame())
 		, FarFieldCardMaxDistanceSq(LumenScene::GetFarFieldCardMaxDistance() * LumenScene::GetFarFieldCardMaxDistance())
 		, FarFieldCardTexelDensity(LumenScene::GetFarFieldCardTexelDensity())
@@ -549,6 +551,7 @@ public:
 		TConstArrayView<int32> InRebasedRangeOffsets,
 		const TArray<FVector, TInlineAllocator<2>>& InViewOrigins,
 		bool bInOrthographicCamera,
+		float InSurfaceCacheResolution,
 		float InLumenSceneDetail,
 		float InMaxDistanceFromCamera,
 		int32 InFirstCullingInfoIndex,
@@ -563,8 +566,8 @@ public:
 		, NumCullingInfosPerPacket(InNumCullingInfosPerPacket)
 		, LumenSceneDetail(InLumenSceneDetail)
 		, MaxDistanceFromCameraSq(InMaxDistanceFromCamera * InMaxDistanceFromCamera)
-		, TexelDensityScale(LumenScene::GetCardTexelDensity())
-		, MinCardResolution(FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bInOrthographicCamera) / LumenSceneDetail), 1, 1024))
+		, TexelDensityScale(LumenScene::GetCardTexelDensity(InSurfaceCacheResolution))
+		, MinCardResolution(LumenScene::GetCardMinResolution(bInOrthographicCamera, InLumenSceneDetail, InSurfaceCacheResolution))
 		, MaxMeshCardsRemoves(LumenScene::GetMaxMeshCardsRemovesPerFrame())
 		, FarFieldCardMaxDistanceSq(LumenScene::GetFarFieldCardMaxDistance()* LumenScene::GetFarFieldCardMaxDistance())
 		, FarFieldCardTexelDensity(LumenScene::GetFarFieldCardTexelDensity())
@@ -689,13 +692,14 @@ public:
 		, LumenCards(InLumenCards)
 		, ViewOrigins(InViewOrigins)
 		, bOrthographicCamera(bInOrthographicCamera)
+		, SurfaceCacheResolution(InSurfaceCacheResolution)
 		, LumenSceneDetail(InLumenSceneDetail)
 		, FirstMeshCardsIndex(InFirstMeshCardsIndex)
 		, NumMeshCardsPerPacket(InNumMeshCardsPerPacket)
 		, MaxDistanceFromCamera(InMaxDistanceFromCamera)
-		, TexelDensityScale(LumenScene::GetCardTexelDensity() * InSurfaceCacheResolution)
+		, TexelDensityScale(LumenScene::GetCardTexelDensity(InSurfaceCacheResolution))
 		, MaxTexelDensity(GLumenSceneCardMaxTexelDensity)
-		, MinCardResolution(FMath::Clamp(FMath::RoundToInt(LumenScene::GetCardMinResolution(bInOrthographicCamera) / LumenSceneDetail), 1, 1024))
+		, MinCardResolution(LumenScene::GetCardMinResolution(bInOrthographicCamera, InLumenSceneDetail, InSurfaceCacheResolution))
 		, FarFieldCardMaxDistance(LumenScene::GetFarFieldCardMaxDistance())
 		, FarFieldCardTexelDensity(LumenScene::GetFarFieldCardTexelDensity())
 	{
@@ -711,7 +715,7 @@ public:
 		QUICK_SCOPE_CYCLE_COUNTER(LumenSurfaceCacheUpdateMeshCardsTask)
 
 		const int32 LastLumenMeshCardsIndex = FMath::Min(FirstMeshCardsIndex + NumMeshCardsPerPacket, LumenMeshCards.Num());
-		const int32 CardMaxResolution = GetCardMaxResolution();
+		const int32 CardMaxResolution = GetCardMaxResolution(SurfaceCacheResolution);
 
 		for (int32 MeshCardsIndex = FirstMeshCardsIndex; MeshCardsIndex < LastLumenMeshCardsIndex; ++MeshCardsIndex)
 		{
@@ -794,6 +798,7 @@ public:
 	const TSparseSpanArray<FLumenCard>& LumenCards;
 	TArray<FVector, TInlineAllocator<2>> ViewOrigins;
 	bool bOrthographicCamera;
+	float SurfaceCacheResolution;
 	float LumenSceneDetail;
 	int32 FirstMeshCardsIndex;
 	int32 NumMeshCardsPerPacket;
@@ -1317,6 +1322,7 @@ void UpdateSurfaceCachePrimitives(
 				LumenSceneData.PrimitiveCullingInfos,
 				LumenSceneCameraOrigins,
 				bOrthographicCamera,
+				LumenSceneData.SurfaceCacheResolution,
 				LumenSceneDetail,
 				MaxCardUpdateDistanceFromCamera,
 				TaskIndex * NumPrimitivesPerTask,
@@ -1374,6 +1380,7 @@ void UpdateSurfaceCachePrimitives(
 				RebasedRangeOffsets,
 				LumenSceneCameraOrigins,
 				bOrthographicCamera,
+				LumenSceneData.SurfaceCacheResolution,
 				LumenSceneDetail,
 				MaxCardUpdateDistanceFromCamera,
 				TaskIndex * NumInstancesPerTask,
@@ -2371,7 +2378,7 @@ FIntPoint FLumenSceneData::GetCardCaptureAtlasSizeInPages() const
 	CaptureAtlasSizeInPages.X = FMath::DivideAndRoundUp<uint32>(PhysicalAtlasSize.X * MultPerComponent + 0.5f, Lumen::PhysicalPageSize);
 	CaptureAtlasSizeInPages.Y = FMath::DivideAndRoundUp<uint32>(PhysicalAtlasSize.Y * MultPerComponent + 0.5f, Lumen::PhysicalPageSize);
 
-	const int32 CardMaxResolution = GetCardMaxResolution();
+	const int32 CardMaxResolution = GetCardMaxResolution(SurfaceCacheResolution);
 	const int32 CardMaxSizeInPages = FMath::DivideAndRoundUp<int32>(CardMaxResolution, Lumen::PhysicalPageSize);
 
 	check(PhysicalAtlasSize.X % Lumen::PhysicalPageSize == 0 && PhysicalAtlasSize.Y % Lumen::PhysicalPageSize == 0);
