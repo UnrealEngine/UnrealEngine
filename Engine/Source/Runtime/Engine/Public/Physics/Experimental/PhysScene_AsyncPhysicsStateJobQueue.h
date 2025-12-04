@@ -11,7 +11,7 @@
 
 struct FPhysScene_AsyncPhysicsStateJobQueue
 {
-	FPhysScene_AsyncPhysicsStateJobQueue(FPhysScene* InPhysicScene);
+	FPhysScene_AsyncPhysicsStateJobQueue(FPhysScene* InPhysScene);
 	~FPhysScene_AsyncPhysicsStateJobQueue();
 
 	enum class EJobType
@@ -50,12 +50,27 @@ struct FPhysScene_AsyncPhysicsStateJobQueue
 		EJobType Type;
 	};
 
+	struct FScopedDeferAsyncPhysicsStateJobs
+	{
+		explicit FScopedDeferAsyncPhysicsStateJobs(FPhysScene* InPhysScene);
+		~FScopedDeferAsyncPhysicsStateJobs();
+		
+		FScopedDeferAsyncPhysicsStateJobs(const FScopedDeferAsyncPhysicsStateJobs&) = delete;
+		FScopedDeferAsyncPhysicsStateJobs& operator=(const FScopedDeferAsyncPhysicsStateJobs&) = delete;
+
+	private:
+		FPhysScene* PhysScene = nullptr;
+	};
+
 	void Tick(bool bWaitForCompletion = false);
 	void AddJob(const FJob& Job);
 	void RemoveJob(const FJob& Job);
 	bool IsCompleted() const;
 
 private:
+
+	void BeginDeferringNewJobs();
+	void EndDeferringNewJobs();
 
 	void LaunchAsyncJobTask();
 	void ExecuteJobsAsync(double TimeBudgetSeconds);
@@ -75,6 +90,13 @@ private:
 	TOptional<FJob> ExecutingJob;
 	TArray<FJob> CompletedJobs;
 
+	// When greater than zero, new jobs are added to DeferredJobs until counter goes back to 0 
+	// This allows to temporarily pause adding to JobsToExecute.
+	int32 DeferNewJobsScopeCount = 0;
+	TArray<FJob> DeferredJobs;
+
 	std::atomic<bool> bIsBlocking = false; // Notifies to the async task that we are block waiting for the task to complete
 	std::atomic<int32> GameThreadEpoch = 0; // Epoch updated by the GameThread at every frame and used by the async task to reset UsedAsyncTaskTimeBudgetSec
+
+	friend struct FScopedDeferAsyncPhysicsStateJobs;
 };

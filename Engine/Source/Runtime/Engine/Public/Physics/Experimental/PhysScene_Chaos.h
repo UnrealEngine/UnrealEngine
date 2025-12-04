@@ -277,6 +277,7 @@ public:
 
 	ENGINE_API static bool SupportsAsyncPhysicsStateCreation();
 	ENGINE_API static bool SupportsAsyncPhysicsStateDestruction();
+	ENGINE_API FPhysScene_AsyncPhysicsStateJobQueue& GetOrCreateAsyncPhysicsStateJobQueue();
 	ENGINE_API bool PushAsyncCreatePhysicsStateJob(IAsyncPhysicsStateProcessor* Processor);
 	ENGINE_API bool PushAsyncDestroyPhysicsStateJob(IAsyncPhysicsStateProcessor* Processor);
 	ENGINE_API void RemoveAsyncPhysicsStateJobs(IAsyncPhysicsStateProcessor* Processor);

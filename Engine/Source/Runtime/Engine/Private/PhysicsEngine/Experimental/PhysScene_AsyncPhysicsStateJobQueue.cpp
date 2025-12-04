@@ -25,8 +25,27 @@ namespace Chaos
 	);
 }
 
-FPhysScene_AsyncPhysicsStateJobQueue::FPhysScene_AsyncPhysicsStateJobQueue(FPhysScene* InPhysicScene)
-	: PhysScene(InPhysicScene)
+FPhysScene_AsyncPhysicsStateJobQueue::FScopedDeferAsyncPhysicsStateJobs::FScopedDeferAsyncPhysicsStateJobs(FPhysScene* InPhysScene)
+: PhysScene(InPhysScene)
+{
+	if (PhysScene)
+	{
+		check(IsInGameThread());
+		PhysScene->GetOrCreateAsyncPhysicsStateJobQueue().BeginDeferringNewJobs();
+	}
+}
+
+FPhysScene_AsyncPhysicsStateJobQueue::FScopedDeferAsyncPhysicsStateJobs::~FScopedDeferAsyncPhysicsStateJobs()
+{
+	if (PhysScene)
+	{
+		check(IsInGameThread());
+		PhysScene->GetOrCreateAsyncPhysicsStateJobQueue().EndDeferringNewJobs();
+	}
+}
+
+FPhysScene_AsyncPhysicsStateJobQueue::FPhysScene_AsyncPhysicsStateJobQueue(FPhysScene* InPhysScene)
+	: PhysScene(InPhysScene)
 {
 	PhysScene->GetOwningWorld()->OnAllLevelsChanged().AddRaw(this, &FPhysScene_AsyncPhysicsStateJobQueue::OnUpdateLevelStreamingDone);
 }
@@ -35,6 +54,7 @@ FPhysScene_AsyncPhysicsStateJobQueue::~FPhysScene_AsyncPhysicsStateJobQueue()
 {
 	PhysScene->GetOwningWorld()->OnAllLevelsChanged().RemoveAll(this);
 
+	check(DeferNewJobsScopeCount == 0);
 	if (!IsCompleted())
 	{
 		Tick(true);
@@ -48,8 +68,16 @@ void FPhysScene_AsyncPhysicsStateJobQueue::AddJob(const FJob& Job)
 	check(IsInGameThread());
 
 	Job.OnPreExecute_GameThread();
-	FWriteScopeLock Lock(JobsLock);
-	JobsToExecute.Add(Job);
+
+	if (DeferNewJobsScopeCount > 0)
+	{
+		DeferredJobs.Add(Job);
+	}
+	else
+	{
+		FWriteScopeLock Lock(JobsLock);
+		JobsToExecute.Add(Job);
+	}
 }
 
 void FPhysScene_AsyncPhysicsStateJobQueue::RemoveJob(const FJob& Job)
@@ -76,6 +104,10 @@ void FPhysScene_AsyncPhysicsStateJobQueue::RemoveJob(const FJob& Job)
 		}
 		// Else it's safe to remove it from JobsToExecute
 		else if (JobsToExecute.Remove(Job))
+		{
+			bFoundJob = true;
+		}
+		else if (DeferredJobs.Remove(Job))
 		{
 			bFoundJob = true;
 		}
@@ -106,10 +138,32 @@ void FPhysScene_AsyncPhysicsStateJobQueue::RemoveJob(const FJob& Job)
 	}
 }
 
+void FPhysScene_AsyncPhysicsStateJobQueue::BeginDeferringNewJobs()
+{
+	check(IsInGameThread());
+	++DeferNewJobsScopeCount;
+}
+
+void FPhysScene_AsyncPhysicsStateJobQueue::EndDeferringNewJobs()
+{
+	check(IsInGameThread());
+	check(DeferNewJobsScopeCount > 0);
+	--DeferNewJobsScopeCount;
+
+	if (DeferNewJobsScopeCount == 0 && DeferredJobs.Num() > 0)
+	{
+		FWriteScopeLock Lock(JobsLock);
+		JobsToExecute.Append(MoveTemp(DeferredJobs));
+	}
+}
+
 bool FPhysScene_AsyncPhysicsStateJobQueue::IsCompleted() const
 {
 	FReadScopeLock Lock(JobsLock);
-	return AsyncJobTask.IsCompleted() && JobsToExecute.IsEmpty() && !ExecutingJob.IsSet() && CompletedJobs.IsEmpty();
+	const bool bNoAsyncJob = AsyncJobTask.IsCompleted() && JobsToExecute.IsEmpty() && !ExecutingJob.IsSet() && CompletedJobs.IsEmpty();
+	const bool bNoDeferredJob = (DeferNewJobsScopeCount == 0) && DeferredJobs.IsEmpty();
+
+	return bNoAsyncJob && bNoDeferredJob;
 }
 
 void FPhysScene_AsyncPhysicsStateJobQueue::OnUpdateLevelStreamingDone()

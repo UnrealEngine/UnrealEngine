@@ -1854,6 +1854,17 @@ bool FPhysScene_Chaos::SupportsAsyncPhysicsStateDestruction()
 	return SupportsAsyncPhysicsStateCreation();
 }
 
+FPhysScene_AsyncPhysicsStateJobQueue& FPhysScene_Chaos::GetOrCreateAsyncPhysicsStateJobQueue()
+{
+	check(IsInGameThread());
+
+	if (!AsyncPhysicsStateJobQueue.IsValid())
+	{
+		AsyncPhysicsStateJobQueue = MakeUnique<FPhysScene_AsyncPhysicsStateJobQueue>(this);
+	}
+	return *AsyncPhysicsStateJobQueue.Get();
+}
+
 bool FPhysScene_Chaos::PushAsyncCreatePhysicsStateJob(IAsyncPhysicsStateProcessor* Processor)
 {
 	if (SupportsAsyncPhysicsStateCreation())
@@ -1862,11 +1873,7 @@ bool FPhysScene_Chaos::PushAsyncCreatePhysicsStateJob(IAsyncPhysicsStateProcesso
 		check(!Processor->IsAsyncPhysicsStateCreated());
 		check(Processor->AllowsAsyncPhysicsStateCreation());
 
-		if (!AsyncPhysicsStateJobQueue.IsValid())
-		{
-			AsyncPhysicsStateJobQueue = MakeUnique<FPhysScene_AsyncPhysicsStateJobQueue>(this);
-		}
-		AsyncPhysicsStateJobQueue->AddJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
+		GetOrCreateAsyncPhysicsStateJobQueue().AddJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
 		return true;
 	}
 
@@ -1881,13 +1888,10 @@ bool FPhysScene_Chaos::PushAsyncDestroyPhysicsStateJob(IAsyncPhysicsStateProcess
 		check(Processor->IsAsyncPhysicsStateCreated());
 		check(Processor->AllowsAsyncPhysicsStateDestruction());
 
-		if (!AsyncPhysicsStateJobQueue.IsValid())
-		{
-			AsyncPhysicsStateJobQueue = MakeUnique<FPhysScene_AsyncPhysicsStateJobQueue>(this);
-		}
-		AsyncPhysicsStateJobQueue->AddJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::DestroyPhysicsState });
+		GetOrCreateAsyncPhysicsStateJobQueue().AddJob({ Processor, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::DestroyPhysicsState });
+		return true;
 	}
-	return true;
+	return false;
 }
 
 void FPhysScene_Chaos::RemoveAsyncPhysicsStateJobs(IAsyncPhysicsStateProcessor* Processor)
