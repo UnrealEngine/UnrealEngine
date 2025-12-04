@@ -15,20 +15,21 @@ struct FRetargetStretchChainSettings;
 
 struct FChainStretcher
 {
-	bool Initialize(
+	FChainStretcher(
 		const FRetargetStretchChainSettings* InSettings,
 		const FResolvedBoneChain& InSourceBoneChain,
-		const FResolvedBoneChain& InTargetBoneChain,
-		const FRetargetSkeleton& InSourceSkeleton,
-		const FRetargetSkeleton& InTargetSkeleton);
+		const FResolvedBoneChain& InTargetBoneChain);
+	
+	void Initialize(const FRetargetSkeleton& InTargetSkeleton);
 
 	void StretchChain(
 		const TArray<FTransform> &InSourceGlobalPose,
 		const FRetargetSkeleton& InTargetSkeleton,
-		TArray<FTransform> &OutTargetGlobalPose) const;
+		TArray<FTransform> &OutTargetGlobalPose);
 	
 private:
-	
+
+	bool bIsInitialized = false;
 	TArray<int32> AllChildrenOfChain;
 	const FRetargetStretchChainSettings* Settings;
 	const FResolvedBoneChain* SourceBoneChain;
@@ -48,7 +49,7 @@ struct FRetargetStretchChainSettings
 	FName TargetChainName;
 
 	/** Enable/disable stretching. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stretch Chain", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Stretch Chain")
 	bool bEnabled = false;
 
 	/** Range 0 to 1. Default 0. Matches the total length of this chain with the mapped source chain.
