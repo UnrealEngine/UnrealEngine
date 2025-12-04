@@ -77,6 +77,10 @@ public:
 		return nullptr;
 	}
 
+	virtual void SubmitChanges()
+	{
+	}
+
 #if WITH_EDITOR
 	void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 	{

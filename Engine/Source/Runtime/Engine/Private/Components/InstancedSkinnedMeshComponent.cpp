@@ -257,6 +257,15 @@ int32 UInstancedSkinnedMeshComponent::GetInstanceCount() const
 	return bIsInstanceDataGPUOnly ? NumInstancesGPUOnly : InstanceData.Num();
 }
 
+FPrimitiveInstanceId UInstancedSkinnedMeshComponent::GetInstanceId(int32 InstanceIndex) const
+{
+	if (!bIsInstanceDataGPUOnly && InstanceIndex >= 0 && InstanceIndex < InstanceDataManager.GetMaxInstanceIndex())
+	{
+		return InstanceDataManager.IndexToId(InstanceIndex);
+	}
+	return FPrimitiveInstanceId();
+}
+
 UTransformProviderData* UInstancedSkinnedMeshComponent::GetTransformProvider() const
 {
 	return TransformProvider.Get();
@@ -381,6 +390,11 @@ void UInstancedSkinnedMeshComponent::SendRenderInstanceData_Concurrent()
 	if (bIsInstanceDataGPUOnly)
 	{
 		return;
+	}
+
+	if (TransformProvider)
+	{
+		TransformProvider->SubmitChanges();
 	}
 
 	// If the primitive isn't hidden update its instances.

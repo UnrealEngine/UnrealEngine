@@ -94,6 +94,7 @@ public:
 		if (IsActiveIndex(Index))
 		{
 			SetDirty(Index);
+			Datas[Index] = {};
 			ActiveBits[Index] = false;
 			NumActiveTracks--;
 			return true;
@@ -126,15 +127,35 @@ public:
 		return Patch;
 	}
 
-	void Patch(FPatch&& Patch)
+	struct FDefaultAssign
 	{
-		Datas.SetNumUninitialized(Patch.NumTracks);
+		void operator()(DataType& Out, const DataType& In) const
+		{
+			Out = In;
+		}
+	};
+
+	struct FDefaultDeactivate
+	{
+		void operator()(DataType&) const
+		{
+		}
+	};
+
+	template <typename AssignFunctionType = FDefaultAssign, typename DeactivateFunctionType = FDefaultDeactivate>
+	void Patch(
+		FPatch&& Patch,
+		AssignFunctionType AssignFunction = FDefaultAssign{},
+		DeactivateFunctionType DeactivateFunction = FDefaultDeactivate{})
+	{
+		Datas.SetNum(Patch.NumTracks);
 		ActiveBits.SetNum(Patch.NumTracks, false);
 		DirtyBits.SetNum(Patch.NumTracks, false);
 		NumActiveTracks = Patch.NumActiveTracks;
 
 		for (typename FPatch::FDeactivateOp Op : Patch.DeactivateOps)
 		{
+			DeactivateFunction(Datas[Op.Index]);
 			ActiveBits[Op.Index] = false;
 			SetDirty(Op.Index);
 		}
@@ -142,7 +163,7 @@ public:
 		for (const typename FPatch::FActivateOp& Op : Patch.ActivateOps)
 		{
 			ActiveBits[Op.Index] = true;
-			Datas[Op.Index] = Op.Data;
+			AssignFunction(Datas[Op.Index], Op.Data);
 			SetDirty(Op.Index);
 		}
 	}
@@ -295,6 +316,15 @@ public:
 			NumDirtyTracks = 0;
 			DirtyBits.Init(false, DirtyBits.Num());
 		}
+	}
+
+	void Empty()
+	{
+		Datas.Empty();
+		ActiveBits.Empty();
+		DirtyBits.Empty();
+		NumDirtyTracks = 0;
+		NumActiveTracks = 0;
 	}
 
 protected:

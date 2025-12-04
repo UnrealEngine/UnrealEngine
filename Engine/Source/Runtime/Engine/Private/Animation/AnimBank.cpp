@@ -757,7 +757,7 @@ bool UAnimBank::IsReadyForFinishDestroy()
 
 bool UAnimBank::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const
 {
-	return DoesTargetPlatformSupportNanite(TargetPlatform);
+	return true;
 }
 
 void UAnimBank::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
@@ -1007,11 +1007,6 @@ void UAnimBank::Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority 
 
 FIoHash UAnimBank::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform)
 {
-	if (!DoesTargetPlatformSupportNanite(TargetPlatform))
-	{
-		return FIoHash::Zero;
-	}
-
 	FMemoryHasherBlake3 Writer;
 	FGuid AnimBankVersionGuid(0x51842261, 0xDBAF4D8C, 0xB14ABA3D, 0xC9A914B5);
 	Writer << AnimBankVersionGuid;
@@ -1250,7 +1245,7 @@ void FAnimBankTrackPackedData::Wrap(float SequenceLength, bool bLooping)
 
 void FAnimBankTrackPackedData::Serialize(FArchive& Ar)
 {
-	constexpr auto MakeBitMask = [] (uint32 Index) -> uint32 { return ~((1 << Index) - 1); };
+	constexpr auto MakeBitMask = [] (uint32 Bits) -> uint32 { return (Bits >= 32) ? 0xffffffffu : ((1u << Bits) - 1u); };
 
 	constexpr uint32 ItemIndexBits = 20;
 	constexpr uint32 ItemIndexMask = MakeBitMask(ItemIndexBits);
@@ -1563,9 +1558,9 @@ float UAnimBankData::GetSequencePlayLength(int32 ItemIndex) const
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-UAnimBankDataInstance* UAnimBankDataInstance::Create(UAnimBankData* AnimBank, UInstancedSkinnedMeshComponent* Owner)
+UAnimBankDataInstance* UAnimBankDataInstance::CreateAnimBankDataInstance(UAnimBankData* AnimBank, UInstancedSkinnedMeshComponent* Owner)
 {
-	if (IsValid(Owner))
+	if (IsValid(AnimBank) && IsValid(Owner))
 	{
 		UAnimBankDataInstance* AnimBankInstance = NewObject<UAnimBankDataInstance>(Owner);
 		AnimBankInstance->AnimBankItems = AnimBank->AnimBankItems;
@@ -1630,6 +1625,9 @@ void UAnimBankDataInstance::BeginDestroy()
 void UAnimBankDataInstance::SubmitChanges()
 {
 	check(RenderData);
+
+	// SubmitChanges is called during the ISKM instance data update. Guard against multiple concurrent updates.
+	UE::TScopeLock Lock(SubmitChangesMutex);
 
 	if (Tracks.GetNumDirtyTracks() > 0)
 	{

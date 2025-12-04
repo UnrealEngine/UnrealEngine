@@ -842,7 +842,7 @@ public:
 public:
 	// Copies items from this anim bank to create a new anim bank instance.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
-	static ENGINE_API UAnimBankDataInstance* Create(UAnimBankData* AnimBank, UInstancedSkinnedMeshComponent* Owner);
+	static ENGINE_API UAnimBankDataInstance* CreateAnimBankDataInstance(UAnimBankData* AnimBank, UInstancedSkinnedMeshComponent* Owner);
 
 	// Allocates a new track with auto play data, or -1 if the track allocation failed.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
@@ -866,7 +866,7 @@ public:
 
 	// Submits all pending changes to rendering.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimBank")
-	ENGINE_API void SubmitChanges();
+	ENGINE_API virtual void SubmitChanges() override;
 
 private:
 	void InitRenderData();
@@ -886,6 +886,7 @@ private:
 	FAnimBankTrackPool Tracks;
 	TArray<FSequence> Sequences;
 	TUniquePtr<FAnimBankRenderData> RenderData{ new FAnimBankRenderData };
+	UE::FMutex SubmitChangesMutex;
 
 	friend class UAnimBankData;
 };
