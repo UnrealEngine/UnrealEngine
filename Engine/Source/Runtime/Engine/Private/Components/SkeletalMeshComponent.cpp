@@ -2923,6 +2923,16 @@ void USkeletalMeshComponent::DispatchParallelEvaluationTasks(FActorComponentTick
 
 void USkeletalMeshComponent::DoParallelEvaluationTasks_OnGameThread()
 {
+#if WITH_EDITOR
+	// If we are re-instancing, we will not have run an update before since 
+	// bNeedsUpdate == false and UAnimInstance::UpdateAnimation gets skipped
+	if (GIsReinstancing)
+	{
+		return;
+	}
+#endif
+
+
 	SwapEvaluationContextBuffers();
 
 	ParallelAnimationEvaluation();
