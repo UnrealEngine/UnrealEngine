@@ -209,4 +209,5 @@ COREUOBJECT_API bool IsGarbageCollectingAndLockingUObjectHashTables();
 namespace UE::GC::Private
 {
 	COREUOBJECT_API void SetSkipDestroy(bool bSkip);
+	COREUOBJECT_API void RemoveFromRootForUnload(TSet<const UObject*> ObjectsToRemove);
 }

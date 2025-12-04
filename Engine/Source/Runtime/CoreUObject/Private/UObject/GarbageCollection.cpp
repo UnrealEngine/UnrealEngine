@@ -649,6 +649,31 @@ namespace UE::GC::Private
 	{
 		GSkipDestroyGarbage.store(bSkip, std::memory_order_relaxed);
 	}
+
+	// When using constinit UObjects with merged modules, it becomes tricky to unload Native objects.
+	// We need to know during GC that objects are Native in order to not destroy them because they have a static lifetime.
+	// Native is part of EInternalObjectFlags_GarbageCollectionKeepFlags so we need a way to let GC know these objects are no longer relevant while keeping the flag.
+	void RemoveFromRootForUnload(TSet<const UObject*> ObjectsToRemove)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(RemoveFromRootForUnload);
+
+		GRootsMutex.Lock();
+
+		for (const UObject* Object : ObjectsToRemove)
+		{
+			const int32 Index = GUObjectArray.ObjectToIndex(Object);
+			if (GUObjectArray.IndexToObject(Index)->GetRefCount() > 0)
+			{
+				UE_LOG(LogGarbage, Warning, TEXT("Cannot remove refcounted object %s from roots!"), *Object->GetName());
+			}
+			else
+			{
+				GRoots.Remove(Index);
+			}
+		}
+
+		GRootsMutex.Unlock();
+	}
 	
 	void ProcessDirtyRootNoLock(int32 Index)
 	{
@@ -881,11 +906,21 @@ public:
 				UObject* Object = (UObject*)ObjectItem->GetObject();
 				check(Object->HasAllFlags(RF_FinishDestroyed | RF_BeginDestroyed));
 
-				GUObjectArray.FreeUObjectIndex(Object);
+#if UE_WITH_CONSTINIT_UOBJECT
+				if (ObjectItem->HasAllFlags(EInternalObjectFlags::Native))
+				{
+					// Skip the destructor/delete of compiled-in constinit objects
+					UnreachableObject.Object = nullptr;
+				}
+				else
+#endif // UE_WITH_CONSTINIT_UOBJECT
+				{ 
+					// Replace the entry in GUnreachableObjects with the actual UObject so that we can iterate over the same array when 
+					// we call UObject destructors and free their memory in the loop below
+					UnreachableObject.Object = Object;
+				}
 
-				// Replace the entry in GUnreachableObjects with the actual UObject so that we can iterate over the same array when 
-				// we call UObject destructors and free their memory in the loop below
-				UnreachableObject.Object = Object;
+				GUObjectArray.FreeUObjectIndex(Object);
 
 				++ProcessedObjectsCount;
 				++ObjCurrentFreeIndexObjectIndex;
@@ -911,9 +946,14 @@ public:
 				UE::GC::FUnreachableObject& UnreachableObject = GUnreachableObjects[ObjCurrentPurgeObjectIndex];
 				UObject* Object = UnreachableObject.Object;
 
-				Object->~UObject();
-				GUObjectAllocator.FreeUObject(Object);
-				UnreachableObject.Object = nullptr;
+#if UE_WITH_CONSTINIT_UOBJECT
+				if (Object)
+#endif // UE_WITH_CONSTINIT_UOBJECT
+				{
+					Object->~UObject();
+					GUObjectAllocator.FreeUObject(Object);
+					UnreachableObject.Object = nullptr;
+				}
 
 				++ProcessedObjectsCount;
 				++ObjectsDestroyedSinceLastMarkPhase;

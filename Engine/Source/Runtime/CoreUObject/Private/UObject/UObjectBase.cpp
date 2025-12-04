@@ -1138,18 +1138,24 @@ static TArray<UPackage*> GetScriptPackagesFromModuleNames(TConstArrayView<FName>
 {
 	TArray<UPackage*> Packages;
 
-	Packages.Reserve(2 * InModuleNames.Num());
+	Packages.Reserve(3 * InModuleNames.Num());
 
 	for (const FName ModuleName : InModuleNames)
 	{
-		// Identify regular script packages. The expected package name is '/Script/ModuleName'.
+		// Identify module script packages. The expected package name is '/Script/ModuleName'.
 		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/Script/"), ModuleName).ToString()))
 		{
 			Packages.Add(Package);
 		}
 
-		// Identify Verse packages. The expected package name is '/PluginName/_Verse/VNI/ModuleName'.
+		// Identify plugin script packages. The expected package name is '/Script/PluginName'.
 		FName PluginName = IPluginManager::Get().PackageNameFromModuleName(ModuleName);
+		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/Script/"), PluginName).ToString()))
+		{
+			Packages.AddUnique(Package);
+		}
+
+		// Identify Verse packages. The expected package name is '/PluginName/_Verse/VNI/ModuleName'.
 		if (UPackage* Package = FindObjectFast<UPackage>(/* Outer */ nullptr, WriteToString<256>(TEXT("/"), PluginName, TEXT("/_Verse/VNI/"), ModuleName).ToString()))
 		{
 			Packages.Add(Package);
@@ -1165,38 +1171,37 @@ static void RemoveObjectsInModules(TConstArrayView<UPackage*> Packages)
 	LLM_SCOPE_BYTAG(UObject_UObjectBase);
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("RemoveObjectsInModules"), STAT_RemoveObjectsInModules, STATGROUP_ObjectVerbose);
 
-	FPermanentObjectPoolExtents PermanentPool;
+	TSet<const UObject*> ObjectsToRemove;
+	const FPermanentObjectPoolExtents PermanentPool;
 
 	for (UPackage* Package : Packages)
 	{
 		UE_LOG(LogUObjectBase, Log, TEXT("RemoveObjectsInModules: removing package %s"), *Package->GetName());
 
-		ForEachObjectWithPackage(Package, [&PermanentPool](UObject* InObject) mutable -> bool
+		ForEachObjectWithPackage(Package, [&PermanentPool, &ObjectsToRemove](UObject* InObject) mutable -> bool
 		{
 			if (!PermanentPool.Contains(InObject) && !GUObjectArray.IsDisregardForGC(InObject))
 			{
 				if (InObject->IsA<UClass>())
 				{
-					ForEachObjectOfClass(Cast<UClass>(InObject), [InObject](UObject* InClassObject) -> bool
+					ForEachObjectOfClass(Cast<UClass>(InObject), [InObject, &ObjectsToRemove](UObject* InClassObject) -> bool
 					{
-						InClassObject->ClearInternalFlags(EInternalObjectFlags::RootSet | EInternalObjectFlags::Native);
-						InClassObject->ClearFlags(RF_Standalone);
-						InClassObject->MarkAsGarbage();
-
+						ObjectsToRemove.Add(InClassObject);
 						return true;
 					}, true);
 				}
 
-				InObject->ClearInternalFlags(EInternalObjectFlags::RootSet | EInternalObjectFlags::Native);
-				InObject->ClearFlags(RF_Standalone);
-				InObject->MarkAsGarbage();
+				ObjectsToRemove.Add(InObject);
 			}
 
 			return true;
 		}, true);
 
 		UScriptStruct::RemoveAllDeferredCppStructOps(*Package->GetName());
+		ObjectsToRemove.Add(Package);
 	}
+
+	UE::GC::Private::RemoveFromRootForUnload(ObjectsToRemove);
 }
 
 static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
