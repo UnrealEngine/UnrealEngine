@@ -1643,6 +1643,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// If enabled sparse set will have additional runtime checks against usage that conflicts with compact sets. This can be used to catch 
 		/// </summary>
+		[RequiresUniqueBuildEnvironment]
 		[CommandLine("-UseSparseSetStrictMode")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bUseSparseSetStrictMode { get; set; } = false;
