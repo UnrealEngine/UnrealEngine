@@ -6,8 +6,10 @@
 #include "AssetRegistry/AssetDataTagMap.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Blueprint.h"
+#include "Internationalization/Regex.h"
 #include "Misc/PackageName.h"
 #include "NamingTokens.h"
+#include "Utils/NamingTokenUtils.h"
 
 void UE::NamingTokens::Utils::Private::ForEachNamingTokensBlueprint(
 	const TFunction<void(const FAssetData& AssetData, const FTopLevelAssetPath& ClassObjectPath)>& Function)
@@ -41,4 +43,47 @@ void UE::NamingTokens::Utils::Private::ForEachNamingTokensBlueprint(
 			}
 		}
 	}
+}
+
+FString UE::NamingTokens::Utils::Private::NormalizeTokenString(const FString& InTokenString)
+{
+	const FRegexPattern Pattern(TEXT(R"(\{([^}]*)\})"));
+	FRegexMatcher Matcher(Pattern, InTokenString);
+
+	FString Output;
+	int32 LastIndex = 0;
+
+	while (Matcher.FindNext())
+	{
+		const int32 Start = Matcher.GetMatchBeginning();
+		const int32 End = Matcher.GetMatchEnding();
+
+		Output += InTokenString.Mid(LastIndex, Start - LastIndex);
+
+		FString Inner = Matcher.GetCaptureGroup(1);
+		Inner.ReplaceInline(TEXT(" "), TEXT(""));
+		Inner.ReplaceInline(TEXT("\t"), TEXT(""));
+		Inner.ReplaceInline(TEXT("\n"), TEXT(""));
+		Inner.ReplaceInline(TEXT("\r"), TEXT(""));
+		
+		Output += FString::Printf(TEXT("{%s}"), *Inner);
+
+		LastIndex = End;
+	}
+
+	Output += InTokenString.Mid(LastIndex);
+	return Output;
+}
+
+FString UE::NamingTokens::Utils::Private::SanitizeTokenOrNamespace(const FString& InString)
+{
+	FString SanitizedString = InString;
+	SanitizedString.RemoveSpacesInline();
+	
+	return SanitizedString;
+}
+
+FString UE::NamingTokens::Utils::Private::GetTokenPatternString()
+{
+	return FString::Printf(TEXT(R"(\{\s*((?:[a-zA-Z0-9_]+%s)*[a-zA-Z0-9_]+)\s*\})"), *GetNamespaceDelimiter());
 }

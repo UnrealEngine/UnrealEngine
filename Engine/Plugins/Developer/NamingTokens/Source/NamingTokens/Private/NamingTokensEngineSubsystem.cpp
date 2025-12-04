@@ -66,14 +66,15 @@ UNamingTokensEngineSubsystem::UNamingTokensEngineSubsystem()
 UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNamespace) const
 {
 	// Check cache.
-	UNamingTokens* FoundTokens = GetNamingTokenFromCache(InNamespace, false);
+	const FString SanitizedNamespace = UE::NamingTokens::Utils::Private::SanitizeTokenOrNamespace(InNamespace);
+	UNamingTokens* FoundTokens = GetNamingTokenFromCache(SanitizedNamespace, false);
 	
 	if (FoundTokens)
 	{
 		return FoundTokens;
 	}
 
-	FoundTokens = GetNamingTokensNative(InNamespace);
+	FoundTokens = GetNamingTokensNative(SanitizedNamespace);
 
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	const IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -81,15 +82,15 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNa
 	// Check blueprint classes.
 	// NOTE: We may want to use OnAssetAdded and cache the asset or load the class then.
 	UE::NamingTokens::Utils::Private::ForEachNamingTokensBlueprint(
-		[&InNamespace, &AssetRegistry, &FoundTokens, this](const FAssetData& AssetData, const FTopLevelAssetPath& ClassObjectPath)
+		[&SanitizedNamespace, &AssetRegistry, &FoundTokens, this](const FAssetData& AssetData, const FTopLevelAssetPath& ClassObjectPath)
 	{
 		// Now check for the namespace match.
 		FString FoundNamespace;
 		if (AssetData.GetTagValue(UNamingTokens::GetNamespacePropertyName(), FoundNamespace)
-			&& FoundNamespace == InNamespace)
+			&& FoundNamespace == SanitizedNamespace)
 		{
 			// Allow BP children to overwrite native classes.
-			auto IsAssetChildOfNativeToken = [&AssetRegistry, &InNamespace](const FTopLevelAssetPath& InAssetPath, const UNamingTokens* InParentTokens) -> bool
+			auto IsAssetChildOfNativeToken = [&AssetRegistry, &SanitizedNamespace](const FTopLevelAssetPath& InAssetPath, const UNamingTokens* InParentTokens) -> bool
 			{
 				check(InParentTokens);
 				if (InParentTokens->GetClass()->IsNative())
@@ -102,7 +103,7 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNa
 					if (NativeDerivedClassNames.Contains(InAssetPath))
 					{
 						UE_LOG(LogNamingTokens, Log, TEXT("Using namespace '%s' of BP child '%s' instead of native parent '%s'."),
-							*InNamespace, *InAssetPath.ToString(), *InParentTokens->GetClass()->GetName());
+							*SanitizedNamespace, *InAssetPath.ToString(), *InParentTokens->GetClass()->GetName());
 						return true;
 					}
 				}
@@ -112,12 +113,12 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNa
 			if (!FoundTokens || IsAssetChildOfNativeToken(ClassObjectPath, FoundTokens))
 			{
 				const TSoftClassPtr<UNamingTokens> SoftClassPath(ClassObjectPath.ToString());
-				FoundTokens = LoadNamingToken(SoftClassPath, InNamespace);
+				FoundTokens = LoadNamingToken(SoftClassPath, SanitizedNamespace);
 			}
 			else
 			{
 				UE_LOG(LogNamingTokens, Warning, TEXT("Namespace '%s' exists more than once in class '%s' and BP asset '%s'."),
-					*InNamespace, *FoundTokens->GetClass()->GetName(), *AssetData.PackageName.ToString());
+					*SanitizedNamespace, *FoundTokens->GetClass()->GetName(), *AssetData.PackageName.ToString());
 			}
 		}
 	});
@@ -127,8 +128,9 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNa
 
 UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokensNative(const FString& InNamespace) const
 {
+	const FString SanitizedNamespace = UE::NamingTokens::Utils::Private::SanitizeTokenOrNamespace(InNamespace);
 	// Check cache.
-	UNamingTokens* FoundTokens = GetNamingTokenFromCache(InNamespace, true);
+	UNamingTokens* FoundTokens = GetNamingTokenFromCache(SanitizedNamespace, true);
 	if (FoundTokens)
 	{
 		return FoundTokens;
@@ -148,16 +150,16 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokensNative(const FString
 			&& !DerivedClass->HasAnyClassFlags(InvalidClassFlags)
 			&& !DerivedClass->GetName().StartsWith(TEXT("SKEL_"))
 			&& !DerivedClass->GetName().StartsWith(TEXT("REINST_"))
-			&& DerivedClass->GetDefaultObject<UNamingTokens>()->GetNamespace() == InNamespace)
+			&& DerivedClass->GetDefaultObject<UNamingTokens>()->GetNamespace() == SanitizedNamespace)
 		{
 			if (!FoundTokens)
 			{
-				FoundTokens = LoadNamingToken(DerivedClass, InNamespace);
+				FoundTokens = LoadNamingToken(DerivedClass, SanitizedNamespace);
 			}
 			else
 			{
 				UE_LOG(LogNamingTokens, Warning, TEXT("Namespace '%s' exists more than once in native class '%s' and '%s'."),
-						*InNamespace, *FoundTokens->GetClass()->GetName(), *DerivedClass->GetName());
+						*SanitizedNamespace, *FoundTokens->GetClass()->GetName(), *DerivedClass->GetName());
 			}
 		}
 	}
@@ -204,6 +206,7 @@ FNamingTokenResultData UNamingTokensEngineSubsystem::EvaluateTokenText(const FTe
 	EvaluationData.Initialize();
 	EvaluationData.Contexts = InContexts;
 	EvaluationData.bForceCaseSensitive = InFilter.bForceCaseSensitive;
+	EvaluationData.bNormalizeInput = InFilter.bNormalizeInput;
 	for (const FString& Namespace : Namespaces)
 	{
 		DECLARE_DELEGATE_RetVal_OneParam(UNamingTokens*, FGetNamingTokensFunction, const FString&);
@@ -344,7 +347,7 @@ TSet<FString> UNamingTokensEngineSubsystem::GetNamingTokenNamespacesFromString(c
 {
 	TSet<FString> Namespaces;
 
-	const FRegexPattern Pattern(FString::Printf(TEXT(R"(\{\s*([a-zA-Z0-9_]+)%s[a-zA-Z0-9_]+\s*\})"), *UE::NamingTokens::Utils::GetNamespaceDelimiter()));
+	const FRegexPattern Pattern(FString::Printf(TEXT(R"(\{\s*([a-zA-Z0-9_ ]+)\s*%s\s*[a-zA-Z0-9_ ]+\s*\})"), *UE::NamingTokens::Utils::GetNamespaceDelimiter()));
 	FRegexMatcher Matcher(Pattern, InTokenString);
 	
 	while (Matcher.FindNext())
@@ -428,14 +431,15 @@ UNamingTokens* UNamingTokensEngineSubsystem::LoadNamingToken(const TSoftClassPtr
 UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokenFromCache(const FString& InNamespace, bool bNativeOnly) const
 {
 	FScopeLock Lock(&CachedNamingTokensMutex);
+	const FString SanitizedNamespace = UE::NamingTokens::Utils::Private::SanitizeTokenOrNamespace(InNamespace);
 	if (IsCacheEnabled())
 	{
-		if (const TObjectPtr<UNamingTokens>* Tokens = CachedNamingTokens.Find(InNamespace))
+		if (const TObjectPtr<UNamingTokens>* Tokens = CachedNamingTokens.Find(SanitizedNamespace))
 		{
 			if ((*Tokens) == nullptr)
 			{
 				// NamingTokens may have been deleted, with a new asset using the same namespace then added afterward.
-				CachedNamingTokens.Remove(InNamespace);
+				CachedNamingTokens.Remove(SanitizedNamespace);
 				return nullptr;
 			}
 			

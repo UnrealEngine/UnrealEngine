@@ -31,4 +31,7 @@ public:
 
 	/** If case sensitivity should be enforced. */
 	bool bForceCaseSensitive = false;
+	
+	/** If input data should be normalized first. */
+	bool bNormalizeInput = true;
 };

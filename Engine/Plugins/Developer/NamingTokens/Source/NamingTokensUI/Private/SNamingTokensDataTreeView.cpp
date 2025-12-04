@@ -266,19 +266,20 @@ void SNamingTokenDataTreeViewWidget::PopulateTreeItems(const FNamingTokenFilterA
 void SNamingTokenDataTreeViewWidget::FilterTreeItems(const FString& InFilterText)
 {
 	bool bSelectingNamespace = false;
-	if (LastFilterText == InFilterText && FilteredRootTreeItems.Num() > 0)
+	FString SanitizedFilterText = InFilterText;
+	SanitizedFilterText.RemoveSpacesInline();
+	if (LastFilterText == SanitizedFilterText && FilteredRootTreeItems.Num() > 0)
 	{
 		if (const FNamingTokenDataTreeItemPtr CurrentlySelectedItem = GetSelectedItem())
 		{
 			// This is used at the end to skip selecting the namespace again if that's all we're showing.
 			// We may need to move this logic elsewhere in case filtering is called when selecting for some reason.
-			bSelectingNamespace = InFilterText == CurrentlySelectedItem->Namespace && CurrentlySelectedItem->IsNamespace();
+			bSelectingNamespace = SanitizedFilterText == CurrentlySelectedItem->Namespace && CurrentlySelectedItem->IsNamespace();
 		}
 	}
-	LastFilterText = InFilterText;
-		
-	FString CompleteOrPartialNamespace = UE::NamingTokens::Utils::GetNamespaceFromTokenKey(InFilterText);
-	FString PartialToken = UE::NamingTokens::Utils::RemoveNamespaceFromTokenKey(InFilterText);
+	LastFilterText = SanitizedFilterText;
+	FString CompleteOrPartialNamespace = UE::NamingTokens::Utils::GetNamespaceFromTokenKey(SanitizedFilterText);
+	FString PartialToken = UE::NamingTokens::Utils::RemoveNamespaceFromTokenKey(SanitizedFilterText);
 
 	TokenFilterText = PartialToken;
 	NamespaceFilterText = CompleteOrPartialNamespace;
@@ -288,8 +289,8 @@ void SNamingTokenDataTreeViewWidget::FilterTreeItems(const FString& InFilterText
 	{
 		// Can't discern either part, assume searching for namespaces.
 		
-		CompleteOrPartialNamespace = InFilterText;
-		PartialToken = InFilterText;
+		CompleteOrPartialNamespace = SanitizedFilterText;
+		PartialToken = SanitizedFilterText;
 	}
 
 	// We have a complete namespace we require.

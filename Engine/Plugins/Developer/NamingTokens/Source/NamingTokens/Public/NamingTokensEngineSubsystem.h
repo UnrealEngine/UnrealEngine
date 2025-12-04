@@ -35,8 +35,15 @@ struct FNamingTokenFilterArgs
 	bool bForceCaseSensitive = false;
 
 	/** When false, we additionally look for blueprint naming tokens. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NamingTokens)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
 	bool bNativeOnly = false;
+	
+	/**
+	 * If input data should be normalized first, such as removing white spaces in tokens.
+	 * A better user experience typing in tokens, but may impact localization data.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NamingTokens)
+	bool bNormalizeInput = true;
 };
 
 /**

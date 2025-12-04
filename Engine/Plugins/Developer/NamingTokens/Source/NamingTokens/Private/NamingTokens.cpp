@@ -5,6 +5,7 @@
 #include "NamingTokensEvaluationData.h"
 #include "NamingTokensLog.h"
 #include "Utils/NamingTokenUtils.h"
+#include "Utils/NamingTokenUtilsPrivate.h"
 
 #include "Engine/Engine.h"
 #include "Internationalization/LocKeyFuncs.h"
@@ -126,10 +127,11 @@ FNamingTokenResultData UNamingTokens::EvaluateTokenText(const FText& InTokenText
 	FNamingTokenResultData Result;
 	Result.OriginalText = InTokenText;
 
-	FText FormattedText = InTokenText;
+	const FString NormalizedString = InEvaluationData.bNormalizeInput ? UE::NamingTokens::Utils::Private::NormalizeTokenString(InTokenText.ToString()) : InTokenText.ToString();
+	FText FormattedText = InEvaluationData.bNormalizeInput ? FText::FromString(NormalizedString) : InTokenText;
 
 	// Retrieve all unprocessed tokens within this text.
-	const TArray<FString> UnprocessedTokens = UE::NamingTokens::Utils::GetTokenKeysFromString(FormattedText.ToString());
+	const TArray<FString> UnprocessedTokens = UE::NamingTokens::Utils::GetTokenKeysFromString(NormalizedString, false);
 
 	TSet<FNamingTokenData> DefaultTokensSet(GetDefaultTokens());
 	TSet<FNamingTokenData> CustomTokenSet(CustomTokens);
