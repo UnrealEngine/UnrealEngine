@@ -449,6 +449,7 @@ struct FMassArchetypeHandle;
 struct FMassFragmentRequirements;
 struct FMassFragmentRequirementDescription;
 struct FMassArchetypeCompositionDescriptor;
+struct FMassExecutionContext;
 
 struct FMassDebugger
 {
