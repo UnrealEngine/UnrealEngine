@@ -2,6 +2,7 @@
 
 #include "MassVisualizationLODProcessor.h"
 #include "MassCommonFragments.h"
+#include "MassDebugger.h"
 #include "MassRepresentationDebug.h"
 #include "MassExecutionContext.h"
 
@@ -115,14 +116,17 @@ void UMassVisualizationLODProcessor::Execute(FMassEntityManager& EntityManager, 
 	if (UE::Mass::Representation::Debug::DebugRepresentationLOD == 1 || UE::Mass::Representation::Debug::DebugRepresentationLOD >= 3)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DebugDisplayLOD)
-		UWorld* World = EntityManager.GetWorld();
-		DebugEntityQuery.ForEachEntityChunk(Context, [World](FMassExecutionContext& Context)
+		
+		if (UWorld* DebugDrawingWorld = UE::Mass::Debug::GetDebugDrawWorld(Context))
 		{
-			FMassVisualizationLODSharedFragment& LODSharedFragment = Context.GetMutableSharedFragment<FMassVisualizationLODSharedFragment>();
-			TConstArrayView<FMassRepresentationLODFragment> RepresentationLODList = Context.GetFragmentView<FMassRepresentationLODFragment>();
-			TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
-			LODSharedFragment.LODCalculator.DebugDisplaySignificantLOD(Context, RepresentationLODList, TransformList, World, UE::Mass::Representation::Debug::DebugRepresentationLODMaxSignificance);
-		});
+			DebugEntityQuery.ForEachEntityChunk(Context, [DebugDrawingWorld](FMassExecutionContext& Context)
+			{
+				FMassVisualizationLODSharedFragment& LODSharedFragment = Context.GetMutableSharedFragment<FMassVisualizationLODSharedFragment>();
+				TConstArrayView<FMassRepresentationLODFragment> RepresentationLODList = Context.GetFragmentView<FMassRepresentationLODFragment>();
+				TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
+				LODSharedFragment.LODCalculator.DebugDisplaySignificantLOD(Context, RepresentationLODList, TransformList, DebugDrawingWorld, UE::Mass::Representation::Debug::DebugRepresentationLODMaxSignificance);
+			});
+		}
 	}
 	// Optional vislog
 	if (UE::Mass::Representation::Debug::DebugRepresentationLOD >= 2)

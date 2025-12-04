@@ -26,12 +26,21 @@ namespace UE::MassNavigation::Debug
 			, EntityIndex(InEntityIndex)
 		{}
 
-		inline const UObject* GetLogOwner() const
+		FDebugContext(const FMassExecutionContext& Context, const UObject* InFallbackLogOwner, const FLogCategoryBase& InCategory, const FMassEntityHandle InEntity, int32 InEntityIndex)
+			: LogContext(Context, ShouldLogEverythingWhenRecording())
+			, FallbackLogOwner(InFallbackLogOwner)
+			, Category(InCategory)
+			, World(Mass::Debug::GetDebugDrawWorld(Context))
+			, Entity(InEntity)
+			, EntityIndex(InEntityIndex)
+		{}
+
+		const UObject* GetLogOwner() const
 		{
 			return LogContext.GetLogOwner(EntityIndex, FallbackLogOwner);
 		}
 		
-		inline bool ShouldLogEntity(FColor* OutEntityColor = nullptr) const
+		bool ShouldLogEntity(FColor* OutEntityColor = nullptr) const
 		{
 			return LogContext.ShouldLogEntity(EntityIndex, OutEntityColor);
 		}
@@ -67,7 +76,7 @@ namespace UE::MassNavigation::Debug
 
 	MASSNAVIGATION_API void DebugDrawCircle(const FDebugContext& Context, const FVector& Bottom, const FVector::FReal InRadius, const FColor& Color,
 		const FString& Text = FString());
-	
+
 	inline FColor MixColors(const FColor ColorA, const FColor ColorB)
 	{
 		const int32 R = ((int32)ColorA.R + (int32)ColorB.R) / 2;

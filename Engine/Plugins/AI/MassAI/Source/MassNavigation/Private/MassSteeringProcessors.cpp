@@ -89,10 +89,9 @@ void UMassSteerToMoveTargetProcessor::ConfigureQueries(const TSharedRef<FMassEnt
 
 void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	const UWorld* World = EntityManager.GetWorld();
-	ensure(World);
+	UWorld* DebugDrawWorld = UE::Mass::Debug::GetDebugDrawWorld(Context);
 	
-	EntityQuery.ForEachEntityChunk(Context, [this, World](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [FallbackLogOwner = this, DebugDrawWorld](FMassExecutionContext& Context)
 	{
 		const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
 		const TConstArrayView<FMassVelocityFragment> VelocityList = Context.GetFragmentView<FMassVelocityFragment>();
@@ -134,7 +133,7 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 			const FVector::FReal LookAheadDistance = FMath::Max(1.0f, MovingSteeringParams.LookAheadTime * MoveTarget.DesiredSpeed.Get());
 
 #if WITH_MASSGAMEPLAY_DEBUG
-			UE::MassNavigation::Debug::FDebugContext NavigationDebugContext(Context, this, LogMassNavigation, World, Entity, EntityIt); 
+			UE::MassNavigation::Debug::FDebugContext NavigationDebugContext(Context, FallbackLogOwner, LogMassNavigation, DebugDrawWorld, Entity, EntityIt); 
 			const bool bDisplayDebug = NavigationDebugContext.ShouldLogEntity();
 			const UObject* LogOwner = NavigationDebugContext.GetLogOwner();
 #endif
@@ -427,7 +426,7 @@ void UMassSteerToMoveTargetProcessor::Execute(FMassEntityManager& EntityManager,
 				constexpr FVector::FReal SlowdownScaleDisplayThreshold = 0.95; 
 				if (SlowdownScale < SlowdownScaleDisplayThreshold)
 				{
-					UE_VLOG_CIRCLE_THICK(this, LogMassNavigation, Log, CurrentLocation, FVector::UpVector, (1-SlowdownScale)*100, FColor::Red, /*Thickness*/2,
+					UE_VLOG_CIRCLE_THICK(FallbackLogOwner, LogMassNavigation, Log, CurrentLocation, FVector::UpVector, (1-SlowdownScale)*100, FColor::Red, /*Thickness*/2,
 						TEXT("Slowdown scale: %.0f"), SlowdownScale);
 				}
 			}

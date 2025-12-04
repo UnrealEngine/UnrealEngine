@@ -4,6 +4,7 @@
 #include "MassRepresentationDebug.h"
 #include "MassExecutionContext.h"
 #include "MassCommonFragments.h"
+#include "MassDebugger.h"
 #include "MassLODFragments.h"
 #include "MassLODTypes.h"
 #include "MassEntityQuery.h"
@@ -90,14 +91,16 @@ void UMassDistanceLODProcessor::Execute(FMassEntityManager& EntityManager, FMass
 	if (UE::Mass::Representation::Debug::DebugRepresentationLOD == 1 || UE::Mass::Representation::Debug::DebugRepresentationLOD >= 3)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DebugDisplayLOD)
-		UWorld* World = EntityManager.GetWorld();
-		DebugEntityQuery.ForEachEntityChunk(Context, [World](FMassExecutionContext& Context)
+		if (UWorld* DebugDrawingWorld = UE::Mass::Debug::GetDebugDrawWorld(Context))
 		{
-			FMassDistanceLODSharedFragment& LODSharedFragment = Context.GetMutableSharedFragment<FMassDistanceLODSharedFragment>();
-			TConstArrayView<FMassRepresentationLODFragment> RepresentationLODList = Context.GetFragmentView<FMassRepresentationLODFragment>();
-			TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
-			LODSharedFragment.LODCalculator.DebugDisplaySignificantLOD(Context, RepresentationLODList, TransformList, World, UE::Mass::Representation::Debug::DebugRepresentationLODMaxSignificance);
-		});
+			DebugEntityQuery.ForEachEntityChunk(Context, [DebugDrawingWorld](FMassExecutionContext& LocalContext)
+			{
+				FMassDistanceLODSharedFragment& LODSharedFragment = LocalContext.GetMutableSharedFragment<FMassDistanceLODSharedFragment>();
+				TConstArrayView<FMassRepresentationLODFragment> RepresentationLODList = LocalContext.GetFragmentView<FMassRepresentationLODFragment>();
+				TConstArrayView<FTransformFragment> TransformList = LocalContext.GetFragmentView<FTransformFragment>();
+				LODSharedFragment.LODCalculator.DebugDisplaySignificantLOD(LocalContext, RepresentationLODList, TransformList, DebugDrawingWorld, UE::Mass::Representation::Debug::DebugRepresentationLODMaxSignificance);
+		   });
+		}
 	}
 	// Optional vislog
 	if (UE::Mass::Representation::Debug::DebugRepresentationLOD >= 2)

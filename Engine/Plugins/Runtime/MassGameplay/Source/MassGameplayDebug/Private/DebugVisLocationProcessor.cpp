@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DebugVisLocationProcessor.h"
+#include "MassDebugger.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DebugVisLocationProcessor)
 
 #if WITH_MASSGAMEPLAY_DEBUG
@@ -41,6 +43,7 @@ UDebugVisLocationProcessor::UDebugVisLocationProcessor()
 	ExecutionOrder.ExecuteAfter.Add(UE::Mass::ProcessorGroupNames::SyncWorldToMass);
 	bRequiresGameThreadExecution = true; // due to UMassDebuggerSubsystem access
 	QueryBasedPruning = EMassQueryBasedPruning::Never;
+	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
 #else
 	bAutoRegisterWithProcessingPhases = false;
 #endif // WITH_MASSGAMEPLAY_DEBUG
@@ -103,7 +106,9 @@ void UDebugVisLocationProcessor::Execute(FMassEntityManager& EntityManager, FMas
 #endif // WITH_EDITORONLY_DATA
 	if (UE::Mass::Debug::bDebugDrawAllEntities)
 	{
-		if (UWorld* World = GetWorld())
+		UWorld* World = UE::Mass::Debug::GetDebugDrawWorld(Context);
+
+		if (World && World->GetLineBatcher(UWorld::ELineBatcherType::World))
 		{
 			UE::Mass::Debug::FLineBatcher LineBatcher = UE::Mass::Debug::FLineBatcher::MakeLineBatcher(World);
 
@@ -121,7 +126,6 @@ void UDebugVisLocationProcessor::Execute(FMassEntityManager& EntityManager, FMas
 						LineBatcher.DrawSolidBox(LocationFragment.GetTransform().GetLocation(), DebugDrawBoxExtent, ArchetypeColor);
 						if (LocationFragment.GetTransform().GetRotation().IsIdentity() == false)
 						{
-							
 							LineBatcher.DrawArrow(LocationFragment.GetTransform(), ArrowLength, ArchetypeColor);
 						}
 					}

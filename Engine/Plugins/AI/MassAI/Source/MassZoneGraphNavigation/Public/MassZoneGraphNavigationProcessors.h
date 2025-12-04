@@ -40,15 +40,11 @@ class UMassZoneGraphPathFollowProcessor : public UMassProcessor
 
 protected:
 	UE_API UMassZoneGraphPathFollowProcessor();
-	
-	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
+
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 	FMassEntityQuery EntityQuery_Conditional;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMassSignalSubsystem> SignalSubsystem = nullptr;
 };
 
 /** ZoneGraph lane cache boundary processor */
@@ -63,11 +59,9 @@ public:
 
 protected:
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager) override;
 	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
 private:
-	TWeakObjectPtr<UWorld> WeakWorld;
 	FMassEntityQuery EntityQuery;
 };
 

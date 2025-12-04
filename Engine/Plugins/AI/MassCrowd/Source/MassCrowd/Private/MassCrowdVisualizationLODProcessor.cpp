@@ -5,6 +5,7 @@
 #include "MassCommonTypes.h"
 #include "MassExecutionContext.h"
 #include "MassCrowdFragments.h"
+#include "MassDebugger.h"
 #include "MassEntityManager.h"
 #include "MassRepresentationFragments.h"
 
@@ -54,8 +55,6 @@ void UMassCrowdVisualizationLODProcessor::ConfigureQueries(const TSharedRef<FMas
 
 void UMassCrowdVisualizationLODProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	UWorld* World = EntityManager.GetWorld();
-
 	ForceOffLOD((bool)UE::MassCrowd::GCrowdTurnOffVisualization);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(CrowdVisualizationLOD)
@@ -67,37 +66,42 @@ void UMassCrowdVisualizationLODProcessor::Execute(FMassEntityManager& EntityMana
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DebugDisplayLOD)
 
-		DebugEntityQuery.ForEachEntityChunk(Context, [World](FMassExecutionContext& Context)
+		if (UWorld* DebugDrawingWorld = UE::Mass::Debug::GetDebugDrawWorld(Context))
 		{
-			FMassVisualizationLODSharedFragment& LODSharedFragment = Context.GetMutableSharedFragment<FMassVisualizationLODSharedFragment>();
-			const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
-			const TConstArrayView<FMassRepresentationLODFragment> VisualizationLODList = Context.GetFragmentView<FMassRepresentationLODFragment>();
-			LODSharedFragment.LODCalculator.DebugDisplayLOD(Context, VisualizationLODList, LocationList, World);
-		});
+			DebugEntityQuery.ForEachEntityChunk(Context, [DebugDrawingWorld](FMassExecutionContext& Context)
+			{
+				FMassVisualizationLODSharedFragment& LODSharedFragment = Context.GetMutableSharedFragment<FMassVisualizationLODSharedFragment>();
+				const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
+				const TConstArrayView<FMassRepresentationLODFragment> VisualizationLODList = Context.GetFragmentView<FMassRepresentationLODFragment>();
+				LODSharedFragment.LODCalculator.DebugDisplayLOD(Context, VisualizationLODList, LocationList, DebugDrawingWorld);
+			});
+		}
 	}
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
 	if (UE::MassCrowd::bDebugShowISMUnderSpecifiedRange > 0)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ShowISMUnderSpecifiedRange)
-
-		DebugEntityQuery.ForEachEntityChunk(Context, [World](FMassExecutionContext& Context)
+		if (UWorld* DebugDrawingWorld = UE::Mass::Debug::GetDebugDrawWorld(Context))
 		{
-			const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
-			const TConstArrayView<FMassRepresentationFragment> RepresentationFragmentList = Context.GetFragmentView<FMassRepresentationFragment>();
-			const TConstArrayView<FMassViewerInfoFragment> LODInfoFragmentList = Context.GetFragmentView<FMassViewerInfoFragment>();
-			const float SpecifiedRangeSquaredCentimeters = static_cast<float>(FMath::Square(UE::MassCrowd::bDebugShowISMUnderSpecifiedRange * 100));
-			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+			DebugEntityQuery.ForEachEntityChunk(Context, [DebugDrawingWorld](FMassExecutionContext& Context)
 			{
-				const FMassRepresentationFragment& RepresentationFragment = RepresentationFragmentList[EntityIt];
-				const FMassViewerInfoFragment& LODInfoFragment = LODInfoFragmentList[EntityIt];
-				if (RepresentationFragment.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance && SpecifiedRangeSquaredCentimeters > LODInfoFragment.ClosestViewerDistanceSq)
+				const TConstArrayView<FTransformFragment> LocationList = Context.GetFragmentView<FTransformFragment>();
+				const TConstArrayView<FMassRepresentationFragment> RepresentationFragmentList = Context.GetFragmentView<FMassRepresentationFragment>();
+				const TConstArrayView<FMassViewerInfoFragment> LODInfoFragmentList = Context.GetFragmentView<FMassViewerInfoFragment>();
+				const float SpecifiedRangeSquaredCentimeters = static_cast<float>(FMath::Square(UE::MassCrowd::bDebugShowISMUnderSpecifiedRange * 100));
+				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 				{
-					const FTransformFragment& EntityLocation = LocationList[EntityIt];
-					DrawDebugSolidBox(World, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 150.0f), FVector(50.0f), FColor::Red);
-				}
-			}
-		});
+					const FMassRepresentationFragment& RepresentationFragment = RepresentationFragmentList[EntityIt];
+					const FMassViewerInfoFragment& LODInfoFragment = LODInfoFragmentList[EntityIt];
+					if (RepresentationFragment.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance && SpecifiedRangeSquaredCentimeters > LODInfoFragment.ClosestViewerDistanceSq)
+					{
+						const FTransformFragment& EntityLocation = LocationList[EntityIt];
+						DrawDebugSolidBox(DebugDrawingWorld, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 150.0f), FVector(50.0f), FColor::Red);
+					}
+			   }
+		   });
+		}
 	}
 }
 

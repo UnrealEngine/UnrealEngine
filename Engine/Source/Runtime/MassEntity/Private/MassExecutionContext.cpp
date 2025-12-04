@@ -121,7 +121,7 @@ void FMassExecutionContext::SetFragmentRequirements(const FMassFragmentRequireme
 	}
 }
 
-UWorld* FMassExecutionContext::GetWorld() 
+UWorld* FMassExecutionContext::GetWorld() const
 { 
 	return EntityManager->GetWorld(); 
 }

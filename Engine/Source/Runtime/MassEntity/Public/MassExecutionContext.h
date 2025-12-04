@@ -288,7 +288,7 @@ public:
 
 	float GetDeltaTimeSeconds() const;
 
-	MASSENTITY_API UWorld* GetWorld();
+	MASSENTITY_API UWorld* GetWorld() const;
 
 	TSharedPtr<FMassCommandBuffer> GetSharedDeferredCommandBuffer() const { return DeferredCommandBuffer; }
 	FMassCommandBuffer& Defer() const { checkSlow(DeferredCommandBuffer.IsValid()); return *DeferredCommandBuffer.Get(); }

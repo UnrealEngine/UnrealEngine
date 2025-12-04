@@ -19,12 +19,14 @@
 class FOutputDevice;
 class FStructOnScope;
 class UMassProcessor;
+class UWorld;
 struct FMassEntityQuery;
 struct FMassEntityManager;
 struct FMassArchetypeHandle;
 struct FMassArchetypeChunk;
 struct FMassFragmentRequirements;
 struct FMassFragmentRequirementDescription;
+struct FMassExecutionContext;
 enum class EMassFragmentAccess : uint8;
 enum class EMassFragmentPresence : uint8;
 #endif // WITH_MASSENTITY_DEBUG
@@ -123,6 +125,13 @@ namespace UE::Mass::Debug
 	MASSENTITY_API extern bool GetDebugEntitiesRange(int32& OutBegin, int32& OutEnd);
 	MASSENTITY_API extern bool IsDebuggingEntity(FMassEntityHandle Entity, FColor* OutEntityColor = nullptr);
 	MASSENTITY_API extern FColor GetEntityDebugColor(FMassEntityHandle Entity);
+
+	/**
+	 * Fetches the right world to draw the debug drawing in, depending on the state of mass.debug.ServerPIEDebugDrawMode.
+	 * Makes sense only in PIE, nop for other cases. Will return nullptr if drawing shouldn't be attempted,
+	 * for example when mass.debug.ServerPIEDebugDrawMode = 1 and the call is on client.
+	 */
+	MASSENTITY_API extern UWorld* GetDebugDrawWorld(const FMassExecutionContext& Context);
 
 	inline EMessageSeverity::Type MassSeverityToMessageSeverity(EMessageSeverity::Type OriginalSeverity, EMassDebugMessageSeverity MassSeverity)
 	{
@@ -448,6 +457,11 @@ struct FMassDebugger
 	static FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements&, const FMassArchetypeHandle&) { return TEXT("[no debug information]"); }
 	static FString GetArchetypeRequirementCompatibilityDescription(const FMassFragmentRequirements&, const FMassArchetypeCompositionDescriptor&) { return TEXT("[no debug information]"); }
 };
+
+namespace UE::Mass::Debug
+{
+	UWorld* GetDebugDrawWorld(const FMassExecutionContext& Context);
+}
 
 #define MASS_IF_ENTITY_DEBUGGED(a, b) false
 #define MASS_BREAK_IF_ENTITY_DEBUGGED(a, b)

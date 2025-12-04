@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassDebugger.h"
+#include "MassExecutionContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassDebugger)
 #if WITH_MASSENTITY_DEBUG
-#include "Algo/ForEach.h"
 #include "MassProcessor.h"
 #include "MassEntityManager.h"
 #include "MassEntityManagerStorage.h"
@@ -22,14 +22,23 @@
 #include "Misc/MessageDialog.h"
 #include "HAL/PlatformMisc.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
+#include "CoreGlobals.h"
 
 #define LOCTEXT_NAMESPACE "MassDebugger"
 
 namespace UE::Mass::Debug
 {
+	enum class EServerPIEDebugDrawMode : uint8
+	{
+		Default = 0,			// Attempt to draw server in server world, overal debug drawing unaffected
+		ReplaceClient = 1,		// Draw server in client world, replace client debug drawing
+		AppendToClient = 2,		// Draw server in client world, add to client debug drawing
+	};
+
 	bool bAllowProceduralDebuggedEntitySelection = false;
 	bool bAllowBreakOnDebuggedEntity = false;
 	bool bTestSelectedEntityAgainstProcessorQueries = true;
+	int32 ServerPIEDebugDrawMode = static_cast<int32>(EServerPIEDebugDrawMode::Default);
 
 	FAutoConsoleVariableRef CVars[] =
 	{
@@ -40,6 +49,13 @@ namespace UE::Mass::Debug
 		, {	TEXT("mass.debug.TestSelectedEntityAgainstProcessorQueries"), bTestSelectedEntityAgainstProcessorQueries
 			, TEXT("Enabling will result in testing all processors' queries against SelectedEntity (as indicated by")
 			TEXT("mass.debug.DebugEntity or the gameplay debugger) and storing potential failure results to be viewed in MassDebugger")
+			, ECVF_Cheat }
+		, {	TEXT("mass.debug.ServerPIEDebugDrawMode"), ServerPIEDebugDrawMode
+			, TEXT("If enabled will (where supported) draw server's debug drawing in the PIE's client view\n"
+			" 0 - default, debug drawing unaffected\n"
+			" 1 - will draw only server information\n"
+			" 2 - will draw both client and server\n"
+			"Non-networked modes are not affected")
 			, ECVF_Cheat }
 	};
 
@@ -189,6 +205,81 @@ namespace UE::Mass::Debug
 	{
 		const int32 EntityIdx = Entity.Index;
 		return EntityIdx != INDEX_NONE ? GColorList.GetFColorByIndex(EntityIdx % GColorList.GetColorsNum()) : FColor::Black;
+	}
+
+	UWorld* GetDebugDrawWorld(const FMassExecutionContext& Context)
+	{
+		UWorld* World = Context.GetWorld();
+#if WITH_EDITOR
+		if (GIsEditor && World)
+		{
+			//                    | Default  | ReplaceClient | AppendToClient |
+			// NM_Standalone      | Allow    | Allow            | Allow           |
+			// NM_DedicatedServer | Suppress | Redirect         | Redirect        |
+			// NM_ListenServer    | Allow    | Redirect         | Redirect        |
+			// NM_Client          | Allow    | Suppress         | Allow           |
+
+			enum class EDrawStatus
+			{
+				Allow,
+				Suppress,
+				Redirect,
+			};
+
+			const ENetMode NetMode = World->GetNetMode();
+			EServerPIEDebugDrawMode DrawMode = static_cast<EServerPIEDebugDrawMode>(FMath::Clamp(ServerPIEDebugDrawMode, 0, 2));
+
+			EDrawStatus DrawStatus;
+			switch (NetMode)
+			{
+				default: // falling though on purpose
+				case NM_Standalone:
+					DrawStatus = EDrawStatus::Allow;
+					break;
+
+				case NM_DedicatedServer:
+					DrawStatus = (DrawMode == EServerPIEDebugDrawMode::Default)
+						? EDrawStatus::Suppress
+						: EDrawStatus::Redirect;
+					break;
+
+				case NM_ListenServer:
+					DrawStatus = (DrawMode == EServerPIEDebugDrawMode::Default)
+						? EDrawStatus::Allow
+						: EDrawStatus::Redirect;
+					break;
+
+				case NM_Client:
+					DrawStatus = (DrawMode == EServerPIEDebugDrawMode::ReplaceClient)
+						? EDrawStatus::Suppress
+						: EDrawStatus::Allow;
+					break;
+			}
+
+			switch (DrawStatus)
+			{
+				case EDrawStatus::Allow:
+					break;
+
+				case EDrawStatus::Suppress:
+					World = nullptr;
+					break;
+
+				case EDrawStatus::Redirect:
+					for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+					{
+						UWorld* LocalWorld = WorldContext.World();
+						if (LocalWorld && LocalWorld->GetNetMode() == NM_Client)
+						{
+							World = LocalWorld;
+							break;
+						}
+					}
+					break;
+			}
+		}
+#endif // WITH_EDITOR
+		return World;
 	}
 
 	FAutoConsoleCommandWithWorldArgsAndOutputDevice PrintEntityFragmentsCmd(
@@ -1637,4 +1728,15 @@ UE::Mass::Debug::FBreakpoint* FMassDebugger::FEnvironment::FindBreakpointByHandl
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#else
+
+namespace UE::Mass::Debug
+{
+	UWorld* GetDebugDrawWorld(const FMassExecutionContext& Context)
+	{
+		return Context.GetWorld();
+	}
+}
+
 #endif // WITH_MASSENTITY_DEBUG

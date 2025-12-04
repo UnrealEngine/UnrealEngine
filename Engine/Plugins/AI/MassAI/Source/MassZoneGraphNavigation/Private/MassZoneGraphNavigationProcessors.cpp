@@ -107,14 +107,10 @@ UMassZoneGraphPathFollowProcessor::UMassZoneGraphPathFollowProcessor()
 	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Avoidance);
 }
 
-void UMassZoneGraphPathFollowProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
-{
-	Super::InitializeInternal(Owner, EntityManager);
-	SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Owner.GetWorld());
-}
-
 void UMassZoneGraphPathFollowProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
+	ProcessorRequirements.AddSubsystemRequirement<UMassSignalSubsystem>(EMassFragmentAccess::ReadWrite);
+
 	EntityQuery_Conditional.AddRequirement<FMassZoneGraphShortPathFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery_Conditional.AddRequirement<FMassZoneGraphLaneLocationFragment>(EMassFragmentAccess::ReadWrite);
 	EntityQuery_Conditional.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadWrite);
@@ -133,18 +129,18 @@ void UMassZoneGraphPathFollowProcessor::ConfigureQueries(const TSharedRef<FMassE
 
 void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
+	UMassSignalSubsystem* SignalSubsystem = Context.GetMutableSubsystem<UMassSignalSubsystem>();
 	if (!SignalSubsystem)
 	{
 		return;
 	}
 
-	const UWorld* World = EntityManager.GetWorld();
-	ensure(World);
+	UWorld* DebugDrawWorld = UE::Mass::Debug::GetDebugDrawWorld(Context);
 	
 	TArray<FMassEntityHandle> EntitiesToSignalPathDone;
 	TArray<FMassEntityHandle> EntitiesToSignalLaneChanged;
 
-	EntityQuery_Conditional.ForEachEntityChunk(Context, [this, &EntitiesToSignalPathDone, &EntitiesToSignalLaneChanged, World](FMassExecutionContext& Context)
+	EntityQuery_Conditional.ForEachEntityChunk(Context, [FallbackLogOwner = this, &EntitiesToSignalPathDone, &EntitiesToSignalLaneChanged, DebugDrawWorld](FMassExecutionContext& Context)
 	{
 		const UZoneGraphSubsystem& ZoneGraphSubsystem = Context.GetSubsystemChecked<UZoneGraphSubsystem>();
 
@@ -168,7 +164,7 @@ void UMassZoneGraphPathFollowProcessor::Execute(FMassEntityManager& EntityManage
 			bool bDisplayDebug = false;
 			const UObject* LogOwner = nullptr;
 #if WITH_MASSGAMEPLAY_DEBUG // this will result in bDisplayDebug == false and disabling of all the vlogs below
-			const UE::MassNavigation::Debug::FDebugContext NavigationDebugContext(Context, this, LogMassNavigation, World, Entity, EntityIt);
+			const UE::MassNavigation::Debug::FDebugContext NavigationDebugContext(Context, FallbackLogOwner, LogMassNavigation, DebugDrawWorld, Entity, EntityIt);
 			bDisplayDebug = NavigationDebugContext.ShouldLogEntity();
 			LogOwner = NavigationDebugContext.GetLogOwner();
 			if (bDisplayDebug)
@@ -432,24 +428,13 @@ void UMassZoneGraphLaneCacheBoundaryProcessor::ConfigureQueries(const TSharedRef
 #endif
 }
 
-void UMassZoneGraphLaneCacheBoundaryProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
-{
-	Super::InitializeInternal(Owner, EntityManager);
-
-	WeakWorld = Owner.GetWorld();
-}
-
 void UMassZoneGraphLaneCacheBoundaryProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(MassLaneCacheBoundaryProcessor);
 
-	const UWorld* World = WeakWorld.Get();
-	if (!World)
-	{
-		return;
-	}
+	UWorld* DebugDrawWorld = UE::Mass::Debug::GetDebugDrawWorld(Context);
 
-	EntityQuery.ForEachEntityChunk(Context, [this, World](FMassExecutionContext& Context)
+	EntityQuery.ForEachEntityChunk(Context, [FallbackLogOwner = this, DebugDrawWorld](FMassExecutionContext& Context)
 	{
 		TConstArrayView<FMassZoneGraphCachedLaneFragment> CachedLaneList = Context.GetFragmentView<FMassZoneGraphCachedLaneFragment>();
 		TConstArrayView<FMassZoneGraphLaneLocationFragment> LaneLocationList = Context.GetFragmentView<FMassZoneGraphLaneLocationFragment>();
@@ -474,7 +459,7 @@ void UMassZoneGraphLaneCacheBoundaryProcessor::Execute(FMassEntityManager& Entit
 			const FVector::FReal UpdateDistanceThresholdSquared = FMath::Square(50.);
 
 #if WITH_MASSGAMEPLAY_DEBUG && WITH_ZONEGRAPH_DEBUG_DETAILED
-			const UE::MassNavigation::Debug::FDebugContext ObstacleDebugContext(Context, this, LogAvoidanceObstacles, World, Entity, EntityIt);
+			const UE::MassNavigation::Debug::FDebugContext ObstacleDebugContext(Context, FallbackLogOwner, LogAvoidanceObstacles, DebugDrawWorld, Entity, EntityIt);
 			if (ObstacleDebugContext.ShouldLogEntity())
 			{
 				DebugDrawSphere(ObstacleDebugContext, LaneCacheBoundary.LastUpdatePosition, /*Radius=*/10.f, FColor(128,128,128));
@@ -522,7 +507,7 @@ void UMassZoneGraphLaneCacheBoundaryProcessor::Execute(FMassEntityManager& Entit
 			// Get points
 			for (int32 Index = 0; Index < NumPoints; Index++)
 			{
-				Points[Index] = CachedLane.LanePoints[Index];
+				Points[Index] = CachedLane.LanePoints[FirstSegment + Index];
 			}
 			
 			// Calculate segment direction and normal. Normal points to left, away from the segment.  

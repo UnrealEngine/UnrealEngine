@@ -12,6 +12,7 @@
 #include "Engine/World.h"
 #include "MassRepresentationActorManagement.h"
 #include "MassCommonUtils.h"
+#include "MassDebugger.h"
 #include "MassEntityUtils.h"
 #include "MassExecutionContext.h"
 
@@ -281,8 +282,10 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 	if (UE::Mass::Representation::Debug::DebugRepresentation == 1 || UE::Mass::Representation::Debug::DebugRepresentation >= 3)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DebugDisplayRepresentation)
-		UWorld* World = CachedEntityManager.GetWorld();
-		UE::Mass::Representation::Debug::DebugDisplayRepresentation(Context, RepresentationLODList, RepresentationList, TransformList, World);
+		if (UWorld* DebugDrawingWorld = UE::Mass::Debug::GetDebugDrawWorld(Context))
+		{
+			UE::Mass::Representation::Debug::DebugDisplayRepresentation(Context, RepresentationLODList, RepresentationList, TransformList, DebugDrawingWorld);
+		}
 	}
 	// Optional vislog
 	if (UE::Mass::Representation::Debug::DebugRepresentation >= 2)
