@@ -17,7 +17,7 @@ FRigVMMinimalEnvironment::FRigVMMinimalEnvironment(const IRigVMAssetInterface* I
 		}
 	}
 	ModelController = TStrongObjectPtr<URigVMController>(NewObject<URigVMController>(Outer));
-	ModelGraph = TStrongObjectPtr<URigVMGraph>(NewObject<URigVMGraph>(ModelController.Get()));
+	ModelGraph = TStrongObjectPtr<URigVMGraph>(NewObject<URigVMGraph>(ModelController.Get(), TEXT("PreviewGraph")));
 	ModelController->SetGraph(ModelGraph.Get());
 
 	EdGraphClass = URigVMEdGraph::StaticClass();
@@ -63,6 +63,7 @@ void FRigVMMinimalEnvironment::SetNode(URigVMNode* InModelNode)
 		if(URigVMEdGraph* MyEdGraph = GetEdGraph())
 		{
 			EdGraphNode = NewObject<URigVMEdGraphNode>(MyEdGraph, EdGraphNodeClass);
+			EdGraphNode->SyncGraphNodeNameWithModelNodeName(InModelNode);
 			MyEdGraph->Nodes.Add(EdGraphNode.Get());
 		}
 	}
@@ -137,6 +138,7 @@ void FRigVMMinimalEnvironment::SetSchemata(const IRigVMAssetInterface* InAssetIn
 	if(!EdGraph.IsValid() || EdGraph->GetClass() != EdGraphClass)
 	{
 		EdGraph = TStrongObjectPtr<URigVMEdGraph>(NewObject<URigVMEdGraph>(ModelGraph.Get(), EdGraphClass));
+		EdGraph->ModelNodePath = ModelGraph->GetNodePath();
 	}
 
 	ModelController->SetSchemaClass(ClientHost->GetRigVMSchemaClass());

@@ -1053,9 +1053,11 @@ URigVMGraph* URigVMEdGraph::GetModel() const
 	
 	if (const FRigVMClient* Client = GetRigVMClient())
 	{
-		URigVMGraph* Model = Client->GetModel(this);
-		CachedModelGraph = Model;
-		return Model;
+		if (URigVMGraph* Model = Client->GetModel(this))
+		{
+			CachedModelGraph = Model;
+			return Model;
+		}
 	}
 
 	// for preview scenarios we'll nest the edgraph under the model graph
@@ -1072,7 +1074,10 @@ URigVMController* URigVMEdGraph::GetController() const
 {
 	if (FRigVMClient* Client = GetRigVMClient())
 	{
-		return Client->GetOrCreateController(GetModel());
+		if (URigVMController* Controller = Client->GetOrCreateController(GetModel()))
+		{
+			return Controller;
+		}
 	}
 	
 	// for preview scenarios we'll nest the edgraph under the model graph

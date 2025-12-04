@@ -210,7 +210,7 @@ private:
 private:
 
 	UE_API void OnGraphChanged(const FEdGraphEditAction& InAction);
-	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject);
+	UE_API void HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject, bool bIsPreview);
 
 	TWeakObjectPtr<URigVMGraph> GraphPtr;
 	TWeakObjectPtr<URigVMEdGraph> EdGraphOuterPtr;
@@ -218,6 +218,8 @@ private:
 	FSimpleDelegate OnRebuildChildren;
 	TSharedPtr<SRigVMNodePreviewWidget> PreviewWidget;
 	FDelegateHandle GraphChangedDelegateHandle;
+	TSharedPtr<FRigVMMinimalEnvironment> MinimalEnvironment;
+	bool bIsHandlingModifiedEvent;
 };
 
 /** Customization for editing rig vm graphs */
