@@ -462,7 +462,6 @@ namespace Chaos
 		CHAOS_API virtual void ProcessPushedData_Internal(FPushPhysicsData& PushData) override;
 		CHAOS_API void DestroyPendingProxies_Internal();
 
-		CHAOS_API virtual void AddResimulationRequest_Internal(FPushPhysicsData& PushData) override;
 		CHAOS_API virtual void ConditionalApplyRewind_Internal() override;
 
 		/** Check if we are resimming or not */

@@ -21,12 +21,10 @@
 #endif
 
 class FAsyncNetworkPhysicsComponent;
-struct FAsyncNetworkPhysicsComponentInput;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPreProcessInputsInternal, const int32);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostProcessInputsInternal, const int32);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnInjectInputsExternal, const int32 /* PhysicsStep */, const int32 /* NumSteps */);
-DECLARE_MULTICAST_DELEGATE_OneParam(FAddResimulationRequestInternal, const int32 /* PhysicsStep */);
 
 /** Templated data history, holding a data buffer */
 template<typename DataType, bool bLegacyData = false>
@@ -686,8 +684,6 @@ struct FNetworkPhysicsCallback : public Chaos::IRewindCallback
 	// Delegate on the internal inputs process
 	FOnPreProcessInputsInternal PreProcessInputsInternal;
 	FOnPostProcessInputsInternal PostProcessInputsInternal;
-	FAddResimulationRequestInternal AddResimulationRequestInternal;
-
 	// Bind to this for additional processing on the GT during InjectInputs_External()
 	FOnInjectInputsExternal InjectInputsExternal;
 
@@ -710,9 +706,6 @@ struct FNetworkPhysicsCallback : public Chaos::IRewindCallback
 	{
 		RewindableCallbackObjects.Remove(SimCallbackObject);
 	}
-
-	/** Add potential resimulation requests to the rewind data */
-	virtual void AddResimulationRequest_Internal(const int32 PhysicsStep) override;
 
 	// World owning that callback
 	UWorld* World = nullptr;
@@ -1965,11 +1958,8 @@ private:
 	// Delegate ran at the end of FNetworkPhysicsCallback::ProcessInputs_Internal, used to record and send inputs and states if needed.
 	void OnPostProcessInputs_Internal(const int32 PhysicsStep);
 
-	// Delegate ran to potentially trigger resimulation if needed
-	void OnAddResimulationRequest_Internal(const int32 PhysicsStep);
-
 	// Consume data from async input
-	void ConsumeAsyncInput_Internal(const int32 PhysicsStep, const bool bTriggerResim);
+	void ConsumeAsyncInput(const int32 PhysicsStep);
 
 	/** Get the rigid solver */
 	Chaos::FPBDRigidsSolver* GetRigidSolver();
@@ -2092,7 +2082,6 @@ private:
 
 	FDelegateHandle DelegateOnPreProcessInputs_Internal;
 	FDelegateHandle DelegateOnPostProcessInputs_Internal;
-	FDelegateHandle DelegateOnAddResimulationRequest_Internal;
 };
 
 namespace UE::NetworkPhysicsUtils

@@ -1380,6 +1380,7 @@ public:
 	{
 	}
 
+
 	REWIND_PARTICLE_STATIC_PROPERTY(ParticlePositionRotation, GetX)
 	REWIND_PARTICLE_STATIC_PROPERTY(ParticlePositionRotation, GetR)
 
@@ -1949,7 +1950,7 @@ public:
 	void EndResim();
 
 	/** Check if a frame number is within the currently allowed rewind span */
-	bool IsFrameWithinRewindHistory(int32 Frame) const { return Frame < LatestFrame && Frame >= GetEarliestFrame_Internal(); }
+	bool IsFrameWithinRewindHistory(int32 Frame) { return Frame < LatestFrame && Frame >= GetEarliestFrame_Internal(); }
 
 	/** Request a resimulation by setting a requested frame to rewind to
 	* @param Particle can be used to mark a specific particle as the one triggering the resimulation */
@@ -2260,7 +2261,6 @@ private:
 	// Used to keep track of objects we "freeze" during resim (by making them kinematic and marking them FrozenDuringResim)
 	// and their object state prior to the freezing so it can be set back to its original value
 	TArray<TPair<FParticleSafeRef, EObjectStateType>> FrozenParticles;
-
 	// Resim bubbles start as the swept AABBs of particles needing resim, and grow to encompass nearby kinematic and dynamic particles involved in the resim
 	// Their formation happens in FindParticlesOverlappingResimBubbles()
 	TArray<Chaos::FAABB3> ResimBubbles;
@@ -2314,9 +2314,6 @@ public:
 	*   Return INDEX_NONE to indicate no rewind
 	*/
 	virtual int32 TriggerRewindIfNeeded_Internal(int32 LatestStepCompleted) { return INDEX_NONE; }
-
-	/** Add potential resimulation requests to the rewind data */
-	virtual void AddResimulationRequest_Internal(const int32 PhysicsStep) {}
 
 	/** Called before each rewind step. This is to give user code the opportunity to trigger other code before each rewind step
 	*   Usually to simulate external systems that ran in lock step with the physics sim

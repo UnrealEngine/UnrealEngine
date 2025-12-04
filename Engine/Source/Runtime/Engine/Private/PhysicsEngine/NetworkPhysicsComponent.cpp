@@ -142,11 +142,6 @@ namespace PhysicsReplicationCVars
 	}
 }
 
-namespace Chaos
-{
-	extern CHAOS_API int32 RewindBeforeAdvance;
-}
-
 bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess, TUniqueFunction<TUniquePtr<Chaos::FBaseRewindHistory> ()> CreateHistoryFunction , TUniqueFunction<FNetworkPhysicsData* (const int32)> GetDeltaSourceData)
 {
 	bDeltaSerializationIssue = false;
@@ -391,11 +386,6 @@ void FNetworkPhysicsCallback::PreResimStep_Internal(int32 PhysicsStep, bool bFir
 void FNetworkPhysicsCallback::PostResimStep_Internal(int32 PhysicsStep)
 {
 
-}
-
-void FNetworkPhysicsCallback::AddResimulationRequest_Internal(const int32 PhysicsStep)
-{
-	AddResimulationRequestInternal.Broadcast(PhysicsStep);
 }
 
 int32 FNetworkPhysicsCallback::TriggerRewindIfNeeded_Internal(int32 LatestStepCompleted)
@@ -1827,7 +1817,6 @@ void FAsyncNetworkPhysicsComponent::OnInitialize_Internal()
 			{
 				DelegateOnPreProcessInputs_Internal = SolverCallback->PreProcessInputsInternal.AddRaw(this, &FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal);
 				DelegateOnPostProcessInputs_Internal = SolverCallback->PostProcessInputsInternal.AddRaw(this, &FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal);
-				DelegateOnAddResimulationRequest_Internal = SolverCallback->AddResimulationRequestInternal.AddRaw(this, &FAsyncNetworkPhysicsComponent::OnAddResimulationRequest_Internal);
 			}
 		}
 		else
@@ -1849,9 +1838,6 @@ void FAsyncNetworkPhysicsComponent::OnUninitialize_Internal()
 
 			SolverCallback->PostProcessInputsInternal.Remove(DelegateOnPostProcessInputs_Internal);
 			DelegateOnPostProcessInputs_Internal.Reset();
-
-			SolverCallback->AddResimulationRequestInternal.Remove(DelegateOnAddResimulationRequest_Internal);
-			DelegateOnAddResimulationRequest_Internal.Reset();
 		}
 	}
 
@@ -1872,7 +1858,7 @@ const FNetworkPhysicsSettingsNetworkPhysicsComponent& FAsyncNetworkPhysicsCompon
 	return SettingsComponent.IsValid() ? SettingsComponent.Pin()->NetworkPhysicsComponentSettings : SettingsNetworkPhysicsComponent_Default;
 };
 
-void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 PhysicsStep, const bool bTriggerResim)
+void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 {
 	if (const FAsyncNetworkPhysicsComponentInput* AsyncInput = GetConsumerInput_Internal())
 	{
@@ -1995,36 +1981,36 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 
 			/** Receive data helper */
 			auto ReceiveHelper = [&](Chaos::FBaseRewindHistory* History, Chaos::FBaseRewindHistory* ReceiveData, const bool bImportant, const bool bCompareData)
+			{
+				const bool bCompareDataForRewind = bCompareData && !bIsServer;
+				const int32 TryInjectAtFrame = bIsServer ? PhysicsStep : 0;
+				const int32 ResimFrame = History->ReceiveNewData(*ReceiveData, (bIsServer ? 0 : NetworkPhysicsTickOffset), bCompareDataForRewind, bImportant, TryInjectAtFrame);
+				if (bCompareDataForRewind)
 				{
-					const bool bCompareDataForRewind = bCompareData && !bIsServer && bTriggerResim;
-					const int32 TryInjectAtFrame = bIsServer ? PhysicsStep : 0;
-					const int32 ResimFrame = History->ReceiveNewData(*ReceiveData, (bIsServer ? 0 : NetworkPhysicsTickOffset), bCompareDataForRewind, bImportant, TryInjectAtFrame);
-					if (bCompareDataForRewind)
-					{
-						TriggerResimulation(ResimFrame);
-					}
+					TriggerResimulation(ResimFrame);
+				}
 
 #if !UE_BUILD_SHIPPING
-					if (PhysicsReplicationCVars::ResimulationCVars::bDebugTriggerResimEveryNFrames > 0 && !bIsServer && IsLocallyControlled() && bTriggerResim)
+				if (PhysicsReplicationCVars::ResimulationCVars::bDebugTriggerResimEveryNFrames > 0 && !bIsServer && IsLocallyControlled())
+				{
+					int32 LatestReceivedFrame = ReceiveData->GetLatestFrame() - NetworkPhysicsTickOffset;
+					if (PhysicsStep % PhysicsReplicationCVars::ResimulationCVars::bDebugTriggerResimEveryNFrames == 0)
 					{
-						int32 LatestReceivedFrame = ReceiveData->GetLatestFrame() - NetworkPhysicsTickOffset;
-						if (PhysicsStep % PhysicsReplicationCVars::ResimulationCVars::bDebugTriggerResimEveryNFrames == 0)
-						{
-							TriggerResimulation(LatestReceivedFrame);
-						}
+						TriggerResimulation(LatestReceivedFrame);
 					}
+				}
 #endif // !UE_BUILD_SHIPPING
 
 #if DEBUG_NETWORK_PHYSICS
-					{
-						FString NetRoleString = bIsServer ? FString("SERVER") : (IsLocallyControlled() ? FString("AUTONO") : FString("PROXY "));
-						ReceiveData->DebugData(FString::Printf(TEXT("%s | PT | RECEIVE DATA | LatestFrame: %d | bImportant: %d | Name: %s"), *NetRoleString, ReceiveData->GetLatestFrame(), bImportant, *GetActorName()));
-					}
+				{
+					FString NetRoleString = bIsServer ? FString("SERVER") : (IsLocallyControlled() ? FString("AUTONO") : FString("PROXY "));
+					ReceiveData->DebugData(FString::Printf(TEXT("%s | PT | RECEIVE DATA | LatestFrame: %d | bImportant: %d | Name: %s"), *NetRoleString, ReceiveData->GetLatestFrame(), bImportant, *GetActorName()));
+				}
 #endif
 
-					// Reset the received data after having consumed it
-					ReceiveData->ResetFast();
-				};
+				// Reset the received data after having consumed it
+				ReceiveData->ResetFast();
+			};
 
 			const bool bCompareInput = ComponentSettings.GetCompareInputToTriggerRewind(bCompareInputToTriggerRewind) && IsLocallyControlled();
 			const bool bCompareState = ComponentSettings.GetCompareStateToTriggerRewind(bCompareStateToTriggerRewind) && (IsLocallyControlled() || ComponentSettings.GetCompareStateToTriggerRewindIncludeSimProxies(bCompareStateToTriggerRewindIncludeSimProxies));
@@ -2050,9 +2036,9 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 						}
 					}
 				}
-
+				
 				// If setting is true, request resimulation for sim-proxies when receiving inputs that are newer than latest already received input
-				if (!bIsServer && ComponentSettings.GetTriggerResimOnInputReceive() && !IsLocallyControlled() && bTriggerResim)
+				if (!bIsServer && ComponentSettings.GetTriggerResimOnInputReceive() && !IsLocallyControlled())
 				{
 					const int32 LatestReceiveFrame = AsyncInput->InputData.Get()->GetLatestFrame() - NetworkPhysicsTickOffset;
 					const int32 NextInputFrame = InputHistory.Get()->GetLatestFrame() + 1;
@@ -2132,14 +2118,6 @@ FAsyncNetworkPhysicsComponentOutput& FAsyncNetworkPhysicsComponent::GetAsyncOutp
 	return AsyncOutput;
 }
 
-void FAsyncNetworkPhysicsComponent::OnAddResimulationRequest_Internal(const int32 PhysicsStep)
-{
-	if(Chaos::RewindBeforeAdvance != 0)
-	{ 
-		ConsumeAsyncInput_Internal(PhysicsStep, true);
-	}
-}
-
 void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 PhysicsStep)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(AsyncNetworkPhysicsComponent_OnPreProcessInputs_Internal);
@@ -2151,10 +2129,10 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		bIsSolverResim = Evolution->IsResimming();
 		bIsFirstResimFrame = Evolution->IsResetting();
 	}
-	
+
 	if (!bIsSolverResim)
 	{
-		ConsumeAsyncInput_Internal(PhysicsStep, Chaos::RewindBeforeAdvance == 0);
+		ConsumeAsyncInput(PhysicsStep);
 	}
 
 	const FNetworkPhysicsSettingsNetworkPhysicsComponent& ComponentSettings = GetComponentSettings();
@@ -2171,7 +2149,6 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 	{
 		// Apply replicated state on clients if we are resimulating or on simulated proxies if setting is enabled
 		const bool bApplySimProxyState = ComponentSettings.GetApplySimProxyStateAtRuntime() && !bIsServer && !IsLocallyControlled();
-
 		if ((bApplySimProxyState || bIsSolverResim) && StateHistory && StateData)
 		{
 			FNetworkPhysicsPayload* PhysicsData = StateData.Get();
@@ -2214,7 +2191,6 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		// Apply replicated inputs on server and simulated proxies if setting is enabled, and on local player if we are resimulating
 		const bool bApplySimProxyInput = ComponentSettings.GetApplySimProxyInputAtRuntime() && !bIsServer && !IsLocallyControlled();
 		const bool bApplyServerInput = bIsServer && !IsLocallyControlled();
-
 		if ((bApplyServerInput || bApplySimProxyInput || bIsSolverResim) && InputHistory && InputData)
 		{
 			FNetworkPhysicsPayload* PhysicsData = InputData.Get();
