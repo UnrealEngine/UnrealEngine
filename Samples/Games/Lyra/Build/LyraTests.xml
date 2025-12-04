@@ -104,7 +104,7 @@
 	<!-- =============================================================================== -->
 
 	<!-- Configure specific AutomatedPerfTest runs -->
-	<Include Script="../../../../Engine/Plugins/Performance/AutomatedPerfTesting/Build/Inc/AutomatedPerfTestProjectSettings.xml" />
+	<Include Script="$(RootDir)/Engine/Plugins/Performance/AutomatedPerfTesting/Build/Inc/AutomatedPerfTestProjectSettings.xml" />
 	<Do If="'$(ReplayName)' == ''">
 		<Property Name="ReplayName" Value="$(RootDir)/Samples/Games/Lyra/Build/Replays/LyraSample.replay" />
 	</Do>
@@ -118,7 +118,14 @@
 	<Include Script="../../../../Engine/Build/Graph/Tasks/BuildAndTestProject.xml" />
 
 	<!-- Add BuildAndTest project target node as the base requirement.  We append items to BuildAndTestExtendedRequirements, that need to be performed. -->
-	<Property Name="BuildAndTestExtendedRequirements" Value="BuildAndTest $(ProjectName)" />
+	<Property Name="BuildAndTestExtendedRequirements" Value="BuildAndTest $(ProjectName)"/>
+
+	<!-- Add the APT Zen Streaming AutomatedPerfTests -->
+	<Include Script="$(RootDir)/Engine/Plugins/Performance/AutomatedPerfTesting/Build/Inc/AutomatedPerfTestZenStreaming.xml" />
+
+	<Do If="$(DoBuildZenStreaming)">	
+		<Property Name="BuildAndTestExtendedRequirements" Value="$(BuildAndTestExtendedRequirements);Zen Streaming $(ProjectName)"/>
+	</Do>
 
 	<!-- =============================================================================== -->
 	<!-- CONTENT VALIDATION -->
