@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Features/Browser/BrowserFeature.h"
 #include "Features/StatusBar/StatusBarFeature.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -26,10 +27,12 @@ private:
 	 * View model for interacting with sandbox system.
 	 * Shared pointer in case the UI to avoid crash in case that though some bug the UI outlives this app for whatever reason.
 	 */
-	const TSharedRef<FSandboxSystemModel> SandboxViewModel;
+	const TSharedRef<FSandboxSystemModel> SandboxModel;
 	
 	/** Extends the status bar for Sandboxed Editing. */
 	const FStatusBarFeature StatusBarFeature;
+	/** Extends the editor with a nomad tab containing a browser for sandboxes. */
+	const FBrowserFeature BrowserFeature;
 };
 }
 

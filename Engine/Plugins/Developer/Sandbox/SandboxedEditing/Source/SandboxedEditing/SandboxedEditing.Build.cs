@@ -22,7 +22,8 @@ namespace UnrealBuildTool.Rules
 					"Slate", 
 					"SlateCore", 
 					"ToolMenus", 
-					"ToolWidgets",
+					"ToolWidgets", 
+					"WorkspaceMenuStructure",
 				}
 			);
 		}

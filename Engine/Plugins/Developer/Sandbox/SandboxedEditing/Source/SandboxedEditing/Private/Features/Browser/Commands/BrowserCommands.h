@@ -1,0 +1,30 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Framework/Commands/Commands.h"
+
+namespace UE::SandboxedEditing
+{
+/** Commands used in the browser feature. */
+class FBrowserCommands : public TCommands<FBrowserCommands>
+{
+public:
+	
+	FBrowserCommands();
+	
+	//~ Begin TCommands Interface
+	virtual void RegisterCommands() override;
+	//~ End TCommands Interface
+	
+	/** Starts the workflow for creating a new sandbox. */
+	TSharedPtr<FUICommandInfo> CreateNewSandbox;
+	
+	/** Cancel the current operation, such as renaming or creating a sandbox. */
+	TSharedPtr<FUICommandInfo> Cancel;
+	
+	/** Leaves the current sandbox. */
+	TSharedPtr<FUICommandInfo> LeaveSandbox;
+};
+}
+

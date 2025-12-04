@@ -18,6 +18,11 @@ public:
 
 	FSandboxedEditingStyle();
 	virtual ~FSandboxedEditingStyle() override;
+	
+private:
+	
+	void RegisterBrowserStyle();
+	void RegisterSharedStyle();
 };
 }
 

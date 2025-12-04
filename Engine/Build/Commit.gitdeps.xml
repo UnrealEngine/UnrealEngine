@@ -103027,6 +103027,10 @@
     <File Name="Engine/Plugins/Developer/RenderDocPlugin/Resources/ViewportIcon16.png" Hash="39cf3542f91d6a1fb7119c5cceb46438367f9796" />
     <File Name="Engine/Plugins/Developer/RiderSourceCodeAccess/Resources/Rider.svg" Hash="5a776bbec5307955eec3e94faae3ff6db09b43e2" />
     <File Name="Engine/Plugins/Developer/RiderSourceCodeAccess/Resources/RiderRefresh.svg" Hash="88cc060ace5219122cc10609e0a514068f59c66d" />
+    <File Name="Engine/Plugins/Developer/Sandbox/SandboxedEditing/Content/DeleteSandbox_48.png" Hash="3e0cc6e28c6782f90adacc4ab4462efc676bee71" />
+    <File Name="Engine/Plugins/Developer/Sandbox/SandboxedEditing/Content/LeaveSandbox_48.png" Hash="0e4d9ebafbcda91d0254965b1020e3d10fd86374" />
+    <File Name="Engine/Plugins/Developer/Sandbox/SandboxedEditing/Content/NewSandbox_24.svg" Hash="85f053418df196995caf372700bba6fb41374c22" />
+    <File Name="Engine/Plugins/Developer/Sandbox/SandboxedEditing/Content/SandboxBrowserIcon_24.svg" Hash="85f053418df196995caf372700bba6fb41374c22" />
     <File Name="Engine/Plugins/Developer/SubversionSourceControl/Resources/Icon128.png" Hash="3fbeb903f8d55a494392087faab41891dc846bd4" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.10/lib/Linux/liboo2texlinux64.a" Hash="7d82ae15d581d20056c677708d612616edfd33c8" />
     <File Name="Engine/Plugins/Developer/TextureFormatOodle/Sdks/2.9.10/lib/Linux/liboo2texlinux64.so.9" Hash="16ce268618deeebe5157d2b505b799c6b1b13b7d" />

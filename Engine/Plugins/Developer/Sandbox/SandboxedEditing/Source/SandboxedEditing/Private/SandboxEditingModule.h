@@ -19,7 +19,7 @@ public:
 private:
 
 	/** Manages all the business logic and creates the editor workflows. */
-	FSandboxedEditingApp EditingApp;
+	TUniquePtr<FSandboxedEditingApp> EditingApp;
 };
 }
 

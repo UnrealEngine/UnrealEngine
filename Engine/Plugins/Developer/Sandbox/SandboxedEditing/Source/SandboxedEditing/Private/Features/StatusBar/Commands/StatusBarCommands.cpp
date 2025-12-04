@@ -13,7 +13,7 @@ FStatusBarCommands::FStatusBarCommands()
 	(
 		"SandboxedEditing.StatusBar",
 		NSLOCTEXT("Contexts", "SandboxedEditing", "SandboxedEditing"),
-		"LevelEditor",
+		NAME_None,
 		FAppStyle::GetAppStyleSetName()
 	)
 {}

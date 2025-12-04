@@ -1,0 +1,159 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SSandboxListView.h"
+
+#include "Features/Browser/ViewModels/List/SandboxListItem.h"
+#include "Features/Browser/ViewModels/List/SandboxListViewModel.h"
+#include "Features/Browser/ViewModels/SandboxControlsViewModel.h"
+#include "Features/Browser/Widgets/Unsandboxed/List/SCreateSandboxListRow.h"
+#include "SSandboxListRow.h"
+#include "SandboxedEditingStyle.h"
+#include "Utils/BreakBehavior.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/SListView.h"
+
+#define LOCTEXT_NAMESPACE "SSandboxListView"
+
+namespace UE::SandboxedEditing
+{
+void SSandboxListView::Construct(const FArguments& InArgs, const FViewModels& InViewModels)
+{
+	ListViewModel = InViewModels.ListViewModel;
+	ControlsViewModel = InViewModels.ControlsViewModel;
+	HighlightTextAttr = InArgs._HighlightText;
+	ColumnFactoryMap = InArgs._ColumnFactories;
+	
+	ChildSlot
+	[
+		SAssignNew(ListView, SListView<TSharedPtr<FSandboxListItem>>)
+		.ListItemsSource(&Items)
+		.OnGenerateRow(this, &SSandboxListView::OnGenerateRow)
+		.OnMouseButtonDoubleClick(this, &SSandboxListView::OnItemDoubleClicked)
+		.HeaderRow(MakeHeaderRow())
+	];
+	
+	ControlsViewModel->OnCreationWorkflowStarted().AddSP(this, &SSandboxListView::OnCreationWorkflowStarted);
+	ControlsViewModel->OnCreationWorkflowEnded().AddSP(this, &SSandboxListView::OnCreationWorkflowEnded);
+	if (const FSandboxCreationWorkflow* CurrentWorkflow = ControlsViewModel->GetCurrentCreationWorkflow())
+	{
+		OnCreationWorkflowStarted(*CurrentWorkflow);
+	}
+	
+	ListViewModel->OnItemsChanged().AddSP(this, &SSandboxListView::OnItemsChanged);
+	
+	// Finally, refresh the UI to display all the current items.
+	OnItemsChanged();
+}
+
+void SSandboxListView::ForEachSelectedItem(TFunctionRef<EBreakBehavior(const FString& InRootPath)> InCallback) const
+{
+	// We should report no selection while we're in some kind of operation / workflow.
+	if (DummyItem)
+	{
+		return;
+	}
+	
+	for (const TSharedPtr<FSandboxListItem>& Item : ListView->GetSelectedItems())
+	{
+		if (InCallback(Item->SandboxInfo.SandboxRoot) == EBreakBehavior::Break)
+		{
+			break;
+		}
+	}
+}
+
+TOptional<FString> SSandboxListView::GetSelectedItem() const
+{
+	return NumSelected() == 1 ? ListView->GetSelectedItems()[0]->SandboxInfo.SandboxRoot : TOptional<FString>{};
+}
+
+int32 SSandboxListView::NumSelected() const
+{
+	return DummyItem ? 0 : ListView->GetNumItemsSelected();
+}
+
+TSharedRef<SHeaderRow> SSandboxListView::MakeHeaderRow()
+{
+	const TSharedRef<SHeaderRow> HeaderRow = SNew(SHeaderRow);
+		
+	for (FName ColumnId : ListViewModel->GetDisplayedColumns())
+	{
+		if (const TSharedRef<ISandboxWidgetFactory>* Factory = ColumnFactoryMap.Find(ColumnId))
+		{
+			HeaderRow->AddColumn(Factory->Get().MakeColumnArguments());
+		}
+	}
+	
+	return HeaderRow;
+}
+
+TSharedRef<ITableRow> SSandboxListView::OnGenerateRow(TSharedPtr<FSandboxListItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable)
+{
+	check(InItem);
+	const FMargin Padding = FSandboxedEditingStyle::Get().GetMargin("SandboxedEditing.Browser.RowPadding");
+	
+	const bool bIsDummyItem = DummyItem && InItem == DummyItem->Item; 
+	if (bIsDummyItem)
+	{
+		switch (DummyItem->Type)
+		{
+		case EDummySandboxItemType::CreateSandbox: return SNew(SCreateSandboxListRow, InOwnerTable)
+			.Padding(Padding)
+			.Workflow_Lambda([this]{ return ControlsViewModel->GetCurrentCreationWorkflow(); });
+		default: break;
+		}
+	}
+	
+	return SNew(SSandboxListRow, InItem.ToSharedRef(), InOwnerTable)
+		.ColumnFactories(ColumnFactoryMap)
+		.Padding(Padding)
+		.HighlightText(HighlightTextAttr);
+}
+
+void SSandboxListView::OnItemDoubleClicked(TSharedPtr<FSandboxListItem> InItem)
+{
+	if (DummyItem && DummyItem->Item == InItem)
+	{
+		return;
+	}
+	
+	ControlsViewModel->LoadSandbox(InItem->SandboxInfo.SandboxRoot);
+}
+
+void SSandboxListView::OnItemsChanged()
+{
+	const TArray<TSharedPtr<FSandboxListItem>>& NewItems = ListViewModel->GetItems();
+	const bool bHasDummyItem = DummyItem.IsSet();
+	
+	Items.Empty(NewItems.Num() + static_cast<int32>(bHasDummyItem));
+	if (bHasDummyItem)
+	{
+		Items.Add(DummyItem->Item);
+	}
+	Items.Append(NewItems);
+	
+	ListView->RequestListRefresh();
+}
+
+void SSandboxListView::OnCreationWorkflowStarted(const FSandboxCreationWorkflow& InWorkflow)
+{
+	if (ensure(!DummyItem))
+	{
+		DummyItem.Emplace(MakeShared<FSandboxListItem>(FSandboxInfo{}), EDummySandboxItemType::CreateSandbox);
+		Items.Insert(DummyItem->Item, 0);
+		ListView->RequestListRefresh();
+	}
+}
+
+void SSandboxListView::OnCreationWorkflowEnded()
+{
+	if (ensure(DummyItem))
+	{
+		Items.RemoveSingle(DummyItem->Item);
+		DummyItem.Reset();
+		ListView->RequestListRefresh();
+	}
+}
+}
+
+#undef LOCTEXT_NAMESPACE

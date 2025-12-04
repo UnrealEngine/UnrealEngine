@@ -3,7 +3,7 @@
 #include "SSandboxStatusBarWidget.h"
 
 #include "Features/StatusBar/Commands/StatusBarCommands.h"
-#include "Framework/Models/SandboxItem.h"
+#include "Framework/Models/SandboxInfo.h"
 #include "Framework/Models/SandboxSystemModel.h"
 #include "Framework/Notifications.h"
 #include "SActionButton.h"
@@ -86,10 +86,12 @@ void SSandboxStatusBarWidget::BuildSandboxesMenu(UToolMenu* InMenuBuilder)
 	Section.AddDynamicEntry("Existing Sandboxes",
 		FNewToolMenuSectionDelegate::CreateLambda([this](FToolMenuSection& InSection)
 	{
-		const TArray<FSandboxItem> Sandboxes = ViewModel->GetKnownSandboxes();
+		TArray<FSandboxInfo> Sandboxes = ViewModel->GetKnownSandboxes();
+		// Display them in alphabetical order
+		Sandboxes.Sort();
 
 		TArray<FString> DuplicateNameDetection;
-		for (const FSandboxItem& Sandbox : Sandboxes)
+		for (const FSandboxInfo& Sandbox : Sandboxes)
 		{
 			// Tool menus want unique names. It could happen that the user goes into the file system and manually edits the name entry in the JSON.
 			const FName MenuName(

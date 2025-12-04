@@ -13,7 +13,7 @@
 	"EnabledByDefault": false,
 	"CanContainContent": false,
 	"Hidden": true,
-	"IsBetaVersion": true,
+	"IsBetaVersion": false,
 	"Installed": false,
 	"Modules": [
 		{

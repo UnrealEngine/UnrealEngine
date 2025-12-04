@@ -2,15 +2,20 @@
 
 #include "SandboxSystemModel.h"
 
+#include "Containers/UnrealString.h"
 #include "Data/SandboxMetaData.h"
 #include "Framework/Models/CreateSandboxArgs.h"
-#include "Framework/Models/SandboxItem.h"
+#include "Framework/Models/SandboxInfo.h"
 #include "IFileSandboxCoreModule.h"
 #include "ISandboxInstance.h"
 #include "ISandboxManager.h"
+#include "ISandboxRepository.h"
 #include "Misc/Paths.h"
 #include "Templates/Function.h"
 #include "Types/EBreakBehavior.h"
+#include "Types/SandboxMetaInfo.h"
+#include "Types/Manager/DeleteSandboxByDirectoryArgs.h"
+#include "Types/Manager/DeleteSandboxResult.h"
 #include "Types/Manager/LoadSandboxByDirectoryArgs.h"
 #include "Types/Manager/NewSandboxArgs.h"
 
@@ -18,6 +23,38 @@
 
 namespace UE::SandboxedEditing
 {
+FSandboxSystemModel::FSandboxSystemModel()
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	
+	ISandboxManager& Manager = Module.GetSandboxManager();
+	Manager.OnPostSandboxStartup().AddRaw(this, &FSandboxSystemModel::BroadcastOnLoadSandbox);
+	Manager.OnPostSandboxShutdown().AddRaw(this, &FSandboxSystemModel::BroadcastOnLeaveSandbox);
+	
+	ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
+	Repository.OnSandboxesChanged().AddRaw(this, &FSandboxSystemModel::OnSandboxesChanged);
+	Repository.OnSandboxMetaDataChanged().AddRaw(this, &FSandboxSystemModel::OnMetaDataChanged);
+}
+
+FSandboxSystemModel::~FSandboxSystemModel()
+{
+	using namespace FileSandboxCore;
+	
+	if (IFileSandboxCoreModule::IsAvailable())
+	{
+		IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+		
+		ISandboxManager& Manager = Module.GetSandboxManager();
+		Manager.OnPostSandboxStartup().RemoveAll(this);
+		Manager.OnPostSandboxShutdown().RemoveAll(this);
+		
+		ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
+		Repository.OnSandboxesChanged().RemoveAll(this);
+		Repository.OnSandboxMetaDataChanged().RemoveAll(this);
+	}
+}
+
 bool FSandboxSystemModel::CreateNewSandbox(const FCreateSandboxArgs& InArgs)
 {
 	if (!CanCreateNewSandbox(InArgs.Name))
@@ -42,12 +79,13 @@ bool FSandboxSystemModel::CanCreateNewSandbox(const FString& InName, FText* Reas
 {
 	FileSandboxCore::EDirectorySuitability Suitability = FileSandboxCore::DetermineDirectorySuitability(InName);
 
-	if (Reason)
+	const bool bIsSuitable = Suitability == FileSandboxCore::EDirectorySuitability::Suitable;
+	if (Reason && !bIsSuitable)
 	{
 		*Reason = FileSandboxCore::FormatDirectorySuitabilityAsReason(Suitability, InName);
 	}
 	
-	return Suitability == FileSandboxCore::EDirectorySuitability::Suitable;
+	return bIsSuitable;
 }
 
 bool FSandboxSystemModel::LoadSandbox(const FString& InRootDirectory)
@@ -92,6 +130,36 @@ bool FSandboxSystemModel::CanLeaveSandbox() const
 	return SandboxManager.GetActiveSandboxInstance() != nullptr;
 }
 
+void FSandboxSystemModel::DeleteSandbox(const FString& InSandboxRoot) const
+{
+	if (CanDeleteSandbox(InSandboxRoot))
+	{
+		using namespace FileSandboxCore;
+		IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+		ISandboxManager& SandboxManager = Module.GetSandboxManager();
+		SandboxManager.DeleteSandbox(FDeleteSandboxByDirectoryArgs{ InSandboxRoot });
+	}
+}
+
+#define SET_REASON(ReasonText) if (OutReason){ *OutReason = ReasonText; }
+bool FSandboxSystemModel::CanDeleteSandbox(const FString& InSandboxRoot, FText* OutReason) const
+{
+	if (IsActiveSandbox(InSandboxRoot))
+	{
+		SET_REASON(LOCTEXT("Delete.ActiveSandbox", "Cannot delete active sandbox"));
+		return false;
+	}
+	
+	if (!FileSandboxCore::IsRootSandboxDirectory(InSandboxRoot))
+	{
+		SET_REASON(LOCTEXT("Delete.NotSandbox", "Directory does not contain any sandbox"));
+		return false;
+	}
+	
+	return true;
+}
+#undef SET_REASON
+
 void FSandboxSystemModel::PersistAllChanges() const
 {
 	using namespace FileSandboxCore;
@@ -128,6 +196,14 @@ bool FSandboxSystemModel::CanDiscardAllChanges() const
 	return HasActiveSandbox();
 }
 
+FString FSandboxSystemModel::GetActiveSandboxPath() const
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxInstance* SandboxInstance = Module.GetSandboxManager().GetActiveSandboxInstance();
+	return SandboxInstance ? SandboxInstance->GetRootDirectory() : FString();
+}
+
 FString FSandboxSystemModel::GetActiveSandboxName() const
 {
 	using namespace FileSandboxCore;
@@ -143,26 +219,53 @@ bool FSandboxSystemModel::HasActiveSandbox() const
 	return Module.GetSandboxManager().GetActiveSandboxInstance() != nullptr;
 }
 
-TArray<FSandboxItem> FSandboxSystemModel::GetKnownSandboxes() const
+void FSandboxSystemModel::ForEachSandbox(TFunctionRef<void(const FSandboxInfo& InRoot)> InProcess) const
 {
 	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	
-	// This is very inefficient because it loads up every single manifest file, parses the JSON, etc.
-	// We should add a cache to FileSandboxCore for this.
-	TArray<FSandboxItem> SandboxDirectories;
-	ForEachSandbox([&SandboxDirectories](const FString& Directory)
+	ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
+	Repository.ForEachSandbox([&InProcess](const FString& InRootPath, const FSandboxMetaInfo& MetaInfo)
 	{
-		if (TOptional<FFileSandboxCore_SandboxMetaData> MetaData = LoadMetaData(Directory))
-		{
-			SandboxDirectories.Emplace(MoveTemp(MetaData->Name), MoveTemp(MetaData->Description), Directory);
-		}
-		return EBreakBehavior::Continue;
+		const FFileSandboxCore_SandboxMetaData MetaData = MetaInfo.UserMetaData;
+		InProcess(FSandboxInfo(MetaData.Name, MetaData.Description, InRootPath, GetLastModified(InRootPath), MetaInfo.VersionInfo.EngineVersion));
+		return FileSandboxCore::EBreakBehavior::Continue;
 	});
+}
 
-	// Display them in alphabetical order
-	SandboxDirectories.Sort();
+TArray<FSandboxInfo> FSandboxSystemModel::GetKnownSandboxes() const
+{
+	TArray<FSandboxInfo> Result;
+	ForEachSandbox([&Result](const FSandboxInfo& Info) { Result.Add(Info); });
+	return Result;
+}
+
+TOptional<FSandboxInfo> FSandboxSystemModel::GetSandboxInfo(const FString& InSandboxRoot) const
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
 	
-	return SandboxDirectories;
+	TOptional<FSandboxInfo> Result;
+	Repository.ReadMetaData(InSandboxRoot, [&InSandboxRoot, &Result](const FSandboxMetaInfo& MetaInfo)
+	{
+		const FFileSandboxCore_SandboxMetaData MetaData = MetaInfo.UserMetaData;
+		Result.Emplace(MetaData.Name, MetaData.Description, InSandboxRoot, MetaInfo.LastModified, MetaInfo.VersionInfo.EngineVersion);
+	});
+	return Result;
+}
+
+void FSandboxSystemModel::SetDescription(const FString& InSandboxRoot, const FString& InDescription) const
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
+	Repository.ReadMetaData(InSandboxRoot, [&InSandboxRoot, &InDescription](const FSandboxMetaInfo& MetaInfo)
+	{
+		FFileSandboxCore_SandboxMetaData MetaData = MetaInfo.UserMetaData;
+		MetaData.Description = InDescription;
+		SaveMetaData(MetaData, InSandboxRoot);
+	});
 }
 }
 

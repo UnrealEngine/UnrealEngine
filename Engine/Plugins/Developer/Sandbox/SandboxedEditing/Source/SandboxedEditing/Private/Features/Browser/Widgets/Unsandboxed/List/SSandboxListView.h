@@ -1,0 +1,90 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "DummySandboxItem.h"
+#include "Features/Browser/ViewModels/SandboxCreationWorkflow.h"
+#include "Columns/SandboxColumns.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SCompoundWidget.h"
+
+class SHeaderRow;
+class ITableRow;
+class STableViewBase;
+template <typename ItemType> class SListView;
+
+namespace UE::SandboxedEditing
+{
+class FSandboxControlsViewModel;
+class FSandboxListItem;
+class FSandboxListViewModel;
+enum class EBreakBehavior : uint8;
+
+/** A list view containing all the sandboxes. */
+class SSandboxListView : public SCompoundWidget
+{
+public:
+	
+	struct FViewModels
+	{
+		TSharedRef<FSandboxListViewModel> ListViewModel;
+		TSharedRef<FSandboxControlsViewModel> ControlsViewModel;
+	};
+	
+	SLATE_BEGIN_ARGS(SSandboxListView){}
+		/** The text to highlight in the columns. */
+		SLATE_ATTRIBUTE(FText, HighlightText)
+		/** Used to build the columns. */
+		SLATE_ARGUMENT(FSandboxColumnFactoryMap, ColumnFactories)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const FViewModels& InViewModels);
+	
+	/** Enumerates every selected sandbox. */
+	void ForEachSelectedItem(TFunctionRef<EBreakBehavior(const FString& InRootPath)> InCallback) const;
+	
+	/** @return The sandbox that is selected if exactly one item is selected. */
+	TOptional<FString> GetSelectedItem() const;
+	
+	/** @return Number of items selected */
+	int32 NumSelected() const;
+	
+private:
+	
+	/** Knows about the items that are displayed in the browser. */
+	TSharedPtr<FSandboxListViewModel> ListViewModel;
+	/** Responds to creation of FSandboxCreationWorkflow by adding a dummy row into the table view. */
+	TSharedPtr<FSandboxControlsViewModel> ControlsViewModel;
+	
+	/** Used to build the columns. */
+	FSandboxColumnFactoryMap ColumnFactoryMap;
+	/** The text to highlight in the columns. */
+	TAttribute<FText> HighlightTextAttr;
+	
+	/** Displays the items. */
+	TSharedPtr<SListView<TSharedPtr<FSandboxListItem>>> ListView;
+	/** The items displayed in the ListView. A copy of the items in ListViewModel plus any dummy row. */
+	TArray<TSharedPtr<FSandboxListItem>> Items;
+	
+	/**
+	 * Dummy item used to make the ListView display an additional row, e.g. for creating a new sandbox.
+	 * Usually inserted at the beginning of items while in a creation workflow. It is inserted first so it's displayed on the top.
+	 */
+	TOptional<FDummySandboxItemInfo> DummyItem;
+	
+	/** @return The header row to display at the top of the table */
+	TSharedRef<SHeaderRow> MakeHeaderRow();
+	
+	/** @return Widget for the items */
+	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FSandboxListItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
+	/** Loads the clicked sandbox */
+	void OnItemDoubleClicked(TSharedPtr<FSandboxListItem> InItem);
+
+	/** Invoked when the list needs to be regenerated. */
+	void OnItemsChanged();
+	
+	void OnCreationWorkflowStarted(const FSandboxCreationWorkflow& InWorkflow);
+	void OnCreationWorkflowEnded();
+};
+}
+

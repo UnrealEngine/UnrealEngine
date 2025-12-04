@@ -1,0 +1,101 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "WidgetUtils.h"
+
+#include "SNegativeActionButton.h"
+#include "SPositiveActionButton.h"
+#include "Framework/SlateDelegates.h"
+#include "Framework/Commands/UICommandInfo.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Internationalization/Text.h"
+#include "Misc/Attribute.h"
+#include "Styling/AppStyle.h"
+#include "Styling/SlateColor.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+
+namespace UE::SandboxedEditing
+{
+TSharedRef<SWidget> MakeIconButton(
+	const TAttribute<const FSlateBrush*>& Icon,
+	const TAttribute<FText>& Tooltip, 
+	const TAttribute<bool>& EnabledAttribute, 
+	const FOnClicked& OnClicked, 
+	const TAttribute<EVisibility>& Visibility
+	)
+{
+	return SNew(SButton)
+		.OnClicked(OnClicked)
+		.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
+		.ToolTipText(Tooltip)
+		.Visibility(Visibility)
+		.IsEnabled(EnabledAttribute)
+		.VAlign(VAlign_Center)
+		.HAlign(HAlign_Center)
+		[
+			SNew(SImage)
+			.Image(Icon)
+			.ColorAndOpacity(FSlateColor::UseForeground())
+		];
+}
+
+TSharedRef<SWidget> MakeIconButtonByCommand(
+	const TAttribute<const FSlateBrush*>& Icon,
+	const TSharedPtr<FUICommandList>& InCommandList,
+	const TSharedPtr<FUICommandInfo>& InCommand,
+	const TAttribute<FText>& OverrideTooltip,
+	const TAttribute<EVisibility>& Visibility
+)
+{
+	return MakeIconButton(
+		Icon, 
+		OverrideTooltip.IsBound() || OverrideTooltip.IsSet() ? OverrideTooltip : InCommand->GetDescription(), 
+		TAttribute<bool>::CreateLambda([InCommandList, InCommand]
+		{
+			const FUIAction* Action = InCommandList->GetActionForCommand(InCommand);
+			return Action && Action->CanExecute();
+		}),
+		FOnClicked::CreateLambda([InCommandList, InCommand]
+		{
+			if (const FUIAction* Action = InCommandList->GetActionForCommand(InCommand))
+			{
+				Action->Execute();
+			}
+			return FReply::Handled();
+		}), 
+		Visibility)
+	;
+}
+
+TSharedRef<SWidget> MakePositiveActionButton(
+	const TAttribute<const FSlateBrush*>& Icon, 
+	const TAttribute<FText>& Tooltip, 
+	const TAttribute<bool>& EnabledAttribute, 
+	const FOnClicked& OnClicked, 
+	const TAttribute<EVisibility>& Visibility
+		)
+{
+	return SNew(SPositiveActionButton)
+		.OnClicked(OnClicked)
+		.ToolTipText(Tooltip)
+		.Visibility(Visibility)
+		.IsEnabled(EnabledAttribute)
+		.Icon(Icon);
+}
+
+TSharedRef<SWidget> MakeNegativeActionButton(
+	const TAttribute<const FSlateBrush*>& Icon, 
+	const TAttribute<FText>& Tooltip, 
+	const TAttribute<bool>& EnabledAttribute, 
+	const FOnClicked& OnClicked, 
+	const TAttribute<EVisibility>& Visibility
+		)
+{
+	return SNew(SNegativeActionButton)
+		.OnClicked(OnClicked)
+		.ToolTipText(Tooltip)
+		.Visibility(Visibility)
+		.IsEnabled(EnabledAttribute)
+		.Icon(Icon);
+}
+}

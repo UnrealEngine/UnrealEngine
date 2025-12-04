@@ -7,7 +7,8 @@
 namespace UE::SandboxedEditing
 {
 FSandboxedEditingApp::FSandboxedEditingApp()
-	: SandboxViewModel(MakeShared<FSandboxSystemModel>())
-	, StatusBarFeature(SandboxViewModel)
+	: SandboxModel(MakeShared<FSandboxSystemModel>())
+	, StatusBarFeature(SandboxModel)
+	, BrowserFeature(SandboxModel)
 {}
 }

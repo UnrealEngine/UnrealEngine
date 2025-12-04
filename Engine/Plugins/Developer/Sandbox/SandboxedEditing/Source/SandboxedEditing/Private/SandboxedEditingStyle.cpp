@@ -2,6 +2,7 @@
 
 #include "SandboxedEditingStyle.h"
 
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
 namespace UE::SandboxedEditing
@@ -11,16 +12,17 @@ FSandboxedEditingStyle& FSandboxedEditingStyle::Get()
 	static FSandboxedEditingStyle Style;
 	return Style;
 }
-	
+
 FSandboxedEditingStyle::FSandboxedEditingStyle()
 	: FSlateStyleSet("SandboxedEditingStyle")
 {
-	const FString PluginContentDir = FPaths::EnginePluginsDir() / TEXT("Developer") / TEXT("Sandbox") / TEXT("SandboxedEditing") / TEXT("Resources");
+	const FString PluginContentDir = FPaths::EnginePluginsDir() / TEXT("Developer") / TEXT("Sandbox") / TEXT("SandboxedEditing") / TEXT("Content");
 	const FString EngineEditorSlateDir = FPaths::EngineContentDir() / TEXT("Editor") / TEXT("Slate");
 	SetContentRoot(PluginContentDir);
 	SetCoreContentRoot(EngineEditorSlateDir);
 	
-	Set("SandboxedEditing.Icons.CreateNewSandbox", new FSlateColorBrush(FLinearColor::Red));
+	RegisterBrowserStyle();
+	RegisterSharedStyle();
 	
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
@@ -28,5 +30,30 @@ FSandboxedEditingStyle::FSandboxedEditingStyle()
 FSandboxedEditingStyle::~FSandboxedEditingStyle()
 {
 	FSlateStyleRegistry::UnRegisterSlateStyle(*this);
+}
+
+void FSandboxedEditingStyle::RegisterBrowserStyle()
+{
+	const FLinearColor IconColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 1.f));
+	const FVector2D Icon24x24(24.0f, 24.0f);
+	
+	Set("SandboxedEditing.Browser.Icon", new IMAGE_BRUSH_SVG("SandboxBrowserIcon_24", Icon24x24, IconColorAndOpacity));
+	Set("SandboxedEditing.Browser.NewSandbox", new IMAGE_BRUSH_SVG("NewSandbox_24", Icon24x24, IconColorAndOpacity));
+	Set("SandboxedEditing.Browser.DeleteSandbox", new IMAGE_BRUSH("DeleteSandbox_48", Icon24x24, IconColorAndOpacity));
+	Set("SandboxedEditing.Browser.LeaveSandbox", new IMAGE_BRUSH("LeaveSandbox_48", Icon24x24, IconColorAndOpacity));
+	
+	Set("SandboxedEditing.Browser.RowPadding", FMargin(0.f, 4.f));
+	Set("SandboxedEditing.Browser.NameColumn.Padding", FMargin(16.f, 0.f, 0.f, 0.f));
+	Set("SandboxedEditing.Browser.NameColumn.FillWidth", 2.f);
+	Set("SandboxedEditing.Browser.VersionColumn.Padding", FMargin(8.f, 0.f, 0.f, 0.f));
+	Set("SandboxedEditing.Browser.VersionColumn.FillWidth", 1.f);
+	Set("SandboxedEditing.Browser.LastModifiedColumn.Padding", FMargin(8.f, 0.f, 0.f, 0.f));
+	Set("SandboxedEditing.Browser.LastModifiedColumn.FillWidth", 1.f);
+	
+}
+
+void FSandboxedEditingStyle::RegisterSharedStyle()
+{
+	
 }
 }

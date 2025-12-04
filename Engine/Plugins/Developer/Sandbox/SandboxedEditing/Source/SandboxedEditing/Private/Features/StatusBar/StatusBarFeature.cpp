@@ -4,7 +4,6 @@
 
 #include "ToolMenus.h"
 #include "Features/StatusBar/Widgets/SSandboxStatusBarWidget.h"
-#include "Framework/Application/SlateApplication.h"
 
 namespace UE::SandboxedEditing
 {
@@ -17,11 +16,6 @@ static TSharedRef<SWidget> CreateStatusBarWidget(const TSharedRef<FSandboxSystem
 
 static void RegisterStatusBar(const TSharedRef<FSandboxSystemModel>& InViewModel, const FStatusBarCommandMappings& InCommandMappings)
 {
-	if (!FSlateApplication::IsInitialized())
-	{
-		return;
-	}
-	
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.StatusBar.ToolBar"));
 	FToolMenuSection& AssetManagementSection = Menu->AddSection(
 		TEXT("Asset Management"), FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::First)
