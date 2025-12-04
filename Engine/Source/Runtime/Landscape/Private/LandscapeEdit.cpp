@@ -117,6 +117,7 @@ static TAutoConsoleVariable<int32> CVarLandscapeApplyPhysicalMaterialChangesImme
     TEXT("Applies physical material task changes immediately rather than during the next cook/PIE."));
 
 extern FAutoConsoleVariable CVarStripLayerTextureMipsOnLoad;
+extern FAutoConsoleVariable CVarLandscapeSilenceInvalidPropertyOverridesMapCheckWarnings;
 
 #if WITH_EDITOR
 
@@ -6272,6 +6273,58 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		LandscapeMaterialChangedDelegate.Broadcast();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+}
+
+void ALandscapeStreamingProxy::CheckOverriddenSharedProperties()
+{
+	ALandscape* ParentLandscape = GetLandscapeActor();
+	if (ParentLandscape == nullptr)
+	{
+		// Cannot validate anything without the parent 
+		return;
+	}
+
+	TArray<FName> PropertiesToUnOverride;
+	auto AddSharedPropertyOverrideMapCheckMessage = [this, &PropertiesToUnOverride](const FName& InOverriddenProperty)
+		{
+			FFormatNamedArguments Arguments;
+			Arguments.Add(TEXT("PropertyName"), FText::FromString(InOverriddenProperty.ToString()));
+			TWeakObjectPtr<ALandscapeStreamingProxy> LandscapeStreamingProxyWeakPtr = this;
+
+			FMessageLog MessageLog("MapCheck");
+			TSharedRef<FTokenizedMessage> TokenizedMessage = CVarLandscapeSilenceInvalidPropertyOverridesMapCheckWarnings->GetBool() ? MessageLog.Info() : MessageLog.Warning();
+			TokenizedMessage->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
+				->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_InvalidLandscapePropertyOverride", "The Landscape property {PropertyName} has been overridden but points to an invalid asset. It's most likely a mistake. The engine default material will be used. "), Arguments)))
+				->AddToken(FMapErrorToken::Create(FMapErrors::LandscapeProxyInvalidPropertyOverride_Warning))
+				->AddToken(FActionToken::Create(LOCTEXT("MapCheck_UnOverrideProperty", "Un-override property"), FText::Format(LOCTEXT("MapCheck_UnOverrideProperty_Desc", "Un-override {PropertyName}."), Arguments),
+					FOnActionTokenExecuted::CreateLambda([LandscapeStreamingProxyWeakPtr, PropertyName = InOverriddenProperty]()
+						{
+							if (LandscapeStreamingProxyWeakPtr.IsValid())
+							{
+								LandscapeStreamingProxyWeakPtr->SetSharedPropertyOverride(PropertyName, false);
+							}
+						}),
+					/*bInSingleUse = */true));
+		};
+
+	// If the user has set a material override but left the material unset, this is most likely a mistake : 
+	if ((ParentLandscape->LandscapeMaterial != nullptr) && (LandscapeMaterial == nullptr) && IsSharedPropertyOverridden(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeMaterial)))
+	{
+		AddSharedPropertyOverrideMapCheckMessage(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeMaterial));
+	}
+
+	// If the user has set a material override but left the material unset, this is most likely a mistake : 
+	if ((ParentLandscape->LandscapeHoleMaterial != nullptr) && (LandscapeHoleMaterial == nullptr) && IsSharedPropertyOverridden(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeHoleMaterial)))
+	{
+		AddSharedPropertyOverrideMapCheckMessage(GET_MEMBER_NAME_CHECKED(ALandscapeProxy, LandscapeHoleMaterial));
+	}
+}
+
+void ALandscapeStreamingProxy::CheckForErrors()
+{
+	Super::CheckForErrors();
+
+	CheckOverriddenSharedProperties();
 }
 
 bool ALandscapeStreamingProxy::CanEditChange(const FProperty* InProperty) const

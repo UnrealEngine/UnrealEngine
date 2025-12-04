@@ -220,6 +220,11 @@ static FAutoConsoleVariable CVarSilenceSharedPropertyDeprecationFixup(
 	true,
 	TEXT("Silently performs the fixup of discrepancies in shared properties when handling data modified before the enforcement introduction."));
 
+FAutoConsoleVariable CVarLandscapeSilenceInvalidPropertyOverridesMapCheckWarnings(
+	TEXT("landscape.SilenceInvalidPropertyOverridesMapCheckWarnings"),
+	false,
+	TEXT("Issue MapCheck Info messages instead of warnings if some landscape property overrides are incorrectly set (e.g. overriding the LandscapeMaterial but leaving it empty)."));
+
 static FAutoConsoleVariable CVarLandscapeSilenceMapCheckWarnings_Nanite(
 	TEXT("landscape.Nanite.SilenceMapCheckWarnings"),
 	false,
@@ -5148,10 +5153,11 @@ UMaterialInterface* ALandscapeStreamingProxy::GetLandscapeMaterial(int8 InLODInd
 		return LandscapeMaterial;
 	}
 
-	if (const ALandscape* Landscape = GetLandscapeActor())
-	{
-		return Landscape->GetLandscapeMaterial(InLODIndex);
-	}
+	// Note : we don't fallback to the parent ALandscape anymore, since this is only reliable in the editor. The LandscapeMaterial property is now a LandscapeOverridable one,
+	//  which means that overriding the material is now done explicitly via OverriddenSharedProperties rather than by the LandscapeMaterial property value being not null. It means it's now a
+	//  "valid" thing to override the material property and set it to "None" (probably a user mistake, though, hence the MapCheck warning if data is setup this way). 
+	//  In order to make the error plain visible, we therefore return an invalid material now, so that the editor doesn't show the parent ALandscape's material, while cooking
+	//  potentially returns an invalid material depending on whether ALandscape is loaded. 
 
 	return UMaterial::GetDefaultMaterial(MD_Surface);
 }
@@ -5162,10 +5168,13 @@ UMaterialInterface* ALandscapeStreamingProxy::GetLandscapeHoleMaterial() const
 	{
 		return LandscapeHoleMaterial;
 	}
-	else if (const ALandscape* Landscape = GetLandscapeActor())
-	{
-		return Landscape->GetLandscapeHoleMaterial();
-	}
+
+	// Note : we don't fallback to the parent ALandscape anymore, since this is only reliable in the editor. The LandscapeHoleMaterial property is now a LandscapeOverridable one,
+	//  which means that overriding the material is now done explicitly via OverriddenSharedProperties rather than by the LandscapeHoleMaterial property value being not null. It means it's now a
+	//  "valid" thing to override the material property and set it to "None" (probably a user mistake, though, hence the MapCheck warning if data is setup this way). 
+	//  In order to make the error plain visible, we therefore return a null material now, so that the editor doesn't show the parent ALandscape's hole material, while cooking
+	//  potentially returns an invalid material depending on whether ALandscape is loaded. 
+
 	return nullptr;
 }
 
@@ -5431,6 +5440,9 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 			UE::Landscape::Private::DisplaySynchronizedPropertiesMapcheckWarning(SynchronizedProperties, /*InSynchronizedProxy = */*this, *Landscape);
 		}
 	}
+
+	// Validate that property overrides are properly setup
+	CheckOverriddenSharedProperties();
 
 	OnLandscapeProxyFixupSharedDataDelegate.Broadcast(/*Proxy = */this, FOnLandscapeProxyFixupSharedDataParams { .Landscape = Landscape, .bUpgradeSharedPropertiesPerformed = bUpgradeSharedPropertiesPerformedBefore });
 }

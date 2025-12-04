@@ -55,6 +55,7 @@ public:
 	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return AActor::CanChangeIsSpatiallyLoadedFlag(); }
 	virtual bool ShouldIncludeGridSizeInName(UWorld* InWorld, const FActorPartitionIdentifier& InIdentifier) const override;
 	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
+	virtual void CheckForErrors() override;
 #endif
 	//~ End UObject Interface
 
@@ -78,6 +79,7 @@ public:
 	void RequestDeferredLayerContentUpdateModes(ELandscapeLayerUpdateMode InLayerContentUpdateModes);
 	void PerformDeferredLayerContentUpdateModesRequest();
 protected:
+	virtual void CheckOverriddenSharedProperties() override;
 	virtual void FixupOverriddenSharedProperties() override;
 #endif // WITH_EDITOR
 };

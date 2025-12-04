@@ -132,8 +132,11 @@ struct FMapErrors
 	/** Landscape proxy {ProxyName} of {LevelName} points to a LandscapeActor that is not currently loaded. This will lose the property upon save.  */
 	static CORE_API FLazyName LandscapeLazyObjectPtrDeprecation_Warning;
 
-	/** Landscape proxy {Proxy} had one or more shared properties not in sync with its parent landscape actor {Parent}. This has been fixed but the proxy needs to be saved in order to ensure cooking behaves as expected..  */
+	/** Landscape proxy {Proxy} had one or more shared properties not in sync with its parent landscape actor {Parent}. This has been fixed but the proxy needs to be saved in order to ensure cooking behaves as expected. */
 	static CORE_API FLazyName LandscapeProxyFixupSharedData_Warning;
+
+	/** The landscape proxy property has been overridden but is invalid.  */
+	static CORE_API FLazyName LandscapeProxyInvalidPropertyOverride_Warning;
 
     /**  Level */
 

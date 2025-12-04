@@ -1649,12 +1649,16 @@ protected:
 	/** Fixup any internal representation for shared properties. Will be used when deprecating or renaming a property. */
 	virtual void FixupOverriddenSharedProperties() {}
 
+	/** Validates that overridden shared properties are properly setup. Only run on load and MapCheck since it's just to inform the user that something is not properly setup */
+	virtual void CheckOverriddenSharedProperties() {}
+
 	/**
 	* Synchronizes all shared properties that cannot be marked by regular meta tags.
 	* @param The landscape to use as a template.
 	* @return An array containing all synchronized properties.
 	*/
 	LANDSCAPE_API virtual TArray<FName> SynchronizeUnmarkedSharedProperties(ALandscapeProxy* InLandscape);
+
 
 protected:
 	UE_DEPRECATED(5.6, "Use ULandscapeSubsystem::OnLandscapeProxyComponentDataChanged")
