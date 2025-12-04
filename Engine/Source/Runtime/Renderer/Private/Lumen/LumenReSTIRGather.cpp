@@ -26,13 +26,6 @@
 #include "LumenHardwareRayTracingCommon.h"
 #endif
 
-static TAutoConsoleVariable<int32> CVarLumenReSTIRGather(
-	TEXT("r.Lumen.ReSTIRGather"),
-	0,
-	TEXT("Whether to use the prototype ReSTIR Final Gather.  Disabled by default, as quality is currently much lower than LumenScreenProbeGather, and fewer features supported."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 int32 GLumenReSTIRDownsampleFactor = 2;
 FAutoConsoleVariableRef CVarLumenReSTIRDownsampleFactor(
 	TEXT("r.Lumen.ReSTIRGather.DownsampleFactor"),
@@ -287,9 +280,10 @@ namespace Lumen
 	bool UseReSTIRGather(const FSceneViewFamily& ViewFamily, EShaderPlatform ShaderPlatform)
 	{
 #if RHI_RAYTRACING
+		static IConsoleVariable* LumenFinalGatherMethod = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.FinalGatherMethod"));
 		return IsRayTracingEnabled()
 			&& Lumen::UseHardwareRayTracing(ViewFamily)
-			&& (CVarLumenReSTIRGather.GetValueOnAnyThread() != 0)
+			&& (LumenFinalGatherMethod->GetInt() == 2)
 			&& DoesPlatformSupportLumenReSTIRGather(ShaderPlatform);
 #else
 		return false;

@@ -270,8 +270,7 @@ LumenHardwareRayTracing::EHitLightingMode LumenHardwareRayTracing::GetHitLightin
 
 	// Without ray tracing shaders (RayGen) support we can only use Surface Cache mode.
 	if (View.FinalPostProcessSettings.LumenRayLightingMode == ELumenRayLightingModeOverride::SurfaceCache 
-		|| !LumenHardwareRayTracing::IsRayGenSupported()
-		|| CVarLumenHardwareRayTracingHitLightingAllowed.GetValueOnAnyThread() == 0)
+		|| !Lumen::IsHardwareRayTracedHitLightingSupported())
 	{
 		LightingModeInt = static_cast<int32>(LumenHardwareRayTracing::EHitLightingMode::SurfaceCache);
 	}
@@ -341,6 +340,11 @@ bool Lumen::UseHardwareInlineRayTracing(const FSceneViewFamily& ViewFamily)
 #endif
 
 	return false;
+}
+
+bool Lumen::IsHardwareRayTracedHitLightingSupported()
+{
+	return LumenHardwareRayTracing::IsRayGenSupported() && CVarLumenHardwareRayTracingHitLightingAllowed.GetValueOnAnyThread() != 0;
 }
 
 bool LumenHardwareRayTracing::UseShaderExecutionReordering()

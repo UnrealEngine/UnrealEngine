@@ -65,10 +65,12 @@ static TAutoConsoleVariable<float> CVarLumenCachedLightingPreExposure(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarLumenIrradianceFieldGather(
-	TEXT("r.Lumen.IrradianceFieldGather"),
-	0,
-	TEXT("Whether to use the Irradiance Field Final Gather, an experimental opaque final gather that interpolates from pre-calculated irradiance in probes for cheaper, but lower quality GI."),
+static TAutoConsoleVariable<int32> CVarLumenFinalGatherMethod(
+	TEXT("r.Lumen.FinalGatherMethod"),
+	1,
+	TEXT("Lumen Final Gather Method\n")
+	TEXT("0 - Irradiance Field Gather - places World Space Radiance Cache probes around pixels, pre-calculates their irradiance, and interpolates to pixels with probe occlusion. Faster but lower quality GI. Targeted at mid range PC and Switch 2.\n")
+	TEXT("1 - Screen Probe Gather - traces from Screen Probes placed on pixels, giving adaptive downsampling, with World Space Radiance Cache for distant lighting. Requires its own temporal accumulation. Higher quality GI that can scale from consoles to enterprise."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 bool DoesRuntimePlatformSupportLumen()
@@ -225,7 +227,7 @@ namespace Lumen
 
 	bool UseIrradianceFieldGather()
 	{
-		return CVarLumenIrradianceFieldGather.GetValueOnRenderThread();
+		return CVarLumenFinalGatherMethod.GetValueOnRenderThread() == 0;
 	}
 }
 
