@@ -22,6 +22,19 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class SRichTextBlock;
 
+enum class EStaticMeshEditorAspectRatio : int32
+{
+	EFree = 0,
+	EPlatform = 1,
+
+	E6_13 = 100,
+	E13_6,
+	E1_1,
+	E4_3,
+	E16_10,
+	E16_9,
+};
+
 /**
  * StaticMesh Editor Preview viewport widget
  */
@@ -204,6 +217,10 @@ private:
 
 	void SetFloorAndEnvironmentVisibility(bool bVisible);
 
+	void SetAspectRatioState(EStaticMeshEditorAspectRatio TestAspectRatio);
+
+	bool IsAspectRatio(EStaticMeshEditorAspectRatio TestAspectRatio) const;
+
 private:
 	
 	/** The parent tab where this viewport resides */
@@ -232,4 +249,7 @@ private:
 
 	/** Handle to the registered OnPreviewFeatureLevelChanged delegate. */
 	FDelegateHandle PreviewFeatureLevelChangedHandle;
+
+	/** Current aspect ratio the viewport is set to.*/
+	EStaticMeshEditorAspectRatio CurrentAspectRatioMode = EStaticMeshEditorAspectRatio::EPlatform;
 };

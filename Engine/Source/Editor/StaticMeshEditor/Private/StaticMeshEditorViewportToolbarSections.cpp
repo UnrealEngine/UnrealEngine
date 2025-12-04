@@ -55,6 +55,25 @@ FToolMenuEntry UE::StaticMeshEditor::CreateShowSubmenu()
 	return UE::UnrealEd::CreateShowSubmenu(FNewToolMenuDelegate::CreateLambda(&FillShowSubmenu));
 }
 
+FToolMenuEntry UE::StaticMeshEditor::CreateAspectRatioSubmenu()
+{
+	const FNewToolMenuChoice InSubmenuChoice = FNewToolMenuDelegate::CreateLambda(&FillAspectRatioSubmenu);
+
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"Aspect Ratio",
+		LOCTEXT("AspectSubmenuLabel", "Aspect Ratio"),
+		LOCTEXT("AspectSubmenuTooltip", "Control the aspect ratio of the current viewport"),
+		InSubmenuChoice
+	);
+
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelViewport.ToggleAllowConstrainedAspectRatioInPreview");
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.ToolBarData.ResizeParams.ClippingPriority = 800;
+
+	return Entry;
+}
+
+
 TSharedRef<SWidget> UE::StaticMeshEditor::GenerateLODMenuWidget(const TSharedPtr<SStaticMeshEditorViewport>& InStaticMeshEditorViewport
 )
 {
@@ -182,5 +201,37 @@ void UE::StaticMeshEditor::FillShowSubmenu(UToolMenu* InMenu)
 		}
 	}
 }
+
+void UE::StaticMeshEditor::FillAspectRatioSubmenu(UToolMenu* InMenu)
+{
+	if (UUnrealEdViewportToolbarContext* const EditorViewportContext =
+		InMenu->FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		if (TSharedPtr<SStaticMeshEditorViewport> StaticMeshEditorViewport =
+			StaticCastSharedPtr<SStaticMeshEditorViewport>(EditorViewportContext->Viewport.Pin()))
+		{
+			FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
+			const FStaticMeshEditorCommands& Commands = FStaticMeshEditorCommands::Get();
+
+			UnnamedSection.AddMenuEntry(Commands.SetAspectRatio_Free);
+			UnnamedSection.AddMenuEntry(Commands.SetAspectRatio_Platform);
+
+			FToolMenuSection& MobileAspectRatiosSection =
+				InMenu->FindOrAddSection("MobileAspectRatios", LOCTEXT("MobileAspectRatios", "Mobile Aspect Ratios"));
+
+			MobileAspectRatiosSection.AddMenuEntry(Commands.SetAspectRatio_6_13);
+			MobileAspectRatiosSection.AddMenuEntry(Commands.SetAspectRatio_13_6);
+
+			FToolMenuSection& DesktopAspectRatiosSection =
+				InMenu->FindOrAddSection("DesktopAspectRatios", LOCTEXT("DesktopAspectRatios", "Desktop Aspect Ratios"));
+
+			DesktopAspectRatiosSection.AddMenuEntry(Commands.SetAspectRatio_1_1);
+			DesktopAspectRatiosSection.AddMenuEntry(Commands.SetAspectRatio_4_3);
+			DesktopAspectRatiosSection.AddMenuEntry(Commands.SetAspectRatio_16_10);
+			DesktopAspectRatiosSection.AddMenuEntry(Commands.SetAspectRatio_16_9);
+		}
+	}
+}
+
 
 #undef LOCTEXT_NAMESPACE

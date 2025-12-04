@@ -37,6 +37,14 @@
 ///////////////////////////////////////////////////////////
 // SStaticMeshEditorViewport
 
+namespace StaticMeshEditorViewportLocals
+{
+	TAutoConsoleVariable<int32> CVarEnableStaticMeshEditorAspectRatioControl(
+		TEXT("StaticMeshEditor.EnableAspectRatioControls"),
+		0,
+		TEXT("Enable a new menu allowing for the fixing of aspect ratio in the Static Mesh Editor's viewport."));
+}
+
 void SStaticMeshEditorViewport::Construct(const FArguments& InArgs)
 {
 	//PreviewScene = new FAdvancedPreviewScene(FPreviewScene::ConstructionValues(), 
@@ -81,6 +89,8 @@ void SStaticMeshEditorViewport::Construct(const FArguments& InArgs)
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SStaticMeshEditorViewport::OnObjectPropertyChanged);
 	
 	UE::AdvancedPreviewScene::BindDefaultOnSettingsChangedHandler(PreviewScene, EditorViewportClient);
+
+	SetAspectRatioState(EStaticMeshEditorAspectRatio::EPlatform);
 }
 
 void SStaticMeshEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
@@ -322,6 +332,48 @@ void SStaticMeshEditorViewport::SetFloorAndEnvironmentVisibility(bool bVisible)
 	{
 		EditorViewportClient->SetFloorAndEnvironmentVisibility(bVisible);
 	}
+}
+
+void SStaticMeshEditorViewport::SetAspectRatioState(EStaticMeshEditorAspectRatio AspectRatioIn)
+{
+	if (CurrentAspectRatioMode != AspectRatioIn)
+	{
+		CurrentAspectRatioMode = AspectRatioIn;
+		switch (CurrentAspectRatioMode)
+		{
+		case EStaticMeshEditorAspectRatio::EFree:
+			UnsetAspectRatio();
+			break;
+		case EStaticMeshEditorAspectRatio::EPlatform:
+			SetUsePlatformAspectRatio();
+			break;
+		case EStaticMeshEditorAspectRatio::E6_13:
+			SetAspectRatio(6.0 / 13.0);
+			break;
+		case EStaticMeshEditorAspectRatio::E13_6:
+			SetAspectRatio(13.0 / 6.0);
+			break;
+		case EStaticMeshEditorAspectRatio::E1_1:
+			SetAspectRatio(1.0);
+			break;
+		case EStaticMeshEditorAspectRatio::E4_3:
+			SetAspectRatio(4.0 / 3.0);
+			break;
+		case EStaticMeshEditorAspectRatio::E16_10:
+			SetAspectRatio(16.0 / 10.0);
+			break;
+		case EStaticMeshEditorAspectRatio::E16_9:
+			SetAspectRatio(16.0 / 9.0);
+			break;
+		default:
+			ensure(false);
+		}
+	}
+}
+
+bool SStaticMeshEditorViewport::IsAspectRatio(EStaticMeshEditorAspectRatio TestAspectRatio) const
+{
+	return CurrentAspectRatioMode == TestAspectRatio;
 }
 
 void SStaticMeshEditorViewport::UpdatePreviewSocketMeshes()
@@ -885,6 +937,55 @@ void SStaticMeshEditorViewport::BindCommands()
 		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsLODSelected, 0));
 	// all other LODs will be added dynamically
 
+
+	// Aspect Ratio
+	CommandList->MapAction(
+		Commands.SetAspectRatio_Free,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::EFree),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::EFree));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_Platform,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::EPlatform),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::EPlatform));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_6_13,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E6_13),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E6_13));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_13_6,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E13_6),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E13_6));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_1_1,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E1_1),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E1_1));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_4_3,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E4_3),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E4_3));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_16_10,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E16_10),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E16_10));
+
+	CommandList->MapAction(
+		Commands.SetAspectRatio_16_9,
+		FExecuteAction::CreateSP(this, &SStaticMeshEditorViewport::SetAspectRatioState, EStaticMeshEditorAspectRatio::E16_9),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SStaticMeshEditorViewport::IsAspectRatio, EStaticMeshEditorAspectRatio::E16_9));
 }
 
 void SStaticMeshEditorViewport::OnFocusViewportToSelection()
@@ -985,6 +1086,15 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 			}
 
 			RightSection.AddEntry(UE::StaticMeshEditor::CreateShowSubmenu());
+
+			RightSection.AddDynamicEntry("StaticMeshEditorAspectRatioControls", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+			{
+				if (StaticMeshEditorViewportLocals::CVarEnableStaticMeshEditorAspectRatioControl.GetValueOnGameThread())
+				{
+					InSection.AddEntry(UE::StaticMeshEditor::CreateAspectRatioSubmenu());
+				}
+			}));										
+
 			RightSection.AddEntry(UE::StaticMeshEditor::CreateLODSubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
 

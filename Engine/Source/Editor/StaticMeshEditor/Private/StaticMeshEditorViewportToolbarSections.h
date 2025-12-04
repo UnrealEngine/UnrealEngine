@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -12,11 +12,13 @@ namespace UE::StaticMeshEditor
 {
 FToolMenuEntry CreateLODSubmenu();
 FToolMenuEntry CreateShowSubmenu();
+FToolMenuEntry CreateAspectRatioSubmenu();
 
 TSharedRef<SWidget> GenerateLODMenuWidget(const TSharedPtr<SStaticMeshEditorViewport>& InStaticMeshEditorViewport);
 TSharedRef<SWidget> GenerateShowMenuWidget(const TSharedPtr<SStaticMeshEditorViewport>& InStaticMeshEditorViewport);
 
 void FillShowSubmenu(UToolMenu *InMenu);
+void FillAspectRatioSubmenu(UToolMenu* InMenu);
 
 FText GetLODMenuLabel(const TSharedPtr<SStaticMeshEditorViewport>& InStaticMeshEditorViewport);
 }
