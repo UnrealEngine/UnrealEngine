@@ -184,7 +184,6 @@ namespace UE
 
 					if (!MissingLogs)
 					{
-						Gauntlet.Horde.UpdateStepMessage(Gauntlet.Horde.GauntletHordeStepMessage.TestDataGenerated);
 						Log.Info("Found valid log artifacts for test");
 					}
 				}
