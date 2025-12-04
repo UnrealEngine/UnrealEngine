@@ -441,7 +441,7 @@ namespace UnrealBuildTool
 
 					if (!isLocked)
 					{
-						logger.LogInformation("Get exception trying to write {Location} ({Message}). Will wait 1 second and try again", fileItem.Location, e.Message);
+						logger.LogTrace("Get exception trying to write {Location} ({Message}). Will wait 100ms and try again", fileItem.Location, e.Message);
 						Monitor.Enter(fileItem);
 						isLocked = true;
 					}
