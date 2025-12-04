@@ -83,7 +83,7 @@ UCompositeDepthMeshComponent::UCompositeDepthMeshComponent(const FObjectInitiali
 		ConstructorHelpers::FObjectFinder<UMaterialInterface> DefaultDepthMaterial;
 		FConstructorStatics()
 			: DefaultDepthMesh(TEXT("/Composite/Meshes/SM_Grid_960_540.SM_Grid_960_540"))
-			, DefaultDepthMaterial(TEXT("/Composite/Materials/M_CompositeDepthMesh_Unlit_Masked.M_CompositeDepthMesh_Unlit_Masked"))
+			, DefaultDepthMaterial(TEXT("/Composite/Materials/M_CompositeDepthMesh_Lit_Masked.M_CompositeDepthMesh_Lit_Masked"))
 		{
 		}
 	};
