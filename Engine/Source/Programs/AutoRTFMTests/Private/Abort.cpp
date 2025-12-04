@@ -1258,9 +1258,10 @@ TEST_CASE("Abort.PushOnAbortOrdering")
 	}
 }
 
+#if AUTORTFM_SANITIZER
 TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 {
-	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
 	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	int Memory = 0;
@@ -1280,7 +1281,7 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 			});
 		});
 
-		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerWarning));
+		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 	}
 
 	SECTION("OnPreAbort")
@@ -1298,7 +1299,7 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 			});
 		});
 
-		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerWarning));
+		REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 	}
 
 	SECTION("Destructor")
@@ -1323,7 +1324,7 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 				});
 			});
 
-			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerDtorWarning));
+			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 		}
 
 		SECTION("OnPreAbort")
@@ -1340,7 +1341,7 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 				});
 			});
 
-			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInAbortHandlerDtorWarning));
+			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 		}
 
 		SECTION("OnCommit")
@@ -1357,10 +1358,11 @@ TEST_CASE("Abort.CallbackModifiesTransactionalMemory")
 				});
 			});
 
-			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInCommitHandlerDtorWarning));
+			REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 		}
 	}
 }
+#endif // AUTORTFM_SANITIZER
 
 namespace
 {

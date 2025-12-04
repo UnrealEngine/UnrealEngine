@@ -7,7 +7,6 @@
 #include "AutoRTFM/Task.h"
 #include "CallNest.h"
 #include "IntrusivePool.h"
-#include "OpenHashThrottler.h"
 #include "Pool.h"
 #include "StackRange.h"
 #include "TaskArray.h"
@@ -36,7 +35,7 @@ public:
 	void AbortByRequestAndThrow();
 
 	// Open API - no throw
-	void StartTransaction(EMemoryValidationLevel MemoryValidationLevel);
+	void StartTransaction();
 
 	// No throw
 	void RollbackTransaction(EContextStatus NewStatus);
@@ -87,8 +86,6 @@ public:
 	inline EContextStatus GetStatus() const { return IsContextThread() ? Status : EContextStatus::Idle; }
 	[[noreturn]] void Throw();
 
-	inline FOpenHashThrottler& GetOpenHashThrottler() { return OpenHashThrottler; }
-
 	void DumpState() const;
 
 	inline void EnteringStaticLocalInitializer()
@@ -133,25 +130,6 @@ public:
 	inline FTaskPool& GetTaskPool() { return TaskPool; }
 	inline FTransactionPool& GetTransactionPool() { return TransactionPool; }
 
-	// Called whenever a transaction changes state.
-	// Increments the monotonic state transition count, and calls the state
-	// transition callback, if set.
-	inline void StateTransitionChanged()
-	{
-		StateTransitionCounter.Increment();
-		if (AUTORTFM_UNLIKELY(StateTransitionCallback.IsSet()))
-		{
-			StateTransitionCallback();
-		}
-	}
-
-	// Returns the total number of times a transaction has transitioned state
-	// since the outermost transaction began.
-	inline FStateTransitionCounter GetStateTransitionCounter() const { return StateTransitionCounter; }
-
-	// Sets a callback to be called whenever the StateTransitionChanged() is called.
-	inline void OnStateTransitionChanged(TTask<void()> Callback) { StateTransitionCallback = Callback; }
-
 	// Returns the stack address limits for the caller thread.
 	static FStackRange GetThreadStackRange();
 
@@ -162,12 +140,12 @@ private:
     FContext(const FContext&) = delete;
 
 	void MaterializeDeferredTransactions();
-	void StartNonDeferredTransaction(EMemoryValidationLevel MemoryValidationLevel);
+	void StartNonDeferredTransaction();
 
 	void PushCallNest(FCallNest* NewCallNest);
 	void PopCallNest();
 
-	FTransaction* PushTransaction(bool bClosed, bool bIsScoped, FStackRange, EMemoryValidationLevel);
+	FTransaction* PushTransaction(bool bClosed, bool bIsScoped, FStackRange);
 	void PopTransaction();
 
 	ETransactionResult ResolveNestedTransaction(FTransaction* NewTransaction);
@@ -189,13 +167,6 @@ private:
 	FTaskPool TaskPool;
 	FTransactionPool TransactionPool;
 	FCallNestPool CallNestPool;
-	FOpenHashThrottler OpenHashThrottler{
-		/* LogInterval            */ 10,   // Log every 10 seconds.
-		/* AdjustThrottleInterval */ 0.5,  // Adjust throttling probabilities every 500ms.
-		/* TargetFractionHashing  */ 0.1   // At most we want to spent 10% of the time hashing.
-	};
-	FStateTransitionCounter StateTransitionCounter;
-	TTask<void()> StateTransitionCallback;
 };
 
 } // namespace AutoRTFM

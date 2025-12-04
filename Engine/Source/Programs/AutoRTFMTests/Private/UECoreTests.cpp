@@ -877,7 +877,7 @@ TEST_CASE("UECore.FUObjectItem")
 	SECTION("CreateStatID In Closed Then Again In Open")
 	{
 		// This test case performs a mixed open / closed write in Item.CreateStatID()
-		AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION();
+		AUTORTFM_SCOPED_DISABLE_SANITIZER();
 
 		{
 			FUObjectItem Item;
@@ -2128,23 +2128,7 @@ TEST_CASE("FVirtualStackAllocator.PreventsOOM")
 	// `AllOnDestruction` is the decommit mode used by FBlueprintContext.
 	FVirtualStackAllocator Allocator(8*1024*1024, EVirtualStackAllocatorDecommitMode::AllOnDestruction);
 
-	// This test case takes a while with the memory validator on, because it wants to do a validation
-	// check on every iteration through the loop. So we temporarily disable validation for efficiency.
-	AutoRTFM::EMemoryValidationLevel OriginalLevel = AutoRTFM::ForTheRuntime::GetMemoryValidationLevel();
-	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Disabled);
-
 	RunVStackAllocTest(&Allocator, 1'000'000);
-
-	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(OriginalLevel);
-}
-
-TEST_CASE("FVirtualStackAllocator.PreventsOOMIsValidationSafe")
-{
-	// The PreventsOOM test case (immediately above) disables the memory validator in order to run quickly.
-	// This test case replicates the above test with the validator on, and runs for fewer iterations, to
-	// prove that it's safe.
-	FVirtualStackAllocator Allocator(8*1024*1024, EVirtualStackAllocatorDecommitMode::AllOnDestruction);
-	RunVStackAllocTest(&Allocator, 100);
 }
 
 TEST_CASE("FDynamicallyTypedValue")

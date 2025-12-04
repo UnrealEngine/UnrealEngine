@@ -15,12 +15,6 @@ static_assert(UE_AUTORTFM_ENABLED, "AutoRTFM/API.cpp requires the compiler flag 
 
 namespace
 {
-#if AUTORTFM_SANITIZER
-	static constexpr AutoRTFM::EMemoryValidationLevel GDefaultMemoryValidationLevel = AutoRTFM::EMemoryValidationLevel::Error;
-#else
-	static constexpr AutoRTFM::EMemoryValidationLevel GDefaultMemoryValidationLevel = AutoRTFM::EMemoryValidationLevel::Disabled;
-#endif
-
 	// Move this to a local only and use functions to access this
 #if UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT
 	int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault;
@@ -36,14 +30,8 @@ namespace
 	// See `AutoRTFM::ForTheRuntime::CoinTossDisable` for implementation details.
 	float GAutoRTFMEnabledProbability = 100.0f;
 
-	// Note: GMemoryValidationLevel should never be EMemoryValidationLevel::Default.
-	// EMemoryValidationLevel::Default is a special enumerator that can be used
-	// in the public API to map to GDefaultMemoryValidationLevel.
-	AutoRTFM::EMemoryValidationLevel GMemoryValidationLevel = GDefaultMemoryValidationLevel;
+	AUTORTFM_SANITIZER_ONLY(AutoRTFM::ESanitizerMode GSanitizerMode = AutoRTFM::ESanitizerMode::Error);
 
-	bool GMemoryValidationThrottlingEnabled = true;
-	bool GMemoryValidationWriteIdentifierEnabled = false;
-	bool GMemoryValidationStatisticsEnabled = true;
 	bool GAutoRTFMEnsureOnInternalAbort = true;
 
 	// A linked-list of open->closed function tables populated by
@@ -332,124 +320,26 @@ namespace AutoRTFM
 #endif
 		}
 
-		EMemoryValidationLevel GetMemoryValidationLevel()
+#if AUTORTFM_SANITIZER
+		ESanitizerMode GetSanitizerMode()
 		{
-#if UE_AUTORTFM
-			return GMemoryValidationLevel;
-#else
-			return EMemoryValidationLevel::Disabled;
-#endif
+			return GSanitizerMode;
 		}
 
-		void SetMemoryValidationLevel(EMemoryValidationLevel Level)
+		void SetSanitizerMode(ESanitizerMode Mode)
 		{
-#if UE_AUTORTFM
-			if (Level == EMemoryValidationLevel::Default)
+			if (GSanitizerMode != Mode)
 			{
-				Level = GDefaultMemoryValidationLevel;
-			}
-			if (GMemoryValidationLevel != Level)
-			{
-				GMemoryValidationLevel = Level;
-				if (GExternAPI.OnMemoryValidationLevelChanged)
+				AUTORTFM_LOG("AutoRTFM sanitizer has been %s",
+					Mode == ESanitizerMode::Disabled ? "*disabled*" : "*enabled*");
+				GSanitizerMode = Mode;
+				if (GExternAPI.OnSanitizerModeChanged)
 				{
-					GExternAPI.OnMemoryValidationLevelChanged();
+					GExternAPI.OnSanitizerModeChanged();
 				}
 			}
-#else
-			UE_AUTORTFM_UNUSED(Level);
-#endif
 		}
-
-		bool GetMemoryValidationThrottlingEnabled()
-		{
-#if UE_AUTORTFM
-			return GMemoryValidationThrottlingEnabled;
-#else
-			return false;
-#endif
-		}
-
-		void SetMemoryValidationThrottlingEnabled([[maybe_unused]] bool bEnabled)
-		{
-#if UE_AUTORTFM
-			if (GMemoryValidationThrottlingEnabled != bEnabled)
-			{
-				GMemoryValidationThrottlingEnabled = bEnabled;
-				if (GExternAPI.OnMemoryValidationThrottlingChanged)
-				{
-					GExternAPI.OnMemoryValidationThrottlingChanged();
-				}
-			}
-#endif
-		}
-
-		bool GetMemoryValidationWriteIdentifierEnabled()
-		{
-#if UE_AUTORTFM && PLATFORM_WINDOWS
-			return GMemoryValidationWriteIdentifierEnabled;
-#else
-			return false;
-#endif
-		}
-
-		void SetMemoryValidationWriteIdentifierEnabled([[maybe_unused]] bool bEnabled)
-		{
-#if UE_AUTORTFM
-#	if !PLATFORM_WINDOWS
-			if (IsAutoRTFMInitialized())
-			{
-				AUTORTFM_WARN("AutoRTFM memory validation write identifier is not currently supported on this platform");
-			}
-			return;
-#	endif
-
-			if (GMemoryValidationWriteIdentifierEnabled != bEnabled)
-			{
-				GMemoryValidationWriteIdentifierEnabled = bEnabled;
-				if (GExternAPI.OnMemoryValidationWriteIdentifierChanged)
-				{
-					GExternAPI.OnMemoryValidationWriteIdentifierChanged();
-				}
-			}
-#endif
-		}
-
-		bool GetMemoryValidationStatisticsEnabled()
-		{
-#if UE_AUTORTFM
-			return GMemoryValidationStatisticsEnabled;
-#else
-			return false;
-#endif
-		}
-
-		void SetMemoryValidationStatisticsEnabled([[maybe_unused]] bool bEnabled)
-		{
-#if UE_AUTORTFM
-			if (GMemoryValidationStatisticsEnabled != bEnabled)
-			{
-				GMemoryValidationStatisticsEnabled = bEnabled;
-				if (GExternAPI.OnMemoryValidationStatisticsChanged)
-				{
-					GExternAPI.OnMemoryValidationStatisticsChanged();
-				}
-			}
-#endif
-		}
-
-		UE_AUTORTFM_ALWAYS_OPEN void DebugBreakIfMemoryValidationFails()
-		{
-#if UE_AUTORTFM
-			// Check memory validation is enabled, otherwise we won't have a
-			// hash to compare against.
-			AUTORTFM_ASSERT(GetMemoryValidationLevel() == EMemoryValidationLevel::Error ||
-				GetMemoryValidationLevel() == EMemoryValidationLevel::Warn);
-			if (FTransaction* Transaction = AutoRTFM::FContext::Get()->GetMaterializedTransaction()) {
-				Transaction->DebugBreakIfMemoryValidationFails();
-			}
-#endif
-		}
+#endif // AUTORTFM_SANITIZER
 
 	}
 }
@@ -486,18 +376,18 @@ AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact(void (*UninstrumentedWo
 	return static_cast<autortfm_result>(Context->Transact(UninstrumentedWork, InstrumentedWork, Arg));
 }
 
-UE_AUTORTFM_FORCEINLINE autortfm_result TransactThenOpenImpl(void (*UninstrumentedWork)(void*), void* Arg, const void* ReturnAddress)
+UE_AUTORTFM_FORCEINLINE autortfm_result TransactThenOpenImpl(void (*UninstrumentedWork)(void*), void* Arg)
 {
 	return static_cast<autortfm_result>(
 		AutoRTFM::Transact([&]
 		{
-			autortfm_open(UninstrumentedWork, Arg, ReturnAddress);
+			autortfm_open(UninstrumentedWork, Arg);
 		}));
 }
 
-AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg, const void* ReturnAddress)
+AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg)
 {
-	return TransactThenOpenImpl(UninstrumentedWork, Arg, ReturnAddress);
+	return TransactThenOpenImpl(UninstrumentedWork, Arg);
 }
 
 AUTORTFM_INTERNAL void RTFM_autortfm_abort()
@@ -529,28 +419,22 @@ AUTORTFM_INTERNAL autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)
 	return static_cast<autortfm_status>(Context->GetStatus());
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(autortfm_memory_validation_level MemoryValidationLevel)
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(bool bNoSanitize)
 {
-	if (FTransaction* Transaction = FContext::Get()->GetCurrentTransaction())
-	{
-		AutoRTFM::EMemoryValidationLevel Level
-			= MemoryValidationLevel == autortfm_memory_validation_level_default
-			? ForTheRuntime::GetMemoryValidationLevel()
-			: static_cast<AutoRTFM::EMemoryValidationLevel>(MemoryValidationLevel);
-		Transaction->SetOpenActive(Level, __builtin_return_address(0));
-	}
+#if AUTORTFM_SANITIZER
+	FContext::Get()->GetCurrentTransaction()->PushSanitizerMode(
+		bNoSanitize ? ESanitizerMode::Disabled : ForTheRuntime::GetSanitizerMode());
+#endif // AUTORTFM_SANITIZER
 }
 
 extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open()
 {
 	FContext* Context = FContext::Get();
-	if (FTransaction* Transaction = Context->GetCurrentTransaction())
-	{
-		if (Transaction->IsOpenActive())  // Transaction may have been aborted.
-		{
-			Transaction->SetClosedActive();
-		}
-	}
+
+#if AUTORTFM_SANITIZER
+	Context->GetCurrentTransaction()->PopSanitizerMode();
+#endif // AUTORTFM_SANITIZER
+
 	if (Context->IsAborting())
 	{
 		Context->Throw();
@@ -573,52 +457,35 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_static_loca
 	}
 }
 
-extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed_explicit_validation(autortfm_memory_validation_level MemoryValidationLevel, void (*Work)(void*), void* Arg, const void* ReturnAddress)
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed(void (*Work)(void*), void* Arg)
 {
-	FTransaction* Transaction = FContext::Get()->GetCurrentTransaction();
-	if (Transaction)
-	{
-		AutoRTFM::EMemoryValidationLevel Level
-			= MemoryValidationLevel == autortfm_memory_validation_level_default
-			? ForTheRuntime::GetMemoryValidationLevel()
-			: static_cast<AutoRTFM::EMemoryValidationLevel>(MemoryValidationLevel);
-		Transaction->SetOpenActive(Level, ReturnAddress);
-	}
-
 	Work(Arg);
 
 	FContext* Context = FContext::Get();
-	if (Transaction == Context->GetCurrentTransaction() && Transaction->IsOpenActive())  // Transaction may have been aborted.
-	{
-		Transaction->SetClosedActive();
-	}
-
 	if (Context->IsAborting())
 	{
 		Context->Throw();
 	}
 }
 
-extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed(void (*Work)(void*), void* Arg, const void* ReturnAddress)
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed_no_sanitize(void (*Work)(void*), void* Arg)
 {
-	FTransaction* Transaction = FContext::Get()->GetCurrentTransaction();
-	if (Transaction)
-	{
-		Transaction->SetOpenActive(ForTheRuntime::GetMemoryValidationLevel(), ReturnAddress);
-	}
+	FContext* Context = FContext::Get();
+
+	FTransaction* Transaction = Context->GetCurrentTransaction();
+	
+	AUTORTFM_SANITIZER_ONLY(Transaction->PushSanitizerMode(ESanitizerMode::Disabled));
 
 	Work(Arg);
-
-	FContext* Context = FContext::Get();
-	if (Transaction == Context->GetCurrentTransaction() && Transaction->IsOpenActive())  // Transaction may have been aborted.
-	{
-		Transaction->SetClosedActive();
-	}
 
 	if (Context->IsAborting())
 	{
 		Context->Throw();
 	}
+
+	AUTORTFM_ASSERT(Transaction == Context->GetCurrentTransaction());
+
+	AUTORTFM_SANITIZER_ONLY(Transaction->PopSanitizerMode());
 }
 
 AUTORTFM_INTERNAL void RTFM_autortfm_record_open_write_err(void*, size_t)
@@ -862,10 +729,10 @@ extern "C" autortfm_result autortfm_transact_then_open(void (*UninstrumentedWork
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_autortfm_transact_then_open(UninstrumentedWork, Arg, __builtin_return_address(0));
+		return RTFM_autortfm_transact_then_open(UninstrumentedWork, Arg);
 	}
 
-	return TransactThenOpenImpl(UninstrumentedWork, Arg, __builtin_return_address(0));
+	return TransactThenOpenImpl(UninstrumentedWork, Arg);
 }
 
 extern "C" void autortfm_abort() noexcept
@@ -907,14 +774,14 @@ extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_current_nest_throw() noexcept
 	return true;
 }
 
-// Note: Internal.aem maps this to autortfm_open_from_closed_explicit_validation when called in the closed
-extern "C" void autortfm_open_explicit_validation(autortfm_memory_validation_level ValidationLevel, void (*Work)(void*), void* Arg, const void* ReturnAddress)
+// Note: Internal.aem maps this to autortfm_open_from_closed_no_sanitize when called in the closed
+extern "C" void autortfm_open_no_sanitize(void (*Work)(void*), void* Arg)
 {
 	Work(Arg);
 }
 
 // Note: Internal.aem maps this to autortfm_open_from_closed when called in the closed
-extern "C" void autortfm_open(void (*Work)(void*), void* Arg, const void* ReturnAddress)
+extern "C" void autortfm_open(void (*Work)(void*), void* Arg)
 {
 	Work(Arg);
 }
@@ -1069,7 +936,7 @@ void ForTheRuntime::StartTransaction()
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_FATAL_IF(!Context->IsTransactional(), "The function `StartTransaction()` was called from outside a transact");
-	Context->StartTransaction(ForTheRuntime::GetMemoryValidationLevel());
+	Context->StartTransaction();
 }
 
 ETransactionResult ForTheRuntime::CommitTransaction()

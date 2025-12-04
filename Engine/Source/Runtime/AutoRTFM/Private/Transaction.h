@@ -10,7 +10,6 @@
 #include "IntrusivePool.h"
 #include "Stack.h"
 #include "StackRange.h"
-#include "StateTransitionCounter.h"
 #include "Stats.h"
 #include "TaskArray.h"
 #include "Utils.h"
@@ -31,50 +30,12 @@ class AUTORTFM_DISABLE_NO_SANITIZE FTransaction final
 	FTransaction** GetIntrusiveAddress();
 
 	// Constructor.
-	// The transaction is constructed in an initial Closed state.
 	FTransaction(FContext* const Context);
 
 	// Destructor.
-	// The transaction must we in a Done state.
 	~FTransaction();
 
 public:
-	// State flow diagram for a transaction:
-	//                       ┌──────────────────────────────────────┐
-	//                       │             Uninitialized            │
-	//                       └──────────────────────────────────────┘
-	//                               │                       │
-	//                               ▼                       ▼
-	// ┌────────────────┐    ┌────────────────┐    ┌────────────────┐    ┌────────────────┐
-	// │  OpenInactive  │ ←→ │   OpenActive   │ ←→ │  ClosedActive  │ ←→ │ ClosedInactive │
-	// └────────────────┘    └────────────────┘    └────────────────┘    └────────────────┘
-	//                               │                       │
-	//                               ▼                       ▼
-	//                       ┌──────────────────────────────────────┐
-	//                       │                 Done                 │
-	//                       └──────────────────────────────────────┘
-	enum class EState
-	{
-		// The initial state for the transaction.
-		// Can only transition to OpenActive or ClosedActive.
-		Uninitialized,
-		// The transaction is open (not recording writes) and is the current transaction.
-		// Can only transition to OpenInactive, ClosedActive or Done.
-		OpenActive,
-		// The transaction is closed (recording writes) and is the current transaction.
-		// Can only transition to ClosedInactive, OpenActive or Done.
-		ClosedActive,
-		// The transaction is open and the current transaction is a descendant.
-		// Can only transition to OpenActive.
-		OpenInactive,
-		// The transaction is closed and the current transaction is a descendant.
-		// Can only transition to ClosedActive.
-		ClosedInactive,
-		// The transaction is committed or aborted.
-		// Once in this state the transaction must be reset with Reset() or destructed.
-		Done,
-	};
-
 	void Initialize(FTransaction* InParent, bool bInIsStackScoped, FStackRange InStackRange);
 
 	// Clears the tracked transaction state and resets back to the default Uninitialized state.
@@ -125,33 +86,8 @@ public:
 	void DidAllocate(void* LogicalAddress, size_t Size);
 	void DidFree(void* LogicalAddress);
 
-	void SetOpenActive(EMemoryValidationLevel MemoryValidationLevel, const void* ReturnAddress);
-	void SetClosedActive();
-	void SetOpenInactive();
-	void SetClosedInactive();
-	void SetActive();
-	void SetInactive();
-	void SetDone();
-
-	// A debug helper that will break to the debugger if the memory validation
-	// hash no longer matches. Useful for isolating where the open write happened.
-	void DebugBreakIfMemoryValidationFails();
-
-	// State querying
-	EState State() const { return CurrentState; }
+	// Returns true if the transaction is in its initial state.
 	bool IsFresh() const;
-	bool IsOpenActive() const { return CurrentState == EState::OpenActive; }
-	bool IsClosedActive() const { return CurrentState == EState::ClosedActive; }
-	bool IsOpenInactive() const { return CurrentState == EState::OpenInactive; }
-	bool IsClosedInactive() const { return CurrentState == EState::ClosedInactive; }
-	bool IsOpen() const { return IsOpenActive() || IsOpenInactive(); }
-	bool IsClosed() const { return IsClosedActive() || IsClosedInactive(); }
-	bool IsActive() const { return IsOpenActive() || IsClosedActive(); }
-	bool IsInactive() const { return IsOpenInactive() || IsClosedInactive(); }
-	bool IsDone() const { return CurrentState == EState::Done; }
-
-	EMemoryValidationLevel MemoryValidationLevel() const { return CurrentMemoryValidationLevel; }
-	const void* OpenReturnAddress() const { return CurrentOpenReturnAddress; }
 
 	// The stack range represents all stack memory inside the transaction scope
 	inline FStackRange GetStackRange() const { return StackRange; }
@@ -161,10 +97,24 @@ public:
 
 #if AUTORTFM_SANITIZER
 	inline void SanitizerOpenWrite(void* Ptr, size_t Size);
+	
+	inline void PushSanitizerMode(ESanitizerMode NewMode)
+	{
+		SanitizerModeStack.Push(NewMode);
+	}
+
+	inline void PopSanitizerMode()
+	{
+		SanitizerModeStack.Pop();
+	}
+
+	inline ESanitizerMode SanitizerMode() const
+	{
+		return SanitizerModeStack.IsEmpty() ? ForTheRuntime::GetSanitizerMode() : SanitizerModeStack.Back();
+	}
 #endif
 
 private:
-	using FWriteHash = FWriteLog::FHash;
 	using FTaskArray = TTaskArray<TTask<void()>>;
 
 	void Undo();
@@ -172,40 +122,9 @@ private:
 	void CommitNested();
 	bool AttemptToCommitOuterNest();
 
-	void ResetCommitTasksWithValidation();
-	void CallAbortTasksWithValidation(FTaskArray& Tasks);
-
-	// Calculates the hash of all the memory written during the transaction and stores it to
-	// WriteLogSnapshot.Hash.
-	void RecordWriteHash();
-
-	// Compares the hash of all the memory that will be written on abort against the
-	// WriteLogSnapshot.Hash, raising a warning or error if the hashes are not equal.
-	// See CalculateNestedWriteHash().
-	void ValidateWriteHash();
-
-	// Warns / errors when a validation hash mismatch is detected.
-	static void OnValidatorWriteHashMismatch(EMemoryValidationLevel MemoryValidationLevel, const char* Message, ...);
-	
-	// Returns a hash of all the memory written during this transaction and all parent transactions.
-	// Can be used to ensure that no transaction written memory is modified during an open.
-	// FunctionAddress is the address of the function that triggered this hash.
-	FWriteHash CalculateNestedWriteHash(const void *FunctionAddress) const;
-	
-	// Returns a hash of all the memory written during this transaction and all parent transactions.
-	// Can be used to ensure that no transaction written memory is modified during an open.
-	// NumWriteEntries is the number of write entries to hash before stopping.
-	// FunctionAddress is the address of the function that triggered this hash.
-	FWriteHash CalculateNestedWriteHashWithLimit(size_t NumWriteEntries, const void *FunctionAddress) const;
-
 	void CollectStats() const;
 
 	bool ShouldRecordWrite(void* LogicalAddress) const;
-
-	void SetOpenActiveValidatorEnabled(EMemoryValidationLevel MemoryValidationLevel, const void* ReturnAddress);
-
-	template<EState NewState>
-	void SetState();
 
 	FContext* Context;
 
@@ -245,31 +164,14 @@ private:
 	// commits, we need to propagate this to the parent too.
 	TStack<const void*, 1> DeferredPopAllOnAbortHandlers;
 
-	struct FWriteLogSnapshot
-	{
-		FWriteHash Hash = 0;
-		FStateTransitionCounter StateTransitionCounter;
-		size_t NumWriteLogsHashed = 0;
-		
-		inline bool IsZero() const
-		{
-			return Hash == 0 && StateTransitionCounter == FStateTransitionCounter{0} && NumWriteLogsHashed == 0;
-		}
-	};
-
-	struct FBadWriteIdentifier;
-
 	FHitSet HitSet;
 	FIntervalTree NewMemoryTracker;
 #if AUTORTFM_SANITIZER
+	TStack<ESanitizerMode, 8> SanitizerModeStack;
 	FIntervalTree ClosedWrites;
 #endif
 	FWriteLog WriteLog;
 	TStatStorage<uint64_t> StatDepth = 1;
-	FWriteLogSnapshot WriteLogSnapshot;
-	EMemoryValidationLevel CurrentMemoryValidationLevel;
-	const void* CurrentOpenReturnAddress;
-	EState CurrentState;
 	FStackRange StackRange;
 	bool bIsStackScoped;
 	bool bIsInAllocateFn;

@@ -405,9 +405,10 @@ TEST_CASE("Open.ReturnValue")
     }
 }
 
+#if AUTORTFM_SANITIZER
 TEST_CASE("Open.Collision")
 {
-    AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+    AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
 
     struct FLargeStruct
     {
@@ -760,12 +761,12 @@ TEST_CASE("Open.Collision")
         });
     }
 
-    SECTION("Transact(Assign, OpenNoValidation(Assign))")
+    SECTION("Transact(Assign, OpenNoSanitize(Assign))")
     {
         AutoRTFM::Transact([&]
         {
             I = 42;
-            AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]
+            AutoRTFM::Open<AutoRTFM::EOpenFlags::NoSanitize>([&]
             {
                 I = 10;
             });
@@ -774,7 +775,7 @@ TEST_CASE("Open.Collision")
         REQUIRE(WarningContext.GetWarnings().empty());
     }
 
-    SECTION("Transact(Assign, AlwaysOpenNoValidation(Assign))")
+    SECTION("Transact(Assign, AlwaysOpenNoSanitize(Assign))")
     {
         struct S
         {
@@ -794,7 +795,7 @@ TEST_CASE("Open.Collision")
         REQUIRE(WarningContext.GetWarnings().empty());
     }
 
-    SECTION("Transact(Assign, Open(Assign, OpenNoValidation()))")
+    SECTION("Transact(Assign, Open(Assign, OpenNoSanitize()))")
     {
         AutoRTFM::Transact([&]
         {
@@ -807,12 +808,12 @@ TEST_CASE("Open.Collision")
 
                 SafeToAssignTo = 20;
 
-                AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]{});
+                AutoRTFM::Open<AutoRTFM::EOpenFlags::NoSanitize>([&]{});
             });
         });
     }
 
-    SECTION("Transact(Assign, Open(Assign, Close(OpenNoValidation())))")
+    SECTION("Transact(Assign, Open(Assign, Close(OpenNoSanitize())))")
     {
         AutoRTFM::Transact([&]
         {
@@ -827,7 +828,7 @@ TEST_CASE("Open.Collision")
 
                 std::ignore = AutoRTFM::Close([&]
                 {
-                    AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]{});
+                    AutoRTFM::Open<AutoRTFM::EOpenFlags::NoSanitize>([&]{});
                 });
             });
         });
@@ -836,66 +837,16 @@ TEST_CASE("Open.Collision")
     if (LineThatPerformsConflictingWrite > 0)
     {
         REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
-        if (AutoRTFM::ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled())
+#if UE_BUILD_DEBUG // Inlining can cause line numbers to differ.
+        std::string ExpectedFileAndLine = std::string(__FILE__ ":") + std::to_string(LineThatPerformsConflictingWrite);
+        // Trim away directory part of ExpectedFileAndLine, as the slash format
+        // may differ by OS delimiter / backtrace library.
+        if (size_t LastSlash = ExpectedFileAndLine.find_last_of("\\/"); LastSlash != std::string::npos)
         {
-            std::string ExpectedFileAndLine = std::string(__FILE__ ":") + std::to_string(LineThatPerformsConflictingWrite);
-            REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
+            ExpectedFileAndLine = ExpectedFileAndLine.substr(LastSlash + 1);
         }
+        REQUIRE(WarningContext.HasWarningSubstring(ExpectedFileAndLine));
+#endif // UE_BUILD_DEBUG
     }
 }
-
-TEST_CASE("Open.Collision.NonDeterministic")
-{
-    if (!AutoRTFM::ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled())
-    {
-        return;
-    }
-
-    AUTORTFM_SCOPED_DISABLE_RETRY(); // Adds unnecessary complexity to this test.
-
-    AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
-    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
-
-    int OpenCounter = 0;
-    int MemoryCollision = 0;
-    int SafeToAssignTo = 0;
-    bool RanUntilEnd = false;
-
-    AutoRTFM::Transact([&]
-    {
-        REQUIRE(!RanUntilEnd);
-        MemoryCollision = 42;
-
-        AutoRTFM::Open([&]
-        {
-            OpenCounter++;
-        });
-
-        // OpenCounter is incremented in the open, when the memory validator
-        // attempts a cascading retry to identify the specific write that caused
-        // the hash mismatch this will not be 1.
-        if (OpenCounter == 1)
-        {
-            // First time the transaction is called, we'll take this path.
-            AutoRTFM::Open([&]
-            {
-                // Trigger a memory validation failure
-                MemoryCollision = 24;
-            });
-        }
-        else
-        {
-            // When re-running the cascading retry to identify the offending
-            // write, we'll take this path.
-            AutoRTFM::Open([&]
-            {
-                SafeToAssignTo = 24;
-            });
-        }
-
-        RanUntilEnd = true;
-    });
-
-    REQUIRE(RanUntilEnd);
-    REQUIRE(WarningContext.HasWarningSubstring("Failed to find bad write in open function"));
-}
+#endif // AUTORTFM_SANITIZER

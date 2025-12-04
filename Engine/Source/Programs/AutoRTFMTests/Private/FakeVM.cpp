@@ -60,8 +60,8 @@ void Bad(int*, int)
 AutoRTFM::ETransactionResult FakeVM(const FOpcode* Opcodes, const int Length, int& Value)
 {
 	// SOL-6743: These tests perform writes within open and closed scopes to the same memory
-	// locations, which will cause memory validation errors.
-	AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION();
+	// locations, which will cause AutoRTFM sanitizer errors.
+	AUTORTFM_SCOPED_DISABLE_SANITIZER();
 
 	return AutoRTFM::Transact([Opcodes, Length, &Value]
 	{

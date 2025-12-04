@@ -23,7 +23,7 @@ void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, 
 
 	FAccessContextPromise Context;
 	auto Rollback = [&Context, Flags](void* Target, uintptr_t Data) {
-		switch (static_cast<AutoRTFM::EWriteFlags>(Flags & ~autortfm_write_no_validation))
+		switch (static_cast<AutoRTFM::EWriteFlags>(Flags & ~autortfm_write_no_sanitize))
 		{
 			case AutoRTFMWriteFlagsFor<TWriteBarrier<VValue>>:
 			{

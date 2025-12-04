@@ -33,11 +33,18 @@
 // Omits AutoRTFM instrumentation from the function. Calling this annotated
 // function from the closed will automatically enter the open for the duration
 // of the call and will return back to the closed.
+// Deprecated: Use AUTORTFM_OPEN
 #define UE_AUTORTFM_ALWAYS_OPEN [[clang::autortfm_always_open]]
 
-// The same as UE_AUTORTFM_ALWAYS_OPEN, but disables memory validation for this
-// call.
-#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION [[clang::autortfm_always_open_disable_memory_validation]]
+// The same as UE_AUTORTFM_ALWAYS_OPEN, but disables the AutoRTFM sanitizer for
+// the duration of this call.
+// Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION [[clang::autortfm_always_open_no_sanitize]]
+
+// The same as UE_AUTORTFM_ALWAYS_OPEN, but disables the AutoRTFM sanitizer for
+// the duration of this call.
+// Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER [[clang::autortfm_always_open_no_sanitize]]
 
 // Annotation that can be applied to classes, methods or functions to prevent
 // AutoRTFM closed function(s) from being generated.
@@ -93,8 +100,12 @@
 // declaration (usually in the header) and not a function implementation.
 #define AUTORTFM_OPEN [[clang::autortfm(autortfm_mode_open)]]
 
-// Similar to AUTORTFM_OPEN, but disables memory validation on the call.
-#define AUTORTFM_OPEN_NO_VALIDATION [[clang::autortfm(autortfm_mode_open_no_validation)]]
+// Similar to AUTORTFM_OPEN, but disables the AutoRTFM sanitizer on the call.
+// Deprecated: Use AUTORTFM_OPEN_NO_SANITIZE
+#define AUTORTFM_OPEN_NO_VALIDATION [[clang::autortfm(autortfm_mode_open_no_sanitize)]]
+
+// Similar to AUTORTFM_OPEN, but disables AutoRTFM sanitizer on the call.
+#define AUTORTFM_OPEN_NO_SANITIZE [[clang::autortfm(autortfm_mode_open_no_sanitize)]]
 
 // Annotation that can be applied to function parameters to implicitly set the
 // AutoRTFM mode of "naked" lambda arguments to AutoRTFM-enabled, regardless of the
@@ -118,11 +129,18 @@
 // Evaluates to true iff the AutoRTFM sanitizer is enabled.
 #define AUTORTFM_SANITIZER (__has_feature(autortfm_sanitizer))
 
+#if AUTORTFM_SANITIZER
+#define AUTORTFM_SANITIZER_ONLY(...) __VA_ARGS__
+#else
+#define AUTORTFM_SANITIZER_ONLY(...)
+#endif
+
 #else // ^^^ UE_AUTORTFM ^^^ | vvv !UE_AUTORTFM vvv
 
 #define UE_AUTORTFM_NOAUTORTFM
 #define UE_AUTORTFM_ALWAYS_OPEN
 #define UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+#define UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER
 #define AUTORTFM_DISABLE
 #define AUTORTFM_DISABLE_IF(CONDITION)
 #define AUTORTFM_DISABLE_BEGIN
@@ -131,6 +149,7 @@
 #define AUTORTFM_INFER
 #define AUTORTFM_OPEN
 #define AUTORTFM_OPEN_NO_VALIDATION
+#define AUTORTFM_OPEN_NO_SANITIZE
 #define AUTORTFM_IMPLICIT_ENABLE
 #define AUTORTFM_IMPLICIT_DISABLE
 #define AUTORTFM_MODE_OF(EXPR_OR_TYPE) autortfm_mode_disable

@@ -9,9 +9,10 @@
 #include <thread>
 #include <vector>
 
+#if AUTORTFM_SANITIZER
 TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 {
-    AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+    AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
     AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	int ValueB = 0;
@@ -47,6 +48,7 @@ TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 
 	REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 }
+#endif // AUTORTFM_SANITIZER
 
 TEST_CASE("OpenAPI.CommitScopedFromOpen_Illegal", "[.]")
 {
@@ -762,9 +764,10 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 	});
 }
 
+#if AUTORTFM_SANITIZER
 TEST_CASE("OpenAPI.Footgun1")
 {
-	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
 	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	int ValueA = 0;
@@ -797,10 +800,12 @@ TEST_CASE("OpenAPI.Footgun1")
 
 	REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 }
+#endif // AUTORTFM_SANITIZER
 
+#if AUTORTFM_SANITIZER
 TEST_CASE("OpenAPI.Footgun2")
 {
-	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AUTORTFM_SCOPED_SANITIZER_MODE_WARN();
 	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
 	int ValueB = 0;
@@ -834,6 +839,7 @@ TEST_CASE("OpenAPI.Footgun2")
 
 	REQUIRE(WarningContext.HasWarningSubstring(AutoRTFMTestUtils::kMemoryModifiedInOpenWarning));
 }
+#endif // AUTORTFM_SANITIZER
 
 #if 0
 TEST_CASE("OpenAPI.StartCloseOnCommit")
@@ -967,8 +973,6 @@ TEST_CASE("OpenAPI.TransOpenTransCloseAbortAbort")
 
 TEST_CASE("OpenAPI.DeferredStartTransactionOverflow")
 {
-	AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION(); // Avoid stack overflow in hashing.
-
 	AutoRTFM::TransactThenOpen([&]
 	{
 		uint64 NestingCount = static_cast<uint64>(std::numeric_limits<uint16>::max()) + 42;

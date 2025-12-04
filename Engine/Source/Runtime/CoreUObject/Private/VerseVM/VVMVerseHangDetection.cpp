@@ -48,13 +48,13 @@ float VerseHangThreshold()
 
 	const float VeryLargeHangThreshold = 120.0f;
 
-	// If we are using the memory validator, that can significantly increase the runtime of Verse code as we are
-	// performing additional checks that transactional code behaves correctly with respect to memory, and thus
-	// we bump the hang threshold to compensate for this additional checking.
-	if (AutoRTFM::ForTheRuntime::GetMemoryValidationLevel() != AutoRTFM::EMemoryValidationLevel::Disabled)
-	{
-		return VeryLargeHangThreshold;
-	}
+#if AUTORTFM_SANITIZER
+	// The AutoRTFM sanitizer can significantly increase the runtime of Verse
+	// code as we are performing additional checks that transactional code
+	// behaves correctly with respect to memory, and thus we bump the hang
+	// threshold to compensate for this additional checking.
+	return VeryLargeHangThreshold;
+#endif // AUTORTFM_SANITIZER
 
 	// If we are using the aborteroonie 'retry all transactions at least once to check we abort correctly' mode, we
 	// bump the hang threshold as we are running every transaction nest at least *twice*.

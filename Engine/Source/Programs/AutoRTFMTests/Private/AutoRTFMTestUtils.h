@@ -112,55 +112,47 @@ private:
 	std::vector<std::string> Warnings;
 };
 
-// A helper class that temporarily changes the memory validation level for the lifetime of the
-// object, restoring the original level on destruction.
-class ScopedMemoryValidationLevel
+#if AUTORTFM_SANITIZER
+// A helper class that temporarily changes the AutoRTFM sanitizer mode for the
+// lifetime of the object, restoring the original level on destruction.
+class ScopedSanitizerMode
 {
 public:
-	ScopedMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel NewLevel)
-		: PrevLevel(AutoRTFM::ForTheRuntime::GetMemoryValidationLevel())
+	ScopedSanitizerMode(AutoRTFM::ESanitizerMode NewMode)
+		: PrevMode(AutoRTFM::ForTheRuntime::GetSanitizerMode())
 	{
-		AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(NewLevel);
+		AutoRTFM::ForTheRuntime::SetSanitizerMode(NewMode);
 	}
 
-	~ScopedMemoryValidationLevel()
+	~ScopedSanitizerMode()
 	{
-		AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(PrevLevel);
+		AutoRTFM::ForTheRuntime::SetSanitizerMode(PrevMode);
 	}
 private:
-	ScopedMemoryValidationLevel(const ScopedMemoryValidationLevel&) = delete;
-	ScopedMemoryValidationLevel& operator = (const ScopedMemoryValidationLevel&) = delete;
+	ScopedSanitizerMode(const ScopedSanitizerMode&) = delete;
+	ScopedSanitizerMode& operator = (const ScopedSanitizerMode&) = delete;
 
-	const AutoRTFM::EMemoryValidationLevel PrevLevel;
+	const AutoRTFM::ESanitizerMode PrevMode;
 };
+#endif // AUTORTFM_SANITIZER
 
 #define AUTORTFM_SCOPED_DISABLE_RETRY() \
-	AutoRTFMTestUtils::FScopedRetry DisableRetry \
-		{AutoRTFM::ForTheRuntime::NoRetry}; \
-	static_assert(true) /* require semicolon */
+	AutoRTFMTestUtils::FScopedRetry ScopedDisableRetry \
+		{AutoRTFM::ForTheRuntime::NoRetry}
 
-#define AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION() \
-	AutoRTFMTestUtils::ScopedMemoryValidationLevel DisableMemoryValidation \
-		{AutoRTFM::EMemoryValidationLevel::Disabled}; \
-	static_assert(true) /* require semicolon */
-
-#define AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING() \
-	AutoRTFMTestUtils::ScopedMemoryValidationLevel EnableMemoryValidationAsWarning \
-		{AutoRTFM::EMemoryValidationLevel::Warn}; \
-	static_assert(true) /* require semicolon */
+#if AUTORTFM_SANITIZER
+#define AUTORTFM_SCOPED_DISABLE_SANITIZER() \
+	AutoRTFMTestUtils::ScopedSanitizerMode ScopedSanitizerModeWarning \
+		{AutoRTFM::ESanitizerMode::Disabled}
+#define AUTORTFM_SCOPED_SANITIZER_MODE_WARN() \
+	AutoRTFMTestUtils::ScopedSanitizerMode ScopedSanitizerModeWarning \
+		{AutoRTFM::ESanitizerMode::Warn}
+#else
+#define AUTORTFM_SCOPED_DISABLE_SANITIZER() static_assert(true) /* require semicolon */
+#endif
 
 static constexpr const std::string_view kMemoryModifiedInOpenWarning =
-	"Memory modified in a transaction was also modified in an call to AutoRTFM::Open().\n"
 	"This may lead to memory corruption if the transaction is aborted.";
-
-static constexpr const std::string_view kMemoryModifiedInAbortHandlerWarning =
-	"Memory modified in a transaction was also modified in the on-abort handler:";
-
-static constexpr const std::string_view kMemoryModifiedInAbortHandlerDtorWarning =
-	"Memory modified in a transaction was also modified in the destructor of the on-abort handler:";
-
-static constexpr const std::string_view kMemoryModifiedInCommitHandlerDtorWarning =
-	"Memory modified in a transaction was also modified in the destructor of the on-commit handler:";
 
 class FScopedEnsureOnInternalAbort final
 {

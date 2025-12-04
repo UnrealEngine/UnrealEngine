@@ -77,12 +77,12 @@ This function is callable from the **open** and the **closed**.
 
 Represented by the enum `autortfm_mode_open`.
 
-### AutoRTFM-open-with-no-validation
+### AutoRTFM-open-with-no-sanitize
 
 Behaves the same as [AutoRTFM-open](#autortfm-open), but disables the
-AutoRTFM memory validation for calls to this function.
+AutoRTFM sanitizer for calls to this function.
 
-Represented by the enum `autortfm_mode_open_no_validation`.
+Represented by the enum `autortfm_mode_open_no_sanitize`.
 
 ### AutoRTFM-internal
 
@@ -103,7 +103,7 @@ The following attributes can be applied to lambdas, functions, classes and struc
 | `AUTORTFM_DISABLE`                      | Unconditionally applies the [AutoRTFM-disabled](#autortfm-disabled) mode. |
 | `AUTORTFM_DISABLE_IF(<cond>)`           | Conditionally applies the [AutoRTFM-disabled](#autortfm-disabled) mode if `<cond>` evaluates to true, otherwise behaves as if the attribute did not exist. |
 | `AUTORTFM_OPEN`                         | Unconditionally applies the [AutoRTFM-open](#autortfm-open) mode. |
-| `AUTORTFM_OPEN_NO_VALIDATION`           | Unconditionally applies the [AutoRTFM-open-with-no-validation](#autortfm-open) mode. |
+| `AUTORTFM_OPEN_NO_SANITIZE`             | Unconditionally applies the [AutoRTFM-open-with-no-sanitize](#autortfm-open) mode. |
 | `AUTORTFM_INFER`                        | Unconditionally applies the [AutoRTFM-inferred](#autortfm-inferred) mode. |
 
 Attributes on functions and methods need to be placed on the declaration (usually in the `.h`) and positioned before the return type (C-declaration style).\

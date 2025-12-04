@@ -90,20 +90,20 @@ TEST_CASE("API.autortfm_open")
     int Answer = 6 * 9;
 
     // An open call outside a transaction succeeds.
-    autortfm_open([](void* const Arg)
+    autortfm_open([](void* Arg)
     {
-        *static_cast<int* const>(Arg) = 42;
-    }, &Answer, nullptr);
+        *static_cast<int*>(Arg) = 42;
+    }, &Answer);
 
     REQUIRE(42 == Answer);
 
     REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
     {
         // An open call inside a transaction succeeds also.
-        autortfm_open([](void* const Arg)
+        autortfm_open([](void* Arg)
         {
-            *static_cast<int* const>(Arg) *= 2;
-        }, &Answer, nullptr);
+            *static_cast<int*>(Arg) *= 2;
+        }, &Answer);
 
         AutoRTFM::AbortTransaction();
     }));
@@ -1276,7 +1276,7 @@ TEST_CASE("API.OnAbortMacro_NoAbort")
 
 TEST_CASE("API.OnPreAbortMacro_NoAbort")
 {
-	AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION();
+	AUTORTFM_SCOPED_DISABLE_SANITIZER();
 
 	int Value = 123;
 
@@ -1314,7 +1314,7 @@ TEST_CASE("API.OnAbortMacro_WithAbort")
 
 TEST_CASE("API.OnPreAbortMacro_WithAbort")
 {
-	AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION();
+	AUTORTFM_SCOPED_DISABLE_SANITIZER();
 
 	int Value = 123;
 

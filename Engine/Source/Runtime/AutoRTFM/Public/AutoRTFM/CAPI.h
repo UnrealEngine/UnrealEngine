@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AutoRTFM/Defines.h"
+#include "Constants.h"
 
 #include <cstdarg> // for va_list
 #include <cstddef> // for size_t
@@ -80,8 +81,8 @@ typedef enum
 {
 	// No flags applied to the write.
 	autortfm_write_default = 0x0,
-	// The write should not be considered by the memory validator.
-	autortfm_write_no_validation = 0x1,
+	// The write should not be considered by the AutoRTFM sanitizer.
+	autortfm_write_no_sanitize = 0x1,
 	// The autortfm_extern_api::RollbackWrite will be called to perform
 	// the rollback for this write if the transaction is aborted.
 	autortfm_write_custom_rollback = 0x2,
@@ -142,25 +143,12 @@ typedef struct
 	// Can be null.
 	void (*OnRetryTransactionsChanged)();
 
+#if AUTORTFM_SANITIZER
 	// Optional callback to be informed when the value returned by
-	// ForTheRuntime::GetMemoryValidationLevel() changes.
+	// ForTheRuntime::GetSanitizerMode() changes.
 	// Can be null.
-	void (*OnMemoryValidationLevelChanged)();
-
-	// Optional callback to be informed when the value returned by
-	// ForTheRuntime::GetMemoryValidationThrottlingEnabled() changes.
-	// Can be null.
-	void (*OnMemoryValidationThrottlingChanged)();
-
-	// Optional callback to be informed when the value returned by
-	// ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled() changes.
-	// Can be null.
-	void (*OnMemoryValidationWriteIdentifierChanged)();
-
-	// Optional callback to be informed when the value returned by
-	// ForTheRuntime::GetMemoryValidationStatisticsEnabled() changes.
-	// Can be null.
-	void (*OnMemoryValidationStatisticsChanged)();
+	void (*OnSanitizerModeChanged)();
+#endif // AUTORTFM_SANITIZER
 
 	// Custom abort handler for writes that that were added with the
 	// autortfm_write_custom_rollback flag. It is the responsibility of this
@@ -175,7 +163,6 @@ typedef struct
 	// Split writes are guaranteed to be "completed" with the next immediate
 	// call(s).
 	void (*RollbackWrite)(void* Address, const void* Value, size_t Size, autortfm_write_flags Flags);
-
 } autortfm_extern_api;
 
 #if UE_AUTORTFM_ENABLED
@@ -278,15 +265,15 @@ UE_AUTORTFM_CRITICAL_INLINE autortfm_result autortfm_commit_transaction() AUTORT
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_open(void (*work)(void* arg), void* arg, const void* return_address);
+UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_open(void (*work)(void* arg), void* arg);
 #else
-UE_AUTORTFM_CRITICAL_INLINE void autortfm_open(void (*work)(void* arg), void* arg, const void* /* return_address */) { work(arg); }
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_open(void (*work)(void* arg), void* arg) { work(arg); }
 #endif
 
 #if UE_AUTORTFM_ENABLED
-UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_open_explicit_validation(autortfm_memory_validation_level, void (*work)(void* arg), void* arg, const void* return_address);
+UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_open_no_sanitize(void (*work)(void* arg), void* arg);
 #else
-UE_AUTORTFM_CRITICAL_INLINE void autortfm_open_explicit_validation(autortfm_memory_validation_level, void (*work)(void* arg), void* arg, const void* /* return_address */) { work(arg); }
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_open_no_sanitize(void (*work)(void* arg), void* arg) { work(arg); }
 #endif
 
 #if UE_AUTORTFM_ENABLED

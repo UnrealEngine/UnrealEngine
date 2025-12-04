@@ -32,8 +32,8 @@ enum class EWriteFlags
 {
 	// No flags applied to the write.
 	Default = autortfm_write_default,
-	// The write should not be considered by the memory validator.
-	NoValidation = autortfm_write_no_validation,
+	// The write should not be considered by the AutoRTFM sanitizer.
+	NoSanitize = autortfm_write_no_sanitize,
 	// The autortfm_extern_api::RollbackWrite will be called to perform
 	// the rollback for this write if the transaction is aborted.
 	CustomRollback = autortfm_write_custom_rollback,
@@ -155,23 +155,22 @@ inline bool IsStatusAborting(EContextStatus Status)
 // An opaque unique identifier for a transaction.
 using TransactionID = autortfm_transaction_id;
 
-// An enumerator of transactional memory validation levels.
-// Memory validation is used to detect modification by open-code to memory that was written by a
-// transaction. In this situation, aborting the transaction can corrupt memory as the undo will
+// An enumerator of AutoRTFM sanitizer levels.
+// The AutoRTFM sanitizer is used to detect modification by open-code to memory that was written by
+// a transaction. In this situation, aborting the transaction can corrupt memory as the undo will
 // overwrite the writes made in the open-code.
-enum class EMemoryValidationLevel : uint8_t
+enum class ESanitizerMode : uint8_t
 {
-	// The default memory validation level.
-	Default = autortfm_memory_validation_level_default,
+	// Disable AutoRTFM sanitizer.
+	Disabled = autortfm_sanitizer_disabled,
 
-	// Disable memory validation.
-	Disabled = autortfm_memory_validation_level_disabled,
+	// Enable AutoRTFM sanitizer.
+	// AutoRTFM sanitizer failures are treated as warnings.
+	Warn = autortfm_sanitizer_warn,
 
-	// Memory validation enabled as warnings.
-	Warn = autortfm_memory_validation_level_warn,
-
-	// Memory validation enabled as errors.
-	Error = autortfm_memory_validation_level_error,
+	// Enable AutoRTFM sanitizer.
+	// AutoRTFM sanitizer failures are treated as fatal.
+	Error = autortfm_sanitizer_error,
 };
 
 #if UE_AUTORTFM
@@ -319,13 +318,22 @@ UE_AUTORTFM_CRITICAL_INLINE void CascadingAbortTransaction()
 UE_AUTORTFM_CRITICAL_INLINE void CascadingAbortTransaction() {}
 #endif
 
+// Optional flags that can be passed as the first template argument to Open().
+enum class EOpenFlags
+{
+	// Default open behavior.
+	Default,
+	// The AutoRTFM sanitizer will be disabled for the scope of this open.
+	NoSanitize,
+};
+
 // Executes the given code non-transactionally regardless of whether we are in
 // a transaction or not. Returns the value returned by Functor.
 // ReturnType must be void or a type that can be safely copied from the open to a closed transaction.
 // TAssignFromOpenToClosed must have a specialization for the type that is being returned.
 template
 <
-	EMemoryValidationLevel ValidationLevel = EMemoryValidationLevel::Default,
+	EOpenFlags Flags = EOpenFlags::Default,
 	typename FunctorType = void,
 	typename ReturnType = decltype(std::declval<FunctorType>()())
 >
@@ -336,24 +344,21 @@ UE_AUTORTFM_CRITICAL_INLINE ReturnType Open(const FunctorType& Functor)
 	{
 		return Functor();
 	}
-
-// Macro filth to either call autortfm_open() or autortfm_open_explicit_validation()
-// depending on ValidationLevel. Cannot be done as a lambda or inner class method as
+// Macro filth to either call autortfm_open() or autortfm_open_no_sanitize()
+// depending on Flags. Cannot be done as a lambda or inner class method as
 // any call indirection will break compiler optimizations.
 #define AUTORTFM_INTERNAL_CALL_IN_OPEN(Arg, Function) \
 	do { \
-		if constexpr (ValidationLevel == EMemoryValidationLevel::Default) \
+		if constexpr (Flags == EOpenFlags::NoSanitize) \
 		{ \
-			autortfm_open(Function, Arg, __builtin_return_address(0)); \
+			autortfm_open_no_sanitize(Function, Arg); \
 		} \
 		else \
 		{ \
-			autortfm_open_explicit_validation( \
-				static_cast<autortfm_memory_validation_level>(ValidationLevel), \
-				Function, Arg, __builtin_return_address(0)); \
+			autortfm_open(Function, Arg); \
 		} \
 	} while (false)
-	
+
 	if constexpr (std::is_same_v<void, ReturnType>)
 	{
 		auto Call = [] AUTORTFM_DISABLE (void* ArgPtr)
@@ -720,7 +725,7 @@ UE_AUTORTFM_CRITICAL_INLINE void DidFree(void* Ptr)
 // libraries or outside compilers (such as ISPC).
 UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(void* Ptr, size_t Size, EWriteFlags Flags = EWriteFlags::Default)
 {
-	autortfm_record_open_write_with_flags(Ptr, Size, static_cast<autortfm_write_flags>(Flags | EWriteFlags::NoValidation));
+	autortfm_record_open_write_with_flags(Ptr, Size, static_cast<autortfm_write_flags>(Flags | EWriteFlags::NoSanitize));
 }
 
 // Informs the runtime that a block of memory is about to be overwritten in the open.
@@ -730,7 +735,7 @@ UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(void* Ptr, size_t Size, EWriteF
 // libraries or outside compilers (such as ISPC).
 template<typename Type> UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(Type* Ptr, EWriteFlags Flags = EWriteFlags::Default)
 {
-	autortfm_record_open_write_with_flags(Ptr, sizeof(Type), static_cast<autortfm_write_flags>(Flags | EWriteFlags::NoValidation));
+	autortfm_record_open_write_with_flags(Ptr, sizeof(Type), static_cast<autortfm_write_flags>(Flags | EWriteFlags::NoSanitize));
 }
 
 // Performs a transactional assignment in the open, recording the existing value
@@ -740,7 +745,7 @@ template<typename Type> UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(Type* P
 template<typename RefType, typename ValueType>
 AUTORTFM_DISABLE_NO_SANITIZE void Assign(RefType& Ref, ValueType&& NewValue, EWriteFlags Flags = EWriteFlags::Default)
 {
-	autortfm_record_open_write_with_flags(&Ref, sizeof(Ref), static_cast<autortfm_write_flags>(Flags | EWriteFlags::NoValidation));
+	autortfm_record_open_write_with_flags(&Ref, sizeof(Ref), static_cast<autortfm_write_flags>(Flags | EWriteFlags::NoSanitize));
 	Ref = std::forward<ValueType>(NewValue);
 }
 #else
@@ -927,35 +932,13 @@ namespace ForTheRuntime
 	// Returns true if we should also retry nested transactions.
 	UE_AUTORTFM_API bool ShouldRetryNestedTransactionsToo();
 
-	// Returns the memory validation level currently enabled.
-	UE_AUTORTFM_API EMemoryValidationLevel GetMemoryValidationLevel();
+#if AUTORTFM_SANITIZER
+	// Returns the AutoRTFM Sanitizer mode currently in use.
+	UE_AUTORTFM_API ESanitizerMode GetSanitizerMode();
 
-	// Sets the memory validation level. See IsWriteValidationEnabled().
-	UE_AUTORTFM_API void SetMemoryValidationLevel(EMemoryValidationLevel Level);
-
-	// Returns true if the memory validation throttling is enabled.
-	UE_AUTORTFM_API bool GetMemoryValidationThrottlingEnabled();
-
-	// Sets the memory validation throttling mode.
-	UE_AUTORTFM_API void SetMemoryValidationThrottlingEnabled(bool bEnabled);
-
-	// Returns true if the memory validation write-identifier is enabled.
-	UE_AUTORTFM_API bool GetMemoryValidationWriteIdentifierEnabled();
-
-	// Sets true if the memory validation write-identifier mode.
-	UE_AUTORTFM_API void SetMemoryValidationWriteIdentifierEnabled(bool bEnabled);
-
-	// Returns true if the memory validation statistics are enabled.
-	UE_AUTORTFM_API bool GetMemoryValidationStatisticsEnabled();
-
-	// Sets whether memory validation statistics are logged or not.
-	UE_AUTORTFM_API void SetMemoryValidationStatisticsEnabled(bool bEnabled);
-
-	// A debug helper that will break to the debugger if the hash of the memory
-	// write locations no longer matches the hash recorded when the transaction
-	// was opened. Useful for isolating where the open write happened.
-	// Requires the memory validation to be enabled to be called.
-	UE_AUTORTFM_API void DebugBreakIfMemoryValidationFails();
+	// Sets the AutoRTFM Sanitizer mode.
+	UE_AUTORTFM_API void SetSanitizerMode(ESanitizerMode Mode);
+#endif // AUTORTFM_SANITIZER
 
 	// Manually create a new transaction from open code and push it as a transaction nest.
 	// Can only be called within an already active parent transaction (EG. this cannot start
@@ -1025,12 +1008,12 @@ namespace AutoRTFM::Private
 			AutoRTFM::Open(std::forward<FunctorType>(F));
 		}
 	};
-	struct FOpenNoMemoryValidationHelper
+	struct FOpenNoSanitizeHelper
 	{
 		template<typename FunctorType>
 		UE_AUTORTFM_FORCEINLINE void operator+(FunctorType&& F)
 		{
-			AutoRTFM::Open<EMemoryValidationLevel::Disabled>(std::forward<FunctorType>(F));
+			AutoRTFM::Open<EOpenFlags::NoSanitize>(std::forward<FunctorType>(F));
 		}
 	};
 	struct FCloseHelper
@@ -1090,7 +1073,7 @@ namespace AutoRTFM::Private
 #define UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR_IMPL(Type, Name) Type& Name = ::AutoRTFM::Private::FThreadLocalHelper::Get<Type, __COUNTER__>()
 
 #define UE_AUTORTFM_OPEN_IMPL          ::AutoRTFM::Private::FOpenHelper{} + [&] AUTORTFM_DISABLE ()
-#define UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL ::AutoRTFM::Private::FOpenNoMemoryValidationHelper{} + [&] AUTORTFM_DISABLE_NO_SANITIZE ()
+#define UE_AUTORTFM_OPEN_NO_SANITIZE_IMPL ::AutoRTFM::Private::FOpenNoSanitizeHelper{} + [&] AUTORTFM_DISABLE_NO_SANITIZE ()
 #define UE_AUTORTFM_CLOSE_IMPL         ::AutoRTFM::Private::FCloseHelper{} + [&] AUTORTFM_ENABLE ()
 #define UE_AUTORTFM_ONPREABORT_IMPL(...)  ::AutoRTFM::Private::FOnPreAbortHelper{} + [__VA_ARGS__] AUTORTFM_DISABLE () mutable
 #define UE_AUTORTFM_ONABORT_IMPL(...)  ::AutoRTFM::Private::FOnAbortHelper{} + [__VA_ARGS__] AUTORTFM_DISABLE () mutable
@@ -1101,7 +1084,7 @@ namespace AutoRTFM::Private
 // Do nothing, these should be followed by blocks that should be either executed or not executed
 #define UE_AUTORTFM_DECLARE_THREAD_LOCAL_VAR_IMPL(Type, Name) thread_local Type Name
 #define UE_AUTORTFM_OPEN_IMPL
-#define UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL
+#define UE_AUTORTFM_OPEN_NO_SANITIZE_IMPL
 #define UE_AUTORTFM_CLOSE_IMPL
 #define UE_AUTORTFM_ONPREABORT_IMPL(...) while (false)
 #define UE_AUTORTFM_ONABORT_IMPL(...) while (false)
@@ -1119,7 +1102,12 @@ namespace AutoRTFM::Private
 // Calls should be written like this: UE_AUTORTFM_OPEN { ... code ... };
 #define UE_AUTORTFM_OPEN UE_AUTORTFM_OPEN_IMPL
 
-#define UE_AUTORTFM_OPEN_NO_VALIDATION UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL
+// Deprecated: Use UE_AUTORTFM_OPEN_NO_SANITIZE
+#define UE_AUTORTFM_OPEN_NO_VALIDATION UE_AUTORTFM_OPEN_NO_SANITIZE_IMPL
+
+// Similar to UE_AUTORTFM_OPEN, but the AutoRTFM sanitizer will be disabled
+// for the scope of the call.
+#define UE_AUTORTFM_OPEN_NO_SANITIZE UE_AUTORTFM_OPEN_NO_SANITIZE_IMPL
 
 // Runs a block of code in the closed, transactionally. Anything performed in the closed will be undone if a transaction fails.
 // Calls should be written like this: UE_AUTORTFM_CLOSE { ... code ... };

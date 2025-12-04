@@ -495,8 +495,8 @@ void USkinnedAsset::FillComponentSpaceTransforms(const TArray<FTransform>& InBon
 	{
 #if INTEL_ISPC
 		// Disable validation as open writes can cause false-positives with
-		// the memory validator.
-		UE_AUTORTFM_OPEN_NO_VALIDATION
+		// the AutoRTFM sanitizer.
+		UE_AUTORTFM_OPEN_NO_SANITIZE
 		{
 			AutoRTFM::RecordOpenWrite(
 				ComponentSpaceData,

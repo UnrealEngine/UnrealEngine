@@ -1481,10 +1481,12 @@ FTlsAutoCleanup* FThreadSingletonInitializer::Get( TFunctionRef<FTlsAutoCleanup*
 	uint32 TlsSlot;
 	FTlsAutoCleanup* ThreadSingleton = nullptr;
 
-	// This open block is a) hit frequently and b) constrained in the scope of open code that is touched.
-	// When running with memory validation on this becomes a performance bottleneck even though there is
-	// no additional safety achieved. Thus we run this open with validation disabled.
-	UE_AUTORTFM_OPEN_NO_VALIDATION
+	// This open block is a) hit frequently and b) constrained in the scope of
+	// open code that is touched.
+	// When running with the AutoRTFM sanitizer on this becomes a performance
+	// bottleneck even though there is no additional safety achieved. Thus we
+	// run this open with the AutoRTFM sanitizer disabled.
+	UE_AUTORTFM_OPEN_NO_SANITIZE
 	{
 		TlsSlot = (uint32)FPlatformAtomics::AtomicRead_Relaxed((int32*)&InOutTlsSlot);
 		if (TlsSlot == FPlatformTLS::InvalidTlsSlot)

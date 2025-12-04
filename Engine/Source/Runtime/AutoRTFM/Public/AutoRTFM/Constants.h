@@ -11,24 +11,23 @@ extern "C"
 {
 #endif
 
-// An enumerator of transactional memory validation levels.
-// Memory validation is used to detect modification by open-code to memory that was written by a
-// transaction. In this situation, aborting the transaction can corrupt memory as the undo will
+// An enumerator of AutoRTFM sanitizer modes.
+// The AutoRTFM sanitizer is used to detect modification by open-code to memory that was written by
+// a transaction. In this situation, aborting the transaction can corrupt memory as the undo will
 // overwrite the writes made in the open-code.
 typedef enum
 {
-	// Use the default memory validation level.
-	autortfm_memory_validation_level_default,
+	// Disable AutoRTFM sanitizer.
+	autortfm_sanitizer_disabled,
 
-	// Disable memory validation.
-	autortfm_memory_validation_level_disabled,
+	// Enable AutoRTFM sanitizer.
+	// AutoRTFM sanitizer failures are treated as warnings.
+	autortfm_sanitizer_warn,
 
-	// Enable memory validation. Memory validation failures are treated as warnings.
-	autortfm_memory_validation_level_warn,
-
-	// Enable memory validation. Memory validation are treated as fatal.
-	autortfm_memory_validation_level_error,
-} autortfm_memory_validation_level;
+	// Enable AutoRTFM sanitizer.
+	// AutoRTFM sanitizer failures are treated as fatal.
+	autortfm_sanitizer_error,
+} autortfm_sanitizer_mode;
 
 // An enumerator of mutually exclusive AutoRTFM modes applied to functions or classes.
 typedef enum
@@ -60,9 +59,9 @@ typedef enum
 	// Calling the function from the closed will call the uninstrumented variant.
 	autortfm_mode_open = 4,
 
-	// [[clang::autortfm(open_no_validation)]] / [[clang::autortfm_always_open_disable_memory_validation]]
-	// Open, but memory validation will not be performed.
-	autortfm_mode_open_no_validation = 5,
+	// [[clang::autortfm(open_no_sanitize)]] / [[clang::autortfm_always_open_no_sanitize]]
+	// Open, but the AutoRTFM sanitizer will not instrument the function.
+	autortfm_mode_open_no_sanitize = 5,
 
 	// [[clang::autortfm(autortfm_mode_internal)]]
 	// Do not generate AutoRTFM instrumentation for the function.
@@ -93,8 +92,8 @@ inline const char* autortfm_mode_to_string(autortfm_mode Mode) {
 		return "autortfm_mode_infer";
 	case autortfm_mode_open:
 		return "autortfm_mode_open";
-	case autortfm_mode_open_no_validation:
-		return "autortfm_mode_open_no_validation";
+	case autortfm_mode_open_no_sanitize:
+		return "autortfm_mode_open_no_sanitize";
 	case autortfm_mode_internal:
 		return "autortfm_mode_internal";
 	case autortfm_mode_no_autortfm:

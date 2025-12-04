@@ -518,12 +518,13 @@ int32 FUObjectArray::AllocateSerialNumber(int32 Index)
 	checkSlow(ObjectItem);
 
 	volatile int32 *SerialNumberPtr = &ObjectItem->SerialNumber;
-	// Open around PrimarySerialNumber. If we fail/abort a transaction, we don't need to undo this; we simply allow it to grow for the next use.
-	// Disable validation for this open as we're performing an explicitly
-	// recorded write to SerialNumber which the memory validator will treat
-	// as a false-positive mixed open / closed write.
+	// Open around PrimarySerialNumber. If we fail/abort a transaction, we don't
+	// need to undo this; we simply allow it to grow for the next use.
+	// Disable the AutoRTFM sanitizer for this open as we're performing an
+	// explicitly recorded write to SerialNumber which the AutoRTFM sanitizer
+	// will treat as a false-positive mixed open / closed write.
 	int32 SerialNumber;
-	UE_AUTORTFM_OPEN_NO_VALIDATION
+	UE_AUTORTFM_OPEN_NO_SANITIZE
 	{
 		SerialNumber = FPlatformAtomics::AtomicRead_Relaxed(SerialNumberPtr);
 		if (!SerialNumber)

@@ -72,10 +72,7 @@ autortfm_extern_api GExternAPI
 	/* IsLogActive */ nullptr,
 	/* OnRuntimeEnabledChanged */ nullptr,
 	/* OnRetryTransactionsChanged */ nullptr,
-	/* OnMemoryValidationLevelChanged */ nullptr,
-	/* OnMemoryValidationThrottlingChanged */ nullptr,
-	/* OnMemoryValidationWriteIdentifierChanged */ nullptr,
-	/* OnMemoryValidationStatisticsChanged */ nullptr,
+	/* OnSanitizerModeChanged */ AUTORTFM_SANITIZER_ONLY(nullptr,)
 	/* RollbackWrite */ nullptr,
 };
 

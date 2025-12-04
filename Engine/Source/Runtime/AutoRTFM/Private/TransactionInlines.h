@@ -126,7 +126,7 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Fl
 	}
 
 #if AUTORTFM_SANITIZER
-	if ((Flags & EWriteFlags::NoValidation) != EWriteFlags::NoValidation)
+	if ((Flags & EWriteFlags::NoSanitize) != EWriteFlags::NoSanitize)
 	{
 		ClosedWrites.Insert(LogicalAddress, Size);
 	}
@@ -350,11 +350,13 @@ void FTransaction::SanitizerOpenWrite(void* Ptr, size_t Size)
 		return;
 	}
 
-	if (CurrentMemoryValidationLevel == EMemoryValidationLevel::Disabled)
+	ESanitizerMode SanitizerMode = this->SanitizerMode();
+
+	if (SanitizerMode == ESanitizerMode::Disabled)
 	{
 		return;
 	}
-	
+
 	for (FTransaction* Transaction = this; Transaction; Transaction = Transaction->Parent)
 	{
 		// TODO(SOL-8801): FIntervalTree::Contains() may incorrectly return
@@ -366,13 +368,13 @@ void FTransaction::SanitizerOpenWrite(void* Ptr, size_t Size)
 			const char* Message =
 				"AutoRTFMSan: 0x%x bytes at %p was modified in the closed and now the open.\n"
 				"This may lead to memory corruption if the transaction is aborted.";
-			if (CurrentMemoryValidationLevel == EMemoryValidationLevel::Error)
+			if (SanitizerMode == ESanitizerMode::Error)
 			{
 				AUTORTFM_FATAL(Message, static_cast<int>(Size), Ptr);
 			}
 			else
 			{
-				AUTORTFM_WARN(Message, static_cast<int>(Size), Ptr);
+				AUTORTFM_WARN_WITH_CALLSTACK(Message, static_cast<int>(Size), Ptr);
 			}
 		}
 	}

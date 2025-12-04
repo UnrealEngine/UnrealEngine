@@ -3657,12 +3657,12 @@ UObject* StaticAllocateObject
 
 				// Record the memory of the object before destruction, so aborting will return the
 				// object to the previous object's state.
-				UE_AUTORTFM_OPEN_NO_VALIDATION
+				UE_AUTORTFM_OPEN_NO_SANITIZE
 				{
-					// We disable validation on this write because this spans the entire object's memory
-					// including fields that may be accessed only in the open (e.g. object flags which
-					// are set atomically), and mixing closed writes with open writes will trigger the
-					// memory validator.
+					// We disable the AutoRTFM sanitizer on this write because this spans the entire
+					// object's memory including fields that may be accessed only in the open (e.g.
+					// object flags which are set atomically), and mixing closed writes with open
+					// writes will trigger the AutoRTFM sanitizer.
 #if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
 					// ObjectListInternalIndex is an index into an array of UObjectHash's ClassToObjectListMap.
 					// This index must be preserved, even if a reconstructed object is reverted as the
@@ -3862,9 +3862,9 @@ void UObject::PostInitProperties()
 	}
 }
 
-// Construct the UObject in the open with memory validation disabled as UObjects can be 
-// reconstructed, and the re-initialization of the object can upset the AutoRTFM memory validator.
-UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+// Construct the UObject in the open with AutoRTFM sanitizer disabled as UObjects can be 
+// reconstructed, and the re-initialization of the object can upset the AutoRTFM sanitizer.
+UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER
 UObject::UObject()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -3881,9 +3881,9 @@ UObject::UObject()
 	const_cast<FObjectInitializer&>(ObjectInitializer).FinalizeSubobjectClassInitialization();
 }
 
-// Construct the UObject in the open with memory validation disabled as UObjects can be 
-// reconstructed, and the re-initialization of the object can upset the AutoRTFM memory validator.
-UE_AUTORTFM_ALWAYS_OPEN_NO_MEMORY_VALIDATION
+// Construct the UObject in the open with AutoRTFM sanitizer disabled as UObjects can be 
+// reconstructed, and the re-initialization of the object can upset the AutoRTFM sanitizer.
+UE_AUTORTFM_ALWAYS_OPEN_NO_SANITIZER
 UObject::UObject(const FObjectInitializer& ObjectInitializer)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE

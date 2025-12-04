@@ -23,7 +23,7 @@
 // When annotating a function, the attribute must be placed on a the function
 // declaration (usually in the header) and not a function implementation.
 // Annotated functions are callable from both the open and closed, without
-// trampolines or validation, and the function is always uninstrumented.
+// trampolines, and the function is always uninstrumented.
 // Note: This annotation will prevent inlining of annotated functions.
 #define AUTORTFM_INTERNAL [[clang::autortfm(autortfm_mode_internal)]]
 
@@ -195,6 +195,12 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 #define AUTORTFM_ERROR_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_error, Format, Args)
 #define AUTORTFM_FATAL_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_fatal, Format, Args)
 
+#define AUTORTFM_VERBOSE_WITH_CALLSTACK(Format, ...) ::AutoRTFM::LogWithCallstack(autortfm_log_verbose, Format, ##__VA_ARGS__)
+#define AUTORTFM_LOG_WITH_CALLSTACK(Format, ...) ::AutoRTFM::LogWithCallstack(autortfm_log_info, Format, ##__VA_ARGS__)
+#define AUTORTFM_WARN_WITH_CALLSTACK(Format, ...) ::AutoRTFM::LogWithCallstack(autortfm_log_warn, Format, ##__VA_ARGS__)
+#define AUTORTFM_ERROR_WITH_CALLSTACK(Format, ...) ::AutoRTFM::LogWithCallstack(autortfm_log_error, Format, ##__VA_ARGS__)
+#define AUTORTFM_FATAL_WITH_CALLSTACK(Format, ...) ::AutoRTFM::LogWithCallstack(autortfm_log_fatal, Format, ##__VA_ARGS__)
+
 #define AUTORTFM_VERBOSE_IF(Condition, Format, ...) do { if (Condition) { AUTORTFM_VERBOSE(Format, ##__VA_ARGS__); } } while(false)
 #define AUTORTFM_LOG_IF(Condition, Format, ...) do { if (Condition) { AUTORTFM_LOG(Format, ##__VA_ARGS__); } } while(false)
 #define AUTORTFM_WARN_IF(Condition, Format, ...) do { if (Condition) { AUTORTFM_WARN(Format, ##__VA_ARGS__); } } while(false)
@@ -290,12 +296,6 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 		AutoRTFM::DoExpect(Lambda); \
 	}
 
-#if AUTORTFM_SANITIZER
-#define AUTORTFM_SANITIZER_ONLY(...) __VA_ARGS__
-#else
-#define AUTORTFM_SANITIZER_ONLY(...) static_assert(true) // require semicolon
-#endif
-	
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
 #define AUTORTFM_NO_ASAN [[clang::no_sanitize("address")]]

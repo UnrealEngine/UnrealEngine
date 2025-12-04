@@ -119,17 +119,6 @@ int RunTests(int ArgC, const char* ArgV[])
 	// By default, crash on an internal abort to keep testing honest.
 	AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash);
 
-	// Unexpected memory validation errors should be full assertions, without validation throttling.
-	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Error);
-	AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(false);
-
-#if PLATFORM_WINDOWS
-	AutoRTFM::ForTheRuntime::SetMemoryValidationWriteIdentifierEnabled(true);
-#endif
-
-	// Don't print memory validation stats.
-	AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(false);
-
 	// A fake package store backend so we can actually load async packages for testing.
 	struct MyPackageStoreBackend final : IPackageStoreBackend
 	{

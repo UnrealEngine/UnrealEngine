@@ -5,13 +5,13 @@
 #include "Context.h"
 #include "ContextInlines.h"
 
+#include "AutoRTFM.h"
 #include "AutoRTFM/Metrics.h"
 #include "CallNestInlines.h"
 #include "ExternAPI.h"
 #include "FunctionMap.h"
 #include "ScopedGuard.h"
 #include "StackRange.h"
-#include "StateTransitionCounter.h"
 #include "Stats.h"
 #include "Transaction.h"
 #include "TransactionInlines.h"
@@ -89,19 +89,12 @@ void FContext::MaterializeDeferredTransactions()
 	NumDeferredTransactions = 0;
 	for (uint64_t I = 0; I < NumToAllocate; ++I)
 	{
-		StartNonDeferredTransaction(EMemoryValidationLevel::Disabled);
+		StartNonDeferredTransaction();
 	}
 }
 
-void FContext::StartTransaction(EMemoryValidationLevel MemoryValidationLevel)
+void FContext::StartTransaction()
 {
-	if (MemoryValidationLevel != EMemoryValidationLevel::Disabled)
-	{
-		MaterializeDeferredTransactions();
-		StartNonDeferredTransaction(MemoryValidationLevel);
-		return;
-	}
-
 	NumDeferredTransactions += 1;
 	AUTORTFM_ENSURE_MSG(CurrentTransaction, "FContext::StartTransaction() can only be called within a scoped transaction");
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
@@ -109,7 +102,7 @@ void FContext::StartTransaction(EMemoryValidationLevel MemoryValidationLevel)
 	GAutoRTFMMetrics.NumTransactionsStarted++;
 }
 
-void FContext::StartNonDeferredTransaction(EMemoryValidationLevel MemoryValidationLevel)
+void FContext::StartNonDeferredTransaction()
 {
 	AUTORTFM_ASSERT(GetNumDeferredTransactions() == 0);
 	AUTORTFM_ENSURE_MSG(CurrentTransaction, "FContext::StartNonDeferredTransaction() can only be called within a scoped transaction");
@@ -117,8 +110,8 @@ void FContext::StartNonDeferredTransaction(EMemoryValidationLevel MemoryValidati
 	PushTransaction(
 		/* Closed */ false,
 		/* bIsScoped */ false,
-		/* StackRange */ CurrentTransaction->GetStackRange(),
-		/* MemoryValidationLevel */ MemoryValidationLevel);
+		/* StackRange */ CurrentTransaction->GetStackRange()
+	);
 
 	// This form of transaction is always ultimately within a scoped Transact 
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
@@ -213,27 +206,15 @@ EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void*
 {
 	FTransaction* const Transaction = GetCurrentTransaction();
 	AUTORTFM_ASSERT(Transaction != nullptr);
-	AUTORTFM_ASSERT(FTransaction::EState::OpenActive == Transaction->State());
-	EMemoryValidationLevel PreviousValidationLevel = Transaction->MemoryValidationLevel();
-	const void* PreviousOpenReturnAddress = Transaction->OpenReturnAddress();
 
 	PushCallNest(CallNestPool.Take(this));
 
 	CurrentNest->Try([&]
 	{ 
-		// Change the transaction state within the try block, as a memory
-		// validation failure may trigger a cascading retry, which will throw.
-		Transaction->SetClosedActive();
-
 		ClosedFunction(Arg);
 	});
 
 	PopCallNest();
-
-	if (Transaction == CurrentTransaction && Transaction->IsClosedActive())  // Transaction may have been aborted.
-	{
-		Transaction->SetOpenActive(PreviousValidationLevel, PreviousOpenReturnAddress);
-	}
 
 	return GetStatus();
 }
@@ -256,34 +237,16 @@ void FContext::PopCallNest()
 	CallNestPool.Return(OldCallNest);
 }
 
-FTransaction* FContext::PushTransaction(
-	bool bClosed,
-	bool bIsScoped,
-	FStackRange StackRange,
-	EMemoryValidationLevel MemoryValidationLevel)
+FTransaction* FContext::PushTransaction(bool bClosed, bool bIsScoped, FStackRange StackRange)
 {
 	AUTORTFM_ASSERT(!GetNumDeferredTransactions());
-
-	if (CurrentTransaction != nullptr)
-	{
-		AUTORTFM_ASSERT(CurrentTransaction->IsActive());
-		CurrentTransaction->SetInactive();
-	}
 
 	FTransaction* NewTransaction = TransactionPool.Take(this);
 	NewTransaction->Initialize(
 		/* Parent */ CurrentTransaction, 
 		/* bIsScoped */ bIsScoped, 
-		/* StackRange */ StackRange);
-
-	if (bClosed)
-	{
-		NewTransaction->SetClosedActive();
-	}
-	else
-	{
-		NewTransaction->SetOpenActive(MemoryValidationLevel, /* ReturnAddress */ nullptr);
-	}
+		/* StackRange */ StackRange
+	);
 
 	CurrentTransaction = NewTransaction;
 
@@ -297,14 +260,8 @@ void FContext::PopTransaction()
 {
 	AUTORTFM_ASSERT(!GetNumDeferredTransactions());
 	AUTORTFM_ASSERT(CurrentTransaction != nullptr);
-	AUTORTFM_ASSERT(CurrentTransaction->IsDone());
 	FTransaction* OldTransaction = CurrentTransaction;
 	CurrentTransaction = CurrentTransaction->GetParent();
-	if (CurrentTransaction != nullptr)
-	{
-		AUTORTFM_ASSERT(CurrentTransaction->IsInactive());
-		CurrentTransaction->SetActive();
-	}
 	TransactionPool.Return(OldTransaction);
 }
 
@@ -335,8 +292,6 @@ ETransactionResult FContext::ResolveNestedTransaction(FTransaction* Transaction)
 		AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 		return ETransactionResult::Committed;
 	}
-
-	AUTORTFM_ASSERT(Transaction->IsDone());
 
 	switch (Status)
 	{
@@ -417,9 +372,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 	if (!CurrentTransaction)
 	{
-		// Start of an outermost closed-scope transaction.
-		StateTransitionCounter.Reset();
-
 		// If exceptions are enabled, then ensure that the transaction is automatically committed if
 		// an exception is thrown inside the transaction and the handler is outside the transaction.
 		struct FAutoCommitter final
@@ -436,11 +388,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 			void Commit()
 			{
 				bCommitOnDestruct = false;
-
-				if (!Context.CurrentTransaction->IsDone())
-				{
-					Context.CurrentTransaction->SetDone();
-				}
 
 				Context.PopCallNest();
 				Context.PopTransaction();
@@ -470,8 +417,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		FTransaction* NewTransaction = PushTransaction(
 			/* Closed */ true,
 			/* bIsScoped */ true,
-			/* StackRange */ {Stack.Low, &TransactStackStart},
-			/* MemoryValidationLevel */ EMemoryValidationLevel::Disabled);
+			/* StackRange */ {Stack.Low, &TransactStackStart});
 
 		PushCallNest(NewNest);
 
@@ -481,8 +427,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		{
 			Status = EContextStatus::OnTrack;
 			AUTORTFM_ASSERT(CurrentTransaction->IsFresh());
-			AUTORTFM_ASSERT(CurrentTransaction->State() == FTransaction::EState::ClosedActive);
-			AUTORTFM_ASSERT(StateTransitionCounter == FStateTransitionCounter{1});
 			CurrentNest->Try([&] () { InstrumentedFunction(Arg); });
 			AUTORTFM_ASSERT(CurrentTransaction == NewTransaction); // The transaction lambda should have unwound any nested transactions.
 			AUTORTFM_ASSERT(Status != EContextStatus::Idle);
@@ -500,11 +444,9 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 					Status = EContextStatus::AbortedByFailedLockAcquisition;
 					CurrentTransaction->AbortWithoutThrowing();
 					ClearTransactionStatus();
-					StateTransitionCounter.Reset();
 
 					// We've tried to run at least once if we get here!
 					CurrentTransaction->Reset();
-					CurrentTransaction->SetClosedActive();
 					bTriedToRunOnce = true;
 					continue;
 				}
@@ -536,13 +478,9 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 			case EContextStatus::AbortedByCascadingRetry:
 				// Clean up the transaction to get it ready for re-execution.
 				ClearTransactionStatus();
-				StateTransitionCounter.Reset();
 				CurrentTransaction->Reset();
 
 				AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-
-				// Then get rolling!
-				CurrentTransaction->SetClosedActive();
 
 				// Lastly check whether the AutoRTFM runtime was disabled during
 				// the call to `PostAbortCallback`, and if so just execute the
@@ -557,7 +495,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				continue;
 
 			case EContextStatus::AbortedByFailedLockAcquisition:
-				StateTransitionCounter.Reset();
 				continue; // Retry the transaction
 
 			default:
@@ -630,8 +567,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		FTransaction* NewTransaction = PushTransaction(
 			/* Closed */ true,
 			/* bIsScoped */ true,
-			/* StackRange */ {Stack.Low, &TransactStackStart},
-			/* MemoryValidationLevel */ EMemoryValidationLevel::Disabled);
+			/* StackRange */ {Stack.Low, &TransactStackStart});
 
 		PushCallNest(NewNest);
 
@@ -653,7 +589,6 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 					// We've tried to run at least once if we get here!
 					CurrentTransaction->Reset();
-					CurrentTransaction->SetClosedActive();
 					bTriedToRunOnce = true;
 					continue;
 				}

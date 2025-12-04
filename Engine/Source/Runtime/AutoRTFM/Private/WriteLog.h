@@ -565,12 +565,6 @@ namespace AutoRTFM
 		// Return the total size in bytes for all entries in the log.
 		UE_AUTORTFM_FORCEINLINE size_t TotalSize() const { return TotalSizeBytes; }
 
-		// Returns a hash of the first NumWriteEntries entries' logical memory
-		// tracked by the write log. This is the memory post-write, not the
-		// original memory that would be restored on abort.
-		using FHash = uint64_t;
-		FHash Hash(size_t NumWriteEntries) const;
-
 	private:
 		template<typename Layout>
 		void Push(FWriteLogEntry Entry)
@@ -676,8 +670,6 @@ namespace AutoRTFM
 		static_assert(IsAlignedForFRecord<HeadBlockSize>);
 		static_assert(IsAlignedForFRecord<FBlock::DefaultSize>);
 		static_assert(IsAlignedForFRecord<MaxBlockSize>);
-
-		FHash HashAVX2(size_t NumWriteEntries) const;
 
 		FBlock* HeadBlock = reinterpret_cast<FBlock*>(HeadBlockMemory);
 		FBlock* TailBlock = reinterpret_cast<FBlock*>(HeadBlockMemory);

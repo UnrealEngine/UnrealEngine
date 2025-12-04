@@ -49,46 +49,23 @@ void OnAutoRTFMRetryTransactionsChanged()
 	}
 }
 
-void OnAutoRTFMMemoryValidationLevelChanged()
+#if AUTORTFM_SANITIZER
+void OnAutoRTFMSanitizerModeChanged()
 {
-	AutoRTFM::EMemoryValidationLevel Value = AutoRTFM::ForTheRuntime::GetMemoryValidationLevel();
-	switch (Value)
+	switch (AutoRTFM::ForTheRuntime::GetSanitizerMode())
 	{
-	case AutoRTFM::EMemoryValidationLevel::Disabled:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation: disabled"));
-		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Disabled"));
-	case AutoRTFM::EMemoryValidationLevel::Warn:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation: enabled as warning"));
-		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Warn"));
-	case AutoRTFM::EMemoryValidationLevel::Error:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation: enabled as error"));
-		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationLevel"), TEXT("Enabled"));
+	case AutoRTFM::ESanitizerMode::Disabled:
+		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: disabled"));
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Disabled"));
+	case AutoRTFM::ESanitizerMode::Warn:
+		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: enabled as warning"));
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Warn"));
+	case AutoRTFM::ESanitizerMode::Error:
+		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: enabled as error"));
+		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Enabled"));
 	}
 }
-
-void OnAutoRTFMMemoryValidationThrottlingChanged()
-{
-	bool bEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationThrottlingEnabled();
-	const TCHAR* Text = bEnabled ? TEXT("true") : TEXT("false");
-	UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation Throttling Enabled: %s"), Text);
-	return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationThrottlingEnabled"), Text);
-}
-
-void OnAutoRTFMMemoryValidationWriteIdentifierChanged()
-{
-	bool bEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled();
-	const TCHAR* Text = bEnabled ? TEXT("true") : TEXT("false");
-	UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation WriteIdentifier Enabled: %s"), Text);
-	return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationWriteIdentifierEnabled"), Text);
-}
-
-void OnAutoRTFMMemoryValidationStatisticsChanged()
-{
-	bool bEnabled = AutoRTFM::ForTheRuntime::GetMemoryValidationStatisticsEnabled();
-	const TCHAR* Text = bEnabled ? TEXT("true") : TEXT("false");
-	UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Memory Validation Statistics Enabled: %s"), Text);
-	return FGenericCrashContext::SetGameData(TEXT("AutoRTFMMemoryValidationStatisticsEnabled"), Text);
-}
+#endif // AUTORTFM_SANITIZER
 
 static FAutoConsoleVariable CVarAutoRTFMRuntimeEnabled(
 	TEXT("AutoRTFMRuntimeEnabled"),
@@ -174,53 +151,34 @@ static FAutoConsoleVariable CVarAutoRTFMRetryTransactions(
 	ECVF_Default
 );
 
-static FAutoConsoleVariable CVarAutoRTFMMemoryValidationLevel(
-	TEXT("AutoRTFMMemoryValidationLevel"),
-	static_cast<int>(AutoRTFM::ForTheRuntime::GetMemoryValidationLevel()),
+#if AUTORTFM_SANITIZER
+static FAutoConsoleVariable CVarAutoRTFMSanitizerMode(
+	TEXT("AutoRTFMSanitizerMode"),
+	static_cast<int>(AutoRTFM::ForTheRuntime::GetSanitizerMode()),
 	TEXT("Detects potential memory corruption due to writes made both by a transaction and open-code"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
-		const int Value = Variable->GetInt();
-		AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(static_cast<AutoRTFM::EMemoryValidationLevel>(Value));
+		FString Value = Variable->GetString().ToLower();
+		if (Value == "disable" || Value == "disabled" || Value == "off" || Value == "0")
+		{
+			AutoRTFM::ForTheRuntime::SetSanitizerMode(AutoRTFM::ESanitizerMode::Disabled);
+			return;
+		}
+		if (Value == "warn")
+		{
+			AutoRTFM::ForTheRuntime::SetSanitizerMode(AutoRTFM::ESanitizerMode::Warn);
+			return;
+		}
+		if (Value == "error" || Value == "on" || Value == "1")
+		{
+			AutoRTFM::ForTheRuntime::SetSanitizerMode(AutoRTFM::ESanitizerMode::Error);
+			return;
+		}
+		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMSanitizerMode' CVar was set to '%s' which is not one of 'disable', 'warn' or 'error'!"), *Value);
 	}),
 	ECVF_Default
 );
-
-static FAutoConsoleVariable CVarAutoRTFMMemoryValidationThrottlingEnabled(
-	TEXT("AutoRTFMMemoryValidationThrottlingEnabled"),
-	AutoRTFM::ForTheRuntime::GetMemoryValidationThrottlingEnabled(),
-	TEXT("Automatically skips memory validation on opens if validation is taking an excessive amount of time"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
-	{
-		const bool bValue = Variable->GetBool();
-		AutoRTFM::ForTheRuntime::SetMemoryValidationThrottlingEnabled(bValue);
-	}),
-	ECVF_Default
-);
-
-static FAutoConsoleVariable CVarAutoRTFMMemoryValidationWriteIdentifierEnabled(
-	TEXT("AutoRTFMMemoryValidationWriteIdentifierEnabled"),
-	AutoRTFM::ForTheRuntime::GetMemoryValidationWriteIdentifierEnabled(),
-	TEXT("Attempts to identify the 'bad' open write on memory validation failure"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
-	{
-		const bool bValue = Variable->GetBool();
-		AutoRTFM::ForTheRuntime::SetMemoryValidationWriteIdentifierEnabled(bValue);
-	}),
-	ECVF_Default
-);
-
-static FAutoConsoleVariable CVarAutoRTFMMemoryValidationStatisticsEnabled(
-	TEXT("AutoRTFMMemoryValidationStatisticsEnabled"),
-	AutoRTFM::ForTheRuntime::GetMemoryValidationStatisticsEnabled(),
-	TEXT("Disable logging of memory validation statistics"),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
-	{
-		const bool bValue = Variable->GetBool();
-		AutoRTFM::ForTheRuntime::SetMemoryValidationStatisticsEnabled(bValue);
-	}),
-	ECVF_Default
-);
+#endif
 
 static FAutoConsoleVariable CVarAutoRTFMEnabledProbability(
 	TEXT("AutoRTFMEnabledProbability"),
@@ -403,10 +361,7 @@ CORE_API void AutoRTFM::InitializeForUE(RollbackWriteFn RollbackWrite /* = nullp
 		.IsLogActive = IsSeverityActive,
 		.OnRuntimeEnabledChanged = OnAutoRTFMRuntimeEnabledChanged,
 		.OnRetryTransactionsChanged = OnAutoRTFMRetryTransactionsChanged,
-		.OnMemoryValidationLevelChanged = OnAutoRTFMMemoryValidationLevelChanged,
-		.OnMemoryValidationThrottlingChanged = OnAutoRTFMMemoryValidationThrottlingChanged,
-		.OnMemoryValidationWriteIdentifierChanged = OnAutoRTFMMemoryValidationWriteIdentifierChanged,
-		.OnMemoryValidationStatisticsChanged = OnAutoRTFMMemoryValidationStatisticsChanged,
+		AUTORTFM_SANITIZER_ONLY(.OnSanitizerModeChanged = OnAutoRTFMSanitizerModeChanged,)
 		.RollbackWrite = RollbackWrite,
 	};
 	
@@ -416,10 +371,6 @@ CORE_API void AutoRTFM::InitializeForUE(RollbackWriteFn RollbackWrite /* = nullp
 	// and crash context data is set.
 	OnAutoRTFMRuntimeEnabledChanged();
 	OnAutoRTFMRetryTransactionsChanged();
-	OnAutoRTFMMemoryValidationLevelChanged();
-	OnAutoRTFMMemoryValidationThrottlingChanged();
-	OnAutoRTFMMemoryValidationWriteIdentifierChanged();
-	OnAutoRTFMMemoryValidationStatisticsChanged();
 }
 
 #endif // UE_AUTORTFM

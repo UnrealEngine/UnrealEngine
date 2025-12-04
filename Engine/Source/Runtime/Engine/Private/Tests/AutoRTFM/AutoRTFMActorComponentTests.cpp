@@ -555,8 +555,8 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActorThenObtainWeakPtr) // SOL-7678
 	{
 		// Construct a UObject.
 		// The FUObjectItem::SerialNumber begins with 0, assigned in the open
-		// with validation disabled. This is open-write is slightly iffy, but
-		// can be considered part of the UObject construction / reconstruction
+		// with the AutoRTFM sanitizer disabled. This is open-write is slightly
+		// iffy, but can be considered part of the UObject construction / reconstruction
 		// logic, which has a lot of "special leniency".
 		UAutoRTFMTestPrimitiveComponent* Original = NewObject<UAutoRTFMTestPrimitiveComponent>(Actor, "ReconstructedComponent");
 		// Reconstruct the object.
@@ -567,11 +567,11 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActorThenObtainWeakPtr) // SOL-7678
 		// Obtain a weak pointer to the object.
 		// This calls into FUObjectArray::AllocateSerialNumber() which assigns a
 		// new number to FUObjectItem::SerialNumber in the open.
-		// The validator would catch the closed write followed by the open
-		// write. The applied fix for this is to disable validation on this
-		// open, and to explicitly record the write. To the memory validator
-		// this behaves like a regular closed write, despite the logic using
-		// atomic CAS which is not permitted in the closed.
+		// The AutoRTFM sanitizer would catch the closed write followed by the
+		// open write. The applied fix for this is to disable the AutoRTFM
+		// sanitizer on this open, and to explicitly record the write. To the
+		// AutoRTFM sanitizer this behaves like a regular closed write, despite
+		// the logic using atomic CAS which is not permitted in the closed.
 		FWeakObjectPtr WeakReconstructed = Reconstructed;
 		AutoRTFM::AbortTransaction();
 	});

@@ -496,9 +496,6 @@ TEST_CASE("TransactionallySafeRWLock.MultipleTryWriteLocks")
 
 TEST_CASE("Benchmarks.TransactionallySafeRWLock")
 {
-	// Disable memory validation as it can affect benchmark results.
-	AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION();
-
 	BENCHMARK("Transactional.ReadLockWriteLock")
 	{
 		for (int I = 0; I < 100; I++)
