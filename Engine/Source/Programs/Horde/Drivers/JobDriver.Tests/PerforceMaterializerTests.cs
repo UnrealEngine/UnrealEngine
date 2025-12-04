@@ -70,15 +70,26 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 	}
 
 	[TestMethod]
-	public async Task Logger_RelativeDepotPath_Async()
+	[DataRow(true, DisplayName = "Get logger before sync")]
+	[DataRow(false, DisplayName = "Get logger after sync")]
+	public async Task Logger_RelativeDepotPath_Async(bool getLoggerBeforeSync)
 	{
 		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
-
 		TestLogger baseLogger = new();
-		ILogger materializerLogger = pm.GetLogger(baseLogger);
-		Assert.AreNotEqual(baseLogger, materializerLogger);
-		await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+		ILogger materializerLogger;
+		
+		if (getLoggerBeforeSync)
+		{
+			materializerLogger = pm.GetLogger(baseLogger);
+			await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+		}
+		else
+		{
+			await pm.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, new SyncOptions(), CancellationToken.None);
+			materializerLogger = pm.GetLogger(baseLogger);
+		}
 
+		Assert.AreNotEqual(baseLogger, materializerLogger);
 		FileReference source = FileReference.Combine(pm.SyncDir, "Sub1", "Sub2", "MyFile.txt");
 		LogValue fileValue = LogValue.SourceFile(source, source.GetFileName());
 		materializerLogger.LogError(KnownLogEvents.Compiler, "Testing path resolution {File}", fileValue);

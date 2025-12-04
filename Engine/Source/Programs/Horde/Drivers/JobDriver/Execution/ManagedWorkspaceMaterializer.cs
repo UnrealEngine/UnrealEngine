@@ -28,6 +28,7 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 	private readonly Tracer _tracer;
 	private readonly ILogger _logger;
 	private PerforceMetadataLogger? _perforceLogger;
+	private int? _lastSyncedChangeNum;
 
 	/// <inheritdoc/>
 	public DirectoryReference SyncDir => _workspace.WorkspaceDir;
@@ -100,6 +101,7 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 	public ILogger GetLogger(ILogger logger)
 	{
 		_perforceLogger = new PerforceMetadataLogger(logger);
+		AddClientViewToLogger();
 		return _perforceLogger;
 	}
 
@@ -119,7 +121,9 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 			span.SetAttribute("horde.change_num_latest", latestChangeNum);
 			changeNum = latestChangeNum;
 		}
-		_perforceLogger?.AddClientView(SyncDir, _workspace.StreamView, changeNum);
+
+		_lastSyncedChangeNum = changeNum;
+		AddClientViewToLogger();
 
 		FileReference cacheFile = FileReference.Combine(_workspace.MetadataDir, "Contents.dat");
 		if (_useCacheFile)
@@ -165,6 +169,14 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 	public WorkspaceInfo? GetWorkspaceInfo()
 	{
 		return _workspace;
+	}
+
+	private void AddClientViewToLogger()
+	{
+		if (_lastSyncedChangeNum is not null)
+		{
+			_perforceLogger?.AddClientView(SyncDir, _workspace.StreamView, _lastSyncedChangeNum.Value);
+		}
 	}
 
 	private TelemetrySpan CreateTraceSpan(string operationName)

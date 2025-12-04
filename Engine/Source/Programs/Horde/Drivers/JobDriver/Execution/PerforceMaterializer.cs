@@ -136,6 +136,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	private IPerforceConnection? _perforceWithoutClient;
 	private IPerforceConnection? _perforceWithClient;
 	private List<string>? _streamView;
+	private int? _lastSyncedChangeNum;
 	private const string StateFilename = "State.json";
 	private const bool PreferNativePerforceClient = true;
 	private const int MaxFilesLogged = 100;
@@ -229,6 +230,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	public ILogger GetLogger(ILogger logger)
 	{
 		_perforceLogger = new PerforceMetadataLogger(logger);
+		AddClientViewToLogger();
 		return _perforceLogger;
 	}
 
@@ -311,10 +313,8 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 			changeNum = changesRecords[0].Number;
 		}
 
-		if (_streamView != null)
-		{
-			_perforceLogger?.AddClientView(SyncDir, PerforceViewMap.Parse(_streamView), changeNum);
-		}
+		_lastSyncedChangeNum = changeNum;
+		AddClientViewToLogger();
 
 		await SaveStateAsync(TransactionStatus.Dirty, client.Name, changeNum, shelveChangeNum, [], cancellationToken);
 		
@@ -731,6 +731,14 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		{
 			_logger.LogWarning(e, "Failed to load local workspace state");
 			return null;
+		}
+	}
+
+	private void AddClientViewToLogger()
+	{
+		if (_streamView is not null && _lastSyncedChangeNum is not null)
+		{
+			_perforceLogger?.AddClientView(SyncDir, PerforceViewMap.Parse(_streamView), _lastSyncedChangeNum.Value);
 		}
 	}
 
