@@ -55,23 +55,23 @@ FWatchedSandboxRepository::FWatchedSandboxRepository(FString InBaseDirectory)
 	UpdateWatchedDirectories();
 }
 
-void FWatchedSandboxRepository::ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FFileSandboxCore_SandboxMetaData& MetaData)> InProcessSandboxes)
+void FWatchedSandboxRepository::ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FSandboxMetaInfo& MetaData)> InProcessSandboxes)
 {
 	for (const FSandboxData& SandboxData : CachedSandboxData)
 	{
-		if (InProcessSandboxes(SandboxData.AbsPath, SandboxData.MetaData) == EBreakBehavior::Break)
+		if (InProcessSandboxes(SandboxData.AbsPath, SandboxData.CachedData) == EBreakBehavior::Break)
 		{
 			break;
 		}
 	}
 }
 
-bool FWatchedSandboxRepository::ReadMetaData(const FString& InRootPath, TFunctionRef<void(const FFileSandboxCore_SandboxMetaData&)> InProcessMetadata)
+bool FWatchedSandboxRepository::ReadMetaData(const FString& InRootPath, TFunctionRef<void(const FSandboxMetaInfo&)> InProcessMetadata)
 {
 	const int32 Index = IndexOf(InRootPath);
 	if (CachedSandboxData.IsValidIndex(Index))
 	{
-		InProcessMetadata(CachedSandboxData[Index].MetaData);
+		InProcessMetadata(CachedSandboxData[Index].CachedData);
 		return true;
 	}
 	return false;
@@ -97,20 +97,23 @@ void FWatchedSandboxRepository::AddSandboxIfExists(const FString& InDirectory)
 	
 	const FString AbsPath = FPaths::ConvertRelativePathToFull(InDirectory);
 	TOptional<FFileSandboxCore_SandboxMetaData> MetaData = LoadMetaData(AbsPath);
-	if (!MetaData)
+	FDateTime LastModified = GetLastModified(AbsPath);
+	FFileSandboxCore_VersionInfo VersionInfo = LoadVersionInfo(AbsPath);
+	if (!MetaData || LastModified == FDateTime::MinValue() || !VersionInfo.IsInitialized())
 	{
 		return;
 	}
 	
 	const int32 ExistingIndex = IndexOf(AbsPath);
+	FSandboxMetaInfo MetaInfo(MoveTemp(*MetaData), LastModified, MoveTemp(VersionInfo));
 	if (CachedSandboxData.IsValidIndex(ExistingIndex)) // This is just defensive code - this case should not occur.
 	{
-		CachedSandboxData[ExistingIndex].MetaData = MoveTemp(*MetaData);
+		CachedSandboxData[ExistingIndex].CachedData = MoveTemp(MetaInfo);
 		OnSandboxMetaDataChangedDelegate.Broadcast(AbsPath);
 	}
 	else
 	{
-		CachedSandboxData.Emplace(FSandboxData{ AbsPath, MoveTemp(*MetaData) });
+		CachedSandboxData.Emplace(FSandboxData{ AbsPath, MoveTemp(MetaInfo) });
 		OnSandboxesChanged().Broadcast(FRepositoryChangedEvent{ .AddedSandboxPaths = MakeArrayView(&AbsPath, 1) });
 	}
 }
@@ -144,6 +147,10 @@ void FWatchedSandboxRepository::OnSandboxDirectoryChanged(const TArray<FFileChan
 		AddSandboxIfExists(InSandboxPath);
 		return;
 	}
+	if (!bWasSandboxDirectoryBefore)
+	{
+		return;
+	}
 	
 	if (!bIsSandboxDirectory)
 	{
@@ -152,10 +159,17 @@ void FWatchedSandboxRepository::OnSandboxDirectoryChanged(const TArray<FFileChan
 		return;
 	}
 	
-	DetectMetaDataFileChange(Index, InChanges, InSandboxPath);
+	bool bChangedMetaData = false;
+	const auto SandboxNotRemoved = [this, &InSandboxPath, Index] { return CachedSandboxData.IsValidIndex(Index) && CachedSandboxData[Index].AbsPath == InSandboxPath; };
+	bChangedMetaData |= DetectMetaDataFileChange(Index, InChanges, InSandboxPath);
+	bChangedMetaData |= SandboxNotRemoved() && DetectManifestFileChange(Index, InChanges, InSandboxPath);
+	if (bChangedMetaData)
+	{
+		OnSandboxMetaDataChangedDelegate.Broadcast(InSandboxPath);
+	}
 }
 
-void FWatchedSandboxRepository::DetectMetaDataFileChange(int32 InSandboxIndex, const TArray<FFileChangeData>& InChanges, const FString& InSandboxPath)
+bool FWatchedSandboxRepository::DetectMetaDataFileChange(int32 InSandboxIndex, const TArray<FFileChangeData>& InChanges, const FString& InSandboxPath)
 {
 	const bool bContainsUnknownOrRescan = InChanges.ContainsByPredicate([](const FFileChangeData& Change)
 	{
@@ -168,17 +182,51 @@ void FWatchedSandboxRepository::DetectMetaDataFileChange(int32 InSandboxIndex, c
 	// If the directory watcher is unsure what happened (rescan / unknown), we'll treat the file as changed, i.e. parse it again.
 	if (!bContainsUnknownOrRescan && !InChanges.IsValidIndex(MetadataFileChangeIndex))
 	{
-		return;
+		return false;
 	}
 	
 	if (TOptional<FFileSandboxCore_SandboxMetaData> MetaData = LoadMetaData(InSandboxPath))
 	{
-		CachedSandboxData[InSandboxIndex].MetaData = MoveTemp(*MetaData);
+		CachedSandboxData[InSandboxIndex].CachedData.UserMetaData = MoveTemp(*MetaData);
+		return true;
 	}
 	else
 	{
+		// Failed to load metadata. We'll treat it as the metadata file being corrupted or no longer existing.
 		CachedSandboxData.RemoveAtSwap(InSandboxIndex);
 		OnSandboxesChangedDelegate.Broadcast(FRepositoryChangedEvent{ .RemovedSandboxPaths = MakeArrayView(&InSandboxPath, 1) });
+		return false;
+	}
+}
+
+bool FWatchedSandboxRepository::DetectManifestFileChange(int32 InSandboxIndex, const TArray<FFileChangeData>& InChanges, const FString& InSandboxPath)
+{
+	const bool bContainsUnknownOrRescan = InChanges.ContainsByPredicate([](const FFileChangeData& Change)
+	{
+		return Change.Action == FFileChangeData::FCA_RescanRequired || Change.Action == FFileChangeData::FCA_Unknown;
+	});
+	const int32 ManifestFileChangeIndex = InChanges.IndexOfByPredicate([](const FFileChangeData& Change)
+	{
+		return FPaths::GetCleanFilename(Change.Filename) == GetManifestFileName();
+	});
+	
+	if (!bContainsUnknownOrRescan && !InChanges.IsValidIndex(ManifestFileChangeIndex))
+	{
+		return false;
+	}
+	
+	const FDateTime LastModified = GetLastModified(InSandboxPath);
+	if (LastModified != FDateTime::MinValue())
+	{
+		CachedSandboxData[InSandboxIndex].CachedData.LastModified = LastModified;
+		return true;
+	}
+	else
+	{
+		// Failed to obtain info about timestamp. We'll treat it as the file no longer existing.
+		CachedSandboxData.RemoveAtSwap(InSandboxIndex);
+		OnSandboxesChangedDelegate.Broadcast(FRepositoryChangedEvent{ .RemovedSandboxPaths = MakeArrayView(&InSandboxPath, 1) });
+		return false;
 	}
 }
 
@@ -196,8 +244,11 @@ void FWatchedSandboxRepository::UpdateCacheFromChangedBaseDirectory(const TArray
 	}
 	
 	TSet<FString> AlreadyProcessed;
-	for (const FFileChangeData& Change : InChanges)
+	// Process in reverse order to prioritize the latest change and ignore earlier changes.
+	// E.g. if InChanges is { { Modified, "Foo"}, { Removed, "Foo"} }, we just care about the Removed event.
+	for (int32 FileIndex = InChanges.Num() - 1; FileIndex >= 0; --FileIndex)
 	{
+		const FFileChangeData& Change = InChanges[FileIndex];
 		const FString& Path = Change.Filename;
 		
 		// InChanges can contain 100s of FCA_Modified changes for the same file. Don't do double work.
@@ -211,9 +262,9 @@ void FWatchedSandboxRepository::UpdateCacheFromChangedBaseDirectory(const TArray
 		{
 		case FFileChangeData::FCA_Added: AddSandboxIfExists(Path); break;
 		case FFileChangeData::FCA_Removed: 
-			if (const int32 Index = IndexOf(Path))
+			if (const int32 SandboxIndex = IndexOf(Path); CachedSandboxData.IsValidIndex(SandboxIndex))
 			{
-				CachedSandboxData.RemoveAtSwap(Index);
+				CachedSandboxData.RemoveAtSwap(SandboxIndex);
 				OnSandboxesChanged().Broadcast(FRepositoryChangedEvent{ .RemovedSandboxPaths = MakeArrayView(&Path, 1) });
 			}
 			break;

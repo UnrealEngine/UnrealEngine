@@ -2,9 +2,11 @@
 
 #include "NaiveSandboxRepository.h"
 
+#include "Data/VersionInfo.h"
 #include "ISandboxManager.h"
 #include "Types/EBreakBehavior.h"
 #include "Types/RepositoryChangedEvent.h"
+#include "Types/SandboxMetaInfo.h"
 #include "Utils/SandboxDirectoryUtils.h"
 
 namespace UE::FileSandboxCore
@@ -21,12 +23,12 @@ FNaiveSandboxRepository::~FNaiveSandboxRepository()
 	Manager.OnPostSandboxStartup().RemoveAll(this);
 }
 
-void FNaiveSandboxRepository::ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FFileSandboxCore_SandboxMetaData&)> InProcessSandboxes)
+void FNaiveSandboxRepository::ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FSandboxMetaInfo&)> InProcessSandboxes)
 {
 	FileSandboxCore::ForEachSandbox([this, &InProcessSandboxes](const FString& InRootPath)
 	{
 		EBreakBehavior Behavior = EBreakBehavior::Continue;
-		ReadMetaData(InRootPath, [&InRootPath, &InProcessSandboxes, &Behavior](const FFileSandboxCore_SandboxMetaData& InMetaData)
+		ReadMetaData(InRootPath, [&InRootPath, &InProcessSandboxes, &Behavior](const FSandboxMetaInfo& InMetaData)
 		{
 			Behavior = InProcessSandboxes(InRootPath, InMetaData);
 		});
@@ -42,11 +44,14 @@ int32 FNaiveSandboxRepository::NumSandboxes() const
 	return Num;
 }
 
-bool FNaiveSandboxRepository::ReadMetaData(const FString& InRootPath, TFunctionRef<void(const FFileSandboxCore_SandboxMetaData&)> InProcessMetadata)
+bool FNaiveSandboxRepository::ReadMetaData(const FString& InRootPath, TFunctionRef<void(const FSandboxMetaInfo&)> InProcessMetadata)
 {
-	if (const TOptional<FFileSandboxCore_SandboxMetaData> MetaData = FileSandboxCore::LoadMetaData(InRootPath))
+	const TOptional<FFileSandboxCore_SandboxMetaData> MetaData = LoadMetaData(InRootPath);
+	const FDateTime DateTime = GetLastModified(InRootPath);
+	const FFileSandboxCore_VersionInfo VersionInfo = LoadVersionInfo(InRootPath);
+	if (MetaData && DateTime != FDateTime::MinValue() && VersionInfo.IsInitialized())
 	{
-		InProcessMetadata(*MetaData);
+		InProcessMetadata(FSandboxMetaInfo(*MetaData, DateTime, VersionInfo));
 		return true;
 	}
 	return false;

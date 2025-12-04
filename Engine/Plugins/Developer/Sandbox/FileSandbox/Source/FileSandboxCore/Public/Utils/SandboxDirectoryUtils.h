@@ -9,6 +9,7 @@
 #define UE_API FILESANDBOXCORE_API
 
 class FText;
+struct FFileSandboxCore_VersionInfo;
 
 struct FFileSandboxCore_SandboxMetaData;
 
@@ -55,7 +56,13 @@ UE_API bool SaveMetaData(
  */
 UE_API TOptional<FFileSandboxCore_SandboxMetaData> LoadMetaData(const FString& InSandboxDirectory);
 
-	
+
+/** @return When the given sandbox was last modified. Returns FDateTime::MinValue() on failure. */
+UE_API FDateTime GetLastModified(const FString& InSandboxDirectory);
+
+/** @return Version info for the sandbox saved in this directory. This loads the data from the manifest file. IsInitialized returns false if this fails. */
+UE_API FFileSandboxCore_VersionInfo LoadVersionInfo(const FString& InSandboxDirectory);
+
 	
 /**
  * Searches for sandboxes with the given name. The search only considers the top-level directories.

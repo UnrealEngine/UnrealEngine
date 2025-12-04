@@ -5,7 +5,9 @@
 #include "FileSandboxUtils.h"
 #include "JsonObjectConverter.h"
 #include "LogFileSandbox.h"
+#include "Data/ManifestData.h"
 #include "Data/SandboxMetaData.h"
+#include "Data/VersionInfo.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -74,6 +76,19 @@ TOptional<FFileSandboxCore_SandboxMetaData> LoadMetaData(const FString& InSandbo
 		return bParsed ? ManifestPlatformFileState : TOptional<FFileSandboxCore_SandboxMetaData>{};
 	}
 	return {};
+}
+
+FDateTime GetLastModified(const FString& InSandboxDirectory)
+{
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	const FString ManifestFile = FPaths::Combine(InSandboxDirectory, GetManifestFileName());
+	return PlatformFile.GetTimeStampLocal(*ManifestFile);
+}
+
+FFileSandboxCore_VersionInfo LoadVersionInfo(const FString& InSandboxDirectory)
+{
+	const TOptional<FFileSandboxCore_ManifestData> Manifest = LoadManifest(InSandboxDirectory);
+	return Manifest ? Manifest->VersionInfo : FFileSandboxCore_VersionInfo();
 }
 
 TOptional<FString> FindSandboxByName(

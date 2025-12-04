@@ -2,15 +2,16 @@
 
 #pragma once
 
+#include "Data/VersionInfo.h"
 #include "Delegates/Delegate.h"
 #include "HAL/Platform.h"
-
-struct FFileSandboxCore_SandboxMetaData;
+#include "Misc/DateTime.h"
 
 namespace UE::FileSandboxCore
 {
 enum class EBreakBehavior : uint8;
 struct FRepositoryChangedEvent;
+struct FSandboxMetaInfo;
 	
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnSandboxesChanged, const FRepositoryChangedEvent&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnSandboxMetaDataChanged, const FString& /* InRootPath */);
@@ -30,7 +31,7 @@ public:
 	 * Enumerates all known sandboxes. 
 	 * InRootPath will be the absolute path to the root sandbox directory, i.e. the one containing the metadata file.
 	 */
-	virtual void ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FFileSandboxCore_SandboxMetaData& MetaData)> InProcessSandboxes) = 0;
+	virtual void ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FSandboxMetaInfo& MetaData)> InProcessSandboxes) = 0;
 	
 	/** @return Number of distinct sandboxes, i.e. number of times ForEachSandbox would invoke the callback. */
 	virtual int32 NumSandboxes() const = 0;
@@ -41,7 +42,7 @@ public:
 	 * @param InProcessMetadata Callback invoked if the metadata exists
 	 * @return Whether the callback was invoked
 	 */
-	virtual bool ReadMetaData(const FString& InRootPath, TFunctionRef<void(const FFileSandboxCore_SandboxMetaData&)> InProcessMetadata) = 0;
+	virtual bool ReadMetaData(const FString& InRootPath, TFunctionRef<void(const FSandboxMetaInfo&)> InProcessMetadata) = 0;
 	
 	
 	/** @return Invoked when the known sandboxes changes (removed, discovered, etc.), on game thread. */

@@ -3,9 +3,10 @@
 #pragma once
 
 #if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-#include "ISandboxRepository.h"
 #include "Data/SandboxMetaData.h"
+#include "ISandboxRepository.h"
 #include "Templates/UnrealTemplate.h"
+#include "Types/SandboxMetaInfo.h"
 #include "Utils/ScopedWatchedDirectory.h"
 
 struct FFileChangeData;
@@ -20,9 +21,9 @@ public:
 	explicit FWatchedSandboxRepository(FString InBaseDirectory);
 
 	//~ Begin ISandboxRepository Interface
-	virtual void ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FFileSandboxCore_SandboxMetaData& MetaData)> InProcessSandboxes) override;
+	virtual void ForEachSandbox(TFunctionRef<EBreakBehavior(const FString& InRootPath, const FSandboxMetaInfo& MetaData)> InProcessSandboxes) override;
 	virtual int32 NumSandboxes() const override { return CachedSandboxData.Num(); }
-	virtual bool ReadMetaData(const FString& InRootPath, TFunctionRef<void(const FFileSandboxCore_SandboxMetaData&)> InProcessMetadata) override;
+	virtual bool ReadMetaData(const FString& InRootPath, TFunctionRef<void(const FSandboxMetaInfo&)> InProcessMetadata) override;
 	virtual FOnSandboxesChanged& OnSandboxesChanged() override { return OnSandboxesChangedDelegate; }
 	virtual FOnSandboxMetaDataChanged& OnSandboxMetaDataChanged() override { return OnSandboxMetaDataChangedDelegate; }
 	//~ End ISandboxRepository Interface
@@ -36,8 +37,9 @@ private:
 	{
 		/** Absolute path to the sandbox root directory, i.e. the directory containing the metadata file. */
 		FString AbsPath;
-		/** Cached content of the sandbox metadata file (to avoid constant JSON parsing, file loading, etc.) */
-		FFileSandboxCore_SandboxMetaData MetaData;
+		
+		/** Cached info about the sandbox, such as of the sandbox metadata file (to avoid constant JSON parsing, file loading, etc.) */ 
+		FSandboxMetaInfo CachedData;
 	};
 	/** Cached sandbox data. Updated whenever info changes on disk. */
 	TArray<FSandboxData> CachedSandboxData;
@@ -72,8 +74,10 @@ private:
 	
 	/** Invoked when a change is made in any of the sandbox directories. Used to update metadata. */
 	void OnSandboxDirectoryChanged(const TArray<FFileChangeData>& InChanges, FString InSandboxPath);
-	/** Checks whether a change has been reported on the metadata file and invokes OnSandboxMetaDataChangedDelegate, if so. */
-	void DetectMetaDataFileChange(int32 InSandboxIndex, const TArray<FFileChangeData>& InChanges, const FString& InSandboxPath);
+	/** Checks whether a change has been reported on the metadata file. */
+	bool DetectMetaDataFileChange(int32 InSandboxIndex, const TArray<FFileChangeData>& InChanges, const FString& InSandboxPath);
+	/** Checks whether a change has been reported for the manifest file. */
+	bool DetectManifestFileChange(int32 InSandboxIndex, const TArray<FFileChangeData>& InChanges, const FString& InSandboxPath);
 };	
 }
 
