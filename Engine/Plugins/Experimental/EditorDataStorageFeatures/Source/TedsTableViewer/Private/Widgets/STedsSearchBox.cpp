@@ -21,8 +21,9 @@ namespace UE::Editor::DataStorage
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 
-		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
-
+		ICoreProvider* Storage = InArgs._InStorage 
+			? InArgs._InStorage
+			: GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
 		if(!ensureMsgf(Storage, TEXT("Cannot create a TEDS search widget before TEDS is initialized")))
 		{
 			ChildSlot
@@ -33,48 +34,89 @@ namespace UE::Editor::DataStorage
 			return;
 		}
 
-		if(InArgs._OutSearchNode && InArgs._InSearchableRowNode)
+		if(InArgs._OutSearchNode)
 		{
-			OutSearchNode = MakeShared<QueryStack::FRowFilterNode>(Storage, InArgs._InSearchableRowNode,
-				[this](TQueryContext<SingleRowInfo> Context, const FTypedElementLabelColumn& LabelColumn)
-				{
-					if(SearchText.IsEmpty())
+			if (InArgs._InSearchableQueryNode)
+			{
+				TSharedRef<QueryStack::FQuerySearchNode> NewSearchNode = MakeShared<QueryStack::FQuerySearchNode>(
+					*Storage, 
+					InArgs._InSearchableQueryNode.ToSharedRef(),
+					InArgs._InSearchableQueryFlags);
+				SearchNode.Emplace<TSharedRef<QueryStack::FQuerySearchNode>>(NewSearchNode);
+				*InArgs._OutSearchNode = MoveTemp(NewSearchNode);
+			}
+			else if (InArgs._InSearchableRowNode)
+			{
+				TSharedPtr<QueryStack::FRowFilterNode> NewSearchNode = MakeShared<QueryStack::FRowFilterNode>(Storage, InArgs._InSearchableRowNode,
+					[Widget = AsWeak()](TQueryContext<SingleRowInfo> Context, const FTypedElementLabelColumn& LabelColumn)
 					{
-						return true;
-					}
-
-					TArray<FString> SearchTokens;
-					SearchText.ToString().ParseIntoArrayWS(SearchTokens);
-					const FString Label = LabelColumn.Label;
-
-					for (const FString& SearchToken : SearchTokens)
-					{
-						if (Label.IsEmpty() || !Label.Contains(SearchToken, ESearchCase::Type::IgnoreCase))
+						if (TSharedPtr<SWidget> WidgetPtr = Widget.Pin())
 						{
-							return false;
+							STedsSearchBox& SearchBox = *static_cast<STedsSearchBox*>(WidgetPtr.Get());
+							if (!SearchBox.SearchText.IsEmpty())
+							{
+								TArray<FString> SearchTokens;
+								SearchBox.SearchText.ToString().ParseIntoArrayWS(SearchTokens);
+								const FString Label = LabelColumn.Label;
+
+								for (const FString& SearchToken : SearchTokens)
+								{
+									if (Label.IsEmpty() || !Label.Contains(SearchToken, ESearchCase::Type::IgnoreCase))
+									{
+										return false;
+									}
+								}
+							}
 						}
-					}
-					return true;
-				});
-				
-			*InArgs._OutSearchNode = OutSearchNode;
+						return true;
+					});
+
+				SearchNode.Emplace<TSharedPtr<QueryStack::FRowFilterNode>>(NewSearchNode);
+				*InArgs._OutSearchNode = MoveTemp(NewSearchNode);
+			}
 		}
 		
 		ChildSlot
 		[
 			SNew(SSearchBox)
 				.OnTextChanged(this, &STedsSearchBox::OnTextChanged)
+				.DelayChangeNotificationsWhileTyping(false)
 		];
 	}
 
 	void STedsSearchBox::OnTextChanged(const FText& InSearchText)
 	{
 		SearchText = InSearchText;
-		if(OutSearchNode)
+
+		struct FVisitor
 		{
-			OutSearchNode->ForceRefresh();
-		}
-		
+			void operator()(const TSharedPtr<QueryStack::FRowFilterNode>& Node)
+			{
+				if (Node)
+				{
+					Node->ForceRefresh();
+				}
+			}
+			
+			void operator()(const TSharedPtr<QueryStack::FQuerySearchNode>& Node)
+			{
+				if (Node)
+				{
+					if (This->SearchText.IsEmpty())
+					{
+						Node->ClearSearch();
+					}
+					else
+					{
+						Node->StartSearch(This->SearchText.ToString());
+					}
+				}
+			}
+
+			STedsSearchBox* This;
+		};
+
+		Visit(FVisitor{ .This = this }, SearchNode);
 	}
 	
 } // namespace UE::Editor::DataStorage

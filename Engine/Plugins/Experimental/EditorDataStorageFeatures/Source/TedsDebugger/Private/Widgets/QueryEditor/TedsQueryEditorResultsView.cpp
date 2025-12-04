@@ -23,6 +23,7 @@
 #include "Widgets/STedsTableViewer.h"
 #include "Widgets/SRowDetails.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Widgets/STedsSearchBox.h"
 
 #define LOCTEXT_NAMESPACE "TedsDebuggerModule"
 
@@ -58,12 +59,6 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		CreateRowHandleColumn();
 	
 		QueryNode = MakeShared<FQueryNode>(Model->GetTedsInterface());
-
-		// Use ForceRefreshOnUpdate to re-run the query every frame since we don't have a good change detection mechanism for hierarchies right now
-		// and just using observers can cause the visual hierarchy to go out of sync
-		RowQueryStack = MakeShared<FRowQueryResultsNode>(Model->GetTedsInterface(), QueryNode,
-			FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
-		//RowQueryStack = MakeShared<FRowMonitorNode>(Model->GetTedsInterface(), RowQueryStack, QueryNode);
 		
 		ChildSlot
 		[
@@ -74,18 +69,30 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				+SSplitter::Slot()
 				.Value(0.5f)
 				[
-					SAssignNew(TableViewerSlot, SBorder)
+					SNew(SVerticalBox)
+					+SVerticalBox::Slot()
+					.AutoHeight()
 					[
-						CreateTableViewer()
+						SNew(STedsSearchBox)
+						.InStorage(&Model->GetTedsInterface())
+						.InSearchableQueryNode(QueryNode)
+						.InSearchableQueryFlags(STedsSearchBox::ESearchableQueryFlags::RefreshOnUpdate)
+						.OutSearchNode(&RowQueryStack)
 					]
-					
+					+SVerticalBox::Slot()
+					.FillContentHeight(1.0f)
+					[
+						SAssignNew(TableViewerSlot, SBorder)
+						[
+							CreateTableViewer()
+						]
+					]
 				]
 				+SSplitter::Slot()
 				.Value(0.5f)
 				[
 					SAssignNew(RowDetailsWidget, SRowDetails)
 				]
-		
 			]
 			+SVerticalBox::Slot()
 			.AutoHeight()
@@ -107,6 +114,8 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				})
 			]
 		];
+
+		RowQueryStack = MakeShared<FRowMonitorNode>(Model->GetTedsInterface(), RowQueryStack, QueryNode);
 
 		if(RowHandleColumn)
 		{
