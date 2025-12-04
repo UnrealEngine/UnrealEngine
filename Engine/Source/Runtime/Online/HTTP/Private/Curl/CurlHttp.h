@@ -35,6 +35,103 @@ class FCurlHttpResponse;
 	#define CURL_ENABLE_NO_TIMEOUTS_OPTION 0
 #endif
 
+namespace
+{
+	/**
+	* A callback that libcurl will use to allocate memory
+	*
+	* @param Size size of allocation in bytes
+	* @return Pointer to memory chunk or NULL if failed
+	*/
+	void* CurlMalloc(size_t Size)
+	{
+		LLM_SCOPE_BYNAME(TEXT("Networking/Curl"));
+		return FMemory::Malloc(Size);
+	}
+
+	/**
+	* A callback that libcurl will use to free memory
+	*
+	* @param Ptr pointer to memory chunk (may be NULL)
+	*/
+	void CurlFree(void* Ptr)
+	{
+		LLM_SCOPE_BYNAME(TEXT("Networking/Curl"));
+		FMemory::Free(Ptr);
+	}
+
+	/**
+	* A callback that libcurl will use to reallocate memory
+	*
+	* @param Ptr pointer to existing memory chunk (may be NULL)
+	* @param Size size of allocation in bytes
+	* @return Pointer to memory chunk or NULL if failed
+	*/
+	void* CurlRealloc(void* Ptr, size_t Size)
+	{
+		void* Return = NULL;
+
+		if (Size)
+		{
+			LLM_SCOPE_BYNAME(TEXT("Networking/Curl"));
+			Return = FMemory::Realloc(Ptr, Size);
+		}
+
+		return Return;
+	}
+
+	/**
+	* A callback that libcurl will use to duplicate a string
+	*
+	* @param ZeroTerminatedString pointer to string (ANSI or UTF-8, but this does not matter in this case)
+	* @return Pointer to a copy of string
+	*/
+	char * CurlStrdup(const char * ZeroTerminatedString)
+	{
+		char * Copy = NULL;
+		check(ZeroTerminatedString);
+		if (ZeroTerminatedString)
+		{
+			LLM_SCOPE_BYNAME(TEXT("Networking/Curl"));
+
+			SIZE_T StrLen = FCStringAnsi::Strlen(ZeroTerminatedString);
+			Copy = reinterpret_cast<char*>(FMemory::Malloc(StrLen + 1));
+			if (Copy)
+			{
+				FCStringAnsi::Strncpy(Copy, ZeroTerminatedString, StrLen + 1);
+				check(FCStringAnsi::Strcmp(Copy, ZeroTerminatedString) == 0);
+			}
+		}
+		return Copy;
+	}
+
+	/**
+	* A callback that libcurl will use to allocate zero-initialized memory
+	*
+	* @param NumElems number of elements to allocate (may be 0, then NULL should be returned)
+	* @param ElemSize size of each element in bytes (may be 0)
+	* @return Pointer to memory chunk, filled with zeroes or NULL if failed
+	*/
+	void* CurlCalloc(size_t NumElems, size_t ElemSize)
+	{
+		void* Return = NULL;
+		const size_t Size = NumElems * ElemSize;
+		if (Size)
+		{
+			LLM_SCOPE_BYNAME(TEXT("Networking/Curl"));
+
+			Return = FMemory::Malloc(Size);
+
+			if (Return)
+			{
+				FMemory::Memzero(Return, Size);
+			}
+		}
+
+		return Return;
+	}
+}
+
 /**
  * Curl implementation of an HTTP request
  */

@@ -44,13 +44,6 @@ LLM_DEFINE_TAG(ZenDDC, NAME_None, TEXT("DDCBackend"));
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenHttp, Log, All);
 
-namespace UE::Curl
-{
-
-static FCurlInitializeData InitializeData;
-
-}
-
 namespace UE::Zen {
 
 #define UE_ZENDDC_BACKEND_WAIT_INTERVAL			0.01f
@@ -68,16 +61,14 @@ namespace UE::Zen {
 #endif //PLATFORM_WINDOWS
 	};
 
+	static bool GbCurlInitialized = false;
+
 	FZenHttpRequest::FZenHttpRequest(const FZenServiceEndpoint& InEndpoint, bool bInLogErrors, uint32 ConnectTimeoutMS)
 		: bLogErrors(bInLogErrors)
 		, Domain(InEndpoint.GetURL())
 		, Endpoint(InEndpoint)
 	{
-		CURLcode InitResult = (CURLcode)UE::Curl::ConditionalInitialize(UE::Curl::InitializeData);
-		if (InitResult != CURLE_OK)
-		{
-			UE_LOG(LogZenHttp, Warning, TEXT("FZenHttpRequest could not initialize libcurl (result=%d)."), (int32)InitResult);
-		}
+		ConditionalInitializeCurl(GbCurlInitialized);
 		Curl = curl_easy_init();
 		Reset();
 		if (ConnectTimeoutMS != 0)

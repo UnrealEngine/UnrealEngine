@@ -74,11 +74,72 @@ TAutoConsoleVariable<bool> CVarHttpCurlReuseConnectionEnabled(
 	ECVF_SaveForNextBoot
 );
 
-namespace UE::Curl
+// set functions that will init the memory
+namespace LibCryptoMemHooks
 {
+	void* (*ChainedMalloc)(size_t Size, const char* File, int Line) = nullptr;
+	void* (*ChainedRealloc)(void* Ptr, const size_t Size, const char* File, int Line) = nullptr;
+	void (*ChainedFree)(void* Ptr, const char* File, int Line) = nullptr;
+	bool bMemoryHooksSet = false;
 
-static FCurlInitializeData InitializeData;
+	/** This malloc will init the memory, keeping valgrind happy */
+	void* MallocWithInit(size_t Size, const char* File, int Line)
+	{
+		void* Result = FMemory::Malloc(Size);
+		if (LIKELY(Result))
+		{
+			FMemory::Memzero(Result, Size);
+		}
 
+		return Result;
+	}
+
+	/** This realloc will init the memory, keeping valgrind happy */
+	void* ReallocWithInit(void* Ptr, const size_t Size, const char* File, int Line)
+	{
+		size_t CurrentUsableSize = FMemory::GetAllocSize(Ptr);
+		void* Result = FMemory::Realloc(Ptr, Size);
+		if (LIKELY(Result) && CurrentUsableSize < Size)
+		{
+			FMemory::Memzero(reinterpret_cast<uint8 *>(Result) + CurrentUsableSize, Size - CurrentUsableSize);
+		}
+
+		return Result;
+	}
+
+	/** This realloc will init the memory, keeping valgrind happy */
+	void Free(void* Ptr, const char* File, int Line)
+	{
+		return FMemory::Free(Ptr);
+	}
+
+	void SetMemoryHooks()
+	{
+		// do not set this in Shipping until we prove that the change in OpenSSL behavior is safe
+#if PLATFORM_UNIX && !UE_BUILD_SHIPPING && WITH_SSL
+		CRYPTO_get_mem_functions(&ChainedMalloc, &ChainedRealloc, &ChainedFree);
+		CRYPTO_set_mem_functions(MallocWithInit, ReallocWithInit, Free);
+#endif // PLATFORM_UNIX && !UE_BUILD_SHIPPING && WITH_SSL
+
+		bMemoryHooksSet = true;
+	}
+
+	void UnsetMemoryHooks()
+	{
+		// remove our overrides
+		if (LibCryptoMemHooks::bMemoryHooksSet)
+		{
+			// do not set this in Shipping until we prove that the change in OpenSSL behavior is safe
+#if PLATFORM_UNIX && !UE_BUILD_SHIPPING && WITH_SSL
+			CRYPTO_set_mem_functions(LibCryptoMemHooks::ChainedMalloc, LibCryptoMemHooks::ChainedRealloc, LibCryptoMemHooks::ChainedFree);
+#endif // PLATFORM_UNIX && !UE_BUILD_SHIPPING && WITH_SSL
+
+			bMemoryHooksSet = false;
+			ChainedMalloc = nullptr;
+			ChainedRealloc = nullptr;
+			ChainedFree = nullptr;
+		}
+	}
 }
 
 bool FCurlHttpManager::IsInit()
@@ -98,12 +159,23 @@ void FCurlHttpManager::InitCurl()
 	CurlPrivate::InitCurlAssertHandler();
 #endif // !LIBCURL_PLATFORM_NO_DEBUG_MODE && LIBCURL_EXTERNAL_ASSERT_HANDLER
 
+	int32 CurlInitFlags = CURL_GLOBAL_ALL;
 #if WITH_SSL
 	// Make sure SSL is loaded so that we can use the shared cert pool, and to globally initialize OpenSSL if possible
 	FSslModule& SslModule = FModuleManager::LoadModuleChecked<FSslModule>("SSL");
-#endif
+	if (SslModule.GetSslManager().InitializeSsl())
+	{
+		// Do not need Curl to initialize its own SSL
+		CurlInitFlags = CurlInitFlags & ~(CURL_GLOBAL_SSL);
+	}
+#endif // #if WITH_SSL
 
-	CURLcode InitResult = (CURLcode) UE::Curl::ConditionalInitialize(UE::Curl::InitializeData);
+	// Override libcrypt functions to initialize memory since OpenSSL triggers multiple valgrind warnings due to this.
+	// Do this before libcurl/libopenssl/libcrypto has been inited.
+	LibCryptoMemHooks::SetMemoryHooks();
+
+	InitializeUECurl();
+	CURLcode InitResult = curl_global_init_mem(CurlInitFlags, CurlMalloc, CurlFree, CurlRealloc, CurlStrdup, CurlCalloc);
 	if (InitResult == 0)
 	{
 		curl_version_info_data * VersionInfo = curl_version_info(CURLVERSION_NOW);
@@ -309,7 +381,17 @@ void FCurlHttpManager::ShutdownCurl()
 		GMultiHandle = nullptr;
 	}
 
-	UE::Curl::ConditionalShutdown(UE::Curl::InitializeData);
+	FPlatformHttp::ShutdownPlatformCustomSsl();
+
+	curl_global_cleanup();
+
+	LibCryptoMemHooks::UnsetMemoryHooks();
+
+#if WITH_SSL
+	// Shutdown OpenSSL
+	FSslModule& SslModule = FModuleManager::LoadModuleChecked<FSslModule>("SSL");
+	SslModule.GetSslManager().ShutdownSsl();
+#endif // #if WITH_SSL
 }
 
 void FCurlHttpManager::OnBeforeFork()
