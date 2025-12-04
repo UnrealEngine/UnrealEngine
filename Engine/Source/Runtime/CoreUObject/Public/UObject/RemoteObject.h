@@ -135,6 +135,7 @@ namespace UE::RemoteObject::Handle
 		FPhysicsIslandId PhysicsIslandId;
 
 		FRemoteObjectStub() = default;
+		UE_DEPRECATED(5.8, "Stubs should only be initialized with UObject properties when they are being added to the internal stub map.")
 		COREUOBJECT_API explicit FRemoteObjectStub(UObject* Object);
 	};
 

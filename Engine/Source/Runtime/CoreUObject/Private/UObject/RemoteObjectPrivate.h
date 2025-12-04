@@ -32,7 +32,7 @@ namespace UE::RemoteObject::Private
 	/**
 	* Marks object as referenced by a remote object
 	*/
-	void MarkAsRemoteReference(UObject* Object);
+	void MarkAsRemoteReference(const UObject* Object);
 
 	/**
 	* @return true if object is marked as remote reference
