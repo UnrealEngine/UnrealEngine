@@ -3,6 +3,7 @@
 #include "Mask2D/AvaMask2DMaskState.h"
 #include "AvaMaskSettings.h"
 #include "AvaMaskUtilities.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 #if WITH_EDITOR
@@ -48,18 +49,31 @@ void FAvaMask2DMaskState::Store(UMaterialInstanceDynamic* InMaterial)
 #endif
 }
 
-FAvaMask2DMaterialState::FAvaMask2DMaterialState(UMaterialInstanceDynamic* InMaterial)
-	: MaterialWeak(InMaterial)
+FAvaMask2DMaterialSlotId::FAvaMask2DMaterialSlotId(FString&& InMaterialContainerPath, const FAvaMaterialBridgeSlotId& InSlotId, const UMaterialInterface* InMaterial)
+	: MaterialContainerPath(MoveTemp(InMaterialContainerPath)) 
+	, SlotId(InSlotId)
+	, BaseMaterial(InMaterial ? InMaterial->GetMaterial() : nullptr)
 {
-	MaskState.Store(InMaterial);
 }
 
-bool FAvaMask2DMaterialState::operator==(const UMaterialInstanceDynamic* InMaterial) const
+bool FAvaMask2DMaterialSlotId::operator==(const FAvaMask2DMaterialSlotId& InOther) const
 {
-	return MaterialWeak == InMaterial;
+	return SlotId == InOther.SlotId
+		&& BaseMaterial == InOther.BaseMaterial
+		&& MaterialContainerPath == InOther.MaterialContainerPath;
 }
 
-void FAvaMask2DMaterialState::Apply() const
+FAvaMask2DMaterialMaskState::FAvaMask2DMaterialMaskState(const FAvaMask2DMaterialSlotId& InSlotId)
+	: SlotMaterialId(InSlotId)
+{
+}
+
+bool FAvaMask2DMaterialMaskState::operator==(const FAvaMask2DMaterialSlotId& InSlotId) const
+{
+	return SlotMaterialId == InSlotId;
+}
+
+void FAvaMask2DMaterialMaskState::Apply() const
 {
 	if (UMaterialInstanceDynamic* Material = MaterialWeak.Get())
 	{
@@ -67,7 +81,7 @@ void FAvaMask2DMaterialState::Apply() const
 	}
 }
 
-void FAvaMask2DMaterialState::Store()
+void FAvaMask2DMaterialMaskState::Store()
 {
 	if (UMaterialInstanceDynamic* Material = MaterialWeak.Get())
 	{
@@ -75,7 +89,7 @@ void FAvaMask2DMaterialState::Store()
 	}
 }
 
-bool FAvaMask2DMaterialState::IsDependentOf(UMaterialInterface* InMaterial) const
+bool FAvaMask2DMaterialMaskState::IsDependentOf(UMaterialInterface* InMaterial) const
 {
 	UMaterialInstanceDynamic* const Material = MaterialWeak.Get();
 	return Material && Material->IsDependent(InMaterial);

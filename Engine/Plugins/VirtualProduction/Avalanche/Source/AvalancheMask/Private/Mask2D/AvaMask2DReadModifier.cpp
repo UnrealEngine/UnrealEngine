@@ -62,13 +62,13 @@ void UAvaMask2DReadModifier::OnMaterialCompiled(UMaterialInterface* InMaterial)
 		return;
 	}
 
-	const int32 RemovedMaterialPreStateCount = MaterialPreStates.RemoveAll(
-		[InMaterial](const FAvaMask2DMaterialState& InMaterialState)
+	const bool bHasMaterialDependency = MaterialStates.ContainsByPredicate(
+		[InMaterial](const FAvaMask2DMaterialMaskState& InMaterialState)
 		{
 			return InMaterialState.IsDependentOf(InMaterial);
 		});
 
-	if (RemovedMaterialPreStateCount > 0)
+	if (bHasMaterialDependency)
 	{
 		MarkModifierDirty();
 	}
@@ -134,7 +134,6 @@ void UAvaMask2DReadModifier::OnRenderStateUpdated(AActor* InActor, UActorCompone
 
 	if (bHasMaterials)
 	{
-		RemoveFromActor(InActor);
 		MarkModifierDirty();
 	}
 }
@@ -145,15 +144,10 @@ void UAvaMask2DReadModifier::RemoveFromActor(AActor* InActor)
 
 	MaterialContainerStates.Remove(InActor);
 
-	for (FAvaMask2DMaterialState& PreState : MaterialPreStates)
-	{
-		PreState.TopmostMaterialContainers.Remove(InActor);
-	}
-
-	MaterialPreStates.RemoveAll(
-		[](const FAvaMask2DMaterialState& InState)
+	MaterialStates.RemoveAll(
+		[InActor](const FAvaMask2DMaterialMaskState& InState)
 		{
-			return InState.TopmostMaterialContainers.IsEmpty();
+			return InState.TopmostMaterialContainer == InActor;
 		});
 }
 
@@ -217,33 +211,34 @@ void UAvaMask2DReadModifier::ApplyMaskState(const UE::Ava::FMaterialBridgeWriteS
 		return;
 	}
 
-	// Re-use slot's existing MID
-	if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(SlotMaterial))
+	UObject* const MaterialContainer = InContext.GetMaterialContainerObject();
+	if (!ensure(MaterialContainer))
 	{
-		// Only store the pre-state if it doesn't exist already.
-		FAvaMask2DMaterialState* MaterialPreState = MaterialPreStates.FindByKey(MID);
-		if (!MaterialPreState)
-		{
-			MaterialPreState = &MaterialPreStates.Emplace_GetRef(MID);
-		}
-
-		if (UObject* TopmostMaterialContainer = InContext.GetTopmostContext().GetMaterialContainerObject())
-		{
-			MaterialPreState->TopmostMaterialContainers.Add(TopmostMaterialContainer);
-		}
-		InMaskState.Apply(MID);
 		return;
 	}
 
-	// Slot's material is an MIC or a UMaterial. Create an MID out of these
-	if (UObject* MaterialContainer = InContext.GetMaterialContainerObject())
+	UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(SlotMaterial);
+	if (!MID)
 	{
-		UMaterialInstanceDynamic* NewMID = UMaterialInstanceDynamic::Create(SlotMaterial, MaterialContainer);
-		InSlot.SetMaterial(NewMID);
-
-		// no need to store material prestate as it's a new material. The Material Bridge Slot state will restore to the older material.
-		InMaskState.Apply(NewMID);
+		// Slot's material is an MIC or a UMaterial. Create an MID out of these
+		MID = UMaterialInstanceDynamic::Create(SlotMaterial, MaterialContainer);
 	}
+
+	// Update Material State's MID
+	{
+		const UObject* const TopmostContainer = InContext.GetTopmostContext().GetMaterialContainerObject();
+		const UObject* const TopmostContainerOuter = TopmostContainer ? TopmostContainer->GetOuter() : nullptr;
+
+		const FAvaMask2DMaterialSlotId SlotId(MaterialContainer->GetPathName(TopmostContainerOuter), InSlot.GetSlotId(), SlotMaterial);
+
+		if (FAvaMask2DMaterialMaskState* MaterialState = MaterialStates.FindByKey(SlotId))
+		{
+			MaterialState->MaterialWeak = MID;
+		}
+	}
+
+	InSlot.SetMaterial(MID);
+	InMaskState.Apply(MID);
 }
 
 bool UAvaMask2DReadModifier::ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData)
@@ -305,36 +300,15 @@ void UAvaMask2DReadModifier::SavePreState()
 {
 	Super::SavePreState();
 
-	auto StoreActorState = [&MaterialContainerStateData = MaterialContainerStates](AActor* InActor)
-		{
-			TInstancedStruct<FAvaMaterialContainerState>* StateData = MaterialContainerStateData.Find(InActor);
-			if (StateData)
-			{
-				// Skip elements that already have pre-state
-				return;
-			}
-
-			const UE::Ava::FMaterialBridge* const MaterialBridge = UE::Ava::FMaterialBridgeRegistry::Get().GetMaterialBridge(UE::Ava::FConstDataView(InActor));
-
-			// Actors have a built-in bridge so there should always be a valid material bridge found
-			if (!ensureMsgf(MaterialBridge, TEXT("Could not find a valid material bridge for actor of type '%s'!"), *GetNameSafe(InActor->GetClass())))
-			{
-				return;
-			}
-
-			StateData = &MaterialContainerStateData.Add(InActor);
-			MaterialBridge->StoreState(UE::Ava::FMaterialBridgeStoreStateContext(InActor), StateData, /*Options*/{});
-		};
-
 	ForEachActor<AActor>(
-		[this, &StoreActorState](AActor* InActor)
+		[This=this](AActor* InActor)
 		{
 			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
 
 			// If first modifier in the hierarchy is not this modifier, then skip actor
-			if (MaskModifier == this)
+			if (MaskModifier == This)
 			{
-				StoreActorState(InActor);
+				This->StoreActorState(InActor);
 			}
 			return true;
 		}
@@ -346,7 +320,7 @@ void UAvaMask2DReadModifier::RestorePreState()
 	Super::RestorePreState();
 
 	// Restore material container state
-	TMap<TObjectPtr<UObject>, TInstancedStruct<FAvaMaterialContainerState>> OldContainerStateData = MoveTemp(MaterialContainerStates);
+	TMap<TObjectPtr<UObject>, TInstancedStruct<FAvaMaterialContainerState>> OldContainerStateData = (MaterialContainerStates);
 	MaterialContainerStates.Reset();
 
 	for (TPair<TObjectPtr<UObject>, TInstancedStruct<FAvaMaterialContainerState>>& Pair : OldContainerStateData)
@@ -361,11 +335,54 @@ void UAvaMask2DReadModifier::RestorePreState()
 	}
 
 	// Restore material state
-	for (const FAvaMask2DMaterialState& PreState : MaterialPreStates)
+	for (const FAvaMask2DMaterialMaskState& MaterialState : MaterialStates)
 	{
-		PreState.Apply();
+		MaterialState.Apply();
 	}
-	MaterialPreStates.Reset();
+	MaterialStates.Reset();
+}
+
+void UAvaMask2DReadModifier::StoreActorState(AActor* InActor)
+{
+	const UE::Ava::FMaterialBridge* const MaterialBridge = UE::Ava::FMaterialBridgeRegistry::Get().GetMaterialBridge(UE::Ava::FConstDataView(InActor));
+
+	// Actors have a built-in bridge so there should always be a valid material bridge found
+	if (!ensureMsgf(MaterialBridge, TEXT("Could not find a valid material bridge for actor of type '%s'!"), *GetNameSafe(InActor->GetClass())))
+	{
+		return;
+	}
+
+	TInstancedStruct<FAvaMaterialContainerState>* MaterialContainerState = MaterialContainerStates.Find(InActor);
+	if (!MaterialContainerState)
+	{
+		// only call store on new states
+		MaterialContainerState = &MaterialContainerStates.Add(InActor);
+		MaterialBridge->StoreState(UE::Ava::FMaterialBridgeStoreStateContext(InActor), MaterialContainerState, /*Options*/{});
+	}
+
+	MaterialBridge->AccessSlots(UE::Ava::FMaterialBridgeReadSlotContext(InActor), 
+		[&MaterialStates = MaterialStates, InActor](const UE::Ava::FMaterialBridgeReadSlotContext& InContext, const UE::Ava::FMaterialBridgeReadSlot& InSlot)->UE::Ava::EControlFlow
+		{
+			const UObject* const MaterialContainer = InContext.GetMaterialContainerObject();
+			if (!MaterialContainer)
+			{
+				return UE::Ava::EControlFlow::Continue;
+			}
+
+			const FAvaMask2DMaterialSlotId SlotId(MaterialContainer->GetPathName(InActor->GetOuter()), InSlot.GetSlotId(), InSlot.GetMaterial());
+
+			FAvaMask2DMaterialMaskState* MaterialState = MaterialStates.FindByKey(SlotId);
+			if (!MaterialState)
+			{
+				// only call store on new states
+				MaterialState = &MaterialStates.Emplace_GetRef(SlotId);
+				MaterialState->MaterialWeak = Cast<UMaterialInstanceDynamic>(InSlot.GetMaterial());
+				MaterialState->TopmostMaterialContainer = InActor;
+				MaterialState->Store();
+			}
+			return UE::Ava::EControlFlow::Continue;
+		}
+		, /*Options*/{});
 }
 
 void UAvaMask2DReadModifier::OnBaseOpacityChanged()

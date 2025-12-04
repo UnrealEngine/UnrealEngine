@@ -94,6 +94,9 @@ protected:
 	UE_DEPRECATED(5.8, "Use ApplyRead that takes in a canvas instead")
 	UE_API bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData, FText& OutFailReason);
 
+	/** Stores the container and material states for a given actor */
+	void StoreActorState(AActor* InActor);
+
 	/** Base opacity/alpha to use in Read mode */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter, Setter, Category = "Mask2D", meta = (ClampMin = 0.0, ClampMax = 1.0, AllowPrivateAccess = "true"))
 	float BaseOpacity = 0.0f;
@@ -102,14 +105,9 @@ protected:
 	UPROPERTY()
 	TMap<TObjectPtr<UObject>, TInstancedStruct<FAvaMaterialContainerState>> MaterialContainerStates;
 
-	/** 
-	 * State of the MID parameters prior to applying the mask parameters.
-	 * It is not transient because an MID could be non-transient (e.g. Material Designer).
-	 * Transient MIDs will be null on load, and it's ok since this will signify the saved prestate did not matter.
-	 * This could be optimized by not doing a cleanup prior to serializing removing all transient MIDs.
-	 */
+	/** State of the materials to save/restore */
 	UPROPERTY()
-	TArray<FAvaMask2DMaterialState> MaterialPreStates;
+	TArray<FAvaMask2DMaterialMaskState> MaterialStates;
 
 private:
 #if WITH_EDITOR
