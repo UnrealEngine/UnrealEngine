@@ -108,6 +108,15 @@ namespace Audio
 	AUDIOEXTENSIONS_API const FModulationParameter* GetModulationParameterPtr(FName InName);
 	AUDIOEXTENSIONS_API const FModulationParameter& GetDefaultModulationParameter();
 	
+	UE_INTERNAL
+	AUDIOEXTENSIONS_API void SetModulationParameterClampOverride(FName InName, bool bClamp);
+	
+	UE_INTERNAL
+	AUDIOEXTENSIONS_API void ClearModulationParameterClampOverride(FName InName);
+	
+	UE_INTERNAL
+	AUDIOEXTENSIONS_API void ClearAllModulationParameterClampOverrides();
+	
 	UE_DEPRECATED(5.6, "Please use the version of GetModulationParameter which returns a pointer instead of a reference, and check that it is valid in your code.")
 	AUDIOEXTENSIONS_API const FModulationParameter& GetModulationParameter(FName InName);
 

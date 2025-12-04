@@ -20,7 +20,16 @@ namespace Audio
 	{
 		class FModulationParameterRegistry
 		{
-			TMap<FName, TUniquePtr<FModulationParameter>> Values;
+		public:	
+			struct FParameterRegisterEntry
+			{
+				FModulationParameter Parameter;
+				// Clamp Setting from when the Parameter was first added to the Registry
+				bool bRegisteredClampSetting;
+			};
+
+		private:
+			TMap<FName, TUniquePtr<FParameterRegisterEntry>> Values;
 
 			mutable FCriticalSection ThreadSafeValueAccessor;
 
@@ -34,16 +43,18 @@ namespace Audio
 			void Register(FName InName, FModulationParameter&& InParameter)
 			{
 				FScopeLock Lock(&ThreadSafeValueAccessor);
-				if (const TUniquePtr<FModulationParameter>* ParamPtr = Values.Find(InName))
+				if (const TUniquePtr<FParameterRegisterEntry>* ParamEntryPtr = Values.Find(InName))
 				{
-					if (FModulationParameter* Param = ParamPtr->Get())
-					{
-						*Param = MoveTemp(InParameter);
-						return;
-					}
+					const TUniquePtr<FParameterRegisterEntry>& ParamEntry = *ParamEntryPtr;
+					FModulationParameter& Param = ParamEntry->Parameter;
+					Param = MoveTemp(InParameter);
+					return;
 				}
-				
-				Values.Add(InName, MakeUnique<FModulationParameter>(FModulationParameter(InParameter)));
+
+				TUniquePtr<FParameterRegisterEntry> NewEntry = MakeUnique<FParameterRegisterEntry>();
+				NewEntry->Parameter = InParameter;
+				NewEntry->bRegisteredClampSetting = InParameter.bClampToNormalizedRange;
+				Values.Add(InName, MoveTemp(NewEntry));
 			}
 
 			bool Unregister(FName InName)
@@ -58,15 +69,52 @@ namespace Audio
 				Values.Reset();
 			}
 
-			const FModulationParameter* Get(FName InName) const
+			void SetClampOverride(FName InName, bool bClampOverride)
+			{
+				if (TUniquePtr<FParameterRegisterEntry>* ParamEntry = Values.Find(InName))
+				{
+					if (FParameterRegisterEntry* ParamEntryPtr = ParamEntry->Get())
+					{
+						FModulationParameter& Param = ParamEntryPtr->Parameter;
+						Param.bClampToNormalizedRange = bClampOverride;
+					}
+				}
+			}
+
+			void ClearClampOverride(FName InName)
+			{
+				if (TUniquePtr<FParameterRegisterEntry>* ParamEntry = Values.Find(InName))
+				{
+					if (FParameterRegisterEntry* ParamEntryPtr = ParamEntry->Get())
+					{
+						FModulationParameter& Param = ParamEntryPtr->Parameter;
+						Param.bClampToNormalizedRange = ParamEntryPtr->bRegisteredClampSetting;
+					}
+				}
+			}
+
+			void ClearAllClampOverrides()
+			{
+				for (TPair<FName, TUniquePtr<FParameterRegisterEntry>>& Pair : Values)
+				{
+					TUniquePtr<FParameterRegisterEntry>& ParamEntry = Pair.Value;
+					if (FParameterRegisterEntry* ParamEntryPtr = ParamEntry.Get())
+					{
+						FModulationParameter& Param = ParamEntryPtr->Parameter;
+						Param.bClampToNormalizedRange = ParamEntryPtr->bRegisteredClampSetting;
+					}
+				}
+			}
+			
+			const FModulationParameter* GetParameter(FName InName) const
 			{
 				FScopeLock Lock(&ThreadSafeValueAccessor);
 
-				if (const TUniquePtr<FModulationParameter>* ParamPtr = Values.Find(InName))
+				if (const TUniquePtr<FParameterRegisterEntry>* ParamEntry = Values.Find(InName))
 				{
-					if (const FModulationParameter* Param = ParamPtr->Get())
+					if (FParameterRegisterEntry* ParamEntryPtr = ParamEntry->Get())
 					{
-						return Param;
+						return &ParamEntryPtr->Parameter;
 					}
 				}
 
@@ -142,7 +190,7 @@ namespace Audio
 	const FModulationParameter* GetModulationParameterPtr(FName InName)
 	{
 		using namespace ModulationInterfacePrivate;
-		return ParameterRegistry.Get(InName);
+		return ParameterRegistry.GetParameter(InName);
 	}
 
 	const FModulationParameter& GetDefaultModulationParameter()
@@ -150,11 +198,26 @@ namespace Audio
 		return ModulationPrivate::DefaultParameter;
 	}
 
+	void SetModulationParameterClampOverride(FName InName, bool bClamp)
+	{
+		ModulationInterfacePrivate::ParameterRegistry.SetClampOverride(InName, bClamp);
+	}
+
+	void ClearModulationParameterClampOverride(FName InName)
+	{
+		ModulationInterfacePrivate::ParameterRegistry.ClearClampOverride(InName);
+	}
+
+	void ClearAllModulationParameterClampOverrides()
+	{
+		ModulationInterfacePrivate::ParameterRegistry.ClearAllClampOverrides();
+	}
+
 	const FModulationParameter& GetModulationParameter(FName InName)
 	{
 		using namespace ModulationInterfacePrivate;
 
-		if (const FModulationParameter* Param = ParameterRegistry.Get(InName))
+		if (const FModulationParameter* Param = ParameterRegistry.GetParameter(InName))
 		{
 			return *Param;
 		}

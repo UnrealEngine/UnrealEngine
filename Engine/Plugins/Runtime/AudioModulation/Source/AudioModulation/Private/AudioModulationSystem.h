@@ -272,10 +272,6 @@ namespace AudioModulation
 
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
 
-		// Registered Parameters
-		using FParameterRegistry = TMap<FName, Audio::FModulationParameter>;
-		FParameterRegistry ParameterRegistry;
-
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		float ControlBusActivePingTimeSec = 0.0f;
 		static constexpr float ControlBusActivePingIntervalTimeSec = 1.0f;

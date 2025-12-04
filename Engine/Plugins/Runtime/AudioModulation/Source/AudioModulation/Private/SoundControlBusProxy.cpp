@@ -6,13 +6,14 @@
 #include "AudioMixerTrace.h"
 #include "AudioModulation.h"
 #include "AudioModulationLogging.h"
+#include "AudioModulationSubsystem.h"
 #include "AudioModulationSystem.h"
 #include "Engine/World.h"
 #include "SoundModulationGenerator.h"
 
 static int32 ForceClampNormalizedValuesCVar = 0;
 FAutoConsoleVariableRef CVarForceClampNormalizedValues(
-	TEXT("au.Modulation.ForceClampModulationValues"),
+	TEXT("au.Modulation.ForceClampAllModulationValues"),
 	ForceClampNormalizedValuesCVar,
 	TEXT("Forces all Modulation values to stay in the normalized [0,1] range.\n")
 	TEXT("0: Normalized values can go outside [0,1] if the Modulation Parameter allows it. 1: Normalized values are always in [0,1] range."),
@@ -128,7 +129,7 @@ namespace AudioModulation
 	{
 		float DefaultMixed = Mix(DefaultValue) * GeneratorValue;
 
-		if (ForceClampNormalizedValuesCVar || bClampToNormalizedRange)
+		if (IsParameterClamped())
 		{
 			return FMath::Clamp(DefaultMixed, 0.0f, 1.0f);
 		}
@@ -199,6 +200,18 @@ namespace AudioModulation
 		float OutValue = MixValue;
 		MixFunction(OutValue, ValueA);
 		return OutValue;
+	}
+
+	bool FControlBusProxy::IsParameterClamped() const
+	{
+		// This cvar forces all values to be clamped, highest priority
+		if (ForceClampNormalizedValuesCVar)
+		{
+			return true;
+		}
+
+		// The value set on the original Parameter UObject
+		return bClampToNormalizedRange;		
 	}
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED

@@ -90,7 +90,8 @@ namespace AudioModulation
 	private:
 		void Init(FControlBusSettings&& InSettings);
 		float Mix(float ValueA) const;
-
+		bool IsParameterClamped() const;
+		
 		float DefaultValue = 0.0f;
 		
 		// Cached values
