@@ -1937,6 +1937,20 @@ public:
 	// Get the frame number of the last server update
 	ENGINE_API int32 GetLastReceivedServerFrame() const;
 
+	/** Returns the time in seconds between the frame of the latest received state and the latest frame we have reached.
+	  * This can be used as a quantity that is stable over the course of a resimulation (from rewind to last frame of resim) and grows with the amount of time being resimulated
+	  * We use this to indicate how much more we should decay input for instance when we have high RTT compared to some baseline decay
+	  */
+	ENGINE_API const float GetForwardPredictionTime() const;
+
+	/** Returns the current amount of input decay during resimulation as a magnitude from 0.0 to 1.0. Returns 0 if not currently resimulating. */
+	ENGINE_API const float GetCurrentInputDecay() const;
+
+	/** Returns the current amount of input decay for sim proxies during simulation as a magnitude from 0.0 to 1.0. */
+	ENGINE_API const float GetCurrentSimProxyInputDecayAtRuntime() const;
+
+	ENGINE_API const int32 GetLatestReceivedTargetStateFrame() const;
+
 private:
 	// Initialize, bind delegates etc.
 	void OnInitialize_Internal();
@@ -1976,15 +1990,6 @@ private:
 	/** Returns the current amount of input decay during resimulation as a magnitude from 0.0 to 1.0. Returns 0 if not currently resimulating. */
 	UE_DEPRECATED(5.8, "Use function that doesn't take a parameter, the decay curve will be based on the current frame number compared with the latest input frame number available")
 	const float GetCurrentInputDecay(const FNetworkPhysicsPayload* PhysicsData) { return GetCurrentInputDecay(); }
-
-	/** Returns the current amount of input decay during resimulation as a magnitude from 0.0 to 1.0. Returns 0 if not currently resimulating. */
-	const float GetCurrentInputDecay() const;
-
-	/** Returns the current amount of input decay for sim proxies during simulation as a magnitude from 0.0 to 1.0. */
-	const float GetCurrentSimProxyInputDecayAtRuntime() const;
-
-	/** Returns the input lag (in seconds) as measured based on the difference between the frame associated with the last received target and the frame at which it was received */
-	const float GetInputLagFromLastReceivedTargetState() const;
 
 	/** Populate input data in AsyncOutput to send over the network */
 	void SendInputData_Internal(FAsyncNetworkPhysicsComponentOutput& AsyncOutput, const int32 PhysicsStep);

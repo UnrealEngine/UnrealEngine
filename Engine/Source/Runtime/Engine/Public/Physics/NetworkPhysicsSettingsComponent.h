@@ -83,7 +83,7 @@ namespace PhysicsReplicationCVars
 		extern float InputDecaySimProxyInputAtRuntime;
 		extern bool bApplyInputDecayOverSetTime;
 		extern float InputDecaySetTime;
-		extern bool bEnableLagScaledInputDecay;
+		extern bool bEnableLagScalingInputDecay;
 		extern float InputDecayReferenceLagMs;
 	}
 }
@@ -516,7 +516,7 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 		, bOverrideEnableLagScalingSimProxyRuntimeInputDecay(0)
 		, bOverrideApplyInputDecayOverSetTime(0)
 		, bOverrideInputDecaySetTime(0)
-		, bOverrideEnableLagScaledInputDecay(0)
+		, bOverrideEnableLagScalingInputDecay(0)
 		, bOverrideInputDecayReferenceLagMs(0)
 	{};
 
@@ -574,7 +574,7 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverrideInputDecaySetTime : 1;
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
-	uint32 bOverrideEnableLagScaledInputDecay : 1;
+	uint32 bOverrideEnableLagScalingInputDecay : 1;
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (InlineEditConditionToggle))
 	uint32 bOverrideInputDecayReferenceLagMs : 1;
 
@@ -668,7 +668,7 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 	float InputDecaySimProxyInputAtRuntime = PhysicsReplicationCVars::ResimulationCVars::InputDecaySimProxyInputAtRuntime;
 	const float GetInputDecaySimProxyInputAtRuntime() const { return bOverrideInputDecaySimProxyInputAtRuntime ? InputDecaySimProxyInputAtRuntime : PhysicsReplicationCVars::ResimulationCVars::InputDecaySimProxyInputAtRuntime; }
 
-	// Overrides CVar: np2.Resim.EnableLagScalingSimProxyRuntimeInputDecay -- When true, scales the input decay applied on simulated proxies at runtime (outside of resimulation) as a function of measured lag
+	// Overrides CVar: np2.Resim.EnableLagScalingSimProxyRuntimeInputDecay -- When true, scales the input decay applied on simulated proxies at runtime (outside of resimulation) as a function of measured lag (forward prediction time)
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideEnableLagScalingSimProxyRuntimeInputDecay"))
 	bool bEnableLagScalingSimProxyRuntimeInputDecay = PhysicsReplicationCVars::ResimulationCVars::bEnableLagScalingSimProxyRuntimeInputDecay;
 	const bool GetEnableLagScalingSimProxyRuntimeInputDecay() const { return bOverrideEnableLagScalingSimProxyRuntimeInputDecay ? bEnableLagScalingSimProxyRuntimeInputDecay : PhysicsReplicationCVars::ResimulationCVars::bEnableLagScalingSimProxyRuntimeInputDecay; }
@@ -690,12 +690,16 @@ struct FNetworkPhysicsSettingsNetworkPhysicsComponent
 	FRuntimeFloatCurve InputDecayCurve;
 	const FRuntimeFloatCurve& GetInputDecayCurve() const { return InputDecayCurve; }
 
-	// Overrides CVar: np2.Resim.EnableLagScaledInputDecay -- When true, scales input decay as a function of measured input lag (the greater the lag, the greater the decay). The decay will be exactly the tuned InputDecay when the measured lag is equal to the reference input lag (InputDecayReferenceLagMs)
-	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideEnableLagScaledInputDecay"))
-	bool bEnableLagScaledInputDecay = PhysicsReplicationCVars::ResimulationCVars::bEnableLagScaledInputDecay;
-	const bool GetEnableLerpInputDecayWithLag() const { return bOverrideEnableLagScaledInputDecay ? bEnableLagScaledInputDecay : PhysicsReplicationCVars::ResimulationCVars::bEnableLagScaledInputDecay; }
+	/* Overrides CVar: np2.Resim.EnableLagScalingInputDecay -- When true, scales input decay as a function of measured lag (i.e. forward prediction time). The greater the lag, the greater the decay. 
+	 * The decay will be exactly the tuned InputDecay when the measured lag is equal to the reference lag (InputDecayReferenceLagMs)
+	 **/
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideEnableLagScalingInputDecay"))
+	bool bEnableLagScalingInputDecay = PhysicsReplicationCVars::ResimulationCVars::bEnableLagScalingInputDecay;
+	const bool GetEnableLagScalingInputDecay() const { return bOverrideEnableLagScalingInputDecay ? bEnableLagScalingInputDecay : PhysicsReplicationCVars::ResimulationCVars::bEnableLagScalingInputDecay; }
 
-	// Overrides CVar: np2.Resim.InputDecayReferenceLagMs -- Applied when np2.Resim.EnableLagScaledInputDecay is true. Reference lag at which the decay will be exactly InputDecay. Linearly interpolated below and beyond, reaching 0 decay at 0 lag.
+	/** Overrides CVar: np2.Resim.InputDecayReferenceLagMs -- Applied when np2.Resim.EnableLagScalingInputDecay is true. Reference lag at which the decay will be exactly InputDecay. Linearly interpolated below, reaching 0 decay at 0 lag.
+	*   Tries to maintain behavior above that lag, by decaying input more to travel the same distance over greater time for the same input.
+	*/
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideInputDecayReferenceLagMs"))
 	float InputDecayReferenceLagMs = PhysicsReplicationCVars::ResimulationCVars::InputDecayReferenceLagMs;
 	const float GetInputDecayReferenceLagMs() const { return bOverrideInputDecayReferenceLagMs ? InputDecayReferenceLagMs : PhysicsReplicationCVars::ResimulationCVars::InputDecayReferenceLagMs; }
