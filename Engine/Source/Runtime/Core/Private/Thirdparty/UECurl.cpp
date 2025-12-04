@@ -6,11 +6,148 @@
 
 #include "CoreGlobals.h"
 #include "Containers/Map.h"
+#include "HAL/LowLevelMemoryUtils.h"
 #include "HAL/PlatformStackWalk.h"
 #include "HAL/PlatformTLS.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
+
+namespace UE::Curl::Private
+{
+
+LLM_DEFINE_TAG(Networking_Curl);
+
+/**
+* A callback that libcurl will use to allocate memory
+*
+* @param Size size of allocation in bytes
+* @return Pointer to memory chunk or NULL if failed
+*/
+void* CurlMalloc(size_t Size)
+{
+	LLM_SCOPE_BYTAG(Networking_Curl);
+	return FMemory::Malloc(Size);
+}
+
+/**
+* A callback that libcurl will use to free memory
+*
+* @param Ptr pointer to memory chunk (may be NULL)
+*/
+void CurlFree(void* Ptr)
+{
+	FMemory::Free(Ptr);
+}
+
+/**
+* A callback that libcurl will use to reallocate memory
+*
+* @param Ptr pointer to existing memory chunk (may be NULL)
+* @param Size size of allocation in bytes
+* @return Pointer to memory chunk or NULL if failed
+*/
+void* CurlRealloc(void* Ptr, size_t Size)
+{
+	void* Return = NULL;
+
+	if (Size)
+	{
+		LLM_SCOPE_BYTAG(Networking_Curl);
+		Return = FMemory::Realloc(Ptr, Size);
+	}
+	else
+	{
+		FMemory::Free(Ptr);
+	}
+
+	return Return;
+}
+
+/**
+* A callback that libcurl will use to duplicate a string
+*
+* @param ZeroTerminatedString pointer to string (ANSI or UTF-8, but this does not matter in this case)
+* @return Pointer to a copy of string
+*/
+char* CurlStrdup(const char* ZeroTerminatedString)
+{
+	char* Copy = NULL;
+	check(ZeroTerminatedString);
+	if (ZeroTerminatedString)
+	{
+		LLM_SCOPE_BYTAG(Networking_Curl);
+
+		SIZE_T StrLen = FCStringAnsi::Strlen(ZeroTerminatedString);
+		Copy = reinterpret_cast<char*>(FMemory::Malloc(StrLen + 1));
+		if (Copy)
+		{
+			FCStringAnsi::Strncpy(Copy, ZeroTerminatedString, StrLen + 1);
+			check(FCStringAnsi::Strcmp(Copy, ZeroTerminatedString) == 0);
+		}
+	}
+	return Copy;
+}
+
+/**
+* A callback that libcurl will use to allocate zero-initialized memory
+*
+* @param NumElems number of elements to allocate (may be 0, then NULL should be returned)
+* @param ElemSize size of each element in bytes (may be 0)
+* @return Pointer to memory chunk, filled with zeroes or NULL if failed
+*/
+void* CurlCalloc(size_t NumElems, size_t ElemSize)
+{
+	void* Return = NULL;
+	const size_t Size = NumElems * ElemSize;
+	if (Size)
+	{
+		LLM_SCOPE_BYTAG(Networking_Curl);
+
+		Return = FMemory::Malloc(Size);
+
+		if (Return)
+		{
+			FMemory::Memzero(Return, Size);
+		}
+	}
+
+	return Return;
+}
+
+/** This malloc will init the memory, keeping valgrind happy */
+void* CryptoMalloc(size_t Size, const char* File, int Line)
+{
+	LLM_SCOPE_BYTAG(Networking_Curl);
+	void* Result = FMemory::Malloc(Size);
+	if (LIKELY(Result))
+	{
+		FMemory::Memzero(Result, Size);
+	}
+
+	return Result;
+}
+
+/** This realloc will init the memory, keeping valgrind happy */
+void* CryptoRealloc(void* Ptr, const size_t Size, const char* File, int Line)
+{
+	LLM_SCOPE_BYTAG(Networking_Curl);
+	size_t CurrentUsableSize = FMemory::GetAllocSize(Ptr);
+	void* Result = FMemory::Realloc(Ptr, Size);
+	if (LIKELY(Result) && CurrentUsableSize < Size)
+	{
+		FMemory::Memzero(reinterpret_cast<uint8*>(Result) + CurrentUsableSize, Size - CurrentUsableSize);
+	}
+
+	return Result;
+}
+
+void CryptoFree(void* Ptr, const char* File, int Line)
+{
+	return FMemory::Free(Ptr);
+}
+
+#if WITH_CURL_INSTRUMENTATION
 
 void* CurlDisallowMultithreadedLockAllocate()
 {
@@ -162,5 +299,8 @@ void CurlSetTimeTree(void* Easy, void* Multi, bool bAdded)
 	}
 }
 
+#endif // WITH_CURL_INSTRUMENTATION
+
+} // namespace UE::Curl::Private
 
 #endif // WITH_CURL_PLATFORM

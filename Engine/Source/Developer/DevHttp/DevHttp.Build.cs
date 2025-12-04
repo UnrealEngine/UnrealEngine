@@ -7,7 +7,7 @@ public class DevHttp : ModuleRules
 {
 	public DevHttp(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "SSL" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "Core", "SSL", "HTTP" });
 		
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.bUseXCurl)
 		{

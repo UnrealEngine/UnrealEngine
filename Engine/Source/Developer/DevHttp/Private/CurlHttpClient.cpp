@@ -104,6 +104,13 @@ static bool AtomicFetchOrIf(
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+namespace UE::Curl
+{
+
+static FCurlInitializeData InitializeData;
+
+}
+
 namespace UE
 {
 
@@ -405,7 +412,6 @@ void FCurlHttpManager::SetDefaultOptions(CURL* Curl, FCurlHttpHeaders& Headers)
 	Headers.AddHeader("Expect:");
 }
 
-static bool GbCurlInitialized = false;
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCurlHttpConnectionPool::FCurlHttpConnectionPool(FCurlHttpManager& InManager, const FHttpConnectionPoolParams& Params)
@@ -415,7 +421,12 @@ FCurlHttpConnectionPool::FCurlHttpConnectionPool(FCurlHttpManager& InManager, co
 	, bThreadStarting(false)
 	, bThreadStopping(!Params.bAllowAsync || !FPlatformProcess::SupportsMultithreading())
 {
-	ConditionalInitializeCurl(GbCurlInitialized);
+	CURLcode InitResult = (CURLcode)UE::Curl::ConditionalInitialize(UE::Curl::InitializeData);
+	if (InitResult != CURLE_OK)
+	{
+		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpConnectionPool could not initialize libcurl (result=%d)."), (int32)InitResult);
+	}
+
 	CurlShare = curl_share_init();
 	CurlMulti = curl_multi_init();
 	curl_share_setopt(CurlShare, CURLSHOPT_USERDATA, this);
@@ -711,7 +722,11 @@ inline void FCurlHttpClient::CancelAsyncRequest(FCurlHttpResponse* Response)
 FCurlHttpRequest::FCurlHttpRequest(FCurlHttpClient& InClient)
 	: Client(InClient)
 {
-	ConditionalInitializeCurl(GbCurlInitialized);
+	CURLcode InitResult = (CURLcode)UE::Curl::ConditionalInitialize(UE::Curl::InitializeData);
+	if (InitResult != CURLE_OK)
+	{
+		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest could not initialize libcurl (result=%d)."), (int32)InitResult);
+	}
 	Curl = curl_easy_init();
 	SetDefaultOptions();
 }
