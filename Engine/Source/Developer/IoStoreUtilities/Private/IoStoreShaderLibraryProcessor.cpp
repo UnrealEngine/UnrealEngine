@@ -138,7 +138,16 @@ public:
 	{
 		if (PackageStore && PackageStore->HasZenStoreClient() && InChunkId.IsValid())
 		{
-			LibraryBuffer = PackageStore->ReadChunk(InChunkId).ConsumeValueOrDie();
+			TIoStatusOr<FIoBuffer> ReadChunkResult = PackageStore->ReadChunk(InChunkId);
+			if (!ReadChunkResult.IsOk())
+			{
+				UE_LOG(LogIoStore, Error,
+					TEXT("Missing shader code libary ChunkId. ChunkId = '%s'. InFilename = '%s'. IOStatus = '%s'."),
+					*LexToString(InChunkId), InFilename ? InFilename : TEXT("<nullptr>"),
+					*ReadChunkResult.Status().ToString());
+				return false;
+			}
+			LibraryBuffer = ReadChunkResult.ConsumeValueOrDie();
 		}
 		else
 		{
