@@ -464,6 +464,12 @@ void URigVMBlueprint::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 	// cooked assets based on the enum independent from the object version.
 	int32 CookVersion = (int32)ERigVMCookVersion::LatestVersion;
 	Context.Update(&CookVersion, sizeof(CookVersion));
+	
+	// Also make sure to invalidate the cooked assets based on if we want to use the 
+	// localize registry at runtime. If so - we'll need to make sure that all assets are
+	// cooked like that.
+	bool bUseLocalizedRegistry = CVarRigVMEnableLocalizedRegistry.GetValueOnAnyThread();
+	Context.Update(&bUseLocalizedRegistry, sizeof(bUseLocalizedRegistry));
 }
 #endif
 
