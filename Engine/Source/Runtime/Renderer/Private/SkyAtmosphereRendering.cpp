@@ -422,6 +422,29 @@ bool ShouldRenderSkyAtmosphere(const FScene* Scene, const FEngineShowFlags& Engi
 	return false;
 }
 
+void SkyAtmosphereOnRenderBegin(FScene& Scene, TArray<FViewInfo>& Views, FViewFamilyInfo& ViewFamily)
+{
+	// Note: we are morphing the proxy according to the Skyatmosphere for the scene and all of its renderer. That is fine.
+	// But here we are testing a single view representing multiple views that could be rendered with or without the path tracer.
+	// TODO: the path tracer should handle that difference internally. Once that is done, we could move that SkyAtmosphereOnRenderBegin update in the FScene::UpdateLights task.
+	const bool bPathTracedAtmosphere = ViewFamily.EngineShowFlags.PathTracing && Views.Num() > 0 && PathTracing::UsesReferenceAtmosphere(Views[0]);
+
+	if (ShouldRenderSkyAtmosphere(&Scene, ViewFamily.EngineShowFlags) && !bPathTracedAtmosphere)
+	{
+		for (int32 LightIndex = 0; LightIndex < NUM_ATMOSPHERE_LIGHTS; ++LightIndex)
+		{
+			if (Scene.AtmosphereLights[LightIndex])
+			{
+				PrepareSunLightProxy(*Scene.GetSkyAtmosphereSceneInfo(), LightIndex, *Scene.AtmosphereLights[LightIndex]);
+			}
+		}
+	}
+	else
+	{
+		Scene.ResetAtmosphereLightsProperties();
+	}
+}
+
 static auto GetSizeAndInvSize = [](int32 Width, int32 Height)
 {
 	float FWidth = float(Width);

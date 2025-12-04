@@ -17,6 +17,7 @@
 
 class FScene;
 class FViewInfo;
+class FViewFamilyInfo;
 class FLightSceneInfo;
 class FVisibleLightInfo;
 class USkyAtmosphereComponent;
@@ -218,6 +219,8 @@ extern ESkyAtmospherePassLocation GetSkyAtmospherePassLocation();
 
 
 bool ShouldRenderSkyAtmosphere(const FScene* Scene, const FEngineShowFlags& EngineShowFlags);
+
+void SkyAtmosphereOnRenderBegin(FScene& Scene, TArray<FViewInfo>& Views, FViewFamilyInfo& ViewFamily);
 
 void InitSkyAtmosphereForScene(FRHICommandListImmediate& RHICmdList, FRDGBuilder& GraphBuilder, FScene* Scene);
 void InitSkyAtmosphereForView(FRHICommandListImmediate& RHICmdList, const FScene* Scene, FViewInfo& View);

@@ -1806,34 +1806,14 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	{
 		if (RendererOutput == ERendererOutput::FinalSceneColor)
 		{
-			// 1. Update sky atmosphere
-			// This needs to be done prior to start Lumen scene lighting to ensure directional light color is correct, as the sun color needs atmosphere transmittance
-			{
-				const bool bPathTracedAtmosphere = ViewFamily.EngineShowFlags.PathTracing && Views.Num() > 0 && PathTracing::UsesReferenceAtmosphere(Views[0]);
-				if (ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags) && !bPathTracedAtmosphere)
-				{
-					for (int32 LightIndex = 0; LightIndex < NUM_ATMOSPHERE_LIGHTS; ++LightIndex)
-					{
-						if (Scene->AtmosphereLights[LightIndex])
-						{
-							PrepareSunLightProxy(*Scene->GetSkyAtmosphereSceneInfo(),LightIndex, *Scene->AtmosphereLights[LightIndex]);
-						}
-					}
-				}
-				else
-				{
-					Scene->ResetAtmosphereLightsProperties();
-				}
-			}
-
-			// 2. Update global distance field view origin
+			// 1. Update global distance field view origin
 			// This needs to be done prior to start Lumen scene lighting to ensure GlobalDistanceFieldData->CameraVelocityOffset is updated
 			if (SceneUpdateInputs)
 			{
 				UpdateGlobalDistanceFieldViewOrigin(*SceneUpdateInputs);
 			}
 
-			// 3. Update lumen scene
+			// 2. Update lumen scene
 			{
 				InitViewTaskDatas.LumenFrameTemporaries = &LumenFrameTemporaries;
 	
