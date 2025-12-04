@@ -1641,6 +1641,13 @@ namespace UnrealBuildTool
 		private bool? bDefineForceInlineHintToInlinePrivate;
 
 		/// <summary>
+		/// If enabled sparse set will have additional runtime checks against usage that conflicts with compact sets. This can be used to catch 
+		/// </summary>
+		[CommandLine("-UseSparseSetStrictMode")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bUseSparseSetStrictMode { get; set; } = false;
+
+		/// <summary>
 		/// By default TSparseSet is used as the underlying TSet container. Use this flag to change that to use TCompactSet instead.
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

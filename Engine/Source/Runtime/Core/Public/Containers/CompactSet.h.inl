@@ -105,11 +105,17 @@ private:
 
 		[[nodiscard]] UE_FORCEINLINE_HINT ElementItType & operator*() const
 		{
+#if DO_CHECK
+			checkf(LastRemoved == INDEX_NONE, TEXT("Accessing iterator after it was removed from the set and before it was incremented to the next valid elements."));
+#endif
 			return Set[FSetElementId::FromInteger(Index)];
 		}
 
 		[[nodiscard]] UE_FORCEINLINE_HINT ElementItType* operator->() const
 		{
+#if DO_CHECK
+			checkf(LastRemoved == INDEX_NONE, TEXT("Accessing iterator after it was removed from the set and before it was incremented to the next valid elements."));
+#endif
 			return &Set[FSetElementId::FromInteger(Index)];
 		}
 
@@ -118,6 +124,7 @@ private:
 #if DO_CHECK
 			const int32 SetNum = Set.Num();
 			checkf(SetNum >= InitialNum, TEXT("Sets/Maps should never have elements removed during iteration outside of Iterator.RemoveCurrent(). InitialNum %d CurrentNum %d"), InitialNum, SetNum);
+			LastRemoved = INDEX_NONE;
 #endif
 			++Index;
 			return *this;
@@ -151,6 +158,7 @@ private:
 		SizeType Index;
 #if DO_CHECK
 		SizeType InitialNum;
+		SizeType LastRemoved = INDEX_NONE;
 #endif
 	};
 
@@ -191,6 +199,7 @@ private:
 			// Note: Adding new elements is safe, however they will be guaranteed to be missed by the current iteration
 #if DO_CHECK
 			checkf(SetNum >= InitialNum, TEXT("Sets/Maps should never have elements removed during iteration outside of Iterator.RemoveCurrent(). InitialNum %d CurrentNum %d"), InitialNum, SetNum);
+			LastRemoved = INDEX_NONE;
 #endif
 
 			Index = NextIndex;
@@ -242,6 +251,7 @@ private:
 
 #if DO_CHECK
 		SizeType InitialNum;
+		SizeType LastRemoved = INDEX_NONE;
 #endif
 	};
 
@@ -262,11 +272,14 @@ public:
 		/** Removes the current element from the set. */
 		inline void RemoveCurrent()
 		{
-			this->Set.Remove(this->GetId());
-			--this->Index;
 #if DO_CHECK
+			checkf(this->LastRemoved == INDEX_NONE, TEXT("RemoveCurrent was already called for the current iteration index of %d"), this->LastRemoved);
+			this->LastRemoved = this->Index;
 			--this->InitialNum;
 #endif
+
+			this->Set.Remove(this->GetId());
+			--this->Index;
 		}
 	};
 
@@ -286,15 +299,18 @@ public:
 		/** Removes the current element from the set. */
 		inline void RemoveCurrent()
 		{
-			this->Set.Remove(this->GetId());
 #if DO_CHECK
+			checkf(this->LastRemoved == INDEX_NONE, TEXT("RemoveCurrent was already called for the current iteration index of %d"), this->LastRemoved);
+			this->LastRemoved = this->Index;
 			--this->InitialNum;
 #endif
 
+			this->Set.Remove(this->GetId());
+
 			// If the next element was the last in the set then it will get remapped to the current index, so fix that up
-			if (this->NextIndex == TBaseKeyIterator<false>::Set.Num())
+			if (this->NextIndex == this->Set.Num())
 			{
-				this->NextIndex = TBaseKeyIterator<false>::Index;
+				this->NextIndex = this->Index;
 			}
 
 			this->Index = INDEX_NONE;

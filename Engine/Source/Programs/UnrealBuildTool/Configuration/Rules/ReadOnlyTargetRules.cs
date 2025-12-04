@@ -273,6 +273,8 @@ namespace UnrealBuildTool
 
 		public bool bDefineForceInlineHintToInline => Inner.bDefineForceInlineHintToInline;
 
+		public bool bUseSparseSetStrictMode => Inner.bUseSparseSetStrictMode;
+
 		public bool bUseCompactSetAsDefault => Inner.bUseCompactSetAsDefault;
 
 		public bool bUseAndroidJni => Inner.bUseAndroidJni;
