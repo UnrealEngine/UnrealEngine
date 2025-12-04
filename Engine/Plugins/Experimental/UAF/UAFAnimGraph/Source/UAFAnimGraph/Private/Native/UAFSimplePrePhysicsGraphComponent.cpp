@@ -42,6 +42,7 @@ void FUAFSimplePrePhysicsGraphComponent::PrePhysics(TStructView<FUAFScriptCompon
 			LOD,
 			This.RefPose,
 			FAnimNextVariableOverridesCollection(),
+			NAME_None,
 			This.Pose,
 			This.WorkData);
 

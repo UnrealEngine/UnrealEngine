@@ -139,9 +139,8 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 		UUAFSkeletonUserData* UserData = UUAFSkeletonUserData::FromSkeleton(*Skeleton);
 
 		UAbstractSkeletonSetBinding* Binding = UserData != nullptr ? UserData->GetSetBinding() : nullptr;
-		FName SetName;
 
-		EvaluateGraphContext.SetSkeletonSet(Binding, SetName);
+		EvaluateGraphContext.SetSkeletonSet(Binding, AttributeSet);
 	}
 
 	EvaluateGraph(EvaluateGraphContext, Result);

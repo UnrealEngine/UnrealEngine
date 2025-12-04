@@ -52,6 +52,10 @@ struct FRigUnit_AnimNextRunAnimationGraph_v2 : public FRigUnit_AnimNextBase
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
 	FAnimNextVariableOverridesCollection Overrides;
 
+	// The name of the attribute set to execute with, if 'None' will include everything
+	UPROPERTY(EditAnywhere, Category = "Run", meta = (Input))
+	FName AttributeSet;
+
 	// Pose result
 	UPROPERTY(EditAnywhere, Category = "Run", meta = (Output))
 	FAnimNextGraphLODPose Result;
