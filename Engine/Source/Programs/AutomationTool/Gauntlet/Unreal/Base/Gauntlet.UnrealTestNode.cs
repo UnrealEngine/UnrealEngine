@@ -1916,6 +1916,15 @@ namespace Gauntlet
 					Report.SetMetadata(Entry[0], Entry[1]);
 				}
 			}
+
+			// Additional metadata based on test config
+			if (GetCachedConfiguration() is UnrealTestConfiguration TestConfig)
+			{
+				if (!string.IsNullOrEmpty(TestConfig.Map))
+				{
+					Report.SetMetadata("Map", TestConfig.Map);
+				}
+			}
 		}
 
 		void SubmitToHorde(ITestReport Report)
