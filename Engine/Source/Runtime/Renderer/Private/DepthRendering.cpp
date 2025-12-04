@@ -80,7 +80,7 @@ static TAutoConsoleVariable<int32> CVarPSOPrecacheDitheredLODFadingOutMaskPass(
 
 static TAutoConsoleVariable<int32> CVarPSOPrecacheProjectedShadows(
 	TEXT("r.PSOPrecache.ProjectedShadows"),
-	1,
+	0,
 	TEXT("Also Precache PSOs with for projected shadows.")  \
 	TEXT(" 0: No PSOs are compiled for projected shadows.\n") \
 	TEXT(" 1: PSOs are compiled for all primitives which render to depth pass when VSMs are disabled (default).\n"),

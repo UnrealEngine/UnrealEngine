@@ -112,8 +112,15 @@ static TAutoConsoleVariable<int32> CVarPSOPrecacheTranslucencyAllPass(
 
 static TAutoConsoleVariable<int32> CVarPSOPrecacheAlphaColorChannel(
 	TEXT("r.PSOPrecache.PrecacheAlphaColorChannel"),
-	1,
+	0,
 	TEXT("Also Precache PSOs with scene color alpha channel enabled. Planar reflections and scene captures use this for compositing into a different scene later."),
+	ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<int32> CVarPSOPrecacheNotSeparateTranslucency(
+	TEXT("r.PSOPrecache.PrecacheNotSeparateTranslucency"),
+	0,
+	TEXT("TODO."),
 	ECVF_ReadOnly
 );
 
@@ -1839,18 +1846,21 @@ void FBasePassMeshProcessor::CollectPSOInitializersForLMPolicy(
 				ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite, RenderTargetsInfo);
 		}
 
-		AddGraphicsPipelineStateInitializer(
-			VertexFactoryData,
-			MaterialResource,
-			DrawRenderState,
-			RenderTargetsInfo,
-			BasePassShaders,
-			MeshFillMode,
-			MeshCullMode,
-			PrimitiveType,
-			EMeshPassFeatures::Default,
-			true /*bRequired*/,
-			PSOInitializers);
+		if (!bRenderInSeparateTranslucency || CVarPSOPrecacheNotSeparateTranslucency->GetInt() > 0)
+		{
+			AddGraphicsPipelineStateInitializer(
+				VertexFactoryData,
+				MaterialResource,
+				DrawRenderState,
+				RenderTargetsInfo,
+				BasePassShaders,
+				MeshFillMode,
+				MeshCullMode,
+				PrimitiveType,
+				EMeshPassFeatures::Default,
+				true /*bRequired*/,
+				PSOInitializers);
+		}
 
 		// Add another PSO when render in separate translucency because render target format could have changed
 		if (bRenderInSeparateTranslucency)

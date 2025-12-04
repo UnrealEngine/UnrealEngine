@@ -33,7 +33,7 @@
 
 #define LOCTEXT_NAMESPACE "UNiagaraRendererProperties"
 
-static int GNiagaraPSOPrecacheReverseCulling = 1;
+static int GNiagaraPSOPrecacheReverseCulling = 0;
 static FAutoConsoleVariableRef CVarPSOPrecacheProjectedShadows(
 	TEXT("fx.Niagara.PSOPrecache.ReverseCulling"),
 	GNiagaraPSOPrecacheReverseCulling,

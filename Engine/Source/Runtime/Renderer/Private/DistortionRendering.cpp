@@ -1009,7 +1009,8 @@ void FDistortionMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch
 
 static bool ShouldDraw(const FMaterial& Material)
 {
-	return (IsTranslucentBlendMode(Material)
+	return (GetGlobalRefractionQuality() > 0
+		&& IsTranslucentBlendMode(Material)
 		&& ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain())
 		&& Material.IsDistorted());
 }
@@ -1017,12 +1018,6 @@ static bool ShouldDraw(const FMaterial& Material)
 void FDistortionMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
 	if (!ShouldDraw(Material))
-	{
-		return;
-	}
-
-	// If refraction effects are disabled then don't precache distortion PSOs
-	if (GetGlobalRefractionQuality() == 0)
 	{
 		return;
 	}
