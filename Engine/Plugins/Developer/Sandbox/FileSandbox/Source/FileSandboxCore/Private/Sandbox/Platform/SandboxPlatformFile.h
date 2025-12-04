@@ -17,11 +17,14 @@ class ISourceControlProvider;
 
 namespace UE::FileSandboxCore
 {
-	struct FFileChange;
-	struct FDiscardSandboxArgs;
-	struct FSandboxMountPoint;
-	struct FPersistResult;
+class IPersistErrorHandler;
+enum class EFileChangeAction : uint8;
+enum class ESandboxFileChange : uint8;
+struct FDiscardSandboxArgs;
+struct FFileChange;
 struct FPersistArgs;
+struct FPersistResult;
+struct FSandboxMountPoint;
 	
 DECLARE_MULTICAST_DELEGATE_TwoParams(FDeletionStateChanged, const FSandboxedPlatformFilePath&, bool /* bIsDeleted */);
 	
@@ -69,16 +72,20 @@ public:
 	virtual FString ConvertToAbsolutePathForExternalAppForWrite(const TCHAR* Filename) override;
 	//~ end IPlatformFile overrides
 
-	enum class EPersistedFileType : uint8 { Deleted, Moved };
 	/**
 	 *	Persist the file list from the sandbox state onto the real files Will mark files for which the operation was
 	 *	successful as persisted.
 	 *	@param InSourceControlProvider The source control provider to register the changes with
 	 *	@param InParams	Parameters controlling the persist options specified by the user.
 	 *	@param InOnPersistFile Invoked for each file successfully persisted.
-	 *	@return Returns a persist result object that contains result status.
+	 *	@param InErrorHandler Handles any errors that occur during persist
+	 *	@return Whether the persist operation succeeded completely. False if there were errors.
 	 */
-	FPersistResult PersistSandbox(ISourceControlProvider& InSourceControlProvider, FPersistArgs InParams, TFunctionRef<void(const FSandboxedPlatformFilePath&, EPersistedFileType)> InOnPersistFile);
+	bool PersistSandbox(
+		ISourceControlProvider& InSourceControlProvider, const FPersistArgs& InParams, 
+		TFunctionRef<void(const FSandboxedPlatformFilePath&, ESandboxFileChange)> InOnPersistFile, 
+		IPersistErrorHandler& InErrorHandler
+		);
 
 	/** 
 	 *	Discard the sandbox state
@@ -154,10 +161,11 @@ private:
 	void OnSandboxDirectoryChanged(const TArray<FFileChangeData>& FileChanges, FSandboxedPlatformFilePath MountPath);
 #endif
 
-	/** Copy file using source control (if enabled) */
-	bool CopyFileWithSCC(ISourceControlProvider& InSourceControlProvider, const TCHAR* InToFilename, const TCHAR* InFromFilename, const FPersistArgs& InParam, FPersistResult& OutResult);
-	/** Delete file using source control (if enabled) */
-	bool DeleteFileWithSCC(ISourceControlProvider& InSourceControlProvider, const TCHAR* InFilename, FPersistResult& OutResult);
+	/** Attempts to persist the file. */
+	ESandboxFileChange PersistItem(
+		const FSandboxedPlatformFilePath& InFile, ISourceControlProvider& InSourceControlProvider, 
+		const FPersistArgs& InParams, IPersistErrorHandler& InErrorHandler
+		);
 
 	FString GetSandboxRootPath() const;
 		

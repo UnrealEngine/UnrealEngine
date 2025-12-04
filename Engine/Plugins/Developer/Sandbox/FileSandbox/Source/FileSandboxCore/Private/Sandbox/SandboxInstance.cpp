@@ -4,6 +4,10 @@
 
 #include "HAL/FileManager.h"
 #include "Misc/PackageName.h"
+#include "Persist/AggregatePersistErrorHandler.h"
+#include "Persist/AppendTextErrorHandler.h"
+#include "Persist/LogPersistErrorHandler.h"
+#include "Types/SandboxFileChange.h"
 #include "Types/Sandbox/PersistArgs.h"
 #include "Types/Manager/SandboxInitArgs.h"
 #include "Types/Sandbox/DiscardResult.h"
@@ -95,30 +99,41 @@ FSandboxInstance::~FSandboxInstance()
 FPersistResult FSandboxInstance::PersistSandbox(const FPersistArgs& InArgs)
 {
 	bool bManifestNeedsSave = false;
-	const FPersistResult Result = PlatformFile->PersistSandbox(
-		SourceControlSandbox.GetProxiedSourceControl(), InArgs,
-		[this, &bManifestNeedsSave](const FSandboxedPlatformFilePath& InPath, FSandboxPlatformFile::EPersistedFileType InPersistType)
+	const auto HandleFileOp = [this, &bManifestNeedsSave](const FSandboxedPlatformFilePath& InPath, ESandboxFileChange InPersistType)
+	{
+		switch (InPersistType)
 		{
-			switch (InPersistType)
-			{
-			case FSandboxPlatformFile::EPersistedFileType::Deleted:
-				bManifestNeedsSave |= ManifestContent.DeletedFiles.Remove(InPath.GetNonSandboxPath());
-				break;
-			case FSandboxPlatformFile::EPersistedFileType::Moved:
-				bManifestNeedsSave |= ManifestContent.ModifiedFiles.Remove(InPath.GetNonSandboxPath());
-				bManifestNeedsSave |= ManifestContent.AddedFiles.Remove(InPath.GetNonSandboxPath());
-				break;
-				
-			default: checkNoEntry(); break;
-			}
-		});
+		case ESandboxFileChange::Removed:
+			bManifestNeedsSave |= ManifestContent.DeletedFiles.Remove(InPath.GetNonSandboxPath());
+			break;
+		case ESandboxFileChange::Added:
+			bManifestNeedsSave |= ManifestContent.AddedFiles.Remove(InPath.GetNonSandboxPath());
+			break;
+		case ESandboxFileChange::Edited:
+			bManifestNeedsSave |= ManifestContent.ModifiedFiles.Remove(InPath.GetNonSandboxPath());
+			break;
+			
+		default: checkNoEntry(); break;
+		}
+	};
+	
+	FAppendTextPersistErrorHandler ErrorsAsReasons;
+	FLogPersistErrorHandler ErrorLogger;
+	FAggregatePersistErrorHandler Aggregate({ &ErrorsAsReasons, &ErrorLogger });
+	const bool bFullSuccess = PlatformFile->PersistSandbox(
+		SourceControlSandbox.GetProxiedSourceControl(), InArgs, HandleFileOp, Aggregate
+		);
 
 	if (bManifestNeedsSave)
 	{
 		SaveManifest();
 	}
 
-	return Result;
+	return FPersistResult
+	{ 
+		MoveTemp(ErrorsAsReasons.AllErrors),
+		bFullSuccess ? EPersistStatus::Success : EPersistStatus::Failure 
+	};
 }
 
 FDiscardResult FSandboxInstance::DiscardSandbox(const FDiscardArgs& InArgs)

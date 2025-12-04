@@ -12,7 +12,7 @@ namespace UE::FileSandboxCore
 void ISandboxInstance::PersistAll()
 {
 	const TArray<FString> ChangedFiles = GatherChangedFiles();
-	PersistSandbox(FPersistArgs{ ChangedFiles});
+	PersistSandbox(FPersistArgs{ ChangedFiles });
 }
 
 void ISandboxInstance::DiscardAll()
