@@ -417,6 +417,78 @@ half4 CalculateHeightFog(float3 WorldPositionRelativeToCamera)
 	return CalculateHeightFog(WorldPositionRelativeToCamera, 0, GetPrimaryView());
 }
 
+float4 SampleVolumetricFog(float3 VolumeUV)
+{
+	return Texture3DSampleLevel(FogStruct.IntegratedLightScattering, SharedIntegratedLightScatteringSampler, VolumeUV, 0);
+}
+
+#if !defined(PERMUTATION_VOLUMETRIC_FOG_FILTERING_QUALITY)
+// Only passes defining this value can use higher quality filtering. Forward shading won't for instance.
+#define PERMUTATION_VOLUMETRIC_FOG_FILTERING_QUALITY 0
+#endif
+
+float4 SampleVolumetricFogFiltered(float3 VolumeUV)
+{
+#if PERMUTATION_VOLUMETRIC_FOG_FILTERING_QUALITY > 0
+		//Prerequisities for Tri & Bicubic
+		float3 PixelPos = VolumeUV * View.VolumetricFogGridSize + 0.5f;
+		uint3 PixelPosFloor = floor(PixelPos);
+		float3 Gradient = frac(PixelPos);
+		float3 OneMinusGradient = 1.0f - Gradient;
+			
+		float3 w0 = 1.0 / 6.0 * OneMinusGradient * OneMinusGradient * OneMinusGradient;
+		float3 w1 = 2.0 / 3.0 - 0.5 * Gradient * Gradient * (2.0 - Gradient);
+		float3 w2 = 2.0 / 3.0 - 0.5 * OneMinusGradient * OneMinusGradient * (2.0 - OneMinusGradient);
+		float3 w3 = 1.0 / 6.0 * Gradient * Gradient * Gradient;
+
+		float3 g0 = w0 + w1;
+		float3 g1 = w2 + w3;
+		float3 h0 = View.VolumetricFogInvGridSize * ((w1 / g0) - 1.5 + PixelPosFloor);
+		float3 h1 = View.VolumetricFogInvGridSize * ((w3 / g1) + 0.5 + PixelPosFloor);
+		h1.xy = min(h1.xy, View.VolumetricFogUVMax);
+		h0.z = VolumeUV.z;
+#endif
+	
+#if PERMUTATION_VOLUMETRIC_FOG_FILTERING_QUALITY == 2
+		//Tricubic
+		float4 tex000 = SampleVolumetricFog(h0);
+		float4 tex100 = SampleVolumetricFog(float3(h1.x, h0.y, h0.z));
+		tex000 = lerp(tex100, tex000, g0.x);
+
+		float4 tex010 = SampleVolumetricFog(float3(h0.x, h1.y, h0.z));
+		float4 tex110 = SampleVolumetricFog(float3(h1.x, h1.y, h0.z));
+		tex010 = lerp(tex110, tex010, g0.x);
+		tex000 = lerp(tex010, tex000, g0.y);
+
+		float4 tex001 = SampleVolumetricFog(float3(h0.x, h0.y, h1.z));
+		float4 tex101 = SampleVolumetricFog(float3(h1.x, h0.y, h1.z));
+		tex001 = lerp(tex101, tex001, g0.x);
+
+		float4 tex011 = SampleVolumetricFog(float3(h0.x, h1.y, h1.z));
+		float4 tex111 = SampleVolumetricFog(h1);
+		tex011 = lerp(tex111, tex011, g0.x);
+		tex001 = lerp(tex011, tex001, g0.y);
+
+		return lerp(tex001, tex000, g0.z);	
+#elif PERMUTATION_VOLUMETRIC_FOG_FILTERING_QUALITY == 1
+		//Bicubic
+		float4 tex000 = SampleVolumetricFog(h0);
+		float4 tex100 = SampleVolumetricFog(float3(h1.x, h0.y, h0.z));
+		tex000 = lerp(tex100, tex000, g0.x);
+
+		float4 tex010 = SampleVolumetricFog(float3(h0.x, h1.y, h0.z));
+		float4 tex110 = SampleVolumetricFog(float3(h1.x, h1.y, h0.z));
+		tex010 = lerp(tex110, tex010, g0.x);
+	
+		return lerp(tex010, tex000, g0.y);	
+#else
+		//Trilinear
+	return SampleVolumetricFog(VolumeUV);
+#endif
+
+	// Idea: stochastic sampling into noise resolved by TSR to make higher order filtering cheaper.
+}
+
 float4 CombineVolumetricFog(float4 GlobalFog, float3 VolumeUV, uint EyeIndex, float SceneDepth, ViewState InView)
 {
 	float4 VolumetricFogLookup = float4(0, 0, 0, 1);
@@ -443,7 +515,9 @@ float4 CombineVolumetricFog(float4 GlobalFog, float3 VolumeUV, uint EyeIndex, fl
 		}
 	#else
 		VolFogStartDistance = FogStruct.VolumetricFogStartDistance;
-		VolumetricFogLookup = Texture3DSampleLevel(FogStruct.IntegratedLightScattering, SharedIntegratedLightScatteringSampler, VolumeUV, 0);
+		// < #RED_VolumetricFiltering pawel.stolecki 2024-04-24
+		VolumetricFogLookup = SampleVolumetricFogFiltered(VolumeUV);
+		// > #RED_VolumetricFiltering pawel.stolecki 2024-04-24
 	#endif
 
 		// IntegratedLightScattering is pre-exposed, remove pre exposure now so that it can correctly be applied later
