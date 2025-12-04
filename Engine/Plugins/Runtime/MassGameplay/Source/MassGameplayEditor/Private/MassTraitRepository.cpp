@@ -136,6 +136,14 @@ void UMassTraitRepository::OnDebugEvent(const FName EventName, FConstStructView 
 					? TraitRepo->GetTraitsNameAddingElements(MissingElement)
 					: TConstArrayView<FName>();
 
+				if (MissingTraitMessage->RequestingTrait)
+				{
+					IntroMessage->AddText(
+						FText::FormatOrdered(LOCTEXT("ExecutionFlags", "(ExecutionFlags: {0}) "),
+						UEnum::GetDisplayValueAsText(MissingTraitMessage->RequestingTrait->ValidTargetConfig))
+					);
+				}
+				
 				if (SuggestedTraitNames.Num())
 				{
 					// The FixController will coordinate IFixer instances and the relevant FFixToken to
