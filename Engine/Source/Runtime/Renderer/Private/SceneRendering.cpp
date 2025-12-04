@@ -950,8 +950,6 @@ void FViewInfo::Init()
 	SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly = nullptr;
 	SkyAtmosphereUniformShaderParameters = nullptr;
 
-	VolumetricCloudSkyAO = nullptr;
-
 	bUseDirectionalInscattering = false;
 	DirectionalInscatteringExponent = 0;
 	DirectionalInscatteringStartDistance = 0;
@@ -1035,6 +1033,17 @@ void FViewInfo::Init()
 
 	// Filled in by FDeferredShadingSceneRenderer::UpdateLumenScene
 	ViewLumenSceneData = nullptr;
+
+	VolumetricCloudSkyAO = nullptr;
+	for (int LightIndex = 0; LightIndex < NUM_ATMOSPHERE_LIGHTS; ++LightIndex)
+	{
+		VolumetricCloudShadowRenderTarget[LightIndex] = nullptr;
+		VolumetricCloudShadowExtractedRenderTarget[LightIndex] = nullptr;
+		if (ViewState != nullptr)
+		{
+			ViewState->VolumetricCloudShadowRenderTarget[LightIndex].Reset();
+		}
+	}
 }
 
 FParallelMeshDrawCommandPass* FViewInfo::CreateMeshPass(EMeshPass::Type MeshPass)

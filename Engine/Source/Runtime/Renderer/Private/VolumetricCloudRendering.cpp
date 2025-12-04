@@ -1686,12 +1686,10 @@ void FSceneRenderer::InitVolumetricCloudsForViews(FRDGBuilder& GraphBuilder, boo
 	{
 		GraphBuilder.AddPostExecuteCallback([&Views]
 		{
+			// Make sure we always clear the texture on views to make sure no dangling texture pointers are ever used
 			CleanUpCloudDataFunction(Views);
 		});
 	};
-
-	// First make sure we always clear the texture on views to make sure no dangling texture pointers are ever used
-	CleanUpCloudDataFunction(Views);
 
 	if (!bShouldRenderVolumetricCloud)
 	{
