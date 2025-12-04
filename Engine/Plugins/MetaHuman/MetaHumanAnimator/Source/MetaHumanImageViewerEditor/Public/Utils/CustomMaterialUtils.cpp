@@ -181,28 +181,21 @@ UV.y = SampleY / Resolution.y;
 // Sample movie
 float4 MovieSample = Movie.SampleLevel(MovieSampler, UV, 0);
 
+float4x4 InverseCameraExtrinsic = { InvExtrinsicRow0[0], InvExtrinsicRow0[1], InvExtrinsicRow0[2], InvExtrinsicRow0[3],
+									InvExtrinsicRow1[0], InvExtrinsicRow1[1], InvExtrinsicRow1[2], InvExtrinsicRow1[3],
+									InvExtrinsicRow2[0], InvExtrinsicRow2[1], InvExtrinsicRow2[2], InvExtrinsicRow2[3],
+									InvExtrinsicRow3[0], InvExtrinsicRow3[1], InvExtrinsicRow3[2], InvExtrinsicRow3[3]};
+float3x3 InverseCameraIntrinsic = { InvFocal, 0, 0,  0, InvFocal, 0,  InvX, InvY, 1 };
+
+float3 Ray = mul(float3(SampleX, SampleY, 1), InverseCameraIntrinsic); // Vector in camera space of the pixel
+float3 PosPlane = DepthNear * Ray; // The 3D position where that ray hits the plane we are offsetting
+float3 PosSample; // The 3D position of the pixel
+
 if (MovieSample[DepthComponent] > DepthNear && MovieSample[DepthComponent] < DepthFar)
 {
 	Opacity_Mask = 1;
 
-	float4x4 InverseCameraExtrinsic = { InvExtrinsicRow0[0], InvExtrinsicRow0[1], InvExtrinsicRow0[2], InvExtrinsicRow0[3],
-										InvExtrinsicRow1[0], InvExtrinsicRow1[1], InvExtrinsicRow1[2], InvExtrinsicRow1[3],
-										InvExtrinsicRow2[0], InvExtrinsicRow2[1], InvExtrinsicRow2[2], InvExtrinsicRow2[3],
-										InvExtrinsicRow3[0], InvExtrinsicRow3[1], InvExtrinsicRow3[2], InvExtrinsicRow3[3]};
-	float3x3 InverseCameraIntrinsic = { InvFocal, 0, 0,  0, InvFocal, 0,  InvX, InvY, 1 };
-
-	float3 Ray = mul(float3(SampleX, SampleY, 1), InverseCameraIntrinsic); // Vector in camera space of the pixel
-	float3 PosPlane = DepthNear * Ray; // The 3D position where that ray hits the plane we are offsetting
-	float3 PosSample = MovieSample[DepthComponent] * Ray; // The 3D position of the pixel
-	float3 Offset = PosSample - PosPlane; // The 3D offset vector
-
-	// Apply the inverse of the camera extrinsic matrix to the offset to account for the depth camera transform
-	Offset = mul(Offset, InverseCameraExtrinsic);
-
-	World_Position_Offset.x = Offset.z; // Account for coordinate system differences
-	World_Position_Offset.y = Offset.x;
-	World_Position_Offset.z = -Offset.y;
-	World_Position_Offset.w = 1.0;
+	PosSample = MovieSample[DepthComponent] * Ray; // The 3D position of the pixel
 
 	// Calculate the surface normal using the 3D positions of the neighboring pixels to the sample position
 
@@ -277,10 +270,20 @@ else
 {
 	Opacity_Mask = 0;
 
-	World_Position_Offset = float4(DepthFar, 0, 0, 1);
+	PosSample = DepthFar * Ray; // The 3D position of the pixel
 
 	Normal = float3(0, 0, 1);
 }
+
+float3 Offset = PosSample - PosPlane; // The 3D offset vector
+
+// Apply the inverse of the camera extrinsic matrix to the offset to account for the depth camera transform
+Offset = mul(Offset, InverseCameraExtrinsic);
+
+World_Position_Offset.x = Offset.z; // Account for coordinate system differences
+World_Position_Offset.y = Offset.x;
+World_Position_Offset.z = -Offset.y;
+World_Position_Offset.w = 1.0;
 
 return float4(0.1, 0.1, 0.1, 1);
 
