@@ -73,6 +73,7 @@ void SAttributesList::Construct(const FArguments& InArgs)
 				SAssignNew(ListView, SListView<FListItemPtr>)
 					.ListItemsSource(&ListItems)
 					.OnGenerateRow(this, &SAttributesList::ListView_OnGenerateRow)
+					.OnContextMenuOpening(this, &SAttributesList::ListView_OnContextMenuOpening)
 					.HeaderRow(
 						SNew(SHeaderRow)
 						+ SHeaderRow::Column(FColumns::SetId)
@@ -263,6 +264,81 @@ TSharedRef<ITableRow> SAttributesList::ListView_OnGenerateRow(FListItemPtr Item,
 
 				return FReply::Unhandled();
 			});
+}
+
+TSharedPtr<SWidget> SAttributesList::ListView_OnContextMenuOpening()
+{
+	TArray<FListItemPtr> Selection = ListView->GetSelectedItems();
+	if (Selection.IsEmpty())
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	FMenuBuilder MenuBuilder(true, nullptr);
+	FListItemPtr Selected = Selection[0]; // Single selection only
+
+	if (Selected->SetName.IsNone())
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RemoveUnboundAttribute_Label", "Remove Attribute"),
+			LOCTEXT("RemoveUnboundAttribute_Tooltip", "Removes the selected attribute"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+			FUIAction(
+				FExecuteAction::CreateLambda([this, Selected]()
+					{
+						const FScopedTransaction Transaction(LOCTEXT("RemoveUnboundAttribute_Label", "Remove Attribute"));
+						SetBinding->Modify();
+
+						ensure(SetBinding->RemoveAttributeFromSet(Selected->Attribute));
+
+						RepopulateListData();
+					}
+				)
+			));
+	}
+	else
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("UnbindBoundAttribute_Label", "Unbind Attribute"),
+			LOCTEXT("UnbindBoundAttribute_Tooltip", "Unbinds the selected attribute"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlink"),
+			FUIAction(
+				FExecuteAction::CreateLambda([this, Selected]()
+					{
+						const FScopedTransaction Transaction(LOCTEXT("UnbindBoundAttribute_Label", "Unbind Attribute"));
+						SetBinding->Modify();
+
+						ensure(SetBinding->RemoveAttributeFromSet(Selected->Attribute));
+
+						RepopulateListData();
+					}
+				)
+			));
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("UnbindAndRemoveBoundAttribute_Label", "Unbind and Remove Attribute"),
+			LOCTEXT("UnbindAndRemoveBoundAttribute_Tooltip", "Unbinds and removes the selected attribute"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+			FUIAction(
+				FExecuteAction::CreateLambda([this, Selected]()
+					{
+						const FScopedTransaction Transaction(LOCTEXT("UnbindAndRemoveBoundAttribute_Label", "Unbind and Remove Attribute"));
+						SetBinding->Modify();
+
+						// First the attribute is removed from the set it is bound to and placed in the 'None' set.
+						// Attributes in the 'None' set are all the unbound attributes that the user has added to the list of attributes.
+						ensure(SetBinding->RemoveAttributeFromSet(Selected->Attribute));
+
+						// Then removing attributes from the 'None' set actually removes them.
+						ensure(SetBinding->RemoveAttributeFromSet(Selected->Attribute));
+
+						RepopulateListData();
+					}
+				)
+			));
+	}
+
+	return MenuBuilder.MakeWidget();
 }
 
 void SAttributesList::RegisterMenus()

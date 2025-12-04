@@ -604,7 +604,7 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 		Menu.AddMenuEntry(
 			LOCTEXT("UnbindAttribute_Label", "Unbind Attribute"),
 			LOCTEXT("UnbindAttribute_Description", "Unbind the selected attribute."),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlink"),
 			UnbindAttribute);
 
 		return true;

@@ -53,6 +53,8 @@ namespace UE::UAF::Sets
 
 	private:
 		TSharedRef<ITableRow> ListView_OnGenerateRow(FListItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
+
+		TSharedPtr<SWidget> ListView_OnContextMenuOpening();
 		
 		TSharedRef<SWidget> CreateAddAttributeWidget();
 

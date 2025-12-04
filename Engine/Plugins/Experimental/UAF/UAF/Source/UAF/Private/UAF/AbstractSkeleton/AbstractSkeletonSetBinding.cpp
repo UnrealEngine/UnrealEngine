@@ -174,7 +174,17 @@ bool UAbstractSkeletonSetBinding::RemoveAttributeFromSet(const FAnimationAttribu
 
 	if (BindingIndex != INDEX_NONE)
 	{
-		AttributeBindings.RemoveAtSwap(BindingIndex);
+		FAbstractSkeleton_AttributeBinding& Binding = AttributeBindings[BindingIndex];
+
+		if (Binding.SetName.IsNone())
+		{
+			AttributeBindings.RemoveAtSwap(BindingIndex);
+		}
+		else
+		{
+			Binding.SetName = NAME_None;
+		}
+
 		RebuildBindingData();
 		return true;
 	}
