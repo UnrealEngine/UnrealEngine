@@ -112,6 +112,9 @@ public:
 	// returns the path this value represents
 	UE_API const FString& GetPath() const;
 
+	// returns the path this value was serialized with
+	UE_API const FString& GetSerializedPath() const;
+	
 	// returns the raw data of this value
 	UE_API void* GetData();
 	
@@ -171,6 +174,7 @@ public:
 	
 	// returns the leaf property represented by this value (potentially leaf == root property)
 	UE_API const FProperty* GetLeafProperty() const;
+	UE_API FProperty* GetLeafProperty();
 
 	// number of properties in the override
 	int32 GetNumProperties() const;
@@ -198,7 +202,10 @@ public:
 
 private:
 
+	static UE_API FProperty* FindProperty(const UStruct* InStruct, const FString& InNameOrDisplayName, bool& bWasRedirected);
+
 	UE_API bool SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct);
+	UE_API FString GetPathFromProperties() const;
 	UE_API void* AllocateDataIfRequired();
 	UE_API void FreeDataIfRequired();
 	UE_API void* AllocateDataIfRequired(TArray<uint8, TAlignedHeapAllocator<16>>& InOutDataArray, uint32& InOutPropertyHash) const;
@@ -207,8 +214,8 @@ private:
 	UE_API void UpdateHash();
 	UE_API bool IsDataValid() const;
 	UE_API bool IsDataValid(const TArray<uint8, TAlignedHeapAllocator<16>>& InDataArray, const uint32& InOutPropertyHash) const;
-	UE_API uint32 GetPropertyHash() const;
-	UE_API static uint32 GetPropertyHash(const FProperty* InProperty);
+	UE_API uint32 GetPropertyHash(bool bStoresOnlyPathAndLeafProperty) const;
+	UE_API uint32 GetPropertyHash(const FProperty* InProperty, bool bStoresOnlyPathAndLeafProperty) const;
 
 	template<typename T>
 	bool InitFromLegacyString(const FString& InLegacyString, const T& InDefault)
@@ -226,6 +233,7 @@ private:
 	}
 
 	TOptional<FString> Path;
+	TOptional<FString> SerializedPath;
 	TOptional<FString> CachedStringValue;
 	TOptional<FName> SubjectKey;
 	uint32 Hash;
@@ -236,6 +244,8 @@ private:
 		int32 ArrayIndex = INDEX_NONE;
 	};
 
+	UE_API static FString GetPathFromProperties(const TArray<FPropertyInfo>& InProperties);
+	
 	TArray<FPropertyInfo> Properties;
 	TArray<uint8, TAlignedHeapAllocator<16>> DataArray;
 	uint32 DataPropertyHash;
@@ -250,7 +260,7 @@ struct TStructOpsTypeTraits<FControlRigOverrideValue> : public TStructOpsTypeTra
 	{
 		WithSerializer = true,
 	};
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
 };
 
 /**
@@ -394,7 +404,7 @@ struct TStructOpsTypeTraits<FControlRigOverrideContainer> : public TStructOpsTyp
 		WithIdentical = true,
 		WithAddStructReferencedObjects = true,
 	};
-	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::None;
+	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
 };
 
 class UControlRigOverrideAsset;

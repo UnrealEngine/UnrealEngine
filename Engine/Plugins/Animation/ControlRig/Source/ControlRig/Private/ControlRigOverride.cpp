@@ -9,6 +9,7 @@
 #include "PropertyPath.h"
 #include "AssetToolsModule.h"
 #include "Misc/TransactionObjectEvent.h"
+#include "UObject/CoreRedirects.h"
 #endif
 #include "UObject/UObjectIterator.h"
 
@@ -107,81 +108,95 @@ FControlRigOverrideValue& FControlRigOverrideValue::operator=(const FControlRigO
 
 bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 {
+	UStruct* OwnerStruct = nullptr;
+	bool bStoresOnlyPathAndLeafProperty = true;
+	
 	if(Ar.IsLoading())
 	{
 		Reset();
+		bStoresOnlyPathAndLeafProperty = Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::OverridesStorePathAndLeafPropertyOnly;
+	}
+	else
+	{
+		if (const FProperty* RootProperty = GetRootProperty())
+		{
+			OwnerStruct = RootProperty->GetOwnerStruct();
+		}
 	}
 
 	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
 
 	Ar << SubjectKey;
-	
-	int32 NumProperties = 0;
+
+	bool bEncounteredError = false;
+
+	auto ReportError = [&OwnerStruct, &bEncounteredError](const FString& InPath, const FString& InMessage)
+	{
+		check(OwnerStruct);
+		UE_LOG(LogControlRig, Error, TEXT("[%s] Error when loading override for path '%s': '%s'"), *OwnerStruct->GetPathName(), *InPath, *InMessage);
+		bEncounteredError = true;
+	};
 
 	if(Ar.IsLoading())
 	{
-		int32 NumPropertiesToLoad = 0;
-		Ar << NumPropertiesToLoad;
-		Properties.Reserve(NumPropertiesToLoad);
+		TOptional<FString> TempPath;
 
-		for (int32 Index = 0; Index < NumPropertiesToLoad; Index++)
+		if (bStoresOnlyPathAndLeafProperty)
 		{
-			FPropertyInfo Info;
-			Ar << Info.Property;
-			Ar << Info.ArrayIndex;
-			if (Info.Property.IsValid())
+			FSoftObjectPath OwnerStructPath;
+			Ar << OwnerStructPath;
+			OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
+			Ar << TempPath;
+		}
+		else
+		{
+			int32 NumPropertiesToLoad = 0;
+			Ar << NumPropertiesToLoad;
+
+			int32 NumValidProperties = 0;
+			
+			TArray<FPropertyInfo> TempProperties;
+			TempProperties.Reserve(NumPropertiesToLoad);
+
+			for (int32 Index = 0; Index < NumPropertiesToLoad; Index++)
 			{
-				Properties.Add(Info);
-				NumProperties++;
+				FPropertyInfo Info;
+				Ar << Info.Property;
+				Ar << Info.ArrayIndex;
+				if (Info.Property.IsValid())
+				{
+					if (Index == 0)
+					{
+						OwnerStruct = Info.Property.Get()->GetOwnerStruct();
+					}
+					TempProperties.Add(Info);
+					NumValidProperties++;
+				}
 			}
+
+			TempPath = GetPathFromProperties(TempProperties);
+
+			if (NumValidProperties != NumPropertiesToLoad)
+			{
+				Reset();
+				ReportError(TempPath.Get(TEXT("Unknown path")), TEXT("Unexpected number of properties on path."));
+			}
+
 		}
 
-		// rebuild path from properties
-		FStringBuilderBase PathBuilder;
-		bool bFirstProperty = true;
+		SerializedPath = TempPath;
 
-		for(int32 Index = 0; Index < NumProperties; Index++)
+		if(!OwnerStruct || !SetPropertiesFromPath(TempPath.Get(FString()), OwnerStruct))
 		{
-			if(const FProperty* Property = Properties[Index].Property.Get())
-			{
-				if(!bFirstProperty)
-				{
-					PathBuilder.Append(FControlRigOverrideValue::PathSeparator);
-				}
-				else
-				{
-					bFirstProperty = false;
-				}
-				PathBuilder.Append(Property->GetName());
-				Path = Property->GetName();
-				if(Properties[Index].ArrayIndex != INDEX_NONE)
-				{
-					Path->Appendf(TEXT("[%d]"),  Properties[Index].ArrayIndex);
-				}
-			}
-			else
-			{
-				PathBuilder.Reset();
-				break;
-			}
-		}
-
-		if(PathBuilder.Len() > 0)
-		{
-			Path = PathBuilder.ToString();
+			Reset();
+			ReportError(TempPath.Get(TEXT("Unknown path")), TEXT("Path is not valid."));
 		}
 	}
 	else
 	{
-		NumProperties = Properties.Num();
-		Ar << NumProperties;
-
-		for(int32 Index = 0; Index < NumProperties; Index++)
-		{
-			ensure(Properties[Index].Property.IsValid());
-			Ar << Properties[Index].Property;
-			Ar << Properties[Index].ArrayIndex;
-		}
+		FSoftObjectPath OwnerStructPath = OwnerStruct;
+		Ar << OwnerStructPath;
+		Ar << Path;
 	}
 
 	const int64 ArchivePositionBeforeData = Ar.Tell();
@@ -205,37 +220,49 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		ensure(OffsetForData > 0);
 		bool bSkipData = true;
 		
-		if(const FProperty* LeafProperty = GetLeafProperty())
+		if (!bEncounteredError)
 		{
-			int32 PropertySize = 0;
-			uint32 PropertyHash = 0;
-
-			if(Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::OverridesStoreTOCDataForProperties)
+			if (const FProperty* LeafProperty = GetLeafProperty())
 			{
-				Ar << PropertySize;
-				Ar << PropertyHash;
-			}
-			else
-			{
-				PropertySize = LeafProperty->GetSize();
-				PropertyHash = GetPropertyHash();
-			}
+				int32 PropertySize = 0;
+				uint32 PropertyHash = 0;
 
-			if (LeafProperty->GetSize() == PropertySize && GetPropertyHash() == PropertyHash)
-			{
-				void* DataPtr = AllocateDataIfRequired();
-				LeafProperty->SerializeItem(FStructuredArchiveFromArchive(Ar).GetSlot(), DataPtr);
+				if(Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::OverridesStoreTOCDataForProperties)
+				{
+					Ar << PropertySize;
+					Ar << PropertyHash;
+				}
+				else
+				{
+					PropertySize = LeafProperty->GetSize();
+					PropertyHash = GetPropertyHash(bStoresOnlyPathAndLeafProperty);
+				}
 
-				FString ValueAsString;
-				LeafProperty->ExportTextItem_Direct(ValueAsString, DataPtr, DataPtr, nullptr, PPF_None, nullptr);
-				CachedStringValue = ValueAsString;
+				const bool bIsUsingPotentiallyInvalidHash = !bStoresOnlyPathAndLeafProperty;
+				if (bIsUsingPotentiallyInvalidHash)
+				{
+					// update this to the new way of representing hashes / value addressing 
+					bStoresOnlyPathAndLeafProperty = true;
+					DataPropertyHash = PropertyHash = GetPropertyHash(true); 
+				}
 
-				bSkipData = false;
-			}
-			else
-			{
-				DataPropertyHash = 0;
-				DataArray.Reset();
+				if (LeafProperty->GetSize() == PropertySize && GetPropertyHash(true) == PropertyHash)
+				{
+					void* DataPtr = AllocateDataIfRequired();
+					LeafProperty->SerializeItem(FStructuredArchiveFromArchive(Ar).GetSlot(), DataPtr);
+
+					FString ValueAsString;
+					LeafProperty->ExportTextItem_Direct(ValueAsString, DataPtr, DataPtr, nullptr, PPF_None, nullptr);
+					CachedStringValue = ValueAsString;
+
+					bSkipData = false;
+				}
+				else
+				{
+					DataPropertyHash = 0;
+					DataArray.Reset();
+					ReportError(Path.Get(TEXT("Unknown path")), TEXT("The property type doesn't match."));
+				}
 			}
 		}
 
@@ -259,14 +286,13 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 			
 			void *DataPtr = AllocateDataIfRequired();
 			LeafProperty->SerializeItem(FStructuredArchiveFromArchive(Ar).GetSlot(), DataPtr, nullptr);
-
-			const int64 ArchivePositionAfterData = Ar.Tell();
-			int64 DataToSkip = ArchivePositionAfterData - ArchivePositionBeforeData;
-			
-			Ar.Seek(ArchivePositionBeforeData);
-			Ar << DataToSkip;
-			Ar.Seek(ArchivePositionAfterData);
 		}
+		
+		const int64 ArchivePositionAfterData = Ar.Tell();
+		int64 DataToSkip = ArchivePositionAfterData - ArchivePositionBeforeData;
+		Ar.Seek(ArchivePositionBeforeData);
+		Ar << DataToSkip;
+		Ar.Seek(ArchivePositionAfterData);
 	}
 
 	return true;
@@ -304,7 +330,7 @@ bool FControlRigOverrideValue::IsDataValid(const TArray<uint8, TAlignedHeapAlloc
 	{
 		if (InDataArray.Num() == LeafProperty->GetSize())
 		{
-			if (GetPropertyHash() == InOutPropertyHash)
+			if (GetPropertyHash(true) == InOutPropertyHash)
 			{
 				return true;
 			}
@@ -313,13 +339,27 @@ bool FControlRigOverrideValue::IsDataValid(const TArray<uint8, TAlignedHeapAlloc
 	return false;
 }
 
-uint32 FControlRigOverrideValue::GetPropertyHash() const
+uint32 FControlRigOverrideValue::GetPropertyHash(bool bStoresOnlyPathAndLeafProperty) const
 {
+	const bool bIsOldAssetWithBroadHash = !bStoresOnlyPathAndLeafProperty;
+	
 	uint32 PropertyHash = 0;
-	for (const FPropertyInfo& PropertyInfo : Properties)
+	if (bIsOldAssetWithBroadHash)
 	{
-		PropertyHash = HashCombine(PropertyHash, GetTypeHash(PropertyInfo.ArrayIndex));
-		PropertyHash = HashCombine(PropertyHash, GetPropertyHash(PropertyInfo.Property.Get()));
+		for (int32 Index = 0; Index < Properties.Num(); Index++)
+		{
+			const FPropertyInfo& PropertyInfo = Properties[Index];
+			PropertyHash = HashCombine(PropertyHash, GetTypeHash(PropertyInfo.ArrayIndex));
+			PropertyHash = HashCombine(PropertyHash, GetPropertyHash(PropertyInfo.Property.Get(), bStoresOnlyPathAndLeafProperty));
+		}
+	}
+	else
+	{
+		PropertyHash = GetTypeHash(GetSerializedPath());
+		if (const FProperty* LeafProperty = GetLeafProperty())
+		{
+			PropertyHash = HashCombine(PropertyHash, GetPropertyHash(LeafProperty, bStoresOnlyPathAndLeafProperty));
+		}
 	}
 	return PropertyHash;
 }
@@ -332,7 +372,7 @@ if (InProperty->IsA<PropertyType>()) \
 	return PropertyHash; \
 }
 
-uint32 FControlRigOverrideValue::GetPropertyHash(const FProperty* InProperty)
+uint32 FControlRigOverrideValue::GetPropertyHash(const FProperty* InProperty, bool bStoresOnlyPathAndLeafProperty) const
 {
 	if (InProperty == nullptr)
 	{
@@ -376,7 +416,7 @@ uint32 FControlRigOverrideValue::GetPropertyHash(const FProperty* InProperty)
 	{
 		static const FString PropertyString = TEXT("ArrayProperty");
 		static const uint32 PropertyHash = GetTypeHash(PropertyString);
-		return HashCombine(PropertyHash, GetPropertyHash(ArrayProperty->Inner));
+		return HashCombine(PropertyHash, GetPropertyHash(ArrayProperty->Inner, bStoresOnlyPathAndLeafProperty));
 	}
 	if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(InProperty))
 	{
@@ -395,11 +435,15 @@ uint32 FControlRigOverrideValue::GetPropertyHash(const FProperty* InProperty)
 		if (const UStruct* Struct = StructProperty->Struct)
 		{
 			uint32 CombinedHash = HashCombine(PropertyHash, GetTypeHash(Struct->GetName()));
-			for (TFieldIterator<FProperty> PropertyIt(Struct); PropertyIt; ++PropertyIt)
+			const bool bIncludeStructMembers = !bStoresOnlyPathAndLeafProperty;
+			if (bIncludeStructMembers)
 			{
-				if(FProperty* PropertyOnStruct = *PropertyIt)
+				for (TFieldIterator<FProperty> PropertyIt(Struct); PropertyIt; ++PropertyIt)
 				{
-					CombinedHash = HashCombine(CombinedHash, GetPropertyHash(PropertyOnStruct));
+					if(FProperty* PropertyOnStruct = *PropertyIt)
+					{
+						CombinedHash = HashCombine(CombinedHash, GetPropertyHash(PropertyOnStruct, bStoresOnlyPathAndLeafProperty));
+					}
 				}
 			}
 			return CombinedHash;
@@ -428,6 +472,15 @@ const FString& FControlRigOverrideValue::GetPath() const
 {
 	static const FString EmptyPath;
 	return Path.Get(EmptyPath);
+}
+
+const FString& FControlRigOverrideValue::GetSerializedPath() const
+{
+	if (SerializedPath.IsSet())
+	{
+		return SerializedPath.GetValue();
+	}
+	return GetPath(); 
 }
 
 uint8* FControlRigOverrideValue::SubjectPtrToValuePtr(const void* InSubjectPtr, bool bResizeArrays) const
@@ -503,6 +556,12 @@ const FProperty* FControlRigOverrideValue::GetRootProperty() const
 
 FProperty* FControlRigOverrideValue::FindProperty(const UStruct* InStruct, const FString& InNameOrDisplayName)
 {
+	bool bWasRedirected = false;
+	return FindProperty(InStruct, InNameOrDisplayName, bWasRedirected);
+}
+
+FProperty* FControlRigOverrideValue::FindProperty(const UStruct* InStruct, const FString& InNameOrDisplayName, bool& bWasRedirected)
+{
 	if(InStruct == nullptr)
 	{
 		return  nullptr;
@@ -512,8 +571,17 @@ FProperty* FControlRigOverrideValue::FindProperty(const UStruct* InStruct, const
 	{
 		return nullptr;
 	}
+
+	FName PropertyName = *InNameOrDisplayName;
+	const FCoreRedirectObjectName OldObjectName(PropertyName, InStruct->GetFName(), *InStruct->GetOutermost()->GetPathName());
+	const FCoreRedirectObjectName NewObjectName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Property, OldObjectName);
+	if (NewObjectName.IsValid() && OldObjectName != NewObjectName)
+	{
+		PropertyName = NewObjectName.ObjectName;
+		bWasRedirected = true;
+	}
 	
-	if(FProperty* Property = InStruct->FindPropertyByName(*InNameOrDisplayName))
+	if(FProperty* Property = InStruct->FindPropertyByName(PropertyName))
 	{
 		return Property;
 	}
@@ -600,24 +668,30 @@ void FControlRigOverrideValue::AddStructReferencedObjects(FReferenceCollector& C
 
 const FProperty* FControlRigOverrideValue::GetLeafProperty() const
 {
+	FProperty* LeafProperty = const_cast<FControlRigOverrideValue*>(this)->GetLeafProperty();
+	return const_cast<FProperty*>(LeafProperty);
+}
+
+FProperty* FControlRigOverrideValue::GetLeafProperty()
+{
 	if(Properties.IsEmpty())
 	{
 		return nullptr;
 	}
 	
-	if(const FProperty* LeafProperty = Properties.Last().Property.Get())
+	if(FProperty* LeafProperty = Properties.Last().Property.Get())
 	{
 		const int32& ArrayIndex = Properties.Last().ArrayIndex;
 		if(ArrayIndex != INDEX_NONE)
 		{
-			if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(LeafProperty))
+			if(FArrayProperty* ArrayProperty = CastField<FArrayProperty>(LeafProperty))
 			{
 				LeafProperty = ArrayProperty->Inner;
 			}
 		}
 		else
 		{
-			if(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(LeafProperty->GetOwnerProperty()))
+			if(FArrayProperty* ArrayProperty = CastField<FArrayProperty>(LeafProperty->GetOwnerProperty()))
 			{
 				LeafProperty = ArrayProperty;
 			}
@@ -683,20 +757,28 @@ const void* FControlRigOverrideValue::GetData() const
 
 bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, const UStruct* InOwnerStruct)
 {
+	if (InPath.IsEmpty() || InOwnerStruct == nullptr)
+	{
+		Path.Reset();
+		SerializedPath.Reset();
+		return false;
+	}
+	
 	Path = InPath;
 
 	FString PropertyNameString;
 	FString ArrayIndexString;
 	bool bIsParsingPropertyName = true;
 	const UStruct* OwnerStruct = InOwnerStruct;
+	bool bWasDirected = false;
 
-	auto ProcessPropertyName = [this, &PropertyNameString, &OwnerStruct]() -> bool
+	auto ProcessPropertyName = [this, &PropertyNameString, &OwnerStruct, &bWasDirected]() -> bool
 	{
 		FString StringToProcess;
 		Swap(StringToProcess, PropertyNameString);
 		if(!StringToProcess.IsEmpty())
 		{
-			if(FProperty* Property = FindProperty(OwnerStruct, StringToProcess))
+			if(FProperty* Property = FindProperty(OwnerStruct, StringToProcess, bWasDirected))
 			{
 				FProperty* PropertyForPath = Property;
 				
@@ -804,7 +886,58 @@ bool FControlRigOverrideValue::SetPropertiesFromPath(const FString& InPath, cons
 		Reset();
 		return false;
 	}
+
+	if (bWasDirected)
+	{
+		Path = GetPathFromProperties();
+	}
+	
 	return true;
+}
+
+FString FControlRigOverrideValue::GetPathFromProperties() const
+{
+	return GetPathFromProperties(Properties);
+}
+
+FString FControlRigOverrideValue::GetPathFromProperties(const TArray<FPropertyInfo>& InProperties)
+{
+	// rebuild path from properties
+	FStringBuilderBase PathBuilder;
+	bool bFirstProperty = true;
+
+	const int32 NumProperties = InProperties.Num();
+	for(int32 Index = 0; Index < NumProperties; Index++)
+	{
+		if(const FProperty* Property = InProperties[Index].Property.Get())
+		{
+			if(!bFirstProperty)
+			{
+				PathBuilder.Append(FControlRigOverrideValue::PathSeparator);
+			}
+			else
+			{
+				bFirstProperty = false;
+			}
+			PathBuilder.Append(Property->GetName());
+			if(InProperties[Index].ArrayIndex != INDEX_NONE)
+			{
+				PathBuilder.Appendf(TEXT("[%d]"),  InProperties[Index].ArrayIndex);
+			}
+		}
+		else
+		{
+			PathBuilder.Reset();
+			break;
+		}
+	}
+
+	if(PathBuilder.Len() > 0)
+	{
+		return PathBuilder.ToString();
+	}
+
+	return FString();
 }
 
 void* FControlRigOverrideValue::AllocateDataIfRequired()
@@ -825,7 +958,7 @@ void* FControlRigOverrideValue::AllocateDataIfRequired(TArray<uint8, TAlignedHea
 		{
 			InOutDataArray.Reset();
 			InOutDataArray.AddZeroed(LeafProperty->GetSize());
-			InOutPropertyHash = GetPropertyHash();
+			InOutPropertyHash = GetPropertyHash(true);
 			LeafProperty->InitializeValue(InOutDataArray.GetData());
 		}
 	}
@@ -1504,6 +1637,8 @@ void FControlRigOverrideContainer::SetFromUObject(const UObject* InSubjectPtr)
 
 bool FControlRigOverrideContainer::Serialize(FArchive& Ar)
 {
+	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
+
 	if (!Ar.IsLoading())
 	{
 		Values.RemoveAll([](const FControlRigOverrideValue& Value) -> bool {
@@ -1512,10 +1647,35 @@ bool FControlRigOverrideContainer::Serialize(FArchive& Ar)
 	}
 		
 	Ar << bUsesKeyForSubject;
-	Ar << Values;
+
+	const bool bStoresOnlyPathAndLeafProperty = Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::OverridesStorePathAndLeafPropertyOnly;
+	if (!bStoresOnlyPathAndLeafProperty)
+	{
+		Ar << Values;
+	}
+	else
+	{
+		int32 NumValues = Values.Num();
+		Ar << NumValues;
+		
+		if (Ar.IsLoading())
+		{
+			Values.Reset();
+			Values.AddDefaulted(NumValues);
+		}
+		
+		for (int32 Index = 0; Index < NumValues; ++Index)
+		{
+			Values[Index].Serialize(Ar);
+		}
+	}
 	
 	if(Ar.IsLoading())
 	{
+		Values.RemoveAll([](const FControlRigOverrideValue& Value) -> bool {
+			return !Value.IsValid();
+		});
+
 		RebuildLookup();
 		InvalidateCache();
 	}

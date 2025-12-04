@@ -136,6 +136,9 @@ struct FControlRigObjectVersion
 		// Overrides the skip offset as int64 - previous versions stored it as int32
 		OverridesStoreDatSkipOffsetAsInt64,
 
+		// Overrides now only store the path to the leaf as well as the details about the leaf property
+		OverridesStorePathAndLeafPropertyOnly,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
