@@ -14,13 +14,9 @@ Texture2DStreamIn.cpp: Stream in helper for 2D textures using texture streaming 
 #include "Streaming/Texture2DUpdate.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "EngineLogs.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(TextureStreaming);
-
-#if PLATFORM_ANDROID
-#include "EngineLogs.h"
-#include "RenderUtils.h"
-#endif
 
 #if !UE_BUILD_SHIPPING
 float GTextureStreamInAbandonCallbackIOLatency = 0.0f;
@@ -42,21 +38,17 @@ FTexture2DStreamIn_IO::~FTexture2DStreamIn_IO()
 {
 }
 
-static void ValidateMipBulkDataSize(const UTexture2D& Texture, int32 MipSizeX, int32 MipSizeY, int32 MipIndex, int64& BulkDataSize)
+static void ValidateMipBulkDataSize(const UTexture2D& Texture, int32 MipSizeX, int32 MipSizeY, int32 MipIndex, int64 ActualMipSize, int64& BulkDataSize)
 {
-	// why is this not done on all platforms?
-#if PLATFORM_ANDROID
-	const int64 ExpectedMipSize = CalcTextureMipMapSize((uint32)MipSizeX, (uint32)MipSizeY, Texture.GetPixelFormat(), 0);
-	if (BulkDataSize != ExpectedMipSize)
+	if (BulkDataSize != ActualMipSize)
 	{
 #if !UE_BUILD_SHIPPING
 		UE_LOG(LogTexture, Warning, TEXT("Mip (%d) %dx%d has an unexpected size %lld, expected size %lld. %s, Pixel format %s"), 
-			MipIndex, MipSizeX, MipSizeY, BulkDataSize, ExpectedMipSize, *Texture.GetFullName(), GPixelFormats[Texture.GetPixelFormat()].Name);
+			MipIndex, MipSizeX, MipSizeY, BulkDataSize, ActualMipSize, *Texture.GetFullName(), GPixelFormats[Texture.GetPixelFormat()].Name);
 #endif
 		// Make sure we don't overrun buffer allocated for this mip
-		BulkDataSize = FMath::Min(BulkDataSize, ExpectedMipSize);
+		BulkDataSize = FMath::Min(BulkDataSize, ActualMipSize);
 	}
-#endif // PLATFORM_ANDROID
 }
 
 void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
@@ -73,9 +65,7 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 		if (BulkDataSize > 0)
 		{
 			// Validate buffer size for the mip, so we don't overrun it on streaming
-			// note: MipData[] should have size
-			// ValidateMipBulkDataSize only does anything on Android
-			ValidateMipBulkDataSize(*Context.Texture, MipMap.SizeX, MipMap.SizeY, MipIndex, BulkDataSize);
+			ValidateMipBulkDataSize(*Context.Texture, MipMap.SizeX, MipMap.SizeY, MipIndex, MipData[MipIndex].Size, BulkDataSize);
 			
 			// reads directly into MipData[] , doesn't respect Pitch
 			// we do get a completion callback at AsyncFileCallBack

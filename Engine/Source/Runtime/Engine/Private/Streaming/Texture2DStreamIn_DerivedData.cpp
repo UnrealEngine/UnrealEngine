@@ -33,9 +33,11 @@ void FTexture2DStreamIn_DerivedData::DoBeginIoRequests(const FContext& Context)
 		if (MipMap.DerivedData.HasData())
 		{
 			uint32 ExpectedPitch = 0;
-			const uint32 MipSize = FTexture2DResource::CalculateTightPackedMipSize(MipMap.SizeX, MipMap.SizeY, Context.Resource->GetPixelFormat(), ExpectedPitch);
+			int64 MipSize = FTexture2DResource::CalculateTightPackedMipSize(MipMap.SizeX, MipMap.SizeY, Context.Resource->GetPixelFormat(), ExpectedPitch);
 
-			// @@!! MipData[] should have size
+			// Validate buffer size for the mip, so we don't overrun it on streaming
+			ValidateMipBulkDataSize(*Context.Texture, MipMap.SizeX, MipMap.SizeY, MipIndex, MipData[MipIndex].Size, MipSize);
+
 			FDerivedDataIoOptions Options(MakeMemoryView(MipData[MipIndex].Data, MipSize));
 			Batch.Read(MipMap.DerivedData, Options);
 

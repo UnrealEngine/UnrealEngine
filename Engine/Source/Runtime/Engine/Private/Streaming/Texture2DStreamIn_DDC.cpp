@@ -223,7 +223,7 @@ void FTexture2DStreamIn_DDC::DoLoadNewMipsFromDDC(const FContext& Context)
 			{
 				// Pitch ignored
 				// to copy and respect Pitch, use CopyTextureData2D
-				// MipData[] should have size but doesn't
+				check(MipData[MipIndex].Size >= Status.Buffer.GetSize());
 				FMemory::Memcpy(MipData[MipIndex].Data, Status.Buffer.GetData(), Status.Buffer.GetSize());
 			}
 			else

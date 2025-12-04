@@ -23,8 +23,8 @@ protected:
 	struct FStreamMipData
 	{
 		void * Data = nullptr;
+		uint64 Size = 0;
 		uint32 Pitch = 0;
-		// note: Size would be nice but LockTexture doesn't return size
 	};
 	TArray<FStreamMipData, TInlineAllocator<MAX_TEXTURE_MIP_COUNT> > MipData;
 	void * InitialMipDataForAsyncCreate[MAX_TEXTURE_MIP_COUNT];
@@ -48,4 +48,7 @@ protected:
 
 	// Async create the texture to the requested size.
 	void DoAsyncCreateWithNewMips(const FContext& Context);
+
+	// Make sure the destination mip budffer is large enough to store the bulk data, warn and adjust if not
+	void ValidateMipBulkDataSize(const UTexture2D& Texture, int32 MipSizeX, int32 MipSizeY, int32 MipIndex, int64 ActualMipSize, int64& BulkDataSize);
 };
