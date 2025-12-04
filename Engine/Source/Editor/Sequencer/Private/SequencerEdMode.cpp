@@ -241,7 +241,7 @@ bool FSequencerEdMode::IsCompatibleWith(FEditorModeID OtherModeID) const
 
 bool FSequencerEdMode::InputKey( FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event )
 {
-	if (Event != IE_Released)
+	if (Event != IE_Released && !ViewportClient->IsFlightCameraActive())
 	{
 		if (const TSharedPtr<ISequencer> ActiveSequencer = GetFirstActiveSequencer())
 		{
