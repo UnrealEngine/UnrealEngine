@@ -29,6 +29,7 @@
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/Text/SRichTextBlock.h"
 #include "StaticMeshResources.h"
+#include "SStaticMeshLODVisualizerWidget.h"
 
 #define HITPROXY_SOCKET	1
 
@@ -43,6 +44,11 @@ namespace StaticMeshEditorViewportLocals
 		TEXT("StaticMeshEditor.EnableAspectRatioControls"),
 		0,
 		TEXT("Enable a new menu allowing for the fixing of aspect ratio in the Static Mesh Editor's viewport."));
+
+	TAutoConsoleVariable<int32> CVarEnableStaticMeshEditorLODVisualizer(
+		TEXT("StaticMeshEditor.EnableLODVisualizer"),
+		0,
+		TEXT("Enable a new widget in the static mesh editor viewport to display the status of the current LOD."));
 }
 
 void SStaticMeshEditorViewport::Construct(const FArguments& InArgs)
@@ -113,11 +119,23 @@ void SStaticMeshEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Ov
 	// this widget will display the current viewed feature level
 	Overlay->AddSlot()
 		.VAlign(VAlign_Bottom)
-		.HAlign(HAlign_Right)
+		.HAlign(HAlign_Left)
 		.Padding(5.0f)
 		[
 			BuildShaderPlatformWidget()
 		];
+
+	if (StaticMeshEditorViewportLocals::CVarEnableStaticMeshEditorLODVisualizer.GetValueOnGameThread())
+	{
+		Overlay->AddSlot()
+			.VAlign(EVerticalAlignment::VAlign_Fill)
+			.HAlign(HAlign_Right)
+			.Padding(5.0f)
+			[
+				SAssignNew(LODVisualizer, SStaticMeshLODVisualizerWidget)
+			];
+	}
+	
 }
 
 SStaticMeshEditorViewport::SStaticMeshEditorViewport()
@@ -185,6 +203,35 @@ void SStaticMeshEditorViewport::RefreshViewport()
 {
 	// Invalidate the viewport's display.
 	SceneViewport->Invalidate();
+
+	if (LODVisualizer)
+	{
+		int32 NumLODs = GetLODCount();
+		int32 CurrentLOD = GetCurrentLOD();
+
+#if WITH_EDITORONLY_DATA && WITH_EDITOR
+		FName PlatformName;
+		// Lookup the override preview platform info, if any
+		// @todo this doesn't set PlatformName, just a group, but GetValueForPlatform() will technically work being given a Group name instead of a platform name, so we just use it
+		if (UObject::OnGetPreviewPlatform.IsBound() && UObject::OnGetPreviewPlatform.Execute(PlatformName))
+		{
+			LODVisualizer->SetCurrentPlatform(PlatformName.ToString());
+		}		
+#endif
+
+		LODVisualizer->SetNumLODs(NumLODs);
+
+		LODVisualizer->SetActiveLOD(CurrentLOD);
+		LODVisualizer->SetMinimumLOD(GetCurrentMinimumLOD());
+
+		LODVisualizer->SetNaniteEnabled(IsShowNaniteFallbackVisible());
+		LODVisualizer->SetNaniteActive(!IsShowNaniteFallbackChecked());
+
+		for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+		{
+			LODVisualizer->SetLODPercentage(LODIndex, GetScreenPercentageForLOD(LODIndex));
+		}
+	}
 }
 
 void SStaticMeshEditorViewport::OnObjectPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent)
@@ -242,6 +289,13 @@ void SStaticMeshEditorViewport::ToggleShowNaniteFallback()
 			ToggleShowRayTracingFallback();
 		}
 	}
+
+	if (LODVisualizer)
+	{
+		LODVisualizer->SetNaniteEnabled(IsShowNaniteFallbackVisible());
+		LODVisualizer->SetNaniteActive(!IsShowNaniteFallbackChecked());
+	}
+
 }
 
 bool SStaticMeshEditorViewport::IsShowNaniteFallbackChecked() const
@@ -743,6 +797,68 @@ void SStaticMeshEditorViewport::OnLODModelChanged()
 		//PopulateUVChoices();
 	}
 }
+
+void SStaticMeshEditorViewport::SetCurrentScreenPercentage(float ScreenPercentage)
+{
+	CurrentScreenPercentage = ScreenPercentage;
+
+	if (LODVisualizer)
+	{
+		LODVisualizer->SetScreenPercentage(CurrentScreenPercentage);
+	}
+}
+
+float SStaticMeshEditorViewport::GetScreenPercentageForLOD(int LODIndex)
+{
+	float ScreenSize = 0.0;
+	FName PlatformGroupName = NAME_None;
+
+	if (PreviewMeshComponent)
+	{
+		UStaticMesh* Mesh = PreviewMeshComponent->GetStaticMesh();
+		if (Mesh)
+		{
+			if (Mesh->GetAutoComputeLODScreenSize() && Mesh->GetRenderData())
+			{
+				ScreenSize = Mesh->GetRenderData()->ScreenSize[LODIndex].Default;
+				const float* PlatformScreenSize = Mesh->GetRenderData()->ScreenSize[LODIndex].PerPlatform.Find(PlatformGroupName);
+				if (PlatformScreenSize != nullptr)
+				{
+					ScreenSize = *PlatformScreenSize;
+				}
+
+			}
+			else if (Mesh->IsSourceModelValid(LODIndex))
+			{
+				ScreenSize = Mesh->GetSourceModel(LODIndex).ScreenSize.Default;
+				const float* PlatformScreenSize = Mesh->GetSourceModel(LODIndex).ScreenSize.PerPlatform.Find(PlatformGroupName);
+				if (PlatformScreenSize != nullptr)
+				{
+					ScreenSize = *PlatformScreenSize;
+				}
+			}
+		}
+	}
+	return ScreenSize;
+}
+
+int32 SStaticMeshEditorViewport::GetCurrentMinimumLOD() const
+{
+	if (PreviewMeshComponent)
+	{
+		if (IsShowRayTracingFallbackChecked())
+		{
+			return 0;
+		}
+		else if(PreviewMeshComponent->GetStaticMesh())
+		{
+			return PreviewMeshComponent->GetStaticMesh()->GetMinLODIdx();
+		}
+	}
+
+	return 0;
+}
+
 
 int32 SStaticMeshEditorViewport::GetLODCount() const
 {
