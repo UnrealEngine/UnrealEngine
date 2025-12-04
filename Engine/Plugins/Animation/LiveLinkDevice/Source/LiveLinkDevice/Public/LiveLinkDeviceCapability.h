@@ -35,6 +35,9 @@ public:
 	struct FDeviceTableColumnDesc
 	{
 		// TODO: Default show/hide, sorting hint, ?
+
+		// This is a global column, no header should be generated for it since it's present by default.
+		bool bGlobal = false;
 	};
 
 public:
@@ -96,7 +99,10 @@ protected:
 	 */
 	void RegisterGlobalTableColumnHandler(const FName InGlobalColumnName)
 	{
-		TableColumns.Emplace(InGlobalColumnName, {});
+		FDeviceTableColumnDesc ColumnDesc;
+		ColumnDesc.bGlobal = true;
+
+		TableColumns.Emplace(InGlobalColumnName, ColumnDesc);
 	}
 
 	FName ExpandColumnShortName(FName InShortName) const

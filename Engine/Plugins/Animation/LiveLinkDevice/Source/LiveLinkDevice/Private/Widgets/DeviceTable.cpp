@@ -131,15 +131,17 @@ void SLiveLinkDeviceTable::RegenerateColumns()
 		ULiveLinkDeviceCapability* CapabilityCDO = Capability.GetDefaultObject();
 		for (const TPair<FName, ULiveLinkDeviceCapability::FDeviceTableColumnDesc>& Column : CapabilityCDO->GetTableColumns())
 		{
-			const FName ColumnId = Column.Key;
+			if (!Column.Value.bGlobal)
+			{
+				const FName ColumnId = Column.Key;
 
-			SHeaderRow::FColumn::FArguments ColumnArgs = SHeaderRow::Column(ColumnId);
-			CapabilityCDO->GenerateHeaderForColumn(ColumnId, ColumnArgs);
+				SHeaderRow::FColumn::FArguments ColumnArgs = SHeaderRow::Column(ColumnId);
+				CapabilityCDO->GenerateHeaderForColumn(ColumnId, ColumnArgs);
 
-			// Keep the "Remove Device" column at the end.
-			const int32 InsertIdx = FMath::Max(0, HeaderRow->GetColumns().Num() - 1);
-
-			HeaderRow->InsertColumn(ColumnArgs, InsertIdx);
+				// Keep the "Remove Device" column at the end.
+				const int32 InsertIdx = FMath::Max(0, HeaderRow->GetColumns().Num() - 1);
+				HeaderRow->InsertColumn(ColumnArgs, InsertIdx);
+			}
 		}
 	}
 }
