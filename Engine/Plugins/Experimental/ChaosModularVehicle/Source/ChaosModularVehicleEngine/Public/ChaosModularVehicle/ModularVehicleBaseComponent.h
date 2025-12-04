@@ -55,7 +55,7 @@ struct FConstructionData
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY()
-	TObjectPtr<UPrimitiveComponent> Component = nullptr;
+	TObjectPtr<USceneComponent> Component = nullptr;
 
 	UPROPERTY()
 	int32 ConstructionIndex = INDEX_NONE;
@@ -366,6 +366,7 @@ protected:
 	UE_API int GenerateNewGuid();
 
 	UE_API int32 FindComponentAddOrder(USceneComponent* InComponent);
+	UE_API void CreateOrUpdateComponentAddOrder(USceneComponent* InComponent, int32 InComponentAddOrder);
 	UE_API bool FindAndRemoveNextPendingUpdate(int32 NextIndex, Chaos::FSimTreeUpdates* OutData);
 
 	UE_API void BroadcastModuleAddedEvent(const FName& SimType, int Guid, int TreeIndex);
