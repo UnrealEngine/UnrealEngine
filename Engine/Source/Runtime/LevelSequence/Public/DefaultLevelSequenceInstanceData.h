@@ -9,6 +9,8 @@
 
 #include "DefaultLevelSequenceInstanceData.generated.h"
 
+#define UE_API LEVELSEQUENCE_API
+
 /** Default instance data class that level sequences understand. Implements IMovieSceneTransformOrigin. */
 UCLASS(BlueprintType, MinimalAPI)
 class UDefaultLevelSequenceInstanceData
@@ -35,4 +37,14 @@ public:
 	/** Specifies a transform that offsets all absolute transform sections in this sequence. Scale is ignored. Not applied to Relative or Additive sections. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="General")
 	FTransform TransformOrigin;
+
+#if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE(FTransformOriginChanged);
+	FTransformOriginChanged TransformOriginChangedEvent;
+
+	//~ Begin UObject interface
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 };
+
+#undef UE_API
