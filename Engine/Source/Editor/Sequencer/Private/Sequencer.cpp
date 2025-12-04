@@ -1050,14 +1050,6 @@ void FSequencer::Tick(float InDeltaTime)
 			}
 
 			SuppressAutoEvalSignature.Reset();
-
-			for (TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface> Interface : GetNumericTypeInterfaces())
-			{
-				if (Interface->Interface->GetOnSettingChanged() != nullptr)
-				{
-					Interface->Interface->GetOnSettingChanged()->Broadcast();
-				}
-			}
 		}
 	}
 
@@ -1222,6 +1214,14 @@ void FSequencer::Tick(float InDeltaTime)
 	if (!bGlobalMarkedFramesCached)
 	{
 		UpdateGlobalMarkedFramesCache();
+	}
+
+	for (TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface> Interface : GetNumericTypeInterfaces())
+	{
+		if (Interface->Interface->GetOnSettingChanged() != nullptr)
+		{
+			Interface->Interface->GetOnSettingChanged()->Broadcast();
+		}
 	}
 }
 
