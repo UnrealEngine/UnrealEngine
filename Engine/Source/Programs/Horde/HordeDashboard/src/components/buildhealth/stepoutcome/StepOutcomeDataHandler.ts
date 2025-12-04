@@ -460,17 +460,16 @@ export class StepOutcomeDataHandler extends PollBase {
 
         console.info(`Retrieved: ${this.jobData.size} job instance results for StepOutcome query.`);
 
-        this.stepOutcomeTableData.orderTableDataByChange(true);
-
-        this.stepOutcomeTableData.changeOrderingBy(this.stepOutcomeTableData.sortField, false);
-
-        this.setUpdated();
-
         runInAction(() => {
+            this.stepOutcomeTableData.orderTableDataByChange(true);
+            this.stepOutcomeTableData.changeOrderingBy(this.stepOutcomeTableData.sortField, false);
+
             this.activeRefresh = false;
             this.intialRefresh = false;
             this.internalLastRefreshDate = new Date();
         });
+
+        this.setUpdated();
 
         return Promise.resolve();
     }

@@ -174,8 +174,9 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
             runInAction(() => {
                 this.hasBuildHealthFilterWriteAccess = accessResults.access;
             })
+
+            await this.getProjectFiltersData();
         }
-        await this.getProjectFiltersData();
         await this.getStreamData(request);
     }
 
