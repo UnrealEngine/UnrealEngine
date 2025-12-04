@@ -1083,6 +1083,9 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 				GraphicsInitializer.MultiViewCount = PSO.GraphicsDesc.MultiViewCount;
 				GraphicsInitializer.bHasFragmentDensityAttachment = PSO.GraphicsDesc.bHasFragmentDensityAttachment;
 
+				GraphicsInitializer.bAllowVariableRateShading = PSO.GraphicsDesc.bAllowVariableRateShading;
+				GraphicsInitializer.ShadingRate = PSO.GraphicsDesc.ShadingRate;
+
 				GraphicsInitializer.bDepthBounds = PSO.GraphicsDesc.bDepthBounds;
 
 				GraphicsInitializer.DepthStencilTargetFormat = PSO.GraphicsDesc.DepthStencilFormat;
