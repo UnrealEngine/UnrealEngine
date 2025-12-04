@@ -6214,7 +6214,7 @@ private:
             if (LogicalScope->GetKind() == CScope::EKind::Module)
             {
                 const CModule* RetModule = static_cast<const CModule*>(LogicalScope);
-                ValidateDefinitionUse(*RetModule, GlitchAst.GetMappedVstNode());
+                ValidateDefinitionUseOrOverride(*RetModule, GlitchAst.GetMappedVstNode());
                 return RetModule;
             }
             AppendGlitch(GlitchAst, EDiagnostic::ErrSemantic_InvalidScopePath,
@@ -8484,6 +8484,11 @@ private:
                     {
                         AppendGlitch(*FunctionDefinitionAst, EDiagnostic::ErrSemantic_Unimplemented, "Interface functions cannot be marked as `<native>`.");
                     }
+                }
+
+                if (Function->GetOverriddenDefinition())
+                {
+                    ValidateDefinitionUseOrOverride(Function->GetBaseOverriddenDefinition(), FunctionDefinitionAst->GetMappedVstNode());
                 }
 
                 if (bHasNativeAttribute)
@@ -11482,58 +11487,53 @@ private:
         return ResolveIdentifierToDefinition(Identifier, bIsExtensionField, ResolvedDefn._Definition, Move(Context), Move(Qualifier), ExprCtx, ExprArgs);
     }
 
-    void ValidateDefinitionUse(const CDefinition& Definition, const Vst::Node* VstNode)
+    void ValidateDefinitionUseOrOverride(const CDefinition& Definition, const Vst::Node* VstNode)
     {
         EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &Definition, VstNode]
         {
-            if (Definition.GetDefinitionAccessibilityRoot().IsDeprecated())
+            const CDefinition& DefinitionAccessibilityRoot = Definition.GetDefinitionAccessibilityRoot();
+            const bool bIsDeprecated = DefinitionAccessibilityRoot.IsDeprecated();
+            const bool bIsExperimental = DefinitionAccessibilityRoot.IsExperimental();
+            if (bIsDeprecated || bIsExperimental)
             {
                 bool bAllowDeprecated = false;
+                bool bAllowExperimental = _Context._Package->_bAllowExperimental;
                 for (const CDefinition* UsingDefinition : _Context._EnclosingDefinitions)
                 {
-                    if (UsingDefinition->GetDefinitionAccessibilityRoot().IsDeprecated())
+                    const CDefinition& UsingDefinitionAccessibilityRoot = UsingDefinition->GetDefinitionAccessibilityRoot();
+                    if (&UsingDefinitionAccessibilityRoot != &DefinitionAccessibilityRoot || UsingDefinition == &Definition)
                     {
-                        bAllowDeprecated = true;
-                        break;
+                        bAllowExperimental = bAllowExperimental || UsingDefinitionAccessibilityRoot.IsExperimental();
+                        bAllowDeprecated = bAllowDeprecated || UsingDefinitionAccessibilityRoot.IsDeprecated();
                     }
                 }
 
-                if (!bAllowDeprecated)
+                if (bIsDeprecated && !bAllowDeprecated)
                 {
                     AppendGlitch(
                         VstNode,
                         EDiagnostic::WarnSemantic_UseOfDeprecatedDefinition,
                         CUTF8String("'%s' is deprecated", GetQualifiedNameString(Definition).AsCString()));
                 }
-            }
 
-            if (Definition.GetDefinitionAccessibilityRoot().IsExperimental())
-            {
-                bool AllowExperimental = _Context._Package->_bAllowExperimental;
-                for (const CDefinition* UsingDefinition : _Context._EnclosingDefinitions)
+                if (bIsExperimental)
                 {
-                    if (UsingDefinition->GetDefinitionAccessibilityRoot().IsExperimental())
+                    if (!bAllowExperimental)
                     {
-                        AllowExperimental = true;
-                        break;
+                        AppendGlitch(
+                            VstNode,
+                            EDiagnostic::WarnSemantic_UseOfExperimentalDefinition,
+                            CUTF8String("'%s' is experimental, and its use will prevent you from publishing your project.", GetQualifiedNameString(Definition).AsCString()));
                     }
-                }
 
-                if (!AllowExperimental)
-                {
-                    AppendGlitch(
-                        VstNode, 
-                        EDiagnostic::WarnSemantic_UseOfExperimentalDefinition,
-                        CUTF8String("'%s' is experimental, and its use will prevent you from publishing your project.", GetQualifiedNameString(Definition).AsCString()));
-                }
-
-                // Track uses of experimental definitions in user packages.
-                if (_Context._Package->_VerseScope == Cases<EVerseScope::PublicUser, EVerseScope::InternalUser>)
-                {
-                    _Diagnostics->AppendUseOfExperimentalDefinition(CUTF8String(
-                        "%s/%s",
-                        Definition._EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
-                        Definition.AsNameCString()));
+                    // Track uses of experimental definitions in user packages.
+                    if (_Context._Package->_VerseScope == Cases<EVerseScope::PublicUser, EVerseScope::InternalUser>)
+                    {
+                        _Diagnostics->AppendUseOfExperimentalDefinition(CUTF8String(
+                            "%s/%s",
+                            Definition._EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
+                            Definition.AsNameCString()));
+                    }
                 }
             }
         });
@@ -11695,7 +11695,7 @@ private:
             DeferredRequireAccessible(VstNode, *_Context._Scope, *Definition);
         }
 
-        ValidateDefinitionUse(*Definition, VstNode);
+        ValidateDefinitionUseOrOverride(*Definition, VstNode);
 
         // Resolve the definition to the appropriate identifier node.
         switch (Definition->GetKind())
@@ -13793,7 +13793,7 @@ private:
                 DeferredRequireAccessible(Invocation.GetMappedVstNode(), *_Context._Scope, *Function);
             }
 
-            ValidateDefinitionUse(*Function, Invocation.GetMappedVstNode());
+            ValidateDefinitionUseOrOverride(*Function, Invocation.GetMappedVstNode());
 
             MaybeAddCapture(*Function);
 
@@ -15818,6 +15818,9 @@ private:
 
         // Check that the member isn't final.
         DeferredRequireOverridableByArchetype(InstantiationAst.GetMappedVstNode(), *MemberInfo->Member);
+
+        // Check that the member isn't experimental or deprecated.
+        ValidateDefinitionUseOrOverride(*MemberInfo->Member, InstantiationAst.GetMappedVstNode());
 
         // If the data member is a unique pointer, the initializer should be of the pointer's value type.
         const CTypeBase* NegativeMemberValueType = MemberInfo->Member->_NegativeType;
@@ -18754,11 +18757,16 @@ private:
                     }
                 }
 
-                if (DataDefinition.IsVar() && DataDefinition.GetOverriddenDefinition() && DataDefinition.SelfVarAccessLevel().IsSet())
+                if (DataDefinition.GetOverriddenDefinition())
                 {
-                    AppendGlitch(*DataDefAst, 
-                        EDiagnostic::ErrSemantic_OverrideCantChangeAccessLevel,
-                        CUTF8String("Overridden var %s cannot specify an access level. Access levels are inherited from the parent definition.", DataDefinition.AsNameCString()));
+                    ValidateDefinitionUseOrOverride(DataDefinition.GetBaseOverriddenDefinition(), DataDefAst->GetMappedVstNode());
+
+                    if (DataDefinition.IsVar() && DataDefinition.SelfVarAccessLevel().IsSet())
+                    {
+                        AppendGlitch(*DataDefAst,
+                            EDiagnostic::ErrSemantic_OverrideCantChangeAccessLevel,
+                            CUTF8String("Overridden var %s cannot specify an access level. Access levels are inherited from the parent definition.", DataDefinition.AsNameCString()));
+                    }
                 }
 
                 // If data definition is a struct, it must be native if the containing class or struct is native
