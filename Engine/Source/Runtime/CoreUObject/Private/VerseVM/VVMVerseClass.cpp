@@ -890,9 +890,14 @@ void UVerseClass::CallPropertyInitInstanceFunctions(UObject* InObj, FObjectInsta
 void UVerseClass::InstanceNewSubobjects(TNotNull<UObject*> InObj)
 {
 	bool bHasInstancedProperties = false;
+	TArray<const FStructProperty*> EncounteredStructProps;
 	for (FProperty* Property = RefLink; Property != nullptr && !bHasInstancedProperties; Property = Property->NextRef)
 	{
-		bHasInstancedProperties = Property->ContainsInstancedObjectProperty();
+		if (Property->ContainsInstancedObjectProperty()
+			|| (bNeedsDynamicSubobjectInstancing && Property->ContainsObjectReference(EncounteredStructProps)))
+		{
+			bHasInstancedProperties = true;
+		}
 	}
 
 	if (bHasInstancedProperties)
