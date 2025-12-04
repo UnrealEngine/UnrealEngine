@@ -5,10 +5,7 @@
 #include "IElectraCodecFactoryModule.h"
 #include "IElectraCodecFactory.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
-#include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
-#include "TrackFormatInfo.h"
+#include "CodecTypeFormat.h"
 
 
 
@@ -337,8 +334,8 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 
 	// Are timecodes from another track referenced?
 	FTrackIterator FwdTkItTC, RevTkItTC;
-	ElectraProtronUtils::FCodecInfo::FTMCDTimecode TimecodeInfo;
-	if (Config.bReadSampleTimecode && LoaderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
+	Electra::FCodecTypeFormat::FTMCDTimecode TimecodeInfo;
+	if (Config.bReadSampleTimecode && LoaderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video))
 	{
 		if (auto TimecodeTrack = InTrackSampleBuffer->TrackAndCodecInfo->ReferencedTimecodeTrack.Pin())
 		{
@@ -347,7 +344,7 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 			if (TimecodeTrack->MP4Track->GetNumberOfSamples() == InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetNumberOfSamples())
 			{
 				// Get the timecode description from the codec info.
-				TimecodeInfo = TimecodeTrack->CodecInfo.Properties.Get<ElectraProtronUtils::FCodecInfo::FTMCDTimecode>();
+				TimecodeInfo = TimecodeTrack->CodecInfo.Properties.Get<Electra::FCodecTypeFormat::FTMCDTimecode>();
 				FwdTkItTC = TimecodeTrack->MP4Track->CreateIterator(InAtIterator->GetSampleNumber());
 				if (FwdTkItTC.IsValid())
 				{
@@ -457,7 +454,7 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 	return ELoadResult::Ok;
 }
 
-TSharedPtr<FElectraProtronPlayer::FImpl::FMP4Sample, ESPMode::ThreadSafe> FElectraProtronPlayer::FImpl::FLoaderThread::RetrieveSample(const FMP4TrackSampleBufferPtr& InTrackSampleBuffer, const FTrackIterator& InSampleIt, const FTrackIterator& InOptionalTimecodeIt, const ElectraProtronUtils::FCodecInfo::FTMCDTimecode& InTimecodeInfo)
+TSharedPtr<FElectraProtronPlayer::FImpl::FMP4Sample, ESPMode::ThreadSafe> FElectraProtronPlayer::FImpl::FLoaderThread::RetrieveSample(const FMP4TrackSampleBufferPtr& InTrackSampleBuffer, const FTrackIterator& InSampleIt, const FTrackIterator& InOptionalTimecodeIt, const Electra::FCodecTypeFormat::FTMCDTimecode& InTimecodeInfo)
 {
 	InTrackSampleBuffer->Lock.Lock();
 	FMP4SamplePtr* CurrentSample = InTrackSampleBuffer->SampleMap.Find(InSampleIt->GetSampleNumber());

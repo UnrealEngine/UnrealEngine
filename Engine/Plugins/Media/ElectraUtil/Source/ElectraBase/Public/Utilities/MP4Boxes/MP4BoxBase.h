@@ -170,7 +170,7 @@ namespace Electra
 				return false;
 			}
 
-			virtual void ProcessBoxChildrenRecursively(FMP4AtomReader& InOutReader, const FMP4BoxInfo& InCurrentBoxInfo);
+			ELECTRABASE_API virtual void ProcessBoxChildrenRecursively(FMP4AtomReader& InOutReader, const FMP4BoxInfo& InCurrentBoxInfo);
 
 			void SetRootBoxData(const TSharedPtr<FMP4BoxInfo, ESPMode::ThreadSafe>& InRootBoxData)
 			{ RootBoxData = InRootBoxData; }

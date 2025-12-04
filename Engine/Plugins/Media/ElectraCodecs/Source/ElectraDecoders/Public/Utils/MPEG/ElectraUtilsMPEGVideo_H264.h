@@ -633,6 +633,13 @@ namespace ElectraDecodersUtil
 				inline uint8 GetAVCLevelIndication() const
 				{ return AVCLevelIndication; }
 
+				inline uint8 GetChromaFormat() const
+				{ return ChromaFormat; }
+				inline uint8 GetBitDepthLuma() const
+				{ return 8 + BitDepthLumaMinus8; }
+				inline uint8 GetBitDepthChroma() const
+				{ return 8+ BitDepthChromaMinus8; }
+
 				inline FString GetCodecSpecifierRFC6381(const TCHAR* InPrefix) const
 				{ return FString::Printf(TEXT("%s.%02x%02x%02x"), InPrefix, GetAVCProfileIndication(), GetProfileCompatibility(), GetAVCLevelIndication()); }
 

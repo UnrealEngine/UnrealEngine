@@ -14,8 +14,9 @@
 #include "Utilities/UtilitiesMP4.h"
 #include "Utilities/MP4Boxes/MP4Boxes.h"
 #include "Utilities/MP4Boxes/MP4Track.h"
-#include "TrackFormatInfo.h"
+#include "CodecTypeFormat.h"
 #include "IElectraDecoder.h"
+#include "IElectraCodecFormatUtils.h"
 #include "ElectraDecodersPlatformResources.h"
 #include "MediaSamples.h"
 #include "ElectraTextureSample.h"
@@ -288,7 +289,7 @@ public:
 	int32 NumVideoSamples() const;
 
 private:
-	static constexpr int32 CodecTypeIndex(const ElectraProtronUtils::FCodecInfo::EType InType)
+	static constexpr int32 CodecTypeIndex(const Electra::FCodecTypeFormat::EType InType)
 	{ return (int32) InType; }
 
 	struct FConfig
@@ -339,7 +340,7 @@ private:
 	struct FTrackInfo
 	{
 		TArray<TWeakPtr<FTrackInfo, ESPMode::ThreadSafe>> IsReferencedByTracks;
-		ElectraProtronUtils::FCodecInfo CodecInfo;
+		Electra::FCodecTypeFormat CodecInfo;
 		FString HumanReadableCodecFormat;
 		struct FDecoderProviderInfo
 		{
@@ -412,7 +413,7 @@ private:
 	void SendWorkerThreadMessage(FWorkerThreadMessage&& InMessage);
 
 	void InternalOpen(const FString& InFilename);
-	void GetTrackCodecInfo(ElectraProtronUtils::FCodecInfo& OutCodecInfo, const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrack, uint32 InTrackID);
+	void GetTrackCodecInfo(Electra::FCodecTypeFormat& OutCodecInfo, const TSharedPtr<Electra::UtilitiesMP4::FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrack, uint32 InTrackID);
 
 	void UpdateTrackLoader(int32 InCodecTypeIndex);
 
@@ -420,15 +421,17 @@ private:
 	void HandleRateChanges();
 	void HandleSeekRequest(const FSeekRequest& InSeekRequest);
 
-	const int32 kCodecTrackIndexMap[(int32) ElectraProtronUtils::FCodecInfo::EType::MAX] =
+	const int32 kCodecTrackIndexMap[(int32) Electra::FCodecTypeFormat::EType::MAX] =
 	{
-		CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video),
-		CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio),
-		CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Subtitle),
-		CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Timecode)
+		CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video),
+		CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio),
+		CodecTypeIndex(Electra::FCodecTypeFormat::EType::Subtitle),
+		CodecTypeIndex(Electra::FCodecTypeFormat::EType::Timecode)
 	};
 
 	FConfig Config;
+
+	IElectraCodecFormatUtilsModularFeature* CodecFormatUtils = nullptr;
 
 	FRunnableThread* Thread = nullptr;
 	ImplPointer SelfDuringTerminate;
@@ -540,7 +543,7 @@ private:
 		};
 
 		ELoadResult Load(FMP4TrackSampleBufferPtr InTrackSampleBuffer, FTrackIterator InAtIterator);
-		FMP4SamplePtr RetrieveSample(const FMP4TrackSampleBufferPtr& InTrackSampleBuffer, const FTrackIterator& InSampleIt, const FTrackIterator& InOptionalTimecodeIt, const ElectraProtronUtils::FCodecInfo::FTMCDTimecode& InTimecodeInfo);
+		FMP4SamplePtr RetrieveSample(const FMP4TrackSampleBufferPtr& InTrackSampleBuffer, const FTrackIterator& InSampleIt, const FTrackIterator& InOptionalTimecodeIt, const Electra::FCodecTypeFormat::FTMCDTimecode& InTimecodeInfo);
 
 		struct FSampleRange
 		{
@@ -715,9 +718,9 @@ private:
 		TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> VideoDecoderOutputPool;
 	};
 
-	FLoaderThread VideoLoaderThread {Config, CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video)};
-	FLoaderThread AudioLoaderThread {Config, CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio)};
+	FLoaderThread VideoLoaderThread {Config, CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video)};
+	FLoaderThread AudioLoaderThread {Config, CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio)};
 
-	FDecoderThread VideoDecoderThread {Config, CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video)};
-	FDecoderThread AudioDecoderThread {Config, CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio)};
+	FDecoderThread VideoDecoderThread {Config, CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video)};
+	FDecoderThread AudioDecoderThread {Config, CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio)};
 };

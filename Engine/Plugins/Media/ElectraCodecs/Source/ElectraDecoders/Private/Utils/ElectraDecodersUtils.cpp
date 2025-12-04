@@ -43,16 +43,17 @@ bool ParseCodecMP4A(FMimeTypeAudioCodecInfo& OutInfo, const FString& InCodecForm
 	OutInfo.Codec = TEXT("mp4a");
 	OutInfo.Codec4CC = Make4CC('m','p','4','a');
 	// Object and profile follow?
-	if (InCodecFormat.Len() > 6 && InCodecFormat[4] == TCHAR('.'))
+	TArray<FString> Parts;
+	InCodecFormat.ParseIntoArray(Parts, TEXT("."));
+	if (Parts.Num() > 1)
 	{
 		// mp4a.xx.d is recognized.
-		FString OT, Profile;
-		int32 DotPos = InCodecFormat.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromStart, 5);
-		OT = InCodecFormat.Mid(5, DotPos != INDEX_NONE ? DotPos - 5 : DotPos);
-		Profile = InCodecFormat.Mid(DotPos != INDEX_NONE ? DotPos + 1 : DotPos);
-		OutInfo.ObjectType = FCString::Strtoi(*OT, nullptr, 16);
+		OutInfo.ObjectType = FCString::Strtoi(*Parts[1], nullptr, 16);
 		int32 ProfileValue = 0;
-		LexFromString(ProfileValue, *Profile);
+		if (Parts.Num() > 2)
+		{
+			LexFromString(ProfileValue, *Parts[2]);
+		}
 		OutInfo.Profile = ProfileValue;
 	}
 	return true;

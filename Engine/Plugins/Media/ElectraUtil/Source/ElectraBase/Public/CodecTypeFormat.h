@@ -3,16 +3,26 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
 #include "Misc/TVariant.h"
 #include "Misc/FrameRate.h"
 #include "Misc/Timecode.h"
 
-#include "PlayerTime.h"
+#include "Utilities/BCP47-Helpers.h"
 
-namespace ElectraProtronUtils
+#define UE_API ELECTRABASE_API
+
+namespace Electra
 {
 
-	struct FCodecInfo
+	/**
+	 * This structure contains codec format related information.
+	 * Only information pertaining to the codec that can be derived from
+	 * the container, the RFC6381 format string or a media stream playlist
+	 * should be stored here.
+	 */
+	struct FCodecTypeFormat
 	{
 		enum class EType
 		{
@@ -25,9 +35,39 @@ namespace ElectraProtronUtils
 		};
 		struct FVideo
 		{
+			// Codec specific profile, level, etc.
+			struct FProfile
+			{
+				uint32 Tier = 0;
+				uint32 ProfileSpace = 0;
+				uint32 Profile = 0;
+				uint32 Level = 0;
+				uint64 Constraints = 0;
+				uint64 CompatibilityFlags = 0;
+			};
+			// Codec specific color information. These do not necessarily correspond to MPEG definitions!
+			struct FColorInfo
+			{
+				uint8 colourPrimaries = 0;
+				uint8 transferCharacteristics = 0;
+				uint8 matrixCoefficients = 0;
+				uint8 videoFullRangeFlag = 0;
+				uint8 chromaSubsampling = 0;
+				struct FChromaInfo
+				{
+					uint8 monochrome = 0;
+					uint8 chromaSubsamplingX = 0;
+					uint8 chromaSubsamplingY = 0;
+					uint8 chromaSamplingPosition = 0;
+				};
+				TOptional<FChromaInfo> ChromaInfo;
+			};
+			FFrameRate FrameRate {0, 0};
 			uint32 Width = 0;
 			uint32 Height = 0;
-			Electra::FTimeFraction FrameRate;
+			uint32 BitDepth = 0;
+			FProfile Profile;
+			TOptional<FColorInfo> OptColorInfo;
 		};
 		struct FAudio
 		{
@@ -76,14 +116,20 @@ namespace ElectraProtronUtils
 			}
 
 		};
-		EType Type = EType::Invalid;
+		TVariant<FVideo,FAudio,FSubtitle,FTMCDTimecode> Properties;
+		BCP47::FLanguageTag LanguageTag;
 		FString HumanReadableFormatInfo;
 		FString RFC6381;
-		uint32 FourCC = 0;
-		TVariant<FVideo,FAudio,FSubtitle,FTMCDTimecode> Properties;
+		FString MimeType;
+		TMap<uint32, TArray<uint8>> ExtraBoxes;
 		TArray<uint8> DCR;
 		TArray<uint8> CSD;
-		TMap<uint32, TArray<uint8>> ExtraBoxes;
+		EType Type = EType::Invalid;
+		uint32 FourCC = 0;
+		uint32 Bitrate = 0;
+		uint32 AverageBitrate = 0;
 	};
 
-} // ElectraProtronUtils
+} // namespace Electra
+
+#undef UE_API

@@ -40,6 +40,23 @@ namespace Electra
 	static constexpr uint64 GetFromBigEndian(uint64 value)		{ return EndianSwap(value); }
 #endif
 
+
+	class IFileDataReader : public IBaseDataReader
+	{
+	public:
+		static ELECTRABASE_API TSharedPtr<IFileDataReader, ESPMode::ThreadSafe> Create();
+		virtual ~IFileDataReader() = default;
+		virtual bool Open(const FString& InFilename) = 0;
+	};
+
+	class IBufferDataReader : public IBaseDataReader
+	{
+	public:
+		static ELECTRABASE_API TSharedPtr<IBufferDataReader, ESPMode::ThreadSafe> Create(TConstArrayView<const uint8> InData);
+		virtual ~IBufferDataReader() = default;
+	};
+
+
 	namespace UtilitiesMP4
 	{
 		class FMP4BoxBase;
@@ -160,6 +177,11 @@ namespace Electra
 			UE_API bool LocateAndReadRootBoxes(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, const TSharedPtr<IBaseDataReader, ESPMode::ThreadSafe>& InDataReader, const TArray<uint32>& InFirstBoxes, const TArray<uint32>& InStopAfterBoxes, const TArray<uint32>& InReadDataOfBoxes, IBaseDataReader::FCancellationCheckDelegate InCheckCancellationDelegate);
 			FString GetLastError() const
 			{ return LastError; }
+
+			static bool LocateAndReadRootBoxesFromBuffer(TArray<TSharedPtr<FMP4BoxData, ESPMode::ThreadSafe>>& OutBoxInfos, TConstArrayView<const uint8> InData)
+			{
+				return FMP4BoxLocatorReader().LocateAndReadRootBoxes(OutBoxInfos, IBufferDataReader::Create(InData), TArray<uint32>(), TArray<uint32>(), TArray<uint32>(), IBaseDataReader::FCancellationCheckDelegate());
+			}
 		private:
 			FString LastError;
 			int64 CurrentOffset = 0;
@@ -178,16 +200,6 @@ namespace Electra
 		};
 
 	} // namespace UtilitiesMP4
-
-
-
-	class IFileDataReader : public IBaseDataReader
-	{
-	public:
-		static ELECTRABASE_API TSharedPtr<IFileDataReader, ESPMode::ThreadSafe> Create();
-		virtual ~IFileDataReader() = default;
-		virtual bool Open(const FString& InFilename) = 0;
-	};
 
 } // namespace Electra
 

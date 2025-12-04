@@ -42,7 +42,7 @@ namespace ElectraDecodersUtil
 
 		FString FAV1CodecConfigurationRecord::GetFormatInfo()
 		{
-			return FString::Printf(TEXT("AV1 %s"), *GetFormatInfo(Profile, Level));
+			return FString::Printf(TEXT("AV1, %s"), *GetFormatInfo(Profile, Level));
 		}
 
 

@@ -555,4 +555,80 @@ FString FFileDataReader::GetLastError()
 	return LastError;
 }
 
+
+/**********************************************************************************************************************/
+/**********************************************************************************************************************/
+/**********************************************************************************************************************/
+
+class FBufferDataReader : public IBufferDataReader
+{
+public:
+	~FBufferDataReader() = default;
+	FBufferDataReader(TConstArrayView<const uint8>& InDataBuffer)
+		: DataBuffer(MoveTemp(InDataBuffer))
+	{
+		TotalFileSize = DataBuffer.Num();
+	}
+
+	int64 ReadData(void* InOutBuffer, int64 InNumBytes, int64 InFromOffset, FCancellationCheckDelegate InCheckCancellationDelegate) override;
+	int64 GetTotalFileSize() override;
+	int64 GetCurrentFileOffset() override;
+	bool HasReachedEOF() override;
+	FString GetLastError() override;
+private:
+	TConstArrayView<const uint8> DataBuffer;
+	int64 TotalFileSize = 0;
+	int64 CurrentOffset = 0;
+};
+
+TSharedPtr<IBufferDataReader, ESPMode::ThreadSafe> IBufferDataReader::Create(TConstArrayView<const uint8> InData)
+{
+	return MakeShared<FBufferDataReader, ESPMode::ThreadSafe>(InData);
+}
+
+int64 FBufferDataReader::ReadData(void* InOutBuffer, int64 InNumBytes, int64 InFromOffset, FCancellationCheckDelegate InCheckCancellationDelegate)
+{
+	check(InNumBytes >= 0);
+	if (InNumBytes <= 0)
+	{
+		return 0;
+	}
+	if (CurrentOffset != InFromOffset)
+	{
+		check(InFromOffset >= 0 && InFromOffset <= TotalFileSize);
+		CurrentOffset = InFromOffset >= 0 ? InFromOffset <= TotalFileSize ? InFromOffset : TotalFileSize : 0;
+	}
+	if (InNumBytes + CurrentOffset > TotalFileSize)
+	{
+		InNumBytes = TotalFileSize - CurrentOffset;
+	}
+	if (InOutBuffer)
+	{
+		FMemory::Memcpy(InOutBuffer, DataBuffer.GetData() + CurrentOffset, InNumBytes);
+	}
+	CurrentOffset += InNumBytes;
+	return InNumBytes;
+}
+
+int64 FBufferDataReader::GetTotalFileSize()
+{
+	return TotalFileSize;
+}
+
+int64 FBufferDataReader::GetCurrentFileOffset()
+{
+	return CurrentOffset;
+}
+
+bool FBufferDataReader::HasReachedEOF()
+{
+	return CurrentOffset >= TotalFileSize;
+}
+
+FString FBufferDataReader::GetLastError()
+{
+	return FString();
+}
+
+
 } // namespace Electra
