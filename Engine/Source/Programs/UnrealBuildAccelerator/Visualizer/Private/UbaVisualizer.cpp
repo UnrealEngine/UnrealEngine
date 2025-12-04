@@ -1628,7 +1628,7 @@ namespace uba
 
 							RECT rect;
 							rect.left = left;
-							rect.right = posX + int(float(TimeToS(stop)) * scaleX) - 1;
+							rect.right = Max(posX + int(float(TimeToS(stop)) * scaleX) - 1, left + 1);
 							rect.top = posY;
 							rect.bottom = rectBottom - 1;
 
@@ -1638,8 +1638,6 @@ namespace uba
 							if (!m_filterString.empty() && !Contains(process.description.c_str(), m_filterString.c_str()) && !Contains(process.breadcrumbs.c_str(), m_filterString.c_str()))
 								continue;
 							++visibleBoxes;
-
-							rect.right = Max(int(rect.right), left + 1);
 
 							bool selected = m_processSelected && m_processSelectedLocation == processLocation;
 							if (selected)

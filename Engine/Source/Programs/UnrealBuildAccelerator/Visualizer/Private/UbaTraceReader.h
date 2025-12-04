@@ -201,6 +201,7 @@ namespace uba
 		u64 traceSystemStartTimeUs = 0;
 		u64 startTime = 0;
 		u64 frequency = 0;
+		double timeMultiplier = 0;
 		u64 lastKillProcessTime = 0;
 		u64 lastSpawningDelayStartTime = 0;
 		u64 lastSpawningDelayEndTime = 0;
