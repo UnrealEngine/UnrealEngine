@@ -703,10 +703,18 @@ void FMobileJSScripting::InjectJavascript(const TSharedRef<class IWebBrowserWind
 
 	InitializeScript(Window);
 	FString Script;
-	for (auto& Item : PermanentUObjectsByName)
+	
+	if(GIsRunning)
 	{
-		Script.Append(*FString::Printf(TEXT("window.ue['%s'] = %s;"), *Item.Key.ReplaceCharWithEscapedChar(), *ConvertObject(Item.Value)));
+		// we can't try and use the ConvertObject function which uses UObject APIs 
+		// while we are shutting down, since we can't rely on the UObject API existing 
+		// in an unbroken state.
+		for (auto& Item : PermanentUObjectsByName)
+		{
+			Script.Append(*FString::Printf(TEXT("window.ue['%s'] = %s;"), *Item.Key.ReplaceCharWithEscapedChar(), *ConvertObject(Item.Value)));
+		}
 	}
+	
 	Script.Append(ScriptingPostInit);
 	Window->ExecuteJavascript(Script);
 }
