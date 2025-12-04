@@ -1427,6 +1427,29 @@ public:
 		uint32 PropagationFlags = UE::LCPF_None, class FProperty* PropertyToLoad = nullptr,
 		TArray<UE::ConfigAccessTracking::FConfigAccessData>* OutAccessedKeys = nullptr);
 
+	struct FLoadConfigParams 
+	{
+		FLoadConfigParams() = default;
+				
+		// the class to look in the config system for (defaults to Obj's Class if null)
+		UClass* ConfigClass = nullptr;
+		// the config system to read from (defaults to GConfig if null)
+		FConfigCacheIni* ConfigSystem = nullptr;
+		
+		// an optional filename to use to look up in the ConfigSystem
+		FString Filename;
+		// flags to control if we want to propagate LoadConfig to instances of the class, child classes, etc. see ELoadConfigPropagationFlags
+		uint32 PropagationFlags = UE::LCPF_None;
+		// if this is set, only a single property of the class will be loaded from config
+		class FProperty* PropertyToLoad = nullptr;
+		// if this is set, we only track what sections/keys are read from the config system, without modifying the Object at all
+		TArray<UE::ConfigAccessTracking::FConfigAccessData>* AccessedValues = nullptr;
+		// if set, this values will be read from this COnfigFile instead of looking up in ConfigSystem
+		FConfigFile* OverrideFile = nullptr;
+	};
+
+	COREUOBJECT_API void LoadConfig(const FLoadConfigParams& Context);
+	
 	/**
 	 * Wrapper method for LoadConfig that is used when reloading the config data for objects at runtime which have already loaded their config data at least once.
 	 * Allows the objects the receive a callback that its configuration data has been reloaded.
