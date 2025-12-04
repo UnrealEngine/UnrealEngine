@@ -20,7 +20,7 @@
 // the GUI configurator as well as other policies are.
 static TAutoConsoleVariable<bool> CVarUseNvidiaPresentBarrierPolicy(
 	TEXT("nDisplay.sync.nvidia.UsePresentBarrierPolicy"),
-	false,
+	true,
 	TEXT("NVIDIA Present Barrier synchronization policy (experimental)"),
 	ECVF_ReadOnly
 );
@@ -67,7 +67,7 @@ TSharedPtr<IDisplayClusterRenderSyncPolicy> FDisplayClusterRenderSyncPolicyFacto
 			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVIDIA Present Barrier (new) synchronization approach will be used!"));
 			return MakeShared<FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier>(Parameters);
 		}
-		else if (RHIType == ERHIInterfaceType::D3D11 || RHIType == ERHIInterfaceType::D3D12 && WITH_NVAPI)
+		else if ((RHIType == ERHIInterfaceType::D3D11 || RHIType == ERHIInterfaceType::D3D12) && WITH_NVAPI)
 		{
 			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVIDIA Swap Barrier (old) synchronization approach will be used!"));
 			return MakeShared<FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier>(Parameters);
