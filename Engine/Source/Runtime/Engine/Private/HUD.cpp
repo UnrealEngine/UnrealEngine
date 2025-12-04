@@ -745,6 +745,12 @@ void AHUD::DrawDebugTextList()
 				DebugCanvas->DrawItem(TextItem, FVector2D(FMath::CeilToFloat(ScreenLoc.X), FMath::CeilToFloat(ScreenLoc.Y)));
 			}
 
+			UE_LOG(LogHUD, VeryVerbose, TEXT("[%f] %s: \"%s\" Loc: [%s] ")
+				, GetWorld()->GetTimeSeconds()
+				, *GetNameSafe(DebugTextList[Idx].SrcActor)
+				, *DebugTextList[Idx].DebugText
+				, *WorldTextLoc.ToString());
+
 			// do this at the end so even small durations get at least one frame
 			if (DebugTextList[Idx].TimeRemaining != -1.f)
 			{
