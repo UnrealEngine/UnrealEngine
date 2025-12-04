@@ -710,10 +710,10 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 
 	if(WindowHandle)
 	{
-		MainThreadCall(^{
-			SCOPED_AUTORELEASE_POOL;
-			WindowHandle->bZoomed = WindowHandle.zoomed;
-		});
+		// Should be run on the main cocoa thread but apparently it cause more race condition then it fixes.
+		//MainThreadCall(^{
+		WindowHandle->bZoomed = WindowHandle.zoomed;
+		//});
 	}
 
 	if (FadeReservationToken != 0)
