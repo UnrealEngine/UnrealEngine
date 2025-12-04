@@ -1681,7 +1681,7 @@ void FScene::UpdatePrimitiveTransformInternal(T* Primitive)
 										FSimpleStreamableAssetManager::GetStreamingScaleFactor(SceneProxy, UpdateParams.LocalToWorld),
 										SceneProxy->GetMinDrawDistance(),
 										SceneProxy->GetMaxDrawDistance(),
-										SceneProxy->PrimitiveSceneInfo->GetSceneData()->GetLastRenderTimeOnScreen(),
+										SceneProxy->PrimitiveSceneInfo->GetSceneData()->LastRenderTimeOnScreen,
 										SceneProxy->IsForceMipStreaming()
 									}
 								);
@@ -1742,7 +1742,7 @@ void FScene::UpdatePrimitiveTransforms(IPrimitiveTransformUpdater* InUpdater)
 							FSimpleStreamableAssetManager::GetStreamingScaleFactor(SceneProxy, UpdateParams.LocalToWorld),
 							SceneProxy->GetMinDrawDistance(),
 							SceneProxy->GetMaxDrawDistance(),
-							SceneProxy->PrimitiveSceneInfo->GetSceneData()->GetLastRenderTimeOnScreen(),
+							SceneProxy->PrimitiveSceneInfo->GetSceneData()->LastRenderTimeOnScreen,
 							SceneProxy->IsForceMipStreaming()
 						}
 					);

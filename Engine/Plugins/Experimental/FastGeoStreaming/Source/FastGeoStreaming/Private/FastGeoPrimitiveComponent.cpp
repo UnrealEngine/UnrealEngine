@@ -578,7 +578,7 @@ FMatrix FFastGeoPrimitiveComponent::GetRenderMatrix() const
 
 float FFastGeoPrimitiveComponent::GetLastRenderTimeOnScreen() const
 {
-	return PrimitiveSceneData.GetLastRenderTimeOnScreen();
+	return PrimitiveSceneData.LastRenderTimeOnScreen;
 }
 
 void FFastGeoPrimitiveComponent::SetCollisionEnabled(bool bInCollisionEnabled)
