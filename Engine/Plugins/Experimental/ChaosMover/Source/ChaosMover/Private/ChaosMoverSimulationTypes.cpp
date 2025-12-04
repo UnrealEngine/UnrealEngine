@@ -8,6 +8,7 @@
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "MoveLibrary/BasedMovementUtils.h"
 #include "Serialization/ArchiveCrc32.h"
+#include "Physics/NetworkPhysicsComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosMoverSimulationTypes)
 
@@ -119,6 +120,7 @@ void FChaosMoverTimeStepDebugData::SetTimeStep(const FMoverTimeStep& InTimeStep)
 {
 	TimeStep = InTimeStep;
 	bIsResimulating = InTimeStep.bIsResimulating;
+	bIsFirstResimFrame = InTimeStep.bIsFirstResimFrame;
 }
 
 FMoverDataStructBase* FChaosMoverTimeStepDebugData::Clone() const
@@ -127,6 +129,31 @@ FMoverDataStructBase* FChaosMoverTimeStepDebugData::Clone() const
 }
 
 UScriptStruct* FChaosMoverTimeStepDebugData::GetScriptStruct() const
+{
+	return StaticStruct();
+}
+
+FMoverDataStructBase* FNetworkPhysicsDebugData::Clone() const
+{
+	return new FNetworkPhysicsDebugData(*this);
+}
+
+void FNetworkPhysicsDebugData::Set(const FAsyncNetworkPhysicsComponent* NetworkPhysicsComponent)
+{
+	if (NetworkPhysicsComponent)
+	{
+		bIsLocallyControlled = NetworkPhysicsComponent->IsLocallyControlled();
+		PhysicsReplicationMode = NetworkPhysicsComponent->GetPhysicsReplicationMode();
+		NetworkPhysicsTickOffset = NetworkPhysicsComponent->GetNetworkPhysicsTickOffset();
+		LastReceivedServerFrame = NetworkPhysicsComponent->GetLastReceivedServerFrame();
+		LatestReceivedTargetStateFrame = NetworkPhysicsComponent->GetLatestReceivedTargetStateFrame();
+		ForwardPredictionTime = NetworkPhysicsComponent->GetForwardPredictionTime();
+		CurrentSimProxyInputDecayAtRuntime = NetworkPhysicsComponent->GetCurrentSimProxyInputDecayAtRuntime();
+		CurrentInputDecay = NetworkPhysicsComponent->GetCurrentInputDecay();
+	}
+}
+
+UScriptStruct* FNetworkPhysicsDebugData::GetScriptStruct() const
 {
 	return StaticStruct();
 }
@@ -243,7 +270,7 @@ void FChaosNetInstantMovementEffectsQueue::ToString(FAnsiStringBuilderBase& Out)
 	for (int32 EffectIndex = 0; EffectIndex < Effects.Num(); ++EffectIndex)
 	{
 		const FChaosNetInstantMovementEffect& ScheduledEffect = Effects[EffectIndex];
-		Out.Appendf("Effect Index %d: ServerFrame %d, ", EffectIndex, ScheduledEffect.ExecutionServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect.Get().ToSimpleString() : TEXT("INVALID INSTANCED STRUCT EFFECT") );
+		Out.Appendf("Effect Index %d: ServerFrame %d, %s", EffectIndex, ScheduledEffect.ExecutionServerFrame, ScheduledEffect.Effect.IsValid() ? *ScheduledEffect.Effect.Get().ToSimpleString() : TEXT("INVALID INSTANCED STRUCT EFFECT") );
 		Out.AppendChar('\n');
 	}
 	Out.Appendf("--------------------------------------------------------------------------------\n");

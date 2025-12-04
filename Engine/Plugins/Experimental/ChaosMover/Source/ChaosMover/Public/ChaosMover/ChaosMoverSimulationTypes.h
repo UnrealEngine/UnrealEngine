@@ -209,14 +209,54 @@ struct FChaosMoverTimeStepDebugData : public FMoverDataStructBase
 	virtual FMoverDataStructBase* Clone() const override;
 	virtual UScriptStruct* GetScriptStruct() const override;
 
-	void SetTimeStep(const FMoverTimeStep& InTimeStep);
+	CHAOSMOVER_API void SetTimeStep(const FMoverTimeStep& InTimeStep);
 
-	// This is so CVD can display TimeStep.bIsResimulating properly, which does not exist in FMoverTimeStep in a way that will show up by default
+	// This is so CVD can display TimeStep.bIsResimulating properly, which does not exist in FMoverTimeStep in a way that will show up by default (bitflag)
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
 	bool bIsResimulating = false;
 
+	// This is so CVD can display TimeStep.bIsFirstResimFrame properly, which does not exist in FMoverTimeStep in a way that will show up by default (bitflag)
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	bool bIsFirstResimFrame = false;
+
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
 	FMoverTimeStep TimeStep;
+};
+
+// Structure for tracing some network physics info to CVD
+USTRUCT()
+struct FNetworkPhysicsDebugData : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+	virtual FMoverDataStructBase* Clone() const override;
+	virtual UScriptStruct* GetScriptStruct() const override;
+
+	CHAOSMOVER_API void Set(const FAsyncNetworkPhysicsComponent* NetworkPhysicsComponent);
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	bool bIsLocallyControlled = false;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	EPhysicsReplicationMode PhysicsReplicationMode = EPhysicsReplicationMode::Default;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	int32 NetworkPhysicsTickOffset = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	int32 LastReceivedServerFrame = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	int32 LatestReceivedTargetStateFrame = INDEX_NONE;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	float ForwardPredictionTime = -1.0f;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	float CurrentSimProxyInputDecayAtRuntime = -1.0f;
+
+	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
+	float CurrentInputDecay = -1.0f;
 };
 
 UINTERFACE(BlueprintType, MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))

@@ -894,13 +894,21 @@ void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	if (FChaosVisualDebuggerTrace::IsTracing())
 	{
-		static FName NAME_LocalSimImput("LocalSimImput");
-		static FName NAME_InternalSimData("InternalSimData");
-		static FName NAME_DebugSimData("DebugSimData");
-
+		// Trace time step info
 		FChaosMoverTimeStepDebugData& TimeStepDebugData = DebugSimData.FindOrAddMutableDataByType<FChaosMoverTimeStepDebugData>();
 		TimeStepDebugData.SetTimeStep(TimeStep);
 
+		// Trace network physics info
+		if (const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>())
+		{
+			FNetworkPhysicsDebugData& NetworkPhysicsDebugData = DebugSimData.FindOrAddMutableDataByType<FNetworkPhysicsDebugData>();
+			NetworkPhysicsDebugData.Set(SimInputs->AsyncNetworkPhysicsComponent);
+		}
+
+		// Prepare tracing of LocalSimInput, InternalSimData and DebugSimData
+		static FName NAME_LocalSimImput("LocalSimImput");
+		static FName NAME_InternalSimData("InternalSimData");
+		static FName NAME_DebugSimData("DebugSimData");
 		UE::MoverUtils::NamedDataCollections LocalSimDataCollections (
 			{				
 				{ NAME_LocalSimImput, &LocalSimInput},
