@@ -1180,6 +1180,9 @@ public:
 	/** Returns the rendering scene associated with this component */
 	ENGINE_API class FSceneInterface* GetScene() const;
 
+	/** Returns the physics scene associated with this component */
+	ENGINE_API FPhysScene* GetPhysicsScene() const;
+
 	/** Return the ULevel that this Component is part of. */
 	ENGINE_API ULevel* GetComponentLevel() const;
 
