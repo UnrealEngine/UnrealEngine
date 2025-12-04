@@ -96,10 +96,10 @@ TEST_CASE("IntervalTree")
 	auto Validate = [&](AutoRTFM::FIntervalTree& IntervalTree, std::vector<FInterval> ExpectedIntervals)
 	{
 		std::vector<FInterval> GotIntervals;
-		IntervalTree.ForEach([&](uintptr_t Start, uintptr_t End)
+		for (AutoRTFM::FIntervalTree::FRange Range : IntervalTree)
 		{
-			GotIntervals.push_back({Start, End});
-		});
+			GotIntervals.push_back({Range.Start, Range.End});
+		}
 		REQUIRE(ExpectedIntervals.empty() == IntervalTree.IsEmpty());
 		for (size_t I = 0, N = std::min(ExpectedIntervals.size(), GotIntervals.size()); I < N; I++)
 		{
@@ -283,7 +283,6 @@ TEST_CASE("IntervalTree.Benchmarks")
 		}
 		return Intervals;
 	};
-	
 
 	BENCHMARK_ADVANCED("Insert")(Catch::Benchmark::Chronometer Meter)
 	{
@@ -302,7 +301,7 @@ TEST_CASE("IntervalTree.Benchmarks")
 	// otherwise a random set of addresses outside of those intervals.
 	auto PopulateIntervalTreeAndPickAddresses = [&](bool bUsed) -> std::vector<void*>
 	{
-		std::mt19937 Rand(4242);
+		std::mt19937 Rand(/* Seed */ 4242);
 		
 		const std::vector<FInterval> Intervals = bUsed ? PopulateIntervalTree().Used : PopulateIntervalTree().Free;
 
@@ -337,6 +336,24 @@ TEST_CASE("IntervalTree.Benchmarks")
 			{
 				IntervalTree.Contains(Address, 4);
 			}
+		});
+	};
+
+	BENCHMARK_ADVANCED("Merge")(Catch::Benchmark::Chronometer Meter)
+	{
+		PopulateIntervalTree();
+		AutoRTFM::FIntervalTree OtherIntervalTree;
+		{
+			const FTreeIntervals Intervals = BuildIntervals(/* Seed */ 1234, /* MaxUsed */ 10'000);
+			for (FInterval Interval : Intervals.Used)
+			{
+				OtherIntervalTree.Insert(Ptr(Interval.Start), Interval.Size());
+			}
+		}
+
+		Meter.measure([&]
+		{
+			IntervalTree.Merge(OtherIntervalTree);
 		});
 	};
 }
