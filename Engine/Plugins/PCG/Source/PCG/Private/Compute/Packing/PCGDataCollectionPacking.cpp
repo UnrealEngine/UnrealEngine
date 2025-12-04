@@ -495,7 +495,7 @@ namespace PCGDataCollectionPackingHelpers
 
 		const FPCGDataTypeIdentifier& Type = InDataDesc.GetType();
 
-		if (!ensure(PCGComputeHelpers::IsTypeAllowedInDataCollection(Type)))
+		if (!PCGComputeHelpers::IsTypeAllowedInDataCollection(Type))
 		{
 			return 0u;
 		}
