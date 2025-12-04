@@ -57,7 +57,7 @@ export type BuildHealthFilterModalProps = {
     onRevert?: () => any;
 
     // The delegate to execute when the Build Health Filter has been deleted.
-    onDeleteSuccess?: () => any;
+    onDeleteSuccess?: (oldFilterProjectId? : string) => any;
 };
 
 // #endregion -- Private Types --
@@ -136,10 +136,10 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
         }
     };
 
-    const handleDeleteClick = async () => {
+    const handleDeleteClick = async (oldFilterProjectId? : string) => {
         const savedFilter = await Delete();
         if (savedFilter) {
-            onDeleteSuccess?.();
+            onDeleteSuccess?.(oldFilterProjectId);
         }
     };
 
@@ -237,7 +237,7 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
             {(isNewFilter || isEditorOwner) && <PrimaryButton disabled={(!isNewFilter && !isOldAndNewDiff)} onClick={() => { handleSaveClick(); }} text="Save" />}
             {!isNewFilter && <PrimaryButton onClick={() => { handleSaveAsCopyClick(); }} text="Save As Copy" />}
             {!isNewFilter && isOldAndNewDiff && <PrimaryButton onClick={() => { handleRevertClick(); }} text="Revert" />}
-            {!isNewFilter && <PrimaryButton disabled={buildHealthFilter.filterOwner !== null && buildHealthFilter.filterOwner !== dashboard.userId} onClick={() => { handleDeleteClick(); }} text="Delete" />}
+            {!isNewFilter && <PrimaryButton disabled={buildHealthFilter.filterOwner !== null && buildHealthFilter.filterOwner !== dashboard.userId} onClick={() => { handleDeleteClick(buildHealthFilter?.filterProjectId); }} text="Delete" />}
         </Dialog >
     );
 };

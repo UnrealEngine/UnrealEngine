@@ -271,10 +271,10 @@ export const BuildHealthFilterComponent: React.FC<{ handler: BuildHealthDataHand
             buildHealthOptions.setBuildHealthFilterId(savedFilter.id);
             handler.getProjectFiltersData(savedFilter.filterProject);
         },
-        onDeleteSuccess: () => {
+        onDeleteSuccess: (oldFilterProjectId?: string) => {
             setModalVisible(false);
             buildHealthOptions.setBuildHealthFilterId(null);
-            handler.getProjectFiltersData();
+            handler.getProjectFiltersData(oldFilterProjectId);
         },
         onRevert: () => {
             setModalVisible(false);
