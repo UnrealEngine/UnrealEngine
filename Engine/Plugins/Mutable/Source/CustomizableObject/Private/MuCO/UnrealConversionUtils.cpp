@@ -800,13 +800,14 @@ namespace UnrealConversionUtils
 			 int32 NumBones = SrcSkinWeightBuffer.GetDataVertexBuffer()->GetNumBoneWeights();
 
 			 DestSkinWeightBuffer.SetUse16BitBoneIndex(SrcSkinWeightBuffer.Use16BitBoneIndex());
+			 DestSkinWeightBuffer.SetNeedsCPUAccess(bAllowCPUAccess);
+
 			 FSkinWeightDataVertexBuffer* SkinWeightDataVertexBuffer = DestSkinWeightBuffer.GetDataVertexBuffer();
 			 SkinWeightDataVertexBuffer->SetMaxBoneInfluences(NumBoneInfluences);
 			 SkinWeightDataVertexBuffer->Init(NumBones, NumVertices);
 
 			 if (NumVertices)
 			 {
-				 DestSkinWeightBuffer.SetNeedsCPUAccess(bAllowCPUAccess);
 
 				 const void* SrcData = SrcSkinWeightBuffer.GetDataVertexBuffer()->GetWeightData();
 				 void* Data = SkinWeightDataVertexBuffer->GetWeightData();
