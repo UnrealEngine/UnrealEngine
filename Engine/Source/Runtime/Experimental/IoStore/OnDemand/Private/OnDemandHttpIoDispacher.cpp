@@ -430,40 +430,55 @@ ENUM_CLASS_FLAGS(EHttpRequestFlags);
 struct FHttpRequest final
 	: TConcurrentLinearObject<FHttpRequest, FHttpRequestBlockAllocationTag>
 	, TIntrusiveListElement<FHttpRequest>
+	, IIoHttpRequestHandle
 {
-	using FFlags				= TAtomicFlags<EHttpRequestFlags>;
-	static uint32				NextSeqNo;
+	using FRefCountValue			= FReturnedRefCountValue;
+	using FFlags					= TAtomicFlags<EHttpRequestFlags>;
+	static uint32					NextSeqNo;
 
-	EHttpRequestType			GetHttpRequestType() const { return Options.GetCategory() == 1 ? EHttpRequestType::Installed : EHttpRequestType::Streaming; }
-	void						AddRef() { RefCount.fetch_add(1, std::memory_order_relaxed); }
-	inline void					Release();
+	EHttpRequestType				GetHttpRequestType() const		{ return Options.GetCategory() == 1 ? EHttpRequestType::Installed : EHttpRequestType::Streaming; }
+	virtual EIoErrorCode			GetStatus() const override		{ return CompletionStatus.load(std::memory_order_acquire); }
 
-	FIoHash						ChunkHash;
-	FIoHash						CacheKey; //TODO make this smaller the IAS cache only uses 64 bit cache keys
-	FIoHttpRequestCompleted 	OnCompleted;
-	FIoHttpHeaders				Headers;
-	FIoHttpOptions				Options;
-	FIoBuffer					Buffer;
-	FIoRelativeUrl				RelativeUrl;
-	FHttpRequest*				Next = nullptr;
-	FName						HostGroupName;
-	EIoErrorCode				CacheStatus = EIoErrorCode::Unknown;
-	FFlags						Flags;
-	std::atomic<int32>			RefCount{0};
-	std::atomic<EIoErrorCode>	CompletionStatus{EIoErrorCode::Unknown};
-	uint32						SeqNo = ++NextSeqNo;
+	virtual void					AddRef() const override			{ RefCount.fetch_add(1, std::memory_order_acq_rel); }
+	virtual FRefCountValue			GetRefCount() const override	{ return FRefCountValue(RefCount.load(std::memory_order_relaxed)); }
+	virtual inline FRefCountValue	Release() const override;
 
-	TSharedPtr<FCancellationToken> CancellationToken;
+	FIoHash							ChunkHash;
+	FIoHash							CacheKey; //TODO make this smaller the IAS cache only uses 64 bit cache keys
+	FIoHttpRequestCompleted 		OnCompleted;
+	FIoHttpHeaders					Headers;
+	FIoHttpOptions					Options;
+	FIoBuffer						Buffer;
+	FIoRelativeUrl					RelativeUrl;
+	FHttpRequest*					Next = nullptr;
+	FName							HostGroupName;
+	EIoErrorCode					CacheStatus = EIoErrorCode::Unknown;
+	FFlags							Flags;
+	mutable std::atomic<int32>		RefCount{0};
+	std::atomic<EIoErrorCode>		CompletionStatus{EIoErrorCode::Unknown};
+	uint32							SeqNo = ++NextSeqNo;
+
+	TSharedPtr<FCancellationToken>	CancellationToken;
 };
 using FHttpRequestList = TIntrusiveList<FHttpRequest>;
 
 ////////////////////////////////////////////////////////////////////////////////
-void FHttpRequest::Release()
+FReturnedRefCountValue FHttpRequest::Release() const
 {
-	if (RefCount.fetch_sub(1, std::memory_order_acq_rel) == 1)
+	const int32 PrevRefs = RefCount.fetch_sub(1, std::memory_order_acq_rel);
+	if (PrevRefs == 1)
 	{
+		ensureMsgf(Next == nullptr, TEXT("The HTTP request must not be released while in a batch"));
+#if !UE_BUILD_SHIPPING 
+		const EHttpRequestFlags CurrentFlags = Flags.Get(std::memory_order_acq_rel);
+		ensureMsgf(CurrentFlags == EHttpRequestFlags::None || EnumHasAnyFlags(CurrentFlags, EHttpRequestFlags::Completing | EHttpRequestFlags::Completed),
+			TEXT("The HTTP request handle must not be released before the completion callback has been triggered."));
+#endif
 		delete this;
 	}
+
+	check(PrevRefs > 0);
+	return FReturnedRefCountValue(PrevRefs - 1);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -998,20 +1013,18 @@ private:
 	virtual bool					IsHostGroupRegistered(const FName& HostGroup) override;
 	virtual bool					IsHostGroupOk(const FName& HostGroup) override;
 	virtual FHostGroupRegistered&	OnHostGroupRegistered() override { return HostGroupRegisterd; }
-	virtual FIoHttpRequestHandle	CreateRequest(
-										FIoHttpRequestHandle& First,
-										FIoHttpRequestHandle& Last,
+	virtual FIoHttpRequest			CreateRequest(
+										IIoHttpRequestHandle*& First,
+										IIoHttpRequestHandle*& Last,
 										const FName& HostGroupName,
 										const FIoRelativeUrl& RelativeUrl,
 										const FIoHttpOptions& Options,
 										FIoHttpHeaders&& Headers,
 										FIoHttpRequestCompleted&& OnCompleted,
 										const FIoHash* ChunkHash) override;
-	virtual void					IssueRequest(FIoHttpRequestHandle RequestHandle) override;
-	virtual void					ReleaseRequest(FIoHttpRequestHandle Handle) override;
-	virtual void					CancelRequest(FIoHttpRequestHandle Handle) override;
-	virtual void					UpdateRequestPriority(FIoHttpRequestHandle Handle, int32 NewPriority) override;
-	virtual EIoErrorCode			GetRequestStatus(FIoHttpRequestHandle Handle) override;
+	virtual void					IssueRequest(IIoHttpRequestHandle& Handle) override;
+	virtual void					CancelRequest(FIoHttpRequest Handle) override;
+	virtual void					UpdateRequestPriority(FIoHttpRequest Handle, int32 NewPriority) override;
 
 	virtual FIoStatus				CacheResponse(const FIoHttpResponse& Response) override;
 	virtual FIoStatus				EvictFromCache(const FIoHttpResponse& Response) override;
@@ -1289,9 +1302,9 @@ bool FHttpDispatcher::IsHostGroupOk(const FName& HostGroup)
 	return Existing.IsConnected();
 }
 
-FIoHttpRequestHandle FHttpDispatcher::CreateRequest(
-	FIoHttpRequestHandle& First,
-	FIoHttpRequestHandle& Last,
+FIoHttpRequest FHttpDispatcher::CreateRequest(
+	IIoHttpRequestHandle*& First,
+	IIoHttpRequestHandle*& Last,
 	const FName& HostGroupName,
 	const FIoRelativeUrl& RelativeUrl,
 	const FIoHttpOptions& Options,
@@ -1300,7 +1313,7 @@ FIoHttpRequestHandle FHttpDispatcher::CreateRequest(
 	const FIoHash* ChunkHash)
 	
 {
-	FHttpRequest* Request = new FHttpRequest();
+	FHttpRequest* Request	= new FHttpRequest();
 	Request->OnCompleted	= MoveTemp(OnCompleted);
 	Request->Headers		= MoveTemp(Headers);
 	Request->Options		= Options;
@@ -1319,32 +1332,24 @@ FIoHttpRequestHandle FHttpDispatcher::CreateRequest(
 		Request->CacheKey	= GetCacheKey(HostGroupName, Request->RelativeUrl, Request->Headers, Request->Options);
 	}
 
-	if (Last == 0)
+	if (Last == nullptr)
 	{
-		ensure(First == 0);
-		First = UPTRINT(Request);
+		ensure(First == nullptr);
+		First = Request;
 	}
 	else
 	{
-		FHttpRequest* BatchLast = reinterpret_cast<FHttpRequest*>(Last);
-		BatchLast->Next = Request;
+		static_cast<FHttpRequest*>(Last)->Next = Request;
 	}
-	Last = UPTRINT(Request);
+	Last = Request;
 
-	Request->AddRef();
-	return reinterpret_cast<FIoHttpRequestHandle>(Request);
+	return FIoHttpRequest(Request);
 }
 
-void FHttpDispatcher::IssueRequest(FIoHttpRequestHandle RequestHandle)
+void FHttpDispatcher::IssueRequest(IIoHttpRequestHandle& Handle)
 {
-	ensure(RequestHandle != 0);
-	if (RequestHandle == 0)
-	{
-		return;
-	}
-
 	bool bWakeUp				= false;
-	FHttpRequest* NextRequest	= reinterpret_cast<FHttpRequest*>(RequestHandle);
+	FHttpRequest* NextRequest	= static_cast<FHttpRequest*>(&Handle);
 
 	while (NextRequest != nullptr)
 	{
@@ -1352,6 +1357,7 @@ void FHttpDispatcher::IssueRequest(FIoHttpRequestHandle RequestHandle)
 		NextRequest				= Request->Next;
 		Request->Next			= nullptr;
 
+		// The dispatcher holds a reference to the request until completed
 		Request->AddRef();
 		Request->Flags.Add(EHttpRequestFlags::Issued);
 		if (TryReadFromCache(Request) == false)
@@ -1367,15 +1373,13 @@ void FHttpDispatcher::IssueRequest(FIoHttpRequestHandle RequestHandle)
 	}
 }
 
-void FHttpDispatcher::CancelRequest(FIoHttpRequestHandle Handle)
+void FHttpDispatcher::CancelRequest(FIoHttpRequest Handle)
 {
-	ensure(Handle != 0);
-	if (Handle == 0)
+	FHttpRequest* Request = static_cast<FHttpRequest*>(Handle.GetHandle());
+	if (Request == nullptr)
 	{
 		return;
 	}
-
-	FHttpRequest* Request = reinterpret_cast<FHttpRequest*>(Handle);
 
 	const EHttpRequestFlags CurrentFlags = Request->Flags.Get();
 	if (EnumHasAnyFlags(CurrentFlags, EHttpRequestFlags::CancelRequested | EHttpRequestFlags::Completing | EHttpRequestFlags::Completed))
@@ -1407,28 +1411,17 @@ void FHttpDispatcher::CancelRequest(FIoHttpRequestHandle Handle)
 	}
 }
 
-void FHttpDispatcher::UpdateRequestPriority(FIoHttpRequestHandle Handle, int32 NewPriority)
+void FHttpDispatcher::UpdateRequestPriority(FIoHttpRequest Handle, int32 NewPriority)
 {
-	ensure(Handle != 0);
-	if (Handle == 0)
+	FHttpRequest* Request = static_cast<FHttpRequest*>(Handle.GetHandle());
+	if (Request == nullptr)
 	{
 		return;
 	}
 
-	FHttpRequest* Request = reinterpret_cast<FHttpRequest*>(Handle);
 	UE_LOG(LogHttpIoDispatcher, Verbose, TEXT("Updating request priority, SeqNo=%u, Priority=%d, NewPriority=%d"),
 		Request->SeqNo, Request->Options.GetPriority(), NewPriority);
 	HttpQueue.Reprioritize(Request, NewPriority);
-}
-
-EIoErrorCode FHttpDispatcher::GetRequestStatus(FIoHttpRequestHandle Handle)
-{
-	if (Handle != 0)
-	{
-		return reinterpret_cast<FHttpRequest*>(Handle)->CompletionStatus.load(std::memory_order_relaxed);
-	}
-
-	return EIoErrorCode::InvalidCode;
 }
 
 FIoStatus FHttpDispatcher::CacheResponse(const FIoHttpResponse& Response)
@@ -1587,25 +1580,6 @@ bool FHttpDispatcher::TryReadFromCache(FHttpRequest* Request)
 	}
 
 	return false;
-}
-
-void FHttpDispatcher::ReleaseRequest(FIoHttpRequestHandle Handle)
-{
-	ensure(Handle != 0);
-	FHttpRequest* NextRequest = reinterpret_cast<FHttpRequest*>(Handle);
-	while (NextRequest != nullptr)
-	{
-		FHttpRequest* Request	= NextRequest;
-		NextRequest				= Request->Next;
-		Request->Next			= nullptr;
-
-#if !UE_BUILD_SHIPPING 
-		const EHttpRequestFlags Flags = Request->Flags.Get();
-		ensureMsgf(Flags == EHttpRequestFlags::None || EnumHasAnyFlags(Flags, EHttpRequestFlags::Completing | EHttpRequestFlags::Completed),
-			TEXT("The HTTP request handle must not be released before the completion callback has been triggered."));
-#endif
-		Request->Release();
-	}
 }
 
 bool FHttpDispatcher::ProcessHttpRequests()

@@ -92,65 +92,30 @@ FIoRelativeUrl FIoRelativeUrl::From(FAnsiStringView Url)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FIoHttpRequest::~FIoHttpRequest()
-{
-	Release();
-}
-
 void FIoHttpRequest::Cancel()
 {
-	if (Handle != 0)
-	{
-		return GHttpIoDispatcher->CancelRequest(Handle);
-	}
+	FIoHttpRequest ToCancel(*this);
+	GHttpIoDispatcher->CancelRequest(ToCancel);
 }
 
 void FIoHttpRequest::UpdatePriorty(int32 NewPriority)
 {
-	if (Handle != 0)
-	{
-		return GHttpIoDispatcher->UpdateRequestPriority(Handle, NewPriority);
-	}
+	FIoHttpRequest ToUpdate(*this);
+	GHttpIoDispatcher->UpdateRequestPriority(ToUpdate, NewPriority);
 }
 
 EIoErrorCode FIoHttpRequest::Status() const
 {
-	if (Handle != 0)
-	{
-		return GHttpIoDispatcher->GetRequestStatus(Handle);
-	}
-
-	return EIoErrorCode::InvalidCode;
-}
-
-void FIoHttpRequest::Release()
-{
-	if (Handle != 0)
-	{
-		GHttpIoDispatcher->ReleaseRequest(Handle);
-		Handle = 0;
-	}
+	return Handle.IsValid() ? Handle->GetStatus() : EIoErrorCode::InvalidCode;
 }
 
 FIoHttpRequest&	FIoHttpRequest::operator=(FIoHttpRequest&& Other)
 {
-	Release();
-	Handle = Other.Handle;
-	Other.Handle = 0;
+	Handle = MoveTemp(Other.Handle);
 	return *this;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FIoHttpBatch::~FIoHttpBatch()
-{
-	if (First != 0)
-	{
-		ensure(Last != 0);
-		GHttpIoDispatcher->ReleaseRequest(First);
-		First = Last = 0;
-	}
-}
-
 FIoHttpRequest FIoHttpBatch::Get(
 	const FName& HostGroup,
 	const FIoRelativeUrl& RelativeUrl,
@@ -159,7 +124,7 @@ FIoHttpRequest FIoHttpBatch::Get(
 	const FIoHash& ChunkHash,
 	FIoHttpRequestCompleted&& OnCompleted)
 {
-	FIoHttpRequestHandle Handle = GHttpIoDispatcher->CreateRequest(
+	return GHttpIoDispatcher->CreateRequest(
 		First,
 		Last,
 		HostGroup,
@@ -168,8 +133,6 @@ FIoHttpRequest FIoHttpBatch::Get(
 		MoveTemp(Headers),
 		MoveTemp(OnCompleted),
 		&ChunkHash);
-
-	return FIoHttpRequest(Handle);
 }
 
 FIoHttpRequest FIoHttpBatch::Get(
@@ -179,7 +142,7 @@ FIoHttpRequest FIoHttpBatch::Get(
 	const FIoHttpOptions& Options,
 	FIoHttpRequestCompleted&& OnCompleted)
 {
-	FIoHttpRequestHandle Handle = GHttpIoDispatcher->CreateRequest(
+	return GHttpIoDispatcher->CreateRequest(
 		First,
 		Last,
 		HostGroup,
@@ -187,8 +150,6 @@ FIoHttpRequest FIoHttpBatch::Get(
 		Options,
 		MoveTemp(Headers),
 		MoveTemp(OnCompleted));
-
-	return FIoHttpRequest(Handle);
 }
 
 FIoHttpRequest FIoHttpBatch::Get(
@@ -210,11 +171,10 @@ FIoHttpRequest FIoHttpBatch::Get(
 
 void FIoHttpBatch::Issue()
 {
-	if (First != 0)
+	if (IIoHttpRequestHandle* ToIssue = First)
 	{
-		ensure(Last != 0);
-		GHttpIoDispatcher->IssueRequest(First);
-		First = Last = 0;
+		First = Last = nullptr;
+		GHttpIoDispatcher->IssueRequest(*ToIssue);
 	}
 }
 
@@ -295,7 +255,7 @@ bool FHttpIoDispatcher::IsHostGroupOk(const FName& HostGroup)
 
 FIoHttpBatch FHttpIoDispatcher::NewBatch()
 {
-	ensure(GHttpIoDispatcher.IsValid());
+	check(GHttpIoDispatcher.IsValid());
 	return FIoHttpBatch();
 }
 
@@ -308,10 +268,10 @@ FIoHttpRequest FHttpIoDispatcher::Get(
 {
 	ensure(GHttpIoDispatcher.IsValid());
 
-	FIoHttpRequestHandle First = 0;
-	FIoHttpRequestHandle Last = 0;
+	IIoHttpRequestHandle* First = nullptr;
+	IIoHttpRequestHandle* Last = nullptr;
 
-	FIoHttpRequestHandle Handle = GHttpIoDispatcher->CreateRequest(
+	FIoHttpRequest Request = GHttpIoDispatcher->CreateRequest(
 		First,
 		Last,
 		HostGroup,
@@ -320,8 +280,12 @@ FIoHttpRequest FHttpIoDispatcher::Get(
 		MoveTemp(Headers),
 		MoveTemp(OnCompleted));
 
-	GHttpIoDispatcher->IssueRequest(First);
-	return FIoHttpRequest(First);
+	if (ensure(First != nullptr))
+	{
+		GHttpIoDispatcher->IssueRequest(*First);
+	}
+
+	return Request; 
 }
 
 FIoHttpRequest FHttpIoDispatcher::Get(
@@ -340,21 +304,22 @@ FIoHttpRequest FHttpIoDispatcher::Get(
 {
 	return Get(HostGroup, RelativeUrl, FIoHttpHeaders(), FIoHttpOptions::Default, MoveTemp(OnCompleted));
 }
- FIoStatus FHttpIoDispatcher::CacheResponse(const FIoHttpResponse& Response)
+
+FIoStatus FHttpIoDispatcher::CacheResponse(const FIoHttpResponse& Response)
 {
-	 ensure(GHttpIoDispatcher.IsValid());
+	 check(GHttpIoDispatcher.IsValid());
 	 return GHttpIoDispatcher->CacheResponse(Response);
 }
 
 FIoStatus FHttpIoDispatcher::EvictFromCache(const FIoHttpResponse& Response)
 {
-	ensure(GHttpIoDispatcher.IsValid());
+	check(GHttpIoDispatcher.IsValid());
 	return GHttpIoDispatcher->EvictFromCache(Response);
 }
 
 FHttpIoDispatcher::FHostGroupRegistered& FHttpIoDispatcher::OnHostGroupRegistered()
 {
-	ensure(GHttpIoDispatcher.IsValid());
+	check(GHttpIoDispatcher.IsValid());
 	return GHttpIoDispatcher->OnHostGroupRegistered();
 }
 
