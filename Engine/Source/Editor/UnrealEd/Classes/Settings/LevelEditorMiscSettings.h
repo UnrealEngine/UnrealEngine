@@ -39,6 +39,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category=Editing, meta=( DisplayName = "Update Navigation Automatically" ))
 	uint32 bNavigationAutoUpdate:1;
 
+	/** If enabled, replacing actors allows copying properties when related by the native parent of the replaced class. */
+	UPROPERTY(EditAnywhere, config, Category=Editing, meta=( DisplayName = "Copy Properties when Replacing with Different Blueprint" ))
+	uint32 bReplaceCopiesPropertiesWhenRelatedByNativeParent:1;
+
 	/** If enabled, replacing actors will respect the scale of the original actor.  Otherwise, the replaced actors will have a scale of 1.0 */
 	UPROPERTY(EditAnywhere, config, Category=Editing, meta=( DisplayName = "Preserve Actor Scale on Replace" ))
 	uint32 bReplaceRespectsScale:1;

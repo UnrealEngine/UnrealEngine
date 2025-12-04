@@ -2455,24 +2455,27 @@ void UEditorActorSubsystem::ReplaceActors(
 
 		// create the actor
 		NewActor = InFactory->CreateActor(Asset, Level, OldTransform, SpawnParams);
-		// For blueprints, try to copy over properties
-		if (bInCopySourceProperties && InFactory->IsA(UActorFactoryBlueprint::StaticClass()))
-		{
-			UBlueprint* Blueprint = CastChecked<UBlueprint>(Asset);
-			// Only try to copy properties if this blueprint is based on the actor
-			UClass* OldActorClass = OldActor->GetClass();
-			if (Blueprint->GeneratedClass->IsChildOf(OldActorClass) && NewActor != nullptr)
-			{
-				NewActor->UnregisterAllComponents();
-				UEngine::FCopyPropertiesForUnrelatedObjectsParams Options;
-				Options.bNotifyObjectReplacement = true;
-				UEditorEngine::CopyPropertiesForUnrelatedObjects(OldActor, NewActor, Options);
-				NewActor->RegisterAllComponents();
-			}
-		}
 
 		if (NewActor)
 		{
+			// For blueprints, optionally try to copy over properties
+			if (bInCopySourceProperties && InFactory->IsA(UActorFactoryBlueprint::StaticClass()))
+			{
+				// Only try to copy properties when the blueprint is a child of a shared native parent
+				const UBlueprint* const Blueprint = CastChecked<UBlueprint>(Asset);
+				UClass* const OldActorClass = OldActor->GetClass();
+				const bool bUseNativeParent = GetDefault<ULevelEditorMiscSettings>()->bReplaceCopiesPropertiesWhenRelatedByNativeParent;
+				const UClass* const ClassToCheck = bUseNativeParent ? GetParentNativeClass(OldActorClass) : OldActorClass;
+				if (Blueprint->GeneratedClass->IsChildOf(ClassToCheck))
+				{
+					NewActor->UnregisterAllComponents();
+					UEngine::FCopyPropertiesForUnrelatedObjectsParams Options;
+					Options.bNotifyObjectReplacement = true;
+					UEditorEngine::CopyPropertiesForUnrelatedObjects(OldActor, NewActor, Options);
+					NewActor->RegisterAllComponents();
+				}
+			}
+			
 			// The new actor might not have a root component
 			USceneComponent* const NewActorRootComponent = NewActor->GetRootComponent();
 			if (NewActorRootComponent)
