@@ -43,7 +43,8 @@ void SColorSlider::Construct(const FArguments& InArgs)
 		.Value(InArgs._Value)
 		.OnMouseCaptureBegin(InArgs._OnBeginSliderMovement)
 		.OnMouseCaptureEnd(InArgs._OnEndSliderMovement)
-		.OnValueChanged(InArgs._OnValueChanged);
+		.OnValueChanged(InArgs._OnValueChanged)
+		.PreventThrottling(InArgs._PreventThrottling);
 
 	TSharedPtr<SHorizontalBox> ColorWidget = SNew(SHorizontalBox);
 

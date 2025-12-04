@@ -168,6 +168,7 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 													.OnValueChanged(this, &SColorPicker::HandleColorWheelValueChanged)
 													.OnMouseCaptureBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
 													.OnMouseCaptureEnd(this, &SColorPicker::HandleInteractiveChangeEnd)
+													.PreventThrottling(true)
 											]
 
 										+ SHorizontalBox::Slot()
@@ -200,6 +201,7 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 													.OnValueChanged(this, &SColorPicker::HandleColorSpectrumValueChanged)
 													.OnMouseCaptureBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
 													.OnMouseCaptureEnd(this, &SColorPicker::HandleInteractiveChangeEnd)
+													.PreventThrottling(true)
 											]
 									]
 							]
@@ -526,6 +528,7 @@ void SColorPicker::GenerateInlineColorPickerContent()
 					.OnValueChanged(this, &SColorPicker::HandleColorWheelValueChanged)
 					.OnMouseCaptureBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
 					.OnMouseCaptureEnd(this, &SColorPicker::HandleInteractiveChangeEnd)
+					.PreventThrottling(true)
 			]
 
 		+ SHorizontalBox::Slot()
@@ -712,7 +715,8 @@ TSharedRef<SWidget> SColorPicker::MakeColorSlider( EColorPickerChannels Channel 
 		.Visibility(this, &SColorPicker::HandleColorPickerModeVisibility, EColorPickerModes::Wheel)
 		.OnBeginSliderMovement(const_cast<SColorPicker*>(this), &SColorPicker::HandleInteractiveChangeBegin)
 		.OnEndSliderMovement(const_cast<SColorPicker*>(this), &SColorPicker::HandleInteractiveChangeEnd)
-		.OnValueChanged(const_cast<SColorPicker*>(this), &SColorPicker::HandleColorSpinBoxValueChanged, Channel);
+		.OnValueChanged(const_cast<SColorPicker*>(this), &SColorPicker::HandleColorSpinBoxValueChanged, Channel)
+		.PreventThrottling(true);
 }
 
 

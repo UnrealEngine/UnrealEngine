@@ -35,6 +35,7 @@ public:
 		, _GradientColors()
 		, _HasAlphaBackground(false)
 		, _UseSRGB(true)
+		, _PreventThrottling(false)
 		, _OnValueChanged()
 		, _OnBeginSliderMovement()
 		, _OnEndSliderMovement()
@@ -77,6 +78,9 @@ public:
 
 		/** Whether to display sRGB color */
 		SLATE_ATTRIBUTE(bool, UseSRGB)
+
+		/** Whether to update the viewport with every single change to the value during dragging */
+		SLATE_ARGUMENT(bool, PreventThrottling)
 
 		/** Called when the value is changed by the Slider or SpinBox */
 		SLATE_EVENT(FOnValueChanged, OnValueChanged)
