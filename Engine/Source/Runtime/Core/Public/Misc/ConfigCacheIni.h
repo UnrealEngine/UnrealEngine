@@ -1088,12 +1088,22 @@ enum class EBranchReplayMethod : uint8
 };
 
 
-// NOTE: These are currently unused - here for future use
+// this is the ordering within dynamic layers - for any given priority, the order is indeterminate (controlled by discovery of the 
+// file on disk, or pulled down from hotfix server, etc)
 enum class DynamicLayerPriority : uint16
 {
+	// unknown priority, lowest priority
 	Unknown = 0,
-	Plugin = 20,
+	// plugins built into UE (a project can disable them, but these may want to override settings in a project plugin)
+	EnginePlugin = 10,
+	Plugin UE_DEPRECATED(5.8, "DynamicLayerPriority::Plugin is deprecated, use EnginePlugin or ProjectPlugin instead") = 20,
+	// plugins in Project/Plugins, or external locations, that the project has enabled
+	ProjectPlugin = 30,
+	// this special layer allows for a .ini file specified in the project to override any plugin settings, just in cast that is needed
+	ProjectPluginOverrides = 49,
+	// GameFeaturePlugins tend to come and go, and expect to override other plugin settings
 	GameFeature = 50,
+	// hotfixes are generally going to the highest priority to be able to override any setting
 	Hotfix = 80,
 };
 
@@ -1155,8 +1165,8 @@ public:
 	 * Additonally, returns the FConfigFIle object that contains just the loaded sections
 	 * Can return the modified sections if the callers wants to reloadconfig on classes
 	 */
-	CORE_API bool AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker=nullptr, TSet<FString>* GlobalConfigFileCache=nullptr, TSet<FString>* PluginConfigFileCache=nullptr);
-	CORE_API bool AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>& Layers, FConfigModificationTracker* ModificationTracker=nullptr, TSet<FString>* GlobalConfigFileCache=nullptr, TSet<FString>* PluginConfigFileCache=nullptr, bool bForceFullDynamicLayerUpdate=false);
+	CORE_API bool AddDynamicLayerToHierarchy(const FString& Filename, FConfigModificationTracker* ModificationTracker=nullptr, const TSet<FString>* GlobalConfigFileCache=nullptr, const TSet<FString>* PluginConfigFileCache=nullptr);
+	CORE_API bool AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>& Layers, FConfigModificationTracker* ModificationTracker=nullptr, const TSet<FString>* GlobalConfigFileCache=nullptr, const TSet<FString>* PluginConfigFileCache=nullptr, bool bForceFullDynamicLayerUpdate=false);
 
 	UE_DEPRECATED(5.6, "Use AddDynamicLayersToHierarchy that takes a FDynamicLayerInfo list")
 	CORE_API bool AddDynamicLayersToHierarchy(const TArray<FString>& Filenames, FName Tag=NAME_None, DynamicLayerPriority Priority=DynamicLayerPriority::Unknown, FConfigModificationTracker* ModificationTracker =nullptr);

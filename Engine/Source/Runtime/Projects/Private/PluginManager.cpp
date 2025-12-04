@@ -182,7 +182,7 @@ namespace DiscoveredPluginMapUtils
 	}
 
 	/** Removes/Forgets all other known versions of the specified plugin entry. Retains the one "offered" version (which was prioritized and positioned for the rest of UE). */
-	static void DiscardAllSupressedVersions(FDiscoveredPluginMap::ValueType& PluginMapValue)
+	static void DiscardAllSuppressedVersions(FDiscoveredPluginMap::ValueType& PluginMapValue)
 	{
 		// The "top" (last) plugin in the list is the one we "offer". Keep it, discard the rest.
 		PluginMapValue.RemoveAtSwap(0, PluginMapValue.Num()-1);
@@ -566,7 +566,7 @@ void FPluginManager::RefreshPluginsList()
 		else
 		{
 			// Forget all the other discovered versions (which we assume aren't enabled/mounted)
-			DiscoveredPluginMapUtils::DiscardAllSupressedVersions(Iter.Value());
+			DiscoveredPluginMapUtils::DiscardAllSuppressedVersions(Iter.Value());
 		}
 	}
 
@@ -1921,7 +1921,8 @@ void FPluginManager::ProcessEnabledPlugins(FPluginDiscoveryContext& Context)
 
 		// register this plugin, so it can be found right now, but also when loading other platforms, or when modifying it by other plugins
 		const bool bIncludePluginNameInBranchName = false;
-		FConfigCacheIni::RegisterPlugin(PluginName, Plugin.GetBaseDir(), Plugin.GetExtensionBaseDirs(), DynamicLayerPriority::Plugin, bIncludePluginNameInBranchName);
+		DynamicLayerPriority LayerPrio = Plugin.GetType() == EPluginType::Engine ? DynamicLayerPriority::EnginePlugin : DynamicLayerPriority::ProjectPlugin;
+		FConfigCacheIni::RegisterPlugin(PluginName, Plugin.GetBaseDir(), Plugin.GetExtensionBaseDirs(), LayerPrio, bIncludePluginNameInBranchName);
 
 		FConfigContext ConfigContext = FConfigContext::ReadIntoGConfig();
 		ConfigContext.ChangeTracker = &ChangeTracker;

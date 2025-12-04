@@ -2539,6 +2539,13 @@ namespace AutomationScripts
 					return false;
 				}
 
+				// special dynamic layer file
+				const string PluginOverridePrefix = "pluginoverride";
+				if (NormalizedPath.StartsWith(PluginOverridePrefix))
+				{
+					return true;
+				}
+
 				if (PlatformExtensionName != null)
 				{
 					if (NormalizedPath.StartsWith(PlatformExtensionName, StringComparison.InvariantCultureIgnoreCase))

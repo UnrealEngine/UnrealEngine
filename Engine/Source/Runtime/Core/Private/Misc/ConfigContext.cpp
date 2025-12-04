@@ -1205,6 +1205,19 @@ bool FConfigContext::LoadIniFileHierarchy()
 	}
 
 	Branch->FinalCombinedLayers = Branch->InMemoryFile;
+
+	// look for some standard dynamic layers that we know to look for now
+	if (!bIsForPlugin && !ProjectConfigDir.IsEmpty())
+	{
+		FString ProjectPluginsOverride = FPaths::Combine(ProjectConfigDir, FString::Printf(TEXT("PluginOverride%s.ini"), *BaseIniName));
+
+		// use the DynamicLayers version so we can specify the priority
+		if (Branch->AddDynamicLayersToHierarchy({ { ProjectPluginsOverride, NAME_None, (uint16)DynamicLayerPriority::ProjectPluginOverrides } }, nullptr, StagedGlobalConfigCache, nullptr))
+		{
+			bReadAnyFile = true;
+		}
+	}
+
 	return bReadAnyFile;
 }
 
