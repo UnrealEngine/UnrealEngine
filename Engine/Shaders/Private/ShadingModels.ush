@@ -231,12 +231,8 @@ FDirectLighting DefaultLitBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLig
 		}
 		else
 		{
-#if SHADING_PATH_MOBILE
-			InitMobile(Context, N, V, AreaLight.SpecularL, AreaLight.NoL);
-#else
 			Init(Context, N, V, AreaLight.SpecularL);
-#endif
-
+			
 			NoV = Context.NoV;
 			VoH = Context.VoH;
 			NoH = Context.NoH;
@@ -587,11 +583,7 @@ void GetProfileDualSpecular(uint SubsurfaceProfileInt, half Roughness, half Opac
 FDirectLighting SubsurfaceProfileBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
 	BxDFContext Context;
-#if SHADING_PATH_MOBILE
-	InitMobile(Context, N, V, AreaLight.SpecularL, AreaLight.NoL);
-#else
 	Init( Context, N, V, AreaLight.SpecularL );
-#endif
 	SphereMaxNoH( Context, AreaLight.SphereSinAlpha, true );
 	Context.NoV = saturate( abs( Context.NoV ) + 1e-5 );
 
@@ -678,11 +670,7 @@ FDirectLighting ClothBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight Ar
 	const float  Cloth		= saturate(GBuffer.CustomData.a);
 
 	BxDFContext Context;
-#if SHADING_PATH_MOBILE
-	InitMobile(Context, N, V, AreaLight.SpecularL, AreaLight.NoL);
-#else
 	Init( Context, N, V, AreaLight.SpecularL );
-#endif
 	SphereMaxNoH( Context, AreaLight.SphereSinAlpha, true );
 	Context.NoV = saturate( abs( Context.NoV ) + 1e-5 );
 
@@ -983,11 +971,7 @@ FDirectLighting EyeBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight Area
 #endif
 
 	BxDFContext Context;
-#if SHADING_PATH_MOBILE
-	InitMobile(Context, N, V, AreaLight.SpecularL, AreaLight.NoL);
-#else
 	Init( Context, N, V, AreaLight.SpecularL );
-#endif
 	SphereMaxNoH( Context, AreaLight.SphereSinAlpha, false );
 	Context.NoV = saturate( abs( Context.NoV ) + 1e-5 );
 	const bool bIsRect = IsRectLight(AreaLight);
