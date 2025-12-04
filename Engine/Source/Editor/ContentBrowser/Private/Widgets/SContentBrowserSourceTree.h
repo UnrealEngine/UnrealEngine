@@ -201,6 +201,10 @@ namespace UE::Editor::ContentBrowser::Private
 		void LoadSettings(const FString& InIniFilename, const FString& InIniSection, const FString& InSettingsString);
 
 		bool HasSearch() const { return Search.IsValid(); }
+		
+		virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+		virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+		virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 		TSharedPtr<SSearchToggleButton> GetSearchToggleButton() const;
 

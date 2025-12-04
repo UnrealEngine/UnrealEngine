@@ -500,6 +500,31 @@ namespace UE::Editor::ContentBrowser::Private
 		}
 	}
 
+	void SContentBrowserSourceTreeArea::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		if (BodyScrollableWidget.IsValid())
+		{
+			BodyScrollableWidget->GetScrollWidget()->OnDragEnter(MyGeometry, DragDropEvent);
+		}
+	}
+
+	void SContentBrowserSourceTreeArea::OnDragLeave(const FDragDropEvent& DragDropEvent)
+	{
+		if (BodyScrollableWidget.IsValid())
+		{
+			BodyScrollableWidget->GetScrollWidget()->OnDragLeave(DragDropEvent);
+		}
+	}
+
+	FReply SContentBrowserSourceTreeArea::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
+	{
+		if (BodyScrollableWidget.IsValid())
+		{
+			return BodyScrollableWidget->GetScrollWidget()->OnDrop(MyGeometry, DragDropEvent);
+		}
+		return FReply::Unhandled();
+	}
+
 	TSharedPtr<SSearchToggleButton> SContentBrowserSourceTreeArea::GetSearchToggleButton() const
 	{
 		return SearchToggleButton;
