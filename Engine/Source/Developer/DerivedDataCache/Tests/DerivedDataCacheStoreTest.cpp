@@ -315,25 +315,84 @@ static void TestCacheChunks(ICache& Cache, const FCacheKey& Key, const FValueId 
 		BlockingOwner.Wait();
 	}
 
-	// Disabled until Zen is fixed...
-	//{
-	//	INFO("Get Partial Value Out of Bounds");
-	//	FRequestOwner BlockingOwner(EPriority::Blocking);
-	//	Cache.GetChunks({{.Name = Name, .Key = Key, .Id = ValueId, .RawOffset = 1024 * 1024 * 1024, .RawSize = 512 * 1024, .UserData = UserData}}, BlockingOwner, [&](FCacheGetChunkResponse&& Response)
-	//	{
-	//		CHECK(Response.Status == EStatus::Ok);
-	//		CHECK(Response.UserData == UserData);
-	//		CHECK(Response.Name == Name);
-	//		CHECK(Response.Key == Key);
-	//		CHECK(Response.Id == ValueId);
-	//		CHECK(Response.RawOffset == 1024 * 1024 * 1024);
-	//		CHECK(Response.RawSize == 0);
-	//		CHECK(Response.RawHash == Value.GetRawHash());
-	//		CHECK(Response.RawData);
-	//		CHECK(Response.RawData.GetSize() == 0);
-	//	});
-	//	BlockingOwner.Wait();
-	//}
+	{
+		INFO("Get Partial Value Partially Out of Bounds");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.GetChunks({{.Name = Name, .Key = Key, .Id = ValueId, .RawOffset = Value.GetRawSize() - 16 * 1024, .RawSize = 32 * 1024, .UserData = UserData}},
+			BlockingOwner, [&](FCacheGetChunkResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Key == Key);
+			CHECK(Response.Id == ValueId);
+			CHECK(Response.RawOffset == Value.GetRawSize() - 16 * 1024);
+			CHECK(Response.RawSize == 16 * 1024);
+			CHECK(Response.RawHash == Value.GetRawHash());
+			CHECK(Response.RawData.GetSize() == Response.RawSize);
+			CHECK(CheckSequentialIntegerBufferRange(Response.RawData, Response.RawOffset));
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Get Partial Value Hash + Size Partially Out of Bounds");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.GetChunks({{.Name = Name, .Key = Key, .Id = ValueId, .RawOffset = Value.GetRawSize() - 16 * 1024, .RawSize = 32 * 1024,
+			.Policy = ECachePolicy::Default | ECachePolicy::SkipData, .UserData = UserData}},
+			BlockingOwner, [&](FCacheGetChunkResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Key == Key);
+			CHECK(Response.Id == ValueId);
+			CHECK(Response.RawOffset == Value.GetRawSize() - 16 * 1024);
+			CHECK(Response.RawSize == 16 * 1024);
+			CHECK(Response.RawHash == Value.GetRawHash());
+			CHECK(Response.RawData.IsNull());
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Get Partial Value Out of Bounds");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.GetChunks({{.Name = Name, .Key = Key, .Id = ValueId, .RawOffset = 1024 * 1024 * 1024, .RawSize = 512 * 1024, .UserData = UserData}}, BlockingOwner, [&](FCacheGetChunkResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Key == Key);
+			CHECK(Response.Id == ValueId);
+			CHECK(Response.RawOffset == 1024 * 1024 * 1024);
+			CHECK(Response.RawSize == 0);
+			CHECK(Response.RawHash == Value.GetRawHash());
+			CHECK(Response.RawData);
+			CHECK(Response.RawData.GetSize() == 0);
+		});
+		BlockingOwner.Wait();
+	}
+
+	{
+		INFO("Get Partial Value Hash + Size Out of Bounds");
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		Cache.GetChunks({{.Name = Name, .Key = Key, .Id = ValueId, .RawOffset = 1024 * 1024 * 1024, .RawSize = 512 * 1024,
+			.Policy = ECachePolicy::Default | ECachePolicy::SkipData, .UserData = UserData}},
+			BlockingOwner, [&](FCacheGetChunkResponse&& Response)
+		{
+			CHECK(Response.Status == EStatus::Ok);
+			CHECK(Response.UserData == UserData);
+			CHECK(Response.Name == Name);
+			CHECK(Response.Key == Key);
+			CHECK(Response.Id == ValueId);
+			CHECK(Response.RawOffset == 1024 * 1024 * 1024);
+			CHECK(Response.RawSize == 0);
+			CHECK(Response.RawHash == Value.GetRawHash());
+			CHECK(Response.RawData.IsNull());
+		});
+		BlockingOwner.Wait();
+	}
 
 	{
 		INFO("Get Multiple Partial Values");

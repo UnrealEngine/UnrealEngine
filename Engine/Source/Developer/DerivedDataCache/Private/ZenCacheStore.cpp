@@ -1426,10 +1426,9 @@ public:
 						const TRequestWithStats<FCacheGetChunkRequest>& RequestWithStats = Batch[RequestIndex++];
 						RequestWithStats.Stats.Latency = FMonotonicTimeSpan::FromSeconds(HttpResponse->GetStats().GetLatency());
 
+						bool bSucceeded = false;
 						FIoHash RawHash;
-						bool Succeeded = false;
 						uint64 RawSize = 0;
-						FCbObjectView ResultObject = ResultView.AsObjectView();
 						FSharedBuffer RequestedBytes;
 						const FCacheGetChunkRequest& Request = RequestWithStats.Request;
 						if (CacheStore.DebugOptions.ShouldSimulateGetMiss(Request.Key))
@@ -1437,60 +1436,41 @@ public:
 							UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Simulated miss for get of '%s' from '%s'"),
 								*CacheStore.GetName(), *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 						}
-						else
+						else if (RawHash = ResultView[ANSITEXTVIEW("RawHash")].AsHash(); !RawHash.IsZero())
 						{
-							FCbFieldView HashView = ResultObject[ANSITEXTVIEW("RawHash")];
-							RawHash = HashView.AsHash();
-							if (!HashView.HasError())
+							if (EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::SkipData))
 							{
-								FIoHash AttachmentHash = RawHash;
-								const FCbAttachment* Attachment = nullptr;
-								if (EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::SkipData))
+								if (uint64 TotalSize = ResultView[ANSITEXTVIEW("RawSize")].AsUInt64(MAX_uint64); TotalSize != MAX_uint64)
 								{
-									FCbFieldView RawSizeField = ResultObject[ANSITEXTVIEW("RawSize")];
-									uint64 TotalSize = RawSizeField.AsUInt64();
-									Succeeded = !RawSizeField.HasError();
-									if (Succeeded)
-									{
-										RawSize = FMath::Min(Request.RawSize, TotalSize - FMath::Min(Request.RawOffset, TotalSize));
-									}
-								}
-								else
-								{
-									FCbFieldView FragmentOffsetField = ResultObject[ANSITEXTVIEW("FragmentOffset")];
-									uint64 FragmentOffset = FragmentOffsetField.AsUInt64();
-
-									FCbFieldView FragmentHashView = ResultObject[ANSITEXTVIEW("FragmentHash")];
-									if (FragmentHashView.IsHash())
-									{
-										FIoHash FragmentHash = FragmentHashView.AsHash();
-										AttachmentHash = FragmentHash;
-									}
-
-									if (Attachment = Response.FindAttachment(AttachmentHash); Attachment != nullptr)
-									{
-										if (FCompressedBuffer CompressedBuffer = Attachment->AsCompressedBinary(); CompressedBuffer)
-										{
-											RequestedBytes = FCompressedBufferReader(CompressedBuffer).Decompress(Request.RawOffset - FragmentOffset, Request.RawSize);
-											RawSize = RequestedBytes.GetSize();
-											Succeeded = true;
-										}
-									}
-									else if (!FragmentHashView.IsHash())
-									{
-										// An out-of-bounds access will respond with no buffer.
-										RequestedBytes = FUniqueBuffer::Alloc(0).MoveToShared();
-										Succeeded = true;
-									}
+									RawSize = FMath::Min(Request.RawSize, TotalSize - FMath::Min(Request.RawOffset, TotalSize));
+									bSucceeded = true;
 								}
 							}
 							else
 							{
-								FCbFieldView HashView2 = ResultObject[ANSITEXTVIEW("RawHash")];
-								RawHash = HashView2.AsHash();
+								const FIoHash FragmentHash = ResultView[ANSITEXTVIEW("FragmentHash")].AsHash();
+								const uint64 FragmentOffset = ResultView[ANSITEXTVIEW("FragmentOffset")].AsUInt64(0);
+								const bool bFragment = !FragmentHash.IsZero();
+								if (const FCbAttachment* Attachment = Response.FindAttachment(bFragment ? FragmentHash : RawHash))
+								{
+									const FCompressedBuffer& CompressedData = Attachment->AsCompressedBinary();
+									if (CompressedData && (bFragment || CompressedData.GetRawHash() == RawHash))
+									{
+										const uint64 OffsetInFragment = Request.RawOffset - FragmentOffset;
+										RawSize = FMath::Min(CompressedData.GetRawSize() - OffsetInFragment, Request.RawSize);
+										RequestedBytes = FCompressedBufferReader(CompressedData).Decompress(OffsetInFragment, RawSize);
+										bSucceeded = RequestedBytes.GetSize() == RawSize;
+									}
+								}
+								else if (!bFragment)
+								{
+									// An out-of-bounds access will respond with no buffer.
+									RequestedBytes = FUniqueBuffer::Alloc(0).MoveToShared();
+									bSucceeded = true;
+								}
 							}
 						}
-						Succeeded ? OnHit(RequestWithStats, MoveTemp(RawHash), RawSize, MoveTemp(RequestedBytes)) : OnMiss(RequestWithStats);
+						bSucceeded ? OnHit(RequestWithStats, MoveTemp(RawHash), RawSize, MoveTemp(RequestedBytes)) : OnMiss(RequestWithStats);
 					}
 				}
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
