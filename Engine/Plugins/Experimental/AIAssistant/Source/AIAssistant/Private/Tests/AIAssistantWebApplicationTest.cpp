@@ -13,8 +13,12 @@
 #include "Templates/UnrealTemplate.h"
 
 #include "AIAssistantConfig.h"
+#include "AIAssistantMessageUtils.h"
+#include "AIAssistantTextMessage.h"
+#include "AIAssistantToolResponse.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebApplication.h"
+#include "Tests/AIAssistantFakeToolsetHandler.h"
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
 #include "Tests/AIAssistantFakeWebApi.h"
@@ -83,11 +87,12 @@ namespace UE::AIAssistant
 	};
 
 	// Creates a web application with a default configuration while tracking web API instances.
-	struct FWebApplicationWithTracker
+	template <typename FWebApplicationType>
+	struct TWebApplicationWithTracker
 	{
-		FWebApplicationWithTracker(FAutomationTestBase& InTestBase) :
+		TWebApplicationWithTracker(FAutomationTestBase& InTestBase) :
 			Config(FAIAssistantConfig::Load()),
-			WebApplication(MakeShared<FWebApplication>(WebApiTracker.CreateFactory())),
+			WebApplication(MakeShared<FWebApplicationType>(WebApiTracker.CreateFactory())),
 			TestBase(InTestBase)
 		{
 		}
@@ -215,9 +220,75 @@ namespace UE::AIAssistant
 
 		FFakeWebApiTracker WebApiTracker;
 		FAIAssistantConfig Config;
-		TSharedRef<FWebApplication> WebApplication;
+		TSharedPtr<FWebApplicationType> WebApplication;
 		FAutomationTestBase& TestBase;
 	};
+
+	class FSpyWebApplication : public FWebApplication
+	{
+	public:
+		FSpyWebApplication(
+			TFunction<TSharedPtr<FWebApi>()> InWebApiFactory) :
+			FWebApplication(MoveTemp(InWebApiFactory))
+		{
+		}
+
+		virtual ~FSpyWebApplication() override = default;
+
+		FToolsetRegistry Registry;
+		FToolsetRegistry& GetToolsetRegistry() override
+		{
+			return Registry;
+		}
+
+		using FWebApplication::OnConversationUpdate;
+
+		void AddUserMessageToConversation(
+			FAddMessageToConversationOptions&& Options) override {
+			AddUserMessageToConversationCalls.Add(Options);
+			if (bCallBaseAddUserMessageToConversation)
+			{
+				FWebApplication::AddUserMessageToConversation(MoveTemp(Options));
+			}
+		}
+
+		void ProcessMessage(const FMessage& Message) override
+		{
+			ProcessMessageCalls.Add(Message);
+			if (bCallBaseProcessMessage)
+			{
+				FWebApplication::ProcessMessage(Message);
+			}
+		}
+
+		TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
+			const FToolCallContent& ToolCall) override
+		{
+			ProcessToolCallContentCalls.Add(ToolCall);
+			if (bCallBaseProcessToolCallContent)
+			{
+				return FWebApplication::ProcessToolCallContent(ToolCall);
+			}
+			TSharedPtr<TPromise<TValueOrError<void, FString>>> ResultPromise;
+			bool Successful = ProcessToolCallContentFakeResults.Dequeue(ResultPromise);
+			check(Successful);
+			return ResultPromise->GetFuture();
+		}
+
+		bool bCallBaseAddUserMessageToConversation = true;
+		TArray<FAddMessageToConversationOptions> AddUserMessageToConversationCalls;
+
+		bool bCallBaseProcessMessage = true;
+		TArray<FMessage> ProcessMessageCalls;
+
+		bool bCallBaseProcessToolCallContent = true;
+		TArray<FToolCallContent> ProcessToolCallContentCalls;
+		TQueue<TSharedPtr<TPromise<TValueOrError<void, FString>>>>
+			ProcessToolCallContentFakeResults;
+	};
+
+	using FWebApplicationWithTracker = TWebApplicationWithTracker<FWebApplication>;
+	using FSpyWebApplicationWithTracker = TWebApplicationWithTracker<FSpyWebApplication>;
 }
 
 
@@ -294,7 +365,7 @@ bool FAIAssistantWebApplicationTestCreateUserMessageNoHiddenContext::RunTest(
 	const FString& UnusedParameters)
 {
 	const TCHAR* VisibleMessage = TEXT("hello");
-	auto MessageOptions = FWebApplication::CreateUserMessage(VisibleMessage, TEXT(""));
+	auto MessageOptions = CreateUserMessage(VisibleMessage, TEXT(""));
 	(void)TestFalse(TEXT("ConversationId"), MessageOptions.ConversationId.IsSet());
 	auto& Message = MessageOptions.Message;
 	(void)TestEqual(TEXT("MessageRole"), Message.MessageRole, EMessageRole::User);
@@ -321,7 +392,7 @@ bool FAIAssistantWebApplicationTestCreateUserMessageHiddenContext::RunTest(
 {
 	const TCHAR* VisibleMessage = TEXT("hello");
 	const TCHAR* HiddenContext = TEXT("hidden context");
-	auto MessageOptions = FWebApplication::CreateUserMessage(VisibleMessage, HiddenContext);
+	auto MessageOptions = CreateUserMessage(VisibleMessage, HiddenContext);
 	(void)TestFalse(TEXT("ConversationId"), MessageOptions.ConversationId.IsSet());
 	auto& Message = MessageOptions.Message;
 	(void)TestEqual(TEXT("MessageRole"), Message.MessageRole, EMessageRole::User);
@@ -642,6 +713,350 @@ bool FAIAssistantWebApplicationTestCreateConversationFailure::RunTest(
 	const TCHAR* ErrorJson = FWebApplicationWithTracker::ExpectJavaScriptError(*this);
 	(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
 		*this, nullptr, TEXT("createConversation"), TEXT(""), ErrorJson, true);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationOnConversationUpdateProcessMessages,
+	"AI.Assistant.WebApplication.OnConversationUpdate.ProcessMessages",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationOnConversationUpdateProcessMessages::RunTest(
+	const FString& UnusedParameters)
+{
+	FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+	auto WebApi = WebApplicationWithTracker.GetWebApi();
+	if (!WebApi) return false;
+
+	// Set up Conversation.
+	FConversationId Id;
+	Id.Id = TEXT("conversation1");
+
+	FConversation Conversation;
+	Conversation.Messages.Add(MakeAgentTextMessage(0, TEXT("How are you today?")));
+	Conversation.Messages.Add(MakeUserTextMessage(TEXT("I'm fine, and you?")));
+
+	// Trigger OnConversationUpdate and ensure that the correct messages are sent down.
+	auto Future = WebApplication->OnConversationUpdate(Id);
+	(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+		*this, nullptr, TEXT("getConversation"), *Id.ToJson(false), *Conversation.ToJson(false),
+		false);
+
+	if (TestTrue(TEXT("OnConversationUpdate_Success"), Future.Get())
+		&& TestEqual(
+			TEXT("OnConversationUpdate_CallCount"),
+			WebApplication->ProcessMessageCalls.Num(), 2))
+	{
+		(void)TestEqual(
+			TEXT("OnConversationUpdate_Message0"),
+			WebApplication->ProcessMessageCalls[0],
+			Conversation.Messages[0]);
+		(void)TestEqual(
+			TEXT("OnConversationUpdate_Message1"),
+			WebApplication->ProcessMessageCalls[1],
+			Conversation.Messages[1]);
+	}
+	
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationProcessMessageTextContentMessage,
+	"AI.Assistant.WebApplication.ProcessMessage.TextContentMessage",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationProcessMessageTextContentMessage::RunTest(
+	const FString& UnusedParameters)
+{
+	FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+	WebApplication->ProcessMessage(MakeAgentTextMessage(0, TEXT("How are you today?")));
+	WebApplication->ProcessMessage(MakeUserTextMessage(TEXT("I'm fine, and you?")));
+
+	// No tool calls should be made for text content messages.
+	TestTrue(TEXT("ProcessMessageTextContentMessage"),
+		WebApplication->ProcessToolCallContentCalls.IsEmpty());
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationProcessMessageToolCallMessage,
+	"AI.Assistant.WebApplication.ProcessMessage.ToolCallMessage",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationProcessMessageToolCallMessage::RunTest(
+	const FString& UnusedParameters)
+{
+	FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+	FToolCallContent PeanutButter = MakeToolCallContent(
+		TEXT("Sandwich.SpreadPeanutButter"),
+		TEXT(R"json({"type": "crunchy"})json"),
+		MakeTuple(1, 1));
+	FToolCallContent Jelly = MakeToolCallContent(
+		TEXT("Sandwich.SpreadJelly"),
+		TEXT(R"json({"flavor": "strawberry"})json"),
+		MakeTuple(1, 2));
+
+	FMessage AgentToolCallMessage = MakeAgentToolCallMessage(1, { PeanutButter, Jelly });
+
+	WebApplication->bCallBaseProcessToolCallContent = false;
+	WebApplication->ProcessToolCallContentFakeResults.Enqueue(
+		MakeShared<TPromise<TValueOrError<void, FString>>>(
+			MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue())));
+	WebApplication->ProcessToolCallContentFakeResults.Enqueue(
+		MakeShared<TPromise<TValueOrError<void, FString>>>(
+			MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue())));
+	WebApplication->ProcessMessage(AgentToolCallMessage);
+
+	// Check that each tool call was processed.
+	if (TestEqual(
+		TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
+		WebApplication->ProcessToolCallContentCalls.Num(), 2))
+	{
+		(void)TestEqual(
+			TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
+			WebApplication->ProcessToolCallContentCalls[0], PeanutButter);
+		(void)TestEqual(
+			TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
+			WebApplication->ProcessToolCallContentCalls[1], Jelly);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationProcessMessageProcessOnlyOnce,
+	"AI.Assistant.WebApplication.ProcessMessage.ProcessOnlyOnce",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationProcessMessageProcessOnlyOnce::RunTest(
+	const FString& UnusedParameters)
+{
+	FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+	// Message with tool call and valid ID.
+	FToolCallContent PeanutButter = MakeToolCallContent(
+		TEXT("Sandwich.SpreadPeanutButter"),
+		TEXT(R"json({"type": "crunchy"})json"),
+		MakeTuple(1, 1));
+	FMessage AgentToolCallMessage = MakeAgentToolCallMessage(1, { PeanutButter });
+
+	// Set up fake ProcessToolCallContent result.
+	WebApplication->bCallBaseProcessToolCallContent = false;
+	WebApplication->ProcessToolCallContentFakeResults.Enqueue(
+		MakeShared<TPromise<TValueOrError<void, FString>>>(
+			MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue())));
+
+	// First call should process.
+	WebApplication->ProcessMessage(AgentToolCallMessage);
+	(void)TestEqual(
+		TEXT("First ProcessMessage should call ProcessToolCallContent once"),
+		WebApplication->ProcessToolCallContentCalls.Num(), 1);
+
+	// Second call with same ID should be ignored.
+	WebApplication->ProcessMessage(AgentToolCallMessage);
+	if (TestEqual(
+		TEXT("Second ProcessMessage with duplicate MessageId should be ignored"),
+		WebApplication->ProcessToolCallContentCalls.Num(), 1))
+	{
+		(void)TestEqual(
+			TEXT("ProcessToolCallContent should be passed the SpreadPeanutButter tool"),
+			WebApplication->ProcessToolCallContentCalls[0], PeanutButter);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationProcessMessageExitGracefullyOnError,
+	"AI.Assistant.WebApplication.ProcessMessage.ExitGracefullyOnError",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationProcessMessageExitGracefullyOnError::RunTest(
+	const FString& UnusedParameters)
+{
+	FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+	// Messages with tool calls and valid IDs.
+	FToolCallContent PeanutButter = MakeToolCallContent(
+		TEXT("Sandwich.SpreadPeanutButter"),
+		TEXT(R"json({"type": "crunchy"})json"),
+		MakeTuple(1, 1));
+	FToolCallContent Jelly = MakeToolCallContent(
+		TEXT("Sandwich.SpreadJelly"),
+		TEXT(R"json({"flavor": "strawberry"})json"),
+		MakeTuple(1, 2));
+	FMessage AgentToolCallMessage = MakeAgentToolCallMessage(1, { PeanutButter, Jelly });
+
+	// Set up fake ProcessToolCallContent result, but leave the promise unfulfilled.
+	auto PeanutButterPromise = MakeShared<TPromise<TValueOrError<void, FString>>>();
+	WebApplication->bCallBaseProcessToolCallContent = false;
+	WebApplication->ProcessToolCallContentFakeResults.Enqueue(PeanutButterPromise);
+
+	// Process tool call and wait for it to complete.
+	WebApplication->ProcessMessage(AgentToolCallMessage);
+
+	AddExpectedError(
+		TEXT("Error processing tool call for message Message1: Peanut butter exploded"),
+		EAutomationExpectedErrorFlags::Contains);
+
+	// Fulfill the promise after the WebApplication has been shut down.
+	PeanutButterPromise->SetValue(MakeError(TEXT("Peanut butter exploded")));
+
+	if (TestEqual(
+		TEXT("ProcessToolCallContent should only be called for the first message"),
+		WebApplication->ProcessToolCallContentCalls.Num(), 1))
+	{
+		(void)TestEqual(
+			TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
+			WebApplication->ProcessToolCallContentCalls[0], PeanutButter);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationProcessMessageExitGracefullyOnShutdown,
+	"AI.Assistant.WebApplication.ProcessMessage.ExitGracefullyOnShutdown",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationProcessMessageExitGracefullyOnShutdown::RunTest(
+	const FString& UnusedParameters)
+{
+	FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
+	if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+	// Messages with tool calls and valid IDs.
+	FToolCallContent PeanutButter = MakeToolCallContent(
+		TEXT("Sandwich.SpreadPeanutButter"),
+		TEXT(R"json({"type": "crunchy"})json"),
+		MakeTuple(1, 1));
+	FMessage AgentToolCallMessage = MakeAgentToolCallMessage(1, { PeanutButter });
+
+	// Set up fake ProcessToolCallContent result.
+	auto PeanutButterPromise = MakeShared<TPromise<TValueOrError<void, FString>>>();
+	WebApplicationWithTracker.WebApplication->bCallBaseProcessToolCallContent = false;
+	WebApplicationWithTracker.WebApplication->ProcessToolCallContentFakeResults.Enqueue(
+		PeanutButterPromise);
+
+	// Process tool call and wait for it to complete.
+	WebApplicationWithTracker.WebApplication->ProcessMessage(AgentToolCallMessage);
+
+	// Fulfill the promise after the WebApplication has been shut down.
+	WebApplicationWithTracker.WebApplication.Reset();
+	PeanutButterPromise->SetValue(MakeValue());
+
+	// Since the object has already been torn down at this point, the best we can do is verify
+	// that the engine does not crash.
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationProcessToolCallContentSuccessfulCall,
+	"AI.Assistant.WebApplication.ProcessToolCallContent.SuccessfulCall",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationProcessToolCallContentSuccessfulCall::RunTest(
+	const FString& UnusedParameters)
+{
+	FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+	// Messages with tool calls and valid IDs.
+	FToolCallContent PeanutButter = MakeToolCallContent(
+		TEXT("Sandwich.SpreadPeanutButter"),
+		TEXT(R"json({"type": "crunchy"})json"),
+		MakeTuple(1, 1));
+
+	// Set up dummy toolset.
+	auto& Registry = WebApplication->GetToolsetRegistry();
+	auto SandwichToolset = MakeShared<FFakeToolset>("Sandwich");
+	auto& PeanutButterToolCall = SandwichToolset->ToolPromises.Add(TEXT("SpreadPeanutButter"));
+	Registry.RegisterToolset(SandwichToolset);
+	WebApplication->bCallBaseAddUserMessageToConversation = false;
+
+	// Process tool call and fulfill the promise successfully.
+	WebApplication->ProcessToolCallContent(PeanutButter);
+	PeanutButterToolCall.SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
+
+	// Expected response.
+	FString ToolCallId = MakeToolCallId(1, 1);
+	TValueOrError<FString, FString> ToolResult = MakeValue(FFakeToolset::SUCCESSFUL_RESULT);
+	auto ExpectedResponse = CreateToolResponseMessage(PeanutButter.Name, ToolCallId, ToolResult);
+
+	if (TestEqual(
+		TEXT("ProcessToolCallContent should be called once"),
+		WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+	{
+		TestEqual(
+			TEXT("ProcessToolCallContent should add the expected message to the conversation"),
+			WebApplication->AddUserMessageToConversationCalls[0], ExpectedResponse);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationProcessToolCallContentErroneousCall,
+	"AI.Assistant.WebApplication.ProcessToolCallContent.ErroneousCall",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationProcessToolCallContentErroneousCall::RunTest(
+	const FString& UnusedParameters)
+{
+	FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+	// Messages with tool calls and valid IDs.
+	FToolCallContent PeanutButter = MakeToolCallContent(
+		TEXT("Sandwich.SpreadPeanutButter"),
+		TEXT(R"json({"type": "crunchy"})json"),
+		MakeTuple(1, 1));
+
+	// Set up dummy toolset.
+	auto& Registry = WebApplication->GetToolsetRegistry();
+	auto SandwichToolset = MakeShared<FFakeToolset>("Sandwich");
+	auto& PeanutButterToolCallPromise =
+		SandwichToolset->ToolPromises.Add(TEXT("SpreadPeanutButter"));
+	Registry.RegisterToolset(SandwichToolset);
+
+	// Process tool call and wait for it to complete.
+	WebApplication->bCallBaseAddUserMessageToConversation = false;
+	WebApplication->ProcessToolCallContent(PeanutButter);
+
+	// Fulfill the promise with error value.
+	FString ToolErrorJsonString = R"json({ "error": "Sandwich caught fire, somehow" })json";
+	PeanutButterToolCallPromise.SetValue(MakeError(ToolErrorJsonString));
+
+	// Verify that an error response was produced.
+	FString ToolCallId = MakeToolCallId(1, 1);
+	TValueOrError<FString, FString> ToolResult = MakeError(ToolErrorJsonString);
+	auto ExpectedResponse = CreateToolResponseMessage(PeanutButter.Name, ToolCallId, ToolResult);
+	if (TestEqual(
+		TEXT("ProcessToolCallContent should not be called after shutdown"),
+		WebApplication->AddUserMessageToConversationCalls.Num(), 1))
+	{
+		(void)TestEqual(
+			TEXT("ProcessToolCallContent should not be called after shutdown"),
+			WebApplication->AddUserMessageToConversationCalls[0], ExpectedResponse);
+	}
+
 	return true;
 }
 

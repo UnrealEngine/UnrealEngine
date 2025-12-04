@@ -13,6 +13,7 @@
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantLog.h"
+#include "AIAssistantTextMessage.h"
 
 using namespace UE::AIAssistant;
 
@@ -304,7 +305,7 @@ void SAIAssistantWebBrowser::AddUserMessageToConversation(
 		[&VisiblePrompt, &HiddenContext](TSharedRef<FWebApplication> WebApplication) -> void
 		{
 			WebApplication->AddUserMessageToConversation(
-				FWebApplication::CreateUserMessage(VisiblePrompt, HiddenContext));
+				CreateUserMessage(VisiblePrompt, HiddenContext));
 		});
 }
 

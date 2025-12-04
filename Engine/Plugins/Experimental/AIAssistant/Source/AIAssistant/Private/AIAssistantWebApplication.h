@@ -14,8 +14,9 @@
 #include "Templates/ValueOrError.h"
 
 #include "AIAssistantConsole.h"
-#include "AIAssistantLog.h"
 #include "AIAssistantConversationReadyExecutor.h"
+#include "AIAssistantLog.h"
+#include "AIAssistantToolsetRegistry.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
@@ -40,7 +41,7 @@ namespace UE::AIAssistant
 		explicit FWebApplication(
 			TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory);
 
-		~FWebApplication();
+		virtual ~FWebApplication();
 
 		// Disable move and delete.
 		FWebApplication(const FWebApplication&) = delete;
@@ -52,7 +53,7 @@ namespace UE::AIAssistant
 		void CreateConversation();
 
 		// Add a user message to the existing conversation.
-		void AddUserMessageToConversation(
+		virtual void AddUserMessageToConversation(
 			FAddMessageToConversationOptions&& Options);
 
 		// Should be called before navigation to a new webpage occurs.
@@ -116,11 +117,28 @@ namespace UE::AIAssistant
 		void WithWebApiWhenConversationReady(
 			TFunction<void(FWebApi&)>&& UsingWebApi);
 
+		// Reset the conversation state.
+		void ResetConversationState();
+
 		// Reset the application state.
 		void ResetState(const TOptional<ELoadState>&& NewLoadState = TOptional<ELoadState>());
 
 		// Whether the assistant application has been loaded.
 		bool IsLoaded() const;
+
+	protected:
+		// Get the toolset registry. This is virtual to allow overriding in tests.
+		virtual FToolsetRegistry& GetToolsetRegistry();
+
+		// Handle updates to the conversation.
+		TFuture<bool> OnConversationUpdate(const FConversationId& ConversationId);
+
+		// Process a message from the conversation.
+		virtual void ProcessMessage(const FMessage& Message);
+		
+		// Process a tool call message.
+		virtual TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
+			const FToolCallContent& ToolCall);
 
 	private:
 		// Handles deferring adding messages until a conversation is ready.
@@ -132,6 +150,11 @@ namespace UE::AIAssistant
 		TOptional<FUefnModeSubscription> UefnModeSubscription;
 		// Reference to a culture change notification delegate.
 		FDelegateHandle CultureChangeDelegateHandle;
+
+		// Handle for conversation update registration.
+		TOptional<FWebApi::FConversationUpdateHandle> OnConversationUpdateHandle;
+		// The set of message IDs that have been processed previously.
+		TSet<FMessageId> ProcessedMessageIds;
 
 		// Guards:
 		// * MaybeWebApi
@@ -165,9 +188,5 @@ namespace UE::AIAssistant
 
 		// Get the current agent environment.
 		static TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
-
-		// Create a user message from visible and hidden prompt.
-		static FAddMessageToConversationOptions CreateUserMessage(
-			const FString& VisiblePrompt, const FString& HiddenContext);
 	};
 }
