@@ -121,10 +121,16 @@ struct FPCGWorldCommonQueryParams
 	/** Utility function to add a filter pin with the right label and tooltip to the pin properties. */
 	PCG_API void AddFilterPinIfNeeded(TArray<FPCGPinProperties>& PinProperties) const;
 
-	/** Utility function to extract the Actor Filters from the incoming data using the selector in this struct. Return true if the extraction succeeded. */
+	/** Utility function to extract the Object Filters from the incoming data using the selector in this struct. Return true if the extraction succeeded. */
+	PCG_API bool ExtractObjectFiltersIfNeeded(const UPCGData* InData, TArray<FSoftObjectPath>& OutArray, FPCGContext* InContext = nullptr) const;
+
+	/** Utility function to extract the Object Filters (from loaded actors)  from the incoming data using the selector in this struct. Return true if the extraction succeeded. */
+	PCG_API bool ExtractLoadedObjectFiltersIfNeeded(const UPCGData* InData, TSet<FObjectKey>& OutSet, FPCGContext* InContext = nullptr) const;
+
+	UE_DEPRECATED(5.8, "Use ExtractObjectFiltersIfNeeded instead")
 	PCG_API bool ExtractActorFiltersIfNeeded(const UPCGData* InData, TArray<TSoftObjectPtr<AActor>>& OutArray, FPCGContext* InContext = nullptr) const;
 
-	/** Utility function to extract the Actor Filters (from loaded actors) from the incoming data using the selector in this struct. Return true if the extraction succeeded. */
+	UE_DEPRECATED(5.8, "Use ExtractLoadedObjectFiltersIfNeeded instead")
 	PCG_API bool ExtractLoadedActorFiltersIfNeeded(const UPCGData* InData, TSet<TObjectKey<AActor>>& OutSet, FPCGContext* InContext = nullptr) const;
 
 protected:
@@ -296,26 +302,29 @@ struct TStructOpsTypeTraits<FPCGWorldRayHitQueryParams> : public TStructOpsTypeT
 };
 
 USTRUCT()
-struct FPCGWorldQueryActorFilterCache
+struct UE_DEPRECATED(5.8, "Use FPCGWorldQueryFilterCache instead") FPCGWorldQueryActorFilterCache
 {
 	GENERATED_BODY();
-	
+
 public:
-	PCG_API const TSet<TObjectKey<AActor>>& GetCachedFilterActors() const;
-	TArray<TSoftObjectPtr<AActor>>& GetFilterActorsMutable() { CachedFilterActorsDirty = true; return FilterActors; }
-	const TArray<TSoftObjectPtr<AActor>>& GetFilterActorsConst() const { return FilterActors; }
-	
+	// No longer computed, use GetCachedFilteredObjects()
+	PCG_API const TSet<TObjectKey<AActor>>& GetCachedFilterActors() const { return CachedFilterActors; }
+	TArray<TSoftObjectPtr<AActor>>& GetFilterActorsMutable() { CachedFilterActorsDirty = true; return FilterActors_DEPRECATED; }
+	const TArray<TSoftObjectPtr<AActor>>& GetFilterActorsConst() const { return FilterActors_DEPRECATED; }
+
 private:
 	UPROPERTY()
-	TArray<TSoftObjectPtr<AActor>> FilterActors;
+	TArray<TSoftObjectPtr<AActor>> FilterActors_DEPRECATED;
 
 	// Transient data to cache filter actors
 	mutable TSet<TObjectKey<AActor>> CachedFilterActors;
-	mutable PCG::FLock CachedFilterActorsLock;
 	mutable bool CachedFilterActorsDirty = false;
+
+	friend class UPCGWorldVolumetricData;
+	friend class UPCGWorldRayHitData;
 };
 
-// Not copyable because of the lock, but FilterActors will be copied in the Copy Internal of the data.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 template<>
 struct TStructOpsTypeTraits<FPCGWorldQueryActorFilterCache> : public TStructOpsTypeTraitsBase2<FPCGWorldQueryActorFilterCache>
 {
@@ -324,6 +333,7 @@ struct TStructOpsTypeTraits<FPCGWorldQueryActorFilterCache> : public TStructOpsT
 		WithCopy = false,
 	};
 };
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** Queries volume for presence of world collision or not. Can be used to voxelize environment. */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
@@ -332,7 +342,19 @@ class UPCGWorldVolumetricData : public UPCGVolumeData
 	GENERATED_BODY()
 
 public:
-	PCG_API void Initialize(UWorld* InWorld, const FBox& InBounds = FBox(EForceInit::ForceInit));
+	PCG_API void Initialize(IPCGGraphExecutionSource* InOriginatingSource, const FBox& InBounds = FBox(EForceInit::ForceInit));
+
+	PCG_API IPCGGraphExecutionSource* GetOriginatingSource() const;
+	PCG_API void SetOriginatingSource(IPCGGraphExecutionSource* InExecutionSource);
+	PCG_API UWorld* GetWorld() const;
+	
+	TArray<FSoftObjectPath>& GetMutableFilteredObjects() { CachedFilteredObjectsDirty = true; return FilteredObjects; }
+	const TArray<FSoftObjectPath>& GetConstFilteredObjects() const { return FilteredObjects; }
+	PCG_API const TSet<FObjectKey>& GetCachedFilteredObjects() const;
+
+	//~Begin UObject interface
+	virtual void PostLoad() override;
+	//~End UObject interface
 
 	//~Begin UPCGSpatialData interface
 	virtual bool IsBounded() const override { return !!Bounds.IsValid; }
@@ -354,17 +376,38 @@ private:
 	const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, const FBox& InBounds, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 public:
-	UPROPERTY()
-	TWeakObjectPtr<UWorld> World = nullptr;
-
-	UPROPERTY()
-	TWeakObjectPtr<UPCGComponent> OriginatingComponent = nullptr;
-
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, meta = (ShowOnlyInnerProperties))
 	FPCGWorldVolumetricQueryParams QueryParams;
 	
+private:
+	UPROPERTY()
+	FSoftObjectPath OriginatingObject;
+
+	UPROPERTY()
+	TArray<FSoftObjectPath> FilteredObjects;
+
+	// transient
+	mutable bool CachedFilteredObjectsDirty = false;
+	mutable PCG::FLock CachedFilteredObjectsLock;
+	mutable TSet<FObjectKey> CachedFilteredObjects;
+
+public:
+	UE_DEPRECATED(5.8, "Use Initialize taking a IPCGGraphExecutionSource parameter instead")
+	PCG_API void Initialize(UWorld* InWorld, const FBox& InBounds = FBox(EForceInit::ForceInit)) {}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use GetWorld() instead")
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UWorld> World = nullptr;
+
+	UE_DEPRECATED(5.8, "Use OriginatingObject instead")
+	UPROPERTY()
+	TWeakObjectPtr<UPCGComponent> OriginatingComponent = nullptr;
+
+	UE_DEPRECATED(5.8, "Use GetObjectFilter methods instead")
 	UPROPERTY()
 	FPCGWorldQueryActorFilterCache ActorFilter;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 /** Executes collision queries against world collision. */
@@ -374,7 +417,19 @@ class UPCGWorldRayHitData : public UPCGSurfaceData
 	GENERATED_BODY()
 
 public:
-	PCG_API void Initialize(UWorld* InWorld, const FTransform& InTransform, const FBox& InBounds = FBox(EForceInit::ForceInit), const FBox& InLocalBounds = FBox(EForceInit::ForceInit));
+	PCG_API void Initialize(IPCGGraphExecutionSource* InExecutionSource, const FTransform& InTransform, const FBox& InBounds = FBox(EForceInit::ForceInit), const FBox& InLocalBounds = FBox(EForceInit::ForceInit));
+
+	PCG_API IPCGGraphExecutionSource* GetOriginatingSource() const;
+	PCG_API void SetOriginatingSource(IPCGGraphExecutionSource* InExecutionSource);
+	PCG_API UWorld* GetWorld() const;
+	
+	TArray<FSoftObjectPath>& GetMutableFilteredObjects() { CachedFilteredObjectsDirty = true; return FilteredObjects; }
+	const TArray<FSoftObjectPath>& GetConstFilteredObjects() const { return FilteredObjects; }
+	PCG_API const TSet<FObjectKey>& GetCachedFilteredObjects() const;
+
+	//~Begin UObject interface
+	virtual void PostLoad() override;
+	//~End UObject interface
 
 	// ~Begin UPCGData interface
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
@@ -402,12 +457,6 @@ public:
 	// ~End UPCGSpatialDataWithPointCache interface
 
 	UPROPERTY()
-	TWeakObjectPtr<UWorld> World = nullptr;
-
-	UPROPERTY()
-	TWeakObjectPtr<UPCGComponent> OriginatingComponent = nullptr;
-
-	UPROPERTY()
 	FBox Bounds = FBox(EForceInit::ForceInit);
 
 	/** Parameters for either using a line trace or specifying a collision shape for a sweep. */
@@ -417,10 +466,37 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Data, meta = (ShowOnlyInnerProperties))
 	FPCGWorldRayHitQueryParams QueryParams;
 	
-	UPROPERTY()
-	FPCGWorldQueryActorFilterCache ActorFilter;
-	
 	/** Attributes related to landscape layers are added when we initialize the target metadata, so we need to cache them when this data gets initialized. */
 	UPROPERTY()
 	TSet<FName> CachedLandscapeLayerNames;
+
+private:
+	UPROPERTY()
+	FSoftObjectPath OriginatingObject = nullptr;
+
+	UPROPERTY()
+	TArray<FSoftObjectPath> FilteredObjects;
+
+	// transient
+	mutable bool CachedFilteredObjectsDirty = false;
+	mutable PCG::FLock CachedFilteredObjectsLock;
+	mutable TSet<FObjectKey> CachedFilteredObjects;
+
+public:
+	UE_DEPRECATED(5.8, "Use Initialize taking a IPCGGraphExecutionSource parameter instead")
+	PCG_API void Initialize(UWorld* InWorld, const FTransform& InTransform, const FBox& InBounds = FBox(EForceInit::ForceInit), const FBox& InLocalBounds = FBox(EForceInit::ForceInit)) {}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use GetWorld() instead")
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UWorld> World = nullptr;
+
+	UE_DEPRECATED(5.8, "Use OriginatingObject instead")
+	UPROPERTY()
+	TWeakObjectPtr<UPCGComponent> OriginatingComponent = nullptr;
+
+	UE_DEPRECATED(5.8, "Use ObjectFilter instead")
+	UPROPERTY()
+	FPCGWorldQueryActorFilterCache ActorFilter;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };

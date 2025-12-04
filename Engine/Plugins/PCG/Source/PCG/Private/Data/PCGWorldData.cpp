@@ -29,7 +29,7 @@
 namespace PCGWorldCommonQueryParams
 {
 	template<class T, class Container, typename Func>
-	bool ExtractActorFiltersIfNeeded(const FPCGWorldCommonQueryParams& InParams, const UPCGData* InData, Container& OutContainer, FPCGContext* InContext, Func TransformLambda)
+	bool ExtractObjectFiltersIfNeeded(const FPCGWorldCommonQueryParams& InParams, const UPCGData* InData, Container& OutContainer, FPCGContext* InContext, Func TransformLambda)
 	{
 		if (InParams.ActorFilterFromInput != EPCGWorldQueryFilter::None)
 		{
@@ -59,16 +59,37 @@ void FPCGWorldCommonQueryParams::AddFilterPinIfNeeded(TArray<FPCGPinProperties>&
 	}
 }
 
+// deprecated
 bool FPCGWorldCommonQueryParams::ExtractActorFiltersIfNeeded(const UPCGData* InData, TArray<TSoftObjectPtr<AActor>>& OutArray, FPCGContext* InContext) const
 {
-	return PCGWorldCommonQueryParams::ExtractActorFiltersIfNeeded<TSoftObjectPtr<AActor>>(*this, InData, OutArray, InContext,
+	return PCGWorldCommonQueryParams::ExtractObjectFiltersIfNeeded<TSoftObjectPtr<AActor>>(*this, InData, OutArray, InContext,
 		[](const FSoftObjectPath& ActorPath) -> TSoftObjectPtr<AActor> { return TSoftObjectPtr<AActor>(ActorPath); });
 }
 
+// deprecated
 bool FPCGWorldCommonQueryParams::ExtractLoadedActorFiltersIfNeeded(const UPCGData* InData, TSet<TObjectKey<AActor>>& OutSet, FPCGContext* InContext) const
 {
-	return PCGWorldCommonQueryParams::ExtractActorFiltersIfNeeded<TObjectKey<AActor>>(*this, InData, OutSet, InContext,
+	return PCGWorldCommonQueryParams::ExtractObjectFiltersIfNeeded<TObjectKey<AActor>>(*this, InData, OutSet, InContext,
 	[](const FSoftObjectPath& ActorPath) -> TObjectKey<AActor> { return TObjectKey<AActor>(Cast<AActor>(ActorPath.ResolveObject())); });
+}
+
+bool FPCGWorldCommonQueryParams::ExtractObjectFiltersIfNeeded(const UPCGData* InData, TArray<FSoftObjectPath>& OutArray, FPCGContext* InContext) const
+{
+	if (ActorFilterFromInput != EPCGWorldQueryFilter::None)
+	{
+		if (!PCGAttributeAccessorHelpers::ExtractAllValues(InData, ActorFilterInputSource, OutArray, InContext))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool FPCGWorldCommonQueryParams::ExtractLoadedObjectFiltersIfNeeded(const UPCGData* InData, TSet<FObjectKey>& OutSet, FPCGContext* InContext) const
+{
+	return PCGWorldCommonQueryParams::ExtractObjectFiltersIfNeeded<FObjectKey>(*this, InData, OutSet, InContext,
+		[](const FSoftObjectPath& ObjectPath) -> FObjectKey { return FObjectKey(ObjectPath.ResolveObject()); });
 }
 
 void FPCGWorldCommonQueryParams::Initialize()
@@ -144,35 +165,86 @@ void FPCGWorldRayHitQueryParams::PostSerialize(const FArchive& Ar)
 #endif
 }
 
-const TSet<TObjectKey<AActor>>& FPCGWorldQueryActorFilterCache::GetCachedFilterActors() const
+void UPCGWorldVolumetricData::Initialize(IPCGGraphExecutionSource* InExecutionSource, const FBox& InBounds)
 {
-	if (!FilterActors.IsEmpty() && CachedFilterActorsDirty)
+	Super::Initialize(InBounds);
+	SetOriginatingSource(InExecutionSource);
+	check(InExecutionSource && InExecutionSource->GetExecutionState().GetWorld());
+}
+
+IPCGGraphExecutionSource* UPCGWorldVolumetricData::GetOriginatingSource() const
+{ 
+	return Cast<IPCGGraphExecutionSource>(OriginatingObject.ResolveObject()); 
+}
+
+UWorld* UPCGWorldVolumetricData::GetWorld() const
+{
+	if (IPCGGraphExecutionSource* ExecutionSource = GetOriginatingSource())
 	{
-		PCG::TScopeLock Lock(CachedFilterActorsLock);
-		if (CachedFilterActorsDirty)
+		return ExecutionSource->GetExecutionState().GetWorld();
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
+void UPCGWorldVolumetricData::SetOriginatingSource(IPCGGraphExecutionSource* InExecutionSource) 
+{ 
+	OriginatingObject = Cast<UObject>(InExecutionSource); 
+}
+
+const TSet<FObjectKey>& UPCGWorldVolumetricData::GetCachedFilteredObjects() const
+{
+	if (!FilteredObjects.IsEmpty() && CachedFilteredObjectsDirty)
+	{
+		PCG::TScopeLock Lock(CachedFilteredObjectsLock);
+		if (CachedFilteredObjectsDirty)
 		{
-			CachedFilterActors.Empty(FilterActors.Num());
-			Algo::Transform(FilterActors, CachedFilterActors, [](const TSoftObjectPtr<AActor>& SoftPtr) { return TObjectKey<AActor>(SoftPtr.Get()); });
-			CachedFilterActorsDirty = false;
+			CachedFilteredObjects.Empty(FilteredObjects.Num());
+			Algo::Transform(FilteredObjects, CachedFilteredObjects, [](const FSoftObjectPath& SoftObjectPath) { return FObjectKey(SoftObjectPath.ResolveObject()); });
+			CachedFilteredObjectsDirty = false;
 		}
 	}
 
-	return CachedFilterActors;
+	return CachedFilteredObjects;
 }
 
-void UPCGWorldVolumetricData::Initialize(UWorld* InWorld, const FBox& InBounds)
+void UPCGWorldVolumetricData::PostLoad()
 {
-	Super::Initialize(InBounds);
-	World = InWorld;
-	check(World.IsValid());
+	Super::PostLoad();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	
+#if WITH_EDITOR
+	// Move data into new member
+	if (!ActorFilter.FilterActors_DEPRECATED.IsEmpty())
+	{
+		Algo::Transform(ActorFilter.FilterActors_DEPRECATED, GetMutableFilteredObjects(), [](const TSoftObjectPtr<AActor> InActor) { return InActor.ToSoftObjectPath(); });
+	}
+
+	if(OriginatingComponent.IsValid())
+	{
+		SetOriginatingSource(OriginatingComponent.Get());
+		OriginatingComponent = nullptr;
+	}
+#endif // WITH_EDITOR
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Cache is dirty if filtered objects is not empty on load
+	CachedFilteredObjectsDirty = GetConstFilteredObjects().Num() > 0;
 }
 
 bool UPCGWorldVolumetricData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
 {
 	// This is a pure implementation.
-
-	check(World.IsValid());
-
+	UWorld* ResolvedWorld = GetWorld();
+	if (!ensure(ResolvedWorld))
+	{
+		return false;
+	}
+	
 	FPCGMetadataAttribute<FSoftObjectPath>* ActorOverlappedAttribute = ((OutMetadata && QueryParams.bGetReferenceToActorHit) ? OutMetadata->FindOrCreateAttribute<FSoftObjectPath>(PCGPointDataConstants::ActorReferenceAttribute) : nullptr);
 
 	FCollisionObjectQueryParams ObjectQueryParams(QueryParams.CollisionChannel);
@@ -181,9 +253,9 @@ bool UPCGWorldVolumetricData::SamplePoint(const FTransform& InTransform, const F
 	Params.bTraceComplex = QueryParams.bTraceComplex;
 
 	TArray<FOverlapResult> Overlaps;
-	/*bool bOverlaps =*/ World->OverlapMultiByObjectType(Overlaps, InTransform.TransformPosition(InBounds.GetCenter()), InTransform.GetRotation(), ObjectQueryParams, CollisionShape, Params);
+	/*bool bOverlaps =*/ ResolvedWorld->OverlapMultiByObjectType(Overlaps, InTransform.TransformPosition(InBounds.GetCenter()), InTransform.GetRotation(), ObjectQueryParams, CollisionShape, Params);
 
-	TOptional<FOverlapResult> Overlap = PCGWorldQueryHelpers::FilterOverlapResults(&QueryParams, OriginatingComponent, Overlaps, ActorFilter.GetCachedFilterActors());
+	TOptional<FOverlapResult> Overlap = PCGWorldQueryHelpers::FilterOverlapResults(QueryParams, GetOriginatingSource(), Overlaps, GetCachedFilteredObjects());
 
 	// If searched for overlap and found one, or didn't search and didn't find one, set the point and return true. Otherwise, return false.
 	if (Overlap.IsSet() == QueryParams.bSearchForOverlap)
@@ -265,22 +337,86 @@ UPCGSpatialData* UPCGWorldVolumetricData::CopyInternal(FPCGContext* Context) con
 
 	CopyBaseVolumeData(NewVolumetricData);
 
-	NewVolumetricData->World = World;
-	NewVolumetricData->OriginatingComponent = OriginatingComponent;
+	NewVolumetricData->SetOriginatingSource(GetOriginatingSource());
 	NewVolumetricData->QueryParams = QueryParams;
 	NewVolumetricData->QueryParams.Initialize();
-	NewVolumetricData->ActorFilter.GetFilterActorsMutable() = ActorFilter.GetFilterActorsConst();
+	NewVolumetricData->GetMutableFilteredObjects() = GetConstFilteredObjects();
 
 	return NewVolumetricData;
 }
 
 /** World Ray Hit data implementation */
-void UPCGWorldRayHitData::Initialize(UWorld* InWorld, const FTransform& InTransform, const FBox& InBounds, const FBox& InLocalBounds)
+void UPCGWorldRayHitData::Initialize(IPCGGraphExecutionSource* InExecutionSource, const FTransform& InTransform, const FBox& InBounds, const FBox& InLocalBounds)
 {
-	World = InWorld;
+	// To save object path
+	SetOriginatingSource(InExecutionSource);
 	Transform = InTransform;
 	Bounds = InBounds;
 	LocalBounds = InLocalBounds;
+}
+
+IPCGGraphExecutionSource* UPCGWorldRayHitData::GetOriginatingSource() const
+{
+	return Cast<IPCGGraphExecutionSource>(OriginatingObject.ResolveObject());
+}
+
+UWorld* UPCGWorldRayHitData::GetWorld() const
+{
+	if (IPCGGraphExecutionSource* ExecutionSource = GetOriginatingSource())
+	{
+		return ExecutionSource->GetExecutionState().GetWorld();
+	}
+	else
+	{
+		return nullptr;
+	}
+}
+
+void UPCGWorldRayHitData::SetOriginatingSource(IPCGGraphExecutionSource* InExecutionSource)
+{
+	OriginatingObject = Cast<UObject>(InExecutionSource);
+}
+
+const TSet<FObjectKey>& UPCGWorldRayHitData::GetCachedFilteredObjects() const
+{
+	if (!FilteredObjects.IsEmpty() && CachedFilteredObjectsDirty)
+	{
+		PCG::TScopeLock Lock(CachedFilteredObjectsLock);
+		if (CachedFilteredObjectsDirty)
+		{
+			CachedFilteredObjects.Empty(FilteredObjects.Num());
+			Algo::Transform(FilteredObjects, CachedFilteredObjects, [](const FSoftObjectPath& SoftObjectPath) { return FObjectKey(SoftObjectPath.ResolveObject()); });
+			CachedFilteredObjectsDirty = false;
+		}
+	}
+
+	return CachedFilteredObjects;
+}
+
+void UPCGWorldRayHitData::PostLoad()
+{
+	Super::PostLoad();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+#if WITH_EDITOR
+	// Move data into new member
+	if (!ActorFilter.FilterActors_DEPRECATED.IsEmpty())
+	{
+		Algo::Transform(ActorFilter.FilterActors_DEPRECATED, GetMutableFilteredObjects(), [](const TSoftObjectPtr<AActor> InActor) { return InActor.ToSoftObjectPath(); });
+	}
+
+	if(OriginatingComponent.IsValid())
+	{
+		SetOriginatingSource(OriginatingComponent.Get());
+		OriginatingComponent = nullptr;
+	}
+#endif // WITH_EDITOR	
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Cache is dirty if filtered objects is not empty on load
+	CachedFilteredObjectsDirty = GetConstFilteredObjects().Num() > 0;
 }
 
 void UPCGWorldRayHitData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
@@ -294,7 +430,11 @@ void UPCGWorldRayHitData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 bool UPCGWorldRayHitData::SamplePoint(const FTransform& InTransform, const FBox& InBounds, FPCGPoint& OutPoint, UPCGMetadata* OutMetadata) const
 {
 	// TODO: This seems to be a projection - along a direction. I suspect that UPCGWorldVolumetricData is the SamplePoint(), and this is the ProjectPoint() (in a direction)?
-	check(World.IsValid());
+	UWorld* ResolvedWorld = GetWorld();
+	if (!ensure(ResolvedWorld))
+	{
+		return false;
+	}
 
 	// Todo: consider prebuilding this
 	const FCollisionObjectQueryParams ObjectQueryParams(QueryParams.CollisionChannel);
@@ -304,7 +444,7 @@ bool UPCGWorldRayHitData::SamplePoint(const FTransform& InTransform, const FBox&
 	FVector RayEnd = RayOrigin + QueryParams.RayDirection * QueryParams.RayLength;
 
 	TArray<FHitResult> Hits;
-	if (World->SweepMultiByObjectType(
+	if (ResolvedWorld->SweepMultiByObjectType(
 				Hits,
 				RayOrigin,
 				RayEnd,
@@ -313,13 +453,13 @@ bool UPCGWorldRayHitData::SamplePoint(const FTransform& InTransform, const FBox&
 				CollisionShape.ToCollisionShape(),
 				CollisionQueryParams))
 	{
-		TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&QueryParams, OriginatingComponent, Hits, ActorFilter.GetCachedFilterActors());
+		TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(QueryParams, GetOriginatingSource(), Hits, GetCachedFilteredObjects());
 
 		if (HitResult.IsSet())
 		{
 			const FHitResult& Hit = HitResult.GetValue();
 			OutPoint = FPCGPoint(PCGWorldQueryHelpers::GetOrthonormalImpactTransform(Hit), 1.0f, UPCGBlueprintHelpers::ComputeSeedFromPosition(Hit.Location));
-			PCGWorldQueryHelpers::ApplyRayHitMetadata(Hit, QueryParams, QueryParams.RayDirection, OutPoint.Transform, OutPoint.MetadataEntry, OutMetadata, World);
+			PCGWorldQueryHelpers::ApplyRayHitMetadata(Hit, QueryParams, QueryParams.RayDirection, OutPoint.Transform, OutPoint.MetadataEntry, OutMetadata, ResolvedWorld);
 			return true;
 		}
 	}
@@ -400,12 +540,11 @@ UPCGSpatialData* UPCGWorldRayHitData::CopyInternal(FPCGContext* Context) const
 
 	CopyBaseSurfaceData(NewData);
 
-	NewData->World = World;
-	NewData->OriginatingComponent = OriginatingComponent;
+	NewData->SetOriginatingSource(GetOriginatingSource());
 	NewData->Bounds = Bounds;
 	NewData->QueryParams = QueryParams;
 	NewData->QueryParams.Initialize();
-	NewData->ActorFilter.GetFilterActorsMutable() = ActorFilter.GetFilterActorsConst();
+	NewData->GetMutableFilteredObjects() = GetConstFilteredObjects();
 	NewData->CachedLandscapeLayerNames = CachedLandscapeLayerNames;
 
 	return NewData;

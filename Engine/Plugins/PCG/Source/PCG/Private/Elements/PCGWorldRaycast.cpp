@@ -290,7 +290,7 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 		}
 
 		// --- Gather filtered actors ---
-		if (!Settings->WorldQueryParams.ExtractLoadedActorFiltersIfNeeded(FilterActorsData, OutState.CachedFilterActors, Context))
+		if (!Settings->WorldQueryParams.ExtractLoadedObjectFiltersIfNeeded(FilterActorsData, OutState.CachedFilterObjects, Context))
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
@@ -485,7 +485,7 @@ bool FPCGWorldRaycastElement::ExecuteInternal(FPCGContext* InContext) const
 				Settings->CollisionShape.ToCollisionShape(),
 				ExecState.CollisionQueryParams);
 
-			TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&WorldQueryParams, Cast<UPCGComponent>(Context->ExecutionSource.Get()), Hits, IterState.CachedFilterActors);
+			TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(WorldQueryParams, Context->ExecutionSource.Get(), Hits, IterState.CachedFilterObjects);
 			if (HitResult.IsSet() && (Settings->bUnbounded || PCGHelpers::IsInsideBounds(ExecState.Bounds, HitResult.GetValue().ImpactPoint)))
 			{
 				HitResults.Add({ MoveTemp(HitResult), Origin, Direction });

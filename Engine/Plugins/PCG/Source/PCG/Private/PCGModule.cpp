@@ -19,6 +19,7 @@
 #include "Data/DataView/PCGDataViewNativeJsonConverters.h"
 #include "Data/DataView/PCGDataViewNativePropertySelectors.h"
 #include "Helpers/PCGActorHelpers.h"
+#include "Helpers/PCGWorldQueryHelpers.h"
 
 #include "Engine/Engine.h"
 #include "Interfaces/IPluginManager.h"
@@ -125,6 +126,10 @@ namespace PCGModule
 		}
 #endif
 	};
+
+	constexpr FGuid PCGHitResultFilter_PrimitiveComponent(0xF6ABE3BA, 0x41C34DA0, 0x86D96E82, 0x313893BC);
+	constexpr FGuid PCGOverlapResultFilter_PrimitiveComponent(0x719F00B8, 0x729E4EF0, 0xA45FF00F, 0x3C8B75FF);
+	constexpr FGuid PCGApplyHitResultAttributes_PrimitiveComponent(0xA1F51F3D, 0x0B78435C, 0x8AAC7FF6, 0xF1CF6582);
 }
 
 FPCGModule& FPCGModule::GetPCGModuleChecked()
@@ -194,6 +199,10 @@ void FPCGModule::StartupModule()
 
 	ChangeTrackingRegistry.RegisterGetExecutionSourcesFromSelectionKey(AActor::StaticClass(), FPCGGetExecutionSourcesFromSelectionKey::CreateStatic(&UPCGActorHelpers::GetExecutionSourcesFromSelectionKey));
 	
+	PhysicsRegistry.RegisterHitResultFilter(PCGModule::PCGHitResultFilter_PrimitiveComponent, FPCGFilterHitResult::CreateStatic(&PCGWorldQueryHelpers::FilterRayHitResult));
+	PhysicsRegistry.RegisterOverlapResultFilter(PCGModule::PCGOverlapResultFilter_PrimitiveComponent, FPCGFilterOverlapResult::CreateStatic(&PCGWorldQueryHelpers::FilterOverlapResult));
+	PhysicsRegistry.RegisterApplyHitResultAttributes(PCGModule::PCGApplyHitResultAttributes_PrimitiveComponent, FPCGApplyHitResultAttributes::CreateStatic(&PCGWorldQueryHelpers::ApplyHitResultAttributes));
+
 #if WITH_EDITOR
 	ObjectHashFactory.RegisterObjectHashContextFactory(UPCGGraphInterface::StaticClass(), FPCGOnCreateObjectHashContext::CreateStatic(&FPCGGraphHashContext::MakeInstance));
 	ObjectHashFactory.RegisterObjectHashContextFactory(UPCGSettingsInterface::StaticClass(), FPCGOnCreateObjectHashContext::CreateStatic(&FPCGSettingsHashContext::MakeInstance));
@@ -239,6 +248,10 @@ void FPCGModule::PreExit()
 	GraphExecutionRegistry.Shutdown();
 
 	ChangeTrackingRegistry.UnregisterGetExecutionSourcesFromSelectionKey(AActor::StaticClass());
+
+	PhysicsRegistry.UnregisterHitResultFilter(PCGModule::PCGHitResultFilter_PrimitiveComponent);
+	PhysicsRegistry.UnregisterOverlapResultFilter(PCGModule::PCGOverlapResultFilter_PrimitiveComponent);
+	PhysicsRegistry.UnregisterApplyHitResultAttributes(PCGModule::PCGApplyHitResultAttributes_PrimitiveComponent);
 
 #if WITH_EDITOR
 	DeregisterNativeElementDeterminismTests();

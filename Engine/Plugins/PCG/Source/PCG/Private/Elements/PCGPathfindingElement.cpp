@@ -343,8 +343,8 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 			}
 
 			// --- Gather filtered actors ---
-			TSet<TObjectKey<AActor>> CachedFilterActors;
-			if (!Settings->PathTraceParams.ExtractLoadedActorFiltersIfNeeded(FilterActorsData, CachedFilterActors, Context))
+			TSet<FObjectKey> CachedFilterObjects;
+			if (!Settings->PathTraceParams.ExtractLoadedObjectFiltersIfNeeded(FilterActorsData, CachedFilterObjects, Context))
 			{
 				return EPCGTimeSliceInitResult::NoOperation;
 			}
@@ -354,17 +354,17 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 				FPCGWorldRaycastQueryParams PathTraceParams = Settings->PathTraceParams;
 				PathTraceParams.Initialize();
 
-				TWeakObjectPtr<UPCGComponent> OriginatingComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+				TWeakInterfacePtr<IPCGGraphExecutionSource> OriginatingSource = Context->ExecutionSource.Get();
 				FCollisionObjectQueryParams ObjectQueryParams(PathTraceParams.CollisionChannel);
 				FCollisionQueryParams Params;
 				Params.bTraceComplex = PathTraceParams.bTraceComplex;
 
-				LineTraceTest = [World, ObjectQueryParams = MoveTemp(ObjectQueryParams), Params = MoveTemp(Params), OriginatingComponent, PathTraceParams = MoveTemp(PathTraceParams), CachedFilterActors = MoveTemp(CachedFilterActors)](const FVector& StartPosition, const FVector& EndPosition) -> bool
+				LineTraceTest = [World, ObjectQueryParams = MoveTemp(ObjectQueryParams), Params = MoveTemp(Params), OriginatingSource, PathTraceParams = MoveTemp(PathTraceParams), CachedFilterObjects = MoveTemp(CachedFilterObjects)](const FVector& StartPosition, const FVector& EndPosition) -> bool
 				{
 					TArray<FHitResult> OutHits;
 					if (World->LineTraceMultiByObjectType(OutHits, StartPosition, EndPosition, ObjectQueryParams, Params))
 					{
-						TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(&PathTraceParams, OriginatingComponent, OutHits, CachedFilterActors);
+						TOptional<FHitResult> HitResult = PCGWorldQueryHelpers::FilterRayHitResults(PathTraceParams, OriginatingSource, OutHits, CachedFilterObjects);
 						return !HitResult.IsSet();
 					}
 					else

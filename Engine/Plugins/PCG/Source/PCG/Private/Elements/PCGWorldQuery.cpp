@@ -19,7 +19,7 @@
 namespace PCGWorldQuery
 {
 	template <typename WorldQueryDataType>
-	void ExtractActorFiltersIfNeeded(const FPCGWorldCommonQueryParams& QueryParams, FPCGContext* Context, WorldQueryDataType* WorldQueryData)
+	void ExtractObjectFiltersIfNeeded(const FPCGWorldCommonQueryParams& QueryParams, FPCGContext* Context, WorldQueryDataType* WorldQueryData)
 	{
 		check(WorldQueryData);
 		
@@ -32,7 +32,7 @@ namespace PCGWorldQuery
 			}
 
 			const UPCGData* ActorFilterData = ActorFilterTaggedData.IsEmpty() ? nullptr : ActorFilterTaggedData[0].Data;
-			if (ActorFilterData && !QueryParams.ExtractActorFiltersIfNeeded(ActorFilterData, WorldQueryData->ActorFilter.GetFilterActorsMutable(), Context))
+			if (ActorFilterData && !QueryParams.ExtractObjectFiltersIfNeeded(ActorFilterData, WorldQueryData->GetMutableFilteredObjects(), Context))
 			{
 				PCGLog::LogWarningOnGraph(LOCTEXT("FailExtractActorFilters", "Failed to extract actor filters."));
 			}
@@ -95,15 +95,20 @@ bool FPCGWorldVolumetricQueryElement::ExecuteInternal(FPCGContext* Context) cons
 	// TODO: Add params pin + Apply param data overrides
 
 	check(Context->ExecutionSource.IsValid());
-	UWorld* World = Context->ExecutionSource->GetExecutionState().GetWorld();
+
+	if (!Context->ExecutionSource->GetExecutionState().GetWorld())
+	{
+		PCGLog::LogErrorOnGraph(LOCTEXT("NoWorld_VolumetricQuery", "Execution source does not have a valid world."), Context);
+		return true;
+	}
 
 	UPCGWorldVolumetricData* Data = FPCGContext::NewObject_AnyThread<UPCGWorldVolumetricData>(Context);
-	Data->Initialize(World);
+	Data->Initialize(Context->ExecutionSource.Get());
 	Data->QueryParams = QueryParams;
 	Data->QueryParams.Initialize();
-	Data->OriginatingComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
+	Data->SetOriginatingSource(Context->ExecutionSource.Get());
 
-	PCGWorldQuery::ExtractActorFiltersIfNeeded(Settings->QueryParams, Context, Data);
+	PCGWorldQuery::ExtractObjectFiltersIfNeeded(Settings->QueryParams, Context, Data);
 
 	FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
 	Output.Data = Data;
@@ -176,10 +181,16 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 	// TODO: Might want to revisit this for 3D partitioning. The reasoning here is that ray origin should be the same
 	// if we are partitioned or non-partitioned. But with 3D partitioning we might want something different.
 	// Since it is not yet widely used, we'll stick with same behavior for all cases.
-	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
-	if (!SourceComponent)
+	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+	if (!ExecutionSource)
 	{
-		PCGLog::LogErrorOnGraph(LOCTEXT("NoSourceComponent", "Execution source is not a PCG Component."), Context);
+		return true;
+	}
+
+	UWorld* World = ExecutionSource->GetExecutionState().GetWorld();
+	if (!World)
+	{
+		PCGLog::LogErrorOnGraph(LOCTEXT("NoWorld_RayHitQuery", "Execution source does not have a valid world."), Context);
 		return true;
 	}
 
@@ -213,18 +224,15 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 		}
 	}
 
-	UWorld* World = SourceComponent->GetWorld();
-
 	UPCGWorldRayHitData* Data = FPCGContext::NewObject_AnyThread<UPCGWorldRayHitData>(Context);
 	Data->QueryParams = QueryParams;
 	Data->QueryParams.Initialize();
-	Data->OriginatingComponent = SourceComponent;
 	Data->CollisionShape = Settings->CollisionShape;
-	Data->Initialize(World, Transform, /*InBounds=*/FBox(EForceInit::ForceInit), LocalBounds);
+	Data->Initialize(Context->ExecutionSource.Get(), Transform, /*InBounds=*/FBox(EForceInit::ForceInit), LocalBounds);
 
 	if (QueryParams.bApplyMetadataFromLandscape && Data->Metadata)
 	{
-		UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetInstance(World);
+		UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionSource->GetExecutionState().GetSubsystem());
 		UPCGLandscapeCache* LandscapeCache = PCGSubsystem ? PCGSubsystem->GetLandscapeCache() : nullptr;
 
 		if (LandscapeCache)
@@ -240,14 +248,15 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 
 			if (Data->Bounds.IsValid)
 			{
-				BoundsCheck = [Data, SourceComponent](const AActor* OtherActor) -> bool
+				BoundsCheck = [Data, ExecutionSource](const AActor* OtherActor) -> bool
 				{
-					const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, SourceComponent) : FBox(EForceInit::ForceInit);
+					// @todo_pcg: adapt to IPCGGraphExecutionSource (currently only for partitioning which isn't supported by other types than UPCGComponent)
+					const FBox OtherActorBounds = OtherActor ? PCGHelpers::GetGridBounds(OtherActor, Cast<UPCGComponent>(ExecutionSource)) : FBox(EForceInit::ForceInit);
 					return OtherActorBounds.Intersect(Data->Bounds);
 				};
 			}
 
-			TArray<AActor*> LandscapeActors = PCGActorSelector::FindActors(ActorSelector, SourceComponent, BoundsCheck, SelfIgnoreCheck);
+			TArray<AActor*> LandscapeActors = PCGActorSelector::FindActors(ActorSelector, ExecutionSource, BoundsCheck, SelfIgnoreCheck);
 			for (AActor* Landscape : LandscapeActors)
 			{
 				if (ALandscapeProxy* LandscapeProxy = Cast<ALandscapeProxy>(Landscape))
@@ -263,7 +272,7 @@ bool FPCGWorldRayHitQueryElement::ExecuteInternal(FPCGContext* Context) const
 		Data->QueryParams.bApplyMetadataFromLandscape = false;
 	}
 
-	PCGWorldQuery::ExtractActorFiltersIfNeeded(Settings->QueryParams, Context, Data);
+	PCGWorldQuery::ExtractObjectFiltersIfNeeded(Settings->QueryParams, Context, Data);
 
 	FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
 	Output.Data = Data;

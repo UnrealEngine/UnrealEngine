@@ -10,6 +10,7 @@
 #include "Data/Registry/PCGGetDataFunctionRegistry.h"
 #include "Hash/PCGObjectHash.h"
 #include "Metadata/Accessors/PCGAttributeAccessorFactory.h"
+#include "Physics/PCGPhysicsRegistry.h"
 #include "Utils/PCGLogErrors.h"
 
 #include "Containers/Ticker.h"
@@ -75,6 +76,9 @@ public:
 	static const FPCGChangeTrackingRegistry& GetConstChangeTrackingRegistry() { return GetPCGModuleChecked().ChangeTrackingRegistry; }
 	static FPCGChangeTrackingRegistry& GetMutableChangeTrackingRegistry() { return GetPCGModuleChecked().ChangeTrackingRegistry; }
 
+	static const FPCGPhysicsRegistry& GetConstPhysicsRegistry() { return GetPCGModuleChecked().PhysicsRegistry; }
+	static FPCGPhysicsRegistry& GetMutablePhysicsRegistry() { return GetPCGModuleChecked().PhysicsRegistry; }
+
 #if WITH_EDITOR
 	static const FPCGObjectHashFactory& GetConstObjectHashFactory() { return GetPCGModuleChecked().ObjectHashFactory; }
 	static FPCGObjectHashFactory& GetMutableObjectHashFactory() { return GetPCGModuleChecked().ObjectHashFactory; }
@@ -102,6 +106,7 @@ private:
 	FPCGGraphExecutionRegistry GraphExecutionRegistry;
 	FPCGDataViewRegistry DataViewRegistry;
 	FPCGChangeTrackingRegistry ChangeTrackingRegistry;
+	FPCGPhysicsRegistry PhysicsRegistry;
 
 #if WITH_EDITOR
 	FPCGObjectHashFactory ObjectHashFactory;
