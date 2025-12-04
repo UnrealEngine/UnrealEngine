@@ -691,7 +691,7 @@ void UPrimitiveComponent::OnRegister()
 #endif
 
 	// Update our Owner's LastRenderTime
-	SetLastRenderTime(SceneData.LastRenderTime);
+	SetLastRenderTime(SceneData.GetLastRenderTime());
 }
 
 
@@ -5151,7 +5151,7 @@ bool UPrimitiveComponent::WasRecentlyRendered(float Tolerance /*= 0.2*/) const
 
 void UPrimitiveComponent::SetLastRenderTime(float InLastRenderTime)
 {
-	SceneData.LastRenderTime = InLastRenderTime;
+	SceneData.SetLastRenderTime(InLastRenderTime);
 	if (AActor* Owner = GetOwner())
 	{
 		if (InLastRenderTime > Owner->GetLastRenderTime())
@@ -5167,7 +5167,7 @@ float UPrimitiveComponent::GetLastRenderTime() const
 	{
 		return GetWorld()->GetTimeSeconds();
 	}
-	return SceneData.LastRenderTime;
+	return SceneData.GetLastRenderTime();
 }
 
 float UPrimitiveComponent::GetLastRenderTimeOnScreen() const
@@ -5176,7 +5176,7 @@ float UPrimitiveComponent::GetLastRenderTimeOnScreen() const
 	{
 		return GetWorld()->GetTimeSeconds();
 	}
-	return SceneData.LastRenderTimeOnScreen;
+	return SceneData.GetLastRenderTimeOnScreen();
 }
 
 #if MESH_DRAW_COMMAND_STATS

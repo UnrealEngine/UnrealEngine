@@ -22,10 +22,12 @@ struct FPrimitiveSceneInfoData
 	 * from the render thread, which is up to a frame behind the game thread, so you should allow this time to
 	 * be at least a frame behind the game thread's world time before you consider the actor non-visible.
 	 */
-	mutable float LastRenderTime = -1000.0f;
+	UE_DEPRECATED(5.8, "Use GetLastRenderTime/SetLastRenderTime instead.")
+	mutable std::atomic<float> LastRenderTime = -1000.0f;
 
 	/** Same as LastRenderTime but only updated if the component is on screen. Used by the texture streamer. */
-	mutable float LastRenderTimeOnScreen = -1000.0f;
+	UE_DEPRECATED(5.8, "Use GetLastRenderTimeOnScreen/SetLastRenderTimeOnScreen instead.")
+	mutable std::atomic<float> LastRenderTimeOnScreen = -1000.0f;
 
 	/**
 	* Incremented by the main thread before being attached to the scene, decremented
@@ -71,6 +73,34 @@ struct FPrimitiveSceneInfoData
 	FActorLastRenderTime* OwnerLastRenderTimePtr = nullptr;
 
 	ENGINE_API void SetLastRenderTime(float InLastRenderTime, bool bUpdateLastRenderTimeOnScreen) const;
+
+	float GetLastRenderTime() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return LastRenderTime.load(std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetLastRenderTime(float InTime) const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		LastRenderTime.store(InTime, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	float GetLastRenderTimeOnScreen() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return LastRenderTimeOnScreen.load(std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void SetLastRenderTimeOnScreen(float InTime) const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		LastRenderTimeOnScreen.store(InTime, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 protected:
 
