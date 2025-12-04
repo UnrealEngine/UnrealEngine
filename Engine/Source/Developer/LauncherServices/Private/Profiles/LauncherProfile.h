@@ -3332,6 +3332,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Validate();
 	}
 
+	virtual bool SupportsLegacyProjectLauncher() const override
+	{
+		return (UATCommands.Num() == 0);
+	}
+
 
 	//~ End ILauncherProfile Interface
 

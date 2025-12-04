@@ -1778,6 +1778,9 @@ public:
 
 public:
 
+	/** Whether this profile can be used by the legacy Project Launcher */
+	virtual bool SupportsLegacyProjectLauncher() const = 0;
+
 	/** Virtual destructor. */
 	virtual ~ILauncherProfile( ) = default;
 };
