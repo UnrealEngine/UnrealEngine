@@ -114,7 +114,8 @@ namespace UE::Editor::DataStorage
 			.ColumnMetaData(HierarchyViewerArgs._ColumnMetaData)
 			.ListSelectionMode(HierarchyViewerArgs._ListSelectionMode)
 			.OnSelectionChanged(HierarchyViewerArgs._OnSelectionChanged)
-			.PrimaryColumn(HierarchyViewerArgs._PrimaryColumn);
+			.PrimaryColumn(HierarchyViewerArgs._PrimaryColumn)
+			.AllowInvisibleItemSelection(HierarchyViewerArgs._AllowInvisibleItemSelection);
 		
 		ContentWidget->AddSlot()
 		[
