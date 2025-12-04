@@ -21,7 +21,6 @@ class SVerticalBox;
 class UStaticMesh;
 class UStaticMeshComponent;
 class SRichTextBlock;
-class SStaticMeshLODVisualizerWidget;
 
 enum class EStaticMeshEditorAspectRatio : int32
 {
@@ -92,10 +91,6 @@ public:
 	// ~IPreviewLODController
 
 	void OnLODModelChanged();
-
-	void SetCurrentScreenPercentage(float ScreenPercentage);
-	float GetScreenPercentageForLOD(int LODIndex);
-	int32 GetCurrentMinimumLOD() const;
 
 	/** Retrieves the static mesh component. */
 	UStaticMeshComponent* GetStaticMeshComponent() const;
@@ -248,12 +243,6 @@ private:
 
 	/** Pointer to the box into which the overlay text items are added */
 	TSharedPtr<SRichTextBlock> OverlayText;
-
-	/** Pointer to a LOD visualizer widget to display in the viewport */
-	TSharedPtr<SStaticMeshLODVisualizerWidget> LODVisualizer;
-
-	/** The current screen percentage occupied by the asset in the viewport */
-	float CurrentScreenPercentage = 0.f;
 
 	/** Current LOD Selection where 0 is Auto */
 	int32 LODSelection;
