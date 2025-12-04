@@ -2,6 +2,7 @@
 
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
 using EpicGames.Core;
@@ -964,18 +965,41 @@ namespace HordeServer.Agents
 					if (rpcLease is { State: RpcLeaseState.Completed })
 					{
 						_logger.LogInformation("Setting outcome {Outcome} for completed lease {LeaseId}", oldLease.Id, rpcLease.Outcome);
-						await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, (LeaseOutcome)rpcLease.Outcome, LeaseOutcomeReason.None, rpcLease.Output.ToArray(), CancellationToken.None);
+						await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, (LeaseOutcome)rpcLease.Outcome, LeaseOutcomeReason.None, rpcLease.Output.ToArray(), ToNativeLeaseMetrics(rpcLease.Metrics), CancellationToken.None);
 					}
 					else
 					{
 						LeaseOutcomeReason reason = rpcLease?.ToNativeOutcomeReason() ?? LeaseOutcomeReason.None;
 						_logger.LogInformation("Setting outcome {Outcome} with reason {Reason} for lease {LeaseId} ({State})", rpcLease?.Outcome, reason, oldLease.Id, rpcLease?.State);
-						await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, reason, null, CancellationToken.None);
+						await _leaseCollection.TrySetOutcomeAsync(oldLease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, reason, null, ToNativeLeaseMetrics(rpcLease?.Metrics), CancellationToken.None);
 					}
 				}
 			}
 
 			return await CreateAgentObjectAsync(newDocument, newSession, cancellationToken);
+		}
+		
+		[SuppressMessage("Maintainability", "CA1508:Avoid dead conditional code", Justification = "Protobuf generated code may contain null fields")]
+		static LeaseMetrics? ToNativeLeaseMetrics(RpcLeaseMetrics? metrics)
+		{
+			if (metrics == null)
+			{
+				return null;
+			}
+			
+			LeaseCpuTime cpuTime = metrics.GlobalCpuTime != null
+				? new LeaseCpuTime(
+					TimeSpan.FromMilliseconds(metrics.GlobalCpuTime.UserMs),
+					TimeSpan.FromMilliseconds(metrics.GlobalCpuTime.SystemMs),
+					TimeSpan.FromMilliseconds(metrics.GlobalCpuTime.IdleMs))
+				: new LeaseCpuTime(TimeSpan.Zero,  TimeSpan.Zero, TimeSpan.Zero);
+
+			return new LeaseMetrics(
+				TimeSpan.FromMilliseconds(metrics.SetupTimeMs),
+				TimeSpan.FromMilliseconds(metrics.TeardownTimeMs),
+				metrics.CpuCount,
+				metrics.GlobalCpuUtilization,
+				cpuTime);
 		}
 
 		static void SetPoolProperties(List<string> properties, List<PoolId> pools)

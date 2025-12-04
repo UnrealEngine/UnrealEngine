@@ -85,7 +85,37 @@ namespace HordeServer.Agents.Leases
 		/// Output from executing the lease
 		/// </summary>
 		public ReadOnlyMemory<byte> Output { get; }
+
+		/// <summary>
+		/// Metrics collected during execution of lease
+		/// </summary>
+		public LeaseMetrics? Metrics { get; }
 	}
+
+	/// <summary>
+	/// CPU timings for a lease
+	/// </summary>
+	/// <param name="User">CPU time spent in user mode</param>
+	/// <param name="System">CPU time spent in system/kernel mode</param>
+	/// <param name="Idle">CPU time spent idle</param>
+	public record LeaseCpuTime(TimeSpan User, TimeSpan System, TimeSpan Idle);
+
+	/// <summary>
+	/// Metrics collected during execution of lease
+	/// Machine-wide metrics assumes the lease has exclusive access to the agent and other background work is negligible.
+	/// </summary>
+	/// <param name="SetupTime">Time taken to prepare for lease execution (e.g syncing VCS data)</param>
+	/// <param name="TeardownTime">Time taken to clean up after a lease execution (removing files created etc)</param>
+	/// <param name="CpuCount">Number of logical CPU cores that were available to the lease</param>
+	/// <param name="GlobalCpuUtilization">CPU utilization in percent based on number of CPU seconds that was available during the lease</param>
+	/// <param name="GlobalCpuTime">Machine-wide CPU time spent during this lease</param>
+	public record LeaseMetrics(
+		TimeSpan SetupTime,
+		TimeSpan TeardownTime,
+		int CpuCount,
+		double GlobalCpuUtilization,
+		LeaseCpuTime GlobalCpuTime
+	);
 
 	/// <summary>
 	/// Extension methods for leases

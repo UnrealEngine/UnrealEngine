@@ -596,7 +596,7 @@ namespace HordeServer.Agents
 			if (agent == null)
 			{
 				_logger.LogWarning("Forcing lease {LeaseId} to cancelled state; agent {AgentId} not found", lease.Id, lease.AgentId);
-				await _leases.TrySetOutcomeAsync(lease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, outcomeReason, null, cancellationToken);
+				await _leases.TrySetOutcomeAsync(lease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, outcomeReason, null, null, cancellationToken);
 				return false;
 			}
 
@@ -605,7 +605,7 @@ namespace HordeServer.Agents
 			if (index == -1)
 			{
 				_logger.LogWarning("Forcing lease {LeaseId} to cancelled state; no longer running on agent {AgentId}", lease.Id, lease.AgentId);
-				await _leases.TrySetOutcomeAsync(lease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, outcomeReason, null, cancellationToken);
+				await _leases.TrySetOutcomeAsync(lease.Id, _clock.UtcNow, LeaseOutcome.Cancelled, outcomeReason, null, null, cancellationToken);
 				return false;
 			}
 

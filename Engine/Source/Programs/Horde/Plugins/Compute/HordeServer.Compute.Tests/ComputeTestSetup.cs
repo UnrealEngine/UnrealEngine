@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using HordeServer.Agents;
+using HordeServer.Agents.Leases;
 using HordeServer.Compute;
 using HordeServer.Logs;
 using HordeServer.Storage;
@@ -11,6 +12,7 @@ namespace HordeServer.Tests
 	public class ComputeTestSetup : ServerTestSetup
 	{
 		public ComputeService ComputeService => ServiceProvider.GetRequiredService<ComputeService>();
+		public ILeaseCollection LeaseCollection => ServiceProvider.GetRequiredService<ILeaseCollection>();
 		public IAgentCollection AgentCollection => ServiceProvider.GetRequiredService<IAgentCollection>();
 		public IAgentScheduler AgentScheduler => ServiceProvider.GetRequiredService<IAgentScheduler>();
 		public AgentService AgentService => ServiceProvider.GetRequiredService<AgentService>();
