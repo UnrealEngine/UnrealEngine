@@ -352,6 +352,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
 	COMMONUI_API void SetHideInputAction(bool bInHideInputAction);
 
+	UFUNCTION(BlueprintCallable, Category = "Common Button|Setters")
+	COMMONUI_API void SetHideInputActionWithKeyboard(bool bInHideInputActionWithKeyboard);
+
 	/** Is this button currently interactable? (use instead of GetIsEnabled) */
 	UFUNCTION(BlueprintCallable, Category = "Common Button|Getters")
 	COMMONUI_API bool IsInteractionEnabled() const;

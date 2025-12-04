@@ -846,6 +846,13 @@ void UCommonButtonBase::SetHideInputAction(bool bInHideInputAction)
 	UpdateInputActionWidgetVisibility();
 }
 
+void UCommonButtonBase::SetHideInputActionWithKeyboard(bool bInHideInputActionWithKeyboard)
+{
+	bHideInputActionWithKeyboard = bInHideInputActionWithKeyboard;
+
+	UpdateInputActionWidgetVisibility();
+}
+
 bool UCommonButtonBase::IsInteractionEnabled() const
 {
 	ESlateVisibility Vis = GetVisibility(); // hidden or collapsed should have 'bInteractionEnabled' set false, but sometimes they don't :(
