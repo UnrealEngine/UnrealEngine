@@ -23,9 +23,9 @@ public:
 	explicit FDynamicWindTransformProvider(FScene& InScene);
 	FDynamicWindTransformProvider() = delete;
 	~FDynamicWindTransformProvider();
-	
-	void RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy);
-	void UnregisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy);
+
+	bool Register();
+	bool Unregister();
 
 	int32 UpdateParameters(const FDynamicWindParameters& Parameters);
 
@@ -47,6 +47,8 @@ private:
 		FDynamicWindSkeletonData Data;
 	};
 
+	void RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy);
+	void UnregisterSceneProxy(const Nanite::FSkinnedSceneProxy* InProxy);
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
 
 private:
@@ -62,4 +64,9 @@ private:
 	uint64 LastSimulatedFrameNumber = 0u;
 
 	float BlendedWindAmplitude = -1.0f;
+
+	FDelegateHandle OnProxyCreateRenderThreadResources;
+	FDelegateHandle OnProxyDestroyRenderThreadResources;
+
+	bool bIsRegistered = false;
 };

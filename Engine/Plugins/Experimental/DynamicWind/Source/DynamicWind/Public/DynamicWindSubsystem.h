@@ -16,34 +16,25 @@ class FDynamicWindTransformProvider;
 namespace Nanite { class FSkinnedSceneProxy; }
 
 UCLASS(BlueprintType, ClassGroup = (Rendering, Common))
-class DYNAMICWIND_API UDynamicWindSubsystem : public UWorldSubsystem
+class UDynamicWindSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
-	UDynamicWindSubsystem();
+	DYNAMICWIND_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 
-	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-
-	virtual void PostInitialize() override;
-	virtual void PreDeinitialize() override;
-
-	void RegisterSceneProxy(const Nanite::FSkinnedSceneProxy* InSkinnedProxy);
-	void UnregisterSceneProxy(const Nanite::FSkinnedSceneProxy* InSkinnedProxy);
+	DYNAMICWIND_API virtual void PostInitialize() override;
+	DYNAMICWIND_API virtual void PreDeinitialize() override;
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind")
-	float GetBlendedWindAmplitude() const;
+	DYNAMICWIND_API float GetBlendedWindAmplitude() const;
 
 	UFUNCTION(BlueprintCallable, Category = "DynamicWind")
-	void UpdateWindParameters(const FDynamicWindParameters& Parameters);
+	DYNAMICWIND_API void UpdateWindParameters(const FDynamicWindParameters& Parameters);
 
 private:
-	bool bInitialized = false;
+	using FTransformProviderPtr = TSharedPtr<FDynamicWindTransformProvider, ESPMode::ThreadSafe>;
 
-	TPimplPtr<FDynamicWindTransformProvider> TransformProvider;
-	FGuid TransformProviderId;
-
-	FDelegateHandle OnCreateRenderThreadResources;
-	FDelegateHandle OnDestroyRenderThreadResources;
+	FTransformProviderPtr TransformProvider;
 };
