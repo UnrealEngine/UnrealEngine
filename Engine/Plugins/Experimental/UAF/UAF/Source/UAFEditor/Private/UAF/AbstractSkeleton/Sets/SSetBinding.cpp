@@ -563,7 +563,25 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 
 	bool SSetBinding::FTreeItem_Set::GenerateContextMenu(FMenuBuilder& Menu)
 	{
-		return false;
+		FUIAction UnbindAll(
+			FExecuteAction::CreateLambda([&]()
+				{
+					FScopedTransaction Transaction(LOCTEXT("UnbindAllInSet", "Unbind All In Set"));
+					SetBindingWidget.SetBinding->Modify();
+
+					SetBindingWidget.SetBinding->RemoveAllFromSet(Set.SetName);
+					SetBindingWidget.RepopulateTreeData(); // TODO: Changes to the set binding should broadcast which 
+					// the widget listens to and dirties the tree instead of manually repopulating.
+				})
+		);
+
+		Menu.AddMenuEntry(
+			LOCTEXT("UnbindAllInSet_Label", "Unbind All In Set"),
+			LOCTEXT("UnbindAllInSet_Description", "Unbinds all attributes currently bound to this set."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlink"),
+			UnbindAll);
+
+		return true;
 	}
 
 	bool SSetBinding::FTreeItem_Bone::GenerateContextMenu(FMenuBuilder& Menu)
@@ -582,7 +600,7 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 		Menu.AddMenuEntry(
 			LOCTEXT("UnbindBone_Label", "Unbind Bone"),
 			LOCTEXT("UnbindBone_Description", "Unbind the selected bone."),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Unlink"),
 			UnbindBone);
 
 		return true;

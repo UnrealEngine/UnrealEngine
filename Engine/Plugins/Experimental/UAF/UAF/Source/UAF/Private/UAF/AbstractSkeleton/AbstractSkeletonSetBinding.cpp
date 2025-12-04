@@ -194,6 +194,23 @@ bool UAbstractSkeletonSetBinding::RemoveAttributeFromSet(const FAnimationAttribu
 	}
 }
 
+bool UAbstractSkeletonSetBinding::RemoveAllFromSet(const FName SetName)
+{
+	int32 bCountRemoved = 0;
+
+	bCountRemoved += BoneBindings.RemoveAll([&](const FAbstractSkeleton_BoneBinding& Binding)
+		{
+			return Binding.SetName == SetName;	
+		});
+
+	bCountRemoved += AttributeBindings.RemoveAll([&](const FAbstractSkeleton_AttributeBinding& Binding)
+		{
+			return Binding.SetName == SetName;
+		});
+
+	return bCountRemoved > 0;
+}
+
 bool UAbstractSkeletonSetBinding::IsAttributeInSet(const FAnimationAttributeIdentifier Attribute) const
 {
 	return AttributeBindings.ContainsByPredicate([&](const FAbstractSkeleton_AttributeBinding& Binding)

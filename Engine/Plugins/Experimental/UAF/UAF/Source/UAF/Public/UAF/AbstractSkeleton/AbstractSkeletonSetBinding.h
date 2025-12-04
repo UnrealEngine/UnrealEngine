@@ -79,6 +79,9 @@ public:
 	UE_API bool AddAttributeToSet(const FAnimationAttributeIdentifier Attribute, const FName SetName);
 
 	UE_API bool RemoveAttributeFromSet(const FAnimationAttributeIdentifier Attribute);
+
+	// Unbinds all attributes bound to a set. Returns whether or not any attributes were removed.
+	UE_API bool RemoveAllFromSet(const FName SetName);
 	
 	// Returns true if the provided attribute is in ANY set
 	UE_API bool IsAttributeInSet(const FAnimationAttributeIdentifier Attribute) const;
