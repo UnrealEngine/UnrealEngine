@@ -14,6 +14,7 @@
 #include "Editor/EditorEngine.h"
 #include "Editor/Hierarchy/DragDrop/ModularRigHierarchyElementDragDropOp.h"
 #include "Editor/Hierarchy/RigHierarchyTreePersistentStateStore.h"
+#include "Editor/Hierarchy/Models/ModularRigHierarchyViewModel.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -65,59 +66,31 @@ namespace UE::ControlRigEditor::Private
 
 const FName SModularRigHierarchy::ContextMenuName = TEXT("ControlRigEditor.ModularRigModel.ContextMenu");
 
-SModularRigHierarchy::~SModularRigHierarchy()
-{
-	IControlRigBaseEditor* Editor = ControlRigEditor.IsValid() ? ControlRigEditor.Pin().Get() : nullptr;
-	OnEditorClose(Editor, ControlRigBlueprint.GetObject());
-}
-
 void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor, const FName& InViewName)
 {
 	ViewName = InViewName;
+	ViewModel = MakeShared<FModularRigHierarchyViewModel>(InControlRigEditor);
 
-	ControlRigEditor = InControlRigEditor;
-
-	ControlRigBlueprint = ControlRigEditor.Pin()->GetControlRigAssetInterface();
-
-	ControlRigBlueprint->GetRigVMAssetInterface()->OnRefreshEditor().AddRaw(this, &SModularRigHierarchy::HandleRefreshEditorFromBlueprint);
-	ControlRigBlueprint->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().AddRaw(this, &SModularRigHierarchy::HandleSetObjectBeingDebugged);
-	ControlRigBlueprint->OnModularRigPreCompiled().AddRaw(this, &SModularRigHierarchy::HandlePreCompileModularRigs);
-	ControlRigBlueprint->OnModularRigCompiled().AddRaw(this, &SModularRigHierarchy::HandlePostCompileModularRigs);
-
-	if(UModularRigController* ModularRigController = ControlRigBlueprint->GetModularRigController())
-	{
-		ModularRigController->OnModified().AddSP(this, &SModularRigHierarchy::OnModularRigModified);
-	}
+	ControlRigBlueprint = ViewModel->GetControlRigAssetInterface();
 
 	// for deleting, renaming, dragging
-	CommandList = MakeShared<FUICommandList>();
-
-	UEditorEngine* Editor = Cast<UEditorEngine>(GEngine);
-	if (Editor != nullptr)
-	{
-		Editor->RegisterForUndo(this);
-	}
-
 	BindCommands();
 
-	bIsPerformingSelection = false;
-	bKeepCurrentEditedConnectors = false;
+	CreateContextMenu();
 
 	// setup all delegates for the modular rig model widget
 	FModularRigHierarchyTreeDelegates Delegates;
-	Delegates.OnGetModularRig = FOnGetModularRigTreeRig::CreateSP(this, &SModularRigHierarchy::GetModularRigForTreeView);
+	Delegates.OnGetModularRig = FOnGetModularRigTreeRig::CreateLambda([WeakViewModel = ViewModel.ToWeakPtr()]
+		{
+			const UModularRig* ModularRig = WeakViewModel.IsValid() ? WeakViewModel.Pin()->GetModularRig() : nullptr;
+			return ModularRig;
+		});
 	Delegates.OnContextMenuOpening = FOnContextMenuOpening::CreateSP(this, &SModularRigHierarchy::CreateContextMenuWidget);
 	Delegates.OnDragDetected = FOnDragDetected::CreateSP(this, &SModularRigHierarchy::OnDragDetected);
 	Delegates.OnCanAcceptDrop = FOnModularRigTreeCanAcceptDrop::CreateSP(this, &SModularRigHierarchy::OnCanAcceptDrop);
 	Delegates.OnAcceptDrop = FOnModularRigTreeAcceptDrop::CreateSP(this, &SModularRigHierarchy::OnAcceptDrop);
-	Delegates.OnMouseButtonClick = FOnModularRigTreeMouseButtonClick::CreateSP(this, &SModularRigHierarchy::OnItemClicked);
-	Delegates.OnMouseButtonDoubleClick = FOnModularRigTreeMouseButtonClick::CreateSP(this, &SModularRigHierarchy::OnItemDoubleClicked);
-	Delegates.OnRequestDetailsInspection = FOnModularRigTreeRequestDetailsInspection::CreateSP(this, &SModularRigHierarchy::OnRequestDetailsInspection);
-	Delegates.OnRenameElement = FOnModularRigTreeRenameElement::CreateSP(this, &SModularRigHierarchy::HandleRenameModule);
-	Delegates.OnVerifyModuleNameChanged = FOnModularRigTreeVerifyElementNameChanged::CreateSP(this, &SModularRigHierarchy::HandleVerifyNameChanged);
 	Delegates.OnResolveConnector = FOnModularRigTreeResolveConnector::CreateSP(this, &SModularRigHierarchy::HandleConnectorResolved);
 	Delegates.OnDisconnectConnector = FOnModularRigTreeDisconnectConnector::CreateSP(this, &SModularRigHierarchy::HandleConnectorDisconnect);
-	Delegates.OnSelectionChanged = FOnModularRigTreeSelectionChanged::CreateSP(this, &SModularRigHierarchy::HandleSelectionChanged);
 	Delegates.OnAlwaysShowConnector = FOnModularRigTreeAlwaysShowConnector::CreateSP(this, &SModularRigHierarchy::ShouldAlwaysShowConnector);
 	
 	const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>();
@@ -227,7 +200,7 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 				.Padding(2.0f)
 				.BorderImage(FAppStyle::GetBrush("SCSEditor.TreePanel"))
 				[
-					SAssignNew(TreeView, SModularRigHierarchyTreeView, ViewName)
+					SAssignNew(TreeView, SModularRigHierarchyTreeView, ViewModel.ToSharedRef(), ViewName)
 					.HeaderRow(HeaderRowWidget)
 					.RigTreeDelegates(Delegates)
 					.AutoScrollEnabled(true)
@@ -239,24 +212,30 @@ void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IContr
 
 	RefreshTreeView();
 
-	if (ControlRigEditor.IsValid())
-	{
-		ControlRigEditor.Pin()->GetKeyDownDelegate().BindLambda([&](const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)->FReply {
-			return OnKeyDown(MyGeometry, InKeyEvent);
-		});
-		ControlRigEditor.Pin()->OnGetViewportContextMenu().BindSP(this, &SModularRigHierarchy::GetContextMenu);
-		ControlRigEditor.Pin()->OnViewportContextMenuCommands().BindSP(this, &SModularRigHierarchy::GetContextMenuCommands);
-		ControlRigEditor.Pin()->OnEditorClosed().AddSP(this, &SModularRigHierarchy::OnEditorClose);
-	}
-	
-	CreateContextMenu();
-
-	if(const UModularRig* Rig = GetModularRigForTreeView())
-	{
-		if(URigHierarchy* Hierarchy = Rig->GetHierarchy())
+	InControlRigEditor->GetKeyDownDelegate().BindLambda(
+		[WeakThis = AsWeak(), this](const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 		{
-			Hierarchy->OnModified().AddSP(this, &SModularRigHierarchy::OnHierarchyModified);
-		}
+			if (WeakThis.IsValid())
+			{
+				return OnKeyDown(MyGeometry, InKeyEvent);
+			}
+			return FReply::Unhandled();
+		});
+	InControlRigEditor->OnGetViewportContextMenu().BindSP(this, &SModularRigHierarchy::GetContextMenu);
+	InControlRigEditor->OnViewportContextMenuCommands().BindSP(this, &SModularRigHierarchy::GetContextMenuCommands);
+	InControlRigEditor->OnEditorClosed().AddSP(this, &SModularRigHierarchy::OnEditorClose);
+
+	const FControlRigAssetInterfacePtr ControlRigAssetInterface = InControlRigEditor->GetControlRigAssetInterface();
+	if (ControlRigAssetInterface)
+	{
+		ControlRigAssetInterface->GetRigVMAssetInterface()->OnRefreshEditor().AddSP(this, &SModularRigHierarchy::HandleRefreshEditorFromBlueprint);
+		ControlRigAssetInterface->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().AddSP(this, &SModularRigHierarchy::HandleSetObjectBeingDebugged);
+		ControlRigAssetInterface->OnModularRigCompiled().AddSP(this, &SModularRigHierarchy::HandlePostCompileModularRigs);
+	}
+
+	if(URigHierarchy* Hierarchy = ViewModel->GetHierarchy())
+	{
+		Hierarchy->OnModified().AddSP(this, &SModularRigHierarchy::OnHierarchyModified);
 	}
 }
 
@@ -283,29 +262,35 @@ void SModularRigHierarchy::OnEditorClose(IControlRigBaseEditor* InEditor, FContr
 	{
 		InBlueprint->GetRigVMAssetInterface()->OnRefreshEditor().RemoveAll(this);
 		InBlueprint->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().RemoveAll(this);
+
 		InBlueprint->OnModularRigPreCompiled().RemoveAll(this);
 		InBlueprint->OnModularRigCompiled().RemoveAll(this);
+
 		if(UModularRigController* ModularRigController = InBlueprint->GetModularRigController())
 		{
 			ModularRigController->OnModified().RemoveAll(this);
 		}
 	}
 
-	if(const UModularRig* Rig = GetModularRigForTreeView())
+	if (ViewModel.IsValid())
 	{
-		if(URigHierarchy* Hierarchy = Rig->GetHierarchy())
+		if(URigHierarchy* Hierarchy = ViewModel->GetHierarchy())
 		{
 			Hierarchy->OnModified().RemoveAll(this);
 		}
 	}
-
-	ControlRigEditor.Reset();
-	ControlRigBlueprint.Reset();
 }
 
 void SModularRigHierarchy::BindCommands()
 {
-	// create new command
+	// Only once
+	if (CommandList.IsValid())
+	{
+		return;
+	}
+
+	CommandList = MakeShared<FUICommandList>();
+
 	const FControlRigModularRigCommands& Commands = FControlRigModularRigCommands::Get();
 
 	CommandList->MapAction(Commands.AddModuleItem,
@@ -360,32 +345,13 @@ FReply SModularRigHierarchy::OnMouseButtonDown(const FGeometry& MyGeometry, cons
 
 	if(MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
 	{
-		if(const TSharedPtr<FModularRigHierarchyTreeElement>* ItemPtr = TreeView->FindItemAtPosition(MouseEvent.GetScreenSpacePosition()))
-		{
-			if(const TSharedPtr<FModularRigHierarchyTreeElement>& Item = *ItemPtr)
-			{
-				if (ControlRigBlueprint.IsValid())
-				{
-					UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-					check(Controller);
+		const TSharedPtr<FModularRigHierarchyTreeElement>* ItemPtr = TreeView->FindItemAtPosition(MouseEvent.GetScreenSpacePosition());
+		const TSharedPtr<FModularRigHierarchyTreeElement>& Item = ItemPtr ? *ItemPtr : nullptr;
 
-					if(const FRigModuleReference* Module = Controller->FindModule(Item->ModuleName))
-					{
-						TArray<const FRigModuleReference*> ModulesToSelect = {Module};
-						TArray<FName> ModuleNames;
-						for(int32 Index = 0; Index < ModulesToSelect.Num(); Index++)
-						{
-							ModuleNames.Add(ModulesToSelect[Index]->Name);
-							for(const FRigModuleReference* ChildModule : ModulesToSelect[Index]->CachedChildren)
-							{
-								ModulesToSelect.AddUnique(ChildModule);
-							}
-						}
-						
-						Controller->SetModuleSelection(ModuleNames);
-					}
-				}
-			}
+		if (ViewModel.IsValid() &&
+			Item.IsValid())
+		{
+			ViewModel->SelectModuleAndChildren(Item->GetModuleName());
 		}
 	}
 
@@ -394,15 +360,10 @@ FReply SModularRigHierarchy::OnMouseButtonDown(const FGeometry& MyGeometry, cons
 
 void SModularRigHierarchy::RefreshTreeView(bool bRebuildContent)
 {
-	bool bDummySuspensionFlag = false;
-	bool* SuspensionFlagPtr = &bDummySuspensionFlag;
-	if (ControlRigEditor.IsValid())
+	if (TreeView.IsValid())
 	{
-		SuspensionFlagPtr = &ControlRigEditor.Pin()->GetSuspendDetailsPanelRefreshFlag();
+		TreeView->RefreshTreeView(bRebuildContent);
 	}
-	TGuardValue<bool> SuspendDetailsPanelRefreshGuard(*SuspensionFlagPtr, true);
-
-	TreeView->RefreshTreeView(bRebuildContent);
 }
 
 void SModularRigHierarchy::OnHiddenColumnsListChanged()
@@ -435,9 +396,9 @@ TArray<FString> SModularRigHierarchy::GetSelectedKeys() const
 	{
 		if (SelectedItem.IsValid())
 		{
-			if(!SelectedItem->Key.IsEmpty())
+			if(!SelectedItem->GetKey().IsEmpty())
 			{
-				SelectedKeys.AddUnique(SelectedItem->Key);
+				SelectedKeys.AddUnique(SelectedItem->GetKey());
 			}
 		}
 	}
@@ -445,28 +406,11 @@ TArray<FString> SModularRigHierarchy::GetSelectedKeys() const
 	return SelectedKeys;
 }
 
-
-void SModularRigHierarchy::HandlePreCompileModularRigs(FRigVMEditorAssetInterfacePtr InBlueprint)
-{
-}
-
 void SModularRigHierarchy::HandlePostCompileModularRigs(FRigVMEditorAssetInterfacePtr InBlueprint)
 {
 	if(!bKeepCurrentEditedConnectors)
 	{
 		CurrentlyEditedConnectors.Reset();
-	}
-	
-	RefreshTreeView();
-	if (ControlRigEditor.IsValid())
-	{
-		TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedElements;
-		Algo::Transform(ControlRigEditor.Pin()->GetSelectedModules(), SelectedElements, [this](const FName& ModuleName)
-		{
-			return TreeView->FindElement(ModuleName.ToString());
-		});
-		TreeView->SetSelection(SelectedElements);
-		ControlRigEditor.Pin()->RefreshDetailView();
 	}
 }
 
@@ -477,14 +421,14 @@ void SModularRigHierarchy::HandleRefreshEditorFromBlueprint(FRigVMEditorAssetInt
 
 void SModularRigHierarchy::HandleSetObjectBeingDebugged(UObject* InObject)
 {
-	if(ControlRigBeingDebuggedPtr.Get() == InObject)
+	if (ControlRigBeingDebuggedPtr.Get() == InObject)
 	{
 		return;
 	}
 
-	if(ControlRigBeingDebuggedPtr.IsValid())
+	if (ControlRigBeingDebuggedPtr.IsValid())
 	{
-		if(URigHierarchy* Hierarchy = ControlRigBeingDebuggedPtr->GetHierarchy())
+		if (URigHierarchy* Hierarchy = ControlRigBeingDebuggedPtr->GetHierarchy())
 		{
 			Hierarchy->OnModified().RemoveAll(this);
 		}
@@ -492,11 +436,11 @@ void SModularRigHierarchy::HandleSetObjectBeingDebugged(UObject* InObject)
 
 	ControlRigBeingDebuggedPtr.Reset();
 
-	if(UModularRig* ControlRig = Cast<UModularRig>(InObject))
+	if (UModularRig* ControlRig = Cast<UModularRig>(InObject))
 	{
 		ControlRigBeingDebuggedPtr = ControlRig;
 
-		if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+		if (URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 		{
 			Hierarchy->OnModified().AddSP(this, &SModularRigHierarchy::OnHierarchyModified);
 		}
@@ -592,7 +536,7 @@ void SModularRigHierarchy::OnFilterTextChanged(const FText& SearchText)
 	RefreshTreeView(true);
 }
 
-TSharedPtr< SWidget > SModularRigHierarchy::CreateContextMenuWidget()
+TSharedPtr<SWidget> SModularRigHierarchy::CreateContextMenuWidget()
 {
 	UToolMenus* ToolMenus = UToolMenus::Get();
 
@@ -602,15 +546,6 @@ TSharedPtr< SWidget > SModularRigHierarchy::CreateContextMenuWidget()
 	}
 	
 	return SNullWidget::NullWidget;
-}
-
-void SModularRigHierarchy::OnItemClicked(TSharedPtr<FModularRigHierarchyTreeElement> InItem)
-{
-}
-
-void SModularRigHierarchy::OnItemDoubleClicked(TSharedPtr<FModularRigHierarchyTreeElement> InItem)
-{
-
 }
 
 void SModularRigHierarchy::CreateContextMenu()
@@ -664,10 +599,13 @@ void SModularRigHierarchy::CreateContextMenu()
 
 UToolMenu* SModularRigHierarchy::GetContextMenu()
 {
+	const TSharedPtr<IControlRigBaseEditor> ControlRigEditor = ViewModel.IsValid() ? ViewModel->GetControlRigEditor() : nullptr;
+
 	const FName MenuName = ContextMenuName;
 	UToolMenus* ToolMenus = UToolMenus::Get();
 
-	if(!ensure(ToolMenus))
+	if (!ControlRigEditor.IsValid() ||
+		!ensure(ToolMenus))
 	{
 		return nullptr;
 	}
@@ -689,15 +627,6 @@ UToolMenu* SModularRigHierarchy::GetContextMenu()
 TSharedPtr<FUICommandList> SModularRigHierarchy::GetContextMenuCommands() const
 {
 	return CommandList;
-}
-
-bool SModularRigHierarchy::IsSingleSelected() const
-{
-	if(GetSelectedKeys().Num() == 1)
-	{
-		return true;
-	}
-	return false;
 }
 
 /** Filter class to show only RigModules. */
@@ -763,21 +692,23 @@ private:
 	const IAssetRegistry& AssetRegistry;
 };
 
-/** Create Item */
 void SModularRigHierarchy::HandleNewItem()
 {
-	if(!ControlRigEditor.IsValid())
+	if (!ViewModel.IsValid() ||
+		!TreeView.IsValid())
 	{
 		return;
 	}
 
 	FName ParentModuleName = NAME_None;
-	if (IsSingleSelected())
+
+	const TArray<FString> SelectedKeys = GetSelectedKeys();
+	if (SelectedKeys.Num() == 1)
 	{
-		const TSharedPtr<FModularRigHierarchyTreeElement> ParentElement = TreeView->FindElement(GetSelectedKeys()[0]);
+		const TSharedPtr<FModularRigHierarchyTreeElement> ParentElement = TreeView->FindElement(SelectedKeys[0]);
 		if (ParentElement.IsValid())
 		{
-			ParentModuleName = ParentElement->ModuleName;
+			ParentModuleName = ParentElement->GetModuleName();
 		}
 	}
 	
@@ -794,349 +725,123 @@ void SModularRigHierarchy::HandleNewItem()
 	const bool bPressedOk = SClassPickerDialog::PickClass(TitleText, Options, ChosenClass, UControlRig::StaticClass());
 	if (bPressedOk)
 	{
-		HandleNewItem(ChosenClass, ParentModuleName);
-	}
-}
+		const FScopedTransaction AddModuleTransaction(LOCTEXT("AddModuleTransaction", "Add Module"));
 
-void SModularRigHierarchy::HandleNewItem(UClass* InClass, const FName &InParentModuleName)
-{
-	UControlRig* ControlRig = InClass->GetDefaultObject<UControlRig>();
-	if (!ControlRig)
-	{
-		return;
-	}
+		const FName NewModuleName = ViewModel->AddModule(ChosenClass, ParentModuleName);
 
-	FSlateApplication::Get().DismissAllMenus();
-	
-	if (ControlRigBlueprint.IsValid())
-	{
-		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		
-		FString ClassName = InClass->GetName();
-		ClassName.RemoveFromEnd(TEXT("_C"));
-		const FRigName Name = Controller->GetSafeNewName(FRigName(ClassName));
-		const FName NewModuleName = Controller->AddModule(Name, InClass, InParentModuleName);
-		TSharedPtr<FModularRigHierarchyTreeElement> Element = TreeView->FindElement(NewModuleName.ToString());
+		const TSharedPtr<FModularRigHierarchyTreeElement> Element = TreeView->FindElement(NewModuleName.ToString());
 		if (Element.IsValid())
 		{
-			TreeView->SetSelection({Element});
+			TreeView->SetSelection({ Element });
 			TreeView->bRequestRenameSelected = true;
 		}
 	}
 }
 
-bool SModularRigHierarchy::CanRenameModule() const
-{
-	return IsSingleSelected() && TreeView->FindElement(GetSelectedKeys()[0])->bIsPrimary;
-}
-
 void SModularRigHierarchy::HandleRenameModule()
 {
-	if(!ControlRigEditor.IsValid())
+	const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
+	if (SelectedItems.Num() == 1 &&
+		SelectedItems[0].IsValid())
 	{
-		return;
+		SelectedItems[0]->RequestRename();
 	}
-
-	if (!CanRenameModule())
-	{
-		return;
-	}
-
-	UModularRig* Rig = GetDefaultModularRig();
-	if (Rig)
-	{
-		FScopedTransaction Transaction(LOCTEXT("ModularRigModelRenameSelected", "Rename selected module"));
-
-		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
-		if (SelectedItems.Num() == 1)
-		{
-			SelectedItems[0]->RequestRename();
-		}
-	}
-
-	return;
-}
-
-FName SModularRigHierarchy::HandleRenameModule(const FName& InOldModuleName, const FName& InNewName)
-{
-	if (ControlRigBlueprint.IsValid())
-	{
-		FScopedTransaction Transaction(LOCTEXT("ModularRigModelRename", "Rename Module"));
-
-		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		check(Controller);
-
-		const FName NewModuleName = Controller->RenameModule(InOldModuleName, InNewName);
-		if (!NewModuleName.IsNone())
-		{
-			return InNewName;
-		}
-	}
-
-	return NAME_None;
-}
-
-bool SModularRigHierarchy::HandleVerifyNameChanged(const FName& InOldModuleName, const FName& InNewName, FText& OutErrorMessage)
-{
-	if (InNewName.IsNone())
-	{
-		return false;
-	}
-
-	if (ControlRigBlueprint.IsValid())
-	{
-		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		check(Controller);
-
-		return Controller->CanRenameModule(InOldModuleName, InNewName, OutErrorMessage);
-	}
-
-	return false;
 }
 
 void SModularRigHierarchy::HandleDeleteModules()
 {
-	if(!ControlRigEditor.IsValid())
+	if (ViewModel.IsValid())
 	{
-		return;
-	}
-
-	UModularRig* Rig = GetDefaultModularRig();
-	if (Rig)
-	{
-		FScopedTransaction Transaction(LOCTEXT("ModularRigModelDeleteSelected", "Delete selected modules"));
-
 		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 		TArray<FName> SelectedModuleNames;
 		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
-		{
-			if (Element.IsValid())
 			{
-				return Element->ModuleName;
-			}
-			return FName(NAME_None);
-		});
-		HandleDeleteModules(SelectedModuleNames);
-	}
+				if (Element.IsValid())
+				{
+					return Element->GetModuleName();
+				}
+				return FName(NAME_None);
+			});
 
-	return;
-}
+		const FText TransactionText = FText::Format(LOCTEXT("DeleteModulesTransaction", "Delete selected {0}|plural(one=Module,other=Modules)"), SelectedModuleNames.Num());
+		const FScopedTransaction DeleteModulesTransaction(TransactionText);
 
-void SModularRigHierarchy::HandleDeleteModules(const TArray<FName>& InModuleNames)
-{
-	if (ControlRigBlueprint.IsValid())
-	{
-		FScopedTransaction Transaction(LOCTEXT("ModularRigModelDelete", "Delete Modules"));
-
-		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		check(Controller);
-
-		// Make sure we delete the modules from children to root
-		TArray<FName> SortedModuleNames = Controller->Model->SortModuleNames(InModuleNames);
-		Algo::Reverse(SortedModuleNames);
-		for (const FName& ModuleName : SortedModuleNames)
-		{
-			Controller->DeleteModule(ModuleName);
-		}
-	}
-}
-
-void SModularRigHierarchy::HandleReparentModules(const TArray<FName>& InModuleNames, const FName& InParentModuleName, int32 NewModuleIndex)
-{
-	if (ControlRigBlueprint.IsValid())
-	{
-		FScopedTransaction Transaction(LOCTEXT("ModularRigModelReparent", "Reparent Modules"));
-
-		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		check(Controller);
-
-		for (const FName& ModuleName : InModuleNames)
-		{
-			Controller->ReparentModule(ModuleName, InParentModuleName);
-			if(NewModuleIndex != INDEX_NONE)
-			{
-				Controller->ReorderModule(ModuleName, NewModuleIndex);
-			}
-		}
+		ViewModel->DeleteModules(SelectedModuleNames);
 	}
 }
 
 void SModularRigHierarchy::HandleMirrorModules()
 {
-	if(!ControlRigEditor.IsValid())
+	const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
+	TArray<FName> SelectedModuleNames;
+	Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
 	{
-		return;
-	}
-
-	UModularRig* Rig = GetDefaultModularRig();
-	if (Rig)
-	{
-		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
-		TArray<FName> SelectedModuleNames;
-		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
+		if (Element.IsValid())
 		{
-			if (Element.IsValid())
-			{
-				return Element->ModuleName;
-			}
-			return FName(NAME_None);
-		});
-		HandleMirrorModules(SelectedModuleNames);
-	}
-}
-
-void SModularRigHierarchy::HandleMirrorModules(const TArray<FName>& InModuleNames)
-{
-	if (ControlRigBlueprint.IsValid())
-	{
-		UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
-
-		TSharedPtr<FStructOnScope> StructToDisplay = MakeShareable(new FStructOnScope(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings->MirrorSettings));
+			return Element->GetModuleName();
+		}
+		return FName(NAME_None);
+	});
+	
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	const TSharedPtr<FStructOnScope> SettingsStructToDisplay = MakeShareable(new FStructOnScope(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings->MirrorSettings));
 
 #if WITH_RIGVMLEGACYEDITOR
-		TSharedRef<SKismetInspector> DetailsInspector = SNew(SKismetInspector);
+	TSharedRef<SKismetInspector> DetailsInspector = SNew(SKismetInspector);
 #else
-		TSharedRef<SRigVMDetailsInspector> DetailsInspector = SNew(SRigVMDetailsInspector);
+	TSharedRef<SRigVMDetailsInspector> DetailsInspector = SNew(SRigVMDetailsInspector);
 #endif
-		DetailsInspector->ShowSingleStruct(StructToDisplay);
-		
-		TSharedRef<SCustomDialog> MirrorDialog = SNew(SCustomDialog)
-			.Title(FText(LOCTEXT("ControlModularModelMirror", "Mirror Selected Modules")))
-			.Content()
-			[
-				DetailsInspector
-			]
-			.Buttons({
-				SCustomDialog::FButton(LOCTEXT("OK", "OK")),
-				SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"))
-		});
+	DetailsInspector->ShowSingleStruct(SettingsStructToDisplay);
 
-		if (MirrorDialog->ShowModal() == 0)
-		{
-			FScopedTransaction Transaction(LOCTEXT("ModularRigModelMirror", "Mirror Modules"));
+	const TSharedRef<SCustomDialog> MirrorDialog = SNew(SCustomDialog)
+		.Title(FText(LOCTEXT("ControlModularModelMirror", "Mirror Selected Modules")))
+		.Content()
+		[
+			DetailsInspector
+		]
+		.Buttons({
+			SCustomDialog::FButton(LOCTEXT("OK", "OK")),
+			SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"))
+			});
 
-			UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-			check(Controller);
+	if (ViewModel.IsValid() &&
+		MirrorDialog->ShowModal() == 0)
+	{
+		// Save the settings
+		Settings->SaveConfig();
 
-			// Make sure we mirror the modules from root to children
-			TArray<FName> SortedModuleNames = Controller->Model->SortModuleNames(InModuleNames);
-			for (const FName& ModuleName : SortedModuleNames)
-			{
-				Controller->MirrorModule(ModuleName, Settings->MirrorSettings);
-			}
-
-			Settings->SaveConfig();
-		}
+		const FScopedTransaction MirrorModulesTransaction(LOCTEXT("MirrorModulesTransaction", "Mirror Modules"));
+		ViewModel->MirrorModules(SelectedModuleNames, Settings->MirrorSettings);
 	}
 }
 
 void SModularRigHierarchy::HandleReresolveModules()
 {
-	if(!ControlRigEditor.IsValid())
-	{
-		return;
-	}
-
-	UModularRig* Rig = GetDefaultModularRig();
-	if (Rig)
+	if (ViewModel.IsValid())
 	{
 		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 		TArray<FName> SelectedModuleNames;
 		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
-		{
-			if (Element.IsValid())
 			{
-				if(Element->ConnectorName.IsEmpty())
+				if (Element.IsValid())
 				{
-					return Element->ModuleName;
-				}
-				return FRigHierarchyModulePath(Element->ModuleName.ToString(), Element->ConnectorName).GetPathFName();
-			}
-			return FName(NAME_None);
-		});
-		HandleReresolveModules(SelectedModuleNames);
-	}
-}
-
-void SModularRigHierarchy::HandleReresolveModules(const TArray<FName>& InModuleNames)
-{
-	if (ControlRigBlueprint.IsValid())
-	{
-		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		check(Controller);
-
-		const UModularRig* Rig = GetDefaultModularRig();
-		if (Rig == nullptr)
-		{
-			return;
-		}
-
-		const URigHierarchy* Hierarchy = Rig->GetHierarchy();
-		if(Hierarchy == nullptr)
-		{
-			return;
-		}
-
-		TArray<FRigElementKey> ConnectorKeys;
-		for (const FName& PathAndConnector : InModuleNames)
-		{
-			FString ModuleNameString = PathAndConnector.ToString();
-			FString ConnectorName;
-			(void)FRigHierarchyModulePath(PathAndConnector).Split(&ModuleNameString, &ConnectorName);
-
-			const FRigModuleReference* Module = Controller->Model->FindModule(*ModuleNameString);
-			if (!Module)
-			{
-				UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *ModuleNameString);
-				return;
-			}
-
-			if(!ConnectorName.IsEmpty())
-			{
-				// if we are executing this on a primary connector we want to re-resolve all secondaries
-				const FRigConnectorElement* PrimaryConnector = Module->FindPrimaryConnector(Hierarchy);
-				const FName DesiredName = Hierarchy->GetNameMetadata(PrimaryConnector->GetKey(), URigHierarchy::DesiredNameMetadataName, NAME_None);
-				if(!DesiredName.IsNone() && DesiredName.ToString().Equals(ConnectorName, ESearchCase::IgnoreCase))
-				{
-					ConnectorName.Reset();
-				}
-			}
-
-			const TArray<const FRigConnectorElement*> Connectors = Module->FindConnectors(Hierarchy);
-			for(const FRigConnectorElement* Connector : Connectors)
-			{
-				if(Connector->IsSecondary())
-				{
-					if(ConnectorName.IsEmpty())
+					if (Element->GetConnectorName().IsEmpty())
 					{
-						ConnectorKeys.AddUnique(Connector->GetKey());
+						return Element->GetModuleName();
 					}
-					else
-					{
-						const FName DesiredName = Hierarchy->GetNameMetadata(Connector->GetKey(), URigHierarchy::DesiredNameMetadataName, NAME_None);
-						if(!DesiredName.IsNone() && DesiredName.ToString().Equals(ConnectorName, ESearchCase::IgnoreCase))
-						{
-							ConnectorKeys.AddUnique(Connector->GetKey());
-							break;
-						}
-					}
+					return FRigHierarchyModulePath(Element->GetModuleName().ToString(), Element->GetConnectorName()).GetPathFName();
 				}
-			}
-		}
+				return FName(NAME_None);
+			});
 
-		Controller->AutoConnectSecondaryConnectors(ConnectorKeys, true, true);
+		ViewModel->ReresolveModules(SelectedModuleNames);
 	}
 }
 
 bool SModularRigHierarchy::CanSwapModules() const
 {
 	// Only if all modules selected have the same module class
-	if(!ControlRigEditor.IsValid())
-	{
-		return false;
-	}
-
-	UModularRig* Rig = GetDefaultModularRig();
+	UModularRig* Rig = ViewModel->GetModularRig();
 	if (Rig)
 	{
 		TSoftClassPtr<UControlRig> CommonClass = nullptr;
@@ -1148,7 +853,7 @@ bool SModularRigHierarchy::CanSwapModules() const
 				continue;
 			}
 			TSoftClassPtr<UControlRig> ModuleClass;
-			if (const FRigModuleReference* Module = ControlRigBlueprint->GetModularRigModel().FindModule(SelectedItem->ModuleName))
+			if (const FRigModuleReference* Module = ControlRigBlueprint->GetModularRigModel().FindModule(SelectedItem->GetModuleName()))
 			{
 				if (Module->Class.IsValid())
 				{
@@ -1175,32 +880,23 @@ bool SModularRigHierarchy::CanSwapModules() const
 
 void SModularRigHierarchy::HandleSwapClassForModules()
 {
-	if(!ControlRigEditor.IsValid())
+	const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
+	TArray<FName> SelectedModuleNames;
+	Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
+	{
+		if (Element.IsValid())
+		{
+			return Element->GetModuleName();
+		}
+		return FName(NAME_None);
+	});
+
+	if (SelectedModuleNames.IsEmpty())
 	{
 		return;
 	}
-
-	UModularRig* Rig = GetDefaultModularRig();
-	if (Rig)
-	{
-		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
-		TArray<FName> SelectedModuleNames;
-		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
-		{
-			if (Element.IsValid())
-			{
-				return Element->ModuleName;
-			}
-			return FName(NAME_None);
-		});
-
-		if (SelectedModuleNames.IsEmpty())
-		{
-			return;
-		}
 		
-		HandleSwapClassForModules(SelectedModuleNames);
-	}
+	HandleSwapClassForModules(SelectedModuleNames);
 }
 
 void SModularRigHierarchy::HandleSwapClassForModules(const TArray<FName>& InModuleNames)
@@ -1273,16 +969,12 @@ void SModularRigHierarchy::HandleSwapClassForModules(const TArray<FName>& InModu
 
 bool SModularRigHierarchy::CanCopyModuleSettings() const
 {
-	if(!ControlRigEditor.IsValid())
-	{
-		return false;
-	}
 	return !GetSelectedItems().IsEmpty();
 }
 
 void SModularRigHierarchy::HandleCopyModuleSettings()
 {
-	if (ControlRigBlueprint.IsValid())
+	if (ViewModel.IsValid())
 	{
 		TArray<FName> SelectedModuleNames;
 		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
@@ -1290,107 +982,83 @@ void SModularRigHierarchy::HandleCopyModuleSettings()
 		{
 			if (SelectedItem.IsValid())
 			{
-				SelectedModuleNames.AddUnique(SelectedItem->ModuleName);
+				SelectedModuleNames.AddUnique(SelectedItem->GetModuleName());
 			}
 		}
-		
-		const UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		check(Controller);
 
-		const FString ContentAsString = Controller->ExportModuleSettingsToString(SelectedModuleNames);
-		if(!ContentAsString.IsEmpty())
-		{
-			FPlatformApplicationMisc::ClipboardCopy(*ContentAsString);
-		}
+		ViewModel->ClipboardCopyModuleSettings(SelectedModuleNames);
 	}
 }
 
 bool SModularRigHierarchy::CanPasteModuleSettings() const
 {
-	if(!ControlRigEditor.IsValid())
+	if (ViewModel.IsValid())
 	{
-		return false;
+		const int32 ExpectedNumElements = GetSelectedItems().Num();
+
+		return ViewModel->CanClipboardPasteModuleSettings(ExpectedNumElements);
 	}
 
-	FString ContentAsString;
-	FPlatformApplicationMisc::ClipboardPaste(ContentAsString);
-	if(ContentAsString.IsEmpty())
-	{
-		return false;
-	}
-
-	FControlRigOverrideValueErrorPipe ErrorPipe;
-	FModularRigModuleSettingsSetForClipboard Content;
-	FModularRigModuleSettingsSetForClipboard::StaticStruct()->ImportText(*ContentAsString, &Content, nullptr, PPF_None, &ErrorPipe, FModularRigModuleSettingsForClipboard::StaticStruct()->GetName(), true);
-	if(ErrorPipe.GetNumErrors() > 0)
-	{
-		return false;
-	}
-	
-	return GetSelectedItems().Num() == Content.Settings.Num();
+	return false;
 }
 
 void SModularRigHierarchy::HandlePasteModuleSettings()
 {
-	if (ControlRigBlueprint.IsValid())
+	if (ViewModel.IsValid())
 	{
-		FString ContentAsString;
-		FPlatformApplicationMisc::ClipboardPaste(ContentAsString);
-		if(ContentAsString.IsEmpty())
-		{
-			return;
-		}
-
 		TArray<FName> SelectedModuleNames;
 		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
 		for (const TSharedPtr<FModularRigHierarchyTreeElement>& SelectedItem : SelectedItems)
 		{
 			if (SelectedItem.IsValid())
 			{
-				SelectedModuleNames.AddUnique(SelectedItem->ModuleName);
+				SelectedModuleNames.AddUnique(SelectedItem->GetModuleName());
 			}
 		}
 
-		FScopedTransaction Transaction(LOCTEXT("ModularRigModelResolveConnector", "Resolve Connector"));
-
-		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		check(Controller);
-
-		(void)Controller->ImportModuleSettingsFromString(ContentAsString, SelectedModuleNames);
+		ViewModel->ClipboardPasteModuleSettings(SelectedModuleNames);
 	}
-
 }
 
 void SModularRigHierarchy::HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets)
 {
-	if (ControlRigBlueprint.IsValid())
+	UModularRig* ModularRig = ViewModel.IsValid() ? ViewModel->GetModularRig() : nullptr;
+	UModularRigController* Controller = ViewModel.IsValid() ? ViewModel->GetModularRigController() : nullptr;
+	if (ModularRig &&
+		Controller)
 	{
-		FScopedTransaction Transaction(LOCTEXT("ModularRigModelResolveConnector", "Resolve Connector"));
+		const FScopedTransaction Transaction(LOCTEXT("ModularRigModelResolveConnector", "Resolve Connector"), !GIsTransacting);
 
-		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		check(Controller);
-
-		if (const UModularRig* ModularRig = GetModularRig())
+		if(!bKeepCurrentEditedConnectors)
 		{
-			if(!bKeepCurrentEditedConnectors)
-			{
-				CurrentlyEditedConnectors.Reset();
-			}
-			const TGuardValue<bool> KeepCurrentEditedConnectorsGuard(bKeepCurrentEditedConnectors, true); 
+			CurrentlyEditedConnectors.Reset();
+		}
+		
+		if (InTargets.IsEmpty())
+		{
+			HandleConnectorDisconnect(InConnector);
+		}
+		else
+		{
+			const TGuardValue<bool> KeepCurrentEditedConnectorsGuard(bKeepCurrentEditedConnectors, true);
+
 			CurrentlyEditedConnectors.Add(InConnector.Name);
 			Controller->ConnectConnectorToElements(InConnector, InTargets, true, ModularRig->GetModularRigSettings().bAutoResolve);
+		}
+
+		if (ViewModel.IsValid())
+		{
+			ViewModel->RefreshDetails();
 		}
 	}
 }
 
 void SModularRigHierarchy::HandleConnectorDisconnect(const FRigElementKey& InConnector)
 {
-	if (ControlRigBlueprint.IsValid())
+	UModularRigController* Controller = ViewModel.IsValid() ? ViewModel->GetModularRigController() : nullptr;
+	if (Controller)
 	{
-		FScopedTransaction Transaction(LOCTEXT("ModularRigModelDisconnectConnector", "Disconnect Connector"));
-
-		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		check(Controller);
+		const FScopedTransaction Transaction(LOCTEXT("ModularRigModelDisconnectConnector", "Disconnect Connector"), !GIsTransacting);
 
 		if(!bKeepCurrentEditedConnectors)
 		{
@@ -1402,101 +1070,15 @@ void SModularRigHierarchy::HandleConnectorDisconnect(const FRigElementKey& InCon
 	}
 }
 
-void SModularRigHierarchy::HandleSelectionChanged(TSharedPtr<FModularRigHierarchyTreeElement> Selection, ESelectInfo::Type SelectInfo)
-{
-	if(bIsPerformingSelection)
-	{
-		return;
-	}
-
-	TreeView->ClearHighlightedItems();
-	
-	if (ControlRigBlueprint.IsValid())
-	{
-		UModularRigController* Controller = ControlRigBlueprint->GetModularRigController();
-		check(Controller);
-
-		const TGuardValue<bool> GuardSelection(bIsPerformingSelection, true);
-		const TArray<FName> NewSelection = TreeView->GetSelectedModuleNames();
-		Controller->SetModuleSelection(NewSelection);
-	}
-}
-
 bool SModularRigHierarchy::ShouldAlwaysShowConnector(const FName& InConnectorName) const
 {
 	return CurrentlyEditedConnectors.Contains(InConnectorName);
-}
-
-void SModularRigHierarchy::OnModularRigModified(EModularRigNotification InNotif, const FRigModuleReference* InModule)
-{
-	using namespace UE::ControlRigEditor;
-
-	if (!ControlRigBlueprint.IsValid())
-	{
-		return;
-	}
-
-	switch(InNotif)
-	{
-		case EModularRigNotification::ModuleSelected:
-		case EModularRigNotification::ModuleDeselected:
-		{
-			if(!bIsPerformingSelection)
-			{
-				const TGuardValue<bool> GuardSelection(bIsPerformingSelection, true);
-				if(const UModularRigController* ModularRigController = ControlRigBlueprint->GetModularRigController())
-				{
-					const TArray<FName> SelectedModuleNames = ModularRigController->GetSelectedModules();
-					TArray<TSharedPtr<FModularRigHierarchyTreeElement>> NewSelection;
-					for(const FName& SelectedModuleName : SelectedModuleNames)
-					{
-						if(const TSharedPtr<FModularRigHierarchyTreeElement> Module = TreeView->FindElement(SelectedModuleName.ToString()))
-						{
-							NewSelection.Add(Module);
-						}
-					}
-					TreeView->SetSelection(NewSelection);
-				}
-			}
-			break;
-		}
-		case EModularRigNotification::ModuleAdded:
-		case EModularRigNotification::ModuleRenamed:
-		case EModularRigNotification::ModuleRemoved:
-		case EModularRigNotification::ModuleReparented:
-		case EModularRigNotification::ModuleReordered:
-		case EModularRigNotification::ConnectionChanged:
-		case EModularRigNotification::ModuleConfigValueChanged:
-		case EModularRigNotification::ModuleShortNameChanged:
-		case EModularRigNotification::ModuleClassChanged:
-		{
-			if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
-			{
-				RefreshTreeView();
-			}
-			else
-			{
-				TreeView->RefreshTreeView();
-			}
-
-			break;
-		}
-		default:
-		{
-			break;
-		}
-	}
 }
 
 void SModularRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif, URigHierarchy* InHierarchy, const FRigNotificationSubject& InSubject)
 {
 	using namespace UE::ControlRigEditor;
 
-	if(!ControlRigBlueprint.IsValid())
-	{
-		return;
-	}
-	
 	const FRigBaseElement* InElement = InSubject.Element;
 	const FRigBaseComponent* InComponent = InSubject.Component;
 	
@@ -1555,57 +1137,6 @@ public:
 	}
 };
 
-UModularRig* SModularRigHierarchy::GetModularRig() const
-{
-	if (ControlRigBlueprint.IsValid())
-	{
-		if (UControlRig* DebuggedRig = ControlRigBeingDebuggedPtr.Get())
-		{
-			return Cast<UModularRig>(DebuggedRig);
-		}
-		if(UControlRig* DebuggedRig = ControlRigBlueprint->GetDebuggedControlRig())
-		{
-			return Cast<UModularRig>(DebuggedRig);
-		}
-	}
-	if (ControlRigEditor.IsValid())
-	{
-		if (UControlRig* CurrentRig = ControlRigEditor.Pin()->GetControlRig())
-		{
-			return Cast<UModularRig>(CurrentRig);
-		}
-	}
-	return nullptr;
-}
-
-UModularRig* SModularRigHierarchy::GetDefaultModularRig() const
-{
-	if (ControlRigBlueprint.IsValid())
-	{
-		UControlRig* DebuggedRig = ControlRigBeingDebuggedPtr.Get();
-		if (!DebuggedRig)
-		{
-			DebuggedRig = ControlRigBlueprint->GetDebuggedControlRig();
-		}
-		
-		if (DebuggedRig)
-		{
-			return Cast<UModularRig>(DebuggedRig);
-		}
-	}
-	return nullptr;
-}
-
-
-void SModularRigHierarchy::OnRequestDetailsInspection(const FName& InModuleName)
-{
-	if(!ControlRigEditor.IsValid())
-	{
-		return;
-	}
-	ControlRigEditor.Pin()->SetDetailViewForRigModules({InModuleName});
-}
-
 void SModularRigHierarchy::PostRedo(bool bSuccess) 
 {
 	if (bSuccess)
@@ -1633,11 +1164,8 @@ FReply SModularRigHierarchy::OnDragDetected(const FGeometry& MyGeometry, const F
 	
 	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && ModuleNames.Num() > 0)
 	{
-		if (ControlRigEditor.IsValid())
-		{
-			TSharedRef<FModularRigHierarchyElementDragDropOp> DragDropOp = FModularRigHierarchyElementDragDropOp::New(MoveTemp(ModuleNames));
-			return FReply::Handled().BeginDragDrop(DragDropOp);
-		}
+		const TSharedRef<FModularRigHierarchyElementDragDropOp> DragDropOp = FModularRigHierarchyElementDragDropOp::New(MoveTemp(ModuleNames));
+		return FReply::Handled().BeginDragDrop(DragDropOp);
 	}
 
 	return FReply::Unhandled();
@@ -1653,22 +1181,19 @@ TOptional<EItemDropZone> SModularRigHierarchy::OnCanAcceptDrop(const FDragDropEv
 	{
 		DropZone = EItemDropZone::OntoItem;
 		
-		if(TargetItem.IsValid())
+		if (ViewModel.IsValid() &&
+			TargetItem.IsValid())
 		{
 			TSharedPtr<FModularRigHierarchyTreeElement> ChildTargetItem;
 			Swap(TargetItem, ChildTargetItem);
 			
-			if(ControlRigBlueprint.IsValid())
+			if(const FRigModuleReference* ChildModule = ViewModel->FindModule(ChildTargetItem->GetModuleName()))
 			{
-				FModularRigModel& Model = ControlRigBlueprint.Get()->GetModularRigModel();
-				if(const FRigModuleReference* ChildModule = Model.FindModule(ChildTargetItem->ModuleName))
+				if(const FRigModuleReference* ParentModule = ViewModel->FindModule(ChildModule->ParentModuleName))
 				{
-					if(const FRigModuleReference* ParentModule = ChildModule->GetParentModule())
+					if(const TSharedPtr<FModularRigHierarchyTreeElement> ParentItem = TreeView->FindElement(ParentModule->Name.ToString()))
 					{
-						if(const TSharedPtr<FModularRigHierarchyTreeElement> ParentItem = TreeView->FindElement(ParentModule->Name.ToString()))
-						{
-							TargetItem = ParentItem;
-						}
+						TargetItem = ParentItem;
 					}
 				}
 			}
@@ -1707,7 +1232,7 @@ TOptional<EItemDropZone> SModularRigHierarchy::OnCanAcceptDrop(const FDragDropEv
 		if(TargetItem.IsValid())
 		{
 			// we cannot drag a module onto itself
-			if(ModuleDragDropOperation->GetModules().Contains(TargetItem->ModuleName))
+			if(ModuleDragDropOperation->GetModules().Contains(TargetItem->GetModuleName()))
 			{
 				return InvalidDropZone;
 			}
@@ -1723,42 +1248,43 @@ TOptional<EItemDropZone> SModularRigHierarchy::OnCanAcceptDrop(const FDragDropEv
 
 FReply SModularRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FModularRigHierarchyTreeElement> TargetItem)
 {
+	if (!ViewModel.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
 	int32 NewModuleIndex = INDEX_NONE;
 	
 	if(DropZone == EItemDropZone::BelowItem || DropZone == EItemDropZone::AboveItem)
 	{
-		if(TargetItem.IsValid())
+		if (TargetItem.IsValid())
 		{
 			TSharedPtr<FModularRigHierarchyTreeElement> ChildTargetItem;
 			Swap(TargetItem, ChildTargetItem);
 			
-			if(ControlRigBlueprint.IsValid())
+			if(const FRigModuleReference* ChildModule = ViewModel->FindModule(ChildTargetItem->GetModuleName()))
 			{
-				FModularRigModel& Model = ControlRigBlueprint.Get()->GetModularRigModel();
-				if(const FRigModuleReference* ChildModule = Model.FindModule(ChildTargetItem->ModuleName))
+				TArray<FRigModuleReference*> Children;
+				if(const FRigModuleReference* ParentModule = ViewModel->FindModule(ChildModule->ParentModuleName))
 				{
-					TArray<FRigModuleReference*> Children;
-					if(const FRigModuleReference* ParentModule = ChildModule->GetParentModule())
-					{
-						Children = ParentModule->CachedChildren;
+					Children = ParentModule->CachedChildren;
 						
-						if(const TSharedPtr<FModularRigHierarchyTreeElement> ParentItem = TreeView->FindElement(ParentModule->Name.ToString()))
-						{
-							TargetItem = ParentItem;
-						}
-					}
-					else
+					if(const TSharedPtr<FModularRigHierarchyTreeElement> ParentItem = TreeView->FindElement(ParentModule->Name.ToString()))
 					{
-						Children = Model.RootModules;
+						TargetItem = ParentItem;
 					}
+				}
+				else
+				{
+					Children = ViewModel->GetRootModules();
+				}
 
-					for(int32 ChildIndex = 0; ChildIndex < Children.Num(); ChildIndex++)
-					{
-						if(Children[ChildIndex] == ChildModule)
-						{
-							NewModuleIndex = ChildIndex;
-							break;
-						}
+				for(int32 ChildIndex = 0; ChildIndex < Children.Num(); ChildIndex++)
+				{
+					if(Children[ChildIndex] == ChildModule)
+					{						
+						NewModuleIndex = ChildIndex;
+						break;
 					}
 				}
 			}
@@ -1770,13 +1296,17 @@ FReply SModularRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, E
 	FName ParentModuleName = NAME_None;
 	if (TargetItem.IsValid())
 	{
-		ParentModuleName = TargetItem->ModuleName;
+		ParentModuleName = TargetItem->GetModuleName();
 	}
 
 	TSharedPtr<FAssetDragDropOp> AssetDragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
 	TSharedPtr<FModularRigHierarchyElementDragDropOp> ModuleDragDropOperation = DragDropEvent.GetOperationAs<FModularRigHierarchyElementDragDropOp>();
 	if (AssetDragDropOperation)
 	{
+		const int32 NumAssets = AssetDragDropOperation->GetAssets().Num();
+		const FText TransactionText = FText::Format(LOCTEXT("DropNewModulesTransaction", "Add {0}|plural(one=Module,other=Modules)"), NumAssets);
+		const FScopedTransaction DropNewModulesTransaction(TransactionText);
+
 		for (const FAssetData& AssetData : AssetDragDropOperation->GetAssets())
 		{
 			static const UEnum* ControlTypeEnum = StaticEnum<EControlRigType>();
@@ -1794,11 +1324,11 @@ FReply SModularRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, E
 
 			if(UControlRigBlueprint* AssetBlueprint = Cast<UControlRigBlueprint>(AssetData.GetAsset()))
 			{
-				HandleNewItem(AssetBlueprint->GetControlRigClass(), ParentModuleName);
+				ViewModel->AddModule(AssetBlueprint->GetControlRigClass(), ParentModuleName);
 			}
 			else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(AssetData.GetAsset()))
 			{
-				HandleNewItem(GeneratedClass, ParentModuleName);
+				ViewModel->AddModule(GeneratedClass, ParentModuleName);
 			}
 			else
 			{
@@ -1808,10 +1338,14 @@ FReply SModularRigHierarchy::OnAcceptDrop(const FDragDropEvent& DragDropEvent, E
 
 		return FReply::Handled();
 	}
-	else if(ModuleDragDropOperation)
+	else if (ModuleDragDropOperation)
 	{
 		const TArray<FName> ModuleNames = ModuleDragDropOperation->GetModules();
-		HandleReparentModules(ModuleNames, ParentModuleName, NewModuleIndex);
+
+		const FText TransactionText = FText::Format(LOCTEXT("ReparentModulesTransaction", "Reparent {0}|plural(one=Module,other=Modules)"), ModuleNames.Num());
+		const FScopedTransaction ReparentModulesTransaction(TransactionText);
+
+		ViewModel->ReparentModules(ModuleNames, ParentModuleName, NewModuleIndex);
 	}
 	
 	return FReply::Unhandled();

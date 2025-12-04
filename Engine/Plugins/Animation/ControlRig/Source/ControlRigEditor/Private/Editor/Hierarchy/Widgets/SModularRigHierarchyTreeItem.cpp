@@ -24,7 +24,7 @@ void SModularRigHierarchyTreeItem::Construct(
 	WeakRigTreeElement = InRigTreeElement;
 	Delegates = InTreeView->GetRigTreeDelegates();
 
-	if (InRigTreeElement->Key.IsEmpty())
+	if (InRigTreeElement->GetKey().IsEmpty())
 	{
 		SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>::Construct(
 			SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>::FArguments()
@@ -35,8 +35,8 @@ void SModularRigHierarchyTreeItem::Construct(
 		return;
 	}
 
-	const FString& ModuleName = InRigTreeElement->ModuleName.ToString();
-	const FRigHierarchyModulePath ConnectorModulePath(ModuleName, InRigTreeElement->ConnectorName);
+	const FString& ModuleName = InRigTreeElement->GetModuleName().ToString();
+	const FRigHierarchyModulePath ConnectorModulePath(ModuleName, InRigTreeElement->GetConnectorName());
 	ConnectorKey = FRigElementKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
 
 	SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>::Construct(
@@ -61,10 +61,9 @@ void SModularRigHierarchyTreeItem::OnNameCommitted(const FText& InText, ETextCom
 	if (WeakRigTreeElement.IsValid() &&
 		InCommitType == ETextCommit::OnEnter)
 	{
-		FString NewName = InText.ToString();
-		const FName OldModuleName = WeakRigTreeElement.Pin()->ModuleName;
+		const FScopedTransaction RenameModuleTransaction(LOCTEXT("RenameModuleTransaction", "Rename Module"));
 
-		Delegates.HandleRenameElement(OldModuleName, *NewName);
+		WeakRigTreeElement.Pin()->SetModuleName(InText);
 	}
 }
 
@@ -72,13 +71,10 @@ bool SModularRigHierarchyTreeItem::OnVerifyNameChanged(const FText& InText, FTex
 {
 	if (WeakRigTreeElement.IsValid())
 	{
-		const FName NewName = *InText.ToString();
-		const FName OldModuleName = WeakRigTreeElement.Pin()->ModuleName;
-		return Delegates.HandleVerifyElementNameChanged(OldModuleName, NewName, OutErrorMessage);
+		return WeakRigTreeElement.Pin()->VerifyModuleName(InText, OutErrorMessage);
 	}
-	{
-		return false;
-	}
+	
+	return false;
 }
 
 TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const FName& ColumnName)
@@ -141,7 +137,7 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateModuleNameWidget()
 				{
 					if (WeakRigTreeElement.IsValid())
 					{
-						return WeakRigTreeElement.Pin()->IconBrush;
+						return WeakRigTreeElement.Pin()->GetIconBrush();
 					}
 
 					return nullptr;
@@ -150,7 +146,7 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateModuleNameWidget()
 				{
 					if (WeakRigTreeElement.IsValid())
 					{
-						return WeakRigTreeElement.Pin()->IconColor;
+						return WeakRigTreeElement.Pin()->GetIconColor();
 					}
 
 					return FSlateColor::UseForeground();
@@ -175,13 +171,13 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateModuleNameWidget()
 			{
 				if(WeakRigTreeElement.IsValid())
 				{
-					return WeakRigTreeElement.Pin()->TextColor;
+					return WeakRigTreeElement.Pin()->GetTextColor();
 				}
 				return FSlateColor::UseForeground();
 			})
 		];
 
-	if(WeakRigTreeElement.IsValid())
+	if (WeakRigTreeElement.IsValid())
 	{
 		WeakRigTreeElement.Pin()->OnRenameRequested.BindSP(InlineWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode);
 	}
@@ -196,7 +192,7 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 	.Visibility_Lambda([this]()
 		{
 			if (!WeakRigTreeElement.IsValid() ||
-				!WeakRigTreeElement.Pin()->bIsPrimary)
+				!WeakRigTreeElement.Pin()->IsPrimary())
 			{
 				return EVisibility::Hidden;
 			}
@@ -217,9 +213,9 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 
 			if (const UModularRig* ModularRig = Delegates.GetModularRig())
 			{
-				if (!ModularRig->FindModule(WeakRigTreeElement.Pin()->ModuleName))
+				if (!ModularRig->FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
 				{
-					if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->ModuleName))
+					if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
 					{
 						return EVisibility::Visible;
 					}
@@ -246,9 +242,9 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 
 		if (const UModularRig* ModularRig = Delegates.GetModularRig())
 		{
-			if (!ModularRig->FindModule(WeakRigTreeElement.Pin()->ModuleName))
+			if (!ModularRig->FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
 			{
-				if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->ModuleName))
+				if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
 				{
 					ToolTip.Add(FString::Printf(TEXT("Could not find RigModule class %s."), *Reference->Class.ToString())); 
 				}
@@ -263,13 +259,13 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 		{
 			if (const UModularRig* ModularRig = Delegates.GetModularRig())
 			{
-				if (const FRigModuleInstance* Module = ModularRig->FindModule(WeakRigTreeElement.Pin()->ModuleName))
+				if (const FRigModuleInstance* Module = ModularRig->FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
 				{
 					const FSlateBrush* WarningBrush = FAppStyle::Get().GetBrush("Icons.WarningWithColor");
 					return WarningBrush;
 				}
 
-				if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->ModuleName))
+				if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
 				{
 					const FSlateBrush* ErrorBrush = FAppStyle::Get().GetBrush("Icons.ErrorWithColor");
 					return ErrorBrush;
@@ -532,9 +528,9 @@ FText SModularRigHierarchyTreeItem::GetModuleName(bool bUseShortName) const
 	{
 		if (bUseShortName)
 		{
-			return (FText::FromName(WeakRigTreeElement.Pin()->ShortName));
+			return (FText::FromName(WeakRigTreeElement.Pin()->GetShortModuleName()));
 		}
-		return (FText::FromName(WeakRigTreeElement.Pin()->ModuleName));
+		return (FText::FromName(WeakRigTreeElement.Pin()->GetModuleName()));
 	}
 
 	return FText::GetEmpty();
@@ -557,7 +553,7 @@ const TScriptInterface<const IRigVMEditorAssetInterface> SModularRigHierarchyTre
 	const UModularRig* ModularRig = Delegates.GetModularRig();
 
 	const FRigModuleInstance* Module = ModularRig && WeakRigTreeElement.IsValid() ? 
-		ModularRig->FindModule(WeakRigTreeElement.Pin()->ModuleName) : 
+		ModularRig->FindModule(WeakRigTreeElement.Pin()->GetModuleName()) :
 		nullptr;
 
 	const UControlRig* ModuleRig = Module ? Module->GetRig() : nullptr;

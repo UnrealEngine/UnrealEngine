@@ -20,5 +20,5 @@ public:
 	virtual TSharedRef<SDockTab> SpawnTab(const FWorkflowTabSpawnInfo& Info) const override;
 
 protected:
-	TWeakPtr<IControlRigBaseEditor> ControlRigEditor;
+	TWeakPtr<IControlRigBaseEditor> WeakControlRigEditor;
 };

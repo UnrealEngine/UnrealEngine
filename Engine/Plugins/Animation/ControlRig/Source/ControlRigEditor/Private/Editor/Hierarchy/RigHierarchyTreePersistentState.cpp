@@ -14,7 +14,7 @@ namespace UE::ControlRigEditor::RigHierarchyTreePersistentStatePrivate
 
 	FRigHierarchElementPersistentStateKey::FRigHierarchElementPersistentStateKey(const TSharedRef<FModularRigHierarchyTreeElement>& Element)
 	{
-		VariantKey.Set<FString>(Element->Key);
+		VariantKey.Set<FString>(Element->GetKey());
 	}
 
 	bool FRigHierarchElementPersistentStateKey::operator==(const FRigHierarchElementPersistentStateKey& Other) const

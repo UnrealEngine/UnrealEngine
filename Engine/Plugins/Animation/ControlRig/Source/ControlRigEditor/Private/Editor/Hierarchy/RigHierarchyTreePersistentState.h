@@ -41,7 +41,7 @@ namespace UE::ControlRigEditor
 
 					Result.Add(Element);
 
-					for (const TElementType& ChildElement : Element->Children)
+					for (const TElementType& ChildElement : Element->GetChildren())
 					{
 						AddElementAndChildrenRecursive(ChildElement);
 					}
@@ -118,11 +118,13 @@ namespace UE::ControlRigEditor
 						TreeView.SetItemExpansion(Element, true);
 					}
 
-					if (const bool* bSelectedPtr = GetElementSelectionState(Element))
-					{
-						// Restore selection as if the user clicked it
-						TreeView.SetItemSelection(Element, *bSelectedPtr, ESelectInfo::OnMouseClick);
-					}
+					// Disable restore selection for now as it sets focus on the details panel, 
+					// possibly clearing the class settings details when they're displayed
+					//if (const bool* bSelectedPtr = GetElementSelectionState(Element))
+					//{
+					//	// Restore selection as if the user clicked it
+					//	TreeView.SetItemSelection(Element, *bSelectedPtr, ESelectInfo::OnMouseClick);
+					//}
 				}
 				
 				TreeView.RequestTreeRefresh();

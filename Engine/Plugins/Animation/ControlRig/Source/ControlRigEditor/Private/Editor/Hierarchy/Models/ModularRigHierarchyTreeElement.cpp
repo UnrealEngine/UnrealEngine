@@ -4,35 +4,41 @@
 
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "ControlRigEditorStyle.h"
+#include "Editor/Hierarchy/Models/ModularRigHierarchyViewModel.h"
 #include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeView.h"
 #include "Engine/Texture2D.h"
 #include "ModularRig.h"
+#include "ModularRigController.h"
 
 TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> FModularRigHierarchyTreeElement::IconPathToBrush;
 
 TArray<TStrongObjectPtr<UTexture2D>> FModularRigHierarchyTreeElement::Icons;
 
-FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(const FString& InKey, TWeakPtr<SModularRigHierarchyTreeView> InTreeView, bool bInIsPrimary)
+FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(
+	const TSharedRef<FModularRigHierarchyViewModel>& InModularRigHierarchyViewModel, 
+	const FString& InKey, 
+	const bool bInIsPrimary)
+	: WeakModularRigHierarchyViewModel(InModularRigHierarchyViewModel)
+	, Key(InKey)
+	, bIsPrimary(bInIsPrimary)
 {
-	Key = InKey;
-	bIsPrimary = bInIsPrimary;
-
 	FString ModuleNameString;
 	FString ConnectorNameString = Key;
-	(void)FRigHierarchyModulePath(ConnectorNameString).Split(&ModuleNameString, &ConnectorNameString);
-	if (bIsPrimary)
+	FRigHierarchyModulePath(ConnectorNameString).Split(&ModuleNameString, &ConnectorNameString);
+
+	const UModularRig* ModularRig = InModularRigHierarchyViewModel->GetModularRig();
+	if (ModularRig &&
+		bIsPrimary)
 	{
 		ModuleName = *Key;
-		if (const UModularRig* ModularRig = InTreeView.Pin()->GetRigTreeDelegates().GetModularRig())
+
+		if (const FRigModuleInstance* Module = ModularRig->FindModule(ModuleName))
 		{
-			if (const FRigModuleInstance* Module = ModularRig->FindModule(ModuleName))
+			if (const UControlRig* Rig = Module->GetRig())
 			{
-				if (const UControlRig* Rig = Module->GetRig())
+				if (const FRigModuleConnector* PrimaryConnector = Rig->GetRigModuleSettings().FindPrimaryConnector())
 				{
-					if (const FRigModuleConnector* PrimaryConnector = Rig->GetRigModuleSettings().FindPrimaryConnector())
-					{
-						ConnectorName = PrimaryConnector->Name;
-					}
+					ConnectorName = PrimaryConnector->Name;
 				}
 			}
 		}
@@ -45,13 +51,41 @@ FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(const FString& 
 
 	ShortName = *ConnectorNameString;
 
-	if (InTreeView.IsValid())
+	if (ModularRig)
 	{
-		if (const UModularRig* ModularRig = InTreeView.Pin()->GetRigTreeDelegates().GetModularRig())
+		RefreshDisplaySettings(ModularRig);
+	}
+}
+
+TSoftClassPtr<UControlRig> FModularRigHierarchyTreeElement::GetModuleClass() const
+{
+	if (WeakModularRigHierarchyViewModel.IsValid())
+	{
+		if (const FRigModuleReference* Module = WeakModularRigHierarchyViewModel.Pin()->FindModule(ModuleName))
 		{
-			RefreshDisplaySettings(ModularRig);
+			return Module->Class;
 		}
 	}
+
+	return nullptr;
+}
+
+FSoftObjectPath FModularRigHierarchyTreeElement::GetModulePath() const
+{
+	FSoftObjectPath ModulePath;
+	if (WeakModularRigHierarchyViewModel.IsValid())
+	{
+		if (const FControlRigAssetInterfacePtr ControlRigEditorAssetInterface = WeakModularRigHierarchyViewModel.Pin()->GetControlRigAssetInterface())
+		{
+			if (const UObject* AssetObject = ControlRigEditorAssetInterface.GetObject())
+			{
+				ModulePath = FSoftObjectPath(AssetObject->GetPathName());
+				ModulePath.SetSubPathString(ModuleName.ToString());
+			}
+		}
+	}
+
+	return ModulePath;
 }
 
 void FModularRigHierarchyTreeElement::RefreshDisplaySettings(const UModularRig* InModularRig)
@@ -68,9 +102,47 @@ TSharedRef<ITableRow> FModularRigHierarchyTreeElement::MakeTreeRowWidget(const T
 	return SNew(SModularRigHierarchyTreeItem, InOwnerTable, InRigTreeElement, InTreeView, bPinned);
 }
 
+void FModularRigHierarchyTreeElement::AddChild(const TSharedPtr<FModularRigHierarchyTreeElement>& Child)
+{
+	Children.Add(Child);
+}
+
+void FModularRigHierarchyTreeElement::RemoveChild(const TSharedPtr<FModularRigHierarchyTreeElement>& Child)
+{
+	Children.Remove(Child);
+}
+
 void FModularRigHierarchyTreeElement::RequestRename()
 {
 	OnRenameRequested.ExecuteIfBound();
+}
+
+bool FModularRigHierarchyTreeElement::VerifyModuleName(const FText& InNameText, FText& OutErrorMessage) const
+{
+	const UModularRigController* Controller = WeakModularRigHierarchyViewModel.IsValid() ? WeakModularRigHierarchyViewModel.Pin()->GetModularRigController() : nullptr;
+	if (Controller)
+	{
+		const FName NewName = *InNameText.ToString();
+
+		return Controller->CanRenameModule(ModuleName, NewName, OutErrorMessage);
+	}
+
+	OutErrorMessage = NSLOCTEXT("ModularRigHierarchyTreeElement", "VerifyModuleNameInvalidController", "Invalid controller for Module, cannot rename module");
+	return false;
+}
+
+void FModularRigHierarchyTreeElement::SetModuleName(const FText& InNameText)
+{
+	UModularRigController* Controller = WeakModularRigHierarchyViewModel.IsValid() ? WeakModularRigHierarchyViewModel.Pin()->GetModularRigController() : nullptr;
+
+	FText ErrorMessage;
+	if (Controller &&
+		VerifyModuleName(InNameText, ErrorMessage) &&
+		ensure(ErrorMessage.IsEmpty()))
+	{
+		// No need to adopt the new name. Since a hierarchy change will occur, the tree will refresh.
+		Controller->RenameModule(ModuleName, *InNameText.ToString());
+	}
 }
 
 TPair<const FSlateBrush*, FSlateColor> FModularRigHierarchyTreeElement::GetBrushAndColor(const UModularRig* InModularRig)

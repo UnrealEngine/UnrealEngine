@@ -38,6 +38,11 @@ class FRigHierarchyTreeElement : public TSharedFromThis<FRigHierarchyTreeElement
 
 public:
 	FRigHierarchyTreeElement(const FRigHierarchyKey& InKey, TWeakPtr<SRigHierarchyTreeView> InTreeView, bool InSupportsRename, ERigTreeFilterResult InFilterResult);
+
+	/** Returns the child elements of this element */
+	const TArray<TSharedPtr<FRigHierarchyTreeElement>>& GetChildren() const { return Children; }
+
+
 public:
 	/** Element Data to display */
 	FRigHierarchyKey Key;

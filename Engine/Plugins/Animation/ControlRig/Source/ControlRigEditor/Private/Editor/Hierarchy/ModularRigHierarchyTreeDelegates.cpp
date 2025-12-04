@@ -11,24 +11,6 @@ const UModularRig* FModularRigHierarchyTreeDelegates::GetModularRig() const
 	return nullptr;
 }
 
-FName FModularRigHierarchyTreeDelegates::HandleRenameElement(const FName& OldModuleName, const FName& NewName) const
-{
-	if (OnRenameElement.IsBound())
-	{
-		return OnRenameElement.Execute(OldModuleName, NewName);
-	}
-	return OldModuleName;
-}
-
-bool FModularRigHierarchyTreeDelegates::HandleVerifyElementNameChanged(const FName& OldModuleName, const FName& NewName, FText& OutErrorMessage) const
-{
-	if (OnVerifyModuleNameChanged.IsBound())
-	{
-		return OnVerifyModuleNameChanged.Execute(OldModuleName, NewName, OutErrorMessage);
-	}
-	return false;
-}
-
 bool FModularRigHierarchyTreeDelegates::HandleResolveConnector(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets)
 {
 	if (OnResolveConnector.IsBound())
