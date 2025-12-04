@@ -463,14 +463,11 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 					Parameters->InNumInstancesAllocatedInGPUScene);
 #endif
 
-				// We're using a custom compute shader here rather than using a compute graph kernel, because ultimately the scene update will incorporate the
-				// new instance data. In the future we will not write directly to the scene here.
 				TShaderMapRef<FPCGSceneWriterCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
-				int GroupCount = FMath::DivideAndRoundUp<int>(PrimitiveNumInstances, FPCGSceneWriterCS::NumThreadsPerGroup);
-				ensureAlways(GroupCount <= GRHIMaxDispatchThreadGroupsPerDimension.X);
-				GroupCount = FMath::Min(GRHIMaxDispatchThreadGroupsPerDimension.X, GroupCount);
 
-				FComputeShaderUtils::AddPass(InGraphBuilder, RDG_EVENT_NAME("PCGWriteInstanceData"), ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, Shader, Parameters, FIntVector(GroupCount, 1, 1));
+				const FIntVector WrappedGroupCount = FComputeShaderUtils::GetGroupCountWrapped(FMath::DivideAndRoundUp<int>(PrimitiveNumInstances, FPCGSceneWriterCS::NumThreadsPerGroup));
+
+				FComputeShaderUtils::AddPass(InGraphBuilder, RDG_EVENT_NAME("PCGWriteInstanceData"), ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, Shader, Parameters, WrappedGroupCount);
 			}));
 
 			CumulativeInstanceCount += PrimitiveNumInstances;

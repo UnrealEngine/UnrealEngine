@@ -3,6 +3,7 @@
 // Scene writer - used to inject final instance data into the GPU Scene. Dispatched in the scene update timeline.
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/ComputeShaderUtils.ush"
 #include "/Engine/Private/GPUScene/GPUSceneWriter.ush"
 #include "/Engine/Public/Platform.ush"
 
@@ -40,9 +41,10 @@ void CullInstance(uint InstanceId)
 }
 
 [numthreads(NUM_THREADS_PER_GROUP, 1, 1)]
-void SceneWriter_CS(const uint ThreadId : SV_DispatchThreadID)
+void SceneWriter_CS(const uint3 GroupId : SV_GroupID, const uint GroupIndex : SV_GroupIndex)
 {
-	const uint LocalInstanceId = ThreadId;
+	const uint LocalInstanceId = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, NUM_THREADS_PER_GROUP);
+
 	if (LocalInstanceId >= InNumInstancesAllocatedInGPUScene)
 	{
 		return;
