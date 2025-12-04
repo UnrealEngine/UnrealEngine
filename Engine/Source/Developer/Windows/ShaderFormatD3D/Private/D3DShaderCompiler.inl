@@ -672,18 +672,13 @@ bool RemoveUnusedInterpolators(
 				// Since unused inputs are passed to the next stage, that will cause us to generate a vertex shader that does not output B, but our pixel shader will still be expecting B on input,
 				// as it was rewritten based on the pass1 results.
 
-				FShaderCompilerOutput OriginalOutput = Output;
+				const FShaderCompilerOutput OriginalOutput = Output;
 				const int kMaxReasonableAttempts = 64;
 				for (int32 Attempt = 0; Attempt < kMaxReasonableAttempts; ++Attempt)
 				{
-					TArray<FString> RemoveErrors;
-					FString ModifiedShaderSource = PreprocessedShaderSource;
-					FString ModifiedEntryPointName = Input.EntryPointName;
-					if (UE::HlslParser::RemoveUnusedInputs(ModifiedShaderSource, CompileData.ShaderInputs, ModifiedEntryPointName, RemoveErrors))
+					if (UE::ShaderCompilerCommon::RemoveUnusedInputs(Input, Output, PreprocessedShaderSource, Input.EntryPointName, CompileData.ShaderInputs))
 					{
-						Output = OriginalOutput;
-						
-						CompileResult = ShaderCompileLambda(Input, ModifiedShaderSource, ModifiedEntryPointName, ShaderParameterParser, ShaderProfile, ShaderModel, true, Output);
+						CompileResult = ShaderCompileLambda(Input, Output.ModifiedShaderSource, Output.ModifiedEntryPointName, ShaderParameterParser, ShaderProfile, ShaderModel, true, Output);
 						if (!CompileResult)
 						{
 							// if we failed to compile the shader, propagate the error up
@@ -693,9 +688,6 @@ bool RemoveUnusedInterpolators(
 						// check if the ShaderInputs changed - if not, we're done here
 						if (Output.UsedAttributes.Num() == CompileData.ShaderInputs.Num())
 						{
-							Output.ModifiedShaderSource = MoveTemp(ModifiedShaderSource);
-							Output.ModifiedEntryPointName = MoveTemp(ModifiedEntryPointName);
-
 							return true;
 						}
 
@@ -728,20 +720,8 @@ bool RemoveUnusedInterpolators(
 						}
 
 						CompileData.ShaderInputs = Output.UsedAttributes;
+						Output = OriginalOutput;
 						// go around to remove newly identified unused inputs
-					}
-					else
-					{
-						UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Failed to remove unused inputs from shader: %s"), *Input.GenerateShaderName());
-						for (const FString& ErrorMessage : RemoveErrors)
-						{
-							// Add error to shader output but also make sure the error shows up on build farm by emitting a log entry
-							UE_LOG(LogD3DShaderCompiler, Warning, TEXT("%s"), *ErrorMessage);
-							FShaderCompilerError NewError;
-							NewError.StrippedErrorMessage = ErrorMessage;
-							Output.Errors.Add(NewError);
-						}
-						break;
 					}
 				}
 			}

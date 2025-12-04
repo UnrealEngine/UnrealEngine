@@ -8,6 +8,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "ShaderFormatD3D.h"
 #include "ShaderCompilerCommon.h"
+#include "ShaderCompilerCommonInternal.h"
 #include "ShaderCompilerDefinitions.h"
 #include "ShaderCompileWorkerUtil.h"
 #include "ShaderMinifier.h"
@@ -1518,24 +1519,7 @@ void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocess
 		};
 		ScopedDeclarations.Emplace(TConstArrayView<FStringView>(), GlobalSymbols);
 
-		TArray<FString> Errors;
-		if (!UE::HlslParser::RemoveUnusedOutputs(PreprocessedSource, UsedOutputs, Exceptions, ScopedDeclarations, EntryPointName, Errors))
-		{
-			UE_LOG(LogD3DShaderCompiler, Warning, TEXT("Failed to remove unused outputs from shader: %s"), *Input.GenerateShaderName());
-			for (const FString& ErrorReport : Errors)
-			{
-				// Add error to shader output but also make sure the error shows up on build farm by emitting a log entry
-				UE_LOG(LogD3DShaderCompiler, Warning, TEXT("%s"), *ErrorReport);
-				FShaderCompilerError NewError;
-				NewError.StrippedErrorMessage = ErrorReport;
-				Output.Errors.Add(NewError);
-			}
-		}
-		else
-		{
-			Output.ModifiedEntryPointName = EntryPointName;
-			Output.ModifiedShaderSource = PreprocessedSource;
-		}
+		(void)UE::ShaderCompilerCommon::RemoveUnusedOutputs(Input, Output, PreprocessedSource, EntryPointName, UsedOutputs, Exceptions, ScopedDeclarations);
 	}
 
 	const bool bSuccess = DoesShaderModelRequireDXC(ShaderModel)

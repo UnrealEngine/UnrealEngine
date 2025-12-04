@@ -2118,24 +2118,9 @@ void CompileShader(const TArray<const IShaderFormat*>& ShaderFormats, FShaderCom
 	Job.bSucceeded = Job.Output.bSucceeded;
 }
 
-void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, const FString& Dir, int32* CompileCount)
+// Compiles all shader pipeline stage jobs and returns true if all succeeded.
+static bool CompileShaderPipelineStages(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, const FString& WorkingDirectory, int32* CompileCount, bool* bOutInterpolatorRemovalFailed = nullptr)
 {
-	checkf(PipelineJob->StageJobs.Num() > 0, TEXT("Pipeline %s has zero jobs!"), PipelineJob->Key.ShaderPipeline->GetName());
-
-	// This tells the shader compiler we do want to remove unused outputs
-	bool bEnableRemovingUnused = true;
-
-	//#todo-rco: Currently only removes for pure VS & PS stages
-	for (int32 Index = 0; Index < PipelineJob->StageJobs.Num(); ++Index)
-	{
-		auto Stage = PipelineJob->StageJobs[Index]->GetSingleShaderJob()->Input.Target.Frequency;
-		if (Stage != SF_Vertex && Stage != SF_Pixel)
-		{
-			bEnableRemovingUnused = false;
-			break;
-		}
-	}
-
 	FShaderCompileJob* CurrentJob = nullptr;
 	for (int32 Index = 0; Index < PipelineJob->StageJobs.Num(); ++Index)
 	{
@@ -2150,7 +2135,7 @@ void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FS
 			check(CurrentJob->Input.bCompilingForShaderPipeline == true);
 		}
 
-		if (bEnableRemovingUnused && !bFirstJob && PreviousJob->Output.bSupportsQueryingUsedAttributes)
+		if (bOutInterpolatorRemovalFailed && !bFirstJob && PreviousJob->Output.bSupportsQueryingUsedAttributes)
 		{
 			CurrentJob->Input.bIncludeUsedOutputs = true;
 			CurrentJob->Input.bCompilingForShaderPipeline = true;
@@ -2158,7 +2143,7 @@ void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FS
 		}
 
 		// Compile the shader directly through the platform dll (directly from the shader dir as the working directory)
-		CompileShader(ShaderFormats, *CurrentJob, Dir, CompileCount);
+		CompileShader(ShaderFormats, *CurrentJob, WorkingDirectory, CompileCount);
 
 		CurrentJob->bSucceeded = CurrentJob->Output.bSucceeded;
 		if (!CurrentJob->Output.bSucceeded)
@@ -2171,6 +2156,88 @@ void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FS
 				Job.Output.Target = Job.Input.Target;
 				Job.Output.ValidateInputHash = Job.Input.Hash;
 			}
+			return false;
+		}
+		else if (CurrentJob->Output.bInterpolatorRemovalFailed && bOutInterpolatorRemovalFailed)
+		{
+			*bOutInterpolatorRemovalFailed = true;
+		}
+	}
+
+	return true;
+}
+
+// Returns false if the specified pipeline job contains any shader stage other than Vertex or Pixel.
+static bool HasOnlyVertexOrPixelShaderStages(const FShaderPipelineCompileJob& PipelineJob)
+{
+	for (const TRefCountPtr<FShaderCompileJob>& StageJob : PipelineJob.StageJobs)
+	{
+		const EShaderFrequency Stage = StageJob->Input.Target.GetFrequency();
+		if (Stage != SF_Vertex && Stage != SF_Pixel)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// Resets the specified shader compiler output, but retains all errors so they can be reported as warnings.
+static void ResetShaderCompilerOutputWithRetainedErrors(FShaderCompilerOutput& Output)
+{
+	TArray<FShaderCompilerError> RetainedErrors = MoveTemp(Output.Errors);
+	bool bInterpolatorRemovalFailed = Output.bInterpolatorRemovalFailed;
+
+	Output = FShaderCompilerOutput();
+
+	Output.Errors = MoveTemp(RetainedErrors);
+	Output.bInterpolatorRemovalFailed = bInterpolatorRemovalFailed;
+}
+
+void CompileShaderPipeline(const TArray<const IShaderFormat*>& ShaderFormats, FShaderPipelineCompileJob* PipelineJob, const FString& WorkingDirectory, int32* CompileCount)
+{
+	checkf(PipelineJob->StageJobs.Num() > 0, TEXT("Pipeline %s has zero jobs!"), PipelineJob->Key.ShaderPipeline->GetName());
+
+	// This tells the shader compiler we do want to remove unused outputs
+	const bool bEnableRemovingUnused = HasOnlyVertexOrPixelShaderStages(*PipelineJob);
+	if (bEnableRemovingUnused)
+	{
+		bool bInterpolatorRemovalFailed = false;
+		if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, WorkingDirectory, CompileCount, &bInterpolatorRemovalFailed))
+		{
+			return;
+		}
+
+		// If interpolator removal failed in any shader stage, compile pipeline again with interpolator removal disabled.
+		// Otherwise, pipeline stages might end up with mismatching sets of interpolators.
+		// If the pipeline consists of only a single stage (for DepthOnly pipelines for instance), there's no need to compile again, just take the successful result.
+		if (bInterpolatorRemovalFailed && PipelineJob->StageJobs.Num() > 1)
+		{
+			// Reset compile states and strip interpolator removal option from each pipeline stage job
+			PipelineJob->ForEachSingleShaderJob(
+				[](FShaderCompileJob& StageJob)
+				{
+					// Reset information about used outputs
+					StageJob.Input.bIncludeUsedOutputs = false;
+					StageJob.Input.UsedOutputs.Empty();
+
+					// Strip interpolator removal option from input, so our next compilation attempt avoids this optimization for the entire pipeline
+					StageJob.Input.Environment.CompilerFlags.Remove(CFLAG_ForceRemoveUnusedInterpolators);
+
+					// Reset job output before compiling again but retain errors so they can be reported as warnings
+					ResetShaderCompilerOutputWithRetainedErrors(StageJob.Output);
+				}
+			);
+
+			if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, WorkingDirectory, CompileCount))
+			{
+				return;
+			}
+		}
+	}
+	else
+	{
+		if (!CompileShaderPipelineStages(ShaderFormats, PipelineJob, WorkingDirectory, CompileCount))
+		{
 			return;
 		}
 	}

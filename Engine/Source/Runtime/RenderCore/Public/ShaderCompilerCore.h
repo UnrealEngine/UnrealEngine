@@ -33,7 +33,7 @@ typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStrin
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
 inline const int32 ShaderCompileWorkerInputVersion = 32;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
-inline const int32 ShaderCompileWorkerOutputVersion = 28;
+inline const int32 ShaderCompileWorkerOutputVersion = 29;
 // this is for the protocol, not the data.
 inline const int32 ShaderCompileWorkerSingleJobHeader = 'S';
 // this is for the protocol, not the data.
@@ -272,6 +272,9 @@ struct FShaderCompilerInput
 	/** Oodle-specific compression level - used if CompressionFormat is set to NAME_Oodle. */
 	FOodleDataCompression::ECompressionLevel OodleLevel;
 
+	// Marks the compile job for being used with a ShaderPipeline. This tells the shader backend to remove unused interpolators from the Pixel input and Vertex output (in that order).
+	// Therefore, ShaderPipelines compile their Pixel shader first, to determine what input is actually used and then compile the Vertex shader, to remove output interpolators that are no longer needed by the Pixel input.
+	// Only the first stage in a ShaderPipeline job enables this attribute when the job is constructed and the next stage propagates its value in CompileShaderPipeline().
 	bool bCompilingForShaderPipeline = false;
 	bool bIncludeUsedOutputs = false;
 
@@ -502,6 +505,7 @@ struct FShaderCompilerOutput
 	,	bSucceeded(false)
 	,	bSupportsQueryingUsedAttributes(false)
 	,	bSerializingForCache(false)
+	,	bInterpolatorRemovalFailed(false)
 	{
 	}
 
@@ -518,6 +522,7 @@ struct FShaderCompilerOutput
 	bool bSucceeded;
 	bool bSupportsQueryingUsedAttributes;
 	bool bSerializingForCache;
+	bool bInterpolatorRemovalFailed;
 	TArray<FString> UsedAttributes;
 
 	TArray<FShaderCodeValidationStride> ParametersStrideToValidate;
@@ -606,6 +611,7 @@ struct FShaderCompilerOutput
 			Ar << Output.ValidateInputHash;
 			Ar << Output.CompileTime;
 		}
+		Ar << Output.bInterpolatorRemovalFailed;
 		Ar << Output.OutputHash;
 		Ar << Output.NumInstructions;
 		Ar << Output.NumTextureSamplers;
