@@ -10,6 +10,7 @@
 #include "LiveLinkRole.h"
 #include "LiveLinkSourceSettings.h"
 #include "Misc/Guid.h"
+#include "PropertyEditorDelegates.h"
 #include "SLiveLinkFilterSearchBox.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/GCObject.h"
@@ -37,20 +38,37 @@ typedef TSharedPtr<FLiveLinkSubjectUIEntry> FLiveLinkSubjectUIEntryPtr;
 
 namespace UE::LiveLink
 {
+	UE_DEPRECATED(5.8, "Use the other CreateSourcesDetailsView method")
 	TSharedPtr<IDetailsView> UE_API CreateSourcesDetailsView(const TSharedPtr<FLiveLinkSourcesView>& InSourcesView, const TAttribute<bool>& bInReadOnly);
+	TSharedPtr<IDetailsView> UE_API CreateSourcesDetailsView(FOnFinishedChangingProperties InChangedPropertiesDelegate, const TAttribute<bool>& bInReadOnly);
 	TSharedPtr<SLiveLinkDataView> UE_API CreateSubjectsDetailsView(FLiveLinkClient* InLiveLinkClient, const TAttribute<bool>& bInReadOnly);
+	TSharedPtr<IDetailsView> UE_API CreateDevicesDetailsView(FOnFinishedChangingProperties OnFinishedChangingProperties, const TAttribute<bool>& bInReadOnly);
 }
+
+/** Type of the subject entry in the list. */
+enum class ELiveLinkEntryType : uint8
+{
+	Source,
+	Subject,
+	Device,
+	DevicesHeader,
+	SourcesHeader
+};
 
 // Structure that defines a single entry in the subject UI
 struct FLiveLinkSubjectUIEntry
 {
 	FLiveLinkSubjectUIEntry(const FLiveLinkSubjectKey& InSubjectKey, FLiveLinkClient* InClient, bool bIsSource = false);
+	FLiveLinkSubjectUIEntry(FLiveLinkClient* InClient, ELiveLinkEntryType InType);
 
 	// Subject key
 	FLiveLinkSubjectKey SubjectKey;
 	// LiveLink Client
 	FLiveLinkClient* Client;
-
+	// Weak pointer to the device represented by this row.
+	TWeakObjectPtr<class ULiveLinkDevice> WeakDevice;
+	// What type of item this row represents.
+	ELiveLinkEntryType Type = ELiveLinkEntryType::Subject;
 	// Children (if this entry represents a source instead of a specific subject
 	TArray<TSharedPtr<FLiveLinkSubjectUIEntry>> Children;
 
@@ -58,6 +76,8 @@ struct FLiveLinkSubjectUIEntry
 	bool IsSubject() const;
 	// Whether the subject entry is a source
 	bool IsSource() const;
+	// Whether this entry is a device.
+	bool IsDevice() const;
 	// Whether the subject is virtual
 	bool IsVirtualSubject() const;
 	// Get the subject or source settings
@@ -66,10 +86,14 @@ struct FLiveLinkSubjectUIEntry
 	bool IsSubjectEnabled() const;
 	// Whether the subject is valid
 	bool IsSubjectValid() const;
+	// Whether the entry is a playback source.
+	bool IsPlaybackSource() const;
 	// Enable or disable a subject
 	void SetSubjectEnabled(bool bIsEnabled);
 	// Get a textual representation of the ui entry 
 	FText GetItemText() const;
+	// Get the name of the machine that hosts this source or device.
+	FText GetMachineName() const;
 	// Get the livelink role of this entry
 	TSubclassOf<ULiveLinkRole> GetItemRole() const;
 	// Get the translated role for this subject (if translating rebroadcast subjects).
@@ -86,9 +110,8 @@ struct FLiveLinkSubjectUIEntry
 private:
 	// Whether the subject is virtual
 	bool bIsVirtualSubject = false;
-
-	// Whether this represents a source.
-	bool bIsSource = false;
+	// Whether this is a playback source, used to display a different icon when the source is in playback.
+	bool bIsPlaybackSource = false;
 };
 
 // Structure that defines a single entry in the source UI
@@ -202,7 +225,15 @@ class FLiveLinkSubjectsView : public TSharedFromThis<FLiveLinkSubjectsView>
 public:
 	DECLARE_DELEGATE_TwoParams(FOnSubjectSelectionChanged, FLiveLinkSubjectUIEntryPtr, ESelectInfo::Type);
 
+	struct FSubjectsViewArgs
+	{
+		TAttribute<bool> bInReadOnly;
+		bool bInShowDevices = false;
+	};
+
 	UE_API FLiveLinkSubjectsView(FOnSubjectSelectionChanged InOnSubjectSelectionChanged, const TSharedPtr<FUICommandList>& InCommandList, TAttribute<bool> bInReadOnly);
+
+	UE_API FLiveLinkSubjectsView(FOnSubjectSelectionChanged InOnSubjectSelectionChanged, const TSharedPtr<FUICommandList>& InCommandList, const FSubjectsViewArgs& InArgs);
 
 	// Helper functions for building the subject tree UI
 	UE_API TSharedRef<ITableRow> MakeTreeRowWidget(FLiveLinkSubjectUIEntryPtr InInfo, const TSharedRef<STableViewBase>& OwnerTable);
@@ -224,14 +255,23 @@ public:
 	UE_API TSharedRef<SWidget> GetWidget();
 
 private:
-	// Create the subjects tree view
-	void CreateSubjectsTreeView(const TSharedPtr<FUICommandList>& InCommandList);
+	void CreateCombinedTreeView(const TSharedPtr<FUICommandList>& InCommandList);
 	// Get the label for the pause subject context menu entry.
 	FText GetPauseSubjectLabel() const;
 	// Get the tooltip for the pause subject context menu entry.
 	FText GetPauseSubjectToolTip() const;
 	// Returns whether the selected subject is paused.
 	bool IsSelectedSubjectPaused() const;
+	// Returns whether a device can be removed.
+	bool CanRemoveDevice() const;
+	// Returns whether a source can be removed.
+	bool CanRemoveSource() const;
+	// Returns whether there are any sources in the list.
+	bool HasAnySources() const;
+	// Opens a context menu with options relevant to the selected items.
+	TSharedPtr<SWidget> OnCombinedListOpenContextMenu(TSharedPtr<FUICommandList> InCommandList);
+	// Populates entries for the Add combo button.
+	TSharedRef<SWidget> OnGenerateAddMenuEntries();
 
 public:
 	// Subject tree widget
@@ -246,6 +286,10 @@ public:
 	TAttribute<bool> bReadOnly;
 	// Filter search box.
 	TSharedPtr<SLiveLinkFilterSearchBox<FLiveLinkSubjectUIEntryPtr>> FilterSearchBox;
+
+private:
+	// Whether to show devices in the menu. (Disabled by default in editor)
+	bool bShowDevices = false;
 };
 
 class FLiveLinkSourcesView : public TSharedFromThis<FLiveLinkSourcesView>, public FGCObject
@@ -289,14 +333,6 @@ private:
 	void CreateSourcesListView(const TSharedPtr<FUICommandList>& InCommandList);
 	// Populates the source combo menu widget content.
 	TSharedRef<SWidget> OnGenerateSourceMenu();
-	// Spawns a window upon selecting a LiveLink source.
-	void OpenCreateMenuWindow(int32 FactoryIndex);
-	// Invokes the selected source factory to create a livelink source.
-	void ExecuteCreateSource(int32 FactoryIndex);
-	// Completes the source creation process after a source factory was invoked.
-	void OnSourceCreated(TSharedPtr<ILiveLinkSource> NewSource, FString ConnectionString, TSubclassOf<ULiveLinkSourceFactory> Factory);
-	// Creates the virtual subject dialog box.
-	void AddVirtualSubject();
 
 public:
 	// Holds the data that will be displayed in the list view
@@ -311,8 +347,6 @@ public:
 	TAttribute<bool> bReadOnly;
 
 private:
-	// Source creation modal window.
-	TSharedPtr<SWindow> SourceCreationWindow;
 	// Filtered list resulting from applying the text filter.
 	TArray<FLiveLinkSourceUIEntryPtr> FilteredList;
 	// Holds the searchbox widget and the source list.

@@ -17,6 +17,10 @@
 	"SupportedPrograms": [ "LiveLinkHub" ],
 	"Plugins": [
 		{
+			"Name": "LiveLinkDevice",
+			"Enabled": true
+		},
+		{
 			"Name": "Takes",
 			"Enabled": true
 		},
@@ -27,7 +31,7 @@
 		},
 		{
 			"Name": "ContentBrowserAssetDataSource",
-			"Enabled":  true
+			"Enabled": true
 		}
 	],
 	"Modules": [

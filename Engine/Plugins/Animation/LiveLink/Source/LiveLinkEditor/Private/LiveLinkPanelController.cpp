@@ -3,19 +3,21 @@
 #include "LiveLinkPanelController.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Engine/Engine.h"
 #include "Features/IModularFeatures.h"
 #include "IDetailsView.h"
 #include "LiveLinkClient.h"
 #include "LiveLinkClientCommands.h"
 #include "LiveLinkClientPanelViews.h"
+#include "LiveLinkDevice.h"
+#include "LiveLinkDeviceSubsystem.h"
 #include "Misc/ConfigCacheIni.h"
 #include "SLiveLinkDataView.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
 
 FLiveLinkPanelController::FLiveLinkPanelController(TAttribute<bool> bInReadOnly)
 {
-	bSeparateSourcesSubjects = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bPanelControllerSeparateSourcesSubjects"), false, GEngineIni);
-
 	Client = (FLiveLinkClient*)&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 
 	OnSourcesChangedHandle = Client->OnLiveLinkSourcesChanged().AddRaw(this, &FLiveLinkPanelController::OnSourcesChangedHandler);
@@ -25,17 +27,55 @@ FLiveLinkPanelController::FLiveLinkPanelController(TAttribute<bool> bInReadOnly)
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
 
-	SourcesView = MakeShared<FLiveLinkSourcesView>(Client, CommandList, bInReadOnly, FLiveLinkSourcesView::FOnSourceSelectionChanged::CreateRaw(this, &FLiveLinkPanelController::OnSourceSelectionChangedHandler));
-	SubjectsView = MakeShared<FLiveLinkSubjectsView>(FLiveLinkSubjectsView::FOnSubjectSelectionChanged::CreateRaw(this, &FLiveLinkPanelController::OnSubjectSelectionChangedHandler), CommandList, bInReadOnly);
-	SourcesDetailsView = UE::LiveLink::CreateSourcesDetailsView(SourcesView, bInReadOnly);
-	SubjectsDetailsView = UE::LiveLink::CreateSubjectsDetailsView(Client, bInReadOnly);
+	FLiveLinkSubjectsView::FSubjectsViewArgs Args;
+	Args.bInReadOnly = bInReadOnly;
+	Args.bInShowDevices = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni);
 
-	RebuildSourceList();
+	SubjectsView = MakeShared<FLiveLinkSubjectsView>(FLiveLinkSubjectsView::FOnSubjectSelectionChanged::CreateRaw(this, &FLiveLinkPanelController::OnSubjectSelectionChangedHandler), CommandList, Args);
+
+	if (Args.bInShowDevices)
+	{
+		ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>();
+
+		TWeakPtr<FLiveLinkSubjectsView> WeakSubjectsView = SubjectsView;
+
+		auto OnDevicesChangedHandler = [WeakSubjectsView](FGuid InDeviceId, ULiveLinkDevice* InDevice)
+		{
+			if (TSharedPtr<FLiveLinkSubjectsView> View = WeakSubjectsView.Pin())
+			{
+				View->RefreshSubjects();
+			}
+		};
+
+		DeviceAddedHandle = Subsystem->OnDeviceAdded().AddLambda(OnDevicesChangedHandler);
+		DeviceRemovedHandle = Subsystem->OnDeviceRemoved().AddLambda(OnDevicesChangedHandler);
+	}
+
+	FOnFinishedChangingProperties SourcesDelegate;
+	SourcesDelegate.AddRaw(this, &FLiveLinkPanelController::OnFinishedChangingSourceProperties);
+
+	SourcesDetailsView = UE::LiveLink::CreateSourcesDetailsView(SourcesDelegate, bInReadOnly);
+	SubjectsDetailsView = UE::LiveLink::CreateSubjectsDetailsView(Client, bInReadOnly);
+	FOnFinishedChangingProperties Delegate;
+	Delegate.AddRaw(this, &FLiveLinkPanelController::OnFinishedChangingDeviceProperties);
+
+	DevicesDetailsView = UE::LiveLink::CreateDevicesDetailsView(MoveTemp(Delegate), bInReadOnly);
+
 	RebuildSubjectList();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS // Needed until SourcesView is removed in 5.10
 FLiveLinkPanelController::~FLiveLinkPanelController()
 {
+	if (GEngine)
+	{
+		if (ULiveLinkDeviceSubsystem* Subsystem = GEngine->GetEngineSubsystem<ULiveLinkDeviceSubsystem>())
+		{
+			Subsystem->OnDeviceAdded().Remove(DeviceAddedHandle);
+			Subsystem->OnDeviceRemoved().Remove(DeviceRemovedHandle);
+		}
+	}
+
 	if (IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
 	{
 		ILiveLinkClient* LiveLinkClient = (FLiveLinkClient*)&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
@@ -49,41 +89,7 @@ FLiveLinkPanelController::~FLiveLinkPanelController()
 		}
 	}
 }
-
-void FLiveLinkPanelController::OnSourceSelectionChangedHandler(FLiveLinkSourceUIEntryPtr Entry, ESelectInfo::Type SelectionType) const
-{
-	if (bSelectionChangedGuard)
-	{
-		return;
-	}
-	
-	TGuardValue<bool> ReentrantGuard(bSelectionChangedGuard, true);
-	
-	SubjectsDetailsView->SetSubjectKey(FLiveLinkSubjectKey());
-
-	int32 FoundSubjectEntryIndex = INDEX_NONE;
-	if (Entry.IsValid())
-	{
-		SourcesDetailsView->SetObject(Entry->GetSourceSettings());
-
-		// Find the corresponding subject
-		FoundSubjectEntryIndex = SubjectsView->SubjectData.IndexOfByPredicate([Entry](const FLiveLinkSubjectUIEntryPtr& SubjectEntry) { return SubjectEntry->SubjectKey.Source == Entry->GetGuid() && SubjectEntry->IsSource(); });
-	}
-	else
-	{
-		SourcesDetailsView->SetObject(nullptr);
-	}
-
-	// Set the corresponding subject
-	if (FoundSubjectEntryIndex != INDEX_NONE)
-	{
-		SubjectsView->SubjectsTreeView->SetSelection(SubjectsView->SubjectData[FoundSubjectEntryIndex]);
-	}
-	else
-	{
-		SubjectsView->SubjectsTreeView->ClearSelection();
-	}
-}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FLiveLinkPanelController::OnSubjectSelectionChangedHandler(FLiveLinkSubjectUIEntryPtr SubjectEntry, ESelectInfo::Type SelectInfo)
 {
@@ -93,59 +99,103 @@ void FLiveLinkPanelController::OnSubjectSelectionChangedHandler(FLiveLinkSubject
 	}
 	TGuardValue<bool> ReentrantGuard(bSelectionChangedGuard, true);
 
-	int32 FoundSourceIndex = INDEX_NONE;
-	bool bDetailViewSet = false;
+	SourcesDetailsView->SetObject(nullptr);
+	DevicesDetailsView->SetObject(nullptr);
+	SubjectsDetailsView->SetSubjectKey(FLiveLinkSubjectKey());
+
 	if (SubjectEntry.IsValid())
 	{
 		// Find the corresponding Source entry
 		FGuid SourceGuid = SubjectEntry->SubjectKey.Source;
-		FoundSourceIndex = SourcesView->SourceData.IndexOfByPredicate([SourceGuid](FLiveLinkSourceUIEntryPtr SourceEntry) { return SourceEntry->GetGuid() == SourceGuid; });
 
 		if (SubjectEntry->IsSource())
 		{
 			SourcesDetailsView->SetObject(SubjectEntry->GetSettings());
-			if (!bSeparateSourcesSubjects)
-			{
-				SubjectsDetailsView->SetSubjectKey(FLiveLinkSubjectKey());
-			}
 		}
-		else
+		else if (SubjectEntry->IsSubject())
 		{
-			if (!bSeparateSourcesSubjects)
-			{
-				SourcesDetailsView->SetObject(nullptr);
-			}
 			SubjectsDetailsView->SetSubjectKey(SubjectEntry->SubjectKey);
 		}
-		bDetailViewSet = true;
+		else if (SubjectEntry->IsDevice())
+		{
+			if (TStrongObjectPtr<ULiveLinkDevice> Device = SubjectEntry->WeakDevice.Pin())
+			{
+				DevicesDetailsView->SetObject(Device->GetDeviceSettings());
+			}
+		}
 
 		SubjectSelectionChangedDelegate.Broadcast(SubjectEntry->SubjectKey);
 	}
+}
 
-	if (!bDetailViewSet)
+void FLiveLinkPanelController::OnFinishedChangingDeviceProperties(const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	if (DevicesDetailsView)
 	{
-		if (!bSeparateSourcesSubjects)
+		ULiveLinkDevice* Device = nullptr;
+
+		const TArray<TWeakObjectPtr<UObject>>& SelectedObjects = DevicesDetailsView->GetSelectedObjects();
+		if (ensure(SelectedObjects.Num() > 0))
 		{
-			SourcesDetailsView->SetObject(nullptr);
+			if (UObject* SelectedObject = SelectedObjects[0].Get(); ensure(SelectedObject))
+			{
+				Device = SelectedObject->GetTypedOuter<ULiveLinkDevice>();
+			}
 		}
-		SubjectsDetailsView->SetSubjectKey(FLiveLinkSubjectKey());
-	}
 
-	// Select the corresponding Source entry
-	if (FoundSourceIndex != INDEX_NONE)
-	{
-		SourcesView->SourcesListView->SetSelection(SourcesView->SourceData[FoundSourceIndex]);
-
-		if (bSeparateSourcesSubjects)
+		if (ensure(Device))
 		{
-			// Update source details to the selected subject's source.
-			SourcesDetailsView->SetObject(SourcesView->SourceData[FoundSourceIndex]->GetSourceSettings());
+			Device->OnSettingChanged(InPropertyChangedEvent);
 		}
 	}
-	else
+}
+
+void FLiveLinkPanelController::OnFinishedChangingSourceProperties(const FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	TArray<FLiveLinkSubjectUIEntryPtr> SelectedItems = SubjectsView->SubjectsTreeView->GetSelectedItems();
+	for (const FLiveLinkSubjectUIEntryPtr& Item : SelectedItems)
 	{
-		SourcesView->SourcesListView->ClearSelection();
+		if (Item->IsSource())
+		{
+			Client->OnPropertyChanged(Item->SubjectKey.Source, InPropertyChangedEvent);
+		}
 	}
+}
+
+int32 FLiveLinkPanelController::GetCombinedDetailWidgetIndex() const
+{
+	if (SourcesDetailsView->GetSelectedObjects().Num() > 0)
+	{
+		return 0;
+	}
+	
+	if (!SubjectsDetailsView->GetSubjectKey().SubjectName.IsNone())
+	{
+		return 1;
+	}
+
+	return 2;
+}
+
+TSharedRef<SWidget> FLiveLinkPanelController::GetCombinedDetailsWidget()
+{
+	return SNew(SWidgetSwitcher)
+		.WidgetIndex(this, &FLiveLinkPanelController::GetCombinedDetailWidgetIndex)
+		+ SWidgetSwitcher::Slot()
+		[
+			//[0] Detail view for Source
+			SourcesDetailsView.ToSharedRef()
+		]
+		+ SWidgetSwitcher::Slot()
+		[
+			// [1] Detail view for Subject, Frame data & Static data
+			SubjectsDetailsView.ToSharedRef()
+		]
+		+ SWidgetSwitcher::Slot()
+		[
+			// [2] Detail view for Devices
+			DevicesDetailsView.ToSharedRef()
+		];
 }
 
 void FLiveLinkPanelController::BindCommands()
@@ -165,6 +215,11 @@ void FLiveLinkPanelController::BindCommands()
 		FCanExecuteAction::CreateRaw(this, &FLiveLinkPanelController::CanRemoveSubject)
 	);
 
+	CommandList->MapAction(FLiveLinkClientCommands::Get().RemoveDevice,
+		FExecuteAction::CreateRaw(this, &FLiveLinkPanelController::HandleRemoveDevice),
+		FCanExecuteAction::CreateRaw(this, &FLiveLinkPanelController::CanRemoveDevice)
+	);
+
 	CommandList->MapAction(FLiveLinkClientCommands::Get().PauseSubject,
 		FExecuteAction::CreateRaw(this, &FLiveLinkPanelController::HandlePauseSubject),
 		FCanExecuteAction::CreateRaw(this, &FLiveLinkPanelController::CanPauseSubject)
@@ -176,7 +231,6 @@ void FLiveLinkPanelController::OnSourcesChangedHandler()
 	// Since this can be called from any thread, make sure we only update slate on the game thread.
 	FFunctionGraphTask::CreateAndDispatchWhenReady([this]()
 	{
-		SourcesView->RefreshSourceData(true);
 		RebuildSubjectList();
 	}, TStatId(), nullptr, ENamedThreads::GameThread);
 }
@@ -187,13 +241,7 @@ void FLiveLinkPanelController::OnSubjectsChangedHandler()
 	FFunctionGraphTask::CreateAndDispatchWhenReady([this]()
 	{
 		RebuildSubjectList();
-		SourcesDetailsView->ForceRefresh();
 	}, TStatId(), nullptr, ENamedThreads::GameThread);
-}
-
-void FLiveLinkPanelController::RebuildSourceList()
-{
-	SourcesView->RefreshSourceData(true);
 }
 
 void FLiveLinkPanelController::RebuildSubjectList()
@@ -212,16 +260,19 @@ bool FLiveLinkPanelController::HasSource() const
 
 bool FLiveLinkPanelController::CanRemoveSource() const
 {
-	return SourcesView->SourcesListView->GetNumItemsSelected() > 0;
+	return true;
 }
 
 void FLiveLinkPanelController::HandleRemoveSource()
 {
-	TArray<FLiveLinkSourceUIEntryPtr> Selected;
-	SourcesView->SourcesListView->GetSelectedItems(Selected);
-	if (Selected.Num() > 0)
+	TArray<FLiveLinkSubjectUIEntryPtr> Selected;
+	SubjectsView->SubjectsTreeView->GetSelectedItems(Selected);
+	for (const FLiveLinkSubjectUIEntryPtr& Entry : Selected)
 	{
-		Selected[0]->RemoveFromClient();
+		if (Entry->IsSource())
+		{
+			Entry->RemoveFromClient();
+		}
 	}
 }
 
@@ -235,6 +286,11 @@ bool FLiveLinkPanelController::CanRemoveSubject() const
 	return SubjectsView->CanRemoveSubject();
 }
 
+bool FLiveLinkPanelController::CanRemoveDevice() const
+{
+	return true;
+}
+
 void FLiveLinkPanelController::HandleRemoveSubject()
 {
 	TArray<FLiveLinkSubjectUIEntryPtr> Selected;
@@ -242,6 +298,20 @@ void FLiveLinkPanelController::HandleRemoveSubject()
 	if (Selected.Num() > 0 && Selected[0])
 	{
 		Selected[0]->RemoveFromClient();
+	}
+}
+
+void FLiveLinkPanelController::HandleRemoveDevice()
+{
+	TArray<FLiveLinkSubjectUIEntryPtr> Selected;
+	SubjectsView->SubjectsTreeView->GetSelectedItems(Selected);
+	
+	for (const FLiveLinkSubjectUIEntryPtr& Entry : Selected)
+	{
+		if (Entry)
+		{
+			Entry->RemoveFromClient();
+		}
 	}
 }
 

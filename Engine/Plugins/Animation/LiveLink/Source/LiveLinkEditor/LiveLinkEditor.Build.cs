@@ -33,6 +33,7 @@ namespace UnrealBuildTool.Rules
 					"KismetCompiler",
 					"GraphEditor",
 					"LiveLinkComponents",
+					"LiveLinkDevice",
 					"LiveLinkGraphNode",
 					"LiveLinkMessageBusFramework",
 					"LiveLinkMovieScene",
