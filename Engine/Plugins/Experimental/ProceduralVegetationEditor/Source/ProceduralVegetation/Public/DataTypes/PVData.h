@@ -58,6 +58,9 @@ struct FPVVisualizationSettings
 	EPVDebugType DebugType = EPVDebugType::Point;
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
+	bool bShow = true;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	bool bShowAnchorPoints = true;
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "VisualizationMode==EPVDebugValueVisualizationMode::Point || bShowAnchorPoints"))
@@ -89,6 +92,9 @@ struct FPVVisualizationSettings
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "VisualizationMode==EPVDebugValueVisualizationMode::Text"))
 	float TextScale = 2.5f;
+
+	UPROPERTY(EditAnywhere, Category = DebugSettings, meta = (EditCondition = "VisualizationMode==EPVDebugValueVisualizationMode::Text"))
+	FVector3f TextOffset = FVector3f::Zero();
 
 	UPROPERTY(EditAnywhere, Category = DebugSettings)
 	float GizmoScale = 1.f;

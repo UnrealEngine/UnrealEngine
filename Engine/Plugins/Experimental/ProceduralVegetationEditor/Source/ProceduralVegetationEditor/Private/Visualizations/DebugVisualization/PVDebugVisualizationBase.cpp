@@ -455,6 +455,11 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 	const FName AttributeName = VisualizationSettings.AttributeToFilter;
 	const FName GroupName = VisualizationSettings.GetGroupToFilter();
 
+	if (!VisualizationSettings.bShow)
+	{
+		return;
+	}
+	
 	if (GroupName.IsNone() || AttributeName.IsNone() || !Collection.HasAttribute(AttributeName, GroupName) || !Collection.HasGroup(GroupName))
 	{
 		return;
@@ -481,7 +486,7 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 				GetPivot(Collection, i, OutPos, OutScale);
 
 				const FColor DrawColor = VisualizationSettings.bRandomizeColors ? FColor::MakeRandomColor() : VisualizationSettings.Color;
-				DrawAsText(InContext.SceneSetupParams, FText::FromString(AttributeAsString[i]), OutPos, OutScale, VisualizationSettings.TextScale, DrawColor);
+				DrawAsText(InContext.SceneSetupParams, FText::FromString(AttributeAsString[i]), OutPos, OutScale, VisualizationSettings.TextScale, DrawColor, VisualizationSettings.TextOffset);
 			}
 			break;
 		}
@@ -518,7 +523,7 @@ void FPVDebugVisualizationBase::DrawAttributes(FVisualizerDrawContext& InContext
 
 					if (AttributeAsVector[i].Num() > 1)
 					{
-						DrawAsText(InContext.SceneSetupParams, FText::FromString(FString::Printf(TEXT("%d"), j)), FVector3f(EndPos), 0.f, VisualizationSettings.TextScale, DrawColor);
+						DrawAsText(InContext.SceneSetupParams, FText::FromString(FString::Printf(TEXT("%d"), j)), FVector3f(EndPos), 0.f, VisualizationSettings.TextScale, DrawColor, VisualizationSettings.TextOffset);
 					}
 				}
 			}
@@ -617,7 +622,7 @@ void FPVDebugVisualizationBase::AddDrawAsPoint(const FVector& InPos, float Point
 	PointsToDraw.Add({ InPos, PointScale });
 }
 
-void FPVDebugVisualizationBase::DrawAsText(FPCGSceneSetupParams& InOutParams, const FText& InTextToDraw, const FVector3f& InPos, float InScale, float TextSize, const FLinearColor& InColor)
+void FPVDebugVisualizationBase::DrawAsText(FPCGSceneSetupParams& InOutParams, const FText& InTextToDraw, const FVector3f& InPos, float InScale, float TextSize, const FLinearColor& InColor, const FVector3f TextOffset)
 {
 	const FVector3f& Pos = InPos + (FVector3f::RightVector * -1 * InScale);
 
@@ -629,7 +634,7 @@ void FPVDebugVisualizationBase::DrawAsText(FPCGSceneSetupParams& InOutParams, co
 	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	
 	InOutParams.ManagedResources.Add(Component);
-	InOutParams.Scene->AddComponent(Component, FTransform(FVector(Pos.X, Pos.Y, Pos.Z)));
+	InOutParams.Scene->AddComponent(Component, FTransform(FVector(Pos.X + TextOffset.X, Pos.Y + TextOffset.Y, Pos.Z + TextOffset.Z)));
 }
 
 void FPVDebugVisualizationBase::DrawAsLine(UPVLineBatchComponent* LineBatchComponent, const FVector& InStartPos, const FVector& InEndPos,
