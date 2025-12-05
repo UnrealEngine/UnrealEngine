@@ -5,6 +5,7 @@ using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Auditing;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -327,6 +328,54 @@ namespace HordeServer.Jobs.TestData
 		public async Task<IReadOnlyList<ITestAudit>> FindTestAuditsV2Async(TestId[] testIds, DateTime? minCreateTime = null, CancellationToken cancellationToken = default)
 		{
 			return await _testDataV2.FindTestAuditsAsync(testIds, minCreateTime, cancellationToken);
+		}
+
+		/// <summary>
+		/// Add or update test health report
+		/// </summary>
+		/// <param name="testId"></param>
+		/// <param name="streamId"></param>
+		/// <param name="testName"></param>
+		/// <param name="testHealth"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task<ITestHealthReport> AddOrUpdateTestHealthReportV2Async(TestId testId, StreamId streamId, string testName, ComputedTestHealth testHealth, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.AddOrUpdateTestHealthReportAsync(testId, streamId, testName, testHealth, cancellationToken);
+		}
+
+		/// <summary>
+		/// Get the logger for the specified test id
+		/// </summary>
+		/// <param name="testId"></param>
+		/// <returns></returns>
+		public IAuditLogChannel<TestId> GetTestAuditLogger(TestId testId)
+		{
+			return _testDataV2.GetTestAuditLogger(testId);
+		}
+
+		/// <summary>
+		/// Find Test health report associated with stream and test ids
+		/// </summary>
+		/// <param name="streamIds"></param>
+		/// <param name="testIds"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task<IReadOnlyList<ITestHealthReport>> FindTestHealthReportsV2Async(StreamId[] streamIds, TestId[]? testIds, CancellationToken cancellationToken = default)
+		{
+			return await _testDataV2.FindTestHealthReportsAsync(streamIds, testIds, cancellationToken);
+		}
+
+		/// <summary>
+		/// Update test health report notification information
+		/// </summary>
+		/// <param name="reportId"></param>
+		/// <param name="resetDate"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		public async Task UpdateTestHealthReportNotificationDateAsync(ObjectId reportId, bool resetDate, CancellationToken cancellationToken = default)
+		{
+			await _testDataV2.UpdateTestHealthReportNotificationDateAsync(reportId, resetDate, cancellationToken);
 		}
 	}
 }

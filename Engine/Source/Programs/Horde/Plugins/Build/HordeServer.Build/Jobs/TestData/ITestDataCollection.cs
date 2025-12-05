@@ -5,6 +5,7 @@ using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Auditing;
 using MongoDB.Bson;
 
 namespace HordeServer.Jobs.TestData
@@ -271,6 +272,49 @@ namespace HordeServer.Jobs.TestData
 		Task<IReadOnlyList<ITestAudit>> FindTestAuditsAsync(TestId[] testIds, DateTime? minCreateTime = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Find audits related to tests with notification workflow
+		/// </summary>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task<IReadOnlyList<ITestAudit>> FindTestWithAuditNotificationWorkflowAsync(CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Get the logger for the specified test id
+		/// </summary>
+		/// <param name="testId"></param>
+		/// <returns></returns>
+		IAuditLogChannel<TestId> GetTestAuditLogger(TestId testId);
+
+		/// <summary>
+		/// Add or update test health report
+		/// </summary>
+		/// <param name="testId"></param>
+		/// <param name="streamId"></param>
+		/// <param name="testName"></param>
+		/// <param name="testHealth"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task<ITestHealthReport> AddOrUpdateTestHealthReportAsync(TestId testId, StreamId streamId, string testName, ComputedTestHealth testHealth, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Find Test health reports associated with test ids and stream ids
+		/// </summary>
+		/// <param name="streamIds"></param>
+		/// <param name="testIds"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task<IReadOnlyList<ITestHealthReport>> FindTestHealthReportsAsync(StreamId[] streamIds, TestId[]? testIds, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Update test health report notification date
+		/// </summary>
+		/// <param name="reportId"></param>
+		/// <param name="resetDate"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task UpdateTestHealthReportNotificationDateAsync(ObjectId reportId, bool resetDate, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Prune test data from collection
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
@@ -361,5 +405,41 @@ namespace HordeServer.Jobs.TestData
 		/// The notes associated with the test audit
 		/// </summary>
 		public string? Notes { get; set; }
+	}
+
+	/// <summary>
+	/// The computed health for a report
+	/// </summary>
+	public class ComputedTestHealth
+	{
+		/// <summary>
+		/// Whether the rates distribution is deemed healthy
+		/// </summary>
+		public bool IsHealthy { get; set; }
+
+		/// <summary>
+		/// A label that describes the health state
+		/// </summary>
+		public string State { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The rate of success
+		/// </summary>
+		public int SuccessRate { get; set; }
+
+		/// <summary>
+		/// The rate of failure
+		/// </summary>
+		public int FailureRate { get; set; }
+
+		/// <summary>
+		/// The rate of catastrophic failure
+		/// </summary>
+		public int CatastrophicFailureRate { get; set; }
+
+		/// <summary>
+		/// The rate of redundant error
+		/// </summary>
+		public int RedundantErrorRate { get; set; }
 	}
 }

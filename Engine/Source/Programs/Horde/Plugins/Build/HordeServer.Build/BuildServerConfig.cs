@@ -141,6 +141,16 @@ namespace HordeServer
 		public int TestDataRetainMonths { get; set; } = 6;
 
 		/// <summary>
+		/// The number of days to go back in historical data to evaluate test health
+		/// </summary>
+		public int TestHealthHistoryEvaluationDays { get; set; } = 14;
+
+		/// <summary>
+		/// The number of days after which a test health report remind for improvement
+		/// </summary>
+		public int TestHealthReportRemindDays { get; set; } = 14;
+
+		/// <summary>
 		/// Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.
 		/// </summary>
 		public string? BlockCacheDir { get; set; }

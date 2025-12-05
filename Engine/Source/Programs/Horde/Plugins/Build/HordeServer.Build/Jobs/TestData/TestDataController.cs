@@ -8,6 +8,7 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Auditing;
 using HordeServer.Streams;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
@@ -923,6 +924,11 @@ namespace HordeServer.Jobs.TestData
 		[ProducesResponseType(typeof(GetTestAuditResponse), 200)]
 		public async Task<ActionResult<GetTestAuditResponse>> AddTestAuditV2Async([FromBody] AddTestAuditRequest request)
 		{
+			if (!_buildConfig.Value.Authorize(TestDataAclAction.TestHealthWrite, User))
+			{
+				return Forbid();
+			}
+
 			GetTestAuditResponse responses = new GetTestAuditResponse();
 
 			UserId? userId = User.GetUserId();
@@ -974,6 +980,11 @@ namespace HordeServer.Jobs.TestData
 			[FromBody] GetTestAuditRequest request,
 			[FromQuery] DateTimeOffset? minCreateTime = null)
 		{
+			if (!_buildConfig.Value.Authorize(TestDataAclAction.TestHealthRead, User))
+			{
+				return Forbid();
+			}
+
 			TestId[] testIds = request.TestIds.Select(x => TestId.Parse(x)).ToHashSet().ToArray();
 
 			IReadOnlyList<ITestAudit> audits = await _testDataService.FindTestAuditsV2Async(testIds, minCreateTime?.UtcDateTime);
@@ -1002,6 +1013,93 @@ namespace HordeServer.Jobs.TestData
 				Profile = audit.Profile?.ToString(),
 				Notes = audit.Notes?.ToString()
 			};
+		}
+
+		/// <summary>
+		/// Retrieve historical information about a specific test audit
+		/// </summary>
+		/// <param name="testId"></param>
+		/// <param name="minTime">Minimum time for records to return</param>
+		/// <param name="maxTime">Maximum time for records to return</param>
+		/// <param name="index">Offset of the first result</param>
+		/// <param name="count">Number of records to return</param>
+		/// <returns>Information about the requested test audit</returns>
+		[HttpGet]
+		[Route("/api/v3/testdata/audit/log/{testId}")]
+		public async Task<ActionResult> GetAuditLogHistoryAsync(string testId, [FromQuery] DateTime? minTime = null, [FromQuery] DateTime? maxTime = null, [FromQuery] int index = 0, [FromQuery] int count = 50)
+		{
+			if (!_buildConfig.Value.Authorize(TestDataAclAction.TestHealthRead, User))
+			{
+				return Forbid();
+			}
+
+			TestId test;
+			if (String.IsNullOrEmpty(testId) || !TestId.TryParse(testId, out test))
+			{
+				return BadRequest("Invalid test id");
+			}
+
+			Response.ContentType = "application/json";
+			Response.StatusCode = 200;
+			await Response.StartAsync();
+			await _testDataService.GetTestAuditLogger(test).FindAsync(Response.BodyWriter, minTime, maxTime, index, count);
+			await Response.CompleteAsync();
+
+			return Empty;
+		}
+
+		/// <summary>
+		/// Get test health reports
+		/// </summary>
+		/// <param name="request"></param>
+		/// <returns></returns>
+		[HttpPost]
+		[Route("/api/v3/testdata/health/reports")]
+		[ProducesResponseType(typeof(List<GetTestHealthReportResponse>), 200)]
+		public async Task<ActionResult<List<GetTestHealthReportResponse>>> GetTestHealthReportsV2Async([FromBody] GetTestHealthReportRequest request)
+		{
+			if (!_buildConfig.Value.Authorize(TestDataAclAction.TestHealthRead, User))
+			{
+				return Forbid();
+			}
+
+			StreamId[] streamIdValues = request.StreamIds.Select(x => new StreamId(x)).ToArray();
+
+			List<StreamId> queryStreams = new List<StreamId>();
+			List<GetTestHealthReportResponse> responses = new List<GetTestHealthReportResponse>();
+
+			// authorize streams
+			foreach (StreamId streamId in streamIdValues)
+			{
+				if (_buildConfig.Value.TryGetStream(streamId, out StreamConfig? streamConfig) && streamConfig.Authorize(JobAclAction.ViewJob, User))
+				{
+					queryStreams.Add(streamId);
+				}
+			}
+
+			if (queryStreams.Count == 0)
+			{
+				return responses;
+			}
+
+			TestId[]? queryTestIds = request.TestIds?.Select(x => TestId.Parse(x)).ToArray();
+
+			IReadOnlyList<ITestHealthReport> reports = await _testDataService.FindTestHealthReportsV2Async(queryStreams.ToArray(), queryTestIds);
+
+			return reports.Select(report => new GetTestHealthReportResponse()
+			{
+				Id = report.Id.ToString(),
+				TestId = report.TestId.ToString(),
+				StreamId = report.StreamId.ToString(),
+				LastUpdateDate = report.LastUpdateDateUtc,
+				IsHealthy = report.IsHealthy,
+				State = report.State,
+				SuccessRate = report.SuccessRate,
+				FailureRate	= report.FailureRate,
+				CatastrophicFailureRate = report.CatastrophicFailureRate,
+				RedundantErrorRate = report.RedundantErrorRate,
+				NotificationLastDate = report.NotificationLastDateUtc
+			}).ToList();
 		}
 	}
 }

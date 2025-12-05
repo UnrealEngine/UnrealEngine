@@ -30,12 +30,13 @@ using HordeServer.Configuration;
 using HordeServer.Devices;
 using HordeServer.Issues;
 using HordeServer.Issues.External;
+using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
-using HordeServer.VersionControl.Perforce;
 using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Users;
 using HordeServer.Utilities;
+using HordeServer.VersionControl.Perforce;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Hosting;
@@ -2695,6 +2696,94 @@ namespace HordeServer.Notifications.Sinks
 
 			return SendMessageAsync(recipient, attachment, cancellationToken);
 		}
+
+		#endregion
+
+		#region test health notification
+
+		/// <inheritdoc/>
+		public async Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken)
+		{
+			string eventId = GetTestHealthEventId(report);
+			if (report.IsHealthy)
+			{
+				// make sure there is a thread to update if test is now healthy
+				MessageStateDocument? prevState = await GetMessageStateAsync(recipient, eventId, cancellationToken);
+				if (prevState is null)
+				{
+					return;
+				}
+			}
+
+			BuildConfig buildConfig = _buildConfig.CurrentValue;
+			StreamConfig? streamConfig;
+			if (!buildConfig.TryGetStream(report.StreamId, out streamConfig))
+			{
+				return;
+			}
+
+			List<string> ccUsers = new List<string>();
+			if (carbonCopies?.Any() ?? false)
+			{
+				foreach (string user in carbonCopies)
+				{
+					UserId userId;
+					if (UserId.TryParse(user, out userId))
+					{
+						ccUsers.Add(await FormatMentionAsync(userId, true, cancellationToken));
+					}
+				}
+			}
+
+			SlackMessage message = new SlackMessage();
+			string testHealthDetailsUrlLink = new Uri($"{_serverInfo.DashboardUrl}/test-automation?stream={report.StreamId}&view=1&health={report.TestId}").ToString();
+
+			string title = GenerateTestHealthSlackMessageTitle(report, streamConfig, testHealthDetailsUrlLink);
+			message.Blocks.Add(new SectionBlock(title));
+			if (ccUsers.Any())
+			{
+				message.Blocks.Add(new SectionBlock(String.Join(" ", ccUsers)));
+			}
+
+			(MessageStateDocument state, bool isNew) = await SendOrUpdateMessageAsync(recipient, eventId, null, message, cancellationToken);
+			SlackMessageId threadId = state.MessageId;
+			if (!isNew)
+			{
+				if (report.IsHealthy)
+				{
+					// mark fixed
+					SlackMessage fixedMessage = new SlackMessage();
+					fixedMessage.Text = $"Test Health was restored to {report.State}.";
+					await SendOrUpdateMessageToThreadAsync(recipient, eventId, null, threadId, fixedMessage, cancellationToken);
+
+					// delete message state
+					await DeleteMessageStateAsync(recipient, eventId, cancellationToken);
+				}
+				else
+				{
+					// ping
+					int daysSinceLastUpdate = (int)(DateTime.UtcNow - report.LastUpdateDateUtc).TotalDays;
+					SlackMessage pingMessage = new SlackMessage();
+					pingMessage.Text = report.State == report.PreviousState ?
+							$"No health improvement has been recorded for {daysSinceLastUpdate} days. Consider disabling the Test or set it under Audit." : $"Test health has changed from {report.PreviousState} to {report.State}.";
+					await SendOrUpdateMessageToThreadAsync(recipient, eventId, null, threadId, pingMessage, cancellationToken);
+				}
+			}
+		}
+
+		static string GenerateTestHealthSlackMessageTitle(ITestHealthReport report, StreamConfig streamConfig, string testHealthDetailsUrlLink)
+		{
+			string state = report.PreviousState is not null && report.IsHealthy ? report.PreviousState : report.State;
+			string title = $"*[{streamConfig.Name}]* {RedBadge} <{testHealthDetailsUrlLink}|test *{report.TestName}* health> has degraded to *{state}*";
+			if (report.IsHealthy)
+			{
+				// strike title
+				title = $"~{title}~";
+			}
+			return title;
+		}
+
+		static string GetTestHealthEventId(ITestHealthReport report) => $"test-health-{report.Id}";
 
 		#endregion
 

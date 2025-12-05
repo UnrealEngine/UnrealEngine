@@ -116,6 +116,7 @@ namespace HordeServer
 			services.AddSingleton<IAuditLog<DeviceId>>(sp => sp.GetRequiredService<IAuditLogFactory<DeviceId>>().Create("Devices.Log", "DeviceId"));
 			services.AddSingleton<IBlockCache>(sp => CreateBlockCache());
 			services.AddSingleton<TestDataService>();
+			services.AddSingleton<IAuditLog<TestId>>(sp => sp.GetRequiredService<IAuditLogFactory<TestId>>().Create("TestHealthAudits.Log", "TestId"));
 
 			services.AddSingleton<IssueService>();
 			services.AddSingleton<JobService>();
@@ -149,6 +150,7 @@ namespace HordeServer
 				services.AddHostedService(provider => provider.GetRequiredService<DeviceService>());
 				services.AddHostedService<DeviceReportService>();
 				services.AddHostedService(provider => provider.GetRequiredService<TestDataService>());
+				services.AddHostedService<TestHealthService>();
 			}
 
 			services.AddHostedService(provider => provider.GetRequiredService<IExternalIssueService>());

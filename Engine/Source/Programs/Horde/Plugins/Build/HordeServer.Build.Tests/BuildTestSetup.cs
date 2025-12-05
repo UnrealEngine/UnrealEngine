@@ -100,6 +100,7 @@ namespace HordeServer.Tests
 		public DeviceService DeviceService => ServiceProvider.GetRequiredService<DeviceService>();
 		public StorageService StorageService => ServiceProvider.GetRequiredService<StorageService>();
 		public TestDataService TestDataService => ServiceProvider.GetRequiredService<TestDataService>();
+		public TestHealthService TestHealthService => ServiceProvider.GetRequiredService<TestHealthService>();
 		public ComputeService ComputeService => ServiceProvider.GetRequiredService<ComputeService>();
 
 		public StreamsController StreamsController => GetStreamsController();
@@ -189,6 +190,7 @@ namespace HordeServer.Tests
 			services.AddSingleton<ScheduleService>();
 			services.AddSingleton<DeviceService>();
 			services.AddSingleton<TestDataService>();
+			services.AddSingleton<TestHealthService>();
 			services.AddSingleton<ComputeService>();
 			services.AddSingleton<EnrollmentService>();
 

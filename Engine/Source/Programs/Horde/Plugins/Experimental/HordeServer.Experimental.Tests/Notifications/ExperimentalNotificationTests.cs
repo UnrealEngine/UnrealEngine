@@ -20,11 +20,12 @@ using HordeServer.Devices;
 using HordeServer.Experimental.Notifications;
 using HordeServer.Issues;
 using HordeServer.Jobs;
+using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
 using HordeServer.Notifications;
+using HordeServer.Notifications.Sinks;
 using HordeServer.Projects;
 using HordeServer.Server;
-using HordeServer.Notifications.Sinks;
 using HordeServer.Streams;
 using HordeServer.Tests;
 using HordeServer.Users;
@@ -127,6 +128,7 @@ namespace HordeServer.Experimental.Tests.Notifications
 		public Task SendAgentReportAsync(AgentReport report, CancellationToken cancellationToken) => throw new NotImplementedException();
 		public Task SendIssueReportAsync(IssueReportGroup report, CancellationToken cancellationToken) => throw new NotImplementedException();
 		public Task SendDeviceIssueReportAsync(DeviceIssueReport report, CancellationToken cancellationToken) => throw new NotImplementedException();
+		public Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken) => throw new NotImplementedException();
 		public void Dispose()
 		{
 			Dispose(true);

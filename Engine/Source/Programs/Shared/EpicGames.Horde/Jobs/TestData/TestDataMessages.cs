@@ -390,6 +390,22 @@ namespace EpicGames.Horde.Jobs.TestData
 	}
 
 	/// <summary>
+	/// Get test health report from streams and tests
+	/// </summary>
+	public class GetTestHealthReportRequest
+	{
+		/// <summary>
+		/// Stream ids to get
+		/// </summary>
+		public List<string> StreamIds { get; set; } = new List<string>();
+
+		/// <summary>
+		/// Test ids to get
+		/// </summary>
+		public List<string>? TestIds { get; set; }
+	}
+
+	/// <summary>
 	/// Get phase sessions from stream and phase ids
 	/// </summary>
 	public class GetPhaseSessionsRequest
@@ -556,6 +572,67 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// Additional notes attached to the test audit
 		/// </summary>
 		public string? Notes { get; set; }
+	}
+
+	/// <summary>
+	/// A test health report
+	/// </summary>
+	public class GetTestHealthReportResponse
+	{
+		/// <summary>
+		/// The report id
+		/// </summary>
+		public string Id { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The test id associated to the report
+		/// </summary>
+		public string TestId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The stream id associated to the report
+		/// </summary>
+		public string StreamId { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The date of the last update
+		/// </summary>
+		public DateTime LastUpdateDate { get; set; }
+
+		/// <summary>
+		/// Whether or not the test healthy
+		/// </summary>
+		public bool IsHealthy {  get; set; }
+
+		/// <summary>
+		/// The state associated with the test health
+		/// </summary>
+		public string State { get; set; } = String.Empty;
+
+		/// <summary>
+		/// The success rate of the test health
+		/// </summary>
+		public int SuccessRate { get; set; }
+
+		/// <summary>
+		/// The failure rate of the test health
+		/// </summary>
+		public int FailureRate { get; set; }
+
+		/// <summary>
+		/// The catastrophic rate of the test failure
+		/// </summary>
+		public int CatastrophicFailureRate { get; set; }
+
+		/// <summary>
+		/// The redundant error rate of the test failure
+		/// </summary>
+		public int RedundantErrorRate { get; set; }
+
+		/// <summary>
+		/// The last date of the notification sent
+		/// </summary>
+		public DateTime? NotificationLastDate { get; set; }
 	}
 
 	/// <summary>

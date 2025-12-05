@@ -9,6 +9,7 @@ using HordeServer.Agents;
 using HordeServer.Configuration;
 using HordeServer.Devices;
 using HordeServer.Issues;
+using HordeServer.Jobs.TestData;
 using HordeServer.Streams;
 using HordeServer.Users;
 
@@ -193,5 +194,15 @@ namespace HordeServer.Notifications
 		/// <param name="report">The report data to send</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		Task SendIssueReportAsync(IssueReportGroup report, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Post a notification for test health report
+		/// </summary>
+		/// <param name="report"></param>
+		/// <param name="recipient"></param>
+		/// <param name="carbonCopies"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken);
 	}
 }

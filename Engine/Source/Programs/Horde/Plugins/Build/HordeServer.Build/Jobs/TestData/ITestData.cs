@@ -437,6 +437,77 @@ namespace HordeServer.Jobs.TestData
 	}
 
 	/// <summary>
+	/// A test health report
+	/// </summary>
+	public interface ITestHealthReport
+	{
+		/// <summary>
+		/// The report id
+		/// </summary>
+		ObjectId Id { get; }
+
+		/// <summary>
+		/// The test id associated with this report
+		/// </summary>
+		TestId TestId { get; }
+
+		/// <summary>
+		/// The test name associated with this report
+		/// </summary>
+		string TestName { get; }
+
+		/// <summary>
+		/// The stream id associated with this report
+		/// </summary>
+		StreamId StreamId { get; }
+
+		/// <summary>
+		/// The last update date associated with this report
+		/// </summary>
+		DateTime LastUpdateDateUtc { get; }
+
+		/// <summary>
+		/// Whether or not the test is healthy
+		/// </summary>
+		bool IsHealthy { get; }
+
+		/// <summary>
+		/// The state associated with this test health
+		/// </summary>
+		string State { get; }
+
+		/// <summary>
+		/// The previous state associated with this test health
+		/// </summary>
+		string? PreviousState { get; }
+
+		/// <summary>
+		/// The success rate of the test health
+		/// </summary>
+		int SuccessRate { get; }
+
+		/// <summary>
+		/// The failure rate of the test health
+		/// </summary>
+		int FailureRate { get; }
+
+		/// <summary>
+		/// The catastrophic rate of the failure
+		/// </summary>
+		int CatastrophicFailureRate { get; }
+
+		/// <summary>
+		/// The rate of the redundant errors
+		/// </summary>
+		int RedundantErrorRate { get; }
+
+		/// <summary>
+		/// The date of the last notification sent for this report
+		/// </summary>
+		DateTime? NotificationLastDateUtc { get; }
+	}
+
+	/// <summary>
 	/// A test notification settings
 	/// </summary>
 	public interface ITestNotificationSettings

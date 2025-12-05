@@ -7,6 +7,7 @@ using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Jobs.TestData;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Auditing;
 using HordeServer.Server;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Logging;
@@ -509,6 +510,62 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <summary>
+		/// Store test health report info
+		/// </summary>
+		class TestHealthReportDocument : ITestHealthReport
+		{
+			[BsonRequired, BsonId]
+			public ObjectId Id { get; set; }
+
+			[BsonRequired, BsonElement("tid")]
+			public TestId TestId { get; set; }
+
+			[BsonRequired, BsonElement("tn")]
+			public string TestName { get; set; } = String.Empty;
+
+			[BsonRequired, BsonElement("sid")]
+			public StreamId StreamId { get; set; }
+
+			[BsonRequired, BsonElement("lud")]
+			public DateTime LastUpdateDateUtc { get; set; }
+
+			[BsonRequired, BsonElement("h")]
+			public bool IsHealthy { get; set; }
+
+			[BsonRequired, BsonElement("s")]
+			public string State { get; set; } = String.Empty;
+
+			[BsonIgnoreIfNull, BsonElement("ps")]
+			public string? PreviousState { get; set; }
+
+			[BsonRequired, BsonElement("sr")]
+			public int SuccessRate { get; set; }
+
+			[BsonRequired, BsonElement("fr")]
+			public int FailureRate { get; set; }
+
+			[BsonRequired, BsonElement("cr")]
+			public int CatastrophicFailureRate { get; set; }
+
+			[BsonRequired, BsonElement("rer")]
+			public int RedundantErrorRate { get; set; }
+
+			[BsonIgnoreIfNull, BsonElement("nld")]
+			public DateTime? NotificationLastDateUtc { get; set; }
+
+			private TestHealthReportDocument() { }
+
+			public TestHealthReportDocument(TestId testId, string testName, StreamId streamId)
+			{
+				Id = ObjectId.GenerateNewId();
+				TestId = testId;
+				TestName = testName;
+				StreamId = streamId;
+				LastUpdateDateUtc = DateTime.UtcNow;
+			}
+		}
+
+		/// <summary>
 		/// Store test notification settings for a stream
 		/// </summary>
 		class TestNotificationSettingsEntry : ITestNotificationSettings
@@ -673,16 +730,19 @@ namespace HordeServer.Jobs.TestData
 		readonly IMongoCollection<TestPhaseSessionDocument> _testPhaseSessions;
 		readonly IMongoCollection<TestSessionStreamDocument> _testStreams;
 		readonly IMongoCollection<TestAuditDocument> _testAudits;
+		readonly IMongoCollection<TestHealthReportDocument> _testHealthReports;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
+		readonly IAuditLog<TestId> _auditLog;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public TestDataCollectionV2(IMongoService mongoService, Tracer tracer, ILogger<TestDataCollection> logger)
+		public TestDataCollectionV2(IMongoService mongoService, Tracer tracer, ILogger<TestDataCollection> logger, IAuditLog<TestId> auditLog)
 		{
 			_tracer = tracer;
 			_logger = logger;
+			_auditLog = auditLog;
 
 			List<MongoIndex<TestDataDocument>> indexes = new List<MongoIndex<TestDataDocument>>();
 			indexes.Add(keys => keys.Descending(x => x.JobId).Descending(x => x.StepId));
@@ -723,6 +783,10 @@ namespace HordeServer.Jobs.TestData
 			List<MongoIndex<TestAuditDocument>> auditIndexes = new List<MongoIndex<TestAuditDocument>>();
 			auditIndexes.Add(keys => keys.Ascending(x => x.TestId).Descending(x => x.Archived));
 			_testAudits = mongoService.GetCollection<TestAuditDocument>("TestDataV2.TestAudits", auditIndexes);
+
+			List<MongoIndex<TestHealthReportDocument>> healthReporIndexes = new List<MongoIndex<TestHealthReportDocument>>();
+			healthReporIndexes.Add(keys => keys.Ascending(x => x.StreamId).Ascending(x => x.TestId), unique: true);
+			_testHealthReports = mongoService.GetCollection<TestHealthReportDocument>("TestDataV2.TestHealthReports", healthReporIndexes);			
 		}
 
 		/// <inheritdoc/>
@@ -1504,6 +1568,95 @@ namespace HordeServer.Jobs.TestData
 		}
 
 		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ITestAudit>> FindTestWithAuditNotificationWorkflowAsync(CancellationToken cancellationToken = default)
+		{
+			FilterDefinition<TestAuditDocument> filter = FilterDefinition<TestAuditDocument>.Empty;
+			FilterDefinitionBuilder<TestAuditDocument> filterBuilder = Builders<TestAuditDocument>.Filter;
+			SortDefinition<TestAuditDocument> sortDefinition = Builders<TestAuditDocument>.Sort.Descending(x => x.Id);
+
+			filter &= filterBuilder.Eq(x => x.Archived, false);
+			filter &= filterBuilder.Ne(x => x.Notifications, null);
+
+			List<TestAuditDocument> results = await _testAudits.Find(filter).Sort(sortDefinition).ToListAsync(cancellationToken);
+
+			return results.ConvertAll<ITestAudit>(x => x);
+		}
+
+		/// <inheritdoc/>
+		public IAuditLogChannel<TestId> GetTestAuditLogger(TestId testId)
+		{
+			return _auditLog[testId];
+		}
+
+		/// <inheritdoc/>
+		public async Task<ITestHealthReport> AddOrUpdateTestHealthReportAsync(TestId testId, StreamId streamId, string testName, ComputedTestHealth testHealth, CancellationToken cancellationToken = default)
+		{
+			FilterDefinitionBuilder<TestHealthReportDocument> filterBuilder = Builders<TestHealthReportDocument>.Filter;
+			FilterDefinition<TestHealthReportDocument> filter = FilterDefinition<TestHealthReportDocument>.Empty;
+
+			filter &= filterBuilder.Eq(i => i.TestId, testId);
+			filter &= filterBuilder.Eq(i => i.StreamId, streamId);
+
+			TestHealthReportDocument? healthReport = await _testHealthReports.Find(filter).FirstOrDefaultAsync(cancellationToken);
+
+			if (healthReport == null)
+			{
+				healthReport = new TestHealthReportDocument(testId, testName, streamId);
+				healthReport.State = testHealth.State;
+				healthReport.IsHealthy = testHealth.IsHealthy;
+				healthReport.SuccessRate = testHealth.SuccessRate;
+				healthReport.FailureRate = testHealth.FailureRate;
+				healthReport.CatastrophicFailureRate = testHealth.CatastrophicFailureRate;
+				healthReport.RedundantErrorRate = testHealth.RedundantErrorRate;
+				await _testHealthReports.InsertOneAsync(healthReport, null, cancellationToken);
+			}
+			else
+			{
+				UpdateDefinitionBuilder<TestHealthReportDocument> updateBuilder = Builders<TestHealthReportDocument>.Update;
+				List<UpdateDefinition<TestHealthReportDocument>> updates = new List<UpdateDefinition<TestHealthReportDocument>>();
+				updates.Add(updateBuilder.Set(x => x.LastUpdateDateUtc, DateTime.UtcNow));
+				updates.Add(updateBuilder.Set(x => x.TestName, testName));
+				updates.Add(updateBuilder.Set(x => x.IsHealthy, testHealth.IsHealthy));
+				updates.Add(updateBuilder.Set(x => x.State, testHealth.State));
+				updates.Add(updateBuilder.Set(x => x.PreviousState, healthReport.State));
+				updates.Add(updateBuilder.Set(x => x.SuccessRate, testHealth.SuccessRate));
+				updates.Add(updateBuilder.Set(x => x.FailureRate, testHealth.FailureRate));
+				updates.Add(updateBuilder.Set(x => x.CatastrophicFailureRate, testHealth.CatastrophicFailureRate));
+				updates.Add(updateBuilder.Set(x => x.RedundantErrorRate, testHealth.RedundantErrorRate));
+				FindOneAndUpdateOptions<TestHealthReportDocument> options = new FindOneAndUpdateOptions<TestHealthReportDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.After };
+				healthReport = await _testHealthReports.FindOneAndUpdateAsync(filterBuilder.Eq(x => x.Id, healthReport.Id), updateBuilder.Combine(updates), options, cancellationToken);
+			}
+
+			return healthReport;
+		}
+
+		/// <inheritdoc/>
+		public async Task<IReadOnlyList<ITestHealthReport>> FindTestHealthReportsAsync(StreamId[] streamIds, TestId[]? testIds, CancellationToken cancellationToken = default)
+		{
+			FilterDefinition<TestHealthReportDocument> filter = FilterDefinition<TestHealthReportDocument>.Empty;
+			FilterDefinitionBuilder<TestHealthReportDocument> filterBuilder = Builders<TestHealthReportDocument>.Filter;
+
+			filter &= filterBuilder.In(i => i.StreamId, streamIds);
+			if (testIds is not null)
+			{
+				filter &= filterBuilder.In(i => i.TestId, testIds);
+			}
+			
+			List<TestHealthReportDocument> healthReports = await _testHealthReports.Find(filter).ToListAsync(cancellationToken);
+
+			return healthReports;
+		}
+
+		/// <inheritdoc/>
+		public async Task UpdateTestHealthReportNotificationDateAsync(ObjectId reportId, bool resetDate, CancellationToken cancellationToken = default)
+		{
+			UpdateDefinitionBuilder<TestHealthReportDocument> updateBuilder = Builders<TestHealthReportDocument>.Update;
+			List<UpdateDefinition<TestHealthReportDocument>> updates = new List<UpdateDefinition<TestHealthReportDocument>>();
+			updates.Add(updateBuilder.Set(x => x.NotificationLastDateUtc, resetDate ? DateTime.UtcNow : null));
+			await _testHealthReports.FindOneAndUpdateAsync(x => x.Id == reportId, updateBuilder.Combine(updates), null, cancellationToken);
+		}
+
+		/// <inheritdoc/>
 		public async Task<bool> UpdateAsync(int retainMonths, CancellationToken cancellationToken)
 		{
 			await ExpireTestDataAsync(retainMonths, cancellationToken);
@@ -1689,6 +1842,17 @@ namespace HordeServer.Jobs.TestData
 				if (result.DeletedCount > 0)
 				{
 					_logger.LogInformation("Pruned {NumDeleted} test audit documents", result.DeletedCount);
+				}
+			}
+			// pruned all test health reports related to tests that were NOT kept
+			{
+				FilterDefinition<TestHealthReportDocument> filter = FilterDefinition<TestHealthReportDocument>.Empty;
+				FilterDefinitionBuilder<TestHealthReportDocument> filterBuilder = Builders<TestHealthReportDocument>.Filter;
+				filter &= filterBuilder.Nin(x => x.TestId, testIds);
+				DeleteResult result = await _testHealthReports.DeleteManyAsync(filter, cancellationToken);
+				if (result.DeletedCount > 0)
+				{
+					_logger.LogInformation("Pruned {NumDeleted} test health report documents", result.DeletedCount);
 				}
 			}
 		}

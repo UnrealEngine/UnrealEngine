@@ -6,6 +6,7 @@ using HordeServer.Agents;
 using HordeServer.Configuration;
 using HordeServer.Devices;
 using HordeServer.Issues;
+using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
 using HordeServer.Streams;
 using HordeServer.Users;
@@ -153,6 +154,16 @@ namespace HordeServer.Notifications
 		/// Notify the status of agents in the farm
 		/// </summary>
 		Task SendAgentReportAsync(AgentReport report, CancellationToken cancellationToken);
+
+		/// <summary>
+		/// Post a notification for test health report
+		/// </summary>
+		/// <param name="report"></param>
+		/// <param name="recipient"></param>
+		/// <param name="carbonCopies"></param>
+		/// <param name="cancellationToken"></param>
+		/// <returns></returns>
+		Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken);
 	}
 }
 

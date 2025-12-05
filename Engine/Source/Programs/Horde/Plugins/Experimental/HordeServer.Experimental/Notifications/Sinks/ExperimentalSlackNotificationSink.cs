@@ -8,6 +8,7 @@ using HordeServer.Devices;
 using HordeServer.Experimental.Notifications;
 using HordeServer.Issues;
 using HordeServer.Jobs;
+using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
 using HordeServer.Streams;
 using HordeServer.Users;
@@ -114,6 +115,10 @@ namespace HordeServer.Notifications.Sinks
 
 		/// <inheritdoc/>
 		public Task SendIssueReportAsync(IssueReportGroup report, CancellationToken cancellationToken)
+			=> Task.CompletedTask;
+
+		/// <inheritdoc/>
+		public Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken)
 			=> Task.CompletedTask;
 
 		/// <inheritdoc/>

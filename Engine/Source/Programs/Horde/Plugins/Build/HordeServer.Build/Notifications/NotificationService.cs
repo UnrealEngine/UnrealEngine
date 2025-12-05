@@ -15,6 +15,7 @@ using HordeServer.Devices;
 using HordeServer.Issues;
 using HordeServer.Jobs;
 using HordeServer.Jobs.Graphs;
+using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
 using HordeServer.Server;
 using HordeServer.Streams;
@@ -351,6 +352,22 @@ namespace HordeServer.Notifications
 				catch (Exception e)
 				{
 					_logger.LogError(e, "Failed sending issue report to {Channel}", report.Channel);
+				}
+			}
+		}
+
+		/// <inheritdoc/>
+		public async Task NotifyTestHealthReportAsync(ITestHealthReport report, string recipient, string[]? carbonCopies, CancellationToken cancellationToken)
+		{
+			foreach (INotificationSink sink in _sinks)
+			{
+				try
+				{
+					await sink.NotifyTestHealthReportAsync(report, recipient, carbonCopies, cancellationToken);
+				}
+				catch (Exception e)
+				{
+					_logger.LogError(e, "Failed sending test health report to {Recipient}", recipient);
 				}
 			}
 		}

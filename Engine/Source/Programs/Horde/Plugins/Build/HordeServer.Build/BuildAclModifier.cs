@@ -7,6 +7,7 @@ using HordeServer.Artifacts;
 using HordeServer.Devices;
 using HordeServer.Jobs;
 using HordeServer.Jobs.Bisect;
+using HordeServer.Jobs.TestData;
 using HordeServer.Logs;
 using HordeServer.Notifications;
 using HordeServer.Projects;
@@ -30,6 +31,7 @@ namespace HordeServer
 			acl.AddDefaultReadAction(ArtifactAclAction.ReadArtifact);
 			acl.AddDefaultReadAction(BisectTaskAclAction.ViewBisectTask);
 			acl.AddDefaultReadAction(DeviceAclAction.DeviceRead);
+			acl.AddDefaultReadAction(TestDataAclAction.TestHealthRead);
 			acl.AddDefaultReadAction(JobAclAction.ViewJob);
 			acl.AddDefaultReadAction(NotificationAclAction.CreateSubscription);
 			acl.AddDefaultReadAction(ProjectAclAction.ViewProject);
@@ -41,6 +43,7 @@ namespace HordeServer
 			acl.AddDefaultWriteAction(JobAclAction.UpdateJob);
 			acl.AddDefaultWriteAction(JobAclAction.RetryJobStep);
 			acl.AddDefaultWriteAction(DeviceAclAction.DeviceWrite);
+			acl.AddDefaultWriteAction(TestDataAclAction.TestHealthWrite);
 			acl.AddDefaultWriteAction(BisectTaskAclAction.CreateBisectTask);
 			acl.AddDefaultWriteAction(BisectTaskAclAction.UpdateBisectTask);
 		}
