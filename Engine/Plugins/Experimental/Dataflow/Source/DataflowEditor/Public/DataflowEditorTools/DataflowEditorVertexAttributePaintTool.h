@@ -24,7 +24,7 @@
 #include "GroupTopology.h"
 #include "MeshVertexPaintTool.h"
 #include "DataflowEditorTools/DataflowEditorToolBuilder.h"
-#include "Dataflow/DataflowColorRamp.h"
+#include "Curves/LinearColorRamp.h"
 #include "DataflowEditorTools/DataflowEditorToolEnums.h"
 #include "ToolMeshSelector.h"
 
@@ -183,14 +183,14 @@ struct FDataflowEditorVertexAttributePaintToolDisplayProperties
 
 	// Color ramp to use when the color mode is set to "Ramp"
 	UPROPERTY()
-	FDataflowLinearColorRamp ColorRamp;
+	FLinearColorRamp ColorRamp;
 
 	UPROPERTY()
-	TArray<FDataflowLinearColorRamp> ColorRampPresets;
+	TArray<FLinearColorRamp> ColorRampPresets;
 
 	// Used by UI customization 
-	FDataflowLinearColorRamp GreyScaleColorRamp;
-	FDataflowLinearColorRamp WhiteColorRamp;
+	FLinearColorRamp GreyScaleColorRamp;
+	FLinearColorRamp WhiteColorRamp;
 };
 
 USTRUCT()

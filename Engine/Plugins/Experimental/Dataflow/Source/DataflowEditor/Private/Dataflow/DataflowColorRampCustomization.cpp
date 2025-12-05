@@ -8,6 +8,7 @@
 #include "Dataflow/DataflowGraphEditor.h"
 #include "DetailWidgetRow.h"
 
+
 namespace UE::Dataflow
 {
 	TSharedRef<IPropertyTypeCustomization> FDataflowColorRampCustomization::MakeInstance()
@@ -17,12 +18,12 @@ namespace UE::Dataflow
 
 	void FDataflowColorRampCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (const FStructProperty* const StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty()))
 		{
-			if (StructProperty->Struct)
+			if (StructProperty->Struct == FDataflowColorRamp::StaticStruct())
 			{
 				void* Data = nullptr;
-
 				if (PropertyHandle->GetValueData(Data) == FPropertyAccess::Success)
 				{
 					FDataflowColorRamp* ColorRamp = reinterpret_cast<FDataflowColorRamp*>(Data);
@@ -41,6 +42,7 @@ namespace UE::Dataflow
 				}
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	TSharedRef<IPropertyTypeCustomization> FDataflowLinearColorRampCustomization::MakeInstance()
@@ -50,6 +52,7 @@ namespace UE::Dataflow
 
 	void FDataflowLinearColorRampCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (const FStructProperty* const StructProperty = CastField<FStructProperty>(PropertyHandle->GetProperty()))
 		{
 			if (StructProperty->Struct)
@@ -74,8 +77,11 @@ namespace UE::Dataflow
 				}
 			}
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }  
+
+
 
 
 

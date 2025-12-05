@@ -1657,14 +1657,14 @@ FVolumeSliceDataflowNode::FVolumeSliceDataflowNode(const UE::Dataflow::FNodePara
 
 	for (int32 Idx = 0; Idx < NumColors; ++Idx)
 	{
-		ColorRamp.ColorRamp.GetCurves()[0].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].R);
-		ColorRamp.ColorRamp.GetCurves()[1].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].G);
-		ColorRamp.ColorRamp.GetCurves()[2].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].B);
+		LinearColorRamp.GetCurves()[0].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].R);
+		LinearColorRamp.GetCurves()[1].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].G);
+		LinearColorRamp.GetCurves()[2].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].B);
 	}
-	ColorRamp.ColorRamp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f);
+	LinearColorRamp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f);
 
 	//
-	ColorRamp.ColorRamp.OnColorCurveChangedDelegate.AddRaw(this, &FVolumeSliceDataflowNode::OnColorCurveChanged);
+	LinearColorRamp.OnColorCurveChangedDelegate.AddRaw(this, &FVolumeSliceDataflowNode::OnColorCurveChanged);
 }
 
 void FVolumeSliceDataflowNode::OnColorCurveChanged(TArray<FRichCurve*> Curves)
@@ -1741,16 +1741,16 @@ void FVolumeSliceDataflowNode::OnPropertyChanged(UE::Dataflow::FContext& Context
 		// Update ColorRamp
 		for (int32 Idx = 0; Idx < 4; ++Idx)
 		{
-			ColorRamp.ColorRamp.GetCurves()[Idx].CurveToEdit->Reset();
+			LinearColorRamp.GetCurves()[Idx].CurveToEdit->Reset();
 		}
 
 		for (int32 Idx = 0; Idx < NumColors; ++Idx)
 		{
-			ColorRamp.ColorRamp.GetCurves()[0].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].R);
-			ColorRamp.ColorRamp.GetCurves()[1].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].G);
-			ColorRamp.ColorRamp.GetCurves()[2].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].B);
+			LinearColorRamp.GetCurves()[0].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].R);
+			LinearColorRamp.GetCurves()[1].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].G);
+			LinearColorRamp.GetCurves()[2].CurveToEdit->AddKey((float)Idx * 1.f / ((float)NumColors - 1.f), Spectrum[Idx].B);
 		}
-		ColorRamp.ColorRamp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f);
+		LinearColorRamp.GetCurves()[3].CurveToEdit->AddKey(0.f, 1.f);
 
 	}
 #endif
@@ -1795,87 +1795,18 @@ void FVolumeSliceDataflowNode::DebugDraw(UE::Dataflow::FContext& Context, IDataf
 					DataflowRenderingInterface.SetColor(FLinearColor::Gray);
 					DataflowRenderingInterface.DrawBox(0.5 * Extent, FQuat::Identity, VolumeBoundingBox.GetCenter(), 1.f);
 
-					float Progress;
-
 					for (int32 Idx = 0; Idx < SamplePoints.Num(); ++Idx)
 					{
-						float SampledValue = FMath::Clamp(SampledValues[Idx], Range.X, Range.Y);
-
-						FLinearColor Color;
-						if (ColorRampType == EDataflowVolumeSliceRamp::WhiteToRed)
-						{
-							Progress = 1.f - (Range.Y - SampledValue) / (Range.Y - Range.X);
-//							Color = FLinearColor::LerpUsingHSV(FLinearColor::White, FLinearColor::Red, Progress);
-//							Color = ColorRamp.ColorRamp.GetLinearColorValue(Progress);
-						}
-						else if (ColorRampType == EDataflowVolumeSliceRamp::Grayscale)
-						{
-							Progress = 1.f - (Range.Y - SampledValue) / (Range.Y - Range.X);
-//							Color = FLinearColor::LerpUsingHSV(FLinearColor::Black, FLinearColor::White, Progress);
-//							Color = ColorRamp.ColorRamp.GetLinearColorValue(Progress);
-						}
-						else if (ColorRampType == EDataflowVolumeSliceRamp::Custom)
-						{
-							Progress = 1.f - (Range.Y - SampledValue) / (Range.Y - Range.X);
-//							Color = FLinearColor::LerpUsingHSV(ColorA, ColorB, Progress);
-//							Color = ColorRamp.ColorRamp.GetLinearColorValue(Progress);
-						}
-						else if (ColorRampType == EDataflowVolumeSliceRamp::InfraRed)
-						{
-							const int32 NumColors = 7;
-							//TArray<FLinearColor> Spectrum; Spectrum.AddUninitialized(NumColors);
-
-							//Spectrum[6] = FLinearColor::Red;
-							//Spectrum[5] = FLinearColor(FColor(255, 128, 0, 1)); // Orange
-							//Spectrum[4] = FLinearColor::Yellow;
-							//Spectrum[3] = FLinearColor::Green;
-							//Spectrum[2] = FLinearColor::Blue;
-							//Spectrum[1] = FLinearColor(FColor(64, 0, 128, 1)); // Indigo
-							//Spectrum[0] = FLinearColor(FColor(128, 0, 128, 1)); // Violet
-
-							//if ((SampledValue - Range.X) < 1e-2)
-							//{
-							//	SampledValue += 1e-2;
-							//}
-							//else if ((Range.Y - SampledValue) < 1e-2)
-							//{
-							//	SampledValue -= 1e-2;
-							//}
-
-							//const float Delta = (Range.Y - Range.X) / float(NumColors - 1);
-							//const float B = floorf((SampledValue - Range.X) / Delta);
-							//const float NewMin = Range.X + B * Delta;
-							//const float NewMax = Range.X + (B + 1) * Delta;
-
-//							Progress = 1.f - (NewMax - SampledValue) / Delta;
-							Progress = 1.f - (Range.Y - SampledValue) / (Range.Y - Range.X);
-//							Color = FLinearColor::LerpUsingHSV(Spectrum[int32(B)], Spectrum[int32(B + 1)], Progress);
-						}
-						else if (ColorRampType == EDataflowVolumeSliceRamp::BlackBody)
-						{
-							const int32 NumColors = 4;
-							//TArray<FLinearColor> Spectrum; Spectrum.AddUninitialized(NumColors);
-
-							//Spectrum[3] = FLinearColor::White;
-							//Spectrum[2] = FLinearColor::Yellow;
-							//Spectrum[1] = FLinearColor::Red;
-							//Spectrum[0] = FLinearColor::Black;
-
-							//const float Delta = (Range.Y - Range.X) / float(NumColors - 1);
-							//const float B = floorf((SampledValue - Range.X) / Delta);
-							//const float NewMin = Range.X + B * Delta;
-							//const float NewMax = Range.X + (B + 1) * Delta;
-
-//							Progress = 1.f - (NewMax - SampledValue) / Delta;
-							Progress = 1.f - (Range.Y - SampledValue) / (Range.Y - Range.X);
-							//Color = Spectrum[int32(B)];
-						}
-						Progress = 1.f - (Range.Y - SampledValue) / (Range.Y - Range.X);
+						const float SampledValue = FMath::Clamp(SampledValues[Idx], Range.X, Range.Y);
+						
+						float Progress = ((Range.Y - Range.X) != 0)
+							? (1.f - (Range.Y - SampledValue) / (Range.Y - Range.X))
+							: 0.0f;
 						if (bInvertColorRamp)
 						{
 							Progress = 1.f - Progress;
 						}
-						Color = ColorRamp.ColorRamp.GetLinearColorValue(Progress);
+						const FLinearColor Color = LinearColorRamp.GetLinearColorValue(Progress);
 
 						DataflowRenderingInterface.SetColor(Color);
 						DataflowRenderingInterface.DrawPoint(SamplePoints[Idx]);

@@ -325,7 +325,7 @@ namespace UE::Dataflow::Editor
 		auto MakeColorRampWidget =
 			[](
 				EDataflowEditorToolColorMode ColorMode, 
-				FDataflowLinearColorRamp* ColorRamp,
+				FLinearColorRamp* ColorRamp,
 				TWeakObjectPtr<UDataflowEditorVertexAttributePaintToolProperties> ToolProperties
 				)
 			{
@@ -749,7 +749,7 @@ namespace UE::Dataflow::Editor
 
 	void FVertexAttributePaintToolDetailCustomization::AddBrushHitBackFacesRow(IDetailCategoryBuilder& BrushCategory) const
 	{
-		BrushCategory.AddCustomRow(LOCTEXT("BrushHitBackFacesCategory", "Brush Falloff"), false)
+		BrushCategory.AddCustomRow(LOCTEXT("BrushHitBackFacesCategory", "Brush Hit Back Faces"), false)
 			.NameContent()
 			[
 				SNew(STextBlock)

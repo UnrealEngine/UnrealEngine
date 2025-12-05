@@ -9,7 +9,8 @@
 
 #define UE_API DATAFLOWENGINE_API
 
-struct FDataflowColorCurveOwner : public FCurveOwnerInterface
+
+struct UE_DEPRECATED(5.8, "FDataflowColorCurveOwner is deprecated, use the FLinearColorRamp instead") FDataflowColorCurveOwner : public FCurveOwnerInterface
 {
 public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnColorCurveChanged, TArray<FRichCurve*> /* ChangedCurves */);
@@ -41,15 +42,17 @@ private:
 };
 
 USTRUCT()
-struct FDataflowColorRamp
+struct UE_DEPRECATED(5.8, "FDataflowColorRamp is deprecated, use the FLinearColorRamp instead") FDataflowColorRamp
 {
 	GENERATED_USTRUCT_BODY()
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FDataflowColorCurveOwner ColorRamp;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 USTRUCT()
-struct FDataflowLinearColorRamp 
+struct UE_DEPRECATED(5.8, "FDataflowLinearColorRamp is deprecated, use the FLinearColorRamp instead") FDataflowLinearColorRamp
 #if CPP
 	: public FCurveOwnerInterface
 #endif

@@ -12,6 +12,7 @@
 #include "Dataflow/DataflowColorRamp.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowTerminalNode.h"
+#include "Curves/LinearColorRamp.h"
 
 #include "DataflowVolumeNodes.generated.h"
 
@@ -786,8 +787,8 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Visualization Settings - Scalar Visualization Settings", meta = (EditCondition = "bVisualize == true", EditConditionHides));
 	EDataflowVolumeSliceRamp ColorRampType = EDataflowVolumeSliceRamp::InfraRed;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization Settings - Scalar Visualization Settings", meta = (EditCondition = "bVisualize == true", EditConditionHides));
-	FDataflowColorRamp ColorRamp;
+	UPROPERTY(EditAnywhere, Category = "Visualization Settings - Scalar Visualization Settings", meta = (EditCondition = "bVisualize == true", EditConditionHides, DisplayName = "ColorRamp"));
+	FLinearColorRamp LinearColorRamp;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization Settings - Scalar Visualization Settings");
 	bool bInvertColorRamp = false;
