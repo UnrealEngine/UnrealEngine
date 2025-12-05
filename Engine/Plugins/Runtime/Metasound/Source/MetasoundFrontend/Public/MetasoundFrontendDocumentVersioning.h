@@ -73,6 +73,9 @@ namespace Metasound::Frontend
 		// or impose any timing restrictions as the public API call does).
 		bool VersionInterfacesInternal(FMetaSoundFrontendDocumentBuilder& DocBuilder) const;
 
+		// Waits until the given MetaSound's references finish asynchronously versioning.
+		void WaitUntilVersioningReferencesComplete(const UObject& InMetaSound) const;
+
 		using FUniqueId = uint32;
 
 		mutable FCriticalSection ActiveVersionCritSection;

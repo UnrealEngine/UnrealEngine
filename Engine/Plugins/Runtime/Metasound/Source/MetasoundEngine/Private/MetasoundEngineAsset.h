@@ -214,6 +214,11 @@ namespace Metasound::Engine
 
 			const UObject* MetaSound = DocInterface.GetObject();
 			check(MetaSound);
+
+#if WITH_EDITORONLY_DATA
+			FVersioningManager::Get().WaitUntilVersioningComplete(*MetaSound);
+#endif // WITH_EDITORONLY_DATA
+
 			if (MetaSound->GetFlags() & (RF_Transient | RF_ClassDefaultObject))
 			{
 				return;
