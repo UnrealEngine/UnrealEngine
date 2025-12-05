@@ -1,6 +1,6 @@
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
-// Copyright 2023-2024 Apple Inc.
+// Copyright 2023-2025 Apple Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,16 +16,16 @@
 //
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-#ifndef IRTEXTUREADDRESSMODE_H
-#define IRTEXTUREADDRESSMODE_H
+#ifndef IRTESSELLATORPARTITIONING_H
+#define IRTESSELLATORPARTITIONING_H
 
-typedef enum IRTextureAddressMode
+typedef enum IRTessellatorPartitioning
 {
-    IRTextureAddressModeWrap       = 1,
-    IRTextureAddressModeMirror     = 2,
-    IRTextureAddressModeClamp      = 3,
-    IRTextureAddressModeBorder     = 4,
-    IRTextureAddressModeMirrorOnce = 5,
-} IRTextureAddressMode;
+    IRTessellatorPartitioningUndefined      = 0,
+    IRTessellatorPartitioningInteger        = 1,
+    IRTessellatorPartitioningPow2           = 2,
+    IRTessellatorPartitioningFractionalOdd  = 3,
+    IRTessellatorPartitioningFractionalEven = 4,
+} IRTessellatorPartitioning;
 
-#endif // IRTEXTUREADDRESSMODE_H
+#endif // IRTESSELLATORPARTITIONING_H

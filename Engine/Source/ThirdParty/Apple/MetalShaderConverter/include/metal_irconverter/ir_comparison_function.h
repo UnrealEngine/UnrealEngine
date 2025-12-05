@@ -1,6 +1,6 @@
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
-// Copyright 2023-2024 Apple Inc.
+// Copyright 2023-2025 Apple Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,16 +16,19 @@
 //
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-#ifndef IRTESSELLATORPARTITIONING_H
-#define IRTESSELLATORPARTITIONING_H
+#ifndef IRCOMPARISONFUNCTION_H
+#define IRCOMPARISONFUNCTION_H
 
-typedef enum IRTessellatorPartitioning
+typedef enum IRComparisonFunction
 {
-    IRTessellatorPartitioningUndefined      = 0,
-    IRTessellatorPartitioningInteger        = 1,
-    IRTessellatorPartitioningPow2           = 2,
-    IRTessellatorPartitioningFractionalOdd  = 3,
-    IRTessellatorPartitioningFractionalEven = 4,
-} IRTessellatorPartitioning;
+    IRComparisonFunctionNever        = 1,
+    IRComparisonFunctionLess         = 2,
+    IRComparisonFunctionEqual        = 3,
+    IRComparisonFunctionLessEqual    = 4,
+    IRComparisonFunctionGreater      = 5,
+    IRComparisonFunctionNotEqual     = 6,
+    IRComparisonFunctionGreaterEqual = 7,
+    IRComparisonFunctionAlways       = 8,
+} IRComparisonFunction;
 
-#endif // IRTESSELLATORPARTITIONING_H
+#endif // IRCOMPARISONFUNCTION_H

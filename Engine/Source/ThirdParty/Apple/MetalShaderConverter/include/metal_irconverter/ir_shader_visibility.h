@@ -1,6 +1,6 @@
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
-// Copyright 2023-2024 Apple Inc.
+// Copyright 2023-2025 Apple Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,19 +16,19 @@
 //
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-#ifndef IRCOMPARISONFUNCTION_H
-#define IRCOMPARISONFUNCTION_H
+#ifndef IRSHADERVISIBILITY_H
+#define IRSHADERVISIBILITY_H
 
-typedef enum IRComparisonFunction
+typedef enum IRShaderVisibility
 {
-    IRComparisonFunctionNever        = 1,
-    IRComparisonFunctionLess         = 2,
-    IRComparisonFunctionEqual        = 3,
-    IRComparisonFunctionLessEqual    = 4,
-    IRComparisonFunctionGreater      = 5,
-    IRComparisonFunctionNotEqual     = 6,
-    IRComparisonFunctionGreaterEqual = 7,
-    IRComparisonFunctionAlways       = 8,
-} IRComparisonFunction;
+    IRShaderVisibilityAll           = 0,
+    IRShaderVisibilityVertex        = 1,
+    IRShaderVisibilityHull          = 2,
+    IRShaderVisibilityDomain        = 3,
+    IRShaderVisibilityGeometry      = 4,
+    IRShaderVisibilityPixel         = 5,
+    IRShaderVisibilityAmplification = 6,
+    IRShaderVisibilityMesh          = 7,
+} IRShaderVisibility;
 
-#endif // IRCOMPARISONFUNCTION_H
+#endif // IRSHADERVISIBILITY_H

@@ -1,6 +1,6 @@
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
-// Copyright 2023-2024 Apple Inc.
+// Copyright 2023-2025 Apple Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,15 +16,13 @@
 //
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-#ifndef IRROOTDESCRIPTORFLAGS_H
-#define IRROOTDESCRIPTORFLAGS_H
+#ifndef IRINPUTCLASSIFICATION_H
+#define IRINPUTCLASSIFICATION_H
 
-typedef enum IRRootDescriptorFlags
+typedef enum IRInputClassification
 {
-    IRRootDescriptorFlagNone                        = 0,
-    IRRootDescriptorFlagDataVolatile                = 0x2,
-    IRRootDescriptorFlagDataStaticWhileSetAtExecute = 0x4,
-    IRRootDescriptorFlagDataStatic                  = 0x8,
-} IRRootDescriptorFlags;
+    IRInputClassificationPerVertexData   = 0,
+    IRInputClassificationPerInstanceData = 1,
+} IRInputClassification;
 
-#endif // IRROOTDESCRIPTORFLAGS_H
+#endif // IRINPUTCLASSIFICATION_H

@@ -1,6 +1,6 @@
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
-// Copyright 2023-2024 Apple Inc.
+// Copyright 2023-2025 Apple Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,17 +16,16 @@
 //
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-#ifndef IRDESCRIPTORRANGEFLAGS_H
-#define IRDESCRIPTORRANGEFLAGS_H
+#ifndef IRTEXTUREADDRESSMODE_H
+#define IRTEXTUREADDRESSMODE_H
 
-typedef enum IRDescriptorRangeFlags
+typedef enum IRTextureAddressMode
 {
-    IRDescriptorRangeFlagNone                                       = 0,
-    IRDescriptorRangeFlagDescriptorsVolatile                        = 0x1,
-    IRDescriptorRangeFlagDataVolatile                               = 0x2,
-    IRDescriptorRangeFlagDataStaticWhileSetAtExecute                = 0x4,
-    IRDescriptorRangeFlagDataStatic                                 = 0x8,
-    IRDescriptorRangeFlagDescriptorsStaticKeepingBufferBoundsChecks = 0x10000,
-} IRDescriptorRangeFlags;
+    IRTextureAddressModeWrap       = 1,
+    IRTextureAddressModeMirror     = 2,
+    IRTextureAddressModeClamp      = 3,
+    IRTextureAddressModeBorder     = 4,
+    IRTextureAddressModeMirrorOnce = 5,
+} IRTextureAddressMode;
 
-#endif // IRDESCRIPTORRANGEFLAGS_H
+#endif // IRTEXTUREADDRESSMODE_H

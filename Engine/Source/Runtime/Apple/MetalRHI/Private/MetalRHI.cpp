@@ -5,6 +5,16 @@
 =============================================================================*/
 
 #include "MetalRHI.h"
+
+#include "MetalThirdParty.h"
+
+#if PLATFORM_SUPPORTS_BINDLESS_RENDERING
+#include "metal_irconverter.h"
+#define IR_RUNTIME_METALCPP 1
+#define IR_PRIVATE_IMPLEMENTATION 1
+#include "metal_irconverter_runtime.h"
+#endif
+
 #include "MetalDynamicRHI.h"
 #include "MetalRHIPrivate.h"
 #include "MetalCommandBuffer.h"

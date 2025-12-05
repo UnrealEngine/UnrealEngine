@@ -6,6 +6,14 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
+
+#if PLATFORM_MAC || PLATFORM_WINDOWS
+THIRD_PARTY_INCLUDES_START
+#include "metal_irconverter.h"
+THIRD_PARTY_INCLUDES_END
+#endif
+
 #include "CrossCompilerCommon.h"
 
 /**

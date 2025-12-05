@@ -1,6 +1,6 @@
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
-// Copyright 2023-2024 Apple Inc.
+// Copyright 2023-2025 Apple Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,16 +16,16 @@
 //
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-#ifndef IRINPUTTOPOLOGY_H
-#define IRINPUTTOPOLOGY_H
+#ifndef IRTESSELLATOROUTPUTPRIMITIVE_H
+#define IRTESSELLATOROUTPUTPRIMITIVE_H
 
-typedef enum IRInputTopology
+typedef enum IRTessellatorOutputPrimitive
 {
-    IRInputTopologyUndefined           = 0,
-    IRInputTopologyPoint               = 1,
-    IRInputTopologyLine                = 2,
-    IRInputTopologyTriangle            = 3,
-    IRInputTopologyPatch               = 4,
-} IRInputTopology;
+    IRTessellatorOutputUndefined   = 0,
+    IRTessellatorOutputPoint       = 1,
+    IRTessellatorOutputLine        = 2,
+    IRTessellatorOutputTriangleCW  = 3,
+    IRTessellatorOutputTriangleCCW = 4,
+} IRTessellatorOutputPrimitive;
 
-#endif // IRINPUTTOPOLOGY_H
+#endif // IRTESSELLATOROUTPUTPRIMITIVE_H

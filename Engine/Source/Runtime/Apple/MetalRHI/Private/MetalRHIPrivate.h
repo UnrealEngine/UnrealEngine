@@ -50,7 +50,6 @@ const uint32 MetalBufferBytesSize = BufferOffsetAlignment * 32;
 THIRD_PARTY_INCLUDES_START
     #include "metal_irconverter.h"
     #define IR_RUNTIME_METALCPP 1
-    #define IR_PRIVATE_IMPLEMENTATION 1
     #include "metal_irconverter_runtime.h"
 THIRD_PARTY_INCLUDES_END
 

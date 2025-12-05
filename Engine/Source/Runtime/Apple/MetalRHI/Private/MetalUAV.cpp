@@ -141,30 +141,6 @@ FMetalViewableResource* FMetalShaderResourceView::GetBaseResource() const
 		: static_cast<FMetalViewableResource*>(ResourceCast(GetTexture()));
 }
 
-// When using MSC Texture2D is mapped to Texture2DArray, the same with multisample and cube
-void ModifyTextureTypeForBindless(MTL::TextureType & TextureType)
-{
-	switch (TextureType)
-	{
-		case MTL::TextureType1D:
-		case MTL::TextureType2D:
-			TextureType = MTL::TextureType2DArray;
-			break;
-
-		//case mtlpp::TextureType::Texture1DMultisample:
-		case MTL::TextureType2DMultisample:
-			TextureType = MTL::TextureType2DMultisampleArray;
-			break;
-
-		case MTL::TextureTypeCube:
-			TextureType =  MTL::TextureTypeCubeArray;
-			break;
-
-		default:
-			break;
-	}
-}
-
 MTL::TextureType UAVDimensionToMetalTextureType(FRHIViewDesc::EDimension Dimension)
 {
     switch (Dimension)
@@ -338,11 +314,7 @@ void FMetalShaderResourceView::UpdateView(FMetalRHICommandContext* Context, cons
                 TextureType = SRVDimensionToMetalTextureType(Device, Info.Dimension);
             }
 			
-			if(bIsBindless)
-			{
-				ModifyTextureTypeForBindless(TextureType);
-			}
-			else
+			if(!bIsBindless)
 			{
 				// We don't support Texture2DArray with atomic compatible so
 				// ensure we are creating a view on a Texture2D with the correct size
@@ -558,11 +530,7 @@ void FMetalUnorderedAccessView::UpdateView(FMetalRHICommandContext* Context, con
             
             TextureType = UAVDimensionToMetalTextureType(Info.Dimension);
             
-			if(bIsBindless)
-			{
-				ModifyTextureTypeForBindless(TextureType);
-			}
-			else
+			if(!bIsBindless)
 			{
 				// Metal doesn't support atomic Texture2DArray
 				if(bIsAtomicCompatible && Info.Dimension == FRHIViewDesc::EDimension::Texture2DArray)

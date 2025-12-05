@@ -1,6 +1,6 @@
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
-// Copyright 2023-2024 Apple Inc.
+// Copyright 2023-2025 Apple Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,13 +16,16 @@
 //
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-#ifndef IRINPUTCLASSIFICATION_H
-#define IRINPUTCLASSIFICATION_H
+#ifndef IRINPUTTOPOLOGY_H
+#define IRINPUTTOPOLOGY_H
 
-typedef enum IRInputClassification
+typedef enum IRInputTopology
 {
-    IRInputClassificationPerVertexData   = 0,
-    IRInputClassificationPerInstanceData = 1,
-} IRInputClassification;
+    IRInputTopologyUndefined           = 0,
+    IRInputTopologyPoint               = 1,
+    IRInputTopologyLine                = 2,
+    IRInputTopologyTriangle            = 3,
+    IRInputTopologyPatch               = 4,
+} IRInputTopology;
 
-#endif // IRINPUTCLASSIFICATION_H
+#endif // IRINPUTTOPOLOGY_H

@@ -388,23 +388,6 @@ FMetalTextureCreateDesc::FMetalTextureCreateDesc(FMetalDevice& Device, FRHITextu
 	}
 	Desc->setMipmapLevelCount(InDesc.NumMips);
 
-	if(IsMetalBindlessEnabled())
-	{
-		// All Texture2D and TextureCube texture types need to be converted to Array Types to match the generated AIR
-		if (!InDesc.IsTextureArray())
-		{
-			if (InDesc.IsTexture2D())
-			{
-				Desc->setTextureType(MTL::TextureType2DArray);
-				Desc->setArrayLength(1);
-			}
-			else if (InDesc.IsTextureCube())
-			{
-				Desc->setTextureType(MTL::TextureTypeCubeArray);
-			}
-		}
-	}
-
 	{
 		Desc->setUsage(ConvertDescToUsage(InDesc));
 		
@@ -777,7 +760,7 @@ FMetalExternalSurface::FMetalExternalSurface(FMetalDevice& MetalDevice, MTLTextu
 		FMetalBindlessDescriptorManager* BindlessDescriptorManager = Device.GetBindlessDescriptorManager();
 		check(BindlessDescriptorManager);
 
-		BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::TextureSRV);
+		BindlessHandle = BindlessDescriptorManager->AllocateDescriptor(ERHIDescriptorType::TextureSRV, InTexture.get());
 	}
 #endif
 }

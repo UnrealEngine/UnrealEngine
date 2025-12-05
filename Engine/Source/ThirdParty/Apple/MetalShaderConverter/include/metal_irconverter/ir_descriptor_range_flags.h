@@ -1,6 +1,6 @@
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
-// Copyright 2023-2024 Apple Inc.
+// Copyright 2023-2025 Apple Inc.
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -16,19 +16,17 @@
 //
 //-------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-#ifndef IRSHADERVISIBILITY_H
-#define IRSHADERVISIBILITY_H
+#ifndef IRDESCRIPTORRANGEFLAGS_H
+#define IRDESCRIPTORRANGEFLAGS_H
 
-typedef enum IRShaderVisibility
+typedef enum IRDescriptorRangeFlags
 {
-    IRShaderVisibilityAll           = 0,
-    IRShaderVisibilityVertex        = 1,
-    IRShaderVisibilityHull          = 2,
-    IRShaderVisibilityDomain        = 3,
-    IRShaderVisibilityGeometry      = 4,
-    IRShaderVisibilityPixel         = 5,
-    IRShaderVisibilityAmplification = 6,
-    IRShaderVisibilityMesh          = 7,
-} IRShaderVisibility;
+    IRDescriptorRangeFlagNone                                       = 0,
+    IRDescriptorRangeFlagDescriptorsVolatile                        = 0x1,
+    IRDescriptorRangeFlagDataVolatile                               = 0x2,
+    IRDescriptorRangeFlagDataStaticWhileSetAtExecute                = 0x4,
+    IRDescriptorRangeFlagDataStatic                                 = 0x8,
+    IRDescriptorRangeFlagDescriptorsStaticKeepingBufferBoundsChecks = 0x10000,
+} IRDescriptorRangeFlags;
 
-#endif // IRSHADERVISIBILITY_H
+#endif // IRDESCRIPTORRANGEFLAGS_H
