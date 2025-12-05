@@ -11,6 +11,7 @@
 
 #include "Algo/RemoveIf.h"
 #include "Async/ParallelFor.h"
+#include "Containers/SparseSet.h"
 
 namespace UE
 {
@@ -268,7 +269,9 @@ struct FHullConnectivity
 
 	TArray<FIndex3i> TriNeighbors;
 	TArray<FVisiblePoints> VisiblePoints;
-	TSet<int32> TrisWithPoints;
+
+	// Prefering a sparse set here to retain identical cook output before/after the compact set switch.
+	TSparseSet<int32> TrisWithPoints;
 
 	// If positive, this threshold additionally filters which points are considered 'visible' as only points at least this far from the plane
 	double VisibleDistanceThreshold = -FMathd::MaxReal;
