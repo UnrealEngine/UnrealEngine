@@ -196,6 +196,7 @@ TSharedRef<SWidget> SMainStateTransitionExtensionNode::Construct_GenerateNodeHea
 			+ SOverlay::Slot()
 			[
 				SAssignNew(HeaderContentsBox, SHorizontalBox)
+				.Clipping(EWidgetClipping::OnDemand)
 				+ SHorizontalBox::Slot()
 				.HAlign(HeaderAlignment)
 				.VAlign(VAlign_Center)

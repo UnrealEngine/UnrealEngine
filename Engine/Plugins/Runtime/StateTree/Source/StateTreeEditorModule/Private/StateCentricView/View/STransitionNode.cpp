@@ -103,9 +103,8 @@ void STransitionNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeL
 						.Visibility(EVisibility::HitTestInvisible)
 					]
 					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
+					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Center)
-					.AutoWidth()
 					[
 						SNew(STextBlock)
 						.Text(FText::FromName(ParentState->Name))
@@ -285,9 +284,8 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeHeader(const EExtenda
 						.Visibility(EVisibility::HitTestInvisible)
 					]
 					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
+					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Center)
-					.AutoWidth()
 					[
 						SNew(STextBlock)
 						.Text(FText::FromName(State->Name))

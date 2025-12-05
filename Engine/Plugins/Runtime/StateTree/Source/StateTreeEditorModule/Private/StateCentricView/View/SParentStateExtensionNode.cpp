@@ -209,6 +209,7 @@ TSharedRef<SWidget> SParentStateExtensionNode::Construct_GenerateNodeHeader(cons
 			+ SOverlay::Slot()
 			[
 				SNew(SHorizontalBox)
+				.Clipping(EWidgetClipping::OnDemand)
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)

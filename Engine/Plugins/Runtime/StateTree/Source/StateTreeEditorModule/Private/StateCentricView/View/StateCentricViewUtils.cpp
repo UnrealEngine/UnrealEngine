@@ -70,7 +70,8 @@ TSharedRef<SWidget> FStateCentricViewUtils::GenerateTransitionsViewWidget(const 
 					&& ParentState->SelectionBehavior != EStateTreeStateSelectionBehavior::TryEnterState
 					&& ParentState->SelectionBehavior != EStateTreeStateSelectionBehavior::TryFollowTransitions)
 				{
-					TSharedPtr<SWidget> ParenSelectionWidget = SNew(SParentSelectionNode, ViewModel, ViewState)
+					TSharedPtr<SWidget> ParentSelectionWidget = SNew(SParentSelectionNode, ViewModel, ViewState)
+						.Clipping(EWidgetClipping::OnDemand)
 						.Config({ .InitialLOD = LOD });
 
 					if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(&ViewModel.Get()).bJustifyCentralViewTransitions)
@@ -80,7 +81,7 @@ TSharedRef<SWidget> FStateCentricViewUtils::GenerateTransitionsViewWidget(const 
 						.VAlign(VAlign_Center)
 						.Padding(FMargin(8.0, 6.0, 8.0, 6.0))
 						[
-							ParenSelectionWidget.ToSharedRef()
+							ParentSelectionWidget.ToSharedRef()
 						];
 					}
 					else
@@ -89,7 +90,7 @@ TSharedRef<SWidget> FStateCentricViewUtils::GenerateTransitionsViewWidget(const 
 						.AutoHeight()
 						.Padding(FMargin(8.0, 6.0, 8.0, 6.0))
 						[
-							ParenSelectionWidget.ToSharedRef()
+							ParentSelectionWidget.ToSharedRef()
 						];
 					}
 				}
@@ -102,11 +103,13 @@ TSharedRef<SWidget> FStateCentricViewUtils::GenerateTransitionsViewWidget(const 
 			if (TransitionDirection == EStateTransitionDirection::In)
 			{
 				TransitionNodeWidget = SNew(SInTransitionNode, ViewModel, ViewState, Transition)
+					.Clipping(EWidgetClipping::OnDemand)
 					.Config({ .InitialLOD = LOD });
 			}
 			else if (ensure(TransitionDirection == EStateTransitionDirection::Out))
 			{
 				TransitionNodeWidget = SNew(SOutTransitionNode, ViewModel, ViewState, Transition)
+					.Clipping(EWidgetClipping::OnDemand)
 					.Config({ .InitialLOD = LOD });
 			}
 

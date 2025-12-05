@@ -237,6 +237,7 @@ TSharedRef<SWidget> SStateCentricViewMainStateNode::Construct_GenerateNodeHeader
 			.VAlign(VAlign_Center)
 			[
 				SNew(SHorizontalBox)
+				.Clipping(EWidgetClipping::OnDemand)
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Right)
 				.VAlign(VAlign_Center)
