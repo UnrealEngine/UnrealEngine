@@ -10,6 +10,9 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAppleController, Log, All);
 
+#define MAX_NUM_CONTROLLERS					4	// reasonable limit for now
+#define MAX_CONTROLLER_CAPTURE_STATES		2	// track current and previous button states
+
 enum ControllerType
 {
 	Unassigned,
@@ -17,7 +20,7 @@ enum ControllerType
 	ExtendedGamepad,
 	XboxGamepad,
 	DualShockGamepad,
-    DualSenseGamepad
+	DualSenseGamepad
 };
 
 enum PlayerIndex
@@ -32,10 +35,10 @@ enum PlayerIndex
 
 enum class EAppleControllerEventType : int32
 {
-    Invalid,
-    Connect,
-    Disconnect,
-    BecomeCurrent
+	Invalid,
+	Connect,
+	Disconnect,
+	BecomeCurrent
 };
 
 struct FDeferredAppleControllerEvent
@@ -53,8 +56,8 @@ struct FDeferredAppleControllerEvent
 	{
 		[Controller release];
 	}
-    EAppleControllerEventType EventType;
-    GCController* Controller;
+	EAppleControllerEventType EventType;
+	GCController* Controller;
 };
 
 /**
@@ -93,15 +96,15 @@ public:
 	bool IsGamepadAttached() const;
 
 	const ControllerType GetControllerType(uint32 ControllerIndex);
-    void SetControllerType(uint32 ControllerIndex);
+	void SetControllerType(uint32 ControllerIndex);
 	FName GetControllerTypeName(const ControllerType InControllerType);
-    
-    GCControllerButtonInput* GetGCControllerButton(const FGamepadKeyNames::Type& ButtonKey, uint32 ControllerIndex);
-    
-    void HandleInputInternal(const FGamepadKeyNames::Type& UEButton, uint32 ControllerIndex, bool bIsPressed, bool bWasPressed);
-    void HandleButtonGamepad(const FGamepadKeyNames::Type& UEButton, uint32 ControllerIndex);
-    void HandleAnalogGamepad(const FGamepadKeyNames::Type& UEAxis, uint32 ControllerIndex);
-    void HandleVirtualButtonGamepad(const FGamepadKeyNames::Type& UEButtonNegative, const FGamepadKeyNames::Type& UEButtonPositive, uint32 ControllerIndex);
+	
+	GCControllerButtonInput* GetGCControllerButton(const FGamepadKeyNames::Type& ButtonKey, uint32 ControllerIndex);
+	
+	void HandleInputInternal(const FGamepadKeyNames::Type& UEButton, uint32 ControllerIndex, bool bIsPressed, bool bWasPressed);
+	void HandleButtonGamepad(const FGamepadKeyNames::Type& UEButton, uint32 ControllerIndex);
+	void HandleAnalogGamepad(const FGamepadKeyNames::Type& UEAxis, uint32 ControllerIndex);
+	void HandleVirtualButtonGamepad(const FGamepadKeyNames::Type& UEButtonNegative, const FGamepadKeyNames::Type& UEButtonPositive, uint32 ControllerIndex);
 
 protected:
 
@@ -113,42 +116,59 @@ private:
 
 	void HandleConnection(GCController* Controller);
 	void HandleDisconnect(GCController* Controller);
-	
-    void SetCurrentController(GCController* Controller);
+
+	void SetCurrentController(GCController* Controller);
+
+	void CaptureControllerState(const GCController* Controller, uint32 ControllerIndex);
 
 protected:
-	
-    TSharedRef< FGenericApplicationMessageHandler > MessageHandler;
 
+	TSharedRef< FGenericApplicationMessageHandler > MessageHandler;
 
 	/** Game controller objects (per user)*/
 	struct FUserController
 	{
-        GCController* Controller;
-        
-        ControllerType ControllerType;
-        
-        PlayerIndex PlayerIndex;
+		GCController* Controller;
+		ControllerType ControllerType;
+		PlayerIndex PlayerIndex;
 
-        GCExtendedGamepad* PreviousExtendedGamepad;
-        GCMicroGamepad* PreviousMicroGamepad;
-        
 #if !PLATFORM_MAC
 		FQuat ReferenceAttitude;
 		bool bNeedsReferenceAttitude;
 		bool bHasReferenceAttitude;
 #endif
 	};
-	
+
+	/** Track individual buttons and axis values */
+	struct FControllerButton
+	{
+		bool bPressed = false;
+		float PressedValue = 0;	// the level of pressure being applied to the button
+		float AxisValue = 0;
+
+		void Reset()
+		{
+			bPressed = false;
+			PressedValue = 0;
+			AxisValue = 0;
+		}
+	};
+
 	// Controller Event Callbacks are on the main thread - defer to tick processing
 	FCriticalSection DeferredEventCS;
 	TArray<FDeferredAppleControllerEvent> DeferredEvents;
-	
-    // there is a hardcoded limit of 4 controllers in the API
-	FUserController Controllers[4];
+
+	// there is a hardcoded limit of 4 controllers in the API
+	FUserController Controllers[MAX_NUM_CONTROLLERS];
+
+	uint32 CurrentButtonIndex = 0;
+	uint32 PrevButtonIndex = 1;
+	// We track 2 sets of buttons - the current state and the previous state
+	// And there is a hardcoded limit of 4 controllers in the API
+	TMap<FName, FControllerButton> ControllerButtons[MAX_CONTROLLER_CAPTURE_STATES][MAX_NUM_CONTROLLERS];
 	
 	TMap<FName, double> NextKeyRepeatTime;
-	
+
 	// should we allow controllers to send input
 	bool bAllowControllers;
 
