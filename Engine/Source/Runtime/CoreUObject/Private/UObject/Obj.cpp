@@ -3224,10 +3224,12 @@ private:
 		CheckEarlyAccess();
 		
 		// we only support tracking values in with the editor
-		if (!WITH_EDITOR && bTrackingAccessOnly)
+#if !WITH_EDITOR
+		if (bTrackingAccessOnly)
 		{
 			return false;
 		}
+#endif
 		
 		return true;
 	}
