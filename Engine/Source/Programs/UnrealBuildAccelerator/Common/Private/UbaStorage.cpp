@@ -374,7 +374,7 @@ namespace uba
 				out.sourceStoredSize = externalMapping.storedSize;
 				out.isIndependent = externalMapping.createIndependentMapping || useMapping;
 				out.dropAfterUse = externalMapping.dropCasAfterUse || useMapping;
-				if (externalMapping.createIndependentMapping)
+				if (out.isIndependent)
 				{
 					CompressWriter w(m_logger, m_sharedMemory, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
 					out.memoryOffset = 0;
