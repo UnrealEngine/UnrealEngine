@@ -789,6 +789,7 @@ namespace Gauntlet
 					SessionRole.ArchiveDevArtifacts = TestRole.ArchiveDevArtifacts;
 					SessionRole.RespawnProcessOnUnexpectedExit = TestRole.RespawnProcessOnUnexpectedExit;
 					SessionRole.OnTryToRestoreProcess = TestRole.OnTryToRestoreProcess;
+					SessionRole.RequiredFlavor = TestRole.RequiredFlavor;
 
 					Log.Verbose("Created SessionRole {Role} from RoleContext {Context} (RoleType={Type})", SessionRole, RoleContext, TypesToRoles.Key);
 
