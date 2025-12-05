@@ -311,6 +311,13 @@ namespace UnrealBuildTool
 		public bool bAllowDetour { get; set; } = true;
 
 		/// <summary>
+		/// Disable all detouring making all actions run outside uba
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "WritePlaceholders")]
+		[CommandLine("-UBAWritePlaceholders", Value = "true")]
+		public bool bWritePlaceholders { get; set; } = false;
+
+		/// <summary>
 		/// Max number of cache download tasks that can execute in parallel
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "CacheMaxWorkers")]
