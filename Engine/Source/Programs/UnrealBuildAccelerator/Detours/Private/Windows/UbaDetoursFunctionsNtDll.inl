@@ -680,6 +680,18 @@ NTSTATUS Detoured_RtlUnicodeStringToAnsiString(PANSI_STRING DestinationString, P
 	return True_RtlUnicodeStringToAnsiString(DestinationString, SourceString, AllocateDestinationString);
 }
 
+VOID Detoured_RtlFreeAnsiString(PANSI_STRING AnsiString)
+{
+#if UBA_USE_MIMALLOC
+	if (AnsiString && AnsiString->Buffer && g_checkRtlHeap && IsInMiMalloc(AnsiString->Buffer))
+	{
+		mi_free(AnsiString->Buffer);
+		return;
+	}
+#endif
+	return True_RtlFreeAnsiString(AnsiString);
+}
+
 NTSTATUS NTAPI Local_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER AllocationSize, ULONG FileAttributes,
 	ULONG ShareAccess, ULONG CreateDisposition, ULONG CreateOptions, PVOID EaBuffer, ULONG EaLength)
 {
