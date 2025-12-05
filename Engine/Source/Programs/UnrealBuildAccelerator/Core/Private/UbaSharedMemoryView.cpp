@@ -185,6 +185,8 @@ namespace uba
 		else if (mapType == SharedMemoryMapType_CopyOnWrite)
 			protect = PAGE_WRITECOPY;
 
+		size = AlignUp(size, 4*1024); // This is needed for VirtualFree to align properly
+
 		if (u64 toRelease = m_capacity - m_mappedSize - size)
 		{
 			TimerScope ts(kernelStats.virtualFree);

@@ -3,8 +3,7 @@
 #pragma once
 
 #include "UbaDefinitions.h"
-#include "UbaMemory.h"
-#include "UbaPlatform.h"
+#include "UbaHash.h"
 #include "UbaSharedMemoryView.h"
 
 // Track shared memory allocations to be able to trace biggest allocations
@@ -103,6 +102,7 @@ namespace uba
 		#if UBA_TRACK_SHARED_MEMORY_ALLOCATIONS
 		InternalHandle* m_firstHandle = nullptr;
 		Futex m_handleLock;
+		CasKey m_lastSent;
 		#endif
 	};
 
