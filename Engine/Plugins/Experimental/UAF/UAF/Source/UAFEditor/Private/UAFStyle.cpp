@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAFStyle.h"
 #include "Brushes/SlateBoxBrush.h"
@@ -25,6 +25,7 @@ FUAFStyle::FUAFStyle()
 	SetVariablesOutlinerStyles();
 	SetTraitStyles();
 	SetAssetWizardStyles();
+	SetSetBindingStyles();
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
@@ -106,6 +107,13 @@ void FUAFStyle::SetAssetWizardStyles()
 	Set("AssetWizard.TemplateFolderHoverBackground", new FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f));
 	Set("AssetWizard.TemplateFolderSelectedBackground", new FSlateRoundedBoxBrush(FStyleColors::Primary, 4.0f));
 	Set("AssetWizard.TemplateFolderHoverSelectedBackground", new FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f));
+}
+
+void FUAFStyle::SetSetBindingStyles()
+{
+	const FVector2D Icon16x16(16.0f, 16.0f);
+
+	Set("SetBindingEditorCommands.UnbindSelection", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Unlinked", Icon16x16));
 }
 
 FUAFStyle& FUAFStyle::Get()

@@ -3,11 +3,14 @@
 #include "UAF/AbstractSkeleton/Sets/SSetSkeletonTree.h"
 
 #include "Animation/Skeleton.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ReferenceSkeleton.h"
 #include "ScopedTransaction.h"
 #include "SetDragDrop.h"
 #include "SkeletonTreeDragDrop.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
+#include "UAF/AbstractSkeleton/Sets/Commands.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -49,6 +52,7 @@ namespace UE::UAF::Sets
 							.TreeItemsSource(&RootItems)
 							.OnGenerateRow(this, &SSetsSkeletonTree::TreeView_OnGenerateRow)
 							.OnGetChildren(this, &SSetsSkeletonTree::TreeView_OnGetChildren)
+							.OnContextMenuOpening(this, &SSetsSkeletonTree::TreeView_OnContextMenuOpening)
 							.HeaderRow(
 								SNew(SHeaderRow)
 								+ SHeaderRow::Column("Set")
@@ -62,6 +66,7 @@ namespace UE::UAF::Sets
 			];
 
 		RepopulateTreeData();
+		BindCommands();
 	}
 
 	void SSetsSkeletonTree::Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -71,6 +76,16 @@ namespace UE::UAF::Sets
 			RepopulateTreeData();
 			bTreeDirty = false;
 		}
+	}
+
+	FReply SSetsSkeletonTree::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+	{
+		if (CommandList->ProcessCommandBindings(InKeyEvent))
+		{
+			return FReply::Handled();
+		}
+
+		return FReply::Unhandled();
 	}
 
 	void SSetsSkeletonTree::PostUndo(bool bSuccess)
@@ -235,6 +250,17 @@ namespace UE::UAF::Sets
 		OutChildren = InParent->Children;
 	}
 
+	TSharedPtr<SWidget> SSetsSkeletonTree::TreeView_OnContextMenuOpening()
+	{
+		const Editor::FSetBindingEditorCommands& Commands = Editor::FSetBindingEditorCommands::Get();
+
+		FMenuBuilder MenuBuilder(true, CommandList.ToSharedRef());
+
+		MenuBuilder.AddMenuEntry(Commands.UnbindSelection);
+
+		return MenuBuilder.MakeWidget();
+	}
+
 	TArray<TSharedPtr<SSetsSkeletonTree::FTreeItem>> SSetsSkeletonTree::GetAllTreeItems()
 	{
 		TArray<TSharedPtr<FTreeItem>> AllItems;
@@ -318,9 +344,38 @@ namespace UE::UAF::Sets
 		}
 	}
 
+	void SSetsSkeletonTree::BindCommands()
+	{
+		CommandList = MakeShareable(new FUICommandList);
+
+		const Editor::FSetBindingEditorCommands& Commands = Editor::FSetBindingEditorCommands::Get();
+
+		CommandList->MapAction(Commands.UnbindSelection,
+			FExecuteAction::CreateSP(this, &SSetsSkeletonTree::HandleUnbindSelection),
+			FCanExecuteAction::CreateSP(this, &SSetsSkeletonTree::IsSelectionNonEmpty));
+	}
+
 	void SSetsSkeletonTree::HandleBindingsChanged()
 	{
 		bTreeDirty = true;
+	}
+
+	void SSetsSkeletonTree::HandleUnbindSelection()
+	{
+		const FScopedTransaction Transaction(LOCTEXT("UnbindSelection", "Unbind Selection"));
+		SetBinding->Modify();
+
+		TArray<TSharedPtr<FTreeItem>> Selection = TreeView->GetSelectedItems();
+
+		for (const TSharedPtr<FTreeItem>& Selected : Selection)
+		{
+			SetBinding->RemoveBoneFromSet(Selected->BoneName);
+		}
+	}
+
+	bool SSetsSkeletonTree::IsSelectionNonEmpty() const
+	{
+		return TreeView->GetNumItemsSelected() > 0;
 	}
 }
 

@@ -10,6 +10,7 @@ class ITableRow;
 class STableViewBase;
 template <typename> class STreeView;
 class UAbstractSkeletonSetBinding;
+class FUICommandList;
 
 namespace UE::UAF::Sets
 {
@@ -35,6 +36,7 @@ namespace UE::UAF::Sets
 	private:
 		/** SCompoundWidget */
 		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 		/** FSelfRegisteringEditorUndoClient interface */
 		virtual void PostUndo(bool bSuccess) override;
@@ -42,14 +44,22 @@ namespace UE::UAF::Sets
 
 		void RepopulateTreeData();
 
+		void BindCommands();
+
 		// Called when the bindings inside the set binding asset we're editing have been modified
 		void HandleBindingsChanged();
-		
+
+		void HandleUnbindSelection();
+
+		bool IsSelectionNonEmpty() const;
+
 		TArray<TSharedPtr<FTreeItem>> GetAllTreeItems();
 
 		TSharedRef<ITableRow> TreeView_OnGenerateRow(TSharedPtr<FTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
 		
 		void TreeView_OnGetChildren(TSharedPtr<FTreeItem> InParent, TArray<TSharedPtr<FTreeItem>>& OutChildren);
+
+		TSharedPtr<SWidget> TreeView_OnContextMenuOpening();
 
 	private:
 		TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
@@ -61,6 +71,8 @@ namespace UE::UAF::Sets
 		FDelegateHandle OnBindingsChangedHandle;
 
 		bool bTreeDirty = false;
+
+		TSharedPtr<FUICommandList> CommandList;
 	};
 
 }

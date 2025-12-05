@@ -90,6 +90,7 @@
 #include "UAF/Debug/VariableWatchTabSummoner.h"
 #include "WorkspaceSchema.h"
 #include "Styling/SlateIconFinder.h"
+#include "UAF/AbstractSkeleton/Sets/Commands.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -144,6 +145,7 @@ void FAnimNextEditorModule::StartupModule()
 	FRigVMCommands::Register();
 	FAnimNextRigVMAssetCommands::Register();
 	FVariablesOutlinerCommands::Register();
+	FSetBindingEditorCommands::Register();
 	FOutlinerCommands::Register();
 	FUAFStyle::Get();
 
