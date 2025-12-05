@@ -1855,7 +1855,7 @@ void FScene::UpdatePrimitivesIsDrawn_RenderThread(TArrayView<FPrimitiveSceneProx
 			}
 				
 #if RHI_RAYTRACING
-			if (bPrimitiveIndexValid && PrimitiveSceneProxy->HasRayTracingRepresentation())
+			if (bPrimitiveIndexValid)
 			{
 				FScene::FPrimitiveRayTracingData& PrimitiveRayTracingData = PrimitiveRayTracingDatas[PrimitiveIndex];
 				PrimitiveRayTracingData.bDrawInGame = bInIsDrawn;
