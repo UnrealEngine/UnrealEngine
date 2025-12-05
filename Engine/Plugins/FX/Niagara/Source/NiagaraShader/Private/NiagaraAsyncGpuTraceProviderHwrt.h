@@ -28,6 +28,7 @@ private:
 	FRHIShaderBindingTable* RayTracingSBT = nullptr; // TODO: Hold reference?
 	FRHIShaderResourceView* TLASSRV = nullptr;
 	TUniformBufferRef<FViewUniformShaderParameters> ViewUniformBuffer;
+	FRHIShaderResourceView* InlineRayTracingBindingDataBufferSRV = nullptr;
 };
 
 #endif

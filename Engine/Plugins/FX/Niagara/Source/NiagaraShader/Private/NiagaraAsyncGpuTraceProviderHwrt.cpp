@@ -10,6 +10,7 @@
 #include "Containers/StridedView.h"
 #include "FXRenderingUtils.h"
 #include "GlobalShader.h"
+#include "GlobalRenderResources.h"
 #include "MeshPassProcessor.h"
 #include "RayTracingMeshDrawCommands.h"
 #include "NiagaraSettings.h"
@@ -38,6 +39,13 @@ static FAutoConsoleVariableRef CVarNiagaraAsyncGpuTraceHwrtInline(
 bool SupportsNiagaraAsyncGpuTraceHwrtInline()
 {
 	return GRHISupportsInlineRayTracing && GNiagaraAsyncGpuTraceHwrtInline;
+}
+
+bool PlatformRequiresInlineSBTForAsyncGpuTraceHwrtInline(EShaderPlatform Platform)
+{
+	// PC can only fetch normals if InlineRayTracingBindingDataBuffer is valid. Otherwise we will fetch garbage
+	// Other platforms can query the normal by pulling verts directly from the RT BVH
+	return IsPCPlatform(Platform);
 }
 
 /// TODO
@@ -72,6 +80,8 @@ public:
 		SHADER_PARAMETER(uint32, HashTableSize)
 
 		SHADER_PARAMETER_SRV(RaytracingAccelerationStructure, TLAS)
+		SHADER_PARAMETER_SRV(StructuredBuffer, RayTracingSceneMetadata)
+
 		SHADER_PARAMETER_SRV(Buffer<FNiagaraAsyncGpuTrace>, Rays)
 		SHADER_PARAMETER(uint32, RaysOffset)
 		SHADER_PARAMETER_UAV(Buffer<FNiagaraAsyncGpuTraceResult>, CollisionOutput)
@@ -352,6 +362,15 @@ bool FNiagaraAsyncGpuTraceProviderHwrt::IsAvailable() const
 		return false;
 	}
 
+	if (PlatformRequiresInlineSBTForAsyncGpuTraceHwrtInline(GMaxRHIShaderPlatform))
+	{
+		FSceneInterface* Scene = Dispatcher->GetSceneInterface();
+		if (UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBuffer(*Scene) == nullptr)
+		{
+			return false;
+		}
+	}
+
 	return UE::FXRenderingUtils::RayTracing::HasRayTracingScene(*Dispatcher->GetSceneInterface());
 }
 
@@ -366,6 +385,9 @@ void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRHICommandList& RHICmd
 	if (UE::FXRenderingUtils::RayTracing::HasRayTracingScene(*Scene))
 	{
 		TLASSRV = UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView(RHICmdList, *Scene, ReferenceView);
+
+		InlineRayTracingBindingDataBufferSRV = UE::FXRenderingUtils::RayTracing::GetInlineRayTracingBindingDataBuffer(*Scene);
+
 		ViewUniformBuffer = ReferenceView.ViewUniformBuffer;
 
 		if (!SupportsNiagaraAsyncGpuTraceHwrtInline() && GRHISupportsRayTracingShaders)
@@ -441,8 +463,14 @@ void FNiagaraAsyncGpuTraceProviderHwrt::IssueTraces(FRHICommandList& RHICmdList,
 	Params.MaxRetraces = Request.MaxRetraceCount;
 	Params.RayTraceCountsOffset = Request.TraceCountsOffset;
 
+	FRHIShaderResourceView* NullSRVBinding = GEmptyStructuredBufferWithUAV->ShaderResourceViewRHI.GetReference();
+	bool bValidInlineRaytracingBindingDataBufferFound = InlineRayTracingBindingDataBufferSRV != nullptr;
+	Params.RayTracingSceneMetadata = InlineRayTracingBindingDataBufferSRV ? InlineRayTracingBindingDataBufferSRV : NullSRVBinding;
+	
 	if (SupportsNiagaraAsyncGpuTraceHwrtInline())
 	{
+		check(bValidInlineRaytracingBindingDataBufferFound || !PlatformRequiresInlineSBTForAsyncGpuTraceHwrtInline(GMaxRHIShaderPlatform));
+
 		FNiagaraCollisionRayTraceCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FNiagaraCollisionRayTraceCS::FSupportsCollisionGroups>(CollisionGroupHash != nullptr);
 		TShaderRef<FNiagaraCollisionRayTraceCS> Shader = ShaderMap->GetShader<FNiagaraCollisionRayTraceCS>(PermutationVector);
@@ -503,6 +531,7 @@ void FNiagaraAsyncGpuTraceProviderHwrt::Reset()
 	RayTracingSBT = nullptr;
 	TLASSRV = nullptr;
 	ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>();
+	InlineRayTracingBindingDataBufferSRV = nullptr;
 }
 
 #endif // RHI_RAYTRACING
