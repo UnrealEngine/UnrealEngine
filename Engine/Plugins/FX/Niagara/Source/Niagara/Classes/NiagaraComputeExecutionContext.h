@@ -219,13 +219,28 @@ public:
 	// The current number of instances on the RT
 	// Before ticks are processed on the RT this will be CurrentData's NumInstances
 	// As ticks are processed (or we generated the tick batches) this will change and won't be accurate until dispatches are executed
-	uint32 CurrentNumInstances_RT = 0;
+	UE_DEPRECATED(5.8, "Direct access of CurrentNumInstances_RT is deprecated please use the get / set methods")
+	std::atomic<uint32> CurrentNumInstances_RT = 0;
 	// The current maximum of instances on the RT
 	uint32 CurrentMaxInstances_RT = 0;
 	// The current maximum instances we should allocate on the RT
 	uint32 CurrentMaxAllocateInstances_RT = 0;
 
 	FNiagaraSimStageExecutionDataPtr SimStageExecData;
+
+	void SetCurrentNumInstances(uint32 NumInstances)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		CurrentNumInstances_RT.store(NumInstances, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	uint32 GetCurrentNumInstances() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return CurrentNumInstances_RT.load(std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	bool IsOutputStage(FNiagaraDataInterfaceProxy* DIProxy, uint32 SimulationStageIndex) const;
 	bool IsInputStage(FNiagaraDataInterfaceProxy* DIProxy, uint32 SimulationStageIndex) const;

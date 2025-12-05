@@ -889,7 +889,7 @@ struct FNiagaraSimCacheHelper
 
 					DataBuffer.SetGPUInstanceCountBufferOffset(GPUExecContext->CountOffset_RT);
 
-					GPUExecContext->CurrentNumInstances_RT = NumInstances;
+					GPUExecContext->SetCurrentNumInstances(NumInstances);
 					GPUExecContext->ParticleCountWriteFence.store(ParticleCountFence, std::memory_order_relaxed);
 
 					const FRWBuffer& CountBuffer = CountManager.GetInstanceCountBuffer();

@@ -753,9 +753,10 @@ void FNiagaraGpuComputeDispatch::UpdateInstanceCountManager(FRHICommandListImmed
 						}
 
 						const uint32 DeadInstanceCount = ComputeContext->EmitterInstanceReadback.CPUCount - Counts[ComputeContext->EmitterInstanceReadback.GPUCountOffset];
-						if ( DeadInstanceCount <= ComputeContext->CurrentNumInstances_RT )
+						const uint32 CurrentInstanceCount = ComputeContext->GetCurrentNumInstances();
+						if ( DeadInstanceCount <= CurrentInstanceCount)
 						{
-							ComputeContext->CurrentNumInstances_RT -= DeadInstanceCount;
+							ComputeContext->SetCurrentNumInstances(CurrentInstanceCount - DeadInstanceCount);
 						}
 						if (FNiagaraGpuComputeDispatchLocal::GDebugLogging)
 						{
@@ -827,7 +828,7 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 			// Instance requires a reset?
 			if (InstanceData.bResetData)
 			{
-				ComputeContext->CurrentNumInstances_RT = 0;
+				ComputeContext->SetCurrentNumInstances(0);
 				if (ComputeContext->CountOffset_RT != INDEX_NONE)
 				{
 					GpuDispatchList.CountsToRelease.Add(ComputeContext->CountOffset_RT);
@@ -873,22 +874,25 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 
 			// Calculate instance counts
 			const uint32 MaxBufferInstances = ComputeContext->MainDataSet->GetMaxInstanceCount();
-			const uint32 PrevNumInstances = ComputeContext->CurrentNumInstances_RT;
+			const uint32 PrevNumInstances = ComputeContext->GetCurrentNumInstances();
 
-			ComputeContext->CurrentNumInstances_RT = PrevNumInstances + InstanceData.SpawnInfo.SpawnRateInstances + InstanceData.SpawnInfo.EventSpawnTotal;
-			ComputeContext->CurrentNumInstances_RT = FMath::Min(ComputeContext->CurrentNumInstances_RT, MaxBufferInstances);
+			uint32 NewInstanceCount = PrevNumInstances;
+			NewInstanceCount = NewInstanceCount + InstanceData.SpawnInfo.SpawnRateInstances + InstanceData.SpawnInfo.EventSpawnTotal;
+			NewInstanceCount = FMath::Min(NewInstanceCount, MaxBufferInstances);
 
 			// Calculate new maximum count
-			ComputeContext->CurrentMaxInstances_RT = FMath::Max(ComputeContext->CurrentMaxInstances_RT, ComputeContext->CurrentNumInstances_RT);
+			NewInstanceCount = FMath::Max(ComputeContext->CurrentMaxInstances_RT, NewInstanceCount);
 
-			if (!GNiagaraBatcherFreeBufferEarly || (ComputeContext->CurrentMaxInstances_RT > 0))
+			if (!GNiagaraBatcherFreeBufferEarly || (NewInstanceCount > 0))
 			{
-				ComputeContext->CurrentMaxAllocateInstances_RT = FMath::Max3(ComputeContext->CurrentMaxAllocateInstances_RT, ComputeContext->CurrentMaxInstances_RT, InstanceData.SpawnInfo.MaxParticleCount);
+				ComputeContext->CurrentMaxAllocateInstances_RT = FMath::Max3(ComputeContext->CurrentMaxAllocateInstances_RT, NewInstanceCount, InstanceData.SpawnInfo.MaxParticleCount);
 			}
 			else
 			{
-				ComputeContext->CurrentMaxAllocateInstances_RT = FMath::Max(ComputeContext->CurrentMaxAllocateInstances_RT, ComputeContext->CurrentMaxInstances_RT);
+				ComputeContext->CurrentMaxAllocateInstances_RT = FMath::Max(ComputeContext->CurrentMaxAllocateInstances_RT, NewInstanceCount);
 			}
+
+			ComputeContext->SetCurrentNumInstances(NewInstanceCount);
 
 			bHasFreeIDUpdates |= ComputeContext->MainDataSet->RequiresPersistentIDs();
 
@@ -926,20 +930,20 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 					{
 						SimStageData.Source = SourceData;
 						SimStageData.SourceCountOffset = ComputeContext->CountOffset_RT;
-						SimStageData.SourceNumInstances = ComputeContext->CurrentNumInstances_RT;
+						SimStageData.SourceNumInstances = NewInstanceCount;
 						SimStageData.Destination = nullptr;
 						SimStageData.DestinationCountOffset = ComputeContext->CountOffset_RT;
-						SimStageData.DestinationNumInstances = ComputeContext->CurrentNumInstances_RT;
+						SimStageData.DestinationNumInstances = NewInstanceCount;
 					}
 					// This stage writes particles but will not kill any, we can use the buffer as both source and destination
 					else if (SimStageData.StageMetaData->bPartialParticleUpdate)
 					{
 						SimStageData.Source = nullptr;
 						SimStageData.SourceCountOffset = ComputeContext->CountOffset_RT;
-						SimStageData.SourceNumInstances = ComputeContext->CurrentNumInstances_RT;
+						SimStageData.SourceNumInstances = NewInstanceCount;
 						SimStageData.Destination = SourceData;
 						SimStageData.DestinationCountOffset = ComputeContext->CountOffset_RT;
-						SimStageData.DestinationNumInstances = ComputeContext->CurrentNumInstances_RT;
+						SimStageData.DestinationNumInstances = NewInstanceCount;
 					}
 					// This stage may kill particles, we need to allocate a new destination buffer
 					else
@@ -947,10 +951,10 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 						SimStageData.Source = SourceData;
 						SimStageData.SourceCountOffset = ComputeContext->CountOffset_RT;
 						//-TODO: This is a little odd, perhaps we need to change the preallocate
-						SimStageData.SourceNumInstances = SimStageIndex == 0 && IterationIndex == 0 ? PrevNumInstances : ComputeContext->CurrentNumInstances_RT;
+						SimStageData.SourceNumInstances = SimStageIndex == 0 && IterationIndex == 0 ? PrevNumInstances : NewInstanceCount;
 						SimStageData.Destination = ComputeContext->GetNextDataBuffer();
 						SimStageData.DestinationCountOffset = GPUInstanceCounterManager.AcquireEntry();
-						SimStageData.DestinationNumInstances = ComputeContext->CurrentNumInstances_RT;
+						SimStageData.DestinationNumInstances = NewInstanceCount;
 
 						ComputeContext->AdvanceDataBuffer();
 						ComputeContext->CountOffset_RT = SimStageData.DestinationCountOffset;
@@ -1053,7 +1057,7 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 		{
 			FNiagaraDataBuffer* FinalBuffer = ComputeContext->GetPrevDataBuffer();
 			FinalBuffer->SetGPUInstanceCountBufferOffset(ComputeContext->CountOffset_RT);
-			FinalBuffer->SetNumInstances(ComputeContext->CurrentNumInstances_RT);
+			FinalBuffer->SetNumInstances(ComputeContext->GetCurrentNumInstances());
 			FinalBuffer->SetGPUDataReadyStage(ComputeProxy->GetComputeTickStage());
 			ComputeContext->SetDataToRender(FinalBuffer);
 		}
@@ -1064,7 +1068,7 @@ void FNiagaraGpuComputeDispatch::PrepareTicksForProxy(FRHICommandListImmediate& 
 		{
 			FNiagaraDataBuffer* FinalBuffer = ComputeContext->GetPrevDataBuffer();
 			FinalBuffer->SetGPUInstanceCountBufferOffset(ComputeContext->CountOffset_RT);
-			FinalBuffer->SetNumInstances(ComputeContext->CurrentNumInstances_RT);
+			FinalBuffer->SetNumInstances(ComputeContext->GetCurrentNumInstances());
 			FinalBuffer->SetGPUDataReadyStage(ComputeProxy->GetComputeTickStage());
 			ComputeContext->SetTranslucentDataToRender(FinalBuffer);
 		}

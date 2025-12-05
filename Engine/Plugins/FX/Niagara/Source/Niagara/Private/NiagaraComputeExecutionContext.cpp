@@ -226,7 +226,7 @@ void FNiagaraComputeExecutionContext::ResetInternal(FNiagaraGpuComputeDispatchIn
 		ComputeDispatchInterface->GetGPUInstanceCounterManager().FreeEntry(CountOffset_RT);
 	}
 
-	CurrentNumInstances_RT = 0;
+	SetCurrentNumInstances(0);
 	CountOffset_RT = INDEX_NONE;
 	EmitterInstanceReadback.GPUCountOffset = INDEX_NONE;
 
