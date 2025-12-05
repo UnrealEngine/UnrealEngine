@@ -3274,8 +3274,12 @@ FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnFaceStateChanged
 
 FLinearColor UMetaHumanCharacterEditorSubsystem::GetSkinTone(const FVector2f& UV) const
 {
-	check(FaceTextureSynthesizer.IsValid());
-	return FaceTextureSynthesizer.GetSkinTone(UV);
+	FLinearColor SkinToneColor = FLinearColor::Black;
+	if (ensureMsgf(IsTextureSynthesisEnabled(), TEXT("Face Texture Synthesizer not initialized prior to call to UMetaHumanCharacterEditorSubsystem::GetSkinTone")))
+	{
+		SkinToneColor = FaceTextureSynthesizer.GetSkinTone(UV);
+	}
+	return SkinToneColor;
 }
 
 TWeakObjectPtr<UTexture2D> UMetaHumanCharacterEditorSubsystem::GetOrCreateSkinToneTexture()
