@@ -16,7 +16,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	IRowNode::RevisionId FRowFilterNode::GetRevision() const
 	{
-		return Revision;
+		return CachedParentRevisionID;
 	}
 
 	void FRowFilterNode::Update(FTimespan AllottedTime)
