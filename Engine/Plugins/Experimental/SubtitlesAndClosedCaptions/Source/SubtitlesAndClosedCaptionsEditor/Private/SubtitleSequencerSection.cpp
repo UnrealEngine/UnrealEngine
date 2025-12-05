@@ -19,6 +19,10 @@ FText FSubtitleSequencerSection::GetSectionTitle() const
 			{
 				return Subtitles[0].Text;
 			}
+			else
+			{
+				return NSLOCTEXT("FSubtitlesSequencerSection", "EmptySubtitleAsset", "Empty Subtitle");
+			}
 		}
 	}
 

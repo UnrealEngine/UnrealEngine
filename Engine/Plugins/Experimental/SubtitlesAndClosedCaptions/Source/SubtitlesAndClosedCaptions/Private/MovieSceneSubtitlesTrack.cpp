@@ -11,6 +11,7 @@
 
 #define LOCTEXT_NAMESPACE "MovieSceneSubtitlesTrack"
 
+constexpr float DefaultSubtitleSectionDuration = 3.f;
 
 UMovieSceneSubtitlesTrack::UMovieSceneSubtitlesTrack(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -27,13 +28,22 @@ UMovieSceneSection* UMovieSceneSubtitlesTrack::AddNewSubtitleOnRow(const USubtit
 	UMovieSceneSubtitleSection* NewSection = Cast<UMovieSceneSubtitleSection>(CreateNewSection());
 
 	const FFrameRate FrameRate = GetTypedOuter<UMovieScene>()->GetTickResolution();
+	const float SubtitleDuration = Subtitle.GetMaximumDuration();
 
 	// Find the maximum duration of all the subtitles in the UserData, including their delayed start offsets.
-	const FFrameTime DurationToUse = Subtitle.GetMaximumDuration() * FrameRate;
+	const bool UseDefaultDuration = Subtitle.Subtitles.IsEmpty();
+	// Use the default duration if the subtitles array is empty.
+	// If it's not empty, the subtitles themselves have a minimum duration and therefore have a non-zero length.
+	const FFrameTime DurationToUse = UseDefaultDuration ? (DefaultSubtitleSectionDuration * FrameRate) : (SubtitleDuration * FrameRate);
 
-	ensure(DurationToUse.FrameNumber.Value > 0 || Subtitle.Subtitles.IsEmpty());
 	NewSection->InitialPlacementOnRow(SubtitleSections, InStartTime, DurationToUse.FrameNumber.Value, InRowIndex);
 	NewSection->SetSubtitle(Subtitle);
+
+	// If the duration was 0-length, turn orange to make it clear that the duration was defaulted.
+	if (UseDefaultDuration)
+	{
+		NewSection->SetColorTint(FColor::Orange);
+	}
 
 	SubtitleSections.Add(NewSection);
 
