@@ -21,10 +21,17 @@ namespace UE::DaySequence
 	// The function signature for the static time requested callback. Must return true for a contributor to be considered
 	using FWantsStaticTimeFunction = TFunction<bool()>;
 	
-	// The function signature for the static time info getter callback. Only called if IsStaticTimeRequested returns true.
-	// This should return the same value that calling FStaticTimeRequestedFunction would return.
+	// The function signature for the static time info getter callback. Only called if WantsStaticTime returns true.
 	using FGetStaticTimeFunction = TFunction<bool(FStaticTimeInfo& OutRequest)>;
-	
+
+	enum class EStaticTimeChannel
+	{
+		None			= 0,
+		FixedTime		= 1 << 0,
+		LocalFixedTime	= 1 << 1
+	};
+	ENUM_CLASS_FLAGS(EStaticTimeChannel);
+
 	// Contributors register an instance of this struct in order to request a static time.
 	struct FStaticTimeContributor
 	{
@@ -39,31 +46,40 @@ namespace UE::DaySequence
 
 		// Provides caller with desired static time information.
 		FGetStaticTimeFunction GetStaticTime;
+
+		// The channel(s) that this static time contributor affects.
+		EStaticTimeChannel Channels = EStaticTimeChannel::FixedTime;
+	};
+
+	struct FStaticTimeChannelData
+	{
+		// Cached blend data
+		int LastBlendWinding = 0;
+		int LastBlendOffset = 0;
+		TOptional<float> LastBlendDelta;
+		TOptional<int> LastBlendDirection;
 	};
 	
 	struct FStaticTimeManager
 	{
 		void AddStaticTimeContributor(const FStaticTimeContributor& NewContributor);
 		void RemoveStaticTimeContributor(const UObject* UserObject);
-		bool HasStaticTime() const;
-		float GetStaticTime(float InitialTime, float DayLength) const;
+		bool HasStaticTime(EStaticTimeChannel InChannels = EStaticTimeChannel::FixedTime) const;
+		float GetStaticTime(float InitialTime, float DayLength, EStaticTimeChannel InChannels = EStaticTimeChannel::FixedTime) const;
 		
 	private:
-		void ResetBlendState() const;
+		void ResetBlendState(EStaticTimeChannel InChannels) const;
 		
 		// Handles multiple contributors of the same priority by averaging their weights and times and returning a single desired weight and time
-		FStaticTimeInfo ProcessPriorityGroup(int32 StartIdx, int32 EndIdx) const;
-		
+		FStaticTimeInfo ProcessPriorityGroup(EStaticTimeChannel InChannels, int32 StartIdx, int32 EndIdx) const;
+
 		TArray<FStaticTimeContributor> Contributors;
 
 		// We precompute this when mutating the Contributors array to avoid redundant reiteration over Contributors when computing static time
 		TMap<int32, int32> PriorityGroupSizes;
 
-		// Cached blend data. Mutable because it is set in (Has/Get)StaticTime.
-		mutable int LastBlendWinding = 0;
-		mutable int LastBlendOffset = 0;
-		mutable TOptional<float> LastBlendDelta;
-		mutable TOptional<int> LastBlendDirection;
+		// Mutable because cached data is set in (Has/Get)StaticTime.
+		mutable TMap<EStaticTimeChannel, FStaticTimeChannelData> Channels;
 	};
 }
 

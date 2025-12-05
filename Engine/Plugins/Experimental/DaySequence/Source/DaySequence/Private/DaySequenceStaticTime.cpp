@@ -56,24 +56,28 @@ namespace UE::DaySequence
 		}
 	}
 	
-	bool FStaticTimeManager::HasStaticTime() const
+	bool FStaticTimeManager::HasStaticTime(EStaticTimeChannel InChannels) const
 	{
 		for (const FStaticTimeContributor& Contributor : Contributors)
 		{
-			if (Contributor.UserObject.Get() && Contributor.WantsStaticTime())
+			if (Contributor.UserObject.Get() &&
+				EnumHasAnyFlags(InChannels, Contributor.Channels) &&
+				Contributor.WantsStaticTime())
 			{
 				return true;
 			}
 		}
 
 		// Reset the blend data when static time goes away.
-		ResetBlendState();
+		ResetBlendState(InChannels);
 
 		return false;
 	}
 	
-	float FStaticTimeManager::GetStaticTime(float InitialTime, float DayLength) const
+	float FStaticTimeManager::GetStaticTime(float InitialTime, float DayLength, const EStaticTimeChannel InChannels) const
 	{
+		FStaticTimeChannelData& Channel = Channels.FindOrAdd(InChannels); 
+		
 		float AccumulatedWeight = 0.f;
 		float AccumulatedTime = 0.f;
 		
@@ -86,7 +90,7 @@ namespace UE::DaySequence
 			const int32 PriorityGroupEndIdx = PriorityGroupStartIdx + GroupSize - 1;
 			
 			// Process this group 
-			const FStaticTimeInfo GroupInfo = ProcessPriorityGroup(PriorityGroupStartIdx, PriorityGroupEndIdx);
+			const FStaticTimeInfo GroupInfo = ProcessPriorityGroup(InChannels, PriorityGroupStartIdx, PriorityGroupEndIdx);
 
 			const float EffectiveGroupWeight = (1.f - AccumulatedWeight) * GroupInfo.BlendWeight;
 			const float EffectiveGroupTime = EffectiveGroupWeight * GroupInfo.StaticTime;
@@ -191,11 +195,11 @@ namespace UE::DaySequence
 
 		// Compute LastBlendOffset based on the number of times (incl. direction) BlendDelta
 		// has crossed the TargetTime +/- HalfDayLength mark.
-		if (LastBlendDelta.IsSet() &&
-			LastBlendDirection.IsSet() &&
-			LastBlendDirection.GetValue() != BlendDirection)
+		if (Channel.LastBlendDelta.IsSet() &&
+			Channel.LastBlendDirection.IsSet() &&
+			Channel.LastBlendDirection.GetValue() != BlendDirection)
 		{
-			const float BlendDeltaChange = BlendDelta - LastBlendDelta.GetValue();
+			const float BlendDeltaChange = BlendDelta - Channel.LastBlendDelta.GetValue();
 			if (FMath::Abs(BlendDeltaChange) > HalfDayLength)
 			{
 				// Crossed TargetTime +- HalfDayLength
@@ -205,17 +209,17 @@ namespace UE::DaySequence
 				const int BlendDeltaSign = BlendDeltaChange < 0.f ? 1 : -1;
 				
 				// Record our winding counts based on direction of the crossover.
-				LastBlendWinding += BlendDeltaSign;
-				LastBlendOffset = FMath::WrapExclusive(LastBlendOffset + BlendDeltaSign, -1, 2);
+				Channel.LastBlendWinding += BlendDeltaSign;
+				Channel.LastBlendOffset = FMath::WrapExclusive(Channel.LastBlendOffset + BlendDeltaSign, -1, 2);
 			}
 			else
 			{
 				// Crossed TargetTime
-				if (LastBlendOffset != 0)
+				if (Channel.LastBlendOffset != 0)
 				{
 					// Loop TargetTime + HalfDayLength  <--> TargetTime - HalfDayLength
 					const int BlendDeltaSign = BlendDeltaChange > 0.f ? 1 : -1;
-					LastBlendOffset = FMath::WrapExclusive(LastBlendOffset + BlendDeltaSign, -1, 2);
+					Channel.LastBlendOffset = FMath::WrapExclusive(Channel.LastBlendOffset + BlendDeltaSign, -1, 2);
 				}
 			}
 		}
@@ -223,7 +227,7 @@ namespace UE::DaySequence
 		// Blend against initial value if necessary
 		if (AccumulatedWeight < 1.0f)
 		{
-			float BlendOffset = LastBlendOffset * DayLength;
+			float BlendOffset = Channel.LastBlendOffset * DayLength;
 			const float StartTime = TargetTime + BlendDelta + BlendOffset;
 
 			// Wrap is inclusive of the upper bound. Ensure we wrap around correctly.
@@ -235,33 +239,34 @@ namespace UE::DaySequence
 			}
 
 #if !NO_LOGGING
-			UE_LOG(LogDaySequence, VeryVerbose, TEXT("BlendDelta: %f | BlendDir: %d | BlendWinding: %d | BlendOffset: %f | StartTime: %f | InitialTime: %f | TargetTime: %f"), BlendDelta, BlendDirection, LastBlendWinding, BlendOffset, StartTime, InitialTime, TargetTime);
+			UE_LOG(LogDaySequence, VeryVerbose, TEXT("BlendDelta: %f | BlendDir: %d | BlendWinding: %d | BlendOffset: %f | StartTime: %f | InitialTime: %f | TargetTime: %f"), BlendDelta, BlendDirection, Channel.LastBlendWinding, BlendOffset, StartTime, InitialTime, TargetTime);
 			UE_LOG(LogDaySequence, VeryVerbose, TEXT("AccumTime: %f | AccumWeight: %f"), AccumulatedTime, AccumulatedWeight);
 #endif
 		}
 		else
 		{
-			ResetBlendState();
+			ResetBlendState(InChannels);
 		}
 		
 		// we could probably ensure(AccumulatedWeight is nearly equal to 1.f), leaving out for now
 
-		LastBlendDelta = BlendDelta;
-		LastBlendDirection = BlendDirection;
+		Channel.LastBlendDelta = BlendDelta;
+		Channel.LastBlendDirection = BlendDirection;
 		
 		return AccumulatedTime;
 	}
 
-	void FStaticTimeManager::ResetBlendState() const
+	void FStaticTimeManager::ResetBlendState(const EStaticTimeChannel InChannels) const
 	{
-		LastBlendDirection.Reset();
-		LastBlendDelta.Reset();
-		LastBlendWinding = 0;
-		LastBlendOffset = 0;
+		FStaticTimeChannelData& Channel = Channels.FindOrAdd(InChannels);
+		Channel.LastBlendDirection.Reset();
+		Channel.LastBlendDelta.Reset();
+		Channel.LastBlendWinding = 0;
+		Channel.LastBlendOffset = 0;
 	}
 
 
-	FStaticTimeInfo FStaticTimeManager::ProcessPriorityGroup(int32 StartIdx, int32 EndIdx) const
+	FStaticTimeInfo FStaticTimeManager::ProcessPriorityGroup(const EStaticTimeChannel InChannels, int32 StartIdx, int32 EndIdx) const
 	{
 		FStaticTimeInfo GroupInfo = {0.f, 0.f};
 		int32 GroupContributors = 0;
@@ -270,7 +275,9 @@ namespace UE::DaySequence
 		{
 			const FStaticTimeContributor& CurrentContributor = Contributors[CurrentIdx];
 
-			if (!CurrentContributor.UserObject.Get() || !CurrentContributor.WantsStaticTime())
+			if (!CurrentContributor.UserObject.Get() ||
+				!EnumHasAnyFlags(InChannels, CurrentContributor.Channels) ||
+				!CurrentContributor.WantsStaticTime())
 			{
 				continue;
 			}

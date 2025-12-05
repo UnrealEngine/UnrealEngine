@@ -607,6 +607,8 @@ void UDaySequenceModifierComponent::DisableModifier()
 
 void UDaySequenceModifierComponent::SetInitialTimeOfDay()
 {
+	using namespace UE::DaySequence;
+	
 	if (TargetActor)
 	{
 		const bool bHasAuthority = TargetActor->HasAuthority();
@@ -618,14 +620,17 @@ void UDaySequenceModifierComponent::SetInitialTimeOfDay()
 		{
 		case EDayNightCycleMode::FixedTime:
 		case EDayNightCycleMode::RandomFixedTime:
+		case EDayNightCycleMode::LocalFixedTime:
 			{
 				auto WantsStaticTime = [this]() -> bool
 				{
 					return IsValidChecked(this) && bIsEnabled && bIsComponentEnabled &&
-						(DayNightCycle == EDayNightCycleMode::FixedTime || DayNightCycle == EDayNightCycleMode::RandomFixedTime);
+						(DayNightCycle == EDayNightCycleMode::FixedTime ||
+						DayNightCycle == EDayNightCycleMode::RandomFixedTime ||
+						DayNightCycle == EDayNightCycleMode::LocalFixedTime);
 				};
 
-				auto GetStaticTime = [this, RandomTime, WantsStaticTime](UE::DaySequence::FStaticTimeInfo& OutRequest) -> bool
+				auto GetStaticTime = [this, RandomTime, WantsStaticTime](FStaticTimeInfo& OutRequest) -> bool
 				{
 					if (WantsStaticTime())
 					{
@@ -636,12 +641,10 @@ void UDaySequenceModifierComponent::SetInitialTimeOfDay()
 
 					return false;
 				};
-			
-				TargetActor->RegisterStaticTimeContributor({this, Bias, WantsStaticTime, GetStaticTime});
-			}
-			break;
 
-		case EDayNightCycleMode::LocalFixedTime:
+				EStaticTimeChannel Channel = DayNightCycle == EDayNightCycleMode::LocalFixedTime ? EStaticTimeChannel::LocalFixedTime : EStaticTimeChannel::FixedTime;
+				TargetActor->RegisterStaticTimeContributor({this, Bias, WantsStaticTime, GetStaticTime, Channel});
+			}
 			break;
 
 		case EDayNightCycleMode::StartAtSpecifiedTime:

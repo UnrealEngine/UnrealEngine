@@ -1298,7 +1298,19 @@ float ADaySequenceActor::GetTimeOfDay() const
 
 float ADaySequenceActor::GetApparentTimeOfDay() const
 {
-	float Time = HasStaticTimeOfDay() ? GetStaticTimeOfDay() : GetTimeOfDay();
+	using namespace UE::DaySequence;
+
+	// Query both FixedTime and LocalFixedTime channels for Apparent time of day.
+	constexpr EStaticTimeChannel ApparentChannels = EStaticTimeChannel::FixedTime | EStaticTimeChannel::LocalFixedTime;
+	float Time;
+	if (StaticTimeManager && StaticTimeManager->HasStaticTime(ApparentChannels))
+	{
+		Time = StaticTimeManager->GetStaticTime(GetTimeOfDay(), DayLength.ToHours(), ApparentChannels);
+	}
+	else
+	{
+		Time = GetTimeOfDay();
+	}
 	const bool bUseCurve = bUseInterpCurve && DayInterpCurve && !bForceDisableDayInterpCurve;
 	Time = bUseCurve ? DayInterpCurve->FloatCurve.Eval(Time, Time) : Time;
 	return Time;
@@ -1343,7 +1355,7 @@ bool ADaySequenceActor::HasStaticTimeOfDay() const
 
 float ADaySequenceActor::GetStaticTimeOfDay() const
 {
-	if (StaticTimeManager && HasStaticTimeOfDay())
+	if (HasStaticTimeOfDay())
 	{
 		return StaticTimeManager->GetStaticTime(GetTimeOfDay(), DayLength.ToHours());
 	}
