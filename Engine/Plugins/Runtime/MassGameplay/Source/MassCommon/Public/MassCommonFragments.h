@@ -15,6 +15,14 @@ struct FAgentRadiusFragment : public FMassFragment
 	float Radius = 40.f;
 };
 
+USTRUCT()
+struct FAgentHeightFragment : public FMassFragment
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, Category = "")
+	float Height = 180.f;
+};
+
 /** This is a common type for all the wrappers pointing at UObjects used to copy data from them or set data based on
  *	Mass simulation..
  */

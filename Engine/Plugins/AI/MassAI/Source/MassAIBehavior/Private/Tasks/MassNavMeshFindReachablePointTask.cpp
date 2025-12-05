@@ -16,6 +16,7 @@ bool FMassNavMeshFindReachablePointTask::Link(FStateTreeLinker& Linker)
 {
 	Linker.LinkExternalData(TransformHandle);
 	Linker.LinkExternalData(AgentRadiusHandle);
+	Linker.LinkExternalData(AgentHeightHandle);
 
 	return true;
 }
@@ -31,8 +32,9 @@ EStateTreeRunStatus FMassNavMeshFindReachablePointTask::EnterState(FStateTreeExe
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
 	const FAgentRadiusFragment& AgentRadius = Context.GetExternalData(AgentRadiusHandle);
+	const FAgentHeightFragment& AgentHeight = Context.GetExternalData(AgentHeightHandle);
 	const FVector AgentNavLocation = Context.GetExternalData(TransformHandle).GetTransform().GetLocation();
-	const FNavAgentProperties& NavAgentProperties = FNavAgentProperties(AgentRadius.Radius);
+	const FNavAgentProperties& NavAgentProperties = FNavAgentProperties(AgentRadius.Radius, AgentHeight.Height);
 
 	UNavigationSystemV1* NavMeshSubsystem = Cast<UNavigationSystemV1>(Context.GetWorld()->GetNavigationSystem());
 	const ANavigationData* NavData = NavMeshSubsystem->GetNavDataForProps(NavAgentProperties, AgentNavLocation);
