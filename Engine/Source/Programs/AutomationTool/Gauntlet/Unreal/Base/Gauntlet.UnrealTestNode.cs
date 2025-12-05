@@ -1922,7 +1922,7 @@ namespace Gauntlet
 			{
 				if (!string.IsNullOrEmpty(TestConfig.Map))
 				{
-					Report.SetMetadata("Map", TestConfig.Map);
+					Report.SetMetadata("Map", Path.GetFileName(TestConfig.Map));
 				}
 			}
 		}
