@@ -71,10 +71,10 @@ const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId()
 	return FSkinningSceneExtension::GetRefPoseProviderId();
 }
 
-const FSkinningTransformProvider::FProviderId& GetAnimRuntimeProviderId()
+const FSkinningTransformProvider::FProviderId& GetMeshObjectProviderId()
 {
 	// TODO: Temp until skinning scene extension is refactored into a public API outside of Nanite
-	return FSkinningSceneExtension::GetAnimRuntimeProviderId();
+	return FSkinningSceneExtension::GetMeshObjectProviderId();
 }
 
 FRDGBufferDesc GetCompressedBoneTransformBufferDesc(int32 NumTransforms)

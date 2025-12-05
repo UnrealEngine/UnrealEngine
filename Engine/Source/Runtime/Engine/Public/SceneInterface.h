@@ -15,6 +15,7 @@
 
 class AWorldSettings;
 class IAnimBankTransformProvider;
+class IAnimRuntimeTransformProvider;
 class FArchive;
 class FFloat16Color;
 class FInstanceCullingManager;
@@ -432,6 +433,7 @@ public:
 	virtual void RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) = 0;
 
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() = 0;
+	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() = 0;
 
 	/**
 	 * Adds the unique volumetric cloud component to the scene

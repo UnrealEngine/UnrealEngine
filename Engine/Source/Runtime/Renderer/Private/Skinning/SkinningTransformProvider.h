@@ -197,7 +197,7 @@ private:
 };
 
 RENDERER_API const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();
-RENDERER_API const FSkinningTransformProvider::FProviderId& GetAnimRuntimeProviderId();
+RENDERER_API const FSkinningTransformProvider::FProviderId& GetMeshObjectProviderId();
 
 RENDERER_API FRDGBufferDesc GetCompressedBoneTransformBufferDesc(int32 NumTransforms);
 RENDERER_API FRDGBufferRef GetDefaultCompressedBoneTransformBuffer(FRDGBuilder& GraphBuilder);

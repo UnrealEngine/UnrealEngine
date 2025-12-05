@@ -3508,6 +3508,7 @@ public:
 	virtual void RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override;
 
 	virtual IAnimBankTransformProvider* GetAnimBankTransformProvider() override;
+	virtual IAnimRuntimeTransformProvider* GetAnimRuntimeTransformProvider() override;
 
 	virtual void SetPhysicsField(class FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy) override;
 	virtual void ResetPhysicsField() override;

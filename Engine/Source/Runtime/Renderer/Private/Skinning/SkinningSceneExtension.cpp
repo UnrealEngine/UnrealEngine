@@ -161,7 +161,7 @@ private:
 IMPLEMENT_GLOBAL_SHADER(FRefPoseTransformProviderCS, "/Engine/Private/Skinning/TransformProviders.usf", "RefPoseProviderCS", SF_Compute);
 
 static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
-static FGuid AnimRuntimeProviderId(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
+static FGuid MeshObjectProviderId(ANIM_MESH_OBJECT_TRANSFORM_PROVIDER_GUID);
 
 static void GetDefaultSkinningParameters(FSkinningSceneParameters& OutParameters, FRDGBuilder& GraphBuilder)
 {
@@ -203,8 +203,8 @@ void FSkinningSceneExtension::InitExtension(FScene& InScene)
 		);
 
 		TransformProvider->RegisterProvider(
-			GetAnimRuntimeProviderId(),
-			FSkinningTransformProvider::FOnProvideTransforms::CreateStatic(&FSkinningSceneExtension::ProvideAnimRuntimeTransforms),
+			GetMeshObjectProviderId(),
+			FSkinningTransformProvider::FOnProvideTransforms::CreateStatic(&FSkinningSceneExtension::ProvideMeshObjectTransforms),
 			false /* Use skeleton batching */
 		);
 
@@ -1589,9 +1589,9 @@ const FSkinningTransformProvider::FProviderId& FSkinningSceneExtension::GetRefPo
 	return RefPoseProviderId;
 }
 
-const FSkinningTransformProvider::FProviderId& FSkinningSceneExtension::GetAnimRuntimeProviderId()
+const FSkinningTransformProvider::FProviderId& FSkinningSceneExtension::GetMeshObjectProviderId()
 {
-	return AnimRuntimeProviderId;
+	return MeshObjectProviderId;
 }
 
 void FSkinningSceneExtension::ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context)
@@ -1674,15 +1674,10 @@ void FSkinningSceneExtension::ProvideRefPoseTransforms(FSkinningTransformProvide
 	);
 }
 
-BEGIN_SHADER_PARAMETER_STRUCT(FCopyBufferParameters, )
-	RDG_BUFFER_ACCESS(SrcBuffer, ERHIAccess::CopySrc)
-	RDG_BUFFER_ACCESS(DstBuffer, ERHIAccess::CopyDest)
-END_SHADER_PARAMETER_STRUCT()
-
-void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformProvider::FProviderContext& Context)
+void FSkinningSceneExtension::ProvideMeshObjectTransforms(FSkinningTransformProvider::FProviderContext& Context)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideAnimRuntimeTransforms);
-	RDG_EVENT_SCOPE(Context.GraphBuilder, "ProvideAnimRuntimeTransforms");
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideMeshObjectTransforms);
+	RDG_EVENT_SCOPE(Context.GraphBuilder, "ProvideMeshObjectTransforms");
 
 	uint32 GlobalTransformCount = 0;
 
@@ -1704,7 +1699,7 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 	Context.ScatterUploadBuilder.AddPass(GraphBuilder, TransformUploadBuffer, Context.TransformBuffer, GlobalTransformCount, sizeof(FCompressedBoneTransform), TEXT("Skinning.AnimTransforms"),
 		[Indirections = Context.Indirections, Proxies = Context.Proxies, &ViewFamily = Context.ViewFamily, GlobalTransformCount] (FRDGScatterUploader& ScatterUploader)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideAnimRuntimeTransformsTask);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideMeshObjectTransformsTask);
 
 		int64 NumBonesTotal = 0;
 

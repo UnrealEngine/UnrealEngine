@@ -134,8 +134,8 @@ void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 
 const FGuid& FSkinningSceneExtensionProxy::GetTransformProviderId() const
 {
-	static FGuid AnimRuntimeId(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
-	return AnimRuntimeId;
+	static FGuid MeshObjectProviderId(ANIM_MESH_OBJECT_TRANSFORM_PROVIDER_GUID);
+	return MeshObjectProviderId;
 }
 
 FInstancedSkinningSceneExtensionProxy::FInstancedSkinningSceneExtensionProxy(const UTransformProviderData* TransformProvider, const FSkeletalMeshObject* InMeshObject, const USkinnedAsset* InSkinnedAsset, bool bAllowScaling)

@@ -86,7 +86,7 @@ public:
 	RENDERER_API void GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>& OutPrimitives) const;
 
 	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();
-	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetAnimRuntimeProviderId();
+	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetMeshObjectProviderId();
 
 private:
 	enum ETask : uint32
@@ -243,5 +243,5 @@ private:
 
 public:
 	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
-	RENDERER_API static void ProvideAnimRuntimeTransforms(FSkinningTransformProvider::FProviderContext& Context);
+	RENDERER_API static void ProvideMeshObjectTransforms(FSkinningTransformProvider::FProviderContext& Context);
 };
