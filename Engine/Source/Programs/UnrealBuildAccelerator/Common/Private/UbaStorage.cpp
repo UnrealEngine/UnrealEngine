@@ -465,6 +465,8 @@ namespace uba
 				return false;
 			destGuard.Cancel();
 
+			if (readIsCompressed)
+				out.sourceStoredSize = *(u64*)destData;
 			out.memoryHandle = destMapping;
 			out.storedSize = readFileSize;
 			out.memoryOffset = 0;
