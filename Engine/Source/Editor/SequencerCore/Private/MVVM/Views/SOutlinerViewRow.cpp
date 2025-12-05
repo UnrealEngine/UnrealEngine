@@ -5,9 +5,11 @@
 #include "MVVM/Views/SOutlinerView.h"
 #include "MVVM/Views/STrackLane.h"
 #include "MVVM/Extensions/ISelectableExtension.h"
+#include "MVVM/Extensions/IPinnableExtension.h"
 #include "MVVM/ViewModels/EditorViewModel.h"
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/ViewModels/EditorSharedViewModelData.h"
+#include "MVVM/ViewModels/OutlinerViewModelDragDropOp.h"
 
 
 namespace UE::Sequencer
@@ -176,6 +178,47 @@ TOptional<EItemDropZone> SOutlinerViewRow::OnCanAcceptDrop(const FDragDropEvent&
 	{
 		TargetModel = DropModel;
 		DropModel = DropModel->CastParent<IOutlinerDropTargetOutlinerExtension>();
+	}
+
+	// Check the pinned states of the dragged items vs the dropped items. Pinned items cannot be dragged onto unpinned items, and vice versa.
+	if(TSharedPtr<FOutlinerViewModelDragDropOp> OutlinerDragDropOp = DragDropEvent.GetOperationAs<FOutlinerViewModelDragDropOp>())
+	{
+		bool bSharedPinnedState = false;
+		
+		for (const TWeakViewModelPtr<IOutlinerExtension>& WeakDraggedModel : OutlinerDragDropOp->GetDraggedViewModels())
+		{
+			FViewModelPtr DraggedModel = WeakDraggedModel.Pin();
+			if (!DraggedModel)
+			{
+				continue;
+			}
+			if (TSharedPtr<IPinnableExtension> DraggedPinnable = DraggedModel.ImplicitCast())
+			{
+				if (TSharedPtr<IPinnableExtension> PinnableTarget = TargetModel.ImplicitCast())
+				{
+					if (DraggedPinnable->IsPinned() == PinnableTarget->IsPinned())
+					{
+						bSharedPinnedState = true;
+						break;
+					}
+				}
+				if (TSharedPtr<IPinnableExtension> PinnableDropModel = DropModel.ImplicitCast())
+				{
+					if (DraggedPinnable->IsPinned() == PinnableDropModel->IsPinned())
+					{
+						bSharedPinnedState = true;
+						break;
+					}
+				}
+			}
+			
+		}
+		
+		// If no dragged items match the pinned state of the drop target, then they cannot be dropped.
+		if (!bSharedPinnedState)
+		{
+			return TOptional<EItemDropZone>();
+		}
 	}
 
 	TViewModelPtr<IOutlinerDropTargetOutlinerExtension> DropTarget = DropModel.ImplicitCast();
