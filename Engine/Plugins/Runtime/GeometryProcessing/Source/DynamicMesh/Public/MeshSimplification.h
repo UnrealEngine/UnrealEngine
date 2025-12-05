@@ -28,7 +28,8 @@ enum class ESimplificationResult
 	Failed_NotAnEdge = 7,
 	Failed_IsolatedTriangle = 8,
 	Failed_GeometricDeviation = 9,
-	Ignored_CreatesTinyTriangle = 10
+	Ignored_CreatesTinyTriangle = 10,
+	Failed_ConstraintDeviation = 11
 };
 
 enum class ERegularizeSimplificationMethod
@@ -91,6 +92,11 @@ public:
 	 * This is moderately expensive and in some cases can result in lower-quality meshes. Disabled by default.
 	 */
 	bool bPreventTinyTriangles = false;
+
+	/**
+	 * If true, we prevent collapses that would move edge midpoints away from their constraint target by more than the edge constraint's threshold distance (if any)
+	 */
+	bool bLimitConstrainedSeamMovement = false;
 
 	/** 
 	 * If greater than 0, we will add a regularization term with this weight.
@@ -335,13 +341,25 @@ protected:
 		return IsBoundaryVtxCache[vid];
 	}
 
+	// Optional additional info to support edge collapses in more configurations
+	// i.e. for tri ABC, if edge AB is not constrained, but AC and BC are, 
+	// it is *sometimes* safe to collapse AB *if* we also remove constraints from 
+	// vertex B and edges B(AC) after the collapse. (As long as B is not otherwise constrained)
+	struct FCollapseInfo
+	{
+		TArray<int32, TInlineAllocator<2>> UnconstrainVIDs;
+		TArray<int32, TInlineAllocator<2>> UnconstrainEIDs;
+	};
+
 	/**
 	* Figure out if we can collapse edge eid=[a,b] under current constraint set
-	* This depends on the base class function FMeshRefinerBase::CanCollapseEdge, 
-	* but includes additional restrictions specified by the CollapseMode of this simplifier.
-	* See the base class for description of parameters.
+	* Similar to the base class FMeshRefinerBase::CanCollapseEdge, but with
+	* simplifier-specific modifications (some more flexibility and restrictions depending on CollapseMode)
+	* 
+	* @param OutCollapseInfo If non-null, we can allow more edge collapses that require some additional post-collapse updates
+	* See the similar base class for description of the other parameters.
 	*/
-	bool CanCollapseEdge(int edgeID, int a, int b, int c, int d, int t0, int t1, int& collapse_to) const;
+	bool CanCollapseEdge(int edgeID, int a, int b, int c, int d, int t0, int t1, int& collapse_to, FCollapseInfo* OutCollapseInfo = nullptr) const;
 
 
 	/**
@@ -383,6 +401,17 @@ protected:
 	 * @param td triangle on other side of edge
 	 */
 	bool CheckIfCollapseWithinGeometricTolerance(int vid, int vother, const FVector3d& newv, int tc, int td);
+
+	/**
+	 * Check if edge collapse would violate edge constraint tolerance
+	 * @param VKeep First edge vertex
+	 * @param VRemove Other edge vertex
+	 * @param NewPosition New vertex position after collapse
+	 * @param TC triangle on one side of edge
+	 * @return true if collapsing the edge won't move constrained edge midpoints too far from their projection targets
+	 */
+	bool CheckIfCollapseWithinEdgeConstraintsTolerance(int VKeep, int VRemove, const FVector3d& NewPosition, int TC);
+	
 
 
 	/*

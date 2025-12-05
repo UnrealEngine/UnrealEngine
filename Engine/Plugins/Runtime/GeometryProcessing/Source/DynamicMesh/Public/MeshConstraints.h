@@ -50,11 +50,15 @@ public:
 	/** This ID is not a constraint, but can be used to find descendants of a constrained input edge after splits */
 	int TrackingSetID;
 
+	/** Squared tolerance distance: if positive, edge should not move farther than this distance from Target (if set, and feature is enabled; see TMeshSimplification::bLimitConstrainedSeamMovement) */
+	float DistanceToleranceSq = -1.f;
+
 	FEdgeConstraint()
 	{
 		RefineFlags = EEdgeRefineFlags::NoConstraint;
 		Target = nullptr;
 		TrackingSetID = -1;
+		DistanceToleranceSq = -1.f;
 	}
 
 	explicit FEdgeConstraint(EEdgeRefineFlags ConstraintFlags)
