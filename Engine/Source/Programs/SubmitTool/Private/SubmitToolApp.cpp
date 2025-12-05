@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "SubmitToolCoreUtils.h"
 #include "Models/SubmitToolUserPrefs.h"
+#include "Logic/Services/SourceControl/SubmitToolPerforce.h"
 
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "RequiredProgramMainCPPInclude.h"
@@ -206,14 +207,30 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	// initialize the configuration system
 	FConfiguration::Init();
 
-	// allow running multiple parallel instances of UAT
-	FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATMutexNoWait"), TEXT("1"));
-	UE_LOG(LogSubmitToolDebug, Log, TEXT("Set environment variable uebp_UATMutexNoWait=1 to allow running multiple parallel instances of UAT."));
-
 	// App Scope
 	{
 		UE_LOG(LogSubmitTool, Log, TEXT("Version %s"), *FAppVersion::GetVersion());
+		TSharedPtr<ISTSourceControlService> SourceControlService = MakeShared<FSubmitToolPerforce>();
+		
+		// Sync up the config as early as possible
+		UE::Tasks::TTask<TSharedRef<FSCCommand>> SyncCommand = SyncUpConfigFiles(SourceControlService);
 		TUniquePtr<FSubmitToolUserPrefs> UserPrefs = FSubmitToolUserPrefs::Initialize(GetUserPrefsPath());
+
+		// allow running multiple parallel instances of UAT
+		FPlatformMisc::SetEnvironmentVar(TEXT("uebp_UATMutexNoWait"), TEXT("1"));
+		UE_LOG(LogSubmitToolDebug, Log, TEXT("Set environment variable uebp_UATMutexNoWait=1 to allow running multiple parallel instances of UAT."));
+
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::InitializeUI);
+			// crank up a normal Slate application using the platform's standalone renderer while the sync is in progress
+			FSlateApplication::InitializeAsStandaloneApplication(GetStandardStandaloneRenderer());
+			FAppStyle::SetAppStyleSet(FSubmitToolStyle::Get());
+			FSlateApplication::InitHighDPI(true);
+		}
+
+		// Wait for the sync since everything else needs the config.
+		SyncCommand.Wait();
+		SyncCommand = { };
 
 		FString ParameterFile;
 		CmdLineParameters.GetValue(FSubmitToolCmdLine::ParameterFile, ParameterFile);
@@ -221,13 +238,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		FSubmitToolParameters Parameters = ParametersBuilder.Build();
 
 		// Create a new instance of model Interface so that UI can communicate
-		// Do this early to kick off any async tasks while we are taking time to build and initialize the actual UI app
-		TUniquePtr<FModelInterface> ModelInterface = MakeUnique<FModelInterface>(Parameters);
-
-		// crank up a normal Slate application using the platform's standalone renderer
-		FSlateApplication::InitializeAsStandaloneApplication(GetStandardStandaloneRenderer());
-		FAppStyle::SetAppStyleSet(FSubmitToolStyle::Get());
-		FSlateApplication::InitHighDPI(true);
+		TUniquePtr<FModelInterface> ModelInterface = MakeUnique<FModelInterface>(Parameters, SourceControlService);	
 
 		// Build the slate ui
 		TUniquePtr<FSlateUI> SlateUI = MakeSlateUI(ModelInterface.Get());
@@ -255,6 +266,50 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	FEngineLoop::AppExit();
 
 	return 0;
+}
+
+UE::Tasks::TTask<TSharedRef<FSCCommand>> SyncUpConfigFiles(const TSharedPtr<ISTSourceControlService>& InSourceControlService)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::SyncUpConfigFiles);
+	const FString Root = FConfiguration::Substitute(TEXT("$(root)"));
+	TArray<FString> Files{
+		Root / TEXT("Engine/Restricted/NotForLicensees/Config/Mac/MacSubmitTool.ini"),
+		Root / TEXT("Engine/Restricted/NotForLicensees/Config/Linux/LinuxSubmitTool.ini"),
+		Root / TEXT("Engine/Restricted/NotForLicensees/Config/Windows/WindowsSubmitTool.ini"),
+		Root / TEXT("Engine/Restricted/NotForLicensees/Config/SubmitTool.ini")
+	};
+
+	//Files.Add(Root / TEXT("*/Config/Mac/MacSubmitTool.ini"));
+	//Files.Add(Root / TEXT("*/Config/Linux/LinuxSubmitTool.ini"));
+	//Files.Add(Root / TEXT("*/Config/Windows/WindowsSubmitTool.ini"));
+	//Files.Add(Root / TEXT("*/Config/SubmitTool.ini"));
+
+	IFileManager::Get().IterateDirectory(*Root,
+		[&Files](const TCHAR* FileOrDir, bool bIsDir)
+		{
+			if (bIsDir)
+			{
+				FString Dir = { FileOrDir };
+				if (!Dir.Contains(TEXT("Engine"), ESearchCase::IgnoreCase))
+				{
+					const FString Extension = TEXT(".uproject");
+					TArray<FString> UProjects;
+					IFileManager::Get().FindFiles(UProjects, FileOrDir, *Extension);
+
+					if (UProjects.Num() != 0)
+					{
+						Files.Add(Dir / TEXT("Config/Mac/MacSubmitTool.ini"));
+						Files.Add(Dir / TEXT("Config/Linux/LinuxSubmitTool.ini"));
+						Files.Add(Dir / TEXT("Config/Windows/WindowsSubmitTool.ini"));
+						Files.Add(Dir / TEXT("Config/SubmitTool.ini"));
+					}
+				}
+			}
+			return true;
+		}
+	);
+
+	return InSourceControlService->RunCommand(TEXT("sync"), MoveTemp(Files), true);
 }
 
 FString GetUserPrefsPath()

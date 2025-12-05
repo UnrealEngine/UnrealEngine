@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "ISubmitToolService.h"
 #include "ISourceControlProvider.h"
+#include "Parameters/SubmitToolParameters.h"
 #include "Memory/SharedBuffer.h"
 #include "Tasks/Task.h"
 #include "Misc/Base64.h"
@@ -83,6 +84,7 @@ struct FSCCommand
 	FString Command;
 	TArray<FString> Args;
 	bool bCollectData = false;
+	bool bSilentErrors = false;
 	// out
 	FSCCRecordSet Values;
 	FSourceControlResultInfo Results;
@@ -99,6 +101,7 @@ using FOnSCCCommandComplete = TDelegate<void(const FSCCommand&)>;
 class ISTSourceControlService : public ISubmitToolService
 {
 public:
+	virtual void InitializeParameters(const FSubmitToolParameters& InParameters) = 0;
 	virtual const TUniquePtr<ISourceControlProvider>& GetProvider() const = 0;
 	virtual void GetUsers(const FOnUsersGet::FDelegate& Callback) = 0;
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) = 0;
@@ -126,11 +129,11 @@ public:
 	virtual bool IsBusy() const = 0;
 
 	// Runs the command in a task thread and the provided callback in a dependent GT task.
-	void RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback)
+	void RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, FOnSCCCommandComplete InCompleteCallback, bool bSilentErrors = false)
 	{
 		check(InCompleteCallback.IsBound());
-		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs));
-		UE::Tasks::FTask CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, InCompleteCallback]
+		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), false, bSilentErrors);
+		UE::Tasks::FTask CommandTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, InCompleteCallback, bSilentErrors]
 		{
 			Command->bSuccess = RunCommandInternal(*Command);
 			UE::Tasks::Launch(UE_SOURCE_LOCATION, [InCompleteCallback, Command]
@@ -142,10 +145,10 @@ public:
 	}
 
 	// Runs the command in a task thread, calling GetResult() will wait until the task is completed and return the command data.
-	UE::Tasks::TTask<TSharedRef<FSCCommand>> RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs)
+	UE::Tasks::TTask<TSharedRef<FSCCommand>> RunCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, bool bSilentErrors = false)
 	{
-		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs));
-		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command]
+		TSharedRef<FSCCommand> Command = MakeShared<FSCCommand>(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), false, bSilentErrors);
+		return UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Command, bSilentErrors]
 		{
 			Command->bSuccess = RunCommandInternal(*Command);
 			return Command;
@@ -153,9 +156,9 @@ public:
 	}
 
 	// Runs the command synchronously and returns the command data
-	FSCCommand RunSyncCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs)
+	FSCCommand RunSyncCommand(FString&& InCommand, TArray<FString>&& InAdditionalArgs, bool bSilentErrors = false)
 	{
-		FSCCommand Command(MoveTemp(InCommand), MoveTemp(InAdditionalArgs));
+		FSCCommand Command(MoveTemp(InCommand), MoveTemp(InAdditionalArgs), false, bSilentErrors);
 		Command.bSuccess = RunCommandInternal(Command);
 		return MoveTemp(Command);
 	}

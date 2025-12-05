@@ -33,6 +33,7 @@ FTasksService::~FTasksService()
 
 void FTasksService::InitializeTasks(const TArray<TSharedRef<FValidatorBase>>& InTasks)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTasksService::InitializeTasks);
 	for(const TSharedRef<FValidatorBase>& Task : InTasks)
 	{
 		if(!Task->Activate())

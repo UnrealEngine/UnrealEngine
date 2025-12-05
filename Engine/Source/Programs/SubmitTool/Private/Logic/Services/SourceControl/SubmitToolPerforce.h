@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "Parameters/SubmitToolParameters.h"
 #include "PerforceData.h"
 #include "Containers/Ticker.h"
 #include "Containers/LockFreeFixedSizeAllocator.h"
@@ -73,9 +72,11 @@ private:
 class FSubmitToolPerforce final : public ISTSourceControlService
 {
 public:
-	FSubmitToolPerforce(const FSubmitToolParameters& InParameters);
+	FSubmitToolPerforce();
 	~FSubmitToolPerforce();
 
+
+	virtual void InitializeParameters(const FSubmitToolParameters& InParameters);
 	virtual const TUniquePtr<ISourceControlProvider>& GetProvider() const override;
 	virtual void GetUsers(const FOnUsersGet::FDelegate& Callback) override;
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) override;
@@ -115,7 +116,7 @@ private:
 	void ParseStreamCommand(const FSCCommand& InCompletedCommand, const FString& InRequestedStream = FString(), bool bParseHierarchy = true);
 	void WaitForInitialStreamTask();
 
-	const FSubmitToolParameters& Parameters;
+	TArray<FString> GroupsToExclude;
 	TMap<FString, TSharedPtr<FUserData>> CachedUsers;
 	TArray<TSharedPtr<FUserData>> CachedUsersArray;
 	TArray<TSharedPtr<FString>> CachedGroupsArray;

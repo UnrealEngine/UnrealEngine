@@ -38,8 +38,8 @@
 ESubmitToolAppState FModelInterface::SubmitToolState = ESubmitToolAppState::Initializing;
 FOnStateChanged FModelInterface::OnStateChanged;
 
-FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
-	Parameters(InParameters)
+FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters, TSharedPtr<ISTSourceControlService>& InSourceControlService) :
+	Parameters(InParameters), SourceControlService(InSourceControlService)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::FModelInterface);
 
@@ -61,7 +61,7 @@ FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 		ServiceProvider->RegisterService<ICacheDataService>(MakeShared<FCacheDataService>(Parameters.GeneralParameters));
 	}
 
-	SourceControlService = MakeShared<FSubmitToolPerforce>(InParameters);
+	SourceControlService->InitializeParameters(InParameters);
 	ServiceProvider->RegisterService<ISTSourceControlService>(SourceControlService.ToSharedRef());
 	ValidationService = MakeShared<FTasksService>(InParameters.Validators, TEXT("SubmitTool.StandAlone.Validator"));
 	ServiceProvider->RegisterService<FTasksService>(ValidationService.ToSharedRef(), TEXT("ValidationService"));
@@ -198,6 +198,7 @@ void FModelInterface::Dispose() const
 
 void FModelInterface::ParseValidators() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::ParseValidators);
 	TArray<TSharedRef<FValidatorBase>> Tasks;
 
 	for (const TPair<FName, FString> DefinitionPair : Parameters.Validators)
@@ -277,6 +278,7 @@ void FModelInterface::ParseValidators() const
 
 void FModelInterface::ParsePreSubmitOperations() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::ParsePreSubmitOperations);
 	TArray<TSharedRef<FValidatorBase>> Tasks;
 
 	for (const TPair<FName, FString> DefinitionPair : Parameters.PresubmitOperations)

@@ -77,7 +77,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateChanged, const ESubmitToolAppState 
 class FModelInterface
 {
 public:
-	FModelInterface(const FSubmitToolParameters& InParameters);
+	FModelInterface(const FSubmitToolParameters& InParameters, TSharedPtr<ISTSourceControlService>& InSourceControlService);
 	~FModelInterface();
 	void Dispose() const;
 	void ParseValidators() const;

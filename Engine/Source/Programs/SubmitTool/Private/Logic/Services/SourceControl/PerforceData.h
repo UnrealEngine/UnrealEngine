@@ -18,7 +18,7 @@ THIRD_PARTY_INCLUDES_END
 #define LOCTEXT_NAMESPACE "SubmitToolPerforce"
 
 UENUM()
-enum class EP4ClientUserFlags
+enum class EP4ClientUserFlags : uint64
 {
 	None = 0,
 	/** The server uses unicode */
@@ -27,7 +27,8 @@ enum class EP4ClientUserFlags
 	CollectData = 1 << 1,
 	UseZTag = 1 << 2,
 	UseClient = 1 << 3,
-	UseUser = 1 << 4
+	UseUser = 1 << 4,
+	SilentErrors = 1 << 5,
 };
 
 ENUM_CLASS_FLAGS(EP4ClientUserFlags)

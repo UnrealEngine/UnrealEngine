@@ -105,8 +105,7 @@ size_t FConnectionPool::CreateConnection()
 	return P4Connections.Add(MakeUnique<FClientApiWrapper>(MoveTemp(P4Client), FOnIsCancelled::CreateLambda([this] { return bWantsCancel.load(); })));
 }
 
-FSubmitToolPerforce::FSubmitToolPerforce(const FSubmitToolParameters& InParameters)
-: Parameters(InParameters)
+FSubmitToolPerforce::FSubmitToolPerforce()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::FSubmitToolPerforce);
 
@@ -168,6 +167,11 @@ FSubmitToolPerforce::~FSubmitToolPerforce()
 	FTSTicker::RemoveTicker(TickHandle);
 }
 
+void FSubmitToolPerforce::InitializeParameters(const FSubmitToolParameters& InParameters)
+{
+	GroupsToExclude = InParameters.GeneralParameters.GroupsToExclude;
+}
+
 const TUniquePtr<ISourceControlProvider>& FSubmitToolPerforce::GetProvider() const
 {
 	return SCCProvider;
@@ -187,6 +191,7 @@ UE::Tasks::TTask<TSharedRef<FSCCommand>> FSubmitToolPerforce::GetStream(const FS
 
 void FSubmitToolPerforce::ParseStreamCommand(const FSCCommand& InCompletedCommand, const FString& InRequestedStream, bool bParseHierarchy)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::ParseStreamCommand);
 	if (InCompletedCommand.bSuccess && InCompletedCommand.Values.Num() > 0 && InCompletedCommand.Values[0].Contains(TEXT("Stream")))
 	{
 		TUniquePtr<FSCCStream> Stream = MakeUnique<FSCCStream>(InCompletedCommand.Values[0][TEXT("Stream")], InCompletedCommand.Values[0][TEXT("Parent")], InCompletedCommand.Values[0][TEXT("Type")]);
@@ -562,7 +567,7 @@ void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 
 				TArray<TSharedPtr<FString>> GroupsResults;
 
-				FGroupsClientUser P4User(ResultValues, bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None, ResultInfo, GroupsResults, Parameters.GeneralParameters.GroupsToExclude);
+				FGroupsClientUser P4User(ResultValues, bIsUnicodeServer ? EP4ClientUserFlags::UnicodeServer : EP4ClientUserFlags::None, ResultInfo, GroupsResults, GroupsToExclude);
 
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolPerforce::RunP4Command_groups);
@@ -770,7 +775,13 @@ void FSubmitToolPerforce::GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegat
 
 bool FSubmitToolPerforce::RunCommandInternal(FSCCommand& Command)
 {
-	return RunP4Command(Command);
+	EP4ClientUserFlags Flags = DefaultFlags;
+	if (Command.bSilentErrors)
+	{
+		Flags |= EP4ClientUserFlags::SilentErrors;
+	}
+
+	return RunP4Command(Command, Flags);
 }
 
 const TArray<FSCCStream*>& FSubmitToolPerforce::GetClientStreams() const
@@ -985,7 +996,14 @@ bool FSubmitToolPerforce::RunP4Command(FSCCommand& Command, EP4ClientUserFlags C
 	{
 		for(const FText& Error : Command.Results.ErrorMessages)
 		{
-			UE_LOG(LogSubmitToolP4, Error, TEXT("%s: %s"), *FullCommand, *Error.ToString());
+			if (EnumHasAnyFlags(CmdFlags, EP4ClientUserFlags::SilentErrors))
+			{
+				UE_LOG(LogSubmitToolP4Debug, Error, TEXT("%s: %s"), *FullCommand, *Error.ToString());
+			}
+			else
+			{
+				UE_LOG(LogSubmitToolP4, Error, TEXT("%s: %s"), *FullCommand, *Error.ToString());
+			}
 		}
 	}
 
