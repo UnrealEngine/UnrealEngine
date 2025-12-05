@@ -64,7 +64,7 @@ bool UAbstractSkeletonSetBinding::AddBoneToSet(const FName BoneName, const FName
 	FAbstractSkeleton_BoneBinding& Binding = BoneBindings.AddDefaulted_GetRef();
 	Binding.BoneName = BoneName;
 	Binding.SetName = SetName;
-	RebuildBindingData();
+	OnBindingsChanged();
 
 	return true;
 }
@@ -79,7 +79,7 @@ bool UAbstractSkeletonSetBinding::RemoveBoneFromSet(const FName BoneName)
 	if (BindingIndex != INDEX_NONE)
 	{
 		BoneBindings.RemoveAtSwap(BindingIndex);
-		RebuildBindingData();
+		OnBindingsChanged();
 		return true;
 	}
 	else
@@ -148,7 +148,7 @@ bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIde
 		if (ensure(UnboundAttribute))
 		{
 			UnboundAttribute->SetName = SetName;
-			RebuildBindingData();
+			OnBindingsChanged();
 			return true;
 		}
 		else
@@ -160,7 +160,7 @@ bool UAbstractSkeletonSetBinding::AddAttributeToSet(const FAnimationAttributeIde
 	FAbstractSkeleton_AttributeBinding& Binding = AttributeBindings.AddDefaulted_GetRef();
 	Binding.Attribute = Attribute;
 	Binding.SetName = SetName;
-	RebuildBindingData();
+	OnBindingsChanged();
 
 	return true;
 }
@@ -185,7 +185,7 @@ bool UAbstractSkeletonSetBinding::RemoveAttributeFromSet(const FAnimationAttribu
 			Binding.SetName = NAME_None;
 		}
 
-		RebuildBindingData();
+		OnBindingsChanged();
 		return true;
 	}
 	else
@@ -208,7 +208,13 @@ bool UAbstractSkeletonSetBinding::RemoveAllFromSet(const FName SetName)
 			return Binding.SetName == SetName;
 		});
 
-	return bCountRemoved > 0;
+	if (bCountRemoved > 0)
+	{
+		OnBindingsChanged();
+		return true;
+	}
+
+	return false;
 }
 
 bool UAbstractSkeletonSetBinding::IsAttributeInSet(const FAnimationAttributeIdentifier Attribute) const
@@ -235,6 +241,16 @@ const TConstArrayView<FAbstractSkeleton_AttributeBinding> UAbstractSkeletonSetBi
 const UE::UAF::FAttributeBindingDataPtr& UAbstractSkeletonSetBinding::GetAttributeBindingData() const
 {
 	return AttributeBindingData;
+}
+
+void UAbstractSkeletonSetBinding::OnBindingsChanged()
+{
+	RebuildBindingData();
+
+#if WITH_EDITOR
+	// Notify external listeners a change has been made
+	OnBindingsChangedDelegate.Broadcast();
+#endif
 }
 
 void UAbstractSkeletonSetBinding::RebuildBindingData()
@@ -271,7 +287,7 @@ bool UAbstractSkeletonSetBinding::SetSkeleton(const TObjectPtr<USkeleton> InSkel
 	BoneBindings.Empty();
 	AttributeBindings.Empty();
 
-	RebuildBindingData();
+	OnBindingsChanged();
 
 #if WITH_EDITOR
 	if (InSkeleton)
@@ -308,7 +324,7 @@ bool UAbstractSkeletonSetBinding::SetSetCollection(const TObjectPtr<UAbstractSke
 	BoneBindings.Empty();
 	AttributeBindings.Empty();
 
-	RebuildBindingData();
+	OnBindingsChanged();
 
 #if WITH_EDITOR
 	if (InSetCollection)
@@ -326,6 +342,7 @@ TObjectPtr<const UAbstractSkeletonSetCollection> UAbstractSkeletonSetBinding::Ge
 }
 
 #if WITH_EDITOR
+
 void UAbstractSkeletonSetBinding::OnSkeletonChanged()
 {
 	RebuildBindingData();
@@ -335,4 +352,15 @@ void UAbstractSkeletonSetBinding::OnSetCollectionChanged()
 {
 	RebuildBindingData();
 }
-#endif
+
+FDelegateHandle UAbstractSkeletonSetBinding::RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate)
+{
+	return OnBindingsChangedDelegate.Add(InDelegate);
+}
+
+bool UAbstractSkeletonSetBinding::UnregisterOnBindingsChanged(const FDelegateHandle InHandle)
+{
+	return OnBindingsChangedDelegate.Remove(InHandle);
+}
+
+#endif // WITH_EDITOR

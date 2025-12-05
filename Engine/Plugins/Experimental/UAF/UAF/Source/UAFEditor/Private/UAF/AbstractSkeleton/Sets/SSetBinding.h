@@ -20,7 +20,6 @@ namespace UE::UAF::Sets
 	class SSetBinding : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 	{
 		SLATE_BEGIN_ARGS(SSetBinding) {}
-			SLATE_EVENT(FSimpleDelegate, OnTreeRefreshed)
 		SLATE_END_ARGS()
 
 	public:
@@ -105,28 +104,33 @@ namespace UE::UAF::Sets
 
 		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding);
 
+		void SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding);
+
+	private:
+		/** SCompoundWidget */
+		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
 		/** FSelfRegisteringEditorUndoClient interface */
 		virtual void PostUndo(bool bSuccess) override;
 		virtual void PostRedo(bool bSuccess) override;
 
 		void RepopulateTreeData();
 
-		void SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding);
+		void BindCommands();
 
-	private:
-		virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+		void ExpandAllTreeItems();
+
+		TArray<TSharedPtr<ITreeItem>> GetAllTreeItems();
+
+		// Called when the bindings inside the set binding asset we're editing have been modified
+		void HandleBindingsChanged();
 
 		TSharedRef<ITableRow> TreeView_OnGenerateRow(TSharedPtr<ITreeItem> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 		void TreeView_OnGetChildren(TSharedPtr<ITreeItem> InItem, TArray<TSharedPtr<ITreeItem>>& OutChildren);
 
 		TSharedPtr<SWidget> TreeView_OnContextMenuOpening();
-
-		void ExpandAllTreeItems();
-
-		void BindCommands();
-
-		TArray<TSharedPtr<ITreeItem>> GetAllTreeItems();
 
 	public:
 		TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
@@ -140,9 +144,9 @@ namespace UE::UAF::Sets
 
 		TSharedPtr<FUICommandList> CommandList;
 
-		FSimpleDelegate OnTreeRefreshed;
+		FDelegateHandle OnBindingsChangedHandle;
 
-		bool bRepopulating = false;
+		bool bTreeDirty = false;
 	};
 
 }

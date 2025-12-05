@@ -94,11 +94,19 @@ public:
 	// Returns the baked binding data
 	UE_API const UE::UAF::FAttributeBindingDataPtr& GetAttributeBindingData() const;
 
+#if WITH_EDITOR
+	UE_API FDelegateHandle RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate&& InDelegate);
+	UE_API bool UnregisterOnBindingsChanged(const FDelegateHandle InHandle);
+#endif
+
 private:
 #if WITH_EDITOR
 	void OnSkeletonChanged();
 	void OnSetCollectionChanged();
 #endif
+
+	// Called internally whenever a change is made to the attribute bindings (bones + attributes)
+	void OnBindingsChanged();
 
 	void RebuildBindingData();
 
@@ -122,6 +130,8 @@ private:
 
 #if WITH_EDITOR
 	FDelegateHandle SetCollectionChangedHandle;
+
+	FSimpleMulticastDelegate OnBindingsChangedDelegate;
 #endif
 };
 

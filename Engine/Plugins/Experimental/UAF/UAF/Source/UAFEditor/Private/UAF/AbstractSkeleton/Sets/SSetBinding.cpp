@@ -19,10 +19,14 @@
 // TODO: Move to UE::UAF::Editor
 namespace UE::UAF::Sets
 {
-void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
+	void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
 	{
 		SetBinding = InSetBinding;
-		OnTreeRefreshed = InArgs._OnTreeRefreshed;
+
+		if (SetBinding.IsValid())
+		{
+			OnBindingsChangedHandle = SetBinding->RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SSetBinding::HandleBindingsChanged));
+		}
 
 		ChildSlot
 			[
@@ -92,6 +96,15 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 		BindCommands();
 	}
 
+	void SSetBinding::Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime)
+	{
+		if (bTreeDirty)
+		{
+			RepopulateTreeData();
+			bTreeDirty = false;
+		}
+	}
+
 	FReply SSetBinding::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 	{
 		if (CommandList->ProcessCommandBindings(InKeyEvent))
@@ -144,112 +157,121 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 
 	void SSetBinding::SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
 	{
+		if (SetBinding.IsValid())
+		{
+			SetBinding->UnregisterOnBindingsChanged(OnBindingsChangedHandle);
+		}
+
 		SetBinding = InSetBinding;
+
+		if (SetBinding.IsValid())
+		{
+			OnBindingsChangedHandle = SetBinding->RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SSetBinding::HandleBindingsChanged));
+		}
+
 		RepopulateTreeData();
 	}
 
 	void SSetBinding::RepopulateTreeData()
 	{
-		if (!bRepopulating)
+		// Save the current expanded state of each tree item
+		// - Only Set items can contain children so only Set items can be expanded/collapsed
+		TSet<FName> ClosedSetCollections;
 		{
-			TGuardValue<bool> RecursionGuard(bRepopulating, true);
-
-			// Save the current expanded state of each tree item
-			// - Only Set items can contain children so only Set items can be expanded/collapsed
-			TSet<FName> ClosedSetCollections;
+			for (TSharedPtr<ITreeItem> TreeItem : GetAllTreeItems())
 			{
-				for (TSharedPtr<ITreeItem> TreeItem : GetAllTreeItems())
+				if (TreeItem->GetType() == FTreeItem_Set::StaticGetType() && !TreeView->IsItemExpanded(TreeItem))
 				{
-					if (TreeItem->GetType() == FTreeItem_Set::StaticGetType() && !TreeView->IsItemExpanded(TreeItem))
-					{
-						TSharedPtr<FTreeItem_Set> SetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TreeItem);
-						ClosedSetCollections.Add(SetTreeItem->Set.SetName);
-					}
+					TSharedPtr<FTreeItem_Set> SetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TreeItem);
+					ClosedSetCollections.Add(SetTreeItem->Set.SetName);
 				}
 			}
+		}
 			
-			// Rebuild tree data
-			RootItems.Reset();
+		// Rebuild tree data
+		RootItems.Reset();
 
-			if (SetBinding.IsValid())
-			{
-				TMap<FName, TSharedPtr<FTreeItem_Set>> TreeItemMap;
+		if (SetBinding.IsValid())
+		{
+			TMap<FName, TSharedPtr<FTreeItem_Set>> TreeItemMap;
 				
-				if (SetBinding->GetSetCollection())
+			if (SetBinding->GetSetCollection())
+			{
+				for (const FAbstractSkeletonSet& Set : SetBinding->GetSetCollection()->GetSetHierarchy())
 				{
-					for (const FAbstractSkeletonSet& Set : SetBinding->GetSetCollection()->GetSetHierarchy())
+					TSharedPtr<FTreeItem_Set> SetItem = MakeShared<FTreeItem_Set>(*this, Set, false);
+
+					if (Set.ParentSetName == NAME_None)
 					{
-						TSharedPtr<FTreeItem_Set> SetItem = MakeShared<FTreeItem_Set>(*this, Set, false);
-
-						if (Set.ParentSetName == NAME_None)
-						{
-							RootItems.Add(SetItem);
-						}
-						else
-						{
-							ensure(TreeItemMap.Contains(Set.ParentSetName));
-							
-							TSharedPtr<FTreeItem_Set> ParentItem = TreeItemMap[Set.ParentSetName];
-							ParentItem->Children.Add(SetItem);
-						}
-
-						TreeItemMap.Add(Set.SetName, SetItem);
-					}
-				}
-
-				for (const FAbstractSkeleton_BoneBinding& Binding : SetBinding->GetBoneBindings())
-				{
-					TSharedPtr<FTreeItem_Bone> BindingItem = MakeShared<FTreeItem_Bone>(*this, Binding);
-
-					if (TreeItemMap.Contains(Binding.SetName))
-					{
-						TSharedPtr<FTreeItem_Set> SetItem = TreeItemMap[Binding.SetName];
-						SetItem->Children.Insert(BindingItem, 0);
+						RootItems.Add(SetItem);
 					}
 					else
 					{
-						// This binding binds to a set that no longer exists in the set collection
-						// These bindings are not auto-deleted to avoid implicit destructive edits
-						// This binding can be fixed by re-adding the set in the set collection or
-						// by removing this binding. Show this binding as an orphan.
-
-						TSharedPtr<FTreeItem_Set> DeletedSet = MakeShared<FTreeItem_Set>(*this, FAbstractSkeletonSet(Binding.SetName, NAME_None), true);
-						DeletedSet->Children.Insert(BindingItem, 0);
-
-						TreeItemMap.Add(Binding.SetName, DeletedSet);
-						RootItems.Add(DeletedSet);
+						ensure(TreeItemMap.Contains(Set.ParentSetName));
+							
+						TSharedPtr<FTreeItem_Set> ParentItem = TreeItemMap[Set.ParentSetName];
+						ParentItem->Children.Add(SetItem);
 					}
-				}
 
-				for (const FAbstractSkeleton_AttributeBinding& Binding : SetBinding->GetAttributeBindings())
-				{
-					TSharedPtr<FTreeItem_Attribute> BindingItem = MakeShared<FTreeItem_Attribute>(*this, Binding);
-
-					if (TreeItemMap.Contains(Binding.SetName))
-					{
-						TSharedPtr<FTreeItem_Set> SetItem = TreeItemMap[Binding.SetName];
-						SetItem->Children.Insert(BindingItem, 0);
-					}
+					TreeItemMap.Add(Set.SetName, SetItem);
 				}
 			}
 
-			TreeView->RebuildList();
-
-			// Restore expanded/collapsed state
+			for (const FAbstractSkeleton_BoneBinding& Binding : SetBinding->GetBoneBindings())
 			{
-				for (TSharedPtr<ITreeItem> TreeItem : GetAllTreeItems())
+				TSharedPtr<FTreeItem_Bone> BindingItem = MakeShared<FTreeItem_Bone>(*this, Binding);
+
+				if (TreeItemMap.Contains(Binding.SetName))
 				{
-					if (TreeItem->GetType() == FTreeItem_Set::StaticGetType())
-					{
-						const TSharedPtr<FTreeItem_Set> SetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TreeItem);
-						const bool bShouldExpand = !ClosedSetCollections.Contains(SetTreeItem->Set.SetName);
-						TreeView->SetItemExpansion(TreeItem, bShouldExpand);
-					}
+					TSharedPtr<FTreeItem_Set> SetItem = TreeItemMap[Binding.SetName];
+					SetItem->Children.Insert(BindingItem, 0);
+				}
+				else
+				{
+					// This binding binds to a set that no longer exists in the set collection
+					// These bindings are not auto-deleted to avoid implicit destructive edits
+					// This binding can be fixed by re-adding the set in the set collection or
+					// by removing this binding. Show this binding as an orphan.
+
+					TSharedPtr<FTreeItem_Set> DeletedSet = MakeShared<FTreeItem_Set>(*this, FAbstractSkeletonSet(Binding.SetName, NAME_None), true);
+					DeletedSet->Children.Insert(BindingItem, 0);
+
+					TreeItemMap.Add(Binding.SetName, DeletedSet);
+					RootItems.Add(DeletedSet);
 				}
 			}
 
-			OnTreeRefreshed.ExecuteIfBound();
+			for (const FAbstractSkeleton_AttributeBinding& Binding : SetBinding->GetAttributeBindings())
+			{
+				TSharedPtr<FTreeItem_Attribute> BindingItem = MakeShared<FTreeItem_Attribute>(*this, Binding);
+
+				if (TreeItemMap.Contains(Binding.SetName))
+				{
+					TSharedPtr<FTreeItem_Set> SetItem = TreeItemMap[Binding.SetName];
+					SetItem->Children.Insert(BindingItem, 0);
+				}
+			}
 		}
+
+		TreeView->RebuildList();
+
+		// Restore expanded/collapsed state
+		{
+			for (TSharedPtr<ITreeItem> TreeItem : GetAllTreeItems())
+			{
+				if (TreeItem->GetType() == FTreeItem_Set::StaticGetType())
+				{
+					const TSharedPtr<FTreeItem_Set> SetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TreeItem);
+					const bool bShouldExpand = !ClosedSetCollections.Contains(SetTreeItem->Set.SetName);
+					TreeView->SetItemExpansion(TreeItem, bShouldExpand);
+				}
+			}
+		}
+	}
+
+	void SSetBinding::HandleBindingsChanged()
+	{
+		bTreeDirty = true;
 	}
 
 	void SSetBinding::ExpandAllTreeItems()
@@ -349,20 +371,13 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 					{
 						TSharedPtr<FTreeItem_Set> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TargetTreeItem);
 
-						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
+						const FScopedTransaction Transaction(LOCTEXT("BindAttributeToSet", "Bind Attribute to Set"));
 						SetBindingWidget.SetBinding->Modify();
 
-						bool bTreeDirty = false;
-									
 						for (const TSharedPtr<SSetsSkeletonTree::FTreeItem>& Item : DragDropOp->Items)
 						{
-							bTreeDirty |= SetBindingWidget.SetBinding->RemoveBoneFromSet(Item->BoneName);
-							bTreeDirty |= SetBindingWidget.SetBinding->AddBoneToSet(Item->BoneName, TargetSetTreeItem->Set.SetName);
-						}
-							
-						if (bTreeDirty)
-						{
-							SetBindingWidget.RepopulateTreeData();
+							SetBindingWidget.SetBinding->RemoveBoneFromSet(Item->BoneName);
+							SetBindingWidget.SetBinding->AddBoneToSet(Item->BoneName, TargetSetTreeItem->Set.SetName);
 						}
 
 						return FReply::Handled();
@@ -372,20 +387,13 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 					{
 						TSharedPtr<FTreeItem_Set> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem_Set>(TargetTreeItem);
 						
-						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
+						const FScopedTransaction Transaction(LOCTEXT("BindAttributeToSet", "Bind Attribute to Set"));
 						SetBindingWidget.SetBinding->Modify();
 
-						bool bTreeDirty = false;
-									
 						for (const FAnimationAttributeIdentifier& Attribute : DragDropOp->Attributes)
 						{
-							bTreeDirty |= SetBindingWidget.SetBinding->RemoveAttributeFromSet(Attribute);
-							bTreeDirty |= SetBindingWidget.SetBinding->AddAttributeToSet(Attribute, TargetSetTreeItem->Set.SetName);
-						}
-							
-						if (bTreeDirty)
-						{
-							SetBindingWidget.RepopulateTreeData();
+							SetBindingWidget.SetBinding->RemoveAttributeFromSet(Attribute);
+							SetBindingWidget.SetBinding->AddAttributeToSet(Attribute, TargetSetTreeItem->Set.SetName);
 						}
 
 						return FReply::Handled();
@@ -411,7 +419,6 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 						SNew(STextBlock)
 							.Text(FText::FromName(Set.SetName))
 					]
-
 			];
 	}
 
@@ -453,17 +460,10 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 						SetBindingWidget.SetBinding->Modify();
 
-						bool bTreeDirty = false;
-									
 						for (const TSharedPtr<SSetsSkeletonTree::FTreeItem>& Item : DragDropOp->Items)
 						{
-							bTreeDirty |= SetBindingWidget.SetBinding->RemoveBoneFromSet(Item->BoneName);
-							bTreeDirty |= SetBindingWidget.SetBinding->AddBoneToSet(Item->BoneName, Binding.SetName);
-						}
-							
-						if (bTreeDirty)
-						{
-							SetBindingWidget.RepopulateTreeData();
+							SetBindingWidget.SetBinding->RemoveBoneFromSet(Item->BoneName);
+							SetBindingWidget.SetBinding->AddBoneToSet(Item->BoneName, Binding.SetName);
 						}
 
 						return FReply::Handled();
@@ -521,17 +521,10 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 						SetBindingWidget.SetBinding->Modify();
 
-						bool bTreeDirty = false;
-									
 						for (const TSharedPtr<SSetsSkeletonTree::FTreeItem>& Item : DragDropOp->Items)
 						{
-							bTreeDirty |= SetBindingWidget.SetBinding->RemoveBoneFromSet(Item->BoneName);
-							bTreeDirty |= SetBindingWidget.SetBinding->AddBoneToSet(Item->BoneName, Binding.SetName);
-						}
-							
-						if (bTreeDirty)
-						{
-							SetBindingWidget.RepopulateTreeData();
+							SetBindingWidget.SetBinding->RemoveBoneFromSet(Item->BoneName);
+							SetBindingWidget.SetBinding->AddBoneToSet(Item->BoneName, Binding.SetName);
 						}
 
 						return FReply::Handled();
@@ -570,8 +563,6 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 					SetBindingWidget.SetBinding->Modify();
 
 					SetBindingWidget.SetBinding->RemoveAllFromSet(Set.SetName);
-					SetBindingWidget.RepopulateTreeData(); // TODO: Changes to the set binding should broadcast which 
-					// the widget listens to and dirties the tree instead of manually repopulating.
 				})
 		);
 
@@ -593,7 +584,6 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 				SetBindingWidget.SetBinding->Modify();
 
 				SetBindingWidget.SetBinding->RemoveBoneFromSet(Binding.BoneName);
-				SetBindingWidget.RepopulateTreeData();
 			})
 		);
 
@@ -615,7 +605,6 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 				SetBindingWidget.SetBinding->Modify();
 
 				SetBindingWidget.SetBinding->RemoveAttributeFromSet(Binding.Attribute);
-				SetBindingWidget.RepopulateTreeData();
 			})
 		);
 

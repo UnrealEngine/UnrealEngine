@@ -4,6 +4,7 @@
 
 #include "Animation/AnimData/AttributeIdentifier.h"
 #include "CoreMinimal.h"
+#include "EditorUndoClient.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
@@ -15,32 +16,17 @@ class UAbstractSkeletonSetBinding;
 namespace UE::UAF::Sets
 {
 
-	class SAttributesList : public SCompoundWidget
+	class SAttributesList : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 	{
 	public:
 		SLATE_BEGIN_ARGS(SAttributesList) {}
-			SLATE_ARGUMENT(TWeakObjectPtr<UAbstractSkeletonSetBinding>, SetBinding)
-			SLATE_EVENT(FSimpleDelegate, OnListRefreshed)
 		SLATE_END_ARGS()
 
-		virtual void Construct(const FArguments& InArgs);
-
-		void RepopulateListData();
+		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding);
 
 		void SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding);
 
 	public:
-		struct FColumns
-		{
-			static FName SetId;
-			static FName AttributeId;
-		};
-
-		struct FMenus
-		{
-			static FName AddAttributeId;
-		};
-
 		struct FListItem
 		{
 			FListItem(const FName InSetName, const FAnimationAttributeIdentifier& InAttribute);
@@ -52,13 +38,25 @@ namespace UE::UAF::Sets
 		using FListItemPtr = TSharedPtr<FListItem>;
 
 	private:
+		/** SCompoundWidget */
+		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
+		/** FSelfRegisteringEditorUndoClient interface */
+		virtual void PostUndo(bool bSuccess) override;
+		virtual void PostRedo(bool bSuccess) override;
+
+		void RepopulateListData();
+
+		void RegisterMenus();
+
+		// Called when the bindings inside the set binding asset we're editing have been modified
+		void HandleBindingsChanged();
+
 		TSharedRef<ITableRow> ListView_OnGenerateRow(FListItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable);
 
 		TSharedPtr<SWidget> ListView_OnContextMenuOpening();
 		
 		TSharedRef<SWidget> CreateAddAttributeWidget();
-
-		void RegisterMenus();
 
 	private:
 		TArray<FListItemPtr> ListItems;
@@ -67,9 +65,9 @@ namespace UE::UAF::Sets
 
 		TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
 
-		FSimpleDelegate OnListRefreshed;
+		FDelegateHandle OnBindingsChangedHandle;
 
-		bool bRepopulating = false;
+		bool bListDirty = false;
 	};
 
 }

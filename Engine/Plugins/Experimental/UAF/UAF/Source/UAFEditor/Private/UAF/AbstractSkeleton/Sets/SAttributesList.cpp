@@ -19,21 +19,36 @@
 // TODO: Move to UE::UAF::Editor
 using namespace UE::UAF::Sets;
 
-FName SAttributesList::FColumns::SetId = FName("Set");
-FName SAttributesList::FColumns::AttributeId = FName("Attribute");
+static const FName ColumnId_Set("Set");
+static const FName ColumnId_Attribute("Attribute");
 
-FName SAttributesList::FMenus::AddAttributeId = FName("SAttributesList.AddAttribute");
+static const FName MenuId_AddAttribute("SAttributesList.AddAttribute");
 
 void SAttributesList::SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
 {
+	if (SetBinding.IsValid())
+	{
+		SetBinding->UnregisterOnBindingsChanged(OnBindingsChangedHandle);
+	}
+
 	SetBinding = InSetBinding;
+
+	if (SetBinding.IsValid())
+	{
+		OnBindingsChangedHandle = SetBinding->RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SAttributesList::HandleBindingsChanged));
+	}
+
 	RepopulateListData();
 }
 
-void SAttributesList::Construct(const FArguments& InArgs)
+void SAttributesList::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
 {
-	SetBinding = InArgs._SetBinding;
-	OnListRefreshed = InArgs._OnListRefreshed;
+	SetBinding = InSetBinding;
+
+	if (SetBinding.IsValid())
+	{
+		OnBindingsChangedHandle = SetBinding->RegisterOnBindingsChanged(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &SAttributesList::HandleBindingsChanged));
+	}
 
 	RegisterMenus();
 
@@ -76,10 +91,10 @@ void SAttributesList::Construct(const FArguments& InArgs)
 					.OnContextMenuOpening(this, &SAttributesList::ListView_OnContextMenuOpening)
 					.HeaderRow(
 						SNew(SHeaderRow)
-						+ SHeaderRow::Column(FColumns::SetId)
+						+ SHeaderRow::Column(ColumnId_Set)
 						.DefaultLabel(LOCTEXT("SetColumnLabel", "Set"))
 						.FillWidth(0.3f)
-						+ SHeaderRow::Column(FColumns::AttributeId)
+						+ SHeaderRow::Column(ColumnId_Attribute)
 						.DefaultLabel(LOCTEXT("AttributeColumnLabel", "Attribute"))
 						.FillWidth(0.7f)
 					)
@@ -89,27 +104,39 @@ void SAttributesList::Construct(const FArguments& InArgs)
 	RepopulateListData();
 }
 
+void SAttributesList::Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	if (bListDirty)
+	{
+		RepopulateListData();
+		bListDirty = false;
+	}
+}
+
+void SAttributesList::PostUndo(bool bSuccess)
+{
+	RepopulateListData();
+}
+
+void SAttributesList::PostRedo(bool bSuccess)
+{
+	RepopulateListData();
+}
+
 void SAttributesList::RepopulateListData()
 {
-	if (!bRepopulating)
+	ListItems.Empty();
+
+	if (SetBinding.IsValid())
 	{
-		TGuardValue<bool> RecursionGuard(bRepopulating, true);
-
-		ListItems.Empty();
-
-		if (SetBinding.IsValid())
+		for (const FAbstractSkeleton_AttributeBinding& Binding : SetBinding->GetAttributeBindings())
 		{
-			for (const FAbstractSkeleton_AttributeBinding& Binding : SetBinding->GetAttributeBindings())
-			{
-				FListItemPtr BindingItem = MakeShared<FListItem>(Binding.SetName, Binding.Attribute);
-				ListItems.Add(BindingItem);
-			}
+			FListItemPtr BindingItem = MakeShared<FListItem>(Binding.SetName, Binding.Attribute);
+			ListItems.Add(BindingItem);
 		}
-
-		ListView->RequestListRefresh();
-
-		OnListRefreshed.ExecuteIfBound();
 	}
+
+	ListView->RequestListRefresh();
 }
 
 class SAttributesListRow : public SMultiColumnTableRow<SAttributesList::FListItemPtr>
@@ -137,7 +164,7 @@ public:
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 	{
-		if (ColumnName == SAttributesList::FColumns::SetId)
+		if (ColumnName == ColumnId_Set)
 		{
 			return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -171,7 +198,7 @@ public:
 						.Text(FText::FromName(Item->SetName))
 				];
 		}
-		else if (ColumnName == SAttributesList::FColumns::AttributeId)
+		else if (ColumnName == ColumnId_Attribute)
 		{
 			return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -239,8 +266,6 @@ TSharedRef<ITableRow> SAttributesList::ListView_OnGenerateRow(FListItemPtr Item,
 						SetBinding->AddAttributeToSet(TargetTreeItem->Attribute, DragDropOp->GetDraggedSets()[0].SetName);
 					}
 					
-					RepopulateListData();
-
 					return FReply::Handled();
 				}
 
@@ -290,8 +315,6 @@ TSharedPtr<SWidget> SAttributesList::ListView_OnContextMenuOpening()
 						SetBinding->Modify();
 
 						ensure(SetBinding->RemoveAttributeFromSet(Selected->Attribute));
-
-						RepopulateListData();
 					}
 				)
 			));
@@ -309,8 +332,6 @@ TSharedPtr<SWidget> SAttributesList::ListView_OnContextMenuOpening()
 						SetBinding->Modify();
 
 						ensure(SetBinding->RemoveAttributeFromSet(Selected->Attribute));
-
-						RepopulateListData();
 					}
 				)
 			));
@@ -331,8 +352,6 @@ TSharedPtr<SWidget> SAttributesList::ListView_OnContextMenuOpening()
 
 						// Then removing attributes from the 'None' set actually removes them.
 						ensure(SetBinding->RemoveAttributeFromSet(Selected->Attribute));
-
-						RepopulateListData();
 					}
 				)
 			));
@@ -343,13 +362,13 @@ TSharedPtr<SWidget> SAttributesList::ListView_OnContextMenuOpening()
 
 void SAttributesList::RegisterMenus()
 {
-	if (UToolMenus::Get()->IsMenuRegistered(FMenus::AddAttributeId))
+	if (UToolMenus::Get()->IsMenuRegistered(MenuId_AddAttribute))
 	{
 		return;
 	}
 
 	FToolMenuOwnerScoped OwnerScoped(this);
-	UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(FMenus::AddAttributeId);
+	UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(MenuId_AddAttribute);
 
 	UToolMenu* AddCurveMenu = Menu->AddSubMenu(FToolMenuOwner(), "AddCurve", "AddCurve", LOCTEXT("AddCurve", "Add Curve"));
 	UToolMenu* AddAttributeMenu = Menu->AddSubMenu(FToolMenuOwner(), "AddAttribute", "AddAttribute", LOCTEXT("AddAttribute", "Add Attribute"));
@@ -387,7 +406,6 @@ void SAttributesList::RegisterMenus()
 										}
 
 										FSlateApplication::Get().DismissAllMenus();
-										WeakSetBindingWidget.Pin()->RepopulateListData();
 									}),
 								true,
 								false),
@@ -434,7 +452,6 @@ void SAttributesList::RegisterMenus()
 										SetBinding->AddAttributeToSet(CurveAttrId, NAME_None);
 
 										FSlateApplication::Get().DismissAllMenus();
-										SetBindingWidget.Pin()->RepopulateListData();
 									})),
 							FText(),
 							true,
@@ -449,6 +466,11 @@ void SAttributesList::RegisterMenus()
 	}
 }
 
+void SAttributesList::HandleBindingsChanged()
+{
+	bListDirty = true;
+}
+
 TSharedRef<SWidget> SAttributesList::CreateAddAttributeWidget()
 {
 	UAttributesListMenuContext* ListContext = NewObject<UAttributesListMenuContext>();
@@ -457,7 +479,7 @@ TSharedRef<SWidget> SAttributesList::CreateAddAttributeWidget()
 	FToolMenuContext MenuContext;
 	MenuContext.AddObject(ListContext);
 
-	return UToolMenus::Get()->GenerateWidget(FMenus::AddAttributeId, MenuContext);
+	return UToolMenus::Get()->GenerateWidget(MenuId_AddAttribute, MenuContext);
 }
 
 #undef LOCTEXT_NAMESPACE

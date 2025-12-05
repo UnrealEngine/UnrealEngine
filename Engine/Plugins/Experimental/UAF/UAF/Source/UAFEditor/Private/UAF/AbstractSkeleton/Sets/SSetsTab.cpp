@@ -7,6 +7,7 @@
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PropertyCustomizationHelpers.h"
+#include "ScopedTransaction.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
 #include "UAF/AbstractSkeleton/Sets/SSetSkeletonTree.h"
@@ -59,21 +60,7 @@ namespace UE::UAF::Sets
 				return SNew(SDockTab)
 					.CanEverClose(false)
 					[
-						SAssignNew(SkeletonTreeWidget, SSetsSkeletonTree)
-							.SetBinding(SetBinding)
-							.OnTreeRefreshed_Lambda([this]()
-								{
-									if (SetBindingWidget.IsValid())
-									{
-										SetBindingWidget->RepopulateTreeData();
-									}
-
-									if (AttributesListWidget.IsValid())
-									{
-										AttributesListWidget->RepopulateListData();
-									}
-								})
-
+						SAssignNew(SkeletonTreeWidget, SSetsSkeletonTree, SetBinding)
 					];
 			}))
 			.SetDisplayName(LOCTEXT("SkeletonTree_TabDisplayName", "Skeleton Tree"))
@@ -84,20 +71,7 @@ namespace UE::UAF::Sets
 				return SNew(SDockTab)
 					.CanEverClose(false)
 					[
-						SAssignNew(AttributesListWidget, SAttributesList)
-							.SetBinding(SetBinding)
-							.OnListRefreshed_Lambda([this]()
-								{
-									if (SkeletonTreeWidget.IsValid())
-									{
-										SkeletonTreeWidget->RepopulateTreeData();
-									}
-
-									if (SetBindingWidget.IsValid())
-									{
-										SetBindingWidget->RepopulateTreeData();
-									}
-								})
+						SAssignNew(AttributesListWidget, SAttributesList, SetBinding)
 					];
 			}))
 			.SetDisplayName(LOCTEXT("Attributes_TabDisplayName", "Attributes"))
@@ -109,18 +83,6 @@ namespace UE::UAF::Sets
 					.CanEverClose(false)
 					[
 						SAssignNew(SetBindingWidget, SSetBinding, SetBinding)
-							.OnTreeRefreshed_Lambda([this]()
-								{
-									if (SkeletonTreeWidget.IsValid())
-									{
-										SkeletonTreeWidget->RepopulateTreeData();
-									}
-
-									if (AttributesListWidget.IsValid())
-									{
-										AttributesListWidget->RepopulateListData();
-									}
-								})
 					];
 			}))
 			.SetDisplayName(LOCTEXT("SetBindings_TabDisplayName", "Set Bindings"))
@@ -209,12 +171,11 @@ namespace UE::UAF::Sets
 							{
 								if (SetBinding.IsValid())
 								{
-									const bool bSuccess = SetBinding->SetSetCollection(CastChecked<UAbstractSkeletonSetCollection>(AssetData.GetAsset()));
-									check(bSuccess);
+									const FScopedTransaction Transaction(LOCTEXT("SetSetCollection", "Set Set Collection"));
+									SetBinding->Modify();
 
-									SetBindingWidget->RepopulateTreeData();
-									AttributesListWidget->RepopulateListData();
-									SetBindingWidget->RepopulateTreeData();
+									const bool bSuccess = SetBinding->SetSetCollection(CastChecked<UAbstractSkeletonSetCollection>(AssetData.GetAsset()));
+									ensure(bSuccess);
 								}
 							})
 						.AllowClear(false)
@@ -259,12 +220,11 @@ namespace UE::UAF::Sets
 							{
 								if (SetBinding.IsValid())
 								{
-									const bool bSuccess = SetBinding->SetSkeleton(CastChecked<USkeleton>(AssetData.GetAsset()));
-									check(bSuccess);
+									const FScopedTransaction Transaction(LOCTEXT("SetBindingSkeleton", "Set Binding Skeleton"));
+									SetBinding->Modify();
 
-									SetBindingWidget->RepopulateTreeData();
-									AttributesListWidget->RepopulateListData();
-									SetBindingWidget->RepopulateTreeData();
+									const bool bSuccess = SetBinding->SetSkeleton(CastChecked<USkeleton>(AssetData.GetAsset()));
+									ensure(bSuccess);
 								}
 							})
 						.AllowClear(false)

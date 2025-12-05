@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EditorUndoClient.h"
 #include "Widgets/SCompoundWidget.h"
 
 class ITableRow;
@@ -12,7 +13,7 @@ class UAbstractSkeletonSetBinding;
 
 namespace UE::UAF::Sets
 {
-	class SSetsSkeletonTree : public SCompoundWidget
+	class SSetsSkeletonTree : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 	{
 	public:
 		struct FTreeItem
@@ -25,21 +26,30 @@ namespace UE::UAF::Sets
 		};
 
 		SLATE_BEGIN_ARGS(SSetsSkeletonTree) {}
-			SLATE_ARGUMENT(TWeakObjectPtr<UAbstractSkeletonSetBinding>, SetBinding)
-			SLATE_EVENT(FSimpleDelegate, OnTreeRefreshed)
 		SLATE_END_ARGS()
 
-		virtual void Construct(const FArguments& InArgs);
-
-		void RepopulateTreeData();
+		void Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding);
 
 		void SetSetBinding(TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding);
 
 	private:
-		TSharedRef<ITableRow> TreeView_OnGenerateRow(TSharedPtr<FTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
-		void TreeView_OnGetChildren(TSharedPtr<FTreeItem> InParent, TArray<TSharedPtr<FTreeItem>>& OutChildren);
+		/** SCompoundWidget */
+		virtual void Tick(const FGeometry& AllocatedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+		/** FSelfRegisteringEditorUndoClient interface */
+		virtual void PostUndo(bool bSuccess) override;
+		virtual void PostRedo(bool bSuccess) override;
+
+		void RepopulateTreeData();
+
+		// Called when the bindings inside the set binding asset we're editing have been modified
+		void HandleBindingsChanged();
+		
 		TArray<TSharedPtr<FTreeItem>> GetAllTreeItems();
+
+		TSharedRef<ITableRow> TreeView_OnGenerateRow(TSharedPtr<FTreeItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
+		
+		void TreeView_OnGetChildren(TSharedPtr<FTreeItem> InParent, TArray<TSharedPtr<FTreeItem>>& OutChildren);
 
 	private:
 		TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding;
@@ -48,9 +58,9 @@ namespace UE::UAF::Sets
 
 		TSharedPtr<STreeView<TSharedPtr<FTreeItem>>> TreeView;
 
-		FSimpleDelegate OnTreeRefreshed;
+		FDelegateHandle OnBindingsChangedHandle;
 
-		bool bRepopulating = false;
+		bool bTreeDirty = false;
 	};
 
 }
