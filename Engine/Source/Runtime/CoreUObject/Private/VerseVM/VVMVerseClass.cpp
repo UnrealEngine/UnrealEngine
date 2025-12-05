@@ -432,7 +432,7 @@ void UVerseClass::PostInitInstance(UObject* InObj, FObjectInstancingGraph* Insta
 	Super::PostInitInstance(InObj, InstanceGraph);
 
 	if ((SolClassFlags & EVerseClassFlags::VCLASS_HasVar)
-		&& !Verse::FInstantiationScope::Context.bAllowVarAllocation)
+		&& Verse::FInstantiationScope::Context.bModuleTopLevel)
 	{
 		RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_UnimplementedGlobalVariable, TEXT("Allocating a variable (via instantiation of %s) at global scope is not yet implemented."), *GetVersePath().ToString());
 		return;

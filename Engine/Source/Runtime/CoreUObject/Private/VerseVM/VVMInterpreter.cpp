@@ -3215,6 +3215,9 @@ class AUTORTFM_DISABLE FInterpreter
 			// CDO subobjects use traditional UE object construction, which also requires they be UObjects.
 			bNativeRepresentation |= EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject);
 
+			// Module-toplevel objects (aka. "globals") are represented as UObjects
+			bNativeRepresentation |= FInstantiationScope::Context.bModuleTopLevel;
+
 			// Debugging functionality. This lets us test that both paths work as expected and not just with the smaller
 			// subset of code that uses native Verse interop.
 			if (!bNativeRepresentation)
@@ -3709,7 +3712,7 @@ class AUTORTFM_DISABLE FInterpreter
 			Self = Wrapper->SelfPlaceholder.Get(Context);
 		}
 
-		if (UNLIKELY(!Verse::FInstantiationScope::Context.bAllowVarAllocation)
+		if (UNLIKELY(Verse::FInstantiationScope::Context.bModuleTopLevel)
 			&& Op.bCheckIfVariableAllocationIsAllowed)
 		{
 			RAISE_RUNTIME_ERROR_FORMAT(Context,
@@ -4863,7 +4866,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 	BEGIN_OP_CASE(NewRef)
 	{
-		if (UNLIKELY(!Verse::FInstantiationScope::Context.bAllowVarAllocation))
+		if (UNLIKELY(Verse::FInstantiationScope::Context.bModuleTopLevel))
 		{
 			RAISE_RUNTIME_ERROR_FORMAT(Context,
 				ERuntimeDiagnostic::ErrRuntime_UnimplementedGlobalVariable,
@@ -4988,9 +4991,9 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		V_DIE_UNLESS(ModuleCDO);
 
-		// copy the previous instantiation context and only specify a new Outer
 		FInstantiationContext ModuleContext{FInstantiationScope::Context};
 		ModuleContext.Outer = ModuleCDO;
+		ModuleContext.bModuleTopLevel = true;
 		InstantiationContext.Emplace(ModuleContext);
 
 		DEF(Op.Dest, Module);
