@@ -23,8 +23,8 @@ struct FChaosClothAssetUsdClothData final
 	TMap<FName, int32> SimPatternFabricIndices;
 	FManagedArrayCollection SimulationCollection;
 
-	void Reset();
-	bool Serialize(FArchive& Ar);
+	CHAOSCLOTHASSETDATAFLOWNODES_API void Reset();
+	CHAOSCLOTHASSETDATAFLOWNODES_API bool Serialize(FArchive& Ar);
 };
 
 template<> struct TStructOpsTypeTraits<FChaosClothAssetUsdClothData> : public TStructOpsTypeTraitsBase2<FChaosClothAssetUsdClothData>

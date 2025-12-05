@@ -1684,34 +1684,6 @@ namespace UE::Chaos::ClothAsset::Private
 #endif  // #if USE_USD_SDK
 }  // End namespace Private
 
-void FChaosClothAssetUsdClothData::Reset()
-{
-	SimPatterns.Reset();
-	Sewings.Reset();
-	RenderPatterns.Reset();
-	RenderToSimPatterns.Reset();
-	SimPatternFabricIndices.Reset();
-	SimulationCollection.Reset();
-}
-
-bool FChaosClothAssetUsdClothData::Serialize(FArchive& Ar)
-{
-	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
-
-	Ar << SimPatterns;
-	Ar << Sewings;
-	Ar << RenderPatterns;
-	Ar << RenderToSimPatterns;
-
-	if (Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) >= FUE5ReleaseStreamObjectVersion::AddSimulationPropertySupportToClothUSDImportNodeV2)
-	{
-		Ar << SimPatternFabricIndices;
-		SimulationCollection.Serialize(Ar);
-	}
-	
-	return true;
-}
-
 FChaosClothAssetUSDImportNode_v3::FChaosClothAssetUSDImportNode_v3(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 	, UsdFile(
