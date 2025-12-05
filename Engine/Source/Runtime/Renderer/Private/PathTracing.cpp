@@ -103,6 +103,7 @@ struct FPathTracingDebugModeInfo
 		REGISTER_VIZ_TYPE(TEXT("EyeIrisMask")           , PATH_TRACER_DEBUG_VIZ_EYE_IRIS_MASK           );
 		REGISTER_VIZ_TYPE(TEXT("EyeIrisNormal")         , PATH_TRACER_DEBUG_VIZ_EYE_IRIS_NORMAL         );
 		REGISTER_VIZ_TYPE(TEXT("EyeCausticNormal")      , PATH_TRACER_DEBUG_VIZ_EYE_CAUSTIC_NORMAL      );
+		REGISTER_VIZ_TYPE(TEXT("BackfacingNormal")      , PATH_TRACER_DEBUG_VIZ_BACKFACING_NORMAL       );
 #undef REGISTER_VIZ_TYPE
 	}
 

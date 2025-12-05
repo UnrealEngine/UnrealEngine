@@ -393,9 +393,6 @@ void ApplyDecal(FDecalShaderPayload DecalPayload, inout FPackedPathTracingPayloa
 		// We normalize the normal to get smoother visual result (it helps to avoid having D_GGX explodes toward infinity, and matches ApplyDBufferData(...))
 		float3 WorldNormal = PackedPayload.UnpackWorldNormal();
 		WorldNormal = normalize(WorldNormal * DecalWorldNormal.a + DecalWorldNormal.rgb);
-		// re-apply this (normally happens as part of shading, but since decal changed the normal, apply it again)
-		WorldNormal = AdjustShadingNormal(WorldNormal, PackedPayload.UnpackWorldGeoNormal(), RayDirection);
-
 		PackedPayload.PackWorldNormal(WorldNormal);
 	}
 
@@ -1639,7 +1636,7 @@ bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3
 			Payload.WorldSmoothNormal = SignFlip * ProbeResult.WorldSmoothNormal;
 			Payload.WorldGeoNormal    = SignFlip * ProbeResult.WorldGeoNormal;
 			
-			Payload.ShadingModelID = SHADINGMODELID_NUM; // invalid value so that we get diffuse shading
+			Payload.ShadingModelID = SHADINGMODELID_LAMBERT; // diffuse shading
 			Payload.BSDFOpacity = 1;
 			Payload.SetBaseColor(1.0);
 			Payload.TransparencyColor = 0;

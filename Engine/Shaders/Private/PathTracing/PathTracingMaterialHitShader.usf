@@ -352,11 +352,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #endif
 	Payload.WorldGeoNormal = GeoNormalSign * GeoNormal;
 	Payload.WorldSmoothNormal = MaterialParameters.TwoSidedSign * TransformTangentNormalToWorld(MaterialParameters.TangentToWorld, float3(0, 0, 1));
-#if PATH_TRACER_USE_VOLUMETRIC_SHADING_MODEL
-	// no need to adjust normal on volumetric shading models
-#else
-	Payload.WorldSmoothNormal = AdjustShadingNormal(Payload.WorldSmoothNormal, Payload.WorldGeoNormal, WorldRayDirection());
-#endif
 
 #if SUBSTRATE_ENABLED && !USE_LEGACY_CODEPATH_FOR_SUBSTRATE
 	// unless proven otherwise, we are a basic unlit material
@@ -377,7 +372,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #if !MATERIAL_TANGENTSPACENORMAL
 			N *= MaterialParameters.TwoSidedSign;
 #endif
-			SubstratePixelHeader.SharedLocalBases.Normals[Index] = AdjustShadingNormal(N, Payload.WorldGeoNormal, WorldRayDirection());
+			SubstratePixelHeader.SharedLocalBases.Normals[Index] = N;
 		}
 
 
@@ -828,12 +823,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	Payload.WorldNormal *= MaterialParameters.TwoSidedSign;
 #endif
 
-#if PATH_TRACER_USE_VOLUMETRIC_SHADING_MODEL
-	// volumetric shading doesn't need to adjust normal
-#else
-	Payload.WorldNormal = AdjustShadingNormal(Payload.WorldNormal, Payload.WorldGeoNormal, WorldRayDirection());
-#endif
-
 	// Store the results in local variables and reuse instead of calling the functions multiple times.
 	half3 BaseColor = GetMaterialBaseColor(PixelMaterialInputs);
 	half  Metallic = GetMaterialMetallic(PixelMaterialInputs);
@@ -928,9 +917,6 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 			#else
 				float3 BottomNormal = ClearCoatBottomNormal0(MaterialParameters);
 			#endif
-		
-			// if we got a custom normal for the clearcoat, adjust it now
-			BottomNormal = AdjustShadingNormal(BottomNormal, Payload.WorldGeoNormal, WorldRayDirection());
 		#else
 			float3 BottomNormal = Payload.WorldNormal;
 		#endif

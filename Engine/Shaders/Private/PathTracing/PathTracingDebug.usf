@@ -1101,6 +1101,20 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 				case PATH_TRACER_DEBUG_VIZ_EYE_IRIS_MASK:      Color = (HitPayload.ShadingModelID == SHADINGMODELID_EYE) ?             HitPayload.GetEyeIrisMask()      : 0.0; break;
 				case PATH_TRACER_DEBUG_VIZ_EYE_IRIS_NORMAL:    Color = (HitPayload.ShadingModelID == SHADINGMODELID_EYE) ? 0.5 + 0.5 * HitPayload.GetEyeIrisNormal()    : 0.0; break;
 				case PATH_TRACER_DEBUG_VIZ_EYE_CAUSTIC_NORMAL: Color = (HitPayload.ShadingModelID == SHADINGMODELID_EYE) ? 0.5 + 0.5 * HitPayload.GetEyeCausticNormal() : 0.0; break;
+				case PATH_TRACER_DEBUG_VIZ_BACKFACING_NORMAL:
+				{
+					Color = FakeShading;
+					float K1 = dot(WorldNormal, Ray.Direction);
+					float K2 = dot(HitPayload.WorldGeoNormal, reflect(Ray.Direction, WorldNormal));
+					if (K1 > 1e-3)
+					{
+						Color = float3(0, 1, 0);
+					}
+					else if (K2 < -1e-3)
+					{
+						Color = float3(1, 0, 0);
+					}
+				}
 				default:
 				{
 					break;

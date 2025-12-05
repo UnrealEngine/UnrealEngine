@@ -33,7 +33,8 @@ struct FSubstrateSolidGlassSlabData
 
 	void PrepareBSDF(float3 V_World, FPathTracingPayload Payload)
 	{
-		Basis = GetGGXBasis(Payload.RoughnessData.x, Payload.Anisotropy, Payload.WorldNormal, Payload.WorldTangent, Alpha0);
+		float3 N = AdjustShadingNormal(Payload.WorldNormal, Payload.WorldGeoNormal, V_World);
+		Basis = GetGGXBasis(Payload.RoughnessData.x, Payload.Anisotropy, N, Payload.WorldTangent, Alpha0);
 		Alpha1 = GetGGXAlpha(Payload.RoughnessData.y, Payload.Anisotropy);
 
 		V = mul(Basis, V_World);
@@ -129,7 +130,7 @@ FMaterialSample SubstrateSolidGlass_SampleMaterial(
 			// and account for probability of picking the fuzz layer
 			const float ClothPdf = Data.Fuzz.Eval(L, V, H, Payload.FuzzColor).w;
 			Result.Pdf += Data.LobePdf.z * ClothPdf;
-			Result.Weight *= Data.Fuzz.Attenuation * SubstrateLobeWeight(Payload, saturate(L.z)) * FTint;
+			Result.Weight *= Data.Fuzz.Attenuation * SubstrateLobeWeight(Payload, NoL) * FTint;
 		}
 
 		return Result;

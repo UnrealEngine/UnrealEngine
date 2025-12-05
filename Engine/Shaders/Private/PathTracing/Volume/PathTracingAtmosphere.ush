@@ -129,7 +129,7 @@ FPackedPathTracingPayload AtmosphereGetBlockerHit(float3 Origin, float3 Directio
 	Payload.SetBaseColor(Atmosphere.GroundAlbedo.rgb);
 	Payload.BSDFOpacity = 1.0;
 	Payload.WorldNormal = Payload.WorldGeoNormal = Payload.WorldSmoothNormal = WorldN;
-	Payload.ShadingModelID = SHADINGMODELID_NUM; // defaults to diffuse
+	Payload.ShadingModelID = SHADINGMODELID_LAMBERT; // defaults to diffuse
 	Payload.HitT = HitT;
 	Payload.PrimitiveLightingChannelMask = 7; // visible to all lights
 	Payload.SetFrontFace();

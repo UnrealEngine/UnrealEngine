@@ -262,6 +262,27 @@ float4 CosineSampleHemisphere( float2 E )
 }
 
 // PDF = NoL / PI
+// Simpler than cosine sampling + tangent transform if you only want a world space direction
+float4 CosineSampleHemisphereWorld( float2 E, float3 N )
+{
+	float Phi = 2 * PI * E.x;
+	float CosTheta = 1 - 2 * E.y;
+	float SinTheta = sqrt( 1 - CosTheta * CosTheta );
+
+	float3 U;
+	U.x = SinTheta * cos( Phi );
+	U.y = SinTheta * sin( Phi );
+	U.z = CosTheta;
+
+	float3 V = normalize(U + N);
+
+	float PDF = saturate(dot(V, N)) * (1.0 / PI);
+
+	return float4( V, PDF );
+}
+
+
+// PDF = NoL / PI
 float4 CosineSampleHemisphereConcentric(float2 E)
 {
 	float3 Result = ConcentricDiskSamplingHelper(E);

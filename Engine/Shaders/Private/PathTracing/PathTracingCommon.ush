@@ -39,13 +39,14 @@
 #define PATH_TRACING_PAYLOAD_TANGENT_ANGLE_BITS 16 						// Could be dropped to 12 or even 10 if we need more room in the future
 
 // shading model extensions beyond the default count
-#define SHADINGMODELID_MEDIUM  			(SHADINGMODELID_NUM + 1)
-#define SHADINGMODELID_SOLID_GLASS 		(SHADINGMODELID_NUM + 2)
+// TODO: instead of re-using SHADINGMODELID_* values, make a distint enum for the path tracer
+#define SHADINGMODELID_MEDIUM  			(SHADINGMODELID_SUBSTRATE_TOON) // alias with unused value in the path tracer
+#define SHADINGMODELID_LAMBERT          (SHADINGMODELID_NUM    )        // pure lambert response (used for lighting after SSS random walk)
+#define SHADINGMODELID_SOLID_GLASS 		(SHADINGMODELID_NUM + 1) 		// use a sparse bit
 
-#define PATH_TRACING_SHADINGMODEL_ID_MASK 0x3F
-
-HLSL_STATIC_ASSERT(SHADINGMODELID_MEDIUM      <= PATH_TRACING_SHADINGMODEL_ID_MASK, "");
-HLSL_STATIC_ASSERT(SHADINGMODELID_SOLID_GLASS <= PATH_TRACING_SHADINGMODEL_ID_MASK, "");
+HLSL_STATIC_ASSERT(SHADINGMODELID_MEDIUM      <= SHADINGMODELID_MASK, "");
+HLSL_STATIC_ASSERT(SHADINGMODELID_LAMBERT     <= SHADINGMODELID_MASK, "");
+HLSL_STATIC_ASSERT(SHADINGMODELID_SOLID_GLASS <= SHADINGMODELID_MASK, "");
 
 #define PATH_TRACING_ABSORPTION_SCALE  0.01        // inverse distance at which we hit the transmission color (Beer's law)
 
@@ -207,12 +208,12 @@ void PayloadDecodeFuzzAndBottomNormal(uint rgba, inout float FuzzAmount, inout f
 	BottomNormalOct16bits = rgba & 0xFFFF;
 }
 
-float3 AdjustShadingNormal(float3 ShadingNormal, float3 GeoNormal, float3 RayDirection)
+float3 AdjustShadingNormal(float3 ShadingNormal, float3 GeoNormal, float3 V_World)
 {
 	// Clip shading normal in a view dependent way such that the reflection stays above the geometric normal
 	// This introduces a bit of view-dependency to the shading normal but fixes dark artifacts around grazing angles
 
-	float3 D = RayDirection;
+	float3 D = -V_World;
 	float3 R = reflect(D, ShadingNormal);
 
 	// https://iquilezles.org/www/articles/dontflip/dontflip.htm
@@ -251,8 +252,8 @@ struct FPackedPathTracingPayload : FMinimalPayload
 	// 64 bytes total
 #endif
 
-	float UnpackBSDFOpacity() { return Unpack10F(PackedData[0] & 0x3FF); }
-	uint GetShadingModelID() { return (PackedData[0] >> 10) & PATH_TRACING_SHADINGMODEL_ID_MASK; }
+	float UnpackBSDFOpacity() { return f16tof32(PackedData[0] & 0xFFFF); }
+	uint GetShadingModelID() { return (PackedData[0] >> 16) & SHADINGMODELID_MASK; }
 	uint GetFlags() { return (PackedData[0] >> 20) & 0x1FF; }
 	void SetFlag(uint Flag) { PackedData[0] |= Flag << 20; }
 	void RemoveFlag(uint Flag) { PackedData[0] &= ~(Flag << 20); }
@@ -777,7 +778,7 @@ struct FPathTracingPayload : FMinimalPayload
 	}
 
 
-	// SHADINGMODELID_NUM (Lambert diffuse) and SHADINGMODELID_MEDIUM
+	// SHADINGMODELID_LAMBERT and SHADINGMODELID_MEDIUM
 	float3 GetBaseColor() { return DiffuseColor; }
 	void SetBaseColor(float3 BaseColor) { DiffuseColor = BaseColor; }
 
@@ -901,7 +902,7 @@ struct FPathTracingPayload : FMinimalPayload
 	void SetGlassPhase(float G) { CustomData0.w = G; }
 
 
-	// SHADINGMODELID_NUM (Lambert diffuse) and SHADINGMODELID_MEDIUM
+	// SHADINGMODELID_LAMBERT and SHADINGMODELID_MEDIUM
 	float3 GetBaseColor() { return BaseColor; }
 	void SetBaseColor(float3 C)
 	{
@@ -1007,8 +1008,8 @@ FPackedPathTracingPayload PackPathTracingPayload(FPathTracingPayload Input)
 	FPackedPathTracingPayload Output = (FPackedPathTracingPayload)0;
 	Output.HitT = Input.HitT;
 
-	Output.PackedData[0]  = Pack10F(Input.BSDFOpacity);                                       // 10 bits
-	Output.PackedData[0] |= (Input.ShadingModelID & PATH_TRACING_SHADINGMODEL_ID_MASK) << 10; // 10 bits - That is a lot, some bits from there could be reused for other things.
+	Output.PackedData[0]  = f32tof16(Input.BSDFOpacity);                                      // 16 bits
+	Output.PackedData[0] |= (Input.ShadingModelID & SHADINGMODELID_MASK) << 16;               // 4  bits
 	Output.PackedData[0] |= (Input.Flags & 0x1FF) << 20;                                      // 9  bits
 	Output.PackedData[0] |= (Input.PrimitiveLightingChannelMask & 0x7) << 29;                 // 3  bits
 	                                                                                          // 32 bits total

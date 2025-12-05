@@ -28,7 +28,9 @@ FClothData PrepareClothData(FPathTracingPayload Payload, float3 V_World)
 {
 	FClothData Data = (FClothData)0;
 
-	Data.Basis = GetGGXBasis(Payload.Roughness, Payload.Anisotropy, Payload.WorldNormal, Payload.WorldTangent, Data.Alpha);
+	float3 NSpec = AdjustShadingNormal(Payload.WorldNormal, Payload.WorldGeoNormal, V_World);
+
+	Data.Basis = GetGGXBasis(Payload.Roughness, Payload.Anisotropy, NSpec, Payload.WorldTangent, Data.Alpha);
 
 	Data.V = mul(Data.Basis, V_World);
 
@@ -72,7 +74,8 @@ FMaterialEval Cloth_EvalMaterial(
 
 	// Diffuse Lobe
 	const float ShadowTerminator = ShadowTerminatorTerm(L_World, Payload.WorldNormal, Payload.WorldSmoothNormal);
-	Result.AddLobeWithMIS(Data.DiffWeight * ShadowTerminator * DiffuseSpecularScale.x, NoL / PI, Data.LobePdf.x);
+	const float DiffNoL = saturate(dot(L_World, Payload.WorldNormal));
+	Result.AddLobeWithMIS(Data.DiffWeight * ShadowTerminator * DiffuseSpecularScale.x, DiffNoL / PI, Data.LobePdf.x);
 
 	const float ClothBlend = Payload.GetClothAmount();
 
@@ -112,18 +115,15 @@ FMaterialSample Cloth_SampleMaterial(
 	float OutRoughness = 1.0;
 	const bool bSampledDiffuse = RandSample.x < Data.LobeCdf.x;
 	const bool bSampledCloth   = RandSample.x < Data.LobeCdf.y;
-	if (bSampledDiffuse || bSampledCloth)
+	if (bSampledDiffuse)
 	{
-		if (bSampledDiffuse)
-		{
-			RandSample.x = RescaleRandomNumber(RandSample.x, 0.0, Data.LobeCdf.x);
-		}
-		else
-		{
-			RandSample.x = RescaleRandomNumber(RandSample.x, Data.LobeCdf.x, Data.LobeCdf.y);
-		}
-
-		// Lambert
+		RandSample.x = RescaleRandomNumber(RandSample.x, 0.0, Data.LobeCdf.x);
+		float3 L_World = CosineSampleHemisphereWorld(RandSample.xy, Payload.WorldNormal).xyz;
+		L = mul(Data.Basis, L_World);
+	}
+	else if (bSampledCloth)
+	{
+		RandSample.x = RescaleRandomNumber(RandSample.x, Data.LobeCdf.x, Data.LobeCdf.y);
 		L = CosineSampleHemisphere(RandSample.xy).xyz;
 		H = normalize(L + Data.V);
 	}
@@ -153,7 +153,8 @@ FMaterialSample Cloth_SampleMaterial(
 	const float ClothBlend = Payload.GetClothAmount();
 	const float2 GGXResult = GGXEvalReflection(L, V, H, Data.Alpha);
 	const float SpecPdf = GGXResult.y;
-	const float DiffPdf = NoL / PI;
+	const float DiffNoL = saturate(dot(Payload.WorldNormal, L_World));
+	const float DiffPdf = DiffNoL / PI;
 	const float ClothPdf = DiffPdf;
 
 

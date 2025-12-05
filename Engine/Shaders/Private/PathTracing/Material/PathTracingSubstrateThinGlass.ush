@@ -41,7 +41,9 @@ struct FSubstrateThinGlassSlabData
 		RoughnessT.x = ComputeThinTransmittedRoughness(RoughnessR.x, Payload.Ior);
 		RoughnessT.y = ComputeThinTransmittedRoughness(RoughnessR.y, Payload.Ior);
 
-		Basis   = GetGGXBasis(RoughnessR.x, Payload.Anisotropy, Payload.WorldNormal, Payload.WorldTangent, AlphaR0);
+		float3 N = AdjustShadingNormal(Payload.WorldNormal, Payload.WorldGeoNormal, V_World);
+
+		Basis   = GetGGXBasis(RoughnessR.x, Payload.Anisotropy, N, Payload.WorldTangent, AlphaR0);
 		AlphaR1 = GetGGXAlpha(RoughnessR.y, Payload.Anisotropy);
 
 		AlphaT0 = GetGGXAlpha(RoughnessT.x, Payload.Anisotropy);

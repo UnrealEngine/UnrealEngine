@@ -31,7 +31,8 @@ struct FSubstrateSingleSlabData
 
 	void PrepareBSDF(float3 V_World, FPathTracingPayload Payload, bool bUseSSSColor = false)
 	{
-		Basis = GetGGXBasis(Payload.RoughnessData.x, Payload.Anisotropy, Payload.WorldNormal, Payload.WorldTangent, Alpha0);
+		float3 NSpec = AdjustShadingNormal(Payload.WorldNormal, Payload.WorldGeoNormal, V_World);
+		Basis = GetGGXBasis(Payload.RoughnessData.x, Payload.Anisotropy, NSpec, Payload.WorldTangent, Alpha0);
 		Alpha1 = GetGGXAlpha(Payload.RoughnessData.y, Payload.Anisotropy);
 
 		V = mul(Basis, V_World);
@@ -80,32 +81,31 @@ FMaterialSample Substrate_SampleMaterial(
 
 
 	float3 L = 0, H = 0, V = Data.V;
-	float OutRoughness = 1;
 
 	const bool bSampledDiffuse  = RandSample.x < Data.LobeCdf.x;
 	const bool bSampledSpecular = RandSample.x < Data.LobeCdf.z;
+
+	FMaterialSample Result = NullMaterialSample();
+	Result.Roughness = 1;
+	Result.PositionBiasSign = 1;
 	if (bSampledDiffuse)
 	{
-		RandSample.x = RescaleRandomNumber(RandSample.x, 0.0, Data.LobeCdf.x);
 		// diffuse lobe
-		L = CosineSampleHemisphere(RandSample.xy).xyz;
+		RandSample.x = RescaleRandomNumber(RandSample.x, 0.0, Data.LobeCdf.x);
+		// cosine sampling without needing to form an orthonormal basis
+		Result.Direction = CosineSampleHemisphereWorld(RandSample.xy, Payload.WorldNormal).xyz;
+
+		// setup vectors for MIS math
+		L = mul(Data.Basis, Result.Direction);
 		H = normalize(L + V);
 	}
 	else if (bSampledSpecular)
 	{
 		// specular lobes
 		const bool bUseSpec0 = RandSample.x < Data.LobeCdf.y;
-		if (bUseSpec0)
-		{
-			RandSample.x = RescaleRandomNumber(RandSample.x, Data.LobeCdf.x, Data.LobeCdf.y);
-			OutRoughness = Payload.RoughnessData.x;
-		}
-		else
-		{
-			RandSample.x = RescaleRandomNumber(RandSample.x, Data.LobeCdf.y, Data.LobeCdf.z);
-			OutRoughness = Payload.RoughnessData.y;
-		}
 
+		Result.Roughness = bUseSpec0 ? Payload.RoughnessData.x : Payload.RoughnessData.y;
+		RandSample.x = RescaleRandomNumber(RandSample.x, bUseSpec0 ? Data.LobeCdf.x : Data.LobeCdf.y, bUseSpec0 ? Data.LobeCdf.y : Data.LobeCdf.z);
 		H = ImportanceSampleVisibleGGX(RandSample.xy, bUseSpec0 ? Data.Alpha0 : Data.Alpha1, V).xyz;
 		L = reflect(-V, H);
 		if (L.z <= 0)
@@ -113,6 +113,7 @@ FMaterialSample Substrate_SampleMaterial(
 			// invalid output direction, exit early
 			return NullMaterialSample();
 		}
+		Result.Direction = mul(L, Data.Basis);
 	}
 	else
 	{
@@ -120,32 +121,36 @@ FMaterialSample Substrate_SampleMaterial(
 		RandSample.x = RescaleRandomNumber(RandSample.x, Data.LobeCdf.z, 1.0);
 		L = Data.Fuzz.Sample(RandSample.xy);
 		H = normalize(L + V);
+		Result.Direction = mul(L, Data.Basis);
 	}
 
 	// transform to world space
-	const float3 L_World = normalize(mul(L, Data.Basis));
-	const float3 N_World = Payload.WorldNormal;
+	const float3 L_World = Result.Direction;
 	const float NoV = saturate(V.z);
 	const float NoL = saturate(L.z);
 	const float VoH = saturate(dot(V, H));
 	const float NoH = saturate(H.z);
 
-	FMaterialSample Result = CreateMaterialSample(L_World, 0.0, 0.0, 1.0, OutRoughness, PATHTRACER_SCATTER_DIFFUSE);
-
-	const float DiffPdf = NoL / PI;
+	const float ShadowTerminator = ShadowTerminatorTerm(L_World, Payload.WorldNormal, Payload.WorldSmoothNormal);
+	const float DiffNoL = saturate(dot(Result.Direction, Payload.WorldNormal));
+	const float DiffPdf = DiffNoL / PI;
 	float2 GGXResult0 = GGXEvalReflection(L, V, H, Data.Alpha0);
 	const float2 GGXResult1 = GGXEvalReflection(L, V, H, Data.Alpha1);
 	const float Spec0Pdf = GGXResult0.y;
 	const float Spec1Pdf = GGXResult1.y;
 	const float4 ClothResult = Data.Fuzz.Eval(L, V, H, Payload.FuzzColor);
-	const float ClothPdf = ClothResult.w;
+	const float ClothPdf = V.z > 0 ? ClothResult.w : 0;
 
-	const float ShadowTerminator = ShadowTerminatorTerm(L_World, N_World, Payload.WorldSmoothNormal);
 	if (bSampledDiffuse)
 	{
-		const float3 Diffuse = Data.DiffuseWeight * GetPathTracingDiffuseModel(Payload.DiffuseColor, Payload.RoughnessData.x, NoV, NoL, VoH, NoH);
+		float DiffNoL = saturate(dot(Payload.WorldNormal, L_World));
+		float DiffNoV = saturate(dot(Payload.WorldNormal, V_World));
+		float3 H_World = normalize(V_World + L_World);
+		float DiffVoH = saturate(dot(V_World, H_World));
+		float DiffNoH = saturate(dot(Payload.WorldNormal, H_World));
 
-		Result.AddLobeWithMIS(Diffuse * ShadowTerminator, NoL / PI, Data.LobePdf.x);
+		const float3 Diffuse = Data.DiffuseWeight * GetPathTracingDiffuseModel(Payload.DiffuseColor, Payload.RoughnessData.x, DiffNoV, DiffNoL, DiffVoH, DiffNoH);
+		Result.AddLobeWithMIS(Diffuse * ShadowTerminator, DiffPdf, Data.LobePdf.x);
 
 		Result.Pdf += Data.LobePdf.y * Spec0Pdf;
 		Result.Pdf += Data.LobePdf.z * Spec1Pdf;
@@ -167,21 +172,19 @@ FMaterialSample Substrate_SampleMaterial(
 		Result.AddLobeWithMIS((      Payload.RoughnessData.z) * F * GGXResult1.x * Data.Spec1W, Spec1Pdf, Data.LobePdf.z);
 		Result.Pdf += Data.LobePdf.x * DiffPdf;
 		Result.Pdf += Data.LobePdf.w * ClothPdf;
-
-		Result.ScatterType = PATHTRACER_SCATTER_SPECULAR;
 	}
 	else
 	{
 		// Cloth Lobe
 		Result.AddLobeWithMIS(ClothResult.xyz * ShadowTerminator, ClothPdf, Data.LobePdf.w);
-		Result.ScatterType = PATHTRACER_SCATTER_SPECULAR;
-
 		Result.Pdf += Data.LobePdf.x * DiffPdf;
 		Result.Pdf += Data.LobePdf.y * Spec0Pdf;
 		Result.Pdf += Data.LobePdf.z * Spec1Pdf;
 	}
 
-	Result.Weight *= SubstrateLobeWeight(Payload, NoL);
+	Result.ScatterType = bSampledDiffuse ? PATHTRACER_SCATTER_DIFFUSE : PATHTRACER_SCATTER_SPECULAR;
+
+	Result.Weight *= SubstrateLobeWeight(Payload, DiffNoL);
 
 	return Result;
 }
@@ -196,8 +199,6 @@ FMaterialEval Substrate_EvalMaterial(
 	FSubstrateSingleSlabData Data = (FSubstrateSingleSlabData)0;
 	Data.PrepareBSDF(V_World, Payload);
 
-	const float3 N_World = Payload.WorldNormal;
-
 	// move vectors into right shading frame
 	const float3 V = Data.V;
 	const float3 L = mul(Data.Basis, L_World);
@@ -209,10 +210,16 @@ FMaterialEval Substrate_EvalMaterial(
 
 	FMaterialEval Result = NullMaterialEval();
 
-	const float ShadowTerminator = ShadowTerminatorTerm(L_World, N_World, Payload.WorldSmoothNormal);
+	const float ShadowTerminator = ShadowTerminatorTerm(L_World, Payload.WorldNormal, Payload.WorldSmoothNormal);
+	const float DiffNoL = saturate(dot(Payload.WorldNormal, L_World));
+	const float DiffPdf = DiffNoL / PI;
 	{
-		const float3 Diffuse = Data.DiffuseWeight * GetPathTracingDiffuseModel(Payload.DiffuseColor, Payload.RoughnessData.x, NoV, NoL, VoH, NoH);
-		Result.AddLobeWithMIS(DiffuseSpecularScale.x * Diffuse * ShadowTerminator, NoL / PI, Data.LobePdf.x);
+		const float DiffNoV = saturate(dot(Payload.WorldNormal, V_World));
+		const float3 H_World = normalize(V_World + L_World);
+		const float DiffVoH = saturate(dot(V_World, H_World));
+		const float DiffNoH = saturate(dot(Payload.WorldNormal, H_World));
+		const float3 Diffuse = Data.DiffuseWeight * GetPathTracingDiffuseModel(Payload.DiffuseColor, Payload.RoughnessData.x, DiffNoV, DiffNoL, DiffVoH, DiffNoH);
+		Result.AddLobeWithMIS(DiffuseSpecularScale.x * Diffuse * ShadowTerminator, DiffPdf, Data.LobePdf.x);
 	}
 	{
 		float2 GGXResult0 = GGXEvalReflection(L, V, H, Data.Alpha0);
@@ -235,7 +242,7 @@ FMaterialEval Substrate_EvalMaterial(
 		Result.AddLobeWithMIS(DiffuseSpecularScale.y * ClothResult.xyz * ShadowTerminator, ClothPdf, Data.LobePdf.w);
 	}
 
-	Result.Weight *= SubstrateLobeWeight(Payload, NoL);
+	Result.Weight *= SubstrateLobeWeight(Payload, DiffNoL);
 
 	return Result;
 }
@@ -265,6 +272,7 @@ struct FSubstrateClearCoatData
 	void PrepareBSDF(float3 V_World, FPathTracingPayload Payload, bool bUseSSSColor = false)
 	{
 		float3 BaseWorldNormal = Payload.WorldNormal;
+		float3 CoatWorldNormal = Payload.WorldNormal;
 #if CLEAR_COAT_BOTTOM_NORMAL
 		if ((Payload.BottomNormalOct16bits & 0xFFFF) != 0)
 		{
@@ -273,10 +281,13 @@ struct FSubstrateClearCoatData
 		}
 #endif
 
+		BaseWorldNormal = AdjustShadingNormal(BaseWorldNormal, Payload.WorldGeoNormal, V_World);
+		CoatWorldNormal = AdjustShadingNormal(CoatWorldNormal, Payload.WorldGeoNormal, V_World);
+
 		BaseBasis = GetGGXBasis(Payload.RoughnessData.x, Payload.Anisotropy, BaseWorldNormal, Payload.WorldTangent, BaseAlpha);
 		BaseAlpha = GetGGXAlpha(Payload.RoughnessData.x, Payload.Anisotropy);
 
-		CoatBasis = GetGGXBasis(Payload.RoughnessData.y, Payload.Anisotropy, Payload.WorldNormal, Payload.WorldTangent, CoatAlpha);
+		CoatBasis = GetGGXBasis(Payload.RoughnessData.y, Payload.Anisotropy, CoatWorldNormal, Payload.WorldTangent, CoatAlpha);
 		CoatAlpha = GetGGXAlpha(Payload.RoughnessData.y, Payload.Anisotropy);
 
 		BaseV = mul(BaseBasis, V_World);
@@ -322,23 +333,16 @@ FMaterialSample SubstrateClearCoat_SampleMaterial(
 	FSubstrateClearCoatData Data = (FSubstrateClearCoatData)0;
 	Data.PrepareBSDF(V_World, Payload);
 
-	float OutRoughness = 1;
-	float3 OutNormal = Payload.WorldNormal;
-	float3 OutL = 0;
-	float3 OutV = 0;
-	float3 OutH = 0;
-	float3x3 OutBasis;
-
+	FMaterialSample Result = NullMaterialSample();
+	Result.PositionBiasSign = 1;
+	Result.Roughness = 1;
 	const bool bSampledDiffuse = RandSample.x < Data.LobeCdf.x;
 	const bool bSampledSpecular = RandSample.x < Data.LobeCdf.z;
 	if (bSampledDiffuse)
 	{
 		RandSample.x = RescaleRandomNumber(RandSample.x, 0.0, Data.LobeCdf.x);
 		// diffuse lobe
-		OutL = CosineSampleHemisphere(RandSample.xy).xyz;
-		OutV = Data.BaseV;
-		OutH = normalize(OutL + OutV);
-		OutBasis = Data.BaseBasis;
+		Result.Direction = CosineSampleHemisphereWorld(RandSample.xy, Payload.WorldNormal).xyz;
 	}
 	else if (bSampledSpecular)
 	{
@@ -347,74 +351,70 @@ FMaterialSample SubstrateClearCoat_SampleMaterial(
 		if (bUseBaseSpec)
 		{
 			RandSample.x = RescaleRandomNumber(RandSample.x, Data.LobeCdf.x, Data.LobeCdf.y);
-			OutRoughness = Payload.RoughnessData.x;
-
-			const float2 BottomNormalOct = UnpackBottomNormalOct(Payload.BottomNormalOct16bits);
-			OutNormal = SubstrateGetSimpleCoatBottomNormal(BottomNormalOct, Payload.WorldNormal);
-
-			OutBasis = Data.BaseBasis;
-			OutV = Data.BaseV;
+			Result.Roughness = Payload.RoughnessData.x;
 		}
 		else
 		{
 			RandSample.x = RescaleRandomNumber(RandSample.x, Data.LobeCdf.y, Data.LobeCdf.z);
-			OutRoughness = Payload.RoughnessData.y;
-
-			OutBasis = Data.CoatBasis;
-			OutV = Data.CoatV;
+			Result.Roughness = Payload.RoughnessData.y;
 		}
-
-		OutV = bUseBaseSpec ? Data.BaseV : Data.CoatV;
-		OutH = ImportanceSampleVisibleGGX(RandSample.xy, bUseBaseSpec ? Data.BaseAlpha : Data.CoatAlpha, OutV).xyz;
-		OutL = reflect(-OutV, OutH);
-		if (OutL.z <= 0)
+		float3 V = bUseBaseSpec ? Data.BaseV : Data.CoatV;
+		float3 H = ImportanceSampleVisibleGGX(RandSample.xy, bUseBaseSpec ? Data.BaseAlpha : Data.CoatAlpha, V).xyz;
+		float3 L = reflect(-V, H);
+		if (L.z <= 0)
 		{
 			// invalid output direction, exit early
 			return NullMaterialSample();
 		}
+		Result.Direction = mul(L, bUseBaseSpec ? Data.BaseBasis : Data.CoatBasis);
 	}
 	else
 	{
 		// cloth lobe
 		RandSample.x = RescaleRandomNumber(RandSample.x, Data.LobeCdf.z, 1.0);
-		OutV = Data.CoatV;
-		OutL = Data.Fuzz.Sample(RandSample.xy);
-		OutH = normalize(OutL + OutV);
-
-		OutBasis = Data.CoatBasis;
+		float3 L = Data.Fuzz.Sample(RandSample.xy);
+		Result.Direction = mul(L, Data.CoatBasis);
 	}
 
-	// transform to world space
-	float3 L = OutL;
-	float3 V = OutV;
-	float3 H = OutH;
-	const float3 L_World = normalize(mul(L, OutBasis)); 
-	const float3 N_World = OutNormal;
-	const float NoV = saturate(V.z);
-	const float NoL = saturate(L.z);
-	const float VoH = saturate(dot(V, H));
-	const float NoH = saturate(H.z);
+	const float3 L_World = Result.Direction;
+	const float3 BaseL = mul(Data.BaseBasis, L_World);
+	const float3 CoatL = mul(Data.CoatBasis, L_World);
+	const float3 BaseH = normalize(BaseL + Data.BaseV);
+	const float3 CoatH = normalize(CoatL + Data.CoatV);
 
-	FMaterialSample Result = CreateMaterialSample(L_World, 0.0, 0.0, 1.0, OutRoughness, PATHTRACER_SCATTER_DIFFUSE);
+	const float BaseNoV = saturate(Data.BaseV.z);
+	const float BaseNoL = saturate(BaseL.z);
+	const float BaseVoH = saturate(dot(Data.BaseV, BaseH));
+	const float BaseNoH = saturate(BaseH.z);
+
+	const float CoatNoV = saturate(Data.CoatV.z);
+	const float CoatNoL = saturate(CoatL.z);
+	const float CoatVoH = saturate(dot(Data.CoatV, CoatH));
+	const float CoatNoH = saturate(CoatH.z);
 
 	const float Metallic = F0RGBToMetallic(Payload.SpecularColor);
 	const float3 BaseColor = lerp(Payload.DiffuseColor, Payload.SpecularColor, Metallic);
-	const float3 Transmission = lerp(1.0, SimpleClearCoatTransmittance(NoL, NoV, Metallic, BaseColor), Payload.RoughnessData.z);
+	const float3 Transmission = lerp(1.0, SimpleClearCoatTransmittance(CoatNoL, CoatNoV, Metallic, BaseColor), Payload.RoughnessData.z);
 
-	const float DiffPdf = NoL / PI;
-	const float2 BaseGGXResult = GGXEvalReflection(L, V, H, Data.BaseAlpha);
-	const float2 CoatGGXResult = GGXEvalReflection(L, V, H, Data.CoatAlpha);
+	const float DiffNoL = saturate(dot(Payload.WorldNormal, L_World));
+	const float DiffPdf = DiffNoL / PI;
+	const float2 BaseGGXResult = GGXEvalReflection(BaseL, Data.BaseV, BaseH, Data.BaseAlpha);
+	const float2 CoatGGXResult = GGXEvalReflection(CoatL, Data.CoatV, CoatH, Data.CoatAlpha);
 	const float BaseSpecPdf = BaseGGXResult.y;
 	const float CoatSpecPdf = CoatGGXResult.y;
-	const float4 ClothResult = Data.Fuzz.Eval(L, V, H, Payload.FuzzColor);
+	const float4 ClothResult = Data.Fuzz.Eval(CoatL, Data.CoatV, CoatH, Payload.FuzzColor);
 	const float ClothPdf = ClothResult.w;
 
-	const float ShadowTerminator = ShadowTerminatorTerm(L_World, N_World, Payload.WorldSmoothNormal);
+	const float ShadowTerminator = ShadowTerminatorTerm(L_World, Payload.WorldNormal, Payload.WorldSmoothNormal);
 	if (bSampledDiffuse)
 	{
-		const float3 Diffuse = Transmission * Data.DiffuseWeight * GetPathTracingDiffuseModel(Payload.DiffuseColor, Payload.RoughnessData.x, NoV, NoL, VoH, NoH);
+		const float DiffNoV = saturate(dot(Payload.WorldNormal, V_World));
+		const float3 H_World = normalize(V_World + L_World);
+		const float DiffVoH = saturate(dot(V_World, H_World));
+		const float DiffNoH = saturate(dot(Payload.WorldNormal, H_World));
+		const float3 Diffuse = Data.DiffuseWeight * GetPathTracingDiffuseModel(Payload.DiffuseColor, Payload.RoughnessData.x, DiffNoV, DiffNoL, DiffVoH, DiffNoH);
 
-		Result.AddLobeWithMIS(Diffuse * ShadowTerminator, NoL / PI, Data.LobePdf.x);
+		Result.AddLobeWithMIS(Diffuse * ShadowTerminator, DiffPdf, Data.LobePdf.x);
 
 		Result.Pdf += Data.LobePdf.y * BaseSpecPdf;
 		Result.Pdf += Data.LobePdf.z * CoatSpecPdf;
@@ -422,34 +422,32 @@ FMaterialSample SubstrateClearCoat_SampleMaterial(
 	}
 	else if (bSampledSpecular)
 	{
-		const float3 FTint = SubstrateSpecularTint(Payload, NoV, NoL, VoH, NoH);
+		const float3 FTint = SubstrateSpecularTint(Payload, BaseNoV, BaseNoL, BaseVoH, BaseNoH);
 #if SUBSTRATE_FRESNEL_F82
 		// SUBSTRATE_TODO: Need to tune the logic for specular micro-occlusion ...
-		const float3 FBase = Data.Fuzz.Attenuation * F_AdobeF82(Data.F0, Data.F90, VoH) * FTint;
+		const float3 FBase = Data.Fuzz.Attenuation * F_AdobeF82(Data.F0, Data.F90, BaseVoH) * FTint;
 #else
-		const float3 FBase = Data.Fuzz.Attenuation * F_Schlick(Data.F0, Data.F90, VoH) * FTint;
+		const float3 FBase = Data.Fuzz.Attenuation * F_Schlick(Data.F0, Data.F90, BaseVoH) * FTint;
 #endif
-		const float3 FCoat = Payload.RoughnessData.z * ClearCoatFresnel(VoH) * FTint;
+		const float3 FCoat = Payload.RoughnessData.z * ClearCoatFresnel(CoatVoH) * FTint;
 
-		Result.AddLobeWithMIS(Data.CoatAttenuation * FBase * BaseGGXResult.x * Data.BaseSpec.W * Transmission, BaseSpecPdf, Data.LobePdf.y);
+		Result.AddLobeWithMIS(Data.CoatAttenuation  * FBase * BaseGGXResult.x * Data.BaseSpec.W * Transmission, BaseSpecPdf, Data.LobePdf.y);
 		Result.AddLobeWithMIS(Data.Fuzz.Attenuation * FCoat * CoatGGXResult.x * Data.CoatSpec.W               , CoatSpecPdf, Data.LobePdf.z);
 		Result.Pdf += Data.LobePdf.x * DiffPdf;
 		Result.Pdf += Data.LobePdf.w * ClothPdf;
-
-		Result.ScatterType = PATHTRACER_SCATTER_SPECULAR;
 	}
 	else
 	{
 		// Cloth Lobe
 		Result.AddLobeWithMIS(ClothResult.xyz * ShadowTerminator, ClothPdf, Data.LobePdf.w);
-		Result.ScatterType = PATHTRACER_SCATTER_SPECULAR;
 
 		Result.Pdf += Data.LobePdf.x * DiffPdf;
 		Result.Pdf += Data.LobePdf.y * BaseSpecPdf;
 		Result.Pdf += Data.LobePdf.z * CoatSpecPdf;
 	}
 
-	Result.Weight *= SubstrateLobeWeight(Payload, NoL);
+	Result.Weight *= SubstrateLobeWeight(Payload, DiffNoL);
+	Result.ScatterType = bSampledDiffuse ? PATHTRACER_SCATTER_DIFFUSE : PATHTRACER_SCATTER_SPECULAR;
 
 	return Result;
 }
@@ -488,11 +486,18 @@ FMaterialEval SubstrateClearCoat_EvalMaterial(
 	const float3 BaseColor = lerp(Payload.DiffuseColor, Payload.SpecularColor, Metallic);
 	const float3 Transmission = lerp(1.0, SimpleClearCoatTransmittance(CoatNoL, CoatNoV, Metallic, BaseColor), Payload.RoughnessData.z);
 
-	const float BasehadowTerminator = ShadowTerminatorTerm(L_World,  Data.BaseBasis[2], Payload.WorldSmoothNormal);
-	const float CoatShadowTerminator = ShadowTerminatorTerm(L_World, Data.CoatBasis[2], Payload.WorldSmoothNormal);
+	const float BasehadowTerminator  = ShadowTerminatorTerm(L_World, Payload.WorldNormal, Payload.WorldSmoothNormal);
+	const float CoatShadowTerminator = ShadowTerminatorTerm(L_World, Data.CoatBasis[2] , Payload.WorldSmoothNormal);
+
+	const float DiffNoL = saturate(dot(Payload.WorldNormal, L_World));
 	{
-		const float3 Diffuse = Transmission * Data.DiffuseWeight * GetPathTracingDiffuseModel(Payload.DiffuseColor, Payload.RoughnessData.x, BaseNoV, BaseNoL, BaseVoH, BaseNoH);
-		Result.AddLobeWithMIS(DiffuseSpecularScale.x * Diffuse * BasehadowTerminator, BaseNoL / PI, Data.LobePdf.x);
+		const float DiffNoV = saturate(dot(Payload.WorldNormal, V_World));
+		const float3 H_World = normalize(V_World + L_World);
+		const float DiffVoH = saturate(dot(V_World, H_World));
+		const float DiffNoH = saturate(dot(Payload.WorldNormal, H_World));
+
+		const float3 Diffuse = Transmission * Data.DiffuseWeight * GetPathTracingDiffuseModel(Payload.DiffuseColor, Payload.RoughnessData.x, DiffNoV, DiffNoL, DiffVoH, DiffNoH);
+		Result.AddLobeWithMIS(DiffuseSpecularScale.x * Diffuse * BasehadowTerminator, DiffNoL / PI, Data.LobePdf.x);
 	}
 	{
 		const float2 BaseGGXResult = GGXEvalReflection(BaseL, BaseV, BaseH, Data.BaseAlpha);
@@ -500,16 +505,16 @@ FMaterialEval SubstrateClearCoat_EvalMaterial(
 		const float BaseSpecPdf = BaseGGXResult.y;
 		const float CoatSpecPdf = CoatGGXResult.y;
 
-		const float3 FTint = SubstrateSpecularTint(Payload, CoatNoV, CoatNoL, CoatVoH, CoatNoH);
+		const float3 FTint = SubstrateSpecularTint(Payload, BaseNoV, BaseNoL, BaseVoH, BaseNoH);
 #if SUBSTRATE_FRESNEL_F82
 		// SUBSTRATE_TODO: Need to tune the logic for specular micro-occlusion ...
-		const float3 FBase = Data.Fuzz.Attenuation * F_AdobeF82(Data.F0, Data.F90, CoatVoH) * FTint;
+		const float3 FBase = Data.Fuzz.Attenuation * F_AdobeF82(Data.F0, Data.F90, BaseVoH) * FTint;
 #else
-		const float3 FBase = Data.Fuzz.Attenuation * F_Schlick(Data.F0, Data.F90, CoatVoH) * FTint;
+		const float3 FBase = Data.Fuzz.Attenuation * F_Schlick(Data.F0, Data.F90, BaseVoH) * FTint;
 #endif
 		const float3 FCoat = Payload.RoughnessData.z * ClearCoatFresnel(CoatVoH) * FTint;
 
-		Result.AddLobeWithMIS(Data.CoatAttenuation * FBase * BaseGGXResult.x * Data.BaseSpec.W * Transmission, BaseSpecPdf, Data.LobePdf.y);
+		Result.AddLobeWithMIS(Data.CoatAttenuation  * FBase * BaseGGXResult.x * Data.BaseSpec.W * Transmission, BaseSpecPdf, Data.LobePdf.y);
 		Result.AddLobeWithMIS(Data.Fuzz.Attenuation * FCoat * CoatGGXResult.x * Data.CoatSpec.W               , CoatSpecPdf, Data.LobePdf.z);
 	}
 	{
@@ -519,7 +524,7 @@ FMaterialEval SubstrateClearCoat_EvalMaterial(
 		Result.AddLobeWithMIS(DiffuseSpecularScale.y * ClothResult.xyz * CoatShadowTerminator, ClothPdf, Data.LobePdf.w);
 	}
 
-	Result.Weight *= SubstrateLobeWeight(Payload, CoatNoL);
+	Result.Weight *= SubstrateLobeWeight(Payload, DiffNoL);
 
 	return Result;
 }

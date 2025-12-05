@@ -35,7 +35,8 @@ FRoughThinGlassData PrepareRoughThinGlassData(FPathTracingPayload Payload, float
 	const float RoughnessR = Payload.Roughness;
 	const float RoughnessT = ComputeThinTransmittedRoughness(Payload.Roughness, Payload.Ior);
 
-	Data.Basis = GetGGXBasis(RoughnessR, Payload.Anisotropy, Payload.WorldNormal, Payload.WorldTangent, Data.AlphaR);
+	float3 N = AdjustShadingNormal(Payload.WorldNormal, Payload.WorldGeoNormal, V_World);
+	Data.Basis = GetGGXBasis(RoughnessR, Payload.Anisotropy, N, Payload.WorldTangent, Data.AlphaR);
 	Data.AlphaT = GetGGXAlpha(RoughnessT, Payload.Anisotropy);
 
 	Data.V = mul(Data.Basis, V_World);
