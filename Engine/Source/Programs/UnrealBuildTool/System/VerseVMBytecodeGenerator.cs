@@ -1145,6 +1145,7 @@ namespace UnrealBuildTool
 				.Arg("ArchetypeDest", Role.UnifyDef)
 				// This is the placeholder for the `VFunction` that contains the bytecode initializing the class fields.
 				.Arg("ConstructorDest", Role.UnifyDef)
+				.Arg("BlocksDest", Role.UnifyDef)
 				.Arg("Package", Role.Immediate, Arity.Fixed, "VPackage")
 				.Arg("RelativePath", Role.Immediate, Arity.Fixed, "VArray")
 				.Arg("ClassName", Role.Immediate, Arity.Fixed, "VArray")
@@ -1158,6 +1159,7 @@ namespace UnrealBuildTool
 				.Arg("Archetype", Role.Immediate, Arity.Fixed, "VArchetype")
 				// This is the `VProcedure` that actually contains the bytecode for creating/initializing the class fields.
 				.Arg("ConstructorBody", Role.Immediate, Arity.Optional, "VProcedure")
+				.Arg("Blocks", Role.Immediate, Arity.Optional, "VProcedure")
 				.Suspends();
 
 			Inst("BindNativeClass")
@@ -1256,6 +1258,8 @@ namespace UnrealBuildTool
 				.Suspends();
 			Inst("InitializeVar")
 				.Arg("Dest", Role.UnifyDef)
+				.Arg("TokenDest", Role.UnifyDef)
+				.Arg("Token", Role.Use)
 				.Arg("Object", Role.Use)
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Arg("Value", Role.Use)
@@ -1287,6 +1291,9 @@ namespace UnrealBuildTool
 			Inst("UnifyNativeObject")
 				.Arg("Token", Role.Use)
 				.Arg("Object", Role.Use)
+				.CapturesEffectTokens()
+				.CapturesAwaitPC()
+				.CapturesBatchedRefs()
 				.Suspends();
 			Inst("UnwrapNativeConstructorWrapper")
 				.Arg("Dest", Role.UnifyDef)

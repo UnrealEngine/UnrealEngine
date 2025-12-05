@@ -52,5 +52,17 @@ void VAccessChain::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(GetChainBegin(), GetChainEnd(), TEXT("Chain"));
 }
 
+DEFINE_DERIVED_VCPPCLASSINFO(VAccessorSuspension);
+TGlobalTrivialEmergentTypePtr<&VAccessorSuspension::StaticCppClassInfo> VAccessorSuspension::GlobalTrivialEmergentType;
+
+template <typename TVisitor>
+void VAccessorSuspension::VisitReferencesImpl(TVisitor& Visitor)
+{
+	Visitor.Visit(Next, TEXT("Next"));
+	Visitor.Visit(Prev, TEXT("Prev"));
+	Visitor.Visit(Ref, TEXT("Ref"));
+	Visitor.Visit(Value, TEXT("Value"));
+}
+
 } // namespace Verse
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

@@ -182,8 +182,9 @@ struct VClass : VNamedType
 	bool IsPersonaConstructible() const { return EnumHasAllFlags(Flags, EFlags::PersonaConstructible); }
 
 	TArrayView<TWriteBarrier<VClass>> GetInherited() { return {Inherited, NumInherited}; }
-	VArchetype& GetArchetype() const { return *Archetype.Get(); }
-	VFunction& GetConstructor() const { return *Constructor.Get(); }
+	VArchetype& GetArchetype() const { return *Archetype; }
+	VFunction& GetConstructor() const { return *Constructor; }
+	VFunction& GetBlocks() const { return *Blocks; }
 
 	/// Allocates a new `VValueObject` that has enough space to accommodate the entries in the archetype.
 	COREUOBJECT_API VValueObject& NewVObject(FAllocationContext Context, VArchetype& InArchetype);
@@ -233,7 +234,8 @@ struct VClass : VNamedType
 		EFlags InFlags,
 		const TArray<VClass*>& InInherited,
 		VArchetype& InArchetype,
-		VProcedure& InConstructor);
+		VProcedure& InConstructor,
+		VProcedure* InBlocks = nullptr);
 
 	bool SubsumesImpl(FAllocationContext, VValue);
 
@@ -257,7 +259,8 @@ private:
 		EFlags InFlags,
 		const TArray<VClass*>& InInherited,
 		VArchetype& InArchetype,
-		VProcedure& InConstructor);
+		VProcedure& InConstructor,
+		VProcedure* InBlocks);
 
 	COREUOBJECT_API VClass(FAllocationContext Context, int32 NumInherited);
 
@@ -295,13 +298,13 @@ private:
 	// Super classes and interfaces. The single superclass is always first.
 	int32 NumInherited;
 
-	/// Represents the fields in the class. May contain entries that point to other delegating archetypes (if this is a
-	/// subclass).
+	/// Represents the fields in the class. Archetype->NextArchetype points to the archetype for the superclass, if there is one.
 	TWriteBarrier<VArchetype> Archetype;
 
-	/// This is the body function (wrapped with `(super:)`) that contains the bytecode which handles initialization of
-	/// the class fields.
+	/// Function containing default initializers and blocks, in a scope with `(super:)`.
 	TWriteBarrier<VFunction> Constructor;
+	/// When verse.UObjectLeniency is disabled, blocks are split into this separate function.
+	TWriteBarrier<VFunction> Blocks;
 
 	// TODO: (yiliang.siew) This should be a weak map when we can support it in the GC. https://jira.it.epicgames.com/browse/SOL-5312
 	/// This is a cache that allows for fast vending of emergent types based on the fields being overridden.

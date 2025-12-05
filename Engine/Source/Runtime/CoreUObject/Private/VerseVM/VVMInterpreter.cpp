@@ -2313,7 +2313,7 @@ class AUTORTFM_DISABLE FInterpreter
 				CurrentAwaitPC,
 				CurrentBatchedRefs);
 			FOpResult::EKind Result = Interpreter.Execute();
-			IncomingEffectToken = NewFrame.ReturnSlot.EffectToken.Get(Context);
+			IncomingEffectToken = Interpreter.EffectToken.Get(Context);
 			return Result;
 		}
 	}
@@ -2779,11 +2779,19 @@ class AUTORTFM_DISABLE FInterpreter
 			Flags,
 			InheritedClasses,
 			*Op.Archetype,
-			*Op.ConstructorBody);
+			*Op.ConstructorBody,
+			Op.Blocks.Get());
 
 		DEF(Op.ClassDest, NewClass);
 		DEF(Op.ArchetypeDest, NewClass.GetArchetype());
 		DEF(Op.ConstructorDest, NewClass.GetConstructor());
+		if (!CVarUObjectLeniency.GetValueOnAnyThread())
+		{
+			if (Op.ClassKind == VClass::EKind::Class)
+			{
+				DEF(Op.BlocksDest, NewClass.GetBlocks());
+			}
+		}
 		return {FOpResult::Return};
 	}
 
@@ -3714,6 +3722,8 @@ class AUTORTFM_DISABLE FInterpreter
 		// Lookup the value for Op.Dest early, as CallSetter() may change
 		// the frame, resulting in an incorrect register lookup.
 		auto& DestValue = ValueForOp(Op.Dest);
+		auto& TokenDestValue = ValueForOp(Op.TokenDest);
+		VValue TokenOperand = GetOperand(Op.Token);
 
 		if (VObject* Object = ObjectOperand.DynamicCast<VObject>())
 		{
@@ -3747,16 +3757,30 @@ class AUTORTFM_DISABLE FInterpreter
 
 				case EFieldType::Constant:
 				{
-					VAccessor* Accessor = Field.Value.Get().DynamicCast<VAccessor>();
-					V_DIE_UNLESS(Accessor != nullptr);
-					VAccessChain& NewAccessChain = VAccessChain::New(Context, Accessor, Self);
-					FOpResult Result = CallSetter(Op, NewAccessChain, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
-					OP_RESULT_HELPER(Result);
+					VAccessor& Accessor = Field.Value.Get().StaticCast<VAccessor>();
+					VAccessChain& Ref = VAccessChain::New(Context, &Accessor, Self);
+					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					{
+						FOpResult Result = CallSetter(Op, Ref, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+						OP_RESULT_HELPER(Result);
+					}
+					else
+					{
+						VAccessorSuspension& Setter = VAccessorSuspension::New(Context, Ref, ValueOperand);
+						if (TokenOperand == VValue::CreateFieldMarker())
+						{
+							TokenOperand = Setter;
+						}
+						else
+						{
+							TokenOperand.StaticCast<VAccessorSuspension>().Append(Context, Setter);
+						}
+					}
 					if (Wrapper)
 					{
 						if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 						{
-							DEF(Placeholder, NewAccessChain);
+							DEF(Placeholder, Ref);
 						}
 					}
 					break;
@@ -3810,23 +3834,28 @@ class AUTORTFM_DISABLE FInterpreter
 
 				case EFieldType::Constant:
 				{
-					VAccessor* Accessor = Field.Value.Get().DynamicCast<VAccessor>();
-					V_DIE_UNLESS(Accessor != nullptr);
-					VAccessChain& NewAccessChain = VAccessChain::New(Context, Accessor, Self);
-					FOpResult Result = CallSetter(
-						Op,
-						NewAccessChain,
-						ValueOperand,
-						NextPC,
-						IncomingEffectToken,
-						GetFailureContext,
-						CurrentTask,
-						CurrentAwaitPC,
-						CurrentBatchedRefs);
-					OP_RESULT_HELPER(Result);
+					VAccessor& Accessor = Field.Value.Get().StaticCast<VAccessor>();
+					VAccessChain& Ref = VAccessChain::New(Context, &Accessor, Self);
+					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					{
+						FOpResult Result = CallSetter(Op, Ref, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+						OP_RESULT_HELPER(Result);
+					}
+					else
+					{
+						VAccessorSuspension& Setter = VAccessorSuspension::New(Context, Ref, ValueOperand);
+						if (TokenOperand == VValue::CreateFieldMarker())
+						{
+							TokenOperand = Setter;
+						}
+						else
+						{
+							TokenOperand.StaticCast<VAccessorSuspension>().Append(Context, Setter);
+						}
+					}
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
-						DEF(Placeholder, NewAccessChain);
+						DEF(Placeholder, Ref);
 					}
 					break;
 				}
@@ -3849,6 +3878,7 @@ class AUTORTFM_DISABLE FInterpreter
 		// Op.Dest to run before the setter has complete. We need only define
 		// Op.Dest once the setter has complete.
 		DEF(DestValue, GlobalFalse());
+		DEF(TokenDestValue, TokenOperand);
 		return {FOpResult::Return};
 	}
 
@@ -4075,8 +4105,15 @@ class AUTORTFM_DISABLE FInterpreter
 		return FastFailSuspensionHelper(Op, [&](auto& Op, auto NextPC) { return CreateFieldImpl(Op, NextPC); });
 	}
 
-	template <typename OpType>
-	FOpResult UnifyNativeObjectImpl(OpType& Op)
+	template <typename OpType, typename GetFailureContextType>
+	FOpResult UnifyNativeObjectImpl(
+		OpType& Op,
+		FOp*& NextPC,
+		VValue& IncomingEffectToken,
+		GetFailureContextType GetFailureContext,
+		VTask* CurrentTask,
+		FOp* CurrentAwaitPC,
+		VBatchedRefs* CurrentBatchedRefs)
 	{
 		VValue TokenOperand = GetOperand(Op.Token);
 		REQUIRE_CONCRETE(TokenOperand);
@@ -4091,6 +4128,70 @@ class AUTORTFM_DISABLE FInterpreter
 				REQUIRE_CONCRETE(Wrapper->Fields[FieldIndex].Get(Context));
 			}
 			DEF(Wrapper->SelfPlaceholder, Wrapper->WrappedObject());
+		}
+
+		if (!CVarUObjectLeniency.GetValueOnAnyThread())
+		{
+			// Pass nullptr for NextPC so these always use nested interpreter instances.
+			FOp* NullNextPC = nullptr;
+
+			// Call postponed setters.
+			if (VAccessorSuspension* Setters = TokenOperand.DynamicCast<VAccessorSuspension>())
+			{
+				VAccessorSuspension* Setter = Setters;
+				do
+				{
+					FOpResult Result = CallSetter(Op, *Setter->Ref, Setter->Value.Get(), NullNextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC, CurrentBatchedRefs);
+					OP_RESULT_HELPER(Result);
+
+					Setter = Setter->Next.Get();
+				}
+				while (Setter != Setters);
+			}
+
+			// Call postponed blocks.
+			VClass* Class = nullptr;
+			if (VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
+			{
+				ObjectOperand = Wrapper->WrappedObject();
+			}
+			if (VObject* Object = ObjectOperand.DynamicCast<VObject>())
+			{
+				Class = &Object->GetEmergentType()->Type->StaticCast<VClass>();
+			}
+			else if (UObject* NativeObject = ObjectOperand.ExtractUObject())
+			{
+				UClass* NativeClass = NativeObject->GetClass();
+				if (UVerseClass* VerseClass = Cast<UVerseClass>(NativeClass))
+				{
+					Class = VerseClass->Class.Get();
+				}
+				else
+				{
+					Class = &GlobalProgram->LookupImport(Context, NativeClass)->StaticCast<VClass>();
+				}
+			}
+			if (Class->Kind == VClass::EKind::Class)
+			{
+				VRestValue* Dest = nullptr;
+				TArrayView<FValueOperand> Arguments;
+				TArrayView<TWriteBarrier<VUniqueString>> NamedArguments;
+				TArrayView<FValueOperand> NamedArgumentValues;
+				FOpResult Result = CallFunction(
+					&Class->GetBlocks(),
+					ObjectOperand,
+					Arguments,
+					NamedArguments,
+					NamedArgumentValues,
+					Dest,
+					NullNextPC,
+					IncomingEffectToken,
+					GetFailureContext,
+					CurrentTask,
+					CurrentAwaitPC,
+					CurrentBatchedRefs);
+				OP_RESULT_HELPER(Result)
+			}
 		}
 		return {FOpResult::Return};
 	}
@@ -4908,7 +5009,7 @@ class AUTORTFM_DISABLE FInterpreter
 	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl, NextPC)
 	OP(UnifyField)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, AwaitPC, BatchedRefs)
-	OP(UnifyNativeObject)
+	OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject, AwaitPC, BatchedRefs)
 	OP(UnwrapNativeConstructorWrapper)
 
 	OP_WITH_IMPL(LoadField, LoadFieldImpl, Task, AwaitPC)
@@ -5701,7 +5802,7 @@ class AUTORTFM_DISABLE FInterpreter
 						OP_WITH_IMPL(CreateFieldICUObject, CreateFieldSuspensionImpl)
 						OP(UnifyField)
 						OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, Op.AwaitPC, Op.BatchedRefs.Get())
-						OP(UnifyNativeObject)
+						OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject, Op.AwaitPC, Op.BatchedRefs.Get())
 						OP(UnwrapNativeConstructorWrapper)
 
 						OP_WITH_IMPL(LoadField, LoadFieldImpl, BytecodeSuspension.Task.Get(), Op.AwaitPC)

@@ -192,5 +192,41 @@ private:
 	}
 };
 
+// A postponed setter call. Used when verse.UObjectLeniency is disabled.
+struct VAccessorSuspension : VCell
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	TWriteBarrier<VAccessorSuspension> Next;
+	TWriteBarrier<VAccessorSuspension> Prev;
+
+	TWriteBarrier<VAccessChain> Ref;
+	TWriteBarrier<VValue> Value;
+
+	static VAccessorSuspension& New(FAllocationContext Context, VAccessChain& Ref, VValue Value)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VAccessorSuspension))) VAccessorSuspension(Context, Ref, Value);
+	}
+
+	void Append(FAllocationContext Context, VAccessorSuspension& Other)
+	{
+		Prev->Next.Set(Context, Other);
+		Other.Prev.Set(Context, *Prev);
+		Other.Next.Set(Context, *this);
+		Prev.Set(Context, Other);
+	}
+
+private:
+	VAccessorSuspension(FAllocationContext Context, VAccessChain& InRef, VValue InValue)
+		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+		, Next(Context, this)
+		, Prev(Context, this)
+		, Ref(Context, InRef)
+		, Value(Context, InValue)
+	{
+	}
+};
+
 } // namespace Verse
 #endif // WITH_VERSE_VM

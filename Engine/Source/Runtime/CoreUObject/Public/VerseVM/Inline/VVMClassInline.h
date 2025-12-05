@@ -166,7 +166,8 @@ inline VClass& VClass::New(
 	EFlags InFlags,
 	const TArray<VClass*>& InInherited,
 	VArchetype& InArchetype,
-	VProcedure& InConstructor)
+	VProcedure& InConstructor,
+	VProcedure* InBlocks)
 {
 	const size_t NumBytes = offsetof(VClass, Inherited) + InInherited.Num() * sizeof(Inherited[0]);
 	return *new (InContext.Allocate(FHeap::DestructorSpace, NumBytes)) VClass(
@@ -182,7 +183,8 @@ inline VClass& VClass::New(
 		InFlags,
 		InInherited,
 		InArchetype,
-		InConstructor);
+		InConstructor,
+		InBlocks);
 }
 } // namespace Verse
 #endif // WITH_VERSE_VM

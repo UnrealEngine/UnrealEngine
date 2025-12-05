@@ -157,6 +157,7 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Archetype, TEXT("Archetype"));
 	Visitor.Visit(Constructor, TEXT("Constructor"));
+	Visitor.Visit(Blocks, TEXT("Blocks"));
 	Visitor.Visit(NativeConstructorEmergentType, TEXT("NativeConstructorEmergentType"));
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
 
@@ -187,6 +188,7 @@ void VClass::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor
 	Visitor.Visit(reinterpret_cast<std::underlying_type_t<EFlags>&>(Flags), TEXT("Flags"));
 	Visitor.Visit(Archetype, TEXT("Archetype"));
 	Visitor.Visit(Constructor, TEXT("Constructor"));
+	Visitor.Visit(Blocks, TEXT("Blocks"));
 	Visitor.Visit(Inherited, NumInherited, TEXT("Inherited"));
 }
 
@@ -203,7 +205,8 @@ VClass::VClass(
 	EFlags InFlags,
 	const TArray<VClass*>& InInherited,
 	VArchetype& InArchetype,
-	VProcedure& InConstructor)
+	VProcedure& InConstructor,
+	VProcedure* InBlocks)
 	: VNamedType(
 		Context,
 		&GlobalTrivialEmergentType.Get(Context),
@@ -247,6 +250,10 @@ VClass::VClass(
 	// When they are eventually invoked, they will be further augmented with a `Self` value.
 	VScope& ClassScope = VScope::New(Context, SuperClass);
 	Constructor.Set(Context, VFunction::NewUnbound(Context, InConstructor, ClassScope));
+	if (!CVarUObjectLeniency.GetValueOnAnyThread())
+	{
+		Blocks.Set(Context, VFunction::NewUnbound(Context, *InBlocks, ClassScope));
+	}
 	for (uint32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 	{
 		VArchetype::VEntry& CurrentEntry = *new (&Archetype->Entries[Index]) VArchetype::VEntry(InArchetype.Entries[Index]);
@@ -1354,34 +1361,39 @@ static bool Construct(
 	VShape* Shape,
 	EValueJSONFormat Format)
 {
-	FOpResult Result = Class.GetConstructor().InvokeWithSelf(Context, Object, {/*CreateFieldToken = */ VValue::CreateFieldMarker(),
-																				  /*OutConstructedToken = */ VValue::ConstructedMarker(),
-																				  /*InConstructedToken = */ VValue::ConstructedMarker(),
-																				  /*SkipBlocks = */ Format == EValueJSONFormat::Persistence ? VValue(GlobalTrue()) : VValue(GlobalFalse()),
-																				  /*InitSuper = */ {}});
-
-	VEmergentType* EmergentType = Object.IsCellOfType<VValueObject>() ? Object.StaticCast<VValueObject>().GetEmergentType() : Object.StaticCast<VNativeConstructorWrapper>().GetEmergentType();
-	for (auto& Field : Shape->Fields)
-	{
-		if (Field.Value.Type == EFieldType::Constant)
-		{
-			if (Field.Value.Value.Get().IsUninitialized())
-			{
-				// a constant has no value... invalid
-				return false;
-			}
-		}
-		else if (!EmergentType->IsFieldCreated(Shape->GetFieldIndex(*Field.Key)))
-		{
-			// a field was not created... invalid
-			return false;
-		}
-	}
-
+	bool bSkipBlocks = Format == EValueJSONFormat::Persistence;
+	VFunction::Args Arguments{
+		/*CreateFieldToken = */ Verse::VValue::CreateFieldMarker(),
+		/*OutConstructedToken = */ Verse::VValue::ConstructedMarker(),
+		/*InConstructedToken = */ Verse::VValue::ConstructedMarker(),
+		/*SkipBlocks = */ bSkipBlocks ? VValue(GlobalTrue()) : VValue(),
+		/*InitSuper = */ {}};
+	FOpResult Result = Class.GetConstructor().InvokeWithSelf(Context, Object, MoveTemp(Arguments));
 	if (!Result.IsReturn())
 	{
 		return false;
 	}
+	if (!CVarUObjectLeniency.GetValueOnAnyThread())
+	{
+		if (Class.GetKind() == VClass::EKind::Class && !bSkipBlocks)
+		{
+			Result = Class.GetBlocks().InvokeWithSelf(Context, Object, VFunction::Args{});
+			if (!Result.IsReturn())
+			{
+				return false;
+			}
+		}
+	}
+
+	VEmergentType* EmergentType = Object.IsCellOfType<VValueObject>() ? Object.StaticCast<VValueObject>().GetEmergentType() : Object.StaticCast<VNativeConstructorWrapper>().GetEmergentType();
+	for (auto& Field : Shape->Fields)
+	{
+		if (Field.Value.Type != EFieldType::Constant && !EmergentType->IsFieldCreated(Shape->GetFieldIndex(*Field.Key)))
+		{
+			return false;
+		}
+	}
+
 	return true;
 }
 

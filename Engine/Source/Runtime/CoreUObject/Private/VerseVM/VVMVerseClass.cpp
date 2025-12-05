@@ -843,13 +843,20 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 				});
 			Wrapper.SetEmergentType(Context, EmergentType);
 
-			Verse::VFunction::Args Arguments{
-				/*CreateFieldToken = */ Verse::VValue::CreateFieldMarker(),
-				/*OutConstructedToken = */ Verse::VValue::ConstructedMarker(),
-				/*InConstructedToken = */ Verse::VValue::ConstructedMarker(),
-				/*SkipBlocks = */ {},
-				/*InitSuper = */ {}};
-			OpResult = Class->GetConstructor().InvokeWithSelf(Context, Wrapper, MoveTemp(Arguments));
+			if (Verse::CVarUObjectLeniency.GetValueOnAnyThread())
+			{
+				Verse::VFunction::Args Arguments{
+					/*CreateFieldToken = */ Verse::VValue::CreateFieldMarker(),
+					/*OutConstructedToken = */ Verse::VValue::ConstructedMarker(),
+					/*InConstructedToken = */ Verse::VValue::ConstructedMarker(),
+					/*SkipBlocks = */ {},
+					/*InitSuper = */ {}};
+				OpResult = Class->GetConstructor().InvokeWithSelf(Context, Wrapper, MoveTemp(Arguments));
+			}
+			else
+			{
+				OpResult = Class->GetBlocks().InvokeWithSelf(Context, Wrapper, Verse::VFunction::Args{});
+			}
 		});
 	});
 	ensure(OpResult.IsReturn());

@@ -76,50 +76,65 @@ namespace Private_ToolchainImpl
                 {
                     const CUTF8String& MacroName = MacroIdentifier->GetSourceText();
 
-                    const bool bVMExclude = (MacroName == "bp_vm_only" || MacroName == "verse_vm_todo");
-                    const bool bBPExclude = (MacroName == "verse_vm_only");
+                    const bool bBPOnly = (MacroName == "bp_vm_only" || MacroName == "verse_vm_todo");
+                    const bool bVMOnly = (MacroName == "verse_vm_only");
+                    const bool bULExclude = (MacroName == "strict_only");
+                    const bool bULOnly = (MacroName == "lenient_only");
                     const bool bAQExclude = (MacroName == "auto_qualify_todo");
-                    if (bVMExclude || bBPExclude || bAQExclude)
+                    if (bBPOnly || bVMOnly || bULExclude || bULOnly || bAQExclude)
                     {
                         // Validate the macro has a single clause containing 1+ children.
                         if (MacroNode.GetChildCount() != 2)
                         {
                             BuildContext._Diagnostics->AppendGlitch(
                                 SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                    "'bp_vm_only'/'verse_vm_only'/'auto_qualify_todo' macro must have exactly 1 clause."),
+                                    CUTF8String("'%s' macro must have exactly 1 clause.", *MacroName)),
                                 SGlitchLocus(&MacroNode));
                         }
                         else if (MacroNode.GetClause(0)->GetChildCount() == 0)
                         {
                             BuildContext._Diagnostics->AppendGlitch(
                                 SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                    "'bp_vm_only'/'verse_vm_only'/'auto_qualify_todo' macro clause must contain at least one expression."),
+                                    CUTF8String("'%s' macro clause must contain at least one expression.", *MacroName)),
                                 SGlitchLocus(MacroNode.GetClause(0)));
                         }
                         else if (MacroNode.GetClause(0)->GetTag<vsyntax::res_t>() != vsyntax::res_none)
                         {
                             BuildContext._Diagnostics->AppendGlitch(
                                 SGlitchResult(EDiagnostic::ErrSemantic_Internal,
-                                    "'bp_vm_only'/'verse_vm_only'/'auto_qualify_todo' macro clause must not be preceded by a keyword."),
+                                    CUTF8String("'%s' macro clause must not be preceded by a keyword.", *MacroName)),
                                 SGlitchLocus(MacroNode.GetClause(0)));
                         }
                         else
                         {
                             TopLevelNode->RemoveFromParent(TopLevelChildIndex--);
 
-                            auto ShouldInclude = [&, bAQExclude]
+                            auto ShouldInclude = [&] {
+                                if (bBPOnly && BuildContext._Params._TargetVM != SBuildParams::EWhichVM::BPVM)
                                 {
-                                    if (bAQExclude && BuildContext._Params._bQualifyIdentifiers)
-                                    {
-                                        return false;
-                                    }
+                                    return false;
+                                }
+                                if (bVMOnly && BuildContext._Params._TargetVM != SBuildParams::EWhichVM::VerseVM)
+                                {
+                                    return false;
+                                }
 
-                                    if (BuildContext._Params._TargetVM == SBuildParams::EWhichVM::BPVM)
-                                    {
-                                        return !bBPExclude;
-                                    }
-                                    return !bVMExclude;
-                                };
+                                if (bULExclude && BuildContext._Params._bUObjectLeniency)
+                                {
+                                    return false;
+                                }
+                                if (bULOnly && !BuildContext._Params._bUObjectLeniency)
+                                {
+                                    return false;
+                                }
+
+                                if (bAQExclude && BuildContext._Params._bQualifyIdentifiers)
+                                {
+                                    return false;
+                                }
+
+                                return true;
+                            };
 
                             if (ShouldInclude())
                             {

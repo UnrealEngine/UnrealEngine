@@ -162,6 +162,9 @@ struct SBuildParams
     /// If to generate bytecode
     bool _bGenerateCode : 1 = true;
 
+    /// True if the CVar verse.UObjectLeniency is enabled in VerseTestScriptCmd.
+    bool _bUObjectLeniency : 1 = false;
+
     /// Whether to qualify all unidentified qualifiers in-place in the VST.
     bool _bQualifyIdentifiers : 1 = false;
 
