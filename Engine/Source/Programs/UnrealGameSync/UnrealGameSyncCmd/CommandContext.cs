@@ -79,24 +79,52 @@ namespace UnrealGameSyncCmd
 				context.UserProjectSettings.Preset = context.UserWorkspaceSettings.Preset;
 				context.UserProjectSettings.Save(logger);
 			}
+			
+			bool forceDefaultPreset = false;
 
-			string? newPreset = null;
-			// update the default preset
-			if (ConfigUtils.GetDefaultPreset(context.ProjectConfig, context.ProjectInfo!.ProjectIdentifier, out string preset))
+			if (ConfigUtils.GetForceDefaultPreset(context.ProjectConfig, context.ProjectInfo!.ProjectIdentifier, out bool configForceDefaultPreset))
 			{
-				newPreset = preset;
+				forceDefaultPreset = configForceDefaultPreset;
 			}
 
-			// verify that the selected preset exists
-			else if (!ConfigUtils.IsPresetAvailable(context.ProjectConfig, context.ProjectInfo!.ProjectIdentifier, context.UserProjectSettings.Preset))
+			string defaultPreset = String.Empty;
+			if (ConfigUtils.GetDefaultPreset(context.ProjectConfig, context.ProjectInfo!.ProjectIdentifier, out string configDefaultPreset))
 			{
-				newPreset = String.Empty;
+				defaultPreset = configDefaultPreset;
 			}
 
-			if (newPreset != null)
+			// set the initial value to null as string.Empty has a different meaning in that context
+			string? currentPreset = null;
+
+			// if the default preset is set, and it must be use ensure that it is used if it is available
+			if (forceDefaultPreset && !String.IsNullOrWhiteSpace(defaultPreset))
 			{
-				context.UserWorkspaceSettings.Preset = newPreset;
-				context.UserProjectSettings.Preset = newPreset;
+				if (ConfigUtils.IsPresetAvailable(context.ProjectConfig, context.ProjectInfo!.ProjectIdentifier, defaultPreset))
+				{
+					currentPreset = defaultPreset;
+				}
+			}
+			else
+			{
+				// if there is no current preset, and we have a default preset, and it is available: set the preset to tbe the default preset
+				if (   !context.UserProjectSettings.PresetSetByUser
+					&& !String.IsNullOrWhiteSpace(defaultPreset)
+				    && ConfigUtils.IsPresetAvailable(context.ProjectConfig, context.ProjectInfo!.ProjectIdentifier, defaultPreset))
+				{
+					currentPreset = defaultPreset;
+				}
+
+				// if there is a current preset still verify that it is available
+				else if (!ConfigUtils.IsPresetAvailable(context.ProjectConfig, context.ProjectInfo!.ProjectIdentifier, context.UserProjectSettings.Preset))
+				{
+					currentPreset = String.Empty;
+				}
+			}
+
+			if (currentPreset != null)
+			{
+				context.UserWorkspaceSettings.Preset = currentPreset;
+				context.UserProjectSettings.Preset = currentPreset;
 				context.UserProjectSettings.Save(logger);
 			}
 

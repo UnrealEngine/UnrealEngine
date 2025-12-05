@@ -8,17 +8,40 @@ namespace UnrealGameSync.Forms
 {
 	public partial class PresetsWindow : ThemedForm
 	{
+		private const string ForcedDefaultPresetToolTip = "Presets are disabled as a locked default preset is used.";
 		private readonly IDictionary<Guid, WorkspaceSyncCategory> _uniqueIdToCategory;
 		private readonly IDictionary<string, Preset> _roles;
 
 		private readonly Action<Preset>? _copyToGlobal;
 		private readonly Action<Preset>? _copyToWorkspace;
 
+		private Timer _presetComboboxTooltipTimer { get; } = new Timer { Interval = 300 };
+		private Timer _copyToTooltipTimer { get; } = new Timer { Interval = 300 };
+
+		private class PresetItem
+		{
+			public string Name { get; set; } = String.Empty;
+
+			public string Suffix { get; set; } = String.Empty;
+
+			public override string ToString()
+			{
+				if (String.IsNullOrWhiteSpace(Suffix))
+				{
+					return Name;
+				}
+
+				return $"{Name} {Suffix}";
+			}
+		}
+
 		public string PresetName { get; set; } = String.Empty;
 
 		public PresetsWindow(
 			IDictionary<Guid, WorkspaceSyncCategory> uniqueIdToCategory,
 			string presetName,
+			string defaultPreset,
+			bool forceDefaultPreset,
 			IDictionary<string, Preset> roles,
 			Action<Preset>? copyToGlobal = null,
 			Action<Preset>? copyToWorkspace = null
@@ -31,15 +54,84 @@ namespace UnrealGameSync.Forms
 
 			InitializeComponent();
 
+			RoleSelector.BeginUpdate();
+			RoleSelector.Items.Clear();
+
 			// add an empty string to be able to clear the current role
-			RoleSelector.Items.Add(String.Empty);
+			RoleSelector.Items.Add(new PresetItem());
 			foreach (string rolesKey in roles.Keys)
 			{
-				RoleSelector.Items.Add(rolesKey);
+				string suffix = String.Empty;
+				if (!String.IsNullOrWhiteSpace(defaultPreset) && rolesKey.Equals(defaultPreset, StringComparison.OrdinalIgnoreCase))
+				{
+					suffix = "(Default)";
+				}
+
+				PresetItem item = new PresetItem()
+				{
+					Name = rolesKey,
+					Suffix = suffix
+				};
+
+				RoleSelector.Items.Add(item);
+
+				if (presetName.Equals(rolesKey, StringComparison.OrdinalIgnoreCase))
+				{
+					RoleSelector.SelectedItem = item;
+				}
 			}
 
-			RoleSelector.SelectedItem = presetName;
 			RoleSelector.SelectedIndexChanged += RoleSelector_SelectedIndexChanged;
+
+			RoleSelector.EndUpdate();
+
+			if (forceDefaultPreset)
+			{
+				SelectPreset.Enabled = false;
+				RoleSelector.Enabled = false;
+				CopyToGlobal.Enabled = false;
+				CopyToWorkspace.Enabled = false;
+
+				if (RoleSelector.Parent != null)
+				{
+					RoleSelector.Parent.MouseMove += (sender, args) =>
+					{
+						_presetComboboxTooltipTimer.Start();
+					};
+
+					RoleSelector.Parent.MouseLeave += (sender, args) =>
+					{
+						_presetComboboxTooltipTimer.Stop();
+						PresetComboBoxToolTip.Hide(RoleSelector.Parent);
+					};
+
+					_presetComboboxTooltipTimer.Tick += (sender, args) =>
+					{
+						_presetComboboxTooltipTimer.Stop();
+						PresetComboBoxToolTip.SetToolTip(RoleSelector.Parent, ForcedDefaultPresetToolTip);
+					};
+				}
+
+				if (CopyToWorkspace.Parent != null)
+				{
+					CopyToWorkspace.Parent.MouseMove += (sender, args) =>
+					{
+						_copyToTooltipTimer.Start();
+					};
+
+					CopyToWorkspace.Parent.MouseLeave += (sender, args) =>
+					{
+						_copyToTooltipTimer.Stop();
+						CopyToToolTip.Hide(CopyToWorkspace.Parent);
+					};
+
+					_copyToTooltipTimer.Tick += (sender, args) =>
+					{
+						_copyToTooltipTimer.Stop();
+						CopyToToolTip.SetToolTip(CopyToWorkspace.Parent, ForcedDefaultPresetToolTip);
+					};
+				}
+			}
 
 			SyncFilters.SelectionMode = DataGridViewSelectionMode.CellSelect;
 
@@ -48,9 +140,14 @@ namespace UnrealGameSync.Forms
 
 		private void RoleSelector_SelectedIndexChanged(object? sender, System.EventArgs e)
 		{
-			if (sender is ComboBox senderComboBox)
+			if (sender is not ComboBox senderComboBox)
 			{
-				string? name = senderComboBox.SelectedItem?.ToString();
+				return;
+			}
+
+			if (senderComboBox.SelectedItem is PresetItem selected)
+			{
+				string? name = selected.Name;
 				PopulateGrid(name ?? String.Empty);
 				PopulateViews(name ?? String.Empty);
 			}

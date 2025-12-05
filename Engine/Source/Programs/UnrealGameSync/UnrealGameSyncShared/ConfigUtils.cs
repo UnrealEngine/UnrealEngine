@@ -597,6 +597,37 @@ namespace UnrealGameSync
 			return false;
 		}
 
+		public static bool GetForceDefaultPreset(ConfigFile? projectConfigFile, string projectIdentifier, out bool forceDefaultPreset)
+		{
+			forceDefaultPreset = false;
+
+			if (projectConfigFile == null || String.IsNullOrWhiteSpace(projectIdentifier))
+			{
+				return false;
+			}
+
+			if (TryGetProjectSetting(projectConfigFile, projectIdentifier, "DefaultPreset", out string? projectDefaultPreset))
+			{
+				using StringReader sr = new StringReader(projectDefaultPreset);
+				while (sr.Peek() != -1)
+				{
+					string? line = sr.ReadLine();
+					if (String.IsNullOrWhiteSpace(line))
+					{
+						continue;
+					}
+					ConfigObject obj = new ConfigObject(line);
+
+					bool locked = obj.GetValue("Locked",false);
+
+					forceDefaultPreset = locked;
+					return true;
+				}
+			}
+
+			return false;
+		}
+
 		public static IDictionary<string, Preset> GetPresets(ConfigFile? projectConfigFile, string projectIdentifier)
 		{
 			Dictionary<string, Preset> presetsDictionary = new(StringComparer.OrdinalIgnoreCase);

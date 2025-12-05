@@ -10,7 +10,24 @@ namespace UnrealGameSync
 {
 	partial class SyncFilter : ThemedForm
 	{
-		class CheckListItem
+		private class PresetItem
+		{
+			public string Name { get; set; } = String.Empty;
+
+			public string Suffix { get; set; } = String.Empty;
+
+			public override string ToString()
+			{
+				if (String.IsNullOrWhiteSpace(Suffix))
+				{
+					return Name;
+				}
+
+				return $"{Name} {Suffix}";
+			}
+		}
+
+		private class CheckListItem
 		{
 			public string Name => GetName();
 			public Guid UniqueId { get; set; } = Guid.Empty;
@@ -47,8 +64,10 @@ namespace UnrealGameSync
 		private readonly UserWorkspaceSettings _userWorkspaceSettings;
 		private readonly UserProjectSettings _userProjectSettings;
 		private readonly Dictionary<Guid, WorkspaceSyncCategory> _uniqueIdToCategory;
-		private readonly string _roleName;
-		private readonly IDictionary<string, Preset> _roles;
+		private readonly string _currentPreset;
+		private readonly string _defaultPreset;
+		private readonly bool _forceDefaultPreset;
+		private readonly IDictionary<string, Preset> _availablePresets;
 		private readonly ConfigSection? _perforceSection;
 		
 		public FilterSettings GlobalFilter;
@@ -59,6 +78,8 @@ namespace UnrealGameSync
 			UserProjectSettings userProjectSettings,
 			Dictionary<Guid, WorkspaceSyncCategory> uniqueIdToCategory,
 			string roleName,
+			string defaultPreset,
+			bool forceDefaultPreset,
 			IDictionary<string, Preset> roles,
 			ISet<string> baseContentPaths,
 			FilterSettings globalFilter,
@@ -72,8 +93,10 @@ namespace UnrealGameSync
 			_userWorkspaceSettings = userWorkspaceSettings;
 			_userProjectSettings = userProjectSettings;
 			_uniqueIdToCategory = uniqueIdToCategory;
-			_roleName = roleName;
-			_roles = roles;
+			_currentPreset = roleName;
+			_defaultPreset = defaultPreset;
+			_forceDefaultPreset = forceDefaultPreset;
+			_availablePresets = roles;
 			_perforceSection = perforceSection;
 			
 			GlobalFilter = globalFilter;
@@ -86,7 +109,7 @@ namespace UnrealGameSync
 			GlobalControl.IncludeAllProjectsInSolution.Checked = GlobalFilter.AllProjectsInSln ?? false;
 			GlobalControl.GenerateUprojectSpecificSolution.Checked = GlobalFilter.UprojectSpecificSln ?? false;
 
-			_roles.TryGetValue(_roleName, out Preset? role);
+			_availablePresets.TryGetValue(_currentPreset, out Preset? role);
 			List<string> roleViews = role != null ? role.Views.ToList() : new List<string>();
 
 			WorkspaceSyncCategory.ApplyDelta(syncCategories, GlobalFilter.GetCategories());
@@ -94,12 +117,20 @@ namespace UnrealGameSync
 			SetExcludedCategories(GlobalControl.CategoriesCheckList, _uniqueIdToCategory, null, syncCategories);
 
 			WorkspaceSyncCategory.ApplyDelta(syncCategories, WorkspaceFilter.GetCategories());
-			WorkspaceControl.SetView(_roleName, roleViews.ToArray(), WorkspaceFilter.View.ToArray());
+			WorkspaceControl.SetView(_currentPreset, roleViews.ToArray(), WorkspaceFilter.View.ToArray());
 			SetExcludedCategories(WorkspaceControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
 
-			SetPresetData(WorkspaceControl.PresetComboBox, _roleName, _roles.Keys);
-			
-			WorkspaceControl.PresetComboBox.SelectedValueChanged += PresetComboBox_SelectedValueChanged;
+			SetPresetData(WorkspaceControl.PresetComboBox, _currentPreset, _availablePresets.Keys);
+
+			if (_forceDefaultPreset)
+			{
+				WorkspaceControl.PresetComboBox.Enabled = false;
+			}
+			else
+			{
+				WorkspaceControl.PresetComboBox.Enabled = true;
+				WorkspaceControl.PresetComboBox.SelectedValueChanged += PresetComboBox_SelectedValueChanged;
+			}
 			
 			WorkspaceControl.CategoriesCheckList.ItemCheck += WorkspaceControl_CategoriesCheckList_ItemCheck;
 
@@ -119,6 +150,7 @@ namespace UnrealGameSync
 			WorkspaceControl.SyncBaseContentCheckBox.Visible = true;
 
 			WorkspaceControl.BaseContentPaths.Clear();
+			
 			if (_userWorkspaceSettings.ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 			{
 				if (baseContentPaths.Any())
@@ -149,19 +181,22 @@ namespace UnrealGameSync
 
 			if (isReadOnly)
 			{
-				string preset = WorkspaceControl.PresetComboBox.Text;
-				_roles.TryGetValue(preset, out Preset? role);
+				if (WorkspaceControl.PresetComboBox.SelectedItem is PresetItem item)
+				{
+					string preset = item.Name;
+					_availablePresets.TryGetValue(preset, out Preset? role);
 
-				WorkspaceControl.CategoriesCheckList.ItemCheck -= WorkspaceControl_CategoriesCheckList_ItemCheck;
-				
-				Dictionary<Guid, bool> syncCategories = WorkspaceSyncCategory.GetDefault(_uniqueIdToCategory.Values);
-				WorkspaceSyncCategory.ApplyDelta(syncCategories, GlobalFilter.GetCategories());
-				WorkspaceSyncCategory.ApplyDelta(syncCategories, WorkspaceFilter.GetCategories());
-				SetExcludedCategories(WorkspaceControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
-				// update the readonly flag
-				SetReadonlyFlag(WorkspaceControl.CategoriesCheckList, !WorkspaceControl.SyncBaseContentCheckBox.Checked);
+					WorkspaceControl.CategoriesCheckList.ItemCheck -= WorkspaceControl_CategoriesCheckList_ItemCheck;
 
-				WorkspaceControl.CategoriesCheckList.ItemCheck += WorkspaceControl_CategoriesCheckList_ItemCheck;
+					Dictionary<Guid, bool> syncCategories = WorkspaceSyncCategory.GetDefault(_uniqueIdToCategory.Values);
+					WorkspaceSyncCategory.ApplyDelta(syncCategories, GlobalFilter.GetCategories());
+					WorkspaceSyncCategory.ApplyDelta(syncCategories, WorkspaceFilter.GetCategories());
+					SetExcludedCategories(WorkspaceControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
+					// update the readonly flag
+					SetReadonlyFlag(WorkspaceControl.CategoriesCheckList, !WorkspaceControl.SyncBaseContentCheckBox.Checked);
+
+					WorkspaceControl.CategoriesCheckList.ItemCheck += WorkspaceControl_CategoriesCheckList_ItemCheck;
+				}
 			}
 		}
 
@@ -170,19 +205,22 @@ namespace UnrealGameSync
 			WorkspaceControl.CategoriesCheckList.ItemCheck -= WorkspaceControl_CategoriesCheckList_ItemCheck;
 			GlobalControl.CategoriesCheckList.ItemCheck -= GlobalControl_CategoriesCheckList_ItemCheck;
 
-			string preset = WorkspaceControl.PresetComboBox.Text;
+			if (WorkspaceControl.PresetComboBox.SelectedItem is PresetItem item)
+			{
+				string preset = item.Name;
 
-			_roles.TryGetValue(preset, out Preset? role);
-			List<string> roleViews = role != null ? role.Views.ToList() : new List<string>();
+				_availablePresets.TryGetValue(preset, out Preset? role);
+				List<string> roleViews = role != null ? role.Views.ToList() : new List<string>();
 
-			Dictionary<Guid, bool> syncCategories = WorkspaceSyncCategory.GetDefault(_uniqueIdToCategory.Values);
+				Dictionary<Guid, bool> syncCategories = WorkspaceSyncCategory.GetDefault(_uniqueIdToCategory.Values);
 
-			WorkspaceControl.SetView(preset, roleViews.ToArray(), WorkspaceFilter.View.ToArray());
-			WorkspaceSyncCategory.ApplyDelta(syncCategories, WorkspaceFilter.GetCategories());
-			SetExcludedCategories(WorkspaceControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
+				WorkspaceControl.SetView(preset, roleViews.ToArray(), WorkspaceFilter.View.ToArray());
+				WorkspaceSyncCategory.ApplyDelta(syncCategories, WorkspaceFilter.GetCategories());
+				SetExcludedCategories(WorkspaceControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
 
-			// update the readonly flag
-			SetReadonlyFlag(WorkspaceControl.CategoriesCheckList, !WorkspaceControl.SyncBaseContentCheckBox.Checked);
+				// update the readonly flag
+				SetReadonlyFlag(WorkspaceControl.CategoriesCheckList, !WorkspaceControl.SyncBaseContentCheckBox.Checked);
+			}
 
 			WorkspaceControl.CategoriesCheckList.ItemCheck += WorkspaceControl_CategoriesCheckList_ItemCheck;
 			GlobalControl.CategoriesCheckList.ItemCheck += GlobalControl_CategoriesCheckList_ItemCheck;
@@ -252,24 +290,32 @@ namespace UnrealGameSync
 			WorkspaceControl.GenerateUprojectSpecificSolution.Checked = GlobalControl.GenerateUprojectSpecificSolution.Checked;
 		}
 
-		private static void SetPresetData(ComboBox presetComboBox, string preset, IEnumerable<string> presets)
+		private void SetPresetData(ComboBox presetComboBox, string preset, IEnumerable<string> availablePresets)
 		{
 			presetComboBox.BeginUpdate();
 			presetComboBox.Items.Clear();
-			presetComboBox.Items.Add(String.Empty);
-			presetComboBox.Items.AddRange(presets.ToArray());
 			
-			foreach(object? item in presetComboBox.Items)
+			foreach (string presetName in availablePresets)
 			{
-				if (item != null && item is string v)
+				string suffix = String.Empty;
+				if (!String.IsNullOrWhiteSpace(_defaultPreset) && preset.Equals(_defaultPreset, StringComparison.OrdinalIgnoreCase))
 				{
-					if (v.Equals(preset, StringComparison.Ordinal))
-					{
-						presetComboBox.SelectedItem = item;
-					}
+					suffix = "(Default)";
+				}
+
+				PresetItem item = new PresetItem()
+				{
+					Name = presetName, 
+					Suffix = suffix
+				};
+				presetComboBox.Items.Add(item);
+
+				if (presetName.Equals(preset, StringComparison.OrdinalIgnoreCase))
+				{
+					presetComboBox.SelectedItem = item;
 				}
 			}
-
+			
 			presetComboBox.EndUpdate();
 		}
 
@@ -320,18 +366,16 @@ namespace UnrealGameSync
 			listBox.EndUpdate();
 		}
 
-		private static void SetReadonlyFlag(CheckedListBox list, bool isReadOnly)
+		private void SetReadonlyFlag(CheckedListBox list, bool isReadOnly)
 		{
-			foreach (object? item in list.Items)
+			if (!_userWorkspaceSettings.ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 			{
-				if (item == null)
-				{
-					continue;
-				}
-				if (item is CheckListItem checkListItem)
-				{
-					checkListItem.IsReadOnly = isReadOnly;
-				}
+				return;
+			}
+
+			foreach (CheckListItem item in list.Items.OfType<CheckListItem>())
+			{
+				item.IsReadOnly = isReadOnly;
 			}
 		}
 
@@ -409,10 +453,15 @@ namespace UnrealGameSync
 			if (WorkspaceControl.SyncBaseContentCheckBox.Enabled)
 			{
 				_userWorkspaceSettings.SyncBaseContent = WorkspaceControl.SyncBaseContentCheckBox.Checked;
+			}
 
-				if(WorkspaceControl.PresetComboBox.SelectedItem is string preset)
+			if (WorkspaceControl.PresetComboBox.SelectedItem is PresetItem item)
+			{
+				string preset = item.Name;
+				if (!_userProjectSettings.Preset.Equals(preset, StringComparison.OrdinalIgnoreCase))
 				{
 					_userProjectSettings.Preset = preset;
+					_userProjectSettings.PresetSetByUser = true;
 				}
 			}
 
@@ -428,7 +477,7 @@ namespace UnrealGameSync
 		{
 			GetSettings(out FilterSettings newGlobalFilter, out FilterSettings newWorkspaceFilter);
 
-			string[] filter = UserSettings.GetCombinedSyncFilter(_uniqueIdToCategory, _roleName, _roles, newGlobalFilter, newWorkspaceFilter, _perforceSection);
+			string[] filter = UserSettings.GetCombinedSyncFilter(_uniqueIdToCategory, _currentPreset, _availablePresets, newGlobalFilter, newWorkspaceFilter, _perforceSection);
 			if (filter.Length == 0)
 			{
 				filter = new string[] { "All files will be synced." };

@@ -312,23 +312,53 @@ namespace UnrealGameSync
 				_projectSettings.Save(_logger);
 			}
 
-			string? newPreset = null;
-			// update the default preset
-			if (ConfigUtils.GetDefaultPreset(openProjectInfo.LatestProjectConfigFile, ProjectInfo.ProjectIdentifier, out string preset))
+			bool forceDefaultPreset = false;
+
+			if (ConfigUtils.GetForceDefaultPreset(openProjectInfo.LatestProjectConfigFile, ProjectInfo.ProjectIdentifier, out bool configForceDefaultPreset))
 			{
-				newPreset = preset;
+				forceDefaultPreset = configForceDefaultPreset;
 			}
 
-			// verify that the selected preset exists
-			else if (!ConfigUtils.IsPresetAvailable(openProjectInfo.LatestProjectConfigFile, ProjectInfo.ProjectIdentifier, _projectSettings.Preset))
+			string defaultPreset = String.Empty;
+			if (ConfigUtils.GetDefaultPreset(openProjectInfo.LatestProjectConfigFile, ProjectInfo.ProjectIdentifier, out string configDefaultPreset))
 			{
-				newPreset = String.Empty;
+				defaultPreset = configDefaultPreset;
 			}
 
-			if (newPreset != null)
+			// set the initial value to null as string.Empty has a different meaning in that context
+			string? currentPreset = null;
+
+			// if the default preset is set, and it must be use ensure that it is used if it is available
+			if ( forceDefaultPreset && !String.IsNullOrWhiteSpace(defaultPreset))
 			{
-				_workspaceSettings.Preset = newPreset;
-				_projectSettings.Preset = newPreset;
+				if (ConfigUtils.IsPresetAvailable(openProjectInfo.LatestProjectConfigFile, ProjectInfo.ProjectIdentifier, defaultPreset))
+				{
+					currentPreset = defaultPreset;
+				}
+			}
+			else
+			{
+				// if the user has never set the preset, and we have a default preset, and it is available: set the preset to tbe the default preset
+				if (    String.IsNullOrWhiteSpace(_projectSettings.Preset)
+					&& !_projectSettings.PresetSetByUser
+					&& !String.IsNullOrWhiteSpace(defaultPreset)
+				    && ConfigUtils.IsPresetAvailable(openProjectInfo.LatestProjectConfigFile, ProjectInfo.ProjectIdentifier, defaultPreset))
+				{
+					currentPreset = defaultPreset;
+				}
+
+				// if there is a current preset still verify that it is available
+				else if (!ConfigUtils.IsPresetAvailable(openProjectInfo.LatestProjectConfigFile, ProjectInfo.ProjectIdentifier, _projectSettings.Preset))
+				{
+					currentPreset = String.Empty;
+				}
+			}
+
+			// set the new preset
+			if (currentPreset != null)
+			{
+				_workspaceSettings.Preset = currentPreset;
+				_projectSettings.Preset = currentPreset;
 				_projectSettings.Save(_logger);
 			}
 
@@ -1987,6 +2017,26 @@ namespace UnrealGameSync
 		IDictionary<string, Preset> GetPresets()
 		{
 			return ConfigUtils.GetPresets(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier);
+		}
+
+		string GetDefaultPreset()
+		{
+			if (ConfigUtils.GetDefaultPreset(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier, out string? defaultPreset))
+			{
+				return defaultPreset;
+			}
+
+			return String.Empty;
+		}
+
+		bool GetForceDefaultPreset()
+		{
+			if (ConfigUtils.GetForceDefaultPreset(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier, out bool forceDefaultPreset))
+			{
+				return forceDefaultPreset;
+			}
+
+			return false;
 		}
 
 		ISet<string> GetBaseContentPaths()
@@ -6700,6 +6750,8 @@ namespace UnrealGameSync
 				_projectSettings,
 				GetSyncCategories(), 
 				_projectSettings.Preset, 
+				GetDefaultPreset(),
+				GetForceDefaultPreset(),
 				GetPresets(), 
 				GetBaseContentPaths(),
 				_settings.Global.Filter,
@@ -6757,6 +6809,8 @@ namespace UnrealGameSync
 			using PresetsWindow presetWindow = new PresetsWindow(
 				GetSyncCategories(),
 				_projectSettings.Preset,
+				GetDefaultPreset(),
+				GetForceDefaultPreset(),
 				GetPresets(),
 				(Preset role) =>
 				{
@@ -6773,6 +6827,7 @@ namespace UnrealGameSync
 			if (presetWindow.ShowDialog() == DialogResult.OK)
 			{
 				_projectSettings.Preset = presetWindow.PresetName;
+				_projectSettings.PresetSetByUser = true;
 				_projectSettings.Save(_logger);
 			}
 		}

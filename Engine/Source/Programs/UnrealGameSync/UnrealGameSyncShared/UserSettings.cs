@@ -491,6 +491,9 @@ namespace UnrealGameSync
 		[JsonPropertyName("Preset")]
 		public string Preset { get; set; } = String.Empty;
 
+		[JsonPropertyName("PresetSetByUser")]
+		public bool PresetSetByUser { get; set; } = false;
+
 		[JsonPropertyName("Version")]
 		public string Version { get; set; } = String.Empty;
 
