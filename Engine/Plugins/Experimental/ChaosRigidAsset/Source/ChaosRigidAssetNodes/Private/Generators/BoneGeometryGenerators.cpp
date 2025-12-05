@@ -121,17 +121,7 @@ void UBoneGeometryGenerator::DebugDraw(UE::Dataflow::FContext& Context, IDataflo
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-/**
- * Data extracted from an LOD for body generation
- */
-struct FBoneVertData
-{
-	TArray<FVector3f> Positions;
-	TArray<FVector3f> Normals;
-	TArray<float> Weights;
-};
-
-FBoneVertData GetBoneVertexData(FName BoneName, USkeletalMesh* Mesh, int32 Lod, EVertexSelectMode Mode)
+FBoneVertData GetBoneVertexData(FName BoneName, USkeletalMesh* Mesh, int32 Lod, EVertexSelectMode SelectMode)
 {
 	if(!Mesh)
 	{
@@ -167,6 +157,7 @@ FBoneVertData GetBoneVertexData(FName BoneName, USkeletalMesh* Mesh, int32 Lod, 
 		return {};
 	}
 
+	FBoxSphereBounds3f::Builder BoundsBuilder;
 	const int32 NumSections = LodData.RenderSections.Num();
 
 	for(int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
@@ -176,7 +167,7 @@ FBoneVertData GetBoneVertexData(FName BoneName, USkeletalMesh* Mesh, int32 Lod, 
 
 		for(uint32 VertIndex = Section.BaseVertexIndex; VertIndex < Section.BaseVertexIndex + Section.NumVertices; ++VertIndex)
 		{
-			if(Mode == EVertexSelectMode::Any)
+			if(SelectMode == EVertexSelectMode::Any)
 			{
 				for(uint32 InfluenceIndex = 0; InfluenceIndex < SectionMaxInfluences; InfluenceIndex++)
 				{
@@ -192,6 +183,7 @@ FBoneVertData GetBoneVertexData(FName BoneName, USkeletalMesh* Mesh, int32 Lod, 
 						Result.Positions.Add(RefMatrix.TransformPosition(Positions.VertexPosition(VertIndex)));
 						Result.Normals.Add(RefMatrix.TransformVector(MeshVertexBuffer.VertexTangentZ(VertIndex)));
 						Result.Weights.Add(BoneWeight * WeightsToFloatMult);
+						BoundsBuilder += Result.Positions.Last();
 
 						// Vertex will only have one influence for a given bone, skip the rest
 						break;
@@ -223,8 +215,182 @@ FBoneVertData GetBoneVertexData(FName BoneName, USkeletalMesh* Mesh, int32 Lod, 
 					Result.Positions.Add(RefMatrix.TransformPosition(Positions.VertexPosition(VertIndex)));
 					Result.Normals.Add(RefMatrix.TransformVector(MeshVertexBuffer.VertexTangentZ(VertIndex)));
 					Result.Weights.Add(MaxInfluence * WeightsToFloatMult);
+					BoundsBuilder += Result.Positions.Last();
 				}
 			}
+		}
+	}
+
+	Result.Bounds = BoundsBuilder;
+	return Result;
+}
+
+FBoneVertData GetMergedBoneVertexData(const FRigidAssetBoneInfo& Bone, USkeletalMesh* Mesh, int32 Lod, EVertexSelectMode SelectMode)
+{
+	if(!Mesh)
+	{
+		return {};
+	}
+
+	FBoneVertData RootData = GetBoneVertexData(Bone.Name, Mesh, Lod, SelectMode);
+
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const TArray<FTransform>& RefTransforms = RefSkeleton.GetRawRefBonePose();
+
+	for(int32 BoneIndex : Bone.MergedChildren)
+	{
+		FBoneVertData ChildData = GetBoneVertexData(RefSkeleton.GetBoneName(BoneIndex), Mesh, Lod, SelectMode);
+		FTransform ToParent = RefTransforms[BoneIndex];
+
+		// Merged bones may be many bones away, need to walk up the chain and combine the transforms
+		int32 ParentIndex = RefSkeleton.GetParentIndex(BoneIndex);
+		while(ParentIndex != Bone.Index && ParentIndex != INDEX_NONE)
+		{
+			ToParent *= RefTransforms[ParentIndex];
+			ParentIndex = RefSkeleton.GetParentIndex(ParentIndex);
+		}
+
+		if(ParentIndex == INDEX_NONE)
+		{
+			// Somehow have a connection to root, with a correctly formed selection this should not be possible
+			return {};
+		}
+
+		RootData.Positions.Reserve(RootData.Positions.Num() + ChildData.Positions.Num());
+		RootData.Normals.Reserve(RootData.Normals.Num() + ChildData.Normals.Num());
+		for(int32 VertIndex = 0; VertIndex < ChildData.Positions.Num(); ++VertIndex)
+		{
+			const FVector PositionInParentFrame = ToParent.TransformPosition(FVector(ChildData.Positions[VertIndex]));
+			const FVector NormalInParentFrame = ToParent.TransformVector(FVector(ChildData.Normals[VertIndex]));
+
+			RootData.Positions.Add(FVector3f(PositionInParentFrame));
+			RootData.Normals.Add(FVector3f(NormalInParentFrame));
+		}
+
+		RootData.Weights.Append(ChildData.Weights);
+		RootData.Bounds = RootData.Bounds + ChildData.Bounds.TransformBy(FTransform3f(ToParent));
+	}
+
+	return RootData;
+}
+
+FRigidAssetBoneSelection MergeSelection(const FBaseGenerationSettings& Settings, const FRigidAssetBoneSelection& InSelectionSorted)
+{
+	if(!InSelectionSorted.Mesh)
+	{
+		return {};
+	}
+
+	FRigidAssetBoneSelection Result;
+
+	struct FLocalBoneData
+	{
+		FRigidAssetBoneInfo Bone;
+		FRigidAssetBoneInfo RootBone;
+
+		FBoneVertData VertData;
+
+		bool bRootBone = false;
+
+		TArray<FRigidAssetBoneInfo> ChildBones;
+	};
+
+	TObjectPtr<USkeletalMesh> Mesh = InSelectionSorted.Mesh;
+	const FReferenceSkeleton& RefSkel = Mesh->GetRefSkeleton();
+	const TArray<FTransform>& RefTransforms = RefSkel.GetRawRefBonePose();
+
+	const int32 NumSelectionBones = InSelectionSorted.SelectedBones.Num();
+	TArray<FLocalBoneData> BoneData;
+	BoneData.Reserve(NumSelectionBones);
+
+	for(const FRigidAssetBoneInfo& Bone : InSelectionSorted.SelectedBones)
+	{
+		BoneData.AddDefaulted();
+		FLocalBoneData& Local = BoneData.Last();
+
+		Local.Bone = Bone;
+		Local.RootBone = Bone;
+		Local.VertData = GetBoneVertexData(Bone.Name, Mesh, Settings.SourceLod, Settings.VertexMode);
+	}
+
+	const float MinSizeSq = Settings.Operation == EMergeOperation::MergeSmall ? Settings.MinimumBoneSize * Settings.MinimumBoneSize : std::numeric_limits<float>::max();
+	const float MergeThresholdSizeSq = Settings.Operation == EMergeOperation::MergeSmall ? Settings.SmallBoneMergeThresholdOverride * Settings.SmallBoneMergeThresholdOverride : 0;
+
+	TMap<int32, int32> BoneIndexToMergedIndex;
+
+	// Walk backwards, merging child bones into parent
+	const int32 NumBones = InSelectionSorted.SelectedBones.Num();
+	for(int32 BoneIndex = NumBones - 1; BoneIndex >= 0; --BoneIndex)
+	{
+		FLocalBoneData& LocalData = BoneData[BoneIndex];
+		const FRigidAssetBoneInfo& Bone = LocalData.Bone;
+
+		const float BoneSizeSq = LocalData.VertData.Bounds.BoxExtent.SizeSquared() * 2;
+
+		if(BoneSizeSq < MinSizeSq)
+		{
+			if(BoneSizeSq < MergeThresholdSizeSq || (Settings.SmallBoneOp == ESmallBoneOperation::Skip && Settings.Operation == EMergeOperation::MergeSmall) || LocalData.VertData.Positions.Num() == 0)
+			{
+				// Skip this bone
+				LocalData.RootBone = {};
+				continue;
+			}
+
+			const int32 ParentSkelIndex = RefSkel.GetParentIndex(Bone.Index);
+			const int32 ParentBoneIndex = InSelectionSorted.SelectedBones.IndexOfByPredicate([ParentSkelIndex](const FRigidAssetBoneInfo& SearchBone)
+				{
+					return SearchBone.Index == ParentSkelIndex;
+				});
+
+			if(ParentBoneIndex != INDEX_NONE)
+			{
+				FLocalBoneData& ParentLocalData = BoneData[ParentBoneIndex];
+				FBoneVertData& ParentVertData = ParentLocalData.VertData;
+
+				// Need to transform all child verts into parent space
+				FTransform ToParent = RefTransforms[Bone.Index];
+
+				for(int32 ChildVertIndex = 0; ChildVertIndex < LocalData.VertData.Positions.Num(); ++ChildVertIndex)
+				{
+					FVector PositionInParentFrame = ToParent.TransformPosition(FVector(LocalData.VertData.Positions[ChildVertIndex]));
+					FVector NormalInParentFrame = ToParent.TransformVector(FVector(LocalData.VertData.Normals[ChildVertIndex]));
+
+					ParentVertData.Positions.Add(FVector3f(PositionInParentFrame));
+					ParentVertData.Normals.Add(FVector3f(NormalInParentFrame));
+				}
+
+				// Weights don't need transforming - just append them
+				ParentVertData.Weights.Append(LocalData.VertData.Weights);
+				ParentVertData.Bounds = ParentVertData.Bounds + LocalData.VertData.Bounds.TransformBy(FTransform3f(ToParent));
+
+				ParentLocalData.ChildBones.Add(LocalData.RootBone);
+				ParentLocalData.ChildBones.Append(LocalData.ChildBones);
+
+				// Clear this bone so we can filter easily after the merge is complete
+				LocalData.RootBone = {};
+			}
+		}
+	}
+
+	auto IsMergedBone = [](const FLocalBoneData& Bone)
+		{
+			return Bone.RootBone.Index == INDEX_NONE;
+		};
+
+	BoneData.RemoveAllSwap(IsMergedBone, EAllowShrinking::No);
+
+	// Convert local bone data back to a selection
+	Result.Mesh = InSelectionSorted.Mesh;
+	Result.Skeleton = InSelectionSorted.Skeleton;
+
+	for(const FLocalBoneData& LocalBone : BoneData)
+	{
+		Result.SelectedBones.Emplace(LocalBone.Bone);
+		FRigidAssetBoneInfo& NewSelectionBone = Result.SelectedBones.Last();
+
+		for(const FRigidAssetBoneInfo& ChildBone : LocalBone.ChildBones)
+		{
+			NewSelectionBone.MergedChildren.Add(ChildBone.Index);
 		}
 	}
 
@@ -233,14 +399,16 @@ FBoneVertData GetBoneVertexData(FName BoneName, USkeletalMesh* Mesh, int32 Lod, 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Box::Build(FRigidAssetBoneSelection Bones)
+TArray<FRigidAssetBoneGeometry> UBoneGeometryGenerator_Box::Build(FRigidAssetBoneSelection Bones)
 {
+	using namespace UE::Chaos::RigidAsset;
+
 	if(!Bones.Mesh || !Bones.Skeleton)
 	{
 		return {};
 	}
 
-	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Result;
+	TArray<FRigidAssetBoneGeometry> Result;
 
 	for(const FRigidAssetBoneInfo& Bone : Bones.SelectedBones)
 	{
@@ -250,8 +418,8 @@ TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Box::Build
 		{
 			// No influences, make a small sphere and warn
 			// #TODO pass context through for dataflow warnings
-			Result.AddDefaulted();
-			Result.Last().GeometryElement = MakeShared<FKSphereElem>(5.0f);
+			Result.Emplace(Bone, FSimpleGeometry(MakeShared<FKSphereElem>(5.0f)));
+
 			continue;
 		}
 
@@ -263,8 +431,7 @@ TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Box::Build
 		NewBox->Z = VertBox.GetExtent().Z * 2.0f;
 		NewBox->Center = static_cast<FVector>(VertBox.GetCenter());
 
-		Result.AddDefaulted();
-		Result.Last().GeometryElement = NewBox;
+		Result.Emplace(Bone, FSimpleGeometry(NewBox));
 	}
 
 	return Result;
@@ -272,36 +439,36 @@ TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Box::Build
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Sphere::Build(FRigidAssetBoneSelection Bones)
+TArray<FRigidAssetBoneGeometry> UBoneGeometryGenerator_Sphere::Build(FRigidAssetBoneSelection Bones)
 {
+	using namespace UE::Chaos::RigidAsset;
+
 	if(!Bones.Mesh || !Bones.Skeleton)
 	{
 		return {};
 	}
 
-	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Result;
+	TArray<FRigidAssetBoneGeometry> Result;
 
 	for(const FRigidAssetBoneInfo& Bone : Bones.SelectedBones)
 	{
-		FBoneVertData BoneVerts = GetBoneVertexData(Bone.Name, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
+		FBoneVertData Verts = GetMergedBoneVertexData(Bone, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
 
-		if(BoneVerts.Positions.Num() == 0)
+		if(Verts.Positions.Num() == 0)
 		{
 			// No influences, make a small sphere and warn
 			// #TODO pass context through for dataflow warnings
-			Result.AddDefaulted();
-			Result.Last().GeometryElement = MakeShared<FKSphereElem>(5.0f);
+			Result.Emplace(Bone, FSimpleGeometry(MakeShared<FKSphereElem>(5.0f)));
 			continue;
 		}
 
-		FBox3f VertBox(BoneVerts.Positions);
+		FBox3f VertBox(Verts.Positions);
 
 		TSharedPtr<FKSphereElem> NewSphere = MakeShared<FKSphereElem>();
 		NewSphere->Radius = VertBox.GetExtent().Length();
 		NewSphere->Center = static_cast<FVector>(VertBox.GetCenter());
 
-		Result.AddDefaulted();
-		Result.Last().GeometryElement = NewSphere;
+		Result.Emplace(Bone, FSimpleGeometry(NewSphere));
 	}
 
 	return Result;
@@ -330,14 +497,15 @@ void UBoneGeometryGenerator_Sphere::DebugDraw(UE::Dataflow::FContext& Context, I
 	RefSkel.GetBoneAbsoluteTransforms(BoneTransforms);
 
 	int32 BoneColorSeed = 0;
+
 	for(const FRigidAssetBoneInfo& Bone : Bones.SelectedBones)
 	{
-		if(DrawVertsForBoneName != NAME_None && Bone.Name == DrawVertsForBoneName)
+		if(DrawVertsForBoneName != NAME_None && Bone.Name != DrawVertsForBoneName)
 		{
 			continue;
 		}
-
-		FBoneVertData BoneVerts = GetBoneVertexData(Bone.Name, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
+	
+		FBoneVertData BoneVerts = GetMergedBoneVertexData(Bone, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
 
 		DataflowRenderingInterface.SetColor(FLinearColor::MakeRandomSeededColor(BoneColorSeed++));
 		for(const FVector3f& Pos : BoneVerts.Positions)
@@ -423,25 +591,26 @@ namespace Private
 	}
 }
 
-TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Capsule::Build(FRigidAssetBoneSelection Bones)
+TArray<FRigidAssetBoneGeometry> UBoneGeometryGenerator_Capsule::Build(FRigidAssetBoneSelection Bones)
 {
+	using namespace UE::Chaos::RigidAsset;
+
 	if(!Bones.Mesh || !Bones.Skeleton)
 	{
 		return {};
 	}
 
-	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Result;
+	TArray<FRigidAssetBoneGeometry> Result;
 
 	for(const FRigidAssetBoneInfo& Bone : Bones.SelectedBones)
 	{
-		FBoneVertData BoneVerts = GetBoneVertexData(Bone.Name, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
+		FBoneVertData BoneVerts = GetMergedBoneVertexData(Bone, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
 
 		if(BoneVerts.Positions.Num() == 0)
 		{
 			// No influences, make a small sphere and warn
 			// #TODO pass context through for dataflow warnings
-			Result.AddDefaulted();
-			Result.Last().GeometryElement = MakeShared<FKSphereElem>(5.0f);
+			Result.Emplace(Bone, FSimpleGeometry(MakeShared<FKSphereElem>(5.0f)));
 			continue;
 		}
 
@@ -532,8 +701,7 @@ TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Capsule::B
 		NewCapsule->Radius = Radius * 0.5f;
 		NewCapsule->Rotation = ElemMatrix.Rotator();
 
-		Result.AddDefaulted();
-		Result.Last().GeometryElement = NewCapsule;
+		Result.Emplace(Bone, FSimpleGeometry(NewCapsule));
 	}
 
 	return Result;
@@ -582,14 +750,16 @@ void UBoneGeometryGenerator_Capsule::DebugDraw(UE::Dataflow::FContext& Context, 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Convex::Build(FRigidAssetBoneSelection Bones)
+TArray<FRigidAssetBoneGeometry> UBoneGeometryGenerator_Convex::Build(FRigidAssetBoneSelection Bones)
 {
+	using namespace UE::Chaos::RigidAsset;
+
 	if(!Bones.Mesh || !Bones.Skeleton)
 	{
 		return {};
 	}
 
-	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Result;
+	TArray<FRigidAssetBoneGeometry> Result;
 
 	for(const FRigidAssetBoneInfo& Bone : Bones.SelectedBones)
 	{
@@ -599,8 +769,7 @@ TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Convex::Bu
 		{
 			// No influences, make a small sphere and warn
 			// #TODO pass context through for dataflow warnings
-			Result.AddDefaulted();
-			Result.Last().GeometryElement = MakeShared<FKSphereElem>(5.0f);
+			Result.Emplace(Bone, FSimpleGeometry(MakeShared<FKSphereElem>(5.0f)));
 			continue;
 		}
 
@@ -630,8 +799,7 @@ TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Convex::Bu
 
 		NewConvex->UpdateElemBox();
 
-		Result.AddDefaulted();
-		Result.Last().GeometryElement = NewConvex;
+		Result.Emplace(Bone, FSimpleGeometry(NewConvex));
 	}
 
 	return Result;

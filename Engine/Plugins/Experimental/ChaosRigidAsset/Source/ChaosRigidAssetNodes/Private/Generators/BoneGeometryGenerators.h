@@ -14,6 +14,18 @@ namespace UE::Dataflow
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+/** 
+ * Merge operation to perform
+ */
+UENUM()
+enum class EMergeOperation
+{
+	MergeAll,
+	MergeSmall
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 /**
  * Operation to use for small bones
  * Skip will ignore a bone, and all of its geometry when attempting to generate collision shapes
@@ -44,6 +56,18 @@ enum class EVertexSelectMode
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
+ * Whether to include merged bones in returned vertext data
+ */
+ UENUM()
+enum class EVertexMergeMode
+{
+	RootOnly,
+	Merged
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
  * How to align a body during generation
  * Bone will align along the bone direction and wrap the shape around the verts
  * Verts will align along the major axis of the selected verts
@@ -65,16 +89,19 @@ struct FBaseGenerationSettings
 {
 	GENERATED_BODY()
 
-	// Bones under this limit will be classified as a "Small" bone and apply the requested operation
 	UPROPERTY(EditAnywhere, Category = "Generation")
+	EMergeOperation Operation = EMergeOperation::MergeSmall;
+
+	// Bones under this limit will be classified as a "Small" bone and apply the requested operation
+	UPROPERTY(EditAnywhere, Category = "Generation", meta=(EditCondition="Operation==EMergeOperation::MergeSmall", EditConditionHides, Units=cm))
 	float MinimumBoneSize = 20.0f;
 
 	// Which operation to apply to small bones
-	UPROPERTY(EditAnywhere, Category = "Generation")
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (EditCondition = "Operation==EMergeOperation::MergeSmall", EditConditionHides))
 	ESmallBoneOperation SmallBoneOp = ESmallBoneOperation::Skip;
 
 	// For the "Merge" small-bone operation - only merge over this threshold and skip otherwise
-	UPROPERTY(EditAnywhere, Category = "Generation")
+	UPROPERTY(EditAnywhere, Category = "Generation", meta = (EditCondition = "Operation==EMergeOperation::MergeSmall", EditConditionHides, Units=cm))
 	float SmallBoneMergeThresholdOverride = 0.0f;
 
 	// Vertex extraction operation, see EVertexSelectMode
@@ -86,9 +113,33 @@ struct FBaseGenerationSettings
 	int32 SourceLod = 0;
 
 	// Extra thickness added to generated geometry after the genration process produces a geometry
-	UPROPERTY(EditAnywhere, Category = "Generation")
+	UPROPERTY(EditAnywhere, Category = "Generation", meta=(Units=cm))
 	float Thickness = 0.0f;
 };
+
+/**
+ * Data extracted from a bone for body generation
+ */
+struct FBoneVertData
+{
+	TArray<FVector3f> Positions;
+	TArray<FVector3f> Normals;
+	TArray<float> Weights;
+	FBoxSphereBounds3f Bounds;
+};
+
+struct FRigidAssetBoneGeometry
+{
+	FRigidAssetBoneInfo Bone;
+	UE::Chaos::RigidAsset::FSimpleGeometry Geometry;
+};
+
+/**
+ * Given a bone selection, produce a set of merged bones according the the specified generation settings
+ * @param Settings Generation setting to apply for the merge algorithm
+ * @param InSelectionSorted A pre-sorted selection of bones
+ */
+FRigidAssetBoneSelection MergeSelection(const FBaseGenerationSettings& Settings, const FRigidAssetBoneSelection& InSelectionSorted);
 
 /**
  * Base geometry generator for each render->physics generation type.
@@ -100,7 +151,7 @@ class UBoneGeometryGenerator : public UObject
 
 public:
 
-	virtual TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Build(FRigidAssetBoneSelection Bones)
+	virtual TArray<FRigidAssetBoneGeometry> Build(FRigidAssetBoneSelection Bones)
 	{
 		return {};
 	}
@@ -131,7 +182,7 @@ class UBoneGeometryGenerator_Box : public UBoneGeometryGenerator
 
 public:
 
-	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Build(FRigidAssetBoneSelection Bones) final override;
+	TArray<FRigidAssetBoneGeometry> Build(FRigidAssetBoneSelection Bones) final override;
 
 private:
 };
@@ -149,7 +200,7 @@ class UBoneGeometryGenerator_Sphere : public UBoneGeometryGenerator
 
 public:
 
-	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Build(FRigidAssetBoneSelection Bones) final override;
+	TArray<FRigidAssetBoneGeometry> Build(FRigidAssetBoneSelection Bones) final override;
 
 #if WITH_EDITOR
 	virtual bool CanDebugDraw() const override;
@@ -184,7 +235,7 @@ class UBoneGeometryGenerator_Capsule : public UBoneGeometryGenerator
 
 public:
 
-	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Build(FRigidAssetBoneSelection Bones) final override;
+	TArray<FRigidAssetBoneGeometry> Build(FRigidAssetBoneSelection Bones) final override;
 
 #if WITH_EDITOR
 	virtual bool CanDebugDraw() const override;
@@ -219,7 +270,7 @@ class UBoneGeometryGenerator_Convex : public UBoneGeometryGenerator
 
 public:
 
-	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Build(FRigidAssetBoneSelection Bones) final override;
+	TArray<FRigidAssetBoneGeometry> Build(FRigidAssetBoneSelection Bones) final override;
 
 private:
 };

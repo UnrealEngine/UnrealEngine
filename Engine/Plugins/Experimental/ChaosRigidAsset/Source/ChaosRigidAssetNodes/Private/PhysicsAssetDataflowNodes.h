@@ -360,6 +360,40 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
+ * Merge a bone selection using the specified merge profile
+ */
+USTRUCT()
+struct FDataflowMergeBoneSelection : public FRigidDataflowNode
+{
+	GENERATED_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowMergeBoneSelection, "Merge Bones in Selection", "PhysicsAsset", "")
+	DATAFLOW_NODE_RENDER_TYPE("GeomRender", FName("FBoneSelection"), "Selection")
+
+public:
+
+	FDataflowMergeBoneSelection(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FRigidDataflowNode(InParam, InGuid)
+	{
+		Register(InParam);
+	}
+
+private:
+
+	// Resulting bone selection
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Selection"))
+	FRigidAssetBoneSelection Selection;
+
+	// Merge settings to use to decide how to merge the bones
+	UPROPERTY(EditAnywhere, Category = Settings)
+	FBaseGenerationSettings MergeProfile;
+
+	void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	void Register(const UE::Dataflow::FNodeParameters& InParam);
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/**
  * Apply a geometry generator to a bone selection, creating bodies for each bone
  * The method of geometry generation is generic and offloaded to a "Generator" object/
  * @see UBoneGeometryGenerator for implementation and creating your own generator node.

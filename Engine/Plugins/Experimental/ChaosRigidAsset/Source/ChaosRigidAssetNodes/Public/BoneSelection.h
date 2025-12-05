@@ -33,6 +33,10 @@ struct FRigidAssetBoneInfo
 	UPROPERTY()
 	int32 Depth = INDEX_NONE;
 
+	// List of child bones merged into this one
+	UPROPERTY()
+	TArray<int32> MergedChildren;
+
 	bool operator ==(const FRigidAssetBoneInfo& Other) const = default;
 	bool operator <(const FRigidAssetBoneInfo& Other) const;
 };

@@ -257,7 +257,16 @@ namespace UE::Chaos::RigidAsset
 
 			TArray<FTransform> BoneTransforms;
 			TArray<int32> ParentIndices;
-			TArray<bool> SelectedIndices;
+
+
+			enum class ELocalSelectionType
+			{
+				None = 0,
+				Selected,
+				Merged
+			};
+
+			TArray<ELocalSelectionType> SelectedIndices;
 
 			RefSkel.GetBoneAbsoluteTransforms(BoneTransforms);
 
@@ -266,7 +275,12 @@ namespace UE::Chaos::RigidAsset
 			SelectedIndices.SetNumZeroed(NumBones);
 			for(const FRigidAssetBoneInfo& Selected : Selection.SelectedBones)
 			{
-				SelectedIndices[Selected.Index] = true;
+				SelectedIndices[Selected.Index] = ELocalSelectionType::Selected;
+
+				for(int32 MergeIndex : Selected.MergedChildren)
+				{
+					SelectedIndices[MergeIndex] = ELocalSelectionType::Merged;
+				}
 			}
 
 			ParentIndices.SetNum(NumBones);
@@ -285,7 +299,20 @@ namespace UE::Chaos::RigidAsset
 				const int32 ParentIndex = ParentIndices[BoneIndex];
 				if(ParentIndex != INDEX_NONE)
 				{
-					const FLinearColor BoneColor = SelectedIndices[ParentIndex] ? FLinearColor(1.0f, 0.6f, 0.0f) : FLinearColor::Gray;
+					FLinearColor BoneColor = FLinearColor::Gray;
+
+					switch(SelectedIndices[ParentIndex])
+					{
+					case ELocalSelectionType::Selected:
+						BoneColor = FLinearColor(1.0f, 0.6f, 0.0f);
+						break;
+					case ELocalSelectionType::Merged:
+						BoneColor = FLinearColor(0.0f, 0.8f, 0.0f);
+						break;
+					default:
+						break;
+					}
+
 					DrawBone(RenderingFacade, (FVector3f)BoneTransforms[ParentIndex].GetTranslation(), (FVector3f)BoneTransforms[BoneIndex].GetTranslation(), BoneColor);
 				}
 			}

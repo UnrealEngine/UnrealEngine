@@ -26,6 +26,19 @@ namespace UE::Chaos::RigidAsset
 	{
 		GENERATED_BODY();
 
+		FSimpleGeometry() = default;
+
+		FSimpleGeometry(TSharedPtr<FKShapeElem> InElem)
+			: GeometryElement(InElem)
+		{
+		}
+
+		FSimpleGeometry(const FTransform InLocalTransform, TSharedPtr<FKShapeElem> InElem)
+			: LocalTransform(InLocalTransform)
+			, GeometryElement(InElem)
+		{
+		}
+
 		// Duplicate this geometry handling the geometry type correctly
 		FSimpleGeometry Duplicate();
 

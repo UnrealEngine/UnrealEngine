@@ -23,6 +23,8 @@
 #include "AnimationUtils.h"
 #include "ChaosVDRuntimeModule.h"
 
+#define LOCTEXT_NAMESPACE "PhysicsAssetDataflowNodes"
+
 FDataflowPhysicsAssetTerminalNode::FDataflowPhysicsAssetTerminalNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid /*= FGuid::NewGuid()*/)
 	: FDataflowTerminalNode(InParam, InGuid)
 {
@@ -82,6 +84,7 @@ void UE::Dataflow::RegisterPhysicsAssetNodes()
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowAppendBoneSelection);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSelectBonesByName);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowSelectConnectedBones);
+	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowMergeBoneSelection);
 
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowRigidSimulationCachingNode);
 	
@@ -292,6 +295,7 @@ private:
 };
 
 #if WITH_EDITOR
+
 bool FDataflowMakeBody::CanDebugDraw() const
 {
 	return true;
@@ -327,7 +331,7 @@ void FDataflowMakeBody::Evaluate(UE::Dataflow::FContext& Context, const FDataflo
 void FDataflowMakeBody::Register(const UE::Dataflow::FNodeParameters& InParam)
 {
 	// Construct the template object for this node
-	Body = NewObject<USkeletalBodySetup>(GetOwner());
+	Body = NewObject<USkeletalBodySetup>(GetOwner(), MakeUniqueObjectName(GetOwner(), USkeletalBodySetup::StaticClass(), "TemplateBody"));
 
 	AddInputs(BoneName);
 	AddOutputs(Body);
@@ -513,6 +517,30 @@ void FDataflowSelectConnectedBones::Register(const UE::Dataflow::FNodeParameters
 	AddPassthroughs(Selection);
 }
 
+void FDataflowMergeBoneSelection::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if(Out->IsA(&Selection))
+	{
+		const FRigidAssetBoneSelection& InSelection = GetValue(Context, &Selection);
+
+		if(!InSelection.Skeleton)
+		{
+			Context.Error(LOCTEXT("InvalidSelection_NoSkeleton", "Attempted to make a selection without a Skeleton"), this);
+			SafeForwardInput(Context, &Selection, &Selection);
+			return;
+		}
+
+		FRigidAssetBoneSelection NewSelection = MergeSelection(MergeProfile, InSelection);
+		SetValue(Context, NewSelection, &Selection);
+	}
+}
+
+void FDataflowMergeBoneSelection::Register(const UE::Dataflow::FNodeParameters& InParam)
+{
+	AddInputs(Selection);
+	AddPassthroughs(Selection);
+}
+
 #if WITH_EDITOR
 bool FDataflowCreateGeometryForBones::CanDebugDraw() const
 {
@@ -529,6 +557,13 @@ void FDataflowCreateGeometryForBones::DebugDraw(UE::Dataflow::FContext& Context,
 	const FRigidAssetBoneSelection& InSelection = GetValue(Context, &Selection);
 	TRefCountPtr<IDataflowDebugDrawObject> DrawObject(MakeDebugDrawObject<FDataflowDebugDrawBoneSelectionObject>(DataflowRenderingInterface.ModifyDataflowElements(), InSelection));
 	DataflowRenderingInterface.DrawObject(DrawObject);
+
+	TObjectPtr<UBoneGeometryGenerator> InGenerator = GetValue(Context, &Generator);
+
+	if(InGenerator)
+	{
+		InGenerator->DebugDraw(Context, DataflowRenderingInterface, DebugDrawParameters, InSelection);
+	}
 }
 #endif
 
@@ -563,7 +598,7 @@ void FDataflowCreateGeometryForBones::Evaluate(UE::Dataflow::FContext& Context, 
 		}
 
 		FPhysicsAssetDataflowState InState = GetValue(Context, &State);
-		TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Geoms = InGenerator->Build(InSelection);
+		TArray<FRigidAssetBoneGeometry> Geoms = InGenerator->Build(InSelection);
 
 		if(Geoms.Num() != InSelection.SelectedBones.Num())
 		{
@@ -574,8 +609,8 @@ void FDataflowCreateGeometryForBones::Evaluate(UE::Dataflow::FContext& Context, 
 
 		for(int32 Index = 0; Index < Geoms.Num(); ++Index)
 		{
-			const UE::Chaos::RigidAsset::FSimpleGeometry& Geom = Geoms[Index];
-			const FRigidAssetBoneInfo& Bone = InSelection.SelectedBones[Index];
+			const UE::Chaos::RigidAsset::FSimpleGeometry& Geom = Geoms[Index].Geometry;
+			const FRigidAssetBoneInfo& Bone = Geoms[Index].Bone;
 
 			TObjectPtr<USkeletalBodySetup> NewSetup = CastChecked<USkeletalBodySetup>(StaticDuplicateObject(InTemplate, GetTransientPackage()));
 
@@ -1100,3 +1135,5 @@ void FDataflowAggGeomAddShape::Register()
 	AddInputs(AggGeom);
 	AddPassthroughs(AggGeom);
 }
+
+#undef LOCTEXT_NAMESPACE

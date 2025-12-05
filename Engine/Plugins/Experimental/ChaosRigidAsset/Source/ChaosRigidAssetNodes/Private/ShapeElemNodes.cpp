@@ -66,7 +66,7 @@ namespace UE::Chaos::RigidAsset
 				NewElem = MakeShared<ElemType>(*Elem);
 			});
 
-		return { LocalTransform, MoveTemp(NewElem) };
+		return { LocalTransform, NewElem };
 	}
 
 	void FMakeSphereElemDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
