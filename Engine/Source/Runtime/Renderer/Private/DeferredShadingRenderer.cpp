@@ -218,36 +218,32 @@ static TAutoConsoleVariable<int32> CVarRayTracing(
 	TEXT(" 1: on"),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
-int32 GRayTracingUseTextureLod = 0;
 static TAutoConsoleVariable<int32> CVarRayTracingTextureLod(
 	TEXT("r.RayTracing.UseTextureLod"),
-	GRayTracingUseTextureLod,
+	0,
 	TEXT("Enable automatic texture mip level selection in ray tracing material shaders.\n")
 	TEXT(" 0: highest resolution mip level is used for all texture (default).\n")
 	TEXT(" 1: texture LOD is approximated based on total ray length, output resolution and texel density at hit point (ray cone method)."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
-static int32 GForceAllRayTracingEffects = -1;
 static TAutoConsoleVariable<int32> CVarForceAllRayTracingEffects(
 	TEXT("r.RayTracing.ForceAllRayTracingEffects"),
-	GForceAllRayTracingEffects,
+	-1,
 	TEXT("Force all ray tracing effects ON/OFF.\n")
 	TEXT(" -1: Do not force (default) \n")
 	TEXT(" 0: All ray tracing effects disabled\n")
 	TEXT(" 1: All ray tracing effects enabled"),
 	ECVF_RenderThreadSafe);
 
-static int32 GRayTracingAllowInline = 1;
 static TAutoConsoleVariable<int32> CVarRayTracingAllowInline(
 	TEXT("r.RayTracing.AllowInline"),
-	GRayTracingAllowInline,
+	1,
 	TEXT("Allow use of Inline Ray Tracing if supported (default=1)."),	
 	ECVF_RenderThreadSafe);
 
-static int32 GRayTracingAllowPipeline = 1;
 static TAutoConsoleVariable<int32> CVarRayTracingAllowPipeline(
 	TEXT("r.RayTracing.AllowPipeline"),
-	GRayTracingAllowPipeline,
+	1,
 	TEXT("Allow use of Ray Tracing pipelines if supported (default=1)."),
 	ECVF_RenderThreadSafe);
 

@@ -60,9 +60,6 @@ static FAutoConsoleVariableRef CVarRayTracingNonBlockingPipelineCreation(
 	TEXT(" 1: on (default, non-blocking mode may sometimes use the fallback opaque black material outside of offline rendering scenarios)\n"),
 	ECVF_RenderThreadSafe);
 
-// CVar defined in DeferredShadingRenderer.cpp
-extern int32 GRayTracingUseTextureLod;
-
 static bool IsSupportedVertexFactoryType(const FVertexFactoryType* VertexFactoryType)
 {
 	return VertexFactoryType->SupportsRayTracing();
@@ -169,11 +166,14 @@ public:
 		const bool bWantAnyHitShader = CVarCompileMaterialAHS.Get(Parameters.Platform) != 0 && RTNeedsAnyHitShader(Parameters.MaterialParameters.BlendMode);
 		const bool bSupportProceduralPrimitive = Parameters.VertexFactoryType->SupportsRayTracingProceduralPrimitive() && FDataDrivenShaderPlatformInfo::GetSupportsRayTracingProceduralPrimitive(Parameters.Platform);
 
+		static const auto CVarRayTracingUseTextureLod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.UseTextureLod"));
+		const bool bRayTracingUseTextureLod = CVarRayTracingUseTextureLod && CVarRayTracingUseTextureLod->GetValueOnAnyThread() != 0;
+
 		return IsSupportedVertexFactoryType(Parameters.VertexFactoryType)
 			&& (bWantAnyHitShader == UseAnyHitShader)
 			&& LightMapPolicyType::ShouldCompilePermutation(Parameters)
 			&& ShouldCompileRayTracingShadersForProject(Parameters.Platform)
-			&& (bool)GRayTracingUseTextureLod == UseRayConeTextureLod
+			&& bRayTracingUseTextureLod == UseRayConeTextureLod
 			&& (UseIntersectionShader == bSupportProceduralPrimitive);
 	}
 
@@ -376,7 +376,8 @@ static bool GetRayTracingMeshProcessorShaders(
 
 	if (bMaterialsCompiled)
 	{
-		const bool bUseTextureLOD = bool(GRayTracingUseTextureLod);
+		static const auto CVarRayTracingUseTextureLod = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.UseTextureLod"));
+		const bool bUseTextureLOD = CVarRayTracingUseTextureLod && CVarRayTracingUseTextureLod->GetValueOnAnyThread() != 0;
 
 		switch (LightMapPolicy.GetIndirectPolicy())
 		{
