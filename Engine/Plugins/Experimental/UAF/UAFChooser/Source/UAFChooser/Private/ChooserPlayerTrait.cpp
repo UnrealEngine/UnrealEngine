@@ -56,6 +56,29 @@ namespace UE::UAF
 			ChooserContext.AddStructViewParam(FStructView::Make(Binding.GetTraitPtr().GetNodeInstance()->GetOwner()));
 
 			FUAFChooserPlayerSettings Settings;
+			
+			Settings.PlayingAsset = InstanceData->CurrentSelection;
+
+			TTraitBinding<IBlendStack> BlendStackTrait;
+			Binding.GetStackInterface(BlendStackTrait);
+
+			TTraitBinding<ITimeline> Timeline;
+			FTraitStackBinding StackBinding;
+			if (BlendStackTrait.GetActiveGraphForwardedStackInterface(Context, StackBinding, Timeline))
+			{
+				FTimelineState ChildState;
+				if (Timeline.GetState(Context, ChildState))
+				{
+					// @TODO: This won't work well with blendspaces and Motion Matching.
+					Settings.PlayingAssetAccumulatedTime = ChildState.GetPosition();
+				}
+			}
+
+			// @TODO: Add support for mirroring and blendspace parameters. 
+			// Consider piping interfaces into Chooser context to allow columns to query interfaces directly i.e. Pose Search.
+			//Settings.bIsPlayingAssetMirrored = ???;
+			//Settings.PlayingAssetBlendParameters = ???;
+
 			ChooserContext.AddStructViewParam(FStructView::Make(Settings));
 
 			// Add outer object, only for Debugging
@@ -83,8 +106,6 @@ namespace UE::UAF
 
 				if (const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetOrBuildGraph(Context, Binding, Result, GraphRequest.FactoryParams))
 				{
-					TTraitBinding<IBlendStack> BlendStackTrait;
-					Binding.GetStackInterface(BlendStackTrait);
 					GraphRequest.FactoryObject = Result;
 					GraphRequest.AnimationGraph = AnimationGraph;
 					GraphRequest.BlendArgs.BlendTime = Settings.BlendTime;
@@ -152,33 +173,22 @@ namespace UE::UAF
 			TTraitBinding<IBlendStack> BlendStackTrait;
          	Binding.GetStackInterface(BlendStackTrait);
 
-			FAnimNextGraphInstance* ChildInstance;
-			BlendStackTrait.GetActiveGraphInstance(Context, ChildInstance);
-			if (ChildInstance)
+			TTraitBinding<ITimeline> Timeline;
+			FTraitStackBinding StackBinding;
+			if (BlendStackTrait.GetActiveGraphForwardedStackInterface(Context, StackBinding, Timeline))
 			{
-				FTraitStackBinding ChildTraitStack;
-				FWeakTraitPtr RootTrait = ChildInstance->GetGraphRootPtr();
-				Context.GetStack(RootTrait, ChildTraitStack);
-
-				TTraitBinding<ITimeline> Timeline;
-				FTraitStackBinding StackBinding;
-				if (IHierarchy::GetForwardedStackInterface<ITimeline>(Context, ChildTraitStack, StackBinding, Timeline))
+				FTimelineState ChildState;
+				if (Timeline.GetState(Context, ChildState))
 				{
-					FTimelineState ChildState;
-					if (Timeline.GetState(Context, ChildState))
+					const float ChildTimeLeft = ChildState.GetTimeLeft();
+
+					if (ChildTimeLeft > InstanceData->CachedTimeLeft)
 					{
-
-						const float ChildTimeLeft = ChildState.GetTimeLeft();
-
-						if (ChildTimeLeft > InstanceData->CachedTimeLeft)
-						{
-							EvaluateChooser(Context, Binding, TraitState);
-						}
-
-						InstanceData->CachedTimeLeft = ChildTimeLeft;
+						EvaluateChooser(Context, Binding, TraitState);
 					}
+
+					InstanceData->CachedTimeLeft = ChildTimeLeft;
 				}
-				
 			}
 		}
 	}
