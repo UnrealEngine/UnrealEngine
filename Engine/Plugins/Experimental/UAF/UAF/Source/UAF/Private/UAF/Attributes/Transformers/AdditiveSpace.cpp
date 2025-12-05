@@ -115,6 +115,26 @@ namespace UE::UAF::Transformers
 		float AdditiveWeight,
 		FAttributeCollection& Output)
 	{
+		const bool bIsOutputBase = &Base == &Output;
+		if (bIsOutputBase && !FAnimWeight::IsRelevant(AdditiveWeight))
+		{
+			// Our input base is our output and the additive input is not relevant, nothing to do
+			return;
+		}
+
+		// Allocator is irrelevant since it will remain empty
+		FAttributeCollectionHeap EmptyCollection(Additive.GetNamedSet());
+		FApplyAdditiveSpace::Apply(TransformerMap, Base, Additive, EmptyCollection, AdditiveWeight, Output);
+	}
+
+	void FApplyAdditiveSpace::Apply(
+		const FAttributeValueTransformerMapPtr& TransformerMap,
+		const FAttributeCollection& Base,
+		const FAttributeCollection& Additive,
+		const FAttributeCollection& PerValueWeights,
+		float DefaultWeight,
+		FAttributeCollection& Output)
+	{
 		// Named sets must match as it ensures that our inputs have the same sizes / shapes
 		checkf(Base.GetNamedSet() == Additive.GetNamedSet(), TEXT("Base and Additive collections must use the same named set"));
 
@@ -126,13 +146,6 @@ namespace UE::UAF::Transformers
 		checkf(AdditiveSpace.IsAdditive(), TEXT("Additive input must be in additive space"));
 		checkf(BaseSpace.GetType() == AdditiveSpace.GetType(), TEXT("Additive value space must match the base (local or mesh space additive)"));
 
-		const bool bIsOutputBase = &Base == &Output;
-		if (bIsOutputBase && !FAnimWeight::IsRelevant(AdditiveWeight))
-		{
-			// Our input base is our output and the additive input is not relevant, nothing to do
-			return;
-		}
-
 		const FAttributeValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
 		if (TransformerList == nullptr)
 		{
@@ -140,6 +153,9 @@ namespace UE::UAF::Transformers
 			return;
 		}
 
+		UScriptStruct* FloatValueType = FFloatAnimationAttribute::StaticStruct();
+
+		const bool bIsOutputBase = &Base == &Output;
 		const bool bIsOutputAdditive = &Additive == &Output;
 		if (bIsOutputBase || bIsOutputAdditive)
 		{
@@ -153,7 +169,7 @@ namespace UE::UAF::Transformers
 
 				OuterJoinBy(
 					FAttributeValueTransformerListWithAttributeCollectionSetMapJoinOp(),
-					[AdditiveWeight, bIsOutputBase, OutputAllocator, &PendingSetMaps](FRawTransformerFunc Transformer, FAttributeSetMap* BaseMap, FAttributeSetMap* AdditiveMap)
+					[&PerValueWeights, DefaultWeight, bIsOutputBase, FloatValueType, OutputAllocator, &PendingSetMaps](FRawTransformerFunc Transformer, FAttributeSetMap* BaseMap, FAttributeSetMap* AdditiveMap)
 					{
 						if (AdditiveMap == nullptr)
 						{
@@ -167,10 +183,9 @@ namespace UE::UAF::Transformers
 							if (BaseMap == nullptr)
 							{
 								// We have no base, duplicate the additive
-								FAttributeSetMap* SetMapCopy = AdditiveMap->Duplicate(OutputAllocator);
-								PendingSetMaps.Add(SetMapCopy);
+								PendingSetMaps.Add(AdditiveMap->Duplicate(OutputAllocator));
 							}
-							else if (AdditiveWeight >= 0.5f)
+							else if (DefaultWeight >= 0.5f)
 							{
 								// Additive has more weight
 								if (bIsOutputBase)
@@ -204,8 +219,12 @@ namespace UE::UAF::Transformers
 						FAttributeSetMap* OutputSetMap = bIsOutputBase ? BaseMap : AdditiveMap;
 						const bool bIsOutputMissing = OutputSetMap == nullptr;
 
+						// We cannot join our weights because their value type differs
+						const FAttributeMappingKey MappingKey = AdditiveMap->GetMappingKey().To(FloatValueType);
+						const FAttributeSetMap* PerValueWeightMap = PerValueWeights.FindSetMap(MappingKey);
+
 						FTransformSetMapFunc TypedTransformer = reinterpret_cast<FTransformSetMapFunc>(Transformer);
-						(*TypedTransformer)(BaseMap, AdditiveMap, AdditiveWeight, OutputSetMap, OutputAllocator);
+						(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputSetMap, OutputAllocator);
 
 						if (bIsOutputMissing)
 						{
@@ -234,7 +253,7 @@ namespace UE::UAF::Transformers
 
 				OuterJoinBy(
 					FAttributeValueTransformerListWithAttributeCollectionMapJoinOp(),
-					[AdditiveWeight, bIsOutputBase, OutputAllocator, &PendingMaps](FRawTransformerFunc Transformer, FAttributeMap* BaseMap, FAttributeMap* AdditiveMap)
+					[DefaultWeight, bIsOutputBase, OutputAllocator, &PendingMaps](FRawTransformerFunc Transformer, FAttributeMap* BaseMap, FAttributeMap* AdditiveMap)
 					{
 						if (AdditiveMap == nullptr)
 						{
@@ -251,15 +270,14 @@ namespace UE::UAF::Transformers
 								if (bIsOutputBase)
 								{
 									// Duplicate the additive
-									FAttributeMap* MapCopy = AdditiveMap->Duplicate(OutputAllocator);
-									PendingMaps.Add(MapCopy);
+									PendingMaps.Add(AdditiveMap->Duplicate(OutputAllocator));
 								}
 								else
 								{
 									// Our output is the additive, it already contains it
 								}
 							}
-							else if (AdditiveWeight >= 0.5f)
+							else if (DefaultWeight >= 0.5f)
 							{
 								// Additive has more weight or we have no base
 								if (bIsOutputBase)
@@ -293,7 +311,7 @@ namespace UE::UAF::Transformers
 						FAttributeMap* OutputMap = nullptr;
 
 						FTransformMapFunc TypedTransformer = reinterpret_cast<FTransformMapFunc>(Transformer);
-						(*TypedTransformer)(BaseMap, AdditiveMap, AdditiveWeight, OutputMap, OutputAllocator);
+						(*TypedTransformer)(BaseMap, AdditiveMap, DefaultWeight, OutputMap, OutputAllocator);
 
 						checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
 						checkf(OutputMap->GetAllocator() == OutputAllocator, TEXT("Transformer function is responsible for allocating using the output allocator"));
@@ -344,7 +362,7 @@ namespace UE::UAF::Transformers
 			// Set maps
 			OuterJoinBy(
 				FAttributeValueTransformerListWithAttributeCollectionSetMapJoinOp(),
-				[AdditiveWeight, &Output](FRawTransformerFunc Transformer, const FAttributeSetMap* BaseMap, const FAttributeSetMap* AdditiveMap)
+				[&PerValueWeights, DefaultWeight, FloatValueType, &Output](FRawTransformerFunc Transformer, const FAttributeSetMap* BaseMap, const FAttributeSetMap* AdditiveMap)
 				{
 					if (AdditiveMap == nullptr)
 					{
@@ -356,7 +374,7 @@ namespace UE::UAF::Transformers
 					{
 						// No transformer was found for this value type, retain the one with the largest weight
 						FAttributeSetMap* MapCopy;
-						if (BaseMap == nullptr || AdditiveWeight >= 0.5f)
+						if (BaseMap == nullptr || DefaultWeight >= 0.5f)
 						{
 							// Additive map has more weight or we have no base
 							MapCopy = AdditiveMap->Duplicate(Output.GetAllocator());
@@ -375,8 +393,12 @@ namespace UE::UAF::Transformers
 					// If it is missing, transformer specializations should use a default value
 					FAttributeSetMap* OutputSetMap = nullptr;
 
+					// We cannot join our weights because their value type differs
+					const FAttributeMappingKey MappingKey = AdditiveMap->GetMappingKey().To(FloatValueType);
+					const FAttributeSetMap* PerValueWeightMap = PerValueWeights.FindSetMap(MappingKey);
+
 					FTransformSetMapFunc TypedTransformer = reinterpret_cast<FTransformSetMapFunc>(Transformer);
-					(*TypedTransformer)(BaseMap, AdditiveMap, AdditiveWeight, OutputSetMap, Output.GetAllocator());
+					(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputSetMap, Output.GetAllocator());
 
 					checkf(OutputSetMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
 					checkf(OutputSetMap->GetAllocator() == Output.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
@@ -389,7 +411,7 @@ namespace UE::UAF::Transformers
 			// Name/value maps
 			OuterJoinBy(
 				FAttributeValueTransformerListWithAttributeCollectionMapJoinOp(),
-				[AdditiveWeight, &Output](FRawTransformerFunc Transformer, const FAttributeMap* BaseMap, const FAttributeMap* AdditiveMap)
+				[DefaultWeight, &Output](FRawTransformerFunc Transformer, const FAttributeMap* BaseMap, const FAttributeMap* AdditiveMap)
 				{
 					if (AdditiveMap == nullptr)
 					{
@@ -401,7 +423,7 @@ namespace UE::UAF::Transformers
 					{
 						// No transformer was found for this value type, retain the one with the largest weight
 						FAttributeMap* MapCopy;
-						if (BaseMap == nullptr || AdditiveWeight >= 0.5f)
+						if (BaseMap == nullptr || DefaultWeight >= 0.5f)
 						{
 							// Additive map has more weight or we have no base
 							MapCopy = AdditiveMap->Duplicate(Output.GetAllocator());
@@ -421,7 +443,7 @@ namespace UE::UAF::Transformers
 					FAttributeMap* OutputMap = nullptr;
 
 					FTransformMapFunc TypedTransformer = reinterpret_cast<FTransformMapFunc>(Transformer);
-					(*TypedTransformer)(BaseMap, AdditiveMap, AdditiveWeight, OutputMap, Output.GetAllocator());
+					(*TypedTransformer)(BaseMap, AdditiveMap, DefaultWeight, OutputMap, Output.GetAllocator());
 
 					checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
 					checkf(OutputMap->GetAllocator() == Output.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
@@ -619,7 +641,7 @@ namespace UE::UAF::Transformers
 		//////////////////////////////////////////////////////////////////////////
 		// ApplyAdditiveSpace transformers
 
-		void FApplyAdditiveSpace_BoneTransformAttribute::TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, float AdditiveWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator)
+		void FApplyAdditiveSpace_BoneTransformAttribute::TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, const FAttributeSetMap* PerValueWeightMap, float DefaultWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator)
 		{
 			if (Base == nullptr)
 			{
@@ -659,37 +681,60 @@ namespace UE::UAF::Transformers
 			FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
 			const FBoneTransformAnimationAttribute* BaseTransformPtrEnd = BaseTransformPtr + BaseBoneTransforms->Num();
 
-			const ScalarRegister VAdditiveWeight(AdditiveWeight);
-
-			if (FAnimWeight::IsFullWeight(AdditiveWeight))
+			if (const TAttributeSetMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				// Our additive has full weight, no need to interpolate with identity
+				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(Base->Num() == PerValueWeights->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
 				while (BaseTransformPtr < BaseTransformPtrEnd)
 				{
-					// TODO: The VAdditiveWeight is practically 1.0, can assume that it is?
 					FTransform Result = BaseTransformPtr->Value;
-					Result.AccumulateWithAdditiveScale(AdditiveTransformPtr->Value, VAdditiveWeight);
+					FTransform::BlendFromIdentityAndAccumulate(Result, AdditiveTransformPtr->Value, ScalarRegister(PerValueWeightsPtr->Value));
 
 					OutputTransformPtr->Value = Result;
 
 					BaseTransformPtr++;
 					AdditiveTransformPtr++;
+					PerValueWeightsPtr++;
 					OutputTransformPtr++;
 				}
 			}
 			else
 			{
-				// Interpolate with identity before adding
-				while (BaseTransformPtr < BaseTransformPtrEnd)
+				const ScalarRegister VDefaultWeight(DefaultWeight);
+
+				if (FAnimWeight::IsFullWeight(DefaultWeight))
 				{
-					FTransform Result = BaseTransformPtr->Value;
-					FTransform::BlendFromIdentityAndAccumulate(Result, AdditiveTransformPtr->Value, VAdditiveWeight);
+					// Our additive has full weight, no need to interpolate with identity
+					while (BaseTransformPtr < BaseTransformPtrEnd)
+					{
+						// TODO: The VDefaultWeight is practically 1.0, can assume that it is?
+						FTransform Result = BaseTransformPtr->Value;
+						Result.AccumulateWithAdditiveScale(AdditiveTransformPtr->Value, VDefaultWeight);
 
-					OutputTransformPtr->Value = Result;
+						OutputTransformPtr->Value = Result;
 
-					BaseTransformPtr++;
-					AdditiveTransformPtr++;
-					OutputTransformPtr++;
+						BaseTransformPtr++;
+						AdditiveTransformPtr++;
+						OutputTransformPtr++;
+					}
+				}
+				else
+				{
+					// Interpolate with identity before adding
+					while (BaseTransformPtr < BaseTransformPtrEnd)
+					{
+						FTransform Result = BaseTransformPtr->Value;
+						FTransform::BlendFromIdentityAndAccumulate(Result, AdditiveTransformPtr->Value, VDefaultWeight);
+
+						OutputTransformPtr->Value = Result;
+
+						BaseTransformPtr++;
+						AdditiveTransformPtr++;
+						OutputTransformPtr++;
+					}
 				}
 			}
 		}
@@ -754,7 +799,7 @@ namespace UE::UAF::Transformers
 			Output = OutputBoneTransforms;
 		}
 
-		void FApplyAdditiveSpace_FloatAttribute::TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, float AdditiveWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator)
+		void FApplyAdditiveSpace_FloatAttribute::TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, const FAttributeSetMap* PerValueWeightMap, float DefaultWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator)
 		{
 			if (Base == nullptr)
 			{
@@ -794,13 +839,33 @@ namespace UE::UAF::Transformers
 			FFloatAnimationAttribute* OutputFloatsPtr = OutputFloats->GetData();
 			const FFloatAnimationAttribute* BaseFloatsPtrEnd = BaseFloatsPtr + BaseFloats->Num();
 
-			while (BaseFloatsPtr < BaseFloatsPtrEnd)
+			if (const TAttributeSetMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
-				OutputFloatsPtr->Value = BaseFloatsPtr->Value + (AdditiveWeight * AdditiveFloatsPtr->Value);
+				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(Base->Num() == PerValueWeights->Num());
 
-				BaseFloatsPtr++;
-				AdditiveFloatsPtr++;
-				OutputFloatsPtr++;
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
+				while (BaseFloatsPtr < BaseFloatsPtrEnd)
+				{
+					OutputFloatsPtr->Value = BaseFloatsPtr->Value + (PerValueWeightsPtr->Value * AdditiveFloatsPtr->Value);
+
+					BaseFloatsPtr++;
+					AdditiveFloatsPtr++;
+					PerValueWeightsPtr++;
+					OutputFloatsPtr++;
+				}
+			}
+			else
+			{
+				while (BaseFloatsPtr < BaseFloatsPtrEnd)
+				{
+					OutputFloatsPtr->Value = BaseFloatsPtr->Value + (DefaultWeight * AdditiveFloatsPtr->Value);
+
+					BaseFloatsPtr++;
+					AdditiveFloatsPtr++;
+					OutputFloatsPtr++;
+				}
 			}
 		}
 

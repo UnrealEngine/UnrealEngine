@@ -36,16 +36,31 @@ namespace UE::UAF::Transformers
 
 		// If the output buffer is nullptr, an allocator is provided and the implementation is responsible for allocating the output buffer and returning it
 		// If the base map is missing, transformers should use a default value
-		using FTransformSetMapFunc = void (*)(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, float AdditiveWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator);
+		// Per-value map is optional, when not present, the default weight should be used
+		// Unbound values do not support per-value weights
+		using FTransformSetMapFunc = void (*)(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, const FAttributeSetMap* PerValueWeightMap, float DefaultWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator);
 		using FTransformMapFunc = void (*)(const FAttributeMap* Base, const FAttributeMap* Additive, float AdditiveWeight, FAttributeMap*& Output, FReallocFun OutputAllocator);
 
 		// Applies an additive collection onto a base by adding it
+		// Output = Base + Lerp(Identity, Additive, Weight)
 		// This function supports outputting to either input
 		static UE_API void Apply(
 			const FAttributeValueTransformerMapPtr& TransformerMap,
 			const FAttributeCollection& Base,
 			const FAttributeCollection& Additive,
 			float AdditiveWeight,
+			FAttributeCollection& Output);
+
+		// Applies an additive collection onto a base by adding it using per value weights (must be of type FFloatAnimationAttribute)
+		// If a weight isn't specified, the default weight will be used
+		// Output = Base + Lerp(Identity, Additive, HasValueWeight ? ValueWeight : DefaultWeight)
+		// This function supports outputting to either input
+		static UE_API void Apply(
+			const FAttributeValueTransformerMapPtr& TransformerMap,
+			const FAttributeCollection& Base,
+			const FAttributeCollection& Additive,
+			const FAttributeCollection& PerValueWeights,
+			float DefaultWeight,
 			FAttributeCollection& Output);
 	};
 
@@ -77,7 +92,7 @@ namespace UE::UAF::Transformers
 			using TransformerType = FApplyAdditiveSpace;
 			using ValueType = FBoneTransformAnimationAttribute;
 
-			static void TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, float AdditiveWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator);
+			static void TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, const FAttributeSetMap* PerValueWeightMap, float DefaultWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator);
 			static void TransformMap(const FAttributeMap* Base, const FAttributeMap* Additive, float AdditiveWeight, FAttributeMap*& Output, FReallocFun OutputAllocator);
 		};
 
@@ -86,7 +101,7 @@ namespace UE::UAF::Transformers
 			using TransformerType = FApplyAdditiveSpace;
 			using ValueType = FFloatAnimationAttribute;
 
-			static void TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, float AdditiveWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator);
+			static void TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, const FAttributeSetMap* PerValueWeightMap, float DefaultWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator);
 			static void TransformMap(const FAttributeMap* Base, const FAttributeMap* Additive, float AdditiveWeight, FAttributeMap*& Output, FReallocFun OutputAllocator);
 		};
 	}

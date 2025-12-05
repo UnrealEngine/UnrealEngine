@@ -6,6 +6,9 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 #include "Animation/AnimationAsset.h"
+#include "UAF/Attributes/AttributeCollection.h"
+#include "UAF/Attributes/Transformers/AdditiveSpace.h"
+#include "UAF/Attributes/Transformers/BoneSpace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ApplyAdditiveKeyframePerBone)
 
@@ -42,88 +45,185 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 
 	if (VM.GetActiveNamedSet())
 	{
-		// TODO: Implement with new attribute runtime
-		TUniquePtr<FAttributeCollection> DiscardedCollection;
-		(void)VM.PopValue(ATTRIBUTE_STACK_NAME, DiscardedCollection);
-		return;
-	}
-
-	// Pop our top two poses, the top one being the additive pose and the second one the base
-	TUniquePtr<FKeyframeState> AdditiveKeyframe;
-	if (!VM.PopValue(KEYFRAME_STACK_NAME, AdditiveKeyframe))
-	{
-		// We have no inputs, nothing to do
-		return;
-	}
-
-	TUniquePtr<FKeyframeState> BaseKeyframe;
-	if (!VM.PopValue(KEYFRAME_STACK_NAME, BaseKeyframe))
-	{
-		// We have a single input, discard it since it must be the additive pose, either way something went wrong
-		// Push the reference pose since we'll expect a non-additive pose
-		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
-		UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
-		return;
-	}
-
-	if (!AdditiveKeyframe->Pose.IsAdditive())
-	{
-		// Additive must be additive type, push reference pose if not the case
-		VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
-		UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
-		return;
-	}
-
-	const float AdditiveWeight = GetInterpolationAlpha(BaseKeyframe.Get(), AdditiveKeyframe.Get());
-
-	const TArrayView<const FBoneIndexType> LODBoneIndexToSkeletonBoneIndexMap = BaseKeyframe->Pose.GetLODBoneIndexToSkeletonBoneIndexMap();
-	const int32 NumLODBones = LODBoneIndexToSkeletonBoneIndexMap.Num();
-
-	TArray<int32> LODBoneIndexToWeightIndexMap;
-	LODBoneIndexToWeightIndexMap.AddUninitialized(NumLODBones);
-
-	for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
-	{
-		if (bPerBoneDataUsesSkeletonIndex)
+		// Pop our top two poses, the top one being the additive pose and the second one the base
+		TUniquePtr<FAttributeCollection> AdditiveInput;
+		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, AdditiveInput))
 		{
-			const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
-			LODBoneIndexToWeightIndexMap[LODBoneIndex] = TargetSkeletonBoneIndex.GetInt();
-		}
-		else
-		{
-			LODBoneIndexToWeightIndexMap[LODBoneIndex] = LODBoneIndex;
-		}
-	}
-
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
-	{
-		check(BaseKeyframe->Pose.GetNumBones() == AdditiveKeyframe->Pose.GetNumBones());
-
-		const FTransformArrayView BaseTransformsView = BaseKeyframe->Pose.LocalTransforms.GetView();
-
-		if (AdditiveKeyframe->Pose.IsMeshSpaceAdditive())
-		{
-			BlendWithIdentityAndAccumulatePerBoneWeightMesh(
-				BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(),
-				AdditiveKeyframe->Pose.GetLODBoneIndexToParentLODBoneIndexMap(), LODBoneIndexToWeightIndexMap, BlendData->PerBoneBlendData, AdditiveWeight);
-		}
-		else
-		{
-			BlendWithIdentityAndAccumulatePerBoneWeight(BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(), LODBoneIndexToWeightIndexMap, BlendData->PerBoneBlendData, AdditiveWeight);
+			// We have no inputs, nothing to do
+			return;
 		}
 
-		NormalizeRotations(BaseTransformsView);
-	}
+		TUniquePtr<FAttributeCollection> BaseInput;
+		if (!VM.PopValue(ATTRIBUTE_STACK_NAME, BaseInput))
+		{
+			// We have a single input, discard it since it must be the additive pose, either way something went wrong
+			// Push the reference pose since we'll expect a non-additive pose
+			FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
+			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
+			return;
+		}
+
+		const FValueSpace AdditiveSpace = AdditiveInput->GetValueSpace();
+		if (!AdditiveSpace.IsAdditive())
+		{
+			// Additive input must be additive, push reference pose if not the case
+			FAttributeCollectionStack Collection(VM.GetActiveNamedSet());
+			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
+
+			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FAttributeCollection>(MoveTemp(Collection)));
+			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
+			return;
+		}
+
+		const float AdditiveWeight = GetInterpolationAlpha(*BaseInput, *AdditiveInput);
+
+		UScriptStruct* FloatAttributeType = FFloatAnimationAttribute::StaticStruct();
+
+		// Build our per-value weights (only for bound values)
+		FAttributeCollectionStack PerValueWeights(VM.GetActiveNamedSet());
+
+		for (auto It = BaseInput->CreateConstSetMapIterator(); It; ++It)
+		{
+			UScriptStruct* AttributeType = It.GetAttributeType();
+
+			// Every attribute type maps to a float, our weight
+			FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(AttributeType, FloatAttributeType);
+
+			TAttributeSetMap<FFloatAnimationAttribute>* SetWeights = PerValueWeights.AddSetMap<FFloatAnimationAttribute>(MappingKey);
+
+			if (const TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(It.GetMap()))
+			{
+				const FAttributeTypedSetPtr& BoneSet = BoneMap->GetTypedSet();
+				const int32 NumBonesInSet = BoneMap->Num();
+
+				check(BlendData->PerBoneBlendData.Num() >= NumBonesInSet);
+
+				for (FAttributeSetIndex SetIndex(0); SetIndex < NumBonesInSet; ++SetIndex)
+				{
+					if (bPerBoneDataUsesSkeletonIndex)
+					{
+						const FAttributeBindingIndex BindingIndex = BoneSet->GetBindingIndex(SetIndex);
+
+						const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex = BindingIndex;
+						(*SetWeights)[SetIndex].Value = TargetSkeletonBoneIndex.IsValid() ? BlendData->PerBoneBlendData[TargetSkeletonBoneIndex.GetInt()] : AdditiveWeight;
+					}
+					else
+					{
+						(*SetWeights)[SetIndex].Value = BlendData->PerBoneBlendData[SetIndex.GetInt()];
+					}
+				}
+			}
+			else
+			{
+				// Everything else defaults to full weight
+				SetWeights->FillWithValue(FFloatAnimationAttribute{ 1.0f });
+			}
+		}
+
+		bool bConvertBaseToMeshSpace = false;
+		if (AdditiveSpace.GetMixedSpaceFlags() == EMixedSpaceFlags::MeshRotation)
+		{
+			// If our additive input is in mesh rotation space, we ensure our base is in that space as well
+			const FValueSpace BaseSpace = BaseInput->GetValueSpace();
+			bConvertBaseToMeshSpace = BaseSpace.GetMixedSpaceFlags() != EMixedSpaceFlags::MeshRotation;
+		}
+
+		if (bConvertBaseToMeshSpace)
+		{
+			Transformers::FBoneSpace::LocalToMeshRotation(*BaseInput, *BaseInput);
+		}
+
+		Transformers::FApplyAdditiveSpace::Apply(VM.GetTransformerMap(), *BaseInput, *AdditiveInput, PerValueWeights, AdditiveWeight, *BaseInput);
+
+		if (bConvertBaseToMeshSpace)
+		{
+			Transformers::FBoneSpace::MeshRotationToLocal(*BaseInput, *BaseInput);
+		}
+
+		VM.PushValue(ATTRIBUTE_STACK_NAME, MoveTemp(BaseInput));
+	}
+	else
 	{
-		BaseKeyframe->Curves.Accumulate(AdditiveKeyframe->Curves, AdditiveWeight);
-	}
+		// Pop our top two poses, the top one being the additive pose and the second one the base
+		TUniquePtr<FKeyframeState> AdditiveKeyframe;
+		if (!VM.PopValue(KEYFRAME_STACK_NAME, AdditiveKeyframe))
+		{
+			// We have no inputs, nothing to do
+			return;
+		}
 
-	if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
-	{
-		UE::Anim::Attributes::AccumulateAttributes(AdditiveKeyframe->Attributes, BaseKeyframe->Attributes, AdditiveWeight, AAT_None);
-	}
+		TUniquePtr<FKeyframeState> BaseKeyframe;
+		if (!VM.PopValue(KEYFRAME_STACK_NAME, BaseKeyframe))
+		{
+			// We have a single input, discard it since it must be the additive pose, either way something went wrong
+			// Push the reference pose since we'll expect a non-additive pose
+			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
+			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
+			return;
+		}
 
-	VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(BaseKeyframe));
+		if (!AdditiveKeyframe->Pose.IsAdditive())
+		{
+			// Additive must be additive type, push reference pose if not the case
+			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
+			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
+			return;
+		}
+
+		const float AdditiveWeight = GetInterpolationAlpha(BaseKeyframe.Get(), AdditiveKeyframe.Get());
+
+		const TArrayView<const FBoneIndexType> LODBoneIndexToSkeletonBoneIndexMap = BaseKeyframe->Pose.GetLODBoneIndexToSkeletonBoneIndexMap();
+		const int32 NumLODBones = LODBoneIndexToSkeletonBoneIndexMap.Num();
+
+		TArray<int32> LODBoneIndexToWeightIndexMap;
+		LODBoneIndexToWeightIndexMap.AddUninitialized(NumLODBones);
+
+		for (int32 LODBoneIndex = 0; LODBoneIndex < NumLODBones; ++LODBoneIndex)
+		{
+			if (bPerBoneDataUsesSkeletonIndex)
+			{
+				const FSkeletonPoseBoneIndex TargetSkeletonBoneIndex(LODBoneIndexToSkeletonBoneIndexMap[LODBoneIndex]);
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = TargetSkeletonBoneIndex.GetInt();
+			}
+			else
+			{
+				LODBoneIndexToWeightIndexMap[LODBoneIndex] = LODBoneIndex;
+			}
+		}
+
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Bones))
+		{
+			check(BaseKeyframe->Pose.GetNumBones() == AdditiveKeyframe->Pose.GetNumBones());
+
+			const FTransformArrayView BaseTransformsView = BaseKeyframe->Pose.LocalTransforms.GetView();
+
+			if (AdditiveKeyframe->Pose.IsMeshSpaceAdditive())
+			{
+				BlendWithIdentityAndAccumulatePerBoneWeightMesh(
+					BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(),
+					AdditiveKeyframe->Pose.GetLODBoneIndexToParentLODBoneIndexMap(), LODBoneIndexToWeightIndexMap, BlendData->PerBoneBlendData, AdditiveWeight);
+			}
+			else
+			{
+				BlendWithIdentityAndAccumulatePerBoneWeight(BaseTransformsView, AdditiveKeyframe->Pose.LocalTransforms.GetConstView(), LODBoneIndexToWeightIndexMap, BlendData->PerBoneBlendData, AdditiveWeight);
+			}
+
+			NormalizeRotations(BaseTransformsView);
+		}
+
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Curves))
+		{
+			BaseKeyframe->Curves.Accumulate(AdditiveKeyframe->Curves, AdditiveWeight);
+		}
+
+		if (EnumHasAnyFlags(VM.GetFlags(), EEvaluationFlags::Attributes))
+		{
+			UE::Anim::Attributes::AccumulateAttributes(AdditiveKeyframe->Attributes, BaseKeyframe->Attributes, AdditiveWeight, AAT_None);
+		}
+
+		VM.PushValue(KEYFRAME_STACK_NAME, MoveTemp(BaseKeyframe));
+	}
 }
