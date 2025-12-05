@@ -19,6 +19,7 @@
 #include "Data/PCGDynamicMeshData.h"
 #include "Engine/AssetManager.h"
 #include "Engine/Blueprint.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "GeometryScript/MeshAssetFunctions.h"
@@ -356,27 +357,6 @@ UPCGMeshSamplerSettings::UPCGMeshSamplerSettings()
 	}
 }
 
-void UPCGMeshSamplerSettings::PostLoad()
-{
-	Super::PostLoad();
-
-#if WITH_EDITOR
-	if (!StaticMeshPath_DEPRECATED.IsNull())
-	{
-		StaticMesh = StaticMeshPath_DEPRECATED;
-		StaticMeshPath_DEPRECATED.Reset();
-	}
-
-	if (bUseRedAsDensity_DEPRECATED)
-	{
-		// It was only available for one point per vertex before. Keep that.
-		bUseColorChannelAsDensity = (SamplingMethod == EPCGMeshSamplingMethod::OnePointPerVertex);
-		ColorChannelAsDensity = EPCGColorChannel::Red;
-		bUseRedAsDensity_DEPRECATED = false;
-	}
-#endif
-}
-
 TArray<FPCGPinProperties> UPCGMeshSamplerSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
@@ -408,12 +388,12 @@ FText UPCGMeshSamplerSettings::GetNodeTooltipText() const
 
 void UPCGMeshSamplerSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings, TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
 {
-	if (StaticMesh.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGMeshSamplerSettings, StaticMesh)))
+	if (Mesh.IsNull() || IsPropertyOverriddenByPin(GET_MEMBER_NAME_CHECKED(UPCGMeshSamplerSettings, Mesh)))
 	{
 		return;
 	}
 
-	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(StaticMesh.ToSoftObjectPath());
+	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(Mesh.ToSoftObjectPath());
 
 	OutKeysToSettings.FindOrAdd(Key).Emplace(this, /*bCulling=*/false);
 }
@@ -468,12 +448,10 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 	const UPCGMeshSamplerSettings* Settings = Context->GetInputSettings<UPCGMeshSamplerSettings>();
 	check(Settings);
 
-	const TSoftObjectPtr<UStaticMesh> StaticMeshPtr = Settings->StaticMesh;
-
 	// 1. Request load for meshes/inputs. Return false if we need to wait, otherwise continue.
 	if (!Context->WasLoadRequested())
 	{
-		const bool bNeedToWait = !Context->InitializeAndRequestLoad(PCGPinConstants::DefaultInputLabel, Settings->InputSource, { StaticMeshPtr.ToSoftObjectPath() }, /*bPersistAllData=*/false, /*bSilenceErrorOnEmptyObjectPath=*/true, Settings->bSynchronousLoad);
+		const bool bNeedToWait = !Context->InitializeAndRequestLoad(PCGPinConstants::DefaultInputLabel, Settings->InputSource, { Settings->Mesh.ToSoftObjectPath() }, /*bPersistAllData=*/false, /*bSilenceErrorOnEmptyObjectPath=*/true, Settings->bSynchronousLoad);
 
 		if (bNeedToWait)
 		{
@@ -511,7 +489,7 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 
 		TArray<UObject*> Candidates;
 
-		EGeometryScriptOutcomePins Outcome = EGeometryScriptOutcomePins::Success;
+		EGeometryScriptOutcomePins Outcome = EGeometryScriptOutcomePins::Failure;
 		Debug->Messages.Reset();
 
 		// Check if the UObject is a class of an actor. If so, find the all scene components
@@ -535,7 +513,7 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 			Candidates.Add(Object);
 		}
 
-		bool bValid = false;
+		bool bDynMeshAdded = false;
 
 		// @todo_pcg: Better support of multiple candidates. For now, take the first valid one.
 		for (UObject* Candidate : Candidates)
@@ -544,6 +522,7 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 			{
 				// Adaptation of UGeometryScriptLibrary_SceneUtilityFunctions::CopyMeshFromComponent, since we don't have access to the Material list with this one.
 				Context->DynamicMeshes.Add(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
+				bDynMeshAdded = true;
 				FTransform Transform;
 				FText ErrorMessage;
 				UE::Conversion::FToMeshOptions Options{};
@@ -567,56 +546,71 @@ bool FPCGMeshSamplerElement::PrepareDataInternal(FPCGContext* InContext) const
 				else
 				{
 					Outcome = EGeometryScriptOutcomePins::Success;
-					bValid = true;
 					Context->DynamicMeshes.Last()->SetMesh(std::move(TempDynMesh));
 
 #if WITH_EDITOR
-					// Track the scene component and also the original object, only if the extraction worked
-					DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(OriginalObject)), /*bIsCulled=*/false);
-					DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(SceneComponent)), /*bIsCulled=*/false);
+					// Track the scene component if is it different from the original object. The original object is tracked outside of this loop.
+					if (OriginalObject != SceneComponent)
+					{
+						DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(SceneComponent)), /*bIsCulled=*/false);
+					}
 #endif // WITH_EDITOR
-
-					break;
 				}
 			}
-			else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Candidate))
+			else if (Object->IsA<UStaticMesh>() || Object->IsA<USkeletalMesh>())
 			{
 				const FGeometryScriptMeshReadLOD MeshReadLOD{ Settings->RequestedLODType, Settings->RequestedLODIndex };
 
 				Context->DynamicMeshes.Add(FPCGContext::NewObject_AnyThread<UDynamicMesh>(Context));
+				bDynMeshAdded = true;
 				FGeometryScriptCopyMeshFromAssetOptions Options{};
 
-				UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMeshV2(StaticMesh, Context->DynamicMeshes.Last(), Options, MeshReadLOD, Outcome, false, Debug);
-				if (Outcome == EGeometryScriptOutcomePins::Success)
+				if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Object))
 				{
-					if (Settings->bOutputMaterialInfo)
+					UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromStaticMeshV2(StaticMesh, Context->DynamicMeshes.Last(), Options, MeshReadLOD, Outcome, /*bUseSectionMaterials=*/false, Debug);
+					
+					if (Outcome == EGeometryScriptOutcomePins::Success && Settings->bOutputMaterialInfo)
 					{
 						TArray<FName> MaterialSlotNames;
-						UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromStaticMesh(StaticMesh, Context->AssetMaterialList.Emplace_GetRef(), MaterialSlotNames);
+						UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromStaticMesh(StaticMesh, Context->AssetMaterialList.Emplace_GetRef(), MaterialSlotNames, Debug);
 					}
-
-#if WITH_EDITOR
-					// Track the static mesh, only if the extraction worked
-					DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(FSoftObjectPath(StaticMesh)), /*bIsCulled=*/false);
-#endif // WITH_EDITOR
-
-					bValid = true;
-					break;
 				}
+				else
+				{
+					USkeletalMesh* SkeletalMesh = CastChecked<USkeletalMesh>(Object);
+				
+					UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromSkeletalMesh(SkeletalMesh, Context->DynamicMeshes.Last(), Options, MeshReadLOD, Outcome, Debug);
+					if (Outcome == EGeometryScriptOutcomePins::Success && Settings->bOutputMaterialInfo)
+					{
+						TArray<FName> MaterialSlotNames;
+						UGeometryScriptLibrary_StaticMeshFunctions::GetMaterialListFromSkeletalMesh(SkeletalMesh, Context->AssetMaterialList.Emplace_GetRef(), MaterialSlotNames, Debug);
+					}
+				}
+			}
+
+			// @todo_pcg: Better support of multiple candidates. For now, take the first valid one.
+			if (Outcome == EGeometryScriptOutcomePins::Success)
+			{
+				break;
 			}
 		}
 
 		if (Outcome != EGeometryScriptOutcomePins::Success)
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ObjectToDynamicMeshFailed", "Object to Dynamic mesh failed for object {0}."), FText::FromString(Path.ToString())));
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ObjectToDynamicMeshFailed", "Object to Dynamic mesh failed for object {0}. Either it is not a supported type (StaticMesh/SkeletalMesh/Actor/SceneComponent) or there was a conversion issue."), FText::FromString(Path.ToString())));
 			PCGGeometryHelpers::GeometryScriptDebugToPCGLog(Context, Debug);
-			Context->DynamicMeshes.Last()->MarkAsGarbage();
-			Context->DynamicMeshes.RemoveAtSwap(Context->DynamicMeshes.Num() - 1);
+			if (bDynMeshAdded)
+			{
+				Context->DynamicMeshes.Last()->MarkAsGarbage();
+				Context->DynamicMeshes.RemoveAtSwap(Context->DynamicMeshes.Num() - 1);
+			}
 		}
-		else if (!bValid)
+		else
 		{
-			PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("ObjectNotRightType", "Provided object '{0}' is not a supported type. Only supports StaticMesh/Actor/SceneComponent."), FText::FromString(Path.ToString())));
-			continue;
+#if WITH_EDITOR
+			// Track the object, only if the extraction worked
+			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path), /*bIsCulled=*/false);
+#endif // WITH_EDITOR
 		}
 	}
 

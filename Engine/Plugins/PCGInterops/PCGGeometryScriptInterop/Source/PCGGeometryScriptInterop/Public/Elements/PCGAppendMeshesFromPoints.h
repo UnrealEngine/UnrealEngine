@@ -13,13 +13,13 @@
 UENUM(Blueprintable)
 enum class EPCGAppendMeshesFromPointsMode : uint8
 {
-	SingleStaticMesh UMETA(ToolTip="Mesh taken from the node settings"),
-	StaticMeshFromAttribute UMETA(ToolTip="Mesh taken from attributes on the points"),
-	DynamicMesh UMETA(ToolTip="Mesh taken from another dynamic mesh")
+	SingleStaticMesh UMETA(DisplayName="SingleMesh", ToolTip="Mesh taken from the node settings"),
+	StaticMeshFromAttribute UMETA(DisplayName="MeshFromAttribute", ToolTip="Mesh taken from attributes on the points"),
+	DynamicMesh UMETA(ToolTip="Mesh taken from another dynamic mesh"),
 };
 
 /**
-* Append meshes at the points transforms. Mesh can be a single static mesh, multiple meshes coming from the points or another dynamic mesh.
+* Append meshes at the points transforms. Mesh can be a single static/skeletal mesh, multiple meshes coming from the points or another dynamic mesh.
 */
 UCLASS(MinimalAPI, BlueprintType, ClassGroup = (Procedural))
 class UPCGAppendMeshesFromPointsSettings : public UPCGDynamicMeshBaseSettings
@@ -49,17 +49,17 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Settings")
 	EPCGAppendMeshesFromPointsMode Mode;
 	
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Settings", meta = (EditCondition = "Mode==EPCGAppendMeshesFromPointsMode::SingleStaticMesh", EditConditionHides, PCG_Overridable))
-	TSoftObjectPtr<UStaticMesh> StaticMesh;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Mode==EPCGAppendMeshesFromPointsMode::SingleStaticMesh", EditConditionHides, PCG_Overridable, PCG_OverrideAliases="StaticMesh", AllowedClasses="/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
+	TSoftObjectPtr<UObject> Mesh;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Settings", meta = (EditCondition = "Mode==EPCGAppendMeshesFromPointsMode::StaticMeshFromAttribute", EditConditionHides, PCG_Overridable))
 	FPCGAttributePropertyInputSelector MeshAttribute;
 	
-	/** Allows to extract materials from the static mesh and set them in the resulting append. */
+	/** Allows to extract materials from the static/skeletal mesh and set them in the resulting append. */
     UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="Settings", meta = (EditCondition = "Mode!=EPCGAppendMeshesFromPointsMode::DynamicMesh", EditConditionHides, PCG_Overridable))
     bool bExtractMaterials = true;
 	
-	/** LOD type to use when creating DynamicMesh from specified StaticMesh. */
+	/** LOD type to use when creating DynamicMesh from specified StaticMesh/SkeletalMesh. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|LODSettings", meta = (EditCondition = "Mode!=EPCGAppendMeshesFromPointsMode::DynamicMesh", EditConditionHides, PCG_Overridable))
 	EGeometryScriptLODType RequestedLODType = EGeometryScriptLODType::RenderData;
 
@@ -68,6 +68,9 @@ public:
 	
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug", meta = (EditCondition = "Mode!=EPCGAppendMeshesFromPointsMode::DynamicMesh", EditConditionHides))
 	bool bSynchronousLoad = false;
+
+	UE_DEPRECATED(5.8, "Use Mesh property")
+	TSoftObjectPtr<UStaticMesh> StaticMesh;
 };
 
 struct FPCGAppendMeshesFromPointsContext : public FPCGContext, public IPCGAsyncLoadingContext

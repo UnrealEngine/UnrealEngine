@@ -61,10 +61,6 @@ class UPCGMeshSamplerSettings : public UPCGSettings
 public:
 	UE_API UPCGMeshSamplerSettings();
 
-	//~Begin UObject interface
-	UE_API virtual void PostLoad() override;
-	//~End UObject interface
-
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("MeshSampler")); }
@@ -84,16 +80,16 @@ protected:
 
 public:
 	/** 
-	* Can provide a list of inputs to sample the meshes from. It can be a list of StaticMeshes, a list of Actors that have a Scene Component (like a Static Mesh Component), or a list of Scene Components directly.
+	* Can provide a list of inputs to sample the meshes from. It can be a list of StaticMeshes/SkeletalMeshes, a list of Actors that have a Scene Component (like a Static Mesh Component), or a list of Scene Components directly.
 	* Geometry Script needs to be able to extract a dynamic mesh from this scene component (so won't work for ISMCs for example) and for now will work only with a single scene component.
-	* Each entry (either in the same data or seperate data) will produce a unique output data.
+	* Each entry (either in the same data or separate data) will produce a unique output data.
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings")
 	bool bExtractMeshFromInput = false;
 
-	/** Soft Object Path to the mesh to sample from. Will be loaded. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (PCG_Overridable, EditCondition = "!bExtractMeshFromInput", EditConditionHides, ShowAfter = "bExtractMeshFromInput"))
-	TSoftObjectPtr<UStaticMesh> StaticMesh;
+	/** Soft Object Path to the mesh to sample from. Supports Static Meshes and Skeletal Meshes. Will be loaded. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, PCG_OverrideAliases="StaticMesh", AllowedClasses="/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh", EditCondition = "!bExtractMeshFromInput", EditConditionHides, ShowAfter = "bExtractMeshFromInput"))
+	TSoftObjectPtr<UObject> Mesh;
 
 	/** Selector to read data from. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (PCG_Overridable, EditCondition = "bExtractMeshFromInput", EditConditionHides, ShowAfter = "bExtractMeshFromInput"))
@@ -121,7 +117,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Voxelize Options", meta = (PCG_Overridable, EditCondition = "bVoxelize"))
 	bool bRemoveHiddenTriangles = true;
 
-	/** LOD type to use when creating DynamicMesh from specified StaticMesh. */
+	/** LOD type to use when creating DynamicMesh from specified StaticMesh/SkeletalMesh. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|LODSettings", meta = (PCG_Overridable))
 	EGeometryScriptLODType RequestedLODType = EGeometryScriptLODType::RenderData;
 
@@ -169,16 +165,9 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
-	
-protected:
-#if WITH_EDITORONLY_DATA
-	// Deprecated in UE 5.3 in favor of StaticMesh
-	UPROPERTY()
-	FSoftObjectPath StaticMeshPath_DEPRECATED;
 
-	UPROPERTY()
-	bool bUseRedAsDensity_DEPRECATED = false;
-#endif
+	UE_DEPRECATED(5.8, "Use Mesh property")
+	TSoftObjectPtr<UStaticMesh> StaticMesh;
 };
 
 /**
