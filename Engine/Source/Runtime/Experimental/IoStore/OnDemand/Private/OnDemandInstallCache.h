@@ -35,7 +35,7 @@ public:
 													TConstArrayView<int32> EntryIndices,
 													FOnDemandContentHandle ContentHandle,
 													TArray<int32>& OutMissing) = 0;
-	virtual FResult								PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) = 0;
+	virtual TResult<bool>						PutChunk(FIoBuffer&& Chunk, const FIoHash& ChunkHash) = 0;
 	virtual FResult								Purge(uint64 BytesToInstall) = 0;
 	virtual FResult								PurgeAllUnreferenced(bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
 	virtual FResult								DefragAll(const uint64* BytesToFree = nullptr) = 0;

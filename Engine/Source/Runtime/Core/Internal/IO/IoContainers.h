@@ -175,6 +175,11 @@ public:
 		return Head;
 	}
 
+	const ElementType* PeekHead() const
+	{
+		return Head;
+	}
+
 	bool Remove(ElementType* Element)
 	{
 		if (Element == nullptr || IsEmpty())

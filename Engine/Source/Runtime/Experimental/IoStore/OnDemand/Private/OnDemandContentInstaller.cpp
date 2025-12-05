@@ -84,7 +84,7 @@ namespace UE::IoStore
 		// Can't safely change this on the fly. Don't call directly
 		static TAutoConsoleVariable<bool> CVar_EnableConcurrentRequests(
 			TEXT("iostore.ContentInstallerEnableConcurrentInstallRequests"),
-			false,
+			true,
 			TEXT("Enable the content installer to install chunks for multiple requests concurrently."),
 			ECVF_SaveForNextBoot
 			);
@@ -1169,21 +1169,101 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::ProcessDownloadedChunk);
 
+	// Find the pending download for this chunk
+	bool bFoundRequest = false;
+	auto It = PendingChunkDownloads.CreateKeyIterator(ChunkHash);
+	for (; It; ++It)
+	{
+		FChunkDownloadRequest& ChunkRequest = It.Value();
+		if (ChunkRequest.RequestId == RequestId)
+		{
+			bFoundRequest = true;
+			break;
+		}
+	}
+	check(bFoundRequest);
+	FChunkDownloadRequest& ChunkRequest = It.Value();
+
 	FResult Result = MakeValue();
 
+	const bool bHttpCancelled = (InErrorCode == EIoErrorCode::Cancelled);
+	check(ChunkRequest.bChunkCanceled || !bHttpCancelled);
+
 	const bool bHttpOk = HttpStatusCode > 199 && HttpStatusCode < 300 && Chunk.GetSize() > 0;
-	if (bHttpOk)
+	if (bHttpOk == false)
+	{
+#if COUNTERSTRACE_ENABLED
+		if (InErrorCode == EIoErrorCode::Cancelled)
+		{
+			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsActuallyCanceled);
+		}
+		else
+		{
+			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsFail);
+		}
+#endif
+
+		Result = MakeError(UnifiedError::IoStoreOnDemand::HttpError::MakeError(HttpStatusCode));
+	}
+	else if (ChunkRequest.bChunkCanceled)
+	{
+		Result = MakeError(UnifiedError::Core::CancellationError::MakeError());
+	}
+	else
 	{
 		const FIoHash VerifyChunkHash = FIoHash::HashBuffer(Chunk.GetView());
 		if (ChunkHash == VerifyChunkHash)
 		{
 			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsSuccess);
 
-			Result = IoStore.InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
-			if (CVars::EnableConcurentInstallRequests())
+			TResult<bool> PutResult = IoStore.InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
+			if (PutResult.HasError())
 			{
-				// TODO: Cache needs to track size of blocks in memory so we can quickly compute cache usage
-				// TODO: if cache is full, Defrag here based on size of the pending http chunks
+				Result = MakeError(PutResult.StealError());
+			}
+			else if (PutResult.GetValue() == false)
+			{
+				if (ensureMsgf(CVars::EnableConcurentInstallRequests(), TEXT("Install cache is full but iostore.ContentInstallerEnableConcurrentInstallRequests is not enabled!")))
+				{
+					uint64 PendingDownloadSize = 0;
+					for (const TPair<FIoHash, FChunkDownloadRequest>& Kv : PendingChunkDownloads)
+					{
+						const FChunkDownloadRequest& PendingChunkRequest = Kv.Value;
+						if (PendingChunkRequest.bChunkCanceled)
+						{
+							continue;
+						}
+
+						// Only need to check the first request waiting on the chunk.
+						// The size can come from any container with the chunk.
+						const FChunkHttpRequestHandle* ChunkHttpRequestHandle = PendingChunkRequest.ChunkRequestHttpHandles.PeekHead();
+						if (!ensure(ChunkHttpRequestHandle))
+						{
+							continue;
+						}
+
+						const FRequest& Request = *ChunkHttpRequestHandle->OwnerRequest;
+						const FRequest::FInstall& InstallRequest = Request.AsInstall();
+						const FSharedOnDemandContainer& Container = InstallRequest.ResolvedChunks[ChunkHttpRequestHandle->ContainerIndex].Container;
+						const FOnDemandChunkEntry& ChunkEntry = Container->ChunkEntries[ChunkHttpRequestHandle->EntryIndex];
+
+						PendingDownloadSize += ChunkEntry.GetDiskSize();
+					}
+
+					Result = IoStore.InstallCache->Purge(PendingDownloadSize);
+					if (Result.HasValue())
+					{
+						PutResult = IoStore.InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
+						if (PutResult.HasError())
+						{
+							Result = MakeError(PutResult.StealError());
+						}
+						else if (PutResult.GetValue() == false)
+						{
+							Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError());
+						}
+					}
+				}
 			}
 		}
 		else
@@ -1199,58 +1279,28 @@ void FOnDemandContentInstaller::ProcessDownloadedChunk(
 				}));
 		}
 	}
+
+	static constexpr const TCHAR LogFmt[] = TEXT("ProcessDownloadedChunk: ChunkHash=%s, RequestId=%u, DownloadResult=%s");
+	if (ChunkRequest.bChunkCanceled)
+	{
+		UE_LOG(LogIoStoreOnDemand, Verbose, LogFmt, *TStringBuilder<64>(InPlace, ChunkHash), ChunkRequest.RequestId, TEXT("Cancelled"));
+	}
+	else if (Result.HasError())
+	{
+		UE_LOG(LogIoStoreOnDemand, Warning, LogFmt, *TStringBuilder<64>(InPlace, ChunkHash), ChunkRequest.RequestId, *Result.GetError().GetErrorMessage(true).ToString());
+	}
 	else
 	{
-#if COUNTERSTRACE_ENABLED
-		if (InErrorCode == EIoErrorCode::Cancelled)
-		{
-			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsActuallyCanceled);
-		}
-		else
-		{
-			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsFail);
-		}
-#endif
-
-		Result = MakeError(UnifiedError::IoStoreOnDemand::HttpError::MakeError(HttpStatusCode));
+		UE_LOG(LogIoStoreOnDemand, VeryVerbose, LogFmt, *TStringBuilder<64>(InPlace, ChunkHash), ChunkRequest.RequestId, TEXT("OK"));
 	}
 
-	const bool bCancelled = (InErrorCode == EIoErrorCode::Cancelled);
-
-	bool bFoundRequest = false;
-	for (auto It = PendingChunkDownloads.CreateKeyIterator(ChunkHash); It; ++It)
+	while (FChunkHttpRequestHandle* ChunkHttpRequestHandle = ChunkRequest.ChunkRequestHttpHandles.PopHead())
 	{
-		FChunkDownloadRequest& ChunkRequest = It.Value();
-		if (ChunkRequest.RequestId != RequestId)
-		{
-			continue;
-		}
-
-		static constexpr const TCHAR LogFmt[] = TEXT("ProcessDownloadedChunk: ChunkHash=%s, RequestId=%u, DownloadResult=%s");
-		if (bCancelled)
-		{
-			UE_LOG(LogIoStoreOnDemand, Verbose, LogFmt, *TStringBuilder<64>(InPlace, ChunkHash), ChunkRequest.RequestId, TEXT("Cancelled"));
-		}
-		else if (Result.HasError())
-		{
-			UE_LOG(LogIoStoreOnDemand, Warning, LogFmt, *TStringBuilder<64>(InPlace, ChunkHash), ChunkRequest.RequestId, *Result.GetError().GetErrorMessage(true).ToString());
-		}
-		else
-		{
-			UE_LOG(LogIoStoreOnDemand, VeryVerbose, LogFmt, *TStringBuilder<64>(InPlace, ChunkHash), ChunkRequest.RequestId, TEXT("OK"));
-		}
-
-		bFoundRequest = true;
-		while (FChunkHttpRequestHandle* ChunkHttpRequestHandle = ChunkRequest.ChunkRequestHttpHandles.PopHead())
-		{
-			OnProcessDownloadedChunkNotifyRequest(*ChunkHttpRequestHandle, Result, bCancelled);
-		}
-
-		It.RemoveCurrent();
-		break;
+		OnProcessDownloadedChunkNotifyRequest(*ChunkHttpRequestHandle, Result, ChunkRequest.bChunkCanceled);
 	}
 
-	check(bFoundRequest);
+	// Delete from pending downloads
+	It.RemoveCurrent();
 }
 
 void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(

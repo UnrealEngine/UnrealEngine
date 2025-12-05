@@ -1110,7 +1110,16 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 				}
 
 				const FIoHash ChunkHash = FIoHash::HashBuffer(Chunk.GetView());
-				Result = InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
+				TResult<bool> PutResult = InstallCache->PutChunk(MoveTemp(Chunk), ChunkHash);
+				if (PutResult.HasError())
+				{
+					Result = MakeError(PutResult.StealError());
+				}
+				else if (PutResult.GetValue() == false)
+				{
+					Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError());
+				}
+
 				Seed++;
 				FillSize -= ChunkSize;
 			}

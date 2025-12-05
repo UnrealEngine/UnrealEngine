@@ -202,6 +202,12 @@ class FOnDemandContentInstaller
 		FVerify&			AsVerify()			{ return Variant.Get<FVerify>(); }
 		FFlushLastAccess&	AsFlushLastAccess()	{ return Variant.Get<FFlushLastAccess>(); }
 
+		const FInstall&		AsInstall() const { return Variant.Get<FInstall>(); }
+		const FPurge&		AsPurge() const { return Variant.Get<FPurge>(); }
+		const FDefrag&		AsDefrag() const { return Variant.Get<FDefrag>(); }
+		const FVerify&		AsVerify() const { return Variant.Get<FVerify>(); }
+		const FFlushLastAccess& AsFlushLastAccess() const { return Variant.Get<FFlushLastAccess>(); }
+
 		TOptional<UE::UnifiedError::FError> ConsumeError();
 
 		static uint32	NextSeqNo;

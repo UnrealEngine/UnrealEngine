@@ -15,6 +15,7 @@ UE_DEFINE_ERROR(InstallCacheVerificationError, IoStoreOnDemand);
 UE_DEFINE_ERROR(CasError, IoStoreOnDemand);
 UE_DEFINE_ERROR(CasJournalError, IoStoreOnDemand);
 UE_DEFINE_ERROR(CasSnapshotError, IoStoreOnDemand);
+UE_DEFINE_ERROR(InstallerCacheFullError, IoStoreOnDemand);
 
 namespace UE::UnifiedError::IoStore
 {
