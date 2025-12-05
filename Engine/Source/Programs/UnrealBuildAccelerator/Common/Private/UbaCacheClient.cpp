@@ -302,6 +302,13 @@ namespace uba
 
 		TimerScope buildTs(stats.build);
 
+		Vector<StorageImpl::CasEntry*> refCountedCas;
+		auto refCountedCasGuard = MakeGuard([&]()
+			{
+				for (auto casEntry : refCountedCas)
+					m_storage.ReleaseCasEntry(*casEntry, true);
+			});
+
 		// Traverse all inputs and outputs. to create cache entry that we can send to server
 		while (true)
 		{
@@ -430,8 +437,10 @@ namespace uba
 
 				if (isOutput)
 				{
-					if (!m_storage.StoreCasFile(casKey, path.data, CasKeyZero, deferCreation))
+					StorageImpl::CasEntry* casEntry = nullptr;
+					if (!m_storage.StoreCasFile(casKey, path.data, CasKeyZero, deferCreation, &casEntry))
 						return m_logger.Info(TC("Failed to store output file %s when writing to cache"), path.data).ToFalse();
+					refCountedCas.push_back(casEntry);
 				}
 				else
 				{

@@ -576,7 +576,7 @@ namespace uba
 	}
 
 
-	bool StorageImpl::AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime)
+	bool StorageImpl::AddCasFile(StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, bool deferCreation, u64 fileSize, u64 lastWriteTime, CasEntry** outEntry)
 	{
 		UBA_ASSERTF(IsCompressed(casKey) == m_storeCompressed, TC("CasKey compress mode must match storage compress mode. Compress mode Key: %i, Store: %i Cas: %s (%s)"), (IsCompressed(casKey) ? 1 : 0), (m_storeCompressed ? 1 : 0), CasKeyString(casKey).str, fileName);
 		CasEntry& casEntry = GetOrCreateCasEntry(casKey);
@@ -602,7 +602,7 @@ namespace uba
 		}
 
 		// File is requested by server itself to provide to someone remote. We have to un-drop the cas in case it was marked as dropped
-		if (casEntry.dropped && m_allowUnDropOfCas)
+		if (casEntry.dropped && m_allowUnDropOfCas && !outEntry)
 		{
 			m_logger.Info(TC("Un-dropped cas for %s (%s). Cas will leak in memory"), fileName, BytesToText(fileSize).str);
 			casEntry.dropped = false;
@@ -610,7 +610,14 @@ namespace uba
 
 		if (casEntry.verified)
 			if (casEntry.exists)
+			{
+				if (outEntry)
+				{
+					++casEntry.refCount;
+					*outEntry = &casEntry;
+				}
 				return true;
+			}
 
 		casEntry.disallowed = IsDisallowedPath(fileName);
 
@@ -638,6 +645,13 @@ namespace uba
 				res.first->second.names.push_back(res2.first);
 			else if (res2.first->second != casKey)
 				return m_logger.Error(TC("Same file %s is registered with different caskey (%s vs %s)"), fileName, CasKeyString(res2.first->second).str, CasKeyString(casKey).str);
+
+			if (outEntry)
+			{
+				++casEntry.refCount;
+				*outEntry = &casEntry;
+			}
+
 			return true;
 		}
 		else
@@ -677,6 +691,12 @@ namespace uba
 		casEntry.memorySize = res.storedSize;
 		casEntry.dropped = res.dropAfterUse;
 		casEntry.exists = true;
+
+		if (outEntry)
+		{
+			++casEntry.refCount;
+			*outEntry = &casEntry;
+		}
 
 		casEntryLock.Leave();
 
@@ -1642,6 +1662,34 @@ namespace uba
 		return false;
 	}
 
+	bool StorageImpl::AddRef(const CasKey& casKey)
+	{
+		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+		auto it = m_casLookup.find(casKey);
+		if (it == m_casLookup.end())
+			return false;
+		CasEntry& casEntry = it->second;
+		lookupLock.Leave();
+		CasEntryWriteLock casEntryLock(casEntry);
+		UBA_ASSERT(casEntry.verified && casEntry.exists);
+		UBA_ASSERT(casEntry.refCount < 65534);
+		++casEntry.refCount;
+		return true;
+	}
+
+	bool StorageImpl::ReleaseRef(const CasKey& casKey, bool dropIfZero)
+	{
+		SCOPED_READ_LOCK(m_casLookupLock, lookupLock);
+		auto it = m_casLookup.find(casKey);
+		if (it == m_casLookup.end())
+			return false;
+		CasEntry& casEntry = it->second;
+		lookupLock.Leave();
+		CasEntryWriteLock casEntryLock(casEntry);
+		ReleaseCasEntryNoLock(casEntry, dropIfZero);
+		return true;
+	}
+
 	bool StorageImpl::VerifyAndGetCachedFileInfo(CachedFileInfo& out, StringKey fileNameKey, u64 verifiedLastWriteTime, u64 verifiedSize)
 	{
 		out.casKey = CasKeyZero;
@@ -1679,6 +1727,11 @@ namespace uba
 
 	bool StorageImpl::StoreCasFile(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool deferCreation)
 	{
+		return StoreCasFile(out, fileName, casKeyOverride, deferCreation, nullptr);
+	}
+
+	bool StorageImpl::StoreCasFile(CasKey& out, const tchar* fileName, const CasKey& casKeyOverride, bool deferCreation, CasEntry** outEntry)
+	{
 		StringBuffer<> forKey;
 		forKey.Append(fileName);
 		if (CaseInsensitiveFs)
@@ -1695,7 +1748,7 @@ namespace uba
 			if (fileEntry.casKey != CasKeyZero)
 			{
 				UBA_ASSERT(casKeyOverride == CasKeyZero || casKeyOverride == fileEntry.casKey);
- 				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, fileEntry.size, fileEntry.lastWritten))
+ 				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, fileEntry.size, fileEntry.lastWritten, outEntry))
 					return false;
 			}
 			out = fileEntry.casKey;
@@ -1753,14 +1806,14 @@ namespace uba
 			if (casKeyOverride != CasKeyZero && casKeyOverride != fileEntry.casKey)
 			{
 				fileEntry.casKey = casKeyOverride;
-				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime))
+				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime, outEntry))
 					return false;
 				out = fileEntry.casKey;
 				return true;
 			}
 			if (fileSize == fileEntry.size && (lastWriteTime && lastWriteTime == fileEntry.lastWritten) && fileEntry.casKey != CasKeyInvalid)
 			{
-				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime))
+				if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime, outEntry))
 					return false;
 				out = fileEntry.casKey;
 				return true;
@@ -1812,7 +1865,7 @@ namespace uba
 		if (fileEntry.casKey == CasKeyZero)
 			return false;
 
-		if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime))
+		if (!AddCasFile(fileNameKey, fileName, fileEntry.casKey, deferCreation, storedSize, lastWriteTime, outEntry))
 			return false;
 
 		out = fileEntry.casKey;

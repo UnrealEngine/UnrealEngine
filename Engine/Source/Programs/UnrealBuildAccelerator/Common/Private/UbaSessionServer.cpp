@@ -19,6 +19,7 @@ namespace uba
 		StringKey destinationKey;
 		TString destination;
 		u32 attributes;
+		bool casRefcounted;
 	};
 
 	class SessionServer::RemoteProcess final : public Process
@@ -1294,8 +1295,14 @@ namespace uba
 				++writeFilesTimer.count;
 			}, AsView(TC("WriteReceivedFiles")));
 		--writeFilesTimer.count;
-		process.m_receivedFiles.clear();
 		return writeSuccess;
+	}
+
+	void SessionServer::ReleaseReceivedFiles(const Vector<ReceivedFile>& receivedFiles)
+	{
+		for (auto& file : receivedFiles)
+			if (file.casRefcounted)
+				m_storage.ReleaseRef(file.casKey, true);
 	}
 
 	bool SessionServer::HandleSendFileToServer(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
@@ -1307,6 +1314,7 @@ namespace uba
 		file.destination = reader.ReadString();
 		file.destinationKey = reader.ReadStringKey();
 		file.attributes = reader.ReadU32();
+		file.casRefcounted = false;
 		CasKey casKey = reader.ReadCasKey();
 
 		Storage::RetrieveResult res;
@@ -1334,6 +1342,9 @@ namespace uba
 			success = false;
 			return false;
 		}
+
+		m_storage.AddRef(res.casKey);
+		file.casRefcounted = true;
 
 		auto& process = *(RemoteProcess*)h.m_process;
 		process.m_receivedFiles.push_back(file);
@@ -1671,14 +1682,17 @@ namespace uba
 			process.m_logLines.push_back({ std::move(text), type });
 		}
 
-		if (auto func = process.m_startInfo.logLineFunc)
+		auto& startInfo = process.m_startInfo;
+
+		if (auto func = startInfo.logLineFunc)
 			for (auto& line : process.m_logLines)
-				func(process.m_startInfo.logLineUserData, line.text.c_str(), u32(line.text.size()), line.type);
+				func(startInfo.logLineUserData, line.text.c_str(), u32(line.text.size()), line.type);
 
 		Timer writeFilesTimer;
-		if (exitCode == 0)
+		if (startInfo.writeOutputFilesOnFail || startInfo.rules->IsExitCodeSuccess(exitCode))
 			if (!WriteReceivedFiles(process, writeFilesTimer, connectionInfo))
 				exitCode = UBA_EXIT_CODE(20);
+		auto receivedFiles = std::move(process.m_receivedFiles);
 
 		u32 id = process.m_processId;
 		Vector<ProcessLogLine> emptyLines;
@@ -1695,6 +1709,9 @@ namespace uba
 		process.m_server = nullptr;
 		process.m_done.Set();
 		process.CallProcessExit(h);
+
+		ReleaseReceivedFiles(receivedFiles);
+
 		return true;
 	}
 
@@ -1846,6 +1863,7 @@ namespace uba
 		if (prevExitCode == 0)
 			if (!WriteReceivedFiles(remoteProcess, writeFilesTimer, connectionInfo))
 				prevExitCode = UBA_EXIT_CODE(20);
+		auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
 		//processStats.writeFiles = writeFilesTimer
 
 		SCOPED_FUTEX(remoteProcess.m_exitedLock, exitedLock);
@@ -1856,6 +1874,10 @@ namespace uba
 		bool success = GetNextProcess(remoteProcess, newProcess, nextProcess, prevExitCode, reader);
 		remoteProcess.m_exitCode = ~0u;
 		remoteProcess.m_done.Reset();
+		exitedLock.Leave();
+
+		ReleaseReceivedFiles(receivedFiles);
+
 		if (!success)
 			return false;
 
@@ -2156,7 +2178,11 @@ namespace uba
 			m_trace.ProcessExited(process->m_processId, process->m_exitCode, writer.GetData(), writer.GetPosition(), Vector<ProcessLogLine>());
 		}
 
+		auto receivedFiles = std::move(process->m_receivedFiles);
+
 		process->m_done.Set();
+
+		ReleaseReceivedFiles(receivedFiles);
 	}
 
 	ProcessHandle SessionServer::ProcessRemoved(u32 processId)
