@@ -29,9 +29,6 @@ namespace UE::Editor::DataStorage
 
 		SLATE_BEGIN_ARGS(STedsSearchBox) {}
 
-		/** The instance of the Editor Data Storage used to perform the search. */
-		SLATE_ARGUMENT(ICoreProvider*, InStorage);
-
 		/** 
 		 * The node provider to search through.
 		 * If InSearchableQueryNode is also set, this node will be ignored.

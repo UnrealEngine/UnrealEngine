@@ -21,9 +21,7 @@ namespace UE::Editor::DataStorage
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 
-		ICoreProvider* Storage = InArgs._InStorage 
-			? InArgs._InStorage
-			: GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
+		ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(UE::Editor::DataStorage::StorageFeatureName);
 		if(!ensureMsgf(Storage, TEXT("Cannot create a TEDS search widget before TEDS is initialized")))
 		{
 			ChildSlot

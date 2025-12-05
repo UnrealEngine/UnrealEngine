@@ -74,7 +74,6 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 					.AutoHeight()
 					[
 						SNew(STedsSearchBox)
-						.InStorage(&Model->GetTedsInterface())
 						.InSearchableQueryNode(QueryNode)
 						.InSearchableQueryFlags(STedsSearchBox::ESearchableQueryFlags::RefreshOnUpdate)
 						.OutSearchNode(&RowQueryStack)
