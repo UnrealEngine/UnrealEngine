@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if USE_USD_SDK
 #include "USDStageOptions.h"
 #include "USDValueConversion.h"
 #include "UsdWrappers/UsdAttribute.h"
@@ -127,3 +128,4 @@ namespace UE::Chaos::ClothAsset
 		return Array;
 	}
 }
+#endif  // #if USE_USD_SDK

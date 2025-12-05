@@ -10,11 +10,9 @@ namespace UE::Dataflow
 	class FContext;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS  // For bForceReimport
 USTRUCT()
 struct FChaosClothAssetImportFilePath
 {
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	GENERATED_USTRUCT_BODY()
 
 public:
@@ -22,10 +20,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Import File Path")
 	FString FilePath;
-
-	UE_DEPRECATED(5.5, "Use delegate instead.")
-	UPROPERTY()
-	bool bForceReimport = false;
 
 	FChaosClothAssetImportFilePath() = default;
 
