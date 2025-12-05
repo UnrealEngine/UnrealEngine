@@ -638,6 +638,7 @@ namespace RayTracing
 		TArray<FMeshBatch> MeshBatchesOwned;
 		TArrayView<const FMeshBatch> MeshBatchesView;
 		FRayTracingSBTAllocation* SBTAllocation = nullptr;
+		bool bDynamicRayTracingGeometry = false;
 
 		TArrayView<const FMeshBatch> GetMeshBatches() const
 		{
@@ -697,7 +698,7 @@ namespace RayTracing
 						{
 							FDynamicRayTracingMeshCommandContext CommandContext(
 								*TaskDynamicCommandStorage, *TaskVisibleShaderBindings,
-								WorkItem.RayTracingGeometry, MeshBatch.SegmentIndex, WorkItem.SBTAllocation);
+								WorkItem.RayTracingGeometry, MeshBatch.SegmentIndex, WorkItem.bDynamicRayTracingGeometry, WorkItem.SBTAllocation);
 							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsType);
 							RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, WorkItem.SceneProxy);
 						}
@@ -1169,6 +1170,7 @@ namespace RayTracing
 
 						WorkItem.SceneProxy = SceneProxy;
 						WorkItem.RayTracingGeometry = Geometry->GetRHI();
+						WorkItem.bDynamicRayTracingGeometry = Geometry->Initializer.bAllowUpdate;
 						WorkItem.SBTAllocation = SBTAllocation;
 					}
 					else
@@ -1176,7 +1178,7 @@ namespace RayTracing
 						TArrayView<const FMeshBatch> InstanceMaterials = Instance.GetMaterials();
 						for (const FMeshBatch& MeshBatch : InstanceMaterials)
 						{
-							FDynamicRayTracingMeshCommandContext CommandContext(View.DynamicRayTracingMeshCommandStorage, View.VisibleRayTracingShaderBindings, Geometry->GetRHI(), MeshBatch.SegmentIndex, SBTAllocation);
+							FDynamicRayTracingMeshCommandContext CommandContext(View.DynamicRayTracingMeshCommandStorage, View.VisibleRayTracingShaderBindings, Geometry->GetRHI(), MeshBatch.SegmentIndex, Geometry->Initializer.bAllowUpdate, SBTAllocation);
 							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsType);
 							RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, SceneProxy);
 						}

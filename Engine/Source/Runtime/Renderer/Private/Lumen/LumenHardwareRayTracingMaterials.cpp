@@ -127,10 +127,8 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingUniformBuffer(FV
 	View.LumenHardwareRayTracingUniformBuffer = TUniformBufferRef<FLumenHardwareRayTracingUniformBufferParameters>::CreateUniformBufferImmediate(LumenHardwareRayTracingUniformBufferParameters, UniformBuffer_SingleFrame);
 }
 
-uint32 CalculateLumenHardwareRayTracingUserData(const FRayTracingShaderBindingData& RTShaderBinding, const FRayTracingMeshCommand& MeshCommand)
+uint32 CalculateLumenHardwareRayTracingUserData(const FRayTracingMeshCommand& MeshCommand, bool bDynamicGeometry)
 {
-	// TODO: Not safe to dereference RayTracingGeometry on RenderThread 
-	const bool bDynamicGeometry = RTShaderBinding.RayTracingGeometry->GetInitializer().bAllowUpdate;
 	return (MeshCommand.MaterialShaderIndex & LUMEN_MATERIAL_SHADER_INDEX_MASK)
 		| (((bDynamicGeometry != 0) & 0x01) << 27)
 		| (((MeshCommand.bAlphaMasked != 0) & 0x01) << 28)
@@ -178,7 +176,7 @@ FRDGBufferRef FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGrou
 						// Only store hit group data for single shader slot for lightwight SBT
 						// NOTE: InstanceContributionToHitGroupIndex stored in instance data is also divided by RAY_TRACING_NUM_SHADER_SLOTS in the shader
 						const uint32 HitGroupIndex = RTShaderBinding.SBTRecordIndex / RAY_TRACING_NUM_SHADER_SLOTS;
-						HitGroupData[HitGroupIndex].UserData = CalculateLumenHardwareRayTracingUserData(RTShaderBinding, MeshCommand);
+						HitGroupData[HitGroupIndex].UserData = CalculateLumenHardwareRayTracingUserData(MeshCommand, RTShaderBinding.bDynamicRayTracingGeometry);
 					}
 				});
 		}
@@ -351,7 +349,7 @@ void FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBindings
 			Binding.Geometry = RTShaderBindingData.RayTracingGeometry;
 			Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;							
 			Binding.BindingType = RTShaderBindingData.BindingType;
-			Binding.UserData = CalculateLumenHardwareRayTracingUserData(RTShaderBindingData, MeshCommand);
+			Binding.UserData = CalculateLumenHardwareRayTracingUserData(MeshCommand, RTShaderBindingData.bDynamicRayTracingGeometry);
 
 			const FBinding& LumenBinding = MeshCommand.IsUsingNaniteRayTracing() ? ShaderBindingsNaniteRT[SlotIndex] : ShaderBindings[SlotIndex];
 			Binding.ShaderIndexInPipeline = LumenBinding.ShaderIndexInPipeline;

@@ -168,7 +168,8 @@ public:
 	// TODO: Deprecate and only support RayTracingMeshCommandIndex
 	FRayTracingShaderBindingData(
 		const FRayTracingMeshCommand* InRayTracingMeshCommand, 
-		const FRHIRayTracingGeometry* InRayTracingGeometry, 
+		const FRHIRayTracingGeometry* InRayTracingGeometry,
+		bool bInDynamicRayTracingGeometry,
 		uint32 InSBTRecordIndex, 
 		ERayTracingLocalShaderBindingType InBindingType, 
 		bool bInHidden)
@@ -178,15 +179,27 @@ public:
 		, SBTRecordIndex(InSBTRecordIndex)
 		, BindingType(InBindingType)
 		, bHidden(bInHidden)
+		, bDynamicRayTracingGeometry(bInDynamicRayTracingGeometry)
 	{
-		check(RayTracingGeometry != nullptr);
+	}
+
+	UE_DEPRECATED(5.8, "Please provide bInDynamicRayTracingGeometry.")
+	FRayTracingShaderBindingData(
+		const FRayTracingMeshCommand* InRayTracingMeshCommand,
+		const FRHIRayTracingGeometry* InRayTracingGeometry,
+		uint32 InSBTRecordIndex,
+		ERayTracingLocalShaderBindingType InBindingType,
+		bool bInHidden)
+		: FRayTracingShaderBindingData(InRayTracingMeshCommand, InRayTracingGeometry, InRayTracingGeometry->GetInitializer().bAllowUpdate, InSBTRecordIndex, InBindingType, bInHidden)
+	{
 	}
 
 	FRayTracingShaderBindingData(
-		uint32 InRayTracingMeshCommandIndex, 
-		const FRHIRayTracingGeometry* InRayTracingGeometry, 
-		uint32 InSBTRecordIndex, 
-		ERayTracingLocalShaderBindingType InBindingType, 
+		uint32 InRayTracingMeshCommandIndex,
+		const FRHIRayTracingGeometry* InRayTracingGeometry,
+		bool bInDynamicRayTracingGeometry,
+		uint32 InSBTRecordIndex,
+		ERayTracingLocalShaderBindingType InBindingType,
 		bool bInHidden)
 		: RayTracingMeshCommand(nullptr)
 		, RayTracingGeometry(InRayTracingGeometry)
@@ -194,8 +207,19 @@ public:
 		, SBTRecordIndex(InSBTRecordIndex)
 		, BindingType(InBindingType)
 		, bHidden(bInHidden)
+		, bDynamicRayTracingGeometry(bInDynamicRayTracingGeometry)
 	{
-		check(RayTracingGeometry != nullptr);
+	}
+
+	UE_DEPRECATED(5.8, "Please provide bInDynamicRayTracingGeometry.")
+	FRayTracingShaderBindingData(
+		uint32 InRayTracingMeshCommandIndex, 
+		const FRHIRayTracingGeometry* InRayTracingGeometry, 
+		uint32 InSBTRecordIndex, 
+		ERayTracingLocalShaderBindingType InBindingType, 
+		bool bInHidden)
+		: FRayTracingShaderBindingData(InRayTracingMeshCommandIndex, InRayTracingGeometry, InRayTracingGeometry->GetInitializer().bAllowUpdate, InSBTRecordIndex, InBindingType, bInHidden)
+	{
 	}
 
 	const FRayTracingMeshCommand& GetRayTracingMeshCommand(const FRayTracingMeshCommandStorage& Storage) const
@@ -208,7 +232,8 @@ public:
 	uint32 RayTracingMeshCommandIndex;
 	uint32 SBTRecordIndex;
 	ERayTracingLocalShaderBindingType BindingType;
-	bool bHidden;
+	bool bHidden : 1;
+	bool bDynamicRayTracingGeometry : 1;
 	
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FRayTracingShaderBindingData(const FRayTracingShaderBindingData&) = default;
@@ -273,14 +298,28 @@ public:
 		FRayTracingShaderBindingDataOneFrameArray& InShaderBindings,
 		const FRHIRayTracingGeometry* InRayTracingGeometry,
 		uint32 InGeometrySegmentIndex,
+		bool bInDynamicRayTracingGeometry,
 		FRayTracingSBTAllocation* InSBTAllocation
-	) :
-		DynamicCommandStorage(InDynamicCommandStorage),
-		ShaderBindings(InShaderBindings),
-		RayTracingGeometry(InRayTracingGeometry),
-		GeometrySegmentIndex(InGeometrySegmentIndex),
-		SBTAllocation(InSBTAllocation)
+	)
+		: DynamicCommandStorage(InDynamicCommandStorage)
+		, ShaderBindings(InShaderBindings)
+		, RayTracingGeometry(InRayTracingGeometry)
+		, GeometrySegmentIndex(InGeometrySegmentIndex)
+		, bDynamicRayTracingGeometry(bInDynamicRayTracingGeometry)
+		, SBTAllocation(InSBTAllocation)
 	{}
+
+	UE_DEPRECATED(5.8, "Please provide bInDynamicRayTracingGeometry.")
+	FDynamicRayTracingMeshCommandContext
+	(
+		FDynamicRayTracingMeshCommandStorage & InDynamicCommandStorage,
+		FRayTracingShaderBindingDataOneFrameArray & InShaderBindings,
+		const FRHIRayTracingGeometry * InRayTracingGeometry,
+		uint32 InGeometrySegmentIndex,
+		FRayTracingSBTAllocation * InSBTAllocation
+	) : FDynamicRayTracingMeshCommandContext(InDynamicCommandStorage, InShaderBindings, InRayTracingGeometry, InGeometrySegmentIndex, InRayTracingGeometry->GetInitializer().bAllowUpdate, InSBTAllocation)
+	{
+	}
 
 	virtual FRayTracingMeshCommand& AddCommand(const FRayTracingMeshCommand& Initializer) override final
 	{
@@ -298,6 +337,7 @@ private:
 
 	const FRHIRayTracingGeometry* RayTracingGeometry;
 	uint32 GeometrySegmentIndex;
+	bool bDynamicRayTracingGeometry;
 
 	FRayTracingSBTAllocation* SBTAllocation;
 };

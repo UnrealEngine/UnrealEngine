@@ -29,12 +29,14 @@ public:
 		TArray<FRayTracingShaderBindingData>& InDirtyShaderBindingsStorage,
 		const FRHIRayTracingGeometry* InRayTracingGeometry,
 		uint32 InGeometrySegmentIndex,
+		bool bInDynamicRayTracingGeometry,
 		FRayTracingSBTAllocation* InSBTAllocation
 	)
 		: CommandStorage(CommandStorage)
 		, DirtyShaderBindingsStorage(InDirtyShaderBindingsStorage)
 		, RayTracingGeometry(InRayTracingGeometry)
 		, GeometrySegmentIndex(InGeometrySegmentIndex)
+		, bDynamicRayTracingGeometry(bInDynamicRayTracingGeometry)
 		, SBTAllocation(InSBTAllocation) {}
 
 	virtual FRayTracingMeshCommand& AddCommand(const FRayTracingMeshCommand& Initializer) override final
@@ -50,7 +52,7 @@ public:
 		check(GeometrySegmentIndex == RayTracingMeshCommand.GeometrySegmentIndex);
 		bool bHidden = false;
 		const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Base, RayTracingMeshCommand.GeometrySegmentIndex);
-		FRayTracingShaderBindingData DirtyShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
+		FRayTracingShaderBindingData DirtyShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, bDynamicRayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
 		DirtyShaderBindingsStorage.Add(DirtyShaderBinding);
 		check(DirtyShaderBinding.RayTracingMeshCommand);
 	}
@@ -61,6 +63,7 @@ private:
 
 	const FRHIRayTracingGeometry* RayTracingGeometry;
 	uint32 GeometrySegmentIndex;
+	bool bDynamicRayTracingGeometry;
 	FRayTracingSBTAllocation* SBTAllocation;
 };
 

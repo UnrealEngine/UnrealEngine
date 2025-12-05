@@ -475,20 +475,30 @@ void FPrimitiveSceneInfo::CacheRayTracingShaderBindingData(const FRHIRayTracingG
 		}
 
 		const FRHIRayTracingGeometry* RayTracingGeometry = nullptr;
+		bool bDynamicRayTracingGeometry = false;
 
-		if (CachedRayTracingInstanceGeometryRHI)
+		if (CachedRayTracingGeometry)
+		{
+			checkf(RayTracingLODData.Num() == 1, TEXT("When using CachedRayTracingGeometry we only expect to have a single LOD"));
+
+			// If we have a valid cached raytracing instance geometry then use this one
+			RayTracingGeometry = CachedRayTracingGeometry->GetRHI();
+			bDynamicRayTracingGeometry = CachedRayTracingGeometry->Initializer.bAllowUpdate;
+		}
+		else if (CachedRayTracingInstanceGeometryRHI)
 		{
 			checkf(RayTracingLODData.Num() == 1, TEXT("When using CachedRayTracingInstanceGeometryRHI we only expect to have a single LOD"));
 
-			// If we have a valid cached raytracing instance geometry then use this one
+			// this path is only used by Nanite Ray Tracing so bDynamicRayTracingGeometry = false
 			RayTracingGeometry = CachedRayTracingInstanceGeometryRHI;
 		}
 		else if (FRayTracingGeometry* StaticRayTracingGeometry = GetStaticRayTracingGeometry(LODIndex))
 		{
 			RayTracingGeometry = StaticRayTracingGeometry->GetRHI();
+			bDynamicRayTracingGeometry = StaticRayTracingGeometry->Initializer.bAllowUpdate;
 		}
 
-		if (LODData.SBTAllocation != nullptr && RayTracingGeometry != nullptr)
+		if (LODData.SBTAllocation != nullptr)
 		{
 			for (int32 CachedMeshCommandIndex = 0; CachedMeshCommandIndex < LODData.NumCachedMeshCommands; ++CachedMeshCommandIndex)
 			{
@@ -500,14 +510,14 @@ void FPrimitiveSceneInfo::CacheRayTracingShaderBindingData(const FRHIRayTracingG
 				{
 					const bool bHidden = MeshCommand.bDecal;
 					const uint32 RecordIndex = LODData.SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Base, MeshCommand.GeometrySegmentIndex);
-					LODData.CachedShaderBindingDataBase.Add(FRayTracingShaderBindingData(CommandIndex, RayTracingGeometry, RecordIndex, BindingType, bHidden));
+					LODData.CachedShaderBindingDataBase.Add(FRayTracingShaderBindingData(CommandIndex, RayTracingGeometry, bDynamicRayTracingGeometry, RecordIndex, BindingType, bHidden));
 				}
 
 				if (LODData.SBTAllocation->HasLayer(ERayTracingShaderBindingLayer::Decals))
 				{
 					const bool bHidden = !MeshCommand.bDecal;
 					const uint32 RecordIndex = LODData.SBTAllocation->GetRecordIndex(ERayTracingShaderBindingLayer::Decals, MeshCommand.GeometrySegmentIndex);
-					LODData.CachedShaderBindingDataDecal.Add(FRayTracingShaderBindingData(CommandIndex, RayTracingGeometry, RecordIndex, BindingType, bHidden));
+					LODData.CachedShaderBindingDataDecal.Add(FRayTracingShaderBindingData(CommandIndex, RayTracingGeometry, bDynamicRayTracingGeometry, RecordIndex, BindingType, bHidden));
 				}
 			}
 		}
