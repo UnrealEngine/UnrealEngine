@@ -15,6 +15,8 @@
 namespace UE::IoStore
 {
 
+bool IsPackageStreamingEnabled();
+
 ///////////////////////////////////////////////////////////////////////////////
 class FOnDemandPackageStoreBackend final
 	: public IOnDemandPackageStoreBackend
@@ -166,7 +168,7 @@ EPackageStoreEntryStatus FOnDemandPackageStoreBackend::GetPackageStoreEntry(
 			OutPackageStoreEntry.ShaderMapHashes =
 				MakeArrayView(PackageStoreEntry.ShaderMapHashes.Data(), PackageStoreEntry.ShaderMapHashes.Num());
 
-			if (PackageEntry->IsReferenced)
+			if (PackageEntry->IsReferenced || IsPackageStreamingEnabled())
 			{
 				return EPackageStoreEntryStatus::Ok;
 			}

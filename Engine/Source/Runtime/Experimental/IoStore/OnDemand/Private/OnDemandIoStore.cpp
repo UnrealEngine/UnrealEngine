@@ -54,6 +54,24 @@
 namespace UE::IoStore
 {
 
+bool GIaxPackageStreamingEnabled = false;
+static FAutoConsoleVariableRef CVar_PackageStreamingEnabled(
+	TEXT("iax.PackageStreamingEnabled"),
+	GIaxPackageStreamingEnabled,
+	TEXT("Enables streaming packages without pre-installing into the install cache.")
+);
+
+///////////////////////////////////////////////////////////////////////////////
+bool IsPackageStreamingEnabled()
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	static bool bPackageStreamingEnabled = FParse::Param(FCommandLine::Get(), TEXT("iax.PackageStreamingEnabled"));
+	return bPackageStreamingEnabled || GIaxPackageStreamingEnabled;
+#endif
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 namespace Private
 {
@@ -882,7 +900,9 @@ FIoStatus FOnDemandIoStore::GetIsOnDemand(TConstArrayView<FOnDemandIsOnDemandArg
 
 FOnDemandChunkInfo FOnDemandIoStore::GetStreamingChunkInfo(const FIoChunkId& ChunkId)
 {
-	const EOnDemandContainerFlags ContainerFlags = EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::StreamOnDemand;
+	const EOnDemandContainerFlags ContainerFlags = IsPackageStreamingEnabled()
+		? EOnDemandContainerFlags::Mounted
+		: EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::StreamOnDemand;
 
 	TUniqueLock Lock(ContainerMutex);
 
@@ -1364,8 +1384,8 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 			}
 		}
 
-		// Try fetch and deserialize the container header if the container is used for installing content.
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand))
+		// Try fetch and deserialize the container header if the container is used for installing content or if package streaming is enabled
+		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::InstallOnDemand) || IsPackageStreamingEnabled())
 		{
 			const FIoChunkId ChunkId			= CreateContainerHeaderChunkId(Container->ContainerId);
 			const FOnDemandChunkInfo ChunkInfo	= FOnDemandChunkInfo::Find(Container, ChunkId);
@@ -1938,7 +1958,7 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 	UE::TUniqueLock Lock(ContainerMutex);
 	for (FSharedOnDemandContainer& Container : Containers)
 	{
-		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand))
+		if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand) && !IsPackageStreamingEnabled())
 		{
 			continue;
 		}

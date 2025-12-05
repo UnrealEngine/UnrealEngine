@@ -228,6 +228,12 @@ static FAutoConsoleVariableRef CVar_UseDirectoryTreeForPakSearch(
 	TEXT("Enable use of directory tree when finding files"));
 #endif // ENABLE_PAKFILE_USE_DIRECTORY_TREE
 
+bool GPak_AllowMissingUToc = false;
+static FAutoConsoleVariableRef CVar_AllowMissingUToc(
+	TEXT("pak.AllowMissingUToc"),
+	GPak_AllowMissingUToc,
+	TEXT("Enables mounting a .pak file without the corresponding .utoc file even if the I/O dispatcher is enabled")
+);
 
 TPakChunkHash ComputePakChunkHash(const void* InData, int64 InDataSizeInBytes)
 {
@@ -246,6 +252,19 @@ TPakChunkHash ComputePakChunkHash(const void* InData, int64 InDataSizeInBytes)
 
 namespace UE::PakFile::Private
 {
+
+static bool MountFailsOnMissingUToc()
+{
+#if !UE_BUILD_SHIPPING
+	static bool bAllowMissingUToc = FParse::Param(FCommandLine::Get(), TEXT("pak.AllowMissingUToc"));
+	if (bAllowMissingUToc || GPak_AllowMissingUToc)
+	{
+		return false;
+	}
+#endif
+
+	return FPakPlatformFile::bMountFailOnMissingUtoc;
+}
 
 /** Helper class to filter out files which have already been visited in one of the pak files. */
 class FPreventDuplicatesVisitorBase
@@ -6097,7 +6116,7 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 				}
 				else
 				{
-					if (FPakPlatformFile::bMountFailOnMissingUtoc)
+					if (UE::PakFile::Private::MountFailsOnMissingUToc())
 					{
 						IoStoreSuccess = FIoStatus(EIoErrorCode::NotFound, TEXT("utoc not found"));
 						UE_LOG(LogPakFile, Warning, TEXT("IoStore container \"%s\" not found"), *UtocPath);
