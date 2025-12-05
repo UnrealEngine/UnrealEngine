@@ -43,15 +43,28 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 
 	COREUOBJECT_API FOpResult Get(FAllocationContext Context);
 
+	/**
+	 * Returns FOpResult::Return on success, with a freshly-allocated, VValue-based copy of the property data in the result's Value.
+	 * If an error occurs while accessing the native field, generates a runtime error and then returns FOpResult::Error.
+	 */
 	COREUOBJECT_API static FOpResult Get(FAllocationContext Context, const void* Container, FProperty* Property);
 
 	/**
+	 * Returns FOpResult::Return on success, with a freshly-allocated, VValue-based copy of the property data in the result's Value.
+	 * If an error occurs while accessing the native field, returns FOpResult::Error _without_ triggering a runtime error.
+	 */
+	COREUOBJECT_API static FOpResult Peek(FAllocationContext Context, const void* Container, FProperty* Property);
+
+	/**
 	 * Returns:
-	 * - FOpResult::Return on success, with a populated struct in the result's Value.
+	 * - FOpResult::Return on success, with a freshly-allocated and populated struct in the result's Value.
 	 * - FOpResult::Fail if the passed-in UScriptStruct does not correspond to any Verse or UE struct.
 	 * - FOpResult::Error if a runtime error occurred while populating the struct.
 	 */
 	COREUOBJECT_API static FOpResult GetStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct);
+
+	/** Like GetStruct, but does not actually trigger runtime errors. */
+	COREUOBJECT_API static FOpResult PeekStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct);
 
 	COREUOBJECT_API FOpResult Set(FAllocationContext Context, VValue Value);
 

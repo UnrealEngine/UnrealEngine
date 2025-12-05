@@ -112,14 +112,13 @@ AUTORTFM_DISABLE void AppendFieldToString(FAllocationContext Context, void* Data
 		}
 		case EFieldType::FProperty:
 		{
-			FOpResult FieldResult = VNativeRef::Get(Context, Data, Field->UProperty);
+			FOpResult FieldResult = VNativeRef::Peek(Context, Data, Field->UProperty);
 			if (FieldResult.IsReturn())
 			{
 				FieldResult.Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 			}
 			else
 			{
-				// TODO: This doesn't work anymore, because LoadField actively runtime errors. #jira SOL-8818
 				Builder << "\"(error)\"";
 			}
 			break;
