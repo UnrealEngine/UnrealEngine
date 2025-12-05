@@ -53,6 +53,7 @@ namespace NiagaraRendererReadback
 	{
 		bool													bExportMaterials = true;
 		bool													bApplyWPO = false;
+		bool													bCaptureAllPrimitives = false;
 		TOptional<int>											ViewIndexToCapture;
 		FNiagaraRendererReadbackResult							Result;
 
@@ -340,7 +341,7 @@ namespace NiagaraRendererReadback
 		{
 			for (const FRendererReadbackRequestPtr& Request : ReadbackRequests)
 			{
-				if (!Request->PrimitivesToCapture.Contains(SceneProxy->GetPrimitiveComponentId()))
+				if (Request->bCaptureAllPrimitives == false && !Request->PrimitivesToCapture.Contains(SceneProxy->GetPrimitiveComponentId()))
 				{
 					continue;
 				}
@@ -392,103 +393,133 @@ namespace NiagaraRendererReadback
 	};
 
 	template<typename T>
-	T GetVertexValue(const FNiagaraRendererReadbackResult& Result, uint32 Vertex, uint32 ComponentOffset, const T& DefaultValue)
+	T GetVertexValue(const FNiagaraRendererReadbackResult& Result, uint32 Vertex, uint32 ComponentOffset, uint32 ElementOffset, const T& DefaultValue)
 	{
 		T Value = DefaultValue;
-		if (Vertex < Result.NumVertices)
+		if (Vertex < Result.NumVertices && ComponentOffset != INDEX_NONE)
 		{
-			const uint32 Offset = (Result.VertexStride * Vertex) + ComponentOffset;
+			const uint32 Offset = (Result.VertexStride * Vertex) + ComponentOffset + ElementOffset;
 			FMemory::Memcpy(&Value, Result.VertexData.GetData() + Offset, sizeof(T));
 		}
 		return Value;
 	}
-} //namespace NiagaraRendererReadback
 
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void NiagaraRendererReadback::EnqueueReadback(TConstArrayView<UNiagaraComponent*> Components, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters)
-{
-	using namespace NiagaraRendererReadback;
-
-	FNiagaraGpuComputeDispatchInterface* ComputeInterface = nullptr;
-	FRendererReadbackRequestPtr ReadbackRequest = MakeShared<FRendererReadbackRequest>();
-	ReadbackRequest->CompleteCallback = MoveTemp(Callback);
-
-	for (UNiagaraComponent* Component : Components)
+	template<typename T>
+	T GetVertexValue(const FNiagaraRendererReadbackResult& Result, uint32 Vertex, uint32 ComponentOffset, const T& DefaultValue)
 	{
-		UWorld* ComponentWorld = ::IsValid(Component) ? Component->GetWorld() : nullptr;
-		if (ComponentWorld == nullptr)
+		return GetVertexValue(Result, Vertex, ComponentOffset, 0, DefaultValue);
+	}
+
+	void InternalEnqueueReadback(FNiagaraGpuComputeDispatchInterface* ComputeInterface, FRendererReadbackRequestPtr ReadbackRequest, const FNiagaraRendererReadbackParameters& Parameters)
+	{
+		using namespace NiagaraRendererReadback;
+
+		// Copy over parameters
+		ReadbackRequest->bExportMaterials	= Parameters.bExportMaterials;
+		ReadbackRequest->bApplyWPO			= Parameters.bApplyWPO;
+		ReadbackRequest->ViewIndexToCapture	= Parameters.ViewIndexToCapture;
+
+		// Build Vertex Output
 		{
-			continue;
+			FNiagaraRendererReadbackResult& Result = ReadbackRequest->Result;
+			if (Parameters.bExportPosition)
+			{
+				Result.VertexPositionOffset = Result.VertexStride;
+				Result.VertexStride += sizeof(FVector3f);
+			}
+			if (Parameters.bExportTangentBasis)
+			{
+				Result.VertexTangentBasisOffset = Result.VertexStride;
+				Result.VertexStride += sizeof(FVector3f) * 3;
+			}
+			if (Parameters.bExportColor)
+			{
+				Result.VertexColorOffset = Result.VertexStride;
+				Result.VertexStride += sizeof(FVector4f);
+			}
+			if (Parameters.ExportNumTexCoords > 0)
+			{
+				const int32 NumTexCoords = FMath::Min<int32>(Parameters.ExportNumTexCoords, MAX_STATIC_TEXCOORDS);
+				Result.VertexTexCoordNum = NumTexCoords;
+				Result.VertexTexCoordOffset = Result.VertexStride;
+				Result.VertexStride += sizeof(FVector2f) * NumTexCoords;
+			}
 		}
 
-		FNiagaraGpuComputeDispatchInterface* ComponentComputeInterface = FNiagaraGpuComputeDispatchInterface::Get(ComponentWorld);
-		ComputeInterface = ComputeInterface == nullptr ? ComponentComputeInterface : ComputeInterface;
+		ENQUEUE_RENDER_COMMAND(EnqueueRendererReadback)(
+			[ComputeInterface, ReadbackRequest](FRHICommandListImmediate&)
+			{
+				FRendererReadbackComputeManager& ReadbackManager = ComputeInterface->GetOrCreateDataManager<FRendererReadbackComputeManager>();
+				ReadbackManager.ReadbackRequests.Emplace(ReadbackRequest);
+			}
+		);
+	}
 
-		if (ComponentComputeInterface == nullptr)
+	void EnqueueReadbackForComponents(TConstArrayView<UNiagaraComponent*> Components, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters)
+	{
+		FNiagaraGpuComputeDispatchInterface* ComputeInterface = nullptr;
+		FRendererReadbackRequestPtr ReadbackRequest = MakeShared<FRendererReadbackRequest>();
+		ReadbackRequest->CompleteCallback = MoveTemp(Callback);
+
+		ReadbackRequest->bCaptureAllPrimitives = false;
+
+		for (UNiagaraComponent* Component : Components)
+		{
+			UWorld* ComponentWorld = ::IsValid(Component) ? Component->GetWorld() : nullptr;
+			if (ComponentWorld == nullptr)
+			{
+				continue;
+			}
+
+			FNiagaraGpuComputeDispatchInterface* ComponentComputeInterface = FNiagaraGpuComputeDispatchInterface::Get(ComponentWorld);
+			ComputeInterface = ComputeInterface == nullptr ? ComponentComputeInterface : ComputeInterface;
+
+			if (ComponentComputeInterface == nullptr)
+			{
+				ReadbackRequest->Result.Errors.AddUnique(TEXT("Request failed due to no compute interface."));
+				ExecuteCompleteCallback(ReadbackRequest);
+				return;
+			}
+			else if (ComputeInterface != ComponentComputeInterface)
+			{
+				ReadbackRequest->Result.Errors.AddUnique(TEXT("Request failed due to components with mismatching compute interface."));
+				ExecuteCompleteCallback(ReadbackRequest);
+				return;
+			}
+
+			ReadbackRequest->PrimitivesToCapture.Add(Component->GetPrimitiveSceneId());
+		}
+
+		// Nothing added then there is nothing to do complete
+		if (ReadbackRequest->PrimitivesToCapture.Num() == 0)
+		{
+			ReadbackRequest->Result.Errors.AddUnique(TEXT("No primitives found to capture."));
+			ExecuteCompleteCallback(ReadbackRequest);
+			return;
+		}
+
+		InternalEnqueueReadback(ComputeInterface, ReadbackRequest, Parameters);
+	}
+
+	void EnqueueReadbackForWorld(UWorld* World, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters)
+	{
+		FRendererReadbackRequestPtr ReadbackRequest = MakeShared<FRendererReadbackRequest>();
+		ReadbackRequest->CompleteCallback = MoveTemp(Callback);
+		ReadbackRequest->bCaptureAllPrimitives = true;
+
+		FNiagaraGpuComputeDispatchInterface* ComputeInterface = FNiagaraGpuComputeDispatchInterface::Get(World);
+		if (ComputeInterface == nullptr)
 		{
 			ReadbackRequest->Result.Errors.AddUnique(TEXT("Request failed due to no compute interface."));
 			ExecuteCompleteCallback(ReadbackRequest);
 			return;
 		}
-		else if (ComputeInterface != ComponentComputeInterface)
-		{
-			ReadbackRequest->Result.Errors.AddUnique(TEXT("Request failed due to components with mismatching compute interface."));
-			ExecuteCompleteCallback(ReadbackRequest);
-			return;
-		}
 
-		ReadbackRequest->PrimitivesToCapture.Add(Component->GetPrimitiveSceneId());
+		InternalEnqueueReadback(ComputeInterface, ReadbackRequest, Parameters);
 	}
+} //namespace NiagaraRendererReadback
 
-	// Nothing added then there is nothing to do complete
-	if (ReadbackRequest->PrimitivesToCapture.Num() == 0)
-	{
-		ReadbackRequest->Result.Errors.AddUnique(TEXT("No primitives found to capture."));
-		ExecuteCompleteCallback(ReadbackRequest);
-		return;
-	}
-
-	// Copy over parameters
-	ReadbackRequest->bExportMaterials	= Parameters.bExportMaterials;
-	ReadbackRequest->bApplyWPO			= Parameters.bApplyWPO;
-	ReadbackRequest->ViewIndexToCapture	= Parameters.ViewIndexToCapture;
-
-	// Build Vertex Output
-	{
-		FNiagaraRendererReadbackResult& Result = ReadbackRequest->Result;
-		if (Parameters.bExportPosition)
-		{
-			Result.VertexPositionOffset = Result.VertexStride;
-			Result.VertexStride += sizeof(FVector3f);
-		}
-		if (Parameters.bExportTangentBasis)
-		{
-			Result.VertexTangentBasisOffset = Result.VertexStride;
-			Result.VertexStride += sizeof(FVector3f) * 3;
-		}
-		if (Parameters.bExportColor)
-		{
-			Result.VertexColorOffset = Result.VertexStride;
-			Result.VertexStride += sizeof(FVector4f);
-		}
-		if (Parameters.ExportNumTexCoords > 0)
-		{
-			const int32 NumTexCoords = FMath::Min<int32>(Parameters.ExportNumTexCoords, MAX_STATIC_TEXCOORDS);
-			Result.VertexTexCoordNum = NumTexCoords;
-			Result.VertexTexCoordOffset = Result.VertexStride;
-			Result.VertexStride += sizeof(FVector2f) * NumTexCoords;
-		}
-	}
-
-	ENQUEUE_RENDER_COMMAND(EnqueueRendererReadback)(
-		[ComputeInterface, ReadbackRequest](FRHICommandListImmediate&)
-		{
-			FRendererReadbackComputeManager& ReadbackManager = ComputeInterface->GetOrCreateDataManager<FRendererReadbackComputeManager>();
-			ReadbackManager.ReadbackRequests.Emplace(ReadbackRequest);
-		}
-	);
-}
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FVector3f FNiagaraRendererReadbackResult::GetPosition(uint32 Vertex) const
 {
@@ -507,12 +538,12 @@ FVector3f FNiagaraRendererReadbackResult::GetTangentX(uint32 Vertex) const
 
 FVector3f FNiagaraRendererReadbackResult::GetTangentY(uint32 Vertex) const
 {
-	return NiagaraRendererReadback::GetVertexValue(*this, Vertex, VertexTangentBasisOffset + sizeof(FVector3f), FVector3f::YAxisVector);
+	return NiagaraRendererReadback::GetVertexValue(*this, Vertex, VertexTangentBasisOffset, sizeof(FVector3f), FVector3f::YAxisVector);
 }
 
 FVector3f FNiagaraRendererReadbackResult::GetTangentZ(uint32 Vertex) const
 {
-	return NiagaraRendererReadback::GetVertexValue(*this, Vertex, VertexTangentBasisOffset + (sizeof(FVector3f) * 2), FVector3f::ZAxisVector);
+	return NiagaraRendererReadback::GetVertexValue(*this, Vertex, VertexTangentBasisOffset, sizeof(FVector3f) * 2, FVector3f::ZAxisVector);
 }
 
 FVector2f FNiagaraRendererReadbackResult::GetTexCoord(uint32 Vertex, uint32 TexCoordIndex) const
@@ -521,12 +552,22 @@ FVector2f FNiagaraRendererReadbackResult::GetTexCoord(uint32 Vertex, uint32 TexC
 	{
 		return FVector2f::ZeroVector;
 	}
-	return NiagaraRendererReadback::GetVertexValue(*this, Vertex, VertexTexCoordOffset + (sizeof(FVector2f) * TexCoordIndex), FVector2f::ZeroVector);
+	return NiagaraRendererReadback::GetVertexValue(*this, Vertex, VertexTexCoordOffset, sizeof(FVector2f) * TexCoordIndex, FVector2f::ZeroVector);
+}
+
+void NiagaraRendererReadback::EnqueueReadback(TConstArrayView<UNiagaraComponent*> Components, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters)
+{
+	EnqueueReadbackForComponents(Components, MoveTemp(Callback), Parameters);
 }
 
 void NiagaraRendererReadback::EnqueueReadback(UNiagaraComponent* Component, TFunction<void(const FNiagaraRendererReadbackResult& Result)> Callback, const FNiagaraRendererReadbackParameters& Parameters)
 {
-	EnqueueReadback(MakeArrayView(&Component, 1), MoveTemp(Callback), Parameters);
+	EnqueueReadbackForComponents(MakeArrayView(&Component, 1), MoveTemp(Callback), Parameters);
+}
+
+void NiagaraRendererReadback::EnqueueReadback(UWorld* World, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters)
+{
+	EnqueueReadbackForWorld(World, MoveTemp(Callback), Parameters);
 }
 
 void NiagaraRendererReadback::CaptureMeshBatch(const FSceneView* View, const FNiagaraSceneProxy* SceneProxy, const FMeshBatch& MeshBatch, uint32 NumInstances, uint32 NumVerticesPerInstance)

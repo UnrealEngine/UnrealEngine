@@ -101,6 +101,8 @@ namespace NiagaraRendererReadback
 	// The Callback will also be invoked on the GameThread once complete
 	NIAGARA_API void EnqueueReadback(TConstArrayView<UNiagaraComponent*> Components, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters = FNiagaraRendererReadbackParameters());
 	NIAGARA_API void EnqueueReadback(UNiagaraComponent* Component, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters = FNiagaraRendererReadbackParameters());
+	// Capture the next frame's renderer data for the provided world
+	NIAGARA_API void EnqueueReadback(UWorld* World, FNiagaraRendererReadbackComplete Callback, const FNiagaraRendererReadbackParameters& Parameters = FNiagaraRendererReadbackParameters());
 
 	inline void BeginCapture() { ++GIsCapturing; }
 	inline bool IsCapturing() { return GIsCapturing != 0; }

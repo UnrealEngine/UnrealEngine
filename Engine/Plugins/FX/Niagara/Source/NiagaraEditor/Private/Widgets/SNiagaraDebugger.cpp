@@ -16,6 +16,7 @@
 #include "NiagaraEditorStyle.h"
 #include "PropertyEditorModule.h"
 #include "SNiagaraDebuggerSpawn.h"
+#include "SNiagaraDebuggerMeshCapture.h"
 #include "Styling/AppStyle.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -131,8 +132,6 @@ namespace NiagaraDebugSpawnTab
 
 	static void RegisterTabSpawner(const TSharedPtr<FTabManager>& TabManager, TSharedPtr<FNiagaraDebugger>& Debugger)
 	{
-		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-
 		TabManager->RegisterTabSpawner(
 			TabName,
 			FOnSpawnTab::CreateLambda(
@@ -150,6 +149,31 @@ namespace NiagaraDebugSpawnTab
 		)
 		.SetDisplayName(LOCTEXT("DebugSpawnTabTitle", "Debug Spawn"))
 		.SetTooltipText(LOCTEXT("DebugSpawnTooltipText", "Open the Debug Spawn tab."));
+	}
+}
+
+namespace NiagaraDebuggerMeshCaptureSpawnTab
+{
+	static const FName TabName = FName(TEXT("NiagaraDebuggerMeshCapture"));
+
+	static void RegisterTabSpawner(const TSharedPtr<FTabManager>& TabManager)
+	{
+		TabManager->RegisterTabSpawner(
+			TabName,
+			FOnSpawnTab::CreateLambda(
+				[=](const FSpawnTabArgs&)
+				{
+					return SNew(SDockTab)
+						.TabRole(ETabRole::PanelTab)
+						.Label(LOCTEXT("NiagaraDebuggerMeshCapture", "Mesh Capture"))
+						[
+							SNew(SNiagaraDebuggerMeshCapture)
+						];
+				}
+			)
+		)
+		.SetDisplayName(LOCTEXT("NiagaraDebuggerMeshCaptureTitle", "Mesh Capture"))
+		.SetTooltipText(LOCTEXT("NiagaraDebuggerMeshCaptureTooltipText", "Open the mesh capture tab."));
 	}
 }
 
@@ -766,6 +790,7 @@ void SNiagaraDebugger::Construct(const FArguments& InArgs)
 #if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
 	NiagaraDebugSpawnTab::RegisterTabSpawner(TabManager, Debugger);
 	NiagaraPerformanceTab::RegisterTabSpawner(TabManager, FOnExecConsoleCommand::CreateSP(Debugger.ToSharedRef(), &FNiagaraDebugger::ExecConsoleCommand));
+	NiagaraDebuggerMeshCaptureSpawnTab::RegisterTabSpawner(TabManager);
 #endif
 
 #if WITH_SESSION_FRONTEND
@@ -797,6 +822,7 @@ void SNiagaraDebugger::Construct(const FArguments& InArgs)
 #if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
 					->AddTab(NiagaraPerformanceTab::TabName, ETabState::OpenedTab)
 					->AddTab(NiagaraDebugSpawnTab::TabName, ETabState::OpenedTab)
+					->AddTab(NiagaraDebuggerMeshCaptureSpawnTab::TabName, ETabState::OpenedTab)
 #endif
 					->SetForegroundTab(NiagaraDebugHudTab::TabName)
 				)
