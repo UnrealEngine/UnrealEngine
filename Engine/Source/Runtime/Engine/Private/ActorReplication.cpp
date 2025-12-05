@@ -1055,18 +1055,6 @@ void AActor::OnStopReplicationForIris(const FOnStopReplicationParams&)
 {
 }
 
-void AActor::BeginReplication(const FActorReplicationParams& Params)
-{
-}
-
-void AActor::BeginReplication()
-{
-}
-
-void AActor::EndReplication(EEndPlayReason::Type EndPlayReason)
-{
-}
-
 void AActor::UpdateOwningNetConnection()
 {
 	using namespace UE::Net;

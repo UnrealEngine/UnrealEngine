@@ -3083,15 +3083,6 @@ void UActorComponent::OnStopReplicationForIris(const FOnStopReplicationParams&)
 {
 }
 
-void UActorComponent::BeginReplication()
-{
-}
-
-void UActorComponent::EndReplication()
-{
-}
-
-
 bool UActorComponent::IsEditableWhenInherited() const
 {
 	bool bCanEdit = bEditableWhenInherited;

@@ -3501,20 +3501,20 @@ protected:
 	* Called for all Actors set to replicate during BeginPlay, It will also be called if SetReplicates(true) is called and the object is not already replicating
 	*/
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Use OnReplicationStartedForIris or FillReplicationParams overrides instead.")
-	ENGINE_API virtual void BeginReplication();
+	virtual void BeginReplication() {}
 
 	/**
 	* Called when we want to end replication for this actor, typically called from EndPlay() for actors that should be replicated during their lifespan
 	*/
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnStopReplicationForIris instead.")
-	ENGINE_API virtual void EndReplication(EEndPlayReason::Type EndPlayReason);
+	virtual void EndReplication(EEndPlayReason::Type EndPlayReason) {}
 
 	/**
 	* Helper to BeginReplication passing on additional parameters to the ReplicationSystem, typically called from code overriding normal BeginReplication()
 	* @param Params Additional parameters we want to pass on
 	*/
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Do not call directly override FillReplicationParams instead to provide custom parameters.")
-	ENGINE_API void BeginReplication(const FActorReplicationParams& Params);
+	void BeginReplication(const FActorReplicationParams& Params) {}
 
 	/**
 	 * Pushes the owning NetConnection for the actor and all of its children to the replication system.

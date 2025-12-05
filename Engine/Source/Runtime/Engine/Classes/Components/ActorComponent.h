@@ -762,16 +762,13 @@ public:
 
 	/** Called when we want to start replicating this component, should not be called explicitly.*/
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnReplicationStartedForIris instead.")
-	ENGINE_API virtual void BeginReplication();
+	virtual void BeginReplication() {}
 
 	/** Tell component to end replication, should not be called explicitly. */
 	UE_DEPRECATED(5.7, "This is being deprecated as part of iris beta. Override OnStopReplicationForIris instead.")
-	ENGINE_API virtual void EndReplication();
+	virtual void EndReplication() {}
 
 private:
-
-	//ENGINE_API static void StartReplicatingForIris(UActorComponent* ActorComponent);
-	//ENGINE_API static void StopReplicatingForIris(UActorComponent* ActorComponent);
 
 	/** If WorldPrivate isn't set this will determine the world from outers */
 	ENGINE_API UWorld* GetWorld_Uncached() const;

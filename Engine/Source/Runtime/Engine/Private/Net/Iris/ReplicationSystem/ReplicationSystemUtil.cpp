@@ -324,15 +324,7 @@ void FReplicationSystemUtil::StartReplicatingActor(AActor* Actor)
 	if (bCallReplicationStarted)
 	{
 		AActor::FOnReplicationStartedParams Params;
-
 		Actor->OnReplicationStartedForIris(Params);	
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// TODO: Remove as soon as everything is submitted.
-		// Call old callback
-		Actor->BeginReplication();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	}
 }
 
@@ -346,12 +338,6 @@ void FReplicationSystemUtil::StopReplicatingActor(AActor* Actor, const FStopRepl
 	// Invoke OnStopReplication before we destroy NetRefHandles etc.
 	AActor::FOnStopReplicationParams OnStopReplicationParams = { .StopReplicatingParams = StopReplicatingParams };
 	Actor->OnStopReplicationForIris(OnStopReplicationParams);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// TODO: Remove as soon as everything is submitted.
-	// Call old callback
-	Actor->EndReplication(StopReplicatingParams.EndPlayReason);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// If the call is coming from for example destroying an actor then a formerly associated NetRefHandle will no longer be valid.
 	// The bridge itself will verify that the actor is replicated by it so there's no reason to check that either.
@@ -401,12 +387,6 @@ void FReplicationSystemUtil::StartReplicatingActorComponent(const AActor* Actor,
 	{
 		UActorComponent::FOnReplicationStartedParams Params;
 		ActorComp->OnReplicationStartedForIris(Params);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// TODO: Remove as soon as everything is submitted.
-		// Call old callback
-		ActorComp->BeginReplication();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
@@ -500,12 +480,6 @@ void FReplicationSystemUtil::StopReplicatingActorComponent(UActorComponent* Acto
 	// Invoke OnStopReplication before we destroy NetRefHandles etc.
 	UActorComponent::FOnStopReplicationParams OnStopReplicationParams;
 	ActorComponent->OnStopReplicationForIris(OnStopReplicationParams);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// TODO: Remove as soon as everything is submitted.
-	// Call old callback
-	ActorComponent->EndReplication();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	ForEachReplicationSystem([ActorComponent](UReplicationSystem* ReplicationSystem)
 	{
