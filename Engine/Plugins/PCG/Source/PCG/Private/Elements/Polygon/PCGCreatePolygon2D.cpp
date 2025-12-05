@@ -47,6 +47,7 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 	for (const FPCGTaggedData& Input : Inputs)
 	{
 		const UPCGSpatialData* SpatialData = nullptr;
+		FVector DataNormal = Settings->DefaultPolygonNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::ZAxisVector);
 
 		bool bInputIsOpen = false;
 		bool bInputFromClosedSpline = false;
@@ -60,6 +61,7 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 		if (const UPCGSplineData* SplineData = Cast<UPCGSplineData>(Input.Data))
 		{
 			SpatialData = SplineData;
+			DataNormal = SplineData->GetTransform().GetUnitAxis(EAxis::Z);
 			bInputFromClosedSpline = SplineData->IsClosed();
 			bInputIsOpen = !bInputFromClosedSpline;
 
@@ -151,6 +153,12 @@ bool FPCGCreatePolygonElement::ExecuteInternal(FPCGContext* Context) const
 		if (PolygonArea <= UE_SMALL_NUMBER * FMath::Square(LargestDimension))
 		{
 			PlaneNormal = Settings->DefaultPolygonNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::ZAxisVector);
+		}
+
+		// Ensure normal is aligned to expectation otherwise it will break sampling, conversion to points, etc.
+		if ((PlaneNormal | DataNormal) < 0)
+		{
+			PlaneNormal = -PlaneNormal;
 		}
 
 		FTransform PlaneTransform;
