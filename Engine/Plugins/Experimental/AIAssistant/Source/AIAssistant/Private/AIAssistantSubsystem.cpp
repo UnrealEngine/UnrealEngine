@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #include "AIAssistantSubsystem.h"
 
 #include "Containers/UnrealString.h"
 #include "Editor.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
+#include "UObject/ObjectPtr.h"
 
 #include "AIAssistant.h"
+#include "AIAssistantLog.h"
 #include "AIAssistantPythonExecutor.h"
 #include "AIAssistantWebBrowser.h"
 
@@ -20,6 +23,35 @@ using namespace UE::AIAssistant::PythonExecutor;
 //
 // Statics.
 //
+
+TValueOrError<TObjectPtr<UAIAssistantSubsystem>, FString> UAIAssistantSubsystem::Get(
+	const FString& WarningMessage)
+{
+	// Local function to construct error to return and optionally log a warning.
+	auto MaybeWarnOnError = [&WarningMessage](const FString& ErrorMessage)
+	{
+		if (!WarningMessage.IsEmpty())
+		{
+			UE_LOG(LogAIAssistant, Warning, TEXT("%s: %s"), *WarningMessage, *ErrorMessage);
+		}
+		return MakeError(ErrorMessage);
+	};
+
+	if (!GEditor)
+	{
+		return MaybeWarnOnError(TEXT("Editor is not available"));
+	}
+
+	TObjectPtr<UAIAssistantSubsystem> AssistantSubsystem(
+		GEditor->GetEditorSubsystem<UAIAssistantSubsystem>());
+
+	if (!AssistantSubsystem)
+	{
+		return MaybeWarnOnError(TEXT("AI Assistant subsystem is not available"));
+	}
+
+	return MakeValue(AssistantSubsystem);
+}
 
 FAIAssistantModule& UAIAssistantSubsystem::GetAIAssistantModule()
 {
@@ -57,7 +89,7 @@ void UAIAssistantSubsystem::Deinitialize()
 	{
 		CodeOutput = TEXT("Code executed successfully.");
 	}
-	
+
 	return CodeOutput;
 }
 

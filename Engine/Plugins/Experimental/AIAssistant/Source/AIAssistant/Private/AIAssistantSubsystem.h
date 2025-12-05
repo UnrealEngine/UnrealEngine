@@ -5,8 +5,11 @@
 
 #include "Containers/UnrealString.h"
 #include "EditorSubsystem.h"
-#include "AIAssistantToolsetRegistry.h"
 #include "Templates/SharedPointer.h"
+#include "Templates/ValueOrError.h"
+#include "UObject/ObjectPtr.h"
+
+#include "AIAssistantToolsetRegistry.h"
 
 #include "AIAssistantSubsystem.generated.h"
 
@@ -41,6 +44,10 @@ public:
 	void ShowContextMenuViaJavaScript(const FString& SelectedString, const int32 ClientX, const int32 ClientY) const;
 
 public:
+	// Get the assistant subsystem.  Optionally log a warning if passed a non-empty string (the warning
+	// message will start with the passed-in string).
+	static TValueOrError<TObjectPtr<UAIAssistantSubsystem>, FString> Get(const FString& WarningMessage=FString());
+
 	// Get the assistant module.
 	static FAIAssistantModule& GetAIAssistantModule();
 	// Get the assistant web browser.
