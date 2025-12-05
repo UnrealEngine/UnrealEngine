@@ -15,6 +15,12 @@ FDisplayClusterLightCardEditorWidget::FDisplayClusterLightCardEditorWidget()
 {
 }
 
+void FDisplayClusterLightCardEditorWidget::Tick(const FDisplayClusterLightCardEditorViewportClient* ViewportClient, float InDeltaSeconds)
+{
+	// Cache the DPI scale from the viewport. Must be done here to avoid calling on render thread and potentially failing an assert. See UE-353611
+	DPIScale = ViewportClient->GetDPIScale();
+}
+
 void FDisplayClusterLightCardEditorWidget::Draw(const FSceneView* View, const FDisplayClusterLightCardEditorViewportClient* ViewportClient, FPrimitiveDrawInterface* PDI, bool bDrawZAxis)
 {
 	const bool bIsOrthographic = ViewportClient->GetRenderViewportType() != LVT_Perspective;
@@ -168,8 +174,6 @@ float FDisplayClusterLightCardEditorWidget::GetLengthScreenScalar(const FSceneVi
 	// height is resized, the view is clamped
 
 	const bool bIsOrthographic = ViewportClient->GetRenderViewportType() != LVT_Perspective;
-
-	const float DPIScale = ViewportClient->GetDPIScale();
 	const float ResolutionScale = View->UnconstrainedViewRect.Size().X / (DPIScale * ReferenceResolution);
 
 	const float DistanceFromView = FMath::Max(FVector::Dist(Origin, View->ViewMatrices.GetViewOrigin()), 1.f);
@@ -194,8 +198,6 @@ float FDisplayClusterLightCardEditorWidget::GetSizeScreenScalar(const FSceneView
 	// height is resized, the view is clamped
 
 	const bool bIsOrthographic = ViewportClient->GetRenderViewportType() != LVT_Perspective;
-
-	const float DPIScale = ViewportClient->GetDPIScale();
 	const float ResolutionScale = View->UnconstrainedViewRect.Size().X / (DPIScale * ReferenceResolution);
 
 	const FMatrix& ProjectionMatrix = View->ViewMatrices.GetProjectionMatrix();

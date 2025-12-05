@@ -215,6 +215,11 @@ void FDisplayClusterLightCardEditorViewportClient::Tick(float DeltaSeconds)
 	{
 		UpdatePreviewActor(LightCardEditorPtr.Pin()->GetActiveRootActor().Get(), true);
 	}
+
+	if (EditorWidget.IsValid())
+	{
+		EditorWidget->Tick(this, DeltaSeconds);
+	}
 }
 
 void FDisplayClusterLightCardEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
