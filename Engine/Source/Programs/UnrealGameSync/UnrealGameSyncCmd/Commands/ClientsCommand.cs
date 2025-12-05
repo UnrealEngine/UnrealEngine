@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
-using Polly;
 using UnrealGameSyncCmd.Options;
 using UnrealGameSyncCmd.Utils;
 
