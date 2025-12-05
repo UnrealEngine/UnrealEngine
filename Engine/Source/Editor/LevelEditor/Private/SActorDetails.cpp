@@ -437,7 +437,7 @@ void SActorDetails::Construct(
 	SelectionSet = InSelectionSet;
 	checkf(SelectionSet, TEXT("SActorDetails must be constructed with a valid selection set!"));
 
-	FCoreUObjectDelegates::OnObjectsReplaced.AddRaw(this, &SActorDetails::OnObjectsReplaced);
+	FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &SActorDetails::OnObjectsReinstanced);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &SActorDetails::OnObjectPropertyChanged);
 
 	FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
@@ -639,7 +639,7 @@ SActorDetails::~SActorDetails()
 		GEditor->UnregisterForUndo(this);
 	}
 
-	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+	FCoreUObjectDelegates::OnObjectsReinstanced.RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 
 	RemoveBPComponentCompileEventDelegate();
@@ -1310,7 +1310,7 @@ void SActorDetails::OnBlueprintComponentCompiled(UBlueprint* ComponentBlueprint)
 	UpdateComponentTreeFromEditorSelection();
 }
 
-void SActorDetails::OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementObjects)
+void SActorDetails::OnObjectsReinstanced(const TMap<UObject*, UObject*>& InReplacementObjects)
 {
 	if (bHasSelectionOverride && SelectionOverrideActors.Num() > 0)
 	{

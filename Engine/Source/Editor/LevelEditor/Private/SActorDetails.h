@@ -117,7 +117,7 @@ private:
 	void AddBPComponentCompileEventDelegate(UBlueprint* ComponentBlueprint);
 	void RemoveBPComponentCompileEventDelegate();
 	void OnBlueprintComponentCompiled(UBlueprint* ComponentBlueprint);
-	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InReplacementObjects);
+	void OnObjectsReinstanced(const TMap<UObject*, UObject*>& InReinstancedObjects);
 	void OnObjectPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent);
 
 private:
