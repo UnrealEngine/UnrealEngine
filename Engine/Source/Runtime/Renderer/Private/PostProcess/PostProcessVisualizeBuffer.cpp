@@ -14,6 +14,7 @@
 #include "UnrealEngine.h"
 #include "PathTracing.h"
 #include "Materials/Material.h"
+#include "Internationalization/Internationalization.h"
 
 class FVisualizeBufferPS : public FGlobalShader
 {
@@ -538,10 +539,25 @@ FScreenPassTexture AddVisualizeGBufferPass(
 				DownsampleInputs.SceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, HalfSize);
 
 				bool bMaterialRunsBeforeTonemapping = RunsBeforeTonemapping(MaterialInterface);
+				const bool bIsMobilePlatform = IsMobilePlatform(View.GetShaderPlatform());
 
 				FVisualizeBufferTile Tile;
 				Tile.Input = AddDownsamplePass(GraphBuilder, View, DownsampleInputs);
-				Tile.Label = GetBufferVisualizationData().GetMaterialDisplayName(FName(*MaterialName)).ToString();
+
+				const FName MaterialFName = MaterialInterface->GetFName();
+				if (!bIsMobilePlatform || GetBufferVisualizationData().GetMaterialEnableOnMobile(MaterialFName))
+				{
+					Tile.Label = GetBufferVisualizationData().GetMaterialDisplayName(MaterialFName).ToString();
+				}
+				else
+				{
+					const FText NotImplementedOnMobile = NSLOCTEXT("PostProcessVisualizeBuffer", "NotImplementedOnMobile", "(Not implemented on Mobile)");
+					Tile.Label = FText::Format(
+						NSLOCTEXT("PostProcessVisualizeBuffer", "TileNotImplementedOnMobile", "{0} {1}"),
+						GetBufferVisualizationData().GetMaterialDisplayName(MaterialFName),
+						NotImplementedOnMobile).ToString();
+				}
+
 				// VisualizeGBufferOverviewPass runs after tonemapping, so any materials that were expecting to run before
 				// need to be tonemapped manually.
 				Tile.bNeedsGammaCorrection = bMaterialRunsBeforeTonemapping;

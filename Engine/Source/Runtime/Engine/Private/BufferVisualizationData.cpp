@@ -64,12 +64,16 @@ void FBufferVisualizationData::Initialize()
 							bool bApplyAutoExposure = false;
 							FParse::Bool(*It.Value().GetValue(), TEXT("ApplyAutoExposure="), bApplyAutoExposure);
 
+							bool bEnableOnMobile = true;
+							FParse::Bool(*It.Value().GetValue(), TEXT("EnableOnMobile="), bEnableOnMobile);
+
 							Material->AddToRoot();
 							Record& Rec = MaterialMap.Add(It.Key(), Record());
 							Rec.Name = It.Key().GetPlainNameString();
 							Rec.Material = Material;
 							Rec.bApplyAutoExposure = bApplyAutoExposure;
 							Rec.DisplayName = DisplayName;
+							Rec.bEnableOnMobile = bEnableOnMobile;
 
 							MaterialMapFromMaterialName.Add(Material->GetFName(), Rec);
 						}
@@ -165,6 +169,18 @@ bool FBufferVisualizationData::GetMaterialApplyAutoExposure(FName InMaterialName
 	if (const Record* Result = GetRecord(InMaterialName))
 	{
 		return Result->bApplyAutoExposure;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FBufferVisualizationData::GetMaterialEnableOnMobile(FName InMaterialName) const
+{
+	if (const Record* Result = GetRecord(InMaterialName))
+	{
+		return Result->bEnableOnMobile;
 	}
 	else
 	{
