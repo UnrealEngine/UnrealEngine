@@ -146,31 +146,52 @@ namespace UnrealGameSync
 			GlobalControl.GenerateUprojectSpecificSolution.CheckStateChanged += GlobalControl_GenerateUprojectSpecificSolution_CheckStateChanged;
 
 			WorkspaceControl.SyncBaseContentCheckBox.Size = new System.Drawing.Size(0,0);
-			WorkspaceControl.SyncBaseContentCheckBox.Enabled = false;
+			WorkspaceControl.SyncBaseContentCheckBox.AutoCheck = false;
 			WorkspaceControl.SyncBaseContentCheckBox.Visible = true;
 
-			WorkspaceControl.BaseContentPaths.Clear();
 			
 			if (_userWorkspaceSettings.ProjectPath.EndsWith(".uefnproject", StringComparison.OrdinalIgnoreCase))
 			{
+				WorkspaceControl.SyncBaseContentCheckBox.Checked = _userWorkspaceSettings.SyncBaseContent;
+				SetReadonlyFlag(WorkspaceControl.CategoriesCheckList, !_userWorkspaceSettings.SyncBaseContent);
+
 				if (baseContentPaths.Any())
 				{
-					WorkspaceControl.SyncBaseContentCheckBox.Checked = _userWorkspaceSettings.SyncBaseContent;
 					WorkspaceControl.SyncBaseContentCheckBox.CheckStateChanged += SyncBaseContentCheckBox_CheckStateChanged;
 
-					SetReadonlyFlag(WorkspaceControl.CategoriesCheckList, !WorkspaceControl.SyncBaseContentCheckBox.Checked);
+					string baseContentPathsStr = String.Join('\n', baseContentPaths);
 
-					foreach (string path in baseContentPaths)
+					if (_userWorkspaceSettings.SyncBaseContent)
 					{
-						WorkspaceControl.BaseContentPaths.Add(path);
+						WorkspaceControl.SyncBaseContentCheckBox.AutoCheck = false;
+						WorkspaceControl.SyncBaseContentToolTipTitle = "Sync Base Content";
+						WorkspaceControl.SyncBaseContentToolTipContent =
+							$"The following paths are synced.{baseContentPathsStr}";
 					}
-
-					WorkspaceControl.SyncBaseContentCheckBox.Enabled = true;
+					else
+					{
+						WorkspaceControl.SyncBaseContentCheckBox.AutoCheck = true;
+						WorkspaceControl.SyncBaseContentToolTipTitle = "Sync Base Content";
+						WorkspaceControl.SyncBaseContentToolTipContent =
+							"Allow wider content such as Fortnite assets to be synced rather than just UEFN project content.\n"+
+							"Warning: Once enabled this cannot be unchecked, meaning you will need to create a new workspace to return to only syncing UEFN project content.\n" + 
+							$"The following paths will be synced.{baseContentPathsStr}";
+					}
+				}
+				else
+				{
+					WorkspaceControl.SyncBaseContentCheckBox.AutoCheck = false;
+					WorkspaceControl.SyncBaseContentToolTipTitle = "Sync Base Content";
+					WorkspaceControl.SyncBaseContentToolTipContent =
+						$"There is not path in the configuration, Sync Base Content is disabled.";
 				}
 			}
 			else
 			{
-				WorkspaceControl.SyncBaseContentCheckBox.Enabled = false;
+				WorkspaceControl.SyncBaseContentToolTipTitle = "Sync Base Content";
+				WorkspaceControl.SyncBaseContentToolTipContent = "Sync Base Content is only relevant for FNE projects.";
+				WorkspaceControl.SyncBaseContentCheckBox.AutoCheck = false;
+				WorkspaceControl.SyncBaseContentCheckBox.Visible = false;
 			}
 		}
 
@@ -450,9 +471,9 @@ namespace UnrealGameSync
 			GlobalFilter = newGlobalFilter;
 			WorkspaceFilter = newWorkspaceFilter;
 			
-			if (WorkspaceControl.SyncBaseContentCheckBox.Enabled)
+			if (WorkspaceControl.SyncBaseContentCheckBox.Checked)
 			{
-				_userWorkspaceSettings.SyncBaseContent = WorkspaceControl.SyncBaseContentCheckBox.Checked;
+				_userWorkspaceSettings.SyncBaseContent = true;
 			}
 
 			if (WorkspaceControl.PresetComboBox.SelectedItem is PresetItem item)

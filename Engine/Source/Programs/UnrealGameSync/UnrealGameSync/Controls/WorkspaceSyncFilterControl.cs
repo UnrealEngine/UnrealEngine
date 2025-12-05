@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -13,7 +14,9 @@ namespace UnrealGameSync.Controls
 	public partial class WorkspaceSyncFilterControl : UserControl
 	{
 		private int _categoriesCheckListHoverIndex = -1;
-		private Timer _categoriesCheckListooltipTimer { get; } = new Timer { Interval = 300 };
+		private Timer _categoriesCheckListTooltipTimer { get; } = new Timer { Interval = 300 };
+
+		private Timer _syncBaseContentTooltipTimer { get; } = new Timer { Interval = 300 };
 
 		private class ViewItem
 		{
@@ -30,9 +33,8 @@ namespace UnrealGameSync.Controls
 		private readonly BindingList<ViewItem> _views = new BindingList<ViewItem>();
 		private readonly List<ViewItem> _presetViews = new List<ViewItem>();
 
-		private readonly ISet<string> _baseContentPaths = new HashSet<string>();
-
-		public ISet<string> BaseContentPaths => _baseContentPaths;
+		public string SyncBaseContentToolTipTitle { get; set; } = String.Empty;
+		public string SyncBaseContentToolTipContent { get; set; } = String.Empty;
 
 		public WorkspaceSyncFilterControl()
 		{
@@ -58,28 +60,44 @@ namespace UnrealGameSync.Controls
 			CategoriesCheckList.MouseWheel += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
 			CategoriesCheckList.MouseDown += (_, __) => CategoriesToolTip.Hide(CategoriesCheckList);
 
-			_categoriesCheckListooltipTimer.Tick += TooltipTimer_Tick;
+			_categoriesCheckListTooltipTimer.Tick += CategoriesCheckListTooltipTimer_Tick;
+			_syncBaseContentTooltipTimer.Tick += BaseSyncContentTooltipTimer_Tick;
+
+			SyncBaseContentFlowLayout.MouseMove += SyncBaseContentFlowLayout_MouseMove;
+		}
+
+		private void SyncBaseContentFlowLayout_MouseMove(object? sender, MouseEventArgs e)
+		{
+			Control? control = SyncBaseContentFlowLayout.GetChildAtPoint(e.Location);
+			if (control == null)
+			{
+				_syncBaseContentTooltipTimer.Stop();
+				SyncBaseContentToolTip.Hide(SyncBaseContentCheckBox);
+				return;
+			}
+
+			if (control.Name != SyncBaseContentCheckBox.Name)
+			{
+				_syncBaseContentTooltipTimer.Stop();
+				SyncBaseContentToolTip.Hide(SyncBaseContentCheckBox);
+				return;
+			}
+
+			if (control.Enabled)
+			{
+				return;
+			}
+
+			SyncBaseContentToolTip.ToolTipTitle = SyncBaseContentToolTipTitle;
+			SyncBaseContentToolTip.SetToolTip(SyncBaseContentCheckBox, SyncBaseContentToolTipContent);
+
+			_syncBaseContentTooltipTimer.Start();
 		}
 
 		private void SyncBaseContentCheckBox_MouseHover(object? sender, EventArgs e)
 		{
-			string? currentToolTip = SyncBaseContentToolTip.GetToolTip(SyncBaseContentCheckBox);
-			if (String.IsNullOrEmpty(currentToolTip))
-			{
-				if (SyncBaseContentCheckBox.Enabled)
-				{
-					currentToolTip = BaseContentPaths.Any() 
-						? String.Join('\n', BaseContentPaths) 
-						: "No Base Content paths configured.";
-					SyncBaseContentToolTip.ToolTipTitle = "Base Content Paths";
-				}
-				else
-				{
-					currentToolTip = "Base Content is disabled for this project.";
-				}
-			}
-
-			SyncBaseContentToolTip.SetToolTip(SyncBaseContentCheckBox, currentToolTip);
+			SyncBaseContentToolTip.ToolTipTitle = SyncBaseContentToolTipTitle;
+			SyncBaseContentToolTip.SetToolTip(SyncBaseContentCheckBox, SyncBaseContentToolTipContent);
 		}
 
 		private void CheckedListBox_MouseMove(object? sender, MouseEventArgs e)
@@ -95,7 +113,7 @@ namespace UnrealGameSync.Controls
 			if (index >= 0 && index < CategoriesCheckList.Items.Count)
 			{
 				_categoriesCheckListHoverIndex = index;
-				_categoriesCheckListooltipTimer.Start();
+				_categoriesCheckListTooltipTimer.Start();
 			}
 			else
 			{
@@ -104,9 +122,9 @@ namespace UnrealGameSync.Controls
 			}
 		}
 
-		private void TooltipTimer_Tick(object? sender, EventArgs e)
+		private void CategoriesCheckListTooltipTimer_Tick(object? sender, EventArgs e)
 		{
-			_categoriesCheckListooltipTimer.Stop();
+			_categoriesCheckListTooltipTimer.Stop();
 
 			if (_categoriesCheckListHoverIndex >= 0 && _categoriesCheckListHoverIndex < CategoriesCheckList.Items.Count)
 			{
@@ -122,6 +140,18 @@ namespace UnrealGameSync.Controls
 					}
 				}
 			}
+		}
+
+		private void BaseSyncContentTooltipTimer_Tick(object? sender, EventArgs e)
+		{
+			_syncBaseContentTooltipTimer.Stop();
+
+			Point coordinates = CategoriesTableLayoutPanel.PointToClient(Cursor.Position);
+			SyncBaseContentToolTip.Show(
+				SyncBaseContentToolTipContent,
+				CategoriesTableLayoutPanel,
+				coordinates.X,
+				coordinates.Y);
 		}
 
 		void Views_AddingNew(object? sender, AddingNewEventArgs e)

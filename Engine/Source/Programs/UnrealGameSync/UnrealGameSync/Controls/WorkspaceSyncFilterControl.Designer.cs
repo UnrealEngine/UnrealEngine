@@ -15,6 +15,21 @@ namespace UnrealGameSync.Controls
 		/// <param name="disposing">true if managed resources should be disposed; otherwise, false.</param>
 		protected override void Dispose(bool disposing)
 		{
+			if (disposing)
+			{
+				if (_syncBaseContentTooltipTimer.Enabled)
+				{
+					_syncBaseContentTooltipTimer.Stop();
+				}
+				_syncBaseContentTooltipTimer.Dispose();
+
+				if (_categoriesCheckListTooltipTimer.Enabled)
+				{
+					_categoriesCheckListTooltipTimer.Stop();
+				}
+				_categoriesCheckListTooltipTimer.Dispose();
+			}
+
 			if (disposing && (components != null))
 			{
 				components.Dispose();
@@ -40,9 +55,10 @@ namespace UnrealGameSync.Controls
 			ClearCustomViewsToClipboard = new Button();
 			SyntaxButton = new LinkLabel();
 			CategoriesGroupBox = new GroupBox();
-			CategorisTableLayoutPanel = new TableLayoutPanel();
-			SyncBaseContentCheckBox = new CheckBox();
+			CategoriesTableLayoutPanel = new TableLayoutPanel();
 			CategoriesCheckList = new CheckedListBox();
+			SyncBaseContentFlowLayout = new FlowLayoutPanel();
+			SyncBaseContentCheckBox = new CheckBox();
 			PresetNameLabel = new Label();
 			PresetComboBox = new ComboBox();
 			SplitContainer = new SplitContainer();
@@ -61,7 +77,8 @@ namespace UnrealGameSync.Controls
 			((System.ComponentModel.ISupportInitialize)ViewDataGrid).BeginInit();
 			CustomViewsHeaderPanel.SuspendLayout();
 			CategoriesGroupBox.SuspendLayout();
-			CategorisTableLayoutPanel.SuspendLayout();
+			CategoriesTableLayoutPanel.SuspendLayout();
+			SyncBaseContentFlowLayout.SuspendLayout();
 			((System.ComponentModel.ISupportInitialize)SplitContainer).BeginInit();
 			SplitContainer.Panel1.SuspendLayout();
 			SplitContainer.Panel2.SuspendLayout();
@@ -178,7 +195,7 @@ namespace UnrealGameSync.Controls
 			// CategoriesGroupBox
 			// 
 			CategoriesGroupBox.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-			CategoriesGroupBox.Controls.Add(CategorisTableLayoutPanel);
+			CategoriesGroupBox.Controls.Add(CategoriesTableLayoutPanel);
 			CategoriesGroupBox.Dock = DockStyle.Fill;
 			CategoriesGroupBox.Location = new System.Drawing.Point(0, 139);
 			CategoriesGroupBox.Margin = new Padding(0, 3, 0, 0);
@@ -189,32 +206,20 @@ namespace UnrealGameSync.Controls
 			CategoriesGroupBox.TabStop = false;
 			CategoriesGroupBox.Text = "Categories";
 			// 
-			// CategorisTableLayoutPanel
+			// CategoriesTableLayoutPanel
 			// 
-			CategorisTableLayoutPanel.ColumnCount = 1;
-			CategorisTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-			CategorisTableLayoutPanel.Controls.Add(SyncBaseContentCheckBox, 0, 0);
-			CategorisTableLayoutPanel.Controls.Add(CategoriesCheckList, 0, 1);
-			CategorisTableLayoutPanel.Dock = DockStyle.Fill;
-			CategorisTableLayoutPanel.Location = new System.Drawing.Point(16, 23);
-			CategorisTableLayoutPanel.Name = "CategorisTableLayoutPanel";
-			CategorisTableLayoutPanel.RowCount = 2;
-			CategorisTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
-			CategorisTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-			CategorisTableLayoutPanel.Size = new System.Drawing.Size(976, 292);
-			CategorisTableLayoutPanel.TabIndex = 10;
-			// 
-			// SyncBaseContentCheckBox
-			// 
-			SyncBaseContentCheckBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-			SyncBaseContentCheckBox.AutoSize = true;
-			SyncBaseContentCheckBox.Location = new System.Drawing.Point(3, 6);
-			SyncBaseContentCheckBox.Name = "SyncBaseContentCheckBox";
-			SyncBaseContentCheckBox.Padding = new Padding(1, 0, 0, 0);
-			SyncBaseContentCheckBox.Size = new System.Drawing.Size(970, 17);
-			SyncBaseContentCheckBox.TabIndex = 2;
-			SyncBaseContentCheckBox.Text = "Sync Base Content";
-			SyncBaseContentCheckBox.UseVisualStyleBackColor = true;
+			CategoriesTableLayoutPanel.ColumnCount = 1;
+			CategoriesTableLayoutPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+			CategoriesTableLayoutPanel.Controls.Add(CategoriesCheckList, 0, 1);
+			CategoriesTableLayoutPanel.Controls.Add(SyncBaseContentFlowLayout, 0, 0);
+			CategoriesTableLayoutPanel.Dock = DockStyle.Fill;
+			CategoriesTableLayoutPanel.Location = new System.Drawing.Point(16, 23);
+			CategoriesTableLayoutPanel.Name = "CategoriesTableLayoutPanel";
+			CategoriesTableLayoutPanel.RowCount = 2;
+			CategoriesTableLayoutPanel.RowStyles.Add(new RowStyle());
+			CategoriesTableLayoutPanel.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+			CategoriesTableLayoutPanel.Size = new System.Drawing.Size(976, 292);
+			CategoriesTableLayoutPanel.TabIndex = 10;
 			// 
 			// CategoriesCheckList
 			// 
@@ -223,11 +228,34 @@ namespace UnrealGameSync.Controls
 			CategoriesCheckList.Dock = DockStyle.Fill;
 			CategoriesCheckList.FormattingEnabled = true;
 			CategoriesCheckList.IntegralHeight = false;
-			CategoriesCheckList.Location = new System.Drawing.Point(3, 33);
+			CategoriesCheckList.Location = new System.Drawing.Point(3, 26);
 			CategoriesCheckList.Name = "CategoriesCheckList";
-			CategoriesCheckList.Size = new System.Drawing.Size(970, 256);
+			CategoriesCheckList.Size = new System.Drawing.Size(970, 263);
 			CategoriesCheckList.Sorted = true;
 			CategoriesCheckList.TabIndex = 1;
+			// 
+			// SyncBaseContentFlowLayout
+			// 
+			SyncBaseContentFlowLayout.AutoSize = true;
+			SyncBaseContentFlowLayout.Controls.Add(SyncBaseContentCheckBox);
+			SyncBaseContentFlowLayout.Dock = DockStyle.Fill;
+			SyncBaseContentFlowLayout.Location = new System.Drawing.Point(0, 0);
+			SyncBaseContentFlowLayout.Margin = new Padding(0);
+			SyncBaseContentFlowLayout.Name = "SyncBaseContentFlowLayout";
+			SyncBaseContentFlowLayout.Size = new System.Drawing.Size(976, 23);
+			SyncBaseContentFlowLayout.TabIndex = 2;
+			// 
+			// SyncBaseContentCheckBox
+			// 
+			SyncBaseContentCheckBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+			SyncBaseContentCheckBox.AutoSize = true;
+			SyncBaseContentCheckBox.Location = new System.Drawing.Point(3, 3);
+			SyncBaseContentCheckBox.Name = "SyncBaseContentCheckBox";
+			SyncBaseContentCheckBox.Padding = new Padding(1, 0, 0, 0);
+			SyncBaseContentCheckBox.Size = new System.Drawing.Size(122, 17);
+			SyncBaseContentCheckBox.TabIndex = 2;
+			SyncBaseContentCheckBox.Text = "Sync Base Content";
+			SyncBaseContentCheckBox.UseVisualStyleBackColor = true;
 			// 
 			// PresetNameLabel
 			// 
@@ -396,8 +424,10 @@ namespace UnrealGameSync.Controls
 			((System.ComponentModel.ISupportInitialize)ViewDataGrid).EndInit();
 			CustomViewsHeaderPanel.ResumeLayout(false);
 			CategoriesGroupBox.ResumeLayout(false);
-			CategorisTableLayoutPanel.ResumeLayout(false);
-			CategorisTableLayoutPanel.PerformLayout();
+			CategoriesTableLayoutPanel.ResumeLayout(false);
+			CategoriesTableLayoutPanel.PerformLayout();
+			SyncBaseContentFlowLayout.ResumeLayout(false);
+			SyncBaseContentFlowLayout.PerformLayout();
 			SplitContainer.Panel1.ResumeLayout(false);
 			SplitContainer.Panel1.PerformLayout();
 			SplitContainer.Panel2.ResumeLayout(false);
@@ -440,6 +470,7 @@ namespace UnrealGameSync.Controls
 		private ToolTip SyncBaseContentToolTip;
 		private Button PasteCustomViewsToClipboard;
 		private Button ClearCustomViewsToClipboard;
-		private TableLayoutPanel CategorisTableLayoutPanel;
+		private TableLayoutPanel CategoriesTableLayoutPanel;
+		private FlowLayoutPanel SyncBaseContentFlowLayout;
 	}
 }
