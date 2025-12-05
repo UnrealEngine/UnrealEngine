@@ -1371,14 +1371,19 @@ FVector4 FSceneView::PixelToScreen(float InX,float InY,float Z) const
 }
 
 // Similar to PixelToScreen, but handles cases where the viewport isn't the whole render target, such as a mouse cursor location in
-// render target space.  If outside the bounds of the viewport, will clamp to the nearest edge, so a valid result is returned.  The
-// caller can check the cursor against UnscaledViewRect if they want to reject out of bounds cursor locations.
-FVector4 FSceneView::CursorToScreen(float InX, float InY, float Z) const
+// render target space.  If desired and outside the bounds of the viewport, will clamp to the nearest edge, so a valid result is returned.
+FVector4 FSceneView::CursorToScreen(float InX, float InY, float Z, bool bClamped /* = true */) const
 {
-	float ClampedX = FMath::Clamp(InX - UnscaledViewRect.Min.X, 0.0f, UnscaledViewRect.Width());
-	float ClampedY = FMath::Clamp(InY - UnscaledViewRect.Min.Y, 0.0f, UnscaledViewRect.Height());
+	float X = InX - UnscaledViewRect.Min.X;
+	float Y = InY - UnscaledViewRect.Min.Y; 
 
-	return PixelToScreen(ClampedX, ClampedY, Z);
+	if (bClamped)
+	{
+		X = FMath::Clamp(X, 0.0f, UnscaledViewRect.Width());
+		Y = FMath::Clamp(Y, 0.0f, UnscaledViewRect.Height());
+	}
+	
+	return PixelToScreen(X, Y, Z);
 }
 
 /** Transforms a point from the view's world-space into pixel coordinates relative to the view's X,Y. */

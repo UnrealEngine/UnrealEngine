@@ -1905,7 +1905,7 @@ public:
 	ENGINE_API FVector4 PixelToScreen(float X,float Y,float Z) const;
 
 	/** Transforms a cursor location in render target pixel coordinates into the view's screen-space, taking into account the viewport rectangle. */
-	ENGINE_API FVector4 CursorToScreen(float X, float Y, float Z) const;
+	ENGINE_API FVector4 CursorToScreen(float X, float Y, float Z, bool bClamped = true) const;
 
 	/** Transforms a point from the view's world-space into pixel coordinates relative to the view's X,Y (left, top). */
 	ENGINE_API bool WorldToPixel(const FVector& WorldPoint,FVector2D& OutPixelLocation) const;
