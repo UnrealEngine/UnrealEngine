@@ -92,7 +92,7 @@ namespace uba
 			SharedMemoryHandle memoryHandle;
 			u64 memoryOffset = InvalidValue;
 			u64 storedSize = InvalidValue; // Stored size of the destination
-			u64 sourceStoredSize = InvalidValue; // Stored size of the source used to write compressed file
+			u64 sourceStoredSize = InvalidValue; // Stored size of the source used to write compressed file. Can be both compressed and uncompressed
 			bool isIndependent = false;
 		};
 		virtual bool WriteCompressedFile(WriteResult& out, const tchar* from, FileHandle readHandle, u8* readMem, u64 fileSize, const tchar* toFile, const void* header, u64 headerSize, u64 lastWriteTime = 0) = 0;

@@ -465,8 +465,6 @@ namespace uba
 				return false;
 			destGuard.Cancel();
 
-			if (readIsCompressed)
-				out.sourceStoredSize = *(u64*)destData;
 			out.memoryHandle = destMapping;
 			out.storedSize = readFileSize;
 			out.memoryOffset = 0;
@@ -2068,7 +2066,7 @@ namespace uba
 			return false;
 		StringKey fileNameKey = findIt->second.fileNameKey;
 		StringBuffer<> deferredCreation(findIt->second.fileName);
-		u64 deferredFileSize = findIt->second.fileSize;
+		//u64 deferredFileSize = findIt->second.fileSize;
 		for (auto& it2 : findIt->second.names)
 			m_deferredCasCreationLookupByName.erase(it2);
 		m_deferredCasCreationLookup.erase(findIt);
