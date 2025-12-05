@@ -37,10 +37,10 @@ void FGameplayTagContainerCustomization::CustomizeHeader(TSharedRef<IPropertyHan
 	FString CurrentValue;
 	StructPropertyHandle->GetValueAsFormattedString(CurrentValue);
 
-	if (StructPropertyHandle->HasMetaData("Categories"))
+	const FString CategoriesString = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(StructPropertyHandle);
+	if (!CategoriesString.IsEmpty())
 	{
 		TArray<FString> CategoriesStringList;
-		const FString CategoriesString = UGameplayTagsManager::Get().GetCategoriesMetaFromPropertyHandle(StructPropertyHandle);
 
 		if (CategoriesString.ParseIntoArray(CategoriesStringList, TEXT(","), true) > 0)
 		{
