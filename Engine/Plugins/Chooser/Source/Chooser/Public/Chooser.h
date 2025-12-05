@@ -32,14 +32,14 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	CHOOSER_API void RemoveDisabledData();
-	CHOOSER_API void CookData();
+	CHOOSER_API void PopulateCookedData(bool bCooking);
 	CHOOSER_API void DeleteNestedChooser(UChooserTable* NestedChooser);
 #endif
 
 	bool IsRowDisabled(int32 RowIndex) const
 	{
 #if WITH_EDITORONLY_DATA
-		return CookedResults.IsEmpty() && DisabledRows.IsValidIndex(RowIndex) && DisabledRows[RowIndex];
+		return !IsCookedData() && DisabledRows.IsValidIndex(RowIndex) && DisabledRows[RowIndex];
 #else
 		return false;
 #endif
@@ -183,6 +183,11 @@ public:
 	uint32 Version = 0;
 
 	static constexpr int CurrentVersion = 3;
+
+private:
+	bool bIsCookedPackage = false;
+
+public:
 #endif
 
 	UFUNCTION()
@@ -195,7 +200,14 @@ public:
 	UPROPERTY(EditAnywhere, NoClear, DisplayName = "Columns", Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ChooserColumnBase"), Category = "Hidden")
 	TArray<FInstancedStruct> ColumnsStructs;
 	
-	bool IsCookedData() const { return !CookedResults.IsEmpty(); }
+	bool IsCookedData() const
+	{
+#if WITH_EDITORONLY_DATA
+		return bIsCookedPackage;
+#else
+		return true;
+#endif
+	}
 	static CHOOSER_API FObjectChooserBase::EIteratorStatus EvaluateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback);
 	static CHOOSER_API FObjectChooserBase::EIteratorStatus EvaluateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback Callback);
 	static CHOOSER_API FObjectChooserBase::EIteratorStatus IterateChooser(FChooserEvaluationContext& Context, const UChooserTable* Chooser, FObjectChooserBase::FObjectChooserIteratorCallback Callback);

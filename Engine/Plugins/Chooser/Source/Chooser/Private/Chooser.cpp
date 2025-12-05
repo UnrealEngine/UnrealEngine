@@ -207,9 +207,9 @@ void UChooserTable::Compile(bool bForce)
 void UChooserTable::Serialize(FArchive& Ar)
 {
 #if WITH_EDITORONLY_DATA
-	if (Ar.IsCooking())
+	if (Ar.IsSaving())
 	{
-		CookData();
+		PopulateCookedData(Ar.IsCooking());
 	}
 #endif
 	
@@ -258,6 +258,8 @@ void UChooserTable::Serialize(FArchive& Ar)
 			Results_DEPRECATED.SetNum(0);
 			Columns_DEPRECATED.SetNum(0);
 		}
+
+		bIsCookedPackage = Ar.IsLoadingFromCookedPackage();
 	}
 #endif
 }
@@ -294,12 +296,28 @@ void UChooserTable::RemoveDisabledData()
 	}
 }
 
-void UChooserTable::CookData()
+void UChooserTable::PopulateCookedData(bool bCooking)
 {
-	RemoveDisabledData();
+	if (bCooking)
+	{
+		RemoveDisabledData();
 
-	// copy stripped results struct into CookedResults array
-	CookedResults = ResultsStructs;
+		// copy stripped results struct into CookedResults array
+		CookedResults = ResultsStructs;
+	}
+	else
+	{
+		// Build CookedResults array from stripped results struct.
+		// When we aren't cooking, this is used to make sure the actually cooked rows show up as non-editor-only in tools and packaging code.
+		CookedResults.Empty();
+		for (int32 ResultIndex = 0; ResultIndex < ResultsStructs.Num(); ++ResultIndex)
+		{
+			if (!IsRowDisabled(ResultIndex))
+			{
+				CookedResults.Add(ResultsStructs[ResultIndex]);
+			}
+		}
+	}
 }
 
 
@@ -919,7 +937,7 @@ namespace {
 	{
 		for (TObjectIterator<UChooserTable> It; It; ++It)
 		{
-			It->CookData();
+			It->PopulateCookedData(true);
 		}
 	}
 }
