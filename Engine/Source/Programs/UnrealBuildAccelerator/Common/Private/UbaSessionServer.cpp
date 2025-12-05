@@ -1258,7 +1258,7 @@ namespace uba
 
 			if (shouldWritePlaceholder)
 			{
-				if (!m_storage.WritePlaceholder(casKey, destination.data, clientId))
+				if (!m_storage.WritePlaceholder(casKey, destination.data, file.attributes, clientId))
 					return m_logger.Error(TC("Failed to write placeholder file for cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, startInfo.GetDescription());
 			}
 			else

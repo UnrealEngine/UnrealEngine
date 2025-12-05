@@ -2598,10 +2598,38 @@ namespace uba
 
 	}
 
-	bool StorageImpl::WritePlaceholder(const CasKey& casKey, const tchar* destination, u32 clientId)
+	bool StorageImpl::WritePlaceholder(const CasKey& casKey, const tchar* destination, u32 fileAttributes, u32 clientId)
 	{
+		// We need to populate FileEntry and set the correct caskey even if it is not what we are writing to disk
+		// If we don't do this, then CacheClient will re-calculate the cas from the placeholder file and send wrong keys
+
+		StringBuffer<> forKey;
+		forKey.Append(destination);
+		if (CaseInsensitiveFs)
+			forKey.MakeLower();
+		StringKey key = ToStringKey(forKey);
+		FileEntry& fileEntry = GetOrCreateFileEntry(key);
+		SCOPED_FUTEX(fileEntry.lock, lock2);
+
+		u64 lastWriteTime = 0;
 		FileAccessor destinationFile(m_logger, destination);
-		return destinationFile.CreateWrite() && destinationFile.Close();
+		if (!destinationFile.CreateWrite() || !destinationFile.Close(&lastWriteTime))
+			return false;
+
+		fileEntry.casKey = casKey;
+		fileEntry.lastWritten = lastWriteTime;
+		fileEntry.size = 0;
+		fileEntry.verified = true;
+		fileEntry.isTemp = true;
+
+		#if UBA_TRACK_IS_EXECUTABLE
+		#if PLATFORM_WINDOWS
+		fileEntry.isExecutable = ToView(destination).EndsWith(TCV(".exe"));
+		#else
+		fileEntry.isExecutable = IsExecutable(fileAttributes);
+		#endif
+		#endif
+		return true;
 	}
 
 	bool StorageImpl::FakeCopy(const CasKey& casKey, const tchar* destination, u64 size, u64 lastWritten, u32 fileAttributes, bool deleteExisting)

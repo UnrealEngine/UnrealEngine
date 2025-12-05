@@ -443,6 +443,7 @@ namespace uba
 					StorageImpl::CasEntry* casEntry = nullptr;
 					if (!m_storage.StoreCasFile(casKey, path.data, CasKeyZero, deferCreation, &casEntry))
 						return m_logger.Info(TC("Failed to store output file %s when writing to cache"), path.data).ToFalse();
+					UBA_ASSERT(casKey == CasKeyZero || casEntry);
 					if (casEntry)
 						refCountedCas.push_back(casEntry);
 				}
