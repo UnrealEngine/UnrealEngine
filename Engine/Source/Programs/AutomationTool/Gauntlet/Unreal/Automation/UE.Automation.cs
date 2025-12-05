@@ -271,7 +271,7 @@ namespace UE
 				// These are flags that are required only on the main role that is going to execute the tests. ie raytracing is required only on the client or if it is an editor test.
 				if (RayTracing)
 				{
-					AppConfig.CommandLine += " -dpcvars=r.RayTracing=1,r.SkinCache.CompileShaders=1,r.Lumen.HardwareRayTracing=1";
+					AppConfig.CommandLine += " -dpcvars=r.RayTracing=1,r.Lumen.HardwareRayTracing=1";
 				}
 				else
 				{
