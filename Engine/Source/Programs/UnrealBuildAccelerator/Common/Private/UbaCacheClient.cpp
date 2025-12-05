@@ -1126,6 +1126,12 @@ namespace uba
 			bool writeCompressed = m_session.ShouldStoreIntermediateFilesCompressed() && g_globalRules.FileCanBeCompressed(path);
 			if (!fetcher.RetrieveFile(logger, m_client, casKey, path.data, writeCompressed, nullptr, attributes))
 				return logger.Debug(TC("Failed to download cache output %s for %s"), path.data, info.GetDescription()).ToFalse();
+			
+			if (fetcher.sizeOnDisk == 0 && info.rules->SupportsPlaceholder(path))
+			{
+				DeleteFileW(path.data);
+				return logger.Info(TC("Fetched file that seems to be placeholder, this should never happen %s for %s"), path.data, info.GetDescription()).ToFalse();
+			}
 		}
 
 		cacheStats.fetchBytesRaw += fetcher.sizeOnDisk;

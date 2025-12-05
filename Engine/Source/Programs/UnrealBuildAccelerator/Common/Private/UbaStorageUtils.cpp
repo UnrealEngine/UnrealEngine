@@ -613,7 +613,7 @@ namespace uba
 
 		FileAccessor destinationFile(logger, destination);
 
-		constexpr bool useFileMapping = true;
+		bool useFileMapping = sizeOnDisk > 0;
 		u8* fileMappingMem = nullptr;
 
 		if (!destinationMem)
