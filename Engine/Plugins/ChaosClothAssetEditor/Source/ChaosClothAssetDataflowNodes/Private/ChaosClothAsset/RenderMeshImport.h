@@ -7,8 +7,6 @@
 #include "Math/Color.h"
 #include "Templates/SharedPointer.h"
 
-#define UE_API CHAOSCLOTHASSETDATAFLOWNODES_API
-
 struct FManagedArrayCollection;
 struct FMeshBuildSettings;
 struct FMeshDescription;
@@ -47,9 +45,9 @@ namespace UE::Chaos::ClothAsset
 		};
 		TSortedMap<int32, FSection> Sections;
 
-		UE_API FRenderMeshImport(const FMeshDescription& InMeshDescription, const FMeshBuildSettings& BuildSettings);
+		FRenderMeshImport(const FMeshDescription& InMeshDescription, const FMeshBuildSettings& BuildSettings);
 
-		UE_API void AddRenderSections(
+		void AddRenderSections(
 			const TSharedRef<FManagedArrayCollection> ClothCollection,
 			const TArray<FStaticMaterial>& Materials,
 			const FName OriginalTrianglesName,
@@ -57,4 +55,3 @@ namespace UE::Chaos::ClothAsset
 	};
 }  // End namespace UE::Chaos::ClothAsset
 
-#undef UE_API

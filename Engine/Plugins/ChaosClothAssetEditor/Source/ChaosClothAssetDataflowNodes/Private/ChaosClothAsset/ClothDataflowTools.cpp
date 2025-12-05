@@ -879,8 +879,8 @@ namespace UE::Chaos::ClothAsset
 		}
 		return OriginalToNewIndices;
 	}
-	template CHAOSCLOTHASSETDATAFLOWNODES_API TArray<int32> FClothDataflowTools::GetOriginalToNewIndices<TArray<int32>>(const TConstArrayView<TArray<int32>>& NewToOriginals, int32 NumOriginalIndices);
-	template CHAOSCLOTHASSETDATAFLOWNODES_API TArray<int32> FClothDataflowTools::GetOriginalToNewIndices<TSet<int32>>(const TConstArrayView<TSet<int32>>& NewToOriginals, int32 NumOriginalIndices);
+	template TArray<int32> FClothDataflowTools::GetOriginalToNewIndices<TArray<int32>>(const TConstArrayView<TArray<int32>>& NewToOriginals, int32 NumOriginalIndices);
+	template TArray<int32> FClothDataflowTools::GetOriginalToNewIndices<TSet<int32>>(const TConstArrayView<TSet<int32>>& NewToOriginals, int32 NumOriginalIndices);
 
 	bool FClothDataflowTools::RemoveDegenerateTriangles(
 		const TArray<FIntVector3>& TriangleToVertexIndex,

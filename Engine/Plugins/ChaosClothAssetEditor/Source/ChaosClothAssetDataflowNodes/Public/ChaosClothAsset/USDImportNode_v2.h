@@ -1,21 +1,46 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once 
 
-#include "ChaosClothAsset/ImportFilePath.h"  // for FChaosClothAssetUsdClothData
-#include "ChaosClothAsset/USDImportNode_v2.h"  // for FChaosClothAssetUsdClothData
+#include "ChaosClothAsset/ImportFilePath.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowFunctionProperty.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
-#include "USDImportNode_v3.generated.h"
+
+#include "USDImportNode_v2.generated.h"
 
 class UStaticMesh;
 
-/** Import a USD file from a third party garment construction software. */
-USTRUCT(Meta = (DataflowCloth))
-struct FChaosClothAssetUSDImportNode_v3 : public FDataflowNode
+/** Support struct for storage of the extra data that doesn't fit inside a static mesh. */
+USTRUCT()
+struct FChaosClothAssetUsdClothData final
 {
 	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetUSDImportNode_v3, "USDImport", "Cloth", "Cloth USD Import")
+
+	TMap<FName, TSet<int32>> SimPatterns;
+	TMap<FName, TSet<FIntVector2>> Sewings;
+	TMap<FName, TSet<int32>> RenderPatterns;
+	TMap<FName, TSet<FName>> RenderToSimPatterns;
+	TMap<FName, int32> SimPatternFabricIndices;
+	FManagedArrayCollection SimulationCollection;
+
+	void Reset();
+	bool Serialize(FArchive& Ar);
+};
+
+template<> struct TStructOpsTypeTraits<FChaosClothAssetUsdClothData> : public TStructOpsTypeTraitsBase2<FChaosClothAssetUsdClothData>
+{
+	enum
+	{
+		WithSerializer = true,
+	};
+};
+
+/** Import a USD file from a third party garment construction software. */
+USTRUCT(meta = (DataflowCloth))
+struct FChaosClothAssetUSDImportNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetUSDImportNode_v2, "USDImport", "Cloth", "Cloth USD Import")
 	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FName("FClothCollection"), "Collection")
 
 public:
@@ -50,20 +75,20 @@ public:
 	UPROPERTY(EditAnywhere, Category = "USD Import", Meta = (ButtonImage = "Icons.Refresh", EditCondition = "ImportedRenderStaticMesh != nullptr && bImportRenderMesh", EditConditionHides))
 	FDataflowFunctionProperty ReloadRenderStaticMesh;
 
-	FChaosClothAssetUSDImportNode_v3(const UE::Dataflow::FNodeParameters & InParam, FGuid InGuid = FGuid::NewGuid());
+	FChaosClothAssetUSDImportNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
 	//~ Begin FDataflowNode interface
-	virtual void Evaluate(UE::Dataflow::FContext & Context, const FDataflowOutput * Out) const override;
-	virtual void Serialize(FArchive & Archive) override;
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	virtual void Serialize(FArchive& Archive) override;
 	//~ End FDataflowNode interface
 
 	// Clear the imported data properties
 	void ResetImport();
 	// Import USD data if provided in the original legacy schemaless USD format
-	bool ImportUsdFile_Schemaless(const FString & UsdPath, const FString & AssetPath, class FText& OutErrorText);
+	bool ImportUsdFile_Schemaless(const FString& UsdPath, const FString& AssetPath, class FText& OutErrorText);
 	// Import USD data if provided with a valid cloth schema
-	bool ImportUsdFile(const FString & UsdPath, const FString & AssetPath, class FText& OutErrorText);
+	bool ImportUsdFile(const FString& UsdPath, const FString& AssetPath, class FText& OutErrorText);
 
 	// Import the given static mesh as a simulation mesh into the cloth collection
 	bool ImportSimStaticMesh(const TSharedRef<FManagedArrayCollection> ClothCollection, class FText& OutErrorText);
@@ -71,7 +96,7 @@ private:
 	bool ImportRenderStaticMesh(const TSharedRef<FManagedArrayCollection> ClothCollection, class FText& OutErrorText);
 
 	// Find the two imported static meshes
-	void UpdateImportedAssets(const FString & SimMeshName, const FString & RenderMeshName);
+	void UpdateImportedAssets(const FString& SimMeshName, const FString& RenderMeshName);
 
 	/** Content folder where all the USD assets are imported. */
 	UPROPERTY(VisibleAnywhere, Category = "USD Import")
@@ -104,4 +129,7 @@ private:
 	/** Support struct for storage of the extra data that doesn't fit inside a static mesh. */
 	UPROPERTY()
 	FChaosClothAssetUsdClothData UsdClothData;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UObject>> ImportedAssets_DEPRECATED;
 };

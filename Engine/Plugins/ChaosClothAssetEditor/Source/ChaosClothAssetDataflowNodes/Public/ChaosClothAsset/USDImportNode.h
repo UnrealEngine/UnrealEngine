@@ -7,6 +7,12 @@
 #include "Misc/SecureHash.h"
 #include "USDImportNode.generated.h"
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
+namespace Dataflow = UE::Dataflow;
+#else
+namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
+#endif
+
 /** Import a USD file from a third party garment construction software. */
 USTRUCT(Meta = (DataflowCloth, Deprecated = "5.5"))
 struct UE_DEPRECATED(5.5, "Use the newer version of this node instead.") FChaosClothAssetUSDImportNode : public FDataflowTerminalNode
@@ -26,11 +32,18 @@ public:
 	FChaosClothAssetUSDImportNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 private:
-	//~ Begin FDataflowTerminalNode interface
-	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override {}
-	//~ End FDataflowTerminalNode interface
+	friend struct FChaosClothAssetUSDImportNode_v2;  // For ImportFromFile
+
+	static bool ImportFromFile(
+		const FString& UsdPath,
+		const FString& AssetPath,
+		const bool bImportSimMesh,
+		const TSharedRef<FManagedArrayCollection>&OutClothCollection,
+		FString& OutPackagePath,
+		class FText& OutErrorText);
 
 	//~ Begin FDataflowNode interface
+	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	virtual void Serialize(FArchive& Archive) override;
 	//~ End FDataflowNode interface

@@ -31,6 +31,7 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 				"DataflowEditor",
 				"DataflowEngine",
 				"DataflowNodes",
+				"DesktopWidgets",  // For SFilePathPicker
 				"DetailCustomizations",
 				"DynamicMesh",
 				"Engine",
@@ -49,10 +50,14 @@ public class ChaosClothAssetDataflowNodes : ModuleRules
 				"SlateCore",
 				"StaticMeshDescription",
 				"UnrealEd",
+				"UnrealUSDWrapper",
+				"USDClasses",
+				"USDSchemas",
+				"USDStage",
+				"USDStageImporter",
+				"USDUtilities",
 				// ... add private dependencies that you statically link with here ...
 			}
 		);
-
-		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Internal"));
 	}
 }
