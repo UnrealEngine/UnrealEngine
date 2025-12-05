@@ -778,8 +778,7 @@ void FEditorShaderCodeArchive::Prune()
 {
 	using FShaderMapAssetAssociations = FSerializedShaderArchive::FShaderMapAssetAssociations;
 
-	constexpr bool bImplemented = false;
-	if (!bImplemented)
+	if (!UE::ShaderLibrary::Private::bIncrementalCookPruningEnabled)
 	{
 		return;
 	}

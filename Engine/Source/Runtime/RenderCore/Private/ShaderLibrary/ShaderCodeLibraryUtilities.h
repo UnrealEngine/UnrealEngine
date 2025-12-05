@@ -15,6 +15,9 @@ class ICookArtifactReader;
 
 namespace UE::ShaderLibrary::Private
 {
+	// Compile time switch to enable the new feature of pruning stale shader data from incremental cooks.
+	// Remove this switch once the feature is stable enough not to need an off switch.
+	constexpr bool bIncrementalCookPruningEnabled = false;
 
 	// Shader library constants:
 	extern const uint32 GShaderCodeArchiveVersion;

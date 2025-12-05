@@ -27,6 +27,7 @@
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
+#include "ShaderLibrary/ShaderCodeLibraryUtilities.h"
 #include "Templates/Greater.h"
 #endif
 
@@ -192,21 +193,30 @@ bool FSerializedShaderArchive::FindOrAddShaderMapEditor(const FSHAHash& Hash, in
 		FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(Asset);
 		if (AssetData)
 		{
-			// When loading ShaderArchive data from a previous cook, if we have recooked the Asset and
-			// already have data from the current cook, do not add the stale references.
-			if (CookSource >= ECookShaderLibrarySource::PreviousIncremental
-				&& AssetData->LatestSource < ECookShaderLibrarySource::PreviousIncremental)
+			if (UE::ShaderLibrary::Private::bIncrementalCookPruningEnabled)
 			{
-				continue;
-			}
-			// When recooking an asset, the first time we add a ShaderMap for it remove any Assets added from a
-			// previous cook.
-			if (CookSource == ECookShaderLibrarySource::CurrentCook
-				&& AssetData->LatestSource >= ECookShaderLibrarySource::PreviousIncremental)
-			{
-				ShaderMapAssetAssociations.RemoveAsset(Asset);
-				// Add the current ShaderMap to ShaderMapAssetAssociations.
-				AssetData = &ShaderMapAssetAssociations.FindOrAddAsset(Asset, Hash);
+				// When loading ShaderArchive data from a previous cook, if we have recooked the Asset and
+				// already have data from the current cook, do not add the stale references.
+				if (CookSource >= ECookShaderLibrarySource::PreviousIncremental
+					&& AssetData->LatestSource < ECookShaderLibrarySource::PreviousIncremental)
+				{
+					continue;
+				}
+				// When recooking an asset, the first time we add a ShaderMap for it remove any Assets added from a
+				// previous cook.
+				if (CookSource == ECookShaderLibrarySource::CurrentCook
+					&& AssetData->LatestSource >= ECookShaderLibrarySource::PreviousIncremental)
+				{
+					ShaderMapAssetAssociations.RemoveAsset(Asset);
+					// Add the current ShaderMap to ShaderMapAssetAssociations.
+					AssetData = &ShaderMapAssetAssociations.FindOrAddAsset(Asset, Hash);
+				}
+				else
+				{
+					// We keep both the previous and current ShaderMap in ShaderMapAssetAssociations, so add the current
+					// ShaderMap to the existing ShaderMaps.
+					ShaderMapAssetAssociations.FindOrAddAsset(Asset, Hash);
+				}
 			}
 			else
 			{
