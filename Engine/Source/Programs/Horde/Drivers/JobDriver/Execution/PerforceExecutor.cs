@@ -517,6 +517,7 @@ namespace JobDriver.Execution
 					{
 						logger.LogInformation("Deleting directory {DeleteDir}", dir);
 						FileUtils.ForceDeleteDirectory(dir);
+						logger.LogInformation("Finished deleting directory");
 					}
 				}
 				logger.LogInformation("");

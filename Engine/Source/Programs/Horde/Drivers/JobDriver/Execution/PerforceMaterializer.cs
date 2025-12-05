@@ -137,9 +137,10 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 	private IPerforceConnection? _perforceWithClient;
 	private List<string>? _streamView;
 	private int? _lastSyncedChangeNum;
+	private SyncOptions? _lastSyncOptions;
 	private const string StateFilename = "State.json";
 	private const bool PreferNativePerforceClient = true;
-	private const int MaxFilesLogged = 100;
+	private const int MaxFilesLogged = 500;
 	private readonly string _stateFile;
 	private readonly string _stateTempFile;
 	private PerforceMetadataLogger? _perforceLogger;
@@ -244,14 +245,16 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		{
 			throw new WorkspaceMaterializationException("Perforce settings/client not initialized!");
 		}
-		
+
+		_lastSyncOptions = options;
 		State? state = await LoadStateAsync(cancellationToken);
 		
 		bool isDirty = state == null
 			|| state.Version != CurrentStateVersion
 			|| state.Status == TransactionStatus.Dirty
 			|| state.Identifier != Identifier
-			|| state.Stream != _options.AgentWorkspace.Stream;
+			|| state.Stream != _options.AgentWorkspace.Stream
+			|| state.Changelist == -1;
 		
 		_logger.LogInformation("Status: {Status}\nVersion: {PrevVersion} -> {Version}\nClient: {PrevClient} -> {Client}\nIdentifier: {PrevId} -> {Id}\nStream: {PrevStream} -> {Stream}\nCL: {PrevCl} -> {Cl}\nShelve: {PrevShelve} -> {Shelve}\nDirty: {Dirty}",
 			state?.Status,
@@ -360,6 +363,10 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		if (_perforceWithClient != null)
 		{
 			await RevertInternalAsync(_perforceWithClient, cancellationToken);
+			if (_lastSyncOptions is { RemoveUntracked: true })
+			{
+				await CleanAsync(_perforceWithClient, cancellationToken);
+			}
 		}
 	}
 
@@ -374,16 +381,7 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 
 		if (removeUntrackedFiles)
 		{
-			using TelemetrySpan cleanSpan = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(ConformAsync)}.Clean");
-			using ILoggerProgress cleanStatus = _logger.BeginProgressScope("Cleaning files...");
-			Stopwatch cleanTimer = Stopwatch.StartNew();
-			CleanOptions cleanOptions = CleanOptions.ModifiedTimes | CleanOptions.Added | CleanOptions.Deleted | CleanOptions.Edited;
-			PerforceResponseList<CleanRecord> cleanRes = await perforceWithClient.TryCleanAsync(cleanOptions, new List<string>() { "//..."}, cancellationToken);
-			if (!cleanRes.Succeeded)
-			{
-				_logger.LogInformation("Clean skipped.");
-			}
-			cleanStatus.Progress = $"({cleanTimer.Elapsed.TotalSeconds:0.0}s)";
+			await CleanAsync(perforceWithClient, cancellationToken);
 		}
 
 		// Sync from scratch again. Any files are reverted by SyncAsync
@@ -614,6 +612,41 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		span.SetAttribute("horde.pm.num_files", revertRecords.Count);
 		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
 	}
+
+	private async Task CleanAsync(IPerforceConnection perforce, CancellationToken cancellationToken)
+	{
+		if (_perforceSettings == null || _perforceWithClient == null)
+		{
+			throw new WorkspaceMaterializationException("Perforce settings/client not initialized!");
+		}
+		
+		using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(PerforceMaterializer)}.{nameof(CleanAsync)}");
+		using ILoggerProgress status = _logger.BeginProgressScope("Cleaning files...");
+		Stopwatch timer = Stopwatch.StartNew();
+
+		await SaveStateAsync(TransactionStatus.Dirty, cancellationToken);
+		PerforceResponseList<CleanRecord> res = await perforce.TryCleanAsync(CleanOptions.ModifiedTimes, "//...", cancellationToken);
+		if (res.Succeeded)
+		{
+			List<CleanRecord> cleanedFiles = res.Data;
+			foreach (CleanRecord cr in cleanedFiles.Take(MaxFilesLogged))
+			{
+				_logger.LogInformation("Cleaned file: {File} {Action}", cr.DepotFile, cr.Action);
+			}
+			if (cleanedFiles.Count > MaxFilesLogged)
+			{
+				_logger.LogInformation(".. with {MoreCount} more files", cleanedFiles.Count - MaxFilesLogged);
+			}
+			span.SetAttribute("horde.pm.num_files", cleanedFiles.Count);
+		}
+		else
+		{
+			_logger.LogInformation("Clean skipped");
+		}
+		
+		await SaveStateAsync(TransactionStatus.Clean, cancellationToken);
+		status.Progress = $"({timer.Elapsed.TotalSeconds:0.0}s)";
+	}
 	
 	private async Task<(ClientRecord client, bool wasRecreated)> CreateOrUpdateClientAsync(bool forceCreate, CancellationToken cancellationToken)
 	{
@@ -695,16 +728,23 @@ public sealed class PerforceMaterializer : IWorkspaceMaterializer
 		return $"{exclude}{stream}{path} //{clientName}{path}";
 	}
 
-	private Task SaveStateAsync(TransactionStatus status, string client ,int changelist, int shelvedChangelist, List<WorkspaceFile> dirtyFiles, CancellationToken cancellationToken)
+	private Task SaveStateAsync(TransactionStatus status, string client, int changelist, int shelvedChangelist, List<WorkspaceFile> dirtyFiles, CancellationToken cancellationToken)
 	{
 		State pms = new (CurrentStateVersion, status, client, Identifier, _options.AgentWorkspace.Stream, changelist, shelvedChangelist, dirtyFiles);
 		return SaveStateAsync(pms, cancellationToken);
+	}
+	
+	private async Task SaveStateAsync(TransactionStatus status, CancellationToken cancellationToken)
+	{
+		State state = await LoadStateAsync(cancellationToken) ?? new State(CurrentStateVersion, status, "<not initialized>", Identifier, _options.AgentWorkspace.Stream, -1, -1, []);
+		await SaveStateAsync(state with { Status = status }, cancellationToken);
 	}
 	
 	private async Task SaveStateAsync(State state, CancellationToken cancellationToken)
 	{
 		try
 		{
+			Directory.CreateDirectory(_metadataDir.FullName); // Ensure metadata directory exists
 			string json = JsonSerializer.Serialize(state, s_jsonOptions);
 			await File.WriteAllTextAsync(_stateTempFile, json, cancellationToken);
 			File.Move(_stateTempFile, _stateFile, overwrite: true);

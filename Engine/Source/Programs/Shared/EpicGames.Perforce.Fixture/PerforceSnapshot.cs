@@ -102,7 +102,7 @@ public record WorkspaceSnapshot(int Change, int ShelvedChange, HashSet<Workspace
 	}
 }
 
-public record WorkspaceState(string Stream, int Cl, int ShelvedCl = 0, bool RemoveUntracked = true);
+public record WorkspaceState(string Stream, int Cl, int ShelvedCl = 0, bool RemoveUntracked = true, Action? OnPreSync = null, Action? OnPostSync = null);
 
 public class PerforceSnapshot(PerforceConnection perforce)
 {

@@ -129,13 +129,41 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		PerforceMaterializer.State? state = await pm.LoadStateForTestAsync(CancellationToken.None);
 		Assert.AreEqual(expectedChangeNum, state!.Changelist);
 	}
+
+	[TestMethod]
+	public async Task Sync_RemoveUntracked_Async()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		WorkspaceState ws = PerforceSnapshot.Main(2) with
+		{
+			RemoveUntracked = true,
+			OnPostSync = () => SimulateWorkspaceChanges(pm.SyncDir.FullName)
+		};
+		await SyncToStateAsync(pm, ws, CancellationToken.None);
+	}
+	
+	[TestMethod]
+	public async Task Sync_KeepUntracked_Async()
+	{
+		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
+		string addedFile = $"{pm.SyncDir.FullName}/Data/added.txt";
+		WorkspaceState ws = PerforceSnapshot.Main(2) with
+		{
+			RemoveUntracked = false,
+			OnPostSync = () => { File.WriteAllText(addedFile, "New file"); }
+		};
+		await SyncToStateAsync(pm, ws, CancellationToken.None);
+		
+		// Verify file is *not* cleaned up by materializer
+		Assert.AreEqual("New file", await File.ReadAllTextAsync(addedFile));
+	}
 	
 	[TestMethod]
 	public async Task Conform_RemoveUntracked_Async()
 	{
 		using PerforceMaterializer pm = CreatePm(PerforceSnapshot.FooMain);
-		await pm.SyncAsync(5, -1, new SyncOptions(), CancellationToken.None);
-		await File.WriteAllTextAsync(Path.Join(pm.SyncDir.FullName, _untrackedFile.clientFile), _untrackedFile.content);
+		await pm.SyncAsync(2, -1, new SyncOptions(), CancellationToken.None);
+		SimulateWorkspaceChanges(pm.SyncDir.FullName);
 		
 		await pm.ConformAsync(true, CancellationToken.None);
 		PerforceSnapshot.GetSnapshot().GetStream(PerforceSnapshot.FooMain).GetWorkspace(9).AssertDepotFiles(pm.SyncDir.FullName);
@@ -174,6 +202,10 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 			Stream = PerforceSnapshot.FooMain,
 			Method = "name=perforce"
 		};
+		
+		using PerforceMaterializer pm = CreatePm(raw.Stream, dataDir: Path.Join(TempDir.FullName, raw.Identifier), identifier: raw.Identifier);
+		await pm.SyncAsync(2, -1, new SyncOptions(), CancellationToken.None);
+		SimulateWorkspaceChanges(pm.SyncDir.FullName);
 		
 		ILogger logger = LoggerFactory.CreateLogger("PM");
 		ServiceCollection services = [];
@@ -280,9 +312,20 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 
 	private static async Task SyncToStateAsync(PerforceMaterializer pm, WorkspaceState state, CancellationToken cancellationToken)
 	{
+		state.OnPreSync?.Invoke();
 		await pm.SyncAsync(state.Cl, state.ShelvedCl, new SyncOptions { RemoveUntracked = state.RemoveUntracked }, cancellationToken);
 		PerforceSnapshot.GetSnapshot().GetStream(state.Stream).GetWorkspace(state.Cl, state.ShelvedCl).AssertDepotFiles(pm.SyncDir.FullName);
+
+		state.OnPostSync?.Invoke(); // Perform imaginary file operations to workspace
 		await pm.FinalizeAsync(cancellationToken);
+
+		if (state.RemoveUntracked)
+		{
+			// Only verify files on disk if they are expected to be cleaned up.
+			// Note that shelved CL is not checked for as state file/have-list does not represent that.
+			// Materializer simply p4 prints those. 
+			PerforceSnapshot.GetSnapshot().GetStream(state.Stream).GetWorkspace(state.Cl).AssertDepotFiles(pm.SyncDir.FullName);	
+		}
 		
 		PerforceMaterializer.State? pmState = await pm.LoadStateForTestAsync(cancellationToken);
 		Assert.AreEqual(state.Cl, pmState!.Changelist);
@@ -319,5 +362,20 @@ public class PerforceMaterializerTests : BasePerforceFixtureTest
 		change = await perforce.CreateChangeAsync(change);
 		await perforce.SubmitAsync(change.Number, SubmitOptions.None);
 	}
-}
 
+	private static void SimulateWorkspaceChanges(string rootDir)
+	{
+		// With CleanOptions.ModifiedTimes, last modified time of a file is too close in time for Perforce client to detect a change.
+		// We nudge it just by a second to simulate real-world behavior.
+		// Using digest-based change detection is simply unfeasible for the size of streams Horde handles.
+		_ = new FileInfo($"{rootDir}/main.cpp") { IsReadOnly = false };
+		File.AppendAllText($"{rootDir}/main.cpp", " appended text!");
+		_ = new FileInfo($"{rootDir}/main.cpp") { LastWriteTime = DateTime.Now - TimeSpan.FromSeconds(1) };
+
+		File.Move($"{rootDir}/main.h", $"{rootDir}/main-moved.h");
+		File.WriteAllText($"{rootDir}/Data/added.txt", "New file");
+				
+		_ = new FileInfo($"{rootDir}/common.h") { IsReadOnly = false };
+		File.Delete($"{rootDir}/common.h");
+	}
+}
