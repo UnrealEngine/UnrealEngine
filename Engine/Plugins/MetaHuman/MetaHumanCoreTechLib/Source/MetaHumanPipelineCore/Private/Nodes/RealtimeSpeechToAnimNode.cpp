@@ -257,7 +257,7 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 {
 	using namespace UE::NNE;
 
-	UNNEModelData* ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeAudio/solar-1-2700_blend-0v65.solar-1-2700_blend-0v65"));
+	UNNEModelData* ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), TEXT("/MetaHumanCoreTech/RealtimeAudio/xsada_face_base_fp32_v1_0_0.xsada_face_base_fp32_v1_0_0"));
 	if (!ModelData)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load streaming speech to animation model"));
@@ -309,11 +309,13 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 		return false;
 	}
 
-	FTensorShape TensorShape1 = FTensorShape::Make({ 16000 });
-	FTensorShape TensorShape2 = FTensorShape::Make({ 81 });
-	FTensorShape TensorShape3 = FTensorShape::Make({ 21 });
-	FTensorShape TensorShape4 = FTensorShape::Make({ 1 });
-	FTensorShape TensorShape5 = FTensorShape::Make({ 1 });
+	constexpr int32 BatchSize = 1;
+
+	FTensorShape TensorShape1 = FTensorShape::Make({ BatchSize, 16000 });
+	FTensorShape TensorShape2 = FTensorShape::Make({ BatchSize, 81 });
+	FTensorShape TensorShape3 = FTensorShape::Make({ BatchSize, 21 });
+	FTensorShape TensorShape4 = FTensorShape::Make({ BatchSize });
+	FTensorShape TensorShape5 = FTensorShape::Make({ BatchSize });
 
 	if (Model->SetInputTensorShapes({ TensorShape1, TensorShape2, TensorShape3, TensorShape4, TensorShape5 }) != UE::NNE::EResultStatus::Ok)
 	{
