@@ -59,6 +59,7 @@ private:
 	virtual bool BindToSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndex, const int32 SectionIndex, const int32 AssetLodIndex) override;
 	virtual void UnbindFromSkeletalMesh(USkeletalMesh* SkeletalMesh, const int32 MeshLodIndexx, const int32 SectionIndex) override;
 	virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
+	virtual void GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const override;
 	virtual TArray<TPair<FText, FText>> GetStats() const override;
 #endif  // #if WITH_EDITOR
 	virtual void RefreshBoneMapping(USkeletalMesh* SkeletalMesh) override {}

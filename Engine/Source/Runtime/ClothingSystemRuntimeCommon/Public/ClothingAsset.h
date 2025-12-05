@@ -76,12 +76,31 @@ namespace ClothingAssetUtils
 		int32 LodIndex);
 
 	/**
-	 * Clear all defomer section that relies on the specified cloth sim data bound to a LOD section.
+	 * Clear all deformer section that relies on the specified cloth sim data bound to a LOD section.
 	 * @param SkeletalMesh The skeletal mesh to clear.
 	 * @param UpdatedLodIndex The recently updated Skeletal Mesh LOD index from which the bias mapping needs to be cleared.
 	 * @param SectionIndex The section to clear.
 	 */
 	UE_API void ClearLODBiasMappings(USkeletalMesh& SkeletalMesh, const int32 UpdatedLodIndex, const int32 SectionIndex);
+
+	/**
+	 * Add extra cloth deformer mappings to cope with a different raytracing LOD than the one currently rendered.
+	 * @param Asset The Clothing Asset to use to generate the mapping of the section for all LODs above the updated LOD up to the max LOD.
+	 * @param SkeletalMesh The Skeletal Mesh for which to calculate the render deformer mapping
+	 * @param UpdatedLODIndex The Skeletal Mesh LOD that has just been updated. Only LOD from above this one will receive new bias mapping if they exist.
+	 * @param SectionIndex The Skeletal Mesh section index to update.
+	 * @param bSmoothTransition Whether to create a smooth transition area between skinned render vertices and deformed render vertices using the vertex mapping blend weight.
+	 * @param bUseMultipleInfluences Whether to use multiple simulation mesh triangles to set the deformer influences of the render vertices. 
+	 * @param SkinningKernelRadius The radius from which to search for the closest simulation mesh triangles.
+	 */
+	UE_API void UpdateLODBiasMappings(
+		const UClothingAssetBase& Asset,
+		const USkeletalMesh* SkeletalMesh,
+		const int32 UpdatedLODIndex,
+		const int32 SectionIndex, 
+		const bool bSmoothTransition = true,
+		const bool bUseMultipleInfluences = false,
+		const float SkinningKernelRadius = 20.f);
 
 	UE_DEPRECATED(5.7, "Unused low level function, will be removed or re-added as a member to FSkelMeshSection.")
 	UE_API void ClearSectionClothingData(FSkelMeshSection& Section);
@@ -163,6 +182,15 @@ public:
 	 * This should be called whenever the raytracing LOD bias has changed.
 	 */
 	UE_API virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh) override;
+
+	/**
+	 * Return the simulation mesh.
+	 * Used to calculate the LOD bias deformer mappings.
+	 * @param OutPositions The simulation mesh positions.
+	 * @param OutIndices The simulation mesh triangle indices.
+	 * @param OutMaxDistances The simulation mesh max distance attributes (0 for kinematic, >0 for dynamic). must match the number of positions.
+	 */
+	UE_API virtual void GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const override;
 
 	/** 
 	 * Callback envoked after weights have been edited.
@@ -356,9 +384,6 @@ private:
 #if WITH_EDITOR
 	// Return all LODs' stats.
 	virtual TArray<TPair<FText, FText>> GetStats() const override;
-
-	// Add extra cloth deformer mappings to cope with a different raytracing LOD than the one currently rendered.
-	void UpdateLODBiasMappings(const USkeletalMesh* SkeletalMesh, int32 UpdatedLODIndex, int32 SectionIndex);
 
 	// Helper functions used in PostPropertyChangeCb
 	void ReregisterComponentsUsingClothing();

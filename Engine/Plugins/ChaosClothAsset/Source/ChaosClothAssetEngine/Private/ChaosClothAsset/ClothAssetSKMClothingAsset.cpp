@@ -478,8 +478,7 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 	}
 
 	// Update the extra cloth deformer mapping LOD bias using this cloth entry
-	// TODO: Implement a generic form of LOD Bias mapping in ClothingAssetUtils (need to rework the clothing asset interface for this)
-	//UpdateLODBiasMappings(SkeletalMesh, MeshLodIndex, SectionIndex);
+	ClothingAssetUtils::UpdateLODBiasMappings(*this, SkeletalMesh, MeshLodIndex, SectionIndex);
 
 	return true;
 }
@@ -494,7 +493,63 @@ void UChaosClothAssetSKMClothingAsset::UnbindFromSkeletalMesh(USkeletalMesh* Ske
 
 void UChaosClothAssetSKMClothingAsset::UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh)
 {
-	// TODO: Implement a generic form of LOD Bias mapping in ClothingAssetUtils (need to rework the clothing asset interface for this)
+	check(SkeletalMesh);
+
+	if (FSkeletalMeshModel* const SkeletalMeshModel = SkeletalMesh->GetImportedModel())
+	{
+		// Iterate through all source LODs with cloth that could lead to upper (raytraced) sections needing some additional mapping
+		TIndirectArray<FSkeletalMeshLODModel>& LODModels = SkeletalMeshModel->LODModels;
+
+		for (int32 LODIndex = LODModels.Num() - 1; LODIndex >= 0; --LODIndex)  // Iterate in reverse order to allow shrinking the mapping array first
+		{
+			// Go through all sections to find the one(s?) that uses this cloth asset and clear the existing bias mappings
+			TArray<FSkelMeshSection>& Sections = LODModels[LODIndex].Sections;
+
+			for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); ++SectionIndex)
+			{
+				if (Sections[SectionIndex].ClothingData.AssetGuid == GetAssetGuid())
+				{
+					Sections[SectionIndex].ClothMappingDataLODs.SetNum(1);  // Only keep ClothMappingDataLODs[0] that is the same LOD mapping to remove LOD bias mappings
+
+					if (SkeletalMesh->GetSupportRayTracing())  // This conditional is inside the loop so that the SetNum(1) can removed the unused bias mappings
+					{
+						// Updates the upper LODs mappings of the specified section from this LODIndex
+						ClothingAssetUtils::UpdateLODBiasMappings(*this, SkeletalMesh, LODIndex, SectionIndex);
+					}
+				}
+			}
+		}
+	}
+}
+
+void UChaosClothAssetSKMClothingAsset::GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const
+{
+	using namespace UE::Chaos::ClothAsset;
+
+	OutPositions.Reset();
+	OutIndices.Reset();
+	OutMaxDistances.Reset();
+
+	if (Asset && ClothSimulationModelIndex >= 0 && ClothSimulationModelIndex < Asset->GetNumClothSimulationModels())
+	{
+		const TSharedPtr<const FChaosClothSimulationModel> ClothSimulationModel = Asset->GetClothSimulationModel(ClothSimulationModelIndex);
+		if (ClothSimulationModel && InMeshLodIndex >= 0 && InMeshLodIndex < ClothSimulationModel->GetNumLods())
+		{
+			OutPositions = ClothSimulationModel->GetPositions(InMeshLodIndex);
+			OutIndices = ClothSimulationModel->GetIndices(InMeshLodIndex);
+
+			const TArray<TSharedRef<const FManagedArrayCollection>>& Collections = Asset->GetCollections(ClothSimulationModelIndex);
+			if (Collections.IsValidIndex(InMeshLodIndex))
+			{
+				const TSharedRef<const FManagedArrayCollection>& Collection = Collections[InMeshLodIndex];
+				FCollectionClothConstFacade ClothFacade(Collection);
+				::Chaos::Softs::FCollectionPropertyConstFacade PropertyFacade(Collection);
+
+				FPointWeightMap MaxDistances = FClothEngineTools::GetMaxDistanceWeightMap(ClothFacade, PropertyFacade, ClothSimulationModel->GetNumVertices(InMeshLodIndex));
+				OutMaxDistances = MoveTemp(MaxDistances.Values);
+			}
+		}
+	}
 }
 
 TArray<TPair<FText, FText>> UChaosClothAssetSKMClothingAsset::GetStats() const

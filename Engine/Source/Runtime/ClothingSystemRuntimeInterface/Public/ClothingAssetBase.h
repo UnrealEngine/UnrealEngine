@@ -66,6 +66,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void UpdateAllLODBiasMappings(USkeletalMesh* SkeletalMesh)
 	PURE_VIRTUAL(UClothingAssetBase::UpdateAllLODBiasMappings, return;);
 
+	/**
+	 * Return the simulation mesh.
+	 * Used to calculate the LOD bias deformer mappings.
+	 * @param InMeshLodIndex The bound skeletal mesh LOD (in case this clothing data hold multiple LODs).
+	 * @param OutPositions The simulation mesh positions.
+	 * @param OutIndices The simulation mesh triangle indices.
+	 * @param OutMaxDistances The simulation mesh max distance attributes (0 for kinematic, >0 for dynamic). must match the number of positions.
+	 */
+	virtual void GetSimulationMesh(const int32 InMeshLodIndex, TArray<FVector3f>& OutPositions, TArray<uint32>& OutIndices, TArray<float>& OutMaxDistances) const
+	PURE_VIRTUAL(UClothingAssetBase::GetSimulationMesh, return;);
+
 	/** Add a new LOD class instance. */
 	UE_DEPRECATED(5.7, "Use UClothingAssetCommon::AddNewLod() instead.")
 	virtual int32 AddNewLod()
