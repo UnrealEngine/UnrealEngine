@@ -1180,6 +1180,7 @@ namespace UnrealBuildTool
 				.Arg("ConstructedToken", Role.Use)
 				.Suspends();
 			Inst("BeginModule")
+				.Arg("Dest", Role.UnifyDef)
 				.Arg("ModuleName", Role.Immediate, Arity.Fixed, "VUniqueString");
 			Inst("EndModule");
 			Inst("RenameSubobjectsOfGlobalField")

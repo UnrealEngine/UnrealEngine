@@ -4947,24 +4947,27 @@ class AUTORTFM_DISABLE FInterpreter
 	END_OP_CASE(EndDefaultConstructor)
 	BEGIN_OP_CASE(BeginModule)
 	{
-		const FString ModuleName = FString::Printf(TEXT("%hs"), *FUtf8String{Op.ModuleName.Get()->AsStringView()});
-		V_DIE_IF(ModuleName.IsEmpty());
 		UPackage* Package = Cast<UPackage>(FInstantiationScope::Context.Outer);
 		if (!Package)
 		{
 			Package = GetTransientPackage();
 		}
-		UClass* Module = FindObject<UClass>(Package, ModuleName);
-		if (!Module)
+		UClass* Module = nullptr;
 		{
-			Module = NewObject<UClass>(Package, *ModuleName, RF_Public);
-			UStruct* Super = UObject::StaticClass();
-			Module->SetSuperStruct(Super);
-			Module->PropertyLink = Super->PropertyLink;
-			Module->Bind();
-			Module->StaticLink(/* bRelinkExistingProperties = */ true);
-			Module->CollectBytecodeAndPropertyReferencedObjectsRecursively();
-			Module->AssembleReferenceTokenStream(/* bForce = */ true);
+			const FString ModuleName = FString::Printf(TEXT("%hs"), *FUtf8String{Op.ModuleName.Get()->AsStringView()});
+			V_DIE_IF(ModuleName.IsEmpty());
+			Module = FindObject<UClass>(Package, ModuleName);
+			if (!Module)
+			{
+				Module = NewObject<UClass>(Package, *ModuleName, RF_Public);
+				UStruct* Super = UObject::StaticClass();
+				Module->SetSuperStruct(Super);
+				Module->PropertyLink = Super->PropertyLink;
+				Module->Bind();
+				Module->StaticLink(/* bRelinkExistingProperties = */ true);
+				Module->CollectBytecodeAndPropertyReferencedObjectsRecursively();
+				Module->AssembleReferenceTokenStream(/* bForce = */ true);
+			}
 		}
 		UObject* ModuleCDO = nullptr;
 		if (CVarUObjectLeniency.GetValueOnAnyThread())
@@ -4989,6 +4992,8 @@ class AUTORTFM_DISABLE FInterpreter
 		FInstantiationContext ModuleContext{FInstantiationScope::Context};
 		ModuleContext.Outer = ModuleCDO;
 		InstantiationContext.Emplace(ModuleContext);
+
+		DEF(Op.Dest, Module);
 	}
 	END_OP_CASE(BeginModule)
 	BEGIN_OP_CASE(EndModule)
