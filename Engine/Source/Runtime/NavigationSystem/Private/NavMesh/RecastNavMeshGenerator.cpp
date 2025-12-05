@@ -5551,6 +5551,8 @@ bool FRecastNavMeshGenerator::ConstructTiledNavMesh()
 	dtNavMesh* DetourMesh = dtAllocNavMesh();	
 	if (DetourMesh)
 	{
+		ensureMsgf(DestNavMesh, TEXT("ConstructTiledNavMesh doesn't have a valid DestNavMesh"));
+
 		++Version;
 		
 		dtNavMeshParams TiledMeshParameters;
@@ -5589,17 +5591,10 @@ bool FRecastNavMeshGenerator::ConstructTiledNavMesh()
 			else
 			{
 				bSuccess = true;
-				if (!ensureMsgf(DestNavMesh, TEXT("ConstructTiledNavMesh doesn't have a valid DestNavMesh")))
+
+				if (!ensureMsgf(DestNavMesh->GetRecastNavMeshImpl(), TEXT("ConstructTiledNavMesh doesn't have a valid DestNavMesh->GetRecastNavMeshImpl")))
 				{
 					bSuccess = false;
-				}
-
-				if (bSuccess)
-				{
-					if (!ensureMsgf(DestNavMesh->GetRecastNavMeshImpl(), TEXT("ConstructTiledNavMesh doesn't have a valid DestNavMesh->GetRecastNavMeshImpl")))
-					{
-						bSuccess = false;
-					}
 				}
 
 				if (bSuccess)
