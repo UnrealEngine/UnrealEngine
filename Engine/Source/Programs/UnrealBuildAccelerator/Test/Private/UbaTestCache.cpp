@@ -580,6 +580,7 @@ namespace uba
 				NetworkClient client(ctorSuccess, { logWriter });
 				CacheClientCreateInfo ccci(logWriter, storageServer, client, session);
 				ccci.useRoots = false;
+				ccci.useMappingForCreatedCas = false; // Needed since cacheclient and server shares same cas and we don't want cas to be evicted
 				CacheClient cacheClient(ccci);
 
 				CHECK_TRUE(client.Connect(tcpBackend, TC("127.0.0.1"), port));

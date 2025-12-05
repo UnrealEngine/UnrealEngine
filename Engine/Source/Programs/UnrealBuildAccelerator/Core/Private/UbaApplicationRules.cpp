@@ -28,6 +28,14 @@ namespace uba
 
 	GlobalRules g_globalRules;
 
+	
+	bool SupportsLinkerPlaceholder(StringView fileName)
+	{
+		return fileName.EndsWith(TCV(".pdb"))
+			|| fileName.EndsWith(TCV(".exe"))
+			|| fileName.EndsWith(TCV(".dll"));
+	}
+
 
 	class ApplicationRulesDotnet : public ApplicationRules
 	{
@@ -243,6 +251,8 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual bool SupportsPlaceholder(StringView fileName) const override { return SupportsLinkerPlaceholder(fileName); }
 	};
 
 	class ApplicationRulesLldLinkExe : public ApplicationRulesVcLink
@@ -270,6 +280,8 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual bool SupportsPlaceholder(StringView fileName) const override { return SupportsLinkerPlaceholder(fileName); }
 	};
 
 	class ApplicationRulesRadLinkExe : public ApplicationRulesVcLink
@@ -298,6 +310,8 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual bool SupportsPlaceholder(StringView fileName) const override { return SupportsLinkerPlaceholder(fileName); }
 	};
 
 	// ==== Clang tool chain ====
@@ -496,6 +510,8 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual bool SupportsPlaceholder(StringView fileName) const override { return fileName.EndsWith(TCV(".self")); }
 	};
 
 	class ApplicationRulesClangPlusPlusExePlatform2 : public ApplicationRulesClangPlusPlusExe
@@ -543,6 +559,8 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual bool SupportsPlaceholder(StringView fileName) const override { return fileName.EndsWith(TCV(".self")); }
 	};
 
 	class ApplicationRulesStageSplitMergeApplication : public ApplicationRules

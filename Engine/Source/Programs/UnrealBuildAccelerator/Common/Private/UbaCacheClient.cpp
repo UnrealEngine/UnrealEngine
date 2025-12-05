@@ -171,6 +171,7 @@ namespace uba
 		m_validateCacheWritesInput = info.validateCacheWritesInput;
 		m_validateCacheWritesOutput = info.validateCacheWritesOutput;
 		m_useCacheHit = info.useCacheHit;
+		m_useMappingForCreatedCas = info.useMappingForCreatedCas;
 		m_useRoots = info.useRoots;
 		m_connected = false;
 
@@ -302,6 +303,8 @@ namespace uba
 
 		TimerScope buildTs(stats.build);
 
+		// This is here to make sure cache client can use dropped cas entries without making them permanent
+		// .. which means that it needs to ref count the cas entries until it is done with them
 		Vector<StorageImpl::CasEntry*> refCountedCas;
 		auto refCountedCasGuard = MakeGuard([&]()
 			{
@@ -440,7 +443,8 @@ namespace uba
 					StorageImpl::CasEntry* casEntry = nullptr;
 					if (!m_storage.StoreCasFile(casKey, path.data, CasKeyZero, deferCreation, &casEntry))
 						return m_logger.Info(TC("Failed to store output file %s when writing to cache"), path.data).ToFalse();
-					refCountedCas.push_back(casEntry);
+					if (casEntry)
+						refCountedCas.push_back(casEntry);
 				}
 				else
 				{
@@ -529,7 +533,7 @@ namespace uba
 			return false;
 
 		// actual cache entry now when we know server has the needed tables
-		if (!SendCacheEntry(tws, bucket, stats, rootPaths, cmdKey, inputsStringToCasKey, outputsStringToCasKey, logLines, logLinesSize))
+		if (!SendCacheEntry(tws, bucket, stats, rootPaths, cmdKey, inputsStringToCasKey, outputsStringToCasKey, logLines, logLinesSize, info))
 			return false;
 
 
@@ -572,7 +576,7 @@ namespace uba
 			return false;
 		if (!outResult.hit)
 			return false;
-		return FetchFilesFromCache(outResult, context);
+		return FetchFilesFromCache(outResult, context, false);
 	}
 
 	bool CacheClient::FetchFromCache(CacheResult& outResult, const RootPaths& rootPaths, u32 bucketId, const ProcessStartInfo& info)
@@ -582,7 +586,7 @@ namespace uba
 			return false;
 		if (!outResult.hit)
 			return false;
-		return FetchFilesFromCache(outResult, context);
+		return FetchFilesFromCache(outResult, context, false);
 	}
 
 	bool CacheClient::FetchEntryFromCache(CacheResult& outResult, FetchContext& context, u32 bucketId)
@@ -956,7 +960,7 @@ namespace uba
 		return false;
 	}
 
-	bool CacheClient::FetchFilesFromCache(CacheResult& outResult, FetchContext& context)
+	bool CacheClient::FetchFilesFromCache(CacheResult& outResult, FetchContext& context, bool writePlaceholders)
 	{
 		UBA_ASSERT(context.bucket);
 		auto& bucket = *context.bucket;
@@ -1000,7 +1004,7 @@ namespace uba
 				KernelStatsScope _(scope.kernelStats);
 				UBA_TRACE_FETCH_HINT_SCOPE("FetchFile")
 				TimerScope fts(scope.cacheStats.fetchOutput);
-				if (!FetchFile(*context.bucket, context.rootPaths, context.info, scope.cacheStats, scope.storageStats, *it))
+				if (!FetchFile(*context.bucket, context.rootPaths, context.info, scope.cacheStats, scope.storageStats, *it, writePlaceholders))
 					fetchSuccess = false;
 
 			}, AsView(TC("CacheFetchOutput")));
@@ -1010,13 +1014,23 @@ namespace uba
 		return success;
 	}
 
-	bool CacheClient::FetchFile(Bucket& bucket, const RootPaths& rootPaths, const ProcessStartInfo& info, CacheFetchStats& cacheStats, StorageStats& storageStats, u32 casKeyOffset)
+	bool CacheClient::FetchFile(Bucket& bucket, const RootPaths& rootPaths, const ProcessStartInfo& info, CacheFetchStats& cacheStats, StorageStats& storageStats, u32 casKeyOffset, bool writePlaceholders)
 	{
 		StringBuffer<MaxPath> path;
 		CasKey casKey;
 		if (!GetLocalPathAndCasKey(bucket, rootPaths, path, casKey, bucket.serverCasKeyTable, bucket.serverPathTable, casKeyOffset))
 			return false;
 		UBA_ASSERT(IsCompressed(casKey));
+
+		if (writePlaceholders)
+		{
+			UBA_ASSERT(info.rules);
+			if (info.rules->SupportsPlaceholder(path))
+			{
+				FileAccessor destinationFile(m_logger, path.data);
+				return destinationFile.CreateWrite() && destinationFile.Close();
+			}
+		}
 
 		FileFetcher fetcher { m_storage.m_bufferSlots, storageStats };
 		fetcher.m_errorOnFail = false;
@@ -1286,7 +1300,7 @@ namespace uba
 		return true;
 	}
 
-	bool CacheClient::SendCacheEntry(TrackWorkScope& tws, Bucket& bucket, CacheSendStats& stats, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize)
+	bool CacheClient::SendCacheEntry(TrackWorkScope& tws, Bucket& bucket, CacheSendStats& stats, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, const ProcessStartInfo& info)
 	{
 		StackBinaryReader<1024> reader;
 
@@ -1336,7 +1350,7 @@ namespace uba
 			TimerScope createCasTs(stats.createCas);
 			StorageImpl::CasEntry* casEntry;
 
-			if (m_storage.HasCasFile(casKey, &casEntry, true))
+			if (m_storage.HasCasFile(casKey, &casEntry, m_useMappingForCreatedCas))
 			{
 				createCasTs.Leave();
 
@@ -1378,6 +1392,13 @@ namespace uba
 						return false;
 					fileData = file.GetData();
 					fileSize = file.GetSize();
+				}
+
+				if (fileSize == 0)
+				{
+					UBA_ASSERT(info.rules);
+					if (info.rules->SupportsPlaceholder(path)) // TODO: This should also check if placeholder writing is enabled but not available
+						return m_logger.Warning(TC("File %s has size 0 and supports placeholders.. so it is likely we are sending a placeholder file. Investigate!!"), path.data);
 				}
 
 				if (!SendFile(logger, m_client, &m_storage.m_workManager, casKey, fileData, fileSize, path.data))

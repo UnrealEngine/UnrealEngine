@@ -199,6 +199,12 @@ namespace uba
 			return false;
 		}
 
+		// Files that can be written as placeholders if WritePlaceholders is enabled
+		virtual bool SupportsPlaceholder(StringView fileName) const
+		{
+			return false;
+		}
+
 		u32 index = ~0u;
 	};
 

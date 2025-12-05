@@ -49,6 +49,7 @@ namespace uba
 		bool validateCacheWritesOutput = false; // Set to true to validate cas of all output files before sent to cache
 		bool useRoots = true; // Set this to false to allow paths that are not under roots and to not fix them up
 		bool useCacheHit = true; // Set this to false to ignore found cache hits.. this is for debugging/testing only
+		bool useMappingForCreatedCas = true; // Set to this to false to make sure cas created when sending cas are stored on disk
 		const tchar* hint = TC(""); // Hint will show up in cache server log
 	};
 
@@ -103,7 +104,7 @@ namespace uba
 		};
 
 		bool FetchEntryFromCache(CacheResult& outResult, FetchContext& context, u32 bucketId);
-		bool FetchFilesFromCache(CacheResult& outResult, FetchContext& context);
+		bool FetchFilesFromCache(CacheResult& outResult, FetchContext& context, bool writePlaceholders);
 
 	private:
 		struct FetchScope;
@@ -113,11 +114,11 @@ namespace uba
 		// No inlining because they use lots of stack space
 		UBA_NOINLINE bool SendPathTable(Bucket& bucket, CacheSendStats& stats, u32 requiredPathTableSize);
 		UBA_NOINLINE bool SendCasTable(Bucket& bucket, CacheSendStats& stats, u32 requiredCasTableSize);
-		UBA_NOINLINE bool SendCacheEntry(TrackWorkScope& tws, Bucket& bucket, CacheSendStats& stats, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize);
+		UBA_NOINLINE bool SendCacheEntry(TrackWorkScope& tws, Bucket& bucket, CacheSendStats& stats, const RootPaths& rootPaths, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize, const ProcessStartInfo& info);
 		UBA_NOINLINE bool SendCacheEntryMessage(BinaryReader& out, Bucket& bucket, CacheSendStats& stats, const CasKey& cmdKey, const Map<u32, u32>& inputsStringToCasKey, const Map<u32, u32>& outputsStringToCasKey, const u8* logLines, u64 logLinesSize);
 		UBA_NOINLINE bool FetchCasTable(TrackWorkScope& tws, Bucket& bucket, CacheFetchStats& stats, u32 requiredCasTableOffset);
 		UBA_NOINLINE bool FetchPathTable(TrackWorkScope& tws, Bucket& bucket, CacheFetchStats& stats, u32 requiredPathTableOffset);
-		UBA_NOINLINE bool FetchFile(Bucket& bucket, const RootPaths& rootPaths, const ProcessStartInfo& info, CacheFetchStats& cacheStats, StorageStats& storageStats, u32 casKeyOffset);
+		UBA_NOINLINE bool FetchFile(Bucket& bucket, const RootPaths& rootPaths, const ProcessStartInfo& info, CacheFetchStats& cacheStats, StorageStats& storageStats, u32 casKeyOffset, bool writePlaceholders);
 		template<typename TableType> bool FetchCompactTable(u32 bucketId, TableType& table, u32 requiredTableOffset, u8 messageType);
 		bool HasEnoughCasData(Bucket& bucket, u32 requiredCasTableOffset);
 		bool HasEnoughPathData(Bucket& bucket, u32 requiredPathTableOffset);
@@ -142,6 +143,7 @@ namespace uba
 		bool m_validateCacheWritesOutput;
 		bool m_useRoots;
 		bool m_useCacheHit;
+		bool m_useMappingForCreatedCas;
 
 		Atomic<bool> m_connected;
 

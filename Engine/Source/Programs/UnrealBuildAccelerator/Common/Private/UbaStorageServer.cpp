@@ -155,6 +155,14 @@ namespace uba
 		return res;
 	}
 
+	bool StorageServer::WritePlaceholder(const CasKey& casKey, const tchar* destination, u32 clientId)
+	{
+		bool res = StorageImpl::WritePlaceholder(casKey, destination, clientId);
+		if (clientId != 0)
+			ReleaseActiveRefCount(casKey, clientId);
+		return res;
+	}
+
 	void StorageServer::ActiveFetch::Release(StorageServer& server, const tchar* reason)
 	{
 		if (ownsMapping)

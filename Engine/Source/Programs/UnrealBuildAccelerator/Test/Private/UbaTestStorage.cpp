@@ -246,7 +246,7 @@ namespace uba
 				{
 					if (fileNameKey != testFileNameKey)
 						return false;
-					out.handle = memHandle;
+					out.handle = sharedMem.DuplicateHandle(memHandle, TC(""));
 					out.size = 1;
 					out.dropCasAfterUse = true;
 					out.createIndependentMapping = true;

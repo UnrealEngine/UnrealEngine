@@ -873,7 +873,7 @@ namespace uba
 
 					ProcessStartInfo2& si = *info;
 
-					bool success = cacheInfo->client->FetchFilesFromCache(cacheInfo->result, *cacheInfo);
+					bool success = cacheInfo->client->FetchFilesFromCache(cacheInfo->result, *cacheInfo, m_session.WritePlaceholders());
 					--m_activeCacheDownloads;
 
 					if (success)

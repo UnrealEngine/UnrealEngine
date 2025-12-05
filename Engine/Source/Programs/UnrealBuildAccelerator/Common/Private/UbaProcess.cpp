@@ -645,7 +645,7 @@ namespace uba
 			else
 			{
 				if (m_startInfo.writeOutputFilesOnFail || m_startInfo.rules->IsExitCodeSuccess(m_nativeProcessExitCode))
-					if (!WriteFilesToDisk(true))
+					if (!WriteFilesToDisk())
 						exitCode = UBA_EXIT_CODE(1);
 			}
 
@@ -684,9 +684,10 @@ namespace uba
 			else
 				break;
 
+			// TODO: This should probably do much more cleanup..
+			// This is the retry cleanup if the process crashes
 			m_logLines.clear();
 			m_trackedInputs.clear();
-
 			m_shared.writtenFiles.clear();
 		}
 
@@ -745,6 +746,8 @@ namespace uba
 
 		if (!m_parentProcess)
 		{
+			CleanupWrittenFiles();
+
 			for (auto& memoryHandle : m_shared.sharedMemoryHandles)
 				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, memoryHandle, TC(""));
 			m_shared.sharedMemoryHandles.clear();
@@ -1455,7 +1458,7 @@ namespace uba
 
 	bool ProcessImpl::HandleFlushWrittenFiles(BinaryReader& reader, BinaryWriter& writer)
 	{
-		WriteFilesToDisk(false);
+		WriteFilesToDisk();
 		bool result = m_session.FlushWrittenFiles(*this);
 		writer.WriteBool(result);
 		return true;
@@ -1497,7 +1500,7 @@ namespace uba
 		kernelStats.Write(statsWriter);
 		BinaryReader statsReader(statsWriter.GetData(), 0, statsWriter.GetPosition());
 
-		WriteFilesToDisk(false);
+		WriteFilesToDisk();
 
 		bool newProcess = false;
 		m_exitCode = prevExitCode;
@@ -1506,6 +1509,8 @@ namespace uba
 		m_exitCode = ~0u;
 		if (!newProcess)
 			return true;
+
+		CleanupWrittenFiles();
 
 		m_startInfo.argumentsStr = nextProcess.arguments;
 		m_startInfo.descriptionStr = nextProcess.description;
@@ -1629,7 +1634,7 @@ namespace uba
 		return true;
 	}
 
-	bool ProcessImpl::WriteFilesToDisk(bool isExiting)
+	bool ProcessImpl::WriteFilesToDisk()
 	{
 		Vector<WrittenFile*> files;
 		TimerScope ts(m_processStats.writeFiles);
@@ -1662,6 +1667,17 @@ namespace uba
 				writer.WriteString(kv.second.name);
 		}
 		return true;
+	}
+
+	void ProcessImpl::CleanupWrittenFiles()
+	{
+		for (auto& kv : m_shared.writtenFiles)
+			if (auto entry = kv.second.entryToReduceRefCount)
+			{
+				kv.second.entryToReduceRefCount = nullptr;
+				SCOPED_FUTEX(entry->lock, entryLock);
+				--entry->refCount;
+			}
 	}
 
 	const tchar* ProcessImpl::InternalGetChildLogFile(StringBufferBase& temp)

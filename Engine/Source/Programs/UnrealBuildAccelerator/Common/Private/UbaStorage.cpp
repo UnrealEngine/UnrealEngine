@@ -363,6 +363,8 @@ namespace uba
 		if (m_externalFileMappingsProvider)
 		{
 			ExternalFileMapping externalMapping;
+			auto externalMappingGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, externalMapping.handle, TC("ExternalFileMapping")); });
+
 			if (m_externalFileMappingsProvider(externalMapping, fileNameKey, fileName))
 			{
 				MemoryMappingScope scope(m_logger, m_sharedMemory);
@@ -370,8 +372,8 @@ namespace uba
 				if (!fileMem)
 					return false;
 				out.sourceStoredSize = externalMapping.storedSize;
-				out.isIndependent = externalMapping.createIndependentMapping;
-				out.dropAfterUse = externalMapping.dropCasAfterUse;
+				out.isIndependent = externalMapping.createIndependentMapping || useMapping;
+				out.dropAfterUse = externalMapping.dropCasAfterUse || useMapping;
 				if (externalMapping.createIndependentMapping)
 				{
 					CompressWriter w(m_logger, m_sharedMemory, m_bufferSlots, m_workManager, Stats(), m_casCompressor, m_casCompressionLevel, m_asyncUnmapViewOfFile);
@@ -1758,6 +1760,7 @@ namespace uba
 
 
 		ExternalFileMapping externalMapping;
+		auto externalMappingGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, externalMapping.handle, TC("ExternalFileMapping")); });
 
 		u64 fileSize = 0;
 		u64 storedSize = 0;
@@ -2300,6 +2303,8 @@ namespace uba
 	bool StorageImpl::CalculateCasKey(CasKey& out, StringKey fileNameKey, const tchar* fileName)
 	{
 		ExternalFileMapping externalMapping;
+		auto externalMappingGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, externalMapping.handle, TC("ExternalFileMapping")); });
+
 		if (m_externalFileMappingsProvider && m_externalFileMappingsProvider(externalMapping, fileNameKey, fileName))
 		{
 			MemoryMappingScope scope(m_logger, m_sharedMemory);
@@ -2591,6 +2596,12 @@ namespace uba
 			}
 		}
 
+	}
+
+	bool StorageImpl::WritePlaceholder(const CasKey& casKey, const tchar* destination, u32 clientId)
+	{
+		FileAccessor destinationFile(m_logger, destination);
+		return destinationFile.CreateWrite() && destinationFile.Close();
 	}
 
 	bool StorageImpl::FakeCopy(const CasKey& casKey, const tchar* destination, u64 size, u64 lastWritten, u32 fileAttributes, bool deleteExisting)

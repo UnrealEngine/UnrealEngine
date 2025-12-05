@@ -217,6 +217,7 @@ namespace uba
 		table.GetValueAsBool(allowSpecialApplications, TC("AllowSpecialApplications"));
 		table.GetValueAsBool(suppressLogging, TC("SuppressLogging"));
 		table.GetValueAsBool(shouldWriteToDisk, TC("ShouldWriteToDisk"));
+		table.GetValueAsBool(writePlaceholders, TC("WritePlaceholders"));
 		table.GetValueAsBool(traceEnabled, TC("TraceEnabled"));
 		table.GetValueAsBool(detailedTrace, TC("DetailedTrace"));
 		table.GetValueAsBool(traceChildProcesses, TC("TraceChildProcesses"));
@@ -288,10 +289,12 @@ namespace uba
 			if (!mem)
 				return m_logger.Error(TC("Failed to map view of filehandle for read %s (%s)"), file.name.c_str(), LastErrorToText().data);
 
-			//PrefetchVirtualMemory(mem, fileSize);
+			bool shouldWritePlaceholder = m_writePlaceholders && rules.SupportsPlaceholder(file.name);
 
 			if (storeCompressed)
 			{
+				UBA_ASSERT(!shouldWritePlaceholder);
+
 				Storage::WriteResult res;
 				CompressedFileHeader header { CalculateCasKey(mem, fileSize, true, &m_workManager, file.name.c_str()) };
 
@@ -310,6 +313,8 @@ namespace uba
 
 				if (shouldDevirtualize)
 				{
+					UBA_ASSERT(!shouldWritePlaceholder);
+
 					// Need to turn paths back into local paths
 
 					if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
@@ -325,9 +330,16 @@ namespace uba
 				}
 				else
 				{
-					if (!WriteMemoryToDisk(destinationFile, mem, fileSize))
+					u64 writeSize = fileSize;
+					if (shouldWritePlaceholder)
+					{
+						writeSize = 0; // If writing placeholders we are ok with file size 0
+						shouldKeepInMemory = true; // Must keep in memory in case we want to use the cache
+					}
+
+					if (!WriteMemoryToDisk(destinationFile, mem, writeSize))
 						return false;
-					writtenSize = fileSize;
+					writtenSize = writeSize;
 				}
 
 				if (u64 time = file.lastWriteTime)
@@ -394,6 +406,10 @@ namespace uba
 				//m_logger.Info(TC("KEEPING %s"), file.name.c_str());
 				++m_independentMappingCreated;
 				++m_independentMappingActive;
+
+				// This is used to really make sure file stays in memory until process has called the exit callback
+				file.entryToReduceRefCount = &entry;
+				++entry.refCount;
 
 				if (shouldWriteToDisk) // If writing to disk we only keep file in memory for 3 seconds until we evict it
 				{
@@ -1759,9 +1775,9 @@ namespace uba
 
 		m_runningRemote = runningRemote;
 		m_allowCustomAllocator = info.allowCustomAllocator;
-		m_allowMemoryMaps = info.allowMemoryMaps;
-		m_allowKeepFilesInMemory = info.allowKeepFilesInMemory;
-		m_allowOutputFiles = info.allowOutputFiles;
+		m_allowMemoryMaps = info.allowMemoryMaps && IsWindows;
+		m_allowKeepFilesInMemory = info.allowKeepFilesInMemory && IsWindows;
+		m_allowOutputFiles = info.allowOutputFiles && IsWindows;
 		m_allowSpecialApplications = info.allowSpecialApplications;
 		m_suppressLogging = info.suppressLogging;
 		if (!info.allowMemoryMaps)
@@ -1770,6 +1786,7 @@ namespace uba
 			m_keepOutputFileMemoryMapsThreshold = info.keepOutputFileMemoryMapsThreshold;
 		m_shouldWriteToDisk = info.shouldWriteToDisk;
 		UBA_ASSERTF(m_shouldWriteToDisk || m_allowMemoryMaps, TC("Can't disable both should write to disk and allow memory maps"));
+		m_writePlaceholders = info.writePlaceholders && m_allowMemoryMaps;
 
 		m_storeIntermediateFilesCompressed = info.storeIntermediateFilesCompressed && IsWindows; // Non-windows not implemented (yet)
 		m_readIntermediateFilesCompressed = (m_storeIntermediateFilesCompressed || (info.readIntermediateFilesCompressed && IsWindows)) && !runningRemote; // with remote we decompress the files into memory
@@ -1973,14 +1990,12 @@ namespace uba
 					return false;
 				FileMappingEntry& entry = findIt->second;
 				lookupLock.Leave();
+
 				SCOPED_FUTEX_READ(entry.lock, entryLock);
 				if (!entry.handled || !entry.success || !entry.memoryHandle.IsValid())
 					return false;
 				
-				if (entry.canBeFreed) // TODO: Hand over ref counting?
-					return false;
-
-				out.handle = entry.memoryHandle;
+				out.handle = m_sharedMemory.DuplicateHandle(entry.memoryHandle, TC("ExternalFileMapping"));
 				out.offset = entry.memoryOffset;
 				out.size = entry.contentSize;
 				out.lastWriteTime = entry.lastWriteTime;

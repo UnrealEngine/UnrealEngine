@@ -97,6 +97,7 @@ namespace uba
 		const tchar* GetRootDir(); // Root dir for session files
 		const tchar* GetSessionDir(); // Session dir
 		bool ShouldStoreIntermediateFilesCompressed() const { return m_storeIntermediateFilesCompressed; }
+		bool WritePlaceholders() const { return m_writePlaceholders; }
 		bool HasDetailedtrace() const { return m_detailedTrace; }
 
 		// Will write current state of trace directly to disk
@@ -246,6 +247,7 @@ namespace uba
 		bool m_allowSpecialApplications;
 		bool m_suppressLogging;
 		bool m_shouldWriteToDisk;
+		bool m_writePlaceholders;
 		bool m_detailedTrace;
 		bool m_traceChildProcesses;
 		bool m_traceWrittenFiles;
@@ -394,6 +396,7 @@ namespace uba
 		DependencyCrawler m_dependencyCrawler;
 
 		friend class ProcessImpl;
+		friend struct WrittenFile;
 	};
 
 	void GenerateNameForProcess(StringBufferBase& out, const tchar* arguments, u32 counterSuffix);
@@ -608,6 +611,10 @@ namespace uba
 		u64 memoryWritten = 0;
 		u64 lastWriteTime = 0;
 		u32 attributes = 0;
+
+		// TODO: Ugly placement of this pointer.
+		// Here to make sure FileMappingEntry is not garbage collecting before process exit callback is called
+		Session::FileMappingEntry* entryToReduceRefCount = nullptr;
 	};
 
 	struct NextProcessInfo

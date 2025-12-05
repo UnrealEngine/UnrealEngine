@@ -1237,6 +1237,7 @@ namespace uba
 		if (shouldWriteToDisk)
 		{
 			bool writeCompressed = false;
+			bool shouldWritePlaceholder = m_writePlaceholders && rules.SupportsPlaceholder(destination);
 
 			RootsHandle rootsHandle = startInfo.rootsHandle;
 
@@ -1244,6 +1245,7 @@ namespace uba
 			bool escapeSpaces;
 			if (HasVfs(rootsHandle) && rules.ShouldDevirtualizeFile(destination, escapeSpaces))
 			{
+				UBA_ASSERT(!shouldWritePlaceholder);
 				formattingFunc = [&](MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
 					{
 						return DevirtualizeDepsFile(rootsHandle, destData, sourceData, sourceSize, escapeSpaces, hint);
@@ -1254,8 +1256,16 @@ namespace uba
 				writeCompressed = g_globalRules.FileCanBeCompressed(destination);
 			}
 
-			if (!m_storage.CopyOrLink(casKey, destination.data, file.attributes, writeCompressed, clientId, formattingFunc))
-				return m_logger.Error(TC("Failed to copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, startInfo.GetDescription());
+			if (shouldWritePlaceholder)
+			{
+				if (!m_storage.WritePlaceholder(casKey, destination.data, clientId))
+					return m_logger.Error(TC("Failed to write placeholder file for cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, startInfo.GetDescription());
+			}
+			else
+			{
+				if (!m_storage.CopyOrLink(casKey, destination.data, file.attributes, writeCompressed, clientId, formattingFunc))
+					return m_logger.Error(TC("Failed to copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, startInfo.GetDescription());
+			}
 			TraceWrittenFile(file.processId, destination);
 		}
 		else
