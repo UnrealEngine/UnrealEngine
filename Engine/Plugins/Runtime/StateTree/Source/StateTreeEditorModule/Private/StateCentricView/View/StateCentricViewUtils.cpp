@@ -4,6 +4,7 @@
 
 #include "StateCentricView/StateCentricViewSettings.h"
 #include "StateCentricView/ViewModel/StateCentricViewEditorDataExtension.h"
+#include "StateCentricView/View/SImplicitRootTransitionNode.h"
 #include "StateCentricView/View/SParentSelectionNode.h"
 #include "StateCentricView/View/SStateTreeExtendableNode.h"
 #include "StateCentricView/View/STransitionNode.h"
@@ -93,6 +94,36 @@ TSharedRef<SWidget> FStateCentricViewUtils::GenerateTransitionsViewWidget(const 
 							ParentSelectionWidget.ToSharedRef()
 						];
 					}
+				}
+			}
+		}
+
+		if (ViewState == CentralState && TransitionDirection == EStateTransitionDirection::Out)
+		{
+			if (ViewState->Children.IsEmpty() && ViewState->Transitions.IsEmpty())
+			{
+				TSharedPtr<SWidget> ImplicitRootTransitionWidget = SNew(SImplicitRootTransitionNode, ViewModel, ViewState)
+					.Clipping(EWidgetClipping::OnDemand)
+					.Config({ .InitialLOD = LOD });
+
+				if (UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(&ViewModel.Get()).bJustifyCentralViewTransitions)
+				{
+					TransitionListBody->AddSlot()
+					.FillContentHeight(1.0f)
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(8.0, 6.0, 8.0, 6.0))
+					[
+						ImplicitRootTransitionWidget.ToSharedRef()
+					];
+				}
+				else
+				{
+					TransitionListBody->AddSlot()
+					.AutoHeight()
+					.Padding(FMargin(8.0, 6.0, 8.0, 6.0))
+					[
+						ImplicitRootTransitionWidget.ToSharedRef()
+					];
 				}
 			}
 		}
@@ -235,6 +266,7 @@ void FStateCentricViewUtils::AddChildStateFootnoteExtensions(const EExtendableNo
 				+ SOverlay::Slot()
 				[
 					SNew(SHorizontalBox)
+					.Clipping(EWidgetClipping::OnDemand)
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Left)
 					.VAlign(VAlign_Center)
@@ -247,15 +279,15 @@ void FStateCentricViewUtils::AddChildStateFootnoteExtensions(const EExtendableNo
 						.Visibility(EVisibility::HitTestInvisible)
 					]
 					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
+					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Center)
-					.AutoWidth()
 					[
 						SNew(STextBlock)
 						.Text(FText::FromName(ChildState->Name))
 						.TextStyle(&FStateTreeEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("Normal.Normal"))
 						.ColorAndOpacity(FStyleColors::White)
 						.Visibility(EVisibility::HitTestInvisible)
+						.AutoWrapText(UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(ViewModel.Get()).bWordWrapChildStates)
 					]
 				];
 
@@ -271,6 +303,7 @@ void FStateCentricViewUtils::AddChildStateFootnoteExtensions(const EExtendableNo
 	
 
 		TSharedRef<SExpandableArea> ChildStateArea = SNew(SExpandableArea)
+			.Clipping(EWidgetClipping::OnDemand)
 			.InitiallyCollapsed(false)
 			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
 			.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))

@@ -3,6 +3,7 @@
 #include "StateCentricView/View/STransitionNode.h"
 
 #include "Customizations/StateTreeBindingExtension.h"
+#include "StateCentricView/StateCentricViewSettings.h"
 #include "StateCentricView/View/StateCentricViewUtils.h"
 #include "StateTreeEditorStyle.h"
 
@@ -111,6 +112,7 @@ void STransitionNode::Construct_GenerateBuiltInExtensions(const EExtendableNodeL
 						.TextStyle(&FStateTreeEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("Normal.Normal"))
 						.ColorAndOpacity(FStyleColors::White)
 						.Visibility(EVisibility::HitTestInvisible)
+						.AutoWrapText(UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(ViewModel.Get()).bWordWrapTransitionStates)
 					]
 				];
 
@@ -292,6 +294,7 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeHeader(const EExtenda
 						.TextStyle(&FStateTreeEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("Normal.Normal"))
 						.ColorAndOpacity(FStyleColors::White)
 						.Visibility(EVisibility::HitTestInvisible)
+						.AutoWrapText(UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(ViewModel.Get()).bWordWrapTransitionStates)
 					]
 				];
 		}
@@ -314,15 +317,15 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeHeader(const EExtenda
 						.Visibility(EVisibility::HitTestInvisible)
 					]
 					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
+					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Center)
-					.AutoWidth()
 					[
 						SNew(STextBlock)
 						.Text(LOCTEXT("TransitionNodeMissingState", "Invalid State"))
 						.TextStyle(&FStateTreeEditorStyle::Get().GetWidgetStyle<FTextBlockStyle>("Normal.Normal"))
 						.ColorAndOpacity(FStyleColors::White)
 						.Visibility(EVisibility::HitTestInvisible)
+						.AutoWrapText(UStateCentricViewSettings::GetSchemaSettingsDefaultFallback(ViewModel.Get()).bWordWrapTransitionStates)
 					]
 				];
 		}

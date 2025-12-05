@@ -41,6 +41,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Layout")
 	bool bJustifyCentralViewTransitions = false;
 
+	/** True if states in transitions should have word wrap on */
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	bool bWordWrapTransitionStates = true;
+
+	/** True if child states should have word wrap on */
+	UPROPERTY(EditAnywhere, Category = "Layout")
+	bool bWordWrapChildStates = false;
+
 	/** True if state centric view allows for full detail expansion of parents, else max expansion is entry conditions */
 	UPROPERTY(EditAnywhere, Category="Layout")
 	bool bEnableFullParentDetailExpansion = true;

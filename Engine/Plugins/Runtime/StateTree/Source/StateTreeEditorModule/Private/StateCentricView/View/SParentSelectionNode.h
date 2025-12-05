@@ -4,15 +4,7 @@
 
 #include "CoreMinimal.h"
 
-#include "StateCentricView/View/SStateTreeExtendableNode.h"
-#include "StateTreeState.h"
-
-struct FSlateBrush;
-
-class IStructureDetailsView;
-class FStateTreeViewModel;
-class SButton;
-class UStateTreeState;
+#include "StateCentricView/View/SFakeTransitionInfoNode.h"
 
 namespace UE::StateTree::Editor::StateCentricView
 {
@@ -21,7 +13,7 @@ namespace UE::StateTree::Editor::StateCentricView
 /**
  * Experimental. Node used to show a single state's parent selection behavior
  */
-class SParentSelectionNode : public SStateTreeExtendableNode
+class SParentSelectionNode : public SFakeTransitionInfoNode
 {
 
 public:
@@ -36,15 +28,14 @@ public:
 
 protected:
 
-	//~ Begin SExtendableNode Interface
-	virtual void Construct_GenerateBuiltInExtensions(const EExtendableNodeLOD InLOD) override;
-	virtual TSharedRef<SWidget> Construct_GenerateNodeHeader(const EExtendableNodeLOD InLOD) override;
-	virtual TSharedRef<SWidget> Construct_GenerateNodeBody(const EExtendableNodeLOD InLOD) override;
-	//~ End SExtendableNode Interface
+	//~ Begin SFakeTransitionInfoNode Interface
+	virtual EStateTransitionDirection GetTransitionDirection() const override;
+	virtual const UStateTreeState* GetFakeTranstionInfoState() const override;
+	virtual const FSlateBrush* GetFakeTranstionInfoBrush() const override;
+	virtual FText GetFakeTranstionInfoText() const override;
+	virtual FText GetFakeTranstionInfoToolTipText() const override;
+	//~ End SFakeTransitionInfoNode Interface
 
-private:
-
-	TSharedPtr<FDeferredCleanupSlateBrush> ParentStateBrush;
 };
 
 
