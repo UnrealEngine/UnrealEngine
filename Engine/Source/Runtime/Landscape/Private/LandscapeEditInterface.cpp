@@ -4037,7 +4037,13 @@ FLandscapeTextureDataInfo::FLandscapeTextureDataInfo(UTexture2D* InTexture, bool
 	MipInfo.AddZeroed(Texture->Source.GetNumMips());
 	Texture->SetFlags(RF_Transactional);
 	Texture->TemporarilyDisableStreaming();
+
+	// HACK [jonathan.bard] : call BlockOnAnyAsyncBuild here to make sure that Modify cannot cancel the potentially on-going async cache
+	//  The better fix would be not to call Modify when we don't intend to actually modify the texture (e.g. when FLandscapeTextureDataInfo is used for reading the data only)
+	Texture->BlockOnAnyAsyncBuild();
+
 	Texture->Modify(bShouldDirtyPackage);
+	check(!Texture->IsDefaultTexture()); // If we're the default texture, then Modify likely has cancelled the async cache, which would be a disaster if nothing requests a new cache afterwards
 }
 
 bool FLandscapeTextureDataInfo::UpdateTextureData()
