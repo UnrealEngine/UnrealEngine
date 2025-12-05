@@ -76,6 +76,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.LogMatchers", "Ep
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.LogMatchers.Tests", "EpicGames.LogMatchers.Tests\EpicGames.LogMatchers.Tests.csproj", "{6ADB5F8B-19CE-C693-97F8-D7A0EE0B1C3A}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EpicGames.Build.Tests", "EpicGames.Build.Tests\EpicGames.Build.Tests.csproj", "{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Analyze|Any CPU = Analyze|Any CPU
@@ -340,6 +342,14 @@ Global
 		{6ADB5F8B-19CE-C693-97F8-D7A0EE0B1C3A}.Development|Any CPU.Build.0 = Development|Any CPU
 		{6ADB5F8B-19CE-C693-97F8-D7A0EE0B1C3A}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{6ADB5F8B-19CE-C693-97F8-D7A0EE0B1C3A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5}.Analyze|Any CPU.ActiveCfg = Analyze|Any CPU
+		{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5}.Analyze|Any CPU.Build.0 = Analyze|Any CPU
+		{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5}.Development|Any CPU.ActiveCfg = Development|Any CPU
+		{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5}.Development|Any CPU.Build.0 = Development|Any CPU
+		{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -356,6 +366,7 @@ Global
 		{7813BE22-E112-414C-9449-F04DAEF1B644} = {FB6D1CB9-1579-484B-BD2B-D6885EA4026A}
 		{D19D3943-51AF-450D-8DB6-BAD04C3EC8EC} = {FB6D1CB9-1579-484B-BD2B-D6885EA4026A}
 		{6ADB5F8B-19CE-C693-97F8-D7A0EE0B1C3A} = {FB6D1CB9-1579-484B-BD2B-D6885EA4026A}
+		{F64C9E06-D6F5-7BFB-C566-F1A9A023A9A5} = {FB6D1CB9-1579-484B-BD2B-D6885EA4026A}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {D6D0110A-C4EC-4375-AD59-CC4252529B9C}
