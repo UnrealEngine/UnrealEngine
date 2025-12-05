@@ -34,8 +34,6 @@
 
 #include "Engine/World.h"
 
-#include <limits>
-
 #if WITH_EDITOR
 #include "PropertyHandle.h"
 #endif
@@ -1311,9 +1309,7 @@ float ADaySequenceActor::GetApparentTimeOfDay() const
 	{
 		Time = GetTimeOfDay();
 	}
-	const bool bUseCurve = bUseInterpCurve && DayInterpCurve && !bForceDisableDayInterpCurve;
-	Time = bUseCurve ? DayInterpCurve->FloatCurve.Eval(Time, Time) : Time;
-	return Time;
+	return GetInterpCurveTimeOfDay(Time);
 }
 
 bool ADaySequenceActor::SetTimeOfDay(float InHours)
@@ -1355,12 +1351,18 @@ bool ADaySequenceActor::HasStaticTimeOfDay() const
 
 float ADaySequenceActor::GetStaticTimeOfDay() const
 {
+	using namespace UE::DaySequence;
+	
+	float Time;
 	if (HasStaticTimeOfDay())
 	{
-		return StaticTimeManager->GetStaticTime(GetTimeOfDay(), DayLength.ToHours());
+		Time = StaticTimeManager->GetStaticTime(GetTimeOfDay(), DayLength.ToHours(), EStaticTimeChannel::FixedTime);
 	}
-	
-	return std::numeric_limits<float>::lowest();
+	else
+	{
+		Time = GetTimeOfDay();
+	}
+	return Time;
 }
 
 void ADaySequenceActor::RegisterStaticTimeContributor(const UE::DaySequence::FStaticTimeContributor& NewContributor) const
@@ -1381,6 +1383,12 @@ void ADaySequenceActor::UnregisterStaticTimeContributor(const UObject* InUserObj
 	}
 	
 	StaticTimeManager->RemoveStaticTimeContributor(InUserObject);
+}
+
+float ADaySequenceActor::GetInterpCurveTimeOfDay(float Time) const
+{
+	const bool bUseCurve = bUseInterpCurve && DayInterpCurve && !bForceDisableDayInterpCurve;
+	return bUseCurve ? DayInterpCurve->FloatCurve.Eval(Time, Time) : Time;
 }
 
 void ADaySequenceActor::RegisterBindingResolveFunction(FMovieSceneSequenceID SequenceID, FGuid Guid, TFunction<bool(TArray<UObject*, TInlineAllocator<1>>&)> InFunction)

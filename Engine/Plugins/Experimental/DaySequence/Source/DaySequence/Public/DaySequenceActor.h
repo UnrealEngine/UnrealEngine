@@ -290,7 +290,7 @@ public:
 	UE_API bool HasStaticTimeOfDay() const;
 
 	/**
-	 * Get this day sequence actor's static (fixed) time-of-day, or numeric_limits<float>::lowest() if it doesn't have one
+	 * Get this day sequence actor's static (fixed) time-of-day, or GetTimeOfDay() if it doesn't have one
 	 */
 	UFUNCTION(BlueprintCallable, Category="TimeOfDay")
 	UE_API float GetStaticTimeOfDay() const;
@@ -473,6 +473,8 @@ protected:
 
 	UE_API void OnSequencePlayerUpdate(const UDaySequencePlayer& Player, FFrameTime CurrentTime, FFrameTime PreviousTime);
 	UE_API virtual void SequencePlayerUpdated(float CurrentTime, float PreviousTime);
+
+	UE_API float GetInterpCurveTimeOfDay(float Time) const;
 	
 public:
 	/**
