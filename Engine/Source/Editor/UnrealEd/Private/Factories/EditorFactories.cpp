@@ -87,6 +87,7 @@
 #include "Factories/HapticFeedbackEffectSoundWaveFactory.h"
 #include "Factories/LevelFactory.h"
 #include "Factories/MaterialFactoryNew.h"
+#include "Factories/UIMaterialFactoryNew.h"
 #include "Factories/MaterialFunctionFactoryNew.h"
 #include "Factories/MaterialFunctionMaterialLayerFactory.h"
 #include "Factories/MaterialFunctionMaterialLayerBlendFactory.h"
@@ -553,6 +554,52 @@ bool UMaterialFactoryNew::ShouldShowInNewMenu() const
 	return Super::ShouldShowInNewMenu() && GetDefault<UMaterialEditorSettings>()->MaterialWizardConfiguration == nullptr;
 }
 
+/*------------------------------------------------------------------------------
+	UUIMaterialFactoryNew implementation.
+------------------------------------------------------------------------------*/
+UUIMaterialFactoryNew::UUIMaterialFactoryNew(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	SupportedClass = UMaterial::StaticClass();
+	bCreateNew = true;
+	bEditAfterNew = true;
+}
+
+FText UUIMaterialFactoryNew::GetDisplayName() const
+{
+	return LOCTEXT("UIMaterialFactoryDescription", "UI Material");
+}
+
+uint32 UUIMaterialFactoryNew::GetMenuCategories() const
+{
+	return EAssetTypeCategories::Type::Materials;
+}
+
+FText UUIMaterialFactoryNew::GetToolTip() const
+{
+	return LOCTEXT("UIMaterialFactoryTooltip", "Creates a new Material with the UI Material Domain and turns off Used With Static Mesh usage flag.");
+}
+
+UObject* UUIMaterialFactoryNew::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	UMaterial* NewMaterial = NewObject<UMaterial>(InParent, Class, Name, Flags);
+	NewMaterial->bAutomaticallySetUsageInEditor = false;
+	NewMaterial->MaterialDomain = EMaterialDomain::MD_UI;
+	NewMaterial->SetUsageByFlag(MATUSAGE_StaticMesh, false);
+	//NewMaterial->CacheShaders(EMaterialShaderPrecompileMode::Synchronous);
+
+	return NewMaterial;
+}
+
+bool UUIMaterialFactoryNew::ShouldShowInNewMenu() const
+{
+	return true;
+}
+
+FString UUIMaterialFactoryNew::GetDefaultNewAssetName() const
+{
+	return FString(TEXT("M_UI_Material"));
+}
 
 /*------------------------------------------------------------------------------
 	UMaterialFunctionFactoryNew implementation.
