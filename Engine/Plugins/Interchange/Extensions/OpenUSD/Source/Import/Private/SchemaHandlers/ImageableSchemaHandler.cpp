@@ -408,6 +408,43 @@ namespace UE::Interchange::USD
 		return SchemaName;
 	}
 
+	TOptional<bool> FImageableSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		// For now let's just block the collapsing of anything we recognize as being a multi-LOD mesh
+		if (UsdUtils::DoesPrimContainMeshLODs(Prim))
+		{
+			return false;
+		}
+		if (Prim.HasAPI(*UsdToUnreal::ConvertToken(UnrealIdentifiers::LodSubtreeAPI)))
+		{
+			return false;
+		}
+
+		return {};
+	}
+
+	TOptional<bool> FImageableSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		// If we have LOD stuff, let's also prefer to end up as a multi-LOD mesh instead of collapsing our child Mesh prims together
+		if (UsdUtils::DoesPrimContainMeshLODs(Prim))
+		{
+			return false;
+		}
+		if (Prim.HasAPI(*UsdToUnreal::ConvertToken(UnrealIdentifiers::LodSubtreeAPI)))
+		{
+			return false;
+		}
+
+		// Prevent collapsing of any skinned meshes (our main skel handler is tied to the Skeleton and won't be invoked on the SkelRoot, 
+		// so it's good to do this here to try and intercept collapsing all the skinned meshes together)
+		if (Prim.IsA(TEXT("SkelRoot")))
+		{
+			return false;
+		}
+
+		return {};
+	}
+
 	bool FImageableSchemaHandler::OnTranslate(
 		const UE::FUsdPrim& Prim,
 		FTraversalInfo& TraversalInfo,

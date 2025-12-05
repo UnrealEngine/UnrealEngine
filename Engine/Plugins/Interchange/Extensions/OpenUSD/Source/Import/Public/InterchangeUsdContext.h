@@ -2,9 +2,11 @@
 
 #pragma once
 
+#include "InterchangeUSDInfoCache.h"
 #include "InterchangeUsdTraversalInfo.h"
-#include "Objects/USDSchemaTranslator.h"
 #include "SchemaHandlers/HandlerAccumulatedInfo.h"
+#include "USDGeomMeshConversion.h"
+#include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdStage.h"
 
 #include "USDMaterialXShaderGraph.h"
@@ -22,6 +24,10 @@ class UInterchangeTranslatorBase;
 class UInterchangeUSDTranslator;
 class UInterchangeUsdTranslatorSettings;
 class FTokenizedMessage;
+namespace UE::Interchange::USD
+{
+	class FSchemaHandler;
+}
 
 UCLASS(BlueprintType)
 class INTERCHANGEOPENUSDIMPORT_API UInterchangeUsdContext : public UObject
@@ -48,29 +54,34 @@ public:
 	UE::FUsdStage GetUsdStage() const;
 	bool SetUsdStage(const UE::FUsdStage& InStage);
 
-	// Returns the current info cache, whether it is one we fully own, or just an external reference we're tracking
+	UE_DEPRECATED(5.8, "Use the SetupInterchangeInfoCache() and GetInterchangeInfoCache() functions instead")
 	FUsdInfoCache* GetInfoCache() const;
 
-	// Receive a reference to an info cache that is external to this object and set it as the current info cache.
-	// Note that this will discard our owned info cache if we had one before.
+	UE_DEPRECATED(5.8, "Use the SetupInterchangeInfoCache() and GetInterchangeInfoCache() functions instead")
 	void SetExternalInfoCache(FUsdInfoCache& InInfoCache);
 
-	// Create an info cache that is fully owned by this UInterchangeUsdContext object, and set it as the current info cache.
+	UE_DEPRECATED(5.8, "Use the SetupInterchangeInfoCache() and GetInterchangeInfoCache() functions instead")
 	FUsdInfoCache* CreateOwnedInfoCache();
 
+	UE_DEPRECATED(5.8, "Use the SetupInterchangeInfoCache() and GetInterchangeInfoCache() functions instead")
 	void BuildInfoCache();
 
-	// Properly releases the reference to the current stage cache, whether owned or not (deleting it if owned)
+	UE_DEPRECATED(5.8, "Use the SetupInterchangeInfoCache() and GetInterchangeInfoCache() functions instead")
 	void ReleaseInfoCache();
 
 	void Reset();
 
 	void SetupTrackSetNode();
 
+	void SetupInterchangeInfoCache();
+
 	UInterchangeUSDTranslator* GetTranslator() const;
 	UInterchangeUsdTranslatorSettings* GetTranslatorSettings() const;
 	UInterchangeResultsContainer* GetResultsContainer() const;
 	UInterchangeBaseNodeContainer* GetNodeContainer() const;
+#if USE_USD_SDK
+	FInterchangeUsdInfoCache* GetInterchangeInfoCache() const;
+#endif	  // USE_USD_SDK
 
 private:
 	void SetupMeshConversionOptions();
@@ -132,8 +143,7 @@ private:
 	int64 StageIdInUsdUtilsStageCache = INDEX_NONE;
 	bool bShouldCleanUpFromStageCache = false;
 
-	FUsdInfoCache* InfoCache = nullptr;
-	TUniquePtr<FUsdInfoCache> OwnedInfoCache;
+	TUniquePtr<FInterchangeUsdInfoCache> InfoCache;
 
 	TUniquePtr<FScopedUsdMessageLog> ScopedUsdMessageLog;
 #endif	  // USE_USD_SDK

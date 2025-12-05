@@ -8,8 +8,10 @@
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
+#include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "USDObjectUtils.h"
+#include "USDSkeletalDataConversion.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdAttribute.h"
@@ -821,6 +823,16 @@ namespace UE::Interchange::USD
 	{
 		const static FString SchemaName = TEXT("Skeleton");
 		return SchemaName;
+	}
+
+	TOptional<bool> FSkeletonSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
+	}
+
+	TOptional<bool> FSkeletonSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
 	}
 
 	bool FSkeletonSchemaHandler::OnTranslate(

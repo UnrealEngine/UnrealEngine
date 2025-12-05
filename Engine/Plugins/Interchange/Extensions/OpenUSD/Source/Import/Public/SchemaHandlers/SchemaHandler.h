@@ -81,8 +81,26 @@ namespace UE::Interchange::USD
 		 */
 		UE_API virtual const FString& GetTargetSchemaName() const;
 
-		/** If this function returns true, then the InterchangeUSDTranslator will invoke OnTranslate() for this handler on the provided prim. */
+		/**
+		 * The InterchangeUSDTranslator only calls OnTranslate() for schema handlers that return true from this function.
+		 * Additionally, the FInterchangeUsdInfoCache only ever queries CanBeCollapsed() and CollapsesChildren() for handlers that return true from
+		 * this function
+		 */
 		UE_API virtual bool CanHandlePrim(const UE::FUsdPrim& Prim, const UInterchangeUsdContext& UsdContext) const;
+
+		/**
+		 * Returns whether this prim can be collapsed according to this schema handler.
+		 * Returning an empty optional (the default) means this schema handler has no opinion about this, and yields to weaker schema handlers.
+		 * This doesn't get queried during regular translation, but instead is used to build the FInterchangeUsdInfoCache.
+		 */
+		UE_API virtual TOptional<bool> CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const;
+
+		/**
+		 * Returns whether this prim should collapse its entire subtree into one asset / actor, according to this schema handler.
+		 * Returning an empty optional (the default) means this schema handler has no opinion about this, and yields to weaker schema handlers.
+		 * This doesn't get queried during regular translation, but instead is used to build the FInterchangeUsdInfoCache.
+		 */
+		UE_API virtual TOptional<bool> CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const;
 
 		/**
 		 * Main function that should be implemented in order to translate a prim into Interchange nodes.

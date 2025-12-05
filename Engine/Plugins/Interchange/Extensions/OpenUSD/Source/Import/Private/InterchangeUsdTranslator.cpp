@@ -2,7 +2,6 @@
 
 #include "InterchangeUsdTranslator.h"
 
-#include "Objects/USDInfoCache.h"
 #include "SchemaHandlers/HandlerAccumulatedInfo.h"
 #include "SchemaHandlers/SchemaHandler.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
@@ -135,6 +134,10 @@ UInterchangeUsdTranslatorSettings::UInterchangeUsdTranslatorSettings()
 		  0.01,				   // MetersPerUnit
 		  EUsdUpAxis::ZAxis	   // UpAxis
 	  }
+	, bPointInstancerCollapsing(EUsdPointInstancerCollapsing::DontCollapse)
+	, bUseSchemaForCollapsing(false)
+	, bUsePrimKindsForCollapsing(false)
+	, KindsToCollapse(static_cast<int32>(EUsdDefaultKind::Component | EUsdDefaultKind::Subcomponent))
 	, bTranslatePrimAttributes(false) // False by default as it could be expensive to traverse all attributes of all prims running the regex
 	, AttributeRegexFilter(TEXT("."))
 	, bTranslatePrimMetadata(false)
@@ -278,6 +281,20 @@ void UInterchangeUSDTranslator::TranslatePrimSubtree(const UE::FUsdPrim& Prim, c
 		TranslatePrimSubtree(ChildPrim, TraversalInfoCopy);
 	}
 }
+
+const TArray<TSharedRef<UE::Interchange::USD::FSchemaHandler>>& UInterchangeUSDTranslator::GetCurrentSchemaHandlers() const
+{
+	using namespace UE::InterchangeUsdTranslator::Private;
+
+	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
+	if (!ImplPtr)
+	{
+		const static TArray<TSharedRef<UE::Interchange::USD::FSchemaHandler>> Empty;
+		return Empty;
+	}
+
+	return ImplPtr->SchemaHandlers;
+}
 #endif	  // USE_USD_SDK
 
 bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeContainer) const
@@ -386,7 +403,6 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	{
 		return false;
 	}
-	Context->BuildInfoCache();
 	Context->USDZFilePath = USDZFilePath;
 	Context->DecompressedUSDZRoot = DecompressedUSDZRoot;
 
@@ -398,6 +414,9 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 		return false;
 	}
 	ImplPtr->SchemaHandlers = FSchemaHandlerRegistry::GenerateHandlers();
+
+	// Build info cache now that everything is setup
+	Context->SetupInterchangeInfoCache();
 
 	// Traverse stage and emit translated nodes
 	{

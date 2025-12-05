@@ -56,15 +56,6 @@
 
 #define LOCTEXT_NAMESPACE "USDGeomXformableTranslator"
 
-static bool GCollapsePrimsWithoutKind = true;
-static FAutoConsoleVariableRef CVarCollapsePrimsWithoutKind(
-	TEXT("USD.CollapsePrimsWithoutKind"),
-	GCollapsePrimsWithoutKind,
-	TEXT(
-		"If we're collapsing according to kind (i.e. when UsePrimKindsForCollapsing is enabled), this controls how prims should behave if they don't have any authored 'Kind' value. Set this to false, and a prim without kind can't be collapsed by its parent, even if the parent has a collapsible kind."
-	)
-);
-
 static bool GEnableCollision = true;
 static FAutoConsoleVariableRef CVarEnableCollision(
 	TEXT("USD.EnableCollision"),
@@ -1043,48 +1034,6 @@ void FUsdGeomXformableTranslator::CreateAlternativeDrawModeAssets(EUsdDrawMode D
 	HandleCardFace(GeomModelAPI.GetModelCardTextureZNegAttr());
 }
 
-namespace UE::UsdXformableTranslatorImpl::Private
-{
-	bool PrimCollapses(const pxr::UsdPrim& Prim, EUsdDefaultKind KindsToCollapse, bool bUsePrimKindsForCollapsing, bool bCanCollapseByDefault)
-	{
-		UsdUtils::ECollapsingPreference Preference = UsdUtils::GetCollapsingPreference(Prim);
-		switch (Preference)
-		{
-			case UsdUtils::ECollapsingPreference::Allow:
-			{
-				return true;
-			}
-			case UsdUtils::ECollapsingPreference::Default:
-			{
-				bool bCanBeCollapsed = bCanCollapseByDefault;
-				if (bUsePrimKindsForCollapsing)
-				{
-					EUsdDefaultKind PrimKind = UsdUtils::GetDefaultKind(Prim);
-
-					// Note that this is false if PrimKind is None
-					const bool bPrimKindCollapses = EnumHasAnyFlags(KindsToCollapse, PrimKind);
-					bCanBeCollapsed = (KindsToCollapse != EUsdDefaultKind::None)
-									  && (bPrimKindCollapses || (PrimKind == EUsdDefaultKind::None && GCollapsePrimsWithoutKind));
-
-					if (!bCanBeCollapsed)
-					{
-						pxr::UsdModelAPI Model{Prim};
-						bCanBeCollapsed = bCanBeCollapsed || Model.IsKind(pxr::TfToken("prop"), pxr::UsdModelAPI::KindValidationNone);
-					}
-				}
-				return bCanBeCollapsed;
-			}
-			case UsdUtils::ECollapsingPreference::Never:	// Fallthrough
-			default:
-			{
-				break;
-			}
-		}
-
-		return false;
-	}
-}	 // namespace UE::UsdXformableTranslatorImpl::Private
-
 bool FUsdGeomXformableTranslator::CollapsesChildren(ECollapsingType CollapsingType) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FUsdGeomXformableTranslator::CollapsesChildren);
@@ -1120,14 +1069,14 @@ bool FUsdGeomXformableTranslator::CollapsesChildren(ECollapsingType CollapsingTy
 	{
 		// If we're not using prim kinds to collapse, we don't want anything to *try collapsing its children* by default
 		const bool bCanCollapseByDefault = false;
-
-		bCollapsesChildren = UE::UsdXformableTranslatorImpl::Private::PrimCollapses(
+		const bool bUseSchemaForCollapsing = true;
+		bCollapsesChildren = UsdUtils::PrimCollapses(
 			Prim,
 			Context->KindsToCollapse,
 			Context->bUsePrimKindsForCollapsing,
+			bUseSchemaForCollapsing,
 			bCanCollapseByDefault
 		);
-
 		if (bCollapsesChildren)
 		{
 			// This indicates whether the subtree *can* be collapsed
@@ -1165,11 +1114,12 @@ bool FUsdGeomXformableTranslator::CanBeCollapsed(ECollapsingType CollapsingType)
 	// If we're not using prim kinds to collapse, we still want things to *be collapsible* by default (so that they can be controlled with the
 	// collapsing attributes)
 	const bool bCanCollapseByDefault = true;
-
-	return UE::UsdXformableTranslatorImpl::Private::PrimCollapses(
+	const bool bUseSchemaForCollapsing = true;
+	return UsdUtils::PrimCollapses(
 		UsdPrim,
 		Context->KindsToCollapse,
 		Context->bUsePrimKindsForCollapsing,
+		bUseSchemaForCollapsing,
 		bCanCollapseByDefault
 	);
 }

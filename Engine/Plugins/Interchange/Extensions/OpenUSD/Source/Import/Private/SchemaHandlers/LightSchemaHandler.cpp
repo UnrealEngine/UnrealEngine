@@ -394,6 +394,16 @@ namespace UE::Interchange::USD
 		return (Prim.IsA(TEXT("BoundableLightBase")) || Prim.IsA(TEXT("NonboundableLightBase"))) && Prim.HasAPI(TEXT("LightAPI"));
 	}
 
+	TOptional<bool> FLightSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
+	}
+
+	TOptional<bool> FLightSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
+	}
+
 	bool FLightSchemaHandler::OnTranslate(
 		const UE::FUsdPrim& Prim,
 		FTraversalInfo& TraversalInfo,

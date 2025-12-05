@@ -10,6 +10,7 @@
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
+#include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "USDShadeConversion.h"
 #include "UsdWrappers/UsdPrim.h"
@@ -328,6 +329,16 @@ namespace UE::Interchange::USD
 	{
 		const static FString SchemaName = TEXT("Material");
 		return SchemaName;
+	}
+
+	TOptional<bool> FUniversalMaterialSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
+	}
+
+	TOptional<bool> FUniversalMaterialSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
 	}
 
 	bool FUniversalMaterialSchemaHandler::OnTranslate(

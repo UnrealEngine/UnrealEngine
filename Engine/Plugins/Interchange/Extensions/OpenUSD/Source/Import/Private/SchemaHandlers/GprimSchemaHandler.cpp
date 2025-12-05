@@ -8,8 +8,10 @@
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
+#include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "USDNaniteAssemblyUtils.h"
+#include "USDSkeletalDataConversion.h"
 #include "UsdWrappers/SdfPath.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdPrim.h"
@@ -17,6 +19,7 @@
 #include "UsdWrappers/UsdSkelBlendShape.h"
 #include "UsdWrappers/UsdSkelBlendShapeQuery.h"
 #include "UsdWrappers/UsdSkelInbetweenShape.h"
+#include "UsdWrappers/UsdSkelRoot.h"
 #include "UsdWrappers/UsdSkelSkeletonQuery.h"
 #include "UsdWrappers/UsdSkelSkinningQuery.h"
 #include "UsdWrappers/UsdStage.h"
@@ -271,6 +274,14 @@ namespace UE::GeomGprimSchemaHandler::Private
 			}
 		}
 
+		// Store our purpose on the mesh node as well (the imageable handler will also store it on the scene node)
+		// as this is needed to be able to disable parts of collapsed meshes on the USDPipeline
+		const EUsdPurpose PrimPurpose = IUsdPrim::GetPurpose(MeshPrim);
+		if (PrimPurpose != EUsdPurpose::Default)
+		{
+			MeshNode->AddInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32)PrimPurpose);
+		}
+
 		// Material assignments
 		{
 			double TimeCode = UsdUtils::GetDefaultTimeCode();
@@ -460,7 +471,7 @@ namespace UE::GeomGprimSchemaHandler::Private
 			// Use our cached material assignments instead of whatever we pull from ConvertSkinnedMesh
 			// because if we're in an LOD mesh then we may be reading from a temp stage, that has a
 			// population mask that may not include the material, meaning ConvertSkinnedMesh may have failed
-			// to resolve all the bindings. The cached assignments come from AddMeshNode step, where
+			// to resolve all the bindings. The cached assignments come from ConvertMeshNode step, where
 			// we switch the active variant on the current stage and so get nice material bindings that
 			// resolve normally.
 			// TODO: We may not need this anymore, as we don't use population masks to open the LOD stages anymore
@@ -626,6 +637,29 @@ namespace UE::Interchange::USD
 			   Prim.IsA(TEXT("Sphere"));
 	}
 
+	TOptional<bool> FGprimSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		if (UsdUtils::IsCollisionEnabledForPrim(Prim) || UsdUtils::IsCollisionMesh(Prim))
+		{
+			return false;
+		}
+
+		// For now let's prevent the collapsing of skinned meshes. Maybe we can handle that in the future and bake them into the
+		// collapsed static mesh
+		if (Prim.HasAPI("SkelBindingAPI") && UE::FUsdSkelRoot::Find(Prim))
+		{
+			return false;
+		}
+
+		return {};
+	}
+
+	TOptional<bool> FGprimSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		// A gprim is supposed to be a leaf node in the scene graph, so there shouldn't even be anything to collapse below us
+		return false;
+	}
+
 	bool FGprimSchemaHandler::OnTranslate(
 		const UE::FUsdPrim& Prim,
 		FTraversalInfo& TraversalInfo,
@@ -742,7 +776,7 @@ namespace UE::Interchange::USD
 
 		UsdToUnreal::FUsdMeshConversionOptions OptionsCopy = UsdContext.CachedMeshConversionOptions;
 		OptionsCopy.bMergeIdenticalMaterialSlots = false;	 // This must always be false, because we need the material assignments we read from the
-		// meshes to match up with whatever we cached from AddMeshNode, in order to fixup LOD
+		// meshes to match up with whatever we cached from ConvertMeshNode, in order to fixup LOD
 		// material slots
 
 		static_assert(
@@ -760,6 +794,7 @@ namespace UE::Interchange::USD
 
 		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::SubdivisionLevelAttributeKey}, OptionsCopy.SubdivisionLevel);
 		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::Primvar::Import}, reinterpret_cast<int32&>(OptionsCopy.ImportPrimvars));
+		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::GeometryPurposeIdentifier}, reinterpret_cast<int32&>(OptionsCopy.PurposesToLoad));
 
 		if (EInterchangeUsdPrimvar(OptionsCopy.ImportPrimvars) != EInterchangeUsdPrimvar::Standard)
 		{

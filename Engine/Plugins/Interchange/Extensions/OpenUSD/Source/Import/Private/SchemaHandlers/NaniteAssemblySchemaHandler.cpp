@@ -14,6 +14,7 @@
 #include "USDPrimConversion.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/UsdPrim.h"
+#include "UsdWrappers/UsdTyped.h"
 
 #include "InterchangeSceneNode.h"
 
@@ -761,6 +762,20 @@ namespace UE::Interchange::USD
 		TRACE_CPUPROFILER_EVENT_SCOPE(FNaniteAssemblySchemaHandler::CanHandlePrim)
 
 		return Prim.HasAPI(TEXT("NaniteAssemblyRootAPI"));
+	}
+
+	TOptional<bool> FNaniteAssemblySchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		// We may have some more interactions between Nanite Assemblies and collapsing in the future, but for now let's just
+		// stop collapsing if we run into one
+		return false;
+	}
+	
+	TOptional<bool> FNaniteAssemblySchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		// We may have some more interactions between Nanite Assemblies and collapsing in the future, but for now let's just
+		// stop collapsing if we run into one
+		return false;
 	}
 
 	bool FNaniteAssemblySchemaHandler::OnTranslate(

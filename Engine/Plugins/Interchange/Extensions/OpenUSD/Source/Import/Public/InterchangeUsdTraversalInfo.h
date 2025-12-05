@@ -9,6 +9,7 @@
 #include "UsdWrappers/ForwardDeclarations.h"
 
 class UInterchangeBaseNode;
+class UInterchangeMeshBundleNode;
 namespace UE
 {
 	class FUsdSkelCache;
@@ -33,6 +34,9 @@ namespace UE::Interchange::USD
 		UInterchangeBaseNode* ParentNode = nullptr;
 
 		FTransform SceneGlobalTransform;
+
+		// If we're currently collapsing a hierarchy, we'll stash the mesh bundle node we're using in here
+		UInterchangeMeshBundleNode* CurrentCollapsedMesh = nullptr;
 
 		TSharedPtr<UE::FUsdSkelCache> FurthestSkelCache;
 		TSharedPtr<FString> FurthestParentSkelRootPath;	   // Used to populate the skel cache

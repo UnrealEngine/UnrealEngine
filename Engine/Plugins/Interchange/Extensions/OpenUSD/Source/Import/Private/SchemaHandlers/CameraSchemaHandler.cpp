@@ -192,6 +192,16 @@ namespace UE::Interchange::USD
 		return SchemaName;
 	}
 
+	TOptional<bool> FCameraSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
+	}
+
+	TOptional<bool> FCameraSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
+	}
+
 	bool FCameraSchemaHandler::OnTranslate(
 		const UE::FUsdPrim& Prim,
 		FTraversalInfo& TraversalInfo,

@@ -4,6 +4,7 @@
 
 #include "InterchangeUsdTranslator.h"
 #include "SchemaHandlers/CameraSchemaHandler.h"
+#include "SchemaHandlers/CollapsingSchemaHandler.h"
 #include "SchemaHandlers/GeometryCacheSchemaHandler.h"
 #include "SchemaHandlers/GprimSchemaHandler.h"
 #include "SchemaHandlers/GroomSchemaHandler.h"
@@ -43,6 +44,7 @@ void FInterchangeOpenUSDImportModule::StartupModule()
 	// while handlers that run later get to override what is put on those nodes.
 	RegisteredHandlers.Append({
 		// Special / unusual handlers
+		FSchemaHandlerRegistry::Register<FCollapsingSchemaHandler>(), // Going before all the other handlers lets it block regular translation if needed
 		FSchemaHandlerRegistry::Register<FNaniteAssemblySchemaHandler>(),
 		FSchemaHandlerRegistry::Register<FSkeletonSchemaHandler>(),
 		FSchemaHandlerRegistry::Register<FGroomSchemaHandler>(),

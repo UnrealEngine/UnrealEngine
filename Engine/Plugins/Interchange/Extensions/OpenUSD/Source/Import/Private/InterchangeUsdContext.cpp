@@ -2,12 +2,14 @@
 
 #include "InterchangeUsdContext.h"
 
+#include "InterchangeUSDInfoCache.h"
 #include "InterchangeUsdTranslator.h"
 #include "Objects/USDInfoCache.h"
+#include "SchemaHandlers/SchemaHandler.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
-#include "USDErrorUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
 #include "USDConversionUtils.h"
+#include "USDErrorUtils.h"
 #include "UsdWrappers/UsdStage.h"
 
 #include "InterchangeAnimationTrackSetNode.h"
@@ -61,7 +63,7 @@ void UInterchangeUsdContext::Reset()
 		UsdUtils::RemoveStageFromUsdUtilsStageCache(StageIdInUsdUtilsStageCache);
 		StageIdInUsdUtilsStageCache = INDEX_NONE;
 	}
-	ReleaseInfoCache();
+	InfoCache.Reset();
 #endif	  // USE_USD_SDK
 }
 
@@ -141,78 +143,29 @@ bool UInterchangeUsdContext::SetUsdStage(const UE::FUsdStage& InStage)
 #endif	  // USE_USD_SDK
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FUsdInfoCache* UInterchangeUsdContext::GetInfoCache() const
 {
-#if USE_USD_SDK
-	return InfoCache;
-#else
 	return nullptr;
-#endif	  // USE_USD_SDK
 }
 
 void UInterchangeUsdContext::SetExternalInfoCache(FUsdInfoCache& InInfoCache)
 {
-#if USE_USD_SDK
-	if (&InInfoCache == GetInfoCache())
-	{
-		return;
-	}
-
-	ReleaseInfoCache();
-
-	InfoCache = &InInfoCache;
-#endif	  // USE_USD_SDK
 }
 
 FUsdInfoCache* UInterchangeUsdContext::CreateOwnedInfoCache()
 {
-#if USE_USD_SDK
-	if (OwnedInfoCache.IsValid())
-	{
-		return GetInfoCache();
-	}
-
-	OwnedInfoCache = MakeUnique<FUsdInfoCache>();
-	InfoCache = OwnedInfoCache.Get();
-	return GetInfoCache();
-#else
 	return nullptr;
-#endif	  // USE_USD_SDK
 }
 
 void UInterchangeUsdContext::BuildInfoCache()
 {
-#if USE_USD_SDK
-	// Ensure we have an info cache to build
-	if (!GetInfoCache())
-	{
-		ensure(CreateOwnedInfoCache());
-	}
-
-	TSharedPtr<FUsdSchemaTranslationContext> TranslationContext = MakeShared<FUsdSchemaTranslationContext>(GetUsdStage());
-	TranslationContext->bIsImporting = true;
-	TranslationContext->Time = UsdUtils::GetDefaultTimeCode();
-	TranslationContext->bMergeIdenticalMaterialSlots = true;	// Interchange always does this
-	TranslationContext->bAllowInterpretingLODs = true;			// This only refers to variant set LODs, and its only used for the info cache
-	TranslationContext->PurposesToLoad = EUsdPurpose::Default | EUsdPurpose::Proxy | EUsdPurpose::Render | EUsdPurpose::Guide;
-	if (UInterchangeUsdTranslatorSettings* Settings = GetTranslatorSettings())
-	{
-		TranslationContext->RenderContext = Settings->RenderContext;
-		TranslationContext->MaterialPurpose = Settings->MaterialPurpose;
-	}
-	TranslationContext->UsdInfoCache = InfoCache;
-
-	InfoCache->RebuildCacheForSubtrees({UE::FSdfPath::AbsoluteRootPath()}, *TranslationContext);
-#endif	  // USE_USD_SDK
 }
 
 void UInterchangeUsdContext::ReleaseInfoCache()
 {
-#if USE_USD_SDK
-	InfoCache = nullptr;
-	OwnedInfoCache.Reset();
-#endif	  // USE_USD_SDK
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UInterchangeUsdContext::SetupTrackSetNode()
 {
@@ -252,6 +205,14 @@ void UInterchangeUsdContext::SetupTrackSetNode()
 	TrackSetNode->SetCustomFrameRate(Layer.GetFramesPerSecond());
 
 	CurrentTrackSet = TrackSetNode;
+#endif	  // USE_USD_SDK
+}
+
+void UInterchangeUsdContext::SetupInterchangeInfoCache()
+{
+#if USE_USD_SDK
+	InfoCache = MakeUnique<FInterchangeUsdInfoCache>();
+	InfoCache->Build(*this);
 #endif	  // USE_USD_SDK
 }
 
@@ -296,6 +257,13 @@ UInterchangeBaseNodeContainer* UInterchangeUsdContext::GetNodeContainer() const
 	return nullptr;
 #endif	  // USE_USD_SDK
 }
+
+#if USE_USD_SDK
+FInterchangeUsdInfoCache* UInterchangeUsdContext::GetInterchangeInfoCache() const
+{
+	return InfoCache.Get();
+}
+#endif // USE_USD_SDK
 
 void UInterchangeUsdContext::SetupMeshConversionOptions()
 {

@@ -1998,7 +1998,6 @@ namespace UE::USDInfoCache::Private
 		pxr::UsdPrimSiblingRange PrimChildren = UsdPrim.GetFilteredChildren(pxr::UsdTraverseInstanceProxies(pxr::UsdPrimAllPrimsPredicate));
 
 		// Continue the search for a valid root among the children
-		TArray<pxr::UsdPrim> Prims;
 		for (pxr::UsdPrim Child : PrimChildren)
 		{
 			bool bIsCollapsible = false;
@@ -2624,7 +2623,7 @@ void FUsdInfoCache::RebuildCacheForSubtrees(const TArray<UE::FSdfPath>& SubtreeR
 
 void FUsdInfoCache::Clear()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(AUsdStageActor::UnloadUsdStage);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FUsdInfoCache::Clear);
 
 	if (FUsdInfoCacheImpl* ImplPtr = Impl.Get())
 	{

@@ -39,9 +39,21 @@ namespace UE
 		namespace USD
 		{
 			class FHandlerAccumulatedInfo;
+			class FSchemaHandler;
 		}
 	}
 }
+
+/** Describes what to do when we're collapsing and encounter a PointInstancer prim in a prim subtree */
+UENUM(BlueprintType)
+enum class EUsdPointInstancerCollapsing : uint8
+{
+	/** Prevent collapsing the subtree the PointInstancer occupies */
+	DontCollapse,
+
+	/** Collapse the point instancer along with the rest of the subtree, baking its instances into the produced StaticMesh */
+	CollapseAsStaticMesh
+};
 
 UCLASS(BlueprintType, editinlinenew, MinimalAPI)
 class UInterchangeUsdTranslatorSettings : public UInterchangeTranslatorSettings
@@ -74,6 +86,30 @@ public:
 	/** Custom StageOptions to use for the stage */
 	UPROPERTY(EditAnywhere, Category = "USD Translator", meta = (EditCondition = bOverrideStageOptions))
 	FUsdStageOptions StageOptions;
+
+	/** How the USD Translator should behave when it tries collapsing a subtree and encounters a PointInstancer prim */
+	UPROPERTY(EditAnywhere, Category = "USD Translator|Collapsing")
+	EUsdPointInstancerCollapsing bPointInstancerCollapsing;
+
+	/**
+	 * Whether to use the dedicated collapsing schema to collapse prim subtrees into single meshes
+	 */
+	UPROPERTY(EditAnywhere, Category = "USD Translator|Collapsing")
+	bool bUseSchemaForCollapsing;
+
+	/**
+	 * Use KindsToCollapse to determine when to collapse prim subtrees or not (defaults to disabled on Interchange).
+	 * Disable this if you want to prevent collapsing, or to control it manually by right-clicking on individual prims.
+	 */
+	UPROPERTY(EditAnywhere, Category = "USD Translator|Collapsing")
+	bool bUsePrimKindsForCollapsing;
+
+	/**
+	 * Which prim kinds that are allowed to collapse its children and/or be collapsed.
+	 * See also the "USD.CollapsePrimsWithoutKind" cvar.
+	 */
+	UPROPERTY(EditAnywhere, Category = "USD Translator|Collapsing", meta = (Bitmask, BitmaskEnum = "/Script/UnrealUSDWrapper.EUsdDefaultKind", EditCondition = bUsePrimKindsForCollapsing))
+	int32 KindsToCollapse;
 
 	/**
 	 * Whether to convert USD prim default attribute opinions (i.e. non-animated) into translated node user attributes, ultimately ending up imported as asset and actor metadata.
@@ -158,6 +194,12 @@ public:
 	 * calling this function for that subtree.
 	 */
 	UE_API virtual void TranslatePrimSubtree(const UE::FUsdPrim& Prim, const UE::Interchange::USD::FTraversalInfo& TraversalInfo) const;
+
+	/**
+	 * Returns the schema handlers that are currently being used by the translator.
+	 * These are created during the Translate() call, and released when the import is complete.
+	 */
+	UE_API virtual const TArray<TSharedRef<UE::Interchange::USD::FSchemaHandler>>& GetCurrentSchemaHandlers() const;
 #endif	  // USE_USD_SDK
 
 	/** Begin Interchange payload interfaces */

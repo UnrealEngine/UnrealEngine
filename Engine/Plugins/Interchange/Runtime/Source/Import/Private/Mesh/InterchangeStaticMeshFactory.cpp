@@ -2,16 +2,12 @@
 
 #include "Mesh/InterchangeStaticMeshFactory.h"
 
-#if WITH_EDITOR
-#include "Editor/UnrealEd/Private/GeomFitUtils.h"
-#endif
-#include "Components.h"
-#include "Engine/StaticMesh.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
 #include "InterchangeImportCommon.h"
 #include "InterchangeImportLog.h"
 #include "InterchangeManager.h"
+#include "InterchangeMeshBundleNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneComponentNodes.h"
 #include "InterchangeSceneNode.h"
@@ -19,15 +15,18 @@
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
 #include "InterchangeTranslatorBase.h"
-#include "MaterialDomain.h"
-#include "Materials/Material.h"
-#include "Materials/MaterialInterface.h"
 #include "Mesh/InterchangeMeshHelper.h"
 #include "Mesh/InterchangeMeshPayloadInterface.h"
-#include "MeshBudgetProjectSettings.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeSourceNode.h"
+
+#include "Components.h"
+#include "Engine/StaticMesh.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
+#include "MeshBudgetProjectSettings.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/BoxElem.h"
 #include "PhysicsEngine/ConvexElem.h"
@@ -37,6 +36,9 @@
 #include "StaticMeshCompiler.h"
 #include "StaticMeshOperations.h"
 #include "StaticMeshResources.h"
+#if WITH_EDITOR
+#include "Editor/UnrealEd/Private/GeomFitUtils.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeStaticMeshFactory)
 
@@ -107,117 +109,186 @@ void UInterchangeStaticMeshFactory::CreatePayloadTasks(const FImportAssetObjectP
 		}
 	}
 
-	PayloadsPerLodIndex.Reserve(LodCount);
-	int32 CurrentLodIndex = 0;
-
 	UE::Interchange::FAttributeStorage PayloadAttributes;
 	UInterchangeMeshFactoryNode::CopyPayloadKeyStorageAttributes(StaticMeshFactoryNode, PayloadAttributes);
 
-	for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
+	struct FMeshBakeTransforms
 	{
-		FString LodUniqueId = LodDataUniqueIds[LodIndex];
-		const UInterchangeStaticMeshLodDataNode* LodDataNode = Cast<UInterchangeStaticMeshLodDataNode>(Arguments.NodeContainer->GetNode(LodUniqueId));
-		if (!LodDataNode)
-		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid LOD when importing StaticMesh asset %s."), *Arguments.AssetName);
-			continue;
-		}
+		const UInterchangeMeshNode* MeshNode = nullptr;
+		TArray<FTransform> BakeTransforms;
+	};
 
-		FLodPayloads& LodPayloads = PayloadsPerLodIndex.FindOrAdd(LodIndex);
+	auto GetBakeMeshTasks = [&Arguments, &GlobalOffsetTransform](
+		const FString& NodeUid,
+		bool bBakeMeshes,
+		bool bBakePivotMeshes
+	) -> TArray<FMeshBakeTransforms>
+	{
+		TArray<FMeshBakeTransforms> Result;
 
-		auto GetNodeAndGlobalTransform = [&Arguments, &GlobalOffsetTransform](
-			const FString& InMeshOrSceneNodeUid,
-			bool bBakeMeshes,
-			bool bBakePivotMeshes,
-			const UInterchangeMeshNode*& OutMeshNode,
-			FTransform& OutGlobalTransform
-		)
+		const UInterchangeBaseNode* Node = Arguments.NodeContainer->GetNode(NodeUid);
+
+		if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(Node))
 		{
-			const UInterchangeBaseNode* Node = Arguments.NodeContainer->GetNode(InMeshOrSceneNodeUid);
-			OutMeshNode = Cast<const UInterchangeMeshNode>(Node);
-			if (OutMeshNode == nullptr)
+			FTransform GlobalTransform;
+			if (bBakeMeshes)
 			{
-				if (const UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<const UInterchangeInstancedStaticMeshComponentNode>(Node))
-				{
-					FString MeshDependencyUid;
-					ISMComponentNode->GetCustomInstancedAssetUid(MeshDependencyUid);
-					OutMeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshDependencyUid));
+				GlobalTransform = GlobalOffsetTransform;
+			}
 
-					return;
-				}
+			Result.Emplace(MeshNode, TArray<FTransform>{GlobalTransform});
+		}
+		else if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(Node))
+		{
+			FTransform SceneNodeGlobalTransform;
+			if (bBakeMeshes)
+			{
+				SceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, SceneNodeGlobalTransform);
+			}
+			UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(SceneNodeGlobalTransform, SceneNode, bBakeMeshes, bBakePivotMeshes);
 
-				// MeshUid must refer to a scene node
-				const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(Node);
-				if (!ensure(SceneNode))
+			FString MeshDependencyUid;
+			SceneNode->GetCustomAssetInstanceUid(MeshDependencyUid);
+			const UInterchangeBaseNode* SceneAssetNode = Arguments.NodeContainer->GetNode(MeshDependencyUid);
+
+			// Our scene node may be pointing at a single Mesh node (regular mesh in a hierarchy)
+			if (const UInterchangeMeshNode* SceneMeshNode = Cast<UInterchangeMeshNode>(SceneAssetNode))
+			{
+				Result.Emplace(SceneMeshNode, TArray<FTransform>{SceneNodeGlobalTransform});
+			}
+			// Scene node may also be pointing at a mesh bundle, representing a collapsed mesh hierarchy
+			else if (const UInterchangeMeshBundleNode* SceneMeshBundleNode = Cast<const UInterchangeMeshBundleNode>(SceneAssetNode))
+			{
+				TMap<FString, TArray<FTransform>> MeshNodeToTransforms;
+				SceneMeshBundleNode->GetAllMeshNodesAndTransforms(MeshNodeToTransforms);
+
+				for (const TPair<FString, TArray<FTransform>>& Pair : MeshNodeToTransforms)
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid LOD mesh reference when importing StaticMesh asset %s."), *Arguments.AssetName);
-					return;
+					const FString& MeshNodeUid = Pair.Key;
+					TArray<FTransform> BundleTransforms = Pair.Value;	 // These represent transforms to the "mesh bundle root" (e.g. collapsing root) itself
+
+					// TODO: This may not be needed in case bBakeMeshes is false, but I've yet to fully comprehend what
+					// AddSceneNodeGeometricAndPivotToGlobalTransform does
+					for (FTransform& Transform : BundleTransforms)
+					{
+						Transform = SceneNodeGlobalTransform * Transform;
+					}
+
+					if (const UInterchangeMeshNode* BundleMeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshNodeUid)))
+					{
+						Result.Emplace(BundleMeshNode, BundleTransforms);
+					}
 				}
+			}
+		}
+		else if (const UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<const UInterchangeInstancedStaticMeshComponentNode>(Node))
+		{
+			FString MeshDependencyUid;
+			ISMComponentNode->GetCustomInstancedAssetUid(MeshDependencyUid);
+
+			if (const UInterchangeMeshNode* SceneMeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshDependencyUid)))
+			{
+				Result.Emplace(SceneMeshNode, TArray<FTransform>{FTransform::Identity});
+			}
+		}
+		// If we run into a mesh bundle directly here it means we somehow have no scene nodes but have a mesh bundle node.
+		// At this point we should just treat this as the regular mesh node, and bake in the GlobalOffsetTransform and that's it
+		else if (const UInterchangeMeshBundleNode* MeshBundleNode = Cast<const UInterchangeMeshBundleNode>(Node))
+		{
+			TMap<FString, TArray<FTransform>> MeshNodeToTransforms;
+			MeshBundleNode->GetAllMeshNodesAndTransforms(MeshNodeToTransforms);
+
+			for (const TPair<FString, TArray<FTransform>>& Pair : MeshNodeToTransforms)
+			{
+				const FString& MeshNodeUid = Pair.Key;
+				TArray<FTransform> BundleTransforms = Pair.Value;	 // These represent transforms to the "mesh bundle root" itself
 
 				if (bBakeMeshes)
 				{
-					// Get the transform from the scene node
-					FTransform SceneNodeGlobalTransform;
-					if (SceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, SceneNodeGlobalTransform))
+					for (FTransform& Transform : BundleTransforms)
 					{
-						OutGlobalTransform = SceneNodeGlobalTransform;
+						Transform = GlobalOffsetTransform * Transform;
 					}
 				}
-				UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(OutGlobalTransform, SceneNode, bBakeMeshes, bBakePivotMeshes);
-				// And get the mesh node which it references
-				FString MeshDependencyUid;
-				SceneNode->GetCustomAssetInstanceUid(MeshDependencyUid);
-				OutMeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshDependencyUid));
-			}
-			else if (bBakeMeshes)
-			{
-				//If we have a mesh that is not reference by a scene node, we must apply the global offset.
-				OutGlobalTransform = GlobalOffsetTransform;
-			}
-		};
 
-		auto AddMeshPayloads = [&Arguments, MeshTranslatorPayloadInterface, bBakeMeshes, bBakePivotMeshes, &GlobalOffsetTransform, &PayloadTasks, bAsync, &PayloadAttributes, &GetNodeAndGlobalTransform, LodCount]
-			(const TArray<FString>& MeshUids, TMap<FInterchangeMeshPayLoadKey, UE::Interchange::FMeshPayload>& PayloadPerKey, const TMap<FString, FString>* ColliderToRenderUid = nullptr)
-			{
-				PayloadPerKey.Reserve(MeshUids.Num());
-
-				// Collider meshes are always "baked into their render meshes" in some way, whether we're importing assets or levels
-				bool bBakeTheseMeshes = bBakeMeshes || ColliderToRenderUid;
-				bool bBakeThesePivotMeshes = bBakePivotMeshes || ColliderToRenderUid;
-
-				for (const FString& MeshUid : MeshUids)
+				if (const UInterchangeMeshNode* BundleMeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshNodeUid)))
 				{
-					FTransform TransformToBake;
-					const UInterchangeMeshNode* MeshNode = nullptr;
-					GetNodeAndGlobalTransform(MeshUid, bBakeTheseMeshes, bBakeThesePivotMeshes, MeshNode, TransformToBake);
+					Result.Emplace(BundleMeshNode, BundleTransforms);
+				}
+			}
+		}
+		else
+		{
+			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid LOD mesh reference when importing StaticMesh asset %s."), *Arguments.AssetName);
+		}
 
-					if (!bBakeMeshes && ColliderToRenderUid)
+		return Result;
+	};
+
+	auto AddMeshPayloads = [&Arguments, MeshTranslatorPayloadInterface, bBakeMeshes, bBakePivotMeshes, &GlobalOffsetTransform, &PayloadTasks, bAsync, &PayloadAttributes, &GetBakeMeshTasks, LodCount]
+		(const TArray<FString>& NodeUids, TMap<FInterchangeMeshPayLoadKey, UE::Interchange::FMeshPayload>& PayloadPerKey, const TMap<FString, FString>* ColliderToRenderUid = nullptr)
+		{
+			PayloadPerKey.Reserve(NodeUids.Num());
+
+			// Collider meshes are always "baked into their render meshes" in some way, whether we're importing assets or levels
+			bool bBakeTheseMeshes = bBakeMeshes || ColliderToRenderUid;
+			bool bBakeThesePivotMeshes = bBakePivotMeshes || ColliderToRenderUid;
+
+			for (const FString& NodeUid : NodeUids)
+			{
+				TArray<FMeshBakeTransforms> BakeMeshTasks = GetBakeMeshTasks(NodeUid, bBakeTheseMeshes, bBakeThesePivotMeshes);
+
+				// Final local-most tweak to the transform for a couple of edge cases
+				FTransform AdditionalLocalTransform;
+				if (!bBakeMeshes && ColliderToRenderUid)
+				{
+					// Make the bake transform relative to the render mesh if we're a collider mesh and we're not baking the entire scene together
+					// This so that if our collider mesh has any transform with respect to the render mesh, we'll bake it in, and display the
+					// collider correctly on the component
+					const FString& ColliderMeshUid = NodeUid;
+					if (const FString* RenderMeshUid = ColliderToRenderUid->Find(ColliderMeshUid))
 					{
-						const FString& ColliderMeshUid = MeshUid;
-						const FTransform& ColliderLocalToGlobal = TransformToBake;
-
-						if (const FString* RenderMeshUid = ColliderToRenderUid->Find(ColliderMeshUid))
+						const UInterchangeBaseNode* RenderMeshNode = Arguments.NodeContainer->GetNode(*RenderMeshUid);
+						if (const UInterchangeSceneNode* RenderSceneNode = Cast<const UInterchangeSceneNode>(RenderMeshNode))
 						{
 							FTransform RenderLocalToGlobal;
-							const UInterchangeMeshNode* RenderMeshNode = nullptr;
-							GetNodeAndGlobalTransform(*RenderMeshUid, bBakeTheseMeshes, bBakeThesePivotMeshes, RenderMeshNode, RenderLocalToGlobal);
+							RenderSceneNode->GetCustomGlobalTransform(Arguments.NodeContainer, GlobalOffsetTransform, RenderLocalToGlobal);
 
-							TransformToBake = ColliderLocalToGlobal * RenderLocalToGlobal.Inverse();
+							UE::Interchange::Private::MeshHelper::AddSceneNodeGeometricAndPivotToGlobalTransform(
+								RenderLocalToGlobal,
+								RenderSceneNode,
+								bBakeTheseMeshes,
+								bBakeThesePivotMeshes
+							);
+
+							// We want to ultimately produce "TransformToBake = ColliderLocalToGlobal * RenderLocalToGlobal.Inverse();"
+							AdditionalLocalTransform = RenderLocalToGlobal.Inverse();
 						}
-					}
-					else if ((!bBakeMeshes && !bBakePivotMeshes) && LodCount > 1)
-					{
-						// If we're not fully baking the whole thing, but are still importing LODs, we need to bake the scene node transform
-						// from each LOD into the mesh, as there's otherwise no other place to put it (as each LOD may have a separate transform,
-						// and so it can't be placed on the component)
-						if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(MeshUid)))
+						else if (bBakeTheseMeshes)
 						{
-							FTransform SceneNodeLocalTransform;
-							SceneNode->GetCustomLocalTransform(SceneNodeLocalTransform);
-
-							TransformToBake = TransformToBake * SceneNodeLocalTransform;
+							AdditionalLocalTransform = GlobalOffsetTransform;
 						}
 					}
+				}
+				else if ((!bBakeMeshes && !bBakePivotMeshes) && LodCount > 1)
+				{
+					// If we're not fully baking the whole thing, but are still importing LODs, we need to bake the scene node transform
+					// from each LOD into the mesh, as there's otherwise no other place to put it (as each LOD may have a separate transform,
+					// and so it can't be placed on the component)
+					if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(NodeUid)))
+					{
+						FTransform SceneNodeLocalTransform;
+						SceneNode->GetCustomLocalTransform(SceneNodeLocalTransform);
+
+						// We want to ultimately produce "TransformToBake = TransformToBake * SceneNodeLocalTransform;"
+						AdditionalLocalTransform = SceneNodeLocalTransform;
+					}
+				}
+
+				for (const FMeshBakeTransforms& BakeMeshTask : BakeMeshTasks)
+				{
+					const UInterchangeMeshNode* MeshNode = BakeMeshTask.MeshNode;
+					const TArray<FTransform>& BakeTransforms = BakeMeshTask.BakeTransforms;
 
 					if (!ensure(MeshNode))
 					{
@@ -231,30 +302,64 @@ void UInterchangeStaticMeshFactory::CreatePayloadTasks(const FImportAssetObjectP
 						UE_LOG(LogInterchangeImport, Warning, TEXT("Empty LOD mesh reference payload when importing StaticMesh asset %s."), *Arguments.AssetName);
 						continue;
 					}
+					const FInterchangeMeshPayLoadKey& PayLoadKey = OptionalPayLoadKey.GetValue();
 
-					FInterchangeMeshPayLoadKey& PayLoadKey = OptionalPayLoadKey.GetValue();
-					
-					FInterchangeMeshPayLoadKey GlobalPayLoadKey = PayLoadKey;
-					GlobalPayLoadKey.UniqueId += FInterchangeMeshPayLoadKey::GetTransformString(TransformToBake);
-					if (!PayloadPerKey.Contains(GlobalPayLoadKey))
+					for (const FTransform& BakeTransform : BakeTransforms)
 					{
+						FTransform FinalGlobalTransform = BakeTransform * AdditionalLocalTransform;
+
+						FInterchangeMeshPayLoadKey GlobalPayLoadKey = PayLoadKey;
+						GlobalPayLoadKey.UniqueId += FInterchangeMeshPayLoadKey::GetTransformString(BakeTransform);
+						if (PayloadPerKey.Contains(GlobalPayLoadKey))
+						{
+							continue;
+						}
+
 						UE::Interchange::FMeshPayload& Payload = PayloadPerKey.FindOrAdd(GlobalPayLoadKey);
-						Payload.Transform = TransformToBake;
+						Payload.Transform = FinalGlobalTransform;
 						Payload.MeshName = PayLoadKey.UniqueId;
-						PayloadAttributes.RegisterAttribute(UE::Interchange::FAttributeKey{ UE::Interchange::MeshPayload::Attributes::MeshGlobalTransform }, TransformToBake);
-						TSharedPtr<UE::Interchange::FInterchangeTaskLambda, ESPMode::ThreadSafe> TaskGetMeshPayload = MakeShared<UE::Interchange::FInterchangeTaskLambda, ESPMode::ThreadSafe>(bAsync ? UE::Interchange::EInterchangeTaskThread::AsyncThread : UE::Interchange::EInterchangeTaskThread::GameThread
-							, [&Payload, TransformToBake, MeshTranslatorPayloadInterface, PayLoadKey, PayloadAttributes]()
+
+						PayloadAttributes.RegisterAttribute(
+							UE::Interchange::FAttributeKey{UE::Interchange::MeshPayload::Attributes::MeshGlobalTransform},
+							FinalGlobalTransform
+						);
+
+						PayloadTasks.Add(MakeShared<UE::Interchange::FInterchangeTaskLambda, ESPMode::ThreadSafe>(
+							bAsync ? UE::Interchange::EInterchangeTaskThread::AsyncThread : UE::Interchange::EInterchangeTaskThread::GameThread,
+							[&PayloadPerKey, GlobalPayLoadKey, MeshTranslatorPayloadInterface, PayLoadKey, PayloadAttributes]()
 							{
 								TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeStaticMeshFactory::GetMeshPayloadDataTask);
-								if (ensure(!Payload.PayloadData.IsSet()))
+
+								// We need to fetch this when launching the task, because while we're emitting the PayloadTasks we may
+								// cause PayloadPerKey to reallocate, invalidating any direct reference to this Payload
+								UE::Interchange::FMeshPayload* Payload = PayloadPerKey.Find(GlobalPayLoadKey);
+								if (ensure(Payload))
 								{
-									Payload.PayloadData = MeshTranslatorPayloadInterface->GetMeshPayloadData(PayLoadKey, PayloadAttributes);
+									if (ensure(!Payload->PayloadData.IsSet()))
+									{
+										Payload->PayloadData = MeshTranslatorPayloadInterface->GetMeshPayloadData(PayLoadKey, PayloadAttributes);
+									}
 								}
-							});
-						PayloadTasks.Add(TaskGetMeshPayload);
+							}
+						));
 					}
 				}
-			};
+			}
+		};
+
+	PayloadsPerLodIndex.Reserve(LodCount);
+
+	for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
+	{
+		const FString& LodUniqueId = LodDataUniqueIds[LodIndex];
+		const UInterchangeStaticMeshLodDataNode* LodDataNode = Cast<UInterchangeStaticMeshLodDataNode>(Arguments.NodeContainer->GetNode(LodUniqueId));
+		if (!LodDataNode)
+		{
+			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid LOD when importing StaticMesh asset %s."), *Arguments.AssetName);
+			continue;
+		}
+
+		FLodPayloads& LodPayloads = PayloadsPerLodIndex.FindOrAdd(LodIndex);
 
 		TArray<FString> MeshUids;
 		LodDataNode->GetMeshUids(MeshUids);

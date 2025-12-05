@@ -8,6 +8,7 @@
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
+#include "USDConversionUtils.h"
 #include "USDGroomConversion.h"
 #include "UsdWrappers/UsdPrim.h"
 
@@ -35,6 +36,16 @@ namespace UE::Interchange::USD
 		TRACE_CPUPROFILER_EVENT_SCOPE(FGroomSchemaHandler::CanHandlePrim)
 
 		return (Prim.IsA(TEXT("BasisCurves")) || Prim.IsA(TEXT("Xform"))) && Prim.HasAPI(TEXT("GroomAPI"));
+	}
+
+	TOptional<bool> FGroomSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
+	}
+
+	TOptional<bool> FGroomSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
 	}
 
 	bool FGroomSchemaHandler::OnTranslate(

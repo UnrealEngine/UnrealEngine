@@ -17,6 +17,7 @@
 #include "UsdWrappers/UsdEditContext.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdStage.h"
+#include "UsdWrappers/UsdTyped.h"
 #include "UsdWrappers/UsdVariantSets.h"
 
 #include "InterchangeMeshLODContainerNode.h"
@@ -69,7 +70,7 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 			return nullptr;
 		}
 
-		UInterchangeInstancedStaticMeshComponentNode* CreateSceneComponent(const FString& MeshUid)
+		UInterchangeInstancedStaticMeshComponentNode* CreateSceneComponent(const FString& MeshUid, UE::FUsdPrim Prim)
 		{
 			FString UniqueId = MakeNodeUid(ComponentPrefix + TEXT("\\") + ParentSceneNodeUid + TEXT("\\") + MeshUid);
 
@@ -100,6 +101,13 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 
 			UidToComponentNode.Add(UniqueId, ISMComponentNode);
 			AccumulatedInfo.PrimSceneNodes.Add(ISMComponentNode);
+
+			// Store our purpose here to be filtered on the pipeline
+			const EUsdPurpose PrimPurpose = IUsdPrim::GetPurpose(Prim);
+			if (ISMComponentNode && PrimPurpose != EUsdPurpose::Default)
+			{
+				ISMComponentNode->AddInt32Attribute(UE::Interchange::USD::GeometryPurposeIdentifier, (int32)PrimPurpose);
+			}
 
 			return ISMComponentNode;
 		}
@@ -246,7 +254,7 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 
 				if (Info.bVisible)
 				{
-					UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = CreateSceneComponent(LODContainerUid);
+					UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = CreateSceneComponent(LODContainerUid, Prim);
 					if (!ISMComponentNode)
 					{
 						return;
@@ -288,7 +296,7 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 						const FString& MeshUid = MeshNode->GetUniqueID();
 
 						//This could be a basic StaticMesh, but currently we only have support for InstancedStaticMeshes. (within the context of Components)
-						UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<UInterchangeInstancedStaticMeshComponentNode>(CreateSceneComponent(MeshUid));
+						UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<UInterchangeInstancedStaticMeshComponentNode>(CreateSceneComponent(MeshUid, Prim));
 						if (!ISMComponentNode)
 						{
 							return;
@@ -359,7 +367,7 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 
 							const FString& MeshUid = MeshNode->GetUniqueID();
 
-							UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = CreateSceneComponent(MeshUid);
+							UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = CreateSceneComponent(MeshUid, PrototypePrim);
 							if (!ISMComponentNode)
 							{
 								continue;
@@ -398,6 +406,30 @@ namespace UE::Interchange::USD
 		return SchemaName;
 	}
 
+	TOptional<bool> FPointInstancerSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		// If we can't collapse point instancers then we already know for sure this can't be collapsed
+		UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings();
+		if (Settings && Settings->bPointInstancerCollapsing == EUsdPointInstancerCollapsing::DontCollapse)
+		{
+			return false;
+		}
+
+		return {};
+	}
+
+	TOptional<bool> FPointInstancerSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		// If we can't collapse point instancers then we already know for sure this can't collapse
+		UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings();
+		if (Settings && Settings->bPointInstancerCollapsing == EUsdPointInstancerCollapsing::DontCollapse)
+		{
+			return false;
+		}
+
+		return {};
+	}
+
 	bool FPointInstancerSchemaHandler::OnTranslate(
 		const UE::FUsdPrim& Prim,
 		FTraversalInfo& TraversalInfo,
@@ -408,6 +440,15 @@ namespace UE::Interchange::USD
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPointInstancerSchemaHandler::OnTranslate)
 
 		using namespace UE::GeomPointInstancerSchemaHandler::Private;
+
+		// Don't spawn anything if this point instancer is collapsed
+		if (FInterchangeUsdInfoCache* InfoCache = UsdContext.GetInterchangeInfoCache())
+		{
+			if (InfoCache->IsPathCollapsed(Prim.GetPrimPath()) || InfoCache->DoesPathCollapseChildren(Prim.GetPrimPath()))
+			{
+				return false;
+			}
+		}
 
 		UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(AccumulatedInfo.GetOrCreateMainSceneNode(Prim, TraversalInfo, UsdContext));
 		if (!SceneNode)

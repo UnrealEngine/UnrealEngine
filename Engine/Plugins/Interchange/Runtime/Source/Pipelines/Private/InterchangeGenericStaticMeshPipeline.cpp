@@ -2,10 +2,7 @@
 
 #include "InterchangeGenericMeshPipeline.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "Async/Async.h"
-#include "CoreMinimal.h"
-#include "InterchangeMaterialFactoryNode.h"
+#include "InterchangeMeshBundleNode.h"
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineLog.h"
@@ -590,6 +587,15 @@ bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(cons
 
 							return true;
 						}
+						if (const UInterchangeMeshBundleNode* MeshBundleNode = Cast<UInterchangeMeshBundleNode>(AssetInstanceNode))
+						{
+							// Mesh bundles don't interact with the LOD stuff so far, so the only thing we care about is that
+							// its corresponding StaticMeshFactoryNode's UID and display label match the MeshBundleNode itself,
+							// so that code like UInterchangeGenericLevelPipeline::SetUpFactoryNode() can easily find one from the other
+							// with the BuildFactoryNodeUid() function
+							SetUidLabel(AssetInstanceNode);
+							return true;
+						}
 					}
 				}
 				else
@@ -613,6 +619,7 @@ bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(cons
 	}
 
 	//If BaseMeshUID is not provided and or BaseMeshUID is not a LOD Group, fallback onto LOD=0 UID[0] to generate UID and Name.
+	// TODO: This code is largely a copy-paste of the above?
 	for (const TPair<int32, TArray<FString>>& LodIndexAndMeshUids : MeshUidsPerLodIndex)
 	{
 		if (LodIndex == LodIndexAndMeshUids.Key)
@@ -658,6 +665,17 @@ bool UInterchangeGenericMeshPipeline::MakeMeshFactoryNodeUidAndDisplayLabel(cons
 								//For this case we are using MeshNode's UID and DisplayName.
 								SetUidLabel(AssetInstanceNode);
 
+								return true;
+							}
+							if (const UInterchangeMeshBundleNode* MeshBundleNode = Cast<UInterchangeMeshBundleNode>(AssetInstanceNode))
+							{
+								// Mesh bundles don't interact with the LOD stuff so far, so the only thing we care about is that
+								// its corresponding StaticMeshFactoryNode's UID and display label match the MeshBundleNode itself,
+								// so that code like UInterchangeGenericLevelPipeline::SetUpFactoryNode() can easily find one from the other
+								// with the BuildFactoryNodeUid() function
+								// Note: Unlike the above MeshBundleCase in this function I'm not entirely sure if we can ever get in here...
+								// This is mostly done for completeness sake
+								SetUidLabel(AssetInstanceNode);
 								return true;
 							}
 						}
@@ -883,13 +901,45 @@ void UInterchangeGenericMeshPipeline::AddLodDataToStaticMesh(UInterchangeStaticM
 				SceneNode->GetCustomAssetInstanceUid(MeshDependency);
 				if (BaseNodeContainer->IsNodeUidValid(MeshDependency))
 				{
-					const UInterchangeMeshNode* MeshDependencyNode = Cast<UInterchangeMeshNode>(BaseNodeContainer->GetNode(MeshDependency));
-					UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(MeshDependencyNode, StaticMeshFactoryNode, bAddSourceNodeName);
-					StaticMeshFactoryNode->AddTargetNodeUid(MeshDependency);
-					StaticMeshFactoryNode->AddSocketUids(PipelineMeshesUtilities->GetMeshGeometryByUid(MeshDependency).AttachedSocketUids);
-					MeshDependencyNode->AddTargetNodeUid(StaticMeshFactoryNode->GetUniqueID());
+					if (const UInterchangeMeshNode* MeshDependencyNode = Cast<UInterchangeMeshNode>(BaseNodeContainer->GetNode(MeshDependency)))
+					{
+						UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(MeshDependencyNode, StaticMeshFactoryNode, bAddSourceNodeName);
+						StaticMeshFactoryNode->AddTargetNodeUid(MeshDependency);
+						StaticMeshFactoryNode->AddSocketUids(PipelineMeshesUtilities->GetMeshGeometryByUid(MeshDependency).AttachedSocketUids);
+						MeshDependencyNode->AddTargetNodeUid(StaticMeshFactoryNode->GetUniqueID());
 
-					MeshDependencyNode->GetSlotMaterialDependencies(SlotMaterialDependencies);
+						MeshDependencyNode->GetSlotMaterialDependencies(SlotMaterialDependencies);
+					}
+					else if (const UInterchangeMeshBundleNode* MeshBundleNode = Cast<UInterchangeMeshBundleNode>(BaseNodeContainer->GetNode(MeshDependency)))
+					{
+						UInterchangeUserDefinedAttributesAPI::DuplicateAllUserDefinedAttribute(MeshBundleNode, StaticMeshFactoryNode, bAddSourceNodeName);
+						StaticMeshFactoryNode->AddTargetNodeUid(MeshDependency);
+						MeshBundleNode->AddTargetNodeUid(StaticMeshFactoryNode->GetUniqueID());
+
+						TArray<FString> MeshNodeUids;
+						if (MeshBundleNode->GetMeshNodeUids(MeshNodeUids))
+						{
+							for (const FString& MeshNodeUid : MeshNodeUids)
+							{
+								if (const UInterchangeMeshNode* ReferencedMeshNode = Cast<UInterchangeMeshNode>(BaseNodeContainer->GetNode(MeshNodeUid)))
+								{
+									StaticMeshFactoryNode->AddSocketUids(PipelineMeshesUtilities->GetMeshGeometryByUid(MeshNodeUid).AttachedSocketUids);
+
+									TMap<FString, FString> MeshMaterialDependencies;
+									ReferencedMeshNode->GetSlotMaterialDependencies(MeshMaterialDependencies);
+
+									// We have to combine our slot material dependencies with this function, as it will add some (e.g. "_Section1") unique
+									// suffixes that are required, in order to match what RemapPolygonGroups() in InterchangeMeshHelper.cpp does
+									UE::Interchange::MeshesUtilities::ApplySlotMaterialDependencies(
+										*StaticMeshFactoryNode,
+										MeshMaterialDependencies,
+										*BaseNodeContainer,
+										&ExistingLodSlotMaterialDependencies
+									);
+								}
+							}
+						}
+					}
 				}
 				else
 				{

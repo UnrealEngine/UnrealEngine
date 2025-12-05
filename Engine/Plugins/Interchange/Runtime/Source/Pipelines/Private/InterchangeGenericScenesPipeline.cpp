@@ -19,6 +19,7 @@
 #include "InterchangeLightNode.h"
 #include "InterchangeManager.h"
 #include "InterchangeMeshActorFactoryNode.h"
+#include "InterchangeMeshBundleNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineHelper.h"
 #include "InterchangePipelineLog.h"
@@ -852,7 +853,7 @@ UInterchangeActorFactoryNode* UInterchangeGenericLevelPipeline::CreateActorFacto
 
 			return NewObject<UInterchangeStandardCameraFactoryNode>(BaseNodeContainer, NAME_None);
 		}
-		else if(TranslatedAssetNode->IsA<UInterchangeMeshNode>())
+		else if(TranslatedAssetNode->IsA<UInterchangeMeshNode>() || TranslatedAssetNode->IsA<UInterchangeMeshBundleNode>())
 		{
 			return NewObject<UInterchangeMeshActorFactoryNode>(BaseNodeContainer, NAME_None);
 		}
@@ -950,7 +951,7 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 		return;
 	}
 
-	if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(TranslatedAssetNode))
+	if (TranslatedAssetNode->IsA<UInterchangeMeshNode>() || TranslatedAssetNode->IsA<UInterchangeMeshBundleNode>())
 	{
 		TArray<FString> TargetNodeUids;
 		ActorFactoryNode->GetTargetNodeUids(TargetNodeUids);
@@ -986,10 +987,10 @@ void UInterchangeGenericLevelPipeline::SetUpFactoryNode(UInterchangeActorFactory
 				MeshActorFactoryNode->SetCustomAnimationAssetUidToPlay(AnimationAssetUidToPlay);
 			}
 
-			MeshActorFactoryNode->AddFactoryDependencyUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MeshNode->GetUniqueID()));
+			MeshActorFactoryNode->AddFactoryDependencyUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID()));
 			if (!bSkeletal)
 			{
-				MeshActorFactoryNode->SetCustomInstancedAssetFactoryNodeUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(MeshNode->GetUniqueID()));
+				MeshActorFactoryNode->SetCustomInstancedAssetFactoryNodeUid(UInterchangeFactoryBaseNode::BuildFactoryNodeUid(TranslatedAssetNode->GetUniqueID()));
 			}
 			else
 			{

@@ -41,6 +41,16 @@ namespace UE::Interchange::USD
 		return Prim.IsA(*SchemaName);
 	}
 
+	TOptional<bool> FSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return {};
+	}
+
+	TOptional<bool> FSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return {};
+	}
+
 	bool FSchemaHandler::OnTranslate(
 		const UE::FUsdPrim& Prim,
 		FTraversalInfo& TraversalInfo,

@@ -147,6 +147,15 @@ static FAutoConsoleVariableRef CVarInstancingAwareTranslation(
 	)
 );
 
+static bool GCollapsePrimsWithoutKind = true;
+static FAutoConsoleVariableRef CVarCollapsePrimsWithoutKind(
+	TEXT("USD.CollapsePrimsWithoutKind"),
+	GCollapsePrimsWithoutKind,
+	TEXT(
+		"If we're collapsing according to kind (i.e. when UsePrimKindsForCollapsing is enabled), this controls how prims should behave if they don't have any authored 'Kind' value. Set this to false, and a prim without kind can't be collapsed by its parent, even if the parent has a collapsible kind."
+	)
+);
+
 namespace USDConversionUtilsImpl
 {
 	/** Show some warnings if the UVSet primvars show some unsupported/problematic behavior */
@@ -1667,6 +1676,57 @@ bool UsdUtils::SetCollapsingPreference(const pxr::UsdPrim& Prim, UsdUtils::EColl
 	return false;
 }
 
+bool UsdUtils::PrimCollapses(
+	const pxr::UsdPrim& Prim,
+	EUsdDefaultKind KindsToCollapse,
+	bool bUsePrimKindsForCollapsing,
+	bool bUseSchemaForCollapsing,
+	bool bCanCollapseByDefault
+)
+{
+	// Prioritize checking for the schema if we have one
+	if (bUseSchemaForCollapsing)
+	{
+		UsdUtils::ECollapsingPreference Preference = UsdUtils::GetCollapsingPreference(Prim);
+		switch (Preference)
+		{
+			case UsdUtils::ECollapsingPreference::Allow:
+			{
+				return true;
+			}
+			case UsdUtils::ECollapsingPreference::Never:
+			{
+				return false;
+			}
+			case UsdUtils::ECollapsingPreference::Default:	  // Fallthrough
+			default:
+			{
+				break;
+			}
+		}
+	}
+
+	bool bCanBeCollapsed = bCanCollapseByDefault;
+
+	if (bUsePrimKindsForCollapsing)
+	{
+		EUsdDefaultKind PrimKind = UsdUtils::GetDefaultKind(Prim);
+
+		// Note that this is false if PrimKind is None
+		const bool bPrimKindCollapses = EnumHasAnyFlags(KindsToCollapse, PrimKind);
+		bCanBeCollapsed = (KindsToCollapse != EUsdDefaultKind::None)
+						  && (bPrimKindCollapses || (PrimKind == EUsdDefaultKind::None && GCollapsePrimsWithoutKind));
+
+		if (!bCanBeCollapsed)
+		{
+			pxr::UsdModelAPI Model{Prim};
+			bCanBeCollapsed = bCanBeCollapsed || Model.IsKind(pxr::TfToken("prop"), pxr::UsdModelAPI::KindValidationNone);
+		}
+	}
+
+	return bCanBeCollapsed;
+}
+
 EUsdDrawMode UsdUtils::GetAppliedDrawMode(const pxr::UsdPrim& Prim)
 {
 	// Reference: https://openusd.org/release/api/class_usd_geom_model_a_p_i.html#UsdGeomModelAPI_drawMode
@@ -2855,6 +2915,45 @@ bool UsdUtils::GetReferenceFilePath(const UE::FUsdPrim& Prim, const FString& Fil
 #endif	  // #if USE_USD_SDK
 
 	return false;
+}
+
+TArray<FString> UsdUtils::GetReferenceOrPayloadFilePaths(const UE::FUsdPrim& Prim)
+{
+	TArray<FString> FilePaths;
+
+#if USE_USD_SDK
+	pxr::UsdPrimCompositionQuery::Filter Filter;
+	Filter.dependencyTypeFilter = pxr::UsdPrimCompositionQuery::DependencyTypeFilter::Direct;
+
+	pxr::UsdPrimCompositionQuery PrimCompositionQuery = pxr::UsdPrimCompositionQuery(Prim, Filter);
+	for (const pxr::UsdPrimCompositionQueryArc& CompositionArc : PrimCompositionQuery.GetCompositionArcs())
+	{
+		if (CompositionArc.GetArcType() == pxr::PcpArcTypeReference)
+		{
+			pxr::SdfReferenceEditorProxy ReferenceEditor;
+			pxr::SdfReference UsdReference;
+
+			if (CompositionArc.GetIntroducingListEditor(&ReferenceEditor, &UsdReference))
+			{
+				FString FilePath = UsdToUnreal::ConvertString(UsdReference.GetAssetPath());
+				FilePaths.Add(FilePath);
+			}
+		}
+		else if (CompositionArc.GetArcType() == pxr::PcpArcTypePayload)
+		{
+			pxr::SdfPayloadEditorProxy PayloadEditor;
+			pxr::SdfPayload UsdPayload;
+
+			if (CompositionArc.GetIntroducingListEditor(&PayloadEditor, &UsdPayload))
+			{
+				FString FilePath = UsdToUnreal::ConvertString(UsdPayload.GetAssetPath());
+				FilePaths.Add(FilePath);
+			}
+		}
+	}
+#endif	  // #if USE_USD_SDK
+
+	return FilePaths;
 }
 
 void UsdUtils::AddPayload(

@@ -1071,26 +1071,23 @@ namespace UE::UsdGeomMeshConversion::Private
 
 		if (pxr::UsdGeomPointInstancer PointInstancer = pxr::UsdGeomPointInstancer{Prim})
 		{
-			if (bPurposeIsVisible)
+			pxr::SdfPathVector PrototypePaths;
+			if (!PointInstancer.GetPrototypesRel().GetTargets(&PrototypePaths))
 			{
-				pxr::SdfPathVector PrototypePaths;
-				if (!PointInstancer.GetPrototypesRel().GetTargets(&PrototypePaths))
+				return;
+			}
+
+			pxr::UsdStageRefPtr Stage = Prim.GetStage();
+			for (const pxr::SdfPath& PrototypePath : PrototypePaths)
+			{
+				pxr::UsdPrim PrototypeUsdPrim = Stage->GetPrimAtPath(PrototypePath);
+				if (!PrototypeUsdPrim)
 				{
-					return;
+					continue;
 				}
 
-				pxr::UsdStageRefPtr Stage = Prim.GetStage();
-				for (const pxr::SdfPath& PrototypePath : PrototypePaths)
-				{
-					pxr::UsdPrim PrototypeUsdPrim = Stage->GetPrimAtPath(PrototypePath);
-					if (!PrototypeUsdPrim)
-					{
-						continue;
-					}
-
-					const bool bChildIsFirstPrim = false;
-					RecursivelyCollectPrimvars(PrototypeUsdPrim, Options, InOutAllPrimvars, InOutPreferredPrimvars, bChildIsFirstPrim);
-				}
+				const bool bChildIsFirstPrim = false;
+				RecursivelyCollectPrimvars(PrototypeUsdPrim, Options, InOutAllPrimvars, InOutPreferredPrimvars, bChildIsFirstPrim);
 			}
 
 			// We never want to step into point instancers when fetching prims for drawing
@@ -3450,6 +3447,12 @@ bool UsdToUnreal::ConvertGeomMesh(
 	FScopedUsdAllocs Allocs;
 
 	pxr::UsdPrim UsdPrim = UsdMesh.GetPrim();
+	const bool bPurposeIsVisible = EnumHasAllFlags(Options.PurposesToLoad, IUsdPrim::GetPurpose(UsdPrim));
+	if (!bPurposeIsVisible)
+	{
+		// This mesh shouldn't be visible, we've done what we should
+		return true;
+	}
 
 	UsdGeomMeshImpl::FUsdMeshData MeshData;
 
@@ -3774,6 +3777,13 @@ bool UsdToUnreal::ConvertGeomPrimitive(
 	if (!InPrim)
 	{
 		return false;
+	}
+
+	const bool bPurposeIsVisible = EnumHasAllFlags(InOptions.PurposesToLoad, IUsdPrim::GetPurpose(InPrim));
+	if (!bPurposeIsVisible)
+	{
+		// This mesh shouldn't be visible, we've done what we should
+		return true;
 	}
 
 	FScopedUsdAllocs UsdAllocs;

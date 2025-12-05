@@ -17,6 +17,10 @@ namespace UE::Interchange::USD
 
 		UE_API virtual const FString& GetTargetSchemaName() const override;
 
+		UE_API virtual TOptional<bool> CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const override;
+
+		UE_API virtual TOptional<bool> CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const;
+
 		UE_API virtual bool OnTranslate(
 			const UE::FUsdPrim& Prim,
 			FTraversalInfo& TraversalInfo,

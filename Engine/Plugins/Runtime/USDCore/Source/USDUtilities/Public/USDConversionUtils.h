@@ -347,6 +347,15 @@ namespace UsdUtils
 	 */
 	USDUTILITIES_API bool SetCollapsingPreference(const pxr::UsdPrim& Prim, ECollapsingPreference NewPreference);
 
+	/** Checks the prim kind and the collapsing schema to determine whether the provided prim should collapse or not */
+	USDUTILITIES_API bool PrimCollapses(
+		const pxr::UsdPrim& Prim,
+		EUsdDefaultKind KindsToCollapse,
+		bool bUsePrimKindsForCollapsing,
+		bool bUseSchemaForCollapsing,
+		bool bCanCollapseByDefault
+	);
+
 	/**
 	 * Returns whether the prim has the UsdGeomModelAPI schema and should be drawn with one of the alternative draw modes, such as cards or bounds.
 	 * Will return EUsdDrawMode::Default in case the prim should be drawn as usual instead, or in case of error.
@@ -494,6 +503,9 @@ namespace UsdUtils
 
 	/** Gets the strongest direct reference on Prim with the given FileExtension. Returns true if there was one. */
 	USDUTILITIES_API bool GetReferenceFilePath(const UE::FUsdPrim& Prim, const FString& FileExtension, FString& OutReferenceFilePath);
+
+	/** Returns the filepaths that this prim is referencing or using as a payload, in case it has any external reference or payload authored */
+	USDUTILITIES_API TArray<FString> GetReferenceOrPayloadFilePaths(const UE::FUsdPrim& Prim);
 
 	/**
 	 * Adds a payload on Prim pointing at the layer at AbsoluteFilePath, optionally specifying a target prim inside that layer.

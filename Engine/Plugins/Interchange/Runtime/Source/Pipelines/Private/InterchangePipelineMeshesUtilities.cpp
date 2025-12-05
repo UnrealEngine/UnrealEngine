@@ -2,15 +2,16 @@
 
 #include "InterchangePipelineMeshesUtilities.h"
 
-#include "CoreMinimal.h"
-#include "Nodes/InterchangeBaseNode.h"
-#include "Nodes/InterchangeSourceNode.h"
+#include "InterchangeMeshBundleNode.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneComponentNodes.h"
 #include "InterchangeSceneNode.h"
+#include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeSourceNode.h"
+
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Package.h"
@@ -355,9 +356,9 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 	//returns false if NodeUid is not a Mesh.
 	auto ProcessMeshNode = [&PipelineMeshesUtilities, &BaseNodeContainer, &SceneMeshNodeUidsPerLodParentUidMap](const FString& NodeUid, const UInterchangeBaseNode* BaseNode, const FString& MeshUid) -> bool
 		{
-			const UInterchangeBaseNode* MeshNode = BaseNodeContainer->GetNode(MeshUid);
+			const UInterchangeBaseNode* AssetNode = BaseNodeContainer->GetNode(MeshUid);
 
-			if (MeshNode && MeshNode->IsA<UInterchangeMeshNode>())
+			if (AssetNode && AssetNode->IsA<UInterchangeMeshNode>())
 			{
 				FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->MeshGeometriesPerMeshUid.FindChecked(MeshUid);
 
@@ -458,6 +459,34 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 					MeshInstance.bReferenceSkinnedMesh |= MeshGeometry.MeshNode->IsSkinnedMesh();
 					MeshInstance.bReferenceMorphTarget |= MeshGeometry.MeshNode->IsMorphTarget();
 					MeshInstance.bHasMorphTargets |= MeshGeometry.MeshNode->GetMorphTargetDependeciesCount() > 0;
+				}
+
+				return true;
+			}
+			else if (const UInterchangeMeshBundleNode* MeshBundle = Cast<UInterchangeMeshBundleNode>(AssetNode))
+			{
+				FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->MeshInstancesPerMeshInstanceUid.FindOrAdd(NodeUid);
+				MeshInstance.LodGroupNode = nullptr;
+				MeshInstance.MeshInstanceUid = NodeUid;
+				MeshInstance.bReferenceSkinnedMesh = false;	   // Just static meshes for now
+				MeshInstance.bReferenceMorphTarget = false;
+				MeshInstance.bHasMorphTargets = false;
+				MeshInstance.bIsAnimated = false;
+
+				// Single LOD for now
+				const int32 LodIndex = 0;
+				FInterchangeLodSceneNodeContainer& InstancedSceneNodes = MeshInstance.SceneNodePerLodIndex.FindOrAdd(LodIndex);
+				InstancedSceneNodes.BaseNodes.AddUnique(BaseNode);
+
+				// This is a group of many mesh nodes collapsed together, so we need to update all the FInterchangeMeshGeometry entries
+				TArray<FString> ReferencedMeshNodeUids;
+				MeshBundle->GetMeshNodeUids(ReferencedMeshNodeUids);
+				for (const FString& ReferenceMeshNodeUid : ReferencedMeshNodeUids)
+				{
+					FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->MeshGeometriesPerMeshUid.FindChecked(ReferenceMeshNodeUid);
+					MeshGeometry.ReferencingMeshInstanceUids.Add(MeshInstance.MeshInstanceUid);
+
+					MeshInstance.ReferencingMeshGeometryUids.Add(MeshUid);
 				}
 
 				return true;

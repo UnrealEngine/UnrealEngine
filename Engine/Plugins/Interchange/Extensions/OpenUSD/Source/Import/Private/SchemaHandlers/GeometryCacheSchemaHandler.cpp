@@ -140,6 +140,18 @@ namespace UE::Interchange::USD
 		return UsdUtils::IsAnimatedMesh(Prim);
 	}
 
+	TOptional<bool> FGeometryCacheSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		// For now let's never collapse any animated mesh
+		return false;
+	}
+
+	TOptional<bool> FGeometryCacheSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		// For now let's never collapse any animated mesh
+		return false;
+	}
+
 	bool FGeometryCacheSchemaHandler::OnTranslate(
 		const UE::FUsdPrim& Prim,
 		FTraversalInfo& TraversalInfo,
@@ -195,6 +207,7 @@ namespace UE::Interchange::USD
 
 		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::SubdivisionLevelAttributeKey}, OptionsCopy.SubdivisionLevel);
 		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::Primvar::Import}, reinterpret_cast<int32&>(OptionsCopy.ImportPrimvars));
+		PayloadAttributes.GetAttribute(UE::Interchange::FAttributeKey{USD::GeometryPurposeIdentifier}, reinterpret_cast<int32&>(OptionsCopy.PurposesToLoad));
 
 		if (EInterchangeUsdPrimvar(OptionsCopy.ImportPrimvars) != EInterchangeUsdPrimvar::Standard)
 		{

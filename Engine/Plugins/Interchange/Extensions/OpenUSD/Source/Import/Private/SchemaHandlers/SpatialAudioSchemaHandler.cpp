@@ -7,6 +7,7 @@
 #include "InterchangeUsdContext.h"
 #include "InterchangeUsdTraversalInfo.h"
 #include "Usd/InterchangeUsdDefinitions.h"
+#include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "USDShadeConversion.h"
 #include "USDTypesConversion.h"
@@ -44,6 +45,16 @@ namespace UE::Interchange::USD
 	{
 		const static FString SchemaName = TEXT("SpatialAudio");
 		return SchemaName;
+	}
+
+	TOptional<bool> FSpatialAudioSchemaHandler::CanBeCollapsed(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
+	}
+
+	TOptional<bool> FSpatialAudioSchemaHandler::CollapsesChildren(const UE::FUsdPrim& Prim, UInterchangeUsdContext& UsdContext) const
+	{
+		return false;
 	}
 
 	bool FSpatialAudioSchemaHandler::OnTranslate(
