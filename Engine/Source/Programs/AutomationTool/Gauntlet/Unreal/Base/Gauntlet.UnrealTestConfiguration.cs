@@ -420,7 +420,6 @@ namespace Gauntlet
 			CommandLineParams = new GauntletCommandLine();
 			CompressScreenshots = true;
 			RespawnProcessOnUnexpectedExit = false;
-			RequiredFlavor = "";
 		}
 
 		public ERoleModifier RoleType { get; set; }
@@ -541,11 +540,6 @@ namespace Gauntlet
 		/// Whether to respawn this process automatically if it fails unexpectedly
 		/// </summary>
 		public bool RespawnProcessOnUnexpectedExit { get; set; }
-
-		/// <summary>
-		/// Flavor of the build
-		/// </summary>
-		public string RequiredFlavor;
 
 		/// <summary>
 		/// What to do if this role exits unexpectedly and we try to restore it
