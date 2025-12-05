@@ -176,7 +176,7 @@ struct FShaderGroupIoChunk
 {
 	FIoChunkId ChunkId;
 	FIoBuffer CodeIoBuffer;
-	uint32 LoadOrderFactor = (uint32)MAX_int32; // the smaller the order, the more likely this will be loaded
+	uint32 LoadOrderFactor = MAX_uint32; // the smaller the order, the more likely this will be loaded
 
 	static bool Sort(const FShaderGroupIoChunk& A, const FShaderGroupIoChunk& B)
 	{
