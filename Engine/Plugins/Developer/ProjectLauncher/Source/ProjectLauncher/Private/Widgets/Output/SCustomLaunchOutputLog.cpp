@@ -458,7 +458,7 @@ void SCustomLaunchOutputLog::SaveLog()
 			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
 			LOCTEXT("SaveLogDialogTitle", "Save Log As...").ToString(),
 			*LastSavePath,
-			TEXT("BuidCookRun.log"),
+			TEXT("BuildCookRun.log"),
 			TEXT("Log Files (*.log)|*.log"),
 			EFileDialogFlags::None,
 			FileNames))
