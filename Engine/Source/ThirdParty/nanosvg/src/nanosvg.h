@@ -1950,6 +1950,11 @@ static int nsvg__parseNameValue(NSVGparser* p, const char* start, const char* en
 	char value[512];
 	int n;
 
+	if (*start == 0)
+	{
+		return 0;
+	}
+	
 	str = start;
 	while (str < end && *str != ':') ++str;
 
