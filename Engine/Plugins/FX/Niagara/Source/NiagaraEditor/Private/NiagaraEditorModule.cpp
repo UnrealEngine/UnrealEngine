@@ -41,6 +41,7 @@
 #include "TypeEditorUtilities/NiagaraMatrixTypeEditorUtilities.h"
 #include "TypeEditorUtilities/NiagaraDataInterfaceCurveTypeEditorUtilities.h"
 #include "TypeEditorUtilities/NiagaraDistributionPropertyEditorUtilities.h"
+#include "TypeEditorUtilities/NiagaraCascadeDistributionExternalObjectUtilities.h"
 
 #include "NiagaraActorPlacement.h"
 #include "NiagaraSystemCompilingManager.h"
@@ -166,6 +167,7 @@
 #include "DeviceProfiles/DeviceProfileManager.h"
 #include "Containers/Ticker.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "Distributions/Distribution.h"
 
 #include "ViewModels/Stack/NiagaraStackObjectIssueGenerator.h"
 #include "NiagaraPlatformSet.h"
@@ -1518,6 +1520,8 @@ void FNiagaraEditorModule::StartupModule()
 	RegisterPropertyUtilities(FNiagaraDistributionCurveFloat::StaticStruct(), MakeShared<FNiagaraDistributionPropertyEditorUtilities, ESPMode::ThreadSafe>());
 	RegisterPropertyUtilities(FNiagaraDistributionCurveVector3::StaticStruct(), MakeShared<FNiagaraDistributionPropertyEditorUtilities, ESPMode::ThreadSafe>());
 
+	RegisterExternalObjectUtilities(*UDistribution::StaticClass(), true, MakeShared<FNiagaraCascadeDistributionExternalObjectUtilities, ESPMode::ThreadSafe>());
+
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 
 	FNiagaraOpInfo::Init();
@@ -1991,16 +1995,27 @@ void FNiagaraEditorModule::OnNiagaraSettingsChangedEvent(const FName& PropertyNa
 
 void FNiagaraEditorModule::RegisterTypeUtilities(FNiagaraTypeDefinition Type, TSharedRef<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> EditorUtilities)
 {
-	TypeEditorsCS.Lock();
+	UE::TScopeLock ScopeLock(EditorUtilitiesGuard);
 	TypeToEditorUtilitiesMap.Add(Type, EditorUtilities);
-	TypeEditorsCS.Unlock();
 }
 
 void FNiagaraEditorModule::RegisterPropertyUtilities(const UScriptStruct* InStruct, TSharedRef<INiagaraEditorPropertyUtilities, ESPMode::ThreadSafe> InPropertyUtilities)
 {
-	TypeEditorsCS.Lock();
+	UE::TScopeLock ScopeLock(EditorUtilitiesGuard);
 	StructToPropertyUtilitiesMap.Add(InStruct, InPropertyUtilities);
-	TypeEditorsCS.Unlock();
+}
+
+void FNiagaraEditorModule::RegisterExternalObjectUtilities(const UClass& InClass, bool bHandleSubclasses, TSharedRef<INiagaraEditorExternalObjectUtilities, ESPMode::ThreadSafe> InExternalObjectUtilities)
+{
+	UE::TScopeLock ScopeLock(EditorUtilitiesGuard);
+	if (RegisteredExternalObjectUtilities.ContainsByPredicate([&InClass]
+		(const FRegisteredExternalObjectUtilities& RegisteredUtilities) { return RegisteredUtilities.Class == &InClass; }) == false)
+	{
+		FRegisteredExternalObjectUtilities& AddedUtilities = RegisteredExternalObjectUtilities.AddDefaulted_GetRef();
+		AddedUtilities.Class = &InClass;
+		AddedUtilities.bHandleSubclasses = bHandleSubclasses;
+		AddedUtilities.ExternalObjectUtilities = InExternalObjectUtilities;
+	}
 }
 
 void FNiagaraEditorModule::RegisterModuleWizards(TSharedRef<UE::Niagara::Wizard::FModuleWizardGenerator> WizardGenerator)
@@ -2008,15 +2023,17 @@ void FNiagaraEditorModule::RegisterModuleWizards(TSharedRef<UE::Niagara::Wizard:
 	ModuleWizards.Add(WizardGenerator);
 }
 
-TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> FNiagaraEditorModule::GetTypeUtilities(const FNiagaraTypeDefinition& Type)
+TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> FNiagaraEditorModule::GetTypeUtilities(const FNiagaraTypeDefinition& Type) const
 {
-	TypeEditorsCS.Lock();
-	TSharedRef<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe>* EditorUtilities = TypeToEditorUtilitiesMap.Find(Type);
-	TypeEditorsCS.Unlock();
-
-	if(EditorUtilities != nullptr)
+	const TSharedRef<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe>* TypeUtilities = nullptr;
 	{
-		return *EditorUtilities;
+		UE::TScopeLock ScopeLock(EditorUtilitiesGuard);
+		TypeUtilities = TypeToEditorUtilitiesMap.Find(Type);
+	}
+
+	if(TypeUtilities != nullptr)
+	{
+		return *TypeUtilities;
 	}
 
 	if (Type.IsEnum())
@@ -2027,13 +2044,27 @@ TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> FNiagaraEditorModul
 	return TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe>();
 }
 
-TSharedPtr<INiagaraEditorPropertyUtilities, ESPMode::ThreadSafe> FNiagaraEditorModule::GetPropertyUtilities(const UScriptStruct& Struct)
+TSharedPtr<INiagaraEditorPropertyUtilities, ESPMode::ThreadSafe> FNiagaraEditorModule::GetPropertyUtilities(const UScriptStruct& Struct) const
 {
-	TypeEditorsCS.Lock();
-	TSharedRef<INiagaraEditorPropertyUtilities, ESPMode::ThreadSafe>* PropertyUtilities = StructToPropertyUtilitiesMap.Find(&Struct);
-	TypeEditorsCS.Unlock();
-
+	const TSharedRef<INiagaraEditorPropertyUtilities, ESPMode::ThreadSafe>* PropertyUtilities = nullptr;
+	{
+		UE::TScopeLock ScopeLock(EditorUtilitiesGuard);
+		PropertyUtilities = StructToPropertyUtilitiesMap.Find(&Struct);
+	}
 	return PropertyUtilities != nullptr ? *PropertyUtilities : TSharedPtr<INiagaraEditorPropertyUtilities>();
+}
+
+TSharedPtr<const INiagaraEditorExternalObjectUtilities, ESPMode::ThreadSafe> FNiagaraEditorModule::GetExternalObjectUtilities(const UClass& Class) const
+{
+	const FRegisteredExternalObjectUtilities* MatchingRegisteredUtilities = nullptr;
+	{
+		UE::TScopeLock ScopeLock(EditorUtilitiesGuard);
+		MatchingRegisteredUtilities = RegisteredExternalObjectUtilities.FindByPredicate([&Class](const FRegisteredExternalObjectUtilities& RegisteredUtilities)
+		{
+			return RegisteredUtilities.Class == &Class || (RegisteredUtilities.bHandleSubclasses && Class.IsChildOf(RegisteredUtilities.Class));
+		});
+	}
+	return MatchingRegisteredUtilities != nullptr ? MatchingRegisteredUtilities->ExternalObjectUtilities : TSharedPtr<const INiagaraEditorExternalObjectUtilities>();
 }
 
 void FNiagaraEditorModule::RegisterWidgetProvider(TSharedRef<INiagaraEditorWidgetProvider> InWidgetProvider)

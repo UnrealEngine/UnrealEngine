@@ -3180,6 +3180,7 @@ void UNiagaraStackFunctionInput::SetValueFromClipboardFunctionInput(const UNiaga
 			UNiagaraDataInterface* InputDataInterface = GetDataValueObject();
 			if (ensureMsgf(InputDataInterface != nullptr, TEXT("Data interface paste failed.  Current data value object null even after reset.")))
 			{
+				InputDataInterface->Modify();
 				ClipboardFunctionInput.Data->CopyTo(InputDataInterface);
 			}
 			break;
@@ -3193,6 +3194,7 @@ void UNiagaraStackFunctionInput::SetValueFromClipboardFunctionInput(const UNiaga
 
 			if (UNiagaraNodeInput* InputNode = InputValues.ObjectAssetInputNode.Get())
 			{
+				InputNode->Modify();
 				InputNode->SetObjectAsset(ClipboardFunctionInput.ObjectAsset);
 				RefreshChildren();
 				RefreshValues();

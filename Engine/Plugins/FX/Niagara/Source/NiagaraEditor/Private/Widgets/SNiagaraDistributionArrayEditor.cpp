@@ -304,8 +304,7 @@ namespace SNiagaraDistributionArrayEditorPrivate
 				TSharedPtr<INiagaraEditorTypeUtilities, ESPMode::ThreadSafe> TypeEditorUtilities = NiagaraEditorModule.GetTypeUtilities(TypeDef);
 				if (TypeEditorUtilities.IsValid())
 				{
-					TSharedPtr<IPropertyHandle> PropertyHandle = DistributionAdapter->GetPropertyHandle();
-					PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &SArrayEntryWidget::OnExternalChange));
+					DistributionAdapter->OnDistributionValueChanged().AddSP(this, &SArrayEntryWidget::OnExternalChange);
 
 					ElementData = GetArrayElement(DistributionAdapter, *RowIndexPtr);
 
