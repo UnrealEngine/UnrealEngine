@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CustomMaterialUtils.h"
+#include "Utils/CustomMaterialUtils.h"
 
 #include "Factories/MaterialFactoryNew.h"
 
