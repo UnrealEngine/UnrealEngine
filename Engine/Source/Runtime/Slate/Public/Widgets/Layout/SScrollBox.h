@@ -625,6 +625,10 @@ class SScrollPanel : public SPanel
 public:
 
 	SLATE_BEGIN_ARGS(SScrollPanel)
+		: _Orientation(EOrientation::Orient_Horizontal)
+		, _BackPadScrolling(false)
+		, _FrontPadScrolling(false)
+		, _AllowContentToShrink(false)
 	{
 		_Visibility = EVisibility::SelfHitTestInvisible;
 	}
