@@ -27,26 +27,21 @@ namespace UE::UAF
 			TMap<FName, FNamedSetPartition> NamedSets;
 		};
 
-		static TArray<FName> CollectSetNames(const TConstArrayView<FAbstractSkeleton_BoneBinding>& BoneBindings, const TConstArrayView<FAbstractSkeleton_AttributeBinding>& AttributeBindings)
+		static TArray<FName> CollectSetNames(const UAbstractSkeletonSetBinding* Binding)
 		{
 			TArray<FName> SetNames;
 
 			// We always have a special set that contains everything, the everything-set has no name
 			SetNames.Add(NAME_None);
 
-			for (const FAbstractSkeleton_BoneBinding& BoneBinding : BoneBindings)
+			if (const UAbstractSkeletonSetCollection* SetCollection = Binding->GetSetCollection())
 			{
-				if (!BoneBinding.SetName.IsNone())
-				{
-					SetNames.AddUnique(BoneBinding.SetName);
-				}
-			}
+				const int32 NumCollectionSets = SetCollection->GetSetHierarchy().Num();
+				SetNames.Reserve(NumCollectionSets + 1);
 
-			for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : AttributeBindings)
-			{
-				if (!AttributeBinding.SetName.IsNone())
+				for (const FAbstractSkeletonSet& Set : SetCollection->GetSetHierarchy())
 				{
-					SetNames.AddUnique(AttributeBinding.SetName);
+					SetNames.AddUnique(Set.SetName);
 				}
 			}
 
@@ -235,7 +230,7 @@ namespace UE::UAF
 		UScriptStruct* BoneTransformType = FBoneTransformAnimationAttribute::StaticStruct();
 
 		// Collect every set names and attribute type
-		const TArray<FName> SetNames = CollectSetNames(BoneBindings, AttributeBindings);
+		const TArray<FName> SetNames = CollectSetNames(&Binding);
 		const TArray<UScriptStruct*> AttributeTypes = CollectAttributeTypes(RefSkeleton, AttributeBindings);
 
 		const TArray<FLODPartition> LODPartitions = PartitionAttributes(Binding, SetNames, AttributeTypes);
