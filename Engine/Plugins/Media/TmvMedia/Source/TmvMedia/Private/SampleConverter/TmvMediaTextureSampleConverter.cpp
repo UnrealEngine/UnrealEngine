@@ -171,6 +171,8 @@ namespace UE::TmvMediaConverter::Private
 
 		FTmvTextureBufferSwizzlePS::FParameters Parameters = FTmvTextureBufferSwizzlePS::FParameters();
 
+		Parameters.AlphaScale = MipInfo.Planes.Num() == 4 ? GetDataScale(MipInfo.Planes[3].Type, MipInfo.Planes[3].BitDepth) : 1.0f;
+
 		Parameters.bConvertYUV = MipInfo.ColorModel == ETmvMediaFrameColorModel::YUV ? 1u : 0u;
 		if (Parameters.bConvertYUV)
 		{
@@ -329,6 +331,8 @@ namespace UE::TmvMediaConverter::Private
 				Parameters.PlaneHeightRatios[ComponentIndex] = PlaneInfo.HeightRatio;
 			}
 		}
+
+		Parameters.AlphaScale = MipInfo.Planes.Num() == 4 ? GetDataNorm(MipInfo.Planes[3].Type, MipInfo.Planes[3].BitDepth) : 1.0f;
 
 		Parameters.bConvertYUV = MipInfo.ColorModel == ETmvMediaFrameColorModel::YUV ? 1u : 0u;
 		if (Parameters.bConvertYUV)

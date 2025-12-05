@@ -28,6 +28,9 @@ uint bConvertYUV;
 
 float4x4 YUVMatrix;
 
+/** Alpha is not part of the color correction. */
+float AlphaScale;
+
 float4 MipTint;
 
 float SampleComponent(Texture2D<> InTexture, float2 UV)
@@ -42,7 +45,7 @@ half4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0) : SV_Target0
 	float4 Color = float4(1.0f, 1.0f, 1.0f, 1.0f);
 
 #if NUM_CHANNELS == 4
-	Color.a = SampleComponent(InPlaneTexture3, UV);
+	Color.a = SampleComponent(InPlaneTexture3, UV) * AlphaScale;
 #endif
 #if NUM_CHANNELS >= 3
 	Color.b = SampleComponent(InPlaneTexture2, UV);

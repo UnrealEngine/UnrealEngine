@@ -74,6 +74,9 @@ uint bConvertYUV;
 
 float4x4 YUVMatrix;
 
+/** Alpha is not part of the color correction. */
+float AlphaScale;
+
 float4 MipTint;
 
 /** Vertex Shader. */
@@ -193,7 +196,11 @@ half4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0) : SV_Target0
 	{
 		Color[i] = GetBufferValue(BufferPositions[i]);
 	}
-	
+
+#if NUM_CHANNELS == 4
+	Color.a *= AlphaScale;
+#endif
+
 	// Single channel video frames are converted to grayscale by duplicating the red channel.
 #if NUM_CHANNELS == 1
 	Color.rgb = Color.r;

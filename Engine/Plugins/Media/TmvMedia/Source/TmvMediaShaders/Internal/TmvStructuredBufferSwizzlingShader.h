@@ -69,6 +69,7 @@ class FTmvStructuredBufferSwizzlePS : public FGlobalShader
 		SHADER_PARAMETER(FMatrix44f, ColorSpaceMatrix)
 		SHADER_PARAMETER(uint32, bConvertYUV)
 		SHADER_PARAMETER(FMatrix44f, YUVMatrix)
+		SHADER_PARAMETER(float, AlphaScale)
 		SHADER_PARAMETER(FVector4f, MipTint)
 	END_SHADER_PARAMETER_STRUCT()
 };
