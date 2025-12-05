@@ -99,13 +99,13 @@ public:
 	/** Whether we are operating on a spawned or a previously-existing actor. */
 	bool UsesExistingActor() const;
 	
-	virtual void SetActorClassToSpawn(TSubclassOf<AActor> Class);
+	void SetActorClassToSpawn(TSubclassOf<AActor> Class);
 
 	void SetActorLabel(FName InLabel);
 
-	/** Tools can have a requirement on the working actor */
-	virtual bool IsWorkingActorCompatible(const AActor* InActor) const { return InActor != nullptr; }
-
+	bool IsWorkingActorCompatible(const AActor* InActor) const { return InActor != nullptr && IsWorkingActorCompatibleInternal(InActor); }
+	bool IsActorClassCompatible(TSubclassOf<AActor> InClass) const { return InClass != nullptr && !InClass->HasAnyClassFlags(CLASS_Abstract) && IsActorClassCompatibleInternal(InClass); }
+	
 	/** Filter details view graph selection. */
 	UFUNCTION()
 	virtual bool GraphAssetFilter(const FAssetData& AssetData) const;
@@ -214,6 +214,12 @@ public:
 		return Result;
 	}
 protected:
+	
+	/** Tools can have a requirement on the working actor */
+	virtual bool IsWorkingActorCompatibleInternal(const AActor* InActor) const { return true; }
+	virtual bool IsActorClassCompatibleInternal(TSubclassOf<AActor> InClass) const { return true; }
+	virtual TOptional<TSubclassOf<AActor>> GetFallbackActorClassToSpawn() const { return {}; }
+	
 	/** Try to load the defaults (graph, actor class, ...) into the tool settings (ToolGraph, etc.). */
 	virtual TValueOrError<bool, FText> TryLoadDefaults();
 	virtual TValueOrError<bool, FText> InitActorAndComponent();
@@ -232,7 +238,7 @@ protected:
 	virtual void PostWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const;
 	virtual void OnPropertyModified(UObject* Object, FProperty* Property);
 	virtual void OnRefreshInternal();
-	
+
 private:
 	UPCGComponent* FindOrGeneratePCGComponent(AActor& OwningActor) const;
 	
@@ -242,6 +248,7 @@ private:
 
 	void CacheGraphInstance(UPCGGraphInstance* InGraphInstance);
 	void RestoreGraphInstanceInitialState(UPCGGraphInstance* OutGraphInstance);
+	TSubclassOf<AActor> GetCompatibleActorClassFromGraphOrFallback() const;
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "PCG", meta = (TransientToolProperty, NoResetToDefault, GetAssetFilter = "GraphAssetFilter"))
@@ -263,7 +270,8 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName="Component Name", Category = "PCG", meta = (TransientToolProperty, EditCondition="HasGeneratedPCGComponent()", EditConditionHides))
 	FName NewPCGComponentName;
 
-	UPROPERTY(EditAnywhere, Category = "PCG", meta=(TransientToolProperty, EditCondition="HasSpawnedActor()", EditConditionHides))
+	/** The actor class to use when the tool works on a spawned actor opposed to a pre-existing one. */
+	UPROPERTY(EditAnywhere, Category = "PCG", meta=(TransientToolProperty, EditCondition="HasSpawnedActor()", EditConditionHides, NoResetToDefault))
 	TSubclassOf<AActor> ActorClassToSpawn;
 
 	/** The current time left before a graph refresh (in seconds). */

@@ -424,6 +424,7 @@ void UPCGInteractiveToolSettings::SetDataInstance(FName DataInstanceIdentifier)
 
 void UPCGInteractiveToolSettings::SetActorClassToSpawn(TSubclassOf<AActor> Class)
 {
+	// If this is called, we assume the class is compatible already
 	ActorClassToSpawn = Class;
 
 	// This will call OnPropertyModified, forwarding the change
@@ -520,10 +521,25 @@ TValueOrError<bool, FText> UPCGInteractiveToolSettings::TryLoadDefaults()
 		{
 			return MakeError(FText::FormatOrdered(LOCTEXT("DefaultGraph_IncompatibleToolTag", "Graph {0} does not have compatible tool tag {1}"), FText::FromString(GetPathNameSafe(DefaultGraphInterface)), FText::FromName(GetToolTag())));
 		}
+
+		TSubclassOf<AActor> DefaultActorClassToSpawn = GraphToolData.GetValue().InitialActorClassToSpawn;
+
+		if (!IsActorClassCompatible(DefaultActorClassToSpawn))
+		{
+			if (TOptional<TSubclassOf<AActor>> FallbackClass = GetFallbackActorClassToSpawn())
+			{
+				DefaultActorClassToSpawn = FallbackClass.GetValue();
+			}
+		}
+
+		if (!IsActorClassCompatible(DefaultActorClassToSpawn))
+		{
+			return MakeError(LOCTEXT("DefaultActorClassToSpawn_Invalid", "No valid spawn class found."));
+		}
 		
 		// At this point, the delegates (OnPropertyModified) aren't setup, so we need to set things up manually.
 		SetToolGraph(DefaultGraphInterface);
-		SetActorClassToSpawn(GraphToolData.GetValue().InitialActorClassToSpawn);
+		SetActorClassToSpawn(DefaultActorClassToSpawn);
 		SetDataInstance(GetDefaultDataInstanceName());
 		SetActorLabel(GraphToolData.GetValue().NewActorLabel);
 
@@ -630,6 +646,39 @@ void UPCGInteractiveToolSettings::RestoreGraphInstanceInitialState(UPCGGraphInst
 	}
 }
 
+TSubclassOf<AActor> UPCGInteractiveToolSettings::GetCompatibleActorClassFromGraphOrFallback() const
+{
+	TSubclassOf<AActor> Result = nullptr;
+	
+	if (ToolGraph)
+	{
+		TOptional<FPCGGraphToolData> GraphToolData = ToolGraph->GetGraphToolData();
+
+		if (GraphToolData.IsSet())
+		{
+			TSubclassOf<AActor> GraphToolDataActorClass = GraphToolData->InitialActorClassToSpawn;
+
+			// The graph might have specified an incompatible class too, so we make sure to check
+			if (GraphToolDataActorClass && IsActorClassCompatible(GraphToolDataActorClass))
+			{
+				Result = GraphToolDataActorClass;
+			}
+		}
+	}
+
+	// If the graph didn't have a valid class, attempt to use a tool-specified fallback
+	if (Result == nullptr)
+	{
+		TOptional<TSubclassOf<AActor>> FallbackClass = GetFallbackActorClassToSpawn();
+		if (FallbackClass.IsSet() && FallbackClass.GetValue() != nullptr && IsActorClassCompatible(FallbackClass.GetValue()))
+		{
+			Result = FallbackClass.GetValue();
+		}
+	}
+
+	return Result;
+}
+
 void UPCGInteractiveToolSettings::CommitPropertyChangedEvents()
 {
 	for(auto& Pair : PropertyChangedEventQueue)
@@ -725,8 +774,8 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 
 			if(GraphToolData.IsSet())
 			{
-				// If the graph changes, we also set the actor class to spawn
-				SetActorClassToSpawn(GraphToolData.GetValue().InitialActorClassToSpawn);
+				// If the graph changes, we also update the actor class to spawn
+				SetActorClassToSpawn(GetCompatibleActorClassFromGraphOrFallback());
 				SetActorLabel(GraphToolData.GetValue().NewActorLabel);
 			}
 		}
@@ -761,6 +810,25 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 		// Delete previously spawned actor and set up the new one. Ideally recycling the existing PCG Component.
 		if (HasSpawnedActor() && EditActor->GetClass() != ActorClassToSpawn.Get())
 		{
+			// The newly selected actor class might not be compatible, so we give it a chance to fix itself up
+			if (!IsActorClassCompatible(ActorClassToSpawn))
+			{
+				FNotificationInfo Info(LOCTEXT("InvalidActorClassSelected_Notification", "Class is invalid for tool. Resetting to base class."));
+				FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);
+
+				ActorClassToSpawn = GetCompatibleActorClassFromGraphOrFallback();
+			}
+			
+			// If the class is still incompatible after attempted fixup, we cancel the tool
+			if (!IsActorClassCompatible(ActorClassToSpawn))
+			{
+				FNotificationInfo Info(LOCTEXT("InvalidActorClassSelected_ToolShutdown_Notification", "No base class found. Shutting down tool."));
+				Info.ExpireDuration = 3.f;
+				FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);
+				Tool->GetToolManager()->DeactivateTool(EToolSide::Left, EToolShutdownType::Cancel);
+				return;
+			}
+			
 			AActor* PreviouslySpawnedActor = EditActor.Get();
 			UPCGComponent* PreviousComponent = GetWorkingPCGComponent();
 			EditActor = nullptr;

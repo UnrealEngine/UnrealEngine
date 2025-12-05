@@ -27,13 +27,7 @@ public:
 	// ~Begin UPCGInteractiveToolSettings interface
 	virtual FName GetToolTag() const override;
 	virtual const UScriptStruct* GetWorkingDataType() const override;
-	virtual void SetActorClassToSpawn(TSubclassOf<AActor> Class) override;
 	virtual bool CanResetToolData(FName DataInstanceIdentifier) override { return false; }
-
-	/** This function is called by the builder using UPCGInteractiveToolSettings_Volume default class which prohibits to have override
-	 * implementation of this function by child classes. Mark it final for that reason, to be revisited if we change the tool classes hierarchy. */
-	virtual bool IsWorkingActorCompatible(const AActor* InActor) const override final;
-
 	// ~End UPCGInteractiveToolSettings interface
 
 	AVolume* GetWorkingVolume(FName DataInstanceIdentifier) const;
@@ -43,6 +37,13 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = Raycast)
 	FPCGRaycastFilterRuleCollection RaycastRuleCollection;
+
+protected:
+	/** This function is called by the builder using UPCGInteractiveToolSettings_Volume default class which prohibits to have override
+	 * implementation of this function by child classes. Mark it final for that reason, to be revisited if we change the tool classes hierarchy. */
+	virtual bool IsWorkingActorCompatibleInternal(const AActor* InActor) const override final;
+	virtual bool IsActorClassCompatibleInternal(TSubclassOf<AActor> InClass) const override final;
+	virtual TOptional<TSubclassOf<AActor>> GetFallbackActorClassToSpawn() const override final;
 };
 
 /** 

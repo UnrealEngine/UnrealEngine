@@ -51,10 +51,10 @@ FName UPCGInteractiveToolSettings_PaintTool::GetToolTag() const
 	return StaticGetToolTag();
 }
 
-bool UPCGInteractiveToolSettings_PaintTool::IsWorkingActorCompatible(const AActor* InActor) const
+bool UPCGInteractiveToolSettings_PaintTool::IsWorkingActorCompatibleInternal(const AActor* InActor) const
 {
 	// Working actor should have a root component, we'll create one only for new actors.
-	return Super::IsWorkingActorCompatible(InActor) && InActor && InActor->GetRootComponent();
+	return InActor && InActor->GetRootComponent();
 }
 
 const UScriptStruct* UPCGInteractiveToolSettings_PaintTool::GetWorkingDataType() const
