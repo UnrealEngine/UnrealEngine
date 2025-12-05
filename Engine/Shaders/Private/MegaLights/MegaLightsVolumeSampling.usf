@@ -236,31 +236,6 @@ void VolumeGenerateLightSamplesCS(
 				#endif
 			}
 
-			if (DebugContext.bIsActive)
-			{
-				Print(DebugContext, TEXT("VolumeGenerateLightSamples"), FontTitle);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("Coord             : "));
-				Print(DebugContext, DownsampledVolumeCoord, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("TWS               : "));
-				Print(DebugContext, TranslatedWorldPosition, FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("PrevVisibilityTileCoord : "));
-				Print(DebugContext, PrevVisibilityTileCoord, FontValue, 4);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("NoiseCoord        : "));
-				Print(DebugContext, VolumeCoordToNoiseCoord(DownsampledVolumeCoord), FontValue);
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("ValidGuideHistory : "));
-				Print(DebugContext, bHasValidHistory, FontValue);
-
-				AddCrossTWS(DebugContext, TranslatedWorldPosition, 5.0f, float4(1, 0, 0, 1));
-
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("LightId | LocalLightId | Weight  | History"), FontSilver);
-			}
-
 			uint3 CellIndex = DownsampledVolumeCoord % 2;
 			uint LinearIndex = CellIndex.x + CellIndex.y * 2 + CellIndex.z * 4;
 			LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 8;
@@ -284,6 +259,34 @@ void VolumeGenerateLightSamplesCS(
 #endif
 			const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 			const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell());
+
+			if (DebugContext.bIsActive)
+			{
+				Print(DebugContext, TEXT("VolumeGenerateLightSamples"), FontTitle);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Coord              : "));
+				Print(DebugContext, DownsampledVolumeCoord, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("TWS                : "));
+				Print(DebugContext, TranslatedWorldPosition, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("PrevVisTileCoord   : "));
+				Print(DebugContext, PrevVisibilityTileCoord, FontValue, 4);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("NoiseCoord         : "));
+				Print(DebugContext, VolumeCoordToNoiseCoord(DownsampledVolumeCoord), FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("NumLightsInGridCell: "));
+				Print(DebugContext, NumLightsInGridCell, FontValue);
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("ValidGuideHistory  : "));
+				Print(DebugContext, bHasValidHistory, FontValue);
+
+				AddCrossTWS(DebugContext, TranslatedWorldPosition, 5.0f, float4(1, 0, 0, 1));
+
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("LightId | LocalLightId | Weight  | History"), FontSilver);
+			}
 
 			const uint ScalarGridIndex = WaveReadLaneFirst(GridIndex);
 			const bool bScalarGridCell = WaveActiveAllTrue(ScalarGridIndex == GridIndex);

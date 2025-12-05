@@ -910,6 +910,11 @@ namespace MegaLightsVolume
 
 	int32 GetDebugMode()
 	{
+		if (CVarMegaLightsTranslucencyVolumeDebug.GetValueOnRenderThread() != 0)
+		{
+			return 0;
+		}
+
 		return CVarMegaLightsVolumeDebug.GetValueOnRenderThread();
 	}
 }
