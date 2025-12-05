@@ -361,7 +361,7 @@ void FNNERuntimeIREEShaderCompilationManager::ProcessCompiledNNERuntimeIREEShade
 
 				// Cleanup shader jobs and compile tracking structures
 				ResultArray.Empty();
-				CompiledShaderMaps.Remove(ShaderMap->GetCompilingId());
+				ProcessIt.RemoveCurrent();
 			}
 
 			if (TimeBudget < 0)
