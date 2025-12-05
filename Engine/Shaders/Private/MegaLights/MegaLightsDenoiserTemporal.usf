@@ -162,7 +162,7 @@ void GetNeighborhood(
 {
 	bool2 bValidCenter = IsDiffuseAndSpecularValid(CenterSample);
 
-	half2 WeightSum = select(bValidCenter, half2(1.0, 1.0), half2(0.0, 0.0));
+	half2 WeightSum = half2(1.0, 1.0);
 	LIGHTING_TYPE SampleSum = CenterSample;
 	LIGHTING_TYPE SampleSqSum = CenterSample * CenterSample;
 
@@ -200,7 +200,6 @@ void GetNeighborhood(
 		}
 	}
 
-	WeightSum = max(WeightSum, half(1.0));
 	LIGHTING_TYPE M1 = dpv_scale(SampleSum, rcp(WeightSum));
 	LIGHTING_TYPE M2 = dpv_scale(SampleSqSum, rcp(WeightSum));
 	LIGHTING_TYPE Variance = M2 - M1 * M1;
@@ -290,7 +289,6 @@ void DenoiserTemporalCS(
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
 		LIGHTING_TYPE ResolvedLighting;
-		FNeighborhood Neighborhood;
 
 	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1 && !NEIGHBORHOOD_CLAMP_USE_PREV_RESOLVED_LIGHTING
 		// We can load directly from LDS when downsampling is disabled
@@ -305,8 +303,6 @@ void DenoiserTemporalCS(
 
 		ResolvedLighting = dpv_interleave_registers(CenterDiffuse, CenterSpecular);
 	#endif
-
-		GetNeighborhood(GroupThreadId.xy, ResolvedLighting, Neighborhood, DebugContext);
 
 		if (DebugContext.bIsActive)
 		{
@@ -371,6 +367,9 @@ void DenoiserTemporalCS(
 						Newline(DebugContext);
 						Print(DebugContext, TEXT("HistoryWeights      : "));
 						Print(DebugContext, HistoryWeights, FontValue);
+						Newline(DebugContext);
+						Print(DebugContext, TEXT("LightingValid       : "));
+						Print(DebugContext, bLightingValid ? 1u : 0u, FontValue);
 					}
 
 					// At least one history neighbor must be valid or this pixel will have INVALID_PACKED_PIXEL_DATA
@@ -407,56 +406,53 @@ void DenoiserTemporalCS(
 						HistoryDiffuseMoments.y = min(HistoryDiffuseMoments.y, half(MaxHalfFloat));
 						HistorySpecularMoments.y = min(HistorySpecularMoments.y, half(MaxHalfFloat));
 
-						// Disable neighborhood clamp
-						// Setting bounds to MaxHalfFloat instead of a branch generates code with much higher occupancy on console
-						if (!bLightingValid)
-						{
-							Neighborhood.Extent = half(MaxHalfFloat);
-						}
-
-						// Clamp diffuse history
-						half DiffuseConfidence = 1.0;
-						half3 ClampedHistoryDiffuseLighting = HistoryDiffuseLighting;
-						{
-							HistoryDiffuseLighting = LumenRGBToYCoCg(HistoryDiffuseLighting / LIGHTING_EXTRA_EXPOSURE);
-							ClampedHistoryDiffuseLighting = clamp(HistoryDiffuseLighting, dpv_lo(Neighborhood.Center - Neighborhood.Extent), dpv_lo(Neighborhood.Center + Neighborhood.Extent));
-
-							// Speedup accumulation if history is far away from the current neighborhood
-							half NormalizedDistanceToNeighborhood = length(abs(ClampedHistoryDiffuseLighting - HistoryDiffuseLighting) / max(dpv_lo(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
-							DiffuseConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
-
-							ClampedHistoryDiffuseLighting = LumenYCoCgToRGB(ClampedHistoryDiffuseLighting * LIGHTING_EXTRA_EXPOSURE);
-						}
-
-						half SpecularConfidence = 1.0;
-						half3 ClampedHistorySpecularLighting = HistorySpecularLighting;
-						{
-							HistorySpecularLighting = LumenRGBToYCoCg(HistorySpecularLighting / LIGHTING_EXTRA_EXPOSURE);						
-							ClampedHistorySpecularLighting = clamp(HistorySpecularLighting, dpv_hi(Neighborhood.Center - Neighborhood.Extent), dpv_hi(Neighborhood.Center + Neighborhood.Extent));
-
-							// Speedup accumulation if history is far away from the current neighborhood
-							half NormalizedDistanceToNeighborhood = length(abs(ClampedHistorySpecularLighting - HistorySpecularLighting) / max(dpv_hi(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
-							SpecularConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
-
-							ClampedHistorySpecularLighting = LumenYCoCgToRGB(ClampedHistorySpecularLighting * LIGHTING_EXTRA_EXPOSURE);
-						}
-
-						// Reproject and rescale normalized NumFramesAccumulated
 						half NumFramesAccumulatedHistory = 0.0;
 						NumFramesAccumulatedHistory = UnpackNumFramesAccumulated(dot(NumFramesAccumulatedHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights) / dot(HistoryWeights, half(1.0)));
 
-						half ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
-						half MaxConfidenceFrames = lerp(half(MinFramesAccumulatedForHighConfidence), half(TemporalMaxFramesAccumulated), ShadingConfidenceWeight(ShadingConfidence));
-						half MaxDiffuseFrames = min(lerp(half(MinFramesAccumulatedForHistoryMiss), half(TemporalMaxFramesAccumulated), DiffuseConfidence), MaxConfidenceFrames);
-						half MaxSpecularFrames = min(lerp(half(MinFramesAccumulatedForHistoryMiss), half(TemporalMaxFramesAccumulated), SpecularConfidence), MaxConfidenceFrames);
-
-						// Advance the frame counter
-						half DiffuseNumFramesAccumulated = min(NumFramesAccumulatedHistory + 1.0, MaxDiffuseFrames);
-						half SpecularNumFramesAccumulated = min(NumFramesAccumulatedHistory + 1.0, MaxSpecularFrames);
-						NumFramesAccumulated = lerp(DiffuseNumFramesAccumulated, SpecularNumFramesAccumulated, 0.5);
+						half DiffuseConfidence = 1.0;
+						half SpecularConfidence = 1.0;
 
 						if (bLightingValid)
 						{
+							FNeighborhood Neighborhood;
+							GetNeighborhood(GroupThreadId.xy, ResolvedLighting, Neighborhood, DebugContext);
+
+							// Clamp diffuse history
+							half3 ClampedHistoryDiffuseLighting = HistoryDiffuseLighting;
+							{
+								HistoryDiffuseLighting = LumenRGBToYCoCg(HistoryDiffuseLighting / LIGHTING_EXTRA_EXPOSURE);
+								ClampedHistoryDiffuseLighting = clamp(HistoryDiffuseLighting, dpv_lo(Neighborhood.Center - Neighborhood.Extent), dpv_lo(Neighborhood.Center + Neighborhood.Extent));
+
+								// Speedup accumulation if history is far away from the current neighborhood
+								half NormalizedDistanceToNeighborhood = length(abs(ClampedHistoryDiffuseLighting - HistoryDiffuseLighting) / max(dpv_lo(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
+								DiffuseConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
+
+								ClampedHistoryDiffuseLighting = LumenYCoCgToRGB(ClampedHistoryDiffuseLighting * LIGHTING_EXTRA_EXPOSURE);
+							}
+
+							// Clamp specular history
+							half3 ClampedHistorySpecularLighting = HistorySpecularLighting;
+							{
+								HistorySpecularLighting = LumenRGBToYCoCg(HistorySpecularLighting / LIGHTING_EXTRA_EXPOSURE);						
+								ClampedHistorySpecularLighting = clamp(HistorySpecularLighting, dpv_hi(Neighborhood.Center - Neighborhood.Extent), dpv_hi(Neighborhood.Center + Neighborhood.Extent));
+
+								// Speedup accumulation if history is far away from the current neighborhood
+								half NormalizedDistanceToNeighborhood = length(abs(ClampedHistorySpecularLighting - HistorySpecularLighting) / max(dpv_hi(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
+								SpecularConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
+
+								ClampedHistorySpecularLighting = LumenYCoCgToRGB(ClampedHistorySpecularLighting * LIGHTING_EXTRA_EXPOSURE);
+							}
+
+							half ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
+							half MaxConfidenceFrames = lerp(half(MinFramesAccumulatedForHighConfidence), half(TemporalMaxFramesAccumulated), ShadingConfidenceWeight(ShadingConfidence));
+							half MaxDiffuseFrames = min(lerp(half(MinFramesAccumulatedForHistoryMiss), half(TemporalMaxFramesAccumulated), DiffuseConfidence), MaxConfidenceFrames);
+							half MaxSpecularFrames = min(lerp(half(MinFramesAccumulatedForHistoryMiss), half(TemporalMaxFramesAccumulated), SpecularConfidence), MaxConfidenceFrames);
+
+							// Advance the frame counter
+							half DiffuseNumFramesAccumulated = min(NumFramesAccumulatedHistory + 1.0, MaxDiffuseFrames);
+							half SpecularNumFramesAccumulated = min(NumFramesAccumulatedHistory + 1.0, MaxSpecularFrames);
+							NumFramesAccumulated = lerp(DiffuseNumFramesAccumulated, SpecularNumFramesAccumulated, 0.5);
+
 							DiffuseLighting = LumenYCoCgToRGB(dpv_lo(ResolvedLighting) * LIGHTING_EXTRA_EXPOSURE);
 							SpecularLighting = LumenYCoCgToRGB(dpv_hi(ResolvedLighting) * LIGHTING_EXTRA_EXPOSURE);
 
@@ -477,12 +473,14 @@ void DenoiserTemporalCS(
 						}
 						else
 						{
-							// No valid samples this frame - reuse history
-							DiffuseLighting = ClampedHistoryDiffuseLighting;
+							// No valid samples this frame, so just passthrough history without any modifications
+							DiffuseLighting = HistoryDiffuseLighting;
 							DiffuseMoments = HistoryDiffuseMoments;
 
-							SpecularLighting = ClampedHistorySpecularLighting;
+							SpecularLighting = HistorySpecularLighting;
 							SpecularMoments = HistorySpecularMoments;
+
+							NumFramesAccumulated = NumFramesAccumulatedHistory;
 						}
 
 					#if PLATFORM_SUPPORTS_REAL_TYPES
