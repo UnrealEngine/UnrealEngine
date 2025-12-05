@@ -130,6 +130,12 @@ private:
 	double LastHighlightInteractionTime;
 };
 
+template<>
+struct TWidgetTypeTraits<class SSceneOutlinerPinnedTreeRow>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Widget that represents a pinned row in the outliner's tree control.*/
 class SSceneOutlinerPinnedTreeRow
 	: public SMultiColumnTableRow< FSceneOutlinerTreeItemPtr >
