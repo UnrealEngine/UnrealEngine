@@ -103,7 +103,7 @@ namespace uba
 			u64 offset = 0;
 			u64 size = 0;
 			u64 lastWriteTime = 0;
-			u64 storedSize = InvalidValue;
+			u64 storedSize = InvalidValue; // Size stored on disk. Can be compressed or uncompressed
 			bool createIndependentMapping = false;
 			bool dropCasAfterUse = false;
 		};

@@ -2088,8 +2088,9 @@ namespace uba
 			return m_logger.Error(TC("Failed to write deferred cas %s (%s)"), CasKeyString(casKey).str, deferredCreation.data);
 		casEntry.dropped = res.dropAfterUse;
 
-		if (res.sourceStoredSize != deferredFileSize) // TODO: Should also check last written time
-			m_logger.Warning(TC("Deferred cas %s was deferred with source file size %llu but was read with source file size %llu (%s)"), CasKeyString(casKey).str, deferredFileSize, res.sourceStoredSize, deferredCreation.data);
+		// TODO: THIS MISMATCH WITH compressed vs uncompressed
+		//if (res.sourceStoredSize != deferredFileSize) // TODO: Should also check last written time
+		//	m_logger.Warning(TC("Deferred cas %s was deferred with source file size %llu but was read with source file size %llu (%s)"), CasKeyString(casKey).str, deferredFileSize, res.sourceStoredSize, deferredCreation.data);
 
 		bool hasMapping = false;
 		if (res.memoryHandle.IsValid())
