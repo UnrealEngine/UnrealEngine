@@ -101,6 +101,8 @@ $ bWithLiveCoding : Whether to enable support for live coding
 
 $ bUseDebugLiveCodingConsole : Whether to enable support for live coding
 
+$ bUseSparseSetStrictMode : If enabled sparse set will have additional runtime checks against usage that conflicts with compact sets. This can be used to catch
+
 $ bUseCompactSetAsDefault : By default TSparseSet is used as the underlying TSet container. Use this flag to change that to use TCompactSet instead.
 
 $ bUseXGEController : Whether the XGE controller worker and modules should be included in the engine build. These are required for distributed shader compilation using the XGE interception interface.

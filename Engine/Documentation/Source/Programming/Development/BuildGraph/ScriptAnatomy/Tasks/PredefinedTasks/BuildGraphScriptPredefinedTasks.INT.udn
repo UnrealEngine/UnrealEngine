@@ -218,6 +218,7 @@ Spawns an external executable to UpdateDerivedData and waits for it to complete.
 |                 |           |          |                                                                                   |
 | --------------- | --------- | -------- | --------------------------------------------------------------------------------- |
 | Exe             | String    | Required | Executable to spawn.                                                              |
+| Project         | FileSpec  | Optional | The project to run the tool with.                                                 |
 | DDCReplayFile   | String    | Required | The DDC replay load file or tag set to use.                                       |
 | Arguments       | String    | Optional | Arguments for the newly created process.                                          |
 | WorkingDir      | String    | Optional | Working directory for spawning the new task                                       |
