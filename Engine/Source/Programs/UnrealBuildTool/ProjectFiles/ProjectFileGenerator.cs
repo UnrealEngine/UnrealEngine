@@ -2422,7 +2422,7 @@ namespace UnrealBuildTool
 					void Gen(UEBuildTarget Target)
 					{
 						using ITimelineEvent _ = Timeline.ScopeEvent(Target.TargetName);
-						AddTargetForIntellisense(Target, Logger);
+						ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> ModulesForTarget = [];
 
 						// If the project generator just cares about the result of UEBuildTarget.Create, skip generating the compile environments.
 						if (ShouldGenerateIntelliSenseCompileEnvironments() && BuildTargetToProjectFile.TryGetValue(Target, out ProjectFile? TargetProjectFile))
@@ -2453,12 +2453,15 @@ namespace UnrealBuildTool
 
 										ConcurrentBag<(UEBuildModuleCPP, CppCompileEnvironment)> list = toAdd.GetOrAdd(ProjectFileForIDE, _ => new());
 										list.Add((Module, ModuleCompileEnvironment));
+										ModulesForTarget.Add((Module, ModuleCompileEnvironment));
 									}
 									Progress.Write(Interlocked.Increment(ref TasksFinished), TotalTasks);
 								}
 							}
 							Parallel2.ForEach(Target.Binaries, Binary => ProcessBinary(Binary));
 						}
+
+						AddTargetForIntellisense(Target, ModulesForTarget, Logger);
 
 						Progress.Write(Interlocked.Increment(ref TasksFinished), TotalTasks);
 					}
@@ -2484,7 +2487,13 @@ namespace UnrealBuildTool
 			}
 		}
 
+		[Obsolete("Replace with 3 paramater version of AddTargetForIntellisense")]
 		protected virtual void AddTargetForIntellisense(UEBuildTarget Target, ILogger Logger)
+		{
+			AddTargetForIntellisense(Target, [], Logger);
+		}
+
+		protected virtual void AddTargetForIntellisense(UEBuildTarget Target, IEnumerable<(UEBuildModuleCPP, CppCompileEnvironment)> Modules, ILogger Logger)
 		{
 
 		}
