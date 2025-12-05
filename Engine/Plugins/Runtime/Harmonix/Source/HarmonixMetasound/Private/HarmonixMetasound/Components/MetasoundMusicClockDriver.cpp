@@ -545,7 +545,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		return;
 	}
 
-	if (!CurrentMapChain || !CurrentMapChain->SongMaps || CurrentMapChain->NewSongMaps)
+	if (!CurrentMapChain || !CurrentMapChain->SongMaps || !CurrentMapChain->IsLatest())
 	{
 		CurrentMapChain = ClockHistory->GetLatestMapsForConsumer();
 		if (!CurrentMapChain || !CurrentMapChain->SongMaps)
