@@ -208,7 +208,10 @@ class FPhysicsReplicationAsync : public IPhysicsReplicationAsync,
 	virtual bool ResimulationReplication(Chaos::FPBDRigidParticleHandle* Handle, FReplicatedPhysicsTargetAsync& Target, const float DeltaSeconds);
 
 public:
+	//~ Begin IPhysicsReplicationAsync interface
 	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, TWeakPtr<const FNetworkPhysicsSettingsData> InSettings) override;
+	virtual void AddResimulationRequest_Internal(const float DeltaSeconds) override;
+	//~ End IPhysicsReplicationAsync interface
 
 private:
 	float LatencyOneWay;
@@ -238,6 +241,12 @@ private:
 	void CheckTargetResimValidity(FReplicatedPhysicsTargetAsync& Target);
 	void ApplyPhysicsReplicationLOD(Chaos::FConstPhysicsObjectHandle PhysicsObjectHandle, FReplicatedPhysicsTargetAsync& Target, const uint32 LODFlags);
 	void DebugDrawReplicationMode(const FPhysicsRepAsyncInputData& Input);
+
+	/** Check if we have to resimulate the particle or not */
+	bool ShouldResimulateParticle(const Chaos::FPBDRigidParticleHandle* Handle, const FReplicatedPhysicsTargetAsync& Target, const float DeltaSeconds) const;
+
+	/** Check if a target is valid for resimulation or not */
+	bool IsTargetValidForResim(const FReplicatedPhysicsTargetAsync& Target) const;
 
 	/** Static function to extrapolate a target for N ticks using X DeltaSeconds */
 	static void ExtrapolateTarget(FReplicatedPhysicsTargetAsync& Target, const int32 ExtrapolateFrames, const float DeltaSeconds);

@@ -31,4 +31,7 @@ public:
 	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, FNetworkPhysicsSettingsAsync InSettings) { }
 
 	virtual void RegisterSettings(Chaos::FConstPhysicsObjectHandle PhysicsObject, TWeakPtr<const FNetworkPhysicsSettingsData> InSettings) = 0;
+
+	/** Add potential resimulation reques from the physics replication */
+	virtual void AddResimulationRequest_Internal( const float DeltaSeconds) = 0;
 };

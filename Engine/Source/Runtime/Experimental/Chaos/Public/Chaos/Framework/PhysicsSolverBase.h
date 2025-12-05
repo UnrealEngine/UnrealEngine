@@ -57,6 +57,7 @@ namespace Chaos
 	extern CHAOS_API int32 UseAsyncInterpolation;
 	extern CHAOS_API int32 ForceDisableAsyncPhysics;
 	extern CHAOS_API FRealSingle AsyncInterpolationMultiplier;
+	extern CHAOS_API int32 RewindBeforeAdvance;
 
 	struct FSubStepInfo
 	{
@@ -174,13 +175,38 @@ namespace Chaos
 #endif
 	};
 
-	// Container for all steps required to fully update a solver
-	struct FAllSolverTasks
+
+	/**
+	 * Task responsible for rewinding the solver if required by networked physics
+	 */
+	class FPhysicsSolverRewindTask
 	{
+	public:
+
+		FPhysicsSolverRewindTask(FPhysicsSolverBase& InSolver, FPushPhysicsData* InPushData) : Solver(InSolver), PushData(InPushData) {}
+
+		TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FPhysicsSolverRewindTask, STATGROUP_TaskGraphTasks); }
+		static CHAOS_API ENamedThreads::Type GetDesiredThread();
+		static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
+		void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) { RewindSolver(); }
+		void RewindSolver();
+
+	private:
+
+		FPhysicsSolverBase& Solver;
+		FPushPhysicsData* PushData;
+	};
+
+	// Container for all steps required to fully update a solver
+	class FAllSolverTasks
+	{
+	public:
+
 		FAllSolverTasks(FPhysicsSolverBase& InSolver, FPushPhysicsData* PushData)
 			: ProcessPushData(InSolver, PushData)
 			, GTPreSimCallbacks(InSolver)
 			, AdvanceTask(InSolver, PushData)
+			, RewindTask(InSolver, PushData)
 			, Solver(InSolver)
 		{
 		}
@@ -188,16 +214,20 @@ namespace Chaos
 		FPhysicsSolverProcessPushDataTask ProcessPushData;
 		FPhysicsSolverFrozenGTPreSimCallbacks GTPreSimCallbacks;
 		FPhysicsSolverAdvanceTask AdvanceTask;
+		FPhysicsSolverRewindTask RewindTask;
 
 		CHAOS_API void AdvanceSolver();
+
+	private:
 
 		FPhysicsSolverBase& Solver;
 	};
 
 	// Container for all physics-thread steps required to update a solver
 	// This leaves out the game thread callbacks for situations that require and update only in a physics-thread context
-	struct FSolverTasksPTOnly
+	class FSolverTasksPTOnly
 	{
+	public:
 		FSolverTasksPTOnly() = delete;
 		FSolverTasksPTOnly(const FSolverTasksPTOnly&) = delete;
 		FSolverTasksPTOnly(FSolverTasksPTOnly&&) = delete;
@@ -207,13 +237,17 @@ namespace Chaos
 		FSolverTasksPTOnly(FPhysicsSolverBase& InSolver, FPushPhysicsData* InPushData)
 			: ProcessPushData(InSolver, InPushData)
 			, AdvanceTask(InSolver, InPushData)
+			, RewindTask(InSolver, InPushData)
 			, Solver(InSolver)
 		{}
+	
+		CHAOS_API void AdvanceSolver();
+
+	private:
 
 		FPhysicsSolverProcessPushDataTask ProcessPushData;
 		FPhysicsSolverAdvanceTask AdvanceTask;
-
-		CHAOS_API void AdvanceSolver();
+		FPhysicsSolverRewindTask RewindTask;
 
 		FPhysicsSolverBase& Solver;
 	};
@@ -601,6 +635,7 @@ namespace Chaos
 		
 		CHAOS_API void DisableAsyncMode();
 		
+		virtual void AddResimulationRequest_Internal(FPushPhysicsData& PushData);
 		virtual void ConditionalApplyRewind_Internal(){}
 		virtual bool IsResimming() const {return false;}
 
@@ -975,6 +1010,7 @@ namespace Chaos
 		friend FChaosSolversModule;
 		friend FPhysicsSolverProcessPushDataTask;
 		friend FPhysicsSolverAdvanceTask;
+		friend FPhysicsSolverRewindTask;
 
 		template<ELockType>
 		friend struct TSolverSimMaterialScope;

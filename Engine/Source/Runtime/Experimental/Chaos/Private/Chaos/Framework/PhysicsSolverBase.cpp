@@ -28,6 +28,10 @@ CSV_DEFINE_CATEGORY(ChaosPhysicsSolver, true);
 
 namespace Chaos
 {	
+	CHAOS_API int32 RewindBeforeAdvance = 1;
+	FAutoConsoleVariableRef CVarReorderRewindResimulation(TEXT("p.Resim.RewindBeforeAdvance"), RewindBeforeAdvance, TEXT("Whether to apply the rewind before or after the advance"));
+
+
 	extern int GSingleThreadedPhysics;
 	void FPhysicsSolverBase::ChangeBufferMode(EMultiBufferMode InBufferMode)
 	{
@@ -95,6 +99,11 @@ namespace Chaos
 		return PhysicsRunsOnGT == 0 ? CPrio_FPhysicsTickTask.Get() : ENamedThreads::GameThread;
 	}
 
+	ENamedThreads::Type FPhysicsSolverRewindTask::GetDesiredThread()
+	{
+		return PhysicsRunsOnGT == 0 ? CPrio_FPhysicsTickTask.Get() : ENamedThreads::GameThread;
+	}
+
 	void FPhysicsSolverProcessPushDataTask::ProcessPushData()
 	{
 		using namespace Chaos;
@@ -136,6 +145,31 @@ namespace Chaos
 		
 	}
 
+	void FPhysicsSolverRewindTask::RewindSolver()
+	{
+		LLM_SCOPE(ELLMTag::ChaosUpdate);
+		SCOPE_CYCLE_COUNTER(STAT_ChaosTick);
+		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);
+		CSV_SCOPED_TIMING_STAT(PhysicsVerbose, StepSolver_RewindData);
+
+		CVD_SCOPE_CONTEXT(Solver.GetChaosVDContextData());
+
+#if PHYSICS_THREAD_CONTEXT
+		FPhysicsThreadContextScope Scope(/*IsPhysicsThreadContext=*/true);
+#endif
+		if(PushData && !Solver.IsResimming())
+		{ 
+			if(RewindBeforeAdvance != 0)
+			{
+				Solver.AddResimulationRequest_Internal(*PushData);
+			}
+
+			{
+				SCOPE_CYCLE_COUNTER(STAT_ConditionalApplyRewind);
+				Solver.ConditionalApplyRewind_Internal();
+			}
+		}
+	}
 
 	FPhysicsSolverAdvanceTask::FPhysicsSolverAdvanceTask(FPhysicsSolverBase& InSolver, FPushPhysicsData* InPushData)
 		: Solver(InSolver)
@@ -173,20 +207,14 @@ namespace Chaos
 		// StepFraction: how much of the remaining time this step represents while substepping, used to interpolate kinematic targets
 		// E.g., for 4 steps this will be: 1/4, 1/3, 1/2, 1
 		const FReal PseudoFraction = PushData->bSolverSubstepped ? (FReal)1 / (FReal)(PushData->IntervalNumSteps - PushData->IntervalStep) : 1.0f;
+		const FSubStepInfo SubStepInfo = { PseudoFraction, PushData->IntervalStep, PushData->IntervalNumSteps, PushData->bSolverSubstepped };
 
-		Solver.AdvanceSolverBy(FSubStepInfo{ PseudoFraction, PushData->IntervalStep, PushData->IntervalNumSteps, PushData->bSolverSubstepped });
-
+		Solver.AdvanceSolverBy(SubStepInfo);
 		{
 			SCOPE_CYCLE_COUNTER(STAT_ResetMarshallingData);
 			Solver.GetMarshallingManager().FreeDataToHistory_Internal(PushData);	//cannot use push data after this point
 			PushData = nullptr;
 		}
-
-		{
-			SCOPE_CYCLE_COUNTER(STAT_ConditionalApplyRewind);
-			Solver.ConditionalApplyRewind_Internal();
-		}
-
 		Solver.NumPendingSolverAdvanceTasks--;
 	}
 
@@ -349,6 +377,30 @@ namespace Chaos
 		//ensure(InSolver.SimCallbacks.Num() == 0);
 
 		delete &InSolver;
+	}
+	
+	void FPhysicsSolverBase::AddResimulationRequest_Internal(FPushPhysicsData& PushData)
+	{
+		if(!MRewindData)
+		{
+			return;
+		}
+
+		// Set all the input on the matching callbacks for future use (PhysicsReplication, RewindCallbacks...)
+		for (FSimCallbackInputAndObject& InputAndCallbackObj : PushData.SimCallbackInputs)
+		{
+			if(InputAndCallbackObj.CallbackObject)
+			{
+				InputAndCallbackObj.CallbackObject->SetCurrentInput_Internal(InputAndCallbackObj.Input);
+			}
+		}
+
+		// Add resimulation request from rewind callbacks inputs
+		if (!IsShuttingDown() && !bGameThreadFrozen && MRewindCallback)
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_ProcessInputs_Internal);
+			MRewindCallback->AddResimulationRequest_Internal(PushData.InternalStep, (float)MLastDt);
+		}
 	}
 
 	void FPhysicsSolverBase::ApplyCallbacks_Internal()
@@ -582,16 +634,38 @@ namespace Chaos
 					Prereqs.Add(PendingTasks);
 				}
 
-				PendingTasks = TGraphTask<FPhysicsSolverProcessPushDataTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
-				Prereqs.Add(PendingTasks);
-
-				if (bSolverHasFrozenGameThreadCallbacks)
-				{
-					PendingTasks = TGraphTask<FPhysicsSolverFrozenGTPreSimCallbacks>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this);
+				if(RewindBeforeAdvance == 0)
+				{ 
+					PendingTasks = TGraphTask<FPhysicsSolverProcessPushDataTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
 					Prereqs.Add(PendingTasks);
-				}
 
-				PendingTasks = TGraphTask<FPhysicsSolverAdvanceTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+					if (bSolverHasFrozenGameThreadCallbacks)
+					{
+						PendingTasks = TGraphTask<FPhysicsSolverFrozenGTPreSimCallbacks>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this);
+						Prereqs.Add(PendingTasks);
+					}
+
+					PendingTasks = TGraphTask<FPhysicsSolverAdvanceTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+					Prereqs.Add(PendingTasks);
+
+					PendingTasks = TGraphTask<FPhysicsSolverRewindTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+				}
+				else
+				{
+					PendingTasks = TGraphTask<FPhysicsSolverRewindTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+					Prereqs.Add(PendingTasks);
+
+					PendingTasks = TGraphTask<FPhysicsSolverProcessPushDataTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+					Prereqs.Add(PendingTasks);
+
+					if (bSolverHasFrozenGameThreadCallbacks)
+					{
+						PendingTasks = TGraphTask<FPhysicsSolverFrozenGTPreSimCallbacks>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this);
+						Prereqs.Add(PendingTasks);
+					}
+
+					PendingTasks = TGraphTask<FPhysicsSolverAdvanceTask>::CreateTask(&Prereqs).ConstructAndDispatchWhenReady(*this, PushData);
+				}
 
 				if (IsUsingAsyncResults() == false)
 				{
@@ -616,14 +690,35 @@ namespace Chaos
 
 	void FAllSolverTasks::AdvanceSolver()
 	{
-		ProcessPushData.ProcessPushData();
-		GTPreSimCallbacks.GTPreSimCallbacks();
-		AdvanceTask.AdvanceSolver();
+		if (RewindBeforeAdvance == 0)
+		{
+			ProcessPushData.ProcessPushData();
+			GTPreSimCallbacks.GTPreSimCallbacks();
+			AdvanceTask.AdvanceSolver();
+			RewindTask.RewindSolver();
+		}
+		else
+		{
+			RewindTask.RewindSolver();
+			ProcessPushData.ProcessPushData();
+			GTPreSimCallbacks.GTPreSimCallbacks();
+			AdvanceTask.AdvanceSolver();
+		}
 	}
 
 	void FSolverTasksPTOnly::AdvanceSolver()
 	{
-		ProcessPushData.ProcessPushData();
-		AdvanceTask.AdvanceSolver();
+		if (RewindBeforeAdvance == 0)
+		{
+			ProcessPushData.ProcessPushData();
+			AdvanceTask.AdvanceSolver();
+			RewindTask.RewindSolver();
+		}
+		else
+		{
+			RewindTask.RewindSolver();
+			ProcessPushData.ProcessPushData();
+			AdvanceTask.AdvanceSolver();
+		}
 	}
 }
