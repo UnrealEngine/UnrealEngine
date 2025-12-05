@@ -266,8 +266,8 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 
 			StartFrameToProcess = ProcessingLimitFrameRange.GetLowerBoundValue().Value;
 			EndFrameToProcess = ProcessingLimitFrameRange.GetUpperBoundValue().Value;
-			HeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess);
-			NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess);
+			HeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
+			NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
 
 			ResetOutput(true);
 			UserExcludedFrames.Reset();
@@ -355,14 +355,14 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 
 			OnFrameRangeChangedDelegate.Broadcast(StartFrameToProcess, EndFrameToProcess);
 			
-			uint32 NewHeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess);
+			uint32 NewHeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
 			if (NewHeadMovementReferenceFrame != HeadMovementReferenceFrame)
 			{
 				HeadMovementReferenceFrame = NewHeadMovementReferenceFrame;
 				OnHeadMovementReferenceFrameChangedDelegate.Broadcast(bAutoChooseHeadMovementReferenceFrame, NewHeadMovementReferenceFrame);
 			}
 
-			uint32 NewNeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess);
+			uint32 NewNeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
 			if (NewNeutralPoseCalibrationFrame != NeutralPoseCalibrationFrame)
 			{
 				NeutralPoseCalibrationFrame = NewNeutralPoseCalibrationFrame;
@@ -397,12 +397,12 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		}
 		else if (bAutoChooseHeadMovementReferenceFrameChanged || bHeadMovementReferenceFrameChanged)
 		{
-			HeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess);
+			HeadMovementReferenceFrame = FMath::Clamp(HeadMovementReferenceFrame, StartFrameToProcess, EndFrameToProcess - 1);
 			OnHeadMovementReferenceFrameChangedDelegate.Broadcast(bAutoChooseHeadMovementReferenceFrame, HeadMovementReferenceFrame);
 		}
 		else if (bNeutralPoseCalibrationEnabledChanged || bNeutralPoseCalibrationFrameChanged || bNeutralPoseCalibrationAlphaChanged || bNeutralPoseCalibrationCurvesChanged)
 		{
-			NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess);
+			NeutralPoseCalibrationFrame = FMath::Clamp(NeutralPoseCalibrationFrame, StartFrameToProcess, EndFrameToProcess - 1);
 			OnNeutralPoseCalibrationChangedDelegate.Broadcast();
 		}
 		else if (bExcludedFrameChanged)
@@ -2357,16 +2357,8 @@ FTransform UMetaHumanPerformance::CalculateReferenceFramePose()
 			HeadMovementReferenceFrame = GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
 		}
 
-		uint32 RefFrameFinal = HeadMovementReferenceFrame;
-
-		// handle the special case where we have selected the EndFrameToProcess as the reference frame: this is 1 past the end of the processed sequence so need to use the 
-		// previous frame to avoid breaking the head transform ... unless the EndFrameToProcess is at the beginning of the sequence, in which case we can't. NOT IDEAL, but the least bad solution.
-		if (EndFrameToProcess != GetProcessingLimitFrameRange().GetLowerBoundValue().Value && RefFrameFinal == EndFrameToProcess)
-		{
-			RefFrameFinal--;
-		}
-		const FFrameAnimationData& RefFrameAnimData = AnimationData[RefFrameFinal - GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
-		HeadMovementReferenceFrameCalculated = RefFrameFinal - GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
+		const FFrameAnimationData& RefFrameAnimData = AnimationData[HeadMovementReferenceFrame - GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
+		HeadMovementReferenceFrameCalculated = HeadMovementReferenceFrame - GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
 
 		if (RefFrameAnimData.Pose.IsValid())
 		{
