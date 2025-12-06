@@ -156,7 +156,7 @@ namespace UE::AIAssistant
 				ExpectedUefnMode.IsSet() ? ExpectedUefnMode.GetValue() : IsUefnMode();
 			return FakeWebApi && FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
 				TestBase, nullptr, TEXT("addAgentEnvironment"),
-				*FWebApplication::GetAgentEnvironment(bExpectedUefnMode)->ToJson(false),
+				*WebApplication->GetAgentEnvironment(bExpectedUefnMode)->ToJson(false),
 				*AgentEnvironmentHandle->ToJson(false), false)
 				? MoveTemp(AgentEnvironmentHandle)
 				: TUniquePtr<FAgentEnvironmentHandle>();
@@ -330,7 +330,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAIAssistantWebApplicationTestGetAgentEnvironmentUefnMode::RunTest(
 	const FString& UnusedParameters)
 {
-	auto AgentEnvironment = FWebApplication::GetAgentEnvironment(true);
+	FWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	auto AgentEnvironment = WebApplication->GetAgentEnvironment(true);
 	(void)TestEqual(
 		TEXT("EnvironmentName"), AgentEnvironment->Descriptor.EnvironmentName, TEXT("UEFN"));
 	(void)TestEqual(
@@ -347,7 +349,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAIAssistantWebApplicationTestGetAgentEnvironmentUeMode::RunTest(
 	const FString& UnusedParameters)
 {
-	auto AgentEnvironment = FWebApplication::GetAgentEnvironment(false);
+	FWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	auto AgentEnvironment = WebApplication->GetAgentEnvironment(false);
 	(void)TestEqual(
 		TEXT("EnvironmentName"), AgentEnvironment->Descriptor.EnvironmentName, TEXT("UE"));
 	(void)TestEqual(
@@ -582,7 +586,7 @@ bool FAIAssistantWebApplicationTestPageLoadMainPageUpdateEnvironmentFails::RunTe
 	
 	(void)FakeWebApi->TestExpectAsyncFunctionCallAndComplete(
 		*this, nullptr, TEXT("addAgentEnvironment"),
-		*FWebApplication::GetAgentEnvironment(IsUefnMode())->ToJson(false),
+		*WebApplication->GetAgentEnvironment(IsUefnMode())->ToJson(false),
 		ErrorJson, true);
 
 	(void)TestEqual(

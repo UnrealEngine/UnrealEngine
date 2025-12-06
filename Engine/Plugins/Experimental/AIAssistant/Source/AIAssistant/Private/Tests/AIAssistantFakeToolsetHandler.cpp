@@ -28,7 +28,19 @@ namespace UE::AIAssistant
 
 	FString FFakeToolset::GetToolsetJsonSchema() const
 	{
-		return FString();
+		// This does not generate actual JSON schema. This is just a simplified form
+		// for testing.
+		FString Tools;
+		bool bFirst = true;
+		for (const auto& [ToolName, ToolPromise] : ToolPromises)
+		{
+			if (!bFirst) Tools += ",";
+			bFirst = false;
+			Tools += FString::Printf(TEXT(R"json("%s.%s")json"), *GetToolsetName(), *ToolName);
+		}
+		FString ToolsetSchema = FString::Printf(TEXT(
+			R"json({"name":"%s","tools":[%s]})json"), *GetToolsetName(), *Tools);
+		return ToolsetSchema;
 	}
 
 	FString FFakeToolset::GetToolsetName() const

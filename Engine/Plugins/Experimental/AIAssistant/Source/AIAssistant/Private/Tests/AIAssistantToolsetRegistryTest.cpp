@@ -426,4 +426,86 @@ bool FAIAssistantToolsetRegistryToolsetHandlerExecuteToolBadToolnameFormat::RunT
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	AIAssistantToolsetRegistryGetToolsetJsonSchemasEmpty,
+	"AI.Assistant.ToolsetRegistry.GetToolsetJsonSchemas.Empty",
+	AIAssistantTest::Flags);
+bool AIAssistantToolsetRegistryGetToolsetJsonSchemasEmpty::RunTest(
+	const FString& UnusedParameters)
+{
+	TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
+	// Test getting toolset JSON schemas when no toolsets are registered.
+	FString Schemas = Registry->GetToolsetJsonSchemas();
+	TestEqual(TEXT("GetToolsetJsonSchemas_Empty"), Schemas, TEXT("[]"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	AIAssistantToolsetRegistryGetToolsetJsonSchemasSingleTool,
+	"AI.Assistant.ToolsetRegistry.GetToolsetJsonSchemas.SingleTool",
+	AIAssistantTest::Flags);
+bool AIAssistantToolsetRegistryGetToolsetJsonSchemasSingleTool::RunTest(
+	const FString& UnusedParameters)
+{
+	auto Registry = MakeUnique<FToolsetRegistry>();
+	auto ToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+	TestTrue(
+		TEXT("RegisterToolsetHandler_Valid"),
+		Registry->RegisterToolset(ToolsetHandler));
+	// Test getting toolset JSON schemas when one toolset is registered.
+	TestEqual(
+		TEXT("GetToolsetJsonSchemas_Single_ToolsetName"),
+		Registry->GetToolsetJsonSchemas(),
+		FString(TEXT(R"json([{"name":"Fake","tools":["Fake.SomeTool"]}])json")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	AIAssistantToolsetRegistryGetToolsetJsonSchemasMultipleTools,
+	"AI.Assistant.ToolsetRegistry.GetToolsetJsonSchemas.MultipleTools",
+	AIAssistantTest::Flags);
+bool AIAssistantToolsetRegistryGetToolsetJsonSchemasMultipleTools::RunTest(
+	const FString& UnusedParameters)
+{
+	TUniquePtr<FToolsetRegistry> Registry = MakeUnique<FToolsetRegistry>();
+	// Register multiple valid toolset handlers.
+	auto ToolsetHandler1 = MakeShared<FFakeToolset>(TEXT("Fake"));
+	(void)TestTrue(
+		TEXT("RegisterToolsetHandler1_Valid"),
+		Registry->RegisterToolset(ToolsetHandler1));
+	ToolsetHandler1->ToolPromises.Add(
+		TEXT("AnotherTool"),
+		MakeFulfilledPromise<TValueOrError<FString, FString>>(
+			MakeValue(FFakeToolset::SUCCESSFUL_RESULT)));
+	auto ToolsetHandler2 = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
+	(void)TestTrue(
+		TEXT("RegisterToolsetHandler2_Valid"),
+		Registry->RegisterToolset(ToolsetHandler2));
+	ToolsetHandler2->ToolPromises.Add(
+		TEXT("AnotherTool"),
+		MakeFulfilledPromise<TValueOrError<FString, FString>>(
+			MakeValue(FFakeToolset::SUCCESSFUL_RESULT)));
+	// Test getting toolset JSON schemas when multiple toolsets are registered.
+	TestTrue(
+		TEXT("GetToolsetJsonSchemas_FakeToolset"),
+		Registry->GetToolsetJsonSchemas().Contains(TEXT(R"json({"name":"Fake","tools":)json")));
+	TestTrue(
+		TEXT("GetToolsetJsonSchemas_AnotherFakeToolset"),
+		Registry->GetToolsetJsonSchemas().Contains(TEXT(R"json({"name":"AnotherFake","tools":)json")));
+	TestTrue(
+		TEXT("GetToolsetJsonSchemas_Fake_SomeTool"),
+		Registry->GetToolsetJsonSchemas().Contains(TEXT(R"json("Fake.SomeTool")json")));
+	TestTrue(
+		TEXT("GetToolsetJsonSchemas_Fake_SomeTool"),
+		Registry->GetToolsetJsonSchemas().Contains(TEXT(R"json("Fake.AnotherTool")json")));
+	TestTrue(
+		TEXT("GetToolsetJsonSchemas_Fake_SomeTool"),
+		Registry->GetToolsetJsonSchemas().Contains(TEXT(R"json("AnotherFake.SomeTool")json")));
+	TestTrue(
+		TEXT("GetToolsetJsonSchemas_Fake_SomeTool"),
+		Registry->GetToolsetJsonSchemas().Contains(TEXT(R"json("AnotherFake.AnotherTool")json")));
+	return true;
+}
+
+
 #endif

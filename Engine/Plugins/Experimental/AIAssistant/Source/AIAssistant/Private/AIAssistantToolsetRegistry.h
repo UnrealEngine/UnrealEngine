@@ -50,6 +50,10 @@ namespace UE::AIAssistant
 		TFuture<TValueOrError<FString, FString>> ExecuteTool(
 			const FToolDescriptor& ToolDescriptor, const FString& JsonInput);
 
+		// Get the JSON schemas for all registered toolsets.
+		// Returns a JSON list concatenating all registered Toolset schemas.
+		FString GetToolsetJsonSchemas() const;
+
 	private:
 		// The set of registered toolset handlers.
 		TMap<FString, TSharedPtr<IToolsetHandler>> ToolsetHandlers;

@@ -350,16 +350,44 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
+	struct FAgentEnvironmentSchema : public FJsonSerializable
+	{
+		// List of JSON schema objects that describe the interfaces
+		// available to the web frontend in the current environment.
+		// These are interactive modal tools we would expect the agent to 
+		// not make use of when responding. For example,
+		// create a Verse file from a prior Verse code block response,
+		// add to the current UEFN project and open it in VS code.
+		// 
+		// Note: In JSON this is represented as an array of JSON schema objects,
+		// but here we just store the raw JSON string.
+		FString FrontendJsonSchemaRawJson;
+
+		// List of JSON schema objects that describe the JSON schema
+		// of tools available to the assistant in the current environment.
+		// This is described by EDA Tool Calling Architecture
+		// 
+		// Note: In JSON this is represented as an array of JSON schema objects,
+		// but here we just store the raw JSON string.
+		FString ToolsetsRawJson;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE_RAW_JSON_STRING("frontendJsonSchema", FrontendJsonSchemaRawJson);
+			JSON_SERIALIZE_RAW_JSON_STRING("toolsets", ToolsetsRawJson);
+		END_JSON_SERIALIZER
+	};
+
 	// Description of the agent's environment.
-	// NOTE: This will be extended in future to support exposing environment
-	// specific functions to the agent.
 	struct FAgentEnvironment : public FJsonSerializable
 	{
 		// Very high level description of the environment.
 		FAgentEnvironmentDescriptor Descriptor;
+		// Schema of the environment's API.
+		TOptional<FAgentEnvironmentSchema> Schema;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OBJECT_SERIALIZABLE("descriptor", Descriptor);
+			JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE("schema", Schema);
 		END_JSON_SERIALIZER
 	};
 

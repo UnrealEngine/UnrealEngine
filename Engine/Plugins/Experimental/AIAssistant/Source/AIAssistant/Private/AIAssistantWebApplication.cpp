@@ -432,6 +432,9 @@ namespace UE::AIAssistant
 		auto& Descriptor = AgentEnvironment->Descriptor;
 		Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
 		Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
+
+		auto& Schema = AgentEnvironment->Schema.Emplace();
+		Schema.ToolsetsRawJson = GetToolsetRegistry().GetToolsetJsonSchemas();
 		return AgentEnvironment;
 	}
 }

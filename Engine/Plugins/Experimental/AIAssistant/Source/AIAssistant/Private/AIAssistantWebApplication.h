@@ -70,6 +70,9 @@ namespace UE::AIAssistant
 		// created to use the application.
 		ELoadState GetLoadState() const;
 
+		// Get the current agent environment.
+		TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
+
 	private:
 		// Handle language / culture changed notification.
 		void OnCultureChanged();
@@ -185,8 +188,5 @@ namespace UE::AIAssistant
 		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactory(
 			IWebJavaScriptExecutor& JavaScriptExecutor,
 			IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder);
-
-		// Get the current agent environment.
-		static TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
 	};
 }

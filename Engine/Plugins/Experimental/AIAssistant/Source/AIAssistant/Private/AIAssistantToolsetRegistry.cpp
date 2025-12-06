@@ -127,4 +127,18 @@ namespace UE::AIAssistant
 		// Execute the tool.
 		return (*ToolsetHandler)->ExecuteTool(ToolDescriptor.ToolName, JsonInput);
 	}
+
+	FString FToolsetRegistry::GetToolsetJsonSchemas() const
+	{
+		FString Result = TEXT("[");
+		bool bFirst = true;
+		for (const auto& [Name, Toolset]: ToolsetHandlers)
+		{
+			if (!bFirst) Result += TEXT(",");
+			bFirst = false;
+			Result += Toolset->GetToolsetJsonSchema();
+		}
+		Result += TEXT("]");
+		return Result;
+	}
 }
