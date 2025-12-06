@@ -366,8 +366,8 @@ float PhaseG;
 float InverseSquaredLightDistanceBiasScale;
 int VirtualShadowMapId;
 
-#ifndef HISTORY_MISS_SUPER_SAMPLE_COUNT
-#define HISTORY_MISS_SUPER_SAMPLE_COUNT 1
+#ifndef USE_SUPER_SAMPLING
+#define USE_SUPER_SAMPLING 0
 #endif
 
 #include "LightFunctionAtlas/LightFunctionAtlasCommon.usf"
@@ -871,7 +871,7 @@ void LightScatteringCS(
 
 	// Supersample if the history was outside the camera frustum
 	// The compute shader is dispatched with extra threads, make sure those don't supersample
-	NumSuperSamples = HistoryAlpha < .001f && all(int3(GridCoordinate) < VolumetricFog.ViewGridSizeInt) ? HISTORY_MISS_SUPER_SAMPLE_COUNT : 1;
+	NumSuperSamples = HistoryAlpha < .001f && all(int3(GridCoordinate) < VolumetricFog.ViewGridSizeInt) && USE_SUPER_SAMPLING ? HistoryMissSuperSampleCount : 1;
 #endif
 
 	for (uint SampleIndex = 0; SampleIndex < NumSuperSamples; SampleIndex++)
