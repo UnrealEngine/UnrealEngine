@@ -587,7 +587,7 @@ void FMaterialPropertyHelpers::ConfigurePropertyRowForParameter(IDetailPropertyR
 	PropertyRow
 		.DisplayName(FText::FromName(Parameter->ParameterInfo.Name))
 		.ToolTip(FMaterialPropertyHelpers::GetParameterTooltip(Parameter, MaterialEditorInstance))
-		.OverrideResetToDefault(FMaterialPropertyHelpers::CreateResetToDefaultOverride(Parameter, MaterialEditorInstance));
+		.OverrideResetToDefault(FMaterialPropertyHelpers::CreateResetToDefaultOverride(Parameter, MaterialEditorInstance, ParameterValueProperty));
 
 	// Set Visibility
 	if (RowOverrides.Visibility.IsSet())
@@ -1193,7 +1193,7 @@ FText FMaterialPropertyHelpers::GetParameterTooltip(UDEditorParameterValue* Para
 	return TooltipText;
 }
 
-FResetToDefaultOverride FMaterialPropertyHelpers::CreateResetToDefaultOverride(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance)
+FResetToDefaultOverride FMaterialPropertyHelpers::CreateResetToDefaultOverride(UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance, TSharedPtr<IPropertyHandle> ParameterValueProperty)
 {
 	UDEditorScalarParameterValue* ScalarParam = Cast<UDEditorScalarParameterValue>(Parameter);
 	if (ScalarParam && ScalarParam->AtlasData.bIsUsedAsAtlasPosition)
@@ -1204,11 +1204,11 @@ FResetToDefaultOverride FMaterialPropertyHelpers::CreateResetToDefaultOverride(U
 	}
 
 	TAttribute<bool> IsResetVisible = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateStatic(&FMaterialPropertyHelpers::ShouldShowResetToDefault, Parameter, MaterialEditorInstance));
-	FSimpleDelegate ResetHandler = FSimpleDelegate::CreateStatic(&FMaterialPropertyHelpers::ResetToDefault, Parameter, MaterialEditorInstance);
+	FSimpleDelegate ResetHandler = FSimpleDelegate::CreateStatic(&FMaterialPropertyHelpers::ResetToDefault, Parameter, MaterialEditorInstance, ParameterValueProperty);
 	return FResetToDefaultOverride::Create(IsResetVisible, ResetHandler);
 }
 
-void FMaterialPropertyHelpers::ResetToDefault(class UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance)
+void FMaterialPropertyHelpers::ResetToDefault(class UDEditorParameterValue* Parameter, UMaterialEditorInstanceConstant* MaterialEditorInstance, TSharedPtr<IPropertyHandle> ParameterValueProperty)
 {
 	const FScopedTransaction Transaction( LOCTEXT( "ResetToDefault", "Reset To Default" ) );
 	Parameter->Modify();
@@ -1219,7 +1219,10 @@ void FMaterialPropertyHelpers::ResetToDefault(class UDEditorParameterValue* Para
 		FMaterialParameterMetadata DefaultValue;
 		if (MaterialEditorInstance->SourceInstance->GetParameterDefaultValue(EditorValue.Value.Type, Parameter->ParameterInfo, DefaultValue))
 		{
+			ParameterValueProperty->NotifyPreChange();
 			Parameter->SetValue(DefaultValue.Value);
+			ParameterValueProperty->NotifyPostChange(EPropertyChangeType::ValueSet|EPropertyChangeType::ResetToDefault);
+
 			MaterialEditorInstance->CopyToSourceInstance();
 		}
 	}
