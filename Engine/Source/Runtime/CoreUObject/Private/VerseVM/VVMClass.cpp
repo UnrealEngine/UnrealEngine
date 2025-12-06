@@ -252,7 +252,10 @@ VClass::VClass(
 	Constructor.Set(Context, VFunction::NewUnbound(Context, InConstructor, ClassScope));
 	if (!CVarUObjectLeniency.GetValueOnAnyThread())
 	{
-		Blocks.Set(Context, VFunction::NewUnbound(Context, *InBlocks, ClassScope));
+		if (Kind == EKind::Class)
+		{
+			Blocks.Set(Context, VFunction::NewUnbound(Context, *InBlocks, ClassScope));
+		}
 	}
 	for (uint32 Index = 0; Index < InArchetype.NumEntries; ++Index)
 	{
