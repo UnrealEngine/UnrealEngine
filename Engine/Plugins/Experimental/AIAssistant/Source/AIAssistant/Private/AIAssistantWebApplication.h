@@ -131,7 +131,7 @@ namespace UE::AIAssistant
 		virtual FToolsetRegistry& GetToolsetRegistry();
 
 		// Handle updates to the conversation.
-		TFuture<bool> OnConversationUpdate(const FConversationId& ConversationId);
+		TFuture<TValueOrError<void, FString>> OnConversationUpdate(const FConversationId& ConversationId);
 
 		// Process a message from the conversation.
 		virtual void ProcessMessage(const FMessage& Message);

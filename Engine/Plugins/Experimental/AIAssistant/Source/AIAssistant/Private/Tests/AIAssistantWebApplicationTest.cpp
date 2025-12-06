@@ -745,7 +745,7 @@ bool FAIAssistantWebApplicationOnConversationUpdateProcessMessages::RunTest(
 		*this, nullptr, TEXT("getConversation"), *Id.ToJson(false), *Conversation.ToJson(false),
 		false);
 
-	if (TestTrue(TEXT("OnConversationUpdate_Success"), Future.Get())
+	if (TestTrue(TEXT("OnConversationUpdate_Success"), Future.Get().HasValue())
 		&& TestEqual(
 			TEXT("OnConversationUpdate_CallCount"),
 			WebApplication->ProcessMessageCalls.Num(), 2))
