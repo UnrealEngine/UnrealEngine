@@ -51,6 +51,9 @@ public:
 	{
 	}
 
+	/** Always allow to be used with static mesh so that we can use in preview view. */
+	virtual bool IsUsedWithStaticMesh() const override { return true; }
+
 	/**
 	 * Should the shader for this material with the given platform, shader type and vertex 
 	 * factory type combination be compiled
@@ -579,8 +582,9 @@ void UMaterialEditorInstanceConstant::PostEditChangeProperty(FPropertyChangedEve
 
 		CopyToSourceInstance(bLayersParameterChanged);
 
-		// Tell our source instance to update itself so the preview updates.
 		SourceInstance->PostEditChangeProperty(PropertyChangedEvent);
+		// Also notify preview because it won't receive changes from parent during interactive edits.
+		PreviewInstance->PostEditChangeProperty(PropertyChangedEvent);
 
 		// Invalidate the streaming data so that it gets rebuilt.
 		SourceInstance->TextureStreamingData.Empty();
@@ -1036,6 +1040,12 @@ void UMaterialEditorInstanceConstant::SetSourceInstance(UMaterialInstanceConstan
 {
 	check(MaterialInterface);
 	SourceInstance = MaterialInterface;
+
+	PreviewInstance = NewObject<UMaterialInstanceConstant>();
+	PreviewInstance->SetParentEditorOnly(MaterialInterface);
+	PreviewInstance->BasePropertyOverrides.bOverride_UsageFlags = (1 << MATUSAGE_StaticMesh);
+	PreviewInstance->BasePropertyOverrides.UsageFlags = (1 << MATUSAGE_StaticMesh);
+
 	Parent = SourceInstance->Parent;
 	PhysMaterial = SourceInstance->PhysMaterial;
 	bNaniteOverride = SourceInstance->NaniteOverrideMaterial.bEnableOverride;

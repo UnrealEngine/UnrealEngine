@@ -362,6 +362,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<class UMaterialFunctionInstance> SourceFunction;	
 
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstanceConstant> PreviewInstance;
+
 	UPROPERTY(transient, duplicatetransient)
 	TArray<FMaterialParameterInfo> VisibleExpressions;
 

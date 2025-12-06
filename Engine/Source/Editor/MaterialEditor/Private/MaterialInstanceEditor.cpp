@@ -1279,7 +1279,7 @@ FLinearColor FMaterialInstanceEditor::GetWorldCentricTabColorScale() const
 
 UMaterialInterface* FMaterialInstanceEditor::GetMaterialInterface() const
 {
-	return MaterialEditorInstance->SourceInstance;
+	return MaterialEditorInstance->PreviewInstance ? MaterialEditorInstance->PreviewInstance : MaterialEditorInstance->SourceInstance;
 }
 
 void FMaterialInstanceEditor::NotifyPreChange(FProperty* PropertyThatChanged)
