@@ -311,11 +311,18 @@ namespace UnrealBuildTool
 		public bool bAllowDetour { get; set; } = true;
 
 		/// <summary>
-		/// Disable all detouring making all actions run outside uba
+		/// Write zero-byte placeholder files for exe/dll/pdb instead of the full files. This can be useful for validation builds or builds just populating cache
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "WritePlaceholders")]
 		[CommandLine("-UBAWritePlaceholders", Value = "true")]
 		public bool bWritePlaceholders { get; set; } = false;
+
+		/// <summary>
+		/// Makes the shared memory used in UBA to be backed by a Temp+DeleteOnClose file. This trades committed memory charge for the risk of more I/O under RAM pressure
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "SharedMemoryTempFile")]
+		[CommandLine("-UBASharedMemoryTempFile")]
+		public string SharedMemoryTempFile { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Max number of cache download tasks that can execute in parallel
