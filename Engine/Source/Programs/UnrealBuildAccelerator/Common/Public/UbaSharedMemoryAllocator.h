@@ -20,11 +20,12 @@ namespace uba
 	class SharedMemoryAllocator
 	{
 	public:
-		bool Init(u64 capacity, u64 commitStepSize = 16ull*1024*1024);
+		bool Init(u64 capacity, u64 commitStepSize = 16ull*1024*1024, const tchar* tempFileForSharedMemory = TC(""));
 		void Deinit(bool keepFileMapping); // keepFileMapping can be used to just leak handle for shutdown
 
 		operator SharedMemoryAllocatorHandle() const;
 		u64 GetCapacity();
+		u64 GetUsed();
 
 		SharedMemoryHandle CreateHandle(Logger& logger, const tchar* hint, bool priority = false); // Priority means it will have a compressable handle id
 		SharedMemoryHandle DuplicateHandle(SharedMemoryHandle handle, const tchar* hint);
@@ -76,13 +77,14 @@ namespace uba
 		Logger& m_logger;
 
 		u64 m_commitStepSize;
+		FileHandle m_tempFile = InvalidFileHandle;
 		FileMappingHandle m_fileMapping;
 		u64 m_capacity = 0; // Capacity is total reserved address space from system
 		u64 m_reserved = 0; // Reserved is the amount of address space used
 		u64 m_committed = 0; // Committed is the amount of pages in address space that has been committed
 		u8* m_memory = nullptr;
 
-		u64 m_used = 0;
+		Atomic<u64> m_used = 0; // Amount of memory used through ExtendMemory
 
 		Futex m_lock;
 
