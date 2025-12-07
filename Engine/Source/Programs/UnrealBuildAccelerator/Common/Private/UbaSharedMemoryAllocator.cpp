@@ -53,16 +53,16 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool SharedMemoryAllocator::Init(u64 capacity, u64 commitStepSize, const tchar* tempFileForSharedMemory)
+	bool SharedMemoryAllocator::Init(u64 capacity, u64 commitStepSize, const tchar* tempFile)
 	{
 		m_commitStepSize = Min(commitStepSize, capacity);
 		m_capacity = AlignUp(capacity, PageSize);
 
-		auto tempFileGuard = MakeGuard([&](){ CloseFile(tempFileForSharedMemory, m_tempFile); });
+		auto tempFileGuard = MakeGuard([&](){ CloseFile(tempFile, m_tempFile); });
 
-		if (tempFileForSharedMemory && *tempFileForSharedMemory)
+		if (tempFile && *tempFile)
 		{
-			m_tempFile = CreateFileW(tempFileForSharedMemory, GENERIC_READ|GENERIC_WRITE, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE);
+			m_tempFile = CreateFileW(tempFile, GENERIC_READ|GENERIC_WRITE, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE);
 			if (m_tempFile == InvalidFileHandle)
 				return false;
 			m_fileMapping = CreateFileMappingW(m_logger, m_tempFile, PAGE_READWRITE, m_capacity, TC("SharedMemoryAllocator"));

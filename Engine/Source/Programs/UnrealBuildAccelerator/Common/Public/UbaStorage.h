@@ -132,7 +132,9 @@ namespace uba
 		bool allowDeferredDeletes = true;
 		bool skipCleanupOnShutdown = false;
 		bool allowUnDropOfCas = true;
-		const tchar* tempFileForSharedMemory = TC("");
+		const tchar* sharedMemoryTempFile = TC("");
+		u64 sharedMemoryCapacity = 1024ull*1024*1024*1024; // 1TB
+		u64 sharedMemoryCommitSize = 64ull*1024*1024;
 		MutexHandle exclusiveMutex = InvalidMutexHandle; // Set this to hand over pre-exclusive access to storage. Storage will release mutex on shutdown
 		u8 casCompressor = 0;
 		u8 casCompressionLevel = 0;
