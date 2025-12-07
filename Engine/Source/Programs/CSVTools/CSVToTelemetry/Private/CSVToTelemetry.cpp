@@ -355,6 +355,9 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	GEngineLoop.PreInit(ArgC, ArgV);
 
 	int32 Result = 1;
+	const float Version = 1.0;
+
+	UE_LOG(LogCSVToTelemetry, Display, TEXT("CSVToTelemetry v%.1f"), Version);
 
 	FString FilePath;
 
