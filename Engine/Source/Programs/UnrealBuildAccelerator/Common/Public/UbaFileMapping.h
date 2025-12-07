@@ -36,7 +36,6 @@ namespace uba
 	bool UnmapViewOfFile(Logger& logger, const void* lpBaseAddress, u64 bytesToUnmap, const tchar* hint, bool allowDiscard = false);
 	void DiscardFileMapping(Logger& logger, FileMappingHandle h, u64 size, const tchar* hint);
 	bool CloseFileMapping(Logger& logger, FileMappingHandle h, const tchar* hint);
-	bool DuplicateFileMapping(Logger& logger, ProcHandle sourceProcessHandle, FileMappingHandle sourceHandle, ProcHandle targetProcessHandle, FileMappingHandle& targetHandle, u32 dwDesiredAccess, bool bInheritHandle, u32 dwOptions, const tchar* hint);
 	void MapMemoryCopy(void* dest, const void* source, u64 size);
 	void SetMemoryWorkingSet(Logger& logger, u64 minWorkingSet);
 	void LockMemory(Logger& logger, void* dest, u64 size, const tchar* hint);

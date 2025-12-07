@@ -384,32 +384,6 @@ namespace uba
 #endif
 	}
 
-	bool DuplicateFileMapping(Logger& logger, ProcHandle sourceProcessHandle, FileMappingHandle source, ProcHandle targetProcessHandle, FileMappingHandle& targetHandle, u32 dwDesiredAccess, bool bInheritHandle, u32 dwOptions, const tchar* hint)
-	{
-#if PLATFORM_WINDOWS
-		if (!DuplicateHandle((HANDLE)sourceProcessHandle, source.mh, (HANDLE)targetProcessHandle, &targetHandle.mh, dwDesiredAccess, bInheritHandle, dwOptions))
-			return false;
-		if (source.fh)
-			if (!DuplicateHandle((HANDLE)sourceProcessHandle, source.fh, (HANDLE)targetProcessHandle, &targetHandle.fh, dwDesiredAccess, bInheritHandle, dwOptions))
-				return false;
-#else
-		UBA_ASSERT(false);
-		if (true)
-			return false;
-#endif
-
-		#if UBA_DEBUG_FILE_MAPPING
-		{
-			SCOPED_FUTEX(g_fileMappingsLock, lock);
-			auto insres = g_fileMappings.try_emplace(targetHandle.mh, hint);(void)insres;
-			UBA_ASSERT(insres.second);
-			//logger.Info(TC("FILEMAPPING DUPLI: %s %llu (%llu)"), hint, targetHandle.mh, g_fileMappings.size());
-		}
-		#endif
-
-		return true;
-	}
-
 	void MapMemoryCopy(void* dest, const void* source, u64 size)
 	{
 		auto& stats = KernelStats::GetCurrent();
