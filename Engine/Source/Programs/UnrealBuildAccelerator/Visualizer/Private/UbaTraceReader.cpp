@@ -33,7 +33,6 @@ namespace uba
 	void TraceView::Session::GetFullName(StringBufferBase& out)
 	{
 		out.Append(name);
-		out.Append(TCV(" ("));
 		u32 infoIndex = 0;
 		for (auto& info : infos)
 		{
