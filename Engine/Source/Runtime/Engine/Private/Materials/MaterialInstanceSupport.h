@@ -204,11 +204,11 @@ public:
 /**
 * The resource used to render a UMaterialInstance.
 */
-class FMaterialInstanceResource: public FMaterialRenderProxy
+class FMaterialInstanceRenderProxy: public FMaterialRenderProxy
 {
 public:
 	/** Initialization constructor. */
-	FMaterialInstanceResource(UMaterialInstance* InOwner);
+	FMaterialInstanceRenderProxy(UMaterialInstance* InOwner);
 
 	/**
 	 * Called from the game thread to destroy the material instance on the rendering thread.
@@ -426,24 +426,24 @@ private:
 	FPostProcessBlendableOverrides PostProcessBlendableOverrides;
 };
 
-template <> FORCEINLINE THashedMaterialParameterMap<bool>& FMaterialInstanceResource::GetValueArray() { return StaticSwitchParameterArray; }
-template <> FORCEINLINE THashedMaterialParameterMap<float>& FMaterialInstanceResource::GetValueArray() { return ScalarParameterArray; }
-template <> FORCEINLINE THashedMaterialParameterMap<FLinearColor>& FMaterialInstanceResource::GetValueArray() { return VectorParameterArray; }
-template <> FORCEINLINE THashedMaterialParameterMap<FVector4d>& FMaterialInstanceResource::GetValueArray() { return DoubleVectorParameterArray; }
-template <> FORCEINLINE THashedMaterialParameterMap<const UTexture*>& FMaterialInstanceResource::GetValueArray() { return TextureParameterArray; }
-template <> FORCEINLINE THashedMaterialParameterMap<const UTextureCollection*>& FMaterialInstanceResource::GetValueArray() { return TextureCollectionParameterArray; }
-template <> FORCEINLINE THashedMaterialParameterMap<const URuntimeVirtualTexture*>& FMaterialInstanceResource::GetValueArray() { return RuntimeVirtualTextureParameterArray; }
-template <> FORCEINLINE THashedMaterialParameterMap<const USparseVolumeTexture*>& FMaterialInstanceResource::GetValueArray() { return SparseVolumeTextureParameterArray; }
-template <> FORCEINLINE THashedMaterialParameterMap<const UMaterialParameterCollection*>& FMaterialInstanceResource::GetValueArray() { return ParameterCollectionParameterArray; }
-template <> FORCEINLINE const THashedMaterialParameterMap<bool>& FMaterialInstanceResource::GetValueArray() const { return StaticSwitchParameterArray; }
-template <> FORCEINLINE const THashedMaterialParameterMap<float>& FMaterialInstanceResource::GetValueArray() const { return ScalarParameterArray; }
-template <> FORCEINLINE const THashedMaterialParameterMap<FLinearColor>& FMaterialInstanceResource::GetValueArray() const { return VectorParameterArray; }
-template <> FORCEINLINE const THashedMaterialParameterMap<FVector4d>& FMaterialInstanceResource::GetValueArray() const { return DoubleVectorParameterArray; }
-template <> FORCEINLINE const THashedMaterialParameterMap<const UTexture*>& FMaterialInstanceResource::GetValueArray() const { return TextureParameterArray; }
-template <> FORCEINLINE const THashedMaterialParameterMap<const UTextureCollection*>& FMaterialInstanceResource::GetValueArray() const { return TextureCollectionParameterArray; }
-template <> FORCEINLINE const THashedMaterialParameterMap<const URuntimeVirtualTexture*>& FMaterialInstanceResource::GetValueArray() const { return RuntimeVirtualTextureParameterArray; }
-template <> FORCEINLINE const THashedMaterialParameterMap<const USparseVolumeTexture*>& FMaterialInstanceResource::GetValueArray() const { return SparseVolumeTextureParameterArray; }
-template <> FORCEINLINE const THashedMaterialParameterMap<const UMaterialParameterCollection*>& FMaterialInstanceResource::GetValueArray() const { return ParameterCollectionParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<bool>& FMaterialInstanceRenderProxy::GetValueArray() { return StaticSwitchParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<float>& FMaterialInstanceRenderProxy::GetValueArray() { return ScalarParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<FLinearColor>& FMaterialInstanceRenderProxy::GetValueArray() { return VectorParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<FVector4d>& FMaterialInstanceRenderProxy::GetValueArray() { return DoubleVectorParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<const UTexture*>& FMaterialInstanceRenderProxy::GetValueArray() { return TextureParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<const UTextureCollection*>& FMaterialInstanceRenderProxy::GetValueArray() { return TextureCollectionParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<const URuntimeVirtualTexture*>& FMaterialInstanceRenderProxy::GetValueArray() { return RuntimeVirtualTextureParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<const USparseVolumeTexture*>& FMaterialInstanceRenderProxy::GetValueArray() { return SparseVolumeTextureParameterArray; }
+template <> FORCEINLINE THashedMaterialParameterMap<const UMaterialParameterCollection*>& FMaterialInstanceRenderProxy::GetValueArray() { return ParameterCollectionParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<bool>& FMaterialInstanceRenderProxy::GetValueArray() const { return StaticSwitchParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<float>& FMaterialInstanceRenderProxy::GetValueArray() const { return ScalarParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<FLinearColor>& FMaterialInstanceRenderProxy::GetValueArray() const { return VectorParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<FVector4d>& FMaterialInstanceRenderProxy::GetValueArray() const { return DoubleVectorParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<const UTexture*>& FMaterialInstanceRenderProxy::GetValueArray() const { return TextureParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<const UTextureCollection*>& FMaterialInstanceRenderProxy::GetValueArray() const { return TextureCollectionParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<const URuntimeVirtualTexture*>& FMaterialInstanceRenderProxy::GetValueArray() const { return RuntimeVirtualTextureParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<const USparseVolumeTexture*>& FMaterialInstanceRenderProxy::GetValueArray() const { return SparseVolumeTextureParameterArray; }
+template <> FORCEINLINE const THashedMaterialParameterMap<const UMaterialParameterCollection*>& FMaterialInstanceRenderProxy::GetValueArray() const { return ParameterCollectionParameterArray; }
 
 struct FMaterialInstanceParameterSet
 {

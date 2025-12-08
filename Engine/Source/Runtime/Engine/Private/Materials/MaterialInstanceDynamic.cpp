@@ -46,9 +46,9 @@ void UMaterialInstanceDynamic::UpdateCachedDataDynamic()
 	}
 	CachedData->InitializeForDynamic(bParentHasLayers ? &ParentLayers : nullptr);
 
-	if (Resource)
+	if (RenderProxy)
 	{
-		Resource->GameThread_UpdateCachedData(*CachedData);
+		RenderProxy->GameThread_UpdateCachedData(*CachedData);
 	}
 
 #if WITH_EDITOR

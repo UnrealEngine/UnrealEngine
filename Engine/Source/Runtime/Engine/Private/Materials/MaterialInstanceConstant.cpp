@@ -205,9 +205,9 @@ void UMaterialInstanceConstant::UpdateCachedData()
 		FMaterialLayersFunctions ParentLayers;
 		const bool bParentHasLayers = Parent && Parent->GetMaterialLayers(ParentLayers);
 		CachedData->InitializeForConstant(bHasLayers ? &Layers : nullptr, bParentHasLayers ? &ParentLayers : nullptr);
-		if (Resource)
+		if (RenderProxy)
 		{
-			Resource->GameThread_UpdateCachedData(*CachedData);
+			RenderProxy->GameThread_UpdateCachedData(*CachedData);
 		}
 	}
 

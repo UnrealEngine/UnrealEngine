@@ -824,10 +824,8 @@ public:
 	bool bDisallowStaticParameterPermutations;
 #endif
 
-	/** 
-	 * FMaterialRenderProxy derivative that represent this material instance to the renderer, when the renderer needs to fetch parameter values. 
-	 */
-	class FMaterialInstanceResource* Resource;
+	UE_DEPRECATED(5.8, "Exposed public Instance Render Proxy derivative has been moved to protected. Please use either GetRenderProxy or GetInstanceRenderProxy.")
+	class FMaterialInstanceRenderProxy* Resource;
 
 #if WITH_EDITOR
 	ENGINE_API virtual void OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext) override;
@@ -861,6 +859,11 @@ private:
 #endif // WITH_EDITORONLY_DATA
 
 protected:
+	/**
+	 * FMaterialRenderProxy derivative that represent this material instance to the renderer, when the renderer needs to fetch parameter values.
+	 */
+	class FMaterialInstanceRenderProxy* RenderProxy;
+
 	TUniquePtr<FMaterialInstanceCachedData> CachedData;
 
 private:
@@ -925,7 +928,10 @@ public:
 	virtual ENGINE_API bool IsDependent(UMaterialInterface* TestDependency) override;
 	virtual ENGINE_API bool IsDependent_Concurrent(UMaterialInterface* TestDependency, TMicRecursionGuard RecursionGuard) override;
 	virtual ENGINE_API void GetDependencies(TSet<UMaterialInterface*>& Dependencies) override;
+
 	virtual ENGINE_API FMaterialRenderProxy* GetRenderProxy() const override;
+	inline FMaterialInstanceRenderProxy* GetInstanceRenderProxy() const { return RenderProxy; }
+
 	virtual ENGINE_API UPhysicalMaterial* GetPhysicalMaterial() const override;
 	virtual ENGINE_API UPhysicalMaterialMask* GetPhysicalMaterialMask() const override;
 	virtual ENGINE_API UPhysicalMaterial* GetPhysicalMaterialFromMap(int32 Index) const override;
@@ -1281,7 +1287,7 @@ protected:
 	void PropagateDataToMaterialProxy();
 
 	/** Allow resource to access private members. */
-	friend class FMaterialInstanceResource;
+	friend class FMaterialInstanceRenderProxy;
 	/** Editor-only access to private members. */
 	friend class UMaterialEditingLibrary;
 	/** Class that knows how to update MI's */
