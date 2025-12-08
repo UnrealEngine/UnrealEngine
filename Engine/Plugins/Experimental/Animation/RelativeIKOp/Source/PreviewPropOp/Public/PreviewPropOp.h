@@ -15,7 +15,10 @@
 
 struct FIKRigGoal;
 struct FKShapeElem;
+class UAnimInstance;
+class UAnimSequenceBase;
 class UPhysicsAsset;
+class USkeletalMeshComponent;
 
 struct FPropTfmInfo
 {
@@ -107,6 +110,10 @@ struct FIKRetargetPreviewPropOp : public FIKRetargetOpBase
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
+	
+	UE_API virtual void AnimGraphPreUpdateMainThread(
+		USkeletalMeshComponent& SourceMeshComponent,
+		USkeletalMeshComponent& TargetMeshComponent) override;
 
 	UE_API virtual FIKRetargetOpSettingsBase* GetSettings() override;
 	
@@ -121,6 +128,9 @@ private:
 	FName ApplyBoneMap(FName SourceBone);
 
 #if WITH_EDITOR
+	void UpdateAnimSeqPlayhead(UAnimInstance* SourceAnimInstance);
+	float ComputePropAnimPlayhead(float PropAnimLength, bool bLooping) const;
+	
 	static bool GetMeshVertTris(FPropMeshData& OutMeshData, const FPreviewPropsData& PreviewProp);
 	
 public:
@@ -140,7 +150,10 @@ private:
 	TArray<FPropMeshData> PropMeshData;
 	
 	static UE_API FCriticalSection DebugDataMutex;
-
+	
+	// Cache playing anim-seq/montage for grabbing a playhead
+	TObjectPtr<const UAnimSequenceBase> CacheSourceCharacterAnim;
+	float SourceAnimPlayhead = 0.0f;
 	
 	TStrongObjectPtr<UMaterialInstanceDynamic> PropDefaultMaterial = nullptr;
 #endif
