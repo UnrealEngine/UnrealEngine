@@ -14,6 +14,7 @@
 struct FTransformFragment;
 struct FMassMoveTargetFragment;
 struct FAgentRadiusFragment;
+struct FAgentHeightFragment;
 struct FMassMovementParameters;
 struct FMassDesiredMovementFragment;
 
@@ -55,7 +56,7 @@ protected:
 	UE_API virtual bool Link(FStateTreeLinker& Linker) override;
 	virtual const UStruct* GetInstanceDataType() const override { return FMassNavMeshPathFollowTaskInstanceData::StaticStruct(); };
 
-	UE_API bool RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& TargetLocation) const;
+	UE_API bool RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& InTargetLocation) const;
 	UE_API bool UpdateShortPath(FStateTreeExecutionContext& Context) const;
 
 	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
@@ -64,6 +65,7 @@ protected:
 	TStateTreeExternalDataHandle<FTransformFragment> TransformHandle;
 	TStateTreeExternalDataHandle<FMassMoveTargetFragment> MoveTargetHandle;
 	TStateTreeExternalDataHandle<FAgentRadiusFragment> AgentRadiusHandle;
+	TStateTreeExternalDataHandle<FAgentHeightFragment> AgentHeightHandle;
 	TStateTreeExternalDataHandle<FMassDesiredMovementFragment> DesiredMovementHandle;
 	TStateTreeExternalDataHandle<FMassMovementParameters> MovementParamsHandle;
 

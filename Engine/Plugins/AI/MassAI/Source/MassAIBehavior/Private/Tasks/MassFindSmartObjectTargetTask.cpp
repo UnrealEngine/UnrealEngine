@@ -16,6 +16,7 @@ bool FMassFindSmartObjectTargetTask::Link(FStateTreeLinker& Linker)
 {
 	Linker.LinkExternalData(TransformHandle);
 	Linker.LinkExternalData(AgentRadiusHandle);
+	Linker.LinkExternalData(AgentHeightHandle);
 	Linker.LinkExternalData(SmartObjectSubsystemHandle);
 
 	return true;
@@ -37,6 +38,7 @@ EStateTreeRunStatus FMassFindSmartObjectTargetTask::EnterState(FStateTreeExecuti
 
 	const FVector EntityLocation = Context.GetExternalData(TransformHandle).GetTransform().GetLocation();
 	const FAgentRadiusFragment* AgentRadius = Context.GetExternalDataPtr(AgentRadiusHandle);
+	const FAgentHeightFragment* AgentHeight = Context.GetExternalDataPtr(AgentHeightHandle);
 
 	// Try to find an entrance first
 	if (bUseEntranceLocationRequest)
@@ -45,11 +47,17 @@ EStateTreeRunStatus FMassFindSmartObjectTargetTask::EnterState(FStateTreeExecuti
 
 		if (Request.bProjectNavigationLocation)
 		{
-			if (AgentRadius != nullptr)
+			if (AgentRadius != nullptr && AgentHeight != nullptr)
 			{
-				const FNavAgentProperties& NavAgentProperties = FNavAgentProperties(AgentRadius->Radius);
+				const FNavAgentProperties& NavAgentProperties = FNavAgentProperties(AgentRadius->Radius, AgentHeight->Height);
 				const UNavigationSystemV1* NavMeshSubsystem = Cast<UNavigationSystemV1>(Context.GetWorld()->GetNavigationSystem());
-				if (const ANavigationData* NavData = NavMeshSubsystem->GetNavDataForProps(NavAgentProperties, EntityLocation))
+				const ANavigationData* NavData = nullptr;
+				if (NavMeshSubsystem)
+				{
+					NavData = NavMeshSubsystem->GetNavDataForProps(NavAgentProperties, EntityLocation);
+				}
+
+				if (NavMeshSubsystem && NavData)
 				{
 					Request.NavigationData = NavData;
 				}
@@ -61,7 +69,7 @@ EStateTreeRunStatus FMassFindSmartObjectTargetTask::EnterState(FStateTreeExecuti
 			}
 			else
 			{
-				MASSBEHAVIOR_LOG(Error, TEXT("Entrance request can not be executed since the required AgentRadius fragment for 'ProjectNavigationLocation' is missing"));
+				MASSBEHAVIOR_LOG(Error, TEXT("Entrance request can not be executed since the required AgentRadius and AgentHeight fragment for 'ProjectNavigationLocation' is missing"));
 				return EStateTreeRunStatus::Failed;
 			}
 		}

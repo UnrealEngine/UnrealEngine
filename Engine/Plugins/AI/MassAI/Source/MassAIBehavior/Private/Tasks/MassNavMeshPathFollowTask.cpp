@@ -17,6 +17,7 @@ bool FMassNavMeshPathFollowTask::Link(FStateTreeLinker& Linker)
 	Linker.LinkExternalData(TransformHandle);
 	Linker.LinkExternalData(MoveTargetHandle);
 	Linker.LinkExternalData(AgentRadiusHandle);
+	Linker.LinkExternalData(AgentHeightHandle);
 	Linker.LinkExternalData(DesiredMovementHandle);
 	Linker.LinkExternalData(MovementParamsHandle);
 	Linker.LinkExternalData(CachedPathHandle);
@@ -25,7 +26,7 @@ bool FMassNavMeshPathFollowTask::Link(FStateTreeLinker& Linker)
 	return true;
 }
 
-bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& TargetLocation) const
+bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& InTargetLocation) const
 {
 	FMassStateTreeExecutionContext& MassContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 	FMassNavMeshPathFollowTaskInstanceData& InstanceData = Context.GetInstanceData<FMassNavMeshPathFollowTaskInstanceData>(*this);
@@ -36,19 +37,26 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 #endif // WITH_MASSGAMEPLAY_DEBUG
 	
 	const FAgentRadiusFragment& AgentRadius = Context.GetExternalData(AgentRadiusHandle);
+	const FAgentHeightFragment& AgentHeight = Context.GetExternalData(AgentHeightHandle);
 	const FVector AgentNavLocation = Context.GetExternalData(TransformHandle).GetTransform().GetLocation();
-	const FNavAgentProperties& NavAgentProperties = FNavAgentProperties(AgentRadius.Radius);
+	const FNavAgentProperties& NavAgentProperties = FNavAgentProperties(AgentRadius.Radius, AgentHeight.Height);
 
 	UNavigationSystemV1* NavMeshSubsystem = Cast<UNavigationSystemV1>(Context.GetWorld()->GetNavigationSystem());
+	if (!NavMeshSubsystem)
+	{
+		MASSBEHAVIOR_LOG(Warning, TEXT("Missing navigation system."));
+		return false;
+	}
+	
 	const ANavigationData* NavData = NavMeshSubsystem->GetNavDataForProps(NavAgentProperties, AgentNavLocation);
 	
-	if (!NavData || !TargetLocation.EndOfPathPosition.IsSet())
+	if (!NavData || !InTargetLocation.EndOfPathPosition.IsSet())
 	{
 		MASSBEHAVIOR_LOG(Warning, TEXT("%s"), !NavData ? TEXT("Invalid NavData") : TEXT("EndOfPathPosition not set") );
 		return false;
 	}
 		
-	FPathFindingQuery Query(NavMeshSubsystem, *NavData, AgentNavLocation, InstanceData.TargetLocation.EndOfPathPosition.GetValue());
+	FPathFindingQuery Query(NavMeshSubsystem, *NavData, AgentNavLocation, InTargetLocation.EndOfPathPosition.GetValue());
 
 	// Why fix it after if there is none??
 	if (!Query.NavData.IsValid())
