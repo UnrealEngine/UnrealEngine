@@ -112,10 +112,9 @@ AUTORTFM_DISABLE void AppendFieldToString(FAllocationContext Context, void* Data
 		}
 		case EFieldType::FProperty:
 		{
-			FOpResult FieldResult = VNativeRef::Peek(Context, Data, Field->UProperty);
-			if (FieldResult.IsReturn())
+			if (VValue FieldResult = VNativeRef::Peek(Context, Data, Field->UProperty))
 			{
-				FieldResult.Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+				FieldResult.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 			}
 			else
 			{

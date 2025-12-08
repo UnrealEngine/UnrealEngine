@@ -216,21 +216,22 @@ FOpResult VNativeRef::Get(FAllocationContext Context)
 
 FOpResult VNativeRef::Get(FAllocationContext Context, const void* Container, FProperty* Property)
 {
-	FOpResult Result = VNativeRef::Peek(Context, Container, Property);
-	if (UNLIKELY(Result.IsError()))
+	VValue Value = VNativeRef::Peek(Context, Container, Property);
+	if (UNLIKELY(Value.IsUninitialized()))
 	{
 		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Null UObject encountered."));
+		return {FOpResult::Error};
 	}
-	return Result;
+	V_RETURN(Value);
 }
 
-FOpResult VNativeRef::Peek(FAllocationContext Context, const void* Container, FProperty* Property)
+VValue VNativeRef::Peek(FAllocationContext Context, const void* Container, FProperty* Property)
 {
 	if (FVRestValueProperty* ValueProperty = CastField<FVRestValueProperty>(Property))
 	{
 		// Native field with VRestValue type: any, comparable, persistable, type, function
 		VRestValue* NativeValue = ValueProperty->ContainerPtrToValuePtr<VRestValue>(const_cast<void*>(Container));
-		V_RETURN(NativeValue->Get(Context));
+		return NativeValue->Get(Context);
 	}
 	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
@@ -239,7 +240,7 @@ FOpResult VNativeRef::Peek(FAllocationContext Context, const void* Container, FP
 		{
 			// Get value of EVerseTrue even though technically not necessary as it's always zero
 			const EVerseTrue* NativeValue = EnumProperty->ContainerPtrToValuePtr<EVerseTrue>(Container);
-			V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+			return FNativeConverter::ToVValue(Context, *NativeValue);
 		}
 
 		// Convert integer value to corresponding VEnumerator cell
@@ -247,32 +248,32 @@ FOpResult VNativeRef::Peek(FAllocationContext Context, const void* Container, FP
 		VEnumeration* Enumeration = VerseEnum->Enumeration.Get();
 		V_DIE_UNLESS(EnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>());
 		const uint8* NativeValue = EnumProperty->ContainerPtrToValuePtr<uint8>(Container);
-		V_RETURN(Enumeration->GetEnumeratorChecked(*NativeValue));
+		return Enumeration->GetEnumeratorChecked(*NativeValue);
 	}
 	else if (FBoolProperty* LogicProperty = CastField<FBoolProperty>(Property))
 	{
 		const bool* NativeValue = LogicProperty->ContainerPtrToValuePtr<bool>(Container);
-		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+		return FNativeConverter::ToVValue(Context, *NativeValue);
 	}
 	else if (FInt64Property* IntProperty = CastField<FInt64Property>(Property))
 	{
 		const int64* NativeValue = IntProperty->ContainerPtrToValuePtr<int64>(Container);
-		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+		return FNativeConverter::ToVValue(Context, *NativeValue);
 	}
 	else if (FDoubleProperty* FloatProperty = CastField<FDoubleProperty>(Property))
 	{
 		const double* NativeValue = FloatProperty->ContainerPtrToValuePtr<double>(Container);
-		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+		return FNativeConverter::ToVValue(Context, *NativeValue);
 	}
 	else if (FByteProperty* CharProperty = CastField<FByteProperty>(Property))
 	{
 		const UTF8CHAR* NativeValue = CharProperty->ContainerPtrToValuePtr<UTF8CHAR>(Container);
-		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+		return FNativeConverter::ToVValue(Context, *NativeValue);
 	}
 	else if (FIntProperty* Char32Property = CastField<FIntProperty>(Property))
 	{
 		const UTF32CHAR* NativeValue = Char32Property->ContainerPtrToValuePtr<UTF32CHAR>(Container);
-		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+		return FNativeConverter::ToVValue(Context, *NativeValue);
 	}
 	else if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
 	{
@@ -288,9 +289,9 @@ FOpResult VNativeRef::Peek(FAllocationContext Context, const void* Container, FP
 		{
 			if (UObject* const* NativeValue = ObjectProperty->ContainerPtrToValuePtr<UObject*>(Container); *NativeValue)
 			{
-				V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+				return FNativeConverter::ToVValue(Context, *NativeValue);
 			}
-			return {FOpResult::Error};
+			return VValue();
 		}
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
@@ -298,40 +299,31 @@ FOpResult VNativeRef::Peek(FAllocationContext Context, const void* Container, FP
 		if (StructProperty->Struct == FVerseRational::StaticStruct())
 		{
 			const FVerseRational* NativeValue = StructProperty->ContainerPtrToValuePtr<FVerseRational>(Container);
-			V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+			return FNativeConverter::ToVValue(Context, *NativeValue);
 		}
 
 		const void* NativeValue = StructProperty->ContainerPtrToValuePtr<void>(Container);
-		FOpResult Result = PeekStruct(Context, NativeValue, StructProperty->Struct);
-		V_DIE_UNLESS(Result.IsReturn() || Result.IsError());
-		return Result;
+		return VNativeRef::PeekStruct(Context, NativeValue, StructProperty->Struct);
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
 		FScriptArrayHelper_InContainer NativeValue(ArrayProperty, Container);
 		int NumElements = NativeValue.Num();
 		VArray& Array = VArray::New(Context, NumElements, [Context, ArrayProperty, &NativeValue](uint32 Index) {
-			FOpResult ArrayElem = VNativeRef::Peek(Context, NativeValue.GetElementPtr(Index), ArrayProperty->Inner);
-			if (!ArrayElem.IsReturn())
-			{
-				// When an error occurs, we can immediately halt VArray construction by returning an
-				// uninitialized VValue.
-				V_DIE_UNLESS(ArrayElem.IsError());
-				return VValue();
-			}
-			return ArrayElem.Value;
+			// If an error occurs, Peek will return an uninitialized VValue, which will immediately halt VArray construction.
+			return VNativeRef::Peek(Context, NativeValue.GetElementPtr(Index), ArrayProperty->Inner);
 		});
 		if (NumElements > 0 && Array.GetArrayType() == EArrayType::None)
 		{
 			// If the array should have elements but has no backing store, an error occurred mid-construction.
-			return {FOpResult::Error};
+			return VValue();
 		}
-		V_RETURN(Array);
+		return Array;
 	}
 	else if (FVerseStringProperty* StringProperty = CastField<FVerseStringProperty>(Property))
 	{
 		const FNativeString* NativeValue = StringProperty->ContainerPtrToValuePtr<FNativeString>(Container);
-		V_RETURN(FNativeConverter::ToVValue(Context, *NativeValue));
+		return FNativeConverter::ToVValue(Context, *NativeValue);
 	}
 	else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
 	{
@@ -342,39 +334,36 @@ FOpResult VNativeRef::Peek(FAllocationContext Context, const void* Container, FP
 		for (FScriptMapHelper::FIterator Pair = NativeValue.CreateIterator(); Pair; ++Pair)
 		{
 			void* Data = NativeValue.GetPairPtr(Pair);
-			FOpResult EntryKey = VNativeRef::Peek(Context, Data, MapProperty->KeyProp);
-			if (!EntryKey.IsReturn())
+			VValue EntryKey = VNativeRef::Peek(Context, Data, MapProperty->KeyProp);
+			if (EntryKey.IsUninitialized())
 			{
-				V_DIE_UNLESS(EntryKey.IsError());
 				return EntryKey;
 			}
-			FOpResult EntryValue = VNativeRef::Peek(Context, Data, MapProperty->ValueProp);
-			if (!EntryValue.IsReturn())
+			VValue EntryValue = VNativeRef::Peek(Context, Data, MapProperty->ValueProp);
+			if (EntryValue.IsUninitialized())
 			{
-				V_DIE_UNLESS(EntryValue.IsError());
 				return EntryValue;
 			}
-			Pairs.Push({EntryKey.Value, EntryValue.Value});
+			Pairs.Push({EntryKey, EntryValue});
 		}
 
-		V_RETURN(VMapBase::New<VMap>(Context, Pairs.Num(), [&Pairs](uint32 I) { return Pairs[I]; }));
+		return VMapBase::New<VMap>(Context, Pairs.Num(), [&Pairs](uint32 I) { return Pairs[I]; });
 	}
 	else if (FOptionalProperty* OptionProperty = CastField<FOptionalProperty>(Property))
 	{
 		const void* NativeValue = OptionProperty->ContainerPtrToValuePtr<void>(Container);
 		if (OptionProperty->IsSet(NativeValue))
 		{
-			FOpResult Inner = VNativeRef::Peek(Context, NativeValue, OptionProperty->GetValueProperty());
-			if (!Inner.IsReturn())
+			VValue Inner = VNativeRef::Peek(Context, NativeValue, OptionProperty->GetValueProperty());
+			if (Inner.IsUninitialized())
 			{
-				V_DIE_UNLESS(Inner.IsError());
 				return Inner;
 			}
-			V_RETURN(VOption::New(Context, Inner.Value));
+			return VOption::New(Context, Inner);
 		}
 		else
 		{
-			V_RETURN(GlobalFalse());
+			return GlobalFalse();
 		}
 	}
 
@@ -383,7 +372,7 @@ FOpResult VNativeRef::Peek(FAllocationContext Context, const void* Container, FP
 	// See if it's a legacy type
 	VValue LegacyResult = FVRestValueProperty::ConvertToVValueLegacy(Context, Container, Property);
 	V_DIE_UNLESS(LegacyResult);
-	V_RETURN(LegacyResult);
+	return LegacyResult;
 #else
 	VERSE_UNREACHABLE();
 #endif
@@ -391,15 +380,16 @@ FOpResult VNativeRef::Peek(FAllocationContext Context, const void* Container, FP
 
 FOpResult VNativeRef::GetStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct)
 {
-	FOpResult Result = VNativeRef::PeekStruct(Context, Data, Struct);
-	if (UNLIKELY(Result.IsError()))
+	VValue Value = VNativeRef::PeekStruct(Context, Data, Struct);
+	if (Value.IsUninitialized())
 	{
 		Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Null UObject encountered."));
+		return {FOpResult::Error};
 	}
-	return Result;
+	V_RETURN(Value);
 }
 
-FOpResult VNativeRef::PeekStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct)
+VValue VNativeRef::PeekStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct)
 {
 	VClass* Class = nullptr;
 	VShape* Shape = nullptr;
@@ -415,23 +405,17 @@ FOpResult VNativeRef::PeekStruct(FAllocationContext Context, const void* Data, U
 			TFieldIterator<FProperty> Iterator(UeStruct);
 			// We assume here that the element initializer gets invoked in ascending index order.
 			VArray& Array = VArray::New(Context, NumElements, [Context, Data, &Iterator](uint32 Index) {
-				FOpResult TupleElem = VNativeRef::Peek(Context, Data, *Iterator);
+				// If an error occurs, Peek will return an uninitialized VValue, which will immediately halt VArray construction.
+				VValue TupleElem = VNativeRef::Peek(Context, Data, *Iterator);
 				++Iterator;
-				if (!TupleElem.IsReturn())
-				{
-					// When a runtime error occurs, we can immediately halt VArray construction by returning an
-					// uninitialized VValue.
-					V_DIE_UNLESS(TupleElem.IsError());
-					return VValue();
-				}
-				return TupleElem.Value;
+				return TupleElem;
 			});
 			if (NumElements > 0 && Array.GetArrayType() == EArrayType::None)
 			{
-				// If the array should have elements but has no backing store, a runtime error occurred mid-construction.
-				return {FOpResult::Error};
+				// If the array should have elements but has no backing store, an error occurred mid-construction.
+				return VValue();
 			}
-			V_RETURN(Array);
+			return Array;
 		}
 
 		Class = UeStruct->Class.Get();
@@ -453,33 +437,32 @@ FOpResult VNativeRef::PeekStruct(FAllocationContext Context, const void* Data, U
 		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
 		VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
 		Struct->CopyScriptStruct(NativeStruct.GetStruct(), Data);
-		V_RETURN(NativeStruct);
+		return NativeStruct;
 	}
 
 	V_DIE_UNLESS(Shape); // Must have a shape at this point
 	TArray<VArchetype::VEntry> ArchetypeEntries;
 	ArchetypeEntries.Reserve(Shape->GetNumFields());
-	for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+	for (VShape::FieldsMap::TIterator ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
 	{
 		ArchetypeEntries.Add(VArchetype::VEntry::ObjectField(Context, *ShapeEntry->Key));
 	}
 	VArchetype& Archetype = VArchetype::New(Context, VValue(), ArchetypeEntries);
 	VValueObject& ValueStruct = Class->NewVObject(Context, Archetype);
-	for (auto ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
+	for (VShape::FieldsMap::TIterator ShapeEntry = Shape->CreateFieldsIterator(); ShapeEntry; ++ShapeEntry)
 	{
 		bool bCreated = ValueStruct.CreateField(Context, *ShapeEntry->Key);
 		V_DIE_UNLESS(bCreated);
 		V_DIE_UNLESS(ShapeEntry->Value.Type == EFieldType::FProperty || ShapeEntry->Value.Type == EFieldType::FVerseProperty); // Shapes of UStructs must have only properties
-		FOpResult Value = VNativeRef::Peek(Context, Data, ShapeEntry->Value.UProperty);
-		if (!Value.IsReturn())
+		VValue Value = VNativeRef::Peek(Context, Data, ShapeEntry->Value.UProperty);
+		if (Value.IsUninitialized())
 		{
-			V_DIE_UNLESS(Value.IsError());
 			return Value;
 		}
-		FOpResult Result = ValueStruct.SetField(Context, *ShapeEntry->Key, Value.Value);
+		FOpResult Result = ValueStruct.SetField(Context, *ShapeEntry->Key, Value);
 		V_DIE_UNLESS(Result.IsReturn());
 	}
-	V_RETURN(ValueStruct);
+	return ValueStruct;
 }
 
 FOpResult VNativeRef::Set(FAllocationContext Context, VValue Value)
