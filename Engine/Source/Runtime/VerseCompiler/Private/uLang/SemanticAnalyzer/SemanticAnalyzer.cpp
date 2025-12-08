@@ -18727,70 +18727,69 @@ private:
             ValidateLocalAccessLevelAttributes(DataDefAst->_DataMember);
         });
 
-        if (_Context._Scope->GetKind() == CScope::EKind::Class)
+        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]
         {
-            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]
+            CDataDefinition& DataDefinition = *DataDefAst->_DataMember;
+            if (!DataDefAst->Value())
             {
-                const CClassDefinition* ClassDefinition = &static_cast<const CClassDefinition&>(DataDefAst->_DataMember->_EnclosingScope);
+                TOptional<SAccessibilityScope> ConstructorAccessibilityScope;
+                if (_Context._Scope->GetKind() == CScope::EKind::Class)
+                {
+                    ConstructorAccessibilityScope.Emplace(GetConstructorAccessibilityScope(*static_cast<const CClassDefinition*>(_Context._Scope)));
+                }
+                else if (_Context._Scope->GetKind() == CScope::EKind::Interface
+                         && VerseFN::UploadedAtFNVersion::EnforceInterfaceDataMustBeInitializedOrAccessible(_Context._Package->_UploadedAtFNVersion))
+                {
+                    ConstructorAccessibilityScope.Emplace(GetConstructorAccessibilityScope(*static_cast<const CInterface*>(_Context._Scope)));
+                }
 
-                CDataDefinition& DataDefinition = *DataDefAst->_DataMember;
-                if (!DataDefAst->Value())
+                if (ConstructorAccessibilityScope.IsSet())
                 {
                     // if the data definition doesn't have a default value specified, then we
                     // validate that the data member isn't less accessible than the constructor,
                     // otherwise there can exist code that has access to the constructor but
                     // can't see all of the necessary data members to provide them a value
-                    SAccessibilityScope ClassAccessibilityScope = GetConstructorAccessibilityScope(*ClassDefinition);
                     SAccessibilityScope DataMemberAccessibilityScope = GetAccessibilityScope(DataDefinition);
 
-                    if (ClassAccessibilityScope.IsMoreAccessibleThan(DataMemberAccessibilityScope, _Context._Package->_UploadedAtFNVersion)
+                    if (ConstructorAccessibilityScope->IsMoreAccessibleThan(DataMemberAccessibilityScope, _Context._Package->_UploadedAtFNVersion)
                         && !DataDefinition._OptionalAccessors)
                     {
+                        // NOTE: this needs to be an error instead of a warning because this error is what ensures we don't generate a digest that
+                        // omits fields that don't have a default value from the digest definition of a class/interface that the user can construct.
                         AppendGlitch(
                             *DataDefAst,
                             EDiagnostic::ErrSemantic_Inaccessible,
-                            CUTF8String("Data member '%s' in class '%s', is less accessible (%s) than the class constructor (%s). This is not allowed for data members that have no default value, since some code could have access to construct the class but unable to provide a value for this member.",
-                            DataDefinition.AsNameCString(),
-                            ClassDefinition->GetName().AsCString(),
-                            DataDefinition.DerivedAccessLevel().AsCode().AsCString(),
-                            ClassDefinition->DerivedConstructorAccessLevel().AsCode().AsCString()));
+                            CUTF8String("Data member '%s', as accessible %s, which is less accessible than the constructor, which is accessible %s. Scopes that have access to the constructor but not the data member will be unable to create an instance of the class.",
+                                DataDefinition.AsNameCString(),
+                                DataMemberAccessibilityScope.Describe().AsCString(),
+                                ConstructorAccessibilityScope->Describe().AsCString()));
                     }
                 }
+            }
 
-                if (DataDefinition.GetOverriddenDefinition())
-                {
-                    ValidateDefinitionUseOrOverride(DataDefinition.GetBaseOverriddenDefinition(), DataDefAst->GetMappedVstNode());
-
-                    if (DataDefinition.IsVar() && DataDefinition.SelfVarAccessLevel().IsSet())
-                    {
-                        AppendGlitch(*DataDefAst,
-                            EDiagnostic::ErrSemantic_OverrideCantChangeAccessLevel,
-                            CUTF8String("Overridden var %s cannot specify an access level. Access levels are inherited from the parent definition.", DataDefinition.AsNameCString()));
-                    }
-                }
-
-                // If data definition is a struct, it must be native if the containing class or struct is native
-                {
-                    TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefinition._EnclosingScope);
-
-                    const CClass& ScopeClass = static_cast<const CClass&>(*_Context._Scope);
-                    if (ScopeClass.IsNative())
-                    {
-                        const CTypeBase* DataMemberType = DataDefinition.GetType();
-                        ULANG_ASSERTF(DataMemberType, "`DataMemberType` is `nullptr`");
-                        ValidateTypeIsNative(DataMemberType, EValidateTypeIsNativeContext::Member, *DataDefAst);
-                    }
-                }
-            });
-        }
-
-        // Check accessibility of the type
-        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]()
+            if (DataDefinition.GetOverriddenDefinition())
             {
-                TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
+                ValidateDefinitionUseOrOverride(DataDefinition.GetBaseOverriddenDefinition(), DataDefAst->GetMappedVstNode());
 
-                DetectInaccessibleTypeDependencies(*DataDefAst->_DataMember, DataDefAst->_DataMember->GetType(), DataDefAst->GetMappedVstNode());
-            });
+                if (DataDefinition.IsVar() && DataDefinition.SelfVarAccessLevel().IsSet())
+                {
+                    AppendGlitch(*DataDefAst,
+                        EDiagnostic::ErrSemantic_OverrideCantChangeAccessLevel,
+                        CUTF8String("Overridden var %s cannot specify an access level. Access levels are inherited from the parent definition.", DataDefinition.AsNameCString()));
+                }
+            }
+
+            // If data definition is a nominal type, that type must be native if the containing scope requires all members to be native.
+            if (_Context._Scope->GetKind() == CScope::EKind::Class && static_cast<const CClass&>(*_Context._Scope).IsNative())
+            {
+                const CTypeBase* DataMemberType = DataDefinition.GetType();
+                ULANG_ASSERTF(DataMemberType, "`DataMemberType` is `nullptr`");
+                ValidateTypeIsNative(DataMemberType, EValidateTypeIsNativeContext::Member, *DataDefAst);
+            }
+
+            // Check that the type is accessible everywhere the definition is.
+            DetectInaccessibleTypeDependencies(*DataDefAst->_DataMember, DataDefAst->_DataMember->GetType(), DataDefAst->GetMappedVstNode());
+        });
 
         return Move(DataDefAst);
     }
