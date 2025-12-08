@@ -3024,9 +3024,8 @@ void FAssetDataDiscovery::AddMountPoint(const FString& LocalAbsPath, FStringView
 {
 	CHECK_IS_NOT_LOCKED_CURRENT_THREAD(ResultsLock);
 	FGathererScopeLock TreeScopeLock(&TreeLock);
-	bool bAlreadyExisted = false;
-	AddMountPointInternal(LocalAbsPath, LongPackageName, bAlreadyExisted);
-	if (!bAlreadyExisted)
+	AddMountPointInternal(LocalAbsPath, LongPackageName, bOutAlreadyExisted);
+	if (!bOutAlreadyExisted)
 	{
 		SetIsIdle(false);
 	}

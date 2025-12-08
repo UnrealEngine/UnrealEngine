@@ -133,9 +133,19 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 			FCachedDirScanDir& DirData = DirIter->Value;
 			// If not valid, we cannot remove the DirData yet because we will need it to get the list of
 			// its child directories that exist in the tree, at the point when we rescan it
-			if (DirData.bCacheValid && DirData.JournalHandle != FileJournalFileHandleInvalid)
+			if (DirData.bCacheValid)
 			{
-				KnownDirectories.Add(DirData.JournalHandle, DirName);
+				if (DirData.JournalHandle != FileJournalFileHandleInvalid)
+				{
+					KnownDirectories.Add(DirData.JournalHandle, DirName);
+				}
+				else
+				{
+					// We have serialized DirData that doesn't have a valid handle and thus we can't check
+					// if the directory has been modified. Mark it as invalid so it can be rescanned (same 
+					// effect as appending to ModifiedDirectories but avoids the overhead)
+					DirData.bCacheValid = false;
+				}
 			}
 		}
 
@@ -556,9 +566,10 @@ void FAssetDataDiscoveryCache::QueueConsume()
 		// These values get set in FindOrAddIsReparsePoint, make sure they dont get lost here
 		ScanDir.bIsReparsePoint = Existing.bIsReparsePoint;
 		ScanDir.bIsInsideReparsePoint = Existing.bIsInsideReparsePoint;
+		// Confirm our handle is valid otherwise mark the cache as invalid
+		ScanDir.bCacheValid = ScanDir.JournalHandle != FileJournalFileHandleInvalid;
 
 		Existing = MoveTemp(ScanDir);
-		Existing.bCacheValid = true;
 	}
 }
 
@@ -593,6 +604,7 @@ void FCachedVolumeInfo::ConditionalConstruct(const FString& InVolumeName)
 void FCachedVolumeInfo::PreSave()
 {
 	RemoveDirs(MoveTemp(DirsToRemove));
+	RemoveInvalidDirs();
 }
 
 void FCachedVolumeInfo::InitializePlatformData()
@@ -655,6 +667,18 @@ void FCachedVolumeInfo::RemoveDirs(TArray<FString>&& InPaths)
 		}
 	}
 	InPaths.Empty(); // Free allocated memory
+}
+
+void FCachedVolumeInfo::RemoveInvalidDirs()
+{
+	for (TMap<FString, FCachedDirScanDir>::TIterator It = Dirs.CreateIterator(); It; ++It)
+	{
+		const FCachedDirScanDir& ScanDir = It->Value;
+		if (!ScanDir.bCacheValid || ScanDir.JournalHandle == FileJournalFileHandleInvalid)
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 FCachedDirScanDir* FCachedVolumeInfo::FindDir(FStringView Path)
