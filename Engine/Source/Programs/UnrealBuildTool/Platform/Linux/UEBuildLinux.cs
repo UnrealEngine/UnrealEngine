@@ -735,7 +735,7 @@ namespace UnrealBuildTool
 				Options |= ClangToolChainOptions.TuneDebugInfoForLLDB;
 			}
 
-			if (Target.LinuxPlatform.bPreservePSYM && Target.BuildEnvironment == TargetBuildEnvironment.Unique)
+			if (Target.LinuxPlatform.bPreservePSYM)
 			{
 				Options |= ClangToolChainOptions.PreservePSYM;
 			}
