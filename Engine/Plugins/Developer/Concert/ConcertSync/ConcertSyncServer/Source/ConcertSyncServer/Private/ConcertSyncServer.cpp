@@ -284,7 +284,7 @@ IConcertServerRef FConcertSyncServer::GetConcertServer() const
 
 void FConcertSyncServer::SetFileSharingService(TSharedPtr<IConcertFileSharingService> InFileSharingService)
 {
-	FileSharingService = MoveTemp(InFileSharingService);
+	ConcertServer->SetFileSharingService(MoveTemp(InFileSharingService));
 }
 
 TOptional<FConcertSyncSessionDatabaseNonNullPtr> FConcertSyncServer::GetLiveSessionDatabase(const FGuid& SessionId)
@@ -526,7 +526,7 @@ TSharedRef<FConcertServerWorkspace> FConcertSyncServer::CreateWorkspace(const TS
 	check(InLiveSession->IsValidSession());
 	DestroyWorkspace(InLiveSession);
 	
-	const TSharedRef<FConcertServerWorkspace> Workspace = MakeShared<FConcertServerWorkspace>(InLiveSession, FileSharingService);
+	const TSharedRef<FConcertServerWorkspace> Workspace = MakeShared<FConcertServerWorkspace>(InLiveSession, ConcertServer->GetFileSharingService());
 	LiveSessionWorkspaces.Add(InLiveSession->GetSession().GetId(), Workspace);
 	return Workspace;
 }

@@ -8,6 +8,7 @@
 #include "Misc/Paths.h"
 #include "HAL/PlatformProcess.h"
 
+#include "ConcertLogGlobal.h"
 
 FConcertLocalFileSharingService::FConcertLocalFileSharingService(const FString& Role)
 	: SharedRootPathname(FPaths::EngineIntermediateDir() / Role / TEXT("TempFileShare")) // The EngineIntermediateDir is expected to be know of both the client and the server.
@@ -32,6 +33,38 @@ FConcertLocalFileSharingService::~FConcertLocalFileSharingService()
 	ActivePids.Remove(FPlatformProcess::GetCurrentProcessId());
 	RemoveDeadProcessesAndFiles(ActivePids);
 	SaveActiveServices(ActivePids);
+}
+
+IConcertFileSharingService* FConcertLocalFileSharingService::Clone() const
+{
+	return new FConcertLocalFileSharingService(*this);
+}
+
+bool FConcertLocalFileSharingService::IsEnabled() const
+{
+	// If the user has specified a local file sharing service then we are always enabled.  
+	return true;
+}
+
+void FConcertLocalFileSharingService::SetEnabled(bool bInEnabled)
+{
+	// We do not support disabling this service. If the user has specified a local file service then we always use it.
+}
+
+void FConcertLocalFileSharingService::SetPath(const FString& Path)
+{
+	// We do not support setting althernative paths with this file service. 
+}
+
+FString FConcertLocalFileSharingService::GetPath() const
+{
+	return SharedRootPathname;
+}
+
+void FConcertLocalFileSharingService::Delete(const FString& OutFileId)
+{
+	// This class does not handle the delete method.
+	UE_LOG(LogConcert, Warning, TEXT("LocalFileSharingService - Delete is not supported with this file sharing service. Leaving %s inplace."), *OutFileId);
 }
 
 void FConcertLocalFileSharingService::RemoveDeadProcessesAndFiles(TArray<uint32>& InOutPids)
@@ -97,6 +130,12 @@ TSharedPtr<FArchive> FConcertLocalFileSharingService::CreateReader(const FString
 	}
 
 	return nullptr; // File not found.
+}
+
+TSharedPtr<FArchive> FConcertLocalFileSharingService::CreateWriter(FString& OutFileId)
+{
+	OutFileId = SharedRootPathname / FGuid::NewGuid().ToString();
+	return MakeShareable(IFileManager::Get().CreateFileWriter(*OutFileId, FILEWRITE_AllowRead));
 }
 
 void FConcertLocalFileSharingService::LoadActiveServices(TArray<uint32>& OutPids)

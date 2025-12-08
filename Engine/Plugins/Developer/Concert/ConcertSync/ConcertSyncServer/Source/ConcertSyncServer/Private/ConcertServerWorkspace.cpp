@@ -19,7 +19,7 @@
 #include "Algo/Transform.h"
 
 FConcertServerWorkspace::FConcertServerWorkspace(const TSharedRef<FConcertSyncServerLiveSession>& InLiveSession, TSharedPtr<IConcertFileSharingService> InFileSharingService)
-	: FileSharingService(MoveTemp(InFileSharingService))
+	: FileSharingService(InFileSharingService ? InFileSharingService->Clone() : nullptr)
 	, ReplicationWorkspace(
 		InLiveSession->GetSessionDatabase(),
 		UE::ConcertSyncServer::FFindSessionClient::CreateLambda([this](const FGuid& EndpointId)
@@ -81,12 +81,23 @@ void FConcertServerWorkspace::BindSession(const TSharedRef<FConcertSyncServerLiv
 	LiveSession->GetSession().RegisterCustomEventHandler<FConcertIgnoreActivityStateChangedEvent>(this, &FConcertServerWorkspace::HandleIgnoredActivityStateChanged);
 	LiveSession->GetSession().RegisterCustomEventHandler<FConcertServerLogging>(this, &FConcertServerWorkspace::HandleServerLoggingEvent);
 
+	if (FileSharingService)
+	{
+		FString BasePath = FileSharingService->GetPath();
+		FString FullPath = BasePath / LiveSession->GetSession().GetName() / TEXT("Server") / LiveSession->GetSession().GetId().ToString();
+		FileSharingService->SetPath(FullPath);
+	}
 }
 
 void FConcertServerWorkspace::UnbindSession()
 {
 	if (LiveSession.IsValid())
 	{
+		if (FileSharingService)
+		{
+			FileSharingService->Delete(FileSharingService->GetPath());
+		}
+		
 		// Destroy Sync Command Queue
 		SyncCommandQueue.Reset();
 
@@ -1218,9 +1229,14 @@ void FConcertServerWorkspace::PostActivityAdded(const int64 InActivityId)
 	}
 }
 
+bool FConcertServerWorkspace::IsFileSharingEnabled() const
+{
+	return FileSharingService && FileSharingService->IsEnabled() && EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnableFileSharing);
+}
+
 bool FConcertServerWorkspace::CanExchangePackageDataAsByteArray(int64 PackageDataSize) const
 {
-	if (FileSharingService && EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnableFileSharing))
+	if (IsFileSharingEnabled())
 	{
 		return FConcertPackage::ShouldEmbedPackageDataAsByteArray(PackageDataSize); // Test the package data size against a preferred limit.
 	}
@@ -1244,7 +1260,7 @@ EConcertSessionResponseCode FConcertServerWorkspace::FillPackageEvent(FConcertSy
 		OutPackageEvent.Package.PackageData.Bytes.AddUninitialized(InPackageEvent.PackageDataStream.DataSize);
 		InPackageEvent.PackageDataStream.DataAr->Serialize(OutPackageEvent.Package.PackageData.Bytes.GetData(), InPackageEvent.PackageDataStream.DataSize);
 	}
-	else if (FileSharingService)
+	else if (IsFileSharingEnabled())
 	{
 		// Share a link to the file.
 		FillPackageEventResponseCode = FileSharingService->Publish(*InPackageEvent.PackageDataStream.DataAr, InPackageEvent.PackageDataStream.DataSize, OutPackageEvent.Package.FileId) ? EConcertSessionResponseCode::Success : EConcertSessionResponseCode::Failed;
@@ -1260,8 +1276,15 @@ EConcertSessionResponseCode FConcertServerWorkspace::FillPackageEvent(FConcertSy
 
 TSharedPtr<FArchive> FConcertServerWorkspace::GetPackageDataStream(const FConcertPackage& Package)
 {
-	return !Package.FileId.IsEmpty() ?
-		FileSharingService->CreateReader(Package.FileId) : // Package data is not embedded with the activty itself, but linked.
-		MakeShared<FMemoryReader>(Package.PackageData.Bytes); // Package data is embedded in the activity object.
+	if (!Package.FileId.IsEmpty() && ensure(FileSharingService))
+	{
+		return FileSharingService->CreateReader(Package.FileId);
+	}
+	else if (Package.PackageData.Bytes.Num() > 0)
+	{
+		return MakeShared<FMemoryReader>(Package.PackageData.Bytes); // Package data is embedded in the activity object.		
+	}
+	
+	return nullptr;
 }
 

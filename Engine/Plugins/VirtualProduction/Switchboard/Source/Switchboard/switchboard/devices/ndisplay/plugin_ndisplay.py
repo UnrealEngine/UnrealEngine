@@ -1287,6 +1287,13 @@ class DevicenDisplay(DeviceUnreal):
             args.extend([
                 '-CONCERTRETRYAUTOCONNECTONERROR',
                 '-CONCERTAUTOCONNECT'])
+
+        if CONFIG.MUSERVER_FILESHARING_ENABLED.get_value() and CONFIG.MUSERVER_FILESHARING_SRV.get_value():
+            filesharing = CONFIG.MUSERVER_FILESHARING_SRV.get_value()
+            args.extend([
+                '-CONCERTFILESHARINGENABLED=1',
+                f'-CONCERTFILESHAREPATH={filesharing}'])
+
         mu_server = switchboard_application.get_multi_user_server_instance()
         args.extend([
             f'-CONCERTSERVER="{mu_server.configured_server_name()}"',

@@ -218,6 +218,11 @@ class MultiUserApplication:
             if CONFIG.MUSERVER_CLEAN_HISTORY.get_value():
                 args.append('-ConcertClean')
 
+            if CONFIG.MUSERVER_FILESHARING_ENABLED.get_value() and CONFIG.MUSERVER_FILESHARING_SRV.get_value():
+                args.append('-CONCERTFILESHARINGENABLED=1')
+                filesharing = CONFIG.MUSERVER_FILESHARING_SRV.get_value()
+                args.append(f'-CONCERTFILESHAREPATH={filesharing}')
+                
             args = list(filter(None, args))
 
             launch_cmd_full = ' '.join(args)

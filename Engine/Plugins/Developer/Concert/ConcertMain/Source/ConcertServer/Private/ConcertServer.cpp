@@ -10,6 +10,7 @@
 #include "ConcertLogGlobal.h"
 #include "ConcertTransportEvents.h"
 #include "IConcertServerEventSink.h"
+#include "IConcertFileSharingService.h"
 
 #include "Algo/AnyOf.h"
 #include "Misc/App.h"
@@ -119,6 +120,12 @@ void FConcertServer::Configure(const UConcertServerConfig* InSettings)
 		ServerInfo.ServerFlags |= EConcertServerFlags::IgnoreSessionRequirement;
 	}
 
+	if (Settings->bEnableFileSharing && FileSharingService)
+	{
+		FileSharingService->SetEnabled(true);
+		FileSharingService->SetPath(Settings->RootFileSharingPath.Path);
+	}
+
 	SessionRepositoryRootDir = FPaths::ProjectSavedDir() / Role / TEXT("Sessions"); // Server default session repository root dir.
 	if (!Settings->SessionRepositoryRootDir.IsEmpty())
 	{
@@ -147,6 +154,21 @@ const UConcertServerConfig* FConcertServer::GetConfiguration() const
 const FConcertServerInfo& FConcertServer::GetServerInfo() const
 {
 	return ServerInfo;
+}
+
+void FConcertServer::SetFileSharingService(TSharedPtr<IConcertFileSharingService> InFileSharingService)
+{
+	FileSharingService = MoveTemp(InFileSharingService);
+	if (FileSharingService && Settings && Settings->bEnableFileSharing)
+	{
+		FileSharingService->SetEnabled(true);
+		FileSharingService->SetPath(Settings->RootFileSharingPath.Path);
+	}
+}
+
+TSharedPtr<IConcertFileSharingService> FConcertServer::GetFileSharingService() const
+{
+	return FileSharingService;
 }
 
 TArray<FConcertEndpointContext> FConcertServer::GetRemoteAdminEndpoints() const
@@ -1088,9 +1110,92 @@ TFuture<FConcertAdmin_DropSessionRepositoriesResponse> FConcertServer::HandleDro
 	return FConcertAdmin_DropSessionRepositoriesResponse::AsFuture(MoveTemp(ResponseData));
 }
 
+
+EConcertResponseCode FConcertServer::ValidateFileSharing(const FConcertSessionFileShare& InRequest, FConcertSessionFileShare& OutFileShare, FText& OutFailureReason)
+{
+	// Assume that we can't support file sharing and prove otherwise.
+	OutFileShare.bFileShareEnabled = false;
+	OutFileShare.FileShareRoot = TEXT("");
+
+	/* Supply any file share information back to the client. */
+	if (FileSharingService && InRequest.bFileShareEnabled && Settings->bEnableFileSharing)
+	{
+		// Try to accept the file sharing challenge
+		OutFileShare.Challenge = InRequest.Challenge;
+
+		FString BaseDir = FPaths::ConvertRelativePathToFull(Settings->RootFileSharingPath.Path);
+		FString Normalized = FPaths::ConvertRelativePathToFull(InRequest.Challenge.Path);
+
+		if (!BaseDir.IsEmpty() && FPaths::IsUnderDirectory(Normalized, BaseDir))
+		{
+			TSharedPtr<FArchive> Reader = FileSharingService->CreateReader(Normalized);
+			if (Reader)
+			{
+				FConcertSessionChallengeData ChallengeData;
+				*Reader << ChallengeData.ChallengeKey;
+				*Reader << ChallengeData.CreationTimeInTicks;
+	
+				if (ChallengeData == InRequest.Challenge.Data)
+				{
+					// We can accept the challenge.
+					OutFileShare.bFileShareEnabled = true;
+					OutFileShare.FileShareRoot = Settings->RootFileSharingPath.Path;
+				}
+			}	
+		}
+
+		if (!OutFileShare.bFileShareEnabled)
+		{
+			OutFailureReason = LOCTEXT("Error_FailedChallenge", "The client failed to prove they could support file sharing.");
+			return EConcertResponseCode::Failed;
+		}
+	}
+	else if (FileSharingService && FileSharingService->IsEnabled() && Settings->bEnableFileSharing)
+	{
+		OutFailureReason = LOCTEXT("Error_NoFileSharing", "The server is setup for file sharing. Clients joining a session must support file sharing.");
+		return EConcertResponseCode::Failed;
+	}
+	else if (InRequest.bFileShareEnabled)
+	{
+		OutFailureReason = LOCTEXT("Error_FileSharingFromClient", "The client asked for file sharing but the server does not support it.");		
+		return EConcertResponseCode::Failed;
+	}
+
+	return EConcertResponseCode::Success;
+}
+
+template<typename TCreateOrJoinMessage>
+bool FConcertServer::FillSessionResponseInfoFromFileShareChallenge(const TCreateOrJoinMessage* Message, FConcertAdmin_SessionInfoResponse& ResponseData, const FConcertSessionInfo& SessionInfo)
+{
+	const TCHAR* ServerSessionNamePtr = *SessionInfo.SessionName;
+
+	if (Message->FileShare.bFileShareEnabled)
+	{
+		UE_LOG(LogConcert, Display, TEXT("Validating file sharing challenge from user %s to join session %s (Id: %s, Owner: %s)"), *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+	}
+	
+	ResponseData.ResponseCode = ValidateFileSharing(Message->FileShare, ResponseData.FileShare, ResponseData.Reason);
+
+	if (ResponseData.ResponseCode != EConcertResponseCode::Success)
+	{
+		UE_LOG(LogConcert, Display, TEXT("Refusing user %s to join session %s because of failed file share challenge. (Id: %s, Owner: %s, Reason: %s)"), *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName, *ResponseData.Reason.ToString());
+	}
+	else
+	{
+		// Fill out the session info to return back to the client.
+		ResponseData.SessionInfo = SessionInfo;
+		UE_LOG(LogConcert, Display, TEXT("Allowing user %s to join session %s.  File sharing is %s. (Id: %s, Owner: %s)"), *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, ResponseData.FileShare.bFileShareEnabled ? TEXT("enabled") : TEXT("disabled"), *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+	}
+
+	return ResponseData.ResponseCode == EConcertResponseCode::Success;  
+}
+
 TFuture<FConcertAdmin_SessionInfoResponse> FConcertServer::HandleCreateSessionRequest(const FConcertMessageContext& Context)
 {
 	const FConcertAdmin_CreateSessionRequest* Message = Context.GetMessage<FConcertAdmin_CreateSessionRequest>();
+
+	// We have a valid session if it succeeded
+	FConcertAdmin_SessionInfoResponse ResponseData;
 
 	// Create a new server session
 	FText CreateFailureReason;
@@ -1103,17 +1208,19 @@ TFuture<FConcertAdmin_SessionInfoResponse> FConcertServer::HandleCreateSessionRe
 		SessionInfo.SessionName = Message->SessionName;
 		SessionInfo.Settings = Message->SessionSettings;
 		SessionInfo.VersionInfos.Add(Message->VersionInfo);
-		NewServerSession = CreateSession(SessionInfo, CreateFailureReason);
+		if (FillSessionResponseInfoFromFileShareChallenge(Message, ResponseData, SessionInfo))
+		{
+			// Copy the session file sharing information to the user. 
+			SessionInfo.FileSharing = ResponseData.FileShare;
+			NewServerSession = CreateSession(SessionInfo, CreateFailureReason);
+			if (NewServerSession)
+			{
+				ResponseData.SessionInfo = NewServerSession->GetSessionInfo();
+			}
+		}
 	}
 
-	// We have a valid session if it succeeded
-	FConcertAdmin_SessionInfoResponse ResponseData;
-	if (NewServerSession)
-	{
-		ResponseData.SessionInfo = NewServerSession->GetSessionInfo();
-		ResponseData.ResponseCode = EConcertResponseCode::Success;
-	}
-	else
+	if (!NewServerSession)
 	{
 		ResponseData.ResponseCode = EConcertResponseCode::Failed;
 		ResponseData.Reason = CreateFailureReason;
@@ -1131,15 +1238,13 @@ TFuture<FConcertAdmin_SessionInfoResponse> FConcertServer::HandleFindSessionRequ
 
 	// Find the session requested
 	TSharedPtr<IConcertServerSession> ServerSession = GetLiveSession(Message->SessionId);
-	const TCHAR* ServerSessionNamePtr = ServerSession ? *ServerSession->GetName() : TEXT("<unknown>");
 	if (CanJoinSession(ServerSession, Message->SessionSettings, Message->VersionInfo, Message->ConcertEndpointId, Message->OwnerClientInfo, &ResponseData.Reason))
 	{
-		ResponseData.ResponseCode = EConcertResponseCode::Success;
-		ResponseData.SessionInfo = ServerSession->GetSessionInfo();
-		UE_LOG(LogConcert, Display, TEXT("Allowing user %s to join session %s (Id: %s, Owner: %s)"), *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, *Message->SessionId.ToString(), *ServerSession->GetSessionInfo().OwnerUserName);
+		FillSessionResponseInfoFromFileShareChallenge(Message, ResponseData, ServerSession->GetSessionInfo());
 	}
 	else
 	{
+		const TCHAR* ServerSessionNamePtr = ServerSession ? *ServerSession->GetName() : TEXT("<unknown>");
 		ResponseData.ResponseCode = EConcertResponseCode::Failed;
 		UE_LOG(LogConcert, Display, TEXT("Refusing user %s to join session %s (Id: %s, Owner: %s, Reason: %s)"), *Message->OwnerClientInfo.UserName, ServerSessionNamePtr, *Message->SessionId.ToString(), ServerSession ? *ServerSession->GetSessionInfo().OwnerUserName : TEXT("unknown owner"), *ResponseData.Reason.ToString());
 	}

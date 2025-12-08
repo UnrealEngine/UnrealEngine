@@ -6,6 +6,9 @@
 #include "ConcertSettings.h"
 #include "ConcertClientSettings.h"
 #include "ConcertLogGlobal.h"
+
+#include "ConcertCloudFileSharingService.h"
+
 #include "ConcertClientPackageBridge.h"
 #include "ConcertClientTransactionBridge.h"
 #include "Replication/ConcertClientReplicationBridge.h"
@@ -72,7 +75,8 @@ public:
 			OverwriteConfigParamIfValid(&ConcertSettingsUtils::ValidateSessionName, TEXT("-CONCERTSESSIONTORESTORE="), ClientConfig->DefaultSessionToRestore);
 			OverwriteConfigParamIfValid(&ConcertSettingsUtils::ValidateSessionName, TEXT("-CONCERTSAVESESSIONAS="), ClientConfig->DefaultSaveSessionAs);
 			OverwriteConfigParamIfValid(&ConcertSettingsUtils::ValidateDisplayName, TEXT("-CONCERTDISPLAYNAME="), ClientConfig->ClientSettings.DisplayName);
-
+			OverwriteConfigParamIfValid(&ConcertSettingsUtils::ValidateFileSharingPath, TEXT("-CONCERTFILESHAREPATH="), ClientConfig->ClientSettings.CloudFileSharingPath.Path);
+				
 			ClientConfig->bAutoConnect |= FParse::Param(CommandLine, TEXT("CONCERTAUTOCONNECT"));
 			FParse::Bool(CommandLine, TEXT("-CONCERTAUTOCONNECT="), ClientConfig->bAutoConnect);
 
@@ -88,6 +92,14 @@ public:
 
 			ClientConfig->EndpointSettings.bEnableLogging |= FParse::Param(CommandLine, TEXT("CONCERTLOGGING"));
 			FParse::Bool(CommandLine, TEXT("-CONCERTLOGGING="), ClientConfig->EndpointSettings.bEnableLogging);
+
+			ClientConfig->ClientSettings.bEnableFileSharing |= FParse::Param(CommandLine, TEXT("CONCERTFILESHARINGENABLED"));
+			FParse::Bool(CommandLine, TEXT("-CONCERTFILESHARINGENABLED="), ClientConfig->ClientSettings.bEnableFileSharing);
+
+			if (ClientConfig->ClientSettings.CloudFileSharingPath.Path.IsEmpty())
+			{
+				ClientConfig->ClientSettings.bEnableFileSharing = false;
+			}
 
 			// CONCERTTAGS
 			{
@@ -105,7 +117,6 @@ public:
 				}
 			}
 		}
-
 		return ClientConfig;
 	}
 
@@ -119,9 +130,10 @@ public:
 		const TSharedRef<IConcertSyncClient> NewClient = MakeShared<FConcertSyncClient>(
 			InRole,
 			UE::ConcertSyncClient::FConcertBridges{ PackageBridge.Get(),
-			TransactionBridge.Get(),
-			ReplicationBridge.Get() }
-			);
+				TransactionBridge.Get(),
+				ReplicationBridge.Get() });
+
+		NewClient->SetFileSharingService(MakeShared<FConcertCloudFileSharingService>(InRole));
 		Clients.Add(NewClient);
 		OnClientCreated().Broadcast(NewClient);
 

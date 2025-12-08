@@ -522,7 +522,7 @@ void FConcertClientPackageManager::HandleLocalPackageEvent(const FConcertPackage
 					return;
 				}
 			}
-			else if (FileSharingService && EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnableFileSharing))
+			else if (IsFileSharingEnabled())
 			{
 				// Publish a copy of the package data in the sharing service and set the corresponding file ID in the event.
 				if (!FileSharingService->Publish(PackagePathname, PackageEvent.Package.FileId))
@@ -662,9 +662,14 @@ void FConcertClientPackageManager::PurgePendingPackages()
 	}
 }
 
+bool FConcertClientPackageManager::IsFileSharingEnabled() const
+{
+	return FileSharingService && FileSharingService->IsEnabled() && EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnableFileSharing);
+}
+
 bool FConcertClientPackageManager::CanExchangePackageDataAsByteArray(int64 PackageDataSize) const
 {
-	if (FileSharingService && EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnableFileSharing))
+	if (IsFileSharingEnabled())
 	{
 		return FConcertPackage::ShouldEmbedPackageDataAsByteArray(PackageDataSize); // Test the package data size against a preferred limit.
 	}

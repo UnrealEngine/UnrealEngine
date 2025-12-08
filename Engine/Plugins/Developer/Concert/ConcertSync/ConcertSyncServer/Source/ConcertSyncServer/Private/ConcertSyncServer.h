@@ -105,9 +105,6 @@ private:
 	/** Map of archived session IDs to their associated session data */
 	TMap<FGuid, TSharedPtr<FConcertSyncServerArchivedSession>> ArchivedSessions;
 
-	/** Optional side channel to exchange large blobs (package data) with the server in a scalable way (ex. the request/response transport layer is not designed and doesn't support exchanging 3GB packages). */
-	TSharedPtr<IConcertFileSharingService> FileSharingService;
-
 	/** Logs the replication streams registered by all clients */
 	FAutoConsoleCommand LogReplicationStreamsConsoleCommand;
 	/** Logs the replication authority of the clients */

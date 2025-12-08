@@ -7,6 +7,7 @@
 #include "IConcertSession.h"
 
 class UConcertServerConfig;
+class IConcertFileSharingService;
 struct FConcertClientInfo;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnConcertServerSessionStartup, TWeakPtr<IConcertServerSession>);
@@ -44,7 +45,17 @@ public:
 	 */
 	virtual const FConcertServerInfo& GetServerInfo() const = 0;
 
-	
+	/**
+	 * Sets the handle to the file sharing service.  The server needs to verify that it can access the challenge provided by
+	 * the client to confirm they both have access to the file sharing service. 
+	 */
+	virtual void SetFileSharingService(TSharedPtr<IConcertFileSharingService> InFileSharingService) = 0;
+
+	/**
+	 * Get the current file sharing service held by the server. 
+	 */
+	virtual TSharedPtr<IConcertFileSharingService> GetFileSharingService() const = 0;		
+
 	/**
 	 * Gets all remote admin endpoint IDs.
 	 * A remote admin endpoint is not connected to any session and communicating with the server otherwise, e.g. discovering sessions.

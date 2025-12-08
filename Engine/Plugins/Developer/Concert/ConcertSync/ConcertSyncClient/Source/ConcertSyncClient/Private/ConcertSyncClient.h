@@ -86,9 +86,6 @@ private:
 	
 	/** Delegate called just after the workspace was deleted. */
 	FOnConcertClientSyncSessionStartupOrShutdown OnSyncSessionShutdownDelegate;
-
-	/** Optional side channel to exchange large blobs (package data) with the server in a scalable way (ex. the request/response transport layer is not designed and doesn't support exchanging 3GB packages). */
-	TSharedPtr<IConcertFileSharingService> FileSharingService;
 	
 	/** Manages the client's replication system. Can be used to join & leave replication sessions. */
 	TUniquePtr<UE::ConcertSyncClient::Replication::FReplicationManager> ReplicationManager;

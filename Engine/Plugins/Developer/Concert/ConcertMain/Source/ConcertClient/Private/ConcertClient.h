@@ -76,7 +76,9 @@ public:
 
 	virtual FOnConcertClientSessionGetPreConnectionTasks& OnGetPreConnectionTasks() override;
 	virtual FOnConcertClientSessionConnectionChanged& OnSessionConnectionChanged() override;
-
+	virtual void SetFileSharingService(TSharedPtr<IConcertFileSharingService> InFileSharingService) override;
+	virtual TSharedPtr<IConcertFileSharingService> GetFileSharingService() const override;		
+	
 	virtual EConcertConnectionStatus GetSessionConnectionStatus() const override;
 	virtual TFuture<EConcertResponseCode> CreateSession(const FGuid& ServerAdminEndpointId, const FConcertCreateSessionArgs& CreateSessionArgs) override;
 	virtual TFuture<EConcertResponseCode> JoinSession(const FGuid& ServerAdminEndpointId, const FGuid& SessionId) override;
@@ -140,6 +142,9 @@ private:
 	
 	/** Administration endpoint for the client (i.e. creating, joining sessions) */
 	TSharedPtr<IConcertLocalEndpoint> ClientAdminEndpoint;
+
+	/** Shared pointer to the file sharing service to use.  */
+	TSharedPtr<IConcertFileSharingService> FileSharingService;
 
 	/** Count of the number of times the discovery has been enabled */
 	uint32 DiscoveryCount;

@@ -244,6 +244,63 @@ enum class EConcertPayloadSerializationMethod : uint8
 	Cbor,
 };
 
+USTRUCT()
+struct FConcertSessionChallengeData 
+{
+	GENERATED_BODY()
+
+	FConcertSessionChallengeData()
+	{
+		ChallengeKey = FGuid::NewGuid();
+		CreationTimeInTicks = FDateTime::Now().GetTicks();
+	}
+
+	bool operator==(const FConcertSessionChallengeData& Other) const = default;
+	
+	UPROPERTY()
+	FGuid ChallengeKey;
+
+	UPROPERTY()
+	int64 CreationTimeInTicks;
+};
+
+USTRUCT()
+struct FConcertSessionFileShareChallenge
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Path;
+
+	UPROPERTY()
+	FConcertSessionChallengeData Data;
+};
+
+USTRUCT()
+struct FConcertSessionFileShare
+{
+	GENERATED_BODY()
+
+	/**
+	 * Indicates that file sharing is enabled and available on the server.
+	 */
+	UPROPERTY()
+	bool bFileShareEnabled = false;
+
+	/**
+	 * Root path for all file shares for this session.
+	 */
+	UPROPERTY()
+	FString FileShareRoot;
+
+	/**
+	 * A challenge id that can be shared with the server / client to confirm that
+	 * file sharing can be established between a server and a client.
+	 */
+	UPROPERTY()
+	FConcertSessionFileShareChallenge Challenge;
+};
+
 /** Holds info on an instance communicating through concert */
 USTRUCT()
 struct FConcertInstanceInfo
@@ -420,6 +477,9 @@ struct FConcertSessionInfo
 	FDateTime GetLastModified() const { return FDateTime(LastModifiedTicks); }
 	void SetLastModified(const FDateTime& Value) { LastModifiedTicks = Value.GetTicks(); }
 	void SetLastModifiedToNow() { SetLastModified(FDateTime::Now()); }
+
+	UPROPERTY()
+	FConcertSessionFileShare FileSharing;
 
 private:
 	

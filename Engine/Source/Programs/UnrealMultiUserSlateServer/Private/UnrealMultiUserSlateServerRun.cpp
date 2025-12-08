@@ -4,6 +4,7 @@
 
 #include "ConcertSettings.h"
 #include "ConcertSyncServerLoop.h"
+
 #include "IMultiUserServerModule.h"
 
 namespace UE::UnrealMultiUserServer
@@ -33,6 +34,10 @@ int32 RunUnrealMultiUserServer(const TCHAR* CommandLine)
 	ServerLoopInitArgs.SessionFlags = EConcertSyncSessionFlags::Default_MultiUserSession;
 	ServerLoopInitArgs.ServiceRole = Role;
 	ServerLoopInitArgs.ServiceFriendlyName = TEXT("Multi-User Editing Server");
+	ServerLoopInitArgs.GetFileSharingServiceFunc = [Role]() -> TSharedPtr<IConcertFileSharingService>
+	{
+		return IConcertSyncServerModule::Get().CreateFileSharingService(Role);
+	};
 
 	ServerLoopInitArgs.GetServerConfigFunc = [Role]() -> const UConcertServerConfig*
 	{

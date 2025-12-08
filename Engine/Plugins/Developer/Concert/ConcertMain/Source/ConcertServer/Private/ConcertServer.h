@@ -26,6 +26,9 @@ public:
 	virtual const UConcertServerConfig* GetConfiguration() const override;
 	virtual const FConcertServerInfo& GetServerInfo() const override;
 
+	virtual void SetFileSharingService(TSharedPtr<IConcertFileSharingService> InFileSharingService) override;
+	virtual TSharedPtr<IConcertFileSharingService> GetFileSharingService() const override;		
+
 	virtual TArray<FConcertEndpointContext> GetRemoteAdminEndpoints() const override;
 	virtual FOnConcertRemoteEndpointConnectionChanged& OnRemoteEndpointConnectionChanged() override;
 	virtual FMessageAddress GetRemoteAddress(const FGuid& AdminEndpointId) const override;
@@ -168,6 +171,13 @@ private:
 	/**  */
 	TSharedPtr<IConcertServerSession> RestoreArchivedSession(const FGuid& ArchivedSessionId, const FConcertSessionInfo& NewSessionInfo, const FConcertSessionFilter& SessionFilter, FText& OutFailureReason);
 
+	/** Validate a file a session join request for file sharing support. */
+	EConcertResponseCode ValidateFileSharing(const FConcertSessionFileShare& InRequest, FConcertSessionFileShare& OutFileShare, FText& OutFailureReason);
+
+	/** Helper template method that handles the two different message types that are used for joining a session (create / join existing). */
+	template<typename TCreateOrJoinMessage>
+	bool FillSessionResponseInfoFromFileShareChallenge(const TCreateOrJoinMessage* Message, FConcertAdmin_SessionInfoResponse& ResponseData, const FConcertSessionInfo& SessionInfo);
+		
 	/** The role of this server (eg, MultiUser, DisasterRecovery, etc) */
 	FString Role;
 
@@ -192,6 +202,9 @@ private:
 	/** Administration endpoint for the server (i.e. creating, joining sessions) */
 	TSharedPtr<IConcertLocalEndpoint> ServerAdminEndpoint;
 
+	/** File sharing service that we use to verify reachability to client proof files. */
+	TSharedPtr<IConcertFileSharingService> FileSharingService;
+		
 	/** Called when ServerAdminEndpoint emits IConcertLocalEndpoint::OnConcertRemoteEndpointConnectionChanged */
 	FOnConcertRemoteEndpointConnectionChanged OnConcertRemoteEndpointConnectionChangedDelegate; 
 	
@@ -210,5 +223,5 @@ private:
 	/** The root directory containing the session repositories. */
 	FString SessionRepositoryRootDir;
 
-	FOnConcertMessageAcknowledgementReceivedFromLocalEndpoint OnConcertMessageAcknowledgementReceivedFromLocalEndpoint; 
+	FOnConcertMessageAcknowledgementReceivedFromLocalEndpoint OnConcertMessageAcknowledgementReceivedFromLocalEndpoint;
 };

@@ -26,6 +26,32 @@ class IConcertFileSharingService
 public:
 	virtual ~IConcertFileSharingService() = default;
 
+	/** Make a clone of this sharing service to be used. Ownership is transferred to the caller. Callers can choose to wrap this into a unique or shared pointer. */
+	virtual IConcertFileSharingService* Clone() const = 0;
+
+	/** Indicates if the file sharing service is enabled. */
+	virtual bool IsEnabled() const = 0;
+
+	/** Turn on/off the file sharing service. */
+	virtual void SetEnabled(bool bInEnabled) = 0;
+
+	/**
+	 * Sets the desired path to use for the service. Implementors have the right to ignore the path specified.
+	 *
+	 * Implementors should set the enabled state based on if the path can be written. 
+	 * 
+	 * @param FileShareRoot to set as the root folder for content.
+	 */
+	virtual void SetPath(const FString& FileShareRoot) = 0;
+
+	/**
+	 * Get the assign path for file sharing root.
+	 */
+	virtual FString GetPath() const = 0;
+
+	/** Deletes the specified outfile id. */
+	virtual void Delete(const FString& InFileId) = 0;
+	
 	/**
 	 * Copy the specified files in a uniquely named file stored in the service directory for sharing. The lifetime of the shared file
 	 * is implementation specific.
@@ -61,4 +87,12 @@ public:
 	 * @note The function can be used to poll until the resources is fully available. A more sophisticated API could be added to wait for a ressource if needed later.
 	 */
 	virtual TSharedPtr<FArchive> CreateReader(const FString& InFileId) = 0;
+
+
+	/**
+	 * Open a file for writing.
+	 * @param OutFileId The id of the file opened for write. 
+	 * @return An archive (write mode) to stream the content of the file.
+	 */
+	virtual TSharedPtr<FArchive> CreateWriter(FString& OutFileId) = 0;
 };

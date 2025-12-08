@@ -664,6 +664,19 @@ void FConcertClientWorkspace::HandleConnectionChanged(IConcertClientSession& InS
 
 	if (Status == EConcertConnectionStatus::Connected)
 	{
+		if (FileSharingService)
+		{
+			const FConcertSessionInfo& SessionInfo = InSession.GetSessionInfo();
+			FileSharingService->SetEnabled(SessionInfo.FileSharing.bFileShareEnabled);
+			if (SessionInfo.FileSharing.bFileShareEnabled)
+			{
+				FString WorkspacePath = SessionInfo.FileSharing.FileShareRoot / SessionInfo.SessionName / LiveSession->GetSession().GetSessionClientEndpointId().ToString();
+				FileSharingService->SetPath(WorkspacePath);
+			}
+
+			UE_LOG(LogConcert, Display, TEXT("File sharing is %s for session workspace."), FileSharingService->IsEnabled() ? TEXT("enabled") : TEXT("disabled") );
+		}
+		
 		bHasSyncedWorkspace = false;
 		bFinalizeWorkspaceSyncRequested = false;
 		InitialSyncSlowTask = MakeUnique<FScopedSlowTask>(1.0f, LOCTEXT("SynchronizingSession", "Synchronizing Session..."));
@@ -714,6 +727,15 @@ void FConcertClientWorkspace::HandleConnectionChanged(IConcertClientSession& InS
 		FConcertSlowTaskStackWorkaround::Get().PopTask(MoveTemp(InitialSyncSlowTask));
 		UE::ConcertWorkspace::Private::LevelInstanceForceEditorWorldMode.Reset();
 		UE::ConcertWorkspace::Private::EditorPaths.Reset();
+
+		if (FileSharingService && FileSharingService->IsEnabled())
+		{
+			IConcertClientRef ConcertClient = OwnerSyncClient->GetConcertClient();
+			if (ConcertClient->GetConfiguration()->ClientSettings.bCleanSessionFilesOnDisconnect)
+			{
+				FileSharingService->Delete(FileSharingService->GetPath());
+			}
+		}
 	}
 }
 

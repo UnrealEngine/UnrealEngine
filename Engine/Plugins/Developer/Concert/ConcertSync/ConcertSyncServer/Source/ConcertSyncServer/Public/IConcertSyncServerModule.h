@@ -3,11 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IConcertSyncServer.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
 class IConcertSyncServer;
 class UConcertServerConfig;
+class IConcertFileSharingService;
 
 struct FConcertSessionFilter;
 
@@ -57,6 +59,13 @@ public:
 	 */
 	virtual TSharedRef<IConcertSyncServer> CreateServer(const FString& InRole, const FConcertSessionFilter& InAutoArchiveSessionFilter) = 0;
 
+	/**
+	 * Creates a shared reference to the file sharing service to be used by concert.
+	 *
+	 * @return a non-null shared reference to the file sharing service. 
+	 */
+	virtual TSharedRef<IConcertFileSharingService> CreateFileSharingService(const FString& InRole) = 0;
+		
 	/**
 	 * Callback for when a ConcertSyncServer has been created.
 	 */

@@ -114,7 +114,11 @@ public:
 	bool IsReloadingPackage(FName PackageName) const;
 
 private:
-
+	/**
+	 * Is file sharing enabled.
+	 */
+	bool IsFileSharingEnabled() const;
+		
 	/**
 	 * Returns a full path for given package name if it was deleted and exists on the non-sandbox area.
 	 */

@@ -7,6 +7,13 @@
 #include "Logging/LogVerbosity.h"
 #include "Misc/EngineVersion.h"
 #include "ConcertLogGlobal.h"
+
+#include "HAL/FileManager.h"
+
+#include "Misc/Paths.h"
+
+#include "ConcertCloudFileSharingService.h"
+
 /**
  * 
  */
@@ -62,6 +69,39 @@ public:
 
 			ServerConfig->EndpointSettings.bEnableLogging |= FParse::Param(CommandLine, TEXT("CONCERTLOGGING"));
 			FParse::Bool(CommandLine, TEXT("-CONCERTLOGGING="), ServerConfig->EndpointSettings.bEnableLogging);
+
+			ServerConfig->bEnableFileSharing |= FParse::Param(CommandLine, TEXT("CONCERTFILESHARINGENABLED"));
+			FParse::Bool(CommandLine, TEXT("-CONCERTFILESHARINGENABLED="), ServerConfig->bEnableFileSharing);
+
+			FParse::Value(CommandLine, TEXT("-CONCERTFILESHAREPATH="), ServerConfig->RootFileSharingPath.Path);
+			if (ServerConfig->bEnableFileSharing)
+			{
+				bool bShouldEnableFileSharing = false;
+				if (!ServerConfig->RootFileSharingPath.Path.IsEmpty())
+				{
+					FString FullPath = FPaths::ConvertRelativePathToFull(ServerConfig->RootFileSharingPath.Path);
+					FFileStatData StatData = IFileManager::Get().GetStatData(*FullPath);
+					if (!StatData.bIsReadOnly && StatData.bIsValid && StatData.bIsDirectory)
+					{
+						ServerConfig->RootFileSharingPath.Path = FullPath;
+						bShouldEnableFileSharing = true;
+					}
+					else
+					{
+						UE_LOG(LogConcert, Warning, TEXT("The file sharing path specified was not a valid writable directory. File sharing cannot be enabled for %s."), *FullPath);
+					}
+				}
+
+				ServerConfig->bEnableFileSharing = bShouldEnableFileSharing;
+				if (bShouldEnableFileSharing)
+				{
+					UE_LOG(LogConcert, Display, TEXT("File sharing folder %s has been specified and will be used for sessions."), *ServerConfig->RootFileSharingPath.Path);
+				}
+				else
+				{
+					UE_LOG(LogConcert, Warning, TEXT("The server was launched with file sharing enabled but we were unable to validate file share path (%s)."), *ServerConfig->RootFileSharingPath.Path);
+				}
+			}
 		}
 
 		return ServerConfig;
@@ -72,6 +112,12 @@ public:
 		TSharedRef<IConcertSyncServer> ConcertSyncServer = MakeShared<FConcertSyncServer>(InRole, InAutoArchiveSessionFilter);
 		OnConcertSyncServerCreatedDelegate.Broadcast(ConcertSyncServer);
 		return ConcertSyncServer;
+	}
+
+	virtual TSharedRef<IConcertFileSharingService> CreateFileSharingService(const FString& InRole) override
+	{
+		TSharedRef<IConcertFileSharingService> FileShare = MakeShared<FConcertCloudFileSharingService>(InRole);
+		return FileShare;
 	}
 
 	virtual FOnConcertSyncServerCreated& OnServerCreated() override

@@ -8,6 +8,7 @@
 #include "ConcertLogGlobal.h"
 #include "ConcertTransportEvents.h"
 #include "ConcertClientSettings.h"
+
 #include "Algo/Transform.h"
 
 #include "Containers/Ticker.h"
@@ -600,6 +601,15 @@ public:
 				*ResolvedSessionName = FText::AsCultureInvariant(SessionInfoResponse.SessionInfo.SessionName);
 				if (SessionInfoResponse.ResponseCode == EConcertResponseCode::Success)
 				{
+					if (SessionInfoResponse.FileShare.bFileShareEnabled && Client->FileSharingService)
+					{
+						// Enable the file sharing service.
+						Client->FileSharingService->SetEnabled(true);
+
+						// Clean-up the challenge file we originally generated when we joined the session.
+						Client->FileSharingService->Delete(SessionInfoResponse.FileShare.Challenge.Path);
+					}
+
 					// If CreateClientSession() returns a failure, it is because the server did not reply to the 'join session' event and the endpoint timed out or the connection was canceled/aborted (for which there is a special message already).
 					ConnectionError = GetServerNotRespondingErrorMessage();
 					return Client->CreateClientSession(SessionInfoResponse.SessionInfo).Share();
@@ -636,6 +646,15 @@ public:
 				}
 				else if (SessionInfoResponse.ResponseCode == EConcertResponseCode::Success)
 				{
+					if (SessionInfoResponse.FileShare.bFileShareEnabled && Client->FileSharingService)
+					{
+						// Enable the file sharing service.
+						Client->FileSharingService->SetEnabled(true);
+
+						// Clean-up the challenge file we originally generated when we joined the session.
+						Client->FileSharingService->Delete(SessionInfoResponse.FileShare.Challenge.Path);
+					}
+
 					// If CreateClientSession() returns a failure, it is because the server did not reply to the 'join session' event and the endpoint timed out or the connection was canceled/aborted (for which there is a special message already).
 					ConnectionError = GetServerNotRespondingErrorMessage();
 					return Client->CreateClientSession(SessionInfoResponse.SessionInfo).Share();
@@ -674,6 +693,35 @@ FAutoConsoleCommand StartTracingCommand(TEXT("ConcertClient.Debug.GameThreadHitc
 	TEXT("Force a long hitch on game thread."),
 	FExecuteAction::CreateStatic(&ForceHitch));
 
+FConcertSessionFileShare MakeFileSharingChallenge(TSharedPtr<IConcertFileSharingService>& SharingService, const FDirectoryPath& FileShareRoot)
+{
+	FConcertSessionFileShare FileShare;
+	FileShare.bFileShareEnabled = false;
+	
+	// We should always have a file sharing service to work with.
+	if (SharingService)
+	{
+		FileShare.FileShareRoot = FileShareRoot.Path;
+		
+		SharingService->SetPath(FileShareRoot.Path);
+		
+		TSharedPtr<FArchive> Writer = SharingService->CreateWriter(FileShare.Challenge.Path);
+		if (Writer)
+		{
+			FileShare.bFileShareEnabled = true;
+			*Writer << FileShare.Challenge.Data.ChallengeKey;
+			*Writer << FileShare.Challenge.Data.CreationTimeInTicks;
+		}
+	}
+
+	if (!FileShare.bFileShareEnabled)
+	{
+		UE_LOG(LogConcert, Display, TEXT("File sharing is disabled this client."));
+	}
+
+	return FileShare;
+}
+	
 }; // namespace UE::ConcertClient::Private
 
 class FConcertClientServerDiscoveryThread : public FRunnable
@@ -1172,6 +1220,22 @@ FOnConcertClientSessionConnectionChanged& FConcertClient::OnSessionConnectionCha
 	return OnSessionConnectionChangedDelegate;
 }
 
+void FConcertClient::SetFileSharingService(TSharedPtr<IConcertFileSharingService> InFileSharingService)
+{
+	FileSharingService = MoveTemp(InFileSharingService);
+
+	if (FileSharingService)
+	{
+		// Start with the FileSharingService disabled.  Per session, we determine if it should be on.
+		FileSharingService->SetEnabled(false);
+	}
+}
+
+TSharedPtr<IConcertFileSharingService> FConcertClient::GetFileSharingService() const
+{
+	return FileSharingService;
+}
+
 EConcertConnectionStatus FConcertClient::GetSessionConnectionStatus() const
 {
 	return ClientSession.IsValid() ? ClientSession->GetConnectionStatus() : EConcertConnectionStatus::Disconnected;
@@ -1501,6 +1565,11 @@ TFuture<EConcertResponseCode> FConcertClient::InternalCreateSession(const FGuid&
 		CreateSessionRequest.SessionSettings.Initialize();
 		CreateSessionRequest.SessionSettings.ArchiveNameOverride = CreateSessionArgs.ArchiveNameOverride;
 
+		if (GetConfiguration()->ClientSettings.bEnableFileSharing)
+		{
+			CreateSessionRequest.FileShare = UE::ConcertClient::Private::MakeFileSharingChallenge(FileSharingService, GetConfiguration()->ClientSettings.CloudFileSharingPath);
+		}
+
 		ConnectionTasks.Emplace(MakeUnique<FConcertClientCreateSessionTask>(this, MoveTemp(CreateSessionRequest), ServerAdminEndpointId));
 	}
 
@@ -1546,6 +1615,11 @@ TFuture<EConcertResponseCode> FConcertClient::InternalJoinSession(const FGuid& S
 		// Session settings
 		FindSessionRequest.SessionSettings.Initialize();
 
+		if (GetConfiguration()->ClientSettings.bEnableFileSharing)
+		{
+			FindSessionRequest.FileShare = UE::ConcertClient::Private::MakeFileSharingChallenge(FileSharingService, GetConfiguration()->ClientSettings.CloudFileSharingPath);
+		}
+		
 		ConnectionTasks.Emplace(MakeUnique<FConcertClientJoinSessionTask>(this, MoveTemp(FindSessionRequest), ServerAdminEndpointId, ResolvedSessionName));
 	}
 
@@ -1617,6 +1691,12 @@ void FConcertClient::InternalDisconnectSession()
 		OnSessionShutdownDelegate.Broadcast(ClientSession.ToSharedRef());
 		ClientSession->Shutdown();
 		ClientSession.Reset();
+
+		// Turn off the file sharing service.
+		if (FileSharingService)
+		{
+			FileSharingService->SetEnabled(false);
+		}
 	}
 
 	bClientSessionPendingDestroy = false;
@@ -1642,18 +1722,16 @@ TFuture<EConcertResponseCode> FConcertClient::CreateClientSession(const FConcert
 
 	InternalDisconnectSession();
 	ClientSession = MakeShared<FConcertClientSession>(
-		SessionInfo, 
-		ClientInfo, 
-		Settings->ClientSettings, 
-		EndpointProvider->CreateLocalEndpoint(SessionInfo.SessionName, Settings->EndpointSettings, [this](const FConcertEndpointContext& Context)
-		{
+		SessionInfo,
+		ClientInfo,
+		Settings->ClientSettings,
+		EndpointProvider->CreateLocalEndpoint(SessionInfo.SessionName, Settings->EndpointSettings, [this](const FConcertEndpointContext& Context) {
 			return ConcertUtil::CreateLogger(Context, [this](const FConcertLog& Log)
-			{
-				ConcertTransportEvents::OnConcertClientLogEvent().Broadcast(*this, Log);
+			{ ConcertTransportEvents::OnConcertClientLogEvent().Broadcast(*this, Log);
 			});
 		}),
-		Paths.GetSessionWorkingDir(SessionInfo.SessionId)
-		);
+		Paths.GetSessionWorkingDir(SessionInfo.SessionId));
+
 	OnSessionStartupDelegate.Broadcast(ClientSession.ToSharedRef());
 	ClientSession->OnConnectionChanged().AddRaw(this, &FConcertClient::HandleSessionConnectionChanged);
 	ClientSession->Startup();

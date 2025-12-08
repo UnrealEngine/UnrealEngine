@@ -2910,6 +2910,16 @@ class Config(object):
                 "Directory for Live Sessions",
                 data.get('muserver_working_dir', '')
             ),
+            "muserver_filesharing_srv": DirectoryPathSetting(
+                "muserver_filesharing_srv",
+                "Directory or URI for File Sharing Service",
+                data.get('muserver_filesharing_srv', '')
+            ),
+            "muserver_filesharing_enabled": BoolSetting(
+                "muserver_filesharing_enabled",
+                "Use File Sharing Service",
+                data.get('muserver_filesharing_enabled', False)
+            ),
             "muserver_auto_launch": BoolSetting(
                 "muserver_auto_launch",
                 "Auto Launch",
@@ -2963,7 +2973,9 @@ class Config(object):
         self.MUSERVER_WORKING_DIR = self.mu_settings["muserver_working_dir"]
         self.MUSERVER_ARCHIVE_DIR = self.mu_settings["muserver_archive_dir"]
         self.MUSERVER_SESSION_NAME = self.mu_settings["muserver_session_name"]
-
+        self.MUSERVER_FILESHARING_SRV = self.mu_settings["muserver_filesharing_srv"]
+        self.MUSERVER_FILESHARING_ENABLED = self.mu_settings["muserver_filesharing_enabled"]
+        
     def save_unreal_insights(self, data):
         data['tracing_enabled'] = self.INSIGHTS_TRACE_ENABLE.get_value()
         data['tracing_args'] = self.INSIGHTS_TRACE_ARGS.get_value()
@@ -2985,7 +2997,10 @@ class Config(object):
         data["muserver_archive_dir"] = self.MUSERVER_ARCHIVE_DIR.get_value()
         data["muserver_working_dir"] = self.MUSERVER_WORKING_DIR.get_value()
         data["muserver_session_name"] = self.MUSERVER_SESSION_NAME.get_value()
+        data["muserver_filesharing_srv"] = self.MUSERVER_FILESHARING_SRV.get_value() 
+        data["muserver_filesharing_enabled"] = self.MUSERVER_FILESHARING_ENABLED.get_value() 
 
+        
     def load_plugin_settings(self, device_type, settings):
         ''' Updates plugin settings values with those read from the config file.
         '''

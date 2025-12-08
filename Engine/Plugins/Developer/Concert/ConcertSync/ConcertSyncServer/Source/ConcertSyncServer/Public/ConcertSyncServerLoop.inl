@@ -142,7 +142,7 @@ int32 ConcertSyncServerLoop(const TCHAR* CommandLine, const FConcertSyncServerLo
 
 	// Setup Concert Sync to run in server mode.
 	TSharedPtr<IConcertSyncServer> ConcertSyncServer = IConcertSyncServerModule::Get().CreateServer(InitArgs.ServiceRole, InitArgs.ServiceAutoArchiveSessionFilter);
-	ConcertSyncServer->SetFileSharingService(InitArgs.FileSharingService);
+	ConcertSyncServer->SetFileSharingService(InitArgs.GetFileSharingServiceFunc ? InitArgs.GetFileSharingServiceFunc() : InitArgs.FileSharingService);
 	ConcertSyncServer->Startup(ServerConfig, InitArgs.SessionFlags);
 
 	// if we have a default session, set it up properly
