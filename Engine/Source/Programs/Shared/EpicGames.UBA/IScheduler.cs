@@ -74,7 +74,7 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Peak memory used, requires a job object so will only be non-zero for Windows hosts.
 		/// </summary>
-		long PeakMemoryUsed { get; }
+		ulong PeakMemoryUsed { get; }
 
 		/// <summary>
 		/// UserData that was provided in EnqueueProcess

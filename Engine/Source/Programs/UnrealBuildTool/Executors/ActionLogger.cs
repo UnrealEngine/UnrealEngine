@@ -20,7 +20,7 @@ namespace UnrealBuildTool
 	/// <param name="PeakMemoryUsed">Peak Memory Used</param>
 	/// <param name="Action">Action</param>
 	/// <param name="AdditionalDescription">Additional description of action</param>
-	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, long PeakMemoryUsed, LinkedAction Action, string? AdditionalDescription = null);
+	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, ulong PeakMemoryUsed, LinkedAction Action, string? AdditionalDescription = null);
 
 	class ActionLogger : IDisposable
 	{
@@ -152,7 +152,7 @@ namespace UnrealBuildTool
 			int exitCode = executeTaskResult?.ExitCode ?? Int32.MaxValue;
 			TimeSpan executionTime = executeTaskResult?.ExecutionTime ?? TimeSpan.Zero;
 			TimeSpan processorTime = executeTaskResult?.ProcessorTime ?? TimeSpan.Zero;
-			long peakMemory = executeTaskResult?.PeakMemoryUsed ?? 0;
+			ulong peakMemory = executeTaskResult?.PeakMemoryUsed ?? 0;
 			string? additionalDescription = executeTaskResult?.AdditionalDescription;
 
 			// Write it to the log
@@ -200,7 +200,7 @@ namespace UnrealBuildTool
 				{
 					if (processorTime.Ticks > 0 && peakMemory > 0)
 					{
-						compilationTimes = $" (Wall: {executionTime.TotalSeconds:0.00}s CPU: {processorTime.TotalSeconds:0.00}s Mem: {StringUtils.FormatBytesString(peakMemory)})";
+						compilationTimes = $" (Wall: {executionTime.TotalSeconds:0.00}s CPU: {processorTime.TotalSeconds:0.00}s Mem: {StringUtils.FormatBytesString((long)peakMemory)})";
 					}
 					else if (processorTime.Ticks > 0)
 					{
@@ -208,7 +208,7 @@ namespace UnrealBuildTool
 					}
 					else if (peakMemory > 0)
 					{
-						compilationTimes = $" (Wall: {executionTime.TotalSeconds:0.00}s Mem: {StringUtils.FormatBytesString(peakMemory)})";
+						compilationTimes = $" (Wall: {executionTime.TotalSeconds:0.00}s Mem: {StringUtils.FormatBytesString((long)peakMemory)})";
 					}
 					else
 					{
@@ -366,7 +366,7 @@ namespace UnrealBuildTool
 					string Description = $"{(Action.CommandDescription ?? Action.CommandPath.GetFileNameWithoutExtension())} {Action.StatusDescription}".Trim();
 					if (Result.ProcessorTime.Ticks > 0 && Result.PeakMemoryUsed > 0)
 					{
-						Logger.Log(LogLevel, "{Description} [ Wall Time {ExecutionTime:0.00}s / CPU Time {ProcessorTime:0.00}s / Mem {Memory} ]", Description, Result.ExecutionTime.TotalSeconds, Result.ProcessorTime.TotalSeconds, StringUtils.FormatBytesString(Result.PeakMemoryUsed));
+						Logger.Log(LogLevel, "{Description} [ Wall Time {ExecutionTime:0.00}s / CPU Time {ProcessorTime:0.00}s / Mem {Memory} ]", Description, Result.ExecutionTime.TotalSeconds, Result.ProcessorTime.TotalSeconds, StringUtils.FormatBytesString((long)Result.PeakMemoryUsed));
 					}
 					else if (Result.ProcessorTime.Ticks > 0)
 					{
@@ -374,7 +374,7 @@ namespace UnrealBuildTool
 					}
 					else if (Result.PeakMemoryUsed > 0)
 					{
-						Logger.Log(LogLevel, "{Description} [ Time {ExecutionTime:0.00}s / Mem {Memory} ]", Description, Result.ExecutionTime.TotalSeconds, StringUtils.FormatBytesString(Result.PeakMemoryUsed));
+						Logger.Log(LogLevel, "{Description} [ Time {ExecutionTime:0.00}s / Mem {Memory} ]", Description, Result.ExecutionTime.TotalSeconds, StringUtils.FormatBytesString((long)Result.PeakMemoryUsed));
 					}
 					else
 					{
