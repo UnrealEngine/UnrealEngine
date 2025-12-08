@@ -923,8 +923,11 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 			// Create the body.
 			BodyInstance.InitBody(BodySetup, BodyTransform, this, GetWorld()->GetPhysicsScene());		
 #if UE_ENABLE_DEBUG_DRAWING
-			SendRenderDebugPhysics();
-#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (!IsAsyncCreatePhysicsStateRunning())
+			{
+				SendRenderDebugPhysics();
+			}
+#endif // UE_ENABLE_DEBUG_DRAWING
 
 #if WITH_EDITOR
 			// Make sure we have a valid body instance here. As we do not keep BIs with no collision shapes at all,
@@ -964,6 +967,10 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 void UPrimitiveComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 {
 	check(IsPhysicsStateCreated());
+
+#if UE_ENABLE_DEBUG_DRAWING
+	SendRenderDebugPhysics();
+#endif
 
 	OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Created);
 

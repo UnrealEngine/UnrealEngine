@@ -62,6 +62,7 @@
 #include "Chaos/Serialization/SerializedDataBuffer.h"
 #include "Chaos/Serialization/SerializedMultiPhysicsState.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "Physics/Experimental/PhysScene_AsyncPhysicsStateJobQueue.h"
 #include "UObject/UObjectMigrationContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshComponent)
@@ -870,7 +871,7 @@ void USkeletalMeshComponent::FinalizeAttributeEvaluationResults(const FBoneConta
 
 bool USkeletalMeshComponent::NeedToSpawnAnimScriptInstance() const
 {
-	if (!IsRegistered())
+	if (!IsRegistered() && !IsPreRegistering())
 	{
 		return false;
 	}
@@ -932,13 +933,22 @@ bool USkeletalMeshComponent::NeedToSpawnPostPhysicsInstance(bool bForceReinit) c
 bool USkeletalMeshComponent::IsAnimBlueprintInstanced() const
 {
 	return (AnimScriptInstance && AnimScriptInstance->GetClass() == AnimClass);
+}	
+
+bool USkeletalMeshComponent::AreBoneTransformsValid() const
+{
+	return Super::AreBoneTransformsValid() || bBoneTransformsInitialized;
 }
 
-void USkeletalMeshComponent::OnRegister()
+void USkeletalMeshComponent::InitializeBeforeRegister()
 {
-	UpdateHasValidBodies();	//Make sure this is done before we call into the Super which will trigger OnCreatePhysicsState
+	// Make sure this is done before we call into the Super which will trigger OnCreatePhysicsState
+	UpdateHasValidBodies();
+}
 
-	Super::OnRegister();
+void USkeletalMeshComponent::InitializeOnRegister()
+{
+	checkf(!bBoneTransformsInitialized, TEXT("BoneTransforms should not be initialized before skeletal registration setup."));
 
 	// Ensure we have an empty list of linked instances on registration. Ready for the initialization below 
 	// to correctly populate that list.
@@ -947,7 +957,7 @@ void USkeletalMeshComponent::OnRegister()
 	// Ensure the primary tick function is set to tick off the game thread if we are not using internal animation
 	PrimaryComponentTick.bRunOnAnyThread = !bEnableAnimation;
 
-	if(bEnableAnimation)
+	if (bEnableAnimation)
 	{
 		// We force an initialization here because we're in one of two cases.
 		// 1) First register, no spawned instance, need to initialize
@@ -962,6 +972,30 @@ void USkeletalMeshComponent::OnRegister()
 		ResetToRefPose();
 	}
 
+	// Set to true regardless 
+	// This handles cases where we don't really update the transforms 
+	// - SkeletalMeshAsset is invalid 
+	// - LeaderPoseComponent is valid
+	// - AnimScriptInstance is valid && InitializeAnimScriptInstance returns false
+	bBoneTransformsInitialized = true;
+}
+
+void USkeletalMeshComponent::OnRegister()
+{
+	const bool bHasBeenPreRegistered = IsPreRegistered();
+
+	if (!bHasBeenPreRegistered)
+	{
+		InitializeBeforeRegister();
+	}
+
+	Super::OnRegister();
+
+	if (!bHasBeenPreRegistered)
+	{
+		InitializeOnRegister();
+	}
+
 	if (bRenderStatic || (VisibilityBasedAnimTickOption == EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered && !FApp::CanEverRender()))
 	{
 		SetComponentTickEnabled(false);
@@ -969,6 +1003,26 @@ void USkeletalMeshComponent::OnRegister()
 
 	// Create clothing simulations
 	RecreateClothingActors();
+}
+
+void USkeletalMeshComponent::OnPreRegister()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnPreRegister);
+
+	// Temporarily pause the AsyncPhysicsStateJobQueue
+	//
+	// This is necessary because calling Super::OnPreRegister will schedule an async physics job
+	// Pausing new jobs to be added will prevent USkeletalMeshComponent::OnAsyncCreatePhysicsState from being called 
+	// until USkeletalMeshComponent::OnPreRegister completes and initializes BoneSpace transforms.
+	FPhysScene* PhysScene = GetPhysicsScene();
+	check(PhysScene);
+	FPhysScene_AsyncPhysicsStateJobQueue::FScopedDeferAsyncPhysicsStateJobs DeferJobs(PhysScene);
+
+	InitializeBeforeRegister();
+
+	Super::OnPreRegister();
+
+	InitializeOnRegister();
 }
 
 void USkeletalMeshComponent::OnUnregister()
@@ -1020,6 +1074,7 @@ void USkeletalMeshComponent::OnUnregister()
 	{
 		SharedRequiredBones->Reset();
 	}
+	bBoneTransformsInitialized = false;
 
 	Super::OnUnregister();
 }
@@ -1037,7 +1092,7 @@ void USkeletalMeshComponent::InitAnim(bool bForceReinit)
 	
 	// a lot of places just call InitAnim without checking Mesh, so 
 	// I'm moving the check here
-	if ( GetSkeletalMeshAsset() != nullptr && IsRegistered() )
+	if (GetSkeletalMeshAsset() != nullptr && (IsRegistered() || IsPreRegistering()))
 	{
 		//clear cache UID since we don't know if skeleton changed
 		CachedAnimCurveUidVersion = 0;
@@ -1096,6 +1151,8 @@ void USkeletalMeshComponent::InitAnim(bool bForceReinit)
 					ResetToRefPose();
 				}
 
+				bBoneTransformsInitialized = true;
+
 				if (bInitializedAnimInstance)
 				{
 					// Allow blueprints to respond to the event in editor
@@ -1139,7 +1196,7 @@ bool USkeletalMeshComponent::InitializeAnimScriptInstance(bool bForceReinit, boo
 	bool bInitializedPostInstance = false;
 
 	USkeletalMesh* SkelMesh = GetSkeletalMeshAsset();
-	if (SkelMesh && IsRegistered())
+	if (SkelMesh && (IsRegistered() || IsPreRegistering()))
 	{
 		// We may be doing parallel evaluation on the current anim instance
 		// Calling this here with true will block this init till that thread completes
@@ -3023,7 +3080,7 @@ void USkeletalMeshComponent::PostAnimEvaluation(FAnimationEvaluationContext& Eva
 		PostProcessAnimInstance->PostUpdateAnimation();
 	}
 
-	if (!IsRegistered()) // Notify/Event has caused us to go away so cannot carry on from here
+	if (!IsRegistered() && !IsPreRegistering()) // Notify/Event has caused us to go away so cannot carry on from here
 	{
 		return;
 	}
@@ -3396,10 +3453,11 @@ void USkeletalMeshComponent::SetSkeletalMesh(USkeletalMesh* InSkelMesh, bool bRe
 		{
 			InitAnim(bReinitPose);
 		}
-		else if(IsRegistered())
+		else if(IsRegistered() || IsPreRegistering())
 		{
 			RecalcRequiredBones(GetPredictedLODLevel());
 			ResetToRefPose();
+			bBoneTransformsInitialized = true;
 		}
 
 		RecreateClothingActors();

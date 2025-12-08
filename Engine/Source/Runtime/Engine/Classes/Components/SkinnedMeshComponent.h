@@ -1273,6 +1273,7 @@ public:
 protected:
 	//~ Begin UActorComponent Interface
 	ENGINE_API virtual void InitializeComponent() override;
+	ENGINE_API virtual void OnPreRegister() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual void BeginPlay() override;
@@ -1571,6 +1572,14 @@ protected:
 
 	/** Traverse the attachment tree and compute the highest streaming LOD index clamp among components with SyncAttachParentLOD enabled */
 	uint8 ComputeMaxFirstLODIdxInAttachmentTree() const;
+
+private:
+
+	/** Called by OnRegister/OnPreRegister before calling Super. */
+	void InitializeBeforeRegister();
+
+	/** Called by OnRegister/OnPreRegister after calling Super. */
+	void InitializeOnRegister();
 
 public:
 	/**
@@ -1880,6 +1889,13 @@ public:
 	/** @return true if this component has any attach children that are attached via sockets */
 	ENGINE_API bool HasAnyAttachedSockets() const;
 
+protected:
+	/**
+	 * Returns whether the bone transforms are valid.
+	 */
+	ENGINE_API virtual bool AreBoneTransformsValid() const;
+
+public:
 	/** 
 	 * Get Bone Matrix from index
 	 *

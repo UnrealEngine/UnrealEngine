@@ -462,7 +462,14 @@ bool GetActorRefs(FBodyInstance* Body1, FBodyInstance* Body2, FPhysicsActorHandl
 
 	// Do not create joint unless you have two actors
 	// Do not create joint unless one of the actors is dynamic
-	if((!FPhysicsInterface::IsValid(ActorRef1) || !FPhysicsInterface::IsRigidBody(ActorRef1)) && (!FPhysicsInterface::IsValid(ActorRef2) || !FPhysicsInterface::IsRigidBody(ActorRef2)))
+	bool bActor1InvalidRigidBody = false;
+	bool bActor2InvalidRigidBody = false;
+	FPhysicsCommand::ExecuteRead(ActorRef1, ActorRef2, [&bActor1InvalidRigidBody, &bActor2InvalidRigidBody, ActorRef1, ActorRef2](const FPhysicsActorHandle& ActorA, const FPhysicsActorHandle& ActorB)
+	{
+		bActor1InvalidRigidBody = !FPhysicsInterface::IsValid(ActorRef1) || !FPhysicsInterface::IsRigidBody(ActorRef1);
+		bActor2InvalidRigidBody = !FPhysicsInterface::IsValid(ActorRef2) || !FPhysicsInterface::IsRigidBody(ActorRef2);
+	});
+	if(bActor1InvalidRigidBody && bActor2InvalidRigidBody)
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		FMessageLog("PIE").Warning()

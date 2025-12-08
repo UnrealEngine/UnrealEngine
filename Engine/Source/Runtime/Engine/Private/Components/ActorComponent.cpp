@@ -2083,9 +2083,9 @@ void UActorComponent::OnPreUnregister()
 	check(PhysScene);
 	check(!IsAsyncCreatePhysicsStateRunning());
 	check(!IsAsyncDestroyPhysicsStateRunning());
-	verify(PhysScene->PushAsyncDestroyPhysicsStateJob(this));
 	PhysicsStateAsyncCreationState = EPhysicsStateAsyncCreationState::Destroying;
 	PhysicsStateAsyncCreationScene = PhysScene;
+	verify(PhysScene->PushAsyncDestroyPhysicsStateJob(this));
 	check(IsAsyncDestroyPhysicsStateRunning());
 }
 

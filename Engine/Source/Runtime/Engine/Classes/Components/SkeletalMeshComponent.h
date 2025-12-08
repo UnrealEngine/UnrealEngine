@@ -1668,6 +1668,15 @@ protected:
 
 private:
 
+	/** Called by OnRegister/OnPreRegister before calling Super. */
+	void InitializeBeforeRegister();
+
+	/** Called by OnRegister/OnPreRegister after calling Super. */
+	void InitializeOnRegister();
+
+	/** Shared code between synchronous and asynchronous phyiscs destruction. */
+	void DestroyPhysicsStateInternal();
+
 	/** Wrapper that calls our constraint broken delegate */
 	ENGINE_API void OnConstraintBrokenWrapper(int32 ConstraintIndex);
 
@@ -1834,6 +1843,7 @@ public:
 	ENGINE_API virtual bool HasValidPhysicsState() const override;
 
 protected:
+	ENGINE_API virtual void OnPreRegister() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual bool ShouldCreatePhysicsState() const override;
@@ -1842,6 +1852,14 @@ protected:
 	ENGINE_API virtual void SendRenderDynamicData_Concurrent() override;
 	ENGINE_API virtual void RegisterComponentTickFunctions(bool bRegister) override;
 public:
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreation() const override;
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateDestruction() const override;
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateBegin_GameThread() override;
+	ENGINE_API virtual bool OnAsyncCreatePhysicsState(const UE::FTimeout& TimeOut) override;
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateEnd_GameThread() override;
+	ENGINE_API virtual void OnAsyncDestroyPhysicsStateBegin_GameThread() override;
+	ENGINE_API virtual bool OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout) override;
+
 	ENGINE_API virtual void InitializeComponent() override;
 	ENGINE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 	ENGINE_API virtual void BeginPlay() override;
@@ -2060,6 +2078,7 @@ public:
 	ENGINE_API virtual void UpdateVisualizeLODString(FString& DebugString) override;
 	ENGINE_API virtual void RefreshBoneTransforms( FActorComponentTickFunction* TickFunction = NULL ) override;
 protected:
+	ENGINE_API virtual bool AreBoneTransformsValid() const override;
 	ENGINE_API virtual void DispatchParallelTickPose( FActorComponentTickFunction* TickFunction ) override;
 public:
 	ENGINE_API virtual void TickPose(float DeltaTime, bool bNeedsValidRootMotion) override;
@@ -2820,7 +2839,6 @@ private:
 	 */
 	ENGINE_API bool AreRequiredCurvesUpToDate() const;
 
-
 private:
 	// Can't rely on time value, because those may be affected by dilation and whether or not
 	// the game is paused.
@@ -2828,6 +2846,11 @@ private:
 	// the pose and we can't guarantee tick order.
 	UPROPERTY(Transient)
 	uint32 LastPoseTickFrame; 
+
+	/** Payload used by asynchronous destruction of physics state (see OnAsyncDestroyPhysicsState). */
+	TArray<FBodyInstance*> AsyncDestroyPhysicsStatePayload;
+	TArray<FConstraintInstance*> AsyncDestroyConstraintsPayload;
+	FPhysicsAggregateHandle AggregatePayload;
 
 public:
 	ENGINE_API void ConditionallyDispatchQueuedAnimEvents();
@@ -2840,6 +2863,9 @@ public:
 	ENGINE_API virtual Chaos::FPhysicsObject* GetPhysicsObjectByName(const FName& Name) const override;
 	ENGINE_API virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const override;
 	//~ End IPhysicsComponent Interface.
+
+private:
+	bool bBoneTransformsInitialized = false;
 };
 
 #if WITH_EDITOR

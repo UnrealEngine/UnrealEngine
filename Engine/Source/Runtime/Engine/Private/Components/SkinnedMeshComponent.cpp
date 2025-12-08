@@ -797,33 +797,32 @@ void USkinnedMeshComponent::InitializeComponent()
 	Super::InitializeComponent();
 }
 
-void USkinnedMeshComponent::OnRegister()
+void USkinnedMeshComponent::InitializeBeforeRegister()
 {
-	LLM_SCOPE(ELLMTag::SkeletalMesh);
-
 	NotifyIfSkinnedAssetChanged();
 
 	// The reason this happens before register
 	// is so that any transform update (or children transform update)
 	// won't result in any issues of accessing SpaceBases
 	// This isn't really ideal solution because these transform won't have 
-	// any valid data yet. 
+	// any valid data yet.
 
 	AnimUpdateRateParams = FAnimUpdateRateManager::GetUpdateRateParameters(this);
 
 	if (LeaderPoseComponent.IsValid())
 	{
-		// we have to make sure it updates the leader pose
+		// We have to make sure it updates the leader pose
 		SetLeaderPoseComponent(LeaderPoseComponent.Get(), true);
 	}
 	else
 	{
 		AllocateTransformData();
 	}
+}
 
-	Super::OnRegister();
-
-	if(FSceneInterface* Scene = GetScene())
+void USkinnedMeshComponent::InitializeOnRegister()
+{
+	if (FSceneInterface* Scene = GetScene())
 	{
 		CachedSceneFeatureLevel = Scene->GetFeatureLevel();
 	}
@@ -838,22 +837,53 @@ void USkinnedMeshComponent::OnRegister()
 	// When we are in editor, ensure that the initial setup is done at LOD 0 so that non-ticking components dont
 	// get unexpected behavior when transitioning LODs post-construction script
 	const int32 OldForcedLOD = GetForcedLOD();
-	if(GIsEditor)
+	if (GIsEditor)
 	{
 		SetForcedLOD(1);
 	}
 #endif
-	
+
 	UpdateLODStatus();
 
 #if WITH_EDITOR
-	if(GIsEditor)
+	if (GIsEditor)
 	{
 		SetForcedLOD(OldForcedLOD);
 	}
 #endif
 
 	InvalidateCachedBounds();
+}
+
+void USkinnedMeshComponent::OnPreRegister()
+{
+	// For more information about the logic in this method, see USkinnedMeshComponent::OnRegister comments.
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkinnedMeshComponent::OnPreRegister);
+
+	// Super schedules an async physics job and TransformData must be allocated before that job starts running
+	InitializeBeforeRegister();
+	
+	Super::OnPreRegister();
+
+	InitializeOnRegister();
+}
+
+void USkinnedMeshComponent::OnRegister()
+{
+	LLM_SCOPE(ELLMTag::SkeletalMesh);
+
+	const bool bHasBeenPreRegistered = IsPreRegistered();
+	if (!bHasBeenPreRegistered)
+	{
+		InitializeBeforeRegister();
+	}
+
+	Super::OnRegister();
+
+	if (!bHasBeenPreRegistered)
+	{
+		InitializeOnRegister();
+	}
 
 	CreateMeshDeformerInstances(GetActiveMeshDeformers());
 
@@ -2180,9 +2210,14 @@ void USkinnedMeshComponent::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds
 	}
 }
 
+bool USkinnedMeshComponent::AreBoneTransformsValid() const
+{
+	return IsRegistered();
+}
+
 FMatrix USkinnedMeshComponent::GetBoneMatrix(int32 BoneIdx) const
 {
-	if ( !IsRegistered() )
+	if (!AreBoneTransformsValid())
 	{
 		// if not registered, we don't have SpaceBases yet. 
 		// also GetComponentTransform() isn't set yet (They're set from relativetranslation, relativerotation, relativescale)
@@ -2232,7 +2267,7 @@ FMatrix USkinnedMeshComponent::GetBoneMatrix(int32 BoneIdx) const
 
 FTransform USkinnedMeshComponent::GetBoneTransform(int32 BoneIdx) const
 {
-	if (!IsRegistered())
+	if (!AreBoneTransformsValid())
 	{
 		// if not registered, we don't have SpaceBases yet. 
 		// also GetComponentTransform() isn't set yet (They're set from relativelocation, relativerotation, relativescale)
@@ -2248,7 +2283,7 @@ FTransform USkinnedMeshComponent::GetBoneTransform(int32 BoneIdx, const FTransfo
 	const USkinnedMeshComponent* const LeaderPoseComponentInst = LeaderPoseComponent.Get();
 	if(LeaderPoseComponentInst)
 	{
-		if (!LeaderPoseComponentInst->IsRegistered())
+		if (!LeaderPoseComponentInst->AreBoneTransformsValid())
 		{
 			// We aren't going to get anything valid from the leader pose if it
 			// isn't valid so for now return identity
@@ -2622,7 +2657,7 @@ void USkinnedMeshComponent::SetSkinnedAssetAndUpdate(USkinnedAsset* InSkinnedAss
 		}
 
 		// Don't init anim state if not registered
-		if (IsRegistered())
+		if (IsRegistered() || IsPreRegistering())
 		{
 			AllocateTransformData();
 			UpdateLeaderBoneMap();
@@ -2642,7 +2677,7 @@ void USkinnedMeshComponent::SetSkinnedAssetAndUpdate(USkinnedAsset* InSkinnedAss
 	// Update external weight array sizes.
 	RefreshExternalMorphTargetWeights();
 	
-	if (IsRegistered())
+	if (IsRegistered() || IsPreRegistering())
 	{
 		// We do this after the FRenderStateRecreator has gone as
 		// UpdateLODStatus needs a valid MeshObject

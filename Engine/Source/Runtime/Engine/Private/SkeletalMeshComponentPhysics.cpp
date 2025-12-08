@@ -66,6 +66,9 @@ static TAutoConsoleVariable<int32> CVarEnableKinematicDeferralPrePhysicsConditio
 
 static TAutoConsoleVariable<bool> CVarUpdateRigidBodyScaling(TEXT("p.UpdateRigidBodyScaling"), true, TEXT("Updates the rigid body scaling for simulation when the actor scaling is changed \n Default: true."));
 
+static bool GEnableSkeletalMeshComponentAsyncInitBody = false;
+static FAutoConsoleVariableRef CVarEnableSkeletalMeshComponentAsyncInitBody(TEXT("p.SkeletalMeshComponent.EnableAsyncInitBody"), GEnableSkeletalMeshComponentAsyncInitBody, TEXT("Enables SkeletalMeshComponent's body instances to be initialized outside of game thread (default is false)."), ECVF_ReadOnly);
+
 // Used as a default return value for invalid cloth data access
 static const TMap<int32, FClothSimulData> SEmptyClothSimulationData;
 
@@ -890,6 +893,8 @@ void USkeletalMeshComponent::InstantiatePhysicsAsset(const UPhysicsAsset& PhysAs
 {
 	auto BoneTMCallable = [this](int32 BoneIndex)
 	{
+		const bool bExpectedBoneTransformsValidity = IsPreRegistering() || IsPreRegistered() || IsRegistered();
+		checkf(bExpectedBoneTransformsValidity == AreBoneTransformsValid(), TEXT("Component bone transforms are inconsistent with the component's registration state."));
 		return GetBoneTransform(BoneIndex);
 	};
 
@@ -1030,7 +1035,7 @@ void USkeletalMeshComponent::InstantiatePhysicsAssetBodies_Internal(const UPhysi
 			else
 			{
 				BodyInst->DOFMode = EDOFMode::None;
-				if(PhysScene != nullptr && !CVarEnableRagdollPhysics.GetValueOnGameThread())	//We only limit creation of the global physx scenes and not assets related to immedate mode
+				if(PhysScene != nullptr && !CVarEnableRagdollPhysics.GetValueOnAnyThread())	//We only limit creation of the global physx scenes and not assets related to immedate mode
 				{
 					continue;
 				}
@@ -1143,51 +1148,200 @@ void USkeletalMeshComponent::InstantiatePhysicsAsset_Internal(const UPhysicsAsse
 	}
 }
 
-
 void USkeletalMeshComponent::TermArticulated()
 {
-	ResetRootBodyIndex();
+	const bool bIsGameThread = IsInGameThread();
+	const bool bIsAsyncDestroyPhysicsStateRunning = IsAsyncDestroyPhysicsStateRunning();
+	const bool bPrepareAsyncPayload = bIsAsyncDestroyPhysicsStateRunning && bIsGameThread;
+	const bool bUseAsyncPayload = bIsAsyncDestroyPhysicsStateRunning && !bIsGameThread;
+	check(!bPrepareAsyncPayload || !bUseAsyncPayload);
 
-	TermCollisionRelationships();
-
-	FPhysicsCommand::ExecuteWrite(this, [&]()
+	if (bIsGameThread)
 	{
-	// We shut down the physics for each body and constraint here. 
-	// The actual UObjects will get GC'd
+		ResetRootBodyIndex();
 
-	for(int32 i=0; i<Constraints.Num(); i++)
-	{
-		check( Constraints[i] );
-		Constraints[i]->TermConstraint();
-		delete Constraints[i];
-	}
-
-	Constraints.Empty();
-
-	for(int32 i=0; i<Bodies.Num(); i++)
-	{
-		if (ensure(Bodies[i]))
-		{
-			// There seems to be scenarios where there is a body that still has an active weld parent.
-			if (!ensure(Bodies[i]->WeldParent == nullptr))
-			{
-				Bodies[i]->WeldParent->UnWeld(Bodies[i]);
-			}
-			Bodies[i]->TermBody();
-			delete Bodies[i];
-		}
+		TermCollisionRelationships();
 	}
 	
-	Bodies.Empty();
-
-	// releasing Aggregate, it shouldn't contain any Bodies now, because they are released above
-		if(Aggregate.IsValid())
+	auto TermArticulatedInternal = [this, bPrepareAsyncPayload, bUseAsyncPayload]()
 	{
-			check(FPhysicsInterface::GetNumActorsInAggregate(Aggregate) == 0);
-			FPhysicsInterface::ReleaseAggregate(Aggregate);
+		TArray<FBodyInstance*>& InOutBodies = bUseAsyncPayload ? AsyncDestroyPhysicsStatePayload : Bodies;
+		TArray<FConstraintInstance*>& InOutConstraints = bUseAsyncPayload ? AsyncDestroyConstraintsPayload : Constraints;
+		FPhysicsAggregateHandle& InOutAggregate = bUseAsyncPayload ? AggregatePayload : Aggregate;
+
+		// We shut down the physics for each body and constraint here. The actual UObjects will get GC'd.
+		for (int32 i = 0; i < InOutBodies.Num(); i++)
+		{
+			if (ensure(InOutBodies[i]))
+			{
+				// There seems to be scenarios where there is a body that still has an active weld parent.
+				if (!ensure(InOutBodies[i]->WeldParent == nullptr))
+				{
+					InOutBodies[i]->WeldParent->UnWeld(InOutBodies[i]);
+				}
+
+				// Asynchronous destruction is done in OnAsyncDestroyPhysicsState
+				if (!bPrepareAsyncPayload)
+				{
+					InOutBodies[i]->TermBody();
+					delete InOutBodies[i];
+				}
+			}
+		}
+
+		if (!bPrepareAsyncPayload)
+		{
+			for (int32 i = 0; i < InOutConstraints.Num(); i++)
+			{
+				check(InOutConstraints[i]);
+				InOutConstraints[i]->TermConstraint();
+				delete InOutConstraints[i];
+			}
+
+			InOutConstraints.Empty();
+			InOutBodies.Empty();
+
+			// releasing Aggregate, it shouldn't contain any Bodies now, because they are released above
+			if (InOutAggregate.IsValid())
+			{
+				check(FPhysicsInterface::GetNumActorsInAggregate(InOutAggregate) == 0);
+				FPhysicsInterface::ReleaseAggregate(InOutAggregate);
+			}
+		}
+		else
+		{
+			// Prepare payload for asynchronous destruction
+			check(AsyncDestroyConstraintsPayload.IsEmpty());
+			AsyncDestroyConstraintsPayload = MoveTemp(Constraints);
+
+			check(AsyncDestroyPhysicsStatePayload.IsEmpty());
+			AsyncDestroyPhysicsStatePayload = MoveTemp(Bodies);
+
+			check(!AggregatePayload.IsValid());
+			AggregatePayload = MoveTemp(Aggregate);
+		}
+	};
+
+	if (bPrepareAsyncPayload)
+	{
+		// No need to lock scene when preparing asynchronous destruction payloads
+		TermArticulatedInternal();
+	}
+	else
+	{
+		FPhysicsCommand::ExecuteWrite(this, [&TermArticulatedInternal]()
+		{
+			TermArticulatedInternal();
+		});
+	}
+}
+
+bool USkeletalMeshComponent::AllowsAsyncPhysicsStateCreation() const
+{
+	check(FPhysScene::SupportsAsyncPhysicsStateCreation());
+
+	// Note: AutoWeld is disabled by default for PhysicsAsset's BodyInstances
+	return GEnableSkeletalMeshComponentAsyncInitBody && (!BodyInstance.bAutoWeld || !Cast<UPrimitiveComponent>(GetAttachParent()));
+}
+
+bool USkeletalMeshComponent::AllowsAsyncPhysicsStateDestruction() const
+{
+	check(FPhysScene::SupportsAsyncPhysicsStateDestruction());
+	return AllowsAsyncPhysicsStateCreation();
+}
+
+void USkeletalMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncCreatePhysicsStateBegin_GameThread);
+
+	if (bEnablePerPolyCollision == false)
+	{
+		USceneComponent::OnAsyncCreatePhysicsStateBegin_GameThread();
+	}
+	else
+	{
+		CreateBodySetup();
+		BodySetup->CreatePhysicsMeshes();
+		Super::OnAsyncCreatePhysicsStateBegin_GameThread();
+	}
+}
+
+bool USkeletalMeshComponent::OnAsyncCreatePhysicsState(const UE::FTimeout& TimeOut)
+{
+	// Don't call Super::OnAsyncCreatePhysicsState as we don't want UActorComponent::OnAsyncCreatePhysicsState
+	// to call OnCreatePhysicsState (which would call USkeletalMeshComponent::OnCreatePhysicsState).
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncCreatePhysicsState);
+	check(AllowsAsyncPhysicsStateCreation());
+
+	check(AreBoneTransformsValid());
+
+	if (bEnablePerPolyCollision == false)
+	{
+		InitArticulated(GetWorld()->GetPhysicsScene());
+
+		// Don't call Super (skip PrimitiveComponent)
+		USceneComponent::OnCreatePhysicsState();
+	}
+	else
+	{
+		// If we're doing per poly we'll use the body instance of the primitive component
+		Super::OnCreatePhysicsState();
 	}
 
-	});
+	return true;
+}
+
+
+void USkeletalMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncCreatePhysicsStateEnd_GameThread);
+
+	if (bEnablePerPolyCollision == false)
+	{
+		// Don't call Super (skip PrimitiveComponent)
+		USceneComponent::OnAsyncCreatePhysicsStateEnd_GameThread();
+#if UE_ENABLE_DEBUG_DRAWING
+		SendRenderDebugPhysics();
+#endif
+	}
+	else
+	{
+		Super::OnAsyncCreatePhysicsStateEnd_GameThread();
+	}
+
+	// Notify physics created
+	OnSkelMeshPhysicsCreated.Broadcast();
+}
+
+void USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread);
+
+	check(IsAsyncDestroyPhysicsStateRunning());
+
+	DestroyPhysicsStateInternal();
+
+	Super::OnAsyncDestroyPhysicsStateBegin_GameThread();
+}
+
+bool USkeletalMeshComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnAsyncDestroyPhysicsState);
+
+	if (bEnablePerPolyCollision == false)
+	{
+		check(Bodies.IsEmpty());
+		check(Constraints.IsEmpty());
+		check(!Aggregate.IsValid());
+
+		TermArticulated();
+
+		check(AsyncDestroyPhysicsStatePayload.IsEmpty());
+		check(AsyncDestroyConstraintsPayload.IsEmpty());
+		check(!AggregatePayload.IsValid());
+	}
+
+	return Super::OnAsyncDestroyPhysicsState(Timeout);
 }
 
 void USkeletalMeshComponent::TermBodiesBelow(FName ParentBoneName)
@@ -1777,12 +1931,14 @@ bool USkeletalMeshComponent::HasValidPhysicsState() const
 
 void USkeletalMeshComponent::OnCreatePhysicsState()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnCreatePhysicsState);
+
 	// Init physics
 	if (bEnablePerPolyCollision == false)
 	{
 		InitArticulated(GetWorld()->GetPhysicsScene());
 		USceneComponent::OnCreatePhysicsState(); // Need to route CreatePhysicsState, skip PrimitiveComponent
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if UE_ENABLE_DEBUG_DRAWING
 		SendRenderDebugPhysics();
 #endif
 	}
@@ -1800,17 +1956,24 @@ void USkeletalMeshComponent::OnCreatePhysicsState()
 
 void USkeletalMeshComponent::OnDestroyPhysicsState()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMeshComponent::OnDestroyPhysicsState);
+
+	DestroyPhysicsStateInternal();
+
+	Super::OnDestroyPhysicsState();
+}
+
+void USkeletalMeshComponent::DestroyPhysicsStateInternal()
+{
+	check(IsInGameThread());
+
 	if (bEnablePerPolyCollision == false)
 	{
 		UnWeldFromParent();
 		UnWeldChildren();
 		TermArticulated();
 	}
-
-	Super::OnDestroyPhysicsState();
 }
-
-
 
 #if 0 && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #define DEBUGBROKENCONSTRAINTUPDATE(x) { ##x }
@@ -2320,7 +2483,7 @@ void USkeletalMeshComponent::SetPhysicsAsset(UPhysicsAsset* InPhysicsAsset, bool
 		// Indicate that 'required bones' array will need to be recalculated.
 		bRequiredBonesUpToDate = false;
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if UE_ENABLE_DEBUG_DRAWING
 		SendRenderDebugPhysics();
 #endif
 	}
