@@ -10,6 +10,7 @@
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "USDPrimConversion.h"
 #include "UsdWrappers/UsdPrim.h"
+#include "UsdWrappers/UsdTyped.h"
 
 #include "InterchangeSceneComponentNodes.h"
 #include "InterchangeSceneNode.h"
