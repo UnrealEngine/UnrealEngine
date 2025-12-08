@@ -433,7 +433,7 @@ FName UIKRigController::GetRetargetRoot() const
 	return Asset->RetargetDefinition.PelvisBone;
 }
 
-bool UIKRigController::SetRootBone(const FName InRootBoneName) const
+bool UIKRigController::SetRootMotionBone(const FName InRootBoneName) const
 {
 	check(Asset)
 
@@ -450,7 +450,7 @@ bool UIKRigController::SetRootBone(const FName InRootBoneName) const
 	return true;
 }
 
-FName UIKRigController::GetRootBone() const
+FName UIKRigController::GetRootMotionBone() const
 {
 	check(Asset);
 	return Asset->RetargetDefinition.RootBone;

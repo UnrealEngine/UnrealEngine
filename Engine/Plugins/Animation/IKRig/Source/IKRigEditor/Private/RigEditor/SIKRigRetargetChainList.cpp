@@ -474,7 +474,7 @@ void SIKRigRetargetChainList::OnRootBoneComboSelectionChanged(FName InName)
 		return; 
 	}
 	
-	Controller->AssetController->SetRootBone(InName);
+	Controller->AssetController->SetRootMotionBone(InName);
 	RefreshView();
 }
 
@@ -499,7 +499,7 @@ FName SIKRigRetargetChainList::GetRootBoneName(bool& bMultipleValues) const
 	}
 
 	bMultipleValues = false;
-	return Controller->AssetController->GetRootBone();
+	return Controller->AssetController->GetRootMotionBone();
 }
 
 const FReferenceSkeleton& SIKRigRetargetChainList::GetReferenceSkeleton() const

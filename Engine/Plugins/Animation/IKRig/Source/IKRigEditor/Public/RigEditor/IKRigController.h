@@ -353,13 +353,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="IK Rig", DisplayName="GetPelvisBone")
 	UE_API FName GetRetargetRoot() const;
 
-	// Set the root bone of the skeleton (used for root motion). 
+	// Set the bone used to store root motion for the skeleton (could be different from the root of the hierarchy).
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig")
-	UE_API bool SetRootBone(const FName RootBoneName) const;
+	UE_API bool SetRootMotionBone(const FName RootBoneName) const;
 
-	// Get the root bone of the skeleton (used for root motion).
+	// Get the bone used to store root motion for the skeleton (could be different from the root of the hierarchy).
 	UFUNCTION(BlueprintCallable, Category="IK Rig")
-	UE_API FName GetRootBone() const;
+	UE_API FName GetRootMotionBone() const;
 
 	// Analyse the skeleton to see if it matches a known template and automatically generates all retarget chains and sets the pelvis
 	// Returns true if a matching skeletal template was found and the retarget definition for it was applied.
