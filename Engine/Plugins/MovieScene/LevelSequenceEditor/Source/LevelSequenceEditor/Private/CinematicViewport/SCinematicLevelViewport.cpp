@@ -719,10 +719,10 @@ void SCinematicLevelViewport::CacheDesiredViewportSize(const FGeometry& Allotted
 	FVector2D AllowableSpace = AllottedGeometry.GetLocalSize();
 	AllowableSpace.Y -= ViewportControls->GetDesiredSize().Y;
 
-	if (ViewportClient->IsAspectRatioConstrained())
+	if (ViewportClient->IsAspectRatioConstrained() && ViewportClient->AspectRatio > 0)
 	{
-		const float MinSize = FMath::TruncToFloat(FMath::Min(AllowableSpace.X / ViewportClient->AspectRatio, AllowableSpace.Y));
-		DesiredViewportSize = FVector2D(FMath::TruncToFloat(ViewportClient->AspectRatio * MinSize), MinSize);
+		const double MinSize = FMath::Min(AllowableSpace.X / (double)ViewportClient->AspectRatio, AllowableSpace.Y);
+		DesiredViewportSize = FVector2D((double)ViewportClient->AspectRatio * MinSize, MinSize);
 	}
 	else
 	{
