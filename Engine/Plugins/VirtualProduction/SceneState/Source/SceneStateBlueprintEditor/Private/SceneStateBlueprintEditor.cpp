@@ -106,6 +106,28 @@ void FSceneStateBlueprintEditor::JumpToHyperlink(const UObject* InObjectReferenc
 	}
 }
 
+bool FSceneStateBlueprintEditor::InEditingMode() const
+{
+	// Always in editing mode when not in PIE
+	if (!IsPlayInEditorActive())
+	{
+		return true;
+	}
+
+	// Never in editing mode when debugging in bp
+	if (FSlateApplication::Get().InKismetDebuggingMode())
+	{
+		return false;
+	}
+
+	// By default, disallow editing while in PIE unless the blueprint allows it. 
+	if (const UBlueprint* Blueprint = GetBlueprintObj())
+	{
+		return Blueprint->CanAlwaysRecompileWhilePlayingInEditor();
+	}
+	return false;
+}
+
 void FSceneStateBlueprintEditor::CreateDefaultTabContents(const TArray<UBlueprint*>& InBlueprints)
 {
 	Super::CreateDefaultTabContents(InBlueprints);

@@ -56,11 +56,17 @@ private:
 	/** Creates a new details view for debug controls */
 	TSharedRef<IDetailsView> CreateDebugControlsDetailsView(const TSharedRef<FSceneStateBlueprintEditor>& InBlueprintEditor) const;
 
+	/** Creates a new details view for debugged object */
+	TSharedRef<IDetailsView> CreateDebuggedObjectDetailsView(const TSharedRef<FSceneStateBlueprintEditor>& InBlueprintEditor) const;
+
 	/** Called when the blueprint debug object has changed */
 	void OnBlueprintDebugObjectChanged(const Graph::FBlueprintDebugObjectChange& InChange);
 
 	/** Details view of the debug controls object */
 	TSharedPtr<IDetailsView> DebugControlsDetailsView;
+
+	/** Details view of the debugged object */
+	TSharedPtr<IDetailsView> DebuggedObjectDetailsView;
 
 	/** The blueprint editor owning this widget */
 	TWeakPtr<FSceneStateBlueprintEditor> BlueprintEditorWeak;

@@ -42,11 +42,6 @@ void FDebugControlsTool::Tick(float InDeltaSeconds)
 	}
 }
 
-void FDebugControlsTool::UpdateDebuggedObject()
-{
-	DebugControlsObject->DebuggedObjectWeak = GetDebuggedObject();
-}
-
 UObject* FDebugControlsTool::GetDebugControlsObject() const
 {
 	return DebugControlsObject.Get();

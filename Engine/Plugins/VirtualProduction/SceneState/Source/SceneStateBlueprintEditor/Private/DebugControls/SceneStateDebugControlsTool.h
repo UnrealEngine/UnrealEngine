@@ -47,16 +47,13 @@ public:
 	/** Called to update the active debug executor if any */
 	void Tick(float InDeltaSeconds);
 
-	/** Called when the debugged object has changed */
-	void UpdateDebuggedObject();
-
 	/** Gets the debug controls object to show in details view */
 	UObject* GetDebugControlsObject() const;
 
-private:
 	/** Retrieves the currently debugged object */
 	USceneStateObject* GetDebuggedObject() const;
 
+private:
 	/** Gets the single selected state machine node, or null if nothing is selected or multiple items are selected */
 	const USceneStateMachineNode* GetSingleSelectedNode() const;
 

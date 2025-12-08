@@ -34,6 +34,8 @@ void SDebugControls::Construct(const FArguments& InArgs, const TSharedRef<FScene
 	DebugControlsDetailsView = CreateDebugControlsDetailsView(InBlueprintEditor);
 	DebugControlsDetailsView->SetObject(DebugControlsTool->GetDebugControlsObject());
 
+	DebuggedObjectDetailsView = CreateDebuggedObjectDetailsView(InBlueprintEditor);
+
 	ContentWidget = CreateContentWidget();
 	PlaceholderWidget = CreatePlaceholderWidget();
 
@@ -58,8 +60,8 @@ SDebugControls::~SDebugControls()
 
 void SDebugControls::Refresh()
 {
-	DebugControlsTool->UpdateDebuggedObject();
-	DebugControlsDetailsView->ForceRefresh();
+	USceneStateObject* const DebuggedObject = DebugControlsTool->GetDebuggedObject();
+	DebuggedObjectDetailsView->SetObject(DebuggedObject);
 }
 
 void SDebugControls::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -86,9 +88,15 @@ TSharedRef<SWidget> SDebugControls::CreateContentWidget()
 			CreateDebugControlsToolbar(DebugControlsTool->GetCommandList())
 		]
 		+ SVerticalBox::Slot()
-		.FillHeight(1.f)
+		.AutoHeight()
 		[
 			DebugControlsDetailsView.ToSharedRef()	
+		]
+		+ SVerticalBox::Slot()
+		.FillHeight(1.f)
+		.Padding(0, 5, 0, 0)
+		[
+			DebuggedObjectDetailsView.ToSharedRef()	
 		];
 }
 
@@ -108,10 +116,13 @@ TSharedRef<SWidget> SDebugControls::CreatePlaceholderWidget()
 TSharedRef<IDetailsView> SDebugControls::CreateDebugControlsDetailsView(const TSharedRef<FSceneStateBlueprintEditor>& InBlueprintEditor) const
 {
 	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Automatic;
+	DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Hide;
 	DetailsViewArgs.HostCommandList = InBlueprintEditor->GetToolkitCommands();
 	DetailsViewArgs.HostTabManager = InBlueprintEditor->GetTabManager();
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.bAllowSearch = false;
+	DetailsViewArgs.bShowOptions = false;
+	DetailsViewArgs.bShowSectionSelector = false;
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -121,6 +132,21 @@ TSharedRef<IDetailsView> SDebugControls::CreateDebugControlsDetailsView(const TS
 		, FOnGetDetailCustomizationInstance::CreateStatic(&FDebugControlsObjectDetails::MakeInstance));
 
 	return DetailsView;
+}
+
+TSharedRef<IDetailsView> SDebugControls::CreateDebuggedObjectDetailsView(const TSharedRef<FSceneStateBlueprintEditor>& InBlueprintEditor) const
+{
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.DefaultsOnlyVisibility = EEditDefaultsOnlyNodeVisibility::Hide;
+	DetailsViewArgs.HostCommandList = InBlueprintEditor->GetToolkitCommands();
+	DetailsViewArgs.HostTabManager = InBlueprintEditor->GetTabManager();
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.bAllowSearch = true;
+	DetailsViewArgs.bShowOptions = true;
+	DetailsViewArgs.bShowSectionSelector = true;
+	
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	return PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 }
 
 void SDebugControls::OnBlueprintDebugObjectChanged(const Graph::FBlueprintDebugObjectChange& InChange)

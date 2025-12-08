@@ -39,6 +39,7 @@ public:
 
 	//~ Begin FBlueprintEditor
 	using Super::InitBlueprintEditor;
+	virtual bool InEditingMode() const;
 	virtual void CreateDefaultTabContents(const TArray<UBlueprint*>& InBlueprints) override;
 	virtual void CreateDefaultCommands() override;
 	virtual void RegisterApplicationModes(const TArray<UBlueprint*>& InBlueprints, bool bInShouldOpenInDefaultsMode, bool bInNewlyCreated) override;
