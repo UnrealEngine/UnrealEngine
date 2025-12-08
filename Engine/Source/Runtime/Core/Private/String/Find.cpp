@@ -22,7 +22,10 @@ namespace UE::String::Private
 template <typename CharType>
 static inline int32 FindFirst(TStringView<CharType> View, TStringView<CharType> Search, ESearchCase::Type SearchCase)
 {
-	check(!Search.IsEmpty());
+	if (Search.IsEmpty())
+	{
+		return 0;
+	}
 	const int32 SearchLen = Search.Len();
 	if (SearchLen == 1)
 	{
@@ -62,7 +65,10 @@ static inline int32 FindFirst(TStringView<CharType> View, TStringView<CharType> 
 template <typename CharType>
 static inline int32 FindLast(TStringView<CharType> View, TStringView<CharType> Search, ESearchCase::Type SearchCase)
 {
-	check(!Search.IsEmpty());
+	if (Search.IsEmpty())
+	{
+		return View.Len();
+	}
 	const int32 SearchLen = Search.Len();
 	if (SearchLen == 1)
 	{
@@ -102,7 +108,6 @@ static inline int32 FindLast(TStringView<CharType> View, TStringView<CharType> S
 template <typename CharType>
 static inline int32 FindFirstOfAny(TStringView<CharType> View, TConstArrayView<TStringView<CharType>> Search, ESearchCase::Type SearchCase, int32* OutMatchIndex)
 {
-	check(Algo::NoneOf(Search, &TStringView<CharType>::IsEmpty));
 	switch (Search.Num())
 	{
 	case 0:
@@ -132,17 +137,33 @@ static inline int32 FindFirstOfAny(TStringView<CharType> View, TConstArrayView<T
 
 	const CharType* const ViewBegin = View.GetData();
 	const int32 ViewLen = View.Len();
-	for (int32 ViewIndex = 0; ViewIndex != ViewLen; ++ViewIndex)
+	if (ViewLen > 0)
 	{
-		const TStringView<CharType> RemainingView(ViewBegin + ViewIndex, ViewLen - ViewIndex);
-		auto MatchPattern = [&RemainingView, SearchCase](const TStringView<CharType>& Pattern) { return RemainingView.StartsWith(Pattern, SearchCase); };
-		if (const TStringView<CharType>* Match = Algo::FindByPredicate(Search, MatchPattern))
+		for (int32 ViewIndex = 0; ViewIndex != ViewLen; ++ViewIndex)
+		{
+			const TStringView<CharType> RemainingView(ViewBegin + ViewIndex, ViewLen - ViewIndex);
+			auto MatchPattern = [&RemainingView, SearchCase](const TStringView<CharType>& Pattern) { return RemainingView.StartsWith(Pattern, SearchCase); };
+			if (const TStringView<CharType>* Match = Algo::FindByPredicate(Search, MatchPattern))
+			{
+				if (OutMatchIndex)
+				{
+					*OutMatchIndex = UE_PTRDIFF_TO_INT32(Match - Search.GetData());
+				}
+				return ViewIndex;
+			}
+		}
+	}
+	else
+	{
+		// An empty view can match an empty pattern.
+		auto MatchEmptyPattern = [](const TStringView<CharType>& Pattern) { return Pattern.IsEmpty(); };
+		if (const TStringView<CharType>* Match = Algo::FindByPredicate(Search, MatchEmptyPattern))
 		{
 			if (OutMatchIndex)
 			{
-				*OutMatchIndex = UE_PTRDIFF_TO_INT32(Match - Search.GetData());
+				*OutMatchIndex = UE_PTRDIFF_TO_INT32(Match - Search.GetData());;
 			}
-			return ViewIndex;
+			return 0;
 		}
 	}
 	return INDEX_NONE;
@@ -151,7 +172,6 @@ static inline int32 FindFirstOfAny(TStringView<CharType> View, TConstArrayView<T
 template <typename CharType>
 static inline int32 FindLastOfAny(TStringView<CharType> View, TConstArrayView<TStringView<CharType>> Search, ESearchCase::Type SearchCase, int32* OutMatchIndex)
 {
-	check(Algo::NoneOf(Search, &TStringView<CharType>::IsEmpty));
 	switch (Search.Num())
 	{
 	case 0:
@@ -181,21 +201,33 @@ static inline int32 FindLastOfAny(TStringView<CharType> View, TConstArrayView<TS
 
 	const CharType* const ViewBegin = View.GetData();
 	const int32 ViewLen = View.Len();
-	if (ViewLen == 0)
+	if (ViewLen > 0)
 	{
-		return INDEX_NONE;
+		for (int32 ViewIndex = ViewLen; ViewIndex >= 0; --ViewIndex)
+		{
+			const TStringView<CharType> RemainingView(ViewBegin + ViewIndex, ViewLen - ViewIndex);
+			auto MatchPattern = [&RemainingView, SearchCase](const TStringView<CharType>& Pattern) { return RemainingView.StartsWith(Pattern, SearchCase); };
+			if (const TStringView<CharType>* Match = Algo::FindByPredicate(Search, MatchPattern))
+			{
+				if (OutMatchIndex)
+				{
+					*OutMatchIndex = UE_PTRDIFF_TO_INT32(Match - Search.GetData());
+				}
+				return ViewIndex;
+			}
+		}
 	}
-	for (int32 ViewIndex = ViewLen - 1; ViewIndex >= 0; --ViewIndex)
+	else
 	{
-		const TStringView<CharType> RemainingView(ViewBegin + ViewIndex, ViewLen - ViewIndex);
-		auto MatchPattern = [&RemainingView, SearchCase](const TStringView<CharType>& Pattern) { return RemainingView.StartsWith(Pattern, SearchCase); };
-		if (const TStringView<CharType>* Match = Algo::FindByPredicate(Search, MatchPattern))
+		// An empty view can match an empty pattern.
+		auto MatchEmptyPattern = [](const TStringView<CharType>& Pattern) { return Pattern.IsEmpty(); };
+		if (const TStringView<CharType>* Match = Algo::FindByPredicate(Search, MatchEmptyPattern))
 		{
 			if (OutMatchIndex)
 			{
-				*OutMatchIndex = UE_PTRDIFF_TO_INT32(Match - Search.GetData());
+				*OutMatchIndex = UE_PTRDIFF_TO_INT32(Match - Search.GetData());;
 			}
-			return ViewIndex;
+			return 0;
 		}
 	}
 	return INDEX_NONE;
