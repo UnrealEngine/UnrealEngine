@@ -571,7 +571,18 @@ namespace Jupiter.Implementation
 
 		public async IAsyncEnumerable<BucketId> GetBucketsAsync(NamespaceId ns, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			foreach (ScyllaBucket scyllaBucket in await _mapper.FetchAsync<ScyllaBucket>("WHERE namespace=?", ns.ToString()))
+			IEnumerable<ScyllaBucket> buckets;
+			
+			try
+			{
+				buckets = await _mapper.FetchAsync<ScyllaBucket>("WHERE namespace=?", ns.ToString());
+			}
+			catch (QueryExecutionException e)
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
+			
+			foreach (ScyllaBucket scyllaBucket in buckets)
 			{
 				if (scyllaBucket.Bucket == null)
 				{
