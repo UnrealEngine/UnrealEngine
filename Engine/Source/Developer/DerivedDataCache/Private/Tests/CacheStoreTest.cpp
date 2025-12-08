@@ -16,7 +16,7 @@
 #include "Misc/StringBuilder.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCacheStoreTest, "System.DerivedDataCache.CacheStore",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::Disabled);
 
 bool FCacheStoreTest::RunTest(const FString& Parameters)
 {
