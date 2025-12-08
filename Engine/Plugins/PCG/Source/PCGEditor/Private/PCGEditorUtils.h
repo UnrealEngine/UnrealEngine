@@ -40,5 +40,5 @@ namespace PCGEditorUtils
 	/** Open an asset or jumps to an actor/component and select it. Will load it, and won't load a new level*/
 	void OpenAssetOrMoveToActorOrComponent(const FSoftObjectPath& InPath);
 
-	void OpenConfirmationDialog(FText& InMessage, TFunctionRef<void()> OnOk, TFunctionRef<void()> OnCancel = [] {}, TSharedPtr<SWidget> InAdditionalContent = SNullWidget::NullWidget);
+	void OpenConfirmationDialog(FText InMessage, TFunction<void()> OnOk, TFunction<void()> OnCancel = [] {}, TSharedPtr<SWidget> InAdditionalContent = SNullWidget::NullWidget);
 } // namespace PCGEditorUtils

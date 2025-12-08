@@ -60,13 +60,13 @@
 
 namespace PCGComponent
 {
-	template <typename DelegateType>
-	static void BroadcastDynamicDelegate(const DelegateType& Delegate, UPCGComponent* PCGComponent)
+	template <typename DelegateType, typename ...Args>
+	static void BroadcastDynamicDelegate(const DelegateType& Delegate, UPCGComponent* PCGComponent, Args&& ...InArgs)
 	{
 #if WITH_EDITOR
 		const TGuardValue ScriptExecutionGuard(GAllowActorScriptExecutionInEditor, true);
 #endif // WITH_EDITOR
-		Delegate.Broadcast(PCGComponent);
+		Delegate.Broadcast(PCGComponent, std::forward<Args>(InArgs)...);
 	}
 
 #if WITH_EDITOR
@@ -1228,6 +1228,8 @@ AActor* UPCGComponent::ClearPCGLink(const FPCGMoveResourceParams& InParams)
 		}
 	}
 #endif
+
+	PCGComponent::BroadcastDynamicDelegate(OnPCGLinkClearedExternal, this, NewActor);
 
 	return NewActor;
 }

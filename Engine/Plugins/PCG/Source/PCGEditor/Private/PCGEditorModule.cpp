@@ -811,6 +811,25 @@ void FPCGEditorModule::PopulateMenuActions(FMenuBuilder& MenuBuilder)
 			}
 		})),
 	NAME_None);
+
+	MenuBuilder.AddMenuEntry(
+	LOCTEXT("ClearPCGLinkForAllComponents", "Clear link for all PCG components"),
+	LOCTEXT("ClearPCGLinkForAllComponents_Tooltip", "Clear PCG Link for all loaded PCG Components. Note that all components will be cleaned up after that."),
+	FSlateIcon(),
+	FUIAction(
+		FExecuteAction::CreateLambda([]()
+		{
+			PCGEditorUtils::OpenConfirmationDialog(LOCTEXT("ClearPCGLinkForAllComponents_Confirmation", "This will clear the link for ALL loaded PCG components. It's a destructive operation. Are you sure?"),
+			[]()
+			{
+				if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetSubsystemForCurrentWorld())
+				{
+					PCGSubsystem->ClearLinkForAllPCGComponents(FPCGMoveResourceParams{.TemplateTargetClass=AActor::StaticClass()});
+				}
+			},
+			[](){});
+		})),
+	NAME_None);
 }
 
 void FPCGEditorModule::RegisterSettings()

@@ -55,6 +55,15 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FPCGOnPCGComponentUnregistered, UPCGComponen
 
 /** Deprecated - use FPCGOnPCGSourceGenerationDone */
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FPCGOnPCGComponentGenerationDone, UPCGSubsystem*, UPCGComponent*, EPCGGenerationStatus);
+
+// Event triggered when GenerateAllPCGComponents is done
+DECLARE_MULTICAST_DELEGATE(FPCGOnAllComponentsGenerated);
+
+// Event triggered when CleanupAllPCGComponents is done
+DECLARE_MULTICAST_DELEGATE(FPCGOnAllComponentsCleanedup);
+
+// Event triggered when ClearLinkForAllPCGComponents is done
+DECLARE_MULTICAST_DELEGATE(FPCGOnAllComponentsClearedLink);
 #endif // WITH_EDITOR
 
 /**
@@ -163,7 +172,7 @@ public:
 	*  @param ExecutionSource:           Execution source associated with this task. Can be null.
 	*  @param TaskExecutionDependencies: Task will wait on these tasks to execute and won't take their output data as input.
 	*/
-	PCG_API FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies);
+	PCG_API FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies) const;
 
 	/** General job scheduling
 	*  @param InOperation:               Callback that returns true if the task is done, false otherwise.
@@ -171,7 +180,7 @@ public:
 	*  @param ExecutionSource:           Execution source associated with this task. Can be null.
 	*  @param TaskExecutionDependencies: Task will wait on these tasks to execute and won't take their output data as input.
 	*/
-	PCG_API FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, TFunction<void()> InAbortOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies);
+	PCG_API FPCGTaskId ScheduleGeneric(TFunction<bool()> InOperation, TFunction<void()> InAbortOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies) const;
 
 	/** General job scheduling with context
 	*  @param InOperation:               Callback that takes a Context as argument and returns true if the task is done, false otherwise.
@@ -179,7 +188,7 @@ public:
 	*  @param TaskExecutionDependencies: Task will wait on these tasks to execute and won't take their output data as input.
 	*  @param TaskDataDependencies:      Task will wait on these tasks to execute and will take their output data as input.
 	*/
-	PCG_API FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
+	PCG_API FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies) const;
 
 	/** General job scheduling with context
 	*  @param InOperation:               Callback that takes a Context as argument and returns true if the task is done, false otherwise.
@@ -188,7 +197,7 @@ public:
 	*  @param TaskExecutionDependencies: Task will wait on these tasks to execute and won't take their output data as input.
 	*  @param TaskDataDependencies:      Task will wait on these tasks to execute and will take their output data as input.
 	*/
-	PCG_API FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies);
+	PCG_API FPCGTaskId ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies) const;
 
 	/** Asks the runtime generation scheduler to refresh a given GenerateAtRuntime component. ChangeType should be 'GenerationGrid' to perform a full cleanup of PAs and local components. */
 	PCG_API void RefreshRuntimeGenComponent(UPCGComponent* RuntimeComponent, EPCGChangeType ChangeType = EPCGChangeType::None);
@@ -335,6 +344,9 @@ public:
 	/** Will gather all the components registered, and ask for cleanup. */
 	PCG_API void CleanupAllPCGComponents(bool bPurge) const;
 
+	/** Will gather all the components registered, and ask for Clear PCG Link */
+	PCG_API void ClearLinkForAllPCGComponents(const FPCGMoveResourceParams& InParams) const;
+
 	/** Notification that a Selection key needs refreshing */
 	PCG_API void NotifySelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, TArrayView<const FBox> InBounds);
 
@@ -343,6 +355,10 @@ public:
 	void NotifyLandscapeEditModeExited() {}
 
 	FPCGOnPCGComponentUnregistered OnPCGComponentUnregistered;
+
+	FPCGOnAllComponentsGenerated OnAllComponentsGenerated;
+	FPCGOnAllComponentsCleanedup OnAllComponentsCleanedup;
+	FPCGOnAllComponentsClearedLink OnAllComponentsClearedLink;
 	
 	UE_DEPRECATED(5.7, "Deprecated in favor of OnPCGSourceGenerationDone, will not be notified anymore")
 	FPCGOnPCGComponentGenerationDone OnPCGComponentGenerationDone;

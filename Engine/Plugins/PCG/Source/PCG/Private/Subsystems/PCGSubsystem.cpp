@@ -940,25 +940,25 @@ TStatId UPCGSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UPCGSubsystem, STATGROUP_Tickables);
 }
 
-FPCGTaskId UPCGSubsystem::ScheduleGeneric(TFunction<bool()> InOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies)
+FPCGTaskId UPCGSubsystem::ScheduleGeneric(TFunction<bool()> InOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies) const
 {
 	check(GraphExecutor);
 	return GraphExecutor->ScheduleGeneric(InOperation, ExecutionSource, TaskExecutionDependencies);
 }
 
-FPCGTaskId UPCGSubsystem::ScheduleGeneric(TFunction<bool()> InOperation, TFunction<void()> InAbortOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies)
+FPCGTaskId UPCGSubsystem::ScheduleGeneric(TFunction<bool()> InOperation, TFunction<void()> InAbortOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies) const
 {
 	check(GraphExecutor);
 	return GraphExecutor->ScheduleGeneric(InOperation, InAbortOperation, ExecutionSource, TaskExecutionDependencies);
 }
 
-FPCGTaskId UPCGSubsystem::ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies)
+FPCGTaskId UPCGSubsystem::ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies) const
 {
 	check(GraphExecutor);
 	return GraphExecutor->ScheduleGenericWithContext(InOperation, ExecutionSource, TaskExecutionDependencies, TaskDataDependencies);
 }
 
-FPCGTaskId UPCGSubsystem::ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies)
+FPCGTaskId UPCGSubsystem::ScheduleGenericWithContext(TFunction<bool(FPCGContext*)> InOperation, TFunction<void(FPCGContext*)> InAbortOperation, IPCGGraphExecutionSource* ExecutionSource, const TArray<FPCGTaskId>& TaskExecutionDependencies, const TArray<FPCGTaskId>& TaskDataDependencies) const
 {
 	check(GraphExecutor);
 	return GraphExecutor->ScheduleGenericWithContext(InOperation, InAbortOperation, ExecutionSource, TaskExecutionDependencies, TaskDataDependencies);
@@ -1766,16 +1766,40 @@ void UPCGSubsystem::ClearLandscapeCache()
 
 void UPCGSubsystem::GenerateAllPCGComponents(bool bForce) const
 {
+	TArray<FPCGTaskId> GenerateTasks;
+
 	for (IPCGGraphExecutionSource* ExecutionSource : TrackingManager->GetAllRegisteredExecutionSources())
 	{
 		IPCGGraphExecutionState::FGenerateParams GenerateParams;
 		GenerateParams.bEvenIfAlreadyGenerated = bForce;
-		ExecutionSource->GetExecutionState().Generate(GenerateParams);
+		const FPCGTaskId TaskId = ExecutionSource->GetExecutionState().Generate(GenerateParams);
+		if (TaskId != InvalidPCGTaskId)
+		{
+			GenerateTasks.Add(TaskId);
+		}
+	}
+
+	auto BroadcastGenerated = [this]()
+	{
+		OnAllComponentsGenerated.Broadcast();
+		return true;
+	};
+
+	if (!GenerateTasks.IsEmpty())
+	{
+		ScheduleGeneric(BroadcastGenerated, /*ExecutionSource=*/nullptr,	GenerateTasks);
+	}
+	else
+	{
+		// Broadcast immediately if nothing happened.
+		BroadcastGenerated();
 	}
 }
 
 void UPCGSubsystem::CleanupAllPCGComponents(bool bPurge) const
 {
+	TArray<FPCGTaskId> CleanupTasks;
+
 	for (IPCGGraphExecutionSource* ExecutionSource : TrackingManager->GetAllRegisteredExecutionSources())
 	{
 		UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource);
@@ -1787,9 +1811,42 @@ void UPCGSubsystem::CleanupAllPCGComponents(bool bPurge) const
 		{
 			IPCGGraphExecutionState::FCleanupParams CleanupParams;
 			CleanupParams.bReleaseManagedResources = true;
-			ExecutionSource->GetExecutionState().Cleanup(CleanupParams);
+			const FPCGTaskId TaskId = ExecutionSource->GetExecutionState().Cleanup(CleanupParams);
+			if (TaskId != InvalidPCGTaskId)
+			{
+				CleanupTasks.Add(TaskId);
+			}
 		}
 	}
+
+	auto BroadcastCleanup = [this]()
+	{
+		OnAllComponentsCleanedup.Broadcast();
+		return true;
+	};
+
+	if (bPurge || CleanupTasks.IsEmpty())
+	{
+		// Broadcast immediately if nothing happened, or we purged (immediate cleanup)
+		BroadcastCleanup();
+	}
+	else
+	{
+		ScheduleGeneric(BroadcastCleanup, /*ExecutionSource=*/nullptr, CleanupTasks);
+	}
+}
+
+void UPCGSubsystem::ClearLinkForAllPCGComponents(const FPCGMoveResourceParams& InParams) const
+{
+	for (IPCGGraphExecutionSource* ExecutionSource : TrackingManager->GetAllRegisteredExecutionSources())
+	{
+		if (UPCGComponent* Component = Cast<UPCGComponent>(ExecutionSource))
+		{
+			Component->ClearPCGLink(InParams);
+		}
+	}
+
+	OnAllComponentsClearedLink.Broadcast();
 }
 
 void UPCGSubsystem::NotifySelectionKeyChanged(const FPCGSelectionKey& InSelectionKey, const UObject* InOriginatingChangeObject, TArrayView<const FBox> InChangedBounds)

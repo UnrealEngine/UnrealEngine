@@ -60,6 +60,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCGGraphStartGeneratingExternal, 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCGGraphCancelledExternal, UPCGComponent*, PCGComponent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCGGraphGeneratedExternal, UPCGComponent*, PCGComponent);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPCGGraphCleanedExternal, UPCGComponent*, PCGComponent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnPCGLinkClearedExternal, UPCGComponent*, PCGComponent, UObject*, NewOwner);
 
 UENUM(Blueprintable)
 enum class EPCGComponentInput : uint8
@@ -385,6 +386,9 @@ public:
 	/** Event dispatched when a graph cleans on this component. */
 	UPROPERTY(BlueprintAssignable, meta = (DisplayName = "On Graph Cleaned"))
 	FOnPCGGraphCleanedExternal OnPCGGraphCleanedExternal;
+	/** Event dispatched when a component has finished to do its Clear PCG Link. */
+	UPROPERTY(BlueprintAssignable, meta = (DisplayName = "On PCG Link Cleared"))
+	FOnPCGLinkClearedExternal OnPCGLinkClearedExternal;
 
 	/** Flag to indicate whether this component has run in the editor. Note that for partitionable actors, this will always be false. */
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Debug, NonTransactional, meta = (NoResetToDefault))
