@@ -927,6 +927,8 @@ struct FLumenSceneFrameTemporaries
 	FRDGBufferUAV* CardPageHighResLastUsedBufferUAV = nullptr;
 	FRDGBufferSRV* CardPageHighResLastUsedBufferSRV = nullptr;
 
+	TArray<FRDGTextureRef, TInlineAllocator<LUMEN_MAX_VIEWS>> ScreenProbeGatherRadianceCacheIndirectionTextures;
+
 	TRDGUniformBufferRef<FLumenCardScene> LumenCardSceneUniformBuffer = nullptr;
 
 	FRHIGPUBufferReadback* SceneAddOpsReadbackBuffer = nullptr;

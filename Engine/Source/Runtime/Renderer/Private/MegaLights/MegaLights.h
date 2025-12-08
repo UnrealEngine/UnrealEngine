@@ -10,6 +10,7 @@
 class FSceneViewFamily;
 struct FGlobalShaderPermutationParameters;
 struct FLumenSceneFrameTemporaries;
+struct FMegaLightsFrameTemporaries;
 enum EShaderPlatform : uint16;
 class FRDGTexture;
 using FRDGTextureRef = FRDGTexture*;
@@ -65,10 +66,14 @@ namespace MegaLights
 	bool UseVolume();
 
 	bool UseTranslucencyVolume();
+	bool UseTranslucencyVolumeMarkTexture(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 	bool IsTranslucencyVolumeSpatialFilterEnabled();
 	bool IsTranslucencyVolumeTemporalFilterEnabled();
 
 	bool IsMarkingVSMPages();
+
+	bool VolumeUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
+	bool GenerateSamplesUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
 
 	bool IsUsingLightNames(const FViewInfo& View);
 	bool IsVisualizeLightComplexityFrozen();

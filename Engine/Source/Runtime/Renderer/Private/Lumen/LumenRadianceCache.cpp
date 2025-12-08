@@ -1296,6 +1296,45 @@ bool UpdateRadianceCacheState(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 	return bResetState;
 }
 
+FRDGTextureRef CreateRadianceProbeIndirectionTexture(FRDGBuilder& GraphBuilder, const FIntVector& RadianceProbeIndirectionTextureSize)
+{
+	const FRDGTextureDesc ProbeIndirectionDesc = FRDGTextureDesc::Create3D(
+		RadianceProbeIndirectionTextureSize,
+		PF_R32_UINT,
+		FClearValueBinding::None,
+		TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling);
+
+	return GraphBuilder.CreateTexture(ProbeIndirectionDesc, TEXT("Lumen.RadianceCache.RadianceProbeIndirectionTexture"));
+}
+
+FRDGTextureRef CreateRadianceProbeIndirectionTexture(FRDGBuilder& GraphBuilder, const LumenRadianceCache::FRadianceCacheInputs& RadianceCacheInputs)
+{
+	const FIntVector RadianceProbeIndirectionTextureSize = FIntVector(
+		RadianceCacheInputs.RadianceProbeClipmapResolution * RadianceCacheInputs.NumRadianceProbeClipmaps,
+		RadianceCacheInputs.RadianceProbeClipmapResolution,
+		RadianceCacheInputs.RadianceProbeClipmapResolution);
+
+	return CreateRadianceProbeIndirectionTexture(GraphBuilder, RadianceProbeIndirectionTextureSize);
+}
+
+void ClearRadianceProbeIndirectionTexture(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef RadianceProbeIndirectionTexture, ERDGPassFlags ComputePassFlags)
+{
+	FClearProbeIndirectionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearProbeIndirectionCS::FParameters>();
+	PassParameters->RWRadianceProbeIndirectionTexture = GraphBuilder.CreateUAV(RadianceProbeIndirectionTexture);
+
+	auto ComputeShader = View.ShaderMap->GetShader<FClearProbeIndirectionCS>();
+
+	const FIntVector GroupSize = FComputeShaderUtils::GetGroupCount(RadianceProbeIndirectionTexture->Desc.GetSize(), FClearProbeIndirectionCS::GetGroupSize());
+
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("ClearProbeIndirectionCS"),
+		ComputePassFlags,
+		ComputeShader,
+		PassParameters,
+		GroupSize);
+}
+
 namespace LumenRadianceCache
 {
 
@@ -1308,6 +1347,34 @@ float GetSupersampleDistanceFromCameraSq()
 {
 	const float Distance = FMath::Max(CVarLumenRadianceCacheSupersampleDistanceFromCamera.GetValueOnRenderThread(), 0.0f);
 	return Distance * Distance;
+}
+
+FRDGTextureRef MarkForTranslucencyReflections(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo& View,
+	const FSceneRenderer& SceneRenderer,
+	const FSceneTextures& SceneTextures)
+{
+	const FRadianceCacheInputs RadianceCacheInputs = LumenScreenProbeGatherRadianceCache::SetupRadianceCacheInputs(View);
+
+	FRadianceCacheState RadianceCacheState;
+	UpdateRadianceCacheState(GraphBuilder, View, RadianceCacheInputs, RadianceCacheState);
+
+	FRDGTextureRef RadianceProbeIndirectionTexture = CreateRadianceProbeIndirectionTexture(GraphBuilder, RadianceCacheInputs);
+
+	ClearRadianceProbeIndirectionTexture(GraphBuilder, View, RadianceProbeIndirectionTexture, ERDGPassFlags::Compute);
+
+	FRDGTextureUAVRef RadianceProbeIndirectionTextureUAV = GraphBuilder.CreateUAV(RadianceProbeIndirectionTexture);
+	const FRadianceCacheMarkParameters RadianceCacheMarkParameters = GetMarkParameters(RadianceProbeIndirectionTextureUAV, RadianceCacheState, RadianceCacheInputs);
+
+	LumenTranslucencyReflectionsMarkUsedProbes(
+		GraphBuilder,
+		SceneRenderer,
+		View,
+		SceneTextures,
+		&RadianceCacheMarkParameters);
+
+	return RadianceProbeIndirectionTexture;
 }
 
 void UpdateRadianceCaches(
@@ -1534,13 +1601,16 @@ void UpdateRadianceCaches(
 				RadianceCacheInputs.RadianceProbeClipmapResolution,
 				RadianceCacheInputs.RadianceProbeClipmapResolution);
 
-			FRDGTextureDesc ProbeIndirectionDesc = FRDGTextureDesc::Create3D(
-				RadianceProbeIndirectionTextureSize,
-				PF_R32_UINT,
-				FClearValueBinding::None,
-				TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling);
+			if (Inputs.RadianceProbeIndirectionTexture)
+			{
+				check(Inputs.RadianceProbeIndirectionTexture->Desc.GetSize() == RadianceProbeIndirectionTextureSize);
 
-			RadianceCacheParameters.RadianceProbeIndirectionTexture = GraphBuilder.CreateTexture(FRDGTextureDesc(ProbeIndirectionDesc), TEXT("Lumen.RadianceCache.RadianceProbeIndirectionTexture"));
+				RadianceCacheParameters.RadianceProbeIndirectionTexture = Inputs.RadianceProbeIndirectionTexture;
+			}
+			else
+			{
+				RadianceCacheParameters.RadianceProbeIndirectionTexture = CreateRadianceProbeIndirectionTexture(GraphBuilder, RadianceProbeIndirectionTextureSize);
+			}
 
 			SetupOutputs.bPersistentCache = !GRadianceCacheForceFullUpdate
 				&& View.ViewState
@@ -1558,25 +1628,15 @@ void UpdateRadianceCaches(
 			const FUpdateInputs& Inputs = InputArray[RadianceCacheIndex];
 			FUpdateOutputs& Outputs = OutputArray[RadianceCacheIndex];
 
-			FClearProbeIndirectionCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FClearProbeIndirectionCS::FParameters>();
-			PassParameters->RWRadianceProbeIndirectionTexture = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Outputs.RadianceCacheParameters.RadianceProbeIndirectionTexture));
+			if (!Inputs.RadianceProbeIndirectionTexture)
+			{
+				// Do clear on graphics if there is any graphics mark pass and LumenSeneLighting is async so the mark pass is not blocked.
+				// If LumenSceneLighting isn't async, it will block graphics mark passes anyway. May as well finish the clear early on the compute pipe.
+				// TODO: Is it possible to move graphics mark passes and their clears before LumenSceneLighting without heavy code change?
+				const ERDGPassFlags ClearPassFlags = Inputs.GraphicsMarkUsedRadianceCacheProbes.IsBound() && bLumenSceneLightingAsync ? ERDGPassFlags::Compute : ComputePassFlags;
 
-			auto ComputeShader = Inputs.View.ShaderMap->GetShader<FClearProbeIndirectionCS>(0);
-
-			const FIntVector GroupSize = FComputeShaderUtils::GetGroupCount(Outputs.RadianceCacheParameters.RadianceProbeIndirectionTexture->Desc.GetSize(), FClearProbeIndirectionCS::GetGroupSize());
-
-			// Do clear on graphics if there is any graphics mark pass and LumenSeneLighting is async so the mark pass is not blocked.
-			// If LumenSceneLighting isn't async, it will block graphics mark passes anyway. May as well finish the clear early on the compute pipe.
-			// TODO: Is it possible to move graphics mark passes and their clears before LumenSceneLighting without heavy code change?
-			const ERDGPassFlags ClearPassFlags = Inputs.GraphicsMarkUsedRadianceCacheProbes.IsBound() && bLumenSceneLightingAsync ? ERDGPassFlags::Compute : ComputePassFlags;
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("ClearProbeIndirectionCS"),
-				ClearPassFlags,
-				ComputeShader,
-				PassParameters,
-				GroupSize);
+				ClearRadianceProbeIndirectionTexture(GraphBuilder, Inputs.View, Outputs.RadianceCacheParameters.RadianceProbeIndirectionTexture, ClearPassFlags);
+			}
 		}
 
 		for (int32 RadianceCacheIndex = 0; RadianceCacheIndex < InputArray.Num(); RadianceCacheIndex++)

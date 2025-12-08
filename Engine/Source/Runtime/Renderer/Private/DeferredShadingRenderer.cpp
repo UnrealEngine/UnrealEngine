@@ -2832,20 +2832,66 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		SetupRayTracingLightDataForViews(GraphBuilder);
 #endif
 
+		bool bHasMarkedTranslucencyVolume = false;
+		bool bGatheredTranslucencyVolumeMarkedVoxels = false;
+		auto MarkUsedTranslucencyVolumeVoxels = [this, &GraphBuilder, &SceneTextures, &bHasMarkedTranslucencyVolume]()
+		{
+			if (IsTranslucencyLightingVolumeUsingVoxelMarking() && !bHasMarkedTranslucencyVolume)
+			{
+				for (FViewInfo& View : Views)
+				{
+					bool bNeedsMark = false;
+					for (int32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
+					{
+						bNeedsMark = bNeedsMark || !View.TranslucencyVolumeMarkData[CascadeIndex].MarkTexture;
+					}
+
+					if (bNeedsMark)
+					{
+						LumenTranslucencyReflectionsMarkUsedProbes(GraphBuilder, *this, View, SceneTextures, nullptr);
+					}
+				}
+
+				bHasMarkedTranslucencyVolume = true;
+			}
+		};
+
+		TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsContext = nullptr;
+
 		if (!bHasRayTracedOverlay)
 		{
+			const FSortedLightSetSceneInfo& SortedLightSet = *GatherAndSortLightsTask.GetResult();
+			if (bRenderDeferredLighting && SortedLightSet.MegaLightsLightStart < SortedLightSet.SortedLights.Num())
+			{
+				MegaLightsContext = CreateMegaLightsFrameTemporaries(GraphBuilder, SceneTextures);
+			}
+
 #if RHI_RAYTRACING
+			const bool bMegaLightsNeedsRTData = MegaLights::UseHardwareRayTracing(ViewFamily) && MegaLights::VolumeUseAsyncCompute(MegaLightsContext);
+
 			// Lumen scene lighting requires ray tracing scene to be ready if HWRT shadows are desired
-			if (bNeedToSetupRayTracingRenderingData && Lumen::UseHardwareRayTracedSceneLighting(ViewFamily))
+			if (bNeedToSetupRayTracingRenderingData && (Lumen::UseHardwareRayTracedSceneLighting(ViewFamily) || bMegaLightsNeedsRTData))
 			{
 				SetupRayTracingRenderingData(GraphBuilder, *InitViewTaskDatas.RayTracingGatherInstances);
 				bNeedToSetupRayTracingRenderingData = false;
 			}
 #endif
+			{
+				LLM_SCOPE_BYTAG(Lumen);
+				BeginGatheringLumenSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries);
+				RenderLumenSceneLighting(GraphBuilder, LumenFrameTemporaries, InitViewTaskDatas.LumenDirectLighting);
+			}
 
-			LLM_SCOPE_BYTAG(Lumen);
-			BeginGatheringLumenSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries);
-			RenderLumenSceneLighting(GraphBuilder, LumenFrameTemporaries, InitViewTaskDatas.LumenDirectLighting);
+			MarkLumenRadianceCacheForTranslucencyReflections(GraphBuilder, SceneTextures, LumenFrameTemporaries);
+
+			if (MegaLights::VolumeUseAsyncCompute(MegaLightsContext) && MegaLights::UseTranslucencyVolumeMarkTexture(MegaLightsContext))
+			{
+				MarkUsedTranslucencyVolumeVoxels();
+				GatherTranslucencyVolumeMarkedVoxels(GraphBuilder, SortedLightSet);
+				bGatheredTranslucencyVolumeMarkedVoxels = true;
+			}
+
+			DispatchAsyncMegaLightsVolumePasses(GraphBuilder, MegaLightsContext);
 		}
 
 		{
@@ -2986,6 +3032,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		FAsyncLumenIndirectLightingOutputs AsyncLumenIndirectLightingOutputs;
+		const bool bAsyncMegaLightsGenerateSamples = MegaLights::GenerateSamplesUseAsyncCompute(MegaLightsContext);
 
 		if (!bHasRayTracedOverlay && RequiresStochasticLightingPass())
 		{
@@ -2996,7 +3043,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, RenderDeferredLighting, "StochasticLighting");
 			RDG_GPU_STAT_SCOPE(GraphBuilder, RenderDeferredLighting);
 
-			StochasticLightingTileClassificationMark(GraphBuilder, LumenFrameTemporaries, SceneTextures);
+			StochasticLightingTileClassificationMark(GraphBuilder, LumenFrameTemporaries, SceneTextures, bAsyncMegaLightsGenerateSamples);
 		}
 
 		// Copy lighting channels out of stencil before deferred decals which overwrite those values
@@ -3018,12 +3065,20 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		GraphBuilder.FlushSetupQueue();
-		
-		TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsContext = nullptr;
 
 		// Shadows, lumen and fog after base pass
 		if (!bHasRayTracedOverlay)
 		{
+			if (bAsyncMegaLightsGenerateSamples)
+			{
+				GenerateMegaLightsSamples(
+					GraphBuilder,
+					MegaLightsContext,
+					LumenFrameTemporaries,
+					LightingChannelsTexture,
+					ERDGPassFlags::AsyncCompute);
+			}
+
 #if RHI_RAYTRACING
 			// When Lumen HWRT is running async we need to wait for ray tracing scene before dispatching the work
 			if (bNeedToSetupRayTracingRenderingData && Lumen::UseAsyncCompute(ViewFamily))
@@ -3061,16 +3116,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				ShadowSceneRenderer.BeginMarkVirtualShadowMapPages(GraphBuilder, SingleLayerWaterPrePassResult, FrontLayerTranslucencyData, FroxelRenderer);
 			}
 
-			// Do MegaLights sampling before VSM pages are marked and rendered so they can be specialized
-			// based on the selected samples.
-			const FSortedLightSetSceneInfo& SortedLightSet = *GatherAndSortLightsTask.GetResult();
-			if (bRenderDeferredLighting && SortedLightSet.MegaLightsLightStart < SortedLightSet.SortedLights.Num())
+			if (!bAsyncMegaLightsGenerateSamples)
 			{
-				MegaLightsContext = GenerateMegaLightsSamples(
+				// Do MegaLights sampling before VSM pages are marked and rendered so they can be specialized
+				// based on the selected samples.
+				GenerateMegaLightsSamples(
 					GraphBuilder,
-					SceneTextures,
+					MegaLightsContext,
 					LumenFrameTemporaries,
-					LightingChannelsTexture);
+					LightingChannelsTexture,
+					ERDGPassFlags::Compute);
 			}
 
 			// If we haven't already rendered shadow maps, render them now (due to forward shading or r.shadow.ShadowMapsRenderEarly)
@@ -3220,21 +3275,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				/* bIsVisualizePass = */ false,
 				AsyncLumenIndirectLightingOutputs);
 
-			if (IsTranslucencyLightingVolumeUsingVoxelMarking())
-			{
-				for (FViewInfo& View : Views)
-				{
-					if (View.TranslucencyVolumeMarkData[0].MarkTexture == nullptr || View.TranslucencyVolumeMarkData[1].MarkTexture == nullptr)
-					{
-						LumenTranslucencyReflectionsMarkUsedProbes(
-							GraphBuilder,
-							*this,
-							View,
-							SceneTextures,
-							nullptr);
-					}
-				}
-			}
+			MarkUsedTranslucencyVolumeVoxels();
 
 			// These modulate the scenecolor output from the basepass, which is assumed to be indirect lighting
 			RenderIndirectCapsuleShadows(GraphBuilder, SceneTextures);
@@ -3258,7 +3299,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			const FSortedLightSetSceneInfo& SortedLightSet = *GatherAndSortLightsTask.GetResult();
 
-			GatherTranslucencyVolumeMarkedVoxels(GraphBuilder, SortedLightSet);
+			if (!bGatheredTranslucencyVolumeMarkedVoxels)
+			{
+				GatherTranslucencyVolumeMarkedVoxels(GraphBuilder, SortedLightSet);
+			}
 
 			RenderLights(GraphBuilder, SceneTextures, LightingChannelsTexture, SortedLightSet);
 

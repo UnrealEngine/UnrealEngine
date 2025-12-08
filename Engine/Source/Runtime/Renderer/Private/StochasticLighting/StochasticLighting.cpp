@@ -15,6 +15,15 @@ static TAutoConsoleVariable<int32> CVarStochasticLightingFixedStateFrameIndex(
 	TEXT("Whether to override View.StateFrameIndex for debugging."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarStochasticLightingAsyncCompute(
+	TEXT("r.StochasticLighting.AsyncCompute"),
+	1,
+	TEXT("Whether to run the tile classification mark pass on async compute:\n")
+	TEXT("  0 - Disabled\n")
+	TEXT("  1 - Enable only when MegaLights sample generation is async\n")
+	TEXT("  2 - Enabled always"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 namespace StochasticLighting
 {
 	constexpr int32 TileSize = 8;
@@ -503,9 +512,18 @@ bool FDeferredShadingSceneRenderer::RequiresStochasticLightingPass()
  * Load GBuffer data once and transform it for subsequent lighting passes
  * This includes full res depth and normal copy for opaque before it gets overwritten by water or other translucency writing depth
  */
-void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneTextures& SceneTextures)
+void FDeferredShadingSceneRenderer::StochasticLightingTileClassificationMark(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneTextures& SceneTextures, bool bAsyncMegaLightsGenerateSamples)
 {
-	const ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
+	ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
+	const int32 AsyncComputeMode = FMath::Clamp(CVarStochasticLightingAsyncCompute.GetValueOnRenderThread(), 0, 2);
+	if (AsyncComputeMode == 1)
+	{
+		ComputePassFlags = bAsyncMegaLightsGenerateSamples ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
+	}
+	else if (AsyncComputeMode == 2)
+	{
+		ComputePassFlags = ERDGPassFlags::AsyncCompute;
+	}
 
 	bool bNeedsClear = true;
 

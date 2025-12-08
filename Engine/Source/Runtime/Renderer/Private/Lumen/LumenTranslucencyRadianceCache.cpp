@@ -444,7 +444,7 @@ void LumenTranslucencyReflectionsMarkUsedProbes(
 
 	{
 		FLumenTranslucencyRadianceCacheMarkPassUniformParameters& MarkPassParameters = *GraphBuilder.AllocParameters<FLumenTranslucencyRadianceCacheMarkPassUniformParameters>();
-		SetupSceneTextureUniformParameters(GraphBuilder, &SceneTextures, View.FeatureLevel, ESceneTextureSetupMode::All, MarkPassParameters.SceneTextures);
+		SetupSceneTextureUniformParameters(GraphBuilder, &SceneTextures, View.FeatureLevel, SceneTextures.SetupMode, MarkPassParameters.SceneTextures);
 		MarkPassParameters.RadianceCacheMarkParameters = *RadianceCacheMarkParameters;
 		MarkPassParameters.RadianceCacheMarkParameters.InvClipmapFadeSizeForMark = 1.0f / FMath::Clamp(GLumenTranslucencyVolumeRadianceCacheClipmapFadeSize, .001f, 16.0f);
 		MarkPassParameters.MarkRadianceCache = bMarkRadianceCache ? 1 : 0;

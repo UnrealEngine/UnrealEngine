@@ -468,6 +468,18 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVSMMarkPages(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsAsyncComputeVolume(
+	TEXT("r.MegaLights.AsyncCompute.Volume"),
+	0,
+	TEXT("Whether to run volume and TLV passes on async compute."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarMegaLightsAsyncComputeGenerateSamples(
+	TEXT("r.MegaLights.AsyncCompute.GenerateSamples"),
+	0,
+	TEXT("Whether to run light sample generation passes on async compute."),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 extern int32 GUseTranslucencyLightingVolumes;
 extern int32 GMegaLightsDebugVisualizeLightComplexityDump;
 
@@ -1125,7 +1137,7 @@ void SetupMegaLightsVolumeData(const FViewInfo& View, bool bShouldRenderVolumetr
 	Parameters.MaxDistance = MaxDistance;
 }
 
-FRDGTextureRef FMegaLightsViewContext::TileClassificationMark(uint32 ShadingPassIndex)
+FRDGTextureRef FMegaLightsViewContext::TileClassificationMark(uint32 ShadingPassIndex, ERDGPassFlags ComputePassFlags)
 {
 	const FIntPoint BufferSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::TileSize);
 
@@ -1182,6 +1194,7 @@ FRDGTextureRef FMegaLightsViewContext::TileClassificationMark(uint32 ShadingPass
 	}
 
 	StochasticLighting::FRunConfig RunConfig;
+	RunConfig.ComputePassFlags = ComputePassFlags;
 	RunConfig.StateFrameIndexOverride = StateFrameIndexOverride;
 	RunConfig.bCopyDepthAndNormal = DepthHistoryUAV != nullptr;
 	RunConfig.bDownsampleDepthAndNormal2x1 = DownsampledSceneDepth2x1UAV != nullptr;
@@ -1205,9 +1218,7 @@ FRDGTextureRef FMegaLightsViewContext::TileClassificationMark(uint32 ShadingPass
 	return MegaLightsTileBitmask;
 }
 
-void FMegaLightsViewContext::Setup(
-	FRDGTextureRef LightingChannelsTexture,
-	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+void FMegaLightsViewContext::SetupStageOne(
 	const bool bInShouldRenderVolumetricFog,
 	const bool bInShouldRenderTranslucencyVolume,
 	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer, 
@@ -1251,15 +1262,6 @@ void FMegaLightsViewContext::Setup(
 	else
 	{
 		VisualizeLightComplexityTarget = InputType == EMegaLightsInput::HairStrands ? EMegaLightsDebugTarget::None : VisualizeLightComplexityTarget;
-	}
-
-	if (MegaLights::ShouldShowLightSamplingCostHeatmap(View, InputType))
-	{
-		LightSamplingCostEstimate = LumenFrameTemporaries.MegaLightsLightSamplingCostEstimate.CreateSharedRT(
-			GraphBuilder, 
-			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-			LumenFrameTemporaries.ViewExtent,
-			TEXT("MegaLights.LightComplexity.LightSamplingCostEstimate"));
 	}
 
 	NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d(InputType);
@@ -1465,7 +1467,7 @@ void FMegaLightsViewContext::Setup(
 	ViewSizeInTiles = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), MegaLights::TileSize);
 	const int32 TileDataStride = ViewSizeInTiles.X * ViewSizeInTiles.Y;
 
-	const FIntPoint DownsampledViewSizeInTiles = FIntPoint::DivideAndRoundUp(DownsampledViewSize, MegaLights::TileSize);
+	DownsampledViewSizeInTiles = FIntPoint::DivideAndRoundUp(DownsampledViewSize, MegaLights::TileSize);
 	const int32 DownsampledTileDataStride = DownsampledViewSizeInTiles.X * DownsampledViewSizeInTiles.Y;
 
 	{
@@ -1480,7 +1482,7 @@ void FMegaLightsViewContext::Setup(
 		MegaLightsParameters.HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
 		MegaLightsParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 		MegaLightsParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
-		MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, View, LightingChannelsTexture);
+		MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, View, nullptr);
 		MegaLightsParameters.BlueNoise = BlueNoiseUniformBuffer;
 		MegaLightsParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 		MegaLightsParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -1618,10 +1620,58 @@ void FMegaLightsViewContext::Setup(
 		MegaLightsTranslucencyVolumeParameters.ResampleVolumeZParams = VolumeParameters.GridZParams;
 	}
 
+	// Build available tile types
+	ShadingTileTypes = MegaLights::GetShadingTileTypes(InputType);
+
+	ReferenceShadingPassCount = MegaLights::GetReferenceShadingPassCount(View.GetShaderPlatform());
+	bReferenceMode = ReferenceShadingPassCount > 1;
+	FirstPassStateFrameIndex = MegaLightsParameters.MegaLightsStateFrameIndex;
+	AccumulatedRGBLightingDataFormat = bReferenceMode ? PF_A32B32G32R32F : PF_FloatRGB;
+	AccumulatedRGBALightingDataFormat = bReferenceMode ? PF_A32B32G32R32F : PF_FloatRGBA;
+	AccumulatedConfidenceDataFormat = bReferenceMode ? PF_R32_FLOAT : PF_R8;
+
+	for (int32 i = 0; i < TVC_MAX; ++i)
+	{
+		TranslucencyVolumeResolvedLightingAmbient[i] = nullptr;
+		TranslucencyVolumeResolvedLightingDirectional[i] = nullptr;
+		TranslucencyVolumeVisibleLightHash[i] = nullptr;
+	}
+
+	// Warn about this combination as it is not fully supported
+	if (bUseVSM && bReferenceMode)
+	{
+		UE_LOG(LogRenderer, Warning, TEXT("MegaLights Reference Mode is enabled, but VSM MegaLights are present in the scene. This setup is not fully supported and may produce artifacts!"));
+	}
+}
+
+void FMegaLightsViewContext::SetupStageTwo(
+	FRDGTextureRef LightingChannelsTexture,
+	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	ERDGPassFlags ComputePassFlags)
+{
+	if (MegaLights::ShouldShowLightSamplingCostHeatmap(View, InputType))
+	{
+		LightSamplingCostEstimate = LumenFrameTemporaries.MegaLightsLightSamplingCostEstimate.CreateSharedRT(
+			GraphBuilder, 
+			FRDGTextureDesc::Create2D(SceneTextures.Config.Extent, PF_R16F, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			LumenFrameTemporaries.ViewExtent,
+			TEXT("MegaLights.LightComplexity.LightSamplingCostEstimate"));
+	}
+
+	{
+		MegaLightsParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
+		MegaLightsParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
+		MegaLightsParameters.HairStrands = HairStrands::BindHairStrandsViewUniformParameters(View);
+		MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, View, LightingChannelsTexture);
+	}
+
 	const int32 TileTypeCount = Substrate::IsSubstrateEnabled() ? (int32)MegaLights::ETileType::MAX_SUBSTRATE : (int32)MegaLights::ETileType::MAX_LEGACY;
+	const int32 TileDataStride = MegaLightsParameters.TileDataStride;
+	const int32 DownsampledTileDataStride = MegaLightsParameters.DownsampledTileDataStride;
+
 	TileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), TEXT("MegaLights.TileAllocator"));
 	TileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileDataStride * TileTypeCount), TEXT("MegaLights.TileData"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TileAllocator), 0);
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TileAllocator), 0, ComputePassFlags);
 
 	DownsampledTileAllocator = TileAllocator;
 	DownsampledTileData = TileData;
@@ -1630,7 +1680,7 @@ void FMegaLightsViewContext::Setup(
 	{
 		DownsampledTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), TEXT("MegaLights.DownsampledTileAllocator"));
 		DownsampledTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), DownsampledTileDataStride * TileTypeCount), TEXT("MegaLights.DownsampledTileData"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DownsampledTileAllocator), 0);
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DownsampledTileAllocator), 0, ComputePassFlags);
 	}
 
 	// Run tile classification to generate tiles for the subsequent passes
@@ -1664,7 +1714,7 @@ void FMegaLightsViewContext::Setup(
 			DownsampledSceneDepth = GraphBuilder.CreateTexture(DummyDownsampledDepthDesc, TEXT("MegaLights.DummyDownsampledSceneDepth"));
 			DownsampledSceneWorldNormal = GraphBuilder.CreateTexture(DummyDownsampledNormalDesc, TEXT("MegaLights.DummyDownsampledWorldNormal"));
 
-			MegaLightsTileBitmask = TileClassificationMark(0 /*ShadingPassIndex*/);
+			MegaLightsTileBitmask = TileClassificationMark(0 /*ShadingPassIndex*/, ComputePassFlags);
 
 			DownsampledSceneDepth = PrevDownsampledSceneDepth;
 			DownsampledSceneWorldNormal = PrevDownsampledWorldNormal;
@@ -1699,6 +1749,7 @@ void FMegaLightsViewContext::Setup(
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("TileClassificationBuildLists"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				FComputeShaderUtils::GetGroupCount(ViewSizeInTiles, FMegaLightsTileClassificationBuildListsCS::GetGroupSize()));
@@ -1726,6 +1777,7 @@ void FMegaLightsViewContext::Setup(
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("DownsampledTileClassificationBuildLists"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				FComputeShaderUtils::GetGroupCount(DownsampledViewSizeInTiles, FMegaLightsTileClassificationBuildListsCS::GetGroupSize()));
@@ -1749,32 +1801,10 @@ void FMegaLightsViewContext::Setup(
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("InitTileIndirectArgs"),
+			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			FIntVector(1, 1, 1));
-	}
-
-	// Build available tile types
-	ShadingTileTypes = MegaLights::GetShadingTileTypes(InputType);
-
-	ReferenceShadingPassCount = MegaLights::GetReferenceShadingPassCount(View.GetShaderPlatform());
-	bReferenceMode = ReferenceShadingPassCount > 1;
-	FirstPassStateFrameIndex = MegaLightsParameters.MegaLightsStateFrameIndex;
-	AccumulatedRGBLightingDataFormat = bReferenceMode ? PF_A32B32G32R32F : PF_FloatRGB;
-	AccumulatedRGBALightingDataFormat = bReferenceMode ? PF_A32B32G32R32F : PF_FloatRGBA;
-	AccumulatedConfidenceDataFormat = bReferenceMode ? PF_R32_FLOAT : PF_R8;
-
-	for (int32 i = 0; i < TVC_MAX; ++i)
-	{
-		TranslucencyVolumeResolvedLightingAmbient[i] = nullptr;
-		TranslucencyVolumeResolvedLightingDirectional[i] = nullptr;
-		TranslucencyVolumeVisibleLightHash[i] = nullptr;
-	}
-
-	// Warn about this combination as it is not fully supported
-	if (bUseVSM && bReferenceMode)
-	{
-		UE_LOG(LogRenderer, Warning, TEXT("MegaLights Reference Mode is enabled, but VSM MegaLights are present in the scene. This setup is not fully supported and may produce artifacts!"));
 	}
 }
 
@@ -1809,6 +1839,18 @@ void FMegaLightsViewContext::RayTrace(
 	uint32 ShadingPassIndex)
 {
 	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
+	const bool bTraceVolumeRays = !bVolumeRaysTraced || ShadingPassIndex > 0;
+
+	MegaLights::FVolumeLightSampleParameters VolumeLightSampleParameters;
+	if (bTraceVolumeRays)
+	{
+		VolumeLightSampleParameters.VolumeSampleBufferSize = VolumeSampleBufferSize;
+		VolumeLightSampleParameters.VolumeLightSamples = VolumeLightSamples;
+		VolumeLightSampleParameters.VolumeLightSampleRays = VolumeLightSampleRays;
+		VolumeLightSampleParameters.TranslucencyVolumeSampleBufferSize = TranslucencyVolumeSampleBufferSize;
+		VolumeLightSampleParameters.TranslucencyVolumeLightSamples = TranslucencyVolumeLightSamples;
+		VolumeLightSampleParameters.TranslucencyVolumeLightSampleRays = TranslucencyVolumeLightSampleRays;
+	}
 
 	MegaLights::RayTraceLightSamples(
 		ViewFamily,
@@ -1820,18 +1862,59 @@ void FMegaLightsViewContext::RayTrace(
 		SampleBufferSize,
 		LightSamples,
 		LightSampleRays,
-		VolumeSampleBufferSize,
-		VolumeLightSamples,
-		VolumeLightSampleRays,
-		TranslucencyVolumeSampleBufferSize,
-		TranslucencyVolumeLightSamples,
-		TranslucencyVolumeLightSampleRays,
 		MegaLightsParameters,
 		MegaLightsVolumeParameters,
 		MegaLightsTranslucencyVolumeParameters,
+		bTraceVolumeRays ? &VolumeLightSampleParameters : nullptr,
+		bTraceVolumeRays ? nullptr : &VolumeTraceStats,
 		InputType,
 		bDebugPass
 	);
+
+	bVolumeRaysTraced = true;
+}
+
+void FMegaLightsViewContext::VolumeRayTrace(ERDGPassFlags ComputePassFlags)
+{
+	check(!bVolumeRaysTraced);
+
+	MegaLights::FVolumeLightSampleParameters VolumeLightSampleParameters;
+	VolumeLightSampleParameters.VolumeSampleBufferSize = VolumeSampleBufferSize;
+	VolumeLightSampleParameters.VolumeLightSamples = VolumeLightSamples;
+	VolumeLightSampleParameters.VolumeLightSampleRays = VolumeLightSampleRays;
+	VolumeLightSampleParameters.TranslucencyVolumeSampleBufferSize = TranslucencyVolumeSampleBufferSize;
+	VolumeLightSampleParameters.TranslucencyVolumeLightSamples = TranslucencyVolumeLightSamples;
+	VolumeLightSampleParameters.TranslucencyVolumeLightSampleRays = TranslucencyVolumeLightSampleRays;
+
+	VolumeTraceStats = MegaLights::RayTraceVolumeLightSamples(
+		GraphBuilder,
+		View,
+		ViewFamily,
+		MegaLightsParameters,
+		MegaLightsVolumeParameters,
+		MegaLightsTranslucencyVolumeParameters,
+		VolumeLightSampleParameters,
+		nullptr /*CompactedTraceParameters*/,
+		ComputePassFlags);
+
+	bVolumeRaysTraced = true;
+}
+
+bool FMegaLightsViewContext::IsAsyncComputeAllowed() const
+{
+	return !bUseVSM && !bReferenceMode;
+}
+
+bool FMegaLightsViewContext::VolumeUseAsyncCompute() const
+{
+	return IsAsyncComputeAllowed()
+		&& CVarMegaLightsAsyncComputeVolume.GetValueOnRenderThread() != 0;
+}
+
+bool FMegaLightsViewContext::GenerateSamplesUseAsyncCompute() const
+{
+	return IsAsyncComputeAllowed()
+		&& CVarMegaLightsAsyncComputeGenerateSamples.GetValueOnRenderThread() != 0;
 }
 
 void FMegaLightsViewState::FResources::SafeRelease()
@@ -1865,13 +1948,65 @@ struct FMegaLightsFrameTemporaries
 {
 	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContexts;
 	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContextsHairStrands;
+	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer;
 };
 
-TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
-	FRDGBuilder& GraphBuilder,
-	const FSceneTextures& SceneTextures,
-	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
-	FRDGTextureRef LightingChannelsTexture)
+bool MegaLights::UseTranslucencyVolumeMarkTexture(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries)
+{
+	if (!MegaLightsFrameTemporaries)
+	{
+		return false;
+	}
+
+	const bool bView0UseMarkTexture = IsTranslucencyLightingVolumeUsingVoxelMarking()
+		&& MegaLightsFrameTemporaries->ViewContexts.Num() > 0
+		&& MegaLightsFrameTemporaries->ViewContexts[0].ShouldRenderTranslucencyVolume();
+
+	for (int32 ViewIndex = 1; ViewIndex < MegaLightsFrameTemporaries->ViewContexts.Num(); ++ViewIndex)
+	{
+		check(MegaLightsFrameTemporaries->ViewContexts[0].ShouldRenderTranslucencyVolume() == MegaLightsFrameTemporaries->ViewContexts[ViewIndex].ShouldRenderTranslucencyVolume());
+	}
+
+	return bView0UseMarkTexture;
+}
+
+bool MegaLights::VolumeUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries)
+{
+	if (!MegaLightsFrameTemporaries)
+	{
+		return false;
+	}
+
+	const bool bView0UseAsyncCompute = MegaLightsFrameTemporaries->ViewContexts.Num() > 0
+		&& MegaLightsFrameTemporaries->ViewContexts[0].VolumeUseAsyncCompute();
+
+	for (int32 ViewIndex = 1; ViewIndex < MegaLightsFrameTemporaries->ViewContexts.Num(); ++ViewIndex)
+	{
+		check(bView0UseAsyncCompute == MegaLightsFrameTemporaries->ViewContexts[ViewIndex].VolumeUseAsyncCompute());
+	}
+
+	return bView0UseAsyncCompute;
+}
+
+bool MegaLights::GenerateSamplesUseAsyncCompute(const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries)
+{
+	if (!MegaLightsFrameTemporaries)
+	{
+		return false;
+	}
+
+	const bool bView0UseAsyncCompute = MegaLightsFrameTemporaries->ViewContexts.Num() > 0
+		&& MegaLightsFrameTemporaries->ViewContexts[0].GenerateSamplesUseAsyncCompute();
+
+	for (int32 ViewIndex = 1; ViewIndex < MegaLightsFrameTemporaries->ViewContexts.Num(); ++ViewIndex)
+	{
+		check(bView0UseAsyncCompute == MegaLightsFrameTemporaries->ViewContexts[ViewIndex].GenerateSamplesUseAsyncCompute());
+	}
+
+	return bView0UseAsyncCompute;
+}
+
+TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::CreateMegaLightsFrameTemporaries(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
 {
 	if (!MegaLights::IsEnabled(ViewFamily) || !ViewFamily.EngineShowFlags.DirectLighting)
 	{
@@ -1882,44 +2017,103 @@ TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::GenerateM
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, MegaLights);
 
+	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsFrameTemporaries(new FMegaLightsFrameTemporaries);
+
 	FShadowSceneRenderer& ShadowSceneRenderer = GetSceneExtensionsRenderers().GetRenderer<FShadowSceneRenderer>();
 	const bool bUseVSM = ShadowSceneRenderer.AreAnyLightsUsingMegaLightsVSM();
 
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
-	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
+	MegaLightsFrameTemporaries->BlueNoiseUniformBuffer = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
 
-	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsFrameTemporaries(new FMegaLightsFrameTemporaries);
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		FViewInfo& View = Views[ViewIndex];
+
+		FMegaLightsViewContext InitContext(
+			GraphBuilder,
+			ViewIndex,
+			View,
+			ViewFamily,
+			Scene,
+			SceneTextures,
+			bUseVSM);
+
+		FMegaLightsViewContext& ViewContext = MegaLightsFrameTemporaries->ViewContexts.Add_GetRef(InitContext);
+		FMegaLightsViewContext& ViewContextsHairStrands = MegaLightsFrameTemporaries->ViewContextsHairStrands.Add_GetRef(InitContext);
+
+		ViewContext.SetupStageOne(
+			ShouldRenderVolumetricFog(),
+			GUseTranslucencyLightingVolumes && MegaLights::UseTranslucencyVolume(),
+			MegaLightsFrameTemporaries->BlueNoiseUniformBuffer,
+			EMegaLightsInput::GBuffer);
+
+		// Hair strands context cannot be initialized early because we only know whether data is valid after hair base pass
+	}
+
+	return MegaLightsFrameTemporaries;
+}
+
+void FDeferredShadingSceneRenderer::DispatchAsyncMegaLightsVolumePasses(
+	FRDGBuilder& GraphBuilder,
+	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries)
+{
+	if (!MegaLights::VolumeUseAsyncCompute(MegaLightsFrameTemporaries))
+	{
+		return;
+	}
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, MegaLights);
+
+	const ERDGPassFlags ComputePassFlags = ERDGPassFlags::AsyncCompute;
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		FViewInfo& View = Views[ViewIndex];
+		FMegaLightsViewContext& ViewContext = MegaLightsFrameTemporaries->ViewContexts[ViewIndex];
+		check(!ViewContext.AreVolumeSamplesGenerated());
+
+		ViewContext.GenerateVolumeSamples(ComputePassFlags);
+		ViewContext.VolumeRayTrace(ComputePassFlags);
+		View.GetOwnMegaLightsVolume() = ViewContext.VolumeResolve(ComputePassFlags);
+	}
+}
+
+void FDeferredShadingSceneRenderer::GenerateMegaLightsSamples(
+	FRDGBuilder& GraphBuilder,
+	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
+	FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	FRDGTextureRef LightingChannelsTexture,
+	ERDGPassFlags ComputePassFlags)
+{
+	if (!MegaLightsFrameTemporaries)
+	{
+		return;
+	}
+
+	check(AreLightsInLightGrid());
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, MegaLights, "MegaLights");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, MegaLights);
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
 		const bool bHairStrands = HairStrands::HasViewHairStrandsData(View) && CVarMegaLightsEnableHairStrands.GetValueOnRenderThread() > 0;
-
-		FMegaLightsViewContext InitContext(
-				GraphBuilder, 
-				ViewIndex, 
-				View, 
-				ViewFamily, 
-				Scene, 
-				SceneTextures, 
-			bUseVSM);
 		
-		FMegaLightsViewContext& ViewContext = MegaLightsFrameTemporaries->ViewContexts.Add_GetRef(InitContext);
-		FMegaLightsViewContext& ViewContextsHairStrands = MegaLightsFrameTemporaries->ViewContextsHairStrands.Add_GetRef(InitContext);
+		FMegaLightsViewContext& ViewContext = MegaLightsFrameTemporaries->ViewContexts[ViewIndex];
+		FMegaLightsViewContext& ViewContextsHairStrands = MegaLightsFrameTemporaries->ViewContextsHairStrands[ViewIndex];
 
 		{
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bHairStrands, "GBuffer");
 
-			ViewContext.Setup(				 
-				LightingChannelsTexture,  
-				LumenFrameTemporaries,
-				ShouldRenderVolumetricFog(),
-				GUseTranslucencyLightingVolumes && MegaLights::UseTranslucencyVolume(),
-				BlueNoiseUniformBuffer, 
-				EMegaLightsInput::GBuffer);
+			ViewContext.SetupStageTwo(LightingChannelsTexture, LumenFrameTemporaries, ComputePassFlags);
 
-			ViewContext.GenerateSamples(				 
-				LightingChannelsTexture,
-				0 /* ShadingPassIndex */);
+			ViewContext.GenerateSamples(LightingChannelsTexture, 0 /* ShadingPassIndex */, ComputePassFlags);
+
+			if (!ViewContext.AreVolumeSamplesGenerated())
+			{
+				ViewContext.GenerateVolumeSamples(ComputePassFlags);
+			}
 
 			// Mark VSM pages for any required samples
 			ViewContext.MarkVSMPages(VirtualShadowMapArray);
@@ -1929,25 +2123,21 @@ TSharedPtr<FMegaLightsFrameTemporaries> FDeferredShadingSceneRenderer::GenerateM
 		{
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bHairStrands, "HairStrands");
 
-			ViewContextsHairStrands.Setup(
-				LightingChannelsTexture, 
-				LumenFrameTemporaries,
+			ViewContextsHairStrands.SetupStageOne(
 				false /*bShouldRenderVolumetricFog*/,
 				false /*bShouldRenderTranslucencyVolume*/,
-				BlueNoiseUniformBuffer, 
+				MegaLightsFrameTemporaries->BlueNoiseUniformBuffer,
 				EMegaLightsInput::HairStrands);
 
-			ViewContextsHairStrands.GenerateSamples(
-				LightingChannelsTexture,
-				0 /* ShadingPassIndex */);
+			ViewContextsHairStrands.SetupStageTwo(LightingChannelsTexture, LumenFrameTemporaries, ComputePassFlags);
+
+			ViewContextsHairStrands.GenerateSamples(LightingChannelsTexture, 0 /* ShadingPassIndex */, ComputePassFlags);
 
 			ViewContextsHairStrands.MarkVSMPages(VirtualShadowMapArray);
 		}
 	}
 
 	GMegaLightsDebugVisualizeLightComplexityDump = 0;
-
-	return MegaLightsFrameTemporaries;
 }
 
 static void RenderMegaLightsViewContext(
@@ -1970,9 +2160,11 @@ static void RenderMegaLightsViewContext(
 		// We've already generated sample 0 separately, but following passes need new samples
 		if (ShadingPassIndex > 0)
 		{
-			ViewContext.TileClassificationMark(ShadingPassIndex);
+			ViewContext.TileClassificationMark(ShadingPassIndex, ERDGPassFlags::Compute);
 
-			ViewContext.GenerateSamples(LightingChannelsTexture, ShadingPassIndex);
+			ViewContext.GenerateSamples(LightingChannelsTexture, ShadingPassIndex, ERDGPassFlags::Compute);
+
+			ViewContext.GenerateVolumeSamples(ERDGPassFlags::Compute);
 		}
 						
 		ViewContext.RayTrace(

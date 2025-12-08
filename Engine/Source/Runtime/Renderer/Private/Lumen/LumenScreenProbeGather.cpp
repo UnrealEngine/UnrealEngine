@@ -2124,6 +2124,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 	FLumenSceneFrameTemporaries& FrameTemporaries,
 	FRDGTextureRef LightingChannelsTexture,
 	FViewInfo& View,
+	int32 ViewIndex,
 	FPreviousViewInfo* PreviousViewInfos,
 	FLumenMeshSDFGridParameters& MeshSDFGridParameters,
 	LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
@@ -2178,7 +2179,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 			SceneTextures, 
 			FrameTemporaries, 
 			LightingChannelsTexture, 
-			View, 
+			View,
+			ViewIndex,
 			PreviousViewInfos, 
 			MeshSDFGridParameters, 
 			RadianceCacheParameters, 
@@ -2198,6 +2200,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	FLumenSceneFrameTemporaries& FrameTemporaries,
 	FRDGTextureRef LightingChannelsTexture,
 	FViewInfo& View,
+	int32 ViewIndex,
 	FPreviousViewInfo* PreviousViewInfos,
 	FLumenMeshSDFGridParameters& MeshSDFGridParameters,
 	LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
@@ -2469,6 +2472,12 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 			FMarkUsedRadianceCacheProbes GraphicsMarkUsedRadianceCacheProbesCallbacks;
 			FMarkUsedRadianceCacheProbes ComputeMarkUsedRadianceCacheProbesCallbacks;
 
+			FRDGTextureRef RadianceProbeIndirectionTexture = nullptr;
+			if (FrameTemporaries.ScreenProbeGatherRadianceCacheIndirectionTextures.IsValidIndex(ViewIndex))
+			{
+				RadianceProbeIndirectionTexture = FrameTemporaries.ScreenProbeGatherRadianceCacheIndirectionTextures[ViewIndex];
+			}
+
 			ComputeMarkUsedRadianceCacheProbesCallbacks.AddLambda([ComputePassFlags](
 				FRDGBuilder& GraphBuilder,
 				const FViewInfo& View,
@@ -2508,7 +2517,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 					});
 			}
 
-			if (Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily))
+			if (!RadianceProbeIndirectionTexture && Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily))
 			{
 				const FSceneRenderer& SceneRenderer = *this;
 				FViewInfo& ViewNonConst = View;
@@ -2537,7 +2546,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 				nullptr,
 				nullptr,
 				MoveTemp(GraphicsMarkUsedRadianceCacheProbesCallbacks),
-				MoveTemp(ComputeMarkUsedRadianceCacheProbesCallbacks)));
+				MoveTemp(ComputeMarkUsedRadianceCacheProbesCallbacks),
+				RadianceProbeIndirectionTexture));
 
 			OutputArray.Add(LumenRadianceCache::FUpdateOutputs(
 				View.ViewState->Lumen.RadianceCacheState,
@@ -2748,4 +2758,45 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	}
 
 	return DenoiserOutputs;
+}
+
+void FDeferredShadingSceneRenderer::MarkLumenRadianceCacheForTranslucencyReflections(
+	FRDGBuilder& GraphBuilder,
+	const FSceneTextures& SceneTextures,
+	FLumenSceneFrameTemporaries& FrameTemporaries)
+{
+	extern int32 GRadianceCacheUpdate;
+
+	if (ViewFamily.EngineShowFlags.VisualizeLightCulling
+		|| Lumen::GetFinalGatherMethod(ViewFamily, ShaderPlatform) != ELumenFinalGatherMethod::ScreenProbeGather
+		|| !GLumenScreenProbeGather
+		|| !LumenScreenProbeGather::UseRadianceCache()
+		|| !Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily)
+		|| !GRadianceCacheUpdate)
+	{
+		return;
+	}
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenScreenProbeGather, "LumenScreenProbeGather");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, LumenScreenProbeGather);
+
+	check(FrameTemporaries.ScreenProbeGatherRadianceCacheIndirectionTextures.IsEmpty());
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+	{
+		FViewInfo& View = Views[ViewIndex];
+
+		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
+
+		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+		FRDGTextureRef RadianceProbeIndirectionTexture = nullptr;
+
+		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
+		{
+			RadianceProbeIndirectionTexture = LumenRadianceCache::MarkForTranslucencyReflections(GraphBuilder, View, *this, SceneTextures);
+		}
+
+		FrameTemporaries.ScreenProbeGatherRadianceCacheIndirectionTextures.Add(RadianceProbeIndirectionTexture);
+	}
 }

@@ -100,6 +100,38 @@ ENUM_CLASS_FLAGS(EMegaLightsDebugTarget)
 // Internal functions, don't use outside of the MegaLights
 namespace MegaLights
 {
+	BEGIN_SHADER_PARAMETER_STRUCT(FCompactedTraceParameters, )
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, CompactedTraceTexelAllocator)
+	END_SHADER_PARAMETER_STRUCT()
+
+	struct FTraceStats
+	{
+		FRDGBufferRef VSM = nullptr;
+		FRDGBufferRef Screen = nullptr;
+		FRDGBufferRef World = nullptr;
+		FRDGBufferRef WorldMaterialRetrace = nullptr;
+		FRDGBufferRef Volume = nullptr;
+		FRDGBufferRef TranslucencyVolume[TVC_MAX] = {};
+	};
+
+	struct FVolumeCompactedTraceParameters
+	{
+		FCompactedTraceParameters Volume;
+		FCompactedTraceParameters TranslucencyVolume[TVC_MAX];
+	};
+
+	struct FVolumeLightSampleParameters
+	{
+		FIntVector VolumeSampleBufferSize;
+		FRDGTextureRef VolumeLightSamples;
+		FRDGTextureRef VolumeLightSampleRays;
+		FIntVector TranslucencyVolumeSampleBufferSize;
+		TConstArrayView<FRDGTextureRef> TranslucencyVolumeLightSamples;
+		TConstArrayView<FRDGTextureRef> TranslucencyVolumeLightSampleRays;
+	};
+
 	void RayTraceLightSamples(
 		const FSceneViewFamily& ViewFamily,
 		const FViewInfo& View, int32 ViewIndex,
@@ -110,18 +142,25 @@ namespace MegaLights
 		const FIntPoint SampleBufferSize,
 		FRDGTextureRef LightSamples,
 		FRDGTextureRef LightSampleRays,
-		FIntVector VolumeSampleBufferSize,
-		FRDGTextureRef VolumeLightSamples,
-		FRDGTextureRef VolumeLightSampleRays,
-		FIntVector TranslucencyVolumeSampleBufferSize,
-		TArrayView<FRDGTextureRef> TranslucencyVolumeLightSamples,
-		TArrayView<FRDGTextureRef> TranslucencyVolumeLightSampleRays,
 		const FMegaLightsParameters& MegaLightsParameters,
 		const FMegaLightsVolumeParameters& MegaLightsVolumeParameters,
 		const FMegaLightsVolumeParameters& MegaLightsTranslucencyVolumeParameters,
+		const FVolumeLightSampleParameters* VolumeLightSampleParameters,
+		const FTraceStats* VolumeTraceStats,
 		EMegaLightsInput InputType,
 		bool bDebug
 	);
+
+	FTraceStats RayTraceVolumeLightSamples(
+		FRDGBuilder& GraphBuilder,
+		const FViewInfo& View,
+		const FSceneViewFamily& ViewFamily,
+		const FMegaLightsParameters& MegaLightsParameters,
+		const FMegaLightsVolumeParameters& MegaLightsVolumeParameters,
+		const FMegaLightsVolumeParameters& MegaLightsTranslucencyVolumeParameters,
+		const FVolumeLightSampleParameters& LightSampleParameters,
+		const FVolumeCompactedTraceParameters* CompactedTraceParameters,
+		ERDGPassFlags ComputePassFlags);
 
 	void MarkVSMPages(
 		const FViewInfo& View, int32 ViewIndex,
@@ -233,19 +272,27 @@ public:
 	{
 	}
 
-	FRDGTextureRef TileClassificationMark(uint32 ShadingPassIndex);
+	FRDGTextureRef TileClassificationMark(uint32 ShadingPassIndex, ERDGPassFlags ComputePassFlags);
 
-	void Setup(
-		FRDGTextureRef LightingChannelsTexture,
-		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+	// Dependency: HZB, light grid, light function atlas
+	void SetupStageOne(
 		const bool bInShouldRenderVolumetricFog,
 		const bool bInShouldRenderTranslucencyVolume,
 		TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer,
 		EMegaLightsInput InInputType);
 
+	// Dependency: base pass, hairstrands base pass, stochastic lighting mark, lighting channel texture
+	void SetupStageTwo(
+		FRDGTextureRef LightingChannelsTexture,
+		FLumenSceneFrameTemporaries& LumenFrameTemporaries,
+		ERDGPassFlags ComputePassFlags);
+
 	void GenerateSamples(
 		FRDGTextureRef LightingChannelsTexture,
-		uint32 ShadingPassIndex);
+		uint32 ShadingPassIndex,
+		ERDGPassFlags ComputePassFlags);
+
+	void GenerateVolumeSamples(ERDGPassFlags ComputePassFlags);
 
 	void MarkVSMPages(
 		const FVirtualShadowMapArray& VirtualShadowMapArray);
@@ -255,24 +302,49 @@ public:
 		const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 		uint32 ShadingPassIndex);
 
+	void VolumeRayTrace(ERDGPassFlags ComputePassFlags);
+
 	void Resolve(
 		FRDGTextureRef OutputColorTarget,
 		FMegaLightsVolume* MegaLightsVolume,
 		uint32 ShadingPassIndex);
+
+	FMegaLightsVolume VolumeResolve(ERDGPassFlags ComputePassFlags);
 
 	void DenoiseLighting(FRDGTextureRef OutputColorTarget);
 
 	void DispatchDebugTileClassificationPasses();
 	void DispatchVisualizeLightsPasses();
 
-	bool AreSamplesGenerated()
+	bool AreSamplesGenerated() const
 	{
 		return bSamplesGenerated;
+	}
+
+	bool AreVolumeSamplesGenerated() const
+	{
+		return bVolumeSamplesGenerated;
+	}
+
+	bool VolumeUseAsyncCompute() const;
+
+	bool GenerateSamplesUseAsyncCompute() const;
+
+	bool ShouldRenderTranslucencyVolume() const
+	{
+		return bShouldRenderTranslucencyVolume;
 	}
 
 	uint32 GetReferenceShadingPassCount() const { return ReferenceShadingPassCount; }
 
 private:
+	bool IsAsyncComputeAllowed() const;
+
+	void InitVolumeVisibleLightHash(ERDGPassFlags ComputePassFlags);
+	void BuildVolumeVisibleLightHash(ERDGPassFlags ComputePassFlags);
+	void FilterVolumeVisibleLightHash(ERDGPassFlags ComputePassFlags);
+	FMegaLightsVolume ShadeVolumeLightSamples(uint32 ShadingPassIndex, ERDGPassFlags ComputePassFlags);
+
 	FRDGBuilder& GraphBuilder;
 	const int32 ViewIndex;
 	const FViewInfo& View;
@@ -282,6 +354,9 @@ private:
 	const bool bUseVSM;
 
 	bool bSamplesGenerated = false;
+	bool bVolumeSamplesGenerated = false;
+	bool bVolumeRaysTraced = false;
+	bool bVolumeLightingResolved = false;
 
 	EMegaLightsInput InputType;
 
@@ -325,6 +400,7 @@ private:
 	FIntVector NumSamplesPerTranslucencyVoxel3d;
 
 	FIntPoint ViewSizeInTiles;
+	FIntPoint DownsampledViewSizeInTiles;
 
 	uint32 VisibleLightHashBufferSize;
 	FIntPoint VisibleLightHashSizeInTiles;
@@ -424,6 +500,8 @@ private:
 	FRDGTextureRef TranslucencyVolumeResolvedLightingAmbient[TVC_MAX] = {};
 	FRDGTextureRef TranslucencyVolumeResolvedLightingDirectional[TVC_MAX] = {};
 	FRDGBufferRef TranslucencyVolumeVisibleLightHash[TVC_MAX] = {};
+
+	MegaLights::FTraceStats VolumeTraceStats;
 };
 
 class FGPUBufferReadbackCollection

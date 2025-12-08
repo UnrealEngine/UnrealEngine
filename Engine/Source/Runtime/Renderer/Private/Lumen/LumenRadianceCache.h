@@ -57,6 +57,7 @@ namespace LumenRadianceCache
 		const FViewInfo& View;
 		const FScreenProbeParameters* ScreenProbeParameters;
 		FRDGBufferSRVRef BRDFProbabilityDensityFunctionSH;
+		FRDGTextureRef RadianceProbeIndirectionTexture;
 
 		FMarkUsedRadianceCacheProbes GraphicsMarkUsedRadianceCacheProbes;
 		FMarkUsedRadianceCacheProbes ComputeMarkUsedRadianceCacheProbes;
@@ -68,12 +69,14 @@ namespace LumenRadianceCache
 			const FScreenProbeParameters* InScreenProbeParameters,
 			FRDGBufferSRVRef InBRDFProbabilityDensityFunctionSH,
 			FMarkUsedRadianceCacheProbes&& InGraphicsMarkUsedRadianceCacheProbes,
-			FMarkUsedRadianceCacheProbes&& InComputeMarkUsedRadianceCacheProbes) :
+			FMarkUsedRadianceCacheProbes&& InComputeMarkUsedRadianceCacheProbes,
+			FRDGTextureRef InRadianceProbeIndirectionTexture = nullptr) :
 			RadianceCacheInputs(InRadianceCacheInputs),
 			Configuration(InConfiguration),
 			View(InView),
 			ScreenProbeParameters(InScreenProbeParameters),
 			BRDFProbabilityDensityFunctionSH(InBRDFProbabilityDensityFunctionSH),
+			RadianceProbeIndirectionTexture(InRadianceProbeIndirectionTexture),
 			GraphicsMarkUsedRadianceCacheProbes(MoveTemp(InGraphicsMarkUsedRadianceCacheProbes)),
 			ComputeMarkUsedRadianceCacheProbes(MoveTemp(InComputeMarkUsedRadianceCacheProbes))
 		{}
@@ -114,6 +117,12 @@ namespace LumenRadianceCache
 		const FSceneTextures& SceneTextures,
 		bool bPropagateGlobalLightingChange,
 		ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute);
+
+	FRDGTextureRef MarkForTranslucencyReflections(
+		FRDGBuilder& GraphBuilder,
+		FViewInfo& View,
+		const FSceneRenderer& SceneRenderer,
+		const FSceneTextures& SceneTextures);
 
 	ERDGPassFlags GetLumenSceneLightingComputePassFlags(const FEngineShowFlags& EngineShowFlags);
 	bool UseHitLighting(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod);

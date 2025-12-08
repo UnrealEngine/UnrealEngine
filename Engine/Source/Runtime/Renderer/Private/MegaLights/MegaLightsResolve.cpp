@@ -631,18 +631,278 @@ class FMegaLightHairTransmittanceCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FMegaLightHairTransmittanceCS, "/Engine/Private/MegaLights/MegaLights.usf", "HairTransmittanceCS", SF_Compute);
 
+void FMegaLightsViewContext::InitVolumeVisibleLightHash(ERDGPassFlags ComputePassFlags)
+{
+	if (bVolumeEnabled && bVolumeGuideByHistory)
+	{
+		VolumeVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), TEXT("MegaLights.Volume.VisibleLightHash"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumeVisibleLightHash), 0, ComputePassFlags);
+	}
+
+	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && !bUnifiedVolume)
+	{
+		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
+		{
+			TranslucencyVolumeVisibleLightHash[CascadeIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeVisibleLightHashBufferSize), TEXT("MegaLights.TranslucencyVolume.VisibleLightHash"));
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TranslucencyVolumeVisibleLightHash[CascadeIndex]), 0, ComputePassFlags);
+		}
+	}
+}
+
+void FMegaLightsViewContext::BuildVolumeVisibleLightHash(ERDGPassFlags ComputePassFlags)
+{
+	if (bVolumeEnabled && bVolumeGuideByHistory)
+	{
+		FVolumeVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeVisibleLightHashCS::FParameters>();
+		PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(VolumeVisibleLightHash);
+		PassParameters->MegaLightsParameters = MegaLightsParameters;
+		PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
+		PassParameters->LightSamples = VolumeLightSamples;
+		PassParameters->VolumeVisibleLightHashTileSize = VolumeVisibleLightHashTileSize;
+		PassParameters->VolumeVisibleLightHashViewSizeInTiles = VolumeVisibleLightHashViewSizeInTiles;
+
+		FVolumeVisibleLightHashCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FVolumeVisibleLightHashCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
+		PermutationVector.Set<FVolumeVisibleLightHashCS::FTranslucencyLightingVolume>(false);
+		PermutationVector.Set<FVolumeVisibleLightHashCS::FDebugMode>(bVolumeDebug);
+		auto ComputeShader = View.ShaderMap->GetShader<FVolumeVisibleLightHashCS>(PermutationVector);
+
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(VolumeVisibleLightHashViewSizeInTiles, FVolumeVisibleLightHashCS::GetGroupSize());
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("VolumeVisibleLightHash"),
+			ComputePassFlags,
+			ComputeShader,
+			PassParameters,
+			GroupCount);
+	}
+
+	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && !bUnifiedVolume)
+	{
+		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
+		{
+			FVolumeVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeVisibleLightHashCS::FParameters>();
+			PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(TranslucencyVolumeVisibleLightHash[CascadeIndex]);
+			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->MegaLightsVolumeParameters = MegaLightsTranslucencyVolumeParameters;
+			PassParameters->MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = CascadeIndex;
+			PassParameters->LightSamples = TranslucencyVolumeLightSamples[CascadeIndex];
+			PassParameters->VolumeVisibleLightHashTileSize = TranslucencyVolumeVisibleLightHashTileSize;
+			PassParameters->VolumeVisibleLightHashViewSizeInTiles = TranslucencyVolumeVisibleLightHashSizeInTiles;
+
+			FVolumeVisibleLightHashCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FVolumeVisibleLightHashCS::FNumSamplesPerVoxel1d>(NumSamplesPerTranslucencyVoxel3d.X * NumSamplesPerTranslucencyVoxel3d.Y * NumSamplesPerTranslucencyVoxel3d.Z);
+			PermutationVector.Set<FVolumeVisibleLightHashCS::FTranslucencyLightingVolume>(true);
+			PermutationVector.Set<FVolumeVisibleLightHashCS::FDebugMode>(bTranslucencyVolumeDebug);
+			auto ComputeShader = View.ShaderMap->GetShader<FVolumeVisibleLightHashCS>(PermutationVector);
+
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(TranslucencyVolumeVisibleLightHashSizeInTiles, FVolumeVisibleLightHashCS::GetGroupSize());
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("TranslucencyVolumeVisibleLightHash"),
+				ComputePassFlags,
+				ComputeShader,
+				PassParameters,
+				GroupCount);
+		}
+	}
+}
+
+void FMegaLightsViewContext::FilterVolumeVisibleLightHash(ERDGPassFlags ComputePassFlags)
+{
+	if (bVolumeEnabled && bVolumeGuideByHistory && CVarMegaLightsVolumeGuideByHistoryFilter.GetValueOnRenderThread())
+	{
+		FRDGBufferRef VolumeFilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), TEXT("MegaLights.Volume.FilteredVisibleLightHash"));
+
+		FVolumeFilterVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeFilterVisibleLightHashCS::FParameters>();
+		PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(VolumeFilteredVisibleLightHash);
+		PassParameters->MegaLightsParameters = MegaLightsParameters;
+		PassParameters->VolumeVisibleLightHashViewSizeInTiles = VolumeVisibleLightHashViewSizeInTiles;
+		PassParameters->VisibleLightHashBuffer = GraphBuilder.CreateSRV(VolumeVisibleLightHash);
+
+		FVolumeFilterVisibleLightHashCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FVolumeFilterVisibleLightHashCS::FDebugMode>(bVolumeDebug);
+		auto ComputeShader = View.ShaderMap->GetShader<FVolumeFilterVisibleLightHashCS>(PermutationVector);
+
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(VolumeVisibleLightHashViewSizeInTiles, FVolumeFilterVisibleLightHashCS::GetGroupSize());
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("VolumeFilterVisibleLightHash"),
+			ComputePassFlags,
+			ComputeShader,
+			PassParameters,
+			GroupCount);
+
+		VolumeVisibleLightHash = VolumeFilteredVisibleLightHash;
+	}
+
+	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && CVarMegaLightsTranslucencyVolumeGuideByHistoryFilter.GetValueOnRenderThread() && !bUnifiedVolume)
+	{
+		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
+		{
+			FRDGBufferRef TranslucencyVolumeFilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeVisibleLightHashBufferSize), TEXT("MegaLights.TranslucencyVolume.FilteredVisibleLightHash"));
+
+			FVolumeFilterVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeFilterVisibleLightHashCS::FParameters>();
+			PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(TranslucencyVolumeFilteredVisibleLightHash);
+			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->VolumeVisibleLightHashViewSizeInTiles = TranslucencyVolumeVisibleLightHashSizeInTiles;
+			PassParameters->VisibleLightHashBuffer = GraphBuilder.CreateSRV(TranslucencyVolumeVisibleLightHash[CascadeIndex]);
+
+			FVolumeFilterVisibleLightHashCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FVolumeFilterVisibleLightHashCS::FDebugMode>(bTranslucencyVolumeDebug);
+			auto ComputeShader = View.ShaderMap->GetShader<FVolumeFilterVisibleLightHashCS>(PermutationVector);
+
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(TranslucencyVolumeVisibleLightHashSizeInTiles, FVolumeFilterVisibleLightHashCS::GetGroupSize());
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("TranslucencyVolumeFilterVisibleLightHash"),
+				ComputePassFlags,
+				ComputeShader,
+				PassParameters,
+				GroupCount);
+
+			TranslucencyVolumeVisibleLightHash[CascadeIndex] = TranslucencyVolumeFilteredVisibleLightHash;
+		}
+	}
+}
+
+FMegaLightsVolume FMegaLightsViewContext::ShadeVolumeLightSamples(uint32 ShadingPassIndex, ERDGPassFlags ComputePassFlags)
+{
+	FMegaLightsVolume Result;
+
+	if (MegaLights::UseVolume() && bShouldRenderVolumetricFog)
+	{
+		if (ShadingPassIndex == 0)
+		{
+			VolumeResolvedLighting = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create3D(VolumetricFogParamaters.ResourceGridSizeInt, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
+				TEXT("MegaLights.Volume.ResolvedLighting"));
+		}
+
+		FVolumeShadeLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeShadeLightSamplesCS::FParameters>();
+		PassParameters->RWVolumeResolvedLighting = GraphBuilder.CreateUAV(VolumeResolvedLighting);
+		PassParameters->MegaLightsParameters = MegaLightsParameters;
+		PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
+		PassParameters->VolumeLightSamples = VolumeLightSamples;
+		PassParameters->ShadingPassIndex = ShadingPassIndex;
+
+		// patch relevant parameters to match volumetric fog
+		PassParameters->MegaLightsVolumeParameters.VolumeViewSize = VolumetricFogParamaters.ViewGridSizeInt;
+		PassParameters->MegaLightsVolumeParameters.VolumeInvBufferSize = FVector3f(1.0f / VolumetricFogParamaters.ResourceGridSizeInt.X, 1.0f / VolumetricFogParamaters.ResourceGridSizeInt.Y, 1.0f / VolumetricFogParamaters.ResourceGridSizeInt.Z);
+		PassParameters->MegaLightsVolumeParameters.MegaLightsVolumeZParams = VolumetricFogParamaters.GridZParams;
+		PassParameters->MegaLightsVolumeParameters.MegaLightsVolumePixelSize = VolumetricFogParamaters.FogGridToPixelXY.X;
+
+		FVolumeShadeLightSamplesCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FVolumeShadeLightSamplesCS::FTranslucencyLightingVolume>(false);
+		PermutationVector.Set<FVolumeShadeLightSamplesCS::FResampleVolume>(bUnifiedVolume);
+		PermutationVector.Set<FVolumeShadeLightSamplesCS::FDownsampleFactor>(VolumeDownsampleFactor);
+		PermutationVector.Set<FVolumeShadeLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
+		PermutationVector.Set<FVolumeShadeLightSamplesCS::FLightSoftFading>(PassParameters->MegaLightsVolumeParameters.LightSoftFading > 0.0f);
+		PermutationVector.Set<FVolumeShadeLightSamplesCS::FUseLightFunctionAtlas>(bUseLightFunctionAtlas && MegaLightsVolume::UsesLightFunction());
+		PermutationVector.Set<FVolumeShadeLightSamplesCS::FDebugMode>(bVolumeDebug);
+		PermutationVector.Set<FVolumeShadeLightSamplesCS::FReferenceMode>(bReferenceMode);
+		auto ComputeShader = View.ShaderMap->GetShader<FVolumeShadeLightSamplesCS>(PermutationVector);
+
+		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(VolumetricFogParamaters.ViewGridSizeInt, FVolumeShadeLightSamplesCS::GetGroupSize());
+
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("VolumeShadeLightSamples"),
+			ComputePassFlags,
+			ComputeShader,
+			PassParameters,
+			GroupCount);
+
+		Result.Texture = VolumeResolvedLighting;
+	}
+
+	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume)
+	{
+		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
+		{
+			if (ShadingPassIndex == 0)
+			{
+				TranslucencyVolumeResolvedLightingAmbient[CascadeIndex] = GraphBuilder.CreateTexture(
+					FRDGTextureDesc::Create3D(TranslucencyVolumeBufferSize, AccumulatedRGBALightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
+					TEXT("MegaLights.TranslucencyVolume.ResolvedLightingAmbient"));
+				TranslucencyVolumeResolvedLightingDirectional[CascadeIndex] = GraphBuilder.CreateTexture(
+					FRDGTextureDesc::Create3D(TranslucencyVolumeBufferSize, AccumulatedRGBALightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
+					TEXT("MegaLights.TranslucencyVolume.ResolvedLightingDirectional"));
+			}
+
+			const FViewInfo::FTranslucencyVolumeMarkData& VolumeMarkData = View.TranslucencyVolumeMarkData[CascadeIndex];
+			const bool bUseVolumeMarkTexture = IsTranslucencyLightingVolumeUsingVoxelMarking() && VolumeMarkData.MarkTexture != nullptr;
+
+			FVolumeShadeLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeShadeLightSamplesCS::FParameters>();
+			PassParameters->RWTranslucencyVolumeResolvedLightingAmbient = GraphBuilder.CreateUAV(TranslucencyVolumeResolvedLightingAmbient[CascadeIndex]);
+			PassParameters->RWTranslucencyVolumeResolvedLightingDirectional = GraphBuilder.CreateUAV(TranslucencyVolumeResolvedLightingDirectional[CascadeIndex]);
+			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->MegaLightsVolumeParameters = MegaLightsTranslucencyVolumeParameters;
+			PassParameters->MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = CascadeIndex;
+			PassParameters->VolumeLightSamples = bUnifiedVolume ? VolumeLightSamples : TranslucencyVolumeLightSamples[CascadeIndex];
+			PassParameters->ShadingPassIndex = ShadingPassIndex;
+
+			FVolumeShadeLightSamplesCS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FTranslucencyLightingVolume>(true);
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FResampleVolume>(bUnifiedVolume);
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FDownsampleFactor>(TranslucencyVolumeDownsampleFactor);
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerTranslucencyVoxel3d.X * NumSamplesPerTranslucencyVoxel3d.Y * NumSamplesPerTranslucencyVoxel3d.Z);
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FLightSoftFading>(false);
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FUseLightFunctionAtlas >(bUseLightFunctionAtlas && MegaLightsTranslucencyVolume::UsesLightFunction());
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FDebugMode>(bTranslucencyVolumeDebug);
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FReferenceMode>(bReferenceMode);
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FIndirectVoxelDispatch>(bUseVolumeMarkTexture);
+			auto ComputeShader = View.ShaderMap->GetShader<FVolumeShadeLightSamplesCS>(PermutationVector);
+
+			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(TranslucencyVolumeBufferSize, FVolumeShadeLightSamplesCS::GetGroupSize());
+
+			if (bUseVolumeMarkTexture)
+			{
+				PassParameters->VoxelAllocator = GraphBuilder.CreateSRV(VolumeMarkData.VoxelAllocator);
+				PassParameters->VoxelData = GraphBuilder.CreateSRV(VolumeMarkData.VoxelData);
+				PassParameters->IndirectArgs = VolumeMarkData.VoxelIndirectArgs;
+
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("TranslucencyVolumeShadeLightSamples Cascade:%d", CascadeIndex),
+					ComputePassFlags,
+					ComputeShader,
+					PassParameters,
+					VolumeMarkData.VoxelIndirectArgs,
+					0);
+			}
+			else
+			{
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("TranslucencyVolumeShadeLightSamples Cascade:%d", CascadeIndex),
+					ComputePassFlags,
+					ComputeShader,
+					PassParameters,
+					GroupCount);
+			}
+
+			Result.TranslucencyAmbient[CascadeIndex] = TranslucencyVolumeResolvedLightingAmbient[CascadeIndex];
+			Result.TranslucencyDirectional[CascadeIndex] = TranslucencyVolumeResolvedLightingDirectional[CascadeIndex];
+		}
+	}
+
+	return Result;
+}
+
 void FMegaLightsViewContext::Resolve(
 	FRDGTextureRef OutputColorTarget,
 	FMegaLightsVolume* MegaLightsVolume,
 	uint32 ShadingPassIndex)
 {
-	if (MegaLightsVolume)
-	{
-		MegaLightsVolume->Texture = nullptr;
-	}
-
+	ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
 	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
 	const bool bReprojectPrevResolvedLighting = bNeighborhoodClampUsePrevLighting && PrevResolvedDiffuse;
+	const bool bResolveVolumeLighting = MegaLightsVolume != nullptr && (!bVolumeLightingResolved || ShadingPassIndex > 0);
 
 	if (bReprojectPrevResolvedLighting)
 	{
@@ -679,6 +939,7 @@ void FMegaLightsViewContext::Resolve(
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("ReprojectPrevResolvedLighting"),
+			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			GroupCount);
@@ -712,6 +973,7 @@ void FMegaLightsViewContext::Resolve(
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("HairTransmittanceCS"),
+			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			GroupCount);
@@ -734,22 +996,12 @@ void FMegaLightsViewContext::Resolve(
 
 	VisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), TEXT("MegaLights.VisibleLightHash"));
 	VisibleLightMaskHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VisibleLightHashBufferSize), TEXT("MegaLights.VisibleLightMaskHash"));
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightHash), 0);
-	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightMaskHash), 0);
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightHash), 0, ComputePassFlags);
+	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightMaskHash), 0, ComputePassFlags);
 
-	if (bVolumeEnabled && bVolumeGuideByHistory)
+	if (bResolveVolumeLighting)
 	{
-		VolumeVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), TEXT("MegaLights.Volume.VisibleLightHash"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumeVisibleLightHash), 0);
-	}
-
-	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && !bUnifiedVolume)
-	{
-		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
-		{
-			TranslucencyVolumeVisibleLightHash[CascadeIndex] = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeVisibleLightHashBufferSize), TEXT("MegaLights.TranslucencyVolume.VisibleLightHash"));
-			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TranslucencyVolumeVisibleLightHash[CascadeIndex]), 0);
-		}
+		InitVolumeVisibleLightHash(ComputePassFlags);
 	}
 
 	// Shade light samples
@@ -776,6 +1028,7 @@ void FMegaLightsViewContext::Resolve(
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("ClearResolvedLighting"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				TileIndirectArgs,
@@ -834,6 +1087,7 @@ void FMegaLightsViewContext::Resolve(
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("ShadeLightSamples TileType:%s Sample:%d", MegaLights::GetTileTypeString(TileType), SampleIt),
+					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
 					TileIndirectArgs,
@@ -862,185 +1116,17 @@ void FMegaLightsViewContext::Resolve(
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("VisibleLightHash"),
+			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			GroupCount);
 	}
 
-	if (bVolumeEnabled && bVolumeGuideByHistory)
+	if (bResolveVolumeLighting)
 	{
-		FVolumeVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeVisibleLightHashCS::FParameters>();
-		PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(VolumeVisibleLightHash);
-		PassParameters->MegaLightsParameters = MegaLightsParameters;
-		PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
-		PassParameters->LightSamples = VolumeLightSamples;
-		PassParameters->VolumeVisibleLightHashTileSize = VolumeVisibleLightHashTileSize;
-		PassParameters->VolumeVisibleLightHashViewSizeInTiles = VolumeVisibleLightHashViewSizeInTiles;
+		BuildVolumeVisibleLightHash(ComputePassFlags);
 
-		FVolumeVisibleLightHashCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FVolumeVisibleLightHashCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
-		PermutationVector.Set<FVolumeVisibleLightHashCS::FTranslucencyLightingVolume>(false);
-		PermutationVector.Set<FVolumeVisibleLightHashCS::FDebugMode>(bDebugPass);
-		auto ComputeShader = View.ShaderMap->GetShader<FVolumeVisibleLightHashCS>(PermutationVector);
-
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(VolumeVisibleLightHashViewSizeInTiles, FVolumeVisibleLightHashCS::GetGroupSize());
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("VolumeVisibleLightHash"),
-			ComputeShader,
-			PassParameters,
-			GroupCount);
-	}
-
-	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && !bUnifiedVolume)
-	{
-		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
-		{
-			FVolumeVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeVisibleLightHashCS::FParameters>();
-			PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(TranslucencyVolumeVisibleLightHash[CascadeIndex]);
-			PassParameters->MegaLightsParameters = MegaLightsParameters;
-			PassParameters->MegaLightsVolumeParameters = MegaLightsTranslucencyVolumeParameters;
-			PassParameters->MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = CascadeIndex;
-			PassParameters->LightSamples = TranslucencyVolumeLightSamples[CascadeIndex];
-			PassParameters->VolumeVisibleLightHashTileSize = TranslucencyVolumeVisibleLightHashTileSize;
-			PassParameters->VolumeVisibleLightHashViewSizeInTiles = TranslucencyVolumeVisibleLightHashSizeInTiles;
-
-			FVolumeVisibleLightHashCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FVolumeVisibleLightHashCS::FNumSamplesPerVoxel1d>(NumSamplesPerTranslucencyVoxel3d.X * NumSamplesPerTranslucencyVoxel3d.Y * NumSamplesPerTranslucencyVoxel3d.Z);
-			PermutationVector.Set<FVolumeVisibleLightHashCS::FTranslucencyLightingVolume>(true);
-			PermutationVector.Set<FVolumeVisibleLightHashCS::FDebugMode>(bDebugPass);
-			auto ComputeShader = View.ShaderMap->GetShader<FVolumeVisibleLightHashCS>(PermutationVector);
-
-			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(TranslucencyVolumeVisibleLightHashSizeInTiles, FVolumeVisibleLightHashCS::GetGroupSize());
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("TranslucencyVolumeVisibleLightHash"),
-				ComputeShader,
-				PassParameters,
-				GroupCount);
-		}
-	}
-
-	if (MegaLights::UseVolume() && bShouldRenderVolumetricFog)
-	{
-		if (ShadingPassIndex == 0)
-		{
-			VolumeResolvedLighting = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create3D(VolumetricFogParamaters.ResourceGridSizeInt, AccumulatedRGBLightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
-				TEXT("MegaLights.Volume.ResolvedLighting"));
-		}
-
-		FVolumeShadeLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeShadeLightSamplesCS::FParameters>();
-		PassParameters->RWVolumeResolvedLighting = GraphBuilder.CreateUAV(VolumeResolvedLighting);
-		PassParameters->MegaLightsParameters = MegaLightsParameters;
-		PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
-		PassParameters->VolumeLightSamples = VolumeLightSamples;
-		PassParameters->ShadingPassIndex = ShadingPassIndex;
-
-		// patch relevant parameters to match volumetric fog
-		PassParameters->MegaLightsVolumeParameters.VolumeViewSize = VolumetricFogParamaters.ViewGridSizeInt;
-		PassParameters->MegaLightsVolumeParameters.VolumeInvBufferSize = FVector3f(1.0f / VolumetricFogParamaters.ResourceGridSizeInt.X, 1.0f / VolumetricFogParamaters.ResourceGridSizeInt.Y, 1.0f / VolumetricFogParamaters.ResourceGridSizeInt.Z);
-		PassParameters->MegaLightsVolumeParameters.MegaLightsVolumeZParams = VolumetricFogParamaters.GridZParams;
-		PassParameters->MegaLightsVolumeParameters.MegaLightsVolumePixelSize = VolumetricFogParamaters.FogGridToPixelXY.X;
-
-		FVolumeShadeLightSamplesCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FVolumeShadeLightSamplesCS::FTranslucencyLightingVolume>(false);
-		PermutationVector.Set<FVolumeShadeLightSamplesCS::FResampleVolume>(bUnifiedVolume);
-		PermutationVector.Set<FVolumeShadeLightSamplesCS::FDownsampleFactor>(VolumeDownsampleFactor);
-		PermutationVector.Set<FVolumeShadeLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
-		PermutationVector.Set<FVolumeShadeLightSamplesCS::FLightSoftFading>(PassParameters->MegaLightsVolumeParameters.LightSoftFading > 0.0f);
-		PermutationVector.Set<FVolumeShadeLightSamplesCS::FUseLightFunctionAtlas>(bUseLightFunctionAtlas && MegaLightsVolume::UsesLightFunction());
-		PermutationVector.Set<FVolumeShadeLightSamplesCS::FDebugMode>(bVolumeDebug);
-		PermutationVector.Set<FVolumeShadeLightSamplesCS::FReferenceMode>(bReferenceMode);
-		auto ComputeShader = View.ShaderMap->GetShader<FVolumeShadeLightSamplesCS>(PermutationVector);
-
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(VolumetricFogParamaters.ViewGridSizeInt, FVolumeShadeLightSamplesCS::GetGroupSize());
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("VolumeShadeLightSamples"),
-			ComputeShader,
-			PassParameters,
-			GroupCount);
-
-		if (MegaLightsVolume)
-		{
-			MegaLightsVolume->Texture = VolumeResolvedLighting;
-		}
-	}
-
-	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume)
-	{
-		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
-		{
-			if (ShadingPassIndex == 0)
-			{
-				TranslucencyVolumeResolvedLightingAmbient[CascadeIndex] = GraphBuilder.CreateTexture(
-					FRDGTextureDesc::Create3D(TranslucencyVolumeBufferSize, AccumulatedRGBALightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
-					TEXT("MegaLights.TranslucencyVolume.ResolvedLightingAmbient"));
-				TranslucencyVolumeResolvedLightingDirectional[CascadeIndex] = GraphBuilder.CreateTexture(
-					FRDGTextureDesc::Create3D(TranslucencyVolumeBufferSize, AccumulatedRGBALightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
-					TEXT("MegaLights.TranslucencyVolume.ResolvedLightingDirectional"));
-			}
-
-			const FViewInfo::FTranslucencyVolumeMarkData& VolumeMarkData = View.TranslucencyVolumeMarkData[CascadeIndex];
-			const bool bUseVolumeMarkTexture = IsTranslucencyLightingVolumeUsingVoxelMarking() && VolumeMarkData.MarkTexture != nullptr;
-
-			FVolumeShadeLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeShadeLightSamplesCS::FParameters>();
-			PassParameters->RWTranslucencyVolumeResolvedLightingAmbient = GraphBuilder.CreateUAV(TranslucencyVolumeResolvedLightingAmbient[CascadeIndex]);
-			PassParameters->RWTranslucencyVolumeResolvedLightingDirectional = GraphBuilder.CreateUAV(TranslucencyVolumeResolvedLightingDirectional[CascadeIndex]);
-			PassParameters->MegaLightsParameters = MegaLightsParameters;
-			PassParameters->MegaLightsVolumeParameters = MegaLightsTranslucencyVolumeParameters;
-			PassParameters->MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = CascadeIndex;
-			PassParameters->VolumeLightSamples = bUnifiedVolume ? VolumeLightSamples : TranslucencyVolumeLightSamples[CascadeIndex];
-			PassParameters->ShadingPassIndex = ShadingPassIndex;
-
-			FVolumeShadeLightSamplesCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FTranslucencyLightingVolume>(true);
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FResampleVolume>(bUnifiedVolume);
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FDownsampleFactor>(TranslucencyVolumeDownsampleFactor);
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerTranslucencyVoxel3d.X * NumSamplesPerTranslucencyVoxel3d.Y * NumSamplesPerTranslucencyVoxel3d.Z);
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FLightSoftFading>(false);
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FUseLightFunctionAtlas >(bUseLightFunctionAtlas && MegaLightsTranslucencyVolume::UsesLightFunction());
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FDebugMode>(bTranslucencyVolumeDebug);
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FReferenceMode>(bReferenceMode);
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FIndirectVoxelDispatch>(bUseVolumeMarkTexture);
-			auto ComputeShader = View.ShaderMap->GetShader<FVolumeShadeLightSamplesCS>(PermutationVector);
-
-			if (bUseVolumeMarkTexture)
-			{
-				PassParameters->VoxelAllocator = GraphBuilder.CreateSRV(VolumeMarkData.VoxelAllocator);
-				PassParameters->VoxelData = GraphBuilder.CreateSRV(VolumeMarkData.VoxelData);
-				PassParameters->IndirectArgs = VolumeMarkData.VoxelIndirectArgs;
-
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("TranslucencyVolumeShadeLightSamples Cascade:%d", CascadeIndex),
-					ComputeShader,
-					PassParameters,
-					VolumeMarkData.VoxelIndirectArgs,
-					0);
-			}
-			else
-			{
-				const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(TranslucencyVolumeBufferSize, FVolumeShadeLightSamplesCS::GetGroupSize());
-
-				FComputeShaderUtils::AddPass(
-					GraphBuilder,
-					RDG_EVENT_NAME("TranslucencyVolumeShadeLightSamples Cascade:%d", CascadeIndex),
-					ComputeShader,
-					PassParameters,
-					GroupCount);
-			}
-
-			if (MegaLightsVolume)
-			{
-				MegaLightsVolume->TranslucencyAmbient[CascadeIndex] = TranslucencyVolumeResolvedLightingAmbient[CascadeIndex];
-				MegaLightsVolume->TranslucencyDirectional[CascadeIndex] = TranslucencyVolumeResolvedLightingDirectional[CascadeIndex];
-			}
-		}
+		*MegaLightsVolume = ShadeVolumeLightSamples(ShadingPassIndex, ComputePassFlags);
 	}
 
 	if (bGuideByHistory && CVarMegaLightsGuideByHistoryFilter.GetValueOnRenderThread())
@@ -1064,6 +1150,7 @@ void FMegaLightsViewContext::Resolve(
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
 			RDG_EVENT_NAME("FilterVisibleLightHash"),
+			ComputePassFlags,
 			ComputeShader,
 			PassParameters,
 			GroupCount);
@@ -1072,58 +1159,27 @@ void FMegaLightsViewContext::Resolve(
 		VisibleLightMaskHash = FilteredVisibleLightMaskHash;
 	}
 
-	if (bVolumeEnabled && bVolumeGuideByHistory && CVarMegaLightsVolumeGuideByHistoryFilter.GetValueOnRenderThread())
+	if (bResolveVolumeLighting)
 	{
-		FRDGBufferRef VolumeFilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), TEXT("MegaLights.Volume.FilteredVisibleLightHash"));
-
-		FVolumeFilterVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeFilterVisibleLightHashCS::FParameters>();
-		PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(VolumeFilteredVisibleLightHash);
-		PassParameters->MegaLightsParameters = MegaLightsParameters;
-		PassParameters->VolumeVisibleLightHashViewSizeInTiles = VolumeVisibleLightHashViewSizeInTiles;
-		PassParameters->VisibleLightHashBuffer = GraphBuilder.CreateSRV(VolumeVisibleLightHash);
-
-		FVolumeFilterVisibleLightHashCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FVolumeFilterVisibleLightHashCS::FDebugMode>(bDebugPass);
-		auto ComputeShader = View.ShaderMap->GetShader<FVolumeFilterVisibleLightHashCS>(PermutationVector);
-
-		const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(VolumeVisibleLightHashViewSizeInTiles, FVolumeFilterVisibleLightHashCS::GetGroupSize());
-
-		FComputeShaderUtils::AddPass(
-			GraphBuilder,
-			RDG_EVENT_NAME("VolumeFilterVisibleLightHash"),
-			ComputeShader,
-			PassParameters,
-			GroupCount);
-
-		VolumeVisibleLightHash = VolumeFilteredVisibleLightHash;
+		FilterVolumeVisibleLightHash(ComputePassFlags);
 	}
 
-	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && bTranslucencyVolumeGuideByHistory && CVarMegaLightsTranslucencyVolumeGuideByHistoryFilter.GetValueOnRenderThread() && !bUnifiedVolume)
-	{
-		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
-		{
-			FRDGBufferRef TranslucencyVolumeFilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TranslucencyVolumeVisibleLightHashBufferSize), TEXT("MegaLights.TranslucencyVolume.FilteredVisibleLightHash"));
+	bVolumeLightingResolved = true;
+}
 
-			FVolumeFilterVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeFilterVisibleLightHashCS::FParameters>();
-			PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(TranslucencyVolumeFilteredVisibleLightHash);
-			PassParameters->MegaLightsParameters = MegaLightsParameters;
-			PassParameters->VolumeVisibleLightHashViewSizeInTiles = TranslucencyVolumeVisibleLightHashSizeInTiles;
-			PassParameters->VisibleLightHashBuffer = GraphBuilder.CreateSRV(TranslucencyVolumeVisibleLightHash[CascadeIndex]);
+FMegaLightsVolume FMegaLightsViewContext::VolumeResolve(ERDGPassFlags ComputePassFlags)
+{
+	check(!bVolumeLightingResolved);
 
-			FVolumeFilterVisibleLightHashCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FVolumeFilterVisibleLightHashCS::FDebugMode>(bDebugPass);
-			auto ComputeShader = View.ShaderMap->GetShader<FVolumeFilterVisibleLightHashCS>(PermutationVector);
+	InitVolumeVisibleLightHash(ComputePassFlags);
 
-			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(TranslucencyVolumeVisibleLightHashSizeInTiles, FVolumeFilterVisibleLightHashCS::GetGroupSize());
+	BuildVolumeVisibleLightHash(ComputePassFlags);
 
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("TranslucencyVolumeFilterVisibleLightHash"),
-				ComputeShader,
-				PassParameters,
-				GroupCount);
+	FMegaLightsVolume Result = ShadeVolumeLightSamples(0 /*ShadingPassIndex*/, ComputePassFlags);
 
-			TranslucencyVolumeVisibleLightHash[CascadeIndex] = TranslucencyVolumeFilteredVisibleLightHash;
-		}
-	}
+	FilterVolumeVisibleLightHash(ComputePassFlags);
+
+	bVolumeLightingResolved = true;
+
+	return Result;
 }

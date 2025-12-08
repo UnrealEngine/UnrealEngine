@@ -710,11 +710,18 @@ private:
 		const FSceneTextures& SceneTextures,
 		TArray<FRDGTextureRef>& DynamicBentNormalAOTextures);
 
-	TSharedPtr<FMegaLightsFrameTemporaries> GenerateMegaLightsSamples(
+	TSharedPtr<FMegaLightsFrameTemporaries> CreateMegaLightsFrameTemporaries(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
+
+	void DispatchAsyncMegaLightsVolumePasses(
 		FRDGBuilder& GraphBuilder,
-		const FSceneTextures& SceneTextures,
+		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries);
+
+	void GenerateMegaLightsSamples(
+		FRDGBuilder& GraphBuilder,
+		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
-		FRDGTextureRef LightingChannelsTexture);
+		FRDGTextureRef LightingChannelsTexture,
+		ERDGPassFlags ComputePassFlags);
 
 	void RenderMegaLights(
 		FRDGBuilder& GraphBuilder,
@@ -729,6 +736,7 @@ private:
 		FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
 		FViewInfo& View,
+		int32 ViewIndex,
 		FPreviousViewInfo* PreviousViewInfos,
 		class FLumenMeshSDFGridParameters& MeshSDFGridParameters,
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
@@ -742,12 +750,18 @@ private:
 		FLumenSceneFrameTemporaries& FrameTemporaries,
 		FRDGTextureRef LightingChannelsTexture,
 		FViewInfo& View,
+		int32 ViewIndex,
 		FPreviousViewInfo* PreviousViewInfos,
 		class FLumenMeshSDFGridParameters& MeshSDFGridParameters,
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& RadianceCacheParameters,
 		class FLumenScreenSpaceBentNormalParameters& ScreenBentNormalParameters,
 		LumenRadianceCache::FRadianceCacheInterpolationParameters& TranslucencyVolumeRadianceCacheParameters,
 		ERDGPassFlags ComputePassFlags);
+
+	void MarkLumenRadianceCacheForTranslucencyReflections(
+		FRDGBuilder& GraphBuilder,
+		const FSceneTextures& SceneTextures,
+		FLumenSceneFrameTemporaries& FrameTemporaries);
 
 	FSSDSignalTextures RenderLumenReSTIRGather(
 		FRDGBuilder& GraphBuilder,
@@ -760,7 +774,7 @@ private:
 		FLumenScreenSpaceBentNormalParameters& ScreenSpaceBentNormalParameters);
 
 	bool RequiresStochasticLightingPass();
-	void StochasticLightingTileClassificationMark(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneTextures& SceneTextures);
+	void StochasticLightingTileClassificationMark(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FSceneTextures& SceneTextures, bool bAsyncMegaLightsGenerateSamples);
 
 	/** Extract current frame opaque (no water) depth and normal scene textures to use as history data. */
 	void QueueExtractStochasticLighting(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries, const FMinimalSceneTextures& SceneTextures);

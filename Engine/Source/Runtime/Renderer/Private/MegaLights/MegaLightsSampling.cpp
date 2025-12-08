@@ -328,7 +328,8 @@ IMPLEMENT_GLOBAL_SHADER(FClearLightSamplesCS, "/Engine/Private/MegaLights/MegaLi
 
 void FMegaLightsViewContext::GenerateSamples(
 	FRDGTextureRef LightingChannelsTexture,
-	uint32 ShadingPassIndex)
+	uint32 ShadingPassIndex,
+	ERDGPassFlags ComputePassFlags)
 {
 	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bReferenceMode, "Pass%d", ShadingPassIndex);
 
@@ -366,6 +367,7 @@ void FMegaLightsViewContext::GenerateSamples(
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("ClearLightSamples"),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				DownsampledTileIndirectArgs,
@@ -434,6 +436,7 @@ void FMegaLightsViewContext::GenerateSamples(
 				GraphBuilder,
 				RDG_EVENT_NAME("GenerateSamples DownsampleFactor:%dx%d SamplesPerPixel:%dx%d TileType:%s",
 					DownsampleFactor.X, DownsampleFactor.Y, NumSamplesPerPixel2d.X, NumSamplesPerPixel2d.Y, MegaLights::GetTileTypeString(TileType)),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				DownsampledTileIndirectArgs,
@@ -441,6 +444,11 @@ void FMegaLightsViewContext::GenerateSamples(
 		}
 	}
 
+	bSamplesGenerated = true;
+}
+
+void FMegaLightsViewContext::GenerateVolumeSamples(ERDGPassFlags ComputePassFlags)
+{
 	if (bVolumeEnabled)
 	{
 		VolumeLightSamples = GraphBuilder.CreateTexture(
@@ -482,6 +490,7 @@ void FMegaLightsViewContext::GenerateSamples(
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("VolumeGenerateSamples SamplesPerVoxel:%dx%dx%d", NumSamplesPerVoxel3d.X, NumSamplesPerVoxel3d.Y, NumSamplesPerVoxel3d.Z),
+				ComputePassFlags,
 				ComputeShader,
 				PassParameters,
 				GroupCount);
@@ -534,6 +543,7 @@ void FMegaLightsViewContext::GenerateSamples(
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
 					RDG_EVENT_NAME("TranslucencyVolumeGenerateSamples SamplesPerVoxel:%dx%dx%d", NumSamplesPerTranslucencyVoxel3d.X, NumSamplesPerTranslucencyVoxel3d.Y, NumSamplesPerTranslucencyVoxel3d.Z),
+					ComputePassFlags,
 					ComputeShader,
 					PassParameters,
 					GroupCount);
@@ -541,5 +551,5 @@ void FMegaLightsViewContext::GenerateSamples(
 		}
 	}
 
-	bSamplesGenerated = true;
+	bVolumeSamplesGenerated = true;
 }
