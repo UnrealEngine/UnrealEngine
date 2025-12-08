@@ -3099,7 +3099,18 @@ void SetLightParameters(
 			}
 
 			// these mean roughly the same thing across all light types
-			DestLight.Color = FVector3f(LightParameters.Color) * LightParameters.GetLightExposureScale(View.GetLastEyeAdaptationExposure());
+			if (bUseAtmosphere)
+			{
+				// we want the sky color to come in _without_ the sky transmittance baked in, so need to go back to the proxy
+				DestLight.Color = FVector3f(Light.LightSceneInfo->Proxy->GetOuterSpaceIlluminance());
+			}
+			else
+			{
+				// this color has the sky transmittance already factored in
+				DestLight.Color = FVector3f(LightParameters.Color);
+			}
+
+			DestLight.Color *= LightParameters.GetLightExposureScale(View.GetLastEyeAdaptationExposure());
 			DestLight.TranslatedWorldPosition = FVector3f(LightParameters.WorldPosition + View.ViewMatrices.GetPreViewTranslation());
 			DestLight.Normal = -LightParameters.Direction;
 			DestLight.Tangent = LightParameters.Tangent;

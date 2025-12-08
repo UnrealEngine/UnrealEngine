@@ -220,7 +220,7 @@ extern ESkyAtmospherePassLocation GetSkyAtmospherePassLocation();
 
 bool ShouldRenderSkyAtmosphere(const FScene* Scene, const FEngineShowFlags& EngineShowFlags);
 
-void SkyAtmosphereOnRenderBegin(FScene& Scene, TArray<FViewInfo>& Views, FViewFamilyInfo& ViewFamily);
+void SkyAtmosphereOnRenderBegin(FScene& Scene, const FEngineShowFlags& EngineShowFlags);
 
 void InitSkyAtmosphereForScene(FRHICommandListImmediate& RHICmdList, FRDGBuilder& GraphBuilder, FScene* Scene);
 void InitSkyAtmosphereForView(FRHICommandListImmediate& RHICmdList, const FScene* Scene, FViewInfo& View);

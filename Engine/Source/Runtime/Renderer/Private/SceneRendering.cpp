@@ -3961,7 +3961,7 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 	// This is called prior to scene update
 	OIT::OnRenderBegin(Scene->OITSceneData);
 	// Notify the atmosphere system to update lights that are needed for this scene and all its renders
-	SkyAtmosphereOnRenderBegin(*Scene, Views, ViewFamily);
+	SkyAtmosphereOnRenderBegin(*Scene, ViewFamily.EngineShowFlags);
 
 	const bool bIsMobilePlatform = IsMobilePlatform(ShaderPlatform);
 
