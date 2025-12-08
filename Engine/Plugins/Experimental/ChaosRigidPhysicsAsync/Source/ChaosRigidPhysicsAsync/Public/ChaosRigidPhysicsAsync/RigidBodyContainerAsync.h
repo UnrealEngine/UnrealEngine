@@ -29,13 +29,13 @@ namespace Chaos::Rigids::Async
 		//
 		UE_INTERNAL virtual UE::Physics::FRigidBodyContainerHandle GetHandle() const override final;
 		UE_INTERNAL virtual int32 GetNumBodies() const override final;
+		UE_INTERNAL virtual void SetId(const UE::Physics::FRigidObjectId& InBodyId) override final;
 		UE_INTERNAL virtual FRigidBodyAsyncGT* CreateBody(const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType) override final;
 		UE_INTERNAL virtual void DestroyBody(UE::Physics::IRigidBody* InBody) override final;
 		//
 		// End IRigidBodyContainer
 		//
 
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void SetId(const UE::Physics::FRigidObjectId& InId);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncGT* GetScene() const;
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void VisitBodies(const TFunctionRef<UE::Physics::ERigidVisitorResponse(UE::Physics::IRigidBody*)>& InVisitor);
 

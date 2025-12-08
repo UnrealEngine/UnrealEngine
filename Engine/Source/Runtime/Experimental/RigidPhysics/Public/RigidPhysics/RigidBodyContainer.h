@@ -35,6 +35,15 @@ namespace UE::Physics
 
 		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* GetBody(const FRigidObjectId& InBodyId) const = 0;
 
+		//
+		// Below here is GT only. See if we can separate the Game and SimCallback APIs
+		//
+
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetId(const FRigidObjectId& InBodyId)
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+		}
+
 		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBody* CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType)
 		{
 			RIGIDPHYSICS_API_UNSUPPORTED();

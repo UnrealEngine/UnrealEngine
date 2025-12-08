@@ -17,7 +17,8 @@ namespace Chaos::Rigids::Async
 		, SceneSettings(InSceneSettings)
 		, Solver(nullptr)
 		, SpatialAcceleration(nullptr)
-		, BodyPool()
+		, StaticBodyPool()
+		, DynamicBodyPool()
 		, SceneModifiers()
 		, ScenePT()
 		, bOwnsSolver(false)
@@ -33,7 +34,8 @@ namespace Chaos::Rigids::Async
 		, SceneSettings()
 		, Solver(InSolver)
 		, SpatialAcceleration(nullptr)
-		, BodyPool()
+		, StaticBodyPool()
+		, DynamicBodyPool()
 		, SceneModifiers()
 		, ScenePT()
 		, bOwnsSolver(false)
@@ -52,12 +54,15 @@ namespace Chaos::Rigids::Async
 	{
 		using namespace UE::Physics;
 
-		BodyPool = MakeUnique<FRigidBodyPoolAsyncGT>(this, Name);
+		FString StaticName = FString::Format(TEXT("{0} Static"), { Name.Value() });
 
-		FRigidObjectId BodyPoolId = GetBodyContainerRegistry()->AddObject(BodyPool.Get());
-		BodyPool->SetId(BodyPoolId);
+		StaticBodyPool = MakeUnique<FRigidBodyPoolAsyncGT>(this, FRigidDebugName::Make(TEXT("{0} Statics"), Name.Value()));
+		RegisterBodyContainer(StaticBodyPool.Get());
 
-		ScenePT = MakeUnique<FRigidSceneAsyncPT>(Name, BodyPool->GetHandle());
+		DynamicBodyPool = MakeUnique<FRigidBodyPoolAsyncGT>(this, FRigidDebugName::Make(TEXT("{0} Dynamics"), Name.Value()));
+		RegisterBodyContainer(DynamicBodyPool.Get());
+
+		ScenePT = MakeUnique<FRigidSceneAsyncPT>(Name, StaticBodyPool->GetHandle(), DynamicBodyPool->GetHandle());
 	}
 
 	void FRigidSceneAsyncGT::DestructScene()
@@ -66,10 +71,11 @@ namespace Chaos::Rigids::Async
 
 		ScenePT.Reset();
 
-		GetBodyContainerRegistry()->RemoveObject(BodyPool->GetHandle().GetId());
-		BodyPool->SetId(FRigidObjectId());
+		UnregisterBodyContainer(DynamicBodyPool.Get());
+		DynamicBodyPool.Reset();
 
-		BodyPool.Reset();
+		UnregisterBodyContainer(StaticBodyPool.Get());
+		StaticBodyPool.Reset();
 	}
 
 	void FRigidSceneAsyncGT::Startup()
@@ -113,6 +119,22 @@ namespace Chaos::Rigids::Async
 
 			Solver = nullptr;
 		}
+	}
+
+	void FRigidSceneAsyncGT::RegisterBodyContainer(UE::Physics::IRigidBodyContainer* InContainer)
+	{
+		using namespace UE::Physics;
+
+		FRigidObjectId ContainerId = GetBodyContainerRegistry()->AddObject(InContainer);
+		InContainer->SetId(ContainerId);
+	}
+
+	void FRigidSceneAsyncGT::UnregisterBodyContainer(UE::Physics::IRigidBodyContainer* InContainer)
+	{
+		using namespace UE::Physics;
+
+		GetBodyContainerRegistry()->RemoveObject(InContainer->GetHandle().GetId());
+		InContainer->SetId(FRigidObjectId());
 	}
 
 	UE::Physics::FRigidSceneHandle FRigidSceneAsyncGT::GetHandle() const
@@ -201,13 +223,32 @@ namespace Chaos::Rigids::Async
 		using namespace UE::Physics;
 		CheckGameWriteLocked();
 
-		FRigidBodyAsyncGT* BodyGT = BodyPool->CreateBody(InName, InMovementType);
+		FRigidBodyAsyncGT* BodyGT = nullptr;
 
-		Solver->EnqueueCommandImmediate(
-			[this, BodyHandle = BodyGT->GetHandle(), Proxy = BodyGT->GetProxy()]()
+		if (InMovementType == ERigidMovementType::Static)
+		{
+			BodyGT = StaticBodyPool->CreateBody(InName, InMovementType);
+			if (BodyGT != nullptr)
 			{
-				ScenePT->CreateBodyPT(BodyHandle, Proxy);
-			});
+				Solver->EnqueueCommandImmediate(
+					[this, BodyHandle = BodyGT->GetHandle(), Proxy = BodyGT->GetProxy()]()
+					{
+						ScenePT->CreateStaticBodyPT(BodyHandle, Proxy);
+					});
+			}
+		}
+		else
+		{
+			BodyGT = DynamicBodyPool->CreateBody(InName, InMovementType);
+			if (BodyGT != nullptr)
+			{
+				Solver->EnqueueCommandImmediate(
+					[this, BodyHandle = BodyGT->GetHandle(), Proxy = BodyGT->GetProxy()]()
+					{
+						ScenePT->CreateDynamicBodyPT(BodyHandle, Proxy);
+					});
+			}
+		}
 
 		return BodyGT;
 	}
@@ -217,17 +258,18 @@ namespace Chaos::Rigids::Async
 		using namespace UE::Physics;
 		CheckGameWriteLocked();
 
-		// TODO_CHAOSAPI: Handle destruction of bodies from other containers
-		if (FRigidBodyAsyncGT* Body = InBody->AsA<FRigidBodyAsyncGT>())
-		{
-			Solver->EnqueueCommandImmediate(
-				[this, BodyHandle = Body->GetHandle()]()
-				{
-					ScenePT->DestroyBodyPT(BodyHandle);
-				});
+		FRigidObjectId BodyPoolId = InBody->GetHandle().GetContainerHandle().GetId();
+		IRigidBodyContainer* BodyPool = (BodyPoolId == StaticBodyPool->GetHandle().GetId()) ? StaticBodyPool.Get() : DynamicBodyPool.Get();
+		UE_RIGIDPHYSICS_CHECK(BodyPool != nullptr);
+		UE_RIGIDPHYSICS_CHECK(BodyPool->GetHandle().GetId() == BodyPoolId);
 
-			BodyPool->DestroyBody(Body);
-		}
+		Solver->EnqueueCommandImmediate(
+			[this, BodyHandle = InBody->GetHandle()]()
+			{
+				ScenePT->DestroyBodyPT(BodyHandle);
+			});
+
+		BodyPool->DestroyBody(InBody);
 	}
 
 	void FRigidSceneAsyncGT::RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier)
@@ -369,12 +411,16 @@ namespace Chaos::Rigids::Async
 {
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(FRigidSceneAsyncPT, UE::Physics::IRigidScene);
 
-	FRigidSceneAsyncPT::FRigidSceneAsyncPT(const UE::Physics::FRigidDebugName& InName, const UE::Physics::FRigidBodyContainerHandle& InBodyPoolHandle)
+	FRigidSceneAsyncPT::FRigidSceneAsyncPT(
+		const UE::Physics::FRigidDebugName& InName,
+		const UE::Physics::FRigidBodyContainerHandle& InStaticBodyPoolHandle,
+		const UE::Physics::FRigidBodyContainerHandle& InDynamicBodyPoolHandle)
 		: Name(InName)
 		, Solver(nullptr)
 		, SceneModifiers()
 	{
-		BodyPool = MakeUnique<FRigidBodyPoolAsyncPT>(InName, InBodyPoolHandle);
+		StaticBodyPool = MakeUnique<FRigidBodyPoolAsyncPT>(InName, InStaticBodyPoolHandle);
+		DynamicBodyPool = MakeUnique<FRigidBodyPoolAsyncPT>(InName, InDynamicBodyPoolHandle);
 	}
 
 	void FRigidSceneAsyncPT::Lock(UE::Physics::ERigidLockType InLockType) const
@@ -464,25 +510,45 @@ namespace Chaos::Rigids::Async
 		CheckSimContext();
 	}
 
-	void FRigidSceneAsyncPT::CreateBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle, FSingleParticlePhysicsProxy* Proxy)
+	void FRigidSceneAsyncPT::CreateStaticBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle, FSingleParticlePhysicsProxy* Proxy)
 	{
 		CheckSimContext();
 
-		BodyPool->CreateBodyPT(InBodyHandle, Proxy);
+		StaticBodyPool->CreateBodyPT(InBodyHandle, Proxy);
+	}
+
+	void FRigidSceneAsyncPT::CreateDynamicBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle, FSingleParticlePhysicsProxy* Proxy)
+	{
+		CheckSimContext();
+
+		DynamicBodyPool->CreateBodyPT(InBodyHandle, Proxy);
 	}
 
 	void FRigidSceneAsyncPT::DestroyBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle)
 	{
-		BodyPool->DestroyBodyPT(InBodyHandle);
+		using UE::Physics::IRigidBodyContainer;
+
+		if (IRigidBodyContainer* BodyContainer = GetBodyContainer(InBodyHandle.GetContainerHandle().GetId()))
+		{
+			if (FRigidBodyPoolAsyncPT* BodyPool = BodyContainer->AsAChecked<FRigidBodyPoolAsyncPT>())
+			{
+				BodyPool->DestroyBodyPT(InBodyHandle);
+			}
+		}
 	}
 
 	UE::Physics::IRigidBodyContainer* FRigidSceneAsyncPT::GetBodyContainer(const UE::Physics::FRigidObjectId& InBodyContainerId) const
 	{
 		CheckSimContext();
 
-		if (InBodyContainerId == BodyPool->GetHandle().GetId())
+		// @TODO_CHAOSAPI: Use a registry here when we need to support more containers
+		if (InBodyContainerId == StaticBodyPool->GetHandle().GetId())
 		{
-			return BodyPool.Get();
+			return StaticBodyPool.Get();
+		}
+		else if (InBodyContainerId == DynamicBodyPool->GetHandle().GetId())
+		{
+			return DynamicBodyPool.Get();
 		}
 
 		return nullptr;
