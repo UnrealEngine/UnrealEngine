@@ -556,7 +556,7 @@ void FTedsSettingsManager::UpdateSettingsCategory(TSharedPtr<ISettingsCategory> 
 					DataStorage->AddColumn<FDisplayNameColumn>(NewPropertyRow, { .DisplayName = Property->GetDisplayNameText() });
 					DataStorage->AddColumn<FDescriptionColumn>(NewPropertyRow, { .Description = Property->GetToolTipText() });
 
-					DataStorage->SetUnresolvedParent(SettingsHierarchy, NewPropertyRow, FMapKey(SettingsObjectPtr.Get()), ICompatibilityProvider::ObjectMappingDomain);
+					DataStorage->SetParentRow(SettingsHierarchy, NewPropertyRow, NewSectionRow);
 				}
 			}
 		}
