@@ -18,6 +18,9 @@
 #include "RigVMCore/RigVMVariableDescription.h"
 #include "Serialization/JsonSerializer.h"
 #include "UObject/UObjectIterator.h"
+#include "Misc/FileHelper.h"
+#include "Misc/ScopedSlowTask.h"
+#include "Engine/Engine.h"
 
 #define LOCTEXT_NAMESPACE "RigVMJsonUtils"
 
@@ -31,147 +34,197 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAvailableNodes
 	TEXT("Prints out a json string containing information about all available nodes."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
-		FRigVMRegistryReadLock Registry;
-		RigVMJsonUtils::FIntrospectionSettings Settings(Registry);
-		
-		for (const FString& Arg : Args)
+		TArray<FString> ConsecutiveCommands;
 		{
-			if (Arg.Equals(TEXT("exclude-deprecated"), ESearchCase::IgnoreCase))
+			FRigVMRegistryReadLock Registry;
+			RigVMJsonUtils::FIntrospectionSettings Settings(Registry);
+
+			for (const FString& Arg : Args)
 			{
-				Settings.bExcludeDeprecated = true;
-			}
-			else if (Arg.Equals(TEXT("exclude-functions"), ESearchCase::IgnoreCase))
-			{
-				Settings.bExcludeFunctions = true;
-			}
-			else if (Arg.Equals(TEXT("exclude-dispatches"), ESearchCase::IgnoreCase))
-			{
-				Settings.bExcludeDispatches = true;
-			}
-			else if (Arg.Equals(TEXT("merge-templates"), ESearchCase::IgnoreCase))
-			{
-				Settings.bMergeTemplates = true;
-			}
-			else if(Arg.Len() > 8 && Arg.StartsWith(TEXT("context="), ESearchCase::IgnoreCase))
-			{
-				const FString ArgContextName = Arg.Mid(8);
-				UClass* ArgSchemaClass = nullptr;
-				for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
+				if (Arg.Equals(TEXT("exclude-deprecated"), ESearchCase::IgnoreCase))
 				{
-					if (*ClassIterator == URigVMSchema::StaticClass())
+					Settings.bExcludeDeprecated = true;
+				}
+				else if (Arg.Equals(TEXT("exclude-functions"), ESearchCase::IgnoreCase))
+				{
+					Settings.bExcludeFunctions = true;
+				}
+				else if (Arg.Equals(TEXT("exclude-dispatches"), ESearchCase::IgnoreCase))
+				{
+					Settings.bExcludeDispatches = true;
+				}
+				else if (Arg.Equals(TEXT("create-images"), ESearchCase::IgnoreCase))
+				{
+					Settings.bCreateImages = true;
+				}
+				else if (Arg.Equals(TEXT("merge-templates"), ESearchCase::IgnoreCase))
+				{
+					Settings.bMergeTemplates = true;
+				}
+				else if(Arg.Len() > 8 && Arg.StartsWith(TEXT("context="), ESearchCase::IgnoreCase))
+				{
+					const FString ArgContextName = Arg.Mid(8);
+					UClass* ArgSchemaClass = nullptr;
+					for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
 					{
-						continue;
+						if (*ClassIterator == URigVMSchema::StaticClass())
+						{
+							continue;
+						}
+						if (ClassIterator->IsChildOf(URigVMSchema::StaticClass()))
+						{
+							const FString ClassName = ClassIterator->GetName();
+							const FString ContextName = ClassName.Replace(TEXT("Schema"), TEXT(""));
+							if (ArgContextName.Equals(ContextName, ESearchCase::IgnoreCase))
+							{
+								ArgSchemaClass = *ClassIterator;
+								break;
+							}
+						}
 					}
-					if (ClassIterator->IsChildOf(URigVMSchema::StaticClass()))
+
+					if (ArgSchemaClass == nullptr)
 					{
+						UE_LOG(LogRigVMDeveloper, Error, TEXT("Cannot find RigVMSchema class for context '%s'"), *ArgContextName);
+						return;
+					}
+
+					Settings.Schema = ArgSchemaClass->GetDefaultObject<URigVMSchema>();
+					check(Settings.Schema->GetEdGraphSchemaClass());
+					Settings.EdGraphSchema = Settings.Schema->GetEdGraphSchemaClass()->GetDefaultObject<URigVMEdGraphSchema>();
+				}
+				else if(Arg.Len() > 8 && Arg.StartsWith(TEXT("filepath="), ESearchCase::IgnoreCase))
+				{
+					Settings.FilePath = Arg.Mid(9);
+				}
+				else
+				{
+					FString ContextNamesJoined;
+					TArray<FString> ContextNames;
+				
+					for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
+					{
+						if (*ClassIterator == URigVMSchema::StaticClass())
+						{
+							continue;
+						}
+						if (!ClassIterator->IsChildOf(URigVMSchema::StaticClass()))
+						{
+							continue;
+						}
 						const FString ClassName = ClassIterator->GetName();
 						const FString ContextName = ClassName.Replace(TEXT("Schema"), TEXT(""));
-						if (ArgContextName.Equals(ContextName, ESearchCase::IgnoreCase))
-						{
-							ArgSchemaClass = *ClassIterator;
-							break;
-						}
-					}
-				}
 
-				if (ArgSchemaClass == nullptr)
-				{
-					UE_LOG(LogRigVMDeveloper, Error, TEXT("Cannot find RigVMSchema class for context '%s'"), *ArgContextName);
+						static const TArray<FString> StringsToFilter = {
+							TEXT("EngineTest"),
+							TEXT("TestPlugin"),
+							TEXT("RigVMExample"),
+						};
+
+						bool bValidContextName = true;
+						for (const FString& StringToFilter : StringsToFilter)
+						{
+							if (ContextName.Contains(StringToFilter, ESearchCase::IgnoreCase))
+							{
+								bValidContextName = false;
+								break;
+							}
+						}
+						if (!bValidContextName)
+						{
+							continue;
+						}
+						ContextNames.Add(ContextName);
+					}
+
+					if (!ContextNames.IsEmpty())
+					{
+						ContextNamesJoined = RigVMStringUtils::JoinStrings(ContextNames, TEXT(", "));
+					}
+
+					UE_LOG(LogRigVMDeveloper, Warning, TEXT("Valid Arguments:\n"
+						"context=MyContextName - filter the nodes by context in question (%s)\n"
+						"exclude-deprecated - only includes the current / non-deprecated nodes\n"
+						"exclude-functions - excludes RigVM struct based functions\n"
+						"exclude-dispatches - excludes RigVM dispatch factories\n"
+						"filepath=MyFilePath - the [optional] file path to export the content to"
+					), *ContextNamesJoined);
 					return;
 				}
-
-				Settings.Schema = ArgSchemaClass->GetDefaultObject<URigVMSchema>();
-				check(Settings.Schema->GetEdGraphSchemaClass());
-				Settings.EdGraphSchema = Settings.Schema->GetEdGraphSchemaClass()->GetDefaultObject<URigVMEdGraphSchema>();
 			}
-			else
+
+			if (Settings.bCreateImages && Settings.FilePath.IsEmpty())
 			{
-				FString ContextNamesJoined;
-				TArray<FString> ContextNames;
-				
-				for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
+				UE_LOG(LogRigVMDeveloper, Display, TEXT("Cannot create node images - filepath argument not specified."));
+				Settings.bCreateImages = false;
+			}
+			
+			TSharedPtr<FJsonObject> JsonObject = RigVMJsonUtils::AvailableNodesToJson(Settings, [](const UScriptStruct* InStruct) -> bool
+			{
+				check(InStruct);
+				const UPackage* Package = InStruct->GetPackage();
+
+				static const TArray<FString> StringsToFilter = {
+					TEXT("EngineTest"),
+					TEXT("TestPlugin"),
+					TEXT("RigVMExample"),
+				};
+				for (const FString& StringToFilter : StringsToFilter)
 				{
-					if (*ClassIterator == URigVMSchema::StaticClass())
+					if (Package->GetName().Contains(StringToFilter))
 					{
-						continue;
+						return false;
 					}
-					if (!ClassIterator->IsChildOf(URigVMSchema::StaticClass()))
+				}
+				return true;
+			});
+			
+			if (JsonObject)
+			{
+				FString Text;
+				RigVMJsonUtils::FJsonWriterRef Writer = RigVMJsonUtils::MakeJsonWriter(Text);
+				if (FJsonSerializer::Serialize(JsonObject, Writer))
+				{
+	#if WITH_EDITOR
+					if (Settings.FilePath.IsEmpty())
 					{
-						continue;
+						UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has been copied to the clipboard."));
+						FPlatformApplicationMisc::ClipboardCopy(*Text);
+						return;
 					}
-					const FString ClassName = ClassIterator->GetName();
-					const FString ContextName = ClassName.Replace(TEXT("Schema"), TEXT(""));
-
-					static const TArray<FString> StringsToFilter = {
-						TEXT("EngineTest"),
-						TEXT("TestPlugin"),
-						TEXT("RigVMExample"),
-					};
-
-					bool bValidContextName = true;
-					for (const FString& StringToFilter : StringsToFilter)
+	#endif
+					if (!Settings.FilePath.IsEmpty())
 					{
-						if (ContextName.Contains(StringToFilter, ESearchCase::IgnoreCase))
+						if (FFileHelper::SaveStringToFile(Text, *Settings.FilePath))
 						{
-							bValidContextName = false;
-							break;
+							UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has been save to '%s'."), *Settings.FilePath);
+						}
+						else
+						{
+							UE_LOG(LogRigVMDeveloper, Error, TEXT("The content could not be saved to '%s'."), *Settings.FilePath);
 						}
 					}
-					if (!bValidContextName)
-					{
-						continue;
-					}
-					ContextNames.Add(ContextName);
 				}
 
-				if (!ContextNames.IsEmpty())
-				{
-					ContextNamesJoined = RigVMStringUtils::JoinStrings(ContextNames, TEXT(", "));
-				}
-
-				UE_LOG(LogRigVMDeveloper, Warning, TEXT("Valid Arguments:\n"
-					"context=MyContextName - filter the nodes by context in question (%s)\n"
-					"exclude-deprecated - only includes the current / non-deprecated nodes\n"
-					"exclude-functions - excludes RigVM struct based functions\n"
-					"exclude-dispatches - excludes RigVM dispatch factories"
-				), *ContextNamesJoined);
-				return;
+				ConsecutiveCommands = Settings.CommandsToRun;
 			}
 		}
-			
-		TSharedPtr<FJsonObject> JsonObject = RigVMJsonUtils::AvailableNodesToJson(Settings, [](const UScriptStruct* InStruct) -> bool
-		{
-			check(InStruct);
-			const UPackage* Package = InStruct->GetPackage();
 
-			static const TArray<FString> StringsToFilter = {
-				TEXT("EngineTest"),
-				TEXT("TestPlugin"),
-				TEXT("RigVMExample"),
-			};
-			for (const FString& StringToFilter : StringsToFilter)
-			{
-				if (Package->GetName().Contains(StringToFilter))
-				{
-					return false;
-				}
-			}
-			return true;
-		});
-			
-		if (JsonObject)
+		if (!ConsecutiveCommands.IsEmpty())
 		{
-			FString Text;
-			RigVMJsonUtils::FJsonWriterRef Writer = RigVMJsonUtils::MakeJsonWriter(Text);
-			if (FJsonSerializer::Serialize(JsonObject, Writer))
+			FScopedSlowTask Progress((float)ConsecutiveCommands.Num(), LOCTEXT("ExecutingConsecutiveCommands", "Executing consecutive commands"));
+			Progress.MakeDialog(true);
+			for (const FString& Command : ConsecutiveCommands)
 			{
-#if WITH_EDITOR
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has been copied to the clipboard."));
-				FPlatformApplicationMisc::ClipboardCopy(*Text);
-#endif
+				if (Progress.ShouldCancel())
+				{
+					break;
+				}
+				Progress.EnterProgressFrame(1.f, FText::FromString(Command));
+				GEngine->Exec(nullptr, *Command);
 			}
 		}
-	})
+})
 );
 
 FAutoConsoleCommand FCmdRigVMJsonPrintGraph
@@ -510,6 +563,31 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSetting
 		}
 	}
 
+	if (InSettings.bCreateImages)
+	{
+		FString FileName;
+		FString Subject;
+		if (Template && InSettings.bMergeTemplates)
+		{
+			Subject = TemplateName;
+			Subject.ReplaceInline(TEXT(" "), TEXT("_"));
+			FileName = FString::Printf(TEXT("Template_%s"), *Subject);
+			FileName.ReplaceInline(TEXT(" "), TEXT("_"));
+		}
+		else
+		{
+			FileName = Struct->GetStructCPPName();
+			Subject = Struct->GetPathName();
+		}
+		
+		const FString OutputBaseFolder = FPaths::GetPath(InSettings.FilePath);
+		const FString RelativeImageFilePath = FString::Printf(TEXT("Images/%s.png"), *FileName);
+		const FString AbsoluteImageFilePath = FString::Printf(TEXT("%s/%s"), *OutputBaseFolder, *RelativeImageFilePath);
+		const FString Command = FString::Printf(TEXT("RigVM.JSON.RenderNodeToPNG subject=%s filepath=%s"), *Subject, *AbsoluteImageFilePath);
+		InSettings.CommandsToRun.AddUnique(Command);
+		JsonObject->SetStringField(TEXT("Image"), RelativeImageFilePath);
+	}
+
 	TMap<FName,int32> ArgumentLookup;
 	for (int32 Index = 0; Index < InFunction->Arguments.Num(); ++Index)
 	{
@@ -695,6 +773,18 @@ TSharedPtr<FJsonObject> RigVMJsonUtils::ToJson(FIntrospectionSettings& InSetting
 		{
 			JsonObject->SetStringField(TEXT("UpgradedVersion"), NewStruct->GetStructCPPName());
 		}
+	}
+
+	if (InSettings.bCreateImages)
+	{
+		const FString FileName = Template->GetName().ToString();
+		const FString Subject = FileName;
+		const FString OutputBaseFolder = FPaths::GetPath(InSettings.FilePath);
+		const FString RelativeImageFilePath = FString::Printf(TEXT("Images/%s.png"), *FileName);
+		const FString AbsoluteImageFilePath = FString::Printf(TEXT("%s/%s"), *OutputBaseFolder, *RelativeImageFilePath);
+		const FString Command = FString::Printf(TEXT("RigVM.JSON.RenderNodeToPNG subject=%s filepath=%s"), *Subject, *AbsoluteImageFilePath);
+		InSettings.CommandsToRun.AddUnique(Command);
+		JsonObject->SetStringField(TEXT("Image"), RelativeImageFilePath);
 	}
 
 	TArray<FRigVMExecuteArgument> ExecuteArguments = InFactory->GetExecuteArguments_NoLock(DispatchContext, InSettings.Registry);
@@ -960,6 +1050,7 @@ bool RigVMJsonUtils::GenericStructAttributesToJson(FIntrospectionSettings& InSet
 	OutJsonObject->SetStringField(TEXT("Keywords"), KeywordsMetadata);
 	OutJsonObject->SetStringField(TEXT("ToolTip"), PostProcessToolTip(InStruct->GetToolTipText().ToString()));
 	OutJsonObject->SetStringField(TEXT("PackageName"), InStruct->GetOutermost()->GetPathName());
+
 	return true;
 }
 

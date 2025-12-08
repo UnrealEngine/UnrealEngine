@@ -378,7 +378,7 @@ FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG
 		auto PrintHelp = []()
 		{
 			UE_LOG(LogRigVMDeveloper, Warning, TEXT("Valid Arguments:\n"
-				"subject=/Script/RigVM.RigVMFunction_MathBoolOr - the path name of the subject (struct or graph function)\n"
+				"subject=/Script/RigVM.RigVMFunction_MathBoolOr - the path name of the subject (struct or graph function). alternatively you can pass a template notation.\n"
 				"filepath=c:/temp/NodePreview.png\n"
 			));
 			return;					
@@ -390,6 +390,7 @@ FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG
 		}
 		UObject* Subject = nullptr;
 		FRigVMGraphFunctionIdentifier FunctionIdentifier;
+		FName TemplateNotation = NAME_None;
 		FString FilePath;
 
 		for (const FString& Arg : Args)
@@ -400,8 +401,22 @@ FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG
 				Subject = FindObject<UObject>(nullptr, *SubjectPathName);
 				if (!Subject)
 				{
-					UE_LOG(LogRigVMDeveloper, Error, TEXT("Invalid Subject '%s'"), *SubjectPathName);
-					return;
+					const TChunkedArray<FRigVMTemplate>& Templates = FRigVMRegistry::Get().GetTemplates();
+					for (const FRigVMTemplate& Template : Templates)
+					{
+						FString ExistingTemplateName = Template.GetName().ToString();
+						ExistingTemplateName.ReplaceInline(TEXT(" "), TEXT("_"));
+						if (ExistingTemplateName.Equals(SubjectPathName, ESearchCase::IgnoreCase))
+						{
+							TemplateNotation = Template.GetNotation();
+							break;
+						}
+					}
+					if (TemplateNotation.IsNone())
+					{
+						UE_LOG(LogRigVMDeveloper, Error, TEXT("Invalid Subject '%s'"), *SubjectPathName);
+						return;
+					}
 				}
 			}
 			else if (Arg.StartsWith(TEXT("filepath="), ESearchCase::IgnoreCase))
@@ -426,6 +441,17 @@ FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG
 				UE_LOG(LogRigVMDeveloper, Warning, TEXT("Error when rendering node of '%s' to file '%s'."), *Subject->GetPathName(), *FilePath);
 			}
 		}
+		else if (!TemplateNotation.IsNone())
+		{
+			if (URigVMEditorBlueprintLibrary::RenderRigVMTemplateToPNG(TemplateNotation, FilePath))
+			{
+				UE_LOG(LogRigVMDeveloper, Log, TEXT("Successfully rendered image of '%s' to file '%s'."), *TemplateNotation.ToString(), *FilePath);
+			}
+			else
+			{
+				UE_LOG(LogRigVMDeveloper, Warning, TEXT("Error when rendering node of '%s' to file '%s'."), *TemplateNotation.ToString(), *FilePath);
+			}
+		}
 		else
 		{
 			PrintHelp();
@@ -435,11 +461,14 @@ FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG
 
 bool URigVMEditorBlueprintLibrary::RenderRigVMSubjectToPNG(UObject* InSubject, const FString& OutFileName)
 {
-	URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(MakeRigVMAssetForSubject(InSubject));
+	const URigVMSchema* Schema = nullptr;
+	URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(MakeRigVMAssetForSubject(InSubject, Schema));
 	if (!EditorAsset)
 	{
 		return false;
 	}
+
+	EditorAsset->SetAutoVMRecompile(false);
 
 	URigVMGraph* Model = EditorAsset->GetRigVMClient()->GetDefaultModel();
 	if (!Model)
@@ -447,11 +476,15 @@ bool URigVMEditorBlueprintLibrary::RenderRigVMSubjectToPNG(UObject* InSubject, c
 		return false;
 	}
 
+	Model->SetSchemaClass(Schema->GetClass());
+
 	URigVMController* Controller = EditorAsset->GetRigVMClient()->GetOrCreateController(Model);
 	if (!Controller)
 	{
 		return false;
 	}
+
+	Controller->SetSchemaClass(Schema->GetClass());
 
 	URigVMNode* ModelNode = nullptr;
 	if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(InSubject))
@@ -459,10 +492,17 @@ bool URigVMEditorBlueprintLibrary::RenderRigVMSubjectToPNG(UObject* InSubject, c
 		if (ScriptStruct->IsChildOf(FRigVMDispatchFactory::StaticStruct()))
 		{
 			const FName FactoryName = FRigVMDispatchFactory::GetFactoryName(ScriptStruct);
-			FRigVMRegistryReadLock Registry;
-			if (const FRigVMDispatchFactory* Factory = Registry->FindDispatchFactory_NoLock(FactoryName))
+			FName TemplateNotation = NAME_None;
 			{
-				ModelNode = Controller->AddTemplateNode(Factory->GetTemplateNotation_NoLock(Registry));
+				FRigVMRegistryReadLock Registry;
+				if (const FRigVMDispatchFactory* Factory = Registry->FindDispatchFactory_NoLock(FactoryName))
+				{
+					TemplateNotation = Factory->GetTemplateNotation_NoLock(Registry);
+				}
+			}
+			if (!TemplateNotation.IsNone())
+			{
+				ModelNode = Controller->AddTemplateNode(TemplateNotation);
 			}
 		}
 		else if (ScriptStruct->IsChildOf(FRigVMStruct::StaticStruct()))
@@ -475,6 +515,57 @@ bool URigVMEditorBlueprintLibrary::RenderRigVMSubjectToPNG(UObject* InSubject, c
 		ModelNode = Controller->AddFunctionReferenceNode(LibraryNode);
 	}
 
+	return RenderModelNodeToPNG(EditorAsset, ModelNode, OutFileName);
+}
+
+bool URigVMEditorBlueprintLibrary::RenderRigVMTemplateToPNG(FName InTemplateNotation, const FString& OutFileName)
+{
+	const FRigVMTemplate* Template = FRigVMRegistry::Get().FindTemplate(InTemplateNotation);
+	if (!Template)
+	{
+		return false;
+	}
+
+	UObject* Subject = nullptr;
+	if (const FRigVMDispatchFactory* Factory = Template->GetDispatchFactory())
+	{
+		Subject = Factory->GetScriptStruct();
+	}
+	else if (const FRigVMFunction* Function = Template->GetPrimaryPermutation())
+	{
+		Subject = Function->Struct;
+	}
+	if (!Subject)
+	{
+		return false;
+	}
+
+	const URigVMSchema* Schema = nullptr;
+	URigVMEditorAsset* EditorAsset = Cast<URigVMEditorAsset>(MakeRigVMAssetForSubject(Subject, Schema));
+	if (!EditorAsset)
+	{
+		return false;
+	}
+
+	EditorAsset->SetAutoVMRecompile(false);
+
+	URigVMGraph* Model = EditorAsset->GetRigVMClient()->GetDefaultModel();
+	if (!Model)
+	{
+		return false;
+	}
+
+	Model->SetSchemaClass(Schema->GetClass());
+
+	URigVMController* Controller = EditorAsset->GetRigVMClient()->GetOrCreateController(Model);
+	if (!Controller)
+	{
+		return false;
+	}
+
+	Controller->SetSchemaClass(Schema->GetClass());
+
+	URigVMNode* ModelNode = Controller->AddTemplateNode(Template->GetNotation());
 	return RenderModelNodeToPNG(EditorAsset, ModelNode, OutFileName);
 }
 
@@ -563,7 +654,7 @@ bool URigVMEditorBlueprintLibrary::RenderModelNodeToPNG(URigVMEditorAsset* Edito
 	return FFileHelper::SaveArrayToFile(CompressedBitmap, *OutFileName);
 }
 
-UObject* URigVMEditorBlueprintLibrary::MakeRigVMAssetForSubject(UObject* InUnitOrDispatchStructOrLibraryNode)
+UObject* URigVMEditorBlueprintLibrary::MakeRigVMAssetForSubject(UObject* InUnitOrDispatchStructOrLibraryNode, const URigVMSchema *& OutSchema)
 {
 	if (!InUnitOrDispatchStructOrLibraryNode)
 	{
@@ -627,6 +718,7 @@ UObject* URigVMEditorBlueprintLibrary::MakeRigVMAssetForSubject(UObject* InUnitO
 	{
 		return nullptr;
 	}
+	OutSchema = SchemaToUse;
 
 	UClass* RuntimeAssetClass = SchemaToUse->GetRuntimeAssetClass();
 	if (!RuntimeAssetClass)

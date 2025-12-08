@@ -46,7 +46,10 @@ namespace RigVMJsonUtils
 		bool bExcludeDispatches = false;
 		bool bExcludeDeprecated = false;
 		bool bMergeTemplates = false;
+		bool bCreateImages = false;
+		FString FilePath;
 		TSet<TRigVMTypeIndex> DiscoveredTypes;
+		TArray<FString> CommandsToRun;
 	};
 
 	// introspection for the registry
