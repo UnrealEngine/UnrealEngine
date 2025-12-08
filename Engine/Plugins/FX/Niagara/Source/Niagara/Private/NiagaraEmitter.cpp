@@ -2346,7 +2346,7 @@ void FVersionedNiagaraEmitterData::OnPostCompile(const UNiagaraEmitter& InEmitte
 
 	RuntimeEstimation.RuntimeAllocations.Empty();
 	RuntimeEstimation.AllocationEstimate = 0;
-	RuntimeEstimation.IsEstimationDirty = false;
+	RuntimeEstimation.SetIsEstimationDirty(false);
 #if STATS
 	StatDatabase.Init();
 	StatDatabase.ClearStatCaptures();
@@ -3418,12 +3418,12 @@ void FVersionedNiagaraEmitterData::ClearRuntimeAllocationEstimate(uint64 ReportH
 	{
 		RuntimeEstimation.AllocationEstimate = 0;
 		RuntimeEstimation.RuntimeAllocations.Empty();
-		RuntimeEstimation.IsEstimationDirty = true;
+		RuntimeEstimation.SetIsEstimationDirty(true);
 	}
 	else
 	{
 		RuntimeEstimation.RuntimeAllocations.Remove(ReportHandle);
-		RuntimeEstimation.IsEstimationDirty = true;
+		RuntimeEstimation.SetIsEstimationDirty(true);
 	}
 }
 
@@ -3434,7 +3434,7 @@ int32 FVersionedNiagaraEmitterData::AddRuntimeAllocation(uint64 ReporterHandle, 
 	if (!Estimate || *Estimate < AllocationCount)
 	{
 		RuntimeEstimation.RuntimeAllocations.Add(ReporterHandle, AllocationCount);
-		RuntimeEstimation.IsEstimationDirty = true;
+		RuntimeEstimation.SetIsEstimationDirty(true);
 
 		// Remove a random entry when there are enough logged allocations already
 		if (RuntimeEstimation.RuntimeAllocations.Num() > 10)
@@ -3455,7 +3455,7 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 		return PreAllocationCount;
 	}
 	
-	if (RuntimeEstimation.IsEstimationDirty)
+	if (RuntimeEstimation.GetIsEstimationDirty())
 	{
 		FScopeLock lock(RuntimeEstimation.GetCriticalSection());
 		int32 EstimationCount = RuntimeEstimation.RuntimeAllocations.Num();
@@ -3474,7 +3474,7 @@ int32 FVersionedNiagaraEmitterData::GetMaxParticleCountEstimate()
 				}
 				i++;
 			}
-			RuntimeEstimation.IsEstimationDirty = false;
+			RuntimeEstimation.SetIsEstimationDirty(false);
 		}
 	}
 	return RuntimeEstimation.AllocationEstimate;

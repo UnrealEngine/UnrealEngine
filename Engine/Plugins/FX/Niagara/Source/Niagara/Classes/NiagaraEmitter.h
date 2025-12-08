@@ -227,8 +227,35 @@ struct FNiagaraDetailsLevelScaleOverrides
 struct FMemoryRuntimeEstimation
 {
 	TMap<uint64, int32> RuntimeAllocations;
-	bool IsEstimationDirty = false;
+	UE_DEPRECATED(5.8, "Direct use of IsEstimationDirty is deprecated please use the get / set methods")
+	std::atomic<bool> IsEstimationDirty = false;
 	int32 AllocationEstimate = 0;
+
+	FMemoryRuntimeEstimation() = default;
+	FMemoryRuntimeEstimation(const FMemoryRuntimeEstimation& Other) { *this = Other; }
+
+	FMemoryRuntimeEstimation& operator=(const FMemoryRuntimeEstimation& Other)
+	{
+		EstimationCriticalSection = Other.EstimationCriticalSection;
+		RuntimeAllocations = Other.RuntimeAllocations;
+		SetIsEstimationDirty(Other.GetIsEstimationDirty());
+		AllocationEstimate = Other.AllocationEstimate;
+		return *this;
+	}
+
+	void SetIsEstimationDirty(bool bIsDirty)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		IsEstimationDirty.store(bIsDirty, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	bool GetIsEstimationDirty() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return IsEstimationDirty.load(std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	NIAGARA_API FCriticalSection* GetCriticalSection();
 	NIAGARA_API void Init();
