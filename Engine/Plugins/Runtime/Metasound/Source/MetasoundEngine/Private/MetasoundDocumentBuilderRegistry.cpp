@@ -3,6 +3,7 @@
 #include "MetasoundDocumentBuilderRegistry.h"
 
 #include "HAL/PlatformProperties.h"
+#include "Logging/StructuredLog.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundEngineAsset.h"
 #include "MetasoundFrontendDocumentVersioning.h"
@@ -172,11 +173,11 @@ namespace Metasound::Engine
 
 			const int32 NumRemainingGraphs = Document.RootGraph.GetConstGraphPages().Num();
 
-			checkf(NumRemainingGraphs > 0,
-				TEXT("Document in MetaSound asset '%s' had all default values "
+			UE_CLOGFMT(NumRemainingGraphs <= 0, LogMetaSound, Warning,
+				"Document in MetaSound asset '{AssetPath}' had all default values "
 					"cooked away leaving it in an invalid state. "
-					"Graph must always have at least one implementation."),
-				*Builder.GetDebugName());
+					"Graph must always have at least one implementation.",
+				Builder.GetDebugName());
 
 			if (NumInitGraphs > NumRemainingGraphs)
 			{
