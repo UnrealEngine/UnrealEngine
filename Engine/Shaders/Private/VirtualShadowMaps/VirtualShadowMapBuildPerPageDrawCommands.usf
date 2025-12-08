@@ -12,6 +12,8 @@
 #include "VirtualShadowMapPageOverlap.ush"
 #include "VirtualShadowMapProjectionCommon.ush"
 
+#define VIRTUAL_TEXTURE_TARGET 1
+
 // Turn on the logic for culling based on min screen radius (used in NaniteCullingCommon.ush)
 #define NANITE_CULLING_ENABLE_MIN_RADIUS_CULL 1
 
@@ -243,6 +245,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 			Cull.bSkipWPODisableDistance |= DrawCommandDesc.bMaterialAlwaysEvaluatesWorldPositionOffset;
 
 			Cull.Distance( PrimitiveData );
+			// NOTE: Cull.Distance may set Cull.bEnableWPO
 			bEnableWPO = bEnableWPO && Cull.bEnableWPO;
 			
 			// NOTE: Doing this for just the primary view (not mip views) is fine for current logic
@@ -255,11 +258,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 #if USE_HZB_OCCLUSION
 			bool bUseStaticOcclusion = bCacheAsStatic;
 #endif
-
-			// TODO: there seems to be some code sharing that could be enabled by switching on VIRTUAL_TEXTURE_TARGET for FBoxCull
-			// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
-			Cull.bUseReceiverMask = Cull.bUseReceiverMask && !bCacheAsStatic;
-			Cull.bIsStaticGeometry = bCacheAsStatic;
+			Cull.SetupCacheDependentState(bCacheAsStatic, InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 
 			if (!bEnableWPO)
 			{
@@ -278,6 +277,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 			BRANCH
 			if( Cull.bIsVisible )
 			{
+				// Note: Cull.PageFlagMask may be set in Cull.Frustum()
 				FrustumCull = Cull.Frustum();
 			}
 
@@ -288,8 +288,6 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 			{
 				// Compute estimated footprint in the VSM base level - note that we don't use the actual footprint because it changes under rotation and also with edge clipping which makes it unstable when used for culling.
 				float PixelEstRadius = CalcClipSpaceRadiusEstimate(Cull.bIsOrtho, InstanceData, Cull.LocalToTranslatedWorld, NaniteView.ViewToClip) * float(VSM_VIRTUAL_MAX_RESOLUTION_XY);
-
-				uint FlagMask = GetPageFlagMaskForRendering(bCacheAsStatic, InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 
 				// Loop over mip levels and count number of output visible instances
 				for (uint MipLevel = 0U; MipLevel < uint(NaniteView.TargetNumMipLevels); ++MipLevel)
@@ -308,7 +306,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 					Rect = VirtualShadowMapGetUncachedScreenRect( Rect, VirtualShadowMapHandle, MipLevel );
 					uint4 RectPages = VirtualShadowMapGetPageRect( Rect );
 
-					if (OverlapsAnyValidPage(VirtualShadowMapHandle, MipLevel, Rect, FlagMask, bDetailGeometry, Cull.bUseReceiverMask))
+					if (OverlapsAnyValidPage(VirtualShadowMapHandle, MipLevel, Rect, Cull.PageFlagMask, bDetailGeometry, Cull.bUseReceiverMask))
 					{
 #if VSM_GENERATE_STATS
 						TotalPageArea += float(GetInclusiveRectArea(RectPages));
@@ -353,7 +351,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 								{
 									for (uint X = RectPages.x; X <= RectPages.z; ++X)
 									{
-										if (MarkPageDirty(PageTableLevelOffset, uint2(X, Y), MipLevel, FlagMask, MarkPageDirtyFlags))
+										if (MarkPageDirty(PageTableLevelOffset, uint2(X, Y), MipLevel, Cull.PageFlagMask, MarkPageDirtyFlags))
 										{
 											// Count pages if we're touching all of them anyway
 											++NumMappedPages;
@@ -370,7 +368,7 @@ void CullPerPageDrawCommandsCs(uint3 GroupId : SV_GroupID, int GroupThreadIndex 
 									Job.RectPages = RectPages;
 									Job.VirtualShadowMapId = VirtualShadowMapId;
 									Job.MipLevel = MipLevel;
-									Job.FlagMask = FlagMask;
+									Job.FlagMask = Cull.PageFlagMask;
 									Job.MarkPageDirtyFlags = MarkPageDirtyFlags;
 									SharedMarkingJobs[LargeJobIndex] = PackJob(Job);
 								}

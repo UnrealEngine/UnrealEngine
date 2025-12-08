@@ -178,6 +178,7 @@ struct FBoxCull
 	bool bUseReceiverMask;
 	// Extra range used to cull dynamic geometry tighter than static so as to allow using a large depth range to "scrolling" cached pages while tight culling of dynamic geo
 	float2 DynamicDepthCullRange;
+	bool bUsePrefilteredDistantDepthCullRange;
 #endif
 
 	void Init(
@@ -244,8 +245,19 @@ struct FBoxCull
 		bIsStaticGeometry = true;
 		bUseReceiverMask	= (NaniteView.Flags & NANITE_VIEW_FLAG_USE_RECEIVER_MASK) != 0u;
 		DynamicDepthCullRange = NaniteView.DynamicDepthCullRange;
+		bUsePrefilteredDistantDepthCullRange = (NaniteView.Flags & NANITE_VIEW_FLAG_PREFILTERED_DISTANT_DEPTH_CULL) != 0u;
 	#endif
 	}
+
+#if VIRTUAL_TEXTURE_TARGET
+	void SetupCacheDependentState(bool bInCacheAsStatic, uint InstanceId, uint SceneRendererPrimaryViewId)
+	{
+		// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
+		bUseReceiverMask = bUseReceiverMask && !bInCacheAsStatic;
+		PageFlagMask = GetPageFlagMaskForRendering(bInCacheAsStatic, InstanceId, SceneRendererPrimaryViewId);
+		bIsStaticGeometry = bInCacheAsStatic;
+	}
+#endif // VIRTUAL_TEXTURE_TARGET
 
 	void GlobalClipPlane()
 	{
@@ -426,9 +438,24 @@ struct FBoxCull
 		bNeedsClipping	= bNeedsClipping || FrustumCull.bCrossesNearPlane || FrustumCull.bCrossesFarPlane;
 
 #if VIRTUAL_TEXTURE_TARGET
-		if (bIsVisible && !bIsStaticGeometry)
+		if (bIsVisible && !bIsStaticGeometry && !bUsePrefilteredDistantDepthCullRange)
 		{
 			bIsVisible = FrustumCull.RectMax.z > DynamicDepthCullRange.x && FrustumCull.RectMin.z < DynamicDepthCullRange.y;
+		}
+
+		BRANCH
+		if (bIsVisible && bUsePrefilteredDistantDepthCullRange)
+		{
+			bool bInsideOuterRange  = FrustumCull.RectMin.z < DynamicDepthCullRange.y;
+			bool bOutsideInnerRange = FrustumCull.RectMax.z >= DynamicDepthCullRange.x;
+
+			// If the object is inside the inner range ONLY draw to primary pages.
+			if (!bOutsideInnerRange)
+			{
+				PageFlagMask |= VSM_FLAG_PRIMARY_REQUEST;
+			}
+
+			bIsVisible = bInsideOuterRange;
 		}
 #endif
 		return FrustumCull;

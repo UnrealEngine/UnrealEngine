@@ -510,12 +510,9 @@ struct FNaniteTraversalClusterCullCallback
 			{
 			#if VIRTUAL_TEXTURE_TARGET
 				const bool bCacheAsStatic = (CandidateNode.Flags & NANITE_CULLING_FLAG_CACHE_AS_STATIC) != 0u;
-				// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
-				Cull.bUseReceiverMask = Cull.bUseReceiverMask && !bCacheAsStatic;
-				Cull.PageFlagMask = GetPageFlagMaskForRendering(bCacheAsStatic, CandidateNode.InstanceId, NaniteView.SceneRendererPrimaryViewId);
-				Cull.bIsStaticGeometry = bCacheAsStatic;
+				Cull.SetupCacheDependentState(bCacheAsStatic, CandidateNode.InstanceId, NaniteView.SceneRendererPrimaryViewId);
 			#endif
-
+				// Note: Cull.PageFlagMask may be set in Cull.FrustumHZB()
 				Cull.FrustumHZB( false );
 			}
 
@@ -788,6 +785,10 @@ struct FNaniteTraversalClusterCullCallback
 		FBoxCull Cull;
 		Cull.Init( NaniteView, ClusterBounds.BoxCenter, ClusterBounds.BoxExtent, InstanceData.NonUniformScale, DynamicData.LocalToTranslatedWorld, DynamicData.PrevLocalToTranslatedWorld );
 
+#if VIRTUAL_TEXTURE_TARGET
+		const bool bCacheAsStatic = (VisibleCluster.Flags & NANITE_CULLING_FLAG_CACHE_AS_STATIC) != 0u;		
+		Cull.SetupCacheDependentState(bCacheAsStatic, InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
+#endif
 		// If the cluster isn't already sorted into the fallback bin, and the primitive enables per-cluster displacement fallback
 		// rasterization, we can check to disable displacement at a cluster level.
 		// NOTE: We never do WPO or pixel programmable distance at the cluster level, so skip those;
@@ -856,14 +857,7 @@ struct FNaniteTraversalClusterCullCallback
 			}
 		}
 
-#if VIRTUAL_TEXTURE_TARGET
-		const bool bCacheAsStatic = (VisibleCluster.Flags & NANITE_CULLING_FLAG_CACHE_AS_STATIC) != 0u;		
-		// If we're rendering into the static cache, it's not safe to use the receiver mask as we may cache that (full) page
-		Cull.bUseReceiverMask = Cull.bUseReceiverMask && !bCacheAsStatic;
-		Cull.PageFlagMask = GetPageFlagMaskForRendering(bCacheAsStatic, InstanceData.InstanceId, NaniteView.SceneRendererPrimaryViewId);
-		Cull.bIsStaticGeometry = bCacheAsStatic;
-#endif
-
+		// Note: Cull.PageFlagMask may be set in Cull.FrustumHZB()
 		Cull.FrustumHZB( true );
 
 		bUseHWRaster |= Cull.bNeedsClipping;
@@ -912,8 +906,7 @@ struct FNaniteTraversalClusterCullCallback
 							{
 								uint2 vPage = uint2(X, Y);
 								FVSMPageOffset PageFlagOffset = CalcPageOffset(PageTableLevelOffset, NaniteView.TargetMipLevel, vPage);
-								uint PageFlag = VirtualShadowMapGetPageFlag(PageFlagOffset);
-								if ((PageFlag & Cull.PageFlagMask) != 0)
+								if (TestPageFlagMask(VirtualShadowMapGetPageFlag(PageFlagOffset), Cull.PageFlagMask))
 								{
 									if (MarkPageDirtyFlags)
 									{

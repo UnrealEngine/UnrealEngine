@@ -181,8 +181,8 @@ void UpdatePhysicalPageAddresses(uint3 Index : SV_DispatchThreadID)
 
 			FNextVirtualShadowMapData NextData = NextVirtualShadowMapData[PrevVirtualShadowMapHandle.GetDataIndex()];
 			
-			// Check if it maps to a valid virtual shadow map this frame
-			if (NextData.Flags & VSM_NEXT_FLAG_VALID)
+			// Check if it maps to a valid virtual shadow map for which we wish to keep data
+			if (NextData.Flags & VSM_NEXT_FLAG_KEEP_PAGE)
 			{
 				FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromId(NextData.NextVirtualShadowMapId);
 				// Clipmap panning; zeroed otherwise so safe
@@ -308,6 +308,7 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 				else
 				{
 					uint NextPageFlags = VSM_FLAG_ALLOCATED;
+					const uint RequestAuxFlags = RequestFlags & VSM_FLAG_AUX_MASK;
 					const uint RequestDetailGeometryFlag = (RequestFlags & VSM_FLAG_DETAIL_GEOMETRY);
 
 					bool bIsStaticInvalidated = (PrevPhysicalFlags & VSM_EXTENDED_FLAG_INVALIDATE_STATIC) != 0u;
@@ -339,7 +340,7 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 						}
 					}
 
-					uint PhysicalPageDetailGeometryFlag = (PrevPhysicalFlags & VSM_FLAG_DETAIL_GEOMETRY);
+					uint PhysicalPageAuxFlags = (PrevPhysicalFlags & VSM_FLAG_AUX_MASK);
 					if (bRequestedThisFrame)
 					{
 						StatsBufferInterlockedInc(VSM_STAT_REQUESTED_THIS_FRAME_PAGES);
@@ -350,11 +351,12 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 
 						// If the detail geometry flag doesn't match the cached page we treat it as a full invalidation.
 						// TODO: This could potentially be a problem for interleaved multiview rendering;
-						// If the flag differs in the two views it will cause cache thrashing.									
-						if (RequestDetailGeometryFlag != PhysicalPageDetailGeometryFlag)
+						// If the flag differs in the two views it will cause cache thrashing.			
+						// Note: also not really needed for VSM_FLAG_PRIMARY_REQUEST, as that is dynamic anyway						
+						if (RequestAuxFlags != PhysicalPageAuxFlags)
 						{
 							NextPageFlags |= (VSM_FLAG_STATIC_UNCACHED | VSM_FLAG_DYNAMIC_UNCACHED);
-							PhysicalPageDetailGeometryFlag = RequestDetailGeometryFlag;
+							PhysicalPageAuxFlags = RequestAuxFlags;
 						}
 
 						// Only increment the stats for pages requested this render, otherwise it gets confusing
@@ -375,7 +377,7 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 							StatsBufferInterlockedInc(VSM_STAT_DYNAMIC_CACHED_PAGES);
 						}
 					}
-					NextPageFlags |= PhysicalPageDetailGeometryFlag;
+					NextPageFlags |= PhysicalPageAuxFlags;
 							
 					const uint PhysicalFlags = (Projection.bUnCached ? VSM_EXTENDED_FLAG_VIEW_UNCACHED : 0U);
 					NextPhysicalFlags = NextPageFlags | PhysicalFlags;
@@ -401,7 +403,7 @@ void UpdatePhysicalPages(uint3 Index : SV_DispatchThreadID)
 
 					// Map the page to the physical page
 					// If we later allocate over top of this page (for one requested this frame), we will zero this out again. See AllocateNewPageMappings
-					OutPageTable[GlobalPageOffset.GetResourceAddress()] = ShadowEncodePageTable(VSMPhysicalIndexToPageAddress(PhysicalPageIndex), bPageValidForRendering);
+					OutPageTable[GlobalPageOffset.GetResourceAddress()] = ShadowEncodePageTable(VSMPhysicalIndexToPageAddress(PhysicalPageIndex), bPageValidForRendering, false);
 					OutPageFlags[GlobalPageOffset.GetResourceAddress()] = NextPageFlags;
 				} // Unreferenced
 			}
@@ -460,11 +462,11 @@ void AllocateNewPageMappings(FVirtualShadowMapHandle VirtualShadowMapHandle, FVS
 					}
 				}
 
-				uint RequestDetailGeometryFlag = RequestFlags & VSM_FLAG_DETAIL_GEOMETRY;
-				uint Flags = VSM_FLAG_ALLOCATED | VSM_FLAG_DYNAMIC_UNCACHED | VSM_FLAG_STATIC_UNCACHED | RequestDetailGeometryFlag;
+				uint RequestAuxFlags = RequestFlags & VSM_FLAG_AUX_MASK;
+				uint Flags = VSM_FLAG_ALLOCATED | VSM_FLAG_DYNAMIC_UNCACHED | VSM_FLAG_STATIC_UNCACHED | RequestAuxFlags;
 
 				// Mark this page as allocated and not cached (always valid for rendering)
-				OutPageTable[GlobalPageOffset.GetResourceAddress()] = ShadowEncodePageTable(PhysicalPageAddress, true);
+				OutPageTable[GlobalPageOffset.GetResourceAddress()] = ShadowEncodePageTable(PhysicalPageAddress, true, (Flags & VSM_FLAG_SECONDARY_REQUEST) != 0u);
 				OutPageFlags[GlobalPageOffset.GetResourceAddress()] = Flags;
 
 				const FVirtualShadowMapProjectionShaderData Projection = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
@@ -787,12 +789,17 @@ RWBuffer<uint> OutInitializePagesIndirectArgsBuffer;
 RWStructuredBuffer<uint> OutPhysicalPagesToInitialize;
 int bUseClearedFlags;
 
-void EmitPageToProcess(RWBuffer<uint> OutIndirectArgsBuffer, RWStructuredBuffer<uint> OutSelectedPhysicalIndexBuffer, uint PhysicalPageIndex)
+void EmitPageToProcess(RWBuffer<uint> OutIndirectArgsBuffer, uint ArgsBufferOffset, RWStructuredBuffer<uint> OutSelectedPhysicalIndexBuffer, uint PhysicalPageIndex)
 {
 	int GroupCount = 0;
 	// Each page needs TILES_PER_PAGE_1D groups launched
-	WaveInterlockedAddScalar_(OutIndirectArgsBuffer[0], TILES_PER_PAGE_1D, GroupCount);
+	WaveInterlockedAddScalar_(OutIndirectArgsBuffer[ArgsBufferOffset], TILES_PER_PAGE_1D, GroupCount);
 	OutSelectedPhysicalIndexBuffer[GroupCount >> LOG2_TILES_PER_PAGE_1D] = PhysicalPageIndex;
+}
+
+void EmitPageToProcess(RWBuffer<uint> OutIndirectArgsBuffer, RWStructuredBuffer<uint> OutSelectedPhysicalIndexBuffer, uint PhysicalPageIndex)
+{
+	EmitPageToProcess(OutIndirectArgsBuffer, 0u, OutSelectedPhysicalIndexBuffer, PhysicalPageIndex);
 }
 
 [numthreads(VSM_DEFAULT_CS_GROUP_X, 1, 1)]
@@ -853,31 +860,69 @@ void SelectPagesToInitializeCS(uint PhysicalPageIndex : SV_DispatchThreadID)
 	}
 }
 
-uint3 GetTileOffset(uint GroupIndex, StructuredBuffer<uint> PageIndexBuffer, inout FPhysicalPageMetaData OutMetaData)
+struct FTileInputSetup
 {
-	const uint PageInputIndex = GroupIndex >> LOG2_TILES_PER_PAGE_1D;
-	uint PageIndex = PageIndexBuffer[PageInputIndex];
-	int ArrayIndex = 0;
+	uint2 TileOffsetInPage;
+	uint PageInputIndex;
+};
 
-	if (PageIndex >= VirtualShadowMap.MaxPhysicalPages)
-	{
-		// Request to clear the static page
-		PageIndex -= VirtualShadowMap.MaxPhysicalPages;
-		ArrayIndex = 1;
-	}
-
-	OutMetaData = PhysicalPageMetaData[PageIndex];
-
+FTileInputSetup GetTileInputSetup(uint GroupIndex)
+{
+	FTileInputSetup Result;
+	Result.PageInputIndex = GroupIndex >> LOG2_TILES_PER_PAGE_1D;
 	// Each page has 1 << LOG2_TILES_PER_PAGE_XY groups (aka tiles) assigned to work on it.
 	const uint LocalTileIndex = GroupIndex & TILES_PER_PAGE_1D_MASK;
-	// wrap to 2D tile coord
-	const uint2 LocalTile = uint2(LocalTileIndex & TILES_PER_PAGE_XY_MASK, LocalTileIndex >> LOG2_TILES_PER_PAGE_XY);
+	// wrap to 2D tile coord & figure out top-left corner for this workgroup
+	Result.TileOffsetInPage = uint2(LocalTileIndex & TILES_PER_PAGE_XY_MASK, LocalTileIndex >> LOG2_TILES_PER_PAGE_XY) << LOG2_TILE_SIZE_XY;
+	return Result;
+}
 
-	uint2 PhysPageAddress = VSMPhysicalIndexToPageAddress(PageIndex);
+struct FTileSetup
+{
+	FPhysicalPageMetaData MetaData;
+	uint PageIndex;
+	uint ArrayIndex;
+	
+	uint2 PhysPageAddress;
+	
+	uint2 TileOffsetInPage;
+};
+
+FTileSetup GetTileSetupBase(uint GroupIndex, StructuredBuffer<uint> PageIndexBuffer)
+{
+	FTileInputSetup TileInputSetup = GetTileInputSetup(GroupIndex);
+	FTileSetup Result;
+	Result.TileOffsetInPage = TileInputSetup.TileOffsetInPage;
+
+	Result.PageIndex = PageIndexBuffer[TileInputSetup.PageInputIndex];
+	Result.ArrayIndex = 0u;
+
+	if (Result.PageIndex >= VirtualShadowMap.MaxPhysicalPages)
+	{
+		// Request to clear the static page
+		Result.PageIndex -= VirtualShadowMap.MaxPhysicalPages;
+		Result.ArrayIndex = 1u;
+	}
+	Result.PhysPageAddress = VSMPhysicalIndexToPageAddress(Result.PageIndex);
+
+	return Result;
+}
+
+FTileSetup GetTileSetup(uint GroupIndex, StructuredBuffer<uint> PageIndexBuffer)
+{
+	FTileSetup Result = GetTileSetupBase(GroupIndex, PageIndexBuffer);
+	Result.MetaData = PhysicalPageMetaData[Result.PageIndex];
+	return Result;
+}
+
+uint3 GetTileOffset(uint GroupIndex, StructuredBuffer<uint> PageIndexBuffer, inout FPhysicalPageMetaData OutMetaData)
+{
+	FTileSetup TileSetup = GetTileSetup(GroupIndex, PageIndexBuffer);
+	OutMetaData = TileSetup.MetaData;
+
 	// Pixel address of tile region for this thread group.
-	const uint2 TileOffset = (PhysPageAddress << uint2(VSM_LOG2_PAGE_SIZE, VSM_LOG2_PAGE_SIZE)) + (LocalTile << uint2(LOG2_TILE_SIZE_XY, LOG2_TILE_SIZE_XY));
-
-	return uint3(TileOffset, ArrayIndex);
+	const uint2 TileOffset = (TileSetup.PhysPageAddress << VSM_LOG2_PAGE_SIZE) + TileSetup.TileOffsetInPage;
+	return uint3(TileOffset, TileSetup.ArrayIndex);
 }
 
 uint3 GetTileBasePos(uint2 TileThreadID, uint GroupIndex, StructuredBuffer<uint> PageIndexBuffer, inout FPhysicalPageMetaData OutMetaData)
@@ -924,18 +969,47 @@ void InitializePhysicalPagesIndirectCS(uint2 TileThreadID : SV_GroupThreadID, ui
 	}
 }
 
-RWBuffer<uint> OutMergePagesIndirectArgsBuffer;
+#ifdef SelectPagesToPostProcessCS
+
+RWBuffer<uint> OutPostProcessPagesIndirectArgsBuffer;
 RWStructuredBuffer<uint> OutPhysicalPagesToMerge;
+RWStructuredBuffer<uint> OutPhysicalPagesWithFilterable;
+RWStructuredBuffer<uint> OutPhysicalPagesWithSeparableFilterable;
+uint PostProcessPagesIndirectArgsBufferStride;
 
 [numthreads(VSM_DEFAULT_CS_GROUP_X, 1, 1)]
-void SelectPagesToMergeCS(uint PhysicalPageIndex : SV_DispatchThreadID)
+void SelectPagesToPostProcessCS(uint PhysicalPageIndex : SV_DispatchThreadID)
 {
 	if (PhysicalPageIndex >= VirtualShadowMap.MaxPhysicalPages)
 	{
 		return;
 	}
 
-	FPhysicalPageMetaData MetaData = PhysicalPageMetaData[PhysicalPageIndex];
+	FPhysicalPageMetaData MetaData = OutPhysicalPageMetaData[PhysicalPageIndex];
+
+	if ((MetaData.Flags & VSM_FLAG_ALLOCATED) != 0U 
+		&& (MetaData.Flags & VSM_EXTENDED_FLAG_UNREFERENCED) == 0U
+		&& (MetaData.Flags & VSM_FLAG_SECONDARY_REQUEST) != 0u)
+	{
+		const FVirtualShadowMapProjectionShaderData Projection = GetVirtualShadowMapProjectionData(FVirtualShadowMapHandle::MakeFromId(MetaData.VirtualShadowMapId));
+		if (Projection.bHasPrefilteredDistant)
+		{
+			{
+				int GroupCount = 0;
+				// For separable filter, each page needs VSM_PAGE_SIZE (one per row/col) thread groups
+				WaveInterlockedAddScalar_(OutPostProcessPagesIndirectArgsBuffer[PostProcessPagesIndirectArgsBufferStride * 1], VSM_PAGE_SIZE, GroupCount);
+				OutPhysicalPagesWithSeparableFilterable[GroupCount / VSM_PAGE_SIZE] = PhysicalPageIndex;
+
+				// To process the borders, each page also needs one thread group (technically could derive from above, but would be more serial work
+				WaveInterlockedAddScalar(OutPostProcessPagesIndirectArgsBuffer[PostProcessPagesIndirectArgsBufferStride * 3], 1);
+			}
+
+			// Emit for merge down pass in 2d tiles (note 3rd args)
+			EmitPageToProcess(OutPostProcessPagesIndirectArgsBuffer, PostProcessPagesIndirectArgsBufferStride * 2, OutPhysicalPagesWithFilterable, PhysicalPageIndex);
+
+			StatsBufferInterlockedInc(VSM_STAT_PREFILTERED_DISTANT_PAGES);
+		}
+	}
 
 	// Merging is only needed if we wrote into the static page
 	if ((MetaData.Flags & VSM_FLAG_ALLOCATED) != 0U &&
@@ -944,9 +1018,11 @@ void SelectPagesToMergeCS(uint PhysicalPageIndex : SV_DispatchThreadID)
 		(MetaData.Flags & VSM_EXTENDED_FLAG_STATIC_DIRTY) != 0U)
 	{
 		StatsBufferInterlockedInc(VSM_STAT_NUM_PAGES_TO_MERGE);
-		EmitPageToProcess(OutMergePagesIndirectArgsBuffer, OutPhysicalPagesToMerge, PhysicalPageIndex);
+		EmitPageToProcess(OutPostProcessPagesIndirectArgsBuffer, OutPhysicalPagesToMerge, PhysicalPageIndex);
 	}
 }
+
+#endif // SelectPagesToPostProcessCS
 
 StructuredBuffer<uint> PhysicalPagesToMerge;
 
@@ -962,7 +1038,496 @@ void MergeStaticPhysicalPagesIndirectCS(uint2 TileThreadID : SV_GroupThreadID, u
 	MergePhysicalPixel(BasePos + uint2(1U, 1U));
 }
 
+StructuredBuffer<uint> PhysicalPagesWithFilterable;
+StructuredBuffer<uint> PhysicalPagesWithSeparableFilterable;
 
+float CalculateOcclusion(float ShadowMapDepth, float TestDepth, float TransitionScale)
+{
+#if 0
+	// TODO: do the falloff thing?
+	if (ShadowMapDepth < TestDepth)
+	{
+		return 1.0f;
+	}
+	float Alpha = ShadowMapDepth - TestDepth;
+	return 1.0f - saturate(Alpha * TransitionScale);
+#else
+	if (ShadowMapDepth > TestDepth)
+	{
+		return 0.0f;
+	}
+	return 1.0f;
+#endif
+}
+
+#define SEPARABLE_KERNEL_EXT (2)
+#define SEPARABLE_DISABLE_BLUR 0
+
+// load border to enable sampling neighbors in the filter kernel
+groupshared float TmpRowCol[VSM_PAGE_SIZE + SEPARABLE_KERNEL_EXT * 2];
+
+struct FBorderSampleData
+{
+	bool bSrcPosValid;
+	uint2 SrcPos;
+	int DestTempIndex;
+};
+
+FBorderSampleData CalcBorderSampleCoord(FVirtualSMLevelOffset Level0Offset, uint GroupThreadIndex, uint2 vPageIn, uint RowOrCol, int2 Axis)
+{
+	FBorderSampleData BorderSampleData = (FBorderSampleData)0;
+	// 2. Load border samples using subset of threads.
+	if (GroupThreadIndex < SEPARABLE_KERNEL_EXT * 2)
+	{
+		// which border? 0 for lower 1 for upper
+		int BorderId = GroupThreadIndex / SEPARABLE_KERNEL_EXT;
+		int2 vPage = int2(vPageIn) + Axis * int((BorderId << 1) - 1);
+			
+		// index of the border item
+		BorderSampleData.DestTempIndex = (GroupThreadIndex % SEPARABLE_KERNEL_EXT) + (VSM_PAGE_SIZE + SEPARABLE_KERNEL_EXT) * BorderId;
+
+		uint2 pPage = (uint2)0;
+		if (VirtualToPhysicalPage(Level0Offset, 0u, vPage, pPage))
+		{
+			uint2 PhysPagePos = pPage << VSM_LOG2_PAGE_SIZE;
+			// map into the neighbor page space
+			uint SrcPageCoordXY = (VSM_PAGE_SIZE - SEPARABLE_KERNEL_EXT) * (1 - BorderId) + (GroupThreadIndex % SEPARABLE_KERNEL_EXT);
+			uint2 Offset = uint2(SrcPageCoordXY, RowOrCol);
+			if (Axis.y)
+			{
+				Swap(Offset.x, Offset.y);
+			}
+			BorderSampleData.SrcPos = PhysPagePos + Offset;
+			BorderSampleData.bSrcPosValid = true;
+		}
+		else
+		{
+			// no neighbor page, clamp to border
+			int BorderIndex = SEPARABLE_KERNEL_EXT + (VSM_PAGE_SIZE - 1u) * BorderId;
+			TmpRowCol[BorderSampleData.DestTempIndex] = TmpRowCol[BorderIndex];
+		}
+	}
+	return BorderSampleData;
+}
+
+#ifdef UpdateFilterablePagesSeparableX_CS
+
+RWTexture2D<float> OutPrefilteredDistantPhysicalPagePoolX;
+
+
+// one thread per texel
+[numthreads(128, 1, 1)]
+void UpdateFilterablePagesSeparableX_CS(uint GroupThreadIndex : SV_GroupIndex, uint GroupIndex : SV_GroupID)
+{
+	// one group per row (could loop instead/also which might be better for thread launch cost?
+	uint ItemIndex = GroupIndex >> VSM_LOG2_PAGE_SIZE;
+	uint PhysicalPageIndex = PhysicalPagesWithSeparableFilterable[ItemIndex];
+	FPhysicalPageMetaData MetaData = PhysicalPageMetaData[PhysicalPageIndex];
+	// Sample neighbor pages if they exist:
+	FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromIdDirectional(MetaData.VirtualShadowMapId);
+	// Offset to the virtual page table.
+	FVirtualSMLevelOffset Level0Offset = CalcPageTableLevelOffset(VirtualShadowMapHandle, 0u);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
+	uint2 CurrentPhysPageAddress = VSMPhysicalIndexToPageAddress(PhysicalPageIndex);
+	uint2 CurrentPhysPagePos = CurrentPhysPageAddress << VSM_LOG2_PAGE_SIZE;
+	{
+		uint Row = GroupIndex & VSM_PAGE_SIZE_MASK;
+
+		const float TestDepth = ProjectionData.DynamicDepthCullRange.x;
+		// Unused for now
+		const float TransitionScale = 1.0f;//ProjectionData.FilterableTransitionScale;
+
+		uint2 CurrentPhysPos = CurrentPhysPagePos + uint2(GroupThreadIndex, Row);
+		// 1. load the inner samples
+		{
+
+			float Depth = asfloat(VirtualShadowMap.PhysicalPagePool.Load(uint4(CurrentPhysPos, 0, 0)));
+			float Occlusion = CalculateOcclusion(Depth, TestDepth, TransitionScale);
+			TmpRowCol[SEPARABLE_KERNEL_EXT + GroupThreadIndex] = Occlusion;
+		}
+		GroupMemoryBarrierWithGroupSync();
+		// 2. Load border samples using subset of threads.
+		FBorderSampleData BSD = CalcBorderSampleCoord(Level0Offset, GroupThreadIndex, MetaData.PageAddress, Row, int2(1,0));
+		if (BSD.bSrcPosValid)
+		{
+			float Depth = asfloat(VirtualShadowMap.PhysicalPagePool.Load(uint4(BSD.SrcPos, 0, 0)));
+			float Occlusion = CalculateOcclusion(Depth, TestDepth, TransitionScale);
+			TmpRowCol[BSD.DestTempIndex] = Occlusion;
+		}
+		GroupMemoryBarrierWithGroupSync();
+
+		// Do 1-D filter
+		const float FilterWeights[3] = { 1.0f,  4.0f,  6.0f };
+		const int K = SEPARABLE_KERNEL_EXT;
+
+#if SEPARABLE_DISABLE_BLUR
+		float Result = TmpRowCol[GroupThreadIndex + SEPARABLE_KERNEL_EXT] * 16.0f;
+#else
+		float Result = 0.0f;
+		for (int X = -K; X <= K; ++X )
+		{
+			float W = FilterWeights[K - abs(X)];
+			float Occlusion = TmpRowCol[GroupThreadIndex + SEPARABLE_KERNEL_EXT + X];
+			Result += W * Occlusion;
+		}
+#endif	
+		uint2 DstPos = CurrentPhysPos;
+		// horizontal pass output
+		OutPrefilteredDistantPhysicalPagePoolX[DstPos] = Result * (1.0f / 16.0f);;
+	}
+}
+
+#endif // UpdateFilterablePagesSeparableX_CS
+
+#ifdef UpdateFilterablePagesSeparableY_CS
+
+Texture2D<float> PrefilteredDistantPhysicalPagePoolX;
+RWTexture2D<float> OutPrefilteredDistantPhysicalPagePool;
+
+Texture2D<float> PrevPrefilteredDistantPhysicalPagePool;
+Texture2D<uint> PrevPageReceiverMasks;
+ByteAddressBuffer PrevProjectionData;
+Texture2D<uint> PrevPageTable;
+float HistoryBlendFactor;
+uint bHavePrevReceiverMasks;
+
+StructuredBuffer<uint> PrevVirtualShadowMapIds;
+
+bool SampleVirtualShadowMapDirectionalPrefilteredDistantMappedPrev(FVirtualShadowMapHandle MappedClipmapHandle, float3 TranslatedWorldPositionView, inout float OutShadowFactor)
+{
+	float2 VirtualTexelAddressFloat = ViewTranslatedWorldToVirtualTexel(GetVirtualShadowMapProjectionData(MappedClipmapHandle, PrevProjectionData), TranslatedWorldPositionView);
+
+	FVirtualShadowMapFilterableContext Context;
+	Context.PrefilteredDistantPhysicalPagePool = PrevPrefilteredDistantPhysicalPagePool;
+	Context.PageTable = PrevPageTable;
+	Context.bHavePrevReceiverMasks = bHavePrevReceiverMasks != 0u;
+	Context.PageReceiverMasks = PrevPageReceiverMasks;
+
+	FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(MappedClipmapHandle, 0u);
+	return Context.SampleBilinearReceiverMask(PageTableLevelOffset, VirtualTexelAddressFloat, OutShadowFactor);
+}
+
+bool SampleVirtualShadowMapDirectionalPrefilteredDistantPrev(FVirtualShadowMapHandle BaseVirtualShadowMapHandle, FDFVector3 WoldPosition,  inout float OutShadowFactor)
+{
+	FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(BaseVirtualShadowMapHandle, PrevProjectionData);
+
+	float3 PrevTranslatedWorldPositionShadow = DFAddDemote(WoldPosition, BaseProjectionData.PreViewTranslation);
+	
+	float3 PrevTranslatedWorldPositionView = PrevTranslatedWorldPositionShadow - BaseProjectionData.ClipmapWorldOriginOffset;
+
+	checkSlow(BaseProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL);
+	
+	// Note: length2(PrevTranslatedWorldPositionView) works (that is, is the same as the distance to the clipmap origin) if
+	// 1. The origin is not manipulated by the ortho thing.
+	// 2. it is a clipmap
+	const float ClipmapLevelFloat = CalcBiasedAbsoluteClipmapLevelForSampling(BaseProjectionData, length2(PrevTranslatedWorldPositionView), -1.0f);
+	const int ClipmapLevel = int(floor(ClipmapLevelFloat));
+	int ClipmapIndex = max(0, ClipmapLevel - BaseProjectionData.ClipmapLevel);
+	{
+		FVirtualShadowMapHandle ClipmapLevelVirtualShadowMapHandle = BaseVirtualShadowMapHandle.MakeOffset(ClipmapIndex);
+		return SampleVirtualShadowMapDirectionalPrefilteredDistantMappedPrev(ClipmapLevelVirtualShadowMapHandle, PrevTranslatedWorldPositionView, OutShadowFactor);
+	}
+	return false;
+}
+
+// one thread per texel
+[numthreads(128, 1, 1)]
+void UpdateFilterablePagesSeparableY_CS(uint GroupThreadIndex : SV_GroupIndex, uint GroupIndex : SV_GroupID)
+{
+	// one group per row (could loop instead/also which might be better for thread launch cost?
+	uint ItemIndex = GroupIndex >> VSM_LOG2_PAGE_SIZE;
+	uint Col = GroupIndex & VSM_PAGE_SIZE_MASK;
+	uint PhysicalPageIndex = PhysicalPagesWithSeparableFilterable[ItemIndex];
+	FPhysicalPageMetaData MetaData = PhysicalPageMetaData[PhysicalPageIndex];
+
+	uint2 CurrentPhysPageAddress = VSMPhysicalIndexToPageAddress(PhysicalPageIndex);
+	uint2 CurrentTempPhysPagePos = CurrentPhysPageAddress << VSM_LOG2_PAGE_SIZE;
+	uint2 CurrentTempPhysPos = CurrentTempPhysPagePos + uint2(Col, GroupThreadIndex);
+
+	FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromIdDirectional(MetaData.VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
+
+	{
+		// 1. load the inner samples
+		TmpRowCol[SEPARABLE_KERNEL_EXT + GroupThreadIndex] = PrefilteredDistantPhysicalPagePoolX.Load(uint3(CurrentTempPhysPos, 0));
+		GroupMemoryBarrierWithGroupSync();
+
+		// Offset to the virtual page table.
+		FVirtualSMLevelOffset Level0Offset = CalcPageTableLevelOffset(VirtualShadowMapHandle, 0u);
+		// 2. Load border samples using subset of threads.
+		FBorderSampleData BSD = CalcBorderSampleCoord(Level0Offset, GroupThreadIndex, MetaData.PageAddress, Col, int2(0,1));
+		if (BSD.bSrcPosValid)
+		{
+			TmpRowCol[BSD.DestTempIndex] = PrefilteredDistantPhysicalPagePoolX.Load(uint3(BSD.SrcPos, 0));
+		}
+
+		GroupMemoryBarrierWithGroupSync();
+
+		// Do 1-D filter
+		const float FilterWeights[3] = { 1.0f,  4.0f,  6.0f };
+		const int K = SEPARABLE_KERNEL_EXT;
+
+#if SEPARABLE_DISABLE_BLUR
+		float Result = TmpRowCol[GroupThreadIndex + SEPARABLE_KERNEL_EXT] * 16.0f;
+#else
+		float Result = 0.0f;
+		for (int X = -K; X <= K; ++X )
+		{
+			float W = FilterWeights[K - abs(X)];
+			Result += W * TmpRowCol[GroupThreadIndex + SEPARABLE_KERNEL_EXT + X];
+		}
+#endif
+		float ShadowFactor = Result * (1.0f / 16.0f);
+		GroupMemoryBarrierWithGroupSync();
+
+		if (HistoryBlendFactor > 0.0f)
+		{
+			int BaseId = MetaData.VirtualShadowMapId - int(ProjectionData.ClipmapLevelIndex);
+			int PrevBaseVirtualShadowMapId = int(PrevVirtualShadowMapIds[BaseId]) - 1;
+			if (PrevBaseVirtualShadowMapId >= 0)
+			{
+				// Sample and blend previous frame
+
+				// 1. What is my translated world position?
+				uint2 vPage = MetaData.PageAddress;
+				uint2 vTexel = vPage * VSM_PAGE_SIZE + uint2(Col, GroupThreadIndex); 
+				float2 vUV = (float2(vTexel) + 0.5f) / float(VSM_VIRTUAL_MAX_RESOLUTION_XY);
+				float Z = (ProjectionData.DynamicDepthCullRange.x + ProjectionData.DynamicDepthCullRange.y) * 0.5f;
+
+				float4 TranslatedWorldPositionViewHom = mul(float4(vUV, Z, 1.0f), ProjectionData.ShadowUVToTranslatedWorldMatrix);
+
+				// 1. figure out TLW in primary view of current frame
+				float3 CurrentShadowTranslatedWorldPosition = TranslatedWorldPositionViewHom.xyz / TranslatedWorldPositionViewHom.w;
+				FDFVector3 CurrentWorldPos  = DFSubtract(CurrentShadowTranslatedWorldPosition, ProjectionData.PreViewTranslation);
+				// 2. Figure out TLW in prev frame view.
+				// Sample previous SM
+				FVirtualShadowMapHandle PrevBaseVirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromIdDirectional(PrevBaseVirtualShadowMapId);
+				float PrevShadowFactor = 0.0f;
+				if (SampleVirtualShadowMapDirectionalPrefilteredDistantPrev(PrevBaseVirtualShadowMapHandle, CurrentWorldPos, PrevShadowFactor))
+				{
+					float EffectiveBlendFactor = HistoryBlendFactor;
+
+					// ShadowFactor = lerp(ShadowFactor, PrevShadowFactor, EffectiveBlendFactor);
+
+					float Delta = (ShadowFactor - PrevShadowFactor) * (1.0f - EffectiveBlendFactor);
+					if (abs(Delta) < 1.0f / 255.0f)
+					{
+						Delta = sign(Delta) / 255.0f;
+					}
+					ShadowFactor = saturate(PrevShadowFactor + Delta);
+				}
+			}
+		}
+
+		// vertical pass output
+		uint2 CurrentPhysPagePos = CurrentPhysPageAddress * VSM_PREFILTERED_DISTANT_PAGE_SIZE;
+		uint2 CurrentPhysPos = CurrentPhysPagePos + uint2(Col, GroupThreadIndex) + VSM_PREFILTERED_DISTANT_BORDER_SIZE;
+		OutPrefilteredDistantPhysicalPagePool[CurrentPhysPos] = ShadowFactor;
+	}
+}
+
+#endif // UpdateFilterablePagesSeparableY_CS
+
+#ifdef GatherFilterableBorderTexels_CS
+
+RWTexture2D<float> InOutPrefilteredDistantPhysicalPagePool;
+
+void MapToNeighborClamp(FVirtualSMLevelOffset PageTableLevelOffset, int2 Dir, uint2 DestPPage, uint2 DestVPage, inout uint2 DstPhysBaseAddress, inout uint2 SrcPhysBaseAddress)
+{
+	// default to copy own row to "clamp to edge"
+	int2 SrcVPage = int2(DestVPage) + Dir;
+	uint2 SrcPPage = DestPPage;
+	uint2 Offset = uint2(max(Dir, 0) * (VSM_PAGE_SIZE - 1u));
+	uint2 SrcOffset = Offset;
+	if (VirtualToPhysicalPage(PageTableLevelOffset, 0u, SrcVPage, SrcPPage))
+	{
+		SrcOffset = uint2(max(-Dir, 0) * (VSM_PAGE_SIZE - 1u));
+	}
+	// SrcPhysBaseAddress += uint2(GroupThreadIndex, 0u);
+		
+	DstPhysBaseAddress = DestPPage * VSM_PREFILTERED_DISTANT_PAGE_SIZE + uint2(VSM_PREFILTERED_DISTANT_BORDER_SIZE, VSM_PREFILTERED_DISTANT_BORDER_SIZE) + Offset + Dir;
+	SrcPhysBaseAddress = SrcPPage * VSM_PREFILTERED_DISTANT_PAGE_SIZE + uint2(VSM_PREFILTERED_DISTANT_BORDER_SIZE, VSM_PREFILTERED_DISTANT_BORDER_SIZE) + SrcOffset;
+};
+
+void CopyBorderRowColClamp(FVirtualSMLevelOffset PageTableLevelOffset, int2 Dir, uint2 DestPPage, uint2 DestVPage, uint GroupThreadIndex)
+{
+	uint2 SrcPhysBaseAddress;
+	uint2 DstPhysBaseAddress;
+	MapToNeighborClamp(PageTableLevelOffset, Dir, DestPPage, DestVPage, DstPhysBaseAddress, SrcPhysBaseAddress);
+	uint2 ThreadOffset = abs(Dir).yx * GroupThreadIndex;
+	InOutPrefilteredDistantPhysicalPagePool[DstPhysBaseAddress + ThreadOffset] = InOutPrefilteredDistantPhysicalPagePool[SrcPhysBaseAddress + ThreadOffset];
+}
+
+[numthreads(128, 1, 1)]
+void GatherFilterableBorderTexels_CS(uint GroupThreadIndex : SV_GroupIndex, uint GroupIndex : SV_GroupID)
+{
+	// one group per VSM
+	uint ItemIndex = GroupIndex;
+	uint Col = GroupIndex & VSM_PAGE_SIZE_MASK;
+	uint PhysicalPageIndex = PhysicalPagesWithSeparableFilterable[ItemIndex];
+	FPhysicalPageMetaData MetaData = PhysicalPageMetaData[PhysicalPageIndex];
+
+	uint2 CurrentPhysPageAddress = VSMPhysicalIndexToPageAddress(PhysicalPageIndex);
+	uint2 CurrentPhysPagePos = CurrentPhysPageAddress * VSM_PREFILTERED_DISTANT_PAGE_SIZE + VSM_PREFILTERED_DISTANT_BORDER_SIZE;
+	//uint2 CurrentPhysPos = 
+	
+
+	uint2 DestVPage = MetaData.PageAddress;
+
+	//OutPrefilteredDistantPhysicalPagePool[CurrentPhysPos] = ShadowFactor;
+
+	FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromIdDirectional(MetaData.VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
+	FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(VirtualShadowMapHandle, 0u);
+
+	// 1. copy the border in Y directions
+	CopyBorderRowColClamp(PageTableLevelOffset, int2(0, -1), CurrentPhysPageAddress, DestVPage, GroupThreadIndex);
+	CopyBorderRowColClamp(PageTableLevelOffset, int2(0,  1), CurrentPhysPageAddress, DestVPage, GroupThreadIndex);
+	// 2. copy the border in X directions
+	CopyBorderRowColClamp(PageTableLevelOffset, int2(-1, 0), CurrentPhysPageAddress, DestVPage, GroupThreadIndex);
+	CopyBorderRowColClamp(PageTableLevelOffset, int2( 1, 0), CurrentPhysPageAddress, DestVPage, GroupThreadIndex);
+
+
+	// 3. copy the 4 corners in diagonal directions using one thread each
+	if (GroupThreadIndex < 4u)
+	{
+		int2 Dir = int2(GroupThreadIndex % 2, GroupThreadIndex / 2) * 2 - 1;
+
+		uint2 SrcPhysBaseAddress;
+		uint2 DstPhysBaseAddress;
+		MapToNeighborClamp(PageTableLevelOffset, Dir, CurrentPhysPageAddress, DestVPage, DstPhysBaseAddress, SrcPhysBaseAddress);
+		InOutPrefilteredDistantPhysicalPagePool[DstPhysBaseAddress] = InOutPrefilteredDistantPhysicalPagePool[SrcPhysBaseAddress];
+	}
+}
+
+#endif // GatherFilterableBorderTexels_CS
+
+#ifdef MergeDownFilterablePagesCS
+
+RWTexture2D<float> OutPrefilteredDistantPhysicalPagePool;
+Texture2D<float> PrefilteredDistantPhysicalPagePool;
+Texture2D<uint> PrefilteredDistantPhysicalPagePoolPacked;
+
+void AccumulateShadowFactor(FVirtualShadowMapFilterableContext Context, FShadowPhysicalPage ShadowPhysicalPage, float2 VirtualTexelPos, inout float OutAccumulator)
+{
+	// TODO: consider trying Texture2DSampleBicubic or otherwise implement bicubic
+	float ShadowFactor = 0.0f;
+	Context.SampleBilinear(ShadowPhysicalPage, VirtualTexelPos, ShadowFactor);
+	OutAccumulator *= ShadowFactor;
+}
+
+groupshared uint PageCacheGS[32];
+groupshared float2 BiasGS[32];
+
+[numthreads(TILE_THREAD_GROUP_SIZE_XY, TILE_THREAD_GROUP_SIZE_XY, 1)]
+void MergeDownFilterablePagesCS(uint2 TileThreadID : SV_GroupThreadID, uint GroupIndex : SV_GroupID)
+{
+	FTileSetup TileSetup = GetTileSetup(GroupIndex, PhysicalPagesWithFilterable);
+	FVirtualShadowMapHandle DstVirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromIdDirectional(TileSetup.MetaData.VirtualShadowMapId);
+	FVirtualShadowMapProjectionShaderData DestProjectionData = GetVirtualShadowMapProjectionData(DstVirtualShadowMapHandle);
+
+	const uint2 PageSpaceBasePos = TileSetup.TileOffsetInPage.xy + TileThreadID.xy;
+	const uint SampleStride = TILE_THREAD_GROUP_SIZE_XY;
+	const uint2 DstBasePos = (TileSetup.PhysPageAddress * VSM_PREFILTERED_DISTANT_PAGE_SIZE) + PageSpaceBasePos + VSM_PREFILTERED_DISTANT_BORDER_SIZE;
+
+	// 2x2 result for the thread
+	float Tmp00 = 1.0f;
+	float Tmp10 = 1.0f;
+	float Tmp01 = 1.0f;
+	float Tmp11 = 1.0f;
+
+	uint2 DestVPage = TileSetup.MetaData.PageAddress;
+	// // Map destination page to common root-space
+	const int OffsetScale = (VSM_VIRTUAL_MAX_RESOLUTION_XY >> 2);
+	float2 DestOffset = float2(DestProjectionData.ClipmapCornerRelativeOffset * OffsetScale);
+
+	FVirtualShadowMapFilterableContext Ctx;
+	Ctx.PrefilteredDistantPhysicalPagePool = PrefilteredDistantPhysicalPagePool;
+	Ctx.PageTable = VirtualShadowMap.PageTable;
+
+	uint LevelEnd = DestProjectionData.ClipmapLevelCountRemaining;//
+	// uint LevelEnd = min(1, DestProjectionData.ClipmapLevelCountRemaining);//DestProjectionData.ClipmapLevelCountRemaining;//
+
+	// Unroll page-table lookups using threads & store in GS
+	uint ClipmapLevelOffset = TileThreadID.y * TILE_THREAD_GROUP_SIZE_XY + TileThreadID.x;
+	ClipmapLevelOffset += 1u;
+	if (LevelEnd > 1u)
+	{
+		if (ClipmapLevelOffset < LevelEnd)
+		{
+			FVirtualShadowMapHandle SourceLevelHandle = DstVirtualShadowMapHandle.MakeOffset(ClipmapLevelOffset);
+			FVirtualShadowMapProjectionShaderData SourceProjectionData = GetVirtualShadowMapProjectionData(SourceLevelHandle);
+		
+			uint InvLevelScale = 1u << ClipmapLevelOffset;
+			float LevelScale = 1.0f / float(InvLevelScale);
+
+			float2 SrcOffset = float2(SourceProjectionData.ClipmapCornerRelativeOffset * OffsetScale);
+			float2 Bias = SrcOffset - DestOffset * LevelScale;
+
+			// uses representative texel
+			float2 DstVTexel = float2((DestVPage << VSM_LOG2_PAGE_SIZE) + TileSetup.TileOffsetInPage);
+			float2 SrcVTexel = DstVTexel * LevelScale + Bias;
+
+			uint2 SrcVPage = uint2(SrcVTexel) >> VSM_LOG2_PAGE_SIZE;
+
+			FVSMPageOffset VSMPageOffset = CalcPageOffset(SourceLevelHandle, 0u, SrcVPage);
+			uint PhysicalPage = VirtualShadowMap.PageTable[VSMPageOffset.GetResourceAddress()];
+
+			PageCacheGS[ClipmapLevelOffset] = PhysicalPage;
+			BiasGS[ClipmapLevelOffset] = Bias;
+
+		}
+		GroupMemoryBarrierWithGroupSync();
+	}
+
+	// 1. Destination virtual address (Note: full-res texel address, not HZB)
+	float2 DstVTexelUint = (DestVPage << VSM_LOG2_PAGE_SIZE) + PageSpaceBasePos;
+	float2 DstVTexel = float2(DstVTexelUint) + 0.5f;
+
+	// Manually unroll first iteration, needs no translation etc
+	BRANCH
+	if (!(TileSetup.MetaData.Flags & VSM_EXTENDED_FLAG_DYNAMIC_INITIALIZED))
+	{
+		uint2 PhysicalTexelAddress = DstBasePos;
+
+		Tmp00 = PrefilteredDistantPhysicalPagePool[PhysicalTexelAddress + uint2(0u,				0u)];
+		Tmp10 = PrefilteredDistantPhysicalPagePool[PhysicalTexelAddress + uint2(SampleStride,	0u)];
+		Tmp01 = PrefilteredDistantPhysicalPagePool[PhysicalTexelAddress + uint2(0u,				SampleStride)];
+		Tmp11 = PrefilteredDistantPhysicalPagePool[PhysicalTexelAddress + uint2(SampleStride,	SampleStride)];
+	}
+	uint StartLevel = 1u;
+	float LevelScale = 0.5f;
+	for (uint ClipmapLevelOffset = StartLevel; ClipmapLevelOffset < LevelEnd; ++ClipmapLevelOffset)
+	{
+		float2 TexelJitterOffset = (float2)0;
+		// 2. scale and bias to the source space
+		float2 Bias = BiasGS[ClipmapLevelOffset];
+		float2 SrcVTexel = DstVTexel * LevelScale + Bias;
+
+		FShadowPhysicalPage ShadowPhysicalPage = ShadowDecodePageTable(PageCacheGS[ClipmapLevelOffset]);
+		BRANCH
+		if (ShadowPhysicalPage.bThisLODValid)
+		{
+			FPhysicalPageMetaData MetaData = PhysicalPageMetaData[VSMPhysicalPageAddressToIndex(ShadowPhysicalPage.PhysicalAddress)];
+
+			BRANCH
+			if (!(MetaData.Flags & VSM_EXTENDED_FLAG_DYNAMIC_INITIALIZED))
+			{
+				AccumulateShadowFactor(Ctx, ShadowPhysicalPage, SrcVTexel + (float2(0.0f,			0.0f)		  + TexelJitterOffset) * LevelScale, Tmp00);
+				AccumulateShadowFactor(Ctx, ShadowPhysicalPage, SrcVTexel + (float2(SampleStride,	0.0f)		  + TexelJitterOffset) * LevelScale, Tmp10);
+				AccumulateShadowFactor(Ctx, ShadowPhysicalPage, SrcVTexel + (float2(0.0f,			SampleStride) + TexelJitterOffset) * LevelScale, Tmp01);
+				AccumulateShadowFactor(Ctx, ShadowPhysicalPage, SrcVTexel + (float2(SampleStride,	SampleStride) + TexelJitterOffset) * LevelScale, Tmp11);
+			}
+		}
+		LevelScale *= 0.5f;
+	}
+	OutPrefilteredDistantPhysicalPagePool[DstBasePos + uint2(0U,			0U)]			= Tmp00;
+	OutPrefilteredDistantPhysicalPagePool[DstBasePos + uint2(SampleStride,	0U)]			= Tmp10;
+	OutPrefilteredDistantPhysicalPagePool[DstBasePos + uint2(0U,			SampleStride)]	= Tmp01;
+	OutPrefilteredDistantPhysicalPagePool[DstBasePos + uint2(SampleStride,	SampleStride)]	= Tmp11;
+}
+
+#endif // MergeDownFilterablePagesCS
 
 // Indirect HZB building:
 RWStructuredBuffer<uint> DirtyPageFlagsInOut;

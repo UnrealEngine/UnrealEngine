@@ -100,6 +100,7 @@ struct FVirtualShadowMapProjectionShaderData
 {
 	FMatrix44f ShadowViewToClipMatrix;
 	FMatrix44f TranslatedWorldToShadowUVMatrix;
+	FMatrix44f ShadowUVToTranslatedWorldMatrix;
 	FMatrix44f TranslatedWorldToShadowUVNormalMatrix;
 
 	FVector3f LightDirection;
@@ -114,15 +115,14 @@ struct FVirtualShadowMapProjectionShaderData
 	
 	// TODO: There are more local lights than directional
 	// We should move the directional-specific stuff out to its own structure.
-	FVector3f NegativeClipmapWorldOriginLWCOffset;	// Shares the LWCTile with PreViewTranslation
+	FVector3f ClipmapWorldOriginOffset;
 	float LightSourceRadius;
 
 	FIntPoint ClipmapCornerRelativeOffset = FIntPoint(0, 0);
 
-	// Packed ClipmapLevel and ClipmapLevelCountRemaining, -1 if not a clipmap
-	// "Absolute" level, can be negative. Max_int32 if not a clipmap.
-	// Remaining levels, relative to this one. Negative if not a clipmap.
-	int32 ClipmapLevel_ClipmapLevelCountRemaining = -1;
+	// Packed ClipmapLevel, ClipmapLevelCountRemaining and ClipmapLevelIndex, -1 if not a clipmap
+	// See PackClipmapLevelAndCount for packing.
+	uint32 ClipmapLevel_ClipmapLevelCountRemaining = 0u;
 
 	// See PackCullingViewId for details
 	int32 PackedCullingViewId = 0u;
@@ -135,9 +135,8 @@ struct FVirtualShadowMapProjectionShaderData
 	uint32 MinMipLevel = 0u;
 
 	int32 LightId = -1;
-
-	// Note: Seems the FMatrix forces 16-byte alignment so pad as needed.
-	uint32 Padding[3];
+	FVector2f DynamicDepthCullRange = FVector2f(0.0f, FLT_MAX);
+	// Note: FMatrix44f forces 16-byte alignment so no need to pad as long as VSM_PSD_STRIDE is kept in sync.
 
 	static uint32 PackCullingViewId(int32 SceneRendererPrimaryViewId, const FPersistentViewId& PersistentViewId);
 };
@@ -222,6 +221,9 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FVirtualShadowMapUniformParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CachePrimitiveAsDynamic)
 
 	SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapPerViewParameters, PerViewData)
+
+	SHADER_PARAMETER_SAMPLER(SamplerState, BilinearClampedSampler)
+	SHADER_PARAMETER(FVector4f, RecFilterablePhysicalPoolSize)	
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FVirtualShadowMapSamplingParameters, )
@@ -434,6 +436,8 @@ public:
 
 	bool HasAnyShadowData() const { return PhysicalPagePoolRDG != nullptr;  }
 
+	bool IsPrefilteredDistantEnabled() const { return bEnablePrefilteredDistant; }
+
 	bool ShouldCullBackfacingPixels() const { return bCullBackfacingPixels; }
 
 	void UpdateHZB(FRDGBuilder& GraphBuilder);		
@@ -487,6 +491,9 @@ public:
 	FRDGTextureRef PhysicalPagePoolRDG = nullptr;
 	FRDGTextureRef HZBPhysicalArrayRDG = nullptr;
 	FRDGBufferRef PhysicalPageMetaDataRDG = nullptr;
+
+	FRDGTextureRef PrefilteredDistantPhysicalPagePoolSeparateRDG = nullptr;
+	FRDGTextureRef PrefilteredDistantPhysicalPagePoolMergedRDG = nullptr;
 
 	// Buffer that serves as the page table for all virtual shadow maps
 	FRDGTextureRef PageTableRDG = nullptr;
@@ -600,7 +607,8 @@ private:
 	// Is backface culling of pixels enabled? We store this here to keep it consistent between projection and generation
 	bool bCullBackfacingPixels = false;
 
+	bool bEnablePrefilteredDistant = false;
 	FRDGTextureRef PageTableDummyRDG = nullptr;
 
-	FRDGBufferRef PrevProjectionData = nullptr;
+	FRDGBufferRef PrevProjectionDataRDG = nullptr;
 };

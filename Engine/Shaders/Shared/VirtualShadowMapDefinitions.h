@@ -20,6 +20,10 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_VIRTUAL_MAX_RESOLUTION_XY (VSM_LEVEL0_DIM_PAGES_XY * VSM_PAGE_SIZE)
 #define VSM_RASTER_WINDOW_PAGES (4u)
 
+// 1x border for bilinear filtering
+#define VSM_PREFILTERED_DISTANT_BORDER_SIZE 1u
+#define VSM_PREFILTERED_DISTANT_PAGE_SIZE (VSM_PAGE_SIZE + 2u * VSM_PREFILTERED_DISTANT_BORDER_SIZE)
+
 // receiver mask is 8x8
 #define VSM_LOG2_RECEIVER_MASK_SIZE 3u
 #define VSM_RECEIVER_MASK_SIZE (1u << VSM_LOG2_RECEIVER_MASK_SIZE)
@@ -47,13 +51,14 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 // Bias used to store negative clip levels in less than 32 bits
 #define VSM_PACKED_CLIP_LEVEL_BIAS	1024
 
-#define VSM_PROJ_FLAG_CURRENT_DISTANT_LIGHT (1U << 0)
-#define VSM_PROJ_FLAG_UNCACHED (1U << 1) // Used to indicate that the light is uncached and should only render to dynamic pages
-#define VSM_PROJ_FLAG_UNREFERENCED (1U << 2) // Used to indicate that the light is not referenced/rendered to this render
-#define VSM_PROJ_FLAG_IS_COARSE_CLIP_LEVEL (1U << 3) // Used to indicate that the clip level is a coarse level
-#define VSM_PROJ_FLAG_IS_FIRST_PERSON_SHADOW (1U << 4) // Used to indicate that this is a "first-person" shadow 
-#define VSM_PROJ_FLAG_USE_RECEIVER_MASK (1U << 5) // Used to enable receiver masks on this light
-#define VSM_PROJ_FLAG_FORCE_CACHE_DYNAMIC_COARSE (1U << 6) // Used to prevent invalidations of dynamic coarse pages, that is pages NOT marked with detail geometry.
+#define VSM_PROJ_FLAG_CURRENT_DISTANT_LIGHT			(1U << 0)
+#define VSM_PROJ_FLAG_UNCACHED						(1U << 1) // Used to indicate that the light is uncached and should only render to dynamic pages
+#define VSM_PROJ_FLAG_UNREFERENCED					(1U << 2) // Used to indicate that the light is not referenced/rendered to this render
+#define VSM_PROJ_FLAG_IS_COARSE_CLIP_LEVEL			(1U << 3) // Used to indicate that the clip level is a coarse level
+#define VSM_PROJ_FLAG_IS_FIRST_PERSON_SHADOW		(1U << 4) // Used to indicate that this is a "first-person" shadow 
+#define VSM_PROJ_FLAG_USE_RECEIVER_MASK				(1U << 5) // Used to enable receiver masks on this light
+#define VSM_PROJ_FLAG_FORCE_CACHE_DYNAMIC_COARSE	(1U << 6) // Used to prevent invalidations of dynamic coarse pages, that is pages NOT marked with detail geometry.
+#define VSM_PROJ_FLAG_HAS_PREFILTERED_DISTANT		(1U << 7) // Allocate and update a filterable shadow representation
 
 // Hard limit for max distant lights supported 8k for now - we may revise later. We need to keep them in a fixed range for now to make allocation easy and minimize overhead for indexing.
 #define VSM_MAX_SINGLE_PAGE_SHADOW_MAPS (1024U * 8U)
@@ -87,7 +92,7 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_STAT_NANITE_INSTANCES_POST					20
 #define VSM_STAT_WPO_CONSIDERED_PAGES					21
 #define VSM_STAT_OVERFLOW_FLAGS							22
-#define VSM_STAT_TMP_1									23
+#define VSM_STAT_PREFILTERED_DISTANT_PAGES				23
 #define VSM_STAT_TMP_2									24
 #define VSM_STAT_TMP_3									25
 #define VSM_STAT_NUM									26
@@ -102,7 +107,7 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_STATUS_MSG_OVERFLOW							1
 
 // Projection Shader Data
-#define VSM_PSD_STRIDE (16 * 19)
+#define VSM_PSD_STRIDE (16 * 23)
 
 // Nanite Performance Feedback
 #define VSM_NPF_HEADER_TOTAL_HW_CLUSTERS				0
@@ -125,7 +130,8 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VSM_TB_SIZEOF_ENTRY							3
 
 // Next data
-#define VSM_NEXT_FLAG_VALID		1
+#define VSM_NEXT_FLAG_KEEP_PAGE	(1u << 0)
+#define VSM_NEXT_FLAG_ID_VALID	(1u << 1)
 
 #ifdef __cplusplus
 #include "HLSLTypeAliases.h"
@@ -134,6 +140,16 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 namespace UE::HLSL
 {
 #endif
+
+struct FPhysicalPageMetaData
+{
+	uint Flags;	// VSM_FLAG_* (not all relevant to physical pages) and VSM_EXTENDED_FLAG_*
+	uint LastRequestedSceneFrameNumber;
+	// Link back to the virtual shadow map & page table slot that references this physical page
+	uint VirtualShadowMapId;
+	uint MipLevel;
+	uint2 PageAddress;
+};
 
 struct FVSMVisibleInstanceCmd
 {

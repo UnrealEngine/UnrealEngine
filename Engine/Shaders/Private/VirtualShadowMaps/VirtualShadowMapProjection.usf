@@ -42,6 +42,8 @@ DEFINE_HAIR_BLUE_NOISE_JITTER_FUNCTION
 
 #define SCREEN_RAY_SAMPLES 4
 
+StructuredBuffer< FPhysicalPageMetaData > PhysicalPageMetaData;
+
 struct FProjectionShadingInfo
 {
 	bool bIsValid;
@@ -141,6 +143,100 @@ float4 ComputeRandom4(uint2 PixelPosition)
 		Hammersley16(InSeed, 8, Seed1));
 }
 
+
+#if PREFILTERED_DISTANT_CLIPMAP
+
+Texture2D<float> PrefilteredDistantPhysicalPagePool;
+
+float SamplShadowMaskMapVirtualBilinear(FVirtualShadowMapHandle VirtualShadowMapHandle, float2 VirtualTexelAddressFloat)
+{
+	FVirtualShadowMapFilterableContext Context;
+	Context.PrefilteredDistantPhysicalPagePool = PrefilteredDistantPhysicalPagePool;
+	Context.PageTable = VirtualShadowMap.PageTable;
+
+	FVirtualSMLevelOffset PageTableLevelOffset = CalcPageTableLevelOffset(VirtualShadowMapHandle, 0u);
+
+	float Result = 0.0f;
+	Context.SampleBilinear(PageTableLevelOffset, VirtualTexelAddressFloat, Result);
+	return Result;
+}
+
+FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectionalFilterableMapped(FVirtualShadowMapHandle MappedClipmapHandle, float3 TranslatedWorldPositionView)
+{
+	FVirtualShadowMapSampleResult Result = InitVirtualShadowMapSampleResult();
+	FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(MappedClipmapHandle);
+	float2 VirtualTexelAddressFloat = ViewTranslatedWorldToVirtualTexel(ProjectionData, TranslatedWorldPositionView);
+	uint2 VirtualTexelAddress = uint2(floor(VirtualTexelAddressFloat));
+	uint2 BasePage = VirtualTexelAddress >> VSM_LOG2_PAGE_SIZE;
+
+	FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(MappedClipmapHandle, 0, BasePage));		
+	{
+
+		Result.VirtualTexelAddress = VirtualTexelAddress;
+		Result.PhysicalTexelAddress = PhysicalPageEntry.PhysicalAddress * VSM_PAGE_SIZE + (Result.VirtualTexelAddress & VSM_PAGE_SIZE_MASK);
+
+		Result.ShadowFactor = SamplShadowMaskMapVirtualBilinear(MappedClipmapHandle, VirtualTexelAddressFloat);
+
+		Result.bValid = true;
+		Result.ClipmapOrMipLevel = ProjectionData.ClipmapLevel;
+
+		// Note: a constant is more stable than varying, maybe we need to store a 8-bit depth to get something that works well.
+		Result.OccluderDistance = ComputeOccluderDistanceOrtho(
+			ProjectionData.ShadowViewToClipMatrix,
+			ProjectionData.DynamicDepthCullRange.y,
+			ProjectionData.DynamicDepthCullRange.x);
+	}
+
+	return Result;
+}
+
+FVirtualShadowMapSampleResult SampleVirtualShadowMapDirectionalPrefilteredDistant(
+	int VirtualShadowMapId,
+	FLightShaderParameters Light,
+	uint2 PixelPos,
+	float3 TranslatedWorldPosition)
+{
+	FVirtualShadowMapHandle VirtualShadowMapHandle = FVirtualShadowMapHandle::MakeFromIdDirectional(VirtualShadowMapId);
+
+	FVirtualShadowMapProjectionShaderData BaseProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapHandle);
+	checkSlow(BaseProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL);
+	
+ 	// Scalarize? WaveReadLaneFirst(
+	const float ClipmapLevelFloat = CalcBiasedAbsoluteClipmapLevelForSampling(BaseProjectionData, TranslatedWorldPosition, -1.0f);
+	const int ClipmapLevel = int(floor(ClipmapLevelFloat));
+	int ClipmapIndexEnd = max(0, ClipmapLevel - BaseProjectionData.ClipmapLevel);
+
+	FVirtualShadowMapSampleResult Result = InitVirtualShadowMapSampleResult();
+	int ClipmapIndex = ClipmapIndexEnd + 1;
+	if (ClipmapIndex < BaseProjectionData.ClipmapLevelCountRemaining)
+	{
+		FVirtualShadowMapHandle ClipmapLevelVirtualShadowMapHandle = VirtualShadowMapHandle.MakeOffset(ClipmapIndex);
+
+		FVirtualShadowMapSampleResult LevelResult = SampleVirtualShadowMapDirectionalFilterableMapped(ClipmapLevelVirtualShadowMapHandle, TranslatedWorldPosition);
+		if (LevelResult.bValid)
+		{
+			Result.ClipmapOrMipLevel = LevelResult.ClipmapOrMipLevel;
+			Result.RayCount = LevelResult.RayCount;
+			Result.VirtualTexelAddress = LevelResult.VirtualTexelAddress;
+			Result.PhysicalTexelAddress = LevelResult.PhysicalTexelAddress;
+			Result.GeneralDebug = LevelResult.GeneralDebug;
+
+			Result.ShadowFactor *= LevelResult.ShadowFactor;
+			Result.bValid = true;
+			Result.OccluderDistance = LevelResult.OccluderDistance;
+
+			// early out on full occlusion
+			if (Result.ShadowFactor < 0.00000001f)
+			{
+				Result.ShadowFactor = 0.0f;
+			}
+		}
+	}
+	return Result;
+}
+
+#endif
+
 int4 ProjectionRect;
 float SubsurfaceMinSourceRadius;
 
@@ -155,7 +251,6 @@ RWTexture2D< float2 > OutShadowFactor;
 #endif
 
 // Visualization output
-StructuredBuffer< FPhysicalPageMetaData > PhysicalPageMetaData;
 RWTexture2D< float4 > OutVisualize;
 int VisualizeModeId;
 int bVisualizeCachedPagesOnly;
@@ -261,34 +356,71 @@ FVirtualShadowMapSampleResult ProjectLight(
 			}
 		}
 
-		#if DIRECTIONAL_LIGHT
-		if (GetSMRTRayCount() > 0)
+#if DIRECTIONAL_LIGHT
+
+#if PREFILTERED_DISTANT_CLIPMAP
+		// Sample the perfiltered distant SM first and early out if that is already producing fully shadowed samples.
+		// TODO: reuse the mapped clipmap search (create some intermediate struct that can be passed between them?)
+		Result = SampleVirtualShadowMapDirectionalPrefilteredDistant(VirtualShadowMapId, Light, PixelPos, TranslatedWorldPosition);
+		bool bFullyShadowed = Result.bValid && Result.ShadowFactor <= 0.0001f;
+#else
+		bool bFullyShadowed = false;
+#endif // PREFILTERED_DISTANT_CLIPMAP
+
+		if (!bFullyShadowed)
 		{
-			Result = TraceDirectional(
-				VirtualShadowMapId,
-				Light,
-				PixelPos,
-				SceneDepth,
-				TranslatedWorldPosition,
-				SMRTRayOffset,
-				Noise,
-				WorldNormal);
-		}
-		else
-		{
-			Result = SampleVirtualShadowMapDirectional(
-				VirtualShadowMapId,
-				TranslatedWorldPosition,
-				SMRTRayOffset,
-				WorldNormal,
-				SceneDepth);
+			FVirtualShadowMapSampleResult SmrtResult = InitVirtualShadowMapSampleResult();
+
+			if (GetSMRTRayCount() > 0)
+			{
+				SmrtResult = TraceDirectional(
+					VirtualShadowMapId,
+					Light,
+					PixelPos,
+					SceneDepth,
+					TranslatedWorldPosition,
+					SMRTRayOffset,
+					Noise,
+					WorldNormal);
+			}
+			else
+			{
+				SmrtResult = SampleVirtualShadowMapDirectional(
+					VirtualShadowMapId,
+					TranslatedWorldPosition,
+					SMRTRayOffset,
+					WorldNormal);
+			}
+
+			if (Result.bValid)
+			{
+				// SMRT has the peculiarity of reporting 0 occluder distance if nothing was hit, which seems incosistent
+				if (SmrtResult.ShadowFactor < 1.0f)
+				{
+					// Note: combine the occlusion distance such that the weight is towards that which produced the most coverage. This prevents nearby occlusders that 
+					// became visible from cauisng large spikes in transmission. Not 100% robust.
+					Result.OccluderDistance = lerp(Result.OccluderDistance, SmrtResult.OccluderDistance, Result.ShadowFactor);
+					// TODO: fairly arbitrary combination of 
+					// float w0 = (1.0f - Result.ShadowFactor);
+					// float w1 = (1.0f - SmrtResult.ShadowFactor);
+					// Result.OccluderDistance = (Result.OccluderDistance * w0 + SmrtResult.OccluderDistance * w1) / (w0 + w1);
+					// Result.OccluderDistance = min(Result.OccluderDistance, SmrtResult.OccluderDistance);
+					// Result.OccluderDistance = SmrtResult.OccluderDistance;
+				}
+				Result.ShadowFactor = Result.ShadowFactor * SmrtResult.ShadowFactor;
+
+			}
+			else
+			{
+				Result = SmrtResult;
+			}
 		}
 #if FIRST_PERSON_SHADOW
 		// If there is an extra FP shadow map, it represents the shadow cast from the 3rd person mesh of the player onto the world only, thus it should only be sampled if
 		// 1. the pixel is not marked as FP (e.g., the weapon)
 		// 
 		// 2. the pixel is not already in shadow (100%)
-		bool bFullyShadowed = Result.bValid && Result.ShadowFactor == 0.0f;
+		bFullyShadowed = Result.bValid && Result.ShadowFactor == 0.0f;
 
 		if (FirstPersonVirtualShadowMapId >= 0 && !ShadingInfo.bIsFirstPerson && !bFullyShadowed)
 		{
@@ -331,7 +463,7 @@ FVirtualShadowMapSampleResult ProjectLight(
 #endif // FIRST_PERSON_SHADOW
 
 
-		#else // !DIRECTIONAL_LIGHT
+#else // !DIRECTIONAL_LIGHT
 		if (GetSMRTRayCount() > 0)
 		{
 			Result = TraceLocalLight(
@@ -355,7 +487,7 @@ FVirtualShadowMapSampleResult ProjectLight(
 				SceneDepth
 			);
 		}
-		#endif // DIRECTIONAL_LIGHT
+#endif // DIRECTIONAL_LIGHT
 		
 		// Explanation:
 		//	- If bDataIsOpacity = 1: Data stores the surface's SSS opacity. We compute a transmitted color when the surface is not fully opaque (opacity == 1).
@@ -732,6 +864,10 @@ void OutputVisualize(
 		{
 			Output = float4(0.8f*Result.GeneralDebug + 0.2f*Result.ShadowFactor.xxx, 1.0);
 			
+			//Output.xyz = GreenToRedTurbo(Result.OccluderDistance / 1000.0f);
+			Output.xyz = (Result.OccluderDistance / 2000.0f).xxx;
+			Output.a = 1.0;
+
 			if (!bOneLightVisible)
 			{
 				Output = Accumulator + Output*0.25;

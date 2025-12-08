@@ -287,7 +287,10 @@ void FShadowSceneRenderer::UpdateLocalLightProjectionShaderDataMatrices(
 	const FDFVector3 PreViewTranslation(ProjectedShadowInfo->PreShadowTranslation);
 
 	OutProjectionShaderData->ShadowViewToClipMatrix						= FMatrix44f(ViewMatrices.GetProjectionMatrix());
-	OutProjectionShaderData->TranslatedWorldToShadowUVMatrix			= FMatrix44f(CalcTranslatedWorldToShadowUVMatrix( ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetProjectionMatrix() ));
+	FMatrix TranslatedWorldToShadowUVMatrix = CalcTranslatedWorldToShadowUVMatrix(ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetProjectionMatrix());
+	OutProjectionShaderData->TranslatedWorldToShadowUVMatrix = FMatrix44f(TranslatedWorldToShadowUVMatrix);
+	OutProjectionShaderData->ShadowUVToTranslatedWorldMatrix = FMatrix44f(TranslatedWorldToShadowUVMatrix.Inverse());
+
 	OutProjectionShaderData->TranslatedWorldToShadowUVNormalMatrix		= FMatrix44f(CalcTranslatedWorldToShadowUVNormalMatrix( ViewMatrices.GetTranslatedViewMatrix(), ViewMatrices.GetProjectionMatrix() ));
 	OutProjectionShaderData->PreViewTranslationHigh						= PreViewTranslation.High;
 	OutProjectionShaderData->PreViewTranslationLow						= PreViewTranslation.Low;
@@ -538,6 +541,15 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 	FDirectionalLightShadowFrameSetup::FClipmapInfo& RegularInfo = Setup.ClipmapInfos[EVirtualShadowTypeId::Regular];
 	{
 		FVirtualShadowMapClipmapConfig Config = FVirtualShadowMapClipmapConfig::GetGlobal();
+		if (VirtualShadowMapArray.IsPrefilteredDistantEnabled())
+		{
+			Config.bHasPrefilteredDistant = true;
+			// TODO: is there any point to allow disabling this? Probably a rather bad default.
+			// Config.bUseReceiverMask = true;
+			// Note: we must force these on, both because it makes sense but also so we can re-purpose the DynamicDepthCullRange instead of adding yet another range (for now).
+			Config.bForceInvalidate = true;
+			Config.bCullDynamicTightly = true;
+		}
 
 		TSharedPtr<FVirtualShadowMapClipmap> VirtualShadowMapClipmap = TSharedPtr<FVirtualShadowMapClipmap>(new FVirtualShadowMapClipmap(
 			VirtualShadowMapArray,

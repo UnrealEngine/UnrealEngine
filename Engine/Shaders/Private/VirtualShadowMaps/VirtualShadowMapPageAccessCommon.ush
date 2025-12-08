@@ -20,54 +20,51 @@
 // Marks pages that are _not_ coarse (i.e., "normal" pages) that should include all geometry and conversely to mark geometry that is 
 // "detail geometry" and which can skip rendering to coarse pages
 #define VSM_FLAG_DETAIL_GEOMETRY				(1U << 3)
+// Marks page requested by primary visiblitity (pixels / froxels)
+#define VSM_FLAG_PRIMARY_REQUEST				(1u << 4)
+// Marks page that is requested by secondary visiblitity - that is prefiltered distant because it is the prefiltered fallback to some primary requested page
+#define VSM_FLAG_SECONDARY_REQUEST				(1u << 5)
+
+// If the total bit count needs to change be sure it doesn't overlow the page flags for all Hmips
+#define VSM_PAGE_FLAGS_BITS_PER_HMIP (6U)
+#define VSM_PAGE_FLAGS_BITS_MASK     ((1U<<VSM_PAGE_FLAGS_BITS_PER_HMIP)-1U)
+
+// Convenience
+#define VSM_FLAG_ANY_UNCACHED				(VSM_FLAG_DYNAMIC_UNCACHED | VSM_FLAG_STATIC_UNCACHED)
+#define VSM_FLAG_AUX_MASK					(VSM_FLAG_DETAIL_GEOMETRY | VSM_FLAG_PRIMARY_REQUEST | VSM_FLAG_SECONDARY_REQUEST)
+// Testing (see TestPageFlagMask)
+// Flags in this subset are tested non-exclusively (pass if any in the mask is set in the flags)
+#define VSM_FLAG_TEST_ANY_MASK (VSM_FLAG_ANY_UNCACHED | VSM_FLAG_ALLOCATED)
+// Flags in this subset are tested exclusively (pass if all in mask are set in flags)
+#define VSM_FLAG_TEST_ALL_MASK (VSM_FLAG_DETAIL_GEOMETRY | VSM_FLAG_PRIMARY_REQUEST | VSM_FLAG_SECONDARY_REQUEST)
 
 // Stored in the physical meta data flags and must be higher than the  VSM_*_FLAG
 // These are *NOT* valid to be used with hierarchical flag lookups!
 
 // Set whenever a dynamic page has been initialized; i.e. it is cleared, or has just a copy of the static data
-#define VSM_EXTENDED_FLAG_DYNAMIC_INITIALIZED	(1U << 4)
+#define VSM_EXTENDED_FLAG_DYNAMIC_INITIALIZED	(1U << 6)
 // Set whenever a static page has been initialized; i.e. it is cleared with no data in it
-#define VSM_EXTENDED_FLAG_STATIC_INITIALIZED	(1U << 5)
+#define VSM_EXTENDED_FLAG_STATIC_INITIALIZED	(1U << 7)
 // Set whenever a static page has something new written into it
-#define VSM_EXTENDED_FLAG_DYNAMIC_DIRTY			(1U << 6)
+#define VSM_EXTENDED_FLAG_DYNAMIC_DIRTY			(1U << 8)
 // Set whenever a static page has something new written into it
-#define VSM_EXTENDED_FLAG_STATIC_DIRTY			(1U << 7)
+#define VSM_EXTENDED_FLAG_STATIC_DIRTY			(1U << 9)
 // The next time this page is rendered, clear the dynamic portion and re-render
-#define VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC    (1U << 8)
+#define VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC    (1U << 10)
 // The next time this page is rendered, clear the static portion and re-render
-#define VSM_EXTENDED_FLAG_INVALIDATE_STATIC     (1U << 9)
+#define VSM_EXTENDED_FLAG_INVALIDATE_STATIC     (1U << 11)
 // Propogated from the NaniteView for convenience; allows skipping separate static/dynamic rendering and associated merge
-#define VSM_EXTENDED_FLAG_VIEW_UNCACHED			(1U << 10)
+#define VSM_EXTENDED_FLAG_VIEW_UNCACHED			(1U << 12)
 // Set on physical pages that are unreferenced in the current render pass/frame. We can keep these alive and cached if space permits but otherwise ignore them.
-#define VSM_EXTENDED_FLAG_UNREFERENCED			(1U << 11)
+#define VSM_EXTENDED_FLAG_UNREFERENCED			(1U << 13)
 // A bit messy, but this flag forces a page to be considered cached even if an UNCACHED flag is set.
 // This is currently used so that we still consider these pages during rendering/instance cull (generally for WPO disable/enable purposes)
 // but will not actually clear, draw, or merge them this frame.
-#define VSM_EXTENDED_FLAG_FORCE_CACHED			(1U << 12)
+#define VSM_EXTENDED_FLAG_FORCE_CACHED			(1U << 14)
 
-// Convenience
-#define VSM_FLAG_ANY_UNCACHED				(VSM_FLAG_DYNAMIC_UNCACHED | VSM_FLAG_STATIC_UNCACHED)
 #define VSM_EXTENDED_FLAG_ANY_INITIALIZED	(VSM_EXTENDED_FLAG_DYNAMIC_INITIALIZED | VSM_EXTENDED_FLAG_STATIC_INITIALIZED)
 #define VSM_EXTENDED_FLAG_ANY_DIRTY			(VSM_EXTENDED_FLAG_DYNAMIC_DIRTY | VSM_EXTENDED_FLAG_STATIC_DIRTY)
 #define VSM_EXTENDED_FLAG_ANY_INVALIDATED	(VSM_EXTENDED_FLAG_INVALIDATE_DYNAMIC | VSM_EXTENDED_FLAG_INVALIDATE_STATIC)
-
-// NOTE: Bits for the hierarchical page flags are stored in the same uints as the regular mip tail,
-// offset based on the Hmip level. For instance, at the 1x1 level the first 4 bits store the page
-// flags for the coarsest mip, the next 4 bits store the hierarchical page flags for the second
-// coarsest mip and so on.
-// If the total bit count needs to change be sure it doesn't overlow the page flags for all Hmips
-#define VSM_PAGE_FLAGS_BITS_PER_HMIP (4U)
-#define VSM_PAGE_FLAGS_BITS_MASK     ((1U<<VSM_PAGE_FLAGS_BITS_PER_HMIP)-1U)
-
-struct FPhysicalPageMetaData
-{
-	uint Flags;	// VSM_FLAG_* (not all relevant to physical pages) and VSM_EXTENDED_FLAG_*
-	uint LastRequestedSceneFrameNumber;
-	// Link back to the virtual shadow map & page table slot that references this physical page
-	uint VirtualShadowMapId;
-	uint MipLevel;
-	uint2 PageAddress;
-};
 
 uint CalcLog2LevelDimsPages(uint Level)
 {
@@ -239,7 +236,8 @@ uint2 VSMPhysicalIndexToPageAddress(uint PageIndex)
 //   [0:9] PageAddress.x
 //   [10:19] PageAddress.y
 //   [20:25] LODOffset
-//   [26:29] (currently unused)
+//   [26:28] (currently unused)
+//   [29] bIsSecondaryRequest
 //   [30] bThisLODValidForRendering
 //   [31] bAnyLODValid
 struct FShadowPhysicalPage
@@ -247,20 +245,24 @@ struct FShadowPhysicalPage
 	uint2 PhysicalAddress;	// Physical page address X, Y
 	uint LODOffset;			// 0 if page is mapped at this mip/clipmap level; 1 if mapped at next courser level, etc. [0..64)
 	bool bAnyLODValid;		// Valid physical page mapped at some LOD level
+	bool bIsSecondaryRequest;		// VSM_PHYSICAL_PAGE_SECONDARY_REQUEST_FLAG
 	bool bThisLODValidForRendering;		// Valid physical page mapped for rendering into
 	bool bThisLODValid;		// Valid page mapped at this specific level (equivalent to bAnyMipValid && LODOffset == 0)
 };
 
+#define VSM_PHYSICAL_PAGE_SECONDARY_REQUEST_FLAG	0x20000000
 #define VSM_PHYSICAL_PAGE_VALID_FOR_RENDERING_FLAG	0x40000000
 #define VSM_PHYSICAL_PAGE_ANY_MIP_VALID_FLAG		0x80000000
 #define VSM_PHYSICAL_PAGE_INVALID					0x00000000
 
-uint ShadowEncodePageTable(uint2 PhysicalAddress, bool bValidForRendering)
+uint ShadowEncodePageTable(uint2 PhysicalAddress, bool bValidForRendering, bool bIsSecondaryRequest)
 {
-	return (PhysicalAddress.y << 10) | (PhysicalAddress.x) |
-		(bValidForRendering ?
+	return (PhysicalAddress.y << 10) 
+		| (PhysicalAddress.x) 
+		| (bValidForRendering ?
 			(VSM_PHYSICAL_PAGE_ANY_MIP_VALID_FLAG | VSM_PHYSICAL_PAGE_VALID_FOR_RENDERING_FLAG) :
-			(VSM_PHYSICAL_PAGE_ANY_MIP_VALID_FLAG)) ;
+			(VSM_PHYSICAL_PAGE_ANY_MIP_VALID_FLAG)) 
+		| (bIsSecondaryRequest ? VSM_PHYSICAL_PAGE_SECONDARY_REQUEST_FLAG : 0u);
 }
 uint ShadowEncodePageTable(uint2 PhysicalAddress, uint LODOffset)
 {
@@ -272,17 +274,23 @@ uint ShadowEncodePageTable(uint2 PhysicalAddress, uint LODOffset)
 FShadowPhysicalPage ShadowDecodePageTable(uint Value)
 {
 	FShadowPhysicalPage Result;
-	Result.PhysicalAddress = uint2(Value & 0x3FF, (Value >> 10) & 0x3FF);
-	Result.LODOffset = (Value >> 20) & 0x3F;
-	Result.bAnyLODValid = (Value & VSM_PHYSICAL_PAGE_ANY_MIP_VALID_FLAG) != 0;
-	Result.bThisLODValidForRendering = (Value & VSM_PHYSICAL_PAGE_VALID_FOR_RENDERING_FLAG) != 0;
-	Result.bThisLODValid = Result.bAnyLODValid && Result.LODOffset == 0;
+	Result.PhysicalAddress = uint2(Value & 0x3FFu, (Value >> 10u) & 0x3FFu);
+	Result.LODOffset = (Value >> 20u) & 0x3Fu;
+	Result.bAnyLODValid = (Value & VSM_PHYSICAL_PAGE_ANY_MIP_VALID_FLAG) != 0u;
+	Result.bIsSecondaryRequest = (Value & VSM_PHYSICAL_PAGE_SECONDARY_REQUEST_FLAG) != 0u;
+	Result.bThisLODValidForRendering = (Value & VSM_PHYSICAL_PAGE_VALID_FOR_RENDERING_FLAG) != 0u;
+	Result.bThisLODValid = Result.bAnyLODValid && Result.LODOffset == 0u;
 	return Result;
+}
+
+FShadowPhysicalPage ShadowGetPhysicalPage(FVSMPageOffset VSMPageOffset, Texture2D<uint> InPageTable)
+{
+	return ShadowDecodePageTable(InPageTable[VSMPageOffset.GetResourceAddress()]);
 }
 
 FShadowPhysicalPage ShadowGetPhysicalPage(FVSMPageOffset VSMPageOffset)
 {
-	return ShadowDecodePageTable(VirtualShadowMap.PageTable[VSMPageOffset.GetResourceAddress()]);
+	return ShadowGetPhysicalPage(VSMPageOffset, VirtualShadowMap.PageTable);
 }
 
 uint VirtualShadowMapGetPageFlag(FVSMPageOffset VSMPageOffset)
@@ -316,6 +324,21 @@ bool VirtualToPhysicalTexel(FVirtualSMLevelOffset PageTableLevelOffset, uint Lev
 bool VirtualToPhysicalTexel(FVirtualShadowMapHandle VirtualShadowMapHandle, uint Level, uint2 VirtualTexelAddress, inout uint2 PhysicalTexelAddress)
 {
 	return VirtualToPhysicalTexel(CalcPageTableLevelOffset(VirtualShadowMapHandle, Level), Level, VirtualTexelAddress, PhysicalTexelAddress);
+}
+
+bool VirtualToPhysicalPage(FVirtualSMLevelOffset PageTableLevelOffset, uint Level, int2 VirtualPageAddress, inout uint2 PhysicalPageAddress)
+{
+	if (any(VirtualPageAddress < 0) || any(VirtualPageAddress >= (VSM_LEVEL0_DIM_PAGES_XY >> Level)))
+	{
+		return false;
+	}
+
+	FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(PageTableLevelOffset, Level, uint2(VirtualPageAddress)));
+	if (PhysicalPageEntry.bThisLODValid)
+	{
+		PhysicalPageAddress = PhysicalPageEntry.PhysicalAddress;
+	}
+	return (PhysicalPageEntry.bThisLODValid);
 }
 
 struct FShadowPageTranslationResult
@@ -394,5 +417,17 @@ uint4 GatherPageTable(Texture2D<uint> PageTableTexture, uint2 TexelCoord, uint H
 		PageTableTexture.Load(uint3(TexelRectMip.xy, HMipLevel))	// (-, -)
 	);
 #endif
+	return Result2x2;
+}
+
+uint4 GatherPageTableRW(RWTexture2D<uint> PageTableTexture, uint2 TexelCoord)
+{
+	uint4 TexelRect = uint4(TexelCoord.xy, TexelCoord.xy + uint2(1U, 1U));
+	uint4 Result2x2 = uint4(
+		PageTableTexture[TexelRect.xw],	// (-, +)
+		PageTableTexture[TexelRect.zw],	// (+, +)
+		PageTableTexture[TexelRect.zy],	// (+, -)
+		PageTableTexture[TexelRect.xy]	// (-, -)
+	);
 	return Result2x2;
 }

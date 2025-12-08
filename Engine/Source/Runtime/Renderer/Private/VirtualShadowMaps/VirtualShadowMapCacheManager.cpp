@@ -241,12 +241,13 @@ void FVirtualShadowMapCacheEntry::UpdateClipmapLevel(
 	{
 		// NOTE: Leave the view center and radius where they were previously for the cached page
 		FInt64Point CurrentToPreviousPageOffset(PageSpaceLocation - Clipmap.PageSpaceLocation);
-		NextData.Flags = VSM_NEXT_FLAG_VALID;
+		NextData.Flags = VSM_NEXT_FLAG_KEEP_PAGE;
 		NextData.PageAddressOffset = FIntVector2(CurrentToPreviousPageOffset.X, CurrentToPreviousPageOffset.Y);
 	}
 	else
 	{
-		NextData.Flags = 0;
+		NextData.Flags = 0u;
+		NextData.PageAddressOffset = FInt32Point(0, 0);
 		Clipmap.ViewCenterZ = ViewCenterZ;
 		Clipmap.ViewRadiusZ = ViewRadiusZ;
 		Clipmap.WPODistanceDisableThresholdSquared = WPODistanceDisableThresholdSquared;		
@@ -265,12 +266,12 @@ void FVirtualShadowMapCacheEntry::Update(
 
 	if (bCacheValid)
 	{
-		NextData.Flags = VSM_NEXT_FLAG_VALID;
+		NextData.Flags = VSM_NEXT_FLAG_KEEP_PAGE;
 		NextData.PageAddressOffset = FInt32Point(0, 0);
 	}
 	else
 	{
-		NextData.Flags = 0;
+		NextData.Flags = 0u;
 	}
 
 	// Current HZB metadata gets updated during rendering
@@ -1119,7 +1120,7 @@ void FVirtualShadowMapArrayCacheManager::SetPhysicalPoolSize(FRDGBuilder& GraphB
         
         const ETextureCreateFlags PoolTexCreateFlags = TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible;
         
-		FPooledRenderTargetDesc Desc2D = FPooledRenderTargetDesc::Create2DArrayDesc(
+		FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::Create2DArrayDesc(
 			RequestedSize,
 			PF_R32_UINT,
 			FClearValueBinding::None,
@@ -1128,13 +1129,13 @@ void FVirtualShadowMapArrayCacheManager::SetPhysicalPoolSize(FRDGBuilder& GraphB
 			false,
 			RequestedArraySize
 		);
-		GRenderTargetPool.FindFreeElement(GraphBuilder.RHICmdList, Desc2D, PhysicalPagePool, TEXT("Shadow.Virtual.PhysicalPagePool"));
+		GRenderTargetPool.FindFreeElement(GraphBuilder.RHICmdList, Desc, PhysicalPagePool, TEXT("Shadow.Virtual.PhysicalPagePool"));
 
 		MaxPhysicalPages = RequestedMaxPhysicalPages;
 
 		// Allocate page metadata alongside
 		FRDGBufferRef PhysicalPageMetaDataRDG = GraphBuilder.CreateBuffer(
-			FRDGBufferDesc::CreateStructuredDesc(sizeof(FPhysicalPageMetaData), MaxPhysicalPages),
+			FRDGBufferDesc::CreateStructuredDesc(sizeof(UE::HLSL::FPhysicalPageMetaData), MaxPhysicalPages),
 			TEXT("Shadow.Virtual.PhysicalPageMetaData"));
 		// Persistent, so we extract it immediately
 		PhysicalPageMetaData = GraphBuilder.ConvertToExternalBuffer(PhysicalPageMetaDataRDG);
@@ -1364,6 +1365,7 @@ void FVirtualShadowMapArrayCacheManager::UpdateUnreferencedCacheEntries(
 					{
 						auto& NextData = CacheEntry->ShadowMapEntries[Index].NextData;
 						NextData.NextVirtualShadowMapId = BaseId + Index;
+						NextData.Flags |= VSM_NEXT_FLAG_ID_VALID;
 						VirtualShadowMapArray.UpdateNextData(PrevVirtualShadowMapId + Index, NextData);
 					}
 				}
@@ -1440,9 +1442,24 @@ void FVirtualShadowMapArrayCacheManager::ExtractFrameData(
 		GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.NanitePerformanceFeedbackRDG, &PrevBuffers.NanitePerformanceFeedback);
 		GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.ThrottleBufferRDG, &PrevBuffers.ThrottleBuffer);
 
-		if (IsCacheEnabled())
+		bool bPrefilteredDistantEnabled = VirtualShadowMapArray.PrefilteredDistantPhysicalPagePoolSeparateRDG != nullptr;		
+		if (bPrefilteredDistantEnabled)
+		{
+			GraphBuilder.QueueTextureExtraction(VirtualShadowMapArray.PrefilteredDistantPhysicalPagePoolSeparateRDG, &PrevBuffers.PrevPrefilteredDistantPhysicalPagePoolSeparate);
+		}
+
+		if (bPrefilteredDistantEnabled && VirtualShadowMapArray.PageReceiverMasksRDG)
+		{
+			GraphBuilder.QueueTextureExtraction(VirtualShadowMapArray.PageReceiverMasksRDG, &PrevBuffers.PageReceiverMasks);
+		}
+
+		if (IsCacheEnabled() || bPrefilteredDistantEnabled)
 		{
 			GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.ProjectionDataRDG, &PrevBuffers.ProjectionData);
+		}
+
+		if (IsCacheEnabled())
+		{
 			GraphBuilder.QueueBufferExtraction(VirtualShadowMapArray.PhysicalPageListsRDG, &PrevBuffers.PhysicalPageLists);
 			GraphBuilder.QueueTextureExtraction(VirtualShadowMapArray.PageRequestFlagsRDG, &PrevBuffers.PageRequestFlags);
 			
@@ -1907,6 +1924,7 @@ FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon FVirtualShadowMapArr
 		UniformParameters->PerViewData.LightGridData = Uint32SRVDummy;
 		UniformParameters->PerViewData.NumCulledLightsGrid = Uint32SRVDummy;
 		UniformParameters->PerViewData.DirectionalLightIds = Uint32SRVDummy;
+		UniformParameters->BilinearClampedSampler = TStaticSamplerState< SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp >::GetRHI();
 	}
 	
 	FInvalidationPassCommon Result;

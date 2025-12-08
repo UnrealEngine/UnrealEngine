@@ -707,6 +707,20 @@ static TAutoConsoleVariable<float> CVarThrottleEMAHistoryWeight(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarVSMPrefilteredDistantHistoryBlendFactor(
+	TEXT( "r.Shadow.Virtual.PrefilteredDistant.HistoryBlendFactor" ),
+	0.87f,
+	TEXT( "How large a proportion of history to blend into the current frame. Larger values means slower shadow update and more temporal aliasing. 0.0f turns the reprojection off." ),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarVirtualShadowMapPrefilteredDistant(
+	TEXT( "r.Shadow.Virtual.PrefilteredDistant" ),
+	false,
+	TEXT( "Enable/Disable the experimental prefiltered distant shadow feature." ),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static DynamicRenderScaling::FHeuristicSettings GetDynamicVSMResolutionSettings()
 {
 	DynamicRenderScaling::FHeuristicSettings BucketSetting;
@@ -819,6 +833,9 @@ void FVirtualShadowMapArray::Initialize(
 
 	bCullBackfacingPixels = CVarCullBackfacingPixels.GetValueOnRenderThread() != 0;
 	bUseHzbOcclusion = CVarShadowsVirtualUseHZB.GetValueOnRenderThread() != 0;
+
+	bEnablePrefilteredDistant = CVarVirtualShadowMapPrefilteredDistant.GetValueOnRenderThread();
+
 	UniformParameters.NumFullShadowMaps = 0;
 	UniformParameters.NumSinglePageShadowMaps = 0;
 	UniformParameters.NumShadowMapSlots = 0;
@@ -868,6 +885,7 @@ void FVirtualShadowMapArray::Initialize(
 	UniformParameters.AllocatedPageRectBounds = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FIntVector4)));
 	UniformParameters.PerViewData = MakeEmptyVirtualShadowMapPerViewParameters(GraphBuilder);
 	UniformParameters.CachePrimitiveAsDynamic = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32)));
+	UniformParameters.BilinearClampedSampler = TStaticSamplerState< SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp >::GetRHI();
 
 	// These get updated/allocated lazily after we know that we have VSMs present in the scene
 	UniformParameters.PhysicalPagePool = GSystemTextures.GetZeroUIntArrayAtomicCompatDummy(GraphBuilder);
@@ -881,7 +899,9 @@ void FVirtualShadowMapArray::Initialize(
 		// Fixed physical page pool width, we adjust the height to accomodate the requested maximum
 		// NOTE: Row size in pages has to be POT since we use mask & shift in place of integer ops
 		// NOTE: This assumes GetMax2DTextureDimension() is a power of two on supported platforms
-		const uint32 PhysicalPagesX = FMath::DivideAndRoundDown(CacheManager->GetPhysicalMaxWidth(), FVirtualShadowMap::PageSize);
+		// Note: If prefiltered distant is enabled, then we must leave space for borders for the filtered page pool (currently 1:1)
+		const uint32 UsablePagePoolWidth = IsPrefilteredDistantEnabled() ? (CacheManager->GetPhysicalMaxWidth() / 2u) : CacheManager->GetPhysicalMaxWidth();
+		const uint32 PhysicalPagesX = FMath::DivideAndRoundDown(UsablePagePoolWidth, FVirtualShadowMap::PageSize);
 		check(FMath::IsPowerOfTwo(PhysicalPagesX));
 		const int32 MaxPhysicalPages = CVarMaxPhysicalPages.GetValueOnRenderThread();
 		uint32 PhysicalPagesY = FMath::DivideAndRoundUp((uint32)FMath::Max(1, MaxPhysicalPages), PhysicalPagesX);	
@@ -942,6 +962,7 @@ void FVirtualShadowMapArray::Initialize(
 		}
 
 		UniformParameters.CachePrimitiveAsDynamic = GraphBuilder.CreateSRV(CacheManager->UploadCachePrimitiveAsDynamic(GraphBuilder));
+		UniformParameters.RecFilterablePhysicalPoolSize = FVector4f( 0.0f, 0.0f, 1.0f, 1.0f );
 	}
 	else
 	{
@@ -1618,6 +1639,20 @@ class FPropagateMappedMipsCS : public FVirtualShadowMapPerPageShader
 };
 IMPLEMENT_GLOBAL_SHADER(FPropagateMappedMipsCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPageManagement.usf", "PropagateMappedMips", SF_Compute);
 
+class FPropagateFilterableRequestsCS : public FVirtualShadowMapPerPageShader
+{
+	DECLARE_GLOBAL_SHADER(FPropagateFilterableRequestsCS);
+	SHADER_USE_PARAMETER_STRUCT(FPropagateFilterableRequestsCS, FVirtualShadowMapPerPageShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FVirtualShadowMapUniformParameters,		VirtualShadowMap )
+		SHADER_PARAMETER_STRUCT_INCLUDE( FVirtualShadowMapPerPageShader::FParameters,	VirtualShadowMapPerPageShader)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>,							InOutPageRequestFlags )
+		SHADER_PARAMETER_RDG_TEXTURE_UAV( RWTexture2D<uint>,							InOutPageReceiverMasks )
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FPropagateFilterableRequestsCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPageManagement.usf", "PropagateFilterableRequestsCS", SF_Compute);
+
 class FSelectPagesToInitializeCS : public FVirtualShadowMapPageManagementShader
 {
 	DECLARE_GLOBAL_SHADER(FSelectPagesToInitializeCS);
@@ -1652,23 +1687,26 @@ class FInitializePhysicalPagesIndirectCS : public FVirtualShadowMapPageManagemen
 };
 IMPLEMENT_GLOBAL_SHADER(FInitializePhysicalPagesIndirectCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "InitializePhysicalPagesIndirectCS", SF_Compute);
 
-class FSelectPagesToMergeCS : public FVirtualShadowMapPageManagementShader
+class FSelectPagesToPostProcessCS : public FVirtualShadowMapPageManagementShader
 {
-	DECLARE_GLOBAL_SHADER(FSelectPagesToMergeCS);
-	SHADER_USE_PARAMETER_STRUCT(FSelectPagesToMergeCS, FVirtualShadowMapPageManagementShader)
+	DECLARE_GLOBAL_SHADER(FSelectPagesToPostProcessCS);
+	SHADER_USE_PARAMETER_STRUCT(FSelectPagesToPostProcessCS, FVirtualShadowMapPageManagementShader)
 
 	class FGenerateStatsDim : SHADER_PERMUTATION_BOOL("VSM_GENERATE_STATS");
 	using FPermutationDomain = TShaderPermutationDomain<FGenerateStatsDim>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPhysicalPageMetaData>, PhysicalPageMetaData)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutMergePagesIndirectArgsBuffer)
+		SHADER_PARAMETER( uint32, PostProcessPagesIndirectArgsBufferStride )
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<FPhysicalPageMetaData>, OutPhysicalPageMetaData)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, OutPostProcessPagesIndirectArgsBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, OutPhysicalPagesToMerge)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, OutPhysicalPagesWithFilterable)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, OutPhysicalPagesWithSeparableFilterable)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer< uint >, OutStatsBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FSelectPagesToMergeCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "SelectPagesToMergeCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FSelectPagesToPostProcessCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "SelectPagesToPostProcessCS", SF_Compute);
 
 class FMergeStaticPhysicalPagesIndirectCS : public FVirtualShadowMapPageManagementShader
 {
@@ -1683,6 +1721,82 @@ class FMergeStaticPhysicalPagesIndirectCS : public FVirtualShadowMapPageManageme
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FMergeStaticPhysicalPagesIndirectCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "MergeStaticPhysicalPagesIndirectCS", SF_Compute);
+
+class FUpdateFilterablePagesSeparableX_CS : public FVirtualShadowMapPageManagementShader
+{
+	DECLARE_GLOBAL_SHADER(FUpdateFilterablePagesSeparableX_CS);
+	SHADER_USE_PARAMETER_STRUCT(FUpdateFilterablePagesSeparableX_CS, FVirtualShadowMapPageManagementShader)
+
+	// using FPermutationDomain = FUpdateFilterablePagesSeparablePermutationDomain;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPhysicalPageMetaData>, PhysicalPageMetaData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint >, PhysicalPagesWithSeparableFilterable)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutPrefilteredDistantPhysicalPagePoolX)
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FUpdateFilterablePagesSeparableX_CS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "UpdateFilterablePagesSeparableX_CS", SF_Compute);
+
+class FUpdateFilterablePagesSeparableY_CS : public FVirtualShadowMapPageManagementShader
+{
+	DECLARE_GLOBAL_SHADER(FUpdateFilterablePagesSeparableY_CS);
+	SHADER_USE_PARAMETER_STRUCT(FUpdateFilterablePagesSeparableY_CS, FVirtualShadowMapPageManagementShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPhysicalPageMetaData>, PhysicalPageMetaData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint >, PhysicalPagesWithSeparableFilterable)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, PrefilteredDistantPhysicalPagePoolX)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutPrefilteredDistantPhysicalPagePool)
+		
+		
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, PrevVirtualShadowMapIds)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, PrevPrefilteredDistantPhysicalPagePool)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, PrevProjectionData)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PrevPageTable)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PrevPageReceiverMasks)
+		SHADER_PARAMETER( float, HistoryBlendFactor )
+		SHADER_PARAMETER( uint32, bHavePrevReceiverMasks )
+
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FUpdateFilterablePagesSeparableY_CS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "UpdateFilterablePagesSeparableY_CS", SF_Compute);
+
+class FGatherFilterableBorderTexels_CS : public FVirtualShadowMapPageManagementShader
+{
+	DECLARE_GLOBAL_SHADER(FGatherFilterableBorderTexels_CS);
+	SHADER_USE_PARAMETER_STRUCT(FGatherFilterableBorderTexels_CS, FVirtualShadowMapPageManagementShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPhysicalPageMetaData>, PhysicalPageMetaData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint >, PhysicalPagesWithSeparableFilterable)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, InOutPrefilteredDistantPhysicalPagePool)
+
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FGatherFilterableBorderTexels_CS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "GatherFilterableBorderTexels_CS", SF_Compute);
+
+class FMergeDownFilterablePagesCS : public FVirtualShadowMapPageManagementShader
+{
+	DECLARE_GLOBAL_SHADER(FMergeDownFilterablePagesCS);
+	SHADER_USE_PARAMETER_STRUCT(FMergeDownFilterablePagesCS, FVirtualShadowMapPageManagementShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FVirtualShadowMapUniformParameters, VirtualShadowMap)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPhysicalPageMetaData>, PhysicalPageMetaData)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint >, PhysicalPagesWithFilterable)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, PrefilteredDistantPhysicalPagePool)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, OutPrefilteredDistantPhysicalPagePool)
+
+		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
+	END_SHADER_PARAMETER_STRUCT()
+};
+IMPLEMENT_GLOBAL_SHADER(FMergeDownFilterablePagesCS, "/Engine/Private/VirtualShadowMaps/VirtualShadowMapPhysicalPageManagement.usf", "MergeDownFilterablePagesCS", SF_Compute);
 
 class FUpdateAndClearDirtyFlagsCS : public FVirtualShadowMapPageManagementShader
 {
@@ -1723,46 +1837,51 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 		);
 	}
 
-#if !UE_BUILD_SHIPPING
-	if (CVarDebugSkipMergePhysical.GetValueOnRenderThread() == 0)
-#endif
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "FVirtualShadowMapArray::MergeStaticPhysicalPages");
+		RDG_EVENT_SCOPE(GraphBuilder, "FVirtualShadowMapArray::PostProcessPages");
 
 		// Note: We use GetTotalAllocatedPhysicalPages() to size the buffer as the selection shader emits both static/dynamic pages separately when enabled.
 		FRDGBufferRef PhysicalPagesToMergeRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(int32), GetTotalAllocatedPhysicalPages() + 1), TEXT("Shadow.Virtual.PhysicalPagesToMerge"));
+		FRDGBufferRef PhysicalPagesWithFilterableRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(int32), FMath::Max(1u, CacheManager->GetMaxFilterablePages())), TEXT("Shadow.Virtual.PhysicalPagesWithFilterable"));
+		FRDGBufferRef PhysicalPagesWithSeparableFilterableRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(int32), FMath::Max(1u, CacheManager->GetMaxFilterablePages())), TEXT("Shadow.Virtual.PhysicalPagesWithSeparableFilterable"));
 
-		// 1. Initialize the indirect args buffer
-		FRDGBufferRef MergePagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs1D(GraphBuilder, Scene.GetFeatureLevel(), TEXT("Shadow.Virtual.MergePagesIndirectArgs"));
+		// 1. Initialize the indirect args buffer for both (potential) post passes
+		// Note: we use stride 4 for the args because we use the 4th element to count allocated filterable pages.
+		FRDGBufferRef PostProcessPagesIndirectArgsRDG = CreateAndClearIndirectDispatchArgs(GraphBuilder, Scene.GetFeatureLevel(), TEXT("Shadow.Virtual.PostProcessPagesIndirectArgs"), FIntVector3(0,1,1), 4u, 4u);
 
-		// 2. Filter the relevant physical pages and set up the indirect args
+		// 2. Select the pages for different processing steps
 		{
-			FSelectPagesToMergeCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSelectPagesToMergeCS::FParameters>();
+			FSelectPagesToPostProcessCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSelectPagesToPostProcessCS::FParameters>();
 			PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
-			PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV(PhysicalPageMetaDataRDG);
-			PassParameters->OutMergePagesIndirectArgsBuffer = GraphBuilder.CreateUAV(MergePagesIndirectArgsRDG);
+			PassParameters->OutPhysicalPageMetaData = GraphBuilder.CreateUAV(PhysicalPageMetaDataRDG);
+			PassParameters->OutPostProcessPagesIndirectArgsBuffer = GraphBuilder.CreateUAV(PostProcessPagesIndirectArgsRDG);
+			PassParameters->PostProcessPagesIndirectArgsBufferStride = 4u;
 			PassParameters->OutPhysicalPagesToMerge = GraphBuilder.CreateUAV(PhysicalPagesToMergeRDG);
+			PassParameters->OutPhysicalPagesWithFilterable = GraphBuilder.CreateUAV(PhysicalPagesWithFilterableRDG);
+			PassParameters->OutPhysicalPagesWithSeparableFilterable = GraphBuilder.CreateUAV(PhysicalPagesWithSeparableFilterableRDG);
 
-			FSelectPagesToMergeCS::FPermutationDomain PermutationVector;
-			SetStatsArgsAndPermutation<FSelectPagesToMergeCS>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
+			FSelectPagesToPostProcessCS::FPermutationDomain PermutationVector;
+			SetStatsArgsAndPermutation<FSelectPagesToPostProcessCS>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
 
-			auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FSelectPagesToMergeCS>(PermutationVector);
+			auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FSelectPagesToPostProcessCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
-				RDG_EVENT_NAME("SelectPagesToMerge"),
+				RDG_EVENT_NAME("SelectPagesToPostProcess"),
 				ComputeShader,
 				PassParameters,
-				FIntVector(FMath::DivideAndRoundUp(GetMaxPhysicalPages(), FSelectPagesToMergeCS::DefaultCSGroupX), 1, 1)
-			);
-
+				FIntVector(FMath::DivideAndRoundUp(GetMaxPhysicalPages(), FSelectPagesToPostProcessCS::DefaultCSGroupX), 1, 1));
 		}
-		// 3. Indirect dispatch to clear the selected pages
+
+		// 3. Indirect dispatch to merge the selected pages
+#if !UE_BUILD_SHIPPING
+		if (CVarDebugSkipMergePhysical.GetValueOnRenderThread() == 0)
+#endif			
 		{
 			FMergeStaticPhysicalPagesIndirectCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMergeStaticPhysicalPagesIndirectCS::FParameters>();
 			PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
 			PassParameters->OutPhysicalPagePool = GraphBuilder.CreateUAV(PhysicalPagePoolRDG);
-			PassParameters->IndirectArgs = MergePagesIndirectArgsRDG;
+			PassParameters->IndirectArgs = PostProcessPagesIndirectArgsRDG;
 			PassParameters->PhysicalPagesToMerge = GraphBuilder.CreateSRV(PhysicalPagesToMergeRDG);
 			auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FMergeStaticPhysicalPagesIndirectCS>();
 
@@ -1774,6 +1893,148 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 				PassParameters->IndirectArgs,
 				0
 			);
+		}
+
+		// Indirect dispatch(es) to process any pages with filterable SM (outside in)
+		if (IsPrefilteredDistantEnabled())
+		{
+			{
+				// NOTE: offset 4 to get second set of args in the buffer.
+				const uint32 IndirectArgsOffset = 4U * sizeof(uint32);
+				// separable
+				// 1. allocate temp separable target:
+				FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
+					CacheManager->GetFilterablePagePoolSizePages() * FVirtualShadowMap::PageSize, 
+					PF_R8, 
+					FClearValueBinding::Black, 
+					ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV | ETextureCreateFlags::RenderTargetable);
+				FRDGTexture* PrefilteredDistantPhysicalPagePoolX = GraphBuilder.CreateTexture(Desc, TEXT("Shadow.Virtual.PrefilteredDistantPhysicalPagePoolX"));
+				AddClearRenderTargetPass(GraphBuilder, PrefilteredDistantPhysicalPagePoolX);
+
+				// 1. horizontal pass
+				{
+					FUpdateFilterablePagesSeparableX_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpdateFilterablePagesSeparableX_CS::FParameters>();
+					PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
+					PassParameters->OutPrefilteredDistantPhysicalPagePoolX = GraphBuilder.CreateUAV(PrefilteredDistantPhysicalPagePoolX);
+					PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV(PhysicalPageMetaDataRDG);
+					PassParameters->PhysicalPagesWithSeparableFilterable = GraphBuilder.CreateSRV(PhysicalPagesWithSeparableFilterableRDG);
+					PassParameters->IndirectArgs = PostProcessPagesIndirectArgsRDG;
+			
+					auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdateFilterablePagesSeparableX_CS>();
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("FUpdateFilterablePagesSeparableX_CS"),
+						ComputeShader,
+						PassParameters,
+						PostProcessPagesIndirectArgsRDG,
+						IndirectArgsOffset
+					);
+				}
+				// 2. vertical pass + history reprojection
+				{
+					FUpdateFilterablePagesSeparableY_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FUpdateFilterablePagesSeparableY_CS::FParameters>();
+					PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
+					PassParameters->PrefilteredDistantPhysicalPagePoolX = PrefilteredDistantPhysicalPagePoolX;
+					PassParameters->OutPrefilteredDistantPhysicalPagePool = GraphBuilder.CreateUAV(PrefilteredDistantPhysicalPagePoolSeparateRDG);
+					PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV(PhysicalPageMetaDataRDG);
+					PassParameters->PhysicalPagesWithSeparableFilterable = GraphBuilder.CreateSRV(PhysicalPagesWithSeparableFilterableRDG);
+					PassParameters->HistoryBlendFactor = FMath::Clamp(CVarVSMPrefilteredDistantHistoryBlendFactor.GetValueOnRenderThread(), 0.0f, 1.0f);
+					PassParameters->IndirectArgs = PostProcessPagesIndirectArgsRDG;
+
+					const FVirtualShadowMapArrayFrameData& PrevBuffers = CacheManager->GetPrevBuffers();
+					PassParameters->PrevProjectionData = GraphBuilder.CreateSRV(PrevProjectionDataRDG);
+					if (PassParameters->HistoryBlendFactor > 0.0f && PrevBuffers.PageTable && PrevBuffers.ProjectionData && PrevBuffers.PrevPrefilteredDistantPhysicalPagePoolSeparate && PrevBuffers.PageReceiverMasks)
+					{
+						PassParameters->PrevPageTable = GraphBuilder.RegisterExternalTexture( PrevBuffers.PageTable, TEXT("Shadow.Virtual.PrevPageTable"));
+						PassParameters->bHavePrevReceiverMasks = IsVirtualShadowMapDirectionalReceiverMaskEnabled();
+						PassParameters->PrevPageReceiverMasks = GraphBuilder.RegisterExternalTexture( PrevBuffers.PageReceiverMasks, TEXT("Shadow.Virtual.PrevPageReceiverMasks"));
+						PassParameters->PrevPrefilteredDistantPhysicalPagePool = GraphBuilder.RegisterExternalTexture( PrevBuffers.PrevPrefilteredDistantPhysicalPagePoolSeparate, TEXT("Shadow.Virtual.PrevPrefilteredDistantPhysicalPagePoolSeparate"));
+
+						TArray<int32> PrevVirtualShadowMapIds;
+						PrevVirtualShadowMapIds.SetNumZeroed(GetNumShadowMapSlots());
+						for (int32 PrevId = 0; PrevId < NextData.Num(); ++PrevId)
+						{
+							FNextVirtualShadowMapData& Next = NextData[PrevId];
+							if ((Next.Flags & VSM_NEXT_FLAG_ID_VALID) != 0u)
+							{
+								PrevVirtualShadowMapIds[Next.NextVirtualShadowMapId] = PrevId + 1;
+							}
+						}
+
+						FRDGBufferRef PrevVirtualShadowMapIdsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.PrevVirtualShadowMapIds"), MoveTemp(PrevVirtualShadowMapIds));
+						PassParameters->PrevVirtualShadowMapIds = GraphBuilder.CreateSRV(PrevVirtualShadowMapIdsRDG);
+					}
+					else
+					{
+						PassParameters->PrevPageReceiverMasks = 0u;
+						PassParameters->HistoryBlendFactor = 0.0f;
+						PassParameters->PrevPageTable = GSystemTextures.GetZeroUIntDummy(GraphBuilder);
+						PassParameters->PrevPrefilteredDistantPhysicalPagePool = GSystemTextures.GetBlackDummy(GraphBuilder);
+						PassParameters->PrevPageReceiverMasks = PageReceiverMasksRDG;
+						PassParameters->PrevVirtualShadowMapIds = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4, 0u));
+					}
+
+					auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdateFilterablePagesSeparableY_CS>();
+					FComputeShaderUtils::AddPass(
+						GraphBuilder,
+						RDG_EVENT_NAME("FUpdateFilterablePagesSeparableY_CS"),
+						ComputeShader,
+						PassParameters,
+						PostProcessPagesIndirectArgsRDG,
+						IndirectArgsOffset
+					);				
+				}
+			}
+			// Copy borders pass
+			auto AddPassBorderCopy = [&](FRDGTextureRef PrefilteredDistantPhysicalPagePoolRDG)
+			{
+				// NOTE: offset to get fourth set of args in the buffer.
+				const uint32 IndirectArgsOffset = 12U * sizeof(uint32);
+				FGatherFilterableBorderTexels_CS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGatherFilterableBorderTexels_CS::FParameters>();
+				PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
+				PassParameters->InOutPrefilteredDistantPhysicalPagePool = GraphBuilder.CreateUAV(PrefilteredDistantPhysicalPagePoolRDG);
+				PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV(PhysicalPageMetaDataRDG);
+				PassParameters->PhysicalPagesWithSeparableFilterable = GraphBuilder.CreateSRV(PhysicalPagesWithSeparableFilterableRDG);
+				PassParameters->IndirectArgs = PostProcessPagesIndirectArgsRDG;
+
+				auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FGatherFilterableBorderTexels_CS>();
+
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("GatherFilterableBorderTexels_CS"),
+					ComputeShader,
+					PassParameters,
+					PostProcessPagesIndirectArgsRDG,
+					IndirectArgsOffset
+				);
+
+			};
+			AddPassBorderCopy(PrefilteredDistantPhysicalPagePoolSeparateRDG);
+			// 3. Merge down pass
+			{
+				// NOTE: offset 8 to get third set of args in the buffer.
+				const uint32 IndirectArgsOffset = 8U * sizeof(uint32);
+				FMergeDownFilterablePagesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMergeDownFilterablePagesCS::FParameters>();
+				PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
+				PassParameters->PrefilteredDistantPhysicalPagePool = PrefilteredDistantPhysicalPagePoolSeparateRDG;
+				PassParameters->OutPrefilteredDistantPhysicalPagePool = GraphBuilder.CreateUAV(PrefilteredDistantPhysicalPagePoolMergedRDG);
+				PassParameters->PhysicalPageMetaData = GraphBuilder.CreateSRV(PhysicalPageMetaDataRDG);
+				PassParameters->PhysicalPagesWithFilterable = GraphBuilder.CreateSRV(PhysicalPagesWithFilterableRDG);
+				PassParameters->IndirectArgs = PostProcessPagesIndirectArgsRDG;
+
+				auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FMergeDownFilterablePagesCS>();
+
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("FMergeDownFilterablePagesCS"),
+					ComputeShader,
+					PassParameters,
+					PostProcessPagesIndirectArgsRDG,
+					IndirectArgsOffset
+				);
+
+			}
+			AddPassBorderCopy(PrefilteredDistantPhysicalPagePoolMergedRDG);
 		}
 	}
 }
@@ -2055,6 +2316,24 @@ void FVirtualShadowMapArray::UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuild
 		}
 	}
 
+	if (IsPrefilteredDistantEnabled())
+	{
+		FIntPoint FilterablePhysicalPoolSizePages = CacheManager->GetFilterablePagePoolSizePages();
+		FIntPoint FilterablePhysicalPoolSize = FilterablePhysicalPoolSizePages * VSM_PREFILTERED_DISTANT_PAGE_SIZE;
+		UniformParameters.RecFilterablePhysicalPoolSize = FVector4f( 1.0f / float(FilterablePhysicalPoolSize.X), 1.0f / float(FilterablePhysicalPoolSize.Y), 1.0f, 1.0f );
+
+		FRDGTextureDesc FilterableDesc = FRDGTextureDesc::Create2D(
+			FilterablePhysicalPoolSize,
+			PF_R8, 
+			FClearValueBinding::Black,
+			ETextureCreateFlags::ShaderResource | ETextureCreateFlags::UAV | ETextureCreateFlags::RenderTargetable);
+
+
+		PrefilteredDistantPhysicalPagePoolSeparateRDG = GraphBuilder.CreateTexture(FilterableDesc, TEXT("Shadow.Virtual.PrefilteredDistantPhysicalPagePoolSeparate"));
+		AddClearRenderTargetPass(GraphBuilder, PrefilteredDistantPhysicalPagePoolSeparateRDG);
+		PrefilteredDistantPhysicalPagePoolMergedRDG = GraphBuilder.CreateTexture(FilterableDesc, TEXT("Shadow.Virtual.PrefilteredDistantPhysicalPagePoolMerged"));
+		AddClearRenderTargetPass(GraphBuilder, PrefilteredDistantPhysicalPagePoolMergedRDG);
+	}
 	// NOTE: This pass MUST run on all GPUs, as we still need to propogate changes to the VSM IDs even if
 	// a given GPU may not do any rendering during this phase.
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
@@ -2473,11 +2752,11 @@ void FVirtualShadowMapArray::BeginMarkPages(
 	{
 		if (CacheManager->GetPrevBuffers().ProjectionData)
 		{
-			PrevProjectionData = GraphBuilder.RegisterExternalBuffer(CacheManager->GetPrevBuffers().ProjectionData);
+			PrevProjectionDataRDG = GraphBuilder.RegisterExternalBuffer(CacheManager->GetPrevBuffers().ProjectionData);
 		}
 		else
 		{
-			PrevProjectionData = GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(FVirtualShadowMapProjectionShaderData));
+			PrevProjectionDataRDG = GSystemTextures.GetDefaultByteAddressBuffer(GraphBuilder, sizeof(FVirtualShadowMapProjectionShaderData));
 		}
 	}
 
@@ -2855,6 +3134,23 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 #if WITH_MGPU
 	bool bCopyOtherGPUsPhysicalPageLists = false;
 #endif
+
+	// Propagate the page requests to secondary (filterable) requests
+	if (IsPrefilteredDistantEnabled() && GetNumFullShadowMaps() > 0)
+	{
+		FPropagateFilterableRequestsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FPropagateFilterableRequestsCS::FParameters>();
+		PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
+		PassParameters->InOutPageRequestFlags	= GraphBuilder.CreateUAV(PageRequestFlagsRDG);
+		PassParameters->InOutPageReceiverMasks	= GraphBuilder.CreateUAV(PageReceiverMasksRDG);
+
+		auto ComputeShader = Views[0].ShaderMap->GetShader<FPropagateFilterableRequestsCS>();
+		VirtualShadowMapSetupContext->PerPageShaderDispatcherDirectionalOnly.AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("PropagateFilterableRequests"),
+			ComputeShader,
+			PassParameters
+		);
+	}
 
 	// Update cached or newly invalidated pages with respect to the new requests
 	{	
@@ -3278,7 +3574,7 @@ void FVirtualShadowMapArray::LogStats(FRDGBuilder& GraphBuilder, const FViewInfo
 			PassParameters->NaniteStats = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FNaniteStats)));
 		}
 
-		PassParameters->PrevProjectionData = GraphBuilder.CreateSRV(PrevProjectionData);
+		PassParameters->PrevProjectionData = GraphBuilder.CreateSRV(PrevProjectionDataRDG);
 		
 		PassParameters->NanitePerformanceFeedback = GraphBuilder.CreateSRV(NanitePerformanceFeedbackRDG);
 		PassParameters->NanitePerformanceFeedbackNumEntries = GetNumShadowMapSlots();
@@ -4565,7 +4861,13 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 			BaseParams.Flags |= NANITE_VIEW_FLAG_USE_RECEIVER_MASK;
 		}
 	}
-	
+
+	const bool bHasPrefilteredDistant = Clipmap->GetConfig().bHasPrefilteredDistant;
+	if (bHasPrefilteredDistant)
+	{
+		BaseParams.Flags |= NANITE_VIEW_FLAG_PREFILTERED_DISTANT_DEPTH_CULL;
+	}
+
 	if (CVarNonNaniteUseRadiusThreshold.GetValueOnAnyThread() != 0 && (!CacheEntry.IsValid() || CacheEntry->IsUncached()))
 	{
 		BaseParams.Flags |= NANITE_VIEW_MIN_SCREEN_RADIUS_CULL;
@@ -5349,6 +5651,9 @@ FVirtualShadowMapSamplingParameters FVirtualShadowMapArray::CreateDummySamplingP
 	UniformBufferParameters->PackedShadowMaskMaxLightCount			= 0;
 	UniformBufferParameters->StaticHZBArrayIndex					= 0;
 	UniformBufferParameters->PhysicalPagePool						= GSystemTextures.GetZeroUIntArrayAtomicCompatDummy(GraphBuilder);
+
+	UniformBufferParameters->BilinearClampedSampler = TStaticSamplerState< SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp >::GetRHI();
+	UniformBufferParameters->RecFilterablePhysicalPoolSize = FVector4f( 0.0f, 0.0f, 1.0f, 1.0f );
 
 	Parameters.VirtualShadowMap = GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
 	return Parameters;

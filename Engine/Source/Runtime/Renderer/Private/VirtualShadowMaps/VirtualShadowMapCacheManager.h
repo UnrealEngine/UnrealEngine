@@ -234,6 +234,7 @@ struct FVirtualShadowMapArrayFrameData
 {
 	TRefCountPtr<IPooledRenderTarget>			PageTable;
 	TRefCountPtr<IPooledRenderTarget>			PageFlags;
+	TRefCountPtr<IPooledRenderTarget>			PageReceiverMasks;
 
 	TRefCountPtr<FRDGPooledBuffer>				UncachedPageRectBounds;
 	TRefCountPtr<FRDGPooledBuffer>				AllocatedPageRectBounds;
@@ -242,16 +243,8 @@ struct FVirtualShadowMapArrayFrameData
 	TRefCountPtr<IPooledRenderTarget>			PageRequestFlags;
 	TRefCountPtr<FRDGPooledBuffer>				NanitePerformanceFeedback;
 	TRefCountPtr<FRDGPooledBuffer>				ThrottleBuffer;
+	TRefCountPtr<IPooledRenderTarget>			PrevPrefilteredDistantPhysicalPagePoolSeparate;
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
-};
-
-struct FPhysicalPageMetaData
-{	
-	uint32 Flags;
-	uint32 LastRequestedSceneFrameNumber;
-	uint32 VirtualShadowMapId;
-	uint32 MipLevel;
-	FUintPoint PageAddress;
 };
 
 struct FVirtualShadowMapCacheKey
@@ -455,6 +448,10 @@ public:
 
 	// NOTE: Can move to private after we remove old invalidations path
 	void ReallocatePersistentPrimitiveIndices();
+
+	// TODO: locked to physical pool size
+	FIntPoint GetFilterablePagePoolSizePages() const { return PhysicalPagePool ? (PhysicalPagePool->GetDesc().Extent / FVirtualShadowMap::PageSize) : FIntPoint(0,0); }
+	uint32 GetMaxFilterablePages() const { FIntPoint Size = GetFilterablePagePoolSizePages(); return Size.X * Size.Y; }
 
 	uint32 GetPhysicalMaxWidth();
 private:

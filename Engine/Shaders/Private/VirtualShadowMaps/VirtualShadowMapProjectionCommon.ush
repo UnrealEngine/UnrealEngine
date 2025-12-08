@@ -12,6 +12,10 @@ VirtualShadowMapProjectionCommon.ush:
 
 #define VIRTUAL_SHADOW_MAP_MIN_OCCLUDER_DISTANCE 1e-6f
 
+#ifndef VSM_WITH_DOF_BIAS
+	#define VSM_WITH_DOF_BIAS 0
+#endif
+
 #if VSM_WITH_DOF_BIAS
 #include "../DiaphragmDOF/DOFCommon.ush"
 
@@ -34,18 +38,16 @@ float CalculateResolutionBiasFromDepthOfField(float SceneDepth)
 }
 #endif
 
-float CalcAbsoluteClipmapLevel(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition)
+float CalcAbsoluteClipmapLevel(float DistanceToClipmapOriginSquared)
 {
-	float3 ViewToShadowTranslation = DFFastLocalSubtractDemote(BaseProjectionData.PreViewTranslation, PrimaryView.PreViewTranslation);
-	float3 TranslatedWorldOrigin = -BaseProjectionData.ClipmapWorldOriginOffset + ViewToShadowTranslation;
-	float DistanceToClipmapOrigin = length(TranslatedWorldPosition + TranslatedWorldOrigin);
-	return log2(DistanceToClipmapOrigin);
+	// log(X*X) <=> 2 * log(X) - though certain compilers had this one covered already
+	return log2(DistanceToClipmapOriginSquared) * 0.5f;
 }
 
 // Optionally apply the resolution bias (rather than greedy sampling highest res data) depending on the global setting
-float CalcBiasedAbsoluteClipmapLevelForSampling(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition, float SceneDepth)
+float CalcBiasedAbsoluteClipmapLevelForSampling(FVirtualShadowMapProjectionShaderData BaseProjectionData, float DistanceToClipmapOriginSquared, float SceneDepth)
 {
-	float AbsoluteLevel = CalcAbsoluteClipmapLevel(BaseProjectionData, TranslatedWorldPosition);
+	float AbsoluteLevel = CalcAbsoluteClipmapLevel(DistanceToClipmapOriginSquared);
 
 	float BiasedLevel = AbsoluteLevel; //todo: what about other bias sources, like VirtualShadowMap.GlobalResolutionLodBias
 
@@ -70,6 +72,23 @@ float CalcBiasedAbsoluteClipmapLevelForSampling(FVirtualShadowMapProjectionShade
 	}
 
 	return BiasedLevel;
+}
+
+float CalcDistanceToClipmapOriginSquared(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition)
+{
+	float3 ViewToShadowTranslation = DFFastLocalSubtractDemote(BaseProjectionData.PreViewTranslation, PrimaryView.PreViewTranslation);
+	float3 TranslatedWorldOrigin = -BaseProjectionData.ClipmapWorldOriginOffset + ViewToShadowTranslation;
+	return length2(TranslatedWorldPosition + TranslatedWorldOrigin);
+}
+
+float CalcAbsoluteClipmapLevel(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition)
+{
+	return CalcAbsoluteClipmapLevel(CalcDistanceToClipmapOriginSquared(BaseProjectionData, TranslatedWorldPosition));
+}
+
+float CalcBiasedAbsoluteClipmapLevelForSampling(FVirtualShadowMapProjectionShaderData BaseProjectionData, float3 TranslatedWorldPosition, float SceneDepth)
+{
+	return CalcBiasedAbsoluteClipmapLevelForSampling(BaseProjectionData, CalcDistanceToClipmapOriginSquared(BaseProjectionData, TranslatedWorldPosition), SceneDepth);
 }
 
 // Calculate the projected pixel footprint onto a local light, scaled in shadow map texels
@@ -653,4 +672,119 @@ FVirtualShadowMapSampleResult SampleVirtualShadowMapTranslatedWorld(FVirtualShad
 FVirtualShadowMapSampleResult SampleVirtualShadowMapTranslatedWorld(int VirtualShadowMapId, float3 TranslatedWorldPosition, float RayStartDistance = 0.0f)
 {
 	return SampleVirtualShadowMapTranslatedWorld(FVirtualShadowMapHandle::MakeFromId(VirtualShadowMapId), TranslatedWorldPosition, RayStartDistance);
+}
+
+struct FVirtualShadowMapFilterableContext
+{
+	Texture2D<uint> PageTable;
+	Texture2D<uint> PageReceiverMasks;
+	Texture2D<float> PrefilteredDistantPhysicalPagePool;
+	bool bHavePrevReceiverMasks;
+	ByteAddressBuffer ProjectionDataBuffer;
+
+	FShadowPhysicalPage VirtualToPhysicalTexelBase(FVirtualSMLevelOffset PageTableLevelOffset, uint Level, uint2 VirtualTexelAddress, inout uint2 PhysicalTexelAddress)
+	{
+		uint VPageX = VirtualTexelAddress.x >> VSM_LOG2_PAGE_SIZE;
+		uint VPageY = VirtualTexelAddress.y >> VSM_LOG2_PAGE_SIZE;
+
+		FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(PageTableLevelOffset, Level, uint2(VPageX, VPageY)), PageTable);
+		PhysicalTexelAddress = PhysicalPageEntry.PhysicalAddress * VSM_PREFILTERED_DISTANT_PAGE_SIZE + (VirtualTexelAddress & VSM_PAGE_SIZE_MASK) + VSM_PREFILTERED_DISTANT_BORDER_SIZE;
+		return PhysicalPageEntry;
+	}
+
+	// Returns true if the page is valid at all
+	bool VirtualToPhysicalTexel(FVirtualSMLevelOffset PageTableLevelOffset, uint Level, uint2 VirtualTexelAddress, inout uint2 PhysicalTexelAddress)
+	{
+		return VirtualToPhysicalTexelBase(PageTableLevelOffset, Level, VirtualTexelAddress, PhysicalTexelAddress).bIsSecondaryRequest;
+	}
+
+	// Returns true if the page is valid *for rendering*
+	FShadowPhysicalPage VirtualToPhysicalTexelBase(FVirtualSMLevelOffset PageTableLevelOffset, uint Level, float2 VirtualTexelAddressFloat, inout float2 PhysicalTexelAddressFloat)
+	{
+		uint2 VirtualTexelAddress = uint2(floor(VirtualTexelAddressFloat));
+		uint2 vPage = VirtualTexelAddress >> VSM_LOG2_PAGE_SIZE;
+		float2 TexelPosInPage = VirtualTexelAddressFloat - float2(vPage << VSM_LOG2_PAGE_SIZE);
+
+		FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(CalcPageOffset(PageTableLevelOffset, Level, vPage), PageTable);
+		PhysicalTexelAddressFloat = float2(PhysicalPageEntry.PhysicalAddress * VSM_PREFILTERED_DISTANT_PAGE_SIZE + VSM_PREFILTERED_DISTANT_BORDER_SIZE) + TexelPosInPage;// + TexelOffset;
+		return PhysicalPageEntry;
+	}
+
+	// Returns true if the page is valid at all
+	bool VirtualToPhysicalTexel(FVirtualSMLevelOffset PageTableLevelOffset, uint Level, float2 VirtualTexelAddressFloat, inout float2 PhysicalTexelAddressFloat)
+	{
+		return VirtualToPhysicalTexelBase(PageTableLevelOffset, Level, VirtualTexelAddressFloat, PhysicalTexelAddressFloat).bIsSecondaryRequest;
+	}
+
+	// Returns true if the page is valid and the receiver mask is set for the given texel (or is disabled)
+	bool VirtualToPhysicalTexelReceiverMask(FVirtualSMLevelOffset PageTableLevelOffset, uint Level, float2 VirtualTexelAddressFloat, inout float2 PhysicalTexelAddressFloat)
+	{
+		uint2 VirtualTexelAddress = uint2(floor(VirtualTexelAddressFloat));
+		uint2 vPage = VirtualTexelAddress >> VSM_LOG2_PAGE_SIZE;
+		float2 TexelPosInPage = VirtualTexelAddressFloat - float2(vPage << VSM_LOG2_PAGE_SIZE);
+
+		FVSMPageOffset PageOffset = CalcPageOffset(PageTableLevelOffset, Level, vPage);
+
+		BRANCH
+		if (bHavePrevReceiverMasks)
+		{
+			// 4x4 sub mask
+			uint2 MaskAddress = (VirtualTexelAddress >> (VSM_LOG2_PAGE_SIZE - VSM_LOG2_RECEIVER_MASK_SIZE)) & VSM_RECEIVER_MASK_SUBMASK;
+			// 2x2 quadrant mask
+			uint2 MaskQuadrant = (VirtualTexelAddress >> (VSM_LOG2_PAGE_SIZE - 1u) & 1u);
+
+			if ((PageReceiverMasks[PageOffset.GetResourceAddress() * 2u + MaskQuadrant] & (1u << (MaskAddress.y * 4u + MaskAddress.x))) == 0u)
+			{
+				return false;
+			}
+		}
+
+		FShadowPhysicalPage PhysicalPageEntry = ShadowGetPhysicalPage(PageOffset, PageTable);
+		PhysicalTexelAddressFloat = float2(PhysicalPageEntry.PhysicalAddress * VSM_PREFILTERED_DISTANT_PAGE_SIZE + VSM_PREFILTERED_DISTANT_BORDER_SIZE) + TexelPosInPage;
+		return PhysicalPageEntry.bIsSecondaryRequest;
+	}
+
+	bool SampleBilinearReceiverMask(FVirtualSMLevelOffset PageTableLevelOffset, float2 VirtualTexelAddressFloat, inout float OutShadowFactor)
+	{
+		float2 PhysicalTexelAddressFloat;
+		if (VirtualToPhysicalTexelReceiverMask(PageTableLevelOffset, 0u, VirtualTexelAddressFloat, PhysicalTexelAddressFloat))
+		{
+			float2 PhysicalTexelUV = PhysicalTexelAddressFloat * VirtualShadowMap.RecFilterablePhysicalPoolSize.xy;
+
+			OutShadowFactor = PrefilteredDistantPhysicalPagePool.SampleLevel(VirtualShadowMap.BilinearClampedSampler, PhysicalTexelUV, 0);	
+			return true;
+		}
+		return false;
+	}
+
+	bool SampleBilinear(FVirtualSMLevelOffset PageTableLevelOffset, float2 VirtualTexelAddressFloat, inout float OutShadowFactor)
+	{
+		float2 PhysicalTexelAddressFloat;
+		if (VirtualToPhysicalTexel(PageTableLevelOffset, 0u, VirtualTexelAddressFloat, PhysicalTexelAddressFloat))
+		{
+			float2 PhysicalTexelUV = PhysicalTexelAddressFloat * VirtualShadowMap.RecFilterablePhysicalPoolSize.xy;
+
+			OutShadowFactor = PrefilteredDistantPhysicalPagePool.SampleLevel(VirtualShadowMap.BilinearClampedSampler, PhysicalTexelUV, 0);	
+			return true;
+		}
+		return false;
+	}
+
+	bool SampleBilinear(FShadowPhysicalPage PhysicalPageEntry, float2 VirtualTexelAddressFloat, inout float OutShadowFactor)
+	{
+		float2 TexelPosInPage = fmod(VirtualTexelAddressFloat, float(VSM_PAGE_SIZE));
+
+		float2 PhysicalTexelAddressFloat = float2(PhysicalPageEntry.PhysicalAddress * VSM_PREFILTERED_DISTANT_PAGE_SIZE + VSM_PREFILTERED_DISTANT_BORDER_SIZE) + TexelPosInPage;// + TexelOffset;
+		float2 PhysicalTexelUV = PhysicalTexelAddressFloat * VirtualShadowMap.RecFilterablePhysicalPoolSize.xy;
+
+		OutShadowFactor = PrefilteredDistantPhysicalPagePool.SampleLevel(VirtualShadowMap.BilinearClampedSampler, PhysicalTexelUV, 0);	
+		return true;
+	}
+};
+
+float2 ViewTranslatedWorldToVirtualTexel(FVirtualShadowMapProjectionShaderData ProjectionData, float3 TranslatedWorldPositionView, uint MipLevel = 0u)
+{
+	float3 ShadowTranslatedWorldPosition = TranslatedWorldPositionView + ProjectionData.ClipmapWorldOriginOffset;
+	float4 ShadowUVZW = mul(float4(ShadowTranslatedWorldPosition, 1.0f), ProjectionData.TranslatedWorldToShadowUVMatrix);
+	return ShadowUVZW.xy * float(CalcLevelDimsTexels(MipLevel));
 }

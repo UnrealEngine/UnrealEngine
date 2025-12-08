@@ -17,41 +17,6 @@ RWTexture2D<uint> OutPageTable;
 RWStructuredBuffer<uint4> OutUncachedPageRectBounds;
 RWStructuredBuffer<uint4> OutAllocatedPageRectBounds;
 
-#ifdef GenerateHierarchicalPageFlags
-
-// Not yet set up in the UB
-Texture2D<uint> InPageFlags;
-Texture2D<uint> InPageReceiverMasks;
-
-RWTexture2D<uint> OutPageFlagMips_0;
-RWTexture2D<uint> OutPageFlagMips_1;
-RWTexture2D<uint> OutPageFlagMips_2;
-RWTexture2D<uint> OutPageFlagMips_3;
-RWTexture2D<uint> OutPageFlagMips_4;
-RWTexture2D<uint> OutPageFlagMips_5;
-//RWTexture2D<uint> OutPageFlagMips_6;
-
-RWTexture2D<uint> OutPageReceiverMaskMips_0;
-RWTexture2D<uint> OutPageReceiverMaskMips_1;
-RWTexture2D<uint> OutPageReceiverMaskMips_2;
-RWTexture2D<uint> OutPageReceiverMaskMips_3;
-RWTexture2D<uint> OutPageReceiverMaskMips_4;
-RWTexture2D<uint> OutPageReceiverMaskMips_5;
-RWTexture2D<uint> OutPageReceiverMaskMips_6;
-
-
-bool ProcessMipLevel(RWTexture2D<uint> OutPageFlagMip, uint Flag, FVSMPageOffset PageOffset, uint HMipLevel)
-{
-	// shift to the appropriate mip level
-	uint2 MipTexelAddress = PageOffset.TexelAddress >> HMipLevel;
-
-	uint PreviousValue = 0;
-	InterlockedOr(OutPageFlagMip[MipTexelAddress], Flag, PreviousValue);
-	// If this was already the value for this HMip, then whoever did that will continue up the hierarhcy.
-	return PreviousValue == Flag;
-}
-
-
 // Mip a 2x1 (i.e., 8x4 bit) mask into a 4x4 mask
 uint MipMask8x4(uint2 Mask2x1)
 {
@@ -105,6 +70,41 @@ uint MipMask4x4(uint Mask4x4, uint2 FracPos)
 	uint Res4x4 = Mask2x2 << Shift;
 	return Res4x4;
 }
+
+#ifdef GenerateHierarchicalPageFlags
+
+// Not yet set up in the UB
+Texture2D<uint> InPageFlags;
+Texture2D<uint> InPageReceiverMasks;
+
+RWTexture2D<uint> OutPageFlagMips_0;
+RWTexture2D<uint> OutPageFlagMips_1;
+RWTexture2D<uint> OutPageFlagMips_2;
+RWTexture2D<uint> OutPageFlagMips_3;
+RWTexture2D<uint> OutPageFlagMips_4;
+RWTexture2D<uint> OutPageFlagMips_5;
+//RWTexture2D<uint> OutPageFlagMips_6;
+
+RWTexture2D<uint> OutPageReceiverMaskMips_0;
+RWTexture2D<uint> OutPageReceiverMaskMips_1;
+RWTexture2D<uint> OutPageReceiverMaskMips_2;
+RWTexture2D<uint> OutPageReceiverMaskMips_3;
+RWTexture2D<uint> OutPageReceiverMaskMips_4;
+RWTexture2D<uint> OutPageReceiverMaskMips_5;
+RWTexture2D<uint> OutPageReceiverMaskMips_6;
+
+
+bool ProcessMipLevel(RWTexture2D<uint> OutPageFlagMip, uint Flag, FVSMPageOffset PageOffset, uint HMipLevel)
+{
+	// shift to the appropriate mip level
+	uint2 MipTexelAddress = PageOffset.TexelAddress >> HMipLevel;
+
+	uint PreviousValue = 0;
+	InterlockedOr(OutPageFlagMip[MipTexelAddress], Flag, PreviousValue);
+	// If this was already the value for this HMip, then whoever did that will continue up the hierarhcy.
+	return PreviousValue == Flag;
+}
+
 
 bool IntersectMask8x8(uint4 Mask2x2, uint2 Min, uint2 Max)
 {
@@ -399,3 +399,110 @@ void PropagateMappedMips(uint3 DispatchThreadId : SV_DispatchThreadID)
 }
 
 #endif // PropagateMappedMips
+
+#ifdef PropagateFilterableRequestsCS
+
+RWTexture2D<uint> InOutPageRequestFlags;
+RWTexture2D<uint> InOutPageReceiverMasks;
+
+struct FRequestPropagator
+{
+	void Run(FPerPageDispatchSetup Setup)
+	{
+		if (Setup.VirtualShadowMapHandle.IsSinglePage())
+		{
+			return;
+		}
+
+		FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(Setup.VirtualShadowMapHandle);
+	
+		if (ProjectionData.LightType == LIGHT_TYPE_DIRECTIONAL)
+		{
+			const uint NumLevel0Entries = VSM_LEVEL0_DIM_PAGES_XY * VSM_LEVEL0_DIM_PAGES_XY;
+			uint LoopEndXY = Setup.GetLoopEnd(0);
+			for (uint PageY = Setup.LoopStart.y; PageY < LoopEndXY; PageY += Setup.LoopStride)
+			{
+				for (uint PageX = Setup.LoopStart.x; PageX < LoopEndXY; PageX += Setup.LoopStride)
+				{
+					uint2 Level0Page;
+					Level0Page.x = PageX;
+					Level0Page.y = PageY;
+					// Directional lights propagate pages to their coarser/larger clipmap levels (and only use mip0 pages)
+					// Each clipmap level is a separate VSM, so we gather any mapped coarser pages as necessary and write only our own page output
+					// There's also technically a race similar to below with other threads writing the PT data we are reading,
+					// but it's still deterministic as long as we only look at pages with "bThisLODValid".
+					// There's some redundant work of course, but this shader is pretty cheap overall
+
+					FVSMPageOffset Page0Offset = CalcPageOffset(Setup.VirtualShadowMapHandle, 0, Level0Page);
+					uint Page0Flags = InOutPageRequestFlags[Page0Offset.GetResourceAddress()];
+
+					uint Mask4x4 = 0u;
+					if (ProjectionData.bUseReceiverMask)
+					{
+						uint2 MaskAddress = Page0Offset.GetResourceAddress() * 2u;
+						// 1. load 2x2 mask from level 0
+						uint4 Mask8x8 = GatherPageTableRW(InOutPageReceiverMasks, MaskAddress); 
+						//   construct 4x4 mask
+						Mask4x4 = MipMask8x8(Mask8x8);
+					}
+
+					BRANCH
+					if (Page0Flags != 0u)
+					{
+						const int OffsetScale = (VSM_LEVEL0_DIM_PAGES_XY >> 2);
+						int2 BaseOffset = OffsetScale * ProjectionData.ClipmapCornerRelativeOffset;
+						int2 BasePage   = int2(Level0Page) - BaseOffset;
+
+						// Search for first mapped page past this one
+						uint RemainingLevels = ProjectionData.ClipmapLevelCountRemaining;
+						for (uint ClipmapOffset = 1; ClipmapOffset < RemainingLevels; ++ClipmapOffset)
+						{
+							FVirtualShadowMapHandle ClipmapLevelHandle = Setup.VirtualShadowMapHandle.MakeOffset(int(ClipmapOffset));
+							FVirtualShadowMapProjectionShaderData LevelProjectionData = GetVirtualShadowMapProjectionData(ClipmapLevelHandle);								
+							int2 LevelOffset = OffsetScale * LevelProjectionData.ClipmapCornerRelativeOffset;
+
+							int2 LevelMaskAddress = (BasePage + (LevelOffset << ClipmapOffset)) >> (ClipmapOffset - 1u);
+							uint2 FractPage = uint2(LevelMaskAddress) & 1u;
+							int2 LevelPage = LevelMaskAddress >> 1u;
+							if (IsVirtualShadowMapPageAddressValid(LevelPage, 0))
+							{
+								FVSMPageOffset LevelPageOffset = CalcPageOffset(ClipmapLevelHandle, 0, uint2(LevelPage));
+								uint PrevFlags = 0u;
+								uint2 PageTableAddress = LevelPageOffset.GetResourceAddress();
+								InterlockedOr(InOutPageRequestFlags[LevelPageOffset.GetResourceAddress()], VSM_FLAG_SECONDARY_REQUEST | VSM_FLAG_DETAIL_GEOMETRY, PrevFlags);
+								bool bResultUnchanged = (PrevFlags & VSM_FLAG_SECONDARY_REQUEST) != 0u;
+
+								if (ProjectionData.bUseReceiverMask)
+								{
+									uint2 PageTableMaskAddress = PageTableAddress * 2u + FractPage;
+									uint PrevMask = 0u;
+									InterlockedOr(InOutPageReceiverMasks[PageTableMaskAddress], Mask4x4, PrevMask);
+									bResultUnchanged = bResultUnchanged && PrevMask == Mask4x4;
+
+									Mask4x4 = MipMask4x4(Mask4x4, FractPage);
+								}
+								// We didn't change anything, some other thread will propagate upwards
+								if (bResultUnchanged)
+								{
+									break;
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+};
+
+/**
+*/
+[numthreads(PER_PAGE_THREAD_GROUP_SIZE_XY, PER_PAGE_THREAD_GROUP_SIZE_XY, 1)]
+void PropagateFilterableRequestsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	FPerPageDispatchSetup Setup; 
+	FRequestPropagator Propagator;
+	Setup.Execute(DispatchThreadId, Propagator);
+}
+
+#endif // PropagateFilterableRequestsCS
