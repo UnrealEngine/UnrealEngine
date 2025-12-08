@@ -10,6 +10,7 @@
 #include "ISandboxInstance.h"
 #include "ISandboxManager.h"
 #include "ISandboxRepository.h"
+#include "Interface/ISandboxLock.h"
 #include "Misc/Paths.h"
 #include "Templates/Function.h"
 #include "Types/EBreakBehavior.h"
@@ -66,9 +67,9 @@ bool FSandboxSystemModel::CreateNewSandbox(const FCreateSandboxArgs& InArgs)
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	ISandboxManager& SandboxManager = Module.GetSandboxManager();
 
-	if (SandboxManager.HasActiveSandbox())
+	if (!SandboxManager.LeaveSandbox())
 	{
-		SandboxManager.LeaveSandbox();
+		return false;
 	}
 
 	const FNewSandboxArgs Args(InArgs.Name, InArgs.Description);
@@ -83,6 +84,11 @@ bool FSandboxSystemModel::CanCreateNewSandbox(const FString& InName, FText* Reas
 	if (Reason && !bIsSuitable)
 	{
 		*Reason = FileSandboxCore::FormatDirectorySuitabilityAsReason(Suitability, InName);
+	}
+	
+	if (!CanLeaveSandbox(Reason))
+	{
+		return false;
 	}
 	
 	return bIsSuitable;
@@ -122,13 +128,35 @@ void FSandboxSystemModel::LeaveSandbox() const
 	SandboxManager.LeaveSandbox();
 }
 
-bool FSandboxSystemModel::CanLeaveSandbox() const
+#define SET_REASON(ReasonText) if (OutReason){ *OutReason = ReasonText; }
+bool FSandboxSystemModel::CanLeaveSandbox(FText* OutReason) const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	ISandboxManager& SandboxManager = Module.GetSandboxManager();
-	return SandboxManager.GetActiveSandboxInstance() != nullptr;
+	
+	if (SandboxManager.GetActiveSandboxInstance() == nullptr)
+	{
+		SET_REASON(LOCTEXT("LeaveReason.NoSandbox", "No sandbox is active."));
+		return false;
+	}
+	
+	if (ISandboxLock* Lock = SandboxManager.GetActiveLock()
+		; Lock && !Lock->CanLeaveSandbox(OutReason))
+	{
+		return false;
+	}
+	
+	// If this happens, we should investigate why the sandbox cannot be left even though the lock said it's fine. Return a proper a reason.
+	if (ensure(!SandboxManager.CanLeaveSandbox()))
+	{
+		SET_REASON(LOCTEXT("LeaveReason.OtherReason", "Cannot leave sandbox: no further info available."));
+		return false;
+	}
+	
+	return true;
 }
+#undef SET_REASON
 
 void FSandboxSystemModel::DeleteSandbox(const FString& InSandboxRoot) const
 {

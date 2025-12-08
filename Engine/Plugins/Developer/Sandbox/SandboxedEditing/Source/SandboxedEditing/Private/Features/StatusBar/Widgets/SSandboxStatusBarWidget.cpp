@@ -69,8 +69,14 @@ TSharedRef<SWidget> SSandboxStatusBarWidget::CreateStatusBarMenu()
 	{
 		FToolMenuSection& Section = Menu->AddSection("SandboxedEditingSection", LOCTEXT("SandboxedEditing.Sandbox", "Sandbox"));
 
+		const TAttribute<FText> LeaveToolTipOverride = TAttribute<FText>::CreateLambda([Model = ViewModel]
+		{
+			FText Reason;
+			return Model->CanLeaveSandbox(&Reason) ? FStatusBarCommands::Get().LeaveSandbox->GetDescription() : Reason;
+		});
+		
 		Section.AddMenuEntry(FStatusBarCommands::Get().OpenCreateNewSandboxDialog);
-		Section.AddMenuEntry(FStatusBarCommands::Get().LeaveSandbox);
+		Section.AddMenuEntry(FStatusBarCommands::Get().LeaveSandbox, {}, LeaveToolTipOverride);
 		Section.AddMenuEntry(FStatusBarCommands::Get().PersistAll);
 		Section.AddMenuEntry(FStatusBarCommands::Get().DiscardAll);
 

@@ -33,7 +33,7 @@ void FSandboxCreationWorkflow::Cancel()
 
 bool FSandboxCreationWorkflow::CanConfirm(FText* OutReason) const
 {
-	return IsValidName(Name, OutReason);
+	return IsValidName(Name, OutReason) && Model->CanCreateNewSandbox(Name, OutReason);
 }
 
 void FSandboxCreationWorkflow::SetName(const FString& InNewName)

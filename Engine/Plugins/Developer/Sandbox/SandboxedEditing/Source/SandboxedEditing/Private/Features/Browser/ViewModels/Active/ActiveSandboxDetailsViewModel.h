@@ -22,6 +22,8 @@ public:
 	
 	/** Leaves the active sandbox. */
 	void LeaveSandbox();
+	/** @return Whether the sandbox can be left */
+	bool CanLeaveSandbox(FText* OutReason = nullptr) const; 
 	
 	/** @return Name of the active sandbox. */
 	FString GetSandboxName() const;

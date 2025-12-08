@@ -45,7 +45,9 @@ public:
 	/** Leaves the current sandbox. */
 	void LeaveSandbox() const;
 	/** @return Whether the sandbox can be left (false if there is no active one). */
-	bool CanLeaveSandbox() const;
+	bool CanLeaveSandbox() const { return CanLeaveSandbox(nullptr); }
+	/** @return Whether the sandbox can be left (false if there is no active one). */
+	bool CanLeaveSandbox(FText* OutReason) const;
 	
 	/** Deletes the sandbox. */
 	void DeleteSandbox(const FString& InSandboxRoot) const;

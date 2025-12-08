@@ -20,6 +20,11 @@ void FActiveSandboxDetailsViewModel::LeaveSandbox()
 	Model->LeaveSandbox();
 }
 
+bool FActiveSandboxDetailsViewModel::CanLeaveSandbox(FText* OutReason) const
+{
+	return Model->CanLeaveSandbox(OutReason);
+}
+
 FString FActiveSandboxDetailsViewModel::GetSandboxName() const
 {
 	return Model->GetActiveSandboxName();

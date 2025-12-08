@@ -30,6 +30,9 @@ private:
 	
 	/** @return Widget displaying the active sandbox name. */
 	TSharedRef<SWidget> MakeNameWidget() const;
+	
+	/** @return Tooltip text to display for the leave button */
+	FText GetLeaveButtonToolTipText() const;
 };
 }
 

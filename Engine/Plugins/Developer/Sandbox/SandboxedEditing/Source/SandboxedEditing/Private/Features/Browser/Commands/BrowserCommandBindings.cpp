@@ -52,6 +52,6 @@ void FBrowserCommandBindings::HandleLeaveSandbox()
 
 bool FBrowserCommandBindings::CanLeaveSandbox()
 {
-	return ActiveSandboxViewModel->HasActiveSandbox();
+	return ActiveSandboxViewModel->CanLeaveSandbox();
 }
 }

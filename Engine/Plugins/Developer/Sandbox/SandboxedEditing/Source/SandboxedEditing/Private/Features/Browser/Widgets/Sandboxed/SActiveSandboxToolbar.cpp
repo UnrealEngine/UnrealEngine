@@ -54,7 +54,8 @@ void SActiveSandboxToolbar::Construct(const FArguments& InArgs, const TSharedRef
 		[
 			MakeIconButtonByCommand(
 				FSandboxedEditingStyle::Get().GetBrush("SandboxedEditing.Browser.LeaveSandbox"),
-				InArgs._CommandList, FBrowserCommands::Get().LeaveSandbox
+				InArgs._CommandList, FBrowserCommands::Get().LeaveSandbox, 
+				TAttribute<FText>::CreateSP(this, &SActiveSandboxToolbar::GetLeaveButtonToolTipText)
 				)
 		]
 	];
@@ -71,5 +72,13 @@ TSharedRef<SWidget> SActiveSandboxToolbar::MakeNameWidget() const
 			.Font(FAppStyle::Get().GetFontStyle("BoldFont"))
 			.Text_Lambda([this]{ return FText::AsCultureInvariant(ActiveSandboxViewModel->GetSandboxName()); })
 		];
+}
+
+FText SActiveSandboxToolbar::GetLeaveButtonToolTipText() const
+{
+	FText Reason;
+	return ActiveSandboxViewModel->CanLeaveSandbox(&Reason) 
+		? FBrowserCommands::Get().LeaveSandbox->GetDescription() 
+		: Reason;
 }
 }
