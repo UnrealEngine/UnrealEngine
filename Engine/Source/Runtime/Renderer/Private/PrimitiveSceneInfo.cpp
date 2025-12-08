@@ -352,12 +352,6 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 
 	FMemory::Memzero(CachedReflectionCaptureProxies);
 
-#if RHI_RAYTRACING
-	// Cache static ray tracing geometries in SceneInfo to avoid having to access SceneProxy later
-	StaticRayTracingGeometries = InAdapter.SceneProxy->GetStaticRayTracingGeometries();
-	CachedRayTracingGeometry = nullptr;
-#endif
-
 	if (FInstanceCullingContext::IsGPUCullingEnabled())
 	{
 		GpuLodInstanceRadius = InAdapter.SceneProxy->GetGpuLodInstanceRadius();
@@ -384,8 +378,12 @@ FPrimitiveSceneInfo::~FPrimitiveSceneInfo()
 }
 
 #if RHI_RAYTRACING
-bool FPrimitiveSceneInfo::IsCachedRayTracingGeometryValid() const
+bool FPrimitiveSceneInfo::IsCachedRayTracingGeometryValid(int8 LODIndex) const
 {
+	check(LODIndex >= 0 && LODIndex < RayTracingLODData.Num());
+
+	const FRayTracingGeometry* CachedRayTracingGeometry = RayTracingLODData[LODIndex].RayTracingGeometry;
+
 	if (CachedRayTracingGeometry)
 	{
 		// TODO: Doesn't take Nanite Ray Tracing into account
@@ -418,7 +416,13 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT(const FRHIRayTracingGeometry* Ca
 		const FRHIRayTracingGeometry* RayTracingGeometry = nullptr;
 		uint32 SegmentCount = 0;
 
-		if (CachedRayTracingInstanceGeometryRHI)
+		if (const FRayTracingGeometry* StaticRayTracingGeometry = GetStaticRayTracingGeometry(LODIndex))
+		{
+			// If there is a valid FRayTracingGeometry, retrieve the RHI object and segment count from this object (RenderThread timeline valid)
+			 RayTracingGeometry = StaticRayTracingGeometry->GetRHI();
+			 SegmentCount = StaticRayTracingGeometry->Initializer.Segments.Num();
+		}
+		else if(CachedRayTracingInstanceGeometryRHI)
 		{
 			checkf(RayTracingLODData.Num() == 1, TEXT("We expect to have a single LOD when using CachedRayTracingInstanceGeometryRHI."));
 
@@ -429,12 +433,6 @@ void FPrimitiveSceneInfo::AllocateRayTracingSBT(const FRHIRayTracingGeometry* Ca
 			// TODO: Move this check out of the branch so it also applies when CachedRayTracingInstanceGeometryRHI == nullptr
 			// Need to fix UE-309710 first
 			checkf(LODData.NumCachedMeshCommands <= (int32)SegmentCount, TEXT("Number of cached ray tracing mesh commands (%d), should be lower or equal to number of segments (%d)."), LODData.NumCachedMeshCommands, (int32)SegmentCount);
-		}
-		else if (FRayTracingGeometry* StaticRayTracingGeometry = GetStaticRayTracingGeometry(LODIndex))
-		{
-			// If there is a valid FRayTracingGeometry, retrieve the RHI object and segment count from this object (RenderThread timeline valid)
-			 RayTracingGeometry = StaticRayTracingGeometry->GetRHI();
-			 SegmentCount = StaticRayTracingGeometry->Initializer.Segments.Num();
 		}
 
 		if (RayTracingGeometry && SegmentCount > 0)
@@ -477,13 +475,10 @@ void FPrimitiveSceneInfo::CacheRayTracingShaderBindingData(const FRHIRayTracingG
 		const FRHIRayTracingGeometry* RayTracingGeometry = nullptr;
 		bool bDynamicRayTracingGeometry = false;
 
-		if (CachedRayTracingGeometry)
+		if (const FRayTracingGeometry* StaticRayTracingGeometry = GetStaticRayTracingGeometry(LODIndex))
 		{
-			checkf(RayTracingLODData.Num() == 1, TEXT("When using CachedRayTracingGeometry we only expect to have a single LOD"));
-
-			// If we have a valid cached raytracing instance geometry then use this one
-			RayTracingGeometry = CachedRayTracingGeometry->GetRHI();
-			bDynamicRayTracingGeometry = CachedRayTracingGeometry->Initializer.bAllowUpdate;
+			RayTracingGeometry = StaticRayTracingGeometry->GetRHI();
+			bDynamicRayTracingGeometry = StaticRayTracingGeometry->Initializer.bAllowUpdate;
 		}
 		else if (CachedRayTracingInstanceGeometryRHI)
 		{
@@ -491,11 +486,6 @@ void FPrimitiveSceneInfo::CacheRayTracingShaderBindingData(const FRHIRayTracingG
 
 			// this path is only used by Nanite Ray Tracing so bDynamicRayTracingGeometry = false
 			RayTracingGeometry = CachedRayTracingInstanceGeometryRHI;
-		}
-		else if (FRayTracingGeometry* StaticRayTracingGeometry = GetStaticRayTracingGeometry(LODIndex))
-		{
-			RayTracingGeometry = StaticRayTracingGeometry->GetRHI();
-			bDynamicRayTracingGeometry = StaticRayTracingGeometry->Initializer.bAllowUpdate;
 		}
 
 		if (LODData.SBTAllocation != nullptr)
@@ -531,8 +521,7 @@ void FPrimitiveSceneInfo::CacheRayTracingInstance(FRayTracingGeometryInstance In
 
 	const FPrimitiveSceneInfo::FRayTracingLODData& LODData = RayTracingLODData[0];
 
-	const FRayTracingGeometry* RayTracingGeometry = GetCachedRayTracingGeometry();
-	const int32 GeometryHandle = RayTracingGeometry ? RayTracingGeometry->GetGeometryHandle() : INDEX_NONE;
+	const int32 GeometryHandle = LODData.RayTracingGeometry ? LODData.RayTracingGeometry->GetGeometryHandle() : INDEX_NONE;
 
 	const bool bIsFarFieldInstance = Proxy->IsRayTracingFarField();
 
@@ -567,11 +556,13 @@ void FPrimitiveSceneInfo::CacheRayTracingInstance(FRayTracingGeometryInstance In
 	bIsCachedRayTracingInstanceValid = Instance.GeometryRHI != nullptr;
 }
 
-FRayTracingGeometry* FPrimitiveSceneInfo::GetStaticRayTracingGeometry(int8 LODIndex) const
+const FRayTracingGeometry* FPrimitiveSceneInfo::GetStaticRayTracingGeometry(int8 LODIndex) const
 {
-	if (LODIndex < StaticRayTracingGeometries.Num())
+	check(LODIndex >= 0);
+
+	if (LODIndex < RayTracingLODData.Num())
 	{
-		return StaticRayTracingGeometries[LODIndex];
+		return RayTracingLODData[LODIndex].RayTracingGeometry;
 	}
 	else
 	{
@@ -579,19 +570,21 @@ FRayTracingGeometry* FPrimitiveSceneInfo::GetStaticRayTracingGeometry(int8 LODIn
 	}
 }
 
-FRayTracingGeometry* FPrimitiveSceneInfo::GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const
+const FRayTracingGeometry* FPrimitiveSceneInfo::GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const
 {
 	// TODO: Move HasPendingBuildRequest() / BoostBuildPriority() out of this function
 
-	for (; InOutLODIndex < StaticRayTracingGeometries.Num(); ++InOutLODIndex)
+	for (; InOutLODIndex < RayTracingLODData.Num(); ++InOutLODIndex)
 	{
-		if (StaticRayTracingGeometries[InOutLODIndex]->HasPendingBuildRequest())
+		const FRayTracingGeometry* RayTracingGeometry = RayTracingLODData[InOutLODIndex].RayTracingGeometry;
+
+		if (RayTracingGeometry->HasPendingBuildRequest())
 		{
-			StaticRayTracingGeometries[InOutLODIndex]->BoostBuildPriority();
+			RayTracingGeometry->BoostBuildPriority();
 		}
-		else if (StaticRayTracingGeometries[InOutLODIndex]->IsValid() && !StaticRayTracingGeometries[InOutLODIndex]->IsEvicted())
+		else if (RayTracingGeometry->IsValid() && !RayTracingGeometry->IsEvicted())
 		{
-			return StaticRayTracingGeometries[InOutLODIndex];
+			return RayTracingGeometry;
 		}
 	}
 
@@ -1260,7 +1253,9 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 						FDeferredPrimitiveRayTracingData& DeferredData = Context.DeferredDatas.AddDefaulted_GetRef();
 						DeferredData.SceneInfo = SceneInfo;
 
-						const int32 LODCount = EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances) ? 1 : SceneInfo->GetStaticRayTracingGeometryNum();
+						TArray<FRayTracingGeometry*> StaticRayTracingGeometries = SceneProxy->GetStaticRayTracingGeometries();
+
+						const int32 LODCount = EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances) ? 1 : StaticRayTracingGeometries.Num();
 
 						TArray<FPrimitiveSceneInfo::FRayTracingLODData> RayTracingLODData;
 						RayTracingLODData.Empty(LODCount);
@@ -1268,10 +1263,20 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 
 						CacheRayTracingMeshCommands(RayTracingInstance.Materials, SceneProxy, RayTracingLODData, LODCount, Context.Commands, Context.CommandContext, Context.RayTracingMeshProcessor, DeferredData);
 
+						if (RayTracingInstance.Geometry)
+						{
+							RayTracingLODData[0].RayTracingGeometry = RayTracingInstance.Geometry;
+						}
+						else if(!StaticRayTracingGeometries.IsEmpty())
+						{
+							for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
+							{
+								RayTracingLODData[LODIndex].RayTracingGeometry = StaticRayTracingGeometries[LODIndex];
+							}
+						}
+
 						if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances))
 						{
-							SceneInfo->CachedRayTracingGeometry = RayTracingInstance.Geometry;
-
 							SetupCachedRayTracingInstance(SceneInfo, RayTracingInstance, DeferredData.Instance, DeferredData.SegmentCount);
 							DeferredData.bCacheInstance = true;
 						}
@@ -1420,7 +1425,8 @@ void FPrimitiveSceneInfo::SetCachedRayTracingInstanceGeometryRHI(FRHIRayTracingG
 	{
 		return;
 	}
-
+	
+	// TODO: check Nanite Ray Tracing is enabled
 	check(RayTracingLODData.Num() == 1);
 
 	FPrimitiveSceneInfo::FRayTracingLODData& LODData = RayTracingLODData[0];

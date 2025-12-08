@@ -1434,6 +1434,11 @@ namespace RayTracing
 
 				if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances))
 				{
+					// For primitives with ERayTracingPrimitiveFlags::CacheInstances flag we only cache the instance/mesh commands of the current LOD
+					// (see FPrimitiveSceneInfo::UpdateCachedRayTracingInstance(...) and CacheRayTracingMeshCommands(...))
+					check(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::ComputeLOD));
+					LODIndex = 0;
+
 					if (bUsingNaniteRayTracing)
 					{
 						if (!SceneInfo->bIsCachedRayTracingInstanceValid)
@@ -1445,15 +1450,10 @@ namespace RayTracing
 					else
 					{
 						// Currently IsCachedRayTracingGeometryValid() can only be called for non-nanite geometries
-						checkf(SceneInfo->IsCachedRayTracingGeometryValid(), TEXT("Cached ray tracing instance is expected to be valid. Was mesh LOD streamed but cached data was not invalidated?"));
+						checkf(SceneInfo->IsCachedRayTracingGeometryValid(LODIndex), TEXT("Cached ray tracing instance is expected to be valid. Was mesh LOD streamed but cached data was not invalidated?"));
 					}
 
 					checkf(SceneInfo->bIsCachedRayTracingInstanceValid, TEXT("Cached ray tracing instance must be valid."));
-
-					// For primitives with ERayTracingPrimitiveFlags::CacheInstances flag we only cache the instance/mesh commands of the current LOD
-					// (see FPrimitiveSceneInfo::UpdateCachedRayTracingInstance(...) and CacheRayTracingMeshCommands(...))
-					check(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::ComputeLOD));
-					LODIndex = 0;
 
 					const FPrimitiveSceneInfo::FRayTracingLODData& RTLODData = SceneInfo->GetRayTracingLODData(LODIndex);
 
@@ -1506,7 +1506,7 @@ namespace RayTracing
 #if DO_CHECK
 					if (bUsingReferenceBasedResidency)
 					{
-						FRayTracingGeometry* TargetRayTracingGeometry = SceneInfo->GetStaticRayTracingGeometry(LODIndex);
+						const FRayTracingGeometry* TargetRayTracingGeometry = SceneInfo->GetStaticRayTracingGeometry(LODIndex);
 
 						// TODO: Should have an assert here but disabled it due to UE-112448
 						if (TargetRayTracingGeometry != nullptr)
@@ -1518,7 +1518,7 @@ namespace RayTracing
 					}
 #endif
 
-					FRayTracingGeometry* RayTracingGeometry = SceneInfo->GetValidStaticRayTracingGeometry(LODIndex);
+					const FRayTracingGeometry* RayTracingGeometry = SceneInfo->GetValidStaticRayTracingGeometry(LODIndex);
 
 					if (LODIndex < 0)
 					{

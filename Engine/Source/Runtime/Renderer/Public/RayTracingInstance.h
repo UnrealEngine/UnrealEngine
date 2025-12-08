@@ -16,7 +16,7 @@ enum class ERayTracingInstanceLayer : uint8
 struct FRayTracingInstance
 {
 	/** The underlying geometry of this instance specification. */
-	const FRayTracingGeometry* Geometry;
+	const FRayTracingGeometry* Geometry = nullptr;
 
 	/**
 	 * Materials for each segment, in the form of mesh batches. We will check whether every segment of the geometry has been assigned a material.

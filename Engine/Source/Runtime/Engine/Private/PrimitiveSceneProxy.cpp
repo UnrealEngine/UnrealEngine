@@ -1910,12 +1910,6 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRay
 
 	if (IsRayTracingStaticRelevant())
 	{
-		if (PrimitiveSceneInfo->GetStaticRayTracingGeometryNum() == 0
-			|| PrimitiveSceneInfo->StaticMeshes.IsEmpty())
-		{
-			return ERayTracingPrimitiveFlags::Exclude;
-		}
-
 		ResultFlags |= ERayTracingPrimitiveFlags::ComputeLOD;
 	}
 	else

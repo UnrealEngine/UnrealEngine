@@ -526,14 +526,15 @@ public:
 #if RHI_RAYTRACING
 	static void UpdateCachedRaytracingData(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
 
-	bool IsCachedRayTracingGeometryValid() const;
+	bool IsCachedRayTracingGeometryValid(int8 LODIndex) const;
 
-	RENDERER_API FRayTracingGeometry* GetStaticRayTracingGeometry(int8 LODIndex) const;
-	RENDERER_API FRayTracingGeometry* GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const;
+	RENDERER_API const FRayTracingGeometry* GetStaticRayTracingGeometry(int8 LODIndex) const;
+	RENDERER_API const FRayTracingGeometry* GetValidStaticRayTracingGeometry(int8& InOutLODIndex) const;
 
-	int GetStaticRayTracingGeometryNum() const { return StaticRayTracingGeometries.Num(); }
+	int32 GetStaticRayTracingGeometryNum() const { return RayTracingLODData.Num(); }
 
-	const FRayTracingGeometry* GetCachedRayTracingGeometry() const { return CachedRayTracingGeometry; }
+	UE_DEPRECATED(5.7, "Use GetRayTracingLODData() instead.")
+	const FRayTracingGeometry* GetCachedRayTracingGeometry() const { return nullptr; }
 #endif
 
 	/** Return primitive fullname (for debugging only). */
@@ -668,6 +669,8 @@ public:
 
 	struct FRayTracingLODData
 	{
+		const FRayTracingGeometry* RayTracingGeometry = nullptr;
+
 		FRayTracingSBTAllocation* SBTAllocation = nullptr;
 		FRayTracingCachedMeshCommandFlags CachedMeshCommandFlags;
 		TArray<FRayTracingShaderBindingData> CachedShaderBindingDataBase;
@@ -783,12 +786,6 @@ private:
 	void RemoveCachedNaniteMaterialBins();
 
 #if RHI_RAYTRACING
-	TArray<FRayTracingGeometry*> StaticRayTracingGeometries;
-
-	// Cache pointer to FRayTracingGeometry used by cached ray tracing instance
-	// since primitives using ERayTracingPrimitiveFlags::CacheInstances don't fill the StaticRayTracingGeometries array above
-	const FRayTracingGeometry* CachedRayTracingGeometry;
-
 	/** Creates cached ray tracing representations for all meshes. */
 	static void CacheRayTracingPrimitives(FScene* Scene, const TArrayView<FPrimitiveSceneInfo*>& SceneInfos);
 
