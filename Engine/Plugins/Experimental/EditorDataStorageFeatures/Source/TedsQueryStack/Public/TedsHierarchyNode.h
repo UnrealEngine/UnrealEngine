@@ -26,13 +26,27 @@ namespace UE::Editor::DataStorage::QueryStack
 			 */
 			Always
 		};
+
+		enum class EFilterFlags
+		{
+			/**
+			 * No filtering will be applied
+			 */
+			None = 0,
+			/**
+			 * Root parent rows will not be included in the row list
+			 */
+			OnlyIncludeChildRows = 1,
+		};
+
 		using EmitRowFn = TFunctionRef<void(TArrayView<const RowHandle>)>;
 		
 		TEDSQUERYSTACK_API FHierarchyRowNode(
 			ICoreProvider& Storage,
 			FHierarchyHandle InHierarchyHandle,
 			TSharedPtr<QueryStack::IRowNode>& InTopLevelRows,
-			ESyncFlags SyncFlags);
+			ESyncFlags SyncFlags,
+			EFilterFlags FilterFlags = EFilterFlags::None);
 		
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
 		TEDSQUERYSTACK_API virtual void VisitParents(ParentListCallback Callback) override;
@@ -56,6 +70,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		
 		RevisionId Revision = UninitializedRevisionId;
 		ESyncFlags SyncFlags;
+		EFilterFlags FilterFlags;
 	};
 
 	ENUM_CLASS_FLAGS(FHierarchyRowNode::ESyncFlags);

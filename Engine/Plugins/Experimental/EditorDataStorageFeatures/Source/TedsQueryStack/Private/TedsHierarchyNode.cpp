@@ -11,11 +11,13 @@ namespace UE::Editor::DataStorage::QueryStack
 		ICoreProvider& Storage,
 		FHierarchyHandle InHierarchyHandle,
 		TSharedPtr<QueryStack::IRowNode>& InTopLevelRows,
-		ESyncFlags InSyncFlags)
+		ESyncFlags InSyncFlags,
+		EFilterFlags InFilterFlags)
 		: TopLevelRows(InTopLevelRows)
 		, Storage(Storage)
 		, HierarchyHandle(InHierarchyHandle)
 		, SyncFlags(InSyncFlags)
+		, FilterFlags(InFilterFlags)
 	{
 	}
 
@@ -87,8 +89,13 @@ namespace UE::Editor::DataStorage::QueryStack
 	{
 		InRows.Empty();
 		
-		auto VisitFn = [&InRows](const ICoreProvider&, RowHandle, RowHandle TargetRow)
+		auto VisitFn = [&InRows, FilterFlags_ = FilterFlags](const ICoreProvider&, RowHandle ParentRow, RowHandle TargetRow)
 		{
+			if ((FilterFlags_ == EFilterFlags::OnlyIncludeChildRows) && (ParentRow == InvalidRowHandle))
+			{
+				return;
+			}
+
 			InRows.Add(TargetRow);
 		};
 
