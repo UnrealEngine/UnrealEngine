@@ -62,6 +62,8 @@ void FDMXEditorDefaultApplicationMode::RegisterTabFactories(TSharedPtr<FTabManag
 
 		// Setup all tab factories
 		DMXEditorPtr->PushTabFactories(DefaultsTabFactories);
+
+		FApplicationMode::RegisterTabFactories(InTabManager);
 	}
 }
 

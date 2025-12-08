@@ -18,6 +18,7 @@ void FAvaRundownAppMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManag
 {
 	const TSharedPtr<FAvaRundownEditor> RundownEditor = RundownEditorWeak.Pin();
 	RundownEditor->PushTabFactories(TabFactories);
+	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 TSharedPtr<FDocumentTabFactory> FAvaRundownAppMode::GetDocumentTabFactory(const FName& InName) const

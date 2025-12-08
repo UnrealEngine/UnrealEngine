@@ -20,7 +20,7 @@
 FAnimationEditorMode::FAnimationEditorMode(TSharedRef<FWorkflowCentricApplication> InHostingApp, TSharedRef<ISkeletonTree> InSkeletonTree)
 	: FApplicationMode(AnimationEditorModes::AnimationEditorMode)
 {
-	FWorkflowAllowedTabSet& TabFactories = ApplicationModeTabFactories;
+	HostingAppPtr = InHostingApp;
 
 	TSharedRef<FAnimationEditor> AnimationEditor = StaticCastSharedRef<FAnimationEditor>(InHostingApp);
 
@@ -130,10 +130,22 @@ FAnimationEditorMode::FAnimationEditorMode(TSharedRef<FWorkflowCentricApplicatio
 
 void FAnimationEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)
 {
-	if (TSharedPtr<FWorkflowCentricApplication> HostingApp = GetHost())
+	TSharedPtr<FWorkflowCentricApplication> HostingApp = HostingAppPtr.Pin();
+	HostingApp->RegisterTabSpawners(InTabManager.ToSharedRef());
+	HostingApp->PushTabFactories(TabFactories);
+
+	FApplicationMode::RegisterTabFactories(InTabManager);
+}
+
+void FAnimationEditorMode::AddTabFactory(FCreateWorkflowTabFactory FactoryCreator)
+{
+	if (FactoryCreator.IsBound())
 	{
-		TSharedRef<FTabManager> TabManager = InTabManager.ToSharedRef();
-		HostingApp->RegisterTabSpawners(TabManager);
-		RegisterTabFactoriesWithAppAndManager(HostingApp.Get(), TabManager);
+		TabFactories.RegisterFactory(FactoryCreator.Execute(HostingAppPtr.Pin()));		
 	}
+}
+
+void FAnimationEditorMode::RemoveTabFactory(FName TabFactoryID)
+{
+	TabFactories.UnregisterFactory(TabFactoryID);
 }

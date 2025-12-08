@@ -18,6 +18,7 @@ void FAvaBroadcastAppMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabMan
 {
 	TSharedPtr<FAvaBroadcastEditor> BroadcastEditor = BroadcastEditorWeak.Pin();
 	BroadcastEditor->PushTabFactories(TabFactories);
+	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 FText FAvaBroadcastAppMode::GetLocalizedMode(const FName InMode)

@@ -99,6 +99,8 @@ void FMaterialEditorApplicationMode::RegisterTabFactories(TSharedPtr<FTabManager
 
 	// Mode-specific setup
 	MaterialEditor->PushTabFactories(MaterialEditorTabFactories);
+
+	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 #undef LOCTEXT_NAMESPACE

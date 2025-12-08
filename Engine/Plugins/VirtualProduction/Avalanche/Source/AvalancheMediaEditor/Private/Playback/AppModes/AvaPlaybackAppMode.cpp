@@ -18,6 +18,7 @@ void FAvaPlaybackAppMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabMana
 {
 	TSharedPtr<FAvaPlaybackGraphEditor> PlaybackEditor = PlaybackEditorWeak.Pin();
 	PlaybackEditor->PushTabFactories(TabFactories);
+	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 FText FAvaPlaybackAppMode::GetLocalizedMode(const FName InMode)

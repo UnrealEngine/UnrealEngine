@@ -301,6 +301,8 @@ void FPhysicsAssetEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTab
 	TSharedPtr<FPhysicsAssetEditor> PhysicsAssetEditor = PhysicsAssetEditorPtr.Pin();
 	PhysicsAssetEditor->RegisterTabSpawners(InTabManager.ToSharedRef());
 	PhysicsAssetEditor->PushTabFactories(TabFactories);
+
+	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 #undef LOCTEXT_NAMESPACE
