@@ -121,7 +121,6 @@ void FIKRetargetApplicationMode::RegisterTabFactories(TSharedPtr<FTabManager> In
 	TSharedPtr<FIKRetargetEditor> IKRigEditor = IKRetargetEditorPtr.Pin();
 	IKRigEditor->RegisterTabSpawners(InTabManager.ToSharedRef());
 	IKRigEditor->PushTabFactories(TabFactories);
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 #undef LOCTEXT_NAMESPACE

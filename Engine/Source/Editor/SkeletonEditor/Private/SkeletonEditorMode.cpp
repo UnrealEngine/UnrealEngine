@@ -14,7 +14,7 @@
 FSkeletonEditorMode::FSkeletonEditorMode(TSharedRef<FWorkflowCentricApplication> InHostingApp, TSharedRef<ISkeletonTree> InSkeletonTree)
 	: FApplicationMode(SkeletonEditorModes::SkeletonEditorMode)
 {
-	HostingAppPtr = InHostingApp;
+	FWorkflowAllowedTabSet& TabFactories = ApplicationModeTabFactories;
 
 	TSharedRef<FSkeletonEditor> SkeletonEditor = StaticCastSharedRef<FSkeletonEditor>(InHostingApp);
 
@@ -116,22 +116,10 @@ FSkeletonEditorMode::FSkeletonEditorMode(TSharedRef<FWorkflowCentricApplication>
 
 void FSkeletonEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)
 {
-	TSharedPtr<FWorkflowCentricApplication> HostingApp = HostingAppPtr.Pin();
-	HostingApp->RegisterTabSpawners(InTabManager.ToSharedRef());
-	HostingApp->PushTabFactories(TabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
-}
-
-void FSkeletonEditorMode::AddTabFactory(FCreateWorkflowTabFactory FactoryCreator)
-{
-	if (FactoryCreator.IsBound())
+	if (TSharedPtr<FWorkflowCentricApplication> HostingApp = GetHost())
 	{
-		TabFactories.RegisterFactory(FactoryCreator.Execute(HostingAppPtr.Pin()));
+		TSharedRef<FTabManager> TabManager = InTabManager.ToSharedRef();
+		HostingApp->RegisterTabSpawners(TabManager);
+		RegisterTabFactoriesWithAppAndManager(HostingApp.Get(), TabManager);
 	}
-}
-
-void FSkeletonEditorMode::RemoveTabFactory(FName TabFactoryID)
-{
-	TabFactories.UnregisterFactory(TabFactoryID);
 }

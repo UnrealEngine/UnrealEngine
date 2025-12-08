@@ -174,8 +174,6 @@ void FBasicCodeEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabMan
 	Editor->RegisterToolbarTab(InTabManager.ToSharedRef());
 
 	Editor->PushTabFactories(TabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 FCodeProjectEditor::FCodeProjectEditor()
