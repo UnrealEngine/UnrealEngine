@@ -128,7 +128,11 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Fl
 #if AUTORTFM_SANITIZER
 	if ((Flags & EWriteFlags::NoSanitize) != EWriteFlags::NoSanitize)
 	{
-		ClosedWrites.Insert(LogicalAddress, Size);
+		FCallstackTree::FHandle CallstackHandle = 
+			AutoRTFM::ForTheRuntime::SanitizerRecordClosedWriteCallstacks()
+				? Context->GetCallstackHandle(/* FramesToSkip */ 0)
+				: FCallstackTree::InvalidHandle;
+		ClosedWrites.Insert(LogicalAddress, Size, CallstackHandle);
 	}
 #endif
 }
@@ -190,7 +194,13 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransac
 
 	WriteLog.PushSmall<SIZE>(static_cast<std::byte*>(LogicalAddress), static_cast<std::byte*>(LogicalAddress));
 
-	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Insert(LogicalAddress, SIZE));
+#if AUTORTFM_SANITIZER
+	FCallstackTree::FHandle CallstackHandle =
+		AutoRTFM::ForTheRuntime::SanitizerRecordClosedWriteCallstacks()
+			? Context->GetCallstackHandle(/* FramesToSkip */ 0)
+			: FCallstackTree::InvalidHandle;
+	ClosedWrites.Insert(LogicalAddress, SIZE, CallstackHandle);
+#endif
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DidAllocate(void* LogicalAddress, const size_t Size)
@@ -363,18 +373,27 @@ void FTransaction::SanitizerOpenWrite(void* Ptr, size_t Size)
 		// false if the queried interval starts outside of an interval added by
 		// FIntervalTree::Insert() but still overlaps an inserted interval.
 		// Fix this.
-		if (AUTORTFM_UNLIKELY(Transaction->ClosedWrites.Contains(Ptr, Size)))
+		if (const FCallstackTree::FHandle* Callstack = Transaction->ClosedWrites.Get(Ptr, Size); AUTORTFM_UNLIKELY(Callstack))
 		{
-			const char* Message =
-				"AutoRTFMSan: 0x%x bytes at %p was modified in the closed and now the open.\n"
-				"This may lead to memory corruption if the transaction is aborted.";
+			const autortfm_log_severity Severity = (SanitizerMode == ESanitizerMode::Error) ? autortfm_log_error : autortfm_log_warn;
+
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: 0x%zu bytes at %p was modified in the closed and now the open.", Size, Ptr);
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "This may lead to memory corruption if the transaction is aborted.");
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+
+			if (*Callstack != FCallstackTree::InvalidHandle)
+			{
+				AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The last closed write to this address was at:");
+				Context->LogCallstack(*Callstack, Severity);
+				AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+			}
+
+			::AutoRTFM::LogWithCallstack(Severity, "AutoRTFMSan: The open write was at:");
+			AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+
 			if (SanitizerMode == ESanitizerMode::Error)
 			{
-				AUTORTFM_FATAL(Message, static_cast<int>(Size), Ptr);
-			}
-			else
-			{
-				AUTORTFM_WARN_WITH_CALLSTACK(Message, static_cast<int>(Size), Ptr);
+				AUTORTFM_FATAL("<AutoRTFMSan fatal error>");
 			}
 		}
 	}

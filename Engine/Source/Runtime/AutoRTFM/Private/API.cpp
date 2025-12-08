@@ -31,6 +31,7 @@ namespace
 	float GAutoRTFMEnabledProbability = 100.0f;
 
 	AUTORTFM_SANITIZER_ONLY(AutoRTFM::ESanitizerMode GSanitizerMode = AutoRTFM::ESanitizerMode::Error);
+	AUTORTFM_SANITIZER_ONLY(bool GSanitizerRecordClosedWriteCallstacks = false);
 
 	bool GAutoRTFMEnsureOnInternalAbort = true;
 
@@ -330,12 +331,27 @@ namespace AutoRTFM
 		{
 			if (GSanitizerMode != Mode)
 			{
-				AUTORTFM_LOG("AutoRTFM sanitizer has been %s",
-					Mode == ESanitizerMode::Disabled ? "*disabled*" : "*enabled*");
 				GSanitizerMode = Mode;
 				if (GExternAPI.OnSanitizerModeChanged)
 				{
 					GExternAPI.OnSanitizerModeChanged();
+				}
+			}
+		}
+
+		bool SanitizerRecordClosedWriteCallstacks()
+		{
+			return GSanitizerRecordClosedWriteCallstacks;
+		}
+
+		void SetSanitizerRecordClosedWriteCallstacks(bool bEnable)
+		{
+			if (GSanitizerRecordClosedWriteCallstacks != bEnable)
+			{
+				GSanitizerRecordClosedWriteCallstacks = bEnable;
+				if (GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged)
+				{
+					GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged();
 				}
 			}
 		}

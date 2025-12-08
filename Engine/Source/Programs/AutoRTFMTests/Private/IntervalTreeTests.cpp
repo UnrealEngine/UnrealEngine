@@ -1,20 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM.h"
 #include "IntervalTree.h"
 #include "Catch2Includes.h"
 #include <cstdint>
 #include <limits>
 #include <random>
+#include <type_traits>
 
-struct FInterval final
-{
-	uintptr_t Start = 0;
-	uintptr_t End = 0;
-	uintptr_t Size() const { return End - Start; }
-	bool operator < (const FInterval& Other) const { return Start < Other.Start; }
-};
+using FInterval = AutoRTFM::FInterval;
 
-static constexpr FInterval MaxInterval{0, std::numeric_limits<uintptr_t>::max()};
+static constexpr FInterval MaxInterval{static_cast<uintptr_t>(0), std::numeric_limits<uintptr_t>::max()};
 
 struct FTreeIntervals
 {
@@ -86,41 +82,98 @@ static FTreeIntervals BuildIntervals(int Seed, size_t MaxUsed)
 	return FTreeIntervals{Free, Used};
 }
 
-TEST_CASE("IntervalTree")
+TEMPLATE_TEST_CASE("IntervalTree", "", void, int)
 {
+	AutoRTFM::UnreachableIfClosed();
+
+	using IntervalTreeType = AutoRTFM::TIntervalTree<TestType>;
+	struct FIntervalAndData
+	{
+		FInterval Interval;
+		int Data;
+	};
+	static constexpr bool bHasData = !std::is_same_v<TestType, void>;
+
 	// Convenience lambda to convert a uintptr_t to a void*
 	auto Ptr = [](uintptr_t Address) { return reinterpret_cast<void*>(Address); };
 
+	using EntryType = std::conditional_t<bHasData, typename IntervalTreeType::FIntervalAndData, FInterval>;
+	auto IntervalOf = [] AUTORTFM_DISABLE (EntryType Entry)
+	{
+		if constexpr (bHasData)
+		{
+			return Entry.Interval;
+		}
+		else
+		{
+			return Entry;
+		}
+	};
+	auto MakeEntry = [] AUTORTFM_DISABLE (uintptr_t Address, uintptr_t Size, int Data)
+	{
+		if constexpr (bHasData)
+		{
+			return EntryType{FInterval{Address, Size}, Data};
+		}
+		else
+		{
+			return FInterval{Address, Size};
+		}
+	};
+	auto Insert = [Ptr] AUTORTFM_DISABLE (IntervalTreeType& Tree, uintptr_t Address, uintptr_t Size, int Data)
+	{
+		if constexpr (bHasData)
+		{
+			Tree.Insert(Ptr(Address), Size, Data);
+		}
+		else
+		{
+			Tree.Insert(Ptr(Address), Size);
+		}
+	};
+	
 	// Checks that the interval tree has all of the expected intervals, and that Contains() returns
 	// the correct value for various intervals.
-	auto Validate = [&](AutoRTFM::FIntervalTree& IntervalTree, std::vector<FInterval> ExpectedIntervals)
+	auto Validate = [&] AUTORTFM_DISABLE (IntervalTreeType& IntervalTree, std::vector<FIntervalAndData> Expected)
 	{
-		std::vector<FInterval> GotIntervals;
-		for (AutoRTFM::FIntervalTree::FRange Range : IntervalTree)
+		std::vector<FIntervalAndData> Got;
+		for (auto Entry : IntervalTree)
 		{
-			GotIntervals.push_back({Range.Start, Range.End});
+			if constexpr (bHasData)
+			{
+				Got.push_back(FIntervalAndData{Entry.Interval, Entry.Data});
+			}
+			else
+			{
+				Got.push_back(FIntervalAndData{Entry, {}});
+			}
 		}
-		REQUIRE(ExpectedIntervals.empty() == IntervalTree.IsEmpty());
-		for (size_t I = 0, N = std::min(ExpectedIntervals.size(), GotIntervals.size()); I < N; I++)
+
+		REQUIRE(Expected.empty() == IntervalTree.IsEmpty());
+		for (size_t I = 0, N = std::min(Expected.size(), Got.size()); I < N; I++)
 		{
-			REQUIRE(ExpectedIntervals[I].Start == GotIntervals[I].Start);
-			REQUIRE(ExpectedIntervals[I].End == GotIntervals[I].End);
+			REQUIRE(Expected[I].Interval.Start == Got[I].Interval.Start);
+			REQUIRE(Expected[I].Interval.End == Got[I].Interval.End);
+			if constexpr (bHasData)
+			{
+				REQUIRE(Expected[I].Data == Got[I].Data);
+			}
 		}
-		REQUIRE(ExpectedIntervals.size() == GotIntervals.size());
-		for (size_t IntervalIndex = 0; IntervalIndex < ExpectedIntervals.size(); IntervalIndex++)
+		REQUIRE(Expected.size() == Got.size());
+		for (size_t Index = 0; Index < Expected.size(); Index++)
 		{
-			const FInterval Interval = ExpectedIntervals[IntervalIndex];
-			const bool bTouchingPrev = IntervalIndex > 0 && ExpectedIntervals[IntervalIndex - 1].End == Interval.Start;
-			const bool bTouchingNext = IntervalIndex < (ExpectedIntervals.size() - 1) && ExpectedIntervals[IntervalIndex + 1].Start == Interval.End;
-			REQUIRE(true == IntervalTree.Contains(Ptr(Interval.Start), 1));
-			REQUIRE(true == IntervalTree.Contains(Ptr(Interval.Start), Interval.End - Interval.Start));
-			REQUIRE(bTouchingPrev == IntervalTree.Contains(Ptr(Interval.Start - 1), 1));
-			REQUIRE(bTouchingNext == IntervalTree.Contains(Ptr(Interval.End), 1));
+			const FIntervalAndData Entry = Expected[Index];
+			const bool bTouchingPrev = Index > 0 && Expected[Index - 1].Interval.End == Entry.Interval.Start;
+			const bool bTouchingNext = Index < (Expected.size() - 1) && Expected[Index + 1].Interval.Start == Entry.Interval.End;
+			REQUIRE(true == IntervalTree.Contains(Ptr(Entry.Interval.Start), 1));
+			REQUIRE(true == IntervalTree.Contains(Ptr(Entry.Interval.Start), Entry.Interval.Size()));
+			REQUIRE(bTouchingPrev == IntervalTree.Contains(Ptr(Entry.Interval.Start - 1), 1));
+			REQUIRE(bTouchingNext == IntervalTree.Contains(Ptr(Entry.Interval.End), 1));
 		}
 	};
 
-	AutoRTFM::FIntervalTree IntervalTree;
-	
+	IntervalTreeType IntervalTree;
+
 	Validate(IntervalTree, {});
 
 	SECTION("Insert")
@@ -129,104 +182,118 @@ TEST_CASE("IntervalTree")
 		Validate(IntervalTree, {});
 
 		// New intervals
-		IntervalTree.Insert(Ptr(40), 10);
-		Validate(IntervalTree, {{40, 50}});
+		Insert(IntervalTree, 40, 10, 1);
+		Validate(IntervalTree, {{{40, 50}, 1}});
 
-		IntervalTree.Insert(Ptr(20), 10);
-		Validate(IntervalTree, {{20, 30}, {40, 50}});
+		Insert(IntervalTree, 20, 10, 2);
+		Validate(IntervalTree, {{{20, 30}, 2}, {{40, 50}, 1}});
 
-		IntervalTree.Insert(Ptr(60), 10);
-		Validate(IntervalTree, {{20, 30}, {40, 50}, {60, 70}});
+		Insert(IntervalTree, 60, 10, 3);
+		Validate(IntervalTree, {{{20, 30}, 2}, {{40, 50}, 1}, {{60, 70}, 3}});
 
-		IntervalTree.Insert(Ptr(80), 10);
-		Validate(IntervalTree, {{20, 30}, {40, 50}, {60, 70}, {80, 90}});
-		
+		Insert(IntervalTree, 80, 10, 4);
+		Validate(IntervalTree, {{{20, 30}, 2}, {{40, 50}, 1}, {{60, 70}, 3}, {{80, 90}, 4}});
+
 		// Re-inserted intervals
-		IntervalTree.Insert(Ptr(20), 10);
-		Validate(IntervalTree, {{20, 30}, {40, 50}, {60, 70}, {80, 90}});
+		// TODO(SOL-8824): This is incorrect for intervals with data.
+		// The existing interval should be updated with the new data.
+		Insert(IntervalTree, 20, 10, 5);
+		Validate(IntervalTree, {{{20, 30}, 2}, {{40, 50}, 1}, {{60, 70}, 3}, {{80, 90}, 4}});
 
-		IntervalTree.Insert(Ptr(40), 10);
-		Validate(IntervalTree, {{20, 30}, {40, 50}, {60, 70}, {80, 90}});
+		Insert(IntervalTree, 40, 10, 6);
+		Validate(IntervalTree, {{{20, 30}, 2}, {{40, 50}, 1}, {{60, 70}, 3}, {{80, 90}, 4}});
 		
-		IntervalTree.Insert(Ptr(60), 10);
-		Validate(IntervalTree, {{20, 30}, {40, 50}, {60, 70}, {80, 90}});
+		Insert(IntervalTree, 60, 10, 7);
+		Validate(IntervalTree, {{{20, 30}, 2}, {{40, 50}, 1}, {{60, 70}, 3}, {{80, 90}, 4}});
 		
-		IntervalTree.Insert(Ptr(80), 10);
-		Validate(IntervalTree, {{20, 30}, {40, 50}, {60, 70}, {80, 90}});
+		Insert(IntervalTree, 80, 10, 8);
+		Validate(IntervalTree, {{{20, 30}, 2}, {{40, 50}, 1}, {{60, 70}, 3}, {{80, 90}, 4}});
 
 		// Expanding intervals without overlap
-		IntervalTree.Insert(Ptr(15), 5);
-		Validate(IntervalTree, {{15, 30}, {40, 50}, {60, 70}, {80, 90}});
+		// TODO(SOL-8824): This is incorrect for intervals with data.
+		// The existing interval should be reduced to no-overlaps, and the new
+		// interval should be inserted.
+		Insert(IntervalTree, 15, 5, 9);
+		Validate(IntervalTree, {{{15, 30}, 2}, {{40, 50}, 1}, {{60, 70}, 3}, {{80, 90}, 4}});
 
-		IntervalTree.Insert(Ptr(30), 5);
-		Validate(IntervalTree, {{15, 35}, {40, 50}, {60, 70}, {80, 90}});
+		Insert(IntervalTree, 30, 5, 10);
+		Validate(IntervalTree, {{{15, 35}, 2}, {{40, 50}, 1}, {{60, 70}, 3}, {{80, 90}, 4}});
 
-		IntervalTree.Insert(Ptr(55), 5);
-		Validate(IntervalTree, {{15, 35}, {40, 50}, {55, 70}, {80, 90}});
+		Insert(IntervalTree, 55, 5, 11);
+		Validate(IntervalTree, {{{15, 35}, 2}, {{40, 50}, 1}, {{55, 70}, 3}, {{80, 90}, 4}});
 
-		IntervalTree.Insert(Ptr(70), 5);
-		Validate(IntervalTree, {{15, 35}, {40, 50}, {55, 75}, {80, 90}});
+		Insert(IntervalTree, 70, 5, 12);
+		Validate(IntervalTree, {{{15, 35}, 2}, {{40, 50}, 1}, {{55, 75}, 3}, {{80, 90}, 4}});
 
 		// Expanding intervals with overlap
-		IntervalTree.Insert(Ptr(35), 5);
-		Validate(IntervalTree, {{15, 35}, {35, 50}, {55, 75}, {80, 90}});
+		// TODO(SOL-8824): This is incorrect for intervals with data.
+		// The existing interval should be reduced to no-overlaps, and the new
+		// interval should be inserted.
+		Insert(IntervalTree, 35, 5, 13);
+		Validate(IntervalTree, {{{15, 35}, 2}, {{35, 50}, 1}, {{55, 75}, 3}, {{80, 90}, 4}});
 
-		IntervalTree.Insert(Ptr(50), 5);
-		Validate(IntervalTree, {{15, 35}, {35, 55}, {55, 75}, {80, 90}});
+		Insert(IntervalTree, 50, 5, 14);
+		Validate(IntervalTree, {{{15, 35}, 2}, {{35, 55}, 1}, {{55, 75}, 3}, {{80, 90}, 4}});
 
-		IntervalTree.Insert(Ptr(75), 5);
-		Validate(IntervalTree, {{15, 35}, {35, 55}, {55, 80}, {80, 90}});
+		Insert(IntervalTree, 75, 5, 15);
+		Validate(IntervalTree, {{{15, 35}, 2}, {{35, 55}, 1}, {{55, 80}, 3}, {{80, 90}, 4}});
 	}
 
 	SECTION("Merge")
 	{
-		IntervalTree.Insert(Ptr(20), 10);
-		IntervalTree.Insert(Ptr(40), 10);
-		IntervalTree.Insert(Ptr(60), 10);
-		IntervalTree.Insert(Ptr(80), 10);
-		Validate(IntervalTree, {{20, 30}, {40, 50}, {60, 70}, {80, 90}});
+		Insert(IntervalTree, 20, 10, 1);
+		Insert(IntervalTree, 40, 10, 2);
+		Insert(IntervalTree, 60, 10, 3);
+		Insert(IntervalTree, 80, 10, 4);
+		Validate(IntervalTree, {{{20, 30}, 1}, {{40, 50}, 2}, {{60, 70}, 3}, {{80, 90}, 4}});
 
 		SECTION("Intertwined")
 		{
-			AutoRTFM::FIntervalTree IntervalTreeB;
-			IntervalTreeB.Insert(Ptr(10), 5);
-			IntervalTreeB.Insert(Ptr(33), 6);
-			IntervalTreeB.Insert(Ptr(54), 2);
-			IntervalTreeB.Insert(Ptr(73), 3);
-			IntervalTreeB.Insert(Ptr(95), 2);
-			Validate(IntervalTreeB, {{10, 15}, {33, 39}, {54, 56}, {73, 76}, {95, 97}});
+			IntervalTreeType IntervalTreeB;
+			Insert(IntervalTreeB, 10, 5, 10);
+			Insert(IntervalTreeB, 33, 6, 11);
+			Insert(IntervalTreeB, 54, 2, 12);
+			Insert(IntervalTreeB, 73, 3, 13);
+			Insert(IntervalTreeB, 95, 2, 14);
+			Validate(IntervalTreeB, {{{10, 15}, 10}, {{33, 39}, 11}, {{54, 56}, 12}, {{73, 76}, 13}, {{95, 97}, 14}});
 			
 			IntervalTree.Merge(IntervalTreeB);
-			Validate(IntervalTree, {{10, 15}, {20, 30}, {33, 39}, {40, 50}, {54, 56}, {60, 70}, {73, 76}, {80, 90}, {95, 97}});
+			Validate(IntervalTree, {{{10, 15}, 10}, {{20, 30}, 1}, {{33, 39}, 11}, {{40, 50}, 2}, {{54, 56}, 12}, {{60, 70}, 3}, {{73, 76}, 13}, {{80, 90}, 4}, {{95, 97}, 14}});
 		}
 
 		SECTION("Expand")
 		{
-			AutoRTFM::FIntervalTree IntervalTreeB;
-			IntervalTreeB.Insert(Ptr(15), 5);
-			IntervalTreeB.Insert(Ptr(30), 3);
-			IntervalTreeB.Insert(Ptr(37), 3);
-			IntervalTreeB.Insert(Ptr(50), 2);
-			IntervalTreeB.Insert(Ptr(55), 5);
-			IntervalTreeB.Insert(Ptr(70), 4);
-			IntervalTreeB.Insert(Ptr(78), 2);
-			IntervalTreeB.Insert(Ptr(90), 3);
-			Validate(IntervalTreeB, {{15, 20}, {30, 33}, {37, 40}, {50, 52}, {55, 60}, {70, 74}, {78, 80}, {90, 93}});
+			IntervalTreeType IntervalTreeB;
+			Insert(IntervalTreeB, 15, 5, 10);
+			Insert(IntervalTreeB, 30, 3, 11);
+			Insert(IntervalTreeB, 37, 3, 12);
+			Insert(IntervalTreeB, 50, 2, 13);
+			Insert(IntervalTreeB, 55, 5, 14);
+			Insert(IntervalTreeB, 70, 4, 15);
+			Insert(IntervalTreeB, 78, 2, 16);
+			Insert(IntervalTreeB, 90, 3, 17);
+			Validate(IntervalTreeB, {{{15, 20}, 10}, {{30, 33}, 11}, {{37, 40}, 12}, {{50, 52}, 13}, {{55, 60}, 14}, {{70, 74}, 15}, {{78, 80}, 16}, {{90, 93}, 17}});
 			
+			// TODO(SOL-8824): This is incorrect for intervals with data.
+			// The existing interval should be reduced to no-overlaps, and the new
+			// interval should be inserted.
 			IntervalTree.Merge(IntervalTreeB);
-			Validate(IntervalTree, {{15, 33}, {37, 52}, {55, 74}, {78, 93}});
+			Validate(IntervalTree, {{{15, 33}, 1}, {{37, 52}, 2}, {{55, 74}, 3}, {{78, 93}, 4}});
 		}
 
 		SECTION("Overlap")
 		{
-			AutoRTFM::FIntervalTree IntervalTreeB;
-			IntervalTreeB.Insert(Ptr(30), 10);
-			IntervalTreeB.Insert(Ptr(50), 10);
-			IntervalTreeB.Insert(Ptr(70), 10);
-			Validate(IntervalTreeB, {{30, 40}, {50, 60}, {70, 80}});
-			
+			IntervalTreeType IntervalTreeB;
+			Insert(IntervalTreeB, 30, 10, 10);
+			Insert(IntervalTreeB, 50, 10, 11);
+			Insert(IntervalTreeB, 70, 10, 12);
+			Validate(IntervalTreeB, {{{30, 40}, 10}, {{50, 60}, 11}, {{70, 80}, 12}});
+
+			// TODO(SOL-8824): This is incorrect for intervals with data.
+			// The existing interval should be reduced to no-overlaps, and the new
+			// interval should be inserted.
 			IntervalTree.Merge(IntervalTreeB);
-			Validate(IntervalTree, {{20, 30}, {30, 60}, {60, 80}, {80, 90}});
+			Validate(IntervalTree, {{{20, 30}, 1}, {{30, 60}, 2}, {{60, 80}, 3}, {{80, 90}, 4}});
 		}
 	}
 
@@ -241,7 +308,7 @@ TEST_CASE("IntervalTree")
 
 			for (FInterval Interval : Intervals.Used)
 			{
-				IntervalTree.Insert(Ptr(Interval.Start), Interval.Size());
+				Insert(IntervalTree, Interval.Start, Interval.Size(), 0);
 			}
 
 			Intervals.SortAndValidate();

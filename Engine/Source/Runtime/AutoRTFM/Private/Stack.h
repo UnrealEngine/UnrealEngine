@@ -9,6 +9,7 @@
 #include "Utils.h"
 
 #include <cstddef>
+#include <initializer_list>
 #include <type_traits>
 
 namespace AutoRTFM
@@ -37,6 +38,16 @@ public:
 
 	// Constructor.
 	TStack() = default;
+
+	// Constructor from initializer list.
+	TStack(std::initializer_list<T> List)
+	{
+		Reserve(List.size());
+		for (const T& Item : List)
+		{
+			Push(Item);
+		}
+	}
 
 	// Copy constructor.
 	TStack(const TStack& Other)
@@ -231,6 +242,24 @@ public:
 	const T* begin() const { return Data; }
 	T* end() { return Data + Count; }
 	const T* end() const { return Data + Count; }
+
+	// Equality operator
+	template<typename OtherT, size_t OtherInlineCapacity>
+	bool operator == (const TStack<OtherT, OtherInlineCapacity>& Other) const
+	{
+		if (Num() != Other.Num())
+		{
+			return false;
+		}
+		for (size_t I = 0, N = Num(); I < N; I++)
+		{
+			if (Data[I] != Other[I])
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 
 private:
 	// Copies the data from Other to this stack.

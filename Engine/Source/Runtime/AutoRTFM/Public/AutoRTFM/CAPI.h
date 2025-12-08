@@ -95,6 +95,9 @@ typedef enum
 // An opaque unique identifier for a transaction.
 typedef uint64_t autortfm_transaction_id;
 
+// A single frame of a callstack capture.
+typedef unsigned long long autortfm_callstack_frame;
+
 // Function pointers used by AutoRTFM for heap allocations, etc.
 typedef struct
 {
@@ -133,6 +136,17 @@ typedef struct
 	// Must not be null.
 	bool (*IsLogActive)(autortfm_log_severity Severity);
 
+	// Performs a capture of the currently executing callstack, writing at most
+	// MaxCount frame addresses to StackOut.
+	// Returns the number of frame addresses actually written.
+	// Must not be null.
+	size_t (*CaptureCallstack)(size_t MaxCount, autortfm_callstack_frame* StackOut);
+
+	// Prints a callstack captured with CaptureCallstack to the log with the
+	// given severity.
+	// Must not be null.
+	void (*LogCallstack)(autortfm_log_severity Severity, size_t Count, autortfm_callstack_frame const* Stack);
+
 	// Optional callback to be informed when the value returned by
 	// ForTheRuntime::IsAutoRTFMRuntimeEnabled() changes.
 	// Can be null.
@@ -148,6 +162,11 @@ typedef struct
 	// ForTheRuntime::GetSanitizerMode() changes.
 	// Can be null.
 	void (*OnSanitizerModeChanged)();
+	
+	// Optional callback to be informed when the value returned by
+	// ForTheRuntime::SanitizerRecordClosedWriteCallstacks() changes.
+	// Can be null.
+	void (*OnSanitizerRecordClosedWriteCallstacksChanged)();
 #endif // AUTORTFM_SANITIZER
 
 	// Custom abort handler for writes that that were added with the

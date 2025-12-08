@@ -15,6 +15,10 @@
 #include "Utils.h"
 #include "WriteLog.h"
 
+#if AUTORTFM_SANITIZER
+#include "CallstackTree.h"
+#endif // AUTORTFM_SANITIZER
+
 #include <optional>
 
 namespace AutoRTFM
@@ -167,8 +171,9 @@ private:
 	FHitSet HitSet;
 	FIntervalTree NewMemoryTracker;
 #if AUTORTFM_SANITIZER
+	using TClosedWriteTree = TIntervalTree<FCallstackTree::FHandle>;
 	TStack<ESanitizerMode, 8> SanitizerModeStack;
-	FIntervalTree ClosedWrites;
+	TClosedWriteTree ClosedWrites;
 #endif
 	FWriteLog WriteLog;
 	TStatStorage<uint64_t> StatDepth = 1;

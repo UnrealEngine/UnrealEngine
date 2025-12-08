@@ -8,66 +8,67 @@
 #include "ContainerValidation.h"
 #include "Stack.h"
 #include "Utils.h"
+
 #include <cstring>
+#include <type_traits>
+#include <variant>
 
 namespace AutoRTFM
 {
 
-struct AUTORTFM_DISABLE_NO_SANITIZE FIntervalTree final
+struct FInterval final
+{
+	constexpr FInterval(uintptr_t Start, uintptr_t End) :
+		Start{Start}, End{End} {}
+
+	FInterval(const void* const Address, const size_t Size) :
+		Start(reinterpret_cast<uintptr_t>(Address)), End(reinterpret_cast<uintptr_t>(Address) + Size) {}
+
+	size_t Size() const { return End - Start; }
+	bool operator < (const FInterval& Other) const { return Start < Other.Start; }
+
+	uintptr_t Start;
+	uintptr_t End;
+};
+
+template<typename DataTypeIn>
+struct AUTORTFM_DISABLE_NO_SANITIZE TIntervalTree final
 {
 private:
+	static constexpr bool bHasData = !std::is_same_v<DataTypeIn, void>;
 	using NodeIndex = uint32_t;
+	using DataType = std::conditional_t<bHasData, DataTypeIn, std::monostate>;
 	static constexpr NodeIndex InvalidNode = UINT32_MAX;
 
 public:
-	struct FRange final
+	TIntervalTree() = default;
+
+	TIntervalTree(const TIntervalTree&) = delete;
+	TIntervalTree& operator=(const TIntervalTree&) = delete;
+
+	bool Insert(const void* const Address, const size_t Size) requires (!bHasData)
 	{
-		FRange(const void* const Address, const size_t Size) :
-			Start(reinterpret_cast<uintptr_t>(Address)), End(reinterpret_cast<uintptr_t>(Address) + Size) {}
-
-		uintptr_t Start;
-		uintptr_t End;
-	};
-
-	FIntervalTree() = default;
-
-	FIntervalTree(const FIntervalTree&) = delete;
-	FIntervalTree& operator=(const FIntervalTree&) = delete;
-
-	UE_AUTORTFM_FORCENOINLINE bool Insert(const void* const Address, const size_t Size)
-	{        
-		FRange NewRange(Address, Size);
-		return Insert(std::move(NewRange));
+		return Insert(FInsertArgs{.Interval = FInterval{Address, Size}});
 	}
 
-	UE_AUTORTFM_FORCENOINLINE bool Contains(const void* const Address, const size_t Size) const
+	bool Insert(const void* const Address, const size_t Size, DataType&& Data) requires (bHasData)
 	{
-		const FRange NewRange(Address, Size);
+		return Insert(FInsertArgs{.Interval = FInterval{Address, Size}, .Data = std::move(Data)});
+	}
 
-		if (AUTORTFM_UNLIKELY(InvalidNode == Root))
-		{
-			return false;
-		}
+	bool Insert(const void* const Address, const size_t Size, const DataType& Data) requires (bHasData)
+	{
+		return Insert(FInsertArgs{.Interval = FInterval{Address, Size}, .Data = Data});
+	}
 
-		NodeIndex Current = Root;
+	bool Contains(const void* const Address, const size_t Size) const
+	{
+		return Query(Address, Size);
+	}
 
-		do
-		{
-			const FRange Range = Nodes.Ranges[Current];
-
-			// This check does not need to prove that NewRange is entirely
-			// enclosed within Range, because if any byte of NewRange was in the
-			// original Range then it **must** already have been new memory.
-			if ((NewRange.Start < Range.End) && (Range.Start < NewRange.End))
-			{
-				return true;
-			}
-
-			const NodeIndex* Next = (NewRange.Start < Range.End) ? Nodes.Lefts : Nodes.Rights;
-			Current = Next[Current];
-		} while (InvalidNode != Current);
-
-		return false;
+	const DataType* Get(const void* const Address, const size_t Size) const requires (bHasData)
+	{
+		return Query(Address, Size);
 	}
 
 	bool IsEmpty() const
@@ -81,7 +82,7 @@ public:
 		Nodes.Reset();
 	}
 
-	void Merge(const FIntervalTree& Other)
+	void Merge(const TIntervalTree& Other)
 	{
 		if (Other.IsEmpty())
 		{
@@ -97,12 +98,21 @@ public:
 			const NodeIndex Current = ToProcess.Back();
 			ToProcess.Pop();
 
-			FRange Range = Other.Nodes.Ranges[Current];
+			if constexpr (bHasData)
+			{
+				Insert(
+				{
+					.Interval = Other.Nodes.Interval(Current),
+					.Data = std::move(Other.Nodes.Data(Current)),
+				});
+			}
+			else
+			{
+				Insert({.Interval = Other.Nodes.Interval(Current)});
+			}
 
-			Insert(std::move(Range));
-
-			const NodeIndex Left = Other.Nodes.Lefts[Current];
-			const NodeIndex Right = Other.Nodes.Rights[Current];
+			const NodeIndex Left = Other.Nodes.Left(Current);
+			const NodeIndex Right = Other.Nodes.Right(Current);
 
 			if (InvalidNode != Left)
 			{
@@ -116,15 +126,26 @@ public:
 		} while (!ToProcess.IsEmpty());
 	}
 
-	// A forward iterator of the FIntervalTree
+	struct FIntervalAndData
+	{
+		FInterval Interval;
+		const DataType& Data;
+	};
+
+	// A forward iterator of the TIntervalTree
 	struct FIterator
 	{
 		FIterator(const FIterator&) = default;
 		FIterator& operator=(const FIterator&) = default;
  
-		FRange operator*() const
+		FInterval operator*() const requires(!bHasData)
 		{
-			return Tree->Nodes.Ranges[Node];
+			return Tree->Nodes.Interval(Node);
+		}
+
+		FIntervalAndData operator*() const requires(bHasData)
+		{
+			return {.Interval = Tree->Nodes.Interval(Node), .Data = Tree->Nodes.Data(Node)};
 		}
 
 		FIterator& operator++()
@@ -137,9 +158,9 @@ public:
 		bool operator != (const FIterator& Other) const = default;
 
 	private:
-		friend struct FIntervalTree;
-		FIterator(FIntervalTree const* Tree, NodeIndex Node) : Tree{Tree}, Node{Node} {}
-		FIntervalTree const* Tree = nullptr;
+		friend struct TIntervalTree;
+		FIterator(TIntervalTree const* Tree, NodeIndex Node) : Tree{Tree}, Node{Node} {}
+		TIntervalTree const* Tree = nullptr;
 		NodeIndex Node = InvalidNode;
 	};
 
@@ -164,32 +185,42 @@ private:
 		Black = true
 	};
 
+	using ColorWord = uint64_t;
+
 	struct FNode final
 	{
-		FRange Range;
+		FInterval Interval;
 		NodeIndex Left = InvalidNode;
 		NodeIndex Right = InvalidNode;
 		NodeIndex Parent = InvalidNode;
 		EColor Color;
+		DataType Data;
 	};
+
+	struct FNodePtrsNoData
+	{
+		FInterval* Interval = nullptr;
+		NodeIndex* Left = nullptr;
+		NodeIndex* Right = nullptr;
+		NodeIndex* Parent = nullptr;
+		ColorWord* Color = nullptr;
+	};
+
+	struct FNodePtrsWithData final : FNodePtrsNoData
+	{
+		DataType* Data = nullptr;
+	};
+
+	using FNodePtrs = std::conditional_t<bHasData, FNodePtrsWithData, FNodePtrsNoData>;
 
 	// A list of FNodes, stored as a structure-of-arrays.
 	struct FNodes final
 	{
-		using ColorWord = uint64_t;
-		using RangeType = decltype(FNode::Range);
-		using LeftType = decltype(FNode::Left);
-		using RightType = decltype(FNode::Right);
-		using ParentType = decltype(FNode::Parent);
 		static constexpr size_t NumColorWordBits = sizeof(ColorWord) * 8;
 		static constexpr NodeIndex InitialCapacity = 32;
 
-		RangeType* Ranges = nullptr;
-		LeftType* Lefts = nullptr;
-		RightType* Rights = nullptr;
-		ParentType* Parents = nullptr;
-		ColorWord* ColorWords = nullptr;
-		NodeIndex Size = 0;
+		FNodePtrs Ptrs;
+		NodeIndex Count = 0;
 		NodeIndex Capacity = 0;
 
 		FNodes() = default;
@@ -202,14 +233,19 @@ private:
 		// Clears the node list to an empty state.
 		void Reset()
 		{
-			AutoRTFM::Free(Memory);
-			Ranges = nullptr;
-			Lefts = nullptr;
-			Rights = nullptr;
-			Parents = nullptr;
-			ColorWords = nullptr;
-			Size = 0;
+			if constexpr (bHasData)
+			{
+				for (size_t I = 0; I < Count; I++)
+				{
+					Ptrs.Data[I].~DataType();
+				}
+			}
+
+			Ptrs = {};
+			Count = 0;
 			Capacity = 0;
+
+			AutoRTFM::Free(Memory);
 			Memory = nullptr;
 		}
 
@@ -217,24 +253,39 @@ private:
 		// Returns the node index.
 		NodeIndex Push(FNode Node)
 		{
-			if (Size >= Capacity)
+			if (Count >= Capacity)
 			{
 				Resize(std::max(Capacity * 2, InitialCapacity));
 			}
 
-			Ranges[Size] = Node.Range;
-			Lefts[Size] = Node.Left;
-			Rights[Size] = Node.Right;
-			Parents[Size] = Node.Parent;
-			SetColor(Size, Node.Color);
+			Ptrs.Interval[Count] = Node.Interval;
+			Ptrs.Left[Count] = Node.Left;
+			Ptrs.Right[Count] = Node.Right;
+			Ptrs.Parent[Count] = Node.Parent;
+			SetColor(Count, Node.Color);
+			if constexpr (bHasData)
+			{
+				new(&Ptrs.Data[Count]) DataType(std::move(Node.Data));
+			}
 
-			return static_cast<NodeIndex>(Size++);
+			return static_cast<NodeIndex>(Count++);
 		}
+
+		FInterval& Interval(NodeIndex Index) { return Ptrs.Interval[Index]; }
+		const FInterval& Interval(NodeIndex Index) const { return Ptrs.Interval[Index]; }
+		NodeIndex& Left(NodeIndex Index) { return Ptrs.Left[Index]; }
+		const NodeIndex& Left(NodeIndex Index) const { return Ptrs.Left[Index]; }
+		NodeIndex& Right(NodeIndex Index) { return Ptrs.Right[Index]; }
+		const NodeIndex& Right(NodeIndex Index) const { return Ptrs.Right[Index]; }
+		NodeIndex& Parent(NodeIndex Index) { return Ptrs.Parent[Index]; }
+		const NodeIndex& Parent(NodeIndex Index) const { return Ptrs.Parent[Index]; }
+		DataType& Data(NodeIndex Index) requires(bHasData) { return Ptrs.Data[Index]; }
+		const DataType& Data(NodeIndex Index) const requires(bHasData) { return Ptrs.Data[Index]; }
 
 		void SetColor(NodeIndex Index, EColor Color)
 		{
 			ColorWord const Bit = static_cast<ColorWord>(1) << (Index & (NumColorWordBits - 1));
-			ColorWord& Word = ColorWords[Index / NumColorWordBits];
+			ColorWord& Word = Ptrs.Color[Index / NumColorWordBits];
 			if (Color == EColor::Black)
 			{
 				Word |= Bit;
@@ -248,7 +299,7 @@ private:
 		EColor Color(size_t Index) const
 		{
 			ColorWord const Bit = static_cast<ColorWord>(1) << (Index & (NumColorWordBits - 1));
-			ColorWord& Word = ColorWords[Index / NumColorWordBits];
+			ColorWord& Word = Ptrs.Color[Index / NumColorWordBits];
 			return (Word & Bit) ? EColor::Black : EColor::Red;
 		}
 
@@ -261,33 +312,49 @@ private:
 		void Resize(NodeIndex NewCapacity)
 		{
 			size_t TotalSize = 0;
-			size_t const RangesOffset = SubAllocate<RangeType>(TotalSize, NewCapacity);
-			size_t const LeftsOffset = SubAllocate<LeftType>(TotalSize, NewCapacity);
-			size_t const RightsOffset = SubAllocate<RightType>(TotalSize, NewCapacity);
-			size_t const ParentsOffset = SubAllocate<ParentType>(TotalSize, NewCapacity);
-			size_t const ColorWordsOffset = SubAllocate<ColorWord>(TotalSize, NumColorWords(NewCapacity));
+			size_t const IntervalOffset = SubAllocate<FInterval>(TotalSize, NewCapacity);
+			size_t const LeftOffset = SubAllocate<NodeIndex>(TotalSize, NewCapacity);
+			size_t const RightOffset = SubAllocate<NodeIndex>(TotalSize, NewCapacity);
+			size_t const ParentOffset = SubAllocate<NodeIndex>(TotalSize, NewCapacity);
+			size_t const ColorOffset = SubAllocate<ColorWord>(TotalSize, NumColorWords(NewCapacity));
+			size_t const DataOffset = bHasData ? SubAllocate<DataType>(TotalSize, NewCapacity) : 0;
 			auto* const NewMemory = reinterpret_cast<std::byte*>(AutoRTFM::Allocate(TotalSize, alignof(FNode)));
-			auto* const NewRanges = std::launder(reinterpret_cast<RangeType*>(NewMemory + RangesOffset));
-			auto* const NewLefts = std::launder(reinterpret_cast<LeftType*>(NewMemory + LeftsOffset));
-			auto* const NewRights = std::launder(reinterpret_cast<RightType*>(NewMemory + RightsOffset));
-			auto* const NewParents = std::launder(reinterpret_cast<ParentType*>(NewMemory + ParentsOffset));
-			auto* const NewColorWords = std::launder(reinterpret_cast<ColorWord*>(NewMemory + ColorWordsOffset));
-			if (size_t const NumToCopy = std::min(Size, NewCapacity))
+			auto* const NewInterval = std::launder(reinterpret_cast<FInterval*>(NewMemory + IntervalOffset));
+			auto* const NewLeft = std::launder(reinterpret_cast<NodeIndex*>(NewMemory + LeftOffset));
+			auto* const NewRight = std::launder(reinterpret_cast<NodeIndex*>(NewMemory + RightOffset));
+			auto* const NewParent = std::launder(reinterpret_cast<NodeIndex*>(NewMemory + ParentOffset));
+			auto* const NewColor = std::launder(reinterpret_cast<ColorWord*>(NewMemory + ColorOffset));
+			auto* const NewData = bHasData ? std::launder(reinterpret_cast<DataType*>(NewMemory + DataOffset)) : nullptr;
+			if (size_t const NumToCopy = std::min(Count, NewCapacity))
 			{
-				memcpy(NewRanges, Ranges, sizeof(RangeType) * NumToCopy);
-				memcpy(NewLefts, Lefts, sizeof(LeftType) * NumToCopy);
-				memcpy(NewRights, Rights, sizeof(RightType) * NumToCopy);
-				memcpy(NewParents, Parents, sizeof(ParentType) * NumToCopy);
-				memcpy(NewColorWords, ColorWords, sizeof(ColorWord) * NumColorWords(NumToCopy));
+				memcpy(NewInterval, Ptrs.Interval, sizeof(FInterval) * NumToCopy);
+				memcpy(NewLeft, Ptrs.Left, sizeof(NodeIndex) * NumToCopy);
+				memcpy(NewRight, Ptrs.Right, sizeof(NodeIndex) * NumToCopy);
+				memcpy(NewParent, Ptrs.Parent, sizeof(NodeIndex) * NumToCopy);
+				memcpy(NewColor, Ptrs.Color, sizeof(ColorWord) * NumColorWords(NumToCopy));
+
+				if constexpr (bHasData)
+				{
+					for (size_t I = 0; I < NumToCopy; I++)
+					{
+						new(&NewData[I]) DataType(std::move(Ptrs.Data[I]));
+						Ptrs.Data[I].~DataType();
+					}
+				}
 			}
 
 			AutoRTFM::Free(Memory);
 
-			Ranges = NewRanges;
-			Lefts = NewLefts;
-			Rights = NewRights;
-			Parents = NewParents;
-			ColorWords = NewColorWords;
+			Ptrs.Interval = NewInterval;
+			Ptrs.Left = NewLeft;
+			Ptrs.Right = NewRight;
+			Ptrs.Parent = NewParent;
+			Ptrs.Color = NewColor;
+			if constexpr (bHasData)
+			{
+				Ptrs.Data = NewData;
+			}
+
 			Capacity = NewCapacity;
 			Memory = NewMemory;
 		}
@@ -316,15 +383,15 @@ private:
 	{
 		// If Node has a right child, then the next node is the left-most
 		// descendant of that node (or that node, if it has no descendants).
-		if (NodeIndex Right = Nodes.Rights[Node]; Right != InvalidNode)
+		if (NodeIndex Right = Nodes.Right(Node); Right != InvalidNode)
 		{
 			return LeftMostDescendant(Right);
 		}
 
 		// Otherwise the next node is the first ancestor where Node is under its left branch.
-		for (NodeIndex Parent = Nodes.Parents[Node]; Parent != InvalidNode; Parent = Nodes.Parents[Node])
+		for (NodeIndex Parent = Nodes.Parent(Node); Parent != InvalidNode; Parent = Nodes.Parent(Node))
 		{
-			if (Nodes.Lefts[Parent] == Node)
+			if (Nodes.Left(Parent) == Node)
 			{
 				return Parent;
 			}
@@ -337,29 +404,47 @@ private:
 	// Returns the left-most leaf descendant of Node.
 	NodeIndex LeftMostDescendant(NodeIndex Node) const
 	{
-		for (NodeIndex Left = Nodes.Lefts[Node]; Left != InvalidNode; Left = Nodes.Lefts[Node])
+		for (NodeIndex Left = Nodes.Left(Node); Left != InvalidNode; Left = Nodes.Left(Node))
 		{
 			Node = Left;
 		}
 		return Node;
 	}
 
-	UE_AUTORTFM_FORCEINLINE NodeIndex AddNode(FRange&& NewRange)
+	struct FInsertArgsNoData { FInterval Interval; };
+	struct FInsertArgsWithData { FInterval Interval; DataType Data; };
+	using FInsertArgs = std::conditional_t<bHasData, FInsertArgsWithData, FInsertArgsNoData>;
+
+	UE_AUTORTFM_FORCEINLINE NodeIndex AddNode(FInsertArgs&& Args, NodeIndex Parent = InvalidNode)
 	{
-		return Nodes.Push(FNode{.Range = NewRange, .Color = EColor::Black});
+		if constexpr (bHasData)
+		{
+			return Nodes.Push(
+			{
+				.Interval = Args.Interval,
+				.Parent = Parent,
+				.Color = (Parent == InvalidNode) ? EColor::Black : EColor::Red,
+				.Data = Args.Data,
+			});
+		}
+		else
+		{
+			return Nodes.Push(
+			{
+				.Interval = Args.Interval,
+				.Parent = Parent,
+				.Color = (Parent == InvalidNode) ? EColor::Black : EColor::Red,
+				.Data = {},
+			});
+		}
 	}
 
-	UE_AUTORTFM_FORCEINLINE NodeIndex AddNode(FRange&& NewRange, NodeIndex Parent)
-	{
-		return Nodes.Push(FNode{.Range = NewRange, .Parent = Parent, .Color = EColor::Red});
-	}
-
-	UE_AUTORTFM_FORCENOINLINE bool Insert(FRange&& NewRange)
+	UE_AUTORTFM_FORCENOINLINE bool Insert(FInsertArgs&& Args)
 	{
 		if (AUTORTFM_UNLIKELY(InvalidNode == Root))
 		{
-			AUTORTFM_ASSERT(Nodes.Size == 0);
-			Root = AddNode(std::move(NewRange));
+			AUTORTFM_ASSERT(Nodes.Count == 0);
+			Root = AddNode(std::move(Args));
 			return true;
 		}
 
@@ -367,52 +452,52 @@ private:
 
 		for(;;)
 		{
-			const FRange Range = Nodes.Ranges[Current];
+			const FInterval Interval = Nodes.Interval(Current);
 
-			if (AUTORTFM_UNLIKELY((NewRange.Start < Range.End) && (Range.Start < NewRange.End)))
+			if (AUTORTFM_UNLIKELY((Args.Interval.Start < Interval.End) && (Interval.Start < Args.Interval.End)))
 			{
 				return false;
 			}
 
-			if (NewRange.Start < Range.Start)
+			if (Args.Interval.Start < Interval.Start)
 			{
-				if (AUTORTFM_UNLIKELY(NewRange.End == Range.Start))
+				if (AUTORTFM_UNLIKELY(Args.Interval.End == Interval.Start))
 				{
-					AUTORTFM_ASSERT(NewRange.Start < Range.Start);
+					AUTORTFM_ASSERT(Args.Interval.Start < Interval.Start);
 
 					// We can just modify the existing node in place.
-					Nodes.Ranges[Current].Start = NewRange.Start;
+					Nodes.Interval(Current).Start = Args.Interval.Start;
 					return true;
 				}
-				else if (InvalidNode == Nodes.Lefts[Current])
+				else if (InvalidNode == Nodes.Left(Current))
 				{
-					const NodeIndex Index = AddNode(std::move(NewRange), Current);
-					Nodes.Lefts[Current] = Index;
+					const NodeIndex Index = AddNode(std::move(Args), Current);
+					Nodes.Left(Current) = Index;
 					Current = Index;
 					break;
 				}
 
-				Current = Nodes.Lefts[Current];
+				Current = Nodes.Left(Current);
 			}
 			else
 			{
-				if (AUTORTFM_UNLIKELY(NewRange.Start == Range.End))
+				if (AUTORTFM_UNLIKELY(Args.Interval.Start == Interval.End))
 				{
-					AUTORTFM_ASSERT(NewRange.End > Range.End);
+					AUTORTFM_ASSERT(Args.Interval.End > Interval.End);
 
 					// We can just modify the existing node in place.
-					Nodes.Ranges[Current].End = NewRange.End;
+					Nodes.Interval(Current).End = Args.Interval.End;
 					return true;
 				}
-				else if (InvalidNode == Nodes.Rights[Current])
+				else if (InvalidNode == Nodes.Right(Current))
 				{
-					const NodeIndex Index = AddNode(std::move(NewRange), Current);
-					Nodes.Rights[Current] = Index;
+					const NodeIndex Index = AddNode(std::move(Args), Current);
+					Nodes.Right(Current) = Index;
 					Current = Index;
 					break;
 				}
 
-				Current = Nodes.Rights[Current];
+				Current = Nodes.Right(Current);
 			}
 
 			AUTORTFM_ASSERT(Root != Current);
@@ -425,7 +510,7 @@ private:
 
 		for(;;)
 		{
-			NodeIndex Parent = Nodes.Parents[Current];
+			NodeIndex Parent = Nodes.Parent(Current);
 
 			UE_AUTORTFM_ASSUME(Current != Parent);
 
@@ -440,14 +525,14 @@ private:
 				break;
 			}
 
-			const NodeIndex GrandParent = Nodes.Parents[Parent];
+			const NodeIndex GrandParent = Nodes.Parent(Parent);
 
 			UE_AUTORTFM_ASSUME((Parent != GrandParent) && (Current != GrandParent));
 
-			const bool bParentIsLeft = Nodes.Lefts[GrandParent] == Parent;
+			const bool bParentIsLeft = Nodes.Left(GrandParent) == Parent;
 
 			// The uncle is the other node of our parent.
-			const NodeIndex Uncle = bParentIsLeft ? Nodes.Rights[GrandParent] : Nodes.Lefts[GrandParent];
+			const NodeIndex Uncle = bParentIsLeft ? Nodes.Right(GrandParent) : Nodes.Left(GrandParent);
 
 			UE_AUTORTFM_ASSUME((GrandParent != Uncle) && (Parent != Uncle) && (Current != Uncle));
 
@@ -471,36 +556,36 @@ private:
 			}
 
 			// Our uncle is black, so we need to swizzle around.
-			const bool bCurrentIsLeft = Nodes.Lefts[Parent] == Current;
+			const bool bCurrentIsLeft = Nodes.Left(Parent) == Current;
 
 			if (bParentIsLeft)
 			{
 				if (!bCurrentIsLeft)
 				{
-					Nodes.Rights[Parent] = Nodes.Lefts[Current];
+					Nodes.Right(Parent) = Nodes.Left(Current);
 
-					if (InvalidNode != Nodes.Rights[Parent])
+					if (InvalidNode != Nodes.Right(Parent))
 					{
-						Nodes.Parents[Nodes.Rights[Parent]] = Parent;
+						Nodes.Parent(Nodes.Right(Parent)) = Parent;
 					}
 
-					Nodes.Parents[Parent] = Current;
-					Nodes.Parents[Current] = GrandParent;
-					Nodes.Lefts[Current] = Parent;
-					Nodes.Lefts[GrandParent] = Current;
+					Nodes.Parent(Parent) = Current;
+					Nodes.Parent(Current) = GrandParent;
+					Nodes.Left(Current) = Parent;
+					Nodes.Left(GrandParent) = Current;
 					std::swap(Parent, Current);
 				}
 
-				Nodes.Parents[Parent] = Nodes.Parents[GrandParent];
-				Nodes.Lefts[GrandParent] = Nodes.Rights[Parent];
+				Nodes.Parent(Parent) = Nodes.Parent(GrandParent);
+				Nodes.Left(GrandParent) = Nodes.Right(Parent);
 
-				if (InvalidNode != Nodes.Lefts[GrandParent])
+				if (InvalidNode != Nodes.Left(GrandParent))
 				{
-					Nodes.Parents[Nodes.Lefts[GrandParent]] = GrandParent;
+					Nodes.Parent(Nodes.Left(GrandParent)) = GrandParent;
 				}
 
-				Nodes.Rights[Parent] = GrandParent;
-				Nodes.Parents[GrandParent] = Parent;
+				Nodes.Right(Parent) = GrandParent;
+				Nodes.Parent(GrandParent) = Parent;
 
 				const EColor bGrandParentColor = Nodes.Color(GrandParent);
 				Nodes.SetColor(GrandParent, Nodes.Color(Parent));
@@ -510,51 +595,51 @@ private:
 			{
 				if (bCurrentIsLeft)
 				{
-					Nodes.Lefts[Parent] = Nodes.Rights[Current];
+					Nodes.Left(Parent) = Nodes.Right(Current);
 					
-					if (InvalidNode != Nodes.Lefts[Parent])
+					if (InvalidNode != Nodes.Left(Parent))
 					{
-						Nodes.Parents[Nodes.Lefts[Parent]] = Parent;
+						Nodes.Parent(Nodes.Left(Parent)) = Parent;
 					}
 
-					Nodes.Parents[Parent] = Current;
-					Nodes.Parents[Current] = GrandParent;
-					Nodes.Rights[Current] = Parent;
-					Nodes.Rights[GrandParent] = Current;
+					Nodes.Parent(Parent) = Current;
+					Nodes.Parent(Current) = GrandParent;
+					Nodes.Right(Current) = Parent;
+					Nodes.Right(GrandParent) = Current;
 					std::swap(Parent, Current);
 				}
 
-				Nodes.Parents[Parent] = Nodes.Parents[GrandParent];
-				Nodes.Rights[GrandParent] = Nodes.Lefts[Parent];
+				Nodes.Parent(Parent) = Nodes.Parent(GrandParent);
+				Nodes.Right(GrandParent) = Nodes.Left(Parent);
 
-				if (InvalidNode != Nodes.Rights[GrandParent])
+				if (InvalidNode != Nodes.Right(GrandParent))
 				{
-					Nodes.Parents[Nodes.Rights[GrandParent]] = GrandParent;
+					Nodes.Parent(Nodes.Right(GrandParent)) = GrandParent;
 				}
 
-				Nodes.Lefts[Parent] = GrandParent;
-				Nodes.Parents[GrandParent] = Parent;
+				Nodes.Left(Parent) = GrandParent;
+				Nodes.Parent(GrandParent) = Parent;
 
 				const EColor bGrandParentColor = Nodes.Color(GrandParent);
 				Nodes.SetColor(GrandParent, Nodes.Color(Parent));
 				Nodes.SetColor(Parent, bGrandParentColor);
 			}
 
-			if (InvalidNode == Nodes.Parents[Parent])
+			if (InvalidNode == Nodes.Parent(Parent))
 			{
 				Root = Parent;
 			}
 			else
 			{
-				const NodeIndex GreatGrandParent = Nodes.Parents[Parent];
+				const NodeIndex GreatGrandParent = Nodes.Parent(Parent);
 
-				if (GrandParent == Nodes.Lefts[GreatGrandParent])
+				if (GrandParent == Nodes.Left(GreatGrandParent))
 				{
-					Nodes.Lefts[GreatGrandParent] = Parent;
+					Nodes.Left(GreatGrandParent) = Parent;
 				}
 				else
 				{
-					Nodes.Rights[GreatGrandParent] = Parent;
+					Nodes.Right(GreatGrandParent) = Parent;
 				}
 			}
 
@@ -564,6 +649,44 @@ private:
 		AssertStructureIsOk();
 
 		return true;
+	}
+
+	UE_AUTORTFM_FORCENOINLINE
+	std::conditional_t<bHasData, const DataType*, bool> Query(const void* const Address, const size_t Size) const
+	{
+		if (AUTORTFM_UNLIKELY(InvalidNode == Root))
+		{
+			return {};
+		}
+
+		const FInterval QueryInterval{Address, Size};
+
+		NodeIndex Current = Root;
+
+		do
+		{
+			const FInterval Interval = Nodes.Interval(Current);
+
+			// This check does not need to prove that QueryInterval is entirely
+			// enclosed within Interval, because if any byte of QueryInterval was in the
+			// original Interval then it **must** already have been new memory.
+			if ((QueryInterval.Start < Interval.End) && (Interval.Start < QueryInterval.End))
+			{
+				if constexpr (bHasData)
+				{
+					return &Nodes.Data(Current);
+				}
+				else
+				{
+					return true;
+				}
+			}
+
+			const NodeIndex* Next = (QueryInterval.Start < Interval.End) ? Nodes.Ptrs.Left : Nodes.Ptrs.Right;
+			Current = Next[Current];
+		} while (InvalidNode != Current);
+
+		return {};
 	}
 
 	UE_AUTORTFM_FORCEINLINE void AssertStructureIsOk() const
@@ -584,11 +707,11 @@ private:
 		if constexpr (bExtraDebugging)
 		{
 			AUTORTFM_ASSERT(InvalidNode != Index);
-			AUTORTFM_ASSERT(Index < Nodes.Size);
+			AUTORTFM_ASSERT(Index < Nodes.Count);
 
-			const NodeIndex Parent = Nodes.Parents[Index];
-			const NodeIndex Left = Nodes.Lefts[Index];
-			const NodeIndex Right = Nodes.Rights[Index];
+			const NodeIndex Parent = Nodes.Parent(Index);
+			const NodeIndex Left = Nodes.Left(Index);
+			const NodeIndex Right = Nodes.Right(Index);
 
 			if (InvalidNode == Parent)
 			{
@@ -597,7 +720,7 @@ private:
 			else
 			{
 				AUTORTFM_ASSERT(Nodes.Color(Parent) == EColor::Black || Nodes.Color(Index) == EColor::Black);
-				AUTORTFM_ASSERT((Nodes.Lefts[Parent] == Index) ^ (Nodes.Rights[Parent] == Index));
+				AUTORTFM_ASSERT((Nodes.Left(Parent) == Index) ^ (Nodes.Right(Parent) == Index));
 			}
 
 			AUTORTFM_ASSERT(Left != Index);
@@ -615,6 +738,9 @@ private:
 		}
 	}
 };
+
+// FIntervalTree is an TIntervalTree with no data
+using FIntervalTree = TIntervalTree<void>;
 
 } // namespace AutoRTFM
 

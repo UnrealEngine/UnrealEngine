@@ -938,6 +938,12 @@ namespace ForTheRuntime
 
 	// Sets the AutoRTFM Sanitizer mode.
 	UE_AUTORTFM_API void SetSanitizerMode(ESanitizerMode Mode);
+
+	// Returns true if the AutoRTFM Sanitizer records the callstack of closed writes.
+	UE_AUTORTFM_API bool SanitizerRecordClosedWriteCallstacks();
+
+	// Sets whether the AutoRTFM Sanitizer records the callstack of closed writes.
+	UE_AUTORTFM_API void SetSanitizerRecordClosedWriteCallstacks(bool bEnable);
 #endif // AUTORTFM_SANITIZER
 
 	// Manually create a new transaction from open code and push it as a transaction nest.

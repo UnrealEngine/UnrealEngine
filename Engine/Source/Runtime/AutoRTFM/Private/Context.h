@@ -14,6 +14,10 @@
 #include "Transaction.h"
 #include "Utils.h"
 
+#if AUTORTFM_SANITIZER
+#include "CallstackTree.h"
+#endif
+
 namespace AutoRTFM
 {
 
@@ -133,6 +137,11 @@ public:
 	// Returns the stack address limits for the caller thread.
 	static FStackRange GetThreadStackRange();
 
+#if AUTORTFM_SANITIZER
+	FCallstackTree::FHandle GetCallstackHandle(size_t FramesToSkip);
+	void LogCallstack(FCallstackTree::FHandle, autortfm_log_severity);
+#endif
+
 private:
 	UE_AUTORTFM_API static FContext* Instance;
 
@@ -167,6 +176,10 @@ private:
 	FTaskPool TaskPool;
 	FTransactionPool TransactionPool;
 	FCallNestPool CallNestPool;
+
+#if AUTORTFM_SANITIZER
+	FCallstackTree CallstackTree;
+#endif
 };
 
 } // namespace AutoRTFM

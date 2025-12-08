@@ -250,13 +250,6 @@ void FTransaction::CommitNested()
 		}
 
 		Parent->WriteLog.Push(Write);
-
-#if AUTORTFM_SANITIZER
-		if ((Write.Flags & EWriteFlags::NoSanitize) != EWriteFlags::NoSanitize)
-		{
-			Parent->ClosedWrites.Insert(Write.LogicalAddress, Write.Size);
-		}
-#endif
 	}
 
 	// Similarly we need to merge the hit-sets to the parent, skipping those
@@ -268,6 +261,17 @@ void FTransaction::CommitNested()
 			Parent->HitSet.FindOrTryInsert(Entry);
 		}
 	}
+
+#if AUTORTFM_SANITIZER
+	for (TClosedWriteTree:: FIntervalAndData Entry : ClosedWrites)
+	{
+		const void* Address = reinterpret_cast<void*>(Entry.Interval.Start);
+		if (!Parent->IsOnStack(Address))
+		{
+			Parent->ClosedWrites.Insert(Address, Entry.Interval.Size(), Entry.Data);
+		}
+	}
+#endif
 
 	// For all the deferred calls to `PopOnCommitHandler` that we couldn't
 	// process (because our transaction nest didn't `PushOnCommitHandler`)

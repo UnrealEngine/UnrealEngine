@@ -642,6 +642,33 @@ void FContext::DumpState() const
 	AUTORTFM_VERBOSE("Context at %p", this);
 }
 
+
+#if AUTORTFM_SANITIZER
+FCallstackTree::FHandle FContext::GetCallstackHandle(size_t FramesToSkip)
+{
+	static constexpr size_t MaxCallstack = 64;
+
+	FramesToSkip += 3; // Top frame is caller.
+
+	autortfm_callstack_frame Callstack[MaxCallstack];
+	size_t NumCaptured = GExternAPI.CaptureCallstack(MaxCallstack, Callstack);
+	if (NumCaptured <= FramesToSkip)
+	{
+		return FCallstackTree::InvalidHandle;
+	}
+
+	return CallstackTree.Add(NumCaptured - FramesToSkip, Callstack + FramesToSkip);
+}
+
+void FContext::LogCallstack(FCallstackTree::FHandle Handle, autortfm_log_severity Severity)
+{
+	if (auto Callstack = CallstackTree.Get(Handle); !Callstack.IsEmpty())
+	{
+		GExternAPI.LogCallstack(Severity, Callstack.Num(), &Callstack.Front());
+	}
+}
+#endif
+
 } // namespace AutoRTFM
 
 #endif // defined(__AUTORTFM) && __AUTORTFM

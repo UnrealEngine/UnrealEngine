@@ -67,12 +67,17 @@ autortfm_extern_api GExternAPI
 	/* AllocateZeroed */ nullptr,
 	/* Free */ nullptr,
 	/* Log */ DefaultLog,
-	/* LogWithCallback */ nullptr,
+	/* LogWithCallstack */ nullptr,
 	/* EnsureFailure */ nullptr,
 	/* IsLogActive */ nullptr,
+	/* CaptureCallstack */ nullptr,
+	/* LogCallstack */ nullptr,
 	/* OnRuntimeEnabledChanged */ nullptr,
 	/* OnRetryTransactionsChanged */ nullptr,
-	/* OnSanitizerModeChanged */ AUTORTFM_SANITIZER_ONLY(nullptr,)
+#if AUTORTFM_SANITIZER
+	/* OnSanitizerModeChanged */ nullptr,
+	/* OnSanitizerRecordClosedWriteCallstacksChanged */ nullptr,
+#endif
 	/* RollbackWrite */ nullptr,
 };
 
