@@ -161,6 +161,7 @@ private:
 	}
 
 	inline FGlobalShaderMapSection(EShaderPlatform InPlatform, const FHashedName& InHashedSourceFilename)
+		: FGlobalShaderMapSection()
 	{
 		AssignContent(new FGlobalShaderMapContent(InPlatform, InHashedSourceFilename));
 	}
