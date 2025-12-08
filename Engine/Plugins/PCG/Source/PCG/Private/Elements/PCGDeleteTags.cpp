@@ -6,6 +6,7 @@
 #include "PCGCustomVersion.h"
 #include "PCGData.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGTagHelpers.h"
 
 #include "Algo/AnyOf.h"
 
@@ -91,12 +92,39 @@ bool FPCGDeleteTagsElement::ExecuteInternal(FPCGContext* Context) const
 		: PCGHelpers::GetStringArrayFromCommaSeparatedList(Settings->SelectedTags);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	TSet<FString> TagsToFilter(FilterTags);
+	TSet<FString> ValueTagsToFilter;
+	TSet<FString> StringTagsToFilter;
+
+	// When the user specifies tags with values inside, we'll do a straight string comparison,
+	// otherwise, we'll assume that the input tag can be a tag value.
+	for (const FString& FilterTag : FilterTags)
+	{
+		PCG::Private::FParseTagResult ParsedFilterTag(FilterTag);
+
+		if (ParsedFilterTag.IsValid())
+		{
+			if (ParsedFilterTag.HasValue())
+			{
+				StringTagsToFilter.Add(FilterTag);
+			}
+			else
+			{
+				ValueTagsToFilter.Add(FilterTag);
+			}
+		}
+	}
 
 	const bool bKeepInFilter = (Settings->Operation == EPCGTagFilterOperation::KeepOnlySelectedTags);
 
 	TArray<FPCGTaggedData> Inputs = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
+
+	auto TestTag = [Settings, bKeepInFilter](const TSet<FString>& TagsToFilter, const FString Tag)
+	{
+		return ((Settings->Operator == EPCGStringMatchingOperator::Equal && TagsToFilter.Contains(Tag) == bKeepInFilter) ||
+			(Settings->Operator == EPCGStringMatchingOperator::Substring && Algo::AnyOf(TagsToFilter, [&Tag](const FString& TagToFilter) { return Tag.Contains(TagToFilter); }) == bKeepInFilter) ||
+			(Settings->Operator == EPCGStringMatchingOperator::Matches && Algo::AnyOf(TagsToFilter, [&Tag](const FString& TagToFilter) { return Tag.MatchesWildcard(TagToFilter); }) == bKeepInFilter));
+	};
 
 	for (const FPCGTaggedData& Input : Inputs)
 	{
@@ -107,9 +135,11 @@ bool FPCGDeleteTagsElement::ExecuteInternal(FPCGContext* Context) const
 
 		for (const FString& Tag : Input.Tags)
 		{
-			if ((Settings->Operator == EPCGStringMatchingOperator::Equal && TagsToFilter.Contains(Tag) == bKeepInFilter) ||
-				(Settings->Operator == EPCGStringMatchingOperator::Substring && Algo::AnyOf(TagsToFilter, [&Tag](const FString& TagToFilter) { return Tag.Contains(TagToFilter); }) == bKeepInFilter) ||
-				(Settings->Operator == EPCGStringMatchingOperator::Matches && Algo::AnyOf(TagsToFilter, [&Tag](const FString& TagToFilter) { return Tag.MatchesWildcard(TagToFilter); }) == bKeepInFilter))
+			const bool TestAgainstStringTags = TestTag(StringTagsToFilter, Tag);
+			const bool TestAgainstValueTags = TestTag(ValueTagsToFilter, PCG::Private::FParseTagResult(Tag).GetOriginalAttribute());
+
+			if ((bKeepInFilter && (TestAgainstStringTags || TestAgainstValueTags)) ||
+				(!bKeepInFilter && (TestAgainstStringTags && TestAgainstValueTags)))
 			{
 				Output.Tags.Add(Tag);
 			}

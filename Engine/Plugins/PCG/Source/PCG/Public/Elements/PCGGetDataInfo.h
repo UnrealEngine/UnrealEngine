@@ -30,6 +30,10 @@ public:
 	/** Creates a 'Values' attribute and stores the values of the valued tags (e.g. 'Tag:Value' tags) as a string. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bExtractTagValues = false;
+
+	/** Creates a 'Tags' attribute that stores the full tag string (e.g. "Tag:Value") as a string. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	bool bExtractFullTagStrings = false;
 };
 
 class FPCGGetTagsElement : public IPCGElement
