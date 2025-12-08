@@ -794,19 +794,19 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 
 	const bool bInformEngineOfWorld = false;
 	const bool bAddToRoot = true;
-	UPackage* TempPackage = NewObject<UPackage>(nullptr, *MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/BuildHLODPackage")).ToString(), RF_Transient);
-	UWorld* TempWorld = UWorld::CreateWorld(EWorldType::Editor, bInformEngineOfWorld, TEXT("BuildHLODWorld"), TempPackage, bAddToRoot);
-	check(TempWorld);
+	UPackage* BuildHLODPackage = NewObject<UPackage>(nullptr, *MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/BuildHLODPackage")).ToString(), RF_Transient);
+	UWorld* BuildHLODWorld = UWorld::CreateWorld(EWorldType::Editor, bInformEngineOfWorld, TEXT("BuildHLODWorld"), BuildHLODPackage, bAddToRoot);
+	check(BuildHLODWorld);
 
 	ON_SCOPE_EXIT
 	{
-		TempWorld->DestroyWorld(bInformEngineOfWorld);
+		BuildHLODWorld->DestroyWorld(bInformEngineOfWorld);
 	};
 
 	{
 		FAutoScopedDurationTimer LoadTimeScope;
 
-		bool bLoadSucceeded = LoadSourceActors(HLODActor, TempWorld, bIsDirty);
+		bool bLoadSucceeded = LoadSourceActors(HLODActor, BuildHLODWorld, bIsDirty);
 		if (!ensure(bLoadSucceeded))
 		{
 			UE_LOG(LogHLODBuilder, Error, TEXT("FWorldPartitionHLODUtilities::BuildHLOD() - Failed to load source actors"));
@@ -820,7 +820,7 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 
 	const UWorldPartitionHLODSourceActors* SourceActors = HLODActor->GetSourceActors();
 	check(SourceActors);
-	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(TempWorld, *SourceActors);
+	TArray<UActorComponent*> HLODRelevantComponents = GatherHLODRelevantComponents(BuildHLODWorld, *SourceActors);
 
 	FHLODRebuildPolicyDataSet OldRebuildPolicyDataSet = bForceBuild ? FHLODRebuildPolicyDataSet() : HLODActor->GetHLODRebuildPolicyDataSet();
 	FHLODRebuildPolicyDataSet NewRebuildPolicyDataSet = UHLODRebuildPolicy::ComputeDataForRebuildPolicies(HLODActor, HLODRelevantComponents, /*bInForComparison=*/true);
@@ -888,12 +888,16 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 			HLODBuilder->SetHLODBuilderSettings(HLODLayer->GetHLODBuilderSettings());
 
 			FHLODBuildContext HLODBuildContext;
-			HLODBuildContext.World = HLODActor->GetWorld();
+			HLODBuildContext.TargetWorld = HLODActor->GetWorld();
+			HLODBuildContext.BuildWorld = BuildHLODWorld;
 			HLODBuildContext.SourceComponents = HLODRelevantComponents;
 			HLODBuildContext.AssetsOuter = HLODActor->GetPackage();
 			HLODBuildContext.AssetsBaseName = HLODActor->GetActorLabel();
 			HLODBuildContext.MinVisibleDistance = HLODActor->GetMinVisibleDistance();
 			HLODBuildContext.WorldPosition = HLODActor->GetHLODBounds().GetCenter();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			HLODBuildContext.World = HLODBuildContext.TargetWorld;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			const TSubclassOf<UWorldPartitionHLODModifier> HLODModifierClass = HLODLayer->GetHLODModifierClass();
 			UWorldPartitionHLODModifier* HLODModifier = HLODModifierClass.Get() ? NewObject<UWorldPartitionHLODModifier>(GetTransientPackage(), HLODModifierClass) : nullptr;

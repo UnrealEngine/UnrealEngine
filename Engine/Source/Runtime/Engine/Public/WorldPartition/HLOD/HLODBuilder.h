@@ -51,8 +51,14 @@ public:
  */
 struct FHLODBuildContext
 {
-	/** World for which HLODs are being built */
+	UE_DEPRECATED(5.8, "Replaced by TargetWorld to disambiguate vs BuildWorld")
 	UWorld*	World;
+
+	/** World for which HLODs are being built */
+	UWorld* TargetWorld;
+
+	/** Temporary world used to perform the HLOD build */
+	UWorld* BuildWorld;
 
 	/** Components that will be represented by this HLOD */
 	TArray<UActorComponent*> SourceComponents;
