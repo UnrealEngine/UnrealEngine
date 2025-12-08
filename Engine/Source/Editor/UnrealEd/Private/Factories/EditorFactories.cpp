@@ -586,7 +586,7 @@ UObject* UUIMaterialFactoryNew::FactoryCreateNew(UClass* Class, UObject* InParen
 	NewMaterial->bAutomaticallySetUsageInEditor = false;
 	NewMaterial->MaterialDomain = EMaterialDomain::MD_UI;
 	NewMaterial->SetUsageByFlag(MATUSAGE_StaticMesh, false);
-	//NewMaterial->CacheShaders(EMaterialShaderPrecompileMode::Synchronous);
+	NewMaterial->CacheShaders(EMaterialShaderPrecompileMode::Background);
 
 	return NewMaterial;
 }

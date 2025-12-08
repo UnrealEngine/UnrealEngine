@@ -138,6 +138,8 @@ UObject* UMaterialFactoryWithAssetWizard::FactoryCreateNew(UClass* Class, UObjec
 		NewMaterial = NewObject<UMaterial>(InParent, Class, Name, Flags | RF_Transactional);
 	}
 
+	NewMaterial->CacheShaders(EMaterialShaderPrecompileMode::Background);
+
 	return NewMaterial;
 }
 
