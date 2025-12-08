@@ -327,5 +327,9 @@ namespace Jupiter
 		public bool EnableBlobReferenceChecks { get; set; } = false;
 		public bool EnableBuildStoreConsistencyCheck { get; set; } = false;
 		public bool AllowDeletesInBuildStore { get; set; } = false;
+		public bool CheckBuildStorePartialObjects { get; set; } = false;
+		public bool CheckBuildStoreMissingBlobs { get; set; } = false;
+		public int BuildStoreConsistencyMaxParallelBuilds { get; set; } = 4;
+		public int BuildStoreConsistencyMaxParallelBlobs { get; set; } = 4;
 	}
 }
