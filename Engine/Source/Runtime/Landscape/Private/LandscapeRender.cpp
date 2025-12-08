@@ -359,9 +359,6 @@ namespace UE::Landscape
 		static const bool bWaterPluginLoaded = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.WaterInfo.RenderMethod")) != nullptr;
 		bNeedsFixedGridVertexFactory |= bWaterPluginLoaded;
 
-		// We need the fixed grid vertex factory for runtime grass generation.
-		bNeedsFixedGridVertexFactory |= ShouldBuildGrassMapRenderingResources();
-
 		return bNeedsFixedGridVertexFactory;
 	}
 
@@ -1769,6 +1766,10 @@ void FLandscapeComponentSceneProxy::CreateRenderThreadResources(FRHICommandListB
 		SharedBuffers->VertexFactory = LandscapeVertexFactory;
 
 		bool bNeedsFixedGridVertexFactory = NeedsFixedGridVertexFactory(GetScene().GetShaderPlatform());
+
+		// We also need the fixed vertex factor for grass/physical materials : 
+		bNeedsFixedGridVertexFactory |= (SharedBuffers->GrassIndexBuffer != nullptr);
+
 		if (bNeedsFixedGridVertexFactory)
 		{
 			FLandscapeFixedGridVertexFactory* FixedLandscapeVertexFactory = new FLandscapeFixedGridVertexFactory(FeatureLevel);
