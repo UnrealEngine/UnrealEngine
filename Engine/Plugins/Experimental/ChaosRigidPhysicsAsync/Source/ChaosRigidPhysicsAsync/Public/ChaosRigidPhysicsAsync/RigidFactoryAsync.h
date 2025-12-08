@@ -22,9 +22,6 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL UE::Physics::FRigidSceneHandle CreateScene(const UE::Physics::FRigidDebugName& InName, const UE::Physics::IRigidSceneSettings* InSettings);
 		UE_INTERNAL virtual void DestroyScene(const UE::Physics::FRigidSceneHandle& InSceneHandle) override final;
 
-		// TODO_CHAOSAPI: Temp until solver is created through new API
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API UE::Physics::IRigidScene* CreateSceneFromSolver(Chaos::FPBDRigidsSolver* InSolver);
-
 	private:
 		TArray<UE::Physics::IRigidScene*> Scenes;
 	};

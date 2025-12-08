@@ -18,6 +18,13 @@
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "RigidPhysics/RigidScene.h"
 
+class FChaosScene;
+
+namespace Chaos
+{
+	class FPBDRigidsSolver;
+}
+
 namespace Chaos::Rigids::Async
 {
 	//
@@ -31,7 +38,12 @@ namespace Chaos::Rigids::Async
 	//
 	//
 
-	class UE_INTERNAL FRigidSceneAsyncGT : public UE::Physics::FRigidScene, public TSharedFromThis<FRigidSceneAsyncGT, ESPMode::ThreadSafe>
+	class UE_INTERNAL FRigidSceneAsyncGT 
+		: public UE::Physics::FRigidScene
+		, public TSharedFromThis<FRigidSceneAsyncGT, ESPMode::ThreadSafe>
+#if WITH_ENGINE
+		, public FGCObject
+#endif
 	{
 	public:
 		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(CHAOSRIGIDPHYSICSASYNC_API, FRigidSceneAsyncGT);
@@ -39,10 +51,21 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncGT(
 			const UE::Physics::FRigidDebugName& InName,
 			const FRigidSceneSettingsAsync& InSceneSettings);
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API FRigidSceneAsyncGT(
-			const UE::Physics::FRigidDebugName& InName,
-			FPBDRigidsSolver* InSolver);
 		virtual ~FRigidSceneAsyncGT();
+
+#if WITH_ENGINE
+		//
+		// Begin FGCObject
+		//
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override final;
+		virtual FString GetReferencerName() const
+		{
+			return "FRigidSceneAsyncGT";
+		}
+		//
+		// End FGCObject
+		//
+#endif
 
 		//
 		// Begin IRigidLockable
@@ -86,13 +109,14 @@ namespace Chaos::Rigids::Async
 		void OnPreSimulate(FReal Dt);
 		void OnPostSimulate(FReal Dt);
 		void UpdateRigidBodyInAccelerationStructure(FRigidBodyAsyncGT* Body);
+		FPBDRigidsSolver* GetSolver() const;
 
 		UE::Physics::FRigidDebugName Name;
 
 		FRigidSceneSettingsAsync SceneSettings;
 
-		FPBDRigidsSolver* Solver;
-		ISpatialAccelerationCollection<FAccelerationStructureHandle, FReal, 3>* SpatialAcceleration;
+		FChaosScene* Scene;
+		TObjectPtr<UObject> Owner;
 
 		TUniquePtr<FRigidBodyPoolAsyncGT> StaticBodyPool;
 		TUniquePtr<FRigidBodyPoolAsyncGT> DynamicBodyPool;
@@ -101,8 +125,8 @@ namespace Chaos::Rigids::Async
 
 		TUniquePtr<FRigidSceneAsyncPT> ScenePT;
 
-		// TODO_CHAOSAPI: Temp until solver is created through new API
-		bool bOwnsSolver;
+		// TODO_CHAOSAPI: Temp until Scene is always created through new API
+		bool bOwnsScene;
 	};
 
 

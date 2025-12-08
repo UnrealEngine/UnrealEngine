@@ -54,18 +54,6 @@ namespace Chaos::Rigids::Async
 		return FRigidSceneHandle();
 	}
 
-	UE::Physics::IRigidScene* FRigidFactoryAsync::CreateSceneFromSolver(FPBDRigidsSolver* InSolver)
-	{
-		using namespace UE::Physics;
-
-		FRigidSceneAsyncGT* Scene = new FRigidSceneAsyncGT(FRigidDebugName::Make(*InSolver->GetDebugName().ToString()), InSolver);
-		Scenes.Add(Scene);
-
-		Scene->Startup();
-
-		return Scene;
-	}
-
 	void FRigidFactoryAsync::DestroyScene(const UE::Physics::FRigidSceneHandle& InSceneHandle)
 	{
 		using namespace UE::Physics;

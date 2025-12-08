@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
+#include "Chaos/ChaosScene.h"
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidModifier.h"
 
@@ -15,39 +16,40 @@ namespace Chaos::Rigids::Async
 		: UE::Physics::FRigidScene()
 		, Name(InName)
 		, SceneSettings(InSceneSettings)
-		, Solver(nullptr)
-		, SpatialAcceleration(nullptr)
+		, Scene(nullptr)
+		, Owner()
 		, StaticBodyPool()
 		, DynamicBodyPool()
 		, SceneModifiers()
 		, ScenePT()
-		, bOwnsSolver(false)
-	{
-		ConstructScene();
-	}
-
-	FRigidSceneAsyncGT::FRigidSceneAsyncGT(
-		const UE::Physics::FRigidDebugName& InName,
-		FPBDRigidsSolver* InSolver)
-		: UE::Physics::FRigidScene()
-		, Name(InName)
-		, SceneSettings()
-		, Solver(InSolver)
-		, SpatialAcceleration(nullptr)
-		, StaticBodyPool()
-		, DynamicBodyPool()
-		, SceneModifiers()
-		, ScenePT()
-		, bOwnsSolver(false)
+		, bOwnsScene(false)
 	{
 		ConstructScene();
 	}
 
 	FRigidSceneAsyncGT::~FRigidSceneAsyncGT()
 	{
-		check(Solver == nullptr);
-
 		DestructScene();
+	}
+
+#if WITH_ENGINE
+	void FRigidSceneAsyncGT::AddReferencedObjects(FReferenceCollector& Collector)
+	{
+		Collector.AddReferencedObject(Owner);
+		if (Scene != nullptr)
+		{
+			Scene->AddReferencedObjects(Collector);
+		}
+	}
+#endif
+
+	FPBDRigidsSolver* FRigidSceneAsyncGT::GetSolver() const
+	{
+		if (Scene != nullptr)
+		{
+			return Scene->GetSolver();
+		}
+		return nullptr;
 	}
 
 	void FRigidSceneAsyncGT::ConstructScene()
@@ -82,43 +84,31 @@ namespace Chaos::Rigids::Async
 	{
 		using namespace UE::Physics;
 
-		if (Solver == nullptr)
+		if (Scene == nullptr)
 		{
-			// TODO_CHAOSAPI: We should contain an FChaosScene here rather than a raw FPBDRigidsSolver because
-			// FChaosScene holds the spatail acceleration. However FPhysicsScene_Chaos inherits FChaosScene so
-			// we need to break that inheritance first. Or more likely, extract the context of FChaosScene into
-			// a new class which can be used here and there.
-
-			// NOTE: Not using full Async for now - it works but it complicates testing (time shift and interpolation)
-			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
-			Solver = Module->CreateSolver(/*Owner=*/nullptr, SceneSettings.AsyncDt, SceneSettings.ThreadingMode, FName(*Name.Value()));
-			bOwnsSolver = true;
+			Scene = new FChaosScene(Owner, SceneSettings.AsyncDt, FName(*Name.Value()));
+			bOwnsScene = true;
 		}
 
-		ScenePT->Startup(GetHandle(), Solver);
+		ScenePT->Startup(GetHandle(), Scene->GetSolver());
 	}
 
 	void FRigidSceneAsyncGT::Shutdown()
 	{
 		ScenePT->Shutdown();
 
-		if (Solver != nullptr)
+		if (Scene != nullptr)
 		{
-			if (bOwnsSolver)
-			{
-				FChaosSolversModule* Module = FChaosSolversModule::GetModule();
-				Module->DestroySolver(Solver);
-				bOwnsSolver = false;
-			}
-			else
-			{
-				// From FPhysicsSolverBase::DestroySolver - we have no easy way to flush commands so this will do for now
-				Solver->SetThreadingMode_External(EThreadingModeTemp::SingleThread);
-				Solver->AdvanceAndDispatch_External(0);	//flush any pending commands are executed (for example unregister object)
-			}
+			Scene->Flush();
 
-			Solver = nullptr;
+			if (bOwnsScene)
+			{
+				delete Scene;
+			}
 		}
+
+		Scene = nullptr;
+		bOwnsScene = false;
 	}
 
 	void FRigidSceneAsyncGT::RegisterBodyContainer(UE::Physics::IRigidBodyContainer* InContainer)
@@ -148,7 +138,7 @@ namespace Chaos::Rigids::Async
 
 		UE_RIGIDPHYSICS_CHECK(IsInGameThreadContext());
 
-		if (Solver != nullptr)
+		if (FPBDRigidsSolver* Solver = GetSolver())
 		{
 			switch (InLockType)
 			{
@@ -168,15 +158,15 @@ namespace Chaos::Rigids::Async
 
 		UE_RIGIDPHYSICS_CHECK(IsInGameThreadContext());
 
-		if (Solver != nullptr)
+		if (FPBDRigidsSolver* Solver = GetSolver())
 		{
 			switch (InLockType)
 			{
 			case ERigidLockType::ReadOnly:
-				Solver->GetExternalDataLock_External().ReadUnlock();
+				Scene->GetSolver()->GetExternalDataLock_External().ReadUnlock();
 				break;
 			case ERigidLockType::ReadWrite:
-				Solver->GetExternalDataLock_External().WriteUnlock();
+				Scene->GetSolver()->GetExternalDataLock_External().WriteUnlock();
 				break;
 			}
 		}
@@ -184,37 +174,46 @@ namespace Chaos::Rigids::Async
 
 	void FRigidSceneAsyncGT::ActivateBody(FRigidBodyAsyncGT* InBody)
 	{
-		if (!InBody->IsActive())
+		if (FPBDRigidsSolver* Solver = GetSolver())
 		{
-			UE_RIGIDPHYSICS_CHECK(InBody->GetProxy() != nullptr);
+			if (!InBody->IsActive())
+			{
+				UE_RIGIDPHYSICS_CHECK(InBody->GetProxy() != nullptr);
 
-			// NOTE: Solver handles GT and PT Particles but we need to create a wrapper on the PT.
-			Solver->RegisterObject(InBody->GetProxy());
+				// NOTE: ChaosScene handles both GT and PT Particles.
+				TArray<FPhysicsActorHandle> ActorHandles;
+				ActorHandles.Add(InBody->GetProxy());
+				Scene->AddActorsToScene_AssumesLocked(ActorHandles);
 
-			// NOTE: Currently this does nothing because Solver->RegisterObject will activate the particle
-			// via the dirty proxy mechanism.
-			Solver->EnqueueCommandImmediate(
-				[BodyHandle = InBody->GetHandle(), this]()
-				{
-					ScenePT->ActivateBody(BodyHandle);
-				});
+				// NOTE: Currently this does nothing because Solver->RegisterObject which is called by
+				// AddActorsToScene_AssumesLocked will activate the particle via the dirty proxy mechanism.
+				Solver->EnqueueCommandImmediate(
+					[BodyHandle = InBody->GetHandle(), this]()
+					{
+						ScenePT->ActivateBody(BodyHandle);
+					});
+			}
 		}
 	}
 
 	void FRigidSceneAsyncGT::DeactivateBody(FRigidBodyAsyncGT* InBody)
 	{
-		if (InBody->IsActive())
+		if (FPBDRigidsSolver* Solver = GetSolver())
 		{
-			UE_RIGIDPHYSICS_CHECK(InBody->GetProxy() != nullptr);
+			if (InBody->IsActive())
+			{
+				UE_RIGIDPHYSICS_CHECK(InBody->GetProxy() != nullptr);
 
-			Solver->EnqueueCommandImmediate(
-				[BodyHandle = InBody->GetHandle(), this]()
-				{
-					ScenePT->DeactivateBody(BodyHandle);
-				});
+				Solver->EnqueueCommandImmediate(
+					[BodyHandle = InBody->GetHandle(), this]()
+					{
+						ScenePT->DeactivateBody(BodyHandle);
+					});
 
-			// NOTE: Solver handles GT and PT
-			Solver->UnregisterObject(InBody->GetProxy());
+				// No FChaosScene::RemoveActorsFromScene_AssumesLocked, but it should do this...
+				FChaosEngineInterface::RemoveActorFromSolver(InBody->GetProxy(), Solver);
+				Scene->RemoveActorFromAccelerationStructure(InBody->GetProxy());
+			}
 		}
 	}
 
@@ -230,11 +229,14 @@ namespace Chaos::Rigids::Async
 			BodyGT = StaticBodyPool->CreateBody(InName, InMovementType);
 			if (BodyGT != nullptr)
 			{
-				Solver->EnqueueCommandImmediate(
-					[this, BodyHandle = BodyGT->GetHandle(), Proxy = BodyGT->GetProxy()]()
-					{
-						ScenePT->CreateStaticBodyPT(BodyHandle, Proxy);
-					});
+				if (FPBDRigidsSolver* Solver = GetSolver())
+				{
+					Solver->EnqueueCommandImmediate(
+						[this, BodyHandle = BodyGT->GetHandle(), Proxy = BodyGT->GetProxy()]()
+						{
+							ScenePT->CreateStaticBodyPT(BodyHandle, Proxy);
+						});
+				}
 			}
 		}
 		else
@@ -242,11 +244,14 @@ namespace Chaos::Rigids::Async
 			BodyGT = DynamicBodyPool->CreateBody(InName, InMovementType);
 			if (BodyGT != nullptr)
 			{
-				Solver->EnqueueCommandImmediate(
-					[this, BodyHandle = BodyGT->GetHandle(), Proxy = BodyGT->GetProxy()]()
-					{
-						ScenePT->CreateDynamicBodyPT(BodyHandle, Proxy);
-					});
+				if (FPBDRigidsSolver* Solver = GetSolver())
+				{
+					Solver->EnqueueCommandImmediate(
+						[this, BodyHandle = BodyGT->GetHandle(), Proxy = BodyGT->GetProxy()]()
+						{
+							ScenePT->CreateDynamicBodyPT(BodyHandle, Proxy);
+						});
+				}
 			}
 		}
 
@@ -260,16 +265,22 @@ namespace Chaos::Rigids::Async
 
 		FRigidObjectId BodyPoolId = InBody->GetHandle().GetContainerHandle().GetId();
 		IRigidBodyContainer* BodyPool = (BodyPoolId == StaticBodyPool->GetHandle().GetId()) ? StaticBodyPool.Get() : DynamicBodyPool.Get();
-		UE_RIGIDPHYSICS_CHECK(BodyPool != nullptr);
-		UE_RIGIDPHYSICS_CHECK(BodyPool->GetHandle().GetId() == BodyPoolId);
 
-		Solver->EnqueueCommandImmediate(
-			[this, BodyHandle = InBody->GetHandle()]()
+		if (BodyPool != nullptr)
+		{
+			UE_RIGIDPHYSICS_CHECK(BodyPool->GetHandle().GetId() == BodyPoolId);
+
+			if (FPBDRigidsSolver* Solver = GetSolver())
 			{
-				ScenePT->DestroyBodyPT(BodyHandle);
-			});
+				Solver->EnqueueCommandImmediate(
+					[this, BodyHandle = InBody->GetHandle()]()
+					{
+						ScenePT->DestroyBodyPT(BodyHandle);
+					});
+			}
 
-		BodyPool->DestroyBody(InBody);
+			BodyPool->DestroyBody(InBody);
+		}
 	}
 
 	void FRigidSceneAsyncGT::RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier)
@@ -278,11 +289,14 @@ namespace Chaos::Rigids::Async
 
 		SceneModifiers.Add(Modifier);
 
-		Solver->EnqueueCommandImmediate(
-			[Modifier, this]()
-			{
-				ScenePT->RegisterModifier(Modifier);
-			});
+		if (FPBDRigidsSolver* Solver = GetSolver())
+		{
+			Solver->EnqueueCommandImmediate(
+				[Modifier, this]()
+				{
+					ScenePT->RegisterModifier(Modifier);
+				});
+		}
 	}
 
 	void FRigidSceneAsyncGT::UnregisterModifier(UE::Physics::IRigidSceneModifier* Modifier)
@@ -291,11 +305,14 @@ namespace Chaos::Rigids::Async
 
 		SceneModifiers.Remove(Modifier);
 
-		Solver->EnqueueCommandImmediate(
+		if (FPBDRigidsSolver* Solver = GetSolver())
+		{
+			Solver->EnqueueCommandImmediate(
 			[Modifier, this]()
 			{
 				ScenePT->UnregisterModifier(Modifier);
 			});
+		}
 	}
 
 	bool FRigidSceneAsyncGT::Query(const UE::Physics::FRigidQueryDesc& QueryDesc, TArray<UE::Physics::FRigidQueryHit>& OutHits)
@@ -310,16 +327,16 @@ namespace Chaos::Rigids::Async
 	{
 		CheckGameWriteLocked();
 
-		if (Solver != nullptr)
-		{
-			OnPreSimulate(Dt);
+		OnPreSimulate(Dt);
 
+		if (FPBDRigidsSolver* Solver = GetSolver())
+		{
 			Solver->AdvanceAndDispatch_External(Dt);
 			Solver->WaitOnPendingTasks_External();
 			Solver->UpdateGameThreadStructures();
-
-			OnPostSimulate(Dt);
 		}
+
+		OnPostSimulate(Dt);
 	}
 
 	void FRigidSceneAsyncGT::OnRigidBodyTransformUpdated(FRigidBodyAsyncGT* Body)
@@ -330,29 +347,12 @@ namespace Chaos::Rigids::Async
 	void FRigidSceneAsyncGT::UpdateRigidBodyInAccelerationStructure(FRigidBodyAsyncGT* Body)
 	{
 		using namespace Chaos;
-		if (Body == nullptr)
-		{
-			return;
-		}
 
-		if (Body->GetProxy() != nullptr)
+		if ((Body != nullptr) && (Body->GetProxy() != nullptr) && (Scene != nullptr))
 		{
-			if (FGeometryParticle* Particle = Body->GetProxy()->GetParticle_LowLevel())
+			if (Body->IsActive())
 			{
-				if (SpatialAcceleration != nullptr)
-				{
-					const FBounds3d Bounds = Body->GetBounds();
-					const FAABB3 WorldBounds = FAABB3(Bounds.Min, Bounds.Max);
-					const bool bHasBounds = !WorldBounds.IsFull();
-
-					FAccelerationStructureHandle AccelerationHandle(Particle);
-					SpatialAcceleration->UpdateElementIn(AccelerationHandle, WorldBounds, bHasBounds, Body->GetProxyAPI().SpatialIdx());
-				}
-
-				if (Solver != nullptr)
-				{
-					Solver->UpdateParticleInAccelerationStructure_External(Particle, EPendingSpatialDataOperation::Update);
-				}
+				Scene->UpdateActorInAccelerationStructure(Body->GetProxy());
 			}
 		}
 	}

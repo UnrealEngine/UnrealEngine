@@ -235,11 +235,10 @@ namespace Chaos::Rigids::Async
 		ProxyAPI.SetR(InTransform.GetRotation());
 		ProxyAPI.UpdateShapeBounds();
 
-		// TODO_CHAOSAPI: when we have the Spatial Acceleration working
-		//if (FRigidSceneAsyncGT* Scene = GetScene())
-		//{
-		//	Scene->OnRigidBodyTransformUpdated(this);
-		//}
+		if (FRigidSceneAsyncGT* Scene = GetScene())
+		{
+			Scene->OnRigidBodyTransformUpdated(this);
+		}
 	}
 
 	void FRigidBodyAsyncGT::SetKinematicTarget(const FTransform& InTransform)
