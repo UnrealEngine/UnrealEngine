@@ -545,6 +545,14 @@ struct FShaderCompilerCounters
 	UPROPERTY()
 	uint32 MaxActiveAgentCores = 0;
 
+	/** Largest violation of shader compiler memory. */
+	UPROPERTY()
+	int64 LargestViolationMemorySizeInBytes = 0;
+
+	/** Largest violation of shader compiler memory - worker count */
+	UPROPERTY()
+	int32 LargestViolationWorkerCount = 0;
+
 	FShaderCompilerCounters& operator+=(const FShaderCompilerCounters& Other)
 	{
 		AccumulatedLocalWorkerIdleTime += Other.AccumulatedLocalWorkerIdleTime;
@@ -581,6 +589,11 @@ struct FShaderCompilerCounters
 		CacheMemBudget += Other.CacheMemBudget;
 		MaxRemoteAgents += Other.MaxRemoteAgents;
 		MaxActiveAgentCores += Other.MaxActiveAgentCores;
+		if (Other.LargestViolationMemorySizeInBytes > LargestViolationMemorySizeInBytes)
+		{
+			LargestViolationMemorySizeInBytes = Other.LargestViolationMemorySizeInBytes;
+			LargestViolationWorkerCount = Other.LargestViolationWorkerCount;
+		}
 
 		return *this;
 	}
@@ -846,6 +859,9 @@ public:
 
 	/** Informs statistics about a new worker diagnostics for a finished job batch. */
 	void RegisterWorkerDiagnostics(const FShaderCompileWorkerDiagnostics& InDiagnostics, FString&& InBatchLabel, int32 InBatchSize, uint32 InWorkerId);
+
+	/** Informs statistics about shader memory violation */
+	void RegisterMemoryViolation(const int64 InMemorySizeInBytes, const int32 InWorkerCount);
 
 	ENGINE_API void GatherAnalytics(const FString& BaseName, TArray<FAnalyticsEventAttribute>& Attributes);
 

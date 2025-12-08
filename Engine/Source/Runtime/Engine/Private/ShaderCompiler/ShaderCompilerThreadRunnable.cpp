@@ -58,6 +58,7 @@ static constexpr int32 GSingleThreadedRunsMaxCount = (1 << 24);
 static const TCHAR* GWorkerInputFilename = TEXT("WorkerInputOnly.in");
 static const TCHAR* GWorkerOutputFilename = TEXT("WorkerOutputOnly.out");
 
+TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWMemoryViolationSize, TEXT("AsyncCompilation/SCWMemoryViolationSize"));
 TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWMemory, TEXT("AsyncCompilation/SCWMemory"));
 TRACE_DECLARE_INT_COUNTER(AsyncCompilationSCWsActive, TEXT("AsyncCompilation/SCWsActive"));
 
@@ -1096,8 +1097,15 @@ void FShaderCompileThreadRunnable::CheckMemoryLimitViolation()
 		{
 			MemoryMonitoringState.LastTimeOfSuspeningOrResumingWorkers = CurrentTime;
 
+			const int32 NumAvailableWorkers = GetNumberOfAvailableWorkers();
+			const int64 MemoryViolationInBytes = LimitInfo.MemoryUsed - LimitInfo.MemoryLimit;
+
+			if (GShaderCompilerStats)
+				GShaderCompilerStats->RegisterMemoryViolation(MemoryViolationInBytes, NumAvailableWorkers);
+			TRACE_COUNTER_SET(AsyncCompilationSCWMemoryViolationSize, MemoryViolationInBytes);
+
 			// Try to halve the number of workers
-			const int32 NumWorkersToSuspend = GetNumberOfAvailableWorkers() / 2;
+			const int32 NumWorkersToSuspend = NumAvailableWorkers / 2;
 
 			int32 NumBackloggedJobs = 0;
 			const int32 NumSuspendedWorkers = SuspendWorkersAndBacklogJobs(NumWorkersToSuspend, &NumBackloggedJobs);

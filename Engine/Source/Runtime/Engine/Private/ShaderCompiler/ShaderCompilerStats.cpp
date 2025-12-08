@@ -312,6 +312,15 @@ void FShaderCompilerStats::WriteStatSummary()
 		*FormatNumber(Counters.JobsCompleted),
 		*PrintJobsCompletedPercentageToString(Counters.JobsAssigned, Counters.JobsCompleted));
 
+	if (Counters.LargestViolationMemorySizeInBytes > 0)
+	{
+		UE_LOG(LogShaderCompilers, Display,
+			TEXT("Shader compilation violated current memory limit by %d MiB (%lld bytes). Total worker count %d."),
+			static_cast<int32>(Counters.LargestViolationMemorySizeInBytes / 1024 / 1024),
+			Counters.LargestViolationMemorySizeInBytes,
+			Counters.LargestViolationWorkerCount);
+	}
+
 	if (Counters.TimesLocalWorkersWereIdle > 0.0)
 	{
 		UE_LOG(LogShaderCompilers, Display, TEXT("Average time worker was idle: %.2f s"), Counters.AccumulatedLocalWorkerIdleTime / Counters.TimesLocalWorkersWereIdle);
@@ -1023,6 +1032,17 @@ void FShaderCompilerStats::RegisterWorkerDiagnostics(const FShaderCompileWorkerD
 	NewDiagnosticsInfo.BatchLabel = MoveTemp(InBatchLabel);
 	NewDiagnosticsInfo.BatchSize = InBatchSize;
 	NewDiagnosticsInfo.WorkerId = InWorkerId;
+}
+
+void FShaderCompilerStats::RegisterMemoryViolation(const int64 InMemorySizeInBytes, const int32 InWorkerCount)
+{
+	FScopeLock Lock(&CompileStatsLock);
+
+	if (InMemorySizeInBytes < Counters.LargestViolationMemorySizeInBytes)
+		return;
+
+	Counters.LargestViolationMemorySizeInBytes = InMemorySizeInBytes;
+	Counters.LargestViolationWorkerCount = InWorkerCount;
 }
 
 void FShaderCompilerMaterialCounters::WriteStatSummary(const TCHAR* AggregatedSuffix)
