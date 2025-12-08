@@ -162,8 +162,7 @@ void FChaosVDEngineEditorBridge::SerializeCollisionChannelsNames()
 
 	if (UCollisionProfile* CollisionProfileData = UCollisionProfile::Get())
 	{
-		constexpr int32 MaxSupportedChannels = 32;
-		for (int32 ChannelIndex = 0; ChannelIndex < MaxSupportedChannels; ++ChannelIndex)
+		for (int32 ChannelIndex = 0; ChannelIndex < FChaosVDCollisionChannelsInfoContainer::MaxSupportedChannels; ++ChannelIndex)
 		{
 			FChaosVDCollisionChannelInfo Info;
 			Info.DisplayName = CollisionProfileData->ReturnChannelNameFromContainerIndex(ChannelIndex).ToString();

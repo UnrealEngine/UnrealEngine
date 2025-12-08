@@ -17,7 +17,7 @@ Chaos::Filter::FQueryFilterData CreateChaosQueryFilterData(const uint8 MyChannel
 	if (ObjectParam.IsValid())
 	{
 		FPhysicsObjectQueryFilterBuilder Builder;
-		Builder.SetObjectTypes(ObjectParam.GetQueryBitfield());
+		Builder.SetObjectTypes(ObjectParam.GetQueryBitfield64());
 		Builder.SetMultiQuery(bMultitrace);
 		Builder.SetMaskFilter(ObjectParam.IgnoreMask);
 		Builder.SetFlags(FlagsToSet, true);

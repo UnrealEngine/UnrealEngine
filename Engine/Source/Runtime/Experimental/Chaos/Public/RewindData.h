@@ -1017,7 +1017,7 @@ struct FPerShapeDataStateBase
 
 	template <typename TParticle>
 	UE_DEPRECATED(5.8, "This is unused and will be removed. Use GetCombinedShapeFilterData instead")
-	static const FCollisionFilterData& GetQueryData(const FPerShapeDataStateBase* State, const TParticle& Particle, int32 ShapeIdx)
+	static FCollisionFilterData GetQueryData(const FPerShapeDataStateBase* State, const TParticle& Particle, int32 ShapeIdx)
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return State && State->CollisionData.IsSet() ? State->CollisionData.Read().GetQueryData() : Particle.ShapesArray()[ShapeIdx]->GetQueryData();
@@ -1044,7 +1044,7 @@ public:
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.8, "This is unused and will be removed. Use GetCombinedShapeFilterData instead")
-	const FCollisionFilterData& GetQueryData() const { return FPerShapeDataStateBase::GetQueryData(State, Particle, ShapeIdx); }
+	FCollisionFilterData GetQueryData() const { return FPerShapeDataStateBase::GetQueryData(State, Particle, ShapeIdx); }
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 private:
 	const FPerShapeDataStateBase* State;

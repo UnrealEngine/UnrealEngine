@@ -391,7 +391,7 @@ void FChaosVDCollisionObjectParamsCustomization::CustomizeChildren(TSharedRef<IP
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(CachedCollisionChannelInfos->CustomChannelsNames[ChannelIndex].DisplayName))
+			.Text(FText::FromString(ChannelInfo.DisplayName))
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		]
 		.ValueContent()

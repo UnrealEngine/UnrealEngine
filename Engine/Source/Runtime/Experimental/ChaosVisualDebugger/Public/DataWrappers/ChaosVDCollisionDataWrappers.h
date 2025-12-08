@@ -496,6 +496,8 @@ USTRUCT()
 struct FChaosVDCollisionChannelsInfoContainer
 {
 	GENERATED_BODY()
+	
+	UE_INTERNAL static constexpr int32 MaxSupportedChannels = 32;
 
 	CHAOSVDRUNTIME_API static FStringView WrapperTypeName;
 

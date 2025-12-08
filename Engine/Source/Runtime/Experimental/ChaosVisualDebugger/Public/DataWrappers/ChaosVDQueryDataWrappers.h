@@ -71,7 +71,7 @@ struct FChaosVDCollisionObjectQueryParams : public FChaosVDWrapperDataBase
 	template <typename TOther>
 	void CopyFrom(const TOther& Other)
 	{
-		ObjectTypesToQuery = Other.ObjectTypesToQuery;
+		ObjectTypesToQuery = Other.GetObjectTypesToQuery();
 		IgnoreMask = Other.IgnoreMask;
 		bHasValidData = true;
 	}

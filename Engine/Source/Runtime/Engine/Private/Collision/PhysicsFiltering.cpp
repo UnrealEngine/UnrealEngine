@@ -7,16 +7,16 @@ void ExtractResponses(const FCollisionResponseContainer& InResponses, uint64& Bl
 {
 	BlockingBits = 0;
 	TouchingBits = 0;
-	for (int32 i = 0; i < UE_ARRAY_COUNT(InResponses.EnumArray); i++)
+	constexpr uint64 Count = UE_ARRAY_COUNT(InResponses.EnumArray);
+	for (uint64 i = 0; i < Count; ++i)
 	{
+		const uint64 ChannelBit = (1LLU << i);
 		if (InResponses.EnumArray[i] == ECR_Block)
 		{
-			const uint32 ChannelBit = (1LLU << i);
 			BlockingBits |= ChannelBit;
 		}
 		else if (InResponses.EnumArray[i] == ECR_Overlap)
 		{
-			const uint32 ChannelBit = (1LLU << i);
 			TouchingBits |= ChannelBit;
 		}
 	}

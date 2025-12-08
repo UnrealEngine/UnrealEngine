@@ -347,79 +347,104 @@ struct FCollisionResponseParams
 struct FCollisionQueryFlag
 {
 private:
-	int32 AllObjectQueryFlag;
-	int32 AllStaticObjectQueryFlag;
+	static constexpr uint32 MaxCollisionChannelCount = ECC_MAX - 1;
+	int64 AllObjectQueryFlag;
+	int64 AllStaticObjectQueryFlag;
+
+	static int64 ToBitMask(ECollisionChannel QueryChannel)
+	{
+		const int32 Result = ECC_TO_BITFIELD(QueryChannel);
+		return Result;
+	}
 
 	FCollisionQueryFlag()
 	{
-		AllObjectQueryFlag = 0xFFFFFFFF;
-		AllStaticObjectQueryFlag = ECC_TO_BITFIELD(ECC_WorldStatic);
+		AllObjectQueryFlag = std::numeric_limits<uint64>::max();
+		AllStaticObjectQueryFlag = ToBitMask(ECC_WorldStatic);
 	}
 
 public:
 	static ENGINE_API FCollisionQueryFlag& Get();
 
+	UE_DEPRECATED(5.8, "Use GetAllObjectsQueryFlag64")
 	int32 GetAllObjectsQueryFlag()
+	{
+		return (int32)GetAllObjectsQueryFlag64();
+	}
+
+	int64 GetAllObjectsQueryFlag64() const
 	{
 		// this doesn't really verify trace queries to come this way
 		return AllObjectQueryFlag;
 	}
-
+	
+	UE_DEPRECATED(5.8, "Use GetAllStaticObjectsQueryFlag64")
 	int32 GetAllStaticObjectsQueryFlag()
+	{
+		return (int32)GetAllStaticObjectsQueryFlag64();
+	}
+
+	int64 GetAllStaticObjectsQueryFlag64() const
 	{
 		return AllStaticObjectQueryFlag;
 	}
-
+	
+	UE_DEPRECATED(5.8, "Use GetAllDynamicObjectsQueryFlag64")
 	int32 GetAllDynamicObjectsQueryFlag()
+	{
+		return (int32)GetAllDynamicObjectsQueryFlag64();
+	}
+
+	int64 GetAllDynamicObjectsQueryFlag64() const
 	{
 		return (AllObjectQueryFlag & ~AllStaticObjectQueryFlag);
 	}
 
 	void AddToAllObjectsQueryFlag(ECollisionChannel NewChannel)
 	{
-		if (ensure ((int32)NewChannel < 32))
+		if (ensure ((int32)NewChannel < MaxCollisionChannelCount))
 		{
-			SetAllObjectsQueryFlag (AllObjectQueryFlag |= ECC_TO_BITFIELD(NewChannel));
+			SetAllObjectsQueryFlag (AllObjectQueryFlag |= ToBitMask(NewChannel));
 		}
 	}
 
 	void AddToAllStaticObjectsQueryFlag(ECollisionChannel NewChannel)
 	{
-		if (ensure ((int32)NewChannel < 32))
+		if (ensure ((int32)NewChannel < MaxCollisionChannelCount))
 		{
-			SetAllStaticObjectsQueryFlag (AllStaticObjectQueryFlag |= ECC_TO_BITFIELD(NewChannel));
+			SetAllStaticObjectsQueryFlag (AllStaticObjectQueryFlag |= ToBitMask(NewChannel));
 		}
 	}
 
 	void RemoveFromAllObjectsQueryFlag(ECollisionChannel NewChannel)
 	{
-		if (ensure ((int32)NewChannel < 32))
+		if (ensure ((int32)NewChannel < MaxCollisionChannelCount))
 		{
-			SetAllObjectsQueryFlag (AllObjectQueryFlag &= ~ECC_TO_BITFIELD(NewChannel));
+			SetAllObjectsQueryFlag (AllObjectQueryFlag &= ~ToBitMask(NewChannel));
 		}
 	}
 
 	void RemoveFromAllStaticObjectsQueryFlag(ECollisionChannel NewChannel)
 	{
-		if (ensure ((int32)NewChannel < 32))
+		if (ensure ((int32)NewChannel < MaxCollisionChannelCount))
 		{
-			SetAllStaticObjectsQueryFlag (AllObjectQueryFlag &= ~ECC_TO_BITFIELD(NewChannel));
+			SetAllStaticObjectsQueryFlag (AllStaticObjectQueryFlag &= ~ToBitMask(NewChannel));
 		}
 	}
 
-	void SetAllObjectsQueryFlag(int32 NewQueryFlag)
+	void SetAllObjectsQueryFlag(int64 NewQueryFlag)
 	{
 		// if all object query has changed, make sure to apply to static object query
 		AllObjectQueryFlag = NewQueryFlag;
 		AllStaticObjectQueryFlag = AllObjectQueryFlag & AllStaticObjectQueryFlag;
 	}
 
-	void SetAllStaticObjectsQueryFlag(int32 NewQueryFlag)
+	void SetAllStaticObjectsQueryFlag(int64 NewQueryFlag)
 	{
 		AllStaticObjectQueryFlag = NewQueryFlag;
 	}
 
-	void SetAllDynamicObjectsQueryFlag(int32 NewQueryFlag)
+	void SetAllDynamicObjectsQueryFlag(int64 NewQueryFlag)
 	{
 		AllStaticObjectQueryFlag = AllObjectQueryFlag & ~NewQueryFlag;
 	}
@@ -428,6 +453,23 @@ public:
 /** Structure that contains list of object types the query is intersted in.  */
 struct FCollisionObjectQueryParams
 {
+private:
+	int64 ObjectTypesToQuery64 = 0;
+
+	void UpdateDeprecatedObjectTypesToQuery()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ObjectTypesToQuery = (int32)ObjectTypesToQuery64;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	static int64 ToBitMask(ECollisionChannel QueryChannel)
+	{
+		const int32 Result = ECC_TO_BITFIELD(QueryChannel);
+		return Result;
+	}
+public:
+
 	enum InitType
 	{
 		AllObjects,
@@ -435,27 +477,47 @@ struct FCollisionObjectQueryParams
 		AllDynamicObjects
 	};
 
+	int64 GetObjectTypesToQuery() const
+	{
+		return ObjectTypesToQuery64;
+	}
+
+	void SetObjectTypesToQuery(int64 InObjectTypesToQuery)
+	{
+		ObjectTypesToQuery64 = InObjectTypesToQuery;
+		UpdateDeprecatedObjectTypesToQuery();
+	}
+
 	/** Set of object type queries that it is interested in **/
-	int32 ObjectTypesToQuery;
+	UE_DEPRECATED(5.8, "Use Get/Set ObjectTypesToQuery instead.")
+	int32 ObjectTypesToQuery = 0;
 
 	/** Extra filtering done during object query. See declaration for filtering logic */
 	FMaskFilter IgnoreMask;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FCollisionObjectQueryParams(const FCollisionObjectQueryParams&) = default;
+	FCollisionObjectQueryParams(FCollisionObjectQueryParams&&) = default;
+	FCollisionObjectQueryParams& operator=(const FCollisionObjectQueryParams&) = default;
+	FCollisionObjectQueryParams& operator=(FCollisionObjectQueryParams&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	FCollisionObjectQueryParams()
-		: ObjectTypesToQuery(0)
+		: ObjectTypesToQuery64(0)
 		, IgnoreMask(0)
 	{
 	}
 
 	FCollisionObjectQueryParams(ECollisionChannel QueryChannel)
 	{
-		ObjectTypesToQuery = ECC_TO_BITFIELD(QueryChannel);
+		ObjectTypesToQuery64 = ToBitMask(QueryChannel);
 		IgnoreMask = 0;
+		UpdateDeprecatedObjectTypesToQuery();
 	}
 
 	FCollisionObjectQueryParams(const TArray<TEnumAsByte<EObjectTypeQuery> > & ObjectTypes)
 	{
-		ObjectTypesToQuery = 0;
+		ObjectTypesToQuery64 = 0;
 
 		for (auto Iter = ObjectTypes.CreateConstIterator(); Iter; ++Iter)
 		{
@@ -470,63 +532,73 @@ struct FCollisionObjectQueryParams
 		switch (QueryType)
 		{
 		case AllObjects:
-			ObjectTypesToQuery = FCollisionQueryFlag::Get().GetAllObjectsQueryFlag();
+			ObjectTypesToQuery64 = FCollisionQueryFlag::Get().GetAllObjectsQueryFlag64();
 			break;
 		case AllStaticObjects:
-			ObjectTypesToQuery = FCollisionQueryFlag::Get().GetAllStaticObjectsQueryFlag();
+			ObjectTypesToQuery64 = FCollisionQueryFlag::Get().GetAllStaticObjectsQueryFlag64();
 			break;
 		case AllDynamicObjects:
-			ObjectTypesToQuery = FCollisionQueryFlag::Get().GetAllDynamicObjectsQueryFlag();
+			ObjectTypesToQuery64 = FCollisionQueryFlag::Get().GetAllDynamicObjectsQueryFlag64();
 			break;
 		}
 
 		IgnoreMask = 0;
-		
+		UpdateDeprecatedObjectTypesToQuery();
 	};
 
 	// to do this, use ECC_TO_BITFIELD to convert to bit field
 	// i.e. FCollisionObjectQueryParams ( ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic) )
-	FCollisionObjectQueryParams(int32 InObjectTypesToQuery)
+	FCollisionObjectQueryParams(int64 InObjectTypesToQuery)
 	{
-		ObjectTypesToQuery = InObjectTypesToQuery;
+		ObjectTypesToQuery64 = InObjectTypesToQuery;
+		UpdateDeprecatedObjectTypesToQuery();
 		IgnoreMask = 0;
 		DoVerify();
 	}
 
 	void AddObjectTypesToQuery(ECollisionChannel QueryChannel)
 	{
-		ObjectTypesToQuery |= ECC_TO_BITFIELD(QueryChannel);
+		ObjectTypesToQuery64 |= ToBitMask(QueryChannel);
+		UpdateDeprecatedObjectTypesToQuery();
 		DoVerify();
 	}
 
 	void RemoveObjectTypesToQuery(ECollisionChannel QueryChannel)
 	{
-		ObjectTypesToQuery &= ~ECC_TO_BITFIELD(QueryChannel);
+		ObjectTypesToQuery64 &= ~ToBitMask(QueryChannel);
+		UpdateDeprecatedObjectTypesToQuery();
 		DoVerify();
 	}
 
+	UE_DEPRECATED(5.8, "Use GetQueryBitfield64")
 	int32 GetQueryBitfield() const
+	{
+		return (int32)GetQueryBitfield64();
+	}
+
+	int64 GetQueryBitfield64() const
 	{
 		checkSlow(IsValid());
 
-		return ObjectTypesToQuery;
+		return ObjectTypesToQuery64;
 	}
 
 	bool IsValid() const
 	{ 
-		return (ObjectTypesToQuery != 0); 
+		return (ObjectTypesToQuery64 != 0); 
 	}
 
 	static bool IsValidObjectQuery(ECollisionChannel QueryChannel) 
 	{
+		const uint64 QueryChannelBit = ToBitMask(QueryChannel);
 		// return true if this belong to object query type
-		return (ECC_TO_BITFIELD(QueryChannel) & FCollisionQueryFlag::Get().GetAllObjectsQueryFlag()) != 0;
+		return (QueryChannelBit & FCollisionQueryFlag::Get().GetAllObjectsQueryFlag64()) != 0;
 	}
 
 	void DoVerify() const
 	{
 		// you shouldn't use Trace Types to be Object Type Query parameter. This is not technical limitation, but verification process. 
-		checkSlow((ObjectTypesToQuery & FCollisionQueryFlag::Get().GetAllObjectsQueryFlag()) == ObjectTypesToQuery);
+		checkSlow((ObjectTypesToQuery64 & FCollisionQueryFlag::Get().GetAllObjectsQueryFlag64()) == ObjectTypesToQuery64);
 	}
 
 	/** Internal. */

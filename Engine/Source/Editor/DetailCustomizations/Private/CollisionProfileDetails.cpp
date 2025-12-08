@@ -59,8 +59,11 @@ class SWidget;
 DECLARE_DELEGATE_RetVal_OneParam(bool, FOnValidateChannel, const FCustomChannelSetup* )
 DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnValidateProfile, const FCollisionResponseTemplate*, int32)
 
-#define MAX_CUSTOMCOLLISION_CHANNEL (ECC_GameTraceChannel18-ECC_GameTraceChannel1+1)
-#define MAX_COLLISION_CHANNEL		32
+constexpr ECollisionChannel MinCustomCollisionChannel = ECC_GameTraceChannel1;
+constexpr ECollisionChannel MaxCustomCollisionChannel = ECC_GameTraceChannel18;
+constexpr uint32 MaxNumCustomCollisionChannels = MaxCustomCollisionChannel - MinCustomCollisionChannel + 1;
+constexpr uint32 MaxNumCollisionChannels = ECC_OverlapAll_Deprecated;
+static_assert(MaxNumCollisionChannels == 32);
 
 #define COLLIISION_COLUMN_WIDTH		50.f
 
@@ -142,7 +145,7 @@ void SChannelEditDialog::Construct(const FArguments& InArgs)
 		ChannelSetup.bTraceType = InArgs._bTraceType;
 	}
 
-	check(ChannelSetup.Channel >= ECC_GameTraceChannel1 && ChannelSetup.Channel <= ECC_GameTraceChannel18);
+	check(ChannelSetup.Channel >= MinCustomCollisionChannel && ChannelSetup.Channel <= MaxCustomCollisionChannel);
 
 	OnValidateChannel = InArgs._OnValidateChannel;
 	WidgetWindow = InArgs._WidgetWindow;
@@ -1140,7 +1143,7 @@ void SProfileEditDialog::AddCollisionChannel(TArray<FCollisionChannelInfo>	Valid
 
 void SProfileEditDialog::OnCollisionChannelChanged(ECheckBoxState InNewValue, int32 ValidIndex, ECollisionResponse InCollisionResponse)
 {
-	if(ValidIndex >= 0 && ValidIndex < MAX_COLLISION_CHANNEL)
+	if(ValidIndex >= 0 && ValidIndex < MaxNumCollisionChannels)
 	{
 		ProfileTemplate.ResponseToChannels.EnumArray[ValidIndex] = static_cast<uint8>(InCollisionResponse);
 	}
@@ -1150,7 +1153,7 @@ ECheckBoxState SProfileEditDialog::IsCollisionChannelChecked(int32 ValidIndex, E
 {
 	TArray<uint8> CollisionResponses;
 
-	if( ValidIndex >= 0 && ValidIndex < MAX_COLLISION_CHANNEL )
+	if( ValidIndex >= 0 && ValidIndex < MaxNumCollisionChannels )
 	{
 		if(ProfileTemplate.ResponseToChannels.EnumArray[ValidIndex] == static_cast<uint8>(InCollisionResponse))
 		{
@@ -1163,7 +1166,7 @@ ECheckBoxState SProfileEditDialog::IsCollisionChannelChecked(int32 ValidIndex, E
 
 void SProfileEditDialog::OnAllCollisionChannelChanged(ECheckBoxState InNewValue, ECollisionResponse InCollisionResponse)
 {
-	for(int32 Index=0; Index<MAX_COLLISION_CHANNEL; ++Index)
+	for(int32 Index=0; Index<MaxNumCollisionChannels; ++Index)
 	{
 		ProfileTemplate.ResponseToChannels.EnumArray[Index] = static_cast<uint8>(InCollisionResponse);
 	}
@@ -1171,7 +1174,7 @@ void SProfileEditDialog::OnAllCollisionChannelChanged(ECheckBoxState InNewValue,
 
 ECheckBoxState SProfileEditDialog::IsAllCollisionChannelChecked(ECollisionResponse InCollisionResponse) const
 {
-	for(int32 Index=0; Index<MAX_COLLISION_CHANNEL; ++Index)
+	for(int32 Index=0; Index<MaxNumCollisionChannels; ++Index)
 	{
 		if(ProfileTemplate.ResponseToChannels.EnumArray[Index] != static_cast<uint8>(InCollisionResponse))
 		{
@@ -1756,7 +1759,7 @@ void FCollisionProfileDetails::CommitProfileChange(int32 ProfileIndex, FCollisio
 			
 		};
 		
-		for (int32 Index = 0; Index<MAX_COLLISION_CHANNEL; ++Index)
+		for (int32 Index = 0; Index<MaxNumCollisionChannels; ++Index)
 		{
 			if (NewProfile.ResponseToChannels.EnumArray[Index] != SavedProfile.ResponseToChannels.EnumArray[Index])
 			{
@@ -1839,7 +1842,7 @@ void FCollisionProfileDetails::RefreshChannelList(bool bTraceType)
 		for(auto Iter = CollisionProfile->DefaultChannelResponses.CreateIterator(); Iter; ++Iter)
 		{
 			// only display game channels
-			if(Iter->Channel >= ECC_GameTraceChannel1 && Iter->bTraceType)
+			if(Iter->Channel >= MinCustomCollisionChannel && Iter->bTraceType)
 			{
 				TraceChannelList.Add(MakeShareable(new FChannelListItem(MakeShareable(new FCustomChannelSetup(*Iter)))));
 			}
@@ -1852,7 +1855,7 @@ void FCollisionProfileDetails::RefreshChannelList(bool bTraceType)
 		for(auto Iter = CollisionProfile->DefaultChannelResponses.CreateIterator(); Iter; ++Iter)
 		{
 			// only display game channels
-			if(Iter->Channel >= ECC_GameTraceChannel1 && !Iter->bTraceType)
+			if(Iter->Channel >= MinCustomCollisionChannel && !Iter->bTraceType)
 			{
 				ObjectChannelList.Add(MakeShareable(new FChannelListItem(MakeShareable(new FCustomChannelSetup(*Iter)))));
 			}
@@ -1922,10 +1925,10 @@ FCustomChannelSetup * FCollisionProfileDetails::FindFromChannel(ECollisionChanne
 
 ECollisionChannel	FCollisionProfileDetails::FindAvailableChannel() const
 {
-	if(CollisionProfile->DefaultChannelResponses.Num() < MAX_CUSTOMCOLLISION_CHANNEL)
+	if(CollisionProfile->DefaultChannelResponses.Num() < MaxNumCustomCollisionChannels)
 	{
 		// this is very inefficient
-		for(int32 ChannelIndex = ECC_GameTraceChannel1; ChannelIndex < ECC_GameTraceChannel1 + MAX_CUSTOMCOLLISION_CHANNEL; ++ChannelIndex)
+		for(int32 ChannelIndex = MinCustomCollisionChannel; ChannelIndex < MinCustomCollisionChannel + MaxNumCustomCollisionChannels; ++ChannelIndex)
 		{
 			if( FindFromChannel((ECollisionChannel)ChannelIndex) == NULL)
 			{
@@ -1972,7 +1975,7 @@ bool	FCollisionProfileDetails::IsValidProfileSetup(const FCollisionResponseTempl
 }
 bool	FCollisionProfileDetails::IsNewChannelAvailable() const
 {
-	return (CollisionProfile && CollisionProfile->DefaultChannelResponses.Num() < MAX_CUSTOMCOLLISION_CHANNEL);
+	return (CollisionProfile && CollisionProfile->DefaultChannelResponses.Num() < MaxNumCustomCollisionChannels);
 }
 
 FReply FCollisionProfileDetails::OnNewChannel(bool bTraceType)
@@ -1980,7 +1983,7 @@ FReply FCollisionProfileDetails::OnNewChannel(bool bTraceType)
 	// find empty channel and see if we can add it. 
 	ECollisionChannel NewChannel = FindAvailableChannel();
 
-	if (ensure(NewChannel >= ECC_GameTraceChannel1 && NewChannel <= ECC_GameTraceChannel18)) //-V547
+	if (ensure(NewChannel >= MinCustomCollisionChannel && NewChannel <= MaxCustomCollisionChannel)) //-V547
 	{
 		// Create modal window for modification
 		TSharedRef<SWindow> WidgetWindow = SNew(SWindow)

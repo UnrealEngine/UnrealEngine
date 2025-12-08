@@ -748,9 +748,9 @@ struct FCollisionData
 	FCollisionData& operator=(FCollisionData&& Rhs) = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_INTERNAL CHAOS_API const FCollisionFilterData& GetQueryData() const;
+	UE_INTERNAL CHAOS_API FCollisionFilterData GetQueryData() const;
 	UE_INTERNAL CHAOS_API void SetQueryData(const FCollisionFilterData& InQueryData);
-	UE_INTERNAL CHAOS_API const FCollisionFilterData& GetSimData() const;
+	UE_INTERNAL CHAOS_API FCollisionFilterData GetSimData() const;
 	UE_INTERNAL CHAOS_API void SetSimData(const FCollisionFilterData& InSimData);
 
 	CHAOS_API Chaos::Filter::FShapeFilterData GetShapeFilterData() const;

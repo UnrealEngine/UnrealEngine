@@ -159,7 +159,7 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPostPhysics(
 	// The actual overlap needs to be on the game thread, so we will run it in an async task.
 	// However, note that between now and then, we/our simulation etc might get destroyed so we must
 	// protect against that. Even the mutex guarding against access to the simulation may be released.
-	if (ObjectQueryParams.ObjectTypesToQuery)
+	if (ObjectQueryParams.GetObjectTypesToQuery())
 	{
 		AsyncTask(ENamedThreads::GameThread,
 			[WeakSimulationMutex, WeakWorld, WeakWorldObjects, OverlapAABox, OverlapAABoxCenter, QueryParams, 

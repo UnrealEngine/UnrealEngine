@@ -4,7 +4,7 @@
 
 namespace Chaos
 {
-	const FCollisionFilterData& FCollisionData::GetQueryData() const
+	FCollisionFilterData FCollisionData::GetQueryData() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return QueryData;
@@ -19,7 +19,7 @@ namespace Chaos
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	const FCollisionFilterData& FCollisionData::GetSimData() const
+	FCollisionFilterData FCollisionData::GetSimData() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return SimData;

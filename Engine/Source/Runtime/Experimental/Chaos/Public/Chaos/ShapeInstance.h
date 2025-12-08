@@ -88,10 +88,10 @@ namespace Chaos
 		void* GetUserData() const;
 		void SetUserData(void* InUserData);
 
-		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead")  const FCollisionFilterData& GetQueryData() const;
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead")  FCollisionFilterData GetQueryData() const;
 		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead")  void SetQueryData(const FCollisionFilterData& InQueryData);
 
-		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") const FCollisionFilterData& GetSimData() const;
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") FCollisionFilterData GetSimData() const;
 		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead") void SetSimData(const FCollisionFilterData& InSimData);
 
 		CHAOS_API const Filter::FShapeFilterData GetShapeFilterData() const;
@@ -289,13 +289,13 @@ namespace Chaos
 		}
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") const FCollisionFilterData& GetQueryData() const { return CollisionData.Read().GetQueryData(); }
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") FCollisionFilterData GetQueryData() const { return CollisionData.Read().GetQueryData(); }
 		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead") void SetQueryData(const FCollisionFilterData& InQueryData)
 		{
 			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InQueryData](FCollisionData& Data) { Data.SetQueryData(InQueryData); });
 		}
 
-		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") const FCollisionFilterData& GetSimData() const { return CollisionData.Read().GetSimData(); }
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") FCollisionFilterData GetSimData() const { return CollisionData.Read().GetSimData(); }
 		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead") void SetSimData(const FCollisionFilterData& InSimData)
 		{
 			CollisionData.Modify(true, DirtyFlags, Proxy, ShapeIdx, [InSimData](FCollisionData& Data) { Data.SetSimData(InSimData); });
@@ -576,10 +576,10 @@ namespace Chaos
 		void SetUserData(void* InUserData) { CollisionData.UserData = InUserData; }
 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") const FCollisionFilterData& GetQueryData() const { return CollisionData.GetQueryData(); }
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") FCollisionFilterData GetQueryData() const { return CollisionData.GetQueryData(); }
 		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead") void SetQueryData(const FCollisionFilterData& InQueryData) { CollisionData.SetQueryData(InQueryData); }
 
-		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") const FCollisionFilterData& GetSimData() const { return CollisionData.GetSimData(); }
+		UE_DEPRECATED(5.8, "Use GetCombinedShapeFilterData instead") FCollisionFilterData GetSimData() const { return CollisionData.GetSimData(); }
 		UE_DEPRECATED(5.8, "Use SetCombinedShapeFilterData instead") void SetSimData(const FCollisionFilterData& InSimData) { CollisionData.SetSimData(InSimData); }
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -1024,10 +1024,10 @@ namespace Chaos
 		DownCast([InUserData](auto& ShapeInstance) { ShapeInstance.SetUserData(InUserData); });
 	}
 
-	inline const FCollisionFilterData& FPerShapeData::GetQueryData() const
+	inline FCollisionFilterData FPerShapeData::GetQueryData() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return DownCast([](const auto& ShapeInstance) -> const auto& { return ShapeInstance.GetQueryData(); });
+		return DownCast([](const auto& ShapeInstance) -> FCollisionFilterData { return ShapeInstance.GetQueryData(); });
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
@@ -1038,10 +1038,10 @@ namespace Chaos
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	inline const FCollisionFilterData& FPerShapeData::GetSimData() const
+	inline FCollisionFilterData FPerShapeData::GetSimData() const
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return DownCast([](const auto& ShapeInstance) -> const auto& { return ShapeInstance.GetSimData(); });
+		return DownCast([](const auto& ShapeInstance) -> FCollisionFilterData { return ShapeInstance.GetSimData(); });
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 

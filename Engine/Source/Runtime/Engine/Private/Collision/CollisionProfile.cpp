@@ -10,8 +10,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogCollisionProfile, Warning, All)
 
-#define MIN_CUSTOMIZABLE_COLLISIONCHANNEL	ECC_GameTraceChannel1
-#define MAX_CUSTOMIZABLE_COLLISIONCHANNEL	ECC_GameTraceChannel18
+constexpr uint32 MaxNumCollisionChannels = 32;
 #define IS_VALID_COLLISIONCHANNEL(x) ((x)> ECC_Destructible && (x) < ECC_OverlapAll_Deprecated)
 
 // do not chnage this name. This value is serialize to other object, if you change, it will mess up serialization, you'll need to fix up name by versioning
@@ -714,7 +713,7 @@ void UCollisionProfile::SaveCustomResponses(FCollisionResponseTemplate& Template
 	const FCollisionResponseContainer& DefaultContainer = FCollisionResponseContainer::GetDefaultResponseContainer();
 
 	Template.CustomResponses.Empty();
-	for(int32 Index=0; Index<32; ++Index)
+	for(int32 Index=0; Index<MaxNumCollisionChannels; ++Index)
 	{
 		//Save responses different from default
 		if(Template.ResponseToChannels.EnumArray[Index] != DefaultContainer.EnumArray[Index])
