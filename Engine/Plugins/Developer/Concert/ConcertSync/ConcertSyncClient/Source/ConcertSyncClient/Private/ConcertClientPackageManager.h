@@ -7,13 +7,18 @@
 #include "IConcertClientPackageBridge.h"
 
 #include "ConcertClientPersistData.h"
+#include "IConcertClientModule.h"
+#include "Misc/Attribute.h"
 #include "Sandbox/IConcertSandbox.h"
 
+
+class FConcertSyncClient;
 class FConcertSyncClientLiveSession;
 class FConcertSandboxPlatformFile;
 class ISourceControlProvider;
 class IConcertFileSharingService;
 class UPackage;
+namespace UE::ConcertSyncClient { class FConcertSandboxLock; }
 
 struct FAssetData;
 struct FConcertPackage;
@@ -34,8 +39,14 @@ public:
 	 * @param InLiveSession The session for which the package manager will be used.
 	 * @param InPackageBridge The package bridge (used by the package manager to register itself for package events)
 	 * @param InFileSharingService Optional service (can be null) used by the client to exchange very large packages with the server.
+	 * @param InClientRole Role of the client. Used by sandbox system to generate lock reason text.
 	 */
-	FConcertClientPackageManager(TSharedRef<FConcertSyncClientLiveSession> InLiveSession, IConcertClientPackageBridge* InPackageBridge, TSharedPtr<IConcertFileSharingService> InFileSharingService);
+	FConcertClientPackageManager(
+		const TSharedRef<FConcertSyncClientLiveSession>& InLiveSession, 
+		IConcertClientPackageBridge* InPackageBridge, 
+		TSharedPtr<IConcertFileSharingService> InFileSharingService,
+		const FString& InClientRole
+		);
 	~FConcertClientPackageManager();
 	
 	/**
@@ -186,7 +197,7 @@ private:
 
 #if WITH_EDITOR
 	/** Sandbox for storing package changes to disk within a Concert session. */
-	TUniquePtr<UE::ConcertClient::IConcertSandbox> SandboxManager; // TODO UE-354294: Will need to ensure the sandbox also works on cooked clients
+	TUniquePtr<UE::ConcertSyncClient::IConcertSandbox> SandboxManager; // TODO UE-354294: Will need to ensure the sandbox also works on cooked clients
 #endif
 
 	/**

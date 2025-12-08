@@ -65,13 +65,19 @@ bool RunPackageFilters(const TArray<FPackageClassFilter>& InFilters, const FConc
 }
 } // end namespace ConcertClientPackageManagerUtil
 
-FConcertClientPackageManager::FConcertClientPackageManager(TSharedRef<FConcertSyncClientLiveSession> InLiveSession, IConcertClientPackageBridge* InPackageBridge, TSharedPtr<IConcertFileSharingService> InFileSharingService)
-	: LiveSession(MoveTemp(InLiveSession))
+FConcertClientPackageManager::FConcertClientPackageManager(
+	const TSharedRef<FConcertSyncClientLiveSession>& InLiveSession,
+	IConcertClientPackageBridge* InPackageBridge, 
+	TSharedPtr<IConcertFileSharingService> InFileSharingService,
+	const FString& InClientRole
+	)
+	: LiveSession(InLiveSession)
 	, PackageBridge(InPackageBridge)
 	, bIgnorePackageDirtyEvent(false)
 	, FileSharingService(MoveTemp(InFileSharingService))
+
 {
-	using namespace UE::ConcertClient;
+	using namespace UE::ConcertSyncClient;
 	
 	check(LiveSession->IsValidSession());
 	check(EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnablePackages));
@@ -81,7 +87,7 @@ FConcertClientPackageManager::FConcertClientPackageManager(TSharedRef<FConcertSy
 	if (EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::ShouldUsePackageSandbox))
 	{
 		// Create Sandbox
-		SandboxManager = FConcertPackageSandbox::CreateOrLoad(LiveSession->GetSession().GetSessionWorkingDirectory());
+		SandboxManager = FConcertPackageSandbox::CreateOrLoad(LiveSession.ToSharedRef(), InClientRole);
 	}
 
 	// Previously these event handlers were wrapped in the GIsEditor below.  We moved them out to support take recording
@@ -306,7 +312,7 @@ TOptional<FString> FConcertClientPackageManager::GetDeletedPackagePath(FName Pac
 {
 #if WITH_EDITOR
 	check(SandboxManager.IsValid());
-	UE::ConcertClient::IConcertSandbox* Sandbox = SandboxManager.Get();
+	UE::ConcertSyncClient::IConcertSandbox* Sandbox = SandboxManager.Get();
 	auto ShouldPersistPackageWithExtension = [Sandbox](const FString& PackageName, const FString& Extension) -> TOptional<FString>
 	{
 		FString FullPath;

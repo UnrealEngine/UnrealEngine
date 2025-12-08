@@ -537,7 +537,9 @@ void FConcertClientWorkspace::BindSession(const UE::ConcertSyncClient::FSessionB
 	// Create Package Manager
 	if (EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnablePackages))
 	{
-		PackageManager = MakeUnique<FConcertClientPackageManager>(LiveSession.ToSharedRef(), SessionBindArgs.Bridges.PackageBridge, FileSharingService);
+		PackageManager = MakeUnique<FConcertClientPackageManager>(
+			LiveSession.ToSharedRef(), SessionBindArgs.Bridges.PackageBridge, FileSharingService, OwnerSyncClient->GetConcertClient()->GetRole()
+			);
 	}
 
 	// Create Lock Manager

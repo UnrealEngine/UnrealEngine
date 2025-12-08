@@ -11,7 +11,7 @@ struct FDateTime;
 struct FPersistParameters;
 struct FPersistResult;
 
-namespace UE::ConcertClient
+namespace UE::ConcertSyncClient
 {
 class IConcertSandbox
 {

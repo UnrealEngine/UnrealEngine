@@ -4,16 +4,19 @@
 
 #include "ConcertClientPersistData.h"
 #include "ConcertLogGlobal.h"
+#include "ConcertSession.h"
+#include "ConcertSyncClientLiveSession.h"
 #include "IFileSandboxCoreModule.h"
 #include "ISandboxInstance.h"
 #include "ISandboxManager.h"
 #include "Misc/PackageName.h"
+#include "Sandbox/ConcertSandboxLock.h"
 #include "Types/Manager/LoadSandboxByNameArgs.h"
 #include "Types/Manager/NewSandboxArgs.h"
 #include "Types/Manager/SandboxCreationResult.h"
 #include "Types/Sandbox/DiscardResult.h"
 
-namespace UE::ConcertClient
+namespace UE::ConcertSyncClient
 {
 namespace Private
 {
@@ -53,7 +56,10 @@ static bool LoadSandbox(
 }
 }
 	
-TUniquePtr<FConcertPackageSandbox> FConcertPackageSandbox::CreateOrLoad(const FString& InWorkspaceDirectory)
+TUniquePtr<FConcertPackageSandbox> FConcertPackageSandbox::CreateOrLoad(
+	const TSharedRef<FConcertSyncClientLiveSession>& InLiveSession,
+	const FString& InClientRole
+	)
 {
 	using namespace FileSandboxCore;
 	ISandboxManager& SandboxManager = IFileSandboxCoreModule::Get().GetSandboxManager();
@@ -65,44 +71,40 @@ TUniquePtr<FConcertPackageSandbox> FConcertPackageSandbox::CreateOrLoad(const FS
 	}
 
 	const FString SandboxName(TEXT("Sandbox"));
-	const TOptional<FString> ExistingDirectory = FindSandboxByName(SandboxName, InWorkspaceDirectory);
+	const FString WorkspaceDirectory = InLiveSession->GetSession().GetSessionWorkingDirectory();
+	const TOptional<FString> ExistingDirectory = FindSandboxByName(SandboxName, WorkspaceDirectory);
 	
-	// This causes ISourceControlState::IsLocal to return false.
-	// Concert live propagates assets to other clients, so no assets can be local
-	// This is used to determine whether redirector assets are left when things are renamed
-	const FSandboxInitArgs InitArgs { .Flags = ESandboxInitFlags::ForceRedirectorsOnRenameInSourceControl };
+	const TSharedRef<FConcertSandboxLock> Lock = MakeShared<FConcertSandboxLock>(InClientRole);
+	const FSandboxInitArgs InitArgs
+	{ 
+		// This causes ISourceControlState::IsLocal to return false.
+		// Concert live propagates assets to other clients, so no assets can be local
+		// This is used to determine whether redirector assets are left when things are renamed
+		.Flags = ESandboxInitFlags::ForceRedirectorsOnRenameInSourceControl,
+		.Lock = Lock
+	};
 	
-	if (ExistingDirectory && Private::LoadSandbox(SandboxManager, InitArgs, SandboxName, InWorkspaceDirectory))
+	if (ExistingDirectory && Private::LoadSandbox(SandboxManager, InitArgs, SandboxName, WorkspaceDirectory))
 	{
-		return MakeUnique<FConcertPackageSandbox>();
+		return MakeUnique<FConcertPackageSandbox>(Lock);
 	}
 	
-	if (Private::CreateNewSandbox(SandboxManager, InitArgs, SandboxName, InWorkspaceDirectory))
+	if (Private::CreateNewSandbox(SandboxManager, InitArgs, SandboxName, WorkspaceDirectory))
 	{
-		return MakeUnique<FConcertPackageSandbox>();
+		return MakeUnique<FConcertPackageSandbox>(Lock);
 	}
 	
 	return nullptr;
 }
-	
-FConcertPackageSandbox::FConcertPackageSandbox()
-{
-	using namespace FileSandboxCore;
-	ISandboxManager& SandboxManager = IFileSandboxCoreModule::Get().GetSandboxManager();
-	check(SandboxManager.HasActiveSandbox()); // FConcertPackageSandbox::Make called constructor without any valid sandbox.
 
-	// Listen for external sandbox shutdown. It's not supposed to happen so we warn if it does.
-	SandboxManager.OnPreSandboxShutdown().AddRaw(this, &FConcertPackageSandbox::HandleExternalSandboxShutdown);
-}
+FConcertPackageSandbox::FConcertPackageSandbox(const TSharedRef<FConcertSandboxLock> InLock)
+	: Lock(InLock)
+{}
 
 FConcertPackageSandbox::~FConcertPackageSandbox()
 {
-	using namespace FileSandboxCore;
-	ISandboxManager& SandboxManager = IFileSandboxCoreModule::Get().GetSandboxManager();
-	SandboxManager.OnPreSandboxShutdown().RemoveAll(this);
-
-	// Must shutdown after we've stopped listening for shutdown to prevent us logging an error incorrectly.
-	SandboxManager.LeaveSandbox();
+	Lock->ReleaseLock();
+	FileSandboxCore::IFileSandboxCoreModule::Get().GetSandboxManager().LeaveSandbox();
 }
 
 FPersistResult FConcertPackageSandbox::PersistSandbox(TArrayView<const FString> InFiles, FPersistParameters InParams)
@@ -138,12 +140,5 @@ bool FConcertPackageSandbox::DeletedPackageExistsInNonSandbox(FString InFilename
 	ISandboxManager& SandboxManager = IFileSandboxCoreModule::Get().GetSandboxManager();
 	ISandboxInstance* Sandbox = SandboxManager.GetActiveSandboxInstance();
 	return Sandbox && Sandbox->DeletedPackageExistsInNonSandbox(InFilename);
-}
-
-void FConcertPackageSandbox::HandleExternalSandboxShutdown(FileSandboxCore::ISandboxInstance& SandboxInstance)
-{
-	// TODO DP: Maybe investigate API to prevent external code from shutting down our sandbox, e.g. by passing in a TAttribute<bool> with FNewSandboxResult.
-	ensureMsgf(false, TEXT("Concert sandbox was shutdown externally"));
-	UE_LOG(LogConcert, Error, TEXT("Concert sandbox was shutdown externally"));
 }
 }
