@@ -10,6 +10,7 @@
 #include "Framework/Threading.h"
 #include "HAL/Thread.h"
 #include "RigidPhysics/RigidBody.h"
+#include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidModifier.h"
 #include "RigidPhysics/RigidScene.h"
@@ -139,6 +140,10 @@ namespace Chaos::LowLevelTest
 				CHECK(StaticBodyHandle.Pin(Context)->GetTypeId() == FRigidBodyAsyncGT::GetStaticTypeId());
 				CHECK(DynamicBodyHandle.Pin(Context)->GetTypeId() == FRigidBodyAsyncGT::GetStaticTypeId());
 
+				// Add Collision
+				StaticBodyHandle.Pin(Context)->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
+				DynamicBodyHandle.Pin(Context)->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
+
 				// Activate Bodies
 				StaticBodyHandle.Pin(Context)->Activate();
 				DynamicBodyHandle.Pin(Context)->Activate();
@@ -201,6 +206,9 @@ namespace Chaos::LowLevelTest
 				FRigidBodyHandle BodyHandleDupe = BodyHandle;
 				CHECK(BodyHandleDupe.Pin(Context));
 				CHECK(BodyHandleDupe.Pin(Context).Get() == BodyHandle.Pin(Context).Get());
+
+				// Add Collision
+				BodyHandle.Pin(Context)->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
 
 				Context->Tick(Dt);
 
@@ -353,10 +361,12 @@ namespace Chaos::LowLevelTest
 			Context->RegisterModifier(&SceneModifier);
 
 			TRigidBodyPtr<FRigidContextGameRW> BodyPtr1 = Context->CreateBody(FRigidDebugName::Make(TEXT("Body1")), ERigidMovementType::Dynamic);
+			BodyPtr1->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
 			BodyPtr1->Activate();
 			BodyHandle1 = BodyPtr1;
 
 			TRigidBodyPtr<FRigidContextGameRW> BodyPtr2 = Context->CreateBody(FRigidDebugName::Make(TEXT("Body2")), ERigidMovementType::Dynamic);
+			BodyPtr2->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
 			BodyPtr2->Activate();
 			BodyHandle2 = BodyPtr2;
 
@@ -393,6 +403,67 @@ namespace Chaos::LowLevelTest
 		FTestSceneSettings SceneSettings;
 		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);
 		CHECK_FALSE(SceneHandle.LockRO());
+	}
+
+
+	//
+	// NOTE: NOT A REAL TEST
+	// This code is just sample code and mainly used to cut and paste images into the architecture presentation!
+	//
+	TEST_CASE("SceneExampleCode", "![SampleCodeOnly]")
+	{
+		FRigidFactoryAsync SceneFactory;
+		FRigidSceneSettingsAsync SceneSettings;
+		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);
+
+		FRigidBodyHandle BodyHandle;
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
+		{
+			if (TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName("Body2"), ERigidMovementType::Dynamic))
+			{
+				BodyPtr->AddShape(MakeBoxShape(FVector3f(100, 100, 100)));
+				BodyPtr->SetIsSleeping(false);
+				BodyPtr->SetMass(1000);
+				BodyPtr->SetInertia(FVector3d(MakeSolidBoxInertia(1000, FVector3f(100, 100, 100))));
+				BodyPtr->InitTransform(FTransform(FVector(0, 0, 300)));
+				BodyPtr->Activate();
+
+				BodyHandle = BodyPtr;
+			}
+		}
+
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
+		{
+			if (TRigidBodyPtr<FRigidContextGameRW> BodyPtr = BodyHandle.Pin(Context))
+			{
+				BodyPtr->SetMass(1000);
+				BodyPtr->InitTransform(FTransform(FVector(0, 0, 300)));
+			}
+		}
+
+		//FPhysicsActorHandle ActorHandle;
+		//FPhysicsCommand::ExecuteWrite(ActorHandle,
+		//	[](const FPhysicsActorHandle& Actor)
+		//	{
+		//		FPhysicsInterface::SetGlobalPose_AssumesLocked(Actor, FTransform(FVector(0, 0, 300)));
+		//		FPhysicsInterface::SetMass_AssumesLocked(Actor, 1000);
+		//	});
+
+		const auto& PTCallback = [&BodyHandle](const FRigidContextSimRW& Context)
+			{
+				if (TRigidBodyPtr<FRigidContextSimRW> BodyPtr = BodyHandle.Pin(Context))
+				{
+					BodyPtr->SetMass(1000);
+					BodyPtr->InitTransform(FTransform(FVector(0, 0, 300)));
+				}
+			};
+
+		if (FRigidContextGameRW Context = SceneHandle.LockRW())
+		{
+			Context->DestroyBody(BodyHandle.Pin(Context));
+		}
+
+		SceneFactory.DestroyScene(SceneHandle);
 	}
 
 } // Chaos::LowLevelTest

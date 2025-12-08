@@ -58,6 +58,7 @@ namespace UE::Physics
 	class FRigidQueryDesc;
 	class FRigidQueryHit;
 	class FRigidSceneHandle;
+	class FRigidShapeInstance;
 
 	class IRigidBody;
 	class IRigidBodyContainer;
@@ -71,6 +72,7 @@ namespace UE::Physics
 
 	template<typename ContextType> class TRigidBodyContainerPtrImpl;
 	template<typename ContextType> class TRigidBodyPtrImpl;
+	template<bool bConstParam> class TRigidShapeInstancePtr;
 	template<typename PtrImplType> class TRigidObjectPtr;
 	template<typename ContextType> class TRigidScenePtrImpl;
 
@@ -78,9 +80,10 @@ namespace UE::Physics
 	template<typename ContextType> using TRigidBodyPtr = TRigidObjectPtr<TRigidBodyPtrImpl<ContextType>>;
 	template<typename ContextType> using TRigidScenePtr = TRigidObjectPtr<TRigidScenePtrImpl<ContextType>>;
 
-	using FRigidSceneWeakPtr = TWeakPtr<IRigidScene, ESPMode::ThreadSafe>;
-
+	using FConstRigidShapeInstancePtr = TRigidShapeInstancePtr<true>;
+	using FRigidShapeInstancePtr = TRigidShapeInstancePtr<false>;
 	using FRigidDebugName = Chaos::FSharedDebugName;
+	using FRigidSceneWeakPtr = TWeakPtr<IRigidScene, ESPMode::ThreadSafe>;
 }
 
 namespace UE::Physics

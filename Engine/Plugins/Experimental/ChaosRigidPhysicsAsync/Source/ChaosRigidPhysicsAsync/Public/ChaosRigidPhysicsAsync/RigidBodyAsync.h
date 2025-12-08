@@ -49,6 +49,9 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual bool IsKinematic() const override final;
 		UE_INTERNAL virtual bool IsDynamic() const override final;
 		UE_INTERNAL virtual bool IsSleeping() const override final;
+		UE_INTERNAL virtual int32 GetNumShapes() const override final;
+		UE_INTERNAL virtual UE::Physics::FConstRigidShapeInstancePtr GetShape(int32 InShapeIndex) const override final;
+		UE_INTERNAL virtual void AddShape(const UE::Physics::FConstRigidShapeInstancePtr& InCollider) override final;
 		UE_INTERNAL virtual void InitTransform(const FTransform& InTransform) override final;
 		UE_INTERNAL virtual void UpdateTransform(const FTransform& InTransform) override final;
 		UE_INTERNAL virtual void SetKinematicTarget(const FTransform& InTransform) override final;
@@ -56,6 +59,8 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual FBounds3d GetBounds() const override final;
 		UE_INTERNAL virtual double GetMass() const override final;
 		UE_INTERNAL virtual void SetMass(double InMass) override final;
+		UE_INTERNAL virtual FVector3d GetInertia() const override final;
+		UE_INTERNAL virtual void SetInertia(const FVector3d& InInertia) override final;
 		//UE_INTERNAL virtual void SetCCDEnabled(bool bInEnabled) override final {  }
 		//UE_INTERNAL virtual void SetMACDEnabled(bool bInEnabled) override final {  }
 		//UE_INTERNAL virtual void SetSmoothEdgeCollisionsEnabled(bool bInEnabled) override final {  }
@@ -120,6 +125,9 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual bool IsKinematic() const override final;
 		UE_INTERNAL virtual bool IsDynamic() const override final;
 		UE_INTERNAL virtual bool IsSleeping() const override final;
+		UE_INTERNAL virtual int32 GetNumShapes() const override final;
+		UE_INTERNAL virtual UE::Physics::FConstRigidShapeInstancePtr GetShape(int32 InShapeIndex) const override final;
+		UE_INTERNAL virtual void AddShape(const UE::Physics::FConstRigidShapeInstancePtr& InCollider) override final;
 		UE_INTERNAL virtual void InitTransform(const FTransform& InTransform) override final;
 		UE_INTERNAL virtual void UpdateTransform(const FTransform& InTransform) override final;
 		UE_INTERNAL virtual void SetKinematicTarget(const FTransform& InTransform) override final;

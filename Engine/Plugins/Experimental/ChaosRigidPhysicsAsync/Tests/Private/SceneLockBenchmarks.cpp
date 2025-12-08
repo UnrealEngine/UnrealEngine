@@ -9,6 +9,7 @@
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "Physics/Experimental/PhysInterface_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidContext.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
@@ -40,6 +41,7 @@ namespace Chaos::LowLevelTest
 			for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 			{
 				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName::Make(TEXT("Body{0}"), BodyIndex), ERigidMovementType::Dynamic);
+				BodyPtr->AddShape(MakeBoxShape(FVector3f(50, 50, 50)));
 				BodyPtr->Activate();
 
 				BodyHandles.Add(BodyPtr);
@@ -143,6 +145,7 @@ namespace Chaos::LowLevelTest
 			for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
 			{
 				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName::Make(TEXT("Body{0}"), BodyIndex), ERigidMovementType::Dynamic);
+				BodyPtr->AddShape(MakeBoxShape(FVector3f(50, 50, 50)));
 				BodyPtr->Activate();
 
 				BodyHandles.Add(BodyPtr);

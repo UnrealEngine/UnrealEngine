@@ -8,6 +8,7 @@
 #include "Math/Bounds.h"
 #include "Math/Transform.h"
 #include "RigidPhysics/RigidBodyContainer.h"
+#include "RigidPhysics/RigidCollider.h"
 #include "RigidPhysics/RigidLog.h"
 #include "RigidPhysics/RigidObjectId.h"
 #include "RigidPhysics/RigidObjectPtr.h"
@@ -82,6 +83,15 @@ namespace UE::Physics
 			return false;
 		}
 
+		UE_INTERNAL RIGIDPHYSICS_API virtual int32 GetNumShapes() const = 0;
+		UE_INTERNAL RIGIDPHYSICS_API virtual FConstRigidShapeInstancePtr GetShape(int32 ShapeIndex) const = 0;
+
+		// Add a Collision Shape
+		UE_INTERNAL RIGIDPHYSICS_API virtual void AddShape(const FConstRigidShapeInstancePtr& InShape)
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+		}
+
 		// Set the transform and initialize body state (velocity etc.) at the new location.
 		UE_INTERNAL RIGIDPHYSICS_API virtual void InitTransform(const FTransform3d& InTransform)
 		{
@@ -127,6 +137,17 @@ namespace UE::Physics
 		}
 
 		UE_INTERNAL RIGIDPHYSICS_API virtual void SetMass(double InM)
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+		}
+
+		UE_INTERNAL RIGIDPHYSICS_API virtual FVector3d GetInertia() const
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+			return FVector3d::Zero();
+		}
+
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetInertia(const FVector3d& InInertia)
 		{
 			RIGIDPHYSICS_API_UNSUPPORTED();
 		}
@@ -289,6 +310,21 @@ namespace UE::Physics
 			return BodyRaw->IsDynamic();
 		}
 
+		int32 GetNumShapes() const
+		{
+			return BodyRaw->GetNumShapes();
+		}
+
+		FConstRigidShapeInstancePtr GetShape(int32 InShapeIndex) const
+		{
+			return BodyRaw->GetShape(InShapeIndex);
+		}
+
+		void AddShape(const FConstRigidShapeInstancePtr& InShape)
+		{
+			BodyRaw->AddShape(InShape);
+		}
+
 		void InitTransform(const FTransform3d& InTransform)
 		{
 			BodyRaw->InitTransform(InTransform);
@@ -313,7 +349,7 @@ namespace UE::Physics
 		{
 			return BodyRaw->GetBounds();
 		}
-		
+
 		double GetMass() const
 		{
 			return BodyRaw->GetMass();
@@ -323,7 +359,17 @@ namespace UE::Physics
 		{
 			BodyRaw->SetMass(InMass);
 		}
-		
+
+		FVector3d GetInertia() const
+		{
+			return BodyRaw->GetInertia();
+		}
+
+		void SetInertia(const FVector3d& InInertia)
+		{
+			BodyRaw->SetInertia(InInertia);
+		}
+
 		void SetCCDEnabled(bool bInEnabled)
 		{
 			BodyRaw->SetCCDEnabled(bInEnabled);

@@ -3,13 +3,32 @@
 
 #include "ChaosRigidPhysicsAsync/RigidBodyContainerAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
+#include "Chaos/ShapeInstance.h"
 #include "RigidPhysics/RigidBody.h"
+#include "RigidPhysics/RigidCollider.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 namespace Chaos::Rigids::Async
 {
 	UE_RIGIDPHYSICS_RIGIDTYPED_IMPL(FRigidBodyAsyncGT, UE::Physics::IRigidBody);
+
+	double SafeInvert(double InValue, double InDefaultInverse = 0.0)
+	{
+		if (InValue != 0.0)
+		{
+			return 1.0 / InValue;
+		}
+		return InDefaultInverse;
+	}
+
+	FVector3d SafeInvert(const FVector3d& InValue, double InDefaultInverse = 0.0)
+	{
+		return FVector3d(
+			SafeInvert(InValue.X, InDefaultInverse),
+			SafeInvert(InValue.Y, InDefaultInverse),
+			SafeInvert(InValue.Z, InDefaultInverse));
+	}
 
 	FRigidBodyAsyncGT::FRigidBodyAsyncGT(FRigidBodyPoolAsyncGT* InContainer, const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType)
 		: BodyId()
@@ -40,13 +59,6 @@ namespace Chaos::Rigids::Async
 #if CHAOS_DEBUG_NAME
 			Particle->SetDebugName(InName.SharedValue());
 #endif
-
-			// Create a default shape for testing
-			// TODO_CHAOS_API: Pass body settings into factory functions
-			FImplicitObjectPtr Geom = FImplicitObjectPtr(new FImplicitBox3(FVec3(-50), FVec3(50)));
-			FImplicitObjectPtr Union = new FImplicitObjectUnion(TArray<FImplicitObjectPtr>({ Geom }));
-			Particle->SetGeometry(Union);
-
 			Proxy = FSingleParticlePhysicsProxy::Create(MoveTemp(Particle));
 		}
 	}
@@ -160,6 +172,38 @@ namespace Chaos::Rigids::Async
 		return (GetProxyAPI().ObjectState() == EObjectStateType::Sleeping);
 	}
 
+	int32 FRigidBodyAsyncGT::GetNumShapes() const
+	{
+		return GetProxyAPI().ShapesArray().Num();
+	}
+
+	UE::Physics::FConstRigidShapeInstancePtr FRigidBodyAsyncGT::GetShape(int32 InShapeIndex) const
+	{
+		using namespace UE::Physics;
+
+		if (GetProxyAPI().ShapesArray().IsValidIndex(InShapeIndex))
+		{
+			return FConstRigidShapeInstancePtr(GetProxyAPI().ShapesArray()[InShapeIndex].Get());
+		}
+		return FConstRigidShapeInstancePtr();
+	}
+
+	void FRigidBodyAsyncGT::AddShape(const UE::Physics::FConstRigidShapeInstancePtr& InShape)
+	{
+		using namespace Chaos;
+
+		TArray<FImplicitObjectPtr> ImplicitsObjects;
+		ImplicitsObjects = { InShape->GetPerShapeData()->GetGeometry() };
+		GetProxyAPI().MergeGeometry(MoveTemp(ImplicitsObjects));
+
+		// TODO_CHAOSAPI: We are wrapping the collider's PerShapeData in a UniquePtr here
+		// which is leaving a raw pointer to the same object behind in InShape.
+		// This is temporary until the API is used everywhere and we can refactor.
+		FShapesArray Shapes;
+		Shapes.Add(TUniquePtr<FPerShapeData>(InShape->GetPerShapeData()));
+		GetProxyAPI().MergeShapesArray(MoveTemp(Shapes));
+	}
+
 	void FRigidBodyAsyncGT::InitTransform(const FTransform& InTransform)
 	{
 		// TODO_CHAOSAPI: This is not supported by the Proxy on the GT. 
@@ -174,13 +218,13 @@ namespace Chaos::Rigids::Async
 		FRigidBodyHandle_External& ProxyAPI = GetProxyAPI();
 		if (!IsKinematic() && !IsSleeping() && FVec3::IsNearlyEqual(InTransform.GetLocation(), ProxyAPI.X(), SMALL_NUMBER) && FRotation3::IsNearlyEqual(InTransform.GetRotation(), ProxyAPI.R(), SMALL_NUMBER))
 		{
-			// if simulating, don't update X/R if they haven't changed. this allows scale to be set on simulating body without overriding async position/rotation.
+			// Don't update X/R if they haven't changed. This allows scale to be set on simulating body without overriding async position/rotation.
 			return;
 		}
 
 		if (IsKinematic())
 		{
-			// NOTE: SetGlobalPose is a teleport for kinematics. Use SetKinematicTarget_AssumesLocked
+			// NOTE: UpdateTransform is a teleport for kinematics. Use SetKinematicTarget
 			// if the kinematic should calculate its velocity from the transform delta.
 			ProxyAPI.SetKinematicTarget(InTransform);
 			ProxyAPI.SetV(FVector::Zero());
@@ -190,6 +234,12 @@ namespace Chaos::Rigids::Async
 		ProxyAPI.SetX(InTransform.GetTranslation());
 		ProxyAPI.SetR(InTransform.GetRotation());
 		ProxyAPI.UpdateShapeBounds();
+
+		// TODO_CHAOSAPI: when we have the Spatial Acceleration working
+		//if (FRigidSceneAsyncGT* Scene = GetScene())
+		//{
+		//	Scene->OnRigidBodyTransformUpdated(this);
+		//}
 	}
 
 	void FRigidBodyAsyncGT::SetKinematicTarget(const FTransform& InTransform)
@@ -230,6 +280,18 @@ namespace Chaos::Rigids::Async
 	{
 		UE_RIGIDPHYSICS_CHECK(IsValid());
 		GetProxyAPI().SetM(InMass);
+		GetProxyAPI().SetInvM(SafeInvert(InMass));
+	}
+
+	FVector3d FRigidBodyAsyncGT::GetInertia() const
+	{
+		return FVector3d(GetProxyAPI().I());
+	}
+
+	void FRigidBodyAsyncGT::SetInertia(const FVector3d& InInertia)
+	{
+		GetProxyAPI().SetI(FVec3f(InInertia));
+		GetProxyAPI().SetInvI(FVec3f(SafeInvert(InInertia)));
 	}
 
 	//void SetCCDEnabled(bool bInEnabled) {  }
@@ -299,6 +361,28 @@ namespace Chaos::Rigids::Async
 	bool FRigidBodyAsyncPT::IsSleeping() const
 	{
 		return (GetProxyAPI()->ObjectState() == EObjectStateType::Sleeping);
+	}
+
+	int32 FRigidBodyAsyncPT::GetNumShapes() const
+	{
+		return GetProxyAPI()->ShapesArray().Num();
+	}
+
+	UE::Physics::FConstRigidShapeInstancePtr FRigidBodyAsyncPT::GetShape(int32 InShapeIndex) const
+	{
+		using namespace UE::Physics;
+
+		if (GetProxyAPI()->ShapesArray().IsValidIndex(InShapeIndex))
+		{
+			return FConstRigidShapeInstancePtr(GetProxyAPI()->ShapesArray()[InShapeIndex].Get());
+		}
+
+		return FConstRigidShapeInstancePtr();
+	}
+
+	void FRigidBodyAsyncPT::AddShape(const UE::Physics::FConstRigidShapeInstancePtr& InCollider)
+	{
+		UE_RIGIDPHYSICS_CHECK(false);
 	}
 
 	void FRigidBodyAsyncPT::InitTransform(const FTransform& InTransform)
