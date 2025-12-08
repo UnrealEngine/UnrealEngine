@@ -378,6 +378,19 @@ namespace uba
 #endif
 	}
 
+	bool MakeSparse(Logger& logger, const tchar* fileName, FileHandle h, u64 size)
+	{
+#if PLATFORM_WINDOWS
+		HANDLE handle = asHANDLE(h);
+		DWORD dwTemp;
+		if (!::DeviceIoControl(handle, FSCTL_SET_SPARSE, NULL, 0, NULL, 0, &dwTemp, NULL))
+			return logger.Error(TC("Failed to make file %s sparse (%s)"), fileName, LastErrorToText().data);
+		if (!SetEndOfFile(logger, fileName, h, size))
+			return false;
+#endif
+		return true;
+	}
+
 	bool GetDirectoryOfCurrentModule(Logger& logger, StringBufferBase& out)
 	{
 		#if PLATFORM_WINDOWS

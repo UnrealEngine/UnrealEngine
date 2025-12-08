@@ -48,9 +48,10 @@ namespace uba
 		table.GetValueAsU32(maxParallelCopyOrLink, TC("MaxParallelCopyOrLink"));
 		table.GetValueAsU32(deleteCasBatchSize, TC("DeleteCasBatchSize"));
 
-		table.GetValueAsString(sharedMemoryTempFile, TC("SharedMemoryTempFile"));
 		table.GetValueAsU64(sharedMemoryCapacity, TC("SharedMemoryCapacity"));
 		table.GetValueAsU64(sharedMemoryCommitSize, TC("SharedMemoryCommitSize"));
+		table.GetValueAsString(sharedMemoryTempFile, TC("SharedMemoryTempFile"));
+		table.GetValueAsBool(sharedMemoryTempFileSparse, TC("SharedMemoryTempFileSparse"));
 
 		const tchar* compressor;
 		if (table.GetValueAsString(compressor, TC("Compressor")))
@@ -1007,7 +1008,7 @@ namespace uba
 		m_casCompressor = info.casCompressor;
 		m_casCompressionLevel = info.casCompressionLevel;
 
-		m_sharedMemory.Init(info.sharedMemoryCapacity, info.sharedMemoryCommitSize, info.sharedMemoryTempFile);
+		m_sharedMemory.Init(info.sharedMemoryCapacity, info.sharedMemoryCommitSize, info.sharedMemoryTempFile, info.sharedMemoryTempFileSparse);
 	}
 
 	StorageImpl::~StorageImpl()
