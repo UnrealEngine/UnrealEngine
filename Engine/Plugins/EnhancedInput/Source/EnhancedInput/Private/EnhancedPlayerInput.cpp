@@ -642,11 +642,12 @@ bool UEnhancedPlayerInput::EvaluateInputComponentDelegates(UInputComponent* cons
 		for (const TUniquePtr<FEnhancedInputActionEventBinding>& Binding : IC->GetActionEventBindings())
 		{
 			// PERF: Lots of map lookups! Group EnhancedActionBindings by Action?
-			if (const FInputActionInstance* ActionData = FindActionInstanceData(Binding->GetAction()))
+			const UInputAction* Action = Binding->GetAction();
+			if (const FInputActionInstance* ActionData = FindActionInstanceData(Action))
 			{
-				const FKeyConsumptionOptions* const ConsumptionData = KeyConsumptionData.Find(ActionData->GetSourceAction());
+				const FKeyConsumptionOptions* const ConsumptionData = KeyConsumptionData.Find(Action);
 
-				if (bCheckConsumedKeys && bShouldCheckForLegacyKeyConsumption && (ActionData->LastTriggerState != ETriggerState::None || ActionData->TriggerEvent != ETriggerEvent::None))
+				if (bCheckConsumedKeys && bShouldCheckForLegacyKeyConsumption && Action->bConsumeInput && (ActionData->LastTriggerState != ETriggerState::None || ActionData->TriggerEvent != ETriggerEvent::None))
 				{
 					// Don't do this action if its triggering keys were consumed elsewhere
 					if (ConsumptionData)
