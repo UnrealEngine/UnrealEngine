@@ -588,7 +588,7 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 	FAndroidCachedWindowRectParams CurrentParams;
 	CurrentParams.ContentScaleFactor = RequestedContentScaleFactor;
 	CurrentParams.MobileResX = RequestedResX;
-	CurrentParams.MobileResY = RequestedResX;
+	CurrentParams.MobileResY = RequestedResY;
 	CurrentParams.Window_EventThread = Window;
 	CurrentParams.WindowDPI = GAndroidWindowDPI;
 	CurrentParams.SceneMinDPI = FMath::Min(GAndroid3DSceneMinDPI, GAndroidWindowDPI);
