@@ -52,9 +52,6 @@ void FHLODISMComponentDescriptor::InitFrom(const UStaticMeshComponent* Component
 	bCanEverAffectNavigation = false;
 	bFillCollisionUnderneathForNavmesh = false;
 
-	// HLOD batching policy should be ignored for HLOD actors
-	HLODBatchingPolicy = EHLODBatchingPolicy::None;
-
 	// Force the correct ISM component class as it can be changed by the parent InitFrom() implementation
 	ComponentClass = UHLODBuilder::GetInstancedStaticMeshComponentClass();
 }
