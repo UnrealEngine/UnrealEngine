@@ -740,7 +740,6 @@ class AUTORTFM_DISABLE FInterpreter
 			String += TEXT("Lenient|");
 		}
 		String += ToString(Opcode);
-		String += TEXT("(");
 		return String;
 	}
 
@@ -769,7 +768,9 @@ class AUTORTFM_DISABLE FInterpreter
 			return;
 		}
 
-		ExecutionTrace = TracePrefix(State.Frame->Procedure.Get(), &EffectToken, State.PC->Opcode, State.Frame->Procedure->BytecodeOffset(*State.PC), false);
+		ExecutionTrace = TEXT("StartingOpcode|");
+		ExecutionTrace += TracePrefix(State.Frame->Procedure.Get(), &EffectToken, State.PC->Opcode, State.Frame->Procedure->BytecodeOffset(*State.PC), false);
+		ExecutionTrace += TEXT("(");
 
 #define VISIT_OP(Name)                                                     \
 	case EOpcode::Name:                                                    \
@@ -785,6 +786,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 
 		ExecutionTrace += TEXT(")");
+		UE_LOG(LogVerseVM, Display, TEXT("%s"), *ExecutionTrace);
 	}
 
 	template <typename CaptureType>
@@ -800,9 +802,12 @@ class AUTORTFM_DISABLE FInterpreter
 			getchar();
 		}
 
-		ExecutionTrace = TracePrefix(Suspension.Procedure.Get(), nullptr, Suspension.Opcode, Suspension.BytecodeOffset, true);
+		ExecutionTrace = TEXT("StartingOpcode|");
+		ExecutionTrace += TracePrefix(Suspension.Procedure.Get(), nullptr, Suspension.Opcode, Suspension.BytecodeOffset, true);
+		ExecutionTrace += TEXT("(");
 		ExecutionTrace += TraceInputs(Captures);
 		ExecutionTrace += TEXT(")");
+		UE_LOG(LogVerseVM, Display, TEXT("%s"), *ExecutionTrace);
 	}
 
 	void EndTrace(bool bSuspended, bool bFailed)
@@ -830,6 +835,9 @@ class AUTORTFM_DISABLE FInterpreter
 #undef VISIT_OP
 		}
 
+		ExecutionTrace = TEXT("EndingOpcode  |");
+		ExecutionTrace += TracePrefix(State.Frame->Procedure.Get(), &EffectToken, State.PC->Opcode, State.Frame->Procedure->BytecodeOffset(*State.PC), false);
+
 		if (!Temp.IsEmpty())
 		{
 			ExecutionTrace += TEXT("|");
@@ -852,13 +860,15 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename CaptureType>
-	void EndTraceWithCaptures(CaptureType& Captures, bool bSuspended, bool bFailed)
+	void EndTraceWithCaptures(CaptureType& Captures, VBytecodeSuspension& Suspension, bool bSuspended, bool bFailed)
 	{
 		if (!ShouldTrace(*State.Frame->Procedure))
 		{
 			return;
 		}
 
+		ExecutionTrace = TEXT("EndingOpcode  |");
+		ExecutionTrace += TracePrefix(Suspension.Procedure.Get(), nullptr, Suspension.Opcode, Suspension.BytecodeOffset, true);
 		ExecutionTrace += TEXT("|");
 		ExecutionTrace += TraceOutputs(Captures);
 		if (bSuspended)
@@ -1039,6 +1049,8 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		VFailureContext* ParentFailure = FailureContext.Parent.Get();
 
+		FOpResult::EKind Result = FOpResult::Return;
+
 		if (StartPC < EndPC)
 		{
 			VFrame* Frame = FailureContext.Frame.Get();
@@ -1059,7 +1071,7 @@ class AUTORTFM_DISABLE FInterpreter
 				FailureContext.AwaitPC,
 				FailureContext.BatchedRefs.Get(),
 				EndPC);
-			FOpResult::EKind Result = Interpreter.Execute();
+			Result = Interpreter.Execute();
 			if (Result == FOpResult::Error)
 			{
 				return Result;
@@ -1092,11 +1104,34 @@ class AUTORTFM_DISABLE FInterpreter
 			// So this is the decrement to balance that out that increment.
 			return FinishedExecutingSuspensionIn(*ParentFailure);
 		}
-		return FOpResult::Return;
+		return Result;
 	}
 
 	FOpResult::EKind FinishedExecutingSuspensionIn(VFailureContext& FailureContext)
 	{
+		// This is reachable because lenient instructions in a fast failure context will run this
+		// after unblocking code that might cause a then/else to run which might cause an outer
+		// failure context to fail. Below, the unification of X with zero causes the inner fast-failure
+		// if to unblock, which causes the outer if to fail. After that chain reaction from unblocking
+		// the suspension, we call this function.
+		//
+		// F():int =
+		//     var Y:int = 0
+		//     X:int
+		//     if:
+		//         if (X = 0) { 0 = 1 } else { Err() }
+		//     then:
+		//         Err()
+		//     else:
+		//         set Y += 1
+		//     Z := Y
+		//     X = 0
+		//     Z
+		if (FailureContext.bFailed)
+		{
+			return FOpResult::Fail;
+		}
+
 		V_DIE_IF(FailureContext.bFailed);
 
 		V_DIE_UNLESS(FailureContext.SuspensionCount);
@@ -1441,7 +1476,7 @@ class AUTORTFM_DISABLE FInterpreter
 	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(FString::Printf(FormatString, ##__VA_ARGS__)));
 
 	template <typename Token>
-	V_FORCEINLINE VFastFailureContext& UpdateIndicatorForSuspend(Token LeniencyIndicator, FOp* OnFailure)
+	V_FORCEINLINE VFastFailureContext& UpdateIndicatorForSuspend(FTrail& Trail, Token LeniencyIndicator, FOp* OnFailure)
 	{
 		VValue LeniencyIndicatorValue = GetOperand(LeniencyIndicator);
 		if constexpr (std::is_same_v<Token, FRegisterIndex>)
@@ -1456,11 +1491,12 @@ class AUTORTFM_DISABLE FInterpreter
 				FastContext = &VFastFailureContext::New(Context);
 				FastContext->AwaitPC = AwaitPC;
 				FastContext->BatchedRefs.Set(Context, BatchedRefs);
+				FastContext->IncomingEffectToken.Set(Context, EffectToken.Get(Context));
 			}
 			FastContext->Suspensions++;
 			checkSlow(!FastContext->FailurePC || FastContext->FailurePC == OnFailure);
 			FastContext->FailurePC = OnFailure;
-			State.Registers[LeniencyIndicator.Index].Set(Context, *FastContext);
+			Def(Trail, State.Registers[LeniencyIndicator.Index], VValue(*FastContext));
 			return *FastContext;
 		}
 		else
@@ -1474,7 +1510,7 @@ class AUTORTFM_DISABLE FInterpreter
 	template <typename OpType>
 	V_FORCEINLINE FOpResult SuspendOnLeniencyIndicator(OpType& Op, VValue ToSuspendOn)
 	{
-		UpdateIndicatorForSuspend(Op.LeniencyIndicator, Op.OnFailure.GetLabeledPC());
+		UpdateIndicatorForSuspend(GetTrailFor(Op), Op.LeniencyIndicator, Op.OnFailure.GetLabeledPC());
 		ENQUEUE_SUSPENSION(ToSuspendOn);
 	}
 
@@ -1503,40 +1539,78 @@ class AUTORTFM_DISABLE FInterpreter
 			VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
 			if (!LeniencyIndicator.IsPlaceholder())
 			{
-				LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+				VFastFailureContext& FastFailureContext = LeniencyIndicator.StaticCast<VFastFailureContext>();
+				FastFailureContext.bFailed = true;
+
+				if constexpr (std::is_base_of_v<FOp, OpType>) // We're a normal, non-suspension, op.
+				{
+					checkSlow(!FastFailureContext.FailurePC || FastFailureContext.FailurePC == Op.OnFailure.GetLabeledPC());
+					FastFailureContext.FailurePC = Op.OnFailure.GetLabeledPC();
+
+					if (FastFailureContext.DidExecuteEndFastFailureContext())
+					{
+						// We can only get here, I think (I hope?), when we are resuming an inner fast failure
+						// context's then/else leniently. We are in a nested interpreter instance because we're
+						// running normal interpreter code but within a fast failure context that already ran its
+						// EndFastFailureContext opcode. In such a case, we should run our else, and then bail out
+						// of the inner interpreter loop, since its execution was limited to be within a then or else.
+						FOpResult Result = ExecuteFastFailureThenOrElseLeniently(FastFailureContext);
+						if (Result.Kind == FOpResult::Error)
+						{
+							return Result;
+						}
+						NextPC = &StopInterpreterSentry;
+					}
+				}
 			}
 		}
 		return FOpResult{FOpResult::Return};
 	}
 
-	V_FORCEINLINE FOpResult LenientlyExecuteFastFailContext(VFastFailureContext& FastFailureContext)
+	V_FORCEINLINE FOpResult ExecuteFastFailureThenOrElseLeniently(VFastFailureContext& FastFailureContext)
 	{
 		FOp* NextPC = FastFailureContext.bFailed ? FastFailureContext.FailurePC : FastFailureContext.ThenPC;
 		FOpResult::EKind Result;
 		{
+			VFailureContext* EnclosingFailureContext = FastFailureContext.EnclosingFailureContext.Get();
 			FInterpreter Interpreter(
 				Context,
 				FExecutionState(NextPC, FastFailureContext.Frame.Get()),
-				EffectToken.Get(Context),
-				_FailureContext,
+				// Because we don't allow <writes> in a fast failure context, it's OK to use this effect token both for the then/else.
+				FastFailureContext.IncomingEffectToken.Get(Context),
+				EnclosingFailureContext,
 				Task,
 				FastFailureContext.AwaitPC,
 				FastFailureContext.BatchedRefs.Get(),
 				FastFailureContext.DonePC);
 			Result = Interpreter.Execute();
+
+			if (Result == FOpResult::Error)
+			{
+				return FOpResult{FOpResult::Error};
+			}
+
+			if (Result != FOpResult::Fail)
+			{
+				EnclosingFailureContext->Trail.Exit(Context);
+			}
+
+			// This can't fail.
+			Def(EnclosingFailureContext->Trail, FastFailureContext.DoneEffectToken, Interpreter.EffectToken.Get(Context));
 		}
 
 		// Now that we have executed, unblock our parent, if any.
 		// And, if we were the last thing blocking the parent, recursively run it as well.
-		if (FastFailureContext.Parent)
+		if (VFastFailureContext* Parent = FastFailureContext.Parent.Get();
+			Parent
+			&& !Parent->bFailed
+			&& --Parent->Suspensions == 0
+			&& Parent->DidExecuteEndFastFailureContext())
 		{
-			if (--FastFailureContext.Parent->Suspensions == 0 && FastFailureContext.Parent->DonePC)
-			{
-				[[clang::musttail]] return LenientlyExecuteFastFailContext(*FastFailureContext.Parent);
-			}
+			[[clang::musttail]] return ExecuteFastFailureThenOrElseLeniently(*FastFailureContext.Parent);
 		}
 
-		return FOpResult{Result == FOpResult::Error ? FOpResult::Error : FOpResult::Return};
+		return FOpResult{FOpResult::Return};
 	}
 
 	template <typename OpType, typename Exec>
@@ -1557,13 +1631,20 @@ class AUTORTFM_DISABLE FInterpreter
 			return Ret;
 		}
 
-		// If we didn't fail and there are other suspensions, let them run the branch.
-		if (!FastFailContext.bFailed && --FastFailContext.Suspensions != 0)
+		// If we failed, run the if's else.
+		if (FastFailContext.bFailed)
 		{
-			return FOpResult{FOpResult::Return};
+			return ExecuteFastFailureThenOrElseLeniently(FastFailContext);
 		}
 
-		return LenientlyExecuteFastFailContext(FastFailContext);
+		V_DIE_UNLESS(FastFailContext.Suspensions > 0);
+		// If we ran our last suspension and the failure context finished running, run the if's then.
+		if (--FastFailContext.Suspensions == 0 && FastFailContext.DidExecuteEndFastFailureContext())
+		{
+			return ExecuteFastFailureThenOrElseLeniently(FastFailContext);
+		}
+
+		return FOpResult{FOpResult::Return};
 	}
 
 	VRational& PrepareRationalSourceHelper(VValue& Source)
@@ -4799,20 +4880,24 @@ class AUTORTFM_DISABLE FInterpreter
 	++FailureContext()->SuspensionCount;                        \
 	NEXT_OP(true, false)
 
-#define FAIL()                      \
-	if (Fail() == FOpResult::Error) \
-	{                               \
-		return FOpResult::Error;    \
-	}                               \
-	if (!UnwindIfNeeded())          \
-	{                               \
-		if constexpr (bPrintTrace)  \
-		{                           \
-			EndTrace(false, true);  \
-		}                           \
-		return FOpResult::Fail;     \
-	}                               \
-	NextPC = State.PC;              \
+#define FAIL()                                                                             \
+	if (Fail() == FOpResult::Error)                                                        \
+	{                                                                                      \
+		return FOpResult::Error;                                                           \
+	}                                                                                      \
+	if (UnblockedSuspensionQueue)                                                          \
+	{                                                                                      \
+		[[clang::musttail]] return DispatchSuspension<bPrintTrace>(bHasOutermostPCBounds); \
+	}                                                                                      \
+	if (!UnwindIfNeeded())                                                                 \
+	{                                                                                      \
+		if constexpr (bPrintTrace)                                                         \
+		{                                                                                  \
+			EndTrace(false, true);                                                         \
+		}                                                                                  \
+		return FOpResult::Fail;                                                            \
+	}                                                                                      \
+	NextPC = State.PC;                                                                     \
 	NEXT_OP(false, true)
 
 #define YIELD()                         \
@@ -5203,13 +5288,19 @@ class AUTORTFM_DISABLE FInterpreter
 		if (!LeniencyIndicator.IsPlaceholder())
 		{
 			VFastFailureContext& FastFailureContext = LeniencyIndicator.StaticCast<VFastFailureContext>();
-			FastFailureContext.ThenPC = NextPC;
-			NextPC = Op.OnDone.GetLabeledPC();
-			FastFailureContext.DonePC = NextPC;
-			FastFailureContext.Frame.Set(Context, State.Frame->CloneWithoutCallerInfo(Context));
+			if (FastFailureContext.Suspensions)
+			{
+				FastFailureContext.ThenPC = NextPC;
+				NextPC = Op.OnDone.GetLabeledPC();
+				FastFailureContext.DonePC = NextPC;
+				FastFailureContext.Frame.Set(Context, State.Frame->CloneWithoutCallerInfo(Context));
+				FastFailureContext.EnclosingFailureContext.Set(Context, FailureContext());
 
-			VFastFailureContext& Parent = UpdateIndicatorForSuspend(Op.OuterLeniencyIndicator, nullptr);
-			FastFailureContext.Parent.Set(Context, &Parent);
+				VFastFailureContext& Parent = UpdateIndicatorForSuspend(GetTrailFor(Op), Op.OuterLeniencyIndicator, nullptr);
+				FastFailureContext.Parent.Set(Context, &Parent);
+
+				EffectToken.Set(Context, FastFailureContext.DoneEffectToken.Get(Context));
+			}
 		}
 	}
 	END_OP_CASE(EndFastFailureContext)
@@ -5674,24 +5765,24 @@ class AUTORTFM_DISABLE FInterpreter
 	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext); \
 	if constexpr (bPrintTrace)                                         \
 	{                                                                  \
-		EndTraceWithCaptures(Op, false, false);                        \
+		EndTraceWithCaptures(Op, BytecodeSuspension, false, false);    \
 	}                                                                  \
 	break;                                                             \
 	}
 
-#define ENQUEUE_SUSPENSION(Value)                           \
-	BytecodeSuspension.FailureContext->Trail.Exit(Context); \
-	Value.EnqueueSuspension(Context, *CurrentSuspension);   \
-	if constexpr (bPrintTrace)                              \
-	{                                                       \
-		EndTraceWithCaptures(Op, true, false);              \
-	}                                                       \
+#define ENQUEUE_SUSPENSION(Value)                                  \
+	BytecodeSuspension.FailureContext->Trail.Exit(Context);        \
+	Value.EnqueueSuspension(Context, *CurrentSuspension);          \
+	if constexpr (bPrintTrace)                                     \
+	{                                                              \
+		EndTraceWithCaptures(Op, BytecodeSuspension, true, false); \
+	}                                                              \
 	break
 
 #define FAIL()                                                        \
 	if constexpr (bPrintTrace)                                        \
 	{                                                                 \
-		EndTraceWithCaptures(Op, false, true);                        \
+		EndTraceWithCaptures(Op, BytecodeSuspension, false, true);    \
 	}                                                                 \
 	if (Fail(*BytecodeSuspension.FailureContext) == FOpResult::Error) \
 	{                                                                 \
@@ -5704,7 +5795,7 @@ class AUTORTFM_DISABLE FInterpreter
 	FinishedExecutingSuspensionIn(*BytecodeSuspension.FailureContext); \
 	if constexpr (bPrintTrace)                                         \
 	{                                                                  \
-		EndTraceWithCaptures(Op, false, false);                        \
+		EndTraceWithCaptures(Op, BytecodeSuspension, false, false);    \
 	}                                                                  \
 	Suspend(*BytecodeSuspension.Task, MakeReturnSlot(Op));             \
 	break
@@ -5992,11 +6083,11 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (!UnwindIfNeeded())
 		{
-			return FOpResult::Return;
+			return FOpResult::Fail;
 		}
 		if (!YieldIfNeeded(State.PC))
 		{
-			return FOpResult::Return;
+			return FOpResult::Yield;
 		}
 
 		[[clang::musttail]] return Dispatch<bPrintTrace>(bHasOutermostPCBounds);
@@ -6039,6 +6130,11 @@ public:
 		, _FailureContext(FailureContext)
 	{
 		V_DIE_UNLESS(OutermostFailureContext);
+	}
+
+	~FInterpreter()
+	{
+		V_DIE_IF(UnblockedSuspensionQueue);
 	}
 
 	FOpResult::EKind Execute()
