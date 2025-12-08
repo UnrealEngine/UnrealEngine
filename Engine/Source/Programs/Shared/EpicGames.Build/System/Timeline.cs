@@ -118,7 +118,6 @@ namespace UnrealBuildBase
 		public static Func<string, uint>? OnEventBegin;
 		public static Action<uint>? OnEventEnd;
 
-
 		/// <summary>
 		/// The stopwatch used for timing
 		/// </summary>

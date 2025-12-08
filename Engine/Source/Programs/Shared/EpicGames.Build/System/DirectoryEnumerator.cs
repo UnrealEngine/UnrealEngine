@@ -5,8 +5,6 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
-using System.IO.Enumeration;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace UnrealBuildBase
@@ -343,7 +341,7 @@ namespace UnrealBuildBase
 		}
 
 		[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-		public struct FILE_FULL_DIR_INFORMATION
+		private struct FILE_FULL_DIR_INFORMATION
 		{
 			public uint NextEntryOffset;
 			public uint FileIndex;

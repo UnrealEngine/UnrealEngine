@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -22,17 +23,17 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// The directory containing this file
 		/// </summary>
-		Lazy<DirectoryItem> CachedDirectory;
+		Lazy<DirectoryItem> _cachedDirectory;
 
 		/// <summary>
 		/// Location of this file
 		/// </summary>
-		public readonly FileReference Location;
+		public required FileReference Location { get; init; }
 
 		/// <summary>
 		/// Name of this file
 		/// </summary>
-		public readonly string Name;
+		public required string Name { get; init; }
 
 		/// <summary>
 		/// Full name of this file
@@ -47,7 +48,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Gets the directory that this file is in
 		/// </summary>
-		public DirectoryItem Directory => CachedDirectory.Value;
+		public DirectoryItem Directory => _cachedDirectory.Value;
 
 		/// <summary>
 		/// Whether the file exists.
@@ -94,9 +95,9 @@ namespace UnrealBuildBase
 		public void UpdateCachedDirectory(DirectoryItem Directory)
 		{
 			Debug.Assert(Directory.Location == Location.Directory);
-			if (!CachedDirectory.IsValueCreated)
+			if (!_cachedDirectory.IsValueCreated)
 			{
-				CachedDirectory = new(Directory);
+				_cachedDirectory = new(Directory);
 			}
 		}
 
@@ -217,20 +218,16 @@ namespace UnrealBuildBase
 		/// </summary>
 		public bool HasInfo => _info != null;
 
+		[SetsRequiredMembers]
 		internal FileItem(FileReference Location, string name, Info? info, DirectoryItem? directory)
 		{
 			this.Location = Location;
 			Name = name;
 			_info = info;
 
-			if (directory != null)
-			{
-				CachedDirectory = new(directory);
-			}
-			else
-			{
-				CachedDirectory = new(() => DirectoryItem.GetItemByDirectoryReference(Location.Directory)); // Take this in
-			}
+			_cachedDirectory = directory != null
+				? new(directory)
+				: new(() => DirectoryItem.GetItemByDirectoryReference(Location.Directory));
 		}
 
 		private Info Update()

@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace UnrealBuildBase
 {
@@ -11,9 +10,9 @@ namespace UnrealBuildBase
 	/// </summary>
 	public class CommandInfo(string CommandNameIn)
 	{
-		public string CommandName = CommandNameIn;
+		public string CommandName { get; } = CommandNameIn;
 
-		public List<string> Arguments = [];
+		public List<string> Arguments { get; set; } = [];
 
 		public override string ToString()
 		{
@@ -49,7 +48,7 @@ namespace UnrealBuildBase
 			private set;
 		} = new HashSet<string>(IgnoredGlobalParameters, StringComparer.InvariantCultureIgnoreCase);
 
-		HashSet<string> GlobalParameterValues = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
+		readonly HashSet<string> GlobalParameterValues = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
 		
 		public void SetGlobal(string Parameter)
 		{

@@ -5,9 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 
 namespace UnrealBuildBase
 {
@@ -151,7 +149,6 @@ namespace UnrealBuildBase
 			public List<FileReference> UbtPlugins = [];
 		}
 
-
 		class Directory
 		{
 			internal Files? Files;
@@ -160,7 +157,6 @@ namespace UnrealBuildBase
 		}
 		static Directory Root = new();
 		static ReaderWriterLockSlim RootLock = new();
-
 
 		static Directory? FindDirectory(DirectoryReference dirRef, bool createIfNotFound)
 		{
@@ -192,9 +188,9 @@ namespace UnrealBuildBase
 		public static void Populate(IEnumerable<DirectoryReference> dirs)
 		{
 			RootLock.EnterWriteLock();
+			ParallelQueue? queue = null;
 			try
 			{
-				ParallelQueue? queue = null;
 				foreach (DirectoryReference dirRef in dirs)
 				{
 					Directory dir = FindDirectory(dirRef, true)!;
@@ -221,6 +217,7 @@ namespace UnrealBuildBase
 			}
 			finally
 			{
+				queue?.Dispose();
 				RootLock.ExitWriteLock();
 			}
 		}
@@ -245,7 +242,7 @@ namespace UnrealBuildBase
 						GetRecursively(files, dir, type);
 					}
 				}
-				files.Sort(static (A, B) => A.FullName.CompareTo(B.FullName));
+				files.Sort(static (A, B) => A.CompareTo(B));
 				return files;
 			}
 			catch (Exception)
@@ -413,7 +410,7 @@ namespace UnrealBuildBase
 						continue;
 					}
 				}
-				else if (subDirectory.Name.StartsWith("__External")) // This is a bit annoying but version control likes to leave around these huuuge hierarchies of empty directories
+				else if (subDirectory.Name.StartsWith("__External", StringComparison.Ordinal)) // This is a bit annoying but version control likes to leave around these huuuge hierarchies of empty directories
 				{
 					//Console.WriteLine("Most likely leftovers: " + Directory.Location);
 					continue;

@@ -7,7 +7,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
-using System.Text;
 using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.MsBuild;
@@ -174,7 +173,7 @@ namespace UnrealBuildBase
 			{
 				FoundProjects = FoundProjects.Where(x => (AutomationProjectIncludeFilter.Contains(x.GetFileNameWithoutAnyExtensions(), StringComparer.OrdinalIgnoreCase))).ToHashSet();
 			}
-			Logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", FoundProjects.Count(), Timer.Elapsed.TotalSeconds);
+			Logger.LogDebug("Find {Count} projects time: {TimeSeconds:0.00} s", FoundProjects.Count, Timer.Elapsed.TotalSeconds);
 
 			BuildFlags BuildFlags = BuildFlags.None;
 			if (bForceCompile)
@@ -584,7 +583,6 @@ namespace UnrealBuildBase
 				// Project validity has already been determined
 				return;
 			}
-
 
 			// If the engine is installed, and the project being validated is under the engine directory, treat it as valid
 			// so it is not built as a dependency when building an external project.

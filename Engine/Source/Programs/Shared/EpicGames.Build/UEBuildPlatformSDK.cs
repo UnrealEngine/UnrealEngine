@@ -72,7 +72,6 @@ namespace EpicGames.Core
 			}
 		}
 
-
 		public SDKDescriptor(string InName, string? InMin, string? InMax)
 			: this(InName, InMin, InMax, null, null, null)
 		{
@@ -187,7 +186,6 @@ namespace EpicGames.Core
 			return AutoSdk?.Validity == SDKStatus.Valid;
 		}
 
-
 		public string ToString(bool bIncludeCurrent = true)
 		{
 			// by default print something like "MinVersion=1.0, MaxVersion=2.0"
@@ -262,7 +260,6 @@ namespace EpicGames.Core
 		{
 		}
 
-
 		public override string DefaultName => "Software";
 
 		public override bool IsValid(string Version, SDKDescriptor Info)
@@ -271,11 +268,10 @@ namespace EpicGames.Core
 		}
 	}
 
-
 	/// <summary>
 	/// SDK for a platform
 	/// </summary>
-	abstract public class UEBuildPlatformSDK(ILogger InLogger)
+	public abstract class UEBuildPlatformSDK(ILogger InLogger)
 	{
 		// Public SDK handling, not specific to AutoSDK
 
@@ -294,7 +290,7 @@ namespace EpicGames.Core
 		public static void RegisterSDKForPlatform(UEBuildPlatformSDK SDK, string PlatformName, bool bIsSdkAllowedOnHost)
 		{
 			// verify that neither platform or sdk were added before
-			if (SDKRegistry.Count(x => x.Key == PlatformName || x.Value == SDK) > 0)
+			if (SDKRegistry.Any(x => x.Key == PlatformName || x.Value == SDK))
 			{
 				throw new Exception(String.Format("Re-registering SDK for {0}. All Platforms must have a unique SDK object", PlatformName));
 			}
@@ -394,7 +390,6 @@ namespace EpicGames.Core
 			return (T?)SDK;
 		}
 
-
 		/// <summary>
 		/// Gets the set of all known SDKs
 		/// </summary>
@@ -492,7 +487,6 @@ namespace EpicGames.Core
 		//	SDKCollection AllSoftwares =
 		//}
 
-
 		public string? GetInstalledVersion(out bool bIsAutoSDK)
 		{
 			bIsAutoSDK = HasSetupAutoSDK();
@@ -528,7 +522,6 @@ namespace EpicGames.Core
 
 		//			ManualSDKVersion = CachedManualSDKVersion;
 		//		}
-
 
 		public virtual bool IsVersionValid(string? Version, string SDKType)
 		{
@@ -613,7 +606,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		protected virtual string? GetInstalledSDKVersion()
 		{
-			if (GetInstalledSDKVersions().FullSdks.Count() == 1)
+			if (GetInstalledSDKVersions().FullSdks.Count == 1)
 			{
 				return GetInstalledSDKVersions().FullSdks[0].Current;
 			}
@@ -739,7 +732,6 @@ namespace EpicGames.Core
 			return false;
 		}
 
-
 		/// <summary>
 		/// For a platform that doesn't use properly named AutoSDK directories, the directory name may not be convertible to an integer,
 		/// and IsVersionValid checks could fail when checking AutoSDK version for an exact match. GetMainVersion() would return the 
@@ -751,7 +743,6 @@ namespace EpicGames.Core
 			// if there is an AutoSDKDirectory property, use it, otherwise, use the MainVersion string
 			return GetVersionFromConfig("AutoSDKDirectory") ?? GetMainVersion();
 		}
-
 
 		///// <summary>
 		///// Gets the valid (integer) range of Sdk versions. Must be an integer to easily check a range vs a particular version
@@ -785,7 +776,6 @@ namespace EpicGames.Core
 		//		throw new Exception(string.Format("Unable to convert Min and Max valid Software versions to integers in {0} (Versions are {1} - {2})", GetType().Name, MinVersionString, MaxVersionString));
 		//	}
 		//}
-
 
 		// Let platform override behavior to determine if a version is a valid (useful for non-numeric versions)
 		protected virtual bool IsVersionValidInternal(string? Version, string? SDKType, SDKDescriptor? VersionInfo)
@@ -857,7 +847,6 @@ namespace EpicGames.Core
 			return IntVersion >= VersionInfo.MinInt && IntVersion <= VersionInfo.MaxInt;
 		}
 
-
 		/// <summary>
 		/// Only the platform can convert a version string into an integer that is usable for comparison
 		/// </summary>
@@ -915,7 +904,6 @@ namespace EpicGames.Core
 				return 1;
 			}
 		}
-
 
 		/// <summary>
 		/// Allow the platform SDK to override the name it will use in AutoSDK, but default to the platform name
@@ -1020,10 +1008,6 @@ namespace EpicGames.Core
 		}
 
 		#endregion
-
-
-
-
 
 		#region Private/Protected general functionality
 
@@ -1232,7 +1216,6 @@ namespace EpicGames.Core
 			return VersionNumber.Parse(VersionString);
 		}
 
-
 		private VersionNumberRange? ParseVersionNumberRange(string Range)
 		{
 			string[] Versions = Range.Split("-");
@@ -1333,7 +1316,6 @@ namespace EpicGames.Core
 		protected const string AutoSetupEnvVar = "AutoSDKSetup";
 		protected const string ManualSetupEnvVar = "ManualSDKSetup";
 
-
 		private static string GetAutoSDKHostPlatform()
 		{
 			if (OperatingSystem.IsWindows())
@@ -1360,9 +1342,9 @@ namespace EpicGames.Core
 			return false;
 		}
 
-		static private bool bCheckedAutoSDKRootEnvVar = false;
-		static private bool bAutoSDKSystemEnabled = false;
-		static private bool HasAutoSDKSystemEnabled()
+		private static bool bCheckedAutoSDKRootEnvVar = false;
+		private static bool bAutoSDKSystemEnabled = false;
+		private static bool HasAutoSDKSystemEnabled()
 		{
 			if (!bCheckedAutoSDKRootEnvVar)
 			{
@@ -1412,7 +1394,7 @@ namespace EpicGames.Core
 			string? SDKRoot = Environment.GetEnvironmentVariable(SDKRootEnvVar);
 			if (SDKRoot != null)
 			{
-				if (SDKRoot != "")
+				if (!String.IsNullOrEmpty(SDKRoot))
 				{
 					SDKPath = Path.Combine(SDKRoot, "Host" + GetAutoSDKHostPlatform(), GetAutoSDKPlatformName());
 				}
@@ -1682,7 +1664,6 @@ namespace EpicGames.Core
 			return true;
 		}
 
-
 		protected bool SetLastRunAutoSDKScriptVersion(string LastRunScriptVersion)
 		{
 			string PlatformSDKRoot = GetPathToPlatformAutoSDKs();
@@ -1753,7 +1734,7 @@ namespace EpicGames.Core
 			}
 		}
 
-		static private string[] AutoSDKLevels =
+		private static string[] AutoSDKLevels =
 		[
 			"NONE",
 			"BUILD",
@@ -1827,7 +1808,7 @@ namespace EpicGames.Core
 				Logger.LogDebug("{Platform} attempted to run SDK hook which could have damaged manual SDK install!", GetAutoSDKPlatformName());
 				return false;
 			}
-			if (SDKVersionString != "")
+			if (!String.IsNullOrEmpty(SDKVersionString))
 			{
 				string SDKDirectory = Path.Combine(PlatformSDKRoot, SDKVersionString);
 				string HookExe = Path.Combine(SDKDirectory, GetHookExecutableName(Hook));
@@ -1838,7 +1819,7 @@ namespace EpicGames.Core
 					using ITimelineEvent _ = Timeline.ScopeEvent("RunAutoSDKHooks");
 
 					// run it
-					Process HookProcess = new Process();
+					using Process HookProcess = new();
 					HookProcess.StartInfo.WorkingDirectory = SDKDirectory;
 					HookProcess.StartInfo.FileName = HookExe;
 					HookProcess.StartInfo.Arguments = AutoSDKLevel;
@@ -1963,7 +1944,6 @@ namespace EpicGames.Core
 						Environment.SetEnvironmentVariable(EnvVarName, EnvVarValue);
 					}
 
-
 					// actually perform the PATH stripping / adding.
 					string? OrigPathVar = Environment.GetEnvironmentVariable("PATH");
 					string PathDelimiter = OperatingSystem.IsWindows() ? ";" : ":";
@@ -2086,7 +2066,7 @@ namespace EpicGames.Core
 			if (PlatformSupportsAutoSDKs() && HasAutoSDKSystemEnabled())
 			{
 				string AutoSDKRoot = GetPathToPlatformAutoSDKs();
-				if (AutoSDKRoot != "")
+				if (!String.IsNullOrEmpty(AutoSDKRoot))
 				{
 					string DesiredSDKLevel = GetAutoSDKLevelForPlatform(AutoSDKRoot);
 					// if the user doesn't want AutoSDK for this platform, then return that it is not installed, even if it actually is

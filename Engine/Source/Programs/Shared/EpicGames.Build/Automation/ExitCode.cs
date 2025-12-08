@@ -1,12 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
-using System.Collections.Generic;
-using System.Text;
-
 namespace UnrealBuildBase
 {
 	// NOTE: this needs to be kept in sync with EditorAnalytics.h and iPhonePackager.cs
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Intentional")]
 	public enum ExitCode
     {
         Error_UATNotFound = -1,

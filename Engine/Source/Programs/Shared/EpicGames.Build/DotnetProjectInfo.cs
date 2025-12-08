@@ -11,7 +11,6 @@ using EpicGames.Core;
 using EpicGames.MsBuild;
 using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
-using OpenTracing;
 
 namespace UnrealBuildBase;
 

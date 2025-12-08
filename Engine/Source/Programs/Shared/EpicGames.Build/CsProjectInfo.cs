@@ -428,7 +428,7 @@ namespace EpicGames.Core
 						// and we also want to filter out Intermediate, Binaries, etc
 
 						ConcurrentBag<DirectoryReference> bag = new();
-						ParallelQueue queue = new();
+						using ParallelQueue queue = new();
 						GetDirectories(DirectoryItem.GetItemByDirectoryReference(existingPath), bag, option, queue);
 						queue.Drain();
 

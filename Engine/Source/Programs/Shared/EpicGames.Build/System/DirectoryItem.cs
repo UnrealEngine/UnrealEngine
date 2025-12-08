@@ -19,12 +19,12 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// Full path to the directory on disk
 		/// </summary>
-		public readonly DirectoryReference Location;
+		public required DirectoryReference Location { get; init; }
 
 		/// <summary>
 		/// The name of this directory
 		/// </summary>
-		public readonly string Name;
+		public required string Name { get; init; }
 
 		/// <summary>
 		/// Accessor for map of name to subdirectory item
@@ -202,6 +202,7 @@ namespace UnrealBuildBase
 			return Directories.TryGetValue(Name, out OutDirectory);
 		}
 
+		[SetsRequiredMembers]
 		DirectoryItem(DirectoryReference location, string name, Info? info)
 		{
 			Location = location;

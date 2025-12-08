@@ -14,7 +14,7 @@ namespace UnrealBuildBase
 		/// <summary>
 		/// The global mutex instance
 		/// </summary>
-		Mutex? GlobalMutex;
+		Mutex? _globalMutex;
 
 		/// <summary>
 		/// Constructor. Attempts to acquire the global mutex
@@ -25,7 +25,7 @@ namespace UnrealBuildBase
 		{
 			// Try to create the mutex, with it initially locked
 			bool bCreatedMutex;
-			GlobalMutex = new Mutex(true, mutexName, out bCreatedMutex);
+			_globalMutex = new Mutex(true, mutexName, out bCreatedMutex);
 
 			// If we didn't create the mutex, we can wait for it or fail immediately
 			if (!bCreatedMutex)
@@ -34,7 +34,7 @@ namespace UnrealBuildBase
 				{
 					try
 					{
-						GlobalMutex.WaitOne();
+						_globalMutex.WaitOne();
 					}
 					catch (AbandonedMutexException)
 					{
@@ -82,9 +82,9 @@ namespace UnrealBuildBase
 		{
 			if (disposing)
 			{
-				GlobalMutex?.ReleaseMutex();
-				GlobalMutex?.Dispose();
-				GlobalMutex = null;
+				_globalMutex?.ReleaseMutex();
+				_globalMutex?.Dispose();
+				_globalMutex = null;
 			}
 		}
 	}
