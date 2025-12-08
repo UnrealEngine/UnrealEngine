@@ -12,7 +12,7 @@ struct FRigVMDispatch_CoreBase : public FRigVMDispatchFactory
 };
 
 /*
- * Compares any two values and return true if they are identical
+ * Compares any two values and returns true if they are identical
  */
 USTRUCT(meta=(DisplayName = "Equals", Keywords = "Same,=="))
 struct FRigVMDispatch_CoreEquals : public FRigVMDispatch_CoreBase
@@ -92,7 +92,7 @@ protected:
 };
 
 /*
- * Compares any two values and return true if they are not identical
+ * Compares any two values and returns true if they are not identical
  */
 USTRUCT(meta=(DisplayName = "Not Equals", Keywords = "Different,!=,Xor"))
 struct FRigVMDispatch_CoreNotEquals : public FRigVMDispatch_CoreEquals

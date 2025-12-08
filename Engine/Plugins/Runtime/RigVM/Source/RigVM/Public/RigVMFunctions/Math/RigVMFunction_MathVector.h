@@ -50,15 +50,15 @@ struct FRigVMFunction_MathVectorBinaryOp : public FRigVMFunction_MathVectorBase
 		A = B = Result = FVector::ZeroVector;
 	}
 
-	// The first vector for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	FVector A;
 
-	// The second vector for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	FVector B;
 
-	// The resulting vector
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	FVector Result;
 };
@@ -76,15 +76,15 @@ struct FRigVMFunction_MathVectorBinaryAggregateOp : public FRigVMFunction_MathVe
 		A = B = Result = FVector::ZeroVector;
 	}
 
-	// The first vector for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FVector A;
 
-	// The second vector for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FVector B;
 
-	// The resulting vector
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	FVector Result;
 };
@@ -213,7 +213,7 @@ struct FRigVMFunction_MathVectorMul : public FRigVMFunction_MathVectorBinaryAggr
 };
 
 /**
- * Returns the product of the the vector and the float value
+ * Returns the product of the vector and the float value
  */
 USTRUCT(meta = (DisplayName = "Scale", TemplateName="Scale", Keywords = "Multiply,Product,*,ByScalar,ByFloat"))
 struct FRigVMFunction_MathVectorScale : public FRigVMFunction_MathVectorBase
@@ -782,11 +782,11 @@ struct FRigVMFunction_MathVectorDot : public FRigVMFunction_MathVectorBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	// The first vector compute the dot product for
+	// The first vector to compute the dot product for
 	UPROPERTY(meta=(Input))
 	FVector A;
 
-	// The second vector compute the dot product for
+	// The second vector to compute the dot product for
 	UPROPERTY(meta=(Input))
 	FVector B;
 
@@ -1199,11 +1199,11 @@ struct FRigVMFunction_MathDistanceToPlane : public FRigVMFunction_MathVectorBase
 	UPROPERTY(meta = (Input))
 	FVector Point;
 
-	// A point on the plane to measure agains
+	// A point on the plane to measure against
 	UPROPERTY(meta = (Input))
 	FVector PlanePoint;
 
-	// The normal of the plane to measure agains
+	// The normal of the plane to measure against
 	UPROPERTY(meta = (Input))
 	FVector PlaneNormal;
 

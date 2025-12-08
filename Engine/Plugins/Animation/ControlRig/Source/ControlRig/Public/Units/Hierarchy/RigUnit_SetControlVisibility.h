@@ -24,7 +24,7 @@ struct FRigUnit_GetControlVisibility : public FRigUnit
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the visibility for.
+	 * The name of the Control to get the visibility for.
 	 */
 	UPROPERTY(meta = (Input, ExpandByDefault))
 	FRigElementKey Item;

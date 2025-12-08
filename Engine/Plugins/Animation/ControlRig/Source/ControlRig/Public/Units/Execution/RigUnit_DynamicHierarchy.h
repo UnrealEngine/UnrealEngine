@@ -395,7 +395,7 @@ struct FRigUnit_HierarchyRemoveElement : public FRigUnit_DynamicHierarchyBaseMut
 	FRigElementKey Item;
 
 	/*
-	 * True if the element has been removed successfuly 
+	 * True if the element has been removed successfully 
 	 */
 	UPROPERTY(meta = (Output, ExpandByDefault))
 	bool bSuccess;

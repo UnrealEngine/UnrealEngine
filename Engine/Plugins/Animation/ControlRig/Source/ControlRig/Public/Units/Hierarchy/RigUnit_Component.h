@@ -77,7 +77,7 @@ protected:
 };
 
 /**
- * Gets the component
+ * Retrieves the content of a component by its key from the hierarchy
  */
 USTRUCT(meta=(DisplayName="Get Component"))
 struct FRigDispatch_GetComponentContent : public FRigDispatch_ComponentBase

@@ -27,15 +27,15 @@ struct FRigVMFunction_MathColorBinaryAggregateOp : public FRigVMFunction_MathCol
 		A = B = Result = FLinearColor::Black;
 	}
 
-	// The first color for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FLinearColor A;
 
-	// The second color for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FLinearColor B;
 
-	// The resulting color
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	FLinearColor Result;
 };

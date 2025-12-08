@@ -29,11 +29,11 @@ struct FRigUnit_GetControlBool : public FRigUnit
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
 
-	// The current bool of the given bone - or identity in case it wasn't found.
+	// The current bool of the given control - or identity in case it wasn't found.
 	UPROPERTY(meta=(Output))
 	bool BoolValue;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -74,7 +74,7 @@ struct FRigUnit_GetControlFloat : public FRigUnit
 	UPROPERTY(meta = (Output, UIMin = "0.0", UIMax = "1.0"))
 	float Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -114,7 +114,7 @@ struct FRigUnit_GetControlInteger : public FRigUnit
 	UPROPERTY(meta = (Output))
 	int32 Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -155,7 +155,7 @@ struct FRigUnit_GetControlVector2D : public FRigUnit
 	UPROPERTY(meta = (Output))
 	FVector2D Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -204,7 +204,7 @@ struct FRigUnit_GetControlVector : public FRigUnit
 	UPROPERTY(meta = (Output))
 	FVector Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -254,7 +254,7 @@ struct FRigUnit_GetControlRotator : public FRigUnit
 	UPROPERTY(meta = (Output))
 	FRotator Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -303,7 +303,7 @@ struct FRigUnit_GetControlTransform : public FRigUnit
 	UPROPERTY(meta = (Output))
 	FTransform Maximum;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };

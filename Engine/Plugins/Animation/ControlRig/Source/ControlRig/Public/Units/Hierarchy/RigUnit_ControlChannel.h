@@ -38,7 +38,7 @@ struct FRigUnit_GetAnimationChannelBase : public FRigUnit
 	FName Channel;
 
 	/**
-	 * If set to true the initial value will be returned
+	 * If set to true the initial value will be returned / set
 	 */
 	UPROPERTY(meta = (Input))
 	bool bInitial;

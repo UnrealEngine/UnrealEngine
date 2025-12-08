@@ -455,13 +455,13 @@ struct FRigUnit_SetControlVector : public FRigUnitMutable
 	FVector Vector;
 
 	/**
-	 * Defines if the bone's transform should be set
+	 * Defines if the control's transform should be set
 	 * in local or global space.
 	 */
 	UPROPERTY(meta = (Input))
 	ERigVMTransformSpace Space;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -497,19 +497,19 @@ struct FRigUnit_SetControlRotator : public FRigUnitMutable
 	float Weight;
 
 	/**
-	 * The vector value to get / set for the given Control.
+	 * The rotator value to get / set for the given Control.
 	 */
 	UPROPERTY(meta = (Input, Output))
 	FRotator Rotator;
 
 	/**
-	 * Defines if the bone's transform should be set
+	 * Defines if the control's transform should be set
 	 * in local or global space.
 	 */
 	UPROPERTY(meta = (Input))
 	ERigVMTransformSpace Space;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 };
@@ -538,7 +538,7 @@ struct FRigUnit_SetMultiControlRotator_Entry
 	FRotator Rotator;
 
 	/**
-	 * Defines if the bone's transform should be set
+	 * Defines if the control's transform should be set
 	 * in local or global space.
 	 */
 	UPROPERTY(meta = (Input))
@@ -615,13 +615,13 @@ struct FRigUnit_SetControlTransform : public FRigUnitMutable
 	FTransform Transform;
 
 	/**
-	 * Defines if the bone's transform should be set
+	 * Defines if the control's transform should be set
 	 * in local or global space.
 	 */
 	UPROPERTY(meta = (Input))
 	ERigVMTransformSpace Space;
 
-	// Used to cache the internally used bone index
+	// Used to cache the internally used control index
 	UPROPERTY()
 	FCachedRigElement CachedControlIndex;
 

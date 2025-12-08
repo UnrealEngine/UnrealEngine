@@ -343,7 +343,7 @@ struct FRigUnit_PoseAssetGetBoneNames : public FRigUnit_PoseAssetBase
 	TArray<FName> BoneNames;
 
 	/**
-	 * True if the bones were retrieve successfully from the pose asset
+	 * True if the bones were retrieved successfully from the pose asset
 	 */
 	UPROPERTY(meta = (Output))
 	bool Success;
@@ -386,7 +386,7 @@ struct FRigUnit_PoseAssetGetInfluences : public FRigUnit_PoseAssetGetter
 	TArray<FRigElementKey> Curves;
 	
 	/**
-	 * True if the bones / curves were retrieve successfully from the pose asset
+	 * True if the bones / curves were retrieved successfully from the pose asset
 	 */
 	UPROPERTY(meta = (Output))
 	bool Success;
@@ -514,7 +514,7 @@ struct FRigUnit_PoseAssetGetPoseForItems : public FRigUnit_PoseAssetBase
 	TArray<float> CurveValues;
 
 	/**
-	 * True if the transforms were retrieve successfully from the pose asset
+	 * True if the transforms were retrieved successfully from the pose asset
 	 */
 	UPROPERTY(meta = (Output))
 	bool Success;
@@ -572,7 +572,7 @@ struct FRigUnit_PoseAssetGetRigPose : public FRigUnit_PoseAssetBase
 	FRigPose RigPose;
 
 	/**
-	 * True if the transforms were retrieve successfully from the pose asset
+	 * True if the transforms were retrieved successfully from the pose asset
 	 */
 	UPROPERTY(meta = (Output))
 	bool Success;
@@ -608,7 +608,7 @@ struct FRigUnit_PoseAssetGetCurveNames : public FRigUnit_PoseAssetBase
 	TArray<FName> CurveNames;
 
 	/**
-	 * True if the curves were retrieve successfully from the pose asset
+	 * True if the curves were retrieved successfully from the pose asset
 	 */
 	UPROPERTY(meta = (Output))
 	bool Success;
@@ -676,7 +676,7 @@ struct FRigUnit_PoseAssetApplyMultiplePoses : public FRigUnit_PoseAssetBase
 	
 
 	/**
-	 * True if the transforms were retrieve successfully from the pose asset
+	 * True if the transforms were retrieved successfully from the pose asset
 	 */
 	UPROPERTY(meta = (Output))
 	bool Success;
@@ -743,7 +743,7 @@ struct FRigUnit_PoseAssetApplyAllPoses : public FRigUnit_PoseAssetBase
 	
 
 	/**
-	 * True if the transforms were retrieve successfully from the pose asset
+	 * True if the transforms were retrieved successfully from the pose asset
 	 */
 	UPROPERTY(meta = (Output))
 	bool Success;

@@ -27,7 +27,7 @@ struct FRigUnit_GetControlOffset : public FRigUnit
 		UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to get the offset transform for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;

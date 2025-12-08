@@ -50,15 +50,15 @@ struct FRigVMFunction_MathMatrixBinaryOp : public FRigVMFunction_MathMatrixBase
 		A = B = Result = FMatrix::Identity;
 	}
 
-	// The first matrix for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	FMatrix A;
 
-	// The second matrix for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	FMatrix B;
 
-	// The resulting matrix
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	FMatrix Result;
 };

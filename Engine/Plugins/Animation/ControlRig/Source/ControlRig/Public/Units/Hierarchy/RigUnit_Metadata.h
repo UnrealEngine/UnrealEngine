@@ -334,7 +334,7 @@ protected:
 };
 
 /**
- * Removes an existing metadata filed from an item
+ * Removes an existing metadata field from an item
  */
 USTRUCT(meta=(DisplayName="Remove Metadata", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="DeleteMetadata", NodeColor="0.462745, 1,0, 0.329412", Varying))
 struct FRigUnit_RemoveMetadata : public FRigUnitMutable
@@ -380,7 +380,7 @@ struct FRigUnit_RemoveMetadata : public FRigUnitMutable
 };
 
 /**
- * Removes an existing metadata filed from an item
+ * Removes an existing metadata field from an item
  */
 USTRUCT(meta=(DisplayName="Remove All Metadata", Category="Hierarchy", DocumentationPolicy = "Strict", Keywords="DeleteMetadata", NodeColor="0.462745, 1,0, 0.329412", Varying))
 struct FRigUnit_RemoveAllMetadata : public FRigUnitMutable

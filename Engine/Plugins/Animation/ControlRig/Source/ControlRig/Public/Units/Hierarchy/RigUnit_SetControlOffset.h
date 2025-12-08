@@ -29,7 +29,7 @@ struct FRigUnit_SetControlOffset : public FRigUnitMutable
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the offset transform for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
@@ -74,7 +74,7 @@ struct FRigUnit_SetControlTranslationOffset : public FRigUnitMutable
 		UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the translation offset for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName"))
 	FName Control;
@@ -117,10 +117,10 @@ struct FRigUnit_SetControlRotationOffset : public FRigUnitMutable
 	UE_API virtual FString GetUnitLabel() const override;
 
 	RIGVM_METHOD()
-		UE_API virtual void Execute() override;
+	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the rotation offset for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName"))
 	FName Control;
@@ -147,7 +147,7 @@ struct FRigUnit_SetControlRotationOffset : public FRigUnitMutable
  * SetControlScaleOffset is used to perform a change in the hierarchy by setting a single control's scale offset.
  * This is typically only used during the Construction Event.
  */
-USTRUCT(meta = (DisplayName = "Set Control Scale Offset", Category = "Controls", DocumentationPolicy = "Strict", Keywords = "SetControlOffset,Initial,InitialTransform,SetInitialTransform,SetInitialControlTransform,SetControlScaleOffset,SetInitialScale,SetInitialScale", NodeColor = "0, 0.364706, 1.0", Varying))
+USTRUCT(meta = (DisplayName = "Set Control Scale Offset", Category = "Controls", DocumentationPolicy = "Strict", Keywords = "SetControlOffset,Initial,InitialTransform,SetInitialTransform,SetInitialControlTransform,SetControlScaleOffset,SetInitialScale", NodeColor = "0, 0.364706, 1.0", Varying))
 struct FRigUnit_SetControlScaleOffset : public FRigUnitMutable
 {
 	GENERATED_BODY()
@@ -165,7 +165,7 @@ struct FRigUnit_SetControlScaleOffset : public FRigUnitMutable
 		UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the scale offset for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName"))
 	FName Control;
@@ -207,7 +207,7 @@ struct FRigUnit_GetShapeTransform : public FRigUnit
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to get the shape transform for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;
@@ -242,7 +242,7 @@ struct FRigUnit_SetShapeTransform : public FRigUnitMutable
 	UE_API virtual void Execute() override;
 
 	/**
-	 * The name of the Control to set the transform for.
+	 * The name of the Control to set the shape transform for.
 	 */
 	UPROPERTY(meta = (Input, CustomWidget = "ControlName" ))
 	FName Control;

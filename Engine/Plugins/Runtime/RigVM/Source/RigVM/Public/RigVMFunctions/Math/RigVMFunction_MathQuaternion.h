@@ -52,15 +52,15 @@ struct FRigVMFunction_MathQuaternionBinaryOp : public FRigVMFunction_MathQuatern
 		A = B = Result = FQuat::Identity;
 	}
 
-	// The first quaternion for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	FQuat A;
 
-	// The second quaternion for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	FQuat B;
 
-	// The resulting quaternion
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	FQuat Result;
 };
@@ -78,15 +78,15 @@ struct FRigVMFunction_MathQuaternionBinaryAggregateOp : public FRigVMFunction_Ma
 		A = B = Result = FQuat::Identity;
 	}
 	
-	// The first quaternion for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FQuat A;
 	
-	// The second quaternion for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FQuat B;
 	
-	// The resulting quaternion
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	FQuat Result;
 };

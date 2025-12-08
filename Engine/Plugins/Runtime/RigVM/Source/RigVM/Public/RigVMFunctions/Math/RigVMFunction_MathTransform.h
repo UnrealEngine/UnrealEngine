@@ -61,15 +61,15 @@ struct FRigVMFunction_MathTransformBinaryOp : public FRigVMFunction_MathTransfor
 		A = B = Result = FTransform::Identity;
 	}
 
-	// The first transform for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	FTransform A;
 
-	// The second transform for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	FTransform B;
 
-	// The resulting transform
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	FTransform Result;
 };
@@ -87,15 +87,15 @@ struct FRigVMFunction_MathTransformBinaryAggregateOp : public FRigVMFunction_Mat
 		A = B = Result = FTransform::Identity;
 	}
 
-	// The first transform for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FTransform A;
 
-	// The second transform for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	FTransform B;
 
-	// The resulting transform
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	FTransform Result;
 };

@@ -182,7 +182,7 @@ struct FRigUnit_ItemTypeEquals : public FRigUnit_ItemBase
 };
 
 /**
-* Returns true if the two items's types are not equal
+* Returns true if the two items types are not equal
 */
 USTRUCT(meta=(DisplayName="Item Type Not Equals", Keywords=""))
 struct FRigUnit_ItemTypeNotEquals : public FRigUnit_ItemBase

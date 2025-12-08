@@ -9,7 +9,7 @@
 #define UE_API CONTROLRIG_API
 
 /*
- * Retrieves a value from a namespaces user data
+ * Retrieves a value from a namespaced user data
  */
 USTRUCT(meta=(DisplayName = "Get User Data", Keywords = "AssetUserData,Metadata", ExecuteContext="FControlRigExecuteContext", Varying))
 struct FRigDispatch_GetUserData : public FRigDispatchFactory

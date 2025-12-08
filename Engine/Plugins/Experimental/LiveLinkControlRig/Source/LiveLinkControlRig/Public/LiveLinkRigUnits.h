@@ -145,7 +145,7 @@ struct FRigUnit_LiveLinkEvaluteFrameTransform : public FRigUnit_LiveLinkBase
 /**
  * Evaluate current Live Link Basic float property data associated with supplied subject
  */
-USTRUCT(meta = (DisplayName = "Get Basic LiveLink Data", Category = "Live Link"))
+USTRUCT(meta = (DisplayName = "Get Basic Live Link Data", Category = "Live Link"))
 struct FRigUnit_LiveLinkEvaluateBasicValue : public FRigUnit_LiveLinkBase
 {
 	GENERATED_BODY()

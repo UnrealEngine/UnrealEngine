@@ -371,7 +371,7 @@ struct FRigUnit_HierarchySetPhysicsBodyIncludeInChecksForReset : public FRigUnit
 	UPROPERTY(meta = (Input))
 	FRigComponentKey PhysicsBodyComponentKey;
 
-	// WHether the Physics Body should be included when checking to see if the simulation should be reset.
+	// Whether the Physics Body should be included when checking to see if the simulation should be reset.
 	UPROPERTY(meta = (Input))
 	bool bInclude = true;
 };

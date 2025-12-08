@@ -49,15 +49,15 @@ struct FRigVMFunction_MathIntBinaryOp : public FRigVMFunction_MathIntBase
 		A = B = Result = 0;
 	}
 
-	// The first number for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	int32 A;
 
-	// The second number for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	int32 B;
 
-	// The resulting int number
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	int32 Result;
 };
@@ -75,15 +75,15 @@ struct FRigVMFunction_MathIntBinaryAggregateOp : public FRigVMFunction_MathIntBa
 		A = B = Result = 0;
 	}
 
-	// The first number for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	int32 A;
 
-	// The second number for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	int32 B;
 
-	// The resulting int number
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	int32 Result;
 };
@@ -426,11 +426,11 @@ struct FRigVMFunction_MathIntGreater : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	// The first number to compare
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	int32 A;
 
-	// The second number to compare
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	int32 B;
 
@@ -456,11 +456,11 @@ struct FRigVMFunction_MathIntLess : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	// The first number to compare
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	int32 A;
 
-	// The second number to compare
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	int32 B;
 
@@ -486,11 +486,11 @@ struct FRigVMFunction_MathIntGreaterEqual : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	// The first number to compare
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	int32 A;
 
-	// The second number to compare
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	int32 B;
 
@@ -516,11 +516,11 @@ struct FRigVMFunction_MathIntLessEqual : public FRigVMFunction_MathIntBase
 	RIGVM_METHOD()
 	RIGVM_API virtual void Execute() override;
 
-	// The first number to compare
+	// The first value to compare
 	UPROPERTY(meta=(Input))
 	int32 A;
 
-	// The second number to compare
+	// The second value to compare
 	UPROPERTY(meta=(Input))
 	int32 B;
 

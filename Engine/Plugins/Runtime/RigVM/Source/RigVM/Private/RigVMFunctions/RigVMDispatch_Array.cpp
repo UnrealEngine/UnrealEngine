@@ -1084,7 +1084,7 @@ void FRigVMDispatch_ArrayFind::Execute(FRigVMExtendedExecuteContext& InContext, 
 
 FText FRigVMDispatch_ArrayFind::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const
 {
-	return LOCTEXT("ArrayFindToolTip", "Searchs a potential element in an array and returns its index.");
+	return LOCTEXT("ArrayFindToolTip", "Searches a potential element in an array and returns its index.");
 }
 
 FText FRigVMDispatch_ArrayFind::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
@@ -1174,7 +1174,7 @@ void FRigVMDispatch_ArrayAppend::Execute(FRigVMExtendedExecuteContext& InContext
 
 FText FRigVMDispatch_ArrayAppend::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const
 {
-	return LOCTEXT("ArrayAppendToolTip", "Appends the another array to the main one.\nModifies the input array.");
+	return LOCTEXT("ArrayAppendToolTip", "Appends another array to the main one.\nModifies the input array.");
 }
 
 FText FRigVMDispatch_ArrayAppend::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
@@ -1521,7 +1521,7 @@ void FRigVMDispatch_ArrayIntersection::Execute(FRigVMExtendedExecuteContext& InC
 
 FText FRigVMDispatch_ArrayIntersection::GetNodeTooltip(const FRigVMTemplateTypeMap& InTypes) const
 {
-	return LOCTEXT("ArrayIntersectionToolTip", "Creates a new array containing the intersection between the two input arrays.\nDifference here means elements that are contained in both A and B.");
+	return LOCTEXT("ArrayIntersectionToolTip", "Creates a new array containing the intersection between the two input arrays.\nIntersection here means elements that are contained in both A and B.");
 }
 
 FText FRigVMDispatch_ArrayIntersection::GetArgumentTooltip(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const

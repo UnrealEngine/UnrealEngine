@@ -83,7 +83,7 @@ struct FRigUnit_CCDIK_WorkData
 };
 
 /**
- * The CCID solver can solve N-Bone chains using 
+ * The CCDIK solver can solve N-Bone chains using 
  * the Cyclic Coordinate Descent Inverse Kinematics algorithm.
  * For now this node supports single effector chains only.
  */
@@ -125,7 +125,7 @@ struct FRigUnit_CCDIK : public FRigUnit_HighlevelBaseMutable
 	FTransform EffectorTransform;
 
 	/**
-	 * The precision to use for the fabrik solver
+	 * The precision to use for the CCDIK solver
 	 */
 	UPROPERTY(meta = (Input, Constant))
 	float Precision;
@@ -176,7 +176,7 @@ struct FRigUnit_CCDIK : public FRigUnit_HighlevelBaseMutable
 };
 
 /**
- * The CCID solver can solve N-Bone chains using 
+ * The CCDIK solver can solve N-Bone chains using 
  * the Cyclic Coordinate Descent Inverse Kinematics algorithm.
  * For now this node supports single effector chains only.
  */
@@ -212,7 +212,7 @@ struct FRigUnit_CCDIKPerItem : public FRigUnit_HighlevelBaseMutable
 	FTransform EffectorTransform;
 
 	/**
-	 * The precision to use for the fabrik solver
+	 * The precision to use for the CCDIK solver
 	 */
 	UPROPERTY(meta = (Input, Constant))
 	float Precision;
@@ -263,7 +263,7 @@ struct FRigUnit_CCDIKPerItem : public FRigUnit_HighlevelBaseMutable
 };
 
 /**
- * The CCID solver can solve N-Bone chains using 
+ * The CCDIK solver can solve N-Bone chains using 
  * the Cyclic Coordinate Descent Inverse Kinematics algorithm.
  * For now this node supports single effector chains only.
  */
@@ -299,7 +299,7 @@ struct FRigUnit_CCDIKItemArray : public FRigUnit_HighlevelBaseMutable
 	FTransform EffectorTransform;
 
 	/**
-	 * The precision to use for the fabrik solver
+	 * The precision to use for the CCDIK solver
 	 */
 	UPROPERTY(meta = (Input, Constant))
 	float Precision;

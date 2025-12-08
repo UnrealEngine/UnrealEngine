@@ -69,15 +69,15 @@ struct FRigVMFunction_MathFloatBinaryOp : public FRigVMFunction_MathFloatBase
 		A = B = Result = 0.f;
 	}
 
-	// The first number for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input))
 	float A;
 
-	// The second number for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input))
 	float B;
 
-	// The resulting float number
+	// The resulting value
 	UPROPERTY(meta=(Output))
 	float Result;
 };
@@ -95,15 +95,15 @@ struct FRigVMFunction_MathFloatBinaryAggregateOp : public FRigVMFunction_MathFlo
 		A = B = Result = 0.f;
 	}
 
-	// The first number for the operation
+	// The first value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	float A;
 
-	// The second number for the operation
+	// The second value for the operation
 	UPROPERTY(meta=(Input, Aggregate))
 	float B;
 
-	// The resulting float number
+	// The resulting value
 	UPROPERTY(meta=(Output, Aggregate))
 	float Result;
 };
@@ -594,11 +594,11 @@ struct FRigVMFunction_MathFloatLerp : public FRigVMFunction_MathFloatBase
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
 
-	// The first number to interpolate from
+	// The first value to interpolate from
 	UPROPERTY(meta=(Input))
 	float A;
 
-	// The second number to interpolate to
+	// The second value to interpolate to
 	UPROPERTY(meta=(Input))
 	float B;
 
@@ -606,7 +606,7 @@ struct FRigVMFunction_MathFloatLerp : public FRigVMFunction_MathFloatBase
 	UPROPERTY(meta=(Input, UIMin = "0", UIMax = "1"))
 	float T;
 
-	// The resulting interpolated number
+	// The resulting interpolated value
 	UPROPERTY(meta=(Output))
 	float Result;
 };

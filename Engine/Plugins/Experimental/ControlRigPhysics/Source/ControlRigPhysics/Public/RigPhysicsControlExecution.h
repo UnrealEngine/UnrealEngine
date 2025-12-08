@@ -386,7 +386,7 @@ struct FRigUnit_HierarchySetControlTarget : public FRigUnit_PhysicsBaseMutable
 	FPhysicsControlTarget ControlTarget;
 };
 
-// Sets the target for a physics control and updates the target velocities based on the previews
+// Sets the target for a physics control and updates the target velocities based on the previous
 // targets (which will be overwritten)
 USTRUCT(meta = (DisplayName = "Update Physics Control Target", Varying))
 struct FRigUnit_HierarchyUpdateControlTarget : public FRigUnit_PhysicsBaseMutable
