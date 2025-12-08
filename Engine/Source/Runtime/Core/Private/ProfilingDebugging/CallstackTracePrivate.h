@@ -25,6 +25,10 @@
 	#define UE_CALLSTACK_TRACE_RESERVE_GROWABLE 1
 #endif
 
+#if !defined(UE_CALLSTACK_TRACE_UNCOMPRESSED)
+	// If enabled, callstack addresses aggregate without any compression
+	#define UE_CALLSTACK_TRACE_UNCOMPRESSED 0
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////
 UE_TRACE_CHANNEL_EXTERN(CallstackChannel)
@@ -32,6 +36,11 @@ UE_TRACE_CHANNEL_EXTERN(CallstackChannel)
 UE_TRACE_EVENT_BEGIN_EXTERN(Memory, CallstackSpec, NoSync)
 	UE_TRACE_EVENT_FIELD(uint32, CallstackId)
 	UE_TRACE_EVENT_FIELD(uint64[], Frames)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN_EXTERN(Memory, CallstackSpecXORAndRLE, NoSync)
+	UE_TRACE_EVENT_FIELD(uint32, CallstackId)
+	UE_TRACE_EVENT_FIELD(uint8[], CompressedFrames)
 UE_TRACE_EVENT_END()
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -51,7 +60,7 @@ UE_TRACE_EVENT_END()
 			, CallstackIdCounter(1) // 0 is reserved for "unknown callstack"
 		{
 		}
-		
+
 		uint32 AddCallstack(const FBacktraceEntry& Entry)
 		{
 			bool bAlreadyAdded = false;
@@ -76,11 +85,23 @@ UE_TRACE_EVENT_END()
 				{
 					return 0;
 				}
-#endif
+#endif //UE_CALLSTACK_TRACE_RESERVE_GROWABLE
 				KnownSet.Emplace(Hash, Id);
+#if UE_CALLSTACK_TRACE_UNCOMPRESSED
 				UE_TRACE_LOG(Memory, CallstackSpec, CallstackChannel)
 					<< CallstackSpec.CallstackId(Id)
 					<< CallstackSpec.Frames(Entry.Frames, Entry.FrameCount);
+#else
+				uint8 Compressed[UE_CALLSTACK_TRACE_MAX_FRAMES*sizeof(uint64)];
+				const uint32 CompressedSize = FCallstackXORAndRLE::Compress(
+					MakeArrayView(Entry.Frames, Entry.FrameCount),
+					Compressed
+				);
+				
+				UE_TRACE_LOG(Memory, CallstackSpecXORAndRLE, CallstackChannel)
+					<< CallstackSpecXORAndRLE.CallstackId(Id)
+					<< CallstackSpecXORAndRLE.CompressedFrames(Compressed, CompressedSize);
+#endif //UE_CALLSTACK_TRACE_UNCOMPRESSED
 			}
 
 			return Id;
@@ -114,4 +135,4 @@ UE_TRACE_EVENT_END()
 		std::atomic_uint32_t		CallstackIdCounter;
 	};
 
-#endif
+#endif //UE_CALLSTACK_TRACE_ENABLED

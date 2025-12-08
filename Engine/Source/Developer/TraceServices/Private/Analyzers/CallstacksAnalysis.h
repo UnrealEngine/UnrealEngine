@@ -21,10 +21,6 @@ public:
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
 private:
-	enum Routes
-	{
-		RouteId_Callstack,
-	};
 
 	IAnalysisSession& Session;
 	FCallstacksProvider* Provider;

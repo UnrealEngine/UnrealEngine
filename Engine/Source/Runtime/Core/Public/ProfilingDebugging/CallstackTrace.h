@@ -2,9 +2,7 @@
 #pragma once
 #include "HAL/Platform.h"
 #include "HAL/PlatformTLS.h"
-#include "Math/NumericLimits.h"
-#include "Misc/Build.h"
-#include "Trace/Config.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StringFwd.h"
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -118,3 +116,73 @@ inline bool  CallstackTrace_ResolveFullCallStack() { return true; }
 #define CALLSTACK_TRACE_LIMIT_CALLSTACKRESOLVE_SCOPE()
 
 #endif // UE_CALLSTACK_TRACE_ENABLED
+
+/**
+ * Simple run length compression of arrays of addresses (e.g stack frames).
+ * Needs to be available regardless if tracing is enabled to allow analysis to decompress.
+ */
+namespace FCallstackXORAndRLE
+{
+	inline uint32 Compress(TConstArrayView<uint64> Addresses, TArrayView<uint8> Compressed)
+	{
+		check(Addresses.Num() * 8 < Compressed.Num());
+		uint32 OutIdx = 0;
+		uint32 CompressedBytes = 0;
+		uint64 LastAddress = 0;
+		for(uint8 Index = 0; Index < Addresses.Num(); ++Index)
+		{
+			const uint64 Address = Addresses[Index];
+			uint64 XorAddress = LastAddress ^ Address;
+			LastAddress = Address;
+			const uint8 LeadingZeroes = uint8(FMath::CountLeadingZeros64(XorAddress));
+			Compressed[OutIdx++] = LeadingZeroes;
+			++CompressedBytes;
+			if (LeadingZeroes < 64)
+			{
+				int8 ValueBits = 64 - LeadingZeroes;
+				do
+				{
+					Compressed[OutIdx++] = uint8(0xff & XorAddress);
+					XorAddress >>= 8;
+					ValueBits -= 8;
+					++CompressedBytes;
+				} while(ValueBits > 0);  
+			}
+		}
+		return CompressedBytes;
+	}
+
+	inline uint32 Uncompress(TConstArrayView<uint8> Compressed, TArrayView<uint64> Addresses)
+	{
+		const int32 Bytes = Compressed.Num();
+		int32 ByteIndex = 0;
+		uint32 AddressCount = 0;
+		uint64 LastAddress = 0;
+		while (ByteIndex < Bytes)
+		{
+			uint64 OutAddress = 0;
+			const uint8 LeadingZeroes = Compressed[ByteIndex++];
+			if (LeadingZeroes < 64)
+			{
+				int8 ValueBits = 64 - LeadingZeroes;
+				uint8 BitsShift = 0;
+				check(ValueBits <= (Bytes - ByteIndex)*8);
+				while (ValueBits > 0)
+				{
+					OutAddress = (uint64(Compressed[ByteIndex++]) << BitsShift) | OutAddress;
+					ValueBits -= 8;
+					BitsShift += 8;
+				}
+			}
+			
+			if (AddressCount)
+			{
+				OutAddress = LastAddress ^ OutAddress;
+			}
+
+			LastAddress = OutAddress;
+			Addresses[AddressCount++] = OutAddress;
+		}
+		return AddressCount;
+	}
+}

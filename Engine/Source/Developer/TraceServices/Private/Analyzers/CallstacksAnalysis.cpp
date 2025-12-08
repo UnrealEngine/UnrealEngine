@@ -2,14 +2,22 @@
 
 #include "CallstacksAnalysis.h"
 
+#include "Containers/StaticArray.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Model/CallstacksProvider.h"
+#include "ProfilingDebugging/CallstackTrace.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "Common/Utils.h"
 
 namespace TraceServices
 {
 
+enum ERoutes
+{
+	RouteId_Callstack,
+	RouteId_CallstackXORAndRLE
+};
+	
 ////////////////////////////////////////////////////////////////////////////////
 FCallstacksAnalyzer::FCallstacksAnalyzer(IAnalysisSession& InSession, FCallstacksProvider* InProvider)
 	: Session(InSession)
@@ -23,6 +31,7 @@ void FCallstacksAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	FInterfaceBuilder& Builder = Context.InterfaceBuilder;
 	Builder.RouteEvent(RouteId_Callstack, "Memory", "CallstackSpec");
+	Builder.RouteEvent(RouteId_CallstackXORAndRLE, "Memory", "CallstackSpecXORAndRLE");
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -33,6 +42,7 @@ bool FCallstacksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCo
 	switch (RouteId)
 	{
 		case RouteId_Callstack:
+		{
 			const TArrayReader<uint64>& Frames = Context.EventData.GetArray<uint64>("Frames");
 			uint8 NumFrames = (uint8)FMath::Min(255u, Frames.Num());
 			if (const uint32 Id = Context.EventData.GetValue<uint32>("CallstackId"))
@@ -52,8 +62,25 @@ bool FCallstacksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCo
 				}
 				Provider->AddCallstackWithHash(Hash, Frames.GetData(), NumFrames);
 			}
-			break;
+		}
+		break;
+
+		case RouteId_CallstackXORAndRLE:
+		{
+			const TArrayReader<uint8>& CompressedFrames = Context.EventData.GetArray<uint8>("CompressedFrames");
+			TStaticArray<uint64, UE_CALLSTACK_TRACE_MAX_FRAMES> Frames;
+			const uint32 FrameCount = FCallstackXORAndRLE::Uncompress(
+				MakeArrayView(CompressedFrames.GetData(), CompressedFrames.Num()),
+				Frames
+			);
+			if (const uint32 Id = Context.EventData.GetValue<uint32>("CallstackId"))
+			{
+				Provider->AddCallstack(Id, Frames.GetData(), uint8(FrameCount));
+			}
+		}
+		break;
 	}
+
 	return true;
 }
 
