@@ -942,6 +942,39 @@ namespace uba
 			else
 				out.name.Append(TCV("$f"));
 		}
+#if 0
+		else if (isCompressed && fileNameView.EndsWith(TCV(".obj")) && m_sharedMemory.GetUsed() > 16ull*1024*1024*1024)
+		{
+			m_logger.Warning(TC("SharedMemory over threshold, off-loading memory mappings to disk (%s - %llu)"), fileName, contentSize);
+			Guid g;
+			CreateGuid(g);
+			StringBuffer<> tempFileName(m_tempPath);
+			tempFileName.Append(GuidToString(g));
+			FileAccessor tempFile(m_logger, tempFileName.data);
+			if (!tempFile.CreateMemoryWrite(false, FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE, contentSize))
+				return false;
+			u8* tempFileMem = tempFile.GetData();
+			if (!m_storage.DecompressFileToMemory(fileName, fileHandle, tempFileMem, contentSize, TC("GetOrCreateMemoryMapFromFile"), fileStartOffset))
+				return false;
+			
+			FileHandle tempFileHandle;
+			if (!DuplicateHandle(GetCurrentProcess(), (HANDLE)tempFile.GetHandle(), GetCurrentProcess(), (HANDLE*)&tempFileHandle, 0, false, DUPLICATE_SAME_ACCESS))
+				return false;
+			if (tempFileHandle == InvalidFileHandle)
+				return false;
+			if (!tempFile.Close())
+				return false;
+			//FileHandle tempFileHandle;
+			//if (!OpenFileSequentialRead(m_logger, tempFileName.data, tempFileHandle))
+			//	return false;
+			FileMappingHandle mappingHandle = CreateFileMappingW(m_logger, tempFileHandle, PAGE_READONLY, contentSize, tempFileName.data);
+			if (!mappingHandle.IsValid())
+				return false;
+			//uba::CloseFile(tempFileName.data, tempFileHandle); // it seems like this can't be closed because then the mapping might go away
+			entry.memoryHandle = m_sharedMemory.RegisterExternalMapping(mappingHandle);
+			GetMappingString(out.name, entry.memoryHandle, 0, false);
+		}
+#endif
 		else
 		{
 			SharedMemoryHandle memoryHandle;
@@ -961,7 +994,7 @@ namespace uba
 				memoryHandle = m_sharedMemory.CreateHandle(m_logger, fileName);
 				if (!memoryHandle.IsValid())
 					return false;
-				m_sharedMemory.ExtendMemory(memoryHandle, contentSize);
+				m_sharedMemory.ExtendMemory(memoryHandle, contentSize, fileName, false);
 				memory = m_sharedMemory.MapView(memoryHandle, fileName, SharedMemoryMapType_ReadWrite);
 				if (!memory)
 					return false;
@@ -1797,7 +1830,7 @@ namespace uba
 		m_readIntermediateFilesCompressed = (m_storeIntermediateFilesCompressed || (info.readIntermediateFilesCompressed && IsWindows)) && !runningRemote; // with remote we decompress the files into memory
 		m_allowLocalDetour = info.allowLocalDetour;
 		m_extractObjFilesSymbols = info.extractObjFilesSymbols;
-		m_allowLinkDependencyCrawler = info.allowLinkDependencyCrawler;
+		m_allowLinkDependencyCrawler = info.allowLinkDependencyCrawler && m_allowMemoryMaps;
 		m_allowDiscardVirtualMemory = info.allowDiscardVirtualMemory;
 
 		m_detailedTrace = info.detailedTrace;
@@ -1944,7 +1977,7 @@ namespace uba
 				{
 					Guid guid;
 					CreateGuid(guid);
-					traceName.Append(GuidToString(guid).str);
+					traceName.Append(GuidToString(guid));
 				}
 			}
 
@@ -4038,7 +4071,7 @@ namespace uba
 		{
 			symHandle = m_sharedMemory.CreateHandle(m_logger, TC("SymHandle"));
 			auto mg = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, symHandle, TC("SymHandle")); });
-			m_sharedMemory.ExtendMemory(symHandle, memoryBlock.writtenSize);
+			m_sharedMemory.ExtendMemory(symHandle, memoryBlock.writtenSize, TC("SymHandle"), false);
 			u8* mem2 = m_sharedMemory.MapView(symHandle, TC("SymHandle"), SharedMemoryMapType_ReadWrite);
 			if (!mem2)
 				return false;

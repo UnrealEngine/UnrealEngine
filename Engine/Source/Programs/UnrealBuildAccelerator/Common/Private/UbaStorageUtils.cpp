@@ -1027,7 +1027,7 @@ namespace uba
 		u64 mappingSize = fileSize + 1024;
 
 		SharedMemoryHandle destMapping = m_allocator.CreateHandle(m_logger, hint);
-		m_allocator.ExtendMemory(destMapping, mappingSize);
+		m_allocator.ExtendMemory(destMapping, mappingSize, hint, false);
 		auto destGuard = MakeGuard([&]() { m_allocator.CloseHandle(m_logger, destMapping, hint); });
 		u8* compressedData = m_allocator.MapView(destMapping, hint, SharedMemoryMapType_ReadWrite);
 		if (!compressedData)
@@ -1054,7 +1054,7 @@ namespace uba
 		u64 mappingSize = fileSize + 1024;
 
 		SharedMemoryHandle destMapping = m_allocator.CreateHandle(m_logger, hint);
-		m_allocator.ExtendMemory(destMapping, mappingSize);
+		m_allocator.ExtendMemory(destMapping, mappingSize, hint, false);
 		auto destGuard = MakeGuard([&]() { m_allocator.CloseHandle(m_logger, destMapping, hint); });
 		u8* compressedData = m_allocator.MapView(destMapping, hint, SharedMemoryMapType_ReadWrite);
 		if (!compressedData)

@@ -57,7 +57,7 @@ namespace uba
 			// TODO: This can come from network with tiny allocations.. kind of sucks to take a 64k causing fragmentation.
 			// Should categorize in small and big blocks.
 			SharedMemoryHandle handle = m_allocator.CreateHandle(m_logger, hint);
-			m_allocator.ExtendMemory(handle, size);
+			m_allocator.ExtendMemory(handle, size, hint, false);
 
 			m_independentSize += size;
 

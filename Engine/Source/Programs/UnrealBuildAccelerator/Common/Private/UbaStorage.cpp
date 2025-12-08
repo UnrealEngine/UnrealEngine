@@ -461,7 +461,7 @@ namespace uba
 		{
 			SharedMemoryHandle destMapping = m_sharedMemory.CreateHandle(m_logger, fileName);
 			auto destGuard = MakeGuard([&]() { m_sharedMemory.CloseHandle(m_logger, destMapping, fileName); });
-			m_sharedMemory.ExtendMemory(destMapping, readFileSize);
+			m_sharedMemory.ExtendMemory(destMapping, readFileSize, fileName, false);
 			u8* destData = m_sharedMemory.MapView(destMapping, fileName, SharedMemoryMapType_ReadWrite);
 			if (!destData)
 				return false;
