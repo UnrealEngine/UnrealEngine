@@ -48,7 +48,7 @@ struct FLoopDebugStepper
 	UPROPERTY(EditAnywhere, Category="Loop Debug")
 	mutable bool bDebugFocus = false;
 
-	UPROPERTY(EditAnywhere, Category="Loop Debug", meta=(ClampMin=1, UIMin=1, EditCondition="bDebug"))
+	UPROPERTY(EditAnywhere, Category="Loop Debug", meta=(EditCondition="bDebug"))
 	uint32 MaxSteps = 1;
 
 	void IncrementStep()
@@ -68,10 +68,12 @@ struct FLoopDebuggerState
 	const FLoopDebugStepper* LoopDebugStepper = nullptr;
 	UPVData* Data = nullptr;
 
+	bool bComplete = false;
+
 	bool IsLastLoopIteration() const
 	{
 		check(LoopDebugStepper);
-		return NumSteps == LoopDebugStepper->MaxSteps;
+		return NumSteps >= LoopDebugStepper->MaxSteps;
 	}
 
 	bool IterationsCompleted() const
@@ -110,7 +112,8 @@ inline TUniquePtr<FLoopDebuggerState> GlobalLoopDebuggerState;
 #define PVE_LOOP_DEBUG_PARAMS_START()																						\
 	if (																													\
 		GlobalLoopDebuggerState &&																							\
-		GlobalLoopDebuggerState->IsLastLoopIteration()																		\
+		GlobalLoopDebuggerState->IsLastLoopIteration() &&																	\
+		!GlobalLoopDebuggerState->bComplete																					\
 	)																														\
 	{																														\
 		FPVDebugSettings __DebugSettings = GlobalLoopDebuggerState->GetDebugSettings();										\
@@ -148,6 +151,14 @@ inline TUniquePtr<FLoopDebuggerState> GlobalLoopDebuggerState;
 		if (GlobalLoopDebuggerState)																						\
 			GlobalLoopDebuggerState->SetDebugSettings(MoveTemp(__DebugSettings));											\
 	}
+#define PVE_OUTER_LOOP_DEBUG_CHECK(ExitMethod)																				\
+	if (																													\
+		GlobalLoopDebuggerState &&																							\
+		GlobalLoopDebuggerState->bComplete																					\
+	)																														\
+	{																														\
+		ExitMethod;																											\
+	}
 
 #define PVE_LOOP_DEBUG_CHECK(ExitMethod)																					\
 	if (																													\
@@ -156,6 +167,7 @@ inline TUniquePtr<FLoopDebuggerState> GlobalLoopDebuggerState;
 	)																														\
 	{																														\
 		GlobalLoopDebuggerState->NumSteps++;																				\
+		GlobalLoopDebuggerState->bComplete = true;																			\
 		ExitMethod;																											\
 	}
 
@@ -180,6 +192,7 @@ inline TUniquePtr<FLoopDebuggerState> GlobalLoopDebuggerState;
 #define PVE_LOOP_DEBUG_TEXT_PARAM(InParamName, InPivot, InText)
 #define PVE_LOOP_DEBUG_PARAMS_END()
 
+#define PVE_OUTER_LOOP_DEBUG_CHECK(ExitMethod)
 #define PVE_LOOP_DEBUG_CHECK(ExitMethod)
 #define PVE_LOOP_DEBUG_STEP(ExitMethod)
 

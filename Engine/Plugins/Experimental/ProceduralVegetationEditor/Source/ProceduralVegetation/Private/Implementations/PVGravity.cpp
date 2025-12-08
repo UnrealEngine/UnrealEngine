@@ -87,7 +87,7 @@ void FPVGravity::ApplyGravity(
 	FVector3f PivotPosition
 )
 {
-	PVE_LOOP_DEBUG_CHECK(return);
+	PVE_OUTER_LOOP_DEBUG_CHECK(return);
 	
 	const auto CalculateDownForce = [](const FVector3f InRelativeDirection, const int InPointIndex, const float InPScaleGradient,
 	                                          const FPVGravityParams& InGravityParams,

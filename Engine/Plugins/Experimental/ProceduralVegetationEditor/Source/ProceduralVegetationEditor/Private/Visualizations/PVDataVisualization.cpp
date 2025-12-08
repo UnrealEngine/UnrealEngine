@@ -120,17 +120,6 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 				TObjectPtr<UStaticMeshComponent> StaticMeshComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
 				StaticMeshComponent->SetStaticMesh(Mesh.LoadSynchronous());
 				StaticMeshComponent->UpdateBounds();
-				if (WeakData->GetDebugSettings().LoopDebugVisualizationSettings.Num())
-				{
-					const int32 NumMaterials = StaticMeshComponent->GetNumMaterials();
-					for (int32 Index = 0; Index < NumMaterials; Index++)
-					{
-						StaticMeshComponent->SetMaterial(
-							Index,
-							LoadObject<UMaterialInterface>(nullptr, TEXT("/ProceduralVegetationEditor/Materials/WireframeMaterial.WireframeMaterial"))
-						);
-					}
-				}
 
 				InOutParams.ManagedResources.Add(StaticMeshComponent);
 				InOutParams.Scene->AddComponent(StaticMeshComponent, Transform);

@@ -125,15 +125,14 @@ bool FPVObjectAvoidanceElement::ExecuteInternal(FPCGContext* InContext) const
 						}
 					};
 
-
 				TArray<int32> BranchIndices;
 				BranchIndices.Reserve(BranchFacade.GetElementCount());
 				BranchFacade.GetSortedBranchIndicesByHierarchy(BranchIndices);
 
 				for (int32 BranchIndex : BranchIndices)
 				{
-					PVE_LOOP_DEBUG_CHECK(break);
-					
+					PVE_OUTER_LOOP_DEBUG_CHECK(break);
+
 					const TArray<int32> BranchPoints = BranchFacade.GetPoints(BranchIndex);
 					for (int32 BranchPointIndex = 1; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
 					{
@@ -144,38 +143,51 @@ bool FPVObjectAvoidanceElement::ExecuteInternal(FPCGContext* InContext) const
 						const FVector NextPointPosition = static_cast<FVector>(PointPositions[NextPointIndex]);
 						const FVector SegmentVector = NextPointPosition - PointPosition;
 
+						// Get the previous direction
+						FVector PreviousDirection;
+						if (BranchPoints.IsValidIndex(BranchPointIndex - 2))
+						{
+							PreviousDirection = (PointPosition - BranchPoints[BranchPointIndex - 2]).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+						}
+						else
+						{
+							PreviousDirection = (NextPointPosition - PointPosition).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+						}
+
+						const float PointScale = PointFacade.GetPointScale(PointIndex);
+
 						const FTransform InverseTransform = Transform.Inverse();
 
 						FRay3d Ray(PointPosition, SegmentVector);
-						FRay3d InverseRay(InverseTransform.TransformPosition(Ray.Origin), InverseTransform.TransformVectorNoScale(Ray.Direction));
+						FRay3d InverseRay(InverseTransform.TransformPosition(Ray.Origin), InverseTransform.TransformVector(Ray.Direction));
 
 						const float PointLFR = PointFacade.GetLengthFromRoot(PointIndex);
 						const float NextPointLFR = PointFacade.GetLengthFromRoot(NextPointIndex);
 
-						const float PointScale = PointFacade.GetPointScale(PointIndex);
-						const FVector MaxLengthVector = Ray.Direction * (SegmentVector.Length() + PointScale);
-						const double MaxLength = InverseTransform.TransformVector(MaxLengthVector).Length();
+						const double MaxLength = SegmentVector.Length() + PointScale;
+						const FVector MaxLengthVector = Ray.Direction * MaxLength;
+						const double InverseMaxLength = InverseTransform.TransformVector(MaxLengthVector).Length();
 
 						int32 HitTriangle = INDEX_NONE;
 						FVector BaryCoords;
-						if (double RayT; Octree.FindNearestHitTriangle(InverseRay, RayT, HitTriangle, BaryCoords, {MaxLength}))
+						if (double RayT; Octree.FindNearestHitTriangle(InverseRay, RayT, HitTriangle, BaryCoords, {InverseMaxLength}))
 						{
-							const FVector HitNormal = Transform.TransformVectorNoScale(GetTriangleNormal(Mesh, HitTriangle, BaryCoords));
-
-							if (FVector::DotProduct(Ray.Direction, HitNormal) > 0)
-							{
-								continue;
-							}
-
+							const FVector HitNormal = InverseTransform.TransformVector(GetTriangleNormal(Mesh, HitTriangle, BaryCoords))
+							                                          .GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
 							const FVector HitPoint = Transform.TransformPosition(InverseRay.PointAt(RayT));
 
 							const FVector InvertedNormal = -HitNormal;
 							const double DistanceToHit = FVector::Distance(PointPosition, HitPoint);
+							const double DistanceAfterHit = FVector::Distance(HitPoint, Ray.PointAt(MaxLength));
 							const FVector BiNormal = FVector::CrossProduct(Ray.Direction, InvertedNormal);
-							const FVector Tangent = FVector::CrossProduct(InvertedNormal, BiNormal);
+							FVector Tangent = FVector::CrossProduct(InvertedNormal, BiNormal);
+							const FVector PreviousBiNormal = FVector::CrossProduct(PreviousDirection, InvertedNormal);
+							const FVector PreviousTangent = FVector::CrossProduct(InvertedNormal, PreviousBiNormal);
+							// Get the mean tangent of this and previous tangent
+							Tangent = (PreviousTangent + Tangent).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
 							const FVector AvoidanceOffset = Tangent * DistanceToHit * (FVector::DotProduct(Ray.Direction, InvertedNormal) + 1);
-							const FVector AvoidancePosition = HitPoint + AvoidanceOffset + HitNormal * PointScale;
-							const FVector AvoidanceDirection = (AvoidancePosition - PointPosition).GetUnsafeNormal();
+							const FVector AvoidancePosition = HitPoint + HitNormal * (PointScale + DistanceAfterHit) + AvoidanceOffset;
+							const FVector AvoidanceDirection = (AvoidancePosition - PointPosition).GetSafeNormal(UE_SMALL_NUMBER, FVector::DownVector);
 
 							const FVector OffsetPosition = PointPosition + AvoidanceDirection * FVector::Distance(PointPosition, NextPointPosition);
 							const FVector3f Offset = FVector3f(OffsetPosition - NextPointPosition);
@@ -183,10 +195,10 @@ bool FPVObjectAvoidanceElement::ExecuteInternal(FPCGContext* InContext) const
 							PVE_LOOP_DEBUG_PARAMS_START()
 								PVE_LOOP_DEBUG_DIRECTION_PARAM("Ray", Ray.Origin, MaxLengthVector);
 								PVE_LOOP_DEBUG_DIRECTION_PARAM("Hit Normal", HitPoint, HitNormal);
-								PVE_LOOP_DEBUG_POINT_PARAM("Hit Point", HitPoint);
-								PVE_LOOP_DEBUG_DIRECTION_PARAM("Avoidance Direction", HitPoint, AvoidanceDirection);
-								PVE_LOOP_DEBUG_VECTOR_PARAM("Offset Vector", NextPointPosition, OffsetPosition);
-								PVE_LOOP_DEBUG_TEXT_PARAM("Hit Distance", (PointPosition + HitPoint) / 2.0f, FText::FromString(FString::Printf(TEXT("%.2f units"), DistanceToHit)));
+								PVE_LOOP_DEBUG_DIRECTION_PARAM("Avoidance Offset", HitPoint, AvoidanceOffset);
+								PVE_LOOP_DEBUG_DIRECTION_PARAM("Avoidance Direction", NextPointPosition, AvoidanceDirection);
+								PVE_LOOP_DEBUG_VECTOR_PARAM("Avoidance Vector", PointPosition, AvoidancePosition);
+								PVE_LOOP_DEBUG_DIRECTION_PARAM("Offset", NextPointPosition, Offset);
 							PVE_LOOP_DEBUG_PARAMS_END()
 
 							PVE_LOOP_DEBUG_STEP(break);
@@ -201,7 +213,7 @@ bool FPVObjectAvoidanceElement::ExecuteInternal(FPCGContext* InContext) const
 								const float SiblingPointLFR = PointFacade.GetLengthFromRoot(SiblingPoint);
 								const float NextSiblingPointLFR = PointFacade.GetLengthFromRoot(NextSiblingPoint);
 
-								const FVector3f PointOffset = Offset / FMath::Pow(1.1f, BranchPointIndex - SiblingPointIndex);
+								const FVector3f PointOffset = Offset / FMath::Pow(1.5f, BranchPointIndex - SiblingPointIndex);
 
 								if (SiblingPointIndex != StartIndex)
 								{
