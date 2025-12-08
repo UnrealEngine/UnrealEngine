@@ -470,7 +470,7 @@ public:
 	/** Check if a given morph set is active or not. If so, we will process it. */
 	bool IsExternalMorphSetActive(int32 MorphSetID, const FExternalMorphSet& MorphSet) const;
 
-	const FSkinWeightVertexBuffer* GetSkinWeightVertexBuffer(int32 LODIndex) const;
+	FSkinWeightVertexBufferInfo GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const override;
 
 	/** 
 	 * Get the skin vertex factory for direct skinning. 
@@ -629,7 +629,7 @@ private:
 
 		/** Skin weight buffer to use, could be from asset or component override */
 		const FSkinWeightVertexBuffer* MeshObjectWeightBuffer = nullptr;
-		const FSkinWeightVertexBuffer* MeshObjectWeightBuffer_RenderThread = nullptr;
+		FSkinWeightVertexBufferInfo MeshObjectWeightBuffer_RenderThread;
 
 		/** Color buffer to user, could be from asset or component override */
 		FColorVertexBuffer* MeshObjectColorBuffer = nullptr;

@@ -1771,6 +1771,25 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateMorphVertexBuffer
 	}
 }
 
+inline FSkinWeightVertexBufferInfo GetSkinWeightVertexBufferInfo(const FSkinWeightVertexBuffer* Buffer)
+{
+	FSkinWeightVertexBufferInfo Info;
+
+	if (Buffer)
+	{
+		Info.InputWeightStreamSRV       = Buffer->GetDataVertexBuffer()->GetSRV();
+		Info.InputWeightLookupStreamSRV = Buffer->GetLookupVertexBuffer()->GetSRV();
+		Info.InputWeightIndexSize       = Buffer->GetBoneIndexByteSize() | (Buffer->GetBoneWeightByteSize() << 8);
+		Info.InputWeightStride          = Buffer->GetConstantInfluencesVertexStride();
+		Info.MaxBoneInfluences          = Buffer->GetMaxBoneInfluences();
+		Info.BoneInfluenceType          = Buffer->GetBoneInfluenceType();
+		Info.bUse16BitBoneIndex         = Buffer->Use16BitBoneIndex();
+		Info.bUse16BitBoneWeight        = Buffer->Use16BitBoneWeight();
+	}
+
+	return Info;
+}
+
 void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateSkinWeights(const FSkelMeshComponentLODInfo* CompLODInfo, EBoneTransformStorageMode InBoneTransformStorageMode)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FSkeletalMeshObjectLOD_UpdateSkinWeights);
@@ -1794,7 +1813,7 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::UpdateSkinWeights(const
 			ENQUEUE_RENDER_COMMAND(UpdateSkinWeightsGPUSkin)(UE::RenderCommandPipe::SkeletalMesh,
 				[NewMeshObjectWeightBuffer, VertexBuffers, Self](FRHICommandList& RHICmdList)
 			{
-				Self->MeshObjectWeightBuffer_RenderThread = NewMeshObjectWeightBuffer;
+				Self->MeshObjectWeightBuffer_RenderThread = GetSkinWeightVertexBufferInfo(VertexBuffers.SkinWeightVertexBuffer);
 				Self->GPUSkinVertexFactories.UpdateVertexFactoryData(VertexBuffers);
 			});
 		}
@@ -1994,9 +2013,11 @@ FGPUBaseSkinVertexFactory const* FSkeletalMeshObjectGPUSkin::GetBaseSkinVertexFa
 	return LODs[LODIndex].GPUSkinVertexFactories.VertexFactories[ChunkIdx].Get();
 }
 
-const FSkinWeightVertexBuffer* FSkeletalMeshObjectGPUSkin::GetSkinWeightVertexBuffer(int32 LODIndex) const
+FSkinWeightVertexBufferInfo FSkeletalMeshObjectGPUSkin::GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const
 {
-	checkSlow(LODs.IsValidIndex(LODIndex));
+	check(LODs.IsValidIndex(LODIndex));
+	check(IsInRenderingThread());
+
 	return LODs[LODIndex].MeshObjectWeightBuffer_RenderThread;
 }
 
@@ -2560,7 +2581,7 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitResources(
 	ENQUEUE_RENDER_COMMAND(FSkeletalMeshObjectLOD_InitResources)(UE::RenderCommandPipe::SkeletalMesh,
 		[this, InGPUSkinCache, VertexBuffers, &LODData, InFeatureLevel, VertexAttributeMask](FRHICommandList& RHICmdList)
 	{
-		MeshObjectWeightBuffer_RenderThread = VertexBuffers.SkinWeightVertexBuffer;
+		MeshObjectWeightBuffer_RenderThread = GetSkinWeightVertexBufferInfo(VertexBuffers.SkinWeightVertexBuffer);
 		GPUSkinVertexFactories.InitVertexFactories(RHICmdList, VertexBuffers, LODData.RenderSections, InFeatureLevel, VertexAttributeMask, GPUSkinTechnique);
 
 		if (DynamicBoundsStartOffset == INDEX_NONE && GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache)

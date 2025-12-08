@@ -18,6 +18,7 @@
 #include "RenderMath.h"
 #include "Async/Mutex.h"
 #include "Matrix3x4.h"
+#include "GPUSkinVertexFactory.h"
 
 class FPrimitiveDrawInterface;
 class FVertexFactory;
@@ -36,6 +37,18 @@ namespace Nanite
 {
 	struct FMaterialAudit;
 }
+
+struct FSkinWeightVertexBufferInfo
+{
+	FShaderResourceViewRHIRef InputWeightStreamSRV;
+	FShaderResourceViewRHIRef InputWeightLookupStreamSRV;
+	uint32 InputWeightIndexSize = 0;
+	uint32 InputWeightStride = 0;
+	uint32 MaxBoneInfluences = 0;
+	GPUSkinBoneInfluenceType BoneInfluenceType = DefaultBoneInfluence;
+	uint8 bUse16BitBoneIndex  : 1 = 0;
+	uint8 bUse16BitBoneWeight : 1 = 0;
+};
 
 namespace UE::SkeletalRender::Settings
 {
@@ -468,7 +481,14 @@ public:
 	static FColorVertexBuffer* GetColorVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo);
 
 	/** Get the weight buffer for specific LOD index. Only needed for GPU skin cache */
+	UE_DEPRECATED(5.8, "Use GetSkinWeightVertexBuffer_RenderThread instead")
 	virtual const FSkinWeightVertexBuffer* GetSkinWeightVertexBuffer(int32 LODIndex) const { return nullptr; }
+
+	/** Get the weight buffer for specific LOD index. Only needed for GPU skin cache */
+	virtual FSkinWeightVertexBufferInfo GetSkinWeightVertexBuffer_RenderThread(int32 LODIndex) const
+	{
+		return FSkinWeightVertexBufferInfo();
+	}
 
 	/** Get the offset in the dynamic mesh bounds buffer for the current LOD. Only needed for GPU skin cache. */
 	virtual int32 GetDynamicBoundsStartOffset(int32 LODIndex) const { return -1; }

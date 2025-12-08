@@ -707,18 +707,17 @@ public:
 
 	void UpdateSkinWeightBuffer()
 	{
-		const FSkinWeightVertexBuffer* WeightBuffer = GPUSkin->GetSkinWeightVertexBuffer(LOD);
-		bUse16BitBoneIndex = WeightBuffer->Use16BitBoneIndex();
-		bUse16BitBoneWeight = WeightBuffer->Use16BitBoneWeight();
-		InputWeightIndexSize = WeightBuffer->GetBoneIndexByteSize() | (WeightBuffer->GetBoneWeightByteSize() << 8);
-		InputWeightStride = WeightBuffer->GetConstantInfluencesVertexStride();
-		InputWeightStreamSRV = WeightBuffer->GetDataVertexBuffer()->GetSRV();
-		InputWeightLookupStreamSRV = WeightBuffer->GetLookupVertexBuffer()->GetSRV();
+		FSkinWeightVertexBufferInfo Info = GPUSkin->GetSkinWeightVertexBuffer_RenderThread(LOD);
+		bUse16BitBoneIndex         = Info.bUse16BitBoneIndex;
+		bUse16BitBoneWeight        = Info.bUse16BitBoneWeight;
+		InputWeightIndexSize       = Info.InputWeightIndexSize;
+		InputWeightStride          = Info.InputWeightStride;
+		InputWeightStreamSRV       = Info.InputWeightStreamSRV;
+		InputWeightLookupStreamSRV = Info.InputWeightLookupStreamSRV;
 
-		if (WeightBuffer->GetBoneInfluenceType() == GPUSkinBoneInfluenceType::DefaultBoneInfluence)
+		if (Info.BoneInfluenceType == GPUSkinBoneInfluenceType::DefaultBoneInfluence)
 		{
-			int32 MaxBoneInfluences = WeightBuffer->GetMaxBoneInfluences();
-			BoneInfluenceType = MaxBoneInfluences > MAX_INFLUENCES_PER_STREAM ? EGPUSkinBoneInfluenceType::Extra : EGPUSkinBoneInfluenceType::Default;
+			BoneInfluenceType = Info.MaxBoneInfluences > MAX_INFLUENCES_PER_STREAM ? EGPUSkinBoneInfluenceType::Extra : EGPUSkinBoneInfluenceType::Default;
 		}
 		else
 		{
