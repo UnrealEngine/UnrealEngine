@@ -1284,7 +1284,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 			#endif
 
 			#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
-				Payload.MeanFreePath = rcp(max(Extinction, 1e-5f));
+				Payload.MeanFreePath = rcp(Extinction);
 			#else
 				Payload.SetExtinction(Extinction);
 			#endif

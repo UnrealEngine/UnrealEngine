@@ -821,7 +821,7 @@ struct FPathTracingPayload : FMinimalPayload
 	void SetHairPrimitiveUV(float2 UV) { SpecularEdgeColor.xy = UV; }
 
 	// SHADINGMODELID_SOLID_GLASS
-	float3 GetExtinction() { return rcp(max(MeanFreePath, 1e-5)); }
+	float3 GetExtinction() { return rcp(MeanFreePath); }
 	float3 GetGlassAlbedo() { return DiffuseColor; }
 	void SetGlassAlbedo(float3 A) { DiffuseColor = A; }
 	float GetGlassPhase() { return PhaseG; }
