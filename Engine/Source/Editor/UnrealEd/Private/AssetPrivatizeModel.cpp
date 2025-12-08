@@ -108,6 +108,14 @@ void FPendingPrivateAsset::CheckForIllegalReferences()
 	}
 }
 
+void FPendingPrivateAsset::DoPrivatize()
+{
+	if (OwningPackage->SetAssetAccessSpecifier(TargetAssetAccessSpecifier))
+	{
+		Object->PostEditChange();
+	}
+}
+
 FAssetPrivatizeModel::FAssetPrivatizeModel(const TArray<UObject*>& InObjectsToPrivatize, const EAssetAccessSpecifier InAssetAccessSpecifier)
 	: bIsAnythingReferencedInMemoryByNonUndo(false)
 	, bIsAnythingReferencedInMemoryByUndo(false)
@@ -188,10 +196,9 @@ bool FAssetPrivatizeModel::DoPrivatize()
 		return false;
 	}
 
-	const EAssetAccessSpecifier TargetSpecifier = GetTargetAssetAccessSpecifier();
-	for (TSharedPtr<FPendingPrivateAsset>& PendingPrivateAsset : PendingPrivateAssets)
+	for (const TSharedPtr<FPendingPrivateAsset>& PendingPrivateAsset : PendingPrivateAssets)
 	{
-		PendingPrivateAsset->GetOwningPackage()->SetAssetAccessSpecifier(TargetSpecifier);
+		PendingPrivateAsset->DoPrivatize();
 		ObjectsPrivatized++;
 	}
 
@@ -206,10 +213,10 @@ bool FAssetPrivatizeModel::CanForcePrivatize()
 bool FAssetPrivatizeModel::DoForcePrivatize()
 {
 	TArray<UObject*> ObjectsToPrivatize;
+	ObjectsToPrivatize.Reserve(PendingPrivateAssets.Num());
 
-	const EAssetAccessSpecifier TargetSpecifier = GetTargetAssetAccessSpecifier();
 	TSet<UObject*> ObjectsToPrivatizeWithin;
-	for (TSharedPtr<FPendingPrivateAsset>& PendingPrivateAsset : PendingPrivateAssets)
+	for (const TSharedPtr<FPendingPrivateAsset>& PendingPrivateAsset : PendingPrivateAssets)
 	{
 		ObjectsToPrivatize.Add(PendingPrivateAsset->GetObject());
 
@@ -219,7 +226,7 @@ bool FAssetPrivatizeModel::DoForcePrivatize()
 			ObjectsToPrivatizeWithin.Add(ExternalReference.Referencer);
 		}
 
-		PendingPrivateAsset->GetOwningPackage()->SetAssetAccessSpecifier(TargetSpecifier);
+		PendingPrivateAsset->DoPrivatize();
 		ObjectsPrivatized++;
 	}
 

@@ -1278,52 +1278,30 @@ FReply FAssetContextMenu::ExecuteDeleteFolderConfirmed()
 	return FReply::Handled();
 }
 
-bool FAssetContextMenu::SetAssetAccessSpecifier(FAssetData& ItemAssetData, const EAssetAccessSpecifier InAssetAccessSpecifier, const bool bEmitEvent)
+int32 FAssetContextMenu::CompareAssetAccessSpecifiers(EAssetAccessSpecifier A, EAssetAccessSpecifier B)
 {
-	UPackage* ItemAssetPackage = ItemAssetData.GetPackage();
-	if (!ItemAssetPackage)
+	checkf((A == EAssetAccessSpecifier::Private || A == EAssetAccessSpecifier::EpicInternal || A == EAssetAccessSpecifier::Public) &&
+		(B == EAssetAccessSpecifier::Private || B == EAssetAccessSpecifier::EpicInternal || B == EAssetAccessSpecifier::Public),
+		TEXT("Unknown EAssetAccessSpecifier"));
+
+	if (A == B)
 	{
-		return false;
+		return 0;
 	}
 
-	const EAssetAccessSpecifier OldAssetAccessSpecifier = ItemAssetPackage->GetAssetAccessSpecifier();
-	if (OldAssetAccessSpecifier == InAssetAccessSpecifier)
+	if (A == EAssetAccessSpecifier::Private || B == EAssetAccessSpecifier::Public)
 	{
-		return false;
+		return -1;
 	}
 
-	bool bModified = false;
-	if (OldAssetAccessSpecifier == EAssetAccessSpecifier::Private)
-	{
-		bModified = ItemAssetPackage->SetAssetAccessSpecifier(InAssetAccessSpecifier);
-	}
-	else
-	{
-		ExecuteBulkSetAssetAccessSpecifier(InAssetAccessSpecifier);
-		// Unknown if there were modifications
-		return bModified;
-	}
-
-	if (bModified)
-	{
-		if (bEmitEvent)
-		{
-			OnAssetViewRefreshRequested.ExecuteIfBound();
-		}
-	}
-
-	return bModified;
+	return 1;
 }
 
 void FAssetContextMenu::ExecuteSetAssetAccessSpecifier(EAssetAccessSpecifier InAssetAccessSpecifier)
 {
 	if (ensure(SelectedFiles.Num() == 1))
 	{
-		FAssetData ItemAssetData;
-		if (SelectedFiles[0].Legacy_TryGetAssetData(ItemAssetData))
-		{
-			SetAssetAccessSpecifier(ItemAssetData, InAssetAccessSpecifier, true);
-		}
+		ExecuteBulkSetAssetAccessSpecifier(InAssetAccessSpecifier);
 	}
 }
 
@@ -1345,32 +1323,9 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 {
 	TMap<UContentBrowserDataSource*, TArray<FContentBrowserItemData>> PrivatizeSourcesAndItems;
 
-	auto AddForBulkPrivatizeItems = [&PrivatizeSourcesAndItems](const FContentBrowserItem& InItem)
-	{	
-		FContentBrowserItem::FItemDataArrayView ItemDataArray = InItem.GetInternalItems();
-		for (const FContentBrowserItemData& ItemData : ItemDataArray)
-		{
-			if (UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource())
-			{
-				FText PrivateErrorMsg;
-				// CanPrivatizeItem checks !GetAssetFolderItemPayload(), CanModifyAssetFileItem(), !IsRunningPIE(), !IsRedirector()
-				if (ItemDataSource->CanPrivatizeItem(ItemData, &PrivateErrorMsg))
-				{
-					TArray<FContentBrowserItemData>& ItemsForSource = PrivatizeSourcesAndItems.FindOrAdd(ItemDataSource);
-					ItemsForSource.Add(ItemData);
-				}
-				else
-				{
-					AssetViewUtils::ShowErrorNotifcation(PrivateErrorMsg);
-				}
-			}
-		}
-	};
-
-	if (DestScope == EAssetAccessSpecifier::Public)
 	{
 		FScopedSlowTask SlowTask((float)SelectedFiles.Num(), LOCTEXT("SetAssetScope", "Loading assets and modifying scope..."));
-		SlowTask.MakeDialog(/*bShowCancelButton*/true);
+		SlowTask.MakeDialogDelayed(0.5f, /*bShowCancelButton*/true);
 
 		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
 		{
@@ -1381,71 +1336,54 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 				break;
 			}
 
-			FAssetData ItemAssetData;
-			if (SelectedItem.Legacy_TryGetAssetData(ItemAssetData))
+			FContentBrowserItem::FItemDataArrayView ItemDataArray = SelectedItem.GetInternalItems();
+			for (const FContentBrowserItemData& ItemData : ItemDataArray)
 			{
-				if (UPackage* ItemAssetPackage = ItemAssetData.GetPackage())
+				if (UContentBrowserDataSource* ItemDataSource = ItemData.GetOwnerDataSource())
 				{
-					ItemAssetPackage->SetAssetAccessSpecifier(DestScope);
+					FAssetData ItemAssetData;
+					if (!ItemDataSource->Legacy_TryGetAssetData(ItemData, ItemAssetData))
+					{
+						continue;
+					}
+
+					const int32 Result = CompareAssetAccessSpecifiers(DestScope, ItemAssetData.GetAssetAccessSpecifier());
+					if (Result > 0)
+					{
+						// Ok to asset raise the access specifier to DestScope without calling BulkPrivatizeItems
+						if (UPackage* ItemAssetPackage = ItemAssetData.GetPackage())
+						{
+							if (ItemAssetPackage->SetAssetAccessSpecifier(DestScope))
+							{
+								if (UObject* Asset = ItemAssetData.GetAsset())
+								{
+									// Let the data source know we updated the asset access specifier.
+									Asset->PostEditChange();
+								}
+							}
+						}
+					}
+					else if (Result < 0)
+					{
+						// Lowering asset access specifier uses BulkPrivatizeItems workflow instead of directly calling SetAssetAccessSpecifier
+						FText PrivateErrorMsg;
+						// CanPrivatizeItem checks !GetAssetFolderItemPayload(), CanModifyAssetFileItem(), !IsRunningPIE(), !IsRedirector()
+						if (ItemDataSource->CanPrivatizeItem(ItemData, &PrivateErrorMsg))
+						{
+							if (ItemAssetData.GetPackage()) // Load under the slow task.
+							{
+								TArray<FContentBrowserItemData>& ItemsForSource = PrivatizeSourcesAndItems.FindOrAdd(ItemDataSource);
+								ItemsForSource.Add(ItemData);
+							}
+						}
+						else
+						{
+							AssetViewUtils::ShowErrorNotifcation(PrivateErrorMsg);
+						}
+					}
 				}
 			}
 		}
-	}
-	else if (DestScope == EAssetAccessSpecifier::EpicInternal)
-	{
-		FScopedSlowTask SlowTask((float)SelectedFiles.Num(), LOCTEXT("SetAssetScope", "Loading assets and modifying scope..."));
-		SlowTask.MakeDialog(/*bShowCancelButton*/true);
-
-		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
-		{
-			SlowTask.EnterProgressFrame(1);
-
-			if (SlowTask.ShouldCancel())
-			{
-				break;
-			}
-
-			FAssetData ItemAssetData;
-			if (!SelectedItem.Legacy_TryGetAssetData(ItemAssetData))
-			{
-				break;
-			}
-
-			UPackage* ItemAssetPackage = ItemAssetData.GetPackage();
-			if (!ItemAssetPackage)
-			{
-				break;
-			}
-			
-			const EAssetAccessSpecifier OldAssetAccessSpecifier = ItemAssetPackage->GetAssetAccessSpecifier();
-			if (OldAssetAccessSpecifier == DestScope)
-			{
-				continue;
-			}
-
-			if (OldAssetAccessSpecifier == EAssetAccessSpecifier::Private)
-			{
-				// Ok to raise EAssetAccessSpecifier::Private to DestScope without calling BulkPrivatizeItems
-				ItemAssetPackage->SetAssetAccessSpecifier(DestScope);
-			}
-			else
-			{
-				// Lowering EAssetAccessSpecifier::Public to EAssetAccessSpecifier::EpicInternal uses BulkPrivatizeItems workflow instead of directly calling SetAssetAccessSpecifier
-				AddForBulkPrivatizeItems(SelectedItem);
-			}
-		}
-	}
-	else if (DestScope == EAssetAccessSpecifier::Private)
-	{
-		// Batch these by their data sources
-		for (const FContentBrowserItem& SelectedItem : SelectedFiles)
-		{
-			AddForBulkPrivatizeItems(SelectedItem);
-		}
-	}
-	else
-	{
-		checkf(false, TEXT("Unknown EAssetAccessSpecifier dest scope: %d"), DestScope);
 	}
 
 	if (!PrivatizeSourcesAndItems.IsEmpty())
@@ -1456,6 +1394,10 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 		}
 	}
 
+	// Calling PostEditChange is enough to refresh the view, but there is an issue where if you open the context menu again on the same frame,
+	// SetSelectedItems gets called making a copy of the items before they get updated when the UContentBrowserDataSubsystem ticks,
+	// so you end up with stale data.  Refreshing the view here will cause the SContentBrowser to call SetSelectedItems again after it ticks
+	// which fixes the issue, though it creates its own problems since other decisions based on the original selection are cached (e.g. CacheCanExecuteVars).
 	OnAssetViewRefreshRequested.ExecuteIfBound();
 }
 
