@@ -117,8 +117,8 @@ namespace UnrealBuildTool
 		public DateTime StartUTC { get; }
 		[JsonConverter(typeof(DurationDataRouterEventConverter))]
 		public TimeSpan Duration { get; }
-		public ulong PeakProcessMemory { get; }
-		public ulong PeakTotalMemory { get; }
+		public long PeakProcessMemory { get; }
+		public long PeakTotalMemory { get; }
 
 		public bool Result { get; }
 		public int TotalActions { get; }
@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 		public double CacheRate => CacheHitActions + CacheMissActions > 0 ? CacheHitActions / (double)CacheCheckActions : 0.0;
 
 		public TelemetryExecutorEvent(string executor, DateTime startUTC, bool result, int totalActions, int succeededActions, int failedActions, int cacheHitActions, int cacheMissActions, DateTime timestamp,
-			ulong peakProcessMemory, ulong peakTotalMemory)
+			long peakProcessMemory, long peakTotalMemory)
 			: base(timestamp)
 		{
 			Executor = executor;
@@ -179,7 +179,7 @@ namespace UnrealBuildTool
 			int retriedLocalActions, int retriedDisabledActions,
 			int totalCoordinators, int succeededCoordinators, int failedCoordinators,
 			TimeSpan durationWaitingForRemote, string connectionMode,
-			DateTime timestamp, ulong peakProcessMemory, ulong peakTotalMemory)
+			DateTime timestamp, long peakProcessMemory, long peakTotalMemory)
 			: base(executor, startUTC, result, totalActions, succeededActions, failedActions, cacheHitActions, cacheMissActions, timestamp, peakProcessMemory, peakTotalMemory)
 		{
 			LocalActions = localActions;
