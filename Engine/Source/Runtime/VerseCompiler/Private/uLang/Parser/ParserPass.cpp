@@ -222,7 +222,7 @@ namespace uLang
                 Msg.Append(AsStringView(Fragment));
             }
 
-            SGlitchLocus Locus(_SnippetPath, AsLocus(Location), (uintptr_t)(nullptr));
+            SGlitchLocus Locus(_SnippetPath, AsLocus(Location));
             SGlitchResult Result(uLang::EDiagnostic::ErrSyntax_InternalError, Msg.MoveToString());
             return TSRef<SGlitch>::New(Move(Result), Move(Locus));
         }
@@ -2608,7 +2608,7 @@ namespace uLang
         {
             return TSPtr<SGlitch>::New(
                 SGlitchResult(Diagnostic, uLang::ForwardArg<ResultArgsType>(ResultArgs)...),
-                SGlitchLocus(_SnippetPath, Whence, (uintptr_t)(nullptr)));
+                SGlitchLocus(_SnippetPath, Whence));
         }
 
         //-------------------------------------------------------------------------------------------------
@@ -2617,7 +2617,7 @@ namespace uLang
         {
             _Diagnostics->AppendGlitch(TSRef<SGlitch>::New(
                 SGlitchResult(Diagnostic, uLang::ForwardArg<ResultArgsType>(ResultArgs)...),
-                SGlitchLocus(_SnippetPath, Whence, (uintptr_t)(nullptr))));
+                SGlitchLocus(_SnippetPath, Whence)));
         }
 
 

@@ -7,8 +7,7 @@
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Misc/Optional.h"
-
-namespace Verse { namespace Vst { struct Node; } }
+#include "uLang/Syntax/VstNode.h"
 
 namespace uLang
 {
@@ -368,10 +367,11 @@ struct SGlitchLocus
 
     // Unique identifier for abstract syntax tree element where glitch occurred or 0
     // if general error without associated Vst element.
-    uintptr_t _VstIdentifier = 0;
+    TSPtr<Verse::Vst::Node> _VstIdentifier;
 
     SGlitchLocus() {}
-    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range, uintptr_t VstIdentifier) : _SnippetPath(SnippetPath), _Range(Range), _ResultPos(Range.GetEnd()), _VstIdentifier(VstIdentifier) {}
+    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range, const TSPtr<Verse::Vst::Node> VstIdentifier) : _SnippetPath(SnippetPath), _Range(Range), _ResultPos(Range.GetEnd()), _VstIdentifier(VstIdentifier) {}
+    SGlitchLocus(const CUTF8String& SnippetPath, const STextRange& Range) : _SnippetPath(SnippetPath), _Range(Range), _ResultPos(Range.GetEnd()) {}
     VERSECOMPILER_API SGlitchLocus(const Verse::Vst::Node* VstNode);
     VERSECOMPILER_API SGlitchLocus(const CAstNode* AstNode);
 
