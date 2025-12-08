@@ -303,11 +303,8 @@ FOpResult VNativeRef::Peek(FAllocationContext Context, const void* Container, FP
 
 		const void* NativeValue = StructProperty->ContainerPtrToValuePtr<void>(Container);
 		FOpResult Result = PeekStruct(Context, NativeValue, StructProperty->Struct);
-		if (Result.IsReturn() || Result.IsError())
-		{
-			return Result;
-		}
-		V_DIE_UNLESS(Result.Kind == FOpResult::Fail);
+		V_DIE_UNLESS(Result.IsReturn() || Result.IsError());
+		return Result;
 	}
 	else if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
@@ -449,10 +446,7 @@ FOpResult VNativeRef::PeekStruct(FAllocationContext Context, const void* Data, U
 		}
 	}
 
-	if (!Class)
-	{
-		return {FOpResult::Fail};
-	}
+	V_DIE_UNLESS(Class);
 
 	if (Class->IsNativeRepresentation())
 	{

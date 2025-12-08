@@ -58,7 +58,6 @@ struct AUTORTFM_DISABLE VNativeRef : VCell
 	/**
 	 * Returns:
 	 * - FOpResult::Return on success, with a freshly-allocated and populated struct in the result's Value.
-	 * - FOpResult::Fail if the passed-in UScriptStruct does not correspond to any Verse or UE struct.
 	 * - FOpResult::Error if a runtime error occurred while populating the struct.
 	 */
 	COREUOBJECT_API static FOpResult GetStruct(FAllocationContext Context, const void* Data, UScriptStruct* Struct);
