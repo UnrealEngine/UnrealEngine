@@ -297,6 +297,12 @@ void UMovieSceneSequencePlayer::PlayLooping(int32 NumLoops)
 		return;
 	}
 
+	// PlayLooping should only override num loops temporarily, so cache the current settings here for restoring later when playback stops.
+	if (!CachedPlaybackSettings.IsSet())
+	{
+		CachedPlaybackSettings = PlaybackSettings;
+	}
+
 	PlaybackSettings.LoopCount.Value = NumLoops;
 	PlayInternal();
 }
@@ -472,8 +478,12 @@ void UMovieSceneSequencePlayer::StopInternal(FFrameTime TimeToResetTo)
 		PauseOnFrame.Reset();
 		LastTickGameTimeSeconds.Reset();
 
-		// Reset loop count on stop so that it doesn't persist to the next call to play
-		PlaybackSettings.LoopCount.Value = 0;
+		// Restore playback settings to cached state to clear any temporary overrides.
+		if (CachedPlaybackSettings.IsSet())
+		{
+			PlaybackSettings = CachedPlaybackSettings.GetValue();
+			CachedPlaybackSettings.Reset();
+		}
 
 		if (PlaybackSettings.FinishCompletionStateOverride == EMovieSceneCompletionModeOverride::ForceRestoreState)
 		{
