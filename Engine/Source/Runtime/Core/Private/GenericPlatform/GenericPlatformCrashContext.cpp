@@ -1897,6 +1897,33 @@ struct FCrashContextExtendedWriterImpl : public FCrashContextExtendedWriter
 		OutputBuffer(Identifier, (uint8*)Converter.Get(), Converter.Length(), TEXT("txt"));
 	}
 
+	/** MoveFile a file into the report */
+	virtual bool MoveFile(const TCHAR* FromFilePath) override
+	{
+		TCHAR DestFilePath[1024] = { 0 };
+		bool bFileMoved = false;
+		FString ToFileName = *FPaths::GetCleanFilename(FromFilePath);
+		int32 DestPathLength = FCString::Snprintf(DestFilePath, UE_ARRAY_COUNT(DestFilePath), TEXT("%s/%s"), OutputDirectory, *ToFileName);
+		if (DestPathLength>0 && DestPathLength < UE_ARRAY_COUNT(DestFilePath))
+		{
+			IPlatformFile& PlatformFile = IPlatformFile::GetPlatformPhysical();
+			bFileMoved = PlatformFile.MoveFile(DestFilePath, FromFilePath);
+			if (!bFileMoved) // attempt copy the file if the move fails. (cant move across file systems etc)
+			{
+				bFileMoved = PlatformFile.CopyFile(DestFilePath, FromFilePath);
+				if (bFileMoved)
+				{
+					PlatformFile.DeleteFile(FromFilePath);
+				}
+				else
+				{
+					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Crash Context FileMove failed. (%s , %s)"), FromFilePath, DestFilePath);
+				}
+			}
+		}
+		return bFileMoved;
+	}
+
 private:
 	const TCHAR* OutputDirectory;
 };

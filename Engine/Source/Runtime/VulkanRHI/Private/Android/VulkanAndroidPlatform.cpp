@@ -22,6 +22,7 @@
 #include "Android/AndroidDynamicRHI.h"
 #include "PSOMetrics.h"
 #include "../VulkanContext.h"
+#include "GenericPlatform/GenericPlatformCrashContext.h"
 
 #if USE_ANDROID_VULKAN_SWAPPY
 #undef VK_NO_PROTOTYPES
@@ -1627,6 +1628,8 @@ struct FVKRemoteProgramCompileJNI
 	jmethodID HaveServicesFailed = 0;
 	jmethodID AreProgramServicesReady = 0;	
 	jmethodID StopRemoteProgramLink = 0;
+	jmethodID SetProgramInitDataRetainLimit = 0;
+	jmethodID GetRetainedProgramInitDataPath = 0;
 	jclass ProgramResponseClass = 0;
 	jfieldID ProgramResponse_SuccessField = 0;
 	jfieldID ProgramResponse_ErrorField = 0;
@@ -1667,6 +1670,10 @@ struct FVKRemoteProgramCompileJNI
 			CHECK_JNI_EXCEPTIONS(Env);
 			StopRemoteProgramLink = FJavaWrapper::FindStaticMethod(Env, PSOServiceAccessor, "AndroidThunkJava_StopRemoteProgramLink", "()V", false);
 			CHECK_JNI_EXCEPTIONS(Env);
+			SetProgramInitDataRetainLimit = FJavaWrapper::FindStaticMethod(Env, PSOServiceAccessor, "AndroidThunkJava_SetProgramInitDataRetainLimit", "(I)V", false);
+			CHECK_JNI_EXCEPTIONS(Env);
+			GetRetainedProgramInitDataPath = FJavaWrapper::FindStaticMethod(Env, PSOServiceAccessor, "AndroidThunkJava_GetRetainedProgramInitDataPath", "()Ljava/lang/String;", false);
+			CHECK_JNI_EXCEPTIONS(Env);
 			ProgramResponseClass = AndroidJavaEnv::FindJavaClassGlobalRef("com/epicgames/unreal/psoservices/PSOProgramServiceAccessor$JNIProgramLinkResponse");
 			CHECK_JNI_EXCEPTIONS(Env);
 			ProgramResponse_SuccessField = FJavaWrapper::FindField(Env, ProgramResponseClass, "bCompileSuccess", "Z", true);
@@ -1681,7 +1688,8 @@ struct FVKRemoteProgramCompileJNI
 			CHECK_JNI_EXCEPTIONS(Env);
 		}
 
-		bAllFound = PSOServiceAccessor && DispatchPSOCompile && DispatchPSOCompileShm && StartRemoteProgramLink && HaveServicesFailed && AreProgramServicesReady && StopRemoteProgramLink && ProgramResponseClass && ProgramResponse_SuccessField && ProgramResponse_CompiledBinaryField && ProgramResponse_ErrorField && ProgramResponse_SHMOutputHandleField && ProgramResponse_CompilationDurationField;
+		bAllFound = PSOServiceAccessor && DispatchPSOCompile && DispatchPSOCompileShm && StartRemoteProgramLink && HaveServicesFailed && AreProgramServicesReady && StopRemoteProgramLink && SetProgramInitDataRetainLimit && GetRetainedProgramInitDataPath
+			&& ProgramResponseClass && ProgramResponse_SuccessField && ProgramResponse_CompiledBinaryField && ProgramResponse_ErrorField && ProgramResponse_SHMOutputHandleField && ProgramResponse_CompilationDurationField;
 		UE_CLOG(!bAllFound, LogRHI, Fatal, TEXT("Failed to find JNI Vulkan remote program compiler."));
 	}
 }VKRemoteProgramCompileJNI;
@@ -1733,6 +1741,76 @@ bool FVulkanAndroidPlatform::AreRemoteCompileServicesActive()
 	return false;
 }
 
+
+namespace AndroidVulkan
+{
+	namespace PSOCapture
+	{
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+		int32 GPSOInitHistoryLimit = 0;
+		static FAutoConsoleVariableRef CVarVulkanExtensionFramePacer(
+			TEXT("android.Vulkan.RetainLimitForPSOCreateCrashReport"),
+			GPSOInitHistoryLimit,
+			TEXT("Retain the PSO creation source data from the external compiler services when > 0. If a crash occurs the data is added to the crash report.\n")
+			TEXT(" 0 to disable (default)\n")
+			TEXT(" >0 == amount of history to retain per service."),
+			ECVF_RenderThreadSafe
+		);
+
+		static FString PSOCrashHistoryDir;
+
+		static void OnCrashDumpPSOHistoryInfo(FCrashContextExtendedWriter& Writer)
+		{
+			if (GPSOInitHistoryLimit > 0 && FVulkanAndroidPlatform::AreRemoteCompileServicesActive())
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("OnCrashDumpPSOHistoryInfo"));
+				IPlatformFile::GetPlatformPhysical().IterateDirectory(*PSOCrashHistoryDir, [&Writer](const TCHAR* Pathname, bool bIsDirectory)
+					{
+						if(!bIsDirectory)
+						{
+							FPlatformMisc::LowLevelOutputDebugStringf(TEXT("OnCrashDumpPSOHistoryInfo: %s -> %s"), Pathname, *FPaths::GetCleanFilename(Pathname));
+							Writer.MoveFile(Pathname);
+						}
+						return true;
+					});
+			}
+		}
+#endif
+		static void InitCrashDataCapture()
+		{
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+			UE_LOG(LogRHI, Log, TEXT("Retaining remote compile services history, limit = %d"), AndroidVulkan::PSOCapture::GPSOInitHistoryLimit);
+
+			if (AndroidVulkan::PSOCapture::GPSOInitHistoryLimit > 0)
+			{
+				check(IsInRenderingThread());
+				check(PSOCrashHistoryDir.IsEmpty());
+				JNIEnv* Env = FAndroidApplication::GetJavaEnv();
+				Env->CallStaticVoidMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.SetProgramInitDataRetainLimit, (jint)AndroidVulkan::PSOCapture::GPSOInitHistoryLimit);
+				PSOCrashHistoryDir = FJavaHelper::FStringFromLocalRef(Env, (jstring)Env->CallStaticObjectMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.GetRetainedProgramInitDataPath));
+				CHECK_JNI_EXCEPTIONS(Env);
+			}
+#endif
+		}
+	}
+}                                                                                                                                                                                                                                                                                                                                              
+
+void FVulkanAndroidPlatform::OnCreateGfxPipelineCrash(FCrashContextExtendedWriter& Writer, bool bIsPrecache)
+{
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	if(bIsPrecache)
+	{
+		// we've crashed during PSO compile of a precache PSO, dump all the retained history.
+		// just do this once.
+		static std::atomic_bool bDoneOnce = false;
+		if (bDoneOnce.exchange(true) == false)
+		{
+			AndroidVulkan::PSOCapture::OnCrashDumpPSOHistoryInfo(Writer);
+		}
+	}
+#endif //WITH_ADDITIONAL_CRASH_CONTEXTS
+}
+
 bool FVulkanAndroidPlatform::StartRemoteCompileServices(int NumServices)
 {
 	JNIEnv* Env = FAndroidApplication::GetJavaEnv();
@@ -1742,6 +1820,8 @@ bool FVulkanAndroidPlatform::StartRemoteCompileServices(int NumServices)
 	if (Env && AreAndroidVulkanRemoteCompileServicesAvailable() && !AndroidVulkanService::GRemoteCompileServicesStarted)
 	{
 		AndroidVulkanService::GRemoteCompileServicesStarted = (bool)Env->CallStaticBooleanMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.StartRemoteProgramLink, (jint)NumServices, /*bUseRobustEGLContext*/(jboolean)false, /*bUseVulkan*/(jboolean)true);
+
+		AndroidVulkan::PSOCapture::InitCrashDataCapture();
 	}
 
 	return AndroidVulkanService::GRemoteCompileServicesStarted;
@@ -1774,14 +1854,15 @@ FString FVulkanAndroidPlatform::GetCompiledPSOCacheTopFolderPath()
 }
 
 VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
-		FVulkanDevice* Device, 
-		const TArrayView<uint8> OptionalPSOCacheData, 
+		FVulkanDevice* Device,
+		const TArrayView<const uint8> ContextData,
+		const TArrayView<const uint8> OptionalPSOCacheData, 
 		FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType,
 		const VkGraphicsPipelineCreateInfo* PipelineInfo, 
 		const FGfxPipelineDesc* GfxEntry, 
 		const FVulkanRenderTargetLayout* RTLayout, 
-		TArrayView<uint32_t> VS, 
-		TArrayView<uint32_t> PS, 
+		TArrayView<const uint32_t> VS, 
+		TArrayView<const uint32_t> PS, 
 		size_t& AfterSize,
 		FString* FailureMessageOUT
 	)
@@ -1817,8 +1898,9 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 		const uint64 PreSuppliedCacheSize = ArrayByteSize(OptionalPSOCacheData);
 		const uint64 TotalOutputSize = VSSize + PSSize + PSOParamsSize + PreSuppliedCacheSize;
 
-		auto ProgramKeyBuffer = NewScopedJavaObject(Env, Env->NewByteArray(4));
-		Env->SetByteArrayRegion(*ProgramKeyBuffer, 0, 4, reinterpret_cast<const jbyte*>("Test"));
+		auto ContextJavaArray = NewScopedJavaObject(Env, Env->NewByteArray(ContextData.Num()));
+		Env->SetByteArrayRegion(*ContextJavaArray, 0, ContextData.Num(), reinterpret_cast<const jbyte*>(ContextData.GetData()));
+		CHECK_JNI_EXCEPTIONS(Env);
 
 		// create a shared mem region for external process to access.
 		FScopedJavaObject<_jobject*> ProgramResponseObj;
@@ -1858,7 +1940,7 @@ VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
 					bool bEnableTimeOuts = !FPlatformMisc::IsDebuggerPresent();
 					{
 						QUICK_SCOPE_CYCLE_COUNTER(STAT_VulkanAndroid_PrecompilePSOJAVA);
-						ProgramResponseObj = NewScopedJavaObject(Env, Env->CallStaticObjectMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.DispatchPSOCompileShm, *ProgramKeyBuffer, PriorityInfo.GetPriorityInfo(), SharedMemFD, VSSize, PSSize, PSOParamsSize, PreSuppliedCacheSize, bEnableTimeOuts));
+						ProgramResponseObj = NewScopedJavaObject(Env, Env->CallStaticObjectMethod(VKRemoteProgramCompileJNI.PSOServiceAccessor, VKRemoteProgramCompileJNI.DispatchPSOCompileShm, *ContextJavaArray, PriorityInfo.GetPriorityInfo(), SharedMemFD, VSSize, PSSize, PSOParamsSize, PreSuppliedCacheSize, bEnableTimeOuts));
 					}
 					CHECK_JNI_EXCEPTIONS(Env);
 					munmap(SharedBuffer, memSize);

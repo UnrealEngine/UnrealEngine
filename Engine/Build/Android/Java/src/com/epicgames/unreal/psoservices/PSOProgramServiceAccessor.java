@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -14,8 +15,10 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
 import android.os.RemoteException;
+import android.os.SharedMemory;
 import android.os.StrictMode;
 import android.os.Trace;
+import android.system.ErrnoException;
 import android.util.Log;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
@@ -25,10 +28,16 @@ import com.epicgames.unreal.Logger;
 import com.google.android.gms.games.Game;
 
 import java.io.BufferedReader;
+import java.io.DataOutputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -40,6 +49,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.concurrent.TimeUnit;
+import java.nio.file.Files;
 
 public class PSOProgramServiceAccessor
 {
@@ -179,6 +189,10 @@ public class PSOProgramServiceAccessor
 	private boolean bServicePriHigh = false;
 	public void SetServicePriority(boolean bHigh) { bServicePriHigh = bHigh; }
 
+	// When  >0 the PSO init data sent to each service is retained. a total of RetainedProgramInitDataHistoryLimit * servicecount files will be stored. 
+	private static int RetainedProgramInitDataHistoryLimit = 0;
+
+	private static String RetainedProgramInitDataHistoryPath = "/PSORetained/";
 	public PSOProgramServiceAccessor()
 	{
 		//StrictMode.enableDefaults();
@@ -197,23 +211,37 @@ public class PSOProgramServiceAccessor
 		_PSOProgramServiceAccessor = this;
 	}
 
+	// deletes a directory and its content. 
+	// Note: Doesn't delete subdirs.
+	private static void DeleteDir(String DirToRemove)
+	{
+		try
+		{
+			File deleteDir = new File(DirToRemove);
+			boolean bDeleteDirExists = deleteDir.exists();
+			if (bDeleteDirExists)
+			{
+				File[] deletedirContent = deleteDir.listFiles();
+				if (deletedirContent != null)
+				{
+					for (File deleteFile : deletedirContent)
+					{
+						deleteFile.delete();
+					}
+				}
+				deleteDir.delete();
+			}
+		}
+		catch(Exception e)
+		{
+			Log.error( "DeleteDir("+DirToRemove+") - FAIL " + e);
+			e.printStackTrace();
+		}
+	}
 	private void ClearServiceLogDirs()
 	{
 		String OGLLogDir = mActivity.getFilesDir()+PSOProgramService.LogDir;
-		File deleteDir = new File(OGLLogDir);
-		boolean bDeleteDirExists = deleteDir.exists();
-		if( bDeleteDirExists )
-		{
-			File[] deletedirContent = deleteDir.listFiles();
-			if(deletedirContent != null)
-			{
-				for(File deleteFile : deletedirContent)
-				{
-					deleteFile.delete();
-				}
-			}
-			deleteDir.delete();
-		}
+		DeleteDir(OGLLogDir);
 	}
 
 	public static boolean AndroidThunkJava_StartRemoteProgramLink(int numServices, boolean bUseRobustEGLContext, boolean bUseVulkan)
@@ -223,6 +251,13 @@ public class PSOProgramServiceAccessor
 		{
 			try
 			{
+				// always clear the retained program dir
+				String RetainedProgramDestDir = _PSOProgramServiceAccessor.GetRetainedProgramInitDataPath();
+				DeleteDir(RetainedProgramDestDir);
+				if(RetainedProgramInitDataHistoryLimit > 0)
+				{
+					Files.createDirectories( Paths.get( RetainedProgramDestDir ) );
+				}
 				ProgramServiceAccessorlock.writeLock().lock();
 				PSOProgramAccessorHandlerThread = new HandlerThread("PSOProgramAccessorThread");
 				PSOProgramAccessorHandlerThread.start();
@@ -231,7 +266,7 @@ public class PSOProgramServiceAccessor
 				// rate limit the total number of inflight PSO compile requests. shut down waits for all jobs to complete and this reduces the potential wait time.
 				// calling threads wait for a request permit to become available or shutdown is issued.
 				MaxLiveRequestPermitCount = numServices * 3;
-				MaxLiveRequestsSemaphore = new Semaphore(MaxLiveRequestPermitCount); 
+				MaxLiveRequestsSemaphore = new Semaphore(MaxLiveRequestPermitCount);
 				if(bUseVulkan)
 				{
 					bSuccess = _PSOProgramServiceAccessor.StartVulkanServices(numServices);
@@ -338,6 +373,57 @@ public class PSOProgramServiceAccessor
 			bSuccess = bSuccess && ServiceInstance.doBind();
 		}
 		return bSuccess;
+	}
+
+	public String GetRetainedProgramInitDataPath()
+	{
+		return mActivity.getFilesDir() + RetainedProgramInitDataHistoryPath;
+	}
+	
+	public static void AndroidThunkJava_SetProgramInitDataRetainLimit(int InRetainedProgramInitDataHistoryLimit)
+	{
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1)
+		{
+			RetainedProgramInitDataHistoryLimit = InRetainedProgramInitDataHistoryLimit;
+			try
+			{
+				ProgramServiceAccessorlock.readLock().lock();
+				if( _PSOProgramServiceAccessor != null)
+				{
+					String DestDir = _PSOProgramServiceAccessor.GetRetainedProgramInitDataPath();
+					Files.createDirectories( Paths.get( DestDir ) );
+				}
+			}
+			catch (Exception e)
+			{
+				Log.error( "SetProgramInitDataRetainLimit FAIL " + e);
+			}
+		    finally
+		    {
+			    ProgramServiceAccessorlock.readLock().unlock();
+		    }
+		}
+		else
+		{
+			Log.error( "SetProgramInitDataRetainLimit requires API 27 and above.");
+		}
+	}
+
+	public static String AndroidThunkJava_GetRetainedProgramInitDataPath()
+	{
+		try
+		{
+			ProgramServiceAccessorlock.readLock().lock();
+			if( _PSOProgramServiceAccessor != null)
+			{
+				return _PSOProgramServiceAccessor.GetRetainedProgramInitDataPath();
+			}
+		}
+		finally
+		{
+			ProgramServiceAccessorlock.readLock().unlock();
+		}
+		return "";
 	}
 
 	void StopServices()
@@ -856,6 +942,23 @@ public class PSOProgramServiceAccessor
 					}
 				}
 
+				if( RetainedProgramInitDataHistoryLimit > 0 )
+				{
+					// Attempt to capture the input params used to create the PSO
+					// this can be useful to gather data required to repro PSO compiler crashes.
+					if( thisInstance  != null )
+					{
+						// Generate the path for the historical creation data. 
+						// the filename is in the form: pso_{service_index}_{service_local_job_idx % RetainedProgramInitDataHistoryLimit}
+						int ServiceIdx = params.getInt(PSOProgramService.ServiceID_Key);
+						String filename = "pso_" +ServiceIdx+"_"+(thisInstance.NumJobsSent % RetainedProgramInitDataHistoryLimit);
+						Path FullPath = Paths.get(AndroidThunkJava_GetRetainedProgramInitDataPath(), filename);
+						
+						CopyFromFileDescriptor(thisInstance.NumJobsSent, ContextData, VertexShaderSize, PixelShaderSize, PSODataSize, PSOCacheDataSize, parcelFD, FullPath);
+						thisInstance.NumJobsSent++;
+					}
+				}
+
 				//Log.verbose("OGLRemoteProgramLink dispatching to "+thisInstance.Name()+" (" + ThisJobID + ")");
 				pendingResponse.ResponseState = JobResponse.ResponseStateEnum.Pending;
 				if( thisInstance != null && thisInstance.SendMessage(msg) )
@@ -938,10 +1041,11 @@ public class PSOProgramServiceAccessor
 		catch (Exception e)
 		{
 			Log.error( "AndroidThunkJava_VKPSOGFXCompileShm FAIL ("+JobID+")" + e);
+			e.printStackTrace();
 		}
 		finally
 		{
-			if(parcelFD != null) 
+			if(parcelFD != null)
 			{
 				try
 				{
@@ -950,6 +1054,7 @@ public class PSOProgramServiceAccessor
 				catch (IOException e)
 				{
 					Log.error( "AndroidThunkJava_VKPSOGFXCompileShm FAIL ("+JobID+")" + e);
+					e.printStackTrace();
 				}
 			}
 			ProgramServiceAccessorlock.readLock().unlock();
@@ -959,10 +1064,43 @@ public class PSOProgramServiceAccessor
 		return null;
 	}
 
+	private static void CopyFromFileDescriptor(long LocalJobID, byte[] ContextData, long VertexShaderSize, long PixelShaderSize, long PSODataSize, long PSOCacheDataSize, ParcelFileDescriptor fd, Path FullPath)
+	{
+		if( Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1)
+		{
+			return;
+		}
+
+		try (SharedMemory shm = SharedMemory.fromFileDescriptor(fd.dup()); FileOutputStream OutStream = new FileOutputStream(String.valueOf(FullPath)); DataOutputStream DataOut = new DataOutputStream(OutStream); FileChannel OutChannel = OutStream.getChannel();)
+		{
+			DataOut.writeLong(LocalJobID);
+			DataOut.writeLong(VertexShaderSize);
+			DataOut.writeLong(PixelShaderSize);
+			DataOut.writeLong(PSODataSize);
+			DataOut.writeLong(PSOCacheDataSize);
+			DataOut.writeLong(ContextData.length);
+			DataOut.write(ContextData);
+			DataOut.flush();
+
+			ByteBuffer DataBuffer = shm.mapReadOnly();
+			DataBuffer.position(0);
+			while(DataBuffer.hasRemaining())
+			{
+				OutChannel.write(DataBuffer);
+			}
+			SharedMemory.unmap(DataBuffer);
+		}
+		catch (Exception e)
+		{
+			Log.error("CopyFromFileDescriptor FAILED" + e + " : " + e.getStackTrace());
+		}
+	}
+
 	class OGLServiceInstance
 	{
 		private final Class ServiceClass;
 		private final boolean bRobustContext;
+		private int NumJobsSent = 0;
 		boolean mShouldUnbind = false;
 		private final AtomicInteger mBound = new AtomicInteger(-1);
 		Messenger mService = null;
@@ -1091,7 +1229,7 @@ public class PSOProgramServiceAccessor
 				{
 					BindServiceFlags = BindServiceFlags | Context.BIND_IMPORTANT;
 				}
-				 
+
 				intent.putExtra(PSOProgramService.RobustContextKey,bRobustContext);
 
 				mShouldUnbind = mContext.bindService(intent, mConnection, BindServiceFlags);

@@ -127,6 +127,14 @@ static FAutoConsoleVariableRef GEnablePipelineCacheCompressionCvar(
 	ECVF_Default | ECVF_RenderThreadSafe
 );
 
+static bool GbEnableGfxPipelineCrashContext = false;
+static FAutoConsoleVariableRef GEnableGfxPipelineCrashContextCvar(
+	TEXT("r.Vulkan.EnableGfxPipelineCrashContext"),
+	GbEnableGfxPipelineCrashContext,
+	TEXT("Whether to include additional crash context information on crashes coming from GFX pipeline creation. (disabled by default)"),
+	ECVF_Default | ECVF_RenderThreadSafe
+);
+
 
 enum class ESingleThreadedPSOCreateMode
 {
@@ -1892,8 +1900,20 @@ static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPip
 		InitialCacheData.SetNumUninitialized(InitialCacheSize);
 		VulkanRHI::vkGetPipelineCacheData(Device->GetHandle(), DestPipelineCache, &InitialCacheSize, InitialCacheData.GetData());
 	}
+
+	TArray<uint8> HashBytes;
+	HashBytes.SetNumZeroed(sizeof(FSHAHash::Hash) * 2);
+	if(Shaders[ShaderStage::Vertex])
+	{
+		FMemory::Memcpy(HashBytes.GetData(), &static_cast<FVulkanVertexShader*>(Shaders[ShaderStage::Vertex])->GetHash().Hash[0], sizeof(FSHAHash::Hash));
+	}
+	if (Shaders[ShaderStage::Pixel])
+	{
+		FMemory::Memcpy(HashBytes.GetData()+sizeof(FSHAHash::Hash), &static_cast<FVulkanPixelShader*>(Shaders[ShaderStage::Pixel])->GetHash().Hash[0], sizeof(FSHAHash::Hash));
+	}
+
 	FString FailLog;
-	LocalPipelineCache = FVulkanPlatform::PrecompilePSO(Device, InitialCacheData, PSOCompileType, &PipelineInfo, GfxEntry, &PSO->RenderPass->GetLayout(), VSCode, PSCode, AfterSize,&FailLog);
+	LocalPipelineCache = FVulkanPlatform::PrecompilePSO(Device, HashBytes, InitialCacheData, PSOCompileType, &PipelineInfo, GfxEntry, &PSO->RenderPass->GetLayout(), VSCode, PSCode, AfterSize,&FailLog);
 
 	if (ensure(LocalPipelineCache != VK_NULL_HANDLE))
 	{
@@ -1915,6 +1935,37 @@ static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPip
 
 VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
 {
+#if WITH_ADDITIONAL_CRASH_CONTEXTS
+	// during a crash write out the shader hashes and give the platform's pipeline crash handler an opportunity.
+	uint32 tid = FPlatformTLS::GetCurrentThreadId();
+	auto AddToCrash = [Shaders, tid, PSOCompileType](FCrashContextExtendedWriter& Writer)
+		{
+			bool bIsPrecompileJob = PSOCompileType != FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet;
+			FVulkanPlatform::OnCreateGfxPipelineCrash(Writer, bIsPrecompileJob);
+
+			// write hash strings out, trying to avoid allocating
+			auto HashToString = [](const FSHAHash& ShaderHash, TCHAR(&Output)[MAX_SPRINTF])
+				{
+					static_assert(UE_ARRAY_COUNT(ShaderHash.Hash) * 2 < MAX_SPRINTF);
+					UE::String::BytesToHex(MakeArrayView(ShaderHash.Hash, UE_ARRAY_COUNT(ShaderHash.Hash)), Output);
+					Output[UE_ARRAY_COUNT(ShaderHash.Hash) * 2] = '\0';
+					return true;
+				};
+
+			TCHAR CrashString[MAX_SPRINTF] = { 0 };
+			FSHAHash VSHash = (Shaders[ShaderStage::Vertex]) ? static_cast<FVulkanVertexShader*>(Shaders[ShaderStage::Vertex])->GetHash() : FSHAHash();
+			FSHAHash PSHash = (Shaders[ShaderStage::Pixel]) ? static_cast<FVulkanPixelShader*>(Shaders[ShaderStage::Pixel])->GetHash() : FSHAHash();
+			TCHAR VSHashString[MAX_SPRINTF] = { 0 };
+			TCHAR PSHashString[MAX_SPRINTF] = { 0 };
+			HashToString(VSHash, VSHashString);
+			HashToString(PSHash, PSHashString);
+			FCString::Snprintf(CrashString, UE_ARRAY_COUNT(CrashString), TEXT("VS: %s, PS: %s (tid:%d, pt %d)"), VSHashString, PSHashString, tid, (int)PSOCompileType);
+			Writer.AddString(TEXT("VKhashes"), CrashString);
+		};
+
+	UE_ADD_CRASH_CONTEXT_SCOPE((GbEnableGfxPipelineCrashContext ? MoveTemp(AddToCrash) : TUniqueFunction<void(FCrashContextExtendedWriter&)>([](FCrashContextExtendedWriter&) {})));
+#endif
+
 	bool bIsPrecompileJob = PSOCompileType != FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType::NotSet;
 	if(FVulkanChunkedPipelineCacheManager::IsEnabled())
 	{
@@ -2016,7 +2067,7 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 		TArrayView<uint32_t> PSCode = PS.GetCodeView();
 		size_t AfterSize = 0;
 		FString FailLog;
-		LocalPipelineCache = FVulkanPlatform::PrecompilePSO(Device, MakeArrayView<uint8>(nullptr,0), PSOCompileType, &PipelineInfo, GfxEntry, &PSO->RenderPass->GetLayout(), VSCode, PSCode, AfterSize,&FailLog);
+		LocalPipelineCache = FVulkanPlatform::PrecompilePSO(Device, MakeArrayView<uint8>(nullptr,0), MakeArrayView<uint8>(nullptr, 0), PSOCompileType, &PipelineInfo, GfxEntry, &PSO->RenderPass->GetLayout(), VSCode, PSCode, AfterSize,&FailLog);
 
 		if (ensure(LocalPipelineCache != VK_NULL_HANDLE))
 		{

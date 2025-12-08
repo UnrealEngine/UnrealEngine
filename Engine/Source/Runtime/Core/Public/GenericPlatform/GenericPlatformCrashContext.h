@@ -305,6 +305,12 @@ struct FCrashContextExtendedWriter
 
 	/** Add a named buffer containing a string to the report. */
 	virtual void AddString(const TCHAR* Identifier, const TCHAR* DataStr) = 0;
+
+	/** MoveFile a file into the report
+	* FromFilePath - the full path of the file you wish to move into the report.
+	* The base filename is used for the destination file.
+	*/
+	virtual bool MoveFile(const TCHAR* FromFilePath) = 0;
 };
 
 /** Simple Delegate for additional crash context. */

@@ -1663,7 +1663,14 @@ public:
 
 		if (IsLocal(FromLocalPath))
 		{
-			return rename(TCHAR_TO_UTF8(*FromLocalPath), TCHAR_TO_UTF8(*ToLocalPath)) != -1;
+			bool bSuccess = rename(TCHAR_TO_UTF8(*FromLocalPath), TCHAR_TO_UTF8(*ToLocalPath)) != -1;
+			if (!bSuccess)
+			{
+#if LOG_ANDROID_FILE
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("FAndroidPlatformFile::MoveFile() - failed = %s"), UTF8_TO_TCHAR(strerror(errno)));
+#endif
+			}
+			return bSuccess;
 		}
 		return false;
 	}
