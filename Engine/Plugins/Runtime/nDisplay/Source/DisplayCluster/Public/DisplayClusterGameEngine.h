@@ -27,7 +27,6 @@ class DISPLAYCLUSTER_API UDisplayClusterGameEngine
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
 	TObjectPtr<UObject> WorldContextObject = nullptr;
 
 public:
