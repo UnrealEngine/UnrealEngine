@@ -25,7 +25,7 @@ namespace UE::UAF::Private
 		TPool<FAnimNextModuleInstance> SystemInstances;
 
 		// Lock for concurrent allocations/resolves
-		FRWLock SystemInstancesLock;
+		FTransactionallySafeRWLock SystemInstancesLock;
 
 		// Actions to perform once world tick is completed each frame
 		TMpscQueue<TUniqueFunction<void()>> PendingActions;
