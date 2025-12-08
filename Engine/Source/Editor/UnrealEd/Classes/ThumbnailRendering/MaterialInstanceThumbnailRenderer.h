@@ -30,6 +30,10 @@ class UMaterialInstanceThumbnailRenderer : public UDefaultSizedThumbnailRenderer
 	UNREALED_API virtual void BeginDestroy() override;
 
 private:
+	/** Material instance created only when the base material instance can't be used directly for thumbnail rendering. */
+	UPROPERTY()
+	TObjectPtr<class UMaterialInstanceConstant> OverrideMaterialInstance;
+
 	class FMaterialThumbnailScene* ThumbnailScene;
 	class FWidgetRenderer* WidgetRenderer;
 	struct FSlateMaterialBrush* UIMaterialBrush;

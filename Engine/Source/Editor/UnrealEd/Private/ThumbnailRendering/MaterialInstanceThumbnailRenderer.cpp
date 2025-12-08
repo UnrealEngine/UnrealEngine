@@ -3,6 +3,7 @@
 #include "ThumbnailRendering/MaterialInstanceThumbnailRenderer.h"
 #include "Misc/App.h"
 #include "ShowFlags.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/Material.h"
 #include "SceneView.h"
@@ -87,7 +88,25 @@ void UMaterialInstanceThumbnailRenderer::Draw(UObject* Object, int32 X, int32 Y,
 				ThumbnailScene = new FMaterialThumbnailScene();
 			}
 
-			ThumbnailScene->SetMaterialInterface(MatInst);
+			// If the material doesn't have the static mesh usage flag then create a child
+			// instance with the usage flag set and use that for the thumbnail rendering.
+			if (!MatInst->GetUsageByFlag(MATUSAGE_StaticMesh))
+			{
+				if (!OverrideMaterialInstance || OverrideMaterialInstance->Parent != MatInst)
+				{
+					OverrideMaterialInstance = NewObject<UMaterialInstanceConstant>();
+					OverrideMaterialInstance->SetParentEditorOnly(MatInst);
+					OverrideMaterialInstance->BasePropertyOverrides.bOverride_UsageFlags = (1 << MATUSAGE_StaticMesh);
+					OverrideMaterialInstance->BasePropertyOverrides.UsageFlags = (1 << MATUSAGE_StaticMesh);
+					OverrideMaterialInstance->UpdateStaticPermutation();
+				}
+				ThumbnailScene->SetMaterialInterface(OverrideMaterialInstance);
+			}
+			else
+			{
+				ThumbnailScene->SetMaterialInterface(MatInst);
+			}
+
 			FSceneViewFamilyContext ViewFamily( FSceneViewFamily::ConstructionValues( RenderTarget, ThumbnailScene->GetScene(), FEngineShowFlags(ESFIM_Game) )
 				.SetTime(UThumbnailRenderer::GetTime())
 				.SetAdditionalViewFamily(bAdditionalViewFamily));
