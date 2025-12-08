@@ -390,6 +390,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cutout")
 	bool bUseMaterialCutoutTexture;
 
+	/** When enabled cutouts for SubUVs will generated like there is a single frame rather than atlasing the texture. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Cutout")
+	bool bCutoutIgnoreSubUV = false;
+
 	/** Texture to generate bounding geometry from.	*/
 	UPROPERTY(EditAnywhere, Category="Cutout", meta = (EditCondition = "!bUseMaterialCutoutTexture", EditConditionHides))
 	TObjectPtr<UTexture2D> CutoutTexture;
