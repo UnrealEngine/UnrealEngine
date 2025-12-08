@@ -19,6 +19,7 @@ struct FSplineMeshSceneProxyDesc
 	float SplineBoundaryMax = 0.0f;
 	TEnumAsByte<ESplineMeshAxis::Type> ForwardAxis = ESplineMeshAxis::X;
 	bool bSmoothInterpRollScale = false;
+	bool bNaniteEnabled = false;
 	FBoxSphereBounds SourceMeshBounds { ForceInit };
 
 	FSplineMeshParams GetSplineParams() const { return SplineParams; }
