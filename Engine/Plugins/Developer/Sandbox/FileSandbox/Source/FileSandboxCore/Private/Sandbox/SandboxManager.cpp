@@ -9,6 +9,7 @@
 #include "Misc/Paths.h"
 #include "Types/Manager/DeleteSandboxByDirectoryArgs.h"
 #include "Types/Manager/DeleteSandboxResult.h"
+#include "Types/Manager/LeaveSandboxResult.h"
 #include "Types/Manager/LoadSandboxByDirectoryArgs.h"
 #include "Types/Manager/LoadSandboxError.h"
 #include "Types/Manager/NewSandboxArgs.h"
@@ -38,18 +39,22 @@ FNewSandboxResult FSandboxManager::CreateNewSandbox(const FNewSandboxArgs& InArg
 		return { MakeError(FNewSandboxError{ ENewSandboxErrorReason::UnsuitablePath }) };
 	}
 
-	LeaveSandbox();
+	if (!LeaveSandbox())
+	{
+		return { MakeError(FNewSandboxError{ ENewSandboxErrorReason::CannotLeaveSandbox }) };
+	}
 	
 	const FString NewDirectory = FPaths::Combine(InArgs.SandboxBasePath, Name);
-	ActiveSandbox = FSandboxInstance::CreateNewSandbox(NewDirectory, InArgs.InitArgs, InArgs.MetaData);
-	ISandboxInstance* Instance = ActiveSandbox.Get();
-	if (!Instance)
+	TUniquePtr<FSandboxInstance> NewSandbox = FSandboxInstance::CreateNewSandbox(NewDirectory, InArgs.InitArgs, InArgs.MetaData);
+	ISandboxInstance* SandboxRaw = NewSandbox.Get();
+	if (!SandboxRaw)
 	{
 		return { MakeError(FNewSandboxError{ ENewSandboxErrorReason::IOError }) };
 	}
 	
-	OnPostSandboxStartupDelegate.Broadcast(*Instance);
-	return { MakeValue(Instance) };
+	ActiveSandboxData.Emplace(MoveTemp(NewSandbox), InArgs.InitArgs.Lock);
+	OnPostSandboxStartupDelegate.Broadcast(*SandboxRaw);
+	return { MakeValue(SandboxRaw) };
 }
 
 FLoadSandboxResult FSandboxManager::LoadSandbox(const FLoadSandboxByDirectoryArgs& InLoadArgs)
@@ -68,18 +73,22 @@ FLoadSandboxResult FSandboxManager::LoadSandbox(const FLoadSandboxByDirectoryArg
 	const FString LastDirectoryName = FPaths::GetPathLeaf(AbsoluteRoot);
 	UE_CLOG(LastDirectoryName.IsEmpty(), LogFileSandbox, Warning, TEXT("Sandbox placed %s will not have any name."), *AbsoluteRoot);
 	const TOptional<FString> SandboxName = LastDirectoryName.IsEmpty() ? LastDirectoryName : TOptional<FString>{};
-
-	LeaveSandbox();
 	
-	ActiveSandbox = FSandboxInstance::LoadSandbox(AbsoluteRoot, InLoadArgs.InitArgs);
-	ISandboxInstance* Instance = ActiveSandbox.Get();
-	if (!Instance)
+	if (!LeaveSandbox())
+	{
+		return { MakeError(FLoadSandboxError{ ELoadSandboxLoadErrorReason::CannotLeaveSandbox }) };
+	}
+	
+	TUniquePtr<FSandboxInstance> NewSandbox = FSandboxInstance::LoadSandbox(AbsoluteRoot, InLoadArgs.InitArgs);
+	ISandboxInstance* SandboxRaw = NewSandbox.Get();
+	if (!SandboxRaw)
 	{
 		return { MakeError(FLoadSandboxError{ ELoadSandboxLoadErrorReason::IOError }) };
 	}
 	
-	OnPostSandboxStartupDelegate.Broadcast(*Instance);
-	return { MakeValue(Instance) };
+	ActiveSandboxData.Emplace(MoveTemp(NewSandbox), InLoadArgs.InitArgs.Lock);
+	OnPostSandboxStartupDelegate.Broadcast(*SandboxRaw);
+	return { MakeValue(SandboxRaw) };
 }
 
 FDeleteSandboxResult FSandboxManager::DeleteSandbox(const FDeleteSandboxByDirectoryArgs& InArgs)
@@ -89,9 +98,11 @@ FDeleteSandboxResult FSandboxManager::DeleteSandbox(const FDeleteSandboxByDirect
 		return EDeleteSandboxErrorCode::InvalidDirectory;
 	}
 	
-	if (ActiveSandbox && FPaths::IsSamePath(ActiveSandbox->GetRootDirectory(), InArgs.Directory))
+	ISandboxInstance* ActiveSandbox = GetActiveSandboxInstance();
+	const bool bNeedsLeave = ActiveSandbox && FPaths::IsSamePath(ActiveSandbox->GetRootDirectory(), InArgs.Directory);
+	if (bNeedsLeave && !LeaveSandbox())
 	{
-		LeaveSandbox();
+		return EDeleteSandboxErrorCode::CannotLeaveSandbox;
 	}
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -100,14 +111,22 @@ FDeleteSandboxResult FSandboxManager::DeleteSandbox(const FDeleteSandboxByDirect
 		: EDeleteSandboxErrorCode::IOError;
 }
 
-void FSandboxManager::LeaveSandbox(const FLeaveSandboxArgs& InLeaveArgs)
+FLeaveSandboxResult FSandboxManager::LeaveSandbox(const FLeaveSandboxArgs& InLeaveArgs)
 {
-	if (ISandboxInstance* Instance = ActiveSandbox.Get())
+	if (!ActiveSandboxData)
 	{
-		OnPreSandboxShutdownDelegate.Broadcast(*Instance);
-		ActiveSandbox.Reset();
-		OnPostSandboxShutdownDelegate.Broadcast();
+		return ELeaveSandboxErrorCode::Success;
 	}
+	
+	if (!CanLeaveSandbox())
+	{
+		return ELeaveSandboxErrorCode::Locked;
+	}
+	
+	OnPreSandboxShutdownDelegate.Broadcast(*ActiveSandboxData->Sandbox.Get());
+	ActiveSandboxData.Reset();
+	OnPostSandboxShutdownDelegate.Broadcast();
+	return ELeaveSandboxErrorCode::Success;
 }
 
 void FSandboxManager::OnEngineExit()

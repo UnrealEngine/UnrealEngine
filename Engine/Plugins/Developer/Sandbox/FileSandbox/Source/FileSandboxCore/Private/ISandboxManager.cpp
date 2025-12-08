@@ -2,6 +2,7 @@
 
 #include "ISandboxManager.h"
 
+#include "Interface/ISandboxLock.h"
 #include "Types/Manager/DeleteSandboxByDirectoryArgs.h"
 #include "Types/Manager/DeleteSandboxByNameArgs.h"
 #include "Types/Manager/DeleteSandboxResult.h"
@@ -35,5 +36,16 @@ FDeleteSandboxResult ISandboxManager::DeleteNamedSandbox(const FDeleteSandboxByN
 	}
 	
 	return DeleteSandbox(MoveTemp(*FullPath));
+}
+
+bool ISandboxManager::CanLeaveSandbox() const
+{
+	if (!HasActiveSandbox())
+	{
+		return true;
+	}
+	
+	ISandboxLock* ActiveLock = GetActiveLock();
+	return !ActiveLock || ActiveLock->CanLeaveSandbox();
 }
 }

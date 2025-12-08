@@ -20,17 +20,31 @@ public:
 	virtual FNewSandboxResult CreateNewSandbox(const FNewSandboxArgs& InArgs) override;
 	virtual FLoadSandboxResult LoadSandbox(const FLoadSandboxByDirectoryArgs& InLoadArgs) override;
 	virtual FDeleteSandboxResult DeleteSandbox(const FDeleteSandboxByDirectoryArgs& InArgs) override;
-	virtual void LeaveSandbox(const FLeaveSandboxArgs& InLeaveArgs = FLeaveSandboxArgs()) override;
-	virtual ISandboxInstance* GetActiveSandboxInstance() const override { return ActiveSandbox.Get(); }
+	virtual FLeaveSandboxResult LeaveSandbox(const FLeaveSandboxArgs& InLeaveArgs = FLeaveSandboxArgs()) override;
+	virtual ISandboxLock* GetActiveLock() const override { return ActiveSandboxData ? ActiveSandboxData->Lock.Get() : nullptr; }
+	virtual ISandboxInstance* GetActiveSandboxInstance() const override { return ActiveSandboxData ? ActiveSandboxData->Sandbox.Get() : nullptr; }
 	virtual FSandboxInstanceEvent& OnPostSandboxStartup() override { return OnPostSandboxStartupDelegate; }
 	virtual FSandboxInstanceEvent& OnPreSandboxShutdown() override { return OnPreSandboxShutdownDelegate; }
 	virtual FSandboxShutdownEvent& OnPostSandboxShutdown() override { return OnPostSandboxShutdownDelegate; }
 	//~ End ISandboxManager Interface
 
 private:
+	
+	struct FActiveSandboxData
+	{
+		/** Current sandbox. Nullptr if not in any sandbox. */
+		TUniquePtr<FSandboxInstance> Sandbox;
+		
+		/** Optional. If set, determines whether it is allowed to leave the sandbox. */
+		TSharedPtr<ISandboxLock> Lock;
 
-	/** Current sandbox. Nullptr if not in any sandbox. */
-	TUniquePtr<FSandboxInstance> ActiveSandbox;
+		explicit FActiveSandboxData(TUniquePtr<FSandboxInstance> Sandbox, TSharedPtr<ISandboxLock> InLock)
+			: Sandbox(MoveTemp(Sandbox))
+			, Lock(InLock)
+		{}
+	};
+	/** Set while in a sandbox */
+	TOptional<FActiveSandboxData> ActiveSandboxData;
 
 	/** Invoked after a sandbox has been successfully created. */
 	FSandboxInstanceEvent OnPostSandboxStartupDelegate;

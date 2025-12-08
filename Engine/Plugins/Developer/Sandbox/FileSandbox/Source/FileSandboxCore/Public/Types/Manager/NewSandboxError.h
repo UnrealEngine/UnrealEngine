@@ -3,6 +3,8 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "LeaveSandboxResult.h"
+#include "Misc/Optional.h"
 
 class FString;
 
@@ -16,6 +18,12 @@ enum class ENewSandboxErrorReason : uint8
 	/** Some generic IO error occured (e.g. could not write manifest file, etc.) */
 	IOError,
 
+	/**
+	 * Failed to leave the sandbox. Most likely because the sandbox is locked.
+	 * If you need more info consider calling LeaveSandbox explicitly before.
+	 */
+	CannotLeaveSandbox,
+	
 	/** Dummy error code for initializing to a deterministic value. */
 	Unspecified,
 

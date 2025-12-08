@@ -18,7 +18,13 @@ enum class EDeleteSandboxErrorCode : uint8
 	InvalidDirectory,
 
 	/** An I/O error occured, e.g. the directory could not be deleted. */
-	IOError
+	IOError,
+	
+	/**
+	 * Failed to leave the sandbox. Most likely because the sandbox is locked.
+	 * If you need more info consider calling LeaveSandbox explicitly before.
+	 */
+	CannotLeaveSandbox,
 };
 
 /** Describes the result of the delete operation, with a reason of why it failed. */

@@ -5,12 +5,14 @@
 #include "Delegates/Delegate.h"
 #include "Types/ArgsFwds.h"
 #include "Types/Manager/LeaveSandboxArgs.h"
+#include "Types/Manager/LeaveSandboxResult.h"
 #include "Types/Manager/SandboxCreationResult.h"
 
 #define UE_API FILESANDBOXCORE_API
 
 namespace UE::FileSandboxCore
 {
+class ISandboxLock;
 class ISandboxInstance;
 	
 DECLARE_MULTICAST_DELEGATE_OneParam(FSandboxInstanceEvent, ISandboxInstance&);
@@ -90,7 +92,18 @@ public:
 	
 	
 	/** Leaves the current sandbox. */
-	virtual void LeaveSandbox(const FLeaveSandboxArgs& InLeaveArgs = FLeaveSandboxArgs()) = 0;
+	virtual FLeaveSandboxResult LeaveSandbox(const FLeaveSandboxArgs& InLeaveArgs = FLeaveSandboxArgs()) = 0;
+	
+	/**
+	 * More advanced version of CanLeaveSandbox if you want to find out the reason why the sandbox cannot be left.
+	 * @return Lock object that determines whether the sandbox can be left.
+	 * @note Do not keep any raw reference to ISandboxLock as it turns stale when the sandbox is shutdown.
+	 */
+	virtual ISandboxLock* GetActiveLock() const = 0;
+	
+	/** @return Info about whether a LeaveSandbox call would be successful. */
+	UE_API bool CanLeaveSandbox() const;
+	
 
 	/**
 	 * Gets the currently active global sandbox instance.
