@@ -25,7 +25,7 @@ public:
 
 	IMovieSceneAnimMixerItemMenuProvider();
 
-	virtual ~IMovieSceneAnimMixerItemMenuProvider() = default;
+	virtual ~IMovieSceneAnimMixerItemMenuProvider();
 
 	/**
 	 * Returns the UClass this provider handles.

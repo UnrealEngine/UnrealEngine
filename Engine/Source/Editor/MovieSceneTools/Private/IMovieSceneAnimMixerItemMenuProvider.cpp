@@ -7,6 +7,8 @@ IMovieSceneAnimMixerItemMenuProvider::IMovieSceneAnimMixerItemMenuProvider()
 
 }
 
+IMovieSceneAnimMixerItemMenuProvider::~IMovieSceneAnimMixerItemMenuProvider(){}
+
 FName IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName()
 {
 	static FName FeatureName = FName(TEXT("MovieSceneAnimMixerItemProvider"));
