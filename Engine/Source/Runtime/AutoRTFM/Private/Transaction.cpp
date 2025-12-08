@@ -97,10 +97,7 @@ void FTransaction::Reset()
 	DeferredPopAllOnCommitHandlers.Reset();
 	DeferredPopAllOnAbortHandlers.Reset();
 
-#if AUTORTFM_SANITIZER
-	ClosedWrites.Reset();
-	SanitizerModeStack.Clear();
-#endif
+	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Reset());
 
 	AUTORTFM_ASSERT(IsFresh());
 }

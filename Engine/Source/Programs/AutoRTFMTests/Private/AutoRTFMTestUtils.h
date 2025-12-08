@@ -115,24 +115,24 @@ private:
 #if AUTORTFM_SANITIZER
 // A helper class that temporarily changes the AutoRTFM sanitizer mode for the
 // lifetime of the object, restoring the original level on destruction.
-class ScopedSanitizerMode
+class FScopedSanitizerMode
 {
 public:
-	ScopedSanitizerMode(AutoRTFM::ESanitizerMode NewMode)
-		: PrevMode(AutoRTFM::ForTheRuntime::GetSanitizerMode())
+	FScopedSanitizerMode(AutoRTFM::Sanitizer::EMode NewMode)
+		: PrevMode(AutoRTFM::Sanitizer::GetMode())
 	{
-		AutoRTFM::ForTheRuntime::SetSanitizerMode(NewMode);
+		AutoRTFM::Sanitizer::SetMode(NewMode);
 	}
 
-	~ScopedSanitizerMode()
+	~FScopedSanitizerMode()
 	{
-		AutoRTFM::ForTheRuntime::SetSanitizerMode(PrevMode);
+		AutoRTFM::Sanitizer::SetMode(PrevMode);
 	}
 private:
-	ScopedSanitizerMode(const ScopedSanitizerMode&) = delete;
-	ScopedSanitizerMode& operator = (const ScopedSanitizerMode&) = delete;
+	FScopedSanitizerMode(const FScopedSanitizerMode&) = delete;
+	FScopedSanitizerMode& operator = (const FScopedSanitizerMode&) = delete;
 
-	const AutoRTFM::ESanitizerMode PrevMode;
+	const AutoRTFM::Sanitizer::EMode PrevMode;
 };
 #endif // AUTORTFM_SANITIZER
 
@@ -141,14 +141,14 @@ private:
 		{AutoRTFM::ForTheRuntime::NoRetry}
 
 #if AUTORTFM_SANITIZER
-#define AUTORTFM_SCOPED_DISABLE_SANITIZER() \
-	AutoRTFMTestUtils::ScopedSanitizerMode ScopedSanitizerModeWarning \
-		{AutoRTFM::ESanitizerMode::Disabled}
+#define AUTORTFM_SCOPED_SANITIZER_MODE_DISABLE() \
+	AutoRTFMTestUtils::FScopedSanitizerMode ScopedSanitizerModeWarning \
+		{AutoRTFM::Sanitizer::EMode::Disabled}
 #define AUTORTFM_SCOPED_SANITIZER_MODE_WARN() \
-	AutoRTFMTestUtils::ScopedSanitizerMode ScopedSanitizerModeWarning \
-		{AutoRTFM::ESanitizerMode::Warn}
+	AutoRTFMTestUtils::FScopedSanitizerMode ScopedSanitizerModeWarning \
+		{AutoRTFM::Sanitizer::EMode::Warn}
 #else
-#define AUTORTFM_SCOPED_DISABLE_SANITIZER() static_assert(true) /* require semicolon */
+#define AUTORTFM_SCOPED_SANITIZER_MODE_DISABLE() static_assert(true) /* require semicolon */
 #endif
 
 static constexpr const std::string_view kMemoryModifiedInOpenWarning =

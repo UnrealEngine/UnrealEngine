@@ -155,23 +155,70 @@ inline bool IsStatusAborting(EContextStatus Status)
 // An opaque unique identifier for a transaction.
 using TransactionID = autortfm_transaction_id;
 
-// An enumerator of AutoRTFM sanitizer levels.
-// The AutoRTFM sanitizer is used to detect modification by open-code to memory that was written by
-// a transaction. In this situation, aborting the transaction can corrupt memory as the undo will
-// overwrite the writes made in the open-code.
-enum class ESanitizerMode : uint8_t
+#if AUTORTFM_SANITIZER
+// AutoRTFM sanitizer API (requires the -fsanitize=autortfm compiler flag)
+namespace Sanitizer
 {
-	// Disable AutoRTFM sanitizer.
-	Disabled = autortfm_sanitizer_disabled,
+	// An enumerator of AutoRTFM sanitizer levels.
+	// The AutoRTFM sanitizer is used to detect modification by open-code to memory that was written by
+	// a transaction. In this situation, aborting the transaction can corrupt memory as the undo will
+	// overwrite the writes made in the open-code.
+	enum class EMode : uint8_t
+	{
+		// AutoRTFM sanitizer is disabled.
+		Disabled = autortfm_sanitizer_disabled,
 
-	// Enable AutoRTFM sanitizer.
-	// AutoRTFM sanitizer failures are treated as warnings.
-	Warn = autortfm_sanitizer_warn,
+		// AutoRTFM sanitizer is enabled and failures are treated as warnings.
+		Warn = autortfm_sanitizer_warn,
 
-	// Enable AutoRTFM sanitizer.
-	// AutoRTFM sanitizer failures are treated as fatal.
-	Error = autortfm_sanitizer_error,
-};
+		// AutoRTFM sanitizer is enabled and failures are treated as errors.
+		Error = autortfm_sanitizer_error,
+	};
+
+	// Returns the global AutoRTFM sanitizer mode currently in use.
+	UE_AUTORTFM_API EMode GetMode();
+
+	// Sets the global AutoRTFM sanitizer mode.
+	UE_AUTORTFM_API void SetMode(EMode Mode);
+
+	// Temporarily disables the AutoRTFM sanitizer for the current transaction
+	// and any child transactions.
+	// Must be paired with a call to EndDisable().
+	// Calls to BeginDisable() are internally counted and may be nested within
+	// other BeginDisable() / EndDisable() calls.
+	// This call is a no-op when called outside of a transaction.
+	UE_AUTORTFM_API AUTORTFM_OPEN void BeginDisable();
+
+	// Ends temporarily disabling the AutoRTFM sanitizer.
+	// See BeginDisable().
+	UE_AUTORTFM_API AUTORTFM_OPEN void EndDisable();
+
+	// Returns true if the AutoRTFM sanitizer records the callstack of closed writes.
+	UE_AUTORTFM_API bool RecordClosedWriteCallstacks();
+
+	// Sets whether the AutoRTFM sanitizer records the callstack of closed writes.
+	UE_AUTORTFM_API void SetRecordClosedWriteCallstacks(bool bEnable);
+
+	// A helper class that temporarily disables the AutoRTFM sanitizer for
+	// the lifetime of the object.
+	class FDisableScope
+	{
+	public:
+		UE_AUTORTFM_FORCEINLINE FDisableScope() { BeginDisable(); }
+		UE_AUTORTFM_FORCEINLINE ~FDisableScope() { EndDisable(); }
+	private:
+		FDisableScope(const FDisableScope&) = delete;
+		FDisableScope& operator = (const FDisableScope&) = delete;
+	};
+}
+#endif // AUTORTFM_SANITIZER
+
+#if AUTORTFM_SANITIZER
+	#define AUTORTFM_DISABLE_SANITIZER_SCOPE() \
+		::AutoRTFM::Sanitizer::FDisableScope UE_AUTORTFM_CONCAT(AutoRTFMSanitizerModeScope, __COUNTER__)
+#else
+	#define AUTORTFM_DISABLE_SANITIZER_SCOPE() static_assert(true) /* require semicolon */
+#endif
 
 #if UE_AUTORTFM
 namespace ForTheRuntime
@@ -745,8 +792,11 @@ template<typename Type> UE_AUTORTFM_CRITICAL_INLINE void RecordOpenWrite(Type* P
 template<typename RefType, typename ValueType>
 AUTORTFM_DISABLE_NO_SANITIZE void Assign(RefType& Ref, ValueType&& NewValue, EWriteFlags Flags = EWriteFlags::Default)
 {
-	autortfm_record_open_write_with_flags(&Ref, sizeof(Ref), static_cast<autortfm_write_flags>(Flags | EWriteFlags::NoSanitize));
-	Ref = std::forward<ValueType>(NewValue);
+	autortfm_record_open_write_with_flags(&Ref, sizeof(Ref), static_cast<autortfm_write_flags>(Flags));
+	{
+		AUTORTFM_DISABLE_SANITIZER_SCOPE();
+		Ref = std::forward<ValueType>(NewValue);
+	}
 }
 #else
 template<typename RefType, typename ValueType>
@@ -931,20 +981,6 @@ namespace ForTheRuntime
 
 	// Returns true if we should also retry nested transactions.
 	UE_AUTORTFM_API bool ShouldRetryNestedTransactionsToo();
-
-#if AUTORTFM_SANITIZER
-	// Returns the AutoRTFM Sanitizer mode currently in use.
-	UE_AUTORTFM_API ESanitizerMode GetSanitizerMode();
-
-	// Sets the AutoRTFM Sanitizer mode.
-	UE_AUTORTFM_API void SetSanitizerMode(ESanitizerMode Mode);
-
-	// Returns true if the AutoRTFM Sanitizer records the callstack of closed writes.
-	UE_AUTORTFM_API bool SanitizerRecordClosedWriteCallstacks();
-
-	// Sets whether the AutoRTFM Sanitizer records the callstack of closed writes.
-	UE_AUTORTFM_API void SetSanitizerRecordClosedWriteCallstacks(bool bEnable);
-#endif // AUTORTFM_SANITIZER
 
 	// Manually create a new transaction from open code and push it as a transaction nest.
 	// Can only be called within an already active parent transaction (EG. this cannot start

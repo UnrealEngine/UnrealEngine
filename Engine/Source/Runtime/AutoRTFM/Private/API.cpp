@@ -30,7 +30,7 @@ namespace
 	// See `AutoRTFM::ForTheRuntime::CoinTossDisable` for implementation details.
 	float GAutoRTFMEnabledProbability = 100.0f;
 
-	AUTORTFM_SANITIZER_ONLY(AutoRTFM::ESanitizerMode GSanitizerMode = AutoRTFM::ESanitizerMode::Error);
+	AUTORTFM_SANITIZER_ONLY(AutoRTFM::Sanitizer::EMode GSanitizerMode = AutoRTFM::Sanitizer::EMode::Error);
 	AUTORTFM_SANITIZER_ONLY(bool GSanitizerRecordClosedWriteCallstacks = false);
 
 	bool GAutoRTFMEnsureOnInternalAbort = true;
@@ -85,6 +85,68 @@ namespace AutoRTFM
 
 namespace AutoRTFM
 {
+
+#if AUTORTFM_SANITIZER
+	namespace Sanitizer
+	{
+		EMode GetMode()
+		{
+			return GSanitizerMode;
+		}
+
+		void SetMode(EMode Mode)
+		{
+			if (GSanitizerMode != Mode)
+			{
+				GSanitizerMode = Mode;
+				if (GExternAPI.OnSanitizerModeChanged)
+				{
+					GExternAPI.OnSanitizerModeChanged();
+				}
+			}
+		}
+
+		void BeginDisable()
+		{
+			if (FContext* Context = FContext::Get())
+			{
+				if (FTransaction* Transaction = Context->GetCurrentTransaction())
+				{
+					Transaction->DisableSanitizer();
+				}
+			}
+		}
+
+		void EndDisable()
+		{
+			if (FContext* Context = FContext::Get())
+			{
+				if (FTransaction* Transaction = Context->GetCurrentTransaction())
+				{
+					Transaction->EnableSanitizer();
+				}
+			}
+		}
+
+		bool RecordClosedWriteCallstacks()
+		{
+			return GSanitizerRecordClosedWriteCallstacks;
+		}
+
+		void SetRecordClosedWriteCallstacks(bool bEnable)
+		{
+			if (GSanitizerRecordClosedWriteCallstacks != bEnable)
+			{
+				GSanitizerRecordClosedWriteCallstacks = bEnable;
+				if (GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged)
+				{
+					GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged();
+				}
+			}
+		}
+	}
+#endif // AUTORTFM_SANITIZER
+
 	namespace ForTheRuntime
 	{
 		bool SetAutoRTFMRuntime(EAutoRTFMEnabledState State)
@@ -320,43 +382,6 @@ namespace AutoRTFM
 			return false;
 #endif
 		}
-
-#if AUTORTFM_SANITIZER
-		ESanitizerMode GetSanitizerMode()
-		{
-			return GSanitizerMode;
-		}
-
-		void SetSanitizerMode(ESanitizerMode Mode)
-		{
-			if (GSanitizerMode != Mode)
-			{
-				GSanitizerMode = Mode;
-				if (GExternAPI.OnSanitizerModeChanged)
-				{
-					GExternAPI.OnSanitizerModeChanged();
-				}
-			}
-		}
-
-		bool SanitizerRecordClosedWriteCallstacks()
-		{
-			return GSanitizerRecordClosedWriteCallstacks;
-		}
-
-		void SetSanitizerRecordClosedWriteCallstacks(bool bEnable)
-		{
-			if (GSanitizerRecordClosedWriteCallstacks != bEnable)
-			{
-				GSanitizerRecordClosedWriteCallstacks = bEnable;
-				if (GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged)
-				{
-					GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged();
-				}
-			}
-		}
-#endif // AUTORTFM_SANITIZER
-
 	}
 }
 
@@ -438,17 +463,22 @@ AUTORTFM_INTERNAL autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)
 extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(bool bNoSanitize)
 {
 #if AUTORTFM_SANITIZER
-	FContext::Get()->GetCurrentTransaction()->PushSanitizerMode(
-		bNoSanitize ? ESanitizerMode::Disabled : ForTheRuntime::GetSanitizerMode());
+	if (bNoSanitize)
+	{
+		FContext::Get()->GetCurrentTransaction()->DisableSanitizer();
+	}
 #endif // AUTORTFM_SANITIZER
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open()
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open(bool bNoSanitize)
 {
 	FContext* Context = FContext::Get();
 
 #if AUTORTFM_SANITIZER
-	Context->GetCurrentTransaction()->PopSanitizerMode();
+	if (bNoSanitize)
+	{
+		FContext::Get()->GetCurrentTransaction()->EnableSanitizer();
+	}
 #endif // AUTORTFM_SANITIZER
 
 	if (Context->IsAborting())
@@ -490,7 +520,7 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed_no_s
 
 	FTransaction* Transaction = Context->GetCurrentTransaction();
 	
-	AUTORTFM_SANITIZER_ONLY(Transaction->PushSanitizerMode(ESanitizerMode::Disabled));
+	AUTORTFM_SANITIZER_ONLY(Transaction->DisableSanitizer());
 
 	Work(Arg);
 
@@ -501,7 +531,7 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed_no_s
 
 	AUTORTFM_ASSERT(Transaction == Context->GetCurrentTransaction());
 
-	AUTORTFM_SANITIZER_ONLY(Transaction->PopSanitizerMode());
+	AUTORTFM_SANITIZER_ONLY(Transaction->EnableSanitizer());
 }
 
 AUTORTFM_INTERNAL void RTFM_autortfm_record_open_write_err(void*, size_t)

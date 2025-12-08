@@ -61,7 +61,7 @@ AutoRTFM::ETransactionResult FakeVM(const FOpcode* Opcodes, const int Length, in
 {
 	// SOL-6743: These tests perform writes within open and closed scopes to the same memory
 	// locations, which will cause AutoRTFM sanitizer errors.
-	AUTORTFM_SCOPED_DISABLE_SANITIZER();
+	AUTORTFM_SCOPED_SANITIZER_MODE_DISABLE();
 
 	return AutoRTFM::Transact([Opcodes, Length, &Value]
 	{

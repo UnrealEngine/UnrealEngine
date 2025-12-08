@@ -91,7 +91,7 @@ int RunTests(int ArgC, const char* ArgV[])
 		}
 	}
 
-	AUTORTFM_SANITIZER_ONLY(AutoRTFM::ForTheRuntime::SetSanitizerRecordClosedWriteCallstacks(bSanitizerRecordWriteCallstacks));
+	AUTORTFM_SANITIZER_ONLY(AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(bSanitizerRecordWriteCallstacks));
 
 	FString CommandLine = TEXT("-Multiprocess -csvNoProcessingThread -LogCmds=\"LogCsvProfiler off, LogStreaming off, LogUObjectGlobals off, LogPackageName off, LogAutoRTFM warning\" -AsyncLoadingThread");
 #if FORCE_USE_STATS

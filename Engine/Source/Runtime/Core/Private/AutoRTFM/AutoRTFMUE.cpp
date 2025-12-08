@@ -65,15 +65,15 @@ void OnAutoRTFMRetryTransactionsChanged()
 #if AUTORTFM_SANITIZER
 void OnAutoRTFMSanitizerModeChanged()
 {
-	switch (AutoRTFM::ForTheRuntime::GetSanitizerMode())
+	switch (AutoRTFM::Sanitizer::GetMode())
 	{
-	case AutoRTFM::ESanitizerMode::Disabled:
+	case AutoRTFM::Sanitizer::EMode::Disabled:
 		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: disabled"));
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Disabled"));
-	case AutoRTFM::ESanitizerMode::Warn:
+	case AutoRTFM::Sanitizer::EMode::Warn:
 		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: enabled as warning"));
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Warn"));
-	case AutoRTFM::ESanitizerMode::Error:
+	case AutoRTFM::Sanitizer::EMode::Error:
 		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: enabled as error"));
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Enabled"));
 	}
@@ -82,7 +82,7 @@ void OnAutoRTFMSanitizerModeChanged()
 void OnAutoRTFMSanitizerRecordClosedWriteCallstacksChanged()
 {
 	UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: %s recording of closed write callstacks"),
-		AutoRTFM::ForTheRuntime::SanitizerRecordClosedWriteCallstacks() ? TEXT("enabled") : TEXT("disabled"));
+		AutoRTFM::Sanitizer::RecordClosedWriteCallstacks() ? TEXT("enabled") : TEXT("disabled"));
 }
 
 #endif // AUTORTFM_SANITIZER
@@ -174,24 +174,24 @@ static FAutoConsoleVariable CVarAutoRTFMRetryTransactions(
 #if AUTORTFM_SANITIZER
 static FAutoConsoleVariable CVarAutoRTFMSanitizerMode(
 	TEXT("AutoRTFMSanitizerMode"),
-	static_cast<int>(AutoRTFM::ForTheRuntime::GetSanitizerMode()),
+	static_cast<int>(AutoRTFM::Sanitizer::GetMode()),
 	TEXT("Detects potential memory corruption due to writes made both by a transaction and open-code"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
 		FString Value = Variable->GetString().ToLower();
 		if (IsDisable(Value))
 		{
-			AutoRTFM::ForTheRuntime::SetSanitizerMode(AutoRTFM::ESanitizerMode::Disabled);
+			AutoRTFM::Sanitizer::SetMode(AutoRTFM::Sanitizer::EMode::Disabled);
 			return;
 		}
 		if (Value == "warn")
 		{
-			AutoRTFM::ForTheRuntime::SetSanitizerMode(AutoRTFM::ESanitizerMode::Warn);
+			AutoRTFM::Sanitizer::SetMode(AutoRTFM::Sanitizer::EMode::Warn);
 			return;
 		}
 		if (Value == "error" || IsEnable(Value))
 		{
-			AutoRTFM::ForTheRuntime::SetSanitizerMode(AutoRTFM::ESanitizerMode::Error);
+			AutoRTFM::Sanitizer::SetMode(AutoRTFM::Sanitizer::EMode::Error);
 			return;
 		}
 		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMSanitizerMode' CVar was set to '%s' which is not one of 'disable', 'warn' or 'error'!"), *Value);
@@ -201,19 +201,19 @@ static FAutoConsoleVariable CVarAutoRTFMSanitizerMode(
 
 static FAutoConsoleVariable CVarAutoRTFMSanitizerRecordWriteCallstacks(
 	TEXT("AutoRTFMSanitizerRecordWriteCallstacks"),
-	AutoRTFM::ForTheRuntime::SanitizerRecordClosedWriteCallstacks(),
+	AutoRTFM::Sanitizer::RecordClosedWriteCallstacks(),
 	TEXT("Enables the recording of callstacks for closed writes, providing more information on AutoRTFMSan failures"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
 	{
 		FString Value = Variable->GetString().ToLower();
 		if (IsDisable(Value))
 		{
-			AutoRTFM::ForTheRuntime::SetSanitizerRecordClosedWriteCallstacks(false);
+			AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(false);
 			return;
 		}
 		if (IsEnable(Value))
 		{
-			AutoRTFM::ForTheRuntime::SetSanitizerRecordClosedWriteCallstacks(true);
+			AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(true);
 			return;
 		}
 		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMSanitizerRecordWriteCallstacks' CVar was set to '%s' which is not one of 'enable' or 'disable'!"), *Value);

@@ -435,7 +435,6 @@ TEST_CASE("Open.Collision")
 
             REQUIRE(I == 42);
             REQUIRE(J == 24);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Open(RecordOpenWrite()), Open(Assign))")
@@ -453,7 +452,6 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 42);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Transact(Open(RecordOpenWrite())), Open(Assign))")
@@ -475,7 +473,6 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 42);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Transact(Open(RecordOpenWrite())), Open(RecordOpenWrite()), Open(Assign))")
@@ -500,7 +497,6 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 24);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Open(RecordOpenWrite()), Open(Assign)) <large>")
@@ -526,7 +522,6 @@ TEST_CASE("Open.Collision")
                 REQUIRE(V == 42);
             }
 
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Open(RecordOpenWrite()), Open(RecordOpenWrite()), Open(Assign))")
@@ -547,7 +542,6 @@ TEST_CASE("Open.Collision")
                 });
             });
 
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Open(RecordOpenWrite()), Open(RecordOpenWrite()), Open(Assign)) <large>")
@@ -573,7 +567,6 @@ TEST_CASE("Open.Collision")
                 });
             });
 
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Open(Assign), Assign)")
@@ -585,7 +578,6 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 42);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Assign, Open(Transact(Assign)))")
@@ -603,7 +595,6 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 42);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
 
         SECTION("Transact(Open(Transact(Assign)), Assign)")
@@ -621,7 +612,6 @@ TEST_CASE("Open.Collision")
             });
 
             REQUIRE(I == 42);
-            REQUIRE(WarningContext.GetWarnings().empty());
         }
     }
 
@@ -637,6 +627,36 @@ TEST_CASE("Open.Collision")
                 WRITE_THAT_CAUSES_COLLISION(I = 24);
 
                 SafeToAssignTo = 20;
+            });
+        });
+    }
+
+    SECTION("Transact(Assign, AUTORTFM_DISABLE_SANITIZER_SCOPE(Open(Assign)))")
+    {
+        AutoRTFM::Transact([&]
+        {
+            I = 42;
+
+            AUTORTFM_DISABLE_SANITIZER_SCOPE();
+
+            AutoRTFM::Open([&]
+            {
+                I = 24; // Sanitizer error silenced by AUTORTFM_DISABLE_SANITIZER_SCOPE()
+            });
+        });
+    }
+
+    SECTION("Transact(Assign, Open(AUTORTFM_DISABLE_SANITIZER_SCOPE(Assign)))")
+    {
+        AutoRTFM::Transact([&]
+        {
+            I = 42;
+
+            AutoRTFM::Open([&]
+            {
+                AUTORTFM_DISABLE_SANITIZER_SCOPE();
+
+                I = 24; // Sanitizer error silenced by AUTORTFM_DISABLE_SANITIZER_SCOPE()
             });
         });
     }
@@ -847,6 +867,10 @@ TEST_CASE("Open.Collision")
         }
         REQUIRE(WarningContext.HasWarningSubstring(ExpectedFileAndLine));
 #endif // UE_BUILD_DEBUG
+    }
+    else
+    {
+        REQUIRE(WarningContext.GetWarnings().empty());
     }
 }
 #endif // AUTORTFM_SANITIZER

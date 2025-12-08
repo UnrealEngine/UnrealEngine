@@ -877,7 +877,7 @@ TEST_CASE("UECore.FUObjectItem")
 	SECTION("CreateStatID In Closed Then Again In Open")
 	{
 		// This test case performs a mixed open / closed write in Item.CreateStatID()
-		AUTORTFM_SCOPED_DISABLE_SANITIZER();
+		AUTORTFM_SCOPED_SANITIZER_MODE_DISABLE();
 
 		{
 			FUObjectItem Item;

@@ -102,19 +102,25 @@ public:
 #if AUTORTFM_SANITIZER
 	inline void SanitizerOpenWrite(void* Ptr, size_t Size);
 	
-	inline void PushSanitizerMode(ESanitizerMode NewMode)
+	inline void DisableSanitizer() { SanitizerDisableCount++; }
+
+	inline void EnableSanitizer()
 	{
-		SanitizerModeStack.Push(NewMode);
+		AUTORTFM_ASSERT(SanitizerDisableCount > 0);;
+		SanitizerDisableCount--;
 	}
 
-	inline void PopSanitizerMode()
+	inline Sanitizer::EMode SanitizerMode() const
 	{
-		SanitizerModeStack.Pop();
-	}
-
-	inline ESanitizerMode SanitizerMode() const
-	{
-		return SanitizerModeStack.IsEmpty() ? ForTheRuntime::GetSanitizerMode() : SanitizerModeStack.Back();
+		if (SanitizerDisableCount)
+		{
+			return Sanitizer::EMode::Disabled;
+		}
+		if (Parent)
+		{
+			return Parent->SanitizerMode();
+		}
+		return Sanitizer::GetMode();
 	}
 #endif
 
@@ -172,7 +178,7 @@ private:
 	FIntervalTree NewMemoryTracker;
 #if AUTORTFM_SANITIZER
 	using TClosedWriteTree = TIntervalTree<FCallstackTree::FHandle>;
-	TStack<ESanitizerMode, 8> SanitizerModeStack;
+	uint32_t SanitizerDisableCount = 0;
 	TClosedWriteTree ClosedWrites;
 #endif
 	FWriteLog WriteLog;

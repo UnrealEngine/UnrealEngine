@@ -129,7 +129,7 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Fl
 	if ((Flags & EWriteFlags::NoSanitize) != EWriteFlags::NoSanitize)
 	{
 		FCallstackTree::FHandle CallstackHandle = 
-			AutoRTFM::ForTheRuntime::SanitizerRecordClosedWriteCallstacks()
+			AutoRTFM::Sanitizer::RecordClosedWriteCallstacks()
 				? Context->GetCallstackHandle(/* FramesToSkip */ 0)
 				: FCallstackTree::InvalidHandle;
 		ClosedWrites.Insert(LogicalAddress, Size, CallstackHandle);
@@ -196,7 +196,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransac
 
 #if AUTORTFM_SANITIZER
 	FCallstackTree::FHandle CallstackHandle =
-		AutoRTFM::ForTheRuntime::SanitizerRecordClosedWriteCallstacks()
+		AutoRTFM::Sanitizer::RecordClosedWriteCallstacks()
 			? Context->GetCallstackHandle(/* FramesToSkip */ 0)
 			: FCallstackTree::InvalidHandle;
 	ClosedWrites.Insert(LogicalAddress, SIZE, CallstackHandle);
@@ -360,9 +360,9 @@ void FTransaction::SanitizerOpenWrite(void* Ptr, size_t Size)
 		return;
 	}
 
-	ESanitizerMode SanitizerMode = this->SanitizerMode();
+	Sanitizer::EMode SanitizerMode = this->SanitizerMode();
 
-	if (SanitizerMode == ESanitizerMode::Disabled)
+	if (SanitizerMode == Sanitizer::EMode::Disabled)
 	{
 		return;
 	}
@@ -375,7 +375,7 @@ void FTransaction::SanitizerOpenWrite(void* Ptr, size_t Size)
 		// Fix this.
 		if (const FCallstackTree::FHandle* Callstack = Transaction->ClosedWrites.Get(Ptr, Size); AUTORTFM_UNLIKELY(Callstack))
 		{
-			const autortfm_log_severity Severity = (SanitizerMode == ESanitizerMode::Error) ? autortfm_log_error : autortfm_log_warn;
+			const autortfm_log_severity Severity = (SanitizerMode == Sanitizer::EMode::Error) ? autortfm_log_error : autortfm_log_warn;
 
 			AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: 0x%zu bytes at %p was modified in the closed and now the open.", Size, Ptr);
 			AUTORTFM_LOG_AT_SEVERITY(Severity, "This may lead to memory corruption if the transaction is aborted.");
@@ -391,7 +391,7 @@ void FTransaction::SanitizerOpenWrite(void* Ptr, size_t Size)
 			::AutoRTFM::LogWithCallstack(Severity, "AutoRTFMSan: The open write was at:");
 			AUTORTFM_LOG_AT_SEVERITY(Severity, "");
 
-			if (SanitizerMode == ESanitizerMode::Error)
+			if (SanitizerMode == Sanitizer::EMode::Error)
 			{
 				AUTORTFM_FATAL("<AutoRTFMSan fatal error>");
 			}
