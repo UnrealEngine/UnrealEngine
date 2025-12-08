@@ -20,11 +20,10 @@ struct FGuid;
 class MOVIESCENETOOLS_API IMovieSceneAnimMixerItemMenuProvider : public IModularFeature
 {
 public:
-	static FName GetModularFeatureName()
-	{
-		static FName FeatureName = FName(TEXT("MovieSceneAnimMixerItemProvider"));
-		return FeatureName;
-	}
+
+	static FName GetModularFeatureName();
+
+	IMovieSceneAnimMixerItemMenuProvider();
 
 	virtual ~IMovieSceneAnimMixerItemMenuProvider() = default;
 
