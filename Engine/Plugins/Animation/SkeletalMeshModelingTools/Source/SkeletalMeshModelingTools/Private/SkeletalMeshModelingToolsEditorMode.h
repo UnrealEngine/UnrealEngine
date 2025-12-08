@@ -6,6 +6,7 @@
 #include "EdMode.h"
 #include "SkeletalMeshModelingModeToolExtensions.h"
 #include "SkeletalMeshNotifier.h"
+#include "ToolContextInterfaces.h"
 #include "Interfaces/ISKMBackedDynaMeshComponentProvider.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Changes/ValueWatcher.h"
@@ -31,6 +32,8 @@ enum class EToolSide;
 enum class EToolShutdownType : uint8;
 struct FToolBuilderState;
 class USkeletonModifier;
+class UGeometrySelectionManager;
+class UModelingSelectionInteraction;
 
 namespace UE
 {
@@ -172,7 +175,9 @@ protected:
 	virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 	void OnToolPostBuild(UInteractiveToolManager* InToolManager, EToolSide InSide, UInteractiveTool* InBuiltTool, UInteractiveToolBuilder* InToolBuilder, const FToolBuilderState& ToolState);
 	void OnToolEndedWithStatus(UInteractiveToolManager* Manager, UInteractiveTool* Tool, EToolShutdownType ShutdownType);
-
+	
+	void OnToolContextRender(IToolsContextRenderAPI* ToolsContextRenderAPI);
+	void OnToolContextDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* ToolsContextRenderAPI);
 private:
 	EApplyMode ApplyMode = EApplyMode::ApplyOnToolExit;
 	
@@ -244,4 +249,18 @@ private:
 	TFunction<const UE::IInteractiveToolCommandsInterface& ()> ExtensionToolCommandsGetter;
 
 	FSimpleMulticastDelegate OnInitializedDelegate;
+
+	UGeometrySelectionManager* GetSelectionManager();
+
+	UPROPERTY(NonTransactional)
+	TObjectPtr<UGeometrySelectionManager> SelectionManager;
+
+	UPROPERTY(NonTransactional)
+	TObjectPtr<UModelingSelectionInteraction> SelectionInteraction;
+
+	bool bEnableSelection = true;
+
+	void InitializeGeometrySelectionSystems();
+	void PopulateViewportToolbar();
+	void RemoveViewportToolbarExtensions();
 };

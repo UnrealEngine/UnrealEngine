@@ -13,6 +13,7 @@
 #include "Misc/ITransaction.h"
 #include "SkeletalMeshEditorSubsystem.h"
 #include "ToolTargets/SkeletalMeshToolTarget.h"
+#include "SkeletalMesh/SkeletalMeshToolsHelper.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SKMBackedDynaMeshComponent)
 
@@ -359,6 +360,81 @@ void USkeletalMeshBackedDynamicMeshComponent::ForwardVisibilityChangeRequest(boo
 	// A separate mesh should be used to preview the skeletal mesh represented by this component,
 	// which should receive visibility updates instead.
 	OnRequestingVisibilityChangeDelegate.Broadcast(bInVisible);
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
+	const FName EditingMorphTargetName,
+	const FDynamicMesh3& PosedMesh,
+	const TArray<FMatrix>& BoneMatrices,
+	const TMap<FName, float>& MorphTargetWeights)
+{
+	using namespace UE::Geometry;
+	using namespace SkeletalMeshToolsHelper;
+
+	FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = nullptr;
+	float EditingMorphTargetWeight = 1.0f;
+	
+	ProcessMesh([&](const FDynamicMesh3& Mesh)
+		{
+			MorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(EditingMorphTargetName);
+			if (MorphTargetAttribute)
+			{
+				const float* FoundWeight = MorphTargetWeights.Find(EditingMorphTargetName);
+				if (ensure(FoundWeight))
+				{
+					EditingMorphTargetWeight = *FoundWeight;
+				}
+			}
+		});
+
+	if (FMath::IsNearlyZero(EditingMorphTargetWeight))
+	{
+		return;
+	}
+	
+	FChangeScope ChangeScope(this);
+	
+	// Mesh change
+	EditMesh([&](FDynamicMesh3& Mesh)
+		{
+			TFunction<void(FVertInfo, const FVector&)> WriteFunction;
+			TMap<FName, float> UnposeMorphTargetWeights = MorphTargetWeights;
+			
+			if (MorphTargetAttribute)
+			{
+				WriteFunction = [&](FVertInfo VertInfo, const FVector& UnposedVertPos)
+				{
+					int32 VertID = VertInfo.VertID;
+
+					FVector NewDelta = UnposedVertPos - FVector(Mesh.GetVertex(VertID));
+					NewDelta /= EditingMorphTargetWeight;
+
+					MorphTargetAttribute->SetValue(VertID, NewDelta);
+				};
+
+				// Exclude the morph target we are trying to extract
+				UnposeMorphTargetWeights.Remove(EditingMorphTargetName);
+			}
+			else
+			{
+				WriteFunction = [&](FVertInfo VertInfo, const FVector& UnposedVertPos)
+				{
+					int32 VertID = VertInfo.VertID;
+
+					Mesh.SetVertex(VertID, UnposedVertPos);
+				};
+			}		
+
+			GetUnposedMesh(WriteFunction, PosedMesh, Mesh, BoneMatrices, NAME_None, UnposeMorphTargetWeights);
+		});
+			
+	// Tracker change
+	if (MorphTargetAttribute)
+	{
+		Trackers.MorphTargetChangeTracker.HandleEditMorphTarget(EditingMorphTargetName);
+	}
+	
+	MarkDirtyInternal();
 }
 
 FName USkeletalMeshBackedDynamicMeshComponent::AddMorphTarget(FName InName)

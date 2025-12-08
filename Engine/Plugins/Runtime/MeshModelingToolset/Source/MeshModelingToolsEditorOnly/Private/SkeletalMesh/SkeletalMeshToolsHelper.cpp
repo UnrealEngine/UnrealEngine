@@ -59,10 +59,13 @@ void SkeletalMeshToolsHelper::GetUnposedMesh(
 					const FDynamicMeshMorphTargetAttribute* MorphTargetAttribute =
 						SourceMesh.Attributes()->GetMorphTargetAttribute(MorphTargetWeight.Key);
 
-					FVector Delta;
-					MorphTargetAttribute->GetValue(VertID, Delta);
+					if (ensure(MorphTargetAttribute))
+					{
+						FVector Delta;
+						MorphTargetAttribute->GetValue(VertID, Delta);
 				
-					UnposedVertPos += MorphTargetWeight.Value * Delta * (-1.0f);
+						UnposedVertPos += MorphTargetWeight.Value * Delta * (-1.0f);
+					}
 				}
 			}
 
@@ -102,10 +105,13 @@ void SkeletalMeshToolsHelper::GetPosedMesh(
 					const FDynamicMeshMorphTargetAttribute* MorphTargetAttribute =
 						SourceMesh.Attributes()->GetMorphTargetAttribute(MorphTargetWeight.Key);
 
-					FVector Delta;
-					MorphTargetAttribute->GetValue(VertID, Delta);
+					if (ensure(MorphTargetAttribute))
+					{
+						FVector Delta;
+						MorphTargetAttribute->GetValue(VertID, Delta);
 			
-					PosedVertPos += MorphTargetWeight.Value * Delta;
+						PosedVertPos += MorphTargetWeight.Value * Delta;
+					}
 				}
 			}	
 				

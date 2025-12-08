@@ -75,6 +75,13 @@ public:
 	void HandleSkeletonChange(USkeletonModifier* InModifier);
 	void ForwardVisibilityChangeRequest(bool bInVisible);
 
+	void HandleGeometryUpdate(
+		const FName EditingMorphTargetName,
+		const FDynamicMesh3& PosedMesh,
+		const TArray<FMatrix>& BoneMatrices,
+		const TMap<FName, float>& MorphTargetWeights
+		);
+
 	FName AddMorphTarget(FName InName);
 	FName RenameMorphTarget(FName InOldName, FName InNewName);
 	void RemoveMorphTargets(const TArray<FName>& InNames);
