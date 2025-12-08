@@ -75,6 +75,20 @@ static TAutoConsoleVariable<int32> CVarRayTracingVisualizeOpaqueOnly(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarRayTracingVisualizeFarField(
+	TEXT("r.RayTracing.Visualize.FarField"),
+	true,
+	TEXT("Whether to include far field geometry in ray tracing visualizations."),
+	ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<bool> CVarRayTracingVisualizeFarFieldTint(
+	TEXT("r.RayTracing.Visualize.FarField.Tint"),
+	true,
+	TEXT("Whether to tint far field geometry in ray tracing visualizations."),
+	ECVF_RenderThreadSafe
+);
+
 static FAutoConsoleVariableDeprecated CVarRayTracingDebugModeOpaqueOnly_Deprecated(TEXT("r.RayTracing.DebugVisualizationMode.OpaqueOnly"), TEXT("r.RayTracing.Visualize.OpaqueOnly"), TEXT("5.6"));
 
 static TAutoConsoleVariable<float> CVarRayTracingVisualizeTimingScale(
@@ -188,6 +202,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDebugParameters, )
 	SHADER_PARAMETER(float, TimingScale)
 	SHADER_PARAMETER(float, MaxTraceDistance)
 	SHADER_PARAMETER(float, FarFieldMaxTraceDistance)
+	SHADER_PARAMETER(uint32, TraceFarField)
+	SHADER_PARAMETER(uint32, TintFarField)
 	SHADER_PARAMETER(uint32, OpaqueOnly)
 	SHADER_PARAMETER(float, TriangleHitCountMaxThreshold)
 	SHADER_PARAMETER(float, TriangleHitCountPerInstanceMaxThreshold)
@@ -1746,6 +1762,8 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	SharedParameters.ShouldUsePreExposure = View.Family->EngineShowFlags.Tonemapper;
 	SharedParameters.TimingScale = GetRayTracingDebugTimingScale();
 	SharedParameters.OpaqueOnly = CVarRayTracingVisualizeOpaqueOnly.GetValueOnRenderThread();
+	SharedParameters.TraceFarField = CVarRayTracingVisualizeFarField.GetValueOnRenderThread() ? 1 : 0;
+	SharedParameters.TintFarField = CVarRayTracingVisualizeFarFieldTint.GetValueOnRenderThread() ? 1 : 0;
 	SharedParameters.TriangleHitCountMaxThreshold = FMath::Clamp((float)CVarRayTracingVisualizeHitCountMaxThreshold.GetValueOnRenderThread(), 1, 100000);
 	SharedParameters.TriangleHitCountPerInstanceMaxThreshold = FMath::Max(1, CVarRayTracingVisualizeHitCountPerInstanceMaxThreshold.GetValueOnRenderThread());
 	SharedParameters.RayTracingDebugHitStatsUniformBuffer = DebugHitStatsUniformBuffer;
