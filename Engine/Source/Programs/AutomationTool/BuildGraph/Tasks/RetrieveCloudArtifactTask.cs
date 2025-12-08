@@ -146,6 +146,13 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		[TaskParameter(Optional = true, ValidationType = TaskParameterValidationType.FileSpec)]
 		public string? Exclude { get; set; } = null;
+
+		/// <summary>
+		/// Whether to append downloads to an existing directory (true) or to clear the directory before download (false)
+		/// Set this to true if you want to download an artifact to a directory, then download an additional artifact from another without wiping state between
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public bool Append { get; set; } = false;
 	}
 
 	/// <summary>
@@ -399,7 +406,8 @@ namespace AutomationTool.Tasks
 					BoostWorkers = CommandUtils.IsBuildMachine || _parameters.BoostWorkers,
 					// boost worker memory if boosting workers as well
 					BoostWorkerMemory = CommandUtils.IsBuildMachine || _parameters.BoostWorkers,
-					TraceFile = traceFile
+					TraceFile = traceFile,
+					Append = _parameters.Append
 				}, optionsOverride: optionsOverride);
 		}
 

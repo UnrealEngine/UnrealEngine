@@ -213,6 +213,12 @@ namespace EpicGames.ProjectStore
 		/// Override directory location for the zen state folder
 		/// </summary>
 		public DirectoryReference? ZenStateFolder { get; set; }
+
+		/// <summary>
+		/// Whether to append downloads to an existing directory (true) or to clear the directory before download (false)
+		/// Set this to true if you want to download an artifact to a directory, then download an additional artifact from another without wiping state between
+		/// </summary>
+		public bool Append { get; set; }
 	}
 
 	/// <summary>
