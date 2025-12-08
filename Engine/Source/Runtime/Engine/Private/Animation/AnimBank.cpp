@@ -1484,7 +1484,7 @@ bool UAnimBankData::IsAnimBankValid(FInstancedSkinningSceneExtensionProxy* Exten
 {
 	for (const FAnimBankItem& Item : AnimBankItems)
 	{
-		if (Item.BankAsset == nullptr || Item.BankAsset->Asset != ExtensionProxy->GetSkinnedAsset())
+		if (Item.BankAsset == nullptr /* || Item.BankAsset->Asset != ExtensionProxy->GetSkinnedAsset() */)
 		{
 			return false;
 		}

@@ -176,8 +176,8 @@ private:
 		bool bHasEmptyTracks = false;
 	};
 
-	TMap<FMappingRegistryKey, FMapping> MappingRegistry;
-	TMap<FSequenceRegistryKey, FSequence> SequenceRegistry;
+	TMap<FMappingRegistryKey, TUniquePtr<FMapping>> MappingRegistry;
+	TMap<FSequenceRegistryKey, TUniquePtr<FSequence>> SequenceRegistry;
 	TMap<const FSkinningSceneExtensionProxy*, FProxyData> ProxyDataMap;
 
 	TArray<FSequence*> SequencesToUpload;

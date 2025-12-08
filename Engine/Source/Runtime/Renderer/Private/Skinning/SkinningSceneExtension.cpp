@@ -756,8 +756,6 @@ void FSkinningSceneExtension::FUpdater::End()
 	// Ensure these tasks finish before we fall out of scope.
 	// NOTE: This should be unnecessary if the updater shares the graph builder's lifetime but we don't enforce that
 	SceneData->SyncAllTasks();
-
-	SceneData->LastUpdateFrameNumber = GFrameNumberRenderThread;
 }
 
 void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms)
@@ -1419,6 +1417,11 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		UE::Tasks::ETaskPriority::Normal,
 		bEnableAsync
 	);
+
+	GraphBuilder.AddPostExecuteCallback([SceneData = SceneData]
+	{
+		SceneData->LastUpdateFrameNumber = GFrameNumberRenderThread;
+	});
 }
 
 class FNaniteSkinningUpdateViewDataCS : public FGlobalShader
@@ -1625,8 +1628,8 @@ void FSkinningSceneExtension::ProvideRefPoseTransforms(FSkinningTransformProvide
 		const uint32 TransformCount = Proxy->GetMaxBoneTransformCount();
 		const uint32 AnimationCount = Proxy->GetUniqueAnimationCount();
 		const uint32 TotalTransformCount = TransformCount * AnimationCount;
-
-		uint32 TransformWrite = Indirection.CurrentTransformOffset;
+	
+		uint32 TransformWrite =  Indirection.CurrentTransformOffset < Indirection.PreviousTransformOffset ? Indirection.CurrentTransformOffset : Indirection.PreviousTransformOffset;
 
 		const uint32 FullBlockCount = TotalTransformCount / TransformsPerGroup;
 		for (uint32 BlockIndex = 0; BlockIndex < FullBlockCount; ++BlockIndex)

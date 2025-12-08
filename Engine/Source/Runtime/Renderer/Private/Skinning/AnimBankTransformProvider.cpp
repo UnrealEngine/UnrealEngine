@@ -137,40 +137,46 @@ void FAnimBankTransformProvider::RegisterAnimBank(FAnimBankTransformProviderProx
 		const FAnimBankData& AnimBankData = Item.BankAsset->GetData();
 		const FSequenceRegistryKey SequenceRegistryKey(Item);
 
-		FMapping& Mapping = MappingRegistry.FindOrAdd(SequenceRegistryKey.BankAsset);
-		if (Mapping.RefCount == 0)
+		TUniquePtr<FMapping>& Mapping = MappingRegistry.FindOrAdd(SequenceRegistryKey.BankAsset);
+		if (!Mapping)
 		{
+			Mapping = MakeUnique<FMapping>();
+
 			const FSkinnedAssetMapping& AnimBankMapping = AnimBankData.Mapping;
 
-			Mapping.RegistryKey   = SequenceRegistryKey.BankAsset;
-			Mapping.Keys.Position = AnimBankMapping.PositionKeys;
-			Mapping.Keys.Rotation = AnimBankMapping.RotationKeys;
-			Mapping.BoneCount     = AnimBankMapping.BoneCount;
+			Mapping->RegistryKey   = SequenceRegistryKey.BankAsset;
+			Mapping->Keys.Position = AnimBankMapping.PositionKeys;
+			Mapping->Keys.Rotation = AnimBankMapping.RotationKeys;
+			Mapping->BoneCount     = AnimBankMapping.BoneCount;
 
-			MappingsToUpload.Add(&Mapping);
+			check(!MappingsToUpload.Contains(Mapping.Get()));
+			MappingsToUpload.AddUnique(Mapping.Get());
 		}
-		++Mapping.RefCount;
+		++Mapping->RefCount;
 
-		FSequence& Sequence = SequenceRegistry.FindOrAdd(SequenceRegistryKey);
-		if (Sequence.RefCount == 0)
+		TUniquePtr<FSequence>& Sequence = SequenceRegistry.FindOrAdd(SequenceRegistryKey);
+		if (!Sequence)
 		{
+			Sequence = MakeUnique<FSequence>();
+
 			const FAnimBankEntry& AnimBankEntry = AnimBankData.Entries[SequenceRegistryKey.SequenceIndex];
 
-			Sequence.RegistryKey   = SequenceRegistryKey;
-			Sequence.Keys.Position = AnimBankEntry.PositionKeys;
-			Sequence.Keys.Rotation = AnimBankEntry.RotationKeys;
-			Sequence.PlayLength    = AnimBankEntry.GetPlayLength();
-			Sequence.FrameCount    = AnimBankEntry.FrameCount;
-			Sequence.KeyCount      = AnimBankEntry.KeyCount;
-			Sequence.BoneCount     = Mapping.BoneCount;
-			Sequence.Mapping       = &Mapping;
-			Sequence.bLooping      = AnimBankEntry.IsLooping();
+			Sequence->RegistryKey   = SequenceRegistryKey;
+			Sequence->Keys.Position = AnimBankEntry.PositionKeys;
+			Sequence->Keys.Rotation = AnimBankEntry.RotationKeys;
+			Sequence->PlayLength    = AnimBankEntry.GetPlayLength();
+			Sequence->FrameCount    = AnimBankEntry.FrameCount;
+			Sequence->KeyCount      = AnimBankEntry.KeyCount;
+			Sequence->BoneCount     = Mapping->BoneCount;
+			Sequence->Mapping       = Mapping.Get();
+			Sequence->bLooping      = AnimBankEntry.IsLooping();
 
-			SequencesToUpload.AddUnique(&Sequence);
+			check(!SequencesToUpload.Contains(Sequence.Get()));
+			SequencesToUpload.AddUnique(Sequence.Get());
 		}
-		++Sequence.RefCount;
+		++Sequence->RefCount;
 
-		ProxyData.Sequences.Emplace(SequenceRegistryKey, Mapping, Sequence);
+		ProxyData.Sequences.Emplace(SequenceRegistryKey, *Mapping, *Sequence);
 	}
 }
 
@@ -184,36 +190,36 @@ void FAnimBankTransformProvider::UnregisterAnimBank(FAnimBankTransformProviderPr
 	for (const FSequenceView& SequenceView : ProxyData.Sequences)
 	{
 		const uint32 BankAssetHash = GetTypeHash(SequenceView.Key.BankAsset);
-		FMapping& Mapping = MappingRegistry.FindByHashChecked(BankAssetHash, SequenceView.Key.BankAsset);
-		check(Mapping.RefCount > 0);
-		--Mapping.RefCount;
+		TUniquePtr<FMapping>& Mapping = MappingRegistry.FindByHashChecked(BankAssetHash, SequenceView.Key.BankAsset);
+		check(Mapping && Mapping->RefCount > 0);
+		--Mapping->RefCount;
 
-		if (Mapping.RefCount == 0)
+		if (Mapping->RefCount == 0)
 		{
-			if (Mapping.BufferAllocation.IsValid())
+			if (Mapping->BufferAllocation.IsValid())
 			{
-				SequenceTransformAllocator.Free(Mapping.BufferAllocation.Offset, Mapping.BufferAllocation.Count);
-				Mapping.BufferAllocation = {};
+				SequenceTransformAllocator.Free(Mapping->BufferAllocation.Offset, Mapping->BufferAllocation.Count);
+				Mapping->BufferAllocation = {};
 			}
 
-			MappingsToUpload.Remove(&Mapping);
+			MappingsToUpload.RemoveSingleSwap(Mapping.Get(), EAllowShrinking::No);
 			MappingRegistry.RemoveByHash(BankAssetHash, SequenceView.Key.BankAsset);
 		}
 
 		const uint32 SequenceRegistryKeyHash = GetTypeHash(SequenceView.Key);
-		FSequence& Sequence = SequenceRegistry.FindByHashChecked(SequenceRegistryKeyHash, SequenceView.Key);
-		check(Sequence.RefCount > 0);
-		--Sequence.RefCount;
+		TUniquePtr<FSequence>& Sequence = SequenceRegistry.FindByHashChecked(SequenceRegistryKeyHash, SequenceView.Key);
+		check(Sequence && Sequence->RefCount > 0);
+		--Sequence->RefCount;
 
-		if (Sequence.RefCount == 0)
+		if (Sequence->RefCount == 0)
 		{
-			if (Sequence.BufferAllocation.IsValid())
+			if (Sequence->BufferAllocation.IsValid())
 			{
-				SequenceTransformAllocator.Free(Sequence.BufferAllocation.Offset, Mapping.BufferAllocation.Count);
-				Sequence.BufferAllocation = {};
+				SequenceTransformAllocator.Free(Sequence->BufferAllocation.Offset, Mapping->BufferAllocation.Count);
+				Sequence->BufferAllocation = {};
 			}
 
-			SequencesToUpload.Remove(&Sequence);
+			SequencesToUpload.RemoveSingleSwap(Sequence.Get(), EAllowShrinking::No);
 			SequenceRegistry.RemoveByHash(SequenceRegistryKeyHash, SequenceView.Key);
 		}
 	}
