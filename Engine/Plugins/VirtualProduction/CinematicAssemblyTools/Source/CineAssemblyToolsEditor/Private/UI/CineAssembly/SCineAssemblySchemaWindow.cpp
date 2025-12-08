@@ -8,6 +8,7 @@
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchemaFactory.h"
 #include "CineAssemblyToolsStyle.h"
+#include "Editor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ISequencerModule.h"
 #include "IStructureDetailsView.h"
@@ -1532,8 +1533,18 @@ void SCineAssemblySchemaWindow::UpdateAssetList()
 void SCineAssemblySchemaWindow::OnActorAddedToSequencer(AActor* InActor, const FGuid InBinding)
 {
 	// Possessables in our template sequence may not actually bind to any actors in the world
-	FMovieSceneBindingProxy Proxy = FMovieSceneBindingProxy(InBinding, SchemaToConfigure->TemplateSequence);
-	FSequencerUtilities::RemoveActorsFromBinding(Sequencer.ToSharedRef(), { InActor }, Proxy);
+	if (InActor && InBinding.IsValid())
+	{
+		FMovieSceneBindingProxy Proxy = FMovieSceneBindingProxy(InBinding, SchemaToConfigure->TemplateSequence);
+
+		// There are likely other delegates that are bound to OnActorAddedToSequencer, but we cannot control the order in which they execute.
+		// It might be dangerous to remove the actor from the newly created binding too early, before other delegates have a chance to do something with that binding.
+		// Therefore, we delay our action until the next tick to ensure that this do execute AFTER any other bound delegates. 
+		GEditor->GetTimerManager()->SetTimerForNextTick(FTimerDelegate::CreateLambda([this, Proxy]()
+			{
+				FSequencerUtilities::RemoveAllBindings(Sequencer.ToSharedRef(), Proxy);
+			}));
+	}
 }
 
 void SCineAssemblySchemaWindow::AddSequencerToolbarExtension(FToolBarBuilder& Builder)
