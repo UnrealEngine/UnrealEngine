@@ -1,0 +1,1139 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MVVM/AnimationMixerLayerModel.h"
+#include "MVVM/AnimationMixerTrackModel.h"
+#include "MVVM/AnimationMixerLayoutHelpers.h"
+#include "MovieSceneAnimationMixerTrack.h"
+#include "MovieSceneAnimationMixerLayer.h"
+#include "MovieSceneTrack.h"
+#include "ISequencerModule.h"
+#include "Modules/ModuleManager.h"
+
+#include "MVVM/ViewModels/ChannelModel.h"
+#include "MVVM/ViewModels/ObjectBindingModel.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/SequenceModel.h"
+#include "MVVM/ViewModels/TrackRowModel.h"
+#include "MVVM/ViewModels/SectionModel.h"
+#include "MVVM/ViewModels/SectionOutlinerModel.h"
+#include "MVVM/ViewModels/TrackModelLayoutBuilder.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
+#include "MVVM/ViewModelPtr.h"
+#include "MVVM/SectionModelStorageExtension.h"
+#include "MVVM/TrackModelStorageExtension.h"
+#include "MVVM/TrackRowModelStorageExtension.h"
+#include "MVVM/Extensions/IRecyclableExtension.h"
+#include "MVVM/Extensions/IObjectBindingExtension.h"
+#include "ISequencer.h"
+#include "ISequencerTrackEditor.h"
+#include "SequencerUtilities.h"
+#include "SequencerCommonHelpers.h"
+#include "Decorations/MovieSceneTrackRowDecoration.h"
+
+#define LOCTEXT_NAMESPACE "AnimationMixerLayerModel"
+
+namespace UE
+{
+namespace Sequencer
+{
+
+UE_SEQUENCER_DEFINE_CASTABLE(FAnimationMixerLayerModel);
+
+FAnimationMixerLayerModel::FAnimationMixerLayerModel(UMovieSceneAnimationMixerTrack* InParentTrack, UMovieSceneAnimationMixerLayer* InLayer)
+	: WeakParentTrack(InParentTrack)
+	, WeakLayer(InLayer)
+{
+	RegisterChildList(&SectionList);
+	RegisterChildList(&TopLevelChannelList);
+}
+
+FAnimationMixerLayerModel::FAnimationMixerLayerModel(UMovieSceneAnimationMixerTrack* InParentTrack, UMovieSceneAnimationMixerLayer* InLayer, UMovieSceneTrack* InChildTrack)
+	: WeakParentTrack(InParentTrack)
+	, WeakLayer(InLayer)
+	, WeakChildTrack(InChildTrack)
+{
+	RegisterChildList(&SectionList);
+	RegisterChildList(&TopLevelChannelList);
+}
+
+FAnimationMixerLayerModel::~FAnimationMixerLayerModel()
+{
+}
+
+void FAnimationMixerLayerModel::OnConstruct()
+{
+	// Get track editor from sequencer
+	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
+	if (SequenceModel)
+	{
+		TSharedPtr<ISequencer> Sequencer = SequenceModel->GetSequencer();
+		if (Sequencer)
+		{
+			if (WeakChildTrack.IsValid())
+			{
+				TrackEditor = Sequencer->GetTrackEditor(WeakChildTrack.Get());
+			}
+			else if (WeakParentTrack.IsValid())
+			{
+				TrackEditor = Sequencer->GetTrackEditor(WeakParentTrack.Get());
+			}
+		}
+	}
+}
+
+void FAnimationMixerLayerModel::RefreshLayout(bool bChildrenNeedLayout)
+{
+	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
+	if (!SequenceModel)
+	{
+		return;
+	}
+
+	FGuid ObjectBinding;
+	if (TSharedPtr<IObjectBindingExtension> ObjectBindingExtension = FindAncestorOfType<IObjectBindingExtension>())
+	{
+		ObjectBinding = ObjectBindingExtension->GetObjectGuid();
+	}
+
+	UMovieSceneAnimationMixerLayer* Layer = WeakLayer.Get();
+	if (!Layer)
+	{
+		return;
+	}
+
+	FSectionModelStorageExtension* SectionModelStorage = SequenceModel->CastDynamic<FSectionModelStorageExtension>();
+	if (!SectionModelStorage)
+	{
+		return;
+	}
+
+	// Layer has a child track - act like FTrackModel
+	if (WeakChildTrack.IsValid())
+	{
+		UMovieSceneTrack* ChildTrack = WeakChildTrack.Get();
+		if (!ChildTrack)
+		{
+			return;
+		}
+
+		// Register this layer model as the ITrackExtension for the child track
+		FTrackModelStorageExtension* TrackModelStorage = SequenceModel->CastDynamic<FTrackModelStorageExtension>();
+		if (TrackModelStorage)
+		{
+			TViewModelPtr<ITrackExtension> TrackExtension = CastViewModel<ITrackExtension>(AsShared());
+			TrackModelStorage->RegisterTrackExtensionForTrack(ChildTrack, TrackExtension);
+		}
+
+		// Get populated rows from the child track
+		TBitArray<> PopulatedRows;
+		// Child track case - act like FTrackModel
+		for (UMovieSceneSection* Section : ChildTrack->GetAllSections())
+		{
+			if (Section)
+			{
+				const int32 RowIndex = Section->GetRowIndex();
+				PopulatedRows.PadToNum(RowIndex + 1, false);
+				PopulatedRows[RowIndex] = true;
+			}
+		}
+
+		const int32 NumRows = PopulatedRows.CountSetBits();
+
+		FViewModelChildren OutlinerChildren = GetChildList(EViewModelListType::Outliner);
+		FViewModelChildren SectionChildren = GetChildrenForList(&SectionList);
+		FViewModelChildren TopLevelChannelChildren = GetTopLevelChannels();
+
+		if (NumRows == 0)
+		{
+			// Clear everything
+			OutlinerChildren.Empty();
+			SectionChildren.Empty();
+			TopLevelChannelChildren.Empty();
+			return;
+		}
+		else if (NumRows == 1)
+		{
+			// Single row case - use helper for section layout
+			TArray<UMovieSceneSection*> AllSections = ChildTrack->GetAllSections();
+			bool bCreateOutliners = bIsExpanded && AllSections.Num() > 1;
+
+			// Only recycle top level channels if children need layout
+			if (bChildrenNeedLayout)
+			{
+				FScopedViewModelListHead RecycledModels(AsShared(), EViewModelListType::Recycled);
+				GetTopLevelChannels().MoveChildrenTo<IRecyclableExtension>(RecycledModels.GetChildren(), IRecyclableExtension::CallOnRecycle);
+			}
+
+			AnimationMixerHelpers::LayoutSections(
+				AllSections,
+				ChildTrack,
+				AsShared(),
+				OutlinerChildren,
+				SectionChildren,
+				SectionModelStorage,
+				TrackEditor,
+				ObjectBinding,
+				bCreateOutliners,
+				bChildrenNeedLayout,
+				PreviousLayoutNumSections);
+
+			PreviousLayoutNumSections = AllSections.Num();
+		}
+		else
+		{
+			// Multi-row case - need track row models
+			FScopedViewModelListHead RecycledModels(AsShared(), EViewModelListType::Recycled);
+			SectionChildren.MoveChildrenTo<IRecyclableExtension>(RecycledModels.GetChildren(), IRecyclableExtension::CallOnRecycle);
+			OutlinerChildren.MoveChildrenTo<IRecyclableExtension>(RecycledModels.GetChildren(), IRecyclableExtension::CallOnRecycle);
+			TopLevelChannelChildren.MoveChildrenTo<IRecyclableExtension>(RecycledModels.GetChildren(), IRecyclableExtension::CallOnRecycle);
+
+			FTrackRowModelStorageExtension* TrackRowModelStorage = SequenceModel->CastDynamic<FTrackRowModelStorageExtension>();
+			if (!TrackRowModelStorage)
+			{
+				return;
+			}
+
+			// Create track row models for all populated rows
+			TSharedPtr<FTrackRowModel> LastTrackRowModel;
+			for (TConstSetBitIterator<> It(PopulatedRows); It; ++It)
+			{
+				const int32 RowIndex = It.GetIndex();
+				bool bRowNeedsLayout = bChildrenNeedLayout;
+
+				TSharedPtr<FTrackRowModel> TrackRowModel = TrackRowModelStorage->FindModelForTrackRow(ChildTrack, RowIndex);
+				if (!TrackRowModel)
+				{
+					TrackRowModel = TrackRowModelStorage->CreateModelForTrackRow(ChildTrack, RowIndex, AsShared());
+					bRowNeedsLayout = true;
+				}
+
+				if (ensure(TrackRowModel))
+				{
+					OutlinerChildren.InsertChild(TrackRowModel, LastTrackRowModel);
+					LastTrackRowModel = TrackRowModel;
+					TrackRowModel->RefreshLayout(bRowNeedsLayout);
+				}
+			}
+		}
+	}
+	// Layer has regular sections - act like FTrackRowModel
+	else
+	{
+		UMovieSceneAnimationMixerTrack* ParentTrack = WeakParentTrack.Get();
+		if (ParentTrack)
+		{
+			// Get sections from the layer and use helper
+			TArray<UMovieSceneSection*> LayerSections = Layer->GetSections();
+			bool bCreateOutliners = bIsExpanded && LayerSections.Num() > 1;
+
+			// Only recycle top level channels if children need layout
+			if (bChildrenNeedLayout)
+			{
+				FScopedViewModelListHead RecycledModels(AsShared(), EViewModelListType::Recycled);
+				GetTopLevelChannels().MoveChildrenTo<IRecyclableExtension>(RecycledModels.GetChildren(), IRecyclableExtension::CallOnRecycle);
+			}
+
+			FViewModelChildren OutlinerChildren = GetChildList(EViewModelListType::Outliner);
+			FViewModelChildren SectionChildren = GetChildrenForList(&SectionList);
+
+			AnimationMixerHelpers::LayoutSections(
+				LayerSections,
+				ParentTrack,
+				AsShared(),
+				OutlinerChildren,
+				SectionChildren,
+				SectionModelStorage,
+				TrackEditor,
+				ObjectBinding,
+				bCreateOutliners,
+				bChildrenNeedLayout,
+				PreviousLayoutNumSections);
+
+			PreviousLayoutNumSections = LayerSections.Num();
+		}
+	}
+}
+
+/*-----------------------------------------------------------------------------
+	ITrackExtension
+-----------------------------------------------------------------------------*/
+
+UMovieSceneTrack* FAnimationMixerLayerModel::GetTrack() const
+{
+	// We return the child track if it's valid, otherwise we should return the parent track
+	return WeakChildTrack.IsValid() ? WeakChildTrack.Get() : GetParentTrack();
+}
+
+TSharedPtr<ISequencerTrackEditor> FAnimationMixerLayerModel::GetTrackEditor() const
+{
+	return TrackEditor;
+}
+
+/*-----------------------------------------------------------------------------
+	ITrackRowExtension
+-----------------------------------------------------------------------------*/
+int32 FAnimationMixerLayerModel::GetRowIndex() const
+{
+	UMovieSceneAnimationMixerTrack* ParentTrack = WeakParentTrack.Get();
+	UMovieSceneAnimationMixerLayer* Layer = WeakLayer.Get();
+
+	if (ParentTrack && Layer)
+	{
+		const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = ParentTrack->GetLayers();
+		return Layers.IndexOfByKey(Layer);
+	}
+
+	return 0;
+}
+
+bool FAnimationMixerLayerModel::SetRowIndex(int32 InRowIndex)
+{
+	UMovieSceneAnimationMixerTrack* MixerTrack = GetParentMixerTrack();
+	UMovieSceneAnimationMixerLayer* Layer = GetLayer();
+	if (!MixerTrack || !Layer)
+	{
+		return false;
+	}
+
+	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = const_cast<TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>&>(MixerTrack->GetLayers());
+
+	// Find current index
+	int32 CurrentIndex = Layers.IndexOfByKey(Layer);
+	if (CurrentIndex == INDEX_NONE || CurrentIndex == InRowIndex)
+	{
+		return false;
+	}
+
+	// Validate target index
+	if (InRowIndex < 0 || InRowIndex >= Layers.Num())
+	{
+		return false;
+	}
+
+	MixerTrack->Modify();
+
+	// Move the layer in the array
+	Layers.RemoveAt(CurrentIndex);
+	Layers.Insert(Layer, InRowIndex);
+
+	// Update row indices for all layers and their contents
+	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
+	{
+		UMovieSceneAnimationMixerLayer* LayerToUpdate = Layers[LayerIndex];
+		if (!LayerToUpdate)
+		{
+			continue;
+		}
+
+		// Update child track row if present
+		if (LayerToUpdate->HasChildTrack())
+		{
+			UMovieSceneTrack* ChildTrack = LayerToUpdate->GetChildTrack();
+			if (ChildTrack)
+			{
+				MixerTrack->SetChildTrackRow(ChildTrack, LayerIndex);
+			}
+		}
+
+		// Update section row indices
+		for (UMovieSceneSection* Section : LayerToUpdate->GetSections())
+		{
+			if (Section)
+			{
+				Section->Modify();
+				Section->SetRowIndex(LayerIndex);
+			}
+		}
+	}
+
+	return true;
+}
+
+UMovieSceneTrack* FAnimationMixerLayerModel::GetParentTrack() const
+{
+	return WeakParentTrack.Get();
+}
+
+/*-----------------------------------------------------------------------------
+	ISectionOwnerExtension
+-----------------------------------------------------------------------------*/
+
+FViewModelChildren FAnimationMixerLayerModel::GetSectionModels()
+{
+	return GetChildrenForList(&SectionList);
+}
+
+/*-----------------------------------------------------------------------------
+	ITopLevelChannelHolderExtension
+-----------------------------------------------------------------------------*/
+
+FViewModelChildren FAnimationMixerLayerModel::GetTopLevelChannels()
+{
+	return GetChildrenForList(&TopLevelChannelList);
+}
+
+/*-----------------------------------------------------------------------------
+	IOutlinerExtension
+-----------------------------------------------------------------------------*/
+
+FOutlinerSizing FAnimationMixerLayerModel::GetOutlinerSizing() const
+{
+	FViewDensityInfo Density = GetEditor()->GetViewDensity();
+	const float SectionAreaDefaultHeight = 27.0f;
+	float Height = Density.UniformHeight.Get(SectionAreaDefaultHeight);
+	for (TSharedPtr<FSectionModel> Section : SectionList.Iterate<FSectionModel>())
+	{
+		Height = Section->GetSectionInterface()->GetSectionHeight(Density);
+		break;
+	}
+	return FOutlinerSizing(Height);
+}
+
+TSharedPtr<SWidget> FAnimationMixerLayerModel::CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName)
+{
+	if (TrackEditor)
+	{
+		FBuildColumnWidgetParams Params(SharedThis(this), InParams);
+		return TrackEditor->BuildOutlinerColumnWidget(Params, InColumnName);
+	}
+	return nullptr;
+}
+
+FSlateFontInfo FAnimationMixerLayerModel::GetLabelFont() const
+{
+	bool bAllAnimated = false;
+	TViewModelPtr<FChannelGroupModel> TopLevelChannel = TopLevelChannelList.GetHead().ImplicitCast();
+	if (TopLevelChannel)
+	{
+		for (const TViewModelPtr<FChannelModel>& ChannelModel : TopLevelChannel->GetDescendantsOfType<FChannelModel>())
+		{
+			FMovieSceneChannel* Channel = ChannelModel->GetChannel();
+			if (!Channel || Channel->GetNumKeys() == 0)
+			{
+				return FOutlinerItemModel::GetLabelFont();
+			}
+			else
+			{
+				bAllAnimated = true;
+			}
+		}
+		if (bAllAnimated == true)
+		{
+			return FAppStyle::GetFontStyle("Sequencer.AnimationOutliner.ItalicFont");
+		}
+	}
+	return FOutlinerItemModel::GetLabelFont();
+}
+
+const FSlateBrush* FAnimationMixerLayerModel::GetIconBrush() const
+{
+	return TrackEditor ? TrackEditor->GetIconBrush() : nullptr;
+}
+
+FText FAnimationMixerLayerModel::GetLabel() const
+{
+	if (UMovieSceneAnimationMixerLayer* Layer = WeakLayer.Get())
+	{
+		return Layer->GetDisplayName();
+	}
+	return FText::GetEmpty();
+}
+
+FSlateColor FAnimationMixerLayerModel::GetLabelColor() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
+	if (!Track || !SequenceModel)
+	{
+		return FSlateColor::UseForeground();
+	}
+
+	TSharedPtr<ISequencer> Sequencer = SequenceModel->GetSequencer();
+	if (!Sequencer)
+	{
+		return FSlateColor::UseForeground();
+	}
+	FMovieSceneLabelParams LabelParams;
+	LabelParams.bIsDimmed = IsDimmed();
+	LabelParams.Player = Sequencer.Get();
+	LabelParams.SequenceID = SequenceModel->GetSequenceID();
+	if (TViewModelPtr<FObjectBindingModel> ObjectBindingModel = FindAncestorOfType<FObjectBindingModel>())
+	{
+		LabelParams.BindingID = ObjectBindingModel->GetObjectGuid();
+		// If the object binding model has an invalid binding, we want to use its label color, as it may be red or gray depending on situation
+		// and we want the children of that to have the same color.
+		// Otherwise, we can use the track's label color below
+		TArrayView<TWeakObjectPtr<> > BoundObjects = LabelParams.Player->FindBoundObjects(LabelParams.BindingID, LabelParams.SequenceID);
+		if (BoundObjects.Num() == 0)
+		{
+			return ObjectBindingModel->GetLabelColor();
+		}
+	}
+	return Track->GetLabelColor(LabelParams);
+}
+
+FText FAnimationMixerLayerModel::GetLabelToolTipText() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return FText();
+	}
+
+	FMovieSceneLabelParams LabelParams;
+	LabelParams.bIsDimmed = IsDimmed();
+	if (TViewModelPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>())
+	{
+		if (TSharedPtr<FSequencerEditorViewModel> SequencerModel = SequenceModel->GetEditor())
+		{
+			LabelParams.SequenceID = SequenceModel->GetSequenceID();
+			LabelParams.Player = SequencerModel->GetSequencer().Get();
+			if (LabelParams.Player)
+			{
+				if (TViewModelPtr<FObjectBindingModel> ObjectBindingModel = FindAncestorOfType<FObjectBindingModel>())
+				{
+					LabelParams.BindingID = ObjectBindingModel->GetObjectGuid();
+				}
+				return Track->GetDisplayNameToolTipText(LabelParams);
+			}
+		}
+	}
+	return FText();
+}
+
+bool FAnimationMixerLayerModel::IsDimmed() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+
+	if (Track)
+	{
+		if (Track->IsRowEvalDisabled(GetRowIndex()))
+		{
+			return true;
+		}
+
+		FGuid BindingID;
+		FMovieSceneSequenceID SequenceID = MovieSceneSequenceID::Root;
+		if (TViewModelPtr<FObjectBindingModel> ObjectBindingModel = FindAncestorOfType<FObjectBindingModel>())
+		{
+			BindingID = ObjectBindingModel->GetObjectGuid();
+		}
+
+		if (TViewModelPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>())
+		{
+			SequenceID = SequenceModel->GetSequenceID();
+
+			if (TSharedPtr<FSequencerEditorViewModel> SequencerModel = SequenceModel->GetEditor())
+			{
+				if (const FMovieSceneTrackRowMetadata* TrackRowMetadata = Track->FindTrackRowMetadata(GetRowIndex()))
+				{
+					if (TrackRowMetadata->ConditionContainer.Condition)
+					{
+						if (!MovieSceneHelpers::EvaluateSequenceCondition(BindingID, SequenceID, TrackRowMetadata->ConditionContainer.Condition, Track, SequencerModel->GetSequencer()->GetSharedPlaybackState()))
+						{
+							return true;
+						}
+					}
+				}
+
+				if (Track->ConditionContainer.Condition)
+				{
+					if (!MovieSceneHelpers::EvaluateSequenceCondition(BindingID, SequenceID, Track->ConditionContainer.Condition, Track, SequencerModel->GetSequencer()->GetSharedPlaybackState()))
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+
+	return FOutlinerItemModel::IsDimmed();
+}
+
+/*-----------------------------------------------------------------------------
+	IResizableExtension
+-----------------------------------------------------------------------------*/
+
+bool FAnimationMixerLayerModel::IsResizable() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	return Track && TrackEditor->IsResizable(Track);
+}
+
+void FAnimationMixerLayerModel::Resize(float NewSize)
+{
+	UMovieSceneTrack* Track = GetTrack();
+
+	if (Track && TrackEditor->IsResizable(Track))
+	{
+		TrackEditor->Resize(NewSize, Track);
+	}
+}
+
+/*-----------------------------------------------------------------------------
+	ILockableExtension
+-----------------------------------------------------------------------------*/
+
+ELockableLockState FAnimationMixerLayerModel::GetLockState() const
+{
+	int32 NumSections = 0;
+	int32 NumLockedSections = 0;
+
+	for (const TViewModelPtr<FSectionModel>& Section : SectionList.Iterate<FSectionModel>())
+	{
+		++NumSections;
+
+		UMovieSceneSection* SectionObject = Section->GetSection();
+		if (SectionObject && SectionObject->IsLocked())
+		{
+			++NumLockedSections;
+		}
+	}
+
+	if (NumSections == 0 || NumLockedSections == 0)
+	{
+		return ELockableLockState::None;
+	}
+	return NumLockedSections == NumSections ? ELockableLockState::Locked : ELockableLockState::PartiallyLocked;
+}
+
+void FAnimationMixerLayerModel::SetIsLocked(bool bInIsLocked)
+{
+	for (const TViewModelPtr<FSectionModel>& Section : SectionList.Iterate<FSectionModel>())
+	{
+		UMovieSceneSection* SectionObject = Section->GetSection();
+		if (SectionObject)
+		{
+			SectionObject->Modify();
+			SectionObject->SetIsLocked(bInIsLocked);
+		}
+	}
+}
+
+/*-----------------------------------------------------------------------------
+	IConditionableExtension
+-----------------------------------------------------------------------------*/
+
+const UMovieSceneCondition* FAnimationMixerLayerModel::GetCondition() const
+{
+	if (UMovieSceneTrack* ChildTrack = GetChildTrack())
+	{
+		// Use the child track condition
+		if (ChildTrack->ConditionContainer.Condition)
+		{
+			return ChildTrack->ConditionContainer.Condition;
+		}
+
+		if (ChildTrack->SupportsMultipleRows() && ChildTrack->GetMaxRowIndex() == 0)
+		{
+			if (const FMovieSceneTrackRowMetadata* TrackRowMetadata = ChildTrack->FindTrackRowMetadata(0))
+			{
+				if (TrackRowMetadata->ConditionContainer.Condition)
+				{
+					return TrackRowMetadata->ConditionContainer.Condition;
+				}
+			}
+		}
+	}
+	
+	if (UMovieSceneTrack* Track = GetTrack())
+	{
+		if (const FMovieSceneTrackRowMetadata* TrackRowMetadata = Track->FindTrackRowMetadata(GetRowIndex()))
+		{
+			return TrackRowMetadata->ConditionContainer.Condition;
+		}
+	}
+
+	return nullptr;
+}
+
+EConditionableConditionState FAnimationMixerLayerModel::GetConditionState() const
+{
+	UMovieSceneTrack* ParentTrack = GetParentTrack();
+	UMovieSceneTrack* ChildTrack = GetChildTrack();
+
+	if (ParentTrack)
+	{
+		FGuid BindingID;
+		FMovieSceneSequenceID SequenceID = MovieSceneSequenceID::Root;
+		if (TViewModelPtr<FObjectBindingModel> ObjectBindingModel = FindAncestorOfType<FObjectBindingModel>())
+		{
+			BindingID = ObjectBindingModel->GetObjectGuid();
+		}
+
+		if (TViewModelPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>())
+		{
+			SequenceID = SequenceModel->GetSequenceID();
+			TSharedPtr<ISequencer> Sequencer = SequenceModel ? SequenceModel->GetSequencer() : nullptr;
+			if (Sequencer)
+			{
+				// We have a child track and need to check additional conditions on the track and its track row metadata
+				if (ChildTrack)
+				{
+					if (ChildTrack->ConditionContainer.Condition)
+					{
+						if (ChildTrack->ConditionContainer.Condition->bEditorForceTrue)
+						{
+							return EConditionableConditionState::HasConditionEditorForceTrue;
+						}
+
+						if (MovieSceneHelpers::EvaluateSequenceCondition(BindingID, Sequencer->GetFocusedTemplateID(), ChildTrack->ConditionContainer.Condition, ChildTrack, Sequencer->GetSharedPlaybackState()))
+						{
+							return EConditionableConditionState::HasConditionEvaluatingTrue;
+						}
+						else
+						{
+							return EConditionableConditionState::HasConditionEvaluatingFalse;
+						}
+					}
+
+					// Special case. If we support multiple rows, and there is only a single row, then we must also check track row metadata for a condition here, as there will be no track row model.
+					if (ChildTrack->SupportsMultipleRows() && ChildTrack->GetMaxRowIndex() == 0)
+					{
+						if (const FMovieSceneTrackRowMetadata* TrackRowMetadata = ChildTrack->FindTrackRowMetadata(0))
+						{
+							if (TrackRowMetadata->ConditionContainer.Condition)
+							{
+								if (TrackRowMetadata->ConditionContainer.Condition->bEditorForceTrue)
+								{
+									return EConditionableConditionState::HasConditionEditorForceTrue;
+								}
+								else if (MovieSceneHelpers::EvaluateSequenceCondition(BindingID, Sequencer->GetFocusedTemplateID(), TrackRowMetadata->ConditionContainer.Condition, ChildTrack, Sequencer->GetSharedPlaybackState()))
+								{
+									return EConditionableConditionState::HasConditionEvaluatingTrue;
+								}
+								else
+								{
+									return EConditionableConditionState::HasConditionEvaluatingFalse;
+								}
+							}
+						}
+					}
+				}
+
+				// Now check the track row metadata of the mixer track
+				if (const FMovieSceneTrackRowMetadata* TrackRowMetadata = ParentTrack->FindTrackRowMetadata(GetRowIndex()))
+				{
+					if (TrackRowMetadata->ConditionContainer.Condition)
+					{
+						if (TrackRowMetadata->ConditionContainer.Condition->bEditorForceTrue)
+						{
+							return EConditionableConditionState::HasConditionEditorForceTrue;
+						}
+						else if (MovieSceneHelpers::EvaluateSequenceCondition(BindingID, Sequencer->GetFocusedTemplateID(), TrackRowMetadata->ConditionContainer.Condition, ParentTrack, Sequencer->GetSharedPlaybackState()))
+						{
+							return EConditionableConditionState::HasConditionEvaluatingTrue;
+						}
+						else
+						{
+							return EConditionableConditionState::HasConditionEvaluatingFalse;
+						}
+					}
+				}
+			}
+		}
+	}
+	return EConditionableConditionState::None;
+}
+
+void FAnimationMixerLayerModel::SetConditionEditorForceTrue(bool bEditorForceTrue)
+{
+	if (UMovieSceneTrack* ChildTrack = GetChildTrack())
+	{
+		// Use the child track condition
+		if (ChildTrack->ConditionContainer.Condition)
+		{
+			ChildTrack->ConditionContainer.Condition->Modify();
+			ChildTrack->ConditionContainer.Condition->bEditorForceTrue = bEditorForceTrue;
+			return;
+		}
+
+		if (ChildTrack->SupportsMultipleRows() && ChildTrack->GetMaxRowIndex() == 0)
+		{
+			if (const FMovieSceneTrackRowMetadata* TrackRowMetadata = ChildTrack->FindTrackRowMetadata(0))
+			{
+				if (TrackRowMetadata->ConditionContainer.Condition)
+				{
+					TrackRowMetadata->ConditionContainer.Condition->Modify();
+					TrackRowMetadata->ConditionContainer.Condition->bEditorForceTrue = bEditorForceTrue;
+					return;
+				}
+			}
+		}
+	}
+
+	if (UMovieSceneTrack* Track = GetTrack())
+	{
+		if (const FMovieSceneTrackRowMetadata* TrackRowMetadata = Track->FindTrackRowMetadata(GetRowIndex()))
+		{
+			TrackRowMetadata->ConditionContainer.Condition->Modify();
+			TrackRowMetadata->ConditionContainer.Condition->bEditorForceTrue = bEditorForceTrue;
+			return;
+		}
+	}
+}
+
+/*-----------------------------------------------------------------------------
+	ITrackAreaExtension
+-----------------------------------------------------------------------------*/
+
+FTrackAreaParameters FAnimationMixerLayerModel::GetTrackAreaParameters() const
+{
+	FTrackAreaParameters Params;
+	Params.LaneType = ETrackAreaLaneType::Nested;
+	Params.TrackLanePadding.Bottom = 1.f;
+	return Params;
+}
+
+FViewModelVariantIterator FAnimationMixerLayerModel::GetTrackAreaModelList() const
+{
+	return &SectionList;
+}
+
+FViewModelVariantIterator FAnimationMixerLayerModel::GetTopLevelChildTrackAreaModels() const
+{
+	return &TopLevelChannelList;
+}
+
+/*-----------------------------------------------------------------------------
+	ICurveEditorTreeItem
+-----------------------------------------------------------------------------*/
+
+void FAnimationMixerLayerModel::CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveModels)
+{
+	TViewModelPtr<FChannelGroupModel> ChannelGroup = TopLevelChannelList.GetHead().ImplicitCast();
+	if (ChannelGroup)
+	{
+		ChannelGroup->CreateCurveModels(OutCurveModels);
+	}
+}
+
+/*-----------------------------------------------------------------------------
+	IGroupableIdentifier
+-----------------------------------------------------------------------------*/
+
+void FAnimationMixerLayerModel::GetIdentifierForGrouping(TStringBuilder<128>& OutString) const
+{
+	if (UMovieSceneAnimationMixerTrack* ParentTrack = WeakParentTrack.Get())
+	{
+		OutString.Append(ParentTrack->GetPathName());
+		OutString.Appendf(TEXT("_Layer%d"), GetRowIndex());
+	}
+}
+
+/*-----------------------------------------------------------------------------
+	IRenameableExtension
+-----------------------------------------------------------------------------*/
+
+bool FAnimationMixerLayerModel::CanRename() const
+{
+	UMovieSceneNameableTrack* NameableTrack = Cast<UMovieSceneNameableTrack>(GetTrack());
+	return NameableTrack && NameableTrack->CanRename();
+}
+
+void FAnimationMixerLayerModel::Rename(const FText& NewName)
+{
+	if (UMovieSceneAnimationMixerLayer* Layer = WeakLayer.Get())
+	{
+		Layer->Modify();
+		Layer->SetDisplayName(NewName);
+	}
+}
+
+bool FAnimationMixerLayerModel::IsRenameValidImpl(const FText& NewName, FText& OutErrorMessage) const
+{
+	UMovieSceneNameableTrack* NameableTrack = ::Cast<UMovieSceneNameableTrack>(GetTrack());
+	if (NameableTrack)
+	{
+		return NameableTrack->ValidateDisplayName(NewName, OutErrorMessage);
+	}
+	return false;
+}
+
+/*-----------------------------------------------------------------------------
+	ISortableExtension
+-----------------------------------------------------------------------------*/
+
+void FAnimationMixerLayerModel::SortChildren()
+{
+}
+
+FSortingKey FAnimationMixerLayerModel::GetSortingKey() const
+{
+	// Use row index for sorting
+	FSortingKey SortingKey;
+	SortingKey.CustomOrder = GetRowIndex();
+	return SortingKey;
+}
+
+void FAnimationMixerLayerModel::SetCustomOrder(int32 InCustomOrder)
+{
+	// Do nothing
+}
+
+/*-----------------------------------------------------------------------------
+	IDraggableOutlinerExtension
+-----------------------------------------------------------------------------*/
+
+bool FAnimationMixerLayerModel::CanDrag() const
+{
+	return true;
+}
+
+/*-----------------------------------------------------------------------------
+	FOutlinerItemModel
+-----------------------------------------------------------------------------*/
+
+bool FAnimationMixerLayerModel::HasCurves() const
+{
+	FViewModelChildren TopLevelChannels = const_cast<FAnimationMixerLayerModel*>(this)->GetTopLevelChannels();
+	for (auto It(TopLevelChannels.IterateSubList<FChannelGroupModel>()); It; ++It)
+	{
+		if (It->HasCurves())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void FAnimationMixerLayerModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
+{
+	const TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
+	if (!EditorViewModel.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencer> Sequencer = EditorViewModel->GetSequencerImpl();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	UMovieSceneTrack* const Track = GetTrack();
+	if (!IsValid(Track))
+	{
+		return;
+	}
+
+	// If this layer has a child track, delegate to its track editor
+	if (WeakChildTrack.IsValid() && TrackEditor.IsValid())
+	{
+		TrackEditor->BuildTrackContextMenu(MenuBuilder, Track);
+	}
+
+	// Build menu for sections in this layer
+	const TArray<TWeakObjectPtr<>> TrackAreaModels = SequencerHelpers::GetSectionObjectsFromTrackAreaModels(GetTrackAreaModelList());
+	SequencerHelpers::BuildEditSectionMenu(Sequencer, TrackAreaModels, MenuBuilder, true);
+
+	// If this layer has channels, add channel override menu
+	if (const TViewModelPtr<FChannelGroupModel> ChannelGroup = TopLevelChannelList.GetHead().ImplicitCast())
+	{
+		ChannelGroup->BuildChannelOverrideMenu(MenuBuilder);
+	}
+
+	FOutlinerItemModel::BuildContextMenu(MenuBuilder);
+}
+
+bool FAnimationMixerLayerModel::GetDefaultExpansionState() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (TrackEditor && Track)
+	{
+		return TrackEditor->GetDefaultExpansionState(Track);
+	}
+
+	return false;
+}
+
+void FAnimationMixerLayerModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
+{
+	const TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
+	if (!EditorViewModel.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencer> Sequencer = EditorViewModel->GetSequencerImpl();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	UMovieSceneTrack* const Track = GetTrack();
+	if (!IsValid(Track))
+	{
+		return;
+	}
+
+	// If this layer has a child track, delegate to its track editor
+	if (WeakChildTrack.IsValid() && TrackEditor.IsValid())
+	{
+		TrackEditor->BuildTrackSidebarMenu(MenuBuilder, Track);
+	}
+
+	// Build menu for sections in this layer
+	const TArray<TWeakObjectPtr<>> TrackAreaModels = SequencerHelpers::GetSectionObjectsFromTrackAreaModels(GetTrackAreaModelList());
+	SequencerHelpers::BuildEditSectionMenu(Sequencer, TrackAreaModels, MenuBuilder, false);
+
+	// If this layer has channels, add channel override menu
+	if (const TViewModelPtr<FChannelGroupModel> ChannelGroup = TopLevelChannelList.GetHead().ImplicitCast())
+	{
+		ChannelGroup->BuildChannelOverrideMenu(MenuBuilder);
+	}
+
+	FOutlinerItemModel::BuildSidebarMenu(MenuBuilder);
+}
+
+void FAnimationMixerLayerModel::SetExpansion(bool bInIsExpanded)  
+{ 
+	FEvaluableOutlinerItemModel::SetExpansion(bInIsExpanded);
+	RefreshLayout(true);
+}
+
+/*-----------------------------------------------------------------------------
+	IDeletableExtension
+-----------------------------------------------------------------------------*/
+
+bool FAnimationMixerLayerModel::CanDelete(FText* OutErrorMessage) const
+{
+	return true;
+}
+
+void FAnimationMixerLayerModel::Delete()
+{
+	UMovieSceneAnimationMixerTrack* MixerTrack = WeakParentTrack.Get();
+	UMovieSceneAnimationMixerLayer* Layer = WeakLayer.Get();
+
+	if (!MixerTrack || !Layer)
+	{
+		return;
+	}
+
+	// Mark track for modification (for undo/redo)
+	MixerTrack->Modify();
+	Layer->Modify();
+
+	// Get the layer index before we remove it
+	const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& ConstLayers = MixerTrack->GetLayers();
+	int32 LayerIndex = ConstLayers.IndexOfByKey(Layer);
+	if (LayerIndex == INDEX_NONE)
+	{
+		return; // Layer not found in track
+	}
+
+	// Handle child track removal if present
+	if (Layer->HasChildTrack())
+	{
+		UMovieSceneTrack* ChildTrack = Layer->GetChildTrack();
+		if (ChildTrack)
+		{
+			// Remove the child track from the mixer track
+			MixerTrack->RemoveChildTrack(ChildTrack);
+		}
+		Layer->SetChildTrack(nullptr);
+	}
+
+	// Handle section removal
+	TArray<UMovieSceneSection*> SectionsToRemove = Layer->GetSections();
+	for (UMovieSceneSection* Section : SectionsToRemove)
+	{
+		if (Section)
+		{
+			Section->Modify();
+			// Remove section from the track entirely
+			MixerTrack->RemoveSection(*Section);
+		}
+	}
+
+	// Remove the layer from the layers array
+	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = const_cast<TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>&>(MixerTrack->GetLayers());
+	Layers.RemoveAt(LayerIndex);
+
+	// Update row indices for all remaining layers after the deleted one
+	for (int32 UpdateIndex = LayerIndex; UpdateIndex < Layers.Num(); ++UpdateIndex)
+	{
+		UMovieSceneAnimationMixerLayer* LayerToUpdate = Layers[UpdateIndex];
+		if (LayerToUpdate)
+		{
+			AnimationMixerHelpers::UpdateLayerRowIndices(LayerToUpdate, MixerTrack, UpdateIndex);
+		}
+	}
+}
+
+/*-----------------------------------------------------------------------------
+	IMutableExtension / ISoloableExtension
+-----------------------------------------------------------------------------*/
+
+bool FAnimationMixerLayerModel::IsMuted() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return false;
+	}
+
+	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = Track->FindDecoration<UMovieSceneTrackRowDecoration>())
+	{
+		return TrackRowDecoration->IsMuted(GetRowIndex());
+	}
+
+	return false;
+}
+
+void FAnimationMixerLayerModel::SetIsMuted(bool bIsMuted)
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return;
+	}
+
+	const bool bAlwaysMarkDirty = false;
+	Track->Modify(bAlwaysMarkDirty);
+
+	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = Cast<UMovieSceneTrackRowDecoration>(Track->GetOrCreateDecoration(UMovieSceneTrackRowDecoration::StaticClass())))
+	{
+		TrackRowDecoration->SetMuted(GetRowIndex(), bIsMuted);
+	}
+}
+
+bool FAnimationMixerLayerModel::IsSolo() const
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return false;
+	}
+
+	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = Track->FindDecoration<UMovieSceneTrackRowDecoration>())
+	{
+		return TrackRowDecoration->IsSoloed(GetRowIndex());
+	}
+
+	return false;
+}
+
+void FAnimationMixerLayerModel::SetIsSoloed(bool bIsSoloed)
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return;
+	}
+
+	const bool bAlwaysMarkDirty = false;
+	Track->Modify(bAlwaysMarkDirty);
+
+	// TODO: This doesn't work and is soloing the whole mixer?
+	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = Cast<UMovieSceneTrackRowDecoration>(Track->GetOrCreateDecoration(UMovieSceneTrackRowDecoration::StaticClass())))
+	{
+		TrackRowDecoration->SetSoloed(GetRowIndex(), bIsSoloed);
+	}
+}
+
+} // namespace Sequencer
+} // namespace UE
+
+#undef LOCTEXT_NAMESPACE

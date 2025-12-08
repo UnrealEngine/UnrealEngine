@@ -3,7 +3,7 @@
 #include "MVVM/ViewModels/OutlinerIndicators/TimeWarpOutlinerIndicatorBuilder.h"
 
 #include "MovieSceneSection.h"
-#include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/SharedViewModelData.h"
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/OutlinerColumns/IOutlinerColumn.h"
@@ -29,13 +29,10 @@ FName FTimeWarpOutlinerIndicatorBuilder::GetIndicatorName() const
 
 bool FTimeWarpOutlinerIndicatorBuilder::IsItemCompatibleWithIndicator(const FCreateOutlinerColumnParams& InParams) const
 {
-	if (InParams.OutlinerExtension.AsModel()->IsA<ITrackExtension>())
+	if (TViewModelPtr<ISectionOwnerExtension> SectionOwner = InParams.OutlinerExtension.ImplicitCast())
 	{
-		ITrackExtension* TrackModel = InParams.OutlinerExtension.AsModel()->CastThis<ITrackExtension>();
-
-		for (const TViewModelPtr<FSectionModel>& SectionModel : TrackModel->GetSectionModels().IterateSubList<FSectionModel>())
+		for (UMovieSceneSection* Section : SectionOwner->GetSections())
 		{
-			UMovieSceneSection* Section = SectionModel->GetSection();
 			if (!Section)
 			{
 				continue;

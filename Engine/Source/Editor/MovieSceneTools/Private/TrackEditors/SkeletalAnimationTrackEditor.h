@@ -3,11 +3,14 @@
 #pragma once
 
 #include "TrackEditors/CommonAnimationTrackEditor.h"
+#include "IMovieSceneAnimMixerItemMenuProvider.h"
 
 /**
  * Tools for animation tracks
  */
-class FSkeletalAnimationTrackEditor : public UE::Sequencer::FCommonAnimationTrackEditor
+class FSkeletalAnimationTrackEditor
+	: public UE::Sequencer::FCommonAnimationTrackEditor
+	, public IMovieSceneAnimMixerItemMenuProvider
 {
 public:
 
@@ -29,6 +32,13 @@ public:
 	virtual bool SupportsType( TSubclassOf<UMovieSceneTrack> Type ) const override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	virtual TSubclassOf<UMovieSceneCommonAnimationTrack> GetTrackClass() const override;
+
+	// IMovieSceneAnimMixerItemMenuProvider interface
+	virtual const UClass* GetHandledMixerItemClass() const override;
+	virtual void PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex) override;
+	virtual int32 GetMixerItemMenuPriority() const override { return 0; } // Highest priority in mixer '+' menu
+	virtual void PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu) override;
+	virtual int32 GetObjectBindingAnimationMenuPriority() const override { return 25; } // After Animation Mixer in Object Binding menu
 
 private:
 

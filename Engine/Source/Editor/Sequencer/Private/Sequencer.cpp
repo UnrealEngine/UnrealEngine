@@ -6667,6 +6667,14 @@ void FSequencer::HandleSelectedOutlinerNodesChanged()
 		{
 			SelectedTracks.Add(Track);
 		}
+	}	
+	
+	for (TViewModelPtr<ITrackRowExtension> TrackRowModel : ViewModel->GetSelection()->Outliner.Filter<ITrackRowExtension>())
+	{
+		if (UMovieSceneTrack* Track = TrackRowModel->GetParentTrack())
+		{
+			SelectedTracks.Add(Track);
+		}
 	}
 
 	TArray<UMovieSceneSection*> SelectedSections;
@@ -7405,7 +7413,7 @@ void FSequencer::GetSelectedKeyAreas(TArray<const IKeyArea*>& OutSelectedKeyArea
 			NodesToKey.Add(Node.AsModel().ToSharedRef());
 
 			// No need to gather key areas from binding/tracks because they have no key areas
-			if (Node->IsA<IObjectBindingExtension>() || Node->IsA<ITrackExtension>() || Node->IsA<FFolderModel>())
+			if (Node->IsA<IObjectBindingExtension>() || Node->IsA<ITrackExtension>() || Node->IsA<ITrackRowExtension>() || Node->IsA<FFolderModel>())
 			{
 				continue;
 			}
@@ -7426,7 +7434,7 @@ void FSequencer::GetSelectedKeyAreas(TArray<const IKeyArea*>& OutSelectedKeyArea
 	for (TSharedRef<FViewModel> Node : NodesToKey)
 	{
 		//if object or track selected we don't want all of the children only if spefically selected.
-		if (!Node->IsA<ITrackExtension>() && !Node->IsA<IObjectBindingExtension>() && !Node->IsA<FFolderModel>())
+		if (!Node->IsA<ITrackExtension>() && !Node->IsA<ITrackRowExtension>() && !Node->IsA<IObjectBindingExtension>() && !Node->IsA<FFolderModel>())
 		{
 			SequencerHelpers::GetAllKeyAreas(Node, KeyAreas);
 		}
@@ -7464,7 +7472,7 @@ void FSequencer::SelectByNthCategoryNode(UMovieSceneSection* Section, int Index,
 	int32 Count = 0;
 	if (SectionHandle)
 	{
-		TSharedPtr<FViewModel> TrackNode = SectionHandle->GetParentTrackModel();
+		TSharedPtr<FViewModel> TrackNode = SectionHandle->GetParentSectionOwnerModel();
 		for (TViewModelPtr<FCategoryGroupModel> Node : TrackNode->GetChildrenOfType<FCategoryGroupModel>())
 		{
 			if (Count++ == Index)
@@ -7495,7 +7503,9 @@ void FSequencer::SelectByNthCategoryNode(UMovieSceneSection* Section, int Index,
 			for (FViewModelPtr DisplayNode : NodesToSelect)
 			{
 				FViewModelPtr Parent = DisplayNode->GetParent();
-				if (TViewModelPtr<ITrackExtension> ParentTrack = Parent.ImplicitCast())
+				TViewModelPtr<ITrackExtension> ParentTrack = Parent.ImplicitCast();
+				TViewModelPtr<ITrackRowExtension> ParentTrackRow = Parent.ImplicitCast();
+				if (ParentTrack || ParentTrackRow)
 				{
 					if (TViewModelPtr<IOutlinerExtension> ParentOutliner = Parent.ImplicitCast())
 					{
@@ -7535,7 +7545,7 @@ void FSequencer::SelectByChannels(UMovieSceneSection* Section, TArrayView<const 
 	TSharedPtr<FSectionModel> SectionHandle = NodeTree->GetSectionModel(Section);
 	if (SectionHandle)
 	{
-		TSharedPtr<FViewModel> TrackNode = SectionHandle->GetParentTrackModel();
+		TSharedPtr<FViewModel> TrackNode = SectionHandle->GetParentSectionOwnerModel();
 		for (TSharedPtr<FChannelGroupModel> KeyAreaNode : TrackNode->GetDescendantsOfType<FChannelGroupModel>())
 		{
 			for (TSharedPtr<IKeyArea> KeyArea : KeyAreaNode->GetAllKeyAreas())
@@ -7607,7 +7617,7 @@ void FSequencer::SelectByChannels(UMovieSceneSection* Section, const TArray<FNam
 	TSharedPtr<FSectionModel> SectionHandle = NodeTree->GetSectionModel(Section);
 	if (SectionHandle)
 	{
-		TSharedPtr<FViewModel> TrackNode = SectionHandle->GetParentTrackModel();
+		TSharedPtr<FViewModel> TrackNode = SectionHandle->GetParentSectionOwnerModel();
 		for (TSharedPtr<FChannelGroupOutlinerModel> KeyAreaNode : TrackNode->GetDescendantsOfType<FChannelGroupOutlinerModel>())
 		{
 			TViewModelPtr<IOutlinerExtension> Parent = KeyAreaNode->FindAncestorOfType<IOutlinerExtension>();
@@ -7647,7 +7657,7 @@ void FSequencer::SelectByChannels(UMovieSceneSection* Section, const TArray<FNam
 			if (Settings->GetAutoExpandNodesOnSelection())
 			{
 				TViewModelPtr<IOutlinerExtension> Parent = DisplayNode.AsModel()->FindAncestorOfType<IOutlinerExtension>();
-				if (Parent && Parent.AsModel()->IsA<ITrackExtension>() && !Parent->IsExpanded())
+				if (Parent && (Parent.AsModel()->IsA<ITrackExtension>() || Parent.AsModel()->IsA<ITrackRowExtension>()) && !Parent->IsExpanded())
 				{
 					Parent->SetExpansion(true);
 				}
@@ -7700,14 +7710,14 @@ void FSequencer::DeselectObject(FGuid ObjectBinding)
 void FSequencer::SelectTrack(UMovieSceneTrack* Track)
 {
 	using namespace UE::Sequencer;
-	
+
 	FTrackModelStorageExtension* TrackStorage = ViewModel->GetRootModel()->CastDynamic<FTrackModelStorageExtension>();
 	check(TrackStorage);
 
-	TSharedPtr<FTrackModel> TrackModel = TrackStorage->FindModelForTrack(Track);
-	if (TrackModel)
+	TViewModelPtr<ITrackExtension> TrackExtension = TrackStorage->FindTrackExtensionForTrack(Track);
+	if (TrackExtension)
 	{
-		ViewModel->GetSelection()->Outliner.Select(TrackModel);
+		ViewModel->GetSelection()->Outliner.Select(TrackExtension.ImplicitCast());
 	}
 }
 
@@ -8050,6 +8060,16 @@ TArray<TSharedRef<UE::Sequencer::FViewModel> > FSequencer::GetSelectedNodesInFol
 				if (TrackNode->GetTrack())
 				{
 					if (Folder->GetFolder()->GetChildTracks().Contains(TrackNode->GetTrack()))
+					{
+						NodesToFolders.Add(SelectedNode.AsModel().ToSharedRef());
+					}
+				}
+			}
+			else if (ITrackRowExtension* TrackRowNode = SelectedNode->CastThis<ITrackRowExtension>())
+			{
+				if (TrackRowNode->GetParentTrack())
+				{
+					if (Folder->GetFolder()->GetChildTracks().Contains(TrackRowNode->GetParentTrack()))
 					{
 						NodesToFolders.Add(SelectedNode.AsModel().ToSharedRef());
 					}
@@ -8449,6 +8469,13 @@ void FSequencer::RemoveSelectedNodesFromFolders()
 					Folder->GetFolder()->RemoveChildTrack(TrackNode->GetTrack());
 				}
 			}
+			else if (ITrackRowExtension* TrackRowNode = NodeInFolder->CastThis<ITrackRowExtension>())
+			{
+				if (TrackRowNode->GetParentTrack())
+				{
+					Folder->GetFolder()->RemoveChildTrack(TrackRowNode->GetParentTrack());
+				}
+			}
 		}
 	}
 
@@ -8509,19 +8536,17 @@ void FSequencer::CopySelectedTracks(TArray<TSharedPtr<FViewModel>>& TrackNodes, 
 
 		if (!bIsParentSelected)
 		{
-			// If this is a subtrack, only copy the sections that belong to this row. otherwise copying the entire track will copy all the sections across all the rows
-			if (FTrackRowModel* TrackRowNode = TrackNode->CastThis<FTrackRowModel>())
+			// If this is a track row, only copy the sections that belong to this row. otherwise copying the entire track will copy all the sections across all the rows
+			if (ITrackRowExtension* TrackRowExtension = TrackNode->CastThis<ITrackRowExtension>())
 			{
-				for (UMovieSceneSection* Section : TrackRowNode->GetTrack()->GetAllSections())
+				if (ISectionOwnerExtension* SectionOwner = TrackNode->CastThis<ISectionOwnerExtension>())
 				{
-					if (Section && Section->GetRowIndex() == TrackRowNode->GetRowIndex())
-					{
-						CopyableSections.Add(Section);
-					}
+					TArray<UMovieSceneSection*> Sections = SectionOwner->GetSections();
+					CopyableSections.Append(Sections);
 				}
 			}
 			else if (UMovieSceneTrack* Track = TrackNode->CastThisChecked<ITrackExtension>()->GetTrack())
-			{	
+			{
 				CopyableTracks.Add(Track);
 			}
 		}
@@ -8795,10 +8820,15 @@ FSequencer::EPasteResult FSequencer::PasteSections(const FString& TextToImport, 
 			if (TrackForNode)
 			{
 				Tracks.Add(TrackForNode);
-				if (FTrackRowModel* TrackRowNode = Node->CastThis<FTrackRowModel>())
-				{
-					TrackRowIndices.Add(TrackRowNode->GetRowIndex());
-				}
+			}
+		}
+		else if (ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>())
+		{
+			UMovieSceneTrack* TrackForNode = TrackRowNode->GetParentTrack();
+			if (TrackForNode)
+			{
+				Tracks.Add(TrackForNode);
+				TrackRowIndices.Add(TrackRowNode->GetRowIndex());
 			}
 		}
 	}
@@ -8813,8 +8843,8 @@ FSequencer::EPasteResult FSequencer::PasteSections(const FString& TextToImport, 
 
 			for (TSharedRef<FViewModel> DescendantNode : DescendantNodes)
 			{
-				// Don't automatically paste onto subtracks because that would lead to multiple paste destinations
-				if (DescendantNode->IsA<FTrackRowModel>())
+				// Don't automatically paste onto row-level models because that would lead to multiple paste destinations
+				if (ITrackRowExtension* DescendantTrackRowNode = DescendantNode->CastThis<ITrackRowExtension>())
 				{
 					continue;
 				}
@@ -8825,10 +8855,11 @@ FSequencer::EPasteResult FSequencer::PasteSections(const FString& TextToImport, 
 					if (TrackForNode)
 					{
 						Tracks.Add(TrackForNode);
-						if (FTrackRowModel* TrackRowNode = Node->CastThis<FTrackRowModel>())
-						{
-							TrackRowIndices.Add(TrackRowNode->GetRowIndex());
-						}
+					}
+
+					if (ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>())
+					{
+						TrackRowIndices.Add(TrackRowNode->GetRowIndex());
 					}
 				}
 			}
@@ -10661,6 +10692,13 @@ void GatherTracksAndObjectsToCopy(TSharedRef<UE::Sequencer::FViewModel> Node, TA
 		{
 			TracksToCopy.Add(Node);
 		}
+	}	
+	else if (ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>())
+	{
+		if (!TracksToCopy.Contains(Node))
+		{
+			TracksToCopy.Add(Node);
+		}
 	}
 	else if (TSharedPtr<FObjectBindingModel> ObjectNode = Node->CastThisShared<FObjectBindingModel>())
 	{
@@ -11102,7 +11140,15 @@ void FSequencer::TrimOrExtendSection(bool bTrimOrExtendLeft)
 				UMovieSceneTrack* Track = TrackNode->GetTrack();
 				if (Track)
 				{
-					MovieSceneToolHelpers::TrimOrExtendSection(Track, Node->IsA<FTrackRowModel>() ? TrackNode->GetRowIndex() : TOptional<int32>(), GetLocalTime(), bTrimOrExtendLeft, Settings->GetDeleteKeysWhenTrimming());
+					MovieSceneToolHelpers::TrimOrExtendSection(Track, TOptional<int32>(), GetLocalTime(), bTrimOrExtendLeft, Settings->GetDeleteKeysWhenTrimming());
+				}
+			}
+			else if (ITrackRowExtension* TrackRowNode = Node->CastThis<ITrackRowExtension>())
+			{
+				UMovieSceneTrack* Track = TrackRowNode->GetParentTrack();
+				if (Track)
+				{
+					MovieSceneToolHelpers::TrimOrExtendSection(Track, TrackRowNode->GetRowIndex(), GetLocalTime(), bTrimOrExtendLeft, Settings->GetDeleteKeysWhenTrimming());
 				}
 			}
 			else if (IObjectBindingExtension* ObjectBindingNode = Node->CastThis<IObjectBindingExtension>())
@@ -11619,13 +11665,13 @@ void FSequencer::BindCommands()
 			for (TWeakViewModelPtr<IOutlinerExtension> WeakNode : SelectedNodes)
 			{
 				FViewModelPtr Node = WeakNode.Pin();
-				if (Node->IsA<ITrackExtension>() || Node->IsA<IObjectBindingExtension>() || Node->IsA<FFolderModel>())
+				if (Node->IsA<ITrackExtension>() || Node->IsA<ITrackRowExtension>() || Node->IsA<IObjectBindingExtension>() || Node->IsA<FFolderModel>())
 				{
 					// if contains one node that can be copied we allow the action
 					// later on we will filter out the invalid nodes in CopySelection() or CutSelection()
 					return true;
 				}
-				else if (Node->GetParent().IsValid() && Node->GetParent()->IsA<ITrackExtension>() && !Node->IsA<FCategoryGroupModel>())
+				else if (Node->GetParent().IsValid() && (Node->GetParent()->IsA<ITrackExtension>() || Node->GetParent()->IsA<ITrackRowExtension>()) && !Node->IsA<FCategoryGroupModel>())
 				{
 					return true;
 				}

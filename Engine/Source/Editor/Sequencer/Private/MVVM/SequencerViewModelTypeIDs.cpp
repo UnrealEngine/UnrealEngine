@@ -15,12 +15,16 @@
 
 #include "MVVM/Extensions/ICurveEditorTreeItemExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
+#include "MVVM/Extensions/ITopLevelChannelHolderExtension.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Extensions/ISnappableExtension.h"
 #include "MVVM/Extensions/IBindingLifetimeExtension.h"
 #include "MVVM/Extensions/IConditionableExtension.h"
 #include "MVVM/Extensions/ITimeDomainExtension.h"
 #include "MVVM/Extensions/IClockExtension.h"
+#include "MVVM/Extensions/ISectionDragOwnerExtension.h"
 
 #include "MVVM/ViewModels/SequencerOutlinerViewModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
@@ -62,8 +66,12 @@ UE_SEQUENCER_DEFINE_CASTABLE(FTrackRowModel);
 
 // Interface types
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ITrackExtension);
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ITrackRowExtension);
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ISectionOwnerExtension);
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ITopLevelChannelHolderExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IConditionableExtension);
 UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(IClockExtension);
+UE_SEQUENCER_DEFINE_VIEW_MODEL_TYPE_ID(ISectionDragOwnerExtension);
 
 // View model types
 UE_SEQUENCER_DEFINE_CASTABLE(FSequencerEditorViewModel);

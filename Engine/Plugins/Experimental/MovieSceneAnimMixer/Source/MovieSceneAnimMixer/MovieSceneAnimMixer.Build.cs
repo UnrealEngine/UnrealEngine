@@ -18,7 +18,8 @@ namespace UnrealBuildTool.Rules
 					"MovieSceneTracks",
 					"AnimGraphRuntime",
 					"UAF",
-					"UAFAnimGraph"
+					"UAFAnimGraph",
+					"SlateCore"
 				}
 			);
 

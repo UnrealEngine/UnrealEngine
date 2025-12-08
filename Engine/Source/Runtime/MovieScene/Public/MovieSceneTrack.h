@@ -223,6 +223,10 @@ public:
 	FMovieSceneTrackDisplayOptions DisplayOptions;
 #endif
 
+	/* Parent track for this track. If a parent track is set, the track won't show up under the object binding. */
+	UPROPERTY()
+	TObjectPtr<UMovieSceneTrack> ParentTrack = nullptr;
+
 	/** Optional dynamic condition for whether this track/any of the sections on this track evaluates at runtime. */
 	UPROPERTY(EditAnywhere, Category = "Track")
 	FMovieSceneConditionContainer ConditionContainer;

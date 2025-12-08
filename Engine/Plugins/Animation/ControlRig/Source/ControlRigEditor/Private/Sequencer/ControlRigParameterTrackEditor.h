@@ -21,6 +21,7 @@
 #include "EditorUndoClient.h"
 #include "Filters/CurveEditorSmartReduceFilter.h"
 #include "ScopedTransaction.h"
+#include "IMovieSceneAnimMixerItemMenuProvider.h"
 
 class UTickableTransformConstraint;
 struct FAssetData;
@@ -89,7 +90,7 @@ private:
  * Tools for animation tracks
  */
 class FControlRigParameterTrackEditor : public FKeyframeTrackEditor<UMovieSceneControlRigParameterTrack>, public IMovieSceneToolsAnimationBakeHelper,
-	public FEditorUndoClient
+	public FEditorUndoClient, public IMovieSceneAnimMixerItemMenuProvider
 {
 public:
 	/**
@@ -147,6 +148,12 @@ public:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
 
+	//IMovieSceneAnimMixerItemMenuProvider Interface
+	virtual const UClass* GetHandledMixerItemClass() const override;
+	virtual void PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex) override;
+	virtual int32 GetMixerItemMenuPriority() const override { return 50; } // Medium-high priority - appears after skeletal animation
+	virtual void PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu) override;
+
 	//function to set keys on controls
 	void SetKeysOnControls(const TMap<UControlRig*, TArray<FRigElementKey>>& Controls, EMovieSceneTransformChannel Channel);
 private:
@@ -154,7 +161,7 @@ private:
 	void ProcessKeyOperation(UObject* ObjectToKey, UMovieSceneControlRigParameterTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults);
 	UE::MovieScene::FControlRigParameterValues GetRecomposedControlValues(UMovieSceneControlRigParameterTrack* Track, UMovieSceneControlRigParameterSection* Section, FFrameNumber KeyTime);
 
-	void HandleAddTrackSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track);
+	void HandleAddTrackSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
 
 	void ToggleIsAdditiveControlRig();
 	bool IsToggleIsAdditiveControlRig();
@@ -168,10 +175,10 @@ private:
 
 	/** Control Rig Picked */
 	void AddControlRig(UClass* InClass, UObject* BoundActor, FGuid ObjectBinding);
-	void AddControlRig(const UClass* InClass, UObject* BoundActor, FGuid ObjectBinding, UControlRig* InExistingControlRig);
-	void AddControlRig(const FAssetData& InAsset, UObject* BoundActor, FGuid ObjectBinding);
-	void AddControlRig(const TArray<FAssetData>& InAssets, UObject* BoundActor, FGuid ObjectBinding);
-	void AddFKControlRig(UObject* BoundActor, FGuid ObjectBinding);
+	void AddControlRig(const UClass* InClass, UObject* BoundActor, FGuid ObjectBinding, UControlRig* InExistingControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
+	void AddControlRig(const FAssetData& InAsset, UObject* BoundActor, FGuid ObjectBinding, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
+	void AddControlRig(const TArray<FAssetData>& InAssets, UObject* BoundActor, FGuid ObjectBinding, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
+	void AddFKControlRig(UObject* BoundActor, FGuid ObjectBinding, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback = nullptr);
 	void AddControlRigFromComponent(FGuid InGuid);
 
 	bool IsControlRigAllowed(const FAssetData& AssetData, TArray<UClass*> ExistingRigs, USkeleton* Skeleton);

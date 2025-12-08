@@ -30,6 +30,7 @@ namespace Sequencer
 class FChannelGroupModel;
 class FViewModel;
 class ITrackExtension;
+class ISectionOwnerExtension;
 class IOutlinerExtension;
 
 /**
@@ -83,7 +84,7 @@ private:
 	 * @param InTrackEditor         The track editor
 	 * @param InKeyAnythingBeneath  A node to search within for key areas
 	 */
-	UE_API bool ConsiderKeyableAreas(TSharedPtr<ITrackExtension> InTrackModel, FViewModelPtr InKeyAnythingBeneath);
+	UE_API bool ConsiderKeyableAreas(TViewModelPtr<ISectionOwnerExtension> InSectionOwner, FViewModelPtr InKeyAnythingBeneath);
 
 
 	/**
@@ -92,7 +93,7 @@ private:
 	 * @param InTrackNode         The current track node
 	 * @param InKeyAreaNode       The key area node to add key areas from
 	 */
-	UE_API bool ProcessKeyArea(TSharedPtr<ITrackExtension> InTrackModel, TViewModelPtr<FChannelGroupModel> InChannelGroupModel);
+	UE_API bool ProcessKeyArea(ISequencerTrackEditor* InTrackEditor, TViewModelPtr<FChannelGroupModel> InChannelGroupModel);
 
 
 	/**

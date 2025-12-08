@@ -15,12 +15,12 @@ public class MovieSceneTracks : ModuleRules
 				"TimeManagement",
 				"AnimationCore",
 				"Constraints",
-				"AudioMixer"
+				"AudioMixer",
+				"SlateCore" 
 			});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 			{
-				"SlateCore",
 				"AnimGraphRuntime",
 				"PropertyPath"
 			});

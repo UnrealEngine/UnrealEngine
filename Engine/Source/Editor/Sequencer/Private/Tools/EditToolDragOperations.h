@@ -12,6 +12,7 @@
 #include "Tools/SequencerSnapField.h"
 #include "Channels/MovieSceneChannelHandle.h"
 #include "MVVM/Extensions/IDraggableTrackAreaExtension.h"
+#include "MVVM/Extensions/ISectionDragOwnerExtension.h"
 
 
 class FSequencer;
@@ -170,6 +171,7 @@ public:
 	virtual void OnDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override;
 	virtual void OnEndDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea) override;
 	virtual FCursorReply GetCursor() const override { return FCursorReply::Cursor(EMouseCursor::CardinalCross); }
+	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const override;
 	// ~FEditToolDragOperation interface
 
 	/* UE::Sequencer:IDragOperation Interface */
@@ -215,23 +217,14 @@ protected:
 	/** Array of relative offsets for each selected item. Keys + Sections are both added to this array. */
 	TArray<FFrameNumber> RelativeSnapOffsets;
 
-	struct FInitialRowIndex
-	{
-		UMovieSceneSection* Section;
-		int32 RowIndex;
-	};
-
 	/** Store the row each section starts on when we start dragging. */
-	TArray<FInitialRowIndex> InitialSectionRowIndicies;
+	TArray<UE::Sequencer::FInitialRowIndex> InitialSectionRowIndicies;
 
 	/** Array of sections and owners that we called Modify on because we're editing keys that belong to these sections, but not actually moving these sections. */
 	TSet<UObject*> ModifiedNonSelectedObjects;
 
 	/** Optional snap field to use when dragging */
 	TOptional<FSequencerSnapField> SnapField;
-
-	/** If we expanded a parent track while dragging, track it here so we can re-collapse it if not dropping on it. */
-	TWeakPtr<UE::Sequencer::FTrackModel> ExpandedParentTrack;
 
 	/** If the user is moving them via clicking on the Section then we'll allow vertical re-arranging, otherwise not. */
 	bool bAllowVerticalMovement;

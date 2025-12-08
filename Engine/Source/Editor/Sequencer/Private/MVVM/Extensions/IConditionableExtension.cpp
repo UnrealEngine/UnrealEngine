@@ -35,14 +35,14 @@ namespace UE::Sequencer
 			// This allows us to surface on the track row level that a section on that row has a condition
 
 			int32 RowIndex = INDEX_NONE;
-			if (TViewModelPtr<FTrackRowModel> TrackRowModel = ViewModel.ImplicitCast())
+			if (TViewModelPtr<ITrackRowExtension> TrackRowExtension = ViewModel.ImplicitCast())
 			{
-				RowIndex = TrackRowModel->GetRowIndex();
+				RowIndex = TrackRowExtension->GetRowIndex();
 			}
 
-			if (TViewModelPtr<ITrackExtension> Track = ViewModel.ImplicitCast())
+			if (TViewModelPtr<ISectionOwnerExtension> SectionOwner = ViewModel.ImplicitCast())
 			{
-				for (UMovieSceneSection* Section : Track->GetSections())
+				for (UMovieSceneSection* Section : SectionOwner->GetSections())
 				{
 					if (Section 
 						&& (RowIndex == INDEX_NONE || Section->GetRowIndex() == RowIndex)

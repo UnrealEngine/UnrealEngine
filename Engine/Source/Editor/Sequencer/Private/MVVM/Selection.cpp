@@ -279,6 +279,14 @@ TSet<UMovieSceneTrack*> FSequencerSelection::GetSelectedTracks() const
 		}
 	}
 
+	for (TViewModelPtr<ITrackRowExtension> TrackRowExtension : Outliner.Filter<ITrackRowExtension>())
+	{
+		if (UMovieSceneTrack* Track = TrackRowExtension->GetParentTrack())
+		{
+			SelectedTracks.Add(Track);
+		}
+	}
+
 	return SelectedTracks;
 }
 
@@ -287,19 +295,23 @@ TSet<TPair<UMovieSceneTrack*, int32>> FSequencerSelection::GetSelectedTrackRows(
 	TSet<TPair<UMovieSceneTrack*, int32>> SelectedTrackRows;
 	SelectedTrackRows.Reserve(TrackArea.Num());
 
+	// Only add a 'track row' as selected if either we have a row-level model selected (FTrackRowModel or layer model),
+	// or else we have a track selected and there's only a single track row, and the track allows multiple rows.
+	for (TViewModelPtr<ITrackRowExtension> TrackRowExtension : Outliner.Filter<ITrackRowExtension>())
+	{
+		if (UMovieSceneTrack* Track = TrackRowExtension->GetParentTrack())
+		{
+			SelectedTrackRows.Add(TPair<UMovieSceneTrack*, int32>(Track, TrackRowExtension->GetRowIndex()));
+		}
+	}
+
 	for (TViewModelPtr<ITrackExtension> TrackExtension : Outliner.Filter<ITrackExtension>())
 	{
-		// Only add a 'track row' as selected if either we have an actual 'track row' selected, or else we have a track selected and there's only a single
-		// track row, and the track allows multiple rows.
 		if (UMovieSceneTrack* Track = TrackExtension->GetTrack())
 		{
-			if (TViewModelPtr<FTrackRowModel> TrackRowModel = TrackExtension.ImplicitCast())
+			if (Track->SupportsMultipleRows() && Track->GetMaxRowIndex() == 0)
 			{
-				SelectedTrackRows.Add(TPair<UMovieSceneTrack*, int32>(Track, TrackExtension->GetRowIndex()));
-			}
-			else if (Track->SupportsMultipleRows() && Track->GetMaxRowIndex() == 0)
-			{
-				SelectedTrackRows.Add(TPair<UMovieSceneTrack*, int32>(Track, TrackExtension->GetRowIndex()));
+				SelectedTrackRows.Add(TPair<UMovieSceneTrack*, int32>(Track, 0));
 			}
 		}
 	}

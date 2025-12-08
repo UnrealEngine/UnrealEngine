@@ -80,6 +80,7 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 		TComponentReader<FRootInstanceHandle> RootInstanceHandles = Allocation->ReadComponents(BuiltInComponents->RootInstanceHandle);
 		TComponentReader<FGuid> ObjectBindingIDs = Allocation->ReadComponents(BuiltInComponents->GenericObjectBinding);
 		TOptionalComponentReader<FMovieSceneSequenceID> OptSequenceIDs = Allocation->TryReadComponents(BuiltInComponents->SequenceID);
+		TOptionalComponentReader<TObjectPtr<UMovieSceneAnimationMixerLayer>> OptMixerLayers = Allocation->TryReadComponents(AnimMixerComponents->MixerLayer);
 		
 		TComponentWriter<TInstancedStruct<FMovieSceneMixedAnimationTarget>> OutAnimTargets = Allocation->WriteComponents(AnimMixerComponents->Target, WriteContext);
 		TComponentWriter<TSharedPtr<FAnimNextEvaluationTask>> OutTasks = Allocation->WriteComponents(AnimMixerComponents->Task, WriteContext);
@@ -165,11 +166,9 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 								}
 							}
 						}
-						UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(ControlRigSource.Track->GetOuter());
 
-						// If we have a mixer track, the animation decoration may already have added our target and priority
-
-						if (MixerTrack == nullptr || !MixerTrack->MixedAnimationTarget.IsValid())
+						// If we haven't had a mixer layer set, then set default anim target/priority
+						if (!OptMixerLayers || !OptMixerLayers[Index])
 						{
 							// Set a default target- Automatic will resolve to the appropriate place, or the Anim Mixer track will override it.
 							OutAnimTargets[Index] = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();

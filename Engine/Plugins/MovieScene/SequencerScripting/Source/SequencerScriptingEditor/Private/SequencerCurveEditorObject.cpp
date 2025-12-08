@@ -168,7 +168,7 @@ void USequencerCurveEditorObject::ShowCurve(const FSequencerChannelProxy& Channe
 			TParentFirstChildIterator<IOutlinerExtension> OutlinerExtenstionIt = OutlinerViewModel->GetRootItem()->GetDescendantsOfType<IOutlinerExtension>();
 			for (; OutlinerExtenstionIt; ++OutlinerExtenstionIt)
 			{
-				if (TSharedPtr<FTrackModel> TrackModel = OutlinerExtenstionIt.GetCurrentItem()->FindAncestorOfType<FTrackModel>())
+				if (TViewModelPtr<ITrackExtension> TrackModel = OutlinerExtenstionIt.GetCurrentItem()->FindAncestorOfType<ITrackExtension>())
 				{
 					if (UMovieSceneTrack* Track = TrackModel->GetTrack())
 					{

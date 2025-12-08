@@ -6,6 +6,7 @@
 #include "MVVM/ViewModels/FolderModel.h"
 #include "MVVM/Extensions/IDraggableOutlinerExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
@@ -635,7 +636,7 @@ void FOutlinerItemModelMixin::BuildOrganizeContextMenu(FMenuBuilder& MenuBuilder
 	FSequencer* const SequencerRaw = Sequencer.Get();
 	TSharedRef<FViewModel> ThisNode = AsViewModel()->AsShared();
 
-	const bool bFilterableNode = (ThisNode->IsA<ITrackExtension>() || ThisNode->IsA<IObjectBindingExtension>() || ThisNode->IsA<FFolderModel>());
+	const bool bFilterableNode = (ThisNode->IsA<ITrackExtension>() || ThisNode->IsA<ITrackRowExtension>() || ThisNode->IsA<IObjectBindingExtension>() || ThisNode->IsA<FFolderModel>());
 	const bool bIsReadOnly = Sequencer->IsReadOnly();
 	
 	TArray<UMovieSceneTrack*> AllTracks;
@@ -647,7 +648,16 @@ void FOutlinerItemModelMixin::BuildOrganizeContextMenu(FMenuBuilder& MenuBuilder
 			UMovieSceneTrack* Track = TrackExtension->GetTrack();
 			if (Track)
 			{
-				AllTracks.Add(Track);
+				AllTracks.AddUnique(Track);
+			}
+		}
+
+		if (ITrackRowExtension* TrackRowExtension = Node->CastThis<ITrackRowExtension>())
+		{
+			UMovieSceneTrack* Track = TrackRowExtension->GetParentTrack();
+			if (Track)
+			{
+				AllTracks.AddUnique(Track);
 			}
 		}
 
@@ -851,9 +861,9 @@ TArray<UMovieSceneSection*> FOutlinerItemModelMixin::GetSelectedSections() const
 
 	if (Sections.IsEmpty())
 	{
-		for (const TViewModelPtr<ITrackExtension> TrackExtension : Selection->Outliner.Filter<ITrackExtension>())
+		for (const TViewModelPtr<ISectionOwnerExtension> SectionOwner : Selection->Outliner.Filter<ISectionOwnerExtension>())
 		{
-			for (UMovieSceneSection* const Section : TrackExtension->GetSections())
+			for (UMovieSceneSection* const Section : SectionOwner->GetSections())
 			{
 				Sections.Add(Section);
 			}
@@ -904,12 +914,12 @@ TArray<TPair<UMovieSceneTrack*, int32>> FOutlinerItemModelMixin::GetSelectedTrac
 		return AllTrackRows;
 	}
 
-	for (const TViewModelPtr<ITrackExtension> TrackExtension : Selection->Outliner.Filter<ITrackExtension>())
+	for (const TViewModelPtr<ITrackRowExtension> TrackRowExtension : Selection->Outliner.Filter<ITrackRowExtension>())
 	{
-		UMovieSceneTrack* const Track = TrackExtension->GetTrack();
+		UMovieSceneTrack* const Track = TrackRowExtension->GetParentTrack();
 		if (IsValid(Track))
 		{
-			AllTrackRows.Add(TPair<UMovieSceneTrack*, int32>(Track, TrackExtension->GetRowIndex()));
+			AllTrackRows.Add(TPair<UMovieSceneTrack*, int32>(Track, TrackRowExtension->GetRowIndex()));
 		}
 	}
 
@@ -1163,15 +1173,19 @@ bool FOutlinerItemModelMixin::PassesFilter(const FCurveEditorTreeFilter* InFilte
 
 bool FEvaluableOutlinerItemModel::IsDeactivated() const
 {
-	const TParentFirstChildIterator<ITrackExtension> Descendants = GetDescendantsOfType<ITrackExtension>(true);
-	if (!Descendants)
+	const TParentFirstChildIterator<ITrackExtension> TrackDescendants = GetDescendantsOfType<ITrackExtension>(true);
+	const TParentFirstChildIterator<ITrackRowExtension> TrackRowDescendants = GetDescendantsOfType<ITrackRowExtension>(true);
+	
+	if (!TrackDescendants && !TrackRowDescendants)
 	{
 		return false;
 	}
 
+
+
 	bool bNoTrackAreaModels = true;
 
-	for (const TViewModelPtr<ITrackExtension>& TrackNode : Descendants)
+	for (const TViewModelPtr<ITrackExtension>& TrackNode : TrackDescendants)
 	{
 		const UMovieSceneTrack* const Track = TrackNode->GetTrack();
 		if (!IsValid(Track))
@@ -1187,19 +1201,31 @@ bool FEvaluableOutlinerItemModel::IsDeactivated() const
 
 		bNoTrackAreaModels = false;
 
-		if (const TViewModelPtr<FTrackRowModel> TrackRowModel = TrackNode.ImplicitCast())
+		if (!Track->IsEvalDisabled(/*bInCheckLocal=*/false))
 		{
-			if (!Track->IsRowEvalDisabled(TrackNode->GetRowIndex(), /*bInCheckLocal=*/false))
-			{
-				return false;
-			}
+			return false;
 		}
-		else
+	}
+
+	for (const TViewModelPtr<ITrackRowExtension>& TrackRowNode : TrackRowDescendants)
+	{
+		const UMovieSceneTrack* const Track = TrackRowNode->GetParentTrack();
+		if (!IsValid(Track))
 		{
-			if (!Track->IsEvalDisabled(/*bInCheckLocal=*/false))
-			{
-				return false;
-			}
+			continue;
+		}
+
+		const TViewModelPtr<ITrackAreaExtension> TrackAreaModel = TrackRowNode.ImplicitCast();
+		if (!TrackAreaModel->GetTrackAreaModelList())
+		{
+			continue;
+		}
+
+		bNoTrackAreaModels = false;
+
+		if (!Track->IsRowEvalDisabled(TrackRowNode->GetRowIndex(), /*bInCheckLocal=*/false))
+		{
+			return false;
 		}
 	}
 
@@ -1219,23 +1245,28 @@ void FEvaluableOutlinerItemModel::SetIsDeactivated(const bool bInIsDeactivated)
 		}
 
 		// Deactive state (dirtying, saved with asset, evaluation)
-		if (const TViewModelPtr<FTrackRowModel> TrackRowModel = TrackNode.ImplicitCast())
+		if (bInIsDeactivated != Track->IsEvalDisabled(/*bInCheckLocal=*/false))
 		{
-			if (bInIsDeactivated != Track->IsRowEvalDisabled(TrackNode->GetRowIndex(), /*bInCheckLocal=*/false))
-			{
-				Track->Modify();
-				Track->SetRowEvalDisabled(bInIsDeactivated, TrackNode->GetRowIndex());
-				bAnyChanged = true;
-			}
+			Track->Modify();
+			Track->SetEvalDisabled(bInIsDeactivated);
+			bAnyChanged = true;
 		}
-		else
+	}
+
+	for (const TViewModelPtr<ITrackRowExtension>& TrackRowNode : GetDescendantsOfType<ITrackRowExtension>(true))
+	{
+		UMovieSceneTrack* const Track = TrackRowNode->GetParentTrack();
+		if (!IsValid(Track))
 		{
-			if (bInIsDeactivated != Track->IsEvalDisabled(/*bInCheckLocal=*/false))
-			{
-				Track->Modify();
-				Track->SetEvalDisabled(bInIsDeactivated);
-				bAnyChanged = true;
-			}
+			continue;
+		}
+
+		// Deactive state (dirtying, saved with asset, evaluation)
+		if (bInIsDeactivated != Track->IsRowEvalDisabled(TrackRowNode->GetRowIndex(), /*bInCheckLocal=*/false))
+		{
+			Track->Modify();
+			Track->SetRowEvalDisabled(bInIsDeactivated, TrackRowNode->GetRowIndex());
+			bAnyChanged = true;
 		}
 	}
 

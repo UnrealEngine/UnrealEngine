@@ -392,6 +392,12 @@ int32 FSequencerEditTool_Movement::OnPaint(const FGeometry& AllottedGeometry, co
 {
 	using namespace UE::Sequencer;
 
+	// Let the drag operation paint first (for preview indicators)
+	if (DragOperation.IsValid())
+	{
+		LayerId = DragOperation->OnPaint(AllottedGeometry, MyCullingRect, OutDrawElements, LayerId);
+	}
+
 	if (CursorDecorator)
 	{
 		FSlateDrawElement::MakeBox(

@@ -5,6 +5,7 @@
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/Views/ViewUtilities.h"
 #include "SequencerUtilities.h"
 
@@ -61,10 +62,10 @@ TSharedRef<SWidget> FTimeWarpChannelModel::BuildReplaceTimeWarpSubMenu()
 
 void FTimeWarpChannelModel::PopulateReplaceTimeWarpSubMenu(FMenuBuilder& MenuBuilder)
 {
-	TViewModelPtr<ITrackExtension> Track = GetLinkedOutlinerItem().AsModel()->FindAncestorOfType<ITrackExtension>();
-	if (Track)
+	TViewModelPtr<ISectionOwnerExtension> SectionOwner = GetLinkedOutlinerItem().AsModel()->FindAncestorOfType<ISectionOwnerExtension>();
+	if (SectionOwner)
 	{
-		FSequencerUtilities::PopulateTimeWarpChannelSubMenu(MenuBuilder, Track);
+		FSequencerUtilities::PopulateTimeWarpChannelSubMenu(MenuBuilder, SectionOwner.AsWeak());
 	}
 }
 

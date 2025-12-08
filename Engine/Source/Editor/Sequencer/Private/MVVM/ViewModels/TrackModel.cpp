@@ -13,6 +13,7 @@
 #include "MVVM/ViewModels/SequenceModel.h"
 #include "MVVM/ViewModels/TrackModelLayoutBuilder.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
+#include "MVVM/ViewModels/TrackRowReorderDragDropOp.h"
 #include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/TrackRowModelStorageExtension.h"
 #include "MVVM/Views/SOutlinerTrackView.h"
@@ -87,11 +88,6 @@ FViewModelChildren FTrackModel::GetTopLevelChannels()
 UMovieSceneTrack* FTrackModel::GetTrack() const
 {
 	return WeakTrack.Get();
-}
-
-int32 FTrackModel::GetRowIndex() const
-{
-	return 0;
 }
 
 TSharedPtr<ISequencerTrackEditor> FTrackModel::GetTrackEditor() const
@@ -287,31 +283,19 @@ void FTrackModel::ForceUpdate()
 		FTrackRowModelStorageExtension* TrackRowModelStorage = SequenceModel->CastDynamic<FTrackRowModelStorageExtension>();
 		check(TrackRowModelStorage);
 
-		// We will build some info about what sections go on what row
-		// Note: the OldSections pointer is just to keep the row section models alive until we re-assign them
-		struct FRowData
-		{
-			TSharedPtr<FTrackRowModel> Row;
-			TSharedPtr<FViewModel> SectionsTail;
-			TUniquePtr<FScopedViewModelListHead> RecycledModels;
-			bool bNeedsLayout = false;
-		};
-		TArray<FRowData, TInlineAllocator<8>> RowModels;
-		RowModels.SetNum(PopulatedRows.Num());
-
 		// Create track row models for all populated rows
 		TSharedPtr<FTrackRowModel> LastTrackRowModel;
 		for (TConstSetBitIterator<> It(PopulatedRows); It; ++It)
 		{
 			const int32 RowIndex = It.GetIndex();
 
-			RowModels[RowIndex].bNeedsLayout = NumRows != PreviousLayoutNumRows;
+			bool bNeedsLayout = NumRows != PreviousLayoutNumRows;
 
 			TSharedPtr<FTrackRowModel> TrackRowModel = TrackRowModelStorage->FindModelForTrackRow(Track, RowIndex);
 			if (!TrackRowModel)
 			{
 				TrackRowModel = TrackRowModelStorage->CreateModelForTrackRow(Track, RowIndex);
-				RowModels[RowIndex].bNeedsLayout = true;
+				bNeedsLayout = true;
 			}
 
 			if (ensure(TrackRowModel))
@@ -319,54 +303,8 @@ void FTrackModel::ForceUpdate()
 				OutlinerChildren.InsertChild(TrackRowModel, LastTrackRowModel);
 				LastTrackRowModel = TrackRowModel;
 
-				RowModels[RowIndex].Row = TrackRowModel;
-
-				// Recycle sections, outliner children, and more, while keeping them alive.
-				RowModels[RowIndex].RecycledModels = MakeUnique<FScopedViewModelListHead>(TrackRowModel, EViewModelListType::Recycled);
-				FViewModelChildren RecycledRowModels = RowModels[RowIndex].RecycledModels->GetChildren();
-				TrackRowModel->GetSectionModels().MoveChildrenTo<IRecyclableExtension>(RecycledRowModels, IRecyclableExtension::CallOnRecycle);
+				TrackRowModel->RefreshLayout(bNeedsLayout);
 			}
-		}
-
-		// Add all sections to both their appropriate track rows and ourselves
-		for (UMovieSceneSection* Section : Track->GetAllSections())
-		{
-			const int32 RowIndex = Section->GetRowIndex();
-
-			TSharedPtr<FSectionModel> SectionModel = SectionModelStorage->FindModelForSection(Section);
-			if (!SectionModel && TrackEditor)
-			{
-				TSharedRef<ISequencerSection> SectionInterface = TrackEditor->MakeSectionInterface(*Section, *Track, ObjectBinding);
-				SectionModel = SectionModelStorage->CreateModelForSection(Section, SectionInterface);
-				RowModels[RowIndex].bNeedsLayout = true;
-			}
-			else if (SectionModel)
-			{
-				RowModels[RowIndex].bNeedsLayout |= SectionModel->NeedsLayout();
-			}
-
-			RowModels[RowIndex].Row->GetSectionModels().InsertChild(SectionModel, RowModels[RowIndex].SectionsTail);
-			RowModels[RowIndex].SectionsTail = SectionModel;
-		}
-
-		// Rebuild the outliner layout for each track row
-		for (FRowData& RowData : RowModels)
-		{
-			const bool bStillHasRecycledChildren = RowData.RecycledModels && !RowData.RecycledModels->GetChildren().IsEmpty();
-			if (RowData.Row && (RowData.bNeedsLayout || bStillHasRecycledChildren))
-			{
-				FViewModelChildren RecycledRowModels = RowData.RecycledModels->GetChildren();
-				RowData.Row->GetChildList(EViewModelListType::Outliner).MoveChildrenTo<IRecyclableExtension>(RecycledRowModels, IRecyclableExtension::CallOnRecycle);
-				RowData.Row->GetTopLevelChannels().MoveChildrenTo<IRecyclableExtension>(RecycledRowModels, IRecyclableExtension::CallOnRecycle);
-
-				FTrackModelLayoutBuilder LayoutBuilder(RowData.Row->AsShared());
-				for (TSharedPtr<FSectionModel> Section : RowData.Row->GetChildrenOfType<FSectionModel>(EViewModelListType::TrackArea))
-				{
-					LayoutBuilder.RefreshLayout(Section);
-				}
-			}
-			// else: unset row... it should only happen while we are dragging sections, until
-			//       we fixup row indices
 		}
 	}
 
@@ -498,7 +436,7 @@ void FTrackModel::CreateCurveModels(TArray<TUniquePtr<FCurveModel>>& OutCurveMod
 
 bool FTrackModel::GetDefaultExpansionState() const
 {
-	TViewModelListIterator<ITrackExtension> It = GetChildrenOfType<ITrackExtension>();
+	TViewModelListIterator<ITrackRowExtension> It = GetChildrenOfType<ITrackRowExtension>();
 	const bool bHasTrackRows = (bool)It;
 	if (bHasTrackRows)
 	{
@@ -757,7 +695,7 @@ EConditionableConditionState FTrackModel::GetConditionState() const
 			// Special case. If we support multiple rows, and there is only a single row, then we must also check track row metadata for a condition here, as there will be no track row model.
 			if (Track->SupportsMultipleRows() && Track->GetMaxRowIndex() == 0)
 			{
-				if (const FMovieSceneTrackRowMetadata* TrackRowMetadata = Track->FindTrackRowMetadata(GetRowIndex()))
+				if (const FMovieSceneTrackRowMetadata* TrackRowMetadata = Track->FindTrackRowMetadata(0))
 				{
 					if (TrackRowMetadata->ConditionContainer.Condition)
 					{
@@ -786,7 +724,7 @@ void FTrackModel::SetConditionEditorForceTrue(bool bEditorForceTrue)
 	UMovieSceneTrack* const Track = GetTrack();
 	if (IsValid(Track))
 	{
-		if (Track->ConditionContainer.Condition)
+		if (Track->ConditionContainer.Condition) 
 		{
 			const FScopedTransaction Transaction(NSLOCTEXT("SequencerTrackNode", "ConditionEditorForceTrue", "Set Condition Editor Force True"));
 			Track->ConditionContainer.Condition->Modify();
@@ -800,6 +738,54 @@ bool FTrackModel::CanDrag() const
 	// Can only drag root tracks at the moment
 	TSharedPtr<IObjectBindingExtension> ObjectBindingExtension = FindAncestorOfType<IObjectBindingExtension>();
 	return ObjectBindingExtension == nullptr;
+}
+
+TOptional<EItemDropZone> FTrackModel::CanAcceptDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone)
+{
+	// Check if this is a track row reorder operation
+	TSharedPtr<FTrackRowReorderDragDropOp> TrackRowReorderOp = DragDropEvent.GetOperationAs<FTrackRowReorderDragDropOp>();
+	if (TrackRowReorderOp.IsValid())
+	{
+		// Ensure the dragged rows belong to this track
+		TSharedPtr<FTrackModel> DraggedParent = TrackRowReorderOp->GetCommonParentTrack();
+		if (DraggedParent.Get() == this)
+		{
+			// Accept drops above or below track rows for reordering
+			if (InItemDropZone == EItemDropZone::AboveItem || InItemDropZone == EItemDropZone::BelowItem)
+			{
+				return InItemDropZone;
+			}
+		}
+	}
+
+	return TOptional<EItemDropZone>();
+}
+
+void FTrackModel::PerformDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone)
+{
+	TSharedPtr<FTrackRowReorderDragDropOp> TrackRowReorderOp = DragDropEvent.GetOperationAs<FTrackRowReorderDragDropOp>();
+	if (TrackRowReorderOp.IsValid())
+	{
+		// Ensure the dragged rows belong to this track
+		TSharedPtr<FTrackModel> DraggedParent = TrackRowReorderOp->GetCommonParentTrack();
+		if (DraggedParent.Get() == this && TargetModel)
+		{
+			// Get the target ITrackRowExtension
+			TViewModelPtr<ITrackRowExtension> TargetTrackRowItem = TargetModel.ImplicitCast();
+			if (TargetTrackRowItem)
+			{
+				int32 TargetRowIndex = TargetTrackRowItem->GetRowIndex();
+
+				// Adjust target based on drop zone
+				if (InItemDropZone == EItemDropZone::BelowItem)
+				{
+					TargetRowIndex++;
+				}
+
+				TrackRowReorderOp->ExecuteReorder(TargetRowIndex);
+			}
+		}
+	}
 }
 
 void FTrackModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
@@ -833,7 +819,7 @@ void FTrackModel::BuildContextMenu(FMenuBuilder& MenuBuilder)
 
 	if (Track->GetSupportedBlendTypes().Num() > 0)
 	{
-		SequencerHelpers::BuildNewSectionMenu(Sequencer, GetRowIndex() + 1, GetTrack(), MenuBuilder);
+		SequencerHelpers::BuildNewSectionMenu(Sequencer, 1, GetTrack(), MenuBuilder);
 	}
 
 	SequencerHelpers::BuildBlendingMenu(Sequencer, Track, MenuBuilder);
@@ -881,7 +867,7 @@ void FTrackModel::BuildSidebarMenu(FMenuBuilder& MenuBuilder)
 
 	if (Track->GetSupportedBlendTypes().Num() > 0)
 	{
-		SequencerHelpers::BuildNewSectionMenu(Sequencer, GetRowIndex() + 1, GetTrack(), MenuBuilder);
+		SequencerHelpers::BuildNewSectionMenu(Sequencer, 1, GetTrack(), MenuBuilder);
 	}
 
 	SequencerHelpers::BuildBlendingMenu(Sequencer, Track, MenuBuilder);
@@ -1034,6 +1020,309 @@ bool FTrackModel::FindBoundObjects(TArray<UObject*>& OutBoundObjects) const
 		}
 	}
 	return true;
+}
+
+int32 FTrackModel::GetMaxRowIndexForSectionDrag(const TSet<UMovieSceneSection*>& ExcludeSections) const
+{
+	int32 MaxRow = INDEX_NONE;
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return MaxRow;
+	}
+
+	for (UMovieSceneSection* Section : Track->GetAllSections())
+	{
+		if (!ExcludeSections.Contains(Section))
+		{
+			MaxRow = FMath::Max(MaxRow, Section->GetRowIndex() + 1);
+		}
+	}
+	return MaxRow;
+}
+
+void FTrackModel::ShiftRowsDownFromIndex(int32 StartIndex, const TSet<UMovieSceneSection*>& ExcludeSections)
+{
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return;
+	}
+
+	Track->Modify();
+
+	const TArray<UMovieSceneSection*>& AllSections = Track->GetAllSections();
+	for (UMovieSceneSection* Section : AllSections)
+	{
+		if (!ExcludeSections.Contains(Section) && Section->GetRowIndex() >= StartIndex)
+		{
+			Section->Modify();
+			Section->SetRowIndex(Section->GetRowIndex() + 1);
+		}
+	}
+}
+
+bool FTrackModel::OnSectionVerticalDrag(const FSectionVerticalDragContext& Context)
+{
+	if (!Context.Section || !Context.DraggedSections)
+	{
+		return false;
+	}
+
+	UMovieSceneTrack* Track = GetTrack();
+	if (!Track)
+	{
+		return false;
+	}
+
+	// Don't allow multi-row selection to be moved vertically
+	if (Context.bSectionsAreOnDifferentRows)
+	{
+		return false;
+	}
+
+	int32 CurrentRowIndex = Context.Section->GetRowIndex();
+	int32 TargetRowIndex = CurrentRowIndex;
+	int32 MaxRowIndex = GetMaxRowIndexForSectionDrag(*Context.DraggedSections);
+
+	// Check if we have TrackRowModel children - determines which calculation method to use
+	// (FTrackRowModel children mean the track has multiple rows with separate row models)
+	bool bHasTrackRowChildren = false;
+	for (TSharedPtr<FViewModel> ChildNode : GetChildren())
+	{
+		if (ChildNode->CastThis<FTrackRowModel>())
+		{
+			bHasTrackRowChildren = true;
+			break;
+		}
+	}
+
+	if (bHasTrackRowChildren)
+	{
+		// FTrackRowModel case - use child iteration to find target row based on geometry
+		// This is used when the track has TrackRowModel children (expanded multi-row track)
+
+		// First, find the TrackRowModel that contains the current section
+		// (this is needed for checking non-dragged sections in the current row)
+		TSharedPtr<FTrackRowModel> CurrentSectionRow;
+		for (TSharedPtr<FViewModel> ChildNode : GetChildren())
+		{
+			if (TSharedPtr<FTrackRowModel> TrackRow = ChildNode->CastThisShared<FTrackRowModel>())
+			{
+				// Check if this row contains the section
+				for (TSharedPtr<FSectionModel> SectionNode : TrackRow->GetTrackAreaModelListAs<FSectionModel>())
+				{
+					if (SectionNode->GetSection() == Context.Section)
+					{
+						CurrentSectionRow = TrackRow;
+						break;
+					}
+				}
+				if (CurrentSectionRow)
+				{
+					break;
+				}
+			}
+		}
+
+		int32 ChildIndex = 0;
+		for (TSharedPtr<FViewModel> ChildNode : GetChildren())
+		{
+			FVirtualGeometry ChildVirtualGeometry;
+			if (IGeometryExtension* ChildGeometryExtension = ChildNode->CastThis<IGeometryExtension>())
+			{
+				ChildVirtualGeometry = ChildGeometryExtension->GetVirtualGeometry();
+			}
+
+			float VirtualSectionTop = ChildVirtualGeometry.Top;
+			float VirtualSectionBottom = ChildVirtualGeometry.NestedBottom;
+
+			if (ChildIndex == 0 && (Context.VirtualMousePos.Y <= VirtualSectionTop || Context.LocalMousePos.Y <= 0))
+			{
+				// Mouse is above the first row
+				TargetRowIndex = 0;
+
+				// Check if the current row has non-dragged sections
+				// (if so, we need to shift others down instead of just moving to row 0)
+				if (CurrentSectionRow)
+				{
+					for (TSharedPtr<FSectionModel> SectionNode : CurrentSectionRow->GetTrackAreaModelListAs<FSectionModel>())
+					{
+						if (!Context.DraggedSections->Contains(SectionNode->GetSection()))
+						{
+							TargetRowIndex = -1;
+							break;
+						}
+					}
+				}
+				break;
+			}
+			else if (Context.VirtualMousePos.Y < VirtualSectionBottom)
+			{
+				TargetRowIndex = ChildIndex;
+				break;
+			}
+			else
+			{
+				TargetRowIndex = ChildIndex + 1;
+			}
+
+			++ChildIndex;
+		}
+	}
+	else
+	{
+		// Find the total height of the track - this is necessary because tracks may contain key areas, but they will not use sub tracks unless there is more than one row
+		const int32 NumRows = FMath::Max(CurrentRowIndex + 1, MaxRowIndex);
+		const FVirtualGeometry TrackVirtualGeometry = GetVirtualGeometry();
+		const float VirtualSectionHeight = TrackVirtualGeometry.NestedBottom - TrackVirtualGeometry.Top;
+		const float VirtualRowHeight = VirtualSectionHeight / NumRows;
+
+		const int32 NewIndex = FMath::FloorToInt((Context.VirtualMousePos.Y - TrackVirtualGeometry.Top) / VirtualRowHeight);
+		TargetRowIndex = FMath::Clamp(NewIndex, 0, MaxRowIndex);
+
+		// If close to the top of the track, signal to move everything else down
+		if (Context.VirtualMousePos.Y <= TrackVirtualGeometry.Top || Context.LocalMousePos.Y <= 0)
+		{
+			TargetRowIndex = -1;
+		}
+	}
+
+	// Check if anything changed
+	if (TargetRowIndex == CurrentRowIndex)
+	{
+		return false;
+	}
+
+	// Prevent flickering by only moving sections if the user has actually made an effort to do so
+	int32 TargetRowDelta = TargetRowIndex - CurrentRowIndex;
+	if (TargetRowDelta != 0 && Context.PrevMousePosY.IsSet())
+	{
+		float MouseDeltaY = Context.LocalMousePos.Y - Context.PrevMousePosY.GetValue();
+		// Check mouse has been moved in the direction of intended move
+		if ((TargetRowDelta < 0 && MouseDeltaY > 1.0f) ||
+			(TargetRowDelta > 0 && MouseDeltaY < 1.0f))
+		{
+			// Mouse was not moved in the direction the section wants to swap
+			// Assume offset is due to UI relayout and block moving the section
+			return false;
+		}
+	}
+
+	// Build list of non-dragged sections for overlap checking
+	TArray<UMovieSceneSection*> NonDraggedSections;
+	for (UMovieSceneSection* TrackSection : Track->GetAllSections())
+	{
+		if (!Context.DraggedSections->Contains(TrackSection))
+		{
+			NonDraggedSections.Add(TrackSection);
+		}
+	}
+
+	// Check if vertical movement is allowed (blend type allows overlap, or no overlap would occur)
+	// Note: We pass 0 for horizontal delta since we're only checking vertical movement here
+	if (!Context.Section->GetBlendType().IsValid() &&
+		Context.Section->OverlapsWithSections(NonDraggedSections, TargetRowDelta, 0))
+	{
+		// Section would overlap and doesn't support blending - don't allow move
+		return false;
+	}
+
+	bool bRowIndexChanged = false;
+
+	// Reached the top, move everything else we're not moving downwards
+	if (TargetRowIndex == -1)
+	{
+		// If the sections being moved are all at the top, and all others are below it, do nothing
+		bool bSectionsBeingMovedAreAtTop = true;
+		for (const FInitialRowIndex& InitialRowIndex : *Context.InitialSectionRowIndices)
+		{
+			if (!Context.DraggedSections->Contains(InitialRowIndex.Section))
+			{
+				if (Context.LowestDraggedRow.IsSet() && InitialRowIndex.RowIndex <= Context.LowestDraggedRow.GetValue())
+				{
+					bSectionsBeingMovedAreAtTop = false;
+					break;
+				}
+			}
+		}
+
+		if (!bSectionsBeingMovedAreAtTop)
+		{
+			for (const FInitialRowIndex& InitialRowIndex : *Context.InitialSectionRowIndices)
+			{
+				if (!Context.DraggedSections->Contains(InitialRowIndex.Section))
+				{
+					InitialRowIndex.Section->Modify();
+					InitialRowIndex.Section->SetRowIndex(InitialRowIndex.RowIndex + 1);
+					bRowIndexChanged = true;
+				}
+			}
+		}
+	}
+	else
+	{
+		// But first check if sections being moved are already at the bottom
+		// If the sections being moved are all at the bottom, and all others are above it, do nothing
+		bool bSectionsBeingMovedAreAtBottom = true;
+		for (const FInitialRowIndex& InitialRowIndex : *Context.InitialSectionRowIndices)
+		{
+			if (!Context.DraggedSections->Contains(InitialRowIndex.Section))
+			{
+				if (Context.HighestDraggedRow.IsSet() && InitialRowIndex.RowIndex >= Context.HighestDraggedRow.GetValue())
+				{
+					bSectionsBeingMovedAreAtBottom = false;
+					break;
+				}
+			}
+		}
+
+		if (!bSectionsBeingMovedAreAtBottom || TargetRowIndex < CurrentRowIndex)
+		{
+			Context.Section->Modify();
+			Context.Section->SetRowIndex(TargetRowIndex);
+			bRowIndexChanged = true;
+		}
+	}
+
+	// Handle auto-expansion for tracks with child rows (TrackRowModels)
+	// This matches the original FTrackRowModel expansion logic
+	if (bHasTrackRowChildren)
+	{
+		if (TargetRowIndex > 0)
+		{
+			// Targeting a row > 0 - expand if collapsed
+			if (!IsExpanded() && !bAutoExpandedDuringDrag)
+			{
+				SetExpansion(true);
+				bAutoExpandedDuringDrag = true;
+			}
+		}
+		else if (bAutoExpandedDuringDrag)
+		{
+			// Targeting row 0 or top insertion - collapse if we auto-expanded
+			SetExpansion(false);
+			bAutoExpandedDuringDrag = false;
+		}
+	}
+
+	return bRowIndexChanged;
+}
+
+void FTrackModel::OnBeginSectionVerticalDrag()
+{
+	// Reset auto-expansion tracking at the start of each drag operation
+	bAutoExpandedDuringDrag = false;
+}
+
+void FTrackModel::OnEndSectionVerticalDrag(const FSectionVerticalDragContext& Context)
+{
+	// If we auto-expanded this track during the drag, collapse it when drag ends
+	if (bAutoExpandedDuringDrag)
+	{
+		SetExpansion(false);
+		bAutoExpandedDuringDrag = false;
+	}
 }
 
 } // namespace UE::Sequencer

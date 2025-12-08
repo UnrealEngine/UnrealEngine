@@ -433,7 +433,7 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 	struct FOutlinerExtensionData
 	{
 		UMovieSceneControlRigParameterTrack* ControlRigParameterTrack = nullptr;
-		TSharedPtr<FTrackModel> TrackModel;
+		TViewModelPtr<ITrackExtension> TrackModel;
 		TViewModelPtr<FChannelGroupOutlinerModel> ChannelModel;
 		TViewModelPtr<ICurveEditorTreeItemExtension> CurveEditorItem;
 
@@ -444,7 +444,7 @@ void UAnimDetailsSelection::PropagateSelectionToCurveEditor()
 	TParentFirstChildIterator<IOutlinerExtension> CachedOutlinerExtenstionIt = OutlinerRootItem->GetDescendantsOfType<IOutlinerExtension>();
 	for (TParentFirstChildIterator<IOutlinerExtension> OutlinerExtenstionIt = CachedOutlinerExtenstionIt; OutlinerExtenstionIt; ++OutlinerExtenstionIt)
 	{
-		if (const TSharedPtr<FTrackModel> TrackModel = OutlinerExtenstionIt.GetCurrentItem()->FindAncestorOfType<FTrackModel>())
+		if (const TViewModelPtr<ITrackExtension> TrackModel = OutlinerExtenstionIt.GetCurrentItem()->FindAncestorOfType<ITrackExtension>())
 		{
 			FOutlinerExtensionData ExtensionData;
 			ExtensionData.TrackModel = TrackModel;

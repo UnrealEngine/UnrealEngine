@@ -79,11 +79,13 @@ TSharedPtr<SWidget> FCinematicShotTrackEditor::BuildOutlinerColumnWidget(const F
 	{
 		return UE::Sequencer::MakeAddButton(
 			LOCTEXT("CinematicShotText", "Shot"),
-			FOnGetContent::CreateSP(this, &FCinematicShotTrackEditor::HandleAddSubSequenceComboButtonGetMenuContent, Params.TrackModel.AsWeak()),
+			FOnGetContent::CreateSP(this, &FCinematicShotTrackEditor::HandleAddSubSequenceComboButtonGetMenuContent, Params.ViewModel.AsWeak()),
 			Params.ViewModel);
 	}
 
-	if (!Params.ViewModel->IsA<FTrackRowModel>())
+	// Only show camera lock on track-level models, not on rows or layers
+	ITrackRowExtension* TrackRowExt = Params.ViewModel->CastThis<ITrackRowExtension>();
+	if (!TrackRowExt)
 	{
 		bool bAddCameraLock = false;
 		if (ColumnName == FCommonOutlinerNames::Nav)

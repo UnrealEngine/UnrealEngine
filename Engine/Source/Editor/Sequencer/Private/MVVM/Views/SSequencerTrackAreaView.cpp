@@ -3,6 +3,7 @@
 #include "MVVM/Views/SSequencerTrackAreaView.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/ViewModels/OutlinerSpacer.h"
 #include "MVVM/ViewModels/SequencerTrackAreaViewModel.h"
 #include "MVVM/Views/SOutlinerView.h"
@@ -102,10 +103,12 @@ FReply SSequencerTrackAreaView::OnDragOver(const FGeometry& MyGeometry, const FD
 
 	if (Sequencer && DroppedItem)
 	{
-		if (TSharedPtr<ITrackExtension> TrackDestination = DroppedItem.ImplicitCast())
+		TSharedPtr<ITrackExtension> TrackDestination = DroppedItem.ImplicitCast();
+		TSharedPtr<ITrackRowExtension> TrackRowDestination = DroppedItem.ImplicitCast();
+		if (TrackDestination || TrackRowDestination)
 		{
-			UMovieSceneTrack* Track    = TrackDestination->GetTrack();
-			const int32       TrackRow = TrackDestination->GetRowIndex();
+			UMovieSceneTrack* Track    = TrackDestination ? TrackDestination->GetTrack() : TrackRowDestination->GetParentTrack();
+			const int32       TrackRow = TrackRowDestination ? TrackRowDestination->GetRowIndex() : 0;
 
 			TSharedPtr<IObjectBindingExtension> BindingExtension = DroppedItem.AsModel()->FindAncestorOfType<IObjectBindingExtension>();
 			FGuid ObjectBinding = BindingExtension ? BindingExtension->GetObjectGuid() : FGuid();
@@ -155,10 +158,11 @@ FReply SSequencerTrackAreaView::OnDrop(const FGeometry& MyGeometry, const FDragD
 	if (Sequencer && DroppedItem)
 	{
 		ITrackExtension* TrackDestination = DroppedItem->CastThis<ITrackExtension>();
-		if (TrackDestination)
+		ITrackRowExtension* TrackRowDestination = DroppedItem->CastThis<ITrackRowExtension>();
+		if (TrackDestination || TrackRowDestination)
 		{
-			UMovieSceneTrack* Track    = TrackDestination->GetTrack();
-			const int32       TrackRow = TrackDestination->GetRowIndex();
+			UMovieSceneTrack* Track    = TrackDestination ? TrackDestination->GetTrack() : TrackRowDestination->GetParentTrack();
+			const int32       TrackRow = TrackRowDestination ? TrackRowDestination->GetRowIndex() : 0;
 
 			TSharedPtr<IObjectBindingExtension> BindingExtension = DroppedItem->FindAncestorOfType<IObjectBindingExtension>();
 			FGuid ObjectBinding = BindingExtension ? BindingExtension->GetObjectGuid() : FGuid();

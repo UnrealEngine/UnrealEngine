@@ -120,6 +120,8 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 		TComponentWriter<TSharedPtr<FAnimNextEvaluationTask>> OutTasks = Allocation->WriteComponents(AnimMixerComponents->Task, WriteContext);
 		TComponentWriter<int32> OutPriorities = Allocation->WriteComponents(AnimMixerComponents->Priority, WriteContext);
 		TComponentWriter<FMovieSceneRootMotionSettings> OutRootMotionSettings = Allocation->WriteComponents(AnimMixerComponents->RootMotionSettings, WriteContext);
+		TOptionalComponentReader<TObjectPtr<UMovieSceneAnimationMixerLayer>> OptMixerLayers = Allocation->TryReadComponents(AnimMixerComponents->MixerLayer);
+		
 		for (int32 Index = 0; Index < Num; ++Index)
 		{
 			// Initialize a null (empty) task, will be written during evaluation
@@ -128,13 +130,9 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 			const FMovieSceneSkeletalAnimationComponentData& SkeletalAnim = SkeletalAnimationData[Index];
 			if (SkeletalAnim.Section)
 			{
-				UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(SkeletalAnim.Section->GetOuter());
-				
-				// If we have a mixer track, the animation decoration may already have added our target and priority
-				
-				if (MixerTrack == nullptr || !MixerTrack->MixedAnimationTarget.IsValid())
+				// If we're not on a mixer layer, set a default target and priority
+				if (!OptMixerLayers || !OptMixerLayers[Index])
 				{
-					// Set a default target- Automatic will resolve to the appropriate place, or the Anim Mixer track will override it.
 					OutAnimTargets[Index] = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
 					OutPriorities[Index] = -100000;
 				}

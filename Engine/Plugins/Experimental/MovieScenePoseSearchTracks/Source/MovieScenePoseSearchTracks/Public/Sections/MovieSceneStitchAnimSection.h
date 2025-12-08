@@ -109,7 +109,7 @@ UCLASS( MinimalAPI, DisplayName="Animation Stitch")
 class UMovieSceneStitchAnimSection
 	: public UMovieSceneSection
 	, public IMovieSceneEntityProvider
-	, public IMovieSceneAnimationSectionInterface
+	, public IMovieSceneAnimationMixerItemInterface
 {
 	GENERATED_BODY()
 
@@ -150,12 +150,7 @@ public:
 	virtual EMovieSceneChannelProxyType CacheChannelProxy() override;
 	virtual UObject* GetSourceObject() const override;
 
-	virtual int32 GetRowSortOrder() const override
-	{
-		return 0;
-	}
-
-	virtual FColor GetMixerSectionTint() const override
+	virtual FColor GetMixerItemTint() const override
 	{
 		return MixerTintOverride;
 	}

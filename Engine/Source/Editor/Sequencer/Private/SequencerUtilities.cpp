@@ -91,6 +91,7 @@
 #include "Variants/MovieSceneTimeWarpGetter.h"
 #include "UObject/UObjectIterator.h"
 #include "ObjectTools.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SequencerUtilities)
 
@@ -166,18 +167,18 @@ TSharedRef<SWidget> FSequencerUtilities::MakeAddButton(FText HoverText, FOnClick
 	return UE::Sequencer::MakeAddButton(HoverText, OnClicked, HoverState, IsEnabled);
 }
 
-void FSequencerUtilities::MakeTimeWarpMenuEntry(FMenuBuilder& MenuBuilder, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> WeakTrackModel)
+void FSequencerUtilities::MakeTimeWarpMenuEntry(FMenuBuilder& MenuBuilder, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> WeakViewModel)
 {
 	using namespace UE::Sequencer;
 
-	TViewModelPtr<ITrackExtension> TrackModel = WeakTrackModel.Pin();
-	if (!TrackModel)
+	TViewModelPtr<ISectionOwnerExtension> SectionOwner = WeakViewModel.ImplicitPin();
+	if (!SectionOwner)
 	{
 		return;
 	}
 
 	TOptional<UClass*> CommonClass;
-	for (const TViewModelPtr<FSectionModel>& SectionModel : TrackModel->GetSectionModels().IterateSubList<FSectionModel>())
+	for (const TViewModelPtr<FSectionModel>& SectionModel : SectionOwner->GetSectionModels().IterateSubList<FSectionModel>())
 	{
 		UMovieSceneSection* Section = SectionModel->GetSection();
 		if (!Section)
@@ -213,7 +214,7 @@ void FSequencerUtilities::MakeTimeWarpMenuEntry(FMenuBuilder& MenuBuilder, UE::S
 	MenuBuilder.AddSubMenu(
 		TimeWarpLabel,
 		TimeWarpToolTip,
-		FNewMenuDelegate::CreateStatic(PopulateTimeWarpChannelSubMenu, WeakTrackModel)
+		FNewMenuDelegate::CreateStatic(PopulateTimeWarpChannelSubMenu, SectionOwner.AsWeak())
 	);
 }
 
@@ -271,18 +272,25 @@ void FSequencerUtilities::PopulateTimeWarpSubMenu(FMenuBuilder& MenuBuilder, TFu
 void FSequencerUtilities::PopulateTimeWarpChannelSubMenu(FMenuBuilder& MenuBuilder, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> WeakTrackModel)
 {
 	using namespace UE::Sequencer;
+	TViewModelPtr<ISectionOwnerExtension> SectionOwner = WeakTrackModel.ImplicitPin();
+	return PopulateTimeWarpChannelSubMenu(MenuBuilder, SectionOwner.AsWeak());
+}
 
-	auto HandleTimeWarpSelection = [WeakTrackModel](TSubclassOf<UMovieSceneTimeWarpGetter> Class)
+void FSequencerUtilities::PopulateTimeWarpChannelSubMenu(FMenuBuilder& MenuBuilder, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ISectionOwnerExtension> WeakSectionOwner)
+{
+	using namespace UE::Sequencer;
+
+	auto HandleTimeWarpSelection = [WeakSectionOwner](TSubclassOf<UMovieSceneTimeWarpGetter> Class)
 	{
-		TViewModelPtr<ITrackExtension> TrackModel = WeakTrackModel.Pin();
-		if (!TrackModel)
+		TViewModelPtr<ISectionOwnerExtension> SectionOwner = WeakSectionOwner.Pin();
+		if (!SectionOwner)
 		{
 			return;
 		}
 
 		FScopedTransaction Transaction(LOCTEXT("ChangeTimeWarpType", "Changed Time Warp type"));
 
-		for (const TViewModelPtr<FSectionModel>& SectionModel : TrackModel->GetSectionModels().IterateSubList<FSectionModel>())
+		for (const TViewModelPtr<FSectionModel>& SectionModel : SectionOwner->GetSectionModels().IterateSubList<FSectionModel>())
 		{
 			UMovieSceneSection*         Section = SectionModel->GetSection();
 			FMovieSceneTimeWarpVariant* Variant = Section ? Section->GetTimeWarp() : nullptr;
@@ -298,7 +306,7 @@ void FSequencerUtilities::PopulateTimeWarpChannelSubMenu(FMenuBuilder& MenuBuild
 
 				Section->InvalidateChannelProxy();
 
-				TViewModelPtr<IOutlinerExtension> Outliner = TrackModel.ImplicitCast();
+				TViewModelPtr<IOutlinerExtension> Outliner = SectionOwner.ImplicitCast();
 				if (Outliner && !Outliner->IsExpanded())
 				{
 					Outliner->SetExpansion(true);

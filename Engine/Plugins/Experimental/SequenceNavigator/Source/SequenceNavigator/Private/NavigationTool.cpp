@@ -498,14 +498,14 @@ FNavigationToolViewModelPtr FNavigationTool::FindItem(const FNavigationToolItemI
 
 TArray<FNavigationToolViewModelPtr> FNavigationTool::TryFindItems(const FViewModelPtr& InSequencerOutlinerViewModel) const
 {
-	if (const TViewModelPtr<FTrackModel> TrackModel = InSequencerOutlinerViewModel.ImplicitCast())
+	if (const TViewModelPtr<ITrackExtension> TrackExtension = InSequencerOutlinerViewModel.ImplicitCast())
 	{
-		return FindItemsFromMovieSceneObject(TrackModel->GetTrack());
+		return FindItemsFromMovieSceneObject(TrackExtension->GetTrack());
 	}
 
-	if (const TViewModelPtr<FTrackRowModel> TrackRowModel = InSequencerOutlinerViewModel.ImplicitCast())
+	if (const TViewModelPtr<ITrackRowExtension> TrackRowExtension = InSequencerOutlinerViewModel.ImplicitCast())
 	{
-		return FindItemsFromMovieSceneObject(TrackRowModel->GetTrack());
+		return FindItemsFromMovieSceneObject(TrackRowExtension->GetParentTrack());
 	}
 
 	if (const TViewModelPtr<FObjectBindingModel> ObjectBindingModel = InSequencerOutlinerViewModel.ImplicitCast())

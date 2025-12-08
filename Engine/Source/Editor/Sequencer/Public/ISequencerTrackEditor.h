@@ -35,15 +35,13 @@ namespace UE::Sequencer
 
 struct FBuildColumnWidgetParams : UE::Sequencer::FCreateOutlinerViewParams
 {
-	FBuildColumnWidgetParams(UE::Sequencer::TViewModelPtr<UE::Sequencer::ITrackExtension> InTrack, const UE::Sequencer::FCreateOutlinerViewParams& InBaseParams)
+	FBuildColumnWidgetParams(UE::Sequencer::TViewModelPtr<UE::Sequencer::FViewModel> InViewModelItem, const UE::Sequencer::FCreateOutlinerViewParams& InBaseParams)
 		: UE::Sequencer::FCreateOutlinerViewParams(InBaseParams)
-		, ViewModel(InTrack.AsModel())
-		, TrackModel(InTrack)
+		, ViewModel(InViewModelItem.AsModel())
 	{}
 
 	/**  */
 	UE::Sequencer::FViewModelPtr ViewModel;
-	UE::Sequencer::TViewModelPtr<UE::Sequencer::ITrackExtension> TrackModel;
 };
 
 /** Data structure containing information required to build an edit widget */

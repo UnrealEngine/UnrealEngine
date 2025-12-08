@@ -1402,7 +1402,8 @@ TSharedPtr<SWidget> FAudioTrackEditor::BuildOutlinerColumnWidget(const FBuildCol
 {
 	using namespace UE::Sequencer;
 
-	UMovieSceneTrack* Track = Params.TrackModel->GetTrack();
+	TViewModelPtr<ITrackExtension> TrackModel = Params.ViewModel->FindAncestorOfType<ITrackExtension>(true);
+	UMovieSceneTrack* Track = TrackModel ? TrackModel->GetTrack() : nullptr;
 	if (!Track)
 	{
 		return SNullWidget::NullWidget;
@@ -1410,7 +1411,7 @@ TSharedPtr<SWidget> FAudioTrackEditor::BuildOutlinerColumnWidget(const FBuildCol
 
 	if (ColumnName == FCommonOutlinerNames::Edit)
 	{
-		if (Params.TrackModel.AsModel()->IsA<FTrackModel>())
+		if (TrackModel.AsModel()->IsA<FTrackModel>())
 		{
 			return SNew(AudioTrack::SLanguagePreviewComboWidget, Track->GetTypedOuter<UMovieScene>(), Track);
 		}

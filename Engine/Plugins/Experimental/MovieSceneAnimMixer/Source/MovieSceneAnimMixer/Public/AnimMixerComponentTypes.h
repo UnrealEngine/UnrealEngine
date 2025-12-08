@@ -16,6 +16,7 @@
 enum class EMovieSceneRootMotionDestination : uint8;
 
 struct FMovieSceneAnimMixerEntry;
+class UMovieSceneAnimationMixerLayer;
 
 namespace UE::MovieScene
 {
@@ -40,6 +41,7 @@ namespace UE::MovieScene
 		TComponentTypeID<EMovieSceneRootMotionDestination> RootDestination;
 		TComponentTypeID<FObjectComponent> MeshComponent;
 		TComponentTypeID<TSharedPtr<FMovieSceneMixerRootMotionComponentData>> MixerRootMotion;
+		TComponentTypeID<TObjectPtr<UMovieSceneAnimationMixerLayer>> MixerLayer;
 
 		struct
 		{

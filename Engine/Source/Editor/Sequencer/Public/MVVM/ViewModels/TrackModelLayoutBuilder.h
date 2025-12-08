@@ -31,6 +31,14 @@ struct FHierarchicalModelListRefresher
 	FHierarchicalModelListRefresher();
 	FHierarchicalModelListRefresher(TSharedPtr<FViewModel> InRoot, FViewModelChildren InExistingChildren);
 
+	// Delete copy operations
+	FHierarchicalModelListRefresher(const FHierarchicalModelListRefresher&) = delete;
+	FHierarchicalModelListRefresher& operator=(const FHierarchicalModelListRefresher&) = delete;
+
+	// Allow move operations
+	FHierarchicalModelListRefresher(FHierarchicalModelListRefresher&&) = default;
+	FHierarchicalModelListRefresher& operator=(FHierarchicalModelListRefresher&&) = default;
+
 	bool IsValid() const;
 	void Reset();
 
@@ -99,7 +107,7 @@ private:
 	TArray<TArray<FScopedViewModelListHead>> RecycledLists;
 };
 
-class FTrackModelLayoutBuilder
+class SEQUENCER_API FTrackModelLayoutBuilder
 	: private ISectionLayoutBuilder
 {
 public:

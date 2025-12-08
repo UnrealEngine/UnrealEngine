@@ -8,6 +8,7 @@
 #include "MVVM/ViewModels/ChannelModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/ViewModelIterators.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/Views/STrackAreaView.h"
 #include "MVVM/Selection/Selection.h"
 #include "EditorViewportClient.h"
@@ -662,7 +663,7 @@ void FSequencerEdMode::OnKeySelected(FViewport* Viewport, HMovieSceneKeyProxy* K
 				TSharedPtr<FSectionModel> SectionHandle = Sequencer->GetNodeTree()->GetSectionModel(Section);
 				if (SectionHandle && KeyData.KeyHandle.IsSet())
 				{
-					TParentFirstChildIterator<FChannelGroupModel> KeyAreaNodes = SectionHandle->GetParentTrackModel().AsModel()->GetDescendantsOfType<FChannelGroupModel>();
+					TParentFirstChildIterator<FChannelGroupModel> KeyAreaNodes = SectionHandle->GetParentSectionOwnerModel().AsModel()->GetDescendantsOfType<FChannelGroupModel>();
 					for (const TViewModelPtr<FChannelGroupModel>& KeyAreaNode : KeyAreaNodes)
 					{
 						TSharedPtr<FChannelModel> Channel = KeyAreaNode->GetChannel(Section);
@@ -935,6 +936,8 @@ void FSequencerEdMode::DrawAudioTracks(FPrimitiveDrawInterface* PDI)
 
 		FQualifiedFrameTime CurrentTime = Sequencer->GetLocalTime();
 
+		TSet<UMovieSceneAudioTrack*> SelectedAudioTracks;
+
 		for (TViewModelPtr<ITrackExtension> TrackModel : Sequencer->GetViewModel()->GetSelection()->Outliner.Filter<ITrackExtension>())
 		{
 			UMovieSceneAudioTrack* AudioTrack = Cast<UMovieSceneAudioTrack>(TrackModel->GetTrack());
@@ -943,7 +946,22 @@ void FSequencerEdMode::DrawAudioTracks(FPrimitiveDrawInterface* PDI)
 			{
 				continue;
 			}
+			SelectedAudioTracks.Add(AudioTrack);
+		}
+		
+		for (TViewModelPtr<ITrackRowExtension> TrackRowModel : Sequencer->GetViewModel()->GetSelection()->Outliner.Filter<ITrackRowExtension>())
+		{
+			UMovieSceneAudioTrack* AudioTrack = Cast<UMovieSceneAudioTrack>(TrackRowModel->GetParentTrack());
 
+			if (!AudioTrack)
+			{
+				continue;
+			}
+			SelectedAudioTracks.Add(AudioTrack);
+		}
+		
+		for (UMovieSceneAudioTrack* AudioTrack : SelectedAudioTracks)
+		{
 			for (UMovieSceneSection* Section : AudioTrack->GetAudioSections())
 			{
 				UMovieSceneAudioSection* AudioSection = Cast<UMovieSceneAudioSection>(Section);

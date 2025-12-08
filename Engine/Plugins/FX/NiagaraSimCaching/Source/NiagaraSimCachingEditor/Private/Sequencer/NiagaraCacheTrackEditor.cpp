@@ -27,6 +27,7 @@
 #include "Widgets/Input/SButton.h"
 #include "MVVM/ViewModels/ViewDensity.h"
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 
@@ -517,7 +518,13 @@ TSharedPtr<SWidget> FNiagaraCacheTrackEditor::BuildOutlinerColumnWidget(const FB
 		TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
 		FWeakObjectPtr BoundObject = SequencerPtr.IsValid() ? SequencerPtr->FindSpawnedObjectOrTemplate(ObjectBinding) : nullptr;
 		
-		UMovieSceneTrack* Track = Params.TrackModel->GetTrack();
+
+		UMovieSceneTrack* Track = nullptr;
+		if (TViewModelPtr<ITrackExtension> TrackModel = Params.ViewModel->FindAncestorOfType<ITrackExtension>(true))
+		{
+			Track = TrackModel->GetTrack();
+		}
+
 
 		return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()

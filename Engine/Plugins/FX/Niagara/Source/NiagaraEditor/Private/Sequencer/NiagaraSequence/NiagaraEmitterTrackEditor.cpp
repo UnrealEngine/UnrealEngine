@@ -27,6 +27,7 @@
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 #include "MVVM/Views/SOutlinerItemViewBase.h"
 #include "MVVM/Views/SOutlinerTrackColorPicker.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraEmitterTrackEditor"
 
@@ -334,8 +335,13 @@ TSharedPtr<SWidget> FNiagaraEmitterTrackEditor::BuildOutlinerColumnWidget(const 
 
 	if (ColumnName == FCommonOutlinerNames::Edit)
 	{
-		UMovieSceneNiagaraEmitterTrack* Track = CastChecked<UMovieSceneNiagaraEmitterTrack>(Params.TrackModel->GetTrack());
-		return SNew(SEmitterTrackWidget, *Track);
+		UMovieSceneNiagaraEmitterTrack* Track = nullptr;
+		if (TViewModelPtr<ITrackExtension> TrackModel = Params.ViewModel->FindAncestorOfType<ITrackExtension>(true))
+		{
+			Track = CastChecked<UMovieSceneNiagaraEmitterTrack>(TrackModel->GetTrack());
+		}
+
+		return Track ? SNew(SEmitterTrackWidget, *Track) : SNullWidget::NullWidget;;
 	}
 
 	if (ColumnName == FCommonOutlinerNames::Label)

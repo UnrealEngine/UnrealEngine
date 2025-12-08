@@ -20,6 +20,7 @@
 #include "MVVM/Views/SSequencerKeyNavigationButtons.h"
 #include "MVVM/Views/SOutlinerTrackColorPicker.h"
 #include "MVVM/Views/SOutlinerItemViewBase.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
 #include "SKeyAreaEditorSwitcher.h"
 
 namespace UE::Sequencer
@@ -241,7 +242,10 @@ TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerColumnWidget(const FBui
 {
 	using namespace UE::Sequencer;
 
-	UMovieSceneTrack* Track = Params.TrackModel->GetTrack();
+	TViewModelPtr<ITrackExtension> TrackModel = Params.ViewModel->FindAncestorOfType<ITrackExtension>(true);
+	TViewModelPtr<ITrackRowExtension> TrackRowModel = Params.ViewModel.ImplicitCast();
+	UMovieSceneTrack* Track = TrackModel ? TrackModel->GetTrack() : nullptr;
+
 	TViewModelPtr<FSequencerEditorViewModel> Editor       = Params.Editor->CastThisShared<FSequencerEditorViewModel>();
 	TViewModelPtr<IOutlinerExtension>        OutlinerItem = Params.ViewModel.ImplicitCast();
 	if (!Track || !Editor || !OutlinerItem)
@@ -267,10 +271,10 @@ TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerColumnWidget(const FBui
 
 		FBuildEditWidgetParams EditWidgetParams(Params);
 		EditWidgetParams.NodeIsHovered = IsHovered;
-		EditWidgetParams.RowIndex = Params.TrackModel->GetRowIndex();
+		EditWidgetParams.RowIndex = TrackRowModel ? TrackRowModel->GetRowIndex() : 0;
 		if (Params.ViewModel->FindAncestorOfType<ITrackExtension>())
 		{
-			EditWidgetParams.TrackInsertRowIndex = Params.TrackModel->GetRowIndex();
+			EditWidgetParams.TrackInsertRowIndex = TrackRowModel ? TrackRowModel->GetRowIndex() : 0;
 		}
 		else if (Track && Track->SupportsMultipleRows())
 		{
@@ -287,10 +291,10 @@ TSharedPtr<SWidget> FMovieSceneTrackEditor::BuildOutlinerColumnWidget(const FBui
 		// This function is a misnomer but is called this way for backwards compatibility
 		FBuildEditWidgetParams EditWidgetParams(Params);
 		EditWidgetParams.NodeIsHovered = IsHovered;
-		EditWidgetParams.RowIndex = Params.TrackModel->GetRowIndex();
+		EditWidgetParams.RowIndex = TrackRowModel ? TrackRowModel->GetRowIndex() : 0;
 		if (Params.ViewModel->FindAncestorOfType<ITrackExtension>())
 		{
-			EditWidgetParams.TrackInsertRowIndex = Params.TrackModel->GetRowIndex();
+			EditWidgetParams.TrackInsertRowIndex = TrackRowModel ? TrackRowModel->GetRowIndex() : 0;
 		}
 		else if (Track && Track->SupportsMultipleRows())
 		{

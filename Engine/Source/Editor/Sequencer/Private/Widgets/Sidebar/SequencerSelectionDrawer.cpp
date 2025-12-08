@@ -15,6 +15,7 @@
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/ViewModels/FolderModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
+#include "MVVM/ViewModels/SectionOutlinerModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/TrackRowModel.h"
 #include "PropertyEditorModule.h"
@@ -338,25 +339,34 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<FSequencer
 	TSet<TViewModelPtr<FChannelGroupOutlinerModel>> ChannelGroups;
 	TArray<TPair<TWeakObjectPtr<UMovieSceneTrack>, int32>> SelectedTrackRows;
 
+	bool bIsSectionOutliner = false;
 	for (const FViewModelPtr OutlinerItem : InSelection->Outliner)
 	{
+		if (const TViewModelPtr<ISectionOwnerExtension> SectionOwner = OutlinerItem.ImplicitCast())
+		{
+			WeakSectionObjects.Append(SectionOwner->GetSections());
+		}
+
 		if (const TViewModelPtr<ITrackExtension> TrackExtension = OutlinerItem.ImplicitCast())
 		{
-			WeakSectionObjects.Append(TrackExtension->GetSections());
 			UMovieSceneTrack* Track = TrackExtension->GetTrack();
 			if (IsValid(Track))
 			{
 				WeakTrackObjects.Add(Track);
-				// Only add a 'track row' as selected if either we have an actual 'track row' selected, or else we have a track selected and there's only a single
-				// track row, and the track allows multiple rows.
-				if (TViewModelPtr<FTrackRowModel> TrackRowModel = TrackExtension.ImplicitCast())
+				// Only add a 'track row' as selected if we have a track selected and there's only a single track row, and the track allows multiple rows.
+				if (Track->SupportsMultipleRows() && Track->GetMaxRowIndex() == 0)
 				{
-					SelectedTrackRows.Add(TPair<TWeakObjectPtr<UMovieSceneTrack>, int32>(Track, TrackExtension->GetRowIndex()));
+					SelectedTrackRows.Add(TPair<TWeakObjectPtr<UMovieSceneTrack>, int32>(Track, 0));
 				}
-				else if (Track->SupportsMultipleRows() && Track->GetMaxRowIndex() == 0)
-				{
-					SelectedTrackRows.Add(TPair<TWeakObjectPtr<UMovieSceneTrack>, int32>(Track, TrackExtension->GetRowIndex()));
-				}
+			}
+		}
+		else if (const TViewModelPtr<ITrackRowExtension> TrackRowExtension = OutlinerItem.ImplicitCast())
+		{
+			UMovieSceneTrack* Track = TrackRowExtension->GetParentTrack();
+			if (IsValid(Track))
+			{
+				WeakTrackObjects.Add(Track);
+				SelectedTrackRows.Add(TPair<TWeakObjectPtr<UMovieSceneTrack>, int32>(Track, TrackRowExtension->GetRowIndex()));
 			}
 		}
 		else if (const TViewModelPtr<FObjectBindingModel> ObjectBindingModel = OutlinerItem.ImplicitCast())
@@ -373,6 +383,10 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<FSequencer
         {
         	ChannelGroups.Add(ChannelGroupOutlinerModel);
         }
+		else if (const TViewModelPtr<FSectionOutlinerModel> SectionOutlinerModel = OutlinerItem.ImplicitCast())
+		{
+			bIsSectionOutliner = true;
+		}
 	}
 
 	if (!WeakFolderObjects.IsEmpty())
@@ -414,12 +428,12 @@ void FSequencerSelectionDrawer::BuildOutlinerDetails(const TSharedRef<FSequencer
 		SequencerHelpers::BuildEditTrackMenu(WeakSequencer, WeakTrackObjects, MenuBuilder, false);
 	}
 
-	// Only show section details for a selected track/trackrow if a single infinite section on the row
+	// Only show section details for a selected track/trackrow if a single infinite section on the row or a section outliner
 	if (WeakSectionObjects.Num() == 1 && WeakSectionObjects[0].IsValid())
 	{
 		if (UMovieSceneSection* Section = Cast<UMovieSceneSection>(WeakSectionObjects[0].Get()))
 		{
-			if (!Section->GetRange().HasLowerBound() && !Section->GetRange().HasUpperBound())
+			if (bIsSectionOutliner || (!Section->GetRange().HasLowerBound() && !Section->GetRange().HasUpperBound()))
 			{
 				SequencerHelpers::BuildEditSectionMenu(WeakSequencer, WeakSectionObjects, MenuBuilder, false);
 			}

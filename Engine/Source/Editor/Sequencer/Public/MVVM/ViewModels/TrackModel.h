@@ -16,6 +16,9 @@
 #include "MVVM/Extensions/IDraggableOutlinerExtension.h"
 #include "MVVM/Extensions/IDeletableExtension.h"
 #include "MVVM/Extensions/IConditionableExtension.h"
+#include "MVVM/Extensions/ISectionDragOwnerExtension.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
+#include "MVVM/Extensions/ITopLevelChannelHolderExtension.h"
 #include "MVVM/ViewModels/ViewModelHierarchy.h"
 #include "EventHandlers/ISignedObjectEventHandler.h"
 
@@ -36,13 +39,13 @@ namespace UE
 namespace Sequencer
 {
 
-class FSectionModel;
-
 class FTrackModel
 	: public FEvaluableOutlinerItemModel
 	, public IRenameableExtension
 	, public IResizableExtension
 	, public ITrackExtension
+	, public ISectionOwnerExtension
+	, public ITopLevelChannelHolderExtension
 	, public ITrackAreaExtension
 	, public ILockableExtension
 	, public IGroupableExtension
@@ -50,6 +53,8 @@ class FTrackModel
 	, public IDraggableOutlinerExtension
 	, public IDeletableExtension
 	, public IConditionableExtension
+	, public IOutlinerDropTargetOutlinerExtension
+	, public ISectionDragOwnerExtension
 	, public UE::MovieScene::TIntrusiveEventHandler<UE::MovieScene::ISignedObjectEventHandler>
 	, public UE::MovieScene::IDeferredSignedObjectFlushSignal
 {
@@ -60,18 +65,20 @@ public:
 		, IRenameableExtension
 		, IResizableExtension
 		, ITrackExtension
+		, ISectionOwnerExtension
+		, ITopLevelChannelHolderExtension
 		, ITrackAreaExtension
 		, ILockableExtension
 		, IGroupableExtension
 		, ISortableExtension
 		, IDraggableOutlinerExtension
 		, IDeletableExtension
-		, IConditionableExtension);
+		, IConditionableExtension
+		, IOutlinerDropTargetOutlinerExtension
+		, ISectionDragOwnerExtension);
 
 	UE_API explicit FTrackModel(UMovieSceneTrack* Track);
 	UE_API ~FTrackModel();
-
-	UE_API FViewModelChildren GetTopLevelChannels();
 
 public:
 
@@ -80,10 +87,13 @@ public:
 
 	/*~ ITrackExtension */
 	UE_API UMovieSceneTrack* GetTrack() const override;
-	UE_API int32 GetRowIndex() const override;
+	UE_API TSharedPtr<ISequencerTrackEditor> GetTrackEditor() const override;
+
+	/*~ ISectionOwnerExtension */
 	UE_API FViewModelChildren GetSectionModels() override;
 
-	UE_API TSharedPtr<ISequencerTrackEditor> GetTrackEditor() const override;
+	/*~ ITopLevelTrackHolderExtension */
+	UE_API FViewModelChildren GetTopLevelChannels() override;
 
 	/*~ ISignedObjectEventHandler */
 	UE_API void OnModifiedDirectly(UMovieSceneSignedObject*) override;
@@ -141,6 +151,10 @@ public:
 	/*~ IDraggableOutlinerExtension */
 	UE_API bool CanDrag() const override;
 
+	/*~ IOutlinerDropTargetOutlinerExtension */
+	UE_API virtual TOptional<EItemDropZone> CanAcceptDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
+	UE_API virtual void PerformDrop(const FViewModelPtr& TargetModel, const FDragDropEvent& DragDropEvent, EItemDropZone InItemDropZone) override;
+
 	/*~ FOutlinerItemModel */
 	UE_API bool HasCurves() const override;
 	UE_API void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
@@ -162,11 +176,27 @@ public:
 	/*~ FViewModel interface */
 	UE_API virtual void OnConstruct() override;
 
+
+protected:
+
+	/** Rebuilds the track's layout and child models. Override to customize track layout behavior. */
+	UE_API virtual void ForceUpdate();
+
+	/*~ ISectionDragOwnerExtension */
+	UE_API virtual void OnBeginSectionVerticalDrag() override;
+	UE_API virtual bool OnSectionVerticalDrag(const FSectionVerticalDragContext& Context) override;
+	UE_API virtual void OnEndSectionVerticalDrag(const FSectionVerticalDragContext& Context) override;
+
+protected:
+
+	/** Shift all content at StartIndex and below down by 1 row */
+	UE_API virtual void ShiftRowsDownFromIndex(int32 StartIndex, const TSet<UMovieSceneSection*>& ExcludeSections);
+
 private:
 
-	UE_API void ForceUpdate();
-
 	UE_API bool FindBoundObjects(TArray<UObject*>& OutBoundObjects) const;
+
+	int32 GetMaxRowIndexForSectionDrag(const TSet<UMovieSceneSection*>& ExcludeSections) const;
 
 	/** A second children list for the sections inside this track */
 	FViewModelListHead SectionList;
@@ -181,6 +211,9 @@ private:
 	bool bNeedsUpdate;
 
 	int32 PreviousLayoutNumRows = -1;
+
+	/** Tracks if this track was auto-expanded during a section drag operation */
+	bool bAutoExpandedDuringDrag = false;
 };
 
 } // namespace Sequencer

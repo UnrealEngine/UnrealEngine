@@ -2745,8 +2745,7 @@ void SSequencer::UpdateLayoutTree()
 
 			bool bAnyChanged = false;
 
-			for (TViewModelPtr<ITrackExtension> TrackNode
-				: Sequencer->GetNodeTree()->GetRootNode()->GetDescendantsOfType<ITrackExtension>())
+			for (TViewModelPtr<ITrackExtension> TrackNode : Sequencer->GetNodeTree()->GetRootNode()->GetDescendantsOfType<ITrackExtension>())
 			{
 				UMovieSceneTrack* const Track = TrackNode->GetTrack();
 				if (!IsValid(Track))
@@ -2762,35 +2761,47 @@ void SSequencer::UpdateLayoutTree()
 
 				const bool bLocalEvalDisabled = bIsSoloed ? false : (bIsMuted || (bAnySoloNodes && !bIsSoloed));
 
-				if (const TViewModelPtr<FTrackRowModel> TrackRowModel = TrackNode.ImplicitCast())
+				const bool bCurrentLocalEvalDisabled = Track->IsLocalEvalDisabled();
+
+				if (bLocalEvalDisabled != bCurrentLocalEvalDisabled)
 				{
-					const int32 TrackRowIndex = TrackNode->GetRowIndex();
-					const bool bCurrentLocalRowEvalDisabled = Track->IsLocalRowEvalDisabled(TrackRowIndex);
+					Track->MarkAsChanged();
+					Track->SetLocalEvalDisabled(bLocalEvalDisabled);
 
-					if (bLocalEvalDisabled != bCurrentLocalRowEvalDisabled
-						|| (bIsSoloed && (bIsSoloed != bLocalEvalDisabled)))
-					{
-						Track->MarkAsChanged();
-						if (!bLocalEvalDisabled)
-						{
-							Track->SetLocalEvalDisabled(false);
-						}
-						Track->SetLocalRowEvalDisabled(bLocalEvalDisabled, TrackRowIndex);
-
-						bAnyChanged = true;
-					}
+					bAnyChanged = true;
 				}
-				else
+			}
+
+			for (TViewModelPtr<ITrackRowExtension> TrackRowNode : Sequencer->GetNodeTree()->GetRootNode()->GetDescendantsOfType<ITrackRowExtension>())
+			{
+				UMovieSceneTrack* const Track = TrackRowNode->GetParentTrack();
+				if (!IsValid(Track))
 				{
-					const bool bCurrentLocalEvalDisabled = Track->IsLocalEvalDisabled();
+					continue;
+				}
 
-					if (bLocalEvalDisabled != bCurrentLocalEvalDisabled)
+				const ECachedMuteState MuteFlags = MuteState->GetCachedFlags(TrackRowNode);
+				const ECachedSoloState SoloFlags = SoloState->GetCachedFlags(TrackRowNode);
+
+				const bool bIsMuted = EnumHasAnyFlags(MuteFlags, ECachedMuteState::Muted | ECachedMuteState::ImplicitlyMutedByParent);
+				const bool bIsSoloed = EnumHasAnyFlags(SoloFlags, ECachedSoloState::Soloed | ECachedSoloState::ImplicitlySoloedByParent);
+
+				const bool bLocalEvalDisabled = bIsSoloed ? false : (bIsMuted || (bAnySoloNodes && !bIsSoloed));
+
+				const int32 TrackRowIndex = TrackRowNode->GetRowIndex();
+				const bool bCurrentLocalRowEvalDisabled = Track->IsLocalRowEvalDisabled(TrackRowIndex);
+
+				if (bLocalEvalDisabled != bCurrentLocalRowEvalDisabled
+					|| (bIsSoloed && (bIsSoloed != bLocalEvalDisabled)))
+				{
+					Track->MarkAsChanged();
+					if (!bLocalEvalDisabled)
 					{
-						Track->MarkAsChanged();
-						Track->SetLocalEvalDisabled(bLocalEvalDisabled);
-
-						bAnyChanged = true;
+						Track->SetLocalEvalDisabled(false);
 					}
+					Track->SetLocalRowEvalDisabled(bLocalEvalDisabled, TrackRowIndex);
+
+					bAnyChanged = true;
 				}
 			}
 
@@ -3638,7 +3649,7 @@ FPasteContextMenuArgs SSequencer::GeneratePasteArgs(FFrameNumber PasteAtTime, TS
 		{
 			if (TSharedPtr<FSectionModel> Handle = Sequencer->GetNodeTree()->GetSectionModel(Section))
 			{
-				TViewModelPtr<IOutlinerExtension> TrackModel = Handle->GetParentTrackModel().ImplicitCast();
+				TViewModelPtr<IOutlinerExtension> TrackModel = Handle->GetParentSectionOwnerModel().ImplicitCast();
 				if (TrackModel)
 				{
 					PasteIntoNodes.Add(TrackModel);
@@ -3648,7 +3659,7 @@ FPasteContextMenuArgs SSequencer::GeneratePasteArgs(FFrameNumber PasteAtTime, TS
 
 		for (FViewModelPtr SelectedNode : Sequencer->GetViewModel()->GetSelection()->Outliner)
 		{
-			if (SelectedNode->IsA<FCategoryGroupModel>() || SelectedNode->IsA<ITrackExtension>() || SelectedNode->IsA<FChannelGroupModel>())
+			if (SelectedNode->IsA<FCategoryGroupModel>() || SelectedNode->IsA<ITrackExtension>() || SelectedNode->IsA<ITrackRowExtension>() || SelectedNode->IsA<FChannelGroupModel>())
 			{
 				TViewModelPtr<IOutlinerExtension> TrackModel = CastViewModelChecked<IOutlinerExtension>(SelectedNode);
 				if (TrackModel)

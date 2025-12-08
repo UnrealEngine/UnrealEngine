@@ -14,12 +14,14 @@
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 #include "SequencerSettings.h"
 #include "MVVM/Views/ViewUtilities.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "MovieSceneToolHelpers.h"
+#include "IMovieSceneAnimMixerItemMenuProvider.h"
 
 namespace StitchAnimEditorConstants
 {
@@ -270,7 +272,8 @@ bool FStitchAnimTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& Targe
 				const FScopedTransaction Transaction(LOCTEXT("AddStitchedAnim_Transaction", "Add Stitched Animation"));
 
 				int32 RowIndex = INDEX_NONE;
-				AnimatablePropertyChanged(FOnKeyProperty::CreateRaw(this, &FStitchAnimTrackEditor::AddKeyInternal, Object, PoseSearchDatabase, Track, RowIndex));
+				TFunction<void(UMovieSceneSection*)> SectionCallback = nullptr;
+				AnimatablePropertyChanged(FOnKeyProperty::CreateRaw(this, &FStitchAnimTrackEditor::AddKeyInternal, Object, PoseSearchDatabase, Track, RowIndex, SectionCallback));
 
 				return true;
 			}
@@ -279,7 +282,26 @@ bool FStitchAnimTrackEditor::HandleAssetAdded(UObject* Asset, const FGuid& Targe
 	return false;
 }
 
+
+void FStitchAnimTrackEditor::OnInitialize()
+{
+	// Register as animation mixer item menu provider
+	IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
+}
+
+void FStitchAnimTrackEditor::OnRelease()
+{
+	// Unregister as animation mixer item menu provider
+	IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
+}
+
 void FStitchAnimTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
+{
+	// Stitch Animation menu entries are now added via PopulateObjectBindingAnimationMenu,
+	// which is called by FCommonAnimationTrackEditor::BuildObjectBindingTrackMenu
+}
+
+void FStitchAnimTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu)
 {
 	using namespace UE::PoseSearch;
 	if (ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass()) || ObjectClass->IsChildOf(UChildActorComponent::StaticClass()))
@@ -300,18 +322,35 @@ void FStitchAnimTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuild
 			if (AssetDataList.Num())
 			{
 				UMovieSceneTrack* Track = nullptr;
+				TFunction<void(UMovieSceneSection*)> SectionCallback = nullptr;
 
 				MenuBuilder.AddSubMenu(
 					LOCTEXT("AddStitchAnimation", "Stitch Animation"), NSLOCTEXT("Sequencer", "AddStitchAnimationTooltip", "Adds a stitch animation track."),
-					FNewMenuDelegate::CreateRaw(this, &FStitchAnimTrackEditor::AddAnimationSubMenu, ObjectBindings, Skeleton, Track)
+					FNewMenuDelegate::CreateRaw(this, &FStitchAnimTrackEditor::AddAnimationSubMenu, ObjectBindings, Skeleton, Track, SectionCallback)
 				);
 			}
 		}
 	}
 }
 
-TSharedRef<SWidget> FStitchAnimTrackEditor::BuildAddAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> WeakTrackModel)
+TSharedRef<SWidget> FStitchAnimTrackEditor::BuildAddAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> WeakViewModel, TFunction<void(UMovieSceneSection*)> InSectionCallback)
 {
+	using namespace UE::Sequencer;
+	TViewModelPtr<FViewModel> ViewModel = WeakViewModel.Pin();
+	if (!ViewModel)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	TViewModelPtr<ITrackExtension> TrackModel = ViewModel->FindAncestorOfType<ITrackExtension>(true);
+
+	if (!TrackModel)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	UMovieSceneTrack* Track = TrackModel->GetTrack();
+
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	TArray<FGuid> ObjectBindings;
@@ -319,26 +358,26 @@ TSharedRef<SWidget> FStitchAnimTrackEditor::BuildAddAnimationSubMenu(FGuid Objec
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("AddStitchAnimation_Label", "Add Stitch Animation"));
 	{
-		AddAnimationSubMenu(MenuBuilder, ObjectBindings, Skeleton, WeakTrackModel.Pin()->GetTrack());
+		AddAnimationSubMenu(MenuBuilder, ObjectBindings, Skeleton, Track, InSectionCallback);
 	}
 	MenuBuilder.EndSection();
 
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedRef<SWidget> FStitchAnimTrackEditor::BuildAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UMovieSceneTrack* Track)
+TSharedRef<SWidget> FStitchAnimTrackEditor::BuildAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UMovieSceneTrack* Track, TFunction<void(UMovieSceneSection*)> InSectionCallback)
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	TArray<FGuid> ObjectBindings;
 	ObjectBindings.Add(ObjectBinding);
 
-	AddAnimationSubMenu(MenuBuilder, ObjectBindings, Skeleton, Track);
+	AddAnimationSubMenu(MenuBuilder, ObjectBindings, Skeleton, Track, InSectionCallback);
 
 	return MenuBuilder.MakeWidget();
 }
 
-void FStitchAnimTrackEditor::AddAnimationSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, USkeleton* Skeleton, UMovieSceneTrack* Track)
+void FStitchAnimTrackEditor::AddAnimationSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, USkeleton* Skeleton, UMovieSceneTrack* Track, TFunction<void(UMovieSceneSection*)> InSectionCallback)
 {
 	using namespace UE::PoseSearch;
 	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
@@ -346,8 +385,8 @@ void FStitchAnimTrackEditor::AddAnimationSubMenu(FMenuBuilder& MenuBuilder, TArr
 
 	FAssetPickerConfig AssetPickerConfig;
 	{
-		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FStitchAnimTrackEditor::OnAnimationDatabaseAssetSelected, ObjectBindings, Track);
-		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw(this, &FStitchAnimTrackEditor::OnAnimationDatabaseAssetEnterPressed, ObjectBindings, Track);
+		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FStitchAnimTrackEditor::OnAnimationDatabaseAssetSelected, ObjectBindings, Track, InSectionCallback);
+		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw(this, &FStitchAnimTrackEditor::OnAnimationDatabaseAssetEnterPressed, ObjectBindings, Track, InSectionCallback);
 		AssetPickerConfig.bAllowNullSelection = false;
 		AssetPickerConfig.bAddFilterUI = true;
 		AssetPickerConfig.bShowTypeInColumnView = false;
@@ -373,7 +412,7 @@ void FStitchAnimTrackEditor::AddAnimationSubMenu(FMenuBuilder& MenuBuilder, TArr
 	MenuBuilder.AddWidget(MenuEntry.ToSharedRef(), FText::GetEmpty(), true);
 }
 
-void FStitchAnimTrackEditor::OnAnimationDatabaseAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track)
+void FStitchAnimTrackEditor::OnAnimationDatabaseAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TFunction<void(UMovieSceneSection*)> InSectionCallback)
 {
 	using namespace UE::PoseSearch;
 	FSlateApplication::Get().DismissAllMenus();
@@ -391,21 +430,21 @@ void FStitchAnimTrackEditor::OnAnimationDatabaseAssetSelected(const FAssetData& 
 		{
 			UObject* Object = SequencerPtr->FindSpawnedObjectOrTemplate(ObjectBinding);
 			int32 RowIndex = INDEX_NONE;
-			AnimatablePropertyChanged(FOnKeyProperty::CreateRaw(this, &FStitchAnimTrackEditor::AddKeyInternal, Object, PoseSearchDatabase, Track, RowIndex));
+			AnimatablePropertyChanged(FOnKeyProperty::CreateRaw(this, &FStitchAnimTrackEditor::AddKeyInternal, Object, PoseSearchDatabase, Track, RowIndex, InSectionCallback));
 		}
 	}
 }
 
-void FStitchAnimTrackEditor::OnAnimationDatabaseAssetEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track)
+void FStitchAnimTrackEditor::OnAnimationDatabaseAssetEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TFunction<void(UMovieSceneSection*)> InSectionCallback)
 {
 	if (AssetData.Num() > 0)
 	{
-		OnAnimationDatabaseAssetSelected(AssetData[0].GetAsset(), ObjectBindings, Track);
+		OnAnimationDatabaseAssetSelected(AssetData[0].GetAsset(), ObjectBindings, Track, InSectionCallback);
 	}
 }
 
 
-FKeyPropertyResult FStitchAnimTrackEditor::AddKeyInternal(FFrameNumber KeyTime, UObject* Object, UPoseSearchDatabase* PoseSearchDatabase, UMovieSceneTrack* Track, int32 RowIndex)
+FKeyPropertyResult FStitchAnimTrackEditor::AddKeyInternal(FFrameNumber KeyTime, UObject* Object, UPoseSearchDatabase* PoseSearchDatabase, UMovieSceneTrack* Track, int32 RowIndex, TFunction<void(UMovieSceneSection*)> InSectionCallback)
 {
 	FKeyPropertyResult KeyPropertyResult;
 
@@ -415,21 +454,20 @@ FKeyPropertyResult FStitchAnimTrackEditor::AddKeyInternal(FFrameNumber KeyTime, 
 	if (ObjectHandle.IsValid())
 	{
 		UMovieScene* MovieScene = GetSequencer()->GetFocusedMovieSceneSequence()->GetMovieScene();
-		UMovieSceneStitchAnimTrack* StitchAnimTrack = Cast<UMovieSceneStitchAnimTrack>(Track);
-		FMovieSceneBinding* Binding = MovieScene->FindBinding(ObjectHandle);
 
-		// Add a track if no track was specified or if the track specified doesn't belong to the tracks of the targeted guid
-		if (!StitchAnimTrack || (Binding && !Binding->GetTracks().Contains(StitchAnimTrack)))
+		// If a callback is provided (mixer case), create the section directly and let the callback handle adding it
+		if (InSectionCallback)
 		{
-			StitchAnimTrack = CastChecked<UMovieSceneStitchAnimTrack>(AddTrack(MovieScene, ObjectHandle, UMovieSceneStitchAnimTrack::StaticClass(), NAME_None), ECastCheckedType::NullAllowed);
-			KeyPropertyResult.bTrackCreated = true;
-		}
+			// Create section (outer will be set properly when callback adds it to track)
+			UMovieSceneStitchAnimSection* NewSection = NewObject<UMovieSceneStitchAnimSection>(GetTransientPackage(), NAME_None, RF_Transactional);
+			NewSection->StitchDatabase = PoseSearchDatabase;
 
-		if (ensure(StitchAnimTrack))
-		{
-			StitchAnimTrack->Modify();
+			// Set up default section timing (duplicating what AddNewAnimationOnRow does)
+			NewSection->SetRange(TRange<FFrameNumber>(KeyTime, KeyTime + (int32)FMath::FloorToInt(3.0f * MovieScene->GetTickResolution().AsDecimal())));
 
-			UMovieSceneStitchAnimSection* NewSection = Cast<UMovieSceneStitchAnimSection>(StitchAnimTrack->AddNewAnimationOnRow(KeyTime, PoseSearchDatabase, RowIndex));
+			// Call the callback to add the section to the track
+			InSectionCallback(NewSection);
+
 			KeyPropertyResult.bTrackModified = true;
 			KeyPropertyResult.SectionsCreated.Add(NewSection);
 
@@ -437,9 +475,85 @@ FKeyPropertyResult FStitchAnimTrackEditor::AddKeyInternal(FFrameNumber KeyTime, 
 			GetSequencer()->SelectSection(NewSection);
 			GetSequencer()->ThrobSectionSelection();
 		}
+		else
+		{
+			// Standard path: create dedicated track and add section normally
+			UMovieSceneStitchAnimTrack* StitchAnimTrack = Cast<UMovieSceneStitchAnimTrack>(Track);
+			FMovieSceneBinding* Binding = MovieScene->FindBinding(ObjectHandle);
+
+			// Add a track if no track was specified or if the track specified doesn't belong to the tracks of the targeted guid
+			if (!StitchAnimTrack || (Binding && !Binding->GetTracks().Contains(StitchAnimTrack)))
+			{
+				StitchAnimTrack = CastChecked<UMovieSceneStitchAnimTrack>(AddTrack(MovieScene, ObjectHandle, UMovieSceneStitchAnimTrack::StaticClass(), NAME_None), ECastCheckedType::NullAllowed);
+				KeyPropertyResult.bTrackCreated = true;
+			}
+
+			if (ensure(StitchAnimTrack))
+			{
+				StitchAnimTrack->Modify();
+
+				UMovieSceneStitchAnimSection* NewSection = Cast<UMovieSceneStitchAnimSection>(StitchAnimTrack->AddNewAnimationOnRow(KeyTime, PoseSearchDatabase, RowIndex));
+				KeyPropertyResult.bTrackModified = true;
+				KeyPropertyResult.SectionsCreated.Add(NewSection);
+
+				GetSequencer()->EmptySelection();
+				GetSequencer()->SelectSection(NewSection);
+				GetSequencer()->ThrobSectionSelection();
+			}
+		}
 	}
 
 	return KeyPropertyResult;
+}
+
+const UClass* FStitchAnimTrackEditor::GetHandledMixerItemClass() const
+{
+	return UMovieSceneStitchAnimSection::StaticClass();
+}
+
+void FStitchAnimTrackEditor::PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex)
+{
+	using namespace UE::PoseSearch;
+
+	if (ObjectBindings.Num() == 0 || !Sequencer.IsValid() || !Track)
+	{
+		return;
+	}
+
+	USkeleton* Skeleton = AcquireSkeletonFromObjectGuid(ObjectBindings[0], Sequencer);
+	if (!Skeleton)
+	{
+		return;
+	}
+
+	// Create a callback that will add the section to the mixer track at the specified row or with auto row
+	auto SectionCallback = [Track, RowIndex](UMovieSceneSection* Section)
+	{
+		if (UMovieSceneCommonAnimationTrack* CommonTrack = Cast<UMovieSceneCommonAnimationTrack>(Track))
+		{
+			if (RowIndex != INDEX_NONE)
+			{
+				// Use the specified row index
+				Section->SetRowIndex(RowIndex);
+				CommonTrack->AddSection(*Section);
+			}
+			else
+			{
+				// Use auto-row assignment
+				CommonTrack->AddSectionWithAutoRow(Section);
+			}
+		}
+	};
+
+	// Wrap the stitch animation menu in a submenu
+	MenuBuilder.AddSubMenu(
+		LOCTEXT("AddStitchAnimation", "Stitch Animation"),
+		LOCTEXT("AddStitchAnimationTooltip", "Adds a stitch animation section"),
+		FNewMenuDelegate::CreateLambda([this, ObjectBindings, Skeleton, Track, SectionCallback](FMenuBuilder& SubMenuBuilder)
+		{
+			AddAnimationSubMenu(SubMenuBuilder, ObjectBindings, Skeleton, Track, SectionCallback);
+		})
+	);
 }
 
 TSharedPtr<SWidget> FStitchAnimTrackEditor::BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params)
@@ -448,7 +562,8 @@ TSharedPtr<SWidget> FStitchAnimTrackEditor::BuildOutlinerEditWidget(const FGuid&
 
 	if (Skeleton)
 	{
-		FOnGetContent HandleGetAddButtonContent = FOnGetContent::CreateSP(this, &FStitchAnimTrackEditor::BuildAddAnimationSubMenu, ObjectBinding, Skeleton, Params.TrackModel.AsWeak());
+		TFunction<void(UMovieSceneSection*)> SectionCallback = nullptr;
+		FOnGetContent HandleGetAddButtonContent = FOnGetContent::CreateSP(this, &FStitchAnimTrackEditor::BuildAddAnimationSubMenu, ObjectBinding, Skeleton, Params.ViewModel.AsWeak(), SectionCallback);
 		return UE::Sequencer::MakeAddButton(LOCTEXT("AnimationText", "Stitch Animation"), HandleGetAddButtonContent, Params.ViewModel);
 	}
 	else
@@ -567,7 +682,8 @@ FReply FStitchAnimTrackEditor::OnDrop(const FDragDropEvent& DragDropEvent, const
 			{
 				UObject* BoundObject = SequencerPtr.IsValid() ? SequencerPtr->FindSpawnedObjectOrTemplate(DragDropParams.TargetObjectGuid) : nullptr;
 
-				AnimatablePropertyChanged(FOnKeyProperty::CreateRaw(this, &FStitchAnimTrackEditor::AddKeyInternal, BoundObject, PoseSearchDatabase, DragDropParams.Track.Get(), DragDropParams.RowIndex));
+				TFunction<void(UMovieSceneSection*)> SectionCallback = nullptr;
+				AnimatablePropertyChanged(FOnKeyProperty::CreateRaw(this, &FStitchAnimTrackEditor::AddKeyInternal, BoundObject, PoseSearchDatabase, DragDropParams.Track.Get(), DragDropParams.RowIndex, SectionCallback));
 
 				bAnyDropped = true;
 			}

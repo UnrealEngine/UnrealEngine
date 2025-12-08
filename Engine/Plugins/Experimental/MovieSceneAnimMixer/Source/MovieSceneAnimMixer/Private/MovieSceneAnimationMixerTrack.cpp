@@ -9,6 +9,11 @@
 #include "AnimMixerComponentTypes.h"
 #include "Misc/AxisDisplayInfo.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
+#include "MovieSceneAnimationTrackDecoration.h"
+#include "MovieSceneAnimationMixerLayer.h"
+#include "MovieScene.h"
+#include "MovieSceneSequence.h"
+#include "MovieSceneTrack.h"
 
 #define LOCTEXT_NAMESPACE "MovieSceneAnimationMixerTrack"
 
@@ -186,25 +191,25 @@ void UMovieSceneAnimationSectionDecoration::ExtendEntityImpl(UMovieSceneEntitySy
 	using namespace UE::MovieScene;
 	FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 
-	UMovieSceneAnimationMixerTrack* AnimationMixerTrack = GetTypedOuter<UMovieSceneAnimationMixerTrack>();
+	UMovieSceneSection* Section = GetTypedOuter<UMovieSceneSection>();
+	UMovieSceneAnimationMixerLayer* MixerLayer = MixerTrack ? MixerTrack->GetLayerForSection(Section) : nullptr;
 
 	TInstancedStruct<FMovieSceneMixedAnimationTarget> Target;
-	if (AnimationMixerTrack != nullptr && AnimationMixerTrack->MixedAnimationTarget.IsValid())
+	if (MixerTrack != nullptr && MixerTrack->MixedAnimationTarget.IsValid())
 	{
-		Target = AnimationMixerTrack->MixedAnimationTarget;
+		Target = MixerTrack->MixedAnimationTarget;
 	}
 	else
 	{
 		Target = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
 	}
 
-	UMovieSceneSection* SectionOuter = GetTypedOuter<UMovieSceneSection>();
-
 	OutImportedEntity->AddBuilder(
 		FEntityBuilder()
 		.AddTag(FMovieSceneTracksComponentTypes::Get()->Tags.AnimMixerPoseProducer)
-		.Add(AnimMixerComponents->Target, Target)		
-		.Add(AnimMixerComponents->Priority, SectionOuter ? SectionOuter->GetRowIndex() : GetRowSortOrder())
+		.Add(AnimMixerComponents->Target, Target)
+		.Add(AnimMixerComponents->Priority, MixerLayer ? MixerLayer->GetLayerIndex() : 0)
+		.Add(AnimMixerComponents->MixerLayer, MixerLayer)
 		.AddMutualComponents()
 	);
 }
@@ -218,79 +223,63 @@ UMovieSceneAnimationMixerTrack::UMovieSceneAnimationMixerTrack(const FObjectInit
 	TrackTint = FColor(66, 56, 88, 255);
 	bSupportsDefaultSections = false;
 #endif
+
+	MixedAnimationTarget = TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make();
 }
 
 
 bool UMovieSceneAnimationMixerTrack::SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const
 {
-	return SectionClass.Get()->ImplementsInterface(IMovieSceneAnimationSectionInterface::UClassType::StaticClass())
-		|| SectionClass.Get() == UMovieSceneSkeletalAnimationSection::StaticClass();
+	return SectionClass.Get()->ImplementsInterface(UMovieSceneAnimationMixerItemInterface::StaticClass());
 }
 
 bool UMovieSceneAnimationMixerTrack::FixRowIndices()
 {
-	// Group sections by their type on different rows
-	TSortedMap<UClass*, TArray<UMovieSceneSection*>> SectionsByType;
-	for (UMovieSceneSection* Section : AnimationSections)
-	{
-		SectionsByType.FindOrAdd(Section->GetClass()).Add(Section);
-	}
-
-	bool bMadeChanges = false;
-	int32 CurrentRowIndex = 0;
-
-	TArray<UClass*> SortedSectionTypes;
-	SectionsByType.GenerateKeyArray(SortedSectionTypes);
-
-	Algo::SortBy(SortedSectionTypes, [](UClass* Class){
-		IMovieSceneAnimationSectionInterface* Interface = Cast<IMovieSceneAnimationSectionInterface>(Class->GetDefaultObject());
-		return Interface ? Interface->GetRowSortOrder() : 0;
-	});
-
-	for (UClass* Key : SortedSectionTypes)
-	{
-		TArray<UMovieSceneSection*>& SectionsOfType = SectionsByType.FindChecked(Key);
-
-		// Sort the sections
-		Algo::SortBy(SectionsOfType, &UMovieSceneSection::GetRowIndex);
-
-		int32 PreviousIndex = SectionsOfType[0]->GetRowIndex();
-		for (UMovieSceneSection* Section : SectionsOfType)
-		{
-			const int32 ThisIndex = Section->GetRowIndex();
-			if (PreviousIndex != ThisIndex)
-			{
-				++CurrentRowIndex;
-				PreviousIndex = ThisIndex;
-			}
-
-			if (ThisIndex != CurrentRowIndex)
-			{
-				bMadeChanges = true;
-				Section->SetRowIndex(CurrentRowIndex);
-			}
-		}
-
-		++CurrentRowIndex;
-	}
-
-	return bMadeChanges;
+	// Do nothing with row indices here- our rows are layers and we can have empty ones.
+	return false;
 }
 
 void UMovieSceneAnimationMixerTrack::OnSectionAddedImpl(UMovieSceneSection* Section)
 {
-	if (UMovieSceneSkeletalAnimationSection* AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section))
+	if (Section)
 	{
-		UMovieSceneAnimationSectionDecoration* NewDecoration = NewObject<UMovieSceneAnimationSectionDecoration>(AnimSection, UMovieSceneAnimationSectionDecoration::StaticClass(), NAME_None, RF_Transactional);
-		AnimSection->AddDecoration(NewDecoration);
+		UMovieSceneAnimationSectionDecoration* NewDecoration = NewObject<UMovieSceneAnimationSectionDecoration>(Section, UMovieSceneAnimationSectionDecoration::StaticClass(), NAME_None, RF_Transactional);
+		NewDecoration->MixerTrack = this;
+		Section->AddDecoration(NewDecoration);
 
-		UMovieSceneAnimationBaseTransformDecoration* BaseTransform = NewObject<UMovieSceneAnimationBaseTransformDecoration>(AnimSection, UMovieSceneAnimationBaseTransformDecoration::StaticClass(), NAME_None, RF_Transactional);
-		AnimSection->AddDecoration(BaseTransform);
+		if (UMovieSceneSkeletalAnimationSection* AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section))
+		{
+			UMovieSceneAnimationBaseTransformDecoration* BaseTransform = NewObject<UMovieSceneAnimationBaseTransformDecoration>(AnimSection, UMovieSceneAnimationBaseTransformDecoration::StaticClass(), NAME_None, RF_Transactional);
+			AnimSection->AddDecoration(BaseTransform);
+		}
+
+#if WITH_EDITOR
+		if (IMovieSceneAnimationMixerItemInterface* AnimationItemInterface = Cast<IMovieSceneAnimationMixerItemInterface>(Section))
+		{
+			Section->SetColorTint(AnimationItemInterface->GetMixerItemTint());
+		}
+#endif
+
+		// Create/update layer for this section
+		int32 RowIndex = Section->GetRowIndex();
+		UMovieSceneAnimationMixerLayer* Layer = GetOrCreateLayer(RowIndex);
+		if (Layer)
+		{
+			Layer->AddSection(Section);
+		}
 	}
+}
 
-	if (IMovieSceneAnimationSectionInterface* AnimationSectionInterface = Cast<IMovieSceneAnimationSectionInterface>(Section))
+void UMovieSceneAnimationMixerTrack::OnSectionRemovedImpl(UMovieSceneSection* Section)
+{
+	// Remove section from its layer
+	if (Section)
 	{
-		Section->SetColorTint(AnimationSectionInterface->GetMixerSectionTint());
+		UMovieSceneAnimationMixerLayer* Layer = GetLayerForSection(Section);
+		if (Layer)
+		{
+			Layer->RemoveSection(Section);
+		}
 	}
 }
 
@@ -299,16 +288,7 @@ void UMovieSceneAnimationMixerTrack::OnSectionAddedImpl(UMovieSceneSection* Sect
 
 FText UMovieSceneAnimationMixerTrack::GetTrackRowDisplayName(int32 RowIndex) const
 {
-	// Row display name is defined by the first section in that row
-	for (UMovieSceneSection* Section : AnimationSections)
-	{
-		if (Section->GetRowIndex() == RowIndex)
-		{
-			return Section->GetClass()->GetDisplayNameText();
-		}
-	}
-
-	return Super::GetTrackRowDisplayName(RowIndex);
+	return FText::Format(LOCTEXT("AnimMixer", "Mix Layer {0}"), RowIndex);
 }
 
 FText UMovieSceneAnimationMixerTrack::GetDefaultDisplayName() const
@@ -322,6 +302,221 @@ bool UMovieSceneAnimationMixerTrack::CanRename() const
 }
 
 #endif // WITH_EDITORONLY_DATA
+
+
+UMovieSceneTrack* UMovieSceneAnimationMixerTrack::AddChildTrack(FGuid ObjectBinding, TSubclassOf<UMovieSceneTrack> TrackClass, int32 RowIndex)
+{
+	if (UMovieSceneSequence* OuterSequence = GetTypedOuter<UMovieSceneSequence>())
+	{
+		if (UMovieScene* MovieScene = OuterSequence->GetMovieScene())
+		{
+			if (ObjectBinding.IsValid())
+			{
+				Modify();
+				UMovieSceneTrack* NewTrack = NewObject<UMovieSceneTrack>(this, TrackClass, NAME_None, RF_Transactional);
+				// Set that this is a child track. This ensures it will be not be listed with the main tracks of the sequence
+				NewTrack->ParentTrack = this;
+				if (MovieScene->AddGivenTrack(NewTrack, ObjectBinding))
+				{
+					ChildTracks.Add(NewTrack, RowIndex);
+
+					// Add track decoration to the child track- this handles adding required components to entities the track manages
+					UMovieSceneAnimationTrackDecoration* Decoration = NewObject<UMovieSceneAnimationTrackDecoration>(NewTrack, NAME_None, RF_Transactional);
+					Decoration->MixerTrack = this;
+					NewTrack->AddDecoration(Decoration);
+
+					// Create/update layer for this child track
+					UMovieSceneAnimationMixerLayer* Layer = GetOrCreateLayer(RowIndex);
+					if (Layer)
+					{
+						Layer->SetChildTrack(NewTrack);
+					}
+
+					return NewTrack;
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
+int32 UMovieSceneAnimationMixerTrack::GetNextChildTrackRowIndex() const
+{
+	int32 MaxRowIndex = -1;
+	for (const auto& Pair : ChildTracks)
+	{
+		MaxRowIndex = FMath::Max(MaxRowIndex, Pair.Value);
+	}
+	return MaxRowIndex + 1;
+}
+
+void UMovieSceneAnimationMixerTrack::AddSectionWithAutoRow(UMovieSceneSection* Section)
+{
+	if (!Section)
+	{
+		return;
+	}
+
+	// Rename the section to have this track as the outer
+	Section->Rename(nullptr, this);
+
+	// Compute next available row considering both sections and child tracks
+	int32 NextRowIndex = ComputeNextAvailableRowIndex();
+
+	// Assign next available row
+	Section->SetRowIndex(NextRowIndex);
+
+	// Add the section
+	AddSection(*Section);
+}
+
+int32 UMovieSceneAnimationMixerTrack::ComputeNextAvailableRowIndex() const
+{
+	return Layers.Num();
+}
+
+void UMovieSceneAnimationMixerTrack::GetAllChildTracks(TArray<TObjectPtr<UMovieSceneTrack>>& OutChildTracks) const
+{
+	ChildTracks.GenerateKeyArray(OutChildTracks);
+}
+
+void UMovieSceneAnimationMixerTrack::RemoveChildTrack(UMovieSceneTrack* Track)
+{
+	if (!Track)
+	{
+		return;
+	}
+
+	Modify();
+
+
+	// Remove child track reference from its layer
+	UMovieSceneAnimationMixerLayer* Layer = GetLayerForChildTrack(Track);
+	if (Layer)
+	{
+		Layer->SetChildTrack(nullptr);
+	}
+
+	ChildTracks.Remove(Track);
+
+	// Remove track decoration (if it exists)
+	Track->RemoveDecoration(UMovieSceneAnimationTrackDecoration::StaticClass());
+
+	if (UMovieSceneSequence* OuterSequence = GetTypedOuter<UMovieSceneSequence>())
+	{
+		if (UMovieScene* MovieScene = OuterSequence->GetMovieScene())
+		{
+			MovieScene->RemoveTrack(*Track);
+		}
+	}
+}
+
+UMovieSceneTrack* UMovieSceneAnimationMixerTrack::GetChildTrackAtRow(int32 RowIndex) const
+{
+	for (const auto& Pair : ChildTracks)
+	{
+		if (Pair.Value == RowIndex)
+		{
+			return Pair.Key;
+		}
+	}
+	return nullptr;
+}
+
+bool UMovieSceneAnimationMixerTrack::IsChildTrack(UMovieSceneTrack* Track) const
+{
+	return ChildTracks.Contains(Track);
+}
+
+int32 UMovieSceneAnimationMixerTrack::GetChildTrackRow(UMovieSceneTrack* Track) const
+{
+	const int32* RowPtr = ChildTracks.Find(Track);
+
+	return RowPtr ? *RowPtr : INDEX_NONE;
+}
+
+void UMovieSceneAnimationMixerTrack::SetChildTrackRow(UMovieSceneTrack* Track, int32 NewRowIndex)
+{
+	if (!Track || !IsChildTrack(Track))
+	{
+		return;
+	}
+
+	int32 OldRowIndex = GetChildTrackRow(Track);
+	if (OldRowIndex == NewRowIndex)
+	{
+		return;
+	}
+
+	Modify();
+
+	ChildTracks[Track] = NewRowIndex;
+}
+
+UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::GetOrCreateLayer(int32 RowIndex)
+{
+	// Find existing layer at this row index
+	for (UMovieSceneAnimationMixerLayer* Layer : Layers)
+	{
+		if (Layer)
+		{
+			int32 LayerIndex = Layers.IndexOfByKey(Layer);
+			if (LayerIndex == RowIndex)
+			{
+				return Layer;
+			}
+		}
+	}
+
+	// Create new layer
+	Modify();
+	UMovieSceneAnimationMixerLayer* NewLayer = NewObject<UMovieSceneAnimationMixerLayer>(this, NAME_None, RF_Transactional);
+
+	// Insert at correct position to keep array sorted by row index
+	if (RowIndex >= Layers.Num())
+	{
+		// Expand array if needed
+		Layers.SetNum(RowIndex + 1);
+	}
+
+	Layers[RowIndex] = NewLayer;
+	return NewLayer;
+}
+
+UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::GetLayer(int32 RowIndex) const
+{
+	if (Layers.IsValidIndex(RowIndex))
+	{
+		return Layers[RowIndex];
+	}
+	return nullptr;
+}
+
+UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::GetLayerForSection(UMovieSceneSection* Section) const
+{
+	if (!Section)
+	{
+		return nullptr;
+	}
+
+	int32 RowIndex = Section->GetRowIndex();
+	return GetLayer(RowIndex);
+}
+
+UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::GetLayerForChildTrack(UMovieSceneTrack* Track) const
+{
+	if (!Track)
+	{
+		return nullptr;
+	}
+
+	const int32* RowIndex = ChildTracks.Find(Track);
+	if (RowIndex)
+	{
+		return GetLayer(*RowIndex);
+	}
+	return nullptr;
+}
 
 
 #undef LOCTEXT_NAMESPACE

@@ -6,6 +6,7 @@
 #include "Rendering/DrawElements.h"
 #include "Widgets/SBoxPanel.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Features/IModularFeatures.h"
 #include "GameFramework/Actor.h"
 #include "AssetRegistry/AssetData.h"
 #include "Animation/AnimSequenceBase.h"
@@ -95,6 +96,7 @@
 #include "TimeToPixel.h"
 #include "SequencerUtilities.h"
 #include "SequencerAnimationOverride.h"
+#include "MVVM/ViewModels/ViewModelIterators.h"
 
 #define LOCTEXT_NAMESPACE "FCommonAnimationTrackEditor"
 
@@ -1400,7 +1402,7 @@ void FCommonAnimationTrackEditor::OnInitialize()
 
 	++FCommonAnimationTrackEditor::NumberActive;
 
-	// Activate the default mode in case FEditorModeTools::Tick isn't run before here. 
+	// Activate the default mode in case FEditorModeTools::Tick isn't run before here.
 	// This can be removed once a general fix for UE-143791 has been implemented.
 	GLevelEditorModeTools().ActivateDefaultMode();
 
@@ -1410,8 +1412,8 @@ void FCommonAnimationTrackEditor::OnInitialize()
 	{
 		EditMode->SetSequencer(GetSequencer());
 	}
-
 }
+
 void FCommonAnimationTrackEditor::OnRelease()
 {
 	--FCommonAnimationTrackEditor::NumberActive;
@@ -1433,7 +1435,6 @@ void FCommonAnimationTrackEditor::OnRelease()
 	{
 		GLevelEditorModeTools().DeactivateMode(FSkeletalAnimationTrackEditMode::ModeName);
 	}
-
 }
 
 void FCommonAnimationTrackEditor::AddReferencedObjects(FReferenceCollector& Collector)
@@ -2056,36 +2057,63 @@ void FCommonAnimationTrackEditor::ConstructObjectBindingTrackMenu(FMenuBuilder& 
 
 void FCommonAnimationTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
-	if (ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass()) || ObjectClass->IsChildOf(UChildActorComponent::StaticClass()))
+	if (!ObjectClass || (!ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) && !ObjectClass->IsChildOf(AActor::StaticClass()) && !ObjectClass->IsChildOf(UChildActorComponent::StaticClass())))
 	{
-		const TSharedPtr<ISequencer> ParentSequencer = GetSequencer();
+		return;
+	}
 
-		USkeleton* Skeleton = AcquireSkeletonFromObjectGuid(ObjectBindings[0], GetSequencer());
+	// Collect all animation menu providers and sort by priority
+	TArray<IMovieSceneAnimMixerItemMenuProvider*> Providers = IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimMixerItemMenuProvider>(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName());
+	Providers.Sort([](IMovieSceneAnimMixerItemMenuProvider& A, IMovieSceneAnimMixerItemMenuProvider& B)
+	{
+		return A.GetObjectBindingAnimationMenuPriority() < B.GetObjectBindingAnimationMenuPriority();
+	});
 
-		if (Skeleton)
-		{
-			// Load the asset registry module
-			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	// Check if the Animation Mixer plugin is enabled
+	const bool bAnimationMixerEnabled = FModuleManager::Get().IsModuleLoaded(TEXT("MovieSceneAnimMixerEditor"));
 
-			// Collect a full list of assets with the specified class
-			TArray<FAssetData> AssetDataList;
-			AssetRegistryModule.Get().GetAssetsByClass(UAnimSequenceBase::StaticClass()->GetClassPathName(), AssetDataList, true);
-
-			if (AssetDataList.Num())
+	if (bAnimationMixerEnabled)
+	{
+		// Create an "Animation" submenu containing all animation-related track options
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("AddAnimationSubmenu", "Animation"),
+			NSLOCTEXT("Sequencer", "AddAnimationSubmenuTooltip", "Add animation-related tracks."),
+			FNewMenuDelegate::CreateLambda([Providers, ObjectBindings, ObjectClass](FMenuBuilder& SubMenuBuilder)
 			{
-				UMovieSceneTrack* Track = nullptr;
-
-				MenuBuilder.AddSubMenu(
-					LOCTEXT("AddAnimation", "Animation"), NSLOCTEXT("Sequencer", "AddAnimationTooltip", "Adds an animation track."),
-					FNewMenuDelegate::CreateRaw(this, &FCommonAnimationTrackEditor::AddAnimationSubMenu, ObjectBindings, Skeleton, Track)
-				);
-			}
+				for (IMovieSceneAnimMixerItemMenuProvider* Provider : Providers)
+				{
+					Provider->PopulateObjectBindingAnimationMenu(SubMenuBuilder, ObjectBindings, ObjectClass, /*bIsInsideSubmenu=*/ true);
+				}
+			})
+		);
+	}
+	else
+	{
+		// Add animation menu entries directly to the top-level menu
+		for (IMovieSceneAnimMixerItemMenuProvider* Provider : Providers)
+		{
+			Provider->PopulateObjectBindingAnimationMenu(MenuBuilder, ObjectBindings, ObjectClass, /*bIsInsideSubmenu=*/ false);
 		}
 	}
 }
 
-TSharedRef<SWidget> FCommonAnimationTrackEditor::BuildAddAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> WeakTrackModel)
+TSharedRef<SWidget> FCommonAnimationTrackEditor::BuildAddAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> WeakViewModel)
 {
+	TViewModelPtr<FViewModel> ViewModel = WeakViewModel.Pin();
+	if (!ViewModel)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	TViewModelPtr<ITrackExtension> TrackModel = ViewModel->FindAncestorOfType<ITrackExtension>(true);
+
+	if (!TrackModel)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	UMovieSceneTrack* Track = TrackModel->GetTrack();
+
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	TArray<FGuid> ObjectBindings;
@@ -2094,14 +2122,14 @@ TSharedRef<SWidget> FCommonAnimationTrackEditor::BuildAddAnimationSubMenu(FGuid 
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("TimeWarp_Label", "Time Warp"));
 	{
-		FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, WeakTrackModel);
+		FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, WeakViewModel);
 	}
 	MenuBuilder.EndSection();
 
 
 	MenuBuilder.BeginSection(NAME_None, LOCTEXT("AddAnimation_Label", "Add Animation"));
 	{
-		AddAnimationSubMenu(MenuBuilder, ObjectBindings, Skeleton, WeakTrackModel.Pin()->GetTrack());
+		AddAnimationSubMenu(MenuBuilder, ObjectBindings, Skeleton, Track);
 	}
 	MenuBuilder.EndSection();
 
@@ -2138,15 +2166,15 @@ bool FCommonAnimationTrackEditor::ShouldFilterAsset(const FAssetData& AssetData)
 	return ((EAdditiveAnimationType)AdditiveTypeEnum->GetValueByName(*EnumString) == AAT_RotationOffsetMeshSpace);
 }
 
-void FCommonAnimationTrackEditor::AddAnimationSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, USkeleton* Skeleton, UMovieSceneTrack* Track)
+void FCommonAnimationTrackEditor::AddAnimationSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, USkeleton* Skeleton, UMovieSceneTrack* Track, int32 RowIndex)
 {
 	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
 	UMovieSceneSequence* Sequence = SequencerPtr.IsValid() ? SequencerPtr->GetFocusedMovieSceneSequence() : nullptr;
 
 	FAssetPickerConfig AssetPickerConfig;
 	{
-		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw( this, &FCommonAnimationTrackEditor::OnAnimationAssetSelected, ObjectBindings, Track);
-		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw( this, &FCommonAnimationTrackEditor::OnAnimationAssetEnterPressed, ObjectBindings, Track);
+		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FCommonAnimationTrackEditor::OnAnimationAssetSelected, ObjectBindings, Track, RowIndex);
+		AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw(this, &FCommonAnimationTrackEditor::OnAnimationAssetEnterPressed, ObjectBindings, Track, RowIndex);
 		AssetPickerConfig.bAllowNullSelection = false;
 		AssetPickerConfig.bAddFilterUI = true;
 		AssetPickerConfig.bShowTypeInColumnView = false;
@@ -2188,7 +2216,7 @@ bool FCommonAnimationTrackEditor::FilterAnimSequences(const FAssetData& AssetDat
 	return false;
 }
 
-void FCommonAnimationTrackEditor::OnAnimationAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track)
+void FCommonAnimationTrackEditor::OnAnimationAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, int32 RowIndex)
 {
 	FSlateApplication::Get().DismissAllMenus();
 
@@ -2204,17 +2232,16 @@ void FCommonAnimationTrackEditor::OnAnimationAssetSelected(const FAssetData& Ass
 		for (FGuid ObjectBinding : ObjectBindings)
 		{
 			UObject* Object = SequencerPtr->FindSpawnedObjectOrTemplate(ObjectBinding);
-			int32 RowIndex = INDEX_NONE;
 			AnimatablePropertyChanged(FOnKeyProperty::CreateRaw(this, &FCommonAnimationTrackEditor::AddKeyInternal, Object, AnimSequence, Track, RowIndex));
 		}
 	}
 }
 
-void FCommonAnimationTrackEditor::OnAnimationAssetEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track)
+void FCommonAnimationTrackEditor::OnAnimationAssetEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, int32 RowIndex)
 {
 	if (AssetData.Num() > 0)
 	{
-		OnAnimationAssetSelected(AssetData[0].GetAsset(), ObjectBindings, Track);
+		OnAnimationAssetSelected(AssetData[0].GetAsset(), ObjectBindings, Track, RowIndex);
 	}
 }
 
@@ -2285,7 +2312,7 @@ TSharedPtr<SWidget> FCommonAnimationTrackEditor::BuildOutlinerEditWidget(const F
 
 	if (Skeleton)
 	{
-		FOnGetContent HandleGetAddButtonContent = FOnGetContent::CreateSP(this, &FCommonAnimationTrackEditor::BuildAddAnimationSubMenu, ObjectBinding, Skeleton, Params.TrackModel.AsWeak());
+		FOnGetContent HandleGetAddButtonContent = FOnGetContent::CreateSP(this, &FCommonAnimationTrackEditor::BuildAddAnimationSubMenu, ObjectBinding, Skeleton, Params.ViewModel.AsWeak());
 		return UE::Sequencer::MakeAddButton(LOCTEXT("AnimationText", "Animation"), HandleGetAddButtonContent, Params.ViewModel);
 	}
 	else

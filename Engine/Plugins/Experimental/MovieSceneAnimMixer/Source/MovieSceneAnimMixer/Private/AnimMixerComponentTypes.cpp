@@ -47,6 +47,7 @@ namespace UE::MovieScene
 		ComponentRegistry->NewComponentType(&MixerRootMotion, TEXT("Root Motion"));
 		ComponentRegistry->NewComponentType(&MixerEntry, TEXT("MixerEntry"));
 		ComponentRegistry->NewComponentType(&RootDestination, TEXT("Root Destination"));
+		ComponentRegistry->NewComponentType(&MixerLayer, TEXT("Mixer Layer"));
 
 
 		Tags.RequiresBlending = ComponentRegistry->NewTag(TEXT("Requires Blending"));
@@ -59,6 +60,7 @@ namespace UE::MovieScene
 		ComponentRegistry->Factories.DuplicateChildComponent(MeshComponent);
 		ComponentRegistry->Factories.DuplicateChildComponent(MixerRootMotion);
 		ComponentRegistry->Factories.DuplicateChildComponent(RootDestination);
+		ComponentRegistry->Factories.DuplicateChildComponent(MixerLayer);
 
 		ComponentRegistry->Factories.DefineChildComponent(RootDestination, MixerRootMotion);
 		ComponentRegistry->Factories.DefineChildComponent(Task, MixerEntry);

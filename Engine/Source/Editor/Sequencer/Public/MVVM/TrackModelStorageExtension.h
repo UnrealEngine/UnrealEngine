@@ -4,6 +4,7 @@
 
 #include "UObject/ObjectKey.h"
 #include "MVVM/Extensions/DynamicExtensionContainer.h"
+#include "MVVM/ViewModelPtr.h"
 #include "EventHandlers/ISequenceDataEventHandler.h"
 #include "ISequencerModule.h"
 
@@ -17,6 +18,7 @@ namespace Sequencer
 class FTrackModel;
 class FSequenceModel;
 class FViewModel;
+class ITrackExtension;
 
 class FTrackModelStorageExtension
 	: public IDynamicExtension
@@ -33,7 +35,14 @@ public:
 
 	TSharedPtr<FTrackModel> CreateModelForTrack(UMovieSceneTrack* InTrack, TSharedPtr<FViewModel> DesiredParent = nullptr);
 
+	/** Find the model for a track - returns FTrackModel for backwards compatibility */
 	SEQUENCER_API TSharedPtr<FTrackModel> FindModelForTrack(UMovieSceneTrack* InTrack) const;
+
+	/** Find the registered track extension for a track */
+	SEQUENCER_API TViewModelPtr<ITrackExtension> FindTrackExtensionForTrack(UMovieSceneTrack* InTrack) const;
+
+	/** Register a track extension for a track */
+	SEQUENCER_API void RegisterTrackExtensionForTrack(UMovieSceneTrack* InTrack, TViewModelPtr<ITrackExtension> InModel);
 
 private:
 
@@ -44,7 +53,7 @@ private:
 
 	TArray<FOnCreateTrackModel> TrackModelCreators;
 
-	TMap<FObjectKey, TWeakPtr<FTrackModel>> TrackToModel;
+	TMap<FObjectKey, TWeakViewModelPtr<ITrackExtension>> TrackToModel;
 	FSequenceModel* OwnerModel;
 };
 

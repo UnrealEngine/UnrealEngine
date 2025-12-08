@@ -6,6 +6,7 @@
 #include "Templates/SubclassOf.h"
 #include "MovieSceneTrackEditor.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
+#include "IMovieSceneAnimMixerItemMenuProvider.h"
 
 DECLARE_DELEGATE_RetVal_ThreeParams(TSharedRef<ISequencerSection>, FOnMakeSectionInterfaceDelegate, UMovieSceneSection&, UMovieSceneTrack&, FGuid);
 
@@ -14,6 +15,7 @@ namespace UE::Sequencer
 
 class FAnimationMixerTrackEditor
 	: public FCommonAnimationTrackEditor
+	, public IMovieSceneAnimMixerItemMenuProvider
 {
 public:
 
@@ -40,10 +42,18 @@ public:
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	virtual TSharedPtr<SWidget> BuildOutlinerColumnWidget(const FBuildColumnWidgetParams& Params, const FName& ColumnName) override;
 	virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
+	virtual void OnInitialize() override;
+	virtual void OnRelease() override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
 	virtual const FSlateBrush* GetIconBrush() const override;
 	virtual TSubclassOf<UMovieSceneCommonAnimationTrack> GetTrackClass() const override;
+
+	// IMovieSceneAnimMixerItemMenuProvider interface
+	virtual const UClass* GetHandledMixerItemClass() const override;
+	virtual void PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex) override;
+	virtual void PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu) override;
+	virtual int32 GetObjectBindingAnimationMenuPriority() const override { return 0; } // Highest priority - appears first
 
 private:
 	using FCommonAnimationTrackEditor::BuildAddAnimationSubMenu;

@@ -108,7 +108,7 @@ public:
 protected:
 
 	/** The nodes currently being dragged. */
-	TArray<TWeakViewModelPtr<IOutlinerExtension>> WeakViewModels;
+	TArray<TWeakViewModelPtr<IOutlinerExtension>> WeakViewModels; 
 	
 	/** Default string to show as hover text */
 	FText DefaultHoverText;

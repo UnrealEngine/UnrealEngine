@@ -32,6 +32,7 @@ namespace Sequencer
 {
 
 class ITrackExtension;
+class ISectionOwnerExtension;
 class FChannelModel;
 struct FOverlappingSections;
 
@@ -85,10 +86,13 @@ public:
 	/** Gets the section interface */
 	UE_API TSharedPtr<ISequencerSection> GetSectionInterface() const;
 
-	/** Gets the parent track or track row model */
+	/** Gets the parent section owner model (which could be a track, track row, or something else like a mixer layer) */
+	UE_API TViewModelPtr<ISectionOwnerExtension> GetParentSectionOwnerModel() const;
+
+	/** Gets the ancestor track model */
 	UE_API TViewModelPtr<ITrackExtension> GetParentTrackModel() const;
 
-	/** Gets the parent track or track row model as an ITrackExtension */
+	/** Gets the ancestor track model as an ITrackExtension */
 	UE_API TViewModelPtr<ITrackExtension> GetParentTrackExtension() const;
 
 	/** Gets an array of sections that underlap the specified section */

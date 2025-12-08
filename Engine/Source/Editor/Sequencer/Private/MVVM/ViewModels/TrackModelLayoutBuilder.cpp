@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TrackModelLayoutBuilder.h"
+#include "MVVM/ViewModels/TrackModelLayoutBuilder.h"
 
 #include "Channels/MovieSceneChannelEditorData.h"
 #include "Channels/MovieSceneChannelHandle.h"

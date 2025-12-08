@@ -53,6 +53,22 @@ public:
 	/** Adds a new animation to this track on the next available/non-overlapping row */
 	 virtual UMovieSceneSection* AddNewAnimation(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence) { return AddNewAnimationOnRow(KeyTime, AnimSequence, INDEX_NONE); }
 
+	/** Adds a section to the track with automatically computed row index. For mixer tracks, computes row based on existing sections and child tracks. */
+	UE_API virtual void AddSectionWithAutoRow(UMovieSceneSection* Section);
+
+	/** Computes the next available row index. For mixer tracks, considers both sections and child tracks. */
+	UE_API virtual int32 ComputeNextAvailableRowIndex() const;
+
+	/** Adds a child track of the specified class at the given row index. Only valid for mixer tracks. */
+	virtual UMovieSceneTrack* AddChildTrack(FGuid ObjectBinding, TSubclassOf<UMovieSceneTrack> TrackClass, int32 RowIndex)
+	{
+		checkf(false, TEXT("AddChildTrack is only valid for UMovieSceneAnimationMixerTrack"));
+		return nullptr;
+	}
+
+	/** Gets all child tracks. Only valid for mixer tracks. Base implementation returns empty array. */
+	virtual void GetAllChildTracks(TArray<TObjectPtr<UMovieSceneTrack>>& OutChildTracks) const {}
+
 	UE_API virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
 	UE_API virtual UMovieSceneSection* CreateNewSection() override;
 	UE_API virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;

@@ -190,10 +190,10 @@ void FSequencerTrackFilter_HideIsolate::IsolateCategoryGroupTracks(const TSet<TW
 		const TViewModelPtr<FCategoryGroupModel> CategoryGroupModel = Track.AsModel()->FindAncestorOfType<FCategoryGroupModel>(true);
 		if (CategoryGroupModel.IsValid())
 		{
-			const TViewModelPtr<FTrackModel> ParentTrack = Track.AsModel()->FindAncestorOfType<FTrackModel>();
+			const TViewModelPtr<ITrackExtension> ParentTrack = Track.AsModel()->FindAncestorOfType<ITrackExtension>();
 			if (ParentTrack.IsValid())
 			{
-				IsolateChildCategoryGroups(ParentTrack);
+				IsolateChildCategoryGroups(ParentTrack.ImplicitCast());
 			}
 		}
 		else

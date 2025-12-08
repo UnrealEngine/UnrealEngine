@@ -3,6 +3,7 @@
 #include "Sequencer/ControlRigParameterTrackEditor.h"
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModels/SectionModel.h"
@@ -120,6 +121,8 @@
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
 #include "Editor/Constraints/ConstraintCreationOptions.h"
 #include "RigVMCore/RigVMMemoryStorageStruct.h"
+#include "IMovieSceneAnimMixerItemMenuProvider.h"
+#include "Tracks/MovieSceneCommonAnimationTrack.h"
 
 
 #define LOCTEXT_NAMESPACE "FControlRigParameterTrackEditor"
@@ -511,6 +514,9 @@ void FControlRigParameterTrackEditor::OnInitialize()
 
 		return false;
 	});
+
+	// Register as animation mixer item menu provider
+	IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
 }
 
 FControlRigParameterTrackEditor::~FControlRigParameterTrackEditor()
@@ -739,7 +745,10 @@ void FControlRigParameterTrackEditor::OnRelease()
 			OnMovieSceneChannelChangedHandle.Reset();
 		}
 	}
-	
+
+	// Unregister as animation mixer item menu provider
+	IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
+
 	AcquiredResources.Release();
 }
 
@@ -1379,8 +1388,26 @@ static void IterateTracksInMovieScene(const UMovieScene& InMovieScene, TFunction
 				InCallback(CRTrack);
 			}
 		}
+
+		// Also check for Control Rig child tracks within animation tracks (e.g., Animation Mixer)
+		TArray<UMovieSceneTrack*> AllTracks = InMovieScene.FindTracks(UMovieSceneCommonAnimationTrack::StaticClass(), Binding.GetObjectGuid(), NAME_None);
+		for (UMovieSceneTrack* Track : AllTracks)
+		{
+			if (UMovieSceneCommonAnimationTrack* AnimTrack = Cast<UMovieSceneCommonAnimationTrack>(Track))
+			{
+				TArray<TObjectPtr<UMovieSceneTrack>> ChildTracks;
+				AnimTrack->GetAllChildTracks(ChildTracks);
+				for (UMovieSceneTrack* ChildTrack : ChildTracks)
+				{
+					if (UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(ChildTrack))
+					{
+						InCallback(CRTrack);
+					}
+				}
+			}
+		}
 	}
-	
+
 	for (UMovieSceneTrack* Track : InMovieScene.GetTracks())
 	{
 		if (UMovieSceneControlRigParameterTrack* CRTrack = Cast<UMovieSceneControlRigParameterTrack>(Track))
@@ -1764,11 +1791,17 @@ bool FControlRigParameterTrackEditor::FRecreateRigOperator::IsEditingObject(UObj
 
 void FControlRigParameterTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
+	// Control Rig menu entries are now added via PopulateObjectBindingAnimationMenu,
+	// which is called by FCommonAnimationTrackEditor::BuildObjectBindingTrackMenu
+}
+
+void FControlRigParameterTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu)
+{
 	if(!ObjectClass)
 	{
 		return;
 	}
-	
+
 	if (ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) ||
 		ObjectClass->IsChildOf(AActor::StaticClass()) ||
 		ObjectClass->IsChildOf(UChildActorComponent::StaticClass()))
@@ -1797,10 +1830,11 @@ void FControlRigParameterTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& 
 		if (Skeleton)
 		{
 			UMovieSceneTrack* Track = nullptr;
+			TFunction<UMovieSceneControlRigParameterTrack* (FGuid)> InTrackCreationCallback = nullptr;
 			MenuBuilder.AddSubMenu(
 				LOCTEXT("ControlRigText", "Control Rig"),
 				FText(),
-				FNewMenuDelegate::CreateSP(this, &FControlRigParameterTrackEditor::HandleAddTrackSubMenu, ObjectBindings, Track));
+				FNewMenuDelegate::CreateSP(this, &FControlRigParameterTrackEditor::HandleAddTrackSubMenu, ObjectBindings, Track, InTrackCreationCallback));
 		}
 	}
 }
@@ -1838,7 +1872,7 @@ bool FControlRigParameterTrackEditor::IsToggleFilterAssetByAnimatableControls()
 	return bFilterAssetByAnimatableControls;
 }
 
-void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track)
+void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TFunction<UMovieSceneControlRigParameterTrack* (FGuid)> InTrackCreationCallback)
 {
 	if (CVarEnableAdditiveControlRigs->GetBool())
 	{
@@ -1908,7 +1942,7 @@ void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBu
 			LOCTEXT("FKControlRigTooltip", "Adds the FK Control Rig"),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateSP(this, &FControlRigParameterTrackEditor::AddFKControlRig, BoundObject, ObjectBindings[0]),
+				FExecuteAction::CreateSP(this, &FControlRigParameterTrackEditor::AddFKControlRig, BoundObject, ObjectBindings[0], InTrackCreationCallback),
 				FCanExecuteAction::CreateLambda([ExistingRigs]()
 				{
 					if (!ExistingRigs.Contains(UFKControlRig::StaticClass()))
@@ -1928,8 +1962,8 @@ void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBu
 			AssetPickerConfig.bShowTypeInColumnView = false;
 			AssetPickerConfig.bFocusSearchBoxWhenOpened = true;
 			AssetPickerConfig.bForceShowPluginContent = true;
-			AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FControlRigParameterTrackEditor::AddControlRig, BoundObject, ObjectBindings[0]);
-			AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw(this, &FControlRigParameterTrackEditor::AddControlRig, BoundObject, ObjectBindings[0]);
+			AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FControlRigParameterTrackEditor::AddControlRig, BoundObject, ObjectBindings[0], InTrackCreationCallback);
+			AssetPickerConfig.OnAssetEnterPressed = FOnAssetEnterPressed::CreateRaw(this, &FControlRigParameterTrackEditor::AddControlRig, BoundObject, ObjectBindings[0], InTrackCreationCallback);
 			AssetPickerConfig.RefreshAssetViewDelegates.Add(&RefreshControlRigPickerDelegate);
 			AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateLambda([this, ExistingRigs, Skeleton](const FAssetData& AssetData)
 			{
@@ -1979,6 +2013,38 @@ void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBu
 
 		MenuBuilder.AddWidget(MenuEntry.ToSharedRef(), FText::GetEmpty(), true);
 	}
+}
+
+const UClass* FControlRigParameterTrackEditor::GetHandledMixerItemClass() const
+{
+	return UMovieSceneControlRigParameterTrack::StaticClass();
+}
+
+void FControlRigParameterTrackEditor::PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex)
+{
+	UMovieSceneCommonAnimationTrack* CommonTrack = Cast<UMovieSceneCommonAnimationTrack>(Track);
+	if (!CommonTrack)
+	{
+		return;
+	}
+
+	// Create track creation callback that adds the track as a child of the mixer track
+	auto TrackCreationCallback = [CommonTrack, RowIndex](FGuid ObjectBinding) -> UMovieSceneControlRigParameterTrack*
+	{
+		// Use the provided row index if valid, otherwise compute next available
+		int32 NewRowIndex = (RowIndex != INDEX_NONE) ? RowIndex : CommonTrack->ComputeNextAvailableRowIndex();
+		return Cast<UMovieSceneControlRigParameterTrack>(CommonTrack->AddChildTrack(ObjectBinding, UMovieSceneControlRigParameterTrack::StaticClass(), NewRowIndex));
+	};
+
+	// Wrap the control rig menu in a submenu with mixer-specific track creation
+	MenuBuilder.AddSubMenu(
+		LOCTEXT("AddControlRig", "Control Rig"),
+		LOCTEXT("AddControlRigTooltip", "Adds a control rig track with FK Control Rig option and asset picker"),
+		FNewMenuDelegate::CreateLambda([this, ObjectBindings, Track, TrackCreationCallback](FMenuBuilder& SubMenuBuilder)
+		{
+			HandleAddTrackSubMenu(SubMenuBuilder, ObjectBindings, Track, TrackCreationCallback);
+		})
+	);
 }
 
 bool FControlRigParameterTrackEditor::IsControlRigAllowed(const FAssetData& AssetData, TArray<UClass*> ExistingRigs, USkeleton* Skeleton)
@@ -2148,7 +2214,7 @@ static TArray<UMovieSceneControlRigParameterTrack*> GetExistingControlRigTracksF
 	return ExistingControlRigTracks;
 }
 
-static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer> SharedSequencer , UMovieSceneSequence* Sequence, const UClass* InClass, FGuid ObjectBinding, UControlRig* InExistingControlRig, bool bIsAdditiveControlRig)
+static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer> SharedSequencer , UMovieSceneSequence* Sequence, const UClass* InClass, FGuid ObjectBinding, UControlRig* InExistingControlRig, bool bIsAdditiveControlRig, TFunction<UMovieSceneControlRigParameterTrack* (FGuid)> InTrackCreationCallback)
 {
 	FSlateApplication::Get().DismissAllMenus();
 	if (!InClass || !InClass->IsChildOf(UControlRig::StaticClass()) ||
@@ -2182,7 +2248,7 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer>
 		ExistingRigTracks = GetExistingControlRigTracksForSkeletalMeshComponent(OwnerMovieScene, SkeletalMeshComponent);
 	}
 	
-	UMovieSceneControlRigParameterTrack* Track = Cast<UMovieSceneControlRigParameterTrack>(OwnerMovieScene->AddTrack(UMovieSceneControlRigParameterTrack::StaticClass(), ObjectBinding));
+	UMovieSceneControlRigParameterTrack* Track = InTrackCreationCallback ? InTrackCreationCallback(ObjectBinding) : Cast<UMovieSceneControlRigParameterTrack>(OwnerMovieScene->AddTrack(UMovieSceneControlRigParameterTrack::StaticClass(), ObjectBinding));
 	if (Track)
 	{
 		TArray<FName> ExistingObjectNames;
@@ -2298,7 +2364,7 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer>
 	}
 	return nullptr;
 }
-static UMovieSceneTrack* FindOrCreateControlRigTrack(TSharedPtr<ISequencer>& Sequencer, UWorld* World, const UClass* ControlRigClass, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig)
+static UMovieSceneTrack* FindOrCreateControlRigTrack(TSharedPtr<ISequencer>& Sequencer, UWorld* World, const UClass* ControlRigClass, const FMovieSceneBindingProxy& InBinding, bool bIsLayeredControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
 	UMovieScene* MovieScene = InBinding.Sequence ? InBinding.Sequence->GetMovieScene() : nullptr;
 	UMovieSceneTrack* BaseTrack = nullptr;
@@ -2319,7 +2385,7 @@ static UMovieSceneTrack* FindOrCreateControlRigTrack(TSharedPtr<ISequencer>& Seq
 				}
 			}
 
-			UMovieSceneControlRigParameterTrack* Track = AddControlRig(Sequencer, InBinding.Sequence, ControlRigClass, InBinding.BindingID, nullptr, bIsLayeredControlRig);
+			UMovieSceneControlRigParameterTrack* Track = AddControlRig(Sequencer, InBinding.Sequence, ControlRigClass, InBinding.BindingID, nullptr, bIsLayeredControlRig, InTrackCreationCallback);
 
 			if (Track)
 			{
@@ -2330,49 +2396,49 @@ static UMovieSceneTrack* FindOrCreateControlRigTrack(TSharedPtr<ISequencer>& Seq
 	return BaseTrack;
 }
 
-void FControlRigParameterTrackEditor::AddControlRig(const UClass* InClass, UObject* BoundActor, FGuid ObjectBinding, UControlRig* InExistingControlRig)
+void FControlRigParameterTrackEditor::AddControlRig(const UClass* InClass, UObject* BoundActor, FGuid ObjectBinding, UControlRig* InExistingControlRig, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
 	TSharedPtr<ISequencer> Sequencer = GetSequencer();
 	if (!Sequencer)
 	{
 		return;
 	}
-	
+
 	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
 	UMovieSceneSequence* Sequence = Sequencer->GetFocusedMovieSceneSequence();
 	FMovieSceneBindingProxy BindingProxy(ObjectBinding, Sequence);
 
-	//UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrack.. in 5.5 we will redo this but for 
+	//UControlRigSequencerEditorLibrary::FindOrCreateControlRigTrack.. in 5.5 we will redo this but for
 	//5.4.4 we can't change headers so for now we just make the change here locally
-	if (UMovieSceneTrack* Track = FindOrCreateControlRigTrack(Sequencer, World, InClass, BindingProxy, bIsLayeredControlRig))
+	if (UMovieSceneTrack* Track = FindOrCreateControlRigTrack(Sequencer, World, InClass, BindingProxy, bIsLayeredControlRig, InTrackCreationCallback))
 	{
 		BindControlRig(CastChecked<UMovieSceneControlRigParameterTrack>(Track)->GetControlRig());
 	}
 }
 
-void FControlRigParameterTrackEditor::AddControlRig(const FAssetData& InAsset, UObject* BoundActor, FGuid ObjectBinding)
+void FControlRigParameterTrackEditor::AddControlRig(const FAssetData& InAsset, UObject* BoundActor, FGuid ObjectBinding, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
 	if (UControlRigBlueprint* ControlRigBlueprint = Cast<UControlRigBlueprint>(InAsset.GetAsset()))
 	{
-		AddControlRig(ControlRigBlueprint->GetRigVMBlueprintGeneratedClass(), BoundActor, ObjectBinding);
+		AddControlRig(ControlRigBlueprint->GetRigVMBlueprintGeneratedClass(), BoundActor, ObjectBinding, nullptr, InTrackCreationCallback);
 	}
 	else if (UControlRigBlueprintGeneratedClass* GeneratedClass = Cast<UControlRigBlueprintGeneratedClass>(InAsset.GetAsset()))
 	{
-		AddControlRig(GeneratedClass, BoundActor, ObjectBinding);
+		AddControlRig(GeneratedClass, BoundActor, ObjectBinding, nullptr, InTrackCreationCallback);
 	}
 }
 
-void FControlRigParameterTrackEditor::AddControlRig(const TArray<FAssetData>& InAssets, UObject* BoundActor, FGuid ObjectBinding)
+void FControlRigParameterTrackEditor::AddControlRig(const TArray<FAssetData>& InAssets, UObject* BoundActor, FGuid ObjectBinding, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
 	if (InAssets.Num() > 0)
 	{
-		AddControlRig(InAssets[0], BoundActor, ObjectBinding);	
+		AddControlRig(InAssets[0], BoundActor, ObjectBinding, InTrackCreationCallback);
 	}
 }
 
-void FControlRigParameterTrackEditor::AddFKControlRig(UObject* BoundActor, FGuid ObjectBinding)
+void FControlRigParameterTrackEditor::AddFKControlRig(UObject* BoundActor, FGuid ObjectBinding, TFunction<UMovieSceneControlRigParameterTrack*(FGuid)> InTrackCreationCallback)
 {
-	AddControlRig(UFKControlRig::StaticClass(), BoundActor, ObjectBinding);
+	AddControlRig(UFKControlRig::StaticClass(), BoundActor, ObjectBinding, nullptr, InTrackCreationCallback);
 }
 
 void FControlRigParameterTrackEditor::AddControlRig(UClass* InClass, UObject* BoundActor, FGuid ObjectBinding)
@@ -3185,9 +3251,9 @@ void FControlRigParameterTrackEditor::OnSelectionChanged(TArray<UMovieSceneTrack
 
 			for (FViewModelPtr ViewModel : Sequencer->GetViewModel()->GetSelection()->Outliner)
 			{
-				if (TViewModelPtr<FTrackRowModel> TrackRowModel = ViewModel.ImplicitCast())
+				if (TViewModelPtr<ISectionOwnerExtension> SectionOwnerExtension = ViewModel.ImplicitCast())
 				{
-					for (UMovieSceneSection* Section : TrackRowModel->GetSections())
+					for (UMovieSceneSection* Section : SectionOwnerExtension->GetSections())
 					{
 						if (UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section))
 						{
@@ -5443,9 +5509,9 @@ void FControlRigParameterTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBu
 	if (bIsSection)
 	{
 		TArray<TWeakObjectPtr<UObject>> TrackSections;
-		for (UE::Sequencer::TViewModelPtr<UE::Sequencer::ITrackExtension> TrackExtension : GetSequencer()->GetViewModel()->GetSelection()->Outliner.Filter<UE::Sequencer::ITrackExtension>())
+		for (UE::Sequencer::TViewModelPtr<UE::Sequencer::ISectionOwnerExtension> SectionOwnerExtension : GetSequencer()->GetViewModel()->GetSelection()->Outliner.Filter<UE::Sequencer::ISectionOwnerExtension>())
 		{
-			for (UMovieSceneSection* Section : TrackExtension->GetSections())
+			for (UMovieSceneSection* Section : SectionOwnerExtension->GetSections())
 			{
 				TrackSections.Add(Section);
 			}
@@ -5477,16 +5543,20 @@ void FControlRigParameterTrackEditor::BuildTrackContextMenu(FMenuBuilder& MenuBu
 	{
 		MenuBuilder.BeginSection("Control Rig", LOCTEXT("ControlRig", "Control Rig"));
 		{
-			MenuBuilder.AddWidget(
-				SNew(SSpinBox<int32>)
-				.MinValue(0)
-				.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-				.ToolTipText(LOCTEXT("OrderTooltip", "Order for this Control Rig to evaluate compared to others on the same binding, higher number means earlier evaluation"))
-				.Value_Lambda([Track]() { return Track->GetPriorityOrder(); })
-				.OnValueChanged_Lambda([Track](int32 InValue) { Track->SetPriorityOrder(InValue); })
-				,
-				LOCTEXT("Order", "Order")
-			);
+			// Don't show priority order for child tracks, it's handled by the layers in the anim mixer
+			if (Track->ParentTrack == nullptr)
+			{
+				MenuBuilder.AddWidget(
+					SNew(SSpinBox<int32>)
+					.MinValue(0)
+					.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+					.ToolTipText(LOCTEXT("OrderTooltip", "Order for this Control Rig to evaluate compared to others on the same binding, higher number means earlier evaluation"))
+					.Value_Lambda([Track]() { return Track->GetPriorityOrder(); })
+					.OnValueChanged_Lambda([Track](int32 InValue) { Track->SetPriorityOrder(InValue); })
+					,
+					LOCTEXT("Order", "Order")
+				);
+			}
 
 			if (CVarEnableAdditiveControlRigs->GetBool())
 			{

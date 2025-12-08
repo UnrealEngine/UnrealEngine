@@ -12,6 +12,7 @@
 #include "ISequencerSection.h"
 #include "MovieSceneTrackEditor.h"
 #include "SequencerCoreFwd.h"
+#include "IMovieSceneAnimMixerItemMenuProvider.h"
 
 #define UE_API MOVIESCENETOOLS_API
 
@@ -36,7 +37,9 @@ class ITrackExtension;
 /**
  * Tools for animation tracks
  */
-class FCommonAnimationTrackEditor : public FMovieSceneTrackEditor, public FGCObject
+class FCommonAnimationTrackEditor
+	: public FMovieSceneTrackEditor
+	, public FGCObject
 {
 public:
 	/**
@@ -84,9 +87,9 @@ protected:
 	virtual TSubclassOf<UMovieSceneCommonAnimationTrack> GetTrackClass() const = 0;
 
 	/** Animation sub menu */
-	UE_API TSharedRef<SWidget> BuildAddAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> TrackModel);
+	UE_API TSharedRef<SWidget> BuildAddAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel> WeakViewModel);
 	UE_API TSharedRef<SWidget> BuildAnimationSubMenu(FGuid ObjectBinding, USkeleton* Skeleton, UMovieSceneTrack* Track);
-	UE_API void AddAnimationSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, USkeleton* Skeleton, UMovieSceneTrack* Track);
+	UE_API void AddAnimationSubMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, USkeleton* Skeleton, UMovieSceneTrack* Track, int32 RowIndex = INDEX_NONE);
 
 	/** Filter only compatible skeletons */
 	UE_API bool FilterAnimSequences(const FAssetData& AssetData, USkeleton* Skeleton);
@@ -95,10 +98,10 @@ protected:
 	UE_API bool ShouldFilterAsset(const FAssetData& AssetData);
 
 	/** Animation asset selected */
-	UE_API void OnAnimationAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track);
+	UE_API void OnAnimationAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, int32 RowIndex = INDEX_NONE);
 
 	/** Animation asset enter pressed */
-	UE_API void OnAnimationAssetEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track);
+	UE_API void OnAnimationAssetEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, int32 RowIndex = INDEX_NONE);
 
 	/** Delegate for AnimatablePropertyChanged in AddKey */
 	UE_API FKeyPropertyResult AddKeyInternal(FFrameNumber KeyTime, UObject* Object, UAnimSequenceBase* AnimSequence, UMovieSceneTrack* Track, int32 RowIndex);

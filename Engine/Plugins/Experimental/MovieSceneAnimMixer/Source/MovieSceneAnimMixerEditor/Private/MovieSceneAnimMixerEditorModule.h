@@ -20,6 +20,7 @@ namespace UE::MovieScene
 
 	private:
 		FDelegateHandle AnimationTrackEditorHandle;
+		FDelegateHandle AnimationMixerTrackModelHandle;
 	};
 }
 

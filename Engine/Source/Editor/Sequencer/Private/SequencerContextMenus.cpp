@@ -1765,15 +1765,15 @@ void FPasteContextMenu::Setup()
 		{
 			for (const TViewModelPtr<IOutlinerExtension>& Node : Args.DestinationNodes)
 			{
-				TViewModelPtr<ITrackExtension> TrackNode = Node.AsModel()->FindAncestorOfType<ITrackExtension>(true);
-				if (!TrackNode)
+				TViewModelPtr<ISectionOwnerExtension> SectionOwner = Node.AsModel()->FindAncestorOfType<ISectionOwnerExtension>(true);
+				if (!SectionOwner)
 				{
 					continue;
 				}
 
 				FPasteDestination& Destination = PasteDestinations[PasteDestinations.AddDefaulted()];
 
-				for (UMovieSceneSection* Section : TrackNode->GetSections())
+				for (UMovieSceneSection* Section : SectionOwner->GetSections())
 				{
 					if (Section)
 					{
@@ -1818,13 +1818,13 @@ void FPasteContextMenu::Setup()
 		// Build a list of sections based on selected tracks
 		for (const TViewModelPtr<IOutlinerExtension>& Node : Args.DestinationNodes)
 		{
-			TViewModelPtr<ITrackExtension> TrackNode = Node.AsModel()->FindAncestorOfType<ITrackExtension>(true);
-			if (!TrackNode)
+			TViewModelPtr<ISectionOwnerExtension> SectionOwner = Node.AsModel()->FindAncestorOfType<ISectionOwnerExtension>(true);
+			if (!SectionOwner)
 			{
 				continue;
 			}
 
-			UMovieSceneSection* Section = MovieSceneHelpers::FindNearestSectionAtTime(TrackNode->GetSections(), Args.PasteAtTime);
+			UMovieSceneSection* Section = MovieSceneHelpers::FindNearestSectionAtTime(SectionOwner->GetSections(), Args.PasteAtTime);
 			TSharedPtr<FSectionModel> SectionModel = Sequencer->GetNodeTree()->GetSectionModel(Section);
 			if (SectionModel)
 			{
@@ -1859,7 +1859,7 @@ void FPasteContextMenu::Setup()
 		FPasteDestination& Destination = PasteDestinations[PasteDestinations.AddDefaulted()];
 		if (Pair.Value.Num() == 1)
 		{
-			TSharedPtr<FViewModel> Model = Pair.Value[0]->FindAncestorOfTypes({ITrackExtension::ID, IOutlinerExtension::ID});
+			TSharedPtr<FViewModel> Model = Pair.Value[0]->FindAncestorOfTypes({ ISectionOwnerExtension::ID, IOutlinerExtension::ID});
 			if (ensure(Model))
 			{
 				FString Path = IOutlinerExtension::GetPathName(Model);
@@ -1873,7 +1873,7 @@ void FPasteContextMenu::Setup()
 
 		for (TSharedPtr<FSectionModel> Section : Pair.Value)
 		{
-			FViewModelPtr Model = Section->FindAncestorOfTypes({ITrackExtension::ID, IOutlinerExtension::ID});
+			FViewModelPtr Model = Section->FindAncestorOfTypes({ISectionOwnerExtension::ID, IOutlinerExtension::ID});
 			GatherPasteDestinationsForNode(Model.ImplicitCast(), Section->GetSection(), NAME_None, Destination.Reconcilers);
 		}
 

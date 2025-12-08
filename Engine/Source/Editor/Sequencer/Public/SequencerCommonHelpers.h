@@ -31,7 +31,7 @@ namespace Sequencer
 } // namespace UE
 
 
-class SequencerHelpers
+class SEQUENCER_API SequencerHelpers
 {
 public:
 	using FViewModel = UE::Sequencer::FViewModel;

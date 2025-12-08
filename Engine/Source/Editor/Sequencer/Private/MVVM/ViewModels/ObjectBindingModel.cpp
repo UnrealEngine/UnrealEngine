@@ -116,6 +116,11 @@ void FObjectBindingModel::OnConstruct()
 
 	for (UMovieSceneTrack* Track : Binding->GetTracks())
 	{
+		// Don't show child tracks here- they'll be shown underneath their proper outliner parent (e.g. anim mixer)
+		if (Track && Track->ParentTrack != nullptr)
+		{
+			continue;
+		}
 		AddTrack(Track);
 	}
 }

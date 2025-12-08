@@ -95,6 +95,12 @@ bool UMovieSceneCommonAnimationTrack::IsEmpty() const
 
 UMovieSceneSection* UMovieSceneCommonAnimationTrack::AddNewAnimationOnRow(FFrameNumber KeyTime, UAnimSequenceBase* AnimSequence, int32 RowIndex)
 {
+	// If RowIndex is INDEX_NONE, compute the next available row
+	if (RowIndex == INDEX_NONE)
+	{
+		RowIndex = ComputeNextAvailableRowIndex();
+	}
+
 	UMovieSceneSkeletalAnimationSection* NewSection = Cast<UMovieSceneSkeletalAnimationSection>(CreateNewSection());
 	{
 		FFrameTime AnimationLength = AnimSequence->GetPlayLength() * GetTypedOuter<UMovieScene>()->GetTickResolution();
@@ -114,6 +120,29 @@ UMovieSceneSection* UMovieSceneCommonAnimationTrack::AddNewAnimationOnRow(FFrame
 	Super::AddSection(*NewSection);
 
 	return NewSection;
+}
+
+void UMovieSceneCommonAnimationTrack::AddSectionWithAutoRow(UMovieSceneSection* Section)
+{
+	if (!Section)
+	{
+		return;
+	}
+
+	// Base implementation: just add the section
+	// The section's row index should already be set, or will use default behavior
+	AddSection(*Section);
+}
+
+int32 UMovieSceneCommonAnimationTrack::ComputeNextAvailableRowIndex() const
+{
+	// Find max row from existing sections
+	int32 MaxRowIndex = -1;
+	for (UMovieSceneSection* ExistingSection : AnimationSections)
+	{
+		MaxRowIndex = FMath::Max(MaxRowIndex, ExistingSection->GetRowIndex());
+	}
+	return MaxRowIndex + 1;
 }
 
 #if WITH_EDITOR

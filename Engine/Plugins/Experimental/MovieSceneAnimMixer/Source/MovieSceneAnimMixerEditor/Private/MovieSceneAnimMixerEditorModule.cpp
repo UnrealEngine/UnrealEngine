@@ -10,6 +10,7 @@
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationMixerTrackEditor.h"
 #include "Channels/BuiltInChannelEditors.h"
+#include "MVVM/AnimationMixerTrackModel.h"
 
 
 namespace Sequencer
@@ -91,6 +92,17 @@ namespace UE::MovieScene
 		ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>(SequencerModuleName.Resolve());
 		AnimationTrackEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic( &FAnimationMixerTrackEditor::CreateTrackEditor));
 
+		// Register custom track model for Animation Mixer tracks
+		AnimationMixerTrackModelHandle = SequencerModule.RegisterTrackModel(FOnCreateTrackModel::CreateLambda([](UMovieSceneTrack* Track) -> TSharedPtr<FTrackModel>
+			{
+				if (Track && Track->IsA<UMovieSceneAnimationMixerTrack>())
+				{
+					return MakeShared<FAnimationMixerTrackModel>(Track);
+				}
+				return nullptr;
+			}
+		));
+
 		SequencerModule.RegisterChannelInterface<FMovieSceneByteChannelDefaultOnly>();
 	}
 
@@ -98,7 +110,7 @@ namespace UE::MovieScene
 	{
 		if (ISequencerModule* SequencerModule = FModuleManager::Get().GetModulePtr<ISequencerModule>(SequencerModuleName.Resolve()))
 		{
-			SequencerModule->UnregisterTrackModel(AnimationTrackEditorHandle);
+			SequencerModule->UnregisterTrackModel(AnimationMixerTrackModelHandle);
 		}
 
 		IModularFeatures::Get().UnregisterModularFeature(IAnimGraph_SequencerMixerTargetConnector::GetModularFeatureName(), this);

@@ -31,7 +31,7 @@ UCLASS(MinimalAPI, DisplayName="Root Motion")
 class UMovieSceneRootMotionSection
 	: public UMovieSceneSection
 	, public IMovieSceneEntityProvider
-	, public IMovieSceneAnimationSectionInterface
+	, public IMovieSceneAnimationMixerItemInterface
 {
 	GENERATED_BODY()
 
@@ -41,7 +41,7 @@ public:
 
 	virtual int32 GetRowSortOrder() const;
 
-	virtual FColor GetMixerSectionTint() const override
+	virtual FColor GetMixerItemTint() const override
 	{
 		return MixerTintOverride;
 	}

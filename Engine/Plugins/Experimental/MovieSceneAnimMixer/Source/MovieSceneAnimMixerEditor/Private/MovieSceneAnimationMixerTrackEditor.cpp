@@ -8,10 +8,14 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
+#include "IMovieSceneAnimMixerItemMenuProvider.h"
 #include "ISequencer.h"
+#include "MovieSceneAnimationMixerItemInterface.h"
 #include "MovieSceneAnimationMixerTrack.h"
+#include "MovieSceneTrack.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
 #include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/ViewModels/OutlinerColumns/OutlinerColumnTypes.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
@@ -20,6 +24,8 @@
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "SequencerUtilities.h"
+#include "MovieSceneAnimationMixerLayer.h"
+#include "Features/IModularFeatures.h"
 
 #define LOCTEXT_NAMESPACE "MovieSceneAnimationMixerTrackEditor"
 
@@ -222,6 +228,29 @@ FAnimationMixerTrackEditor::FAnimationMixerTrackEditor(TSharedRef<ISequencer> In
 {
 }
 
+void FAnimationMixerTrackEditor::OnInitialize()
+{
+	FCommonAnimationTrackEditor::OnInitialize();
+
+	// Register as animation mixer item menu provider
+	IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
+}
+
+void FAnimationMixerTrackEditor::OnRelease()
+{
+	// Unregister as animation mixer item menu provider
+	IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
+
+	FCommonAnimationTrackEditor::OnRelease();
+}
+
+const UClass* FAnimationMixerTrackEditor::GetHandledMixerItemClass() const
+{
+	// Animation Mixer track editor doesn't handle any specific mixer item class
+	// It only provides the "Animation Mixer" entry in the Object Binding Animation menu
+	return nullptr;
+}
+
 FText FAnimationMixerTrackEditor::GetDisplayName() const
 {
 	return LOCTEXT("AnimationMixerTrackEditor_DisplayName", "Animation Mixer");
@@ -229,13 +258,26 @@ FText FAnimationMixerTrackEditor::GetDisplayName() const
 
 void FAnimationMixerTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
 {
+	// Animation Mixer contributes to the Animation submenu via PopulateObjectBindingAnimationMenu instead.
+	// The base class FCommonAnimationTrackEditor::BuildObjectBindingTrackMenu creates the Animation submenu,
+	// so we override to empty here to avoid creating duplicate Animation submenus.
+}
+
+void FAnimationMixerTrackEditor::PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track, TSharedPtr<ISequencer> Sequencer, int32 RowIndex)
+{
+	// Animation Mixer track editor doesn't contribute skeletal animations to the mixer '+' menu.
+	// FSkeletalAnimationTrackEditor (which also inherits from FCommonAnimationTrackEditor) handles that.
+}
+
+void FAnimationMixerTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu)
+{
 	if (ObjectClass != nullptr && (ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass())))
 	{
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("AddAnimationTrack", "Animation Mixer"),
 			LOCTEXT("AddAnimationTrackTooltip", "Adds a new animation track for playing back Anim Sequences and other sources of animation."),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.Animation"),
-			FUIAction( 
+			FUIAction(
 				FExecuteAction::CreateSP(this, &FAnimationMixerTrackEditor::HandleAddAnimationTrackMenuEntryExecute, ObjectBindings)
 			)
 		);
@@ -255,6 +297,22 @@ TSharedPtr<SWidget> FAnimationMixerTrackEditor::BuildOutlinerColumnWidget(const 
 
 	if (ColumnName == FCommonOutlinerNames::Add)
 	{
+		// Don't show '+' button on layers with child tracks
+		if (TViewModelPtr<ITrackRowExtension> TrackRowExtension = Params.ViewModel.ImplicitCast())
+		{
+			UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(TrackRowExtension->GetParentTrack());
+			if (MixerTrack)
+			{
+				const int32 LayerRowIndex = TrackRowExtension->GetRowIndex();
+				UMovieSceneAnimationMixerLayer* Layer = MixerTrack->GetLayer(LayerRowIndex);
+				if (Layer && Layer->HasChildTrack())
+				{
+					// Layer has a child track - don't show '+' button
+					return SNullWidget::NullWidget;
+				}
+			}
+		}
+
 		return MakeAddButton(
 			LOCTEXT("AddSection", "Section"),
 			FOnGetContent::CreateSP(
@@ -312,11 +370,16 @@ TSharedRef<ISequencerSection> FAnimationMixerTrackEditor::MakeSectionInterface(U
 TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakViewModelPtr<IOutlinerExtension> WeakViewModel, TWeakViewModelPtr<FSequencerEditorViewModel> WeakEditor)
 {
 	TViewModelPtr<ITrackExtension> Track = WeakViewModel.ImplicitPin();
-	if (!Track)
+	TViewModelPtr<ITrackRowExtension> LayerExtension = WeakViewModel.ImplicitPin();
+	UMovieSceneAnimationMixerTrack* MixerTrack = LayerExtension ? Cast<UMovieSceneAnimationMixerTrack>(LayerExtension->GetParentTrack())
+													   : Track ? Cast<UMovieSceneAnimationMixerTrack>(Track->GetTrack()) : nullptr;
+	if (!MixerTrack)
 	{
 		return SNullWidget::NullWidget;
 	}
 
+
+	// Lambda for creating sections with defaults
 	auto CreateNewSection = [WeakViewModel, WeakEditor](FTopLevelAssetPath ClassPath)
 	{
 		UClass* SectionClass = FSoftClassPath(ClassPath.ToString()).TryLoadClass<UMovieSceneSection>();
@@ -325,114 +388,322 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 			return;
 		}
 
-		check(SectionClass && SectionClass->IsChildOf(UMovieSceneSection::StaticClass()) && SectionClass->ImplementsInterface(IMovieSceneAnimationSectionInterface::UClassType::StaticClass()));
+		check(SectionClass && SectionClass->IsChildOf(UMovieSceneSection::StaticClass()) && SectionClass->ImplementsInterface(UMovieSceneAnimationMixerItemInterface::StaticClass()));
 
-		TViewModelPtr<ITrackExtension>           Track     = WeakViewModel.ImplicitPin();
+		TViewModelPtr<ITrackExtension>           Track = WeakViewModel.ImplicitPin();
+		TViewModelPtr<ITrackRowExtension> LayerExtension = WeakViewModel.ImplicitPin();
 		TViewModelPtr<FSequencerEditorViewModel> Editor    = WeakEditor.Pin();
 		TSharedPtr<ISequencer>                   Sequencer = Editor ? Editor->GetSequencer() : nullptr;
 
-		UMovieSceneTrack* TrackObject = Track ? Track->GetTrack() : nullptr;
-		if (Sequencer && TrackObject)
+		UMovieSceneAnimationMixerTrack* MixerTrack = LayerExtension ? Cast<UMovieSceneAnimationMixerTrack>(LayerExtension->GetParentTrack())
+														   : Track ? Cast<UMovieSceneAnimationMixerTrack>(Track->GetTrack()) : nullptr;
+		if (Sequencer && MixerTrack)
 		{
 			FScopedTransaction Transaction(FText::Format(LOCTEXT("AddSectionTransaction", "Add New {0} Section"), SectionClass->GetDisplayNameText()));
 
-			TrackObject->Modify();
+			MixerTrack->Modify();
 
-			UMovieSceneSection* NewSection = NewObject<UMovieSceneSection>(TrackObject, SectionClass, NAME_None, RF_Transactional);
+			UMovieSceneSection* NewSection = NewObject<UMovieSceneSection>(MixerTrack, SectionClass, NAME_None, RF_Transactional);
 
-			int32 MaxRowIndex = -1;
-			for (UMovieSceneSection* Section : TrackObject->GetAllSections())
+			// Determine row index based on whether we're adding to a layer model or the track model
+			int32 NewRowIndex;
+			if (LayerExtension)
 			{
-				if (Section->GetClass() == SectionClass)
+				// Adding to a specific layer - use the layer's row index
+				NewRowIndex = LayerExtension->GetRowIndex();
+			}
+			else
+			{
+				// Adding to the track model - find next available row
+				int32 MaxRowIndex = -1;
+				for (UMovieSceneSection* Section : MixerTrack->GetAllSections())
 				{
-					if (!Section->GetRange().Overlaps(NewSection->GetRange()))
-					{
-						if (MaxRowIndex > Section->GetRowIndex() || MaxRowIndex == -1)
-						{
-							MaxRowIndex = Section->GetRowIndex();
-						}
-					}
-					else if (MaxRowIndex == -1 || MaxRowIndex > Section->GetRowIndex()+1)
-					{
-						MaxRowIndex = Section->GetRowIndex() + 1;
-					}
+					MaxRowIndex = FMath::Max(MaxRowIndex, Section->GetRowIndex());
 				}
+
+				NewRowIndex = FMath::Max(MaxRowIndex + 1, MixerTrack->GetNextChildTrackRowIndex());
 			}
 
-			NewSection->SetRowIndex(MaxRowIndex);
+			NewSection->SetRowIndex(NewRowIndex);
 
-			TrackObject->AddSection(*NewSection);
+			MixerTrack->AddSection(*NewSection);
 
-			TrackObject->FixRowIndices();
-			TrackObject->UpdateEasing();
+			MixerTrack->UpdateEasing();
 
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 		}
 	};
 
-	TViewModelSubListIterator<FSectionModel> Sections = Track->GetSectionModels().IterateSubList<FSectionModel>();
+	// Lambda for creating child tracks with defaults
+	auto CreateNewChildTrack = [WeakViewModel, WeakEditor](FGuid ObjectBinding, FTopLevelAssetPath ClassPath)
+	{
+		UClass* TrackClass = FSoftClassPath(ClassPath.ToString()).TryLoadClass<UMovieSceneTrack>();
+		if (!TrackClass)
+		{
+			return;
+		}
+
+		check(TrackClass && TrackClass->IsChildOf(UMovieSceneTrack::StaticClass()) && TrackClass->ImplementsInterface(UMovieSceneAnimationMixerItemInterface::StaticClass()));
+
+		TViewModelPtr<ITrackExtension>           Track = WeakViewModel.ImplicitPin(); 
+		TViewModelPtr<ITrackRowExtension> LayerExtension = WeakViewModel.ImplicitPin();
+
+		TViewModelPtr<FSequencerEditorViewModel> Editor    = WeakEditor.Pin();
+		TSharedPtr<ISequencer>                   Sequencer = Editor ? Editor->GetSequencer() : nullptr;
+
+		UMovieSceneAnimationMixerTrack* MixerTrack = LayerExtension ? Cast<UMovieSceneAnimationMixerTrack>(LayerExtension->GetParentTrack())
+														   : Track ? Cast<UMovieSceneAnimationMixerTrack>(Track->GetTrack()) : nullptr;
+		if (Sequencer && MixerTrack)
+		{
+			// Cannot add child tracks to a non-empty layer
+			if (LayerExtension)
+			{
+				const int32 LayerRowIndex = LayerExtension->GetRowIndex();
+				UMovieSceneAnimationMixerLayer* Layer = MixerTrack->GetLayer(LayerRowIndex);
+				if (Layer && !Layer->IsEmpty())
+				{
+					// Layer already has content - cannot add a child track
+					return;
+				}
+			}
+
+			FScopedTransaction Transaction(FText::Format(LOCTEXT("AddChildTrackTransaction", "Add New {0} Child Track"), TrackClass->GetDisplayNameText()));
+
+			MixerTrack->Modify();
+
+			// Determine row index based on whether we're adding to a layer model or the track model
+			int32 NewRowIndex;
+			if (LayerExtension)
+			{
+				// Adding to a specific layer - use the layer's row index
+				NewRowIndex = LayerExtension->GetRowIndex();
+			}
+			else
+			{
+				// Adding to the track model - find next available row
+				int32 MaxRowIndex = -1;
+				for (UMovieSceneSection* Section : MixerTrack->GetAllSections())
+				{
+					MaxRowIndex = FMath::Max(MaxRowIndex, Section->GetRowIndex());
+				}
+
+				NewRowIndex = FMath::Max(MaxRowIndex + 1, MixerTrack->GetNextChildTrackRowIndex());
+			}
+
+			UMovieSceneTrack* NewChildTrack = MixerTrack->AddChildTrack(ObjectBinding, TrackClass, NewRowIndex);
+
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+		}
+	};
 
 	FMenuBuilder MenuBuilder(true, nullptr);
 
-	if (Sections && Cast<UMovieSceneSkeletalAnimationSection>(Sections->GetSection()))
+	// Layer management
+	// Only show on the track-level menu (not on individual layer menus)
+	if (!LayerExtension.IsValid())
 	{
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("TimeWarp_Label", "Time Warp"));
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("LayerManagement_Label", "Layer Management"));
 		{
-			FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, Track);
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("AddLayer", "Layer"),
+				LOCTEXT("AddLayer_Tooltip", "Add an empty layer at the end of the track"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateLambda([WeakViewModel, WeakEditor]()
+				{
+					TViewModelPtr<ITrackExtension>           Track     = WeakViewModel.ImplicitPin();
+					TViewModelPtr<FSequencerEditorViewModel> Editor    = WeakEditor.Pin();
+					TSharedPtr<ISequencer>                   Sequencer = Editor ? Editor->GetSequencer() : nullptr;
+
+					UMovieSceneAnimationMixerTrack* MixerTrack = Track ? Cast<UMovieSceneAnimationMixerTrack>(Track->GetTrack()) : nullptr;
+					if (Sequencer && MixerTrack)
+					{
+						FScopedTransaction Transaction(LOCTEXT("AddLayerTransaction", "Add Layer"));
+						MixerTrack->Modify();
+
+						// Compute next available row index
+						int32 NextRowIndex = MixerTrack->ComputeNextAvailableRowIndex();
+
+						// Create an empty layer at the next available row
+						MixerTrack->GetOrCreateLayer(NextRowIndex);
+
+						Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+					}
+				}))
+			);
 		}
 		MenuBuilder.EndSection();
 	}
 
-	// Find all classes that match our interface
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	if (TViewModelPtr<ISectionOwnerExtension> SectionOwner = WeakViewModel.ImplicitPin())
+	{ 
+		TViewModelSubListIterator<FSectionModel> Sections = SectionOwner->GetSectionModels().IterateSubList<FSectionModel>();
 
-	TSet<FTopLevelAssetPath> AllClasses;
-	{
-		FTopLevelAssetPath TargetClassPath(UMovieSceneSection::StaticClass());
-
-		AssetRegistryModule.Get().GetDerivedClassNames({ TargetClassPath }, TSet<FTopLevelAssetPath>(), AllClasses);
+		// Time warp entry (if applicable)
+		if (Sections && Cast<UMovieSceneSkeletalAnimationSection>(Sections->GetSection()))
+		{
+			MenuBuilder.BeginSection(NAME_None, LOCTEXT("TimeWarp_Label", "Time Warp"));
+			{
+				FSequencerUtilities::MakeTimeWarpMenuEntry(MenuBuilder, Track);
+			}
+			MenuBuilder.EndSection();
+		}
 	}
 
-	for (auto It = AllClasses.CreateIterator(); It; ++It)
-	{
-		const UClass* Class = FSoftClassPath(It->ToString()).TryLoadClass<UMovieSceneSection>();
+	// Discover all item classes (sections and tracks) via Asset Registry
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 
-		if (!Class || Class->HasMetaData("Hidden") || !Class->ImplementsInterface(IMovieSceneAnimationSectionInterface::UClassType::StaticClass()))
+	TSet<FTopLevelAssetPath> AllItemClasses;
+
+	{
+		// Get all sections
+		FTopLevelAssetPath SectionClassPath(UMovieSceneSection::StaticClass());
+		TSet<FTopLevelAssetPath> SectionClasses;
+		AssetRegistryModule.Get().GetDerivedClassNames({ SectionClassPath }, TSet<FTopLevelAssetPath>(), SectionClasses);
+		AllItemClasses.Append(SectionClasses);
+
+		// Get all tracks
+		FTopLevelAssetPath TrackClassPath(UMovieSceneTrack::StaticClass());
+		TSet<FTopLevelAssetPath> TrackClasses;
+		AssetRegistryModule.Get().GetDerivedClassNames({ TrackClassPath }, TSet<FTopLevelAssetPath>(), TrackClasses);
+		AllItemClasses.Append(TrackClasses);
+	}
+
+	// Filter to only classes implementing the mixer item interface
+	for (auto It = AllItemClasses.CreateIterator(); It; ++It)
+	{
+		const UClass* Class = FSoftClassPath(It->ToString()).ResolveClass();
+		if (!Class || Class->HasMetaData("Hidden") || !Class->ImplementsInterface(UMovieSceneAnimationMixerItemInterface::StaticClass()))
 		{
 			It.RemoveCurrent();
 		}
 	}
 
-	if (AllClasses.Num() != 0)
+	// Find all registered menu providers
+	TArray<IMovieSceneAnimMixerItemMenuProvider*> Providers = IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimMixerItemMenuProvider>(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName());
+
+	// Sort providers by priority (lower values appear first)
+	Providers.Sort([](const IMovieSceneAnimMixerItemMenuProvider& A, const IMovieSceneAnimMixerItemMenuProvider& B)
+	{
+		return A.GetMixerItemMenuPriority() < B.GetMixerItemMenuPriority();
+	});
+
+	TSet<const UClass*> HandledClasses;
+
+	TViewModelPtr<FSequencerEditorViewModel> Editor = WeakEditor.Pin();
+	TSharedPtr<ISequencer> Sequencer = Editor ? Editor->GetSequencer() : nullptr;
+
+	FViewModelPtr Model = WeakViewModel.Pin();
+	TViewModelPtr<IObjectBindingExtension> ObjectBinding = Model ? Model->FindAncestorOfType<IObjectBindingExtension>() : nullptr;
+	FGuid ObjectBindingGuid = ObjectBinding ? ObjectBinding->GetObjectGuid() : FGuid();
+
+	TArray<FGuid> ObjectBindings;
+	if (ObjectBindingGuid.IsValid())
+	{
+		ObjectBindings.Add(ObjectBindingGuid);
+	}
+
+	// Determine target row index for menu provider callbacks
+	int32 TargetRowIndex = INDEX_NONE;
+	bool bCanAddChildTracks = true;
+
+	if (LayerExtension)
+	{
+		// Adding to a specific layer - use the layer's row index
+		TargetRowIndex = LayerExtension->GetRowIndex();
+
+		// Check if we can add child tracks (only if not on a non-empty layer)
+		UMovieSceneAnimationMixerLayer* Layer = MixerTrack->GetLayer(TargetRowIndex);
+		if (Layer && !Layer->IsEmpty())
+		{
+			bCanAddChildTracks = false;
+		}
+	}
+	else
+	{
+		// Adding to the track model - use INDEX_NONE for auto-row assignment
+		TargetRowIndex = INDEX_NONE;
+	}
+
+	// Animation items
+	if (AllItemClasses.Num() > 0)
 	{
 		MenuBuilder.BeginSection(NAME_None, LOCTEXT("AnimationCategoryLabel", "Animation:"));
 
-		for (const FTopLevelAssetPath& ClassPath : AllClasses)
+		// First, call all menu providers
+		for (IMovieSceneAnimMixerItemMenuProvider* Provider : Providers)
 		{
-			const UClass* Class = FSoftClassPath(ClassPath.ToString()).ResolveClass();
-			// Should have been loaded by the validation loop above
-			check(Class);
+			if (Provider)
+			{
+				const UClass* HandledClass = Provider->GetHandledMixerItemClass();
+				if (HandledClass)
+				{
+					// Skip child track providers if we can't add child tracks to this layer
+					const bool bIsTrackProvider = HandledClass->IsChildOf(UMovieSceneTrack::StaticClass());
+					if (bIsTrackProvider && !bCanAddChildTracks)
+					{
+						HandledClasses.Add(HandledClass);
+						continue;
+					}
 
-			MenuBuilder.AddMenuEntry(
-				Class->GetDisplayNameText(),
-				Class->GetToolTipText(),
-				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateLambda(CreateNewSection, ClassPath))
-			);
+					HandledClasses.Add(HandledClass);
+					Provider->PopulateAddMixerItemMenu(MenuBuilder, ObjectBindings, MixerTrack, Sequencer, TargetRowIndex);
+				}
+			}
 		}
 
-		FViewModelPtr Model = WeakViewModel.Pin();
-		TViewModelPtr<IObjectBindingExtension> ObjectBinding = Model ? Model->FindAncestorOfType<IObjectBindingExtension>() : nullptr;
-		if (Track && ObjectBinding)
+		// Then, add generic entries for items without menu providers
+		for (const FTopLevelAssetPath& ClassPath : AllItemClasses)
 		{
-			USkeleton* Skeleton = AcquireSkeletonFromObjectGuid(ObjectBinding->GetObjectGuid(), GetSequencer());
-			if (Skeleton)
+			const UClass* Class = FSoftClassPath(ClassPath.ToString()).ResolveClass();
+			if (!Class || HandledClasses.Contains(Class))
 			{
-				MenuBuilder.AddSubMenu(
-					LOCTEXT("AddAnimationSubMenu", "Animation"),
-					LOCTEXT("AddAnimationSubMenu_Tooltip", "Adds a new animation section for an animation asset at the current time"),
-					FNewMenuDelegate::CreateSP(this, &FAnimationMixerTrackEditor::AddAnimationSubMenu, TArray<FGuid>({ ObjectBinding->GetObjectGuid() }), Skeleton, Track->GetTrack())
-				);
+				continue;
+			}
+
+			// Get display info from interface
+			const UObject* CDO = Class->GetDefaultObject();
+			const IMovieSceneAnimationMixerItemInterface* ItemInterface = Cast<IMovieSceneAnimationMixerItemInterface>(CDO);
+
+			if (ItemInterface)
+			{
+				FText DisplayName = ItemInterface->GetDisplayName();
+				if (DisplayName.IsEmpty())
+				{
+					DisplayName = Class->GetDisplayNameText();
+				}
+
+				FText Description = ItemInterface->GetDescription();
+				if (Description.IsEmpty())
+				{
+					Description = Class->GetToolTipText();
+				}
+
+				// Determine if this is a section or track and use appropriate creation lambda
+				bool bIsSection = Class->IsChildOf(UMovieSceneSection::StaticClass());
+				bool bIsTrack = Class->IsChildOf(UMovieSceneTrack::StaticClass());
+
+				if (bIsSection)
+				{
+					MenuBuilder.AddMenuEntry(
+						DisplayName,
+						Description,
+						ItemInterface->GetIcon(),
+						FUIAction(FExecuteAction::CreateLambda(CreateNewSection, ClassPath))
+					);
+				}
+				else if (bIsTrack)
+				{
+					// Don't show child track options if adding to a non-empty layer
+					if (bCanAddChildTracks)
+					{
+						MenuBuilder.AddMenuEntry(
+							DisplayName,
+							Description,
+							ItemInterface->GetIcon(),
+							FUIAction(FExecuteAction::CreateLambda(CreateNewChildTrack, ObjectBindingGuid, ClassPath))
+						);
+					}
+				}
 			}
 		}
 

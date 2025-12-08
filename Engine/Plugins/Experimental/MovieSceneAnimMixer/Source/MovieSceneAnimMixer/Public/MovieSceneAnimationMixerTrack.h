@@ -10,10 +10,13 @@
 #include "EntitySystem/IMovieSceneEntityDecorator.h"
 #include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneNameableTrack.h"
+#include "MovieSceneAnimationMixerItemInterface.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Tracks/MovieSceneCommonAnimationTrack.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "MovieSceneAnimationMixerTrack.generated.h"
+
+class UMovieSceneAnimationMixerLayer;
 
 USTRUCT()
 struct FMovieSceneByteChannelDefaultOnly : public FMovieSceneByteChannel
@@ -40,47 +43,28 @@ struct TMovieSceneChannelTraits<FMovieSceneByteChannelDefaultOnly> : TMovieScene
 #endif
 };
 
-UINTERFACE(MinimalAPI)
-class UMovieSceneAnimationSectionInterface : public UInterface
-{
-	GENERATED_BODY()
-};
-
-
-class IMovieSceneAnimationSectionInterface
-{
-public:
-	GENERATED_BODY()
-
-	virtual int32 GetRowSortOrder() const = 0;
-
-	// Allows different section types to have different colors when used in the mixer, without needing to override their colors everywhere.
-	virtual FColor GetMixerSectionTint() const = 0;
-};
-
 UCLASS(MinimalAPI)
 class UMovieSceneAnimationSectionDecoration
 	: public UMovieSceneSignedObject
 	, public IMovieSceneEntityDecorator
 	, public IMovieSceneSectionDecoration
-	, public IMovieSceneAnimationSectionInterface
+	, public IMovieSceneAnimationMixerItemInterface
 {
 	GENERATED_BODY()
 
+public:
+
+	UPROPERTY()
+	TObjectPtr<UMovieSceneAnimationMixerTrack> MixerTrack;
+
+protected: 
+
 	virtual void ExtendEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
 
-	virtual int32 GetRowSortOrder() const
-	{
-		return RowSortOrder;
-	}
-
-	virtual FColor GetMixerSectionTint() const override
+	virtual FColor GetMixerItemTint() const override
 	{
 		return MixerTintOverride;
 	}
-
-	UPROPERTY()
-	int32 RowSortOrder = 0;
 
 private:
 	FColor MixerTintOverride = FColor();
@@ -137,6 +121,10 @@ public:
 	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
 
 	virtual void OnSectionAddedImpl(UMovieSceneSection* Secton) override;
+	virtual void OnSectionRemovedImpl(UMovieSceneSection* Section) override;
+
+	MOVIESCENEANIMMIXER_API virtual void AddSectionWithAutoRow(UMovieSceneSection* Section) override;
+	MOVIESCENEANIMMIXER_API virtual int32 ComputeNextAvailableRowIndex() const override;
 
 #if WITH_EDITORONLY_DATA
 
@@ -145,8 +133,48 @@ public:
 	virtual bool CanRename() const override;
 #endif
 
-public:
+	MOVIESCENEANIMMIXER_API virtual UMovieSceneTrack* AddChildTrack(FGuid ObjectBinding, TSubclassOf<UMovieSceneTrack> TrackClass, int32 RowIndex) override;
+	MOVIESCENEANIMMIXER_API int32 GetNextChildTrackRowIndex() const;
+	MOVIESCENEANIMMIXER_API virtual void GetAllChildTracks(TArray<TObjectPtr<UMovieSceneTrack>>& OutChildTracks) const override;
+	MOVIESCENEANIMMIXER_API void RemoveChildTrack(UMovieSceneTrack* Track);
 
+	MOVIESCENEANIMMIXER_API UMovieSceneTrack* GetChildTrackAtRow(int32 RowIndex) const;
+
+	MOVIESCENEANIMMIXER_API bool IsChildTrack(UMovieSceneTrack* Track) const;
+	MOVIESCENEANIMMIXER_API int32 GetChildTrackRow(UMovieSceneTrack* Track) const;
+	MOVIESCENEANIMMIXER_API void SetChildTrackRow(UMovieSceneTrack* Track, int32 NewRowIndex);
+
+	// Layer Management
+	// Note: Layer index is implicitly the row index. Sections use Section->GetRowIndex(),
+	// Child tracks are referenced by individual layers, and cached in ChildTracks map. 
+	// Layers array is kept sorted by row index.
+
+	/** Create or get a layer at the specified row index */
+	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* GetOrCreateLayer(int32 RowIndex);
+
+	/** Get the layer at the specified row index (returns null if doesn't exist) */
+	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* GetLayer(int32 RowIndex) const;
+
+	/** Get all layers (sorted by row index) */
+	MOVIESCENEANIMMIXER_API const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& GetLayers() const { return Layers; }
+
+	/** Get the layer containing the given section (uses section's row index) */
+	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* GetLayerForSection(UMovieSceneSection* Section) const;
+
+	/** Get the layer containing the given child track */
+	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* GetLayerForChildTrack(UMovieSceneTrack* Track) const;
+
+public: 
 	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
 	TInstancedStruct<FMovieSceneMixedAnimationTarget> MixedAnimationTarget;
+
+private:
+	// Row assignment for child tracks
+	UPROPERTY()
+	TMap<TObjectPtr<UMovieSceneTrack>, int32> ChildTracks;
+
+	// Layers organizing sections and child tracks by row index
+	// Array is kept sorted by row index for efficient lookup
+	UPROPERTY()
+	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>> Layers;
 };
