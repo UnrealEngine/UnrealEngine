@@ -69,6 +69,12 @@ class IInterface_AssetUserData
 		return CastChecked<T>(GetAssetUserDataOfClass(T::StaticClass()));
 	}
 
+	template<typename T>
+	bool HasAssetUserData()
+	{
+		return HasAssetUserDataOfClass(T::StaticClass());
+	}
+
 	ENGINE_API virtual void RemoveUserDataOfClass(TSubclassOf<UAssetUserData> InUserDataClass);
 
 };
