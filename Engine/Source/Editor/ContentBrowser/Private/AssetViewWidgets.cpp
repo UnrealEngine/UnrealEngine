@@ -1605,10 +1605,11 @@ void SAssetViewItem::CacheDisplayTags()
 			if (!bHasSetDisplayValue && AttributeMetaData.AttributeType == UObject::FAssetRegistryTag::TT_Dimensional)
 			{
 				// Formats:
-				//   123         (1D)
-				//   123x234     (2D)
-				//   123x234*345 (2D array)
-				//   123x234x345 (3D)
+				//   123             (1D)
+				//   123x234         (2D)
+				//   123x234*345     (2D array)
+				//   123x234x345     (3D)
+				//   123x234x345*456 (3D array)
 				int32 FirstXPos;
 				if (AttributeValueStr.FindChar(TEXT('x'), FirstXPos))
 				{
@@ -1618,15 +1619,33 @@ void SAssetViewItem::CacheDisplayTags()
 
 					if (Remainder.FindChar(TEXT('*'), RemainderSeparatorPos))
 					{
-						// AxB*C form (2D array)
 						FString SecondPart = Remainder.Left(RemainderSeparatorPos);
-						FString ThirdPart = Remainder.Mid(RemainderSeparatorPos + 1);
 
-						bHasSetDisplayValue = true;
-						DisplayValue = FText::Format(LOCTEXT("DisplayTag2xArrayFmt", "{0} \u00D7 {1} ({2} elements)"),
-							ReformatNumberStringForDisplay(FirstPart),
-							ReformatNumberStringForDisplay(SecondPart),
-							ReformatNumberStringForDisplay(ThirdPart));
+						int SecondXPos;
+						if (SecondPart.FindChar(TEXT('x'), SecondXPos))
+						{
+							// AxBxC*D form (3D array)
+							FString ThirdPart = Remainder.Mid(SecondXPos + 1);
+							FString FourthPart = Remainder.Mid(RemainderSeparatorPos + 1);
+
+							bHasSetDisplayValue = true;
+							DisplayValue = FText::Format(LOCTEXT("DisplayTag3xArrayFmt", "{0} \u00D7 {1} \u00D7 {2} ({3} elements)"),
+								ReformatNumberStringForDisplay(FirstPart),
+								ReformatNumberStringForDisplay(SecondPart),
+								ReformatNumberStringForDisplay(ThirdPart),
+								ReformatNumberStringForDisplay(FourthPart));
+						}
+						else
+						{
+							// AxB*C form (2D array)
+							FString ThirdPart = Remainder.Mid(RemainderSeparatorPos + 1);
+
+							bHasSetDisplayValue = true;
+							DisplayValue = FText::Format(LOCTEXT("DisplayTag2xArrayFmt", "{0} \u00D7 {1} ({2} elements)"),
+								ReformatNumberStringForDisplay(FirstPart),
+								ReformatNumberStringForDisplay(SecondPart),
+								ReformatNumberStringForDisplay(ThirdPart));
+						}
 					}
 					else if (Remainder.FindChar(TEXT('x'), RemainderSeparatorPos))
 					{

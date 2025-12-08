@@ -189,12 +189,15 @@ void UTextureCube::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 #if WITH_EDITOR
 	int32 SizeX = Source.GetSizeX();
 	int32 SizeY = Source.GetSizeY();
+	// Our source may be a LongLat cubemap which is a single texture
+	const TCHAR* SourceFaceCount = Source.IsLongLatCubemap() ? TEXT("") : TEXT("x6");
 #else
 	int32 SizeX = 0;
 	int32 SizeY = 0;
+	const TCHAR* SourceFaceCount = TEXT("");
 #endif
 
-	const FString Dimensions = FString::Printf(TEXT("%dx%d"), SizeX, SizeY);
+	const FString Dimensions = FString::Printf(TEXT("%dx%d%s"), SizeX, SizeY, SourceFaceCount);
 	Context.AddTag( FAssetRegistryTag("Dimensions", Dimensions, FAssetRegistryTag::TT_Dimensional) );
 	Context.AddTag( FAssetRegistryTag("Format", GPixelFormats[GetPixelFormat()].Name, FAssetRegistryTag::TT_Alphabetical) );
 
