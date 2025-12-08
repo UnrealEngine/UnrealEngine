@@ -29,14 +29,28 @@ void UUserDefinedEnum::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
 
 #if WITH_EDITOR
-	if (Ar.IsLoading() && Ar.IsPersistent())
+	if (Ar.IsLoading())
 	{
-		Names.MakeValuesSequentialFromZero();
-
-		if (Ar.CustomVer(FEditorObjectVersion::GUID) < FEditorObjectVersion::StableUserDefinedEnumDisplayNames)
+		if (Ar.IsPersistent())
 		{
-			// Make sure DisplayNameMap is empty so we perform the meta-data upgrade in PostLoad
-			DisplayNameMap.Reset();
+			Names.MakeValuesSequentialFromZero();
+
+			if (Ar.CustomVer(FEditorObjectVersion::GUID) < FEditorObjectVersion::StableUserDefinedEnumDisplayNames)
+			{
+				// Make sure DisplayNameMap is empty so we perform the meta-data upgrade in PostLoad
+				DisplayNameMap.Reset();
+			}
+		}
+
+		// Apply any transformations right away so that the enum is consistent at the end of its serialization during loading.
+		if (!Ar.IsObjectReferenceCollector() && !Ar.IsCountingMemory() && !Ar.IsTransacting())
+		{
+			FEnumEditorUtils::UpdateAfterPathChanged(this);
+			if (NumEnums() > 1 && DisplayNameMap.Num() == 0) // >1 because User Defined Enums always have a "MAX" entry
+			{
+				FEnumEditorUtils::UpgradeDisplayNamesFromMetaData(this);
+			}
+			FEnumEditorUtils::EnsureAllDisplayNamesExist(this);
 		}
 	}
 #endif // WITH_EDITOR
@@ -86,13 +100,6 @@ bool UUserDefinedEnum::IsPostLoadThreadSafe() const
 void UUserDefinedEnum::PostLoad()
 {
 	Super::PostLoad();
-
-	FEnumEditorUtils::UpdateAfterPathChanged(this);
-	if (NumEnums() > 1 && DisplayNameMap.Num() == 0) // >1 because User Defined Enums always have a "MAX" entry
-	{
-		FEnumEditorUtils::UpgradeDisplayNamesFromMetaData(this);
-	}
-	FEnumEditorUtils::EnsureAllDisplayNamesExist(this);
 
 	// Apply the transactional flag to user defined enums that were not created with it
 	SetFlags(RF_Transactional);
