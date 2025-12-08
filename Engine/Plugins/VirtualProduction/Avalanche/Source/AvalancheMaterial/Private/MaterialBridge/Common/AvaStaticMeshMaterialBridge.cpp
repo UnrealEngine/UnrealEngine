@@ -86,7 +86,18 @@ EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FWriteSlotContext& I
 		return EControlFlow::Continue;
 	}
 
-	for (TEnumerateRef<FStaticMaterial> StaticMaterial : EnumerateRange(StaticMesh.GetStaticMaterials()))
+	TArray<FStaticMaterial> StaticMaterials = StaticMesh.GetStaticMaterials();
+	if (StaticMaterials.IsEmpty())
+	{
+		return EControlFlow::Continue;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		StaticMesh.SetStaticMaterials(StaticMaterials);
+	};
+
+	for (TEnumerateRef<FStaticMaterial> StaticMaterial : EnumerateRange(StaticMaterials))
 	{
 		// Base Material
 		{
