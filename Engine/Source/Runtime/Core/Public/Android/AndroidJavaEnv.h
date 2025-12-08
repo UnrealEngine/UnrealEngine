@@ -279,12 +279,6 @@ namespace UE::Jni
 	template <typename T>
 	inline Java::Lang::TClass<T>* Class;
 
-	inline namespace Experimental
-	{
-		template <typename T>
-		struct TInitialize;
-	}
-
 	inline thread_local const struct FEnv
 	{
 		FEnv();
@@ -338,30 +332,39 @@ namespace UE::Jni
 		{
 			if constexpr (std::is_base_of_v<Java::Lang::FObject, T>)
 			{
-				checkf(!Class<T>, TEXT("FEnv::Initialize() called more than once for java class: %s"), StringCast<TCHAR>(T::ClassName.GetData()).Get());
-
-				FScopedJavaObject<Java::Lang::TClass<T>*> LocalClass = Find<T>();
-
-				if constexpr (bIsOptional)
+				if (!Class<T>)
 				{
-					if (!LocalClass)
+					FScopedJavaObject<Java::Lang::TClass<T>*> LocalClass = Find<T>();
+
+					if constexpr (bIsOptional)
 					{
-						return;
+						if (!LocalClass)
+						{
+							return;
+						}
 					}
+					else
+					{
+						checkf(LocalClass, TEXT("Failed to find java class: %s"), StringCast<TCHAR>(T::ClassName.GetData()).Get());
+					}
+				
+					Class<T> = NewGlobalRef(*LocalClass);
 				}
-				else
-				{
-					checkf(LocalClass, TEXT("Failed to find java class: %s"), StringCast<TCHAR>(T::ClassName.GetData()).Get());
-				}
-			
-				Class<T> = NewGlobalRef(*LocalClass);
+
 				Initialize<T, false>(Class<T>);
 			}
 			else
 			{
 				if (!Class<typename T::PartialClass>)
 				{
-					return;
+					FScopedJavaObject<Java::Lang::TClass<typename T::PartialClass>*> LocalClass = Find<typename T::PartialClass>();
+
+					if (!LocalClass)
+					{
+						return;
+					}
+
+					Class<typename T::PartialClass> = NewGlobalRef(*LocalClass);
 				}
 			
 				Initialize<T, bIsOptional>(Class<typename T::PartialClass>);
@@ -457,10 +460,6 @@ namespace UE::Jni
 		
 	private:
 		friend void AndroidJavaEnv::InitializeJavaEnv();
-		template <typename T>
-		friend struct TInitialize;
-
-		static void (*InitializeChain)();
 
 		JNIEnv* Value;
 		bool bAttached;
@@ -469,25 +468,13 @@ namespace UE::Jni
 	}
 	Env;
 
-	inline void (*FEnv::InitializeChain)() = []
+	template <typename T>
+	struct TInitialize
 	{
-		Env.Initialize();
+	private:
+		[[gnu::retain, gnu::used, gnu::section("UE_Jni_Initialize")]]
+		static constexpr void (FEnv::*Function)() const = &FEnv::Initialize<T>;
 	};
-
-	inline namespace Experimental
-	{
-		template <typename T>
-		struct TInitialize
-		{
-		private:
-			inline static void (*const Chain)() = std::exchange(FEnv::InitializeChain, []
-			{
-				Chain();
-
-				Env.Initialize<T>();
-			});
-		};
-	}
 
 	template <typename T, typename... TArgs>
 	struct TConstructor

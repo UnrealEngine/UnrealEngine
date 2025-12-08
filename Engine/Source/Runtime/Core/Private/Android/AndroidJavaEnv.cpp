@@ -20,7 +20,7 @@ void AndroidJavaEnv::InitializeJavaEnv(JavaVM* VM, jint Version, jobject GlobalT
 
 void AndroidJavaEnv::InitializeJavaEnv()
 {
-	UE::Jni::Env.InitializeChain();
+	UE::Jni::Env.Initialize();
 }
 
 jobject AndroidJavaEnv::GetClassLoader()
@@ -324,6 +324,8 @@ namespace UE::Jni
 		return true;
 	}
 	
+    extern "C" void (FEnv::*const __start_UE_Jni_Initialize [[gnu::weak]])() const;
+    extern "C" void (FEnv::*const __stop_UE_Jni_Initialize [[gnu::weak]])() const;
 	void FEnv::Initialize() const
 	{
 		using namespace Java::Lang;
@@ -336,6 +338,11 @@ namespace UE::Jni
 		Initialize<FGameActivity, false>(Class<FGameActivity>);
 
 		ClassLoader = NewGlobalRef(*Get<FClassLoader* ()>(*FScopedJavaObject<TClass<FClass>*>{Value->FindClass(ClassName<FClass>.GetData())}, "getClassLoader")(Class<FGameActivity>));
+		
+		for (auto* Initialize = &__start_UE_Jni_Initialize; Initialize < &__stop_UE_Jni_Initialize; ++Initialize)
+		{
+			(this->**Initialize)();
+		}
 	}
 }
 #endif
