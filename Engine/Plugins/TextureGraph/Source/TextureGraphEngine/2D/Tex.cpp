@@ -181,7 +181,7 @@ size_t TexDescriptor::GetPitch() const
 }
 
 //////////////////////////////////////////////////////////////////////////
-EObjectFlags Tex::Flags = (RF_Public | RF_MarkAsNative | RF_Standalone);
+EObjectFlags Tex::Flags = (RF_Public | RF_Standalone);
 
 Tex::Tex(int32 Width, int32 Height, EPixelFormat PixelFormat)
 	: Desc(Width, Height, PixelFormat)
