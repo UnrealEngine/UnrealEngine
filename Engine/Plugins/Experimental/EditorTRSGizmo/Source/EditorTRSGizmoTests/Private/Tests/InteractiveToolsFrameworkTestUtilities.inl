@@ -6,7 +6,9 @@
 
 #if WITH_EDITOR && WITH_AUTOMATION_TESTS
 
+#include "Components/ExponentialHeightFogComponent.h"
 #include "EditorViewportClient.h"
+#include "Engine/ExponentialHeightFog.h"
 #include "Engine/StaticMeshActor.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
@@ -19,7 +21,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 		false,
 		TEXT("Set to true to resize the main window to a consistent size for automated recording.")
 	);
-	
+
 	inline TAutoConsoleVariable<int32> CVarRestoreMap(
 		TEXT("Editor.ITF.Tests.RestoreMap"),
 		0,
@@ -90,7 +92,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				SharedEnvironment->EditorProvider->TopLevelWindow->Resize(SharedEnvironment->WindowSize);
 			}
 
-			SharedEnvironment.Reset();	
+			SharedEnvironment.Reset();
 		}
 
 		IAutomationDriverModule::Get().Disable();
@@ -113,7 +115,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 
 			IAutomationDriverModule::Get().Enable();
 
-			Driver = IAutomationDriverModule::Get().CreateAsyncDriver().ToSharedPtr();	
+			Driver = IAutomationDriverModule::Get().CreateAsyncDriver().ToSharedPtr();
 		}
 
 		if (!SharedEnvironment.IsValid())
@@ -188,7 +190,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 						ViewportElement = Driver->FindElement(SharedEnvironment->EditorProvider->ViewportLocator.ToSharedRef()).ToSharedPtr();
 						if (ViewportElement.IsValid())
 						{
-							return ViewportElement->Exists();	
+							return ViewportElement->Exists();
 						}
 
 						return TAsyncResult<bool>(false);
@@ -226,7 +228,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 						const uint64 ThisTime = FPlatformTime::Cycles64();
 						this->AddInfo(FString::Printf(TEXT("Click Level Viewport took %f seconds"), FPlatformTime::ToSeconds(ThisTime - LastTime->load())));
 						LastTime->store(ThisTime);
-						
+
 						ASSERT_THAT(IsTrue(bWasClicked, TEXT("Level Viewport wasn't clicked")));
 					})
 				.template ThenAsync<FVector2D>(
@@ -240,7 +242,7 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 						const uint64 ThisTime = FPlatformTime::Cycles64();
 						this->AddInfo(FString::Printf(TEXT("Get Level Viewport size took %f seconds"), FPlatformTime::ToSeconds(ThisTime - LastTime->load())));
 						LastTime->store(ThisTime);
-						
+
 						SharedEnvironment->EditorProvider->ViewportSize = InViewportSize;
 					});
 			}
@@ -321,6 +323,30 @@ namespace UE::Editor::InteractiveToolsFramework::Tests
 				const FRotator TestCameraRotation = FRotator(-15.0f, -135.0f, 0.0f);
 
 				TestWorld->SetViewportCamera(TestCameraLocation, TestCameraRotation);
+			}
+
+			// Fog (for non-black, non-selectable BG)
+			{
+				constexpr float FarDistance = 10000.0f;
+				const FVector TestFogLocation = FVector(FarDistance, FarDistance, FarDistance);
+
+				// Otherwise, needs light
+				const FLinearColor FogInscatteringColor = FLinearColor::White;
+
+				// Don't want to fog subjects - keep fog in background
+				constexpr float StartDistance = FarDistance;
+
+				const FName FogActorName("Fog");
+				AExponentialHeightFog* TestFogActor = TestWorld->SpawnActor<AExponentialHeightFog>(FogActorName, FTransform(TestFogLocation));
+				ASSERT_THAT(IsNotNull(TestFogActor, TEXT("Failed to spawn exponential height fog actor")));
+
+				if (ensureAlways(TestFogActor->GetComponent() != nullptr))
+				{
+					TestFogActor->GetComponent()->SetFogInscatteringColor(FogInscatteringColor);
+					TestFogActor->GetComponent()->SetStartDistance(StartDistance);
+				}
+
+				TestWorld->DeselectActor(TestFogActor);
 			}
 
 			// Actor
