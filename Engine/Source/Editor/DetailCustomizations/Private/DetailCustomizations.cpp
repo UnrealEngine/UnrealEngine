@@ -218,17 +218,17 @@ void FDetailCustomizationsModule::ShutdownModule()
 	}
 }
 
-void FDetailCustomizationsModule::RegisterDevelopmentStatusWarningSupression(FName ClassName)
+void FDetailCustomizationsModule::RegisterDevelopmentStatusWarningSuppression(FName ClassName)
 {
 	SuppressedDevelopmentStatusWarnings.Add(ClassName);
 }
 
-void FDetailCustomizationsModule::UnregisterDevelopmentStatusWarningSupression(FName ClassName)
+void FDetailCustomizationsModule::UnregisterDevelopmentStatusWarningSuppression(FName ClassName)
 {
 	SuppressedDevelopmentStatusWarnings.Remove(ClassName);
 }
 
-bool FDetailCustomizationsModule::IsDevelopmentStatusWarningSupressed(const UClass* Class) const
+bool FDetailCustomizationsModule::IsDevelopmentStatusWarningSuppressed(const UClass* Class) const
 {
 	const UClass* ClassCursor = Class;
 	while(ClassCursor)
