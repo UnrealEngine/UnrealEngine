@@ -10,6 +10,7 @@
 namespace UE::Editor::DataStorage::Settings
 {
 	inline static const FName MappingDomain = "Settings";
+	inline static const FName HierarchyName = "SettingsHierarchy";
 }
 
 USTRUCT(meta = (DisplayName = "Settings Container Reference"))
@@ -65,8 +66,8 @@ struct FSettingsSectionTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-USTRUCT(meta = (DisplayName = "Inactive Settings Section"))
-struct FSettingsInactiveSectionTag final : public FEditorDataStorageTag
+USTRUCT(meta = (DisplayName = "Settings Property"))
+struct FSettingsPropertyTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

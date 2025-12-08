@@ -33,19 +33,29 @@ UTedsSettingsEditorSubsystem::FOnEnabledChanged& UTedsSettingsEditorSubsystem::O
 	return EnabledChangedDelegate;
 }
 
-UE::Editor::DataStorage::RowHandle UTedsSettingsEditorSubsystem::FindSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName)
+UE::Editor::DataStorage::RowHandle UTedsSettingsEditorSubsystem::FindSettingsContainer(const FName& ContainerName) const
+{
+	return SettingsManager->FindSettingsContainer(ContainerName);
+}
+
+UE::Editor::DataStorage::RowHandle UTedsSettingsEditorSubsystem::FindSettingsCategory(const FName& ContainerName, const FName& CategoryName) const
+{
+	return SettingsManager->FindSettingsCategory(ContainerName, CategoryName);
+}
+
+UE::Editor::DataStorage::RowHandle UTedsSettingsEditorSubsystem::FindSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName) const
 {
 	return SettingsManager->FindSettingsSection(ContainerName, CategoryName, SectionName);
 }
 
-UE::Editor::DataStorage::RowHandle UTedsSettingsEditorSubsystem::FindOrAddSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName)
+bool UTedsSettingsEditorSubsystem::GetSettingsSectionFromRow(UE::Editor::DataStorage::RowHandle SectionRow, FName& OutContainerName, FName& OutCategoryName, FName& OutSectionName)
 {
-	return SettingsManager->FindOrAddSettingsSection(ContainerName, CategoryName, SectionName);
+	return SettingsManager->GetSettingsSectionFromRow(SectionRow, OutContainerName, OutCategoryName, OutSectionName);
 }
 
-bool UTedsSettingsEditorSubsystem::GetSettingsSectionFromRow(UE::Editor::DataStorage::RowHandle Row, FName& OutContainerName, FName& OutCategoryName, FName& OutSectionName)
+bool UTedsSettingsEditorSubsystem::GetSettingsCategoryFromRow(UE::Editor::DataStorage::RowHandle CategoryRow, FName& OutContainerName, FName& OutCategoryName)
 {
-	return SettingsManager->GetSettingsSectionFromRow(Row, OutContainerName, OutCategoryName, OutSectionName);
+	return SettingsManager->GetSettingsCategoryFromRow(CategoryRow, OutContainerName, OutCategoryName);
 }
 
 void UTedsSettingsEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)

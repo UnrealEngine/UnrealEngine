@@ -87,7 +87,7 @@ namespace UE::Editor::Settings::Tests
 				CountAllSettingsQuery = DataStorage->RegisterQuery(
 					Count()
 					.Where()
-						.Any<FSettingsSectionTag, FSettingsInactiveSectionTag>()
+						.Any<FSettingsSectionTag>()
 					.Compile());
 			}
 
@@ -145,7 +145,7 @@ namespace UE::Editor::Settings::Tests
 
 		Describe("UnregisterSettings", [this]()
 		{
-			LatentIt("Should inactivate a row in editor data storage", [this](const FDoneDelegate& Done)
+			LatentIt("Should remove a row from editor data storage", [this](const FDoneDelegate& Done)
 			{
 				const FName& ContainerName = FName(TEXT("TestContainer"));
 				const FName& CategoryName = FName(TEXT("TestCategory"));
@@ -175,7 +175,7 @@ namespace UE::Editor::Settings::Tests
 					SettingsModule->UnregisterSettings(ContainerName, CategoryName, SectionName);
 
 					uint32 AfterUnregisterRowCount = CountSettingsRowsInDataStorage();
-					TestEqual(TEXT("RowCount"), AfterUnregisterRowCount, BeforeRowCount + 1);
+					TestEqual(TEXT("RowCount"), AfterUnregisterRowCount, BeforeRowCount);
 
 					TestFalse(TEXT("IsRowAssigned"), DataStorage->IsRowAssigned(RowHandle));
 
@@ -184,15 +184,11 @@ namespace UE::Editor::Settings::Tests
 
 					UTedsSettingsEditorSubsystem* SettingsEditorSubsystem = GEditor->GetEditorSubsystem<UTedsSettingsEditorSubsystem>();
 
-					DataStorage::RowHandle InactiveRowHandle = SettingsEditorSubsystem->FindOrAddSettingsSection(ContainerName, CategoryName, SectionName);
-					TestNotEqual(TEXT("InactiveRowHandle"), InactiveRowHandle, DataStorage::InvalidRowHandle);
-
-					TestRowHandles.Push(InactiveRowHandle);
+					TestInvalidRowHandle = SettingsEditorSubsystem->FindSettingsSection(ContainerName, CategoryName, SectionName);
+					TestEqual(TEXT("InvalidRowHandle"), TestInvalidRowHandle, DataStorage::InvalidRowHandle);
 
 					uint32 AfterFindOrAddRowCount = CountSettingsRowsInDataStorage();
-					TestEqual(TEXT("RowCount"), AfterFindOrAddRowCount, BeforeRowCount + 1);
-
-					TestTrue(TEXT("FSettingsInactiveSectionTag"), DataStorage->HasColumns<FSettingsInactiveSectionTag>(InactiveRowHandle));
+					TestEqual(TEXT("RowCount"), AfterFindOrAddRowCount, BeforeRowCount);
 				});
 			});
 		});
@@ -239,96 +235,6 @@ namespace UE::Editor::Settings::Tests
 					TestEqual(TEXT("ContainerName"), DataStorage->GetColumn<FSettingsContainerReferenceColumn>(RowHandle)->ContainerName, ContainerName);
 					TestEqual(TEXT("CategoryName"), DataStorage->GetColumn<FSettingsCategoryReferenceColumn>(RowHandle)->CategoryName, CategoryName);
 					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FSettingsNameColumn>(RowHandle)->Name, SectionName);
-				});
-			});
-		});
-
-		Describe("FindOrAddSettingsSection with no existing active rows", [this]()
-		{
-			LatentIt("Should result in only a single inactive row in editor data storage", [this](const FDoneDelegate& Done)
-			{
-				UTedsSettingsEditorSubsystem* SettingsEditorSubsystem = GEditor->GetEditorSubsystem<UTedsSettingsEditorSubsystem>();
-
-				const FName& ContainerName = FName(TEXT("TestContainer"));
-				const FName& CategoryName = FName(TEXT("TestCategory"));
-				const FName& SectionName = FName(TEXT("TestSection"));
-
-				DataStorage::RowHandle RowHandle = SettingsEditorSubsystem->FindOrAddSettingsSection(ContainerName, CategoryName, SectionName);
-				TestNotEqual(TEXT("RowHandle"), RowHandle, DataStorage::InvalidRowHandle);
-
-				if (RowHandle == DataStorage::InvalidRowHandle)
-				{
-					Done.Execute();
-					return;
-				}
-
-				TestRowHandles.Push(RowHandle);
-
-				AwaitRowHandleThenVerify(RowHandle, Done, [this, RowHandle, ContainerName, CategoryName, SectionName]()
-				{
-					uint32 AfterRowCount = CountSettingsRowsInDataStorage();
-
-					TestEqual(TEXT("RowCount"), AfterRowCount, BeforeRowCount + 1);
-
-					TestEqual(TEXT("ContainerName"), DataStorage->GetColumn<FSettingsContainerReferenceColumn>(RowHandle)->ContainerName, ContainerName);
-					TestEqual(TEXT("CategoryName"), DataStorage->GetColumn<FSettingsCategoryReferenceColumn>(RowHandle)->CategoryName, CategoryName);
-					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FSettingsNameColumn>(RowHandle)->Name, SectionName);
-
-					TestTrue(TEXT("FSettingsInactiveSectionTag"), DataStorage->HasColumns<FSettingsInactiveSectionTag>(RowHandle));
-				});
-			});
-		});
-
-		Describe("RegisterSettings with an existing inactive row for same container/category/section", [this]()
-		{
-			LatentIt("Should result in only a single active row in editor data storage", [this](const FDoneDelegate& Done)
-			{
-				UTedsSettingsEditorSubsystem* SettingsEditorSubsystem = GEditor->GetEditorSubsystem<UTedsSettingsEditorSubsystem>();
-
-				const FName& ContainerName = FName(TEXT("TestContainer"));
-				const FName& CategoryName = FName(TEXT("TestCategory"));
-				const FName& SectionName = FName(TEXT("TestSection"));
-
-				DataStorage::RowHandle RowHandle = SettingsEditorSubsystem->FindOrAddSettingsSection(ContainerName, CategoryName, SectionName);
-				TestNotEqual(TEXT("RowHandle"), RowHandle, DataStorage::InvalidRowHandle);
-
-				if (RowHandle == DataStorage::InvalidRowHandle)
-				{
-					Done.Execute();
-					return;
-				}
-
-				TestRowHandles.Push(RowHandle);
-
-				TestTrue(TEXT("FSettingsInactiveSectionTag"), DataStorage->HasColumns<FSettingsInactiveSectionTag>(RowHandle));
-
-				TObjectPtr<UTestSettings> TestSettingsObject = NewObject<UTestSettings>();
-
-				SettingsModule->RegisterSettings(ContainerName, CategoryName, SectionName, FText(), FText(), TestSettingsObject);
-
-				RowHandle = DataStorageCompatibility->FindRowWithCompatibleObject(TestSettingsObject);
-				TestNotEqual(TEXT("RowHandle"), RowHandle, DataStorage::InvalidRowHandle);
-
-				if (RowHandle == DataStorage::InvalidRowHandle)
-				{
-					Done.Execute();
-					return;
-				}
-
-				TestRowHandles.Push(RowHandle);
-
-				AwaitRowHandleThenVerify(RowHandle, Done, [this, RowHandle, ContainerName, CategoryName, SectionName]()
-				{
-					uint32 AfterRowCount = CountSettingsRowsInDataStorage();
-
-					TestEqual(TEXT("RowCount"), AfterRowCount, BeforeRowCount + 1);
-
-					TestEqual(TEXT("ContainerName"), DataStorage->GetColumn<FSettingsContainerReferenceColumn>(RowHandle)->ContainerName, ContainerName);
-					TestEqual(TEXT("CategoryName"), DataStorage->GetColumn<FSettingsCategoryReferenceColumn>(RowHandle)->CategoryName, CategoryName);
-					TestEqual(TEXT("SectionName"), DataStorage->GetColumn<FSettingsNameColumn>(RowHandle)->Name, SectionName);
-
-					TestFalse(TEXT("FSettingsInactiveSectionTag"), DataStorage->HasColumns<FSettingsInactiveSectionTag>(RowHandle));
-					TestTrue(TEXT("FSettingsSectionTag"), DataStorage->HasColumns<FSettingsSectionTag>(RowHandle));
 				});
 			});
 		});
