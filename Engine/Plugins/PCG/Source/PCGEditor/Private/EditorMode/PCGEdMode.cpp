@@ -126,8 +126,13 @@ namespace PCGEditorMode
 			{
 				Tags.Add(FName(Args[ArgIndex]));
 			}
+
+			FPCGMoveResourceParams Params
+			{
+				.RequiredTags = Tags
+			};
 			
-			UPCGActorHelpers::IsolateFromActor(Actor, Tags);
+			UPCGActorHelpers::IsolateFromActor(Actor, Params);
 		}));
 }
 

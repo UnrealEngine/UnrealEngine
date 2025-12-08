@@ -124,6 +124,18 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = PCG)
 	TArray<FName> SelectedTags;
+
+	UPROPERTY(EditAnywhere, Category = PCG)
+	TArray<FName> ExcludedTags;
+
+	UPROPERTY(EditAnywhere, Category = PCG)
+	bool bExtractToSelf = false;
+
+	UPROPERTY(EditAnywhere, Category = PCG, meta = (EditCondition = "!bExtractToSelf"))
+	bool bAttachToActor = false;
+
+	UPROPERTY(EditAnywhere, Category = PCG, meta = (EditCondition = "!bExtractToSelf"))
+	FName IsolatedActorLabel = NAME_None;
 };
 
 /**

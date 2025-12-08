@@ -252,7 +252,17 @@ void UPCGInteractiveToolSettings_Isolate::Apply(UInteractiveTool* OwningTool)
 {
 	if (AActor* Actor = SelectedActor.Get())
 	{
-		UPCGActorHelpers::IsolateFromActor(Actor, SelectedTags);
+		FPCGMoveResourceParams Params
+		{
+			.TemplateTargetClass = APCGIsolatedActor::StaticClass(),
+			.Target = (bExtractToSelf ? Actor : nullptr),
+			.RequiredTags = SelectedTags,
+			.ExcludedTags = ExcludedTags,
+			.bAttachToParent = bAttachToActor,
+			.DefaultName = IsolatedActorLabel
+		};
+
+		UPCGActorHelpers::IsolateFromActor(Actor, Params);
 	}
 }
 

@@ -20,8 +20,6 @@
 class AActor;
 class APCGIsolatedActor;
 class IPCGGraphExecutionSource;
-struct FPCGContext;
-struct FPCGGetExecutionSourcesFromSelectionKeyParams;
 class UActorComponent;
 class UDataLayerInstance;
 class UHLODLayer;
@@ -37,6 +35,9 @@ class UPCGManagedSkinnedMeshComponent;
 class UPCGManagedSplineMeshComponent;
 class UStaticMesh;
 class UWorld;
+struct FPCGContext;
+struct FPCGGetExecutionSourcesFromSelectionKeyParams;
+struct FPCGMoveResourceParams;
 
 struct UE_DEPRECATED(5.5, "Use FPCGISMComponentBuilderParams instead.") FPCGISMCBuilderParameters
 {
@@ -262,8 +263,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Returns all isolated actors that originate from the given actor. */
 	static TArray<APCGIsolatedActor*> GetIsolatedActorsOriginatingFrom(const AActor* InActor);
 	
-	/** Extracts (like Clear PCG Link) content from the target actor, assuming it has a PCG component, into a PCG Isolated Actor. */
+	/** Extracts (like Clear PCG Link) content from the actor, assuming it has a PCG component, into a PCG Isolated Actor. */
 	static PCG_API AActor* IsolateFromActor(AActor* Actor, const TArray<FName>& RequiredTags);
+
+	/** Extracts (like Clear PCG Link) content from the actor, assuming it has a PCG component, into a provided target actor or a PCG Isolated Actor created by this call. */
+	static PCG_API AActor* IsolateFromActor(AActor* Actor, const FPCGMoveResourceParams& Params);
 
 	/** Finds all execution sources using the passed in param as context for search. */
 	static PCG_API TArray<IPCGGraphExecutionSource*> GetExecutionSourcesFromSelectionKey(const FPCGGetExecutionSourcesFromSelectionKeyParams& InParams);

@@ -898,6 +898,16 @@ TArray<APCGIsolatedActor*> UPCGActorHelpers::GetIsolatedActorsOriginatingFrom(co
 
 AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const TArray<FName>& RequiredTags)
 {
+	FPCGMoveResourceParams Params
+	{
+		.RequiredTags = RequiredTags
+	};
+
+	return IsolateFromActor(Actor, Params);
+}
+
+AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const FPCGMoveResourceParams& InParams)
+{
 	UPCGComponent* PCGComponent = Actor ? Actor->GetComponentByClass<UPCGComponent>() : nullptr;
 
 	if (!PCGComponent)
@@ -906,42 +916,78 @@ AActor* UPCGActorHelpers::IsolateFromActor(AActor* Actor, const TArray<FName>& R
 	}
 
 	// Will store data temporarily (output from the ClearPCGLink) until we move it to the created actor
+	FPCGMoveResourceParams Params = InParams;
 	FPCGDataCollection TempCollection;
+	bool bMoveCollectionToIsolatedActor = !Params.TargetDataCollection;
 
-	FPCGMoveResourceParams Params
+	if (bMoveCollectionToIsolatedActor)
 	{
-		.TemplateTargetClass = APCGIsolatedActor::StaticClass(),
-		.RequiredTags = RequiredTags,
-		.TargetDataCollection = &TempCollection,
-	};
+		Params.TargetDataCollection = &TempCollection;
+	}
 
 	AActor* IsolatedActor = PCGComponent->ClearPCGLink(Params);
 
-	if (IsolatedActor)
+	// Setup isolated actor data if we're created one.
+	if (APCGIsolatedActor* IsolatedPCGActor = Cast<APCGIsolatedActor>(IsolatedActor))
 	{
-		// @todo_pcg: Push tags onto actor?
-		// Remove all PCG Generated tags, so we don't ignore those elsewhere
+		IsolatedPCGActor->Origin = Actor;
+
+		// Move collection to isolated actor
+		if (bMoveCollectionToIsolatedActor)
+		{
+			IsolatedPCGActor->Data = MoveTemp(*Params.TargetDataCollection);
+		}
+
+		// Re-outer data
+		for (FPCGTaggedData& TaggedData : IsolatedPCGActor->Data.TaggedData)
+		{
+			TaggedData.Data->VisitDataNetwork([IsolatedPCGActor](const UPCGData* InData)
+			{
+				const_cast<UPCGData*>(InData)->Rename(nullptr, IsolatedPCGActor, REN_DontCreateRedirectors);
+			});
+		}
+	}
+
+	// @todo_pcg: Push tags onto newly created actor?
+
+	// Remove PCG Generated tags, so they don't get ignored elsewhere.
+	// This is a bit more complex, as we need to tackle the "new actor" case and the "moved in place" case.
+	if(IsolatedActor && IsolatedActor != Params.GetTarget<AActor>())
+	{
 		IsolatedActor->ForEachComponent(/*bIncludeFromChildActors=*/true, [](UActorComponent* Component)
 		{
 			Component->ComponentTags.Remove(PCGHelpers::DefaultPCGTag);
 		});
+	}
+	// In the case of a general target, we need to make sure that we untag just the proper components,
+	// And not any that would have been tracked by a PCG component - especially in the "move to self" case.
+	// Note that this isn't foolproof though, because we could have components that are owned by a PCG component on another actor
+	// but we don't know this unfortunately.
+	else if (AActor* TargetActor = Params.GetTarget<AActor>())
+	{
+		TArray<UPCGComponent*> PCGComponents;
+		TargetActor->GetComponents<UPCGComponent>(PCGComponents);
 
-		if (APCGIsolatedActor* IsolatedPCGActor = Cast<APCGIsolatedActor>(IsolatedActor))
+		TargetActor->ForEachComponent(/*bIncludeFromChildActors=*/true, [&PCGComponents](UActorComponent* Component)
 		{
-			IsolatedPCGActor->Origin = Actor;
-
-			// Move collection to isolated actor
-			IsolatedPCGActor->Data = MoveTemp(TempCollection);
-
-			// Re-outer data
-			for (FPCGTaggedData& TaggedData : IsolatedPCGActor->Data.TaggedData)
+			if (Component->ComponentTags.Contains(PCGHelpers::DefaultPCGTag))
 			{
-				TaggedData.Data->VisitDataNetwork([IsolatedPCGActor](const UPCGData* InData)
+				bool bRemoveTag = true;
+				const UObject* PtrOnComponent = Component;
+
+				TArrayView<const UObject*> ViewOnComponent = MakeArrayView(&PtrOnComponent, 1);
+
+				for (UPCGComponent* PCGComponent : PCGComponents)
 				{
-					const_cast<UPCGData*>(InData)->Rename(nullptr, IsolatedPCGActor, REN_DontCreateRedirectors);
-				});
+					bRemoveTag &= !PCGComponent->IsAnyObjectManagedByResource(ViewOnComponent);
+				}
+
+				if (bRemoveTag)
+				{
+					Component->ComponentTags.Remove(PCGHelpers::DefaultPCGTag);
+				}
 			}
-		}
+		});
 	}
 
 	return IsolatedActor;
