@@ -484,6 +484,9 @@ TSharedRef<SBox> SInterchangeGraphInspectorWindow::SpawnGraphInspector()
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
+	// TODO: @vjavdekar - hidden as this doesn't currently provide any value and existing open modal windows block the property matrix window from opening.
+	// Reconsider this when the Preview Panel gets a UI Pass.
+	DetailsViewArgs.bShowPropertyMatrixButton = false;
 	DetailsViewArgs.bAllowSearch = bPreview;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	GraphInspectorDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
