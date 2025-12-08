@@ -2021,8 +2021,8 @@ namespace JobDriver.Execution
 			}
 
 			// Log all the environment variables to the log
-			HashSet<string> credentialKeys = new HashSet<string>(step.Credentials.Keys, StringComparer.OrdinalIgnoreCase);
-			credentialKeys.Add(HordeHttpClient.HordeTokenEnvVarName);
+			HashSet<string> credentialKeys = new HashSet<string>(step.Credentials.Keys.Select(credentialKey => ConformEnvironmentVariableName(credentialKey)), StringComparer.OrdinalIgnoreCase);
+			credentialKeys.Add(ConformEnvironmentVariableName(HordeHttpClient.HordeTokenEnvVarName));
 
 			foreach (KeyValuePair<string, string> envVar in newEnvVars.OrderBy(x => x.Key))
 			{
