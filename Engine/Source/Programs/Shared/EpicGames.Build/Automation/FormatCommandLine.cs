@@ -6,57 +6,52 @@ using System.Text;
 
 namespace UnrealBuildBase
 {
-	public partial class CommandLine
+	public static partial class CommandLine
 	{
 		/// <summary>
 		/// Converts a list of arguments to a string where each argument is separated with a space character.
 		/// </summary>
-		/// <param name="Arguments">Arguments</param>
+		/// <param name="arguments">Arguments</param>
 		/// <returns>Single string containing all arguments separated with a space.</returns>
-		public static string FormatCommandLine(IEnumerable<string> Arguments)
+		public static string FormatCommandLine(IEnumerable<string> arguments)
 		{
-			StringBuilder Result = new StringBuilder();
-			foreach(string Argument in Arguments)
+			StringBuilder result = new StringBuilder();
+			foreach(string argument in arguments)
 			{
-				if(Result.Length > 0)
+				if(result.Length > 0)
 				{
-					Result.Append(" ");
+					result.Append(' ');
 				}
-				Result.Append(FormatArgumentForCommandLine(Argument));
+				result.Append(FormatArgumentForCommandLine(argument));
 			}
-			return Result.ToString();
+			return result.ToString();
 		}
 
 		/// <summary>
 		/// Format a single argument for passing on the command line, inserting quotes as necessary.
 		/// </summary>
-		/// <param name="Argument">The argument to quote</param>
+		/// <param name="argument">The argument to quote</param>
 		/// <returns>The argument, with quotes if necessary</returns>
-		public static string FormatArgumentForCommandLine(string Argument)
+		public static string FormatArgumentForCommandLine(string argument)
 		{
 			// Check if the argument contains a space. If not, we can just pass it directly.
-			int SpaceIdx = Argument.IndexOf(' ');
-			if(SpaceIdx == -1)
+			int spaceIdx = argument.IndexOf(' ', StringComparison.Ordinal);
+			if(spaceIdx == -1)
 			{
-				return Argument;
+				return argument;
 			}
 
 			// If the argument has quotes in it, the nested quotes must be escaped (unless already escaped)
-			if (Argument.Contains('"') && !Argument.Contains("\\\""))
+			if (argument.Contains('"', StringComparison.Ordinal) && !argument.Contains("\\\"", StringComparison.Ordinal))
 			{
-				Argument = Argument.Replace("\"", "\\\"");
+				argument = argument.Replace("\"", "\\\"", StringComparison.Ordinal);
 			}
 
 			// If it does have a space, and it's formatted as an option (ie. -Something=), try to insert quotes after the equals character
-			int EqualsIdx = Argument.IndexOf('=');
-			if(Argument.StartsWith('-') && EqualsIdx != -1 && EqualsIdx < SpaceIdx)
-			{
-				return String.Format("{0}=\"{1}\"", Argument.Substring(0, EqualsIdx), Argument.Substring(EqualsIdx + 1));
-			}
-			else
-			{
-				return String.Format("\"{0}\"", Argument);
-			}
+			int equalsIdx = argument.IndexOf('=', StringComparison.Ordinal);
+			return argument.StartsWith('-') && equalsIdx != -1 && equalsIdx < spaceIdx
+				? $"{argument.Substring(0, equalsIdx)}=\"{argument.Substring(equalsIdx + 1)}\""
+				: $"\"{argument}\"";
 		}
 	}
 }
