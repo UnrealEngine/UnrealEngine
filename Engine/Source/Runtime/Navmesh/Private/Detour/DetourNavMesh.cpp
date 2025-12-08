@@ -2087,8 +2087,16 @@ void dtNavMesh::processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSk
 
 	// Connect with layers in current tile.
 	UE_LOG(LogSegmentLink, Log, TEXT("   %hs Connect with layers in current tile."), __FUNCTION__);
+
 	int nneis = getTileCountAt(tileX, tileY);
 	dtMeshTile** neis = TileArray.PrepareArray(nneis);
+	if (neis == nullptr)
+	{
+		UE_LOG(LogSegmentLink, Error, TEXT("   %hs Out of memory."), __FUNCTION__);
+		dtFree(segList, DT_ALLOC_TEMP);
+		return;
+	}
+	
 	getTilesAt(tileX, tileY, neis, nneis);
 	for (int j = 0; j < nneis; ++j)
 	{
@@ -2118,6 +2126,13 @@ void dtNavMesh::processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSk
 	{
 		nneis = getNeighbourTilesCountAt(tileX, tileY, i);
 		neis = TileArray.PrepareArray(nneis);
+		if (neis == nullptr)
+		{
+			UE_LOG(LogSegmentLink, Error, TEXT("   %hs Out of memory."), __FUNCTION__);
+			dtFree(segList, DT_ALLOC_TEMP);
+			return;
+		}
+		
 		getNeighbourTilesAt(tileX, tileY, i, neis, nneis);
 
 		for (int j = 0; j < nneis; ++j)

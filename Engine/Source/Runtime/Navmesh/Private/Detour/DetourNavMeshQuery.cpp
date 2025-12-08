@@ -1546,8 +1546,12 @@ dtStatus dtNavMeshQuery::queryPolygons(const dtReal* center, const dtReal* exten
 		{
 			int nneis = m_nav->getTileCountAt(x,y);
 			const dtMeshTile** neis = (const dtMeshTile**)TileArray.PrepareArray(nneis);
+			if (neis == nullptr)						//@UE
+			{											//@UE
+				return DT_FAILURE | DT_OUT_OF_MEMORY;	//@UE
+			}											//@UE
 
-			m_nav->getTilesAt(x,y,neis,nneis);
+			m_nav->getTilesAt(x, y, neis, nneis);
 			for (int j = 0; j < nneis; ++j)
 			{
 				n += queryPolygonsInTile(neis[j], bmin, bmax, filter, polys+n, maxPolys-n);

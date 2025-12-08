@@ -1006,7 +1006,7 @@ struct ReadTilesHelper
 	int NumAllocated;
 	dtMeshTile** AllocatedTiles;
 
-	ReadTilesHelper() : NumAllocated(0), AllocatedTiles(0) {}
+	ReadTilesHelper() : NumAllocated(0), AllocatedTiles(nullptr) {}
 	~ReadTilesHelper()
 	{
 		dtFree(AllocatedTiles, DT_ALLOC_TEMP);
