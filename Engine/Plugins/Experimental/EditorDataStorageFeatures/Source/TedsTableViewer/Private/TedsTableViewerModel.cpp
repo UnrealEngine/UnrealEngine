@@ -283,6 +283,17 @@ namespace UE::Editor::DataStorage
 		if (const TSharedRef<FTedsTableViewerColumn>* FoundPrimaryColumn = NewColumnMap.Find(PrimaryColumn))
 		{
 			PrimaryUIColumnName = (*FoundPrimaryColumn)->GetColumnName();
+
+			// Initialize default sorting with the primary column, if it exists
+			// Eventually there will be a use case to make this into a separate parameter, but for now this is sufficient for current user needs
+			const FMetaDataEntryView MetaDataEntryView = (*FoundPrimaryColumn)->GetMetaData().FindGeneric("bColumnInitialSortIsAscending");
+			const bool* bColumnInitialSortIsAscending = MetaDataEntryView.TryGetExact<bool>();
+			EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
+			if (bColumnInitialSortIsAscending)
+			{
+				SortMode = *bColumnInitialSortIsAscending ? EColumnSortMode::Ascending : EColumnSortMode::Descending;
+			}
+			(*FoundPrimaryColumn)->OnSortCallback(EColumnSortPriority::Primary, PrimaryUIColumnName, SortMode);
 		}
 		else
 		{

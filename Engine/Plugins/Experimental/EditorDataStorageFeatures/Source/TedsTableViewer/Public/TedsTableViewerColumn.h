@@ -71,6 +71,7 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API bool HasSortInfo() const;
 		TEDSTABLEVIEWER_API void ClearSort();
 		TEDSTABLEVIEWER_API void OnSortCallback(EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection);
+		TEDSTABLEVIEWER_API FComboMetaDataView<FGenericMetaDataView, FColumnsMetaDataView> GetMetaData() const;
 
 	protected:
 
@@ -78,7 +79,6 @@ namespace UE::Editor::DataStorage
 		void UnRegisterQueries();
 		bool IsRowVisible(const RowHandle InRowHandle) const;
 		void UpdateWidgets();
-		FComboMetaDataView<FGenericMetaDataView, FColumnsMetaDataView> GetMetaData() const;
 		
 	private:
 

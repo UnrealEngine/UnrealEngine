@@ -81,6 +81,9 @@ namespace UE::Editor::DataStorage
 		// The message to show in place of the table viewer when there are no rows provided by the current query stack
 		// Empty = simply show the column headers instead of a message
 		SLATE_ATTRIBUTE(FText, EmptyRowsMessage)
+		
+		// The primary column in the table viewer is the one that is sorted by default
+		SLATE_ARGUMENT(TWeakObjectPtr<const UScriptStruct>, PrimaryColumn)
 
 		/** The height of the list item */
 		SLATE_ATTRIBUTE(float, ItemHeight)
