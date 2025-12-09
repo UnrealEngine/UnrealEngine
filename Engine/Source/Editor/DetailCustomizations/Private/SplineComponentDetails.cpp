@@ -1005,7 +1005,7 @@ bool FSplinePointDetails::CanSetInputKey() const
 	}
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bool bUsingSplineCurves = SplineComp->ShouldUseSplineCurves();
+	bool bUsingSplineCurves = SplineComp->GetSplinePropertyName() == GET_MEMBER_NAME_CHECKED(USplineComponent, SplineCurves);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	return IsOnePointSelected() && bUsingSplineCurves;
