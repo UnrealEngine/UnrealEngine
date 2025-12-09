@@ -539,6 +539,42 @@ FRectTexture ConvertToRectTexture(FDeferredLightData In)
 	return Output;
 }
 
+void MobileOverrideDeferredLightParameters(inout FDeferredLightData Out)
+{
+#if	SHADING_PATH_MOBILE
+	#if RECT_LIGHT_AS_SPOTLIGHT && !MOBILE_DEFERRED_LIGHTING
+		// Render RectLight approximately as SpotLight. This simplification only applied to a forward shading
+		Out.bSpotLight = Out.bSpotLight || Out.bRectLight;
+		Out.bRectLight = false;
+	#endif
+		// Override values for performance on mobile
+	#if !MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
+		Out.SpecularScale = 1.0; // If enabled -> UnpackLightSpecularScale(In);
+		Out.DiffuseScale = 1.0; // If enabled -> UnpackLightDiffuseScale(In);
+		
+		if (!Out.bRectLight)
+		{
+			Out.Tangent = 0;
+			Out.SourceRadius = 0;
+			Out.SourceLength = 0;
+			Out.SoftSourceRadius = 0;
+		}
+	#endif
+#endif
+}
+
+void MobileOverrideDeferredLightParameters(inout FLightShaderParameters Out)
+{
+#if	SHADING_PATH_MOBILE && !MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
+		Out.Tangent = 0;
+		Out.SourceRadius = 0;
+		Out.SourceLength = 0;
+		Out.SoftSourceRadius = 0;
+		Out.SpecularScale = 1.0; // If enabled -> UnpackLightSpecularScale(In);
+		Out.DiffuseScale = 1.0; // If enabled -> UnpackLightDiffuseScale(In);
+#endif
+}
+
 // Helper function for converting FForwardLightData into FDeferredLightData
 FDeferredLightData ConvertToDeferredLight(
 	const FForwardLightData In, 
@@ -589,25 +625,7 @@ FDeferredLightData ConvertToDeferredLight(
 	OutPreviewShadowMapChannelMask	= UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked >> 4);
 	OutLightingChannelMask			= UnpackLightingChannelMask(LightSceneInfoExtraDataPacked);
 
-#if	SHADING_PATH_MOBILE
-	#if RECT_LIGHT_AS_SPOTLIGHT
-		// Render RectLight approximately as SpotLight
-		Out.bSpotLight = Out.bSpotLight || Out.bRectLight;
-		Out.bRectLight = false;
-	#endif
-	// Override values for performance on mobile
-	#if !MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
-		Out.SourceRadius = 0;
-		Out.SourceLength = 0;
-		Out.SoftSourceRadius = 0;
-		Out.SpecularScale = 1.0; // If enabled -> UnpackLightSpecularScale(In);
-		Out.DiffuseScale = 1.0; // If enabled -> UnpackLightDiffuseScale(In);
-		if (!Out.bRectLight)
-		{
-			Out.Tangent = 0;
-		}
-	#endif
-#endif
+	MobileOverrideDeferredLightParameters(Out);
 
 	return Out;
 }
@@ -692,6 +710,8 @@ FLightShaderParameters ConvertFromForward(const FForwardLightData In)
 	Out.RectLightAtlasUVOffset	= RectLightData.AtlasData.AtlasUVOffset;
 	Out.RectLightAtlasUVScale	= RectLightData.AtlasData.AtlasUVScale;
 	Out.RectLightAtlasMaxLevel	= RectLightData.AtlasData.AtlasMaxLevel;
+
+	MobileOverrideDeferredLightParameters(Out);
 
 	return Out;
 }

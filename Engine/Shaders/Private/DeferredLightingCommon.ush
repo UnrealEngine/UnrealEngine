@@ -19,10 +19,6 @@
 #include "LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 #endif
 
-#ifndef ALLOW_LOCAL_LIGHT_DISTANCE_ATTENUATION
-#define ALLOW_LOCAL_LIGHT_DISTANCE_ATTENUATION 0
-#endif
-
 // This Substrate include assumes that if inline shading is required, it needs to 
 // be defined prior to DeferredLightingCommong.ush
 // SubstrateStruct.MaterialTextureArray is only available to translucent materials or global shaders computing contact shadows.
@@ -258,9 +254,8 @@ float GetLocalLightAttenuation(
 	if (LightData.bInverseSquared)
 	{
 		LightMask = Square( saturate( 1 - Square( DistanceSqr * Square(LightData.InvRadius) ) ) );
-		// This extra attenuation has been added for supporting existing 'legacy' shading model on mobile. Not needed for capsule lights
-		// This is not needed for Substrate which unifies all lighting paths
-		#if SHADING_PATH_MOBILE && !MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT && (!SUBSTRATE_ENABLED || ALLOW_LOCAL_LIGHT_DISTANCE_ATTENUATION)
+		// This extra attenuation has been added for supporting existing translucent shading model on mobile
+		#if SHADING_PATH_MOBILE && TRANSLUCENCY_SH_LIGHTING
 		if (!LightData.bRectLight)
 		{ 
 			LightMask *= 1.0f / (DistanceSqr + 1.0f);
@@ -356,49 +351,6 @@ FLightAccumulator AccumulateDynamicLighting(
 
 		LightAccumulator.EstimatedCost += 0.3f;		// add the cost of getting the shadow terms
 
-#if SHADING_PATH_MOBILE
-		const bool bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
-		
-		FDirectLighting Lighting = (FDirectLighting)0;
-
-		half NoL = saturate(dot(N, L));
-	#if TRANSLUCENCY_NON_DIRECTIONAL
-		NoL = 1.0f;
-	#endif
-		BRANCH
-		if (LightData.bRectLight)
-		{
-			FRect Rect = GetRect( ToLight, LightData );
-			const FRectTexture SourceTexture = ConvertToRectTexture(LightData);
-
-		#if REFERENCE_QUALITY
-			Lighting = IntegrateBxDF( GBuffer, N, V, Rect, Shadow, SourceTexture, SVPos );
-		#else
-			Lighting = IntegrateBxDF( GBuffer, N, V, Rect, Shadow, SourceTexture);
-		#endif		
-		}
-		else
-		{
-		#if MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
-			FCapsuleLight Capsule = GetCapsule( ToLight, LightData );
-
-			#if REFERENCE_QUALITY
-				Lighting = IntegrateBxDF( GBuffer, N, V, Capsule, Shadow, SVPos );
-			#else
-				Lighting = IntegrateBxDF( GBuffer, N, V, Capsule, Shadow, LightData.bInverseSquared );
-			#endif
-		#else 
-			Lighting = EvaluateBxDF(GBuffer, N, V, L, NoL, Shadow);
-		#endif
-		}
-
-		Lighting.Specular *= LightData.SpecularScale;
-		Lighting.Diffuse *= LightData.DiffuseScale;
-				
-		LightAccumulator_AddSplit( LightAccumulator, Lighting.Diffuse, Lighting.Specular, Lighting.Diffuse, MaskedLightColor * Shadow.SurfaceShadow, bNeedsSeparateSubsurfaceLightAccumulation );
-		LightAccumulator_AddSplit( LightAccumulator, Lighting.Transmission, 0.0f, Lighting.Transmission, MaskedLightColor * Shadow.TransmissionShadow, bNeedsSeparateSubsurfaceLightAccumulation );
-#else // SHADING_PATH_MOBILE
-
 	#if !COMPILER_FXC // Work around "error X3524: duplicate attribute branch" in cases where this branch is constant
 		BRANCH
 	#endif
@@ -462,7 +414,6 @@ FLightAccumulator AccumulateDynamicLighting(
 			LightAccumulator.EstimatedCost += 0.4f;		// add the cost of the lighting computations (should sum up to 1 form one light)
 		#endif
 		}
-#endif // SHADING_PATH_MOBILE
 	}
 	return LightAccumulator;
 }
