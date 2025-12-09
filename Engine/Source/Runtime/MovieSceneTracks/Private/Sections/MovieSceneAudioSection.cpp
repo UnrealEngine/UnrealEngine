@@ -290,6 +290,18 @@ void UMovieSceneAudioSection::SetupSoundInputParameters(USoundBase* InSoundBase)
 	}
 }
 
+void UMovieSceneAudioSection::SetCompletionMode()
+{
+	if (bLooping)
+	{
+		EvalOptions.CompletionMode = EMovieSceneCompletionMode::RestoreState;
+	}
+	else
+	{
+		EvalOptions.CompletionMode = EMovieSceneCompletionMode::KeepState;
+	}
+}
+
 TOptional<FFrameTime> UMovieSceneAudioSection::GetOffsetTime() const
 {
 	return TOptional<FFrameTime>(StartFrameOffset);
@@ -351,6 +363,43 @@ void UMovieSceneAudioSection::PostLoad()
 		StartFrameOffset = ConvertFrameTime(FFrameTime::FromDecimal(DisplayRate.AsDecimal() * StartOffsetToUpgrade.GetValue()), DisplayRate, TickResolution).FrameNumber;
 	}
 }
+
+#if WITH_EDITOR
+void UMovieSceneAudioSection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.MemberProperty && Sound)
+	{
+		const FName bLoopingName = GET_MEMBER_NAME_CHECKED(UMovieSceneAudioSection, bLooping);
+
+		// Clamp the StartOffset to the length of the SoundWave when not looping
+		// Setting the StartOffset to the size of the SoundWave will result in silence, irrespective of the size of the section
+		const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
+		const bool bHasDeterministicDuration = !bLooping && !Sound->IsProcedurallyGenerated() && Sound->IsOneShot();
+
+		if ((PropertyName == GET_MEMBER_NAME_CHECKED(UMovieSceneAudioSection, StartFrameOffset) || (PropertyName == bLoopingName))
+			&& bHasDeterministicDuration)
+		{
+			// SoundDuration is local-specifc, meaning it can vary based on the value of GetCurrentLanguage()
+			const float SoundDuration = MovieSceneHelpers::GetSoundDuration(Sound);
+			const FFrameRate FrameRate = GetTypedOuter<UMovieScene>()->GetTickResolution();
+			const FFrameNumber MaxFrame = (SoundDuration * FrameRate).FloorToFrame();
+
+			StartFrameOffset = FMath::Min(StartFrameOffset, MaxFrame);
+		}
+
+		// Change Completion Mode to prevent looping sounds from playing indefinitely.
+		if (PropertyName == bLoopingName)
+		{
+			if (Sound->IsOneShot())
+			{
+				SetCompletionMode();
+			}
+		}
+	}
+}
+#endif // WITH_EDITOR
 	
 TOptional<TRange<FFrameNumber> > UMovieSceneAudioSection::GetAutoSizeRange() const
 {
@@ -419,14 +468,15 @@ UMovieSceneSection* UMovieSceneAudioSection::SplitSection(FQualifiedFrameTime Sp
 
 void UMovieSceneAudioSection::SetSound(USoundBase* InSound)
 {
+	const bool bIsNewSound = (Sound == nullptr);
+
 	Sound = InSound;
 
-	// For a procedurally generated sound, only have the section loop if it's specifically a looping sound
-	// this is because there's no way to determine a duration for the sound so the user has no way of
-	// now when to end the region to avoid retriggering the one-shot procedural asset.
-	if (Sound && Sound->IsProcedurallyGenerated())
+	if (Sound && bIsNewSound)
 	{
 		bLooping = !Sound->IsOneShot();
+
+		SetCompletionMode();
 	}
 
 	InvalidateChannelProxy();

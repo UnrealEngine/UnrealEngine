@@ -145,6 +145,9 @@ public:
 
 	/** ~UObject interface */
 	MOVIESCENETRACKS_API virtual void PostLoad() override;
+#if WITH_EDITOR
+	MOVIESCENETRACKS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif //WITH_EDITOR
 
 	/** Called when subtitles are sent to the SubtitleManager.  Set this delegate if you want to hijack the subtitles for other purposes */
 	void SetOnQueueSubtitles(const FOnQueueSubtitles& InOnQueueSubtitles)
@@ -218,6 +221,8 @@ private:
 	}
 
 	MOVIESCENETRACKS_API void SetupSoundInputParameters(USoundBase* InSoundBase);
+
+	MOVIESCENETRACKS_API void SetCompletionMode();
 
 	/** The sound cue or wave that this section plays */
 	UPROPERTY(EditAnywhere, Category="Audio", BlueprintGetter=GetSound, BlueprintSetter=SetSound)

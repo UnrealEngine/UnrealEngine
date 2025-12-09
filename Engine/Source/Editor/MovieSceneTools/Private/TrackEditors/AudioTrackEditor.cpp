@@ -886,10 +886,12 @@ FText FAudioSection::GetSectionToolTip() const
 
 		const float AudioStartTime = AudioSection->GetStartOffset() / TickResolution;
 		const float SectionDuration = (AudioSection->GetExclusiveEndFrame() - AudioSection->GetInclusiveStartFrame())/ TickResolution;
+		
+		FText BaseToolTip;
 
 		if (AudioSection->GetLooping())
 		{
-			ToolTip = FText::Format(LOCTEXT("ToolTipContentFormatLooping", "Start: {0}s\nDuration: {1}s\nLooping"),
+			BaseToolTip = FText::Format(LOCTEXT("ToolTipContentFormatLooping", "Start: {0}s\nDuration: {1}s\nLooping"),
 				AudioStartTime,
 				SectionDuration);
 		}
@@ -900,12 +902,34 @@ FText FAudioSection::GetSectionToolTip() const
 
 			if (Duration > 0.0f)
 			{
-				ToolTip = FText::Format(LOCTEXT("ToolTipContentFormat", "{0}s - {1}s ({2} seconds)"),
+				BaseToolTip = FText::Format(LOCTEXT("ToolTipContentFormat", "{0}s - {1}s ({2} seconds)"),
 					AudioStartTime,
 					AudioStartTime + Duration,
 					Duration);
 			}
 		}
+
+		FText CompletionModeToolTip;
+		switch (AudioSection->EvalOptions.CompletionMode)
+		{
+		case EMovieSceneCompletionMode::KeepState:
+			CompletionModeToolTip = LOCTEXT("ToolTipCompletionModeKeep", "\nPlays to end of sound");
+			break;
+		case EMovieSceneCompletionMode::RestoreState:
+			CompletionModeToolTip = LOCTEXT("ToolTipCompletionModeRestore", "\nStops on section end");
+			break;
+		default:
+			CompletionModeToolTip = LOCTEXT("ToolTipCompletionModeDefault", "\nCompletionMode: ProjectDefault");
+		}
+
+		FText LoopStateDivergenceToolTip;
+
+		if (AudioSection->GetLooping() == AudioSection->GetSound()->IsOneShot())
+		{
+			LoopStateDivergenceToolTip = LOCTEXT("ToolTipLoopStateDivergence", "\nOverriding loop state from source content");
+		}
+
+		ToolTip = FText::Format(LOCTEXT("FullToolTipContentFormat", "{0}{1}{2}"), BaseToolTip, LoopStateDivergenceToolTip, CompletionModeToolTip);
 	}
 
 	ToolTip = FText::Join(FText::GetEmpty(), ToolTip, AttachToolTip);
