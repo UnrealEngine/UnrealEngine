@@ -797,7 +797,8 @@ void SWidget::UpdateWidgetProxy(int32 NewLayerId, FSlateCachedElementsHandle& Ca
 	PersistentState.OutgoingLayerId = NewLayerId;
 
 #if WITH_SLATE_DEBUGGING
-	if (FastPathProxyHandle.IsValid(this))
+	const FSlateInvalidationRoot* InvalidationRoot = FastPathProxyHandle.GetInvalidationRootHandle().GetInvalidationRoot();
+	if (FastPathProxyHandle.IsValid(this) && InvalidationRoot && !InvalidationRoot->NeedsSlowPath())
 	{
 		FWidgetProxy& MyProxy = FastPathProxyHandle.GetProxy();
 #if UE_SLATE_WITH_INVALIDATIONWIDGETLIST_DEBUGGING
