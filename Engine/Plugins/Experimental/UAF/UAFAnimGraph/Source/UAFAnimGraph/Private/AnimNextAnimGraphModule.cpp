@@ -10,6 +10,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/InstancedSkinnedMeshComponent.h"
 #include "Factory/AnimGraphFactory.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/AnimNextAnimationGraph.h"
@@ -65,6 +66,7 @@ void FAnimNextAnimGraphModule::StartupModule()
 	{
 		{ UAnimNextAnimationGraph::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 		{ USkeletalMeshComponent::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::ClassAndParents },
+		{ UInstancedSkinnedMeshComponent::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::ClassAndParents },
 	};
 
 	RigVMRegistry.RegisterObjectTypes(AllowedObjectTypes);
