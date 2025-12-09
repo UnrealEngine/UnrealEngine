@@ -133,7 +133,7 @@ void FWorldConditionContextDataRefDetails::CacheContextData()
 		{
 			for (const UStruct* BaseStruct : BaseStructs)
 			{
-				if (Desc.Struct->IsChildOf(BaseStruct))
+				if (Desc.MatchesType(BaseStruct))
 				{
 					CachedContextData.AddUnique(Desc.Name);
 				}
