@@ -47,6 +47,7 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "Engine/Selection.h"
 #include "ActorEditorUtils.h"
+#include "Settings/LevelEditorMiscSettings.h"
 #include "Widgets/Layout/SBorder.h"
 
 class SMenuThumbnail : public SCompoundWidget
@@ -448,7 +449,7 @@ void LevelEditorCreateActorMenu::FillAddReplaceActorMenu(UToolMenu* Menu, EActor
 	{
 		FToolMenuSection& Section = Menu->AddSection("Options", NSLOCTEXT("LevelViewportContextMenu", "Options", "Options"));
 
-		GReplaceSelectedActorsWithSelectedClassCopyProperties = false;
+		GReplaceSelectedActorsWithSelectedClassCopyProperties = GetDefault<ULevelEditorMiscSettings>()->bReplaceCopyPropertiesDefault;
 
 		FToolMenuEntry ToolMenuEntry = FToolMenuEntry::InitMenuEntry(
 			"CopyProperties",
