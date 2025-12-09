@@ -25,6 +25,7 @@
 #include "ToolMenus.h"
 #include "UnrealEdGlobals.h"
 #include "Internationalization/Culture.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Input/SButton.h"
@@ -40,45 +41,6 @@
 
 #define LOCTEXT_NAMESPACE "SHomeScreen"
 
-SHomeScreen::SHomeScreen()
-{
-	if (!HttpRetryManager.IsValid())
-	{
-		HttpRetryManager = MakeShared<FHttpRetrySystem::FManager>(
-			FHttpRetrySystem::FRetryLimitCountSetting(3),
-			FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(3));
-	}
-
-	if (GEditor && GEditor->IsTimerManagerValid())
-	{
-		constexpr float TimerManagerCallRate = 5.f;
-		constexpr bool bLoop = true;
-
-		GEditor->GetTimerManager()->SetTimer(
-			CheckInternetConnectionTimerHandle,
-			FTimerDelegate::CreateLambda([this] ()
-				{
-					if (bIsRequestFinished)
-					{
-						if (bIsConnected || bForceRetry)
-						{
-							bForceRetry = false;
-							TimerManagerCountOnceDisconnected = 0;
-							CheckInternetConnection();
-						}
-						else
-						{
-							// When disconnected retry connection less times than when you are connected
-							TimerManagerCountOnceDisconnected += 1;
-							bForceRetry = TimerManagerCountOnceDisconnected == MaxTimerManagerCountOnceDisconnectedBeforeRetry;
-						}
-					}
-				}),
-				TimerManagerCallRate,
-				bLoop);
-	}
-}
-
 SHomeScreen::~SHomeScreen()
 {
 	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
@@ -86,10 +48,7 @@ SHomeScreen::~SHomeScreen()
 		HomeScreenSettings->OnLoadAtStartupChanged().RemoveAll(this);
 	}
 
-	if (GEditor && GEditor->IsTimerManagerValid())
-	{
-		GEditor->GetTimerManager()->ClearTimer(CheckInternetConnectionTimerHandle);
-	}
+	StopInternetConnectionTickCheck();
 
 	if (WebObject.IsValid())
 	{
@@ -103,6 +62,8 @@ SHomeScreen::~SHomeScreen()
 		HttpRetryRequest.Reset();
 	}
 
+	FGlobalTabmanager::Get()->OnTabForegrounded_Unsubscribe(OnTabForegroundedHandle);
+
 	HttpRetryManager.Reset();
 }
 
@@ -111,6 +72,15 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	WebBrowser = InWebBrowser;
 	WebObject = InWebObject;
 	SectionLinks = InArgs._SectionLinks;
+
+	HttpRetryManager = MakeShared<FHttpRetrySystem::FManager>(
+		FHttpRetrySystem::FRetryLimitCountSetting(3),
+		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(3));
+
+	OnTabForegroundedHandle = FGlobalTabmanager::Get()->OnTabForegrounded_Subscribe(FOnActiveTabChanged::FDelegate::CreateSP(this, &SHomeScreen::OnTabForegrounded));
+
+	// Automatically start the internet connection check as if the HomeScreen is not a tab it won't ever start
+	StartInternetConnectionTickCheck();
 
 	AutoLoadProjectComboBoxSelection = EAutoLoadProject::HomeScreen;
 	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
@@ -149,9 +119,6 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	CreateSocialMediaButtons(YouTubeButton, TEXT("https://www.youtube.com/c/unrealengine"), FAppStyle::GetBrush("SocialMedia.YouTube"));
 	CreateSocialMediaButtons(TwitchButton, TEXT("https://www.twitch.tv/unrealengine"), FAppStyle::GetBrush("SocialMedia.Twitch"));
 	CreateSocialMediaButtons(InstagramButton, TEXT("https://www.instagram.com/unrealengine/"), FAppStyle::GetBrush("SocialMedia.Instagram"));
-
-	// Check for internet connection on startup
-	CheckInternetConnection();
 
 	ChildSlot
 	[
@@ -590,6 +557,27 @@ void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrows
 	OnMainHomeSectionChanged(ECheckBoxState::Checked, MainHomeSelection);
 }
 
+void SHomeScreen::OnTabForegrounded(TSharedPtr<SDockTab> NewForegroundTab, TSharedPtr<SDockTab> BackgroundTab)
+{
+	// Stop the internet connection check if the foreground tab is not valid and return early
+	if (!NewForegroundTab.IsValid())
+	{
+		StopInternetConnectionTickCheck();
+		return;
+	}
+
+	// If the foreground tab contain this widget start its internet connection timer
+	// If it goes to the background then stop the internet connection
+	if (NewForegroundTab->GetContent() == AsShared())
+	{
+		StartInternetConnectionTickCheck();
+	}
+	else
+	{
+		StopInternetConnectionTickCheck();
+	}
+}
+
 FReply SHomeScreen::OnCreateProjectDialog(bool bInAllowProjectOpening, bool bInAllowProjectCreation)
 {
 	IMainFrameModule::Get().ShowProjectBrowser(bInAllowProjectOpening, bInAllowProjectCreation);
@@ -808,9 +796,7 @@ void SHomeScreen::CheckInternetConnection()
 		FHttpRetrySystem::FRetryTimeoutRelativeSecondsSetting(3),
 		FHttpRetrySystem::FRetryResponseCodes(),
 		FHttpRetrySystem::FRetryVerbs(),
-		FHttpRetrySystem::FRetryDomainsPtr(),
-		FHttpRetrySystem::FRetryLimitCountSetting(3),
-		FHttpRetrySystem::FExponentialBackoffCurve());
+		FHttpRetrySystem::FRetryDomainsPtr());
 
 	HttpRetryRequest->SetURL(TEXT("https://www.google.com/generate_204"));
 	HttpRetryRequest->SetVerb("GET");
@@ -1019,105 +1005,148 @@ bool SHomeScreen::HasAlreadyLatestEngineProject() const
 	return false;
 }
 
+void SHomeScreen::StartInternetConnectionTickCheck()
+{
+	if (GEditor && GEditor->IsTimerManagerValid() && !CheckInternetConnectionTimerHandle.IsValid())
+	{
+		constexpr float TimerManagerCallRate = 5.f;
+		constexpr bool bLoop = true;
+
+		GEditor->GetTimerManager()->SetTimer(
+			CheckInternetConnectionTimerHandle,
+			FTimerDelegate::CreateSPLambda(this, [this]()
+				{
+					if (bIsRequestFinished)
+					{
+						if (bIsConnected || bForceRetry)
+						{
+							bForceRetry = false;
+							TimerManagerCountOnceDisconnected = 0;
+							CheckInternetConnection();
+						}
+						else
+						{
+							// When disconnected retry connection less times than when you are connected
+							TimerManagerCountOnceDisconnected += 1;
+							bForceRetry = TimerManagerCountOnceDisconnected == MaxTimerManagerCountOnceDisconnectedBeforeRetry;
+						}
+					}
+				}),
+				TimerManagerCallRate,
+				bLoop);
+	}
+}
+
+void SHomeScreen::StopInternetConnectionTickCheck()
+{
+	if (GEditor && GEditor->IsTimerManagerValid() && CheckInternetConnectionTimerHandle.IsValid())
+	{
+		GEditor->GetTimerManager()->ClearTimer(CheckInternetConnectionTimerHandle);
+		CheckInternetConnectionTimerHandle.Invalidate();
+	}
+}
+
 FDelayedAutoRegisterHelper SHomeScreen::LoadStartupComboButtonRegistration(
-	EDelayedRegisterRunPhase::EndOfEngineInit,
-	[]
-		{
-			FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
-			static const FName LoadStartupComboButtonName("HomeScreenComboButtonMenu");
-			UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(LoadStartupComboButtonName);
-			FToolMenuSection& Section = Menu->AddSection("StartupSection");
+	EDelayedRegisterRunPhase::EndOfEngineInit, 
+	[] {
+			UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
+				{
+					FToolMenuOwnerScoped OwnerScoped(UE_MODULE_NAME);
+					static const FName LoadStartupComboButtonName("HomeScreenComboButtonMenu");
+					UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(LoadStartupComboButtonName);
+					FToolMenuSection& Section = Menu->AddSection("StartupSection");
 
-			Section.AddDynamicEntry(
-				TEXT("HomeTabDynamic"),
-				FNewToolMenuSectionDelegate::CreateLambda([] (FToolMenuSection& InSection)
-					{
-						if (UHomeScreenContext* Context = InSection.FindContext<UHomeScreenContext>())
-						{
-							if (const TSharedPtr<SHomeScreen> HomeScreen = Context->HomeScreen.Pin())
+					Section.AddDynamicEntry(
+						TEXT("HomeTabDynamic"),
+						FNewToolMenuSectionDelegate::CreateLambda([] (FToolMenuSection& InSection)
 							{
-								const TSharedRef<SHomeScreen> HomeScreenRef = HomeScreen.ToSharedRef();
+								if (UHomeScreenContext* Context = InSection.FindContext<UHomeScreenContext>())
+								{
+									if (const TSharedPtr<SHomeScreen> HomeScreen = Context->HomeScreen.Pin())
+									{
+										const TSharedRef<SHomeScreen> HomeScreenRef = HomeScreen.ToSharedRef();
 
-								TSharedRef<SButton> HomeTabWidget = SNew(SButton)
-									.ButtonStyle(FAppStyle::Get(), "HomeScreen.ComboButton.MenuButton")
-									.ContentPadding(FMargin(12.f, 10.f))
-									.OnClicked(HomeScreenRef, &SHomeScreen::OnAutoLoadOptionChanged, EAutoLoadProject::HomeScreen)
-									[
-										SNew(SHorizontalBox)
+										TSharedRef<SButton> HomeTabWidget = SNew(SButton)
+											.ButtonStyle(FAppStyle::Get(), "HomeScreen.ComboButton.MenuButton")
+											.ContentPadding(FMargin(12.f, 10.f))
+											.OnClicked(HomeScreenRef, &SHomeScreen::OnAutoLoadOptionChanged, EAutoLoadProject::HomeScreen)
+											[
+												SNew(SHorizontalBox)
 
-										+ SHorizontalBox::Slot()
-										.Padding(0.f, 0.f, 8.f, 0.f)
-										.AutoWidth()
-										[
-											SNew(SImage)
-											.Image(FAppStyle::GetBrush("Icons.Check"))
-											.Visibility(HomeScreenRef, &SHomeScreen::IsAutoLoadOptionCheckVisible, EAutoLoadProject::HomeScreen)
-										]
+												+ SHorizontalBox::Slot()
+												.Padding(0.f, 0.f, 8.f, 0.f)
+												.AutoWidth()
+												[
+													SNew(SImage)
+													.Image(FAppStyle::GetBrush("Icons.Check"))
+													.Visibility(HomeScreenRef, &SHomeScreen::IsAutoLoadOptionCheckVisible, EAutoLoadProject::HomeScreen)
+												]
 
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										[
-											SNew(STextBlock)
-											.Text(LOCTEXT("HomeScreenHomePanel", "Home Panel"))
-											.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
-											.ColorAndOpacity(FStyleColors::White)
-										]
-									];
+												+ SHorizontalBox::Slot()
+												.AutoWidth()
+												[
+													SNew(STextBlock)
+													.Text(LOCTEXT("HomeScreenHomePanel", "Home Panel"))
+													.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
+													.ColorAndOpacity(FStyleColors::White)
+												]
+											];
 
-								InSection.AddEntry(FToolMenuEntry::InitWidget(
-									TEXT("HomeTab"),
-									SNew(SBox).Padding(8.f, 0.f, 8.f, 4.f)[HomeTabWidget],
-									FText::GetEmpty()));
-							}
-						}
-					})
-				);
+										InSection.AddEntry(FToolMenuEntry::InitWidget(
+											TEXT("HomeTab"),
+											SNew(SBox).Padding(8.f, 0.f, 8.f, 4.f)[HomeTabWidget],
+											FText::GetEmpty()));
+									}
+								}
+							})
+						);
 
 
-			Section.AddDynamicEntry(
-				TEXT("MostRecentProjectDynamic"),
-				FNewToolMenuSectionDelegate::CreateLambda([] (FToolMenuSection& InSection)
-					{
-						if (UHomeScreenContext* Context = InSection.FindContext<UHomeScreenContext>())
-						{
-							if (const TSharedPtr<SHomeScreen> HomeScreen = Context->HomeScreen.Pin())
+					Section.AddDynamicEntry(
+						TEXT("MostRecentProjectDynamic"),
+						FNewToolMenuSectionDelegate::CreateLambda([] (FToolMenuSection& InSection)
 							{
-								const TSharedRef<SHomeScreen> HomeScreenRef = HomeScreen.ToSharedRef();
+								if (UHomeScreenContext* Context = InSection.FindContext<UHomeScreenContext>())
+								{
+									if (const TSharedPtr<SHomeScreen> HomeScreen = Context->HomeScreen.Pin())
+									{
+										const TSharedRef<SHomeScreen> HomeScreenRef = HomeScreen.ToSharedRef();
 
-								TSharedRef<SButton> MostRecentProjectWidget = SNew(SButton)
-									.ButtonStyle(FAppStyle::Get(), "HomeScreen.ComboButton.MenuButton")
-									.ContentPadding(FMargin(12.f, 10.f))
-									.OnClicked(HomeScreenRef, &SHomeScreen::OnAutoLoadOptionChanged, EAutoLoadProject::LastProject)
-									[
-										SNew(SHorizontalBox)
+										TSharedRef<SButton> MostRecentProjectWidget = SNew(SButton)
+											.ButtonStyle(FAppStyle::Get(), "HomeScreen.ComboButton.MenuButton")
+											.ContentPadding(FMargin(12.f, 10.f))
+											.OnClicked(HomeScreenRef, &SHomeScreen::OnAutoLoadOptionChanged, EAutoLoadProject::LastProject)
+											[
+												SNew(SHorizontalBox)
 
-										+ SHorizontalBox::Slot()
-										.Padding(0.f, 0.f, 8.f, 0.f)
-										.AutoWidth()
-										[
-											SNew(SImage)
-											.Image(FAppStyle::GetBrush("Icons.Check"))
-											.Visibility(HomeScreenRef, &SHomeScreen::IsAutoLoadOptionCheckVisible, EAutoLoadProject::LastProject)
-										]
+												+ SHorizontalBox::Slot()
+												.Padding(0.f, 0.f, 8.f, 0.f)
+												.AutoWidth()
+												[
+													SNew(SImage)
+													.Image(FAppStyle::GetBrush("Icons.Check"))
+													.Visibility(HomeScreenRef, &SHomeScreen::IsAutoLoadOptionCheckVisible, EAutoLoadProject::LastProject)
+												]
 
-										+ SHorizontalBox::Slot()
-										.AutoWidth()
-										[
-											SNew(STextBlock)
-											.Text(LOCTEXT("HomeScreenMostRecentProject", "Most Recent Project"))
-											.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
-											.ColorAndOpacity(FStyleColors::White)
-										]
-									];
+												+ SHorizontalBox::Slot()
+												.AutoWidth()
+												[
+													SNew(STextBlock)
+													.Text(LOCTEXT("HomeScreenMostRecentProject", "Most Recent Project"))
+													.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
+													.ColorAndOpacity(FStyleColors::White)
+												]
+											];
 
-								InSection.AddEntry(FToolMenuEntry::InitWidget(
-									TEXT("MostRecentProject"),
-									SNew(SBox).Padding(8.f, 0.f)[MostRecentProjectWidget],
-									FText::GetEmpty()));
-							}
-						}
-					})
-				);
+										InSection.AddEntry(FToolMenuEntry::InitWidget(
+											TEXT("MostRecentProject"),
+											SNew(SBox).Padding(8.f, 0.f)[MostRecentProjectWidget],
+											FText::GetEmpty()));
+									}
+								}
+							})
+						);
+				}));
 		}
 );
 

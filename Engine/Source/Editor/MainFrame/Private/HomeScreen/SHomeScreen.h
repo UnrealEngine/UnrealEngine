@@ -15,6 +15,7 @@
 class SButton;
 class SCheckBox;
 class SComboButton;
+class SDockTab;
 class SVerticalBox;
 class SWebBrowser;
 template <typename ItemType> class STileView;
@@ -36,11 +37,13 @@ public:
 		SLATE_ARGUMENT(const FSlateBrush*, UnrealLogoBrush)
 	SLATE_END_ARGS()
 
-	SHomeScreen();
 	virtual ~SHomeScreen() override;
 
 	/** Constructs the HomeScreen widget */
 	void Construct(const FArguments& InArgs, const TSharedPtr<SWebBrowser> InWebBrowser, const TWeakObjectPtr<UHomeScreenWeb> InWebObject);
+
+	/** Used when the HomeScreen tab becomes visible to start the internet connection check or to stop it when it goes in the background */
+	void OnTabForegrounded(TSharedPtr<SDockTab> NewForegroundTab, TSharedPtr<SDockTab> BackgroundTab);
 
 private:
 	/** Opens the Create Project dialog */
@@ -112,6 +115,12 @@ private:
 	/** Whether the current user already created project with this Engine version */
 	bool HasAlreadyLatestEngineProject() const;
 
+	/** Create and bind a function to check for internet connection from the TimerManager */
+	void StartInternetConnectionTickCheck();
+
+	/** Unbind the function to check for internet connection from the TimerManager */
+	void StopInternetConnectionTickCheck();
+
 private:
 	/** Registers the LoadStartup ComboButton Menu */
 	static FDelayedAutoRegisterHelper LoadStartupComboButtonRegistration;
@@ -125,6 +134,9 @@ private:
 	TSharedPtr<SCheckBox> NewsCheckBox;
 	TSharedPtr<SCheckBox> GettingStartedCheckBox;
 	TSharedPtr<SCheckBox> SampleProjectsCheckBox;
+
+	/** Handle holding the OnTabForegrounded callback */
+	FDelegateHandle OnTabForegroundedHandle;
 
 	/** Http retry system used to check Internet connection */
 	TSharedPtr<FHttpRetrySystem::FManager> HttpRetryManager;
