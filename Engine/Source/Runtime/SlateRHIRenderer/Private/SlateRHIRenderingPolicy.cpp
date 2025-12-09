@@ -36,6 +36,7 @@
 #include "Containers/StaticBitArray.h"
 #include "MeshPassProcessor.h"
 #include "PSOPrecacheValidation.h"
+#include "PSOPrecacheSettings.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 
 extern void UpdateNoiseTextureParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
@@ -49,13 +50,6 @@ DECLARE_DWORD_COUNTER_STAT(TEXT("Num Vertices"), STAT_SlateVertexCount, STATGROU
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Clips (Scissor)"), STAT_SlateScissorClips, STATGROUP_Slate);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Clips (Stencil)"), STAT_SlateStencilClips, STATGROUP_Slate);
-
-static int32 GSlateMaterialPSOPrecache = 1;
-static FAutoConsoleVariableRef CVarGSlateMaterialPSOPrecache(
-	TEXT("r.PSOPrecache.SlateMaterials"), 
-	GSlateMaterialPSOPrecache, 
-	TEXT("Precache all possible required PSOs for loaded Slate Materials."),
-	ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarSlateMaterialShaderMode(
 	TEXT("slate.MaterialShaderMode"),
@@ -1381,7 +1375,7 @@ void DrawSlateRenderBatch(
 		State.GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(RenderBatch.DrawPrimitiveType);
 		
 #if PSO_PRECACHING_VALIDATE
-		if (PSOCollectorStats::IsFullPrecachingValidationEnabled() && GSlateMaterialPSOPrecache > 0)
+		if (PSOCollectorStats::IsFullPrecachingValidationEnabled() && UPSOPrecacheSettingsManager::GetSettings().bSlateMaterials)
 		{
 			static const int32 MaterialPSOCollectorIndex = FPSOCollectorCreateManager::GetIndex(GetFeatureLevelShadingPath(GMaxRHIFeatureLevel), SlateMaterialPSOCollectorName);
 			// Material Render Proxy is not cached in the state, but could be done for better debugging if needed
@@ -1431,8 +1425,7 @@ void DrawSlateRenderBatch(
 		State.GraphicsPSOInit.PrimitiveType = GetRHIPrimitiveType(RenderBatch.DrawPrimitiveType);
 
 #if PSO_PRECACHING_VALIDATE
-		static IConsoleVariable* PrecacheGlobalShadersCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.GlobalShaders"));
-		if (PSOCollectorStats::IsFullPrecachingValidationEnabled() && PrecacheGlobalShadersCVar && PrecacheGlobalShadersCVar->GetInt() > 0)
+		if (PSOCollectorStats::IsFullPrecachingValidationEnabled() && UPSOPrecacheSettingsManager::GetSettings().GlobalShaderMode > 0)
 		{			
 			static const int32 GlobalPSOCollectorIndex = FGlobalPSOCollectorManager::GetIndex(SlateGlobalPSOCollectorName);
 			PSOCollectorStats::CheckGlobalGraphicsPipelineStateInCache(State.GraphicsPSOInit, GlobalPSOCollectorIndex);
@@ -1928,7 +1921,7 @@ void FSlateMaterialPSOCollector::CollectPSOInitializers(
 	TArray<FPSOPrecacheData>& PSOInitializers
 )
 {
-	if (!Material.IsUIMaterial() || GSlateMaterialPSOPrecache == 0)
+	if (!Material.IsUIMaterial() || !UPSOPrecacheSettingsManager::GetSettings().bSlateMaterials)
 	{
 		return;
 	}

@@ -31,6 +31,7 @@
 #include "SingleLayerWaterRendering.h"
 #include "Engine/NeuralProfile.h"
 #include "PathTracing.h"
+#include "PSOPrecacheSettings.h"
 
 namespace
 {
@@ -56,13 +57,6 @@ TAutoConsoleVariable<int32> CVarPostProcessingDisableMaterials(
 	0,
 	TEXT(" Allows to disable post process materials. \n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
-
-static int32 GPostProcessingMaterialPSOPrecache = 1;
-static FAutoConsoleVariableRef CVarGPostProcessingMaterialPSOPrecache(
-	TEXT("r.PSOPrecache.PostProcessingMaterial"), 
-	GPostProcessingMaterialPSOPrecache, 
-	TEXT("Precache all possible required PSOs for loaded PostProcessing Materials."),
-	ECVF_ReadOnly);
 
 static FName NAME_SceneColor("SceneColor");
 
@@ -1547,7 +1541,7 @@ void FPostProcessMaterialPSOCollector::CollectPSOInitializers(
 	TArray<FPSOPrecacheData>& PSOInitializers
 )
 {
-	if (!Material.IsPostProcessMaterial() || GPostProcessingMaterialPSOPrecache == 0)
+	if (!Material.IsPostProcessMaterial() || !UPSOPrecacheSettingsManager::GetSettings().bPostProcessingMaterial)
 	{
 		return;
 	}

@@ -52,6 +52,7 @@
 #include "MeshUVChannelInfo.h"
 #include "PrimitiveSceneDesc.h"
 #include "PSOPrecacheMaterial.h"
+#include "PSOPrecacheSettings.h"
 #include "MaterialCachedData.h"
 #include "MaterialShared.h"
 #include "MarkActorRenderStateDirtyTask.h"
@@ -4974,8 +4975,7 @@ void UPrimitiveComponent::SetRenderCustomDepth(bool bValue)
 		bRenderCustomDepth = bValue;
 
 		// Precache the PSOs again when custom depth mode is set to 1 (only precache custom depth PSOs when bRenderCustomDepth is explicitly set)
-		static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PSOPrecache.CustomDepth"));
-		if (CVar && CVar->GetInt() == 1)
+		if (UPSOPrecacheSettingsManager::GetSettings().CustomDepthMode == 1)
 		{
 			PrecachePSOs();
 		}

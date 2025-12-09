@@ -11,6 +11,7 @@
 #include "MeshPassProcessor.inl"
 #include "UnrealEngine.h"
 #include "Nanite/NaniteComposition.h"
+#include "PSOPrecacheSettings.h"
 
 static TAutoConsoleVariable<int32> CVarCustomDepthOrder(
 	TEXT("r.CustomDepth.Order"),
@@ -31,16 +32,6 @@ static TAutoConsoleVariable<bool> CVarCustomDepthEnableFastClear(
 	TEXT("r.CustomDepthEnableFastClear"), false,
 	TEXT("Enable HTile on the custom depth buffer (default:false).\n"),
 	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheCustomDepth(
-	TEXT("r.PSOPrecache.CustomDepth"),
-	1,
-	TEXT("Also Precache PSOs with for custom depth pass.")  \
-	TEXT(" 0: No PSOs are compiled for this pass.\n") \
-	TEXT(" 1: PSOs are compiled for all primitives which explicitly request custom depth rendering (PSOs are precached again on custom depth toggle on component) (default).\n") \
-	TEXT(" 2: PSOs are compiled for all primitives which also request regular depth rendering.\n"),
-	ECVF_ReadOnly
-);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Nanite Custom Depth Instances"), STAT_NaniteCustomDepthInstances, STATGROUP_Nanite);
 
@@ -664,8 +655,8 @@ bool FCustomDepthPassMeshProcessor::Process(
 
 void FCustomDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
-	int32 CustomDepthPrecacheMode = CVarPSOPrecacheCustomDepth.GetValueOnAnyThread();
-	if (CustomDepthPrecacheMode == 0)
+	int32 CustomDepthPrecacheMode = UPSOPrecacheSettingsManager::GetSettings().CustomDepthMode;
+	if (CustomDepthPrecacheMode <= 0)
 	{
 		return;
 	}

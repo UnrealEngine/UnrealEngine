@@ -19,13 +19,9 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectIterator.h"
+#include "PSOPrecacheSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ParticleSystem)
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-/** When to precache Cascade systems' PSOs */
-extern int32 GCascadePSOPrecachingTime;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -472,7 +468,7 @@ void UParticleSystem::PostLoad()
 		}
 	}
 
-	if (GCascadePSOPrecachingTime == 1)
+	if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime >= 3)
 	{
 		PrecachePSOs();
 	}

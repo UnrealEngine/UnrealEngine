@@ -11,6 +11,7 @@
 #include "BasePassRendering.h"
 #include "MobileBasePassRendering.h"
 #include "RenderCaptureInterface.h"
+#include "PSOPrecacheSettings.h"
 
 DECLARE_GPU_DRAWCALL_STAT(WaterInfoTexture);
 
@@ -31,13 +32,6 @@ static TAutoConsoleVariable<int32> CVarRenderCaptureNextWaterInfoDraws(
 	0,
 	TEXT("Enable capturing of the water info texture for the next N draws"),
 	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheWaterInfoDepthPass(
-	TEXT("r.PSOPrecache.WaterInfoDepthPass"),
-	0,
-	TEXT("Precaches PSOs for WaterInfoDepthPass.\n"),
-	ECVF_ReadOnly
-);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FWaterInfoTexturePassParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
@@ -554,8 +548,7 @@ bool FWaterInfoTextureDepthPassMeshProcessor::Process(
 void FWaterInfoTextureDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& SceneTexturesConfig, const FMaterial& Material, const FPSOPrecacheVertexFactoryData& VertexFactoryData, const FPSOPrecacheParams& PreCacheParams, TArray<FPSOPrecacheData>& PSOInitializers)
 {
 	// Early out if disabled
-	int32 CollectPSOs = CVarPSOPrecacheWaterInfoDepthPass.GetValueOnAnyThread();
-	if (CollectPSOs == 0)
+	if (!UPSOPrecacheSettingsManager::GetSettings().bWaterInfoDepth)
 	{
 		return;
 	}

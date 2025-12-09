@@ -60,6 +60,7 @@
 #include "ShaderDiagnostics.h"
 #include "NiagaraDataChannel.h"
 #include "UObject/UObjectIterator.h"
+#include "PSOPrecacheSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSystem)
 
@@ -192,17 +193,6 @@ static FAutoConsoleVariableRef CVarNiagaraCompileWaitLoggingTerminationCap(
 	TEXT("During automation, how many times do we log before failing compilation?"),
 	ECVF_Default
 );
-
-int32 GNiagaraPSOPrecachingTime = 3;
-FAutoConsoleVariableRef CVarNiagaraPSOPrecachingTime(
-	TEXT("r.PSOPrecache.NiagaraPrecachingTime"),
-	GNiagaraPSOPrecachingTime,
-	TEXT("Controls when PSO precaching happens for Niagara systems:\n")
-	TEXT("	0: no precaching\n")
-	TEXT("	1: precaching at component proxy creation time only\n")
-	TEXT("	2: precaching at component loading time\n")
-	TEXT("	3: precaching at asset loading time and component time (default)"),
-	ECVF_Default);
 
 #if WITH_EDITORONLY_DATA
 static int GNiagaraOnDemandCompileEnabled = 2;
@@ -1593,7 +1583,7 @@ void UNiagaraSystem::PostLoad()
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	if (GNiagaraPSOPrecachingTime >= 3)
+	if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime >= 3)
 	{
 		PrecachePSOs();
 	}

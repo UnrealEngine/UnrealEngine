@@ -38,6 +38,7 @@
 #include "RenderUtils.h"
 #include "SceneTexturesConfig.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
+#include "PSOPrecacheSettings.h"
 
 class FScene;
 
@@ -1013,8 +1014,7 @@ public:
 			PSOInitializers);
 
 		// Planar reflections and scene captures use scene color alpha to keep track of where content has been rendered, for compositing into a different scene later
-		static TConsoleVariableData<int32>* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PSOPrecache.PrecacheAlphaColorChannel"));
-		if (bPrecacheAlphaColorChannel && CVar && CVar->GetValueOnAnyThread() > 0)
+		if (bPrecacheAlphaColorChannel && UPSOPrecacheSettingsManager::GetSettings().bBasePassColorWithAlphaChannel)
 		{
 			FGraphicsPipelineRenderTargetsInfo AlphaColorRenderTargetsInfo = RenderTargetsInfo;
 

@@ -12,6 +12,7 @@
 #include "SceneManagement.h"
 #include "SceneView.h"
 #include "UnrealEngine.h"
+#include "PSOPrecacheSettings.h"
 
 #if WITH_EDITOR
 #include "ParticleEmitterInstances.h"
@@ -31,9 +32,6 @@ bool GTrackParticleRenderingStats = false;
 
 /** Whether to do LOD calculation on GameThread in game */
 extern bool GbEnableGameThreadLODCalculation;
-
-/** When to precache Cascade systems' PSOs */
-extern int32 GCascadePSOPrecachingTime;
 
 ///////////////////////////////////////////////////////////////////////////////
 //	FParticleSystemSceneProxyDesc
@@ -536,7 +534,7 @@ FPrimitiveSceneProxy* UParticleSystemComponent::CreateSceneProxy()
 #if UE_WITH_PSO_PRECACHING
 		if (!PSOPrecacheComponentData.IsPSOPrecacheCalled())
 		{
-			if (GCascadePSOPrecachingTime == 3)
+			if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime == 1)
 			{
 				Template->PrecachePSOs();
 			}

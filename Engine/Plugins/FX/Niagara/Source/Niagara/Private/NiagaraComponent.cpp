@@ -33,6 +33,7 @@
 #include "UObject/UObjectThreadContext.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "NiagaraActor.h"
+#include "PSOPrecacheSettings.h"
 
 #if WITH_EDITOR
 #include "INiagaraEditorOnlyDataUtlities.h"
@@ -53,8 +54,6 @@ DECLARE_CYCLE_STAT(TEXT("Get Dynamic Mesh Elements (RT)"), STAT_NiagaraComponent
 DEFINE_LOG_CATEGORY(LogNiagara);
 
 DEFINE_RENDER_COMMAND_PIPE(NiagaraDynamicData, ERenderCommandPipeFlags::None);
-
-extern int32 GNiagaraPSOPrecachingTime;
 
 namespace NiagaraComponentPrivate
 {
@@ -1231,7 +1230,7 @@ bool UNiagaraComponent::InitializeSystem()
 			}
 		}
 
-		if (GNiagaraPSOPrecachingTime > 1)
+		if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime > 1)
 		{
 			PrecachePSOs();
 		}
@@ -1746,7 +1745,7 @@ void UNiagaraComponent::PostSystemTick_GameThread()
 
 	if (bRecachePSOs)
 	{
-		if (GNiagaraPSOPrecachingTime > 1)
+		if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime > 1)
 		{
 			PrecachePSOs();
 		}
@@ -2427,7 +2426,7 @@ FPrimitiveSceneProxy* UNiagaraComponent::CreateSceneProxy()
 	if (Asset != nullptr)
 	{
 		// If we are relying on proxy creation PSOs only then call precache PSOs here because asset doesn't have collected PSO precache data
-		if (GNiagaraPSOPrecachingTime == 1)
+		if (UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime == 1)
 		{
 			PrecachePSOs();
 		}

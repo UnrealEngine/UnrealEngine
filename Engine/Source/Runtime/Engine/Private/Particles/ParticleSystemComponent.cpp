@@ -41,6 +41,7 @@
 #include "UObject/FrameworkObjectVersion.h"
 #include "UObject/UObjectIterator.h"
 #include "UnrealEngine.h"
+#include "PSOPrecacheSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ParticleSystemComponent)
 
@@ -119,17 +120,6 @@ FAutoConsoleVariableRef CVarFXSkipZeroDeltaTime(
 	GFXSkipZeroDeltaTime,
 	TEXT("When enabled a delta tick time of nearly 0.0 will cause us to skip the component update.\n")
 	TEXT("This fixes issue like PSA_Velocity aligned sprites, but could cause issues with things that rely on accurate velocities (i.e. TSR)."),
-	ECVF_Default);
-
-int32 GCascadePSOPrecachingTime = 1;
-FAutoConsoleVariableRef CVarCascadePSOPrecachingTime(
-	TEXT("r.PSOPrecache.CascadePrecachingTime"),
-	GCascadePSOPrecachingTime,
-	TEXT("Controls when PSO precaching happens for Cascade systems:\n")
-	TEXT("	0: no precaching\n")
-	TEXT("	1: precaching at asset loading time (default)\n")
-	TEXT("	2: precaching at component loading time\n")
-	TEXT("	3: precaching at component proxy creation time"),
 	ECVF_Default);
 
 /** Whether to allow particle systems to perform work. */
@@ -826,7 +816,7 @@ void UParticleSystemComponent::PostLoad()
 		PrimaryComponentTick.bStartWithTickEnabled = false;
 	}
 
-	if (Template && GCascadePSOPrecachingTime == 2)
+	if (Template && UPSOPrecacheSettingsManager::GetSettings().ParticlePrecachingTime > 1)
 	{
 		Template->ConditionalPostLoad();
 		Template->PrecachePSOs();

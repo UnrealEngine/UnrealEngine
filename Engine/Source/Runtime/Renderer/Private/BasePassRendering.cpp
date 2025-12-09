@@ -31,6 +31,7 @@
 #include "ShaderCompiler.h"
 #include "GBufferInfo.h"
 #include "LocalFogVolumeRendering.h"
+#include "PSOPrecacheSettings.h"
 
 #include "BasePassRendering.inl"
 
@@ -91,38 +92,6 @@ static TAutoConsoleVariable<int32> CVarClearGBufferDBeforeBasePass(
 	1,
 	TEXT("Whether to clear GBuffer D before basepass"),
 	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheLightMapPolicyMode(
-	TEXT("r.PSOPrecache.LightMapPolicyMode"),
-	1,
-	TEXT("Defines which light map policies should be checked during PSO precaching of the base pass.\n") \
-	TEXT(" 0: All possible LMP will be checked.\n") \
-	TEXT(" 1: Only LMP_NO_LIGHTMAP will be precached (default).\n"),
-	ECVF_ReadOnly
-);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheTranslucencyAllPass(
-	TEXT("r.PSOPrecache.TranslucencyAllPass"),
-	0,
-	TEXT("Precache PSOs for TranslucencyAll pass.\n") \
-	TEXT(" 0: No PSOs are compiled for this pass (default).\n") \
-	TEXT(" 1: PSOs are compiled for all primitives which render to a translucency pass.\n"),
-	ECVF_ReadOnly
-);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheAlphaColorChannel(
-	TEXT("r.PSOPrecache.PrecacheAlphaColorChannel"),
-	0,
-	TEXT("Also Precache PSOs with scene color alpha channel enabled. Planar reflections and scene captures use this for compositing into a different scene later."),
-	ECVF_ReadOnly
-);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheNotSeparateTranslucency(
-	TEXT("r.PSOPrecache.PrecacheNotSeparateTranslucency"),
-	0,
-	TEXT("TODO."),
-	ECVF_ReadOnly
-);
 
 static TAutoConsoleVariable<bool> CVarAllow128BitBPPSCompilation(
 	TEXT("r.128BitBPPSCompilation.Allow"),
@@ -1846,7 +1815,7 @@ void FBasePassMeshProcessor::CollectPSOInitializersForLMPolicy(
 				ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite, RenderTargetsInfo);
 		}
 
-		if (!bRenderInSeparateTranslucency || CVarPSOPrecacheNotSeparateTranslucency->GetInt() > 0)
+		if (!bRenderInSeparateTranslucency || UPSOPrecacheSettingsManager::GetSettings().bTranslucencyUnderWater)
 		{
 			AddGraphicsPipelineStateInitializer(
 				VertexFactoryData,
@@ -2107,7 +2076,7 @@ bool FBasePassMeshProcessor::ShouldDraw(const FMaterial& Material)
 			{
 			case ETranslucencyPass::TPT_TranslucencyStandard:
 				bShouldDraw = !Material.IsTranslucencyAfterDOFEnabled() && !Material.IsTranslucencyAfterMotionBlurEnabled();
-				if (AutoBeforeDOFTranslucencyBoundary > 0.0f || !Scene) //Always include in PSO precache even if AutoBeforeDOFTranslucencyBoundary == 0
+				if (AutoBeforeDOFTranslucencyBoundary > 0.0f || UPSOPrecacheSettingsManager::GetSettings().bTranslucencyStandardBeforeDOF)
 				{
 					bShouldDraw = bShouldDraw || (Material.IsTranslucencyAfterDOFEnabled() && BlendMode != BLEND_ColoredTransmittanceOnly);
 					bShouldDraw = bShouldDraw || (Material.IsTranslucencyAfterDOFEnabled() && (Material.IsDualBlendingEnabled() || IsModulateBlendMode(BlendMode)));
@@ -2161,7 +2130,7 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 	const ERasterizerFillMode MeshFillMode = ComputeMeshFillMode(Material, OverrideSettings);
 	const ERasterizerCullMode MeshCullMode = ComputeMeshCullMode(Material, OverrideSettings);
 	const bool bIsValidTranslucentNonDeferredDecal = PrimitiveSceneProxy && bIsTranslucent && !Material.IsDeferredDecal();
-	
+
 	bool bShouldDraw = false;
 	if (AutoBeforeDOFTranslucencyBoundary > 0.0f && bIsValidTranslucentNonDeferredDecal)
 	{
@@ -2468,15 +2437,12 @@ TArray<ELightMapPolicyType, TInlineAllocator<2>> FBasePassMeshProcessor::GetUnif
 	const bool bAllowIndirectLightingCache = true;// Scene&& Scene->PrecomputedLightVolumes.Num() > 0;
 	const bool bUseVolumetricLightmap = true;// Scene&& Scene->VolumetricLightmapSceneData.HasData();
 
-	static const auto CVarSupportLightMapPolicyMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PSOPrecache.LightMapPolicyMode"));
-	const bool bNoLightMapOnlyMode = (CVarSupportLightMapPolicyMode && CVarSupportLightMapPolicyMode->GetValueOnAnyThread() == 1);
-
 	TArray<ELightMapPolicyType, TInlineAllocator<2>> UniformLightMapPolicyTypes;
 
 	// always add the fallback no lightmap mode
 	UniformLightMapPolicyTypes.Add(LMP_NO_LIGHTMAP);
 
-	if (!bNoLightMapOnlyMode)
+	if (UPSOPrecacheSettingsManager::GetSettings().bBasePassApplyLightMapPolicies)
 	{
 		// Simplified version of GetUniformLightMapPolicyType with worst case to collect all types which could be enabled at runtime	
 
@@ -2544,7 +2510,7 @@ void FBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig& 
 	}
 
 	// PSO precaching enabled for TranslucencyAll
-	if (MeshPassType == EMeshPass::TranslucencyAll && CVarPSOPrecacheTranslucencyAllPass.GetValueOnAnyThread() == 0)
+	if (MeshPassType == EMeshPass::TranslucencyAll && !UPSOPrecacheSettingsManager::GetSettings().bTranslucencyAll)
 	{
 		return;
 	}
@@ -2588,10 +2554,7 @@ void FBasePassMeshProcessor::CollectPSOInitializersForSkyLight(
 	const bool bIsTranslucent = IsTranslucentBlendMode(Material);
 	const bool bIsLitMaterial = ShadingModels.IsLit();
 	
-	static const auto CVarSupportLightMapPolicyMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PSOPrecache.LightMapPolicyMode"));
-	const bool bNoLightMapOnlyMode = (CVarSupportLightMapPolicyMode && CVarSupportLightMapPolicyMode->GetValueOnAnyThread() == 1);
-
-	if (!bNoLightMapOnlyMode && bIsLitMaterial && bIsTranslucent)
+	if (UPSOPrecacheSettingsManager::GetSettings().bBasePassApplyLightMapPolicies && bIsLitMaterial && bIsTranslucent)
 	{
 		const bool bAllowStaticLighting = IsStaticLightingAllowed();
 

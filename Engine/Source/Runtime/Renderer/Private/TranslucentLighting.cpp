@@ -59,6 +59,7 @@
 #include "BasePassRendering.h"
 #include "LightFunctionAtlas.h"
 #include "BlueNoise.h"
+#include "PSOPrecacheSettings.h"
 
 using namespace LightFunctionAtlas;
 
@@ -226,13 +227,6 @@ static FAutoConsoleVariableRef CVarTranslucencyLightingVolumeDebugFreezePosition
 	TEXT("Whether to freeze the position of the translucency lighting volume."),
 	ECVF_RenderThreadSafe
 );
-
-static int32 GTranslucencyLightingVolumeMaterialPSOPrecache = 1;
-static FAutoConsoleVariableRef CVarGTranslucencyLightingVolumeMaterialPSOPrecache(
-	TEXT("r.PSOPrecache.TranslucencyLightingVolumeMaterial"), 
-	GTranslucencyLightingVolumeMaterialPSOPrecache, 
-	TEXT("Precache all possible required Translucency Lighting Volume PSOs for loaded LightMaterials."),
-	ECVF_ReadOnly);
 
 static const TCHAR* TranslucentLightingMaterialPSOCollectorName = TEXT("TranslucentLightingMaterialPSOCollector");
 
@@ -3067,7 +3061,7 @@ void FTranslucentLightingMaterialPSOCollector::CollectPSOInitializers(
 	TArray<FPSOPrecacheData>& PSOInitializers
 )
 {
-	if (!Material.IsLightFunction() || GTranslucencyLightingVolumeMaterialPSOPrecache == 0)
+	if (!Material.IsLightFunction() || !UPSOPrecacheSettingsManager::GetSettings().bTranslucencyLightingVolume)
 	{
 		return;
 	}

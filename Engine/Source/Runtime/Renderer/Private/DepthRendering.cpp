@@ -37,6 +37,7 @@
 #include "SimpleMeshDrawCommandPass.h"
 #include "UnrealEngine.h"
 #include "DepthCopy.h"
+#include "PSOPrecacheSettings.h"
 
 static TAutoConsoleVariable<int32> CVarParallelPrePass(
 	TEXT("r.ParallelPrePass"),
@@ -68,24 +69,6 @@ static TAutoConsoleVariable<int32> CVarStencilForLODDither(
 	TEXT("If disabled, LOD dithering will be done through clip() instructions in the prepass and base pass, which disables EarlyZ.\n")
 	TEXT("Forces a full prepass when enabled."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheDitheredLODFadingOutMaskPass(
-	TEXT("r.PSOPrecache.DitheredLODFadingOutMaskPass"),
-	0,
-	TEXT("Precache PSOs for DitheredLODFadingOutMaskPass.\n") \
-	TEXT(" 0: No PSOs are compiled for this pass (default).\n") \
-	TEXT(" 1: PSOs are compiled for all primitives which render to depth pass.\n"),
-	ECVF_ReadOnly
-);
-
-static TAutoConsoleVariable<int32> CVarPSOPrecacheProjectedShadows(
-	TEXT("r.PSOPrecache.ProjectedShadows"),
-	0,
-	TEXT("Also Precache PSOs with for projected shadows.")  \
-	TEXT(" 0: No PSOs are compiled for projected shadows.\n") \
-	TEXT(" 1: PSOs are compiled for all primitives which render to depth pass when VSMs are disabled (default).\n"),
-	ECVF_ReadOnly
-);
 
 extern bool IsHMDHiddenAreaMaskActive();
 
@@ -920,7 +903,7 @@ void FDepthPassMeshProcessor::CollectPSOInitializersInternal(
 	// Also cache with project shadow depth stencil state (see FProjectedShadowInfo::SetupMeshDrawCommandsForProjectionStenciling)
 	EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(SceneTexturesConfig.FeatureLevel);
 	bool bUseVirtualShadowMaps = UseVirtualShadowMaps(ShaderPlatform, SceneTexturesConfig.FeatureLevel);
-	if (CVarPSOPrecacheProjectedShadows.GetValueOnAnyThread() > 0 && !bUseVirtualShadowMaps)
+	if (UPSOPrecacheSettingsManager::GetSettings().bDepthProjectedShadowsState && !bUseVirtualShadowMaps)
 	{
 		// Set stencil to one.
 		DrawRenderState.SetDepthStencilState(
@@ -1120,7 +1103,7 @@ void FDepthPassMeshProcessor::CollectPSOInitializers(const FSceneTexturesConfig&
 	}
 
 	// PSO precaching enabled for DitheredLODFadingOutMaskPass
-	if (MeshPassType == EMeshPass::DitheredLODFadingOutMaskPass && CVarPSOPrecacheDitheredLODFadingOutMaskPass.GetValueOnAnyThread() == 0)
+	if (MeshPassType == EMeshPass::DitheredLODFadingOutMaskPass && !UPSOPrecacheSettingsManager::GetSettings().bDitheredLODFadingOutMask)
 	{
 		return;
 	}

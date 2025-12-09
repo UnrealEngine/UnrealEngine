@@ -22,6 +22,7 @@
 #include "MeshPassProcessor.inl"
 #include "SimpleMeshDrawCommandPass.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "PSOPrecacheSettings.h"
 
 static TAutoConsoleVariable<int32> CVarParallelMeshDecal(
 	TEXT("r.ParallelMeshDecal"),
@@ -29,21 +30,6 @@ static TAutoConsoleVariable<int32> CVarParallelMeshDecal(
 	TEXT("Toggles parallel mesh decal rendering. Parallel rendering must be enabled for this to have an effect."),
 	ECVF_RenderThreadSafe
 );
-
-static int32 GDeferredDecalPassMaterialPSOPrecache = 1;
-static FAutoConsoleVariableRef CVarGDeferredDecalPassMaterialPSOPrecache(
-	TEXT("r.PSOPrecache.DeferredDecalPassMaterial"), 
-	GDeferredDecalPassMaterialPSOPrecache, 
-	TEXT("Precache all possible required PSOs for loaded DeferredDecalPass Materials."),
-	ECVF_ReadOnly);
-
-static int32 GDeferredDecalMeshMaterialPSOPrecache = 1;
-static FAutoConsoleVariableRef CVarGDeferredDecalMeshMaterialPSOPrecache(
-	TEXT("r.PSOPrecache.DeferredDecalMeshMaterial"), 
-	GDeferredDecalMeshMaterialPSOPrecache, 
-	TEXT("Precache all possible required PSOs for loaded DeferredDecalMesh Materials."),
-	ECVF_ReadOnly);
-
 
 static constexpr uint32 GetMeshDecalStencilRef()
 {
@@ -466,7 +452,7 @@ void FMeshDecalMeshProcessor::CollectPSOInitializers(
 	const FPSOPrecacheParams& PreCacheParams, 
 	TArray<FPSOPrecacheData>& PSOInitializers)
 {
-	if (!Material.IsDeferredDecal())
+	if (!Material.IsDeferredDecal() || !UPSOPrecacheSettingsManager::GetSettings().bDeferredDecals)
 	{
 		return;
 	}
@@ -491,17 +477,11 @@ void FMeshDecalMeshProcessor::CollectPSOInitializers(
 			continue;
 		}
 		
-		if (GDeferredDecalPassMaterialPSOPrecache)
-		{
-			// Collect decal pass PSOs
-			CollectDeferredDecalPassPSOInitializers(PSOCollectorIndex, FeatureLevel, SceneTexturesConfig, Material, LocalDecalRenderStage, PSOInitializers);
-		}
-
-		if (GDeferredDecalMeshMaterialPSOPrecache)
-		{
-			// Collect decal mesh PSOs
-			CollectDeferredDecalMeshPSOInitializers(SceneTexturesConfig, VertexFactoryData, PreCacheParams, Material, DecalBlendDesc, LocalDecalRenderStage, PSOInitializers);
-		}
+		// Collect decal pass PSOs
+		CollectDeferredDecalPassPSOInitializers(PSOCollectorIndex, FeatureLevel, SceneTexturesConfig, Material, LocalDecalRenderStage, PSOInitializers);
+		
+		// Collect decal mesh PSOs
+		CollectDeferredDecalMeshPSOInitializers(SceneTexturesConfig, VertexFactoryData, PreCacheParams, Material, DecalBlendDesc, LocalDecalRenderStage, PSOInitializers);
 	}
 }
 
