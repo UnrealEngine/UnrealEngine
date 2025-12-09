@@ -112,6 +112,11 @@ const FMassEntityTemplate& FMassEntityConfig::GetEntityTemplateChecked(const UWo
 
 const FMassEntityTemplate* FMassEntityConfig::GetEntityTemplateInternal(const UWorld& World, FMassEntityTemplateID& OutTemplateID) const
 {
+	if (Traits.IsEmpty())
+	{
+		return Parent ? Parent->GetConfig().GetEntityTemplateInternal(World, OutTemplateID) : nullptr;
+	}
+
 	UMassSpawnerSubsystem* SpawnerSystem = UWorld::GetSubsystem<UMassSpawnerSubsystem>(&World);
 	check(SpawnerSystem);
 	const FMassEntityTemplateRegistry& TemplateRegistry = SpawnerSystem->GetTemplateRegistryInstance();
