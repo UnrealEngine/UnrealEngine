@@ -3380,6 +3380,9 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 											FSceneViewFamily::ConstructionValues(Viewport, GetScene(), EngineShowFlags)
 												.SetRealtimeUpdate(IsRealtime())
 										);
+										// ViewMode defaults to VMI_Lit. Orthographic views can end up with different view matrices depending
+										// on the view mode, so the view mode must be consistent. 
+										ViewFamily.ViewMode = GetViewMode();
  
 										FSceneView* View = CalcSceneView(&ViewFamily);
 										GizmoViewContext->ResetFromSceneView(*View);
