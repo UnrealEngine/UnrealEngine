@@ -49,11 +49,11 @@ public:
 
 struct FLandscapeTextureDataInfo
 {
-	struct FMipInfo
+	struct UE_INTERNAL FMipInfo
 	{
-		void* MipData;
+		void* MipData = nullptr;
 		TArray<FUpdateTextureRegion2D> MipUpdateRegions;
-		bool bFull;
+		bool bFull = false;
 	};
 
 	FLandscapeTextureDataInfo(UTexture2D* InTexture, bool bShouldDirtyPackage, ELandscapeTextureUsage TextureUsage = ELandscapeTextureUsage::Unknown, ELandscapeTextureType TextureType = ELandscapeTextureType::Unknown);
@@ -64,56 +64,22 @@ struct FLandscapeTextureDataInfo
 
 	int32 NumMips() { return MipInfo.Num(); }
 
-	void AddMipUpdateRegion(int32 MipNum, int32 InX1, int32 InY1, int32 InX2, int32 InY2)
-	{
-		if (MipInfo[MipNum].bFull)
-		{
-			return;
-		}
+	void AddMipUpdateRegion(int32 InMipIndex, int32 InX1, int32 InY1, int32 InX2, int32 InY2);
+	
+	void* GetMipData(int32 InMipIndex);
 
-		check(MipNum < MipInfo.Num());
-		uint32 Width = 1 + InX2 - InX1;
-		uint32 Height = 1 + InY2 - InY1;
-		// Catch situation where we are updating the whole texture to avoid adding redundant regions once the whole region as been included.
-		if (Width == GetMipSizeX(MipNum) && Height == GetMipSizeY(MipNum))
-		{
-			MipInfo[MipNum].bFull = true;
-			MipInfo[MipNum].MipUpdateRegions.Reset();
-			// Push a full region for UpdateTextureData() to process later
-			MipInfo[MipNum].MipUpdateRegions.Emplace(0, 0, 0, 0, Width, Height);
-			return;
-		}
-
-		MipInfo[MipNum].MipUpdateRegions.Emplace(InX1, InY1, InX1, InY1, Width, Height);
-	}
-		
-	void* GetMipData(int32 MipNum)
+	int32 GetMipSizeX(int32 InMipIndex) const
 	{
-		check( MipNum < MipInfo.Num() );
-		if( !MipInfo[MipNum].MipData )
-		{
-			// will Unlock in destructor
-			MipInfo[MipNum].MipData = Texture->Source.LockMip(MipNum);
-			// probably should check that we got the lock :
-			//check( MipInfo[MipNum].MipData != nullptr );
-			// also this return value is usually cast to FColor *
-			// should instead have a function that returns FColor * and ensures the mip actually is BGRA8
-		}
-		return MipInfo[MipNum].MipData;
+		return FMath::Max(Texture->Source.GetSizeX() >> InMipIndex, 1);
 	}
 
-	int32 GetMipSizeX(int32 MipNum) const
+	int32 GetMipSizeY(int32 InMipIndex) const
 	{
-		return FMath::Max(Texture->Source.GetSizeX() >> MipNum, 1);
-	}
-
-	int32 GetMipSizeY(int32 MipNum) const
-	{
-		return FMath::Max(Texture->Source.GetSizeY() >> MipNum, 1);
+		return FMath::Max(Texture->Source.GetSizeY() >> InMipIndex, 1);
 	}
 
 private:
-	UTexture2D* Texture;
+	UTexture2D* Texture = nullptr;
 	TArray<FMipInfo> MipInfo;
 	ELandscapeTextureUsage TextureUsage = ELandscapeTextureUsage::Unknown;
 	ELandscapeTextureType TextureType = ELandscapeTextureType::Unknown;
@@ -330,7 +296,7 @@ private:
 	template<typename TStoreData, typename TGetHeightMapDataFunction>
 	void GetHeightDataInternal(int32& ValidX1, int32& ValidY1, int32& ValidX2, int32& ValidY2, TStoreData& StoreData, TGetHeightMapDataFunction GetHeightMapDataFunction);
 
-	FORCEINLINE FColor& GetHeightMapColor(const ULandscapeComponent* Component, int32 TexU, int32 TexV, FColor* TextureData);
+	FORCEINLINE const FColor& GetHeightMapColor(const ULandscapeComponent* Component, int32 TexU, int32 TexV, FColor* TextureData);
 
 	// test if layer is allowed for a given texel
 	inline bool IsLayerAllowed(const ULandscapeLayerInfoObject* LayerInfo,
