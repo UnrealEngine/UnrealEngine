@@ -49,7 +49,7 @@ public:
 
 struct FLandscapeTextureDataInfo
 {
-	struct UE_INTERNAL FMipInfo
+	struct FMipInfo
 	{
 		void* MipData = nullptr;
 		TArray<FUpdateTextureRegion2D> MipUpdateRegions;
