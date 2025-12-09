@@ -131,6 +131,13 @@ bool FLocalizationSCC::EndParallelTasks(FText& OutError)
 		}
 		return false;
 	}
+	else
+	{
+		for (FString& DeferredCheckedOutFile : DeferredCheckedOutFilesArray)
+		{
+			CheckedOutFiles.Add(MoveTemp(DeferredCheckedOutFile));
+		}
+	}
 
 	return true;
 }
