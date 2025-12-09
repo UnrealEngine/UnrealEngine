@@ -376,6 +376,21 @@ public:
 	TWeakPtr<ITimeSliderController> ExternalTimeSliderController;
 };
 
+void SAnimSequenceCurveEditor::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	IAnimSequenceCurveEditor::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	
+	for (const FAnimationCurveIdentifier& CurveToRemove : CurvesToRemove)
+	{
+		const int32 ChannelIndices = CurveToRemove.CurveType == ERawCurveTrackTypes::RCT_Transform ? 9 : 1;
+		for (int32 ChannelIndex = 0; ChannelIndex < ChannelIndices; ++ChannelIndex)
+		{
+			RemoveCurve(CurveToRemove.CurveName, CurveToRemove.CurveType, ChannelIndex);
+		}
+	}
+	CurvesToRemove.Reset();
+}
+
 SAnimSequenceCurveEditor::~SAnimSequenceCurveEditor()
 {
 	if(AnimSequence)
@@ -452,23 +467,13 @@ void SAnimSequenceCurveEditor::Construct(const FArguments& InArgs, const TShared
 
 void SAnimSequenceCurveEditor::OnModelHasChanged(const EAnimDataModelNotifyType& NotifyType, IAnimationDataModel* Model, const FAnimDataModelNotifPayload& Payload)
 {
-	auto StopEditingCurve = [this, &Payload, Model]()
-	{
-		const FCurvePayload& TypedPayload = Payload.GetPayload<FCurvePayload>();
-		const FAnimationCurveIdentifier& CurveId = TypedPayload.Identifier;
-		const int32 ChannelIndices = CurveId.CurveType == ERawCurveTrackTypes::RCT_Transform ? 9 : 1;
-		for (int32 ChannelIndex = 0; ChannelIndex < ChannelIndices; ++ChannelIndex)
-		{
-			RemoveCurve(CurveId.CurveName, CurveId.CurveType, ChannelIndex);
-		}
-	};
-	
 	switch(NotifyType)
 	{
 	case EAnimDataModelNotifyType::CurveRemoved:
 	case EAnimDataModelNotifyType::CurveRenamed:
 		{
-			StopEditingCurve();
+			const FCurvePayload& TypedPayload = Payload.GetPayload<FCurvePayload>();
+			CurvesToRemove.Add(TypedPayload.Identifier);
 			break;
 		}			
 	case EAnimDataModelNotifyType::CurveFlagsChanged:
@@ -476,7 +481,7 @@ void SAnimSequenceCurveEditor::OnModelHasChanged(const EAnimDataModelNotifyType&
 			const FCurveFlagsChangedPayload& TypedPayload = Payload.GetPayload<FCurveFlagsChangedPayload>();
 			if(Model->FindCurve(TypedPayload.Identifier)->GetCurveTypeFlag(AACF_Metadata))
 			{
-				StopEditingCurve();
+				CurvesToRemove.Add(TypedPayload.Identifier);
 			}
 			break;
 		}

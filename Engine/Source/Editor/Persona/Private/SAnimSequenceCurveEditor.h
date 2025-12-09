@@ -77,6 +77,7 @@ class SAnimSequenceCurveEditor : public IAnimSequenceCurveEditor
 	virtual void AddCurve(const FText& InCurveDisplayName, const FLinearColor& InCurveColor, const FName& InName, ERawCurveTrackTypes InType, int32 InCurveIndex, FSimpleDelegate InOnCurveModified) override;
 	virtual void RemoveCurve(const FName& InName, ERawCurveTrackTypes InType, int32 InCurveIndex) override;
 	virtual void ZoomToFit() override;
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	
 	void OnModelHasChanged(const EAnimDataModelNotifyType& NotifyType, IAnimationDataModel* Model, const FAnimDataModelNotifPayload& Payload);
 private:
@@ -96,4 +97,7 @@ private:
 
 	/** The tree widget in the curve editor */
 	TSharedPtr<SCurveEditorTree> CurveEditorTree;
+
+	/** Curves to be removed from editing on the next ::Tick */	
+	TArray<FAnimationCurveIdentifier> CurvesToRemove; 
 };
