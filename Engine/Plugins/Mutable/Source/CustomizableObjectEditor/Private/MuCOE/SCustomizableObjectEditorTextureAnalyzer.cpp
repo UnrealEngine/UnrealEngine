@@ -139,7 +139,7 @@ void SCustomizableObjecEditorTextureAnalyzer::FillTextureAnalyzerTable(UCustomiz
 		const UCustomizableObject* CustomizableObject = PreviewInstance->GetCustomizableObject();
 		check(CustomizableObject)
 
-		for (const TObjectPtr<UTexture>& GeneratedTexture : PreviewInstance->GetPrivate()->GeneratedTextures)
+		for (const TObjectPtr<UTexture>& GeneratedTexture : PreviewInstance->GetPrivate()->Textures)
 		{
 			UTexture2D* Texture = Cast<UTexture2D>(GeneratedTexture);
 			if (!Texture || !Texture->HasAllFlags(EObjectFlags::RF_Transient))

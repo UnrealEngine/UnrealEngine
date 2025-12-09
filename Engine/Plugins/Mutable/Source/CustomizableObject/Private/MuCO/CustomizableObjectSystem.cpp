@@ -274,7 +274,7 @@ FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInst
 	PixelFormatOverride = SystemPrivate->ImageFormatOverrideFunc;
 #endif
 
-	bReuseInstanceTextures = InInstance.GetPrivate()->bReuseInstanceTextures;
+	bKeepOwnershipOfGeneratedResources = InInstance.GetPrivate()->bKeepOwnershipOfGeneratedResources;
 	
 	bValid = true;
 }
@@ -1372,8 +1372,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 		TArray<TObjectPtr<UMaterialInterface>> NewOverridenMaterials;
 
 		const bool bIsTransientMesh = SkeletalMesh ? SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient) : false;
-		const bool bIsUsingMeshCache = CustomizableObject->bEnableMeshCache && UCustomizableObjectSystem::IsMeshCacheEnabled();
-		const bool bUseOverrideMaterials = !bIsTransientMesh || bIsUsingMeshCache;
+		const bool bUseOverrideMaterials = !bIsTransientMesh || Context->bUseMeshCache;
 		if (bUseOverrideMaterials)
 		{
 			if (FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance->GetPrivate()->GetComponentData(Usage->GetComponentName()))
@@ -1874,7 +1873,7 @@ bool UCustomizableObjectSystem::CheckIfDiskOrMipUpdateOperationsPending(const UC
 	{
 		if (IsValid(*CustomizableObjectInstance) && CustomizableObjectInstance->GetCustomizableObject() == &Object)
 		{
-			for (const TObjectPtr<UTexture>& GeneratedTexture : CustomizableObjectInstance->GetPrivate()->GeneratedTextures)
+			for (const TObjectPtr<UTexture>& GeneratedTexture : CustomizableObjectInstance->GetPrivate()->Textures) // TODO GMT This approach is incorrect. An update may clear the generated Textures array but these may live longer.
 			{
 				if (GeneratedTexture->HasPendingInitOrStreaming())
 				{
@@ -2595,7 +2594,7 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetImages)
 		
-		const TSharedPtr<TArray<UE::Mutable::Private::FImageId>> ImagesInThisInstance = MakeShared<TArray<UE::Mutable::Private::FImageId>>();
+		const TSharedPtr<TArray<UE::Mutable::Private::FImageId>> RequestedGetImages = MakeShared<TArray<UE::Mutable::Private::FImageId>>();
 
 		UE::Tasks::FTask LastTask;
 		for (int32 ImageIndex = 0; ImageIndex < OperationData->InstanceUpdateData.Images.Num(); ++ImageIndex)
@@ -2618,8 +2617,8 @@ namespace impl
 			}
 			else
 			{
-				const bool bCached = ImagesInThisInstance->Contains(Image->ImageID) || // See if it is cached from this same instance (can happen with LODs)
-					(UCustomizableObjectSystem::ShouldReuseTexturesBetweenInstances() && OperationData->CachedTextures.Contains(Image->ImageID)); // See if it is cached from another instance
+				const bool bCached = RequestedGetImages->Contains(Image->ImageID) || // See if it is cached from this same instance (can happen with LODs)
+					OperationData->CachedTextures.Contains(Image->ImageID); // See if it is cached from another instance
 			
 				if (bCached)
 				{
@@ -2627,7 +2626,7 @@ namespace impl
 					continue;
 				}
 
-				ImagesInThisInstance->Add(Image->ImageID);
+				RequestedGetImages->Add(Image->ImageID);
 			
 				const int32 MaxSize = FMath::Max(Image->FullImageSizeX, Image->FullImageSizeY);
 				const int32 FullLODCount = FMath::CeilLogTwo(MaxSize) + 1;
@@ -2991,16 +2990,13 @@ namespace impl
 		// If the program aborted, AreAnyLoadsPending may return true, as the program doesn't cancel
 		// its own loads on exit (maybe it should?)
 		
+		if (OperationData->bUseCaches)
 		{
 			FTextureCache& TextureCache = CustomizableObject->GetPrivate()->TextureCache;
 		
 			for (const TSharedRef<FInstanceUpdateData::FImage>& Image : OperationData->InstanceUpdateData.Images)
 			{
-#if	WITH_EDITOR
 				const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, OperationData->MipsToSkip, OperationData->bBake);
-#else
-				const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, OperationData->MipsToSkip);
-#endif
 				if (const UTexture2D* Texture = TextureCache.Get(TextureCacheKey))
 				{
 					OperationData->Objects.Add(TStrongObjectPtr(Texture));
@@ -3209,13 +3205,9 @@ namespace impl
 			Operation->bLiveUpdateMode = false;
 		}
 		
-		Operation->bReuseInstanceTextures = !Operation->bBake && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread() && (Operation->bReuseInstanceTextures || (StateData ? StateData->bReuseInstanceTextures : false));
-
-		if (Operation->bReuseInstanceTextures && !Operation->bNeverStream)
-		{
-			UE_LOG(LogMutable, Warning, TEXT("Instance texture reuse requires that the current Mutable state is in non-streaming mode. Change it in the Mutable graph base node in the state definition."));
-			Operation->bReuseInstanceTextures = false;
-		}
+		Operation->bUseCaches = Operation->bKeepOwnershipOfGeneratedResources && !Operation->bBake && !FLogBenchmarkUtil::IsBenchmarkingReportingEnabled();
+		Operation->bUseMeshCache = Operation->bUseCaches && Object->bEnableMeshCache && !Operation->bLiveUpdateMode && CVarEnableMeshCache.GetValueOnAnyThread(true);
+		Operation->bUseResueTextureCache = Operation->bUseCaches && Operation->bNeverStream && CVarEnableMutableReuseInstanceTextures.GetValueOnGameThread();
 		
 		if (!Operation->bLiveUpdateMode && InstancePrivate->LiveUpdateModeInstanceID != 0)
 		{
@@ -3274,16 +3266,12 @@ namespace impl
 		// Task: Mutable Update and GetMesh
 		//-------------------------------------------------------------
 		Operation->InstanceID = Operation->bLiveUpdateMode ? InstancePrivate->LiveUpdateModeInstanceID : 0;
-		Operation->bUseMeshCache = Object->bEnableMeshCache && !Operation->bBake && !Operation->bLiveUpdateMode && UCustomizableObjectSystem::IsMeshCacheEnabled(true);
 		
 		Operation->bStreamMeshLODs = IsStreamingEnabled(*Object, State);
 
 #if WITH_EDITOR
 		Operation->PixelFormatOverride = SystemPrivate->ImageFormatOverrideFunc;
 #endif
-
-		InstancePrivate->GeneratedMaterials.Empty();
-		InstancePrivate->GeneratedTextures.Empty();
 		
 		bool bRequestAllLODs = !Operation->bIsOnlyGenerateRequestedLODsEnabled ||
 			!SystemPrivate->CurrentInstanceLODManagement->IsOnlyGenerateRequestedLODLevelsEnabled();
@@ -4183,21 +4171,9 @@ void UCustomizableObjectSystem::EndBenchmark()
 }
 
 
-bool UCustomizableObjectSystem::IsMeshCacheEnabled(bool bCheckCVarOnGameThread /** = false */)
-{
-	return UCustomizableObjectSystemPrivate::IsUsingBenchmarkingSettings() ? false : CVarEnableMeshCache.GetValueOnAnyThread(bCheckCVarOnGameThread);
-}
-
-
 bool UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd()
 {
 	return UCustomizableObjectSystemPrivate::IsUsingBenchmarkingSettings() ? true : CVarClearWorkingMemoryOnUpdateEnd.GetValueOnAnyThread();
-}
-
-
-bool UCustomizableObjectSystem::ShouldReuseTexturesBetweenInstances()
-{
-	return UCustomizableObjectSystemPrivate::IsUsingBenchmarkingSettings() ? false : CVarReuseImagesBetweenInstances.GetValueOnAnyThread();
 }
 
 

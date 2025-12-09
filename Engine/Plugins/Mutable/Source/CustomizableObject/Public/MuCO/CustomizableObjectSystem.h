@@ -262,24 +262,11 @@ public:
 	UE_API int32 GetWorkingMemory() const;
 
 	/**
-	 * Get if the mutable mesh cache for the instance meshes is enabled or not.
-	 * @param bCheckCVarOnGameThread Force the checking of the relevant CVar to use the GameThread as target thread
-	 * @return True if it is enabled and false otherwise
-	 */
-	static UE_API bool IsMeshCacheEnabled(bool bCheckCVarOnGameThread = false);
-
-	/**
 	 * Get if mutable should clear its working memory between instance updates.
 	 * @return True if the clearing of memory will be performed, false otherwise.
 	 */
 	static UE_API bool ShouldClearWorkingMemoryOnUpdateEnd();
 
-	/**
-	 * Get if mutable will try to reuse textures in between instances.
-	 * @return True if mutable will try to reuse them, false otherwise.
-	 */
-	static UE_API bool ShouldReuseTexturesBetweenInstances();
-	
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UCustomizableObjectSystemPrivate> Private = nullptr;

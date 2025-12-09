@@ -1000,7 +1000,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 			StateUIData.bDisableMeshStreaming = State.bDisableMeshStreaming;
 			StateUIData.bDisableTextureStreaming = State.bDisableTextureStreaming;
 			StateUIData.bLiveUpdateMode = State.bLiveUpdateMode;
-			StateUIData.bReuseInstanceTextures = State.bReuseInstanceTextures;
 			StateUIData.ForcedParameterValues = State.ForcedParameterValues;
 
 			GenerationContext.StateUIDataMap.Add(State.Name, StateUIData);

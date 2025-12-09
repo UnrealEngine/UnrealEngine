@@ -579,9 +579,11 @@ public:
 	/** When this option is enabled it will reuse the Mutable core instance and its temp data between updates.  */
 	bool bLiveUpdateMode = false;
 
-	bool bReuseInstanceTextures = false;
+	bool bUseResueTextureCache = false;
 	
 	bool bUseMeshCache = false;
+	
+	bool bUseCaches = true;
 	
 	/** Whether the mesh to generate should support Mesh LOD streaming or not. */
 	bool bStreamMeshLODs = false;
@@ -605,6 +607,8 @@ public:
 	bool bIsOnlyGenerateRequestedLODsEnabled = false;
 	
 	bool bIsUpdateAborted = false;
+		
+	bool bKeepOwnershipOfGeneratedResources = false;
 
 	/** This option comes from the operation request. It is used to reduce the number of mipmaps that mutable must generate for images.  */
 	int32 MipsToSkip = 0;

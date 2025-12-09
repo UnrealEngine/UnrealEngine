@@ -897,10 +897,7 @@ struct FMutableStateData
 	/** If this is enabled, texture streaming won't be used for this state, and full images will be generated when an instance is first updated. */
 	UPROPERTY()
 	bool bDisableTextureStreaming = false;
-
-	UPROPERTY()
-	bool bReuseInstanceTextures = false;
-
+	
 	UPROPERTY()
 	TMap<FString, FString> ForcedParameterValues;
 
@@ -1768,6 +1765,8 @@ enum class ECustomizableObjectVersions : int32
 	AddImageMultiCompose,
 	
 	DeduplicateFMaterialsSharingPassthroughObject,
+
+	RemovedReuseTextures,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

@@ -226,17 +226,23 @@ class UCustomizableInstancePrivate : public UObject
 {
 public:
 	GENERATED_BODY()
-
-	/** The generated skeletal meshes for this Instance. They may be null if the component is empty. */
-	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory)
-	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshes;
 	
-	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory, meta=(DisplayName = "Materials"))
-	TArray<TObjectPtr<UMaterialInterface>> GeneratedMaterials;
+	/** Generated Skeletal Meshes. */
+	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory)
+	TMap<FName, TObjectPtr<USkeletalMesh>> SkeletalMeshes; 	// TODO GMT Should be used for display only
 
-	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory, meta=(DisplayName = "Textures"))
-	TArray<TObjectPtr<UTexture>> GeneratedTextures;
+	/** Generated Materials. */
+	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory)
+	TArray<TObjectPtr<UMaterialInterface>> Materials; // TODO GMT Should be used for display only
 
+	/** Generated Textures. */
+	UPROPERTY(Transient, VisibleAnywhere, Category = NoCategory)
+	TArray<TObjectPtr<UTexture>> Textures; // TODO GMT Should be used for display only
+
+	/** If check, Mutable will keep the ownership of the generated resources. This means that Mutable may decide to modify or reuse them for performance considerations. */
+	UPROPERTY(EditAnywhere, Category = UpdateOptions)
+	bool bKeepOwnershipOfGeneratedResources = true;
+	
 	// Indices of the parameters that are relevant for the given parameter values.
 	// This only gets updated if parameter decorations are generated.
 	TArray<int> RelevantParameters;
@@ -385,8 +391,6 @@ public:
 	/** Automatic update required.
 	 * Set to true when a Customizable Object Instance Usage requires an automatic update (e.g., component reattached). */
 	bool bAutomaticUpdateRequired = false;
-
-	bool bReuseInstanceTextures = false;
 	
 	// TEMP VARIABLE to check the Min desired LODs for this instance
 	TWeakObjectPtr<UCustomizableObjectInstanceUsage> NearestToActor;

@@ -2125,7 +2125,6 @@ FArchive& operator<<(FArchive& Ar, FMutableStateData& Struct)
 	Ar << Struct.bLiveUpdateMode;
 	Ar << Struct.bDisableMeshStreaming;
 	Ar << Struct.bDisableTextureStreaming;
-	Ar << Struct.bReuseInstanceTextures;
 	Ar << Struct.ForcedParameterValues;
 
 	return Ar;
