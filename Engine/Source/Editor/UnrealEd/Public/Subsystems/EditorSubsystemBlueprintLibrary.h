@@ -35,6 +35,12 @@ public:
 	static UNREALED_API void SetPreviewPlatform(UPARAM(meta = (GetOptions = "GetPreviewPlatformOptions")) FName PreviewShaderPlatformName);
 
 	/**
+	 * Gets the Preview Platform Name
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor")
+	static UNREALED_API FName GetPreviewPlatformName();
+
+	/**
 	 * Disable the Preview Platform.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor")

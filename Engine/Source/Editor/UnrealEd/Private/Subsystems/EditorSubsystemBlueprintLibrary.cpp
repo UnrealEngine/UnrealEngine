@@ -11,19 +11,19 @@
 	return GEditor->GetEditorSubsystemBase(Class);
 }
 
-FName GetPreviewPlatformDropdownName(const FPreviewPlatformMenuItem& Item)
+FName GetPreviewPlatformDropdownName(const FName& PreviewShaderPlatformName, const FName& DeviceProfileName)
 {
 	// We cannot use the localized name, because it will get cached and not work for other Languages.
 	// Instead we take the PreviewShaderPlatformName and remove the postfix and suffix if they are present
 	// and concatenate it with the DeviceProfileName if present.
 
-	FString DropdownName = Item.PreviewShaderPlatformName.ToString();
+	FString DropdownName = PreviewShaderPlatformName.ToString();
 	DropdownName.RemoveFromEnd(TEXT("_Preview"));
 	DropdownName.RemoveFromStart(TEXT("SP_"));
 
-	if (Item.DeviceProfileName != NAME_None)
+	if (DeviceProfileName != NAME_None)
 	{
-		DropdownName += TEXT(" ") + Item.DeviceProfileName.ToString();
+		DropdownName += TEXT(" ") + DeviceProfileName.ToString();
 	}
 
 	return FName(DropdownName);
@@ -36,7 +36,7 @@ TArray<FName> UEditorSubsystemBlueprintLibrary::GetPreviewPlatformOptions() cons
 	TArray<FName> Outputs;
 	for (const FPreviewPlatformMenuItem& Item : FDataDrivenPlatformInfoRegistry::GetAllPreviewPlatformMenuItems())
 	{
-		FName PreviewNameAndDeviceProfileName = GetPreviewPlatformDropdownName(Item);
+		FName PreviewNameAndDeviceProfileName = GetPreviewPlatformDropdownName(Item.PreviewShaderPlatformName, Item.DeviceProfileName);
 		Outputs.Add(PreviewNameAndDeviceProfileName);
 	}
 
@@ -60,7 +60,7 @@ void UEditorSubsystemBlueprintLibrary::SetPreviewPlatform(FName PreviewShaderPla
 	{
 		// We check to see if we can find the matching PreviewShaderPlatform DeviceProfile combination in the Preview Platform Menu.
 
-		FName NameToCheck = GetPreviewPlatformDropdownName(Item);
+		FName NameToCheck = GetPreviewPlatformDropdownName(Item.PreviewShaderPlatformName, Item.DeviceProfileName);
 		if (NameToCheck == PreviewShaderPlatformName)
 		{
 			bFoundMatch = true;
@@ -93,6 +93,20 @@ void UEditorSubsystemBlueprintLibrary::SetPreviewPlatform(FName PreviewShaderPla
 	{
 		UE_LOG(LogBlueprint, Warning, TEXT("SetPreviewPlatform Blueprint Function could not find the PreviewShaderPlatform DeviceProfile combination: %s"), *PreviewShaderPlatformName.ToString());
 	}
+}
+
+FName UEditorSubsystemBlueprintLibrary::GetPreviewPlatformName()
+{
+	FName PreviewPlatformName = NAME_None;
+	if (GEditor)
+	{
+		FPreviewPlatformInfo PreviewPlatform = GEditor->PreviewPlatform;
+		if (PreviewPlatform.bPreviewFeatureLevelActive)
+		{
+			PreviewPlatformName = GetPreviewPlatformDropdownName(PreviewPlatform.PreviewShaderPlatformName, PreviewPlatform.DeviceProfileName);
+		}
+	}
+	return PreviewPlatformName;
 }
 
 void UEditorSubsystemBlueprintLibrary::DisablePreviewPlatform()
