@@ -922,6 +922,7 @@ struct TBaseDeltaBinding : ICustomBinding, FBaseDeltaBinding
 			}
 			else
 			{
+				static_assert(sizeof(T) <= 128, "Switch to e.g. TArray<uint8, TInlineAllocator<32>> + SetNumInitialized(sizeof(T) + over-alignment) + AlignPtr(GetData(), alignof(T))");
 				alignas(T) uint8 Buffer[sizeof(T)];
 				ConstructAndLoadStruct(Buffer, Item);
 				T& Tmp = *reinterpret_cast<T*>(Buffer);

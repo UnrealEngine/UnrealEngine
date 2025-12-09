@@ -117,6 +117,7 @@ PLAINPROPS_API FStructDeclarationPtr Declare(FStructSpec Spec);
 
 struct IDeclarations
 {
+	virtual ~IDeclarations() {}
 	virtual FDeclId								Lower(FBindId BindId) const = 0;
 	virtual const FEnumDeclaration*				Find(FEnumId Id) const = 0;
 	virtual const FStructDeclaration*			Find(FStructId Id) const = 0;

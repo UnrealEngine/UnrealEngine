@@ -624,10 +624,15 @@ PLAINPROPS_API FHistoryPtr MakeHistory(IDeclarations& Latest, FLiteralIndexerBas
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+PLAINPROPS_API FMemberId			ResolveName(const FLooseMember& Member, const FHistory& History);
+PLAINPROPS_API FNameId				ResolveEnumerator(const FLooseMember& FlatEnum, const FHistory& History);
+PLAINPROPS_API TArray<FNameId>		ResolveFlags(const FLooseMember& FlagEnum, const FHistory& History);
+
 struct FUpgradedInstance
 {
-	FDeclId					Type;
-	const FBuiltStruct*		Value;
+	FDeclId										Type;
+	TConstArrayView<FLooseMember>				Loose; // Owned by scratch, empty if no upgraders ran
+	const FBuiltStruct*							Fixed; // Owned by scratch, null if Loose has any mismatches
 };
 
 class FBatchUpgrader

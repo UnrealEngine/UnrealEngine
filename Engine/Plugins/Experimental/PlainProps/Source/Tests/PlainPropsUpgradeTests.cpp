@@ -9,6 +9,7 @@
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalRead.h"
 #include "PlainPropsInternalTest.h"
+#include "PlainPropsInternalUpgrade.h"
 #include "PlainPropsDiff.h"
 #include "PlainPropsBuild.h"
 #include "PlainPropsBuildSchema.h"
@@ -34,25 +35,10 @@ static FSchemaBindings			GSchemas(GDebug);
 static FCustomBindingsBottom	GCustoms(GDebug);
 static FCustomBindingsOverlay	GDeltaCustoms(GCustoms);
 static FBindDeclarations		GDeltaDeclarations(GEnums, GDeltaCustoms, GSchemas);
-static FHistory*				GHistory;
-static FScratchAllocator*		GScratch;
 
 struct FFixture
 {
-	FFixture() : History(MakeHistory(GDeltaDeclarations, GIds)), Vis(GIds, "AnsiStr")
-	{
-		GHistory = &*History;
-		GScratch = &Scratch;
-	}
-
-	~FFixture()
-	{
-		GHistory = nullptr;
-		GScratch = nullptr;
-	}
-	
-	FHistoryPtr	History;
-	FScratchAllocator Scratch;
+	FFixture() : Vis(GIds, "AnsiStr") {}
 	DbgVis::FIdScope Vis;
 };
 
@@ -86,20 +72,96 @@ struct FDeltaRuntime : FDefaultRuntime
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Temporarily bind obsolete test type to save it
-struct ITempBinding { virtual ~ITempBinding() {} };
-
-template<class T>
-struct TTempBinding : ITempBinding, TScopedStructBinding<T, FDefaultRuntime> {};
-
-using FTempBindingPtr = TUniquePtr<ITempBinding>;
-
-inline constexpr uint32 TestMagics[] = { 0xFEEDF00D, 0xABCD1234, 0xDADADAAA, 0x99887766, 0xF0F1F2F3 };
-
-class FBatchSaver
+struct FUnboundDeclarations : IDeclarations
 {
 public:
-	FBatchSaver(FScratchAllocator& InScratch) : Scratch(InScratch), Types(GEnums, GCustoms, GSchemas) {}
+	FUnboundDeclarations() : Enums(GDebug) {}
+
+	const FStructDeclaration&				Declare(const char* Scope, const char* Name, std::initializer_list<const char*> MemberNames, TConstArrayView<FMemberSpec> MemberTypes, EMemberPresence Occupancy, FOptionalDeclId Super = NoId)
+	{
+		FDeclId Id = GIds.IndexDeclId(GIds.MakeType(Scope, Name));
+		return *Structs.Emplace(Id, PlainProps::Declare({Id, Super, /* v */ 0, Occupancy, NameMembers(MemberNames), MemberTypes}));	
+	}
+
+private:
+	virtual const FEnumDeclaration*			Find(FEnumId Id) const override		{ return Enums.Find(Id); }
+	virtual const FStructDeclaration*		Find(FStructId Id) const override	{ return Structs.FindChecked(FDeclId(Id)); }
+	virtual FDeclId							Lower(FBindId Id) const override	{ unimplemented(); return LowerCast(Id);	}
+
+	FEnumDeclarations						Enums;
+	TMap<FStructId, FStructDeclarationPtr>	Structs;
+
+	static TArray<FMemberId> NameMembers(std::initializer_list<const char*> Members)
+	{
+		TArray<FMemberId> Out;
+		Out.Reserve(Members.size());
+		for (const char* Member : Members)
+		{
+			Out.Add(GIds.NameMember(Member));
+		}
+		return Out;
+	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// FBatchWriter/FBatchSaver helper
+struct FSavedStruct
+{
+	FDeclId						Type;
+	const FBuiltStruct*			Value;
+};
+
+class FBatchWriterBase
+{
+public:
+	FBatchWriterBase(FScratchAllocator& InScratch) : Scratch(InScratch) {}
+		
+	void						SetRoots(TConstArrayView<FUpgradedInstance> Instances)
+	{ 
+		Roots.Empty(Instances.Num());
+		for (FUpgradedInstance Instance : Instances)
+		{
+			check(Instance.Fixed);
+			Roots.Emplace(Instance.Type, Instance.Fixed);
+		}
+	}
+
+protected:
+	TArray<FSavedStruct>		Roots;
+	FScratchAllocator&			Scratch;
+
+	TArray64<uint8>				Write(const IDeclarations& Types) const;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// For untyped unit tests without load/save/bind layer
+class FBatchWriter : public FBatchWriterBase
+{
+public:
+	using FBatchWriterBase::FBatchWriterBase;
+
+	FBuiltStruct*				Build(FMemberBuilder& Members, const FStructDeclaration& Decl) const	{ return Members.BuildAndReset(Scratch, Decl, GDebug); }
+	void						Save(FDeclId Type, const FBuiltStruct* Value)							{ Roots.Emplace(Type, Value); }
+	TArray64<uint8>				Write() const															{ return FBatchWriterBase::Write(OldTypes); }
+	
+	FUnboundDeclarations		OldTypes;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Temporarily bind obsolete test type to save it
+struct ITempBinding { virtual ~ITempBinding() {} };
+template<class T>
+struct TTempBinding : ITempBinding, TScopedStructBinding<T, FDefaultRuntime> {};
+using FTempBindingPtr = TUniquePtr<ITempBinding>;
+
+// For typed unit tests using load/save/bind layer
+class FBatchSaver : public FBatchWriterBase
+{
+public:
+	using FBatchWriterBase::FBatchWriterBase;
 
 	template<class T>
 	void						Save(T&& Object) 
@@ -109,30 +171,30 @@ public:
 		Roots.Emplace(FDeclId(Id), SaveStruct(&Object, Id, {{GSchemas, GCustoms}, {Scratch}}));
 	}
 
-	void						SetRoots(TArray<FUpgradedInstance>&& In) { Roots = In; }
-	TArray64<uint8>				Write() const;
+	TArray64<uint8>				Write() const { return FBatchWriterBase::Write(GDeltaDeclarations); }
 
 private:
-	TArray<FUpgradedInstance>	Roots;
-	FScratchAllocator&			Scratch;
-	const FBindDeclarations		Types;
 	TArray<FTempBindingPtr>		Obsoletes;
 
 	template<typename T>
 	void BindObsolete(FDualStructId Id)
 	{
-		if (!Types.Find(Id))
+		if (!GDeltaDeclarations.Find(Id))
 		{
 			Obsoletes.Emplace(new TTempBinding<T>);
 		}
 	}
 };
 
-TArray64<uint8> FBatchSaver::Write() const
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+inline constexpr uint32 TestMagics[] = { 0xFEEDF00D, 0xABCD1234, 0xDADADAAA, 0x99887766, 0xF0F1F2F3 };
+
+TArray64<uint8> FBatchWriterBase::Write(const IDeclarations& Types) const
 {
 	// Build partial schemas
 	FSchemasBuilder SchemaBuilders(GIds, Types, Scratch, ESchemaFormat::InMemoryNames);
-	for (FUpgradedInstance Root : Roots)
+	for (FSavedStruct Root : Roots)
 	{
 		SchemaBuilders.NoteStructAndMembers(Root.Type, *Root.Value);
 	}
@@ -153,7 +215,7 @@ TArray64<uint8> FBatchSaver::Write() const
 
 	// Write roots
 	WriteInt(Out, TestMagics[2]);
-	for (FUpgradedInstance Root : Roots)
+	for (FSavedStruct Root : Roots)
 	{
 		WriteInt(/* out */ Tmp, TestMagics[3]);
 		WriteInt(/* out */ Tmp, Writer.GetWriteId(Root.Type).Get().Idx);
@@ -231,7 +293,7 @@ private:
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 
-static void Run(void (*SaveOld)(FBatchSaver&), void (*TestNew)(FBatchLoader&))
+static void Run(FHistory& History, void (*SaveOld)(FBatchSaver&), void (*TestNew)(FBatchLoader&))
 {
 	// Generate old data
 	TArray64<uint8> OldData;
@@ -252,17 +314,67 @@ static void Run(void (*SaveOld)(FBatchSaver&), void (*TestNew)(FBatchLoader&))
 		FBindDeclarations Declarations(GEnums, GCustoms, GSchemas);
 		CHECK(!Upgrader.MatchSchemas(Declarations));
 		FScratchAllocator Scratch;
-		TArray<FUpgradedInstance> NewRoots = Upgrader.Upgrade(OldBatch.GetRoots(), *GHistory, Scratch);
+		TArray<FUpgradedInstance> NewRoots = Upgrader.Upgrade(OldBatch.GetRoots(), History, Scratch);
 
 		// Write new schemas and instances
 		FBatchSaver NewBatch(Scratch);
-		NewBatch.SetRoots(MoveTemp(NewRoots));
+		NewBatch.SetRoots(NewRoots);
 		NewData = NewBatch.Write();
 	}
 	
 	// Test new data
 	FBatchLoader NewBatch(MakeMemoryView(NewData));
 	TestNew(NewBatch);
+}
+
+// RunUntyped helper
+struct FTestUpgrades
+{
+	FUnboundDeclarations&	NewTypes;
+	FHistory&				History;
+};
+
+// RunUntyped helper
+struct FUpgradedBatch
+{
+	TConstArrayView<FUpgradedInstance>		Roots;
+	FLooseIndexers&							LooseIds;
+
+	FAnsiString ResolveName(FDeclId Id, FLooseMember Member) const { return GIds.ResolveName(LooseIds.Get(Id).Resolve(Member.GetValue().Meta.Name).Get().Id); }
+};
+
+static void RunUntyped(void (*WriteUntyped)(FBatchWriter&), void (*ChronicleUntyped)(FTestUpgrades), void (*TestUntyped)(FUpgradedBatch))
+{
+	// Generate old data
+	TArray64<uint8> OldData;
+	{
+		FScratchAllocator Scratch;
+		FBatchWriter OldBatch(Scratch);
+		WriteUntyped(OldBatch);
+		OldData = OldBatch.Write();
+	}
+
+	// Register latest declarations and upgrade ops
+	FUnboundDeclarations NewTypes;
+	FHistoryPtr History = MakeHistory(NewTypes, GIds);
+	ChronicleUntyped({NewTypes, *History});
+
+	// Run upgrades
+	FScratchAllocator Scratch;
+	TArray<FUpgradedInstance> Roots;
+	{
+		// Mount old schemas
+		FBatchLoader OldBatch(MakeMemoryView(OldData));
+
+		// Upgrade old instances
+		FBatchUpgrader Upgrader(OldBatch.GetSchemas(), OldBatch.GetRuntimeIds(), GIds);
+		CHECK(!Upgrader.MatchSchemas(NewTypes));
+		
+		Roots = Upgrader.Upgrade(OldBatch.GetRoots(), *History, Scratch);
+	}
+	
+	// Finally test upgraded output
+	TestUntyped({Roots, History->LooseIds});
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -698,17 +810,17 @@ PP_REFLECT_STRUCT(PlainProps::Upgrade::Test, FRangesB, void, Leaves, String, Poi
 template<class T>
 struct TScopedStructUpgradeBinding 
 {
-	TScopedStructUpgradeBinding()
+	explicit TScopedStructUpgradeBinding(FHistory& Hist) : History(Hist)
 	{
-		Record(static_cast<TChroniclesOf<T>>(FChronicles(/* out */ *GHistory, Binding.DeclId)));
+		Record(static_cast<TChroniclesOf<T>>(FChronicles(/* out */ History, Binding.DeclId)));
 	}
 	
 	~TScopedStructUpgradeBinding()
 	{
-		EraseChroniclesOf(*GHistory, Binding.DeclId);
+		EraseChroniclesOf(History, Binding.DeclId);
 	}
-
-	TScopedStructBinding<T, FDefaultRuntime> Binding;
+	FHistory&									History;
+	TScopedStructBinding<T, FDefaultRuntime>	Binding;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -723,22 +835,24 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 
 	SECTION("Basics")
 	{
-		TScopedStructUpgradeBinding<FBasic> Basic;
+		FHistoryPtr History = MakeHistory(GDeltaDeclarations, GIds);
+		TScopedStructUpgradeBinding<FBasic> Basic(*History);
 		TScopedEnumDeclaration<EFlag, EEnumMode::Flag, FDefaultRuntime> Flag;
 		TScopedStructBinding<FPoint, FDefaultRuntime> Point;
 
-		Run([](FBatchSaver& Batch)
-		{
-			Batch.Save(FBasicOld{
-				.Widen=1, .Rename=2, .Reorder=3, .Drop=4, .Unchanged=5, .FlagA=false, .FlagB=true, 
-				.PointX=6.f, .PointY=7.f, .Guid=FGuid(0x01234567, 0x89ABCDEF,0,0xFFFFFFFF)});
-		}, 
-		[](FBatchLoader& Batch)
-		{
-			CHECK(Batch.Load<FBasic>(0) == FBasic{
-				.Widen=1, .Reorder=3, .Renamed=2, .Unchanged=5, .Flags=EFlag::B, 
-				.Point={6.f, 7.f}, .GuidAB=0x0123456789ABCDEF, .GuidCD=0xFFFFFFFF});
-		});
+		Run(*History,
+			[](FBatchSaver& Batch)
+			{
+				Batch.Save(FBasicOld{
+					.Widen=1, .Rename=2, .Reorder=3, .Drop=4, .Unchanged=5, .FlagA=false, .FlagB=true, 
+					.PointX=6.f, .PointY=7.f, .Guid=FGuid(0x01234567, 0x89ABCDEF,0,0xFFFFFFFF)});
+			}, 
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FBasic>(0) == FBasic{
+					.Widen=1, .Reorder=3, .Renamed=2, .Unchanged=5, .Flags=EFlag::B, 
+					.Point={6.f, 7.f}, .GuidAB=0x0123456789ABCDEF, .GuidCD=0xFFFFFFFF});
+			});
 	}
 
 	SECTION("Ranges")
@@ -757,8 +871,120 @@ TEST_CASE_NAMED(FPlainPropsUpgradeTest, "System::PlainProps::Upgrade", "[PlainPr
 	{
 	}
 
-	SECTION("Errors")
+	SECTION("Mismatches")
 	{
+		RunUntyped([](FBatchWriter& Batch)
+		{
+			const FStructDeclaration& InputDecl = Batch.OldTypes.Declare("Test", "Input", {"A","B","X"}, {SpecF64, SpecF32, SpecF32}, EMemberPresence::AllowSparse);
+			const FStructDeclaration& MismatchDecl = Batch.OldTypes.Declare("Test", "Mismatch", 
+				{"UnusedOld", "Unknown", "Mistyped", "Ok", "Inputs"}, 
+				{SpecS32,	SpecS32,	SpecS32,	SpecS32, FMemberSpec(InputDecl.Id)}, EMemberPresence::AllowSparse);
+
+			FMemberBuilder Members;
+			Members.Add(MismatchDecl.MemberNames[1], 123);	// Unknown
+			Members.Add(MismatchDecl.MemberNames[2], 456);	// Mistyped
+			Members.Add(MismatchDecl.MemberNames[3], 789);	// Ok
+
+			FMemberBuilder Inputs;
+			Inputs.Add(GIds.IndexMemberLiteral("A"), 1.0);	// Wrong type
+			Inputs.Add(GIds.IndexMemberLiteral("B"), 2.0f); // Ok
+			Inputs.Add(GIds.IndexMemberLiteral("X"), 3.0f); // Surplus
+															// C is missing			
+			Members.AddStruct(MismatchDecl.MemberNames[4], InputDecl.Id, Batch.Build(Inputs, InputDecl));
+
+			Batch.Save(MismatchDecl.Id, Batch.Build(Members, MismatchDecl));
+		}, 
+		[](FTestUpgrades Upgrades)
+		{
+			// First declare types
+			const FStructDeclaration& InputDecl = Upgrades.NewTypes.Declare("Test", "Input", {"A","B","C"}, {SpecF32, SpecF32, SpecF32}, EMemberPresence::AllowSparse);
+			const FStructDeclaration& MismatchDecl = Upgrades.NewTypes.Declare("Test", "Mismatch", 
+				{"Duplicate", "Mistyped", "Ok",	"Inputs"}, 
+				{SpecS32,		SpecS64, SpecS32, FMemberSpec(InputDecl.Id)}, EMemberPresence::AllowSparse);
+		
+			FChronicles MismatchChronicles(Upgrades.History, MismatchDecl.Id);
+			IOps& MismatchOps = *MismatchChronicles.CreateVersion({"Test", "Mismatch"}, 0);
+
+			// Add two ops which both reemit Ok but also emit one Duplicate
+			MismatchOps.Add({"Ok"_S32}, {"Ok"_S32, "Duplicate"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+			{
+				Out[0].S32() = In[0].S32();
+				Out[1].S32() = 111;
+			});
+
+			MismatchOps.Add({"Ok"_S32}, {"Ok"_S32, "Duplicate"_S32}, [](FIns In, FOuts Out, FContext Ctx)
+			{
+				Out[0].S32() = In[0].S32();
+				Out[1].S32() = 222;
+			});
+			
+			FStructId InputId = MismatchOps.NameStruct({"Test", "Input"});
+			FStructMemberNames ABC = MismatchOps.NameMembers(InputId, {"A"_F32, "B"_F32, "C"_F32});
+			MismatchOps.Add({"Inputs"_Struct(ABC)}, {}, [](FIns In, FOuts Out, FContext)
+				{
+					CHECK(false); // Shouldn't execute op with mismatching inputs
+				});
+
+			MismatchChronicles.CommitVersion(&MismatchOps);
+
+			// Test.Input chronicles are missing X -> C rename and A's F64 ->F32 conversion
+			FChronicles InputChronicles(Upgrades.History, InputDecl.Id);
+			IOps& InputOps = *InputChronicles.CreateVersion({"Test", "Input"}, 0);
+			InputChronicles.CommitVersion(&InputOps);
+		}, 
+		[](FUpgradedBatch Batch)
+		{
+			CHECK(Batch.Roots.Num() == 1);
+			CHECK(Batch.Roots[0].Fixed == nullptr);
+			CHECK(Batch.Roots[0].Loose.Num() == 6);
+		
+			FDeclId MismatchId = Batch.Roots[0].Type;
+			TConstArrayView<FLooseMember> Members = Batch.Roots[0].Loose;
+
+			//TArray<FAnsiString> MemberNames;
+			//for (FLooseMember Member : Members)
+			//{
+			//	MemberNames.Emplace(Batch.ResolveName(MismatchId, Member));
+			//}
+
+			// Matching members come first
+			// Mismatching member order doesn't matter, this is a hacky test of a temporary / ad-hoc API
+			CHECK(Batch.ResolveName(MismatchId, Members[0]) == "Ok");
+			CHECK(Batch.ResolveName(MismatchId, Members[1]) == "Duplicate"); 
+			CHECK(Batch.ResolveName(MismatchId, Members[2]) == "Unknown");
+			CHECK(Batch.ResolveName(MismatchId, Members[3]) == "Mistyped");
+			CHECK(Batch.ResolveName(MismatchId, Members[4]) == "Duplicate");
+			CHECK(Batch.ResolveName(MismatchId, Members[5]) == "Inputs");
+
+			// 222 is given first despite 111 being output first due to current greedy execution that might change
+			CHECK(Members[0].GetValue().Meta.Mismatch == EMismatch::No);
+			CHECK(Members[0].GetValue().Data.Arithmetic == 789);
+			CHECK(Members[1].GetValue().Meta.Mismatch == EMismatch::Duplicate);
+			CHECK(Members[1].GetValue().Data.Arithmetic == 222);				
+			CHECK(Members[2].GetValue().Meta.Mismatch == EMismatch::Surplus);
+			CHECK(Members[2].GetValue().Data.Arithmetic == 123);
+			CHECK(Members[3].GetValue().Meta.Mismatch == EMismatch::Type);
+			CHECK(Members[3].GetValue().Data.Arithmetic == 456);
+			CHECK(Members[4].GetValue().Meta.Mismatch == EMismatch::Duplicate);
+			CHECK(Members[4].GetValue().Data.Arithmetic == 111);
+			CHECK(Members[5].GetValue().Meta.Mismatch == EMismatch::Inputs);
+
+			FLooseMember Inputs = Members[5];
+			CHECK(Inputs.GetType().IsStruct());
+
+			FDeclId InputId = Inputs.GetType().InnermostId.Get().AsStructDeclId();
+			TConstArrayView<FLooseMember> Inners(Inputs.GetValue().Data.Struct.Loose, Inputs.GetValue().Meta.Num);
+			CHECK(Inners.Num() == 4);			
+			CHECK(Batch.ResolveName(InputId, Inners[0]) == "B");
+			CHECK(Batch.ResolveName(InputId, Inners[1]) == "A");
+			CHECK(Batch.ResolveName(InputId, Inners[2]) == "X");
+			CHECK(Batch.ResolveName(InputId, Inners[3]) == "C");
+
+			CHECK(Inners[0].GetValue().Meta.Mismatch == EMismatch::No);
+			CHECK(Inners[1].GetValue().Meta.Mismatch == EMismatch::Type);
+			CHECK(Inners[2].GetValue().Meta.Mismatch == EMismatch::Surplus);
+			CHECK(Inners[3].GetValue().Meta.Mismatch == EMismatch::Missing);
+		});
 	}
 
 	SECTION("Defaults")

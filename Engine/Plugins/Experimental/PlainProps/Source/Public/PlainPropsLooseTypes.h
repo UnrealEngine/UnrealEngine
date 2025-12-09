@@ -114,6 +114,15 @@ inline constexpr FLooseType ReflectLoose = { 0, 0, ReflectInnermost<T>, 0, NoId 
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Per struct-indexed member id - allows TArray<T> lookup instead of TMap<FMemberId, T>
+struct FParameterId
+{
+	uint16 Idx = 0xFFFF;
+
+	bool operator==(FParameterId O) const { return Idx == O.Idx; }
+	friend uint32 GetTypeHash(FParameterId Id) { return Id.Idx; };
+};
+
 // Per enum-indexed enumerator name
 struct FEnumeratorId
 {
@@ -197,15 +206,18 @@ union FLooseData
 	FStructData			Struct;
 };
 
+enum class EMismatch : uint8 { No, Inners, Inputs, Type, Duplicate, Surplus, Missing };
+
 // FLooseData metadata
 struct FLooseMetadata
 {
 	uint8				IsSet = 0;
 	uint8				IsSourceRange : 1 = 0;
 	uint8				IsFullyUpgraded : 1 = 0;
-	uint16				Name = 0;					// FParameterId / FEnumeratorId
-	FOptionalSchemaId	InnermostSchema;			// Set if innermost is source struct/enum
-	uint64				Num = 0;					// Range items, loose struct members or inner members / enumerators during op execution
+	EMismatch			Mismatch : 6 = EMismatch::No;	// Only need 4 bits currently but want all bits initialized
+	FParameterId		Name;
+	FOptionalSchemaId	InnermostSchema;				// Set if innermost is source struct/enum
+	uint64				Num = 0;						// Range items, loose struct members or inner members / enumerators during op execution
 };
 
 struct FLooseValue
@@ -213,14 +225,25 @@ struct FLooseValue
 	FLooseMetadata		Meta;
 	FLooseData			Data;
 
-	explicit operator	bool() const { return !!Meta.IsSet; }
-
-	void				SetNamed(FLooseValue In)	// Assign but keep name
-	{
-		In.Meta.Name = Meta.Name;
-		*this = In;
-	}
+	explicit operator	bool() const			{ return !!Meta.IsSet; }
+	bool				IsMismatch() const		{ return Meta.Mismatch != EMismatch::No; }
+	void				SetNamed(FLooseValue In);				// Assign but keep name
+	void				SetFirstMismatch(EMismatch Mismatch);
 };
+
+inline void FLooseValue::SetNamed(FLooseValue In)
+{
+	In.Meta.Name = Meta.Name;
+	*this = In;
+}
+
+inline void FLooseValue::SetFirstMismatch(EMismatch Mismatch)
+{
+	if (Meta.Mismatch == EMismatch::No)
+	{
+		Meta.Mismatch = Mismatch;
+	}
+}
 
 //////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -231,12 +254,13 @@ public:
 	FLooseMember(FLooseType T, FLooseValue V) : Type(T), Value(V) {}
 	
 	explicit			operator bool() const			{ return !!Value.Meta.IsSet; }
+	bool				IsMismatch() const				{ return Value.IsMismatch(); }
+	bool				IsOptional() const				{ return Type.OptionalParameter; }
 	FLooseType			GetType() const					{ return Type; }
 	FLooseValue			GetValue() const				{ return Value; }
-	void				Rename(uint16 ParameterId)		{ Value.Meta.Name = ParameterId; }
+	void				Rename(FParameterId Name)		{ Value.Meta.Name = Name; }
 	void				SetTypechecked(FLooseValue V)	{ Value = V; } 
 	FLooseValue&		EditTypechecked()				{ return Value; } 
-	bool				IsOptional() const				{ return Type.OptionalParameter; }
 
 protected:
 	FLooseType			Type;

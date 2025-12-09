@@ -21,15 +21,6 @@ struct FVersionUpgrades;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Per struct-indexed member id - allows TArray<T> lookup instead of TMap<FMemberId, T>
-struct FParameterId
-{
-	uint16 Idx = 0xFFFF;
-
-	bool operator==(FParameterId O) const { return Idx == O.Idx; }
-	friend uint32 GetTypeHash(FParameterId Id) { return Id.Idx; };
-};
-
 struct FEnumeratorIndexer : private TSet<FNameId>
 {
 	FEnumeratorIndexer() {}
@@ -115,6 +106,7 @@ struct FStructMember
 	FParameterId			Name;
 	uint16					Version;
 	ELooseState				State;
+	EMismatch				Mismatch;
 	uint64					Num;	// Num loose members or FByteReader::CheckableBytes (0 in shipping config)
 	FStructData				Data;
 };
@@ -267,7 +259,7 @@ struct FVersionUpgrades
 	FMiniSlice					NameMatches[0];		// #NumNames
 	
 	template<class T>
-	const T&					At(uint32 Offset) const		{ return *reinterpret_cast<const T*>(reinterpret_cast<const uint8*>(this) + OutputsOffset); }
+	const T&					At(uint32 Offset) const		{ return *reinterpret_cast<const T*>(reinterpret_cast<const uint8*>(this) + Offset); }
 
 	const FMemberMatch*			GetMatches() const			{ return AlignPtr<FMemberMatch>(NameMatches + NumNames); }
 	const FOp*					GetOps() const				{ return AlignPtr<FOp>(GetMatches() + NumMatches); }
@@ -450,19 +442,17 @@ class FInstanceUpgrader
 	FLooseValue						Decompose(FLooseType Type, FLooseValue Value, const FEnumDecomposition& Decomp);
 	FLooseValue						Decompose(FEnumMember Input, const FEnumDecomposition& Decomp);
 	FLooseValue						Decompose(FStructMember Input, const FStructDecomposition& Decomp);
-	TArrayView<FLooseMember>		Decompose(FStructView Input, const FStructDecomposition& Decomp, FParameterId Name);
+	TArrayView<FLooseMember>		Decompose(FStructView Input, const FStructDecomposition& Decomp, FParameterId Name, EMismatch& OutMismatch);
 	FEnumIndexData					Reorder(FEnumeratorId Flat, const TSet<FEnumeratorId>& Order);
 	FEnumIndexData					Reorder(FEnumeratorIdSet Flags, const TSet<FEnumeratorId>& Order);
-	TArrayView<FLooseMember>		Reorder(TConstArrayView<FLooseMember> Unsorted, TConstArrayView<FLooseParameter> Params, const TSet<FParameterId>& Order);
 	void							Input(FMemberMatch Match, FLooseValue Value);
 	void							Stash(FLooseType Type, FLooseValue Value);
-	bool							Emit(FLooseType Type, FLooseValue Value);
 	void							Run(FOp Op, const FIn* Inputs, uint8 Recipient);
 	FOuter							Resolve(uint8 Recipient);
 	void							Recompose(TArrayView<FOut> Outputs, TConstArrayView<FOutParameter> Expected);
 	FEnumeratorData					Recompose(FInnermostEnumType Type, FEnumIndexData In, TConstArrayView<FEnumeratorId> Order);
 	void							Flush();
-	FLooseStruct					Finish();
+	FLooseStruct					Finish(EMismatch& OutMismatch);
 
 	FString							Print(FParameterId Parameter) const;
 	template<class T> FString		Print(T Item) const { return Ctx.Debug.Print(Item); }
@@ -470,8 +460,8 @@ class FInstanceUpgrader
 public:
 	FInstanceUpgrader(FBatchContext& Ctx, const FStructUpgrades& Upgrades, uint16 Version);
 	
-	FLooseStruct					Upgrade(FStructView Source, const FLooseSchema& From, const FLooseSchema* To);
-	FLooseStruct					Upgrade(FLooseStruct In, const FLooseSchema* To);
+	FLooseStruct					Upgrade(FStructView Source, const FLooseSchema& From, const FLooseSchema* To, EMismatch& OutMismatch);
+	FLooseStruct					Upgrade(FLooseStruct In, const FLooseSchema* To, EMismatch& OutMismatch);
 	FStructMember					Upgrade(FStructMember In, const FLooseSchema* To, FOuter InOuter = {});
 
 	void							Reuse(); // Todo: Optimization for upgrading range-of-structs
@@ -487,7 +477,18 @@ struct FSchemaCache
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-using FOpsPtr = TUniquePtr<FOps>;
+template <typename T>
+struct TDestroyOnly
+{
+	void operator()(T* Ptr) const { Ptr->~T(); } 
+};
+
+template<class T>
+using TScratchPtr = TUniquePtr<T, TDestroyOnly<T>>;
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+using FOpsPtr = TScratchPtr<FOps>;
 using FStructUpgradesPtr = TUniquePtr<FStructUpgrades>;
 
 struct FHistory

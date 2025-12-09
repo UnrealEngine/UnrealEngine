@@ -155,14 +155,9 @@ static void SetLooseFlag(FEnumeratorIdSet& Out, FEnumeratorId Name, bool bValue)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-inline FParameterId GetName(FLooseMetadata Meta)
-{
-	return { static_cast<uint16>(Meta.Name) };
-}
-
 inline FParameterId GetName(const FLooseMember& Member)
 {
-	return { static_cast<uint16>(Member.GetValue().Meta.Name) };
+	return Member.GetValue().Meta.Name;
 }
 
 inline ELooseState GetInnermostState(FLooseMetadata Meta)
@@ -184,7 +179,7 @@ inline FStructMember AsStruct(FLooseType Type, FLooseMetadata Meta, FStructData 
 	check(Type.IsStruct());
 	FDeclId Id = Type.InnermostId.Get().AsStructDeclId();
 	FOptionalStructSchemaId Schema = ToOptionalStruct(Meta.InnermostSchema);
-	return { Id, Schema, GetName(Meta), Type.InnermostVersion, GetInnermostState(Meta), Meta.Num, Data };
+	return { Id, Schema, Meta.Name, Type.InnermostVersion, GetInnermostState(Meta), Meta.Mismatch, Meta.Num, Data };
 }
 
 inline FEnumMember AsEnum(FLooseType Type, FLooseMetadata Meta, FEnumData Data)
@@ -192,7 +187,7 @@ inline FEnumMember AsEnum(FLooseType Type, FLooseMetadata Meta, FEnumData Data)
 	check(Type.IsEnum());
 	FEnumId Id = Type.InnermostId.Get().AsEnum();
 	FOptionalEnumSchemaId Schema = ToOptionalEnum(Meta.InnermostSchema);
-	return { Id, Schema, GetName(Meta), Type.InnermostVersion, GetInnermostState(Meta), Type.InnermostType.Enum.FlagMode, IntCastChecked<uint16>(Meta.Num), Data };
+	return { Id, Schema, Meta.Name, Type.InnermostVersion, GetInnermostState(Meta), Type.InnermostType.Enum.FlagMode, IntCastChecked<uint16>(Meta.Num), Data };
 }
 
 inline FRangeMember AsRange(FLooseMember In)
@@ -225,7 +220,7 @@ inline FStructView AsSource(FStructMember In, FSchemaBatchId Batch)
 static FLooseMember AsMember(FStructMember In)
 {
 	FLooseType Type = {.InnermostType = InnermostStaticStruct, .InnermostVersion = In.Version, .InnermostId = FInnerId(In.Id) };
-	FLooseMetadata Meta = { .IsSet = 1, .IsFullyUpgraded = In.State == ELooseState::UpgradedLoose, .Name = In.Name.Idx, .Num = In.Num };
+	FLooseMetadata Meta = { .IsSet = 1, .IsFullyUpgraded = In.State == ELooseState::UpgradedLoose, .Name = In.Name, .Num = In.Num };
 	FLooseData Data = { .Struct = In.Data };	
 	return FLooseMember(Type, {Meta, Data});
 }
@@ -261,13 +256,13 @@ inline const FLooseMember& ReadOutput(const FOut& Out) { return Out; }
 inline TArrayView<FLooseMember> EditOutputs(TArrayView<FOut> Outs) { return MakeArrayView(static_cast<FLooseMember*>(Outs.GetData()), Outs.Num()); }
 
 FOut::FOut(FOutParameter Param)
-: FLooseMember(Param.Type, FLooseValue{{.Name = Param.Name.Idx, .Num = Param.NumInners}, {}})
+: FLooseMember(Param.Type, FLooseValue{{.Name = Param.Name, .Num = Param.NumInners}, {}})
 {
 	check(Param.NumInners == 0 || Param.Type.IsEnum());
 }
 
 FOut::FOut(FOutParameter Param, FOut* Members)
-: FLooseMember(Param.Type, FLooseValue{{.IsSet = 1, .Name = Param.Name.Idx, .Num = Param.NumInners}, {.Struct = {.Loose = Members}}})
+: FLooseMember(Param.Type, FLooseValue{{.IsSet = 1, .Name = Param.Name, .Num = Param.NumInners}, {.Struct = {.Loose = Members}}})
 {
 	check(Param.NumInners > 0);
 }
@@ -438,13 +433,13 @@ FLooseValue FLooseMemberReader::Grab()
 	else if (Next.Type.IsStruct())
 	{
 		FStructView Struct = FMemberReader::GrabStruct();
-		FLooseMetadata Meta = { .IsSet = 1, .Name = Next.Name.Idx, .InnermostSchema = Struct.Schema.Id, .Num = Struct.Values.CheckableSize() };
+		FLooseMetadata Meta = { .IsSet = 1, .Name = Next.Name, .InnermostSchema = Struct.Schema.Id, .Num = Struct.Values.CheckableSize() };
 		return { Meta, {.Struct = { Struct.Values.Peek() }} };
 	}
 	
 	FLeafView Leaf = GrabLeaf();
 	uint64 Value = GetIntegerValue(Leaf);
-	FLooseMetadata Meta = { .IsSet = 1, .Name = Next.Name.Idx };
+	FLooseMetadata Meta = { .IsSet = 1, .Name = Next.Name };
 
 	if (Leaf.Enum)
 	{
@@ -471,7 +466,7 @@ FLooseValue FLooseMemberReader::Grab()
 FRangeMember FLooseMemberReader::ToLooseRange(FParameterId Name, FLooseType Type, FRangeView Range)
 {
 	FOptionalSchemaId SchemaId = GetSchema(Range).InnermostSchema;
-	FLooseMetadata Meta = { .IsSet = 1, .IsSourceRange = 1, .Name = Name.Idx, .InnermostSchema = SchemaId, .Num = Range.Num() };
+	FLooseMetadata Meta = { .IsSet = 1, .IsSourceRange = 1, .Name = Name, .InnermostSchema = SchemaId, .Num = Range.Num() };
 	if (Type.NumRanges > 1)
 	{
 		Meta.IsSourceRange = 0;
@@ -658,7 +653,7 @@ FInstanceUpgrader::FInstanceUpgrader(FBatchContext& InCtx, const FStructUpgrades
 
 static FLooseMember MakeMember(FLooseParameter Param)
 {
-	FLooseValue UnsetNamedValue = {{.Name = Param.Name.Idx}, {}};
+	FLooseValue UnsetNamedValue = {{.Name = Param.Name}, {}};
 	return FLooseMember(Param.Type, UnsetNamedValue);
 }
 
@@ -765,58 +760,61 @@ FORCENOINLINE static FLooseMember UpgradeUnmatchedMember(FLooseType Type, FLoose
 
 void FInstanceUpgrader::Give(FLooseType Type, FLooseValue Value, FMatchHelper Helper)
 {
-	FParameterId Name = GetName(Value.Meta);
-	if (Name.Idx >= NumNames) // Unknown member, potentially from obsolete type
+	FParameterId Name = Value.Meta.Name;
+	if (Name.Idx < NumNames)
 	{
-		Stash(Type, Value);
-		return;
-	}
-
-	const FMiniSlice NameMatches = Helper.NameMatches[Name.Idx];
-	uint8& ScanIdx = NameToScanIndices[Name.Idx];
+		const FMiniSlice NameMatches = Helper.NameMatches[Name.Idx];
+		uint8& ScanIdx = NameToScanIndices[Name.Idx];
 Rematch:
-	for (FMemberMatch Match : Helper.AllMatches.Slice(NameMatches.Idx + ScanIdx, NameMatches.Num - ScanIdx))
-	{
-		++ScanIdx;
-		check(ScanIdx);
-		if (Match.Type.Compare(Type)) // todo: check code-gen and change WithoutMetadata impl if needed
+		for (FMemberMatch Match : Helper.AllMatches.Slice(NameMatches.Idx + ScanIdx, NameMatches.Num - ScanIdx))
 		{
-			if (Match.Decomposes())
+			++ScanIdx;
+			check(ScanIdx);
+			if (Match.Type.Compare(Type)) // todo: check code-gen and change WithoutMetadata impl if needed
 			{
-				Value = Decompose(Type, Value, Match.Idx.Decomp);
+				if (Match.Decomposes())
+				{
+					Value = Decompose(Type, Value, Match.Idx.Decomp);
+					if (Value.IsMismatch())
+					{
+						checkSlow(Value.Meta.Mismatch == EMismatch::Inners || Value.Meta.Mismatch == EMismatch::Inputs);
+						Value.Meta.Mismatch = EMismatch::Inputs;
+						goto Done;
+					}
 
-				checkf(ScanIdx < NameMatches.Num, TEXT("Input decomposition match can't be last match for '%s' in '%s'"), *Print(Name), *Print(Struct.Id));
-				Match = Helper.AllMatches[NameMatches.Idx + ScanIdx];
-				++ScanIdx;
-				checkf(Match.Type.Compare(Type), TEXT("The match after an input decomposition match should be of same type"));
-				checkf(!Match.Decomposes(), TEXT("Can't input decompose twice"));
+					checkf(ScanIdx < NameMatches.Num, TEXT("Input decomposition match can't be last match for '%s' in '%s'"), *Print(Name), *Print(Struct.Id));
+					Match = Helper.AllMatches[NameMatches.Idx + ScanIdx];
+					++ScanIdx;
+					checkf(Match.Type.Compare(Type), TEXT("The match after an input decomposition match should be of same type"));
+					checkf(!Match.Decomposes(), TEXT("Can't input decompose twice"));
+				}
+
+				Input(Match, Value);
+				return;
 			}
-
-			Input(Match, Value);
-			return;
 		}
-	}
 
-	// Unmatched
+		// Unmatched
 
-	if (const FTransformation* Xform = FindUpgrade(Type, Value.Meta, Ctx))
-	{
-		// Todo: Only upgrade to next matching version, e.g. upgrading V1 -> V2 -> V3 would miss a V2 match.
-		//		 Determine next version by looking at matches
-		FLooseMember Upgraded = UpgradeUnmatchedMember(Type, Value, *Xform, Ctx);
-		checkSlow(Name.Idx == GetName(Upgraded).Idx);
-
-		bool bVersionUpdated = !Upgraded.GetType().Compare(Type);
-		Type = Upgraded.GetType();
-		Value = Upgraded.GetValue();
-
-		if (bVersionUpdated)
+		if (const FTransformation* Xform = FindUpgrade(Type, Value.Meta, Ctx))
 		{
-			ScanIdx = 0;
-			goto Rematch;
+			// Todo: Only upgrade to next matching version, e.g. upgrading V1 -> V2 -> V3 would miss a V2 match.
+			//		 Determine next version by looking at matches
+			FLooseMember Upgraded = UpgradeUnmatchedMember(Type, Value, *Xform, Ctx);
+			checkSlow(Name.Idx == GetName(Upgraded).Idx);
+
+			bool bVersionUpdated = !Upgraded.GetType().Compare(Type);
+			Type = Upgraded.GetType();
+			Value = Upgraded.GetValue();
+
+			if (bVersionUpdated)
+			{
+				ScanIdx = 0;
+				goto Rematch;
+			}
 		}
 	}
-
+Done:
 	Stash(Type, Value);
 }
 
@@ -828,39 +826,42 @@ void FInstanceUpgrader::Give(FLooseType Type, FLooseValue Value)
 
 void FInstanceUpgrader::Stash(FLooseType Type, FLooseValue Value)
 {
-	if (!Emit(Type, Value))
+	EMismatch Mismatch = Value.Meta.Mismatch;
+	FParameterId Name = Value.Meta.Name;
+	if (Mismatch != EMismatch::No)
+	{}
+	else if (Name.Idx >= static_cast<uint32>(Outcome.Num()))
 	{
-		Mismatches.Emplace(Type, Value);
-	}
-}
-
-bool FInstanceUpgrader::Emit(FLooseType Type, FLooseValue Value)
-{
-	FParameterId Name = GetName(Value.Meta);
-	if (Name.Idx >= static_cast<uint32>(Outcome.Num()))
-	{
-		return false;
+		Mismatch = EMismatch::Surplus;
 	}
 	else if (FLooseMember& Out = Outcome[Name.Idx]; Out)
 	{
-		return false;
+		Mismatch = EMismatch::Duplicate;
+		Out.EditTypechecked().SetFirstMismatch(EMismatch::Duplicate);
 	}
 	else if (bUntypedOutcome)
 	{
 		Out = FLooseMember(Type, Value);
-		return true;
+		return;
 	}
 	else if (Type.Compare(Out.GetType()))
 	{
 		Out.SetTypechecked(Value);
-		return true;
+		return;
 	}
-	return false;
+	else
+	{
+		Mismatch = EMismatch::Type;
+	}
+
+	Value.Meta.Mismatch = Mismatch;
+	Mismatches.Emplace(Type, Value);
 }
 
 void FInstanceUpgrader::Input(FMemberMatch Match, FLooseValue Value)
 {
 	check(Match.Idx.Op < Current->NumOps);
+	check(Value.Meta.Mismatch == EMismatch::No);
 	FOp Op =  Current->GetOps()[Match.Idx.Op];
 	FIn In(Match.Type, Value);
 	if (Op.NumInputs() == 1)
@@ -898,64 +899,6 @@ void FInstanceUpgrader::Input(FMemberMatch Match, FLooseValue Value)
 	}
 }
 
-static TArrayView<FLooseMember> NewMembersInInputOrder(TConstArrayView<FLooseParameter> Params, FBatchContext& Ctx)
-{
-	int32 Num = Params.Num();
-	FLooseMember* OutIt = static_cast<FLooseMember*>(Ctx.Scratch.Allocate(Num * sizeof(FLooseMember), alignof(FLooseMember)));
-	for (FLooseParameter Param : Params)
-	{
-		new (OutIt++) FLooseMember(MakeMember(Param));
-	}
-	return MakeArrayView(OutIt - Num, Num);
-}
-
-TArrayView<FLooseMember> FInstanceUpgrader::Reorder(TConstArrayView<FLooseMember> Unsorted, TConstArrayView<FLooseParameter> Params, const TSet<FParameterId>& Order)
-{
-	check(Params.Num() == Order.Num());
-
-	TArrayView<FLooseMember> Sorted = NewMembersInInputOrder(Params, Ctx);
-	for (FLooseMember Src : Unsorted)
-	{
-		if (Src)
-		{
-			FParameterId Name = GetName(Src);
-			FSetElementId Place = Order.FindId(Name);
-			check(Place.IsValidId()); // todo: emit Mismatches
-			FLooseMember& Dst = Sorted[Place.AsInteger()];
-			check(Src.GetType().Compare(Dst.GetType()));
-			Dst.SetTypechecked(Src.GetValue());
-		}
-	}
-
-	return Sorted;
-}
-
-void SetValueOrAddMismatch(FLooseMember* Out, FLooseType Type, FLooseValue Value, TArray<FLooseMember>& OutMismatches)
-{
-	check(Value.Meta.IsSet);
-	if (Out && Type.Compare(Out->GetType()))
-	{
-		Out->SetTypechecked(Value);
-	}
-	else
-	{
-		OutMismatches.Emplace(Type, Value);
-	}
-}
-
-static TArrayView<FLooseMember> Prune(TArrayView<FLooseMember> In, int32 Num, TArray<FLooseMember>& Mismatches)
-{
-	for (FLooseMember Surplus : In.RightChop(Num))
-	{
-		if (Surplus.GetValue())
-		{
-			Mismatches.Add(Surplus);
-		}
-	}
-
-	return In.Left(Num);
-}
-
 FLooseValue FInstanceUpgrader::Decompose(FLooseType Type, FLooseValue Value, uint16 DecompIdx)
 {
 	check(DecompIdx < Current->NumDecompositions);
@@ -989,7 +932,7 @@ FLooseValue FInstanceUpgrader::Decompose(FEnumMember In, const FEnumDecompositio
 	FEnumIndexData Indices = In.FlagMode	? Reorder(Enumerators.Flags, Decomp.InputOrder) 
 											: Reorder(Enumerators.Flat, Decomp.InputOrder);
 
-	FLooseMetadata Meta = { .IsSet = 1, .Name = In.Name.Idx };
+	FLooseMetadata Meta = { .IsSet = 1, .Name = In.Name };
 	return { Meta, { .Enum = { .Loose = { .Indices = Indices } } } };
 }
 
@@ -1017,15 +960,109 @@ FEnumIndexData FInstanceUpgrader::Reorder(FEnumeratorIdSet Flags, const TSet<FEn
 	return { .Flags { .Bits = Indices } };
 }
 
+static TArrayView<FLooseMember> Fuse(TArrayView<FLooseMember> As, TConstArrayView<FLooseMember> Bs, FScratchAllocator& Scratch)
+{
+	// Compact As
+	int32 Pos = 0;
+	for (FLooseMember& A : As)
+	{
+		if (A || A.GetValue().Meta.Mismatch == EMismatch::Missing)
+		{
+			As[Pos++] = A;
+		}
+	}
+
+	// Place mismatches last, might contain EMismatch::Duplicate
+	Algo::StableSort(As.Left(Pos), [](FLooseMember A1, FLooseMember A2) { return A1.GetValue().IsMismatch() < A2.GetValue().IsMismatch(); });
+
+	// Place Bs after compacted As, reallocate if needed
+	TArrayView<FLooseMember> Out(As.GetData(), Pos + Bs.Num());
+	if (Out.Num() > As.Num())
+	{
+		static_assert(std::is_trivially_copyable_v<FLooseMember> && std::is_trivially_destructible_v<FLooseMember>);
+		Out = MakeArrayView(reinterpret_cast<FLooseMember*>(Scratch.Allocate(Out.NumBytes(), alignof(FLooseMember))), Out.Num());
+		FMemory::Memcpy(Out.GetData(), As.GetData(), As.Left(Pos).NumBytes());
+	}
+	FMemory::Memcpy(&Out[Pos], Bs.GetData(), Bs.NumBytes());
+
+	return Out;
+}
+
+static void AddInput(FLooseMember* Expected, FLooseType Type, FLooseValue Value, TArray<FLooseMember>& OutUnexpected)
+{
+	check(Value.Meta.IsSet);
+	if (Expected && Type.Compare(Expected->GetType()))
+	{
+		Expected->SetTypechecked(Value);
+	}
+	else
+	{
+		Value.Meta.Mismatch = Expected ? EMismatch::Type : EMismatch::Surplus;
+		OutUnexpected.Emplace(Type, Value);
+	}
+}
+
+static TArrayView<FLooseMember> FinalizeInputs(TArrayView<FLooseMember> Expected, TConstArrayView<FLooseMember> Unexpected, FScratchAllocator& Scratch, EMismatch& OutMismatch)
+{
+	// Flag missing inputs as mismatches
+	for (FLooseMember& Input : Expected)
+	{
+		if (!Input && !Input.GetType().OptionalParameter)
+		{
+			OutMismatch = EMismatch::Inputs;
+			Input.EditTypechecked().Meta.Mismatch = EMismatch::Missing;
+		}
+	}
+
+	// Fuse surplus and type mismatches
+	if (!Unexpected.IsEmpty())
+	{
+		OutMismatch = EMismatch::Inputs;
+		return Fuse(Expected, Unexpected, Scratch);
+	}
+
+	return Expected;
+}
+
+static TArrayView<FLooseMember> NewMembersInInputOrder(TConstArrayView<FLooseParameter> Params, FScratchAllocator& Scratch)
+{
+	int32 Num = Params.Num();
+	FLooseMember* OutIt = static_cast<FLooseMember*>(Scratch.Allocate(Num * sizeof(FLooseMember), alignof(FLooseMember)));
+	for (FLooseParameter Param : Params)
+	{
+		new (OutIt++) FLooseMember(MakeMember(Param));
+	}
+	return MakeArrayView(OutIt - Num, Num);
+}
+
+static TArrayView<FLooseMember> ReorderInputs(TConstArrayView<FLooseMember> Unsorted, TConstArrayView<FLooseParameter> Params, const TSet<FParameterId>& Order, FScratchAllocator& Scratch, EMismatch& OutMismatch)
+{
+	check(Params.Num() == Order.Num());
+
+	TArray<FLooseMember> Unexpected;
+	TArrayView<FLooseMember> Expected = NewMembersInInputOrder(Params, Scratch);
+	for (FLooseMember Src : Unsorted)
+	{
+		if (Src)
+		{
+			FSetElementId Place = Order.FindId(GetName(Src));
+			AddInput(Place.IsValidId() ? &Expected[Place.AsInteger()] : nullptr, Src.GetType(), Src.GetValue(), /* out */ Unexpected);
+		}
+	}
+
+	return FinalizeInputs(Expected, Unexpected, Scratch, OutMismatch);
+}
+
 FLooseValue FInstanceUpgrader::Decompose(FStructMember In, const FStructDecomposition& Decomp)
 {
 	check(In.State != ELooseState::Unset);
 
 	const FLooseSchema& To = *Decomp.InputSchema;
 	TArrayView<FLooseMember> Members;
+	EMismatch Mismatch = EMismatch::No;
 	if (In.State == ELooseState::Source)
 	{
-		Members = Decompose(AsSource(In, Ctx.Batch), Decomp, In.Name);
+		Members = Decompose(AsSource(In, Ctx.Batch), Decomp, In.Name, /* out */ Mismatch);
 	}
 	else
 	{
@@ -1034,6 +1071,7 @@ FLooseValue FInstanceUpgrader::Decompose(FStructMember In, const FStructDecompos
 			FInstanceUpgrader Upgrader(Ctx, *Decomp.Upgrades, To.Version);
 			FStructMember Upgraded = Upgrader.Upgrade(In, &To);
 			Members = MakeArrayView(Upgraded.Data.Loose, static_cast<int32>(Upgraded.Num));
+			Mismatch = Upgraded.Mismatch;
 		}
 		else
 		{
@@ -1042,19 +1080,23 @@ FLooseValue FInstanceUpgrader::Decompose(FStructMember In, const FStructDecompos
 	
 		if (!Decomp.InputOrder.IsEmpty())
 		{
-			Members = Reorder(Members, To.GetMembers(), Decomp.InputOrder);
+			Members = ReorderInputs(Members, To.GetMembers(), Decomp.InputOrder, Ctx.Scratch, /* out */ Mismatch);
 		}
 		else if (Members.Num() > To.NumMembers) // Declaration order
 		{
-			Members = Prune(Members, To.NumMembers, /* out */ Mismatches);
+			Mismatch = EMismatch::Inputs;
+			for (FLooseMember& Surplus : Members.RightChop(To.NumMembers))
+			{
+				Surplus.EditTypechecked().Meta.Mismatch = EMismatch::Surplus;
+			}
 		}
 	}
-	check(Members.Num() == To.NumMembers);
+	check(Members.Num() == To.NumMembers || Mismatch != EMismatch::No);
 	
-	return { {.IsSet = 1, .Name = In.Name.Idx, .Num = static_cast<uint32>(Members.Num())}, {.Struct = {.Loose = Members.GetData()}} };
+	return { {.IsSet = 1, .Mismatch = Mismatch, .Name = In.Name, .Num = static_cast<uint32>(Members.Num())}, {.Struct = {.Loose = Members.GetData()}} };
 }
 
-TArrayView<FLooseMember> FInstanceUpgrader::Decompose(FStructView In, const FStructDecomposition& Decomp, FParameterId Name)
+TArrayView<FLooseMember> FInstanceUpgrader::Decompose(FStructView In, const FStructDecomposition& Decomp, FParameterId Name, EMismatch& OutMismatch)
 {
 	const FTransformation& Xform = Ctx.Transformations[In.Schema.Id];
 	const FLooseSchema& From = *Xform.SourceSchema;
@@ -1063,15 +1105,16 @@ TArrayView<FLooseMember> FInstanceUpgrader::Decompose(FStructView In, const FStr
 	if (Decomp.Upgrades)
 	{
 		FInstanceUpgrader Upgrader(Ctx, *Decomp.Upgrades, To.Version);
-		FLooseStruct Upgraded = Upgrader.Upgrade(In, From, &To);
+		FLooseStruct Upgraded = Upgrader.Upgrade(In, From, &To, OutMismatch);
+		OutMismatch = OutMismatch == EMismatch::Inners ? EMismatch::Inputs : OutMismatch;
 		TArrayView<FLooseMember> Members(Upgraded.Members, Upgraded.Num);
-		return Decomp.InputOrder.IsEmpty() ? Members : Reorder(Members, To.GetMembers(), Decomp.InputOrder);
+		return Decomp.InputOrder.IsEmpty() ? Members : ReorderInputs(Members, To.GetMembers(), Decomp.InputOrder, Ctx.Scratch, OutMismatch);
 	}
 
 	// Loosen source into input order
 	check(!Xform.Upgrades);
-
-	TArrayView<FLooseMember> Members = NewMembersInInputOrder(To.GetMembers(), Ctx);
+	TArrayView<FLooseMember> Expected = NewMembersInInputOrder(To.GetMembers(), Ctx.Scratch);
+	TArray<FLooseMember> Unexpected; // Mismatches
 	FLooseMemberReader It(To, In, ViewLooseners(Ctx), Ctx.Scratch);
 	const TSet<FParameterId>& Order = Decomp.InputOrder;
 	if (Order.IsEmpty())
@@ -1079,8 +1122,7 @@ TArrayView<FLooseMember> FInstanceUpgrader::Decompose(FStructView In, const FStr
 		while (It.HasMore())
 		{
 			FLooseParameter Param = It.Peek();
-			FLooseValue Value = It.Grab();
-			SetValueOrAddMismatch(Param.Name.Idx < Members.Num() ? &Members[Param.Name.Idx] : nullptr, Param.Type, Value, /* out */ Mismatches);
+			AddInput(Param.Name.Idx < Expected.Num() ? &Expected[Param.Name.Idx] : nullptr, Param.Type, It.Grab(), /* out */ Unexpected);
 		}	
 	}
 	else
@@ -1088,13 +1130,12 @@ TArrayView<FLooseMember> FInstanceUpgrader::Decompose(FStructView In, const FStr
 		while (It.HasMore())
 		{
 			FLooseParameter Param = It.Peek();
-			FLooseValue Value = It.Grab();
 			FSetElementId Place = Order.FindId(Param.Name);
-			SetValueOrAddMismatch(Place.IsValidId() ? &Members[Place.AsInteger()] : nullptr, Param.Type, Value, /* out */ Mismatches);
+			AddInput(Place.IsValidId() ? &Expected[Place.AsInteger()] : nullptr, Param.Type, It.Grab(), /* out */ Unexpected);
 		}
 	}
 
-	return Members;
+	return FinalizeInputs(Expected, Unexpected, Ctx.Scratch, OutMismatch);
 }
 
 FOuter FInstanceUpgrader::Resolve(uint8 Recipient)
@@ -1227,19 +1268,41 @@ static void RenameMembers(TArrayView<FLooseMember> Members, const FParameterInde
 {
 	for (FLooseMember& Member : Members)
 	{
-		FOptionalMemberId Name = From.Resolve(GetName(Member));
-		FParameterId Reindexed = To.Index(Name);
-		Member.Rename(Reindexed.Idx);
+		if (Member || Member.IsMismatch())
+		{
+			FOptionalMemberId Name = From.Resolve(GetName(Member));
+			FParameterId Reindexed = To.Index(Name);
+			Member.Rename(Reindexed);
+		}
+		else
+		{
+			Member.Rename({});
+		}
 	}
 }
 
-FLooseStruct FInstanceUpgrader::Finish()
+FLooseStruct FInstanceUpgrader::Finish(EMismatch& OutMismatch)
 {
 	Flush();
 
 	if (Struct.Id != Struct.FinalId)
 	{
 		RenameMembers(Outcome, Ctx.LooseIds.Get(Struct.Id), Ctx.LooseIds.Get(Struct.FinalId));
+	}
+
+	for (const FLooseMember& Member : Outcome)
+	{
+		if (!Member && !Member.IsOptional() &&
+			!Algo::FindByPredicate(Mismatches, [&Member](const FLooseMember& Mismatch) { return Member.GetValue().Meta.Name == Mismatch.GetValue().Meta.Name; }))
+		{
+			Mismatches.Add_GetRef(Member).EditTypechecked().Meta.Mismatch = EMismatch::Missing;
+		}
+	}
+
+	if (Mismatches.Num() > 0)
+	{
+		OutMismatch = EMismatch::Inners;
+		Outcome = Fuse(Outcome, Mismatches, Ctx.Scratch);
 	}
 
 	return { Struct.FinalId, Struct.FinalVersion, static_cast<uint16>(Outcome.Num()), Outcome.GetData() };
@@ -1250,25 +1313,26 @@ FString FInstanceUpgrader::Print(FParameterId Parameter) const
 	return Ctx.Debug.Print(Ctx.LooseIds.Get(Struct.Id).Resolve(Parameter));
 }
 
-FLooseStruct FInstanceUpgrader::Upgrade(FStructView In, const FLooseSchema& From, const FLooseSchema* To)
+FLooseStruct FInstanceUpgrader::Upgrade(FStructView In, const FLooseSchema& From, const FLooseSchema* To, EMismatch& OutMismatch)
 {
 	check(Current == GetVersion(Struct, From.Version));
 	Expect(To);
 	Feed(FLooseMemberReader(From, In, ViewLooseners(Ctx), Ctx.Scratch));
-	return Finish();
+	return Finish(OutMismatch);
 }
 
-FLooseStruct FInstanceUpgrader::Upgrade(FLooseStruct In, const FLooseSchema* To)
+FLooseStruct FInstanceUpgrader::Upgrade(FLooseStruct In, const FLooseSchema* To, EMismatch& OutMismatch)
 {
 	check(Current == GetVersion(Struct, In.Version));
 	Expect(To);
 	Feed(MakeArrayView(In.Members, In.Num));
-	return Finish();
+	return Finish(OutMismatch);
 }
 
 FStructMember FInstanceUpgrader::Upgrade(FStructMember In, const FLooseSchema* To, FOuter InOuter)
 {
 	check(Current == GetVersion(Struct, In.Version));
+	check(In.Mismatch == EMismatch::No);
 
 	Outer = InOuter;
 	Expect(To);
@@ -1293,11 +1357,11 @@ FStructMember FInstanceUpgrader::Upgrade(FStructMember In, const FLooseSchema* T
 			break;
 	}
 	
-	FLooseStruct Out = Finish();
+	EMismatch Mismatch = EMismatch::No;
+	FLooseStruct Out = Finish(Mismatch);
 	// todo: upgrade limit should return ELooseState::Loose
-	return { Out.Id, NoId, In.Name, Out.Version, ELooseState::UpgradedLoose, Out.Num, { .Loose = Out.Members } };
+	return { Out.Id, NoId, In.Name, Out.Version, ELooseState::UpgradedLoose, Mismatch, Out.Num, { .Loose = Out.Members } };
 }
-
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -1932,12 +1996,14 @@ void FBatchRun::CreateTransformations(const TBitArray<>& MatchingSchemas, const 
 static FLooseType IndexObsolete(FLiteralIndexerBase& Ids)
 {
 	FStructId Obsolete = Ids.IndexStruct(FType(NoId, FTypenameId(Ids.IndexTypenameLiteral("__obsolete__"))));
-	return { .InnermostType = InnermostStaticStruct, .InnermostVersion = 0xBAAD, .InnermostId = FInnerId(Obsolete) };
+	return { .OptionalParameter = 1, .InnermostType = InnermostStaticStruct, .InnermostVersion = 0xBAAD, .InnermostId = FInnerId(Obsolete) };
 }
 
+// @param In isn't mismatched
 static FLooseStruct ReorderAsDeclaration(FLooseStruct In, const FLooseSchema& Declared, FScratchAllocator& Scratch)
 {
 	// opt: check if In members have consecutive names, if so type-check and return In
+	//		could also compact and only return IsSet members and reuse the existing In allocation
 
 	FLooseMember* OutIt = static_cast<FLooseMember*>(Scratch.AllocateZeroed(Declared.NumMembers * sizeof(FLooseMember), alignof(FLooseMember)));
 	for (FLooseParameter Param : Declared.GetMembers())
@@ -1951,7 +2017,7 @@ static FLooseStruct ReorderAsDeclaration(FLooseStruct In, const FLooseSchema& De
 		if (Src)
 		{
 			FParameterId Name = GetName(Src);
-			check(Name.Idx < Out.Num()); // todo: emit Mismatches
+			check(Name.Idx < Out.Num()); // Should've been a mismatch
 			FLooseMember& Dst = Out[Name.Idx];
 			check(!Dst);
 			check(Src.GetType().Compare(Dst.GetType()));
@@ -1966,16 +2032,17 @@ FUpgradedInstance FBatchRun::UpgradeStruct(FStructView Source, FTransformation X
 {
 	FBatchContext Ctx = { Transformations, Scratch, History.Ids, History.LooseIds, IndexObsolete(History.Ids), Source.Schema.Batch, {Scratch}, {}, Debug };
 	FInstanceUpgrader SourceUpgrader(Ctx, *Xform.Upgrades, Xform.SourceSchema->Version);
-	FLooseStruct Upgraded = SourceUpgrader.Upgrade(Source, *Xform.SourceSchema, Xform.TargetSchema);
+	EMismatch Mismatch = EMismatch::No;
+	FLooseStruct Upgraded = SourceUpgrader.Upgrade(Source, *Xform.SourceSchema, Xform.TargetSchema, /* out */ Mismatch);
 
 	// Handle renamed structs
-	while (Upgraded.Id != Xform.Upgrades->Id)
+	while (Upgraded.Id != Xform.Upgrades->Id && Mismatch == EMismatch::No)
 	{
 		Xform = Transformations[Upgraded.Id];
 		if (Xform.Upgrades)
 		{
 			FInstanceUpgrader Upgrader(Ctx, *Xform.Upgrades, Upgraded.Version);
-			Upgraded = Upgrader.Upgrade(Upgraded, Xform.TargetSchema);
+			Upgraded = Upgrader.Upgrade(Upgraded, Xform.TargetSchema, /* out */ Mismatch);
 		}
 		else
 		{
@@ -1983,7 +2050,8 @@ FUpgradedInstance FBatchRun::UpgradeStruct(FStructView Source, FTransformation X
 		}
 	}
 
-	return { Upgraded.Id, FastenStruct(Upgraded) };
+	const FBuiltStruct* Fixed = Mismatch == EMismatch::No ? FastenStruct(Upgraded) : nullptr;
+	return { Upgraded.Id, MakeArrayView(Upgraded.Members, Upgraded.Num), Fixed };
 }
 
 FUpgradedInstance FBatchRun::UpgradeOrRebuild(FStructView Source)
@@ -1992,7 +2060,7 @@ FUpgradedInstance FBatchRun::UpgradeOrRebuild(FStructView Source)
 	FStructSchemaId SchemaId = Source.Schema.Id;
 	FDeclId Id = RuntimeIds[SchemaId];
 	FTransformation Xform = Transformations[Source.Schema.Id];
-	return Xform.Upgrades ? UpgradeStruct(Source, Xform) : FUpgradedInstance{ Id, RebuildStruct(Source, Id) };
+	return Xform.Upgrades ? UpgradeStruct(Source, Xform) : FUpgradedInstance{ Id, {}, RebuildStruct(Source, Id) };
 }
 
 static FUnpackedLeafType ToLeafType(EInnermostKind Arithmetic)
@@ -2117,6 +2185,8 @@ FBuiltValue FBatchRun::FastenMember(FLooseMember Member) const
 
 FBuiltStruct* FBatchRun::FastenStruct(FStructMember Struct) const
 {
+	check(Struct.Mismatch == EMismatch::No);
+
 	if (Struct.State == ELooseState::Source)
 	{
 		return RebuildStruct(AsSource(Struct, SourceBatch));
@@ -3117,10 +3187,11 @@ void FHistory::Link(TConstArrayView<FOpsPtr> Committed)
 }
 
 template<class T>
-static const T& GetDecomposition(const FVersionUpgrades& Version, uint16 DecompIdx)
+T& EditDecomposition(const FVersionUpgrades& Version, uint16 DecompIdx)
 {
 	check(DecompIdx < Version.NumDecompositions);
-	return Version.At<T>(Version.GetDecompOffsets()[DecompIdx]);
+	uint32 Offset = Version.GetDecompOffsets()[DecompIdx];
+	return const_cast<T&>(Version.At<T>(Offset));
 }
 
 void FHistory::Link(FDeclId Compiled)
@@ -3134,7 +3205,7 @@ void FHistory::Link(FDeclId Compiled)
 			{
 				if (Match.Type.IsStruct())
 				{
-					Link(const_cast<FStructDecomposition&>(Version->At<FStructDecomposition>(Match.Idx.Decomp)));
+					Link(EditDecomposition<FStructDecomposition>(*Version, Match.Idx.Decomp));
 				}
 			}
 		}
