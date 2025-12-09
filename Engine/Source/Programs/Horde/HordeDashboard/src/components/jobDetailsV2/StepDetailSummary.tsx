@@ -3,7 +3,7 @@
 import { FontIcon, Label, Stack, Text } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import React, { useEffect } from 'react';
-import { JobStepError, JobStepOutcome, JobStepState, ReportPlacement } from '../../backend/Api';
+import { GetReportResponse, JobStepError, JobStepOutcome, JobStepState } from '../../backend/Api';
 import { Markdown } from '../../base/components/Markdown';
 import { ISideRailLink } from '../../base/components/SideRail';
 import { getNiceTime, getStepElapsed, getStepETA, getStepFinishTime, getStepTimingDelta } from '../../base/utilities/timeUtils';
@@ -11,6 +11,7 @@ import { getHordeStyling } from '../../styles/Styles';
 import { getBatchText } from '../JobDetailCommon';
 import { JobDataView, JobDetailsV2 } from './JobDetailsViewCommon';
 import dashboard, { StatusColor } from 'horde/backend/Dashboard';
+import { getStepMessageInfo } from './JobDetailsUtils';
 
 const sideRail: ISideRailLink = { text: "Summary", url: "rail_step_summary" };
 
@@ -241,26 +242,8 @@ export const StepSummaryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
    const spawnedJobUrl = spawnedJobs.length > 0 ? `/job/${spawnedJobs[0]}` : undefined;
    const parentJobUrl = jobData.parentJobId && jobData.parentJobId ? `/job/${jobData.parentJobId}?step=${jobData.parentJobStepId}` : undefined;
 
-   let stepMessage: string | undefined;
-   let stepMessageColor: string | undefined;
-
    const report = step?.reports?.find(r => !!r.message);
-   if (report) {
-
-      const statusColors = dashboard.getStatusColors();
-      stepMessage = report.message
-      stepMessageColor = "";
-      switch (report.severity) {
-         case "Error":
-         case "Errors":
-            stepMessageColor = statusColors.get(StatusColor.Failure)!;
-            break;
-         case "Warning":
-         case "Warnings":
-            stepMessageColor = statusColors.get(StatusColor.Warnings)!;
-            break;
-      }
-   }
+   const { message: stepMessage, color: stepMessageColor } = getStepMessageInfo(report);
 
    return (<Stack id={sideRail.url} styles={{ root: { paddingTop: 0, paddingRight: 12 } }}>
       <Stack className={hordeClasses.raised}>

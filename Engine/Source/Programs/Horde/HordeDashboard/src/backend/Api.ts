@@ -1235,6 +1235,8 @@ export type GetReportResponse = {
 	/** The job or step severity */
 	severity?: string;
 
+	/** Color to display for message severity */
+	color?: string;
 }
 
 export type GetJobArtifactResponse = {
@@ -3403,6 +3405,9 @@ export enum DashboardPreference {
 	ColorWarning = "ColorWarning",
 	ColorError = "ColorError",
 	ColorRunning = "ColorRunning",
+	ColorUser1 = "ColorUser1",
+	ColorUser2 = "ColorUser2",
+	ColorUser3 = "ColorUser3",
 	LocalCache = "LocalCache",
 	LeftAlignLog = "LeftAlignLog",
 	CompactViews = "CompactViews",

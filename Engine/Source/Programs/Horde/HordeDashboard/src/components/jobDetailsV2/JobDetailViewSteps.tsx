@@ -15,6 +15,7 @@ import { LabelsPanelV2 } from "./JobDetailLabels";
 import { JobDataView, JobDetailsV2, JobFilterBar, StateFilter } from "./JobDetailsViewCommon";
 import { getHordeTheme } from "../../styles/theme";
 import { getHordeStyling } from "../../styles/Styles";
+import { getStepMessageInfo } from "./JobDetailsUtils";
 
 const stepsSideRail: ISideRailLink = { text: "Steps", url: "rail_steps" };
 const depSideRail: ISideRailLink = { text: "Dependencies", url: "rail_dependencies" };
@@ -87,23 +88,11 @@ const RenderDynamic: React.FC<{ jobDetails: JobDetailsV2, dataView: StepsDataVie
 
       // Handle step message
       const report = step?.reports?.find(r => !!r.message);
-      if (report) {
-         const statusColors = dashboard.getStatusColors();
-         let color = "";
-         switch (report.severity) {
-            case "Error":
-            case "Errors":
-               color = statusColors.get(StatusColor.Failure)!;
-               break;
-            case "Warning":
-            case "Warnings":
-               color = statusColors.get(StatusColor.Warnings)!;
-               break;
-         }
-
+      const { message: stepMessage, color: stepMessageColor } = getStepMessageInfo(report);
+      if (stepMessage) {
          return <Stack horizontal verticalFill verticalAlign="center" tokens={{ childrenGap: 6 }} horizontalAlign="center">
-            {!!color && <FontIcon style={{ fontSize: 13, color: color }} iconName="Square" />}
-            <Text variant="tiny" style={{ overflow: "hidden", textOverflow: "ellipsis", wordBreak: "normal" }}>{report.message}</Text>
+            {!!stepMessageColor && <FontIcon style={{ fontSize: 13, color: stepMessageColor }} iconName="Square" />}
+            <Text variant="tiny" style={{ overflow: "hidden", textOverflow: "ellipsis", wordBreak: "normal" }}>{stepMessage}</Text>
          </Stack>
       }
 

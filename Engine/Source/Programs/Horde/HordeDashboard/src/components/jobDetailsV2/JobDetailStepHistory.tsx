@@ -7,7 +7,7 @@ import { useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import backend from "../../backend";
 import { GetJobStepRefResponse } from "../../backend/Api";
-import dashboard, { StatusColor } from "../../backend/Dashboard";
+import dashboard from "../../backend/Dashboard";
 import { ISideRailLink } from "../../base/components/SideRail";
 import { displayTimeZone, getElapsedString } from "../../base/utilities/timeUtils";
 import { ChangeButton } from "../ChangeButton";
@@ -15,6 +15,7 @@ import { StepRefStatusIcon } from "../StatusIcon";
 import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";
 import { getHordeTheme } from "../../styles/theme";
 import { getHordeStyling } from "../../styles/Styles";
+import { getStepRefMessageInfo } from "./JobDetailsUtils";
 
 const sideRail: ISideRailLink = { text: "History", url: "rail_step_history" };
 
@@ -177,29 +178,11 @@ export const StepHistoryPanel: React.FC<{ jobDetails: JobDetailsV2; stepId: stri
       }
 
       if (column.name === "Meta") {
-
-         let stepMessage = ref.metadata?.find(m => m.startsWith("ReportStepMessage="));
-         let stepSeverity = ref.metadata?.find(m => m.startsWith("ReportStepSeverity="));
-
-         stepMessage = stepMessage?.split("=")[1]?.trim();
-         stepSeverity = stepSeverity?.split("=")[1]?.trim();
-
-         if (!stepMessage) {
-            return null;
-         }
-
-         let stepMessageColor = "";
-         if (stepSeverity === "Error" || stepSeverity === "Errors") {
-            stepMessageColor = dashboard.getStatusColors().get(StatusColor.Failure)!;
-         }
-         if (stepSeverity === "Warning" || stepSeverity === "Warnings") {
-            stepMessageColor = dashboard.getStatusColors().get(StatusColor.Warnings)!;
-         }
-
+         let { message: stepMessage, color: stepMessageColor } = getStepRefMessageInfo(ref);
          return <Stack verticalAlign="center" horizontal tokens={{ childrenGap: 6 }} horizontalAlign="center">
                {!!stepMessageColor && <FontIcon style={{ fontSize: 13, color: stepMessageColor, paddingTop: 1 }} iconName="Square" />}
                <Text style={{fontSize: 12, overflow: "hidden", textOverflow: "ellipsis"}}>{stepMessage}</Text>
-            </Stack>         
+            </Stack>
       }
 
 

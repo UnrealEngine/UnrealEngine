@@ -8,7 +8,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import backend from '../../backend';
 import { ArtifactContextType, DashboardPreference, EventSeverity, GetChangeSummaryResponse, GetJobStepRefResponse, GetLogEventResponse, LogLevel } from '../../backend/Api';
 import { CommitCache } from '../../backend/CommitCache';
-import dashboard, { StatusColor } from '../../backend/Dashboard';
+import dashboard from '../../backend/Dashboard';
 import { Markdown } from '../../base/components/Markdown';
 import { useWindowSize } from '../../base/utilities/hooks';
 import { displayTimeZone, getElapsedString } from '../../base/utilities/timeUtils';
@@ -27,6 +27,7 @@ import { TopNav } from '../TopNav';
 import { isBright } from 'horde/base/utilities/colors';
 import { JobLogSource, LogSource } from './LogSource';
 import { JobDetailsV2 } from '../jobDetailsV2/JobDetailsViewCommon';
+import { getStepMessageInfo } from '../jobDetailsV2/JobDetailsUtils';
 import { LogHandler } from './LogHandler';
 import { updateLineQuery, getQueryLine } from 'horde/base/utilities/logUtils';
 
@@ -1148,19 +1149,8 @@ const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
       jobDetails = (logSource as JobLogSource).jobDetails;
    }
 
-   let stepMessage = "";
-   let stepMessageColor = "";
-
    const report = jobDetails?.stepByLogId(logId)?.reports?.find(r => !!r.message);
-   if (report) {
-      stepMessage = report.message!;
-      if (report.severity === "Error" || report.severity === "Errors") {
-         stepMessageColor = dashboard.getStatusColors().get(StatusColor.Failure)!
-      }
-      else if (report.severity === "Warning" || report.severity === "Warnings") {
-         stepMessageColor = dashboard.getStatusColors().get(StatusColor.Warnings)!
-      }
-   }
+   const { message: stepMessage, color: stepMessageColor } = getStepMessageInfo(report);
 
    return <Stack>
       {logSourceIsJobLogSource && <IssueModalV2 issueId={query.get("issue")} popHistoryOnClose={issueHistory} />}

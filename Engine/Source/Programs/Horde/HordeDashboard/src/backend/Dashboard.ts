@@ -14,6 +14,9 @@ export enum StatusColor {
     Skipped,
     Aborted,
     Running,
+    User1,
+    User2,
+    User3,
     Unspecified
 }
 
@@ -499,6 +502,9 @@ export class Dashboard {
             [StatusColor.Waiting, dark ? "#474542" : "#A19F9D"],
             [StatusColor.Ready, dark ? "#474542" : "#A19F9D"],
             [StatusColor.Skipped, dark ? "#63625c" : "#C3C2C1"],
+            [StatusColor.User1, dark ? "#8e4747" : "#8e4747"],
+            [StatusColor.User2, dark ? "#785EF0" : "#785EF0"],
+            [StatusColor.User3, dark ? "#FE6100" : "#FE6100"],            
             [StatusColor.Unspecified, "#646464"]
         ]);
 
@@ -518,12 +524,18 @@ export class Dashboard {
         const warning = this.getPreference(DashboardPreference.ColorWarning);
         const error = this.getPreference(DashboardPreference.ColorError);
         const running = this.getPreference(DashboardPreference.ColorRunning);
+        const user1 = this.getPreference(DashboardPreference.ColorUser1);
+        const user2 = this.getPreference(DashboardPreference.ColorUser2);
+        const user3 = this.getPreference(DashboardPreference.ColorUser3 );
 
         const colors = new Map<StatusColor, string>([
             [StatusColor.Success, success ? success : defaultStatusColors.get(StatusColor.Success)!],
             [StatusColor.Warnings, warning ? warning : defaultStatusColors.get(StatusColor.Warnings)!],
             [StatusColor.Failure, error ? error : defaultStatusColors.get(StatusColor.Failure)!],
             [StatusColor.Running, running ? running : defaultStatusColors.get(StatusColor.Running)!],
+            [StatusColor.User1, user1 ? user1 : defaultStatusColors.get(StatusColor.User1)!],
+            [StatusColor.User2, user2 ? user2 : defaultStatusColors.get(StatusColor.User2)!],
+            [StatusColor.User3, user3 ? user3 : defaultStatusColors.get(StatusColor.User3)!],
             [StatusColor.Waiting, defaultStatusColors.get(StatusColor.Waiting)!],
             [StatusColor.Ready, defaultStatusColors.get(StatusColor.Ready)!],
             [StatusColor.Skipped, defaultStatusColors.get(StatusColor.Skipped)!],

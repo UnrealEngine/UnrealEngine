@@ -16,17 +16,22 @@ const colorBlind1 = new Map<StatusColor, string>([
    [StatusColor.Success, "#37A862"],
    [StatusColor.Warnings, "#EECC17"],
    [StatusColor.Failure, "#FD827D"],
-   [StatusColor.Running, "#7A6FF1"]
-]);
+   [StatusColor.Running, "#7A6FF1"],
+   [StatusColor.User1, "#8e4747"],
+   [StatusColor.User2, "#785EF0"],
+   [StatusColor.User3, "#FE6100"]
 
+]);
 
 const colorBlind2 = new Map<StatusColor, string>([
    [StatusColor.Success, "#208FA3"],
    [StatusColor.Warnings, "#FFB000"],
    [StatusColor.Failure, "#E8384F"],
-   [StatusColor.Running, "#AA71FF"]
+   [StatusColor.Running, "#AA71FF"],
+   [StatusColor.User1, "#8e4747"],
+   [StatusColor.User2, "#785EF0"],
+   [StatusColor.User3, "#FE6100"],            
 ]);
-
 
 const statusText = new Map<StatusColor, string>([
    [StatusColor.Success, "Success"],
@@ -36,21 +41,30 @@ const statusText = new Map<StatusColor, string>([
    [StatusColor.Ready, "Ready"],
    [StatusColor.Skipped, "Skipped"],
    [StatusColor.Aborted, "Canceled"],
-   [StatusColor.Running, "Running"]
+   [StatusColor.Running, "Running"],
+   [StatusColor.User1, "User1"],
+   [StatusColor.User2, "User2"],
+   [StatusColor.User3, "User3"]
 ]);
 
 const orderedStatus = [
    StatusColor.Success,
    StatusColor.Warnings,
    StatusColor.Failure,
-   StatusColor.Running
+   StatusColor.Running,
+   StatusColor.User1,
+   StatusColor.User2,
+   StatusColor.User3
 ];
 
 const statusPrefs = new Map<StatusColor, DashboardPreference>([
    [StatusColor.Success, DashboardPreference.ColorSuccess],
    [StatusColor.Warnings, DashboardPreference.ColorWarning],
    [StatusColor.Failure, DashboardPreference.ColorError],
-   [StatusColor.Running, DashboardPreference.ColorRunning]
+   [StatusColor.Running, DashboardPreference.ColorRunning],
+   [StatusColor.User1, DashboardPreference.ColorUser1],
+   [StatusColor.User2, DashboardPreference.ColorUser2],
+   [StatusColor.User3, DashboardPreference.ColorUser3]
 ]);
 
 
@@ -128,8 +142,8 @@ const ColorPreferenceDialog: React.FC<{ shown: boolean, statusIn: StatusColor, o
       "#FFB000"
    ];
 
-   const suggestions = tolColors.map(c => {
-      return <DefaultButton key={`color_${c}`} style={{ backgroundColor: c, width: 80 }} text={statusText.get(status)} onClick={() => { setColor(c) }} />
+   const suggestions = tolColors.map((c, index) => {
+      return <DefaultButton key={`color_${index}`} style={{ backgroundColor: c, width: 80 }} text={statusText.get(status)} onClick={() => { setColor(c) }} />
    })
 
    const colorPicker = () => {
@@ -160,7 +174,7 @@ const ColorPreferenceDialog: React.FC<{ shown: boolean, statusIn: StatusColor, o
       const buttons = orderedStatus.map(status => {
 
          return <div className="horde-no-darktheme">
-            <Stack className={hordeClasses.badgeNoIcon} key={`badge_${status}`}> <DefaultButton style={{ backgroundColor: state.colors.get(status) }} text={statusText.get(status)} onClick={() => { setStatus(status) }} />
+            <Stack className={hordeClasses.badgeNoIcon} key={`badge_${status}`}> <DefaultButton style={{ backgroundColor: state.colors.get(status) ?? defaultStatusColors.get(status) }} text={statusText.get(status)} onClick={() => { setStatus(status) }} />
             </Stack>
          </div>
       });
