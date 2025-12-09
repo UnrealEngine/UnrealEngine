@@ -193,6 +193,34 @@ struct FPVSeedInfo
 	uint32 MaxBudNumber = 0;
 };
 
+UENUM()
+enum class EPVAbscissionType : uint8
+{
+	Age,
+	Light
+};
+
+USTRUCT()
+struct FPVPrimitiveSenescence
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool bDegradation = false;
+
+	UPROPERTY()
+	float DegradationAmount = 0.0;
+
+	UPROPERTY()
+	bool bAbscission = false;
+
+	UPROPERTY()
+	EPVAbscissionType AbscissionType = EPVAbscissionType::Age;
+
+	UPROPERTY()
+	bool bInactive = false;
+};
+
 UCLASS()
 class UPVGrowerPrimitive : public UObject
 {
@@ -213,6 +241,9 @@ public:
 	TArray<int32> Parents;
 
 	bool bNewBranch = false;
+
+	UPROPERTY()
+	FPVPrimitiveSenescence Senescence;
 };
 
 UCLASS()
@@ -289,9 +320,31 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<UPVGrowerPrimitive>> Primitives;
 
+	UPROPERTY()
+	TMap<int32, int32> BudNumberIndexMap;
+
 	float MinLengthFromRoot = 0.0;
 
 	int32 MaxBranchNumber = 25;
 
-	int32 MaxBudNumber = INT_MAX;
+	int32 MaxBudNumber = 0;
+
+public:
+	void AddPoint(TObjectPtr<UPVGrowerPoint> Point, TObjectPtr<UPVGrowerPrimitive> Primitive, bool bAddToBranch = true);
+	
+	void RemovePoint(int32 BudNumber);
+	
+	int32 GetPointIndex(int32 BudNumber);
+	
+	TObjectPtr<UPVGrowerPoint> GetPoint(int32 BudNumber);
+
+	int32 GetPrimitiveIndex(int32 BranchNumber) const;
+
+	UPVGrowerPrimitive* GetPrimitive(int32 BranchNumber) const;
+	
+	void RemovePrimitive(UPVGrowerPrimitive* RemoveItem);
+
+	TArray<UPVGrowerPrimitive*> GetPointPrimitives(UPVGrowerPoint* Point) const;
+
+	TArray<UPVGrowerPrimitive*> GetSourceBudPrimitives(int32 SourceBudNumber) const;
 };

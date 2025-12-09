@@ -2,11 +2,12 @@
 
 #include "PVGrower.h"
 #include <random>
+
+#include "ProceduralVegetationModule.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Implementations/PVSeedGenerator.h"
-#include "Materials/MaterialExpressionLocalPosition.h"
 #include "UObject/Package.h"
 #define LOCTEXT_NAMESPACE "Grower"
 
@@ -109,7 +110,21 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 		TArray<int32> BranchPoints;
 		for (auto Bud : Branch->BranchBuds)
 		{
-			BranchPoints.Add(Bud-1);
+			const int BudIndex = Skeleton->GetPointIndex(Bud);
+			if (BudIndex != INDEX_NONE)
+			{
+				BranchPoints.Add(BudIndex);
+			}
+			else
+			{
+				UE_LOG(LogProceduralVegetation, Warning, TEXT("Invalid Bud found for branch number %i"), Branch->BranchNumber);
+			}
+		}
+
+		if (BranchPoints.Num() < 2)
+		{
+			UE_LOG(LogProceduralVegetation, Warning, TEXT("Bud count for Branch number %i is < 2, excluding the branch from collection"), Branch->BranchNumber);
+			continue;
 		}
 		AllPoints.Add(BranchPoints);
 
@@ -154,13 +169,12 @@ void FPVGrower::InitializeGrowth(const FPVSeedPoint& SeedPoint, UPVGrowerData* S
 	Skeleton->Primitives.Empty();
 	
 	Skeleton->MaxBranchNumber = 1;
-	Skeleton->MaxBudNumber = 1;
+	Skeleton->MaxBudNumber = 0;
 	
 	UPVGrowerPoint* Point = std::move(InitializePointFromSeed(SeedPoint, Skeleton));
 	UPVGrowerPrimitive* Primitive = std::move(InitializePrimitiveFromSeed(SeedPoint, Skeleton));
-	Point->Primitive = Primitive;
 	Skeleton->Primitives.Add(Primitive);
-	Skeleton->Points.Add(Point);
+	Skeleton->AddPoint(Point, Primitive, false);
 	Skeleton->MinLengthFromRoot = SeedPoint.LengthFromRoot;
 
 	//Calculate MinRootDist from seed points
@@ -197,17 +211,15 @@ void FPVGrower::SplitBranchSourcePoints(UPVGrowerData* Skeleton) const
 	for (auto Primitive : Skeleton->Primitives)
 	{
 		check(Primitive->BranchBuds.IsValidIndex(0));
-		auto PointIndex = Primitive->BranchBuds[0];
-		PointIndex--;
-		if (Skeleton->Points.IsValidIndex(PointIndex))
+		UPVGrowerPoint* Point = Skeleton->GetPoint(Primitive->BranchBuds[0]);
+		if (Point)
 		{
-			UPVGrowerPoint* Point = Skeleton->Points[PointIndex];
 			if (Point->Bud.Status.Seed != 1)
 			{
 				UPVGrowerPoint* SplitPoint = DuplicateObject<UPVGrowerPoint>(Point, Skeleton);
 				SplitPoint->Bud = Point->Bud;
-				Skeleton->Points.Add(SplitPoint);
-				Primitive->BranchBuds[0] = Skeleton->Points.Num();
+				Skeleton->AddPoint(SplitPoint, Primitive, false);
+				Primitive->BranchBuds[0] = Skeleton->MaxBudNumber;
 			}
 		}
 	}
@@ -278,7 +290,18 @@ UPVGrowerPrimitive* FPVGrower::InitializePrimitiveFromSeed(const FPVSeedPoint& S
 void FPVGrower::ExecuteGrowthCycle(uint32 Cycle, UPVGrowerData* Skeleton) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::ExecuteGrowthCycle);
+	UpdateAge(Skeleton);
 	CreateSprout(Cycle, Skeleton);
+}
+
+void FPVGrower::UpdateAge(UPVGrowerData* Skeleton) const
+{
+	for(auto Point : Skeleton->Points)
+	{
+		const FPVBudStatus& Status = Point->Bud.Status;
+		Point->Bud.Development.BudAge = Point->Bud.Development.BudAge + 1;
+		Point->Bud.Development.BranchAge = Point->Bud.Development.BranchAge + 1;
+	}
 }
 
 void FPVGrower::CreateSprout(uint32 Cycle, UPVGrowerData* Skeleton) const
@@ -304,8 +327,8 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSproutCandidates(UPVGrowerData* Skeleton)
 	for(auto Point : Skeleton->Points)
 	{
 		const FPVBudStatus& Status = Point->Bud.Status;
-		Point->Bud.Development.BudAge = Point->Bud.Development.BudAge + 1;
-		Point->Bud.Development.BranchAge = Point->Bud.Development.BranchAge + 1;
+		/*Point->Bud.Development.BudAge = Point->Bud.Development.BudAge + 1;
+		Point->Bud.Development.BranchAge = Point->Bud.Development.BranchAge + 1;*/
 		/*UE_LOG(LogTemp, Log, TEXT("SproutCandidates:: Point Position %s , Dormant %i Triggered %i Inactive %i"),
 			*Point->Position.ToString(), Status.Dormant, Status.Inactive, Status.Triggered);*/
 		if (Status.Dormant == 1  && Status.Triggered == 0 && Status.Inactive == 0)
@@ -744,9 +767,7 @@ void FPVGrower::ApicalGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycle,
 			Sprout->Bud.Status.Axillary = 1;
 			Sprout->Neighbors.Add(NewPoint);
 			NewPoint->Neighbors.Add(Sprout);
-			//i@sprout = 0;
-			NewPoint->Primitive = Sprout->Primitive;
-			Skeleton->Points.Add(NewPoint);
+			Skeleton->AddPoint(NewPoint, Sprout->Primitive);
 
 			//UE_LOG(LogTemp, Log, TEXT("NewPoint Position %s"), *NewPoint->Position.ToString());
 		}
@@ -950,13 +971,13 @@ void FPVGrower::AxillaryGrowthCycle(TArray<UPVGrowerPoint*> Sprouts, uint32 Cycl
 				UPVGrowerPrimitive* Primitive = NewObject<UPVGrowerPrimitive>(Skeleton, UPVGrowerPrimitive::StaticClass(), NAME_None, RF_Transactional);
 				Primitive->BranchParentNumber = BranchNumber;
 				Primitive->BranchSourceBudNumber = Bud.BudNumber;
+
+				//UE_LOG(LogProceduralVegetation, Log, TEXT("Source Bud Number : %i Apical : %s NewBud Number : %i Apical : %s"), Bud.BudNumber, *Bud.Direction.Apical.ToString(), NewPoint->Bud.BudNumber, *NewPoint->Bud.Direction.Apical.ToString());
 				Primitive->PlantNumber = Sprout->Primitive->BranchNumber;
 				Primitive->Parents = Parents;
 				Primitive->PlantNumber=  Sprout->Primitive->PlantNumber;
 				Primitive->bNewBranch = true;
-				NewPoint->Primitive = Primitive;
-				
-				Skeleton->Points.Add(NewPoint);
+				Skeleton->AddPoint(NewPoint, Primitive);
 				Skeleton->Primitives.Add(Primitive);
 
 				Bud.Status.Dormant = 0;
@@ -1106,14 +1127,13 @@ void FPVGrower::CodominantSprouting(UPVGrowerPoint* Sprout, UPVGrowerData* Skele
     	}
     	NewPoint->SeedInfo = Sprout->SeedInfo;
     	check(Sprout->Primitive);
-    	NewPoint->Primitive = Sprout->Primitive;
-    	Skeleton->Points.Add(NewPoint);
     	NewPoint->Neighbors.Add(Sprout);
     	Sprout->Neighbors.Add(NewPoint);
-    		
+    	UPVGrowerPrimitive* Primitive = Sprout->Primitive;
+    	
     	if(i > 0)
     	{
-    		UPVGrowerPrimitive* Primitive = NewObject<UPVGrowerPrimitive>(Skeleton, UPVGrowerPrimitive::StaticClass(), NAME_None, RF_Transactional);
+    		Primitive = NewObject<UPVGrowerPrimitive>(Skeleton, UPVGrowerPrimitive::StaticClass(), NAME_None, RF_Transactional);
     		Primitive->BranchParentNumber = BranchNumber;
     		Primitive->BranchSourceBudNumber = Bud.BudNumber;
     		Primitive->PlantNumber = Sprout->Primitive->BranchNumber;
@@ -1124,6 +1144,8 @@ void FPVGrower::CodominantSprouting(UPVGrowerPoint* Sprout, UPVGrowerData* Skele
 		
     		Skeleton->Primitives.Add(Primitive);
     	}
+
+    	Skeleton->AddPoint(NewPoint, Primitive);
 
 		Bud.Status.Dormant = 0;
     }
@@ -1137,18 +1159,6 @@ void FPVGrower::PostGrowth(UPVGrowerData* Skeleton) const
 	{
 		return p->bNewBud;
 	});
-
-	uint32 NumberOfBuds = NewBuds.Num();
-
-	for (UPVGrowerPoint* p : NewBuds)
-	{
-		check(p->Primitive);
-		auto Primitive = p->Primitive;
-		Skeleton->MaxBudNumber += 1;
-		p->Primitive->BranchBuds.Add(Skeleton->MaxBudNumber);
-		p->Bud.BudNumber = Skeleton->MaxBudNumber;
-		//p->bNewBud = false;
-	}
 
 	// Set New Branch Number
 	TArray<UPVGrowerPrimitive*> NewPrimitives = Skeleton->Primitives.FilterByPredicate([](UPVGrowerPrimitive* prim)
@@ -1168,9 +1178,9 @@ void FPVGrower::PostGrowth(UPVGrowerData* Skeleton) const
 	{
 		for (auto Parent : NewPrimitive->Parents)
 		{
-			if (Skeleton->Primitives.IsValidIndex(Parent - 1))
+			if (UPVGrowerPrimitive* ParentPrimitive = Skeleton->GetPrimitive(Parent))
 			{
-				Skeleton->Primitives[Parent - 1]->Children.Add(NewPrimitive->BranchNumber);
+				ParentPrimitive->Children.Add(NewPrimitive->BranchNumber);
 			}
 		}
 	}
@@ -1260,16 +1270,14 @@ void FPVGrower::PostGrowth(UPVGrowerData* Skeleton) const
 
 	for (UPVGrowerPrimitive* prim : NewPrimitives)
 	{
-		//prim->bNewBranch = false;
-		TArray<int32> Point;
-		auto PointIndex = prim->BranchSourceBudNumber - 1;
-
-		if (Skeleton->Points.IsValidIndex(PointIndex) && Skeleton->Points[PointIndex])
+		TArray<int32> Points;
+		
+		if (auto Point = Skeleton->GetPoint(prim->BranchSourceBudNumber))
 		{
-			Point.Add((int32)Skeleton->Points[PointIndex]->Bud.BudNumber);
+			Points.Add(Point->Bud.BudNumber);
 		}
 		
-		prim->BranchBuds.Insert(Point,0);
+		prim->BranchBuds.Insert(Points,0);
 	}
 }
 
@@ -1294,10 +1302,11 @@ void FPVGrower::ApplyDavinciWeight(UPVGrowerData* Skeleton) const
 		
 		for (auto BranchPoint : Points)
 		{
-			int PointIndex = BranchPoint - 1;
-			if (Skeleton->Points.IsValidIndex(PointIndex))
+			//int PointIndex = BranchPoint - 1;
+			//if (Skeleton->Points.IsValidIndex(PointIndex))
+			if (UPVGrowerPoint* Point = Skeleton->GetPoint(BranchPoint))
 			{
-				UPVGrowerPoint* Point = Skeleton->Points[PointIndex];
+				//UPVGrowerPoint* Point = Skeleton->Points[PointIndex];
 				FPVBud& Bud = Point->Bud;
 
 				FPVGrowerGravityParams GravityParamsLocal = GravityParams;
@@ -1416,10 +1425,24 @@ void FPVGrower::ApplyGravityWeight(UPVGrowerData* Skeleton) const
 	ComputeGravity(Skeleton, GravityAttributes);
 	UpdatePositions(Skeleton, GravityAttributes);
 	RealignVectors(Skeleton);
-	
-	/*TArray<int32> BrokenPrimitives;
+
+	//Find the Primitives/Branches that are broken from root due to gravity
+	//the branches that are broken from root can can be removed along with their children
+	TArray<int32> BrokenPrimitives;
 	GravityBreakRoot(Skeleton,BrokenPrimitives);
-	RemoveBrokenBranches(Skeleton,BrokenPrimitives);*/
+	RemoveBrokenBranches(Skeleton,BrokenPrimitives);
+	
+	BranchBreak(Skeleton);
+	
+	TArray<UPVGrowerPrimitive*> Adopters;
+	FindAdopters(Skeleton, Adopters);
+	AdoptOrphans(Skeleton, Adopters);
+	
+	GroundHitBehaviour(Skeleton);
+	DeactivateBrokenBuds(Skeleton);
+
+	RemoveLeftOverBranches(Skeleton);
+	RemoveLeftOverPoints(Skeleton);
 }
 
 void FPVGrower::ComputeGravity(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes) const
@@ -1434,7 +1457,20 @@ void FPVGrower::ComputeGravity(UPVGrowerData* Skeleton, TArray<FPVPointGravityAt
 
 		for (int32 i = 0; i <  Points.Num(); i++)
 		{
-			int32 PointIndex = Points[i] - 1;
+			int32 PointIndex = Skeleton->GetPointIndex(Points[i]);
+			int32 NextPointIndex = INDEX_NONE;
+			if (Points.IsValidIndex(i + 1))
+			{
+				NextPointIndex = Skeleton->GetPointIndex(Points[i + 1]);
+			}
+			int32 PrevPointIndex = INDEX_NONE;
+			if (Points.IsValidIndex(i - 1))
+			{
+				PrevPointIndex = Skeleton->GetPointIndex(Points[i - 1]);
+			}
+			bool bValidNextIndex = NextPointIndex != INDEX_NONE && GravityAttributes.IsValidIndex(NextPointIndex);
+			bool bValidPreviousIndex = PrevPointIndex != INDEX_NONE && GravityAttributes.IsValidIndex(PrevPointIndex);
+			
 			//UE_LOG(LogProceduralVegetation, Log, TEXT("BudNumber : %i") , PointIndex + 1);
 			if (!GravityAttributes.IsValidIndex(PointIndex))
 			{
@@ -1444,26 +1480,26 @@ void FPVGrower::ComputeGravity(UPVGrowerData* Skeleton, TArray<FPVPointGravityAt
 			FPVPointGravityAttribute& CurrentAttribute = GravityAttributes[PointIndex];
 			FPVPointGravityAttribute AttributeToUse = CurrentAttribute;
 
-			if (Points.IsValidIndex(i + 1) && GravityAttributes.IsValidIndex(Points[i + 1] -1))
+			if (NextPointIndex != INDEX_NONE && GravityAttributes.IsValidIndex(NextPointIndex))
 			{
-				AttributeToUse.Direction = GravityAttributes[Points[i + 1] -1].Position - AttributeToUse.Position;
+				AttributeToUse.Direction = GravityAttributes[NextPointIndex].Position - AttributeToUse.Position;
 			}
-			else if (i == Points.Num() - 1 && Points.IsValidIndex(i - 1) && GravityAttributes.IsValidIndex(Points[i - 1] -1))
+			else if (i == Points.Num() - 1 && bValidPreviousIndex)
 			{
-				AttributeToUse.Direction = AttributeToUse.Position - GravityAttributes[Points[i - 1] - 1].Position;
+				AttributeToUse.Direction = AttributeToUse.Position - GravityAttributes[PrevPointIndex].Position;
 			}
 			AttributeToUse.Direction.Normalize();
 			
-			if (Points.IsValidIndex(i-1) && GravityAttributes.IsValidIndex(Points[i - 1] -1))
+			if (bValidPreviousIndex)
 			{
-				AttributeToUse.Up = (i != 1) ? GravityAttributes[Points[i - 1] -1].Up : AttributeToUse.Up;
-				AttributeToUse.Direction = (i != Points.Num() -1 && GravityAttributes.IsValidIndex(Points[i + 1] -1)) ? (CurrentAttribute.Position - GravityAttributes[Points[i - 1] -1].Position).GetSafeNormal() :
-					(GravityAttributes[Points[i - 1] -1].Position - CurrentAttribute.Position).GetSafeNormal();
+				AttributeToUse.Up = (i != 1) ? GravityAttributes[PrevPointIndex].Up : AttributeToUse.Up;
+				AttributeToUse.Direction = (i != Points.Num() -1 && GravityAttributes.IsValidIndex(NextPointIndex)) ? (CurrentAttribute.Position - GravityAttributes[PrevPointIndex].Position).GetSafeNormal() :
+					(GravityAttributes[PrevPointIndex].Position - CurrentAttribute.Position).GetSafeNormal();
 			}
 			
-			if (i == 0 && Points.IsValidIndex(i+1) && GravityAttributes.IsValidIndex(Points[i + 1] -1))
+			if (i == 0 && bValidNextIndex)
 			{
-				FPVPointGravityAttribute& NextGravityAttribute = GravityAttributes[Points[i + 1] -1];
+				FPVPointGravityAttribute& NextGravityAttribute = GravityAttributes[NextPointIndex];
 				AttributeToUse.Up = NextGravityAttribute.Up;
 				AttributeToUse.Weight = NextGravityAttribute.Weight;
 				AttributeToUse.Length = NextGravityAttribute.Length;
@@ -1472,7 +1508,7 @@ void FPVGrower::ComputeGravity(UPVGrowerData* Skeleton, TArray<FPVPointGravityAt
 			}
 
 			FQuat Quat = CreateGravityMatrix(AttributeToUse);
-			RotateChildPoints(GravityAttributes, CurrentAttribute, Quat);
+			RotateChildPoints(Skeleton, GravityAttributes, CurrentAttribute, Quat);
 		}
 	}
 }
@@ -1509,13 +1545,13 @@ FQuat FPVGrower::CreateGravityMatrix(const FPVPointGravityAttribute& Attribute) 
 	return FQuat(RotationAxis, RotationAngle);
 }
 
-void FPVGrower::RotateChildPoints(TArray<FPVPointGravityAttribute>& GravityAttributes, FPVPointGravityAttribute& Attribute,const FQuat& Quat) const
+void FPVGrower::RotateChildPoints(UPVGrowerData* Skeleton, TArray<FPVPointGravityAttribute>& GravityAttributes, FPVPointGravityAttribute& Attribute,const FQuat& Quat) const
 {
 	TArray<int> ChildPoints = Attribute.ChildPoints;
 	//Algo::Reverse(ChildPoints);
 	for (int i=ChildPoints.Num() -2 ; i >= 0; i--)
 	{
-		const int Point = ChildPoints[i] - 1;
+		const int Point = Skeleton->GetPointIndex(ChildPoints[i]);
 		//UE_LOG(LogProceduralVegetation, Log, TEXT("Gravity::RotateChildPoints Child BudNumber %i Quat %s"), Point + 1 , *Quat.ToString());
 		if (GravityAttributes.IsValidIndex(Point))
 		{
@@ -1578,7 +1614,9 @@ void FPVGrower::AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGr
 		Algo::Reverse(Points);
 
 		check(Points.Num() > 0)
-		FVector PrevPos = GravityAttributes[Points[0] - 1].Position;
+		auto SourceIndex = Skeleton->GetPointIndex(Points[0]);
+		check(GravityAttributes.IsValidIndex(SourceIndex));
+		FVector PrevPos = GravityAttributes[SourceIndex].Position;
 		float PrevWeight = 0.0f;
 		float PrevLeafWeight = 0.0f;
 		bool  bHitGround = false;
@@ -1587,11 +1625,11 @@ void FPVGrower::AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGr
 		int J = 0;
 		for (auto BranchPoint : Points)
 		{
-			int PointIndex = BranchPoint - 1;
+			int PointIndex = Skeleton->GetPointIndex(BranchPoint);
 			int NextPointIndex = INDEX_NONE;
 			if(Points.IsValidIndex(J + 1))
 			{
-				NextPointIndex = Points[J + 1] - 1;
+				NextPointIndex = Skeleton->GetPointIndex(Points[J + 1]);
 			}
 			//UE_LOG(LogProceduralVegetation, Log, TEXT("AttributeAccumulation Point %i"), BranchPoint);
 			if (Skeleton->Points.IsValidIndex(PointIndex) && GravityAttributes.IsValidIndex(PointIndex))
@@ -1614,7 +1652,7 @@ void FPVGrower::AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGr
 				}
 				FVector CurrPos = GravityAttributes[PointIndex].Position;
 				float CurrLength = (CurrPos - PrevPos).Length();
-				int RootPT = GravityAttributes[PointIndex].Generation == 1 && PointIndex == Points[Points.Num() -1] - 1 ? 1 : 0;
+				int RootPT = GravityAttributes[PointIndex].Generation == 1 && PointIndex == Skeleton->GetPointIndex(Points[Points.Num() -1]) ? 1 : 0;
 				//int hit_ground_behaviour = chi("../../hitGroundBehaviour");            
                         
 				if (RootPT == 0 && CurrPos.Z < (AxialParams.Elongation*0.5) && GravityParams.HitGroundBehaviour == EPVHitGroundBehaviour::Deflect)
@@ -1668,11 +1706,11 @@ void FPVGrower::RealignVectors(UPVGrowerData* Skeleton) const
 		TArray<int32> Points = Primitive->BranchBuds;
 		check(Points.Num() > 0)
 
-		for (int32 i = 0; i <  Points.Num(); i++)
+		for (int32 i = 1; i <  Points.Num(); i++)
 		{
-			int Point = Points[i] - 1;
+			int Point = Skeleton->GetPointIndex(Points[i]);
 			//int curr_PT = Skeleton->Points[PointIndex];
-			int PrevPoint = Points.IsValidIndex(i-1) ? Points[i -1] - 1 : Point;
+			int PrevPoint = Points.IsValidIndex(i-1) ? Skeleton->GetPointIndex(Points[i -1]) : Point;
 			FVector CurrPos = Skeleton->Points[Point]->Position;
 			FVector PrevPos = Skeleton->Points.IsValidIndex(PrevPoint) ? Skeleton->Points[PrevPoint]->Position : FVector::Zero();
 			FVector NewApical = (CurrPos - PrevPos).GetSafeNormal();
@@ -1693,27 +1731,27 @@ void FPVGrower::RealignVectors(UPVGrowerData* Skeleton) const
 	}
 }
 
+//Outputs the primitives that are broken from the root
+//the branch is considered broken if it has more pressure that the branch break threshold
+//the pressure is calculated from the bend between te source and the first bud of the branch
 void FPVGrower::GravityBreakRoot(UPVGrowerData* Skeleton, TArray<int32>& BrokenPrimitives) const
 {
 	for (int i=0; i<Skeleton->Primitives.Num(); i++)
 	{
 		auto Primitive = Skeleton->Primitives[i];
-		int PointInex = INDEX_NONE;
-		int FirstPointIndex = INDEX_NONE;
+		UPVGrowerPoint* RootPoint = nullptr;
+		UPVGrowerPoint* FirstPoint = nullptr;
+		
 		if (Primitive->BranchBuds.IsValidIndex(0) && Primitive->BranchBuds.IsValidIndex(1))
 		{
-			PointInex = Primitive->BranchBuds[0] - 1;
-			FirstPointIndex = Primitive->BranchBuds[1] - 1;
+			RootPoint = Skeleton->GetPoint(Primitive->BranchBuds[0]);
+			FirstPoint = Skeleton->GetPoint(Primitive->BranchBuds[1]);
 		}
 
 		bool bIgnoreBreak = false;
-		UPVGrowerPoint* RootPoint = nullptr;
-		UPVGrowerPoint* FirstPoint = nullptr;
-		if (PointInex != INDEX_NONE && FirstPointIndex != INDEX_NONE
-			&& Skeleton->Points.IsValidIndex(PointInex) && Skeleton->Points.IsValidIndex(FirstPointIndex))
+		
+		if (RootPoint)
 		{
-			RootPoint = Skeleton->Points[PointInex];
-			FirstPoint = Skeleton->Points[FirstPointIndex];
 			bIgnoreBreak = RootPoint->IgnoreGravityBreak > 0.5;
 		}
 
@@ -1725,8 +1763,9 @@ void FPVGrower::GravityBreakRoot(UPVGrowerData* Skeleton, TArray<int32>& BrokenP
 			float GravityParentChildDot = FVector::DotProduct(FirstBud.Direction.Apical, RootBud.Direction.Apical);
 			float GravitationalPressure = FirstBud.LateralMeristem.ParentDot - GravityParentChildDot;
 			GravitationalPressure += (FirstBud.LateralMeristem.Degredation * 1);
-        
-			if (GravitationalPressure > (1 - GravityParams.BranchWeightBreakThreshold))
+
+			//UE_LOG(LogProceduralVegetation, Log, TEXT("BudNumber %i GravitationalPressure %f , ParentDot %f GravityParentChildDot %f FirstBud.Direction.Apical %s RootBud.Direction.Apical %s (1 - GravityParams.BranchWeightBreakThreshold) %f"),RootPoint->Bud.BudNumber, GravitationalPressure, FirstBud.LateralMeristem.ParentDot, GravityParentChildDot, *FirstBud.Direction.Apical.ToString(), *RootBud.Direction.Apical.ToString(), (1.0 - GravityParams.BranchWeightBreakThreshold));
+			if (GravitationalPressure >= (1.0 - GravityParams.BranchWeightBreakThreshold))
 			{
 				BrokenPrimitives.Add(i);
 			}
@@ -1734,6 +1773,7 @@ void FPVGrower::GravityBreakRoot(UPVGrowerData* Skeleton, TArray<int32>& BrokenP
 	}
 }
 
+//Remove the branches along with the children and branch points also clean up the children of parents
 void FPVGrower::RemoveBrokenBranches(UPVGrowerData* Skeleton,const TArray<int32>& BrokenPrimitives) const
 {
 	TArray<UPVGrowerPrimitive*> RemovedBranches;
@@ -1784,25 +1824,204 @@ void FPVGrower::RemoveBrokenBranches(UPVGrowerData* Skeleton,const TArray<int32>
 
 	for (auto RemovedBranch : RemovedBranches)
 	{
-		Skeleton->Primitives.Remove(RemovedBranch);
+		//TODO : Figure out a fast remove method
+		//Do not remove the source bud as its shared with the parent branch
+		for (int i=1; i< RemovedBranch->BranchBuds.Num(); i++)
+		{
+			Skeleton->RemovePoint(RemovedBranch->BranchBuds[i]);
+		}
+		Skeleton->RemovePrimitive(RemovedBranch);
 	}
-
-	//TODO : Also need to remove the points
 }
 
-void FPVGrower::RemoveBrokenPoints(UPVGrowerData* Skeleton) const
+void FPVGrower::BranchBreak(UPVGrowerData* Skeleton) const
 {
-	/*for (auto Prim : Skeleton->Primitives)
+	TArray<int32> UnbrokenPoints;
+	TArray<int32> BrokenPoints;
+	TArray<UPVGrowerPrimitive*> RemoveBranches;
+	
+	for (auto Prim : Skeleton->Primitives)
 	{
 		auto Points = Prim->BranchBuds;
-		TArray<int32> UnbrokenPoints = FindNonBrokenBuds(Skeleton,Points);
-		if (UnbrokenPoints.Num() >= Points.Num())
+		TArray<int32> PrimUnbrokenPoints = FindNonBrokenBuds(Skeleton,Points);
+
+		//if found some broken points
+		//Set the last unbroken bud as broken tip and remove the broken buds from branch
+		if (PrimUnbrokenPoints.Num() != Points.Num())
 		{
-			continue;
+			TArray<int32> PrimBrokenPoints = ExtractBroken(Points,PrimUnbrokenPoints);
+			UnbrokenPoints.Append(PrimUnbrokenPoints);
+			BrokenPoints.Append(PrimBrokenPoints);
+
+			SetBrokenTip(Skeleton, PrimUnbrokenPoints);
+			TArray<UPVGrowerPrimitive*> PrimRemoveBranches;
+			RemoveBuds(Skeleton, Prim, PrimBrokenPoints, PrimRemoveBranches);
+			RemoveBranches.Append(PrimRemoveBranches);
+		}
+	}
+
+	//For the broken buds remove the associated branches and the point itself
+	TArray<int32> CleanParents;
+	for (int BrokenBudNumber : BrokenPoints)
+	{
+		UPVGrowerPoint* Point = Skeleton->GetPoint(BrokenBudNumber);
+		FindParentsToClean(Point->Primitive,CleanParents);
+		GetBranchesToRemoveForBrokenBud(Skeleton, Point, RemoveBranches);
+		Skeleton->RemovePoint(BrokenBudNumber);
+	}
+	
+	for (UPVGrowerPrimitive* RemoveBranch : RemoveBranches)
+	{
+		Skeleton->RemovePrimitive(RemoveBranch);
+	}
+
+	CleanParentsForBrokenBuds(Skeleton, RemoveBranches, CleanParents);
+}
+
+void FPVGrower::FindParentsToClean(UPVGrowerPrimitive* Primitive, TArray<int32>& CleanParents) const
+{
+	TArray<int32> Parents = Primitive->Parents;
+	Parents.AddUnique(Primitive->BranchNumber);
+	for (int32 Parent : Parents)
+	{
+		CleanParents.AddUnique(Parent);
+	}
+}
+
+//Add all the branches that has this point as source to the remove branch list
+void FPVGrower::GetBranchesToRemoveForBrokenBud(UPVGrowerData* Skeleton, UPVGrowerPoint* Point, TArray<UPVGrowerPrimitive*>& RemoveBranches) const
+{
+	TArray<UPVGrowerPrimitive*> BudPrimitives = Skeleton->GetSourceBudPrimitives(Point->Bud.BudNumber);
+	for (UPVGrowerPrimitive* Primitive : BudPrimitives)
+	{
+		RemoveBranches.AddUnique(Primitive);
+		Primitive->BranchBuds.Empty();
+
+		for (int32 Child : Primitive->Children)
+		{
+			UPVGrowerPrimitive* ChildPrimitive = Skeleton->GetPrimitive(Child);
+			if (ChildPrimitive)
+			{
+				RemoveBranches.AddUnique(ChildPrimitive);
+				ChildPrimitive->BranchBuds.Empty();
+			}
+		}
+	}
+}
+
+void FPVGrower::CleanParentsForBrokenBuds(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& RemoveBranches, TArray<int32>& CleanParents) const
+{
+	for (int Parent : CleanParents)
+	{
+		UPVGrowerPrimitive* ParentPrimitive = Skeleton->GetPrimitive(Parent);
+		for (UPVGrowerPrimitive* RemovePrimitive : RemoveBranches)
+		{
+			if (RemovePrimitive && ParentPrimitive && ParentPrimitive->Children.Contains(RemovePrimitive->BranchNumber))
+			{
+				ParentPrimitive->Children.Remove(RemovePrimitive->BranchNumber);
+			}
+		}
+	}
+}
+
+void FPVGrower::RemoveBuds(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Primitive, TArray<int32> BrokenBuds, TArray<UPVGrowerPrimitive*>& PrimitivesToRemove) const
+{
+	for (int BrokenBudNumber : BrokenBuds)
+	{
+		Primitive->BranchBuds.Remove(BrokenBudNumber);
+	}
+		/*for (auto SourcePrimitive : Skeleton->Primitives)
+		{
+			if (BrokenBudNumber == SourcePrimitive->BranchSourceBudNumber)
+			{
+				PrimitivesToRemove.AddUnique(SourcePrimitive);
+				
+				for(int32 BudNumber :  SourcePrimitive->BranchBuds)
+				{
+					UPVGrowerPoint* Point = Skeleton->GetPoint(BudNumber);
+					if(Point)
+					{
+						Point->Primitive = Skeleton->GetPrimitive(SourcePrimitive->Parents.Last());
+					}
+				}
+
+				for (auto ChildBranchNumber : SourcePrimitive->Children)
+				{
+					PrimitivesToRemove.AddUnique(Skeleton->GetPrimitive(ChildBranchNumber));
+				}
+			}
+		}
+	}
+	
+	for (int Parent : Primitive->Parents)
+	{
+		UPVGrowerPrimitive* ParentPrimitive = Skeleton->GetPrimitive(Parent);
+		for (UPVGrowerPrimitive* RemovePrimitive : PrimitivesToRemove)
+		{
+			if (RemovePrimitive && ParentPrimitive && ParentPrimitive->Children.Contains(RemovePrimitive->BranchNumber))
+			{
+				ParentPrimitive->Children.Remove(RemovePrimitive->BranchNumber);
+			}
 		}
 	}*/
 }
 
+//This function sets the last point of the input as broken tip
+//for all the other unbroken points it sets the Ethylene to 1 so it cannot grow further
+//also apical is set to zero for no further apical growth.
+void FPVGrower::SetBrokenTip(UPVGrowerData* Skeleton, TArray<int32> UnbrokenPoints) const
+{
+	if(UnbrokenPoints.IsEmpty())
+	{
+		return;
+	}
+	
+	UPVGrowerPoint* LastPoint = Skeleton->GetPoint(UnbrokenPoints[UnbrokenPoints.Num() -1]);
+
+	if (LastPoint)
+	{
+		FPVBud& LastBud = LastPoint->Bud;
+		LastBud.Status.BrokenTip = 1;
+		/*if (LastPoint->Neighbors.Num() >= 2)
+		{
+			Adopters.AddUnique(LastPoint->Primitive);
+			Bud.Status.BrokenTip = 0;
+		}*/
+	}
+	
+	if(AgeSenescence.Mode != EPVAbscissionMode::Degrade)
+	{
+		return;
+	}
+	
+    for (int32 UnbrokenBudNumber : UnbrokenPoints)
+	{
+    	UPVGrowerPoint* UnbrokenPoint = Skeleton->GetPoint(UnbrokenBudNumber);
+    	
+    	if (UnbrokenPoint)
+    	{
+    		FPVBud& Bud = UnbrokenPoint->Bud;
+
+    		Bud.LateralMeristem.Degredation = 0;
+    		Bud.HarmoneLevels.Apical = 0;
+    		Bud.HarmoneLevels.Ethylene = 1;
+    	}
+    }
+}
+
+//if a point is not in unbroken points list it is broken
+TArray<int> FPVGrower::ExtractBroken(const TArray<int32>& Points, const TArray<int32>& UnBrokenPoints) const
+{
+	TArray<int> BrokenPoints = Points;
+	for (int32 UnBrokenPoint : UnBrokenPoints)
+	{
+		BrokenPoints.Remove(UnBrokenPoint);
+	}
+	return BrokenPoints;
+}
+
+//Checks each point in the branch points and return a list of unbroken points
+//if the gravity pressure is < branch break threshold it is unbroken
 TArray<int32> FPVGrower::FindNonBrokenBuds(UPVGrowerData* Skeleton, TArray<int32> PrimPoints) const
 {
 	TArray<int32> UnbrokenPTs;
@@ -1816,7 +2035,7 @@ TArray<int32> FPVGrower::FindNonBrokenBuds(UPVGrowerData* Skeleton, TArray<int32
 
 	for (int i=2; i<PrimPoints.Num(); i++)
 	{
-		int PrevPTIndex = PrimPoints[i-1] -1;
+		int PrevPTIndex = Skeleton->GetPointIndex(PrimPoints[i-1]);
 		check(Skeleton->Points.IsValidIndex(PrevPTIndex));
 		UPVGrowerPoint* PrevPoint = Skeleton->Points[PrevPTIndex];
 		check(PrevPoint);
@@ -1828,19 +2047,19 @@ TArray<int32> FPVGrower::FindNonBrokenBuds(UPVGrowerData* Skeleton, TArray<int32
 			continue;
 		}
 
-		int CurrentPTIndex = PrimPoints[i] -1;
+		int CurrentPTIndex = Skeleton->GetPointIndex(PrimPoints[i]);
 		check(Skeleton->Points.IsValidIndex(CurrentPTIndex));
 		UPVGrowerPoint* CurrentPoint = Skeleton->Points[CurrentPTIndex];
 		check(CurrentPoint);
-		FPVBud& CurrentBud = PrevPoint->Bud;
+		FPVBud& CurrentBud = CurrentPoint->Bud;
 		       
 		float GravityDot = FVector::DotProduct(CurrentBud.Direction.Apical,PrevBud.Direction.Apical);
 		float Degradation = AgeSenescence.Mode == EPVAbscissionMode::Degrade ? PrevBud.LateralMeristem.Degredation : 0;
 		GravityDot -= Degradation;
         
-		if (GravityDot > GravityParams.BranchWeightBreakThreshold)
+		if (GravityDot >= (1.0f - GravityParams.BranchWeightBreakThreshold))
 		{
-			UnbrokenPTs.AddUnique(PrevPTIndex);
+			UnbrokenPTs.AddUnique(PrimPoints[i]);
 		}        
 		else
 		{
@@ -1849,6 +2068,390 @@ TArray<int32> FPVGrower::FindNonBrokenBuds(UPVGrowerData* Skeleton, TArray<int32
         
 	}
 	return UnbrokenPTs;
+}
+
+//Any branch that has the broken tip and is also the source of other branches can become adopters
+void FPVGrower::FindAdopters(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& Adopters) const
+{
+	for (UPVGrowerPrimitive* Primitive : Skeleton->Primitives)
+	{
+		if (!Primitive->BranchBuds.IsEmpty())
+		{
+			UPVGrowerPoint* LastPoint = Skeleton->GetPoint(Primitive->BranchBuds.Last());
+			if (LastPoint && LastPoint->Bud.Status.BrokenTip != 0 && LastPoint->Neighbors.Num() >= 2)
+			{
+				Adopters.AddUnique(LastPoint->Primitive);
+				LastPoint->Bud.Status.BrokenTip = 0;
+			}
+		}
+	}
+}
+
+void FPVGrower::AdoptOrphans(UPVGrowerData* Skeleton, TArray<UPVGrowerPrimitive*>& Adopters) const
+{
+	TArray<UPVGrowerPrimitive*> Adopted;
+	
+	for (UPVGrowerPrimitive* Adopter: Adopters)
+	{
+		bool bAdopted = Adopted.Contains(Adopter);
+		if (!bAdopted && Adopter->BranchBuds.Num() > 0)
+		{
+			TArray<UPVGrowerPrimitive*> OrphanBranches;
+			TArray<int32> OrphanPoints;
+            ExtractOrphans(Skeleton, Adopter,Adopters,OrphanBranches,OrphanPoints);
+            AdoptOrphanPoints(Skeleton, Adopter,OrphanPoints);
+			CleanHierarchyForAdoption(Skeleton, Adopter, OrphanBranches);
+			Adopted.Append(OrphanBranches);
+		}
+	}
+}
+
+//Clean up the branches that are left without valid parents
+void FPVGrower::RemoveLeftOverBranches(UPVGrowerData* Skeleton) const
+{
+	for (int32 PrimIndex = Skeleton->Primitives.Num() -1; PrimIndex >= 0; PrimIndex-- )
+	{
+		UPVGrowerPrimitive* Prim = Skeleton->Primitives[PrimIndex];
+		bool bLeftOver = false;
+		if(Prim->Parents.IsEmpty())
+		{
+			bLeftOver = true;
+		}
+		if(Prim->Parents.Num() > 0 && Prim->Parents.Last() > 0)
+		{
+			UPVGrowerPrimitive* Parent = Skeleton->GetPrimitive(Prim->Parents.Last());
+			bLeftOver |= !Parent;
+		}
+		
+		if(bLeftOver)
+		{
+			TArray<int32> Buds = Prim->BranchBuds;
+			for (int32 BudNumber : Buds)
+			{
+				Skeleton->RemovePoint(BudNumber);
+			}
+
+			Skeleton->RemovePrimitive(Prim);
+		}
+	}
+}
+
+//Clean up any points that do not belong to any valid branch
+void FPVGrower::RemoveLeftOverPoints(UPVGrowerData* Skeleton) const
+{
+	TArray<UPVGrowerPoint*> LeftOverPoints;
+	for (UPVGrowerPoint* Point : Skeleton->Points)
+	{
+		if(!Skeleton->Primitives.Contains(Point->Primitive))
+		{
+			LeftOverPoints.Add(Point);
+		}
+	}
+
+	for (UPVGrowerPoint* Point : LeftOverPoints)
+	{
+		Skeleton->RemovePoint(Point->Bud.BudNumber);
+	}
+}
+
+void FPVGrower::CleanHierarchyForAdoption(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Adopter,const TArray<UPVGrowerPrimitive*>& OrphanBranches) const
+{
+	TArray<UPVGrowerPrimitive*> BranchesToRemove;
+	TArray<int32> ChildrenBranches;
+	TArray<int32> ParentBranches; 
+	
+	for(UPVGrowerPrimitive* OrphanBranch : OrphanBranches)
+	{
+		BranchesToRemove.AddUnique(OrphanBranch);
+		for(int32 OrphanChild : OrphanBranch->Children)
+		{
+			UPVGrowerPrimitive* ChildBranch = Skeleton->GetPrimitive(OrphanChild);
+			if (ChildBranch)
+			{
+				ChildBranch->BranchParentNumber = Adopter->BranchNumber;
+			}
+		}
+		
+		ChildrenBranches.Append(OrphanBranch->Children);
+		ParentBranches.Append(OrphanBranch->Parents);
+	}
+
+	for(const int32 Parent : ParentBranches)
+	{
+		UPVGrowerPrimitive* ParentBranch = Skeleton->GetPrimitive(Parent);
+		if(ParentBranch)
+		{
+			ParentBranch->Children.RemoveAll([&BranchesToRemove, Skeleton](const int32 Child)
+			{
+				UPVGrowerPrimitive* ChildBranch = Skeleton->GetPrimitive(Child);
+				return BranchesToRemove.Contains(ChildBranch);
+			});
+		}
+	}
+
+	for(const int32 Child : ChildrenBranches)
+	{
+		UPVGrowerPrimitive* ChildBranch = Skeleton->GetPrimitive(Child);
+		if(ChildBranch)
+		{
+			ChildBranch->Parents.RemoveAll([&BranchesToRemove, Skeleton](const int32 Parent)
+			{
+				UPVGrowerPrimitive* ParentBranch = Skeleton->GetPrimitive(Parent);
+				return BranchesToRemove.Contains(ParentBranch);
+			});
+		}
+	}
+}
+
+//The Adopter branch try to adopt its orphan points
+//the points left over by the orphan children get merged into the adoptor branch points
+void FPVGrower::AdoptOrphanPoints(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Adopter, TArray<int32>& OrphanPoints) const
+{
+	if(Adopter->BranchBuds.IsEmpty())
+	{
+		return;
+	}
+
+	int32 LastBudNumber = Adopter->BranchBuds.Last();
+	UPVGrowerPoint* LastPoint = Skeleton->GetPoint(LastBudNumber);
+	if(!LastPoint)
+	{
+		//UE_LOG(LogProceduralVegetation, Log, TEXT("Can not find Point for bud number %i in Grower Adopt Orphan Points."), LastBudNumber);
+		return;
+	}
+
+	FPVBud& AdopterBud = LastPoint->Bud;
+	FVector PrevApical = AdopterBud.Direction.Apical;
+	FVector PrevUp = AdopterBud.Direction.UpVector;
+
+	for(const int32 OrphanBudNumber : OrphanPoints)
+	{
+		UPVGrowerPoint* OrphanPoint = Skeleton->GetPoint(OrphanBudNumber);
+		if (OrphanPoint)
+		{
+			FPVBud& OrphanBud = OrphanPoint->Bud;
+			FQuat Dihedral = FQuat::FindBetweenVectors(PrevApical,OrphanBud.Direction.Apical);
+			PrevUp = Dihedral.RotateVector( PrevUp);
+			OrphanBud.Direction.UpVector = PrevUp;
+			PrevApical = OrphanBud.Direction.Apical;
+			Adopter->BranchBuds.AddUnique(OrphanBud.BudNumber);
+			OrphanPoint->Primitive = Adopter;
+		}
+	}
+}
+
+//When a branch has broken tip and is also connected to other branch Neighbors
+//the neighbour become orphan branch and its points become orphan points
+void FPVGrower::ExtractOrphans(UPVGrowerData* Skeleton, UPVGrowerPrimitive* Adopter,const TArray<UPVGrowerPrimitive*>& Adopters, TArray<UPVGrowerPrimitive*>& OrphanBranches, TArray<int32>& OrphanPoints) const
+{
+	UPVGrowerPrimitive* LoopAdopter = Adopter;    
+
+	while (LoopAdopter && LoopAdopter->BranchBuds.Num() > 0)
+	{
+		TArray<int32> BranchBuds = LoopAdopter->BranchBuds;
+		UPVGrowerPoint* LastBranchBud = Skeleton->GetPoint(BranchBuds.Last());
+		if (!LastBranchBud)
+		{
+			break;
+		}
+		
+		TArray<UPVGrowerPoint*> Neighbors = LastBranchBud->Neighbors;
+		check(Neighbors.Num() >= 2);
+		UPVGrowerPrimitive* OrphanBranch = Neighbors.Last()->Primitive;
+
+		if (OrphanBranch == LoopAdopter)
+		{
+			LastBranchBud->Bud.Status.BrokenTip = 1;
+			break;
+		}
+		
+		TArray<int32> OrphanBranchPoints = OrphanBranch->BranchBuds;
+		OrphanBranch->BranchBuds.RemoveAt(0);
+		OrphanPoints.Append(OrphanBranch->BranchBuds);
+		OrphanBranches.AddUnique(OrphanBranch);
+		Skeleton->RemovePrimitive(OrphanBranch);
+		
+		if (!Adopters.Contains(OrphanBranch))
+		{
+			break;
+		}
+		
+		LoopAdopter = OrphanBranch;
+	}
+}
+
+void FPVGrower::GroundHitBehaviour(UPVGrowerData* Skeleton) const
+{
+	if (GravityParams.HitGroundBehaviour == EPVHitGroundBehaviour::Ignore)
+	{
+		return;
+	}
+
+	TArray<TObjectPtr<UPVGrowerPrimitive>> BranchesBelowGround;
+	for (UPVGrowerPoint* Point : Skeleton->Points)
+	{
+		if (Point->Position.Z < 0 && Point->Bud.Development.Generation >= 2)
+		{
+			TObjectPtr<UPVGrowerPrimitive> PointPrimitive = Point->Primitive;
+			if (!PointPrimitive)
+			{
+				//UE_LOG(LogProceduralVegetation, Log, TEXT("Hit Point %i"), Point->Bud.BudNumber);
+				continue;
+			}
+			
+			BranchesBelowGround.AddUnique(PointPrimitive);
+			
+			for (int32 Child : PointPrimitive->Children)
+			{
+				TObjectPtr<UPVGrowerPrimitive> ChildPrimitive = Skeleton->GetPrimitive(Child);
+				/*if (!ChildPrimitive)
+				{
+					UE_LOG(LogProceduralVegetation, Log, TEXT("Hit Child Branch %i"), Child);
+				}*/
+
+				BranchesBelowGround.AddUnique(ChildPrimitive);
+			}
+		}
+	}
+
+	for (UPVGrowerPrimitive* Primitive : Skeleton->Primitives)
+	{
+		for (UPVGrowerPrimitive* BranchBelow : BranchesBelowGround)
+		{
+			if (BranchBelow && Primitive && Primitive->Children.Contains(BranchBelow->BranchNumber))
+			{
+				Primitive->Children.Remove(BranchBelow->BranchNumber);
+			}
+		}
+	}
+
+	for (TObjectPtr<UPVGrowerPrimitive> Branch : BranchesBelowGround)
+	{
+		if (Branch)
+		{
+			TArray<int32> Buds = Branch->BranchBuds;
+			for (int32 BudNumber : Buds)
+			{
+				if (BudNumber != Branch->BranchSourceBudNumber)
+				{
+					Skeleton->RemovePoint(BudNumber);
+				}
+			}
+			Skeleton->RemovePrimitive(Branch);
+		}
+	}
+}
+
+void FPVGrower::RemovePrimitiveFromParent(UPVGrowerData* Skeleton, TObjectPtr<UPVGrowerPrimitive> Primitive) const
+{
+	for (int32 Parent : Primitive->Parents)
+	{
+		TObjectPtr<UPVGrowerPrimitive> ParentPrimitive = Skeleton->GetPrimitive(Parent);
+		if (ParentPrimitive)
+		{
+			ParentPrimitive->Children.Remove(Primitive->BranchNumber);
+		}
+	}
+}
+
+//The broken buds are deactivated so they do not become sprout candidates and to stop their growth.
+void FPVGrower::DeactivateBrokenBuds(UPVGrowerData* Skeleton) const
+{
+	TArray<UPVGrowerPrimitive*> GenerationalSortedPrimitives = GetGenerationalSortedPrimitives(Skeleton);
+
+	//For every Primitive/Branch if it has a broken tip
+	//Loop through all the buds to find active interactions, means if a point is connected to another branch
+	//if connected break through otherwise set the bud as broken
+	for (UPVGrowerPrimitive* Primitive :  GenerationalSortedPrimitives)
+	{
+		check(Primitive);
+		int LastBudNumber = Primitive->BranchBuds.Last();
+		UPVGrowerPoint* LastPoint = Skeleton->GetPoint(LastBudNumber);
+		if (LastPoint && LastPoint->Bud.Status.BrokenTip)
+		{
+			for (int BudNumber = Primitive->BranchBuds.Num() - 1; BudNumber > 0; --BudNumber)
+			{
+				if (GetActiveInteractions(Skeleton, LastPoint))
+				{
+					break;
+				}
+
+				LastPoint->Bud.Status.Broken = true;
+			}
+		}
+	}
+
+	//The broken buds become inactive and their lateral growth also stops.
+	for (UPVGrowerPoint* Point : Skeleton->Points)
+	{
+		if (Point && Point->Bud.Status.Broken)
+		{
+			Point->Bud.Status.Inactive = 1;
+			Point->Bud.Status.Broken = 1;
+			Point->Bud.Status.Dormant = 0;
+			Point->Bud.LateralMeristem.Inactive = 1.0;
+		}
+	}
+
+}
+
+//Sorts the Primitives in generational descending order like {g3, g2, g1}
+TArray<UPVGrowerPrimitive*> FPVGrower::GetGenerationalSortedPrimitives(UPVGrowerData* Skeleton) const
+{
+	TMap<TObjectPtr<UPVGrowerPrimitive>, int32> GenerationalPrimitives;
+	GenerationalPrimitives.Reserve(Skeleton->Primitives.Num());
+	TArray<TObjectPtr<UPVGrowerPrimitive>> Primitives;
+	for (UPVGrowerPrimitive* Primitive : Skeleton->Primitives)
+	{
+		if (Primitive->BranchBuds.IsValidIndex(1))
+		{
+			UPVGrowerPoint* Point = Skeleton->GetPoint(Primitive->BranchBuds[1]);
+			check(Point);
+			FPVBud& Bud = Point->Bud;
+			GenerationalPrimitives.FindOrAdd(Primitive, Bud.Development.Generation);
+		}
+	}
+
+	GenerationalPrimitives.ValueSort([](int32 a, int32 b)
+	{
+		return a > b;
+	});
+	
+	GenerationalPrimitives.GetKeys(Primitives);
+
+	//UE_LOG(LogProceduralVegetation, Log, TEXT(" Generational Sorting Started"));
+	for (auto Primitive : Primitives)
+	{
+		UPVGrowerPoint* Point = Skeleton->GetPoint(Primitive->BranchBuds[1]);
+		//UE_LOG(LogProceduralVegetation, Log, TEXT(" Generational Sorting: Branch Number %i, Generation Number %i"),Primitive->BranchNumber, Point->Bud.Development.Generation );
+	}
+	//UE_LOG(LogProceduralVegetation, Log, TEXT(" Generational Sorting Ended"));
+	return Primitives;
+}
+
+//A point has active interactions if it is shared with other primitives/branches that is not broken
+bool FPVGrower::GetActiveInteractions(UPVGrowerData* Skeleton, UPVGrowerPoint* Point) const
+{
+	bool bActiveInteractions = false;
+	TArray<UPVGrowerPrimitive*> Primitives = Skeleton->GetPointPrimitives(Point);
+	for (UPVGrowerPrimitive* Primitive : Primitives)
+	{
+		if (Primitive && Primitive != Point->Primitive && Primitive->BranchBuds.Num() > 1)
+		{
+			UPVGrowerPoint* PrimitivePoint = Skeleton->GetPoint(Primitive->BranchBuds[1]);
+			if (PrimitivePoint)
+			{
+				FPVBud& Bud = PrimitivePoint->Bud;
+				if (Bud.Status.Broken == 0)
+				{
+					bActiveInteractions = true;
+					break;
+				}
+			}
+		}
+	}
+
+	return bActiveInteractions;
 }
 
 void FPVGrower::OnGrowthCycleEnd(UPVGrowerData* Skeleton) const
