@@ -89,7 +89,7 @@ public:
 
 	/** How the USD Translator should behave when it tries collapsing a subtree and encounters a PointInstancer prim */
 	UPROPERTY(EditAnywhere, Category = "USD Translator|Collapsing")
-	EUsdPointInstancerCollapsing bPointInstancerCollapsing;
+	EUsdPointInstancerCollapsing PointInstancerCollapsing;
 
 	/**
 	 * Whether to use the dedicated collapsing schema to collapse prim subtrees into single meshes

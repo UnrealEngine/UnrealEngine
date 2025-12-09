@@ -410,7 +410,7 @@ namespace UE::Interchange::USD
 	{
 		// If we can't collapse point instancers then we already know for sure this can't be collapsed
 		UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings();
-		if (Settings && Settings->bPointInstancerCollapsing == EUsdPointInstancerCollapsing::DontCollapse)
+		if (Settings && Settings->PointInstancerCollapsing == EUsdPointInstancerCollapsing::DontCollapse)
 		{
 			return false;
 		}
@@ -422,7 +422,7 @@ namespace UE::Interchange::USD
 	{
 		// If we can't collapse point instancers then we already know for sure this can't collapse
 		UInterchangeUsdTranslatorSettings* Settings = UsdContext.GetTranslatorSettings();
-		if (Settings && Settings->bPointInstancerCollapsing == EUsdPointInstancerCollapsing::DontCollapse)
+		if (Settings && Settings->PointInstancerCollapsing == EUsdPointInstancerCollapsing::DontCollapse)
 		{
 			return false;
 		}
