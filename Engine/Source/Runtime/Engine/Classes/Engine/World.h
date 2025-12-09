@@ -1546,9 +1546,6 @@ public:
 
 #endif // WITH_EDITOR
 
-	/** Checks if a given object lives in a world that allows it to be edited */
-	static UE_API bool IsObjectEditable(const UObject* Object);
-
 	/**
 	 * Sets whether or not this world is ticked by the engine, but use it at your own risk! This could
 	 * have unintended consequences if used carelessly. That said, for worlds that are not interactive
