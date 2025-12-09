@@ -1134,8 +1134,16 @@ bool UControlRig::Execute(const FName& InEventName)
 			bRecordInstructionsAtRuntime = false;
 		}
 		
+		bool bShouldResetRecords = !bIsEventInQueue || bIsEventFirstInQueue;
+		if (!bShouldResetRecords && bIsAdditive)
+		{
+			// In the case of layered rigs, the forward solve is not the first event in the queue, the backward solve is
+			// So lets just force the reset right before the pre forward solve
+			bShouldResetRecords = InEventName == FRigUnit_PreBeginExecution::EventName;
+		}
+		
 		RecordTransformsPerInstructionGuard = MakeShared<TGuardValue<bool>>(Hierarchy->bRecordInstructionsAtRuntime, bRecordInstructionsAtRuntime);
-		if (!bIsEventInQueue || bIsEventFirstInQueue)
+		if (bShouldResetRecords)
 		{
 			ResetRecordedTransforms(InEventName);
 		}
