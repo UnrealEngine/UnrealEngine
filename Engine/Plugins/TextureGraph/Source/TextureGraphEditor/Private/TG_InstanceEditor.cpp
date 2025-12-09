@@ -27,7 +27,10 @@ DEFINE_LOG_CATEGORY(LogTextureGraphInstanceEditor);
 
 void FTG_InstanceEditor::RefreshViewport()
 {
-	InstanceImpl->RefreshViewport();
+	if (InstanceImpl)
+	{
+		InstanceImpl->RefreshViewport();
+	}
 }
 
 void FTG_InstanceEditor::RefreshTool()
@@ -45,12 +48,18 @@ void FTG_InstanceEditor::SetMesh(class UMeshComponent* InPreviewMesh, class UWor
 void FTG_InstanceEditor::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
-	InstanceImpl->RegisterTabSpawners(InTabManager);
+	if (InstanceImpl)
+	{
+		InstanceImpl->RegisterTabSpawners(InTabManager);
+	}
 }
 
 void FTG_InstanceEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
-	InstanceImpl->UnregisterTabSpawners(InTabManager);
+	if (InstanceImpl)
+	{
+		InstanceImpl->UnregisterTabSpawners(InTabManager);
+	}
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 }
 
@@ -62,14 +71,14 @@ void FTG_InstanceEditor::OnTextureGraphPreSave(UObject* Object, FObjectPreSaveCo
 
 void FTG_InstanceEditor::InitEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UTextureGraphInstance* InTextureGraph)
 {
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	if (!InTextureGraph)
+	{
+		return;
+	}
 
 	// Initialize the TextureGraphInstance to create the runtime graph
-	if (InTextureGraph)
-	{
-		InTextureGraph->Initialize();
-	}
-	
+	InTextureGraph->Initialize();
+		
 	InstanceImpl = MakeUnique<FTG_InstanceImpl>();
 	InstanceImpl->Initialize();
 
@@ -80,7 +89,7 @@ void FTG_InstanceEditor::InitEditor(const EToolkitMode::Type Mode, const TShared
 	}
 	FAssetEditorToolkit::InitAssetEditor(Mode, InitToolkitHost, TG_InstanceEditorAppIdentifier, InstanceImpl->GetDefaultLayout(), /*bCreateDefaultToolbar*/ true, /*bCreateDefaultStandaloneMenu*/ true, TextureGraphInstance);
 	
-	InstanceImpl->SetTextureGraphToExport(TextureGraphInstance);
+	InstanceImpl->SetTextureGraphToExport(TextureGraphInstance, true);
 	
 
 // 	// Add analytics tag

@@ -81,7 +81,7 @@ public:
 
 	void											Cleanup(bool bFlushMixInvalidations = true);
 	/** Sets the Texture Graph to be exported in the Exporter */
-	void 											SetTextureGraphToExport(UTextureGraphInstance* InTextureGraph);
+	void 											SetTextureGraphToExport(UTextureGraphInstance* InTextureGraph, bool bClearPreviousMixInvalidations);
 	void 											OnGraphChanged(UTG_Graph* InGraph, UTG_Node* InNode, bool Tweaking);
 	TSharedRef<FTabManager::FLayout>				GetDefaultLayout();
 	void 											Initialize();

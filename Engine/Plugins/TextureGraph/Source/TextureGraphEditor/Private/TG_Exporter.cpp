@@ -129,10 +129,13 @@ void FTG_InstanceImpl::Cleanup(bool bFlushMixInvalidations /*= true*/)
 
 void FTG_InstanceImpl::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
 {
-	if(PropertyThatChanged->GetName() == GET_MEMBER_NAME_CHECKED(UTextureGraphInstance, ParentTextureGraph))
+	if(PropertyThatChanged != nullptr &&
+		PropertyThatChanged->GetName() == GET_MEMBER_NAME_CHECKED(UTextureGraphInstance, ParentTextureGraph))
 	{
 		TextureGraphInstance->SetParent(TextureGraphInstance->ParentTextureGraph);
-		SetTextureGraphToExport(TextureGraphInstance);
+
+		// clear out previous handles but don't flush mix invalidations as that would skip invalidating the mix with the new parent
+		SetTextureGraphToExport(TextureGraphInstance, false);
 	}
 }
 
@@ -469,10 +472,14 @@ FReply FTG_InstanceImpl::OnExportClicked(EAppReturnType::Type ButtonID)
 	return FReply::Handled();
 }
 
-void FTG_InstanceImpl::SetTextureGraphToExport(UTextureGraphInstance* InTextureGraph)
+void FTG_InstanceImpl::SetTextureGraphToExport(UTextureGraphInstance* InTextureGraph, bool bClearPreviousMixInvalidations)
 {
-	// clear out previous handles but don't flush mix invalidations as that would skip invalidating the mix with the new parent
-	Cleanup(false);
+	if (!InTextureGraph)
+	{
+		return;
+	}
+	
+	Cleanup(bClearPreviousMixInvalidations);
 
 	TextureGraphInstance = InTextureGraph;
 	
@@ -985,7 +992,7 @@ TSharedRef<SDockTab> FTG_ExporterUtility::CreateTGExporterTab(const FSpawnTabArg
 
 	TextureGraphInstance = NewObject<UTextureGraphInstance>();
 	TextureGraphInstance->Construct(FString());
-	Impl->SetTextureGraphToExport(TextureGraphInstance);
+	Impl->SetTextureGraphToExport(TextureGraphInstance, true);
 	return NomadTab;
 }
 
@@ -1009,7 +1016,7 @@ void FTG_ExporterUtility::SetTextureGraphToExport(UTextureGraphBase* InTextureGr
 		}
 		TextureGraphInstance->Initialize();
 	}
-	Impl->SetTextureGraphToExport(TextureGraphInstance);
+	Impl->SetTextureGraphToExport(TextureGraphInstance, true);
 }
 
 #undef LOCTEXT_NAMESPACE 
