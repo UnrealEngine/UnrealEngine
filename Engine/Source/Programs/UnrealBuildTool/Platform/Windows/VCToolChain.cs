@@ -2881,12 +2881,15 @@ namespace UnrealBuildTool
 					}
 				}
 
-				// Figure the icon to use. We can only use a custom icon when compiling to a project-specific intermediate directory (and not for the shared editor executable, for example).
-				FileItem IconFile = FileItem.GetItemByFileReference(GetApplicationIcon(!CompileEnvironment.bUseSharedBuildEnvironment ? Target.ProjectFile : null));
-				CompileAction.PrerequisiteItems.Add(IconFile);
+				if (Target.WindowsPlatform.bDefineIconResource)
+				{
+					// Figure the icon to use. We can only use a custom icon when compiling to a project-specific intermediate directory (and not for the shared editor executable, for example).
+					FileItem IconFile = FileItem.GetItemByFileReference(GetApplicationIcon(!CompileEnvironment.bUseSharedBuildEnvironment ? Target.ProjectFile : null));
+					CompileAction.PrerequisiteItems.Add(IconFile);
 
-				// Setup the compile environment, setting the icon to use via a macro. This is used in Default.rc2.
-				AddDefinition(Arguments, $"BUILD_ICON_FILE_NAME=\"\\\"{NormalizeCommandLinePath(IconFile, RootPaths).Replace("/", "\\\\")}\\\"\"");
+					// Setup the compile environment, setting the icon to use via a macro. This is used in Default.rc2.
+					AddDefinition(Arguments, $"BUILD_ICON_FILE_NAME=\"\\\"{NormalizeCommandLinePath(IconFile, RootPaths).Replace("/", "\\\\")}\\\"\"");
+				}
 
 				// Apply the target settings for the resources
 				if (!CompileEnvironment.bUseSharedBuildEnvironment)

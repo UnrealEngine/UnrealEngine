@@ -608,6 +608,12 @@ namespace UnrealBuildTool
 		public string? ApplicationIcon;
 
 		/// <summary>
+		/// Whether to define or not the resource icon to be used in Default.rc2.
+		/// </summary>
+		[CommandLine("-NoDefineIconResource", Value ="false")]
+		public bool bDefineIconResource = true;
+
+		/// <summary>
 		/// Enables strict standard conformance mode (/permissive-).
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
@@ -1058,6 +1064,8 @@ namespace UnrealBuildTool
 		public string? ManifestFile => Inner.ManifestFile;
 		
 		public string? ApplicationIcon => Inner.ApplicationIcon;
+		
+		public bool bDefineIconResource => Inner.bDefineIconResource;
 
 		public bool bNeedsLegacyStdioDefinitionsLib => Inner.bNeedsLegacyStdioDefinitionsLib;
 
