@@ -43,7 +43,7 @@ namespace HordeServer.Jobs.TestData
 		readonly ITestDataCollectionV2 _testData;
 		readonly SingletonDocument<TestHealthReportState> _state;
 		readonly IOptions<BuildServerConfig> _staticBuildConfig;
-		readonly IOptionsSnapshot<BuildConfig> _buildConfig;
+		readonly IOptions<BuildConfig> _buildConfig;
 		readonly INotificationService _notificationService;
 
 		readonly int _reportIntervalMinutes = 12 * 60; // every 12 hours
@@ -60,7 +60,7 @@ namespace HordeServer.Jobs.TestData
 		/// <param name="tracer"></param>
 		/// <param name="staticBuildConfig"></param>
 		/// <param name="buildConfig"></param>
-		public TestHealthService(IMongoService mongoService, ITestDataCollectionV2 testData, INotificationService notificationService, IClock clock, ILogger<TestHealthService> logger, Tracer tracer, IOptions<BuildServerConfig> staticBuildConfig, IOptionsSnapshot<BuildConfig> buildConfig)
+		public TestHealthService(IMongoService mongoService, ITestDataCollectionV2 testData, INotificationService notificationService, IClock clock, ILogger<TestHealthService> logger, Tracer tracer, IOptions<BuildServerConfig> staticBuildConfig, IOptions<BuildConfig> buildConfig)
 		{
 			_state = new SingletonDocument<TestHealthReportState>(mongoService);
 			_testData = testData;
