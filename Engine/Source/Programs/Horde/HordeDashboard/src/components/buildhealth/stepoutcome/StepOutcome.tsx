@@ -8,7 +8,7 @@ import { StepOutcomeD3Table } from "./StepOutcomeD3Component";
 import { prettyPrintStepOutcomeFilters, prettyPrintStepOutcomeFiltersSummary, StepOutcomeDataHandler, StepOutcomeFilters, StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
 import { AbortedStr, OutcomeTableEntry, isLabelOutcome, isStepOutcome, StepOutcomeTableEntry } from "./StepOutcomeDataTypes";
 import { NOT_APPLICABLE_LABEL, sharedBorderStyle } from "./StepOutcomeSharedUIComponents";
-import { isTerminalState, toDate } from "./StepOutcomeUtilities";
+import { getDateTimeString, isTerminalState, toDate } from "./StepOutcomeUtilities";
 import { getHordeTheme } from "horde/styles/theme";
 
 // #region -- View Components --
@@ -67,8 +67,8 @@ const StepOutcomeFocusModal: React.FC<StepOutcomeFocusModalProps> = ({ item, onD
     }
 
     const details: (string | JSX.Element)[][] = [
-        ['Date (Job)', item.jobCreateTime ? new Date(item.jobCreateTime).toLocaleString() : NOT_APPLICABLE_LABEL],
-        ['Date (Step)', startDate ? startDate.toLocaleString() : NOT_APPLICABLE_LABEL],
+        ['Date (Job)', item.jobCreateTime ? getDateTimeString(new Date(item.jobCreateTime)): NOT_APPLICABLE_LABEL],
+        ['Date (Step)', startDate ? getDateTimeString(startDate) : NOT_APPLICABLE_LABEL],
         ['Stream', item.streamId],
         ['Code Change', item.change],
         ['Job', item.jobName],
@@ -236,7 +236,7 @@ const StepOutcomeTableComponent: React.FC<StepOutcomeTableProps> = observer(({ h
                             <Stack horizontalAlign="center" styles={{ root: { paddingTop: 8, paddingBottom: 8 } }}>
                                 <Text styles={{ root: { fontSize: "large", fontWeight: 'bold' } }}>{header}</Text>
                                 <Text styles={{ root: { fontSize: "small", fontWeight: 'bold' } }} >{subHeader} - {subSubHeader}</Text>
-                                <Text styles={{ root: { color: theme.semanticColors.bodyBackgroundHovered } }}>Last refresh: {handler.lastRefreshDate?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' })}</Text>
+                                <Text styles={{ root: { color: theme.semanticColors.bodyBackgroundHovered } }}>Last refresh: {getDateTimeString(handler.lastRefreshDate)}</Text>
                             </Stack>
                             <StepOutcomeD3Table
                                 stepOutcomeTable={handler.StepOutcomeTableData}

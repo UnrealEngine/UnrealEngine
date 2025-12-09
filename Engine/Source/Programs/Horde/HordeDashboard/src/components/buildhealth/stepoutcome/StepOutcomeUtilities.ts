@@ -2,6 +2,9 @@
 
 import { GetJobResponse, GetJobStepRefResponse, JobStepBatchError, JobStepOutcome, JobStepState } from "horde/backend/Api";
 import { OutcomeTableEntry, ReadyStr, RunningStr, WaitingStr } from "./StepOutcomeDataTypes";
+import moment from "moment";
+import { displayTimeZone } from "horde/base/utilities/timeUtils";
+import dashboard from "horde/backend/Dashboard";
 
 export const DURATION_NOT_SET: number = -1;
 
@@ -91,22 +94,22 @@ export function summarizeJobFromJobStepRef(jobStepRefs: GetJobStepRefResponse[],
 }
 
 /**
- * Produces a ISO compliant string, in the provided locale.
- * @param date The date to convert.
- * @returns The string representation of the date, in ISO standard.
+ * Helper that will return the date-time string formatted according to user preferences (UTC vs Local; 12h vs 24h).
+ * @param date THe date object to consider
+ * @returns The formatted string.
  */
-export function toLocalISOString(date: Date): string {
-    const pad = (n: number) => n.toString().padStart(2, "0");
+export function getDateTimeString(date: Date | null | undefined): string {
+    if (date === null || date === undefined) {
+        return "-";
+    }
 
-    return (
-        date.getFullYear() +
-        "-" + pad(date.getMonth() + 1) +
-        "-" + pad(date.getDate()) +
-        "T" + pad(date.getHours()) +
-        ":" + pad(date.getMinutes()) +
-        ":" + pad(date.getSeconds()) +
-        "." + date.getMilliseconds().toString().padStart(3, "0")
-    );
+    const displayTime = moment(date).tz(displayTimeZone());
+    const format = dashboard.display24HourClock
+        ? "MMM D HH:mm:ss z"
+        : "MMM D h:mm:ss A z";
+
+    let displayTimeStr = displayTime.format(format);
+    return displayTimeStr;
 }
 
 /**

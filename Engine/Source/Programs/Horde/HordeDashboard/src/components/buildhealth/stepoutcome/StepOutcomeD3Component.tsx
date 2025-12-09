@@ -9,7 +9,7 @@ import { AbortedStr, ChangeHeader, ColumnHeader, encodeStepNameFromStepNameHeade
 import { getCellAccents, getCellClasses, getCellSortClasses, getCellStyle, getColorRecords, IncrementalRefreshIndicatorPanel, NOT_APPLICABLE_LABEL, resetCellClasses, sharedBorderStyle, headerStyles } from "./StepOutcomeSharedUIComponents";
 import { getHordeTheme } from "horde/styles/theme";
 import { observer } from "mobx-react-lite";
-import { isTerminalState, toLocalISOString } from "./StepOutcomeUtilities";
+import { getDateTimeString, isTerminalState } from "./StepOutcomeUtilities";
 
 // #region -- Styles --
 
@@ -460,8 +460,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                     const original = new Date(changeHeader.date!);
 
                     generateTableTooltipRow(tooltipContent, "Change", changeHeader.change.toString());
-                    generateTableTooltipRow(tooltipContent, "Date (UTC)", original.toISOString());
-                    generateTableTooltipRow(tooltipContent, "Date (Local)", toLocalISOString(original));
+                    generateTableTooltipRow(tooltipContent, "Date", getDateTimeString(original));
 
                     attachTargettedToolTip(this as HTMLElement, scaffold.current!.tooltip, tooltipContent);
                 }
@@ -663,7 +662,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                     tooltipContent.style.paddingLeft = "4px";
 
                                     generateTableTooltipRow(tooltipContent, "Change", entry.change !== undefined ? entry.change.toString() : "-");
-                                    generateTableTooltipRow(tooltipContent, "Date", `(UTC) ${original.toISOString() ?? "-"}`);
+                                    generateTableTooltipRow(tooltipContent, "Date", `${getDateTimeString(original) ?? "-"}`);
 
                                     if (isStepOutcome(entry)) {
                                         generateTableTooltipRow(tooltipContent, "Duration", `${entry.getDurationString?.() ?? "-"}`);

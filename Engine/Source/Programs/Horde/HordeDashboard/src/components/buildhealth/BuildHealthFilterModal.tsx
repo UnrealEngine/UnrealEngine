@@ -8,6 +8,7 @@ import dashboard from "horde/backend/Dashboard";
 import { EditableBuildHealthFilter } from "./BuildHealthFilterComponent";
 import { getHordeStyling } from "horde/styles/Styles";
 import { getHordeTheme } from "horde/styles/theme";
+import { getDateTimeString } from "./stepoutcome/StepOutcomeUtilities";
 
 // #region -- Private Helpers --
 
@@ -229,7 +230,7 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
                         color: theme.semanticColors.bodyBackgroundHovered,
                     }
                 }}>
-                    Filter Last Updated: {buildHealthFilter.lastUpdated?.toUTCString()}
+                    Filter Last Updated: {getDateTimeString(buildHealthFilter.lastUpdated)}
                 </Label>
             )
             }
