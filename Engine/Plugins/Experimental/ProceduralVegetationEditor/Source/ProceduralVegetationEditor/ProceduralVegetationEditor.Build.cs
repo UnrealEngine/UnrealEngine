@@ -27,6 +27,7 @@ public class ProceduralVegetationEditor : ModuleRules
 				"GeometryFramework",
 				"GeometryScriptingCore",
 				"InputCore",
+				"ImageCore",
 				"Json",
 				"JsonUtilities",
 				"LevelEditor",

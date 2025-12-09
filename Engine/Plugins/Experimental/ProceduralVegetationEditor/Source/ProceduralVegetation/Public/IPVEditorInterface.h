@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PVImportStaticMeshParams.h"
+#include "PVImportTexture2DParams.h"
 
 struct FManagedArrayCollection;
 struct FPVImportStaticMeshParams;
@@ -17,6 +18,7 @@ namespace PV
 		virtual ~IPVEditorInterface() = default;
 
 		virtual bool ImportGrowthDataFromStaticMesh(const FPVImportStaticMeshParams& InParams, FManagedArrayCollection& OutCollection) = 0;
+		virtual bool ImportGrowthDataFromTexture2D(const FPVImportTexture2DParams& InParams, FManagedArrayCollection& OutCollection) = 0;
 	};
 
 	extern PROCEDURALVEGETATION_API IPVEditorInterface* GPVEditorInterface;
