@@ -1411,6 +1411,13 @@ public:
 			return nullptr;
 		}
 
+		// Generate ToolTip using the Python doc string
+		if (PyType->tp_doc)
+		{
+			static const FName ToolTipKey = "ToolTip";
+			NewClass->SetMetaData(ToolTipKey, UTF8_TO_TCHAR(PyType->tp_doc));
+		}
+
 		// Let Python know that we've changed its type
 		PyType_Modified(PyType);
 
