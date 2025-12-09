@@ -128,7 +128,6 @@ void FIKRigMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)
 	TSharedPtr<FIKRigEditorToolkit> IKRigEditor = IKRigEditorPtr.Pin();
 	IKRigEditor->RegisterTabSpawners(InTabManager.ToSharedRef());
 	IKRigEditor->PushTabFactories(TabFactories);
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 #undef LOCTEXT_NAMESPACE

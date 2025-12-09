@@ -93,7 +93,6 @@ protected:
 				App->PushTabFactories(TabFactories, StaticCastSharedRef<FLiveLinkHubApplicationMode>(AsShared()));
 			}
 
-			FApplicationMode::RegisterTabFactories(InTabManager);
 			bRegisteredTabFactories = true;
 		}
 	}

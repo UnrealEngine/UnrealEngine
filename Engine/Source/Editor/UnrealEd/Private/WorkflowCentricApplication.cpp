@@ -20,7 +20,7 @@ void FWorkflowCentricApplication::RegisterTabSpawners(const TSharedRef<class FTa
 {
 	if (CurrentAppModePtr.IsValid())
 	{
-		CurrentAppModePtr->RegisterTabFactories(InTabManager);
+		CurrentAppModePtr->RegisterTabFactoriesWithManager(InTabManager);
 	}
 }
 
@@ -87,7 +87,7 @@ void FWorkflowCentricApplication::SetCurrentMode(FName NewMode)
 			{
 				check(TabManager.IsValid());
 				CurrentAppModePtr->PreDeactivateMode();
-				CurrentAppModePtr->DeactivateMode(TabManager);
+				CurrentAppModePtr->DeactivateMode();
 				RemoveToolbarExtender(CurrentAppModePtr->GetToolbarExtender());
 				RemoveAllToolbarWidgets();
 			}
@@ -103,7 +103,7 @@ void FWorkflowCentricApplication::SetCurrentMode(FName NewMode)
 			TabManager->AddLocalWorkspaceMenuItem( CurrentAppModePtr->GetWorkspaceMenuCategory() );
 
 			// Activate the new layout
-			const TSharedRef<FTabManager::FLayout> NewLayout = CurrentAppModePtr->ActivateMode(TabManager);
+			const TSharedRef<FTabManager::FLayout> NewLayout = CurrentAppModePtr->ActivateMode();
 			RestoreFromLayout(NewLayout);
 
 			// Give the new mode a chance to do init
@@ -137,7 +137,7 @@ void FWorkflowCentricApplication::OnClose()
 
 		// Deactivate the old mode
 		CurrentAppModePtr->PreDeactivateMode();
-		CurrentAppModePtr->DeactivateMode(TabManager);
+		CurrentAppModePtr->DeactivateMode();
 		RemoveToolbarExtender(CurrentAppModePtr->GetToolbarExtender());
 		RemoveAllToolbarWidgets();
 
@@ -148,11 +148,22 @@ void FWorkflowCentricApplication::OnClose()
 
 void FWorkflowCentricApplication::AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode)
 {
+	// The given mode must not belong to another host.
+	check(!Mode->GetHost() || Mode->GetHost().Get() == this);
+
+	// Ensure the mode has a unique reference to this host.
+	Mode->ShareHost(nullptr);
+	Mode->SetHost(StaticCastWeakPtr<FWorkflowCentricApplication>(AsWeak()));
+
 	for (int32 Index = 0; Index < ModeExtenderList.Num(); ++Index)
 	{
-		Mode = ModeExtenderList[Index].Execute(ModeName, Mode);
-	}
+		TSharedRef<FApplicationMode> ExtendedMode = ModeExtenderList[Index].Execute(ModeName, Mode);
 
+		// Share the mode's host with the extended mode.
+		ExtendedMode->ShareHost(&Mode.Get());
+
+		Swap(ExtendedMode, Mode);
+	}
 	ApplicationModeList.Add(ModeName, Mode);
 }
 
@@ -160,7 +171,17 @@ bool FWorkflowCentricApplication::RemoveApplicationMode(FName ModeName)
 {
 	if (GetCurrentMode() != ModeName)
 	{
-		return ApplicationModeList.Remove(ModeName) > 0;
+		TSharedPtr<FApplicationMode> Mode;
+		if (ApplicationModeList.RemoveAndCopyValue(ModeName, Mode))
+		{
+			if (Mode)
+			{
+				check(this == Mode->GetHost().Get());
+				Mode->SetHost(nullptr);
+			}
+			return true;
+		}
+		return false;
 	}
 	else
 	{
@@ -171,6 +192,14 @@ bool FWorkflowCentricApplication::RemoveApplicationMode(FName ModeName)
 
 void FWorkflowCentricApplication::RemoveAllApplicationModes()
 {
+	for (auto& Entry : ApplicationModeList)
+	{
+		if (Entry.Value)
+		{
+			check(this == Entry.Value->GetHost().Get());
+			Entry.Value->SetHost(nullptr);
+		}
+	}
 	ApplicationModeList.Reset();
 }
 

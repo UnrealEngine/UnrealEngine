@@ -105,7 +105,7 @@ void FLiveLinkHubApplication::PushTabFactories(const FWorkflowAllowedTabSet& Fac
 void FLiveLinkHubApplication::AddApplicationMode(FName ModeName, TSharedRef<FApplicationMode> Mode)
 {
 	// Register tabs for a mode once it's registered so that other modes have access to that tab.
-	Mode->RegisterTabFactories(TabManager);
+	Mode->RegisterTabFactoriesWithManager(TabManager);
 	FWorkflowCentricApplication::AddApplicationMode(ModeName, MoveTemp(Mode));
 }
 
@@ -133,7 +133,7 @@ void FLiveLinkHubApplication::SetCurrentMode(FName NewMode)
 			if (CurrentAppModePtr.IsValid())
 			{
 				CurrentAppModePtr->PreDeactivateMode();
-				CurrentAppModePtr->DeactivateMode(TabManager);
+				CurrentAppModePtr->DeactivateMode();
 				RemoveToolbarExtender(CurrentAppModePtr->GetToolbarExtender());
 				RemoveAllToolbarWidgets();
 			}
@@ -141,7 +141,7 @@ void FLiveLinkHubApplication::SetCurrentMode(FName NewMode)
 			CurrentAppModePtr = NewModePtr;
 
 			// Activate the new layout
-			const TSharedRef<FTabManager::FLayout> NewLayout = CurrentAppModePtr->ActivateMode(TabManager);
+			const TSharedRef<FTabManager::FLayout> NewLayout = CurrentAppModePtr->ActivateMode();
 			RestoreFromLayout(NewLayout);
 
 			// Give the new mode a chance to do init

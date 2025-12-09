@@ -101,7 +101,6 @@ void FAvaTransitionAppMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabMa
 	check(Editor.IsValid());
 	Editor->SetEditorMode(EditorMode);
 	Editor->PushTabFactories(TabFactories);
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 #undef LOCTEXT_NAMESPACE

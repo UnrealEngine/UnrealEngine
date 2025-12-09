@@ -72,8 +72,6 @@ void FBehaviorTreeEditorApplicationMode::RegisterTabFactories(TSharedPtr<FTabMan
 
 	// Mode-specific setup
 	BehaviorTreeEditorPtr->PushTabFactories(BehaviorTreeEditorTabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 void FBehaviorTreeEditorApplicationMode::PreDeactivateMode()
@@ -143,8 +141,6 @@ void FBlackboardEditorApplicationMode::RegisterTabFactories(TSharedPtr<FTabManag
 
 	// Mode-specific setup
 	BehaviorTreeEditorPtr->PushTabFactories(BlackboardTabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
 }
 
 void FBlackboardEditorApplicationMode::PostActivateMode()

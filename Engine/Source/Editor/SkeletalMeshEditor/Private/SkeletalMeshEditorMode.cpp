@@ -24,7 +24,7 @@ FSkeletalMeshEditorMode::FSkeletalMeshEditorMode(
 	)
 	: FApplicationMode(SkeletalMeshEditorModes::SkeletalMeshEditorMode)
 {
-	HostingAppPtr = InHostingApp;
+	FWorkflowAllowedTabSet& TabFactories = ApplicationModeTabFactories;
 
 	TSharedRef<FSkeletalMeshEditor> SkeletalMeshEditor = StaticCastSharedRef<FSkeletalMeshEditor>(InHostingApp);
 
@@ -131,25 +131,12 @@ FSkeletalMeshEditorMode::FSkeletalMeshEditorMode(
 
 void FSkeletalMeshEditorMode::RegisterTabFactories(TSharedPtr<FTabManager> InTabManager)
 {
-	TSharedPtr<FWorkflowCentricApplication> HostingApp = HostingAppPtr.Pin();
-	HostingApp->RegisterTabSpawners(InTabManager.ToSharedRef());
-	HostingApp->PushTabFactories(TabFactories);
-
-	FApplicationMode::RegisterTabFactories(InTabManager);
-}
-
-
-void FSkeletalMeshEditorMode::AddTabFactory(FCreateWorkflowTabFactory FactoryCreator)
-{
-	if (FactoryCreator.IsBound())
+	if (TSharedPtr<FWorkflowCentricApplication> HostingApp = GetHost())
 	{
-		TabFactories.RegisterFactory(FactoryCreator.Execute(HostingAppPtr.Pin()));
+		TSharedRef<FTabManager> TabManager = InTabManager.ToSharedRef();
+		HostingApp->RegisterTabSpawners(TabManager);
+		RegisterTabFactoriesWithAppAndManager(HostingApp.Get(), TabManager);
 	}
-}
-
-void FSkeletalMeshEditorMode::RemoveTabFactory(FName TabFactoryID)
-{
-	TabFactories.UnregisterFactory(TabFactoryID);
 }
 
 TSharedRef<class FWorkflowTabFactory> FSkeletalMeshEditorMode::CreateMeshControllerMappingTabFactory(const TSharedRef<class FWorkflowCentricApplication>& InHostingApp, const TWeakObjectPtr<class USkeletalMesh>& InEditingMesh, FSimpleMulticastDelegate& OnPostUndo) const
