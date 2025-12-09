@@ -30,7 +30,7 @@ struct FActorFolderProps
 };
 
 USTRUCT()
-struct FActorPlacementFolder
+struct UE_INTERNAL FActorPlacementFolder
 {
 	GENERATED_BODY()
 
@@ -65,37 +65,41 @@ struct FActorPlacementFolder
 	}
 };
 
-/** Per-World Actor Folders UObject (used to support undo/redo reliably) */
+/**
+ * Per-World Actor Folders UObject (used to support undo/redo reliably)
+ * This class is reserved for low-level Engine use.
+ * The public, non-engine API for Folder operations is through the FActorFolders struct.
+ */
 UCLASS(MinimalAPI)
 class UWorldFolders : public UObject
 {
 public:
 	GENERATED_BODY()
 
-	UNREALED_API void Initialize(UWorld* InWorld);
+	UE_INTERNAL UNREALED_API void Initialize(UWorld* InWorld);
 
-	UNREALED_API void RebuildList();
-	UNREALED_API bool AddFolder(const FFolder& InFolder);
-	UNREALED_API bool RemoveFolder(const FFolder& InFolder, bool bShouldDeleteFolder = false);
-	UNREALED_API bool RenameFolder(const FFolder& InOldFolder, const FFolder& InNewFolder);
-	UNREALED_API bool IsFolderExpanded(const FFolder& InFolder) const;
-	UNREALED_API bool SetIsFolderExpanded(const FFolder& InFolder, bool bIsExpanded);
-	UNREALED_API FFolder GetActorEditorContextFolder(bool bMustMatchCurrentLevel) const;
-	UNREALED_API bool SetActorEditorContextFolder(const FFolder& InFolder);
-	UNREALED_API void PushActorEditorContext(bool bDuplicateContext = false);
-	UNREALED_API void PopActorEditorContext();
-	UNREALED_API bool ContainsFolder(const FFolder& InFolder) const;
-	UNREALED_API void ForEachFolder(TFunctionRef<bool(const FFolder&)> Operation);
-	UNREALED_API void ForEachFolderWithRootObject(const FFolder::FRootObject& InFolderRootObject, TFunctionRef<bool(const FFolder&)> Operation);
-	UNREALED_API void SaveState();
-	UNREALED_API UWorld* GetWorld() const;
+	UE_INTERNAL UNREALED_API void RebuildList();
+	UE_INTERNAL UNREALED_API bool AddFolder(const FFolder& InFolder);
+	UE_INTERNAL UNREALED_API bool RemoveFolder(const FFolder& InFolder, bool bShouldDeleteFolder = false);
+	UE_INTERNAL UNREALED_API bool RenameFolder(const FFolder& InOldFolder, const FFolder& InNewFolder);
+	UE_INTERNAL UNREALED_API bool IsFolderExpanded(const FFolder& InFolder) const;
+	UE_INTERNAL UNREALED_API bool SetIsFolderExpanded(const FFolder& InFolder, bool bIsExpanded);
+	UE_INTERNAL UNREALED_API FFolder GetActorEditorContextFolder(bool bMustMatchCurrentLevel) const;
+	UE_INTERNAL UNREALED_API bool SetActorEditorContextFolder(const FFolder& InFolder);
+	UE_INTERNAL UNREALED_API void PushActorEditorContext(bool bDuplicateContext = false);
+	UE_INTERNAL UNREALED_API void PopActorEditorContext();
+	UE_INTERNAL UNREALED_API bool ContainsFolder(const FFolder& InFolder) const;
+	UE_INTERNAL UNREALED_API void ForEachFolder(TFunctionRef<bool(const FFolder&)> Operation);
+	UE_INTERNAL UNREALED_API void ForEachFolderWithRootObject(const FFolder::FRootObject& InFolderRootObject, TFunctionRef<bool(const FFolder&)> Operation);
+	UE_INTERNAL UNREALED_API void SaveState();
+	UE_INTERNAL UNREALED_API UWorld* GetWorld() const;
 
 	//~ Begin UObject
-	UNREALED_API virtual void Serialize(FArchive& Ar) override;
+	UE_INTERNAL UNREALED_API virtual void Serialize(FArchive& Ar) override;
 	//~ End UObject
 
 	//~ Begin Deprecated
-	UNREALED_API FActorFolderProps* GetFolderProperties(const FFolder& InFolder);
+	UE_INTERNAL UNREALED_API FActorFolderProps* GetFolderProperties(const FFolder& InFolder);
 	//~ End Deprecated
 
 private:
