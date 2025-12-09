@@ -549,20 +549,41 @@ namespace UnrealGameSync
 
 	public static class BaseArchive
 	{
-		public static async Task<List<BaseArchiveChannel>> EnumerateChannelsAsync(IPerforceConnection perforce, IHordeClient? hordeClient, ICloudStorage? cloudStorage, ConfigFile latestProjectConfigFile, string projectIdentifier, CancellationToken cancellationToken)
+		public static readonly HashSet<string> DefaultArchiveSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "perforce", "cloud", "horde" };
+
+		public static async Task<List<BaseArchiveChannel>> EnumerateChannelsAsync(
+			IPerforceConnection perforce, 
+			IHordeClient? hordeClient, 
+			ICloudStorage? cloudStorage, 
+			ConfigFile latestProjectConfigFile, 
+			string projectIdentifier,
+			HashSet<string> archiveSources,
+			CancellationToken cancellationToken)
 		{
 			List<BaseArchiveChannel> newArchives = new List<BaseArchiveChannel>();
-			newArchives.AddRange(await PerforceArchiveChannel.GetChannelsAsync(perforce, latestProjectConfigFile, projectIdentifier, cancellationToken));
-			// prefer Cloud Storage pcbs over horde artifacts
-			if (cloudStorage != null && cloudStorage.IsEnabled(latestProjectConfigFile)) 
+
+			if (archiveSources.Contains("perforce"))
 			{
-				newArchives.AddRange(await CloudArchiveChannel.GetChannelsAsync(cloudStorage, latestProjectConfigFile, projectIdentifier, cancellationToken));
+				newArchives.AddRange(await PerforceArchiveChannel.GetChannelsAsync(perforce, latestProjectConfigFile, projectIdentifier, cancellationToken));
 			}
 
-			if (hordeClient != null)
+			// prefer Cloud Storage pcbs over horde artifacts
+			if (archiveSources.Contains("cloud"))
 			{
-				newArchives.AddRange(await HordeArchiveChannel.GetChannelsAsync(hordeClient, projectIdentifier, cancellationToken));
+				if (cloudStorage != null && cloudStorage.IsEnabled(latestProjectConfigFile))
+				{
+					newArchives.AddRange(await CloudArchiveChannel.GetChannelsAsync(cloudStorage, latestProjectConfigFile, projectIdentifier, cancellationToken));
+				}
 			}
+
+			if (archiveSources.Contains("horde"))
+			{
+				if (hordeClient != null)
+				{
+					newArchives.AddRange(await HordeArchiveChannel.GetChannelsAsync(hordeClient, projectIdentifier, cancellationToken));
+				}
+			}
+
 			return newArchives;
 		}
 	}

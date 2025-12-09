@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
+
 using Microsoft.Extensions.Logging;
 using UnrealGameSync;
 
@@ -30,6 +31,9 @@ namespace UnrealGameSyncCmd.Commands
 
 		[CommandLine("-ArchiveName")]
 		public string ArchiveName { get; set; } = String.Empty;
+
+		[CommandLine("-ArchiveSources", ListSeparator = ';')]
+		public List<string> ArchiveSources { get; set; } = new List<string>();
 	}
 
 	class ArchiveCommand : Command
@@ -43,13 +47,21 @@ namespace UnrealGameSyncCmd.Commands
 			context.Arguments.ApplyTo(options);
 			context.Arguments.CheckAllArgumentsUsed();
 
+			HashSet<string> archiveSources = BaseArchive.DefaultArchiveSources;
+			if (options.ArchiveSources.Any())
+			{
+				archiveSources = options.ArchiveSources.ToHashSet(StringComparer.OrdinalIgnoreCase);
+			}
+
 			List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(
 				context.PerforceClient!, 
 				context.HordeClient!, 
 				context.CloudStorage, 
 				context.ProjectConfig!, 
-				context.WorkspaceState!.Current.ProjectIdentifier, 
-				CancellationToken.None);
+				context.WorkspaceState!.Current.ProjectIdentifier,
+				archiveSources,
+				CancellationToken.None
+				);
 			List<IArchiveChannel> selected = GetSelectedArchiveChannels(context.GlobalSettings!, archives);
 
 			if (options.List)

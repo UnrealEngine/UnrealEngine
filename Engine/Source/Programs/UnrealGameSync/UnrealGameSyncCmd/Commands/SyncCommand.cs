@@ -40,6 +40,9 @@ namespace UnrealGameSyncCmd.Commands
 
 		[CommandLine("-Only")]
 		public bool SingleChange { get; set; }
+
+		[CommandLine("-ArchiveSources", ListSeparator = ';')]
+		public List<string> ArchiveSources { get; set; } = new List<string>();
 	}
 
 	internal class SyncCommand : Command
@@ -140,7 +143,13 @@ namespace UnrealGameSyncCmd.Commands
 
 			if (syncOptions.Binaries)
 			{
-				List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, context.CloudStorage, projectConfig, state.Current.ProjectIdentifier, CancellationToken.None);
+				HashSet<string> archiveSources = BaseArchive.DefaultArchiveSources;
+				if (syncOptions.ArchiveSources.Any())
+				{
+					archiveSources = syncOptions.ArchiveSources.ToHashSet(StringComparer.OrdinalIgnoreCase);
+				}
+
+				List<BaseArchiveChannel> archives = await BaseArchive.EnumerateChannelsAsync(perforceClient, context.HordeClient, context.CloudStorage, projectConfig, state.Current.ProjectIdentifier, archiveSources, CancellationToken.None);
 
 				BaseArchiveChannel? editorArchiveInfo = archives.FirstOrDefault(x => x.Type == IArchiveChannel.EditorArchiveType);
 				if (editorArchiveInfo == null)
