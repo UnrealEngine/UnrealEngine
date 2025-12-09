@@ -47,7 +47,7 @@ struct FChaosSolverDestructionSettings
 	bool bOptimizeForRuntimeMemory = false;
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FChaosSolverConfiguration
 {
 	GENERATED_BODY();

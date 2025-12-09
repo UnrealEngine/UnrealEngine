@@ -25,6 +25,8 @@ UFieldSystemComponent::UFieldSystemComponent(const FObjectInitializer& ObjectIni
 	, bIsWorldField(false)
 	, bIsChaosField(true)
 	, SupportedSolvers()
+	, bEnableInEditorWorlds(false)
+	, bEnableInPreviewWorlds(false)
 	, ChaosModule(nullptr)
 	, bHasPhysicsState(false)
 	, SetupConstructionFields()
@@ -116,14 +118,21 @@ void UFieldSystemComponent::OnCreatePhysicsState()
 {
 	UActorComponent::OnCreatePhysicsState();
 	
-	const bool bValidWorld = GetWorld() && GetWorld()->IsGameWorld();
-	if(bValidWorld)
+	if(UWorld* World = GetWorld())
 	{
-		// Check we can get a suitable dispatcher
-		ChaosModule = FChaosSolversModule::GetModule();
-		check(ChaosModule);
+		const bool bValidWorld =
+			World->IsGameWorld() ||
+			(bEnableInEditorWorlds && World->IsEditorWorld()) ||
+			(bEnableInPreviewWorlds && World->IsPreviewWorld());
 
-		bHasPhysicsState = true;
+		if(bValidWorld)
+		{
+			// Check we can get a suitable dispatcher
+			ChaosModule = FChaosSolversModule::GetModule();
+			check(ChaosModule);
+
+			bHasPhysicsState = true;
+		}
 	}
 }
 
