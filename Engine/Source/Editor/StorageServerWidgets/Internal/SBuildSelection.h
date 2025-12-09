@@ -114,6 +114,7 @@ private:
 	FString GetDefaultDestination() const;
 	FString GetEffectiveDestination() const;
 
+	void SetUserSelectedAppendBuildNameToDestination(bool bAppendBuildNameToDestination);
 	void SetUserSelectedTransferFilter(const FStringView InIncludeFilter, const FStringView InExcludeFilter);
 
 	void SetSelectedStream(const TSharedPtr<FString> InSelectedStream);
