@@ -58,7 +58,7 @@ const CScope* CScope::GetScopeOfKind(EKind Kind) const
     return GetScopeOfKind(this, Kind);
 }
 
-CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) const
+void CScope::GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char SeparatorChar, EPathMode Mode) const
 {
     // If needed, determine scope of package
     const CScope* PackageRootScope = nullptr;
@@ -124,7 +124,7 @@ CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) 
     ULANG_ASSERT(Index == 0);
 
     // Build path
-    CUTF8StringBuilder Path;
+    OutBuilder.Reset();
     for (Index = 0; Index < NumSymbols; ++Index)
     {
         const CScope* Scope = Scopes[Index];
@@ -142,14 +142,19 @@ CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) 
             continue;
         }
 
-        if (Path.IsFilled() || Mode == EPathMode::PrefixSeparator)
+        if (OutBuilder.IsFilled() || Mode == EPathMode::PrefixSeparator)
         {
-            Path.Append(SeparatorChar);
+            OutBuilder.Append(SeparatorChar);
         }
 
-        Path.Append(ScopeName.AsStringView());
+        OutBuilder.Append(ScopeName.AsStringView());
     }
+}
 
+CUTF8String CScope::GetScopePath(uLang::UTF8Char SeparatorChar, EPathMode Mode) const
+{
+    uLang::CUTF8StringBuilder Path;
+    GetScopePath(Path, SeparatorChar, Mode);
     return Path.MoveToString();
 }
 

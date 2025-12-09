@@ -8,6 +8,7 @@
 #include "uLang/Common/Containers/SharedPointer.h"
 #include "uLang/Common/Containers/Function.h"
 #include "uLang/Common/Text/UTF8String.h"
+#include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Semantics/CaptureScope.h"
 #include "uLang/Semantics/FilteredDefinitionRange.h"
 #include "uLang/Semantics/MemberOrigin.h"
@@ -107,6 +108,7 @@ public:
     UE_API CScope* GetScopeOfKind(EKind);
     UE_API const CScope* GetScopeOfKind(EKind) const;
     using EPathMode = uLang::EPathMode;
+    UE_API void GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char SeparatorChar = '.', EPathMode Mode = EPathMode::Default) const;
     UE_API CUTF8String GetScopePath(uLang::UTF8Char SeparatorChar = '.', EPathMode Mode = EPathMode::Default) const;
     UE_API const CModule* GetModule() const;
     UE_API CModule* GetModule();

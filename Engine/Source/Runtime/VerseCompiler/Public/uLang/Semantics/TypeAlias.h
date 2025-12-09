@@ -110,14 +110,25 @@ public:
 
     virtual bool IsEntitlementCompatConstraint() const override { return false; }
 
+    void GetPath(uLang::CUTF8StringBuilder& OutBuilder, const uLang::UTF8Char SeparatorChar, const uLang::EPathMode Mode) const
+    {
+        OutBuilder.Reset();
+        _EnclosingScope.GetScopePath(OutBuilder, SeparatorChar, Mode);
+        if (OutBuilder.IsEmpty())
+        {
+            OutBuilder.AppendFormat("%s", AsNameCString());
+        }
+        else
+        {
+            OutBuilder.AppendFormat("%c%s", SeparatorChar, AsNameCString());
+        }
+    }
+
     CUTF8String GetPath(const uLang::UTF8Char SeparatorChar, const uLang::EPathMode Mode) const
     {
-        CUTF8String EnclosingScopePath = _EnclosingScope.GetScopePath(SeparatorChar, Mode);
-        if (EnclosingScopePath.IsEmpty())
-        {
-            return AsNameStringView();
-        }
-        return CUTF8String("%s%c%s", *EnclosingScopePath, SeparatorChar, AsNameCString());
+        CUTF8StringBuilder Path;
+        GetPath(Path, SeparatorChar, Mode);
+        return Path.MoveToString();
     }
 
 private:

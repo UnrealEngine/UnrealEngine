@@ -55,14 +55,26 @@ bool CDataDefinition::IsNativeRepresentation() const
     return false;
 }
 
+void CDataDefinition::GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char SeparatorChar, EPathMode Mode) const
+{
+    _EnclosingScope.GetScopePath(OutBuilder, SeparatorChar, Mode);
+    if (OutBuilder.IsEmpty())
+    {
+        OutBuilder.AppendFormat("%s", AsNameCString());
+    }
+    else
+    {
+        // Note this seems wrong since it assumes the separator is '.' and correcting this causes weak_map tests to fail.
+        // TODO: consider adjusting persitence code to pass in a EPathMode allowing this code to stop assume `.` for the separator
+        OutBuilder.AppendFormat(".%s", AsNameCString());
+    }
+}
+
 CUTF8String CDataDefinition::GetScopePath(uLang::UTF8Char SeparatorChar, CScope::EPathMode Mode) const
 {
-    CUTF8String EnclosingScopePath = _EnclosingScope.GetScopePath(SeparatorChar, Mode);
-    if (EnclosingScopePath.IsEmpty())
-    {
-        return AsNameStringView();
-    }
-    return CUTF8String("%s.%s", *EnclosingScopePath, AsNameCString());
+    CUTF8StringBuilder Path;
+    GetScopePath(Path, SeparatorChar, Mode);
+    return Path.MoveToString();
 }
 
 bool CDataDefinition::IsVarWritableFrom(const CScope& Scope) const

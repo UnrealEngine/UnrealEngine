@@ -25,3 +25,27 @@ enum class EVersePackageType : uint8
 	PublishedContent, // A package associated with the published content of a plugin
 	Assets            // A package associated with the reflected binary assets of a plugin
 };
+
+static inline TOptional<EVersePackageType> ToVersePackageType(const FStringView String)
+{
+	if (String == TEXT("VNI"))
+	{
+		return {EVersePackageType::VNI};
+	}
+	else if (String == TEXT("Content"))
+	{
+		return {EVersePackageType::Content};
+	}
+	else if (String == TEXT("PublishedContent"))
+	{
+		return {EVersePackageType::PublishedContent};
+	}
+	else if (String == TEXT("Assets"))
+	{
+		return {EVersePackageType::Assets};
+	}
+	else
+	{
+		return {};
+	}
+}
