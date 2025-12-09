@@ -21,17 +21,6 @@
 DEFINE_LOG_CATEGORY_STATIC(LogNDisplayLiveLinkSubjectReplicator, Log, All);
 
 
-namespace UE::LiveLinkOverNDisplay::Private
-{
-	// This variable was introduced as part of a hotfix. To avoid any class layout changes,
-	// it's defined here, not as an FNDisplayLiveLinkSubjectReplicator class member.
-	// 
-	// It's used to pass re-initialization request from a failover AnyThread callback
-	// to the main thread. Once the request is processed, the flag will be reset.
-	static std::atomic<bool> bBecamePrimary = false;
-}
-
-
 FNDisplayLiveLinkSubjectReplicator::~FNDisplayLiveLinkSubjectReplicator()
 {
 	Deactivate();
@@ -191,7 +180,7 @@ void FNDisplayLiveLinkSubjectReplicator::OnLiveLinkTicked()
 
 void FNDisplayLiveLinkSubjectReplicator::OnEngineBeginFrame()
 {
-	if (UE::LiveLinkOverNDisplay::Private::bBecamePrimary)
+	if (bBecamePrimary)
 	{
 		// It's not an agent anymore. Now it's a controller, therefore re-initialize.
 		Release();
@@ -203,7 +192,7 @@ void FNDisplayLiveLinkSubjectReplicator::OnEngineBeginFrame()
 		constexpr bool bIncludeVirtual = true;
 		SetSubjectsEnabled(bIncludeDisabled, bIncludeVirtual, true);
 
-		UE::LiveLinkOverNDisplay::Private::bBecamePrimary = false;
+		bBecamePrimary = false;
 	}
 	//Each frame, disable all subjects. When we are enabled, we are replicating ALL subjects from the controller to each agent.
 	//Only our replicated VirtualSubjects should be enabled
@@ -563,7 +552,7 @@ void FNDisplayLiveLinkSubjectReplicator::OnDisplayClusterPrimaryNodeChanged(cons
 	const FString ThisNodeId = IDisplayCluster::Get().GetClusterMgr()->GetNodeId();
 	if (ThisNodeId.Equals(NewPrimaryId, ESearchCase::IgnoreCase))
 	{
-		UE::LiveLinkOverNDisplay::Private::bBecamePrimary = true;
+		bBecamePrimary = true;
 	}
 }
 

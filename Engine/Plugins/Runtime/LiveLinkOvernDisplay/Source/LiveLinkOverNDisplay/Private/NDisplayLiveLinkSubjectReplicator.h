@@ -7,6 +7,8 @@
 
 #include "LiveLinkTypes.h"
 
+#include <atomic>
+
 class ULiveLinkRole;
 template <typename T> class TSubclassOf;
 
@@ -125,4 +127,7 @@ private:
 
 	/** Guid associated to our Virtual Subject Source */
 	FGuid LiveLinkSourceGuid;
+
+	/** Used to re-initialize current node after failure handling */
+	std::atomic<bool> bBecamePrimary = false;
 };
