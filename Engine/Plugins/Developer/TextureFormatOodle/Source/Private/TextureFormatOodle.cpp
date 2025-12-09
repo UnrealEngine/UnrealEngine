@@ -897,7 +897,6 @@ public:
 			TEXT("2.9.13"),
 #endif
 			TEXT("2.9.14"),
-			TEXT("2.9.15"),
 		};
 		const int32 OodleTextureVersionsCount = (int32)( sizeof(OodleTextureVersions)/sizeof(OodleTextureVersions[0]) );
 

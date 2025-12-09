@@ -105,9 +105,8 @@ public class TextureFormatOodle : ModuleRules
 			AddDynamicLibsForVersion("2.9.13");
 		}
 		AddDynamicLibsForVersion("2.9.14");
-		AddDynamicLibsForVersion("2.9.15");
 
-		string LatestOodleVersion = "2.9.15";
+		string LatestOodleVersion = "2.9.14";
 
 		string IncludeDirectory = Path.Combine(ModuleDirectory, "..", "Sdks", LatestOodleVersion, "include");
 		PrivateIncludePaths.Add(IncludeDirectory);
