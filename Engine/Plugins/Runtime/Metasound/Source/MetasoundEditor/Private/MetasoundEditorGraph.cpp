@@ -2137,15 +2137,20 @@ void UMetasoundEditorGraph::PreSave(FObjectPreSaveContext InSaveContext)
 {
 	using namespace Metasound::Frontend;
 
-	TArray<UMetasoundEditorGraphNode*> MetaSoundNodes;
-	GetNodesOfClass<UMetasoundEditorGraphNode>(MetaSoundNodes);
-	for (UMetasoundEditorGraphNode* Node : MetaSoundNodes)
+#if WITH_EDITOR
+	if (!InSaveContext.IsCooking())
 	{
-		if (const FMetasoundFrontendNode* FrontendNode = Node->GetFrontendNode())
+		TArray<UMetasoundEditorGraphNode*> MetaSoundNodes;
+		GetNodesOfClass<UMetasoundEditorGraphNode>(MetaSoundNodes);
+		for (UMetasoundEditorGraphNode* Node : MetaSoundNodes)
 		{
-			FrontendNode->Style.bMessageNodeUpdated = false;
+			if (const FMetasoundFrontendNode* FrontendNode = Node->GetFrontendNode())
+			{
+				FrontendNode->Style.bMessageNodeUpdated = false;
+			}
 		}
 	}
+#endif // WITH_EDITOR
 
 	Super::PreSave(InSaveContext);
 }

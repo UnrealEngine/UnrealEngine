@@ -713,14 +713,19 @@ void UMetasoundEditorGraphNode::PreSave(FObjectPreSaveContext InSaveContext)
 
 	Super::PreSave(InSaveContext);
 
-	// Required to refresh upgrade nodes that are stale when saving.
-	if (TSharedPtr<FEditor> MetaSoundEditor = FGraphBuilder::GetEditorForMetasound(GetMetasoundChecked()))
+#if WITH_EDITOR
+	if (!InSaveContext.IsCooking())
 	{
-		if (TSharedPtr<SGraphEditor> GraphEditor = MetaSoundEditor->GetGraphEditor())
+		// Required to refresh upgrade nodes that are stale when saving.
+		if (TSharedPtr<FEditor> MetaSoundEditor = FGraphBuilder::GetEditorForMetasound(GetMetasoundChecked()))
 		{
-			GraphEditor->RefreshNode(*this);
+			if (TSharedPtr<SGraphEditor> GraphEditor = MetaSoundEditor->GetGraphEditor())
+			{
+				GraphEditor->RefreshNode(*this);
+			}
 		}
 	}
+#endif // WITH_EDITOR
 }
 
 void UMetasoundEditorGraphNode::PostEditImport()

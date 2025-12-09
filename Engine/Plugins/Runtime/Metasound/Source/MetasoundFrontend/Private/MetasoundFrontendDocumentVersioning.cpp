@@ -1167,11 +1167,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		check(DocInterface.GetObject());
 		const FMetasoundFrontendDocument& Document = DocInterface->GetConstDocument();
 		const FMetasoundFrontendClassName& ClassName = Document.RootGraph.Metadata.GetClassName();
+		const FTopLevelAssetPath AssetPath = DocInterface->GetAssetPathChecked();
 
 		// Ensure nothing is currently holding on to a builder and use a local builder for versioning. All other callsites
 		// (such as a request to register and grabbing a new builder) should wait until versioning is complete for safety.
-		// In theory, this should not be necessary.
-		IDocumentBuilderRegistry::GetChecked().FinishBuilding(ClassName, DocInterface->GetAssetPathChecked());
+		// In theory, this should never happen. This log line helps determine if something somehow registered a builder
+		// prior to the asset being loaded and registered properly.
+		if (const FMetaSoundFrontendDocumentBuilder* ExistingBuilder = IDocumentBuilderRegistry::GetChecked().FindBuilder(ClassName, AssetPath))
+		{
+			METASOUND_VERSIONING_LOG(Warning,
+				TEXT("Existing builder for asset '%s' currently active prior to launching MetaSound versioning. Forcing builder to finish. "
+				"This indicates a system is erroneously initializing a builder prior to completing versioning."), *ExistingBuilder->GetDebugName());
+			IDocumentBuilderRegistry::GetChecked().FinishBuilding(ClassName, AssetPath);
+		}
 
 		FTaskData NewTaskData
 		{
