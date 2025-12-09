@@ -41,6 +41,7 @@ namespace UE::UAF
 
 				for (const FAbstractSkeletonSet& Set : SetCollection->GetSetHierarchy())
 				{
+					ensure(!Set.SetName.IsNone()); // The set collection should maintain this invariant
 					SetNames.AddUnique(Set.SetName);
 				}
 			}

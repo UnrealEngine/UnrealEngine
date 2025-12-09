@@ -7,6 +7,11 @@
 
 bool UAbstractSkeletonSetCollection::AddSet(const FName InSetName, const FName InParentSetName)
 {
+	if (!IsValidSetName(InSetName))
+	{
+		return false;
+	}
+
 	if (HasSet(InSetName))
 	{
 		return false; // Set with this name already exists
@@ -32,6 +37,11 @@ bool UAbstractSkeletonSetCollection::HasSet(const FName InSetName) const
 
 bool UAbstractSkeletonSetCollection::RenameSet(const FName OldSetName, const FName NewSetName)
 {
+	if (!IsValidSetName(NewSetName))
+	{
+		return false;
+	}
+
 	if (HasSet(NewSetName))
 	{
 		return false; // Set with this name already exists
@@ -128,6 +138,11 @@ FName UAbstractSkeletonSetCollection::GetParentSetName(const FName SetName) cons
 const TArrayView<const FAbstractSkeletonSet> UAbstractSkeletonSetCollection::GetSetHierarchy() const
 {
 	return SetHierarchy;
+}
+
+bool UAbstractSkeletonSetCollection::IsValidSetName(const FName SetName) const
+{
+	return !SetName.IsNone();
 }
 
 int32 UAbstractSkeletonSetCollection::GetSetIndex(const FName SetName) const

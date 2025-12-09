@@ -53,7 +53,6 @@ namespace UE::UAF::Editor
 		void TreeView_OnItemScrolledIntoView(FSetCollectionTreeItemPtr InItem, const TSharedPtr<ITableRow>& InWidget);
 		void TreeView_OnMouseButtonDoubleClick(FSetCollectionTreeItemPtr InItem);
 
-		bool CanRenameSet(const FName OldSetName, const FName NewSetName) const;
 		void RenameSet(const FName OldSetName, const FName NewSetName);
 
 		virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;

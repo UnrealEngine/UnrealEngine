@@ -52,6 +52,8 @@ public:
 #endif
 
 private:
+	bool IsValidSetName(const FName SetName) const;
+
 	int32 GetSetIndex(const FName SetName) const;
 
 	void SortSetHierarchy();

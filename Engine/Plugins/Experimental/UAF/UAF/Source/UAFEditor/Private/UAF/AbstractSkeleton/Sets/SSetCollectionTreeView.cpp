@@ -162,13 +162,20 @@ namespace UE::UAF::Editor
 								return true;
 							}
 
-							if (CanRenameSet(OldName, NewName))
+							if (NewName.IsNone())
 							{
-								return true;
+								OutErrorMessage = LOCTEXT("SetNameInvalid", "Set name cannot be 'None'");
+								return false;
+							}
+
+							const bool bSetNameAlreadyExists = SetCollection->HasSet(NewName);
+							if (bSetNameAlreadyExists)
+							{
+								OutErrorMessage = LOCTEXT("SetNameTaken", "Set name already taken");
+								return false;
 							}
 								
-							OutErrorMessage = LOCTEXT("SetNameTaken", "Name already taken");
-							return false;
+							return true;
 						})
 					.OnTextCommitted_Lambda([InItem, this](const FText& InText, ETextCommit::Type CommitInfo)
 						{
@@ -233,11 +240,6 @@ namespace UE::UAF::Editor
 	void SSetCollectionTreeView::RenameSet(const FName OldSetName, const FName NewSetName)
 	{
 		SetCollection->RenameSet(OldSetName, NewSetName);
-	}
-
-	bool SSetCollectionTreeView::CanRenameSet(const FName OldSetName, const FName NewSetName) const
-	{
-		return !SetCollection->HasSet(NewSetName);
 	}
 
 	FSetCollectionTreeItemPtr SSetCollectionTreeView::GetTreeItem(const FName SetName)
