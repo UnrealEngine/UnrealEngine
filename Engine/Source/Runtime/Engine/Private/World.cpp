@@ -9242,6 +9242,17 @@ bool UWorld::IsPreviewWorld() const
 	return WorldType == EWorldType::EditorPreview || WorldType == EWorldType::GamePreview;
 }
 
+bool UWorld::IsObjectEditable(const UObject* Object)
+{
+	bool bResult = false;
+	const UWorld* World = Object ? Object->GetWorld() : nullptr;
+	if (World)
+	{
+		bResult = (World->WorldType == EWorldType::Editor) || (World->WorldType == EWorldType::EditorPreview);
+	}
+	return bResult;
+}
+
 bool UWorld::UsesGameHiddenFlags() const
 {
 	return IsGameWorld();
