@@ -62,6 +62,18 @@ inline VMapBase::VMapBase(FAllocationContext Context, uint32 MaxNumEntries, cons
 	for (uint32 Index = 0; Index < MaxNumEntries; ++Index)
 	{
 		TPair<VValue, VValue> Pair = GetEntry(Index);
+
+		if (Pair.Key.IsUninitialized() || Pair.Value.IsUninitialized())
+		{
+			// If GetEntry returns an uninitialized VValue, immediately stop processing and jettison all data.
+			// The returned map will have no elements or capacity, and should be discarded.
+			NumElements = 0;
+			Capacity = 0;
+			Data.Set(Context, TAux<PairType>());
+			SequenceData.Set(Context, TAux<SequenceType>());
+			break;
+		}
+
 		uint32 KeyHash = GetTypeHash(Pair.Key);
 		TPair<uint32, bool> Res = AddWithoutLocking(Context, KeyHash, Pair.Key, Pair.Value); // We don't need to lock because we can't be visited by the GC until after the next handshake.
 		uint32 Slot = Res.Get<0>();

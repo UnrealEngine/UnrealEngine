@@ -309,7 +309,7 @@ VValue VNativeRef::Peek(FAllocationContext Context, const void* Container, FProp
 	{
 		FScriptArrayHelper_InContainer NativeValue(ArrayProperty, Container);
 		int NumElements = NativeValue.Num();
-		VArray& Array = VArray::New(Context, NumElements, [Context, ArrayProperty, &NativeValue](uint32 Index) {
+		VArray& Array = VArray::New(Context, NumElements, [Context, ArrayProperty, &NativeValue](uint32 Index) -> VValue {
 			// If an error occurs, Peek will return an uninitialized VValue, which will immediately halt VArray construction.
 			return VNativeRef::Peek(Context, NativeValue.GetElementPtr(Index), ArrayProperty->Inner);
 		});
@@ -328,26 +328,22 @@ VValue VNativeRef::Peek(FAllocationContext Context, const void* Container, FProp
 	else if (FMapProperty* MapProperty = CastField<FMapProperty>(Property))
 	{
 		FScriptMapHelper_InContainer NativeValue(MapProperty, Container);
-
-		TArray<TPair<VValue, VValue>> Pairs;
-		Pairs.Reserve(NativeValue.Num());
-		for (FScriptMapHelper::FIterator Pair = NativeValue.CreateIterator(); Pair; ++Pair)
-		{
-			void* Data = NativeValue.GetPairPtr(Pair);
+		FScriptMapHelper::FIterator Iter = NativeValue.CreateIterator();
+		int NumElements = NativeValue.Num();
+		VMapBase& Map = VMapBase::New<VMap>(Context, NumElements, [Context, MapProperty, &NativeValue, &Iter](uint32 I) -> TPair<VValue, VValue> {
+			void* Data = NativeValue.GetPairPtr(Iter);
+			++Iter;
+			// If an error occurs, Peek will return an uninitialized VValue, which will immediately halt VMap construction.
 			VValue EntryKey = VNativeRef::Peek(Context, Data, MapProperty->KeyProp);
-			if (EntryKey.IsUninitialized())
-			{
-				return EntryKey;
-			}
 			VValue EntryValue = VNativeRef::Peek(Context, Data, MapProperty->ValueProp);
-			if (EntryValue.IsUninitialized())
-			{
-				return EntryValue;
-			}
-			Pairs.Push({EntryKey, EntryValue});
+			return {EntryKey, EntryValue};
+		});
+		if (NumElements > 0 && Map.Num() == 0)
+		{
+			// If the map should have elements but is actually empty, an error occurred mid-construction.
+			return VValue();
 		}
-
-		return VMapBase::New<VMap>(Context, Pairs.Num(), [&Pairs](uint32 I) { return Pairs[I]; });
+		return Map;
 	}
 	else if (FOptionalProperty* OptionProperty = CastField<FOptionalProperty>(Property))
 	{
