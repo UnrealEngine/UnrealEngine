@@ -66,6 +66,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		RDG_BUFFER_ACCESS(IndirectArgs, ERHIAccess::IndirectArgs)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLighting::FHistoryScreenParameters, HistoryScreenParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDownsampledSceneDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float3>, RWDownsampledSceneWorldNormal)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLightSamples)
@@ -84,12 +85,6 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, HairNonShadowedLightMaxTraceDistance)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowMaskBits)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, MegaLightsDepthHistory)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, EncodedReprojectionVectorTexture)
-		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
-		SHADER_PARAMETER(FVector4f, HistoryUVMinMax)
-		SHADER_PARAMETER(FVector4f, HistoryGatherUVMinMax)
-		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(FIntPoint, HistoryVisibleLightHashViewMinInTiles)
 		SHADER_PARAMETER(FIntPoint, HistoryVisibleLightHashViewSizeInTiles)
 	END_SHADER_PARAMETER_STRUCT()
@@ -394,6 +389,7 @@ void FMegaLightsViewContext::GenerateSamples(
 			FGenerateLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGenerateLightSamplesCS::FParameters>();
 			PassParameters->IndirectArgs = DownsampledTileIndirectArgs;
 			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->HistoryScreenParameters = HistoryScreenParameters;
 			PassParameters->RWDownsampledSceneDepth = DownsampledSceneDepthUAV;
 			PassParameters->RWDownsampledSceneWorldNormal = DownsampledSceneWorldNormalUAV;
 			PassParameters->RWLightSamples = LightSamplesUAV;
@@ -411,12 +407,6 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->MinSampleClampingWeight = CVarMegaLightsMinSampleClampingWeight.GetValueOnRenderThread();
 			PassParameters->HairNonShadowedLightMaxTraceDistance = MegaLights::GetHairNonShadowedLightMaxTraceDistance();
 			PassParameters->MegaLightsDepthHistory = SceneDepthHistory;
-			PassParameters->PackedPixelDataTexture = PackedPixelData;
-			PassParameters->EncodedReprojectionVectorTexture = EncodedReprojectionVector;
-			PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
-			PassParameters->HistoryUVMinMax = HistoryUVMinMax;
-			PassParameters->HistoryGatherUVMinMax = HistoryGatherUVMinMax;
-			PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 			PassParameters->HistoryVisibleLightHashViewMinInTiles = HistoryVisibleLightHashViewMinInTiles;
 			PassParameters->HistoryVisibleLightHashViewSizeInTiles = HistoryVisibleLightHashViewSizeInTiles;
 

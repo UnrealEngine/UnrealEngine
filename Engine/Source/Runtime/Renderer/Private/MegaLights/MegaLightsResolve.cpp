@@ -504,15 +504,11 @@ class FReprojectPrevResolvedLightingCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLighting::FHistoryScreenParameters, HistoryScreenParameters)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWReprojectedPrevResolvedDiffuse)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWReprojectedPrevResolvedSpecular)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, EncodedReprojectionVectorTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PrevResolvedDiffuse)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PrevResolvedSpecular)
-		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
-		SHADER_PARAMETER(FVector4f, HistoryGatherUVMinMax)
-		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -922,15 +918,11 @@ void FMegaLightsViewContext::Resolve(
 
 		FReprojectPrevResolvedLightingCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FReprojectPrevResolvedLightingCS::FParameters>();
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
+		PassParameters->HistoryScreenParameters = HistoryScreenParameters;
 		PassParameters->RWReprojectedPrevResolvedDiffuse = ReprojectedPrevResolvedDiffuseUAV;
 		PassParameters->RWReprojectedPrevResolvedSpecular = ReprojectedPrevResolvedSpecularUAV;
-		PassParameters->PackedPixelDataTexture = PackedPixelData;
-		PassParameters->EncodedReprojectionVectorTexture = EncodedReprojectionVector;
 		PassParameters->PrevResolvedDiffuse = PrevResolvedDiffuse;
 		PassParameters->PrevResolvedSpecular = PrevResolvedSpecular;
-		PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
-		PassParameters->HistoryGatherUVMinMax = HistoryGatherUVMinMax;
-		PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 		PassParameters->PrevSceneColorPreExposureCorrection = View.PreExposure / View.PrevViewInfo.SceneColorPreExposure;
 
 		auto ComputeShader = View.ShaderMap->GetShader<FReprojectPrevResolvedLightingCS>();
@@ -1068,7 +1060,7 @@ void FMegaLightsViewContext::Resolve(
 				PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
 				PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();
 				PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;
-				PassParameters->PackedPixelDataTexture = PackedPixelData;
+				PassParameters->PackedPixelDataTexture = HistoryScreenParameters.PackedPixelDataTexture;
 				PassParameters->ShadingSampleIndex = SampleIt;
 				PassParameters->bSubPixelShading = bSubPixelShading ? 1u : 0u;
 				PassParameters->ShadingPassIndex = ShadingPassIndex;

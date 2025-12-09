@@ -203,14 +203,10 @@ class FMegaLightsSortLightsForDisplayCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsVolumeParameters, MegaLightsVolumeParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLighting::FHistoryScreenParameters, HistoryScreenParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWGeneralPurposeState)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWSortedLightInfo)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, EncodedReprojectionVectorTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightHashHistory)
-		SHADER_PARAMETER(FVector4f, HistoryScreenPositionScaleBias)
-		SHADER_PARAMETER(FVector4f, HistoryGatherUVMinMax)
-		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(FIntPoint, HistoryVisibleLightHashViewMinInTiles)
 		SHADER_PARAMETER(FIntPoint, HistoryVisibleLightHashViewSizeInTiles)
 		SHADER_PARAMETER(float, TransmissionSampleWeight)
@@ -721,14 +717,10 @@ void FMegaLightsViewContext::DispatchVisualizeLightsPasses()
 
 			FMegaLightsSortLightsForDisplayCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMegaLightsSortLightsForDisplayCS::FParameters>();
 			PassParameters->MegaLightsParameters = MegaLightsParameters;
+			PassParameters->HistoryScreenParameters = HistoryScreenParameters;
 			PassParameters->RWGeneralPurposeState = GraphBuilder.CreateUAV(GeneralPurposeStateBuffer);
 			PassParameters->RWSortedLightInfo = GraphBuilder.CreateUAV(SortedLightInfoBuffer, PF_R32_UINT);
-			PassParameters->PackedPixelDataTexture = PackedPixelData;
-			PassParameters->EncodedReprojectionVectorTexture = EncodedReprojectionVector;
 			PassParameters->VisibleLightHashHistory = bHasLightVisibilityHistory ? GraphBuilder.CreateSRV(LocalVisibleLightHashHistory) : nullptr;
-			PassParameters->HistoryScreenPositionScaleBias = HistoryScreenPositionScaleBias;
-			PassParameters->HistoryGatherUVMinMax = HistoryGatherUVMinMax;
-			PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 			PassParameters->HistoryVisibleLightHashViewMinInTiles = HistoryVisibleLightHashViewMinInTiles;
 			PassParameters->HistoryVisibleLightHashViewSizeInTiles = HistoryVisibleLightHashViewSizeInTiles;
 			PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();

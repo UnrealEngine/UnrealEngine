@@ -206,12 +206,11 @@ void LoadSortedLightInfo(uint SortedIndex, out uint OutForwardLightIndex, out fl
 #pragma warning(disable:7203) // Allow register spilling
 
 Texture2D<uint> PackedPixelDataTexture;
-Texture2D<uint> EncodedReprojectionVectorTexture;
+Texture2D<uint> EncodedHistoryScreenCoordTexture;
 StructuredBuffer<uint> VisibleLightHashHistory;
 
-float4 HistoryScreenPositionScaleBias;
-float4 HistoryGatherUVMinMax;
-float4 HistoryBufferSizeAndInvSize;
+float4 HistorySubPixelGridSizeAndInvSize;
+uint2 HistoryScreenCoordDecodeShift;
 uint2 HistoryVisibleLightHashViewMinInTiles;
 uint2 HistoryVisibleLightHashViewSizeInTiles;
 float TransmissionSampleWeight;
@@ -457,20 +456,18 @@ void MegaLightsSortLightsForDisplayCS(
 		VisSampleWeights = float4(1.0, 0.0, 0.0, 0.0);
 	#else
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
-		uint EncodedReprojectionVector = EncodedReprojectionVectorTexture[ScreenCoord];
+		uint EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
 
 		bool bHasValidHistory = PackedPixelData.AnyHistoryDepthValid();
 
-		float2 ScreenPosition = (ScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-		float2 ScreenVelocity = DecodeReprojectionVector(EncodedReprojectionVector);
-		float2 HistoryScreenPosition = ScreenPosition - ScreenVelocity;
-		float2 HistoryScreenUV = HistoryScreenPosition * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
-
-		HistoryScreenUV = clamp(HistoryScreenUV, HistoryGatherUVMinMax.xy, HistoryGatherUVMinMax.zw);
-		HistoryScreenUV = INVARIANT(HistoryScreenUV);
-
-		uint2 VisTileCoord00 = floor(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy / VISIBLE_LIGHT_HASH_TILE_SIZE - 0.5f);
-		float2 BilinearDistance = frac(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy / VISIBLE_LIGHT_HASH_TILE_SIZE - 0.5f);
+		uint2 VisTileCoord00;
+		float2 BilinearDistance;
+		{
+			float4 Decoded = DecodeHistoryScreenCoord(EncodedHistoryScreenCoord, HistoryScreenCoordDecodeShift, HistorySubPixelGridSizeAndInvSize.zw);
+			float2 HistoryScreenCoord = Decoded.xy + Decoded.zw + 0.5f;
+			VisTileCoord00 = floor(HistoryScreenCoord / VISIBLE_LIGHT_HASH_TILE_SIZE - 0.5f);
+			BilinearDistance = frac(HistoryScreenCoord / VISIBLE_LIGHT_HASH_TILE_SIZE - 0.5f);
+		}
 
 		VisSampleWeights.x = (1.0f - BilinearDistance.y) * (1.0f - BilinearDistance.x);
 		VisSampleWeights.y = (1.0f - BilinearDistance.y) * BilinearDistance.x;

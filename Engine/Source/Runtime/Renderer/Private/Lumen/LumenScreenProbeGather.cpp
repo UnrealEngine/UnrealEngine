@@ -1200,6 +1200,7 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenUpsampleParameters, UpsampleParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(StochasticLighting::FHistoryScreenParameters, HistoryScreenParameters)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, DiffuseIndirectHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, BackfaceDiffuseIndirectHistory)
@@ -1207,8 +1208,6 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, ShortRangeAOHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, ShortRangeGIHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, HistoryFastUpdateMode_NumFramesAccumulated)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, EncodedReprojectionVectorTexture)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, PackedPixelDataTexture)
 		SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
 		SHADER_PARAMETER(float, InvFractionOfLightingMovingForFastUpdateMode)
 		SHADER_PARAMETER(float, MaxFastUpdateModeAmount)
@@ -1216,9 +1215,6 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewMin)
 		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewSize)
 		SHADER_PARAMETER(float, ShortRangeAOTemporalNeighborhoodClampScale)
-		SHADER_PARAMETER(FVector4f,HistoryScreenPositionScaleBias)
-		SHADER_PARAMETER(FVector4f,HistoryUVMinMax)
-		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 		SHADER_PARAMETER(uint32, bIsSubstrateTileHistoryValid)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, DiffuseIndirect)
@@ -1735,7 +1731,8 @@ void InterpolateAndIntegrate(
 
 void UpdateHistoryScreenProbeGather(
 	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View, 
+	const FViewInfo& View,
+	int32 ViewIndex,
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FScreenProbeGatherCommonParameters& ScreenProbeGatherCommonParameters,
@@ -1759,9 +1756,6 @@ void UpdateHistoryScreenProbeGather(
 
 	bool bOverflowTileHistoryValid = false;
 	FIntPoint HistoryEffectiveResolution(0, 0);
-	FVector4f DiffuseIndirectHistoryScreenPositionScaleBias(1.0f, 1.0f, 0.0f, 0.0f);
-	FIntRect DiffuseIndirectHistoryViewRect(0, 0, 0, 0);
-	FVector4f HistoryBufferSizeAndInvSize(0, 0, 0, 0);
 	FRDGTextureRef OldDepthHistory = nullptr;
 	FRDGTextureRef OldNormalHistory = nullptr;
 	FRDGTextureRef OldDiffuseIndirectHistory = nullptr;
@@ -1799,9 +1793,6 @@ void UpdateHistoryScreenProbeGather(
 
 			bOverflowTileHistoryValid = Substrate::IsSubstrateEnabled() ? ClosureCount == ScreenProbeGatherState.HistorySubstrateMaxClosureCount : true;
 			HistoryEffectiveResolution = ScreenProbeGatherState.HistoryEffectiveResolution;
-			DiffuseIndirectHistoryScreenPositionScaleBias = ScreenProbeGatherState.DiffuseIndirectHistoryScreenPositionScaleBias;
-			DiffuseIndirectHistoryViewRect = ScreenProbeGatherState.DiffuseIndirectHistoryViewRect;
-			HistoryBufferSizeAndInvSize = ScreenProbeGatherState.HistoryBufferSizeAndInvSize;
 
 			if (ScreenProbeGatherState.ShortRangeGIHistoryRT)
 			{
@@ -1819,13 +1810,14 @@ void UpdateHistoryScreenProbeGather(
 		}
 	}
 
-	FRDGTextureRef EncodedReprojectionVector = FrameTemporaries.EncodedReprojectionVector.GetRenderTarget();
-	FRDGTextureRef PackedPixelData = FrameTemporaries.LumenPackedPixelData.GetRenderTarget();
+	check(FrameTemporaries.HistoryScreenParameters[ViewIndex]);
+	StochasticLighting::FHistoryScreenParameters HistoryScreenParameters = *FrameTemporaries.HistoryScreenParameters[ViewIndex];
+	HistoryScreenParameters.EncodedHistoryScreenCoordTexture = FrameTemporaries.EncodedHistoryScreenCoord.GetRenderTarget();
+	HistoryScreenParameters.PackedPixelDataTexture = FrameTemporaries.LumenPackedPixelData.GetRenderTarget();
 	
 	// If the scene render targets reallocate, toss the history so we don't read uninitialized data
 	const FIntPoint EffectiveResolution = Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
 	const FIntPoint EffectiveViewExtent = FrameTemporaries.ViewExtent;
-	const FIntRect NewHistoryViewRect = View.ViewRect;
 
 	FRDGTextureDesc DiffuseIndirectDesc = FRDGTextureDesc::Create2DArray(EffectiveResolution, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount);
 	FRDGTextureDesc RoughSpecularIndirectDesc = FRDGTextureDesc::Create2DArray(EffectiveResolution, LightingDataFormat, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, ClosureCount);
@@ -1892,6 +1884,7 @@ void UpdateHistoryScreenProbeGather(
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->UpsampleParameters = UpsampleParameters;
+		PassParameters->HistoryScreenParameters = HistoryScreenParameters;
 		PassParameters->BlueNoise = BlueNoiseUniformBuffer;
 
 		PassParameters->DiffuseIndirectHistory = OldDiffuseIndirectHistory;
@@ -1902,8 +1895,6 @@ void UpdateHistoryScreenProbeGather(
 		PassParameters->ShortRangeGI = ScreenSpaceBentNormalParameters.ShortRangeGITexture;
 		PassParameters->ShortRangeAOHistory = OldShortRangeAOHistory;
 		PassParameters->ShortRangeGIHistory = OldShortRangeGIHistory;
-		PassParameters->EncodedReprojectionVectorTexture = EncodedReprojectionVector;
-		PassParameters->PackedPixelDataTexture = PackedPixelData;
 
 		PassParameters->PrevSceneColorPreExposureCorrection = View.PreExposure / View.PrevViewInfo.SceneColorPreExposure;
 		PassParameters->InvFractionOfLightingMovingForFastUpdateMode = 1.0f / FMath::Max(GLumenScreenProbeFractionOfLightingMovingForFastUpdateMode, .001f);
@@ -1917,21 +1908,7 @@ void UpdateHistoryScreenProbeGather(
 		const float MaxFramesAccumulatedScale = 1.0f / FMath::Sqrt(FMath::Clamp(View.FinalPostProcessSettings.LumenFinalGatherLightingUpdateSpeed, .5f, 8.0f));
 		const float EditingScale = View.Family->bCurrentlyBeingEdited ? .5f : 1.0f;
 		PassParameters->MaxFramesAccumulated = FMath::RoundToInt(GLumenScreenProbeTemporalMaxFramesAccumulated * MaxFramesAccumulatedScale * EditingScale);
-		PassParameters->HistoryScreenPositionScaleBias = DiffuseIndirectHistoryScreenPositionScaleBias;
 
-		const FVector2f HistoryUVToScreenPositionScale(1.0f / PassParameters->HistoryScreenPositionScaleBias.X, 1.0f / PassParameters->HistoryScreenPositionScaleBias.Y);
-		const FVector2f HistoryUVToScreenPositionBias = -FVector2f(PassParameters->HistoryScreenPositionScaleBias.W, PassParameters->HistoryScreenPositionScaleBias.Z) * HistoryUVToScreenPositionScale;
-
-		// Pull in the max UV to exclude the region which will read outside the viewport due to bilinear filtering
-		// Add extra 1/512 in order to account for GPU texture coordinate precision
-		const float BilinearTexelOffset = 0.5f + 1.0f / 512.0f;
-		PassParameters->HistoryUVMinMax = FVector4f(
-			(DiffuseIndirectHistoryViewRect.Min.X + BilinearTexelOffset) * HistoryBufferSizeAndInvSize.Z,
-			(DiffuseIndirectHistoryViewRect.Min.Y + BilinearTexelOffset) * HistoryBufferSizeAndInvSize.W,
-			(DiffuseIndirectHistoryViewRect.Max.X - BilinearTexelOffset) * HistoryBufferSizeAndInvSize.Z,
-			(DiffuseIndirectHistoryViewRect.Max.Y - BilinearTexelOffset) * HistoryBufferSizeAndInvSize.W);
-
-		PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 		PassParameters->DiffuseIndirect = DiffuseIndirect;
 		PassParameters->LightIsMoving = LightIsMoving;
 		PassParameters->BackfaceDiffuseIndirect = BackfaceDiffuseIndirect;
@@ -1986,17 +1963,9 @@ void UpdateHistoryScreenProbeGather(
 		ScreenProbeGatherState.RoughSpecularIndirectHistoryRT = nullptr;
 		ScreenProbeGatherState.FastUpdateMode_NumFramesAccumulatedHistoryRT = nullptr;
 
-		ScreenProbeGatherState.DiffuseIndirectHistoryViewRect = NewHistoryViewRect;
-		ScreenProbeGatherState.DiffuseIndirectHistoryScreenPositionScaleBias = View.GetScreenPositionScaleBias(SceneTextures.Config.Extent, View.ViewRect);
 		ScreenProbeGatherState.LumenGatherCvars = GLumenGatherCvars;
 		ScreenProbeGatherState.HistoryEffectiveResolution = EffectiveResolution;
 		ScreenProbeGatherState.HistorySubstrateMaxClosureCount = ClosureCount;
-
-		ScreenProbeGatherState.HistoryBufferSizeAndInvSize = FVector4f(
-			SceneTextures.Config.Extent.X,
-			SceneTextures.Config.Extent.Y,
-			1.0f / SceneTextures.Config.Extent.X,
-			1.0f / SceneTextures.Config.Extent.Y);
 
 		if (GLumenScreenProbeTemporalFilter != 0)
 		{
@@ -2712,6 +2681,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	UpdateHistoryScreenProbeGather(
 		GraphBuilder,
 		View,
+		ViewIndex,
 		SceneTextures,
 		FrameTemporaries,
 		ScreenProbeGatherCommonParameters,

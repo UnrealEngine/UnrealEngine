@@ -31,7 +31,7 @@ RWTexture2D<float> RWDepthTexture;
 RWTexture2D<float4> RWNormalTexture;
 RWTexture2DArray<uint> RWLumenTileBitmask;
 RWTexture2D<uint> RWMegaLightsTileBitmask;
-RWTexture2D<uint> RWEncodedReprojectionVector;
+RWTexture2D<uint> RWEncodedHistoryScreenCoord;
 RWTexture2DArray<uint> RWLumenPackedPixelData;
 RWTexture2D<uint> RWMegaLightsPackedPixelData;
 
@@ -40,9 +40,11 @@ float4 HistoryScreenPositionScaleBias;
 float4 HistoryUVMinMax;
 float4 HistoryGatherUVMinMax;
 float4 HistoryBufferSizeAndInvSize;
+float4 HistorySubPixelGridSizeAndInvSize;
 float LumenHistoryDistanceThreshold;
 float LumenHistoryDistanceThresholdForFoliage;
 float LumenHistoryNormalCosThreshold;
+uint2 HistoryScreenCoordDecodeShift;
 uint2 DownsampledViewMin2x1;
 uint2 DownsampledViewMin2x2;
 uint2 DownsampledViewSize2x1;
@@ -737,28 +739,27 @@ void StochasticLightingTileClassificationMarkCS(
 			#endif
 
 			float3 HistoryScreenPosition = GetHistoryScreenPosition(ScreenPosition, ScreenUV, ConvertToDeviceZ(Material.SceneDepth));
-
-			// Encode and write out reprojection vector
-			{
-				float2 ScreenVelocity = ScreenPosition - HistoryScreenPosition.xy;
-				uint EncodedReprojectionVector = EncodeReprojectionVector(ScreenVelocity);
-
-				RWEncodedReprojectionVector[ScreenCoord] = EncodedReprojectionVector;
-
-				ScreenVelocity = DecodeReprojectionVector(EncodedReprojectionVector);
-				HistoryScreenPosition.xy = ScreenPosition - ScreenVelocity;
-			}
-
 			float2 HistoryScreenUV = HistoryScreenPosition.xy * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
 
 			bool bHistoryWasOnScreen = all(HistoryScreenUV >= HistoryUVMinMax.xy) && all(HistoryScreenUV <= HistoryUVMinMax.zw);
-			if (bHistoryWasOnScreen)
+			float2 HistoryScreenCoord;
+			half2 HistoryBilinearWeights;
+
+			// Encode and write out HistoryScreenCoord with subpixel precision
 			{
 				HistoryScreenUV = clamp(HistoryScreenUV, HistoryGatherUVMinMax.xy, HistoryGatherUVMinMax.zw);
-				HistoryScreenUV = INVARIANT(HistoryScreenUV);
+				HistoryScreenCoord = HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f;
 
-				uint2 HistoryScreenCoord = floor(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
-				half2 HistoryBilinearWeights = half2(frac(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f));
+				uint Encoded = EncodeHistoryScreenCoord(HistoryScreenCoord, HistorySubPixelGridSizeAndInvSize.xy);
+				RWEncodedHistoryScreenCoord[ScreenCoord] = Encoded;
+				
+				float4 Decoded = DecodeHistoryScreenCoord(Encoded, HistoryScreenCoordDecodeShift, HistorySubPixelGridSizeAndInvSize.zw);
+				HistoryScreenCoord = Decoded.xy;
+				HistoryBilinearWeights = half2(Decoded.zw);
+			}
+
+			if (bHistoryWasOnScreen)
+			{
 				float2 HistoryGatherUV = (HistoryScreenCoord + 1.0f) * HistoryBufferSizeAndInvSize.zw;
 
 				float4 HistorySampleSceneDepth4 = DepthHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
@@ -791,11 +792,11 @@ void StochasticLightingTileClassificationMarkCS(
 					float3 PrevTranslatedHistoryWorldPosition10 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition10, HistorySampleSceneDepth4.y), HistorySampleSceneDepth4.y, 1), View.PrevScreenToTranslatedWorld).xyz;
 					DistanceToHistoryValue.y = abs(dot(float4(PrevTranslatedHistoryWorldPosition10, -1), PrevTranslatedPrevScenePlane));
 
-					float2 HistoryScreenPosition01 = (HistoryGatherUV01 - HistoryUVToScreenPositionScaleBias.wz) / HistoryScreenPositionScaleBias.xy;
+					float2 HistoryScreenPosition01 = (HistoryGatherUV01 - HistoryScreenPositionScaleBias.wz) / HistoryScreenPositionScaleBias.xy;
 					float3 PrevTranslatedHistoryWorldPosition01 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition01, HistorySampleSceneDepth4.z), HistorySampleSceneDepth4.z, 1), View.PrevScreenToTranslatedWorld).xyz;
 					DistanceToHistoryValue.z = abs(dot(float4(PrevTranslatedHistoryWorldPosition01, -1), PrevTranslatedPrevScenePlane));
 
-					float2 HistoryScreenPosition11 = (HistoryGatherUV11 - HistoryUVToScreenPositionScaleBias.wz) / HistoryScreenPositionScaleBias.xy;
+					float2 HistoryScreenPosition11 = (HistoryGatherUV11 - HistoryScreenPositionScaleBias.wz) / HistoryScreenPositionScaleBias.xy;
 					float3 PrevTranslatedHistoryWorldPosition11 = mul(float4(GetScreenPositionForProjectionType(HistoryScreenPosition11.xy, HistorySampleSceneDepth4.w), HistorySampleSceneDepth4.w, 1), View.PrevScreenToTranslatedWorld).xyz;
 					DistanceToHistoryValue.w = abs(dot(float4(PrevTranslatedHistoryWorldPosition11, -1), PrevTranslatedPrevScenePlane));
 				#else

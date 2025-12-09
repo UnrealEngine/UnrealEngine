@@ -41,6 +41,11 @@ class FViewUniformShaderParameters;
 class FRDGScatterUploadBuilder;
 struct FLumenPageTableEntry;
 
+namespace StochasticLighting
+{
+	class FHistoryScreenParameters;
+}
+
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLumenCardScene, )
 	SHADER_PARAMETER(uint32, NumCards)
 	SHADER_PARAMETER(uint32, NumMeshCards)
@@ -939,6 +944,8 @@ struct FLumenSceneFrameTemporaries
 	bool bReallocateAtlas = false;
 
 	TArray<FLumenViewOrigin, TFixedAllocator<LUMEN_MAX_VIEWS>> ViewOrigins;
+	// Only non-resource paramters are populated
+	TArray<const StochasticLighting::FHistoryScreenParameters*, TInlineAllocator<LUMEN_MAX_VIEWS>> HistoryScreenParameters;
 
 	FIntPoint ViewExtent;
 	
@@ -973,7 +980,7 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT LumenTileBitmask;
 	FLumenSharedRT MegaLightsTileBitmask;
 
-	FLumenSharedRT EncodedReprojectionVector;
+	FLumenSharedRT EncodedHistoryScreenCoord;
 	FLumenSharedRT LumenPackedPixelData;
 	FLumenSharedRT MegaLightsPackedPixelData;
 	FLumenSharedRT MegaLightsLightSamplingCostEstimate;

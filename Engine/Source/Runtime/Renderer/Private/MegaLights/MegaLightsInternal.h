@@ -6,6 +6,7 @@
 #include "RendererPrivate.h"
 #include "BlueNoise.h"
 #include "MegaLightsDefinitions.h"
+#include "StochasticLighting/StochasticLighting.h"
 
 BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
@@ -261,16 +262,7 @@ public:
 		const FSceneViewFamily& InViewFamily,
 		const FScene* InScene,
 		const FSceneTextures& InSceneTextures,
-		bool bInUseVSM)
-		: GraphBuilder(InGraphBuilder)
-		, ViewIndex(InViewIndex)
-		, View(InView)
-		, ViewFamily(InViewFamily)
-		, Scene(InScene)
-		, SceneTextures(InSceneTextures)
-		, bUseVSM(bInUseVSM)
-	{
-	}
+		bool bInUseVSM);
 
 	FRDGTextureRef TileClassificationMark(uint32 ShadingPassIndex, ERDGPassFlags ComputePassFlags);
 
@@ -450,10 +442,7 @@ private:
 
 	TArray<int32> ShadingTileTypes;
 
-	FVector4f HistoryScreenPositionScaleBias = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-	FVector4f HistoryUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-	FVector4f HistoryGatherUVMinMax = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-	FVector4f HistoryBufferSizeAndInvSize = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	StochasticLighting::FHistoryScreenParameters HistoryScreenParameters;
 	FIntPoint HistoryVisibleLightHashViewMinInTiles = 0;
 	FIntPoint HistoryVisibleLightHashViewSizeInTiles = 0;
 	FRDGTextureRef DiffuseLightingHistory = nullptr;
@@ -469,9 +458,6 @@ private:
 	FRDGTextureRef PrevResolvedSpecular = nullptr;
 	FRDGTextureRef ReprojectedPrevResolvedDiffuse = nullptr;
 	FRDGTextureRef ReprojectedPrevResolvedSpecular = nullptr;
-
-	FRDGTextureRef EncodedReprojectionVector = nullptr;
-	FRDGTextureRef PackedPixelData = nullptr;
 
 	FRDGTextureRef LightSamplingCostEstimate = nullptr;
 
