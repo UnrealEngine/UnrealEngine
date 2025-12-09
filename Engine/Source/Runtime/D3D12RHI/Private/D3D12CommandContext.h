@@ -230,7 +230,7 @@ public:
 	void SignalManualFence(ID3D12Fence* Fence, uint64 Value);
 
 	// Inserts a command that waits the specified D3D12 fence object.
-	void WaitManualFence(ID3D12Fence* Fence, uint64 Value);
+	void WaitManualFence(ID3D12Fence* Fence, uint64 Value, const TSharedPtr<std::atomic<bool>>& bHasSignalled);
 
 	// Inserts a timestamp query command. "Target" specifies the optional 
 	// location the result will be written to by the interrupt handler thread.

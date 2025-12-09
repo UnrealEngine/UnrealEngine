@@ -255,17 +255,17 @@ void FD3D12ContextCommon::SignalManualFence(ID3D12Fence* Fence, uint64 Value)
 		CloseCommandList();
 	}
 
-	GetPayload(EPhase::Signal)->ManualFencesToSignal.Emplace(Fence, Value);
+	GetPayload(EPhase::Signal)->ManualFencesToSignal.Emplace(Fence, Value, nullptr);
 }
 
-void FD3D12ContextCommon::WaitManualFence(ID3D12Fence* Fence, uint64 Value)
+void FD3D12ContextCommon::WaitManualFence(ID3D12Fence* Fence, uint64 Value, const TSharedPtr<std::atomic<bool>>& bHasSignalled)
 {
 	if (IsPendingCommands())
 	{
 		CloseCommandList();
 	}
 
-	GetPayload(EPhase::Wait)->ManualFencesToWait.Emplace(Fence, Value);
+	GetPayload(EPhase::Wait)->ManualFencesToWait.Emplace(Fence, Value, bHasSignalled);
 }
 
 FD3D12QueryLocation FD3D12ContextCommon::AllocateQuery(ED3D12QueryType Type, void* Target)

@@ -753,13 +753,13 @@ void FD3D12DynamicRHI::RHISignalManualFence(FRHICommandList& RHICmdList, ID3D12F
 	Context.SignalManualFence(Fence, Value);
 }
 
-void FD3D12DynamicRHI::RHIWaitManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value)
+void FD3D12DynamicRHI::RHIWaitManualFence(FRHICommandList& RHICmdList, ID3D12Fence* Fence, uint64 Value, const TSharedPtr<std::atomic<bool>>& bHasSignalled)
 {
 	checkf(FRHIGPUMask::All() == FRHIGPUMask::GPU0(), TEXT("RHIWaitManualFence cannot be used by multi-GPU code"));
 	const uint32 GPUIndex = 0;
 
 	FD3D12CommandContext& Context = FD3D12CommandContext::Get(RHICmdList, GPUIndex);
-	Context.WaitManualFence(Fence, Value);
+	Context.WaitManualFence(Fence, Value, bHasSignalled);
 }
 
 void FD3D12DynamicRHI::RHIVerifyResult(ID3D12Device* Device, HRESULT Result, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line, FString Message) const

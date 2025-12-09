@@ -547,7 +547,8 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 	if (bHaveTexture && (RHIGetInterfaceType() == ERHIInterfaceType::D3D12))
 	{
 		uint64 SyncFenceValue;
-		TRefCountPtr<IUnknown> SyncCommon = GetSync(SyncFenceValue);
+		TSharedPtr<std::atomic<bool>> bFenceSignalled;
+		TRefCountPtr<IUnknown> SyncCommon = GetSync(SyncFenceValue, bFenceSignalled);
 		if (SyncCommon)
 		{
 			//
@@ -557,9 +558,9 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 			HRESULT Result = SyncCommon->QueryInterface(__uuidof(ID3D12Fence), (void**)SyncFence.GetInitReference());
 			if (SUCCEEDED(Result))
 			{
-				RHICmdList.EnqueueLambda([SyncFence, SyncFenceValue](FRHICommandList& RHICmdList)
+				RHICmdList.EnqueueLambda([SyncFence, SyncFenceValue, bFenceSignalled](FRHICommandList& RHICmdList)
 				{
-					GetID3D12DynamicRHI()->RHIWaitManualFence(RHICmdList, SyncFence, SyncFenceValue);
+					GetID3D12DynamicRHI()->RHIWaitManualFence(RHICmdList, SyncFence, SyncFenceValue, bFenceSignalled);
 				});
 				return true;
 			}
@@ -640,8 +641,9 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 	}
 
 	uint64 SyncValue = 0;
+	TSharedPtr<std::atomic<bool>> bFenceSignalled;
 	TRefCountPtr<IUnknown> TextureCommon = GetTextureD3D();
-	TRefCountPtr<IUnknown> SyncCommon = GetSync(SyncValue);
+	TRefCountPtr<IUnknown> SyncCommon = GetSync(SyncValue, bFenceSignalled);
 
 #ifdef ELECTRA_HAVE_DX11
 	// DX11 texture?
@@ -696,18 +698,20 @@ float FElectraTextureSample::GetSampleDataScale(bool b10Bit) const
 }
 
 
-TRefCountPtr<IUnknown> FElectraTextureSample::GetSync(uint64& OutSyncValue)
+TRefCountPtr<IUnknown> FElectraTextureSample::GetSync(uint64& OutSyncValue, TSharedPtr<std::atomic<bool>>& OutFenceSignalled)
 {
 	if (TextureDX11)
 	{
 		TRefCountPtr<IUnknown> KeyedMutex;
 		/*HRESULT Result =*/ TextureDX11->QueryInterface(_uuidof(IDXGIKeyedMutex), (void**)&KeyedMutex);
 		OutSyncValue = 0;
+		OutFenceSignalled = nullptr;
 		return KeyedMutex;
 	}
 	else if (TextureDX12)
 	{
 		OutSyncValue = FenceValue;
+		OutFenceSignalled = FenceSignalled;
 		return static_cast<IUnknown*>(D3DFence.GetReference());
 	}
 	return nullptr;

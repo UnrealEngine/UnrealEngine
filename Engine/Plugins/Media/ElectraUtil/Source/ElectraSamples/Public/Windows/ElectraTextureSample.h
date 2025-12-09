@@ -70,7 +70,7 @@ public:
 		return ConverterInfoFlags_PreprocessOnly;
 	}
 
-	ELECTRASAMPLES_API TRefCountPtr<IUnknown> GetSync(uint64& OutSyncValue);
+	ELECTRASAMPLES_API TRefCountPtr<IUnknown> GetSync(uint64& OutSyncValue, TSharedPtr<std::atomic<bool>>& OutFenceSignalled);
 	ELECTRASAMPLES_API TRefCountPtr<IUnknown> GetTextureD3D() const;
 
 
@@ -102,6 +102,7 @@ public:
 	FIntPoint TextureDX12Dim {0, 0};
 	TRefCountPtr<ID3D12Fence> D3DFence;
 	uint64 FenceValue = 0;
+	TSharedPtr<std::atomic<bool>> FenceSignalled;
 	TRefCountPtr<ID3D12Resource> DecoderOutputResource;
 	TRefCountPtr<ID3D12CommandAllocator> D3DCmdAllocator;
 	TRefCountPtr<ID3D12GraphicsCommandList> D3DCmdList;

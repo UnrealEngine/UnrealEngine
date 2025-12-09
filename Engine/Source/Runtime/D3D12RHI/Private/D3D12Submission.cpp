@@ -413,6 +413,23 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 						Payload->SyncPointsToWait.Index++;
 						bProgress = true;
 					}
+
+					while (Payload->ManualFencesToWait.Index < Payload->ManualFencesToWait.Num())
+					{
+						FD3D12PayloadBase::FManualFence& ManualFence = Payload->ManualFencesToWait[Payload->ManualFencesToWait.Index];
+						if (ManualFence.bHasSignalled != nullptr && !(*ManualFence.bHasSignalled))
+						{
+							// The CPU-side submit action for a manual fence has not happened yet.
+							// Don't process this payload until that has, otherwise we can deadlock due to inversion of submission order.
+							// Skip processing this queue, and move on to the next. We will retry later when
+							// further work is submitted, which may contain the fence we need.
+							Result.Status |= EQueueStatus::Pending;
+							return;
+						}
+
+						Payload->ManualFencesToWait.Index++;
+						bProgress = true;
+					}
 				
 					// All necessary sync points have been resolved.
 					Payload->SyncPointsToWait = {};
@@ -670,8 +687,9 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 		}
 
 		// Wait for manual fences
-		for (auto& [LocalFence, Value] : Payload->ManualFencesToWait)
+		for (auto& [LocalFence, Value, bFenceSignalled] : Payload->ManualFencesToWait)
 		{
+			checkf(!bFenceSignalled.IsValid() || *bFenceSignalled, TEXT("The signal operation for a provided manual D3D12 fence has not yet happened."));
 			VERIFYD3D12RESULT(Queue.D3DCommandQueue->Wait(LocalFence, Value));
 		}
 	};
@@ -762,9 +780,13 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 		FD3D12Queue& Queue = Payload->Queue;
 
 		// Signal any manual fences
-		for (auto& [ManualFence, Value] : Payload->ManualFencesToSignal)
+		for (auto& [ManualFence, Value, bFenceSignalled] : Payload->ManualFencesToSignal)
 		{
 			VERIFYD3D12RESULT(Queue.D3DCommandQueue->Signal(ManualFence, Value));
+			if (bFenceSignalled)
+			{
+				*bFenceSignalled = true;
+			}
 		}
 
 		// Signal the queue fence

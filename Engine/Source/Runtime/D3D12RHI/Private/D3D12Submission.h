@@ -218,10 +218,14 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 		// The value to signal the fence with.
 		uint64 Value;
 
+		// Optional bool pointer to check whether this fence has been signalled
+		TSharedPtr<std::atomic<bool>> bHasSignalled;
+
 		FManualFence() = default;
-		FManualFence(TRefCountPtr<ID3D12Fence>&& Fence, uint64 Value)
+		FManualFence(TRefCountPtr<ID3D12Fence>&& Fence, uint64 Value, const TSharedPtr<std::atomic<bool>>& bHasSignalled)
 			: Fence(MoveTemp(Fence))
 			, Value(Value)
+			, bHasSignalled(bHasSignalled)
 		{}
 	};
 
@@ -243,7 +247,11 @@ struct FD3D12PayloadBase : public FD3D12PayloadBaseFixLayout
 		uint64 Value;
 	};
 	TArray<FQueueFence, TInlineAllocator<GD3D12MaxNumQueues>> QueueFencesToWait;
-	TArray<FManualFence> ManualFencesToWait;
+	struct : TArray<FManualFence>
+	{
+		int32 Index = 0;
+
+	} ManualFencesToWait;
 
 	void AddQueueFenceWait(FD3D12Fence& Fence, uint64 Value);
 
