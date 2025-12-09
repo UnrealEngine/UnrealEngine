@@ -4,6 +4,7 @@
 
 #include "Misc/PackageName.h"
 #include "StructUtils/StructView.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/Linker.h"
 #include "UObject/CoreRedirects.h"
@@ -126,6 +127,35 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 {
 	Ar.UsingCustomVersion(GInstancedStructCustomVersion.GUID);
 
+	const FInstancedStruct* DefaultInstancedStruct = static_cast<const FInstancedStruct*>(Defaults);
+
+	auto SerializeWithDefaults = [Self = this, &Ar, DefaultInstancedStruct](UScriptStruct* ScriptStruct)
+		{
+			const bool bSameStruct = DefaultInstancedStruct && DefaultInstancedStruct->GetScriptStruct() == ScriptStruct;
+			if (bSameStruct)
+			{
+				// Use the parent Defaults
+				ScriptStruct->SerializeItem(Ar, Self->GetMutableMemory(), DefaultInstancedStruct->GetMemory());
+			}
+			else if (UScriptStruct::ICppStructOps* TheCppStructOps = ScriptStruct->GetCppStructOps(); TheCppStructOps && !TheCppStructOps->HasZeroConstructor())
+			{
+				// Create a temporary struct on the stack. The struct has default values.
+				const int32 MinAlignment = ScriptStruct->GetMinAlignment();
+				const int32 RequiredSize = ScriptStruct->GetStructureSize();
+				TArray<uint8, TInlineAllocator<64>> TmpMemoryBuffer;
+				TmpMemoryBuffer.SetNumUninitialized(FMath::Max(1, RequiredSize) + FMath::Max(0, MinAlignment - (int32)MIN_ALIGNMENT));
+				void* TempMemory = Align(TmpMemoryBuffer.GetData(), MinAlignment);
+				ScriptStruct->InitializeStruct(TempMemory);
+				ScriptStruct->SerializeItem(Ar, Self->GetMutableMemory(), TempMemory);
+				ScriptStruct->DestroyStruct(TempMemory);
+			}
+			else
+			{
+				// Serialize without defaults
+				ScriptStruct->SerializeItem(Ar, Self->GetMutableMemory(), nullptr);
+			}
+		};
+
 	if (Ar.IsLoading())
 	{
 		const int32 CustomVersion = Ar.CustomVer(GInstancedStructCustomVersion.GUID);
@@ -161,7 +191,14 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 		// Initialize only if the type changes.
 		if (ScriptStruct != SerializedScriptStruct)
 		{
-			InitializeAs(SerializedScriptStruct);
+			if (DefaultInstancedStruct && DefaultInstancedStruct->GetScriptStruct() == SerializedScriptStruct)
+			{
+				InitializeAs(SerializedScriptStruct, DefaultInstancedStruct->GetMemory());
+			}
+			else
+			{
+				InitializeAs(SerializedScriptStruct);
+			}
 		}
 
 		// Size of the serialized memory
@@ -183,7 +220,7 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 		}
 		else if (ScriptStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
 		{
-			ConstCast(ScriptStruct)->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
+			SerializeWithDefaults(ConstCast(ScriptStruct));
 		}
 	}
 	else if (Ar.IsSaving())
@@ -197,7 +234,7 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 		{
 			// If saving a duplicated UDS, save the primary type instead, so that the data is loaded with the original struct.
 			// This is used as part of the user defined struct reinstancing logic.
-			UUserDefinedStruct* PrimaryUserDefinedStruct = UserDefinedStruct->PrimaryStruct.Get(); 
+			UUserDefinedStruct* PrimaryUserDefinedStruct = UserDefinedStruct->PrimaryStruct.Get();
 			Ar << PrimaryUserDefinedStruct;
 		}
 		else
@@ -215,7 +252,7 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 		const int64 InitialOffset = Ar.Tell(); // Position before struct serialization to compute its serial size
 		if (ScriptStruct != nullptr && ensureMsgf(GetMutableMemory() != nullptr, TEXT("A valid script struct should always have allocated memory")))
 		{
-			ConstCast(ScriptStruct)->SerializeItem(Ar, GetMutableMemory(), /* Defaults */ nullptr);
+			SerializeWithDefaults(ConstCast(ScriptStruct));
 		}
 		const int64 FinalOffset = Ar.Tell(); // Keep current offset to reset the archive pos after write the serial size
 

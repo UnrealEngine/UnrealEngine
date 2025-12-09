@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StructUtils/InstancedStructContainer.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Linker.h"
 
 #if WITH_EDITOR
@@ -505,8 +506,10 @@ bool FInstancedStructContainer::Identical(const FInstancedStructContainer* Other
 	return bResult;
 }
 
-bool FInstancedStructContainer::Serialize(FArchive& Ar)
+bool FInstancedStructContainer::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const void* Defaults)
 {
+	const FInstancedStructContainer* DefaultInstancedStructContainer = static_cast<const FInstancedStructContainer*>(Defaults);
+
 	enum class EVersion : uint8
 	{
 		InitialVersion = 0,
@@ -527,6 +530,36 @@ bool FInstancedStructContainer::Serialize(FArchive& Ar)
 
 	int32 NumItemsSerialized = NumItems;
 	Ar << NumItemsSerialized;
+
+	auto SerializeWithDefaults = [Self = this, &Ar, DefaultInstancedStructContainer](const FItem& Item, int32 Index)
+		{
+			const bool bSameStruct = DefaultInstancedStructContainer
+				&& DefaultInstancedStructContainer->IsValidIndex(Index)
+				&& DefaultInstancedStructContainer->GetItem(Index).ScriptStruct == Item.ScriptStruct;
+			if (bSameStruct)
+			{
+				// Use the parent Defaults
+				const void* DefaultMemory = DefaultInstancedStructContainer->Memory + DefaultInstancedStructContainer->GetItem(Index).Offset;
+				ConstCast(Item.ScriptStruct)->SerializeItem(Ar, Self->Memory + Item.Offset, DefaultMemory);
+			}
+			else if (UScriptStruct::ICppStructOps* TheCppStructOps = Item.ScriptStruct->GetCppStructOps(); TheCppStructOps && !TheCppStructOps->HasZeroConstructor())
+			{
+				// Create a temporary struct on the stack. The struct has default values.
+				const int32 MinAlignment = Item.ScriptStruct->GetMinAlignment();
+				const int32 RequiredSize = Item.ScriptStruct->GetStructureSize();
+				TArray<uint8, TInlineAllocator<64>> TmpMemoryBuffer;
+				TmpMemoryBuffer.SetNumUninitialized(FMath::Max(1, RequiredSize) + FMath::Max(0, MinAlignment - (int32)MIN_ALIGNMENT));
+				void* TempMemory = Align(TmpMemoryBuffer.GetData(), MinAlignment);
+				ConstCast(Item.ScriptStruct)->InitializeStruct(TempMemory);
+				ConstCast(Item.ScriptStruct)->SerializeItem(Ar, Self->Memory + Item.Offset, TempMemory);
+				ConstCast(Item.ScriptStruct)->DestroyStruct(TempMemory);
+			}
+			else
+			{
+				// Serialize without defaults
+				ConstCast(Item.ScriptStruct)->SerializeItem(Ar, Self->Memory + Item.Offset, nullptr);
+			}
+		};
 
 	if (NumItemsSerialized > 0)
 	{
@@ -573,7 +606,7 @@ bool FInstancedStructContainer::Serialize(FArchive& Ar)
 				}
 				else if (Item.ScriptStruct != nullptr)
 				{
-					ConstCast(Item.ScriptStruct)->SerializeItem(Ar, Memory + Item.Offset, /* Defaults */ nullptr);
+					SerializeWithDefaults(Item, Index);
 				}
 			}
 		}
@@ -616,7 +649,7 @@ bool FInstancedStructContainer::Serialize(FArchive& Ar)
 				const int64 InitialOffset = Ar.Tell(); // Position before struct serialization to compute its serial size
 				if (Item.ScriptStruct != nullptr)
 				{
-					ConstCast(Item.ScriptStruct)->SerializeItem(Ar, Memory + Item.Offset, /* Defaults */ nullptr);
+					SerializeWithDefaults(Item, Index);
 				}
 				const int64 FinalOffset = Ar.Tell(); // Keep current offset to reset the archive pos after write the serial size
 
