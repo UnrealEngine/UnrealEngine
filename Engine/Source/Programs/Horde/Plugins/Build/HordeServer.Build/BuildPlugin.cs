@@ -217,6 +217,7 @@ namespace HordeServer
 				services.AddHostedService(provider => provider.GetRequiredService<DeviceService>());
 				services.AddHostedService<DeviceReportService>();
 				services.AddHostedService(provider => provider.GetRequiredService<TestDataService>());
+				services.AddHostedService<TestHealthService>();
 
 				if (_staticConfig.Commits.ReplicateMetadata)
 				{
