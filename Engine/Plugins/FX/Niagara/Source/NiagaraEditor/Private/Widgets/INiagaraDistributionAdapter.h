@@ -134,6 +134,9 @@ public:
 	/** Gets a curve value for the specified channel */
 	virtual FRichCurve* GetCurveValue(int32 ChannelIndex) = 0;
 
+	/** Notifies this distribution adapter that a curve from GetCurveValue has been modified externally. */
+	virtual void NotifyCurveValueChangedExternally(int32 ChannelIndex) = 0;
+
 	/** Set a curve value for the specified channel */
 	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue, bool bShouldTransact = true) = 0;
 

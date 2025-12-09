@@ -152,10 +152,17 @@ namespace
 			TUniquePtr<FNiagaraDistributionCurveEditorModel> NewCurve = MakeUnique<FNiagaraDistributionCurveEditorModel>(DistributionAdapter.ToSharedRef(), ChannelIndex);
 			NewCurve->SetShortDisplayName(CurveName);
 			NewCurve->SetColor(CurveColor);
+			NewCurve->OnCurveModified().AddSP(this, &FNiagaraDistributionCurveEditorDetailsTreeItem::OnCurveChanged);
 			OutCurveModels.Add(MoveTemp(NewCurve));
 		}
 
 		virtual bool PassesFilter(const FCurveEditorTreeFilter* InFilter) const override { return true; }
+
+	private:
+		void OnCurveChanged()
+		{
+			DistributionAdapter->NotifyCurveValueChangedExternally(ChannelIndex);
+		}
 
 	private:
 		TSharedPtr<INiagaraDistributionAdapter>	DistributionAdapter;

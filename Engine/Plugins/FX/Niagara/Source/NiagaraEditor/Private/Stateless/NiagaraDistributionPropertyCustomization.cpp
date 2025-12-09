@@ -671,6 +671,14 @@ public:
 		return nullptr;
 	}
 
+	virtual void NotifyCurveValueChangedExternally(int32 ChannelIndex) override
+	{
+		if (PropertyHandle.IsValid())
+		{
+			PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+		}
+	}
+
 	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue, bool bShouldTransact) override
 	{
 		UObject* OwnerObject = OwnerObjectWeak.Get();
