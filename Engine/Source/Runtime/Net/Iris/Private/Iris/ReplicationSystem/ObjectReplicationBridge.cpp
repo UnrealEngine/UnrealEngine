@@ -1117,6 +1117,7 @@ void UObjectReplicationBridge::RemoveCreationDependencyLink(FNetRefHandle Parent
 
 bool UObjectReplicationBridge::WriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle)
 {
+	UE_IRIS_PARALLEL_EXPR(FScopeLock ScopeLock(&WriteNetRefHandleCreationCS));
 	using namespace UE::Net;
 	using namespace UE::Net::Private;
 

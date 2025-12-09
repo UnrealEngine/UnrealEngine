@@ -13,6 +13,7 @@
 #include "Serialization/CustomVersion.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/NetworkGuid.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "GameFramework/OnlineReplStructs.h"
 #include "GameFramework/UpdateLevelVisibilityLevelInfo.h"
 #include "Engine/NetDriver.h"
@@ -659,6 +660,11 @@ public:
 
 private:
 	FCustomVersionContainer NetworkCustomVersions;
+
+public:
+#if UE_SUPPORT_PARALLEL_IRIS
+	FTransactionallySafeCriticalSection& GetSharedNetTickMutex();
+#endif // UE_SUPPORT_PARALLEL_IRIS
 
 public:
 

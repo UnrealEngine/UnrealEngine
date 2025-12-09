@@ -230,11 +230,16 @@ struct FNetDriverDefinition
 	UPROPERTY()
 	int32 MaxChannelsOverride;
 
+	/** Runs the Server Net Connection Tick in parallel */
+	UPROPERTY()
+	bool bRunParallelConnectionTick;
+
 	FNetDriverDefinition() :
 		DefName(NAME_None),
 		DriverClassName(NAME_None),
 		DriverClassNameFallback(NAME_None),
-		MaxChannelsOverride(INDEX_NONE)
+		MaxChannelsOverride(INDEX_NONE),
+		bRunParallelConnectionTick(false)
 	{
 	}
 };
@@ -281,6 +286,12 @@ struct FIrisNetDriverConfig
 	 */
 	UPROPERTY()
 	EReplicationSystem PreferredReplicationSystem = EReplicationSystem::Default;
+
+	/**
+	 * If true, and Iris is used as the replication system then NetConnection::Tick can be run in parallel on the server for this NetDriver
+	 */
+	UPROPERTY()
+	bool bCanUseParallelNetConnectionTick = false;
 };
 
 
@@ -3278,6 +3289,9 @@ public:
 
 	/** Returns true if the netdriver will run with Iris enable. */
 	ENGINE_API bool WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriverDefinition, FName InNetDriverName) const;
+
+	/** Returns true if the netdriver will run server NetConnection::Tick in parallel (only when using Iris) */
+	ENGINE_API bool WillNetDriverUseParallelNetConnectionTick(const FWorldContext& Context, const FName InNetDriverDefinition, const FName InNetDriverName) const;
 	
 	/** A configurable list of actors that are automatically spawned upon server startup (just prior to InitGame) */
 	UPROPERTY(config)

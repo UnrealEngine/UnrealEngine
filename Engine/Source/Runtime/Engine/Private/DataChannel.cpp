@@ -254,10 +254,10 @@ namespace DataChannelInternal
 	*/
 	TArray<FSubObjectReplicatedInfo> LegacySubObjectsCollected;
 
-    /**
+	/**
 	* The subobjects actually replicated into the bunch.
 	* This list is static to prevent memory overhead on every actor channel.
-    * It is emptied at the end of every call to UActorChannel::ReplicateActor()
+	* It is emptied at the end of every call to UActorChannel::ReplicateActor()
 	*/
 	TArray<FSubObjectReplicatedInfo> ReplicatedSubObjectsTracker;
 #endif

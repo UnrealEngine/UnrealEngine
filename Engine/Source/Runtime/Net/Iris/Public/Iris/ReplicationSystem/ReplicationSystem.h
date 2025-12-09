@@ -64,6 +64,7 @@ namespace UE::Net
 		class FReplicationSystemImpl;
 		class FReplicationSystemInternal;
 		class FObjectReferenceCache;
+		class FNetStatsContext;
 	}
 }
 
@@ -802,6 +803,11 @@ public:
 	IRISCORE_API void StopParallelPhase();
 	IRISCORE_API bool IsInParallelPhase() const;
 
+	// Used to provide a NetStatsContext for the FNetSerializationContext - thread safe
+	IRISCORE_API UE::Net::Private::FNetStatsContext* AcquireStatsForSerializationContext();
+	// Used to free any aquired NetStatsContext used by this SerializationContext  thread safe
+	IRISCORE_API void ReleaseStatsForSerializationContext(UE::Net::Private::FNetStatsContext* NetStatsContext);
+
 	/** Function to query if a particular replicated object is relevant to a connection or not. */
 	UE_EXPERIMENTAL(5.7, "IsRelevantForConnection() is experimental and should not be used.")
 	IRISCORE_API bool IsRelevantForConnection(FNetRefHandle NetRefHandle, uint32 ConnectionId) const;
@@ -911,6 +917,28 @@ inline UReplicationSystem* GetReplicationSystem(uint32 Id)
 {
 	return Id >= static_cast<uint32>(FReplicationSystemFactory::ReplicationSystems.Num()) ? nullptr : FReplicationSystemFactory::ReplicationSystems[Id];
 }
+
+/**
+* A helper RAII class to allow thread-safe access to FNetStatsContext
+* If created within a ParallelPhase, the constructor acquires a ChildNetStatsContext,
+* otherwise it falls back to the ParentNetStatsContext. This means that we do not
+* lock any mutexes for the duration of this object, only briefly inside AcquireChildNetStatsContext
+*/
+class FScopedNetStatsContext
+{
+public:
+	
+	IRISCORE_API explicit FScopedNetStatsContext(UReplicationSystem* const InReplicationSystem);
+
+	IRISCORE_API ~FScopedNetStatsContext();
+
+	IRISCORE_API Private::FNetStatsContext* GetRawPtr();
+
+private:
+	class Private::FNetStatsContext* StoredNetStatsContext = nullptr;
+	UReplicationSystem* StoredReplicationSystem = nullptr;
+	bool bWasAcquiredInParallelPhase = false;
+};
 
 } // end namespace UE::Net
 

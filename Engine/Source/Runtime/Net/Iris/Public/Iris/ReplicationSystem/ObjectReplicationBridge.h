@@ -685,6 +685,11 @@ private:
 
 	/** List of class names that will not prevent replication to happen when a protocol mismatch is detected.*/
 	TArray<FString> ClassNamesToIgnoreProtocolMismatch;
+#if UE_SUPPORT_PARALLEL_IRIS
+private:
+	/** Protects access to CachedCreationHeaders inside WriteNetRefHandleCreationInfo */
+	FCriticalSection WriteNetRefHandleCreationCS;
+#endif // UE_SUPPORT_PARALLEL_IRIS
 };
 
 //------------------------------------------------------------------------

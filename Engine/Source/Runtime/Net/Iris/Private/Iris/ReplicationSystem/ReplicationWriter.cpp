@@ -4164,6 +4164,8 @@ void FReplicationWriter::EndWrite()
 		const uint32 NumPendingAdditionallySchedule1dObjects = WriteContext.AdditionalObjectSchedulingStack.Num();
 		const uint32 NumPendingObjectsToWrite = WriteContext.ScheduledObjectCount - WriteContext.CurrentIndex;
 
+		//Update TickReplicationStats (lock must be acquired to be threadsafe)
+		UE_IRIS_PARALLEL_EXPR(Parameters.ReplicationSystem->GetReplicationSystemInternal()->AcquireTickReplicationStatsWriteLock());
 		FReplicationStats& ReplicationStats = Parameters.ReplicationSystem->GetReplicationSystemInternal()->GetTickReplicationStats();
 		ReplicationStats.PendingObjectCount += NumPendingObjectsToWrite;
 		ReplicationStats.PendingDependentObjectCount += NumPendingAdditionallySchedule1dObjects;
@@ -4172,6 +4174,7 @@ void FReplicationWriter::EndWrite()
 		ReplicationStats.MaxPendingDependentObjectCount = FMath::Max(ReplicationStats.MaxPendingDependentObjectCount, NumPendingAdditionallySchedule1dObjects);
 		ReplicationStats.MaxHugeObjectSendQueue = FMath::Max(ReplicationStats.MaxHugeObjectSendQueue, HugeObjectSendQueue.NumRootObjectsInTransit());
 		++ReplicationStats.SampleCount;
+		UE_IRIS_PARALLEL_EXPR(Parameters.ReplicationSystem->GetReplicationSystemInternal()->ReleaseTickReplicationStatsWriteLock());
 
  #if UE_NET_ENABLE_REPLICATIONWRITER_LOG
 		// See if we failed to write any objects
@@ -4242,7 +4245,6 @@ UDataStream::EWriteResult FReplicationWriter::Write(FNetSerializationContext& Co
 	FInternalNetSerializationContext InternalContext(Parameters.ReplicationSystem);
 	Context.SetLocalConnectionId(Parameters.ConnectionId);
 	Context.SetInternalContext(&InternalContext);
-	Context.SetNetStatsContext(NetTypeStats->GetNetStatsContext());
 
 	// Give some info for the case when we consider splitting a huge object.
 	WriteBitStreamInfo.ReplicationStartPos = Writer.GetPosBits();

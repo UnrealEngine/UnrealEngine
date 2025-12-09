@@ -200,6 +200,8 @@ bool FObjectReferenceCache::ShouldIgnoreWhenMissing(FNetRefHandle RefHandle) con
 		return false;		// Server never ignores when missing, always warns
 	}
 
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
+
 	const FCachedNetObjectReference* CacheObject = ReferenceHandleToCachedReference.Find(RefHandle);
 	if (CacheObject == nullptr)
 	{
@@ -274,7 +276,9 @@ FNetRefHandle FObjectReferenceCache::PreRegisterObjectReferenceHandle(const UObj
 	if (IsAuthority())
 	{
 		FNetObjectReference Ref;
+		UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 		CreateObjectReferenceInternal(Object, Ref, ReplicationSystem);
+
 		FCachedNetObjectReference* CachedRef = ReferenceHandleToCachedReference.Find(Ref.GetRefHandle());
 		if (CachedRef)
 		{
@@ -302,6 +306,8 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 	FStringTokenStore* LocalStringTokenStore = ReplicationSystem->GetNetTokenStore()->GetDataStore<FStringTokenStore>();
 
 	CA_ASSUME(Object != nullptr);
+
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 
 	// Check if we are already know about this object
 	if (FNetRefHandle* RefHandlePtr = ObjectToNetReferenceHandle.Find(Object))
@@ -537,7 +543,7 @@ FNetRefHandle FObjectReferenceCache::GetObjectReferenceHandleFromObject(const UO
 	if (const FNetRefHandle* Reference = ObjectToNetReferenceHandle.Find(Object))
 	{
 		// Verify that this is the same object
-
+		UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 		const FCachedNetObjectReference* CachedObjectPtr = ReferenceHandleToCachedReference.Find(*Reference);
 		if (CachedObjectPtr == nullptr)
 		{
@@ -574,7 +580,6 @@ void FObjectReferenceCache::BindRemoteReference(FNetRefHandle RefHandle, const U
 	check(RefHandle.IsCompleteHandle());
 
 	UE_LOG_REFERENCECACHE(Verbose, TEXT("%hs: Binding Handle: %s to Object: %s (0x%p)" ), __FUNCTION__, *RefHandle.ToString(), *GetNameSafe(Object), Object);
-
 #if UE_NET_VALIDATE_REFERENCECACHE
 	// Dynamic object might have been referenced before it gets replicated, then it will then already be registered (with a path relative to its outer)
 	if (FNetRefHandle* ExistingHandle = ObjectToNetReferenceHandle.Find(Object))
@@ -628,7 +633,6 @@ void FObjectReferenceCache::AddPreRegisteredReference(FNetRefHandle RefHandle, c
 		FNetRefHandle CompleteRefHandle = FNetRefHandleManager::MakeNetRefHandle(RefHandle.GetId(), ReplicationSystem->GetId());
 
 		BindRemoteReference(CompleteRefHandle, Object);
-
 		if (FCachedNetObjectReference* CacheObjectPtr = ReferenceHandleToCachedReference.Find(CompleteRefHandle))
 		{
 			CacheObjectPtr->bIsPreRegistered = true;
@@ -756,6 +760,7 @@ void FObjectReferenceCache::RemoveReference(FNetRefHandle RefHandle, const UObje
 
 UObject* FObjectReferenceCache::GetObjectFromReferenceHandle(FNetRefHandle RefHandle)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 	FCachedNetObjectReference* CachedObject = ReferenceHandleToCachedReference.Find(RefHandle);
 
 	UObject* ResolvedObject = CachedObject ? CachedObject->Object.Get() : nullptr;
@@ -765,6 +770,7 @@ UObject* FObjectReferenceCache::GetObjectFromReferenceHandle(FNetRefHandle RefHa
 
 UObject* FObjectReferenceCache::GetPreRegisteredObjectFromReferenceHandle(FNetRefHandle RefHandle)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 	FCachedNetObjectReference* CachedObject = ReferenceHandleToCachedReference.Find(RefHandle);
 
 	UObject* ResolvedObject = (CachedObject && CachedObject->bIsPreRegistered) ? CachedObject->Object.Get() : nullptr;
@@ -774,12 +780,14 @@ UObject* FObjectReferenceCache::GetPreRegisteredObjectFromReferenceHandle(FNetRe
 
 bool FObjectReferenceCache::IsNetRefHandleBroken(FNetRefHandle RefHandle, bool bMustBeRegistered) const
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 	const FCachedNetObjectReference* CacheObjectPtr = ReferenceHandleToCachedReference.Find(RefHandle);	
 	return CacheObjectPtr ? CacheObjectPtr->bIsBroken : bMustBeRegistered;
 }
 
 bool FObjectReferenceCache::IsNetRefHandlePreRegistered(FNetRefHandle RefHandle) const
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 	const FCachedNetObjectReference* CacheObjectPtr = ReferenceHandleToCachedReference.Find(RefHandle);
 	return CacheObjectPtr ? CacheObjectPtr->bIsPreRegistered : false;
 }
@@ -795,6 +803,7 @@ bool FObjectReferenceCache::IsNetRefHandlePending(FNetRefHandle NetRefHandle, co
 			return true;
 		}
 
+		UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 		const FCachedNetObjectReference* CacheObjectPtr = ReferenceHandleToCachedReference.Find(NetRefHandle);
 
 		if (!CacheObjectPtr)
@@ -815,6 +824,7 @@ bool FObjectReferenceCache::IsNetRefHandlePending(FNetRefHandle NetRefHandle, co
 
 UObject* FObjectReferenceCache::ResolveObjectReferenceHandleInternal(FNetRefHandle RefHandle, const FNetObjectResolveContext& ResolveContext, bool& bOutMustBeMapped)
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 	FCachedNetObjectReference* CacheObjectPtr = ReferenceHandleToCachedReference.Find(RefHandle);
 	
 	if (!CacheObjectPtr)
@@ -1278,6 +1288,7 @@ FNetObjectReference FObjectReferenceCache::GetReplicatedOuter(const FNetObjectRe
 		return FNetObjectReference();
 	}
 
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 	const FCachedNetObjectReference* CachedObject = ReferenceHandleToCachedReference.Find(Reference.GetRefHandle());
 	FNetRefHandle OuterNetRefHandle = CachedObject ? CachedObject->OuterNetRefHandle : FNetRefHandle::GetInvalid();
 
@@ -1298,6 +1309,7 @@ FNetObjectReference FObjectReferenceCache::GetReplicatedOuter(const FNetObjectRe
 
 FNetRefHandle FObjectReferenceCache::GetDynamicRoot(const FNetRefHandle Handle) const
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 	const FCachedNetObjectReference* CachedObject = ReferenceHandleToCachedReference.Find(Handle);
 	while (CachedObject && CachedObject->OuterNetRefHandle.IsValid())
 	{
@@ -1356,6 +1368,7 @@ FNetObjectReference FObjectReferenceCache::GetOrCreateObjectReference(const FStr
 		CachedObject.bIsPending = 0U;
 		CachedObject.bIsBroken = 0U;
 
+		UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 		ReferenceHandleToCachedReference.Add(RefHandle, CachedObject);
 	
 		UE_LOG_REFERENCECACHE(Verbose, TEXT("ObjectReferenceCache::GetOrCreateObjectReference(FromPath) Added cache for %s for Object: %s, OuterHandle %s OuterObject: %s (0x%p)"), 
@@ -1373,6 +1386,8 @@ void FObjectReferenceCache::WriteFullReferenceInternal(FNetSerializationContext&
 	const FNetRefHandle RefHandle = Ref.GetRefHandle();
 
 	UE_NET_TRACE_OBJECT_SCOPE(RefHandle, *Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Verbose);
+
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 	
 	// This is unfortunate, but as we defer writing of references, we can end up with stale references
 	const FCachedNetObjectReference* CachedObject = RefHandle.IsValid() ? ReferenceHandleToCachedReference.Find(RefHandle) : nullptr;
@@ -1670,6 +1685,8 @@ void FObjectReferenceCache::WriteReference(FNetSerializationContext& Context, FN
 		return;
 	}
 
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
+
 	// This is unfortunate, but as we defer writing of references, we can end up with stale references so we need to do this lookup
 	const FCachedNetObjectReference* CachedObject = RefHandle.IsValid() ? ReferenceHandleToCachedReference.Find(RefHandle) : nullptr;
 
@@ -1742,6 +1759,8 @@ void FObjectReferenceCache::ReadReference(FNetSerializationContext& Context, FNe
 	}
 
 	UE_NET_TRACE_SET_SCOPE_OBJECTID(ReferenceScope, NetRefHandle);
+
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 
 	// The handle must exist in the cache or it must be a dynamic handle that will be explicitly registered
 	if (ensureMsgf(NetRefHandle.IsDynamic() || ReferenceHandleToCachedReference.Find(NetRefHandle), TEXT("FObjectReferenceCache::ReadReference: Handle %s must already be known or be dynamic"), *NetRefHandle.ToString()))
@@ -1964,6 +1983,8 @@ bool FObjectReferenceCache::WriteMustBeMappedExports(FNetSerializationContext& C
 		// Only write the loading priority before the first reference
 		bool bHasWrittenPriority = false;
 
+		UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
+
 		for (const FNetObjectReference& Reference : ExportsView)
 		{
 			const FNetRefHandle Handle = Reference.GetRefHandle();
@@ -2087,6 +2108,8 @@ void FObjectReferenceCache::GenerateFullPath_r(FNetRefHandle RefHandle, const FN
 		// This is the end of the outer chain, we're done
 		return;
 	}
+
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
 
 	const FCachedNetObjectReference* CacheObject = ReferenceHandleToCachedReference.Find(RefHandle);
 
@@ -2235,6 +2258,8 @@ void FObjectReferenceCache::AsyncPackageCallback(const FName& PackageName, UPack
 	{
 		const bool bIsBroken = (Package == nullptr);
 
+		UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
+
 		for (FNetRefHandle RefHandleToProcess : PendingLoadRequest->NetRefHandles)
 		{
 			if (FCachedNetObjectReference* CacheObject = ReferenceHandleToCachedReference.Find(RefHandleToProcess))
@@ -2309,6 +2334,8 @@ void FObjectReferenceCache::AsyncPackageForcedFailCallback(const FName& PackageN
 
 	if (FPendingAsyncLoadRequest const* const PendingLoadRequest = PendingAsyncLoadRequests.Find(PackageName))
 	{
+		UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
+
 		for (FNetRefHandle RefHandleToProcess : PendingLoadRequest->NetRefHandles)
 		{
 			if (FCachedNetObjectReference* CacheObject = ReferenceHandleToCachedReference.Find(RefHandleToProcess))
@@ -2410,6 +2437,8 @@ void FObjectReferenceCache::RemoveTrackedQueuedBatchObjectReference(const FNetRe
 
 const TCHAR* FObjectReferenceCache::GetObjectRelativePath(FNetRefHandle NetRefHandle, UReplicationSystem* ReplicationSystem) const
 {
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock InternalLock(ObjectReferenceCacheInternalCS));
+
 	if (const FCachedNetObjectReference* CacheObject = ReferenceHandleToCachedReference.Find(NetRefHandle))
 	{
 		const TCHAR* ResolvedToken = CacheObject->RelativePath.ResolveToken();

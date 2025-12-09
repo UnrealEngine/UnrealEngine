@@ -319,6 +319,10 @@ static SIZE_T CountBytes(FWrittenChannelsRecord& WrittenChannelsRecord);
 namespace UE::Net::Private
 {
 	extern bool bTrackDormantObjectsByLevel;
+
+#if UE_SUPPORT_PARALLEL_IRIS
+	static FTransactionallySafeCriticalSection SharedNetTickMutex; //Shared across all NetConnections to protect sections of the Tick logic that cannot run in parallel
+#endif // UE_SUPPORT_PARALLEL_IRIS
 }
 
 /*-----------------------------------------------------------------------------
@@ -1097,6 +1101,8 @@ void UNetConnection::Close(FNetResult&& CloseReason)
 	if (Driver != nullptr && GetConnectionState() != USOCK_Closed)
 	{
 		NETWORK_PROFILER(GNetworkProfiler.TrackEvent(TEXT("CLOSE"), *(GetName() + TEXT(" ") + LowLevelGetRemoteAddress()), this));
+
+		UE_IRIS_PARALLEL_EXPR(UE::TScopeLock ScopeLock(GetSharedNetTickMutex()));
 
 		TStringBuilder<2048> CloseStr;
 
@@ -2512,8 +2518,12 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 		++OutPackets;
 		++OutPacketsThisFrame;
 		++OutTotalPackets;
-		Driver->OutPackets++;
-		Driver->OutTotalPackets++;
+		{
+			UE_IRIS_PARALLEL_EXPR(Driver->LockNetDriverStats(true));
+			Driver->OutPackets++;
+			Driver->OutTotalPackets++;
+			UE_IRIS_PARALLEL_EXPR(Driver->UnlockNetDriverStats(true));
+		}
 
 		//Record the first packet time in the histogram
 		if (!bFlushedNetThisFrame)
@@ -2884,7 +2894,7 @@ void UNetConnection::WriteDummyPacketInfo(FBitWriter& Writer)
 			   Writer.GetNumBits() - BitsWrittenPrePacketInfo, (1 + NetConnectionHelper::NumBitsForJitterClockTimeInHeader));
 #endif
 
-		const uint8 bHasServerFrameTime = Driver->IsServer() ? bLastHasServerFrameTime : (CVarPingExcludeFrameTime.GetValueOnGameThread() > 0 ? 1u : 0u);
+		const uint8 bHasServerFrameTime = Driver->IsServer() ? bLastHasServerFrameTime : (CVarPingExcludeFrameTime.GetValueOnAnyThread() > 0 ? 1u : 0u);
 		Writer.WriteBit(bHasServerFrameTime);
 
 		if (bHasServerFrameTime && Driver->IsServer())
@@ -4718,6 +4728,10 @@ void UNetConnection::Tick(float DeltaSeconds)
 
 	AssertValid();
 
+	// Acquire a coarse grain lock which protects access to shared state such as NetDriver internals, lag simulation, disconnect logic etc
+	// It is unlocked whilst ticking individual channels which is where the most time consuming work is done
+	UE_IRIS_PARALLEL_EXPR(UE::TScopeLock ScopeLock(GetSharedNetTickMutex()));
+
 	// Get frame time.
 	const double CurrentRealtimeSeconds = FPlatformTime::Seconds();
 
@@ -4736,7 +4750,7 @@ void UNetConnection::Tick(float DeltaSeconds)
 
 	FrameTime = CurrentRealtimeSeconds - LastTime;
 	const int32 MaxNetTickRate = Driver->MaxNetTickRate;
-	float EngineTickRate = GEngine->GetMaxTickRate(0.0f, false);
+	float EngineTickRate = Driver->CachedEngineMaxTickRate;
 	// We want to make sure the DesiredTickRate stays at <= 0 if there's no tick rate limiting of any kind, since it's used later in the function for bandwidth limiting.
 	if (MaxNetTickRate > 0 && EngineTickRate <= 0.0f)
 	{
@@ -4906,8 +4920,9 @@ void UNetConnection::Tick(float DeltaSeconds)
 		// Tick the channels.
 		if (CVarTickAllOpenChannels.GetValueOnAnyThread() == 0)
 		{
-			for( int32 i=ChannelsToTick.Num()-1; i>=0; i-- )
+			for (int32 i = ChannelsToTick.Num()-1; i >= 0; i--)
 			{
+				UE_IRIS_PARALLEL_EXPR(UE::TScopeUnlock<FTransactionallySafeCriticalSection> ScopeUnlock(ChannelsToTick[i]->SupportsParallelTick() ? &GetSharedNetTickMutex() : nullptr ));
 				ChannelsToTick[i]->Tick();
 
 				if (ChannelsToTick[i]->CanStopTicking())
@@ -4920,6 +4935,7 @@ void UNetConnection::Tick(float DeltaSeconds)
 		{
 			for (int32 i = OpenChannels.Num() - 1; i >= 0; i--)
 			{
+				UE_IRIS_PARALLEL_EXPR(UE::TScopeUnlock<FTransactionallySafeCriticalSection> ScopeUnlock(OpenChannels[i]->SupportsParallelTick() ? &GetSharedNetTickMutex() : nullptr ));
 				if (OpenChannels[i])
 				{
 					OpenChannels[i]->Tick();
@@ -4990,6 +5006,7 @@ void UNetConnection::Tick(float DeltaSeconds)
 		// Delay any packet sends on the server, until we've verified that a packet has been received from the client.
 		if (bHandlerHandshakeComplete && HasReceivedClientPacket())
 		{
+			UE_IRIS_PARALLEL_EXPR(UE::TScopeUnlock<FTransactionallySafeCriticalSection> ScopeUnlock(&GetSharedNetTickMutex()));
 			FlushNet();
 		}
 	}
@@ -6206,6 +6223,13 @@ void UNetConnection::SetNetworkCustomVersions(const FCustomVersionContainer& Cus
 		NetworkCustomVersions.SetVersion(Version.Key, Version.Version, Version.GetFriendlyName());
 	}
 }
+
+#if UE_SUPPORT_PARALLEL_IRIS
+FTransactionallySafeCriticalSection& UNetConnection::GetSharedNetTickMutex()
+{
+	return UE::Net::Private::SharedNetTickMutex;
+}
+#endif // UE_SUPPORT_PARALLEL_IRIS
 
 /*-----------------------------------------------------------------------------
 	USimulatedClientNetConnection.

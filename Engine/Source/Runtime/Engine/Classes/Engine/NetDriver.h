@@ -24,6 +24,7 @@
 #include "Net/Core/Connection/ConnectionHandle.h"
 #include "Net/Core/Misc/DDoSDetection.h"
 #include "IPAddress.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Net/NetAnalyticsTypes.h"
 #include "Net/NetConnectionIdHandler.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -351,6 +352,7 @@ struct FReplicatedStaticActorDestructionInfo;
 enum class ECreateReplicationChangelistMgrFlags;
 enum class EEngineNetworkRuntimeFeatures : uint16;
 class UReplicationSystem;
+class UReplicationBridge;
 namespace UE::Net
 {
 	class FNetObjectGroupHandle;
@@ -948,6 +950,9 @@ public:
 	UPROPERTY(Config)
 	float TimeoutMultiplierForUnoptimizedBuilds;
 
+	/** Cached at the beginning of net driver TickFlush step so that parallel threads can access it safely */
+	int32 CachedEngineMaxTickRate = 0;
+
 	/** Connection to the server (this net driver is a client) */
 	UPROPERTY()
 	TObjectPtr<class UNetConnection> ServerConnection;
@@ -1118,7 +1123,7 @@ public:
 	FName GetNetDriverDefinition() const { return NetDriverDefinition; }
 
 	/** Callback after the engine created the NetDriver and set our name for the first time */
-	ENGINE_API void PostCreation(bool bInitializeWithIris);
+	ENGINE_API void PostCreation(bool bInitializeWithIris, bool bEnableParallelNetTick);
 
 	/** Reset some NetDriver settings after destroying and recreating a replication system or replication driver */
 	ENGINE_API void ReinitBase();
@@ -2533,6 +2538,9 @@ private:
 
 	/** True when the NetDriver has been configured to run with the Iris replication system.*/
 	bool bIsUsingIris = false;
+
+	/** True when the NetDriver has been configured to run NetConnection::Tick in parallel*/
+	bool bIsUsingParallelNetTick = false;
 
 	// For FindOrAddNetworkObjectInfo
 	TPimplPtr<FNetworkObjectInfo> DummyNetworkObjectInfo;

@@ -262,6 +262,12 @@ private:
 
 private:
 
+#if UE_SUPPORT_PARALLEL_IRIS
+	// Protects access to internal state such as the reference maps. Does not protect access to TokenStores or NetRefHandleManager
+	// Lock must be held whilst accessing pointers to FCachedNetObjectReference in ReferenceHandleToCachedReference
+	mutable FTransactionallySafeCriticalSection ObjectReferenceCacheInternalCS;
+#endif // UE_SUPPORT_PARALLEL_IRIS
+
 	// Map raw UObject pointer -> Handle
 	// To verify that the reference is valid we need to check the weakpointer stored in the cache
 	TMap<const UObject*, FNetRefHandle> ObjectToNetReferenceHandle;

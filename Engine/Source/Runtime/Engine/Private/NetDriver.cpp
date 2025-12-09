@@ -186,6 +186,40 @@ extern int32 GNetRPCDebug;
 
 namespace UE::Net::Private
 {
+	/** 
+	* ConnectionTickTask is used to run each individual connection's Tick step in parallel
+	* When running these tasks, everything in NetConnection->Tick is expected to be thread safe
+	*/
+	struct FConnectionTickTaskData
+	{
+		float DeltaSeconds = 0.0f;
+
+		FConnectionTickTaskData(float InDeltaSeconds)
+			: DeltaSeconds(InDeltaSeconds)
+		{}
+	};
+
+	class FConnectionTickTask
+	{
+	public:
+		FConnectionTickTask(UNetConnection* InConnection, FConnectionTickTaskData& InConnectionTickTaskData)
+			: NetConnection(InConnection)
+			, ConnectionTickTaskData(InConnectionTickTaskData)
+		{
+		}
+
+		FORCENOINLINE void DoTask() const
+		{
+			CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ReplicationNetConnectionTickTask);
+
+			NetConnection->Tick(ConnectionTickTaskData.DeltaSeconds);
+		}
+
+	protected:
+		UNetConnection* NetConnection = nullptr;
+		FConnectionTickTaskData& ConnectionTickTaskData;
+	};
+
 	struct FAutoDestructProperty
 	{
 		FProperty* Property = nullptr;
@@ -340,6 +374,12 @@ namespace UE::Net::Private
 		TEXT("net.iris.UpdateReplicationSystemWithNoConnections"),
 		bUpdateReplicationSystemWithNoConnections,
 		TEXT("If true ReplicationSystem::NetUpdate will be called even if we have no connections to ensure that we do not accumulate pending work."));
+
+	bool bAllowParallelNetTickAtRuntime = false;
+	static FAutoConsoleVariableRef CVarNetAllowParallelNetTick(
+		TEXT("net.iris.AllowParallelNetTick"),
+		bAllowParallelNetTickAtRuntime,
+		TEXT("If true, NetConnection::Tick can be run in parallel. This is designed as a runtime disable flag to be used alongside config changes. To enable parallel tick, it also requires the NetDriver config bCanUseParallelNetConnectionTick=true and ReplicationSystemConfig bAllowParallelTasks=true."));
 	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	bool bServerReplicateActorsGranularTransactions = true;
@@ -1140,6 +1180,9 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 	}
 	FSimpleScopeSecondsCounter ScopedTimer(GTickFlushGameDriverTimeSeconds, bEnableTimer);
 
+	// Cached here to avoid calling ShouldThrottleCPUUsage during parallel steps
+	CachedEngineMaxTickRate = GEngine->GetMaxTickRate(0.0f, false);
+
 	if (IsServer() && (ClientConnections.Num() > 0 || UE::Net::Private::bUpdateReplicationSystemWithNoConnections) && !bSkipServerReplicateActors)
 	{
 		// Update all clients.
@@ -1193,9 +1236,43 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 		// Queue up any voice packets the server has locally
 		ProcessLocalServerPackets();
 	}
+
+	// Server UNetConnection::Tick can be run in parallel if running Iris and this NetDriver supports it
+	if (IsServer() && bIsUsingParallelNetTick && ReplicationSystem && ReplicationSystemConfigServer.bAllowParallelTasks && UE::Net::Private::bAllowParallelNetTickAtRuntime)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_NetDriver_TickClientConnections)
 
+		// Set up a Task for each ClientConnection to run its Tick in parallel
+		TArray<UE::Tasks::TTask<void>> TasksToComplete;
+		TArray<UE::Net::Private::FConnectionTickTaskData> TaskData;
+		TaskData.Init(UE::Net::Private::FConnectionTickTaskData(DeltaSeconds), ClientConnections.Num());
+		int32 CurrentConnectionIndex = 0;
+
+		ReplicationSystem->StartParallelPhase();
+
+		for (UNetConnection* Connection : ClientConnections)
+		{
+			IRIS_PROFILER_SCOPE(UConnectionTick_PrepareAndDispatchTask);
+			
+			UE::Net::Private::FConnectionTickTaskData& Data = TaskData[CurrentConnectionIndex];
+
+			TasksToComplete.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, Connection, &Data]()
+				{
+					UE::Net::Private::FConnectionTickTask NewTask = UE::Net::Private::FConnectionTickTask(Connection, Data);
+					NewTask.DoTask();
+				}
+			));
+
+			CurrentConnectionIndex++;
+		}
+	
+		// Block until all tick tasks are done
+		UE::Tasks::Wait(TasksToComplete);
+
+		ReplicationSystem->StopParallelPhase();
+	}
+	else
+	{
 		for (UNetConnection* Connection : ClientConnections)
 		{
 			Connection->Tick(DeltaSeconds);
@@ -2617,7 +2694,8 @@ void UNetDriver::TryUpgradeNetworkFeatures(EEngineNetworkRuntimeFeatures RemoteF
 		SetReplicationDriver(nullptr);
 
 		constexpr bool bInitWithIris = true;
-		PostCreation(bInitWithIris);
+		constexpr bool bUsingParallelNetTick = false;
+		PostCreation(bInitWithIris, bUsingParallelNetTick);
 
 		RecreateIrisSystem();
 		
@@ -2646,7 +2724,8 @@ void UNetDriver::TryUpgradeNetworkFeatures(EEngineNetworkRuntimeFeatures RemoteF
 		DestroyIrisSystem();
 
 		constexpr bool bInitWithoutIris = false;
-		PostCreation(bInitWithoutIris);
+		constexpr bool bUsingParallelNetTick = false;
+		PostCreation(bInitWithoutIris, bUsingParallelNetTick);
 
 		ReinitBase();
 
@@ -6480,9 +6559,10 @@ void UNetDriver::ReinitBase()
 	UE_LOG(LogNet, Log, TEXT("Re-InitBase %s (NetDriverDefinition %s) using replication model %s"), *NetDriverName.ToString(), *NetDriverDefinition.ToString(), *GetReplicationModelName());
 }
 
-void UNetDriver::PostCreation(bool bInitializeWithIris)
+void UNetDriver::PostCreation(bool bInitializeWithIris, bool bEnableParallelNetTick)
 {
 	bIsUsingIris = bInitializeWithIris;
+	bIsUsingParallelNetTick = bEnableParallelNetTick;
 
 	if (NetDriverDefinition == NAME_GameNetDriver)
 	{

@@ -183,6 +183,27 @@ public:
 	{
 		GetReplicationBridge()->PostSeamlessTravelGarbageCollect();
 	}
+	#if UE_SUPPORT_PARALLEL_IRIS
+	void AcquireTickReplicationStatsWriteLock()
+	{
+		TickReplicationStatsMutex.WriteLock();
+	}
+		
+	void AcquireTickReplicationStatsReadLock()
+	{
+		TickReplicationStatsMutex.ReadLock();
+	}
+
+	void ReleaseTickReplicationStatsWriteLock()
+	{
+		TickReplicationStatsMutex.WriteUnlock();
+	}
+
+	void ReleaseTickReplicationStatsReadLock()
+	{
+		TickReplicationStatsMutex.ReadUnlock();
+	}
+#endif // UE_SUPPORT_PARALLEL_IRIS
 
 private:
 	FReplicationProtocolManager ReplicationProtocolManager;
@@ -210,6 +231,11 @@ private:
 	FReplicationStats AccumulatedReplicationStats = {};
 	FForwardNetRPCCallMulticastDelegate ForwardNetRPCCallMulticastDelegate;
 	uint32 Id;
+
+#if UE_SUPPORT_PARALLEL_IRIS
+	/** Mutex which protects access to TickReplicationStats during parallel phases*/
+	FTransactionallySafeRWLock TickReplicationStatsMutex;
+#endif // UE_SUPPORT_PARALLEL_IRIS
 
 	/** When true this prevents any changes to the filter system. Enabled during times where adding filter options is unsupported. */
 	bool bBlockFilterChanges = false;

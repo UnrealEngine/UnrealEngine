@@ -196,7 +196,7 @@ public:
 	int32 GetOrCreateTypeStats(FName Name);
 
 	/** Get parent context if stats is enabled. Should not be called when in a parallel phase, as the ChildContexts should be used instead. */
-	FNetStatsContext* GetNetStatsContext() { check(!bIsInParallelPhase); return IsEnabled() ?  ParentStatsContext : nullptr; }
+	FNetStatsContext* GetNetStatsContext() { ensure(!bIsInParallelPhase); return IsEnabled() ?  ParentStatsContext : nullptr; }
 
 	/** Updated every frame based on the state of the CSVProfiler */
 	bool IsEnabled() const { return bIsEnabled; }

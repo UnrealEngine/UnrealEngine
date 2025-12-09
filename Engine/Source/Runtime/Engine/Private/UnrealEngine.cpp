@@ -14532,6 +14532,13 @@ bool UEngine::WillNetDriverUseIris(const FWorldContext& Context, FName InNetDriv
 	return bUseIrisRepSystem;
 }
 
+bool UEngine::WillNetDriverUseParallelNetConnectionTick(const FWorldContext& Context, const FName InNetDriverDefinition, const FName InNetDriverName) const
+{
+	const FIrisNetDriverConfig* IrisConfig = GetIrisNetDriverConfig(InNetDriverDefinition, InNetDriverName);
+	const bool bWithParallelNetTick = IrisConfig ? IrisConfig->bCanUseParallelNetConnectionTick : false;
+	return bWithParallelNetTick;
+}
+
 namespace UE::Private
 {
 	UNetDriver* CreateNetDriver_Local(UEngine* Engine, FWorldContext& Context, FName NetDriverDefinition, FName InNetDriverName)
@@ -14670,6 +14677,7 @@ namespace UE::Private
 
 				const FName DriverName = InNetDriverName.IsNone() ? ReturnVal->GetFName() : InNetDriverName;
 				const bool bInitializeWithIris = Engine->WillNetDriverUseIris(Context, NetDriverDefinition, DriverName);
+				const bool bUseParallelNetConnectionTick = Engine->WillNetDriverUseParallelNetConnectionTick(Context, NetDriverDefinition, DriverName);
 
 				if (bInitializeWithIris)
 				{
@@ -14678,7 +14686,7 @@ namespace UE::Private
 
 				ReturnVal->SetNetDriverName(DriverName);
 				ReturnVal->SetNetDriverDefinition(NetDriverDefinition);
-				ReturnVal->PostCreation(bInitializeWithIris);
+				ReturnVal->PostCreation(bInitializeWithIris, bUseParallelNetConnectionTick);
 
 				new(Context.ActiveNetDrivers) FNamedNetDriver(ReturnVal, Definition);
 

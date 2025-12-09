@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-
+ 
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/Core/IrisCsv.h"
 #include "Iris/Core/IrisDebugging.h"
@@ -34,6 +34,9 @@
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializer.h"
 #include "Iris/Serialization/IrisObjectReferencePackageMap.h"
+
+#include "Iris/Stats/NetStats.h"
+#include "Iris/Stats/NetStatsContext.h"
 
 #include "Iris/Metrics/NetMetrics.h"
 
@@ -920,6 +923,25 @@ bool UReplicationSystem::IsInParallelPhase() const
 	return GetReplicationSystemInternal()->IsInParallelPhase();
 }
 
+UE::Net::Private::FNetStatsContext* UReplicationSystem::AcquireStatsForSerializationContext()
+{
+	const bool bIsParallel = IsInParallelPhase();
+	check(GetReplicationSystemInternal());
+	UE::Net::Private::FNetTypeStats& NetTypeStats = GetReplicationSystemInternal()->GetNetTypeStats();
+	UE::Net::Private::FNetStatsContext* NetStatsContext = bIsParallel ? NetTypeStats.AcquireChildNetStatsContext() : NetTypeStats.GetNetStatsContext();
+	return NetStatsContext;
+}
+
+void UReplicationSystem::ReleaseStatsForSerializationContext(UE::Net::Private::FNetStatsContext* NetStatsContext)
+{
+	const bool bIsParallel = IsInParallelPhase();
+	check(GetReplicationSystemInternal());
+	UE::Net::Private::FNetTypeStats& NetTypeStats = GetReplicationSystemInternal()->GetNetTypeStats();
+	if (bIsParallel && ensure(NetStatsContext))
+	{
+		NetTypeStats.ReleaseChildNetStatsContext(NetStatsContext);
+	}
+}
 
 void UReplicationSystem::NetUpdate(float DeltaSeconds)
 {
@@ -2327,6 +2349,32 @@ void FReplicationSystemFactory::DestroyReplicationSystem(UReplicationSystem* Sys
 TArrayView<UReplicationSystem*> FReplicationSystemFactory::GetAllReplicationSystems()
 {
 	return TArrayView<UReplicationSystem*>(ReplicationSystems);
+}
+
+FScopedNetStatsContext::FScopedNetStatsContext(UReplicationSystem* const InReplicationSystem)
+{
+	if (ensure(InReplicationSystem))
+	{
+		StoredNetStatsContext = InReplicationSystem->AcquireStatsForSerializationContext();
+		StoredReplicationSystem = InReplicationSystem;
+		bWasAcquiredInParallelPhase = InReplicationSystem->IsInParallelPhase();
+	}
+}
+
+FScopedNetStatsContext::~FScopedNetStatsContext()
+{
+	if (ensure(StoredReplicationSystem))
+	{
+		ensureMsgf(bWasAcquiredInParallelPhase == StoredReplicationSystem->IsInParallelPhase(), TEXT("ScopedNetStatsContext lifetime mismatch - %s"), bWasAcquiredInParallelPhase ? TEXT("Expected to be destroyed in ParallelPhase") : TEXT("Expected to be destroyed outside of ParallelPhase"));
+	
+		StoredReplicationSystem->ReleaseStatsForSerializationContext(StoredNetStatsContext);
+		StoredNetStatsContext = nullptr;
+	}
+}
+
+Private::FNetStatsContext* FScopedNetStatsContext::GetRawPtr()
+{
+	return StoredNetStatsContext;
 }
 
 } //end namespace UE::Net

@@ -59,6 +59,7 @@ UDataStreamChannel::UDataStreamChannel(const FObjectInitializer& ObjectInitializ
 , bHandshakeComplete(0U)
 {
 	ChName = FName("DataStream");
+	bSupportsParallelTick = true;
 }
 
 void UDataStreamChannel::InitDataStreamManager()
@@ -322,10 +323,18 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 		BeginWriteParams.MaxPackets = 1U;
 	}
 
+	check(Connection);
+	UNetDriver* ConnDriver = Connection->GetDriver();
+	UReplicationSystem* RepSystem = ConnDriver ? ConnDriver->GetReplicationSystem() : nullptr;
+	ensure(RepSystem);
+
+	//Get a NetStatsContext that is unique per-thread so locking NetStats is not required for the rest of this function
+	UE::Net::FScopedNetStatsContext ScopedNetStatsContext(RepSystem);
+
 	// Currently we want to use a full bunch so we flush if we have to
 	bool bNeedsPreSendFlush = Connection->SendBuffer.GetNumBits() > MAX_PACKET_HEADER_BITS;
 
-	auto WriteDataFunction = [this, &bNeedsPreSendFlush, &BeginWriteParams, MaxBunchBits, MaxBytes]() -> UDataStream::EWriteResult
+	auto WriteDataFunction = [this, &bNeedsPreSendFlush, &BeginWriteParams, MaxBunchBits, MaxBytes, &ScopedNetStatsContext]() -> UDataStream::EWriteResult
 	{
 		if (bNeedsPreSendFlush)
 		{
@@ -345,6 +354,8 @@ bool UDataStreamChannel::WriteData(UE::Net::EDataStreamWriteMode WriteMode)
 
 		FNetSerializationContext SerializationContext(&BitWriter);
 		SerializationContext.SetPacketId(Connection->OutPacketId);
+		SerializationContext.SetNetStatsContext(ScopedNetStatsContext.GetRawPtr());
+		
 
 #if UE_NET_TRACE_ENABLED	
 		// For Iris we can use the connection trace collector as long as we make sure that the packet is prepared 

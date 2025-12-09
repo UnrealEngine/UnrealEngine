@@ -20,6 +20,8 @@
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/ObjectReferenceTypes.h"
 
+#include "Misc/TransactionallySafeCriticalSection.h"
+
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/NetHandle/NetHandle.h"
 
@@ -593,6 +595,10 @@ private:
 
 	// Track NetBitArrays owned by the NetRefHandleManager so they can automatically be resized.
 	TArray<FNetBitArray*> OwnedNetBitArrays;
+#if UE_SUPPORT_PARALLEL_IRIS
+	// Protects parallel access to NextHandleId and RefHandleToInternalIndex when allocating NetRefHandles
+	FTransactionallySafeCriticalSection HandleSerialCriticalSection;
+#endif // UE_SUPPORT_PARALLEL_IRIS
 };
 
 const FNetRefHandleManager::FReplicatedObjectData& FNetRefHandleManager::GetReplicatedObjectData(FInternalNetRefIndex InternalIndex) const

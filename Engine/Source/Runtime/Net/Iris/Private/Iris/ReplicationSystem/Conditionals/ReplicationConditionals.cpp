@@ -575,7 +575,7 @@ void FReplicationConditionals::Update()
 	}
 }
 
-void FReplicationConditionals::GetChildSubObjectsToReplicate(uint32 ReplicatingConnectionId, const FConditionalsMask& LifetimeConditionals,  const FInternalNetRefIndex ParentObjectIndex, FSubObjectsToReplicateArray& OutSubObjectsToReplicate)
+void FReplicationConditionals::GetChildSubObjectsToReplicate(uint32 ReplicatingConnectionId, const FConditionalsMask& LifetimeConditionals,  const FInternalNetRefIndex ParentObjectIndex, FSubObjectsToReplicateArray& OutSubObjectsToReplicate) const
 {
 	// To mimic old system we use a weird replication order based on hierarchy, SubSubObjects are replicated before the parent
 	FChildSubObjectsInfo SubObjectsInfo;
