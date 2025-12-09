@@ -256,12 +256,15 @@ FDriverNg::FDriverNg(FTlsPeer& Peer)
 ////////////////////////////////////////////////////////////////////////////////
 void FDriverNg::GoAway(FTlsPeer& Peer)
 {
-	if (Session != nullptr)
+	if (Session == nullptr)
 	{
-		nghttp2_session_terminate_session(Session, NGHTTP2_NO_ERROR);
-		PumpSend(Peer);
-		nghttp2_session_del(Session);
+		return;
 	}
+
+	nghttp2_session_terminate_session(Session, NGHTTP2_NO_ERROR);
+	PumpSend(Peer);
+	nghttp2_session_del(Session);
+	Session = nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
