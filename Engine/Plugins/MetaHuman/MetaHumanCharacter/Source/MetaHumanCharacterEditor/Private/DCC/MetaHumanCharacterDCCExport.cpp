@@ -362,8 +362,8 @@ namespace UE::MetaHuman
 			{
 				const bool bDoPostEditChange = false;
 				UTexture* AnimatedMapTexture = FImageUtils::CreateTexture(ETextureClass::TwoD, ImageView, GetTransientPackage(), Name.ToString(), RF_Transient, bDoPostEditChange);
-				AnimatedMapTexture->CompressionSettings = TC_Normalmap;
-				AnimatedMapTexture->LODGroup = TEXTUREGROUP_CharacterNormalMap;
+				AnimatedMapTexture->CompressionSettings = TC_Default;
+				AnimatedMapTexture->LODGroup = TEXTUREGROUP_Character;
 				AnimatedMapTexture->SRGB = false;
 				AnimatedMapTexture->PostEditChange();
 				return AnimatedMapTexture;
