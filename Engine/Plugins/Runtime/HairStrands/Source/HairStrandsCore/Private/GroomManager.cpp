@@ -534,8 +534,6 @@ static void GetOrAllocateCachedGeometry(
 		return;
 	}
 	
-	Out.LocalToWorld = FTransform(Proxy->GetLocalToWorld());
-
 	const FSkeletalMeshObject* SkeletalMeshObject = Proxy->GetMeshObject();
 	if (SkeletalMeshObject == nullptr)
 	{
