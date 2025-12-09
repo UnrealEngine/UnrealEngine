@@ -2,7 +2,6 @@
 
 #include "Data/PCGSplineStruct.h"
 
-#include "Curves/Splines/TangentSpline.h"
 #include "Metadata/PCGMetadataCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGSplineStruct)
@@ -97,17 +96,8 @@ namespace PCGSplineStruct
 //
 //		return FBoxSphereBounds(BoundingBox.TransformBy(LocalToWorld));
 //#else
-		const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>();
-
-		if (!TangentSpline)
-		{
-			ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-			return FBoxSphereBounds();
-		}
-
-		const int32 NumPoints = TangentSpline->GetSpline().GetNumPoints();
+		const int32 NumPoints = Spline.GetNumControlPoints();
 		const int32 NumSegments = bClosedLoop ? NumPoints : NumPoints - 1;
-		const FInterpCurveVector& SplinePoints = TangentSpline->GetSplinePointsPosition();
 
 		FVector Min(WORLD_MAX);
 		FVector Max(-WORLD_MAX);
@@ -117,11 +107,11 @@ namespace PCGSplineStruct
 			{
 				const bool bLoopSegment = (Index == NumPoints - 1);
 				const int32 NextIndex = bLoopSegment ? 0 : Index + 1;
-				const FInterpCurvePoint<FVector>& ThisInterpPoint = SplinePoints.Points[Index];
-				FInterpCurvePoint<FVector> NextInterpPoint = SplinePoints.Points[NextIndex];
+				const FInterpCurvePoint<FVector>& ThisInterpPoint = Spline.GetSplinePointsPosition().Points[Index];
+				FInterpCurvePoint<FVector> NextInterpPoint = Spline.GetSplinePointsPosition().Points[NextIndex];
 				if (bLoopSegment)
 				{
-					NextInterpPoint.InVal = ThisInterpPoint.InVal + SplinePoints.LoopKeyOffset;
+					NextInterpPoint.InVal = ThisInterpPoint.InVal + Spline.GetSplinePointsPosition().LoopKeyOffset;
 				}
 
 				CurveVectorFindIntervalBounds(ThisInterpPoint, NextInterpPoint, Min, Max);
@@ -129,7 +119,7 @@ namespace PCGSplineStruct
 		}
 		else if (NumPoints == 1)
 		{
-			Min = Max = SplinePoints.Points[0].OutVal;
+			Min = Max = Spline.GetSplinePointsPosition().Points[0].OutVal;
 		}
 		else
 		{
@@ -162,15 +152,6 @@ void FPCGSplineStruct::Initialize(const USplineComponent* InSplineComponent)
 
 void FPCGSplineStruct::Initialize(const TArray<FSplinePoint>& InSplinePoints, bool bIsClosedLoop, const FTransform& InTransform, TArray<PCGMetadataEntryKey> InOptionalEntryKeys)
 {
-	if (PCGSplineStruct::GUseSplineCurves)
-	{
-		Spline = FSpline(UE::Spline::ESplineType::Unimplemented);
-	}
-	else
-	{
-		Spline = FSpline(UE::Spline::ESplineType::Tangent);
-	}
-
 	Transform = InTransform;
 	DefaultUpVector = FVector::ZAxisVector;
 	ReparamStepsPerSegment = 10; // default value in USplineComponent
@@ -206,6 +187,7 @@ void FPCGSplineStruct::ApplyTo(USplineComponent* InSplineComponent) const
 	InSplineComponent->DefaultUpVector = DefaultUpVector;
 	InSplineComponent->ReparamStepsPerSegment = ReparamStepsPerSegment;
 
+	// Not using a ternary so we are not doing any implicit conversions (SetSpline is overloaded)
 	if (ShouldUseSplineCurves())
 	{
 		InSplineComponent->SetSpline(WarninglessSplineCurves());
@@ -270,10 +252,7 @@ FPCGSplineStruct& FPCGSplineStruct::operator=(FPCGSplineStruct&& Other)
 
 void FPCGSplineStruct::AddPoint(const FSplinePoint& InSplinePoint, bool bUpdateSpline, const int64* InOptionalControlPointEntryKey)
 {
-	if (FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		TangentSpline->AddPoint(InSplinePoint);
-	}
+	Spline.AddPoint(InSplinePoint);
  
 	const int32 Index = PCGSplineStruct::UpperBound(WarninglessSplineCurves().Position.Points, InSplinePoint.InputKey);
 	
@@ -345,181 +324,79 @@ void FPCGSplineStruct::AddPoints(const TArray<FSplinePoint>& InSplinePoints, boo
 void FPCGSplineStruct::SetLocation(int32 Index, const FVector& InLocation)
 {
 	WarninglessSplineCurves().Position.Points[Index].OutVal = InLocation;
-
-	if (FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		TangentSpline->SetLocation(Index, InLocation);
-	}
+	Spline.SetLocation(Index, InLocation);
 }
 
 FVector FPCGSplineStruct::GetLocation(const int32 Index) const
 {
-	FVector Location = FVector::ZeroVector;
-
-	if (ShouldUseSplineCurves())
-	{
-		Location = WarninglessSplineCurves().Position.Points[Index].OutVal;
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		Location = TangentSpline->GetLocation(Index);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-	}
-
-	return Location;
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.Points[Index].OutVal
+		: Spline.GetLocation(Index);
 }
 	
 void FPCGSplineStruct::SetArriveTangent(const int32 Index, const FVector& InArriveTangent)
 {
 	WarninglessSplineCurves().Position.Points[Index].ArriveTangent = InArriveTangent;
-
-	if (FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		TangentSpline->SetInTangent(Index, InArriveTangent);
-	}
+	Spline.SetInTangent(Index, InArriveTangent);
 }
 
 FVector FPCGSplineStruct::GetArriveTangent(const int32 Index) const
 {
-	FVector Tangent = FVector::ZeroVector;
-
-	if (ShouldUseSplineCurves())
-	{
-		Tangent = WarninglessSplineCurves().Position.Points[Index].ArriveTangent;
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		Tangent = TangentSpline->GetInTangent(Index);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-	}
-
-	return Tangent;
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.Points[Index].ArriveTangent
+		: Spline.GetInTangent(Index);
 }
 	
 void FPCGSplineStruct::SetLeaveTangent(const int32 Index, const FVector& InLeaveTangent)
 {
 	WarninglessSplineCurves().Position.Points[Index].LeaveTangent = InLeaveTangent;
-
-	if (FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		TangentSpline->SetOutTangent(Index, InLeaveTangent);
-	}
+	Spline.SetOutTangent(Index, InLeaveTangent);
 }
 
 FVector FPCGSplineStruct::GetLeaveTangent(const int32 Index) const
 {
-	FVector Tangent = FVector::ZeroVector;
-
-	if (ShouldUseSplineCurves())
-	{
-		Tangent = WarninglessSplineCurves().Position.Points[Index].LeaveTangent;
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		Tangent = TangentSpline->GetOutTangent(Index);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-	}
-
-	return Tangent;
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.Points[Index].LeaveTangent
+		: Spline.GetOutTangent(Index);
 }
 
 void FPCGSplineStruct::SetRotation(int32 Index, const FQuat& InRotation)
 {
 	WarninglessSplineCurves().Rotation.Points[Index].OutVal = InRotation;
-
-	if (FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		TangentSpline->SetRotation(Index, InRotation);
-	}
+	Spline.SetRotation(Index, InRotation);
 }
 
 FQuat FPCGSplineStruct::GetRotation(const int32 Index) const
 {
-	FQuat Quat = FQuat::Identity;
-
-	if (ShouldUseSplineCurves())
-	{
-		Quat = WarninglessSplineCurves().Rotation.Points[Index].OutVal;
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		Quat = TangentSpline->GetRotation(Index);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-	}
-
-	return Quat;
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Rotation.Points[Index].OutVal
+		: Spline.GetRotation(Index);
 }
 	
 void FPCGSplineStruct::SetScale(int32 Index, const FVector& InScale)
 {
 	WarninglessSplineCurves().Scale.Points[Index].OutVal = InScale;
-
-	if (FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		TangentSpline->SetScale(Index, InScale);
-	}
+	Spline.SetScale(Index, InScale);
 }
 
 FVector FPCGSplineStruct::GetScale(const int32 Index) const
 {
-	FVector Scale = FVector::OneVector;
-
-	if (ShouldUseSplineCurves())
-	{
-		Scale = WarninglessSplineCurves().Scale.Points[Index].OutVal;
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		Scale = TangentSpline->GetScale(Index);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-	}
-
-	return Scale;
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Scale.Points[Index].OutVal
+		: Spline.GetScale(Index);
 }
 	
 void FPCGSplineStruct::SetSplinePointType(int32 Index, EInterpCurveMode Type)
 {
 	WarninglessSplineCurves().Position.Points[Index].InterpMode = Type;
-
-	if (FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		TangentSpline->SetSplinePointType(Index, Type);
-	}
+	Spline.SetSplinePointType(Index, Type);
 }
 
 EInterpCurveMode FPCGSplineStruct::GetSplinePointType(int32 Index) const
 {
-	EInterpCurveMode Mode = CIM_Unknown;
-
-	if (ShouldUseSplineCurves())
-	{
-		Mode = WarninglessSplineCurves().Position.Points[Index].InterpMode.GetValue();
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		Mode = TangentSpline->GetSplinePointType(Index);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-	}
-
-	return Mode;
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.Points[Index].InterpMode.GetValue()
+		: Spline.GetSplinePointType(Index);
 }
 
 const TArray<FName>& FPCGSplineStruct::GetAttributeChannelNames() const
@@ -531,17 +408,14 @@ const TArray<FName>& FPCGSplineStruct::GetAttributeChannelNames() const
 			CachedSortedAttributeChannelNames.Empty();
 		}
 	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
+	else if (TArray<FName> Channels = Spline.GetFloatPropertyChannels(); Channels.Num() != CachedSortedAttributeChannelNames.Num())
 	{
-		if (TArray<FName> Channels = TangentSpline->GetAttributeChannelNamesByValueType<float>(); Channels.Num() != CachedSortedAttributeChannelNames.Num())
+		Channels.Sort([](const FName& A, const FName& B)
+			{ return A.ToString() < B.ToString(); });
+		
+		if (PCG::TScopeLock ScopeLock(Lock); Channels.Num() != CachedSortedAttributeChannelNames.Num())
 		{
-			Channels.Sort([](const FName& A, const FName& B)
-				{ return A.ToString() < B.ToString(); });
-
-			if (PCG::TScopeLock ScopeLock(Lock); Channels.Num() != CachedSortedAttributeChannelNames.Num())
-			{
-				CachedSortedAttributeChannelNames = MoveTemp(Channels);
-			}
+			CachedSortedAttributeChannelNames = MoveTemp(Channels);
 		}
 	}
 
@@ -550,41 +424,21 @@ const TArray<FName>& FPCGSplineStruct::GetAttributeChannelNames() const
 
 float FPCGSplineStruct::GetAttributeValue(float InputKey, FName ChannelName) const
 {
-	if (ShouldUseSplineCurves())
-	{
-		return 0.f;
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		return TangentSpline->EvaluateAttribute<float>(ChannelName, InputKey);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-		return 0.f;
-	}
+	return ShouldUseSplineCurves()
+		? 0.f
+		: Spline.EvaluateAttribute<float>(InputKey, ChannelName);
 }
 
 void FPCGSplineStruct::UpdateSpline()
 {
-	// If SplineComponent.UseSplineCurves is false and FSpline is not implemented, initialize it from SplineCurves.
-	if (PCGSplineStruct::GUseSplineCurves == false && Spline.GetCurrentImplementation() != UE::Spline::ESplineType::Tangent)
-	{
-		Spline = WarninglessSplineCurves();
-	}
-
 	const bool bLoopPositionOverride = false;
 	const bool bStationaryEndpoints = false;
 	const float LoopPosition = 0.0f;
 
-	FTangentSpline::FUpdateSplineParams Params{bClosedLoop, bStationaryEndpoints, ReparamStepsPerSegment, bLoopPositionOverride, LoopPosition};
+	FSpline::FUpdateSplineParams Params{bClosedLoop, bStationaryEndpoints, ReparamStepsPerSegment, bLoopPositionOverride, LoopPosition};
 
 	WarninglessSplineCurves().UpdateSpline(Params.bClosedLoop, Params.bStationaryEndpoints, Params.ReparamStepsPerSegment, Params.bLoopPositionOverride, Params.LoopPosition, Params.Scale3D);
-
-	if (FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		TangentSpline->UpdateSpline(Params);
-	}
+	Spline.UpdateSpline(Params);
 }
 
 int FPCGSplineStruct::GetNumberOfSplineSegments() const
@@ -595,36 +449,16 @@ int FPCGSplineStruct::GetNumberOfSplineSegments() const
 
 int FPCGSplineStruct::GetNumberOfPoints() const
 {
-	if (ShouldUseSplineCurves())
-	{
-		return WarninglessSplineCurves().Position.Points.Num();
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		return TangentSpline->GetSpline().GetNumPoints();
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-		return 0;
-	}
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.Points.Num()
+		: Spline.GetNumControlPoints();
 }
 
 float FPCGSplineStruct::GetLoopKeyOffset() const
 {
-	if (ShouldUseSplineCurves())
-	{
-		return WarninglessSplineCurves().Position.LoopKeyOffset;
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		return TangentSpline->GetSplinePointsPosition().LoopKeyOffset;
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-		return 0.f;
-	}
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.LoopKeyOffset
+		: Spline.GetSplinePointsPosition().LoopKeyOffset;
 }
 
 void FPCGSplineStruct::SetLoopKeyOffset(float LoopKeyOffset)
@@ -636,34 +470,17 @@ void FPCGSplineStruct::SetLoopKeyOffset(float LoopKeyOffset)
 		const bool bLoopPositionOverride = true;
 		const float LoopPosition = LoopKeyOffset + (WarninglessSplineCurves().Position.Points.IsEmpty() ? 0.0f : WarninglessSplineCurves().Position.Points.Last().InVal);
 
-		FTangentSpline::FUpdateSplineParams Params{ bClosedLoop, bStationaryEndpoints, ReparamStepsPerSegment, bLoopPositionOverride, LoopPosition };
-
+		FSpline::FUpdateSplineParams Params{ bClosedLoop, bStationaryEndpoints, ReparamStepsPerSegment, bLoopPositionOverride, LoopPosition };
 		WarninglessSplineCurves().UpdateSpline(Params.bClosedLoop, Params.bStationaryEndpoints, Params.ReparamStepsPerSegment, Params.bLoopPositionOverride, Params.LoopPosition, Params.Scale3D);
-
-		if (FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-		{
-			TangentSpline->UpdateSpline(Params);
-
-		}
+		Spline.UpdateSpline(Params);
 	}
 }
 
 FVector::FReal FPCGSplineStruct::GetSplineLength() const
 {
-	if (ShouldUseSplineCurves())
-	{
-		return WarninglessSplineCurves().GetSplineLength();
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		const float MaxParameter = TangentSpline->GetParameterSpace().Max;
-		return TangentSpline->GetDistanceAtParameter(MaxParameter);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-		return 0.f;
-	}
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().GetSplineLength()
+		: Spline.GetSplineLength();
 }
 
 FBox FPCGSplineStruct::GetBounds() const
@@ -689,9 +506,11 @@ FBox FPCGSplineStruct::GetSegmentBounds(int32 SegmentIndex) const
 		return FBox(EForceInit::ForceInit);
 	}
 
-	const FInterpCurveVector& SplinePointsPosition = GetSplinePointsPosition();
+	const FInterpCurveVector& SplinePointsPosition = ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position
+		: Spline.GetSplinePointsPosition();
 
-	const int32 NumPoints = SplinePointsPosition.Points.Num();
+	const int32 NumPoints = GetNumberOfPoints();
 	const bool bLoopSegment = (SegmentIndex == NumPoints - 1);
 	const int32 NextIndex = bLoopSegment ? 0 : SegmentIndex + 1;
 	const FInterpCurvePoint<FVector>& ThisInterpPoint = SplinePointsPosition.Points[SegmentIndex];
@@ -711,71 +530,23 @@ FBox FPCGSplineStruct::GetSegmentBounds(int32 SegmentIndex) const
 
 const FInterpCurveVector& FPCGSplineStruct::GetSplinePointsScale() const
 {
-	const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>();
-
-	// We normally branch directly on ShouldUseSplineCurves(), but because this function returns a const-ref
-	// we need a safe fallback if ShouldUseSplineCurves() is false and TangentSpline is unexpectedly nullptr.
-	// Cache the value and assert the contract up front, then fall back to the spline curves data if needed.
-	const bool bShouldUseSplineCurves = ShouldUseSplineCurves();
-	if (!bShouldUseSplineCurves)
-	{
-		ensureAlwaysMsgf(TangentSpline, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-	}
-
-	if (bShouldUseSplineCurves || !TangentSpline)
-	{
-		return WarninglessSplineCurves().Scale;
-	}
-	else
-	{
-		return TangentSpline->GetSplinePointsScale();
-	}
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Scale
+		: Spline.GetSplinePointsScale();
 }
 
 const FInterpCurveVector& FPCGSplineStruct::GetSplinePointsPosition() const
 {
-	const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>();
-
-	// We normally branch directly on ShouldUseSplineCurves(), but because this function returns a const-ref
-	// we need a safe fallback if ShouldUseSplineCurves() is false and TangentSpline is unexpectedly nullptr.
-	// Cache the value and assert the contract up front, then fall back to the spline curves data if needed.
-	const bool bShouldUseSplineCurves = ShouldUseSplineCurves();
-	if (!bShouldUseSplineCurves)
-	{
-		ensureAlwaysMsgf(TangentSpline, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-	}
-
-	if (bShouldUseSplineCurves || !TangentSpline)
-	{
-		return WarninglessSplineCurves().Position;
-	}
-	else
-	{
-		return TangentSpline->GetSplinePointsPosition();
-	}
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position
+		: Spline.GetSplinePointsPosition();
 }
 
 const FInterpCurveQuat& FPCGSplineStruct::GetSplinePointsRotation() const
 {
-	const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>();
-
-	// We normally branch directly on ShouldUseSplineCurves(), but because this function returns a const-ref
-	// we need a safe fallback if ShouldUseSplineCurves() is false and TangentSpline is unexpectedly nullptr.
-	// Cache the value and assert the contract up front, then fall back to the spline curves data if needed.
-	const bool bShouldUseSplineCurves = ShouldUseSplineCurves();
-	if (!bShouldUseSplineCurves)
-	{
-		ensureAlwaysMsgf(TangentSpline, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-	}
-
-	if (bShouldUseSplineCurves || !TangentSpline)
-	{
-		return WarninglessSplineCurves().Rotation;
-	}
-	else
-	{
-		return TangentSpline->GetSplinePointsRotation();
-	}
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Rotation
+		: Spline.GetSplinePointsRotation();
 }
 
 FVector::FReal FPCGSplineStruct::GetDistanceAlongSplineAtSplinePoint(int32 PointIndex) const
@@ -799,14 +570,10 @@ FVector::FReal FPCGSplineStruct::GetDistanceAlongSplineAtSplinePoint(int32 Point
 			return WarninglessSplineCurves().ReparamTable.Points[PointIndex * ReparamStepsPerSegment].InVal;
 		}
 	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		const float ParameterAtIndex = TangentSpline->GetParameterAtIndex(PointIndex);
-		return TangentSpline->GetDistanceAtParameter(ParameterAtIndex);
-	}
 	else
 	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
+		const float ParameterAtIndex = Spline.GetParameterAtIndex(PointIndex);
+		return Spline.GetDistanceAtParameter(ParameterAtIndex);
 	}
 
 	return 0.0f;
@@ -814,13 +581,19 @@ FVector::FReal FPCGSplineStruct::GetDistanceAlongSplineAtSplinePoint(int32 Point
 
 FVector FPCGSplineStruct::GetLocationAtDistanceAlongSpline(FVector::FReal Distance, ESplineCoordinateSpace::Type CoordinateSpace) const
 {
-	const float Param = GetInputKeyAtDistanceAlongSpline(Distance);
+	const float Param = ShouldUseSplineCurves()
+		? WarninglessSplineCurves().ReparamTable.Eval(Distance, 0.0f)
+		: Spline.GetParameterAtDistance(Distance);
+	
 	return GetLocationAtSplineInputKey(Param, CoordinateSpace);
 }
 
 FTransform FPCGSplineStruct::GetTransformAtDistanceAlongSpline(FVector::FReal Distance, ESplineCoordinateSpace::Type CoordinateSpace, bool bUseScale) const
 {
-	const float Param = GetInputKeyAtDistanceAlongSpline(Distance);
+	const float Param = ShouldUseSplineCurves()
+		? WarninglessSplineCurves().ReparamTable.Eval(Distance, 0.0f)
+		: Spline.GetParameterAtDistance(Distance);
+	
 	return GetTransformAtSplineInputKey(Param, CoordinateSpace, bUseScale);
 }
 
@@ -832,20 +605,10 @@ float FPCGSplineStruct::GetInputKeyAtDistanceAlongSpline(FVector::FReal Distance
 	{
 		return 0.0f;
 	}
-
-	if (ShouldUseSplineCurves())
-	{
-		return WarninglessSplineCurves().ReparamTable.Eval(Distance, 0.0f);
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		return TangentSpline->GetParameterAtDistance(Distance);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-		return 0.f;
-	}
+	
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().ReparamTable.Eval(Distance, 0.0f)
+		: Spline.GetParameterAtDistance(Distance);
 }
 
 FVector FPCGSplineStruct::GetRightVectorAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const
@@ -881,51 +644,33 @@ float FPCGSplineStruct::FindInputKeyClosestToWorldLocation(const FVector& WorldL
 {
 	const FVector LocalLocation = Transform.InverseTransformPosition(WorldLocation);
 	float Dummy;
-
-	if (ShouldUseSplineCurves())
-	{
-		return WarninglessSplineCurves().Position.FindNearest(LocalLocation, Dummy);
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		return TangentSpline->FindNearest(LocalLocation, Dummy);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-		return 0.f;
-	}
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.FindNearest(LocalLocation, Dummy)
+		: Spline.FindNearest(LocalLocation, Dummy);
 }
 
 float FPCGSplineStruct::FindInputKeyOnSegmentClosestToWorldLocation(const FVector& WorldLocation, int32 Index) const
 {
 	const FVector LocalLocation = Transform.InverseTransformPosition(WorldLocation);
 	float Dummy;
-
-	if (ShouldUseSplineCurves())
-	{
-		return WarninglessSplineCurves().Position.FindNearestOnSegment(LocalLocation, Index, Dummy);
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		return TangentSpline->FindNearestOnSegment(LocalLocation, Index, Dummy);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-		return 0.f;
-	}
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.FindNearestOnSegment(LocalLocation, Index, Dummy)
+		: Spline.FindNearestOnSegment(LocalLocation, Index, Dummy);
 }
 
 TTuple<int, float> FPCGSplineStruct::GetSegmentStartIndexAndKeyAtInputKey(float InKey) const
 {
-	const int32 Index = GetSplinePointsPosition().GetPointIndexForInputValue(InKey);
+	const int32 Index = ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.GetPointIndexForInputValue(InKey)
+		: Spline.GetSplinePointsPosition().GetPointIndexForInputValue(InKey);
 	return {Index, GetInputKeyAtSegmentStart(Index)};
 }
 
 float FPCGSplineStruct::GetInputKeyAtSegmentStart(int InSegmentIndex) const
 {
-	const auto& SplinePointsPosition = GetSplinePointsPosition();
+	const auto& SplinePointsPosition = ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position
+		: Spline.GetSplinePointsPosition();
 
 	if (IsClosedLoop() && !SplinePointsPosition.Points.IsEmpty() && InSegmentIndex >= SplinePointsPosition.Points.Num())
 	{
@@ -974,20 +719,9 @@ FVector FPCGSplineStruct::GetLocationAtSplineInputKey(float InKey, ESplineCoordi
 
 FQuat FPCGSplineStruct::GetQuaternionAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const
 {
-	FQuat Quat = FQuat::Identity;
-	if (ShouldUseSplineCurves())
-	{
-		Quat = WarninglessSplineCurves().Rotation.Eval(InKey, FQuat::Identity);
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		Quat = TangentSpline->EvaluateRotation(InKey);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-		return Quat;
-	}
+	FQuat Quat = ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Rotation.Eval(InKey, FQuat::Identity)
+		: Spline.EvaluateRotation(InKey);
 	Quat.Normalize();
 
 	FVector Direction = ShouldUseSplineCurves()
@@ -1008,22 +742,9 @@ FQuat FPCGSplineStruct::GetQuaternionAtSplineInputKey(float InKey, ESplineCoordi
 
 FVector FPCGSplineStruct::GetScaleAtSplineInputKey(float InKey) const
 {
-	FVector Scale = FVector::OneVector;
-
-	if (ShouldUseSplineCurves())
-	{
-		Scale = WarninglessSplineCurves().Scale.Eval(InKey, FVector::OneVector);
-	}
-	else if (const FTangentSpline* TangentSpline = Spline.Get<UE::Spline::ESplineType::Tangent>())
-	{
-		Scale = TangentSpline->EvaluateScale(InKey);
-	}
-	else
-	{
-		ensureAlwaysMsgf(false, TEXT("ShouldUseSplineCurves() returned false but Spline failed to yield an FTangentSpline!"));
-	}
-
-	return Scale;
+	return ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Scale.Eval(InKey, FVector(1.0f))
+		: Spline.GetSplinePointsScale().Eval(InKey, FVector(1.0f));
 }
 
 FVector FPCGSplineStruct::GetTangentAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const
@@ -1170,9 +891,9 @@ void FPCGSplineStruct::PostSerialize(const FArchive& Ar)
 #if WITH_EDITOR
 	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE))
 	{
-		// If PCGSplineStruct.UseSplineCurves is false and Spline was not previously implemented
-		// (implying it is not consistent with SplineCurves), initialize Spline from SplineCurves.
-		if (Spline.GetPreviousImplementation() == UE::Spline::ESplineType::Unimplemented && !PCGSplineStruct::GUseSplineCurves)
+		// This is kind of a hack. It will be true for every FPCGSplineStruct which did not have an FSpline before but does not.
+		// It is also going to be true if we already had a Spline but did not save it while it was configured to actually do anything.
+		if (!Spline.WasEnabled())
 		{
 			Spline = WarninglessSplineCurves();
 		}
@@ -1182,5 +903,5 @@ void FPCGSplineStruct::PostSerialize(const FArchive& Ar)
 
 bool FPCGSplineStruct::ShouldUseSplineCurves() const
 {
-	return PCGSplineStruct::GUseSplineCurves || Spline.GetCurrentImplementation() != UE::Spline::ESplineType::Tangent;
+	return PCGSplineStruct::GUseSplineCurves || Spline.IsEnabled() == false;
 }
