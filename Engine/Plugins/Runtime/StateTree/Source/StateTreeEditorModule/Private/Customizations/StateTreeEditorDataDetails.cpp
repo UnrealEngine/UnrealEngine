@@ -157,6 +157,7 @@ void FStateTreeEditorDataDetails::CustomizeDetails(IDetailLayoutBuilder& DetailB
 			: LOCTEXT("EditorDataDetailsParameters", "Parameters"); 
 		IDetailCategoryBuilder& ParametersCategory = DetailBuilder.EditCategory(TEXT("Parameters"), ParametersDisplayName);
 		ParametersCategory.SetSortOrder(2);
+		ParametersCategory.SetColor(UE::StateTree::Colors::Blue);
 		{
 			// Show parameters as a category.
 			TSharedPtr<IPropertyHandle> PropertyBagParametersProperty = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UStateTreeEditorData, RootParameterPropertyBag)); // FInstancedPropertyBag

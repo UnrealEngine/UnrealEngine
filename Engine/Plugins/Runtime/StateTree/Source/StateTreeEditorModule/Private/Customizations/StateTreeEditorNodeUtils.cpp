@@ -897,6 +897,7 @@ IDetailCategoryBuilder& MakeArrayCategoryHeader(
 {
 	IDetailCategoryBuilder& Category = DetailBuilder.EditCategory(CategoryName, CategoryDisplayName);
 	Category.SetSortOrder(SortOrder);
+	Category.SetColor(IconColor);
 
 	bool bIsNodeArray = false;
 	if (const FArrayProperty* ArrayProperty = CastField<const FArrayProperty>(ArrayPropertyHandle->GetProperty()))

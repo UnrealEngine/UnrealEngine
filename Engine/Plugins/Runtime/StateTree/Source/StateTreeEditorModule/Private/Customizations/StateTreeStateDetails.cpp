@@ -260,6 +260,7 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 		: LOCTEXT("EditorStateDetailsParameters", "Parameters");
 	IDetailCategoryBuilder& ParametersCategory = DetailBuilder.EditCategory(TEXT("Parameters"), ParametersDisplayName);
 	ParametersCategory.SetSortOrder(1);
+	ParametersCategory.SetColor(UE::StateTree::Colors::Blue);
 	{
 		// Show parameters as a category.
 		ParametersProperty->MarkHiddenByCustomization();
