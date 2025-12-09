@@ -136,6 +136,7 @@
 #include "ContentSources/Widgets/SContentSourcesView.h"
 #include "ContentSources/Widgets/SLegacyContentSource.h"
 #include "Experimental/ContentBrowserExtensionUtils.h"
+#include "Misc/EnumerateRange.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
 #include "Trace/Detail/Channel.h"
 #include "Types/ISlateMetaData.h"
@@ -345,6 +346,9 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 
 	JumpMRU.MaxItems = 30;
 
+	// Init favorites settings object
+	UContentBrowserFavoriteProjectSettings::Get();
+
 	UContentBrowserConfig::Initialize();
 	UContentBrowserConfig::Get()->LoadEditorConfig();
 	const FContentBrowserInstanceConfig* EditorConfig = CreateEditorConfigIfRequired();
@@ -478,6 +482,17 @@ void SContentBrowser::BindCommands()
 		FExecuteAction::CreateSP(this, &SContentBrowser::HandleFilterBySelectionCommandExecute),
 		FCanExecuteAction::CreateSP(this, &SContentBrowser::HandleFilterBySelectionCommandCanExecute)
 	));
+	
+	// Favorites shortcuts
+	for (const TSharedPtr<FUICommandInfo>& FavoriteShortcut : ContentBrowserCommands.FavoriteShortcuts)
+	{
+		Commands->MapAction(
+			FavoriteShortcut, 
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SContentBrowser::HandleFavoriteShortcutCommandExecute, FavoriteShortcut->GetCommandName())
+			)
+		);
+	}
 
 	// Allow extenders to add commands
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
@@ -514,17 +529,39 @@ EVisibility SContentBrowser::GetLockButtonVisibility() const
 	return IsLocked() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-void SContentBrowser::AddFolderFavorite(const TArray<FString>& FolderPaths)
+void SContentBrowser::UpdateFolderFavorite(const TArray<FString>& FolderPaths, const FString& InFolder, EItemDropZone InPosition)
 {
-	for (const FString& FolderPath : FolderPaths)
-	{
-		const FContentBrowserItemPath ItemPath(FolderPath, EContentBrowserPathType::Virtual);
-		if (!ContentBrowserUtils::IsFavoriteFolder(ItemPath))
+	const FContentBrowserItemPath TargetPath(InFolder, EContentBrowserPathType::Virtual);
+	
+	auto InsertOrMoveFolder = [&TargetPath, &InPosition](const FString& InPath)
 		{
-			ContentBrowserUtils::AddFavoriteFolder(ItemPath);
+			const FContentBrowserItemPath ItemPath(InPath, EContentBrowserPathType::Virtual);
+			if (ContentBrowserUtils::IsFavoriteFolder(ItemPath))
+			{
+				ContentBrowserUtils::MoveFavoriteFolder(ItemPath, TargetPath, InPosition);
+			}
+			else
+			{
+				ContentBrowserUtils::InsertFavoriteFolder(ItemPath, TargetPath, InPosition);
+			}
+		};
+
+	// When dropping onto/below an item, insert in reverse to keep order
+	if (InPosition == EItemDropZone::OntoItem || InPosition == EItemDropZone::BelowItem)
+	{
+		for (int32 Index = FolderPaths.Num() - 1; Index >= 0; --Index)
+		{
+			InsertOrMoveFolder(FolderPaths[Index]);
 		}
 	}
-
+	else
+	{
+		for (const FString& FolderPath : FolderPaths)
+		{
+			InsertOrMoveFolder(FolderPath);
+		}
+	}
+	
 	SaveAndShowNewFolderFavorites(FolderPaths);
 }
 
@@ -546,6 +583,14 @@ void SContentBrowser::ToggleFolderFavorite(const TArray<FString>& FolderPaths)
 	}
 
 	SaveAndShowNewFolderFavorites(FolderPathsAdded);
+}
+
+void SContentBrowser::EditFolderFavorite(const FContentBrowserItemPath& InItemPath)
+{
+	if (const FContentBrowserFavoriteItem* FavoriteItem = ContentBrowserUtils::FindFavoriteFolder(InItemPath))
+	{
+		FContentBrowserSingleton::Get().OpenEditFavoriteItemWindow(*FavoriteItem);
+	}
 }
 
 void SContentBrowser::SetFilterLayout(const EFilterBarLayout InFilterBarLayout) const
@@ -1158,7 +1203,7 @@ TSharedRef<SWidget> SContentBrowser::CreateFavoritesView(const FContentBrowserCo
 			})
 			.EmptyBodyLabel(LOCTEXT("FavoritesEmpty", "Right click a folder to add it to your favorites."));
 
-	LegacyContentSourceWidgets->FavoritePathViewPtr->SetOnFolderFavoriteAdd(SFavoritePathView::FOnFolderFavoriteAdd::CreateSP(this, &SContentBrowser::AddFolderFavorite));
+	LegacyContentSourceWidgets->FavoritePathViewPtr->SetOnFolderFavoriteUpdated(SFavoritePathView::FOnFolderFavoriteUpdated::CreateSP(this, &SContentBrowser::UpdateFolderFavorite));
 	return ViewWidget;
 }
 
@@ -3338,6 +3383,7 @@ TSharedRef<SWidget> SContentBrowser::CreateLegacyAssetViewWidgets()
 	LegacyContentSourceWidgets->PathContextMenu->SetOnRenameFolderRequested(FPathContextMenu::FOnRenameFolderRequested::CreateSP(this, &SContentBrowser::OnRenameRequested));
 	LegacyContentSourceWidgets->PathContextMenu->SetOnFolderDeleted(FPathContextMenu::FOnFolderDeleted::CreateSP(this, &SContentBrowser::OnOpenedFolderDeleted));
 	LegacyContentSourceWidgets->PathContextMenu->SetOnFolderFavoriteToggled(FPathContextMenu::FOnFolderFavoriteToggled::CreateSP(this, &SContentBrowser::ToggleFolderFavorite));
+	LegacyContentSourceWidgets->PathContextMenu->SetOnFolderFavoriteEdited(FPathContextMenu::FOnFolderFavoriteEdited::CreateSP(this, &SContentBrowser::EditFolderFavorite));
 	LegacyContentSourceWidgets->PathContextMenu->SetOnPrivateContentEditToggled(FPathContextMenu::FOnPrivateContentEditToggled::CreateSP(this, &SContentBrowser::TogglePrivateContentEdit));
 
 	// Currently this controls the asset count
@@ -3924,6 +3970,31 @@ void SContentBrowser::HandleFilterBySelectionCommandExecute()
 	}
 
 	LegacyContentSourceWidgets->FilterListPtr->SetActiveFilters(SelectedAssetPaths);
+}
+
+void SContentBrowser::HandleFavoriteShortcutCommandExecute(FName InCommandName)
+{
+	if (InCommandName.IsNone())
+	{
+		return;
+	}
+
+	const UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get();
+	if (!FavoriteSettings)
+	{
+		return;
+	}
+
+	// Look for the item with this command assigned
+	for (const FContentBrowserFavoriteItem& FavoriteItem : FavoriteSettings->FavoriteItems)
+	{
+		if (FavoriteItem.ShortcutCommandName == InCommandName)
+		{
+			const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+			ContentBrowserModule.Get().SyncBrowserToFolders({ FavoriteItem.Path });
+			break;
+		}
+	}
 }
 
 bool SContentBrowser::HandleRenameCommandCanExecute() const

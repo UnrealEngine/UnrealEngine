@@ -76,6 +76,11 @@ void FPathContextMenu::SetOnFolderFavoriteToggled(const FOnFolderFavoriteToggled
 	OnFolderFavoriteToggled = InOnFolderFavoriteToggled;
 }
 
+void FPathContextMenu::SetOnFolderFavoriteEdited(const FOnFolderFavoriteEdited& InOnFolderFavoriteEdited)
+{
+	OnFolderFavoriteEdited = InOnFolderFavoriteEdited;
+}
+
 void FPathContextMenu::SetOnPrivateContentEditToggled(const FOnPrivateContentEditToggled& InOnPrivateContentEditToggled)
 {
 	OnPrivateContentEditToggled = InOnPrivateContentEditToggled;
@@ -221,6 +226,18 @@ void FPathContextMenu::MakePathViewContextMenu(UToolMenu* Menu)
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "PropertyWindow.Favorites_Disabled"),
 					FUIAction(FExecuteAction::CreateSP(this, &FPathContextMenu::ExecuteFavorite))
 				);
+				
+				if (SelectedFolders.Num() == 1)
+				{
+					// Edit favorite
+					Section.AddMenuEntry(
+						"EditFavorite",
+						LOCTEXT("EditFavorite", "Edit Favorite Item"),
+						LOCTEXT("EditFavoriteTooltip", "Edit and configure favorite item options"),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Edit"),
+						FUIAction(FExecuteAction::CreateSP(this, &FPathContextMenu::ExecuteEditFavorite))
+					);
+				}
 			}
 			else
 			{
@@ -422,6 +439,14 @@ void FPathContextMenu::ExecuteFavorite()
 	}
 
 	OnFolderFavoriteToggled.ExecuteIfBound(PathsToUpdate);
+}
+
+void FPathContextMenu::ExecuteEditFavorite()
+{
+	if (SelectedFolders.Num() == 1)
+	{
+		OnFolderFavoriteEdited.ExecuteIfBound(SelectedFolders[0].GetItemPath());
+	}
 }
 
 void FPathContextMenu::ExecutePrivateContentEdit()

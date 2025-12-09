@@ -26,6 +26,7 @@ class SNavigationBar;
 struct FARFilter;
 struct FAssetData;
 struct FContentBrowserDataFilter;
+struct FContentBrowserFavoriteItem;
 struct FContentBrowserInstanceConfig;
 struct FContentBrowserItem;
 struct FContentBrowserItemPath;
@@ -33,7 +34,7 @@ struct FPathViewConfig;
 enum class EContentBrowserIsFolderVisibleFlags : uint8;
 enum class EContentBrowserItemAttributeFilter : uint8;
 enum class EContentBrowserItemCategoryFilter : uint8;
-
+enum class EItemDropZone;
 
 namespace ContentBrowserUtils
 {
@@ -156,12 +157,21 @@ namespace ContentBrowserUtils
 	UE_DEPRECATED(5.3, "Use function that takes FContentBrowserItemPath instead.")
 	void AddFavoriteFolder(const FString& FolderPath, bool bFlushConfig = true);
 	void AddFavoriteFolder(const FContentBrowserItemPath& FolderPath);
+	
+	/** Adds a new favorite folder at a specific position */
+	void InsertFavoriteFolder(const FContentBrowserItemPath& InFolderPath, const FContentBrowserItemPath& InFolderContext, EItemDropZone InPositionContext);
+	
+	/** Moves an existing favorite folder at a new position */
+	void MoveFavoriteFolder(const FContentBrowserItemPath& InFolderPath, const FContentBrowserItemPath& InFolderContext, EItemDropZone InPositionContext);
 
+	/** Finds existing favorite item based on path */
+	FContentBrowserFavoriteItem* FindFavoriteFolder(const FContentBrowserItemPath& InFolderPath);
+	
 	UE_DEPRECATED(5.3, "Use function that takes FContentBrowserItemPath instead.")
 	void RemoveFavoriteFolder(const FString& FolderPath, bool bFlushConfig = true);
 	void RemoveFavoriteFolder(const FContentBrowserItemPath& FolderPath);
 
-	const TArray<FString>& GetFavoriteFolders();
+	TArray<FString> GetFavoriteFolders();
 
 	/** Adds FolderPath as a private content edit folder if it's allowed to be toggled as such */
 	void AddShowPrivateContentFolder(const FStringView VirtualFolderPath, const FName Owner);

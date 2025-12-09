@@ -74,14 +74,19 @@ public:
 	/** Constructs this widget with InArgs */
 	void Construct( const FArguments& InArgs );
 
-	~SAssetTreeItem();
+	virtual ~SAssetTreeItem() override;
 
+	//~ Begin SWidget
 	virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
 	virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
 	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	//~ End SWidget
 
-private:
+protected:
+	/** Returns the text of the folder name */
+	virtual FText GetNameText() const;
+
 	/** Handles verifying name changes */
 	bool VerifyNameChanged(const FText& InName, FText& OutError) const;
 
@@ -97,19 +102,15 @@ private:
 	/** Gets the color used to draw the folder icon */
 	FSlateColor GetFolderColor() const;
 
-	/** Returns the text of the folder name */
-	FText GetNameText() const;
-
 	/** Returns the text to use for the folder tooltip */
-	FText GetToolTipText() const;
+	virtual FText GetToolTipText() const;
 
 	/** Returns the image for the border around this item. Used for drag/drop operations */
 	const FSlateBrush* GetBorderImage() const;
 
 	/** Returns a widget that combines the results of calling all registered PathViewStateIconGenerators **/
 	TSharedRef<SWidget> GenerateStateIcons();
-	
-private:
+
 	/** The data for this item */
 	TWeakPtr<FTreeItem> TreeItem;
 
@@ -140,7 +141,6 @@ private:
 	/** Handle to the registered EnterEditingMode delegate. */
 	FDelegateHandle EnterEditingModeDelegateHandle;
 };
-
 
 template <>
 struct TWidgetTypeTraits<class SCollectionTreeItem>

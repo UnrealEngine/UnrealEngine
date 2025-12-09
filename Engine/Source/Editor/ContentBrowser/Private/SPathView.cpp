@@ -9,6 +9,7 @@
 #include "AssetToolsModule.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/StringView.h"
+#include "ContentBrowserCommands.h"
 #include "ContentBrowserConfig.h"
 #include "ContentBrowserDataDragDropOp.h"
 #include "ContentBrowserDataSource.h"
@@ -2160,7 +2161,7 @@ TSharedRef<ITableRow> SPathView::GenerateTreeRow( TSharedPtr<FTreeItem> TreeItem
 
 	return
 		SNew( STableRow< TSharedPtr<FTreeItem> >, OwnerTable )
-		.OnDragDetected( this, &SPathView::OnFolderDragDetected )
+		.OnDragDetected(this, &SPathView::OnFolderDragDetected)
 		[
 			SNew(SAssetTreeItem)
 			.TreeItem(TreeItem)
@@ -2922,6 +2923,102 @@ void SFavoritePathView::ConfigureTreeView(STreeView<TSharedPtr<FTreeItem>>::FArg
 	// Don't bind some stuff that the parent class binds such as item expansion
 }
 
+void SFavoriteAssetTreeItem::Construct(const FArguments& InArgs)
+{
+	SAssetTreeItem::Construct(InArgs._Parent);
+
+	UpdateItem(InArgs._Parent._TreeItem->GetItem().GetItemPath());
+
+	// Once favorites are updated, check if this item is concerned to update alias
+	FContentBrowserSingleton::Get().RegisterOnFavoritesChangedHandler(
+		FOnFavoritesChanged::FDelegate::CreateSP(this, &SFavoriteAssetTreeItem::OnFavoriteUpdated)
+	);
+}
+
+FText SFavoriteAssetTreeItem::GetNameText() const
+{
+	if (!Alias.IsEmpty())
+	{
+		return FText::Format(LOCTEXT("FavoriteAlias", "@{0}"), Alias);
+	}
+
+	return SAssetTreeItem::GetNameText();
+}
+
+FText SFavoriteAssetTreeItem::GetToolTipText() const
+{
+	FText BaseTooltip = SAssetTreeItem::GetToolTipText();
+
+	if (!Shortcut.IsEmpty())
+	{
+		return FText::Format(LOCTEXT("FavoriteTooltip", "{0}\nShortcut : {1}"), BaseTooltip, Shortcut);
+	}
+
+	return BaseTooltip;
+}
+
+void SFavoriteAssetTreeItem::OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
+{
+	if (const TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>())
+	{
+		DragDropOp->SetToolTip(LOCTEXT("ReorderFavoriteFolder", "Reorder favorite folder"), FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK")));
+	}
+}
+
+void SFavoriteAssetTreeItem::OnDragLeave(const FDragDropEvent& InDragDropEvent)
+{
+	if (const TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = InDragDropEvent.GetOperationAs<FContentBrowserDataDragDropOp>())
+	{
+		DragDropOp->SetToolTip(FText::GetEmpty(), nullptr);
+	}
+}
+
+FReply SFavoriteAssetTreeItem::OnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
+{
+	// Let the tree handle this
+	return FReply::Unhandled();
+}
+
+FReply SFavoriteAssetTreeItem::OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent)
+{
+	// Let the tree handle this
+	return FReply::Unhandled();
+}
+
+void SFavoriteAssetTreeItem::OnFavoriteUpdated(const FContentBrowserItemPath& InItemPath, bool bInAdded)
+{
+	if (const TSharedPtr<FTreeItem> Item = TreeItem.Pin())
+	{
+		if (Item->GetItem().GetItemPath().GetVirtualPathName() == InItemPath.GetVirtualPathName())
+		{
+			UpdateItem(InItemPath);
+		}
+	}
+}
+
+void SFavoriteAssetTreeItem::UpdateItem(const FContentBrowserItemPath& InPath)
+{
+	if (const FContentBrowserFavoriteItem* FavoriteItem = ContentBrowserUtils::FindFavoriteFolder(InPath))
+	{
+		Alias = FText::FromString(FavoriteItem->Alias);
+
+		FContentBrowserCommands& ContentBrowserCommands = FContentBrowserCommands::Get();
+		const TSharedPtr<FUICommandInfo>* FavoriteShortcut = ContentBrowserCommands.FavoriteShortcuts.FindByPredicate([CommandName = FavoriteItem->ShortcutCommandName](const TSharedPtr<FUICommandInfo>& InCommand)
+		{
+			return CommandName == InCommand->GetCommandName();
+		});
+
+		if (FavoriteShortcut && FavoriteShortcut->IsValid())
+		{
+			Shortcut = (*FavoriteShortcut)->GetInputText();
+		}
+		else
+		{
+			Shortcut = FText::GetEmpty();
+		}
+	}
+}
+
 SFavoritePathView::SFavoritePathView()
 {
 	bFlat = true;
@@ -2939,30 +3036,9 @@ void SFavoritePathView::Populate(const bool bIsRefreshingFilter)
 	// Don't allow the selection changed delegate to be fired here
 	FScopedPreventTreeItemChangedDelegate DelegatePrevention(SharedThis(this));
 	TreeData->PopulateWithFavorites(CreateCompiledFolderFilter());
-	TreeData->SortRootItems();
 	TreeData->FilterFullFolderTree();
 
 	SharedPostPopulate();
-}
-
-void SFavoritePathView::SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const
-{
-	SPathView::SaveSettings(IniFilename, IniSection, SettingsString);
-
-	FString FavoritePathsString;
-	const TArray<FString>& FavoritePaths = ContentBrowserUtils::GetFavoriteFolders();
-	for (const FString& PathIt : FavoritePaths)
-	{
-		if (FavoritePathsString.Len() > 0)
-		{
-			FavoritePathsString += TEXT(",");
-		}
-
-		FavoritePathsString += PathIt;
-	}
-
-	GConfig->SetString(*IniSection, TEXT("FavoritePaths"), *FavoritePathsString, IniFilename);
-	GConfig->Flush(false, IniFilename);
 }
 
 void SFavoritePathView::LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString)
@@ -2970,24 +3046,28 @@ void SFavoritePathView::LoadSettings(const FString& IniFilename, const FString& 
 	TGuardValue<bool> Guard(bIsLoadingSettings, true);
 	SPathView::LoadSettings(IniFilename, IniSection, SettingsString);
 
-	// We clear the initial selection for the favorite view, as it conflicts with the main paths view and results in a phantomly selected favorite item
-	ClearSelection();
-
-	// Favorite Paths
-	FString FavoritePathsString;
-	TArray<FString> NewFavoritePaths;
-	if (GConfig->GetString(*IniSection, TEXT("FavoritePaths"), FavoritePathsString, IniFilename))
+	// Migrate favorites to new project settings
+	if (UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get())
 	{
-		FavoritePathsString.ParseIntoArray(NewFavoritePaths, TEXT(","), /*bCullEmpty*/true);
-	}
-
-	if (NewFavoritePaths.Num() > 0)
-	{
-		// Keep track if we changed at least one source so we know to fire the bulk selection changed delegate later
-		bool bAddedAtLeastOnePath = false;
+		if (FavoriteSettings->FavoriteItems.IsEmpty())
 		{
+			// We clear the initial selection for the favorite view, as it conflicts with the main paths view and results in a phantomly selected favorite item
+			ClearSelection();
+
+			// Favorite Paths
+			FString FavoritePathsString;
+			TArray<FString> NewFavoritePaths;
+			if (GConfig->GetString(*IniSection, TEXT("FavoritePaths"), FavoritePathsString, IniFilename))
+			{
+				FavoritePathsString.ParseIntoArray(NewFavoritePaths, TEXT(","), /*bCullEmpty*/true);
+			}
+			
+			// Keep track if we changed at least one source so we know to fire the bulk selection changed delegate later
+			bool bAddedAtLeastOnePath = false;
+
 			// If the selected paths is empty, the path was "All assets"
 			// This should handle that case properly
+			FavoriteSettings->FavoriteItems.Reserve(NewFavoritePaths.Num());
 			for (const FString& InvariantPath : NewFavoritePaths)
 			{
 				FStringView InvariantPathView(InvariantPath);
@@ -2998,20 +3078,24 @@ void SFavoritePathView::LoadSettings(const FString& IniFilename, const FString& 
 					bAddedAtLeastOnePath = true;
 				}
 			}
-		}
 
-		if (bAddedAtLeastOnePath)
-		{
-			Populate();
+			UE_LOG(LogContentBrowser, Log, TEXT("Migrated %i editor favorites to project favorites"), FavoriteSettings->FavoriteItems.Num())
+
+			// Discard previous data
+			GConfig->RemoveKey(*IniSection, TEXT("FavoritePaths"), IniFilename);
+
+			if (bAddedAtLeastOnePath)
+			{
+				Populate();
+			}
 		}
 	}
 }
 
-
 TSharedPtr<FContentBrowserDataDragDropOp> SFavoritePathView::GetContentBrowserDragDropOpFromEvent(const FDragDropEvent& DragDropEvent) const
 {
 	TSharedPtr<FDragDropOperation> Operation = DragDropEvent.GetOperation();
-	if (Operation.IsValid() && OnFolderFavoriteAdd.IsBound())
+	if (Operation.IsValid() && OnFolderFavoriteUpdated.IsBound())
 	{
 		if (Operation->IsOfType<FContentBrowserDataDragDropOp>())
 		{
@@ -3029,7 +3113,6 @@ TSharedPtr<FContentBrowserDataDragDropOp> SFavoritePathView::GetContentBrowserDr
 
 	return {};
 }
-
 
 void SFavoritePathView::OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
@@ -3052,47 +3135,162 @@ void SFavoritePathView::OnDragLeave(const FDragDropEvent& DragDropEvent)
 FReply SFavoritePathView::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
 	TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = GetContentBrowserDragDropOpFromEvent(DragDropEvent);
-	if (!DragDropOp.IsValid())
+	if (!DragDropOp.IsValid() || !TreeData.IsValid())
 	{
 		return FReply::Unhandled();
 	}
 
-	if (OnFolderFavoriteAdd.IsBound())
+	if (OnFolderFavoriteUpdated.IsBound())
 	{
 		TArray<FString> FolderPaths;
+		FolderPaths.Reserve(DragDropOp->GetDraggedFolders().Num());
 		for (const FContentBrowserItem& BrowserItem: DragDropOp->GetDraggedFolders())
 		{
-			FolderPaths.Add(BrowserItem.GetVirtualPath().ToString());
+			const FName VirtualPath = BrowserItem.GetVirtualPath();
+			if (!TreeData->FindTreeItem(VirtualPath))
+			{
+				FolderPaths.Add(VirtualPath.ToString());
+			}
 		}
-		OnFolderFavoriteAdd.Execute(FolderPaths);
+
+		if (!FolderPaths.IsEmpty())
+		{
+			OnFolderFavoriteUpdated.Execute(FolderPaths, FString(), EItemDropZone::BelowItem);
+		}
 	}
-	
+
 	return FReply::Handled();
 }
 
-void SFavoritePathView::SetOnFolderFavoriteAdd(const FOnFolderFavoriteAdd& InOnFolderFavoriteAdd)
+void SFavoritePathView::SetOnFolderFavoriteUpdated(const FOnFolderFavoriteUpdated& InOnFolderFavoriteUpdated)
 {
-	OnFolderFavoriteAdd = InOnFolderFavoriteAdd;
+	OnFolderFavoriteUpdated = InOnFolderFavoriteUpdated;
 }
-
 
 TSharedRef<ITableRow> SFavoritePathView::GenerateTreeRow(TSharedPtr<FTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
 	check(TreeItem.IsValid());
 
+	SAssetTreeItem::FArguments Arguments;
+	Arguments
+		.TreeItem(TreeItem)
+		.OnNameChanged(this, &SFavoritePathView::FolderNameChanged)
+		.OnVerifyNameChanged(this, &SFavoritePathView::VerifyFolderNameChanged)
+		.IsItemExpanded(false)
+		.HighlightText(this, &SFavoritePathView::GetHighlightText)
+		.IsSelected(this, &SFavoritePathView::IsTreeItemSelected, TreeItem)
+		.FontOverride(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.SourceTreeItemFont"));
+
 	return
-		SNew( STableRow< TSharedPtr<FTreeItem> >, OwnerTable )
-		.OnDragDetected( this, &SFavoritePathView::OnFolderDragDetected )
+		SNew(STableRow<TSharedPtr<FTreeItem>>, OwnerTable)
+		.OnDragDetected(this, &SFavoritePathView::OnFolderDragDetected)
+		.OnCanAcceptDrop(this, &SFavoritePathView::OnFolderCanAcceptDrop)
+		.OnAcceptDrop(this, &SFavoritePathView::OnFolderAcceptDrop)
 		[
-			SNew(SAssetTreeItem)
-			.TreeItem(TreeItem)
-			.OnNameChanged(this, &SFavoritePathView::FolderNameChanged)
-			.OnVerifyNameChanged(this, &SFavoritePathView::VerifyFolderNameChanged)
-			.IsItemExpanded(false)
-			.HighlightText(this, &SFavoritePathView::GetHighlightText)
-			.IsSelected(this, &SFavoritePathView::IsTreeItemSelected, TreeItem)
-			.FontOverride(UE::ContentBrowser::Private::FContentBrowserStyle::Get().GetFontStyle("ContentBrowser.SourceTreeItemFont"))
+			SNew(SFavoriteAssetTreeItem)
+			.Parent(Arguments)
 		];
+}
+
+TOptional<EItemDropZone> SFavoritePathView::OnFolderCanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InItemDropZone, TSharedPtr<FTreeItem> InTreeItem)
+{
+	if (InItemDropZone == EItemDropZone::OntoItem)
+	{
+		return TOptional<EItemDropZone>();
+	}
+
+	TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = GetContentBrowserDragDropOpFromEvent(InDragDropEvent);
+	if (!DragDropOp.IsValid() || !InTreeItem.IsValid() || !TreeData.IsValid())
+	{
+		return TOptional<EItemDropZone>();
+	}
+
+	const int32 TargetIndex = TreeData->GetVisibleRootItems()->Find(InTreeItem);
+	if (TargetIndex == INDEX_NONE)
+	{
+		return TOptional<EItemDropZone>();
+	}
+
+	TSet<FContentBrowserItemKey> DisallowDropItemKeys
+	{
+		// Don't allow drop on itself
+		FContentBrowserItemKey(InTreeItem->GetItem())
+	};
+
+	if (InItemDropZone == EItemDropZone::BelowItem)
+	{
+		/*
+		 * If we drop onto or below a target item, make sure next item is not contained within dragged items, eg:
+		 * - A <-
+		 * - B
+		 * - C
+		 * - D
+		 * If B,C are dragged, disallow dropping after A and before B, only before A and after D
+		 */
+		if (TreeData->GetVisibleRootItems()->IsValidIndex(TargetIndex + 1))
+		{
+			if (const TSharedPtr<FTreeItem> NextItem = (*TreeData->GetVisibleRootItems())[TargetIndex + 1])
+			{
+				const FContentBrowserItemKey NextItemKey(NextItem->GetItem());
+				DisallowDropItemKeys.Add(NextItemKey);
+			}
+		}
+	}
+	else
+	{
+		/*
+		 * If we drop above a target item, make sure prev item is not contained within dragged items, eg:
+		 * - A
+		 * - B
+		 * - C
+		 * - D <-
+		 * If B,C are dragged, disallow dropping after C and before D, only before A and after D
+		 */
+		if (TreeData->GetVisibleRootItems()->IsValidIndex(TargetIndex - 1))
+		{
+			if (const TSharedPtr<FTreeItem> PrevItem = (*TreeData->GetVisibleRootItems())[TargetIndex - 1])
+			{
+				const FContentBrowserItemKey PrevItemKey(PrevItem->GetItem());
+				DisallowDropItemKeys.Add(PrevItemKey);
+			}
+		}
+	}
+
+	const bool bDropZoneDisallowed = DragDropOp->GetDraggedFolders().ContainsByPredicate([&DisallowDropItemKeys](const FContentBrowserItem& InDraggedFolder)
+		{
+			return DisallowDropItemKeys.Contains(FContentBrowserItemKey(InDraggedFolder));
+		});
+
+	if (bDropZoneDisallowed)
+	{
+		return TOptional<EItemDropZone>();
+	}
+
+	return InItemDropZone;
+}
+
+FReply SFavoritePathView::OnFolderAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InItemDropZone, TSharedPtr<FTreeItem> InTreeItem)
+{
+	TSharedPtr<FContentBrowserDataDragDropOp> DragDropOp = GetContentBrowserDragDropOpFromEvent(InDragDropEvent);
+	if (!DragDropOp.IsValid() || !InTreeItem.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	if (OnFolderFavoriteUpdated.IsBound())
+	{
+		TArray<FString> FolderPaths;
+		FolderPaths.Reserve(DragDropOp->GetDraggedFolders().Num());
+		for (const FContentBrowserItem& BrowserItem: DragDropOp->GetDraggedFolders())
+		{
+			FolderPaths.Add(BrowserItem.GetVirtualPath().ToString());
+		}
+
+		const FString FolderContext = InTreeItem->GetItem().GetVirtualPath().ToString();
+		OnFolderFavoriteUpdated.Execute(FolderPaths, FolderContext, InItemDropZone);
+	}
+
+	return FReply::Handled().EndDragDrop();
 }
 
 void SFavoritePathView::OnFavoriteAdded(const FContentBrowserItemPath&, bool)

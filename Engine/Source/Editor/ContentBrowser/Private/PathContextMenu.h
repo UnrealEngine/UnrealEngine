@@ -12,6 +12,7 @@
 #include "Math/Color.h"
 #include "Templates/SharedPointer.h"
 
+struct FContentBrowserFavoriteItem;
 class FExtender;
 class FString;
 class SWidget;
@@ -37,6 +38,10 @@ public:
 	/** Delegate for when the context menu has successfully toggled the favorite status of a folder */
 	DECLARE_DELEGATE_OneParam(FOnFolderFavoriteToggled, const TArray<FString>& /*FoldersToToggle*/)
 	void SetOnFolderFavoriteToggled(const FOnFolderFavoriteToggled& InOnFolderFavoriteToggled);
+	
+	/** Delegate for when the context menu has successfully edited a favorite folder */
+	DECLARE_DELEGATE_OneParam(FOnFolderFavoriteEdited, const FContentBrowserItemPath& /*FolderToEdit*/)
+	void SetOnFolderFavoriteEdited(const FOnFolderFavoriteEdited& InOnFolderFavoriteEdited);
 
 	/* Delegate for when the context menu has succesfully toggled the private content edit mode of a folder*/
 	DECLARE_DELEGATE_OneParam(FOnPrivateContentEditToggled, const TArray<FString>& /*FolderVirtualPaths*/)
@@ -83,6 +88,9 @@ public:
 
 	/** Handler for favoriting */
 	void ExecuteFavorite();
+	
+	/** Handler for favorite editing */
+	void ExecuteEditFavorite();
 
 	/* Handler for enabling private content editing*/
 	void ExecutePrivateContentEdit();
@@ -128,5 +136,6 @@ private:
 	FOnRenameFolderRequested OnRenameFolderRequested;
 	FOnFolderDeleted OnFolderDeleted;
 	FOnFolderFavoriteToggled OnFolderFavoriteToggled;
+	FOnFolderFavoriteEdited OnFolderFavoriteEdited;
 	FOnPrivateContentEditToggled OnPrivateContentEditToggled;
 };

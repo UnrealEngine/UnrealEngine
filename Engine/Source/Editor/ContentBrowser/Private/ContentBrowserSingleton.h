@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #pragma once
 
 #include "Containers/Array.h"
@@ -20,6 +19,7 @@
 
 #include "ContentBrowserSingleton.generated.h"
 
+struct FContentBrowserFavoriteItem;
 class FCollectionAssetRegistryBridge;
 class FMenuBuilder;
 class FPathPermissionList;
@@ -152,12 +152,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Gets the settings for the plugin with the specified name */
 	const FContentBrowserPluginSettings& GetPluginSettings(FName PluginName) const;
-
-	/** Single storage location for content browser favorites */
-	TArray<FString> FavoriteFolderPaths;
+	
+	/** Opens window to edit a favorite item and close old one if any */
+	void OpenEditFavoriteItemWindow(const FContentBrowserFavoriteItem& InItem);
 
 private:
-
+	/** Callback for when favorite item has been edited */
+	void OnFavoriteItemEdited(const FContentBrowserFavoriteItem& InItem, bool bInAnyChanges);
+	
 	/** Util to get or create the content browser that should be used by the various Sync functions */
 	TSharedPtr<SContentBrowser> FindContentBrowserToSync(bool bAllowLockedBrowsers, const FName& InstanceName = FName(), bool bNewSpawnBrowser = false);
 
@@ -232,6 +234,9 @@ private:
 	FShowPrivateContentState ShowEpicInternalContentState;
 
 	FOnFavoritesChanged OnFavoritesChanged;
+	
+	/** Window dialog to edit a favorite item */
+	TWeakPtr<SWindow> EditFavoriteItemWindowWeak;
 
 	TMap<FName, FContentSourceFactory> ContentSourceFactories;
 	FOnContentSourceFactoriesChanged ContentSourceFactoriesChangedEvent;

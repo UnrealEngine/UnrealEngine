@@ -82,6 +82,7 @@ struct FSlateBrush;
 struct FToolMenuContext;
 
 enum class EFilterBarLayout : uint8;
+enum class EItemDropZone;
 
 enum class EContentBrowserViewContext : uint8
 {
@@ -268,6 +269,9 @@ public:
 
 	/** Toggles the favorite status of an array of folders*/
 	void ToggleFolderFavorite(const TArray<FString>& FolderPaths);
+	
+	/** Edit favorite folder options */
+	void EditFolderFavorite(const FContentBrowserItemPath& InItemPath);
 
 	/** Sets the Content Browser filter layout to either vertical or horizontal */
 	void SetFilterLayout(EFilterBarLayout InFilterBarLayout) const;
@@ -455,6 +459,9 @@ private:
 
 	/** Handler for filter by selection */
 	void HandleFilterBySelectionCommandExecute();
+	
+	/** Handler for favorite shortcuts */
+	void HandleFavoriteShortcutCommandExecute(FName InCommandName);
 
 	/** Handler to check to see if a rename command is allowed */
 	bool HandleRenameCommandCanExecute() const;
@@ -610,8 +617,8 @@ private:
 	/** Get the visibility of the lock button */
 	EVisibility GetLockButtonVisibility() const;
 
-	/** Set favorite status of an array of folders unless they're already favorited */
-	void AddFolderFavorite(const TArray<FString>& FolderPaths);
+	/** Updates favorite status of an array of folders */
+	void UpdateFolderFavorite(const TArray<FString>& FolderPaths, const FString& InFolder, EItemDropZone InPosition);
 
 	/** Save the favorite paths to settings and optionally select and show the paths passed in */
 	void SaveAndShowNewFolderFavorites(const TArray<FString>& FolderPaths);

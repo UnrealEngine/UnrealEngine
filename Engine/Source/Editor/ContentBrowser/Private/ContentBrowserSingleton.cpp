@@ -12,6 +12,7 @@
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "ContentBrowserCommands.h"
+#include "ContentBrowserConfig.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserModule.h"
 #include "ContentBrowserStyle.h"
@@ -72,6 +73,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "Widgets/SContentBrowserFavoriteItem.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/SWindow.h"
 #include "WorkspaceMenuStructure.h"
@@ -712,6 +714,68 @@ const FContentBrowserPluginSettings& FContentBrowserSingleton::GetPluginSettings
 
 	static FContentBrowserPluginSettings DefaultSettings;
 	return DefaultSettings;
+}
+
+void FContentBrowserSingleton::OpenEditFavoriteItemWindow(const FContentBrowserFavoriteItem& InItem)
+{
+	// Only a single edit window should be opened
+	if (const TSharedPtr<SWindow> EditFavoriteItemWindow = EditFavoriteItemWindowWeak.Pin())
+	{
+		EditFavoriteItemWindow->RequestDestroyWindow();
+		EditFavoriteItemWindowWeak.Reset();
+	}
+	
+	// Filter shortcuts by removing those already assigned
+	TArray<TSharedPtr<FUICommandInfo>> ShortcutCommands;
+	if (const UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get())
+	{
+		TSet<FName> ShortcutUsed;
+		ShortcutUsed.Reserve(FavoriteSettings->FavoriteItems.Num());
+		Algo::Transform(FavoriteSettings->FavoriteItems, ShortcutUsed, [](const FContentBrowserFavoriteItem& InItem)
+		{
+			return InItem.ShortcutCommandName;
+		});
+		
+		// Do not remove current shortcut for this item
+		ShortcutUsed.Remove(InItem.ShortcutCommandName);
+
+		FContentBrowserCommands& ContentBrowserCommands = FContentBrowserCommands::Get();
+		ShortcutCommands.Reserve(ContentBrowserCommands.FavoriteShortcuts.Num() - ShortcutUsed.Num());
+		for (const TSharedPtr<FUICommandInfo>& FavoriteShortcut : ContentBrowserCommands.FavoriteShortcuts)
+		{
+			if (FavoriteShortcut 
+				&& !ShortcutUsed.Contains(FavoriteShortcut->GetCommandName()))
+			{
+				ShortcutCommands.Emplace(FavoriteShortcut);
+			}
+		}
+	}
+
+	SContentBrowserFavoriteItem::FArguments Args;
+	Args.OnConfirm_Raw(this, &FContentBrowserSingleton::OnFavoriteItemEdited);
+	Args.CommandOptions(ShortcutCommands);
+	EditFavoriteItemWindowWeak = SContentBrowserFavoriteItem::CreateAndShowWindow(Args, InItem);
+}
+
+void FContentBrowserSingleton::OnFavoriteItemEdited(const FContentBrowserFavoriteItem& InItem, bool bInAnyChanges)
+{
+	if (!bInAnyChanges)
+	{
+		return;
+	}
+
+	const FContentBrowserItemPath ItemPath(InItem.Path, EContentBrowserPathType::Internal);
+	if (FContentBrowserFavoriteItem* FavoriteItem = ContentBrowserUtils::FindFavoriteFolder(ItemPath))
+	{
+		(*FavoriteItem) = InItem;
+
+		if (UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get())
+		{
+			FavoriteSettings->SaveConfig();
+		}
+
+		BroadcastFavoritesChanged(ItemPath, /** Added */false);
+	}
 }
 
 void FContentBrowserSingleton::SharedCreateAssetDialogWindow(const TSharedRef<SAssetDialog>& AssetDialog, const FSharedAssetDialogConfig& InConfig, bool bModal) const
@@ -1495,9 +1559,12 @@ void FContentBrowserSingleton::ToggleFolderFavorite(const TArray<FString>& Folde
 
 void FContentBrowserSingleton::ForEachFavoriteFolder(TFunctionRef<void(const FContentBrowserItemPath&)> InDelegate)
 {
-	for (const FString& Path : FavoriteFolderPaths)
+	if (const UContentBrowserFavoriteProjectSettings* FavoriteSettings = UContentBrowserFavoriteProjectSettings::Get())
 	{
-		InDelegate(FContentBrowserItemPath(Path, EContentBrowserPathType::Internal));
+		for (const FContentBrowserFavoriteItem& Item : FavoriteSettings->FavoriteItems)
+		{
+			InDelegate(FContentBrowserItemPath(Item.Path, EContentBrowserPathType::Internal));
+		}
 	}
 }
 

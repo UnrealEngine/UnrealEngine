@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetViewUtils.h"
+#include "ContentBrowserConfig.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/BitArray.h"
@@ -28,6 +29,7 @@
 #include "Misc/Optional.h"
 #include "Misc/TextFilter.h"
 #include "PathViewTypes.h"
+#include "SourcesViewWidgets.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
@@ -40,6 +42,7 @@
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STreeView.h"
 
+struct FContentBrowserFavoriteItem;
 class FContentBrowserDataDragDropOp;
 class FContentBrowserItemData;
 class FContentBrowserItemDataUpdate;
@@ -599,6 +602,34 @@ private:
 	TSharedPtr<SExpandableArea> FavoritesArea;
 };
 
+/** AssetTreeItem for the Favorite view to override some behavior */
+class SFavoriteAssetTreeItem : public SAssetTreeItem
+{
+	SLATE_BEGIN_ARGS(SFavoriteAssetTreeItem){}
+		SLATE_ARGUMENT(SAssetTreeItem::FArguments, Parent)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+protected:
+	//~ Begin SAssetTreeItem
+	virtual FText GetNameText() const override;
+	virtual FText GetToolTipText() const override;
+	//~ End SAssetTreeItem
+
+	//~ Begin SWidget
+	virtual void OnDragEnter(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& InDragDropEvent) override;
+	virtual FReply OnDragOver(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& InGeometry, const FDragDropEvent& InDragDropEvent) override;
+	//~ End SWidget
+
+	void OnFavoriteUpdated(const FContentBrowserItemPath& InItemPath, bool bInAdded);
+	void UpdateItem(const FContentBrowserItemPath& InPath);
+
+	FText Alias;
+	FText Shortcut;
+};
 
 template<>
 struct TWidgetTypeTraits<class SFavoritePathView>
@@ -613,15 +644,12 @@ class SFavoritePathView : public SPathView
 {
 public:
 	SFavoritePathView();
-	virtual ~SFavoritePathView();
+	virtual ~SFavoritePathView() override;
 	
 	/** Constructs this widget with InArgs */
 	virtual void Construct(const FArguments& InArgs) override;
 
 	virtual void Populate(const bool bIsRefreshingFilter = false) override;
-
-	/** Saves any settings to config that should be persistent between editor sessions */
-	virtual void SaveSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) const override;
 
 	/** Loads any settings to config that should be persistent between editor sessions */
 	virtual void LoadSettings(const FString& IniFilename, const FString& IniSection, const FString& SettingsString) override;
@@ -638,8 +666,8 @@ public:
 	/** Updates favorites based on an external change. */
 	void FixupFavoritesFromExternalChange(TArrayView<const AssetViewUtils::FMovedContentFolder> MovedFolders);
 
-	DECLARE_DELEGATE_OneParam(FOnFolderFavoriteAdd, const TArray<FString>& /*FoldersToAdd*/)
-	void SetOnFolderFavoriteAdd(const FOnFolderFavoriteAdd& InOnFolderFavoriteAdd);
+	DECLARE_DELEGATE_ThreeParams(FOnFolderFavoriteUpdated, const TArray<FString>& /** UpdatedFolders */, const FString& /** FolderContext */, EItemDropZone /** PositionContext */)
+	void SetOnFolderFavoriteUpdated(const FOnFolderFavoriteUpdated& InOnFolderFavoriteUpdated);
 
 protected:
 	constexpr virtual bool ShouldDoJustInTimePopulation() const override
@@ -650,6 +678,12 @@ protected:
 private:
 	virtual TSharedRef<ITableRow> GenerateTreeRow(TSharedPtr<FTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable) override;
 
+	/** Handler for tree view to accept drop */
+	TOptional<EItemDropZone> OnFolderCanAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InItemDropZone, TSharedPtr<FTreeItem> InTreeItem);
+
+	/** Handler for tree view when dropping items */
+	FReply OnFolderAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InItemDropZone, TSharedPtr<FTreeItem> InTreeItem);
+
 	void OnFavoriteAdded(const FContentBrowserItemPath& ChangedItem, bool bAdded);
 
 	/** Handles updating the view when content items are changed */
@@ -658,12 +692,11 @@ private:
 	virtual void ConfigureTreeView(STreeView<TSharedPtr<FTreeItem>>::FArguments& InArgs) override;
 
 	/** Returns an FContentBrowserDataDragDropOp object but only if it qualifies as a proper droppable content browser drag drop op */
-	TSharedPtr<FContentBrowserDataDragDropOp> GetContentBrowserDragDropOpFromEvent(const FDragDropEvent& DragDropEvent) const; 
+	TSharedPtr<FContentBrowserDataDragDropOp> GetContentBrowserDragDropOpFromEvent(const FDragDropEvent& DragDropEvent) const;
 
-private:
 	TArray<FString> RemovedByFolderMove;
 	FDelegateHandle OnFavoritesChangedHandle;
-	
-	FOnFolderFavoriteAdd OnFolderFavoriteAdd; 
+
+	FOnFolderFavoriteUpdated OnFolderFavoriteUpdated; 
 	bool bIsLoadingSettings = false;
 };

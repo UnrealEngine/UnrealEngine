@@ -6,7 +6,7 @@
 #include "Framework/Commands/UICommandInfo.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "InputCoreTypes.h"
-
+#include "Misc/EnumerateRange.h"
 
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 
@@ -31,6 +31,39 @@ void FContentBrowserCommands::RegisterCommands()
 	UI_COMMAND(GridViewShortcut, "Grid", "View assets as tiles in a grid.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(ListViewShortcut, "List", "View assets in a list with thumbnails.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(ColumnViewShortcut, "Column", "View assets in a list with columns of details.", EUserInterfaceActionType::RadioButton, FInputChord());
+	
+	// Favorites commands
+	const TArray<FInputChord> InputChords
+	{
+		FInputChord(EModifierKey::Control, EKeys::F1),
+		FInputChord(EModifierKey::Control, EKeys::F2),
+		FInputChord(EModifierKey::Control, EKeys::F3),
+		FInputChord(EModifierKey::Control, EKeys::F4),
+		FInputChord(EModifierKey::Control, EKeys::F5),
+		FInputChord(EModifierKey::Control, EKeys::F6),
+		FInputChord(EModifierKey::Control, EKeys::F7),
+		FInputChord(EModifierKey::Control, EKeys::F8),
+		FInputChord(EModifierKey::Control, EKeys::F9),
+		FInputChord(EModifierKey::Control, EKeys::F10),
+	};
+
+	const FText FavoriteShortcutFormat = LOCTEXT("FavoriteShortcutText", "FavoriteShortcut{0}");
+	for (TConstEnumerateRef<FInputChord> InputChord : EnumerateRange(InputChords))
+	{
+		TSharedPtr<FUICommandInfo>& Command = FavoriteShortcuts.AddDefaulted_GetRef();
+		const FText CommandText = FText::Format(FavoriteShortcutFormat, FText::AsNumber(InputChord.GetIndex()));
+
+		FUICommandInfo::MakeCommandInfo(
+			AsShared(),
+			Command,
+			FName(TEXT("FavoriteShortcut") + FString::FromInt(InputChord.GetIndex())),
+			CommandText,
+			LOCTEXT("FavoriteShortcutTooltip", "Shortcut for navigation that can be assigned to a favorite item"),
+			FSlateIcon(),
+			EUserInterfaceActionType::Button,
+			*InputChord
+		);
+	}
 }
 
 

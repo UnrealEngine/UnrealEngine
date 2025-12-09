@@ -41,4 +41,5 @@ public:
 	TSharedPtr<FUICommandInfo> ListViewShortcut;
 	TSharedPtr<FUICommandInfo> ColumnViewShortcut;
 	TSharedPtr<FUICommandInfo> FilterBySelection;
+	TArray<TSharedPtr<FUICommandInfo>> FavoriteShortcuts;
 };

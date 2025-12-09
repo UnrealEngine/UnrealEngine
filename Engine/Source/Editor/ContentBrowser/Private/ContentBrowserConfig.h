@@ -76,18 +76,47 @@ struct FContentBrowserInstanceConfig
 	bool bShowAssetAccessSpecifier = false;
 };
 
+USTRUCT()
+struct FContentBrowserFavoriteItem
+{
+	GENERATED_BODY()
+
+	/** Internal path to the folder/item */
+	UPROPERTY()
+	FString Path;
+
+	/** Friendly name given to this item */
+	UPROPERTY()
+	FString Alias;
+
+	/** Name of the command this item should respond to */
+	UPROPERTY()
+	FName ShortcutCommandName;
+
+	bool operator==(const FContentBrowserFavoriteItem& Other) const
+	{
+		return Path.Equals(Other.Path);
+	}
+
+	bool operator!=(const FContentBrowserFavoriteItem& Other) const
+	{
+		return !(*this == Other);
+	}
+	
+	friend uint32 GetTypeHash(const FContentBrowserFavoriteItem& InItem)
+	{
+		return GetTypeHash(InItem.Path);
+	}
+};
+
 UCLASS(EditorConfig="ContentBrowser")
 class UContentBrowserConfig : public UEditorConfigBase
 {
 	GENERATED_BODY()
 	
 public:
-
 	static void Initialize();
 	static UContentBrowserConfig* Get() { return Instance; }
-
-	UPROPERTY()
-	TSet<FString> Favorites;
 
 	UPROPERTY(meta=(EditorConfig))
 	TMap<FName, FContentBrowserInstanceConfig> Instances;
@@ -104,4 +133,17 @@ public:
 
 	UPROPERTY(config, EditAnywhere, Category=Collections, meta = (DisplayName="Exclude these collections from Content Browser"))
 	TArray<FName> ExcludedCollectionsFromView;
+};
+
+UCLASS(MinimalApi, Config = EditorPerProjectUserSettings)
+class UContentBrowserFavoriteProjectSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	static UContentBrowserFavoriteProjectSettings* Get();
+
+	/** Favorite items for a specific project */
+	UPROPERTY(Config)
+	TArray<FContentBrowserFavoriteItem> FavoriteItems;
 };
