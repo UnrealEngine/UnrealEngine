@@ -132,8 +132,14 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 
 	auto ReportError = [&OwnerStruct, &bEncounteredError](const FString& InPath, const FString& InMessage)
 	{
-		check(OwnerStruct);
-		UE_LOG(LogControlRig, Error, TEXT("[%s] Error when loading override for path '%s': '%s'"), *OwnerStruct->GetPathName(), *InPath, *InMessage);
+		if (OwnerStruct)
+		{
+			UE_LOG(LogControlRig, Error, TEXT("[%s] Error when loading override for path '%s': '%s'"), *OwnerStruct->GetPathName(), *InPath, *InMessage);
+		}
+		else
+		{
+			UE_LOG(LogControlRig, Error, TEXT("Error when loading override for path '%s': '%s'"), *InPath, *InMessage);
+		}
 		bEncounteredError = true;
 	};
 
@@ -145,8 +151,18 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 		{
 			FSoftObjectPath OwnerStructPath;
 			Ar << OwnerStructPath;
+			OwnerStructPath.FixupCoreRedirects();
 			OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
 			Ar << TempPath;
+			if (!OwnerStruct || !UE::IsSavingPackage())
+			{
+				StaticLoadObject(UObject::StaticClass(), nullptr, *OwnerStructPath.ToString());
+				OwnerStruct = Cast<UStruct>(OwnerStructPath.ResolveObject());
+			}
+			if (!OwnerStruct)
+			{
+				ReportError(TempPath.Get(TEXT("Cannot resolve owner.")), OwnerStructPath.ToString());
+			}
 		}
 		else
 		{
@@ -460,6 +476,7 @@ void FControlRigOverrideValue::Reset()
 	CachedStringValue.Reset();
 	Properties.Reset();
 	Hash = 0;
+	SerializedPath.Reset();
 }
 
 const FName& FControlRigOverrideValue::GetSubjectKey() const
@@ -610,6 +627,15 @@ uint32 GetTypeHash(const FControlRigOverrideValue& InOverride)
 
 void FControlRigOverrideValue::AddStructReferencedObjects(FReferenceCollector& Collector) const
 {
+	if(const FProperty* RootProperty = GetRootProperty())
+	{
+		if (UStruct* OwnerStruct = RootProperty->GetOwnerStruct())
+		{
+			TObjectPtr<UObject> OwnerStructObj = OwnerStruct;
+			Collector.AddReferencedObject(OwnerStructObj);
+		}
+	}
+	
 	if (const FProperty* LeafProperty = GetLeafProperty())
 	{
 		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(LeafProperty))
@@ -621,10 +647,12 @@ void FControlRigOverrideValue::AddStructReferencedObjects(FReferenceCollector& C
 					FScriptArrayHelper ArrayHelper(ArrayProperty, DataPtr);
 					for (int32 Index = 0; Index < ArrayHelper.Num(); Index++)
 					{
-						void* ElementData = ArrayHelper.GetRawPtr(Index);
-						if (TObjectPtr<UObject>* ObjPtr = (TObjectPtr<UObject>*)(ElementData))
+						if (const void* ElementData = ArrayHelper.GetRawPtr(Index))
 						{
-							Collector.AddReferencedObject(*ObjPtr);
+							if (TObjectPtr<UObject> ObjPtr = ObjProperty->GetObjectPtrPropertyValue(ElementData))
+							{
+								Collector.AddReferencedObject(ObjPtr);
+							}
 						}
 					}
 				}
@@ -649,9 +677,9 @@ void FControlRigOverrideValue::AddStructReferencedObjects(FReferenceCollector& C
 			{
 				if (const void* DataPtr = GetData())
 				{
-					if (TObjectPtr<UObject>* ObjPtr = (TObjectPtr<UObject>*)(DataPtr))
+					if (TObjectPtr<UObject> ObjPtr = ObjProperty->GetObjectPtrPropertyValue(DataPtr))
 					{
-						Collector.AddReferencedObject(*ObjPtr);
+						Collector.AddReferencedObject(ObjPtr);
 					}
 				}
 			}
@@ -662,6 +690,17 @@ void FControlRigOverrideValue::AddStructReferencedObjects(FReferenceCollector& C
 					Collector.AddPropertyReferencesWithStructARO(StructProperty->Struct, const_cast<void*>(DataPtr));
 				}
 			}
+		}
+	}
+}
+
+void FControlRigOverrideValue::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+{
+	if(const FProperty* RootProperty = GetRootProperty())
+	{
+		if (UStruct* OwnerStruct = RootProperty->GetOwnerStruct())
+		{
+			OutDeps.Add(OwnerStruct);
 		}
 	}
 }
@@ -1787,6 +1826,14 @@ void FControlRigOverrideContainer::AddStructReferencedObjects(FReferenceCollecto
 
 			Override.AddStructReferencedObjects(Collector);
 		}
+	}
+}
+
+void FControlRigOverrideContainer::GetPreloadDependencies(TArray<UObject*>& OutDeps)
+{
+	for(FControlRigOverrideValue& Override : Values)
+	{
+		Override.GetPreloadDependencies(OutDeps);
 	}
 }
 

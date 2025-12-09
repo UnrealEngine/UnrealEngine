@@ -200,6 +200,8 @@ public:
 
 	void AddStructReferencedObjects(FReferenceCollector& Collector) const;
 
+	UE_API void GetPreloadDependencies(TArray<UObject*>& OutDeps);
+
 private:
 
 	static UE_API FProperty* FindProperty(const UStruct* InStruct, const FString& InNameOrDisplayName, bool& bWasRedirected);
@@ -259,6 +261,8 @@ struct TStructOpsTypeTraits<FControlRigOverrideValue> : public TStructOpsTypeTra
 	enum 
 	{
 		WithSerializer = true,
+		WithAddStructReferencedObjects = true,
+		WithGetPreloadDependencies = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
 };
@@ -361,6 +365,8 @@ public:
 
 	void AddStructReferencedObjects(FReferenceCollector& Collector);
 
+	UE_API void GetPreloadDependencies(TArray<UObject*>& OutDeps);
+
 	bool Identical(const FControlRigOverrideContainer* Other, uint32 PortFlags) const;
 
 	// returns a parent path of a given child path, separators used are -> and [,
@@ -403,6 +409,7 @@ struct TStructOpsTypeTraits<FControlRigOverrideContainer> : public TStructOpsTyp
 		WithSerializer = true,
 		WithIdentical = true,
 		WithAddStructReferencedObjects = true,
+		WithGetPreloadDependencies = true,
 	};
 	static constexpr EPropertyObjectReferenceType WithSerializerObjectReferences = EPropertyObjectReferenceType::Soft;
 };
