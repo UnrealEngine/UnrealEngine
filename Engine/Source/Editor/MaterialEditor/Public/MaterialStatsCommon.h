@@ -56,7 +56,8 @@ enum class ERepresentativeShader
 	DynamicallyLitObject,
 	RuntimeVirtualTextureOutput,
 	UIDefaultFragmentShader,
-	LastFragmentShader = UIDefaultFragmentShader,
+	UIDynamicFragmentShader,
+	LastFragmentShader = UIDynamicFragmentShader,
 
 	FirstVertexShader,
 	StaticMesh = FirstVertexShader,

@@ -222,6 +222,9 @@ FString FMaterialStatsUtils::RepresentativeShaderTypeToString(const ERepresentat
 		case ERepresentativeShader::UIDefaultFragmentShader:
 			return TEXT("UI Pixel Shader");
 
+		case ERepresentativeShader::UIDynamicFragmentShader:
+			return TEXT("UI Pixel Shader (Dynamic)");
+
 		case ERepresentativeShader::UIDefaultVertexShader:
 			return TEXT("UI Vertex Shader");
 
@@ -291,6 +294,10 @@ void FMaterialStatsUtils::GetRepresentativeShaderTypesAndDescriptions(TMap<FName
 		static FName TSlateMaterialShaderPSDefaultName = TEXT("TSlateMaterialShaderPSDefault");
 		ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
 			.Add(FRepresentativeShaderInfo(ERepresentativeShader::UIDefaultFragmentShader, TSlateMaterialShaderPSDefaultName, TEXT("Default UI Pixel Shader")));
+
+		static FName TSlateMaterialShaderPSDynamicName = TEXT("TSlateMaterialShaderPSDynamic");
+		ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
+		.Add(FRepresentativeShaderInfo(ERepresentativeShader::UIDynamicFragmentShader, TSlateMaterialShaderPSDynamicName, TEXT("Dynamic UI Pixel Shader")));
 
 		static FName TSlateMaterialShaderVSfalseName = TEXT("TSlateMaterialShaderVSfalse");
 		ShaderTypeNamesAndDescriptions.FindOrAdd(FLocalVertexFactoryName)
