@@ -324,7 +324,6 @@ namespace BuildPatchServices
 		void CompleteReadBatch(const FFileManifest& FileManifest, FBatchState& Buffer);
 		void RequestCompletedFn(const FGuid& Guid, bool bAborted, bool bFailedToRead, void* UserPtr);
 
-		std::atomic_int32_t PendingHarvestRequests = 0;
 		void ChunkHarvestCompletedFn(const FGuid& Guid, bool bAborted, bool bFailedToRead, void* UserPtr);
 
 		void StartFile(FFileConstructionState& CurrentFile, const FResumeData& ResumeData);
