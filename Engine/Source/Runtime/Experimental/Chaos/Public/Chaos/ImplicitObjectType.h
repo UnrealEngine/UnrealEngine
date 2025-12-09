@@ -98,11 +98,75 @@ namespace Chaos
 				TEXT("EImplicitObjectType:MLLevelSet"),
 				TEXT("EImplicitObjectType:SkinnedTriangleMesh"),
 				TEXT("EImplicitObjectType::ExtrudedTaperedCapsule")
-			};
+		};
 
 		static_assert(Chaos::ImplicitObjectType::ConcreteObjectCount == UE_ARRAY_COUNT(Names), "");
 
 		return Names[Val];
+	}
+
+	inline const TCHAR* ImplicitObjectTypeToString(EImplicitObjectType Type)
+	{
+		switch(Type)
+		{
+		case ImplicitObjectType::Sphere:
+			return TEXT("Sphere");
+		case ImplicitObjectType::Box:
+			return TEXT("Box");
+		case ImplicitObjectType::Plane:
+			return TEXT("Plane");
+		case ImplicitObjectType::Capsule:
+			return TEXT("Capsule");
+		case ImplicitObjectType::Transformed:
+			return TEXT("Transformed");
+		case ImplicitObjectType::Union:
+			return TEXT("Union");
+		case ImplicitObjectType::LevelSet:
+			return TEXT("LevelSet");
+		case ImplicitObjectType::Unknown:
+			return TEXT("Unknown");
+		case ImplicitObjectType::Convex:
+			return TEXT("Convex");
+		case ImplicitObjectType::TaperedCylinder:
+			return TEXT("TaperedCylinder");
+		case ImplicitObjectType::Cylinder:
+			return TEXT("Cylinder");
+		case ImplicitObjectType::TriangleMesh:
+			return TEXT("TriangleMesh");
+		case ImplicitObjectType::HeightField:
+			return TEXT("HeightField");
+		case ImplicitObjectType::DEPRECATED_Scaled:
+			return TEXT("DEPRECATED_Scaled");
+		case ImplicitObjectType::Triangle:
+			return TEXT("Triangle");
+		case ImplicitObjectType::UnionClustered:
+			return TEXT("UnionClustered");
+		case ImplicitObjectType::TaperedCapsule:
+			return TEXT("TaperedCapsule");
+		case ImplicitObjectType::MLLevelSet:
+			return TEXT("MLLevelSet");
+		case ImplicitObjectType::SkinnedTriangleMesh:
+			return TEXT("SkinnedTriangleMesh");
+		case ImplicitObjectType::ExtrudedTaperedCapsule:
+			return TEXT("ExtrudedTaperedCapsule");
+		default:
+			break;
+		}
+
+		return TEXT("Unknown");
+	}
+
+	inline EImplicitObjectType ImplicitObjectTypeFromString(const FString& InStr)
+	{
+		for(uint8 Index = 0; Index < ImplicitObjectType::ConcreteObjectCount; ++Index)
+		{
+			if(FCString::Strcmp(*InStr, ImplicitObjectTypeToString(Index)) == 0)
+			{
+				return EImplicitObjectType(Index);
+			}
+		}
+
+		return ImplicitObjectType::Sphere;
 	}
 
 }

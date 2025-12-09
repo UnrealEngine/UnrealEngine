@@ -342,7 +342,7 @@ bool FPhysicsInterface::ExecPhysCommands(const TCHAR* Cmd, FOutputDevice* Output
 {
 	if (FParse::Command(&Cmd, TEXT("ChaosGeometryMemory")))
 	{
-		Chaos::FTrackedGeometryManager::Get().DumpMemoryUsage(OutputDevice);
+		Chaos::FTrackedGeometryManager::Get().DumpMemoryUsage(Cmd, OutputDevice);
 		return true;
 	}
 
