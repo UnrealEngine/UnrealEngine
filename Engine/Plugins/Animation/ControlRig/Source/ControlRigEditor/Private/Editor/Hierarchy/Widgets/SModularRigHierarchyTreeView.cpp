@@ -206,16 +206,32 @@ bool SModularRigHierarchyTreeView::AddElement(FString InKey, FString InParentKey
 	{
 		const FString ModulePath = InKey;
 
-		bool bFilteredOutElement = false;
+		const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>();
+		const bool bModuleClassColumnVisible = !Settings->ModularRigHierarchyHiddenColums.Contains(Column_ModuleClass);
+
+		// Don't filter by module class if the related column isn't visible
+		bool bFilteredOutModuleClass = !bModuleClassColumnVisible;
+		bool bFilteredOutConnector = false;
+
 		const FString FilterTextString = FilterText.Get().ToString();
 		if(!FilterTextString.IsEmpty())
 		{
-			FString StringToSearch = InKey;
-			(void)FRigHierarchyModulePath(StringToSearch).Split(nullptr, &StringToSearch);
+			FString KeyStringToSearch = InKey;
+			FRigHierarchyModulePath(KeyStringToSearch).Split(nullptr, &KeyStringToSearch);
 			
-			if(!StringToSearch.Contains(FilterTextString, ESearchCase::IgnoreCase))
+			if(!KeyStringToSearch.Contains(FilterTextString, ESearchCase::IgnoreCase))
 			{
-				bFilteredOutElement = true;
+				bFilteredOutConnector |= true;
+			}
+
+			if (bModuleClassColumnVisible)
+			{
+				const TSoftClassPtr<UControlRig> SoftModuleClass = ViewModel->GetModuleClass(*ModulePath);
+				if (!SoftModuleClass.IsNull() &&
+					!SoftModuleClass.ToString().Contains(FilterTextString, ESearchCase::IgnoreCase))
+				{
+					bFilteredOutModuleClass |= true;
+				}
 			}
 		}
 
@@ -244,7 +260,7 @@ bool SModularRigHierarchyTreeView::AddElement(FString InKey, FString InParentKey
 						if(!FilterTextString.IsEmpty())
 						{
 							const bool bMatchesFilter = Connector.Name.Contains(FilterTextString, ESearchCase::IgnoreCase);
-							if(bFilteredOutElement)
+							if(bFilteredOutConnector)
 							{
 								if(!bMatchesFilter)
 								{
@@ -264,8 +280,6 @@ bool SModularRigHierarchyTreeView::AddElement(FString InKey, FString InParentKey
 
 						if(bShouldFilterByConnectorType)
 						{
-							const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>();
-
 							const bool bIsConnected = Model.Connections.HasConnection(FRigElementKey(Key.GetPathFName(), ERigElementType::Connector));
 
 							const bool bShowUnresolvedConnectors = Settings->HasAnyModularRigHierarchyConnectorVisibilityFlags(EModularRigHierarchyEditorConnectorVisibilityFlags::ShowUnresolvedConnectors);
@@ -297,7 +311,10 @@ bool SModularRigHierarchyTreeView::AddElement(FString InKey, FString InParentKey
 			}
 		}
 		
-		if(bFilteredOutElement && bApplyFilterText && FilteredConnectors.IsEmpty())
+		if (bFilteredOutConnector && 
+			bFilteredOutModuleClass &&
+			bApplyFilterText && 
+			FilteredConnectors.IsEmpty())
 		{
 			return false;
 		}

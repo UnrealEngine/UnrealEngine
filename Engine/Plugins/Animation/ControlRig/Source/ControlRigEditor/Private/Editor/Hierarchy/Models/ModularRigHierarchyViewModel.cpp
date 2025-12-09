@@ -381,6 +381,17 @@ namespace UE::ControlRigEditor
 		return Module;
 	}
 
+	TSoftClassPtr<UControlRig> FModularRigHierarchyViewModel::GetModuleClass(const FName& ModuleName) const
+	{
+		TSoftClassPtr<UControlRig> ModuleClass;
+		if (const FRigModuleReference* Module = FindModule(ModuleName))
+		{
+			ModuleClass = Module->Class;
+		}
+
+		return ModuleClass;
+	}
+
 	TArray<FName> FModularRigHierarchyViewModel::GetModuleAndDecendants(const FRigModuleReference* ModuleRef) const
 	{
 		TArray<FName> Result;

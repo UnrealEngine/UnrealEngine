@@ -6,12 +6,14 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ScriptInterface.h"
+#include "UObject/SoftObjectPtr.h"
 
 class FModularRigHierarchyTreeElement;
 class IControlRigBaseEditor; 
 class IControlRigEditorAssetInterface;
 class IRigVMEditorAssetInterface;
 class UClass;
+class UControlRig;
 class UModularRig;
 class UModularRigController;
 class URigHierarchy;
@@ -109,6 +111,9 @@ namespace UE::ControlRigEditor
 
 		/** Finds the module with given name */
 		const FRigModuleReference* FindModule(const FName& ModuleName) const;
+
+		/** Returns the module class of the module */
+		TSoftClassPtr<UControlRig> GetModuleClass(const FName& ModuleName) const;
 
 	private:
 		/** Gets the name of the module and its children recursively */

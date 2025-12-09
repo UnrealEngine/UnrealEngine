@@ -25,12 +25,6 @@ public:
 		const FString& InKey, 
 		const bool bInIsPrimary);
 
-	/** Returns the module class of the module of this element */
-	TSoftClassPtr<UControlRig> GetModuleClass() const;
-
-	/** Returns the path of the module of this element */
-	FSoftObjectPath GetModulePath() const;
-
 	/** Returns true if this element is a primary */
 	bool IsPrimary() const { return bIsPrimary; }
 

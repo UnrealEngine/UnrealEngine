@@ -57,37 +57,6 @@ FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(
 	}
 }
 
-TSoftClassPtr<UControlRig> FModularRigHierarchyTreeElement::GetModuleClass() const
-{
-	if (WeakModularRigHierarchyViewModel.IsValid())
-	{
-		if (const FRigModuleReference* Module = WeakModularRigHierarchyViewModel.Pin()->FindModule(ModuleName))
-		{
-			return Module->Class;
-		}
-	}
-
-	return nullptr;
-}
-
-FSoftObjectPath FModularRigHierarchyTreeElement::GetModulePath() const
-{
-	FSoftObjectPath ModulePath;
-	if (WeakModularRigHierarchyViewModel.IsValid())
-	{
-		if (const FControlRigAssetInterfacePtr ControlRigEditorAssetInterface = WeakModularRigHierarchyViewModel.Pin()->GetControlRigAssetInterface())
-		{
-			if (const UObject* AssetObject = ControlRigEditorAssetInterface.GetObject())
-			{
-				ModulePath = FSoftObjectPath(AssetObject->GetPathName());
-				ModulePath.SetSubPathString(ModuleName.ToString());
-			}
-		}
-	}
-
-	return ModulePath;
-}
-
 void FModularRigHierarchyTreeElement::RefreshDisplaySettings(const UModularRig* InModularRig)
 {
 	const TPair<const FSlateBrush*, FSlateColor> Result = GetBrushAndColor(InModularRig);
