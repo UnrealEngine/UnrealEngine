@@ -311,10 +311,6 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 		TUniquePtr<IVideoReader> VideoReader = VideoReaderResult.StealValue();
 		Video.FrameRate = static_cast<float>(VideoReader->GetFrameRate().AsDecimal());
 	}
-	else
-	{
-		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the frame rate for the video file %s. Consider enabling Third Party Encoder in Capture Manager settings."), *InCurrentTakeFile);
-	}
 
 	FVideoDeviceThumbnailExtractor ThumbnailExtractor;
 	TOptional<FTakeThumbnailData::FRawImage> RawImageOpt = ThumbnailExtractor.ExtractThumbnail(InCurrentTakeFile);
@@ -338,6 +334,16 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 		{
 			Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
 		}
+	}
+
+	if (!Video.TimecodeStart.IsSet())
+	{
+		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the timecode for the video file %s."), *InCurrentTakeFile);
+	}
+
+	if (FMath::IsNearlyZero(Video.FrameRate))
+	{
+		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine frame rate for video file: %s"), *InCurrentTakeFile);
 	}
 
 	TakeMetadata.Video.Add(MoveTemp(Video));

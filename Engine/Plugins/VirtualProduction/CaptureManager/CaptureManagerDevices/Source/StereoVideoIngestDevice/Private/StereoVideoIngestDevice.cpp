@@ -592,10 +592,6 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 					bVideoFrameRateSet = true;
 				}
 			}
-			else
-			{
-				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the frame rate for the video file %s. Consider enabling Third Party Encoder in Capture Manager settings."), *VideoComponent.Path);
-			}
 
 			if (!TakeMetadata.Thumbnail.GetRawImage().IsSet())
 			{
@@ -624,9 +620,15 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 					bVideoFrameRateSet = true;
 				}
 			}
-			else
+
+			if (!Video.TimecodeStart.IsSet())
 			{
-				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the timecode for the video file %s. Consider enabling Third Party Encoder in Capture Manager settings."), *VideoComponent.Path);
+				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the timecode for the video file %s."), *VideoComponent.Path);
+			}
+
+			if (FMath::IsNearlyZero(Video.FrameRate))
+			{
+				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine frame rate for video file: %s"), *VideoComponent.Path);
 			}
 		}
 		else // ETakeComponentType::IMAGE_SEQUENCE

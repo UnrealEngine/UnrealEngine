@@ -51,11 +51,10 @@ FCaptureExtractVideoInfo::FResult FCaptureExtractVideoInfo::Create(const FString
 
 	if (Result.HasError())
 	{
-		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Timecode not found for video file: %s"), *InFilePath);
 		return MakeError(Result.StealError());
 	}
 
-	UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Extracted timecode '%s' from video file: %s"), *VideoInfoExtractor.GetTimecode().ToString(), *InFilePath);
+	UE_LOG(LogCaptureExtractTimecode, Verbose, TEXT("Extracted timecode '%s' from video file: %s"), *VideoInfoExtractor.GetTimecode().ToString(), *InFilePath);
 
 	return MakeValue(MoveTemp(VideoInfoExtractor));
 }
@@ -420,7 +419,6 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 
 	if (bFoundFrameRate)
 	{
-		UE_LOG(LogCaptureExtractTimecode, Warning, TEXT("Timecode rate has not been found. Using video frame rate as timecode rate"));
 		TimecodeInfo.TimecodeRate = FrameRate;
 	}
 
@@ -534,11 +532,11 @@ FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::
 
 	if (Result.HasValue())
 	{
-		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Extracted timecode '%s' from audio file: %s"), *Result.GetValue().Timecode.ToString(), *FilePath);
+		UE_LOG(LogCaptureExtractTimecode, Verbose, TEXT("Extracted timecode '%s' from audio file: %s"), *Result.GetValue().Timecode.ToString(), *FilePath);
 	}
 	else
 	{
-		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Timecode not found for audio file: %s"), *FilePath);
+		UE_LOG(LogCaptureExtractTimecode, Log, TEXT("Timecode not found for audio file: %s"), *FilePath);
 	}
 
 	return Result;
@@ -565,7 +563,7 @@ FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::
 				{
 					UE_LOG(
 						LogCaptureExtractTimecode,
-						Display,
+						Log,
 						TEXT(
 							"Embedded timecode rate is %.2f fps (the sample rate). "
 							"This usually indicates there is no timecode rate information in the wav file: %s"
@@ -581,7 +579,7 @@ FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::
 
 						UE_LOG(
 							LogCaptureExtractTimecode,
-							Display,
+							Log,
 							TEXT(
 								"Taking the embedded audio timecode but estimating an SMPTE audio timecode rate. "
 								"Timecode rate for %s set to %.2f"
