@@ -545,7 +545,9 @@ public:
 	uint32			GetVersion() const;
 	FOutcome		Handshake();
 	FTransactRef	Transact();
+	bool			Cancel(FTransactId Id);
 	FOutcome		GetPendingTransactId();
+	void			SkipPendingTransactId();
 
 private:
 	void*			PeerData = nullptr;
@@ -635,6 +637,28 @@ FTransactRef FHttpPeer::Transact()
 	case 1:		return CreateTransactOne(PeerData);
 	case 2:		return CreateTransactTwo(PeerData);
 	default:	return FTransactRef();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FHttpPeer::Cancel(FTransactId Id)
+{
+	switch (Proto)
+	{
+	case 1:		return false;
+	case 2:		return CancelTwo(*this, PeerData, Id);
+	default:	return false;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FHttpPeer::SkipPendingTransactId()
+{
+	switch (Proto)
+	{
+	case 1:		return;
+	case 2:		return SkipPendingTransactTwo(*this, PeerData);
+	default:	return;
 	}
 }
 

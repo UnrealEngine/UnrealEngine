@@ -184,6 +184,8 @@ public:
 	FOutcome			Send(FTlsPeer& Peer);
 	FOutcome			RecvResponse(FTlsPeer& Peer, TArray<FHeaderNg>* Sink);
 	FOutcome			RecvBody(FTlsPeer& Peer, FMutableMemoryView Dest);
+	bool				CancelTransaction(FTlsPeer& Peer, FTransactId Id);
+	void				SkipTransaction();
 
 private:
 	FOutcome			Tick(FTlsPeer& Peer);
@@ -630,6 +632,30 @@ FOutcome FDriverNg::RecvBody(FTlsPeer& Peer, FMutableMemoryView Dest)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+bool FDriverNg::CancelTransaction(FTlsPeer& Peer, FTransactId Id)
+{
+	int32 Result = nghttp2_submit_rst_stream(Session, NGHTTP2_FLAG_NONE, Id, NGHTTP2_CANCEL);
+	if (Result)
+	{
+		return false;
+	}
+
+	PumpSend(Peer);
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FDriverNg::SkipTransaction()
+{
+	if (!RecvFrame.IsPertinent())
+	{
+		return;
+	}
+
+	RecvFrame = {};
+}
+
+////////////////////////////////////////////////////////////////////////////////
 int32 FDriverNg::OnHeader(nghttp2_rcbuf* Name, nghttp2_rcbuf* Value)
 {
 	if (ResponseHeaders == nullptr)
@@ -938,6 +964,32 @@ FOutcome TickTwo(FTlsPeer& Peer, void* PeerData)
 	}
 
 	return Driver->GetTransactId(Peer);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool CancelTwo(FTlsPeer& Peer, void* PeerData, FTransactId Id)
+{
+	using namespace DetailTwo;
+
+	auto* Driver = (FDriverNg*)PeerData;
+	if (Driver != nullptr)
+	{
+		return Driver->CancelTransaction(Peer, Id);
+	}
+
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void SkipPendingTransactTwo(FTlsPeer&, void* PeerData)
+{
+	using namespace DetailTwo;
+
+	auto* Driver = (FDriverNg*)PeerData;
+	if (Driver != nullptr)
+	{
+		return Driver->SkipTransaction();
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////

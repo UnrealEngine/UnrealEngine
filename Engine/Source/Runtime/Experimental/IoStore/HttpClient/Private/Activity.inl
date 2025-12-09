@@ -90,6 +90,7 @@ struct FActivity
 	FOutcome			Tick(FHttpPeer& Peer, int32* MaxRecvSize=nullptr);
 	void				SetSink(FTicketSink&& InSink, UPTRINT Param);
 	void				SetDestination(FIoBuffer* InDest);
+	bool				CancelTransaction(FHttpPeer& Peer);
 	void				Cancel();
 	void				Done();
 	void				Fail(const FOutcome& Outcome);
@@ -232,6 +233,18 @@ void FActivity::SetSink(FTicketSink&& InSink, UPTRINT Param)
 void FActivity::SetDestination(FIoBuffer* InDest)
 {
 	Dest = InDest;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FActivity::CancelTransaction(FHttpPeer& Peer)
+{
+	if (TransactId == 0)
+	{
+		return true;
+	}
+
+	bool Result = Peer.Cancel(TransactId);
+	return Result;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

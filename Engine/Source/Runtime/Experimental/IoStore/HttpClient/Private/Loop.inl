@@ -5,6 +5,14 @@
 namespace UE::IoStore::HTTP
 {
 
+////////////////////////////////////////////////////////////////////////////////
+static bool GInflightCancels = true;
+static FAutoConsoleVariableRef CVar_IaxInflightCancels(
+	TEXT("iax.HttpInflightCancels"),
+	GInflightCancels,
+	TEXT("Allows cancelling of in-flight requests if supported by peer")
+);
+
 // {{{1 recv-stats .............................................................
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -673,6 +681,7 @@ public:
 
 private:
 	bool				MaybeStartNewWork(FTickState& State);
+	void				TickCancels(FTickState& State);
 	void				Negotiate(FTickState& State);
 	void				RecvInternal(FTickState& State);
 	void				SendInternal(FTickState& State);
@@ -837,6 +846,17 @@ void FPeerGroup::RecvInternal(FTickState& State)
 
 		if (Activity == nullptr)
 		{
+			// When an activity is cancelled, its sink is called and the activity retired. If
+			// supported then the peer may also be informed about the cancel and it will not
+			// send any further related frames. Some frames however may already be on the wire
+			// and when received, have no corresponding activity. So here we have to skip over
+			// transactions we are unable to match to an activity.
+			if (GInflightCancels)
+			{
+				Peer.SkipPendingTransactId();
+				return RecvInternal(State);
+			}
+
 			Outcome = FOutcome::Error("could not find work for transact id", TransactId);
 			break;
 		}
@@ -950,6 +970,11 @@ bool FPeerGroup::Tick(FTickState& State)
 		RecvInternal(State);
 	}
 
+	if (!bNegotiating)
+	{
+		TickCancels(State);
+	}
+
 	return !!IsKeepAlive | !(Send.IsEmpty() & Recv.IsEmpty());
 }
 
@@ -1041,6 +1066,50 @@ void FPeerGroup::TickSend(FTickState& State, FHost& Host, FPoller& Poller)
 
 	// Non-blocking connect
 	bWaiting = true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FPeerGroup::TickCancels(FTickState& State)
+{
+	if (State.Cancels == 0 || !GInflightCancels)
+	{
+		return;
+	}
+
+	auto Impl = [this, &State] (FActivityList& List)
+	{
+		if (List.IsEmpty())
+		{
+			return;
+		}
+
+		for (FActivityNode* Next, *Activity = List.Detach(); Activity != nullptr; Activity = Next)
+		{
+			Next = Activity->Next;
+			Activity->Next = nullptr;
+
+			bool bCancelled = false;
+			if (uint64 Slot = (1ull << Activity->Slot); (State.Cancels & Slot) != 0)
+			{
+				bCancelled = Activity->CancelTransaction(Peer);
+			}
+
+			if (!bCancelled)
+			{
+				List.Prepend(Activity);
+				continue;
+			}
+
+			Activity->Cancel();
+			State.DoneList.Prepend(Activity);
+			--InflightNum;
+		}
+		
+		List.Reverse();
+	};
+
+	Impl(Send);
+	Impl(Recv);
 }
 
 
