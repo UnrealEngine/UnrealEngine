@@ -547,17 +547,13 @@ namespace Audio
 	{
 		ensure(IsInAudioThread());
 
-		// Attack/Release default times used in USoundSubmix constructor
-		constexpr int32 AttackTime  = 10;
-		constexpr int32 ReleaseTime = 500;
-
-		Submixes.Iterate([this, &InSubmixName, AttackTime, ReleaseTime](const FSubmixMap::FPair& SubmixPair)
+		Submixes.Iterate([this, &InSubmixName](const FSubmixMap::FPair& SubmixPair)
 		{
 			const FMixerSubmixPtr& Submix = SubmixPair.Value;
 
 			if (Submix.IsValid() && Submix->GetName() == InSubmixName)
 			{
-				Submix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
+				StartSubmixEnvelopeFollowing(Submix);
 			}
 		});
 
@@ -565,7 +561,7 @@ namespace Audio
 		{
 			if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == InSubmixName)
 			{
-				RequiredSubmix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
+				StartSubmixEnvelopeFollowing(RequiredSubmix);
 			}
 		}
 	}
@@ -580,7 +576,7 @@ namespace Audio
 
 			if (Submix.IsValid() && Submix->GetName() == InSubmixName)
 			{
-				Submix->StopEnvelopeFollowing();
+				StopSubmixEnvelopeFollowing(Submix);
 			}
 		});
 
@@ -588,10 +584,39 @@ namespace Audio
 		{
 			if (RequiredSubmix.IsValid() && RequiredSubmix->GetName() == InSubmixName)
 			{
-				RequiredSubmix->StopEnvelopeFollowing();
+				StopSubmixEnvelopeFollowing(RequiredSubmix);
 			}
 		}
 	}
+
+	void FMixerDevice::StartSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix)
+	{
+		ensure(IsInAudioThread());
+
+		if (!InSubmix || !InSubmix->IsValid())
+		{
+			return;
+		}
+
+		// Attack/Release default times used in USoundSubmix constructor
+		constexpr int32 AttackTime  = 10;
+		constexpr int32 ReleaseTime = 500;
+
+		InSubmix->StartEnvelopeFollowing(AttackTime, ReleaseTime);
+	}
+
+	void FMixerDevice::StopSubmixEnvelopeFollowing(const FMixerSubmixPtr& InSubmix)
+	{
+		ensure(IsInAudioThread());
+
+		if (!InSubmix || !InSubmix->IsValid())
+		{
+			return;
+		}
+
+		InSubmix->StopEnvelopeFollowing();
+	}
+
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 	void FMixerDevice::AddReferencedObjects(FReferenceCollector& Collector)
@@ -1567,15 +1592,6 @@ namespace Audio
 				}
 			}
 		}
-
-#if UE_AUDIO_PROFILERTRACE_ENABLED
-		// Auto-Enable MainSubmix output metering
-		FAudioThread::RunCommandOnAudioThread([this]()
-		{
-			StartSubmixEnvelopeFollowerFromCVar(GetRequiredSubmixName(ERequiredSubmixes::Main));
-		});
-#endif // UE_AUDIO_PROFILERTRACE_ENABLED
-
 	}
 
 	void FMixerDevice::RebuildSubmixLinks(const USoundSubmixBase& SoundSubmix, FMixerSubmixPtr& SubmixInstance)
@@ -1607,6 +1623,15 @@ namespace Audio
 			SubmixInstance->SetParentSubmix(ParentSubmixInstance);
 			ParentSubmixInstance->AddChildSubmix(SubmixInstance);
 		}
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+		// Auto-Enable Submix output metering
+		FAudioThread::RunCommandOnAudioThread([this, ParentSubmixInstance, SubmixInstance]()
+		{
+			StartSubmixEnvelopeFollowing(ParentSubmixInstance);
+			StartSubmixEnvelopeFollowing(SubmixInstance);
+		});
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
  	FAudioPlatformSettings FMixerDevice::GetPlatformSettings() const
