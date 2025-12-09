@@ -222,48 +222,6 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FAnsi
 		Impl->HostUrls.Emplace(Url);
 	}
 
-	Impl->PrimaryIndex = 0; 
-
-	return FOnDemandHostGroup(MoveTemp(Impl)); 
-}
-
-TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FString> Urls)
-{
-	if (Urls.IsEmpty())
-	{
-		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("No URLs specified"));
-	}
-
-	FSharedImpl Impl = MakeShared<FImpl>();
-	FString		Reason;
-
-	for (const FString& Url : Urls)
-	{
-		FStringView UrlView = Url;
-
-		if (UrlView.EndsWith(TEXT('/')))
-		{
-			UrlView.RemoveSuffix(1);
-		}
-
-		FAnsiString AnsiUrl(StringCast<ANSICHAR>(UrlView.GetData(), UrlView.Len()));
-
-		if (Private::ValidateUrl(AnsiUrl, Reason) == false)
-		{
-			return FIoStatus(EIoErrorCode::InvalidParameter, Reason);
-		}
-
-#if !UE_BUILD_SHIPPING
-		if (Private::ShouldSkipUrl(UrlView))
-		{
-			UE_LOGFMT(LogIas, Log, "Skipping development CDN '{Url}' when creating HostGroup", UrlView);
-			continue;
-		}
-#endif // !UE_BUILD_SHIPPING
-
-		Impl->HostUrls.Emplace(MoveTemp(AnsiUrl));
-	}
-
 	if (!Impl->HostUrls.IsEmpty())
 	{
 		Impl->PrimaryIndex = 0;
@@ -274,6 +232,17 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FStri
 		Impl->PrimaryIndex = -1;
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Alls URLs were filtered out"));
 	}
+}
+
+TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FString> Urls)
+{
+	TArray<FAnsiString> ConvertedUrls;
+	for (const FString& Url : Urls)
+	{
+		ConvertedUrls.Emplace(FAnsiString(Url));
+	}
+
+	return Create(ConvertedUrls);
 }
 
 FName FOnDemandHostGroup::DefaultName = FName("Default");
