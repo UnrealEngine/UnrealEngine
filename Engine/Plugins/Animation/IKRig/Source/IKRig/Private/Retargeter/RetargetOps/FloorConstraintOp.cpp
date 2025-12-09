@@ -26,7 +26,7 @@ bool FFloorConstraintChainSettings::operator==(const FFloorConstraintChainSettin
 
 const UClass* FIKRetargetFloorConstraintOpSettings::GetControllerType() const
 {
-	return UIKRetargetFloorGoalsController::StaticClass();
+	return UIKRetargetFloorConstraintController::StaticClass();
 }
 
 void FIKRetargetFloorConstraintOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
@@ -807,12 +807,12 @@ void FIKRetargetFloorConstraintOp::DebugDraw(
 
 #endif // WITH_EDITOR
 
-FIKRetargetIKChainsOpSettings UIKRetargetFloorGoalsController::GetSettings()
+FIKRetargetFloorConstraintOpSettings UIKRetargetFloorConstraintController::GetSettings()
 {
-	return *reinterpret_cast<FIKRetargetIKChainsOpSettings*>(OpSettingsToControl);
+	return *reinterpret_cast<FIKRetargetFloorConstraintOpSettings*>(OpSettingsToControl);
 }
 
-void UIKRetargetFloorGoalsController::SetSettings(FIKRetargetIKChainsOpSettings InSettings)
+void UIKRetargetFloorConstraintController::SetSettings(FIKRetargetFloorConstraintOpSettings InSettings)
 {
 	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
 }

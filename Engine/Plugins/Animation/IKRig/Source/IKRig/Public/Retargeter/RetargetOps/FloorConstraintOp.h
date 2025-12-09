@@ -361,22 +361,22 @@ private:
 	TArray<FFloorConstraint> FloorConstraints;
 };
 
-/* The blueprint/python API for editing a Floor Goal Op */
+/* The blueprint/python API for editing a Floor Constraint Op */
 UCLASS(MinimalAPI, BlueprintType)
-class UIKRetargetFloorGoalsController : public UIKRetargetOpControllerBase
+class UIKRetargetFloorConstraintController : public UIKRetargetOpControllerBase
 {
 	GENERATED_BODY()
 	
 public:
 	/* Get the current op settings as a struct.
-	 * @return FIKRetargetIKChainsOpSettings struct with the current settings used by the op. */
+	 * @return FIKRetargetFloorConstraintOpSettings struct with the current settings used by the op. */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	UE_API FIKRetargetIKChainsOpSettings GetSettings();
+	UE_API FIKRetargetFloorConstraintOpSettings GetSettings();
 
 	/* Set the op settings. Input is a custom struct type for this op.
-	 * @param InSettings a FIKRetargetIKChainsOpSettings struct containing all the settings to apply to this op */
+	 * @param InSettings a FIKRetargetFloorConstraintOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
-	UE_API void SetSettings(FIKRetargetIKChainsOpSettings InSettings);
+	UE_API void SetSettings(FIKRetargetFloorConstraintOpSettings InSettings);
 };
 
 #undef LOCTEXT_NAMESPACE
