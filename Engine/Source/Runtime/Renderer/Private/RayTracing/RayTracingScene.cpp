@@ -145,7 +145,7 @@ FRayTracingScene::FViewHandle FRayTracingScene::AddView(uint32 ViewKey)
 	if (ViewIndexMap.Contains(ViewKey))
 	{
 		const int32 ViewIndex = ViewIndexMap[ViewKey];
-		check(ActiveViews.IsValidIndex(ViewIndex) && ActiveViews[ViewIndex] == ViewIndex);
+		check(ActiveViews.IsValidIndex(ViewIndex) && ActiveViews[ViewIndex] == ViewIndex && ViewParameters[ViewIndex].ViewKey == ViewKey);
 		return FViewHandle(ViewIndex);
 	}
 
@@ -166,6 +166,8 @@ FRayTracingScene::FViewHandle FRayTracingScene::AddView(uint32 ViewKey)
 	{
 		ViewParameters.SetNum(ViewIndex + 1);
 	}
+
+	ViewParameters[ViewIndex].ViewKey = ViewKey;
 
 	const uint8 NumLayers = uint8(ERayTracingSceneLayer::NUM);
 	for (uint32 LayerIndex = 0; LayerIndex < NumLayers; ++LayerIndex)
@@ -858,8 +860,15 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 			{
 				FLayer& Layer = Layers[LayerIndex];
 
-				for (int32 ViewIndex : ActiveViews)
+				for (uint32 ViewKey : ReadbackData.ViewKeys)
 				{
+					if (!ViewIndexMap.Contains(ViewKey))
+					{
+						continue;
+					}
+
+					const int32 ViewIndex = ViewIndexMap[ViewKey];
+
 					FLayerView& LayerView = Layer.Views[ViewIndex];
 
 					const uint32 LayerViewNumNativeInstances = LayerView.InstanceBufferBuilder.GetMaxNumInstances();
@@ -892,6 +901,13 @@ void FRayTracingScene::FinishStats(FRDGBuilder& GraphBuilder, ERDGPassFlags Comp
 			});
 
 		StatsReadback[StatsReadbackWriteIndex].MaxNumViews = ActiveViews.GetMaxIndex();
+
+		StatsReadback[StatsReadbackWriteIndex].ViewKeys.Reset(ActiveViews.GetMaxIndex());
+
+		for (int32 ViewIndex : ActiveViews)
+		{
+			StatsReadback[StatsReadbackWriteIndex].ViewKeys.Add(ViewParameters[ViewIndex].ViewKey);
+		}
 
 		StatsReadbackWriteIndex = (StatsReadbackWriteIndex + 1u) % MaxReadbackBuffers;
 		StatsReadbackNumPending = FMath::Min(StatsReadbackNumPending + 1u, MaxReadbackBuffers);

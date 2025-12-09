@@ -294,6 +294,8 @@ private:
 
 		// Used for transforming to translated world space in which TLAS was built.
 		FVector PreViewTranslation;
+
+		uint32 ViewKey = 0;
 	};
 
 	TArray<FViewParameters> ViewParameters;
@@ -329,6 +331,7 @@ private:
 	struct FStatsReadbackData
 	{
 		FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
+		TArray<uint32> ViewKeys;
 		uint32 MaxNumViews = 0;
 	};
 
