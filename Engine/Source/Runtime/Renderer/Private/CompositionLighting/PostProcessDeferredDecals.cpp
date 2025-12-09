@@ -635,8 +635,12 @@ void CollectDeferredDecalPassPSOInitializers(
 		AddDeferredDecalPSOReverseHanded(true /*bReverseCulling*/, bDecalUsesStencil);
 	};
 
-	AddDeferredDecalPSOReverseCulling(false /*bDecalUsesStencil*/);
-	AddDeferredDecalPSOReverseCulling(true /*bDecalUsesStencil*/);
+	AddDeferredDecalPSOReverseCulling(false /*bDecalUsesStencil*/);	
+	const bool bStencilThisDecal = IsStencilOptimizationAvailable(DecalRenderStage);
+	if (bStencilThisDecal)
+	{
+		AddDeferredDecalPSOReverseCulling(true /*bDecalUsesStencil*/);
+	}
 }
 
 void AddDeferredDecalPass(

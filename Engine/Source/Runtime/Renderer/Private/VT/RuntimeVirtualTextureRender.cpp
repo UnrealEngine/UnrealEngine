@@ -1533,6 +1533,12 @@ namespace RuntimeVirtualTexture
 			const FPSOPrecacheParams& PreCacheParams, 
 			TArray<FPSOPrecacheData>& PSOInitializers) override final
 		{
+			EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+			if (!UseVirtualTexturing(ShaderPlatform))
+			{
+				return;
+			}
+
 			const uint8 OutputAttributeMask = Material.IsDefaultMaterial() ? 0xff : Material.GetRuntimeVirtualTextureOutputAttibuteMask_GameThread();
 
 			if (OutputAttributeMask != 0)
