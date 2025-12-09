@@ -1199,6 +1199,28 @@ void HandleDepthStencilAttachmentPNext(const VkAttachmentReference2* Attachment,
 	check(HandledCount == VkStructs.Num());
 }
 
+void HandleAttachmentDescriptionPNext(const VkAttachmentDescription2& Description, TArray<char>& MemoryStream)
+{
+	TMap<VkStructureType, const void*> VkStructs;
+	GetVKStructsFromPNext(Description.pNext, VkStructs, { VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_STENCIL_LAYOUT });
+
+	int32_t HandledCount = 0;
+
+	const void** Struct = VkStructs.Find(VK_STRUCTURE_TYPE_ATTACHMENT_DESCRIPTION_STENCIL_LAYOUT);
+	const bool bHasStencilLayout = Struct != nullptr;
+	COPY_TO_BUFFER(MemoryStream, &bHasStencilLayout, sizeof(bool));
+
+	if (bHasStencilLayout)
+	{
+		VkAttachmentDescriptionStencilLayout* StencilLayout = (VkAttachmentDescriptionStencilLayout*)*Struct;
+		check(StencilLayout->pNext == nullptr);
+		COPY_TO_BUFFER(MemoryStream, StencilLayout, sizeof(VkAttachmentDescriptionStencilLayout));
+		HandledCount++;
+	}
+
+	check(HandledCount == VkStructs.Num());
+}
+
 void PipelineToBinary(FVulkanDevice* Device, const VkGraphicsPipelineCreateInfo* PipelineInfo, const FGfxPipelineDesc* GfxEntry, const FVulkanRenderTargetLayout* RTLayout, TArray<char>& MemoryStream)
 {
 	static const unsigned int INITIAL_PSO_STREAM_SIZE = 64 * 1024;
@@ -1249,6 +1271,21 @@ void PipelineToBinary(FVulkanDevice* Device, const VkGraphicsPipelineCreateInfo*
 
 		COPY_TO_BUFFER(MemoryStream, &NameLength, sizeof(uint32_t));
 		COPY_TO_BUFFER(MemoryStream, PipelineInfo->pStages[Idx].pName, NameLength);
+
+		const bool bHasSpecializationInfo = PipelineInfo->pStages[Idx].pSpecializationInfo != nullptr;
+		COPY_TO_BUFFER(MemoryStream, &bHasSpecializationInfo, sizeof(bHasSpecializationInfo));
+		if (bHasSpecializationInfo)
+		{
+			const VkSpecializationInfo SpecializationInfo = {
+				.mapEntryCount = PipelineInfo->pStages[Idx].pSpecializationInfo->mapEntryCount,
+				.pMapEntries = nullptr,
+				.dataSize = PipelineInfo->pStages[Idx].pSpecializationInfo->dataSize,
+				.pData = nullptr
+			};
+			COPY_TO_BUFFER(MemoryStream, &SpecializationInfo, sizeof(VkSpecializationInfo));
+			COPY_TO_BUFFER(MemoryStream, PipelineInfo->pStages[Idx].pSpecializationInfo->pMapEntries, SpecializationInfo.mapEntryCount * sizeof(VkSpecializationMapEntry));
+			COPY_TO_BUFFER(MemoryStream, PipelineInfo->pStages[Idx].pSpecializationInfo->pData, SpecializationInfo.dataSize);
+		}
 	}
 
 	if (pipelineCreateInfo.bHasVkPipelineVertexInputStateCreateInfo)
@@ -1448,6 +1485,11 @@ void PipelineToBinary(FVulkanDevice* Device, const VkGraphicsPipelineCreateInfo*
 		if(RenderPassCreateInfo.attachmentCount > 0)
 		{
 			COPY_TO_BUFFER(MemoryStream, CreateInfo.pAttachments, sizeof(VkAttachmentDescription2) * RenderPassCreateInfo.attachmentCount);
+
+			for (uint32_t AttachmentIndex = 0; AttachmentIndex < RenderPassCreateInfo.attachmentCount; ++AttachmentIndex)
+			{
+				HandleAttachmentDescriptionPNext(CreateInfo.pAttachments[AttachmentIndex], MemoryStream);
+			}
 		}
 
 		if(RenderPassCreateInfo.dependencyCount > 0)
@@ -1854,7 +1896,7 @@ FString FVulkanAndroidPlatform::GetCompiledPSOCacheTopFolderPath()
 }
 
 VkPipelineCache FVulkanAndroidPlatform::PrecompilePSO(
-		FVulkanDevice* Device,
+		FVulkanDevice* Device, 
 		const TArrayView<const uint8> ContextData,
 		const TArrayView<const uint8> OptionalPSOCacheData, 
 		FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType,

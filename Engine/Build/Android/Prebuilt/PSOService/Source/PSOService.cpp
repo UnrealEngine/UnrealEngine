@@ -40,27 +40,30 @@
 #define LOG_VERBOSE(...) __android_log_print(ANDROID_LOG_VERBOSE, APPNAME, ## __VA_ARGS__)
 #endif
 
-namespace UE::Jni::PsoServices
-{
-	struct FPsoProgramService
-	{
-		static constexpr const char* ClassName = "com/epicgames/unreal/psoservices/PSOProgramService";
+namespace UE { 
+	namespace Jni {
+		namespace PsoServices {
+			struct FPsoProgramService
+			{
+				static constexpr const char* ClassName = "com/epicgames/unreal/psoservices/PSOProgramService";
 
-		static void JNICALL NativeSetThreadPriority(JNIEnv* env, jobject thiz, jlong PriInfoIn);
-		static void JNICALL InitVKDevice(JNIEnv* env, jobject thiz);
-		static void JNICALL ShutdownVKDevice(JNIEnv* env, jobject thiz);
-		static jbyteArray JNICALL CompileVKGFXPSO(JNIEnv* env, jobject thiz, jbyteArray jVS, jbyteArray jPS, jbyteArray jPSO, jbyteArray jPSOCacheDataSource, jfloatArray jCompilationDuration);
-		static jint JNICALL CompileVKGFXPSOSHM(JNIEnv* env, jobject thiz, jint SHMemFD, jlong jVSSize, jlong jPSSize, jlong jPSOSize, jlong jPSOCacheDataSourceSize, jfloatArray jCompilationDuration);
+				static void JNICALL NativeSetThreadPriority(JNIEnv* env, jobject thiz, jlong PriInfoIn);
+				static void JNICALL InitVKDevice(JNIEnv* env, jobject thiz);
+				static void JNICALL ShutdownVKDevice(JNIEnv* env, jobject thiz);
+				static jbyteArray JNICALL CompileVKGFXPSO(JNIEnv* env, jobject thiz, jbyteArray jVS, jbyteArray jPS, jbyteArray jPSO, jbyteArray jPSOCacheDataSource, jfloatArray jCompilationDuration);
+				static jint JNICALL CompileVKGFXPSOSHM(JNIEnv* env, jobject thiz, jint SHMemFD, jlong jVSSize, jlong jPSSize, jlong jPSOSize, jlong jPSOCacheDataSourceSize, jfloatArray jCompilationDuration);
+			};
 
-		static constexpr JNINativeMethod NativeMethods[]
-		{
-			{"NativeSetThreadPriority", "(J)V"          , (void*)NativeSetThreadPriority},
-			{"InitVKDevice"           , "()V"           , (void*)InitVKDevice},
-			{"ShutdownVKDevice"       , "()V"           , (void*)ShutdownVKDevice},
-			{"CompileVKGFXPSO"        , "([B[B[B[B[F)[B", (void*)CompileVKGFXPSO},
-			{"CompileVKGFXPSOSHM"     , "(IJJJJ[F)I"    , (void*)CompileVKGFXPSOSHM}
-		};
-	};
+			static JNINativeMethod NativeMethods[] =
+			{
+				{"NativeSetThreadPriority", "(J)V"          , (void*)FPsoProgramService::NativeSetThreadPriority},
+				{"InitVKDevice"           , "()V"           , (void*)FPsoProgramService::InitVKDevice},
+				{"ShutdownVKDevice"       , "()V"           , (void*)FPsoProgramService::ShutdownVKDevice},
+				{"CompileVKGFXPSO"        , "([B[B[B[B[F)[B", (void*)FPsoProgramService::CompileVKGFXPSO},
+				{"CompileVKGFXPSOSHM"     , "(IJJJJ[F)I"    , (void*)FPsoProgramService::CompileVKGFXPSOSHM}
+			};
+		}
+	}
 }
 
 JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved)
@@ -84,7 +87,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved)
 		return JNI_ERR;
 	}
 
-	jint result = env->RegisterNatives(clazz, PsoServices::FPsoProgramService::NativeMethods, sizeof(PsoServices::FPsoProgramService::NativeMethods) / sizeof(JNINativeMethod));
+	jint result = env->RegisterNatives(clazz, PsoServices::NativeMethods, sizeof(PsoServices::NativeMethods) / sizeof(JNINativeMethod));
 
 	env->DeleteLocalRef(clazz);
 
@@ -398,7 +401,7 @@ public:
 			CreateInfo.pNext = &FSRCreateInfo;
 		}
 
-		VkPipelineShaderStageCreateInfo ShaderStages[2];
+		std::vector<VkPipelineShaderStageCreateInfo> ShaderStages(PipelineCreateInfo.StageCount);
 
 		// VkPipelineShaderStageCreateInfo
 		for (int32_t Idx = 0; Idx < PipelineCreateInfo.StageCount; ++Idx)
@@ -421,8 +424,22 @@ public:
 			ShaderStages[Idx].pName = (const char*)&PSO[MemoryOffset];
 			ShaderStages[Idx].pNext = PipelineShaderStageCreatePNext;
 			MemoryOffset += NameLength;
+
+			bool bHasSpecializationInfo;
+			COPY_FROM_BUFFER(&bHasSpecializationInfo, PSO, MemoryOffset, sizeof(bHasSpecializationInfo));
+			if (bHasSpecializationInfo)
+			{
+				ShaderStages[Idx].pSpecializationInfo = (VkSpecializationInfo*)&PSO[MemoryOffset];
+				MemoryOffset += sizeof(VkSpecializationInfo);
+
+				((VkSpecializationInfo*)ShaderStages[Idx].pSpecializationInfo)->pMapEntries = (VkSpecializationMapEntry*)&PSO[MemoryOffset];
+				MemoryOffset += ShaderStages[Idx].pSpecializationInfo->mapEntryCount * sizeof(VkSpecializationMapEntry);
+
+				((VkSpecializationInfo*)ShaderStages[Idx].pSpecializationInfo)->pData = (void*)&PSO[MemoryOffset];
+				MemoryOffset += ShaderStages[Idx].pSpecializationInfo->dataSize;
+			}
 		}
-		CreateInfo.pStages = ShaderStages;
+		CreateInfo.pStages = ShaderStages.data();
 
 		VkPipelineVertexInputStateCreateInfo VertexInputState;
 		if (PipelineCreateInfo.bHasVkPipelineVertexInputStateCreateInfo)
@@ -596,6 +613,17 @@ public:
 			{
 				RenderPassCreateInfo.pAttachments = (VkAttachmentDescription2KHR*)&PSO[MemoryOffset];
 				MemoryOffset += sizeof(VkAttachmentDescription2KHR) * RenderPassCreateInfo.attachmentCount;
+
+				for (uint32_t AttachmentIndex = 0; AttachmentIndex < RenderPassCreateInfo.attachmentCount; ++AttachmentIndex)
+				{
+					bool bHasStencilLayout = false;
+					COPY_FROM_BUFFER(&bHasStencilLayout, PSO, MemoryOffset, sizeof(bool));;
+					if (bHasStencilLayout)
+					{
+						const_cast<VkAttachmentDescription2*>(&RenderPassCreateInfo.pAttachments[AttachmentIndex])->pNext = &PSO[MemoryOffset];
+						MemoryOffset += sizeof(VkAttachmentDescriptionStencilLayout);
+					}
+				}
 			}
 
 			if (RenderPassCreateInfo.dependencyCount > 0)
@@ -1071,19 +1099,19 @@ jbyteArray JNICALL UE::Jni::PsoServices::FPsoProgramService::CompileVKGFXPSO(JNI
 
 	if (PSOCacheDataSource)
 	{
-		jenv->ReleaseByteArrayElements(jPSOCacheDataSource, PSOCacheDataSource, JNI_ABORT);
+		jenv->ReleaseByteArrayElements(jPSOCacheDataSource, (int8_t*)PSOCacheDataSource, JNI_ABORT);
 	}
 	if (PSO)
 	{
-		jenv->ReleaseByteArrayElements(jPSO, PSO, JNI_ABORT);
+		jenv->ReleaseByteArrayElements(jPSO, (int8_t*)PSO, JNI_ABORT);
 	}
 	if (PS)
 	{
-		jenv->ReleaseByteArrayElements(jPS, PS, JNI_ABORT);
+		jenv->ReleaseByteArrayElements(jPS, (int8_t*)PS, JNI_ABORT);
 	}
 	if (VS)
 	{
-		jenv->ReleaseByteArrayElements(jVS, VS, JNI_ABORT);
+		jenv->ReleaseByteArrayElements(jVS, (int8_t*)VS, JNI_ABORT);
 	}
 
 	uint32_t Size = 0;
