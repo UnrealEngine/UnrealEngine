@@ -35,9 +35,6 @@ class UTypeInfoFactory final : public UEditorDataStorageFactory
 	GENERATED_BODY()
 
 public:
-	static const FName PropertyTableName;
-	static const FName ClassHierarchyName;
-	static const FName PropertyHierarchyName;
 
 	virtual ~UTypeInfoFactory() override = default;
 
@@ -79,7 +76,6 @@ private:
 
 	bool bRefreshTypeInfoQueued = false;
 
-	UE::Editor::DataStorage::TableHandle TypeTable = UE::Editor::DataStorage::InvalidTableHandle;
 	UE::Editor::DataStorage::TableHandle PropertyTable = UE::Editor::DataStorage::InvalidTableHandle;
 	UE::Editor::DataStorage::FHierarchyHandle PropertyHierarchyHandle;
 };

@@ -38,6 +38,30 @@ struct FDataStorageVerseTypeInfoTag : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
+USTRUCT(meta = (DisplayName = "Row type is virtualized"))
+struct FDataStorageVirtualTypeInfoTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Type Object Path"))
+struct FDataStorageTypeInfoObjectPathColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (Searchable, Sortable))
+	FString ObjectPath;
+};
+
+USTRUCT(meta = (DisplayName = "Type Verse Path"))
+struct FDataStorageTypeInfoVersePathColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (Searchable, Sortable))
+	FText VersePath;
+};
+
 USTRUCT(meta = (DisplayName = "Verse type access level", EditorDataStorage_DynamicColumnTemplate))
 struct FDataStorageVerseTypeInfoAccessLevel : public FEditorDataStorageTag
 {
@@ -86,8 +110,20 @@ struct FDataStoragePropertyTypeNameInfoColumn final : public FEditorDataStorageC
 	UE::FPropertyTypeName PropertyTypeNameInfo;
 };
 
+USTRUCT(meta = (DisplayName = "Property is mutable"))
+struct FDataStoragePropertyMutableTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
 USTRUCT(meta = (DisplayName = "Row is a property"))
 struct FDataStoragePropertyInfoTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Property is owned by a Verse type"))
+struct FDataStorageVersePropertyTag : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
@@ -100,7 +136,10 @@ namespace UE::Editor::DataStorage
 	using FClassTypeInfoTag = FDataStorageClassTypeInfoTag;
 	using FStructTypeInfoTag = FDataStorageStructTypeInfoTag;
 	using FTypeInfoInterfaceTag = FDataStorageTypeInfoInterfaceTag;
+	using FTypeInfoObjectPathColumn = FDataStorageTypeInfoObjectPathColumn;
+	using FTypeInfoVersePathColumn = FDataStorageTypeInfoVersePathColumn;
 	using FVerseTypeInfoTag = FDataStorageVerseTypeInfoTag;
+	using FVirtualTypeInfoTag = FDataStorageVirtualTypeInfoTag;
 	using FVerseTypeInfoAccessLevel = FDataStorageVerseTypeInfoAccessLevel;
 	using FHasUnknownPropertiesTag = FDataStorageHasUnknownPropertiesTag;
 	// Type Info Tags End
@@ -110,11 +149,17 @@ namespace UE::Editor::DataStorage
 	using FPropertyOwnerTypeRowHandleColumn = FDataStoragePropertyOwnerTypeRowHandleColumn;
 	using FPropertyTypeNameColumn = FDataStoragePropertyTypeNameColumn;
 	using FPropertyTypeNameInfoColumn = FDataStoragePropertyTypeNameInfoColumn;
+	using FPropertyMutableTag = FDataStoragePropertyMutableTag;
 	using FPropertyInfoTag = FDataStoragePropertyInfoTag;
+	using FVersePropertyTag = FDataStorageVersePropertyTag;
 	// Property Info Tags End
 }
 
 namespace UE::Editor::DataStorage::TypeInfo
 {
 	static const FName TypeMappingDomain = "TypeMappingDomain";
+	static const FName TypeTableName = "Type Information";
+	static const FName PropertyTableName = "Property Information";
+	static const FName ClassHierarchyName = "ClassHierarchy";
+	static const FName PropertyHierarchyName = "PropertyHierarchy";
 }
