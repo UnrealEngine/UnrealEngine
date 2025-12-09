@@ -53,7 +53,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Contains methods to allow querying the available installed platforms
 	/// </summary>
-	public class InstalledPlatformInfo
+	public static class InstalledPlatformInfo
 	{
 		/// <summary>
 		/// Information about a single installed platform configuration

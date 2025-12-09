@@ -8,7 +8,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// General deploy support functions, exported for UAT
 	/// </summary>
-	public class DeployExports
+	public static class DeployExports
 	{
 		/// <summary>
 		/// The max length of the deploy folder name.

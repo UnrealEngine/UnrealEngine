@@ -8,7 +8,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Public Linux functions exposed to UAT
 	/// </summary>
-	public class LinuxExports
+	public static class LinuxExports
 	{
 		/// <summary>
 		/// 

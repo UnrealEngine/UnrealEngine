@@ -12,7 +12,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	///  Class to manage looking up data driven platform information (loaded from .ini files instead of in code)
 	/// </summary>
-	public class DataDrivenPlatformInfo
+	public static class DataDrivenPlatformInfo
 	{
 		/// <summary>
 		/// All data driven information about a platform

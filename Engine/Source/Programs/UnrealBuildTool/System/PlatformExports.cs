@@ -11,7 +11,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// General platform support functions, exported for UAT
 	/// </summary>
-	public class PlatformExports
+	public static class PlatformExports
 	{
 		/// <summary>
 		/// Checks whether the given platform is available

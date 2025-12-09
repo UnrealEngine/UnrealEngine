@@ -15,7 +15,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Class which compiles (and caches) rules assemblies for different folders.
 	/// </summary>
-	public class RulesCompiler
+	public static class RulesCompiler
 	{
 		/// <summary>
 		/// 

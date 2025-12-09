@@ -14,7 +14,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Functionality for parsing values from a config value
 	/// </summary>
-	public class ConfigValueParser
+	public static class ConfigValueParser
 	{
 		/// <summary>
 		/// Attempts to parse the given line as the given type. Struct member variables are expected to match

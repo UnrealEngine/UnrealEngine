@@ -25,7 +25,7 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Methods for dynamically compiling C# source files
 	/// </summary>
-	public class DynamicCompilation
+	public static class DynamicCompilation
 	{
 		/// <summary>
 		/// Checks to see if the assembly needs compilation
