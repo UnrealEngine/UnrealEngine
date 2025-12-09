@@ -407,6 +407,8 @@ public:
 		bool bResetControls = false;
 		//onto selected controls only
 		bool bOntoSelectedControls = false;
+		// retarget or not 
+		bool bShouldRetarget = true;
 		//Frame to Insert at
 		FFrameNumber StartFrame;
 		//If set only load the animation from the specified range

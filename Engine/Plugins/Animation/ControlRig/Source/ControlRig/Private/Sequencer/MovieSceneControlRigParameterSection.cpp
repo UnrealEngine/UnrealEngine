@@ -4305,7 +4305,8 @@ bool UMovieSceneControlRigParameterSection::LoadAnimSequenceIntoThisSection(UAni
 		// rather than accessing the low level raw tracks.
 		FAnimPoseEvaluationOptions EvaluationOptions;
 		EvaluationOptions.OptionalSkeletalMesh = SkelMeshComp ? SkelMeshComp->GetSkeletalMeshAsset() : nullptr;
-		EvaluationOptions.bShouldRetarget = false;
+		//do not retarget if FKControlRig
+		EvaluationOptions.bShouldRetarget = AutoRig == nullptr ? LoadData.bShouldRetarget : false;
 		EvaluationOptions.EvaluationType = EAnimDataEvalType::Raw;
 
 		FAnimPose AnimPose;
