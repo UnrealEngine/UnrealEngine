@@ -5,16 +5,16 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AsyncMessageBindingComponent)
 
-void UAsyncMessageBindingComponent::BeginPlay()
+void UAsyncMessageBindingComponent::InitializeComponent()
 {
-	Super::BeginPlay();
+	Super::InitializeComponent();
 
 	CreateEndpoint();
 }
 
-void UAsyncMessageBindingComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+void UAsyncMessageBindingComponent::UninitializeComponent()
 {
-	Super::EndPlay(EndPlayReason);
+	Super::UninitializeComponent();
 
 	CleanupEndpoint();
 }
