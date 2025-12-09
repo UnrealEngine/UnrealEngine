@@ -839,69 +839,37 @@ FPrimitiveMaterialPropertyDescriptor FFastGeoPrimitiveComponent::GetUsedMaterial
 	return FPrimitiveComponentHelper::GetUsedMaterialPropertyDesc(*this, InShaderPlatform);
 }
 
-const FName FFastGeoPhysicsBodyInstanceOwner::NAME_FastGeoPhysicsBodyInstanceOwner = TEXT("FastGeoPhysicsBodyInstanceOwner");
-
-FFastGeoPhysicsBodyInstanceOwner::FFastGeoPhysicsBodyInstanceOwner()
-	: FChaosUserDefinedEntity(FFastGeoPhysicsBodyInstanceOwner::NAME_FastGeoPhysicsBodyInstanceOwner)
-	, OwnerComponent(nullptr)
-{}
-
-void FFastGeoPhysicsBodyInstanceOwner::Uninitialize()
+ECollisionChannel FFastGeoPrimitiveComponent::GetCollisionObjectType() const
 {
-	Initialize(nullptr);
+	return ECollisionChannel(BodyInstance.GetObjectType());
 }
 
-void FFastGeoPhysicsBodyInstanceOwner::Initialize(FFastGeoPrimitiveComponent* InOwnerComponent)
+ECollisionEnabled::Type FFastGeoPrimitiveComponent::GetCollisionEnabled() const
 {
-	OwnerComponent = InOwnerComponent;
-	UFastGeoContainer* NewContainer = OwnerComponent ? OwnerComponent->GetOwnerContainer() : nullptr;
-	check(!OwnerComponent || NewContainer);
-	check(OwnerContainer.IsExplicitlyNull() || !NewContainer || OwnerContainer == NewContainer);
-	OwnerContainer = NewContainer;
-}
-
-TWeakObjectPtr<UObject> FFastGeoPhysicsBodyInstanceOwner::GetOwnerObject()
-{
-	return OwnerContainer;
-}
-
-IPhysicsBodyInstanceOwner* FFastGeoPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwner(FChaosUserDefinedEntity* InUserDefinedEntity)
-{
-	if (InUserDefinedEntity && InUserDefinedEntity->GetEntityTypeName() == NAME_FastGeoPhysicsBodyInstanceOwner)
+	if (!IsCollisionEnabled())
 	{
-		FFastGeoPhysicsBodyInstanceOwner* FastGeoPhysicsBodyInstanceOwner = static_cast<FFastGeoPhysicsBodyInstanceOwner*>(InUserDefinedEntity);
-		check(FastGeoPhysicsBodyInstanceOwner->GetOwnerObject().IsValid());
-		return FastGeoPhysicsBodyInstanceOwner;
+		return ECollisionEnabled::NoCollision;
 	}
-	return nullptr;
+
+	return BodyInstance.GetCollisionEnabled(false);
 }
 
-bool FFastGeoPhysicsBodyInstanceOwner::IsStaticPhysics() const
+Chaos::FPhysicsObject* FFastGeoPrimitiveComponent::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const
 {
-	check(OwnerContainer.IsValid());
-	return OwnerComponent->IsStaticPhysics();
+	if (!BodyInstance.IsValidBodyInstance())
+	{
+		return nullptr;
+	}
+
+	return BodyInstance.GetPhysicsActor()->GetPhysicsObject();
 }
 
-UObject* FFastGeoPhysicsBodyInstanceOwner::GetSourceObject() const
+TArray<Chaos::FPhysicsObject*> FFastGeoPrimitiveComponent::GetAllPhysicsObjects() const
 {
-	check(OwnerContainer.IsValid());
-	return OwnerComponent->GetSourceObject();
-}
-
-ECollisionResponse FFastGeoPhysicsBodyInstanceOwner::GetCollisionResponseToChannel(ECollisionChannel Channel) const 
-{
-	check(OwnerContainer.IsValid());
-	return OwnerComponent->GetCollisionResponseToChannel(Channel);
-}
-
-UPhysicalMaterial* FFastGeoPhysicsBodyInstanceOwner::GetPhysicalMaterial() const
-{
-	check(OwnerContainer.IsValid());
-	return OwnerComponent->GetPhysicalMaterial();
-}
-
-void FFastGeoPhysicsBodyInstanceOwner::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const
-{
-	check(OwnerContainer.IsValid());
-	return OwnerComponent->GetComplexPhysicalMaterials(OutPhysMaterials, OutPhysMaterialMasks);
+	TArray<Chaos::FPhysicsObject*> Bodies;
+	if (Chaos::FPhysicsObject* PhysicsObject = GetPhysicsObjectById(INDEX_NONE))
+	{
+		Bodies.Add(PhysicsObject);
+	}
+	return Bodies;
 }

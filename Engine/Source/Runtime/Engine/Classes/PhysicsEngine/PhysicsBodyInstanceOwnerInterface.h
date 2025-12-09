@@ -5,6 +5,7 @@
 #include "UObject/Interface.h"
 #include "Containers/Array.h"
 #include "Chaos/PhysicsObject.h"
+#include "Engine/EngineTypes.h"
 #include "PhysicsBodyInstanceOwnerInterface.generated.h"
 
 class UObject;
@@ -60,12 +61,27 @@ public:
 	/** Source object for this body. */
 	virtual UObject* GetSourceObject() const = 0;
 
+	/** Returns the transform of this body instance owner. */
+	virtual FTransform GetTransform() const = 0;
+
+	/** Returns the channel that the body instance owner belongs to. */
+	virtual ECollisionChannel GetCollisionObjectType() const = 0;
+
+	/** Returns the form of collision for this body instance owner. */
+	virtual ECollisionEnabled::Type GetCollisionEnabled() const = 0;
+
 	/** Find the correct PhysicalMaterial for simple geometry on this body (used by FBodyInstance::GetSimplePhysicalMaterial). */
 	virtual UPhysicalMaterial* GetPhysicalMaterial() const = 0;
 
-	/** Get the complex PhysicalMaterials array for this body (used by FBodyInstance::GetComplexPhysicalMaterials). */
+	/** Gets the complex PhysicalMaterials array for this body (used by FBodyInstance::GetComplexPhysicalMaterials). */
 	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const = 0;
 
 	/** Gets the response type given a specific channel. */
 	virtual ECollisionResponse GetCollisionResponseToChannel(ECollisionChannel Channel) const = 0;
+
+	/** Returns a physics object corresponding to the specified Id. */
+	virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const = 0;
+
+	/** Returns all physics objects associated to the physics body instance owner. */
+	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const = 0;
 };

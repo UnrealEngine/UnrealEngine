@@ -3,14 +3,13 @@
 #pragma once
 
 #include "FastGeoComponent.h"
+#include "FastGeoPhysicsBodyInstanceOwner.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/EngineTypes.h"
 #include "PrimitiveSceneInfoData.h"
 #include "PrimitiveSceneProxy.h"
 #include "RenderCommandFence.h"
 #include "PhysicsEngine/BodyInstance.h"
-#include "PhysicsEngine/PhysicsBodyInstanceOwnerInterface.h"
-#include "Chaos/ChaosUserEntity.h"
 #include "Templates/DontCopy.h"
 
 class FRegisterComponentContext;
@@ -24,39 +23,6 @@ struct FPrimitiveSceneDesc;
 struct FPrimitiveSceneProxyDesc;
 struct FPSOPrecacheParams;
 enum class EPSOPrecachePriority : uint8;
-
-class FFastGeoPhysicsBodyInstanceOwner : public FChaosUserDefinedEntity, public IPhysicsBodyInstanceOwner
-{
-public:
-	FFastGeoPhysicsBodyInstanceOwner();
-	virtual ~FFastGeoPhysicsBodyInstanceOwner() = default;
-
-	/** Returns the IPhysicsBodyInstanceOwner based on the provided FChaosUserDefinedEntity */
-	static IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwner(FChaosUserDefinedEntity* InUserDefinedEntity);
-
-	//~ Begin FChaosUserDefinedEntity interface
-	TWeakObjectPtr<UObject> GetOwnerObject() override;
-	//~ End FChaosUserDefinedEntity interface
-
-	//~ Begin IPhysicsBodyInstanceOwner interface
-	virtual bool IsStaticPhysics() const override;
-	virtual UObject* GetSourceObject() const override;
-	virtual ECollisionResponse GetCollisionResponseToChannel(ECollisionChannel Channel) const override;
-	virtual UPhysicalMaterial* GetPhysicalMaterial() const override;
-	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const override;
-	//~ End IPhysicsBodyInstanceOwner interface
-
-private:
-	void Uninitialize();
-	void Initialize(FFastGeoPrimitiveComponent* InOwner);
-
-	FFastGeoPrimitiveComponent* OwnerComponent;
-	TWeakObjectPtr<UFastGeoContainer> OwnerContainer;
-	static const FName NAME_FastGeoPhysicsBodyInstanceOwner;
-
-	friend class FFastGeoPrimitiveComponent;
-	friend class FFastGeoInstancedStaticMeshComponent;
-};
 
 class FASTGEOSTREAMING_API FFastGeoPrimitiveComponent : public FFastGeoComponent, public IPrimitiveComponent
 {
@@ -184,10 +150,14 @@ protected:
 	//~ Begin Physics
 	virtual bool IsStaticPhysics() const;
 	virtual UObject* GetSourceObject() const;
+	virtual ECollisionChannel GetCollisionObjectType() const;
+	virtual ECollisionEnabled::Type GetCollisionEnabled() const;
 	virtual UPhysicalMaterial* GetPhysicalMaterial() const { return nullptr; }
 	virtual void GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks) const {}
 	virtual ECollisionResponse GetCollisionResponseToChannel(ECollisionChannel Channel) const;
-	//~ End Navigation
+	virtual Chaos::FPhysicsObject* GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const;
+	virtual TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects() const;
+	//~ End Physics
 
 protected:
 	// Persistent data

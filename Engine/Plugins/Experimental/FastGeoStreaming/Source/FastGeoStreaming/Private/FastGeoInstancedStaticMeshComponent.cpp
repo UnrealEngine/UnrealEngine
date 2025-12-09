@@ -234,6 +234,20 @@ void FFastGeoInstancedStaticMeshComponent::OnAsyncDestroyPhysicsState()
 	AsyncDestroyPhysicsStatePayload.Empty();
 }
 
+Chaos::FPhysicsObject* FFastGeoInstancedStaticMeshComponent::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const
+{
+	if (!InstanceBodies.IsValidIndex(Id) || !InstanceBodies[Id] || !InstanceBodies[Id]->GetPhysicsActor())
+	{
+		return nullptr;
+	}
+	return InstanceBodies[Id]->GetPhysicsActor()->GetPhysicsObject();
+}
+
+TArray<Chaos::FPhysicsObject*> FFastGeoInstancedStaticMeshComponent::GetAllPhysicsObjects() const
+{
+	return GetAllPhysicsObjects(InstanceBodies);
+}
+
 TArray<Chaos::FPhysicsObject*> FFastGeoInstancedStaticMeshComponent::GetAllPhysicsObjects(TArray<FBodyInstance*> InInstanceBodies)
 {
 	TArray<Chaos::FPhysicsObject*> Objects;
