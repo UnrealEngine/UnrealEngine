@@ -310,6 +310,7 @@ void FSoundWaveProxyPlayer::RenderMultiChannelAudio(Audio::FMultichannelBufferVi
 			SourceAudio.SetNum(OutputNumFrames * NumChannels);
 			GenerateSourceAudio(SourceAudio);
 			ConvertDeinterleave->ProcessAudio(SourceAudio, OutMultiChannelAudio);
+			SourceAudio.SetNum(0, EAllowShrinking::No);
 		}
 	}
 	else
