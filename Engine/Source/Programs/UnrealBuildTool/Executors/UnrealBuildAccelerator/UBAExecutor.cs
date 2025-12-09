@@ -13,6 +13,8 @@ using EpicGames.Core;
 using EpicGames.UBA;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
+using UnrealBuildTool.Actions.ResultStore;
+using UnrealBuildTool.Storage.Impl;
 using ILogger = Microsoft.Extensions.Logging.ILogger;
 
 namespace UnrealBuildTool
@@ -27,6 +29,7 @@ namespace UnrealBuildTool
 		readonly Task _initTask;
 		readonly CancellationTokenSource _cancellationSource;
 		readonly bool _bCompactOutput;
+		readonly IActionResultStore _resultStore;
 
 		IServer? _server;
 		IStorageServer? _storageServer;
@@ -167,6 +170,8 @@ namespace UnrealBuildTool
 			_cancellationSource = new();
 			_initTask = new(() => { Init(targetDescriptors, logger); }, TaskCreationOptions.LongRunning);
 			_initTask.Start();
+
+			_resultStore = new ContentAddressableActionResultStore(new FileSystemStorageProvider());
 		}
 
 		private void Init(IEnumerable<TargetDescriptor> targetDescriptors, ILogger logger)
@@ -581,7 +586,7 @@ namespace UnrealBuildTool
 
 				OnSessionCreated?.Invoke(_session!);
 
-				bool success = ExecuteActionsInternal(logger, inputActions, _server!, _storageServer!, _session!, _cacheClients.Values);
+				bool success = await ExecuteActionsInternalAsync(logger, inputActions, _server!, _storageServer!, _session!, _cacheClients.Values);
 
 				if (!UBAConfig.bDisableRemote)
 				{
@@ -757,7 +762,7 @@ namespace UnrealBuildTool
 		/// Executes the provided actions
 		/// </summary>
 		/// <returns>True if all the tasks successfully executed, or false if any of them failed.</returns>
-		bool ExecuteActionsInternal(ILogger logger, IEnumerable<LinkedAction> inputActions, IServer server, IStorageServer storage, ISessionServer session, IEnumerable<ICacheClient> cache)
+		private async Task<bool> ExecuteActionsInternalAsync(ILogger logger, IEnumerable<LinkedAction> inputActions, IServer server, IStorageServer storage, ISessionServer session, IEnumerable<ICacheClient> cache)
 		{
 			_ubaStartTimeUtc = DateTime.UtcNow;
 
@@ -782,10 +787,12 @@ namespace UnrealBuildTool
 			int remoteProcessedActions = 0;
 			int localRetryActions = 0;
 			int forcedRetryActions = 0;
-			long peakProcessMemory = 0;
-			long peakTotalMemory = 0;
+			ulong peakProcessMemory = 0;
+			ulong peakTotalMemory = 0;
 			bool shouldCancel = false;
 			string cancelReason = "user cancellation";
+
+			List<Task> resultStoreTasks = [];
 
 			scheduler.SetProcessFinishedCallback((info) =>
 			{
@@ -923,7 +930,7 @@ namespace UnrealBuildTool
 
 				TimeSpan processorTime = TimeSpan.Zero;
 				TimeSpan executionTime = TimeSpan.Zero;
-				long peakMemory = 0;
+				ulong peakMemory = 0;
 				if (executionType != ProcessExecutionType.Cache)
 				{
 					processorTime = info.TotalProcessorTime;
@@ -980,7 +987,9 @@ namespace UnrealBuildTool
 					}
 				}
 
-				actionLogger.AddActionToLog(new(logLines, exitCode, executionTime, processorTime, peakMemory, action, additionalDescription));
+				ExecuteResults result = new(logLines, exitCode, executionTime, processorTime, peakMemory, action, additionalDescription);
+				actionLogger.AddActionToLog(result);
+				resultStoreTasks.Add(Task.Run(() => _resultStore.StoreResultAsync(action, ActionResult.From(result), _cancellationSource.Token)));
 
 				return ProcessFinishedResponse.None;
 			});
@@ -1092,6 +1101,17 @@ namespace UnrealBuildTool
 				{
 					logger.LogInformation("Cancelled execution after {Actions}/{TotalActions} actions ({Reason})", succeededActions + failedActions + cacheHitActions, totalActions, cancelReason);
 				}
+
+				Task whenAllTask = Task.WhenAll(resultStoreTasks);
+				try
+				{
+					await whenAllTask;
+				}
+				catch (Exception) when (whenAllTask.IsFaulted)
+				{
+					logger.LogWarning(whenAllTask.Exception, "Some action result store tasks did not succeed");
+				}
+
 				return success;
 			}
 			finally

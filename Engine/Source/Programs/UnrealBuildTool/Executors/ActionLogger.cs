@@ -20,7 +20,7 @@ namespace UnrealBuildTool
 	/// <param name="PeakMemoryUsed">Peak Memory Used</param>
 	/// <param name="Action">Action</param>
 	/// <param name="AdditionalDescription">Additional description of action</param>
-	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, long PeakMemoryUsed, LinkedAction Action, string? AdditionalDescription = null);
+	record ExecuteResults(List<string> LogLines, int ExitCode, TimeSpan ExecutionTime, TimeSpan ProcessorTime, ulong PeakMemoryUsed, LinkedAction Action, string? AdditionalDescription = null);
 
 	class ActionLogger : IDisposable
 	{
@@ -152,7 +152,7 @@ namespace UnrealBuildTool
 			int exitCode = executeTaskResult?.ExitCode ?? Int32.MaxValue;
 			TimeSpan executionTime = executeTaskResult?.ExecutionTime ?? TimeSpan.Zero;
 			TimeSpan processorTime = executeTaskResult?.ProcessorTime ?? TimeSpan.Zero;
-			long peakMemory = executeTaskResult?.PeakMemoryUsed ?? 0;
+			ulong peakMemory = executeTaskResult?.PeakMemoryUsed ?? 0;
 			string? additionalDescription = executeTaskResult?.AdditionalDescription;
 
 			// Write it to the log

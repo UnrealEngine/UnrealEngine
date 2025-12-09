@@ -32,7 +32,7 @@ namespace UnrealBuildTool.Storage.Impl
 				{
 					try
 					{
-						FileReference.Move(tempLocation, finalLocation);
+						FileReference.Move(tempLocation, finalLocation, overwrite: true);
 					}
 					catch
 					{
