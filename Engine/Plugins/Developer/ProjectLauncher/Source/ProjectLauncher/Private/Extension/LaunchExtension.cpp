@@ -2,11 +2,11 @@
 
 #include "Extension/LaunchExtension.h"
 #include "Model/ProjectLauncherModel.h"
+#include "Utils/LauncherCmdLineUtils.h"
 #include "Containers/Array.h"
 #include "Templates/SharedPointer.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/ScopeLock.h"
-#include "Misc/Parse.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "ILauncherServicesModule.h"
@@ -318,177 +318,56 @@ namespace ProjectLauncher
 
 	FString FLaunchExtensionInstance::GetParameterValue( const FString& InParameter ) const
 	{
-		FString CommandLine = GetCommandLine();
-
-		// InParameter is -Key=
-		FString ParamValue;
-		if (FParse::Value(*CommandLine, *InParameter, ParamValue, false))
-		{
-			return ParamValue;
-		}
-
-		// InParameter is -Key=Value
-		FString ParamKey;
-		if (InParameter.Split(TEXT("="), &ParamKey, &ParamValue))
-		{
-			ParamKey += TEXT("=");
-			if (FParse::Value(*CommandLine, *ParamKey, ParamValue, false))
-			{
-				return ParamValue;
-			}
-		}
-
-		return FString();
+		return CmdLineUtils::GetParameterValue(GetCommandLine(), InParameter);
 	}
 
 	bool FLaunchExtensionInstance::UpdateParameterValue( const FString& InParameter, const FString& NewValue )
 	{
-		FString ParamKey, ParamValue;
-		if (InParameter.Split(TEXT("="), &ParamKey, &ParamValue))
+		FString CommandLine = GetCommandLine();
+		if (CmdLineUtils::UpdateParameterValue(CommandLine, InParameter, NewValue))
 		{
-			RemoveParameter(InParameter);
-
-			FString NewParameter = ParamKey + "=" + NewValue;
-			AddParameter(NewParameter);
+			SetCommandLine(CommandLine);
 			return true;
 		}
 
 		return false;
-
 	}
 
 
 
 	FString FLaunchExtensionInstance::GetFinalParameter( const FString& InParameter ) const
 	{
-		FString CommandLine = GetCommandLine();
-
-		// get the parameter's key & value
-		FString ParamName, ParamValue;
-		bool bParameterHasValue = InParameter.Split(TEXT("="), &ParamName, &ParamValue);
-		if (!bParameterHasValue)
-		{
-			ParamName = InParameter;
-		}
-
-		// the parameter's value may have been added or alterered - return how it is now
-		FString ParamKey = ParamName + TEXT("=");
-		if (FParse::Value(*CommandLine, *ParamKey, ParamValue, false))
-		{
-			return ParamKey + ParamValue;
-		}
-		
-		// the parameter may not have a value or it has been removed - return how it is now
-		FString Param = ParamName;
-		if (Param.RemoveFromStart(TEXT("-")) && FParse::Param(*CommandLine, *Param))
-		{
-			return ParamName;
-		}
-
-		// return the parameter as-is
-		return InParameter;
+		return CmdLineUtils::GetFinalParameter(GetCommandLine(), InParameter);
 	}
 
 	void FLaunchExtensionInstance::AddParameter( const FString& InParameter )
 	{
-		FString CommandLine = GetCommandLine() + TEXT(" ") + InParameter;
+		FString CommandLine = GetCommandLine();
+		CmdLineUtils::AddParameter(CommandLine, InParameter);
 		SetCommandLine(CommandLine);
 	}
 
 	void FLaunchExtensionInstance::RemoveParameter( const FString& InParameter )
 	{
-		if (TryRemoveParameterGroup(InParameter))
-		{
-			return;
-		}
-
-		FString Parameter = GetFinalParameter(InParameter);
 		FString CommandLine = GetCommandLine();
-
-		// first try to remove the parameter and the preceding space
-		FString ParameterWithSpace = TEXT(" ") + Parameter;
-		if (CommandLine.ReplaceInline(*ParameterWithSpace, TEXT(""), ESearchCase::IgnoreCase) > 0)
+		if (CmdLineUtils::RemoveParameter(CommandLine, InParameter))
 		{
 			SetCommandLine(CommandLine);
-			return;
-		}
-
-		// next try to remove the parameter with a trailing space
-		ParameterWithSpace = Parameter + TEXT(" ");
-		if (CommandLine.ReplaceInline(*ParameterWithSpace, TEXT(""), ESearchCase::IgnoreCase) > 0)
-		{
-			SetCommandLine(CommandLine);
-			return;
-		}
-
-		// a little unexpected... just remove the parameter on its own
-		if (CommandLine.ReplaceInline(*Parameter, TEXT(""), ESearchCase::IgnoreCase) > 0)
-		{
-			SetCommandLine(CommandLine);
-			return;
 		}
 	}
 
 
 	bool FLaunchExtensionInstance::IsParameterUsed( const FString& InParameter ) const
 	{
-		FString Parameter = GetFinalParameter(InParameter);
-		return GetCommandLine().Contains(Parameter, ESearchCase::IgnoreCase);
+		return CmdLineUtils::IsParameterUsed(GetCommandLine(), InParameter);
 	}
 
 	void FLaunchExtensionInstance::SetParameterUsed( const FString& InParameter, bool bUsed )
 	{
-		bool bIsUsed = IsParameterUsed(InParameter);
-		if (bIsUsed != bUsed)
-		{
-			if (bIsUsed)
-			{
-				RemoveParameter(InParameter);
-			}
-			else
-			{
-				AddParameter(InParameter);
-			}
-		}
+		FString CommandLine = GetCommandLine();
+		CmdLineUtils::SetParameterUsed(CommandLine, InParameter, bUsed);
+		SetCommandLine(CommandLine);
 	}
-
-
-	bool FLaunchExtensionInstance::IsParameterGroup( const FString& InParameter ) const
-	{
-		// see if InParameter contains just a simple -Key=Value or -Param
-		FString ParsedParameter = InParameter;
-		FString ParamKey, ParamValue;
-		if (InParameter.Split(TEXT("="), &ParamKey, &ParamValue))
-		{
-			ParamKey += TEXT("=");
-			if (FParse::Value(*InParameter, *ParamKey, ParamValue, false))
-			{
-				ParsedParameter = ParamKey + ParamValue;
-			}
-		}
-		
-		return (ParsedParameter.TrimStartAndEnd() != InParameter.TrimStartAndEnd());
-	}
-
-	bool FLaunchExtensionInstance::TryRemoveParameterGroup( const FString& InParameter )
-	{
-		if (!IsParameterGroup(InParameter))
-		{
-			return false;
-		}
-
-		// it may contain a group - handle them separately
-		const TCHAR* Ptr = InParameter.GetCharArray().GetData();
-		FString SubParameter = FParse::Token(Ptr, false);
-		while (!SubParameter.IsEmpty())
-		{
-			RemoveParameter(SubParameter);
-			SubParameter = FParse::Token(Ptr, false);
-		}
-
-		return true;
-	}
-		
 
 
 
@@ -496,14 +375,16 @@ namespace ProjectLauncher
 	{
 		auto ToggleParameter = [this]( FString Parameter )
 		{
-			if (IsParameterUsed(Parameter))
+			FString CommandLine = GetCommandLine();
+			if (CmdLineUtils::IsParameterUsed(CommandLine, Parameter))
 			{
-				RemoveParameter(Parameter);
+				CmdLineUtils::RemoveParameter(CommandLine, Parameter);
 			}
 			else
 			{
-				AddParameter(Parameter);
+				CmdLineUtils::AddParameter(CommandLine, Parameter);
 			}
+			SetCommandLine(CommandLine);
 		};
 
 		TArray<FString> Parameters;
@@ -521,7 +402,7 @@ namespace ProjectLauncher
 					FUIAction(
 						FExecuteAction::CreateLambda(ToggleParameter, Parameter),
 						FCanExecuteAction(),
-						FIsActionChecked::CreateLambda( [this, Parameter]() { return IsParameterUsed(Parameter); } )
+						FIsActionChecked::CreateLambda( [this, Parameter]() { return CmdLineUtils::IsParameterUsed(GetCommandLine(), Parameter); } )
 					),
 					NAME_None,
 					EUserInterfaceActionType::Check);

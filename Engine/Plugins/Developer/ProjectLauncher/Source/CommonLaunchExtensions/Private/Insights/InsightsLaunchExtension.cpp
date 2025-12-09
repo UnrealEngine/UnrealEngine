@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Insights/InsightsLaunchExtension.h"
+#include "Utils/LauncherCmdLineUtils.h"
 #include "Trace/Trace.h"
 
 
@@ -46,7 +47,7 @@ void FInsightsLaunchExtensionInstance::CacheTraceChannels()
 {
 	TraceChannels.Reset();
 
-	FString TraceParamValue = GetParameterValue(TraceParam);
+	FString TraceParamValue = ProjectLauncher::CmdLineUtils::GetParameterValue(GetCommandLine(), TraceParam);
 	TraceParamValue.ParseIntoArray(TraceChannels, TEXT(",") );
 
 	TraceChannels.Sort();
@@ -63,15 +64,17 @@ void FInsightsLaunchExtensionInstance::ToggleTraceChannel( const FString& InChan
 		TraceChannels.Add(InChannel);
 	}
 
+	FString CommandLine = GetCommandLine();
 	if (TraceChannels.IsEmpty())
 	{
-		RemoveParameter(TraceParam);
+		ProjectLauncher::CmdLineUtils::RemoveParameter(CommandLine, TraceParam);
 	}
 	else
 	{
 		FString TraceParamValue = FString::Join( TraceChannels, TEXT(",") );
-		UpdateParameterValue( TraceParam, TraceParamValue );
+		ProjectLauncher::CmdLineUtils::UpdateParameterValue( CommandLine, TraceParam, TraceParamValue );
 	}
+	SetCommandLine(CommandLine);
 }
 
 bool FInsightsLaunchExtensionInstance::IsTraceChannelEnabled( const FString InChannel ) const
@@ -103,13 +106,22 @@ void FInsightsLaunchExtensionInstance::CustomizeParametersSubmenu( FMenuBuilder&
 		}, &AllTraceChannels );
 		AllTraceChannels.Sort();
 
+		auto SetNone = [this]()
+		{
+			FString CommandLine = GetCommandLine();
+			ProjectLauncher::CmdLineUtils::RemoveParameter(CommandLine, TraceParam);
+			SetCommandLine(CommandLine);
+
+			TraceChannels.Reset();
+		};
+
 		// add menu item to clear the selected channels
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("ClearTraceChannelsLabel", "None"),
 			FText::GetEmpty(),
 			FSlateIcon(),
 			FUIAction( 
-				FExecuteAction::CreateLambda( [this]() { RemoveParameter(TraceParam); TraceChannels.Reset(); } ),
+				FExecuteAction::CreateLambda(SetNone),
 				FCanExecuteAction(),
 				FIsActionChecked::CreateLambda( [this]() { return (TraceChannels.IsEmpty()); } )
 				),

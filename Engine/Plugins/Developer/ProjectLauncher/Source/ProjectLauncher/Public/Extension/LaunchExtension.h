@@ -173,64 +173,30 @@ namespace ProjectLauncher
 
 	protected:
 
-		/**
-		 * Determine if the given parameter is on the command line
- 		 * 
-		 * @param InParameter the parameter to test, e.g. -key=value or -param
-		 * @returns whether the parameter is being used
-		 */
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
 		UE_API bool IsParameterUsed( const FString& InParameter ) const;
 
-		/** 
-		 * Add or remove the given parameter on the command line
-		 * 
-		 * @param InParameter the parameter to add or remove, e.g. -key=value or -param
-		 * @param bUsed whether to add or remove the parameter
-		 */
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
 		UE_API void SetParameterUsed( const FString& InParameter, bool bUsed );
 
-		/** 
-		 * Add the given parameter to the command line
-		 * 
-		 * @param InParameter the parameter to add, e.g. -key=value or -param
-		 */
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
 		UE_API void AddParameter( const FString& InParameter );
 
-		/** 
-		 * Remove the given parameter from the command line
-		 * 
-		 * @param InParameter the parameter to remove, e.g. -key=value or -param
-		 */
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
 		UE_API void RemoveParameter( const FString& InParameter );
 
-		/** 
-		 * Retrieve the current value for the given command line parameter
-		 * 
-		 * @param InParameter the parameter to query, e.g. -key=value
-		 * @returns the value of the parameter
-		 */
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
 		UE_API FString GetParameterValue( const FString& InParameter ) const;
 
-		/** 
-		 * Update the value of the given command line parameter
-		 * 
-		 * @param InParameter the parameter to modify, e.g. -key=value or -key=
-		 * @param InNewValue the new value to use
-		 * @returns true unless InParameter is not a key/value property
-		 */
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
 		UE_API bool UpdateParameterValue( const FString& InParameter, const FString& InNewValue );
 
-		/** 
-		 * Get the current state of the given command line parameter, allowing for user-changed values
-		 * 
-		 * @param InParameter the parameter to test, e.g. -key=value
-		 * @returns The parameter as it is now, allowing for user modifications, e.g. -key=value or -key=some_new_value
-		 */
+		UE_DEPRECATED(5.8, "Use ProjectLauncher::CmdLineUtils version")
 		UE_API FString GetFinalParameter( const FString& InParameter ) const;
 
 		/** 
 		 * Get the current command line
-		 * Extensions should generally go through this function instead of querying the Profile directlry
+		 * Extensions should generally go through this function instead of querying the Profile directly
 		 *
 		 * @returns the current command line string
 		 */
@@ -238,7 +204,7 @@ namespace ProjectLauncher
 
 		/** 
 		 * Update the current command line
-		 * Extensions should generally go through this function instead of modifying the Profile directlry
+		 * Extensions should generally go through this function instead of modifying the Profile directly
 		 * 
 		 * @param CommandLine the new command line
 		 */
@@ -374,9 +340,6 @@ namespace ProjectLauncher
 		UE_API void RequestTreeRefresh();
 
 	private:
-		UE_API bool IsParameterGroup( const FString& InParameter ) const;
-		UE_API bool TryRemoveParameterGroup( const FString& InParameter );
-
 		virtual int32 GetHeadingSortOrder() const { return 0; }
 
 
