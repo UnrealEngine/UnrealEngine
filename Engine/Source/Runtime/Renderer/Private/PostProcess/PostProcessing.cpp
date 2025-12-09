@@ -2930,6 +2930,12 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		}
 
 		FMobileBloomSetupOutputs BloomSetupOutputs;
+
+		const int32 BloomQualityDivider = GetBloomQuality() <= EBloomQuality::Q2 ? 4 : 2;
+		const FIntPoint BloomOutputTextureSize = FIntPoint::DivideAndRoundUp(SceneColor.ViewRect.Size(), BloomQualityDivider);
+		const FIntPoint BloomOutputFixedTextureSize = FIntPoint::DivideAndRoundUp(View.GetSceneTexturesConfig().Extent, BloomQualityDivider);
+		
+		
 		if (PassSequence.IsEnabled(EPass::BloomSetup))
 		{
 			PassSequence.AcceptPass(EPass::BloomSetup);
@@ -2943,6 +2949,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			BloomSetupInputs.bUseSun = bUseSun;
 			BloomSetupInputs.SceneColor = SceneColor;
 			BloomSetupInputs.SunShaftAndDof = PostProcessSunShaftAndDof;
+			BloomSetupInputs.OutputFixedTextureSize = BloomOutputFixedTextureSize;
 
 			BloomSetupOutputs = AddMobileBloomSetupPass(GraphBuilder, View, EyeAdaptationParameters, BloomSetupInputs);
 		}
@@ -3059,11 +3066,13 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 		if (PassSequence.IsEnabled(EPass::Bloom))
 		{
 			PassSequence.AcceptPass(EPass::Bloom);
-			auto AddBloomDownPass = [&GraphBuilder, &View](const FScreenPassTexture& BloomDownSource, float BloomDownScale)
+			auto AddBloomDownPass = [&GraphBuilder, &View](const FScreenPassTexture& BloomDownSource, float BloomDownScale, const FIntPoint& OutputTextureFixedExtent, const FIntPoint& OutputViewExtent)
 			{
 				FMobileBloomDownInputs BloomDownInputs;
 				BloomDownInputs.BloomDownScale = BloomDownScale;
 				BloomDownInputs.BloomDownSource = BloomDownSource;
+				BloomDownInputs.BloomDownOutputFixedTextureExtent = OutputTextureFixedExtent;
+				BloomDownInputs.BloomDownOutputViewExtent = OutputViewExtent;
 
 				return AddMobileBloomDownPass(GraphBuilder, View, BloomDownInputs);
 			};
@@ -3074,14 +3083,19 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			const int NumDownsamplePasses = BloomQuality == EBloomQuality::Q1 ? 4 : BloomQuality == EBloomQuality::Q2 ? 5 : 6;
 			FScreenPassTexture PostProcessDownsample_Bloom[MaxPasses];
 
+			int32 Divider = BloomQualityDivider;
 			for (int32 i = 0; i < NumDownsamplePasses; ++i)
 			{
-				PostProcessDownsample_Bloom[i] = AddBloomDownPass(i == 0 ? BloomSetupOutputs.Bloom : PostProcessDownsample_Bloom[i - 1], BloomDownScale);
+				FIntPoint OutputTextureFixedExtent = FIntPoint::DivideAndRoundUp(BloomOutputFixedTextureSize, Divider);
+				FIntPoint OutputViewExtent = FIntPoint::DivideAndRoundUp(BloomOutputTextureSize, Divider);
+				Divider *= BloomQualityDivider;
+
+				PostProcessDownsample_Bloom[i] = AddBloomDownPass(i == 0 ? BloomSetupOutputs.Bloom : PostProcessDownsample_Bloom[i - 1], BloomDownScale, OutputTextureFixedExtent, OutputViewExtent );
 			}
 
 			const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
 
-			auto AddBloomUpPass = [&GraphBuilder, &View](FScreenPassTexture& BloomUpSourceA, FScreenPassTexture& BloomUpSourceB, float BloomSourceScale, const FVector4f& TintA, const FVector4f& TintB)
+			auto AddBloomUpPass = [&GraphBuilder, &View](FScreenPassTexture& BloomUpSourceA, FScreenPassTexture& BloomUpSourceB, float BloomSourceScale, const FVector4f& TintA, const FVector4f& TintB, const FIntPoint& OutputTextureFixedExtent)
 			{
 				FMobileBloomUpInputs BloomUpInputs;
 				BloomUpInputs.BloomUpSourceA = BloomUpSourceA;
@@ -3090,9 +3104,13 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				BloomUpInputs.TintA = TintA;
 				BloomUpInputs.TintB = TintB;
 
+				BloomUpInputs.BloomUpOutputFixedTextureExtent = OutputTextureFixedExtent;
+				BloomUpInputs.BloomUpOutputViewExtent = FIntPoint(BloomUpSourceA.ViewRect.Max.X, BloomUpSourceA.ViewRect.Max.Y);
+
 				return AddMobileBloomUpPass(GraphBuilder, View, BloomUpInputs);
 			};
 
+			Divider /= BloomQualityDivider;
 			const float BloomUpScale = 0.66f * 2.0f;
 			const float BloomGaussianIntensity = Settings.BloomIntensity * Settings.BloomGaussianIntensity;
 
@@ -3107,7 +3125,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				TintA *= BloomGaussianIntensity;
 				TintB *= BloomGaussianIntensity;
 
-				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[IndexA], PostProcessDownsample_Bloom[IndexB], BloomUpScale, TintA, TintB);
+				Divider /= BloomQualityDivider;
+				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[IndexA], PostProcessDownsample_Bloom[IndexB], BloomUpScale, TintA, TintB, FIntPoint::DivideAndRoundUp(BloomOutputFixedTextureSize, Divider));
 			}
 
 			for (int Index = NumDownsamplePasses - 3; Index > 0; --Index)
@@ -3117,7 +3136,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				TintA *= BloomGaussianIntensity;
 				FVector4f TintB = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);
 
-				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[Index], BloomUpOutputs, BloomUpScale, TintA, TintB);
+				Divider /= BloomQualityDivider;
+				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[Index], BloomUpOutputs, BloomUpScale, TintA, TintB, FIntPoint::DivideAndRoundUp(BloomOutputFixedTextureSize, Divider));
 			}
 
 			// Upsample by 2
@@ -3128,7 +3148,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				TintA *= 0.5;
 				FVector4f TintB = FVector4f(1.0f, 1.0f, 1.0f, 0.0f);
 
-				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[0], BloomUpOutputs, BloomUpScale, TintA, TintB);
+				Divider /= BloomQualityDivider;
+				BloomUpOutputs = AddBloomUpPass(PostProcessDownsample_Bloom[0], BloomUpOutputs, BloomUpScale, TintA, TintB, FIntPoint::DivideAndRoundUp(BloomOutputFixedTextureSize, Divider));
 			}
 
 			if (IsLensFlaresEnabled(View))
@@ -3148,7 +3169,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			
 			EyeAdaptationSetupInputs.bUseBasicEyeAdaptation = bUseBasicEyeAdaptation;
 			EyeAdaptationSetupInputs.bUseHistogramEyeAdaptation = bUseHistogramEyeAdaptation;
-			EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation = FScreenPassTexture(TryRegisterExternalTexture(GraphBuilder, View.PrevViewInfo.MobileBloomSetup_EyeAdaptation));
+			EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation = FScreenPassTexture(TryRegisterExternalTexture(GraphBuilder, View.PrevViewInfo.MobileBloomSetup_EyeAdaptation), View.PrevViewInfo.MobileBloomSetup_EyeAdaptationViewSize);
 			if (!EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation.IsValid())
 			{
 				EyeAdaptationSetupInputs.BloomSetup_EyeAdaptation = BloomSetupOutputs.EyeAdaptation;
@@ -3167,6 +3188,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			if ((bUseBasicEyeAdaptation || bUseHistogramEyeAdaptation) && View.ViewState && !View.bStatePrevViewInfoIsReadOnly)
 			{
 				GraphBuilder.QueueTextureExtraction(BloomSetupOutputs.EyeAdaptation.Texture, &View.ViewState->PrevFrameViewInfo.MobileBloomSetup_EyeAdaptation);
+				View.ViewState->PrevFrameViewInfo.MobileBloomSetup_EyeAdaptationViewSize = BloomSetupOutputs.EyeAdaptation.ViewRect;
 			}
 		}
 

@@ -277,7 +277,8 @@ IMPLEMENT_GLOBAL_SHADER(FMobileBloomSetupPS, "/Engine/Private/PostProcessMobile.
 
 FMobileBloomSetupOutputs AddMobileBloomSetupPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FEyeAdaptationParameters& EyeAdaptationParameters, const FMobileBloomSetupInputs& Inputs)
 {
-	FIntPoint OutputSize = FIntPoint::DivideAndRoundUp(Inputs.SceneColor.ViewRect.Size(), (GetBloomQuality() <= EBloomQuality::Q2) ? 4 : 2);
+	const FIntPoint OutputSize = FIntPoint::DivideAndRoundUp(Inputs.SceneColor.ViewRect.Size(), (GetBloomQuality() <= EBloomQuality::Q2) ? 4 : 2);
+	const FIntPoint OutputFixedTextureSize = Inputs.OutputFixedTextureSize;
 
 	const FIntPoint& BufferSize = Inputs.SceneColor.Texture->Desc.Extent;
 
@@ -287,7 +288,7 @@ FMobileBloomSetupOutputs AddMobileBloomSetupPass(FRDGBuilder& GraphBuilder, cons
 
 	bool bUseTextureArrays = View.bIsMobileMultiViewEnabled;
 
-	const auto GetBloomSetupTarget = [&GraphBuilder, bIsValidVariation, &Inputs, &OutputSize, &BloomSetupOutputType, bUseTextureArrays](int32 OutputIndex)
+	const auto GetBloomSetupTarget = [&GraphBuilder, bIsValidVariation, &Inputs, &OutputFixedTextureSize, &BloomSetupOutputType, bUseTextureArrays](int32 OutputIndex)
 	{
 		checkSlow(OutputIndex < BloomSetupOutputType.Num());
 
@@ -308,8 +309,8 @@ FMobileBloomSetupOutputs AddMobileBloomSetupPass(FRDGBuilder& GraphBuilder, cons
 		}
 
 		FRDGTextureDesc BloomSetupDesc = bUseTextureArrays ?
-			FRDGTextureDesc::Create2DArray(OutputSize, Format, FClearValueBinding::Black, TargetableFlags, 2) :
-			FRDGTextureDesc::Create2D(OutputSize, Format, FClearValueBinding::Black, TargetableFlags);
+			FRDGTextureDesc::Create2DArray(OutputFixedTextureSize, Format, FClearValueBinding::Black, TargetableFlags, 2) :
+			FRDGTextureDesc::Create2D(OutputFixedTextureSize, Format, FClearValueBinding::Black, TargetableFlags);
 
 		return FScreenPassRenderTarget(GraphBuilder.CreateTexture(BloomSetupDesc, GetBloomSetupOutputTypeName(BloomSetupOutputType[OutputIndex])), ERenderTargetLoadAction::ENoAction);
 	};
@@ -358,10 +359,10 @@ FMobileBloomSetupOutputs AddMobileBloomSetupPass(FRDGBuilder& GraphBuilder, cons
 		(Inputs.SceneColor.ViewRect.Max.Y - 0.5f) / BufferSize.Y);
 
 	const FScreenPassTextureViewport InputViewport(Inputs.SceneColor);
-	const FScreenPassTextureViewport OutputViewport(DestRenderTargets[0]);
+	const FScreenPassTextureViewport OutputViewport(OutputSize);
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("BloomSetup %dx%d (PS)", OutputViewport.Extent.X, OutputViewport.Extent.Y),
+		RDG_EVENT_NAME("BloomSetup %dx%d in %dx%d (PS) ", OutputViewport.Extent.X, OutputViewport.Extent.Y, OutputFixedTextureSize.X, OutputFixedTextureSize.Y),
 		PSShaderParameters,
 		ERDGPassFlags::Raster,
 		[VertexShader, VSShaderParameters, PixelShader, PSShaderParameters, InputViewport, OutputViewport, BloomSetupOutputType, &View](FRHICommandList& RHICmdList)
@@ -404,15 +405,15 @@ FMobileBloomSetupOutputs AddMobileBloomSetupPass(FRDGBuilder& GraphBuilder, cons
 	{
 		if (BloomSetupOutputType[i] == EBloomSetupOutputType::Bloom)
 		{
-			Outputs.Bloom = DestRenderTargets[i];
+			Outputs.Bloom = FScreenPassTexture(DestRenderTargets[i].Texture, OutputViewport.Rect);
 		}
 		else if(BloomSetupOutputType[i] == EBloomSetupOutputType::SunShaftAndDof)
 		{
-			Outputs.SunShaftAndDof = DestRenderTargets[i];
+			Outputs.SunShaftAndDof = FScreenPassTexture(DestRenderTargets[i].Texture, OutputViewport.Rect);
 		}
 		else if (BloomSetupOutputType[i] == EBloomSetupOutputType::EyeAdaptation)
 		{
-			Outputs.EyeAdaptation = DestRenderTargets[i];
+			Outputs.EyeAdaptation = FScreenPassTexture(DestRenderTargets[i].Texture, OutputViewport.Rect);
 		}
 	}
 
@@ -434,6 +435,9 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BloomDownSourceTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, BloomDownSourceSampler)
+		SHADER_PARAMETER(FVector4f, InputViewportRect)
+		SHADER_PARAMETER(FVector4f, TextureSizeAndInvSize)
+		SHADER_PARAMETER(float, BloomDownScale)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -467,16 +471,14 @@ IMPLEMENT_GLOBAL_SHADER(FMobileBloomDownVS, "/Engine/Private/PostProcessMobile.u
 
 FScreenPassTexture AddMobileBloomDownPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMobileBloomDownInputs& Inputs)
 {
-	FIntPoint OutputSize = FIntPoint::DivideAndRoundUp(Inputs.BloomDownSource.ViewRect.Size(), 2);
-
-	const FIntPoint& BufferSize = Inputs.BloomDownSource.Texture->Desc.Extent;
+	const FIntPoint& BufferSize = FIntPoint(Inputs.BloomDownSource.ViewRect.Max.X, Inputs.BloomDownSource.ViewRect.Max.Y);
 
 	bool bUseTextureArrays = View.bIsMobileMultiViewEnabled;
 	FRDGTextureDesc BloomDownDesc = bUseTextureArrays ?
-		FRDGTextureDesc::Create2DArray(OutputSize, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource, 2) :
-		FRDGTextureDesc::Create2D(OutputSize, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+		FRDGTextureDesc::Create2DArray(Inputs.BloomDownOutputFixedTextureExtent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource, 2) :
+		FRDGTextureDesc::Create2D(Inputs.BloomDownOutputFixedTextureExtent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
 
-	FScreenPassRenderTarget BloomDownOutput = FScreenPassRenderTarget(GraphBuilder.CreateTexture(BloomDownDesc, TEXT("BloomDown")), ERenderTargetLoadAction::EClear);
+	FScreenPassRenderTarget BloomDownOutput = FScreenPassRenderTarget(GraphBuilder.CreateTexture(BloomDownDesc, TEXT("BloomDown")), FIntRect(0,0,Inputs.BloomDownOutputViewExtent.X,Inputs.BloomDownOutputViewExtent.Y) , ERenderTargetLoadAction::EClear);
 
 	TShaderMapRef<FMobileBloomDownVS> VertexShader(View.ShaderMap);
 
@@ -496,14 +498,29 @@ FScreenPassTexture AddMobileBloomDownPass(FRDGBuilder& GraphBuilder, const FView
 	PSShaderParameters->BloomDownSourceTexture = Inputs.BloomDownSource.Texture;
 	PSShaderParameters->BloomDownSourceSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
-	const FScreenPassTextureViewport InputViewport(Inputs.BloomDownSource);
-	const FScreenPassTextureViewport OutputViewport(BloomDownOutput);
+	PSShaderParameters->InputViewportRect = FVector4f(
+		Inputs.BloomDownSource.ViewRect.Min.X,
+		Inputs.BloomDownSource.ViewRect.Min.Y,
+		Inputs.BloomDownSource.ViewRect.Width(),
+		Inputs.BloomDownSource.ViewRect.Height()
+	);
+	PSShaderParameters->TextureSizeAndInvSize = FVector4f(
+		Inputs.BloomDownSource.Texture->Desc.Extent.X,
+		Inputs.BloomDownSource.Texture->Desc.Extent.Y,
+		1.0f / Inputs.BloomDownSource.Texture->Desc.Extent.X,
+		1.0f / Inputs.BloomDownSource.Texture->Desc.Extent.Y
+	);
+	PSShaderParameters->BloomDownScale = Inputs.BloomDownScale;
+
+	const FScreenPassTextureViewport InputViewport(Inputs.BloomDownSource.ViewRect);
+	const FIntPoint InputTextureSize = Inputs.BloomDownSource.Texture->Desc.Extent;
+	const FScreenPassTextureViewport OutputViewport(Inputs.BloomDownOutputViewExtent);
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("BloomDown %dx%d (PS)", OutputViewport.Extent.X, OutputViewport.Extent.Y),
+		RDG_EVENT_NAME("BloomDown %dx%d in %dx%d RT (PS)", OutputViewport.Extent.X, OutputViewport.Extent.Y, Inputs.BloomDownOutputFixedTextureExtent.X, Inputs.BloomDownOutputFixedTextureExtent.Y),
 		PSShaderParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, VSShaderParameters, PixelShader, PSShaderParameters, InputViewport, OutputViewport, &View](FRHICommandList& RHICmdList)
+		[VertexShader, VSShaderParameters, PixelShader, PSShaderParameters, InputViewport, InputTextureSize, OutputViewport, &View](FRHICommandList& RHICmdList)
 	{
 		RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
 
@@ -531,7 +548,7 @@ FScreenPassTexture AddMobileBloomDownPass(FRDGBuilder& GraphBuilder, const FView
 			0, 0,
 			InputViewport.Rect.Width(), InputViewport.Rect.Height(),
 			OutputViewport.Extent,
-			InputViewport.Extent,
+			InputTextureSize,
 			VertexShader,
 			EDRF_UseTriangleOptimization,
 			View.GetStereoPassInstanceFactor());
@@ -558,6 +575,12 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, BloomUpSourceASampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BloomUpSourceBTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, BloomUpSourceBSampler)
+		SHADER_PARAMETER(FVector2f, BloomUpScales)
+		SHADER_PARAMETER(FVector4f, ViewportARect)
+		SHADER_PARAMETER(FVector4f, ViewportBRect)
+		SHADER_PARAMETER(FVector4f, TextureASizeAndInvSize)
+		SHADER_PARAMETER(FVector4f, TextureBSizeAndInvSize)
+
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -577,8 +600,8 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
-		SHADER_PARAMETER(FVector4f, BufferASizeAndInvSize)
-		SHADER_PARAMETER(FVector4f, BufferBSizeAndInvSize)
+		SHADER_PARAMETER(FVector4f, BufferASizeAndInvSize)  // Texture A
+		SHADER_PARAMETER(FVector4f, BufferBSizeAndInvSize)  // Texture B
 		SHADER_PARAMETER(FVector2f, BloomUpScales)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -592,27 +615,42 @@ IMPLEMENT_GLOBAL_SHADER(FMobileBloomUpVS, "/Engine/Private/PostProcessMobile.usf
 
 FScreenPassTexture AddMobileBloomUpPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMobileBloomUpInputs& Inputs)
 {
-	FIntPoint OutputSize = Inputs.BloomUpSourceA.ViewRect.Size();
+	// Use actual texture sizes for UV calculations
+	const FIntPoint& TextureSizeA = Inputs.BloomUpSourceA.Texture->Desc.Extent;
+	const FIntPoint& TextureSizeB = Inputs.BloomUpSourceB.Texture->Desc.Extent;
 
-	const FIntPoint& BufferSizeA = Inputs.BloomUpSourceA.Texture->Desc.Extent;
-
-	const FIntPoint& BufferSizeB = Inputs.BloomUpSourceB.Texture->Desc.Extent;
+	// Get viewport sizes
+	const FIntRect& ViewportRectA = Inputs.BloomUpSourceA.ViewRect;
+	const FIntRect& ViewportRectB = Inputs.BloomUpSourceB.ViewRect;
 
 	const bool bUseTextureArrays = View.bIsMobileMultiViewEnabled;
-	FRDGTextureDesc BloomUpDesc = bUseTextureArrays ? 
-		FRDGTextureDesc::Create2DArray(OutputSize, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource, 2) :
-		FRDGTextureDesc::Create2D(OutputSize, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
+	FRDGTextureDesc BloomUpDesc = bUseTextureArrays ?
+		FRDGTextureDesc::Create2DArray(Inputs.BloomUpOutputFixedTextureExtent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource, 2) :
+		FRDGTextureDesc::Create2D(Inputs.BloomUpOutputFixedTextureExtent, PF_FloatR11G11B10, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
 
-	FScreenPassRenderTarget BloomUpOutput = FScreenPassRenderTarget(GraphBuilder.CreateTexture(BloomUpDesc, TEXT("BloomUp")), ERenderTargetLoadAction::EClear);
+	FScreenPassRenderTarget BloomUpOutput = FScreenPassRenderTarget(
+		GraphBuilder.CreateTexture(BloomUpDesc, TEXT("BloomUp")),
+		FIntRect(0, 0, Inputs.BloomUpOutputViewExtent.X, Inputs.BloomUpOutputViewExtent.Y),
+		ERenderTargetLoadAction::EClear
+	);
 
 	TShaderMapRef<FMobileBloomUpVS> VertexShader(View.ShaderMap);
 
 	FMobileBloomUpVS::FParameters VSShaderParameters;
 
 	VSShaderParameters.View = View.GetShaderParameters();
-	VSShaderParameters.BufferASizeAndInvSize = FVector4f(BufferSizeA.X, BufferSizeA.Y, 1.0f / BufferSizeA.X, 1.0f / BufferSizeA.Y);
-	VSShaderParameters.BufferBSizeAndInvSize = FVector4f(BufferSizeB.X, BufferSizeB.Y, 1.0f / BufferSizeB.X, 1.0f / BufferSizeB.Y);
-	VSShaderParameters.BloomUpScales = FVector2f(Inputs.ScaleAB);	// LWC_TODO: Precision loss
+
+	// Pass TEXTURE sizes for correct inverse calculations
+	VSShaderParameters.BufferASizeAndInvSize = FVector4f(
+		TextureSizeA.X, TextureSizeA.Y,
+		1.0f / TextureSizeA.X, 1.0f / TextureSizeA.Y
+	);
+	VSShaderParameters.BufferBSizeAndInvSize = FVector4f(
+		TextureSizeB.X, TextureSizeB.Y,
+		1.0f / TextureSizeB.X, 1.0f / TextureSizeB.Y
+	);
+
+	VSShaderParameters.BloomUpScales = FVector2f(Inputs.ScaleAB);
 
 	TShaderMapRef<FMobileBloomUpPS> PixelShader(View.ShaderMap);
 
@@ -629,16 +667,43 @@ FScreenPassTexture AddMobileBloomUpPass(FRDGBuilder& GraphBuilder, const FViewIn
 	PSShaderParameters->BloomTintA = Inputs.TintA * (1.0f / 8.0f);
 	PSShaderParameters->BloomTintB = Inputs.TintB * (1.0f / 8.0f);
 
-	const FScreenPassTextureViewport InputViewport(Inputs.BloomUpSourceA);
+	PSShaderParameters->ViewportARect = FVector4f(
+		ViewportRectA.Min.X,
+		ViewportRectA.Min.Y,
+		ViewportRectA.Width(),
+		ViewportRectA.Height()
+	);
+	PSShaderParameters->ViewportBRect = FVector4f(
+		ViewportRectB.Min.X,
+		ViewportRectB.Min.Y,
+		ViewportRectB.Width(),
+		ViewportRectB.Height()
+	);
+	PSShaderParameters->TextureASizeAndInvSize = FVector4f(
+		TextureSizeA.X,
+		TextureSizeA.Y,
+		1.0f / TextureSizeA.X,
+		1.0f / TextureSizeA.Y
+	);
+	PSShaderParameters->TextureBSizeAndInvSize = FVector4f(
+		TextureSizeB.X,
+		TextureSizeB.Y,
+		1.0f / TextureSizeB.X,
+		1.0f / TextureSizeB.Y
+	);
+
+	PSShaderParameters->BloomUpScales = FVector2f(Inputs.ScaleAB);
+
 	const FScreenPassTextureViewport OutputViewport(BloomUpOutput);
+	const FIntPoint OutputViewportSize = Inputs.BloomUpOutputViewExtent;
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("BloomUp %dx%d (PS)", OutputViewport.Extent.X, OutputViewport.Extent.Y),
+		RDG_EVENT_NAME("BloomUp %dx%d in %dx%d RT (PS)", OutputViewportSize.X, OutputViewportSize.Y, Inputs.BloomUpOutputFixedTextureExtent.X, Inputs.BloomUpOutputFixedTextureExtent.Y),
 		PSShaderParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, VSShaderParameters, PixelShader, PSShaderParameters, InputViewport, OutputViewport, &View](FRHICommandList& RHICmdList)
-	{
-		RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
+		[VertexShader, VSShaderParameters, PixelShader, PSShaderParameters, OutputViewport, OutputViewportSize, ViewportRectA, &View](FRHICommandList& RHICmdList)
+		{
+			RHICmdList.SetViewport(0, 0, 0.0f, OutputViewportSize.X, OutputViewportSize.Y, 1.0f);
 
 		FGraphicsPipelineStateInitializer GraphicsPSOInit;
 		RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -657,18 +722,18 @@ FScreenPassTexture AddMobileBloomUpPass(FRDGBuilder& GraphBuilder, const FViewIn
 		SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSShaderParameters);
 		SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PSShaderParameters);
 
-		DrawRectangle(
-			RHICmdList,
-			0, 0,
-			OutputViewport.Extent.X, OutputViewport.Extent.Y,
-			0, 0,
-			InputViewport.Rect.Width(), InputViewport.Rect.Height(),
-			OutputViewport.Extent,
-			InputViewport.Extent,
-			VertexShader,
-			EDRF_UseTriangleOptimization,
-			View.GetStereoPassInstanceFactor());
-	});
+			DrawRectangle(
+				RHICmdList,
+				0, 0,
+				OutputViewportSize.X, OutputViewportSize.Y,
+				ViewportRectA.Min.X, ViewportRectA.Min.Y,
+				ViewportRectA.Width(), ViewportRectA.Height(),
+				OutputViewportSize,
+				FIntPoint(ViewportRectA.Width(), ViewportRectA.Height()),
+				VertexShader,
+				EDRF_UseTriangleOptimization,
+				View.GetStereoPassInstanceFactor());
+		});
 
 	return MoveTemp(BloomUpOutput);
 }
@@ -898,13 +963,14 @@ FScreenPassTexture AddMobileSunAlphaPass(FRDGBuilder& GraphBuilder, const FViewI
 	PSShaderParameters->SunShaftAndDofTexture = Inputs.BloomSetup_SunShaftAndDof.Texture;
 	PSShaderParameters->SunShaftAndDofSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
+	const FScreenPassTextureViewport InputViewport(Inputs.BloomSetup_SunShaftAndDof);
 	const FScreenPassTextureViewport OutputViewport(SunAlphaOutput);
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("SunAlpha %dx%d (PS)", OutputViewport.Extent.X, OutputViewport.Extent.Y),
 		PSShaderParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, VSShaderParameters, PixelShader, PSShaderParameters, OutputViewport, &View](FRHICommandList& RHICmdList)
+		[VertexShader, VSShaderParameters, PixelShader, PSShaderParameters, InputViewport, OutputViewport, &View](FRHICommandList& RHICmdList)
 	{
 		RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
 
@@ -929,10 +995,10 @@ FScreenPassTexture AddMobileSunAlphaPass(FRDGBuilder& GraphBuilder, const FViewI
 			RHICmdList,
 			0, 0,
 			OutputViewport.Extent.X, OutputViewport.Extent.Y,
-			0, 0,
-			OutputViewport.Extent.X, OutputViewport.Extent.Y,
+			InputViewport.Rect.Min.X, InputViewport.Rect.Min.Y,      
+			InputViewport.Rect.Width(), InputViewport.Rect.Height(), 
 			OutputViewport.Extent,
-			OutputViewport.Extent,
+			InputViewport.Extent,                                    
 			VertexShader,
 			EDRF_UseTriangleOptimization,
 			View.GetStereoPassInstanceFactor());
@@ -1081,6 +1147,12 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, BloomUpSampler)
 		SHADER_PARAMETER_TEXTURE(Texture2D, BloomDirtMaskTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, BloomDirtMaskSampler)
+
+		SHADER_PARAMETER(FVector4f, SunMergeBloomSetupViewportRect)
+		SHADER_PARAMETER(FVector4f, SunMergeBloomSetupTextureSizeAndInvSize)
+		SHADER_PARAMETER(FVector4f, SunMergeBloomUpViewportRect)
+		SHADER_PARAMETER(FVector4f, SunMergeBloomUpTextureSizeAndInvSize)
+
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1109,7 +1181,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER(FVector2f, LightShaftCenter)
-		SHADER_PARAMETER(FVector4f, BloomUpSizeAndInvSize)
+ 		SHADER_PARAMETER(FVector4f, BloomUpTextureSizeAndInvSize)     // xy=TexSize, zw=1/TexSize
 		SHADER_PARAMETER(FVector4f, ViewportSize)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1144,18 +1216,30 @@ FScreenPassTexture AddMobileSunMergePass(FRDGBuilder& GraphBuilder, const FViewI
 	}
 	VSShaderParameters.LightShaftCenter = FVector2f(MobileLightShaft.Center);	// LWC_TODO: Precision loss
 
-	if (Inputs.BloomUp.IsValid())
-	{
-		const FIntPoint& BloomUpSize = Inputs.BloomUp.Texture->Desc.Extent;
-		VSShaderParameters.BloomUpSizeAndInvSize = FVector4f(BloomUpSize.X, BloomUpSize.Y, 1.0f / BloomUpSize.X, 1.0f / BloomUpSize.Y);
-	}
-	else
-	{
-		VSShaderParameters.BloomUpSizeAndInvSize = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
-	}
+	// Setup BloomSetup_Bloom parameters
+	const FIntRect& BloomSetupViewportRect = Inputs.BloomSetup_Bloom.ViewRect;
+	const FIntPoint BloomSetupTextureSize = Inputs.BloomSetup_Bloom.Texture->Desc.Extent;
+
+	// Setup BloomUp parameters
+	const FIntRect& BloomUpViewportRect = Inputs.BloomUp.ViewRect;
+	const FIntPoint BloomUpTextureSize = Inputs.BloomUp.Texture->Desc.Extent;
+
+ 	if (Inputs.BloomUp.IsValid())
+ 	{
+ 		VSShaderParameters.BloomUpTextureSizeAndInvSize = FVector4f(
+ 			BloomUpTextureSize.X,
+ 			BloomUpTextureSize.Y,
+ 			1.0f / BloomUpTextureSize.X,
+ 			1.0f / BloomUpTextureSize.Y
+ 		);
+ 	}
+ 	else
+ 	{
+ 		VSShaderParameters.BloomUpTextureSizeAndInvSize = FVector4f(1.0f, 1.0f, 1.0f, 1.0f);
+ 	}
 
 	VSShaderParameters.ViewportSize = FVector4f(OutputSize.X, OutputSize.Y, 1.0f / OutputSize.X, 1.0f / OutputSize.Y);
-
+	
 	auto ShaderPermutationVector = FMobileSunMergePS::BuildPermutationVector(Inputs.bUseBloom, Inputs.bUseSun);
 
 	TShaderMapRef<FMobileSunMergePS> PixelShader(View.ShaderMap, ShaderPermutationVector);
@@ -1192,6 +1276,31 @@ FScreenPassTexture AddMobileSunMergePass(FRDGBuilder& GraphBuilder, const FViewI
 	PSShaderParameters->BloomUpSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PSShaderParameters->BloomDirtMaskTexture = BloomDirtMaskTexture;
 	PSShaderParameters->BloomDirtMaskSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+	PSShaderParameters->SunMergeBloomSetupViewportRect = FVector4f(
+		BloomSetupViewportRect.Min.X,
+		BloomSetupViewportRect.Min.Y,
+		BloomSetupViewportRect.Width(),
+		BloomSetupViewportRect.Height()
+	);
+	PSShaderParameters->SunMergeBloomSetupTextureSizeAndInvSize = FVector4f(
+		BloomSetupTextureSize.X,
+		BloomSetupTextureSize.Y,
+		1.0f / BloomSetupTextureSize.X,
+		1.0f / BloomSetupTextureSize.Y
+	);
+	PSShaderParameters->SunMergeBloomUpViewportRect = FVector4f(
+		BloomUpViewportRect.Min.X,
+		BloomUpViewportRect.Min.Y,
+		BloomUpViewportRect.Width(),
+		BloomUpViewportRect.Height()
+	);
+	PSShaderParameters->SunMergeBloomUpTextureSizeAndInvSize = FVector4f(
+		BloomUpTextureSize.X,
+		BloomUpTextureSize.Y,
+		1.0f / BloomUpTextureSize.X,
+		1.0f / BloomUpTextureSize.Y
+	);
 
 	const FScreenPassTextureViewport OutputViewport(SunMergeOutput);
 
@@ -1464,13 +1573,14 @@ FMobileDofNearOutputs AddMobileDofNearPass(FRDGBuilder& GraphBuilder, const FVie
 	PSShaderParameters->SunShaftAndDofTexture = Inputs.BloomSetup_SunShaftAndDof.Texture;
 	PSShaderParameters->SunShaftAndDofSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
+	const FScreenPassTextureViewport InputViewport(Inputs.BloomSetup_SunShaftAndDof);
 	const FScreenPassTextureViewport OutputViewport(DofNearOutput);
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("DofNear %dx%d (PS)", OutputViewport.Extent.X, OutputViewport.Extent.Y),
 		PSShaderParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, VSShaderParameters, PixelShader, PSShaderParameters, OutputViewport, &View](FRHICommandList& RHICmdList)
+		[VertexShader, VSShaderParameters, PixelShader, PSShaderParameters, InputViewport, OutputViewport, &View](FRHICommandList& RHICmdList)
 	{
 		RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
 
@@ -1495,10 +1605,10 @@ FMobileDofNearOutputs AddMobileDofNearPass(FRDGBuilder& GraphBuilder, const FVie
 			RHICmdList,
 			0, 0,
 			OutputViewport.Extent.X, OutputViewport.Extent.Y,
-			0, 0,
-			OutputViewport.Extent.X, OutputViewport.Extent.Y,
+			InputViewport.Rect.Min.X, InputViewport.Rect.Min.Y,      
+			InputViewport.Rect.Width(), InputViewport.Rect.Height(), 
 			OutputViewport.Extent,
-			OutputViewport.Extent,
+			InputViewport.Extent,                                    
 			VertexShader,
 			EDRF_UseTriangleOptimization,
 			View.GetStereoPassInstanceFactor());
@@ -1893,13 +2003,13 @@ FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& Gr
 	FRDGBufferUAVRef EyeAdaptationSetupBufferUAV = GraphBuilder.CreateUAV(EyeAdaptationSetupBuffer, PF_R32_UINT);
 	AddClearUAVPass(GraphBuilder, EyeAdaptationSetupBufferUAV, 0);
 
-	const FIntPoint& BufferSize = Inputs.BloomSetup_EyeAdaptation.Texture->Desc.Extent;
+	const FIntPoint& ViewSize = Inputs.BloomSetup_EyeAdaptation.ViewRect.Size();
 
 	if (Inputs.bUseBasicEyeAdaptation)
 	{
 		FMobileAverageLuminanceCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileAverageLuminanceCS::FParameters>();
 
-		PassParameters->SourceSizeAndInvSize = FVector4f(BufferSize.X, BufferSize.Y, 1.0f / BufferSize.X, 1.0f / BufferSize.Y);
+		PassParameters->SourceSizeAndInvSize = FVector4f(ViewSize.X, ViewSize.Y, 1.0f / ViewSize.X, 1.0f / ViewSize.Y);
 		PassParameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		PassParameters->InputTexture = Inputs.BloomSetup_EyeAdaptation.Texture;
 		PassParameters->EyeAdaptation = EyeAdaptationParameters;
@@ -1912,14 +2022,14 @@ FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& Gr
 			RDG_EVENT_NAME("EyeAdaptation_AverageLuminance (CS)"),
 			ComputeShader,
 			PassParameters,
-			FComputeShaderUtils::GetGroupCount(BufferSize, FMobileAverageLuminanceCS::TexelsPerThreadGroup));
+			FComputeShaderUtils::GetGroupCount(ViewSize, FMobileAverageLuminanceCS::TexelsPerThreadGroup));
 	}
 	else if (Inputs.bUseHistogramEyeAdaptation)
 	{
 		FMobileHistogram::FParameters* PassParameters = GraphBuilder.AllocParameters<FMobileHistogram::FParameters>();
 
 		PassParameters->View = View.GetShaderParameters();
-		PassParameters->SourceSizeAndInvSize = FVector4f(BufferSize.X, BufferSize.Y, 1.0f / BufferSize.X, 1.0f / BufferSize.Y);
+		PassParameters->SourceSizeAndInvSize = FVector4f(ViewSize.X, ViewSize.Y, 1.0f / ViewSize.X, 1.0f / ViewSize.Y);
 		PassParameters->InputTexture = Inputs.BloomSetup_EyeAdaptation.Texture;
 		PassParameters->InputSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		PassParameters->RWHistogramBuffer = EyeAdaptationSetupBufferUAV;
@@ -1936,7 +2046,7 @@ FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& Gr
 				RDG_EVENT_NAME("EyeAdaptation_Histogram (CS)"),
 				ComputeShader,
 				PassParameters,
-				FComputeShaderUtils::GetGroupCount(BufferSize, TMobileHistogramCS<true>::TexelsPerThreadGroup));
+				FComputeShaderUtils::GetGroupCount(ViewSize, TMobileHistogramCS<true>::TexelsPerThreadGroup));
 		}
 		else
 		{
@@ -1947,7 +2057,7 @@ FMobileEyeAdaptationSetupOutputs AddMobileEyeAdaptationSetupPass(FRDGBuilder& Gr
 				RDG_EVENT_NAME("EyeAdaptation_Histogram (CS)"),
 				ComputeShader,
 				PassParameters,
-				FComputeShaderUtils::GetGroupCount(BufferSize, TMobileHistogramCS<false>::TexelsPerThreadGroup));
+				FComputeShaderUtils::GetGroupCount(ViewSize, TMobileHistogramCS<false>::TexelsPerThreadGroup));
 		}
 	}
 
