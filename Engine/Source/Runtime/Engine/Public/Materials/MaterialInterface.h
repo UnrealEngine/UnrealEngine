@@ -123,6 +123,8 @@ enum EMaterialUsage : int
 	MATUSAGE_EditorCompositing,
 	/** Indicates that the material and its instances can be used with neural network engine. */
 	MATUSAGE_NeuralNetworks,
+	/** Indicates that the material and its instances can be used with mesh deformers. */
+	MATUSAGE_MeshDeformer,
 
 	MATUSAGE_MAX,
 };

@@ -1542,6 +1542,7 @@ uint32 UMaterial::GetUsageFlags() const
 	UsageFlags |= bUsedWithStaticMesh ? (1u << MATUSAGE_StaticMesh) : 0;
 	UsageFlags |= bUsedWithEditorCompositing ? (1u << MATUSAGE_EditorCompositing) : 0;
 	UsageFlags |= bUsedWithNeuralNetworks ? (1u << MATUSAGE_NeuralNetworks) : 0;
+	UsageFlags |= bUsedWithMeshDeformer ? (1u << MATUSAGE_MeshDeformer) : 0;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return UsageFlags;
 }
@@ -1577,6 +1578,7 @@ bool UMaterial::GetUsageByFlag(EMaterialUsage Usage) const
 		case MATUSAGE_StaticMesh: UsageValue = bUsedWithStaticMesh; break;
 		case MATUSAGE_EditorCompositing: UsageValue = bUsedWithEditorCompositing; break;
 		case MATUSAGE_NeuralNetworks: UsageValue = bUsedWithNeuralNetworks; break;
+		case MATUSAGE_MeshDeformer: UsageValue = bUsedWithMeshDeformer; break;
 		default: UE_LOG(LogMaterial, Fatal,TEXT("Unknown material usage: %u"), (int32)Usage);
 	};
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1851,6 +1853,10 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 		case MATUSAGE_NeuralNetworks:
 		{
 			bUsedWithNeuralNetworks = NewValue; break;
+		}
+		case MATUSAGE_MeshDeformer:
+		{
+			bUsedWithMeshDeformer = NewValue; break;
 		}
 		default: UE_LOG(LogMaterial, Fatal, TEXT("Unknown material usage: %u"), (int32)Usage);
 	};
@@ -3132,6 +3138,14 @@ void UMaterial::Serialize(FArchive& Ar)
 		}
 	}
 
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AddMeshDeformerUsageFlag)
+	{
+		// Default mesh deformer usage to match the skeletal mesh usage.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bUsedWithMeshDeformer = bUsedWithSkeletalMesh;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
 #if WITH_EDITOR
 	if (Ar.IsSaving() && Ar.IsCooking() && ShouldStripUnusedDefaultTextures())
 	{

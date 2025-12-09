@@ -527,9 +527,7 @@ bool FGPUBaseSkinVertexFactory::GetAlwaysUseDeformerForUnlimitedBoneInfluences(E
 	auto InnerFunc = [](EShaderPlatform Platform)
 	{
 		static FShaderPlatformCachedIniValue<bool> UseDeformerForUBICVar(TEXT("r.GPUSkin.AlwaysUseDeformerForUnlimitedBoneInfluences"));
-		const IMeshDeformerProvider* MeshDeformerProvider = IMeshDeformerProvider::Get();
-
-		return MeshDeformerProvider && MeshDeformerProvider->IsSupported(Platform) && UseDeformerForUBICVar.Get(Platform);
+		return AreMeshDeformersAvailable(Platform) && UseDeformerForUBICVar.Get(Platform);
 	};
 
 #if WITH_EDITOR

@@ -686,6 +686,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Usage)
 	uint8 bUsedWithSkeletalMesh : 1;
 
+	/**
+	 * Indicates that the material and its instances can be use with mesh deformers
+	 * This will result in the shaders required to support mesh deformers being compiled which will increase shader compile time and memory usage.
+	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
+	uint8 bUsedWithMeshDeformer : 1;
+
 	/** 
 	 * Indicates that the material and its instances can be used with editor compositing  
 	 * This will result in the shaders required to support editor compositing being compiled which will increase shader compile time and memory usage.

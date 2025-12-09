@@ -1800,6 +1800,11 @@ bool FMaterialResource::IsUsedWithNeuralNetworks() const
 	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_NeuralNetworks) : Material->GetUsageByFlag(MATUSAGE_NeuralNetworks);
 }
 
+bool FMaterialResource::IsUsedWithMeshDeformer() const
+{
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_MeshDeformer) : Material->GetUsageByFlag(MATUSAGE_MeshDeformer);
+}
+
 bool FMaterialResource::IsUsedWithLandscape() const
 {
 	return false;
@@ -5936,13 +5941,14 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bAlwaysEvaluateWorldPositionOffset = InMaterial->ShouldAlwaysEvaluateWorldPositionOffset();
 	bDisablePreExposureScale = InMaterial->GetDisablePreExposureScale();
 	bAllowVariableRateShading = InMaterial->IsVariableRateShadingAllowed();
-	bSamplesMaterialCache = InMaterial->SamplesMaterialCache();
-	bHasMaterialCacheOutput = InMaterial->HasMaterialCacheOutput();
 	bIsUsedWithStaticMesh = InMaterial->IsUsedWithStaticMesh();
 	bIsTranslucentSurfaceLighting = InMaterial->GetTranslucencyLightingMode() == ETranslucencyLightingMode::TLM_SurfacePerPixelLighting; // get lighting mode for mobile translucent receive CSM 
 	bHasFirstPersonInterpolation = InMaterial->HasFirstPersonOutput();
 	bUsesTemporalResponsiveness = InMaterial->UsesTemporalResponsiveness();
 	bUsesMotionVectorWorldOffset = InMaterial->UsesMotionVectorWorldOffset();
+	bSamplesMaterialCache = InMaterial->SamplesMaterialCache();
+	bHasMaterialCacheOutput = InMaterial->HasMaterialCacheOutput();
+	bIsUsedWithMeshDeformer = InMaterial->IsUsedWithMeshDeformer();
 }
 
 FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial)

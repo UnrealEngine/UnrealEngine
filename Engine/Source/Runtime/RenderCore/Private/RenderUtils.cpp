@@ -1597,12 +1597,18 @@ RENDERCORE_API bool IsGPUSkinCacheAvailable(EShaderPlatform Platform)
 	return AreSkinCacheShadersEnabled(Platform) != 0 && IsGPUSkinCacheAllowed(Platform);
 }
 
+RENDERCORE_API bool AreMeshDeformersAvailable(EShaderPlatform Platform)
+{
+	// Note that we rely on the IMeshDeformerProvider being loaded before any calls to this function.
+	// OptimusSettings/ComputeFramework are PostConfigInit for that reason.
+	static IMeshDeformerProvider* MeshDeformerProvider = IMeshDeformerProvider::Get();
+	return MeshDeformerProvider && MeshDeformerProvider->IsSupported(Platform);
+}
+
 RENDERCORE_API bool IsGPUSkinPassThroughSupported(EShaderPlatform Platform)
 {
 	// Enable the GPUSkin passthrough path if we might use the GPUSkinCache or MeshDeformers.
-	static IMeshDeformerProvider* MeshDeformerProvider = IMeshDeformerProvider::Get();
-	bool bMeshDeformersAvailable = MeshDeformerProvider && MeshDeformerProvider->IsSupported(Platform);
-	return bMeshDeformersAvailable || IsGPUSkinCacheAvailable(Platform);
+	return IsGPUSkinCacheAvailable(Platform) || AreMeshDeformersAvailable(Platform);
 }
 
 RENDERCORE_API bool AreBufferSRVsAlwaysCreatedByDefault(EShaderPlatform ShaderPlatform)

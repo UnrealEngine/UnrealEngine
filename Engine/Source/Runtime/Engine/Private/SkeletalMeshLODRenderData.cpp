@@ -78,12 +78,6 @@ namespace
 	};
 }
 
-static bool IsMeshDeformerAvailable(EShaderPlatform InPlatform)
-{
-	static IMeshDeformerProvider* MeshDeformerProvider = IMeshDeformerProvider::Get();
-	return MeshDeformerProvider && MeshDeformerProvider->IsSupported(InPlatform);
-}
-
 /** 
  * This function returns true if the duplicate vertices should be cooked. 
  * The data is used to deal with seams along split vertices when recomputing normals at runtime.
@@ -117,7 +111,7 @@ static bool IsMeshDeformerSupportedByCookTargetPlatform(const ITargetPlatform& I
 	{
 		const EShaderPlatform LegacyShaderPlatform = ShaderFormatToLegacyShaderPlatform(TargetedShaderFormats[FormatIndex]);
 		
-		if (IsMeshDeformerAvailable(LegacyShaderPlatform))
+		if (AreMeshDeformersAvailable(LegacyShaderPlatform))
 		{
 			return true;
 		}

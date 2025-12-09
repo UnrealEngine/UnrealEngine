@@ -1128,6 +1128,9 @@ struct FMaterialShaderParametersBase
 			uint16 bIsSubstrateMaterial : 1;
 			uint16 bUsesTemporalResponsiveness : 1;
 			uint16 bUsesMotionVectorWorldOffset : 1;
+			uint16 bSamplesMaterialCache : 1;
+			uint16 bHasMaterialCacheOutput : 1;
+			uint16 bIsUsedWithMeshDeformer : 1;
 		};
 	};
 	EBlendMode BlendMode;
@@ -1208,8 +1211,6 @@ struct FMaterialShaderParametersBase
 			uint64 bAlwaysEvaluateWorldPositionOffset : 1;
 			uint64 bDisablePreExposureScale : 1;
 			uint64 bAllowVariableRateShading : 1;
-			uint8 bSamplesMaterialCache : 1;
-			uint8 bHasMaterialCacheOutput : 1;
 		};
 	};
 
@@ -2408,6 +2409,7 @@ public:
 	virtual bool IsUsedWithLidarPointCloud() const { return false; }
 	virtual bool IsUsedWithVirtualHeightfieldMesh() const { return false; }
 	virtual bool IsUsedWithNeuralNetworks() const { return false; }
+	virtual bool IsUsedWithMeshDeformer() const { return false; }
 	virtual bool IsUsedWithStaticMesh() const { return true; }
 	virtual bool IsFullyRough() const { return false; }
 	virtual bool GetForceCompatibleWithLightFunctionAtlas() const { return false; }
@@ -3223,6 +3225,7 @@ public:
 	ENGINE_API virtual bool IsUsedWithLidarPointCloud() const override;
 	ENGINE_API virtual bool IsUsedWithVirtualHeightfieldMesh() const override;
 	ENGINE_API virtual bool IsUsedWithNeuralNetworks() const override;
+	ENGINE_API virtual bool IsUsedWithMeshDeformer() const override;
 	ENGINE_API virtual bool IsUsedWithNanite() const override;
 	ENGINE_API virtual bool IsUsedWithVoxels() const override;
 	ENGINE_API virtual bool IsUsedWithVolumetricCloud() const override;

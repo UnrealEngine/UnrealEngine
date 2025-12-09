@@ -2722,6 +2722,7 @@ FString UMaterialInterface::GetUsageName(EMaterialUsage Usage)
 	case MATUSAGE_StaticMesh: UsageName = TEXT("StaticMesh"); break;
 	case MATUSAGE_EditorCompositing: UsageName = TEXT("EditorCompositing"); break;
 	case MATUSAGE_NeuralNetworks: UsageName = TEXT("NeuralNetworks"); break;
+	case MATUSAGE_MeshDeformer: UsageName = TEXT("MeshDeformer"); break;
 	default: UE_LOG(LogMaterial, Fatal, TEXT("Unknown material usage: %u"), (int32)Usage);
 	};
 	return UsageName;

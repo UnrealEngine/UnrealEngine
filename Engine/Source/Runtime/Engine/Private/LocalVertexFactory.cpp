@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "LocalVertexFactory.h"
-#include "Animation/MeshDeformerGeometry.h"
 #include "MeshBatch.h"
 #include "MeshDrawShaderBindings.h"
 #include "SkeletalRenderPublic.h"
@@ -314,8 +313,9 @@ bool FLocalVertexFactory::ShouldCompilePermutation(const FVertexFactoryShaderPer
 		return true;
 	}
 
-	// We can use the local vertex factory in pass through mode when rendering SkeletalMesh through the SkinCache
-	if (Parameters.MaterialParameters.bIsUsedWithSkeletalMesh && IsGPUSkinPassThroughSupported(Parameters.Platform))
+	// We use the local vertex factory in passthrough mode when using MeshDeformers or when using SkeletalMesh through the SkinCache.
+	if ((Parameters.MaterialParameters.bIsUsedWithSkeletalMesh && IsGPUSkinCacheAvailable(Parameters.Platform)) ||
+		(Parameters.MaterialParameters.bIsUsedWithMeshDeformer && AreMeshDeformersAvailable(Parameters.Platform)))
 	{
 		return true;
 	}

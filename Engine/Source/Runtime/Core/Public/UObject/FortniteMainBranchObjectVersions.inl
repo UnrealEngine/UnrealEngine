@@ -721,5 +721,8 @@ FORTNITE_MAIN_VERSION(OptionalQuantizePerFaceBoundsInChaosTriMeshBVH, 235)
 // Add Dataflow Graph Topology Guid to UE::Dataflow:FGraph
 FORTNITE_MAIN_VERSION(DataflowAddGraphTopologyGuid, 236)
 
+// Add material usage flag for mesh deformers
+FORTNITE_MAIN_VERSION(AddMeshDeformerUsageFlag, 237)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

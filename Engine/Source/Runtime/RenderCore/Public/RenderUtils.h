@@ -546,6 +546,11 @@ RENDERCORE_API bool IsGPUSkinCacheAllowed(EShaderPlatform Platform);
 RENDERCORE_API bool IsGPUSkinCacheAvailable(EShaderPlatform Platform);
 
 /**
+ * Checks if mesh deformers can be used for a specific platform.
+ */
+RENDERCORE_API bool AreMeshDeformersAvailable(EShaderPlatform Platform);
+
+/**
  * Does the platform support GPUSkinPassthrough permutations.
  * This knowledge can be used to indicate if we need to create SRV for index/vertex buffers.
  */

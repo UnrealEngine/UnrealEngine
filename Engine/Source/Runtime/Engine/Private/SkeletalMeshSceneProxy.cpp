@@ -177,6 +177,8 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 	extern bool GForceDefaultMaterial;
 	const bool bCastShadow = InMeshDesc.CastShadow;
 	bool bAnySectionCastsShadow = false;
+	bool bAnySectionHasSkelMeshUsage = false;
+	bool bAnySectionHasMeshDeformerUsage = false;
 	LODSections.Reserve(RenderData->LODRenderData.Num());
 	LODSections.AddZeroed(RenderData->LODRenderData.Num());
 	for(int32 LODIdx=0; LODIdx < RenderData->LODRenderData.Num(); LODIdx++)
@@ -213,10 +215,15 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 				MaterialRelevance |= Material->GetRelevance(GetScene().GetShaderPlatform());
 			}
 
+			// validate usage based on technique
+			const bool bUsesMeshDeformer = InMeshDesc.GetMeshDeformerInstanceForLOD(LODIdx) != nullptr;
+			const EMaterialUsage RequiredUsage = bUsesMeshDeformer ? MATUSAGE_MeshDeformer : MATUSAGE_SkeletalMesh;
+			bAnySectionHasMeshDeformerUsage |= RequiredUsage == MATUSAGE_MeshDeformer;
+			bAnySectionHasSkelMeshUsage |= RequiredUsage == MATUSAGE_SkeletalMesh;
+			bool bValidUsage = Material && Material->CheckMaterialUsage_Concurrent(RequiredUsage);
+
 			// if this is a clothing section, then enabled and will be drawn but the corresponding original section should be disabled
 			const bool bClothSection = Section.HasClothingData();
-
-			bool bValidUsage = Material && Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
 			if (bClothSection)
 			{
 				bValidUsage &= Material && Material->CheckMaterialUsage_Concurrent(MATUSAGE_Clothing);
@@ -271,12 +278,18 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 
 	if (OverlayMaterial != nullptr)
 	{
-		if (!OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh))
+		bool bInvalidUsage = false;
+		if (bAnySectionHasSkelMeshUsage && !OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh))
 		{
-			OverlayMaterial = nullptr;
-			UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material with missing usage flag was applied to skeletal mesh %s"),	*InMeshDesc.GetSkinnedAsset()->GetPathName());
+			bInvalidUsage = true;
+			UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material with missing skel mesh usage flag was applied to skeletal mesh %s"), *InMeshDesc.GetSkinnedAsset()->GetPathName());
 		}
-		else if (bForceDefaultMaterial)
+		if (bAnySectionHasMeshDeformerUsage && !OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_MeshDeformer))
+		{
+			bInvalidUsage = true;
+			UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material with missing mesh deformer usage flag was applied to skeletal mesh %s"), *InMeshDesc.GetSkinnedAsset()->GetPathName());
+		}
+		if (bInvalidUsage || bForceDefaultMaterial)
 		{
 			OverlayMaterial = nullptr;
 		}
