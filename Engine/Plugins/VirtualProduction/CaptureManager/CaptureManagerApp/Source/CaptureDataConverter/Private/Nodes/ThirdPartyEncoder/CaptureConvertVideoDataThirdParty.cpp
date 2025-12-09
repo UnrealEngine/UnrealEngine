@@ -25,6 +25,8 @@
 
 #include "Internationalization/Regex.h"
 
+#include "ProcessRunner/ProcessRunner.h"
+
 #define LOCTEXT_NAMESPACE "CaptureConvertVideoDataTP"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCaptureConvertVideoDataThirdParty, Log, All);
@@ -232,76 +234,26 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 	CommandArgs = FString::Format(*CommandArgs, VideoEncoderFormatArgs);
 	FNamingTokenResultData VideoEncoderCommandResult = NamingTokensSubsystem->EvaluateTokenString(CommandArgs, VideoEncoderTokenArgs);
 	CommandArgs = VideoEncoderCommandResult.EvaluatedText.ToString();
-	
-	UE_LOG(LogCaptureConvertVideoDataThirdParty, Display, TEXT("Running the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArgs);
 
-	void* ReadPipe = nullptr;
-	void* WritePipe = nullptr;
-	verify(FPlatformProcess::CreatePipe(ReadPipe, WritePipe, false));
+	FProcessRunnerResult RunnerResult = FProcessRunner::Run(ThirdPartyEncoder.Encoder, CommandArgs, &Params.StopToken);
 
-	constexpr bool bLaunchDetached = false;
-	constexpr bool bLaunchHidden = true;
-	constexpr bool bLaunchReallyHidden = true;
-	FProcHandle ProcHandle = 
-		FPlatformProcess::CreateProc(*ThirdPartyEncoder.Encoder, *CommandArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, WritePipe, nullptr);
-
-	ON_SCOPE_EXIT
+	if (RunnerResult.HasError())
 	{
-		if (Params.StopToken.IsStopRequested())
+		EProcessRunnerError RunnerError = RunnerResult.StealError();
+
+		FText Message;
+		switch (RunnerError)
 		{
-			FPlatformProcess::TerminateProc(ProcHandle);
+			case EProcessRunnerError::LaunchFailed:
+				Message = LOCTEXT("CaptureConvertVideoNodeTP_ProcessNotFound", "Failed to start the process");
+				break;
+			case EProcessRunnerError::Cancelled:
+				Message = LOCTEXT("CaptureConvertVideoNodeTP_AbortedByUser", "Aborted by user");
+				break;
+			default:
+				Message = LOCTEXT("CaptureConvertVideoNodeTP_ErrorRunning", "Error occurred while running the third party encoder.");
+				break;
 		}
-
-		FPlatformProcess::CloseProc(ProcHandle);
-		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
-	};
-
-	if (!ProcHandle.IsValid())
-	{
-		FText Message = FText::Format(LOCTEXT("CaptureConvertVideoNodeTP_ProcessNotFound", "Failed to start the process {0} {1}"),
-									  FText::FromString(ThirdPartyEncoder.Encoder),
-									  FText::FromString(CommandArgs));
-		return MakeError(MoveTemp(Message));
-	}
-
-	TArray<uint8> FullCommandOutput;
-	while (FPlatformProcess::IsProcRunning(ProcHandle))
-	{
-		TArray<uint8> CommandOutput = UE::CaptureManager::ReadPipe(ReadPipe);
-
-		if (CommandOutput.IsEmpty())
-		{
-			FPlatformProcess::Sleep(0.1);
-		}
-
-		FullCommandOutput.Append(MoveTemp(CommandOutput));
-		
-		if (Params.StopToken.IsStopRequested())
-		{
-			FText Message = LOCTEXT("CaptureConvertVideoNodeTP_AbortedByUser", "Aborted by user");
-			return MakeError(MoveTemp(Message));
-		}
-	}
-
-	int32 ReturnCode = 0;
-	FPlatformProcess::GetProcReturnCode(ProcHandle, &ReturnCode);
-
-	FullCommandOutput.Append(UE::CaptureManager::ReadPipe(ReadPipe));
-
-	if (ReturnCode != 0)
-	{
-		if (!FullCommandOutput.IsEmpty())
-		{
-			UE_LOG(LogCaptureConvertVideoDataThirdParty, Error,
-				   TEXT("Failed to run the command: %s %s"), *ThirdPartyEncoder.Encoder, *CommandArgs);
-
-			FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(FullCommandOutput.GetData()), FullCommandOutput.Num());
-			UE_LOG(LogCaptureConvertVideoDataThirdParty, Display,
-				   TEXT("Output from the command:\n>>>>>>\n%s<<<<<<"), *CommandOutputStr);
-		}
-
-		FText Message = FText::Format(LOCTEXT("CaptureConvertVideoNodeTP_ErrorRunning", "Error while running the third party encoder (ReturnCode={0})"),
-									  FText::AsNumber(ReturnCode));
 		return MakeError(MoveTemp(Message));
 	}
 

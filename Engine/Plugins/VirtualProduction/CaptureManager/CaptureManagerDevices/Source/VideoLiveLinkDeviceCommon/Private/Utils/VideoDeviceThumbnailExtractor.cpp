@@ -9,6 +9,7 @@
 #include "Serialization/JsonSerializer.h"
 
 #include "Settings/CaptureManagerSettings.h"
+#include "ProcessRunner/ProcessRunner.h"
 
 #include "Utils/MediaPixelFormatConversions.h"
 
@@ -177,7 +178,14 @@ TArray<FColor> FVideoDeviceThumbnailExtractor::ObtainThumbnailFromThirdPartyEnco
 
 	FString CommandLineArgs = FString::Format(TEXT("-hide_banner -loglevel error -i \"{0}\" -map v:0 -vf \"thumbnail=2, {1}\" -frames:v 1 -f rawvideo -pix_fmt rgb24 -"), { InCurrentFile, ScaleArg });
 
-	TArray<uint8> ThumbnailRawData = RunProcess(InEncoderPath, CommandLineArgs);
+	FProcessRunnerResult RunnerResult = FProcessRunner::Run(InEncoderPath, CommandLineArgs);
+
+	if (!RunnerResult.HasValue())
+	{
+		return TArray<FColor>(); 
+	}
+
+	TArray<uint8> ThumbnailRawData = RunnerResult.StealValue();
 	int32 ThumbnailNumBytes = ThumbnailRawData.Num();
 
 	constexpr int32 NumChannels = 3;
@@ -196,74 +204,6 @@ TArray<FColor> FVideoDeviceThumbnailExtractor::ObtainThumbnailFromThirdPartyEnco
 	}
 
 	return ThumbnailRawColorData;
-}
-
-TArray<uint8> FVideoDeviceThumbnailExtractor::RunProcess(const FString& InProcessName, const FString& InProcessArgs)
-{
-	void* ReadPipe = nullptr;
-	void* WritePipe = nullptr;
-	verify(FPlatformProcess::CreatePipe(ReadPipe, WritePipe, false));
-
-	constexpr bool bLaunchDetached = false;
-	constexpr bool bLaunchHidden = true;
-	constexpr bool bLaunchReallyHidden = true;
-	FProcHandle ProcHandle =
-		FPlatformProcess::CreateProc(*InProcessName, *InProcessArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, WritePipe, nullptr);
-
-	ON_SCOPE_EXIT
-	{
-		FPlatformProcess::TerminateProc(ProcHandle);
-		FPlatformProcess::CloseProc(ProcHandle);
-		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
-	};
-
-	if (!ProcHandle.IsValid())
-	{
-		return TArray<uint8>();
-	}
-
-	TArray<uint8> FullCommandOutput;
-	while (FPlatformProcess::IsProcRunning(ProcHandle))
-	{
-		TArray<uint8> CommandOutput = ReadFromPipe(ReadPipe);
-
-		if (CommandOutput.IsEmpty())
-		{
-			FPlatformProcess::Sleep(0.010f);
-		}
-
-		FullCommandOutput.Append(MoveTemp(CommandOutput));
-	}
-
-	int32 ReturnCode = 0;
-	FPlatformProcess::GetProcReturnCode(ProcHandle, &ReturnCode);
-
-	if (ReturnCode != 0)
-	{
-		return TArray<uint8>();
-	}
-
-	// Drain pipe of all remaining data
-	TArray<uint8> CommandOutput;
-	do 
-	{
-		CommandOutput = ReadFromPipe(ReadPipe);
-		FullCommandOutput.Append(CommandOutput);
-	} while (!CommandOutput.IsEmpty());
-
-	return FullCommandOutput;
-}
-
-TArray<uint8> FVideoDeviceThumbnailExtractor::ReadFromPipe(void* InPipe)
-{
-	TArray<uint8> CommandOutput;
-	bool Read = FPlatformProcess::ReadPipeToArray(InPipe, CommandOutput);
-	if (!Read)
-	{
-		CommandOutput.Empty();
-	}
-
-	return CommandOutput;
 }
 
 }

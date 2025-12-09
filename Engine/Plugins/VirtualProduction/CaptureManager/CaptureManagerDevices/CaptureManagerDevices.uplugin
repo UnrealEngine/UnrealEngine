@@ -47,6 +47,10 @@
 		{
 			"Name": "CaptureManagerApp",
 			"Enabled": true
+		},
+		{
+			"Name": "CaptureManagerCore",
+			"Enabled": true
 		}
 	]
 }

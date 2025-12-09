@@ -18,6 +18,8 @@
 
 #include "ParseTakeUtils.h"
 
+#include "ProcessRunner/ProcessRunner.h"
+
 #define LOCTEXT_NAMESPACE "CaptureExtractTimecode"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCaptureExtractTimecode, Log, All);
@@ -293,89 +295,18 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 
 	FString CommandArgs = FString::Format(TEXT("-v error -select_streams v:0 -show_entries format_tags=timecode:stream=r_frame_rate -of default=noprint_wrappers=1:nokey=1 \"{0}\""), { InFilePath });
 
-	void* ReadPipe = nullptr;
-	void* WritePipe = nullptr;
-	verify(FPlatformProcess::CreatePipe(ReadPipe, WritePipe, false));
-
-	constexpr bool bLaunchDetached = false;
-	constexpr bool bLaunchHidden = true;
-	constexpr bool bLaunchReallyHidden = true;
-	FProcHandle ProcHandle =
-		FPlatformProcess::CreateProc(*InFFProbePath, *CommandArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, WritePipe, nullptr);
-
-	ON_SCOPE_EXIT
+	FProcessRunnerResult RunnerResult = FProcessRunner::Run(InFFProbePath, CommandArgs, nullptr, TimeoutPeriod);
+	
+	if (!RunnerResult.HasValue())
 	{
-		FPlatformProcess::TerminateProc(ProcHandle);
-		FPlatformProcess::CloseProc(ProcHandle);
-		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
-	};
-
-	if (!ProcHandle.IsValid())
-	{
-		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Extract timecode: Failed to start the process %s %s"), *InFFProbePath, *CommandArgs);
 		return MakeError(ECaptureExtractInfoError::InternalError);
 	}
 
-	const FDateTime WaitStart = FDateTime::Now();
-
-	TArray<uint8> FullCommandOutput;
-	while (FPlatformProcess::IsProcRunning(ProcHandle))
-	{
-		TArray<uint8> CommandOutput;
-		{
-			bool Read = FPlatformProcess::ReadPipeToArray(ReadPipe, CommandOutput);
-			if (!Read)
-			{
-				CommandOutput.Empty();
-			}
-		}
-
-		if ((FDateTime::Now() - WaitStart).GetSeconds() > TimeoutPeriod)
-		{
-			// Timed out
-			break;
-		}
-
-		if (CommandOutput.IsEmpty())
-		{
-			FPlatformProcess::Sleep(0.1f);
-			continue;
-		}
-
-		FullCommandOutput.Append(MoveTemp(CommandOutput));
-
-	}
-
-	int32 ReturnCode = 0;
-	FPlatformProcess::GetProcReturnCode(ProcHandle, &ReturnCode);
-
-	TArray<uint8> CommandOutput;
-	{
-		bool Read = FPlatformProcess::ReadPipeToArray(ReadPipe, CommandOutput);
-		if (!Read)
-		{
-			CommandOutput.Empty();
-		}
-	}
-	FullCommandOutput.Append(CommandOutput);
-
-	if (ReturnCode != 0)
-	{
-		if (!FullCommandOutput.IsEmpty())
-		{
-			UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Failed to run the command: %s %s"), *InFFProbePath, *CommandArgs);
-
-			FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(FullCommandOutput.GetData()), FullCommandOutput.Num());
-			UE_LOG(LogCaptureExtractTimecode, Display,
-				   TEXT("Output from the command:\n>>>>>>\n%s<<<<<<"), *CommandOutputStr);
-		}
-
-		return MakeError(ECaptureExtractInfoError::InternalError);
-	}
 	bool bFoundTimecode = false;
 	bool bFoundFrameRate = false;
 
-	FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(FullCommandOutput.GetData()), FullCommandOutput.Num());
+	TArray<uint8> CommandOutput = RunnerResult.StealValue();
+	FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(CommandOutput.GetData()), CommandOutput.Num());
 
 	// Split the timecode and frame rate lines from the output
 	TArray<FString> OutputLinesStr;

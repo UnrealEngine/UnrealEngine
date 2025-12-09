@@ -21,6 +21,7 @@ public class VideoLiveLinkDeviceCommon : ModuleRules
 		{
 			"CaptureManagerMediaRW",
 			"CaptureManagerSettings",
+			"CaptureUtils",
 			"Engine",
 			"Slate",
 			"SlateCore",

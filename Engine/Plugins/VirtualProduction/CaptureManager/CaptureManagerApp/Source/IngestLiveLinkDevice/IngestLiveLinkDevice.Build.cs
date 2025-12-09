@@ -23,6 +23,7 @@ public class IngestLiveLinkDevice : ModuleRules
 			"CaptureDataUtils",
 			"CaptureDataConverter",
 			"CaptureManagerUnrealEndpoint",
+			"CaptureUtils",
 			"Engine",
 			"Json",
 			"LiveLinkDevice",
