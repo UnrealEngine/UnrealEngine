@@ -105,7 +105,7 @@ void LoadObjectFromDisk(const FUObjectMigrationContext& MigrationContext)
 	// We have transferred ownership from the Database to the local server
 	FRemoteServerId LocalServerId = FRemoteServerId::GetLocalServerId();
 	const FRemoteServerId& DatabaseId = UE::RemoteObject::Transfer::DatabaseId;
-	UE::RemoteObject::Transfer::OnObjectDataReceived(LocalServerId, LocalServerId, 0, MigrationContext.ObjectId, DatabaseId, ObjectData);
+	UE::RemoteObject::Transfer::OnObjectDataReceived(LocalServerId, MigrationContext.ObjectId, DatabaseId, ObjectData);
 }
 
 void SaveObjectToDisk(const UE::RemoteObject::Transfer::FMigrateSendParams& Params)

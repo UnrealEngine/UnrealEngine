@@ -190,13 +190,10 @@ public:
 						*HighestPriorityRequest->RequestPriority.ToString());
 
 					FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(RootObject);
-					FPhysicsIslandId PhysicsIslandId = Handle::GetPhysicsIslandId(RootObject);
 					FUObjectMigrationContext MigrationContext {
 						.ObjectId = HighestPriorityRequest->ObjectId,
 						.RemoteServerId = HighestPriorityRequest->DestinationServerId,
 						.OwnerServerId = OwnerServerId,
-						.PhysicsServerId = PhysicsIslandId.PhysicsServerId,
-						.PhysicsLocalIslandId = PhysicsIslandId.PhysicsLocalIslandId,
 						.MigrationSide = EObjectMigrationSide::Send
 					};
 					FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
@@ -550,7 +547,6 @@ public:
 				.ObjectId = ObjectId,
 				.RemoteServerId = OwnerServerId,
 				.OwnerServerId = OwnerServerId,
-				.PhysicsServerId = OwnerServerId,
 				.MigrationSide = EObjectMigrationSide::Send,
 				.MultiServerCommitRequestId = ActiveRequest->RequestId,
 			};
@@ -611,15 +607,12 @@ public:
 		for (UObject* SentObject : MultiServerCommitSentObjects)
 		{
 			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(SentObject);
-			UE::RemoteObject::Handle::FPhysicsIslandId PhysicsIslandId = Handle::GetPhysicsIslandId(SentObject);
 			FRemoteObjectId SentObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SentObject);
 
 			FUObjectMigrationContext MigrationContext {
 				.ObjectId = SentObjectId,
 				.RemoteServerId = OwnerServerId,
 				.OwnerServerId = OwnerServerId,
-				.PhysicsServerId = PhysicsIslandId.PhysicsServerId,
-				.PhysicsLocalIslandId = PhysicsIslandId.PhysicsLocalIslandId,
 				.MigrationSide = EObjectMigrationSide::Send
 			};
 			FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
@@ -718,7 +711,6 @@ public:
 				.ObjectId = ObjectId,
 				.RemoteServerId = DatabaseId,
 				.OwnerServerId = DatabaseId,
-				.PhysicsServerId = DatabaseId,
 				.MigrationSide = EObjectMigrationSide::Receive
 			};
 			FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
@@ -931,7 +923,6 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 	for (UObject* ReceivedObject : ReceivedObjects)
 	{
 		UE::RemoteObject::Handle::ChangeOwnerServerId(ReceivedObject, MigrationContext.OwnerServerId);
-		UE::RemoteObject::Handle::ChangePhysicsIslandId(ReceivedObject, UE::RemoteObject::Handle::FPhysicsIslandId(MigrationContext.PhysicsServerId, MigrationContext.PhysicsLocalIslandId));
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		ensureAlwaysMsgf(ReceivedObject->HasAnyInternalFlags(EInternalObjectFlags::Borrowed) == !UE::RemoteObject::Handle::IsOwned(ReceivedObject),
 			TEXT("Object %s (%s) is %s owned but is %s borrowed"),
@@ -1089,13 +1080,10 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 	const FRemoteObjectId CanonicalRootObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(RootObject);
 
 	// Figure out the ownership semantics
-	UE::RemoteObject::Handle::FPhysicsIslandId PhysicsIslandId = Handle::GetPhysicsIslandId(RootObject);
 	FUObjectMigrationContext MigrationContext {
 		.ObjectId = ObjectId,
 		.RemoteServerId = DestinationServerId,
 		.OwnerServerId = DestinationServerId,
-		.PhysicsServerId = PhysicsIslandId.PhysicsServerId,
-		.PhysicsLocalIslandId = PhysicsIslandId.PhysicsLocalIslandId,
 		.MigrationSide = EObjectMigrationSide::Send
 	};
     FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
@@ -1188,7 +1176,7 @@ void MigrateObjectToRemoteServerWithExplicitPriority(FRemoteWorkPriority Request
 	GTransferQueue.RequestObjectMigration(RequestPriority, ObjectId, DestinationServerId);
 }
 
-void OnObjectDataReceived(FRemoteServerId OwnerServerId, FRemoteServerId PhysicsId, uint32 PhysicsLocalIslandId, FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData& Data)
+void OnObjectDataReceived(FRemoteServerId OwnerServerId, FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData& Data)
 {
 	check(!AutoRTFM::IsClosed());
 
@@ -1196,8 +1184,6 @@ void OnObjectDataReceived(FRemoteServerId OwnerServerId, FRemoteServerId Physics
 		.ObjectId = ObjectId,
 		.RemoteServerId = RemoteServerId,
 		.OwnerServerId = OwnerServerId,
-		.PhysicsServerId = PhysicsId,
-		.PhysicsLocalIslandId = PhysicsLocalIslandId,
 		.MigrationSide = EObjectMigrationSide::Receive
 	};
 	FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
@@ -1285,7 +1271,6 @@ void StoreObjectToDatabase(UObject* Object, FRemoteObjectId ObjectId)
 				.ObjectId = RootObjectId,
 				.RemoteServerId = DatabaseId,
 				.OwnerServerId = DatabaseId,
-				.PhysicsServerId = DatabaseId,
 				.MigrationSide = EObjectMigrationSide::Send
 			};
 			FScopedObjectMigrationContext ScopedMigrationContext(StoreToDatabaseContext);

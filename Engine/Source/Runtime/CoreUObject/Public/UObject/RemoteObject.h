@@ -31,64 +31,6 @@ namespace UE::RemoteObject
 
 namespace UE::RemoteObject::Handle
 {
-	struct FPhysicsIslandId
-	{
-		friend struct FRemoteObjectId;
-
-		FRemoteServerId PhysicsServerId;
-
-		//IMPORTANT: LocalIslandIndex = 0 means it's invalid. 
-		uint32 PhysicsLocalIslandId = 0;
-
-		void Reset();
-
-		FPhysicsIslandId() = default;
-
-		FPhysicsIslandId(const FRemoteServerId& PhysicsServerIdIn, const uint32 PhysicsLocalIslandIdIn)
-			: PhysicsServerId(PhysicsServerIdIn), PhysicsLocalIslandId(PhysicsLocalIslandIdIn)
-		{
-		}
-
-		bool operator==(const FPhysicsIslandId& Other) const
-		{
-			return PhysicsServerId == Other.PhysicsServerId && PhysicsLocalIslandId == Other.PhysicsLocalIslandId;
-		}
-
-		bool IsValid() const
-		{
-			return PhysicsServerId.IsValid() && PhysicsLocalIslandId != 0;
-		}
-
-		bool operator<(const FPhysicsIslandId& Other) const
-		{
-			return PhysicsServerId < Other.PhysicsServerId ||
-				(PhysicsServerId == Other.PhysicsServerId && PhysicsLocalIslandId < Other.PhysicsLocalIslandId);
-		}
-
-		bool operator<=(const FPhysicsIslandId& Other) const
-		{
-			return (*this) < Other || (*this) == Other;
-		}
-
-		friend FArchive& operator<<(FArchive& Ar, FPhysicsIslandId& ID)
-		{
-			Ar << ID.PhysicsServerId;
-			Ar << ID.PhysicsLocalIslandId;
-			return Ar;
-		}
-
-		FString ToString() const
-		{
-			return FString::Printf(TEXT("[%s, %d]"), *(PhysicsServerId.ToString()), PhysicsLocalIslandId);
-		}
-	};
-
-	UE_FORCEINLINE_HINT uint32 GetTypeHash(const FPhysicsIslandId& Key)
-	{
-		// Combine hashes of the members
-		return HashCombine(::GetTypeHash(Key.PhysicsServerId.GetIdNumber()), ::GetTypeHash(Key.PhysicsLocalIslandId));
-	}
-
 	/**
 	* Structure that holds a pointer to a native class or to a pathname of a class on disk (Blueprint etc)
 	*/
@@ -131,8 +73,6 @@ namespace UE::RemoteObject::Handle
 		/** Server id of the server that has ownership of the object
 			(note: only valid if the object is Local) */
 		FRemoteServerId OwningServerId;
-
-		FPhysicsIslandId PhysicsIslandId;
 
 		FRemoteObjectStub() = default;
 		UE_DEPRECATED(5.8, "Stubs should only be initialized with UObject properties when they are being added to the internal stub map.")
@@ -246,25 +186,4 @@ namespace UE::RemoteObject::Handle
 	* Sets the owner server id for a locally resident object
 	*/
 	COREUOBJECT_API void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId);
-
-	/**
-	* Get PhysicsIslandId of the input object
-	*/
-	COREUOBJECT_API FPhysicsIslandId GetPhysicsIslandId(const UObject* Object);
-
-	COREUOBJECT_API FPhysicsIslandId GetPhysicsIslandId(const FRemoteObjectId ObjectId);
-
-	COREUOBJECT_API void ChangePhysicsIslandId(const UObject* Object, FPhysicsIslandId NewPhysicsIslandId);
-
-	COREUOBJECT_API void ClearAllPhysicsServerId();
-
-	/**
-	* Updates FPhysicsIslandId::PhysicsServerId using the input map. Updating PhysicsServerId only because it is the only data needed for physics migration. (SeeDstmPhysicsMigration.cpp)
-	*/
-	COREUOBJECT_API void UpdateAllPhysicsServerId(const TMap<FPhysicsIslandId, FPhysicsIslandId>& PhysicsServerMergingMap);
-
-	/**
-	* Updates PhysicsLocalIslandId of FPhysicsIslandId using the input map. Usage in DstmPhysicsMigration.cpp for local island computation.
-	*/
-	COREUOBJECT_API void UpdateAllPhysicsLocalIslandId(const TMap<uint32, uint32>& PhysicsIslandMergingMap);
 }
