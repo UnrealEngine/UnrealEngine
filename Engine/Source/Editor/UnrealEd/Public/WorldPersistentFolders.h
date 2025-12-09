@@ -8,12 +8,8 @@
 
 class ULevel;
 
-/**
- * Class handling a list of actor folder objects of a world
- * This class is reserved for low-level Engine use.
- * The public, non-engine API for Folder operations is through the FActorFolders struct.
- */
-class UE_INTERNAL FWorldPersistentFolders : public FWorldFoldersImplementation
+// Class handling a list of actor folder objects of a world
+class FWorldPersistentFolders : public FWorldFoldersImplementation
 {
 	typedef FWorldFoldersImplementation Super;
 
