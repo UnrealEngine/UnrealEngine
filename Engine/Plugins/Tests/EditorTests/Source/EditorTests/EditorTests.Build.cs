@@ -30,10 +30,11 @@ public class EditorTests : ModuleRules
 				"AssetTools",
 				"MainFrame",
 				"MaterialEditor",
+				"JsonUtilitiesEditor",
 				"JsonUtilities",
+				"Json",
 				"Analytics",
-				"ContentBrowser",
-				
+				"ContentBrowser",				
 				"SourceControl",
 				"RHI",
 				"BlueprintGraph",
