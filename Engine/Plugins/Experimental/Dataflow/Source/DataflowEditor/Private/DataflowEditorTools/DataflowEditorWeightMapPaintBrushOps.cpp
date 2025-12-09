@@ -86,7 +86,7 @@ void FDataflowWeightMapSmoothBrushOp::ApplyStampByVertices(
 	const TArray<int32>& Vertices,
 	TArray<double>& VertexWeightValues)
 {
-	ApplyStampByVerticesStatic(Mesh, Stamp, Vertices, VertexWeightValues, bApplyRadiusLimit);
+	ApplyStampByVerticesStatic(Mesh, Stamp, Vertices, VertexWeightValues, bApplyRadiusLimit, Falloff);
 }
 
 
@@ -95,9 +95,18 @@ void FDataflowWeightMapSmoothBrushOp::ApplyStampByVertices(
 	const FSculptBrushStamp& Stamp,
 	const TArray<int32>& Vertices,
 	TArray<double>& VertexWeightValues,
-	bool bApplyRadiusLimit)
+	bool bApplyRadiusLimit,
+	TSharedPtr<FMeshSculptFallofFunc> FalloffFunc)
 {
-	FDataflowWeightMapSmoothBrushOp::ApplyToVerticesStatic(Mesh, Vertices, VertexWeightValues, Stamp.Power, bApplyRadiusLimit, Stamp.LocalFrame.Origin, Stamp.Radius);
+	auto FalloffFunction = [&Stamp, &FalloffFunc](const FVector& Position)
+		{
+			if (FalloffFunc)
+			{
+				return (float)FalloffFunc->Evaluate(Stamp, Position);
+			}
+			return 1.0f;
+		};
+	FDataflowWeightMapSmoothBrushOp::ApplyToVerticesStatic(Mesh, Vertices, VertexWeightValues, Stamp.Power, bApplyRadiusLimit, Stamp.LocalFrame.Origin, Stamp.Radius, FalloffFunction);
 }
 
 /*static*/ void FDataflowWeightMapSmoothBrushOp::ApplyToVerticesStatic(
@@ -107,7 +116,8 @@ void FDataflowWeightMapSmoothBrushOp::ApplyStampByVertices(
 	const double SmoothingFactor,
 	bool bApplyRadiusLimit,
 	const FVector Center,
-	const float Radius
+	const float Radius,
+	FalloffFunction FalloffFunc
 )
 {
 	// Converted from FClothPaintTool_Smooth::SmoothVertices
@@ -153,9 +163,9 @@ void FDataflowWeightMapSmoothBrushOp::ApplyStampByVertices(
 
 	// Blend vertex value with its average one-ring value
 	ParallelFor(NumVertices,
-		[&OneRingAverages, &VertexWeightValues, bApplyRadiusLimit, &Center, &Radius, &SmoothingFactor, &Vertices, &Mesh](int32 BufferIndex)
+		[&OneRingAverages, &VertexWeightValues, bApplyRadiusLimit, &Center, &Radius, &SmoothingFactor, &Vertices, &Mesh, &FalloffFunc](int32 BufferIndex)
 		{
-			const double Diff = OneRingAverages[BufferIndex] - VertexWeightValues[BufferIndex];
+			float FalloffScalar = 1.0;
 			if (bApplyRadiusLimit)
 			{
 				const FVector3d& StampPos = Center;
@@ -166,8 +176,13 @@ void FDataflowWeightMapSmoothBrushOp::ApplyStampByVertices(
 				{
 					return;
 				}
+				if (FalloffFunc.IsSet())
+				{
+					FalloffScalar = FalloffFunc(VertexPos);
+				}
 			}
-			VertexWeightValues[BufferIndex] += SmoothingFactor * Diff;
+			const float NewValue = FMath::Lerp(VertexWeightValues[BufferIndex], OneRingAverages[BufferIndex], SmoothingFactor * FalloffScalar);
+			VertexWeightValues[BufferIndex] = FMath::Clamp(NewValue, 0.f, 1.f);
 		}, 
 		EParallelForFlags::None
 	);
@@ -185,7 +200,7 @@ void FDataflowVertexAttributePaintBrushOp::ApplyStampByVertices(
 
 	if (UDataflowVertexAttributePaintBrushOpProps* Props = GetPropertySetAs<UDataflowVertexAttributePaintBrushOpProps>())
 	{
-		ApplyStampByVerticesStatic(Mesh, Stamp, Vertices, OutValues, Props->EditOperation, Props->GetAttribute(), bApplyRadiusLimit);
+		ApplyStampByVerticesStatic(Mesh, Stamp, Vertices, OutValues, Props->EditOperation, Props->GetAttribute(), bApplyRadiusLimit, Falloff);
 	}
 }
 
@@ -196,9 +211,18 @@ void FDataflowVertexAttributePaintBrushOp::ApplyStampByVertices(
 	TArray<double>& OutValues,
 	EDataflowEditorToolEditOperation EditOperation,
 	const double ToolValue,
-	bool bApplyRadiusLimit)
+	bool bApplyRadiusLimit,
+	TSharedPtr<FMeshSculptFallofFunc> FalloffFunc)
 {
-	FDataflowVertexAttributePaintBrushOp::ApplyToVerticesStatic(Mesh, Vertices, OutValues, EditOperation, ToolValue, bApplyRadiusLimit, Stamp.LocalFrame.Origin, Stamp.Radius);
+	auto FalloffFunction = [&Stamp, &FalloffFunc](const FVector& Position)
+		{
+			if (FalloffFunc)
+			{
+				return (float)FalloffFunc->Evaluate(Stamp, Position);
+			}
+			return 1.0f;
+		};
+	FDataflowVertexAttributePaintBrushOp::ApplyToVerticesStatic(Mesh, Vertices, OutValues, EditOperation, ToolValue, bApplyRadiusLimit, Stamp.LocalFrame.Origin, Stamp.Radius, FalloffFunction);
 }
 
 /*static*/ void FDataflowVertexAttributePaintBrushOp::ApplyToVerticesStatic(
@@ -209,7 +233,8 @@ void FDataflowVertexAttributePaintBrushOp::ApplyStampByVertices(
 	const double ToolValue,
 	bool bApplyRadiusLimit,
 	const FVector Center,
-	const float Radius
+	const float Radius,
+	FalloffFunction FalloffFunc
 )
 {
 	// special case for Relax option 
@@ -221,9 +246,10 @@ void FDataflowVertexAttributePaintBrushOp::ApplyStampByVertices(
 
 	const int32 NumVertices = Vertices.Num();
 	ParallelFor(NumVertices,
-		[bApplyRadiusLimit, ToolValue, EditOperation, &Center, &Radius, &Mesh, &Vertices, &OutValues]
+		[bApplyRadiusLimit, ToolValue, EditOperation, &Center, &Radius, &Mesh, &Vertices, &OutValues, &FalloffFunc]
 		(int32 BufferIndex)
 		{
+			float FalloffScalar = 1.0;
 			if (bApplyRadiusLimit)
 			{
 				const FVector3d& StampPos = Center;
@@ -233,6 +259,10 @@ void FDataflowVertexAttributePaintBrushOp::ApplyStampByVertices(
 				if (DistanceSquared >= Radius * Radius)
 				{
 					return;
+				}
+				if (FalloffFunc.IsSet())
+				{
+					FalloffScalar = FalloffFunc(VertexPos);
 				}
 			}
 
@@ -251,12 +281,13 @@ void FDataflowVertexAttributePaintBrushOp::ApplyStampByVertices(
 				NewValue = CurrentValue * ToolValue;
 				break;
 			case EDataflowEditorToolEditOperation::Invert:
-				NewValue = 1.0 - CurrentValue;
+				NewValue = 1.0 - CurrentValue; // no falloff
 				break;
 			case EDataflowEditorToolEditOperation::Relax:
 				ensure(false); // already handled by SmoothBrush.ApplyStampByVertices
 			}
 
+			NewValue = FMath::Lerp(OutValues[BufferIndex], NewValue, FalloffScalar);
 			OutValues[BufferIndex] = FMath::Clamp(NewValue, 0.0, 1.0);
 		},
 		EParallelForFlags::None

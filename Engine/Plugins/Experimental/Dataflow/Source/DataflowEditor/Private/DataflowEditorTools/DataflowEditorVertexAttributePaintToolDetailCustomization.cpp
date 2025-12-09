@@ -794,7 +794,7 @@ namespace UE::Dataflow::Editor
 			AddBrushValueRow(BrushCategory);
 
 			// Brush value field
-			//AddBrushFalloffRow(BrushCategory);
+			AddBrushFalloffRow(BrushCategory);
 
 			// Brush backface hit option
 			AddBrushHitBackFacesRow(BrushCategory);

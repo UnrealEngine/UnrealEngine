@@ -791,7 +791,7 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 
 	SetBrushMode(ToolProperties->BrushProperties.BrushMode);
 
-	//SetPrimaryFalloffType(EMeshSculptFalloffType::Smooth);
+	SetPrimaryFalloffType(EMeshSculptFalloffType::Smooth);
 
 }
 
@@ -977,12 +977,14 @@ void UDataflowEditorVertexAttributePaintTool::SetBrushMode(EDataflowEditorToolEd
 		FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigToSave;
 		BrushConfigToSave.BrushSize = GetBrushAdaptiveSize();
 		BrushConfigToSave.Value = ToolProperties->BrushProperties.AttributeValue;
+		BrushConfigToSave.Falloff = GetBrushFalloff();
 		ToolProperties->SetBrushConfig(CurrentBrushMode, BrushConfigToSave);
 
 		// Load the new brush config 
 		const FDataflowEditorVertexAttributePaintToolBrushConfig& NewBrushConfig = ToolProperties->GetBrushConfig(NewBrushMode);
 		SetBrushAdaptiveSize(NewBrushConfig.BrushSize);
 		ToolProperties->BrushProperties.AttributeValue = NewBrushConfig.Value;
+		SetBrushFalloff(NewBrushConfig.Falloff);
 
 		// Send notification for the changed properties
 		FPropertyChangedEvent BrushModePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushMode)));
@@ -1023,6 +1025,7 @@ void UDataflowEditorVertexAttributePaintTool::OnBeginStroke(const FRay& WorldRay
 		}
 		PaintBrushOpProperties->EditOperation = ToolProperties->BrushProperties.BrushMode;
 		PaintBrushOpProperties->Strength = 1.0f; // Attribute painting only need the attribute value 
+		PaintBrushOpProperties->SetFalloff(UMeshSculptToolBase::BrushProperties->BrushFalloffAmount);
 	}
 
 	// initialize first "Last Stamp", so that we can assume all stamps in stroke have a valid previous stamp
@@ -1222,6 +1225,7 @@ bool UDataflowEditorVertexAttributePaintTool::UpdateStampPosition(const FRay& Wo
 	CurrentStamp.WorldFrame = GetBrushFrameWorld();
 	CurrentStamp.LocalFrame = GetBrushFrameLocal();
 	CurrentStamp.Power = GetActivePressure() * GetCurrentBrushStrength();
+	CurrentStamp.Falloff = GetCurrentBrushFalloff();
 
 	CurrentStamp.PrevLocalFrame = LastStamp.LocalFrame;
 	CurrentStamp.PrevWorldFrame = LastStamp.WorldFrame;

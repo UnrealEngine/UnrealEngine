@@ -13,6 +13,9 @@ class FDataflowMeshVertexWeightMapEditBrushOp : public FMeshSculptBrushOp
 {
 public:
 
+	// falloff as a function of position 
+	using FalloffFunction = TFunction<float(const FVector&)>;
+
 	// not supported for this kind of brush op
 	virtual void ApplyStamp(
 		const FDynamicMesh3* Mesh,
@@ -90,12 +93,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = PaintBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "10.", ClampMin = "0.0", ClampMax = "10."))
 	float Strength = 0.5;
 
+	UPROPERTY(EditAnywhere, Category = PaintBrush, meta = (UIMin = "0.0", UIMax = "1.", ClampMin = "0.0", ClampMax = "1."))
+	float Falloff = 0;
+
 	virtual double GetAttribute() { return AttributeValue; }
 
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = NewStrength;  }
 
-	virtual float GetFalloff() override { return 0.0f; }
+	virtual void SetFalloff(float NewFalloff) { Falloff = FMath::Clamp(NewFalloff, 0.f, 1.f); }
+	virtual float GetFalloff() override { return Falloff; }
 };
 
 
@@ -158,7 +165,8 @@ public:
 		const FSculptBrushStamp& Stamp,
 		const TArray<int32>& Vertices,
 		TArray<double>& NewAttributesOut,
-		bool bApplyRadiusLimit);
+		bool bApplyRadiusLimit,
+		TSharedPtr<FMeshSculptFallofFunc> FalloffFunc = {});
 
 	static void ApplyToVerticesStatic(
 		const FDynamicMesh3* Mesh,
@@ -167,7 +175,8 @@ public:
 		const double SmoothingFactor,
 		bool bApplyRadiusLimit,
 		const FVector Center,
-		const float Radius);
+		const float Radius, 
+		FalloffFunction FalloffFunc = {});
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -186,10 +195,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = PaintBrush, meta = (DisplayName = "Strength", UIMin = "0.0", UIMax = "10.", ClampMin = "0.0", ClampMax = "10."))
 	float Strength = 1.0;
 
+	UPROPERTY(EditAnywhere, Category = PaintBrush, meta = (UIMin = "0.0", UIMax = "1.", ClampMin = "0.0", ClampMax = "1."))
+	float Falloff = 0;
+
 	virtual double GetAttribute() { return AttributeValue; }
 	virtual float GetStrength() override { return Strength; }
 	virtual void SetStrength(float NewStrength) override { Strength = NewStrength; }
-	virtual float GetFalloff() override { return 0.0f; }
+
+	virtual void SetFalloff(float NewFalloff) { Falloff = FMath::Clamp(NewFalloff, 0.f, 1.f); }
+	virtual float GetFalloff() override { return Falloff; }
 
 	EDataflowEditorToolEditOperation EditOperation = EDataflowEditorToolEditOperation::Add;
 };
@@ -197,7 +211,6 @@ public:
 class FDataflowVertexAttributePaintBrushOp : public FDataflowMeshVertexWeightMapEditBrushOp
 {
 public:
-
 	virtual bool IgnoreZeroMovements() const override
 	{
 		return false;
@@ -216,7 +229,8 @@ public:
 		TArray<double>& NewAttributesOut,
 		EDataflowEditorToolEditOperation EditOperation,
 		const double ToolValue,
-		bool bApplyRadiusLimit);
+		bool bApplyRadiusLimit,
+		TSharedPtr<FMeshSculptFallofFunc> FalloffFunc = {});
 
 	static void ApplyToVerticesStatic(
 		const FDynamicMesh3* Mesh,
@@ -226,5 +240,6 @@ public:
 		const double ToolValue,
 		bool bApplyRadiusLimit,
 		const FVector Center, 
-		const float Radius);
+		const float Radius, 
+		FalloffFunction FalloffFunc = {});
 };
