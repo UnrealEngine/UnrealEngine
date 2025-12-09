@@ -1,0 +1,209 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Text;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Text;
+
+namespace EpicGames.Analytics.Generators
+{
+	/// <summary>
+	/// DTO that describes a analytics table.
+	/// </summary>
+	public readonly record struct AnalyticsTableToGenerate
+	{
+		/// <summary>
+		/// The name of the telemetry record.
+		/// </summary>
+		public readonly string Name;
+
+		/// <summary>
+		/// The table name.
+		/// </summary>
+		public readonly string TableName;
+
+		/// <summary>
+		/// The column names.
+		/// </summary>
+		public readonly List<Tuple<string, string>> ColumnsNames;
+
+		/// <summary>
+		/// Constructor.
+		/// </summary>
+		/// <param name="name">Name of the telemetry record.</param>
+		/// <param name="tableName">Name of the table.</param>
+		/// <param name="propsValues">List of the property and column name pairs.</param>
+		public AnalyticsTableToGenerate(string name, string tableName, List<Tuple<string, string>> propsValues)
+		{
+			Name = name;
+			TableName = tableName;
+			ColumnsNames = propsValues;
+		}
+	}
+
+	/// <summary>
+	/// Generator class.
+	/// </summary>
+	[Generator]
+	public class AnalyticsTableGenerator : ISourceGenerator
+	{
+#pragma warning disable RS2008 // Enable analyzer release tracking
+		private static readonly DiagnosticDescriptor s_descriptor = new DiagnosticDescriptor(id: "HORDEATG01", title: "Unexpected Error", messageFormat: "Error for object: {0}", category: "Design", defaultSeverity: DiagnosticSeverity.Warning, isEnabledByDefault: true);
+#pragma warning restore RS2008 // Enable analyzer release tracking
+
+		/// <inheritdoc/>
+		public void Initialize(GeneratorInitializationContext context)
+		{
+			context.RegisterForSyntaxNotifications(() => new SyntaxReceiver());
+		}
+
+		/// <inheritdoc/>
+		public void Execute(GeneratorExecutionContext context)
+		{
+			if (context.SyntaxReceiver is not SyntaxReceiver)
+			{
+				return;
+			}
+
+			context.AddSource(AnalyticsSourceGenHelper.AnalyticsTableGenPrefix + ".g.cs", SourceText.From(AnalyticsSourceGenHelper.GenerateAnalyticsTableGenVersionFile(), Encoding.UTF8));
+
+			// Search all named types in the compilation; we currently must do this becuase of an indirection in dependencies. Ideally this analyzer is applied to a EpicGames.Analytics.Telemetry project, which contains the neccesssary references.
+			IEnumerable<INamedTypeSymbol> allTypes = GetAllNamedTypes(context.Compilation.GlobalNamespace);
+
+			foreach (INamedTypeSymbol typeSymbol in allTypes)
+			{
+				ImmutableArray<AttributeData> attributes = typeSymbol.GetAttributes();
+				if (attributes.Length == 0)
+				{
+					continue;
+				}
+
+				if (!attributes.Any(x => x.AttributeClass?.ToDisplayString() == "EpicGames.Analytics.Telemetry.AnalyticsTableGenAttribute"))
+				{
+					continue;
+				}
+
+				AnalyticsTableToGenerate? attg = BuildAnalyticsTable(typeSymbol);
+
+				if (attg == null)
+				{
+					context.ReportDiagnostic(Diagnostic.Create(s_descriptor, Location.None, $"Failed to produce table for type: {typeSymbol.ToDisplayString()}"));
+					continue;
+				}
+
+				string result = AnalyticsSourceGenHelper.GenerateAnalyticsTable(attg.Value);
+				context.AddSource(AnalyticsSourceGenHelper.AnalyticsTableGenPrefix + "." + attg.Value.Name + ".g.cs", SourceText.From(result, Encoding.UTF8));
+			}
+		}
+
+		private class SyntaxReceiver : ISyntaxReceiver
+		{
+			public List<TypeDeclarationSyntax> CandidateTypes { get; } = new List<TypeDeclarationSyntax>();
+
+			public void OnVisitSyntaxNode(SyntaxNode syntaxNode)
+			{
+				if (syntaxNode is TypeDeclarationSyntax tds && tds.AttributeLists.Count > 0)
+				{
+					CandidateTypes.Add(tds);
+				}
+			}
+		}
+
+#nullable enable
+		private static string? BuildFullNamespace(INamespaceSymbol? symbol)
+		{
+			if (symbol == null)
+			{
+				return null;
+			}
+			string? retString = BuildFullNamespace(symbol.ContainingNamespace);
+
+			return !String.IsNullOrEmpty(retString) ? $"{retString}_{symbol.Name}" : symbol.Name;
+		}
+#nullable disable
+
+		private static AnalyticsTableToGenerate? BuildAnalyticsTable(INamedTypeSymbol telemetrySymbol)
+		{
+#nullable enable
+			string? fullNamepsace = BuildFullNamespace(telemetrySymbol.ContainingNamespace);
+			string telemetryName = !String.IsNullOrEmpty(fullNamepsace) ? $"{fullNamepsace}_{telemetrySymbol.Name}" : telemetrySymbol.Name;
+			string? tableName = null;
+
+			List<Tuple<string, string>> columns = new List<Tuple<string, string>>();
+
+			foreach (AttributeData attr in telemetrySymbol.GetAttributes())
+			{
+				if (attr.AttributeClass?.ToDisplayString() == "System.ComponentModel.DataAnnotations.Schema.TableAttribute")
+				{
+					if (attr.ConstructorArguments.Length > 0)
+					{
+						tableName = attr.ConstructorArguments[0].Value as string;
+					}
+				}
+			}
+
+			foreach (IPropertySymbol prop in telemetrySymbol.GetMembers().OfType<IPropertySymbol>())
+			{
+				string propertyName = prop.Name;
+				string? columnName = null;
+
+				foreach (AttributeData attr in prop.GetAttributes())
+				{
+					if (attr.AttributeClass?.ToDisplayString() == "System.ComponentModel.DataAnnotations.Schema.ColumnAttribute")
+					{
+						if (attr.ConstructorArguments.Length > 0)
+						{
+							columnName = attr.ConstructorArguments[0].Value as string;
+						}
+					}
+				}
+
+				if (columnName != null)
+				{
+					columns.Add(new Tuple<string, string>(propertyName, columnName));
+				}
+			}
+
+			return String.IsNullOrEmpty(tableName) ? null : new AnalyticsTableToGenerate(telemetryName, tableName, columns);
+#nullable disable
+		}
+
+		private static IEnumerable<INamedTypeSymbol> GetAllNamedTypes(INamespaceSymbol ns)
+		{
+			foreach (INamedTypeSymbol type in ns.GetTypeMembers())
+			{
+				yield return type;
+
+				foreach (INamedTypeSymbol nested in GetAllNestedTypes(type))
+				{
+					yield return nested;
+				}
+			}
+
+			foreach (INamespaceSymbol childNs in ns.GetNamespaceMembers())
+			{
+				foreach (INamedTypeSymbol type in GetAllNamedTypes(childNs))
+				{
+					yield return type;
+				}
+			}
+		}
+
+		private static IEnumerable<INamedTypeSymbol> GetAllNestedTypes(INamedTypeSymbol type)
+		{
+			foreach (INamedTypeSymbol nested in type.GetTypeMembers())
+			{
+				yield return nested;
+
+				foreach (INamedTypeSymbol deeper in GetAllNestedTypes(nested))
+				{
+					yield return deeper;
+				}
+			}
+		}
+	}
+}

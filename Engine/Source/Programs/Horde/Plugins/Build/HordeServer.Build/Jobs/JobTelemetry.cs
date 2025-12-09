@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.ComponentModel.DataAnnotations.Schema;
+using EpicGames.Analytics.Telemetry;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
@@ -12,106 +14,128 @@ namespace HordeServer.Jobs
 	/// <summary>
 	/// Record used for Job Summary telemetry. Models a <see cref="IJob"/>.
 	/// </summary>
+	[AnalyticsTableGen]
+	[Table("ingest.horde.state_job_summary")]
 	public record JobSummaryTelemetry
 	{
 		/// <summary>
 		/// The telemetry event name.
 		/// </summary>
+		[Column("event_name")]
 		public string EventName { get; init; }
 
 		/// <summary>
 		/// The schema version of the telemetry.
 		/// </summary>
+		[Column("schema_version")]
 		public int SchemaVersion { get; init; }
 
 		/// <summary>
 		/// The job Id.
 		/// </summary>
+		[Column("job_id")]
 		public JobId JobId { get; init; }
 
 		/// <summary>
 		/// The template of the job.
 		/// </summary>
+		[Column("template_id")]
 		public TemplateId TemplateId { get; init; }
 
 		/// <summary>
 		/// The stream of the job.
 		/// </summary>
+		[Column("stream_id")]
 		public StreamId StreamId { get; init; }
 
 		/// <summary>
 		/// The commit of the job. <see cref="IJob.CommitId"/>.
 		/// </summary>
+		[Column("commit_id")]
 		public string CommitId { get; init; }
 
 		/// <summary>
 		/// The code commit of the job. <see cref="IJob.CodeCommitId"/>.
 		/// </summary>
+		[Column("code_commit_id")]
 		public string CodeCommitId { get; init; }
 
 		/// <summary>
 		/// The created time of the job.
 		/// </summary>
+		[Column("create_time_utc")]
 		public DateTime CreateTimeUtc { get; init; }
 
 		/// <summary>
 		/// The finish time of the job.
 		/// </summary>
+		[Column("finish_time_utc")]
 		public DateTime FinishTimeUtc { get; init; }
 
 		/// <summary>
 		/// The summed duration of all steps.
 		/// </summary>
+		[Column("job_steps_total_time")]
 		public float JobStepsTotalTime { get; init; }
 
 		/// <summary>
 		/// The wall time of the job, in seconds.
 		/// </summary>
+		[Column("job_wall_time")]
 		public float JobWallTime { get; init; }
 
 		/// <summary>
 		/// <see cref="JobStepsCompletionInfo.PassRatio"/>.
 		/// </summary>
+		[Column("pass_ratio")]
 		public float PassRatio { get; init; }
 
 		/// <summary>
 		/// <see cref="JobStepsCompletionInfo.PassWithWarningRatio"/>.
 		/// </summary>
+		[Column("pass_with_warning_ratio")]
 		public float PassWithWarningRatio { get; init; }
 
 		/// <summary>
 		/// <see cref="JobStepsCompletionInfo.WarningRatio"/>.
 		/// </summary>
+		[Column("warning_ratio")]
 		public float WarningRatio { get; init; }
 
 		/// <summary>
 		/// <see cref="JobStepsCompletionInfo.FailureRatio"/>.
 		/// </summary>
+		[Column("failure_ratio")]
 		public float FailureRatio { get; init; }
 
 		/// <summary>
 		/// <see cref="JobStepsCompletionInfo.StepPassCount"/>.
 		/// </summary>
+		[Column("step_pass_count")]
 		public int StepPassCount { get; init; }
 
 		/// <summary>
 		/// <see cref="JobStepsCompletionInfo.StepWarningCount"/>.
 		/// </summary>
+		[Column("step_warning_count")]
 		public int StepWarningCount { get; init; }
 
 		/// <summary>
 		/// <see cref="JobStepsCompletionInfo.StepFailureCount"/>.
 		/// </summary>
+		[Column("step_failure_count")]
 		public int StepFailureCount { get; init; }
 
 		/// <summary>
 		/// <see cref="JobStepsCompletionInfo.StepTotalCount"/>.
 		/// </summary>
+		[Column("step_total_count")]
 		public int StepTotalCount { get; init; }
 
 		/// <summary>
 		/// Whether the job was a preflight or not.
 		/// </summary>
+		[Column("is_preflight")]
 		public bool IsPreflight { get; init; }
 
 		/// <summary>
@@ -154,6 +178,35 @@ namespace HordeServer.Jobs
 			PassWithWarningRatio = jobStepsCompletionInfo.PassWithWarningRatio;
 			WarningRatio = jobStepsCompletionInfo.WarningRatio;
 			FailureRatio = jobStepsCompletionInfo.FailureRatio;
+		}
+
+		/// <summary>
+		/// Default constructor for an empty telemetry object,
+		/// </summary>
+		/// <remarks>This constructor is effectively reserved for ORM mapping.</remarks>
+		public JobSummaryTelemetry()
+		{
+			EventName = DefaultEventName;
+			SchemaVersion = CurrentSchemaVersion;
+			CodeCommitId = String.Empty;
+			JobId = JobId.Empty;
+			TemplateId = new TemplateId(String.Empty);
+			StreamId = new StreamId(String.Empty);
+			CommitId = String.Empty;
+			CodeCommitId = String.Empty;
+			CreateTimeUtc = DateTime.UtcNow;
+			FinishTimeUtc = DateTime.UtcNow;
+			JobWallTime = 0;
+			IsPreflight = false;
+			StepTotalCount = 0;
+			StepPassCount = 0;
+			StepWarningCount= 0;
+			StepFailureCount = 0;
+			JobStepsTotalTime = 0;
+			PassRatio = 0;
+			PassWithWarningRatio = 0;
+			WarningRatio = 0;
+			FailureRatio = 0;
 		}
 	}
 
