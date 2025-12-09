@@ -51,6 +51,7 @@ namespace UE::Editor::DataStorage
 			void OnHierarchyChanged();
 			void CreateRowHandleColumn();
 			TSharedRef<SWidget> CreateTableViewer();
+			TSharedRef<SWidget> CreateSearchBox();
 		
 			FTedsQueryEditorModel* Model = nullptr;
 			FDelegateHandle ModelChangedDelegateHandle;
@@ -80,6 +81,9 @@ namespace UE::Editor::DataStorage
 
 			// Border inside which the table viewer is stored so we can re-create it when needed
 			TSharedPtr<SBorder> TableViewerSlot;
+
+			// Border inside which the search box is stored so we can re-create it when needed
+			TSharedPtr<SBorder> SearchBoxSlot;
 
 			ETableViewMode::Type ResultsViewMode = ETableViewMode::List;
 		};

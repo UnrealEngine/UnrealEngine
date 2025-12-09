@@ -73,10 +73,10 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 					+SVerticalBox::Slot()
 					.AutoHeight()
 					[
-						SNew(STedsSearchBox)
-						.InSearchableQueryNode(QueryNode)
-						.InSearchableQueryFlags(STedsSearchBox::ESearchableQueryFlags::RefreshOnUpdate)
-						.OutSearchNode(&RowQueryStack)
+						SAssignNew(SearchBoxSlot, SBorder)
+						[
+							CreateSearchBox()
+						]
 					]
 					+SVerticalBox::Slot()
 					.FillContentHeight(1.0f)
@@ -186,6 +186,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	{
 		ResultsViewMode = InViewMode;
 		TableViewerSlot->SetContent(CreateTableViewer()); // Regenerate the table viewer widget
+		SearchBoxSlot->SetContent(CreateSearchBox()); // Regenerate the search box since the sync flag depends on the view mode
 	}
 
 	void SResultsView::OnModelChanged()
@@ -284,6 +285,20 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		bModelDirty = true; // We need to set the columns again
 		
 		return TableViewer->AsWidget();
+	}
+
+	TSharedRef<SWidget> SResultsView::CreateSearchBox()
+	{
+		// We cannot detect hierarchy changes by checking the cached state since they are data changes, so we use force refresh when viewing hierarchies
+		STedsSearchBox::ESearchableQueryFlags QueryFlags =
+			(ResultsViewMode == ETableViewMode::Tree)
+			? STedsSearchBox::ESearchableQueryFlags::ForceRefreshOnUpdate 
+			: STedsSearchBox::ESearchableQueryFlags::RefreshOnUpdate;
+		
+		return SNew(STedsSearchBox)
+			.InSearchableQueryNode(QueryNode)
+			.InSearchableQueryFlags(QueryFlags)
+			.OutSearchNode(&RowQueryStack);
 	}
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor
 
