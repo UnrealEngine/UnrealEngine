@@ -29,6 +29,7 @@
  {
 	if (SceneProxy)
 	{
+		Out.LocalToWorld = FTransform(SceneProxy->GetLocalToWorld());
 		Out.LODIndex = 0;
 		if (bOutputTriangleData)
 		{

@@ -2044,6 +2044,23 @@ void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionHeader(FRHICommandListBase&
 	}
 }
 
+FMatrix FSkeletalMeshObjectGPUSkin::GetTransform() const
+{
+	if (DynamicData)
+	{
+		return DynamicData->LocalToWorld;
+	}
+	return FMatrix();
+}
+
+void FSkeletalMeshObjectGPUSkin::SetTransform(const FMatrix& InNewLocalToWorld, uint32 FrameNumber)
+{
+	if (DynamicData)
+	{
+		DynamicData->LocalToWorld = InNewLocalToWorld;
+	}
+}
+
 void FSkeletalMeshObjectGPUSkin::RefreshClothingTransforms(const FMatrix& InNewLocalToWorld, uint32 FrameNumber)
 {
 	if(DynamicData && DynamicData->ClothingSimData.Num() > 0)
@@ -2748,6 +2765,7 @@ bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FRDGBuilder& GraphBuilder, FC
 	}
 
 	OutCachedGeometry.LODIndex = LodIndex;
+	OutCachedGeometry.LocalToWorld = FTransform(GetTransform());
 	return true;
 }
 
@@ -2777,6 +2795,7 @@ int32 FDynamicSkelMeshObjectDataGPUSkin::Reset()
 #if RHI_RAYTRACING
 	bAnySegmentUsesWorldPositionOffset = false;
 #endif
+	LocalToWorld = FMatrix::Identity;
 
 	PreviousReferenceToLocal.Empty();
 	PreviousReferenceToLocalForRayTracing.Empty();
@@ -2978,6 +2997,9 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 			ActiveMorphTargets.Add(MorphTarget, WeightIndex);
 		}
 	}
+
+	// Update local to world transform
+	LocalToWorld = InDynamicData.GetComponentTransform().ToMatrixWithScale();
 
 	// Update the clothing simulation mesh positions and normals
 	if (const IClothSimulationDataProvider* Provider = InDynamicData.GetClothSimulationDataProvider())

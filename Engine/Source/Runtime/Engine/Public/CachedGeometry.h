@@ -42,7 +42,5 @@ struct FCachedGeometry
 
 	int32 LODIndex = -1;
 	TArray<Section> Sections;
-
-	UE_DEPRECATED(5.8, "Use scene proxy transform instead.")
 	FTransform LocalToWorld = FTransform::Identity;
 };
