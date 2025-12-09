@@ -64,6 +64,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 	[
 		SNew(SCheckBox)
 		.IsFocusable(false)
+		.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 		.IsChecked_Lambda([&tag = Tag]()->ECheckBoxState {return tag->IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 		.CheckBoxContentUsesAutoWidth(false)
 		.OnCheckStateChanged(this, &STagWidget::OnCheckboxChangedEvent)
@@ -76,6 +77,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 	.VAlign(VAlign_Center)
 	[
 		SNew(SButton)
+		.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 		.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
 		.IsFocusable(false)
 		.OnClicked_Raw(this, &STagWidget::OnLabelClick)
@@ -228,7 +230,16 @@ void STagWidget::Construct(const FArguments& InArgs)
 							{
 								return FText::FromString(TEXT("Request a review using the current users as reviewers."));
 							}})
-						.IsEnabled_Lambda([&ModelInterface = ModelInterface]() { return ModelInterface->IsSwarmServiceValid() && !ModelInterface->IsP4OperationRunning(); })
+						.IsEnabled_Lambda([&ModelInterface = ModelInterface]() { 
+							if (ModelInterface->HasSwarmReview())
+							{
+								return ModelInterface->GetInputEnabled() && ModelInterface->IsSwarmServiceValid() && !ModelInterface->GetSwarmService().Pin()->IsRequestRunning();
+							}
+							else
+							{
+								return ModelInterface->IsSwarmServiceValid() && !ModelInterface->GetSwarmService().Pin()->IsRequestRunning();
+							}
+						})
 						[									
 							SNew(STextBlock)
 							.Justification(ETextJustify::Center)
@@ -300,7 +311,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 				.MinDesiredWidth(60)
 				[
 					SNew(SComboButton)
-					.IsEnabled(this->SelectValues.Num() > 0)
+					.IsEnabled_Lambda([this](){ return FModelInterface::GetInputEnabled() && SelectValues.Num() > 0;})
 					.ButtonContent()
 					[
 						SNew(STextBlock)
@@ -327,6 +338,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 					[
 						SNew(SCheckBox)
 						.IsChecked_Lambda([this, i]() { return this->Tag->GetValues().Contains(*this->SelectValues[i]) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 						.OnCheckStateChanged_Lambda([this, i](ECheckBoxState InNewState)
 						{
 							 OnSelectedChangedFromMultiselect(SelectValues[i]);
@@ -338,8 +350,8 @@ void STagWidget::Construct(const FArguments& InArgs)
 					[
 						SNew(SButton)
 						.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-						.IsFocusable(false)			
-
+						.IsFocusable(false)
+						.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 						.OnClicked_Lambda([this, i]() { OnSelectedChangedFromMultiselect(SelectValues[i]); return FReply::Handled(); })
 						[
 							SNew(STextBlock)
@@ -364,6 +376,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 				.MinDesiredWidth(60)
 				[
 					SNew(SButton)
+					.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 					.OnClicked(this, &STagWidget::OnJiraClick)
 					.HAlign(HAlign_Center)
 					.VAlign(VAlign_Center)
@@ -421,7 +434,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 				.MinDesiredWidth(60)
 				[
 					SNew(SComboButton)
-					.IsEnabled_Lambda([this](){ return PreflightListUI->Num() > 0; })
+					.IsEnabled_Lambda([this](){ return ModelInterface->GetInputEnabled() && PreflightListUI->Num() > 0; })
 					.ForegroundColor_Raw(this, &STagWidget::GetPreflightGlobalColor)
 					.ButtonContent()
 					[
@@ -446,7 +459,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 				[
 					SNew(SButton)
 					.ContentPadding(-5)
-					.IsEnabled_Lambda([this]{ return FModelInterface::GetInputEnabled() && Tag->GetValues().Num() > 0; })
+					.IsEnabled_Lambda([this]{ return Tag->GetValues().Num() > 0; })
 					.IsFocusable(true)
 					.ToolTipText(FText::FromString(TEXT("Open in browser")))
 					.OnClicked_Lambda([this]()

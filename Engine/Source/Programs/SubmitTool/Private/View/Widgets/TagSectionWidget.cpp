@@ -55,7 +55,6 @@ void STagSectionWidget::Construct(const FArguments& InArgs)
 			.ModelInterface(InArgs._ModelInterface)
 			.Tag(TagInstance)
 			.JiraWidget(Issues)
-			.IsEnabled_Static(&FModelInterface::GetInputEnabled)
 		];
 
 		TagCount++;
