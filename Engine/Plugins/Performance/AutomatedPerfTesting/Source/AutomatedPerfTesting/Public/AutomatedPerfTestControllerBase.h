@@ -96,9 +96,6 @@ public:
 	UFUNCTION()
 	UE_API void OnWorldBeginPlay();
 
-	UFUNCTION()
-	UE_API void OnGameStateSet(AGameStateBase* const GameStateBase);
-
 // Base functionality
 public:
 	UE_API UAutomatedPerfTestControllerBase(const FObjectInitializer& ObjectInitializer);

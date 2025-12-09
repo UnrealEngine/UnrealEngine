@@ -58,7 +58,6 @@ void UAutomatedPerfTestControllerBase::OnPreWorldInitializeInternal(UWorld* Worl
 void UAutomatedPerfTestControllerBase::OnPreWorldInitialize(UWorld* World)
 {
 	check(World);
-	World->GameStateSetEvent.AddUObject(this, &ThisClass::OnGameStateSet);
 	World->OnWorldBeginPlay.AddUObject(this, &ThisClass::OnWorldBeginPlay);
 }
 
@@ -100,15 +99,6 @@ void UAutomatedPerfTestControllerBase::OnWorldBeginPlay()
 {
 	UE_LOG(LogAutomatedPerfTest, Log, TEXT("OnWorldBeginPlay"));
 	SetupTest();
-}
-
-void UAutomatedPerfTestControllerBase::OnGameStateSet(AGameStateBase* const GameStateBase)
-{
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Game State Set"));
-	if (UWorld* const World = GetWorld())
-	{
-		World->GameStateSetEvent.RemoveAll(this);
-	}
 }
 
 UAutomatedPerfTestControllerBase::UAutomatedPerfTestControllerBase(const FObjectInitializer& ObjectInitializer)
