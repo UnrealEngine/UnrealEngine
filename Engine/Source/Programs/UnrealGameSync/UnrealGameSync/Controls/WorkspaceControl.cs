@@ -4295,7 +4295,7 @@ namespace UnrealGameSync
 					tintColor = System.Drawing.ColorTranslator.FromHtml(statusPanelColor);
 				}
 
-				string[]? infoMessages;
+				/*string[]? infoMessages;
 				if (TryGetProjectSetting(projectConfigFile, "InfoMessage", out infoMessages))
 				{
 					const int maxInfoMessages = 7;
@@ -4323,7 +4323,7 @@ namespace UnrealGameSync
 							infoLines.Add(infoLine);
 						}
 					}
-				}
+				}*/
 			}
 
 			using (Graphics graphics = CreateGraphics())
