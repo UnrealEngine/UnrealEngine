@@ -11,7 +11,7 @@
 
 namespace UE::Editor::Outliner
 {
-	FTedsOutlinerUiColumnInitParams::FTedsOutlinerUiColumnInitParams(DataStorage::FQueryDescription& InQuery, DataStorage::ICoreProvider& InStorage,
+	FTedsOutlinerUiColumnInitParams::FTedsOutlinerUiColumnInitParams(DataStorage::QueryHandle InQuery, DataStorage::ICoreProvider& InStorage,
 		DataStorage::IUiProvider& InStorageUi, DataStorage::ICompatibilityProvider& InStorageCompatibility)
 		: Query(InQuery)
 		, Storage(InStorage)
@@ -24,7 +24,7 @@ namespace UE::Editor::Outliner
 		: Storage(InitParams.Storage)
 		, StorageUi(InitParams.StorageUi)
 		, StorageCompatibility(InitParams.StorageCompatibility)
-		, QueryDescription(InitParams.Query)
+		, Query(InitParams.Query)
 		, NameId(InitParams.NameId)
 		, FallbackColumn(InitParams.FallbackColumn)
 		, OwningOutliner(InitParams.OwningOutliner)
@@ -35,6 +35,8 @@ namespace UE::Editor::Outliner
 		MetaData.AddOrSetMutableData(TEXT("Name"), NameId.ToString());
 
 		using namespace UE::Editor::DataStorage;
+
+		FQueryDescription QueryDescription = Storage.GetQueryDescription(Query);
 
 		TableViewerColumnImpl = MakeUnique<FTedsTableViewerColumn>(NameId, InitParams.CellWidgetConstructor, InitParams.ColumnTypes,
 			InitParams.HeaderWidgetConstructor, QueryDescription.MetaData);

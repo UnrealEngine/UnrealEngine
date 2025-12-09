@@ -14,11 +14,11 @@ namespace UE::Editor::Outliner
 
 	struct FTedsOutlinerUiColumnInitParams
 	{
-		FTedsOutlinerUiColumnInitParams(DataStorage::FQueryDescription& InQuery, DataStorage::ICoreProvider& InStorage,
+		FTedsOutlinerUiColumnInitParams(DataStorage::QueryHandle InQuery, DataStorage::ICoreProvider& InStorage,
 			DataStorage::IUiProvider& InStorageUi, DataStorage::ICompatibilityProvider& InStorageCompatibility);
 		
 		// The query used for this column
-		DataStorage::FQueryDescription& Query;
+		DataStorage::QueryHandle Query;
 
 		// Data storage interfaces
 		DataStorage::ICoreProvider& Storage;
@@ -74,7 +74,7 @@ namespace UE::Editor::Outliner
 		DataStorage::ICoreProvider& Storage;
 		DataStorage::IUiProvider& StorageUi;
 		DataStorage::ICompatibilityProvider& StorageCompatibility;
-		DataStorage::FQueryDescription QueryDescription;
+		DataStorage::QueryHandle Query;
 		DataStorage::FMetaData MetaData;
 		FName NameId;
 		TSharedPtr<ISceneOutlinerColumn> FallbackColumn;

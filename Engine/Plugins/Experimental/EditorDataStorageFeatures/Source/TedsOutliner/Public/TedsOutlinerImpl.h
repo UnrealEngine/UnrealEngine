@@ -112,8 +112,9 @@ struct FTedsOutlinerParams
 	// The query description that will be used to populate rows in the TEDS Outliner
 	DataStorage::FQueryDescription QueryDescription;
 
-	// The query description that will be used to populate the initial columns in the TEDS Outliner
-	DataStorage::FQueryDescription ColumnQueryDescription;
+	// The query that will be used to populate the initial columns in the TEDS Outliner
+	// NOTE: The TEDS Outliner takes ownership of this query and will unregister it on destruction.
+	DataStorage::QueryHandle ColumnQuery;
 	
 	// TEDS Filters that utilize QueryDescriptions or QueryFunctions in this TEDS Outliner
 	TArray<FTedsFilterData> Filters;

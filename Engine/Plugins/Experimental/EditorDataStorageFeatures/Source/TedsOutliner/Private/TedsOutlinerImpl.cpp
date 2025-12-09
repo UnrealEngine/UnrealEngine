@@ -349,6 +349,8 @@ FTedsOutlinerImpl::~FTedsOutlinerImpl()
 {
 	if (Storage)
 	{
+		// We take ownership of the column query and so have to handle unregistering it
+		Storage->UnregisterQuery(CreationParams.ColumnQuery);
 		Storage->RemoveRow(OutlinerRowHandle);
 		Storage->OnUpdateCompleted().RemoveAll(this);
 	}
@@ -489,7 +491,7 @@ void FTedsOutlinerImpl::RegisterTedsOutliner()
 		
 		if (FTedsOutlinerColumnQueryColumn* ColumnQueryColumn = Storage->GetColumn<FTedsOutlinerColumnQueryColumn>(OutlinerRowHandle))
 		{
-			ColumnQueryColumn->ColumnQueryDescription = CreationParams.ColumnQueryDescription;
+			ColumnQueryColumn->ColumnQueryHandle = CreationParams.ColumnQuery;
 
 			ColumnQueryColumn->OnRefreshColumns.BindSP(this, &FTedsOutlinerImpl::RegenerateColumns);
 		}
@@ -538,13 +540,15 @@ void FTedsOutlinerImpl::RegenerateColumns()
 	using MatchApproach = DataStorage::IUiProvider::EMatchApproach;
 	constexpr uint8 DefaultPriorityIndex = 100;
 
-	DataStorage::FQueryMetaDataView MetaDataView(ColumnQueryColumn->ColumnQueryDescription);
+	FQueryDescription ColumnQueryDescription = Storage->GetQueryDescription(ColumnQueryColumn->ColumnQueryHandle);
 	
-	int32 SelectionCount = ColumnQueryColumn->ColumnQueryDescription.SelectionTypes.Num();
+	DataStorage::FQueryMetaDataView MetaDataView(ColumnQueryDescription);
+	
+	int32 SelectionCount = ColumnQueryDescription.SelectionTypes.Num();
 	AddedColumns.Reset(SelectionCount);
 
 	TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes =
-		DataStorage::TableViewerUtils::CreateVerifiedColumnTypeArray(ColumnQueryColumn->ColumnQueryDescription.SelectionTypes);
+		DataStorage::TableViewerUtils::CreateVerifiedColumnTypeArray(ColumnQueryDescription.SelectionTypes);
 	
 	DataStorage::RowHandle CellPurposeRow = StorageUi->FindPurpose(CellWidgetPurpose);
 	DataStorage::RowHandle HeaderPurposeRow = StorageUi->FindPurpose(HeaderWidgetPurpose);
@@ -591,7 +595,7 @@ void FTedsOutlinerImpl::RegenerateColumns()
 								.IsSortingHandler = DataStorage::FTedsTableViewerColumn::FIsSorting::CreateSP(this, &FTedsOutlinerImpl::IsSorting)
 							};
 
-							FTedsOutlinerUiColumnInitParams Params(ColumnQueryColumn->ColumnQueryDescription, *Storage, *StorageUi, *StorageCompatibility);
+							FTedsOutlinerUiColumnInitParams Params(ColumnQueryColumn->ColumnQueryHandle, *Storage, *StorageUi, *StorageCompatibility);
 							Params.NameId = NameId;
 							Params.ColumnTypes = TArray<TWeakObjectPtr<const UScriptStruct>>(ColumnTypes.GetData(), ColumnTypes.Num());
 							Params.HeaderWidgetConstructor = MoveTemp(HeaderConstructor);

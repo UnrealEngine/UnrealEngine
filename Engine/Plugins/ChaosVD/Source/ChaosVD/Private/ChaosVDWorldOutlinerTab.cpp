@@ -54,10 +54,13 @@ void FChaosVDWorldOutlinerTab::CreateWorldOutlinerWidget()
 	Params.bShowRowHandleColumn = false;
 	Params.bUseDefaultObservers = false; // CVD uses custom observers to time slice addition and removal currently
 
-	Params.ColumnQueryDescription =
-		Select()
-			.ReadOnly<FVisibleInEditorColumn>()
-		.Compile();
+	if (ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		Params.ColumnQuery = Storage->RegisterQuery(
+			Select()
+				.ReadOnly<FVisibleInEditorColumn>()
+			.Compile());
+	}
 
 	const FTedsOutlinerHierarchyData::FGetParentRowHandle RowHandleGetter = FTedsOutlinerHierarchyData::FGetParentRowHandle::CreateLambda([](const void* InColumnData)
 	{

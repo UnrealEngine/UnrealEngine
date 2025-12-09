@@ -22,6 +22,7 @@
 #include "Modules/ModuleManager.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
+#include "Columns/ActorFolderColumns.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #include "Engine/DirectionalLight.h"
@@ -118,7 +119,7 @@ void FTedsOutlinerModule::ShutdownModule()
 	IModuleInterface::ShutdownModule();
 }
 
-UE::Editor::DataStorage::FQueryDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerColumnQueryDescription()
+QueryHandle FTedsOutlinerModule::GetLevelEditorTedsOutlinerColumnQuery()
 {
 	using namespace UE::Editor::DataStorage;
 	using namespace UE::Editor::DataStorage::Columns;
@@ -126,30 +127,38 @@ UE::Editor::DataStorage::FQueryDescription FTedsOutlinerModule::GetLevelEditorTe
 		
 	using namespace DataStorage::Queries;
 
-	static FQueryDescription ColumnQuery = 
-		Select()
-			.ReadOnly<FTypedElementClassTypeInfoColumn,
-					  FAlertColumn, 
+	QueryHandle ColumnQuery;
+
+	if (!CVarUseNewRevisionControlWidgets->GetBool())
+	{
+		ColumnQuery = Storage->RegisterQuery(
+			Select()
+				.ReadOnly<FTypedElementClassTypeInfoColumn,
+					  FAlertColumn,
 					  FChildAlertColumn,
 					  FUObjectIdNameColumn,
 					  FTedsActorMobilityColumn,
 					  FLevelColumn,
 					  FVisibleInEditorColumn>()
-		.Compile();
+			.Compile());
 
-	// Query to also include revision control info
-	static FQueryDescription RevisionControlQuery = 
-		Select()
-			.ReadOnly<FTypedElementClassTypeInfoColumn,  
+	}
+	else
+	{
+		ColumnQuery = Storage->RegisterQuery( 
+			Select()
+				.ReadOnly<FTypedElementClassTypeInfoColumn,  
 					  FTypedElementPackageReference, 
 					  FAlertColumn, 
 					  FUObjectIdNameColumn,
 					  FTedsActorMobilityColumn,
 					  FLevelColumn,
 					  FVisibleInEditorColumn>()
-		.Compile();
+			.Compile());
 
-	return Private::bUseNewRevisionControlWidgets ? RevisionControlQuery : ColumnQuery;
+	}
+
+	return ColumnQuery;
 }
 
 TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
@@ -165,8 +174,7 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	// The Outliner is populated with Actors and Entities
 	DataStorage::FQueryDescription OutlinerQueryDescription =
 		Select()
-		.Where()
-			.All<FTypedElementClassTypeInfoColumn>() // TEDS-Outliner TODO: Currently looking at all entries with type info in TEDS
+		.Where(TColumn<FTypedElementActorTag>() || TColumn<FFolderCompatibilityColumn>())
 		.Compile();
 
 	FSceneOutlinerInitializationOptions InitOptions;
@@ -177,9 +185,8 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 
 	FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = OutlinerQueryDescription;
-	Params.ColumnQueryDescription = GetLevelEditorTedsOutlinerColumnQueryDescription();
-
-	Params.ClassFilters.Add(AActor::StaticClass());
+	Params.ColumnQuery = GetLevelEditorTedsOutlinerColumnQuery();
+		Params.ClassFilters.Add(AActor::StaticClass());
 	Params.ClassFilters.Add(AStaticMeshActor::StaticClass());
 	Params.ClassFilters.Add(ADirectionalLight::StaticClass());
 	

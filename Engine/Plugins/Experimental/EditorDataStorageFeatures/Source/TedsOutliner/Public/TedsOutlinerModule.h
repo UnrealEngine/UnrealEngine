@@ -45,7 +45,7 @@ public:
 	virtual void ShutdownModule() override;
 
 	// Get the column query the default table viewer uses
-	virtual UE::Editor::DataStorage::FQueryDescription GetLevelEditorTedsOutlinerColumnQueryDescription();
+	virtual UE::Editor::DataStorage::QueryHandle GetLevelEditorTedsOutlinerColumnQuery();
 
 	// The name of the tab the default table viewer is opened in
 	FName GetTedsOutlinerTabName();

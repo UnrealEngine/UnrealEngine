@@ -38,7 +38,7 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 		.Where(TColumn<FDataflowSceneObjectTag>(GetEditorContent()->GetDataflowOwner().GetFName()) || TColumn<FDataflowSceneStructTag>(GetEditorContent()->GetDataflowOwner().GetFName()) )
 		.Compile();
 
-	const UE::Editor::DataStorage::FQueryDescription ColumnQueryDescription =
+	UE::Editor::DataStorage::FQueryDescription ColumnQueryDescription =
 		Select()
 		.ReadOnly<FTypedElementClassTypeInfoColumn, FVisibleInEditorColumn>()
 		.Compile();
@@ -52,7 +52,7 @@ TSharedPtr<ISceneOutliner> FDataflowOutlinerView::CreateWidget()
 	UE::Editor::Outliner::FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = RowQueryDescription;
 	Params.bShowRowHandleColumn = false;
-	Params.ColumnQueryDescription = ColumnQueryDescription;
+	Params.ColumnQuery = Storage->RegisterQuery(MoveTemp(ColumnQueryDescription));
 	
 	// Add outliner filter queries
 	Params.Filters.Emplace("Dataflow Construction",

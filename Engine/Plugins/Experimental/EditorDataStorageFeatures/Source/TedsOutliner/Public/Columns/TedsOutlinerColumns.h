@@ -54,8 +54,8 @@ struct FTedsOutlinerColumnQueryColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	// The SELECT() part of the query description specifies the columns to be displayed
-	UE::Editor::DataStorage::FQueryDescription ColumnQueryDescription;
+	// The SELECT() part of the query description attached to this handle specifies the columns to be displayed
+	UE::Editor::DataStorage::QueryHandle ColumnQueryHandle;
 
 	// Call this delegate to refresh the columns in the Teds Outliner with the values specified in ColumnQueryDescription
 	UE::Editor::Outliner::FOnRefreshColumns OnRefreshColumns;
