@@ -2967,10 +2967,10 @@ const float FAsyncNetworkPhysicsComponent::GetForwardPredictionTime() const
 	const Chaos::FPhysicsSolverBase* BaseSolver = GetSolver();
 	if (const Chaos::FRewindData* RewindData = BaseSolver ? BaseSolver->GetRewindData() : nullptr)
 	{
-		int32 LatestReceivedTargetStateFrame = GetLatestReceivedTargetStateFrame();
-		if (LatestReceivedTargetStateFrame != INDEX_NONE)
+		int32 LatestReceivedServerFrame = GetLastReceivedServerFrame();
+		if (LatestReceivedServerFrame != INDEX_NONE)
 		{
-			const int32 MeasuredInputDelayFrames = RewindData->GetLatestFrame() - LatestReceivedTargetStateFrame;
+			const int32 MeasuredInputDelayFrames = RewindData->GetLatestFrame() - LatestReceivedServerFrame;
 			const float MeasuredInputDelaySeconds = FMath::Max(MeasuredInputDelayFrames, 0.0f) * BaseSolver->GetAsyncDeltaTime();
 			return MeasuredInputDelaySeconds;
 		}
