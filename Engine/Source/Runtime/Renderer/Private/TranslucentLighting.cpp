@@ -241,6 +241,16 @@ int32 GetTranslucencyLightingVolumeDim()
 	return FMath::Clamp(GTranslucencyLightingVolumeDim, 4, 2048);
 }
 
+float GetTranslucencyLightingVolumeInnerDistance()
+{
+	return FMath::Max(0.0f, CVarTranslucencyLightingVolumeInnerDistance.GetValueOnAnyThread());
+}
+
+float GetTranslucencyLightingVolumeOuterDistance()
+{
+	return FMath::Max(0.0f, CVarTranslucencyLightingVolumeOuterDistance.GetValueOnAnyThread());
+}
+
 void FViewInfo::CalcTranslucencyLightingVolumeBounds(FBox* InOutCascadeBoundsArray, int32 NumCascades) const
 {
 	if (GTranslucencyLightingVolumeDebugFreezePosition != 0 && ViewState)
@@ -257,8 +267,8 @@ void FViewInfo::CalcTranslucencyLightingVolumeBounds(FBox* InOutCascadeBoundsArr
 
 	for (int32 CascadeIndex = 0; CascadeIndex < NumCascades; CascadeIndex++)
 	{
-		double InnerDistance = CVarTranslucencyLightingVolumeInnerDistance.GetValueOnRenderThread();
-		double OuterDistance = CVarTranslucencyLightingVolumeOuterDistance.GetValueOnRenderThread();
+		const double InnerDistance = GetTranslucencyLightingVolumeInnerDistance();
+		const double OuterDistance = GetTranslucencyLightingVolumeOuterDistance();
 
 		const double FrustumStartDistance = CascadeIndex == 0 ? 0 : InnerDistance;
 		const double FrustumEndDistance = CascadeIndex == 0 ? InnerDistance : OuterDistance;

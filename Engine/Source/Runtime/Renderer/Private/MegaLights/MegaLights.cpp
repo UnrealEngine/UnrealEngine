@@ -232,14 +232,14 @@ static TAutoConsoleVariable<float> CVarMegaLightsVolumeDepthDistributionScale(
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGridPixelSize(
 	TEXT("r.MegaLights.Volume.GridPixelSize"),
 	8,
-	TEXT("XY Size of a cell in the voxel grid, in pixels."),
+	TEXT("XY size of a cell in the voxel grid, in pixels."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGridSizeZ(
 	TEXT("r.MegaLights.Volume.GridSizeZ"),
 	128,
-	TEXT("How many Volumetric Fog cells to use in z."),
+	TEXT("How many cells in the voxel grid to use in z."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -1055,6 +1055,7 @@ IMPLEMENT_GLOBAL_SHADER(FInitTileIndirectArgsCS, "/Engine/Private/MegaLights/Meg
 DECLARE_GPU_STAT(MegaLights);
 
 extern int32 GetTranslucencyLightingVolumeDim();
+extern float GetTranslucencyLightingVolumeOuterDistance();
 
 static int32 GetVolumeGridPixelSize()
 {
@@ -1097,26 +1098,16 @@ void SetupMegaLightsVolumeData(const FViewInfo& View, bool bShouldRenderVolumetr
 	float MaxDistance = 0.0f;
 
 	{
-		if (bShouldRenderTranslucencyVolume)
-		{
-			// Max distance to TLV corner
-
-			FBox TLVOuterBoundingBox(View.TranslucencyLightingVolumeMin[TVC_Outer], View.TranslucencyLightingVolumeMin[TVC_Outer] + View.TranslucencyLightingVolumeSize[TVC_Outer]);
-
-			FVector Vertices[8];
-			TLVOuterBoundingBox.GetVertices(Vertices);
-
-			for (const FVector& V : Vertices)
-			{
-				MaxDistance = FMath::Max(MaxDistance, (float)FVector::Dist(V, View.ViewMatrices.GetViewOrigin()));
-			}
-		}
-
 		if (bShouldRenderVolumetricFog && Scene->ExponentialFogs.Num() > 0)
 		{
 			const FExponentialHeightFogSceneInfo& FogInfo = Scene->ExponentialFogs[0];
 
 			MaxDistance = FMath::Max(MaxDistance, FogInfo.VolumetricFogDistance);
+		}
+		
+		if (bShouldRenderTranslucencyVolume)
+		{
+			MaxDistance = FMath::Max(MaxDistance, GetTranslucencyLightingVolumeOuterDistance());
 		}
 	}
 

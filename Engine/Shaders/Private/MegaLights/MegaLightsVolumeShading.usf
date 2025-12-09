@@ -155,12 +155,26 @@ void VolumeShadeLightSamplesCS(
 #endif
 
 #if RESAMPLE_VOLUME
+		bool bValidResample = false;
 		{
 			float4 NDCPosition = mul(float4(TranslatedWorldPosition, 1), UnjitteredTranslatedWorldToClip);
 			NDCPosition.xy /= NDCPosition.w;
 
 			float3 ResampleUV = float3(NDCPosition.xy * float2(.5f, -.5f) + .5f, ComputeNormalizedZSliceFromDepth(ResampleVolumeZParams, ResampleVolumeInvBufferSize.z, NDCPosition.w));
 			VolumeCoord = floor(saturate(ResampleUV) * ResampleVolumeViewSize);
+
+			bValidResample = ResampleUV.z <= 1.0f;
+		}
+
+		if (!bValidResample)
+		{
+#			if TRANSLUCENCY_LIGHTING_VOLUME
+				RWTranslucencyVolumeResolvedLightingAmbient[OutputVolumeCoord] = 0.0f;
+				RWTranslucencyVolumeResolvedLightingDirectional[OutputVolumeCoord] = 0.0f;
+#			else // !TRANSLUCENCY_LIGHTING_VOLUME
+				RWVolumeResolvedLighting[OutputVolumeCoord] = 0.0f;
+#			endif // !TRANSLUCENCY_LIGHTING_VOLUME
+			return;
 		}
 #endif
 
