@@ -332,7 +332,9 @@ namespace UnrealBuildBase
 			}
 		}
 
-		public void Dispose() => _available.Dispose();
+		// Note, we can not dispose _available here since it needs to outlive all started tasks which could start after ParallelQueue
+		// goes out of scope.
+		public void Dispose() { } // => _available.Dispose(); 
 
 		private readonly ConcurrentQueue<Action> _queue = new();
 		private readonly SemaphoreSlim _available = new(0);
