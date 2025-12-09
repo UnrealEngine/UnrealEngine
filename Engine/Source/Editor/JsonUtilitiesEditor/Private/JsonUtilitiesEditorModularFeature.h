@@ -12,11 +12,9 @@ class FJsonUtilitiesEditorModularFeature : public IJsonUtilitiesModularFeature
 {
 public:
 
-	JSONUTILITIESEDITOR_API virtual void FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-		FJsonSchemaEditorMetadata& OutEditorMetadata,
+	JSONUTILITIESEDITOR_API virtual FJsonSchemaEditorMetadata FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter()) const override;
 
-	JSONUTILITIESEDITOR_API virtual void UStructToJsonSchemaMetadata(TNotNull<const UStruct*>,
-		FJsonSchemaEditorMetadata& OutEditorMetadata,
+	JSONUTILITIESEDITOR_API virtual	FJsonSchemaEditorMetadata UStructToJsonSchemaMetadata(TNotNull<const UStruct*>,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter()) const override;
 };

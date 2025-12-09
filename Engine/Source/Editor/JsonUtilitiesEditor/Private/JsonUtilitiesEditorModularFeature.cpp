@@ -6,22 +6,16 @@
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-/*virtual*/ void FJsonUtilitiesEditorModularFeature::FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-	FJsonSchemaEditorMetadata& OutEditorMetadata,
+/*virtual*/ FJsonSchemaEditorMetadata FJsonUtilitiesEditorModularFeature::FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
 	const FJsonSchemaPropertyFilter& PropertyFilter) const
 {
-	FJsonSchemaGeneratorEditor::FPropertyToJsonSchemaMetadata(Property,
-		OutEditorMetadata,
-		PropertyFilter);
+	return FJsonSchemaGeneratorEditor::FPropertyToJsonSchemaMetadata(Property, PropertyFilter);
 }
 
-/*virtual*/ void FJsonUtilitiesEditorModularFeature::UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
-	FJsonSchemaEditorMetadata& OutEditorMetadata,
+/*virtual*/ FJsonSchemaEditorMetadata FJsonUtilitiesEditorModularFeature::UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
 	const FJsonSchemaPropertyFilter& PropertyFilter) const
 {
-	return FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(Struct,
-		OutEditorMetadata,
-		PropertyFilter);
+	return FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(Struct, PropertyFilter);
 }
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

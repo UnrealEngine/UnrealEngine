@@ -5,8 +5,10 @@
 #include "UObject/UnrealType.h"
 #include "EdGraphSchema_K2.h"
 #include "ObjectTools.h"
-
+#include "JsonSchema/JsonSchemaVisitorStack.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+
+using namespace UE::JsonSchema;
 
 //
 // Internal FJsonSchemaMetadataVisitor
@@ -16,17 +18,45 @@ class FJsonSchemaMetadataVisitor
 {
 public:
 
-	explicit FJsonSchemaMetadataVisitor(
-			FJsonSchemaEditorMetadata& InEditorMetadata,
+	explicit FJsonSchemaMetadataVisitor(FJsonSchemaEditorMetadata& InOutputEditorMetadata,
 			const FJsonSchemaPropertyFilter& InPropertyFilter = FJsonSchemaPropertyFilter()) :
-		EditorMetadata(InEditorMetadata),
-		PropertyFilter(InPropertyFilter)
+		OutputEditorMetadata(InOutputEditorMetadata)
 	{
 	}
-	
-	void VisitFProperty(TNotNull<const FProperty*> Property,
-		const bool bIsPropertyFunctionWorldContext = false)
+		
+	void VisitRoot(const FVisitorTarget& VisitorTarget, 
+		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter)
 	{
+		const EVisitorStackElementFlags Flags = (VisitorTarget.IsType<FValidConstUStruct>() ? 
+			EVisitorStackElementFlags::IsRootStruct : EVisitorStackElementFlags::None);
+    		
+		const FVisitorStackElement RootStackElement(VisitorTarget, Flags, MemberPath, PropertyFilter, nullptr); 
+		VisitorStack.Add(RootStackElement);
+		
+		while (!VisitorStack.IsEmpty())
+		{
+			const FVisitorStackElement StackElement = VisitorStack.Pop();
+			
+			if (StackElement.VisitorTarget.IsType<FValidConstUStruct>())
+			{
+				VisitUStruct(StackElement.VisitorTarget.Get<FValidConstUStruct>(), 
+					StackElement.MemberPath, StackElement.PropertyFilter, 
+					StackElement.Flags);
+			}
+			else if (StackElement.VisitorTarget.IsType<FValidConstFProperty>())
+			{
+				VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(),
+					StackElement.MemberPath, StackElement.PropertyFilter, StackElement.Flags);
+			}
+		}
+	}
+
+	void VisitFProperty(const FValidConstFProperty Property, 
+		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
+		const EVisitorStackElementFlags Flags)
+	{
+		OutputEditorMetadata.CurrentPropertyMemberPath = MemberPath;
+		
 		const UFunction* PropertyOwnerFunction = Cast<UFunction>(Property->GetOwnerStruct());
 			
 		// Check to see if we should ignore this property.
@@ -77,30 +107,35 @@ public:
 			}
 		}
 
-		if (PropertyOwnerFunction && bIsPropertyFunctionWorldContext)
+		if (PropertyOwnerFunction && EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsFunctionWorldContextProperty))
 		{
 			PropertyMetadata->SetBoolField(TEXT("isWorldContext"), true);
 		}
 		
 		if (PropertyMetadata->Values.Num())
 		{
-			EditorMetadata.SetPropertyMetadataForCurrentPropertyMemberPath(PropertyMetadata);
+			OutputEditorMetadata.SetPropertyMetadataForCurrentPropertyMemberPath(PropertyMetadata);
 		}
 
-		// Recurse into inner properties
-		if (const UStruct* InnerStruct = GetFPropertyInnerStruct(*Property, *EditorMetadata.CurrentPropertyMemberPath))
+		// Recurse into inner properties.
+		if (const UStruct* InnerStruct = GetFPropertyInnerStruct(*Property, *OutputEditorMetadata.CurrentPropertyMemberPath))
 		{
 			// See all NOTE_JSON_SCHEMA_CHECK_FLAGS_NO_PARMS.
-			TGuardValue CheckFlagsGuard(PropertyFilter.CheckFlags, PropertyFilter.CheckFlags & ~CPF_ParmFlags);
+			FJsonSchemaPropertyFilter NewPropertyFilter = PropertyFilter;
+			NewPropertyFilter.CheckFlags &= ~CPF_ParmFlags;
 
-			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(EditorMetadata.CurrentPropertyMemberPath, FJsonSchemaMemberPath::Delimiter, false);
-			
-			VisitUStruct(InnerStruct, false);
+			VisitorStack.Emplace(
+				FVisitorTarget(TInPlaceType<FValidConstUStruct>(), InnerStruct), 
+				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath, NewPropertyFilter, nullptr);
 		}
 	}
 	
-	void VisitUStruct(const TNotNull<const UStruct*> Struct, const bool bIsRootStruct)
+	void VisitUStruct(const FValidConstUStruct Struct, 
+		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
+		const EVisitorStackElementFlags Flags)
 	{
+		OutputEditorMetadata.CurrentPropertyMemberPath = MemberPath;
+		
 		const UFunction* StructAsFunction = Cast<UFunction>(Struct);
 		
 		const FString FunctionWorldContext =
@@ -108,9 +143,9 @@ public:
 			StructAsFunction->GetMetaData(FBlueprintMetadata::MD_WorldContext) :
 			"";
 		
-		if (bIsRootStruct)
+		if (EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct))
 		{
-			EditorMetadata.RootStructMetadata = MakeShared<FJsonObject>();
+			OutputEditorMetadata.RootStructMetadata = MakeShared<FJsonObject>();
 			
 			if (const FString Description = (
 					StructAsFunction ?
@@ -118,12 +153,12 @@ public:
 					Struct->GetToolTipText().ToString());
 				!Description.IsEmpty())
 			{
-				EditorMetadata.RootStructMetadata->SetStringField(TEXT("description"), Description);
+				OutputEditorMetadata.RootStructMetadata->SetStringField(TEXT("description"), Description);
 			}
 			
 			if (!FunctionWorldContext.IsEmpty())
 			{
-				EditorMetadata.RootStructMetadata->SetStringField(TEXT("worldContext"), FunctionWorldContext);
+				OutputEditorMetadata.RootStructMetadata->SetStringField(TEXT("worldContext"), FunctionWorldContext);
 			}
 		}
 		
@@ -131,11 +166,16 @@ public:
 		{
 			const FString PropertyName = Property->GetAuthoredName();
 
-			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(EditorMetadata.CurrentPropertyMemberPath, PropertyName, false);
+			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(OutputEditorMetadata.CurrentPropertyMemberPath, PropertyName, 
+				!EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct));
 			
-			const bool bIsPropertyFunctionWorldContext = (FunctionWorldContext == PropertyName);
+			const EVisitorStackElementFlags NewFlags = (FunctionWorldContext == PropertyName ?
+				EVisitorStackElementFlags::IsFunctionWorldContextProperty : 
+				EVisitorStackElementFlags::None);
 			
-			VisitFProperty(Property,	bIsPropertyFunctionWorldContext);
+			VisitorStack.Emplace(
+				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property), 
+				NewFlags, OutputEditorMetadata.CurrentPropertyMemberPath, PropertyFilter, nullptr);
 		}
 	}
 	
@@ -177,30 +217,39 @@ private:
 		// @todo Push into FObjectProperty via struct instance?
 		return nullptr;
 	}
-
-	FJsonSchemaEditorMetadata& EditorMetadata; 
 	
-	FJsonSchemaPropertyFilter PropertyFilter;
+	FVisitorStack VisitorStack;
+	FJsonSchemaEditorMetadata& OutputEditorMetadata; 
 };
 
 //
 // FJsonSchemaGeneratorEditor
 //
 
-/*static*/ void FJsonSchemaGeneratorEditor::FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-	FJsonSchemaEditorMetadata& OutEditorMetadata,
+/*static*/ FJsonSchemaEditorMetadata FJsonSchemaGeneratorEditor::FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
 	const FJsonSchemaPropertyFilter& PropertyFilter)
 {
-	UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(OutEditorMetadata.CurrentPropertyMemberPath, Property->GetAuthoredName(), false);
-
-	FJsonSchemaMetadataVisitor JsonSchemaMetadataVisitor(OutEditorMetadata, PropertyFilter);
-	JsonSchemaMetadataVisitor.VisitFProperty(Property);
+	FJsonSchemaEditorMetadata EditorMetadata;
+	
+	FJsonSchemaMetadataVisitor JsonSchemaMetadataVisitor(EditorMetadata, PropertyFilter);
+	JsonSchemaMetadataVisitor.VisitRoot(
+		FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property), 
+		FJsonSchemaMemberPath(*Property->GetAuthoredName()),
+		PropertyFilter);
+	
+	return EditorMetadata;
 }
 
-/*static*/ void FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
-	FJsonSchemaEditorMetadata& OutEditorMetadata,
+/*static*/ FJsonSchemaEditorMetadata FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
 	const FJsonSchemaPropertyFilter& PropertyFilter)
 {
-	FJsonSchemaMetadataVisitor JsonSchemaMetadataVisitor(OutEditorMetadata, PropertyFilter);
-	JsonSchemaMetadataVisitor.VisitUStruct(Struct, true);
+	FJsonSchemaEditorMetadata EditorMetadata;
+	
+	FJsonSchemaMetadataVisitor JsonSchemaMetadataVisitor(EditorMetadata, PropertyFilter);
+	JsonSchemaMetadataVisitor.VisitRoot(
+		FVisitorTarget(TInPlaceType<FValidConstUStruct>(), Struct), 
+		FJsonSchemaMemberPath(),
+		PropertyFilter);
+	
+	return EditorMetadata;
 }

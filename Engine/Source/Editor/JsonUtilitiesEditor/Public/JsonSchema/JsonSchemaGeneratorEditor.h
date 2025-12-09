@@ -17,18 +17,17 @@ public:
 	 * Usually not called by a developer directly. Used by the Runtime module via the Module Feature.
 	 * 
 	 * @param Property The property to collect metadata for.
-	 * @param OutEditorMetadata The collected property metadata.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
+	 * @return The collected property metadata.
 	 */
-	JSONUTILITIESEDITOR_API static void FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-		FJsonSchemaEditorMetadata& OutEditorMetadata,
+	JSONUTILITIESEDITOR_API static FJsonSchemaEditorMetadata FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter());
 
 	/**
 	 * Usually not called by a developer directly. Used by the Runtime module via the Module Feature.
 	 * 
 	 * Recursively walks Struct's property hierarchy, collecting editor-only meta-data like
-	 * tooltips and other Meta values, caching them in the cookable OutEditorMetadata.
+	 * tooltips and other Meta values, returning them in the cookable metadata.
 	 *
 	 * e.g:
 	 *
@@ -75,10 +74,9 @@ public:
 	 *			PropertyMetadata -> Person -> "The person to find the best friend of"
 	 *
 	 * @param Struct The type to collect property data for. Can be either UScriptStruct, UClass or UFunction.
-	 * @param OutEditorMetadata The collected property metadata.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
+	 * @return The collected property metadata.
 	 */
-	JSONUTILITIESEDITOR_API static void UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
-		FJsonSchemaEditorMetadata& OutEditorMetadata,
+	JSONUTILITIESEDITOR_API static FJsonSchemaEditorMetadata UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter());
 };

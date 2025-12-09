@@ -20,7 +20,7 @@ public:
 	JSONUTILITIES_API FJsonSchemaMemberPath(const FJsonSchemaMemberPath& InMemberPath);
 	JSONUTILITIES_API explicit FJsonSchemaMemberPath(FStringView InitialString);
 	
-	FJsonSchemaMemberPath& operator=(const FJsonSchemaMemberPath& Other);
+	JSONUTILITIES_API FJsonSchemaMemberPath& operator=(const FJsonSchemaMemberPath& Other);
 	
 	/**
 	 * Add a string to the end.

@@ -24,11 +24,9 @@ public:
 	JSONUTILITIES_API static IJsonUtilitiesModularFeature* Get();
 
 	
-	virtual void FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-		FJsonSchemaEditorMetadata& OutEditorMetadata,
+	virtual FJsonSchemaEditorMetadata FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter()) const = 0;
 
-	virtual void UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
-		FJsonSchemaEditorMetadata& OutEditorMetadata,
+	virtual FJsonSchemaEditorMetadata UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter()) const = 0;
 };
