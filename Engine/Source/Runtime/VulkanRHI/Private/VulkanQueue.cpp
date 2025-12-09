@@ -225,8 +225,7 @@ int32 FVulkanQueue::SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSigna
 
 	// Accumulate a list of the payloads we can submit
 	TArray<FVulkanPayload*> Payloads;
-	FVulkanPayload* Payload = nullptr;
-	while (PendingSubmission.Peek(Payload))
+	while (FVulkanPayload * Payload = PendingSubmission.Peek())
 	{
 		// We can only submit the payload if all its wait semas have been signaled
 		if (!CanBeProcessed(Payload))
@@ -509,12 +508,11 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 	}
 
 	int32 NumPayloads = 0;
-	FVulkanPayload* Payload = nullptr;
 	bool bSuccess;
 	do
 	{
 		bSuccess = false;
-		if (PendingInterrupt.Peek(Payload))
+		if (FVulkanPayload* Payload = PendingInterrupt.Peek())
 		{
 			if (Payload->TimelineSemaphoreValue <= CompletedTimelineSemaphoreValue)
 			{
@@ -543,19 +541,18 @@ int32 FVulkanQueue::ProcessInterruptQueue(uint64 Timeout)
 					CompletedTimelineSemaphoreValue = Payload->TimelineSemaphoreValue;
 				}
 			}
+
+			if (bSuccess)
+			{
+				++NumPayloads;
+
+				// Resolve any pending actions from the payload being completed
+				FVulkanDynamicRHI::Get().CompletePayload(Payload);
+
+				PendingInterrupt.Pop();
+				delete Payload;
+			}
 		}
-
-		if (bSuccess)
-		{
-			++NumPayloads;
-
-			// Resolve any pending actions from the payload being completed
-			FVulkanDynamicRHI::Get().CompletePayload(Payload);
-
-			PendingInterrupt.Pop();
-			delete Payload;
-		}
-
 	} while (bSuccess);
 
 	return NumPayloads;

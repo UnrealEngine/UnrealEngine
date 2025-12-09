@@ -103,11 +103,6 @@ public:
 		return CompletedTimelineSemaphoreValue;
 	}
 
-	void EnqueuePayload(FVulkanPayload* InPayload)
-	{
-		PendingSubmission.Enqueue(InPayload);
-	}
-
 	int32 SubmitQueuedPayloads(TMap<VkSemaphore, FBinarySemaphoreSignalInfo>& SignaledSemas);
 	int32 ProcessInterruptQueue(uint64 Timeout);
 
@@ -125,13 +120,6 @@ private:
 
 	void BindSparseResources(FVulkanPayload& Payload);
 
-	// Used by submission pipe which holds the proper locks to access this queue
-	FVulkanPayload* GetNextInterruptPayload()
-	{
-		FVulkanPayload* Payload = nullptr;
-		PendingInterrupt.Peek(Payload);
-		return Payload;
-	}
 	friend FVulkanDynamicRHI;
 
 	VkQueue Queue;
@@ -152,8 +140,38 @@ private:
 	VkPipelineStageFlags SupportedStages = VK_PIPELINE_STAGE_NONE;
 	VkAccessFlags SupportedAccess = VK_ACCESS_NONE;
 
-	TQueue<FVulkanPayload*, EQueueMode::Mpsc> PendingSubmission;
-	TQueue<FVulkanPayload*, EQueueMode::Spsc> PendingInterrupt;
+	class FVulkanPayloadQueue
+	{
+		TSpscQueue<FVulkanPayload*> Queue;
+
+	public:
+		void Enqueue(FVulkanPayload* Payload)
+		{
+			check(Payload);
+			Queue.Enqueue(Payload);
+		}
+
+		FVulkanPayload* Peek()
+		{
+			if (FVulkanPayload** PayloadPtr = Queue.Peek())
+			{
+				return *PayloadPtr;
+			}
+
+			return nullptr;
+		}
+
+		void Pop()
+		{
+			Queue.Dequeue();
+		}
+
+		auto begin() { return Queue.begin(); }
+		auto end  () { return Queue.end  (); }
+	};
+
+	FVulkanPayloadQueue PendingSubmission;
+	FVulkanPayloadQueue PendingInterrupt;
 
 	// The active timing struct on this queue. Updated / accessed by the interrupt thread.
 	FVulkanTiming* Timing = nullptr;

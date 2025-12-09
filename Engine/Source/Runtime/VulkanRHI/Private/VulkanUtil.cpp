@@ -604,27 +604,27 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 		};
 
 		Device->ForEachQueue([](FVulkanQueue& Queue)
+		{
+			TArray<FCheckpointDataNV> Checkpoints;
+			uint32 Num = 0;
+			const VkQueue QueueHandle = Queue.GetHandle();
+			VulkanDynamicAPI::vkGetQueueCheckpointDataNV(QueueHandle, &Num, nullptr);
+			if (Num > 0)
 			{
-				TArray<FCheckpointDataNV> Checkpoints;
-				uint32 Num = 0;
-				const VkQueue QueueHandle = Queue.GetHandle();
-				VulkanDynamicAPI::vkGetQueueCheckpointDataNV(QueueHandle, &Num, nullptr);
-				if (Num > 0)
+				Checkpoints.AddDefaulted(Num);
+				VulkanDynamicAPI::vkGetQueueCheckpointDataNV(QueueHandle, &Num, &Checkpoints[0]);
+				check(Num == Checkpoints.Num());
+				for (uint32 Index = 0; Index < Num; ++Index)
 				{
-					Checkpoints.AddDefaulted(Num);
-					VulkanDynamicAPI::vkGetQueueCheckpointDataNV(QueueHandle, &Num, &Checkpoints[0]);
-					check(Num == Checkpoints.Num());
-					for (uint32 Index = 0; Index < Num; ++Index)
-					{
-						check(Checkpoints[Index].sType == VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV);
-						FRHIBreadcrumbNode* Breadcrumb = (FRHIBreadcrumbNode*)Checkpoints[Index].pCheckpointMarker;
-						UE_LOG(LogVulkanRHI, Error, TEXT("[VK_NV_device_diagnostic_checkpoints] %i: Stage %s (0x%08x), %s"),
-							Index, VK_TYPE_TO_STRING(VkPipelineStageFlagBits, Checkpoints[Index].stage), Checkpoints[Index].stage,
-							*Breadcrumb->GetFullPath());
-					}
-					GLog->Panic();
+					check(Checkpoints[Index].sType == VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV);
+					FRHIBreadcrumbNode* Breadcrumb = (FRHIBreadcrumbNode*)Checkpoints[Index].pCheckpointMarker;
+					UE_LOG(LogVulkanRHI, Error, TEXT("[VK_NV_device_diagnostic_checkpoints] %i: Stage %s (0x%08x), %s"),
+						Index, VK_TYPE_TO_STRING(VkPipelineStageFlagBits, Checkpoints[Index].stage), Checkpoints[Index].stage,
+						*Breadcrumb->GetFullPath());
 				}
-			});
+				GLog->Panic();
+			}
+		});
 	}
 #endif // NV_AFTERMATH
 
@@ -635,46 +635,36 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 		FRHIBreadcrumbState BreadcrumbState;
 
 		Device->ForEachQueue([&QueueRanges, &BreadcrumbState, DeviceIndex](FVulkanQueue& Queue)
+		{
+			FVulkanDiagnosticBuffer* DiagnosticBuffer = Queue.GetDiagnosticBuffer();
+			if (DiagnosticBuffer)
 			{
-				FVulkanDiagnosticBuffer* DiagnosticBuffer = Queue.GetDiagnosticBuffer();
-				if (DiagnosticBuffer)
+				const EVulkanQueueType QueueType = Queue.GetQueueType();
+				const TCHAR* QueueName = GetVulkanQueueTypeName(QueueType);
+
+				ERHIPipeline Pipeline;
+				switch (QueueType)
 				{
-					const EVulkanQueueType QueueType = Queue.GetQueueType();
-					const TCHAR* QueueName = GetVulkanQueueTypeName(QueueType);
-
-					ERHIPipeline Pipeline;
-					switch (QueueType)
-					{
-					default: return; // Skip pipelines that the RHI doesn't handle
-					case EVulkanQueueType::Graphics:     Pipeline = ERHIPipeline::Graphics; break;
-					case EVulkanQueueType::AsyncCompute: Pipeline = ERHIPipeline::AsyncCompute; break;
-					}
-
-					TArray<FRHIBreadcrumbRange>& Ranges = QueueRanges.Add({ DeviceIndex, Pipeline });
-
-					// Pull all incomplete payloads from the pending interrupt queue.
-					TArray<FVulkanPayload*> Payloads;
-					{
-						FVulkanPayload* Payload;
-						while (Queue.PendingInterrupt.Dequeue(Payload))
-						{
-							Payloads.Add(Payload);
-						}
-					}
-
-					// Extract the breadcrumb ranges for these payloads.
-					for (FVulkanPayload* Payload : Payloads)
-					{
-						if (Payload->BreadcrumbRange)
-						{
-							Ranges.AddUnique(Payload->BreadcrumbRange);
-						}
-					}
-
-					BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerOut = DiagnosticBuffer->ReadMarkerOut();
-					BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerIn = DiagnosticBuffer->ReadMarkerIn();
+				default: return; // Skip pipelines that the RHI doesn't handle
+				case EVulkanQueueType::Graphics:     Pipeline = ERHIPipeline::Graphics; break;
+				case EVulkanQueueType::AsyncCompute: Pipeline = ERHIPipeline::AsyncCompute; break;
 				}
-			});
+
+				TArray<FRHIBreadcrumbRange>& Ranges = QueueRanges.Add({ DeviceIndex, Pipeline });
+
+				// Extract the breadcrumb ranges for the payloads still in the interrupt queue.
+				for (FVulkanPayload* Payload : Queue.PendingInterrupt)
+				{
+					if (Payload->BreadcrumbRange)
+					{
+						Ranges.AddUnique(Payload->BreadcrumbRange);
+					}
+				}
+
+				BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerOut = DiagnosticBuffer->ReadMarkerOut();
+				BreadcrumbState.Devices[DeviceIndex].Pipelines[Pipeline].MarkerIn = DiagnosticBuffer->ReadMarkerIn();
+			}
+		});
 
 		// Traverse the breadcrumb tree and log active GPU work
 		if (!QueueRanges.IsEmpty())
