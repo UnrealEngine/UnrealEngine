@@ -4,6 +4,7 @@
 #pragma once
 
 #include "uLang/Semantics/Definition.h"
+#include "uLang/Semantics/Effects.h"
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Common/Text/Symbol.h"
 #include "uLang/Common/Misc/Optional.h"
@@ -118,9 +119,14 @@ public:
         _bIsVar = true;
     }
 
-    void SetIsLive(bool bIsLive)
+    void SetValueDomainEffects(SEffectSet ValueDomainEffects)
     {
-        _bIsLive = bIsLive;
+        _ValueDomainEffects = ValueDomainEffects;
+    }
+
+    void SetIsLiveValue(bool bIsLiveValue)
+    {
+        _bIsLiveValue = bIsLiveValue;
     }
 
     const TOptional<SAccessLevel>& SelfVarAccessLevel() const
@@ -134,9 +140,25 @@ public:
         return GetPrototypeDefinition()->_bIsVar;
     }
 
+    SEffectSet ValueDomainEffects() const
+    {
+        return _ValueDomainEffects;
+    }
+
     bool IsLive() const
     {
-        return GetPrototypeDefinition()->_bIsLive;
+        const CDataDefinition* PrototypeDefinition = GetPrototypeDefinition();
+        return PrototypeDefinition->_ValueDomainEffects.HasAny(EEffect::reads) || PrototypeDefinition->_bIsLiveValue;
+    }
+
+    bool IsLiveValueDomain() const
+    {
+        return GetPrototypeDefinition()->_ValueDomainEffects.HasAny(EEffect::reads);
+    }
+
+    bool IsLiveValue() const
+    {
+        return GetPrototypeDefinition()->_bIsLiveValue;
     }
 
     SAccessLevel DerivedVarAccessLevel() const
@@ -178,7 +200,8 @@ private:
     const CTypeBase* _Type{nullptr};
     mutable bool _bPersistenceCompatConstraint{false};
     bool _bIsVar{false};
-    bool _bIsLive{false};
+    SEffectSet _ValueDomainEffects;
+    bool _bIsLiveValue{false};
     bool _bHasInitializer{false};
 };
 

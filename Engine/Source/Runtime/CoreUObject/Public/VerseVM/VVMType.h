@@ -40,25 +40,28 @@ private:
 	VTrivialType(FAllocationContext Context);
 };
 
-#define DECLARE_PRIMITIVE_TYPE(Name)                                                                                                                                                                     \
-	struct V##Name##Type : VType                                                                                                                                                                         \
-	{                                                                                                                                                                                                    \
-		DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);                                                                                                                                           \
-		COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;                                                                                             \
-                                                                                                                                                                                                         \
-		COREUOBJECT_API static TGlobalHeapPtr<V##Name##Type> Singleton;                                                                                                                                  \
-                                                                                                                                                                                                         \
-		static constexpr bool SerializeIdentity = false;                                                                                                                                                 \
-		static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                                               \
-		void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                                              \
-                                                                                                                                                                                                         \
-		static void Initialize(FAllocationContext Context);                                                                                                                                              \
-                                                                                                                                                                                                         \
-		COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs); \
-		COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);                                                                                    \
-                                                                                                                                                                                                         \
-	private:                                                                                                                                                                                             \
-		V##Name##Type(FAllocationContext Context);                                                                                                                                                       \
+#define DECLARE_PRIMITIVE_TYPE_BODY(Name)                                                                                                                                                            \
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);                                                                                                                                           \
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;                                                                                             \
+                                                                                                                                                                                                     \
+	COREUOBJECT_API static TGlobalHeapPtr<V##Name##Type> Singleton;                                                                                                                                  \
+                                                                                                                                                                                                     \
+	static constexpr bool SerializeIdentity = false;                                                                                                                                                 \
+	static void SerializeLayout(FAllocationContext Context, V##Name##Type*& This, FStructuredArchiveVisitor& Visitor);                                                                               \
+	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);                                                                                                              \
+                                                                                                                                                                                                     \
+	static void Initialize(FAllocationContext Context);                                                                                                                                              \
+                                                                                                                                                                                                     \
+	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSONImpl(FRunningContext, EValueJSONFormat, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback, uint32 RecursionDepth, FJsonObject* Defs); \
+	COREUOBJECT_API VValue FromJSONImpl(FRunningContext, const FJsonValue&, EValueJSONFormat, FFromJsonCallback);                                                                                    \
+                                                                                                                                                                                                     \
+private:                                                                                                                                                                                             \
+	V##Name##Type(FAllocationContext Context)
+
+#define DECLARE_PRIMITIVE_TYPE(Name)       \
+	struct V##Name##Type : VType           \
+	{                                      \
+		DECLARE_PRIMITIVE_TYPE_BODY(Name); \
 	}
 
 #define DECLARE_STRUCTURAL_TYPE(Name, Fields)                                                                                                                                                            \
@@ -94,13 +97,21 @@ private:
 		{                                                                                                                                                                                                \
 		}                                                                                                                                                                                                \
 	};
+
 #define DECLARE_STRUCTURAL_TYPE_FIELD(Name) Name
 #define DECLARE_STRUCTURAL_TYPE_PARAM(Name) VValue In##Name
 #define NAME_STRUCTURAL_TYPE_PARAM(Name) In##Name
 #define INIT_STRUCTURAL_TYPE_FIELD(Name) Name(Context, In##Name)
 
+struct VAnyType : VType
+{
+	DECLARE_PRIMITIVE_TYPE_BODY(Any);
+
+public:
+	bool SubsumesImpl(FAllocationContext, VValue);
+};
+
 DECLARE_PRIMITIVE_TYPE(Void);
-DECLARE_PRIMITIVE_TYPE(Any);
 DECLARE_PRIMITIVE_TYPE(Comparable);
 DECLARE_PRIMITIVE_TYPE(Logic);
 DECLARE_PRIMITIVE_TYPE(Rational);

@@ -287,11 +287,20 @@ uLang::CLogicalScope* CScope::GetEnclosingClassOrInterface()
     return nullptr;
 }
 
+static const CScope& RemoveModulePart(const CScope& Scope)
+{
+    if (Scope.GetKind() == CScope::EKind::ModulePart)
+    {
+        return *static_cast<const CModulePart&>(Scope).GetModule();
+    }
+    return Scope;
+}
+
 bool CScope::IsSameOrChildOf(const CScope* Other) const
 {
     for (const CScope* Scope = this; Scope; Scope = Scope->_Parent)
     {
-        if (Scope == Other)
+        if (&RemoveModulePart(*Scope) == &RemoveModulePart(*Other))
         {
             return true;
         }

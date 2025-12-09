@@ -1406,6 +1406,7 @@ struct VField
 {
 	TWriteBarrier<VUniqueString> Name;
 	TWriteBarrier<VValue> Value;
+	TWriteBarrier<VValue> ValueDomain;
 	bool bIsVar = false;
 };
 using VFields = TArray<VField>;
@@ -1421,7 +1422,7 @@ static bool SetFieldsAndConstruct(
 	VEmergentType* EmergentType = Object.GetEmergentType();
 	VShape* Shape = EmergentType->Shape.Get();
 	V_DIE_UNLESS(Shape != nullptr);
-	for (auto&& [FieldName, FieldValue, bIsVar] : Fields)
+	for (auto&& [FieldName, FieldValue, FieldValueDomain, bIsVar] : Fields)
 	{
 		bool bFieldCreated = Object.CreateField(Context, *FieldName);
 		V_DIE_UNLESS(bFieldCreated);
@@ -1431,7 +1432,7 @@ static bool SetFieldsAndConstruct(
 		if (bIsVar)
 		{
 			V_DIE_UNLESS(Field->Type == EFieldType::Offset);
-			VRef& Var = VRef::New(Context);
+			VRef& Var = VRef::New(Context, FieldValueDomain.Get());
 			Var.SetNonTransactionally(Context, FieldValue.Get());
 			Result = Object.SetField(Context, *FieldName, Var);
 		}
@@ -1462,7 +1463,7 @@ static bool SetFieldsAndConstruct(
 	VEmergentType* EmergentType = Object.GetEmergentType();
 	VShape* Shape = EmergentType->Shape.Get();
 	V_DIE_UNLESS(Shape != nullptr);
-	for (auto&& [FieldName, FieldValue, bIsVar] : Fields)
+	for (auto&& [FieldName, FieldValue, FieldValueDomain, bIsVar] : Fields)
 	{
 		bool bFieldCreated = Wrapper.CreateField(Context, *FieldName);
 		V_DIE_UNLESS(bFieldCreated);
@@ -1471,8 +1472,8 @@ static bool SetFieldsAndConstruct(
 		FOpResult Result;
 		if (bIsVar && Field->Type == EFieldType::FVerseProperty)
 		{
-			// TODO: share this var creation code with the interpreter using uverseclass
-			VRef& Var = VRef::New(Context);
+			// TODO: share this ref creation code with the interpreter using UVerseClass
+			VRef& Var = VRef::New(Context, FieldValueDomain.Get());
 			Var.SetNonTransactionally(Context, FieldValue.Get());
 			Result = Object.SetField(Context, *FieldName, Var);
 		}
@@ -1504,7 +1505,7 @@ static bool SetFieldsAndConstruct(
 
 	UVerseClass* VerseClass = CastChecked<UVerseClass>(Object->GetClass());
 	VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
-	for (auto&& [FieldName, FieldValue, bIsVar] : Fields)
+	for (auto&& [FieldName, FieldValue, FieldValueDomain, bIsVar] : Fields)
 	{
 		bool bFieldCreated = Wrapper.CreateField(Context, *FieldName);
 		V_DIE_UNLESS(bFieldCreated);
@@ -1526,7 +1527,7 @@ static bool SetFieldsAndConstruct(
 			case EFieldType::FVerseProperty:
 				if (bIsVar)
 				{
-					VRef& Var = VRef::New(Context);
+					VRef& Var = VRef::New(Context, FieldValueDomain.Get());
 					Var.SetNonTransactionally(Context, FieldValue.Get());
 					Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object)->Set(Context, Var);
 				}
@@ -1621,7 +1622,7 @@ VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue
 				bFail = true;
 				return;
 			}
-			Fields.Emplace(Entry.Name, TWriteBarrier<VValue>{Context, FieldValue}, Entry.IsVar());
+			Fields.Emplace(Entry.Name, TWriteBarrier<VValue>{Context, FieldValue}, TWriteBarrier<VValue>{}, Entry.IsVar());
 		});
 
 	if (bFail)

@@ -25,6 +25,7 @@ COREUOBJECT_API extern FOpErr StopInterpreterSentry;
 template <typename TVisitor>
 void VRefRareData::VisitReferencesImpl(TVisitor& Visitor)
 {
+	Visitor.Visit(Domain, TEXT("Domain"));
 	if (LiveTask)
 	{
 		if (LiveTask->ResumePC == &StopInterpreterSentry)
@@ -112,7 +113,7 @@ void VRef::AddAwaitTask(FAllocationContext Context, VTask& AwaitTask, const FOp&
 {
 	if (!RareData)
 	{
-		RareData.Set(Context, VRefRareData::New(Context));
+		RareData.Set(Context, VRefRareData::New(Context, {}));
 	}
 	RareData->AddAwaitTask(Context, AwaitTask, AwaitPC);
 }
@@ -131,7 +132,7 @@ void VRef::SerializeLayout(FAllocationContext Context, VRef*& This, FStructuredA
 {
 	if (Visitor.IsLoading())
 	{
-		This = &VRef::New(Context);
+		This = &VRef::New(Context, {});
 	}
 }
 
@@ -164,7 +165,7 @@ void VRef::SetLiveTask(FAllocationContext Context, VTask* Task)
 {
 	if (!RareData)
 	{
-		RareData.Set(Context, VRefRareData::New(Context));
+		RareData.Set(Context, VRefRareData::New(Context, {}));
 	}
 	RareData->SetLiveTask(Context, Task);
 }

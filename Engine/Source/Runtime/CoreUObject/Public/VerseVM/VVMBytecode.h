@@ -232,6 +232,7 @@ struct FValueOperand
 
 	V_FORCEINLINE bool IsRegister() const { return Index < UNINITIALIZED; }
 	V_FORCEINLINE bool IsConstant() const { return UNINITIALIZED < Index; }
+	V_FORCEINLINE explicit operator bool() const { return Index != UNINITIALIZED; }
 
 	V_FORCEINLINE FRegisterIndex& AsRegister()
 	{

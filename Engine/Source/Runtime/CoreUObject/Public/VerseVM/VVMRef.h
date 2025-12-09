@@ -72,9 +72,14 @@ struct VRefRareData : VCell
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> EmergentType;
 
-	static VRefRareData& New(FAllocationContext Context)
+	static VRefRareData& New(FAllocationContext Context, VValue Domain)
 	{
-		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VRefRareData))) VRefRareData{Context};
+		return *new (Context.Allocate(FHeap::DestructorSpace, sizeof(VRefRareData))) VRefRareData{Context, Domain};
+	}
+
+	VValue GetDomain() const
+	{
+		return Domain.Get();
 	}
 
 	VTask* GetLiveTask() const;
@@ -95,8 +100,9 @@ struct VRefRareData : VCell
 	}
 
 private:
-	explicit VRefRareData(FAllocationContext Context)
+	explicit VRefRareData(FAllocationContext Context, VValue Domain)
 		: VCell{Context, &EmergentType.Get(Context)}
+		, Domain{Context, Domain}
 	{
 		FHeap::ReportAllocatedNativeBytes(GetAllocatedSize());
 	}
@@ -116,6 +122,7 @@ private:
 
 	static bool ContainsAwaitTask(const VTask&, const FOp&);
 
+	TWriteBarrier<VValue> Domain;
 	TWriteBarrier<VTask> LiveTask;
 	TSet<FRefAwaiter> AwaiterBuffer;
 	FRefAwaiterHeader AwaiterHeader;
@@ -126,9 +133,9 @@ struct VRef : VHeapValue
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VRef& New(FAllocationContext Context)
+	static VRef& New(FAllocationContext Context, VValue Domain = {})
 	{
-		return *new (Context.AllocateFastCell(sizeof(VRef))) VRef(Context);
+		return *new (Context.AllocateFastCell(sizeof(VRef))) VRef(Context, Domain);
 	}
 
 	VValue Get(FAllocationContext Context)
@@ -148,6 +155,11 @@ struct VRef : VHeapValue
 	static void SerializeLayout(FAllocationContext Context, VRef*& This, FStructuredArchiveVisitor& Visitor);
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 	static constexpr bool InstancedCell = true;
+
+	VValue GetDomain() const
+	{
+		return RareData ? RareData->GetDomain() : VValue{};
+	}
 
 	VTask* GetLiveTask() const;
 
@@ -176,10 +188,11 @@ private:
 	VRestValue Value;
 	TWriteBarrier<VRefRareData> RareData;
 
-	explicit VRef(FAllocationContext Context)
+	explicit VRef(FAllocationContext Context, VValue Domain)
 		: VHeapValue{Context, &GlobalTrivialEmergentType.Get(Context)}
 		// TODO: Figure out what split depth meets here.
 		, Value{0}
+		, RareData{Context, Domain ? &VRefRareData::New(Context, Domain) : nullptr}
 	{
 	}
 };
@@ -204,7 +217,7 @@ VValue UnwrapTransparentRef(
 	}
 	if (AwaitPC)
 	{
-		VRef& NewRef = VRef::New(Context);
+		VRef& NewRef = VRef::New(Context, {});
 		NewRef.SetNonTransactionally(Context, Value);
 		NewRef.AddAwaitTask(Context, *Task, *AwaitPC);
 		Set(VValue::TransparentRef(NewRef));

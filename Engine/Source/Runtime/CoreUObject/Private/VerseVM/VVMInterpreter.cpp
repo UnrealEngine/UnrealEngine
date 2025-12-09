@@ -305,17 +305,17 @@ AUTORTFM_DISABLE static void CopyNamedArguments(
 	FAllocationContext Context,
 	uint32 NumNamedParams,
 	FNamedParam* NamedParams,
-	TArrayView<TWriteBarrier<VUniqueString>>* NamedArgs,
+	TArrayView<TWriteBarrier<VUniqueString>> NamedArgs,
 	NamedArgFunction GetNamedArg,
 	NamedStoreFunction StoreNamedArg)
 {
-	const uint32 NumNamedArgs = NamedArgs ? NamedArgs->Num() : 0;
+	const uint32 NumNamedArgs = NamedArgs.Num();
 	for (uint32 NamedParamIdx = 0; NamedParamIdx < NumNamedParams; ++NamedParamIdx)
 	{
 		VValue ValueToStore;
 		for (uint32 NamedArgIdx = 0; NamedArgIdx < NumNamedArgs; ++NamedArgIdx)
 		{
-			if (NamedParams[NamedParamIdx].Name.Get() == (*NamedArgs)[NamedArgIdx].Get())
+			if (NamedParams[NamedParamIdx].Name.Get() == NamedArgs[NamedArgIdx].Get())
 			{
 				ValueToStore = GetNamedArg(NamedArgIdx);
 				break;
@@ -332,7 +332,7 @@ AUTORTFM_DISABLE static void CopyArguments(
 	uint32 NumNamedParams,
 	uint32 NumArgs,
 	FNamedParam* NamedParams,
-	TArrayView<TWriteBarrier<VUniqueString>>* NamedArgs,
+	TArrayView<TWriteBarrier<VUniqueString>> NamedArgs,
 	ArgFunction GetArg,
 	StoreFunction StoreArg,
 	NamedArgFunction GetNamedArg,
@@ -395,7 +395,7 @@ AUTORTFM_DISABLE V_FORCEINLINE static VFrame& MakeFrameForCallee(
 	VValue Self,
 	VScope* Scope,
 	const uint32 NumArgs,
-	TArrayView<TWriteBarrier<VUniqueString>>* NamedArgs,
+	TArrayView<TWriteBarrier<VUniqueString>> NamedArgs,
 	ArgFunction GetArg,
 	NamedArgFunction GetNamedArg)
 {
@@ -530,9 +530,14 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 
+	static VValue GetOperand(VValue Value)
+	{
+		return Value.Follow();
+	}
+
 	static VValue GetOperand(const TWriteBarrier<VValue>& Value)
 	{
-		return Value.Get().Follow();
+		return GetOperand(Value.Get());
 	}
 
 	TArrayView<FValueOperand> GetOperands(TOperandRange<FValueOperand> Operands)
@@ -2313,14 +2318,12 @@ class AUTORTFM_DISABLE FInterpreter
 				VRestValue* Dest = nullptr;
 				TArray<TWriteBarrier<VValue>> ArgumentArray = {TWriteBarrier<VValue>(Context, *PMap), TWriteBarrier<VValue>(Context, Argument)};
 				TArrayView<TWriteBarrier<VValue>> Arguments = ArgumentArray;
-				TArrayView<TWriteBarrier<VUniqueString>> NamedArguments;
-				TArrayView<TWriteBarrier<VValue>> NamedArgumentValues;
 				CallFunction(
 					Function,
 					Function->Self.Follow(),
 					Arguments,
-					NamedArguments,
-					NamedArgumentValues,
+					TArrayView<TWriteBarrier<VUniqueString>>{},
+					TArrayView<TWriteBarrier<VValue>>{},
 					Dest,
 					NextPC,
 					IncomingEffectToken,
@@ -2345,15 +2348,81 @@ class AUTORTFM_DISABLE FInterpreter
 		V_DIE("Unsupported container type passed!");
 	}
 
+	template <typename OpType, typename GetFailureContextType>
+	FOpResult RefCallDomainImpl(
+		OpType& Op,
+		FOp*& NextPC,
+		VValue& IncomingEffectToken,
+		GetFailureContextType GetFailureContext,
+		VTask* CurrentTask,
+		FOp* CurrentAwaitPC,
+		VBatchedRefs* CurrentBatchedRefs)
+	{
+		VValue RefValue = GetOperand(Op.Ref);
+		REQUIRE_CONCRETE(RefValue);
+		VValue Argument = GetOperand(Op.Argument);
+		if (VRef* Ref = RefValue.DynamicCast<VRef>())
+		{
+			TArrayView<VValue> Arguments{&Argument, 1};
+			VValue Domain = Ref->GetDomain();
+			if (!Domain)
+			{
+				DEF(Op.Dest, Argument);
+				return {FOpResult::Return};
+			}
+			if (VFunction* Function = Domain.DynamicCast<VFunction>())
+			{
+				return CallFunction(
+					Function,
+					Function->Self.Get(),
+					Arguments,
+					TArrayView<TWriteBarrier<VUniqueString>>{},
+					TArrayView<TWriteBarrier<VValue>>{},
+					Op.Dest,
+					NextPC,
+					IncomingEffectToken,
+					GetFailureContext,
+					CurrentTask,
+					CurrentAwaitPC,
+					CurrentBatchedRefs);
+			}
+			VNativeFunction& NativeFunction = Domain.StaticCast<VNativeFunction>();
+			return CallNativeFunction(
+				Op,
+				&NativeFunction,
+				NativeFunction.Self.Get(),
+				Arguments,
+				Op.Dest,
+				NextPC,
+				IncomingEffectToken,
+				GetFailureContext,
+				CurrentTask,
+				CurrentAwaitPC,
+				CurrentBatchedRefs);
+		}
+		if (VNativeRef* NativeRef = RefValue.DynamicCast<VNativeRef>())
+		{
+			DEF(Op.Dest, Argument);
+			return {FOpResult::Return};
+		}
+		if (VAccessChain* AccessChain = RefValue.DynamicCast<VAccessChain>())
+		{
+			DEF(Op.Dest, Argument);
+			return {FOpResult::Return};
+		}
+		VCell* Cell = RefValue.ExtractCell();
+		V_DIE("Unexpected ref type %s", Cell ? *Cell->DebugName() : TEXT("VValue"));
+	}
+
 	// Caution: This function may return with a different frame, so register to
 	// value lookups must be performed before calling.
-	template <typename ArgumentsType, typename NamedArgumentsType, typename DestOperandType, typename GetFailureContextType>
+	template <typename ArgumentsType, typename NamedArgumentsType, typename NamedArgumentValuesType, typename DestOperandType, typename GetFailureContextType>
 	FOpResult CallFunction(
 		VFunction* Function,
 		VValue Self,
-		ArgumentsType& Arguments,
-		NamedArgumentsType& NamedArguments,
-		ArgumentsType& NamedArgumentValues,
+		ArgumentsType&& Arguments,
+		NamedArgumentsType&& NamedArguments,
+		NamedArgumentValuesType&& NamedArgumentValues,
 		DestOperandType Dest,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
@@ -2366,7 +2435,7 @@ class AUTORTFM_DISABLE FInterpreter
 		{
 			VFrame& NewFrame = MakeFrameForCallee(
 				Context, NextPC, State.Frame, MakeOperandReturnSlot(Dest), *Function->Procedure, Self, Function->ParentScope.Get(),
-				Arguments.Num(), &NamedArguments,
+				Arguments.Num(), NamedArguments,
 				[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
 				[&](uint32 NamedArg) { return GetOperand(NamedArgumentValues[NamedArg]); });
 			auto UpdateExecutionState = [&](FOp* PC, VFrame* Frame) {
@@ -2382,7 +2451,7 @@ class AUTORTFM_DISABLE FInterpreter
 			VFrame* CallerFrame = nullptr;
 			VFrame& NewFrame = MakeFrameForCallee(
 				Context, CallerPC, CallerFrame, MakeOperandReturnSlot(Dest), *Function->Procedure, Self, Function->ParentScope.Get(),
-				Arguments.Num(), &NamedArguments,
+				Arguments.Num(), NamedArguments,
 				[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
 				[&](uint32 NamedArg) { return GetOperand(NamedArgumentValues[NamedArg]); });
 			FInterpreter Interpreter(
@@ -2404,7 +2473,7 @@ class AUTORTFM_DISABLE FInterpreter
 		OpType& Op,
 		VNativeFunction* NativeFunction,
 		VValue Self,
-		ArgumentsType& Arguments,
+		ArgumentsType&& Arguments,
 		DestOperandType Dest,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
@@ -2647,8 +2716,6 @@ class AUTORTFM_DISABLE FInterpreter
 		V_DIE_IF(Callee.IsUninitialized());
 
 		TArrayView<TWriteBarrier<VValue>> Arguments = AccessChain.GetChain();
-		TArrayView<TWriteBarrier<VUniqueString>> NamedArguments;
-		TArrayView<TWriteBarrier<VValue>> NamedArgumentValues;
 
 		if (VFunction* Function = Callee.DynamicCast<VFunction>())
 		{
@@ -2656,8 +2723,8 @@ class AUTORTFM_DISABLE FInterpreter
 				Function,
 				Self,
 				Arguments,
-				NamedArguments,
-				NamedArgumentValues,
+				TArrayView<TWriteBarrier<VUniqueString>>{},
+				TArrayView<TWriteBarrier<VValue>>{},
 				Dest,
 				NextPC,
 				IncomingEffectToken,
@@ -3784,6 +3851,7 @@ class AUTORTFM_DISABLE FInterpreter
 		REQUIRE_CONCRETE(ObjectOperand);
 		VUniqueString& FieldName = *Op.Name.Get();
 		VValue ValueOperand = GetOperand(Op.Value);
+		VValue ValueDomainOperand = GetOperand(Op.ValueDomain);
 
 		VValue Self = ObjectOperand;
 		VNativeConstructorWrapper* Wrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>();
@@ -3820,7 +3888,7 @@ class AUTORTFM_DISABLE FInterpreter
 				case EFieldType::Offset:
 				{
 					checkSlow(Object->IsA<VValueObject>());
-					VRef& Var = VRef::New(Context);
+					VRef& Var = VRef::New(Context, ValueDomainOperand);
 					Var.SetNonTransactionally(Context, ValueOperand);
 					DEF(Object->GetFieldData(*EmergentType->CppClassInfo)[Field.Index], Var);
 					break;
@@ -3829,7 +3897,7 @@ class AUTORTFM_DISABLE FInterpreter
 				case EFieldType::FVerseProperty:
 				{
 					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
-					VRef& Var = VRef::New(Context);
+					VRef& Var = VRef::New(Context, ValueDomainOperand);
 					Var.SetNonTransactionally(Context, ValueOperand);
 					DEF(*Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo)), Var);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
@@ -3897,7 +3965,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 				case EFieldType::FVerseProperty:
 				{
-					VRef& Var = VRef::New(Context);
+					VRef& Var = VRef::New(Context, ValueDomainOperand);
 					Var.SetNonTransactionally(Context, ValueOperand);
 					VRestValue& Slot = *Field.UProperty->ContainerPtrToValuePtr<VRestValue>(NativeObject);
 					if (LIKELY(Slot.CanDefQuickly()) && GUObjectArray.IsDisregardForGC(NativeObject))
@@ -4959,7 +5027,7 @@ class AUTORTFM_DISABLE FInterpreter
 			return FOpResult::Error;
 		}
 
-		DEF(Op.Dest, VRef::New(Context));
+		DEF(Op.Dest, VRef::New(Context, GetOperand(Op.Domain)));
 	}
 	END_OP_CASE(NewRef)
 	BEGIN_OP_CASE(NewPersistentOrSessionWeakMapRef)
@@ -4975,6 +5043,7 @@ class AUTORTFM_DISABLE FInterpreter
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(SetFieldLive, SetFieldImpl, AwaitPC, BatchedRefs, GetOperand(Op.Task))
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSet, CallSetImpl, AwaitPC, BatchedRefs, {})
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSetLive, CallSetImpl, AwaitPC, BatchedRefs, GetOperand(Op.Task))
+	OP_IMPL_CAPTURES_EFFECT_TOKENS(RefCallDomain, AwaitPC, BatchedRefs)
 
 	OP(NewOption)
 	OP(Length)
@@ -5874,6 +5943,7 @@ class AUTORTFM_DISABLE FInterpreter
 						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(SetFieldLive, SetFieldImpl, Op.AwaitPC, Op.BatchedRefs.Get(), GetOperand(Op.Task))
 						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSet, CallSetImpl, Op.AwaitPC, Op.BatchedRefs.Get(), {})
 						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(CallSetLive, CallSetImpl, Op.AwaitPC, Op.BatchedRefs.Get(), GetOperand(Op.Task))
+						OP_IMPL_CAPTURES_EFFECT_TOKENS(RefCallDomain, Op.AwaitPC, Op.BatchedRefs.Get())
 
 						OP(Length)
 						OP(NewMutableArrayWithCapacity)
@@ -6173,12 +6243,10 @@ public:
 
 		FOp* CallerPC = &StopInterpreterSentry;
 		VFrame* CallerFrame = nullptr;
-		TArrayView<TWriteBarrier<VUniqueString>> NamedArgsViewStorage;
-		TArrayView<TWriteBarrier<VUniqueString>>* NamedArgsView = nullptr;
+		TArrayView<TWriteBarrier<VUniqueString>> NamedArgsView;
 		if (NamedArgs)
 		{
-			NamedArgsViewStorage = *NamedArgs;
-			NamedArgsView = &NamedArgsViewStorage;
+			NamedArgsView = *NamedArgs;
 		}
 		VFrame& Frame = MakeFrameForCallee(
 			Context, CallerPC, CallerFrame, &ReturnSlot, *Function.Procedure, Self, Function.ParentScope.Get(),
@@ -6270,12 +6338,10 @@ public:
 		FOpResult::EKind Result = FOpResult::Return;
 		if (VFunction* Callee = CalleeValue.DynamicCast<VFunction>())
 		{
-			TArrayView<TWriteBarrier<VUniqueString>> NamedArgsViewStorage;
-			TArrayView<TWriteBarrier<VUniqueString>>* NamedArgsView = nullptr;
+			TArrayView<TWriteBarrier<VUniqueString>> NamedArgsView;
 			if (NamedArgs)
 			{
-				NamedArgsViewStorage = *NamedArgs;
-				NamedArgsView = &NamedArgsViewStorage;
+				NamedArgsView = *NamedArgs;
 			}
 			VFrame& Frame = MakeFrameForCallee(
 				Context, CallerSpec.PC, CallerSpec.Frame, CallerSpec.ReturnSlot, *Callee->Procedure, Callee->Self.Get(), Callee->ParentScope.Get(),

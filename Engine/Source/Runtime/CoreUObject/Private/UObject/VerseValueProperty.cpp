@@ -242,7 +242,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		{
 			if (RestValue.IsUninitialized())
 			{
-				Verse::VRef& NewRef = Verse::VRef::New(Context);
+				Verse::VRef& NewRef = Verse::VRef::New(Context, {});
 				NewRef.SetNonTransactionally(Context, Result.Value);
 				RestValue.Set(Context, NewRef);
 			}
@@ -283,7 +283,8 @@ void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 
 				V_DIE_UNLESS(Result.IsReturn());
 				SrcValue = Verse::VValue::Melt(Context, Result.Value);
 
-				Verse::VRef& DestRef = Verse::VRef::New(Context);
+				V_DIE_UNLESS(!SrcRef->GetDomain());
+				Verse::VRef& DestRef = Verse::VRef::New(Context, {});
 				DestRef.SetNonTransactionally(Context, SrcValue);
 				SrcValue = DestRef;
 			}

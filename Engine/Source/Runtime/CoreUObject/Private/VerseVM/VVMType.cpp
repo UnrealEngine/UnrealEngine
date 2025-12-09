@@ -91,6 +91,12 @@ VTrivialType::VTrivialType(FAllocationContext Context)
 	DEFAULT_JSON(Name)
 
 DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Any)
+
+bool VAnyType::SubsumesImpl(FAllocationContext, VValue)
+{
+	return true;
+}
+
 DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Comparable)
 DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Function)
 DEFINE_PRIMITIVE_TYPE_DEFAULT_JSON(Range)
@@ -221,6 +227,7 @@ DEFINE_STRUCTURAL_TYPE_DEFAULT_JSON(Castable, TYPE_FIELDS)
 #define TYPE_FIELDS(Field) Field(ElementType)
 DEFINE_STRUCTURAL_TYPE(Array, TYPE_FIELDS)
 #undef TYPE_FIELDS
+
 TSharedPtr<FJsonValue> VArrayType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, FToJsonCallback Callback, uint32 RecursionDepth, FJsonObject* Defs)
 {
 	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();

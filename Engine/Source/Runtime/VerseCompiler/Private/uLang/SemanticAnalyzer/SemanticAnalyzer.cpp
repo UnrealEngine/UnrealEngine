@@ -1053,83 +1053,71 @@ public:
         CSymbol IdentifierSymbol;
     };
 
-    void DetectInaccessibleDependency(const CDefinition& Dependee, const CAstNode& AstNode, const Vst::Node* GlitchNode)
+    template <typename TFunction>
+    void VisitAllDefinitions(const CAstNode& AstNode, const CAstPackage* Package, TFunction F)
     {
         EAstNodeType NodeType = AstNode.GetNodeType();
         if (NodeType == EAstNodeType::Identifier_Class)
         {
-            DetectInaccessibleDependency(
-                Dependee,
-                *static_cast<const CExprIdentifierClass&>(AstNode).GetClass(*_Program)->_Definition,
-                GlitchNode);
+            F(*static_cast<const CExprIdentifierClass&>(AstNode).GetClass(*_Program)->_Definition);
         }
         else if (NodeType == EAstNodeType::Identifier_Module)
         {
-            DetectInaccessibleDependency(
-                Dependee,
-                *static_cast<const CExprIdentifierModule&>(AstNode).GetModule(*_Program),
-                GlitchNode);
+            F(*static_cast<const CExprIdentifierModule&>(AstNode).GetModule(*_Program));
         }
         else if (NodeType == EAstNodeType::Identifier_ModuleAlias)
         {
-            DetectInaccessibleDependency(
-                Dependee,
-                static_cast<const CExprIdentifierModuleAlias&>(AstNode)._ModuleAlias,
-                GlitchNode);
+            F(static_cast<const CExprIdentifierModuleAlias&>(AstNode)._ModuleAlias);
         }
         else if (NodeType == EAstNodeType::Identifier_Enum)
         {
-            DetectInaccessibleDependency(
-                Dependee,
-                *static_cast<const CExprEnumerationType&>(AstNode).GetEnumeration(*_Program),
-                GlitchNode);
+            F(*static_cast<const CExprEnumerationType&>(AstNode).GetEnumeration(*_Program));
         }
         else if (NodeType == EAstNodeType::Identifier_Interface)
         {
-            DetectInaccessibleDependency(
-                Dependee,
-                *static_cast<const CExprInterfaceType&>(AstNode).GetInterface(*_Program),
-                GlitchNode);
+            F(*static_cast<const CExprInterfaceType&>(AstNode).GetInterface(*_Program));
         }
         else if (NodeType == EAstNodeType::Identifier_Data)
         {
-            DetectInaccessibleDependency(
-                Dependee,
-                static_cast<const CExprIdentifierData&>(AstNode)._DataDefinition,
-                GlitchNode);
+            F(static_cast<const CExprIdentifierData&>(AstNode)._DataDefinition);
         }
         else if (NodeType == EAstNodeType::Identifier_TypeAlias)
         {
-            DetectInaccessibleDependency(
-                Dependee,
-                static_cast<const CExprIdentifierTypeAlias&>(AstNode)._TypeAlias,
-                GlitchNode);
+            F(static_cast<const CExprIdentifierTypeAlias&>(AstNode)._TypeAlias);
         }
         else if (NodeType == EAstNodeType::Identifier_Function)
         {
-            DetectInaccessibleDependency(
-                Dependee,
-                static_cast<const CExprIdentifierFunction&>(AstNode)._Function,
-                GlitchNode);
+            F(static_cast<const CExprIdentifierFunction&>(AstNode)._Function);
         }
         else if (NodeType == EAstNodeType::Identifier_OverloadedFunction)
         {
             const CExprIdentifierOverloadedFunction& Identifier = static_cast<const CExprIdentifierOverloadedFunction&>(AstNode);
             for (const CFunction* FunctionOverload : Identifier._FunctionOverloads)
             {
-                DetectInaccessibleDependency(
-                    Dependee,
-                    *FunctionOverload,
-                    GlitchNode);
+                F(*FunctionOverload);
             }
-            DetectInaccessibleTypeDependencies(
-                Dependee,
-                Identifier._TypeOverload,
-                GlitchNode);
+            if (Identifier._TypeOverload)
+            {
+                SemanticTypeUtils::VisitAllDefinitions(
+                    Identifier._TypeOverload,
+                    Package,
+                    [this, &F](const CDefinition& Definition, const CSymbol& /*DependencyName*/) {
+                        F(Definition);
+                    });
+            }
         }
-        AstNode.VisitChildrenLambda([this, &Dependee, GlitchNode](const SAstVisitor&, const CAstNode& AstNode)
-        {
-            DetectInaccessibleDependency(Dependee, AstNode, GlitchNode);
+        AstNode.VisitChildrenLambda([this, Package, &F](const SAstVisitor&, const CAstNode& AstNode) {
+            VisitAllDefinitions(AstNode, Package, F);
+        });
+    }
+
+    void DetectInaccessibleDependency(const CDefinition& Dependee, const CAstNode& AstNode, const Vst::Node* GlitchNode)
+    {
+        VisitAllDefinitions(AstNode, Dependee._EnclosingScope.GetPackage(), [&](const CDefinition& Definition) {
+            DetectInaccessibleDependency(
+                Dependee,
+                Definition,
+                GlitchNode);
         });
     }
 
@@ -1213,9 +1201,14 @@ public:
     // Apply DetectInaccessibleDependency to a type
     void DetectInaccessibleTypeDependencies(const CDefinition& Definition, const CTypeBase* DefinitionType, const Vst::Node* VstNode)
     {
+        TSet<const CDefinition*> VisitedDependencies;
+        DetectInaccessibleTypeDependencies(Definition, DefinitionType, VstNode, VisitedDependencies);
+    }
+
+    void DetectInaccessibleTypeDependencies(const CDefinition& Definition, const CTypeBase* DefinitionType, const Vst::Node* VstNode, TSet<const CDefinition*>& VisitedDependencies)
+    {
         if (DefinitionType && Definition.DerivedAccessLevel()._Kind == Cases<SAccessLevel::EKind::Public, SAccessLevel::EKind::Protected>)
         {
-            TSet<const CDefinition*> VisitedDependencies;
             SemanticTypeUtils::VisitAllDefinitions(DefinitionType, Definition._EnclosingScope.GetPackage(), [this, &Definition, VstNode, &VisitedDependencies](const CDefinition& Dependency, const CSymbol& /*DependencyName*/)
             {
                 if (!VisitedDependencies.Contains(&Dependency))
@@ -1766,6 +1759,21 @@ public:
         }
     }
 
+    bool HasFunctionValueDomain(const CDataDefinition& Definition) const
+    {
+        const CExprDefinition* Expression = Definition.GetAstNode();
+        const CExpressionBase* ValueDomain = Expression->ValueDomain();
+        if (!ValueDomain)
+        {
+            return false;
+        }
+        if (!ValueDomain->GetResultType(*_Program)->GetNormalType().IsA<CFunctionType>())
+        {
+            return false;
+        }
+        return true;
+    }
+
     //-------------------------------------------------------------------------------------------------
     void LinkDataDefinitionOverride(CDataDefinition* DataDefinition, const CTypeBase* DefinitionType, SmallDefinitionArray&& OverriddenDefinitions)
     {
@@ -1783,10 +1791,16 @@ public:
             }
             else
             {
+                if (HasFunctionValueDomain(*DataDefinition) || HasFunctionValueDomain(*OverriddenCandidate))
+                {
+                    AppendGlitch(
+                        *DataDefinition->GetAstNode(),
+                        EDiagnostic::ErrSemantic_Unimplemented,
+                        "Overriding data with a function as the type is not yet implemented.");
+                }
                 // If this member's type is a subtype of the overridden member's type, then it's
                 // a valid override.
                 const CTypeBase* OverriddenCandidateType = OverriddenCandidate->GetType();
-
                 if ((OverriddenCandidateType != nullptr) && IsSubtype(DefinitionType, OverriddenCandidateType))
                 {
                     OverriddenCandidates.Add(OverriddenCandidate);
@@ -3924,7 +3938,7 @@ private:
     void ValidateTypeIsNative(const CTypeBase* Type, EValidateTypeIsNativeContext Context, const CExpressionBase& DefineeAst)
     {
         const CTypeBase& Canonical = SemanticTypeUtils::Canonicalize(*Type);
-		const uLang::CNormalType& NormalType = Canonical.GetNormalType();
+        const uLang::CNormalType& NormalType = Canonical.GetNormalType();
         ValidateTypeIsNative(NormalType, Context, DefineeAst);
     }
 
@@ -8352,7 +8366,7 @@ private:
                 EDiagnostic::ErrSemantic_IncompatibleReturnValue,
                 "This function returns", "the function body's result");
 
-            if (MaybeTypeTypes(*Value)._Tag == ETypeTypesTag::NotType)
+            if (MaybeFunctionTypes(*Value)._Tag != Cases<ETypeTypesTag::Type, ETypeTypesTag::Error>)
             {
                 // Only allow eliding the return type if this function evaluates
                 // to a type - i.e., is a parametric type.
@@ -12969,9 +12983,9 @@ private:
         }
 
         const TSRef<CExpressionBase>& ValueExpr = OptionTypeFormer.GetInnerTypeAst();
-        STypeTypes ValueTypes = MaybeTypeTypes(*ValueExpr);
+        STypeTypes ValueTypes = MaybeFunctionTypes(*ValueExpr);
 
-        if (ValueTypes._Tag == ETypeTypeTag::NotType)
+        if (ValueTypes._Tag != Cases<ETypeTypeTag::Type, ETypeTypeTag::Error>)
         {
             // Could have tried to specify a named parameter - which is also an error since `?` is not needed
             if (ValueExpr->GetNodeType() == EAstNodeType::Identifier_Data)
@@ -14180,7 +14194,7 @@ private:
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Handle invoking a type as a function to cast to it: <type>[<expr>]
-        STypeTypes CalleeTypes = MaybeTypeTypes(*Invocation->GetCallee());
+        STypeTypes CalleeTypes = MaybeFunctionTypes(*Invocation->GetCallee());
         if (CalleeTypes._Tag == ETypeTypeTag::Type)
         {
             return AnalyzeInvokeType(*Invocation, CalleeTypes._NegativeType, CalleeTypes._PositiveType, ExprCtx);
@@ -15825,7 +15839,7 @@ private:
         // If the data member is a unique pointer, the initializer should be of the pointer's value type.
         const CTypeBase* NegativeMemberValueType = MemberInfo->Member->_NegativeType;
         const CTypeBase* PositiveMemberValueType = MemberInfo->Member->GetType();
-        if (MemberInfo->Member->IsVar())
+        if (MemberInfo->Member->IsVar() || MemberInfo->Member->IsLive())
         {
             const CPointerType& PositiveMemberPointerType = PositiveMemberValueType->GetNormalType().AsChecked<CPointerType>();
             NegativeMemberValueType = PositiveMemberPointerType.NegativeValueType();
@@ -16984,7 +16998,7 @@ private:
             MacroCallAst->SetName(Move(NewMacroName.AsRef()));
         }
 
-        STypeTypes NameTypeTypes = MaybeTypeTypes(*MacroCallAst->Name());
+        STypeTypes NameTypeTypes = MaybeFunctionTypes(*MacroCallAst->Name());
         if (NameTypeTypes._Tag == ETypeTypeTag::Type)
         {
             MaybeAppendAttributesNotAllowedError(*MacroCallAst->Name());
@@ -17468,7 +17482,7 @@ private:
             }
 
             // if the qualifier evaluated to a type, try to interpret it as a CNominalType
-            const STypeType QualifierTypeType = MaybeTypePositiveType(*Qualifier);
+            const STypeType QualifierTypeType = MaybeFunctionPositiveType(*Qualifier);
             if (QualifierTypeType._Tag == ETypeTypesTag::Type)
             {
                 ULANG_ENSUREF(QualifierTypeType._Type, "Invalid qualifier type!");
@@ -17482,7 +17496,7 @@ private:
                     AppendGlitch(ExpressionForGlitch, EDiagnostic::ErrSemantic_InvalidQualifier, "Qualifier does not refer to a scope.");
                 }
             }
-            else if (QualifierTypeType._Tag == ETypeTypesTag::NotType)
+            else if (QualifierTypeType._Tag != ETypeTypesTag::Error)
             {
                 if (CExprIdentifierFunction* IdentifierFunction = AsNullable<CExprIdentifierFunction>(Qualifier))
                 {
@@ -18156,7 +18170,7 @@ private:
                     EDiagnostic::ErrSemantic_Unsupported,
                     "`live` is not supported on `class` definitions.");
             }
-            DataDefinition->SetIsLive(true);
+            DataDefinition->SetIsLiveValue(true);
         }
 
         // Data definitions in interfaces need special care
@@ -18202,7 +18216,7 @@ private:
             else
             {
                 // <varies> implies <allocates> now, so we don't need to version the use of <allocates> here to cover
-                //  Verse version V0 -> V1
+                // Verse version V0 -> V1
                 SEffectSet RequiredEffects = EEffect::allocates;
                 RequireEffects(*DataDefAst, RequiredEffects, ExprCtx.AllowedEffects, "mutable data definition");
                 if (_Context._Scope->GetKind() == CScope::EKind::Class)
@@ -18217,11 +18231,6 @@ private:
                     }
                 }
             }
-        }
-        else if (DataDefinition->IsLive())
-        {
-            SEffectSet RequiredEffects = EEffect::allocates;
-            RequireEffects(*DataDefAst, RequiredEffects, ExprCtx.AllowedEffects, "live data definition");
         }
 
         DeferredRequireOverrideDoesntChangeAccessLevel(DataDefAst.As<CExpressionBase>(), *DataDefinition);
@@ -18247,17 +18256,46 @@ private:
             auto AnalyzeType = [this, DataDefAst, ExprCtx]
             {
                 TGuardValue<CScope*> ScopeGuard(_Context._Scope, &DataDefAst->_DataMember->_EnclosingScope);
+				_Context._DataMembers.Push(DataDefAst->_DataMember.Get());
+				TGuard DataMembersGuard([this] { _Context._DataMembers.Pop(); });
                 if (TSPtr<CExpressionBase> NewTypeAst = AnalyzeExpressionAst(DataDefAst->ValueDomain().AsRef(), ExprCtx.WithResultIsUsedAsType()))
                 {
                     DataDefAst->SetValueDomain(MoveIfPossible(NewTypeAst.AsRef()));
                 }
                 const TSPtr<CExpressionBase>& TypeAst = DataDefAst->ValueDomain();
-                STypeTypes DataTypes = GetTypeTypes(*TypeAst);
+                STypeTypes DataTypes = GetFunctionTypes(*TypeAst);
                 const CTypeBase* NegativeDataType = DataTypes._NegativeType;
                 const CTypeBase* PositiveDataType = DataTypes._PositiveType;
                 ValidateNonAttributeType(PositiveDataType, TypeAst->GetMappedVstNode());
+                DataDefAst->_DataMember->SetValueDomainEffects(DataTypes._Effects);
+
+                if (DataDefAst->_DataMember->IsLiveValueDomain() && !DataDefAst->_DataMember->IsVar() && !DataDefAst->_DataMember->IsLiveValue())
+                {
+                    AppendGlitch(*DataDefAst,
+                        EDiagnostic::ErrSemantic_Unsupported,
+                        "Functions with `reads` effect may only be used in type position on mutable data.");
+                }
+
                 if (DataDefAst->_DataMember->IsVar() || DataDefAst->_DataMember->IsLive())
                 {
+                    if (DataTypes._Tag == ETypeTypeTag::Function)
+                    {
+                        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst] {
+                            if (DataDefAst->_DataMember->IsNativeRepresentation())
+                            {
+                                AppendGlitch(*DataDefAst,
+                                    EDiagnostic::ErrSemantic_Unimplemented,
+                                    "Functions in type position on natively-represented mutable data is not yet implemented.");
+                            }
+                            if (DataDefAst->_DataMember->_OptionalAccessors)
+                            {
+                                AppendGlitch(*DataDefAst,
+                                    EDiagnostic::ErrSemantic_Unimplemented,
+                                    "Functions in type position on mutable data with custom accessors is not yet implemented.");
+                            }
+                        });
+                    }
+
                     const CPointerType& NegativePointerType = _Program->GetOrCreatePointerType(PositiveDataType, NegativeDataType);
                     const CPointerType& PositivePointerType = _Program->GetOrCreatePointerType(NegativeDataType, PositiveDataType);
                     const CReferenceType& PositiveReferenceType = _Program->GetOrCreateReferenceType(NegativeDataType, PositiveDataType);
@@ -18266,10 +18304,10 @@ private:
                     DataDefAst->SetResultType(PositiveDataType);
                     DataDefAst->Element()->SetResultType(&PositiveReferenceType);
                     auto VarOrLive = Cases<EAstNodeType::Definition_Var, EAstNodeType::Definition_Live>;
-                    ULANG_ASSERTF(
-                        DataDefAst->Element()->GetNodeType() == VarOrLive,
-                        "When defining mutable variable or live data, the left-hand side must be a variable or live definition node.");
-                    DataDefAst->Element().As<CExprUnaryOp>()->Operand()->SetResultType(&PositivePointerType);
+                    if (DataDefAst->Element()->GetNodeType() == VarOrLive)
+                    {
+                        DataDefAst->Element().As<CExprUnaryOp>()->Operand()->SetResultType(&PositivePointerType);
+                    }
                 }
                 else
                 {
@@ -18280,6 +18318,12 @@ private:
                     DataDefAst->_DataMember->SetType(PositiveDataType);
                     DataDefAst->SetResultType(PositiveDataType);
                     DataDefAst->Element()->SetResultType(PositiveDataType);
+                }
+
+                if (DataDefAst->_DataMember->IsLive())
+                {
+                    SEffectSet RequiredEffects = EEffect::allocates;
+                    RequireEffects(*DataDefAst, RequiredEffects, ExprCtx.AllowedEffects, "live data definition");
                 }
             };
 
@@ -18352,7 +18396,7 @@ private:
                     
                     if (DataDefAst->_DataMember->IsLive())
                     {
-                        RightCtx = RightCtx.With(EffectSets::Computes | EffectSets::Reads);
+                        RightCtx = RightCtx.With(RightCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Allocates | EffectSets::Reads));
                     }
 
                     TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
@@ -18367,18 +18411,19 @@ private:
                             MaybeScopeGuard.Emplace(_Context._Scope, _Context._Scope->CreateNestedControlScope().Get());
                         }
                     }
-                    if (DataDefAst->_DataMember->IsLive())
+                    if (DataDefAst->_DataMember->IsLiveValue())
                     {
                         LiveScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
                         MaybeScopeGuard.Emplace(_Context._Scope, LiveScope);
                     }
-                    TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, DataDefAst->_DataMember->IsLive()?
+                    TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, DataDefAst->_DataMember->IsLiveValue()?
                         DataDefAst.Get() :
                         _Context._Breakable};
                     if (TSPtr<CExpressionBase> NewValueAst = AnalyzeExpressionAst(DataDefAst->Value().AsRef(), RightCtx, RightExprArgs))
                     {
                         DataDefAst->SetValue(Move(NewValueAst.AsRef()));
                     }
+                    RequireEffects(*DataDefAst, DataDefAst->_DataMember->ValueDomainEffects(), RightCtx.AllowedEffects, "default value");
                 }
 
                 if (_Context._Scope->GetPackage()->_Role == EPackageRole::External)
@@ -18413,7 +18458,7 @@ private:
                         DataDefAst->SetValue(Move(NewValue.AsRef()));
                     }
 
-                    if (DataDefAst->_DataMember->IsLive())
+                    if (DataDefAst->_DataMember->IsLiveValue())
                     {
                         const CTypeBase* ValueType = DataDefAst->Value()->GetResultType(*_Program);
                         if (!Constrain(DataDefAst->Value()->GetResultType(*_Program), &_Program->_comparableType))
@@ -18787,8 +18832,34 @@ private:
                 ValidateTypeIsNative(DataMemberType, EValidateTypeIsNativeContext::Member, *DataDefAst);
             }
 
-            // Check that the type is accessible everywhere the definition is.
-            DetectInaccessibleTypeDependencies(*DataDefAst->_DataMember, DataDefAst->_DataMember->GetType(), DataDefAst->GetMappedVstNode());
+            TSet<const CDefinition*> VisitedDependencies;
+            DetectInaccessibleTypeDependencies(
+                *DataDefAst->_DataMember,
+                DataDefAst->_DataMember->GetType(),
+                DataDefAst->GetMappedVstNode(),
+                VisitedDependencies);
+            const CAstPackage* Package = DataDefAst->_DataMember->_EnclosingScope.GetPackage();
+            if (VerseFN::UploadedAtFNVersion::CheckAccessibilityOfValueDomain(Package->_UploadedAtFNVersion))
+            {
+                if (const CExpressionBase* ValueDomain = DataDefAst->ValueDomain())
+                {
+                    VisitAllDefinitions(
+                        *ValueDomain,
+                        Package,
+                        [&](const CDefinition& Definition) {
+                            uint32_t Num = VisitedDependencies.Num();
+                            VisitedDependencies.Insert(&Definition);
+                            if (Num == VisitedDependencies.Num())
+                            {
+                                return;
+                            }
+                            DetectInaccessibleDependency(
+                                *DataDefAst->_DataMember,
+                                Definition,
+                                DataDefAst->GetMappedVstNode());
+                        });
+                }
+            }
         });
 
         return Move(DataDefAst);
@@ -19746,7 +19817,7 @@ private:
                 CCaptureControlScope* LiveScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
                 Set._LiveScope = LiveScope;
                 MaybeScopeGuard.Emplace(_Context._Scope, LiveScope);
-                RightExprCtx = RightExprCtx.With(EffectSets::Computes | EffectSets::Reads);
+                RightExprCtx = RightExprCtx.With(EffectSets::Computes | EffectSets::Allocates | EffectSets::Reads);
                 bIsLive = true;
             }
         }
@@ -19922,8 +19993,9 @@ private:
     //-------------------------------------------------------------------------------------------------
     enum class ETypeTypesTag
     {
+        Function,
         Type,
-        NotType,
+        NotFunction,
         Error
     };
 
@@ -19932,6 +20004,7 @@ private:
         ETypeTypesTag _Tag;
         const CTypeBase* _NegativeType;
         const CTypeBase* _PositiveType;
+        SEffectSet _Effects;
     };
 
     void AppendExpectedTypeGlitch(const CExpressionBase& Expression)
@@ -19942,7 +20015,7 @@ private:
             CUTF8String("Expected a type, got %s instead.", Expression.GetErrorDesc().AsCString()));
     }
 
-    STypeTypes MaybeTypeTypes(const CTypeBase* Type)
+    STypeTypes MaybeFunctionTypes(const CTypeBase* Type)
     {
         // Check for an immediate `CTypeType`.
         if (const CTypeType* TypeType = Type->GetNormalType().AsNullable<CTypeType>())
@@ -19951,13 +20024,32 @@ private:
             return {
                 ETypeTypesTag::Type,
                 TypeType->NegativeType(),
-                TypeType->PositiveType() };
+                TypeType->PositiveType(),
+                EffectSets::Bot};
+        }
+        if (_BuildParams._TargetVM == SBuildParams::EWhichVM::VerseVM)
+        {
+            // Check for an immediate `CFunctionType`.
+            if (const CFunctionType* FunctionType = Type->GetNormalType().AsNullable<CFunctionType>())
+            {
+                // For now, only support `<computes><reads>` functions in type position.
+                if (!(EffectSets::Computes | EffectSets::Reads).HasAll(FunctionType->GetEffects()))
+                {
+                    const CUnknownType* UnknownType = _Program->GetDefaultUnknownType();
+                    return { ETypeTypesTag::NotFunction, UnknownType, UnknownType };
+                }
+                return {
+                    ETypeTypesTag::Function,
+                    &FunctionType->GetParamsType(),
+                    &FunctionType->GetReturnType(),
+                    FunctionType->GetEffects() };
+            }
         }
         // Otherwise, use more expensive subtyping check.
         if (!IsSubtype(Type, _Program->_typeType))
         {
             const CUnknownType* UnknownType = _Program->GetDefaultUnknownType();
-            return {ETypeTypesTag::NotType, UnknownType, UnknownType};
+            return {ETypeTypesTag::NotFunction, UnknownType, UnknownType};
         }
         CFlowType& NegativeFlowType1 = _Program->CreateNegativeFlowType();
         CFlowType& PositiveFlowType1 = _Program->CreatePositiveFlowType();
@@ -19971,33 +20063,44 @@ private:
         return {
             ETypeTypesTag::Type,
             &NegativeFlowType1,
-            &PositiveFlowType2};
+            &PositiveFlowType2,
+            EffectSets::Bot};
     }
 
-    STypeTypes MaybeTypeTypes(const CExpressionBase& Expression)
+    STypeTypes MaybeFunctionTypes(const CExpressionBase& Expression)
     {
         if (Expression.GetNodeType() == EAstNodeType::Error_)
         {
             const CTypeBase* Type = _Program->GetDefaultUnknownType();
             return {ETypeTypesTag::Error, Type, Type};
         }
-        const CTypeBase* TypeType = Expression.GetResultType(*_Program);
-        if (!TypeType)
+        const CTypeBase* Type = Expression.GetResultType(*_Program);
+        if (!Type)
         {
-            const CTypeBase* Type = _Program->GetDefaultUnknownType();
-            return {ETypeTypesTag::NotType, Type, Type};
+            const CTypeBase* UnknownType = _Program->GetDefaultUnknownType();
+            return {ETypeTypesTag::NotFunction, UnknownType, UnknownType };
         }
-        else if (SemanticTypeUtils::IsUnknownType(TypeType))
+        if (SemanticTypeUtils::IsUnknownType(Type))
         {
-            return {ETypeTypesTag::Error, TypeType, TypeType};
+            return {ETypeTypesTag::Error, Type, Type };
         }
-        return MaybeTypeTypes(TypeType);
+        return MaybeFunctionTypes(Type);
+    }
+
+    STypeTypes GetFunctionTypes(const CExpressionBase& Expression)
+    {
+        STypeTypes Result = MaybeFunctionTypes(Expression);
+        if (Result._Tag == ETypeTypesTag::NotFunction)
+        {
+            AppendExpectedTypeGlitch(Expression);
+        }
+        return Result;
     }
 
     STypeTypes GetTypeTypes(const CExpressionBase& Expression)
     {
-        STypeTypes Result = MaybeTypeTypes(Expression);
-        if (Result._Tag == ETypeTypesTag::NotType)
+        STypeTypes Result = MaybeFunctionTypes(Expression);
+        if (Result._Tag != Cases<ETypeTypesTag::Type, ETypeTypesTag::Error>)
         {
             AppendExpectedTypeGlitch(Expression);
         }
@@ -20012,33 +20115,32 @@ private:
         const CTypeBase* _Type;
     };
 
-
-    STypeType MaybeTypeNegativeType(const CExpressionBase& Expression)
+    STypeType MaybeFunctionNegativeType(const CExpressionBase& Expression)
     {
-        STypeTypes Result = MaybeTypeTypes(Expression);
+        STypeTypes Result = MaybeFunctionTypes(Expression);
         return {Result._Tag, Result._NegativeType};
     }
 
     STypeType GetTypeNegativeType(const CExpressionBase& Expression)
     {
-        STypeType Result = MaybeTypeNegativeType(Expression);
-        if (Result._Tag == ETypeTypesTag::NotType)
+        STypeType Result = MaybeFunctionNegativeType(Expression);
+        if (Result._Tag != Cases<ETypeTypesTag::Type, ETypeTypesTag::Error>)
         {
             AppendExpectedTypeGlitch(Expression);
         }
         return Result;
     }
 
-    STypeType MaybeTypePositiveType(const CExpressionBase& Expression)
+    STypeType MaybeFunctionPositiveType(const CExpressionBase& Expression)
     {
-        STypeTypes Result = MaybeTypeTypes(Expression);
+        STypeTypes Result = MaybeFunctionTypes(Expression);
         return {Result._Tag, Result._PositiveType};
     }
 
     STypeType GetTypePositiveType(const CExpressionBase& Expression)
     {
-        STypeType Result = MaybeTypePositiveType(Expression);
-        if (Result._Tag == ETypeTypesTag::NotType)
+        STypeType Result = MaybeFunctionPositiveType(Expression);
+        if (Result._Tag != Cases<ETypeTypesTag::Type, ETypeTypesTag::Error>)
         {
             AppendExpectedTypeGlitch(Expression);
         }

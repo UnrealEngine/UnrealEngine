@@ -1017,7 +1017,8 @@ namespace UnrealBuildTool
 			Inst("ResumeUnwind");
 
 			Inst("NewRef")
-				.Arg("Dest", Role.UnifyDef);
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Domain", Role.Use, Arity.Optional);
 			Inst("NewPersistentOrSessionWeakMapRef")
 				.Arg("Dest", Role.UnifyDef);
 
@@ -1040,6 +1041,15 @@ namespace UnrealBuildTool
 				.Arg("Ref", Role.Use)
 				.Arg("Value", Role.Use)
 				.Arg("Task", Role.Use)
+				.CapturesEffectTokens()
+				.CapturesAwaitPC()
+				.CapturesBatchedRefs()
+				.Suspends();
+
+			Inst("RefCallDomain")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Ref", Role.Use)
+				.Arg("Argument", Role.Use)
 				.CapturesEffectTokens()
 				.CapturesAwaitPC()
 				.CapturesBatchedRefs()
@@ -1264,6 +1274,7 @@ namespace UnrealBuildTool
 				.Arg("Object", Role.Use)
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Arg("Value", Role.Use)
+				.Arg("ValueDomain", Role.Use, Arity.Optional)
 				.Const("bCheckIfVariableAllocationIsAllowed", "bool")
 				.CapturesEffectTokens()
 				.CapturesAwaitPC()

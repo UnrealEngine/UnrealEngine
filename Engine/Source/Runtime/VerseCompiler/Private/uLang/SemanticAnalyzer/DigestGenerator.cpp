@@ -946,7 +946,22 @@ private:
             DecoratedNode = NameNode;
         }
 
-        TSRef<TypeSpec> TypeSpecNode = TSRef<TypeSpec>::New(NullWhence(), Move(DecoratedNode.AsRef()), GenerateForType(Type));
+        const CExpressionBase* ValueDomain = DataDefinition.GetIrNode()->ValueDomain();
+        ULANG_ASSERT(ValueDomain);
+        TSPtr<Node> ValueDomainNode;
+        if (ValueDomain->GetResultType(_Program)->GetNormalType().IsA<CFunctionType>())
+        {
+            ValueDomainNode = GenerateForExpression(DataDefinition.GetIrNode()->ValueDomain());
+        }
+        else
+        {
+            ValueDomainNode = GenerateForType(Type);
+        }
+        TSRef<TypeSpec> TypeSpecNode = TSRef<TypeSpec>::New(
+            NullWhence(),
+            Move(DecoratedNode.AsRef()),
+            Move(ValueDomainNode.AsRef()));
+
         // Is there a default value?
         if (DataDefinition.GetIrNode()->Value().IsValid())
         {
@@ -1630,7 +1645,6 @@ private:
                     _CurrentGlitchAst);
                 break;
             }
-
         }
         break;
 
@@ -1672,6 +1686,12 @@ private:
         {
             TSPtr<CExprIdentifierData> DataIdent = ExprValue.As<CExprIdentifierData>();
             ResultValue = GenerateUseOfDefinition(DataIdent->_DataDefinition).As<Node>();
+        }
+        break;
+        case EAstNodeType::Identifier_Function:
+        {
+            TSPtr<CExprIdentifierFunction> FunctionIdent = ExprValue.As<CExprIdentifierFunction>();
+            ResultValue = GenerateUseOfDefinition(FunctionIdent->_Function).As<Node>();
         }
         break;
 
@@ -1745,7 +1765,6 @@ private:
         case EAstNodeType::Identifier_Interface:
         case EAstNodeType::Identifier_TypeAlias:
         case EAstNodeType::Identifier_TypeVariable:
-        case EAstNodeType::Identifier_Function:
         case EAstNodeType::Identifier_OverloadedFunction:
         case EAstNodeType::Identifier_Self:
         case EAstNodeType::Identifier_Local:

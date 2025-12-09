@@ -219,8 +219,14 @@ ULANG_FORCEINLINE uint32_t GetTypeHash(const SEffectSet& Effects)
 
 namespace EffectSets
 {
+    constexpr SEffectSet Bot{};
+    constexpr SEffectSet Top = Bot
+#define VISIT(Name) | EEffect::Name
+        VERSE_ENUM_EFFECTS(VISIT);
+#undef VISIT
+
     // Singular effects
-    constexpr SEffectSet Converges          = SEffectSet{};
+    constexpr SEffectSet Converges          = Bot;
     constexpr SEffectSet Suspends           = EEffect::suspends;
     constexpr SEffectSet Computes           = EEffect::diverges;
     constexpr SEffectSet NoRollback         = EEffect::no_rollback;
