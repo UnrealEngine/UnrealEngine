@@ -51,10 +51,7 @@ public:
 	uint8 bOverride_DumpGpuCaptureFilePathFormat : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
-	uint8 bOverride_DumpGpuCapturePassPathFilters : 1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
-	uint8 bOverride_DumpGpuCaptureResourcesFilters : 1;
+	uint8 bOverride_DumpGpuCaptureUnifiedPassResourceFilters : 1;
 
 	/** 
 	* If true, automatically trigger RenderDoc to capture rendering information. RenderDoc plugin must be enabled, 
@@ -108,17 +105,11 @@ public:
 
 	/**
 	* If bCaptureFramesWithDumpGpu is true, wildcard enabled filters to apply to the path of the passes to dump.
-	* Support multiple filters separated by "|". For example : *PostProcessing/DOF*|*PostProcessing/MotionBlur*
+	* Syntax: Separate pass names to resources with "@". Filter multiple passes:resources by separating them with "|" 
+	* Example: "*TileClassificationMark*@StochasticLighting.EncodedReprojectionVector|*TemporalAccumulation*@MegaLights.ResolvedDiffuseLighting"
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DumpGPU", meta = (EditCondition = "bOverride_DumpGpuCapturePassPathFilters"))
-	FString DumpGpuCapturePassPathFilters = TEXT("*");
-
-	/**
-	* If bCaptureFramesWithDumpGpu is true, wildcard enabled filters to apply to the resources to dump.
-	* Support multiple filters separated by "|". For example : MegaLights.ResolvedDiffuseLighting|MegaLights.ResolvedSpecularLighting
-	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DumpGPU", meta = (EditCondition = "bOverride_DumpGpuCaptureResourcesFilters"))
-	FString DumpGpuCaptureResourcesFilters = TEXT("*");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DumpGPU", meta = (EditCondition = "bOverride_DumpGpuCaptureUnifiedPassResourceFilters"))
+	FString DumpGpuCaptureUnifiedPassResourceFilters = TEXT("*");
 };
 
 #undef UE_API
