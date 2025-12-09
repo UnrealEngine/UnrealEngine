@@ -162,7 +162,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		if (!BaseMaterial->MaterialSource)
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant> MaterialNode = new UE::Mutable::Private::NodeMaterialConstant();
-			MaterialNode->MaterialId = GenerationContext.AddPassthroughObject(*GenerationContext.CurrentReferencedMaterial.Get());
+			MaterialNode->MaterialId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*GenerationContext.CurrentReferencedMaterial.Get());
 
 			BaseMaterial->MaterialSource = MaterialNode;
 		}
@@ -426,7 +426,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		{
 			MaterialNode = new UE::Mutable::Private::NodeMaterialConstant();
 			GenerationContext.CurrentReferencedMaterial = TStrongObjectPtr(Material);
-			MaterialNode->MaterialId = GenerationContext.AddPassthroughObject(*Material);
+			MaterialNode->MaterialId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*Material);
 
 			// Store the parameter that needs to be processed
 			const FMaterialBreakParameter CurrentBreakParameter = GenerationContext.GetCurrentMaterialBreakParameter();
@@ -872,7 +872,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 	{
 		//This node will add a default value in case of error
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant> ConstantValue = new UE::Mutable::Private::NodeMaterialConstant();
-		ConstantValue->MaterialId = GenerationContext.AddPassthroughObject(*GenerationContext.CurrentReferencedMaterial.Get());
+		ConstantValue->MaterialId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*GenerationContext.CurrentReferencedMaterial.Get());
 
 		Result = ConstantValue;
 

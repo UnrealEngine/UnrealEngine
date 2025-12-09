@@ -960,7 +960,6 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 			ModelResources->RuntimeReferencedTextures.Add(Pair.Key);
 		}
 
-		ModelResources->PassthroughObjects = MoveTemp(GenerationContext.PassthroughObjects);
 		ModelResources->TextureParameterDefaultValues = MoveTemp(GenerationContext.TextureParameterDefaultValues);
 		ModelResources->SkeletalMeshParameterDefaultValues = MoveTemp(GenerationContext.SkeletalMeshParameterDefaultValues);
 		ModelResources->MaterialParameterDefaultValues = MoveTemp(GenerationContext.MaterialParameterDefaultValues);
@@ -1673,6 +1672,8 @@ void FCustomizableObjectCompiler::FinishCompilationTask()
 	// Second part of model resources can be filled now.
 	{
 		TObjectPtr<UModelResources> ModelResources = PlatformData->ModelResources.Get();
+
+		ModelResources->PassthroughObjects = MoveTemp(CompilationContext->PassthroughObjectFactory.GetAll());
 
 		ModelResources->ExternalOperations = MoveTemp(CompileTask->ExternalOperations);
 

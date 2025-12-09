@@ -1776,7 +1776,7 @@ UE::Mutable::Private::TManagedPtr<UE::Mutable::Private::FImage> GenerateImageCon
 
 	if (bIsReference)
 	{
-		Id = GenerationContext.AddPassthroughObject(*Texture);
+		Id = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*Texture);
 	}
 	else if (bIsCompileTime)
 	{
@@ -1967,24 +1967,3 @@ uint32 GetTypeHash(const FSharedSurfaceKey& Key)
 }
 
 
-UE::Mutable::Private::PASSTHROUGH_ID FMutableGraphGenerationContext::AddPassthroughObject(UObject& Object)
-{
-	TSoftObjectPtr<UObject> SoftObjectPtr(&Object);
-		
-	UE::Mutable::Private::PASSTHROUGH_ID Id = UE::Mutable::Private::GetPassthroughId(SoftObjectPtr);
-	while (TSoftObjectPtr<UObject>* PassthroughObject = PassthroughObjects.Find(Id))
-	{
-		if (*PassthroughObject == &Object)
-		{
-			return Id;
-		}
-		else
-		{
-			++Id;
-		}
-	}
-	
-	PassthroughObjects.Add(Id, SoftObjectPtr);
-
-	return Id;
-}

@@ -13,6 +13,7 @@
 #include "MuCO/LoadUtils.h"
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/ExtensionDataCompilerInterface.h"
+#include "MuCOE/PassthroughObjectFactory.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
@@ -612,6 +613,8 @@ struct FMutableCompilationContext
 
 	/** Bone identifiers that had a collision. */
 	TMap<FString, UE::Mutable::Private::FBoneName> RemappedBoneNames;
+	
+	UE::Mutable::Private::FPassthroughObjectFactory PassthroughObjectFactory;
 
 private:
 
@@ -791,8 +794,6 @@ struct FMutableGraphGenerationContext
 	// Cache of runtime pass-through images and their IDs used in the core to identify them
 	// These textures will become mutable images in the compiled model.
 	TMap<TSoftObjectPtr<UTexture2D>, FGeneratedReferencedTexture> CompileTimeTextureMap;
-
-	TMap<UE::Mutable::Private::PASSTHROUGH_ID, TSoftObjectPtr<UObject>> PassthroughObjects;
 	
 	// Mutable meshes already build for source UStaticMesh or USkeletalMesh.
 	struct FGeneratedMeshData
@@ -877,8 +878,6 @@ struct FMutableGraphGenerationContext
 
 	/** Get the reference skeletal mesh associated to the current mesh component being generated */
 	FMutableComponentInfo* GetCurrentComponentInfo();
-
-	UE::Mutable::Private::PASSTHROUGH_ID AddPassthroughObject(UObject& Object);
 	
 	UObject* LoadObject(const FSoftObjectPtr& SoftObject);
 	

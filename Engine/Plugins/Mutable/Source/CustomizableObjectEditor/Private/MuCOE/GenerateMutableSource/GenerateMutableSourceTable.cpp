@@ -399,7 +399,7 @@ bool FillTableColumn(const UCustomizableObjectNodeTable* TableNode, UE::Mutable:
 					CurrentColumn = MutableTable->AddColumn(ColumnName, UE::Mutable::Private::ETableColumnType::Material);
 				}
 
-				int32 ReferenceMaterialId = GenerationContext.AddPassthroughObject(*MaterialInstance);
+				int32 ReferenceMaterialId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*MaterialInstance);
 				MutableTable->SetCell(CurrentColumn, RowId, ReferenceMaterialId);
 
 				return true;
@@ -1198,7 +1198,7 @@ bool GenerateNoneRow(const UCustomizableObjectNodeTable& TableNode, const UEdGra
 			ColumnId = MutableTable->AddColumn(ColumnName, UE::Mutable::Private::ETableColumnType::Material);
 		}
 
-		int32 MaterialId = GenerationContext.AddPassthroughObject(*GenerationContext.CurrentReferencedMaterial.Get());
+		int32 MaterialId = GenerationContext.CompilationContext->PassthroughObjectFactory.Add(*GenerationContext.CurrentReferencedMaterial.Get());
 		MutableTable->SetCell(ColumnId, RowId, MaterialId);
 	}
 	else if (Pin->PinType.PinCategory == Schema->PC_Color)
