@@ -92,8 +92,19 @@ namespace UnrealBuildTool
 	/// </summary>
 	public static class AndroidExports
 	{
+		private static AndroidToolChain? CachedToolChain;
+		private static AndroidToolChain GetToolChain(FileReference ProjectFile, ILogger Logger)
+		{
+			if (CachedToolChain == null || !CachedToolChain.Equals(ProjectFile, Logger))
+			{
+				CachedToolChain = new AndroidToolChain(ProjectFile, Logger);
+			}
+
+			return CachedToolChain;
+		}
+
 		/// <summary>
-		/// 
+		///
 		/// </summary>
 		/// <param name="ProjectFile"></param>
 		/// <param name="InForcePackageData"></param>
@@ -104,7 +115,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// 
+		///
 		/// </summary>
 		/// <returns></returns>
 		public static bool ShouldMakeSeparateApks()
@@ -113,7 +124,7 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// 
+		///
 		/// </summary>
 		/// <param name="NDKArch"></param>
 		/// <returns></returns>
@@ -123,19 +134,80 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
-		/// 
+		///
 		/// </summary>
 		/// <param name="SourceFile"></param>
 		/// <param name="TargetFile"></param>
 		/// <param name="Logger">Logger for output</param>
-		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger)
+		/// <param name="bStripAll">Whether to strip unneeded symbols or just debug symbols</param>
+		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger, bool bStripAll = false)
 		{
-			AndroidToolChain ToolChain = new AndroidToolChain(null, Logger);
-			ToolChain.StripSymbols(SourceFile, TargetFile, Logger);
+			AndroidToolChain.StripSymbols(SourceFile, TargetFile, Logger, bStripAll);
 		}
 
 		/// <summary>
-		/// 
+		/// Replaces a shared object file within an apk, copying the resulting apk to a requested destination
+		/// </summary>
+		/// <param name="SourceApk">Base apk</param>
+		/// <param name="TargetApk">Output location</param>
+		/// <param name="SOFile">The so file to replace</param>
+		/// <param name="RelativeSOFile">Path of the new SO file, relative to the apk</param>
+		/// <param name="Logger">Logger</param>
+		public static void ReplaceSO(FileReference SourceApk, FileReference TargetApk, FileReference SOFile, string RelativeSOFile, ILogger Logger)
+		{
+			UEDeployAndroid.CopyAPKAndReplaceSO(SourceApk, TargetApk, SOFile, RelativeSOFile, Logger);
+		}
+
+		/// <summary>
+		/// Signs the source APK for debug/development usage
+		/// </summary>
+		/// <param name="ProjectFile">UE Project file</param>
+		/// <param name="SourceApkFile">APK to sign</param>
+		/// <param name="TargetApkFile">Location the signed APK is output to</param>
+		/// <param name="Logger">Logger for output</param>
+		/// <param name="bZipAlign">Whether or not to align the zip before signing</param>
+		public static void SignDebugApk(FileReference ProjectFile, FileReference SourceApkFile, FileReference TargetApkFile, ILogger Logger, bool bZipAlign = false)
+		{
+			if (ProjectFile == null || !FileReference.Exists(ProjectFile))
+			{
+				throw new BuildException("Failed to sign apk. Project file reference is null or it does not exist");
+			}
+			if (SourceApkFile == null || !FileReference.Exists(SourceApkFile))
+			{
+				throw new BuildException("Failed to sign apk. Source file reference is null or it does not exist");
+			}
+			if (TargetApkFile == null)
+			{
+				throw new BuildException("Failed to sign apk. Target file reference is null");
+			}
+
+			GetToolChain(ProjectFile, Logger).SignApk(SourceApkFile, TargetApkFile, bZipAlign);
+		}
+
+		/// <summary>
+		/// Obtains the version of Android build tools
+		/// </summary>
+		/// <param name="ProjectFile">UE project file</param>
+		/// <param name="Logger">Logger for output</param>
+		/// <returns>Version of Android build tools</returns>
+		public static string GetBuildToolsVersion(FileReference ProjectFile, ILogger Logger)
+		{
+			return GetToolChain(ProjectFile, Logger).GetBuildToolsVersion();
+		}
+
+		/// <summary>
+		/// Obtains the path of Android build tools
+		/// </summary>
+		/// <param name="ProjectFile">UE project file</param>
+		/// <param name="Logger">Logger for output</param>
+		/// <returns>Path to Android build tools</returns>
+		public static string GetBuildToolsPath(FileReference ProjectFile, ILogger Logger)
+		{
+			return GetToolChain(ProjectFile, Logger).GetBuildToolsPath();
+		}
+
+		/// <summary>
+		///
 		/// </summary>
 		/// <param name="Target"></param>
 		/// <param name="Logger"></param>

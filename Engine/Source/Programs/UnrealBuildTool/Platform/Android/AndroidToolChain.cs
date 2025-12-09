@@ -17,6 +17,9 @@ namespace UnrealBuildTool
 	{
 		// Minimum NDK API level to allow
 		public const int MinimumNDKAPILevel = 26;
+		public const int MinimumBestVersion = (28 << 24) | (0 << 16) | (3 << 8);
+		public const string MinimumBestVersionString = "28.0.3";
+		public const string FallbackBestVersionString = "35.0.1";
 
 		// this is architectures with the dash, which we match in filenames that have inlined arch name
 		public static readonly Dictionary<UnrealArch, string> AllCpuSuffixes = new()
@@ -249,6 +252,11 @@ namespace UnrealBuildTool
 
 			GCCToolchainPath = DirectoryReference.FromString(Path.Combine(NDKPath!, @"toolchains/llvm", ArchitecturePath!))!;
 			SysrootPath = DirectoryReference.FromString(Path.Combine(NDKPath!, @"toolchains/llvm", ArchitecturePath!, "sysroot").Replace("\\", "/"))!;
+		}
+
+		public bool Equals(FileReference InProjectFile, ILogger InLogger)
+		{
+			return ProjectFile == InProjectFile && Logger == InLogger;
 		}
 
 		IEnumerable<string> AdditionalPaths(CppRootPaths Roots)
@@ -1430,7 +1438,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public virtual string GetStripPath(FileReference SourceFile)
+		public static string GetStripPath(FileReference SourceFile)
 		{
 			string StripExe;
 			if (SourceFile.FullName.Contains("-arm64"))
@@ -1453,20 +1461,188 @@ namespace UnrealBuildTool
 			return StripExe;
 		}
 
-		public void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger)
+		public string GetBuildToolsVersion()
 		{
-			if (SourceFile != TargetFile)
+			string HomePath = Environment.ExpandEnvironmentVariables("%ANDROID_HOME%");
+			if (string.IsNullOrEmpty(HomePath))
 			{
-				// Strip command only works in place so we need to copy original if target is different
-				File.Copy(SourceFile.FullName, TargetFile.FullName, true);
+				throw new BuildException("Failed to find %ANDROID_HOME%. Ensure environment is configured properly");
 			}
 
+			string? BestVersionString = null;
+			uint BestVersion = 0;
+
+			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
+			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "BuildToolsOverride", out BestVersionString);
+
+			if (BestVersionString == null || String.IsNullOrEmpty(BestVersionString) || BestVersionString == "latest")
+			{
+				// get a list of the directories in build-tools.. may be more than one set installed (or none which is bad)
+				string[] Subdirs = Directory.GetDirectories(Path.Combine(HomePath, "build-tools"));
+				if (Subdirs.Length == 0)
+				{
+					throw new BuildException("Failed to find %ANDROID_HOME%/build-tools subdirectory. Run SDK manager and install build-tools.");
+				}
+
+				// valid directories will have a source.properties with the Pkg.Revision (there is no guarantee we can use the directory name as revision)
+				foreach (string CandidateDir in Subdirs)
+				{
+					string AaptFilename = Path.Combine(CandidateDir, OperatingSystem.IsWindows() ? "aapt.exe" : "aapt");
+					string RevisionString = "";
+					uint RevisionValue = 0;
+
+					if (File.Exists(AaptFilename))
+					{
+						string SourcePropFilename = Path.Combine(CandidateDir, "source.properties");
+						if (File.Exists(SourcePropFilename))
+						{
+							string[] PropertyContents = File.ReadAllLines(SourcePropFilename);
+							foreach (string PropertyLine in PropertyContents)
+							{
+								if (PropertyLine.StartsWith("Pkg.Revision="))
+								{
+									RevisionString = PropertyLine.Substring(13);
+									RevisionValue = GetRevisionValue(RevisionString);
+									break;
+								}
+							}
+						}
+					}
+
+					// remember it if newer version or haven't found one yet
+					if (RevisionValue > BestVersion || BestVersionString == null)
+					{
+						BestVersion = RevisionValue;
+						BestVersionString = RevisionString;
+					}
+				}
+			}
+
+			if (BestVersionString == null)
+			{
+				BestVersionString = FallbackBestVersionString;
+				Logger.LogWarning("Failed to find %ANDROID_HOME%/build-tools subdirectory. Will attempt to use {BestVersionString}.", BestVersionString);
+			}
+
+			BestVersion = GetRevisionValue(BestVersionString);
+
+			// With Gradle enabled, use at least the minimum version (will be installed by Gradle if missing)
+			if (BestVersion < MinimumBestVersion)
+			{
+				BestVersionString = MinimumBestVersionString;
+			}
+
+			return BestVersionString;
+		}
+
+		public string GetBuildToolsPath()
+		{
+			string HomePath = Environment.ExpandEnvironmentVariables("%ANDROID_HOME%");
+			return Path.Combine(HomePath, "build-tools", GetBuildToolsVersion());
+		}
+
+		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, UnrealArch UnrealArch, ILogger Logger, bool bStripAll = false)
+		{
+			string StripCommand = bStripAll ? "--strip-unneeded" : "--strip-debug";
+
 			ProcessStartInfo StartInfo = new ProcessStartInfo();
-			StartInfo.FileName = GetStripPath(SourceFile).Trim('"');
-			StartInfo.Arguments = " --strip-debug \"" + TargetFile.FullName + "\"";
+			StartInfo.FileName = GetStripExecutablePath(UnrealArch).Trim('"');
+			StartInfo.Arguments = $"{StripCommand} -o \"{TargetFile.FullName}\" \"{SourceFile.FullName}\"";
 			StartInfo.UseShellExecute = false;
 			StartInfo.CreateNoWindow = true;
 			Utils.RunLocalProcessAndLogOutput(StartInfo, Logger);
+		}
+
+		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger, bool bStripAll = false)
+		{
+			UnrealArch Architecture = SourceFile.FullName.Contains("arm64", StringComparison.OrdinalIgnoreCase) ? UnrealArch.Arm64 : UnrealArch.X64;
+			StripSymbols(SourceFile, TargetFile, Architecture, Logger, bStripAll);
+		}
+
+		public void SignApk(FileReference SourceApk, FileReference TargetApk, bool bZipAlign = false)
+		{
+			string KeyStore = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".android", "debug.keystore");
+			string KeyStorePassword = "android";
+			string KeyAlias = "androiddebugkey";
+			string KeyPassword = "android";
+
+			SignApk(SourceApk, TargetApk, KeyStore, KeyStorePassword, KeyAlias, KeyPassword, bZipAlign);
+		}
+
+		public void SignApk(FileReference SourceApk, FileReference TargetApk, string KeyStore, string KeyStorePassword, string KeyAlias, string KeyPassword, bool bZipAlign = false)
+		{
+			Process Proc;
+			ProcessStartInfo StartInfo;
+			string BuildTools = GetBuildToolsPath();
+
+			if (bZipAlign)
+			{
+				string ZipAlign = Path.Combine(BuildTools, "zipalign" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+				StartInfo = new ProcessStartInfo();
+				StartInfo.FileName = ZipAlign;
+				StartInfo.UseShellExecute = false;
+				StartInfo.WindowStyle = ProcessWindowStyle.Minimized;
+
+				StartInfo.Arguments = $"-P 16 -f -v 4 {SourceApk.FullName} {TargetApk.FullName}";
+
+				Proc = new Process();
+				Proc.StartInfo = StartInfo;
+				Proc.Start();
+				Proc.WaitForExit();
+			}
+
+			string ApkSigner = Path.Combine(BuildTools, "apksigner" + (OperatingSystem.IsWindows() ? ".bat" : ""));
+			StartInfo = new ProcessStartInfo();
+			StartInfo.UseShellExecute = false;
+			StartInfo.WindowStyle = ProcessWindowStyle.Minimized;
+
+			if (OperatingSystem.IsWindows())
+			{
+				StartInfo.FileName = "cmd.exe";
+				StartInfo.ArgumentList.Add("/c");
+				StartInfo.ArgumentList.Add(ApkSigner);
+				StartInfo.ArgumentList.Add("sign");
+				StartInfo.ArgumentList.Add("--ks");
+				StartInfo.ArgumentList.Add(KeyStore);
+				StartInfo.ArgumentList.Add("--ks-pass");
+				StartInfo.ArgumentList.Add("pass:" + KeyStorePassword);
+				StartInfo.ArgumentList.Add("--ks-key-alias");
+				StartInfo.ArgumentList.Add(KeyAlias);
+				StartInfo.ArgumentList.Add("--key-pass");
+				StartInfo.ArgumentList.Add("pass:" + KeyPassword);
+				StartInfo.ArgumentList.Add("--out");
+				StartInfo.ArgumentList.Add(TargetApk.FullName);
+
+				if (bZipAlign)
+				{
+					StartInfo.ArgumentList.Add(TargetApk.FullName);
+				}
+				else
+				{
+					StartInfo.ArgumentList.Add(SourceApk.FullName);
+				}
+			}
+			else
+			{
+				StartInfo.FileName = "/bin/sh";
+				StartInfo.ArgumentList.Add("-c");
+				StartInfo.ArgumentList.Add("\"" + ApkSigner + "\" sign --ks \"" + KeyStore + "\" --ks-pass pass:" + KeyStorePassword + " --ks-key-alias " + KeyAlias + " --key-pass pass:" + KeyPassword + " --out \"" + TargetApk.FullName + "2\" \"" + SourceApk.FullName + "\"");
+			}
+
+			Proc = new Process();
+			Proc.StartInfo = StartInfo;
+			Proc.Start();
+			Proc.WaitForExit();
+
+			if (Proc.ExitCode != 0)
+			{
+				string Args = "";
+				foreach (string Arg in StartInfo.ArgumentList)
+				{
+					Args += Arg + " ";
+				}
+				throw new BuildException("{0} failed with args {1}", StartInfo.FileName, Args);
+			}
 		}
 
 		public ClangSanitizer BuildWithSanitizer()
@@ -1493,6 +1669,31 @@ namespace UnrealBuildTool
 			}
 
 			return ClangSanitizer.None;
+		}
+
+		public static uint GetRevisionValue(string VersionString)
+		{
+			if (VersionString == null)
+			{
+				return 0;
+			}
+
+			// read up to 4 sections (ie. 20.0.3.5), first section most significant
+			// each section assumed to be 0 to 255 range
+			uint Value = 0;
+			try
+			{
+				string[] Sections = VersionString.Split(".".ToCharArray());
+				Value |= (Sections.Length > 0) ? (UInt32.Parse(Sections[0]) << 24) : 0;
+				Value |= (Sections.Length > 1) ? (UInt32.Parse(Sections[1]) << 16) : 0;
+				Value |= (Sections.Length > 2) ? (UInt32.Parse(Sections[2]) << 8) : 0;
+				Value |= (Sections.Length > 3) ? UInt32.Parse(Sections[3]) : 0;
+			}
+			catch (Exception)
+			{
+				// ignore poorly formed version
+			}
+			return Value;
 		}
 	};
 }
