@@ -2,9 +2,6 @@
 
 #include "PVGrowerData.h"
 
-#include "Engine/SkeletalMesh.h"
-#include "GeometryCollection/GeometryCollectionComponent.h"
-
 void UPVGrowerData::AddPoint(TObjectPtr<UPVGrowerPoint> Point, TObjectPtr<UPVGrowerPrimitive> Primitive, bool bAddToBranch /*= true*/)
 {
 	MaxBudNumber += 1;
