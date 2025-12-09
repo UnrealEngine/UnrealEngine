@@ -4507,6 +4507,11 @@ public class AndroidPlatform : Platform
 	{
 		AndroidExports.StripSymbols(SourceFile, TargetFile, Log.Logger);
 	}
+
+	public override void StripAllSymbols(FileReference SourceFile, FileReference TargetFile)
+	{
+		AndroidExports.StripSymbols(SourceFile, TargetFile, Log.Logger, true);
+	}
 }
 
 public class AndroidPlatformMulti : AndroidPlatform

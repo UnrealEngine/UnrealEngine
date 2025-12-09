@@ -832,6 +832,11 @@ namespace AutomationTool
 			}
 		}
 
+		public virtual void StripAllSymbols(FileReference SourceFile, FileReference TargetFile)
+		{
+			StripSymbols(SourceFile, TargetFile);
+		}
+
 		public virtual bool PublishSymbols(DirectoryReference SymbolStoreDirectory, List<FileReference> Files,
 			bool bIndexSources, List<FileReference> SourceFiles,
 			string Product, string Branch, int Change, string BuildVersion = null, string VFSMapping = null)
