@@ -775,7 +775,9 @@ void FOnDemandIoBackendStats::ResetOnScreenStatistics()
 
 	GCacheRejectBytes.Set(0);
 	GCacheReadBytes.Set(0);
+	GCacheWrittenBytes.Set(0);
 	GCacheGetCount.Set(0);
+	GCacheEvictedBytes.Set(0);
 
 	GCacheDecodeErrorCount.Set(0);
 
