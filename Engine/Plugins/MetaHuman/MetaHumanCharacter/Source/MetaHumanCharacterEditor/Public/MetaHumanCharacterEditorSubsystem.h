@@ -114,8 +114,10 @@ public:
 	{
 		ApplyChange(InObject, OldDNABuffer, OldState, OldBodyDNABuffer, OldBodyState);
 	}
-	//~End FCommandChange interface
 
+	virtual bool HasExpired(UObject* InObject) const override;
+
+	//~End FCommandChange interface	
 
 protected:
 
@@ -157,8 +159,6 @@ public:
 	{
 		return FString(TEXT("Apply Auto-rig"));
 	}
-
-	virtual bool HasExpired(UObject* InObject) const override;
 };
 
 // TODO: Merge this with the enum defined in MetaHumanARServiceRequest.h

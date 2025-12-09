@@ -363,6 +363,20 @@ FRemoveRigCommandChange::FRemoveRigCommandChange(
 	, bFixedBodyType(InCharacter->bFixedBodyType)
 {}
 
+bool FRemoveRigCommandChange::HasExpired(UObject* InObject) const
+{
+	bool bEditorExpired = true;
+	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
+
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(Character, false /*bFocusIfOpen=*/);
+		bEditorExpired = AssetEditor == nullptr;
+	}
+
+	return bEditorExpired;
+}
+
 void FRemoveRigCommandChange::ApplyChange(UObject* InObject,
 	const TArray<uint8>& InDNABuffer,
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InState,
@@ -411,20 +425,6 @@ FAutoRigCommandChange::FAutoRigCommandChange(
 	TNotNull<UMetaHumanCharacter*> InCharacter)
 	: FRemoveRigCommandChange(InOldDNABuffer, InOldState, InOldBodyDNABuffer, InOldBodyState, InCharacter)
 {
-}
-
-bool FAutoRigCommandChange::HasExpired(UObject* InObject) const
-{
-	bool bEditorExpired = true;
-	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
-	
-	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-	{
-		IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(Character, false /*bFocusIfOpen=*/);
-		bEditorExpired = AssetEditor == nullptr;
-	}
-	
-	return bEditorExpired;
 }
 
 void UMetaHumanCharacterEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
