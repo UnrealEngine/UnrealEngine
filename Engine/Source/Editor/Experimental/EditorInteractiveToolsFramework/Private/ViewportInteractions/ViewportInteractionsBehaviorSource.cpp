@@ -508,11 +508,19 @@ void UViewportInteractionsBehaviorSource::SetMouseCursorOverride(EMouseCursor::T
 		}
 
 		EditorViewportClient->SetRequiredCursorOverride(true, CursorOverride);
+
+		// In case we hide the cursor, we show it back where it was when clearing the override
+		if (InMouseCursor == EMouseCursor::None)
+		{
+			HiddenCursorPosition.X = EditorViewportClient->Viewport->GetMouseX();
+			HiddenCursorPosition.Y = EditorViewportClient->Viewport->GetMouseY();
+		}
 	}
 }
 
 void UViewportInteractionsBehaviorSource::ClearMouseCursorOverride()
 {
+	const bool bResetMousePos = CursorOverride == EMouseCursor::None;
 	CursorOverride = EMouseCursor::Default;
 
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
@@ -523,6 +531,11 @@ void UViewportInteractionsBehaviorSource::ClearMouseCursorOverride()
 		}
 
 		EditorViewportClient->SetRequiredCursorOverride(false);
+
+		if (bResetMousePos)
+		{
+			EditorViewportClient->Viewport->SetMouse(HiddenCursorPosition.X, HiddenCursorPosition.Y);
+		}
 	}
 }
 

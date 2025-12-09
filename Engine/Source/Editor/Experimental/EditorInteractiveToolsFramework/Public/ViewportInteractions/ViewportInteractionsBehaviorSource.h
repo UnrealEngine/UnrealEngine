@@ -347,6 +347,11 @@ private:
 
 	EMouseCursor::Type CursorOverride = EMouseCursor::Default;
 
+	/**
+	 * Caches cursor position whenever we hide it, so we can place it back where it was as soon as we show it again
+	 */
+	FIntPoint HiddenCursorPosition;
+
 	UPROPERTY(Transient)
 	TWeakObjectPtr<const UEditorInteractiveToolsContext> EditorInteractiveToolsContextWeak;
 

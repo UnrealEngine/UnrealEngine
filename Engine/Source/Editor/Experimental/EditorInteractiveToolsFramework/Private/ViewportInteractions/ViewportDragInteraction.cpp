@@ -18,6 +18,7 @@ UViewportDragInteraction::UViewportDragInteraction()
 
 	// Other higher priority drag interactions might steal capture (e.g. Gizmo Indirect Manipulation)
 	ClickDragBehavior->SetAllowsCaptureStealing(true);
+	ClickDragBehavior->SetUsesUnboundedCursor(true);
 
 	ViewportClickDragBehavior = ClickDragBehavior;
 
