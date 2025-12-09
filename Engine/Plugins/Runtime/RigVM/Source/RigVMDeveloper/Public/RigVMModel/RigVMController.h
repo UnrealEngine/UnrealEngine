@@ -1738,6 +1738,7 @@ private:
 	friend class URigVMSchema;
 	friend class URigVMEdGraphFunctionRefNodeSpawner;
 	friend class FRigVMControllerGraphSectionsScope;
+	friend class FRigVMMinimalEnvironment;
 };
 
 class FRigVMControllerNotifGuard

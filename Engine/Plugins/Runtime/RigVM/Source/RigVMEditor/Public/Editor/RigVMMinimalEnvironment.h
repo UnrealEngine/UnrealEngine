@@ -25,15 +25,20 @@ public:
 
 	UE_API void SetSchemata(const IRigVMAssetInterface* InAssetInterface);
 	UE_API void SetNode(URigVMNode* InModelNode);
+	UE_API URigVMNode* SetFunctionReference(URigVMLibraryNode* InFunctionDefinition, const FString& InNodeName);
+	UE_API URigVMNode* SetEmptyCollapseNode(URigVMCollapseNode* InSourceCollapseNode, const FString& InNodeName);
 	UE_API void SetFunctionNode(const FRigVMGraphFunctionIdentifier& InIdentifier);
 	
 	UE_API FSimpleDelegate& OnChanged();
 	UE_API void Tick_GameThead(float InDeltaTime);
 
+	UE_API void SynchronizeCollapseNode(URigVMCollapseNode* InSource);
+	
 private:
 
 	UE_API void HandleModified(ERigVMGraphNotifType InNotification, URigVMGraph* InGraph, UObject* InSubject);
-	
+
+	TWeakInterfacePtr<IRigVMClientHost> WeakRigVMClientHost;
 	TStrongObjectPtr<URigVMGraph> ModelGraph;
 	TStrongObjectPtr<URigVMController> ModelController;
 	UClass* EdGraphClass;

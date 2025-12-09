@@ -875,8 +875,14 @@ void FRigVMFunctionArgumentDefaultNode::GenerateChildContent(IDetailChildrenBuil
 	}
 
 	MinimalEnvironment = MakeShared<FRigVMMinimalEnvironment>(LibraryNode->GetImplementingOuter<IRigVMAssetInterface>());
-	URigVMNode* FuncRefNode = MinimalEnvironment->GetController()->AddFunctionReferenceNode(LibraryNode, FVector2D::ZeroVector, LibraryNode->GetName());
-	MinimalEnvironment->SetNode(FuncRefNode);
+	if (LibraryNode->GetTypedOuter<URigVMFunctionLibrary>())
+	{
+		MinimalEnvironment->SetFunctionReference(LibraryNode, LibraryNode->GetName());
+	}
+	else
+	{
+		MinimalEnvironment->SetEmptyCollapseNode(Cast<URigVMCollapseNode>(LibraryNode), LibraryNode->GetName());
+	}
 
 	if (URigVMGraph* Model = MinimalEnvironment->GetModel())
 	{
@@ -901,7 +907,7 @@ void FRigVMFunctionArgumentDefaultNode::OnGraphChanged(const FEdGraphEditAction&
 	}
 }
 
-void FRigVMFunctionArgumentDefaultNode::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject, bool bIsPreview)
+void FRigVMFunctionArgumentDefaultNode::HandleModifiedEvent(ERigVMGraphNotifType InNotifType, URigVMGraph* InGraph, UObject* InSubject, bool bFromTargetToSource)
 {
 	if (bIsHandlingModifiedEvent)
 	{
@@ -914,13 +920,19 @@ void FRigVMFunctionArgumentDefaultNode::HandleModifiedEvent(ERigVMGraphNotifType
 		return;
 	}
 
-	if (MinimalEnvironment->GetModel() != InGraph)
+	if (!GraphPtr.IsValid())
 	{
 		return;
 	}
 
-	const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(MinimalEnvironment->GetNode());
-	if (!FunctionReferenceNode)
+	URigVMLibraryNode* SourceNode = Cast<URigVMLibraryNode>(GraphPtr->GetOuter());
+	if (!SourceNode)
+	{
+		return;
+	}
+
+	URigVMLibraryNode* TargetNode = Cast<URigVMLibraryNode>(MinimalEnvironment->GetNode());
+	if (!TargetNode)
 	{
 		return;
 	}
@@ -930,35 +942,22 @@ void FRigVMFunctionArgumentDefaultNode::HandleModifiedEvent(ERigVMGraphNotifType
 		return;
 	}
 
-	URigVMFunctionLibrary* FunctionLibrary = WeakRigVMClientHost->GetLocalFunctionLibrary();
-	if (!FunctionLibrary)
-	{
-		return;
-	}
-
-	URigVMLibraryNode* FunctionDefinition = FunctionLibrary->FindFunction(FunctionReferenceNode->GetFunctionIdentifier().GetFunctionFName());
-	if (!FunctionDefinition)
-	{
-		return;
-	}
-
 	// we run the same handler on the notifications coming from the
 	// minimal preview environment - as well as the graph in the asset.
 	// we sync the pin states between these two environments.
 	// reentry is guarded against at the top.
 	URigVMController* Controller = nullptr;
-	if (bIsPreview)
+	if (bFromTargetToSource)
 	{
-		if (FunctionReferenceNode->GetGraph() != InGraph)
+		if (TargetNode->GetGraph() != InGraph)
 		{
 			return;
 		}
-		Controller = WeakRigVMClientHost->GetController(FunctionLibrary);
+		Controller = WeakRigVMClientHost->GetController(SourceNode->GetGraph());
 	}
 	else
 	{
-		URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(InGraph->GetOuter());
-		if (LibraryNode != FunctionDefinition)
+		if (SourceNode->GetGraph() != InGraph)
 		{
 			return;
 		}
@@ -975,18 +974,40 @@ void FRigVMFunctionArgumentDefaultNode::HandleModifiedEvent(ERigVMGraphNotifType
 		case ERigVMGraphNotifType::PinExpansionChanged:
 		case ERigVMGraphNotifType::PinArraySizeChanged:
 		{
-			if (const URigVMPin* PinOnReference = Cast<URigVMPin>(InSubject))
+			if (const URigVMPin* Pin = Cast<URigVMPin>(InSubject))
 			{
+				if (Pin->GetNode() != (bFromTargetToSource ? TargetNode : SourceNode))
+				{
+					return;
+				}
+				
 				bool bSetupUndoRedo = !GIsTransacting;
 				TSharedPtr<FScopedTransaction> Transaction;
 				if (bSetupUndoRedo)
 				{
 					Transaction = MakeShared<FScopedTransaction>(LOCTEXT("UpdateFunctionArgument", "Update Function Argument"));
 				}
-				const FString SegmentPath = PinOnReference->GetSegmentPath(true);
-				const FString PinPath = URigVMPin::JoinPinPath(FunctionDefinition->GetName(), SegmentPath);
-				(void)Controller->SetPinExpansion(PinPath, PinOnReference->IsExpanded(), bSetupUndoRedo);
-				(void)Controller->SetPinDefaultValue(PinPath, PinOnReference->GetDefaultValue(), true, bSetupUndoRedo);
+				const FString SegmentPath = Pin->GetSegmentPath(true);
+				const URigVMNode* OtherNode = Pin->GetNode() == TargetNode ? SourceNode : TargetNode;
+				const FString PinPath = URigVMPin::JoinPinPath(OtherNode->GetName(), SegmentPath);
+				(void)Controller->SetPinExpansion(PinPath, Pin->IsExpanded(), bSetupUndoRedo);
+				(void)Controller->SetPinDefaultValue(PinPath, Pin->GetDefaultValue(), true, bSetupUndoRedo);
+			}
+			break;
+		}
+		case ERigVMGraphNotifType::PinAdded:
+		case ERigVMGraphNotifType::PinIndexChanged:
+		case ERigVMGraphNotifType::PinRemoved:
+		case ERigVMGraphNotifType::PinRenamed:
+		case ERigVMGraphNotifType::PinTypeChanged:
+		{
+			if (!bFromTargetToSource)
+			{
+				if (TargetNode->IsA<URigVMFunctionReferenceNode>())
+				{
+					return;
+				}
+				MinimalEnvironment->SynchronizeCollapseNode(Cast<URigVMCollapseNode>(SourceNode));
 			}
 			break;
 		}

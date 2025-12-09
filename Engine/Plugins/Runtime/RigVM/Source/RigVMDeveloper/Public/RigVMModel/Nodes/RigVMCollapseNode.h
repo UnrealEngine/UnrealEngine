@@ -50,6 +50,7 @@ private:
 	FString NodeDescription;
 
 	friend class URigVMController;
+	friend class FRigVMMinimalEnvironment;
 };
 
 #undef UE_API

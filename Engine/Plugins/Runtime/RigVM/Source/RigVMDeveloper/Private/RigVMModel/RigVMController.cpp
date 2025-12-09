@@ -10234,7 +10234,10 @@ bool URigVMController::SetPinDefaultValue(URigVMPin* InPin, const FString& InDef
 		&& InPin->GetCPPType() != RigVMTypeUtils::FNameType
 		&& bValidatePinDefaults)
 	{
-		ensure(!InDefaultValue.IsEmpty());
+		if(InDefaultValue.IsEmpty())
+		{
+			return false;
+		}
 	}
 
 	URigVMGraph* Graph = GetGraph();

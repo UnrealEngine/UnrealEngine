@@ -15,6 +15,7 @@ FRigVMMinimalEnvironment::FRigVMMinimalEnvironment(const IRigVMAssetInterface* I
 		{
 			Outer = const_cast<UObject*>(AssetObject);
 		}
+		WeakRigVMClientHost = InAssetInterface->GetRigVMClientHost();
 	}
 	ModelController = TStrongObjectPtr<URigVMController>(NewObject<URigVMController>(Outer));
 	ModelGraph = TStrongObjectPtr<URigVMGraph>(NewObject<URigVMGraph>(ModelController.Get(), TEXT("PreviewGraph")));
@@ -72,6 +73,90 @@ void FRigVMMinimalEnvironment::SetNode(URigVMNode* InModelNode)
 
 	// process the queued up events
 	Tick_GameThead(0.f);
+}
+
+URigVMNode* FRigVMMinimalEnvironment::SetFunctionReference(URigVMLibraryNode* InFunctionDefinition, const FString& InNodeName)
+{
+	URigVMNode* FunctionRefNode = GetController()->AddFunctionReferenceNode(InFunctionDefinition, FVector2D::ZeroVector, InNodeName);
+	if (FunctionRefNode)
+	{
+		SetNode(FunctionRefNode);
+	}
+	return FunctionRefNode;
+}
+
+URigVMNode* FRigVMMinimalEnvironment::SetEmptyCollapseNode(URigVMCollapseNode* InSourceCollapseNode, const FString& InNodeName)
+{
+	URigVMCollapseNode* CollapseNode = NewObject<URigVMCollapseNode>(GetModel(), *InNodeName);
+	if (CollapseNode)
+	{
+		FString ContainedGraphName = CollapseNode->GetName() + TEXT("_ContainedGraph");
+		if (URigVMGraph* ContainedGraph = NewObject<URigVMGraph>(CollapseNode, *ContainedGraphName))
+		{
+			ContainedGraph->SetSchemaClass(GetModel()->GetSchemaClass());
+			CollapseNode->ContainedGraph = ContainedGraph;
+		}
+
+		GetController()->AddGraphNode(CollapseNode, false);
+		SetNode(CollapseNode);
+		SynchronizeCollapseNode(InSourceCollapseNode);
+	}
+	return CollapseNode;
+}
+
+void FRigVMMinimalEnvironment::SynchronizeCollapseNode(URigVMCollapseNode* InSource)
+{
+	if (!InSource)
+	{
+		return;
+	}
+
+	URigVMCollapseNode* Target = Cast<URigVMCollapseNode>(GetNode());
+	if (!Target)
+	{
+		return;
+	}
+
+	IRigVMClientHost* RigVMClientHost = WeakRigVMClientHost.Get();
+	if (!RigVMClientHost)
+	{
+		return;
+	}
+
+	FRigVMClient* Client = RigVMClientHost->GetRigVMClient();
+	if (!Client)
+	{
+		return;
+	}
+
+	URigVMController* SourceController = Client->GetOrCreateController(InSource->GetGraph());
+	if (!SourceController)
+	{
+		return;
+	}
+
+	URigVMController* TargetController = GetController();
+	if (!TargetController)
+	{
+		return;
+	}
+
+	TArray<URigVMController::FRepopulatePinsNodeData> SourceNodesPinData, TargetNodesPinData;
+	SourceController->GenerateRepopulatePinsNodeData(SourceNodesPinData, InSource, false, false, false);
+	TargetController->GenerateRepopulatePinsNodeData(TargetNodesPinData, Target, false, false, false);
+	if (SourceNodesPinData.IsEmpty() || TargetNodesPinData.IsEmpty())
+	{
+		return;
+	}
+	SourceNodesPinData.SetNum(1, EAllowShrinking::No);
+	TargetNodesPinData.SetNum(1, EAllowShrinking::No);
+	
+	TargetNodesPinData[0].NewPinInfos = SourceNodesPinData[0].NewPinInfos;
+	{
+		const FRigVMRegistry& Registry = FRigVMRegistry::Get();
+		TargetController->GenerateRepopulatePinLists(Registry, TargetNodesPinData[0]);
+	}
+	TargetController->RepopulatePins(TargetNodesPinData);
 }
 
 void FRigVMMinimalEnvironment::SetFunctionNode(const FRigVMGraphFunctionIdentifier& InIdentifier)
