@@ -8677,7 +8677,8 @@ FSequencer::EPasteResult FSequencer::PasteObjectBindings(const FString& TextToIm
 		}
 	}
 
-	UWorld* World = GCurrentLevelEditingViewportClient ? GCurrentLevelEditingViewportClient->GetWorld() : nullptr;
+	UObject* PlaybackContext = GetPlaybackContext();
+	UWorld* World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
 
 	bool bDuplicateExistingActors = false;
 	TArray<FString> ObjectNames = FSequencerUtilities::GetPasteBindingsObjectNames(AsShared(), TextToImport);
