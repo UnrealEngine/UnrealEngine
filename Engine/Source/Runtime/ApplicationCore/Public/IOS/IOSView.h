@@ -117,6 +117,8 @@ APPLICATIONCORE_API
 -(void)DeactivateKeyboard;
 -(bool)ShouldUseIntegratedKeyboard;
 
+-(bool)IsAnyPhysicalKeyboardConnected;
+
 // callable from outside to fake locations
 -(void)HandleTouchAtLoc:(CGPoint)Loc PrevLoc:(CGPoint)PrevLoc TouchIndex:(int)TouchIndex Force:(float)Force Type:(TouchType)Type TouchesArray:(TArray<TouchInput>&)TouchesArray;
 #endif

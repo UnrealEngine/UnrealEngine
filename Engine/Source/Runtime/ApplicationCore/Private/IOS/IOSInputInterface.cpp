@@ -11,6 +11,9 @@
 
 #import <AudioToolbox/AudioToolbox.h>
 
+#include "Apple/AppleControllerInterface.h"
+#include "Apple/AppleMouseController.h"
+
 DECLARE_LOG_CATEGORY_EXTERN(LogIOSInput, Log, All);
 
 #define APPLE_CONTROLLER_DEBUG 0
@@ -81,7 +84,7 @@ uint32 TranslateGCKeyCodeToASCII(GCKeyCode KeyCode)
         else if (KeyCode == GCKeyCodeSlash) { c = '/';}
         else if (KeyCode == GCKeyCodeNonUSBackslash) { c = 167;} // Section (§) in FGenericPlatformInput::GetStandardPrintableKeyMap
         
-        UE_LOG(LogIOS, Log, TEXT("char: %c - GCKeycode: %d"), TCHAR(c), KeyCode);
+        UE_LOG(LogIOS, Verbose, TEXT("char: %c - GCKeycode: %d"), TCHAR(c), KeyCode);
 	}
 
     return c;
@@ -129,7 +132,7 @@ uint32 TranslateNonCharKeys(GCKeyCode KeyCode)
 	else if (KeyCode == GCKeyCodeF20) { c = KEYCODE_F20;}
 	else { c = TranslateGCKeyCodeToASCII(KeyCode); }
 
-	UE_LOG(LogIOS, Log, TEXT("KeyCode: %d - GCKeycode: %d"), c, KeyCode);
+	UE_LOG(LogIOS, Verbose, TEXT("KeyCode: %d - GCKeycode: %d"), c, KeyCode);
 
 	return c;
 }
@@ -141,7 +144,6 @@ static FCriticalSection CriticalSection;
 static TArray<TouchInput> TouchInputStack;
 static TArray<int32> KeyInputStack;
 
-bool FIOSInputInterface::bKeyboardInhibited = false;
 FName FIOSInputInterface::InputClassName_DefaultMobileTouch;
 FString FIOSInputInterface::HardwareDeviceIdentifier_DefaultMobileTouch;
 
@@ -155,12 +157,20 @@ FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMes
 	, bAllowRemoteRotation(false)
 	, bGameSupportsMultipleActiveControllers(false)
     , LastHapticValue(0.0f)
-    , MouseDeltaX(0)
-    , MouseDeltaY(0)
-    , ScrollDeltaY(0)
-    , bHaveMouse(false)
+	, KeyboardController(MakeShared<FAppleKeyboardController>(InMessageHandler))
+	, MouseController(MakeShared<FAppleMouseController>(InMessageHandler))
 {
     SCOPED_BOOT_TIMING("FIOSInputInterface::FIOSInputInterface");
+	
+	KeyboardController->SetGCKeyCodeToCharTranslator(FAppleKeyboardController::FKeyCodeTranslator::CreateLambda([](uint32 KeyCode)
+	{
+		return TranslateGCKeyCodeToASCII(KeyCode);
+	}));
+
+	KeyboardController->SetGCKeyCodeToPlatformCodeTranslator(FAppleKeyboardController::FKeyCodeTranslator::CreateLambda([](uint32 KeyCode)
+	{
+		return TranslateNonCharKeys(KeyCode);
+	}));
 
 #if !PLATFORM_TVOS
     MotionManager = nil;
@@ -177,37 +187,7 @@ FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMes
     
     NSNotificationCenter* notificationCenter = [NSNotificationCenter defaultCenter];
     NSOperationQueue* currentQueue = [NSOperationQueue currentQueue];
-    
-    [notificationCenter addObserverForName:GCMouseDidConnectNotification object:nil queue:currentQueue usingBlock:^(NSNotification* Notification)
-     {
-        HandleMouseConnection(Notification.object);
-    }];
-    
-    [notificationCenter addObserverForName:GCMouseDidDisconnectNotification object:nil queue:currentQueue usingBlock:^(NSNotification* Notification)
-     {
-        HandleMouseDisconnect(Notification.object);
-    }];
-    
-    [notificationCenter addObserverForName:GCKeyboardDidConnectNotification object:nil queue:currentQueue usingBlock:^(NSNotification* Notification)
-     {
-        HandleKeyboardConnection(Notification.object);
-        
-    }];
-    
-    [notificationCenter addObserverForName:GCKeyboardDidDisconnectNotification object:nil queue:currentQueue usingBlock:^(NSNotification* Notification)
-     {
-        HandleKeyboardDisconnect(Notification.object);
-    }];
-    
-    if ( GCMouse.current )
-    {
-        HandleMouseConnection( GCMouse.current );
-    }
-    
-    if ( GCKeyboard.coalescedKeyboard )
-    {
-        HandleKeyboardConnection( GCKeyboard.coalescedKeyboard );
-    }
+
     if (!bGameSupportsMultipleActiveControllers)
     {
         [notificationCenter addObserverForName:GCControllerDidBecomeCurrentNotification object:nil queue:currentQueue usingBlock:^(NSNotification* Notification)
@@ -252,88 +232,6 @@ FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMes
 	HardwareDeviceIdentifier_DefaultMobileTouch = TEXT("MobileTouch");
 }
 
-template <EIOSEventType U, EIOSEventType V>
-static inline void HandleButtons(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed, TArray<FDeferredIOSEvent>& DeferredEvents, FCriticalSection* EventsMutex)
-{
-    (void)eventButton;
-    (void)value;
-    FDeferredIOSEvent DeferredEvent;
-    DeferredEvent.type = pressed ? U : V;
-    FScopeLock Lock(EventsMutex);
-    DeferredEvents.Add(DeferredEvent);
-}
-
-void FIOSInputInterface::HandleMouseConnection(GCMouse* Mouse)
-{
-    bHaveMouse = true;
-    MouseDeltaX = 0.f;
-    MouseDeltaY = 0.f;
-    Mouse.mouseInput.mouseMovedHandler = ^(GCMouseInput * _Nonnull eventMouse, float deltaX, float deltaY) {
-        (void)eventMouse;
-        this->MouseDeltaX += deltaX;
-        this->MouseDeltaY -= deltaY;
-    };
-
-    Mouse.mouseInput.leftButton.pressedChangedHandler = ^(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed) {
-        HandleButtons< EIOSEventType::LeftMouseDown, EIOSEventType::LeftMouseUp >( eventButton, value, pressed, DeferredEvents, &EventsMutex );
-    };
-
-    Mouse.mouseInput.rightButton.pressedChangedHandler = ^(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed) {
-        HandleButtons< EIOSEventType::RightMouseDown, EIOSEventType::RightMouseUp >( eventButton, value, pressed, DeferredEvents, &EventsMutex );
-    };
-
-    Mouse.mouseInput.middleButton.pressedChangedHandler = ^(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed) {
-        HandleButtons< EIOSEventType::MiddleMouseDown, EIOSEventType::MiddleMouseUp >( eventButton, value, pressed, DeferredEvents, &EventsMutex );
-    };
-
-    NSArray<GCDeviceButtonInput*>* auxButtons = Mouse.mouseInput.auxiliaryButtons;
-    if (auxButtons && auxButtons.count > 0)
-    {
-        if ( auxButtons.count < 2 )
-        {
-            auxButtons[0].pressedChangedHandler = ^(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed){
-                HandleButtons< EIOSEventType::ThumbDown + 0, EIOSEventType::ThumbUp + 0 >( eventButton, value, pressed, DeferredEvents, &EventsMutex );
-            };
-        }
-        if ( auxButtons.count < 3 )
-        {
-            auxButtons[0].pressedChangedHandler = ^(GCControllerButtonInput* _Nonnull eventButton, float value, BOOL pressed){
-                HandleButtons< EIOSEventType::ThumbDown + 1, EIOSEventType::ThumbUp + 1 >( eventButton, value, pressed, DeferredEvents, &EventsMutex );
-            };
-        }
-    }
-
-    Mouse.mouseInput.scroll.valueChangedHandler = ^(GCControllerDirectionPad* _Nonnull dpad, float xValue, float yValue) {
-        (void)xValue;
-        ScrollDeltaY += yValue;
-    };
-}
-
-void FIOSInputInterface::HandleMouseDisconnect(GCMouse* Mouse)
-{
-    bHaveMouse = false;
-}
-
-void FIOSInputInterface::HandleKeyboardConnection(GCKeyboard* Keyboard)
-{
-    Keyboard.keyboardInput.keyChangedHandler = ^(GCKeyboardInput * _Nonnull keyboard, GCControllerButtonInput * _Nonnull key, GCKeyCode keyCode, BOOL pressed) {
-        if ( !(FIOSInputInterface::IsKeyboardInhibited()) )
-        {
-            FDeferredIOSEvent DeferredEvent;
-            DeferredEvent.type = pressed ? EIOSEventType::KeyDown : EIOSEventType::KeyUp;
-            DeferredEvent.keycode = TranslateNonCharKeys(keyCode);
-            DeferredEvent.charcode = TranslateGCKeyCodeToASCII(keyCode);
-
-            
-            FScopeLock Lock(&EventsMutex);
-            DeferredEvents.Add(DeferredEvent);
-        }
-    };
-}
-
-void FIOSInputInterface::HandleKeyboardDisconnect(GCKeyboard* Keyboard)
-{
-}
 
 #if !PLATFORM_TVOS
 void ModifyVectorByOrientation(FVector& Vec, bool bIsRotation)
@@ -442,93 +340,11 @@ void FIOSInputInterface::ProcessTouchesAndKeys(uint32 ControllerId, const TArray
     }
 }
 
-void FIOSInputInterface::ProcessDeferredEvents()
-{
-    TArray<FDeferredIOSEvent> EventsToProcess;
-
-    EventsMutex.Lock();
-    EventsToProcess.Append(DeferredEvents);
-    DeferredEvents.Empty();
-    EventsMutex.Unlock();
-
-    for (uint32_t Index = 0; Index < EventsToProcess.Num(); ++Index)
-    {
-        ProcessEvent(EventsToProcess[Index]);
-    }
-}
-
-void FIOSInputInterface::ProcessEvent(const FDeferredIOSEvent& Event)
-{
-    if (Event.type != EIOSEventType::Invalid)
-    {
-        switch (Event.type)
-        {
-            case EIOSEventType::KeyDown:
-            {
-                MessageHandler->OnKeyDown(Event.keycode, Event.charcode, false);
-                break;
-            }
-            case EIOSEventType::KeyUp:
-            {
-                MessageHandler->OnKeyUp(Event.keycode, Event.charcode, false);
-                break;
-            }
-            case EIOSEventType::LeftMouseDown:
-            {
-                MessageHandler->OnMouseDown(nullptr, EMouseButtons::Left);
-                break;
-            }
-            case EIOSEventType::LeftMouseUp:
-            {
-                MessageHandler->OnMouseUp(EMouseButtons::Left);
-                break;
-            }
-            case EIOSEventType::RightMouseDown:
-            {
-                MessageHandler->OnMouseDown(nullptr, EMouseButtons::Right);
-                break;
-            }
-            case EIOSEventType::RightMouseUp:
-            {
-                MessageHandler->OnMouseUp(EMouseButtons::Right);
-                break;
-            }
-            case EIOSEventType::MiddleMouseDown:
-            {
-                MessageHandler->OnMouseDown(nullptr, EMouseButtons::Middle);
-                break;
-            }
-            case EIOSEventType::MiddleMouseUp:
-            {
-                MessageHandler->OnMouseUp(EMouseButtons::Middle);
-                break;
-            }
-            case EIOSEventType::ThumbDown+0:
-            {
-                MessageHandler->OnMouseDown(nullptr, EMouseButtons::Thumb01);
-                break;
-            }
-            case EIOSEventType::ThumbUp+0:
-            {
-                MessageHandler->OnMouseUp(EMouseButtons::Thumb01);
-                break;
-            }
-            case EIOSEventType::ThumbDown+1:
-            {
-                MessageHandler->OnMouseDown(nullptr, EMouseButtons::Thumb02);
-                break;
-            }
-            case EIOSEventType::ThumbUp+1:
-            {
-                MessageHandler->OnMouseUp(EMouseButtons::Thumb02);
-                break;
-            }
-        }
-    }
-}
-
 void FIOSInputInterface::SendControllerEvents()
 {
+	KeyboardController->SendControllerEvents();
+	MouseController->SendControllerEvents();
+
     TArray<TouchInput> LocalTouchInputStack;
     TArray<int32> LocalKeyInputStack;
     {
@@ -541,7 +357,6 @@ void FIOSInputInterface::SendControllerEvents()
     // on ios, touches always go go player 0
     ProcessTouchesAndKeys(0, LocalTouchInputStack, LocalKeyInputStack);
 #endif
-    ProcessDeferredEvents();
 
     
 #if !PLATFORM_TVOS // @todo tvos: This needs to come from the Microcontroller rotation
@@ -633,18 +448,15 @@ void FIOSInputInterface::SendControllerEvents()
     }
 #endif
     
-    if ( bHaveMouse )
-    {
-        MessageHandler->OnRawMouseMove(FMath::TruncToInt(MouseDeltaX), FMath::TruncToInt(MouseDeltaY));
-        MouseDeltaX = 0.f;
-        MouseDeltaY = 0.f;
-        
-        MessageHandler->OnMouseWheel( ScrollDeltaY );
-        ScrollDeltaY = 0.f;
-    }
-    
     // Generic Controller update
     FAppleControllerInterface::SendControllerEvents();
+}
+
+void FIOSInputInterface::SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
+{
+	FAppleControllerInterface::SetMessageHandler(InMessageHandler);
+	KeyboardController->SetMessageHandler(InMessageHandler);
+	MouseController->SetMessageHandler(InMessageHandler);
 }
 
 void FIOSInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEvents)
@@ -683,6 +495,26 @@ void FIOSInputInterface::EnableMotionData(bool bEnable)
 bool FIOSInputInterface::IsMotionDataEnabled() const
 {
     return !bPauseMotion;
+}
+
+TWeakPtr<FAppleKeyboardController> FIOSInputInterface::GetKeyboardController()
+{
+	return KeyboardController;
+}
+
+void FIOSInputInterface::SetKeyboardControllerInhibited(bool bInhibited)
+{
+	return KeyboardController->SetInhibited(bInhibited);
+}
+
+bool FIOSInputInterface::IsKeyboardControllerInhibited() const
+{
+	return KeyboardController->IsInhibited();
+}
+
+bool FIOSInputInterface::IsAnyPhysicalKeyboardConnected() const
+{
+	return KeyboardController->IsAnyKeyboardConnected();
 }
 
 void FIOSInputInterface::GetMovementData(FVector& Attitude, FVector& RotationRate, FVector& Gravity, FVector& Acceleration)

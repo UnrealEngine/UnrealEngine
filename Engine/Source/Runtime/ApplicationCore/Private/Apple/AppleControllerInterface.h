@@ -74,7 +74,7 @@ public:
 
 	virtual ~FAppleControllerInterface() {}
 
-	void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
+	virtual void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
 
 	/** Tick the interface (i.e check for new controllers) */
 	void Tick( float DeltaTime );

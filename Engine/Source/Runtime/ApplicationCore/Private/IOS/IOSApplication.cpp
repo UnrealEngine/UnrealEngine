@@ -34,6 +34,16 @@ FIOSApplication::FIOSApplication()
 #endif
 {
 	[IOSAppDelegate GetDelegate].IOSApplication = this;
+	
+	if (TSharedPtr<FAppleKeyboardController> KeyboardController = InputInterface->GetKeyboardController().Pin())
+	{
+		KeyboardController->OnAvailabilityChanged().AddRaw(this, &FIOSApplication::HandlePhysicalKeyboardConnectionChanged);
+		
+		if (KeyboardController->IsAnyKeyboardConnected())
+		{
+			HandlePhysicalKeyboardConnectionChanged();
+		}
+	}
 }
 
 FIOSApplication::~FIOSApplication()
@@ -47,6 +57,42 @@ FIOSApplication::~FIOSApplication()
 		[AccessibilityAnnouncementDelayTimer release ];
 	}
 #endif
+	
+	if (TSharedPtr<FAppleKeyboardController> KeyboardController = InputInterface->GetKeyboardController().Pin())
+	{
+		KeyboardController->OnAvailabilityChanged().RemoveAll(this);
+	}
+}
+
+void FIOSApplication::HandlePhysicalKeyboardConnectionChanged()
+{
+	FIOSView *View = [[IOSAppDelegate GetDelegate] IOSView];
+	
+	if (!ensure(View))
+	{
+		return;
+	}
+
+	// TODO: When the dedicated view for external keyboard is implemented, we need to make it first responder here
+
+	if (InputInterface->IsAnyPhysicalKeyboardConnected())
+	{
+		UE_LOG(LogIOS, Log, TEXT("[%hs] External keyboard connected."), __func__);
+	}
+	else
+	{
+		UE_LOG(LogIOS, Log, TEXT("[%hs] All external keyboards disconnected"), __func__);
+	}
+}
+
+FModifierKeysState FIOSApplication::GetModifierKeys() const
+{ 
+	if (TSharedPtr<FAppleKeyboardController> KeyboardController = InputInterface->GetKeyboardController().Pin())
+	{
+		return KeyboardController->GetModifierKeys();
+	}
+
+	return FModifierKeysState(); 
 }
 
 void FIOSApplication::InitializeWindow( const TSharedRef< FGenericWindow >& InWindow, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FGenericWindow >& InParent, const bool bShowImmediately )

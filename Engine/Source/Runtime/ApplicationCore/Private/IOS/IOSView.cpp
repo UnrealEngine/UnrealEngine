@@ -231,7 +231,6 @@ MTL::Device* GMetalDevice = nullptr;
 	[self CreateFramebuffer];
 	
 #endif
-	
 
 	return self;
 }
@@ -646,16 +645,6 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 }
 
 
-
-
-
-
-
-
-
-
-
-
 #pragma mark Keyboard
 
 
@@ -674,6 +663,11 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	if (nil != CachedMarkedText) {
 		[CachedMarkedText release];
 		CachedMarkedText = nil;
+	}
+
+	if ([self IsAnyPhysicalKeyboardConnected])
+	{
+		return;
 	}
 
 	// insert text one key at a time, as chars, not keydowns
@@ -707,6 +701,13 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 		[CachedMarkedText release];
 		CachedMarkedText = nil;
 	}
+
+
+	if ([self IsAnyPhysicalKeyboardConnected])
+	{
+		return;
+	}
+
 	FIOSInputInterface::QueueKeyInput(KEYCODE_BACKSPACE, '\b');
 }
 
@@ -742,9 +743,8 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 			{
 				[self endEditing:YES];
 			}
-			[self becomeFirstResponder];
 			
-			FIOSInputInterface::SetKeyboardInhibited(true);
+			[self becomeFirstResponder];
 		}
 		
 		FPlatformAtomics::InterlockedDecrement(&KeyboardShowCount);
@@ -765,7 +765,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 			{
 				// Dismiss the existing keyboard, if one exists.
 				[self endEditing:YES];
-                FIOSInputInterface::SetKeyboardInhibited(false);
+
 			}
 		}
 	});
@@ -778,6 +778,13 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	
 	// get notifications when the keyboard is in view
 	return FParse::Param(FCommandLine::Get(), TEXT("NewKeyboard")) || bUseIntegratedKeyboard;
+}
+
+-(bool)IsAnyPhysicalKeyboardConnected;
+{
+	FIOSInputInterface* InputInterface = [IOSAppDelegate GetDelegate].IOSApplication->GetIOSInputInterface();
+
+	return InputInterface ? InputInterface->IsAnyPhysicalKeyboardConnected() : false;
 }
 
 -(BOOL)becomeFirstResponder

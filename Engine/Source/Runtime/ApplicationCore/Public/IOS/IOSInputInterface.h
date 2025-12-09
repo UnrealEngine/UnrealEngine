@@ -14,6 +14,8 @@
 #include "Math/Color.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "AppleControllerInterface.h"
+#include "AppleKeyboardController.h"
+#include "AppleMouseController.h"
 
 
 #define KEYCODE_ENTER 1000
@@ -113,6 +115,8 @@ public:
 	 */
 	void SendControllerEvents();
 	
+	virtual void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
+	
 	/**
 	 * IInputInterface implementation
 	 */
@@ -128,8 +132,23 @@ public:
 	void EnableMotionData(bool bEnable);
 	bool IsMotionDataEnabled() const;
     
-    static void SetKeyboardInhibited(bool bInhibited) { bKeyboardInhibited = bInhibited; }
-    static bool IsKeyboardInhibited() { return bKeyboardInhibited; }
+	UE_DEPRECATED(5.8, "Please use SetKeyboardControllerInhibited")
+	static void SetKeyboardInhibited(bool bInhibited)
+	{
+	}
+	UE_DEPRECATED(5.8, "Please use IsKeyboardControllerInhibited")
+	static bool IsKeyboardInhibited()
+	{
+		return false;
+	}
+	
+	TWeakPtr<FAppleKeyboardController> GetKeyboardController();
+	
+	void SetKeyboardControllerInhibited(bool bInhibited);
+
+	bool IsKeyboardControllerInhibited() const;
+	
+	bool IsAnyPhysicalKeyboardConnected() const;
     
     NSData* GetGamepadGlyphRawData(const FGamepadKeyNames::Type& ButtonKey, uint32 ControllerIndex);
 
@@ -142,12 +161,6 @@ protected:
 private:
 
 	FIOSInputInterface( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
-
-    // handle disconnect and connect events
-    void HandleMouseConnection(GCMouse* Mouse);
-    void HandleMouseDisconnect(GCMouse* Mouse);
-    void HandleKeyboardConnection(GCKeyboard* Keyboard);
-    void HandleKeyboardDisconnect(GCKeyboard* Keyboard);
 
     /**
 	 * Get the current Movement data from the device
@@ -166,8 +179,6 @@ private:
 
 private:
 	void ProcessTouchesAndKeys(uint32 ControllerId, const TArray<TouchInput>& InTouchInputStack, const TArray<int32>& InKeyInputStack);
-    void ProcessDeferredEvents();
-    void ProcessEvent(const FDeferredIOSEvent& Event);
 	
 	// can the remote be rotated to landscape
 	bool bAllowRemoteRotation;
@@ -211,15 +222,10 @@ private:
 	float LastHapticValue;
 	
 	int HapticFeedbackSupportLevel;
-    
-    FCriticalSection EventsMutex;
-        TArray<FDeferredIOSEvent> DeferredEvents;
-        float MouseDeltaX;
-        float MouseDeltaY;
-        float ScrollDeltaY;
-        bool bHaveMouse;
-        static bool bKeyboardInhibited;
 	
 	static FName InputClassName_DefaultMobileTouch;
 	static FString HardwareDeviceIdentifier_DefaultMobileTouch;
+	
+	TSharedRef<FAppleKeyboardController> KeyboardController;
+	TSharedRef<FAppleMouseController> MouseController;
 };

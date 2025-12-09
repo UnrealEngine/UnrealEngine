@@ -5,6 +5,7 @@
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 #include "GenericPlatform/GenericApplication.h"
 
+class FIOSInputInterface;
 class FIOSWindow;
 class IModularFeature;
 
@@ -18,6 +19,10 @@ public:
 public:
 
 	virtual ~FIOSApplication();
+	
+	void HandlePhysicalKeyboardConnectionChanged();
+	
+	virtual FModifierKeysState GetModifierKeys() const override;
 
 	void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
 #if WITH_ACCESSIBILITY
@@ -41,6 +46,7 @@ public:
 #endif
 
 	virtual IInputInterface* GetInputInterface() override { return (IInputInterface*)InputInterface.Get(); }
+	FIOSInputInterface* GetIOSInputInterface() { return InputInterface.Get(); }
 
 	virtual bool IsGamepadAttached() const override;
 
@@ -60,7 +66,7 @@ private:
 
 private:
 
-	TSharedPtr< class FIOSInputInterface > InputInterface;
+	TSharedPtr< FIOSInputInterface > InputInterface;
 
 	/** List of input devices implemented in external modules. */
 	TArray< TSharedPtr<class IInputDevice> > ExternalInputDevices;
