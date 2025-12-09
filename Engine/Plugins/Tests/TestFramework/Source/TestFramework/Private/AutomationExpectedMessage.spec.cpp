@@ -263,3 +263,25 @@ void FAutomationExpectedMessageTest::Define()
 	});
 
 }
+
+BEGIN_DEFINE_SPEC(FAutomationExpectedLogMessageTest, "TestFramework.ExpectedMessagesFromLog", EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask)
+END_DEFINE_SPEC(FAutomationExpectedLogMessageTest)
+void FAutomationExpectedLogMessageTest::Define()
+{
+	Describe("A defined expected message (captured from log) with a specified verbosity ", [this]()
+	{
+		It("will match a UE_LOG entry that contains expected message", [this]()
+		{
+			AddExpectedMessage(TEXT("suppress this error message"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1);
+
+			UE_LOG(LogAutomationTestFramework, Error, TEXT("suppress this error message please"))
+		});
+
+		It("will match a UE_LOG entry of higher than Display verbosity level", [this]()
+		{
+			AddExpectedMessage(TEXT("suppress this log message"), ELogVerbosity::Log, EAutomationExpectedMessageFlags::Contains, 1);
+			UE_LOG(LogAutomationTestFramework, Log, TEXT("suppress this log message"));
+		});
+	});
+}
+
