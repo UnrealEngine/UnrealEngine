@@ -23,7 +23,7 @@ FText UCONodeSkeletalMeshBreak::GetTooltipText() const
 
 FLinearColor UCONodeSkeletalMeshBreak::GetNodeTitleColor() const
 {
-	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_Material);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_PassthroughSkeletalMesh);
 }
 
 
