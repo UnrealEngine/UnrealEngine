@@ -3,6 +3,8 @@
 import { action, makeObservable, observable } from "mobx";
 import { MetadataRef, TestAudit, TestDataHandler, TestNameRef, TestRecipeRef } from "./testData";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
+import { getUsersInfo } from "./api";
+import { GetUserResponse } from "horde/backend/Api";
 
 export enum TestHealth {
     Healthy = "Healthy",
@@ -90,8 +92,8 @@ export type TestHealthExplain = {
 }
 
 export type TestHealthTiming = {
-    averageToInterruptSecs: number;
-    averageToCompleteRunSecs: number;
+    medianToInterruptSecs: number;
+    medianToCompleteRunSecs: number;
     latestCompletedRun: Date | undefined;
 }
 
@@ -282,6 +284,24 @@ export class TestHealthItem {
         return this.audit?.notifications?.get(this.stream);
     }
 
+    set notification(value: string | undefined) {
+        const audit = this.getOrStartTransaction();
+        if (!value) {
+            if (audit.notifications) {
+                audit.notifications.delete(this.stream);
+                if (audit.notifications.size === 0) {
+                    audit.notifications = undefined;
+                }
+            }
+        } else {
+            if (!audit.notifications) {
+                audit.notifications = new Map();
+            }            
+            audit.notifications.set(this.stream, value);
+        }
+        this.setUpdated()
+    }
+
     linkRecipeIds(ids: Iterable<string>) {
         this.recipeIds = Array.from(ids);
     }
@@ -307,4 +327,28 @@ export class TestHealthItem {
     get fetchingRecipes() {
         return this.handler.queryRecipesLoading;
     }
+}
+
+export class UsersInfoCache {
+    constructor() {
+        this.cache = new Map();
+    }
+
+    async fetchUsersInfo(userIds: string[]) {
+        const missingUserIds = (new Set(userIds)).keys().filter(id => !this.cache.has(id)).toArray();
+        if (missingUserIds.length > 0) {
+            await getUsersInfo(missingUserIds).then((users) => {
+                users.forEach(user => this.cache.set(user.id, user));
+            });
+            missingUserIds.filter(id => !this.cache.has(id)).forEach(id => this.cache.set(id, {id: id, name: "unknown"}));
+        }
+
+        return missingUserIds.map(id => this.cache.get(id));
+    }
+
+    getInfo(userId?: string) {
+        return this.cache.get(userId);
+    } 
+
+    private cache : Map<string | undefined, GetUserResponse>;
 }

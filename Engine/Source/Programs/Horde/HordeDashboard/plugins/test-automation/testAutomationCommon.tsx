@@ -59,6 +59,13 @@ export const styles = {
     stripes: {
         backgroundImage: 'repeating-linear-gradient(-45deg, rgba(255, 255, 255, .2) 25%, transparent 25%, transparent 50%, rgba(255, 255, 255, .2) 50%, rgba(255, 255, 255, .2) 75%, transparent 75%, transparent)',
     },
+    streamBadge: {
+        width: 200,
+        height: 24,
+        backgroundColor: "#8e8e8e48",
+        padding: '3px 16px',
+        borderRadius: 2
+    }
 }
 
 let _styles: any;
@@ -915,7 +922,7 @@ export const getTestUniqueMetaIdentifiers = (testMeta: Map<string, [TestNameRef,
 export const StreamSelector: React.FC<{ streams: string[], onClick: (stream: string) => void, selected?: string, disabled?: boolean }> = memo(({ streams, onClick, selected, disabled }) => {
     const menuProps: IContextualMenuProps = getStreamOptions(streams, onClick, selected);
     return <DefaultButton
-                style={{ height: 22, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }}
+                style={{ height: 24, fontSize: 11, whiteSpace: 'nowrap', borderWidth: 0 }}
                 menuProps={menuProps}
                 text={selected? projectStore.streamById(selected)?.fullname ?? selected : "Compare stream"}
                 disabled={disabled}

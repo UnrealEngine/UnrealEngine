@@ -9,7 +9,7 @@ import dashboard, { StatusColor } from "horde/backend/Dashboard";
 import { getShortNiceTime } from "horde/base/utilities/timeUtils";
 import { getHordeStyling } from "horde/styles/Styles";
 import { projectStore } from 'horde/backend/ProjectStore';
-import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, getTestUniqueMetaIdentifiers, StreamSelector } from "./testAutomationCommon";
+import { SessionStatusBar, SessionValues, StatusBar, StatusBarStack, MultiOptionChooser, getTestSessionStatusColor, getStatusColors, statusTexts, getTestUniqueMetaIdentifiers, StreamSelector, styles } from "./testAutomationCommon";
 import { TestHistoryGraph } from "./testHistoryGraph";
 import { StoreKey, userStorage } from "./testAutomationUserStorage";
 
@@ -71,7 +71,6 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
     }, [streams]);
 
     const availableStreams = handler.availableStreams.filter((s) => s !== streams.current);
-    let anyFailed = false;
 
     // collecting metadata
     let metadataSet = new Set(handler.getStatusStream(streams.current)!.tests.get(test)!.getMetadata());
@@ -91,31 +90,23 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
         .map((meta) => ({key: meta.id, text: meta.getValuesExcept(commonMetaKeys).join(' / ')}))
         .toArray().sort((a, b) => a.text.localeCompare(b.text));
 
-    const scolors = getStatusColors();
     const streamViews = (!!availableStreams.length? [streams.current, streams.toCompare] : [streams.current]).map(stream => {
 
         const streamName = projectStore.streamById(stream)?.fullname ?? stream;
 
-        let anyMetaFailed = false;
         const status = stream && handler.getStatusStream(stream)?.tests.get(test);
-        if (!!status) {
-            for (const [, lastMetaSession] of status!.getMetadataLastSessions()) {
-                if (lastMetaSession?.outcome !== TestOutcome.Success) {
-                    anyMetaFailed = true;
-                    anyFailed = true;
-                }
-            }
-        }
 
         return <Stack key={`test_history_view_${stream}_${test.id}`}>
                 { !!stream &&
-                    <Stack horizontal>
-                        <Stack className="horde-no-darktheme" style={{ paddingTop: 2, paddingRight: 3 }}>
-                            <FontIcon style={{ fontSize: 11, color: !!status? anyMetaFailed ? scolors.get(StatusColor.Failure)! : scolors.get(StatusColor.Success)! : scolors.get(StatusColor.Unspecified) }} iconName="Square" />
-                        </Stack>
-                        <Stack>
-                            <Text style={{ fontSize: 11 }}>{streamName}</Text>
-                        </Stack>
+                    <Stack style={{width: 200}}>
+                        { stream === streams.current &&
+                            <Stack style={styles.streamBadge} horizontalAlign="center">
+                                <Text variant="small">{streamName}</Text>
+                            </Stack>
+                        }
+                        { stream !== streams.current &&
+                            <StreamSelector streams={availableStreams} selected={streams.toCompare} onClick={onClickStream} />
+                        }
                     </Stack>
                 }
                 { !!status &&
@@ -140,9 +131,6 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
             <Stack className={hordeClasses.raised}>
                 <Stack>
                     <Stack horizontal>
-                        <Stack className="horde-no-darktheme" style={{ paddingTop: 3, paddingRight: 4 }}>
-                            <FontIcon style={{ color: anyFailed ? scolors.get(StatusColor.Failure)! : scolors.get(StatusColor.Success)! }} iconName="Square" />
-                        </Stack>
                         <Stack>
                             <Text style={{ fontFamily: "Horde Open Sans Semibold" }} variant='medium'>{name}</Text>
                         </Stack>
@@ -150,19 +138,21 @@ export const TestHistoryView: React.FC<{ test: TestNameRef, handler: TestDataHan
                 </Stack>
                 <Stack horizontal tokens={{childrenGap: 15}} style={{ paddingBottom: 12, paddingTop: 5 }}>
                     <Stack style={{ width: 170 }}>
-                        <MultiOptionChooser style={{height: 22, fontSize: 11}} placeholder="Filter by metadata"
+                        <MultiOptionChooser style={{height: 24, fontSize: 11}} placeholder="Filter by metadata"
                             options={metaOptions} initialSelection={selectedMeta.keys().toArray()} disabled={metaOptions.length <= 1}
                             updateKeys={(keys) => setSelectedMeta(new Set(keys))} />
-                    </Stack>
-                    <Stack>
-                        <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={onClickStream} />
                     </Stack>
                 </Stack>
                 <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 4 }}>
                     {streamViews}
+                    {!handler.subQueryLoading && !streams.toCompare &&
+                        <Stack style={{width: 200, margin: 0}}>
+                            <StreamSelector streams={availableStreams} selected={streams.toCompare} disabled={availableStreams.length === 0} onClick={onClickStream} />
+                        </Stack>
+                    }
                 </Stack>
                 {handler.subQueryLoading &&
-                    <Stack horizontalAlign='center' style={{ padding: 12}} tokens={{ childrenGap: 10 }}>
+                    <Stack horizontalAlign='center' horizontal style={{...styles.streamBadge, marginLeft: 12, cursor: 'default' }} tokens={{ childrenGap: 10 }}>
                         <Text style={{ fontSize: 12 }}>Loading Data</Text>
                         <Spinner size={SpinnerSize.small} />
                     </Stack>

@@ -2341,6 +2341,11 @@ export type WorkflowConfig = {
 	/** Name of the tab to post summary data to */
 	summaryTab?: string;
 
+	/** Channel where reports are sent */
+	reportChannel?: string;
+
+	/** Channel where items to triage are sent */
+	triageChannel?: string;
 }
 
 /**Response describing a stream */
