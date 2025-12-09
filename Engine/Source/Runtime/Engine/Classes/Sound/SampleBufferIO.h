@@ -178,7 +178,8 @@ namespace Audio
 
 		// This is a blocking call that will return the SoundWave generated from InSampleBuffer.
 		// Optionally, if you're using the editor, you can also write the resulting soundwave out to the content browser using the FileName and FilePath parameters.
-		ENGINE_API USoundWave* SynchronouslyWriteSoundWave(const TSampleBuffer<>& InSampleBuffer, const FString* FileName = nullptr, const FString* FilePath = nullptr);
+		// InSoundWaveTransformationTarget is used to overwrite SoundWave data with its own transformations. (ex. marker data)
+		ENGINE_API USoundWave* SynchronouslyWriteSoundWave(const TSampleBuffer<>& InSampleBuffer, const FString* FileName = nullptr, const FString* FilePath = nullptr, TObjectPtr<USoundWave> InSoundWaveTransformationTarget = nullptr);
 
 		// This blocking call writes out the InSampleBuffer as a wav file at the path specified by FilePath and FileName.
 		// If FilePath is a relative path, it will be relative to the /Saved/BouncedWavFiles folder, otherwise specified absolute path will be used.

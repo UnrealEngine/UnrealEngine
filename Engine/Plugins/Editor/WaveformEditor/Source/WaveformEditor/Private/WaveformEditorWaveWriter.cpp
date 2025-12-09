@@ -21,7 +21,7 @@ bool FWaveformEditorWaveWriter::CanCreateSoundWaveAsset() const
 	return SourceSoundWave != nullptr && WaveWriter != nullptr && WaveWriter->IsDone();
 }
 
-void FWaveformEditorWaveWriter::ExportTransformedWaveform(bool bPromptUserToSave)
+void FWaveformEditorWaveWriter::ExportTransformedWaveform(bool bIsAsync)
 {
 	check(SourceSoundWave);
 	check(WaveWriter);
@@ -41,11 +41,18 @@ void FWaveformEditorWaveWriter::ExportTransformedWaveform(bool bPromptUserToSave
 
 	Audio::TSampleBuffer<> BufferToWrite = GenerateSampleBuffer();
 
-	TFunction<void(const USoundWave*)> OnSoundWaveWritten = [bPromptUserToSave, AssetName, AssetPath](const USoundWave* ResultingWave) {
+	TFunction<void(const USoundWave*)> OnSoundWaveWritten = [AssetName, AssetPath](const USoundWave* ResultingWave) {
 		UE_LOG(LogWaveformEditor, Log, TEXT("Finished Exporting edited soundwave %s/%s"), *AssetPath, *AssetName);
 		TArray<UPackage*> PackagesToSave;
 
 		if (ResultingWave == nullptr)
+		{
+			UE_LOG(LogWaveformEditor, Warning, TEXT("Resulting Exported soundwave is null: %s/%s"), *AssetPath, *AssetName);
+
+			return;
+		}
+
+		if (!ResultingWave->IsValidLowLevel())
 		{
 			UE_LOG(LogWaveformEditor, Warning, TEXT("Resulting Exported soundwave is invalid: %s/%s"), *AssetPath, *AssetName);
 
@@ -71,9 +78,19 @@ void FWaveformEditorWaveWriter::ExportTransformedWaveform(bool bPromptUserToSave
 		}
 	};
 	
-	if (!WaveWriter->BeginWriteToSoundWave(AssetName, BufferToWrite, AssetPath, OnSoundWaveWritten, SourceSoundWave))
+	if (bIsAsync)
 	{
-		UE_LOG(LogWaveformEditor, Log, TEXT("Exporting edited soundwave to %s/%s failed"), *AssetPath, *AssetName);
+		if (!WaveWriter->BeginWriteToSoundWave(AssetName, BufferToWrite, AssetPath, OnSoundWaveWritten, SourceSoundWave))
+		{
+			UE_LOG(LogWaveformEditor, Log, TEXT("Exporting async edited soundwave to %s/%s failed"), *AssetPath, *AssetName);
+		}
+	}
+	else
+	{
+		if (!WaveWriter->SynchronouslyWriteSoundWave(BufferToWrite, &AssetName, &AssetPath, SourceSoundWave))
+		{
+			UE_LOG(LogWaveformEditor, Log, TEXT("Exporting edited soundwave to %s/%s failed"), *AssetPath, *AssetName);
+		}
 	}
 }
 

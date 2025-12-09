@@ -52,7 +52,7 @@ public:
 	UE_API bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override;
 	UE_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext) override;
 
-	UE_API void ExportWaveform(bool bPromptUserToSave);
+	UE_API void ExportWaveform(bool bIsAsync);
 
 	// Skips the playhead to the next marker
 	UE_API void SkipToNextMarker();

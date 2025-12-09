@@ -216,6 +216,12 @@ namespace Audio
 	
 		CurrentOperation.Reset(new FAsyncSoundWavePCMWriterTask(this, ESoundWavePCMWriteTaskType::GenerateAndWriteSoundWave, [this, OnSuccess, InSoundWaveTransformationTarget](const USoundWave* InSoundWave)
 		{
+			if (!IsValid(CurrentSoundWave))
+			{
+				UE_LOG(LogAudio, Error, TEXT("CurrentSoundWave is not valid in GenerateAndWriteSoundWave."));
+				return;
+			}
+
 			// Invalidate compressed data on new soundwave so that it gets refreshed or the soundwave is not seekable
 			// and causes this error: FMixerBuffer::CreateStreamingBuffer failed to StreamCompressedInfo on SoundWave
 			CurrentSoundWave->InvalidateCompressedData(true); // calls CurrentSoundWave->FreeResources(), note the game thread is the audio thread in the editor
@@ -319,7 +325,7 @@ namespace Audio
 		return true;
 	}
 
-	USoundWave* FSoundWavePCMWriter::SynchronouslyWriteSoundWave(const TSampleBuffer<>& InSampleBuffer, const FString* FileName, const FString* FilePath)
+	USoundWave* FSoundWavePCMWriter::SynchronouslyWriteSoundWave(const TSampleBuffer<>& InSampleBuffer, const FString* FileName, const FString* FilePath, TObjectPtr<USoundWave> InSoundWaveTransformationTarget)
 	{
 		if (!IsDone())
 		{
@@ -388,6 +394,18 @@ namespace Audio
 		}
 		
 		CurrentOperation->StartSynchronousTask();
+
+		// Invalidate compressed data on new soundwave so that it gets refreshed or the soundwave is not seekable
+		// and causes this error: FMixerBuffer::CreateStreamingBuffer failed to StreamCompressedInfo on SoundWave
+		CurrentSoundWave->InvalidateCompressedData(true);
+
+
+#if WITH_EDITOR
+		if (InSoundWaveTransformationTarget && InSoundWaveTransformationTarget->Transformations.Num() > 0)
+		{
+			CurrentSoundWave->OverwriteSoundWaveDataWithTransformationData(InSoundWaveTransformationTarget->Transformations);
+		}
+#endif //WITH_EDITOR
 
 		return CurrentSoundWave;
 	}
