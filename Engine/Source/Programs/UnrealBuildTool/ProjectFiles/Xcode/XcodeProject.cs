@@ -1645,7 +1645,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				// make a string like --exclude=/Info.plist --exclude=/Manifest_* ...
 				string ExcludeString = String.Join(" ", Exclusions.Select(x => (x[0] == '+' ? "--include" : "--exclude") + $"=\\\"{x.Substring(1)}\\\""));
 
-				// copy uecommandline.txt for IOS type platforms
+				// copy uecommandline.txt and UPL build output for IOS type platforms
 				if (Platform != UnrealTargetPlatform.Mac)
 				{
 					CopyScript.AddRange(new string[]
@@ -1653,6 +1653,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						"if [[ -e \\\"${STAGED_DIR}/uecommandline.txt\\\" ]]; then",
 						"  echo \\\"Syncing ${STAGED_DIR}/uecommandline.txt to ${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
 						"  cp \\\"${STAGED_DIR}/uecommandline.txt\\\" \\\"${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
+						"fi",
+						"UPL_BUILD_DIR=${UE_PROJECT_DIR}/Intermediate/IOS/UPLBuild/",
+						"if [[ -e \\\"${UPL_BUILD_DIR}\\\" ]]; then",
+						"cp -r \\\"${UPL_BUILD_DIR}\\\" \\\"${CONFIGURATION_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\\\"",
 						"fi"
 					});
 				}
