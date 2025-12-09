@@ -295,12 +295,23 @@ static void ProcessSkeletalMeshes(
 						NewGroom->PostEditChangeProperty(Event);
 					}
 
-					// Mask modulation not used atm
-					FTextureSource* MaskSource = nullptr;
-					float MaskScale = 0.0f;
+					// Ensure that groom binding skelmeshes are up to date 
+					if (CharacterBinding->GetSourceSkeletalMesh())
+					{
+						CharacterBinding->GetSourceSkeletalMesh()->Build();
+					}
+
+					if (CharacterBinding->GetTargetSkeletalMesh())
+					{
+						CharacterBinding->GetTargetSkeletalMesh()->Build();
+					}
 
 					// Null pointers are allowed here, so this will work even if there is no source mesh
 					FAssetCompilingManager::Get().FinishCompilationForObjects({ CharacterBinding->GetSourceSkeletalMesh(), CharacterBinding->GetTargetSkeletalMesh() });
+
+					// Mask modulation not used atm
+					FTextureSource* MaskSource = nullptr;
+					float MaskScale = 0.0f;
 
 					// Bake the RBF transformation within the groom asset
 					FGroomRBFDeformer().GetRBFDeformedGroomAsset(
