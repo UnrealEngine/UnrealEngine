@@ -91,9 +91,6 @@ public:
 	UE_API virtual void OnPreWorldInitialize(UWorld* World);
 
 	UFUNCTION()
-	UE_API void TryEarlyExec(UWorld* const World);
-	
-	UFUNCTION()
 	UE_API void OnWorldBeginPlay();
 
 // Base functionality
@@ -191,8 +188,6 @@ private:
 	FString ArtifactOutputPath;
 
 	FText VideoRecordingTitle;
-	
-	const TArray<FString> CmdsToExecEarly = { };
 	
 	AGameModeBase* GameMode;
 

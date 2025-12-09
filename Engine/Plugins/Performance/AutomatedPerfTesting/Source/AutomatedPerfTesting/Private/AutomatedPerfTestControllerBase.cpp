@@ -38,7 +38,6 @@ static FAutoConsoleVariableRef CVarDynamicResLockedScreenPercentage(
 
 void UAutomatedPerfTestControllerBase::OnPreWorldInitializeInternal(UWorld* World, const UWorld::InitializationValues IVS)
 {
-	TryEarlyExec(World);
 	OnPreWorldInitialize(World);
 
 	if (RequestsLockedDynRes())
@@ -59,40 +58,6 @@ void UAutomatedPerfTestControllerBase::OnPreWorldInitialize(UWorld* World)
 {
 	check(World);
 	World->OnWorldBeginPlay.AddUObject(this, &ThisClass::OnWorldBeginPlay);
-}
-
-void UAutomatedPerfTestControllerBase::TryEarlyExec(UWorld* const World)
-{
-	check(World);
-	
-	if (GEngine)
-	{
-		// Search the list of deferred commands
-		const TArray<FString>& DeferredCmds = GEngine->DeferredCommands;
-		TArray<int32> ExecutedIndices;
-		for (int32 DeferredCmdIndex = 0; DeferredCmdIndex < DeferredCmds.Num(); ++DeferredCmdIndex)
-		{
-			// If the deferred command is one that should be executed early
-			const FString& DeferredCmd = DeferredCmds[DeferredCmdIndex];
-			if (CmdsToExecEarly.ContainsByPredicate([&DeferredCmd](const FString& CmdToFind) { return DeferredCmd.StartsWith(CmdToFind); }))
-			{
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("EarlyExec: executing '%s' early."), *DeferredCmd);
-				GEngine->Exec(World, *DeferredCmd);
-				ExecutedIndices.Push(DeferredCmdIndex);
-			}
-		}
-
-		// Remove the executed commands from the list of deferred commands
-		// Note: This is done in reverse order to ensure the cached indices remain valid
-		while (!ExecutedIndices.IsEmpty())
-		{
-			GEngine->DeferredCommands.RemoveAt(ExecutedIndices.Pop());
-		}
-	}
-	else
-	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Attempted EarlyExec without GEngine being ready"))
-	}
 }
 
 void UAutomatedPerfTestControllerBase::OnWorldBeginPlay()
