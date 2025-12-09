@@ -120,6 +120,8 @@ struct FPCGAttributeNoiseContext : public FPCGContext
 {
 	int32 CurrentInput = 0;
 	bool bDataPreparedForCurrentInput = false;
+	bool bInputsGathered = false; 
+	TArray<FPCGTaggedData> CachedInputs;
 	FPCGAttributePropertyInputSelector InputSource;
 	FPCGAttributePropertyInputSelector CustomSeedSource;
 	FPCGAttributePropertyOutputSelector OutputTarget;

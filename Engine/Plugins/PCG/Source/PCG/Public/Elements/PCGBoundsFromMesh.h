@@ -57,12 +57,14 @@ struct FPCGBoundsFromMeshContext : public FPCGContext, public IPCGAsyncLoadingCo
 		TArray<int32> MeshValueIndex;
 	};
 
+	TArray<FPCGTaggedData> CachedInputs;
 	TArray<InputMeshesData> PerInputData;
 
 	FSoftObjectPath SingleMesh;
 	TMap<int, FBox> MeshToBoundsMap;
 
 	TArray<FSoftObjectPath> MeshesToLoad;
+	bool bInputsGathered = false;
 	bool bPrepareDone = false;
 	bool bBoundsQueried = false;
 	int CurrentPrepareIndex = 0;
