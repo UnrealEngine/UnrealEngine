@@ -51,9 +51,6 @@ public:
 	{
 	}
 
-	/** Always allow to be used with static mesh so that we can use in preview view. */
-	virtual bool IsUsedWithStaticMesh() const override { return true; }
-
 	/**
 	 * Should the shader for this material with the given platform, shader type and vertex 
 	 * factory type combination be compiled
@@ -257,6 +254,18 @@ UPreviewMaterial::UPreviewMaterial(const FObjectInitializer& ObjectInitializer)
 FMaterialResource* UPreviewMaterial::AllocateResource()
 {
 	return new FPreviewMaterial();
+}
+
+uint32 UPreviewMaterial::GetUsageFlags() const
+{
+	// Allows enable static mesh usage in preview.
+	return Super::GetUsageFlags() | (1u << MATUSAGE_StaticMesh);
+}
+
+bool UPreviewMaterial::GetUsageByFlag(EMaterialUsage Usage) const
+{
+	// Allows enable static mesh usage in preview.
+	return (Usage == MATUSAGE_StaticMesh) || Super::GetUsageByFlag(Usage);
 }
 
 void UMaterialEditorPreviewParameters::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
