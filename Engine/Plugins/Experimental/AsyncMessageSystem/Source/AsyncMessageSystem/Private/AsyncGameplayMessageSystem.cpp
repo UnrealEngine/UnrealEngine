@@ -181,7 +181,7 @@ void FAsyncGameplayMessageSystem::CreateTickFunctions()
 			Desc.SourceName = UE::Private::AsyncMessageSyncPointDesc;
 			Desc.RegisteredName = *GroupSyncPointName;
 			
-			ensure(SyncMan->RegisterNewSyncPoint(Desc));
+			SyncMan->RegisterNewSyncPoint(Desc);
 		}
 
 		PreviousTickFunction = Func;
@@ -211,7 +211,7 @@ void FAsyncGameplayMessageSystem::DestroyTickFunctions()
 			const FName* GroupSyncPointName = UE::Private::SyncPointTickGroupNames.Find(Pair.Key);
 			check(GroupSyncPointName);
 			
-			ensure(SyncMan->UnregisterSyncPoint(*GroupSyncPointName, UE::Private::AsyncMessageSyncPointDesc));
+			SyncMan->UnregisterSyncPoint(*GroupSyncPointName, UE::Private::AsyncMessageSyncPointDesc);
 		}
 	}
 
