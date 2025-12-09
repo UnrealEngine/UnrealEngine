@@ -331,9 +331,9 @@ public:
 	FDetailLayoutCustomization* GetDefaultCustomization(TSharedRef<FPropertyNode> PropertyNode);
 	
 	/**
-    * If true, this Category should have no UProperty data associated with it, and will be shown as an empty stub
-    * with no expansion arrow
-    */
+	 * If true, this Category should have no UProperty data associated with it, and will be shown as an empty stub
+	 * with no expansion arrow
+	 */
 	virtual bool IsEmpty() const override;
 	
 	/**
@@ -341,6 +341,13 @@ public:
 	 * as an empty stub with no expansion arrow
 	 */
 	virtual void SetIsEmpty(bool bInIsEmpty) override;
+
+	virtual TOptional<FLinearColor> GetColor() const override;
+
+	virtual void SetColor(FLinearColor InColor) override;
+
+	virtual void ClearColor() override;
+
 
 private:
 	virtual void OnItemExpansionChanged(bool bIsExpanded, bool bShouldSaveState) override;
@@ -452,6 +459,8 @@ private:
 	FName CategoryName;
 	/** The sort order of this category (amongst all categories) */
 	int32 SortOrder;
+	/** The color that represents the category. */
+	TOptional<FLinearColor> Color;
 	/** Whether or not to restore the expansion state between sessions */
 	bool bRestoreExpansionState : 1;
 	/** Whether or not the category should be initially collapsed */

@@ -26,6 +26,7 @@
 #include "Styling/StyleColors.h"
 #include "UObject/Field.h"
 #include "UserInterface/PropertyEditor/PropertyEditorConstants.h"
+#include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -825,26 +826,24 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 	}
 	else
 	{
-		this->ChildSlot
-		[
-			SNew( SBorder )
+		TSharedRef<SWidget> ContentBorder = SNew(SBorder)
 			.BorderImage(FAppStyle::Get().GetBrush("DetailsView.GridLine"))
-			.Padding(FMargin(0.0f,0.0f,0.0f,1.0f))
+			.Padding(FMargin(0.0f, 0.0f, 0.0f, 1.0f))
 			.Clipping(EWidgetClipping::ClipToBounds)
 			[
 				SNew(SBox)
 				.MinDesiredHeight(PropertyEditorConstants::PropertyRowHeight)
 				[
-					SNew( SHorizontalBox )
+					SNew(SHorizontalBox)
 					+ SHorizontalBox::Slot()
 					.HAlign(HAlign_Fill)
 					.VAlign(VAlign_Fill)
 					[
-						SNew( SBorder )
+						SNew(SBorder)
 						.BorderImage(FAppStyle::Get().GetBrush("DetailsView.Highlight"))
 						.Padding_Lambda(GetHighlightBorderPadding)
 						[
-							SNew( SBorder )
+							SNew(SBorder)
 							.BorderImage(FAppStyle::Get().GetBrush("DetailsView.CategoryMiddle"))
 							.BorderBackgroundColor(this, &SDetailSingleItemRow::GetOuterBackgroundColor)
 							.Padding(0.0f)
@@ -854,8 +853,35 @@ void SDetailSingleItemRow::Construct( const FArguments& InArgs, FDetailLayoutCus
 						]
 					]
 				]
-			]
-		];
+			];
+
+		if (Category.IsValid() && Category->GetColor().IsSet())
+		{
+			this->ChildSlot
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(0.f)
+				.MaxWidth(2.f)
+				[
+					SNew(SColorBlock)
+					.Color(Category->GetColor().GetValue())
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(0.f)
+				.FillContentWidth(1.0f)
+				[
+					ContentBorder
+				]
+			];
+		}
+		else
+		{
+			this->ChildSlot
+			[
+				ContentBorder
+			];
+		}
 	}
 
 	STableRow< TSharedPtr< FDetailTreeNode > >::ConstructInternal(

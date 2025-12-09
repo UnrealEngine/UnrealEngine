@@ -689,6 +689,21 @@ void FDetailCategoryImpl::SetIsEmpty(bool bInIsEmpty)
 {
 	bIsEmpty = bInIsEmpty;
 }
+
+TOptional<FLinearColor> FDetailCategoryImpl::GetColor() const
+{
+	return Color;
+}
+
+void FDetailCategoryImpl::SetColor(FLinearColor InColor)
+{
+	Color = InColor;
+}
+
+void FDetailCategoryImpl::ClearColor()
+{
+	Color = TOptional<FLinearColor>();
+}
  
 bool FDetailCategoryImpl::ShouldAdvancedBeExpanded() const
 {
