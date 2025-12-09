@@ -131,6 +131,9 @@ public:
 	/** Gets a curve value for the specified channel */
 	virtual const FRichCurve* GetCurveValue(int32 ChannelIndex) const = 0;
 
+	/** Gets a curve value for the specified channel */
+	virtual FRichCurve* GetCurveValue(int32 ChannelIndex) = 0;
+
 	/** Set a curve value for the specified channel */
 	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue, bool bShouldTransact = true) = 0;
 

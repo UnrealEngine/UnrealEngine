@@ -662,6 +662,15 @@ public:
 		return nullptr;
 	}
 
+	virtual FRichCurve* GetCurveValue(int32 ChannelIndex) override
+	{
+		if (ChannelIndex < EditorNumChannels && ChannelIndex < SourceDistribution->ChannelCurves.Num())
+		{
+			return &SourceDistribution->ChannelCurves[ChannelIndex];
+		}
+		return nullptr;
+	}
+
 	virtual void SetCurveValue(int32 ChannelIndex, const FRichCurve& InValue, bool bShouldTransact) override
 	{
 		UObject* OwnerObject = OwnerObjectWeak.Get();
