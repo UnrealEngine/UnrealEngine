@@ -41,19 +41,15 @@ void UCustomizableObjectNodeExtensionDataVariation::AllocateDefaultPins(UCustomi
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, GetCategory(), GetOutputPinName());
-	OutputPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, GetCategory(), GetOutputPinName(), FText::FromName(GetDefaultPinName()));
 
 	for (int32 VariationIndex = Variations.Num() - 1; VariationIndex >= 0; --VariationIndex)
 	{
-		constexpr bool bIsArray = false;
-		UEdGraphPin* VariationPin = CustomCreatePin(EGPD_Input, GetCategory(), GetVariationPinName(VariationIndex), bIsArray);
-		VariationPin->bDefaultValueIsIgnored = true;
-		VariationPin->PinFriendlyName = FText::Format(LOCTEXT("VariationPinFriendlyName", "Variation {0} [{1}]"), { VariationIndex, FText::FromString(Variations[VariationIndex].Tag) });
+		FText FriendlyName = FText::Format(LOCTEXT("VariationPinFriendlyName", "Variation {0} [{1}]"), { VariationIndex, FText::FromString(Variations[VariationIndex].Tag) });
+		CustomCreatePin(EGPD_Input, GetCategory(), GetVariationPinName(VariationIndex), FriendlyName);
 	}
 
-	UEdGraphPin* DefaultVariation = CustomCreatePin(EGPD_Input, GetCategory(), GetDefaultPinName(), false);
-	DefaultVariation->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, GetCategory(), GetDefaultPinName(), FText::FromName(GetDefaultPinName()));
 }
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> UCustomizableObjectNodeExtensionDataVariation::GenerateMutableNode(FExtensionDataCompilerInterface& InCompilerInterface) const

@@ -81,12 +81,6 @@ class UCustomizableObjectNodeColorConstant : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
-
-	UE_API UCustomizableObjectNodeColorConstant();
-
-	/**  */
-	UPROPERTY(EditAnywhere, Category=CustomizableObject, meta = (DontUpdateWhileEditing))
-	FLinearColor Value;
 	
 	// Begin EdGraphNode interface
 	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
@@ -102,8 +96,11 @@ public:
 	// Creates the SGraph Node widget for the Color Editor
 	UE_API virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 
+	UPROPERTY(EditAnywhere, Category=CustomizableObject, meta = (DontUpdateWhileEditing))
+	FLinearColor Value = FLinearColor(1,1,1,1);
+
 	// Determines if the Node is collapsed or not
-	bool bCollapsed;
+	bool bCollapsed = true;
 
 };
 

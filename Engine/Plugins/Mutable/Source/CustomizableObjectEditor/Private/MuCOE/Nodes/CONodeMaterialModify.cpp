@@ -11,6 +11,7 @@
 
 
 const FName MaterialModifyMaterialParameterPinName = "Parameter";
+const FText MaterialModifyMaterialParameterPinText = LOCTEXT("Parameter", "Parameter");
 
 
 bool UCONodeMaterialModifyRemapPins::Equal(const UCustomizableObjectNode& Node, const UEdGraphPin& OldPin, const UEdGraphPin& NewPin) const
@@ -68,14 +69,10 @@ void UCONodeMaterialModify::AllocateDefaultPins(UCustomizableObjectNodeRemapPins
 	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
 	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Type);
 	
-	UEdGraphPin* InputMaterialPin = CustomCreatePin(EGPD_Input, Type, PinName);
-	InputMaterialPin->PinFriendlyName = PinFriendlyName;
-
-	MaterialPinRef = FEdGraphPinReference(InputMaterialPin);
-
+	MaterialPinRef = CustomCreatePin(EGPD_Input, Type, PinName, PinFriendlyName);
+	
 	//Output Material Pin
-	UEdGraphPin* OutputMaterialPin = CustomCreatePin(EGPD_Output, Type, PinName);
-	OutputMaterialPin->PinFriendlyName = PinFriendlyName;
+	CustomCreatePin(EGPD_Output, Type, PinName, PinFriendlyName);
 
 	// Parameter Pins
 	// Get old pins
@@ -99,7 +96,7 @@ void UCONodeMaterialModify::AllocateDefaultPins(UCustomizableObjectNodeRemapPins
 				{
 					NewPinData = NewObject<UCONodeMaterialModifyTextureParamPinData>(this);
 				}
-				else if (OldPinData->VariableData.Type == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+				else if (OldPinData->VariableData.Type == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
 				{
 					NewPinData = NewObject<UCONodeMaterialModifyPassthroughTextureParamPinData>(this);
 				}
@@ -116,17 +113,17 @@ void UCONodeMaterialModify::AllocateDefaultPins(UCustomizableObjectNodeRemapPins
 					NewPinData->VariableData.Name = OldPinData->VariableData.Name;
 					NewPinData->LayerIndex = OldPinData->LayerIndex;
 					
-					NewPin = CustomCreatePin(EGPD_Input, NewPinData->VariableData.Type, MaterialModifyMaterialParameterPinName, NewPinData);
+					NewPin = CustomCreatePin(EGPD_Input, NewPinData->VariableData.Type, MaterialModifyMaterialParameterPinName, MaterialModifyMaterialParameterPinText, NewPinData);
 				}
 				
 				check(NewPin)
 				if (OldPinData->LayerIndex == 0)
 				{
-					NewPin->PinFriendlyName = FText::Format(LOCTEXT("BackgroundLayerText","{0} - Background"), FText::FromName(MaterialModifyMaterialParameterPinName));
+					NewPin->PinFriendlyName = FText::Format(LOCTEXT("BackgroundLayerText","{0} - Background"), MaterialModifyMaterialParameterPinText);
 				}
 				else if (OldPinData->LayerIndex > 0)
 				{
-					NewPin->PinFriendlyName = FText::Format(LOCTEXT("LayerText", "{0} - Layer {1}"), FText::FromName(MaterialModifyMaterialParameterPinName), FText::FromString(FString::FromInt(OldPinData->LayerIndex)));
+					NewPin->PinFriendlyName = FText::Format(LOCTEXT("LayerText", "{0} - Layer {1}"), MaterialModifyMaterialParameterPinText, FText::FromString(FString::FromInt(OldPinData->LayerIndex)));
 				}
 			}
 		}
@@ -177,7 +174,7 @@ UCustomizableObjectNodeRemapPins* UCONodeMaterialModify::CreateRemapPinsDefault(
 TArray<FName> UCONodeMaterialModify::GetAllowedPinViewerCreationTypes() const
 {
 	return { GetDefault<UEdGraphSchema_CustomizableObject>()->PC_Texture,
-		GetDefault<UEdGraphSchema_CustomizableObject>()->PC_PassthroughTexture,
+		GetDefault<UEdGraphSchema_CustomizableObject>()->PC_Texture_Passthrough,
 		GetDefault<UEdGraphSchema_CustomizableObject>()->PC_Color,
 		GetDefault<UEdGraphSchema_CustomizableObject>()->PC_Float };
 }
@@ -191,7 +188,7 @@ void UCONodeMaterialModify::AddPinFromUI()
 	Modify();
 	
 	UCONodeMaterialModifyScalarParamPinData* ScalarParameterPinData = NewObject<UCONodeMaterialModifyScalarParamPinData>(this);
-	if (CustomCreatePin(EEdGraphPinDirection::EGPD_Input, ScalarParameterPinData->VariableData.Type, MaterialModifyMaterialParameterPinName, ScalarParameterPinData))
+	if (CustomCreatePin(EEdGraphPinDirection::EGPD_Input, ScalarParameterPinData->VariableData.Type, MaterialModifyMaterialParameterPinName, MaterialModifyMaterialParameterPinText, ScalarParameterPinData))
 	{
 		GetGraph()->NotifyNodeChanged(this);
 	}

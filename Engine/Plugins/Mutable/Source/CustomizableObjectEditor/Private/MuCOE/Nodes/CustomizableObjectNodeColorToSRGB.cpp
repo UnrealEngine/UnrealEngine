@@ -11,23 +11,10 @@ class UCustomizableObjectNodeRemapPins;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-UCustomizableObjectNodeColorToSRGB::UCustomizableObjectNodeColorToSRGB()
-	: Super()
-{
-}
-
-
 void UCustomizableObjectNodeColorToSRGB::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	
-	UEdGraphPin* InPin = CustomCreatePin(EGPD_Input, Schema->PC_Color, FName("Linear"));
-	InPin->bDefaultValueIsIgnored = true;
-	InputPin = InPin;
-
-	UEdGraphPin* OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Color, FName("sRGB"));
-	OutPin->bDefaultValueIsIgnored = true;
-	OutputPin = OutPin;
+	InputPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Color, TEXT("Linear"), LOCTEXT("Linear", "Linear"));
+	OutputPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Color, TEXT("sRGB"), LOCTEXT("sRGB", "sRGB"));
 }
 
 

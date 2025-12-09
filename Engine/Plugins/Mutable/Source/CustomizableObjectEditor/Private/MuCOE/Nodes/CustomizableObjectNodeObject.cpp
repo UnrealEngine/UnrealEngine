@@ -132,7 +132,8 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 		UEdGraphPin* OldPin = FindPin(TEXT("Modifiers"));
 		if (!OldPin)
 		{
-			CustomCreatePin(EGPD_Input, Schema->PC_Modifier, ModifiersPinName, true);
+			UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Schema->PC_Modifier, ModifiersPinName, LOCTEXT("Modifiers", "Modifiers"));
+			Pin->PinType.ContainerType = EPinContainerType::Array;
 		}
 	}
 	
@@ -149,11 +150,12 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 			{
 				FString LODName = FString::Printf(TEXT("LOD %d"), NodeComponentLODIndex);
 
-				UEdGraphPin* Pin = Node->CustomCreatePin(EGPD_Input, Schema->PC_MeshSection, FName(*LODName), true);
+				UEdGraphPin* Pin = Node->CustomCreatePin(EGPD_Input, Schema->PC_MeshSection, FName(*LODName), FText::FromString(LODName));
+				Pin->PinType.ContainerType = EPinContainerType::Array;
 				NodeComponentMesh->GetLODPins().Add(Pin);
 			}
 						
-			NodeComponentMesh->SetOutputPin(Node->CustomCreatePin(EGPD_Output, Schema->PC_Component, TEXT("Component")));
+			NodeComponentMesh->SetOutputPin(Node->CustomCreatePin(EGPD_Output, Schema->PC_Component, TEXT("Component"), LOCTEXT("Component", "Component")));
 		};
 
 		auto NodeObjectAllocateDefaultPins = [](UCustomizableObjectNode* Node, UCustomizableObjectNodeRemapPins*)
@@ -162,12 +164,15 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 
 			const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-			NodeObject->CustomCreatePin(EGPD_Input, Schema->PC_Component, ComponentsPinName, true);
-	
-			NodeObject->CustomCreatePin(EGPD_Input, Schema->PC_Modifier, ModifiersPinName, true);
+			UEdGraphPin* ComponentPin = NodeObject->CustomCreatePin(EGPD_Input, Schema->PC_Component, ComponentsPinName, LOCTEXT("Components", "Components"));
+			ComponentPin->PinType.ContainerType = EPinContainerType::Array;
 
-			NodeObject->CustomCreatePin(EGPD_Input, Schema->PC_Object, ChildrenPinName, true);
-	
+			UEdGraphPin* ModifierPin = NodeObject->CustomCreatePin(EGPD_Input, Schema->PC_Modifier, ModifiersPinName, LOCTEXT("Modifiers", "Modifiers"));
+			ModifierPin->PinType.ContainerType = EPinContainerType::Array;
+
+			UEdGraphPin* ChildrenPin = NodeObject->CustomCreatePin(EGPD_Input, Schema->PC_Object, ChildrenPinName, LOCTEXT("Children", "Children"));
+			ChildrenPin->PinType.ContainerType = EPinContainerType::Array;
+
 			for (const FRegisteredObjectNodeInputPin& Pin : ICustomizableObjectModule::Get().GetAdditionalObjectNodePins())
 			{
 				// Use the global pin name here to prevent extensions using the same pin names from
@@ -175,12 +180,14 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 				//
 				// This also prevents extension pins from clashing with the built-in pins from this node,
 				// such as "Object".
-				UEdGraphPin* GraphPin = NodeObject->CustomCreatePin(EGPD_Input, Pin.InputPin.PinType, Pin.GlobalPinName, Pin.InputPin.bIsArray);
-
-				GraphPin->PinFriendlyName = Pin.InputPin.DisplayName;
+				UEdGraphPin* GraphPin = NodeObject->CustomCreatePin(EGPD_Input, Pin.InputPin.PinType, Pin.GlobalPinName, Pin.InputPin.DisplayName);
+				if (Pin.InputPin.bIsArray)
+				{
+					GraphPin->PinType.ContainerType = EPinContainerType::Array;
+				}
 			}
 
-			UEdGraphPin* OutputPin = NodeObject->CustomCreatePin(EGPD_Output, Schema->PC_Object, OutputPinName);
+			UEdGraphPin* OutputPin = NodeObject->CustomCreatePin(EGPD_Output, Schema->PC_Object, OutputPinName, LOCTEXT("Output", "Output"));
 
 			if (NodeObject->bIsBase)
 			{
@@ -243,7 +250,8 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 
 		if (!ComponentsPin()) // Some old nodes do not have the component pin.
 		{
-			CustomCreatePin(EGPD_Input, Schema->PC_Component, ComponentsPinName, true);
+			UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Schema->PC_Component, ComponentsPinName, LOCTEXT("Components", "Components"));
+			Pin->PinType.ContainerType = EPinContainerType::Array;
 		}
 		
 		if (!ParentObject && // Is a root object
@@ -344,16 +352,16 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 
 					[&]() // Lambda to ease the control flow.
 					{
-						if (!NodeMaterialSwitch->GetNumElements()) // We should at least have a component to know were to connect this material. If not, not supported.
+						if (!NodeMaterialSwitch->SwitchPins.Num()) // We should at least have a component to know were to connect this material. If not, not supported.
 						{
 							return;
 						}
 
 						FName ComponentName;
 						bool bFirst = true;
-						for (int32 ElementIndex = 0; ElementIndex < NodeMaterialSwitch->GetNumElements(); ++ElementIndex)
+						for (int32 ElementIndex = 0; ElementIndex < NodeMaterialSwitch->SwitchPins.Num(); ++ElementIndex)
 						{
-							if (UEdGraphPin* ConnectedPin = FollowInputPin(*NodeMaterialSwitch->GetElementPin(ElementIndex)))
+							if (UEdGraphPin* ConnectedPin = FollowInputPin(*NodeMaterialSwitch->SwitchPins[ElementIndex].Get()))
 							{
 								if (UCustomizableObjectNodeMaterialBase* FirstNodeMaterialBase = Cast<UCustomizableObjectNodeMaterialBase>(ConnectedPin->GetOwningNode()))
 								{
@@ -540,7 +548,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 	{
 		if (!NamePin.Get())
 		{
-			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, "Name");
+			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 		}
 	}
 }
@@ -581,13 +589,16 @@ void UCustomizableObjectNodeObject::AllocateDefaultPins(UCustomizableObjectNodeR
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, "Name");
+	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 	
-	CustomCreatePin(EGPD_Input, Schema->PC_Component, ComponentsPinName, true);
+	UEdGraphPin* ComponentsPin = CustomCreatePin(EGPD_Input, Schema->PC_Component, ComponentsPinName, LOCTEXT("Components", "Components"));
+	ComponentsPin->PinType.ContainerType = EPinContainerType::Array;
 	
-	CustomCreatePin(EGPD_Input, Schema->PC_Modifier, ModifiersPinName, true);
+	UEdGraphPin* ModifiersPin = CustomCreatePin(EGPD_Input, Schema->PC_Modifier, ModifiersPinName, LOCTEXT("Modifiers", "Modifiers"));
+	ModifiersPin->PinType.ContainerType = EPinContainerType::Array;
 
-	CustomCreatePin(EGPD_Input, Schema->PC_Object, ChildrenPinName, true);
+	UEdGraphPin* ChildrenPin = CustomCreatePin(EGPD_Input, Schema->PC_Object, ChildrenPinName, LOCTEXT("Children", "Children"));
+	ChildrenPin->PinType.ContainerType = EPinContainerType::Array;
 	
 	for (const FRegisteredObjectNodeInputPin& Pin : ICustomizableObjectModule::Get().GetAdditionalObjectNodePins())
 	{
@@ -596,12 +607,15 @@ void UCustomizableObjectNodeObject::AllocateDefaultPins(UCustomizableObjectNodeR
 		//
 		// This also prevents extension pins from clashing with the built-in pins from this node,
 		// such as "Object".
-		UEdGraphPin* GraphPin = CustomCreatePin(EGPD_Input, Pin.InputPin.PinType, Pin.GlobalPinName, Pin.InputPin.bIsArray);
+		UEdGraphPin* GraphPin = CustomCreatePin(EGPD_Input, Pin.InputPin.PinType, Pin.GlobalPinName, Pin.InputPin.DisplayName);
+		if (Pin.InputPin.bIsArray)
+		{
+			GraphPin->PinType.ContainerType = EPinContainerType::Array;
 
-		GraphPin->PinFriendlyName = Pin.InputPin.DisplayName;
+		}
 	}
 
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Object, OutputPinName);
+	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Object, OutputPinName, LOCTEXT("Output", "Output"));
 
 	if (bIsBase)
 	{

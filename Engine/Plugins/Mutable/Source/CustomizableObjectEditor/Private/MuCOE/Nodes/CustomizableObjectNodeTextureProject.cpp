@@ -83,39 +83,27 @@ void UCustomizableObjectNodeTextureProject::AllocateDefaultPins(UCustomizableObj
 	for ( uint32 LayerIndex = 0; LayerIndex < Textures; ++LayerIndex )
 	{
 		FString PinName = FString::Printf(TEXT("Texture %u"), LayerIndex);
-		UEdGraphPin* TexturePin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName));
-		TexturePin->bDefaultValueIsIgnored = true;
-
+		UEdGraphPin* TexturePin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName), FText::FromString(PinName));
+		
 		TexturePinsReferences.Add(FEdGraphPinReference(TexturePin));
 		
 		PinName = FString::Printf(TEXT("Texture %u"), LayerIndex);
-		UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
-		OutputPin->bDefaultValueIsIgnored = true;
+		UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName), FText::FromString(PinName));
 
 		OutputPinsReferences.Add(FEdGraphPinReference(OutputPin));
 	}
 
-	FString PinName = TEXT("Mesh");
-	UEdGraphPin* MeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(*PinName));
-	MeshPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, TEXT("Mesh"), LOCTEXT("Mesh", "Mesh"));
 
-	PinName = TEXT("Mesh Mask");
-	UEdGraphPin* MeshMaskPin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName));
-	MeshMaskPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, Schema->PC_Texture, TEXT("Mesh Mask"), LOCTEXT("MeshMask", "Mesh Mask"));
 
-	PinName = TEXT("Fade Start Angle");
-	UEdGraphPin* AngleFadeStartPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
-	AngleFadeStartPin->bDefaultValueIsIgnored = false;
+	UEdGraphPin* AngleFadeStartPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, TEXT("Fade Start Angle"), LOCTEXT("FadeStartAngle", "Fade Start Angle"));
 	AngleFadeStartPin->DefaultValue = "90";
 
-	PinName = TEXT("Fade End Angle");
-	UEdGraphPin* AngleFadeEndPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
-	AngleFadeEndPin->bDefaultValueIsIgnored = false;
+	UEdGraphPin* AngleFadeEndPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, TEXT("Fade End Angle"), LOCTEXT("FadeEndAngle", "Fade End Angle"));
 	AngleFadeEndPin->DefaultValue = "95";
-
-	PinName = TEXT("Projector");
-	UEdGraphPin* ProjectorPin = CustomCreatePin(EGPD_Input, Schema->PC_Projector, FName(*PinName));
-	ProjectorPin->bDefaultValueIsIgnored = true;
+	
+	CustomCreatePin(EGPD_Input, Schema->PC_Projector, TEXT("Projector"), LOCTEXT("Projector", "Projector"));
 }
 
 

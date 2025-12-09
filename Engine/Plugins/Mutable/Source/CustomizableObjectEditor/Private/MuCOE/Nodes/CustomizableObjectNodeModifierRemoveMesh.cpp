@@ -17,10 +17,8 @@ void UCustomizableObjectNodeModifierRemoveMesh::AllocateDefaultPins(UCustomizabl
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	UEdGraphPin* RemoveMeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName("Remove Mesh") );
-	RemoveMeshPin->bDefaultValueIsIgnored = true;
-
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName("Modifier"));
+	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, TEXT("Remove Mesh"), LOCTEXT("RemoveMesh", "Remove Mesh"));
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Modifier);
 
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);

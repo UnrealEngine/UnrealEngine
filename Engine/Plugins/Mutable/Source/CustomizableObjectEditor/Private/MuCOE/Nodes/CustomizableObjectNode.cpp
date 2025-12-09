@@ -40,46 +40,25 @@ bool UCustomizableObjectNode::IsSingleOutputNode() const
 }
 
 
-UEdGraphPin* UCustomizableObjectNode::CustomCreatePinSimple(EEdGraphPinDirection Direction, const FName& Category, bool bIsArray)
+UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, UCustomizableObjectNodePinData* PinData)
 {
 	const FName NewPinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Category);
 	const FText NewPinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Category);
 
-	UEdGraphPin* Pin = CreatePin(Direction, Category, NewPinName);
-	check(Pin);
-	Pin->PinFriendlyName = NewPinFriendlyName;
+	return CustomCreatePin(Direction, Category, NewPinName, NewPinFriendlyName, PinData);
+}
+
+
+UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, UCustomizableObjectNodePinData* PinData)
+{
+	UEdGraphPin* Pin = CreatePin(Direction, Category, Name);
+	Pin->PinFriendlyName = FriendlyName;
 	
-	if (bIsArray)
-	{
-		Pin->PinType.ContainerType = EPinContainerType::Array;
-	}
-
-	return Pin;
-}
-
-
-UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, bool bIsArray)
-{
-	UEdGraphPin* Pin = CreatePin(Direction, Category, Name);
-
-	Pin->PinFriendlyName = FText::FromName(Name);
-	if (bIsArray)
-	{
-		Pin->PinType.ContainerType = EPinContainerType::Array;
-	}
-
-	return Pin;
-}
-
-
-UEdGraphPin* UCustomizableObjectNode::CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, UCustomizableObjectNodePinData* PinData)
-{
-	UEdGraphPin* Pin = CreatePin(Direction, Category, Name);
-	if (Pin && PinData)
+	if (PinData)
 	{
 		AddPinData(*Pin, *PinData);		
 	}
-	
+
 	return Pin;
 }
 
@@ -132,55 +111,6 @@ bool UCustomizableObjectNode::CustomRemovePin(UEdGraphPin& Pin)
 bool UCustomizableObjectNode::ShouldAddToContextMenu(FText& OutCategory) const
 {
 	return false;
-}
-
-
-void UCustomizableObjectNode::GetInputPins(TArray<class UEdGraphPin*>& OutInputPins) const
-{
-	OutInputPins.Empty();
-
-	for (int32 PinIndex = 0; PinIndex < Pins.Num(); PinIndex++)
-	{
-		if (Pins[PinIndex]->Direction == EGPD_Input)
-		{
-			OutInputPins.Add(Pins[PinIndex]);
-		}
-	}
-}
-
-
-void UCustomizableObjectNode::GetOutputPins(TArray<class UEdGraphPin*>& OutOutputPins) const
-{
-	OutOutputPins.Empty();
-
-	for (int32 PinIndex = 0; PinIndex < Pins.Num(); PinIndex++)
-	{
-		if (Pins[PinIndex]->Direction == EGPD_Output)
-		{
-			OutOutputPins.Add(Pins[PinIndex]);
-		}
-	}
-}
-
-
-UEdGraphPin* UCustomizableObjectNode::GetOutputPin(int32 OutputIndex) const
-{
-	for (int32 PinIndex = 0, FoundOutputs = 0; PinIndex < Pins.Num(); PinIndex++)
-	{
-		if (Pins[PinIndex]->Direction == EGPD_Output)
-		{
-			if (OutputIndex == FoundOutputs)
-			{
-				return Pins[PinIndex];
-			}
-			else
-			{
-				FoundOutputs++;
-			}
-		}
-	}
-
-	return NULL;
 }
 
 
@@ -441,7 +371,10 @@ bool UCustomizableObjectNode::CanConnect( const UEdGraphPin* InOwnedInputPin, co
 
 	bOutArePinsCompatible = InOwnedInputPin->PinType.PinCategory == InOutputPin->PinType.PinCategory ||
 		InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
-		InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard;
+		InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Wildcard ||
+		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_PassthroughParameter && InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough) ||
+		(InOutputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_PassthroughParameter && InOwnedInputPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+		
 	
 	return bOutArePinsCompatible;
 }

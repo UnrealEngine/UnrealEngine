@@ -121,8 +121,7 @@ void UCustomizableObjectNodeStaticMesh::AllocateDefaultPins(UCustomizableObjectN
 				
 				// Mesh
 				const FString MeshName = MaterialName + TEXT(" Mesh");
-				UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*MeshName));
-				Pin->bDefaultValueIsIgnored = true;
+				UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*MeshName), FText::FromString(MeshName));
 				LODs[LODIndex].Materials[MaterialIndex].MeshPinRef.SetPin(Pin);
 
 				// Images
@@ -136,8 +135,7 @@ void UCustomizableObjectNodeStaticMesh::AllocateDefaultPins(UCustomizableObjectN
 					for (int32 ImageIndex = 0; ImageIndex < ImageNames.Num(); ++ImageIndex)
 					{
 						FString ImageName = ImageNames[ImageIndex].Name.ToString();
-						Pin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, *ImageName);
-						Pin->bDefaultValueIsIgnored = true;
+						Pin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, *ImageName, FText::FromString(ImageName));
 						LODs[LODIndex].Materials[MaterialIndex].ImagePinsRef.Add(Pin);
 					}
 				}
@@ -148,11 +146,7 @@ void UCustomizableObjectNodeStaticMesh::AllocateDefaultPins(UCustomizableObjectN
 	}
 	else
 	{
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(STATIC_MESH_PIN_NAME));
-		Pin->bDefaultValueIsIgnored = true;
-		Pin->PinFriendlyName = FText::FromString(STATIC_MESH_PIN_NAME);
-
-		DefaultPin = FEdGraphPinReference(Pin);
+		DefaultPin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(STATIC_MESH_PIN_NAME), FText::FromString(STATIC_MESH_PIN_NAME));
 	}
 }
 
@@ -421,8 +415,7 @@ void UCustomizableObjectNodeStaticMesh::BackwardsCompatibleFixup(int32 Customiza
 						
 						// Mesh
 						const FString MeshName = MaterialName + TEXT(" Mesh");
-						UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Mesh, FName(*MeshName));
-						Pin->bDefaultValueIsIgnored = true;
+						UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Mesh, FName(*MeshName), FText::FromString(MeshName));
 						LODs[LODIndex].Materials[MaterialIndex].MeshPinRef.SetPin(Pin);
 
 						// Images
@@ -437,8 +430,7 @@ void UCustomizableObjectNodeStaticMesh::BackwardsCompatibleFixup(int32 Customiza
 								for (int32 ImageIndex = 0; ImageIndex < ImageNames.Num(); ++ImageIndex)
 								{
 									FString ImageName = ImageNames[ImageIndex].Name.ToString();
-									Pin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture, *ImageName);
-									Pin->bDefaultValueIsIgnored = true;
+									Pin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture, *ImageName, FText::FromString(ImageName));
 									LODs[LODIndex].Materials[MaterialIndex].ImagePinsRef.Add(Pin);
 								}
 							}	

@@ -31,9 +31,7 @@ void UCustomizableObjectNodeTexture::AllocateDefaultPins(UCustomizableObjectNode
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	FString PinName = TEXT("Texture");
-	UEdGraphPin* PinImagePin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
-	PinImagePin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, Schema->PC_Texture);
 }
 
 

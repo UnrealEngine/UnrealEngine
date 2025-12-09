@@ -36,37 +36,15 @@ void UCustomizableObjectNodeTextureToChannels::AllocateDefaultPins(UCustomizable
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	{
-		FString PinName = TEXT("Texture");
-		UEdGraphPin* InputPin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName));
-		InputPin->bDefaultValueIsIgnored = true;
+	InputPinReference = CustomCreatePin(EGPD_Input, Schema->PC_Texture, TEXT("Texture"), LOCTEXT("Texture", "Texture"));
 
-		InputPinReference = FEdGraphPinReference(InputPin);
-	}
+	CustomCreatePin(EGPD_Output, Schema->PC_Texture, TEXT("R"), LOCTEXT("R", "R"));
 
-	{
-		FString PinName = TEXT("R");
-		UEdGraphPin* RPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
-		RPin->bDefaultValueIsIgnored = true;
-	}
-
-	{
-		FString PinName = TEXT("G");
-		UEdGraphPin* GPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
-		GPin->bDefaultValueIsIgnored = true;
-	}
-
-	{
-		FString PinName = TEXT("B");
-		UEdGraphPin* BPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
-		BPin->bDefaultValueIsIgnored = true;
-	}
-
-	{
-		FString PinName = TEXT("A");
-		UEdGraphPin* APin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
-		APin->bDefaultValueIsIgnored = true;
-	}
+	CustomCreatePin(EGPD_Output, Schema->PC_Texture, TEXT("G"), LOCTEXT("G", "G"));
+	
+	CustomCreatePin(EGPD_Output, Schema->PC_Texture, TEXT("B"), LOCTEXT("B", "B"));
+	
+	CustomCreatePin(EGPD_Output, Schema->PC_Texture, TEXT("A"), LOCTEXT("A", "A"));
 }
 
 

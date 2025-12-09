@@ -33,9 +33,11 @@ public:
 	static UE_API const FName PC_Modifier;
 	static UE_API const FName PC_Mesh;
 	static UE_API const FName PC_SkeletalMesh;
-	static UE_API const FName PC_PassthroughSkeletalMesh;
+	static UE_API const FName PC_SkeletalMesh_Passthrough;
+	static UE_API const FName PC_SkeletalMesh_PassthroughParameter;
 	static UE_API const FName PC_Texture;
-	static UE_API const FName PC_PassthroughTexture;
+	static UE_API const FName PC_Texture_Passthrough;
+	static UE_API const FName PC_Texture_PassthroughParameter;
 	static UE_API const FName PC_Projector;
 	static UE_API const FName PC_GroupProjector;
 	static UE_API const FName PC_Color;

@@ -24,7 +24,6 @@ public:
 
 	//~Begin UCustomizableObjectNodeSwitchBase interface
 	UE_API virtual bool ShouldAddToContextMenu(FText& OutCategory) const override;
-	UE_API virtual FString GetPinPrefix() const override;
 	//~End UCustomizableObjectNodeSwitchBase interface
 
 	//~Begin ICustomizableObjectExtensionNode interface

@@ -137,7 +137,7 @@ void UCustomizableObjectNodeMacroInstance::AllocateDefaultPins(UCustomizableObje
 			PinData->VariableId = Variable->UniqueId;
 
 			const FName PinName = Variable->Name;
-			UEdGraphPin* Pin = CustomCreatePin(PinDirection, Variable->PinCategoryType, PinName, PinData);
+			CustomCreatePin(PinDirection, Variable->PinCategoryType, PinName, FText::FromName(PinName), PinData);
 		}
 	}
 }

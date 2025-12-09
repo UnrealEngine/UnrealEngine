@@ -13,30 +13,15 @@ struct FPropertyChangedEvent;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-UCustomizableObjectNodeTextureSample::UCustomizableObjectNodeTextureSample()
-	: Super()
-{
-
-}
-
-
 void UCustomizableObjectNodeTextureSample::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	// Output
-	
-	UEdGraphPin* ColorPin = CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Color);
-	ColorPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Color);
 	
 	// Inputs
-	
-	UEdGraphPin* TexturePin = CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture);
-	TexturePin->bDefaultValueIsIgnored = true;
-
-	UEdGraphPin* XPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float,  FName(TEXT("X")));
-	XPin->bDefaultValueIsIgnored = true;
-
-	UEdGraphPin* YPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Y")));
-	YPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture);
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float,  TEXT("X"), LOCTEXT("X", "X"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("Y"), LOCTEXT("Y", "Y"));
 }
 
 void UCustomizableObjectNodeTextureSample::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)

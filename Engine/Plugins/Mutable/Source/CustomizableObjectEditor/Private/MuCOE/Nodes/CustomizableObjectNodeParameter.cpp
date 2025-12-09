@@ -22,11 +22,11 @@ void UCustomizableObjectNodeParameter::AllocateDefaultPins(UCustomizableObjectNo
 	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Type);
 	const FText PinFriendlyName = GetCategoryFriendlyName();
 	
-	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName);
+	UEdGraphPin* ValuePin = CustomCreatePin(EGPD_Output, Type, PinName, PinFriendlyName);
 	ValuePin->PinFriendlyName = PinFriendlyName;
 	ValuePin->bDefaultValueIsIgnored = true;
 
-	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 }
 
 
@@ -44,7 +44,7 @@ void UCustomizableObjectNodeParameter::BackwardsCompatibleFixup(int32 Customizab
 	{
 		if (!NamePin.Get())
 		{
-			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 		}
 	}
 }
@@ -88,7 +88,7 @@ void UCustomizableObjectNodeParameter::SetPinEditableName(const UEdGraphPin& Pin
 
 FText UCustomizableObjectNodeParameter::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return FText::Format(LOCTEXT("ParameterTitle_ListView", "{0} Parameter"), GetCategoryFriendlyName());
+	return FText::Format(LOCTEXT("ParameterTitle_ListView", "{0} Parameter"), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()));
 }
 
 

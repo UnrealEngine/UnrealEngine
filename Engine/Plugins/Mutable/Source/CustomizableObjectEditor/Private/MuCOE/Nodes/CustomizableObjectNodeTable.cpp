@@ -66,7 +66,7 @@ bool UCustomizableObjectNodeTableRemapPins::Equal(const UCustomizableObjectNode&
 
 	// In this case pin type may have changed but we consider them the same type
 	if (OldPin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture ||
-		OldPin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+		OldPin.PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
 	{
 		return true;
 	}
@@ -544,7 +544,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 									PinData->Material = MatIndex;
 
 									// Create a new pin for each lod and mesh section
-									UEdGraphPin* MeshPin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*TableMeshPinName), PinData);
+									UEdGraphPin* MeshPin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*TableMeshPinName), FText::FromString(TableMeshPinName), PinData);
 									MeshPin->SafeSetHidden(false);
 									MeshPin->PinToolTip = TableMeshPinName;
 
@@ -596,7 +596,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 									PinData->Material = MatIndex;
 
 									// Create a new pin for each lod and mesh section
-									UEdGraphPin* MeshPin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*TableMeshPinName), PinData);
+									UEdGraphPin* MeshPin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*TableMeshPinName), FText::FromString(TableMeshPinName), PinData);
 									MeshPin->SafeSetHidden(false);
 									MeshPin->PinToolTip = TableMeshPinName;
 								}
@@ -620,7 +620,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 						PinData->bIsNotTexture2D = false;
 						PinData->NodeTable = this;
 
-						FName PinCategory = PinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_PassthroughTexture : Schema->PC_Texture;
+						FName PinCategory = PinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_Texture_Passthrough : Schema->PC_Texture;
 
 						for (UEdGraphPin* OldPin : OldPins)
 						{
@@ -629,13 +629,13 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 							{
 								if (OldPinData->ColumnPropertyName == PropertyName)
 								{
-									PinCategory = OldPinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_PassthroughTexture : Schema->PC_Texture;
+									PinCategory = OldPinData->ImageMode == ETableTextureType::PASSTHROUGH_TEXTURE ? Schema->PC_Texture_Passthrough : Schema->PC_Texture;
 									break;
 								}
 							}
 						}
 
-						OutPin = CustomCreatePin(EGPD_Output, PinCategory, FName(*PinName), PinData);
+						OutPin = CustomCreatePin(EGPD_Output, PinCategory, FName(*PinName), FText::FromString(PinName), PinData);
 					}
 
 					else if (Object->IsA(UTexture::StaticClass()))
@@ -650,7 +650,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 						PinData->bIsNotTexture2D = true;
 						PinData->NodeTable = this;
 
-						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_PassthroughTexture, FName(*PinName), PinData);
+						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture_Passthrough, FName(*PinName), FText::FromString(PinName), PinData);
 					}
 
 					else if (Object->IsA(UMaterialInterface::StaticClass()))
@@ -660,7 +660,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 						PinData->ColumnDisplayName = PinName;
 						PinData->StructColumnId = PropertyID;
 
-						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Material, FName(*PinName), PinData);
+						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Material, FName(*PinName), FText::FromString(PinName), PinData);
 					}
 
 					else if (Object->IsA(UPoseAsset::StaticClass()))
@@ -670,7 +670,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 						PinData->ColumnDisplayName = PinName;
 						PinData->StructColumnId = PropertyID;
 
-						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_PoseAsset, FName(*PinName), PinData);
+						OutPin = CustomCreatePin(EGPD_Output, Schema->PC_PoseAsset, FName(*PinName), FText::FromString(PinName), PinData);
 					}
 				}
 				else
@@ -695,7 +695,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 				PinData->ColumnDisplayName = PinName;
 				PinData->StructColumnId = PropertyID;
 
-				OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Color, FName(*PinName), PinData);
+				OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Color, FName(*PinName), FText::FromString(PinName), PinData);
 			}
 		}
 
@@ -706,7 +706,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 			PinData->ColumnDisplayName = PinName;
 			PinData->StructColumnId = PropertyID;
 
-			OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Float, FName(*PinName), PinData);
+			OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Float, FName(*PinName), FText::FromString(PinName), PinData);
 		}
 		
 		else if (const FNumericProperty* NumDoubleProperty = CastField<FDoubleProperty>(ColumnProperty))
@@ -716,7 +716,7 @@ void UCustomizableObjectNodeTable::AllocateDefaultPins(UCustomizableObjectNodeRe
 			PinData->ColumnDisplayName = PinName;
 			PinData->StructColumnId = PropertyID;
 
-			OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Float, FName(*PinName), PinData);
+			OutPin = CustomCreatePin(EGPD_Output, Schema->PC_Float, FName(*PinName), FText::FromString(PinName), PinData);
 		}
 
 		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(ColumnProperty))
@@ -848,7 +848,7 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 				}
 				else if (Object->IsA(UTexture2D::StaticClass()))
 				{
-					if (CheckPinUpdated(PinName, Schema->PC_Texture) && CheckPinUpdated(PinName, Schema->PC_PassthroughTexture))
+					if (CheckPinUpdated(PinName, Schema->PC_Texture) && CheckPinUpdated(PinName, Schema->PC_Texture_Passthrough))
 					{
 						bNeedsUpdate = true;
 					}
@@ -857,7 +857,7 @@ bool UCustomizableObjectNodeTable::IsNodeOutDatedAndNeedsRefresh()
 				}
 				else if (Object->IsA(UTexture2DArray::StaticClass()))
 				{
-					if (CheckPinUpdated(PinName, Schema->PC_PassthroughTexture))
+					if (CheckPinUpdated(PinName, Schema->PC_Texture_Passthrough))
 					{
 						bNeedsUpdate = true;
 					}
@@ -971,7 +971,7 @@ void UCustomizableObjectNodeTable::RemapPinsData(const TMap<UEdGraphPin*, UEdGra
 				}
 			}
 		}
-		else if (Pair.Key->PinType.PinCategory == Schema->PC_Texture || Pair.Key->PinType.PinCategory == Schema->PC_PassthroughTexture)
+		else if (Pair.Key->PinType.PinCategory == Schema->PC_Texture || Pair.Key->PinType.PinCategory == Schema->PC_Texture_Passthrough)
 		{
 			UCustomizableObjectNodeTableImagePinData* PinDataOldPin = Cast<UCustomizableObjectNodeTableImagePinData>(GetPinData(*(Pair.Key)));
 			UCustomizableObjectNodeTableImagePinData* PinDataNewPin = Cast<UCustomizableObjectNodeTableImagePinData>(GetPinData(*(Pair.Value)));
@@ -999,7 +999,8 @@ bool UCustomizableObjectNodeTable::IsPinRelevant(const UEdGraphPin* Pin) const
 	return Pin->Direction == EGPD_Input &&
 		(Pin->PinType.PinCategory == Schema->PC_Material ||
 		Pin->PinType.PinCategory == Schema->PC_Texture ||
-		Pin->PinType.PinCategory == Schema->PC_PassthroughTexture ||
+		Pin->PinType.PinCategory == Schema->PC_Texture_Passthrough ||
+		Pin->PinType.PinCategory == Schema->PC_Texture_PassthroughParameter ||
 		Pin->PinType.PinCategory == Schema->PC_Color ||
 		Pin->PinType.PinCategory == Schema->PC_Float ||
 		Pin->PinType.PinCategory == Schema->PC_Mesh);

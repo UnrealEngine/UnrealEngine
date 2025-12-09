@@ -51,23 +51,17 @@ void UCustomizableObjectNodeTextureLayer::AllocateDefaultPins(UCustomizableObjec
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(TEXT("Texture")));
-	OutputPin->bDefaultValueIsIgnored = true;
-
-	OutputPinReference = FEdGraphPinReference(OutputPin);
-
-	UEdGraphPin* BasePin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(TEXT("Base")));
-	BasePin->bDefaultValueIsIgnored = true;
+	OutputPinReference =CustomCreatePin(EGPD_Output, Schema->PC_Texture, TEXT("Texture"), LOCTEXT("Texture", "Texture"));
+	
+	CustomCreatePin(EGPD_Input, Schema->PC_Texture, TEXT("Base"), LOCTEXT("Base", "Base"));
 	
 	for (int32 LayerIndex = 0; LayerIndex < Layers.Num() ; ++LayerIndex )
 	{
-		FString PinName = FString::Printf( TEXT("Layer %d "), LayerIndex );
-		UEdGraphPin* LayerPin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, *PinName);
-		LayerPin->bDefaultValueIsIgnored = true;
+		FString PinName = FString::Printf(TEXT("Layer %d "), LayerIndex);
+		CustomCreatePin(EGPD_Input, Schema->PC_Texture, *PinName, FText::FromString(PinName));
 
 		PinName = FString::Printf( TEXT("Mask %d "), LayerIndex );
-		UEdGraphPin* MaskPin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, *PinName);
-		MaskPin->bDefaultValueIsIgnored = true;
+		CustomCreatePin(EGPD_Input, Schema->PC_Texture, *PinName, FText::FromString(PinName));
 	}
 }
 

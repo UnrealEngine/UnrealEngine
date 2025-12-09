@@ -57,7 +57,7 @@ void UCONodeExternalOperation::AllocateDefaultPins(UCustomizableObjectNodeRemapP
 		
 		const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);
 
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Category, Pair.Key, PinData);
+		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Category, Pair.Key, FText::FromName(Pair.Key), PinData);
 		InputPins.Add(Pin);
 	}
 
@@ -69,7 +69,7 @@ void UCONodeExternalOperation::AllocateDefaultPins(UCustomizableObjectNodeRemapP
 		PinData->Name = Pair.Key;
 
 		const FName Category = UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pair.Value);
-		OutputPin = CustomCreatePin(EGPD_Output, Category, Pair.Key, PinData);
+		OutputPin = CustomCreatePin(EGPD_Output, Category, Pair.Key, FText::FromName(Pair.Key), PinData);
 	}
 
 	CachedOperationName = Operation->GetName();

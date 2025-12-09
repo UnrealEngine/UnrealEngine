@@ -21,12 +21,12 @@ void UCustomizableObjectNodeMeshMorphStackApplication::AllocateDefaultPins(UCust
 {
 	// Input pins
 	
-	CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh);
-	CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Stack);
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh);
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Stack);
 	
 	// Output pins
 	
-	CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Mesh);
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Mesh);
 }
 
 

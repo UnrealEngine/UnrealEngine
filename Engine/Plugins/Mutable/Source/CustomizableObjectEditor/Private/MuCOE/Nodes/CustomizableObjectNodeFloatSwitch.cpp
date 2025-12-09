@@ -10,17 +10,6 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-void UCustomizableObjectNodeFloatSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
-{
-	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
-	
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::BugPinsSwitch)
-	{
-		OutputPinReference = FindPin(TEXT("Float"));	
-	}
-}
-
-
 FName UCustomizableObjectNodeFloatSwitch::GetCategory() const
 {
 	return UEdGraphSchema_CustomizableObject::PC_Float;

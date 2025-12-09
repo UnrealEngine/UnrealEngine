@@ -17,7 +17,7 @@ void SCustomizableObjectNodeMaterial::Construct(const FArguments& InArgs, UCusto
 
 TSharedPtr<SGraphPin> SCustomizableObjectNodeMaterial::CreatePinWidget(UEdGraphPin* Pin) const
 {
-	if ((Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture || Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture) &&
+	if ((Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture || Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough) &&
 		Pin->Direction == EGPD_Input)
 	{
 		return SNew(SCustomizableObjectNodeMaterialPinImage, Pin);

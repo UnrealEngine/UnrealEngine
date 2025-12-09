@@ -13,27 +13,15 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeTextureTransform::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	UEdGraphPin* OutputPin = CustomCreatePinSimple(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture);
-	OutputPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture);
 	
+	BaseImagePinReference = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture);
 	
-	UEdGraphPin* ImagePin = CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture);
-	BaseImagePinReference = FEdGraphPinReference(ImagePin);
-	
-	UEdGraphPin* OffsetXPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Offset X")));
-	OffsetXPin->bDefaultValueIsIgnored = true;
-	
-	UEdGraphPin* OffsetYPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Offset Y")));
-	OffsetYPin->bDefaultValueIsIgnored = true;
-
-	UEdGraphPin* ScaleXPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Scale X")));
-	ScaleXPin->bDefaultValueIsIgnored = true;
-
-	UEdGraphPin* ScaleYPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Scale Y")));
-	ScaleYPin->bDefaultValueIsIgnored = true;
-	
-	UEdGraphPin* RotationPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, FName(TEXT("Rotation")));
-	RotationPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("Offset X"), LOCTEXT("OffsetX", "Offset X"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("Offset Y"), LOCTEXT("OffsetY", "Offset Y"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("Scale X"), LOCTEXT("ScaleX", "Scale X"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("Scale Y"), LOCTEXT("ScaleY", "Scale Y"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Float, TEXT("Rotation"), LOCTEXT("Rotation", "Rotation"));
 }
 
 void UCustomizableObjectNodeTextureTransform::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)

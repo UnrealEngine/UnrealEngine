@@ -29,12 +29,12 @@ void UCustomizableObjectNodeExposePin::PostEditChangeProperty(FPropertyChangedEv
 
 void UCustomizableObjectNodeExposePin::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(PinType);
-	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(PinType);
-	
+	UEdGraphPin* InputPin = CustomCreatePin(EGPD_Input, PinType);
 	const bool bIsArrayPinCategory = PinType == UEdGraphSchema_CustomizableObject::PC_GroupProjector;
-	UEdGraphPin* InputPin = CustomCreatePin(EGPD_Input, PinType, PinName, bIsArrayPinCategory);
-	InputPin->PinFriendlyName = PinFriendlyName;
+	if (bIsArrayPinCategory)
+	{
+		InputPin->PinType.ContainerType = EPinContainerType::Array;
+	}
 }
 
 
@@ -130,7 +130,7 @@ void UCustomizableObjectNodeExposePin::BackwardsCompatibleFixup(int32 Customizab
 				Pin->PinName = TEXT("Texture");
 				Pin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
 			}
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
 			{
 				Pin->PinName = TEXT("PassThrough Texture");
 				Pin->PinFriendlyName = LOCTEXT("PassThrough_Image_Pin_Category", "PassThrough Texture");

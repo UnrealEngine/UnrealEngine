@@ -349,7 +349,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 	{
 		Result = [&]()
 		{
-			const UEdGraphPin* SwitchParameter = TypedNodeTextureSwitch->SwitchParameter();
+			const UEdGraphPin* SwitchParameter = TypedNodeTextureSwitch->SwitchParameterPinReference.Get();
 
 			// Check Switch Parameter arity preconditions.
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SwitchParameter))
@@ -372,7 +372,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 					return Result;
 				}
 
-				const int32 NumSwitchOptions = TypedNodeTextureSwitch->GetNumElements();
+				const int32 NumSwitchOptions = TypedNodeTextureSwitch->SwitchPins.Num();
 
 				UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
 				if (NumSwitchOptions != EnumParameter->Options.Num())
@@ -387,7 +387,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 
 				for (int SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
 				{
-					if (const UEdGraphPin* TexturePin = FollowInputPin(*TypedNodeTextureSwitch->GetElementPin(SelectorIndex)))
+					if (const UEdGraphPin* TexturePin = FollowInputPin(*TypedNodeTextureSwitch->SwitchPins[SelectorIndex].Get()))
 					{
 						SwitchNode->Options[SelectorIndex] = GenerateMutableSourceImage(TexturePin, GenerationContext, ReferenceTextureSize);
 					}
@@ -917,7 +917,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 	{
 		Result = [&]()
 		{
-			const UEdGraphPin* SwitchParameter = TypedNodePassThroughTextureSwitch->SwitchParameter();
+			const UEdGraphPin* SwitchParameter = TypedNodePassThroughTextureSwitch->SwitchParameterPinReference.Get();
 
 			// Check Switch Parameter arity preconditions.
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SwitchParameter))
@@ -940,7 +940,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 					return Result;
 				}
 
-				const int32 NumSwitchOptions = TypedNodePassThroughTextureSwitch->GetNumElements();
+				const int32 NumSwitchOptions = TypedNodePassThroughTextureSwitch->SwitchPins.Num();
 
 				UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
 				if (NumSwitchOptions != EnumParameter->Options.Num())
@@ -956,7 +956,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 
 				for (int32 SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
 				{
-					if (const UEdGraphPin* TexturePin = FollowInputPin(*TypedNodePassThroughTextureSwitch->GetElementPin(SelectorIndex)))
+					if (const UEdGraphPin* TexturePin = FollowInputPin(*TypedNodePassThroughTextureSwitch->SwitchPins[SelectorIndex].Get()))
 					{
 						UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> PassThroughImage = GenerateMutableSourceImage(TexturePin, GenerationContext, ReferenceTextureSize);
 						SwitchNode->Options[SelectorIndex] = PassThroughImage;
@@ -1087,7 +1087,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 							}
 
 							// Encoding the texture mode of the type to allow different texture modes from the same pin
-							if (Pin->PinType.PinCategory == Schema->PC_PassthroughTexture)
+							if (Pin->PinType.PinCategory == Schema->PC_Texture_Passthrough)
 							{
 								ColumnName += "--PassThrough";
 							}
@@ -1116,7 +1116,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 							ImageTableNode->bNoneOption = TypedNodeTable->bAddNoneOption;
 							ImageTableNode->DefaultRowName = TypedNodeTable->DefaultRowName.ToString();
 
-							bool bIsPassthrough = (Pin->PinType.PinCategory == Schema->PC_PassthroughTexture);
+							bool bIsPassthrough = (Pin->PinType.PinCategory == Schema->PC_Texture_Passthrough);
 
 							UTexture2D* DefaultTexture2D = Cast<UTexture2D>(DefaultTexture);
 							if (!bIsPassthrough && DefaultTexture2D)

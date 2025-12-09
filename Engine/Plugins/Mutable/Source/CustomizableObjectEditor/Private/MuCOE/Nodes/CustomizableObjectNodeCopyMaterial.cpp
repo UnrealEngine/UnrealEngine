@@ -39,17 +39,11 @@ void UCustomizableObjectNodeCopyMaterial::AllocateDefaultPins(UCustomizableObjec
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
 	// Input pins
-	UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(CustomizableObjectNodeCopyMaterial::MeshPinName));
-	Pin->PinFriendlyName = LOCTEXT("MeshPin", "Mesh");
-	Pin->bDefaultValueIsIgnored = true;
-
-	Pin = CustomCreatePin(EGPD_Input, Schema->PC_MeshSection, FName(CustomizableObjectNodeCopyMaterial::MeshSectionPinName));
-	Pin->PinFriendlyName = LOCTEXT("BaseMeshSectionPin", "Base Mesh Section");;
-	Pin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(CustomizableObjectNodeCopyMaterial::MeshPinName), LOCTEXT("MeshPin", "Mesh"));
+	CustomCreatePin(EGPD_Input, Schema->PC_MeshSection, FName(CustomizableObjectNodeCopyMaterial::MeshSectionPinName), LOCTEXT("BaseMeshSectionPin", "Base Mesh Section"));
 
 	// Output pins
-	Pin = CustomCreatePin(EGPD_Output, Schema->PC_MeshSection, FName(CustomizableObjectNodeCopyMaterial::OutputPinName));
-	Pin->PinFriendlyName = LOCTEXT("MeshSectionPin", "Mesh Section");
+	CustomCreatePin(EGPD_Output, Schema->PC_MeshSection, FName(CustomizableObjectNodeCopyMaterial::OutputPinName), LOCTEXT("MeshSectionPin", "Mesh Section"));
 }
 
 

@@ -474,7 +474,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						}
 					}
 					
-					else if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+					else if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
 					{
 						UTexture* PassthroughTexture = nullptr;
 						const bool bPassthroughParameterFound = Material->GetTextureParameterValue(ParameterInfo, PassthroughTexture);
@@ -516,7 +516,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 	{
 		Result = [&]()
 			{
-				const UEdGraphPin* SwitchParameter = TypedNodeMaterialSwitch->SwitchParameter();
+				const UEdGraphPin* SwitchParameter = TypedNodeMaterialSwitch->SwitchParameterPinReference.Get();
 
 				// Check Switch Parameter arity preconditions.
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*SwitchParameter))
@@ -540,7 +540,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 						return Result;
 					}
 
-					const int32 NumSwitchOptions = TypedNodeMaterialSwitch->GetNumElements();
+					const int32 NumSwitchOptions = TypedNodeMaterialSwitch->SwitchPins.Num();
 
 					UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
 					if (NumSwitchOptions != EnumParameter->Options.Num())
@@ -555,7 +555,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 					for (int SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
 					{
-						if (const UEdGraphPin* MaterialPin = FollowInputPin(*TypedNodeMaterialSwitch->GetElementPin(SelectorIndex)))
+						if (const UEdGraphPin* MaterialPin = FollowInputPin(*TypedNodeMaterialSwitch->SwitchPins[SelectorIndex].Get()))
 						{
 							SwitchNode->Options[SelectorIndex] = GenerateMutableSourceMaterial(MaterialPin, GenerationContext, MaterialOptions);
 						}
@@ -666,7 +666,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 					MaterialNode->ImageParametersToCompile.Add({ FName(ParameterInfo.Name), ParameterInfo.Index }, FormatNode);
 				}
 
-				else if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+				else if (CurrentBreakParameter.ParameterType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
 				{
 					//TODO(Max - GM): Add support for Passthrough texture parameters
 					////Find reference Texture from the material parameter
@@ -755,13 +755,10 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 		//		|_ Or instead find the first material constant (or parameter) node that contains the texture parameter and return it
 		//		|_ Or use the reference image of the group projector generated (if any). 
 
-		TArray<UEdGraphPin*> InputPins;
-		TypedNodeMaterialModify->GetInputPins(InputPins);
-
 		// Tracking the index of the image. Needed for the FGeneratedImagePropertyKey
 		int32 ImageIndex = 0;
 	
-		for (const UEdGraphPin* InputPin : InputPins)
+		for (const UEdGraphPin* InputPin : TypedNodeMaterialModify->GetAllNonOrphanPins())
 		{
 			if (InputPin == TypedNodeMaterialModify->MaterialPinRef.Get())
 			{
@@ -810,7 +807,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 				ImageIndex++;
 			}
 
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
 			{
 				UE::Mutable::Private::FImageParameterData ImageData;
 

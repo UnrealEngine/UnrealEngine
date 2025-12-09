@@ -129,13 +129,15 @@ void UCustomizableObjectNodeObjectGroup::AllocateDefaultPins(UCustomizableObject
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+	NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 
-	CustomCreatePin(EGPD_Input, Schema->PC_Object, FName("Objects"), true);
+	UEdGraphPin* ObjectsPin = CustomCreatePin(EGPD_Input, Schema->PC_Object, TEXT("Objects"), LOCTEXT("Objects", "Objects"));
+	ObjectsPin->PinType.ContainerType = EPinContainerType::Array;
 	
-	CustomCreatePin(EGPD_Input, Schema->PC_GroupProjector, FName("Projectors"), true);
-
-	CustomCreatePin(EGPD_Output, Schema->PC_Object, FName("Group"));
+	UEdGraphPin* ProjectorsPin = CustomCreatePin(EGPD_Input, Schema->PC_GroupProjector, TEXT("Projectors"), LOCTEXT("Projectors", "Projectors"));
+	ProjectorsPin->PinType.ContainerType = EPinContainerType::Array;
+	
+	CustomCreatePin(EGPD_Output, Schema->PC_Object, TEXT("Group"), LOCTEXT("Group", "Group"));
 }
 
 
@@ -153,7 +155,7 @@ void UCustomizableObjectNodeObjectGroup::BackwardsCompatibleFixup(int32 Customiz
 	{
 		if (!NamePin.Get())
 		{
-			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Name"));
+			NamePin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Name"), LOCTEXT("Name", "Name"));
 		}
 	}
 }

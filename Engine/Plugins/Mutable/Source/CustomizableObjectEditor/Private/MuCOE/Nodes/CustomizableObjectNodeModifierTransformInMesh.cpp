@@ -28,13 +28,9 @@ void UCustomizableObjectNodeModifierTransformInMesh::AllocateDefaultPins(UCustom
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	UEdGraphPin* ClipMeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(BoundingMeshPinName));
-	ClipMeshPin->bDefaultValueIsIgnored = true;
-
-	UEdGraphPin* TransformPin = CustomCreatePin(EGPD_Input, Schema->PC_Transform, FName(TransformPinName));
-	TransformPin->bDefaultValueIsIgnored = true;
-	
-	(void)CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName(OutputPinName));
+	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(BoundingMeshPinName), FText::FromString(BoundingMeshPinName));
+	CustomCreatePin(EGPD_Input, Schema->PC_Transform, FName(TransformPinName), FText::FromString(TransformPinName));
+	CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName(OutputPinName), FText::FromString(TransformPinName));
 
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);

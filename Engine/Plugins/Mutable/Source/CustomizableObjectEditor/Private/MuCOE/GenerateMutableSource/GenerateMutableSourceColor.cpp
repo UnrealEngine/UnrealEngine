@@ -96,7 +96,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 	{
 		Result = [&]() -> UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColourSwitch>
 		{
-			if (const int32 NumParameters = FollowInputPinArray(*TypedNodeColorSwitch->SwitchParameter()).Num();
+			if (const int32 NumParameters = FollowInputPinArray(*TypedNodeColorSwitch->SwitchParameterPinReference.Get()).Num();
 				NumParameters != 1)
 			{
 				const FText Message = NumParameters
@@ -107,7 +107,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 				return nullptr;
 			}
 
-			const UEdGraphPin* EnumPin = FollowInputPin(*TypedNodeColorSwitch->SwitchParameter());
+			const UEdGraphPin* EnumPin = FollowInputPin(*TypedNodeColorSwitch->SwitchParameterPinReference.Get());
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> SwitchParam = EnumPin ? GenerateMutableSourceFloat(EnumPin, GenerationContext) : nullptr;
 
 			// Switch Param not generated
@@ -131,7 +131,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 				return nullptr;
 			}
 
-			const int32 NumSwitchOptions = TypedNodeColorSwitch->GetNumElements();
+			const int32 NumSwitchOptions = TypedNodeColorSwitch->SwitchPins.Num();
 
 			UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
 			if (NumSwitchOptions != EnumParameter->Options.Num())
@@ -146,7 +146,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 
 			for (int SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
 			{
-				const UEdGraphPin* const ColorPin = TypedNodeColorSwitch->GetElementPin(SelectorIndex);
+				const UEdGraphPin* const ColorPin = TypedNodeColorSwitch->SwitchPins[SelectorIndex].Get();
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ColorPin))
 				{
 					SwitchNode->Options[SelectorIndex] = GenerateMutableSourceColor(ConnectedPin, GenerationContext);

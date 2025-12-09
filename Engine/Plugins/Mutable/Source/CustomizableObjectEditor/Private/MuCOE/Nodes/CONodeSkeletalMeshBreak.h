@@ -54,7 +54,7 @@ private:
 
 	bool IsMaterialOutputPin(const UEdGraphPin& Pin) const;
 
-	bool CreateMaterialOutputPin(const UCONodeSkeletalMeshBreakPinData* InPinData);
+	bool CreateMaterialOutputPin(UCONodeSkeletalMeshBreakPinData* InPinData);
 
 protected:
 	

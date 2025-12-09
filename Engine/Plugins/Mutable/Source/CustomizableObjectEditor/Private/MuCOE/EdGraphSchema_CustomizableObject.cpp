@@ -298,9 +298,11 @@ const FName UEdGraphSchema_CustomizableObject::PC_MeshSection("material");
 const FName UEdGraphSchema_CustomizableObject::PC_Modifier("modifier");
 const FName UEdGraphSchema_CustomizableObject::PC_Mesh("mesh");
 const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh("skeletalMesh");
-const FName UEdGraphSchema_CustomizableObject::PC_PassthroughSkeletalMesh("passThroughSkeletalMesh");
+const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough("passThroughSkeletalMesh");
+const FName UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_PassthroughParameter("passThroughParameterSkeletalMesh");
 const FName UEdGraphSchema_CustomizableObject::PC_Texture("image");
-const FName UEdGraphSchema_CustomizableObject::PC_PassthroughTexture("passThroughImage");
+const FName UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough("passThroughImage");
+const FName UEdGraphSchema_CustomizableObject::PC_Texture_PassthroughParameter("passThroughParameterImage");
 const FName UEdGraphSchema_CustomizableObject::PC_Projector("projector");
 const FName UEdGraphSchema_CustomizableObject::PC_GroupProjector("groupProjector");
 const FName UEdGraphSchema_CustomizableObject::PC_Color("color");
@@ -316,7 +318,7 @@ const FName UEdGraphSchema_CustomizableObject::PC_String("string");
 
 // Add more pin types to this array if needed
 const TArray<FName> UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes = { PC_Object, PC_Component, PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture,
-PC_PassthroughTexture, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_PoseAsset, PC_Transform, PC_String };
+	PC_Texture_Passthrough, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Enum, PC_Stack, PC_Material, PC_PoseAsset, PC_Transform, PC_String };
 
 // Node categories
 const FText UEdGraphSchema_CustomizableObject::NC_Experimental(FText::FromString("Experimental"));
@@ -711,7 +713,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 	
 	// External Pin Nodes
 	{
-		TArray<FName> PinTypes({ PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Bool, PC_Enum, PC_Transform, PC_Stack, PC_PassthroughTexture, PC_Material, PC_PoseAsset, PC_Component });
+		TArray<FName> PinTypes({ PC_MeshSection, PC_Modifier, PC_Mesh, PC_Texture, PC_Projector, PC_GroupProjector, PC_Color, PC_Float, PC_Bool, PC_Enum, PC_Transform, PC_Stack, PC_Texture_Passthrough, PC_Texture_Passthrough, PC_Material, PC_PoseAsset, PC_Component });
 
 		// Extensions
 		for (const FRegisteredCustomizableObjectPinType& PinType : ICustomizableObjectModule::Get().GetExtendedPinTypes())
@@ -894,14 +896,16 @@ FLinearColor UEdGraphSchema_CustomizableObject::GetPinTypeColor(const FName& Typ
 		{
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(USkeletalMesh::StaticClass())->GetAssetColor();
 			PinCategoryColors.Add(PC_SkeletalMesh, Color);
-			PinCategoryColors.Add(PC_PassthroughSkeletalMesh, Color); 	
+			PinCategoryColors.Add(PC_SkeletalMesh_Passthrough, Color); 	
+			PinCategoryColors.Add(PC_SkeletalMesh_PassthroughParameter, Color); 	
 			
 		}
 
 		{
 			const FLinearColor Color = AssetDefinitionRegistry->GetAssetDefinitionForClass(UTexture::StaticClass())->GetAssetColor();
 			PinCategoryColors.Add(PC_Texture, Color);
-			PinCategoryColors.Add(PC_PassthroughTexture, Color);	
+			PinCategoryColors.Add(PC_Texture_Passthrough, Color);	
+			PinCategoryColors.Add(PC_Texture_PassthroughParameter, Color);	
 		}
 
 		{
@@ -1527,7 +1531,11 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("Skeletal Mesh");
 	}
-	else if (PinCategory == PC_PassthroughSkeletalMesh)
+	else if (PinCategory == PC_SkeletalMesh_Passthrough)
+	{
+		return TEXT("Passthrough Skeletal Mesh");
+	}
+	else if (PinCategory == PC_SkeletalMesh_PassthroughParameter)
 	{
 		return TEXT("Passthrough Skeletal Mesh");
 	}
@@ -1535,9 +1543,13 @@ FName UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	{
 		return TEXT("Texture");
 	}
-	else if (PinCategory == PC_PassthroughTexture)
+	else if (PinCategory == PC_Texture_Passthrough)
 	{
-		return TEXT("PassThrough Texture");
+		return TEXT("Passthrough Texture");
+	}
+	else if (PinCategory == PC_Texture_PassthroughParameter)
+	{
+		return TEXT("Passthrough Texture");
 	}
 	else if (PinCategory == PC_Projector)
 	{
@@ -1657,7 +1669,11 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	{
 		return LOCTEXT("Skeletal_Mesh_Pin_Category", "Skeletal Mesh");
 	}
-	else if (PinCategory == PC_PassthroughSkeletalMesh)
+	else if (PinCategory == PC_SkeletalMesh_Passthrough)
+	{
+		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_Category", "Passthrough Skeletal Mesh");
+	}
+	else if (PinCategory == PC_SkeletalMesh_PassthroughParameter)
 	{
 		return LOCTEXT("Passthrough_Skeletal_Mesh_Pin_Category", "Passthrough Skeletal Mesh");
 	}
@@ -1665,7 +1681,11 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName&
 	{
 		return LOCTEXT("Image_Pin_Category", "Texture");
 	}
-	else if (PinCategory == PC_PassthroughTexture)
+	else if (PinCategory == PC_Texture_Passthrough)
+	{
+		return LOCTEXT("Passthrough_Texture_Pin_Category", "Passthrough Texture");
+	}
+	else if (PinCategory == PC_Texture_PassthroughParameter)
 	{
 		return LOCTEXT("Passthrough_Texture_Pin_Category", "Passthrough Texture");
 	}
@@ -1747,8 +1767,10 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const UScrip
 
 bool UEdGraphSchema_CustomizableObject::IsPassthrough(const FName& PinCategory)
 {
-	return PinCategory == PC_PassthroughTexture ||
-		PinCategory == PC_PassthroughSkeletalMesh;
+	return PinCategory == PC_Texture_Passthrough || 
+		PinCategory == PC_Texture_PassthroughParameter ||
+		PinCategory == PC_SkeletalMesh_Passthrough ||
+		PinCategory == PC_SkeletalMesh_PassthroughParameter;
 }
 
 TSharedPtr<IAssetReferenceFilter> UEdGraphSchema_CustomizableObject::MakeAssetReferenceFilter(const UEdGraph* Graph)

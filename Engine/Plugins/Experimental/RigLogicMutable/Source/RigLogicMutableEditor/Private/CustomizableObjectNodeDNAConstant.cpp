@@ -33,7 +33,7 @@ FText UCustomizableObjectNodeDNAConstant::GetTooltipText() const
 
 void UCustomizableObjectNodeDNAConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, URigLogicMutableExtension::DNAPinType, URigLogicMutableExtension::DNABaseNodePinName);
+	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, URigLogicMutableExtension::DNAPinType, URigLogicMutableExtension::DNABaseNodePinName, FText::FromName(URigLogicMutableExtension::DNABaseNodePinName));
 	OutputPin->bDefaultValueIsIgnored = true;
 }
 

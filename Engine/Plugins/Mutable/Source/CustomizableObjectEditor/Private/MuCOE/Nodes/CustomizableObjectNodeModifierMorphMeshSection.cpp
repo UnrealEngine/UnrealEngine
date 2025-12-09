@@ -22,16 +22,10 @@ void UCustomizableObjectNodeModifierMorphMeshSection::AllocateDefaultPins(UCusto
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
-	FString PinName = TEXT("Modifier");
-	UEdGraphPin* ModifierPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName(PinName));
-	ModifierPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, Schema->PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
+	CustomCreatePin(EGPD_Input, Schema->PC_Float, TEXT("Factor"), LOCTEXT("Factor", "Factor"));
 
-	PinName = TEXT("Factor");
-	UEdGraphPin* FactorPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
-	FactorPin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("Morph Target Name");
-	MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(*PinName));
+	MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, Schema->PC_String,  TEXT("Morph Target Name"), LOCTEXT("MorphTargetName", "Morph Target Name"));
 
 	//Create Node Modifier Common Pins
 	Super::AllocateDefaultPins(RemapPins);
@@ -76,7 +70,7 @@ void UCustomizableObjectNodeModifierMorphMeshSection::BackwardsCompatibleFixup(i
 	{
 		if (!MorphTargetNamePinRef.Get())
 		{
-			MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName("Morph Target Name"));
+			MorphTargetNamePinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Morph Target Name"), LOCTEXT("MorphTargetName", "Morph Target Name"));
 		}
 	}
 }

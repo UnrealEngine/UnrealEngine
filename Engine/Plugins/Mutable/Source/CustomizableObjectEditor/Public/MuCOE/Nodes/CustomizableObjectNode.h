@@ -175,11 +175,7 @@ public:
 	 * Some nodes are added manually in the graph editor code and don't need to do this.
 	 */
 	UE_API virtual bool ShouldAddToContextMenu(FText& OutCategory) const;
-
-	UE_API void GetInputPins(TArray<class UEdGraphPin*>& OutInputPins) const;
-	UE_API void GetOutputPins(TArray<class UEdGraphPin*>& OutOutputPins) const;
-	UE_API UEdGraphPin* GetOutputPin(int32 OutputIndex) const;
-
+	
 	virtual bool IsNodeOutDatedAndNeedsRefresh() { return false; }
 	virtual FString GetRefreshMessage() const { return "Refresh Node."; }
 	UE_API void SetRefreshNodeWarning();
@@ -245,16 +241,11 @@ public:
 	/** If returns true, only a single link can go out of every output pin. False by default. */
 	UE_API virtual bool IsSingleOutputNode() const;
 
-	/** Wrapper of the pin creation method. Will use the PinName and PinFriendlyname returned by the "UEdGraphSchema_CustomizableObject" */
-	UE_API UEdGraphPin* CustomCreatePinSimple( EEdGraphPinDirection Direction, const FName& Category, bool bIsArray=false );
+	/** Wrapper of the pin creation method. Will use the PinName and PinFriendlyName returned by the "UEdGraphSchema_CustomizableObject" */
+	UE_API UEdGraphPin* CustomCreatePin( EEdGraphPinDirection Direction, const FName& Category, UCustomizableObjectNodePinData* PinData = nullptr);
 	
 	// Wrapper of the pin creation method, to cope with multiple Unreal Engine versions
-	UE_API UEdGraphPin* CustomCreatePin( EEdGraphPinDirection Direction, const FName& Category, const FName& Name, bool bIsArray=false );
-
-	/** Create pin with attached data.
-	 *
-     * @param PinData Pin data to be saved. */
-	UE_API UEdGraphPin* CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, UCustomizableObjectNodePinData* PinData);
+	UE_API UEdGraphPin* CustomCreatePin(EEdGraphPinDirection Direction, const FName& Category, const FName& Name, const FText& FriendlyName, UCustomizableObjectNodePinData* PinData = nullptr);
 	
 	virtual void AddAttachedErrorData(const FAttachedErrorDataView& ) {};
 	virtual void ResetAttachedErrorData() {};

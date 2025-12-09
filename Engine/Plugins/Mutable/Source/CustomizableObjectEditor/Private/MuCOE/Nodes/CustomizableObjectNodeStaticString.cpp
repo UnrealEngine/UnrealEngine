@@ -32,7 +32,7 @@ FLinearColor UCustomizableObjectNodeStaticString::GetNodeTitleColor() const
 
 void UCustomizableObjectNodeStaticString::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_String, FName("Value"));
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Value"), LOCTEXT("Value", "Value"));
 }
 
 

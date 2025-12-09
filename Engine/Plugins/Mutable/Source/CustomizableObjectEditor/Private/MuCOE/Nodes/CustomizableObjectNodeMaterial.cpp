@@ -178,7 +178,7 @@ FName UCustomizableObjectNodeMaterial::NodePinModeToImagePinMode(const ENodePinM
 	case ENodePinMode::Mutable:
 		return UEdGraphSchema_CustomizableObject::PC_Texture;
 	case ENodePinMode::Passthrough:
-		return UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
+		return UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
 	default:
 		unimplemented();
 		return {};
@@ -195,7 +195,7 @@ FName UCustomizableObjectNodeMaterial::GetImagePinMode(const EPinMode PinMode) c
 	case EPinMode::Mutable:
 		return UEdGraphSchema_CustomizableObject::PC_Texture;
 	case EPinMode::Passthrough:
-		return UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
+		return UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
 	default:
 		unimplemented();
 		return {};
@@ -325,25 +325,21 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultPins(UCustomizableObjectNod
 	{
 		const FString PinFriendlyName = TEXT("Mesh");
 		const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
-		UEdGraphPin* MeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(*PinName));
-		MeshPin->PinFriendlyName = FText::FromString(PinFriendlyName);
-		MeshPin->bDefaultValueIsIgnored = true;
+		CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(*PinName), FText::FromString(PinFriendlyName));
 	}
 	
 	{
 		const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Schema->PC_Material).ToString();
 		const FString PinName = FString(TEXT("Material_Input_Pin"));
-		UEdGraphPin* TableMaterialPin = CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(*PinName));
-		TableMaterialPin->PinFriendlyName = FText::FromString(PinFriendlyName);
-		TableMaterialPin->bDefaultValueIsIgnored = true;
+		UEdGraphPin* TableMaterialPin = CustomCreatePin(EGPD_Input, Schema->PC_Material, FName(*PinName), FText::FromString(PinFriendlyName));
 		TableMaterialPin->PinToolTip = "Pin for a Material from a Table Node";
 	}
 
 	{
 		const FString PinFriendlyName = "Enable Tags";
 		const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
-		UEdGraphPin* TagsPin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(PinName), true);
-		TagsPin->PinFriendlyName = FText::FromString(PinFriendlyName);
+		UEdGraphPin* TagsPin = CustomCreatePin(EGPD_Input, Schema->PC_String, FName(PinName), FText::FromString(PinFriendlyName));
+		TagsPin->PinType.ContainerType = EPinContainerType::Array;
 		TagsPin->PinToolTip = "List of Tags that this node will Enable";
 		EnableTagsPinRef = TagsPin;
 	}
@@ -356,8 +352,7 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultPins(UCustomizableObjectNod
 	{
 		const FString PinFriendlyName = TEXT("Mesh Section");
 		const FString PinName = PinFriendlyName + FString(TEXT("_Output_Pin"));
-		UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_MeshSection, FName(*PinName));
-		OutputPin->PinFriendlyName = FText::FromString(PinFriendlyName);
+		CustomCreatePin(EGPD_Output, Schema->PC_MeshSection, FName(*PinName), FText::FromString(PinFriendlyName));
 	}
 }
 
@@ -691,9 +686,9 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 						PinData.PinMode = EPinMode::Mutable;
 					}
 				}
-				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
 				{
-					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
 
 					if (PinData.PinMode == EPinMode::Default &&
 						TextureParametersMode == ENodePinMode::Mutable)
@@ -710,7 +705,7 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 			{
 				if (!IsImageMutableMode(*Pin))
 				{
-					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
+					Pin->PinType.PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
 				}				
 			}
 		}
@@ -786,8 +781,8 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 		{
 			const FString PinFriendlyName = "Enable Tags";
 			const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
-			UEdGraphPin* TagsPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName(PinName), true);
-			TagsPin->PinFriendlyName = FText::FromString(PinFriendlyName);
+			UEdGraphPin* TagsPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, FName(PinName),  FText::FromString(PinFriendlyName));
+			TagsPin->PinType.ContainerType = EPinContainerType::Array;
 			TagsPin->PinToolTip = "List of Tags that this node will Enable";
 			EnableTagsPinRef = TagsPin;
 		}
@@ -1444,7 +1439,7 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultParameterPins(const EMateri
 			}
 			else
 			{
-				PinCategory = UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
+				PinCategory = UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
 			}
 			break;
 
@@ -1460,9 +1455,8 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultParameterPins(const EMateri
 			check(false); // Type not contemplated
 		}		
 		
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, PinCategory, PinName, PinData);
+		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, PinCategory, PinName, FText::FromName(PinName), PinData);
 		Pin->bHidden = true;
-		Pin->bDefaultValueIsIgnored = true;
 
 		PinsParameterMap.Add(PinData->MaterialParameterId, FEdGraphPinReference(Pin));
 	}
@@ -1536,7 +1530,7 @@ void UCustomizableObjectNodeMaterial::PinConnectionListChanged(UEdGraphPin* Pin)
 				{
 					PinMode = EPinMode::Mutable;
 				}
-				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+				else if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough || LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture_PassthroughParameter)
 				{
 					PinMode = EPinMode::Passthrough;
 				}
@@ -1565,13 +1559,8 @@ bool UCustomizableObjectNodeMaterial::CanConnect(const UEdGraphPin* InOwnedInput
 
 	if (InOwnedInputPin && InOutputPin)
 	{
-		if ((InOwnedInputPin->PinType.PinCategory == Schema->PC_Texture && InOutputPin->PinType.PinCategory == Schema->PC_PassthroughTexture) ||
-			(InOwnedInputPin->PinType.PinCategory == Schema->PC_PassthroughTexture && InOutputPin->PinType.PinCategory == Schema->PC_Texture))
-		{
-			return true;
-		}
-		
-		if (InOwnedInputPin->PinType.PinCategory == Schema->PC_Mesh)
+		if ((InOwnedInputPin->PinType.PinCategory == Schema->PC_Texture && (InOutputPin->PinType.PinCategory == Schema->PC_Texture_Passthrough || InOutputPin->PinType.PinCategory == Schema->PC_Texture_PassthroughParameter)) ||
+			(InOwnedInputPin->PinType.PinCategory == Schema->PC_Texture_Passthrough && InOutputPin->PinType.PinCategory == Schema->PC_Texture))
 		{
 			return true;
 		}

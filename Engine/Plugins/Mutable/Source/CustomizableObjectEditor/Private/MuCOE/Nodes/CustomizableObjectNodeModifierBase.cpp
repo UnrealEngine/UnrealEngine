@@ -13,6 +13,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierBase)
 
+#define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
+
 
 FLinearColor UCustomizableObjectNodeModifierBase::GetNodeTitleColor() const
 {
@@ -156,7 +158,7 @@ void UCustomizableObjectNodeModifierBase::BackwardsCompatibleFixup(int32 Customi
 			UEdGraphPin* NewPin = FindPin(TEXT("Modifier")); 
 			if (!NewPin)
 			{
-				NewPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, FName("Modifier"));
+				NewPin = CustomCreatePin(EGPD_Output, Schema->PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
 			}
 
 			FGuid PinId = NewPin->PinId;
@@ -269,7 +271,9 @@ void UCustomizableObjectNodeModifierBase::BackwardsCompatibleFixup(int32 Customi
 	{
 		if (!RequiredTagsPinRef.Get())
 		{
-			RequiredTagsPinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, "Target Tags", true);
+			UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Target Tags"), LOCTEXT("TargetTags", "Target Tags"));
+			Pin->PinType.ContainerType = EPinContainerType::Array;
+			RequiredTagsPinRef = Pin;
 		}
 	}
 }
@@ -346,5 +350,10 @@ FString UCustomizableObjectNodeModifierBase::MakeNodeAutoTag( UEdGraphNode* Node
 
 void UCustomizableObjectNodeModifierBase::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	RequiredTagsPinRef = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, "Target Tags", true);
+	UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_String, TEXT("Target Tags"), LOCTEXT("TargetTags", "Target Tags"));
+	Pin->PinType.ContainerType = EPinContainerType::Array;
+	RequiredTagsPinRef = Pin;
 }
+
+
+#undef LOCTEXT_NAMESPACE

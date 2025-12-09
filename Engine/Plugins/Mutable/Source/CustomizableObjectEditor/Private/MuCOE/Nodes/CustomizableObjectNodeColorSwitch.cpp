@@ -10,17 +10,6 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-void UCustomizableObjectNodeColorSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
-{
-	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
-
-	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::BugPinsSwitch)
-	{
-		OutputPinReference = FindPin(TEXT("Color"));	
-	}
-}
-
-
 FName UCustomizableObjectNodeColorSwitch::GetCategory() const
 {
 	return UEdGraphSchema_CustomizableObject::PC_Color;

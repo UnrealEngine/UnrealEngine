@@ -21,19 +21,15 @@ bool UCustomizableObjectNodeExtensionDataSwitch::ShouldAddToContextMenu(FText& O
 	return true;
 }
 
-FString UCustomizableObjectNodeExtensionDataSwitch::GetPinPrefix() const
-{
-	return FString::Format(TEXT("{0} "), { GetOutputPinName() });
-}
 
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> UCustomizableObjectNodeExtensionDataSwitch::GenerateMutableNode(FExtensionDataCompilerInterface& InCompilerInterface) const
 {
-	const int32 NumParameters = FollowInputPinArray(*SwitchParameter()).Num();
+	const int32 NumParameters = FollowInputPinArray(*SwitchParameterPinReference.Get()).Num();
 
-	const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter());
+	const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameterPinReference.Get());
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> SwitchParam = EnumPin ? GenerateMutableSourceFloat(EnumPin, InCompilerInterface.GenerationContext) : nullptr;
 
-	const int32 NumSwitchOptions = GetNumElements();
+	const int32 NumSwitchOptions = SwitchPins.Num();
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionDataSwitch> SwitchNode = new UE::Mutable::Private::NodeExtensionDataSwitch;
 	SwitchNode->SetParameter(SwitchParam);
@@ -41,7 +37,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeExtensionData> UCustomizable
 
 	for (int32 OptionIndex = 0; OptionIndex < NumSwitchOptions; ++OptionIndex)
 	{
-		if (const UEdGraphPin* ExtensionDataPin = GetElementPin(OptionIndex))
+		if (const UEdGraphPin* ExtensionDataPin = SwitchPins[OptionIndex].Get())
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ExtensionDataPin))
 			{

@@ -74,7 +74,7 @@ void UCustomizableObjectNodeExternalPin::BackwardsCompatibleFixup(int32 Customiz
 				Pin->PinName = TEXT("Texture");
 				Pin->PinFriendlyName = LOCTEXT("Image_Pin_Category", "Texture");
 			}
-			else if (PinType == UEdGraphSchema_CustomizableObject::PC_PassthroughTexture)
+			else if (PinType == UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough)
 			{
 				Pin->PinName = TEXT("PassThrough Texture");
 				Pin->PinFriendlyName = LOCTEXT("PassThrough_Image_Pin_Category", "PassThrough Texture");
@@ -231,12 +231,13 @@ void UCustomizableObjectNodeExternalPin::PropagateConnectionChanged()
 
 void UCustomizableObjectNodeExternalPin::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const FName PinName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(PinType);
-	const FText PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(PinType);
-
+	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, PinType);
 	const bool bIsArrayPinCategory = PinType == UEdGraphSchema_CustomizableObject::PC_GroupProjector;
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, PinType, PinName, bIsArrayPinCategory);
-	OutputPin->PinFriendlyName = PinFriendlyName;
+	if (bIsArrayPinCategory)
+	{
+		OutputPin->PinType.ContainerType = EPinContainerType::Array;
+	}
+
 }
 
 

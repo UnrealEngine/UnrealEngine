@@ -14,23 +14,10 @@ class UCustomizableObjectNodeRemapPins;
 
 void UCustomizableObjectNodeTextureColourMap::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	FString PinName = TEXT("Texture");
-	UEdGraphPin* OutputPin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*PinName));
-	OutputPin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("Base");
-	UEdGraphPin* SourcePin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName));
-	SourcePin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("Mask");
-	UEdGraphPin* MaskPin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName));
-	MaskPin->bDefaultValueIsIgnored = true;
-
-	PinName = TEXT("Map");
-	UEdGraphPin* GradientPin = CustomCreatePin(EGPD_Input, Schema->PC_Texture, FName(*PinName));
-	GradientPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Texture"), LOCTEXT("Texture", "Texture"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Base"), LOCTEXT("Base", "Base"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Mask"), LOCTEXT("Mask", "Mask"));
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Texture, TEXT("Map"), LOCTEXT("Map", "Map"));
 }
 
 

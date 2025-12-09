@@ -19,8 +19,6 @@ class UCustomizableObjectNodeColorToSRGB : public UCustomizableObjectNode
 public:
 	GENERATED_BODY()
 
-	UE_API UCustomizableObjectNodeColorToSRGB();
-
 	// Begin EdGraphNode interface
 	UE_API FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 	UE_API FLinearColor GetNodeTitleColor() const override;

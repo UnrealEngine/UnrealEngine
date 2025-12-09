@@ -30,9 +30,6 @@ struct FSlateBrush;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-/** Default node pin configuration pin name (node does not have an skeletal mesh). */
-static const TCHAR* SKELETAL_MESH_PIN_NAME = TEXT("Skeletal Mesh");
-
 
 void UCustomizableObjectNodeSkeletalMesh::LoadObjects()
 {
@@ -81,7 +78,7 @@ void UCustomizableObjectNodeSkeletalMesh::AllocateDefaultPins(UCustomizableObjec
 		UCustomizableObjectNodeSkeletalMeshPinDataMesh* PinData = NewObject<UCustomizableObjectNodeSkeletalMeshPinDataMesh>(this);
 		PinData->Init(-1, -1, -1);
 		
-		DefaultPin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(SKELETAL_MESH_PIN_NAME), PinData);
+		DefaultPin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, TEXT("Mesh"), LOCTEXT("Mesh", "Mesh"), PinData);
 		return;
 	}
 	else
@@ -118,8 +115,8 @@ void UCustomizableObjectNodeSkeletalMesh::AllocateDefaultPins(UCustomizableObjec
 					
 					const FString MeshPinName = FString::Printf(TEXT("LOD %i - Section %i - Mesh"), LODIndex, SectionIndex);
 					
-					UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*MeshPinName), PinData);
-					Pin->PinFriendlyName = FText::FromString(FString::Printf(TEXT("LOD %i - %s"), LODIndex, *Section));
+					FText FriendlyName = FText::FromString(FString::Printf(TEXT("LOD %i - %s"), LODIndex, *Section));
+					CustomCreatePin(EGPD_Output, Schema->PC_Mesh, FName(*MeshPinName), FriendlyName, PinData);
 				}
 				
 				
@@ -143,9 +140,9 @@ void UCustomizableObjectNodeSkeletalMesh::AllocateDefaultPins(UCustomizableObjec
 						const FMaterialParameterInfo& ImageInfo = ImageInfos[Index];
 						const FString ImageNameStr = *ImageInfo.Name.ToString();
 						const FString TexturePinName = FString::Printf(TEXT("LOD %i - Section %i - Texture Parameter %s"), LODIndex, SectionIndex, *ImageNameStr);
-						
-						UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*TexturePinName), PinData);
-						Pin->PinFriendlyName = FText::FromString(FString::Printf(TEXT("LOD %i - %s - %s"), LODIndex, *Section, *ImageNameStr));
+
+						FText FriendlyName = FText::FromString(FString::Printf(TEXT("LOD %i - %s - %s"), LODIndex, *Section, *ImageNameStr));
+						UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Schema->PC_Texture, FName(*TexturePinName), FriendlyName, PinData);
 						Pin->bHidden = true;
 					}
 				}
@@ -673,6 +670,17 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 						Layout->AutomaticBlocksStrategy = ECustomizableObjectLayoutAutomaticBlocksStrategy::Ignore;
 					}
 				}
+			}
+		}
+	}
+	
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PassthroughParameter)
+	{
+		for (UEdGraphPin* Pin : Pins)
+		{
+			if (Pin->PinName == TEXT("Skeletal Mesh"))
+			{
+				Pin->PinName = TEXT("Mesh");
 			}
 		}
 	}

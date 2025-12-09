@@ -23,14 +23,14 @@ FText UCONodeSkeletalMeshBreak::GetTooltipText() const
 
 FLinearColor UCONodeSkeletalMeshBreak::GetNodeTitleColor() const
 {
-	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_PassthroughSkeletalMesh);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 }
 
 
 void UCONodeSkeletalMeshBreak::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	// Passthrough skm input
-	InputPassthroughMesh = CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_PassthroughSkeletalMesh);
+	InputPassthroughMesh = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
 	
 	// Regenerate the new pins from the old pin's PinData which may have changed
 	OutputMaterialPins.Reset();
@@ -108,7 +108,7 @@ void UCONodeSkeletalMeshBreak::AddPinFromUI()
 	FScopedTransaction Transaction(LOCTEXT("UCONodeSkeletalMeshBreak_AddPinFromNodeUITransaction", "Add Material Output Pin from Node UI"));
 	Modify();
 
-	UCONodeSkeletalMeshBreakPinData* PinData = NewObject<UCONodeSkeletalMeshBreakPinData>(this);;
+	UCONodeSkeletalMeshBreakPinData* PinData = NewObject<UCONodeSkeletalMeshBreakPinData>(this);
 	if (CreateMaterialOutputPin(PinData))
 	{
 		GetGraph()->NotifyNodeChanged(this);
@@ -141,9 +141,9 @@ bool UCONodeSkeletalMeshBreak::CanRenamePin(const UEdGraphPin& Pin) const
 }
 
 
-bool UCONodeSkeletalMeshBreak::CreateMaterialOutputPin(const UCONodeSkeletalMeshBreakPinData* InPinData)
+bool UCONodeSkeletalMeshBreak::CreateMaterialOutputPin(UCONodeSkeletalMeshBreakPinData* InPinData)
 {
-	UEdGraphPin* NewPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Material, FName{"Material Slot"}, (UCONodeSkeletalMeshBreakPinData*)InPinData);;
+	UEdGraphPin* NewPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Material, TEXT("Material Slot"), LOCTEXT("MaterialSlot", "Material Slot"), InPinData);
 	if (NewPin)
 	{
 		OutputMaterialPins.Add(NewPin);

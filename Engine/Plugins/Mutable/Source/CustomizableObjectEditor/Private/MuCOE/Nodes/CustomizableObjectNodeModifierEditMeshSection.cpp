@@ -34,22 +34,20 @@ void UCustomizableObjectNodeModifierEditMeshSection::AllocateDefaultPins(UCustom
 			PinEditImageData->ImageParamId = GetParameterId(EMaterialParameterType::Texture, ImageIndex);
 			
 			const FName ImageName = GetParameterName(EMaterialParameterType::Texture, ImageIndex);
-			UEdGraphPin* PinImage = CustomCreatePin(EGPD_Input, Schema->PC_Texture, ImageName, PinEditImageData);
+			UEdGraphPin* PinImage = CustomCreatePin(EGPD_Input, Schema->PC_Texture, ImageName, FText::FromName(ImageName), PinEditImageData);
 			PinImage->bHidden = true;
-			PinImage->bDefaultValueIsIgnored = true;
 
 			PinsParameterMap.Add(PinEditImageData->ImageParamId, FEdGraphPinReference(PinImage));
 
 			FString PinMaskName = ImageName.ToString() + FString(TEXT(" Mask"));
-			UEdGraphPin* PinMask = CustomCreatePin(EGPD_Input, Schema->PC_Texture, *PinMaskName);
+			UEdGraphPin* PinMask = CustomCreatePin(EGPD_Input, Schema->PC_Texture, *PinMaskName, FText::FromString(PinMaskName));
 			PinMask->bHidden = true;
-			PinMask->bDefaultValueIsIgnored = true;
 			
 			PinEditImageData->PinMask = FEdGraphPinReference(PinMask);
 		}
 	}
 
-	CustomCreatePin(EGPD_Output, Schema->PC_Modifier, TEXT("Modifier"));
+	CustomCreatePin(EGPD_Output, Schema->PC_Modifier, TEXT("Modifier"), LOCTEXT("Modifier", "Modifier"));
 }
 
 

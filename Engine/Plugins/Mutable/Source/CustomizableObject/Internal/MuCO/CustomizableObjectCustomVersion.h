@@ -211,6 +211,8 @@ struct FCustomizableObjectCustomVersion
 		PinSkeletalMesh,
 
 		NodeStaticStringRemoveHiddenInputPin,
+		
+		PassthroughParameter,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

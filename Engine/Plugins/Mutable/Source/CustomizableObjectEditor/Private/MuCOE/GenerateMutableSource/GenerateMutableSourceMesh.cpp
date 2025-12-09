@@ -4096,7 +4096,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		// Using a lambda so control flow is easier to manage.
 		Result = [&]()
 		{
-			const UEdGraphPin* SwitchParameter = TypedNodeMeshSwitch->SwitchParameter();
+			const UEdGraphPin* SwitchParameter = TypedNodeMeshSwitch->SwitchParameterPinReference.Get();
 
 			// Check Switch Parameter arity preconditions.
 			if (const UEdGraphPin* EnumPin = FollowInputPin(*SwitchParameter))
@@ -4124,7 +4124,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 					return Result;
 				}
 
-				const int32 NumSwitchOptions = TypedNodeMeshSwitch->GetNumElements();
+				const int32 NumSwitchOptions = TypedNodeMeshSwitch->SwitchPins.Num();
 
 				UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
 				if (NumSwitchOptions != EnumParameter->Options.Num())
@@ -4139,7 +4139,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 
 				for (int SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
 				{
-					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMeshSwitch->GetElementPin(SelectorIndex)))
+					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMeshSwitch->SwitchPins[SelectorIndex].Get()))
 					{
 						Result = GenerateMutableSourceMesh(ConnectedPin, GenerationContext, BaseMeshData, false, bOnlyConnectedLOD);
 						SwitchNode->Options[SelectorIndex] = Result;

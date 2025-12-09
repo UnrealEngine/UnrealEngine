@@ -25,14 +25,9 @@ UCustomizableObjectNodeAnimationPose::UCustomizableObjectNodeAnimationPose() : S
 
 void UCustomizableObjectNodeAnimationPose::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
-	UEdGraphPin* InMeshPin = CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh);
-	InMeshPin->bDefaultValueIsIgnored = true;
-
-	UEdGraphPin* TablePosePin = CustomCreatePinSimple(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_PoseAsset);
-	TablePosePin->bDefaultValueIsIgnored = true;
-
-	UEdGraphPin* OutMeshPin = CustomCreatePinSimple(EGPD_Output,  UEdGraphSchema_CustomizableObject::PC_Mesh);
-	OutMeshPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_Mesh);
+	CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_PoseAsset);
+	CustomCreatePin(EGPD_Output,  UEdGraphSchema_CustomizableObject::PC_Mesh);
 }
 
 void UCustomizableObjectNodeAnimationPose::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)

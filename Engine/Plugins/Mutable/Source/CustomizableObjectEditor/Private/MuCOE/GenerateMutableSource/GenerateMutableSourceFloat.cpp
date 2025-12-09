@@ -125,7 +125,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 		// Using a lambda so control flow is easier to manage.
 		Result = [&]() -> UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar>
 		{
-			const UEdGraphPin* SwitchParameter = TypedNodeFloatSwitch->SwitchParameter();
+			const UEdGraphPin* SwitchParameter = TypedNodeFloatSwitch->SwitchParameterPinReference.Get();
 
 			// Check Switch Parameter arity preconditions.
 			if (const int32 NumParameters = FollowInputPinArray(*SwitchParameter).Num();
@@ -163,7 +163,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 				return nullptr;
 			}
 
-			const int32 NumSwitchOptions = TypedNodeFloatSwitch->GetNumElements();
+			const int32 NumSwitchOptions = TypedNodeFloatSwitch->SwitchPins.Num();
 
 			UE::Mutable::Private::NodeScalarEnumParameter* EnumParameter = static_cast<UE::Mutable::Private::NodeScalarEnumParameter*>(SwitchParam.get());
 			if (NumSwitchOptions != EnumParameter->Options.Num())
@@ -178,12 +178,9 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 
 			for (int SelectorIndex = 0; SelectorIndex < NumSwitchOptions; ++SelectorIndex)
 			{
-				if (const UEdGraphPin* const FloatPin = TypedNodeFloatSwitch->GetElementPin(SelectorIndex))
+				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeFloatSwitch->SwitchPins[SelectorIndex].Get()))
 				{
-					if (const UEdGraphPin* ConnectedPin = FollowInputPin(*FloatPin))
-					{
-						SwitchNode->Options[SelectorIndex] = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
-					}
+					SwitchNode->Options[SelectorIndex] = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
 				}
 			}
 

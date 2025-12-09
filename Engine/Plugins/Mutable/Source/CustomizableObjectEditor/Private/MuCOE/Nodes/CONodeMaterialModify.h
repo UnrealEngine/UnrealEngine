@@ -119,7 +119,7 @@ class UCONodeMaterialModifyPassthroughTextureParamPinData : public UCONodeMateri
 public:
 	UCONodeMaterialModifyPassthroughTextureParamPinData()
 	{
-		VariableData.Type = UEdGraphSchema_CustomizableObject::PC_PassthroughTexture;
+		VariableData.Type = UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
 	}
 };
 

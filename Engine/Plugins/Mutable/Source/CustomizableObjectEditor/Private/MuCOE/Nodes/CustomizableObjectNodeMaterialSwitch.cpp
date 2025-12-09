@@ -35,22 +35,28 @@ void UCustomizableObjectNodeMaterialSwitch::BackwardsCompatibleFixup(int32 Custo
 			UEdGraphPin* NewPin = FindPin(TEXT("Material"), EEdGraphPinDirection::EGPD_Output);
 			if (!NewPin)
 			{
-				NewPin = CustomCreatePin(EGPD_Output, Schema->PC_MeshSection, FName("Material"));
+				NewPin = CustomCreatePin(EGPD_Output, Schema->PC_MeshSection, TEXT("Material"), LOCTEXT("Material", "Material"));
 			}
 
 			FGuid PinId = NewPin->PinId;
 			NewPin->CopyPersistentDataFromOldPin(*OldPin);
 			NewPin->PinId = PinId;
 			NewPin->bHidden = OldPin->bHidden;
-
-			OutputPinReference = NewPin;
-
+			
 			CustomRemovePin(*OldPin);
 		}
 
 		// Inputs
-		int32 InputCount = ReloadingElementsNames.Num();
-		for (int32 InputIndex=0; InputIndex<InputCount; ++InputIndex)
+		int32 InputCount = -1;
+		for (UEdGraphPin* Pin : GetAllNonOrphanPins())
+		{
+			if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
+			{
+				InputCount++;
+			}
+		}
+		
+		for (int32 InputIndex=0; InputIndex < InputCount; ++InputIndex)
 		{
 			OldPin = FindPin(FString::Printf(TEXT("Mesh Section %d "),InputIndex), EEdGraphPinDirection::EGPD_Input);
 			if (OldPin)
@@ -59,7 +65,7 @@ void UCustomizableObjectNodeMaterialSwitch::BackwardsCompatibleFixup(int32 Custo
 				UEdGraphPin* NewPin = FindPin(NewName, EEdGraphPinDirection::EGPD_Input);
 				if (!NewPin)
 				{
-					NewPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, Schema->PC_MeshSection, FName(*NewName));
+					NewPin = CustomCreatePin(EEdGraphPinDirection::EGPD_Input, Schema->PC_MeshSection, FName(*NewName), FText::FromString(NewName));
 				}
 
 				FGuid PinId = NewPin->PinId;

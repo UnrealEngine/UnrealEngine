@@ -23,20 +23,16 @@ void UCustomizableObjectNodeMeshMorphStackDefinition::AllocateDefaultPins(UCusto
 	UpdateMorphList();
 	
 	// Input pins
-	UEdGraphPin* MeshPin = CustomCreatePin(EGPD_Input, Schema->PC_Mesh, FName(TEXT("Mesh")));
-	MeshPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Input, Schema->PC_Mesh, TEXT("Mesh"), LOCTEXT("Mesh", "Mesh"));
 
 	for (int32 i = 0; i < MorphNames.Num(); ++i)
 	{
 		FString PinName = MorphNames[i] + FString("_Morph");
-		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName));
-		Pin->PinFriendlyName = FText::FromString(MorphNames[i]);
-		Pin->bDefaultValueIsIgnored = true;
+		UEdGraphPin* Pin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(*PinName), FText::FromString(MorphNames[i]));
 	}
 
 	// Output pins
-	UEdGraphPin* StackPin = CustomCreatePin(EGPD_Output, Schema->PC_Stack, FName(TEXT("Stack")));
-	StackPin->bDefaultValueIsIgnored = true;
+	CustomCreatePin(EGPD_Output, Schema->PC_Stack, TEXT("Stack"), LOCTEXT("Stack", "Stack"));
 }
 
 

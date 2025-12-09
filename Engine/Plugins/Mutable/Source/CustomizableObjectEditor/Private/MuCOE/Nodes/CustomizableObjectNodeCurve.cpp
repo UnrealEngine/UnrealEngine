@@ -45,8 +45,16 @@ void UCustomizableObjectNodeCurve::Serialize(FArchive& Ar)
 		&& CurveAsset)
 	{
 		TArray<FRichCurveEditInfo> Curves = CurveAsset->GetCurves();
+
 		TArray<UEdGraphPin*> OutputPins;
-		GetOutputPins(OutputPins);
+		for (int32 PinIndex = 0; PinIndex < Pins.Num(); PinIndex++)
+		{
+			if (Pins[PinIndex]->Direction == EGPD_Output)
+			{
+				OutputPins.Add(Pins[PinIndex]);
+			}
+		}
+		
 		for (int32 i = 0; i < Curves.Num(); ++i)
 		{
 			if (UEdGraphPin* CurvePin = FindPin(FString::Printf(TEXT("Curve %d"), i)))
@@ -73,21 +81,16 @@ void UCustomizableObjectNodeCurve::AllocateDefaultPins(UCustomizableObjectNodeRe
 
 	FString RemapIndex = Helper_GetPinName(InputPin());
 
-	UEdGraphPin* InputPin = CustomCreatePin(EGPD_Input, Schema->PC_Float, FName(TEXT("Input")));
-
-	InputPin->bDefaultValueIsIgnored = true;
-
+	CustomCreatePin(EGPD_Input, Schema->PC_Float, TEXT("Input"), LOCTEXT("Input", "Input"));
+	
 	if (CurveAsset)
 	{
 		TArray<FRichCurveEditInfo> Curves = CurveAsset->GetCurves();
-		TArray<UEdGraphPin*> OutputPins;
-		GetOutputPins(OutputPins);
 
 		for (int32 i = 0; i < Curves.Num(); ++i)
 		{
 			FString PinName = *(FString("Curve ") + Curves[i].CurveName.ToString());
-			UEdGraphPin* CurvePin = CustomCreatePin(EGPD_Output, Schema->PC_Float, FName(*PinName));
-			CurvePin->bDefaultValueIsIgnored = true;
+			CustomCreatePin(EGPD_Output, Schema->PC_Float, FName(*PinName), FText::FromString(PinName));
 		}
 	}
 }
