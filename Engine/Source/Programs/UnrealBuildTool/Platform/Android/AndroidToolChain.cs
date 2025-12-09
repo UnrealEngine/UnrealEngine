@@ -1469,8 +1469,8 @@ namespace UnrealBuildTool
 				throw new BuildException("Failed to find %ANDROID_HOME%. Ensure environment is configured properly");
 			}
 
-			string? BestVersionString = null;
 			uint BestVersion = 0;
+			string? BestVersionString;
 
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(ProjectFile), UnrealTargetPlatform.Android);
 			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "BuildToolsOverride", out BestVersionString);
