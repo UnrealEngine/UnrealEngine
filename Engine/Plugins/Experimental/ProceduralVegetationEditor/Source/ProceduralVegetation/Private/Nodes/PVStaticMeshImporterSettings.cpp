@@ -6,6 +6,7 @@
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
 #include "ProceduralVegetationPreset.h"
+#include "Engine/StaticMesh.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
 
@@ -53,9 +54,26 @@ bool FPVStaticMeshImporterElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
+	if (Settings->Params.StaticMeshAsset->IsCompiling())
+	{
+		PCGLog::LogWarningOnGraph(LOCTEXT("StaticMeshAssetNotReady", "Static Mesh asset not ready"), InContext);
+		return false;
+	}
+
+	if (Settings->Params.MaterialsToKeep.Num() == 0)
+	{
+		PCGLog::LogWarningOnGraph(LOCTEXT("NoMaterialsSelected", "No materials to keep set. Output will be empty"), InContext);
+		return true;
+	}
+	
 #if WITH_EDITOR
+	if (!PV::GPVEditorInterface)
+	{
+		return true;
+	}
+	
 	FManagedArrayCollection Collection;
-	if (!PV::GPVEditorInterface || !PV::GPVEditorInterface->ImportGrowthDataFromStaticMesh(Settings->Params, Collection))
+	if (!PV::GPVEditorInterface->ImportGrowthDataFromStaticMesh(Settings->Params, Collection))
 	{
 		return false;
 	}

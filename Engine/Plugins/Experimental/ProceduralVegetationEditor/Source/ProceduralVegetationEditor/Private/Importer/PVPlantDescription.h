@@ -54,8 +54,15 @@ struct FPVBranchHierarchyDescription
 
 	enum class EValidateHierarchyResult
 	{
-		DisjointedHiearachy,
-		CircularHiearachy,
+		InvalidRootBranchIndex,
+		InvalidRootBranchParentIndex,
+		InvalidParentBranchIndex,
+		InvalidBranchIndex,
+		InvalidChildBranchIndex,
+		InvalidPointIndex,
+		BranchIndexMismatch,
+		DisjointedHierarchy,
+		CircularHierarchy,
 		Success
 	};
 	EValidateHierarchyResult ValidateHierarchy() const;

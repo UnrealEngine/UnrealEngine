@@ -14,16 +14,14 @@ enum class EPVImportStaticMeshDebugState : uint8
 	InitialMesh,
 	KeepMaterial,
 	ComputeNormals,
-	AverageNormals,
-	SmoothNormalsWithLengthPreservation,
-	GetSpherical,
-	BlurRadius,
-	ExtractReductionCloud,
-	RadialFuse,
-	GroupPathPoints,
-	ComputeDist,
-	DrawBranches,
-	RemoveOverlaps,
+	ComputeVerticesCenterAndRadius,
+	CollapseBranchesToLine,
+	FindEndPoints,
+	ConnectBranchesToParent,
+	FindRootPoints,
+	ComputeLengthFromRoot,
+	DrawBranchCurves,
+	RemoveBranchCurveOverlaps,
 	ExtractBranches,
 	MAX UMETA(Hidden)
 };
@@ -37,7 +35,7 @@ struct FPVImportStaticMeshParams
 	TObjectPtr<UStaticMesh> StaticMeshAsset = nullptr;
 
 	UPROPERTY(EditAnywhere, Category = "Asset")
-	FName MaterialFilter = NAME_None;
+	TArray<FName> MaterialsToKeep;
 
 	UPROPERTY(EditAnywhere, Category = "Asset")
 	EPVImportStaticMeshDebugState DebugState = EPVImportStaticMeshDebugState::None;

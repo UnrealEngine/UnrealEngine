@@ -10,6 +10,53 @@
 
 FPVBranchHierarchyDescription::EValidateHierarchyResult FPVBranchHierarchyDescription::ValidateHierarchy() const
 {
+	if (!Branches.IsValidIndex(RootBranchIndex))
+	{
+		return EValidateHierarchyResult::InvalidRootBranchIndex;
+	}
+	
+	if (Branches[RootBranchIndex].ParentBranchIndex != INDEX_NONE)
+	{
+		return EValidateHierarchyResult::InvalidRootBranchParentIndex;
+	}
+	
+	for (int32 BranchIndex = 0; BranchIndex < Branches.Num(); BranchIndex++)
+	{
+		const FPVBranchDescription& Branch = Branches[BranchIndex];
+		if (Branch.BranchIndex != BranchIndex)
+		{
+			return EValidateHierarchyResult::BranchIndexMismatch;
+		}
+		
+		if (Branch.ParentBranchIndex != INDEX_NONE
+			&& !Branches.IsValidIndex(Branch.ParentBranchIndex))
+		{
+			return EValidateHierarchyResult::InvalidParentBranchIndex;
+		}
+		
+		if (Branch.ParentBranchIndex == INDEX_NONE
+			&& RootBranchIndex != Branch.BranchIndex)
+		{
+			return EValidateHierarchyResult::InvalidRootBranchIndex;
+		}
+		
+		for (int32 ChildBranchIndex : Branch.ChildBranchIndices)
+		{
+			if (!Branches.IsValidIndex(ChildBranchIndex))
+			{
+				return EValidateHierarchyResult::InvalidChildBranchIndex;
+			}
+		}
+		
+		for (int32 PointIndex : Branch.PointIndices)
+		{
+			if (!Points.IsValidIndex(PointIndex))
+			{
+				return EValidateHierarchyResult::InvalidPointIndex; 
+			}
+		}
+	}
+
 	TSet<int32> FoundBranches;
 	FoundBranches.Reserve(Branches.Num());
 
@@ -36,12 +83,12 @@ FPVBranchHierarchyDescription::EValidateHierarchyResult FPVBranchHierarchyDescri
 
 	if (!WalkHierarchyRecursive(RootBranchIndex))
 	{
-		return EValidateHierarchyResult::CircularHiearachy;
+		return EValidateHierarchyResult::CircularHierarchy;
 	}
 
 	if (FoundBranches.Num() != Branches.Num())
 	{
-		return EValidateHierarchyResult::DisjointedHiearachy;
+		return EValidateHierarchyResult::DisjointedHierarchy;
 	}
 
 	return EValidateHierarchyResult::Success;
@@ -65,7 +112,10 @@ FPrimitiveSceneProxy* UPVPlantDescriptionVisualizationComponent::CreateSceneProx
 
 				if (FoliageMesh)
 				{
-					MeshDescription = *FoliageMesh->GetMeshDescription(0);
+					if (FMeshDescription* FoliageMeshDescription = FoliageMesh->GetMeshDescription(0))
+					{
+						MeshDescription = *FoliageMeshDescription;
+					}
 				}
 			}
 		}
@@ -84,16 +134,13 @@ FPrimitiveSceneProxy* UPVPlantDescriptionVisualizationComponent::CreateSceneProx
 			Segments = FMath::Max(Segments, 4);
 			const float AngleStep = 2.f * UE_PI / float(Segments);
 
-			const FVector AxisY = Rotation.GetRightVector();
-			const FVector AxisZ = Rotation.GetUpVector();
-
 			float Angle = 0.f;
 			while (Segments--)
 			{
 				const FVector Vertex1 = Center + Radius * Rotation.RotateVector(FVector(0, FMath::Cos(Angle), 0) + FVector(0, 0, FMath::Sin(Angle)));
 				Angle += AngleStep;
 				const FVector Vertex2 = Center + Radius * Rotation.RotateVector(FVector(0, FMath::Cos(Angle), 0) + FVector(0, 0, FMath::Sin(Angle)));
-				PDI->DrawLine(Vertex1, Vertex2, Color, Thickness, DepthPriority);
+				PDI->DrawLine(Vertex1, Vertex2, Color, DepthPriority, Thickness);
 			}
 		}
 
@@ -150,11 +197,13 @@ FPrimitiveSceneProxy* UPVPlantDescriptionVisualizationComponent::CreateSceneProx
 					DrawBranchesRecursive(PDI, BranchHierarchy, ChildIndex, Depth + 1);
 				}
 			};
-
-			if (PlantDescription.BranchHierarchy.RootBranchIndex != INDEX_NONE)
+			
+			if (PlantDescription.BranchHierarchy.ValidateHierarchy() != FPVBranchHierarchyDescription::EValidateHierarchyResult::Success)
 			{
-				DrawBranchesRecursive(PDI, PlantDescription.BranchHierarchy, PlantDescription.BranchHierarchy.RootBranchIndex, 0);
+				return;
 			}
+
+			DrawBranchesRecursive(PDI, PlantDescription.BranchHierarchy, PlantDescription.BranchHierarchy.RootBranchIndex, 0);
 		}
 		
 		void DrawFoliage(FPrimitiveDrawInterface* PDI) const

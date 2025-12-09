@@ -7,7 +7,7 @@
 
 class UStaticMesh;
 
-namespace PV::Import::StaticMesh
+namespace PV::StaticMeshImport
 {
 	enum class EImportResult
 	{
@@ -16,13 +16,13 @@ namespace PV::Import::StaticMesh
 		InvalidOutputPath,
 		InvalidMeshData,
 		MeshNotReady,
-		FailedToGenerateGrowthData,
-		Canceled
+		InvalidMaterialFilter,
+		FailedToGenerateGrowthData
 	};
 
-	struct FImportMeshOptions
+	struct FImportOptions
 	{
-		FName MaterialFilter;
+		TArray<FName> MaterialsToKeep;
 
 		enum class EDebugState : uint8
 		{
@@ -30,21 +30,19 @@ namespace PV::Import::StaticMesh
 			InitialMesh,
 			KeepMaterial,
 			ComputeNormals,
-			AverageNormals,
-			SmoothNormalsWithLengthPreservation,
-			GetSpherical,
-			BlurRadius,
-			ExtractReductionCloud,
-			RadialFuse,
-			GroupPathPoints,
-			ComputeDist,
-			DrawBranches,
-			RemoveOverlaps,
+			ComputeVerticesCenterAndRadius,
+			CollapseBranchesToLine,
+			FindEndPoints,
+			ConnectBranchesToParent,
+			FindRootPoints,
+			ComputeLengthFromRoot,
+			DrawBranchCurves,
+			RemoveBranchCurveOverlaps,
 			ExtractBranches,
 			MAX
 		};
 		EDebugState DebugState = EDebugState::None;
 	};
 
-	EImportResult ImportGrowthDataFromStaticMesh(const TSoftObjectPtr<UStaticMesh>& InSourceStaticMesh, FManagedArrayCollection& OutCollection, const FImportMeshOptions& InOptions);
+	EImportResult ImportGrowthDataFromStaticMesh(const TObjectPtr<UStaticMesh>& InSourceStaticMesh, FManagedArrayCollection& OutCollection, const FImportOptions& InOptions);
 };
