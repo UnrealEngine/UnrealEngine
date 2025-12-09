@@ -109,6 +109,9 @@ public:
 	/** Get the additional animation system names the extender will add. */
 	virtual TArray<FName> GetAnimationSystemOptions() const { return {}; }
 
+	virtual bool IsUEFN() const { return false; }
+	virtual const TSoftClassPtr<UMetaHumanCollectionPipeline> GetOverwritePipeline(EMetaHumanDefaultPipelineType InPipelineType, EMetaHumanQualityLevel InQualityLevel) { return {}; }
+
 	/** Inform the extender about the Common folder path. */
 	virtual void SetCommonPath(const FString& InCommonFolderPath) {}
 

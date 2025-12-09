@@ -36,6 +36,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Scalability")
 	int32 BodyLODThreshold = INDEX_NONE;
 
+	// Helper functions
+	static void ResizeTexture(TNotNull<UTexture2D*> InTexture);
+	static TArray<UMaterialExpression*> ReconnectPathTracingQualitySwitches(TNotNull<UObject*> InMaterialOrMaterialFunction);
+	static void RemovePathTracingQualitySwitches(TNotNull<UObject*> InMaterialOrMaterialFunction);
+	static void RemoveAssetGuidelines(TNotNull<UObject*> InObject);
+	static void SaveObjectForUEFNProject(TNotNull<UObject*> TargetObject);
+	static void RemoveAllGraphsFromBlueprint(UBlueprint* Blueprint);
+
 protected:
 
 	//~Begin UMetaHumanDefaultPipelineLegacy interface

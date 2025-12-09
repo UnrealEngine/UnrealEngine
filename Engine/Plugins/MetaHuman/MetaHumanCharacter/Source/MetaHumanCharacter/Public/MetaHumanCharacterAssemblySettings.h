@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MetaHumanTypes.h"
+#include "Features/IModularFeatures.h"
 
 #include "MetaHumanCharacterAssemblySettings.generated.h"
 
@@ -22,6 +23,8 @@ struct FMetaHumanCharacterAssemblySettings
 	GENERATED_BODY()
 	
 public:
+	METAHUMANCHARACTER_API FMetaHumanCharacterAssemblySettings();
+	METAHUMANCHARACTER_API ~FMetaHumanCharacterAssemblySettings() = default;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Assembly")
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
@@ -54,4 +57,13 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Assembly")
 	bool bExportZipFile = false;
+};
+
+class IMetaHumanCharacterAssemblySettingsExtender : public IModularFeature
+{
+public:
+	virtual ~IMetaHumanCharacterAssemblySettingsExtender() = default;
+	static inline const FName FeatureName = TEXT("MetaHumanCharacterAssemblySettingsExtender");
+
+	virtual void PostConstructionEdit(FMetaHumanCharacterAssemblySettings* AssemblySettings) {}
 };

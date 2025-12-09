@@ -294,6 +294,28 @@ TSoftClassPtr<UMetaHumanCollectionPipeline> UMetaHumanCharacterEditorPipelineToo
 	return FMetaHumanCharacterEditorBuild::GetDefaultPipelineClass(PipelineType, PipelineQuality);
 }
 
+bool UMetaHumanCharacterEditorPipelineToolProperties::IsUEFN() const
+{
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
+	{
+		TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
+		for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
+		{
+			if (Extender->IsUEFN())
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+bool UMetaHumanCharacterEditorPipelineToolProperties::InitializePipelineTypeVisibility() const
+{
+	return (IsUEFN() == false);
+}
+
 TArray<FName> UMetaHumanCharacterEditorPipelineToolProperties::GetAnimationSystemOptions() const
 {
 	TArray<FName> Options = { DefaultAnimationSystemNameAnimBP };

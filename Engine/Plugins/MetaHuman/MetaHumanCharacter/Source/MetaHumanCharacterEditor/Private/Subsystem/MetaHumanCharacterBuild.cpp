@@ -1126,6 +1126,19 @@ TSoftClassPtr<UMetaHumanCollectionPipeline> FMetaHumanCharacterEditorBuild::GetD
 		}
 	}
 
+	if (IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanCharacterBuildExtender::FeatureName))
+	{
+		TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
+		for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
+		{
+			const TSoftClassPtr<UMetaHumanCollectionPipeline> OverwritePipeline = Extender->GetOverwritePipeline(InPipelineType, InQualityLevel);
+			if (!OverwritePipeline.IsNull())
+			{
+				OutPipelineClass = OverwritePipeline;
+			}
+		}
+	}
+
 	return OutPipelineClass;
 }
 

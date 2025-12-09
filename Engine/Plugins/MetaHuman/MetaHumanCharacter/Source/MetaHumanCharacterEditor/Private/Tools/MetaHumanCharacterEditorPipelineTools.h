@@ -61,10 +61,14 @@ public:
 	void CopyTo(FMetaHumanCharacterAssemblySettings& OutAssemblySettings);
 
 public:
+	bool IsUEFN() const;
 
 	/** Selected type of pipeline to run the assembly */
-	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly"))
+	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly", EditCondition = InitializePipelineTypeVisibility, EditConditionHides))
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
+
+	UFUNCTION()
+	bool InitializePipelineTypeVisibility() const;
 
 	FName DefaultAnimationSystemNameAnimBP = TEXT("AnimBP");
 
