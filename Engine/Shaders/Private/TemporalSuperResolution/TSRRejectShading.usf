@@ -625,11 +625,13 @@ void RejectShadingCS(
 	tsr_tensor_half RejectionClampBlend = tsr_tensor_half::Const(1.0);
 	tsr_tensor_bool bAliasingIsVisible = tsr_tensor_bool::Const(false);
 #if CONFIG_THIN_GEOMETRY_DETECTION
-	tsr_tensor_half HistoryRelaxationFactor = tsr_tensor_half::Const(0);
+	bool bApplyThinGeometryRelaxation = false;
+	tsr_tensor_half ThinGeometryRelaxationFactor = tsr_tensor_half::Const(0);
 	{
 		tsr_tensor_short2 PixelPos = ComputePixelPos();
-		tsr_tensor_bool IsClusterHoleRegion;
-		FetchThinGeometryEdge(PixelPos, HistoryRelaxationFactor, IsClusterHoleRegion);
+		tsr_tensor_bool IsThinGeometryRegion;
+		FetchThinGeometryEdge(PixelPos, ThinGeometryRelaxationFactor, IsThinGeometryRegion);
+		bApplyThinGeometryRelaxation = AnyThread(AnyComponent(ThinGeometryRelaxationFactor > tsr_tensor_half::Const(0)));
 	}
 #endif
 	#if CONFIG_HISTORY_RESURRECTION
@@ -682,8 +684,8 @@ void RejectShadingCS(
 			/* HistoryC2 = */  ClampedHistory,
 			/* MoireError = */ MoireError,
 #if CONFIG_THIN_GEOMETRY_DETECTION
-			HistoryRelaxationFactor ,
-			true,
+			ThinGeometryRelaxationFactor ,
+			bApplyThinGeometryRelaxation,
 #endif
 			/* bEnableMoireError = */ CONFIG_MOIRE_DETECTION != 0 && bEnableFlickeringHeuristic != 0,
 			/* out */ RejectionBlendFinal,
@@ -742,7 +744,7 @@ void RejectShadingCS(
 			/* HistoryC2 = */  ClampedResurrectedHistory,
 			/* MoireError = */ tsr_tensor_half::Const(0.0),
 #if CONFIG_THIN_GEOMETRY_DETECTION
-			/*HistoryRelaxationFactor */tsr_tensor_half::Const(0),
+			/*ThinGeometryRelaxationFactor */tsr_tensor_half::Const(0),
 			false,
 #endif
 			/* bEnableMoireError = */ CONFIG_MOIRE_DETECTION != 0 && bEnableFlickeringHeuristic != 0,
