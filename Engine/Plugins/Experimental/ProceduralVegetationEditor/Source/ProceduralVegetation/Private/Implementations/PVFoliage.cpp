@@ -92,6 +92,25 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 
 		// Compute attachment points in terms of normalized distances
 		OutCollection.EmptyGroup(PV::GroupNames::FoliageGroup);
+ 
+		// Collect non-empty mesh name indices
+		const TArray<FString>& FoliageMeshNames = FoliageFacadeOutput.GetFoliageNames();
+		TArray<int32> NonEmptyFoliageMeshNameIndices;
+		NonEmptyFoliageMeshNameIndices.Reserve(FoliageMeshNames.Num());
+ 
+		for (int32 i = 0; i < FoliageMeshNames.Num(); ++i)
+		{
+			if (!FoliageMeshNames[i].IsEmpty())
+			{
+				NonEmptyFoliageMeshNameIndices.Add(i);
+			}
+		}
+ 
+		if (NonEmptyFoliageMeshNameIndices.Num() == 0)
+		{
+			return;
+		}
+		
 		for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
 		{
 			TArray<float> NormalizedAttachmentPoints;
@@ -320,13 +339,13 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 			// Set foliage entries
 			TManagedArrayAccessor<FVector3f> PivotPointsAttribute(OutCollection, PV::AttributeNames::FoliagePivotPoint,
 				PV::GroupNames::FoliageGroup);
-			const int32 NumFoliageMeshes = FoliageFacadeOutput.NumFoliageNames();
+			const int32 NumFoliageMeshes = NonEmptyFoliageMeshNameIndices.Num();
 			int32 CurrentFoliageMeshIndex = BranchIndex % NumFoliageMeshes;
 			for (int32 Idx = 0; Idx < AttachmentPointsLengthsFromRoot.Num(); ++Idx)
 			{
 				const int32 NewIndex = PivotPointsAttribute.AddElements(1);
 				FoliageFacadeOutput.SetFoliageEntry(NewIndex, {
-					.NameId = CurrentFoliageMeshIndex,
+					.NameId = NonEmptyFoliageMeshNameIndices[CurrentFoliageMeshIndex],
 					.BranchId = BranchIndex,
 					.PivotPoint = AttachmentPointsPositions[Idx],
 					.UpVector = AttachmentPointsUpVectors[Idx],

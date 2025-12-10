@@ -677,6 +677,11 @@ namespace PV::Export::Internal
 		
 		for (const FString& FoliageInstanceObjectPath : UsedFoliage)
 		{
+			if (FoliageInstanceObjectPath.IsEmpty())
+			{
+				continue;
+			}
+			
 			TObjectPtr<UStaticMesh> PartStaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageInstanceObjectPath);
 			if (PartStaticMesh)
 			{
@@ -776,6 +781,11 @@ namespace PV::Export::Internal
 
 		for (const FString& FoliageInstanceObjectPath : UsedFoliage)
 		{
+			if (FoliageInstanceObjectPath.IsEmpty())
+			{
+				continue;
+			}
+			
 			TObjectPtr<USkeletalMesh> PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageInstanceObjectPath);
 			if (PartSkeletalMesh)
 			{
