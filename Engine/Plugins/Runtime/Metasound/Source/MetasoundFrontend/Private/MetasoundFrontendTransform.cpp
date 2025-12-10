@@ -29,22 +29,6 @@ namespace Metasound
 		{
 			bool bVersioningLoggingEnabled = true;
 
-			void LogAutoUpdateWarning(const FString& LogMessage)
-			{
-				// These should eventually move back to warning on cook 
-				// but are temporarily downgraded to prevent 
-				// warnings on things like unused test content from 
-				// blocking code checkins 
-				if (IsRunningCookCommandlet())
-				{
-					METASOUND_VERSIONING_LOG(Display, TEXT("%s"), *LogMessage);
-				}
-				else
-				{
-					METASOUND_VERSIONING_LOG(Warning, TEXT("%s"), *LogMessage);
-				}
-			}
-
 #if WITH_EDITOR
 			FGetNodeDisplayNameProjection NodeDisplayNameProjection = [] (const FNodeHandle&) { return FText(); };
 
@@ -621,12 +605,14 @@ namespace Metasound
 
 						for (const FVertexNameAndType& InputPin : DisconnectedInputs)
 						{
-							DocumentTransform::LogAutoUpdateWarning(FString::Printf(TEXT("Auto-Updating '%s' node class '%s (%s)': Previously connected input '%s' with data type '%s' no longer exists."), *DebugAssetPath, *NodeClassName, *NewClassVersion, *InputPin.Get<0>().ToString(), *InputPin.Get<1>().ToString()));
+							METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s (%s)': Previously connected input '%s' with data type '%s' no longer exists."),
+								*DebugAssetPath, *NodeClassName, *NewClassVersion, *InputPin.Get<0>().ToString(), *InputPin.Get<1>().ToString());
 						}
 
 						for (const FVertexNameAndType& OutputPin : DisconnectedOutputs)
 						{
-							DocumentTransform::LogAutoUpdateWarning(FString::Printf(TEXT("Auto-Updating '%s' node class '%s (%s)': Previously connected output '%s' with data type '%s' no longer exists."), *DebugAssetPath, *NodeClassName, *NewClassVersion, *OutputPin.Get<0>().ToString(), *OutputPin.Get<1>().ToString()));
+							METASOUND_VERSIONING_LOG(Display, TEXT("Auto-Updating '%s' node class '%s (%s)': Previously connected output '%s' with data type '%s' no longer exists."),
+								*DebugAssetPath, *NodeClassName, *NewClassVersion, *OutputPin.Get<0>().ToString(), *OutputPin.Get<1>().ToString());
 						}
 					}
 				}

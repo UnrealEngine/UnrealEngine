@@ -246,7 +246,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							FGuid NewNodeID;
 							for (FMetasoundFrontendNode& Node : Graph.Nodes)
 							{
-								if (Node.GetID() == NewNodeID)
+								if (!Node.GetID().IsValid())
 								{
 									checkf(!NewNodeID.IsValid(), TEXT("More than one node found with zero guid in %s: page %s.  Cannot recover from document corrupted with nodes of the same invalid id"),
 										*NodeIDMS.GetPathName(),
@@ -271,7 +271,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 											Edge.FromNodeID = NewNodeID;
 										}
 									}
-									break;
 								}
 							}
 						}
@@ -1452,6 +1451,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 					}
 
+					METASOUND_VERSIONING_LOG(VeryVerbose, TEXT("Waiting for %s to finish versioning on async task..."), *InMetaSound.GetFullName());
 					TaskToWaitFor.Wait();
 				}
 			}
@@ -1484,6 +1484,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return;
 			}
 		}
+
+		METASOUND_VERSIONING_LOG(VeryVerbose, TEXT("Waiting for %s to finish versioning on async task..."), *InMetaSound.GetFullName());
 		TaskToWaitFor.Wait();
 	}
 } // namespace Metasound::Frontend
