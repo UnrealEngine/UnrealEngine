@@ -12,7 +12,7 @@ namespace UE::Editor::Settings::Private
 {
 	static TAutoConsoleVariable<bool> CVarTedsSettingsEnable(
 		TEXT("TEDS.Feature.Settings.Enable"),
-		false,
+		true,
 		TEXT("When true, settings objects from the ISettingsModule will be mirrored to rows in the editor data storage."));
 } // namespace UE::Editor::Settings::Private
 
