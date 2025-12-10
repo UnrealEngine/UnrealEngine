@@ -18839,26 +18839,24 @@ private:
                 DataDefAst->GetMappedVstNode(),
                 VisitedDependencies);
             const CAstPackage* Package = DataDefAst->_DataMember->_EnclosingScope.GetPackage();
-            if (VerseFN::UploadedAtFNVersion::CheckAccessibilityOfValueDomain(Package->_UploadedAtFNVersion))
+            if (const CExpressionBase* ValueDomain = DataDefAst->ValueDomain();
+                ValueDomain && ValueDomain->GetResultType(*_Program)->GetNormalType().IsA<CFunctionType>())
             {
-                if (const CExpressionBase* ValueDomain = DataDefAst->ValueDomain())
-                {
-                    VisitAllDefinitions(
-                        *ValueDomain,
-                        Package,
-                        [&](const CDefinition& Definition) {
-                            uint32_t Num = VisitedDependencies.Num();
-                            VisitedDependencies.Insert(&Definition);
-                            if (Num == VisitedDependencies.Num())
-                            {
-                                return;
-                            }
-                            DetectInaccessibleDependency(
-                                *DataDefAst->_DataMember,
-                                Definition,
-                                DataDefAst->GetMappedVstNode());
-                        });
-                }
+                VisitAllDefinitions(
+                    *ValueDomain,
+                    Package,
+                    [&](const CDefinition& Definition) {
+                        uint32_t Num = VisitedDependencies.Num();
+                        VisitedDependencies.Insert(&Definition);
+                        if (Num == VisitedDependencies.Num())
+                        {
+                            return;
+                        }
+                        DetectInaccessibleDependency(
+                            *DataDefAst->_DataMember,
+                            Definition,
+                            DataDefAst->GetMappedVstNode());
+                    });
             }
         });
 
