@@ -14,6 +14,7 @@
 #include "Dataflow/DataflowCollectionEditSkeletonBonesNode.h"
 #include "Dataflow/DataflowCollectionSetSkinningSkeletalMesh.h"
 #include "Dataflow/DataflowSkeletonAssetTerminalNode.h"
+#include "Dataflow/DataflowTextureToAttributeNode.h"
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -49,6 +50,7 @@ void IDataflowNodesPlugin::StartupModule()
 	UE::Dataflow::RegisterStaticMeshNodes();
 	UE::Dataflow::RegisterSelectionNodes();
 	UE::Dataflow::RegisterContextOverridesNodes();
+	UE::Dataflow::RegisterTextureToAttributeNodes();
 	UE::Dataflow::DataflowCollectionAttributeKeyNodes();
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionAddScalarVertexPropertyNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionEditSkinWeightsNode);

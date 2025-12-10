@@ -1,0 +1,55 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once 
+
+#include "Dataflow/DataflowNode.h"
+#include "GeometryCollection/ManagedArrayCollection.h"
+#include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
+
+#include "DataflowTextureToAttributeNode.generated.h"
+
+class UTexture2D;
+
+/**
+* Transfer data from a texture to a an attribute in a collection
+* The texture is sampled at the specific UVs (UVChannel parameter) and is transfered to an float attribute in the selected vertex group 
+* Sampling is done using bilinear filtering
+*/
+USTRUCT()
+struct FDataflowTextureToAttributeNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FDataflowTextureToAttributeNode, "TextureToAttribute", "Dataflow", "Transfer UVs Projection")
+
+public:
+	FDataflowTextureToAttributeNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+private:
+	/** Collection to transfer the attribute data to */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = Collection))
+	FManagedArrayCollection Collection;
+
+	/** Texture to transfer the attribute from */
+	UPROPERTY(EditAnywhere, Category = Source, meta = (DataflowInput))
+	TObjectPtr<UTexture2D> Texture = nullptr;
+
+	/** UV channel to use to sample the texture */
+	UPROPERTY(EditAnywhere, Category = Source, meta = (DataflowInput))
+	int32 UVChannel = 0;
+
+	/** Name of the attribute to to transfer the texture color to */
+	UPROPERTY(EditAnywhere, Category = Target, meta = (DataflowInput))
+	FString AttributeName;
+
+	/** Vertex group to use */
+	UPROPERTY(EditAnywhere, Category = Target)
+	FScalarVertexPropertyGroup VertexGroup;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+namespace UE::Dataflow
+{
+	void RegisterTextureToAttributeNodes();
+}
+
