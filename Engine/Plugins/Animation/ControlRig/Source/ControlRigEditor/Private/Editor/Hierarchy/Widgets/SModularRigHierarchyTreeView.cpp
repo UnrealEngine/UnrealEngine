@@ -26,10 +26,13 @@ SModularRigHierarchyTreeView::~SModularRigHierarchyTreeView()
 	using namespace UE::ControlRigEditor;
 
 	// Retain the state so it gets restored when the tree is constructed anew
-	const UControlRig* ControlRig = Delegates.GetModularRig();
-	if (ControlRig)
+	if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
 	{
-		FRigHierarchyTreePersistentStateStore::Get().StorePersistentState(*ControlRig, *this, ViewName);
+		const UModularRig* ModularRig = WeakViewModel.IsValid() ? WeakViewModel.Pin()->GetModularRig() : nullptr;
+		if (ModularRig)
+		{
+			FRigHierarchyTreePersistentStateStore::Get().StorePersistentState(*ModularRig, *this, ViewName);
+		}
 	}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

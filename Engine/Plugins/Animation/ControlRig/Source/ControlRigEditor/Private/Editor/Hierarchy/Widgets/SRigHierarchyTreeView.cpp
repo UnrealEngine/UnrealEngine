@@ -23,13 +23,17 @@ SRigHierarchyTreeView::~SRigHierarchyTreeView()
 {
 	using namespace UE::ControlRigEditor;
 
-	// Retain the state so it gets restored when the tree is constructed anew
-	const URigHierarchy* Hierarchy = Delegates.GetHierarchy();
-	const UControlRig* ControlRig = Hierarchy ? Hierarchy->GetTypedOuter<UControlRig>() : nullptr;
-	if (ControlRig)
-	{
-		FRigHierarchyTreePersistentStateStore::Get().StorePersistentState(*ControlRig, *this, ViewName);
-	}
+	// @todo, it's not safe to call Delegates.GetHierarchy() here.
+	//if (FRigHierarchyTreePersistentStateStore::IsFeatureEnabled())
+	//{
+	//	// Retain the state so it gets restored when the tree is constructed anew
+	//	const URigHierarchy* Hierarchy = Delegates.GetHierarchy();
+	//	const UControlRig* ControlRig = Hierarchy ? Hierarchy->GetTypedOuter<UControlRig>() : nullptr;
+	//	if (ControlRig)
+	//	{
+	//		FRigHierarchyTreePersistentStateStore::Get().StorePersistentState(*ControlRig, *this, ViewName);
+	//	}
+	//}
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
