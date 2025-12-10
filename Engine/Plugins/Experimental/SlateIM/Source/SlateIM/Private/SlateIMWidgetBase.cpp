@@ -45,6 +45,11 @@ FSlateIMWidgetWithCommandBase::FSlateIMWidgetWithCommandBase(const TCHAR* Comman
 	, WidgetCommand(Command, CommandHelp, FConsoleCommandDelegate::CreateRaw(this, &FSlateIMWidgetWithCommandBase::ToggleWidget))
 {}
 
+FSlateIMWidgetWithCommandBase::FSlateIMWidgetWithCommandBase(const FStringView& WidgetName, const TCHAR* Command, const TCHAR* CommandHelp)
+	: FSlateIMWidgetBase(WidgetName)
+	, WidgetCommand(Command, CommandHelp, FConsoleCommandDelegate::CreateRaw(this, &FSlateIMWidgetWithCommandBase::ToggleWidget))
+{}
+
 void FSlateIMWindowBase::DrawWidget(float DeltaTime)
 {
 	if (!SlateIM::CanUpdateSlateIM())
@@ -66,7 +71,7 @@ void FSlateIMWindowBase::DrawWidget(float DeltaTime)
 }
 
 FSlateIMNomadTabBase::FSlateIMNomadTabBase(FStringView TabTitle, const TCHAR* Command, const TCHAR* CommandHelp, FSlateIcon TabIcon)
-	: FSlateIMWidgetWithCommandBase(Command, CommandHelp)
+	: FSlateIMWidgetWithCommandBase(TabTitle, Command, CommandHelp)
 {
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(GetWidgetName(), FOnSpawnTab::CreateLambda([this, TabTitleText = FText::FromStringView(TabTitle)](const FSpawnTabArgs&)
 	{

@@ -49,6 +49,7 @@ class FSlateIMWidgetWithCommandBase : public FSlateIMWidgetBase
 {
 public:
 	UE_API FSlateIMWidgetWithCommandBase(const TCHAR* Command, const TCHAR* CommandHelp);
+	UE_API FSlateIMWidgetWithCommandBase(const FStringView& WidgetName, const TCHAR* Command, const TCHAR* CommandHelp);
 
 private:
 	FAutoConsoleCommand WidgetCommand;
