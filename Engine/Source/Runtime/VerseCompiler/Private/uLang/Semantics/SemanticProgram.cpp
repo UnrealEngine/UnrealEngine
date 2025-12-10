@@ -976,7 +976,7 @@ void CSemanticProgram::PopulateCoreAPI()
     auto MakeAccessLevelAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClassDefinition*
     {
         CClassDefinition* Result = CreateAttributeClass(VerseModuleBuiltInPart, Name, _attributeClass, AccessLevel);
-        AddStandardAccessLevelAttributes(Result);
+        AddStandardAccessLevelAttributes(&Result->GetAttributes());
         return Result;
     };
 

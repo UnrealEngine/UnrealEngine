@@ -655,7 +655,7 @@ private:
         }
         // We check here if there are any `@doc` attributes and convert them to comments as well.
         const TSRef<Identifier> EnumIdentifier = GenerateDefinitionIdentifier(Enumerator);
-        GenerateForAttributes(Enumerator, Enumerator.SelfAccessLevel(), EnumIdentifier);
+        GenerateForAttributes(Enumerator, EnumIdentifier, EnumIdentifier);
         EnumIdentifier->SetNewLineAfter(true);
         Parent->AppendChild(EnumIdentifier);
         return true;
@@ -843,8 +843,8 @@ private:
                         Function._Signature.GetFunctionType()->GetTypeVariables()));
                 DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
 
-                TArray<SAttribute> Attributes = Function._Attributes;
-                if (TOptional<SAttribute> NativeAttribute = Class.FindAttribute(_Program._nativeClass, _Program))
+                TArray<SAttribute> Attributes = Function.GetAttributes()._Attributes;
+                if (TOptional<SAttribute> NativeAttribute = Class.GetAttributes().FindAttribute(_Program._nativeClass, _Program))
                 {
                     Attributes.Push(Move(*NativeAttribute));
                 }
@@ -2019,7 +2019,7 @@ private:
             [this, &NameAttributable, &DefAttributable] (const CClass* AttributeClass)
             {
                 TSPtr<Verse::Vst::Node> Attributable;
-                if (AttributeClass->HasAttributeClass(_Program._attributeScopeName, _Program))
+                if (AttributeClass->GetAttributes().HasAttributeClass(_Program._attributeScopeName, _Program))
                 {
                     Attributable = NameAttributable;
                 }
@@ -2033,7 +2033,7 @@ private:
 
     void GenerateForAttributes(const CDefinition& Definition, const TSRef<Verse::Vst::Identifier>& NameAttributable, const TSRef<Verse::Vst::Node>& DefAttributable) const
     {
-        GenerateForAttributes(Definition._Attributes, Definition, NameAttributable, DefAttributable);
+        GenerateForAttributes(Definition.GetAttributes()._Attributes, Definition, NameAttributable, DefAttributable);
     }
 
     TSRef<Verse::Vst::Macro> GenerateExternalMacro() const

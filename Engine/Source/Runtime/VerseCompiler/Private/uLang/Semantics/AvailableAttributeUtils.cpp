@@ -125,7 +125,7 @@ TOptional<uint64_t> GetAvailableAttributeVersion(const CDefinition& Definition, 
 
     if (const CClass* AvailableClass = SemanticProgram._availableClass)
     {
-        if (TOptional<SAttribute> AvailableAttribute = Definition.GetPrototypeDefinition()->FindAttribute(AvailableClass, SemanticProgram))
+        if (TOptional<SAttribute> AvailableAttribute = Definition.GetPrototypeDefinition()->GetAttributes().FindAttribute(AvailableClass, SemanticProgram))
         {
             return GetAvailableAttributeVersion(*AvailableAttribute, SemanticProgram);
         }

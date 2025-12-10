@@ -219,7 +219,7 @@ bool CFunction::HasImplementation() const
 
 bool CFunction::IsNative() const
 {
-    return HasAttributeClass(GetProgram()._nativeClass, GetProgram());
+    return GetPrototypeDefinition()->HasAttributeClass(GetProgram()._nativeClass, GetProgram());
 }
 
 bool CFunction::IsConstructor() const

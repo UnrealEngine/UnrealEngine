@@ -205,12 +205,9 @@ public:
         }
     }
 
-    bool HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
-    bool HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const;
+    const CAttributable& GetAttributes() const;
+    CAttributable& GetAttributes();
 
-    UE_API void AddAttribute(SAttribute) const;
-    TOptional<SAttribute> FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const;
-    
     bool HasCyclesBroken() const;
     
     bool IsParametric() const
@@ -236,10 +233,7 @@ public:
         , CClass(this, EnclosingScope, Superclass, Move(SuperInterfaces), StructOrClass)
     {}
 
-    using CAttributable::HasAttributeClass;
-    using CAttributable::HasAttributeSubclass;
-    using CAttributable::AddAttribute;
-    using CAttributable::FindAttribute;
+    using CDefinition::GetAttributes;
 
     SAccessLevel DerivedConstructorAccessLevel() const
     {
@@ -386,24 +380,14 @@ ULANG_FORCEINLINE void CClass::SetRevision(SemanticRevision Revision)
     } while (Class);
 }
 
-inline bool CClass::HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+inline const CAttributable& CClass::GetAttributes() const
 {
-    return _Definition->HasAttributeClass(AttributeClass, Program);
+    return _Definition->GetAttributes();
 }
 
-inline bool CClass::HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+inline CAttributable& CClass::GetAttributes()
 {
-    return _Definition->HasAttributeSubclass(AttributeClass, Program);
-}
-
-inline void CClass::AddAttribute(SAttribute Attribute) const
-{
-    return _Definition->AddAttribute(Move(Attribute));
-}
-
-inline TOptional<SAttribute> CClass::FindAttribute(const CClass* AttributeClass, const CSemanticProgram& Program) const
-{
-    return _Definition->FindAttribute(AttributeClass, Program);
+    return _Definition->GetAttributes();
 }
 
 inline bool CClass::HasCyclesBroken() const

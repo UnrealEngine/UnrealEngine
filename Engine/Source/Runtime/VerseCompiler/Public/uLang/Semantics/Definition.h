@@ -129,7 +129,7 @@ using CAstNodeRef = TAstNodeRef<CExpressionBase>;
 /**
  * The base class of scoped definitions.
  */
-class CDefinition : public CAttributable, public CNamed, public TAstNodeRef<CExpressionBase>, public CSharedMix
+class CDefinition : public CNamed, public TAstNodeRef<CExpressionBase>, public CSharedMix
 {
 public:
 
@@ -214,6 +214,29 @@ public:
         return *BaseOverriddenDefinition;
     }
 
+    // Attribute accessors.
+    const CAttributable& GetAttributes() const
+    {
+        ULANG_ENSUREF(GetPrototypeDefinition() == this, "GetAttributes must not be called on an instantiated definition, which inherits its attributes from its prototype definition.");
+        return GetPrototypeDefinition()->_Attributes;
+    }
+
+    CAttributable& GetAttributes()
+    {
+        ULANG_ENSUREF(GetPrototypeDefinition() == this, "GetAttributes must not be called on an instantiated definition, which inherits its attributes from its prototype definition.");
+        return const_cast<CAttributable&>(GetPrototypeDefinition()->_Attributes);
+    }
+
+    bool HasAttributeClass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+    {
+        return GetAttributes().HasAttributeClass(AttributeClass, Program);
+    }
+
+    void AddAttributeClass(const CClass* AttributeClass)
+    {
+        GetAttributes().AddAttributeClass(AttributeClass);
+    }
+
     // As above but will stop before interface.
     UE_API const CDefinition& GetBaseClassOverriddenDefinition() const;
 
@@ -253,7 +276,7 @@ public:
     UE_API bool IsExperimental() const;
 
     // Returns whether this is a final field of an inheritable type like a class or interface.
-    UE_API bool IsFinal() const;
+    UE_API bool IsFinal(uint32_t UploadedAtFNVersion) const;
 
     // If the definition is native, returns the native specifier expression.
     UE_API const CExpressionBase* GetNativeSpecifierExpression() const;
@@ -367,6 +390,9 @@ private:
 
     // The definition's access level.
     TOptional<SAccessLevel> _AccessLevel;
+
+    // The attributes for the definition. Only valid if GetPrototypeDefinition() == this.
+    CAttributable _Attributes;
 };
 
 VERSECOMPILER_API CUTF8String GetQualifiedNameString(const CDefinition& Definition);

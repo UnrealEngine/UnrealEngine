@@ -93,14 +93,22 @@ bool CDefinition::IsExperimental() const
     return HasAttributeClass(_EnclosingScope.GetProgram()._experimentalClass, _EnclosingScope.GetProgram());
 }
 
-bool CDefinition::IsFinal() const
+bool CDefinition::IsFinal(uint32_t UploadedAtFNVersion) const
 {
-    return HasAttributeClass(_EnclosingScope.GetProgram()._finalClass, _EnclosingScope.GetProgram());
+    if (GetPrototypeDefinition() == this
+        || VerseFN::UploadedAtFNVersion::FixOverrideOfParametricFinalFields(UploadedAtFNVersion))
+    {
+        return GetPrototypeDefinition()->HasAttributeClass(_EnclosingScope.GetProgram()._finalClass, _EnclosingScope.GetProgram());
+    }
+    else
+    {
+        return false;
+    }
 }
 
 const CExpressionBase* CDefinition::GetNativeSpecifierExpression() const
 {
-    return FindAttributeExpr(_EnclosingScope.GetProgram()._nativeClass, _EnclosingScope.GetProgram());
+    return GetPrototypeDefinition()->GetAttributes().FindAttributeExpr(_EnclosingScope.GetProgram()._nativeClass, _EnclosingScope.GetProgram());
 }
 
 bool CDefinition::IsNative() const

@@ -123,7 +123,7 @@ bool CDataDefinition::CanHaveCustomAccessors() const
 
 bool CDataDefinition::HasPredictsAttribute() const
 {
-    return HasAttributeClass(_EnclosingScope.GetProgram()._predictsClass, _EnclosingScope.GetProgram());
+    return GetPrototypeDefinition()->HasAttributeClass(_EnclosingScope.GetProgram()._predictsClass, _EnclosingScope.GetProgram());
 }
 
 bool CDataDefinition::CanBeAccessedFromPredicts() const

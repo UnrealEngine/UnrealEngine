@@ -359,7 +359,7 @@ EComparability CClass::GetComparability(CVisitSet& VisitSet) const
         }
 
         // Structs with the @import_as attribute are treated as though they have some incomparable field.
-        if (Definition()->HasAttributeFunctionHack(Program._import_as.Get(), Program))
+        if (Definition()->GetAttributes().HasAttributeFunctionHack(Program._import_as.Get(), Program))
         {
             return EComparability::Incomparable;
         }
