@@ -1176,7 +1176,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 		REQUIRE(Array[3]->IsNull());
 		REQUIRE(Array[4]->AsBool());
 		REQUIRE(!Array[5]->AsBool());
-		REQUIRE(FMath::Abs(Array[6]->AsNumber() - 45.f) < KINDA_SMALL_NUMBER);
+		REQUIRE(FMath::Abs(Array[6]->AsNumber() - 45.f) < UE_KINDA_SMALL_NUMBER);
 		const TSharedPtr<FJsonObject> InnerObject = Array[7]->AsObject();
 		REQUIRE(InnerObject.IsValid());
 

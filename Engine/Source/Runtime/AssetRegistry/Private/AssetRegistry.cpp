@@ -4386,7 +4386,7 @@ float GetAssetAvailabilityProgress(const FAssetData& AssetData, EAssetAvailabili
 
 	bool IsPercentageComplete = (ChunkReportType == EChunkProgressReportingType::PercentageComplete) ? true : false;
 
-	float BestProgress = MAX_FLT;
+	float BestProgress = UE_MAX_FLT;
 
 	// check all chunks to see which has the best time remaining
 	for (int32 PakchunkID : AssetData.GetChunkIDs())
