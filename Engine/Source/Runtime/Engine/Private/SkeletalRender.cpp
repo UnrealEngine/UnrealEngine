@@ -171,7 +171,7 @@ void FSkeletalMeshObject::UpdateMinDesiredLODLevel(const FSceneView* View, const
 	}
 
 	// When rendering multiple views we need to guard the assignment with a mutex since relevance can occur in parallel.
-	const bool bMultiView = View->Family->Views.Num() > 1;
+	const bool bMultiView = View->Family->AllViews.Num() > 1;
 	if (bMultiView)
 	{
 		DesiredLODLevelMutex.Lock();

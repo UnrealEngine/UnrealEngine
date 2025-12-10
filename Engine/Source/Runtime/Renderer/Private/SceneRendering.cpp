@@ -3011,6 +3011,8 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 
 		CustomRenderPassInfo->CustomRenderPass = CustomRenderPass;
 		CustomRenderPassInfo->ViewFamily.Time = ViewFamily.Time;
+		CustomRenderPassInfo->ViewFamily.FrameNumber = ViewFamily.FrameNumber;
+		CustomRenderPassInfo->ViewFamily.FrameCounter = ViewFamily.FrameCounter;
 		CustomRenderPassInfo->ViewFamily.SetSceneRenderer(this);
 		CustomRenderPassInfo->ViewFamily.bIsSceneTextureSizedCapture = SceneCaptureUserData.bMainViewResolution;
 
