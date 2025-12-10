@@ -7,8 +7,9 @@
 
 namespace UE::SandboxedEditing
 {
-FSandboxCreationWorkflow::FSandboxCreationWorkflow(const TSharedRef<FSandboxSystemModel>& InModel)
+FSandboxCreationWorkflow::FSandboxCreationWorkflow(const TSharedRef<FSandboxSystemModel>& InModel, FSimpleDelegate InOnWorkflowEndedDelegate)
 	: Model(InModel)
+	, OnWorkflowEndedDelegate(MoveTemp(InOnWorkflowEndedDelegate))
 {}
 
 void FSandboxCreationWorkflow::Confirm()
@@ -23,12 +24,12 @@ void FSandboxCreationWorkflow::Confirm()
 		return;
 	}
 	
-	OnWorkflowEndedDelegate.Broadcast();
+	OnWorkflowEndedDelegate.ExecuteIfBound();
 }
 
 void FSandboxCreationWorkflow::Cancel()
 {
-	OnWorkflowEndedDelegate.Broadcast();
+	OnWorkflowEndedDelegate.ExecuteIfBound();
 }
 
 bool FSandboxCreationWorkflow::CanConfirm(FText* OutReason) const

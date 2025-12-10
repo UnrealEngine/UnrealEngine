@@ -19,7 +19,7 @@ class FSandboxCreationWorkflow : public FNoncopyable
 {
 public:
 	
-	explicit FSandboxCreationWorkflow(const TSharedRef<FSandboxSystemModel>& InModel);
+	explicit FSandboxCreationWorkflow(const TSharedRef<FSandboxSystemModel>& InModel, FSimpleDelegate InOnWorkflowEndedDelegate);
 	
 	/** Finishes the workflow, if possible, resulting in the creation of the sandbox. */
 	void Confirm();
@@ -37,16 +37,13 @@ public:
 	/** Sets the description. There are no restrictions on the description. */
 	void SetDescription(const FString& InNewDescription);
 	
-	/** Invoked when the workflow ends. */
-	FSimpleMulticastDelegate& OnWorkflowEnded() { return OnWorkflowEndedDelegate; }
-	
 private:  
 	
 	/** The model used to interact with the sandbox system. */
 	const TSharedRef<FSandboxSystemModel> Model;
 	
 	/** Invoked when the workflow ends. */
-	FSimpleMulticastDelegate OnWorkflowEndedDelegate;
+	const FSimpleDelegate OnWorkflowEndedDelegate;
 	
 	/** The name the user wants to give. */
 	FString Name;

@@ -12,8 +12,10 @@ void FSandboxControlsViewModel::StartCreationWorkflow()
 {
 	if (CanStartCreationWorkflow())
 	{
-		CurrentCreationWorkflow = MakeUnique<FSandboxCreationWorkflow>(Model);
-		CurrentCreationWorkflow->OnWorkflowEnded().AddRaw(this, &FSandboxControlsViewModel::OnWorkflowEnded);
+		CurrentCreationWorkflow = MakeUnique<FSandboxCreationWorkflow>(
+			Model,
+			FSimpleDelegate::CreateRaw(this, &FSandboxControlsViewModel::OnWorkflowEnded)
+			);
 		OnCreationWorkflowStartedDelegate.Broadcast(*CurrentCreationWorkflow);
 	}
 }
