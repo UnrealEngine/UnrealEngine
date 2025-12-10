@@ -832,7 +832,7 @@ namespace HordeServer.Tests.Jobs.TestData
 			Assert.IsNull(reports[0].NotificationLastDate);
 
 			Assert.AreEqual(false, reports[1].IsHealthy);
-			Assert.AreEqual("Unstable", reports[1].State);
+			Assert.AreEqual("Unstable[3 stars]", reports[1].State);
 			Assert.AreEqual(0, reports[1].SuccessRate);
 			Assert.AreEqual(33, reports[1].CatastrophicFailureRate);
 			Assert.AreEqual(0, reports[1].RedundantErrorRate);

@@ -288,6 +288,10 @@ namespace HordeServer.Jobs.TestData
 
 			bool isHealthy = nStars >= (int)TestHealthState.Fair;
 			string state = Enum.GetName(typeof(TestHealthState), nStars) ?? "Unknown";
+			if (!isHealthy)
+			{
+				state += $"[{nStars} star{(nStars > 1 ? "s" : "")}]";
+			}
 
 			return new ComputedTestHealth()
 			{
