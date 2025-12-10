@@ -62,7 +62,7 @@
         "runtime": {
           "BouncyCastle.Crypto.dll": {
             "assemblyVersion": "1.6.1.0",
-            "fileVersion": "1.6.1.0"
+            "fileVersion": "0.0.0.0"
           }
         }
       },
