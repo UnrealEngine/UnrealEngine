@@ -191,6 +191,8 @@ namespace UE::UAF::Sets
 		// Rebuild tree data
 		RootItems.Reset();
 
+		int32 SetIndex = 0;
+
 		if (SetBinding.IsValid())
 		{
 			TMap<FName, TSharedPtr<FTreeItem_Set>> TreeItemMap;
@@ -199,7 +201,7 @@ namespace UE::UAF::Sets
 			{
 				for (const FAbstractSkeletonSet& Set : SetBinding->GetSetCollection()->GetSetHierarchy())
 				{
-					TSharedPtr<FTreeItem_Set> SetItem = MakeShared<FTreeItem_Set>(*this, Set, false);
+					TSharedPtr<FTreeItem_Set> SetItem = MakeShared<FTreeItem_Set>(*this, Set, false, SetIndex++);
 
 					if (Set.ParentSetName == NAME_None)
 					{
@@ -217,9 +219,15 @@ namespace UE::UAF::Sets
 				}
 			}
 
+			const USkeleton* Skeleton = SetBinding->GetSkeleton();
+			const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+
 			for (const FAbstractSkeleton_BoneBinding& Binding : SetBinding->GetBoneBindings())
 			{
-				TSharedPtr<FTreeItem_Bone> BindingItem = MakeShared<FTreeItem_Bone>(*this, Binding);
+				const int32 BoneIndex = RefSkeleton.FindBoneIndex(Binding.BoneName);
+				check(RefSkeleton.IsValidIndex(BoneIndex));
+
+				TSharedPtr<FTreeItem_Bone> BindingItem = MakeShared<FTreeItem_Bone>(*this, Binding, BoneIndex);
 
 				if (TreeItemMap.Contains(Binding.SetName))
 				{
@@ -233,7 +241,7 @@ namespace UE::UAF::Sets
 					// This binding can be fixed by re-adding the set in the set collection or
 					// by removing this binding. Show this binding as an orphan.
 
-					TSharedPtr<FTreeItem_Set> DeletedSet = MakeShared<FTreeItem_Set>(*this, FAbstractSkeletonSet(Binding.SetName, NAME_None), true);
+					TSharedPtr<FTreeItem_Set> DeletedSet = MakeShared<FTreeItem_Set>(*this, FAbstractSkeletonSet(Binding.SetName, NAME_None), true, SetIndex++);
 					DeletedSet->Children.Insert(BindingItem, 0);
 
 					TreeItemMap.Add(Binding.SetName, DeletedSet);
@@ -251,6 +259,11 @@ namespace UE::UAF::Sets
 					SetItem->Children.Insert(BindingItem, 0);
 				}
 			}
+		}
+
+		for (TSharedPtr<ITreeItem> RootItem : RootItems)
+		{
+			RootItem->SortChildren();
 		}
 
 		TreeView->RebuildList();
@@ -573,6 +586,49 @@ namespace UE::UAF::Sets
 			UnbindAll);
 
 		return true;
+	}
+
+	void SSetBinding::FTreeItem_Set::SortChildren()
+	{
+		for (const auto& Child : Children)
+		{
+			Child->SortChildren();
+		}
+
+		Algo::StableSort(Children, [](const TSharedPtr<ITreeItem>& A, TSharedPtr<ITreeItem> B) -> bool
+			{
+				if (A->GetType() != B->GetType())
+				{
+					return static_cast<uint8>(A->GetType()) < static_cast<uint8>(B->GetType());
+				}
+
+				switch (A->GetType())
+				{
+					case ETreeItem::Set:
+					{
+						TSharedPtr<FTreeItem_Set> SetA = StaticCastSharedPtr<FTreeItem_Set>(A);
+						TSharedPtr<FTreeItem_Set> SetB = StaticCastSharedPtr<FTreeItem_Set>(B);
+
+						return SetA->SetIndex < SetB->SetIndex;
+					}
+					case ETreeItem::Bone:
+					{
+						TSharedPtr<FTreeItem_Bone> BoneA = StaticCastSharedPtr<FTreeItem_Bone>(A);
+						TSharedPtr<FTreeItem_Bone> BoneB = StaticCastSharedPtr<FTreeItem_Bone>(B);
+
+						return BoneA->BoneIndex < BoneB->BoneIndex;
+					}
+					case ETreeItem::Attribute:
+					{
+						TSharedPtr<FTreeItem_Attribute> AttributeA = StaticCastSharedPtr<FTreeItem_Attribute>(A);
+						TSharedPtr<FTreeItem_Attribute> AttributeB = StaticCastSharedPtr<FTreeItem_Attribute>(B);
+
+						return AttributeA->Binding.Attribute.GetName().Compare(AttributeB->Binding.Attribute.GetName()) < 0;
+					}
+				}
+
+				return false;
+			});
 	}
 
 	bool SSetBinding::FTreeItem_Bone::GenerateContextMenu(FMenuBuilder& Menu)

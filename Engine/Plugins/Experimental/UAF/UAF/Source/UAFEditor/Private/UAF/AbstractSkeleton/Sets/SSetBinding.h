@@ -23,6 +23,15 @@ namespace UE::UAF::Sets
 		SLATE_END_ARGS()
 
 	public:
+
+		// Sorting here determines ordering in the tree view
+		enum class ETreeItem : uint8
+		{
+			Bone,
+			Attribute,
+			Set
+		};
+
 		struct ITreeItem
 		{
 			ITreeItem(SSetBinding& InSetBindingWidget)
@@ -31,55 +40,62 @@ namespace UE::UAF::Sets
 			}
 			
 			virtual ~ITreeItem() = default;
-			virtual FName GetType() const = 0;
+			virtual ETreeItem GetType() const = 0;
 			virtual void GetChildren(TArray<TSharedPtr<ITreeItem>>& OutChildren) = 0;
 			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) = 0;
 			virtual bool GenerateContextMenu(FMenuBuilder& Menu) = 0;
-			
+			virtual void SortChildren() = 0;
+
 			SSetBinding& SetBindingWidget;
 		};
 
 		struct FTreeItem_Set : public ITreeItem
 		{
-			FTreeItem_Set(SSetBinding& InSetBindingWidget, FAbstractSkeletonSet InSet, bool bInIsDeletedSet)
+			FTreeItem_Set(SSetBinding& InSetBindingWidget, FAbstractSkeletonSet InSet, bool bInIsDeletedSet, int32 InSetIndex)
 				: ITreeItem(InSetBindingWidget)
 				, Set(InSet)
 				, bIsDeletedSet(bInIsDeletedSet)
+				, SetIndex(InSetIndex)
 			{
 			}
 			
 			virtual ~FTreeItem_Set() override = default;
 			
-			static FName StaticGetType() { return FName("Set"); }
+			static ETreeItem StaticGetType() { return ETreeItem::Set; }
 			
-			virtual FName GetType() const override { return StaticGetType(); }
+			virtual ETreeItem GetType() const override { return StaticGetType(); }
 			virtual void GetChildren(TArray<TSharedPtr<ITreeItem>>& OutChildren) override;
 			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) override;
 			virtual bool GenerateContextMenu(FMenuBuilder& Menu) override;
+			virtual void SortChildren() override;
 
 			FAbstractSkeletonSet Set;
 			TArray<TSharedPtr<ITreeItem>> Children;
 			bool bIsDeletedSet;
+			int32 SetIndex;
 		};
 
 		struct FTreeItem_Bone : public ITreeItem
 		{
-			FTreeItem_Bone(SSetBinding& InSetBindingWidget, FAbstractSkeleton_BoneBinding InBinding)
+			FTreeItem_Bone(SSetBinding& InSetBindingWidget, FAbstractSkeleton_BoneBinding InBinding, int32 InBoneIndex)
 				: ITreeItem(InSetBindingWidget)
 				, Binding(InBinding)
+				, BoneIndex(InBoneIndex)
 			{
 			}
 			
 			virtual ~FTreeItem_Bone() override = default;
 
-			static FName StaticGetType() { return FName("Bone"); }
+			static ETreeItem StaticGetType() { return ETreeItem::Bone; }
 			
-			virtual FName GetType() const override { return StaticGetType(); }
+			virtual ETreeItem GetType() const override { return StaticGetType(); }
 			virtual void GetChildren(TArray<TSharedPtr<ITreeItem>>& OutChildren) override;
 			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) override;
 			virtual bool GenerateContextMenu(FMenuBuilder& Menu) override;
+			virtual void SortChildren() override {};
 
 			FAbstractSkeleton_BoneBinding Binding;
+			int32 BoneIndex;
 		};
 		
 		struct FTreeItem_Attribute : public ITreeItem
@@ -92,12 +108,13 @@ namespace UE::UAF::Sets
 			
 			virtual ~FTreeItem_Attribute() override = default;
 
-			static FName StaticGetType() { return FName("Attribute"); }
+			static ETreeItem StaticGetType() { return ETreeItem::Attribute; }
 			
-			virtual FName GetType() const override { return StaticGetType(); }
+			virtual ETreeItem GetType() const override { return StaticGetType(); }
 			virtual void GetChildren(TArray<TSharedPtr<ITreeItem>>& OutChildren) override;
 			virtual TSharedRef<ITableRow> GenerateRow(const TSharedRef<STableViewBase>& OwnerTable) override;
 			virtual bool GenerateContextMenu(FMenuBuilder& Menu) override;
+			virtual void SortChildren() override {};
 
 			FAbstractSkeleton_AttributeBinding Binding;
 		};
