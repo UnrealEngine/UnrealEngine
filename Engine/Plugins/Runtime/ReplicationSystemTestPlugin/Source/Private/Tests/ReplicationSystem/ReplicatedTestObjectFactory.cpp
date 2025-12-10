@@ -7,6 +7,7 @@
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
+#include "Iris/Serialization/ObjectNetSerializer.h"
 
 namespace UE::Net
 {
@@ -22,28 +23,30 @@ FString FReplicationTestCreationHeader::ToString() const
 		return FString::Printf(TEXT("FReplicationTestCreationHeader (ProtocolId:0x%x)\n\t"
 									"StableName=%s"
 									"bForceFailCreationRemoteInstance=%u"),
-						   			GetProtocolId(),
-						   			*ArchetypeOrStableName,
-						   			bForceFailCreateRemoteInstance);	
+									GetProtocolId(),
+									*ArchetypeOrStableName,
+									bForceFailCreateRemoteInstance);
 	}
 	else
 	{
 		return FString::Printf(TEXT("FReplicationTestCreationHeader (ProtocolId:0x%x)\n\t"
 									"ArchetypeName=%s"
+									"OuterReference=%s"
 									"NumComponentsToSpawn=%u"
 									"NumIrisComponentsToSpawn=%u"
 									"NumDynamicComponentsToSpawn=%u"
 									"NumConnectionFilteredComponentsToSpawn=%u"
 									"NumObjectReferenceComponentsToSpawn=%u"
 									"bForceFailCreationRemoteInstance=%u"),
-						   			GetProtocolId(),
-						   			*ArchetypeOrStableName,
-						   			NumComponentsToSpawn,
-						   			NumIrisComponentsToSpawn,
-						   			NumDynamicComponentsToSpawn,
-						   			NumConnectionFilteredComponentsToSpawn,
-						   			NumObjectReferenceComponentsToSpawn,
-						   			bForceFailCreateRemoteInstance);
+									GetProtocolId(),
+									*ArchetypeOrStableName,
+									*DynamicObjectOuterReference.ToString(),
+									NumComponentsToSpawn,
+									NumIrisComponentsToSpawn,
+									NumDynamicComponentsToSpawn,
+									NumConnectionFilteredComponentsToSpawn,
+									NumObjectReferenceComponentsToSpawn,
+									bForceFailCreateRemoteInstance);
 	}
 }
 
@@ -55,6 +58,7 @@ bool FReplicationTestCreationHeader::Serialize(const FCreationHeaderContext& Con
 	Writer.WriteBool(bForceFailCreateRemoteInstance);
 	if (!Writer.WriteBool(bIsStable))
 	{
+		WriteFullNetObjectReference(Context.Serialization, DynamicObjectOuterReference);
 		Writer.WriteBits(NumComponentsToSpawn, 16);
 		Writer.WriteBits(NumIrisComponentsToSpawn, 16);
 		Writer.WriteBits(NumDynamicComponentsToSpawn, 16);
@@ -74,6 +78,7 @@ bool FReplicationTestCreationHeader::Deserialize(const FCreationHeaderContext& C
 	this->bIsStable = Reader.ReadBool();
 	if (!this->bIsStable)
 	{
+		ReadFullNetObjectReference(Context.Serialization, DynamicObjectOuterReference);
 		this->NumComponentsToSpawn = Reader.ReadBits(16);
 		this->NumIrisComponentsToSpawn = Reader.ReadBits(16);
 		this->NumDynamicComponentsToSpawn = Reader.ReadBits(16);
@@ -149,6 +154,11 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UReplicatedTestObjectFactory::Crea
 
 	Header->ArchetypeOrStableName = Archetype->GetPathName();
 
+	if (const UObject* ObjectOuter = Object->GetOuter())
+	{
+		Header->DynamicObjectOuterReference = Bridge->GetOrCreateObjectReference(ObjectOuter);
+	}
+
 	return HeaderRef;
 }
 
@@ -205,6 +215,7 @@ UNetObjectFactory::FInstantiateResult UReplicatedTestObjectFactory::InstantiateR
 		check(ArcheType);
 
 		FStaticConstructObjectParameters ConstructObjectParameters(ArcheType->GetClass());
+		ConstructObjectParameters.Outer = Bridge->ResolveObjectReference(Header->DynamicObjectOuterReference, Context.ResolveContext);
 		UObject* CreatedObject = StaticConstructObject_Internal(ConstructObjectParameters);
 
 		const bool bIsSubObject = Context.RootObjectOfSubObject.IsValid();

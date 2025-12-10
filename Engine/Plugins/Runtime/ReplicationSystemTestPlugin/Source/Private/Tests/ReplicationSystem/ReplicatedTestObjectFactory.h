@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
+#include "Iris/Core/NetObjectReference.h"
 
 #include "ReplicatedTestObjectFactory.generated.h"
 
@@ -13,6 +14,7 @@ class FReplicationTestCreationHeader : public FNetObjectCreationHeader
 {
 public:
 	FString ArchetypeOrStableName;
+	FNetObjectReference DynamicObjectOuterReference;
 	uint32 NumComponentsToSpawn = 0;
 	uint32 NumIrisComponentsToSpawn = 0;
 	uint32 NumDynamicComponentsToSpawn = 0;
