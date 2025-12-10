@@ -3705,6 +3705,10 @@ struct FGameFeaturePluginPredownloadContext : public FGameFeaturePluginPredownlo
 		if (!bHasAssetDependencies)
 		{
 			Progress = InstallBundleProgress;
+			if (OnProgress)
+			{
+				OnProgress(Progress);
+			}
 			return;
 		}
 
