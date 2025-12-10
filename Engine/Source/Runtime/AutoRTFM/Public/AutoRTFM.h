@@ -807,6 +807,26 @@ UE_AUTORTFM_CRITICAL_INLINE void Assign(RefType& Ref, ValueType&& NewValue, EWri
 }
 #endif
 
+// A RAII helper to call AutoRTFM::Assign(Variable, NewValue) on construction
+// and again on destruction with the old value of Variable.
+template<typename DataType>
+struct AUTORTFM_DISABLE_NO_SANITIZE TScopedAssign
+{
+	TScopedAssign(DataType& Variable, DataType NewValue) : Variable{Variable}, OldValue{Variable}
+	{
+		Assign(Variable, NewValue);
+	}
+	~TScopedAssign()
+	{
+		Assign(Variable, OldValue);
+	}
+private:
+	TScopedAssign(DataType& Variable) = delete;
+	const TScopedAssign& operator = (DataType& Variable) = delete;
+	DataType& Variable;
+	DataType OldValue;
+};
+
 // Report that a unreachable codepath is being hit. Used to manually ban certain codepaths
 // from being transactionally safe.
 #if UE_AUTORTFM_ENABLED

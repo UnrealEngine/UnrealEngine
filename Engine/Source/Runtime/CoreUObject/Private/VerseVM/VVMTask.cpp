@@ -2,6 +2,8 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMTask.h"
+
+#include "AutoRTFM.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
@@ -247,8 +249,10 @@ bool VTask::RequestCancel(FRunningContext Context)
 // Returns true if all children were canceled.
 bool VTask::CancelChildren(FRunningContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	// Let unwinding children know not to resume this task.
-	TGuardValue<bool> GuardRunning(bRunning, true);
+	AutoRTFM::TScopedAssign GuardRunning(bRunning, true);
 
 	while (VTask* Child = LastChild.Get())
 	{
