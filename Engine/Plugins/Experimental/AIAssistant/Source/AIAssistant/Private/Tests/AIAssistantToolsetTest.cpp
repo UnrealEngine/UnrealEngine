@@ -129,7 +129,6 @@ TSharedPtr<FJsonObject> GetFakeToolsetSchema(const TObjectPtr<UFakeToolset> Tool
 	FJsonDomBuilder::FArray ToolsArray;
 	{
 		FJsonDomBuilder::FObject ToolEntry;
-		ToolEntry.Set(TEXT("type"), TEXT("object"));
 		ToolEntry.Set(TEXT("description"), TEXT("Simple tool that does nothing."));
 		ToolEntry.Set(TEXT("name"), TEXT("FakeToolset.SimpleTool"));
 		{
