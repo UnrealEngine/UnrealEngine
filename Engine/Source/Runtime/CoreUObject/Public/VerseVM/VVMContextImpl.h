@@ -499,7 +499,7 @@ struct FContextImpl
 		CurrentLinkTasks = LinkTasks;
 #endif
 	}
-	void RecordLinkTask(VTask* Task);
+	COREUOBJECT_API void RecordLinkTask(VTask* Task);
 
 private:
 	friend struct FAccessContext;
