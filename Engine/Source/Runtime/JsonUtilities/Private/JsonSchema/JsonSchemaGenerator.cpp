@@ -58,6 +58,8 @@ public:
 		const EVisitorStackElementFlags Flags = (VisitorTarget.IsType<FValidConstUStruct>() ? 
 			EVisitorStackElementFlags::IsRootStruct : EVisitorStackElementFlags::None);
 		
+		VisitorStack.Empty(); // Precaution.
+		
 		const FVisitorStackElement RootStackElement(VisitorTarget, Flags, MemberPath, PropertyFilter, MakeShared<FJsonObject>()); 
 		VisitorStack.Add(RootStackElement);
 		
