@@ -416,6 +416,12 @@ public:
 	// Retrieve all assets matching the given filter from the asset registry and then recursively resolve redirectors to produce a single set of assets.
 	UE_API TArray<FAssetData> GetAssetsResolvingRedirectors(FARFilter& InFilter);
 
+	/**
+	 * Gets the full class object path of the UDataValidationCommandlet class to use when the Editor needs to instantiate
+	 * the commandlet to run validation on the entire project. If empty, UDataValidationCommandlet will be used.
+	 */
+	const FString& GetDataValidationCommandletClassName() const { return DataValidationCommandletClassName; }
+
 
 protected:
 	UE_API bool ShouldValidateOnSave(bool bProceduralSave) const;
@@ -511,6 +517,13 @@ protected:
 	 */
 	UPROPERTY(config)
 	TArray<FDirectoryPath> ExcludedDirectories;
+
+	/**
+	 * The full class object path of the UDataValidationCommandlet class to use when the Editor needs to instantiate
+	 * the commandlet to run validation on the entire project. If empty, UDataValidationCommandlet will be used.
+	 */
+	UPROPERTY(config)
+	FString DataValidationCommandletClassName;
 
 	/**
 	 * Whether it should validate assets on save inside the editor
