@@ -34,6 +34,8 @@ public:
 		TryStartOperations();
 	}
 
+	virtual bool IsIdle() const = 0;
+
 	virtual void TryStartOperations() = 0;
 
 protected:
@@ -136,6 +138,11 @@ public:
 	{
 	}
 
+	virtual bool IsIdle() const override 
+	{ 
+		return QueuedOperations.IsEmpty() && InFlightOperations.IsEmpty();
+	}
+
 	using FOnlineAsyncOpQueue::Enqueue;
 
 	void Enqueue(TSharedRef<IWrappedOp>& Operation)
@@ -196,6 +203,11 @@ public:
 					});
 			}
 		}
+	}
+
+	virtual bool IsIdle() const override
+	{
+		return QueuedOperations.IsEmpty() && !InFlightOperation.IsValid();
 	}
 
 protected:
