@@ -82,7 +82,6 @@ void FMeshPassProcessor::BuildMeshDrawCommands(
 
 	FGraphicsMinimalPipelineStateInitializer PipelineState;
 	PipelineState.PrimitiveType = (EPrimitiveType)MeshBatch.Type;
-	PipelineState.ImmutableSamplerState = MaterialRenderProxy.ImmutableSamplerState;
 
 	EVertexInputStreamType InputStreamType = EVertexInputStreamType::Default;
 	if ((MeshPassFeatures & EMeshPassFeatures::PositionOnly) != EMeshPassFeatures::Default)				InputStreamType = EVertexInputStreamType::PositionOnly;
@@ -267,9 +266,6 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 	{
 		FGraphicsMinimalPipelineStateInitializer MinimalPipelineStateInitializer;
 		MinimalPipelineStateInitializer.PrimitiveType = PrimitiveType;
-
-		// Ignore immutable samplers for now - should be passed in?
-		//PipelineState.ImmutableSamplerState = MaterialRenderProxy.ImmutableSamplerState;
 
 		EVertexInputStreamType InputStreamType = EVertexInputStreamType::Default;
 		if ((MeshPassFeatures & EMeshPassFeatures::PositionOnly) != EMeshPassFeatures::Default)				InputStreamType = EVertexInputStreamType::PositionOnly;

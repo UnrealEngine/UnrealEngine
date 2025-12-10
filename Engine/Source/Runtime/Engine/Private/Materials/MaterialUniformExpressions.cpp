@@ -1920,8 +1920,6 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 
 		// Cache external texture uniform expressions.
 		uint32 ImmutableSamplerIndex = 0;
-		FImmutableSamplerState& ImmutableSamplerState = MaterialRenderContext.MaterialRenderProxy->ImmutableSamplerState;
-		ImmutableSamplerState.Reset();
 		for (int32 ExpressionIndex = 0; ExpressionIndex < UniformExternalTextureParameters.Num(); ExpressionIndex++)
 		{
 			FTextureRHIRef TextureRHI;
@@ -1936,11 +1934,6 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 			{
 				*ResourceTableTexturePtr = TextureRHI;
 				*ResourceTableSamplerPtr = SamplerStateRHI;
-
-				if (SamplerStateRHI->IsImmutable())
-				{
-					ImmutableSamplerState.ImmutableSamplers[ImmutableSamplerIndex++] = SamplerStateRHI;
-				}
 			}
 			else
 			{

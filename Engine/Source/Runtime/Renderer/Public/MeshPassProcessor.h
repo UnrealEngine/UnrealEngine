@@ -17,7 +17,6 @@
 #include "PSOPrecacheMaterial.h"
 #include "Hash/CityHash.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
-#include "RHIImmutableSamplerState.h"
 #include <atomic>
 
 #define MESH_DRAW_COMMAND_DEBUG_DATA ((!UE_BUILD_SHIPPING && !UE_BUILD_TEST) || VALIDATE_MESH_COMMAND_BINDINGS || WANTS_DRAW_MESH_EVENTS || WITH_DEBUG_VIEW_MODES)
@@ -352,14 +351,12 @@ public:
 		FRHIBlendState*					InBlendState,
 		FRHIRasterizerState*			InRasterizerState,
 		FRHIDepthStencilState*			InDepthStencilState,
-		FImmutableSamplerState			InImmutableSamplerState,
 		EPrimitiveType					InPrimitiveType
 	)
 		: BoundShaderState(InBoundShaderState)
 		, BlendState(InBlendState)
 		, RasterizerState(InRasterizerState)
 		, DepthStencilState(InDepthStencilState)
-		, ImmutableSamplerState(InImmutableSamplerState)
 		, PrimitiveType(InPrimitiveType)
 	{
 	}
@@ -369,7 +366,6 @@ public:
 		, BlendState(InMinimalState.BlendState)
 		, RasterizerState(InMinimalState.RasterizerState)
 		, DepthStencilState(InMinimalState.DepthStencilState)
-		, ImmutableSamplerState(InMinimalState.ImmutableSamplerState)
 		, bDepthBounds(InMinimalState.bDepthBounds)
 		, bAllowVariableRateShading(InMinimalState.bAllowVariableRateShading)
 		, DrawShadingRate(InMinimalState.DrawShadingRate)
@@ -390,7 +386,6 @@ public:
 			, BlendState
 			, RasterizerState
 			, DepthStencilState
-			, ImmutableSamplerState
 			, PrimitiveType
 			, 0
 			, FGraphicsPipelineStateInitializer::TRenderTargetFormats(InPlace, PF_Unknown)
@@ -437,7 +432,6 @@ public:
 			BlendState != rhs.BlendState ||
 			RasterizerState != rhs.RasterizerState ||
 			DepthStencilState != rhs.DepthStencilState ||
-			ImmutableSamplerState != rhs.ImmutableSamplerState ||
 			bDepthBounds != rhs.bDepthBounds ||
 			bAllowVariableRateShading != rhs.bAllowVariableRateShading ||
 			DrawShadingRate != rhs.DrawShadingRate ||
@@ -543,7 +537,6 @@ public:
 	FRHIBlendState*					BlendState;
 	FRHIRasterizerState*			RasterizerState;
 	FRHIDepthStencilState*			DepthStencilState;
-	FImmutableSamplerState			ImmutableSamplerState;
 
 	// Note: FGraphicsMinimalPipelineStateInitializer is 8-byte aligned and can't have any implicit padding,
 	// as it is sometimes hashed and compared as raw bytes. Explicit padding is therefore required between

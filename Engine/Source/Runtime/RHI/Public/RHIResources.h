@@ -16,7 +16,6 @@
 #include "PixelFormat.h"
 #include "Async/TaskGraphFwd.h"
 #include "RHIFwd.h"
-#include "RHIImmutableSamplerState.h"
 #include "RHITransition.h"
 #include "MultiGPU.h"
 #include "Math/IntPoint.h"
@@ -4604,7 +4603,6 @@ public:
 		FRHIBlendState*				InBlendState,
 		FRHIRasterizerState*		InRasterizerState,
 		FRHIDepthStencilState*		InDepthStencilState,
-		FImmutableSamplerState		InImmutableSamplerState,
 		EPrimitiveType				InPrimitiveType,
 		uint32						InRenderTargetsEnabled,
 		const TRenderTargetFormats&	InRenderTargetFormats,
@@ -4630,7 +4628,6 @@ public:
 		, BlendState(InBlendState)
 		, RasterizerState(InRasterizerState)
 		, DepthStencilState(InDepthStencilState)
-		, ImmutableSamplerState(InImmutableSamplerState)
 		, PrimitiveType(InPrimitiveType)
 		, RenderTargetsEnabled(InRenderTargetsEnabled)
 		, RenderTargetFormats(InRenderTargetFormats)
@@ -4668,7 +4665,6 @@ public:
 			BlendState != rhs.BlendState ||
 			RasterizerState != rhs.RasterizerState ||
 			DepthStencilState != rhs.DepthStencilState ||
-			ImmutableSamplerState != rhs.ImmutableSamplerState ||
 			PrimitiveType != rhs.PrimitiveType ||
 			bDepthBounds != rhs.bDepthBounds ||
 			MultiViewCount != rhs.MultiViewCount ||
@@ -4748,7 +4744,6 @@ public:
 	FRHIBlendState*					BlendState;
 	FRHIRasterizerState*			RasterizerState;
 	FRHIDepthStencilState*			DepthStencilState;
-	FImmutableSamplerState			ImmutableSamplerState;
 
 	EPrimitiveType					PrimitiveType;
 	uint32							RenderTargetsEnabled;

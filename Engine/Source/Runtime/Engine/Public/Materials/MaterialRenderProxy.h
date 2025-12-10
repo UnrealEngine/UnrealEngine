@@ -6,7 +6,6 @@
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
 #include "RenderResource.h"
-#include "RHIImmutableSamplerState.h"
 #include "Async/Mutex.h"
 #include "Tasks/Task.h"
 #include "Engine/BlendableInterface.h"
@@ -107,9 +106,6 @@ public:
 
 	/** Cached uniform expressions. */
 	mutable FUniformExpressionCacheContainer UniformExpressionCache;
-
-	/** Cached external texture immutable samplers */
-	mutable FImmutableSamplerState ImmutableSamplerState;
 
 	/** Default constructor. */
 	ENGINE_API FMaterialRenderProxy(FString InMaterialName);

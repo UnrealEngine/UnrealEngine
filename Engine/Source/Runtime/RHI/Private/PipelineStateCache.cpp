@@ -16,7 +16,6 @@ PipelineStateCache.cpp: Pipeline state cache implementation.
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RHICommandList.h"
 #include "RHIFwd.h"
-#include "RHIImmutableSamplerState.h"
 #include "RHIBreadcrumbs.h"
 #include "Stats/StatsTrace.h"
 #include "Templates/TypeHash.h"
@@ -77,11 +76,6 @@ static inline uint32 GetTypeHash(const FBoundShaderStateInput& Input)
 	return Hash;
 }
 
-static inline uint32 GetTypeHash(const FImmutableSamplerState& Iss)
-{
-	return GetTypeHash(Iss.ImmutableSamplers);
-}
-
 inline uint32 GetTypeHash(const FExclusiveDepthStencil& Ds)
 {
 	return GetTypeHash(Ds.Value);
@@ -99,7 +93,6 @@ static inline uint32 GetTypeHash(const FGraphicsPipelineStateInitializer& Initia
 	Hash = HashCombineFast(Hash, GetTypeHash(Initializer.BlendState));
 	Hash = HashCombineFast(Hash, GetTypeHash(Initializer.RasterizerState));
 	Hash = HashCombineFast(Hash, GetTypeHash(Initializer.DepthStencilState));
-	Hash = HashCombineFast(Hash, GetTypeHash(Initializer.ImmutableSamplerState));
 	Hash = HashCombineFast(Hash, GetTypeHash(Initializer.PrimitiveType));
 	Hash = HashCombineFast(Hash, GetTypeHash(Initializer.RenderTargetsEnabled));
 	Hash = HashCombineFast(Hash, GetTypeHash(Initializer.RenderTargetFormats));

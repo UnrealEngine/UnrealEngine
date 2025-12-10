@@ -19,7 +19,6 @@
 #include "RHIFwd.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHICommandList.h"
-#include "RHIImmutableSamplerState.h"
 #include "RHIStrings.h"
 #include "RHITextureReference.h"
 #include "RHIAllocators.h"
@@ -597,7 +596,6 @@ uint64 FDynamicRHI::RHIComputeStatePrecachePSOHash(const FGraphicsPipelineStateI
 		uint32 BlendState;
 		uint32 RasterizerState;
 		uint32 DepthStencilState;
-		uint32 ImmutableSamplerState;
 
 		uint32 DrawShadingRate : 8;
 		uint32 PrimitiveType : 8;
@@ -632,9 +630,6 @@ uint64 FDynamicRHI::RHIComputeStatePrecachePSOHash(const FGraphicsPipelineStateI
 	{
 		HashKey.DepthStencilState = GetTypeHash(DepthStencilStateInitializerRHI);
 	}
-
-	// Ignore immutable samplers for now
-	//HashKey.ImmutableSamplerState = GetTypeHash(ImmutableSamplerState);
 
 	HashKey.DrawShadingRate = Initializer.ShadingRate;
 	HashKey.PrimitiveType = Initializer.PrimitiveType;
@@ -716,8 +711,7 @@ uint64 FDynamicRHI::RHIComputePrecachePSOHash(const FGraphicsPipelineStateInitia
 bool FDynamicRHI::RHIMatchPrecachePSOInitializers(const FGraphicsPipelineStateInitializer& LHS, const FGraphicsPipelineStateInitializer& RHS)
 {
 	// first check non pointer objects
-	if (LHS.ImmutableSamplerState != RHS.ImmutableSamplerState ||
-		LHS.PrimitiveType != RHS.PrimitiveType ||
+	if (LHS.PrimitiveType != RHS.PrimitiveType ||
 		LHS.bDepthBounds != RHS.bDepthBounds ||
 		LHS.MultiViewCount != RHS.MultiViewCount ||
 		LHS.ShadingRate != RHS.ShadingRate ||

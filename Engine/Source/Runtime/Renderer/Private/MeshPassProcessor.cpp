@@ -2243,7 +2243,6 @@ FGraphicsMinimalPipelineStateInitializer PSOCollectorStats::PatchMinimalPipeline
 	//PatchedInitializer.RasterizerState = nullptr;
 	//PatchedInitializer.BlendState = nullptr;
 	//PatchedInitializer.PrimitiveType = PT_TriangleList;
-	//PatchedInitializer.ImmutableSamplerState = FImmutableSamplerState();
 	//PatchedInitializer.BoundShaderState.VertexDeclarationRHI = nullptr;
 	//PatchedInitializer.UniqueEntry = false;
 
