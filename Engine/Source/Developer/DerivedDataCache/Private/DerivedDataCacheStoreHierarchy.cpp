@@ -149,7 +149,7 @@ private:
 		ILegacyCacheStore* Cache{};
 		ECacheStoreFlags CacheFlags{};
 		ECacheStoreNodeFlags NodeFlags{};
-		TUniquePtr<ILegacyCacheStore> AsyncCache;
+		ILegacyCacheStore* AsyncCache{};
 		TArray<FCacheStoreStats*> CacheStats;
 	};
 
@@ -289,7 +289,10 @@ FCacheStoreHierarchy::~FCacheStoreHierarchy()
 		const int32 NodeIndex = Nodes.Num() - 1;
 		FCacheStoreNode& Node = Nodes[NodeIndex];
 
-		Node.AsyncCache.Reset();
+		if (Node.AsyncCache != Node.Cache)
+		{
+			delete Node.AsyncCache;
+		}
 		delete Node.Cache;
 
 		if (Nodes.Num() <= NodeIndex)
@@ -315,8 +318,9 @@ void FCacheStoreHierarchy::Add(ILegacyCacheStore* CacheStore, ECacheStoreFlags F
 	TUniqueLock Lock(NodesMutex);
 	checkf(!Algo::FindBy(Nodes, CacheStore, &FCacheStoreNode::Cache),
 		TEXT("Attempting to add a cache store that was previously registered to the hierarchy."));
-	TUniquePtr<ILegacyCacheStore> AsyncCacheStore(CreateCacheStoreAsync(this, CacheStore, /*MemoryCache*/ nullptr, /*bDeleteInnerCache*/ false));
-	Nodes.Add({CacheStore, Flags, {}, MoveTemp(AsyncCacheStore)});
+	ILegacyCacheStore* AsyncCacheStore = EnumHasAnyFlags(Flags, ECacheStoreFlags::NativeAsync) ? CacheStore
+		: CreateCacheStoreAsync(this, CacheStore, /*MemoryCache*/ nullptr, /*bDeleteInnerCache*/ false);
+	Nodes.Add({CacheStore, Flags, {}, AsyncCacheStore});
 	UpdateNodeFlags();
 }
 
@@ -343,6 +347,10 @@ void FCacheStoreHierarchy::RemoveNotSafe(ILegacyCacheStore* CacheStore)
 		UE_LOGFMT(LogDerivedDataCache, Fatal,
 			"Leaked stats for {Type} cache store '{Name}' with path '{Path}'.",
 			Stats->Type, Stats->Name, Stats->Path);
+	}
+	if (Node->AsyncCache != Node->Cache)
+	{
+		delete Node->AsyncCache;
 	}
 	Nodes.RemoveAt(NodeIndex);
 	UpdateNodeFlags();

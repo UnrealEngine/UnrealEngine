@@ -139,7 +139,7 @@ private:
 
 FTestCacheStore::FTestCacheStore(const ECacheStoreFlags Flags, const ETestCacheStoreFlags InTestFlags)
 	: CacheStorePolicy(ECachePolicy::None)
-	, CacheStoreFlags(Flags)
+	, CacheStoreFlags(Flags | ECacheStoreFlags::NativeAsync)
 	, TestFlags(InTestFlags)
 {
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Query | ECacheStoreFlags::Local) ? ECachePolicy::QueryLocal : ECachePolicy::None;
