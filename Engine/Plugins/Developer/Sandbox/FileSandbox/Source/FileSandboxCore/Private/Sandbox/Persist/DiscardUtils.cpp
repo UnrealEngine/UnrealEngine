@@ -10,7 +10,7 @@
 #include "Sandbox/Platform/SandboxMountPoint.h"
 #include "UObject/NameTypes.h"
 #include "Utils/FileChange/FileChange.h"
-#include "Utils/SandboxUtils.h"
+#include "Utils/AssetUtils.h"
 
 namespace UE::FileSandboxCore
 {

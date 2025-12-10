@@ -7,15 +7,14 @@
 #include "Persist/AggregatePersistErrorHandler.h"
 #include "Persist/AppendTextErrorHandler.h"
 #include "Persist/LogPersistErrorHandler.h"
-#include "Types/SandboxFileChange.h"
-#include "Types/Sandbox/PersistArgs.h"
 #include "Types/Manager/SandboxInitArgs.h"
 #include "Types/Sandbox/DiscardResult.h"
-#include "Utils/PackageSandboxUtils.h"
-#include "Utils/FileSandboxUtils.h"
-#include "Utils/SandboxDirectoryUtils.h"
-#include "Utils/SandboxUtils.h"
+#include "Types/SandboxFileChange.h"
+#include "Utils/AssetUtils.h"
 #include "Utils/FileChange/FileChange.h"
+#include "Utils/PackageSandboxUtils.h"
+#include "Utils/SandboxDirectoryUtils.h"
+#include "Utils/SandboxFileUtils.h"
 
 namespace UE::FileSandboxCore
 {

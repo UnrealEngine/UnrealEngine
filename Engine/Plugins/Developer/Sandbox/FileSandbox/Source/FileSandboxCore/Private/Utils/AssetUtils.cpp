@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SandboxUtils.h"
+#include "AssetUtils.h"
 
 #include "HAL/FileManager.h"
 #include "Modules/ModuleManager.h"
@@ -13,6 +13,7 @@
 #if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
+#include "Watcher/DirectoryWatcherUtils.h"
 #endif
 
 namespace UE::FileSandboxCore
@@ -107,43 +108,4 @@ bool FlushPackageFile(const FString& InFilename, FName* OutPackageName, bool bFo
 	}
 	return false;
 }
-
-#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-FDirectoryWatcherModule& GetDirectoryWatcherModule()
-{
-	static const FName DirectoryWatcherModuleName = TEXT("DirectoryWatcher");
-	return FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>(DirectoryWatcherModuleName);
-}
-#endif
-
-#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-FDirectoryWatcherModule* GetDirectoryWatcherModuleIfLoaded()
-{
-	static const FName DirectoryWatcherModuleName = TEXT("DirectoryWatcher");
-	if (FModuleManager::Get().IsModuleLoaded(DirectoryWatcherModuleName))
-	{
-		return &FModuleManager::GetModuleChecked<FDirectoryWatcherModule>(DirectoryWatcherModuleName);
-	}
-	return nullptr;
-}
-#endif
-
-#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-IDirectoryWatcher* GetDirectoryWatcher()
-{
-	FDirectoryWatcherModule& DirectoryWatcherModule = GetDirectoryWatcherModule();
-	return DirectoryWatcherModule.Get();
-}
-#endif
-
-#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
-IDirectoryWatcher* GetDirectoryWatcherIfLoaded()
-{
-	if (FDirectoryWatcherModule* DirectoryWatcherModule = GetDirectoryWatcherModuleIfLoaded())
-	{
-		return DirectoryWatcherModule->Get();
-	}
-	return nullptr;
-}
-#endif
 }

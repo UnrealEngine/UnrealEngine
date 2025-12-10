@@ -4,8 +4,8 @@
 
 #include "ScopedWatchedDirectory.h"
 
+#include "DirectoryWatcherUtils.h"
 #include "IDirectoryWatcher.h"
-#include "SandboxUtils.h"
 
 namespace UE::FileSandboxCore
 {
@@ -22,7 +22,7 @@ FScopedWatchedDirectory::FScopedWatchedDirectory(FScopedWatchedDirectory&& Old)
 
 FScopedWatchedDirectory::~FScopedWatchedDirectory()
 {
-	if (!Handle.IsValid() || !WatchedDirectory.IsEmpty())
+	if (!Handle.IsValid() || WatchedDirectory.IsEmpty())
 	{
 		return;
 	}

@@ -15,7 +15,7 @@
 #include "Types/Manager/NewSandboxArgs.h"
 #include "Types/Manager/NewSandboxError.h"
 #include "Types/Manager/SandboxCreationResult.h"
-#include "Utils/FileSandboxUtils.h"
+#include "Utils/SandboxFileUtils.h"
 
 namespace UE::FileSandboxCore
 {

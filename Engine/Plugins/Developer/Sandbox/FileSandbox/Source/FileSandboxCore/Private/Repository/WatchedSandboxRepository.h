@@ -7,7 +7,7 @@
 #include "ISandboxRepository.h"
 #include "Templates/UnrealTemplate.h"
 #include "Types/SandboxMetaInfo.h"
-#include "Utils/ScopedWatchedDirectory.h"
+#include "Utils/Watcher/ScopedWatchedDirectory.h"
 
 struct FFileChangeData;
 

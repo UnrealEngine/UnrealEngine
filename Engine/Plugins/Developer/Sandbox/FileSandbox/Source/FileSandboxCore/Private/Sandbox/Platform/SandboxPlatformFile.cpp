@@ -8,7 +8,6 @@
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "ISourceControlProvider.h"
-#include "ISourceControlState.h"
 #include "JsonObjectConverter.h"
 #include "LogFileSandbox.h"
 #include "Logging/LogVerbosity.h"
@@ -18,24 +17,27 @@
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 #include "RenderingThread.h"
-#include "SandboxMountPoint.h"
-#include "SourceControlOperations.h"
+#include "Sandbox/Persist/DiscardUtils.h"
 #include "Sandbox/Persist/PersistUtils.h"
-#include "Types/SandboxFileChange.h"
+#include "SandboxMountPoint.h"
 #include "Types/Sandbox/PersistArgs.h"
 #include "Types/Sandbox/PersistResult.h"
+#include "Types/SandboxFileChange.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
+#include "Utils/AssetUtils.h"
 #include "Utils/FileChange/FileChange.h"
-#include "Utils/Persist/DiscardUtils.h"
-#include "Utils/SandboxUtils.h"
+
+#if UE_SANDBOX_WITH_DIRECTORY_WATCHER
+#include "Utils/Watcher/DirectoryWatcherUtils.h"
+#include "IDirectoryWatcher.h"
+#endif
 
 #if WITH_EDITOR
 #include "DirectoryWatcherModule.h"
 #include "Editor.h"
 #include "Editor/UnrealEdEngine.h"
 #include "FileHelpers.h"
-#include "IDirectoryWatcher.h"
 #include "Selection.h"
 #endif
 

@@ -3,18 +3,16 @@
 #if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 #include "WatchedSandboxRepository.h"
 
-#include "IDirectoryWatcher.h"
-#include "IDirectoryWatcher.h"
-#include "LogFileSandbox.h"
 #include "Algo/AnyOf.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
+#include "IDirectoryWatcher.h"
 #include "Misc/Paths.h"
 #include "Types/EBreakBehavior.h"
 #include "Types/RepositoryChangedEvent.h"
-#include "Utils/FileSandboxUtils.h"
 #include "Utils/SandboxDirectoryUtils.h"
-#include "Utils/SandboxUtils.h"
+#include "Utils/SandboxFileUtils.h"
+#include "Utils/Watcher/DirectoryWatcherUtils.h"
 
 namespace UE::FileSandboxCore
 {

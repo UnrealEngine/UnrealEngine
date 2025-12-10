@@ -8,7 +8,7 @@
 #include "SourceControlOperations.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "Misc/Paths.h"
-#include "Utils/SandboxUtils.h"
+#include "Utils/AssetUtils.h"
 
 namespace UE::FileSandboxCore
 {

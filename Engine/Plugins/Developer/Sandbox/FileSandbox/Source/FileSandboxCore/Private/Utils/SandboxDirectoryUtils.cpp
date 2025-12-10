@@ -2,15 +2,15 @@
 
 #include "Utils/SandboxDirectoryUtils.h"
 
-#include "FileSandboxUtils.h"
-#include "JsonObjectConverter.h"
-#include "LogFileSandbox.h"
 #include "Data/ManifestData.h"
 #include "Data/SandboxMetaData.h"
 #include "Data/VersionInfo.h"
 #include "HAL/PlatformFileManager.h"
+#include "JsonObjectConverter.h"
+#include "LogFileSandbox.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "SandboxFileUtils.h"
 #include "Templates/Function.h"
 #include "Types/EBreakBehavior.h"
 

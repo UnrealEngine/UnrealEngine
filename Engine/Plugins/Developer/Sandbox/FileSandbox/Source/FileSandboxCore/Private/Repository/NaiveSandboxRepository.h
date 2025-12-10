@@ -2,11 +2,10 @@
 
 #pragma once
 
-#include "ISandboxInstance.h"
 #include "Data/SandboxMetaData.h"
+#include "ISandboxInstance.h"
 #include "ISandboxRepository.h"
 #include "Templates/UnrealTemplate.h"
-#include "Utils/ScopedWatchedDirectory.h"
 
 struct FFileChangeData;
 
