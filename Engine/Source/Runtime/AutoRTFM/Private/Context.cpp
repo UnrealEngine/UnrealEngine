@@ -644,14 +644,25 @@ void FContext::DumpState() const
 
 
 #if AUTORTFM_SANITIZER
-FCallstackTree::FHandle FContext::GetCallstackHandle(size_t FramesToSkip)
+FCallstackTree::FHandle FContext::GetCallstackHandle(size_t FramesToSkip /* = 0 */)
 {
-	static constexpr size_t MaxCallstack = 64;
-
-	FramesToSkip += 3; // Top frame is caller.
-
+	static constexpr size_t MaxCallstack = 128;
 	autortfm_callstack_frame Callstack[MaxCallstack];
-	size_t NumCaptured = GExternAPI.CaptureCallstack(MaxCallstack, Callstack);
+	size_t const NumCaptured = GExternAPI.CaptureCallstack(MaxCallstack, Callstack);
+
+	// Attempt to trim off callstack frames under this function.
+	if (autortfm_callstack_frame ReturnAddress = reinterpret_cast<autortfm_callstack_frame>(__builtin_return_address(0)))
+	{
+		for (size_t I = 0, N = std::min(NumCaptured, static_cast<size_t>(8)); I < N; I++)
+		{
+			if (ReturnAddress == Callstack[I])
+			{
+				FramesToSkip += I;
+				break;
+			}
+		}
+	}
+
 	if (NumCaptured <= FramesToSkip)
 	{
 		return FCallstackTree::InvalidHandle;

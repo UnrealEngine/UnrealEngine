@@ -101,7 +101,7 @@ public:
 
 #if AUTORTFM_SANITIZER
 	inline void SanitizerOpenWrite(void* Ptr, size_t Size);
-	
+
 	inline void DisableSanitizer() { SanitizerDisableCount++; }
 
 	inline void EnableSanitizer()
@@ -135,6 +135,10 @@ private:
 	void CollectStats() const;
 
 	bool ShouldRecordWrite(void* LogicalAddress) const;
+
+#if AUTORTFM_SANITIZER
+	void SanitizerReportConflictingOpenWrite(void* Ptr, size_t Size, FCallstackTree::FHandle ClosedWriteCallstack);
+#endif
 
 	FContext* Context;
 

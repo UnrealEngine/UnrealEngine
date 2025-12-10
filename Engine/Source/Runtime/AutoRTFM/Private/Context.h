@@ -138,7 +138,7 @@ public:
 	static FStackRange GetThreadStackRange();
 
 #if AUTORTFM_SANITIZER
-	FCallstackTree::FHandle GetCallstackHandle(size_t FramesToSkip);
+	FCallstackTree::FHandle GetCallstackHandle(size_t FramesToSkip = 0);
 	void LogCallstack(FCallstackTree::FHandle, autortfm_log_severity);
 #endif
 

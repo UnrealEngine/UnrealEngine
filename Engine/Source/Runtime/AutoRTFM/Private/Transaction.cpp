@@ -343,6 +343,68 @@ bool FTransaction::AttemptToCommitOuterNest()
 	return true;
 }
 
+#if AUTORTFM_SANITIZER
+void FTransaction::SanitizerReportConflictingOpenWrite(void* Ptr, size_t Size, FCallstackTree::FHandle ClosedWriteCallstack)
+{
+	Sanitizer::EMode SanitizerMode = this->SanitizerMode();
+	
+	const autortfm_log_severity Severity = (SanitizerMode == Sanitizer::EMode::Error) ? autortfm_log_error : autortfm_log_warn;
+
+	FCallstackTree::FHandle const OpenWriteCallstack = Context->GetCallstackHandle(/* FramesToSkip */ 2);
+	
+	if (Severity == autortfm_log_warn)
+	{
+		struct FCallstackPair
+		{
+			FCallstackTree::FHandle Open;
+			FCallstackTree::FHandle Closed;
+
+			struct FHasher
+			{
+				size_t operator() (FCallstackPair Pair) const
+				{
+					return (static_cast<size_t>(Pair.Open) << 32) | static_cast<size_t>(Pair.Closed);
+				}
+			};
+			bool operator == (const FCallstackPair&) const = default;
+		};
+		static std::unordered_set<FCallstackPair, FCallstackPair::FHasher> Reported;
+		if (!Reported.emplace(OpenWriteCallstack, ClosedWriteCallstack).second)
+		{
+			return; // Already reported
+		}
+	}
+
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "********************************************************************************************");
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: 0x%zu bytes at %p was modified in the closed and now the open.", Size, Ptr);
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "This may lead to memory corruption if the transaction is aborted.");
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+
+	if (ClosedWriteCallstack != FCallstackTree::InvalidHandle)
+	{
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The last closed write to this address was at:");
+		Context->LogCallstack(ClosedWriteCallstack, Severity);
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+	}
+	else if (!AutoRTFM::Sanitizer::RecordClosedWriteCallstacks())
+	{
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Closed write callstack recording is not enabled.");
+		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: Enable to see callstack of the last closed write.");
+	}
+
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The open write was at:");
+	Context->LogCallstack(OpenWriteCallstack, Severity);
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "********************************************************************************************");
+	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
+
+	if (SanitizerMode == Sanitizer::EMode::Error)
+	{
+		AUTORTFM_FATAL("<AutoRTFMSan fatal error>");
+	}
+}
+#endif // AUTORTFM_SANITIZER
+
 } // namespace AutoRTFM
 
 #endif // defined(__AUTORTFM) && __AUTORTFM
