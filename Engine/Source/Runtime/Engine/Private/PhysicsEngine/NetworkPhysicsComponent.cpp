@@ -2180,10 +2180,21 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 #endif
 
 	{
+		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+		
+		bool bCanApplyData = true;
+		if (bIsSolverResim)
+		{
+			if (Chaos::FPBDRigidParticleHandle* Particle = Interface.GetRigidParticle(PhysicsObject))
+			{
+				bCanApplyData = (Particle->ResimType() != Chaos::EResimType::FrozenDuringResim);
+			}
+		}
+		
 		// Apply replicated state on clients if we are resimulating or on simulated proxies if setting is enabled
 		const bool bApplySimProxyState = ComponentSettings.GetApplySimProxyStateAtRuntime() && !bIsServer && !IsLocallyControlled();
-
-		if ((bApplySimProxyState || bIsSolverResim) && StateHistory && StateData)
+		
+		if ((bApplySimProxyState || bIsSolverResim) && StateHistory && StateData && bCanApplyData)
 		{
 			FNetworkPhysicsPayload* PhysicsData = StateData.Get();
 			PhysicsData->LocalFrame = PhysicsStep;
@@ -2226,7 +2237,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		const bool bApplySimProxyInput = ComponentSettings.GetApplySimProxyInputAtRuntime() && !bIsServer && !IsLocallyControlled();
 		const bool bApplyServerInput = bIsServer && !IsLocallyControlled();
 
-		if ((bApplyServerInput || bApplySimProxyInput || bIsSolverResim) && InputHistory && InputData)
+		if ((bApplyServerInput || bApplySimProxyInput || bIsSolverResim) && InputHistory && InputData && bCanApplyData)
 		{
 			FNetworkPhysicsPayload* PhysicsData = InputData.Get();
 			int32 NextExpectedInputFrame = PhysicsStep;
