@@ -39,7 +39,7 @@ DEFINE_LOG_CATEGORY(LogSkinnedAsset)
 
 static TAutoConsoleVariable<int32> CVarMemoryForSkinnedAssetCompile (
 	TEXT("Memory.MemoryForSkinnedAssetCompile"),
-	1024 * 4, // 4GiB
+	4608,		//	4.5 GiB
 	TEXT("Memory in MiB set aside for a SkinnedAsset compile job\n"),
 	ECVF_Default);
 
@@ -141,7 +141,7 @@ void USkinnedAsset::PostLoad()
 		EQueuedWorkPriority BasePriority = FSkinnedAssetCompilingManager::Get().GetBasePriority(this);
 
 		AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
-		int64 RequiredMemory = 1024 * 1024 * CVarMemoryForSkinnedAssetCompile.GetValueOnAnyThread();
+		const int64 RequiredMemory = 1024ull * 1024ull * CVarMemoryForSkinnedAssetCompile.GetValueOnAnyThread();
 		if (!HasAnyDependenciesCompiling())
 		{
 			AsyncTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkinnedAsset"));
