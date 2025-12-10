@@ -1052,9 +1052,7 @@ void FContextualAnimSceneBindings::TransitionTo(int32 NewSectionIdx, int32 NewAn
 		{
 			if (const FContextualAnimTrack* AnimTrack = SceneAsset->GetAnimTrack(NewSectionIdx, NewAnimSetIdx, GetRoleFromBinding(Binding)))
 			{
-				Binding.SectionIdx = AnimTrack->SectionIdx;
-				Binding.AnimSetIdx = AnimTrack->AnimSetIdx;
-				Binding.AnimTrackIdx = AnimTrack->AnimTrackIdx;
+				Binding.SetAnimTrack(*AnimTrack);
 			}
 		}
 

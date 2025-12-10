@@ -603,15 +603,19 @@ bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx,
 		return false;
 	}
 
-	if (const FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
+	if (FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
 	{
 		if (const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset())
 		{
 			const FContextualAnimTrack* AnimTrack = Asset->GetAnimTrack(SectionIdx, AnimSetIdx, Bindings.GetRoleFromBinding(*OwnerBinding));
 			if (AnimTrack && AnimTrack->Animation)
 			{
+			
 				UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::TransitionSingleActor Actor: %s SectionIdx: %d AnimSetIdx: %d"),
-					*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), SectionIdx, AnimSetIdx);
+				*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), SectionIdx, AnimSetIdx);
+
+				OwnerBinding->SetAnimTrack(*AnimTrack);
+				Bindings.UpdateBindingOverridesIfNeeded();
 
 				// Calculate WarpPoints
 				TArray<FContextualAnimWarpPoint> WarpPoints;
@@ -669,15 +673,18 @@ void UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor()
 		return;
 	}
 
-	if (const FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
+	if (FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
 	{
 		if (RepTransitionSingleActorData.SectionIdx != MAX_uint8 && RepTransitionSingleActorData.AnimSetIdx != MAX_uint8)
 		{
 			if (const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset())
 			{
 				const FContextualAnimTrack* AnimTrack = Asset->GetAnimTrack(RepTransitionSingleActorData.SectionIdx, RepTransitionSingleActorData.AnimSetIdx, Bindings.GetRoleFromBinding(*OwnerBinding));
-				if (AnimTrack && AnimTrack->Animation)
+				if (AnimTrack)
 				{
+					OwnerBinding->SetAnimTrack(*AnimTrack);
+					Bindings.UpdateBindingOverridesIfNeeded();
+
 					UAnimSequenceBase* TrackAnimationSequence = OwnerBinding->GetAnimation();
 					PlayAnimation_Internal(TrackAnimationSequence, 0.f, false);
 

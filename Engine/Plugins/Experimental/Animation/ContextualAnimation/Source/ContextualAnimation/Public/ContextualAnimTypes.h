@@ -558,6 +558,11 @@ struct FContextualAnimSceneBindings
 		return Actor ? Data.FindByPredicate([Actor](const FContextualAnimSceneBinding& Item) { return Item.GetActor() == Actor; }) : nullptr;
 	}
 
+	FContextualAnimSceneBinding* FindBindingByActor(const AActor* Actor)
+	{
+		return Actor ? Data.FindByPredicate([Actor](const FContextualAnimSceneBinding& Item) { return Item.GetActor() == Actor; }) : nullptr;
+	}
+
 	const FContextualAnimSceneBinding* FindBindingByRole(const FName& Role) const
 	{
 		return Role != NAME_None ? Data.FindByPredicate([this, &Role](const FContextualAnimSceneBinding& Item) { return GetAnimTrackFromBinding(Item).Role == Role; }) : nullptr;
