@@ -731,6 +731,25 @@ void FInstancedStaticMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVerte
 {
 	// Fallback to local vertex factory because manual vertex fetch is supported
 	FLocalVertexFactory::GetPSOPrecacheVertexFetchElements(VertexInputStreamType, Elements);
+	
+	const bool bCanUseGPUScene = UseGPUScene(GMaxRHIShaderPlatform, GMaxRHIFeatureLevel);
+	const bool bMobileUsesGPUScene = MobileSupportsGPUScene();
+	
+	if (GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1 || !bMobileUsesGPUScene)
+	{
+		uint8 StreamIndex = Elements.Last().StreamIndex + 1;
+
+		// InstanceOriginComponent
+		Elements.Add(FVertexElement(StreamIndex++, 0, VET_Float4, 8, 0, false));
+
+		// InstanceTransformComponent
+		Elements.Add(FVertexElement(StreamIndex, 0, VET_Float4, 9, 0, false));
+		Elements.Add(FVertexElement(StreamIndex, 8, VET_Float4, 10, 0, false));
+		Elements.Add(FVertexElement(StreamIndex++, 16, VET_Float4, 11, 0, false));
+
+		// InstanceLightmapAndShadowMapUVBiasComponent
+		Elements.Add(FVertexElement(StreamIndex++, 16, VET_Short4N, 12, 0, false));
+	}
 }
 
 /**
