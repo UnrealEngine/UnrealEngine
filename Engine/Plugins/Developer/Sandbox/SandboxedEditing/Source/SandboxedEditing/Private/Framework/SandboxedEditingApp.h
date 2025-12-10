@@ -10,6 +10,7 @@
 namespace UE::SandboxedEditing
 {
 class FSandboxSystemModel;
+class FSandboxedEditingSandboxIntegration;
 	
 /**
  * Creates all relevant systems to deliver the sandboxed editing experience in the editor.
@@ -28,6 +29,9 @@ private:
 	 * Shared pointer in case the UI to avoid crash in case that though some bug the UI outlives this app for whatever reason.
 	 */
 	const TSharedRef<FSandboxSystemModel> SandboxModel;
+	
+	/** Responsible for registering Sandboxed Editing with the sandbox system. */
+	const TSharedRef<FSandboxedEditingSandboxIntegration> SandboxIntegration;
 	
 	/** Extends the status bar for Sandboxed Editing. */
 	const FStatusBarFeature StatusBarFeature;

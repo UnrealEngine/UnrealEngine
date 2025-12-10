@@ -10,6 +10,11 @@
 #include "SandboxMetaDataViewModel.h"
 #include "Templates/SharedPointer.h"
 
+namespace UE::FileSandboxUI
+{
+class IExternalSandboxActiveViewModel;
+}
+
 namespace UE::SandboxedEditing
 {
 /** Holds all view models used by the root UI. Make sharing view models easier. */
@@ -32,8 +37,14 @@ struct FBrowserViewModels
 	const TSharedRef<FActiveSandboxTrackerViewModel> ActiveSandboxTrackerViewModel;
 	/** Used for widgets that display info about the currently active sandbox. */
 	const TSharedRef<FActiveSandboxDetailsViewModel> ActiveSandboxDetailsViewModel;
+	/** Knows about when an extern sandbox is being displayed. */
+	const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel> ExternalSandboxViewModel;
 	
-	explicit FBrowserViewModels(TMap<FName, TSharedRef<ISandboxColumnBehavior>> InColumns, const TSharedRef<FSandboxSystemModel>& InModel)
+	explicit FBrowserViewModels(
+		TMap<FName, TSharedRef<ISandboxColumnBehavior>> InColumns, 
+		const TSharedRef<FSandboxSystemModel>& InModel,
+		const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel
+		)
 		: FilterSandboxViewModel(MakeShared<FFilterSandboxViewModel>([&InColumns]
 			{
 				TArray<TSharedRef<ISandboxColumnBehavior>> Columns;
@@ -45,6 +56,7 @@ struct FBrowserViewModels
 		, MetaDataViewModel(MakeShared<FSandboxMetaDataViewModel>(InModel))
 		, ActiveSandboxTrackerViewModel(MakeShared<FActiveSandboxTrackerViewModel>(InModel))
 		, ActiveSandboxDetailsViewModel(MakeShared<FActiveSandboxDetailsViewModel>(InModel))
+		, ExternalSandboxViewModel(InExternalSandboxViewModel)
 	{}
 };
 }

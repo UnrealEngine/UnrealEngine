@@ -9,6 +9,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class FUICommandList;
+namespace UE::FileSandboxUI { class IExternalSandboxActiveViewModel; }
 
 namespace UE::SandboxedEditing
 {
@@ -45,6 +46,8 @@ private:
 	
 	/** Knows when the active sandbox changes. */
 	TSharedPtr<FActiveSandboxTrackerViewModel> ActiveSandboxTrackerViewModel;
+	/** Knows when an external sandbox is active. */
+	TSharedPtr<FileSandboxUI::IExternalSandboxActiveViewModel> ExternalSandboxViewModel;
 	/** The view models required to construct the active sandbox widget. Set once Construct has been called. */
 	TOptional<SActiveSandbox::FViewModels> ActiveSandboxViewModels;
 	

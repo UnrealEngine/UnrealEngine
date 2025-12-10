@@ -2,12 +2,15 @@
 
 #include "SSandboxedEditingRoot.h"
 
+#include "EntryPoint/EntryPointWidgetFactory.h"
+#include "EntryPoint/IExternalSandboxActiveViewModel.h"
 #include "Features/Browser/Commands/BrowserCommandBindings.h"
-#include "Features/Browser/ViewModels/BrowserViewModels.h"
 #include "Features/Browser/ViewModels/Active/ActiveSandboxTrackerViewModel.h"
+#include "Features/Browser/ViewModels/BrowserViewModels.h"
 #include "Features/Browser/Widgets/Unsandboxed/SSandboxedEditingBrowser.h"
 #include "Sandboxed/SActiveSandbox.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SOverlay.h"
 
 namespace UE::SandboxedEditing
 {
@@ -15,10 +18,12 @@ void SSandboxedEditingRoot::Construct(const FArguments& InArgs, const FBrowserVi
 {
 	CommandBindings = InArgs._CommandList;
 	ActiveSandboxTrackerViewModel = InViewModels.ActiveSandboxTrackerViewModel;
+	ExternalSandboxViewModel = InViewModels.ExternalSandboxViewModel;
 	ActiveSandboxViewModels.Emplace(InViewModels.ActiveSandboxDetailsViewModel, InViewModels.MetaDataViewModel);
 	
-	ActiveSandboxTrackerViewModel->OnLoadSandbox().AddSP(this, &SSandboxedEditingRoot::ShowActiveSandbox);
+	ActiveSandboxTrackerViewModel->OnLoadSandbox().AddSP(this, &SSandboxedEditingRoot::UpdateWidgetContent);
 	ActiveSandboxTrackerViewModel->OnLeaveSandbox().AddSP(this, &SSandboxedEditingRoot::ShowBrowser);
+	ExternalSandboxViewModel->OnVisibilityChanged().AddSP(this, &SSandboxedEditingRoot::UpdateWidgetContent);
 	
 	const SSandboxedEditingBrowser::FViewModels ViewModels 
 	{ 
@@ -66,7 +71,21 @@ void SSandboxedEditingRoot::ShowBrowser()
 {
 	ChildSlot
 	[
-		Browser.ToSharedRef()
+		SNew(SOverlay)
+
+		+SOverlay::Slot()
+		[
+			Browser.ToSharedRef()
+		]
+		
+		+SOverlay::Slot()
+		[
+			SNew(SBox)
+			.Visibility_Lambda([this]{ return ExternalSandboxViewModel->IsExternalSandboxActive() ? EVisibility::Visible : EVisibility::Collapsed; })
+			[
+				FileSandboxUI::MakeExternalSandboxActiveOverlay(ExternalSandboxViewModel.ToSharedRef())
+			]
+		]
 	];
 }
 }

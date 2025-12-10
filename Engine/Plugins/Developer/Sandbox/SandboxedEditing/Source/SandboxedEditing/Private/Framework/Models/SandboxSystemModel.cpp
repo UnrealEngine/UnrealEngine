@@ -10,6 +10,7 @@
 #include "ISandboxInstance.h"
 #include "ISandboxManager.h"
 #include "ISandboxRepository.h"
+#include "SandboxTagging.h"
 #include "Interface/ISandboxLock.h"
 #include "Misc/Paths.h"
 #include "Templates/Function.h"
@@ -72,7 +73,8 @@ bool FSandboxSystemModel::CreateNewSandbox(const FCreateSandboxArgs& InArgs)
 		return false;
 	}
 
-	const FNewSandboxArgs Args(InArgs.Name, InArgs.Description);
+	FNewSandboxArgs Args(InArgs.Name, InArgs.Description);
+	MarkOwnedBySandboxedEditing(Args.MetaData);
 	return SandboxManager.CreateNewSandbox(Args).HasValue();
 }
 
@@ -86,7 +88,7 @@ bool FSandboxSystemModel::CanCreateNewSandbox(const FString& InName, FText* Reas
 		*Reason = FileSandboxCore::FormatDirectorySuitabilityAsReason(Suitability, InName);
 	}
 	
-	if (!CanLeaveSandbox(Reason))
+	if (HasActiveSandbox() && !CanLeaveSandbox(Reason))
 	{
 		return false;
 	}
@@ -148,7 +150,7 @@ bool FSandboxSystemModel::CanLeaveSandbox(FText* OutReason) const
 	}
 	
 	// If this happens, we should investigate why the sandbox cannot be left even though the lock said it's fine. Return a proper a reason.
-	if (ensure(!SandboxManager.CanLeaveSandbox()))
+	if (!ensure(SandboxManager.CanLeaveSandbox()))
 	{
 		SET_REASON(LOCTEXT("LeaveReason.OtherReason", "Cannot leave sandbox: no further info available."));
 		return false;
@@ -236,15 +238,13 @@ FString FSandboxSystemModel::GetActiveSandboxName() const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
-	ISandboxInstance* SandboxInstance = Module.GetSandboxManager().GetActiveSandboxInstance();
-	return SandboxInstance ? SandboxInstance->GetInitialMetaData().Name : FString();
+	ISandboxInstance* Instance = Module.GetSandboxManager().GetActiveSandboxInstance();
+	return Instance && IsOwnedBySandboxedEditing(Instance->GetInitialMetaData()) ? Instance->GetInitialMetaData().Name : FString();
 }
 
 bool FSandboxSystemModel::HasActiveSandbox() const
 {
-	using namespace FileSandboxCore;
-	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
-	return Module.GetSandboxManager().GetActiveSandboxInstance() != nullptr;
+	return !GetActiveSandboxName().IsEmpty();
 }
 
 void FSandboxSystemModel::ForEachSandbox(TFunctionRef<void(const FSandboxInfo& InRoot)> InProcess) const
@@ -255,8 +255,11 @@ void FSandboxSystemModel::ForEachSandbox(TFunctionRef<void(const FSandboxInfo& I
 	ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
 	Repository.ForEachSandbox([&InProcess](const FString& InRootPath, const FSandboxMetaInfo& MetaInfo)
 	{
-		const FFileSandboxCore_SandboxMetaData MetaData = MetaInfo.UserMetaData;
-		InProcess(FSandboxInfo(MetaData.Name, MetaData.Description, InRootPath, GetLastModified(InRootPath), MetaInfo.VersionInfo.EngineVersion));
+		const FFileSandboxCore_SandboxMetaData& MetaData = MetaInfo.UserMetaData;
+		if (IsOwnedBySandboxedEditing(MetaData))
+		{
+			InProcess(FSandboxInfo(MetaData.Name, MetaData.Description, InRootPath, GetLastModified(InRootPath), MetaInfo.VersionInfo.EngineVersion));
+		}
 		return FileSandboxCore::EBreakBehavior::Continue;
 	});
 }
@@ -277,8 +280,11 @@ TOptional<FSandboxInfo> FSandboxSystemModel::GetSandboxInfo(const FString& InSan
 	TOptional<FSandboxInfo> Result;
 	Repository.ReadMetaData(InSandboxRoot, [&InSandboxRoot, &Result](const FSandboxMetaInfo& MetaInfo)
 	{
-		const FFileSandboxCore_SandboxMetaData MetaData = MetaInfo.UserMetaData;
-		Result.Emplace(MetaData.Name, MetaData.Description, InSandboxRoot, MetaInfo.LastModified, MetaInfo.VersionInfo.EngineVersion);
+		const FFileSandboxCore_SandboxMetaData& MetaData = MetaInfo.UserMetaData;
+		if (IsOwnedBySandboxedEditing(MetaData))
+		{
+			Result.Emplace(MetaData.Name, MetaData.Description, InSandboxRoot, MetaInfo.LastModified, MetaInfo.VersionInfo.EngineVersion);
+		}
 	});
 	return Result;
 }
@@ -290,9 +296,12 @@ void FSandboxSystemModel::SetDescription(const FString& InSandboxRoot, const FSt
 	ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
 	Repository.ReadMetaData(InSandboxRoot, [&InSandboxRoot, &InDescription](const FSandboxMetaInfo& MetaInfo)
 	{
-		FFileSandboxCore_SandboxMetaData MetaData = MetaInfo.UserMetaData;
-		MetaData.Description = InDescription;
-		SaveMetaData(MetaData, InSandboxRoot);
+		if (IsOwnedBySandboxedEditing(MetaInfo.UserMetaData))
+		{
+			FFileSandboxCore_SandboxMetaData MetaData = MetaInfo.UserMetaData;
+			MetaData.Description = InDescription;
+			SaveMetaData(MetaData, InSandboxRoot);
+		}
 	});
 }
 }

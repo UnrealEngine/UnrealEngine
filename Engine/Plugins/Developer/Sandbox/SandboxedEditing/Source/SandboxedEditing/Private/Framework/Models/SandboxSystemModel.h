@@ -27,6 +27,7 @@ struct FSandboxInfo;
 class FSandboxSystemModel : public FNoncopyable
 {
 public:
+	
 	FSandboxSystemModel();
 	~FSandboxSystemModel();
 

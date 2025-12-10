@@ -23,9 +23,19 @@ class FSandboxSystemModel;
 class FBrowserFeature : public FNoncopyable
 {
 public:
-
-	explicit FBrowserFeature(const TSharedRef<FSandboxSystemModel>& InSandboxModel);
+	
+	/**
+	 * @param InSandboxModel Model that interacts with the core sandbox system.
+	 * @param InExternalSandboxViewModel View model to let us know when an external sandbox is active.
+	 */
+	explicit FBrowserFeature(
+		const TSharedRef<FSandboxSystemModel>& InSandboxModel, 
+		const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel
+		);
 	~FBrowserFeature();
+	
+	/** Summons the browser tab. */
+	void SummonUI() const;
 	
 private:
 	

@@ -11,13 +11,14 @@ namespace UnrealBuildTool.Rules
 				{
 					"Core",
 					"CoreUObject",  
-					"FileSandboxCore"
 				}
 			);
 			
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"FileSandboxCore",
+					"FileSandboxUI",
 					"InputCore",
 					"Slate", 
 					"SlateCore", 

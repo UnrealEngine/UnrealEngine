@@ -2,13 +2,18 @@
 
 #include "SandboxedEditingApp.h"
 
+#include "EntryPoint/SandboxedEditingEntryPoint.h"
+#include "EntryPoint/SandboxedEditingSandboxIntegration.h"
 #include "Models/SandboxSystemModel.h"
 
 namespace UE::SandboxedEditing
 {
 FSandboxedEditingApp::FSandboxedEditingApp()
 	: SandboxModel(MakeShared<FSandboxSystemModel>())
+	, SandboxIntegration(MakeShared<FSandboxedEditingSandboxIntegration>())
 	, StatusBarFeature(SandboxModel)
-	, BrowserFeature(SandboxModel)
-{}
+	, BrowserFeature(SandboxModel, SandboxIntegration->GetExternalSandboxViewModel())
+{
+	SandboxIntegration->GetEntryPoint()->OnRequestSummonUI().AddLambda([this] { BrowserFeature.SummonUI(); });
+}
 }

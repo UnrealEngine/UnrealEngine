@@ -41,10 +41,13 @@ static TMap<FName, TSharedRef<ISandboxWidgetFactory>> TransformToWidgetFactories
 }
 }
 	
-FBrowserFeature::FBrowserFeature(const TSharedRef<FSandboxSystemModel>& InSandboxModel)
+FBrowserFeature::FBrowserFeature(
+	const TSharedRef<FSandboxSystemModel>& InSandboxModel, 
+	const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel
+	)
 	: SandboxModel(InSandboxModel)
 	, BrowserColumns(MakeBuiltInColumns())
-	, ViewModels(BrowserDetail::TransformToBehaviours(BrowserColumns), SandboxModel)
+	, ViewModels(BrowserDetail::TransformToBehaviours(BrowserColumns), SandboxModel, InExternalSandboxViewModel)
 	, CommandBindings(MakeShared<FBrowserCommandBindings>(ViewModels))
 {
 	RegisterTabSpawner();
@@ -53,6 +56,11 @@ FBrowserFeature::FBrowserFeature(const TSharedRef<FSandboxSystemModel>& InSandbo
 FBrowserFeature::~FBrowserFeature()
 {
 	UnregisterTabSpawner();
+}
+
+void FBrowserFeature::SummonUI() const
+{
+	FGlobalTabmanager::Get()->TryInvokeTab(BrowserDetail::SandboxedEditingTabName.Resolve());
 }
 
 void FBrowserFeature::RegisterTabSpawner()
