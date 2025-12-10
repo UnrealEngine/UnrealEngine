@@ -257,7 +257,7 @@ struct FConcertSessionChallengeData
 
 	bool operator==(const FConcertSessionChallengeData& Other) const = default;
 	
-	UPROPERTY()
+	UPROPERTY(Meta = (IgnoreForMemberInitializationTest))
 	FGuid ChallengeKey;
 
 	UPROPERTY()
