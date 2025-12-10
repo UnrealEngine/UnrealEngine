@@ -1920,13 +1920,6 @@ public:
 	virtual bool ShouldCaptureLogCategory(const class FName& Category) const { return true; }
 
 	/**
-	* Whether or not to the provided log verbosity level should be captured and converted into test events
-	* Driven from ExpectedMessageVerbosityThreshold (defaults to ELogVerbosity::Display)
-	* ExpectedMessageVerbosityThreshold is updated to match highest verbosity level for expected messages
-	*/
-	CORE_API virtual bool ShouldCaptureLogVerbosity(const ELogVerbosity::Type InLogVerbosity);
-
-	/**
 	 * If returns true then logging with a level of Error will not be recorded in test results
 	 *
 	 * @return false to make errors errors
@@ -2428,7 +2421,7 @@ public:
 	}
 
 	/**
-	 * Logs an error if the specified pointer is a nullptr.
+	 * Logs an error if the specified pointer is NULL.
 	 *
 	 * @param What - Description text for the test.
 	 * @param Pointer - The pointer to test.
@@ -2697,9 +2690,6 @@ private:
 
 	/* Log messages to be expected while processing this test.*/
 	TSet<FAutomationExpectedMessage> ExpectedMessages;
-
-	/* Threshold verbosity level for capturing log messages converted into test events (defaults to ELogVerbosity::Display matching previous behaviour) */	
-	TAtomic<ELogVerbosity::Type> ExpectedMessageVerbosityThreshold = ELogVerbosity::Display;
 
 	/** Critical section lock */
 	FTransactionallySafeRWLock ActionCS;

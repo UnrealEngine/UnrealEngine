@@ -225,7 +225,7 @@ void FAutomationTestFramework::FAutomationTestOutputDevice::Serialize( const TCH
 	if (LocalCurTest)
 	{
 		bool CaptureLog = !LocalCurTest->SuppressLogs()
-			&& LocalCurTest->ShouldCaptureLogVerbosity(Verbosity)
+			&& (Verbosity == ELogVerbosity::Error || Verbosity == ELogVerbosity::Warning || Verbosity == ELogVerbosity::Display)
 			&& LocalCurTest->ShouldCaptureLogCategory(Category);
 
 		if (CaptureLog)
@@ -266,6 +266,10 @@ void FAutomationTestFramework::FAutomationTestOutputDevice::Serialize( const TCH
 
 				LocalCurTest->AddAnalyticsItem(LogString);
 			}
+			//else
+			//{
+			//	LocalCurTest->AddInfo(LogString, STACK_OFFSET);
+			//}
 		}
 	}
 }
@@ -1369,7 +1373,6 @@ bool FAutomationTestFramework::InternalStopTest(FAutomationTestExecutionInfo& Ou
 	{
 		UE::TWriteScopeLock Lock(CurrentTest->ActionCS);
 		CurrentTest->ExpectedMessages.Empty();
-		CurrentTest->ExpectedMessageVerbosityThreshold = ELogVerbosity::Display;
 	}
 
 	// Set the success state of the test based on the above criteria
@@ -1400,7 +1403,7 @@ bool FAutomationTestFramework::InternalStopTest(FAutomationTestExecutionInfo& Ou
 	AutomationTestMessageFilter.SetCurrentAutomationTest(nullptr);
 
 	// Release pointers to now-invalid data
-	CurrentTest = nullptr;
+	CurrentTest = NULL;
 
 	return bTestSuccessful;
 }
@@ -1920,11 +1923,6 @@ void FAutomationTestBase::AddExpectedMessage(
 {
 	UE::TWriteScopeLock Lock(ActionCS);
 	ExpectedMessages.Add(FAutomationExpectedMessage(ExpectedPatternString, ExpectedVerbosity, CompareType, Occurrences, IsRegex));
-
-	if (ExpectedVerbosity > ExpectedMessageVerbosityThreshold)
-	{
-		ExpectedMessageVerbosityThreshold = ExpectedVerbosity; 
-	}
 }
 
 void FAutomationTestBase::AddExpectedMessage(
@@ -2708,9 +2706,4 @@ bool FAutomationTestBase::IsExpectedMessage(
 	}
 
 	return false;
-}
-
-bool FAutomationTestBase::ShouldCaptureLogVerbosity(const ELogVerbosity::Type InLogVerbosity)
-{
-	return InLogVerbosity > ELogVerbosity::NoLogging && InLogVerbosity <= ExpectedMessageVerbosityThreshold;
 }
