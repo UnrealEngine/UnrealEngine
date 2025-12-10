@@ -231,7 +231,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 								return FText::FromString(TEXT("Request a review using the current users as reviewers."));
 							}})
 						.IsEnabled_Lambda([&ModelInterface = ModelInterface]() { 
-							if (ModelInterface->HasSwarmReview())
+							if (!ModelInterface->HasSwarmReview())
 							{
 								return ModelInterface->GetInputEnabled() && ModelInterface->IsSwarmServiceValid() && !ModelInterface->GetSwarmService().Pin()->IsRequestRunning();
 							}
