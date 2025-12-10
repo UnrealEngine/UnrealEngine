@@ -147,6 +147,8 @@ private:
 
 	mutable bool bIterating = false; // True if iterating over SubsystemMap
 
+	bool bDeinitComplete = false; // True if the subsystem collection has finished being Deinitialized
+
 	FDelegateHandle ModulesUnloadedHandle;
 
 private:
