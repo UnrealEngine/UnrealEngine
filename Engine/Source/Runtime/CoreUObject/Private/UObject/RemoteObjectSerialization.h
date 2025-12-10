@@ -26,8 +26,8 @@ namespace UE::RemoteObject::Serialization
 	*/
 	struct FRemoteObjectHeader
 	{
-		FName Name;
-		FPackedRemoteObjectPathName::FNameIndexType RemoteId;
+		FRemoteObjectTables::FNameIndexType Name;
+		FRemoteObjectTables::FNameIndexType RemoteId;
 		TObjectPtr<UClass> Class;
 		TObjectPtr<UObject> Outer;
 		TObjectPtr<UObject> Archetype;

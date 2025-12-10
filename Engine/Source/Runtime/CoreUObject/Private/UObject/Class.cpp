@@ -8127,6 +8127,12 @@ UScriptStruct* TBaseStructure<FRemoteObjectBytes>::Get()
 	return ScriptStruct;
 }
 
+UScriptStruct* TBaseStructure<FPackedRemoteObjectHeader>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("PackedRemoteObjectHeader"));
+	return ScriptStruct;
+}
+
 UScriptStruct* TBaseStructure<FRemoteObjectData>::Get()
 {
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteObjectData"));

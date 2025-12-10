@@ -24,6 +24,16 @@ struct FRemoteObjectBytes
 };
 
 /**
+* Structure that holds packed serialized remote object header (noexport type)
+*/
+struct FPackedRemoteObjectHeader
+{
+	FRemoteObjectTables::FNameIndexType NameIndex = 0;
+	FRemoteObjectTables::FNameIndexType IdIndex = 0;
+	FRemoteObjectTables::FNameIndexType ClassIndex = 0;
+};
+
+/**
 * Structure that holds remote object memory (noexport type)
 */
 struct FRemoteObjectData
@@ -32,8 +42,8 @@ struct FRemoteObjectData
 	FRemoteObjectTables Tables;
 	/** List of unique pathnames (stored as a list of indices of unique FNames) */
 	TArray<FPackedRemoteObjectPathName> PathNames;
-	/** List of remote id indices of the objects serialized in this ObjectData struct (in the same order they were serialized so it matches the order of object headers after deserialization) */
-	TArray<FPackedRemoteObjectPathName::FNameIndexType> SerializedObjectIds;
+	/** List of packed remote object headers of the objects serialized in this ObjectData struct (in the same order they were serialized so it matches the order of object headers after deserialization) */
+	TArray<FPackedRemoteObjectHeader> SerializedObjectHeaders;
 	/** Serialized object headers and data (properties) */
 	TArray<FRemoteObjectBytes> Bytes;
 
@@ -53,7 +63,7 @@ struct FRemoteObjectData
 	/**
 	* Returns a unique remote object id based on its index the id tables
 	*/
-	inline FRemoteObjectId GetRemoteObjectId(FPackedRemoteObjectPathName::FNameIndexType IdIndex) const
+	inline FRemoteObjectId GetRemoteObjectId(FRemoteObjectTables::FNameIndexType IdIndex) const
 	{
 		return Tables.RemoteIds[IdIndex];
 	}
@@ -65,7 +75,7 @@ struct FRemoteObjectData
 	*/
 	inline FRemoteObjectId GetSerializedObjectId(int32 ObjectIndex) const
 	{
-		return GetRemoteObjectId(SerializedObjectIds[ObjectIndex]);
+		return GetRemoteObjectId(SerializedObjectHeaders[ObjectIndex].IdIndex);
 	}
 
 	/**
@@ -74,7 +84,7 @@ struct FRemoteObjectData
 	*/
 	inline FRemoteObjectId GetRootSerializedObjectId() const
 	{
-		return SerializedObjectIds.Num() ? GetSerializedObjectId(0) : FRemoteObjectId();
+		return SerializedObjectHeaders.Num() ? GetSerializedObjectId(0) : FRemoteObjectId();
 	}
 
 	/**
@@ -83,10 +93,18 @@ struct FRemoteObjectData
 	*/
 	inline void ForEachSerializedObjectId(TFunctionRef<void(FRemoteObjectId)> Op) const
 	{
-		for (FPackedRemoteObjectPathName::FNameIndexType Index : SerializedObjectIds)
+		for (const FPackedRemoteObjectHeader& Header : SerializedObjectHeaders)
 		{
-			Op(Tables.RemoteIds[Index]);
+			Op(Tables.RemoteIds[Header.IdIndex]);
 		}
+	}
+
+	/**
+	* Returns a unique FName based on its index the id tables
+	*/
+	inline FName GetName(FPackedRemoteObjectPathName::FNameIndexType NameIndex) const
+	{
+		return Tables.Names[NameIndex];
 	}
 };
 

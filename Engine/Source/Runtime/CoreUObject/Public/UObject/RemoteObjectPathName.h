@@ -9,12 +9,24 @@
 */
 struct FRemoteObjectTables
 {
+	using FNameIndexType = uint16;
+
 	TArray<FName> Names;
 	TArray<FRemoteObjectId> RemoteIds;
 
 	UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return Names.Num();
+	}
+
+	FNameIndexType AddUniqueName(const FName& Name)
+	{
+		int32 NameIndex = Names.IndexOfByKey(Name);
+		if (NameIndex == INDEX_NONE)
+		{
+			NameIndex = Names.Add(Name);
+		}
+		return IntCastChecked<FNameIndexType>(NameIndex);
 	}
 
 	COREUOBJECT_API void Serialize(FArchive& Ar);
@@ -34,7 +46,7 @@ inline FArchive& operator<<(FArchive& Ar, FRemoteObjectTables& Tables)
 */
 struct FPackedRemoteObjectPathName
 {
-	using FNameIndexType = uint16;
+	using FNameIndexType = FRemoteObjectTables::FNameIndexType;
 	TArray<FNameIndexType> RemoteIds;
 	TArray<FNameIndexType> Names;
 

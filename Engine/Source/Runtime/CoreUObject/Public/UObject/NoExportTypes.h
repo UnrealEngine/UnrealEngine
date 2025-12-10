@@ -2823,6 +2823,24 @@ struct FRemoteObjectPathName : public FRemoteObjectTables
 	GENERATED_BODY()
 };
 
+/**
+ * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectTransfer.h
+ */
+USTRUCT(noexport)
+struct FPackedRemoteObjectHeader
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint16 NameIndex;
+
+	UPROPERTY()
+	uint16 IdIndex;
+
+	UPROPERTY()
+	uint16 ClassIndex;
+};
+
 /** 
  * @note The full C++ class is located here: Engine\Source\Runtime\CoreUObject\Public\UObject\RemoteObjectTransfer.h
  */
@@ -2838,7 +2856,7 @@ struct FRemoteObjectData
 	TArray<FPackedRemoteObjectPathName> PathNames;
 
 	UPROPERTY()
-	TArray<uint16> SerializedObjectIds;
+	TArray<FPackedRemoteObjectHeader> SerializedObjectHeaders;
 
 	UPROPERTY()
 	TArray<FRemoteObjectBytes> Bytes;

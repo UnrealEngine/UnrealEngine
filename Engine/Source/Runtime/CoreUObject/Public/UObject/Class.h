@@ -5608,6 +5608,12 @@ template<> struct TBaseStructure<FRemoteObjectBytes>
 	static COREUOBJECT_API UScriptStruct* Get();
 };
 
+struct FPackedRemoteObjectHeader;
+template<> struct TBaseStructure<FPackedRemoteObjectHeader>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
 struct FRemoteObjectData;
 template<> struct TBaseStructure<FRemoteObjectData>
 {

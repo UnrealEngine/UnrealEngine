@@ -42,13 +42,22 @@ static FAutoConsoleVariableRef CVarUseImmutableArchetypes(
 
 const UObject* FindImmutableArchetype(const UObject* InObj);
 
-using FNameIndexType = FPackedRemoteObjectPathName::FNameIndexType;
+using FNameIndexType = FRemoteObjectTables::FNameIndexType;
 
 DEFINE_LOG_CATEGORY_STATIC(LogRemoteSerialization, Log, All);
 
 FArchive& operator<<(FArchive& Ar, FRemoteObjectBytes& Chunk)
 {
 	Ar << Chunk.Bytes;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FPackedRemoteObjectHeader& Header)
+{
+	Ar << Header.NameIndex;
+	Ar << Header.IdIndex;
+	Ar << Header.ClassIndex;
+
 	return Ar;
 }
 
@@ -66,7 +75,7 @@ void SerializeNameTables(FArchive& Ar, const FRemoteObjectData& InObjectData)
 	}
 	Ar << const_cast<TArray<FRemoteObjectId>&>(InObjectData.Tables.RemoteIds);
 	Ar << const_cast<TArray<FPackedRemoteObjectPathName>&>(InObjectData.PathNames);
-	Ar << const_cast<TArray<FPackedRemoteObjectPathName::FNameIndexType>&>(InObjectData.SerializedObjectIds);
+	Ar << const_cast<TArray<FPackedRemoteObjectHeader>&>(InObjectData.SerializedObjectHeaders);
 }
 
 void DeserializeNameTables(FArchive& Ar, FRemoteObjectData& OutObjectData)
@@ -82,7 +91,7 @@ void DeserializeNameTables(FArchive& Ar, FRemoteObjectData& OutObjectData)
 	}
 	Ar << OutObjectData.Tables.RemoteIds;
 	Ar << OutObjectData.PathNames;
-	Ar << OutObjectData.SerializedObjectIds;
+	Ar << OutObjectData.SerializedObjectHeaders;
 }
 
 FString GenerateRemoteObjectFilename(FRemoteObjectId ObjectId, FRemoteServerId OwnerServerId)
@@ -435,7 +444,7 @@ public:
 		using namespace UE::RemoteObject::Private;
 		using namespace UE::CoreUObject::Private;
 
-		OutHeader.Name = Object->GetFName();
+		OutHeader.Name = AddNameToNameMap(Object->GetFName());
 		OutHeader.RemoteId = AddRemoteIdToIdMap(FObjectHandleUtils::GetRemoteId(Object));
 		OutHeader.Class = Object->GetClass();
 		UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
@@ -443,7 +452,10 @@ public:
 		OutHeader.Archetype = Object->GetArchetype();
 		OutHeader.InternalFlags = (int32)(Object->GetInternalFlags() & EInternalObjectFlags::Garbage);
 
-		ObjectData.SerializedObjectIds.Add(OutHeader.RemoteId);
+		FPackedRemoteObjectHeader& PackedHeader = ObjectData.SerializedObjectHeaders.Emplace_GetRef();
+		PackedHeader.NameIndex = OutHeader.Name;
+		PackedHeader.IdIndex = OutHeader.RemoteId;
+		PackedHeader.ClassIndex = AddPathNameToNameMap(OutHeader.Class);
 
 		return true;
 	}
@@ -514,7 +526,7 @@ public:
 	FArchiveRemoteObjectWriter(UObject* InRootObject, FRemoteObjectData& OutObjectData, const FUObjectMigrationContext* InMigrationContext, const TCHAR* ArchiveName = nullptr, TSet<UObject*>* OutReferencedObjectsSet = nullptr)
 		: TArchiveRemoteObjectBase<FMemoryWriter>(OutObjectData, InMigrationContext, ArchiveName ? ArchiveName : TEXT("RemoteObjectWriter"))
 	{
-		static_assert(sizeof(FNameIndexType) == sizeof(FPackedRemoteObjectPathName::FNameIndexType), "Name Index type must match the type used for storing remote object path name indices");
+		static_assert(sizeof(FNameIndexType) == sizeof(FRemoteObjectTables::FNameIndexType), "Name Index type must match the type used for storing remote object path name indices");
 
 		SetRootObject(InRootObject);
 		ObjectsToSerialize.Add(InRootObject);
@@ -630,8 +642,7 @@ public:
 	}
 
 	FORCENOINLINE void SerializeRemoteObject(UObject* Object, const FRemoteObjectHeader& Header)
-	{
-		AddNameToNameMap(Header.Name);
+	{		
 		Object->Serialize(*this);
 	}
 };
@@ -978,16 +989,16 @@ FRemoteObjectConstructionOverrides::FRemoteObjectConstructionOverrides(const FRe
 	for (const FRemoteObjectHeader& Header : InObjectHeaders)
 	{
 		FRemoteObjectConstructionParams& Params = Overrides.Emplace_GetRef();
-		Params.Name = Header.Name;
+		Params.Name = ObjectData.GetName(Header.Name);
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		Params.OuterId = ::GetRemoteObjectId(Header.Outer.GetHandle());
 #endif
-		Params.RemoteId = ObjectData.Tables.RemoteIds[Header.RemoteId];
+		Params.RemoteId = ObjectData.GetRemoteObjectId(Header.RemoteId);
 		Params.SerialNumber = Header.SerialNumber;
 	}
 }
 
-UObject* ConstructRemoteObject(const FRemoteObjectId SerializedObjectId, const FRemoteObjectHeader& Header, ERemoteObjectSerializationFlags DeserializeFlags)
+UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemoteObjectHeader& Header, ERemoteObjectSerializationFlags DeserializeFlags)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
@@ -1005,7 +1016,8 @@ UObject* ConstructRemoteObject(const FRemoteObjectId SerializedObjectId, const F
 		UE_CLOG(!Outer, LogRemoteSerialization, Fatal, TEXT("Failed to resolve an Outer when constructing remote object"))
 	}
 #endif
-	FName Name = Header.Name;
+	FName Name = ObjectData.GetName(Header.Name);
+	FRemoteObjectId SerializedObjectId = ObjectData.GetRemoteObjectId(Header.RemoteId);
 
 	// The object may already exist in memory (it could be a default subobject of an object we've just created)
 	UObject* Object = StaticFindObjectFast(Class, Outer, Name);
@@ -1294,7 +1306,7 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 				if (!Stub->Name.IsNone())
 				{
 					// Remote object could've been renamed when it was migrated so always make sure that it has the same name locally
-					ObjectHeader.Name = Stub->Name;
+					ObjectHeader.Name = ObjectData.Tables.AddUniqueName(Stub->Name);
 				}
 			}
 		}
@@ -1320,10 +1332,10 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 			{
 				FRemoteObjectId SerializedObjectId = ObjectData.GetRemoteObjectId(ObjectHeader.RemoteId);
 				OutObjectRemoteIds.Add(SerializedObjectId);
-				OutObjects.Add(ConstructRemoteObject(SerializedObjectId, ObjectHeader, DeserializeFlags));
+				OutObjects.Add(ConstructRemoteObject(ObjectData, ObjectHeader, DeserializeFlags));
 			}
 
-			checkf(OutObjectRemoteIds.Num() == ObjectData.SerializedObjectIds.Num(), TEXT("The number of constructed object ids (%d) does not match the number of serialized object ids (%d)"), OutObjectRemoteIds.Num(), ObjectData.SerializedObjectIds.Num());
+			checkf(OutObjectRemoteIds.Num() == ObjectData.SerializedObjectHeaders.Num(), TEXT("The number of constructed object ids (%d) does not match the number of serialized object headers (%d)"), OutObjectRemoteIds.Num(), ObjectData.SerializedObjectHeaders.Num());
 #if DO_CHECK
 			for (int32 ObjectIndex = 0; ObjectIndex < OutObjectRemoteIds.Num(); ++ObjectIndex)
 			{
