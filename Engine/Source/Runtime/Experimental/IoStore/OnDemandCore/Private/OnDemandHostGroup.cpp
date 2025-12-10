@@ -162,29 +162,10 @@ bool FOnDemandHostGroup::IsEmpty() const
 	return Impl->HostUrls.IsEmpty();
 }
 
-TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(FAnsiStringView Url)
-{
-	if (Url.EndsWith('/'))
-	{
-		Url.RemoveSuffix(1);
-	}
-
-	FString Reason;
-	if (Private::ValidateUrl(Url, Reason) == false)
-	{
-		return FIoStatus(EIoErrorCode::InvalidParameter, Reason);
-	}
-
-	FSharedImpl Impl = MakeShared<FImpl>();
-	Impl->HostUrls.Emplace(Url);
-	Impl->PrimaryIndex = 0;
-
-	return FOnDemandHostGroup(MoveTemp(Impl)); 
-}
-
 TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(FStringView Url)
 {
-	return Create(FAnsiString(StringCast<ANSICHAR>(Url.GetData(), Url.Len()))); 
+	FAnsiString AnsiUrl(StringCast<ANSICHAR>(Url.GetData(), Url.Len()));
+	return Create(MakeConstArrayView(&AnsiUrl, 1));
 }
 
 TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FAnsiString> Urls)
@@ -197,41 +178,47 @@ TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FAnsi
 	FSharedImpl Impl = MakeShared<FImpl>();
 	FString		Reason;
 
-	for (const FAnsiString& Url : Urls)
+	for( int32 Index = 0; Index < Urls.Num(); ++Index)
 	{
-		FAnsiStringView UrlView = Url;
+		FAnsiStringView Url = Urls[Index];
 
-		if (UrlView.EndsWith('/'))
+		if (Url.EndsWith('/'))
 		{
-			UrlView.RemoveSuffix(1);
+			Url.RemoveSuffix(1);
 		}
 
-		if (Private::ValidateUrl(UrlView, Reason) == false)
+		if (Private::ValidateUrl(Url, Reason) == false)
 		{
 			return FIoStatus(EIoErrorCode::InvalidParameter, Reason);
 		}
 
 #if !UE_BUILD_SHIPPING
-		if (Private::ShouldSkipUrl(UrlView))
+		if (Private::ShouldSkipUrl(Url))
 		{
-			UE_LOGFMT(LogIas, Log, "Skipping development CDN '{Url}' when creating HostGroup", UrlView);
-			continue;
+			if (!Impl->HostUrls.IsEmpty() || Urls.Num() - Index > 1)
+			{
+				UE_LOGFMT(LogIas, Log, "Skipping development CDN '{Url}' when creating HostGroup", Url);
+				continue;
+			}
+			else
+			{
+				UE_LOGFMT(LogIas, Warning, "Cannot skip development CDN '{Url}' as it is the last possible url to create the HostGroup", Url);
+			}
 		}
 #endif // !UE_BUILD_SHIPPING
 
 		Impl->HostUrls.Emplace(Url);
 	}
 
-	if (!Impl->HostUrls.IsEmpty())
+	if (Impl->HostUrls.IsEmpty())
 	{
-		Impl->PrimaryIndex = 0;
-		return FOnDemandHostGroup(MoveTemp(Impl));
-	}
-	else
-	{
+		// This branch should not be possible but leaving it just in case
 		Impl->PrimaryIndex = -1;
 		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Alls URLs were filtered out"));
 	}
+	
+	Impl->PrimaryIndex = 0;
+	return FOnDemandHostGroup(MoveTemp(Impl));
 }
 
 TIoStatusOr<FOnDemandHostGroup> FOnDemandHostGroup::Create(TConstArrayView<FString> Urls)

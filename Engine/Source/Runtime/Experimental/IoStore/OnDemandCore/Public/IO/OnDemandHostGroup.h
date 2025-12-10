@@ -39,8 +39,6 @@ public:
 	/** Returns whether the group is empty or not. */
 	UE_API bool IsEmpty() const;
 	/** Create a new host group with the specified URL. */
-	UE_API static TIoStatusOr<FOnDemandHostGroup> Create(FAnsiStringView Url);
-	/** Create a new host group with the specified URL. */
 	UE_API static TIoStatusOr<FOnDemandHostGroup> Create(FStringView Url);
 	/** Create a new host group with the specified URLs. */
 	UE_API static TIoStatusOr<FOnDemandHostGroup> Create(TConstArrayView<FAnsiString> Urls);
