@@ -130,5 +130,5 @@ void FOnDemandInstallRequest::UpdatePriority(int32 NewPriority)
 ////////////////////////////////////////////////////////////////////////////////
 FString LexToString(const UE::IoStore::FOnDemandInternalContentHandle& Handle)
 {
-	return FString::Printf(TEXT("Id=0x%llX DebugName='%s'"), Handle.HandleId(), *Handle.DebugName);
+	return FString::Printf(TEXT("Id=0x%" UPTRINT_X_FMT " DebugName='%s'"), Handle.HandleId(), *Handle.DebugName);
 }
