@@ -70,12 +70,6 @@ public:
 
 	/** Selects the specified composite actors in the layer tree */
 	void SelectCompositeActors(const TArray<TWeakObjectPtr<ACompositeActor>>& InCompositeActors);
-
-	/** Selects all matching composite actors and layers in the tree from the specified list of objects */
-	void SelectObjects(const TArray<UObject*>& InObjects);
-
-	/** Gets a list of the currently selected composite actors and layers in the tree */
-	TArray<UObject*> GetSelectedObjects();
 	
 	/** Computes the minimum height necessary to display the layer tree with all layers visible */
 	float GetMinimumHeight() const;
@@ -138,9 +132,6 @@ private:
 	/** Callback that is raised when the selected items in the tree view change */
 	void OnLayerSelectionChanged(FCompositeActorTreeItemPtr InTreeItem, ESelectInfo::Type SelectInfo);
 
-	/** Invokes the OnSelectionChanged delegate with the appropriate selected layers */
-	void InvokeLayerSelectionChanged();
-	
 	/** Callback that is raised when the tree view filter is changed, applies the new filter to the composite actor tree items */
 	void OnFilterChanged();
 

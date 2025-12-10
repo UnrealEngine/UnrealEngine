@@ -24,12 +24,6 @@ public:
 	// SWidget interface
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	// End of SWidget interface
-
-	/** Selects the specified passes in the pass tree */
-	void SelectPasses(TArray<UCompositePassBase*>& InPasses);
-
-	/** Gets a list of currently selected passes in the pass tree */
-	TArray<UCompositePassBase*> GetSelectedPasses() const;
 	
 private:
 	/** Raised when the selected items in the tree view have changed */

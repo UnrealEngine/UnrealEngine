@@ -7,7 +7,6 @@
 class SWidget;
 class IDetailPropertyRow;
 class IPropertyHandle;
-class SCompositeActorPickerTable;
 class SCompositePlatePassPanel;
 class FMenuBuilder;
 
@@ -25,10 +24,6 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 	// End of IDetailCustomization interface
 
-	bool IsCustomizingObject(UObject* InObject) const;
-	TSharedPtr<SCompositePlatePassPanel> GetPassPanelWidget() const;
-	TSharedPtr<SCompositeActorPickerTable> GetCompositeMeshPickerWidget() const;
-	
 private:
 	/** Customizes the Texture property in UCompositeLayerPlate to add in the media profile source selector */
 	void CustomizeTexturePropertyRow(const TSharedPtr<IPropertyHandle>& InPropertyHandle, IDetailPropertyRow& InPropertyRow);
@@ -59,7 +54,5 @@ private:
 	
 private:
 	TWeakPtr<IDetailLayoutBuilder> CachedDetailBuilder;
-	TWeakPtr<SCompositePlatePassPanel> PassPanel;
-	TWeakPtr<SCompositeActorPickerTable> CompositeMeshPicker;
 	TSharedPtr<IPropertyHandle> TexturePropertyHandle;
 };

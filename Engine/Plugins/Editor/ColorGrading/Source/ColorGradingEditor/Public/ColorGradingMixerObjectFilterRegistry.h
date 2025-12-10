@@ -5,7 +5,6 @@
 #include "GameFramework/Actor.h"
 #include "HAL/Platform.h"
 #include "SceneOutlinerDragDrop.h"
-#include "ObjectFilter/ObjectMixerEditorActorSubObject.h"
 #include "Templates/SubclassOf.h"
 
 #define UE_API COLORGRADINGEDITOR_API
@@ -28,9 +27,6 @@ public:
 	 */
 	virtual bool IsActorAssociated(UObject* ParentObject, AActor* AssociatedActor) const { return false; }
 
-	/** Generate a list of additional sub-objects to include as children in the ObjectMixer hierarchy for the given object */
-	virtual TArray<FObjectMixerEditorActorSubObject> GetActorSubObjects(UObject* ParentObject) const { return {}; }
-
 	/** 
 	 * If true, this has custom handling for drop operations and will override the hierarchy's default behaviour with the ValidateDrop
 	 * and OnDrop functions.
@@ -51,29 +47,6 @@ public:
 };
 
 DECLARE_DELEGATE_RetVal(TSharedRef<IColorGradingMixerObjectHierarchyConfig>, FGetObjectHierarchyConfig);
-
-/** Interface for custom selection handlers that can receive selection events from the color grading drawer's mixer */
-struct IColorGradingMixerSelectionHandler : public TSharedFromThis<IColorGradingMixerSelectionHandler>
-{
-public:
-	DECLARE_DELEGATE(FOnSelectionChanged);
-
-	virtual ~IColorGradingMixerSelectionHandler() = default;
-	
-	/** Returns true if this handler can handle synchronizing the specified object */
-	virtual bool CanSelectSubObject(const UObject* InObject) { return false; }
-	
-	/** Called when the color grading mixer synchronizes its selection to the rest of the editor */
-	virtual void SelectSubObjects(const TArray<UObject*>& InSelectedObjects, bool bShouldSelect, bool bSelectEvenIfHidden) const { }
-
-	/** Called when the color grading mixer synchronizes its selection from selected objects in the editor. Retrieves a list of all sub-objects selected in the editor */
-	virtual TArray<UObject*> GetSelectedSubObjectsInEditor() const { return {}; }
-
-	/** Delegate that can be invoked to cause the color grading mixer to re-synchronize its selection to the editor's selection */
-	FOnSelectionChanged OnSelectionChanged;
-};
-
-DECLARE_DELEGATE_RetVal(TSharedRef<IColorGradingMixerSelectionHandler>, FGetSelectionHandler);
 
 /**
  * Contains functions for controlling which classes can be managed from the Color Grading panel's ObjectMixer-based hierarchy panel
@@ -103,15 +76,6 @@ public:
 		ActorClassesToPlace.Add(Class);
 	}
 
-	/**
-	 * Registers a new selection handler with the color drawer that will receive selection related events from the drawer's mixer
-	 * @param InCreateHandlerDelegate A delegate that is invoked to create the selection handler when needed
-	 */
-	static void RegisterSelectionHandler(FGetSelectionHandler InCreateHandlerDelegate)
-	{
-		SelectionHandlers.Add(InCreateHandlerDelegate);	
-	}
-	
 	/** Get the set of object classes that can be seen in a Color Grading panel's object list */
 	static const TSet<UClass*>& GetObjectClassesToFilter() { return ObjectClassesToFilter; }
 
@@ -121,9 +85,6 @@ public:
 	/** Get the hierarchy configuration for a class, or null if none was provided */
 	static UE_API const IColorGradingMixerObjectHierarchyConfig* GetClassHierarchyConfig(TSubclassOf<AActor> Class);
 
-	/** Instantiates a list of all selection handlers that have been registered to the color grading drawer */
-	static TArray<TSharedPtr<IColorGradingMixerSelectionHandler>> CreateSelectionHandlers();
-	
 private:
 	/** Set of classes that can be seen in the object panel */
 	UE_API inline static TSet<UClass*> ObjectClassesToFilter;
@@ -136,9 +97,6 @@ private:
 
 	/** Map from object class to hierarchy configuration instance. If null, none exist for the class */
 	UE_API inline static TMap<TWeakObjectPtr<UClass>, TSharedPtr<IColorGradingMixerObjectHierarchyConfig>> HierarchyConfigInstances;
-
-	/** List of handlers that process custom selection synchronization for specific color gradable objects */
-	UE_API inline static TArray<FGetSelectionHandler> SelectionHandlers;
 };
 
 #undef UE_API

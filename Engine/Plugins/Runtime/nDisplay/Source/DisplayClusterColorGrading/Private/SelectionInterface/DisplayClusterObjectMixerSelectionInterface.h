@@ -17,10 +17,8 @@ public:
 	//~ Begin IObjectMixerSelectionInterface interface
 	virtual void SelectActors(const TArray<AActor*>& InSelectedActors, bool bShouldSelect, bool bSelectEvenIfHidden) override;
 	virtual void SelectComponents(const TArray<UActorComponent*>& InSelectedComponents, bool bShouldSelect, bool bSelectEvenIfHidden) override;
-	virtual void SelectSubObjects(const TArray<UObject*>& InSelectedSubObjects, bool bShouldSelect, bool bSelectEvenIfHidden) override { }
 	virtual TArray<AActor*> GetSelectedActors() const override;
 	virtual TArray<UActorComponent*> GetSelectedComponents() const override;
-	virtual TArray<UObject*> GetSelectedSubObjects() const override { return { }; }
 	virtual FOnSelectionChanged& OnSelectionChanged() override { return SelectionChanged; }
 	//~ End IObjectMixerSelectionInterface interface
 

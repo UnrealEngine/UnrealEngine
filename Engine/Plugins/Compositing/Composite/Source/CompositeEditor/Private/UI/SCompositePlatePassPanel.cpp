@@ -6,7 +6,6 @@
 #include "DetailsViewArgs.h"
 #include "PropertyEditorModule.h"
 #include "PropertyPath.h"
-#include "SCompositeEditorPanel.h"
 #include "SCompositePassTree.h"
 #include "Customizations/CompositePassBaseCustomization.h"
 #include "Layers/CompositeLayerPlate.h"
@@ -80,24 +79,6 @@ void SCompositePlatePassPanel::Tick(const FGeometry& AllottedGeometry, const dou
 	}
 }
 
-void SCompositePlatePassPanel::SelectPasses(TArray<UCompositePassBase*>& InPasses)
-{
-	if (TreeView.IsValid())
-	{
-		TreeView->SelectPasses(InPasses);
-	}
-}
-
-TArray<UCompositePassBase*> SCompositePlatePassPanel::GetSelectedPasses() const
-{
-	if (TreeView)
-	{
-		return TreeView->GetSelectedPasses();
-	}
-
-	return { };
-}
-
 void SCompositePlatePassPanel::OnTreeViewSelectionChanged(const TArray<UObject*>& Objects)
 {
 	if (!DetailsView.IsValid())
@@ -106,7 +87,5 @@ void SCompositePlatePassPanel::OnTreeViewSelectionChanged(const TArray<UObject*>
 	}
 
 	DetailsView->SetObjects(Objects);
-
-	SCompositeEditorPanel::GetOnSelectionChanged().Broadcast();
 }
 

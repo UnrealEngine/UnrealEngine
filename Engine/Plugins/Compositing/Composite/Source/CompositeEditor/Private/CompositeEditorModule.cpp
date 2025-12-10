@@ -2,8 +2,6 @@
 
 #include "CompositeEditorModule.h"
 
-#include "ColorGradingEditorDataModel.h"
-#include "ColorGradingMixerObjectFilterRegistry.h"
 #include "Editor.h"
 #include "EngineUtils.h"
 #include "HoldoutCompositeComponent.h"
@@ -19,9 +17,6 @@
 #include "CompositeEditorCommands.h"
 #include "CompositeEditorStyle.h"
 #include "PropertyEditorModule.h"
-#include "ColorGradingDrawer/ColorGradingDataModelGenerator_Composite.h"
-#include "ColorGradingDrawer/ColorGradingHierarchyConfig_Composite.h"
-#include "ColorGradingDrawer/ColorGradingSelectionHandler_Composite.h"
 #include "Customizations/CompositeActorCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
@@ -32,7 +27,7 @@
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerSingleLightShadow.h"
-#include "Passes/CompositePassColorGrading.h"
+#include "Misc/MessageDialog.h"
 #include "UI/SCompositeEditorPanel.h"
 
 #define LOCTEXT_NAMESPACE "CompositeEditorModule"
@@ -50,18 +45,6 @@ void FCompositeEditorModule::StartupModule()
 	
 	RegisterTabSpawners();
 	RegisterCustomizations();
-
-	FColorGradingEditorDataModel::RegisterColorGradingDataModelGenerator<UCompositePassColorGrading>(
-		FGetDetailsDataModelGenerator::CreateStatic(&FColorGradingDataModelGenerator_Composite::MakeInstance));
-	
-	FColorGradingMixerObjectFilterRegistry::RegisterActorClassToPlace(ACompositeActor::StaticClass());
-
-	FColorGradingMixerObjectFilterRegistry::RegisterObjectClassToFilter(
-		ACompositeActor::StaticClass(),
-		FGetObjectHierarchyConfig::CreateStatic(&FColorGradingHierarchyConfig_Composite::MakeInstance)
-	);
-
-	FColorGradingMixerObjectFilterRegistry::RegisterSelectionHandler(FGetSelectionHandler::CreateStatic(&FColorGradingSelectionHandler_Composite::MakeInstance));
 }
 
 void FCompositeEditorModule::ShutdownModule()

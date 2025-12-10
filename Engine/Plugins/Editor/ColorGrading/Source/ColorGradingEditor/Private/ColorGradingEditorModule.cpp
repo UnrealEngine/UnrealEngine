@@ -11,7 +11,6 @@
 
 #include "Camera/CameraActor.h"
 #include "CineCameraActor.h"
-#include "ColorGradingMixerSelectionInterface.h"
 #include "Engine/PostProcessVolume.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "LevelEditor.h"
@@ -73,8 +72,7 @@ TSharedRef<SDockTab> FColorGradingEditorModule::SpawnMainPanelTab(const FSpawnTa
 {
 	if (!MainPanel.IsValid())
 	{
-		SAssignNew(MainPanel, SColorGradingPanel)
-		.SelectionInterface(MakeShared<FColorGradingMixerSelectionInterface>());
+		SAssignNew(MainPanel, SColorGradingPanel);
 	}
 
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab).TabRole(ETabRole::NomadTab);

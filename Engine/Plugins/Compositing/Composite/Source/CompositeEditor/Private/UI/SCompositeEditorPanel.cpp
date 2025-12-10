@@ -11,12 +11,9 @@
 #include "IDetailCustomization.h"
 #include "LevelEditor.h"
 #include "SCompositePanelLayerTree.h"
-#include "SCompositePlatePassPanel.h"
 #include "ScopedTransaction.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
-#include "Customizations/CompositeLayerPlateCustomization.h"
-#include "Layers/CompositeLayerPlate.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboBox.h"
@@ -412,38 +409,6 @@ void SCompositeEditorPanel::UnregisterTabSpawner()
 	}
 }
 
-void SCompositeEditorPanel::UpdateActivePanelSelection(const TArray<UObject*>& InSelection)
-{
-	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
-	if (TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager())
-	{
-		if (TSharedPtr<SDockTab> Tab = LevelEditorTabManager->TryInvokeTab(CompositingEditorPanel::CompositeEditorTabName))
-		{
-			if (TSharedPtr<SCompositeEditorPanel> CompositePanel = StaticCastSharedPtr<SCompositeEditorPanel>(Tab->GetContent().ToSharedPtr()))
-			{
-				CompositePanel->SelectObjects(InSelection);
-			}
-		}
-	}
-}
-
-TArray<UObject*> SCompositeEditorPanel::GetActivePanelSelection()
-{
-	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
-	if (TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager())
-	{
-		if (TSharedPtr<SDockTab> Tab = LevelEditorTabManager->TryInvokeTab(CompositingEditorPanel::CompositeEditorTabName))
-		{
-			if (TSharedPtr<SCompositeEditorPanel> CompositePanel = StaticCastSharedPtr<SCompositeEditorPanel>(Tab->GetContent().ToSharedPtr()))
-			{
-				return CompositePanel->GetSelectedObjects();
-			}
-		}
-	}
-
-	return { };
-}
-
 void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 {
 	FDetailsViewArgs DetailsViewArgs;
@@ -456,10 +421,6 @@ void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 	{
 		return MakeShared<FCompositeActorPanelDetailCustomization>();
 	}));
-
-	// Create an instanced version of the plate customization so that a pointer to it can be stored and accessed later
-	DetailsView->RegisterInstancedCustomPropertyLayout(UCompositeLayerPlate::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateSP(this, &SCompositeEditorPanel::CreateCustomization<UCompositeLayerPlate, FCompositeLayerPlateCustomization>));
 	
 	ChildSlot
 	[
@@ -490,127 +451,12 @@ void SCompositeEditorPanel::SelectCompositeActors(const TArray<TWeakObjectPtr<AC
 	}
 }
 
-void SCompositeEditorPanel::SelectObjects(const TArray<UObject*>& InSelection)
-{
-	TArray<UObject*> CompositeActorsAndLayers;
-	TMap<UCompositeLayerBase*, TArray<UCompositePassBase*>> CompositePasses;
-
-	for (UObject* Object : InSelection)
-	{
-		if (!Object)
-		{
-			continue;
-		}
-		
-		if (Object->IsA<ACompositeActor>() || Object->IsA<UCompositeLayerBase>())
-		{
-			CompositeActorsAndLayers.Add(Object);
-		}
-
-		if (UCompositePassBase* Pass = Cast<UCompositePassBase>(Object))
-		{
-			if (UCompositeLayerBase* ParentLayer = Pass->GetTypedOuter<UCompositeLayerBase>())
-			{
-				CompositeActorsAndLayers.Add(ParentLayer);
-
-				if (!CompositePasses.Contains(ParentLayer))
-				{
-					CompositePasses.Add(ParentLayer);
-				}
-				
-				CompositePasses[ParentLayer].Add(Pass);
-			}
-		}
-	}
-	
-	if (LayerTree.IsValid())
-	{
-		LayerTree->SelectObjects(CompositeActorsAndLayers);
-	}
-
-	for (const TPair<UCompositeLayerBase*, TArray<UCompositePassBase*>>& PassesForLayer : CompositePasses)
-	{
-		UCompositeLayerBase* Layer = PassesForLayer.Key;
-		TArray<UCompositePassBase*> Passes = PassesForLayer.Value;
-		
-		if (UCompositeLayerPlate* PlateOwner = Cast<UCompositeLayerPlate>(Layer))
-		{
-			if (!InstancedCustomizations.Contains(UCompositeLayerPlate::StaticClass()))
-			{
-				continue;
-			}
-
-			TWeakPtr<IDetailCustomization>* Customization = InstancedCustomizations[UCompositeLayerPlate::StaticClass()].FindByPredicate([PlateOwner](const TWeakPtr<IDetailCustomization>& Customization)
-			{
-				if (TSharedPtr<IDetailCustomization> PinnedCustomization = Customization.Pin())
-				{
-					if (TSharedPtr<FCompositeLayerPlateCustomization> PlateCustomization = StaticCastSharedPtr<FCompositeLayerPlateCustomization>(PinnedCustomization))
-					{
-						return PlateCustomization->IsCustomizingObject(PlateOwner);
-					}
-				}
-
-				return false;
-			});
-
-			if (Customization)
-			{
-				if (TSharedPtr<FCompositeLayerPlateCustomization> PlateCustomization = StaticCastSharedPtr<FCompositeLayerPlateCustomization>(Customization->Pin()))
-				{
-					if (TSharedPtr<SCompositePlatePassPanel> PassPanel = PlateCustomization->GetPassPanelWidget())
-					{
-						PassPanel->SelectPasses(Passes);
-					}
-				}
-			}
-		}
-	}
-}
-
-TArray<UObject*> SCompositeEditorPanel::GetSelectedObjects() const
-{
-	TArray<UObject*> SelectedObjects;
-	if (LayerTree.IsValid())
-	{
-		SelectedObjects.Append(LayerTree->GetSelectedObjects());
-	}
-
-	for (const TTuple<UClass*, TArray<TWeakPtr<IDetailCustomization>>>& CustomizationsForClass : InstancedCustomizations)
-	{
-		if (CustomizationsForClass.Key == UCompositeLayerPlate::StaticClass())
-		{
-			for (const TWeakPtr<IDetailCustomization>& Customization : CustomizationsForClass.Value)
-			{
-				if (!Customization.IsValid())
-				{
-					continue;
-				}
-
-				if (TSharedPtr<FCompositeLayerPlateCustomization> PlateCustomization = StaticCastSharedPtr<FCompositeLayerPlateCustomization>(Customization.Pin()))
-				{
-					if (TSharedPtr<SCompositePlatePassPanel> PassPanel = PlateCustomization->GetPassPanelWidget())
-					{
-						SelectedObjects.Append(PassPanel->GetSelectedPasses());
-					}
-				}
-			}
-		}
-	}
-	
-	return SelectedObjects;
-}
-
 void SCompositeEditorPanel::OnLayerSelectionChanged(const TArray<UObject*>& SelectedLayers)
 {
 	if (DetailsView.IsValid())
 	{
-		// Clear all stored customizations before changing the details view's objects, as it will recreate any customizations it needs
-		InstancedCustomizations.Empty();
-		
 		DetailsView->SetObjects(SelectedLayers);
 	}
-
-	GetOnSelectionChanged().Broadcast();
 }
 
 float SCompositeEditorPanel::GetLayerTreeMinHeight() const

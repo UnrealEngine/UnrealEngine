@@ -58,14 +58,6 @@ protected:
 	bool CreateAssociatedActorItems(AActor* Actor, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const;
 
 	/**
-	 * Create all subobject items for an actor and place them in OutItems.
-	 * @param Actor The actor to get subobjects for
-	 * @param OutItems The resulting list of tree items
-	 * @return true if any items would have been returned before filtering
-	 */
-	bool CreateSubObjectItems(AActor* Actor, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const;
-	
-	/**
 	 * Create all component items for an actor if we are showing components and place them in OutItems. Items not added if filtered out.
 	 * If components are returned or would be returned before filters, the Actor will be added at the beginning of the array.
 	 */

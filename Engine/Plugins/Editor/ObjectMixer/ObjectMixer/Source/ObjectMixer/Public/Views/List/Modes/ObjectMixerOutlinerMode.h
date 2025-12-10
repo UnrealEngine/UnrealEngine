@@ -68,11 +68,6 @@ namespace ObjectMixerOutliner
 	{
 		bool operator()(TWeakPtr<ISceneOutlinerTreeItem> Item, FFolder& DataOut) const;
 	};
-
-	struct FObjectSelector
-	{
-		bool operator()(TWeakPtr<ISceneOutlinerTreeItem> Item, UObject*& OutObject);
-	};
 }
 
 USTRUCT()
@@ -198,7 +193,6 @@ public:
 	virtual bool IsInteractive() const override { return true; }
 	UE_API virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	UE_API virtual void Rebuild() override;
-	UE_API virtual int32 GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const override;
 	UE_API virtual FCreateSceneOutlinerMode CreateFolderPickerMode(const FFolder::FRootObject& InRootObject = FFolder::GetInvalidRootObject()) const override;
 	UE_API virtual void CreateViewContent(FMenuBuilder& MenuBuilder) override;
 	UE_API virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
@@ -318,7 +312,6 @@ protected:
 	UE_API bool HasComponentSelectionChanged(TArray<UActorComponent*>& OutSelectedComponents, bool& bOutAreAnyInPIE);
 	UE_API void SelectActorsInEditor(const TArray<AActor*>& InSelectedActors, bool bShouldSelect, bool bSelectEvenIfHidden);
 	UE_API void SelectComponentsInEditor(const TArray<UActorComponent*>& InSelectedComponents, bool bShouldSelect, bool bSelectEvenIfHidden);
-	UE_API void SelectSubObjectsInEditor(const TArray<UObject*>& InSelectedSubObjects, bool bShouldSelect, bool bSelectEvenIfHidden);
 	UE_API void SelectActorsInMixer(const TArray<AActor*>& InSelectedActors, bool bShouldSelect, bool bSelectEvenIfHidden);
 	UE_API void SelectComponentsInMixer(const TArray<UActorComponent*>& InSelectedComponents, bool bShouldSelect, bool bSelectEvenIfHidden);
 
@@ -327,9 +320,6 @@ protected:
 
 	/** Get the list of components selected in the editor */
 	UE_API TArray<UActorComponent*> GetSelectedComponentsInEditor() const;
-
-	/** Gets the list of actor sub-objects that are selected in the editor. */
-	UE_API TArray<UObject*> GetSelectedSubObjectsInEditor() const;
 
 	/** Check if an object is a member of one of the classes our list model is filtered to */
 	UE_API bool GetIsObjectOfFilteredClass(const UObject* Object) const;
@@ -346,9 +336,6 @@ protected:
 	/** Synchronize both the actor and component selection with the editor, with components taking priority over actors */
 	UE_API void SynchronizeComponentAndActorSelection();
 	UE_API void SynchronizeSelectedActorDescs();
-
-	/** Synchronizes the object mixer's selection with any sub-objects selected elsewhere in the editor */
-	UE_API void SynchronizeSubObjectSelection();
 
 	UE_API void OnActorEditorContextSubsystemChanged();
 

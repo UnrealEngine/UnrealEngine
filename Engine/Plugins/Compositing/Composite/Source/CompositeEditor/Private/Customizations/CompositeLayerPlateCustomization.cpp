@@ -96,7 +96,7 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 		ActorListGroup.AddWidgetRow()
 		.WholeRowContent()
 		[
-			SAssignNew(CompositeMeshPicker, SCompositeActorPickerTable, ActorListRef)
+			SNew(SCompositeActorPickerTable, ActorListRef)
 			.OnExtendAddMenu(this, &FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu)
 			.OnLayoutSizeChanged(this, &FCompositeLayerPlateCustomization::OnLayoutSizeChanged)
 			.ShowApplyMaterialSection(true)
@@ -107,7 +107,7 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 		PassesGroup.AddWidgetRow()
 		.WholeRowContent()
 		[
-			SAssignNew(PassPanel, SCompositePlatePassPanel, Plate)
+			SNew(SCompositePlatePassPanel, Plate)
 			.OnLayoutSizeChanged(this, &FCompositeLayerPlateCustomization::OnLayoutSizeChanged)
 		];
 	}  
@@ -128,29 +128,6 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		];
 	}
-}
-
-bool FCompositeLayerPlateCustomization::IsCustomizingObject(UObject* InObject) const
-{
-	if (TSharedPtr<IDetailLayoutBuilder> Builder = CachedDetailBuilder.Pin())
-	{
-		TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
-		Builder->GetObjectsBeingCustomized(ObjectsBeingCustomized);
-
-		return ObjectsBeingCustomized.Contains(InObject);
-	}
-
-	return false;
-}
-
-TSharedPtr<SCompositePlatePassPanel> FCompositeLayerPlateCustomization::GetPassPanelWidget() const
-{
-	return PassPanel.Pin();
-}
-
-TSharedPtr<SCompositeActorPickerTable> FCompositeLayerPlateCustomization::GetCompositeMeshPickerWidget() const
-{
-	return CompositeMeshPicker.Pin();
 }
 
 void FCompositeLayerPlateCustomization::CustomizeTexturePropertyRow(const TSharedPtr<IPropertyHandle>& InPropertyHandle, IDetailPropertyRow& InPropertyRow)

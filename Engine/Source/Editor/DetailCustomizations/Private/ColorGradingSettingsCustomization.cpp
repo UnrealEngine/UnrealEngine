@@ -37,7 +37,7 @@ void FColorGradingSettingsCustomization::CustomizeChildren(TSharedRef<IPropertyH
 	for (uint32 Index = 0; Index < NumChildProperties; ++Index)
 	{
 		TSharedPtr<IPropertyHandle> ChildHandle = PropertyHandle->GetChildHandle(Index);
-		if (!ChildHandle.IsValid() || !ChildHandle->IsValidHandle() || ChildHandle->IsCustomized())
+		if (!ChildHandle.IsValid() || !ChildHandle->IsValidHandle())
 		{
 			continue;
 		}

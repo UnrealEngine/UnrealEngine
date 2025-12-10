@@ -72,11 +72,6 @@ bool UObjectMixerObjectFilter::IsActorAssociated(AActor* Actor, AActor* Associat
 	return false;
 }
 
-TArray<FObjectMixerEditorActorSubObject> UObjectMixerObjectFilter::GetActorSubObjects(AActor* InActor) const
-{
-	return {};
-}
-
 bool UObjectMixerObjectFilter::HasCustomDropHandling(const ISceneOutlinerTreeItem& DropTarget) const
 {
 	return false;

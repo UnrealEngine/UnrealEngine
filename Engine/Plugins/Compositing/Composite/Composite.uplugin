@@ -57,15 +57,5 @@
 			"TargetAllowList": [ "Editor" ],
 			"Enabled": true
 		},
-		{
-			"Name": "ObjectMixer",
-			"TargetAllowList": [ "Editor" ],
-			"Enabled": true
-		},
-		{
-			"Name": "ColorGrading",
-			"TargetAllowList": [ "Editor" ],
-			"Enabled": true
-		}
 	]
 }

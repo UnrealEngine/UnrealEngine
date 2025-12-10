@@ -27,18 +27,3 @@ const IColorGradingMixerObjectHierarchyConfig* FColorGradingMixerObjectFilterReg
 	HierarchyConfigInstances.Add(Class, nullptr);
 	return nullptr;
 }
-
-TArray<TSharedPtr<IColorGradingMixerSelectionHandler>> FColorGradingMixerObjectFilterRegistry::CreateSelectionHandlers()
-{
-	TArray<TSharedPtr<IColorGradingMixerSelectionHandler>> Handlers;
-
-	for (const FGetSelectionHandler& CreateHandlerDelegate : SelectionHandlers)
-	{
-		if (CreateHandlerDelegate.IsBound())
-		{
-			Handlers.Add(CreateHandlerDelegate.Execute());
-		}
-	}
-
-	return Handlers;
-}

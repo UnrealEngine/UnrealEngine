@@ -57,8 +57,6 @@
 #include "Styling/StyleColors.h"
 #include "Subsystems/ActorEditorContextSubsystem.h"
 #include "ToolMenus.h"
-#include "Views/List/RowTypes/ObjectMixerEditorListRowContainer.h"
-#include "Views/List/RowTypes/ObjectMixerEditorListRowUObject.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
@@ -202,28 +200,6 @@ namespace ObjectMixerOutliner
 					}
 				}
 			}
-			else if (FObjectMixerEditorListRowUObject* ObjectItem = ItemPtr->CastTo<FObjectMixerEditorListRowUObject>())
-			{
-				if (UObject* Object = ObjectItem->ObjectSoftPtr.Get())
-				{
-					if (AActor* Actor = Object->GetTypedOuter<AActor>())
-					{
-						ActorPtrOut = Actor;
-						return true;
-					}					
-				}
-			}
-			else if (FObjectMixerEditorListRowContainer* ContainerItem = ItemPtr->CastTo<FObjectMixerEditorListRowContainer>())
-			{
-				if (UObject* PropertyOwner = ContainerItem->GetPropertyOwner())
-				{
-					if (AActor* Actor = PropertyOwner->GetTypedOuter<AActor>())
-					{
-						ActorPtrOut = Actor;
-						return true;
-					}
-				}
-			}
 		}
 
 		return false;
@@ -253,54 +229,6 @@ namespace ObjectMixerOutliner
 				return true;
 			}
 		}
-		return false;
-	}
-
-	bool FObjectSelector::operator()(TWeakPtr<ISceneOutlinerTreeItem> Item, UObject*& OutObject)
-	{
-		if (TSharedPtr<ISceneOutlinerTreeItem> ItemPtr = Item.Pin())
-		{
-			if (FObjectMixerEditorListRowActor* ActorItem = ItemPtr->CastTo<FObjectMixerEditorListRowActor>())
-			{
-				if (ActorItem->IsValid())
-				{
-					if (AActor* Actor = ActorItem->Actor.Get())
-					{
-						OutObject = Actor;
-						return true;
-					}
-				}
-			}
-			// If a component is selected, we meant for the owning actor to be selected
-			else if (FComponentTreeItem* ComponentItem = ItemPtr->CastTo<FComponentTreeItem>())
-			{
-				if (ComponentItem->IsValid())
-				{
-					if (UActorComponent* ActorComponent = ComponentItem->Component.Get())
-					{
-						OutObject = ActorComponent;
-						return true;
-					}
-				}
-			}
-			else if (FObjectMixerEditorListRowUObject* ObjectItem = ItemPtr->CastTo<FObjectMixerEditorListRowUObject>())
-			{
-				if (UObject* Object = ObjectItem->ObjectSoftPtr.Get())
-				{
-					OutObject = Object;
-					return true;			
-				}
-			}
-			else if (FObjectMixerEditorListRowContainer* ContainerItem = ItemPtr->CastTo<FObjectMixerEditorListRowContainer>())
-			{
-				if (UObject* PropertyOwner = ContainerItem->GetPropertyOwner())
-				{
-					OutObject = PropertyOwner;
-					return true;
-				}
-			}
-		}
-		
 		return false;
 	}
 }
@@ -792,9 +720,6 @@ void FObjectMixerOutlinerMode::SynchronizeAllSelectionsToEditor()
 			SelectComponentsInEditor(SelectedComponents, true, true);
 		}
 	}
-
-	TArray<UObject*> SelectedObjects = SceneOutliner->GetSelection().GetData<UObject*>(ObjectMixerOutliner::FObjectSelector());
-	SelectSubObjectsInEditor(SelectedObjects, true, true);	
 }
 
 bool FObjectMixerOutlinerMode::HasActorSelectionChanged(TArray<AActor*>& OutSelectedActors, bool& bOutAreAnyInPIE)
@@ -906,17 +831,6 @@ void FObjectMixerOutlinerMode::SelectComponentsInEditor(const TArray<UActorCompo
 	}
 }
 
-void FObjectMixerOutlinerMode::SelectSubObjectsInEditor(const TArray<UObject*>& InSelectedSubObjects, bool bShouldSelect, bool bSelectEvenIfHidden)
-{
-	if (TSharedPtr<FObjectMixerEditorList> PinnedList = GetListModelPtr().Pin())
-	{
-		if (PinnedList->GetSelectionInterface().IsValid())
-		{
-			PinnedList->GetSelectionInterface()->SelectSubObjects(InSelectedSubObjects, bShouldSelect, bSelectEvenIfHidden);
-		}
-	}
-}
-
 void FObjectMixerOutlinerMode::SelectActorsInMixer(const TArray<AActor*>& InSelectedActors, bool bShouldSelect, bool bSelectEvenIfHidden)
 {
 	TArray<FSceneOutlinerTreeItemPtr> ItemsToSelect;
@@ -989,19 +903,6 @@ TArray<UActorComponent*> FObjectMixerOutlinerMode::GetSelectedComponentsInEditor
 	}
 
 	return TArray<UActorComponent*>();
-}
-
-TArray<UObject*> FObjectMixerOutlinerMode::GetSelectedSubObjectsInEditor() const
-{
-	if (TSharedPtr<FObjectMixerEditorList> PinnedList = GetListModelPtr().Pin())
-	{
-		if (PinnedList->GetSelectionInterface().IsValid())
-		{
-			return PinnedList->GetSelectionInterface()->GetSelectedSubObjects();
-		}
-	}
-
-	return TArray<UObject*>();
 }
 
 bool FObjectMixerOutlinerMode::GetIsObjectOfFilteredClass(const UObject* Object) const
@@ -1199,28 +1100,6 @@ void FObjectMixerOutlinerMode::Rebuild()
 	}
 
 	SceneOutliner->FullRefresh();
-}
-
-int32 FObjectMixerOutlinerMode::GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const
-{
-	if (Item.IsA<FWorldTreeItem>())
-	{
-		return EItemSortOrder::World;
-	}
-	else if (Item.IsA<FLevelTreeItem>())
-	{
-		return EItemSortOrder::Level;
-	}
-	else if (Item.IsA<FFolderTreeItem>())
-	{
-		return EItemSortOrder::Folder;
-	}
-	else if (Item.IsA<FActorTreeItem>() || Item.IsA<FComponentTreeItem>() || Item.IsA<FActorDescTreeItem>())
-	{
-		return EItemSortOrder::Actor;
-	}
-
-	return 40;
 }
 
 FText FObjectMixerOutlinerMode::GetStatusText() const
@@ -2649,64 +2528,6 @@ void FObjectMixerOutlinerMode::SynchronizeSelectedActorDescs()
 	}
 }
 
-void FObjectMixerOutlinerMode::SynchronizeSubObjectSelection()
-{
-	TArray<UObject*> SelectedSubObjects = GetSelectedSubObjectsInEditor();
-
-	if (SelectedSubObjects.IsEmpty())
-	{
-		return;
-	}
-
-	const FSceneOutlinerItemSelection Selection = SceneOutliner->GetSelection();
-
-	// Deselect any object rows that are not in the current selection
-	Selection.ForEachItem<FObjectMixerEditorListRowUObject>([this, &SelectedSubObjects](FObjectMixerEditorListRowUObject& Item)
-	{
-		if (!Item.ObjectSoftPtr.IsValid() || !SelectedSubObjects.Contains(Item.ObjectSoftPtr.Get()))
-		{
-			SceneOutliner->SetItemSelection(Item.AsShared(), false);
-		}
-	});
-
-	// Deselect any parent actors of the selected sub-objects to alleviate any multi-select issues
-	TArray<AActor*> OwningActors;
-	Algo::Transform(SelectedSubObjects, OwningActors, [](const UObject* Object)
-	{
-		return Object->GetTypedOuter<AActor>();
-	});
-	
-	Selection.ForEachItem<FActorTreeItem>([this, &OwningActors](FActorTreeItem& Item)
-	{
-		if (Item.Actor.IsValid() && OwningActors.Contains(Item.Actor.Get()))
-		{
-			SceneOutliner->SetItemSelection(Item.AsShared(), false);
-		}
-	});
-	
-	bool bSelectorInSelectionSet = false;
-
-	TArray<FSceneOutlinerTreeItemPtr> SelectedItems;
-	for (UObject* SubObject : SelectedSubObjects)
-	{
-		if (FSceneOutlinerTreeItemPtr ObjectItem = SceneOutliner->GetTreeItem(SubObject))
-		{
-			if (!bSelectorInSelectionSet && SceneOutliner->HasSelectorFocus(ObjectItem))
-			{
-				bSelectorInSelectionSet = true;
-			}
-
-			SelectedItems.Add(ObjectItem);
-		}
-	}
-
-	// If NOT bSelectorInSelectionSet then we want to just move the selector to the first selected item.
-	ESelectInfo::Type SelectInfo = bSelectorInSelectionSet ? ESelectInfo::Direct : ESelectInfo::OnMouseClick;
-	SceneOutliner->AddToSelection(SelectedItems, SelectInfo);
-
-	FSceneOutlinerDelegates::Get().SelectionChanged.Broadcast();
-}
-
 FSceneOutlinerDragValidationInfo FObjectMixerOutlinerMode::ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const
 {
 	if (const UObjectMixerObjectFilter* Filter = GetListModelPtr().Pin()->GetMainObjectFilterInstance())
@@ -3581,7 +3402,6 @@ void FObjectMixerOutlinerMode::SynchronizeSelection()
 	{
 		SynchronizeComponentAndActorSelection();
 		SynchronizeSelectedActorDescs();
-		SynchronizeSubObjectSelection();
 	}
 	else
 	{

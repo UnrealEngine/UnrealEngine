@@ -29,7 +29,6 @@
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Modules/ModuleManager.h"
 #include "SceneOutlinerFwd.h"
-#include "Views/List/RowTypes/ObjectMixerEditorListRowContainer.h"
 #include "WorldPartition/ActorDescContainerInstanceCollection.h"
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
@@ -427,99 +426,6 @@ FSceneOutlinerTreeItemPtr FObjectMixerOutlinerHierarchy::FindOrCreateParentItem(
 			}
 		}
 	}
-	else if (const FObjectMixerEditorListRowUObject* ObjectItem = Item.CastTo<FObjectMixerEditorListRowUObject>())
-	{
-		if (UObject* Object = ObjectItem->ObjectSoftPtr.Get())
-		{
-			UObject* ParentObject = ObjectItem->bIncludeObjectStack ? Object->GetOuter() : Object->GetTypedOuter<AActor>();
-			if (ParentObject)
-			{
-				if (ObjectItem->ContainerProperty != NAME_None)
-				{
-					FSceneOutlinerTreeItemID ContainerRowId = HashCombineFast(GetTypeHash(ParentObject), GetTypeHash(ObjectItem->ContainerProperty));
-					if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(ContainerRowId))
-					{
-						return *ParentItem;
-					}
-					else if (bCreate)
-					{
-						if (FSceneOutlinerTreeItemPtr ContainerItem =
-							Mode->CreateItemFor<FObjectMixerEditorListRowContainer>(
-								FObjectMixerEditorListRowContainer(ParentObject, ObjectItem->ContainerProperty, GetCastedMode()->GetSceneOutliner()), true))
-						{
-							return ContainerItem;
-						}
-					}
-
-					return nullptr;
-				}
-				
-				if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(ParentObject))
-				{
-					return *ParentItem;
-				}
-				else if (bCreate)
-				{
-					if (ParentObject->IsA<AActor>())
-					{
-						if (FSceneOutlinerTreeItemPtr ActorItem =
-								Mode->CreateItemFor<FObjectMixerEditorListRowActor>(
-									FObjectMixerEditorListRowActor(Cast<AActor>(ParentObject), GetCastedMode()->GetSceneOutliner()), true))
-						{
-							return ActorItem;
-						}
-					}
-					else
-					{
-						if (TSharedPtr<FObjectMixerEditorListRowUObject> ParentObjectItem =
-							StaticCastSharedPtr<FObjectMixerEditorListRowUObject>(Mode->CreateItemFor<FObjectMixerEditorListRowUObject>(
-								FObjectMixerEditorListRowUObject(ParentObject, GetCastedMode()->GetSceneOutliner()), true)))
-						{
-							ParentObjectItem->bIncludeObjectStack = ObjectItem->bIncludeObjectStack;
-							return ParentObjectItem;
-						}
-					}
-				}
-					
-				return nullptr;
-			}
-		}
-	}
-	else if (const FObjectMixerEditorListRowContainer* ContainerItem = Item.CastTo<FObjectMixerEditorListRowContainer>())
-	{
-		if (UObject* PropertyOwner = ContainerItem->GetPropertyOwner())
-		{
-			if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(PropertyOwner))
-			{
-				return *ParentItem;
-			}
-			else if (bCreate)
-			{
-				if (PropertyOwner->IsA<AActor>())
-				{
-					if (FSceneOutlinerTreeItemPtr ActorItem =
-							Mode->CreateItemFor<FObjectMixerEditorListRowActor>(
-								FObjectMixerEditorListRowActor(Cast<AActor>(PropertyOwner), GetCastedMode()->GetSceneOutliner()), true))
-					{
-						return ActorItem;
-					}
-				}
-				else
-				{
-					if (TSharedPtr<FObjectMixerEditorListRowUObject> ParentObjectItem =
-						StaticCastSharedPtr<FObjectMixerEditorListRowUObject>(Mode->CreateItemFor<FObjectMixerEditorListRowUObject>(
-							FObjectMixerEditorListRowUObject(PropertyOwner, GetCastedMode()->GetSceneOutliner()), true)))
-					{
-						// Assume that, since a container item exists, that it is part of a full sub-object stack
-						ParentObjectItem->bIncludeObjectStack = true;
-						return ParentObjectItem;
-					}
-				}
-			}
-					
-			return nullptr;
-		}
-	}
 
 	// If we get here return world item
 	if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(RepresentingWorld.Get()))
@@ -719,76 +625,6 @@ bool FObjectMixerOutlinerHierarchy::CreateAssociatedActorItems(AActor* Actor, TA
 	return bAnyItemsBeforeFiltering;
 }
 
-bool FObjectMixerOutlinerHierarchy::CreateSubObjectItems(AActor* Actor, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
-{
-	bool bAnyItemsBeforeFiltering = false;
-	
-	check(Actor);
-	if (const UObjectMixerObjectFilter* Filter = GetObjectFilter())
-	{
-		const TArray<FObjectMixerEditorActorSubObject> SubObjects = Filter->GetActorSubObjects(Actor);
-
-		for (const FObjectMixerEditorActorSubObject& SubObject : SubObjects)
-		{
-			if (TStrongObjectPtr<UObject> Object = SubObject.Object.Pin())
-			{
-				bAnyItemsBeforeFiltering = true;
-
-				if (SubObject.bIncludeObjectStack)
-				{
-					bool bIsValidSubObjectStack = false;
-					TArray<UObject*> SubObjectStack;
-					UObject* Outer = Object.Get()->GetOuter();
-					while (Outer != Actor && Outer != nullptr)
-					{
-						SubObjectStack.Add(Outer);
-						Outer = Outer->GetOuter();
-						if (Outer == Actor)
-						{
-							bIsValidSubObjectStack = true;
-						}
-					}
-
-					if (bIsValidSubObjectStack)
-					{
-						for (int32 Index = 0; Index < SubObjectStack.Num(); ++Index)
-						{
-							if (FSceneOutlinerTreeItemPtr ObjectItem =
-								Mode->CreateItemFor<FObjectMixerEditorListRowUObject>(
-									FObjectMixerEditorListRowUObject(SubObjectStack[Index], GetCastedMode()->GetSceneOutliner(), FText::GetEmpty())))
-							{
-								OutItems.Add(ObjectItem);
-							}
-						}
-					}
-				}
-				
-				if (SubObject.ContainerProperty.PropertyName != NAME_None)
-				{
-					if (TSharedPtr<FObjectMixerEditorListRowContainer> ContainerItem =
-						StaticCastSharedPtr<FObjectMixerEditorListRowContainer>(Mode->CreateItemFor<FObjectMixerEditorListRowContainer>(
-							FObjectMixerEditorListRowContainer(Object->GetOuter(), SubObject.ContainerProperty.PropertyName, GetCastedMode()->GetSceneOutliner()))))
-					{
-						ContainerItem->PropertyIconOverride = SubObject.ContainerProperty.PropertyIconOverride;
-						OutItems.Add(ContainerItem);
-					}				
-				}
-				
-				if (TSharedPtr<FObjectMixerEditorListRowUObject> ObjectItem =
-					StaticCastSharedPtr<FObjectMixerEditorListRowUObject>(Mode->CreateItemFor<FObjectMixerEditorListRowUObject>(
-						FObjectMixerEditorListRowUObject(Object.Get(), GetCastedMode()->GetSceneOutliner(), SubObject.DisplayName))))
-				{
-					ObjectItem->ContainerProperty = SubObject.ContainerProperty.PropertyName;
-					ObjectItem->bIncludeObjectStack = SubObject.bIncludeObjectStack;
-					OutItems.Add(ObjectItem);
-				}
-			}
-		}
-	}
-	
-	return bAnyItemsBeforeFiltering;
-}
-
 TArray<FSceneOutlinerTreeItemPtr> FObjectMixerOutlinerHierarchy::ConditionallyCreateActorAndComponentItems(AActor* Actor) const
 {
 	if (!IsValid(Actor))
@@ -805,20 +641,15 @@ TArray<FSceneOutlinerTreeItemPtr> FObjectMixerOutlinerHierarchy::ConditionallyCr
 	TArray<FSceneOutlinerTreeItemPtr> AssociatedActorRows;
 	bWouldReturnAnyChildItemsBeforeFiltering |= CreateAssociatedActorItems(Actor, AssociatedActorRows);
 
-	TArray<FSceneOutlinerTreeItemPtr> SubObjectRows;
-	bWouldReturnAnyChildItemsBeforeFiltering |= CreateSubObjectItems(Actor, SubObjectRows);
-
 	const bool bShouldCreateActorItem =
 		bWouldReturnAnyChildItemsBeforeFiltering || !bShowingOnlyActorWithValidComponents || DoesWorldObjectHaveAcceptableClass(Actor);
 
 	TArray<FSceneOutlinerTreeItemPtr> ReturnValue;
 	if (bShouldCreateActorItem)
 	{
-		// Force the actor creation regardless of whether it passes the current filters, as one of its children did
-		const bool bForce = true;
 		if (const FSceneOutlinerTreeItemPtr ActorItem =
 			Mode->CreateItemFor<FObjectMixerEditorListRowActor>(
-				FObjectMixerEditorListRowActor(Actor, GetCastedMode()->GetSceneOutliner()), bForce))
+				FObjectMixerEditorListRowActor(Actor, GetCastedMode()->GetSceneOutliner())))
 		{
 			const bool bIsHybridModeEnabled = GetCastedMode()->ShouldAllowHybridRows() && GetDefault<UObjectMixerEditorSettings>()->IsHybridRowModeEnabled();
 			if (bIsHybridModeEnabled && ComponentRows.Num() == 1 && AssociatedActorRows.IsEmpty()) // Create hybrid row
@@ -837,7 +668,6 @@ TArray<FSceneOutlinerTreeItemPtr> FObjectMixerOutlinerHierarchy::ConditionallyCr
 			{
 				ReturnValue.Append(ComponentRows);
 				ReturnValue.Append(AssociatedActorRows);
-				ReturnValue.Append(SubObjectRows);
 			}
 
 			// Place ActorItem before components
@@ -896,7 +726,6 @@ void FObjectMixerOutlinerHierarchy::CreateChildren(const FSceneOutlinerTreeItemP
 
 		CreateComponentItems(ParentActor, OutChildren);
 		CreateAssociatedActorItems(ParentActor, OutChildren);
-		CreateSubObjectItems(ParentActor, OutChildren);
 
 		TArray<AActor*> ChildActors;
 

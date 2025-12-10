@@ -67,12 +67,6 @@ public:
 	// SWidget interface
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	// End of SWidget interface
-
-	/** Selects the specified passes in the pass tree */
-	void SelectPasses(const TArray<UCompositePassBase*>& InPasses);
-
-	/** Gets a list of currently selected passes in the pass tree */
-	TArray<UCompositePassBase*> GetSelectedPasses() const;
 	
 private:
 	/** Gets a reference to the pass list that corresponds to the specified pass type in the plate. The plate pointer must be valid to call properly */
