@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+
 namespace EpicGames.Analytics.Telemetry
 {
 	/// <summary>
