@@ -17,7 +17,7 @@
 #include "UObject/NameTypes.h"
 
 
-FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName)
+FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName, int32 InChunkId)
 {
 	using namespace UE::ShaderLibrary::Private;
 
@@ -79,6 +79,7 @@ FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderP
 	FShaderLibraryInstance* Instance = new FShaderLibraryInstance();
 	Instance->Library = Library;
 	Instance->ShaderCodeDirectory = ShaderCodeDirectory;
+	Instance->ChunkId = InChunkId;
 
 	const int32 NumResources = Library->GetNumShaderMaps();
 	Instance->Resources.AddZeroed(NumResources);

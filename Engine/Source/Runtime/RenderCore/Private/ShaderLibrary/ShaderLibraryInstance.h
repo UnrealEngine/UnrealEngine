@@ -19,7 +19,7 @@
 class FShaderLibraryInstance
 {
 public:
-	static FShaderLibraryInstance* Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName);
+	static FShaderLibraryInstance* Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName, int32 InChunkId);
 
 	~FShaderLibraryInstance();
 
@@ -57,6 +57,9 @@ public:
 
 	bool HasContentFrom(const FString& ShaderCodeDir, FString const& InLibraryName);
 
+	/** Returns chunk id for this instance, if it is a part of a chunked named library. INDEX_NONE is returned for a monolithic lib. */
+	int32 GetChunkId() const { return ChunkId; }
+
 public:
 	FRHIShaderLibraryRef Library;
 
@@ -93,4 +96,7 @@ private:
 
 	/** Folder the library was created from (doesn't matter for IoStore-based libraries) */
 	FString ShaderCodeDirectory;
+
+	/** Chunk ID of this library, if any (INDEX_NONE if it is monolithic) */
+	int32 ChunkId;
 };
