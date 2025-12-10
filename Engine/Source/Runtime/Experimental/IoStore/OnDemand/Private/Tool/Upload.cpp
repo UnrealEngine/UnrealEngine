@@ -270,7 +270,7 @@ static void GetTocPath(
 	// The configuration file should specify a service URL without any trailing
 	// host path, i.e. http://{host:port}/{host-path}. Add the trailing path
 	// to the TOC path to form the complete path the TOC from the host, i.e
-	// TocPath={host-path}/{bucket}/{bucket-prefix}/{toc-hash}.uchunktoc
+	// TocPath={host-path}/{bucket}/{bucket-prefix}/{toc-hash}.iochunktoc
 	
 	if (BucketPrefix.StartsWith(TEXT("/")))
 	{
