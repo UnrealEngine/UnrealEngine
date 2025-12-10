@@ -1519,7 +1519,10 @@ bool FSequencerFilterBar::FilterNodesRecursive(const bool bInHasActiveFilter, co
 
 	if (bAllFiltersPassed || bAnyChildPassed)
 	{
-		if (SequencerSettings->GetAutoExpandNodesOnFilterPass())
+		// Don't expand if a mouse capture is effecting TrackValueChanged events to avoid keys
+		// being hidden and expanding tracks while dragging
+		if (SequencerSettings->GetAutoExpandNodesOnFilterPass()
+			&& !FSlateApplication::Get().HasAnyMouseCaptor())
 		{
 			SetTrackParentsExpanded(InStartNode.ImplicitCast(), true);
 		}
