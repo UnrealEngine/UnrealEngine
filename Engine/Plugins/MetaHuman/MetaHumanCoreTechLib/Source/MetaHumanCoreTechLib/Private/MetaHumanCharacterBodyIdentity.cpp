@@ -26,17 +26,21 @@
 
 struct FMetaHumanCharacterBodyIdentity::FImpl
 {
-	FImpl(std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> InMHCBodyAPI, 
+	void Initialize(std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> InMHCBodyAPI, 
 		std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> InBodyTypeLegacyIndexMap,
-		const TArray<int32>& InRegionIndices):
-		MHCBodyAPI(InMHCBodyAPI),
-		BodyTypeLegacyIndexMap(InBodyTypeLegacyIndexMap),
-		RegionIndices(InRegionIndices)
+		const TArray<int32>& InRegionIndice)
 	{
+		MHCBodyAPI = InMHCBodyAPI;
+		BodyTypeLegacyIndexMap = InBodyTypeLegacyIndexMap;
+		RegionIndices = InRegionIndice;
+		bIsInitialized = true;
 	}
+	
 	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> MHCBodyAPI;
 	std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> BodyTypeLegacyIndexMap;
 	TArray<int32> RegionIndices;
+	
+	bool bIsInitialized = false;
 };
 
 struct FMetaHumanCharacterBodyIdentity::FState::FImpl
@@ -51,8 +55,8 @@ struct FMetaHumanCharacterBodyIdentity::FState::FImpl
 };
 
 FMetaHumanCharacterBodyIdentity::FMetaHumanCharacterBodyIdentity()
+	: Impl(MakePimpl<FImpl>())
 {
-
 }
 
 bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FString& InLegacyBodiesPath)
@@ -64,7 +68,11 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	FString BodyRBFModelPath = InModelPath + TEXT("/rbf_model.binary");
 	
 	TArray<uint8> PCAModelBuffer;
-	FFileHelper::LoadFileToArray(PCAModelBuffer, *BodyPCAModelPath);
+	if (!FFileHelper::LoadFileToArray(PCAModelBuffer, *BodyPCAModelPath))
+	{
+		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to load MHC body model"));
+		return false;
+	}
 	TSharedPtr<IDNAReader> PCAModelReader = ReadDNAFromBuffer(&PCAModelBuffer, EDNADataLayer::All);
 	
 	FString CombinedBodyArchetypeFilename = FMetaHumanCommonDataUtils::GetCombinedDNAFilesystemPath();
@@ -94,7 +102,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 
 	if (!MHCBodyAPI)
 	{
-		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC body API "));
+		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC body API"));
 		return false;
 	}
 
@@ -138,7 +146,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	std::shared_ptr<const TMap<EMetaHumanBodyType, int32>> BodyTypeMap = std::make_shared<const TMap<EMetaHumanBodyType, int32>>(BodyTypeLegacyIndexMap);
 	std::shared_ptr<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI> ConstBodyAPI = 
 		std::static_pointer_cast<const TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI>(MHCBodyAPI);
-	Impl = MakePimpl<FImpl>(ConstBodyAPI, BodyTypeMap, RegionIndices);
+	Impl->Initialize(ConstBodyAPI, BodyTypeMap, RegionIndices);
 
 	return true;
 #else
@@ -151,7 +159,7 @@ FMetaHumanCharacterBodyIdentity::~FMetaHumanCharacterBodyIdentity() = default;
 
 TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> FMetaHumanCharacterBodyIdentity::CreateState() const
 {
-	if (!Impl->MHCBodyAPI) return nullptr;
+	if (!Impl->bIsInitialized) return nullptr;
 
 	TSharedPtr<FState, ESPMode::ThreadSafe> State = MakeShared<FState>();
 	State->Impl->MHCBodyState = Impl->MHCBodyAPI->CreateState();
