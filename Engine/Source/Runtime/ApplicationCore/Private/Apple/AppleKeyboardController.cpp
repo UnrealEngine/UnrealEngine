@@ -90,10 +90,17 @@ bool FAppleKeyboardController::IsPrintableKey(uint32 KeyCode) const
 	return !NonPrintableKeys.Contains(KeyCode);
 }
 
+bool FAppleKeyboardController::IsPrintableChar(TCHAR InChar) const
+{
+	const bool bIsPrintableASCII = InChar >= 32 && InChar <= 126;
+	const bool bIsPrintableUnicode = InChar > 160;
+	return bIsPrintableASCII || bIsPrintableUnicode;
+}
+
 void FAppleKeyboardController::RegisterNonPrintableKeys()
 {
 	// If more keys are added, increase this number to match
-	constexpr int32 NonPrintableKeysNum = 29;
+	constexpr int32 NonPrintableKeysNum = 35;
 	NonPrintableKeys.Reserve(NonPrintableKeysNum);
 	
 	NonPrintableKeys.Emplace(GCKeyCodeF1);
@@ -125,6 +132,12 @@ void FAppleKeyboardController::RegisterNonPrintableKeys()
 	NonPrintableKeys.Emplace(GCKeyCodeRightAlt);
 	NonPrintableKeys.Emplace(GCKeyCodeRightGUI);
 	NonPrintableKeys.Emplace(GCKeyCodeLeftGUI);
+	NonPrintableKeys.Emplace(GCKeyCodeRightControl);
+	NonPrintableKeys.Emplace(GCKeyCodeLeftControl);
+	NonPrintableKeys.Emplace(GCKeyCodeDeleteOrBackspace);
+	NonPrintableKeys.Emplace(GCKeyCodeReturnOrEnter);
+	NonPrintableKeys.Emplace(GCKeyCodeEscape);
+	NonPrintableKeys.Emplace(GCKeyCodeCapsLock);
 }
 
 void FAppleKeyboardController::SendControllerEvents()
@@ -151,16 +164,53 @@ void FAppleKeyboardController::HandleKeyChangeEvent(GCKeyCode keyCode, BOOL pres
 	{
 		return;
 	}
+	
+	// Currently character related Key Down and Key Up events are processed from UI Kit
+	// because GC Keyboard API does not provided the required keyboard layout and character translation information
+	if (IsPrintableKey(keyCode))
+	{
+		return;
+	}
 
 	FDeferredEvent NewKeyEvent;
 	NewKeyEvent.KeyEventType = pressed ? EKeyEvent::KeyDown : EKeyEvent::KeyUp;
 	NewKeyEvent.GCKeyCode = keyCode;
-	NewKeyEvent.TranslatedKeyCode = KeyCodeToPlatformCodeTranslator.IsBound() ? KeyCodeToPlatformCodeTranslator.Execute(NewKeyEvent.GCKeyCode) : NewKeyEvent.GCKeyCode;
-	NewKeyEvent.CharCode = KeyCodeToCharTranslator.IsBound() ? KeyCodeToCharTranslator.Execute(NewKeyEvent.GCKeyCode) : '?';
+	NewKeyEvent.TranslatedKeyCode = KeyCodeToPlatformCodeTranslator.IsBound() ? KeyCodeToPlatformCodeTranslator.Execute(*NewKeyEvent.GCKeyCode) : *NewKeyEvent.GCKeyCode;
+	NewKeyEvent.CharCode = KeyCodeToCharTranslator.IsBound() ? KeyCodeToCharTranslator.Execute(*NewKeyEvent.GCKeyCode) : 0;
 	
-	UE_LOG(LogAppleController, Verbose, TEXT("[GC AppleKeyboardController %hs] Key State Changed | GC KeyCode [%u] | State [%s]"), __func__, NewKeyEvent.GCKeyCode, pressed ? TEXT("True") : TEXT("False"));
+	UE_LOG(LogAppleController, Verbose, TEXT("[GC AppleKeyboardController %hs] Key State Changed | GC KeyCode [%u] | State [%s]"), __func__, *NewKeyEvent.GCKeyCode, pressed ? TEXT("True") : TEXT("False"));
 	
 	DeferredKeyEvents.Enqueue(NewKeyEvent);
+}
+
+void FAppleKeyboardController::QueueExternalKeyChangeEvent(const FDeferredEvent& InExternalKeyEvent)
+{
+	if (bIsKeyboardInhibited)
+	{
+		return;
+	}
+
+	UE_LOG(LogAppleController, Verbose, TEXT("[GC AppleKeyboardController %hs] Key State Changed | KeyCode [%u] | State [%s]"), __func__, InExternalKeyEvent.TranslatedKeyCode, InExternalKeyEvent.KeyEventType ==  EKeyEvent::KeyDown ? TEXT("True") : TEXT("False"));
+	
+	DeferredKeyEvents.Enqueue(InExternalKeyEvent);
+}
+
+void FAppleKeyboardController::QueueOneOffExternalKeyEvent(const FDeferredEvent& InExternalKeyEvent)
+{
+	if (bIsKeyboardInhibited)
+	{
+		return;
+	}
+	
+	FDeferredEvent EventCopy = InExternalKeyEvent;
+	
+	EventCopy.KeyEventType = EKeyEvent::KeyDown;
+	QueueExternalKeyChangeEvent(EventCopy);
+	
+	EventCopy.KeyEventType = EKeyEvent::KeyUp;
+	QueueExternalKeyChangeEvent(EventCopy);
+	
+	UE_LOG(LogAppleController, Verbose, TEXT("[GC AppleKeyboardController %hs] Key State Changed | KeyCode [%u] | State [%s]"), __func__, InExternalKeyEvent.TranslatedKeyCode, InExternalKeyEvent.KeyEventType ==  EKeyEvent::KeyDown ? TEXT("True") : TEXT("False"));	
 }
 
 FModifierKeysState FAppleKeyboardController::GetModifierKeys() const
@@ -191,22 +241,30 @@ void FAppleKeyboardController::ProcessModifierKeyEvent(const FDeferredEvent& InD
 	UpdateModifierKeyState(CurrentModifierKeys.bIsRightShiftDown, GCKeyCodeRightShift, InDeferredEvent);
 }
 
-FAppleKeyboardController::EKeyEvent FAppleKeyboardController::GetUpdatedKeyStateForKey(GCKeyCode KeyCode)
+FAppleKeyboardController::EKeyEvent FAppleKeyboardController::GetUpdatedKeyStateForKey(const FDeferredEvent& InDeferredEvent)
 {
 	GCKeyboardInput* KeyboardInput = GCKeyboard.coalescedKeyboard ? GCKeyboard.coalescedKeyboard.keyboardInput : nullptr;
-	if (!KeyboardInput)
+
+	// We might be tracking external key events, for these we don't have an easy way to track the current state.
+	// This method is used mainly for refreshing the local state after something outside the normal update loop happened, so assume key up.
+	
+	// @note : The only provider of external events at the moment is UI Kit, and that has a Press Cancelled callback we are using to clean up the state
+	// when the app goes into the background or any other unexpected acction in the middle of a press happened, so Key Up is safe to assume. But if this API is started to being use
+	// in macOS it might need a specific way to handle it.
+
+	if (!InDeferredEvent.GCKeyCode.IsSet() || !KeyboardInput || bIsKeyboardInhibited)
 	{
 		return EKeyEvent::KeyUp;
 	}
 
-	GCControllerButtonInput* KeyInput = [KeyboardInput buttonForKeyCode: KeyCode];
+	GCControllerButtonInput* KeyInput = [KeyboardInput buttonForKeyCode: *InDeferredEvent.GCKeyCode];
 
 	return KeyInput && KeyInput.pressed ? EKeyEvent::KeyDown : EKeyEvent::KeyUp;
 }
 
 void FAppleKeyboardController::UpdateModifierKeyState(bool& OutModifierKeyFlag, GCKeyCode ModifierKeyCode, const FDeferredEvent& InKeyEvent)
 {
-	if (InKeyEvent.GCKeyCode == ModifierKeyCode)
+	if (InKeyEvent.GCKeyCode.IsSet() && *InKeyEvent.GCKeyCode == ModifierKeyCode)
 	{
 		OutModifierKeyFlag = InKeyEvent.KeyEventType == EKeyEvent::KeyDown;
 	}
@@ -216,9 +274,9 @@ void FAppleKeyboardController::DispatchEvent(const FDeferredEvent& InDeferredEve
 {
 	UE_LOG(LogAppleController,
 		   Verbose,
-		   TEXT("[GC AppleKeyboardController %hs] GC KeyCode [%u] | Type [%s] | Is Repeat [%s]"),
+		   TEXT("[GC AppleKeyboardController %hs] KeyCode [%u] | Type [%s] | Is Repeat [%s]"),
 		   __func__,
-		   InDeferredEvent.GCKeyCode,
+		   InDeferredEvent.TranslatedKeyCode,
 		   InDeferredEvent.KeyEventType == EKeyEvent::KeyUp ? TEXT("UP") : TEXT("DOWN"),
 		   InDeferredEvent.bIsRepeat ? TEXT("True") : TEXT("False"));
 	
@@ -237,7 +295,7 @@ void FAppleKeyboardController::DispatchEvent(const FDeferredEvent& InDeferredEve
 			
 			// Mimic how CMD is handled in MacApplication
 			const bool IsCMDPressed = CurrentModifierKeys.bIsLeftCommandDown || CurrentModifierKeys.bIsRightCommandDown;
-			if (!IsCMDPressed && IsPrintableKey(InDeferredEvent.GCKeyCode))
+			if (!IsCMDPressed && IsPrintableChar((TCHAR)InDeferredEvent.CharCode))
 			{
 				MessageHandler->OnKeyChar((TCHAR) InDeferredEvent.CharCode, InDeferredEvent.bIsRepeat);
 			}
@@ -256,14 +314,14 @@ void FAppleKeyboardController::UpdateEventTracking(const FDeferredEvent& InDefer
 	{
 		case EKeyEvent::KeyUp:
 		{
-			CurrentlyPressedKeyStates.Remove(InDeferredEvent.GCKeyCode);
+			CurrentlyPressedKeyStates.Remove(InDeferredEvent.TranslatedKeyCode);
 			break;
 		}
 		case EKeyEvent::KeyDown:
 		{
 			FDeferredEvent PressedKeyEventCopy = InDeferredEvent;
 			PressedKeyEventCopy.LastRepeatTime = CurrentTime;
-			CurrentlyPressedKeyStates.Add(InDeferredEvent.GCKeyCode, PressedKeyEventCopy);
+			CurrentlyPressedKeyStates.Add(InDeferredEvent.TranslatedKeyCode, PressedKeyEventCopy);
 			break;
 		}
 	case EKeyEvent::Invalid:
@@ -293,8 +351,8 @@ void FAppleKeyboardController::UpdateAndDispatchRepeatEvents()
 		double ElapsedTime = CurrentTime - PressedKeyEventWithId.Value.LastRepeatTime;
 	
 		// TODO : These are usually system settings. Find a way to read them that works in macOS and iOS
-		constexpr double InitialRepeatDelay = 0.5;
-		constexpr double RepeatInterval = 0.1;
+		constexpr double InitialRepeatDelay = 0.7;
+		constexpr double RepeatInterval = 0.4;
 	
 		const double DesiredRepeatInterval = FMath::IsNearlyZero(PressedKeyEventWithId.Value.LastRepeatTime) ? InitialRepeatDelay : RepeatInterval;
 		if (ElapsedTime > DesiredRepeatInterval)
@@ -306,7 +364,7 @@ void FAppleKeyboardController::UpdateAndDispatchRepeatEvents()
 		
 		if (bForceStateUpdate)
 		{
-			EKeyEvent CurrentKeyState = GetUpdatedKeyStateForKey(PressedKeyEventWithId.Value.GCKeyCode);
+			EKeyEvent CurrentKeyState = GetUpdatedKeyStateForKey(PressedKeyEventWithId.Value);
 			
 			if (CurrentKeyState == EKeyEvent::KeyUp)
 			{
@@ -320,7 +378,7 @@ void FAppleKeyboardController::UpdateAndDispatchRepeatEvents()
 	for (const FDeferredEvent& UnpressedKeyEvent : KeysUnpressedOutsideNormalLoop)
 	{
 		DispatchEvent(UnpressedKeyEvent);
-		CurrentlyPressedKeyStates.Remove(UnpressedKeyEvent.GCKeyCode);
+		CurrentlyPressedKeyStates.Remove(UnpressedKeyEvent.TranslatedKeyCode);
 	}
 }
 

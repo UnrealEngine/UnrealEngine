@@ -320,6 +320,10 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 	// make a controller object
 	IOSViewController* IOSController = [[IOSViewController alloc] init];
 	
+	// IOSViewController is a GCViewController so we can have proper GC Controller support
+	// But default we want all inputs to be forwaded to UI Kit. This will only change when we have physical keyborad or mouse connected
+	IOSController.controllerUserInteractionEnabled = true;
+	
 #if PLATFORM_TVOS
 	// @todo tvos: This may need to be exposed to the game so that when you click Menu it will background the app
 	// this is basically the same way Android handles the Back button (maybe we should pass Menu button as back... maybe)
@@ -382,6 +386,8 @@ static void MainThreadInit()
 #else
 	AppDelegate.IOSView = [[FIOSView alloc] initWithFrame:FullResolutionRect];
 	AppDelegate.IOSView.clearsContextBeforeDrawing = NO;
+	
+	
 #if !PLATFORM_TVOS
 	AppDelegate.IOSView.multipleTouchEnabled = YES;
 #endif
