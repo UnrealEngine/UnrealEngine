@@ -11,9 +11,19 @@
 #include "RemoteSessionsManager.h"
 #include "Settings/ChaosVDMiscSettings.h"
 #include "Trace/ChaosVDCombinedTraceFile.h"
+#include "TraceSessionsManager.h"
 #include "Trace/ChaosVDTraceManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDEngine)
+
+FChaosVDEngine::FChaosVDEngine()
+{
+	InstanceGUID = FGuid::NewGuid();
+}
+
+FChaosVDEngine::~FChaosVDEngine()
+{
+}
 
 void FChaosVDEngine::Initialize()
 {
@@ -29,9 +39,10 @@ void FChaosVDEngine::Initialize()
 	PlaybackController = MakeShared<FChaosVDPlaybackController>(CurrentScene);
 	PlaybackController->Initialize();
 
-	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
 	{
-		LiveSessionStoppedDelegateHandle = RemoteSessionManager->OnSessionRecordingStopped().AddLambda([WeakThis = AsWeak()](TWeakPtr<UE::TraceBasedDebuggers::FSessionInfo> Session)
+		LiveSessionStoppedDelegateHandle = RemoteSessionManager->OnSessionRecordingStopped().AddLambda([WeakThis = AsWeak()](TWeakPtr<FSessionInfo> Session)
 		{
 			if (const TSharedPtr<FChaosVDEngine> CVDEngine = WeakThis.Pin())
 			{
@@ -55,11 +66,12 @@ void FChaosVDEngine::Initialize()
 
 void FChaosVDEngine::CloseActiveTraceSessions()
 {
-	if (const TSharedPtr<FChaosVDTraceManager> CVDTraceManager = FChaosVDModule::Get().GetTraceManager())
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FTraceSessionsManager> CVDTraceManager = FChaosVDModule::Get().GetTraceSessionsManager())
 	{
-		for (FChaosVDTraceSessionDescriptor& SessionDescriptor : CurrentSessionDescriptors)
+		for (FTraceSessionDescriptor& SessionDescriptor : CurrentSessionDescriptors)
 		{
-			OnSessionClosed().Broadcast(SessionDescriptor);
+			OnTraceSessionClosed().Broadcast(SessionDescriptor);
 
 			CVDTraceManager->CloseSession(SessionDescriptor.SessionName);
 			SessionDescriptor.bIsLiveSession = false;
@@ -76,19 +88,20 @@ void FChaosVDEngine::CloseActiveTraceSessions()
 
 void FChaosVDEngine::CloseSessionByRemoteSessionID(FGuid RemoteSessionID)
 {
-	FChaosVDTraceSessionDescriptor DescriptorFoundCopy = GetSessionDescriptor(RemoteSessionID);
+	using namespace UE::TraceBasedDebuggers;
+	FTraceSessionDescriptor DescriptorFoundCopy = GetTraceSessionDescriptor(RemoteSessionID);
 
 	if (!DescriptorFoundCopy.IsValid())
 	{
 		return;
 	}
 
-	if (const TSharedPtr<FChaosVDTraceManager> CVDTraceManager = FChaosVDModule::Get().GetTraceManager())
+	if (const TSharedPtr<FTraceSessionsManager> CVDTraceManager = FChaosVDModule::Get().GetTraceSessionsManager())
 	{
 		CVDTraceManager->CloseSession(DescriptorFoundCopy.SessionName);
 	}
 
-	OnSessionClosed().Broadcast(DescriptorFoundCopy);
+	OnTraceSessionClosed().Broadcast(DescriptorFoundCopy);
 	CurrentSessionDescriptors.Remove(DescriptorFoundCopy);
 
 	if (PlaybackController && CurrentSessionDescriptors.IsEmpty())
@@ -99,9 +112,10 @@ void FChaosVDEngine::CloseSessionByRemoteSessionID(FGuid RemoteSessionID)
 
 void FChaosVDEngine::StopActiveTraceSessions()
 {
-	if (const TSharedPtr<FChaosVDTraceManager> CVDTraceManager = FChaosVDModule::Get().GetTraceManager())
+	using namespace UE::TraceBasedDebuggers;
+	if (const TSharedPtr<FTraceSessionsManager> CVDTraceManager = FChaosVDModule::Get().GetTraceSessionsManager())
 	{
-		for (FChaosVDTraceSessionDescriptor& SessionDescriptor : CurrentSessionDescriptors)
+		for (FTraceSessionDescriptor& SessionDescriptor : CurrentSessionDescriptors)
 		{
 			CVDTraceManager->StopSession(SessionDescriptor.SessionName);
 		}
@@ -122,7 +136,7 @@ void FChaosVDEngine::DeInitialize()
 
 	CloseActiveTraceSessions();
 
-	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
+	if (const TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
 	{
 		RemoteSessionManager->OnSessionRecordingStopped().Remove(LiveSessionStoppedDelegateHandle);
 	}
@@ -225,10 +239,19 @@ bool FChaosVDEngine::HasAnyLiveSessionActive() const
 	return PlaybackController && PlaybackController->IsPlayingLiveSession();
 }
 
-const FChaosVDTraceSessionDescriptor& FChaosVDEngine::GetSessionDescriptor(FGuid RemoteSessionID) const
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+const FChaosVDTraceSessionDescriptor& FChaosVDEngine::GetSessionDescriptor(FGuid) const
 {
 	static FChaosVDTraceSessionDescriptor InvalidSessionDescriptor;
-	const FChaosVDTraceSessionDescriptor* DescriptorFound = CurrentSessionDescriptors.FindByPredicate([RemoteSessionID](const FChaosVDTraceSessionDescriptor& InDescriptor)
+	return InvalidSessionDescriptor;
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+const UE::TraceBasedDebuggers::FTraceSessionDescriptor& FChaosVDEngine::GetTraceSessionDescriptor(FGuid RemoteSessionID) const
+{
+	using namespace UE::TraceBasedDebuggers;
+	static FTraceSessionDescriptor InvalidSessionDescriptor;
+	const FTraceSessionDescriptor* DescriptorFound = CurrentSessionDescriptors.FindByPredicate([RemoteSessionID](const FTraceSessionDescriptor& InDescriptor)
 	{
 		return RemoteSessionID == InDescriptor.RemoteSessionID;
 	});
@@ -236,14 +259,17 @@ const FChaosVDTraceSessionDescriptor& FChaosVDEngine::GetSessionDescriptor(FGuid
 	return DescriptorFound ? *DescriptorFound : InvalidSessionDescriptor;
 }
 
+TArrayView<UE::TraceBasedDebuggers::FTraceSessionDescriptor> FChaosVDEngine::GetTraceSessionDescriptors()
+{
+	return CurrentSessionDescriptors;
+}
+
 void FChaosVDEngine::LoadRecording_Internal(const TFunction<FString(const TSharedPtr<FChaosVDRecording>&)>& LoadCallback, EChaosVDLoadRecordedDataMode LoadingMode)
 {
-	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
-
 	TSharedPtr<FChaosVDRecording> ExistingRecordingInstance = nullptr;
 	if (LoadingMode == EChaosVDLoadRecordedDataMode::MultiSource && !CurrentSessionDescriptors.IsEmpty())
 	{
-		if (const TSharedPtr<const TraceServices::IAnalysisSession> TraceSession = FChaosVDModule::Get().GetTraceManager()->GetSession(CurrentSessionDescriptors[0].SessionName))
+		if (const TSharedPtr<const TraceServices::IAnalysisSession> TraceSession = FChaosVDModule::Get().GetTraceSessionsManager()->GetSession(CurrentSessionDescriptors[0].SessionName))
 		{
 			if (const FChaosVDTraceProvider* ChaosVDProvider = TraceSession->ReadProvider<FChaosVDTraceProvider>(FChaosVDTraceProvider::ProviderName))
 			{
@@ -251,9 +277,10 @@ void FChaosVDEngine::LoadRecording_Internal(const TFunction<FString(const TShare
 			}
 		}
 	}
-	
+
+	using namespace UE::TraceBasedDebuggers;
+	FTraceSessionDescriptor NewSessionFromFileDescriptor;
 	NewSessionFromFileDescriptor.SessionName = LoadCallback(ExistingRecordingInstance);
-	
 	NewSessionFromFileDescriptor.bIsLiveSession = false;
 
 	if (NewSessionFromFileDescriptor.IsValid())
@@ -275,12 +302,16 @@ void FChaosVDEngine::LoadRecording(const FString& FilePath, EChaosVDLoadRecorded
 		return;
 	}
 
-	auto LoadSingleFileFromTraceManager = [&FilePath](const TSharedPtr<FChaosVDRecording>& ExistingRecordingInstance)
+	auto LoadSingleFilePathFromTraceManager = [&FilePath](const TSharedPtr<FChaosVDRecording>& ExistingRecordingInstance)
 	{
-		return FChaosVDModule::Get().GetTraceManager()->LoadTraceFile(FilePath, ExistingRecordingInstance);
+		return FChaosVDModule::Get().GetTraceSessionsManager()->LoadTraceFile(FilePath, /*PreStartAnalysisCallback*/
+			[ExistingRecordingInstance]
+			{
+				FChaosVDTraceManagerThreadContext::Get().PendingExternalRecordingWeakPtr = ExistingRecordingInstance;
+			});
 	};
-	
-	LoadRecording_Internal(LoadSingleFileFromTraceManager, LoadingMode);
+
+	LoadRecording_Internal(LoadSingleFilePathFromTraceManager, LoadingMode);
 	UpdateRecentFilesList(FilePath);
 }
 
@@ -309,7 +340,11 @@ void FChaosVDEngine::LoadCombinedMultiRecording(const FString& FilePath)
 		FString SessionName = FString::Format(TEXT("{0}-{1}"), Args);
 		auto LoadSingleFileHandleFromTraceManager = [&Handle, &SessionName](const TSharedPtr<FChaosVDRecording>& ExistingRecordingInstance)
 		{
-			return FChaosVDModule::Get().GetTraceManager()->LoadTraceFile(MoveTemp(Handle), SessionName, ExistingRecordingInstance);
+			return FChaosVDModule::Get().GetTraceSessionsManager()->LoadTraceFile(MoveTemp(Handle), SessionName,  /*PreStartAnalysisCallback*/
+				[ExistingRecordingInstance]
+				{
+					FChaosVDTraceManagerThreadContext::Get().PendingExternalRecordingWeakPtr = ExistingRecordingInstance;
+				});
 		};
 
 		LoadRecording_Internal(LoadSingleFileHandleFromTraceManager, EChaosVDLoadRecordedDataMode::MultiSource);
@@ -326,7 +361,8 @@ bool FChaosVDEngine::ConnectToLiveSession(uint32 SessionID, const FString& InSes
 		CloseActiveTraceSessions();
 	}
 	
-	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
+	using namespace UE::TraceBasedDebuggers;
+	FTraceSessionDescriptor NewSessionFromFileDescriptor;
 
 	NewSessionFromFileDescriptor.bIsLiveSession = true;
 	
@@ -336,7 +372,13 @@ bool FChaosVDEngine::ConnectToLiveSession(uint32 SessionID, const FString& InSes
 		ExistingRecordingInstance = PlaybackController->GetCurrentRecording().Pin();
 	}
 
-	NewSessionFromFileDescriptor.SessionName = FChaosVDModule::Get().GetTraceManager()->ConnectToLiveSession(InSessionAddress, SessionID, ExistingRecordingInstance);
+	auto PreStartAnalysisCallback = [ExistingRecordingInstance]
+		{
+			FChaosVDTraceManagerThreadContext::Get().PendingExternalRecordingWeakPtr = ExistingRecordingInstance;
+		};
+
+	NewSessionFromFileDescriptor.SessionName =
+		FChaosVDModule::Get().GetTraceSessionsManager()->ConnectToLiveSession(InSessionAddress, SessionID, PreStartAnalysisCallback);
 
 	bool bSuccess = false;
 
@@ -352,7 +394,7 @@ bool FChaosVDEngine::ConnectToLiveSession(uint32 SessionID, const FString& InSes
 
 bool FChaosVDEngine::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode)
 {
-	UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This menthod is no longer supported. Please use the overload that takes a Remote Session ID."), __func__);
+	UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This method is no longer supported. Please use the overload that takes a Remote Session ID."), __func__);
 	return false;
 }
 
@@ -363,18 +405,25 @@ bool FChaosVDEngine::ConnectToLiveSession_Direct(FGuid RemoteSessionID, EChaosVD
 		CloseActiveTraceSessions();
 	}
 
-	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
+	using namespace UE::TraceBasedDebuggers;
+	FTraceSessionDescriptor NewSessionFromFileDescriptor;
 
 	NewSessionFromFileDescriptor.RemoteSessionID = RemoteSessionID;
 	NewSessionFromFileDescriptor.bIsLiveSession = true;
-	
+
 	TSharedPtr<FChaosVDRecording> ExistingRecordingInstance = nullptr;
 	if (LoadingMode == EChaosVDLoadRecordedDataMode::MultiSource && PlaybackController)
 	{
 		ExistingRecordingInstance = PlaybackController->GetCurrentRecording().Pin();
 	}
 
-	NewSessionFromFileDescriptor.SessionName = FChaosVDModule::Get().GetTraceManager()->ConnectToLiveSession_Direct(RemoteSessionID, NewSessionFromFileDescriptor.SessionPort, ExistingRecordingInstance);
+	auto PreStartAnalysisCallback = [ExistingRecordingInstance]
+		{
+			FChaosVDTraceManagerThreadContext::Get().PendingExternalRecordingWeakPtr = ExistingRecordingInstance;
+		};
+
+	NewSessionFromFileDescriptor.SessionName =
+		FChaosVDModule::Get().GetTraceSessionsManager()->ConnectToLiveSession_Direct(RemoteSessionID, NewSessionFromFileDescriptor.SessionPort, PreStartAnalysisCallback);
 
 	bool bSuccess = false;
 
@@ -394,18 +443,25 @@ bool FChaosVDEngine::ConnectToLiveSession_Relay(FGuid RemoteSessionID, EChaosVDL
 		CloseActiveTraceSessions();
 	}
 
-	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
+	using namespace UE::TraceBasedDebuggers;
+	FTraceSessionDescriptor NewSessionFromFileDescriptor;
 
 	NewSessionFromFileDescriptor.bIsLiveSession = true;
-	
+
 	TSharedPtr<FChaosVDRecording> ExistingRecordingInstance = nullptr;
 	if (LoadingMode == EChaosVDLoadRecordedDataMode::MultiSource && PlaybackController)
 	{
 		ExistingRecordingInstance = PlaybackController->GetCurrentRecording().Pin();
 	}
 
+	auto PreStartAnalysisCallback = [ExistingRecordingInstance]
+		{
+			FChaosVDTraceManagerThreadContext::Get().PendingExternalRecordingWeakPtr = ExistingRecordingInstance;
+		};
+
 	NewSessionFromFileDescriptor.RemoteSessionID = RemoteSessionID;
-	NewSessionFromFileDescriptor.SessionName = FChaosVDModule::Get().GetTraceManager()->ConnectToLiveSession_Relay(RemoteSessionID, ExistingRecordingInstance);
+	NewSessionFromFileDescriptor.SessionName =
+		FChaosVDModule::Get().GetTraceSessionsManager()->ConnectToLiveSession_Relay(RemoteSessionID, PreStartAnalysisCallback);
 
 	bool bSuccess = false;
 
@@ -418,7 +474,7 @@ bool FChaosVDEngine::ConnectToLiveSession_Relay(FGuid RemoteSessionID, EChaosVDL
 	return bSuccess;
 }
 
-void FChaosVDEngine::OpenSession(const FChaosVDTraceSessionDescriptor& SessionDescriptor, EChaosVDLoadRecordedDataMode LoadingMode)
+void FChaosVDEngine::OpenSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& SessionDescriptor, EChaosVDLoadRecordedDataMode LoadingMode)
 {
 	CurrentSessionDescriptors.Emplace(SessionDescriptor);
 
@@ -427,7 +483,7 @@ void FChaosVDEngine::OpenSession(const FChaosVDTraceSessionDescriptor& SessionDe
 		PlaybackController->LoadChaosVDRecordingFromTraceSession(SessionDescriptor);
 	}
 
-	OnSessionOpened().Broadcast(SessionDescriptor);
+	OnTraceSessionOpened().Broadcast(SessionDescriptor);
 }
 
 bool FChaosVDEngine::SaveOpenSessionToCombinedFile(const FString& InTargetFilePath)
@@ -442,7 +498,8 @@ bool FChaosVDEngine::SaveOpenSessionToCombinedFile(const FString& InTargetFilePa
 	TArray<TUniquePtr<IFileHandle>> FilePathsToCombine;
 	FilePathsToCombine.Reserve(CurrentSessionDescriptors.Num());
 
-	for (FChaosVDTraceSessionDescriptor& SessionDescriptor : CurrentSessionDescriptors)
+	using namespace UE::TraceBasedDebuggers;
+	for (FTraceSessionDescriptor& SessionDescriptor : CurrentSessionDescriptors)
 	{
 		if (SessionDescriptor.SessionName.EndsWith(TEXT("cvdmulti")))
 		{
@@ -482,7 +539,8 @@ bool FChaosVDEngine::CanCombineOpenSessions() const
 {
 	if (CurrentSessionDescriptors.Num() > 1)
 	{
-		for (const FChaosVDTraceSessionDescriptor& Session : CurrentSessionDescriptors)
+		using namespace UE::TraceBasedDebuggers;
+		for (const FTraceSessionDescriptor& Session : CurrentSessionDescriptors)
 		{
 			if (Session.SessionName.EndsWith(TEXT("cvdmulti")))
 			{

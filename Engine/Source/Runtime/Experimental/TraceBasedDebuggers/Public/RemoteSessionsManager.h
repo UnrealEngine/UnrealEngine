@@ -5,6 +5,7 @@
 #include "Containers/Ticker.h"
 #include "IMessageContext.h"
 #include "MessageEndpoint.h"
+#include "TraceBasedDebuggerTypes.h"
 #include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Templates/SharedPointer.h"
@@ -16,8 +17,6 @@
 
 class IMessageBus;
 class IMessageContext;
-
-UE_API DECLARE_LOG_CATEGORY_EXTERN(LogTraceBasedDebuggers, Log, All);
 
 namespace UE::TraceBasedDebuggers
 {

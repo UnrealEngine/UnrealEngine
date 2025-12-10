@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/ChaosVDRecordingControls.h"
 
@@ -26,6 +26,8 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "TraceDataRelayTransport.h"
+#include "TraceSessionsManager.h"
+#include "Trace/StoreClient.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -655,7 +657,7 @@ bool FChaosVDRecordingControls::CanChangeLoadingMode() const
 		else if (const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = MainTabWeakPtr.Pin())
 		{
 			// If nothing is loaded yet, it does not make sense change the loading mode
-			return !MainTabSharedPtr->GetChaosVDEngineInstance()->GetCurrentSessionDescriptors().IsEmpty();
+			return !MainTabSharedPtr->GetChaosVDEngineInstance()->GetTraceSessionDescriptors().IsEmpty();
 		}
 	}
 
@@ -933,7 +935,7 @@ FChaosVDRecordingControls::FTraceStoreConnectionSettings FChaosVDRecordingContro
 
 	const FTraceConnectionDetails& RecordingSessionDetails = InSessionInfoRef->GetTraceConnectionDetails();
 
-	if (const UE::Trace::FStoreClient::FSessionInfo* TraceSessionInfo = FChaosVDTraceManager::GetTraceSessionInfo(RecordingSessionDetails.TraceTarget, RecordingSessionDetails.TraceGuid))
+	if (const UE::Trace::FStoreClient::FSessionInfo* TraceSessionInfo = FTraceSessionsManager::GetTraceSessionInfo(RecordingSessionDetails.TraceTarget, RecordingSessionDetails.TraceGuid))
 	{
 		ConnectionSettings.SessionAddress = RecordingSessionDetails.TraceTarget;
 		ConnectionSettings.TraceID = TraceSessionInfo->GetTraceId();
@@ -1069,7 +1071,7 @@ void FChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, cons
 			}
 
 			// If we get here it means we have at least one valid session
-			const FChaosVDTraceSessionDescriptor& SessionDesc = MainTabSharedPtr->GetChaosVDEngineInstance()->GetCurrentSessionDescriptors().Last();
+			const FTraceSessionDescriptor& SessionDesc = MainTabSharedPtr->GetChaosVDEngineInstance()->GetTraceSessionDescriptors().Last();
 
 			RecordingParams.Target.Appendf(TEXT(":%u"), SessionDesc.SessionPort);
 
