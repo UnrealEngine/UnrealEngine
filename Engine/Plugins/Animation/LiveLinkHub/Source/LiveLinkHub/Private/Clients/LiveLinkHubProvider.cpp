@@ -341,7 +341,7 @@ void FLiveLinkHubProvider::AddRestoredClient(FLiveLinkHubUEClientInfo& RestoredC
 				UE::TWriteScopeLock Locker(ClientsMapLock);
 				ClientsMap.FindOrAdd(RestoredClientInfo.Id) = RestoredClientInfo;
 
-				SendMessage(MakeLiveLinkHubDiscoveryMessage(), FoundClient->ControlEndpoint, EMessageFlags::Reliable);
+				SendMessage(MakeLiveLinkHubDiscoveryMessage(), FoundClient->ControlEndpoint, EMessageFlags::Reliable, GetAnnotations());
 				UE_LOG(LogLiveLinkHub, Log, TEXT("Restoring connection to client %s (%s %s)"), *FoundClient->ClientId.ToString(), *FoundClient->Hostname, *FoundClient->IP);
 			}
 			else
@@ -668,9 +668,9 @@ void FLiveLinkHubProvider::ConnectToAllDiscoveredClients()
 	}
 
 	// For Discovery Protocol V1
-	Publish(MakeLiveLinkHubDiscoveryMessage());
+	Publish(MakeLiveLinkHubDiscoveryMessage(), GetAnnotations());
 
-	SendMessage(MakeLiveLinkHubDiscoveryMessage(), CompatibleClients, EMessageFlags::Reliable);
+	SendMessage(MakeLiveLinkHubDiscoveryMessage(), CompatibleClients, EMessageFlags::Reliable, GetAnnotations());
 }
 
 void FLiveLinkHubProvider::OnConnectionsClosed(const TArray<FMessageAddress>& ClosedAddresses)
@@ -765,7 +765,7 @@ void FLiveLinkHubProvider::ValidateHubConnections()
 							It->bSentDiscoveryRequest = true;
 
 							UE_LOG(LogLiveLinkHub, Verbose, TEXT("Sending Hub Connection request to %s"), *It->Hostname);
-							SendMessage(MakeLiveLinkHubDiscoveryMessage(), It->ControlEndpoint, EMessageFlags::Reliable);
+							SendMessage(MakeLiveLinkHubDiscoveryMessage(), It->ControlEndpoint, EMessageFlags::Reliable, GetAnnotations());
 						}
 					}
 				}
@@ -980,7 +980,7 @@ void FLiveLinkHubProvider::ConnectTo(FLiveLinkHubClientId Client)
 	}
 	else
 	{
-		SendMessage(MakeLiveLinkHubDiscoveryMessage(), Entry.ControlEndpoint);
+		SendMessage(MakeLiveLinkHubDiscoveryMessage(), Entry.ControlEndpoint, EMessageFlags::None, GetAnnotations());
 	}
 }
 
@@ -1316,7 +1316,7 @@ void FLiveLinkHubProvider::OnFiltersModified()
 				EntryIt->bDisableAutoconnect = false;
 
 				UE_LOG(LogLiveLinkHub, Verbose, TEXT("Sending Hub Connection request to %s"), *EntryIt->Hostname);
-				SendMessage(MakeLiveLinkHubDiscoveryMessage(), EntryIt->ControlEndpoint, EMessageFlags::Reliable);
+				SendMessage(MakeLiveLinkHubDiscoveryMessage(), EntryIt->ControlEndpoint, EMessageFlags::Reliable, GetAnnotations());
 			}
 		}
 	}

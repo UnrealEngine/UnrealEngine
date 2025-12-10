@@ -187,6 +187,10 @@ public:
 				LiveLinkProvider->DisconnectClient(ClientId);
 			}
 		}
+		else
+		{
+			UE_LOG(LogLiveLinkHub, Warning, TEXT("LiveLinkProvider was already destroyed when RemoveAllClients was called"));
+		}
 
 		{
 			FWriteScopeLock Locker(SessionDataLock);

@@ -164,6 +164,18 @@ protected:
 		MessageEndpoint->Publish(Message);
 	}
 
+	// Broadcast message on the network with annotations.
+	template<typename MessageType>
+	void Publish(MessageType* Message, const TMap<FName, FString>& Annotations)
+	{
+		if (!Message)
+		{
+			return;
+		}
+
+		MessageEndpoint->Publish(Message, Annotations);
+	}
+
 	// Subscribe to a message that's been published.
 	template<typename MessageType>
 	void Subscribe()
