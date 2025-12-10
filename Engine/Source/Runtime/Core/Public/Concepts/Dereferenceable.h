@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "Concepts/CompleteType.h"
 #include "Concepts/LValueReference.h"
+#include <type_traits>
 
 namespace UE
 {
@@ -11,6 +13,7 @@ namespace UE
 	 */
 	template <typename T>
 	concept CDereferenceable =
+		UE::CCompleteType<std::remove_reference_t<T>> &&
 		requires(const T& Val)
 		{
 			{ *Val } -> UE::CLValueReference;
