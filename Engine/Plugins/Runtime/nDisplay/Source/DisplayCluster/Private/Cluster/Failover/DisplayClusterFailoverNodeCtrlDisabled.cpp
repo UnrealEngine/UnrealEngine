@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Cluster/Failover/DisplayClusterFailoverNodeCtrlDisabled.h"
+#include "Cluster/Failover/DisplayClusterCommDataCache.h"
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -14,7 +15,8 @@ bool FDisplayClusterFailoverNodeCtrlDisabled::Initialize(const UDisplayClusterCo
 
 TSharedRef<FDisplayClusterCommDataCache> FDisplayClusterFailoverNodeCtrlDisabled::GetDataCache()
 {
-	return DataCache;
+	static TSharedRef<FDisplayClusterCommDataCache> DataBroker = MakeShared<FDisplayClusterCommDataCache>();
+	return DataBroker;
 }
 
 bool FDisplayClusterFailoverNodeCtrlDisabled::HandleFailure(const FString& FailedNodeId)

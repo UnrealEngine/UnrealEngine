@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Cluster/Failover/DisplayClusterFailoverNodeCtrlBase.h"
-#include "Cluster/Failover/DisplayClusterCommDataCache.h"
 
 
 /**
@@ -18,7 +17,6 @@ public:
 
 	FDisplayClusterFailoverNodeCtrlDisabled(TSharedRef<IDisplayClusterClusterNodeController>& InNodeController)
 		: FDisplayClusterFailoverNodeCtrlBase(InNodeController)
-		, DataCache(MakeShared<FDisplayClusterCommDataCache>())
 	{ }
 
 public:
@@ -77,9 +75,4 @@ public:
 	virtual EDisplayClusterCommResult PostFailureNegotiate(TArray<uint8>& InOutRecoveryData) override;
 	virtual EDisplayClusterCommResult RequestNodeDrop(const FString& NodeId, uint8 DropReason) override;
 	//~ End IDisplayClusterProtocolInternalComm
-
-private:
-
-	/** Stub cache to respect API */
-	TSharedRef<FDisplayClusterCommDataCache> DataCache;
 };
