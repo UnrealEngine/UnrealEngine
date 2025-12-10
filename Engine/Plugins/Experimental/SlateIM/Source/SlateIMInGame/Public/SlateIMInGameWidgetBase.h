@@ -39,9 +39,12 @@ protected:
 
 	virtual void DrawWidget(const float DeltaTime) {}
 
-	UE_API virtual void StartWidget();
-	UE_API virtual void StopWidget();
+	UE_API void StartWidget();
+	UE_API void StopWidget();
 	void TickWidget(const float DeltaTime);
+
+	virtual void OnWidgetStarted() {}
+	virtual void OnWidgetStopped() {}
 
 	static ASlateIMInGameWidgetBase* GetOrOpenInGameWidget(APlayerController* Owner, const TSubclassOf<ASlateIMInGameWidgetBase>& InGameWidgetClass);
 	static void DestroyInGameWidget(const APlayerController* Owner, const TSubclassOf<ASlateIMInGameWidgetBase>& InGameWidgetClass);

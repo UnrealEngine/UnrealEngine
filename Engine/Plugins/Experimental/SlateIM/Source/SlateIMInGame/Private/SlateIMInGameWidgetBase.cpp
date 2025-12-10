@@ -122,6 +122,8 @@ void ASlateIMInGameWidgetBase::StartWidget()
 	if (!WidgetTickHandle.IsValid())
 	{
 		WidgetTickHandle = FSlateApplication::Get().OnPreTick().AddUObject(this, &ASlateIMInGameWidgetBase::TickWidget);
+
+		OnWidgetStarted();
 	}
 }
 
@@ -131,6 +133,8 @@ void ASlateIMInGameWidgetBase::StopWidget()
 	{
 		FSlateApplication::Get().OnPreTick().Remove(WidgetTickHandle);
 		WidgetTickHandle.Reset();
+
+		OnWidgetStopped();
 	}
 }
 
