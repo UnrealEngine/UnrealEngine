@@ -14,8 +14,8 @@ namespace UE::DaySequence
 	// The fundamental piece of data used by the static time system.
 	struct FStaticTimeInfo
 	{
-		float BlendWeight;
-		float StaticTime;
+		float BlendWeight = 0.f;
+		float StaticTime = 0.f;
 	};
 
 	// The function signature for the static time requested callback. Must return true for a contributor to be considered
@@ -66,12 +66,13 @@ namespace UE::DaySequence
 		void RemoveStaticTimeContributor(const UObject* UserObject);
 		bool HasStaticTime(EStaticTimeChannel InChannels = EStaticTimeChannel::FixedTime) const;
 		float GetStaticTime(float InitialTime, float DayLength, EStaticTimeChannel InChannels = EStaticTimeChannel::FixedTime) const;
+		float GetTargetStaticTime(float InitialTime, EStaticTimeChannel InChannels) const;
 		
 	private:
 		void ResetBlendState(EStaticTimeChannel InChannels) const;
 		
 		// Handles multiple contributors of the same priority by averaging their weights and times and returning a single desired weight and time
-		FStaticTimeInfo ProcessPriorityGroup(EStaticTimeChannel InChannels, int32 StartIdx, int32 EndIdx) const;
+		FStaticTimeInfo ProcessPriorityGroup(EStaticTimeChannel InChannels, int32 StartIdx, int32 EndIdx, TOptional<float> OverrideWeight = TOptional<float>()) const;
 
 		TArray<FStaticTimeContributor> Contributors;
 

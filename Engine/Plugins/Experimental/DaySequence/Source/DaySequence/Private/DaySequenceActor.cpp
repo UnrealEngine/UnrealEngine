@@ -1312,6 +1312,23 @@ float ADaySequenceActor::GetApparentTimeOfDay() const
 	return GetInterpCurveTimeOfDay(Time);
 }
 
+float ADaySequenceActor::GetTargetApparentTimeOfDay() const
+{
+	using namespace UE::DaySequence;
+	
+	constexpr EStaticTimeChannel ApparentChannels = EStaticTimeChannel::FixedTime | EStaticTimeChannel::LocalFixedTime;
+	float Time;
+	if (StaticTimeManager && StaticTimeManager->HasStaticTime(ApparentChannels))
+	{
+		Time = StaticTimeManager->GetTargetStaticTime(GetTimeOfDay(), ApparentChannels);
+	}
+	else
+	{
+		Time = GetTimeOfDay();
+	}
+	return Time;
+}
+
 bool ADaySequenceActor::SetTimeOfDay(float InHours)
 {
 #if !UE_BUILD_SHIPPING

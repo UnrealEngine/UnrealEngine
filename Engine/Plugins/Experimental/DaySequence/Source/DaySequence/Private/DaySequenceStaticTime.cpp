@@ -256,6 +256,32 @@ namespace UE::DaySequence
 		return AccumulatedTime;
 	}
 
+	float FStaticTimeManager::GetTargetStaticTime(const float InitialTime, EStaticTimeChannel InChannels) const
+	{
+		// Process batches of contributors based on priority
+		for (int32 PriorityGroupStartIdx = 0; PriorityGroupStartIdx < Contributors.Num();)
+		{
+			// Compute the index of the final element in this priority group
+			const int32 CurrentPriority = Contributors[PriorityGroupStartIdx].Priority;
+			const int32 GroupSize = PriorityGroupSizes.FindChecked(CurrentPriority);	// checked because if this isn't valid something is very wrong
+			const int32 PriorityGroupEndIdx = PriorityGroupStartIdx + GroupSize - 1;
+			
+			// Process this group 
+			const FStaticTimeInfo GroupInfo = ProcessPriorityGroup(InChannels, PriorityGroupStartIdx, PriorityGroupEndIdx, 1.0f);
+
+			// Return the highest priority group that contains an active contributor
+			if (GroupInfo.BlendWeight > 0.f)
+			{
+				return GroupInfo.StaticTime;
+			}
+
+			// Advance to next priority group
+			PriorityGroupStartIdx = PriorityGroupEndIdx + 1;
+		}
+
+		return InitialTime;
+	}
+
 	void FStaticTimeManager::ResetBlendState(const EStaticTimeChannel InChannels) const
 	{
 		FStaticTimeChannelData& Channel = Channels.FindOrAdd(InChannels);
@@ -266,7 +292,7 @@ namespace UE::DaySequence
 	}
 
 
-	FStaticTimeInfo FStaticTimeManager::ProcessPriorityGroup(const EStaticTimeChannel InChannels, int32 StartIdx, int32 EndIdx) const
+	FStaticTimeInfo FStaticTimeManager::ProcessPriorityGroup(const EStaticTimeChannel InChannels, int32 StartIdx, int32 EndIdx, TOptional<float> OverrideWeight) const
 	{
 		FStaticTimeInfo GroupInfo = {0.f, 0.f};
 		int32 GroupContributors = 0;
@@ -290,7 +316,7 @@ namespace UE::DaySequence
 			CurrentContributor.GetStaticTime(ContributorInfo);
 
 			// Accumulate contributor info (we will later divide these sums once we know how many contributors there are)
-			GroupInfo.BlendWeight += ContributorInfo.BlendWeight;
+			GroupInfo.BlendWeight += OverrideWeight.IsSet() ? OverrideWeight.GetValue() : ContributorInfo.BlendWeight;
 			GroupInfo.StaticTime += ContributorInfo.StaticTime;
 		}
 

@@ -260,6 +260,16 @@ public:
 	UE_API float GetApparentTimeOfDay() const;
 
 	/**
+	 * Get the current target apparent time of day in hours.
+	 * This is distinct from apparent time of day in that it is only capturing the target time of static time contributors.
+	 * The target time is determined by the highest priority static time contributor independent of blend weight. Multiple
+	 * contributors at the same priority will return the average of their target times.
+	 * 
+	 * @return float, time in hours
+	 */
+	UE_API float GetTargetApparentTimeOfDay() const;
+
+	/**
 	 * Set the current time of day in hours (server only).
 	 *
 	 * @param InHours time of day in hours
