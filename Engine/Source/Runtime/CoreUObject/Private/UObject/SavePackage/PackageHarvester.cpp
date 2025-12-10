@@ -1406,9 +1406,11 @@ void FPackageHarvester::HarvestImportTypeHierarchyNames(const UObject* Import)
 	const UStruct* Struct = Cast<UStruct>(Import);
 	if (Struct)
 	{
-		// Only harvest names for types that can be used to create placeholders with.
+		// Harvest names for types that can be used to create placeholders with, or types from an export with RF_HasDynamicImports
 		// See comment in SavePackage2.cpp.
-		if (UE::CanCreatePropertyBagPlaceholderForType(Struct->GetClass(), Struct))
+		bool bRequiresNames = UE::CanCreatePropertyBagPlaceholderForType(Struct->GetClass(), Struct) ||
+			(CurrentExportDependencies.CurrentExport && CurrentExportDependencies.CurrentExport->HasAnyFlags(RF_HasDynamicImports));
+		if (bRequiresNames)
 		{
 			const UStruct* SuperStruct = Struct->GetSuperStruct();
 

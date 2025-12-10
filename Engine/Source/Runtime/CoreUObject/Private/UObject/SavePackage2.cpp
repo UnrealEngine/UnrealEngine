@@ -1602,6 +1602,7 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 	// Map Export Indices
 	{
 		SCOPED_SAVETIMER(UPackage_Save_MapExportIndices);
+
 		for (FObjectExport& Export : Linker->ExportMap)
 		{
 			// Set class index.
@@ -1684,7 +1685,7 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 
 #if WITH_EDITORONLY_DATA
 		// Build ImportTypeHierarchies
-		if (!SaveContext.IsCooking() && UE::Serialization::Private::FImportTypeHierarchy::IsSerializationEnabled())
+		if (!SaveContext.IsCooking())
 		{
 			SCOPED_SAVETIMER(UPackage_Save_BuildImportTypeHierarchies);
 
@@ -1707,8 +1708,9 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 								if (!Linker->ImportTypeHierarchies.Contains(PackageIndex))
 								{
 									// To avoid bloating the ImportTypeHierarchy table only create entries for types 
-									// that support PropertyBag placeholders.
-									if (UE::CanCreatePropertyBagPlaceholderForType(Struct->GetClass(), Struct))
+									// that support PropertyBag placeholders, or when we will have dynamic imports
+									const bool bExportHasDynamicImports = ((Export.ObjectFlags & RF_HasDynamicImports) != 0);
+									if (bExportHasDynamicImports || UE::CanCreatePropertyBagPlaceholderForType(Struct->GetClass(), Struct))
 									{
 										UE::Serialization::Private::FImportTypeHierarchy& ImportTypeHierarchy = Linker->ImportTypeHierarchies.Add(PackageIndex);
 
@@ -2518,7 +2520,7 @@ AUTORTFM_DISABLE ESavePackageResult WritePackageHeader(FStructuredArchive::FReco
 	Linker->Summary.ImportTypeHierarchiesCount = 0;
 	Linker->Summary.ImportTypeHierarchiesOffset = 0;
 
-	if (!SaveContext.IsCooking() && UE::Serialization::Private::FImportTypeHierarchy::IsSerializationEnabled())
+	if (!SaveContext.IsCooking())
 	{
 		SCOPED_SAVETIMER(UPackage_Save_SaveImportTypeHierarchies);
 

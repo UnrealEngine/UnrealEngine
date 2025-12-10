@@ -16,6 +16,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/App.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/MetaData.h"
 #include "UObject/LinkerLoadImportBehavior.h"
@@ -26,6 +27,7 @@
 #include "UObject/PackageTrailer.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectSerializeContext.h"
 #include "Misc/PackageName.h"
@@ -1048,7 +1050,14 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::ProcessPackageSummary(TMap<TPair<FName, 
 		SCOPED_LOADTIMER(LinkerLoad_SerializeImportTypeHierarchies);
 		Status = SerializeImportTypeHierarchies();
 	}
-#endif
+
+	// Add dynamic imports when needed.
+	if (Status == LINKER_Loaded)
+	{
+		SCOPED_LOADTIMER(LinkerLoad_AddDynamicImports);
+		Status = AddDynamicImports();
+	}
+#endif // WITH_EDITORONLY_DATA
 
 	TRACE_LOADTIME_END_PROCESS_SUMMARY;
 
@@ -1186,6 +1195,7 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 , bUseFullTimeLimit(false)
 , bLoaderNeedsEngineVersionChecks(true)
 , bHasSerializedImportTypeHierarchies(false)
+, bHasAddedDynamicImports(false)
 #if WITH_EDITOR
 , bExportsDuplicatesFixed(false)
 , bIsPackageRelocated(false)
@@ -2731,11 +2741,6 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeImportTypeHierarchies()
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FLinkerLoad::SerializeImportTypeHierarchies"), STAT_LinkerLoad_SerializeImportTypeHierarchies, STATGROUP_LinkerLoad);
 
-	if (!UE::Serialization::Private::FImportTypeHierarchy::IsSerializationEnabled())
-	{
-		return LINKER_Loaded;
-	}
-
 	// Skip serializing import types if the package does not include any or when dealing with a text format.
 	if (bHasSerializedImportTypeHierarchies || (Summary.ImportTypeHierarchiesCount == 0) || (Summary.ImportTypeHierarchiesOffset == 0) || IsTextFormat())
 	{
@@ -2784,7 +2789,158 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeImportTypeHierarchies()
 	return LINKER_Loaded;
 }
 
-#endif // WITH_EDITORONLY_DATA
+FLinkerLoad::ELinkerStatus FLinkerLoad::AddDynamicImports()
+{
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FLinkerLoad::AddDynamicImports"), STAT_LinkerLoad_AddDynamicImports, STATGROUP_LinkerLoad);
+
+	if (bHasAddedDynamicImports)
+	{
+		return LINKER_Loaded;
+	}
+
+	/* Dynamic imports are imports that were not present in a package, and get added during package loading, before imports (dependencies) are loaded
+	 * To use the feature, implement InjectDynamicImportsFor for the class of an object that must pull on additional imports, and set RF_HasDynamicImports on that object, then save the object's package.
+	 * On its next load, InjectDynamicImportsFor will be invoked, letting the implementation add new entries into the linker tables.
+	 * Be aware that the types of objects saved in a package might not represent the types active in the engine; classes can have been re-parented, deleted, etc. since the last time the package was saved.
+	 * As such when changing the class hierarchy of objects that use Dynamic Imports, mitigation steps might be taken.
+	 * 1 - A class that implemented InjectDynamicImportsFor was deleted; In this case the method will not be invoked anymore when loading a package that still has the type.
+	 * 2 - A class that implements InjectDynamicImportsFor was renamed through class redirectors; the loop below checks into core redirects to try to remap classes, the method should still be invoked on the new type.
+	 * 3 - A new class that implements InjectDynamicImportsFor was added in the class hierarchy of a type; in that case this new type is still not known to this package and the method will not be invoked until the package is re-saved.
+	 * 4 - A new class that implements InjectDynamicImportsFor was added in the class hierarchy of a type, but there already was a more basic class implementing InjectDynamicImportsFor;
+	 *     in that case, the old class will be invoked until the package is re-saved. If re-saving is not possible because of the invocation, you could mitigate with versioning by looking at the branch
+	 *     version with CustomVer(xyz) with the Linker argument, like you would do in Serialize, or disabling it temporarily to re-save, or any other method.
+	 * 5 - A class that implements InjectDynamicImportsFor was removed from the hierarchy, but the class still exists; in that case InjectDynamicImportsFor would still be invoked until the package is re-saved.
+	 *     You would also need mitigation steps like in case number 4. */
+
+	TArray<FDynamicImport> DynamicImports;
+
+	// Check if we have exports that depend on external packages
+	for (int32 ExportIndex = 0; ExportIndex < ExportMap.Num(); ++ExportIndex)
+	{
+		const FObjectExport& Export = ExportMap[ExportIndex];
+		if ((Export.ObjectFlags & RF_HasDynamicImports) == 0)
+		{
+			continue;
+		}
+
+		// Attempt to find a native class corresponding to this export
+		UClass* FoundClass = nullptr;
+		FString ClassName;
+ 
+		if (Export.ClassIndex.IsImport())
+		{
+			ClassName = GetImportPathName(Export.ClassIndex);
+		}
+		else
+		{
+			// Since the class is in this package, we won't find it as it is not loaded yet and we will rely on the ImportTypeHierarchies table below.
+			// But we might find a redirector for it, so we still get the class name.
+			ClassName = GetExportPathName(Export.ClassIndex);
+		}
+ 
+		// Check for class redirectors
+		FCoreRedirectObjectName RedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, ClassName);
+		if (RedirectedName.IsValid())
+		{
+			if (UPackage* TypePackage = FindObjectFast<UPackage>(nullptr, RedirectedName.PackageName, EFindObjectFlags::ExactClass))
+			{
+				FoundClass = FindObjectFast<UClass>(TypePackage, RedirectedName.ObjectName, EFindObjectFlags::None);
+			}
+		}
+		else
+		{
+			FoundClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), nullptr, ClassName));
+		}
+
+		// If we still cannot find it, go through its saved type hierarchy
+		if (FoundClass == nullptr)
+		{
+			const UE::Serialization::Private::FImportTypeHierarchy* TypeHierarchy = ImportTypeHierarchies.Find(Export.ClassIndex);
+			if (TypeHierarchy != nullptr && TypeHierarchy->GetSuperTypes().Num() > 0)
+			{
+				// Find the first native type, which should always be loaded
+				for (const UE::Serialization::Private::FTypeResource& TypeRes : TypeHierarchy->GetSuperTypes())
+				{
+					// Only retain native classes
+					if (TypeRes.ClassName == NAME_Class || TypeRes.ClassName == NAME_VerseClass)
+					{
+						// Check for class redirectors
+						RedirectedName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, { TypeRes.TypeName, FName{}, TypeRes.PackageName } );
+						if (RedirectedName.IsValid())
+						{
+							if (UPackage* TypePackage = FindObjectFast<UPackage>(nullptr, RedirectedName.PackageName, EFindObjectFlags::ExactClass))
+							{
+								FoundClass = FindObjectFast<UClass>(TypePackage, RedirectedName.ObjectName, EFindObjectFlags::None);
+							}
+						}
+						else
+						{
+							if (UPackage* TypePackage = FindObjectFast<UPackage>(nullptr, TypeRes.PackageName, EFindObjectFlags::ExactClass))
+							{
+								FoundClass = FindObjectFast<UClass>(TypePackage, TypeRes.TypeName, EFindObjectFlags::None);
+							}
+						}
+
+						if (FoundClass != nullptr)
+						{
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		if (FoundClass != nullptr)
+		{
+			DynamicImports.SetNum(0);
+			FoundClass->CallInjectDynamicImportsFor(*this, Export, DynamicImports);
+
+			if (DynamicImports.Num() > 0)
+			{
+				ImportMap.Reserve(ImportMap.Num() + DynamicImports.Num());
+
+				for (const FDynamicImport& DynamicImport : DynamicImports)
+				{
+					if (DynamicImport.PackageName == NAME_None)
+					{
+						continue;
+					}
+
+					FObjectImport& Import = ImportMap.AddDefaulted_GetRef();
+					Import.ObjectName = DynamicImport.PackageName;
+					Import.ClassPackage = GLongCoreUObjectPackageName;
+					Import.ClassName = NAME_Package;
+					Import.PackageName = NAME_None;
+					Import.SourceIndex = -1;
+					Import.bImportOptional = false;
+					Import.bImportPackageHandled = false;
+					Import.bImportSearchedFor = false;
+					Import.bImportFailed = false;
+					Import.XObject = nullptr;
+					Import.SourceLinker = nullptr;
+
+					if (DynamicImport.InstanceName != NAME_None && DynamicImport.InstanceName != DynamicImport.PackageName)
+					{
+						InstancingContext.AddPackageMapping(DynamicImport.PackageName, DynamicImport.InstanceName);
+					}
+				}
+
+				Summary.ImportCount = ImportMap.Num();
+			}
+		}
+		else
+		{
+			UE_ASSET_LOG(LogLinker, Error, PackagePath, TEXT("AddDynamicImports failed to Find Class \"%s\" and its SuperClasses, some dynamic imports will not load correctly"),
+				*ClassName);
+		}
+	}
+
+	bHasAddedDynamicImports = true;
+
+	return LINKER_Loaded;
+}
+
+#endif // WITH_EDITOR
 
 /**
  * Serializes thumbnails

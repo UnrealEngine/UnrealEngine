@@ -2686,13 +2686,6 @@ void ULevel::PreEditUndo()
 	if (!IsUsingExternalActors())
 	{
 		Super::PreEditUndo();
-		// Since package don't record their package flag in transaction, sync the level package dynamic import flag
-		GetPackage()->ClearPackageFlags(PKG_DynamicImports);
-	}
-	else
-	{
-		// Since package don't record their package flag in transaction, sync the level package dynamic import flag
-		GetPackage()->SetPackageFlags(PKG_DynamicImports);
 	}
 
 	// Detach existing model components.  These are left in the array, so they are saved for undoing the undo.
@@ -4210,15 +4203,6 @@ bool ULevel::IsUsingExternalActors() const
 void ULevel::SetUseExternalActors(bool bEnable)
 {
 	bUseExternalActors = bEnable;
-	UPackage* LevelPackage = GetPackage();
-	if (bEnable)
-	{
-		LevelPackage->SetPackageFlags(PKG_DynamicImports);
-	}
-	else
-	{
-		LevelPackage->ClearPackageFlags(PKG_DynamicImports);
-	}
 	CreateOrUpdateActorFolders();
 }
 

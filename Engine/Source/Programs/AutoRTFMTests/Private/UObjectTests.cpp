@@ -670,7 +670,7 @@ TEST_CASE("UObject.AtomicallySetFlags")
 	UObject* const Object = NewObject<UMyAutoRTFMTestObject>();
 
 	constexpr EObjectFlags OldFlags = EObjectFlags::RF_Public | EObjectFlags::RF_Transient;
-	constexpr EObjectFlags FlagsToAdd = EObjectFlags::RF_Transient | EObjectFlags::RF_AllocatedInSharedPage;
+	constexpr EObjectFlags FlagsToAdd = EObjectFlags::RF_Transient | EObjectFlags::RF_NonPIEDuplicateTransient;
 
 	// We need to ensure we cover the case where we are adding a flag that is already there
 	// and thus cannot just wipe that out if we abort!
@@ -700,7 +700,7 @@ TEST_CASE("UObject.AtomicallyClearFlags")
 	UObject* const Object = NewObject<UMyAutoRTFMTestObject>();
 
 	constexpr EObjectFlags OldFlags = EObjectFlags::RF_Public | EObjectFlags::RF_Transient;
-	constexpr EObjectFlags FlagsToClear = EObjectFlags::RF_Transient | EObjectFlags::RF_AllocatedInSharedPage;
+	constexpr EObjectFlags FlagsToClear = EObjectFlags::RF_Transient | EObjectFlags::RF_NonPIEDuplicateTransient;
 
 	// We need to ensure we cover the case where we are adding a flag that is already there
 	// and thus cannot just wipe that out if we abort!

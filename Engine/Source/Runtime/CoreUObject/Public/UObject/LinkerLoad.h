@@ -471,6 +471,8 @@ private:
 	bool					bLoaderNeedsEngineVersionChecks : 1;
 	/** Whether we already serialized import type hierarchies.																*/
 	bool					bHasSerializedImportTypeHierarchies : 1;
+	/** Whether we already added dynamic imports.																			*/
+	bool					bHasAddedDynamicImports : 1;
 
 #if WITH_EDITOR
 	/** Check to avoid multiple export duplicate fixups in case we don't save asset. */
@@ -815,9 +817,9 @@ public:
 	COREUOBJECT_API static bool GetPreloadingEnabled();
 	COREUOBJECT_API static void SetPreloadingEnabled(bool bEnabled);
 	COREUOBJECT_API static bool TryGetPreloadedLoader(const FPackagePath& InPackagePath, FOpenPackageResult& OutResult);
-	private:
+private:
 		static bool bPreloadingEnabled;
-	public:
+public:
 #endif
 
 	/** 
@@ -1355,11 +1357,16 @@ private:
 	 */
 	ELinkerStatus SerializeDataResourceMap();
 
+#if WITH_EDITORONLY_DATA
 	/**
 	 * Serializes the import type hierarchy map.
 	 */
-#if WITH_EDITORONLY_DATA
 	FLinkerLoad::ELinkerStatus SerializeImportTypeHierarchies();
+
+	/**
+	 * Handle class callbacks for each export.
+	 */
+	ELinkerStatus AddDynamicImports();
 #endif
 
 	/** Sets the basic linker archive info */

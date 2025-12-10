@@ -418,9 +418,17 @@ public:
 	 *        class because each class calls Super::DeclareConstructClasses.
 	 */
 	static COREUOBJECT_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
+	/**
+	 * Allows class to inject items into the linker tables of the package that is loading an export of this class, for example
+	 * adding dynamically determined imports. Only objects with RF_HasDynamicImports currently invoke this.
+	 * @param Linker  A reference to the linker used for loading the export
+	 * @param Export  The export being processed
+	 * @param OutDynamicImports  The dynamic imports to inject
+	 */
+	static COREUOBJECT_API void InjectDynamicImportsFor(const class FLinkerLoad& Linker, const struct FObjectExport& Export, TArray<struct FDynamicImport>& OutDynamicImports);
 #endif
 
-	/** After a critical error, perform any mission-critical cleanup, such as restoring the video mode orreleasing hardware resources. */
+	/** After a critical error, perform any mission-critical cleanup, such as restoring the video mode or releasing hardware resources. */
 	virtual void ShutdownAfterError() {}
 
 	UE_DEPRECATED(5.3, "Matinee has been removed in 5.0, nothing is calling PostInterpChange anymore")

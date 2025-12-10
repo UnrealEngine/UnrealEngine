@@ -6,20 +6,6 @@
 namespace UE::Serialization::Private
 {
 
-static int32 GImportTypeHierarchyEnabled = 1;
-static FAutoConsoleVariableRef CVarImportTypeHierarchyEnabled(
-	TEXT("s.ImportTypeHierarchyEnabled"),
-	GImportTypeHierarchyEnabled,
-	TEXT("Controls whether Import Type Hierarchy entries will be loaded/saved."),
-	ECVF_Default
-);
-
-bool FImportTypeHierarchy::IsSerializationEnabled()
-{
-	bool Result = (GImportTypeHierarchyEnabled > 0);
-	return Result;
-}
-
 FArchive& operator<<(FArchive& Ar, FTypeResource& TypeResource)
 {
 	FStructuredArchiveFromArchive(Ar).GetSlot() << TypeResource;
@@ -44,11 +30,6 @@ FArchive& operator<<(FArchive& Ar, FImportTypeHierarchy& I)
 
 void operator<<(FStructuredArchive::FSlot Slot, FImportTypeHierarchy& I)
 {
-	if (!FImportTypeHierarchy::IsSerializationEnabled())
-	{
-		return;
-	}
-
 	FStructuredArchive::FRecord Record = Slot.EnterRecord();
 
 	int32 SuperTypeCount = I.SuperTypes.Num();

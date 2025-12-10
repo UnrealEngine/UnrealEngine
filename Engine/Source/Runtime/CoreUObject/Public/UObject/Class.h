@@ -3950,6 +3950,13 @@ public:
 		check(CppClassStaticFunctions.GetDeclareConstructClasses());
 		CppClassStaticFunctions.GetDeclareConstructClasses()(OutConstructClasses, this);
 	}
+
+	/** Calls the c++ class's InjectDynamicImportsFor static function (from the nearest native parent if this is not native) */
+	void CallInjectDynamicImportsFor(const class FLinkerLoad& Linker, const struct FObjectExport& Export, TArray<struct FDynamicImport>& OutDynamicImports) const
+	{
+		check(CppClassStaticFunctions.GetInjectDynamicImportsFor());
+		CppClassStaticFunctions.GetInjectDynamicImportsFor()(Linker, Export, OutDynamicImports);
+	}
 #endif
 
 	/** The class default object; used for delta serialization and object initialization */

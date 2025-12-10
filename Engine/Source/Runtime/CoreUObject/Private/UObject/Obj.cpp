@@ -1934,6 +1934,10 @@ void UObject::AppendToClassSchema(FAppendToClassSchemaContext& Context)
 void UObject::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass) 
 {
 }
+
+void UObject::InjectDynamicImportsFor(const class FLinkerLoad& Linker, const struct FObjectExport& Export, TArray<struct FDynamicImport>& OutDynamicImports)
+{
+}
 #endif
 
 void UObject::SerializeScriptProperties(FArchive& Ar) const

@@ -630,3 +630,17 @@ struct FCellImport : FCellResource
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FCellImport& I);
 	friend COREUOBJECT_API void operator<<(FStructuredArchive::FSlot Slot, FCellImport& I);
 };
+
+/** Represents a dynamically injected import. Eventually turned into a FObjectImport. */
+struct FDynamicImport
+{
+	/**
+	 * Package Name to import.
+	 */
+	FName PackageName;
+
+	/**
+	 * Optional instance name to rename the package.
+	 */
+	FName InstanceName;
+};
