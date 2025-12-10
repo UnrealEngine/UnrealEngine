@@ -17,7 +17,9 @@
 #include "DetailLayoutHelpers.h"
 #include "Editor.h"
 #include "IDetailCustomization.h"
+#include "LevelEditorActions.h"
 #include "ObjectPropertyNode.h"
+#include "PropertyEditorCommands.h"
 #include "PropertyPermissionList.h"
 #include "ScopedTransaction.h"
 #include "SDetailNameArea.h"
@@ -88,6 +90,46 @@ void SDetailsViewBase::ClearKeyboardFocusIfWithin(const TSharedRef<SWidget>& Wid
 	}
 }
 
+FDetailFilter SDetailsViewBase::CreateDetailFilter()
+{
+	FDetailFilter Filter = CurrentFilter;
+	
+	// When "Favorites" section is active, show favorited items
+	Filter.bShowFavoritesCategory |= CurrentFilter.VisibleSections.Contains(TEXT("Favorites"));
+
+	// When "Modified" section is active, show all items with modified properties
+	if (CurrentFilter.VisibleSections.Contains(TEXT("Modified")))
+	{
+		Filter.VisibleSections.Empty();
+		Filter.bShowOnlyModified |= true;
+	}
+
+	return Filter;
+}
+
+void SDetailsViewBase::BindCommands()
+{
+	if (InternalCommands.IsValid())
+	{
+		return;
+	}
+
+	// Register commands here otherwise they are destroyed...
+	FPropertyEditorCommands::Register();
+	const FPropertyEditorCommands& PropertyEditorCommands = FPropertyEditorCommands::Get();
+
+	InternalCommands = MakeShared<FUICommandList>();
+	InternalCommands->MapAction(
+		PropertyEditorCommands.CollapseAll, 
+		FExecuteAction::CreateSP(this, &SDetailsViewBase::SetRootExpansionStates, /** Expand */false, /** Recurse */false)
+	);
+
+	InternalCommands->MapAction(
+		PropertyEditorCommands.ExpandAll, 
+		FExecuteAction::CreateSP(this, &SDetailsViewBase::SetRootExpansionStates, /** Expand */true, /** Recurse */false)
+	);
+}
+
 void SDetailsViewBase::OnRowReleasedForDetailTree(const TSharedRef<ITableRow>& TableRow)
 {
 	ClearKeyboardFocusIfWithin(TableRow->AsWidget());
@@ -123,34 +165,31 @@ void SDetailsViewBase::SetNodeExpansionState(TSharedRef<FDetailTreeNode> InTreeN
 	TArray< TSharedRef<FDetailTreeNode> > Children;
 	InTreeNode->GetChildren(Children);
 
-	if (Children.Num())
+	RequestItemExpanded(InTreeNode, bExpand);
+	constexpr bool bShouldSaveState = true;
+	InTreeNode->OnItemExpansionChanged(bExpand, bShouldSaveState);
+
+	if (bRecursive && !Children.IsEmpty())
 	{
-		RequestItemExpanded(InTreeNode, bExpand);
-		const bool bShouldSaveState = true;
-		InTreeNode->OnItemExpansionChanged(bExpand, bShouldSaveState);
+		TArray<FString> TypesToIgnoreForRecursiveExpansion;
+		GConfig->GetArray(TEXT("DetailPropertyExpansion"), TEXT("TypesToIgnoreForRecursiveExpansion"), TypesToIgnoreForRecursiveExpansion, GEditorPerProjectIni);
 
-		if (bRecursive)
+		for (const TSharedRef<FDetailTreeNode>& Child : Children)
 		{
-			TArray<FString> TypesToIgnoreForRecursiveExpansion;
-			GConfig->GetArray(TEXT("DetailPropertyExpansion"), TEXT("TypesToIgnoreForRecursiveExpansion"), TypesToIgnoreForRecursiveExpansion, GEditorPerProjectIni);
-
-			for (const TSharedRef<FDetailTreeNode>& Child : Children)
+			if (bExpand)
 			{
-				if (bExpand)
+				const FProperty* ChildProperty = Child->GetPropertyNode().IsValid() ? Child->GetPropertyNode()->GetProperty() : nullptr;
+				if (ChildProperty != nullptr)
 				{
-					const FProperty* ChildProperty = Child->GetPropertyNode().IsValid() ? Child->GetPropertyNode()->GetProperty() : nullptr;
-					if (ChildProperty != nullptr)
+					if (TypesToIgnoreForRecursiveExpansion.Contains(ChildProperty->GetClass()->GetName()))
 					{
-						if (TypesToIgnoreForRecursiveExpansion.Contains(ChildProperty->GetClass()->GetName()))
-						{
-							continue;
-						}
+						continue;
 					}
 				}
-
-
-				SetNodeExpansionState(Child, bExpand, bRecursive);
 			}
+
+
+			SetNodeExpansionState(Child, bExpand, bRecursive);
 		}
 	}
 }
@@ -1402,6 +1441,16 @@ void SDetailsViewBase::Tick( const FGeometry& AllottedGeometry, const double InC
 	}
 }
 
+FReply SDetailsViewBase::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InternalCommands.IsValid() && InternalCommands->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+
+	return IDetailsViewPrivate::OnKeyDown(InGeometry, InKeyEvent);
+}
+
 SDetailsViewBase::FAnimatingNodeCollection::FAnimatingNodeCollection(
 	const TConstArrayView<TSharedPtr<FPropertyPath>>& InNodePaths,
 	const FGuid& InBatchId)
@@ -1900,6 +1949,8 @@ void SDetailsViewBase::UpdateFilteredDetails()
 	TRACE_CPUPROFILER_EVENT_SCOPE(SDetailsViewBase::UpdateFilteredDetails);
 
 	RootTreeNodes.Reset();
+	
+	const FDetailFilter Filter = CreateDetailFilter();
 
 	FDetailNodeList InitialRootNodeList;
 	NumVisibleTopLevelObjectNodes = 0;
@@ -1919,7 +1970,7 @@ void SDetailsViewBase::UpdateFilteredDetails()
 					FilterRootNode(ExternalRootNode);
 				}
 
-				DetailLayout->FilterDetailLayout(CurrentFilter);
+				DetailLayout->FilterDetailLayout(Filter);
 
 				const FDetailNodeList& LayoutRoots = DetailLayout->GetFilteredRootTreeNodes();
 				if (LayoutRoots.Num() > 0)

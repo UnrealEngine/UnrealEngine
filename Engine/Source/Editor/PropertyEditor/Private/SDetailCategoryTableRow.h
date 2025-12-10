@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "DetailsViewStyle.h"
 #include "DetailTreeNode.h"
 #include "Input/Reply.h"
 #include "Layout/Visibility.h"
@@ -11,8 +12,6 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/STableViewBase.h"
-#include "DetailsViewStyle.h"
-
 
 class SDetailCategoryTableRow : public SDetailTableRowBase
 {
@@ -42,14 +41,21 @@ public:
 
 	void Construct(const FArguments& InArgs, TSharedRef<FDetailTreeNode> InOwnerTreeNode, const TSharedRef<STableViewBase>& InOwnerTableView);
 
-	// ~Begin SWidget Interface
+	//~ Begin SWidget
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	// ~Begin End Interface
+	//~ End SWidget
 
 protected:
+	//~ Begin SDetailTableRowBase
 	virtual void PopulateContextMenu(UToolMenu* ToolMenu) override;
+	virtual bool CanFavoriteRow(bool bInAddToFavorite) override;
+	virtual void OnFavoriteRow(bool bInAddToFavorite) override;
+	//~ End SDetailTableRowBase
 
 private:
+	/** Process immediate children property nodes of this category, return false to break */
+	void ForEachImmediateChildPropertyNode(TFunctionRef<bool(TSharedPtr<FPropertyNode>&)> InFunctor);
+
 	EVisibility IsSeparatorVisible() const;
 
 	/**

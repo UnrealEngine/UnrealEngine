@@ -60,18 +60,21 @@ public:
 	 */
 	void Construct( const FArguments& InArgs, FDetailLayoutCustomization* InCustomization, bool bHasMultipleColumns, TSharedRef<FDetailTreeNode> InOwnerTreeNode, const TSharedRef<STableViewBase>& InOwnerTableView );
 
-	// ~Begin SWidget Interface
+	//~ Begin SWidget
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	// ~Begin End Interface
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	//~ End SWidget
 
 	TSharedPtr<FDragDropOperation> CreateDragDropOperation();
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime);
-
 protected:
+	//~ Begin SDetailTableRowBase
 	virtual void PopulateContextMenu(UToolMenu* ToolMenu) override;
 	virtual TArray<TSharedPtr<IPropertyHandle>> GetPropertyHandles(const bool bRecursive = false) const override;
 	virtual TSharedPtr<IPropertyHandle> GetPrimaryPropertyHandle() const override;
+	virtual bool CanFavoriteRow(bool bInAddToFavorite) override;
+	virtual void OnFavoriteRow(bool bInAddToFavorite) override;
+	//~ End SDetailTableRowBase
 
 private:
 	void OnCopyProperty();
@@ -126,9 +129,6 @@ private:
 	bool IsResetToDefaultVisible() const;
 
 	bool IsHighlighted() const;
-
-	void OnFavoriteMenuToggle();
-	bool CanFavorite() const;
 	bool IsFavorite() const;
 	
 	/** UIActions to help populate the PropertyEditorPermissionList, which must first be turned on through FPropertyEditorPermissionList::Get().SetShouldShowMenuEntries */
@@ -158,10 +158,10 @@ private:
 	void SetPropertyColorationTarget(bool bSelectActors = false);
 private:
 	/** Customization for this widget */
-	FDetailLayoutCustomization* Customization;
+	FDetailLayoutCustomization* Customization = nullptr;
 	FDetailWidgetRow WidgetRow;
-	bool bAllowFavoriteSystem;
-	bool bCachedResetToDefaultVisible;
+	bool bAllowFavoriteSystem = false;
+	bool bCachedResetToDefaultVisible = false;
 	TSharedPtr<FPropertyNode> SwappablePropertyNode;
 	TSharedPtr<SButton> ExpanderArrow;
 	TWeakPtr<FDragDropOperation> DragOperation; // last drag initiated by this widget

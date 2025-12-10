@@ -1339,34 +1339,6 @@ void SDetailSingleItemRow::PopulateContextMenu(UToolMenu* ToolMenu)
 				SelectByPropertyAction);
 		}
 
-		// Favorite
-		{
-			if (OwnerTreeNode.Pin()->GetDetailsViewSharedPtr()->IsFavoritingEnabled())
-			{
-				FUIAction FavoriteAction;
-				FavoriteAction.ExecuteAction = FExecuteAction::CreateSP(this, &SDetailSingleItemRow::OnFavoriteMenuToggle);
-				FavoriteAction.CanExecuteAction = FCanExecuteAction::CreateSP(this, &SDetailSingleItemRow::CanFavorite);
-
-				FText FavoriteText = NSLOCTEXT("PropertyView", "FavoriteProperty", "Add to Favorites");
-				FText FavoriteTooltipText = NSLOCTEXT("PropertyView", "FavoriteProperty_ToolTip", "Add this property to your favorites.");
-				FName FavoriteIcon = "DetailsView.PropertyIsFavorite";
-
-				if (IsFavorite())
-				{
-					FavoriteText = NSLOCTEXT("PropertyView", "RemoveFavoriteProperty", "Remove from Favorites");
-					FavoriteTooltipText = NSLOCTEXT("PropertyView", "RemoveFavoriteProperty_ToolTip", "Remove this property from your favorites.");
-					FavoriteIcon = "DetailsView.PropertyIsNotFavorite";
-				}
-
-				EditSection.AddMenuEntry(
-					TEXT("ToggleFavorite"),
-					FavoriteText,
-					FavoriteTooltipText,
-					FSlateIcon(FAppStyle::Get().GetStyleSetName(), FavoriteIcon),
-					FavoriteAction);
-			}
-		}
-
 		if (FPropertyEditorPermissionList::Get().ShouldShowMenuEntries())
 		{
 			// Hide separator line if it only contains the SearchWidget, making the next 2 elements the top of the list
@@ -1455,6 +1427,81 @@ TSharedPtr<IPropertyHandle> SDetailSingleItemRow::GetPrimaryPropertyHandle() con
 	}
 
 	return nullptr;
+}
+
+bool SDetailSingleItemRow::CanFavoriteRow(bool bInAddToFavorite)
+{
+	if (bInAddToFavorite == IsFavorite())
+	{
+		return false;		
+	}
+
+	if (Customization->HasPropertyNode())
+	{
+		return true;
+	}
+
+	if (Customization->HasCustomBuilder())
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = Customization->CustomBuilderRow->GetPropertyHandle();
+		const FString& OriginalPath = Customization->CustomBuilderRow->GetOriginalPath();
+		return PropertyHandle.IsValid() || !OriginalPath.IsEmpty();
+	}
+
+	return false;
+}
+
+void SDetailSingleItemRow::OnFavoriteRow(bool bInAddToFavorite)
+{
+	const TSharedPtr<FDetailTreeNode> OwnerTreeNodePinned = OwnerTreeNode.Pin();
+	if (!OwnerTreeNodePinned.IsValid())
+	{
+		return;
+	}
+
+	const TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNodePinned->GetDetailsViewSharedPtr();
+	if (!DetailsView)
+	{
+		return;
+	}
+
+	if (Customization->HasPropertyNode())
+	{
+		const TSharedPtr<FPropertyNode> PropertyNode = Customization->GetPropertyNode();
+		PropertyNode->SetFavorite(bInAddToFavorite);
+	}
+	else if (Customization->HasCustomBuilder())
+	{
+		const TSharedPtr<IPropertyHandle> PropertyHandle = Customization->CustomBuilderRow->GetPropertyHandle();
+		const FString& OriginalPath = Customization->CustomBuilderRow->GetOriginalPath();
+
+		if (PropertyHandle.IsValid())
+		{
+			StaticCastSharedPtr<FPropertyHandleBase>(PropertyHandle)->GetPropertyNode()->SetFavorite(bInAddToFavorite); 
+		}
+		else if (!OriginalPath.IsEmpty())
+		{
+			DetailsView->SetCustomBuilderFavorite(OriginalPath, bInAddToFavorite);
+		}
+	}
+
+	// Calculate the scrolling offset (by item) to make sure the mouse stay over the same property
+	int32 ExpandSize = 0;
+	if (OwnerTreeNodePinned->ShouldBeExpanded())
+	{
+		SDetailSingleItemRow_Helper::RecursivelyGetItemShow(OwnerTreeNodePinned.ToSharedRef(), ExpandSize);
+	}
+	else
+	{
+		// if the item is not expand count is 1
+		ExpandSize = 1;
+	}
+
+	// Apply the calculated offset
+	DetailsView->MoveScrollOffset(bInAddToFavorite ? ExpandSize : -ExpandSize);
+
+	// Refresh the tree
+	ForceRefresh();
 }
 
 void SDetailSingleItemRow::OnCopyProperty()
@@ -1865,24 +1912,6 @@ void SDetailSingleItemRow::PopulateExtensionWidget()
 	}
 }
 
-bool SDetailSingleItemRow::CanFavorite() const
-{
-	if (Customization->HasPropertyNode())
-	{
-		return true;
-	}
-
-	if (Customization->HasCustomBuilder())
-	{
-		TSharedPtr<IPropertyHandle> PropertyHandle = Customization->CustomBuilderRow->GetPropertyHandle();
-		const FString& OriginalPath = Customization->CustomBuilderRow->GetOriginalPath();
-		
-		return PropertyHandle.IsValid() || !OriginalPath.IsEmpty();
-	}
-
-	return false;
-}
-
 bool SDetailSingleItemRow::IsFavorite() const
 {
 	if (Customization->HasPropertyNode())
@@ -1916,62 +1945,6 @@ bool SDetailSingleItemRow::IsFavorite() const
 	}
 
 	return false;
-}
-
-void SDetailSingleItemRow::OnFavoriteMenuToggle()
-{
-	if (!CanFavorite())
-	{
-		return; 
-	}
-
-	TSharedPtr<FDetailTreeNode> OwnerTreeNodePinned = OwnerTreeNode.Pin();
-	if (!OwnerTreeNodePinned.IsValid())
-	{
-		return;
-	}
-
-	TSharedPtr<IDetailsViewPrivate> DetailsView = OwnerTreeNodePinned->GetDetailsViewSharedPtr();
-
-	bool bNewValue = !IsFavorite();
-	if (Customization->HasPropertyNode())
-	{
-		TSharedPtr<FPropertyNode> PropertyNode = Customization->GetPropertyNode();
-		PropertyNode->SetFavorite(bNewValue);
-	}
-	else if (Customization->HasCustomBuilder())
-	{
-		TSharedPtr<IPropertyHandle> PropertyHandle = Customization->CustomBuilderRow->GetPropertyHandle();
-		const FString& OriginalPath = Customization->CustomBuilderRow->GetOriginalPath();
-
-		if (PropertyHandle.IsValid())
-		{
-			StaticCastSharedPtr<FPropertyHandleBase>(PropertyHandle)->GetPropertyNode()->SetFavorite(bNewValue); 
-		}
-		else if (!OriginalPath.IsEmpty())
-		{		
-			bNewValue = !DetailsView->IsCustomBuilderFavorite(OriginalPath);
-			DetailsView->SetCustomBuilderFavorite(OriginalPath, bNewValue);
-		}
-	}
-
-	// Calculate the scrolling offset (by item) to make sure the mouse stay over the same property
-	int32 ExpandSize = 0;
-	if (OwnerTreeNodePinned->ShouldBeExpanded())
-	{
-		SDetailSingleItemRow_Helper::RecursivelyGetItemShow(OwnerTreeNodePinned.ToSharedRef(), ExpandSize);
-	}
-	else
-	{
-		// if the item is not expand count is 1
-		ExpandSize = 1;
-	}
-
-	// Apply the calculated offset
-	DetailsView->MoveScrollOffset(bNewValue ? ExpandSize : -ExpandSize);
-
-	// Refresh the tree
-	ForceRefresh();
 }
 
 void SDetailSingleItemRow::CreateGlobalExtensionWidgets(TArray<FPropertyRowExtensionButton>& OutExtensions) const

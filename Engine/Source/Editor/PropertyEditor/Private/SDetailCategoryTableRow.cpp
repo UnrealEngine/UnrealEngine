@@ -300,6 +300,111 @@ void SDetailCategoryTableRow::PopulateContextMenu(UToolMenu* ToolMenu)
 	}
 }
 
+bool SDetailCategoryTableRow::CanFavoriteRow(bool bInAddToFavorite)
+{
+	const TSharedPtr<FDetailTreeNode> OwnerNode = OwnerTreeNode.Pin();
+	if (!OwnerNode)
+	{
+		return false;
+	}
+
+	// Checks if node is a favorite or included in favorite category
+	TFunction<bool(const TSharedPtr<FDetailTreeNode>&, bool)> IsFavoriteCategoryNode = [&IsFavoriteCategoryNode](const TSharedPtr<FDetailTreeNode>& InNode, bool bInRecurse)
+		{
+			if (!InNode)
+			{
+				return false;
+			}
+
+			if (InNode->GetNodeType() == EDetailNodeType::Category)
+			{
+				const TSharedPtr<FDetailCategoryImpl> CategoryNode = StaticCastSharedPtr<FDetailCategoryImpl>(InNode);
+				if (CategoryNode->IsFavoriteCategory())
+				{
+					return true;
+				}
+			}
+
+			return bInRecurse ? IsFavoriteCategoryNode(InNode->GetParentNode().Pin(), bInRecurse) : false;
+		};
+
+	// Disallow adding Favorites category to Favorites...
+	// Disallow adding subcategories (group) of Favorites to Favorites
+	const bool bIsRowInFavorites = IsFavoriteCategoryNode(OwnerNode, /** Recurse */true);
+	if (bInAddToFavorite && bIsRowInFavorites)
+	{
+		return false;
+	}
+
+	bool bCanFavoriteRow = false;
+	ForEachImmediateChildPropertyNode([bInAddToFavorite, &bCanFavoriteRow](const TSharedPtr<FPropertyNode>& PropertyNode)
+		{
+			if (PropertyNode->IsFavorite() != bInAddToFavorite)
+			{
+				bCanFavoriteRow = true;
+				return false; // Break
+			}
+
+			return true; // Continue
+		}
+	);
+
+	return bCanFavoriteRow;
+}
+
+void SDetailCategoryTableRow::OnFavoriteRow(bool bInAddToFavorite)
+{
+	bool bRefresh = false;
+	ForEachImmediateChildPropertyNode([bInAddToFavorite, &bRefresh](const TSharedPtr<FPropertyNode>& PropertyNode)
+		{
+			PropertyNode->SetFavorite(bInAddToFavorite);
+			bRefresh = true;
+			return true; // Continue
+		}
+	);
+
+	if (bRefresh)
+	{
+		// Refresh the tree
+		ForceRefresh();
+	}
+}
+
+void SDetailCategoryTableRow::ForEachImmediateChildPropertyNode(TFunctionRef<bool(TSharedPtr<FPropertyNode>&)> InFunctor)
+{
+	const TSharedPtr<FDetailTreeNode> TreeNode = OwnerTreeNode.Pin();
+	if (!TreeNode)
+	{
+		return;
+	}
+
+	TArray<TSharedRef<IDetailTreeNode>> ChildNodes;
+	TreeNode->GetChildren(ChildNodes);
+	if (ChildNodes.IsEmpty())
+	{
+		return;
+	}
+
+	for (const TSharedRef<IDetailTreeNode>& Child : ChildNodes)
+	{
+		if (TSharedPtr<IPropertyHandle> PropertyHandle = Child->CreatePropertyHandle())
+		{
+			for (TSharedPtr<FPropertyNode>& PropertyNode : GetPropertyNodesFromHandles({PropertyHandle}))
+			{
+				if (PropertyNode.IsValid())
+				{
+					const bool bContinue = InFunctor(PropertyNode);
+				
+					if (!bContinue)
+					{
+						return;
+					}
+				}
+			}
+		}
+	}
+}
+
 EVisibility SDetailCategoryTableRow::IsSeparatorVisible() const
 {
 	return bIsInnerCategory || IsItemExpanded() ? EVisibility::Collapsed : EVisibility::Visible;
@@ -335,7 +440,7 @@ const FSlateBrush* SDetailCategoryTableRow::GetBackgroundImageForScrollBarWell()
 	return nullptr;
 }
 
-FSlateColor SDetailCategoryTableRow::	GetInnerBackgroundColor() const
+FSlateColor SDetailCategoryTableRow::GetInnerBackgroundColor() const
 {
 	FSlateColor Color = FSlateColor(FLinearColor::White);
 	

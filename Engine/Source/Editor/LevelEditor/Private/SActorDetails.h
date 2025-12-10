@@ -48,7 +48,7 @@ public:
 		TSharedPtr<FUICommandList> InCommandList,
 		TSharedPtr<FTabManager> InTabManager,
 		TWeakPtr<FActorDetailsSCSEditorUICustomization> InLevelEditorSubobjectEditorCustomization);
-	~SActorDetails();
+	virtual ~SActorDetails() override;
 
 	/**
 	 * Return true if this details panel is observing the given selection set.
@@ -79,6 +79,11 @@ public:
 	 * @param InFilter	The filter to use or nullptr to remove the active filter
 	 */
 	void SetActorDetailsRootCustomization(TSharedPtr<FDetailsViewObjectFilter> InActorDetailsObjectFilter, TSharedPtr<class IDetailRootObjectCustomization> ActorDetailsRootCustomization);
+
+protected:
+	//~ Begin SWidget
+	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget
 
 private:
 	/**
@@ -120,7 +125,6 @@ private:
 	void OnObjectsReinstanced(const TMap<UObject*, UObject*>& InReinstancedObjects);
 	void OnObjectPropertyChanged(UObject* ObjectBeingModified, FPropertyChangedEvent& PropertyChangedEvent);
 
-private:
 	TSharedPtr<SSplitter> DetailsSplitter;
 	TSharedPtr<class IDetailsView> DetailsView;
 	TSharedPtr<SBox> ComponentsBox;

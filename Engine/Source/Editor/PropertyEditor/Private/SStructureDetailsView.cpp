@@ -1,21 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SStructureDetailsView.h"
+
+#include "AssetSelection.h"
+#include "DetailCategoryBuilderImpl.h"
+#include "DetailsViewPropertyGenerationUtilities.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "PropertyEditorCommands.h"
+#include "StructurePropertyNode.h"
+#include "UserInterface/PropertyDetails/PropertyDetailsUtilities.h"
+#include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/Input/SComboButton.h"
-#include "AssetSelection.h"
-#include "DetailCategoryBuilderImpl.h"
-#include "UserInterface/PropertyDetails/PropertyDetailsUtilities.h"
-#include "StructurePropertyNode.h"
-#include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Input/SSearchBox.h"
-#include "DetailsViewPropertyGenerationUtilities.h"
-
 
 #define LOCTEXT_NAMESPACE "SStructureDetailsView"
-
 
 SStructureDetailsView::~SStructureDetailsView()
 {
@@ -41,6 +41,8 @@ void SStructureDetailsView::Construct(const FArguments& InArgs)
 	ColumnSizeData.SetRightColumnMinWidth(DetailsViewArgs.RightColumnMinWidth);
 
 	CustomName = InArgs._CustomName;
+	
+	BindCommands();
 
 	// Create the root property now
 	// Only one root node in a structure details view
@@ -55,7 +57,7 @@ void SStructureDetailsView::Construct(const FArguments& InArgs)
 	// See note in SDetailsView for why visibility is set after construction
 	ExternalScrollbar->SetVisibility( TAttribute<EVisibility>(this, &SStructureDetailsView::GetScrollBarVisibility) );
 
-	FMenuBuilder DetailViewOptions( true, nullptr );
+	FMenuBuilder DetailViewOptions(true, InternalCommands);
 
 	FUIAction ShowOnlyModifiedAction( 
 		FExecuteAction::CreateSP(this, &SStructureDetailsView::OnShowOnlyModifiedClicked),
@@ -119,16 +121,9 @@ void SStructureDetailsView::Construct(const FArguments& InArgs)
 		EUserInterfaceActionType::Check
 		);
 
-	DetailViewOptions.AddMenuEntry(
-		LOCTEXT("CollapseAll", "Collapse All Categories"),
-		LOCTEXT("CollapseAll_ToolTip", "Collapses all root level categories"),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SStructureDetailsView::SetRootExpansionStates, /*bExpanded=*/false, /*bRecurse=*/false)));
-	DetailViewOptions.AddMenuEntry(
-		LOCTEXT("ExpandAll", "Expand All Categories"),
-		LOCTEXT("ExpandAll_ToolTip", "Expands all root level categories"),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SStructureDetailsView::SetRootExpansionStates, /*bExpanded=*/true, /*bRecurse=*/false)));
+	// Commands have been registered earlier
+	DetailViewOptions.AddMenuEntry(FPropertyEditorCommands::Get().CollapseAll);
+	DetailViewOptions.AddMenuEntry(FPropertyEditorCommands::Get().ExpandAll);
 
 	TSharedRef<SHorizontalBox> FilterBoxRow = SNew( SHorizontalBox )
 		.Visibility(this, &SStructureDetailsView::GetFilterBoxVisibility)

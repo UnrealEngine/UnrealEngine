@@ -1182,8 +1182,9 @@ void FDetailCategoryImpl::GenerateChildrenForSingleLayout(const FDetailLayout& L
 	FDetailNodeList GeneratedChildren;
 	GenerateNodesFromCustomizations(Customizations, GeneratedChildren);
 
+	// If this is the favorite category, create a group and put all properties based on their original category instead of showing them all flat
 	const FName InstanceName = Layout.GetInstanceName();
-	if (LayoutMap.ShouldShowGroup(InstanceName))
+	if (bFavoriteCategory || LayoutMap.ShouldShowGroup(InstanceName))
 	{
 		TSharedRef<FDetailCategoryGroupNode> GroupNode = MakeShareable(new FDetailCategoryGroupNode(InstanceName, AsShared()));
 		GroupNode->SetChildren(GeneratedChildren);
@@ -1197,6 +1198,20 @@ void FDetailCategoryImpl::GenerateChildrenForSingleLayout(const FDetailLayout& L
 
 void FDetailCategoryImpl::GenerateChildrenForLayouts()
 {
+	if (bFavoriteCategory)
+	{
+		// Merge advanced and simple layout customizations into simple nodes
+		// Favorite category should not have advanced nodes
+		for (const FDetailLayout& Layout : LayoutMap)
+		{
+			TArray<FDetailLayoutCustomization> Customizations;
+			Customizations.Append(Layout.GetSimpleLayouts());
+			Customizations.Append(Layout.GetAdvancedLayouts());
+			GenerateChildrenForSingleLayout(Layout, Customizations, SimpleChildNodes);
+		}
+		return;
+	}
+
 	// note: these can't be ranged-for, because the map may have items added to it by customizations during iteration
 	for (int32 LayoutIndex = 0; LayoutIndex < LayoutMap.Num(); ++LayoutIndex)
 	{

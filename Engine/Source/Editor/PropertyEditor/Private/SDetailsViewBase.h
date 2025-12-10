@@ -194,11 +194,12 @@ public:
 	 */
 	virtual TSharedPtr<FDetailsDisplayManager> GetDisplayManager() override;
 
-	// SWidget interface
+	//~ Begin SWidget
 	virtual bool SupportsKeyboardFocus() const override;
 	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
 	virtual void Tick( const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime ) override;
-	// End of SWidget interface
+	virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	//~ End SWidget
 
 	// IScrollableWidget interface
 	virtual FVector2D GetScrollDistance() override;
@@ -474,6 +475,11 @@ protected:
 
 	/** Clear the keyboard focus if it's inside the given widget. */
 	void ClearKeyboardFocusIfWithin(const TSharedRef<SWidget>& Widget) const;
+	
+	/** Creates details filter before filtering nodes */
+	FDetailFilter CreateDetailFilter();
+	
+	void BindCommands();
 
 protected:
 	/** The user defined args for the details view */
@@ -596,4 +602,7 @@ protected:
 
 	/** The EnsureDataIsValid function can be skipped with this member, if set. Useful if your implementation doesn't require this kind of validation each Tick. */
 	FOnValidateDetailsViewPropertyNodes CustomValidatePropertyNodesFunction;
+	
+	/** Internal details commands */
+	TSharedPtr<FUICommandList> InternalCommands;
 };

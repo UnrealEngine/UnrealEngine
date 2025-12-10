@@ -59,6 +59,12 @@ protected:
 
 	/** Refreshes widget and associated list views. */
 	virtual void ForceRefresh();
+	
+	/** Called when row favoriting is toggled */
+	virtual void OnFavoriteRow(bool bInAddToFavorite);
+	
+	/** Is row favoriting allowed */
+	virtual bool CanFavoriteRow(bool bInAddToFavorite);
 
 private:
 	void OnExpandAllClicked()

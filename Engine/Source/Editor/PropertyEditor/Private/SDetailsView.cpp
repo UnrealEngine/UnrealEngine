@@ -16,6 +16,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectPropertyNode.h"
+#include "PropertyEditorCommands.h"
 #include "PropertyEditorHelpers.h"
 #include "SDetailNameArea.h"
 #include "Styling/StyleColors.h"
@@ -68,6 +69,8 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 {
 	DetailsViewArgs = InDetailsViewArgs;
 	DetailsNameWidgetOverrideCustomization = DetailsViewArgs.DetailsNameWidgetOverrideCustomization;
+	
+	BindCommands();
 
 	const FDetailsViewConfig* ViewConfig = GetConstViewConfig();
 	if (ViewConfig != nullptr)
@@ -119,7 +122,7 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 	const TSharedRef<SScrollBar> ExternalScrollbar = InDetailsViewArgs.ExternalScrollbar ? InDetailsViewArgs.ExternalScrollbar.ToSharedRef() : SNew(SScrollBar);
 	ExternalScrollbar->SetVisibility( TAttribute<EVisibility>( this, &SDetailsView::GetScrollBarVisibility ) );
 
-	FMenuBuilder DetailViewOptions(true, nullptr, InDetailsViewArgs.OptionsExtender);
+	FMenuBuilder DetailViewOptions(true, InternalCommands, InDetailsViewArgs.OptionsExtender);
 	const bool bDisplayShowSectionHeadingText = InDetailsViewArgs.OptionsExtender.IsValid() && (InDetailsViewArgs.OptionsExtender->NumExtensions() > 0);
 	DetailViewOptions.BeginSection("DetailsViewShowOptions", (bDisplayShowSectionHeadingText ? LOCTEXT("ShowSectionHeading", "Show") : FText::GetEmpty()));
 
@@ -258,22 +261,27 @@ void SDetailsView::Construct(const FArguments& InArgs, const FDetailsViewArgs& I
 		),
 		NAME_None,
 		EUserInterfaceActionType::Check
-	);		
+	);
+	
+	DetailViewOptions.AddMenuEntry(
+		LOCTEXT("ShowHelperSections", "Show Helper Sections"),
+		LOCTEXT("ShowHelperSectionsToolTip", "Specifies whether helper sections like Favorites, Modified are shown in the filter bar"),
+		FSlateIcon(),
+		FUIAction( 
+			FExecuteAction::CreateSP(this, &SDetailsView::OnShowHelperSectionsClicked),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SDetailsView::IsShowHelperSectionsChecked)
+		),
+		NAME_None,
+		EUserInterfaceActionType::Check
+	);
 
 	DetailViewOptions.EndSection();
 	DetailViewOptions.BeginSection("DetailsViewCategories");
 
-	DetailViewOptions.AddMenuEntry(
-		LOCTEXT("CollapseAll", "Collapse All Categories"),
-		LOCTEXT("CollapseAll_ToolTip", "Collapses all root level categories"),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SDetailsView::SetRootExpansionStates, /*bExpanded=*/false, /*bRecurse=*/false )));
-
-	DetailViewOptions.AddMenuEntry(
-		LOCTEXT("ExpandAll", "Expand All Categories"),
-		LOCTEXT("ExpandAll_ToolTip", "Expands all root level categories"),
-		FSlateIcon(),
-		FUIAction(FExecuteAction::CreateSP(this, &SDetailsView::SetRootExpansionStates, /*bExpanded=*/true, /*bRecurse=*/false )));
+	// Commands have been registered earlier
+	DetailViewOptions.AddMenuEntry(FPropertyEditorCommands::Get().CollapseAll);
+	DetailViewOptions.AddMenuEntry(FPropertyEditorCommands::Get().ExpandAll);
 
 	TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox);
 		
@@ -1183,6 +1191,24 @@ void SDetailsView::OnShowSectionsClicked()
 	UpdateFilteredDetails();
 }
 
+bool SDetailsView::IsShowHelperSectionsChecked() const
+{
+	const FDetailsViewConfig* ViewConfig = GetConstViewConfig();
+	return ViewConfig && ViewConfig->bShowHelperSections;
+}
+
+void SDetailsView::OnShowHelperSectionsClicked()
+{
+	if (FDetailsViewConfig* ViewConfig = GetMutableViewConfig())
+	{
+		ViewConfig->bShowHelperSections = !ViewConfig->bShowHelperSections;
+
+		SaveViewConfig();
+		RebuildSectionSelector();
+		UpdateFilteredDetails();
+	}
+}
+
 FSlateColor SDetailsView::GetToggleFavoritesColor() const
 {
 	if (DetailsViewArgs.bAllowFavoriteSystem && CurrentFilter.bShowFavoritesCategory)
@@ -1432,6 +1458,28 @@ void SDetailsView::RebuildSectionSelector()
 	[
 		CreateSection(FName("All"), NSLOCTEXT("UObjectSection", "All", "All"))
 	];
+
+	const bool bAddHelperSections = IsShowHelperSectionsChecked();
+
+	if (bAddHelperSections
+		&& DetailsViewArgs.bShowOptions 
+		&& DetailsViewArgs.bAllowFavoriteSystem)
+	{
+		SectionSelectorBox->AddSlot()
+		[
+			CreateSection(FName("Favorites"), NSLOCTEXT("UObjectSection", "Favorites", "Favorites"))
+		];
+	}
+
+	if (bAddHelperSections
+		&& DetailsViewArgs.bShowOptions 
+		&& DetailsViewArgs.bShowModifiedPropertiesOption)
+	{
+		SectionSelectorBox->AddSlot()
+		[
+			CreateSection(FName("Modified"), NSLOCTEXT("UObjectSection", "Modified", "Modified"))
+		];
+	}
 
 	SectionSelectorBox->SetVisibility(EVisibility::Visible);
 

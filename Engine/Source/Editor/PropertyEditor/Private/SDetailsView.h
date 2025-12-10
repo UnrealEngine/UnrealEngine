@@ -205,6 +205,12 @@ private:
 
 	/** Called when Show Sections is clicked */
 	void OnShowSectionsClicked();
+	
+	/** @return true if Show Helper Sections is checked. */
+	bool IsShowHelperSectionsChecked() const;
+	
+	/** Called when Show Helper Sections is clicked */
+	void OnShowHelperSectionsClicked();
 
 	/** Get the color of the toggle favorites button. */
 	FSlateColor GetToggleFavoritesColor() const;

@@ -1375,4 +1375,19 @@ void SActorDetails::OnObjectPropertyChanged(UObject* ObjectBeingModified, FPrope
 	}
 }
 
+FReply SActorDetails::OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (DetailsView.IsValid())
+    {
+		// This leaves a chance to events coming from the whole Details tab that do not come directly from Detail view to be handled
+		FReply Reply = DetailsView->OnKeyDown(InGeometry, InKeyEvent);
+		if (Reply.IsEventHandled())
+		{
+			return Reply;
+		}
+    }
+
+	return SCompoundWidget::OnKeyDown(InGeometry, InKeyEvent);
+}
+
 #undef LOCTEXT_NAMESPACE
