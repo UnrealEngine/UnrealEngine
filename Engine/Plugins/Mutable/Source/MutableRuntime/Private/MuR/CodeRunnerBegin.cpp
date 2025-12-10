@@ -2361,9 +2361,18 @@ namespace UE::Mutable::Private
 					StoreNone(Item);
 					break;
 				}
+		
+			case EOpType::SC_MATERIAL_BREAK:
+			{
+				OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
+				PushOp(FScheduledOpInline(Args.Material, Item));
+
+				// Hack: we need to store any value here. TODO GMT: remove this.
+				StoreFloat(Item, 0.0f);
+				break;
+			}
 
 			case EOpType::IM_MATERIAL_BREAK:
-			case EOpType::SC_MATERIAL_BREAK:
 			case EOpType::CO_MATERIAL_BREAK:
 				{
 					OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);

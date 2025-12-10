@@ -22,9 +22,7 @@ namespace UE::Mutable::Private
 
 		ASTChild Material;
 
-		FName ParameterName;
-
-		int32 LayerIndex;
+		FParameterKey ParameterKey;
 
 	public:
 
