@@ -5603,16 +5603,29 @@ static int32 FindAndExtractPackages(
 
 void IterateContainerFilesInternal(const FKeyChain& KeyChain, const TMap<FPackageId, TPair<FName, FName>>& AllChunksInfoMap, const FString& ContainerFilePath, FChunkEntryCsv* Out)
 {
-	TUniquePtr<FIoStoreReader> Reader = CreateIoStoreReader(*ContainerFilePath, KeyChain);
-	if (!Reader.IsValid())
+	FString TocFileName = FPaths::ChangeExtension(ContainerFilePath, TEXT("utoc"));
+
+	TMap<FGuid, FAES::FAESKey> DecryptionKeys;
+	for (const auto& KV : KeyChain.GetEncryptionKeys())
 	{
-		UE_LOG(LogIoStore, Warning, TEXT("Failed to read container '%s'"), *ContainerFilePath);
-		return;
+		DecryptionKeys.Add(KV.Key, KV.Value.Key);
 	}
 
-	Out->SetPartitionSize(Reader->GetPartitionSize());
+	TUniquePtr<IIoStoreTocReader> TocReader;
+	{
+		IOSTORE_CPU_SCOPE(ReadToc);
+		TIoStatusOr<TUniquePtr<IIoStoreTocReader>> ReadResult = IIoStoreTocReader::ReadFromDisk(*TocFileName, DecryptionKeys);
+		if (!ReadResult.IsOk())
+		{
+			UE_LOG(LogIoStore, Warning, TEXT("Failed to read container toc '%s' for container '%s': %s"), *TocFileName, *ContainerFilePath, *ReadResult.Status().ToString());
+			return;
+		}
 
-	if (!EnumHasAnyFlags(Reader->GetContainerFlags(), EIoContainerFlags::Indexed))
+		TocReader = ReadResult.ConsumeValueOrDie();
+	}
+
+	Out->SetPartitionSize(TocReader->GetTocResource().Header.PartitionSize);
+	if (!EnumHasAnyFlags(TocReader->GetTocResource().Header.ContainerFlags, EIoContainerFlags::Indexed))
 	{
 		UE_LOG(LogIoStore, Display, TEXT("No directory index for container '%s'"), *ContainerFilePath);
 	}
@@ -5620,19 +5633,18 @@ void IterateContainerFilesInternal(const FKeyChain& KeyChain, const TMap<FPackag
 	UE_LOG(LogIoStore, Display, TEXT("Listing container '%s'"), *ContainerFilePath);
 
 	FString ContainerName = FPaths::GetBaseFilename(ContainerFilePath);
+	
 	TArray<FIoStoreTocChunkInfo> Chunks;
-
 	{
 		IOSTORE_CPU_SCOPE(EnumerateChunks);
-		Reader->EnumerateChunks([&Chunks](FIoStoreTocChunkInfo&& ChunkInfo)
-			{
-				Chunks.Add(MoveTemp(ChunkInfo));
-				return true;
-			});
+		for (int32 ChunkIndex = 0; ChunkIndex < TocReader->GetTocResource().ChunkIds.Num(); ++ChunkIndex)
+		{
+			Chunks.Add(TocReader->GetTocChunkInfo(ChunkIndex));
+		}
 	}
 
 	{
-		IOSTORE_CPU_SCOPE(EnumerateChunks);
+		IOSTORE_CPU_SCOPE(SortChunks);
 		auto SortKey = [](const FIoStoreTocChunkInfo& ChunkInfo) { return ChunkInfo.OffsetOnDisk; };
 		Algo::SortBy(Chunks, SortKey);
 	}

@@ -149,13 +149,14 @@ static FIoStatus ValidateContainerSignature(
 	return FIoStatus::Ok;
 }
 
-class FIoStoreTocReader
+class FIoStoreTocReader : public IIoStoreTocReader
 {
 public:
 	FIoStoreTocReader()
 	{
 		FMemory::Memzero(&Toc.Header, sizeof(FIoStoreTocHeader));
 	}
+	virtual ~FIoStoreTocReader() = default;
 
 	[[nodiscard]] FIoStatus Read(const TCHAR* TocFilePath, const TMap<FGuid, FAES::FAESKey>& DecryptionKeys)
 	{
@@ -264,6 +265,19 @@ private:
 	TMap<FIoChunkId, int32> ChunkIdToIndex;
 	TMap<int32, FString> IndexToFileName;
 };
+
+IIoStoreTocReader::~IIoStoreTocReader() = default;
+
+/* static */ TIoStatusOr<TUniquePtr<IIoStoreTocReader>> IIoStoreTocReader::ReadFromDisk(const TCHAR* TocFilePath, const TMap<FGuid, FAES::FAESKey>& DecryptionKeys)
+{
+	TUniquePtr<IIoStoreTocReader> TocReader = MakeUnique<FIoStoreTocReader>();
+	FIoStatus Result = ((FIoStoreTocReader*)TocReader.Get())->Read(TocFilePath, DecryptionKeys);
+	if (Result != FIoStatus::Ok)
+	{
+		return Result;
+	}
+	return TocReader;
+}
 
 template<typename T>
 static FIoStoreTocChunkInfo GetTocChunkInfoInternal(const T& Toc, int32 TocEntryIndex)
