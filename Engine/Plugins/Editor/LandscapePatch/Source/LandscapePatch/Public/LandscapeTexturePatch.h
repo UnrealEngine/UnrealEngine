@@ -54,6 +54,61 @@ enum class ELandscapeTexturePatchSourceMode : uint8
 	 TextureAsset
 };
 
+/**
+ * Determines the alpha mask applied to a patch texture. Alpha is applied in addition to the patch falloff settings
+ */
+UENUM(BlueprintType)
+enum class ELandscapeTexturePatchAlphaSourceMode : uint8
+{
+	/**
+	 * The patch texture is not masked by any alpha value
+	 */
+	None,
+
+	/**
+	 * The alpha data will be read from an internally-stored UTexture2D. In this mode, the patch can't be written-to via
+	 * blueprints, but it avoids storing the extra render target needed for TextureBackedRenderTarget.
+	 */
+	InternalTexture,
+
+	/**
+	* The patch alpha data will be read from an internally-stored render target, which can be written to via Blueprints
+	* and which gets serialized to an internally stored UTexture2D when needed. Uses double the memory of InternalTexture.
+	*/
+	TextureBackedRenderTarget,
+
+	/**
+	 * The alpha data will be read from a UTexture asset (which can be a render target). Allows multiple patches
+	 * to share the same alpha texture.
+	 */
+	TextureAsset,
+
+	/**
+	 * A color channel of the original source texture will be used as the alpha mask. By default, the alpha channel of the
+	 * texture is used. The source texture must have data in the defined channel to affect the patch
+	 */
+	SourceTextureChannel
+};
+
+/**
+ * Color channel of the source texture
+ */
+UENUM(BlueprintType)
+enum class ELandscapeTexturePatchTextureChannel : uint8
+{
+	None UMETA(Hidden),
+	// Texture's red channel
+	Red,
+	// Texture's green channel
+	Green,
+	// Texture's blue channel
+	Blue, 
+	// Texture's alpha channel
+	Alpha, 
+	// Texture's luminance 
+	Luminance
+};
+
 // Determines how the patch is combined with the previous state of the landscape.
 UENUM(BlueprintType)
 enum class ELandscapeTexturePatchBlendMode : uint8
@@ -127,6 +182,56 @@ enum class ELandscapeTextureHeightPatchZeroHeightMeaning : uint8
 	WorldZero
 };
 
+USTRUCT(BlueprintType)
+struct FLandscapeTexturePatchAlphaSettings
+{
+	GENERATED_BODY()
+public:
+	/** When alpha source mode is TextureBackedRenderTarget returns the alpha render target. Will allocate new render target if not yet initialized */
+	UTextureRenderTarget2D* GetAlphaRenderTarget(UObject* InOuter);
+	/** When alpha source mode is  InternalTexture/TextureBackedRenderTarget returns the alpha internal texture. Will allocate new internal data if not yet initialized */
+	UTexture2D* GetAlphaInternalTexture(UObject* InOuter);
+
+	/** Transitions from the previous alpha source mode to the new mode. Marks the Outer owner dirty and clears internal data if needed  
+	* @param InNewSourceMode the new alpha source mode
+	* @param InOuter The alpha settings owner (must be direct texture patch or weight patch info)
+	* @param bAlwaysMarkDirty When true, marks the outer package dirty when the source mode changes
+	*/
+	void SetAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode InNewSourceMode, UObject* InOuter, bool bAlwaysMarkDirty = true);
+	ELandscapeTexturePatchAlphaSourceMode GetAlphaSourceMode() const
+	{
+		return AlphaSourceMode;
+	};
+
+	/** How the alpha texture is stored. */
+	UPROPERTY(EditAnywhere, Category = "Texture Alpha Settings", meta = (DisplayName = "Source Mode"))
+	ELandscapeTexturePatchAlphaSourceMode DetailPanelAlphaSourceMode = ELandscapeTexturePatchAlphaSourceMode::None;
+
+	/** Alpha Texture to use when the source mode is set to texture asset. */
+	UPROPERTY(EditAnywhere, Category = "Texture Alpha Settings", meta = (EditConditionHides,
+		EditCondition = "AlphaSourceMode == ELandscapeTexturePatchAlphaSourceMode::TextureAsset", 
+		DisallowedAssetDataTags = "VirtualTextureStreaming=True"))
+	TObjectPtr<UTexture> AlphaTextureAsset;
+
+	/** Texture channel utilized for the alpha mask. The texture alpha channel is used by default. */
+	UPROPERTY(EditAnywhere, Category = "Texture Alpha Settings", meta = (EditConditionHides, EditCondition = "AlphaSourceMode != ELandscapeTexturePatchAlphaSourceMode::None"))
+	ELandscapeTexturePatchTextureChannel AlphaTextureChannel = ELandscapeTexturePatchTextureChannel::Alpha;
+
+	/** Not directly settable via detail panel- for alpha display/debugging purposes only. */
+	UPROPERTY(VisibleAnywhere, Category = "Texture Alpha Settings", Instanced, AdvancedDisplay, meta = (DisplayName = "Debug Data", EditConditionHides, EditCondition = "AlphaSourceMode != ELandscapeTexturePatchAlphaSourceMode::None"))
+	TObjectPtr<ULandscapeWeightTextureBackedRenderTarget> InternalAlphaData;
+
+	// TODO [jared.ritchie] Add Scale/Offset/Rotation UV properties here
+
+private:
+	/** When the source mode changes, there are transition steps that need run to clean up render targets / internal data.
+	* In PostEditChangeProperty, the previous source mode is already lost and it becomes harder to track the necessary transition.
+	* DetailPanelAlphaSourceMode exposes the property and allows us to process the source mode transition before updating AlphaSourceMode
+	*/
+	UPROPERTY(VisibleAnywhere, Category = "Texture Alpha Settings", meta = (EditConditionHides, EditCondition = "false"))
+	ELandscapeTexturePatchAlphaSourceMode AlphaSourceMode = ELandscapeTexturePatchAlphaSourceMode::None;
+};
+
 //~ A struct in case we find that we need other encoding settings.
 USTRUCT(BlueprintType)
 struct FLandscapeTexturePatchEncodingSettings
@@ -164,6 +269,7 @@ public:
 #if WITH_EDITOR
 	// UObject
 	LANDSCAPEPATCH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	LANDSCAPEPATCH_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 	LANDSCAPEPATCH_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 #endif // WITH_EDITOR
 
@@ -176,16 +282,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category = WeightPatch)
 	bool bEditVisibilityLayer = false;
 	
-	/** Texture to use when source mode is set to texture asset. */
-	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (EditConditionHides,
-		EditCondition = "SourceMode == ELandscapeTexturePatchSourceMode::TextureAsset", 
-		DisallowedAssetDataTags = "VirtualTextureStreaming=True"))
-	TObjectPtr<UTexture> TextureAsset = nullptr;
-
-	/** Not directly settable via detail panel- for display/debugging purposes only. */
-	UPROPERTY(VisibleAnywhere, Category = WeightPatch, Instanced, AdvancedDisplay, meta = (DisplayName = "Debug Data"))
-	TObjectPtr<ULandscapeWeightTextureBackedRenderTarget> InternalData = nullptr;
-
 	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (EditConditionHides, EditCondition = "false"))
 	ELandscapeTexturePatchSourceMode SourceMode = ELandscapeTexturePatchSourceMode::None;
 
@@ -193,16 +289,34 @@ protected:
 	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (DisplayName = "Source Mode"))
 	ELandscapeTexturePatchSourceMode DetailPanelSourceMode = ELandscapeTexturePatchSourceMode::None;
 
-	/**
-	 * When true, texture alpha channel will be used when applying the weight patch. Note that the source data needs to
-	 * have an alpha channel for this to have an effect.
-	 */
-	UPROPERTY(EditAnywhere, Category = WeightPatch)
-	bool bUseAlphaChannel = false;
+	/** Texture to use when source mode is set to texture asset. */
+	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (EditConditionHides,
+		EditCondition = "SourceMode == ELandscapeTexturePatchSourceMode::TextureAsset", 
+		DisallowedAssetDataTags = "VirtualTextureStreaming=True"))
+	TObjectPtr<UTexture> TextureAsset = nullptr;
 
-	/** Allows to override the patch component's own blend node */
+	/** Color channel of the texture used for weight data. By default the weight texture's red channel is used. */
+	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (EditConditionHides, EditCondition = "SourceMode != ELandscapeTexturePatchSourceMode::None"))
+	ELandscapeTexturePatchTextureChannel WeightPatchTextureChannel = ELandscapeTexturePatchTextureChannel::Red;
+
+	/** Not directly settable via detail panel- for display/debugging purposes only. */
+	UPROPERTY(VisibleAnywhere, Category = WeightPatch, Instanced, AdvancedDisplay, meta = (DisplayName = "Debug Data"))
+	TObjectPtr<ULandscapeWeightTextureBackedRenderTarget> InternalData = nullptr;
+
+	UE_DEPRECATED(5.8, "bUseAlphaChannel is deprecated, use the WeightPatchAlphaSettings to define the alpha behavior.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WeightPatchAlphaSettings instead. See ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel to enable legacy behavior"))
+	bool bUseAlphaChannel_DEPRECATED = false;
+
+	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (InlineEditConditionToggle))
+	bool bOverrideWeightAlphaSettings = false;
+
+	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (DisplayName = "Override Alpha Settings", EditCondition = "bOverrideWeightAlphaSettings"))
+	FLandscapeTexturePatchAlphaSettings WeightPatchAlphaSettings;
+
+	/** Allows to override the patch component's weightmap blend node */
 	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (InlineEditConditionToggle))
 	bool bOverrideBlendMode = false;
+
 	/** Determines how the patch is combined with the previous state of the landscape (overrides the patch component's own blend node). */
 	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (EditCondition = "bOverrideBlendMode"))
 	ELandscapeTexturePatchBlendMode OverrideBlendMode = ELandscapeTexturePatchBlendMode::AlphaBlend;
@@ -213,6 +327,10 @@ protected:
 	bool bReinitializeOnNextRender = false;
 
 	void SetSourceMode(ELandscapeTexturePatchSourceMode NewMode);
+	void SetWeightPatchAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode InSourceMode, bool bInOverrideAlpha, bool bAlwaysMarkDirty = true);
+	void SetWeightPatchTextureChannel(ELandscapeTexturePatchTextureChannel InTextureChannel, bool bAlwaysMarkDirty = true);
+	void SetWeightPatchAlphaTextureChannel(ELandscapeTexturePatchTextureChannel InTextureChannel, bool bAlwaysMarkDirty = true);
+
 #if WITH_EDITOR
 	void TransitionSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode);
 #endif
@@ -253,6 +371,7 @@ public:
 	LANDSCAPEPATCH_API virtual void CheckForErrors() override;
 
 	// UObject
+	LANDSCAPEPATCH_API virtual void PostLoad() override;
 	LANDSCAPEPATCH_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	LANDSCAPEPATCH_API virtual void Serialize(FArchive& Ar) override;
@@ -371,6 +490,39 @@ public:
 	LANDSCAPEPATCH_API virtual void SetHeightSourceMode(ELandscapeTexturePatchSourceMode NewMode);
 
 	/**
+	 * Sets the height texture's color channel. Texture channel is restricted when HeightSource is InternalData or HeightEncoding is NativePackedHeight (Assumes RG channels)
+	 * @param InTextureChannel the color channel of the texture to use
+	 * @param bAlwaysMarkDirty mark the package dirty when channel property changes
+	 */
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual void SetHeightTextureChannel(ELandscapeTexturePatchTextureChannel InTextureChannel, bool bAlwaysMarkDirty = true);
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	virtual ELandscapeTexturePatchTextureChannel GetHeightTextureChannel() const { return HeightTextureChannel; }
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	virtual ELandscapeTexturePatchAlphaSourceMode GetHeightAlphaSourceMode() const { return HeightAlphaSettings.GetAlphaSourceMode(); }
+
+	/**
+	 * Changes the source mode of the height patch alpha data. There are currently no API guarantees regarding the initialization of the
+	 * new alpha source data. E.g. when first switching to use an internal render target, the data in that
+	 * render target may not be initialized.
+	 */
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual void SetHeightAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode InNewMode, bool bAlwaysMarkDirty = true);
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	virtual ELandscapeTexturePatchTextureChannel GetHeightAlphaSourceTextureChannel() const { return HeightAlphaSettings.AlphaTextureChannel; }
+
+	 /**
+	 * Sets the height alpha texture patch color channel
+	 * @param InTextureChannel the color channel of the texture to use for the height alpha
+	 * @param bAlwaysMarkDirty mark the package dirty when channel property changes
+	 */
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual void SetHeightAlphaTextureChannel(ELandscapeTexturePatchTextureChannel InTextureChannel, bool bAlwaysMarkDirty = true);
+
+	/**
 	 * Sets the texture used for height when the height source mode is set to texture asset. Note that
 	 * virtual textures are not supported.
 	 */
@@ -402,19 +554,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch, meta = (ETextureRenderTargetFormat = "ETextureRenderTargetFormat::RTF_R32f"))
 	LANDSCAPEPATCH_API void SetHeightRenderTargetFormat(ETextureRenderTargetFormat Format);
 
-	/**
-	 * Determines whether the height patch alpha channel is used for blending into the existing values.
-	 * Note that the source data needs to have an alpha channel in this case. How the alpha channel is
-	 * used depends on the patch blend mode (see SetBlendMode).
-	 */
-	UFUNCTION(BlueprintCallable, Category = "LandscapePatch")
+	UE_DEPRECATED(all, "SetUseAlphaChannelForHeight is deprecated. Use SetHeightAlphaSourceMode with ELandscapeTexturePatchAlphaSourceMode instead")
+	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "SetUseAlphaChannelForHeight has been deprecated, use SetHeightAlphaSourceMode instead."))
 	void SetUseAlphaChannelForHeight(bool bUse)
 	{
-		if (bUseTextureAlphaForHeight != bUse)
-		{
-			Modify();
-			bUseTextureAlphaForHeight = bUse;
-		}
+		// Deprecated
+		SetHeightAlphaSourceMode(bUse ? ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel : ELandscapeTexturePatchAlphaSourceMode::None);
 	}
 
 	/**
@@ -428,6 +573,12 @@ public:
 		{
 			Modify();
 			HeightEncoding = EncodingMode;
+
+			// When the height uses internal texture / native packed height the texture channel is restricted (assume RG texture channels)
+			if (HeightEncoding == ELandscapeTextureHeightPatchEncoding::NativePackedHeight)
+			{
+				HeightTextureChannel = ELandscapeTexturePatchTextureChannel::None;
+			}
 		}
 	}
 
@@ -461,12 +612,15 @@ public:
 
 
 	// Weight related functions:
+	UE_DEPRECATED(all, "Use CreateWeightPatch with ELandscapeTexturePatchAlphaSourceMode instead")
+	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "AddWeightPatch has been deprecated, use CreateWeightPatch with ELandscapeTexturePatchAlphaSourceMode instead."))
+	LANDSCAPEPATCH_API virtual void AddWeightPatch(const FName& InWeightmapLayerName, ELandscapeTexturePatchSourceMode SourceMode, bool bUseAlphaChannel); 
 
 	/**
 	 * By default, the layer is added with source mode set to be a texture-backed render target.
 	 */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API virtual void AddWeightPatch(const FName& InWeightmapLayerName, ELandscapeTexturePatchSourceMode SourceMode, bool bUseAlphaChannel);
+	LANDSCAPEPATCH_API virtual void CreateWeightPatch(const FName& InWeightmapLayerName, ELandscapeTexturePatchSourceMode InSourceMode, ELandscapeTexturePatchAlphaSourceMode InAlphaSourceMode);
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	LANDSCAPEPATCH_API virtual void RemoveWeightPatch(const FName& InWeightmapLayerName);
@@ -491,6 +645,18 @@ public:
 	LANDSCAPEPATCH_API virtual void SetWeightPatchSourceMode(const FName& InWeightmapLayerName, ELandscapeTexturePatchSourceMode NewMode);
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual ELandscapeTexturePatchTextureChannel GetWeightPatchTextureChannel(const FName& InWeightmapLayerName) const;
+
+	/**
+	 * Sets the texture patch color channel specific weight patch
+	 * @param InWeightmapLayerName weightmap layer name to set the texture channel
+	 * @param InTextureChannel the channel of the texture the weight patch will use
+	 * @param bAlwaysMarkDirty mark the package dirty when property changes
+	 */
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual void SetWeightPatchTextureChannel(const FName& InWeightmapLayerName, ELandscapeTexturePatchTextureChannel InTextureChannel, bool bAlwaysMarkDirty = true);
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	LANDSCAPEPATCH_API void SetWeightPatchTextureAsset(const FName& InWeightmapLayerName, UTexture* TextureIn);
 
 	/**
@@ -500,8 +666,47 @@ public:
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	LANDSCAPEPATCH_API virtual UTextureRenderTarget2D* GetWeightPatchRenderTarget(const FName& InWeightmapLayerName, bool bMarkDirty = true);
 
+	UE_DEPRECATED(all, "SetUseAlphaChannelForWeightPatch is deprecated. Use SetWeightPatchAlphaSourceMode with ELandscapeTexturePatchAlphaSourceMode instead")
+	UFUNCTION(meta = (DeprecatedFunction, DeprecationMessage = "SetUseAlphaChannelForWeightPatch has been deprecated, use SetWeightPatchAlphaSourceMode instead."))
+	LANDSCAPEPATCH_API virtual void SetUseAlphaChannelForWeightPatch(const FName& InWeightmapLayerName, bool bUseAlphaChannel); 
+
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
-	LANDSCAPEPATCH_API virtual void SetUseAlphaChannelForWeightPatch(const FName& InWeightmapLayerName, bool bUseAlphaChannel);
+	LANDSCAPEPATCH_API virtual ELandscapeTexturePatchAlphaSourceMode GetWeightPatchAlphaSourceMode(const FName& InWeightmapLayerName) const;
+
+	/**
+	 * Sets the default weight patch alpha source mode for all weight patches or overrides the source for a specific weight patch
+	 * @param InWeightmapLayerName weightmap layer name to set the alpha mode. Overrides a specific layer or sets default source mode when name is None
+	 * @param InSourceMode the alpha source mode
+	 * @param bInOverrideAlpha sets the weightmap layer's override flag. When false, the weightmap layer will fallback to the default source mode
+ 	 * @param bAlwaysMarkDirty mark the package dirty when property changes
+	 */
+	LANDSCAPEPATCH_API virtual void SetWeightPatchAlphaSourceMode(const FName& InWeightmapLayerName, ELandscapeTexturePatchAlphaSourceMode InSourceMode, bool bInOverrideAlpha = true, bool bAlwaysMarkDirty = true);
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual const UTexture* GetWeightPatchAlphaTextureAsset(const FName& InWeightmapLayerName) const;
+
+	/**
+	 * Sets the default weight patch alpha texture asset for all weight patches or overrides the texture for a specific weight patch
+	 * @param InWeightmapLayerName weightmap layer name to set the alpha texture. Overrides a specific layer or sets the default texture when name is None
+	 * @param InTexture the alpha texture the weightmap will use
+	 * @param bInOverrideAlpha sets the weightmap layer's override flag. When false, the weightmap layer will fallback to the default alpha texture
+	 * @param bAlwaysMarkDirty mark the package dirty when property changes
+	 */
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API void SetWeightPatchAlphaTextureAsset(const FName& InWeightmapLayerName, UTexture* InTexture, bool bInOverrideAlpha = true, bool bAlwaysMarkDirty = true);
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual ELandscapeTexturePatchTextureChannel GetWeightPatchAlphaTextureChannel(const FName& InWeightmapLayerName) const;
+
+	/**
+	 * Sets the texture patch color channel for all weight patches or set the texture channel for a specific weight patch alpha override
+	 * @param InWeightmapLayerName weightmap layer name to set the alpha texture channel. Overrides a specific layer or sets to the default texture channel when name is None
+	 * @param InTextureChannel the channel of the texture the alpha mask will use
+	 * @param bInOverrideAlpha sets the weightmap layer's override flag. When false, the weightmap layer will fallback to the default alpha channel
+	 * @param bAlwaysMarkDirty mark the package dirty when property changes
+	 */
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual void SetWeightPatchAlphaTextureChannel(const FName& InWeightmapLayerName, ELandscapeTexturePatchTextureChannel InTextureChannel, bool bInOverrideAlpha = true, bool bAlwaysMarkDirty = true);
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	LANDSCAPEPATCH_API virtual void SetWeightPatchBlendModeOverride(const FName& InWeightmapLayerName, ELandscapeTexturePatchBlendMode BlendMode);
@@ -526,7 +731,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (UIMin = "0", ClampMin = "0"))
 	FVector2D UnscaledPatchCoverage = FVector2D(2000, 2000);
 
-	/** Determines how the patch is combined with the previous state of the landscape. */
+	/** Determines how the patch's heightmap is combined with the previous state of the landscape. */
 	UPROPERTY(EditAnywhere, Category = Settings)
 	ELandscapeTexturePatchBlendMode BlendMode = ELandscapeTexturePatchBlendMode::AlphaBlend;
 
@@ -556,6 +761,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (DisplayName = "Source Mode"))
 	ELandscapeTexturePatchSourceMode DetailPanelHeightSourceMode = ELandscapeTexturePatchSourceMode::None;
 
+	/** Texture's color channel used for the height. The texture's Red channel is selected by default. 
+	* The patch will not affect the landscape when no channel is selected.
+	* When the height source mode is InternalTexture or HeightEncoding is NativePackedHeight the texture channel cannot be customized (assumes RG channel)
+	*/
+	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (DisplayName = "Texture Channels", EditConditionHides, 
+		EditCondition = "HeightSourceMode != ELandscapeTexturePatchSourceMode::None && HeightSourceMode != ELandscapeTexturePatchSourceMode::InternalTexture && HeightEncoding != ELandscapeTextureHeightPatchEncoding::NativePackedHeight"))
+	ELandscapeTexturePatchTextureChannel HeightTextureChannel = ELandscapeTexturePatchTextureChannel::Red;
+
 	/** Not directly settable via detail panel- for display/debugging purposes only. */
 	UPROPERTY(VisibleAnywhere, Category = HeightPatch, Instanced, AdvancedDisplay, meta = (DisplayName = "Debug Data"))
 	TObjectPtr<ULandscapeHeightTextureBackedRenderTarget> HeightInternalData = nullptr;
@@ -568,13 +781,12 @@ protected:
 		DisallowedAssetDataTags = "VirtualTextureStreaming=True"))
 	TObjectPtr<UTexture> HeightTextureAsset = nullptr;
 
-	
-	/** 
-	 * When true, texture alpha channel will be used when applying the patch. Note that the source data needs to
-	 * have an alpha channel for this to have an effect.
-	 */
-	UPROPERTY(EditAnywhere, Category = HeightPatch)
-	bool bUseTextureAlphaForHeight = false;
+	UE_DEPRECATED(5.8, "bUseAlphaChannel is deprecated, use the ELandscapeTexturePatchAlphaSourceMode to define the alpha behavior.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use HeightAlphaSettings instead. See ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel to enable legacy behavior"))
+	bool bUseTextureAlphaForHeight_DEPRECATED = false;
+
+	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (EditConditionHides, EditCondition = "HeightSourceMode != ELandscapeTexturePatchSourceMode::None"))
+	FLandscapeTexturePatchAlphaSettings HeightAlphaSettings;
 
 	/** How the values stored in the patch represent the height. Not customizable for Internal Texture source mode, which always uses native packed height. */
 	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (
@@ -611,6 +823,18 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, Category = WeightPatches, Instanced, NoClear, meta=(NoResetToDefault))
 	TArray<TObjectPtr<ULandscapeWeightPatchTextureInfo>> WeightPatches;
+
+	/* Default weight patches alpha settings.
+	* Defines the alpha mask settings for all weight patches within this texture patch. Alpha is only applied
+	* to weight patches with a valid source mode. Alpha settings can be overridden by individual weight patches.
+	*/
+	UPROPERTY(EditAnywhere, Category = WeightPatches)
+	FLandscapeTexturePatchAlphaSettings WeightPatchesAlphaSettings;
+
+	/** Determines how the patch's weightmap layers are combined with the previous state of the landscape. Blend
+	* mode can be overriden by individual weight patches */
+	UPROPERTY(EditAnywhere, Category = WeightPatches)
+	ELandscapeTexturePatchBlendMode WeightPatchesBlendMode = ELandscapeTexturePatchBlendMode::AlphaBlend;
 
 	// Reinitialization from detail panel:
 
@@ -658,11 +882,25 @@ protected:
 	int32 InitTextureSizeY = 33;
 
 	LANDSCAPEPATCH_API UTexture2D* GetHeightInternalTexture();
+	LANDSCAPEPATCH_API UTextureRenderTarget2D* GetHeightAlphaRenderTarget();
+	LANDSCAPEPATCH_API UTexture2D* GetHeightAlphaInternalTexture();
+
 	LANDSCAPEPATCH_API UTextureRenderTarget2D* GetWeightPatchRenderTarget(ULandscapeWeightPatchTextureInfo* WeightPatch);
 	LANDSCAPEPATCH_API UTexture2D* GetWeightPatchInternalTexture(ULandscapeWeightPatchTextureInfo* WeightPatch);
+	/** Returns the default weight patch alpha render target or the specific weight patch override render target */
+	LANDSCAPEPATCH_API UTextureRenderTarget2D* GetWeightPatchAlphaRenderTarget(ULandscapeWeightPatchTextureInfo* WeightPatch);
+	/** Returns the default weight patch alpha internal texture or the specific weight patch override internal texture */
+	LANDSCAPEPATCH_API UTexture2D* GetWeightPatchAlphaInternalTexture(ULandscapeWeightPatchTextureInfo* WeightPatch);
 
 private:
 	void UpdateHeightConvertToNativeParamsIfNeeded();
+
+	 /**
+	 * If the weight patch overrides the alpha, returns the specific weight patch override settings. Otherwise, returns the default weight patch alpha settings 
+	 */
+	FLandscapeTexturePatchAlphaSettings& GetWeightPatchAlphaSettings(ULandscapeWeightPatchTextureInfo* WeightPatch);
+	const FLandscapeTexturePatchAlphaSettings& GetWeightPatchAlphaSettingsConst(ULandscapeWeightPatchTextureInfo* WeightPatch) const; 
+
 #if WITH_EDITOR
 	void TransitionHeightSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode);
 	FLandscapeHeightPatchConvertToNativeParams GetHeightConvertToNativeParams() const;

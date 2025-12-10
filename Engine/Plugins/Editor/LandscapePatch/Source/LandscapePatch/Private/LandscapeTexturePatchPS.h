@@ -31,12 +31,9 @@ namespace UE::Landscape
 			// When false, falloff is circular.
 			RectangularFalloff = 1 << 0,
 
-			// When true, the texture alpha channel is considered for blending (in addition to falloff, if nonzero)
-			ApplyPatchAlpha = 1 << 1,
-
 			// When false, the input is directly interpreted as being the height value to process. When true, the height
 			// is unpacked from the red and green channels to make a 16 bit int.
-			InputIsPackedHeight = 1 << 2
+			InputIsPackedHeight = 1 << 1
 		};
 
 		// TODO: We could consider exposing an additional global alpha setting that we can use to pass in the given
@@ -64,6 +61,12 @@ namespace UE::Landscape
 			SHADER_PARAMETER(uint32, InBlendMode)
 			// Some combination of the flags (see constants above).
 			SHADER_PARAMETER(uint32, InFlags)
+			// Height source texture color channel
+			SHADER_PARAMETER(uint32, InTextureChannel)
+			// Alpha source mode, override texture (White system texture if undefined), and texture alpha color channel
+			SHADER_PARAMETER(uint32, InAlphaMode)
+			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InHeightPatchAlphaTexture)
+			SHADER_PARAMETER(uint32, InAlphaTextureChannel)
 
 			RENDER_TARGET_BINDING_SLOTS() // Holds our output
 		END_SHADER_PARAMETER_STRUCT()
@@ -169,9 +172,6 @@ namespace UE::Landscape
 
 			// When false, falloff is circular.
 			RectangularFalloff = 1 << 0,
-
-			// When true, the texture alpha channel is considered for blending (in addition to falloff, if nonzero)
-			ApplyPatchAlpha = 1 << 1,
 		};
 
 		// TODO: We could consider exposing an additional global alpha setting that we can use to pass in the given
@@ -193,6 +193,12 @@ namespace UE::Landscape
 			SHADER_PARAMETER(uint32, InBlendMode)
 			// Some combination of the flags (see constants above).
 			SHADER_PARAMETER(uint32, InFlags)
+			// Weight source texture color channel
+			SHADER_PARAMETER(uint32, InTextureChannel)
+			// Alpha source mode, override texture (White system texture if undefined), and alpha texture color channel
+			SHADER_PARAMETER(uint32, InAlphaMode)
+			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InWeightPatchAlphaTexture)
+			SHADER_PARAMETER(uint32, InAlphaTextureChannel)
 
 			RENDER_TARGET_BINDING_SLOTS() // Holds our output
 		END_SHADER_PARAMETER_STRUCT()

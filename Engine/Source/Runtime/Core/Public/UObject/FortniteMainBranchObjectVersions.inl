@@ -724,5 +724,8 @@ FORTNITE_MAIN_VERSION(DataflowAddGraphTopologyGuid, 236)
 // Add material usage flag for mesh deformers
 FORTNITE_MAIN_VERSION(AddMeshDeformerUsageFlag, 237)
 
+// Add landscape texture patch alpha override for height/weight patches
+FORTNITE_MAIN_VERSION(LandscapeTexturePatchAlphaOverride, 238)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

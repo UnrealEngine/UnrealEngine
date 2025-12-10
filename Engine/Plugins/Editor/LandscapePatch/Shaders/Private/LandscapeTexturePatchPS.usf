@@ -89,6 +89,42 @@ float4 SamplePatchTexture(Texture2D<float4> InPatchTexture, SamplerState InPatch
 	}
 	return TextureSample;
 }
+
+float GetChannelFromSample(uint InTextureChannel, float4 InSampledValue)
+{
+	switch (InTextureChannel)
+	{
+		case TEXTURE_CHANNEL_R:
+			return InSampledValue.r;
+		case TEXTURE_CHANNEL_G:
+			return InSampledValue.g;
+		case TEXTURE_CHANNEL_B:
+			return InSampledValue.b;
+		case TEXTURE_CHANNEL_A:
+			return InSampledValue.a;
+		case TEXTURE_CHANNEL_LUM:
+			return Luminance(InSampledValue.rgb);
+		default:
+			return 1;
+	}
+}
+
+float GetAlphaFactor(uint InAlphaMode, uint InAlphaTextureChannel, float4 InPatchTextureSampledValue, float4 InAlphaTextureSampledValue)
+{
+	switch (InAlphaMode)
+	{
+		case ALPHA_PATCH_NONE:
+			return 1;
+		case ALPHA_PATCH_INTERNAL_TEXTURE:
+		case ALPHA_PATCH_RENDER_TARGET:
+		case ALPHA_PATCH_TEXTURE_ASSET:
+			return GetChannelFromSample(InAlphaTextureChannel, InAlphaTextureSampledValue);
+		case ALPHA_PATCH_SRC_TEXTURE_CHANNEL:
+			return GetChannelFromSample(InAlphaTextureChannel, InPatchTextureSampledValue);
+		default:
+			return 1;
+	}
+}
 #endif // APPLY_HEIGHT_PATCH || APPLY_WEIGHT_PATCH
 
 #if APPLY_HEIGHT_PATCH
@@ -108,6 +144,12 @@ float InHeightOffset;
 uint InBlendMode;
 // A combination of flags, whose positions are set in the corresponding cpp file.
 uint InFlags;
+// Height source texture color channel
+uint InTextureChannel;
+// Alpha source mode, override texture (White system texture if undefined), and alpha texture color channel
+uint InAlphaMode;
+Texture2D<float4> InHeightPatchAlphaTexture;
+uint InAlphaTextureChannel;
 
 uint ConvertPatchBlendModeToHeightAlphaFlags()
 {
@@ -131,7 +173,6 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	// Unpack our flags. The flag choices are set in FApplyLandscapeTextureHeightPatchPS::ModifyCompilationEnvironment
 	// so that they match to the cpp file
 	bool bRectangularFalloff = InFlags & RECTANGULAR_FALLOFF_FLAG;
-	bool bApplyPatchAlpha = InFlags & APPLY_PATCH_ALPHA_FLAG;
 	bool bInputIsPackedHeight = InFlags & INPUT_IS_PACKED_HEIGHT_FLAG;
 	
 	// We need only the 2D affine transformation that goes from landscape XY heightmap integer coordinates
@@ -141,17 +182,20 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	
 	float2 PatchUVCoordinates = mul(HeightmapToPatchRotateScale, SVPos.xy) + HeightmapToPatchTranslate;
 	float4 PatchSampledValue = SamplePatchTexture(InHeightPatch, InHeightPatchSampler, PatchUVCoordinates);
-	float PatchStoredHeight = bInputIsPackedHeight ? UnpackHeight(PatchSampledValue.xy) : PatchSampledValue.x;
+
+	// When using an internal texture/native packed height we enforce that the data comes from the RG channels
+	// Otherwise, get the selected texture channel to use for the height
+	float PatchStoredHeight = bInputIsPackedHeight ? UnpackHeight(PatchSampledValue.xy) : GetChannelFromSample(InTextureChannel, PatchSampledValue);
 	
 	float PatchSignedHeight = InHeightScale * (PatchStoredHeight - InZeroInEncoding) + InHeightOffset;
 	
 	float Alpha = GetFalloffAlpha(InFalloffWorldMargin, InPatchWorldDimensions, PatchUVCoordinates, InEdgeUVDeadBorder, bRectangularFalloff);
 	
-	if (bApplyPatchAlpha)
-	{
-		Alpha *= PatchSampledValue.a;
-	}
-	
+	// TODO [jared.ritchie] Apply alpha specific UV scale/offset/rotation once tiling is added
+	float4 PatchAlphaSampledValue = SamplePatchTexture(InHeightPatchAlphaTexture, InHeightPatchSampler, PatchUVCoordinates);
+	// Apply the alpha from the source height texture or use the standalone alpha texture
+	Alpha *= GetAlphaFactor(InAlphaMode, InAlphaTextureChannel, PatchSampledValue, PatchAlphaSampledValue);
+
 	float OutputHeight = LANDSCAPE_MID_VALUE + PatchSignedHeight;
 	OutColor = float4(PackHeight(OutputHeight), PackHeightAlpha(Alpha, ConvertPatchBlendModeToHeightAlphaFlags()));
 }
@@ -215,6 +259,12 @@ float InFalloffWorldMargin;
 uint InBlendMode;
 // A combination of flags, whose positions are set in the corresponding cpp file.
 uint InFlags;
+// Weight source texture color channel
+uint InTextureChannel;
+// Alpha source mode, override texture (White system texture if undefined), and alpha texture color channel
+uint InAlphaMode;
+Texture2D<float4> InWeightPatchAlphaTexture;
+uint InAlphaTextureChannel;
 
 uint ConvertPatchBlendModeToWeightAlphaFlags()
 {
@@ -238,8 +288,7 @@ void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	// Unpack our flags. The flag choices are set in FApplyLandscapeTextureWeightPatchPS::ModifyCompilationEnvironment
 	// so that they match to the cpp file
 	bool bRectangularFalloff = InFlags & RECTANGULAR_FALLOFF_FLAG;
-	bool bApplyPatchAlpha = InFlags & APPLY_PATCH_ALPHA_FLAG;
-	
+
 	// We need only the 2D affine transformation that goes from landscape weightmap integer coordinates
 	// to patch UV coordinates.
 	float2x2 WeightmapToPatchRotateScale = (float2x2) InWeightmapToPatch;
@@ -247,14 +296,15 @@ void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	
 	float2 PatchUVCoordinates = mul(WeightmapToPatchRotateScale, SVPos.xy) + WeightmapToPatchTranslate;
 	float4 PatchSampledValue = SamplePatchTexture(InWeightPatch, InWeightPatchSampler, PatchUVCoordinates);
-	float PatchWeight = PatchSampledValue.x;
-	
+	// Get the selected texture color channel from the sample
+	float PatchWeight = GetChannelFromSample(InTextureChannel, PatchSampledValue);
+
 	float Alpha = GetFalloffAlpha(InFalloffWorldMargin, InPatchWorldDimensions, PatchUVCoordinates, InEdgeUVDeadBorder, bRectangularFalloff);
-	
-	if (bApplyPatchAlpha)
-	{
-		Alpha *= PatchSampledValue.a;
-	}
+
+	// TODO [jared.ritchie] Apply alpha specific UV scale/offset/rotation once tiling is added
+	// Apply the alpha from the source weight texture or use the standalone alpha texture
+	float4 PatchAlphaSampledValue = SamplePatchTexture(InWeightPatchAlphaTexture, InWeightPatchSampler, PatchUVCoordinates);
+	Alpha *= GetAlphaFactor(InAlphaMode, InAlphaTextureChannel, PatchSampledValue, PatchAlphaSampledValue);
 	
 	OutColor = float4(PackWeight(PatchWeight), PackWeightAlpha(Alpha, ConvertPatchBlendModeToWeightAlphaFlags()));
 }
