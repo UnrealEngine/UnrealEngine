@@ -3,6 +3,7 @@
 #include "NNEDenoiserGenericDenoiser.h"
 #include "Algo/Transform.h"
 #include "NNEDenoiserAutoExposure.h"
+#include "NNEDenoiserDump.h"
 #include "NNEDenoiserHistory.h"
 #include "NNEDenoiserIOProcess.h"
 #include "NNEDenoiserLog.h"
@@ -126,9 +127,13 @@ void AddTilePasses(FRDGBuilder& GraphBuilder, IModelInstance& ModelInstance, con
 	// 1. Read input and write to input buffers
 	InputProcess.AddPasses(GraphBuilder, ModelInstance.GetInputTensorDescs(), ModelInstance.GetInputTensorShapes(), ResourceAccess, InputBuffers);
 
+	NNEDENOISER_DUMP_BUFFERS_SCHEDULE(GraphBuilder, InputBuffers, TEXT("NNE_input"))
+	
 	// 2. Create buffer binding and infer the model
 	NNE::IModelInstanceRDG::EEnqueueRDGStatus Status = ModelInstance.EnqueueRDG(GraphBuilder, GetBindingRDG(InputBuffers), GetBindingRDG(OutputBuffers));
 	checkf(Status == NNE::IModelInstanceRDG::EEnqueueRDGStatus::Ok, TEXT("EnqueueRDG failed: %d"), static_cast<int>(Status));
+
+	NNEDENOISER_DUMP_BUFFERS_SCHEDULE(GraphBuilder, OutputBuffers, TEXT("NNE_output"))
 
 	// 3. Write output based on output buffer
 	FRDGTextureRef OutputTexture = ResourceManager.GetTexture(EResourceName::Output, 0);
