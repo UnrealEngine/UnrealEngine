@@ -305,6 +305,10 @@ void SModularRigHierarchy::BindCommands()
 		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandleDeleteModules),
 		FCanExecuteAction());
 
+	CommandList->MapAction(Commands.DuplicateModuleItem,
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandleDuplicateModules),
+		FCanExecuteAction());
+
 	CommandList->MapAction(Commands.MirrorModuleItem,
 		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandleMirrorModules),
 		FCanExecuteAction());
@@ -586,6 +590,7 @@ void SModularRigHierarchy::CreateContextMenu()
 					);
 					ModulesSection.AddMenuEntry(Commands.RenameModuleItem);
 					ModulesSection.AddMenuEntry(Commands.DeleteModuleItem);
+					ModulesSection.AddMenuEntry(Commands.DuplicateModuleItem);
 					ModulesSection.AddMenuEntry(Commands.MirrorModuleItem);
 					ModulesSection.AddMenuEntry(Commands.ReresolveModuleItem);
 					ModulesSection.AddMenuEntry(Commands.SwapModuleClassItem);
@@ -752,16 +757,7 @@ void SModularRigHierarchy::HandleDeleteModules()
 {
 	if (ViewModel.IsValid())
 	{
-		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
-		TArray<FName> SelectedModuleNames;
-		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
-			{
-				if (Element.IsValid())
-				{
-					return Element->GetModuleName();
-				}
-				return FName(NAME_None);
-			});
+		const TArray<FName> SelectedModuleNames = GetSelectedModuleNames();
 
 		const FText TransactionText = FText::Format(LOCTEXT("DeleteModulesTransaction", "Delete selected {0}|plural(one=Module,other=Modules)"), SelectedModuleNames.Num());
 		const FScopedTransaction DeleteModulesTransaction(TransactionText);
@@ -770,19 +766,19 @@ void SModularRigHierarchy::HandleDeleteModules()
 	}
 }
 
+void SModularRigHierarchy::HandleDuplicateModules()
+{
+	if (ViewModel.IsValid())
+	{
+		const TArray<FName> SelectedModuleNames = GetSelectedModuleNames();
+
+		const FScopedTransaction DuplicateModulesTransaction(LOCTEXT("DuplicateModulesTransaction", "Duplicate Modules"));
+		ViewModel->DuplicateModules(SelectedModuleNames);
+	}
+}
+
 void SModularRigHierarchy::HandleMirrorModules()
 {
-	const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
-	TArray<FName> SelectedModuleNames;
-	Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
-	{
-		if (Element.IsValid())
-		{
-			return Element->GetModuleName();
-		}
-		return FName(NAME_None);
-	});
-	
 	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
 	const TSharedPtr<FStructOnScope> SettingsStructToDisplay = MakeShareable(new FStructOnScope(FRigVMMirrorSettings::StaticStruct(), (uint8*)&Settings->MirrorSettings));
 
@@ -810,6 +806,8 @@ void SModularRigHierarchy::HandleMirrorModules()
 		// Save the settings
 		Settings->SaveConfig();
 
+		const TArray<FName> SelectedModuleNames = GetSelectedModuleNames();
+
 		const FScopedTransaction MirrorModulesTransaction(LOCTEXT("MirrorModulesTransaction", "Mirror Modules"));
 		ViewModel->MirrorModules(SelectedModuleNames, Settings->MirrorSettings);
 	}
@@ -820,8 +818,8 @@ void SModularRigHierarchy::HandleReresolveModules()
 	if (ViewModel.IsValid())
 	{
 		const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
-		TArray<FName> SelectedModuleNames;
-		Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
+		TArray<FName> SelectedModuleAndConnectorNames;
+		Algo::Transform(SelectedItems, SelectedModuleAndConnectorNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
 			{
 				if (Element.IsValid())
 				{
@@ -834,7 +832,7 @@ void SModularRigHierarchy::HandleReresolveModules()
 				return FName(NAME_None);
 			});
 
-		ViewModel->ReresolveModules(SelectedModuleNames);
+		ViewModel->ReresolveModules(SelectedModuleAndConnectorNames);
 	}
 }
 
@@ -881,15 +879,7 @@ bool SModularRigHierarchy::CanSwapModules() const
 void SModularRigHierarchy::HandleSwapClassForModules()
 {
 	const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
-	TArray<FName> SelectedModuleNames;
-	Algo::Transform(SelectedItems, SelectedModuleNames, [](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
-	{
-		if (Element.IsValid())
-		{
-			return Element->GetModuleName();
-		}
-		return FName(NAME_None);
-	});
+	const TArray<FName> SelectedModuleNames = GetSelectedModuleNames();
 
 	if (SelectedModuleNames.IsEmpty())
 	{
@@ -1370,6 +1360,25 @@ FReply SModularRigHierarchy::OnDrop(const FGeometry& MyGeometry, const FDragDrop
 		}
 	}
 	return SCompoundWidget::OnDrop(MyGeometry, DragDropEvent);
+}
+
+TArray<FName> SModularRigHierarchy::GetSelectedModuleNames() const
+{
+	const TArray<TSharedPtr<FModularRigHierarchyTreeElement>> SelectedItems = GetSelectedItems();
+	TArray<FName> SelectedModuleNames;
+	Algo::TransformIf(SelectedItems, SelectedModuleNames, 
+		[](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
+		{
+			return 
+				Element.IsValid() &&
+				!Element->GetModuleName().IsNone();
+		},
+		[](const TSharedPtr<FModularRigHierarchyTreeElement>& Element)
+		{
+			return Element->GetModuleName();
+		});
+
+	return SelectedModuleNames;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -72,7 +72,10 @@ namespace UE::ControlRigEditor
 
 		/** Reresolves the modules by auto-conneting secondary connectors */
 		void ReresolveModules(const TArray<FName>& ModuleNames);
-	
+
+		/** Duplicates the modules  */
+		void DuplicateModules(const TArray<FName>& ModuleNames);
+
 		/** Mirrors the modules according to mirror settings */
 		void MirrorModules(const TArray<FName>& ModuleNames, const FRigVMMirrorSettings& MirrorSettings);
 

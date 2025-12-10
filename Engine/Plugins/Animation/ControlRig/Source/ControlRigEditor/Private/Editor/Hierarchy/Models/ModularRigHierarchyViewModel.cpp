@@ -139,7 +139,7 @@ namespace UE::ControlRigEditor
 		}
 	}
 
-	void FModularRigHierarchyViewModel::ReresolveModules(const TArray<FName>& ModuleNames)
+	void FModularRigHierarchyViewModel::ReresolveModules(const TArray<FName>& ModuleAndConnectorNames)
 	{
 		const UModularRig* ModularRig = GetModularRig();
 		const URigHierarchy* Hierarchy = GetHierarchy();
@@ -152,7 +152,7 @@ namespace UE::ControlRigEditor
 		}
 
 		TArray<FRigElementKey> ConnectorKeys;
-		for (const FName& PathAndConnector : ModuleNames)
+		for (const FName& PathAndConnector : ModuleAndConnectorNames)
 		{
 			FString ModuleNameString = PathAndConnector.ToString();
 			FString ConnectorName;
@@ -201,6 +201,16 @@ namespace UE::ControlRigEditor
 		constexpr bool bReplaceExistingConnections = true;
 		constexpr bool bSetupUndoRedo = true;
 		Controller->AutoConnectSecondaryConnectors(ConnectorKeys, bReplaceExistingConnections, bSetupUndoRedo);
+	}
+
+	void FModularRigHierarchyViewModel::DuplicateModules(const TArray<FName>& ModuleNames)
+	{
+		// Can conveniently use MirrorModules with adequate settings
+		FRigVMMirrorSettings MirrorSettings;
+		MirrorSettings.MirrorAxis = EAxis::None;
+		MirrorSettings.AxisToFlip = EAxis::None;
+
+		MirrorModules(ModuleNames, MirrorSettings);
 	}
 
 	void FModularRigHierarchyViewModel::MirrorModules(const TArray<FName>& ModuleNames, const FRigVMMirrorSettings& MirrorSettings)

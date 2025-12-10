@@ -73,6 +73,9 @@ private:
 	/** Delete items */
 	void HandleDeleteModules();
 
+	/** Duplicate items */
+	void HandleDuplicateModules();
+
 	/** Mirror items */
 	void HandleMirrorModules();
 
@@ -142,6 +145,9 @@ private:
 
 	TSharedRef<SWidget> OnGetOptionsMenu();
 	void OnFilterTextChanged(const FText& SearchText);
+
+	/** Gets the currently selected module names */
+	TArray<FName> GetSelectedModuleNames() const;
 
 	FText FilterText;
 

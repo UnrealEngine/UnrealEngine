@@ -27,6 +27,9 @@ public:
 	/** Delete Module */
 	TSharedPtr< FUICommandInfo > DeleteModuleItem;
 
+	/** Duplicate Module */
+	TSharedPtr< FUICommandInfo > DuplicateModuleItem;
+
 	/** Mirror Module */
 	TSharedPtr< FUICommandInfo > MirrorModuleItem;
 
