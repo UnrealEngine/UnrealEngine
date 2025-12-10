@@ -723,6 +723,12 @@ ESkeletalMeshModificationType USkeletonModifier::PreCommitSkeletalMesh()
 					{
 						EnumAddFlags(Modifications, ESkeletalMeshModificationType::TransformChanged);
 					}
+					
+					// case-sensitive change only
+					if (OtherBoneInfo.Name == NewBoneName && !OtherBoneInfo.Name.IsEqual(NewBoneName, ENameCase::CaseSensitive))
+					{
+						EnumAddFlags(Modifications, ESkeletalMeshModificationType::BonesRenamed);
+					}
 				}
 			}
 		}
