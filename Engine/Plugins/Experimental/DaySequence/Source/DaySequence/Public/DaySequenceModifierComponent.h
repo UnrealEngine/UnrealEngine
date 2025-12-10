@@ -215,6 +215,8 @@ public:
 	void EmptyVolumeShapeComponents();
 	void AddVolumeShapeComponent(const FComponentReference& InShapeReference);
 
+	FOnPostEnableModifier& GetOnPostEnableModifier();
+
 	/*~ Begin UObject interface */
 	virtual void PostLoad() override;
 	/*~ End UObject interface */

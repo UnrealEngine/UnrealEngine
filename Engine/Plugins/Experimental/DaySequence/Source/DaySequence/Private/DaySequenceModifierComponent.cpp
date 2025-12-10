@@ -1281,6 +1281,11 @@ void UDaySequenceModifierComponent::AddVolumeShapeComponent(const FComponentRefe
 	bCachedExternalShapesInvalid = true;
 }
 
+FOnPostEnableModifier& UDaySequenceModifierComponent::GetOnPostEnableModifier()
+{
+	return OnPostEnableModifier;
+}
+
 void UDaySequenceModifierComponent::InvalidateMuteStates() const
 {
 	OnInvalidateMuteStates.Broadcast();

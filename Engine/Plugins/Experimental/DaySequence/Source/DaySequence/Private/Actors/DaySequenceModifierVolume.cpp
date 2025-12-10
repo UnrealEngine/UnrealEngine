@@ -87,6 +87,11 @@ void ADaySequenceModifierVolume::Initialize()
 		return;
 	}
 
+	if (DaySequenceModifier)
+	{
+		DaySequenceModifier->GetOnPostEnableModifier().AddUniqueDynamic(this, &ADaySequenceModifierVolume::OnPostEnableModifier);
+	}
+
 	if (const UWorld* World = GetWorld())
 	{
 #if WITH_EDITOR
@@ -164,6 +169,11 @@ void ADaySequenceModifierVolume::Deinitialize()
 			FNetworkReplayDelegates::OnReplayScrubComplete.Remove(ReplayScrubbedHandle);
 			ReplayScrubbedHandle.Reset();
 		}
+	}
+
+	if (DaySequenceModifier)
+	{
+		DaySequenceModifier->GetOnPostEnableModifier().RemoveAll(this);
 	}
 }
 

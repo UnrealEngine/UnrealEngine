@@ -25,6 +25,9 @@ public:
 
 	UFUNCTION(BlueprintImplementableEvent)
 	UE_API void OnDaySequenceActorBound(ADaySequenceActor* InActor);
+
+	UFUNCTION(BlueprintImplementableEvent, CallInEditor)
+	UE_API void OnPostEnableModifier();
 	
 protected:
 	//~ Begin AActor interface
