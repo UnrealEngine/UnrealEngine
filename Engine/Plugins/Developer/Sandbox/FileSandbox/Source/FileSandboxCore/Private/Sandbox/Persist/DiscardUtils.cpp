@@ -2,6 +2,7 @@
 
 #include "DiscardUtils.h"
 
+#include "DiffUtils.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Set.h"
@@ -20,22 +21,20 @@ void DiscardRemovedPaths(
 	TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback
 	)
 {
-	for (const FSandboxPath& NonSandboxPath : InDeletedSandboxPaths)
-	{
-		// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
-		FName PackageName;
-		FlushPackageFile(NonSandboxPath, &PackageName);
-
-		if (InLowerLevel.FileExists(*NonSandboxPath))
+	AnalyzeFilesMarkedRemoved(InLowerLevel, InDeletedSandboxPaths,	
+		[&OutPackagesPendingPurge, &InProcessFileChangeCallback](const FNonSandboxPath& NonSandboxPath)
 		{
+			// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
+			FName PackageName;
+			FlushPackageFile(NonSandboxPath, &PackageName);
+				
 			if (!PackageName.IsNone())
 			{
 				OutPackagesPendingPurge.Add(PackageName);
 			}
-			
+		
 			InProcessFileChangeCallback(FFileChange{ NonSandboxPath, EFileChangeAction::Added });
-		}
-	}
+		});
 }
 
 void DiscardAddedAndModifiedPaths(
@@ -45,62 +44,53 @@ void DiscardAddedAndModifiedPaths(
 	TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback
 	)
 {
-	for (const FSandboxMountPoint& SandboxMountPoint : InMountPoints)
+	const auto HandleEditedFile = [&](const FSandboxedPlatformFilePath& InPath)
 	{
-		// Modify any files that exist in both the non-sandbox and sandbox directories
-		// Delete any files that exist in the sandbox but don't exist in the non-sandbox directory
-		InLowerLevel.IterateDirectoryRecursively(*SandboxMountPoint.Path.GetSandboxPath(), 
-			[&InLowerLevel, &SandboxMountPoint, &OutPackagesPendingHotReload, &OutPackagesPendingPurge, &InProcessFileChangeCallback]
-			(const TCHAR* InFilenameOrDirectory, const bool InIsDirectory) -> bool
+		// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
+		FName PackageName;
+		FlushPackageFile(InPath.GetNonSandboxPath(), &PackageName, false);
+			
+		if (!PackageName.IsNone())
 		{
-			if (!InIsDirectory)
-			{
-				const FSandboxedPlatformFilePath RemappedFilePath = FSandboxedPlatformFilePath::CreateNonSandboxPath(FPaths::ConvertRelativePathToFull(InFilenameOrDirectory), SandboxMountPoint.Path);
+			OutPackagesPendingHotReload.Add(PackageName);
+			OutPackagesPendingPurge.Remove(PackageName);
+		}
+				
+		InProcessFileChangeCallback(FFileChange{ InPath.GetNonSandboxPath(), EFileChangeAction::Modified });
+	};
+	
+	const auto HandleAddedFile = [&](const FSandboxedPlatformFilePath& InPath)
+	{
+		// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
+		FName PackageName;
+		FlushPackageFile(InPath.GetNonSandboxPath(), &PackageName, false);
+			
+		if (!PackageName.IsNone())
+		{
+			OutPackagesPendingPurge.Add(PackageName);
+			OutPackagesPendingHotReload.Remove(PackageName);
+		}
+				
+		InProcessFileChangeCallback(FFileChange{ InPath.GetNonSandboxPath(), EFileChangeAction::Added });
+	};
+	
+	ScanForEditedOrAddedFiles(InLowerLevel, InMountPoints, HandleEditedFile, HandleAddedFile);
 
-				// If this file maps to a package then we need to flush its linker so that we can remove the file from the sandbox
-				FName PackageName;
-				FlushPackageFile(RemappedFilePath.GetNonSandboxPath(), &PackageName, false);
-
-				if (InLowerLevel.FileExists(*RemappedFilePath.GetNonSandboxPath()))
-				{
-					if (!PackageName.IsNone())
-					{
-						OutPackagesPendingHotReload.Add(PackageName);
-						OutPackagesPendingPurge.Remove(PackageName);
-					}
-					
-					InProcessFileChangeCallback(FFileChange{ RemappedFilePath.GetNonSandboxPath(), EFileChangeAction::Modified });
-				}
-				else
-				{
-					if (!PackageName.IsNone())
-					{
-						OutPackagesPendingPurge.Add(PackageName);
-						OutPackagesPendingHotReload.Remove(PackageName);
-					}
-					
-					InProcessFileChangeCallback(FFileChange{ RemappedFilePath.GetNonSandboxPath(), EFileChangeAction::Removed });
-				}
-			}
-			return true; // Continue iteration
-		});
-
-		//FString SandboxRootPath = GetSandboxRootPath();
-		//FString Stashed = SandboxRootPath.Replace(TEXT("Sandbox"), TEXT("Stashed"));
-		//LowerLevel->MoveFile(SandboxRootPath, Stashed);
-		// Delete everything under the mount point
-		//LowerLevel->IterateDirectory(*SandboxMountPoint.Path.GetSandboxPath(), [this](const TCHAR* InFilenameOrDirectory, const bool InIsDirectory) -> bool
-		//{
-		//	if (InIsDirectory)
-		//	{
-		//		LowerLevel->DeleteDirectoryRecursively(InFilenameOrDirectory);
-		//	}
-		//	else
-		//	{
-		//		LowerLevel->DeleteFile(InFilenameOrDirectory);
-		//	}
-		//	return true; // Continue iteration
-		//});
-	}
+	//FString SandboxRootPath = GetSandboxRootPath();
+	//FString Stashed = SandboxRootPath.Replace(TEXT("Sandbox"), TEXT("Stashed"));
+	//LowerLevel->MoveFile(SandboxRootPath, Stashed);
+	// Delete everything under the mount point
+	//LowerLevel->IterateDirectory(*SandboxMountPoint.Path.GetSandboxPath(), [this](const TCHAR* InFilenameOrDirectory, const bool InIsDirectory) -> bool
+	//{
+	//	if (InIsDirectory)
+	//	{
+	//		LowerLevel->DeleteDirectoryRecursively(InFilenameOrDirectory);
+	//	}
+	//	else
+	//	{
+	//		LowerLevel->DeleteFile(InFilenameOrDirectory);
+	//	}
+	//	return true; // Continue iteration
+	//});
 }
 }

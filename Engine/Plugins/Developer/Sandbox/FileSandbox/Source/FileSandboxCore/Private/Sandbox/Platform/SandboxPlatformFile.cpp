@@ -20,6 +20,7 @@
 #include "Sandbox/Persist/DiscardUtils.h"
 #include "Sandbox/Persist/PersistUtils.h"
 #include "SandboxMountPoint.h"
+#include "Sandbox/Persist/DiffUtils.h"
 #include "Types/Sandbox/PersistArgs.h"
 #include "Types/Sandbox/PersistResult.h"
 #include "Types/SandboxFileChange.h"
@@ -790,36 +791,20 @@ TArray<FString> FSandboxPlatformFile::GatherSandboxChangedFilenames() const
 	{
 		const FScopeLock DeletedSandboxPathsLock(&DeletedSandboxPathsCS);
 		ChangedFiles.Reserve(DeletedSandboxPaths.Num());
-		Algo::TransformIf(DeletedSandboxPaths, ChangedFiles,
-			[this](const FNonSandboxPath& DeletedPath)
-			{
-				return LowerLevel->FileExists(*DeletedPath);
-			},
-			[this](const FNonSandboxPath& DeletedPath)
-			{
-				return DeletedPath;
-			});
+		AnalyzeFilesMarkedRemoved(*LowerLevel, DeletedSandboxPaths, [&ChangedFiles](const FNonSandboxPath& RemovedNonSandboxPath)
+		{
+			ChangedFiles.Add(RemovedNonSandboxPath);
+		});
 	}
 
 	// Gather mounts files
 	{
 		const FScopeLock SandboxMountPointsLock(&SandboxMountPointsCS);
-		for (const FSandboxMountPoint& MountPoint : SandboxMountPoints)
+		const auto HandleChangedFile = [&ChangedFiles](const FSandboxedPlatformFilePath& InPath)
 		{
-			LowerLevel->IterateDirectoryRecursively(*MountPoint.Path.GetSandboxPath(), [this, &MountPoint, &ChangedFiles](const TCHAR* InFilenameOrDirectory, const bool InIsDirectory) -> bool
-			{
-				if (InIsDirectory)
-				{
-					return true;
-				}
-
-				const FSandboxedPlatformFilePath Path = FSandboxedPlatformFilePath::CreateNonSandboxPath(
-					FPaths::ConvertRelativePathToFull(InFilenameOrDirectory), MountPoint.Path
-					);
-				ChangedFiles.Add(Path.GetNonSandboxPath());
-				return true; // continue iteration
-			});
-		}
+			ChangedFiles.Add(InPath.GetNonSandboxPath());
+		};
+		ScanForEditedOrAddedFiles(*LowerLevel, SandboxMountPoints, HandleChangedFile, HandleChangedFile);
 	}
 
 	return ChangedFiles;

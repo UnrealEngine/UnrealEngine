@@ -189,7 +189,7 @@ private:
 	 * 
 	 * This contains the absolute path to the non-sandbox file or directory.
 	 */
-	TSet<FSandboxPath> DeletedSandboxPaths;
+	TSet<FNonSandboxPath> DeletedSandboxPaths;
 	/** Critical section protecting concurrent access to DeletedSandboxPaths */
 	mutable FCriticalSection DeletedSandboxPathsCS;
 	
