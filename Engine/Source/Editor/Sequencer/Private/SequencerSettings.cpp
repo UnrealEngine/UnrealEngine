@@ -80,6 +80,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	ViewDensity = "Relaxed";
 	AssetBrowserWidth = 500.f;
 	AssetBrowserHeight = 300.f;
+	bFilterBarVisible = true;
 	bNavigationToolVisible = false;
 
 	SectionColorTints.Add(FColor(88, 102, 142, 255)); // blue
