@@ -352,22 +352,34 @@ FRigElementResolveResult FRigChildOfPrimaryConnectionRule::Resolve(const FRigBas
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// FRigOnChainRule
+// FRigArraySizeConnectionRule
 ////////////////////////////////////////////////////////////////////////////////
 
-/*
-FRigElementResolveResult FRigOnChainRule::Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const
+FRigElementResolveResult FRigArraySizeConnectionRule::Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const
 {
-	FRigElementResolveResult Result;
-	Result.State = ERigElementResolveState::PossibleTarget;
+	// The Array Size Rule does not restrict targets
+	FRigElementResolveResult Result(InTarget->GetKey());
+	Result.SetPossibleTarget();
 
-	if(!InHierarchy->HasTag(InTarget->GetKey(), Tag))
-	{
-		static constexpr TCHAR Format[] = TEXT("Element '%s' does not contain tag '%s'.");
-		Result.State = ERigElementResolveState::InvalidTarget;
-		Result.Message = FText::FromString(FString::Printf(Format, *InTarget->GetKey().ToString(), *Tag.ToString()));
-	}
-	
 	return Result;
 }
-*/
+
+TOptional<int32> FRigArraySizeConnectionRule::GetMinNumConnections() const
+{
+	if (bMinEnabled)
+	{
+		return MinNumConnections;
+	}
+
+	return TOptional<int32>{};
+}
+
+TOptional<int32> FRigArraySizeConnectionRule::GetMaxNumConnections() const
+{
+	if (bMaxEnabled)
+	{
+		return MaxNumConnections;
+	}
+
+	return TOptional<int32>{};
+}

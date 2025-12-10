@@ -9,11 +9,16 @@ class SModularRigHierarchyTreeView;
 class UModularRig;
 class UTexture2D;
 
-namespace UE::ControlRigEditor { class FModularRigHierarchyViewModel; }
+namespace UE::ControlRigEditor 
+{ 
+	class FModularRigHierarchyViewModel;
+	class FModularRigHierarchyConnectorWarning;
+}
 
 /** An item in the tree */
 class FModularRigHierarchyTreeElement : public TSharedFromThis<FModularRigHierarchyTreeElement>
 {
+	using FModularRigHierarchyConnectorWarning = UE::ControlRigEditor::FModularRigHierarchyConnectorWarning;
 	using FModularRigHierarchyViewModel = UE::ControlRigEditor::FModularRigHierarchyViewModel;
 
 	// Allow SModularRigHierarchyTreeItem to bind to OnRenameRequested
@@ -28,7 +33,7 @@ public:
 	/** Returns true if this element is a primary */
 	bool IsPrimary() const { return bIsPrimary; }
 
-	/** Returns the Key of the modular rig hierarchy element this model handles */
+	/** Returns the a key that identifies this model */
 	const FString& GetKey() const { return Key; }
 	
 	/** Returns the name of the connector this element handles */
@@ -67,6 +72,9 @@ public:
 	/** Sets the module name */
 	void SetModuleName(const FText& InNameText);
 
+	/** Returns the current warning, or nullptr if no warning exists */
+	const TSharedPtr<FModularRigHierarchyConnectorWarning>& GetWarning() const { return Warning; }
+
 	/** Creates a widget for this element */
 	TSharedRef<ITableRow> MakeTreeRowWidget(const TSharedRef<STableViewBase>& InOwnerTable, TSharedRef<FModularRigHierarchyTreeElement> InRigTreeElement, TSharedPtr<SModularRigHierarchyTreeView> InTreeView, bool bPinned);
 
@@ -103,4 +111,7 @@ private:
 
 	/** The color to use when rendering the label text */
 	FSlateColor TextColor;
+
+	/** A warning for this element, or nullptr if there is no warning */
+	TSharedPtr<FModularRigHierarchyConnectorWarning> Warning;
 };

@@ -3,6 +3,7 @@
 #include "SModularRigHierarchyTreeItem.h"
 
 #include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeView.h"
+#include "Editor/ModularRigHierarchyConnectorWarning.h"
 #include "Editor/SRigConnectorTargetWidget.h"
 #include "Framework/Application/MenuStack.h"
 #include "Framework/Application/SlateApplication.h"
@@ -187,95 +188,38 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateModuleNameWidget()
 
 TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateWarningsWidget()
 {
-	TSharedRef<SWidget> Widget = SNew(SImage)
-	.ToolTipText(GetModuleNameTooltip())
-	.Visibility_Lambda([this]()
-		{
-			if (!WeakRigTreeElement.IsValid() ||
-				!WeakRigTreeElement.Pin()->IsPrimary())
+	using namespace UE::ControlRigEditor;
+
+	const TSharedRef<SWidget> Widget = SNew(SImage)
+		.ToolTipText(GetModuleNameTooltip())
+		.Visibility_Lambda([this]()
 			{
-				return EVisibility::Hidden;
-			}
+				const TSharedPtr<FModularRigHierarchyTreeElement> TreeElement = WeakRigTreeElement.IsValid() ? WeakRigTreeElement.Pin() : nullptr;
+				const TSharedPtr<FModularRigHierarchyConnectorWarning>& Warning = TreeElement.IsValid() ? TreeElement->GetWarning() : nullptr;
 
-			if (const TScriptInterface<const IRigVMEditorAssetInterface> ModuleAsset = GetModuleRigVMAsset())
+				const EVisibility Visiblity = Warning.IsValid() ? EVisibility::Visible : EVisibility::Hidden;
+
+				return Visiblity;
+			})
+		.ToolTipText_Lambda([this]()
 			{
-				const bool bMarkSubjectAsInvalid = ModuleAsset->GetAssetVariant().Tags.ContainsByPredicate(
-					[](const FRigVMTag& AssetTag)
-					{
-						return AssetTag.bMarksSubjectAsInvalid;
-					});
+				const TSharedPtr<FModularRigHierarchyTreeElement> TreeElement = WeakRigTreeElement.IsValid() ? WeakRigTreeElement.Pin() : nullptr;
+				const TSharedPtr<FModularRigHierarchyConnectorWarning>& Warning = TreeElement.IsValid() ? TreeElement->GetWarning() : nullptr;
 
-				if (bMarkSubjectAsInvalid)
-				{
-					return EVisibility::Visible;
-				}
-			}
+				const FText& WarningText = Warning.IsValid() ? Warning->GetTooltip() : FText::GetEmpty();
 
-			if (const UModularRig* ModularRig = Delegates.GetModularRig())
+				return WarningText;
+			})
+		.Image_Lambda([this]()
 			{
-				if (!ModularRig->FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
-				{
-					if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
-					{
-						return EVisibility::Visible;
-					}
-				}
-			}
+				const TSharedPtr<FModularRigHierarchyTreeElement> TreeElement = WeakRigTreeElement.IsValid() ? WeakRigTreeElement.Pin() : nullptr;
+				const TSharedPtr<FModularRigHierarchyConnectorWarning>& Warning = TreeElement.IsValid() ? TreeElement->GetWarning() : nullptr;
 
-			return EVisibility::Hidden;
-		})
-	.ToolTipText_Lambda([this]()
-	{
-		TArray<FString> ToolTip;
+				const FSlateBrush* Brush = Warning.IsValid() ? Warning->GetBrush() : nullptr;
 
-		if (const TScriptInterface<const IRigVMEditorAssetInterface> ModuleAsset = GetModuleRigVMAsset())
-		{
-			for (const FRigVMTag& AssetTag : ModuleAsset->GetAssetVariant().Tags)
-			{
-				if (AssetTag.bMarksSubjectAsInvalid)
-				{
-					ToolTip.Add(FString::Printf(TEXT("%s: %s"), *AssetTag.Label, *AssetTag.ToolTip.ToString()));
-					ToolTip.Add(TEXT("Right click on the module to swap it to a newer variant."));
-				}
-			}
-		}
-
-		if (const UModularRig* ModularRig = Delegates.GetModularRig())
-		{
-			if (!ModularRig->FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
-			{
-				if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
-				{
-					ToolTip.Add(FString::Printf(TEXT("Could not find RigModule class %s."), *Reference->Class.ToString())); 
-				}
-			}
-		}
-
-		return FText::FromString(FString::Join(ToolTip, TEXT("\n")));
-	})
-	.Image_Lambda([this]() -> const FSlateBrush*
-	{
-		if (WeakRigTreeElement.IsValid())
-		{
-			if (const UModularRig* ModularRig = Delegates.GetModularRig())
-			{
-				if (const FRigModuleInstance* Module = ModularRig->FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
-				{
-					const FSlateBrush* WarningBrush = FAppStyle::Get().GetBrush("Icons.WarningWithColor");
-					return WarningBrush;
-				}
-
-				if (const FRigModuleReference* Reference = ModularRig->GetModularRigModel().FindModule(WeakRigTreeElement.Pin()->GetModuleName()))
-				{
-					const FSlateBrush* ErrorBrush = FAppStyle::Get().GetBrush("Icons.ErrorWithColor");
-					return ErrorBrush;
-				}
-			}
-		}
-
-		return nullptr;
-	})
-	.DesiredSizeOverride(FVector2D(16, 16));
+				return Brush;
+			})
+		.DesiredSizeOverride(FVector2D(16, 16));
 
 	return Widget;
 }

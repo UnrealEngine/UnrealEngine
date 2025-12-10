@@ -6,6 +6,7 @@
 #include "ControlRigEditorStyle.h"
 #include "Editor/Hierarchy/Models/ModularRigHierarchyViewModel.h"
 #include "Editor/Hierarchy/Widgets/SModularRigHierarchyTreeView.h"
+#include "Editor/ModularRigHierarchyConnectorWarning.h"
 #include "Engine/Texture2D.h"
 #include "ModularRig.h"
 #include "ModularRigController.h"
@@ -26,9 +27,15 @@ FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(
 	FString ConnectorNameString = Key;
 	FRigHierarchyModulePath(ConnectorNameString).Split(&ModuleNameString, &ConnectorNameString);
 
+	const TSharedPtr<IControlRigBaseEditor> Editor = InModularRigHierarchyViewModel->GetControlRigEditor();
 	const UModularRig* ModularRig = InModularRigHierarchyViewModel->GetModularRig();
-	if (ModularRig &&
-		bIsPrimary)
+	if (!Editor.IsValid() ||
+		!ModularRig)
+	{
+		return;
+	}
+
+	if (bIsPrimary)
 	{
 		ModuleName = *Key;
 
@@ -50,6 +57,10 @@ FModularRigHierarchyTreeElement::FModularRigHierarchyTreeElement(
 	}
 
 	ShortName = *ConnectorNameString;
+
+	const FRigHierarchyModulePath ConnectorModulePath(ModuleName.ToString(), ConnectorName);
+	const FRigElementKey ConnectorKey(ConnectorModulePath.GetPathFName(), ERigElementType::Connector);
+	Warning = FModularRigHierarchyConnectorWarning::TryCreate(Editor.ToSharedRef(), ConnectorKey, ModuleName);
 
 	if (ModularRig)
 	{

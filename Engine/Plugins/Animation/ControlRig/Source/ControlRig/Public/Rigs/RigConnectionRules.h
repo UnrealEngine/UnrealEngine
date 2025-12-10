@@ -220,35 +220,35 @@ public:
 	virtual UScriptStruct* GetScriptStruct() const override { return FRigChildOfPrimaryConnectionRule::StaticStruct(); }
 	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
 };
-/*
-USTRUCT(BlueprintType, DisplayName="On Chain Rule")
-struct CONTROLRIG_API FRigOnChainRule : public FRigConnectionRule
+
+/** A rule that defines how many Connections an Array Connector can have */
+USTRUCT(BlueprintType, DisplayName = "Array Size Rule")
+struct FRigArraySizeConnectionRule : public FRigConnectionRule
 {
 	GENERATED_BODY()
 
 public:
+	virtual UScriptStruct* GetScriptStruct() const override { return FRigArraySizeConnectionRule::StaticStruct(); }
+	UE_API virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
 
-	FRigOnChainRule()
-	: MinNumBones(2)
-	, MaxNumBones(0)
-	{}
+	/** Returns the min num elments the connections array should have */
+	UE_API TOptional<int32> GetMinNumConnections() const;
 
-	FRigOnChainRule(int32 InMinNumBones = 2, int32 InMaxNumBones = 0)
-	: MinNumBones(InMinNumBones)
-	, MaxNumBones(InMaxNumBones)
-	{}
+	/** Returns the max num elments the connections array should have */
+	UE_API TOptional<int32> GetMaxNumConnections() const;
 
-	virtual ~FRigOnChainRule() override {}
+private:
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = bMinEnabled, ClampMin = 0, AllowPrivateAccess = true))
+	int32 MinNumConnections = 1;
 
-	virtual UScriptStruct* GetScriptStruct() const override { return FRigOnChainRule::StaticStruct(); }
-	virtual FRigElementResolveResult Resolve(const FRigBaseElement* InTarget, const FRigConnectionRuleInput& InRuleInput) const override;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle, AllowPrivateAccess = true))
+	bool bMinEnabled = true;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Settings)
-	int32 MinNumBones;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = bMaxEnabled, ClampMin = 0, AllowPrivateAccess = true))
+	int32 MaxNumConnections = 2;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category=Settings)
-	int32 MaxNumBones;
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle, AllowPrivateAccess = true))
+	bool bMaxEnabled = true;
 };
-*/
 
 #undef UE_API
