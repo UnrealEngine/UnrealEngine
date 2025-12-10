@@ -1343,6 +1343,12 @@ int32 DeserializeObjectData(FRemoteObjectData& ObjectData,
 				FRemoteObjectId SerializedObjectId = ObjectData.GetSerializedObjectId(ObjectIndex);
 				checkf(ConstructedObjectId == SerializedObjectId, TEXT("Constructed object id[%d] (%s) does not match the serialized object id (%s)"), ObjectIndex, *ConstructedObjectId.ToString(), *SerializedObjectId.ToString());
 			}
+			for (FSerializedRemoteObjectIterator It(ObjectData); It; ++It)
+			{
+				UObject* SerializedObject = OutObjects[It.GetIndex()];
+				UClass* HeaderClass = It.GetClass();
+				checkf(SerializedObject->GetClass() == HeaderClass, TEXT("Constructed object's [%d] (%s) class does not match the serialized object header class (%s)"), It.GetIndex(), *SerializedObject->GetFullName(), *HeaderClass->GetPathName());
+			}
 #endif
 		}
 

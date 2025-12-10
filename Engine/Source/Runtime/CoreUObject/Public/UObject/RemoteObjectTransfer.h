@@ -7,6 +7,7 @@
 #include "UObject/RemoteObjectPathName.h"
 #include "Async/Async.h"
 #include "UObject/RemoteExecutor.h"
+#include "Misc/UEOps.h"
 
 namespace UE::Net
 {
@@ -14,6 +15,7 @@ namespace UE::Net
 }
 
 struct FUObjectMigrationContext;
+struct FRemoteObjectData;
 
 /**
 * Structure that holds serialized remote object data chunk (< 64KB of data) (noexport type)
@@ -31,6 +33,46 @@ struct FPackedRemoteObjectHeader
 	FRemoteObjectTables::FNameIndexType NameIndex = 0;
 	FRemoteObjectTables::FNameIndexType IdIndex = 0;
 	FRemoteObjectTables::FNameIndexType ClassIndex = 0;
+};
+
+/**
+* Iterator that maps packed serialized remote object id indices to the actual unique remote object ids
+*/
+class FSerializedRemoteObjectIterator
+{
+	const FRemoteObjectData& Data;
+	int32 Index = 0;
+
+public:
+
+	FSerializedRemoteObjectIterator(const FRemoteObjectData& InData, int32 InIndex = 0)
+		: Data(InData)
+		, Index(InIndex)
+	{
+	}
+	inline FSerializedRemoteObjectIterator& operator++()
+	{
+		++Index;
+		return *this;
+	}
+	// UEOpEquals is required by UEOps.h to support range-for iteration
+	[[nodiscard]] FORCEINLINE bool UEOpEquals(const FSerializedRemoteObjectIterator& Other) const
+	{
+		return (Index == Other.Index);
+	}
+	inline int32 GetIndex() const
+	{
+		return Index;
+	}
+	// operator bool is for the old UE-style iterator iteration support
+	inline operator bool() const;
+	inline FRemoteObjectId GetId() const;
+	inline FName GetName() const;
+	inline UClass* GetClass() const;
+	inline FRemoteObjectId operator*() const
+	{
+		return GetId();
+	}
 };
 
 /**
@@ -88,25 +130,44 @@ struct FRemoteObjectData
 	}
 
 	/**
-	* Calls the specified function for each serialized object remote id
-	* @param Op Function to call (can be a lambda)
-	*/
-	inline void ForEachSerializedObjectId(TFunctionRef<void(FRemoteObjectId)> Op) const
-	{
-		for (const FPackedRemoteObjectHeader& Header : SerializedObjectHeaders)
-		{
-			Op(Tables.RemoteIds[Header.IdIndex]);
-		}
-	}
-
-	/**
 	* Returns a unique FName based on its index the id tables
 	*/
-	inline FName GetName(FPackedRemoteObjectPathName::FNameIndexType NameIndex) const
+	inline FName GetName(FRemoteObjectTables::FNameIndexType IdIndex) const
 	{
-		return Tables.Names[NameIndex];
+		return Tables.Names[IdIndex];
+	}
+
+	// Support for iterating over serialized object ids:
+	// 
+	// FRemoteObjectData Data;
+	// for (FRemoteObjectId SerializedObjectId : Data) { }
+	
+	FSerializedRemoteObjectIterator begin() const
+	{
+		return FSerializedRemoteObjectIterator(*this, 0);
+	}
+	FSerializedRemoteObjectIterator end() const
+	{
+		return FSerializedRemoteObjectIterator(*this, SerializedObjectHeaders.Num());
 	}
 };
+
+inline FSerializedRemoteObjectIterator::operator bool() const
+{
+	return Index < Data.SerializedObjectHeaders.Num();
+}
+inline FRemoteObjectId FSerializedRemoteObjectIterator::GetId() const
+{
+	return Data.Tables.RemoteIds[Data.SerializedObjectHeaders[Index].IdIndex];
+}
+inline FName FSerializedRemoteObjectIterator::GetName() const
+{
+	return Data.Tables.Names[Data.SerializedObjectHeaders[Index].NameIndex];
+}
+inline UClass* FSerializedRemoteObjectIterator::GetClass() const
+{
+	return Cast<UClass>(Data.PathNames[Data.SerializedObjectHeaders[Index].ClassIndex].Resolve(Data.Tables));
+}
 
 namespace UE::RemoteObject::Transfer
 {
