@@ -102,7 +102,12 @@ public:
 private:
 #if WITH_EDITOR
 	void OnSkeletonChanged();
+
 	void OnSetCollectionChanged();
+
+	// If a change is made to the set collection while we are loaded/unloaded we need
+	// to remove any bindings that are bound to invalid sets
+	void FilterOrphanedBindings();
 #endif
 
 	// Called internally whenever a change is made to the attribute bindings (bones + attributes)
