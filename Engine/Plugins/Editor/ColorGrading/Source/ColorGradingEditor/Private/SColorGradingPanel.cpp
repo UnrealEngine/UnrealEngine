@@ -22,6 +22,7 @@
 #include "Views/List/ObjectMixerEditorList.h"
 #include "Views/List/RowTypes/ObjectMixerEditorListRowActor.h"
 #include "Views/List/SObjectMixerEditorList.h"
+#include "Views/List/RowTypes/ObjectMixerEditorListRowUObject.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
@@ -240,7 +241,6 @@ void SColorGradingPanel::SetPanelState(const FColorGradingPanelState& InPanelSta
 		if (Item.IsValid())
 		{
 			ItemsToSelect.Add(Item);
-			break;
 		}
 	}
 
@@ -590,6 +590,16 @@ void SColorGradingPanel::GetSelectedAndControlledObjects(const TArray<FSceneOutl
 			{
 				OutControlledObjects.Add(Component);
 				OutSelectedObjects.Add(Component);
+				continue;
+			}
+		}
+
+		if (const FObjectMixerEditorListRowUObject* ObjectTreeItem = TreeItem->CastTo<FObjectMixerEditorListRowUObject>())
+		{
+			if (UObject* Object = ObjectTreeItem->ObjectSoftPtr.Get())
+			{
+				OutControlledObjects.Add(Object);
+				OutSelectedObjects.Add(Object);
 				continue;
 			}
 		}

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ObjectMixerEditorActorSubObject.h"
 #include "GameFramework/Actor.h"
 #include "SceneOutlinerDragDrop.h"
 #include "UObject/Class.h"
@@ -153,6 +154,11 @@ public:
 	 */
 	UE_API virtual bool IsActorAssociated(AActor* Actor, AActor* AssociatedActor) const;
 
+	/**
+	 * Gets a list of subobjects to add to the outliner under the specified actor
+	 */
+	UE_API virtual TArray<FObjectMixerEditorActorSubObject> GetActorSubObjects(AActor* InActor) const;
+	
 	/** 
 	 * Returns true if the given tree item should override the Object Mixer's standard handling for drop operations (ValidateDrop/OnDrop)
 	 */

@@ -20,6 +20,7 @@ public class CompositeEditor : ModuleRules
 			new string[]
 			{
 				"ApplicationCore",
+				"ColorGradingEditor",
 				"CompositeCore",
 				"ConcertSyncClient",
 				"CoreUObject",
@@ -29,6 +30,7 @@ public class CompositeEditor : ModuleRules
 				"LevelEditor",
 				"MediaAssets",
 				"MediaFrameworkUtilities",
+				"ObjectMixerEditor",
 				"Projects",
 				"PropertyEditor",
 				"UnrealEd",

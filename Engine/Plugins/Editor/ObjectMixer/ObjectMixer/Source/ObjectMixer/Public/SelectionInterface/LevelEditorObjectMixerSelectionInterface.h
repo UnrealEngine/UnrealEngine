@@ -19,8 +19,10 @@ public:
 	//~ Begin IObjectMixerSelectionInterface interface
 	UE_API virtual void SelectActors(const TArray<AActor*>& InSelectedActors, bool bShouldSelect, bool bSelectEvenIfHidden) override;
 	UE_API virtual void SelectComponents(const TArray<UActorComponent*>& InSelectedComponents, bool bShouldSelect, bool bSelectEvenIfHidden) override;
+	UE_API virtual void SelectSubObjects(const TArray<UObject*>& InSelectedSubObjects, bool bShouldSelect, bool bSelectEvenIfHidden) override { }
 	UE_API virtual TArray<AActor*> GetSelectedActors() const override;
 	UE_API virtual TArray<UActorComponent*> GetSelectedComponents() const override;
+	UE_API virtual TArray<UObject*> GetSelectedSubObjects() const override { return { }; }
 	virtual FOnSelectionChanged& OnSelectionChanged() override { return SelectionChanged; }
 	//~ End IObjectMixerSelectionInterface interface
 
