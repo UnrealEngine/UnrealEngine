@@ -42,7 +42,7 @@ TAutoConsoleVariable<int32> CVarD3D12ZeroBufferSizeInMB(
 	ECVF_ReadOnly
 	);
 
-static bool GPSOPrecacheD3D12DriverCacheAware = false;
+static bool GPSOPrecacheD3D12DriverCacheAware = true;
 static FAutoConsoleVariableRef CVarPSOPrecacheD3D12DriverCacheAware(
 	TEXT("r.PSOPrecache.D3D12.DriverCacheAware"),
 	GPSOPrecacheD3D12DriverCacheAware,
