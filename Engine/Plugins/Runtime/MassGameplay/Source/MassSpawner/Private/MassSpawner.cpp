@@ -497,8 +497,10 @@ void AMassSpawner::SpawnGeneratedEntities(TConstArrayView<FMassEntitySpawnDataGe
 #if WITH_EDITOR
 				for (FMassEntityHandle Entity : SpawnedEntities.Entities)
 				{
-					FMassCreatedBySpawner& CreatedBy = EntityManager.GetFragmentDataChecked<FMassCreatedBySpawner>(Entity);
-					CreatedBy.Spawner = this;
+					if (FMassCreatedBySpawner* CreatedBy = EntityManager.GetFragmentDataPtr<FMassCreatedBySpawner>(Entity))
+					{
+						CreatedBy->Spawner = this;
+					}
 				}
 #endif
 			}
