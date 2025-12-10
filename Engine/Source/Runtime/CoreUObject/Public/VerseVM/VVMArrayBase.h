@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "AutoRTFM.h"
 #include "Containers/StringView.h"
 #include "Containers/Utf8String.h"
 #include "Misc/Optional.h"
@@ -147,20 +148,20 @@ struct VBuffer : TAux<void>
 	template <bool bTransactional>
 	void SetVValue(FAllocationContext, uint32 Index, VValue);
 
+	template <bool bTransactional>
 	void SetInt32(uint32 Index, int32 Value)
 	{
 		checkSlow(GetArrayType() == EArrayType::Int32);
-		GetData<int32>()[Index] = Value;
-	}
-
-	void SetChar(uint32 Index, UTF8CHAR Value)
-	{
-		SetChar<false>(Index, Value);
-	}
-
-	void SetCharTransactionally(uint32 Index, UTF8CHAR Value)
-	{
-		SetChar<true>(Index, Value);
+		int32& Element = GetData<int32>()[Index];
+		if constexpr (bTransactional)
+		{
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+			AutoRTFM::Assign(Element, Value);
+		}
+		else
+		{
+			Element = Value;
+		}
 	}
 
 	template <bool bTransactional>
@@ -170,6 +171,7 @@ struct VBuffer : TAux<void>
 		UTF8CHAR& Element = GetData<UTF8CHAR>()[Index];
 		if constexpr (bTransactional)
 		{
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
 			AutoRTFM::Assign(Element, Value);
 		}
 		else
@@ -178,10 +180,20 @@ struct VBuffer : TAux<void>
 		}
 	}
 
+	template <bool bTransactional>
 	void SetChar32(uint32 Index, UTF32CHAR Value)
 	{
 		checkSlow(GetArrayType() == EArrayType::Char32);
-		GetData<UTF32CHAR>()[Index] = Value;
+		UTF32CHAR& Element = GetData<UTF32CHAR>()[Index];
+		if constexpr (bTransactional)
+		{
+			AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+			AutoRTFM::Assign(Element, Value);
+		}
+		else
+		{
+			Element = Value;
+		}
 	}
 
 	template <typename T = void>
@@ -366,17 +378,20 @@ public:
 	{
 		Buffer.Get().SetVValue<bTransactional>(Context, Index, Value);
 	}
+	template <bool bTransactional>
 	void SetInt32(uint32 Index, int32 Value)
 	{
-		Buffer.Get().SetInt32(Index, Value);
+		Buffer.Get().SetInt32<bTransactional>(Index, Value);
 	}
+	template <bool bTransactional>
 	void SetChar(uint32 Index, UTF8CHAR Value)
 	{
-		Buffer.Get().SetChar(Index, Value);
+		Buffer.Get().SetChar<bTransactional>(Index, Value);
 	}
+	template <bool bTransactional>
 	void SetChar32(uint32 Index, UTF32CHAR Value)
 	{
-		Buffer.Get().SetChar32(Index, Value);
+		Buffer.Get().SetChar32<bTransactional>(Index, Value);
 	}
 
 	void* GetData() { return Buffer.Get().GetData(); };

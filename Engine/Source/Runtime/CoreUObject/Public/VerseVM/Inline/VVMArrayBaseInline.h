@@ -121,32 +121,21 @@ inline void VArrayBase::SetValue(FAllocationContext Context, uint32 Index, VValu
 	}
 	else
 	{
-		auto DoSet = [&] {
-			switch (ArrayType)
-			{
-				case EArrayType::Int32:
-					SetInt32(Index, Value.AsInt32());
-					break;
-				case EArrayType::Char8:
-					SetChar(Index, Value.AsChar());
-					break;
-				case EArrayType::Char32:
-					SetChar32(Index, Value.AsChar32());
-					break;
-				case EArrayType::VValue:
-				case EArrayType::None:
-				default:
-					V_DIE("Unhandled EArrayType (%u) encountered!", static_cast<uint32>(GetArrayType()));
-			}
-		};
-
-		if constexpr (bTransactional)
+		switch (ArrayType)
 		{
-			(void)AutoRTFM::Close(DoSet);
-		}
-		else
-		{
-			DoSet();
+			case EArrayType::Int32:
+				SetInt32<bTransactional>(Index, Value.AsInt32());
+				break;
+			case EArrayType::Char8:
+				SetChar<bTransactional>(Index, Value.AsChar());
+				break;
+			case EArrayType::Char32:
+				SetChar32<bTransactional>(Index, Value.AsChar32());
+				break;
+			case EArrayType::VValue:
+			case EArrayType::None:
+			default:
+				V_DIE("Unhandled EArrayType (%u) encountered!", static_cast<uint32>(ArrayType));
 		}
 	}
 }
