@@ -2,9 +2,23 @@
 
 #include "Widgets/SMVVMPreviewSourcePanel.h"
 
+#include "DesktopPlatformModule.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IDesktopPlatform.h"
+#include "IFieldNotificationClassDescriptor.h"
 #include "IWidgetPreviewToolkit.h"
+#include "Logging/LogMacros.h"
+#include "Misc/FileHelper.h"
+#include "Misc/MessageDialog.h"
+#include "MVVMMessageLog.h"
 #include "MVVMSubsystem.h"
+#include "MVVMUtils.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Styling/AppStyle.h"
+#include "UObject/Object.h"
 #include "View/MVVMView.h"
 #include "View/MVVMViewClass.h"
 #include "WidgetPreview.h"
@@ -78,6 +92,7 @@ namespace UE::MVVM::Private
 				.SelectionMode(ESelectionMode::Single)
 				.OnGenerateRow(this, &SPreviewSourcePanel::GenerateWidget)
 				.OnSelectionChanged(this, &SPreviewSourcePanel::HandleSourceSelectionChanged)
+				.OnContextMenuOpening(this, &SPreviewSourcePanel::OnContextMenuOpened)
 				.HeaderRow(
 					SNew(SHeaderRow)
 					+ SHeaderRow::Column("Sources")
@@ -89,7 +104,6 @@ namespace UE::MVVM::Private
 
 		HandlePreviewWidgetChanged(EWidgetPreviewWidgetChangeType::Reinstanced);
 	}
-
 
 	SPreviewSourcePanel::~SPreviewSourcePanel()
 	{
@@ -104,27 +118,22 @@ namespace UE::MVVM::Private
 		}
 	}
 
-
 	void SPreviewSourcePanel::HandlePreviewWidgetChanged(const EWidgetPreviewWidgetChangeType InChangeType)
 	{
 		SourceList.Reset();
 		WeakView.Reset();
 
-		// Only respond to instantiation changes
-		// if (InChangeType == EWidgetPreviewWidgetChangeType::Reinstanced)
+		if (TSharedPtr<UMGWidgetPreview::IWidgetPreviewToolkit> PreviewEditor = WeakPreviewEditor.Pin())
 		{
-			if (TSharedPtr<UMGWidgetPreview::IWidgetPreviewToolkit> PreviewEditor = WeakPreviewEditor.Pin())
+			if (const UUserWidget* NewWidget = PreviewEditor->GetPreview() ? PreviewEditor->GetPreview()->GetWidgetInstance() : nullptr)
 			{
-				if (const UUserWidget* NewWidget = PreviewEditor->GetPreview() ? PreviewEditor->GetPreview()->GetWidgetInstance() : nullptr)
+				if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(NewWidget))
 				{
-					if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(NewWidget))
+					WeakView = View;
+					for (const FMVVMView_Source& ViewSource : View->GetSources())
 					{
-						WeakView = View;
-						for (const FMVVMView_Source& ViewSource : View->GetSources())
-						{
-							FName SourceName = View->GetViewClass()->GetSource(ViewSource.ClassKey).GetName();
-							SourceList.Emplace(MakeShared<Private::SPreviewSourceEntry>(ViewSource.Source, SourceName));
-						}
+						FName SourceName = View->GetViewClass()->GetSource(ViewSource.ClassKey).GetName();
+						SourceList.Emplace(MakeShared<Private::SPreviewSourceEntry>(ViewSource.Source, SourceName));
 					}
 				}
 			}
@@ -135,7 +144,6 @@ namespace UE::MVVM::Private
 			SourceListView->RequestListRefresh();
 		}
 	}
-
 
 	void SPreviewSourcePanel::HandleSelectedObjectChanged(const TConstArrayView<TWeakObjectPtr<UObject>> InSelectedObjects)
 	{
@@ -170,7 +178,6 @@ namespace UE::MVVM::Private
 			}
 		}
 	}
-
 
 	void SPreviewSourcePanel::HandleSourceSelectionChanged(TSharedPtr<Private::SPreviewSourceEntry> Entry, ESelectInfo::Type SelectionType) const
 	{
@@ -207,14 +214,14 @@ namespace UE::MVVM::Private
 	}
 	#endif
 
-
 	TSharedRef<ITableRow> SPreviewSourcePanel::GenerateWidget(TSharedPtr<Private::SPreviewSourceEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable) const
 	{
-		typedef STableRow<TSharedPtr<Private::SPreviewSourceEntry>> RowType;
+		using RowType = STableRow<TSharedPtr<Private::SPreviewSourceEntry>>;
 
 		const TSharedRef<SWidget> FieldIcon = Entry->GetClass() ? SNew(UE::PropertyViewer::SFieldIcon, Entry->GetClass()) : SNullWidget::NullWidget;
 
 		TSharedRef<RowType> NewRow = SNew(RowType, OwnerTable);
+
 		NewRow->SetContent(SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -231,6 +238,165 @@ namespace UE::MVVM::Private
 			]);
 
 		return NewRow;
+	}
+
+	TSharedPtr<SWidget> SPreviewSourcePanel::OnContextMenuOpened()
+	{
+		if (SourceListView.IsValid())
+		{
+			TArray<TSharedPtr<Private::SPreviewSourceEntry>> SelectedItems = SourceListView->GetSelectedItems();
+
+			if (SelectedItems.Num() == 1)
+			{
+				constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
+				FMenuBuilder MenuBuilder(bInShouldCloseWindowAfterMenuSelection, nullptr);
+
+				MenuBuilder.BeginSection(TEXT("Viewmodel"), LOCTEXT("Viewmodel", "Viewmodel"));
+				{
+					FMenuEntryParams Params;
+					Params.LabelOverride = LOCTEXT("ViewmodelDataDump", "Dump Data to JSON");
+					Params.UserInterfaceActionType = EUserInterfaceActionType::Button;
+					Params.DirectActions.ExecuteAction.BindSP(
+						this,
+						&SPreviewSourcePanel::ExecuteDumpData,
+						SelectedItems[0]
+					);
+					
+					MenuBuilder.AddMenuEntry(Params);
+				}
+				MenuBuilder.EndSection();
+
+				return MenuBuilder.MakeWidget();
+			}
+		}
+
+		return SNullWidget::NullWidget;
+	}
+
+	void SPreviewSourcePanel::ExecuteDumpData(TSharedPtr<Private::SPreviewSourceEntry> InEntry)
+	{
+		if (!InEntry.IsValid())
+		{
+			return;
+		}
+		
+		UObject* Entry = InEntry->GetInstance();
+
+		if (!Entry)
+		{
+			return;
+		}
+
+		if (!Entry->Implements<UNotifyFieldValueChanged>())
+		{
+			UE_LOG(LogMVVM, Error, TEXT("Object selected for dump does not implement INotifyFieldValueChanged. [%s]"), *Entry->GetPathName());
+			return;
+		}
+
+		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::TryGet();
+
+		if (!DesktopPlatform)
+		{
+			UE_LOG(LogMVVM, Error, TEXT("Unable to retrieve desktop platform instance."));
+			return;
+		}
+
+		static const TArray<TPair<TCHAR, TCHAR>> ValidCharacterRanges = {
+			{'A', 'Z'},
+			{'a', 'z'},
+			{'0', '9'},
+			{' ', ' '},
+			{'-', '-'},
+			{'_', '_'}
+		};
+
+		FString Filename = Entry->GetPathName();
+
+		for (int32 Index = 0; Index < Filename.Len(); ++Index)
+		{
+			bool bIsValidChar = false;
+
+			for (const TPair<TCHAR, TCHAR>& CharRange : ValidCharacterRanges)
+			{
+				if (Filename[Index] >= CharRange.Key && Filename[Index] <= CharRange.Value)
+				{
+					bIsValidChar = true;
+					break;
+				}
+			}
+
+			if (!bIsValidChar)
+			{
+				Filename[Index] = TEXT('_');
+			}
+		}
+
+		TArray<FString> Filenames;
+		Filenames.Reserve(1);
+
+		const bool bSuccess = DesktopPlatform->SaveFileDialog(
+			FSlateApplication::Get().FindBestParentWindowHandleForDialogs(SharedThis(this)),
+			LOCTEXT("DumpDataTitle", "Export Viewmodel to...").ToString(),
+			FPaths::ProjectSavedDir(),
+			Filename,
+			TEXT("json (*.json)|*.json|"),
+			EFileDialogFlags::None,
+			Filenames
+		);
+
+		// Nothing picked
+		if (!bSuccess || Filenames.IsEmpty())
+		{
+			return;
+		}
+
+		TSharedRef<FJsonObject> JsonRoot = MakeShared<FJsonObject>();
+		TSharedRef<FJsonObject> Functions = MakeShared<FJsonObject>();
+		TSharedRef<FJsonObject> Properties = MakeShared<FJsonObject>();
+		
+		JsonRoot->SetField(TEXT("Functions"), MakeShared<FJsonValueObject>(Functions));
+		JsonRoot->SetField(TEXT("Properties"), MakeShared<FJsonValueObject>(Properties));
+
+		INotifyFieldValueChanged* FieldNotifier = Cast<INotifyFieldValueChanged>(Entry);
+		const UE::FieldNotification::IClassDescriptor& ClassDescriptor = FieldNotifier->GetFieldNotificationDescriptor();
+		
+		ClassDescriptor.ForEachField(
+			Entry->GetClass(),
+			[this, Entry, Functions, Properties](UE::FieldNotification::FFieldId InFieldId) -> bool
+			{
+				UE::FieldNotification::FFieldVariant Field = InFieldId.ToVariant(Entry);
+
+				if (UFunction* Function = Field.GetFunction())
+				{
+					Functions->SetStringField(
+						Function->GetName(),
+						Utils::GetFunctionValue(Entry, Function).Get(FText::GetEmpty()).ToString()
+					);
+				}
+				else if (FProperty* Property = Field.GetProperty())
+				{
+					Properties->SetStringField(
+						Property->GetName(),
+						Utils::GetPropertyValue(Entry, Property).Get(FText::GetEmpty()).ToString()
+					);
+				}
+
+				return true;
+			}
+		);
+
+		FString SerializedString;
+		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&SerializedString);
+		FJsonSerializer::Serialize(JsonRoot, Writer);
+
+		if (FFileHelper::SaveStringToFile(SerializedString, *Filenames[0]))
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DumpSuccess", "Viewmodel data dumped to JSON."));
+		}
+		else
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DumpFailure", "Failed to dump Viewmodel data to JSON."));
+		}
 	}
 }
 

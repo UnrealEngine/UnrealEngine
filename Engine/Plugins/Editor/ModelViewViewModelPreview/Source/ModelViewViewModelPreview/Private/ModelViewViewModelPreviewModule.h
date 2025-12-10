@@ -4,6 +4,7 @@
 
 #include "Modules/ModuleInterface.h"
 
+#include "Logging/LogMacros.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 

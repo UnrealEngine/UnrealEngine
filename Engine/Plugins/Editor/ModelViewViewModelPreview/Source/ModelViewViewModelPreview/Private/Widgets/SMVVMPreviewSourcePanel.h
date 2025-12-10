@@ -44,6 +44,8 @@ namespace UE::MVVM::Private
 		void HandleViewChanged(const FDebugging::FView&, const FDebugging::FViewSourceValueArgs&);
 	#endif
 		TSharedRef<ITableRow> GenerateWidget(TSharedPtr<Private::SPreviewSourceEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable) const;
+		TSharedPtr<SWidget> OnContextMenuOpened();
+		void ExecuteDumpData(TSharedPtr<Private::SPreviewSourceEntry> InEntry);
 
 		TWeakObjectPtr<UMVVMView> WeakView;
 		TWeakPtr<UMGWidgetPreview::IWidgetPreviewToolkit> WeakPreviewEditor;
