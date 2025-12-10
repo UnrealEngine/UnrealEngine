@@ -38,11 +38,9 @@ void FOutputObjectColumn::SetOutputs(FChooserEvaluationContext& Context, int Row
 	{
 		if (RowIndex == ChooserColumn_SpecialIndex_Fallback || RowValues.IsValidIndex(RowIndex))
 		{
-			if (const FObjectChooserBase* Value = GetValueForIndex(RowIndex).Value.GetPtr<FObjectChooserBase>())
-			{
-				UObject* Result = Value->ChooseObject(Context);
-				InputValue.Get<FChooserParameterObjectBase>().SetValue(Context, Result);
-			}
+			const FObjectChooserBase* Value = GetValueForIndex(RowIndex).Value.GetPtr<FObjectChooserBase>();
+			UObject* Result = Value ? Value->ChooseObject(Context) : nullptr;
+			InputValue.Get<FChooserParameterObjectBase>().SetValue(Context, Result);
 		}
 		else
 		{
