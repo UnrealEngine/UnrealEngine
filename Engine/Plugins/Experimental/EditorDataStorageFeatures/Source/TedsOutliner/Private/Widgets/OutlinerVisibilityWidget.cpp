@@ -19,6 +19,7 @@
 #include "ActorTreeItem.h"
 #include "TedsOutlinerHelpers.h"
 #include "TedsOutlinerItem.h"
+#include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerVisibilityWidget)
@@ -301,8 +302,10 @@ void STedsVisibilityWidget::SetIsVisible(RowHandle InRow, const bool bVisible)
 
 	if (ICoreProvider* DataStorage = GetDataStorage())
 	{
-		// Use the hierarchy data on this widget directly if present
-		if (FHierarchyViewerDataColumn* DataColumn = DataStorage->GetColumn<FHierarchyViewerDataColumn>(WidgetRow))
+		// Use the hierarchy data if present
+		const RowHandle ParentRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+		
+		if (FHierarchyViewerDataColumn* DataColumn = DataStorage->GetColumn<FHierarchyViewerDataColumn>(ParentRow))
 		{
 			if (TSharedPtr<IHierarchyViewerDataInterface> DataInterface = DataColumn->HierarchyData.Pin())
 			{

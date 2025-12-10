@@ -158,17 +158,6 @@ namespace UE::Editor::DataStorage
 
 		return ActualWidget;
 	}
-
-	void SHierarchyViewerRow::SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
-	{
-		// Forward hierarchy data from parent widget (row) to cell widget for convenient access
-		if (const FHierarchyViewerDataColumn* Data = InStorage.GetColumn<FHierarchyViewerDataColumn>(WidgetRowHandle))
-		{
-			InStorage.AddColumn(InUIRowHandle, FHierarchyViewerDataColumn{.HierarchyData = Data->HierarchyData });
-		}
-		
-		STedsTableViewerRow::SetupWidgetColumns(InStorage, InUIRowHandle);
-	}
 } // namespace UE::Editor::DataStorage
 
 #undef LOCTEXT_NAMESPACE
