@@ -268,6 +268,9 @@ struct FValidatorDefinition
 	FString NotEnoughMemoryMessage = TEXT("There is not enough available memory for the estimated consumption. Consider closing other programs and retrying.");
 
 	UPROPERTY()
+	bool bAllowSkippingOnMemoryFail = false;
+
+	UPROPERTY()
 	FString PreflightTemplate;
 };
 
