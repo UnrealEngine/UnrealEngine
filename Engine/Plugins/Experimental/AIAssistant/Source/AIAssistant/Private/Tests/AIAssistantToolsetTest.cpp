@@ -21,6 +21,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 const FString FakeToolsetName(TEXT("FakeToolset"));
+const FString FakeToolset2Name(TEXT("FakeToolset2"));
 const FString FakeToolsetInput(TEXT(R"({"inString":"hello"})"));
 const FString FakeToolName(TEXT("SimpleTool"));
 
@@ -87,15 +88,15 @@ bool FAIAssistantToolsetCanGetValues::RunTest(const FString& UnusedParameters)
 	ToolsetContainer<UFakeToolset> Container;
 	TObjectPtr<UFakeToolset> Instance = *Container;
 	TestEqual("Toolset returns its own name",
-			  Instance->GetToolsetName(), FakeToolsetName);
+			  Instance->GetName(), FakeToolsetName);
 	TestEqual("Toolset returns default non-overridden version",
-			  Instance->GetToolsetVersion(), UAIAssistantToolset::DEFAULT_TOOLSET_VERSION);
-	TestEqual("Toolset returns default non-overridden description",
-			  Instance->GetToolsetDescription(), FString());
+			  Instance->GetVersion(), UAIAssistantToolset::DEFAULT_TOOLSET_VERSION);
+	TestEqual("Toolset returns description from class definition",
+			  Instance->GetDescription(), FString(TEXT("Fake Toolset that does nothing.")));
 	return true;
 }
 
-// Test that overriding toolset properties for version, description works properly.
+// Test that overriding toolset properties for version works properly.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantToolsetCanOverrideProperties,
 	"AI.Assistant.Toolset.CanOverrideProperties",
@@ -107,10 +108,13 @@ bool FAIAssistantToolsetCanOverrideProperties::RunTest(const FString& UnusedPara
 
 	ToolsetContainer<UFakeToolset2> Container;
 	TObjectPtr<UFakeToolset2> Instance = *Container;
+	TestEqual("Toolset returns its own name",
+			  Instance->GetName(), FakeToolset2Name);
 	TestEqual("Toolset returns overridden version",
-			  Instance->GetToolsetVersion(), UFakeToolset2::MY_VERSION);
-	TestEqual("Toolset returns overridden description",
-			  Instance->GetToolsetDescription(), UFakeToolset2::MY_DESCRIPTION);
+			  Instance->GetVersion(), UFakeToolset2::MY_VERSION);
+	TestEqual("Toolset returns description from class definition",
+			  Instance->GetDescription(),
+			  FString(TEXT("Fake Toolset that does nothing except update version.")));
 	return true;
 }
 
@@ -118,9 +122,9 @@ TSharedPtr<FJsonObject> GetFakeToolsetSchema(const TObjectPtr<UFakeToolset> Tool
 {
 	FJsonDomBuilder::FObject SchemaBuilder;
 
-	SchemaBuilder.Set(TEXT("name"), Toolset->GetToolsetName());
-	SchemaBuilder.Set(TEXT("version"), Toolset->GetToolsetVersion());
-	SchemaBuilder.Set(TEXT("description"), Toolset->GetToolsetDescription());
+	SchemaBuilder.Set(TEXT("name"), Toolset->GetName());
+	SchemaBuilder.Set(TEXT("version"), Toolset->GetVersion());
+	SchemaBuilder.Set(TEXT("description"), Toolset->GetDescription());
 
 	FJsonDomBuilder::FArray ToolsArray;
 	{
@@ -178,7 +182,7 @@ bool FAIAssistantToolsetGetSchema::RunTest(const FString& UnusedParameters)
 	FJsonSerializer::Serialize(
 		ExpectedSchema.ToSharedRef(),
 		TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(&ExpectedSchemaJson));
-	FString OutputSchemaJson = Instance->GetToolsetJsonSchema();
+	FString OutputSchemaJson = Instance->GetJsonSchema();
 	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
 	return true;
 }

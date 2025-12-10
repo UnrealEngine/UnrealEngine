@@ -30,19 +30,28 @@ public:
 
 	// Returns the JSON schema for the toolset
 	UFUNCTION(BlueprintCallable, Category=AssistantToolset)
-	FString GetToolsetJsonSchema() const;
+	FString GetJsonSchema() const;
 
 	// Returns the name of the toolset
 	UFUNCTION(BlueprintCallable, Category=AssistantToolset)
-	FString GetToolsetName() const;
+	FString GetName() const
+	{
+		return GetClass()->GetName();
+	}
 
 	// Returns the version of the toolset
 	UFUNCTION(BlueprintCallable, Category=AssistantToolset)
-	FString GetToolsetVersion() const;
+	FString GetVersion() const
+	{
+		return ToolsetVersion;
+	}
 
 	// Returns the description of the toolset
 	UFUNCTION(BlueprintCallable, Category=AssistantToolset)
-	FString GetToolsetDescription() const;
+	FString GetDescription() const
+	{
+		return GetClass()->GetToolTipText().ToString();
+	}
 
 	// Registers the toolset with the AI Assistant.
 	UFUNCTION(BlueprintCallable, Category=AssistantToolset)
@@ -57,27 +66,22 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category=AssistantToolset)
 	FString ToolsetVersion = DEFAULT_TOOLSET_VERSION;
 
-	// Provides toolset description to the AI Assistant.
-	// Override this in PostInitProperties.
-	UPROPERTY(BlueprintReadOnly, Category=AssistantToolset)
-	FString ToolsetDescription;
-
-	// Invoke a tool in this toolset.
-	// Successful call puts JSON result in OutResult.
-	// Puts error message in OutError if there was error in invocation.
+	// Invoke a tool in this toolset by name.
+	//
+	// Expected to be called by the toolset registry ExecuteTool method, so
+	// ToolName should be the unqualified function name.
+	//
+	// Returns JSON result in OutResult unless there was an error.
+	//
+	// Returns error message in OutError if there was error in invocation.
 	UFUNCTION(BlueprintCallable, Category=AssistantToolset)
 	void InvokeTool(const FString& ToolName, const FString& JsonInput, FString& OutResult, FString& OutError);
 
 	// Overridden to automatically register toolset with AI Assistant subsystem.
-	// Subclasses should also override the ToolsetVersion, ToolsetDescription properties here.
+	// Subclasses should also override the ToolsetVersion property here.
 	virtual void PostInitProperties() override;
 	// Overridden to automatically unregister toolset with AI Assistant subsystem.
 	virtual void BeginDestroy() override;
-
-protected:
-	// Return the value of a string property given the property's name.
-	UFUNCTION()
-	FString GetStringPropertyByName(const FName& PropName) const;
 
 private:
 	// Generate list of valid tool names.
@@ -85,6 +89,9 @@ private:
 
 	// Handler that implements IToolsetHandler to register with the AI Assistant.
 	TSharedPtr<UE::AIAssistant::FToolsetHandlerTrampoline> RegistryHandler;
+
+	// Generate list of valid tools.
+	TArray<TObjectPtr<UFunction>> GetValidToolMethods() const;
 
 	// Array of valid tool names present in toolset schema.
 	TArray<FString> RegisteredToolNames;

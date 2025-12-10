@@ -36,9 +36,9 @@ namespace UE::AIAssistant
 			TStrongObjectPtr<UAIAssistantToolset> Handler = ToolsetHandler.Pin();
 			if (Handler)
 			{
-				ToolsetName = Handler->GetToolsetName();
-				ToolsetVersion = Handler->GetToolsetVersion();
-				ToolsetSchema = Handler->GetToolsetJsonSchema();
+				ToolsetName = Handler->GetName();
+				ToolsetVersion = Handler->GetVersion();
+				ToolsetSchema = Handler->GetJsonSchema();
 			}
 		}
 
@@ -126,14 +126,9 @@ void UAIAssistantToolset::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-FString UAIAssistantToolset::GetToolsetName() const
+FString UAIAssistantToolset::GetJsonSchema() const
 {
-	return GetClass()->GetName();
-}
-
-FString UAIAssistantToolset::GetToolsetJsonSchema() const
-{
-	FString ToolsetName = GetToolsetName();
+	FString ToolsetName = GetName();
 	FString OutputString;
 	TSharedPtr<FJsonObject> Schema;
 
@@ -141,20 +136,20 @@ FString UAIAssistantToolset::GetToolsetJsonSchema() const
 	check(Schema);
 
 	Schema->SetStringField(FString(TEXT("name")), ToolsetName);
-	Schema->SetStringField(FString(TEXT("version")), GetToolsetVersion());
-	Schema->SetStringField(FString(TEXT("description")), GetToolsetDescription());
+	Schema->SetStringField(FString(TEXT("version")), GetVersion());
+	Schema->SetStringField(FString(TEXT("description")), GetDescription());
 
 	TArray<TSharedPtr<FJsonValue>> ToolsArray;
-	for (TFieldIterator<UFunction> FuncIt(GetClass(), EFieldIterationFlags::None); FuncIt; ++FuncIt)
+	TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethods();
+	for (UFunction* Function : ValidTools)
 	{
-		const UFunction* Function = *FuncIt;
         if (Function)
 		{
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 			TSharedPtr<FJsonObject> ToolEntry = FJsonSchemaGenerator::UStructToJsonSchemaObject(Function);
-
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 			ToolsArray.Add(MakeShared<FJsonValueObject>(ToolEntry));
 		}
 	}
@@ -172,28 +167,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return OutputString;
 }
 
-FString UAIAssistantToolset::GetToolsetVersion() const
-{
-	FString Version = GetStringPropertyByName(TEXT("ToolsetVersion"));
-	if (Version.IsEmpty())
-	{
-		Version = FString(TEXT("1.0"));
-	}
-	return Version;
-}
-
-FString UAIAssistantToolset::GetToolsetDescription() const
-{
-	FString Description = GetStringPropertyByName(TEXT("ToolsetDescription"));
-	return Description;
-}
-
 void UAIAssistantToolset::Register()
 {
 	auto AssistantSubsystem = UAIAssistantSubsystem::Get(TEXT("Register"));
 	if (AssistantSubsystem.HasValue())
 	{
-		FString ToolsetName = GetToolsetName();
+		FString ToolsetName = GetName();
 		if (AssistantSubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName))
 		{
 			UE_LOG(LogAIAssistant, Warning,
@@ -217,7 +196,7 @@ void UAIAssistantToolset::Unregister()
 	auto AssistantSubsystem = UAIAssistantSubsystem::Get(TEXT("Unregister"));
 	if (AssistantSubsystem.HasValue())
 	{
-		FString ToolsetName = GetToolsetName();
+		FString ToolsetName = GetName();
 		TSharedPtr<UE::AIAssistant::IToolsetHandler>* PtrToRegisteredHandler =
 			AssistantSubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName);
 		TSharedPtr<UE::AIAssistant::IToolsetHandler> RegisteredHandler =
@@ -293,30 +272,34 @@ void UAIAssistantToolset::InvokeTool(
 	return;
 }
 
-FString UAIAssistantToolset::GetStringPropertyByName(const FName& PropName) const
-{
-	FString PropertyValue;
-	FProperty* Property = GetClass()->FindPropertyByName(PropName);
-	if (Property)
-	{
-		if (FStrProperty* PropertyAsString = CastField<FStrProperty>(Property))
-		{
-			const uint8* PropertyAddr = Property->ContainerPtrToValuePtr<uint8>(this);
-			PropertyValue = PropertyAsString->GetPropertyValue(PropertyAddr);
-		}
-	}
-
-	return PropertyValue;
-}
-
 void UAIAssistantToolset::RegisterToolNames()
 {
-	for (TFieldIterator<UFunction> FuncIt(GetClass(), EFieldIterationFlags::None); FuncIt; ++FuncIt)
+	TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethods();
+
+	for (UFunction* Function : ValidTools)
 	{
-		const UFunction* Function = *FuncIt;
         if (Function)
 		{
 			RegisteredToolNames.Add(Function->GetName());
 		}
 	}
+}
+
+TArray<TObjectPtr<UFunction>> UAIAssistantToolset::GetValidToolMethods() const
+{
+	TArray<TObjectPtr<UFunction>> ValidTools;
+	for (TFieldIterator<UFunction> FuncIt(GetClass(), EFieldIterationFlags::None); FuncIt; ++FuncIt)
+	{
+		TObjectPtr<UFunction> Function = *FuncIt;
+        if (Function)
+		{
+			// Skip functions marked as for internal use only.
+			if (Function->HasMetaData(TEXT("BlueprintInternalUseOnly")))
+			{
+				continue;
+			}
+			ValidTools.Add(Function);
+		}
+	}
+	return ValidTools;
 }
