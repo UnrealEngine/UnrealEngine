@@ -6,9 +6,9 @@ using System.Web;
 using EpicGames.Core;
 using EpicGames.Perforce;
 using EpicGames.Perforce.Managed;
-using JobDriver.Utility;
 using Horde.Common.Rpc;
 using HordeCommon.Rpc.Messages;
+using JobDriver.Utility;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Trace;
 
@@ -274,12 +274,16 @@ namespace JobDriver.Execution
 			try
 			{
 				// Set up all the workspaces
+				int maxFileConcurrency = 1;
 				foreach (RpcAgentWorkspace pendingWorkspace in pendingWorkspaces)
 				{
 					ManagedWorkspaceOptions options = WorkspaceInfo.GetMwOptions(pendingWorkspace);
 
 					WorkspaceInfo workspace = await WorkspaceInfo.CreateWorkspaceInfoAsync(pendingWorkspace, rootDir, options, tracer, logger, cancellationToken);
 					workspaces.Add(workspace);
+
+					// Also collect the max set of files to delete in parallel..
+					maxFileConcurrency = Int32.Max(maxFileConcurrency, options.MaxFileConcurrency);
 				}
 
 				// Find all the unique Perforce servers
@@ -348,14 +352,11 @@ namespace JobDriver.Execution
 				if (DirectoryReference.Exists(rootDir))
 				{
 					// Delete all the files in the root
-					foreach (FileInfo file in rootDir.ToDirectoryInfo().EnumerateFiles())
-					{
-						FileUtils.ForceDeleteFile(file);
-					}
+					logger.LogInformation("Deleting files at the root of {RootDir}", rootDir);
+					Parallel.ForEach(rootDir.ToDirectoryInfo().EnumerateFiles(), new() { MaxDegreeOfParallelism = maxFileConcurrency }, FileUtils.ForceDeleteFile);
 
 					// Build a set of directories to protect
-					HashSet<DirectoryReference> protectDirs = new HashSet<DirectoryReference>();
-					protectDirs.Add(DirectoryReference.Combine(rootDir, "Leases")); // Current lease may be writing a log here
+					HashSet<DirectoryReference> protectDirs = [DirectoryReference.Combine(rootDir, "Leases")];// Current lease may be writing a log here
 					if (!removeUntrackedFiles)
 					{
 						protectDirs.Add(DirectoryReference.Combine(rootDir, "Temp"));
@@ -374,6 +375,7 @@ namespace JobDriver.Execution
 						else
 						{
 							logger.LogInformation("Deleting directory {DeleteDir}", dir);
+							Parallel.ForEach(dir.ToDirectoryInfo().EnumerateFiles("*", SearchOption.AllDirectories), new() { MaxDegreeOfParallelism = maxFileConcurrency }, FileUtils.ForceDeleteFile);
 							FileUtils.ForceDeleteDirectory(dir);
 						}
 					}
