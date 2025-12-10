@@ -21,6 +21,27 @@
 
 DEFINE_LOG_CATEGORY(LogWorldFolders);
 
+void FActorPlacementFolder::Reset()
+{
+	Path = NAME_None;
+	RootObjectPtr.Reset();
+	ActorFolderGuid.Invalidate();
+}
+
+FActorPlacementFolder& FActorPlacementFolder::operator= (const FFolder& InOtherFolder)
+{
+	Path = InOtherFolder.GetPath();
+	RootObjectPtr = InOtherFolder.GetRootObjectPtr();
+	ActorFolderGuid = InOtherFolder.GetActorFolderGuid();
+	return *this;
+}
+
+FFolder FActorPlacementFolder::GetFolder() const
+{
+	FFolder::FRootObject RootObject = FFolder::FRootObject(RootObjectPtr.Get());
+	return ActorFolderGuid.IsValid() ? FFolder(RootObject, ActorFolderGuid) : FFolder(RootObject, Path);
+}
+
 void UWorldFolders::Initialize(UWorld* InWorld)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldFolders::Initialize);

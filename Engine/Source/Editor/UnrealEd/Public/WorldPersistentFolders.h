@@ -8,7 +8,11 @@
 
 class ULevel;
 
-// Class handling a list of actor folder objects of a world
+/**
+ * Class handling a list of actor folder objects of a world
+ * This class is reserved for low-level Engine use, therefore relevant APIs are marked UE_INTERNAL.
+ * The public, non-engine API for Folder operations is through the FActorFolders struct.
+ */
 class FWorldPersistentFolders : public FWorldFoldersImplementation
 {
 	typedef FWorldFoldersImplementation Super;
@@ -17,13 +21,13 @@ public:
 	FWorldPersistentFolders(UWorldFolders& InWorldFolders);
 	virtual ~FWorldPersistentFolders() = default;
 
-	UNREALED_API static UActorFolder* GetActorFolder(const FFolder& InFolder, UWorld* InWorld, bool bInAllowCreate = false);
+	UE_INTERNAL UNREALED_API static UActorFolder* GetActorFolder(const FFolder& InFolder, UWorld* InWorld, bool bInAllowCreate = false);
 
 	//~ Begin FWorldFoldersImplementation
-	virtual bool AddFolder(const FFolder& InFolder) override;
-	virtual bool RemoveFolder(const FFolder& InFolder, bool bShouldDeleteFolder) override;
-	virtual bool RenameFolder(const FFolder& InOldFolder, const FFolder& InNewFolder) override;
-	virtual bool ContainsFolder(const FFolder& InFolder) const override;
+	UE_INTERNAL virtual bool AddFolder(const FFolder& InFolder) override;
+	UE_INTERNAL virtual bool RemoveFolder(const FFolder& InFolder, bool bShouldDeleteFolder) override;
+	UE_INTERNAL virtual bool RenameFolder(const FFolder& InOldFolder, const FFolder& InNewFolder) override;
+	UE_INTERNAL virtual bool ContainsFolder(const FFolder& InFolder) const override;
 	//~ End FWorldFoldersImplementation
 
 private:
