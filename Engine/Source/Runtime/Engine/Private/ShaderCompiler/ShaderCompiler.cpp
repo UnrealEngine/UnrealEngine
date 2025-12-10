@@ -4355,10 +4355,10 @@ namespace
 {
 	void ListAllShaderTypes()
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("ShaderTypeName, Filename"));
+		UE_LOG(LogShaderCompilers, Display, TEXT("ShaderTypeName, Filename, PermutationCount"));
 		for (TLinkedList<FShaderType*>::TIterator It(FShaderType::GetTypeList()); It; It.Next())
 		{
-			UE_LOG(LogShaderCompilers, Display, TEXT("%s, %s "), (*It)->GetName(), (*It)->GetShaderFilename());
+			UE_LOG(LogShaderCompilers, Display, TEXT("%s, %s, %d"), (*It)->GetName(), (*It)->GetShaderFilename(), (*It)->GetPermutationCount());
 		}
 
 		UE_LOG(LogShaderCompilers, Display, TEXT("VertexFactoryTypeName, Filename"));
