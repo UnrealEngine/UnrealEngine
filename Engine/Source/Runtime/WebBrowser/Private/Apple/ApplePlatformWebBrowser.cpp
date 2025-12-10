@@ -1400,7 +1400,10 @@ private:
 			UIView* View = [IOSAppDelegate GetDelegate].IOSView;
 			CGFloat ContentScaleFactor = View.contentScaleFactor;
 			
+			// snapshotWidth needs to be set to the pre-dpi scaling size of the WebView
+			// to avoid an internal WKWebView memory leak
 			WebView.frame = CGRectMake(0, 0, ContentScaleFactor * Width, ContentScaleFactor * Height);
+			SnapshotConfig.snapshotWidth = [NSNumber numberWithFloat: WebView.bounds.size.width / ContentScaleFactor];
 #endif
 			SnapshotConfig.rect = CGRectMake(0, 0, WebView.bounds.size.width, WebView.bounds.size.height);
 			
