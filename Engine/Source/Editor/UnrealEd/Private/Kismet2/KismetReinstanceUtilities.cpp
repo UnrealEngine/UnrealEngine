@@ -77,11 +77,6 @@ static FAutoConsoleVariableRef CVarUseLegacyRootComponentPreservation(
 	TEXT("Use the legacy re-instancing behavior to preserve root components, ignoring data in previous instances")
 );
 
-namespace UE::ReinstanceUtils
-{
-	const EObjectFlags FlagMask = RF_Public | RF_ArchetypeObject | RF_Transactional | RF_Transient | RF_TextExportTransient | RF_InheritableComponentTemplate | RF_Standalone; //TODO: what about RF_RootSet?
-}
-
 namespace UE::Private
 {
 
@@ -2195,7 +2190,7 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 			// Otherwise, just use the old object's current name.
 			NewName = OldObject->GetFName();
 		}
-		NewArchetype = UObject::GetArchetypeFromRequiredInfo(NewClass, OldObject->GetOuter(), NewName, OldObject->GetFlags() & UE::ReinstanceUtils::FlagMask);
+		NewArchetype = UObject::GetArchetypeFromRequiredInfo(NewClass, OldObject->GetOuter(), NewName, OldObject->GetFlags() & RF_ReInst);
 	}
 	else
 	{
@@ -2305,7 +2300,7 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 
 	check(NewUObject != nullptr);
 
-	NewUObject->SetFlags(OldFlags & UE::ReinstanceUtils::FlagMask);
+	NewUObject->SetFlags(OldFlags & RF_ReInst);
 
 	TMap<UObject*, UObject*> CreatedInstanceMap;
 	TArray< TTuple<UObject*, UObject*>> OrderedListOfObjectToCopy;
@@ -2452,7 +2447,7 @@ static void ReplaceActorHelper(AActor* OldActor, UClass* OldClass, UObject*& New
 	SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnInfo.bDeferConstruction = true;
 	SpawnInfo.Name = OldActor->GetFName();
-	SpawnInfo.ObjectFlags |= OldActor->GetFlags() & UE::ReinstanceUtils::FlagMask;
+	SpawnInfo.ObjectFlags |= OldActor->GetFlags() & RF_ReInst;
 
 	if (!OldActor->IsListedInSceneOutliner())
 	{
@@ -3412,7 +3407,7 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 		UClass* OldSubObjectClass = OldSubObject->GetClass();
 		UObject* OldSubObjectOuter = OldSubObject->GetOuter();
 		FName SubObjectName = OldSubObject->GetFName();
-		EObjectFlags SubObjectFlags = OldSubObject->GetFlags() & UE::ReinstanceUtils::FlagMask;
+		EObjectFlags SubObjectFlags = OldSubObject->GetFlags() & RF_ReInst;
 
 		// Only re-create objects that are created from a default object,
 		// skip any default subobjects are they will be created by their parent object CDO.
