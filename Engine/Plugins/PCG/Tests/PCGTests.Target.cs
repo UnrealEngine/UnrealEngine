@@ -7,6 +7,7 @@ public class PCGTestsTarget : TestTargetRules
 {
 	public PCGTestsTarget(TargetInfo Target) : base(Target)
 	{
+		bCompileAgainstApplicationCore = true;
 		bCompileAgainstEngine = true;
 		bCompileAgainstCoreUObject = true;
 		bMockEngineDefaults = true;
