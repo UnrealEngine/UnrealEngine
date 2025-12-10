@@ -403,9 +403,12 @@ const getTestHealthItems = (handler: TestDataHandler, stream?: string, test?: Te
             if (highestRunCount > 0) {
                 const rangeDayCount = handler.filterState.weeks * 7;
                 const cadenceRate = highestRunCount / rangeDayCount;
-                if (cadenceRate > 2) {
-                    /** more than 2 runs / 1 day */
+                if (cadenceRate > 24) {
+                    /** more than 24 runs / 1 day */
                     cadenceValue = TestCadence.Incremental;
+                } else if (cadenceRate > 3) {
+                    /** more than 3 runs / 1 day */
+                    cadenceValue = TestCadence.Hourly;
                 } else if (cadenceRate > 0.4) {
                     /** more than 3 runs / 7 days */
                     cadenceValue = TestCadence.Daily;

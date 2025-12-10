@@ -36,6 +36,7 @@ export const healthColors: Map<TestHealth, string> = new Map([
 export enum TestCadence {
     Nightly = "Nightly",
     Incremental = "Incrementally",
+    Hourly = "Hourly",
     Daily = "Daily",
     Limited = "Limited",
     Weekly = "Weekly",
@@ -54,6 +55,7 @@ export const cadenceOrders: Map<TestCadence, number> = new Map([
 
 export const cadenceColors: Map<TestCadence, string> = new Map([
     [TestCadence.Incremental, "#c8b72081"],
+    [TestCadence.Hourly, "#9fce538d"],
     [TestCadence.Daily, "#53cea18d"],
     [TestCadence.Weekly, "#1f49a579"],
     [TestCadence.Limited, "#4a3e6c8b"],
