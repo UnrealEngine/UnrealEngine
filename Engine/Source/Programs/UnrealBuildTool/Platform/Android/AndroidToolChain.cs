@@ -254,7 +254,7 @@ namespace UnrealBuildTool
 			SysrootPath = DirectoryReference.FromString(Path.Combine(NDKPath!, @"toolchains/llvm", ArchitecturePath!, "sysroot").Replace("\\", "/"))!;
 		}
 
-		public bool Equals(FileReference InProjectFile, ILogger InLogger)
+		public bool Equals(FileReference? InProjectFile, ILogger InLogger)
 		{
 			return ProjectFile == InProjectFile && Logger == InLogger;
 		}
@@ -1543,20 +1543,26 @@ namespace UnrealBuildTool
 
 		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, UnrealArch UnrealArch, ILogger Logger, bool bStripAll = false)
 		{
-			string StripCommand = bStripAll ? "--strip-unneeded" : "--strip-debug";
-
-			ProcessStartInfo StartInfo = new ProcessStartInfo();
-			StartInfo.FileName = GetStripExecutablePath(UnrealArch).Trim('"');
-			StartInfo.Arguments = $"{StripCommand} -o \"{TargetFile.FullName}\" \"{SourceFile.FullName}\"";
-			StartInfo.UseShellExecute = false;
-			StartInfo.CreateNoWindow = true;
-			Utils.RunLocalProcessAndLogOutput(StartInfo, Logger);
+			string StripPath = GetStripExecutablePath(UnrealArch).Trim('"');
+			StripSymbols(StripPath, SourceFile, TargetFile, Logger, bStripAll);
 		}
 
 		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger, bool bStripAll = false)
 		{
-			UnrealArch Architecture = SourceFile.FullName.Contains("arm64", StringComparison.OrdinalIgnoreCase) ? UnrealArch.Arm64 : UnrealArch.X64;
-			StripSymbols(SourceFile, TargetFile, Architecture, Logger, bStripAll);
+			string StripPath = GetStripPath(SourceFile).Trim('"');
+			StripSymbols(StripPath, SourceFile, TargetFile, Logger, bStripAll);
+		}
+
+		private static void StripSymbols(string StripPath, FileReference SourceFile, FileReference TargetFile, ILogger Logger, bool bStripAll = false)
+		{
+			string StripCommand = bStripAll ? "--strip-unneeded" : "--strip-debug";
+
+			ProcessStartInfo StartInfo = new ProcessStartInfo();
+			StartInfo.FileName = StripPath;
+			StartInfo.Arguments = $"{StripCommand} -o \"{TargetFile.FullName}\" \"{SourceFile.FullName}\"";
+			StartInfo.UseShellExecute = false;
+			StartInfo.CreateNoWindow = true;
+			Utils.RunLocalProcessAndLogOutput(StartInfo, Logger);
 		}
 
 		public void SignApk(FileReference SourceApk, FileReference TargetApk, bool bZipAlign = false)

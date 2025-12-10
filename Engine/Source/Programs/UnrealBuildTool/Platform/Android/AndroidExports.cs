@@ -93,7 +93,7 @@ namespace UnrealBuildTool
 	public static class AndroidExports
 	{
 		private static AndroidToolChain? CachedToolChain;
-		private static AndroidToolChain GetToolChain(FileReference ProjectFile, ILogger Logger)
+		private static AndroidToolChain GetToolChain(FileReference? ProjectFile, ILogger Logger)
 		{
 			if (CachedToolChain == null || !CachedToolChain.Equals(ProjectFile, Logger))
 			{
@@ -142,6 +142,12 @@ namespace UnrealBuildTool
 		/// <param name="bStripAll">Whether to strip unneeded symbols or just debug symbols</param>
 		public static void StripSymbols(FileReference SourceFile, FileReference TargetFile, ILogger Logger, bool bStripAll = false)
 		{
+			// This forces ToolChain's static init to run, which will populate the strip binary paths
+			if (CachedToolChain == null)
+			{
+				GetToolChain(null, Logger);
+			}
+
 			AndroidToolChain.StripSymbols(SourceFile, TargetFile, Logger, bStripAll);
 		}
 
