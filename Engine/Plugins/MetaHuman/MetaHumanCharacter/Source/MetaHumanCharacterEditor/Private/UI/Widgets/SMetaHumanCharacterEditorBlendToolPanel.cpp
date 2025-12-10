@@ -577,7 +577,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnProcessDroppedFolders(const TArr
 void SMetaHumanCharacterEditorBlendToolPanel::OnBlendToolVirtualItemDeleted(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item)
 {
 	UMetaHumanCharacter* Character = CharacterWeakPtr.IsValid() ? CharacterWeakPtr.Get() : nullptr;
-	if (!Character || !Item.IsValid())
+	if (!AssetViewsPanel.IsValid() || !Character || !Item.IsValid())
 	{
 		return;
 	}
@@ -593,6 +593,8 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnBlendToolVirtualItemDeleted(TSha
 	{
 		Character->Modify();
 		IndividualAssets->Characters.Remove(TNotNull<UMetaHumanCharacter*>(CharacterItem));
+
+		AssetViewsPanel->RequestRefresh();
 	}
 }
 
@@ -622,10 +624,10 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnPresetsPathsFolderDeleted(const 
 		return;
 	}
 
-	FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, WardrobePaths));
+	FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, PresetsDirectories));
 	MetaHumanEditorSettings->PreEditChange(Property);
 
-	MetaHumanEditorSettings->WardrobePaths.SetNum(Algo::RemoveIf(MetaHumanEditorSettings->PresetsDirectories,
+	MetaHumanEditorSettings->PresetsDirectories.SetNum(Algo::RemoveIf(MetaHumanEditorSettings->PresetsDirectories,
 		[InSection](const FDirectoryPath& DirectoryPath)
 		{
 			return DirectoryPath.Path == InSection.ContentDirectoryToMonitor.Path;

@@ -953,7 +953,7 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolVirtualItemDeleted
 {
 	UMetaHumanCharacterEditorWardrobeTool* WardrobeTool = Cast<UMetaHumanCharacterEditorWardrobeTool>(Tool);
 	UMetaHumanCharacter* Character = WardrobeTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(WardrobeTool->GetTarget()) : nullptr;
-	if (!Character || !Item.IsValid())
+	if (!AssetViewsPanel.IsValid() || !Character || !Item.IsValid())
 	{
 		return;
 	}
@@ -969,6 +969,8 @@ void SMetaHumanCharacterEditorWardrobeToolView::OnWardrobeToolVirtualItemDeleted
 	{
 		Character->Modify();
 		IndividualAssets->Items.Remove(TNotNull<UMetaHumanWardrobeItem*>(WardrobeItem));
+
+		AssetViewsPanel->RequestRefresh();
 	}
 }
 

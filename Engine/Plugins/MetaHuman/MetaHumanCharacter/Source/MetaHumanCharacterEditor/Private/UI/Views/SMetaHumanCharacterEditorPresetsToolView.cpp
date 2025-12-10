@@ -690,7 +690,7 @@ void SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolVirtualItemDeleted(T
 {
 	UMetaHumanCharacterEditorPresetsTool* PresetsTool = Cast<UMetaHumanCharacterEditorPresetsTool>(Tool);
 	UMetaHumanCharacter* Character = PresetsTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(PresetsTool->GetTarget()) : nullptr;
-	if (!Character || !Item.IsValid())
+	if (!AssetViewsPanel.IsValid() || !Character || !Item.IsValid())
 	{
 		return;
 	}
@@ -706,6 +706,8 @@ void SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolVirtualItemDeleted(T
 	{
 		Character->Modify();
 		IndividualAssets->Characters.Remove(TNotNull<UMetaHumanCharacter*>(CharacterItem));
+
+		AssetViewsPanel->RequestRefresh();
 	}
 }
 
@@ -736,10 +738,10 @@ void SMetaHumanCharacterEditorPresetsToolView::OnPresetsPathsFolderDeleted(const
 		return;
 	}
 
-	FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, WardrobePaths));
+	FProperty* Property = UMetaHumanCharacterEditorSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSettings, PresetsDirectories));
 	MetaHumanEditorSettings->PreEditChange(Property);
 
-	MetaHumanEditorSettings->WardrobePaths.SetNum(Algo::RemoveIf(MetaHumanEditorSettings->PresetsDirectories,
+	MetaHumanEditorSettings->PresetsDirectories.SetNum(Algo::RemoveIf(MetaHumanEditorSettings->PresetsDirectories,
 		[InSection](const FDirectoryPath& DirectoryPath)
 		{
 			return DirectoryPath.Path == InSection.ContentDirectoryToMonitor.Path;
