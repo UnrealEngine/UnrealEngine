@@ -49,7 +49,7 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 *
 	 * @return the number of zeros before the first "on" bit
 	 */
-	static inline constexpr uint64 CountLeadingZeros64(uint64 Value)
+	static UE_FORCEINLINE_HINT constexpr uint64 CountLeadingZeros64(uint64 Value)
 	{
 		if (Value == 0)
 		{
@@ -66,16 +66,16 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 *
 	 * @return the number of zeros after the last "on" bit
 	 */
-	static inline constexpr uint32 CountTrailingZeros(uint32 Value)
+	static UE_FORCEINLINE_HINT constexpr uint32 CountTrailingZeros(uint32 Value)
 	{
 		if (Value == 0)
 		{
 			return 32;
 		}
-	
+
 		return (uint32)__builtin_ctz(Value);
 	}
-	
+
 	/**
 	 * Counts the number of trailing zeros in the bit representation of the value
 	 *
@@ -83,13 +83,13 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	 *
 	 * @return the number of zeros after the last "on" bit
 	 */
-	static inline constexpr uint64 CountTrailingZeros64(uint64 Value)
+	static UE_FORCEINLINE_HINT constexpr uint64 CountTrailingZeros64(uint64 Value)
 	{
 		if (Value == 0)
 		{
 			return 64;
 		}
-	
+
 		return (uint64)__builtin_ctzll(Value);
 	}
 
@@ -111,6 +111,30 @@ struct FClangPlatformMath : public FGenericPlatformMath
 	static UE_FORCEINLINE_HINT constexpr uint64 FloorLog2NonZero_64(uint64 Value)
 	{
 		return 63 - __builtin_clzll(Value);
+	}
+
+	static UE_FORCEINLINE_HINT constexpr uint32 CeilLogTwo(uint32 Arg)
+	{
+		// if Arg is 0, change it to 1 so that we return 0
+		Arg = Arg ? Arg : 1;
+		return 32 - CountLeadingZeros(Arg - 1);
+	}
+
+	static UE_FORCEINLINE_HINT constexpr uint64 CeilLogTwo64(uint64 Arg)
+	{
+		// if Arg is 0, change it to 1 so that we return 0
+		Arg = Arg ? Arg : 1;
+		return 64 - CountLeadingZeros64(Arg - 1);
+	}
+
+	static UE_FORCEINLINE_HINT constexpr uint32 RoundUpToPowerOfTwo(uint32 Arg)
+	{
+		return uint32(1) << CeilLogTwo(Arg);
+	}
+
+	static UE_FORCEINLINE_HINT constexpr uint64 RoundUpToPowerOfTwo64(uint64 Arg)
+	{
+		return uint64(1) << CeilLogTwo64(Arg);
 	}
 
 	/**

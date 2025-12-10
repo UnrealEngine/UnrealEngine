@@ -7,18 +7,6 @@
 #include "Misc/CString.h"
 #include "Misc/ScopeExit.h"
 
-static inline uint64_t NextPowerOfTwo(uint64_t x)
-{
-	x -= 1;
-	x |= (x >> 1);
-	x |= (x >> 2);
-	x |= (x >> 4);
-	x |= (x >> 8);
-	x |= (x >> 16);
-
-	return x + 1;
-}
-
 template <typename C>
 TStringBuilderBase<C>::~TStringBuilderBase()
 {
@@ -36,7 +24,7 @@ void TStringBuilderBase<C>::Extend(SIZE_T ExtraCapacity)
 		SIZE_T(CurPos - Base), SIZE_T(End - Base), ExtraCapacity);
 
 	const SIZE_T OldCapacity = End - Base;
-	const SIZE_T NewCapacity = FPlatformMath::Max<SIZE_T>(NextPowerOfTwo(OldCapacity + ExtraCapacity), 32);
+	const SIZE_T NewCapacity = FPlatformMath::Max<SIZE_T>(FMath::RoundUpToPowerOfTwo64(OldCapacity + ExtraCapacity), 32);
 
 	C* NewBase = (C*)AllocBuffer(NewCapacity);
 
