@@ -35,6 +35,7 @@
 #include "Internationalization/Regex.h"
 
 #include "Misc/MessageDialog.h"
+#include "Utils/FrameOffsetCalculator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanDepthGenerator)
 
@@ -75,7 +76,24 @@ static bool IsViewTimecodeAligned(UFootageCaptureData* InFootageCaptureData)
 		SecondMediaSource->StartTimecode.ToTimespan(SecondMediaSource->FrameRateOverride);
 }
 
-int32 GetResizeDepthFactor(EMetaHumanCaptureDepthResolutionType InDepthResolution)
+static TArray<int32> CalculateFrameOffset(const UFootageCaptureData* InFootageCaptureData)
+{
+	TArray<DepthGenerator::FCameraTimecodeInfo> CameraTimecodeInfos;
+	for (int32 CameraIndex = 0; CameraIndex < InFootageCaptureData->ImageSequences.Num(); ++CameraIndex)
+	{
+		UImgMediaSource* Camera = InFootageCaptureData->ImageSequences[CameraIndex];
+
+		DepthGenerator::FCameraTimecodeInfo TimecodeInfo;
+		TimecodeInfo.Timecode = Camera->StartTimecode;
+		TimecodeInfo.FrameRate = Camera->FrameRateOverride;
+
+		CameraTimecodeInfos.Add(MoveTemp(TimecodeInfo));
+	}
+
+	return UE::MetaHuman::DepthGenerator::CalculateFrameOffset(CameraTimecodeInfos);
+}
+
+static int32 GetResizeDepthFactor(EMetaHumanCaptureDepthResolutionType InDepthResolution)
 {
 	switch (InDepthResolution)
 	{
@@ -105,7 +123,8 @@ public:
 	enum EDepthGenerationError
 	{
 		PipelineError = 0,
-		ImageLoadError
+		DataError,
+		ImageLoadError,
 	};
 
 	FDepthGenerator(FParameters InParameters);
@@ -167,6 +186,13 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 
 	InCameraCalibration->ConvertToTrackerNodeCameraModels(CameraCalibrations, StereoReconstructionPairs);
 
+	TArray<int32> Offsets = CalculateFrameOffset(InFootageCaptureData);
+	if (Offsets.IsEmpty())
+	{
+		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Could not determine alignment of image sequences. Frame rates are incompatible."));
+		return MakeError(EDepthGenerationError::DataError);
+	}
+
 	int32 NumFrames = 0;
 	for (int32 ViewIndex = 0; ViewIndex < InFootageCaptureData->ImageSequences.Num(); ViewIndex++)
 	{
@@ -174,9 +200,11 @@ FDepthGenerator::RunGenerateDepthImagesPipeline(const UFootageCaptureData* InFoo
 		TSharedPtr<FUEImageLoadNode> LoadNode = Pipeline.MakeNode<FUEImageLoadNode>(LoadNodeName);
 
 		FString ImageFilePath;
+
 		int32 FrameOffset = 0;
-		
 		FTrackingPathUtils::GetTrackingFilePathAndInfo(InFootageCaptureData->ImageSequences[ViewIndex], ImageFilePath, FrameOffset, NumFrames);
+		
+		FrameOffset += Offsets[ViewIndex];
 
 		FFrameNumberTransformer FrameNumberTransformer(FrameOffset);
 		LoadNode->FramePathResolver = MakeUnique<FFramePathResolver>(ImageFilePath, MoveTemp(FrameNumberTransformer));
