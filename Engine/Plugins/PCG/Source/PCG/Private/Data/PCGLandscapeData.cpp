@@ -723,6 +723,7 @@ void UPCGLandscapeData::InitializeTargetMetadata(const FPCGInitializeFromDataPar
 	{
 		if (DataProps.bGetLayerWeights)
 		{
+			FGCScopeGuard Guard;
 			for (TSoftObjectPtr<ALandscapeProxy> Landscape : Landscapes)
 			{
 				const TArray<FName> Layers = LandscapeCache->GetLayerNames(Landscape.Get());
