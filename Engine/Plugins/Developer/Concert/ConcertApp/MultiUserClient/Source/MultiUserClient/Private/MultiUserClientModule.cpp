@@ -54,6 +54,7 @@
 #include "DetailWidgetRow.h"
 #include "Misc/GameVisibilityColumnToggler.h"
 #include "Replication/Misc/DetailRowExtensionHandler.h"
+#include "Sandbox/MultiUserSandboxIntegration.h"
 
 
 #include "Widgets/SConcertBrowser.h"
@@ -628,9 +629,6 @@ public:
 		MultiUserClient->Startup(ClientConfig, EConcertSyncSessionFlags::Default_MultiUserSession);
 		ReplicationManager = MakeShared<UE::MultiUserClient::Replication::FMultiUserReplicationManager>(MultiUserClient.ToSharedRef());
 
-		// Hook UI elements in the tool bar (and setup commands).
-		RegisterUI();
-		RegisterLogging();
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
@@ -639,8 +637,13 @@ public:
 				MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef(),
 				UE::MultiUserClient::FGetConcertBrowserWidget::CreateRaw(this, &FMultiUserClientModule::GetOrOpenBrowserTabContent)
 				);
+			SandboxIntegration = MakeUnique<UE::MultiUserClient::FMultiUserSandboxIntegration>(MultiUserClient.ToSharedRef());
 		}
 #endif
+		
+		// Hook UI elements in the tool bar (and setup commands).
+		RegisterUI();
+		RegisterLogging();
 	}
 
 	virtual void ShutdownModule() override
@@ -779,6 +782,11 @@ public:
 		{
 			BrowserSpawnerEntry.SetGroup(WorkspaceGroup.ToSharedRef());
 		}
+		
+		SandboxIntegration->GetEntryPoint()->OnSummonProviderUI().AddLambda([]
+		{
+			FGlobalTabmanager::Get()->TryInvokeTab(ConcertBrowserTabName);
+		});
 	}
 
 	void UnregisterTabSpawner()
@@ -1093,10 +1101,17 @@ private:
 	 */
 	TSharedRef<SDockTab> SpawnConcertBrowserTab(const FSpawnTabArgs& SpawnTabArgs)
 	{
+		TSharedPtr<UE::FileSandboxUI::IExternalSandboxActiveViewModel> ExternalSandboxViewModel;
+#if WITH_EDITOR
+		ExternalSandboxViewModel = SandboxIntegration->GetExternalSandboxViewModel();
+#endif
+		
 		return SNew(SDockTab)
 			.TabRole(NomadTab)
 			[
-				SAssignNew(BrowserTab, SConcertBrowser, MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef())
+				SAssignNew(BrowserTab, SConcertBrowser, 
+					MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef(), ExternalSandboxViewModel
+					)
 			];
 	}
 
@@ -1465,6 +1480,9 @@ private:
 
 	/** Adds UI to Details panel rows for quickly adding properties to replication. */
 	TUniquePtr<UE::MultiUserClient::Replication::FDetailRowExtensionHandler> DetailReplicationRowExtensionHandler;
+	
+	/** Responsible for registering Multi User with the sandbox system. */
+	TUniquePtr<UE::MultiUserClient::FMultiUserSandboxIntegration> SandboxIntegration;
 #endif
 
 	/** True if the tab spawners have been registered for this module */

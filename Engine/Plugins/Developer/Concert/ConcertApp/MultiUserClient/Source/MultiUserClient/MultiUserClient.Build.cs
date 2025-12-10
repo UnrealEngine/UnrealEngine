@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 					"DesktopPlatform",
 					"EditorStyle",
 					"Engine",
+					"FileSandboxUI",
 					"InputCore",
 					"JsonUtilities",
 					"MessageLog",
@@ -42,7 +43,7 @@ namespace UnrealBuildTool.Rules
 					"ConcertSharedSlate",
 					"ConcertSyncClient",
 					"ConcertSyncCore",
-					"ConcertTransport",
+					"ConcertTransport", 
 				}
 			);
 

@@ -9,6 +9,7 @@
 #include "Widgets/Disconnected/SConcertClientSessionBrowser.h"
 #include "Widgets/Disconnected/SConcertNoAvailability.h"
 
+#include "EntryPoint/EntryPointWidgetFactory.h"
 #include "Internationalization/Regex.h"
 #include "Styling/AppStyle.h"
 #include "Textures/SlateIcon.h"
@@ -20,7 +21,9 @@
 void SConcertBrowser::Construct(
 	const FArguments& InArgs,
 	TSharedRef<IConcertSyncClient> InSyncClient,
-	TSharedRef<UE::MultiUserClient::Replication::FMultiUserReplicationManager> InReplicationManager)
+	TSharedRef<UE::MultiUserClient::Replication::FMultiUserReplicationManager> InReplicationManager,
+	TSharedPtr<UE::FileSandboxUI::IExternalSandboxActiveViewModel> InExternalSandboxViewModel
+	)
 {
 	if (!MultiUserClientUtils::HasServerCompatibleCommunicationPluginEnabled())
 	{
@@ -36,6 +39,8 @@ void SConcertBrowser::Construct(
 
 	WeakConcertSyncClient = InSyncClient;
 	WeakReplicationManager = InReplicationManager;
+	ExternalSandboxViewModel = InExternalSandboxViewModel;
+	
 	if (TSharedPtr<IConcertSyncClient> ConcertSyncClient = WeakConcertSyncClient.Pin())
 	{
 		SearchedText = MakeShared<FText>(); // Will keep in memory the session browser search text between join/leave UI transitions.
@@ -65,27 +70,56 @@ void SConcertBrowser::AttachChildWidget(EConcertConnectionStatus ConnectionStatu
 		
 		if (ConnectionStatus == EConcertConnectionStatus::Connected)
 		{
-			if (const TSharedPtr<UE::MultiUserClient::Replication::FMultiUserReplicationManager> ReplicationManager = WeakReplicationManager.Pin()
-				; ensure(ReplicationManager))
-			{
-				ChildSlot.AttachWidget(
-					SAssignNew(ActiveSessionWidget, UE::MultiUserClient::SActiveSessionRoot,
-						ConcertSyncClient,
-						ReplicationManager.ToSharedRef()
-						)
-					);
-			}
+			AttachActiveWidget(ConcertSyncClient.ToSharedRef());
 		}
 		else if (ConnectionStatus == EConcertConnectionStatus::Disconnected)
 		{
-			ChildSlot.AttachWidget(
-				SAssignNew(SessionBrowser, SConcertClientSessionBrowser,
-					ConcertSyncClient->GetConcertClient(),
-					SearchedText
-					)
-				);
+			AttachBrowserWidget(ConcertSyncClient.ToSharedRef());
 		}
 	}
+}
+
+void SConcertBrowser::AttachActiveWidget(const TSharedRef<IConcertSyncClient>& ConcertSyncClient)
+{
+	if (const TSharedPtr<UE::MultiUserClient::Replication::FMultiUserReplicationManager> ReplicationManager = WeakReplicationManager.Pin()
+		; ensure(ReplicationManager))
+	{
+		ChildSlot.AttachWidget(
+			SAssignNew(ActiveSessionWidget, UE::MultiUserClient::SActiveSessionRoot,
+				ConcertSyncClient,
+				ReplicationManager.ToSharedRef()
+			)
+		);
+	}
+}
+
+void SConcertBrowser::AttachBrowserWidget(const TSharedRef<IConcertSyncClient>& InConcertSyncClient)
+{
+	const TSharedRef<SConcertClientSessionBrowser> Browser = SAssignNew(SessionBrowser, SConcertClientSessionBrowser,
+		InConcertSyncClient->GetConcertClient(),
+		SearchedText
+		);
+	
+	const TSharedPtr<UE::FileSandboxUI::IExternalSandboxActiveViewModel> ViewModelPin = ExternalSandboxViewModel.Pin();
+	if (!ViewModelPin)
+	{
+		ChildSlot.AttachWidget(Browser);
+		return;
+	}
+	
+	const TSharedRef<SWidget> Overlay = SNew(SOverlay)
+		+SOverlay::Slot()
+		.ZOrder(0)
+		[
+			Browser
+		]
+		+SOverlay::Slot()
+		.ZOrder(0)
+		[
+			UE::FileSandboxUI::MakeExternalSandboxActiveOverlay(ViewModelPin.ToSharedRef())
+		];
+	
+	ChildSlot.AttachWidget(Overlay);
 }
 
 #undef LOCTEXT_NAMESPACE
