@@ -138,6 +138,9 @@ private:
 	/** storage for hierarchy and bone transforms */
 	FIKRigSkeleton Skeleton;
 
+	/** store asset for dynamic reinitialization */
+	TObjectPtr<const UIKRigDefinition> AssetInitializedWith;
+
 	/** true if processor is currently initialized and ready to run */
 	bool bInitialized = false;
 	/** true if processor attempted an initialization but failed (prevents infinite reinit) */

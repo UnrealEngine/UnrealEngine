@@ -204,6 +204,7 @@ void FIKRigProcessor::Initialize(
 				LOCTEXT("SuccessfulInit", "IK Rig, '{0}' ready to run on {1}."),
 				FText::FromString(InRigAsset->GetName()), FText::FromString(InSkeletalMesh->GetName())));
 
+	AssetInitializedWith = InRigAsset;
 	GoalContainer.bRigNeedsInitialized = false;
 	bTriedToInitialize = false;
 	bInitialized = true;
@@ -367,11 +368,25 @@ void FIKRigProcessor::SetIKGoal(const UIKRigEffectorGoal* InGoal)
 
 void FIKRigProcessor::Solve(const FTransform& ComponentToWorld)
 {
+	// trigger reinitialization if the goal container was modified such that it needs it
+	if (GoalContainer.NeedsInitialized())
+	{
+		// save input pose
+		TArray<FTransform> InputPoseGlobal = Skeleton.CurrentPoseGlobal;
+		// make a copy of the goal container in it's current state to reinitialize with
+		FIKRigGoalContainer CopiedGoalContainer = GoalContainer;
+		// reinitialize
+		Initialize(AssetInitializedWith, Skeleton.SkeletalMesh, CopiedGoalContainer);
+		// restore input pose after reinit
+		SetInputPoseGlobal(InputPoseGlobal);
+	}
+
 	if (!bInitialized)
 	{
 		return;
 	}
 
+	// generate local space pose
 	Skeleton.UpdateAllLocalTransformFromGlobal();
 	
 	// convert goals into component space and blend towards input pose by alpha

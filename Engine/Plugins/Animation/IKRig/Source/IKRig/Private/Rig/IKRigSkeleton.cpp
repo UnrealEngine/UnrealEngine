@@ -17,16 +17,16 @@ FIKRigInputSkeleton::FIKRigInputSkeleton(const USkeletalMesh* SkeletalMesh)
 	Initialize(SkeletalMesh);
 }
 
-void FIKRigInputSkeleton::Initialize(const USkeletalMesh* SkeletalMesh)
+void FIKRigInputSkeleton::Initialize(const USkeletalMesh* InSkeletalMesh)
 {
 	Reset();
 
-	if (!SkeletalMesh)
+	if (!InSkeletalMesh)
 	{
 		return;
 	}
 	
-	SkeletalMeshName = FName(SkeletalMesh->GetName());
+	SkeletalMesh = InSkeletalMesh;
 	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetRefSkeleton();
 	const TArray<FMeshBoneInfo>& BoneInfo = RefSkeleton.GetRefBoneInfo();
 	for (int32 BoneIndex=0; BoneIndex<BoneInfo.Num(); ++BoneIndex)
@@ -42,9 +42,9 @@ void FIKRigInputSkeleton::Reset()
 	*this = FIKRigInputSkeleton();
 }
 
-void FIKRigSkeleton::SetInputSkeleton(const USkeletalMesh* SkeletalMesh, const TArray<FName>& InExcludedBones)
+void FIKRigSkeleton::SetInputSkeleton(const USkeletalMesh* InSkeletalMesh, const TArray<FName>& InExcludedBones)
 {
-	const FIKRigInputSkeleton InputSkeleton = FIKRigInputSkeleton(SkeletalMesh);
+	const FIKRigInputSkeleton InputSkeleton = FIKRigInputSkeleton(InSkeletalMesh);
 	SetInputSkeleton(InputSkeleton, InExcludedBones);
 }
 
@@ -55,6 +55,9 @@ void FIKRigSkeleton::SetInputSkeleton(const FIKRigInputSkeleton& InputSkeleton, 
 	
 	// reset all containers
 	Reset();
+
+	// store skeletal mesh for reinit
+	SkeletalMesh = InputSkeleton.SkeletalMesh;
 	
 	// we use the bone names and parent indices from the input skeleton
 	BoneNames = InputSkeleton.BoneNames;

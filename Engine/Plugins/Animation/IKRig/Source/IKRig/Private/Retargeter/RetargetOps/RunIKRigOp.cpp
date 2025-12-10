@@ -295,22 +295,16 @@ void FIKRetargetRunIKRigOp::Run(
 	}
 #endif
 
-	FIKRigGoalContainer& GoalContainer = InProcessor.GetIKRigGoalContainer();
+	FIKRigGoalContainer& GoalsFromOpStack = InProcessor.GetIKRigGoalContainer();
 	
 	// set main alpha on the goals
 	for (FRunIKRigChain& Chain : Chains)
 	{
-		Chain.SetGoalAlpha(GoalContainer);
+		Chain.SetGoalAlpha(GoalsFromOpStack);
 	}
 
 	// copy the goal container from the retargeter to the IK Rig processor
-	IKRigProcessor.ApplyGoalsFromOtherContainer(GoalContainer);
-	// trigger reinitialization if the goal container was modified such that it needs it
-	if (GoalContainer.NeedsInitialized())
-	{
-		const USkeletalMesh* TargetSkeletalMesh = InProcessor.GetSkeleton(ERetargetSourceOrTarget::Target).SkeletalMesh;
-		IKRigProcessor.Initialize(Settings.IKRigAsset, TargetSkeletalMesh, GoalContainer);
-	}
+	IKRigProcessor.ApplyGoalsFromOtherContainer(GoalsFromOpStack);
 	
 #if WITH_EDITOR
 	// store initial goals transforms

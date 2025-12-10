@@ -77,12 +77,6 @@ FRigUnit_IKRig_Execute()
 		}
 	}
 	
-	// trigger reinitialization if the goal container was modified such that it needs it
-	if (Processor.GetGoalContainer().NeedsInitialized())
-	{
-		Processor.Initialize(IKRigAsset, GetSkeletalMesh(), FIKRigGoalContainer());
-	}
-	
 	// copy input pose to start IK solve from
 	for (int32 BoneIndex=0; BoneIndex<WorkData.CachedRigElements.Num(); BoneIndex++)
 	{

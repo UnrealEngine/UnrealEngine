@@ -31,13 +31,13 @@ struct FIKRigInputSkeleton
 	TArray<FName> BoneNames;
 	TArray<int32> ParentIndices;
 	TArray<FTransform> LocalRefPose;
-	FName SkeletalMeshName;
+	const USkeletalMesh* SkeletalMesh;
 
 	FIKRigInputSkeleton() = default;
 	
-	UE_API FIKRigInputSkeleton(const USkeletalMesh* SkeletalMesh);
+	UE_API FIKRigInputSkeleton(const USkeletalMesh* InSkeletalMesh);
 
-	UE_API void Initialize(const USkeletalMesh* SkeletalMesh);
+	UE_API void Initialize(const USkeletalMesh* InSkeletalMesh);
 
 	UE_API void Reset();
 };
@@ -47,6 +47,10 @@ struct FIKRigSkeleton
 {
 	GENERATED_BODY()
 
+	/** The skeletal mesh this was initialized with. */
+	UPROPERTY(VisibleAnywhere, Category = Skeleton)
+	TObjectPtr<const USkeletalMesh> SkeletalMesh;
+	
 	/** Names of bones. Used to match hierarchy with runtime skeleton. */
 	UPROPERTY(VisibleAnywhere, Category = Skeleton)
 	TArray<FName> BoneNames;
@@ -71,7 +75,7 @@ struct FIKRigSkeleton
 	UPROPERTY(VisibleAnywhere, Category = Skeleton)
 	TArray<FTransform> RefPoseGlobal;
 
-	UE_API void SetInputSkeleton(const USkeletalMesh* SkeletalMesh, const TArray<FName>& InExcludedBones);
+	UE_API void SetInputSkeleton(const USkeletalMesh* InSkeletalMesh, const TArray<FName>& InExcludedBones);
 
 	UE_API void SetInputSkeleton(const FIKRigInputSkeleton& InputSkeleton, const TArray<FName>& InExcludedBones);
 
