@@ -580,19 +580,6 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 			Video.Format = FPaths::GetExtension(VideoComponent.Path);
 			Video.PathType = FTakeMetadata::FVideo::EPathType::File;
 
-			TValueOrError<TUniquePtr<IVideoReader>, FText> VideoReaderResult = MediaManager.CreateVideoReader(VideoComponent.Path);
-			if (VideoReaderResult.HasValue())
-			{
-				TUniquePtr<IVideoReader> VideoReader = VideoReaderResult.StealValue();
-				Video.FrameRate = static_cast<float>(VideoReader->GetFrameRate().AsDecimal());
-
-				if (!bVideoFrameRateSet)
-				{
-					VideoFrameRate = UE::CaptureManager::ParseFrameRate(Video.FrameRate);
-					bVideoFrameRateSet = true;
-				}
-			}
-
 			if (!TakeMetadata.Thumbnail.GetRawImage().IsSet())
 			{
 				FVideoDeviceThumbnailExtractor ThumbnailExtractor;
@@ -612,13 +599,10 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 			if (ExtractorOpt.IsValid())
 			{
 				FCaptureExtractVideoInfo Extractor = ExtractorOpt.StealValue();
-				Video.TimecodeStart = Extractor.GetTimecode().ToString();
-				if (FMath::IsNearlyZero(Video.FrameRate))
-				{
-					Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
-					VideoFrameRate = Extractor.GetFrameRate();
-					bVideoFrameRateSet = true;
-				}
+				Video.TimecodeStart = Extractor.GetTimecode().ToString();			
+				Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
+				VideoFrameRate = Extractor.GetFrameRate();
+				bVideoFrameRateSet = true;
 			}
 
 			if (!Video.TimecodeStart.IsSet())
@@ -636,40 +620,44 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 			Video.PathType = FTakeMetadata::FVideo::EPathType::Folder;
 
 			int32 FramesCount = 0;
-			bool FirstFrame = true;
+			bool bFirstFrame = true;
 
 			bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*VideoComponent.Path, [&](const TCHAR* InPath, bool bInIsDirectory)
 				{
-					if (FirstFrame)
+					if (!bInIsDirectory)
 					{
-						FirstFrame = false;
-
-						if (!TakeMetadata.Thumbnail.GetThumbnailData().IsSet())
+						if (bFirstFrame)
 						{
-							TArray<uint8> ThumbnailData;
-							if (FFileHelper::LoadFileToArray(ThumbnailData, InPath))
+							bFirstFrame = false;
+
+							if (!TakeMetadata.Thumbnail.GetThumbnailData().IsSet())
 							{
-								TakeMetadata.Thumbnail = ThumbnailData;
+								TArray<uint8> ThumbnailData;
+								if (FFileHelper::LoadFileToArray(ThumbnailData, InPath))
+								{
+									TakeMetadata.Thumbnail = ThumbnailData;
+								}
+							}
+
+							FString Path, Filename, Extension;
+							FPaths::Split(InPath, Path, Filename, Extension);
+							Video.Format = Extension;
+
+							Video.Path = VideoComponent.Path;
+							{
+								FImage Image;
+								FImageUtils::LoadImage(InPath, Image);
+								if (Image.IsImageInfoValid())
+								{
+									Video.FrameWidth = Image.SizeX;
+									Video.FrameHeight = Image.SizeY;
+								}
 							}
 						}
 
-						FString Path, Filename, Extension;
-						FPaths::Split(InPath, Path, Filename, Extension);
-						Video.Format = Extension;
-
-						Video.Path = VideoComponent.Path;
-						{
-							FImage Image;
-							FImageUtils::LoadImage(InPath, Image);
-							if (Image.IsImageInfoValid())
-							{
-								Video.FrameWidth = Image.SizeX;
-								Video.FrameHeight = Image.SizeY;
-							}
-						}
+						// Assume found files are image files and increase frame count
+						FramesCount++;
 					}
-
-					FramesCount++;
 
 					return true;
 				});

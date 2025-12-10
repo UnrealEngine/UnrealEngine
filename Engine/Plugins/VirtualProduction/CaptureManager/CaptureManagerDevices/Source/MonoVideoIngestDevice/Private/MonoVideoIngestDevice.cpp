@@ -305,13 +305,6 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 	TakeMetadata.Device.Model = TEXT("MonoVideo");
 	
 	FTakeMetadata::FVideo Video;
-	TValueOrError<TUniquePtr<IVideoReader>, FText> VideoReaderResult = MediaManager.CreateVideoReader(InCurrentTakeFile);
-	if (VideoReaderResult.HasValue())
-	{
-		TUniquePtr<IVideoReader> VideoReader = VideoReaderResult.StealValue();
-		Video.FrameRate = static_cast<float>(VideoReader->GetFrameRate().AsDecimal());
-	}
-
 	FVideoDeviceThumbnailExtractor ThumbnailExtractor;
 	TOptional<FTakeThumbnailData::FRawImage> RawImageOpt = ThumbnailExtractor.ExtractThumbnail(InCurrentTakeFile);
 
@@ -330,10 +323,7 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 	{
 		FCaptureExtractVideoInfo Extractor = ExtractorOpt.StealValue();
 		Video.TimecodeStart = Extractor.GetTimecode().ToString();
-		if (FMath::IsNearlyZero(Video.FrameRate))
-		{
-			Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
-		}
+		Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
 	}
 
 	if (!Video.TimecodeStart.IsSet())
@@ -346,7 +336,7 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine frame rate for video file: %s"), *InCurrentTakeFile);
 	}
 
-	TakeMetadata.Video.Add(MoveTemp(Video));
+	TakeMetadata.Video.Add(Video);
 
 	// Check if the video file contains audio stream by creating a audio reader from the file
 	// If creation fails, we assume that there is no audio in the file
@@ -358,6 +348,9 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 		Audio.Name = TEXT("audio");
 		Audio.Path = InCurrentTakeFile;
 		Audio.Duration = static_cast<float>(AudioReaderResult.StealValue()->GetDuration().GetTotalSeconds());
+
+		Audio.TimecodeStart = Video.TimecodeStart;
+		Audio.TimecodeRate = static_cast<float>(Video.FrameRate);
 
 		TakeMetadata.Audio.Add(MoveTemp(Audio));
 	}
