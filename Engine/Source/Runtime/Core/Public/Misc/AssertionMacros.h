@@ -245,6 +245,10 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 				} \
 				CA_ASSUME(false); \
 			} \
+			else \
+			{ \
+				CA_ASSUME(true); \
+			} \
 		}
 	
 	/**
@@ -268,6 +272,10 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 					PLATFORM_BREAK(); \
 				} \
 				CA_ASSUME(false); \
+			} \
+			else \
+			{ \
+				CA_ASSUME(true); \
 			} \
 		}
 
