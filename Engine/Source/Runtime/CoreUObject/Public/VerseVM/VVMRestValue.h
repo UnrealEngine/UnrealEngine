@@ -54,13 +54,26 @@ struct VRestValue
 		SetNonCellNorPlaceholderTrailed(Context, Trail, VValue::Root(SplitDepth));
 	}
 
+	template <bool bTransactional>
+	AUTORTFM_DISABLE void Set(FAccessContext Context, VValue NewValue)
+	{
+		if constexpr (bTransactional)
+		{
+			SetTransactionally(Context, NewValue);
+		}
+		else
+		{
+			Set(Context, NewValue);
+		}
+	}
+
 	void Set(FAccessContext Context, VValue NewValue)
 	{
 		checkSlow(!NewValue.IsRoot());
 		Value.Set(Context, NewValue);
 	}
 
-	void SetTransactionally(FAllocationContext, VValue);
+	void SetTransactionally(FAccessContext, VValue);
 
 	void SetTrailed(FAllocationContext, FTrail&, VValue);
 

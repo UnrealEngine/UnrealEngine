@@ -13,7 +13,7 @@
 
 namespace Verse
 {
-inline void VRestValue::SetTransactionally(FAllocationContext Context, VValue NewValue)
+inline void VRestValue::SetTransactionally(FAccessContext Context, VValue NewValue)
 {
 	checkSlow(!NewValue.IsRoot());
 	Value.SetTransactionally(Context, NewValue);
