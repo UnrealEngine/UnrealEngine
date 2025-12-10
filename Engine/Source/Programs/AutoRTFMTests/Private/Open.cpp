@@ -631,22 +631,22 @@ TEST_CASE("Open.Collision")
         });
     }
 
-    SECTION("Transact(Assign, AUTORTFM_DISABLE_SANITIZER_SCOPE(Open(Assign)))")
+    SECTION("Transact(Assign, AUTORTFM_SANITIZER_DISABLE_SCOPE(Open(Assign)))")
     {
         AutoRTFM::Transact([&]
         {
             I = 42;
 
-            AUTORTFM_DISABLE_SANITIZER_SCOPE();
+            AUTORTFM_SANITIZER_DISABLE_SCOPE();
 
             AutoRTFM::Open([&]
             {
-                I = 24; // Sanitizer error silenced by AUTORTFM_DISABLE_SANITIZER_SCOPE()
+                I = 24; // Sanitizer error silenced by AUTORTFM_SANITIZER_DISABLE_SCOPE()
             });
         });
     }
 
-    SECTION("Transact(Assign, Open(AUTORTFM_DISABLE_SANITIZER_SCOPE(Assign)))")
+    SECTION("Transact(Assign, Open(AUTORTFM_SANITIZER_DISABLE_SCOPE(Assign)))")
     {
         AutoRTFM::Transact([&]
         {
@@ -654,9 +654,9 @@ TEST_CASE("Open.Collision")
 
             AutoRTFM::Open([&]
             {
-                AUTORTFM_DISABLE_SANITIZER_SCOPE();
+                AUTORTFM_SANITIZER_DISABLE_SCOPE();
 
-                I = 24; // Sanitizer error silenced by AUTORTFM_DISABLE_SANITIZER_SCOPE()
+                I = 24; // Sanitizer error silenced by AUTORTFM_SANITIZER_DISABLE_SCOPE()
             });
         });
     }

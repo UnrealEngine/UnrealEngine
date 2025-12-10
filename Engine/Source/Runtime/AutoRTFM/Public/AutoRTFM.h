@@ -214,10 +214,10 @@ namespace Sanitizer
 #endif // AUTORTFM_SANITIZER
 
 #if AUTORTFM_SANITIZER
-	#define AUTORTFM_DISABLE_SANITIZER_SCOPE() \
+	#define AUTORTFM_SANITIZER_DISABLE_SCOPE() \
 		::AutoRTFM::Sanitizer::FDisableScope UE_AUTORTFM_CONCAT(AutoRTFMSanitizerModeScope, __COUNTER__)
 #else
-	#define AUTORTFM_DISABLE_SANITIZER_SCOPE() static_assert(true) /* require semicolon */
+	#define AUTORTFM_SANITIZER_DISABLE_SCOPE() static_assert(true) /* require semicolon */
 #endif
 
 #if UE_AUTORTFM
@@ -794,7 +794,7 @@ AUTORTFM_DISABLE_NO_SANITIZE void Assign(RefType& Ref, ValueType&& NewValue, EWr
 {
 	autortfm_record_open_write_with_flags(&Ref, sizeof(Ref), static_cast<autortfm_write_flags>(Flags));
 	{
-		AUTORTFM_DISABLE_SANITIZER_SCOPE();
+		AUTORTFM_SANITIZER_DISABLE_SCOPE();
 		Ref = std::forward<ValueType>(NewValue);
 	}
 }

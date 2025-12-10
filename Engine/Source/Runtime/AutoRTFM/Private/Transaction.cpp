@@ -197,8 +197,12 @@ void FTransaction::Undo()
 {
 	AUTORTFM_VERBOSE("Undoing a transaction...");
 
+	// Prevent custom rollback functions from triggering the AutoRTFM sanitizer
+	AUTORTFM_SANITIZER_DISABLE_SCOPE();
+	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Reset());
+	
 	for(auto Iter = WriteLog.rbegin(); Iter != WriteLog.rend(); ++Iter)
-    {
+	{
 		FWriteLogEntry Entry = *Iter;
 		// No write records should be within the transaction's stack range.
 		AUTORTFM_ENSURE(!IsOnStack(Entry.LogicalAddress));
@@ -213,15 +217,17 @@ void FTransaction::Undo()
 		}
 	}
 
-	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Reset());
-
 	AUTORTFM_VERBOSE("Undone a transaction!");
 }
 
 void FTransaction::CommitNested()
 {
-    AUTORTFM_ASSERT(Parent);
-    AUTORTFM_ASSERT(CompletionTasks == std::nullopt);
+	AUTORTFM_ASSERT(Parent);
+	AUTORTFM_ASSERT(CompletionTasks == std::nullopt);
+
+	// Disable the sanitizer for the scope of this function as we may allocate
+	// memory, which may call autortfm_sanitizer_open_write().
+	AUTORTFM_SANITIZER_DISABLE_SCOPE();
 
 	// We need to pass our write log to our parent transaction, but with care!
 	// We need to discard any writes if the memory location is on the parent
