@@ -643,6 +643,8 @@ struct FTransformBinding : ICustomBinding
 	const FMemberId					MemberIds[3];
 	const FDualStructId				VectorId;
 	const FDualStructId				QuatId;
+	mutable FStructDeclarationPtr	VectorDeclaration;
+	mutable FStructDeclarationPtr	QuatDeclaration;
 
 	template<class Ids>
 	FTransformBinding(TCustomSpecifier<Ids, 3>& Spec)
