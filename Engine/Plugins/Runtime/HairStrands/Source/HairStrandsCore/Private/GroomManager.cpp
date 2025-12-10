@@ -657,7 +657,7 @@ static FCachedGeometry GetCacheGeometryForHair(
 				else if (IsHairManualSkinCacheEnabled())
 				{
 					// Sync the async update tasks since we will be accessing bone buffers.
-					FSkeletalMeshUpdater::WaitForStage(GraphBuilder, ESkeletalMeshUpdateStage::SkinCache);
+					FSkeletalMeshUpdater::WaitForStage(GraphBuilder, ESkeletalMeshUpdateStage::Inline);
 
 					uint32 OutTotalSectionCount = 0;
 					GetOrAllocateCachedGeometry(GraphBuilder, ShaderMap, SceneProxy, RootResource, bOutputTriangleData, Out, OutHairGeometryCache, OutTotalSectionCount);
