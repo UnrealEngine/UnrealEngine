@@ -171,6 +171,7 @@ namespace IKRetargetOpUtils
 				if (SettingsToCopyFrom.GetName() == SettingsToCopyTo.GetName())
 				{
 					SettingsToCopyTo = SettingsToCopyFrom;
+					break;
 				}
 			}
 		}
