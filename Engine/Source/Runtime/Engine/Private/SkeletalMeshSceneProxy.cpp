@@ -1178,7 +1178,8 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 		return;
 	}
 
-	RayTracingInstance.InstanceTransforms.Add(GetLocalToWorld());
+	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
+	RayTracingInstance.NumTransforms = 1;
 
 	const uint32 VertexBufferNumVertices = LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices();
 	const uint32 VertexBufferStride = LODData.StaticVertexBuffers.PositionVertexBuffer.GetStride();

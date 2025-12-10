@@ -1049,6 +1049,7 @@ namespace RayTracing
 						TArrayView<uint32> InstanceSceneDataOffsets = RayTracingScene.Allocate<uint32>(PrimitiveInstanceIndices.Num());
 						for (int32 InstanceIndex = 0; InstanceIndex < PrimitiveInstanceIndices.Num(); ++InstanceIndex)
 						{
+							check(PrimitiveInstanceIndices[InstanceIndex] <= uint32(SceneInfo->GetNumInstanceSceneDataEntries()));
 							InstanceSceneDataOffsets[InstanceIndex] = SceneInfo->GetInstanceSceneDataOffset() + PrimitiveInstanceIndices[InstanceIndex];
 						}
 
@@ -1082,6 +1083,7 @@ namespace RayTracing
 					else
 					{
 						// If array of transforms was not provided, get the instance transforms from GPU Scene
+						check(Instance.NumTransforms <= uint32(SceneInfo->GetNumInstanceSceneDataEntries()));
 						RayTracingInstance.NumTransforms = Instance.NumTransforms;
 						RayTracingInstance.BaseInstanceSceneDataOffset = InstanceSceneDataOffset;
 					}

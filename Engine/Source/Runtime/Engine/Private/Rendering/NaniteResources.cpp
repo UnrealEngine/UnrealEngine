@@ -2130,7 +2130,7 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 		return;
 	}
 
-	RayTracingInstance.InstanceTransformsView = MakeArrayView(&GetLocalToWorld(), 1);
+	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
 	RayTracingInstance.NumTransforms = 1;
 
 	const int32 NumRayTracingMaterialEntries = RayTracingFallbackLODs[ValidLODIndex].Sections.Num();
@@ -2266,11 +2266,8 @@ ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingIn
 		RayTracingInstance.bApplyLocalBoundsTransform = false;
 	}
 
-	//checkf(SupportsInstanceDataBuffer() && InstanceSceneData.Num() <= GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries(),
-	//	TEXT("Primitives using ERayTracingPrimitiveFlags::CacheInstances require instance transforms available in GPUScene"));
-
+	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
 	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
-	// When ERayTracingPrimitiveFlags::CacheInstances is used, instance transforms are copied from GPUScene while building ray tracing instance buffer.
 
 	if (bUsingNaniteRayTracing)
 	{
@@ -2991,6 +2988,7 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 
 	FRayTracingInstance RayTracingInstance;
 	RayTracingInstance.Geometry = RayTracingGeometry;
+	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
 	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
 
 	// Setup the cached materials again when the LOD changes
@@ -3090,11 +3088,8 @@ ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetCachedRayTracingInstance(FRayTr
 		RayTracingInstance.Geometry = &RenderData->LODRenderData[LODIndex].StaticRayTracingGeometry;
 	}
 
-	//checkf(SupportsInstanceDataBuffer() && InstanceSceneData.Num() <= GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries(),
-	//	TEXT("Primitives using ERayTracingPrimitiveFlags::CacheInstances require instance transforms available in GPUScene"));
-
+	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
 	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
-	// When ERayTracingPrimitiveFlags::CacheInstances is used, instance transforms are copied from GPUScene while building ray tracing instance buffer.
 
 	// TODO: check if fallback materials should when !bUsingNaniteRayTracing
 	if (bUsingNaniteRayTracing)

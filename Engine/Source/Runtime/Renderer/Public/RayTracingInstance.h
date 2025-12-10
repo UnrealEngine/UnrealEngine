@@ -60,7 +60,7 @@ struct FRayTracingInstance
 	/** 
 	* Transforms count. When NumTransforms == 1 we create a single instance. 
 	* When it's more than one we create multiple identical instances with different transforms. 
-	* When GPU transforms are used it is a conservative count. NumTransforms should be less or equal to `InstanceTransforms.Num() 
+	* NumTransforms should be less or equal to the number of GPUScene instances or InstanceTransforms.Num() 
 	*/
 	uint32 NumTransforms = 0;
 
