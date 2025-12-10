@@ -1818,6 +1818,265 @@ struct FStateTreeTest_Linked_FinishGlobalTasks : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_Linked_FinishGlobalTasks, "System.StateTree.LinkedAsset.FinishGlobalTasks");
 
+struct FStateTreeTest_OverrideLinkedAsset : FStateTreeTestBase
+{
+	// test override while inside Tree1.Root.State1.Tree2.Root.State1, the override changes.
+	virtual bool InstantTest() override
+	{
+		FStateTreeCompilerLog Log;
+
+		// Tree1
+		//  Root1 (tick => override then request new transition to A1)
+		//   State1 (linked to Tree2)
+		// Tree2 GlobalTask2 => 2 ticks
+		//  Root
+			// State1 => 1 tick to completion
+			// State2 => print
+		// Tree3 GlobalTask2 => 2 ticks
+		//  Root Task => 1 tick
+
+		// Asset 3
+		UStateTree& StateTree3 = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree3.EditorData);
+			GetRootPropertyBag(EditorData).AddProperty("B", EPropertyBagPropertyType::Int32);
+
+			UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
+			TStateTreeEditorNode<FTestTask_PrintValue>& RootTask1 = Root.AddTask<FTestTask_PrintValue>(FName(TEXT("Tree3RootTask1")));
+			RootTask1.GetInstanceData().Value = -3;
+
+			EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), "B"), FPropertyBindingPath(RootTask1.ID, TEXT("Value")));
+
+			{
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree3);
+				AITEST_TRUE(TEXT("StateTree3 should get compiled"), bResult);
+			}
+		}
+
+		// Asset 2
+		UStateTree& StateTree2 = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree2.EditorData);
+			GetRootPropertyBag(EditorData).AddProperty("A", EPropertyBagPropertyType::Int32);
+
+			UStateTreeState& Root2 = EditorData.AddSubTree(FName(TEXT("Root")));
+
+			UStateTreeState& State1 = Root2.AddChildState("State1");
+			TStateTreeEditorNode<FTestTask_Stand>& State1Task1 = State1.AddTask<FTestTask_Stand>(FName(TEXT("Tree2State1Task1")));
+			TStateTreeEditorNode<FTestTask_PrintValue>& State1Task2 = State1.AddTask<FTestTask_PrintValue>(FName(TEXT("Tree2State1Task2")));
+			State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::NextState);
+
+			EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), "A"), FPropertyBindingPath(State1Task2.ID, TEXT("Value")));
+
+			UStateTreeState& State2 = Root2.AddChildState("State2");
+			TStateTreeEditorNode<FTestTask_PrintValue>& State2Task1 = State2.AddTask<FTestTask_PrintValue>(FName(TEXT("Tree2State2Task1")));
+
+			EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), "A"), FPropertyBindingPath(State2Task1.ID, TEXT("Value")));
+
+			{
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree2);
+				AITEST_TRUE(TEXT("StateTree2 should get compiled"), bResult);
+			}
+		}
+
+		// Main asset
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+			GetRootPropertyBag(EditorData).AddProperty("Int1Param", EPropertyBagPropertyType::Int32);
+
+			UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root1")));
+			UStateTreeState& State1 = Root.AddChildState(FName(TEXT("State1")), EStateTreeStateType::LinkedAsset);
+			State1.Tag = GetTestTag1();
+			State1.SetLinkedStateAsset(&StateTree2);
+
+			EditorData.AddPropertyBinding(FPropertyBindingPath(EditorData.GetRootParametersGuid(), "Int1Param"), FPropertyBindingPath(State1.Parameters.ID, "A"));
+
+			{
+				FStateTreeCompiler Compiler(Log);
+				const bool bResult = Compiler.Compile(StateTree);
+				AITEST_TRUE(TEXT("StateTree should get compiled"), bResult);
+			}
+		}
+
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+			FInstancedPropertyBag GlobalParameters = StateTree.GetDefaultParameters();
+			GlobalParameters.SetValueInt32("Int1Param", 11);
+			{
+				EStateTreeRunStatus Status = Exec.Start(GlobalParameters.GetValue());
+				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("StateTree should tick Tree2State1Task1"), Exec.Expect("Tree2State1Task1", TEXT("EnterState")));
+				AITEST_TRUE(TEXT("StateTree should tick Tree2State1Task2"), Exec.Expect("Tree2State1Task2", TEXT("EnterState11")));
+				Exec.LogClear();
+			}
+			// Set the overrides
+			{
+				FStateTreeReference StateTreeReference;
+				StateTreeReference.SetStateTree(&StateTree3);
+				FStateTreeReferenceOverrides Overrides;
+				Overrides.AddOverride(GetTestTag1(), StateTreeReference);
+				Exec.SetLinkedStateTreeOverrides(Overrides);
+			}
+			{
+				// Tree2State1Task1 completes and transition to Tree2State2Task1
+				EStateTreeRunStatus Status = Exec.Tick(0.1f);
+				AITEST_EQUAL("Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("StateTree should tick Tree2State2Task1"), Exec.Expect("Tree2State2Task1", TEXT("EnterState11")));
+				Exec.LogClear();
+			}
+			{
+				Exec.Stop();
+				Exec.LogClear();
+			}
+			//@TODO Crash when the override (tree3) has a different global parameter struct than the compiled version.
+			//{
+			//	GlobalParameters.SetValueInt32("Int1Param", 33);
+			//	EStateTreeRunStatus Status = Exec.Start(GlobalParameters.GetValue());
+			//	AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+			//	AITEST_TRUE(TEXT("StateTree should tick Tree3RootTask1"), Exec.Expect("Tree3RootTask1", TEXT("EnterState33")));
+			//	Exec.LogClear();
+			//}
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_OverrideLinkedAsset, "System.StateTree.LinkedAsset.Override");
+
+struct FStateTreeTest_ReenterLinkedAssetWithDifferentAsset : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Main Tree
+		//	Root
+		//		StateMain [LinkedAsset with tag] -> StateMain (OnTick)
+		//Tree A
+		//	Root (TaskA)
+		//Tree B
+		//	Root (TaskB)
+		// StateMain starts with Tree A set and gets entered.
+		// StateMain's Linked Asset is overridden to Tree B and transition on StateMain to self is attempted.
+		// StateMain should be reentered with the Tree A asset or Tree B depending on the selection rules.
+
+		// Asset A
+		UStateTree& StateTreeA = NewStateTree();
+		{
+			UStateTreeEditorData& EditorDataA = *Cast<UStateTreeEditorData>(StateTreeA.EditorData);
+			GetRootPropertyBag(EditorDataA).AddProperty("A", EPropertyBagPropertyType::Bool);
+			UStateTreeState& RootA = EditorDataA.AddSubTree(FName(TEXT("RootA")));
+			RootA.AddTask<FTestTask_Stand>(FName(TEXT("TaskA")));
+		}
+		// Asset B
+		UStateTree& StateTreeB = NewStateTree();
+		{
+			UStateTreeEditorData& EditorDataB = *Cast<UStateTreeEditorData>(StateTreeB.EditorData);
+			GetRootPropertyBag(EditorDataB).AddProperty("B", EPropertyBagPropertyType::Int32);
+			UStateTreeState& RootB = EditorDataB.AddSubTree(FName(TEXT("RootB")));
+			RootB.AddTask<FTestTask_Stand>(FName(TEXT("TaskB")));
+		}
+		// Main asset
+		const FGameplayTag StateTag = GetTestTag1();
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			UStateTreeState& Root = EditorData.AddSubTree(FName(TEXT("Root")));
+			UStateTreeState& StateMain = Root.AddChildState(FName(TEXT("StateMain")), EStateTreeStateType::LinkedAsset);
+			StateMain.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateMain);
+			StateMain.Tag = StateTag;
+		}
+		const TCHAR* EnterStateStr(TEXT("EnterState"));
+		const TCHAR* ExitStateStr(TEXT("ExitState"));
+
+		constexpr int32 MaxRules = 4;
+		auto MakeStateSelectionRule = [](int32 Index)
+			{
+				EStateTreeStateSelectionRules Rule = EStateTreeStateSelectionRules::None;
+				if ((Index % 2) == 1)
+				{
+					Rule |= EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates;
+					Rule |= EStateTreeStateSelectionRules::CompletedStateBeforeTransitionSourceFailsTransition;
+				}
+				if (Index >= 2)
+				{
+					Rule |= EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates;
+				}
+				return Rule;
+			};
+
+
+		for (int32 Index = 0; Index < MaxRules; ++Index)
+		{
+			const EStateTreeStateSelectionRules StateSelectionRules = MakeStateSelectionRule(Index);
+			auto CompileTree = [StateSelectionRules](UStateTree& StateTree)
+				{
+					StateTree.ResetCompiled();
+					UStateTreeEditorData* EditorData = CastChecked<UStateTreeEditorData>(StateTree.EditorData);
+					UStateTreeTestSchema* Schema = CastChecked<UStateTreeTestSchema>(EditorData->Schema);
+					Schema->SetStateSelectionRules(StateSelectionRules);
+
+					FStateTreeCompilerLog Log;
+					FStateTreeCompiler Compiler(Log);
+					return Compiler.Compile(&StateTree);
+				};
+
+			AITEST_TRUE("StateTree2 should get compiled", CompileTree(StateTreeA));
+			AITEST_TRUE("StateTree1 should get compiled", CompileTree(StateTreeB));
+			AITEST_TRUE("StateTree3 should get compiled", CompileTree(StateTree));
+
+			{
+				EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+				FStateTreeInstanceData InstanceData;
+				FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+				{
+					FStateTreeReferenceOverrides Overrides;
+					FStateTreeReference Ref;
+					Ref.SetStateTree(&StateTreeA);
+					Overrides.AddOverride(StateTag, Ref);
+					Exec.SetLinkedStateTreeOverrides(Overrides);
+				}
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+				Status = Exec.Start();
+				AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+				AITEST_TRUE(TEXT("StateTree should enter TaskA"), Exec.Expect("TaskA", EnterStateStr));
+				Exec.LogClear();
+				Exec.Tick(0.1f);
+				AITEST_TRUE(TEXT("StateTree should enter TaskA"), Exec.Expect("TaskA", EnterStateStr));
+				Exec.LogClear();
+				{
+					FStateTreeReferenceOverrides Overrides;
+					FStateTreeReference Ref;
+					Ref.SetStateTree(&StateTreeB);
+					Overrides.AddOverride(StateTag, Ref);
+					Exec.SetLinkedStateTreeOverrides(Overrides);
+				}
+				Exec.Tick(0.1f);
+				if (EnumHasAllFlags(StateSelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates))
+				{
+					AITEST_TRUE(TEXT("StateTree should enter TaskB"), Exec.Expect("TaskB", EnterStateStr));
+				}
+				else
+				{
+					AITEST_TRUE(TEXT("StateTree should enter TaskA"), Exec.Expect("TaskA", EnterStateStr));
+				}
+				Exec.Stop();
+			}
+		}
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_ReenterLinkedAssetWithDifferentAsset, "System.StateTree.LinkedAsset.ReenterWithDifferentAsset");
+
+
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP

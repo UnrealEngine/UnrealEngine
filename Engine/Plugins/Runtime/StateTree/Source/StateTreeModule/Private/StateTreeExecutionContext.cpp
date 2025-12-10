@@ -6906,12 +6906,12 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 	const FStateTreeExecutionFrame* NextParentFrame = nullptr;
 	auto CacheNextFrame = [&NextFrame, &NextParentFrame, &NextFrameID, &Exec, &OutSelectionResult]()
 		{
-			NextFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(NextFrameID, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
+			NextFrame = FindExecutionFrame(NextFrameID, MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 			check(NextFrame);
 
 	if (OutSelectionResult->SelectedFrames.Num() > 1)
 	{
-		NextParentFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
+		NextParentFrame = FindExecutionFrame(OutSelectionResult->SelectedFrames.Last(1), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames));
 		check(NextParentFrame);
 	}
 		};
@@ -6922,24 +6922,76 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 
 	UE_STATETREE_DEBUG_SCOPED_STATE_PHASE(this, NextStateHandle, EStateTreeUpdatePhase::StateSelection);
 
+	const bool bIsTargetState = InternalArgs.MissingStatesToReachTarget.Num() <= 1;
+	const bool bShouldPrerequisitesBeChecked = Args.Behavior != ESelectStateBehavior::Forced
+		&& (bIsTargetState || NextState.bCheckPrerequisitesWhenActivatingChildDirectly);
+
+	bool bCreateNewState = true;
+	const bool bIsNextTargetStateInActiveStates = !bNewFrameCreated
+		&& InternalArgs.MissingActiveStates.Num() > 0
+		&& InternalArgs.MissingActiveStates[0].GetStateHandle() == NextStateHandle
+		&& InternalArgs.MissingActiveStates[0].GetFrameID() == NextFrame->FrameID;
+	if (EnumHasAnyFlags(Args.SelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates | EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
+	{
+		bCreateNewState = false;
+		if (EnumHasAllFlags(Args.SelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
+		{
+			// Request a new state if it doesn't match the previous states or if the state is completed.
+			bCreateNewState = !bIsNextTargetStateInActiveStates || NextFrame->ActiveTasksStatus.GetStatus(NextState).IsCompleted();
+		}
+		if (EnumHasAnyFlags(Args.SelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates))
+		{
+			bCreateNewState = bCreateNewState || bIsTargetState || !bIsNextTargetStateInActiveStates;
+		}
+	}
+	else
+	{
+		bCreateNewState = !bIsNextTargetStateInActiveStates;
+	}
+
 	// Look up linked state overrides
 	const UStateTree* NextLinkedStateAsset = NextState.LinkedAsset;
 	const FInstancedPropertyBag* NextLinkedStateParameterOverride = nullptr;
 	if (NextState.Type == EStateTreeStateType::LinkedAsset)
 	{
-		if (const FStateTreeReference* Override = GetLinkedStateTreeOverrideForTag(NextState.Tag))
+		// If the next state is sustained, then we should get the last valid asset.
+		if (!bCreateNewState)
 		{
-			NextLinkedStateAsset = Override->GetStateTree();
-			NextLinkedStateParameterOverride = &Override->GetParameters();
+			bCreateNewState = true;
+			if (InternalArgs.MissingActiveStates.Num() > 1)
+			{
+				if (const FStateTreeExecutionFrame* NextLinkedFrame = UE::StateTree::ExecutionContext::FindExecutionFrame(InternalArgs.MissingActiveStates[1].GetFrameID(), MakeConstArrayView(Exec.ActiveFrames), MakeConstArrayView(OutSelectionResult->TemporaryFrames)))
+				{
+					check(NextLinkedFrame->StateTree);
+					NextLinkedStateAsset = NextLinkedFrame->StateTree;
+					ensure(NextLinkedStateAsset != NextFrame->StateTree);
 
-			STATETREE_LOG(VeryVerbose, TEXT("%hs: In state '%s', overriding linked asset '%s' with '%s'. '%s' using StateTree '%s'."),
-				__FUNCTION__,
-				*GetSafeStateName(*NextFrame, NextStateHandle),
-				*GetFullNameSafe(NextState.LinkedAsset),
-				*GetFullNameSafe(NextLinkedStateAsset),
-				*GetNameSafe(&Owner),
-				*GetFullNameSafe(NextFrame->StateTree)
-			);
+					// The StateParameters data also need to match.
+					FCurrentlyProcessedFrameScope FrameScope(*this, NextParentFrame, *NextFrame);
+					FCurrentlyProcessedStateScope NextStateScope(*this, NextStateHandle);
+					FStateTreeDataView NextStateParametersView = GetDataViewOrTemporary(NextParentFrame, *NextFrame, NextState.ParameterDataHandle);
+					const FConstStructView DefaultStateParamsInstanceData = NextLinkedStateAsset->GetDefaultParameters().GetValue();
+					bCreateNewState = DefaultStateParamsInstanceData.GetScriptStruct() != NextStateParametersView.GetStruct();
+				}
+			}
+		}
+
+		if (bCreateNewState)
+		{
+			if (const FStateTreeReference* Override = GetLinkedStateTreeOverrideForTag(NextState.Tag))
+			{
+				NextLinkedStateAsset = Override->GetStateTree();
+				NextLinkedStateParameterOverride = &Override->GetParameters();
+
+				STATETREE_LOG(VeryVerbose, TEXT("%hs: In state '%s', overriding linked asset '%s' with '%s'. '%s' using StateTree '%s'."),
+					__FUNCTION__,
+					*GetSafeStateName(*NextFrame, NextStateHandle),
+					*GetFullNameSafe(NextState.LinkedAsset),
+					*GetFullNameSafe(NextLinkedStateAsset),
+					*GetNameSafe(&Owner),
+					*GetFullNameSafe(NextFrame->StateTree)
+				);
+			}
 		}
 	}
 
@@ -6986,10 +7038,6 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 			CopyBatchWithValidation(NextParentFrame, *NextFrame, NextStateParametersView, NextState.ParameterBindingsBatch);
 		}
 	}
-
-	const bool bIsTargetState = InternalArgs.MissingStatesToReachTarget.Num() <= 1;
-	const bool bShouldPrerequisitesBeChecked = Args.Behavior != ESelectStateBehavior::Forced
-		&& (bIsTargetState || NextState.bCheckPrerequisitesWhenActivatingChildDirectly);
 
 	// Check if the events are accepted.
 	TArray<FStateTreeSharedEvent, TInlineAllocator<FStateTreeEventQueue::MaxActiveEvents>> StateSelectionEvents;
@@ -7042,31 +7090,8 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		StateSelectionEvents.Add(FStateTreeSharedEvent());
 	}
 
-	bool bShouldCreateNewState = true;
-	const bool bIsNextTargetStateInActiveStates = !bNewFrameCreated
-		&& InternalArgs.MissingActiveStates.Num() > 0
-		&& InternalArgs.MissingActiveStates[0].GetStateHandle() == NextStateHandle
-		&& InternalArgs.MissingActiveStates[0].GetFrameID() == NextFrame->FrameID;
-	if (EnumHasAnyFlags(Args.SelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates | EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
-	{
-		bShouldCreateNewState = false;
-		if (EnumHasAllFlags(Args.SelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
-		{
-			// Request a new state if it doesn't match the previous states or if the state is completed.
-			bShouldCreateNewState = !bIsNextTargetStateInActiveStates || NextFrame->ActiveTasksStatus.GetStatus(NextState).IsCompleted();
-		}
-		if (EnumHasAnyFlags(Args.SelectionRules, EStateTreeStateSelectionRules::ReselectedStateCreatesNewStates))
-		{
-			bShouldCreateNewState = bShouldCreateNewState || bIsTargetState || !bIsNextTargetStateInActiveStates;
-		}
-	}
-	else
-	{
-		bShouldCreateNewState = !bIsNextTargetStateInActiveStates;
-	}
-
 	// Add the state to the selected list. It will be removed if the selection fails.
-	if (bShouldCreateNewState)
+	if (bCreateNewState)
 	{
 		OutSelectionResult->SelectedStates.Emplace(NextFrame->FrameID, FActiveStateID(Storage.GenerateUniqueId()), NextStateHandle);
 		OnExitScope.bStateAdded = true;
@@ -7155,7 +7180,7 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		}
 
 		const FSelectStateInternalArguments NewInternalArgs = FSelectStateInternalArguments{
-			.MissingActiveStates = bShouldCreateNewState ? TArrayView<const FActiveState>() : InternalArgs.MissingActiveStates.Mid(1),
+			.MissingActiveStates = bCreateNewState ? TArrayView<const FActiveState>() : InternalArgs.MissingActiveStates.Mid(1),
 			.MissingSourceFrameID = FActiveFrameID(),
 			.MissingSourceStates = TArrayView<const FActiveState>(),
 			.MissingStatesToReachTarget = bIsTargetState ? TArrayView<const FStateHandleContext>() : InternalArgs.MissingStatesToReachTarget.Mid(1)
@@ -7163,12 +7188,12 @@ bool FStateTreeExecutionContext::SelectStateInternal(
 		if (NextState.Type == EStateTreeStateType::Linked)
 		{
 			// MissingStatesToReachTarget can include a linked state and the frame needs to be constructed (if needed).
-			OnExitScope.bSucceededToSelectState = SelectStateInternal_Linked(Args, NewInternalArgs, OutSelectionResult, NextFrame->StateTree, NextState, bShouldCreateNewState);
+			OnExitScope.bSucceededToSelectState = SelectStateInternal_Linked(Args, NewInternalArgs, OutSelectionResult, NextFrame->StateTree, NextState, bCreateNewState);
 		}
 		else if (NextState.Type == EStateTreeStateType::LinkedAsset)
 		{
 			// MissingStatesToReachTarget can include a linked asset state and the frame needs to be constructed (if needed).
-			OnExitScope.bSucceededToSelectState = SelectStateInternal_LinkedAsset(Args, NewInternalArgs, OutSelectionResult, NextFrame->StateTree, NextState, NextLinkedStateAsset, bShouldCreateNewState);
+			OnExitScope.bSucceededToSelectState = SelectStateInternal_LinkedAsset(Args, NewInternalArgs, OutSelectionResult, NextFrame->StateTree, NextState, NextLinkedStateAsset, bCreateNewState);
 		}
 		else if (!bIsTargetState)
 		{
@@ -7333,7 +7358,7 @@ namespace UE::StateTree::ExecutionContext::Private
 	}
 
 	FStateTreeExecutionFrame* SelectedFrameLinkedFrame(FStateTreeExecutionState& Exec,
-		const bool bShouldCreateNewState,
+		const bool bCreateNewState,
 		TConstArrayView<const UE::StateTree::FActiveState> MatchingActiveStates,
 		const FExecutionFrameHandle& LinkStateFrameHandle,
 		const EStateTreeStateSelectionRules StateSelectionRules
@@ -7342,7 +7367,7 @@ namespace UE::StateTree::ExecutionContext::Private
 		check(LinkStateFrameHandle.IsValid());
 
 		FStateTreeExecutionFrame* Result = nullptr;
-		if (!bShouldCreateNewState)
+		if (!bCreateNewState)
 		{
 			// Get the next frame ID
 			if (ensure(MatchingActiveStates.Num() >= 1))
@@ -7371,7 +7396,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_Linked(
 	const TSharedRef<FSelectStateResult>& OutSelectionResult,
 	TNotNull<const UStateTree*> NextStateTree,
 	const FCompactStateTreeState& TargetState,
-	bool bShouldCreateNewState)
+	bool bCreateNewState)
 {
 	using namespace UE::StateTree;
 	using namespace UE::StateTree::ExecutionContext;
@@ -7435,7 +7460,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_Linked(
 	}
 
 	// Do we have an existing frame.
-	FStateTreeExecutionFrame* SelectedFrame = SelectedFrameLinkedFrame(Exec, bShouldCreateNewState, InternalArgs.MissingActiveStates, LinkStateFrameHandle, Args.SelectionRules);
+	FStateTreeExecutionFrame* SelectedFrame = SelectedFrameLinkedFrame(Exec, bCreateNewState, InternalArgs.MissingActiveStates, LinkStateFrameHandle, Args.SelectionRules);
 	if (SelectedFrame && !SelectedFrame->HasRoot(LinkStateFrameHandle))
 	{
 		if (Args.Behavior == ESelectStateBehavior::Forced)
@@ -7515,7 +7540,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 	TNotNull<const UStateTree*> NextStateTree,
 	const FCompactStateTreeState& NextState,
 	const UStateTree* NextLinkedStateAsset,
-	bool bShouldCreateNewState)
+	bool bCreateNewState)
 {
 	using namespace UE::StateTree;
 	using namespace UE::StateTree::ExecutionContext;
@@ -7602,7 +7627,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_LinkedAsset(
 	// Do we have an existing frame.
 	// Do not use the transition override selection rules. A transition outside the frame should not impact the current frame.
 	const EStateTreeStateSelectionRules StateSelectionRules = LinkStateFrameHandle.GetStateTree()->GetStateSelectionRules();
-	FStateTreeExecutionFrame* SelectedFrame = SelectedFrameLinkedFrame(Exec, bShouldCreateNewState, InternalArgs.MissingActiveStates, LinkStateFrameHandle, StateSelectionRules);
+	FStateTreeExecutionFrame* SelectedFrame = SelectedFrameLinkedFrame(Exec, bCreateNewState, InternalArgs.MissingActiveStates, LinkStateFrameHandle, StateSelectionRules);
 	if (SelectedFrame && !SelectedFrame->HasRoot(LinkStateFrameHandle))
 	{
 		if (Args.Behavior == ESelectStateBehavior::Forced)
