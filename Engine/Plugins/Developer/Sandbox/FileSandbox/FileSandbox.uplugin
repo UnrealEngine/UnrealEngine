@@ -20,6 +20,11 @@
 			"Name": "FileSandboxCore",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "FileSandboxUI",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	]
 }
