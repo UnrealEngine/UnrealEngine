@@ -11,6 +11,38 @@
 
 #include "JsonSchema/JsonSchemaGenerator.h"
 
+
+// Expected values.
+
+static const FString ExpectedTestFloatDescription = FString(TEXT("TestFloatDesc"));
+static constexpr float ExpectedTestFloatMinimum = -101.0f;
+static constexpr float ExpectedTestFloatMaximum = 102.0f;
+
+static const FString ExpectedTestIntDescription = FString(TEXT("TestIntDesc"));
+static constexpr int32 ExpectedTestIntMinimum = -201;
+static constexpr int32 ExpectedTestIntMaximum = 202;
+
+static const FString ExpectedTestBoolDescription = FString(TEXT("TestBoolDesc"));
+
+static const FString ExpectedTestEnumDescription = FString(TEXT("TestEnumDesc"));
+static const TArray<FString> ExpectedTestEnumValues = {TEXT("Zero"), TEXT("One")};
+
+static const FString ExpectedTestStringDescription = FString(TEXT("TestStringDesc"));
+
+static const FString ExpectedTestNestedStructADescription = FString(TEXT("TestNestedStructADesc"));
+static const FString ExpectedTestNestedStructBDescription = FString(TEXT("TestNestedStructBDesc"));
+static const FString ExpectedTestNestedStructCDescription = FString(TEXT("TestNestedStructCDesc"));
+static const FString ExpectedTestNestedStructDDescription = FString(TEXT("TestNestedStructDDesc"));
+
+static const FString ExpectedTestFuncDescription = FString(TEXT("TestFuncDesc"));
+static const FString ExpectedTestFuncWorldContext = FString(TEXT("TestFuncParamWorldContextObject"));
+static const FString ExpectedTestFuncParamFloatDescription = FString(TEXT("TestFuncParamFloatDesc"));
+static const FString ExpectedTestFuncParamWorldContextObjectDescription = FString(TEXT("TestFuncParamWorldContextObjectDesc"));
+static const FString ExpectedTestFuncReturnValueDescription = FString(TEXT("TestFuncReturnValueDesc"));
+
+
+// Tests.
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 // JsonSchema functions are currently marker 'deprecated' as they are still 'experimental'.
