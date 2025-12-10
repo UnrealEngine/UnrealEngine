@@ -84,6 +84,7 @@
 #include "DepthCopy.h"
 #include "SingleLayerWaterRendering.h"
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
+#include "HighResScreenshot.h"
 
 CSV_DECLARE_CATEGORY_EXTERN(LightCount);
 
@@ -180,8 +181,21 @@ static FMobileCustomDepthStencilUsage GetCustomDepthStencilUsage(const FViewInfo
 				}
 			}
 		}
+		
+		FHighResScreenshotConfig& Config = GetHighResScreenshotConfig();
+
+		// If the highres screenshot UI is open and we're not taking a highres screenshot this frame
+		if (
+	#if WITH_EDITOR
+			Config.bDisplayCaptureRegion ||
+	#endif	
+			GIsHighResScreenshot)
+		{
+			CustomDepthStencilUsage.bUsesCustomDepthStencil |= Config.bMaskEnabled;
+			CustomDepthStencilUsage.bSamplesCustomStencil |= Config.bMaskEnabled;
+		}
 	}
-	
+
 	return CustomDepthStencilUsage;
 }
 
