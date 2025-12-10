@@ -5140,7 +5140,9 @@ class AUTORTFM_DISABLE FInterpreter
 			});
 			if (Status != AutoRTFM::EContextStatus::OnTrack)
 			{
-				return Context.HandleAutoRTFMFailure(Status).Kind;
+				FOpResult Result = Context.HandleAutoRTFMFailure(Status);
+				V_DIE_UNLESS(Result.IsError());
+				RUNTIME_ERROR(Result.Value);
 			}
 		}
 		V_DIE_UNLESS(ModuleCDO);
@@ -6359,6 +6361,12 @@ public:
 				NativeFrame->BatchedRefs);
 
 			Result = Interpreter.Execute();
+
+			// We must have a concrete effect token when returning to C++, unless we never had one to begin with.
+			if (!NativeFrame->EffectToken.IsPlaceholder())
+			{
+				V_DIE_IF(Interpreter.EffectToken.Get(Context).IsPlaceholder());
+			}
 			NativeFrame->EffectToken = Interpreter.EffectToken.Get(Context);
 		}
 		else if (VNativeFunction* NativeCallee = CalleeValue.DynamicCast<VNativeFunction>())
@@ -6438,6 +6446,11 @@ public:
 			Result = Interpreter.Execute();
 		}
 
+		// We must have a concrete effect token when returning to C++, unless we never had one to begin with.
+		if (!NativeFrame->EffectToken.IsPlaceholder())
+		{
+			V_DIE_IF(Interpreter.EffectToken.Get(Context).IsPlaceholder());
+		}
 		NativeFrame->EffectToken = Interpreter.EffectToken.Get(Context);
 
 		V_DIE_IF(Result == FOpResult::Fail);

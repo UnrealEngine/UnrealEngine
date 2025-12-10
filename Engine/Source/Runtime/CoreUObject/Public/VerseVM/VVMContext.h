@@ -344,11 +344,28 @@ class FPackageScope
 
 public:
 	FPackageScope(const FPackageScope&) = delete;
-	FPackageScope(FPackageScope&&) = delete;
 	FPackageScope& operator=(const FPackageScope&) = delete;
-	FPackageScope& operator=(FPackageScope&&) = delete;
 
 	~FPackageScope() { Impl->SetCurrentPackage(OldPackage); }
+};
+
+class FAssemblerScope
+{
+	friend struct FAccessContext;
+
+	FContextImpl* Impl;
+
+	FAssemblerScope(FContextImpl* InImpl, TArray<TWriteBarrier<VTask>>* LinkTasks)
+		: Impl(InImpl)
+	{
+		Impl->SetCurrentLinkTasks(LinkTasks);
+	}
+
+public:
+	FAssemblerScope(const FAssemblerScope&) = delete;
+	FAssemblerScope& operator=(const FAssemblerScope&) = delete;
+
+	~FAssemblerScope() { Impl->SetCurrentLinkTasks(nullptr); }
 };
 
 // Our barriers need to be able to run without being passed an FAccessContext in some cases, like copy constructors and operator=.
@@ -533,6 +550,16 @@ struct FAccessContext : FContext
 	VPackage* PackageForCell(VCell* Cell)
 	{
 		return GetImpl()->PackageForCell(Cell);
+	}
+
+	[[nodiscard]] FAssemblerScope SetCurrentLinkTasks(TArray<TWriteBarrier<VTask>>* LinkTasks)
+	{
+		return FAssemblerScope(GetImpl(), LinkTasks);
+	}
+
+	void RecordLinkTask(VTask* Task)
+	{
+		GetImpl()->RecordLinkTask(Task);
 	}
 
 protected:

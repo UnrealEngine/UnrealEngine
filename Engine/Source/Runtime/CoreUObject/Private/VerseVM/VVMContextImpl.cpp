@@ -955,6 +955,14 @@ VPackage* FContextImpl::PackageForCell(VCell* Cell)
 	return nullptr;
 }
 
+void FContextImpl::RecordLinkTask(VTask* Task)
+{
+#if WITH_EDITORONLY_DATA
+	FAllocationContext Context(this, EIsInHandshake::No);
+	CurrentLinkTasks->Emplace(Context, Task);
+#endif
+}
+
 FOpResult FAccessContext::HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status)
 {
 	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");

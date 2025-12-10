@@ -843,6 +843,9 @@ void UVerseClass::CallInitInstanceFunctions(UObject* InObj, FObjectInstancingGra
 				});
 			Wrapper.SetEmergentType(Context, EmergentType);
 
+			// TODO: Consider wrapping the constructor/blocks procedure below with a stub that runs UnifyNativeObject?
+			Wrapper.SelfPlaceholder.Set(Context, InObj);
+
 			if (Verse::CVarUObjectLeniency.GetValueOnAnyThread())
 			{
 				Verse::VFunction::Args Arguments{

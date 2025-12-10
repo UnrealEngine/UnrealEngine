@@ -493,6 +493,14 @@ struct FContextImpl
 	void RecordCell(VCell* Cell);
 	VPackage* PackageForCell(VCell* Cell);
 
+	void SetCurrentLinkTasks(TArray<TWriteBarrier<VTask>>* LinkTasks)
+	{
+#if WITH_EDITORONLY_DATA
+		CurrentLinkTasks = LinkTasks;
+#endif
+	}
+	void RecordLinkTask(VTask* Task);
+
 private:
 	friend struct FAccessContext;
 	friend struct FAllocationContext;
@@ -701,6 +709,7 @@ private:
 #if WITH_EDITORONLY_DATA
 	VWeakCellMap* CellToPackage = nullptr;
 	VPackage* CurrentPackage = nullptr;
+	TArray<TWriteBarrier<VTask>>* CurrentLinkTasks = nullptr;
 #endif
 };
 
