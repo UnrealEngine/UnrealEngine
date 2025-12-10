@@ -24,6 +24,7 @@
 #include "SZenServiceStatus.h"
 #include "SZenWorkspaces.h"
 #include "Tasks/Task.h"
+#include "ThirdParty/UECurl.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SButton.h"
@@ -768,6 +769,8 @@ int ZenDashboardMain(const TCHAR* CmdLine)
 
 	// Initialize high DPI mode
 	FSlateApplication::InitHighDPI(true);
+	UE::Curl::FCurlInitializeData CurlInitializeData{};
+	UE::Curl::ConditionalInitialize(CurlInitializeData);
 
 	{
 		// Create the platform slate application (what FSlateApplication::Get() returns)
@@ -805,6 +808,7 @@ int ZenDashboardMain(const TCHAR* CmdLine)
 
 		// Close down the Slate application
 		FSlateApplication::Shutdown();
+		UE::Curl::ConditionalShutdown(CurlInitializeData);
 	}
 
 	return true;
