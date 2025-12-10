@@ -1024,7 +1024,7 @@ struct FMetasoundFrontendClassInput : public FMetasoundFrontendClassVertex
 
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(meta = (DeprecationMessage = "5.5 - Direct access will be revoked and page manipulation limited to public API in future builds. Field has been rolled into DefaultLiterals Array."))
-	FMetasoundFrontendLiteral DefaultLiteral;
+	FMetasoundFrontendLiteral DefaultLiteral = FMetasoundFrontendLiteral::GetInvalid();
 #endif // WITH_EDITORONLY_DATA
 
 	static UE_API bool IsFunctionalEquivalent(const FMetasoundFrontendClassInput& InLHS, const FMetasoundFrontendClassInput& InRHS);
