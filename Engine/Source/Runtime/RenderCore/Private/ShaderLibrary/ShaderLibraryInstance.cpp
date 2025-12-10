@@ -45,7 +45,7 @@ FShaderLibraryInstance* FShaderLibraryInstance::Create(EShaderPlatform InShaderP
 		const FName ShaderFormatName = LegacyShaderPlatformToShaderFormat(InShaderPlatform);
 		FString ShaderFormatAndPlatform = ShaderFormatName.ToString() + TEXT("-") + PlatformName.ToString();
 
-		const FString DestFilePath = GetCodeArchiveFilename(ShaderCodeDir, InLibraryName, FName(ShaderFormatAndPlatform));
+		const FString DestFilePath = GetCodeArchiveFilename(ShaderCodeDir, InLibraryName, FName(ShaderFormatAndPlatform), ESaveToDiskTarget::Staging);
 		TUniquePtr<FArchive> Ar(CreateShaderFileReader(*DestFilePath));
 		if (Ar)
 		{

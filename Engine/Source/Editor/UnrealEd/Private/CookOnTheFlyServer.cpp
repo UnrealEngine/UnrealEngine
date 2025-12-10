@@ -9412,6 +9412,15 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	// call UpdateOplogPackages to report which assets are still referenced, before pruning any no-longer-referenced
 	// shaders from any platforms. We do it in this order because platforms can share shaderformats, so we need to
 	// know if any platform is referencing shaderformat X before we can prune it.
+	if (bCacheShaderLibraries)
+	{
+		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
+		{
+			UE_SCOPED_HIERARCHICAL_COOKTIMER(FinishPopulateShaderLibrary);
+			FinishPopulateShaderLibrary(TargetPlatform, LibraryName, true /* bInitializeReferenceTracking */);
+		}
+	}
+
 	int32 PlatformIndex = 0;
 	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 	{
@@ -9424,12 +9433,6 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 		FPlatformData* PlatformData = PlatformManager->GetPlatformData(TargetPlatform);
 		FAssetRegistryGenerator& Generator = *PlatformData->RegistryGenerator;
-
-		if (bCacheShaderLibraries)
-		{
-			UE_SCOPED_HIERARCHICAL_COOKTIMER(FinishPopulateShaderLibrary);
-			FinishPopulateShaderLibrary(TargetPlatform, LibraryName);
-		}
 
 		TArray<FPackageData*>& CookedPackageDatas = EndCookPlatformData.CookedPackageDatas;
 		TArray<FPackageData*>& IgnorePackageDatas = EndCookPlatformData.IgnorePackageDatas;

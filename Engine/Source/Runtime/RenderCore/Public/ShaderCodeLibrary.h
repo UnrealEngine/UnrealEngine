@@ -348,7 +348,7 @@ struct FShaderLibraryCooker
 
 	/** Finishes collection of data that should be in the named code library. This includes loading data from a previous iterative cook. */
 	static RENDERCORE_API void FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name, FString const& SandboxDestinationPath,
-		FString const& SandboxMetadataPath);
+		FString const& SandboxMetadataPath, bool bInitializeReferenceTracking = false);
 
 	/** Called by the cooker to report which assets are referenced in the current cook or in incrementalcook oplog. */
 	static RENDERCORE_API void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context);

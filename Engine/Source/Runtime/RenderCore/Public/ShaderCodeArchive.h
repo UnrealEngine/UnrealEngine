@@ -26,6 +26,10 @@
 #include "UObject/NameTypes.h"
 
 #if WITH_EDITOR
+#include "Templates/Function.h"
+#endif
+
+#if WITH_EDITOR
 class FCbFieldView;
 class FCbWriter;
 #endif
@@ -98,15 +102,15 @@ enum class ECookShaderLibrarySource : uint8
 {
 	/** The data is provided by compilation that executed during the current cook; this is the most up-to-date. */
 	CurrentCook = 0,
+
 	/** The current cook is a DLC cook and the data being provided came from the basegame cook. */
 	PatchBase,
+
 	/** The data was written to the ShaderLibrary artifacts in a previous incremental cook. */
 	PreviousIncremental,
-	Count,
 };
- 
-}
 
+} // namespace ShaderCodeArchive
 #endif // WITH_EDITOR
 
 // Portion of shader code archive that's serialize to disk
@@ -171,11 +175,13 @@ public:
 		{
 			TArray<FSHAHash> ShaderMaps;
 			ECookShaderLibrarySource LatestSource = ECookShaderLibrarySource::PreviousIncremental;
-			// These reference flags are transient, intialized to false, and are read/written only during end of cook.
+			// These reference flags are transient. By default they are initialized to true, for shaderlibraries that do not use
+			// reference tracking such as the global shader library. When tracking references, we initialize them to false.
+			// These flags are read/written only during end of cook.
 			/** Set to true if the Asset is needed either for incremental cook or for staging, and should therefore not be pruned. */
-			bool bReferencedByOplog = false;
+			bool bReferencedByOplog = true;
 			/** Set to true if the Asset is needed for runtime and staging, and should therefore be added to the staging artifacts. */
-			bool bReferencedByStaging = false;
+			bool bReferencedByStaging = true;
 
 			/** this->LatestSource = NewestOf(LatestSource, InCookSource). */
 			void MergeSource(ECookShaderLibrarySource InCookSource);
@@ -201,8 +207,10 @@ public:
 		TMap<FSHAHash, FShaderMapAssetPaths> ShaderMapToAssets;
 		TMap<FName, FAssociatedAssetData> AssetToShaderMaps;
 	};
+
 private:
 	FShaderMapAssetAssociations ShaderMapAssetAssociations;
+
 public:
 	FShaderMapAssetAssociations& GetShaderMapAssetAssociations();
 	const FShaderMapAssetAssociations& GetShaderMapAssetAssociations() const;
@@ -212,6 +220,7 @@ public:
 
 	struct FShaderTypeHashes
 	{
+		/** Most of the time, this will only contain one element. But some shaders are deduplicated to two or more shader types. */
 		TArray<uint64> Data;
 
 		friend FArchive& operator<<(FArchive& Ar, FShaderTypeHashes& Ref)
@@ -372,7 +381,11 @@ public:
 	RENDERCORE_API void SaveAssetInfo(FArchive& Ar);
 	RENDERCORE_API bool LoadAssetInfo(const FString& Filename, ECookShaderLibrarySource CookSource = ECookShaderLibrarySource::CurrentCook);
 	RENDERCORE_API bool LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySource CookSource = ECookShaderLibrarySource::CurrentCook);
+	UE_DEPRECATED(5.8, "Use CreateFromFilteredAssets instead")
 	RENDERCORE_API void CreateAsChunkFrom(const FSerializedShaderArchive& Parent, const TSet<FName>& PackagesInChunk, TArray<int32>& OutShaderCodeEntriesNeeded);
+
+	using FAssetFilterFunctionRef = TFunctionRef<bool(FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData& AssetData)>;
+	RENDERCORE_API void CreateFromFilteredAssets(const FSerializedShaderArchive& Parent, TArray<int32>& OutShaderCodeEntriesNeeded, FAssetFilterFunctionRef ShouldKeepAsset);
 	RENDERCORE_API void CollectStatsAndDebugInfo(FDebugStats& OutDebugStats, FExtendedDebugStats* OutExtendedDebugStats);
 	RENDERCORE_API void DumpContentsInPlaintext(FString& OutText) const;
 	RENDERCORE_API friend FCbWriter& operator<<(FCbWriter& Writer, const FSerializedShaderArchive& Archive);
