@@ -115,7 +115,7 @@ namespace AudioModulationInsights
 				{
 					"Name",
 					{
-						LOCTEXT("ControlBus_NameColumnDisplayName", "Name"),
+						LOCTEXT("ControlBus_NameColumnDisplayName", "Control Bus Name"),
 						[](const IDashboardDataViewEntry& InData) { return ControlBusPrivate::CastEntry(InData).GetDisplayNameAsFText(); },
 						nullptr	/* GetIconName */,
 						false /* bDefaultHidden */,
@@ -125,7 +125,7 @@ namespace AudioModulationInsights
 				{
 					"ParameterName",
 					{
-						LOCTEXT("ControlBus_ParamNameColumnDisplayName", "Parameter"),
+						LOCTEXT("ControlBus_ParamNameColumnDisplayName", "Modulation Parameter"),
 						[](const IDashboardDataViewEntry& InData) { return FText::FromString(ControlBusPrivate::CastEntry(InData).ParamName); },
 						nullptr	/* GetIconName */,
 						false /* bDefaultHidden */,
