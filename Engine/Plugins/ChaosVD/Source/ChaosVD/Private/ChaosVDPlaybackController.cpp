@@ -12,8 +12,8 @@
 #include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 #include "Misc/MessageDialog.h"
 #include "Settings/ChaosVDGeneralSettings.h"
+#include "Trace/ChaosVDTraceManager.h"
 #include "Trace/ChaosVDTraceProvider.h"
-#include "TraceSessionsManager.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "Widgets/SChaosVDTimelineWidget.h"
 
@@ -86,7 +86,7 @@ void FChaosVDPlaybackController::DeInitialize()
 	bInitialized = false;
 }
 
-bool FChaosVDPlaybackController::LoadChaosVDRecordingFromTraceSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor)
+bool FChaosVDPlaybackController::LoadChaosVDRecordingFromTraceSession(const FChaosVDTraceSessionDescriptor& InSessionDescriptor)
 {
 	if (!ensure(InSessionDescriptor.IsValid()))
 	{
@@ -98,7 +98,7 @@ bool FChaosVDPlaybackController::LoadChaosVDRecordingFromTraceSession(const UE::
 		UnloadCurrentRecording();
 	}
 
-	if (const TSharedPtr<const TraceServices::IAnalysisSession> TraceSession = FChaosVDModule::Get().GetTraceSessionsManager()->GetSession(InSessionDescriptor.SessionName))
+	if (const TSharedPtr<const TraceServices::IAnalysisSession> TraceSession = FChaosVDModule::Get().GetTraceManager()->GetSession(InSessionDescriptor.SessionName))
 	{
 		if (const FChaosVDTraceProvider* ChaosVDProvider = TraceSession->ReadProvider<FChaosVDTraceProvider>(FChaosVDTraceProvider::ProviderName))
 		{

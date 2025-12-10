@@ -2,10 +2,11 @@
 
 #pragma once
 
-#include "Async/AsyncWork.h"
+#include "CoreMinimal.h"
 #include "ChaosVDPlaybackControllerInstigator.h"
 #include "ChaosVDPlaybackControllerObserver.h"
 #include "ContentBrowserDataMenuContexts.h"
+#include "Async/AsyncWork.h"
 #include "Framework/Docking/TabManager.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "TraceServices/Model/Log.h"
@@ -13,6 +14,7 @@
 
 #include "SChaosVDRecordedLogBrowser.generated.h"
 
+struct FChaosVDTraceSessionDescriptor;
 class FTabManager;
 class FChaosVDEngine;
 class SChaosVDLogBrowserToolbar;

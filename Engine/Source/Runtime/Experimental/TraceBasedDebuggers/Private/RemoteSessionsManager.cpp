@@ -16,6 +16,8 @@
 #define TRACE_BASED_DEBUGGERS_WITHOUT_TRACE 0
 #endif
 
+DEFINE_LOG_CATEGORY(LogTraceBasedDebuggers)
+
 namespace UE::TraceBasedDebuggers
 {
 const FGuid FRemoteSessionsManager::AllRemoteSessionsWrapperGUID = FGuid::NewGuid();
@@ -498,10 +500,6 @@ void FRemoteSessionsManager::HandleRecordingStatusUpdateMessage(const FRecording
 			return;
 		}
 
-		// Update recording state before broadcasting so listeners can use the information to only
-		// process request from their debugger Id.
-		SessionInfoPtr->LastKnownRecordingState = Message;
-
 		if (bLastKnownDebuggerIsRecording != Message.bIsRecording)
 		{
 			if (Message.bIsRecording)
@@ -513,6 +511,8 @@ void FRemoteSessionsManager::HandleRecordingStatusUpdateMessage(const FRecording
 				RecordingStoppedDelegate.Broadcast(SessionInfoPtr);
 			}
 		}
+
+		SessionInfoPtr->LastKnownRecordingState = Message;
 	}
 	else
 	{

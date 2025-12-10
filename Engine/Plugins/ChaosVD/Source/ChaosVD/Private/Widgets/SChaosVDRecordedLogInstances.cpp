@@ -2,14 +2,14 @@
 
 #include "SChaosVDRecordedLogInstances.h"
 
-#include "Application/SlateApplicationBase.h"
 #include "ChaosVDEngine.h"
 #include "ChaosVDModule.h"
 #include "ChaosVDStyle.h"
 #include "SChaosVDRecordedLogBrowser.h"
-#include "TraceSessionsManager.h"
-#include "Widgets/Docking/SDockTab.h"
+#include "Application/SlateApplicationBase.h"
+#include "Trace/ChaosVDTraceManager.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
@@ -20,8 +20,8 @@ SChaosVDRecordedLogInstances::~SChaosVDRecordedLogInstances()
 
 	if (TSharedPtr<FChaosVDEngine> EngineInstance = EngineInstanceWeakPtr.Pin())
 	{
-		EngineInstance->OnTraceSessionOpened().RemoveAll(this);
-		EngineInstance->OnTraceSessionClosed().RemoveAll(this);
+		EngineInstance->OnSessionOpened().RemoveAll(this);
+		EngineInstance->OnSessionClosed().RemoveAll(this);
 	}
 }
 
@@ -43,21 +43,20 @@ void SChaosVDRecordedLogInstances::Construct(const FArguments& InArgs, const TSh
 		]
 	];
 
-	InEngineInstance->OnTraceSessionClosed().AddSP(this, &SChaosVDRecordedLogInstances::HandleSessionClosed);
-	InEngineInstance->OnTraceSessionOpened().AddSP(this, &SChaosVDRecordedLogInstances::HandleSessionOpened);
+	InEngineInstance->OnSessionClosed().AddSP(this, &SChaosVDRecordedLogInstances::HandleSessionClosed);
+	InEngineInstance->OnSessionOpened().AddSP(this, &SChaosVDRecordedLogInstances::HandleSessionOpened);
 
-	using namespace UE::TraceBasedDebuggers;
-	TArrayView<FTraceSessionDescriptor> SessionDescriptors = InEngineInstance->GetTraceSessionDescriptors();
+	TArrayView<FChaosVDTraceSessionDescriptor> SessionDescriptors = InEngineInstance->GetCurrentSessionDescriptors();
 	if (!SessionDescriptors.IsEmpty())
 	{
-		for (const FTraceSessionDescriptor& SessionDescriptor : SessionDescriptors)
+		for (const FChaosVDTraceSessionDescriptor& SessionDescriptor : SessionDescriptors)
 		{
 			HandleSessionOpened(SessionDescriptor);
 		}
 	}
 }
 
-void SChaosVDRecordedLogInstances::HandleSessionOpened(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor)
+void SChaosVDRecordedLogInstances::HandleSessionOpened(const FChaosVDTraceSessionDescriptor& InSessionDescriptor)
 {
 	FName TabID = GetAvailableTabID();
 
@@ -66,7 +65,7 @@ void SChaosVDRecordedLogInstances::HandleSessionOpened(const UE::TraceBasedDebug
 	InstancesTabManager->TryInvokeTab(TabID);
 }
 
-void SChaosVDRecordedLogInstances::HandleSessionClosed(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor)
+void SChaosVDRecordedLogInstances::HandleSessionClosed(const FChaosVDTraceSessionDescriptor& InSessionDescriptor)
 {
 	if (TWeakPtr<SDockTab>* ActiveTabForSessionPtrPtr = ActiveTabsBySessionName.Find(InSessionDescriptor.SessionName))
 	{

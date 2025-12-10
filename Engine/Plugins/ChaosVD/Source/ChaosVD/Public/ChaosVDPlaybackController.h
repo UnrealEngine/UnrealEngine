@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -13,16 +13,12 @@
 struct FChaosVDPlaybackEngineSnapshot;
 class IChaosVDPlaybackControllerInstigator;
 class UChaosVDCoreSettings;
+struct FChaosVDTraceSessionDescriptor;
 struct FChaosVDTrackInfo;
 class FChaosVDScene;
 struct FChaosVDRecording;
 class FChaosVDPlaybackController;
 class FString;
-
-namespace UE::TraceBasedDebuggers
-{
-struct FTraceSessionDescriptor;
-}
 
 enum class EChaosVDPlaybackButtonsID : uint8;
 
@@ -128,12 +124,7 @@ public:
 	void DeInitialize();
 
 	/** Loads a recording using a CVD Trace Session Descriptor */
-	bool LoadChaosVDRecordingFromTraceSession(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor);
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.8, "Use the version taking UE::TraceBasedDebuggers::FTraceSessionDescriptor in parameter")
-	bool LoadChaosVDRecordingFromTraceSession(const struct FChaosVDTraceSessionDescriptor& InSessionDescriptor);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	bool LoadChaosVDRecordingFromTraceSession(const FChaosVDTraceSessionDescriptor& InSessionDescriptor);
 
 	/** Unloads the currently loaded recording
 	 * @param UnloadOptions Options flags to change the steps performed during the unload
