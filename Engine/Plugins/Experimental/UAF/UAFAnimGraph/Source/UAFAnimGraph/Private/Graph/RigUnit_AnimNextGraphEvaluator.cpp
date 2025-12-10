@@ -10,6 +10,7 @@
 
 namespace UE::UAF::Private
 {
+	static FRWLock GRegisteredGraphEvaluatorMethodsLock;
 	static TMap<uint32, FAnimNextGraphEvaluatorExecuteDefinition> GRegisteredGraphEvaluatorMethods;
 
 	TArray<FRigVMFunctionArgument> GetGraphEvaluatorFunctionArguments(const FAnimNextGraphEvaluatorExecuteDefinition& ExecuteDefinition)
@@ -80,12 +81,15 @@ void FRigUnit_AnimNextGraphEvaluator::RegisterExecuteMethod(const FAnimNextGraph
 {
 	using namespace UE::UAF::Private;
 
-	if (GRegisteredGraphEvaluatorMethods.Contains(ExecuteDefinition.Hash))
 	{
-		return;	// Already registered
-	}
+		UE::TWriteScopeLock WriteLock(GRegisteredGraphEvaluatorMethodsLock);
+		if (GRegisteredGraphEvaluatorMethods.Contains(ExecuteDefinition.Hash))
+		{
+			return;	// Already registered
+		}
 
-	GRegisteredGraphEvaluatorMethods.Add(ExecuteDefinition.Hash, ExecuteDefinition);
+		GRegisteredGraphEvaluatorMethods.Add(ExecuteDefinition.Hash, ExecuteDefinition);
+	}
 
 	const FString FullExecuteMethodName = FString::Printf(TEXT("FRigUnit_AnimNextGraphEvaluator::%s"), *ExecuteDefinition.MethodName);
 
@@ -97,5 +101,6 @@ const FAnimNextGraphEvaluatorExecuteDefinition* FRigUnit_AnimNextGraphEvaluator:
 {
 	using namespace UE::UAF::Private;
 
+	UE::TWriteScopeLock ReadLock(GRegisteredGraphEvaluatorMethodsLock);
 	return GRegisteredGraphEvaluatorMethods.Find(ExecuteMethodHash);
 }
