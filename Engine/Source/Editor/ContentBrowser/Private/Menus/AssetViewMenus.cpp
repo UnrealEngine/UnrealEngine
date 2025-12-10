@@ -279,7 +279,8 @@ FDelayedAutoRegisterHelper SAssetView::AssetViewOptionsMenuRegistration(
 							"ThumbnailSize",
 							FToolUIActionChoice(),
 							Private::GetThumbnailSizeWidget(),
-							FNewToolMenuDelegate::CreateSPLambda(AssetView, CreateThumbnailSizeSubMenu)
+							FNewToolMenuDelegate::CreateSPLambda(AssetView, CreateThumbnailSizeSubMenu),
+							false
 						));
 
 						ThumbnailSection.AddMenuEntry(
