@@ -1,25 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using AutomationTool;
-using EpicGames.Core;
-using ImageMagick;
-using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
-using System.CommandLine.Parsing;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Diagnostics;
+using AutomationTool;
+using System.Threading;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Reflection;
+using ImageMagick;
+using UnrealBuildTool;
+using EpicGames.Core;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
-using UnrealBuildBase;
-using UnrealBuildTool;
-using static AutomationTool.CommandUtils;
+using Microsoft.Extensions.Logging;
 using Logging = Microsoft.Extensions.Logging;
+
+using static AutomationTool.CommandUtils;
+using UnrealBuildBase;
 
 namespace Gauntlet
 {
@@ -2832,19 +2832,9 @@ namespace Gauntlet
 
 		public LongProcessResult(string Command, string Args, ERunOptions Options, OutputFilterCallbackType OutputCallback = null, string WorkingDir = null, string LocalCache = null)
 		{
-			Create(Command, CommandLineParser.SplitCommandLine(Args), Options, OutputCallback, WorkingDir, LocalCache);
-		}
-
-		public LongProcessResult(string Command, IEnumerable<string> Args, ERunOptions Options, OutputFilterCallbackType OutputCallback = null, string WorkingDir = null, string LocalCache = null)
-		{
-			Create(Command, Args, Options, OutputCallback, WorkingDir, LocalCache);
-		}
-
-		protected void Create(string Command, IEnumerable<string> Args, ERunOptions Options, OutputFilterCallbackType OutputCallback = null, string WorkingDir = null, string LocalCache = null)
-		{
 			ExitCode = -1;
 			Logger = null;
-			LocalCachePath = string.IsNullOrEmpty(LocalCache) ? ProcessUtils.LocalLogsPath : Path.Combine(LocalCache, "Logs");
+			LocalCachePath = string.IsNullOrEmpty(LocalCache)? ProcessUtils.LocalLogsPath : Path.Combine(LocalCache, "Logs");
 			ProcSyncObject = new object();
 			OutputSyncObject = new object();
 			OutputFilterCallback = OutputCallback;
@@ -2854,7 +2844,7 @@ namespace Gauntlet
 				StartInfo.WorkingDirectory = WorkingDir;
 			}
 			AppName = Path.GetFileNameWithoutExtension(StartInfo.FileName);
-			CommandLine = $"{Path.GetFileName(StartInfo.FileName)} {string.Join(' ', Args)}";
+			CommandLine = $"{Path.GetFileName(StartInfo.FileName)} {Args}";
 			if (!Options.HasFlag(ERunOptions.NoLoggingOfRunCommand))
 			{
 				Log.Info("Running: {CommandLine}", CommandLine);
@@ -2888,16 +2878,6 @@ namespace Gauntlet
 			}
 
 			RegisterProcessExit();
-		}
-
-		private void ResolveArguments(string[] Args)
-		{
-
-		}
-
-		private void ResolveArguments(string Args)
-		{
-
 		}
 
 		private void TryCreateLogFile()

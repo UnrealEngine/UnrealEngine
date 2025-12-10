@@ -13,7 +13,6 @@ using AutomationTool;
 using UnrealBuildTool;
 using static AutomationTool.CommandUtils;
 using System.Threading;
-using System.CommandLine.Parsing;
 
 /** IOS General Notes:
  *
@@ -810,26 +809,14 @@ namespace Gauntlet
 			Log.Info("Launching {0} on {1}", Install.Name, this);
 			Log.Verbose(IOSInstall.CommandLine);
 
-			string[] LaunchCommand;
 			ILongProcessResult AppProcess;
 			if (UseDeviceCtl)
 			{
 				// device process launch	base command
 				// --terminate-existing		exit any existing forms of the app
-				// --environment-variables	json blob of envvars to set
 				// --console				pipe process stdout to devicectl, also holds onto the process until exit instead of immediate exit
 				// --device					device to run on
-				LaunchCommand =
-				[
-					"device",
-					"process",
-					"launch",
-					"--terminate-existing",
-					"--environment-variables", $"{{\"OS_ACTIVITY_DT_MODE\":\"enable\"}}",
-					"--console",
-					"--device", UUID,
-					IOSInstall.PackageName
-				];
+				string LaunchCommand = string.Format("device process launch --terminate-existing --console --device {0} {1}", UUID, IOSInstall.PackageName);
 				AppProcess = ExecuteDevicectlCommandNoWait(LaunchCommand, AdditionalOptions: ERunOptions.SpewIsVerbose, LocalCache: IOSInstall.Device.LocalCachePath);
 			}
 			else
@@ -844,7 +831,7 @@ namespace Gauntlet
 				// -m		Skip installation
 				// -I		Non-interactive mode, just launch and end launch process when app process ends
 				// -b		path to bundle to run
-				LaunchCommand = ["-m", "-I", "-b", IOSInstall.AppPath];
+				string LaunchCommand = string.Format("-m -I -b \"{0}\"", IOSInstall.AppPath);
 				AppProcess = ExecuteIOSDeployCommandNoWait(LaunchCommand, LocalCache: IOSInstall.Device.LocalCachePath);
 			}
 
@@ -879,11 +866,6 @@ namespace Gauntlet
 
 		public static ILongProcessResult ExecuteIOSDeployCommandNoWait(string CommandLine, ERunOptions AdditionalOptions = ERunOptions.None, string LocalCache = null, bool bQuiet = false)
 		{
-			return ExecuteIOSDeployCommandNoWait(CommandLineParser.SplitCommandLine(CommandLine), AdditionalOptions, LocalCache, bQuiet);
-		}
-
-		public static ILongProcessResult ExecuteIOSDeployCommandNoWait(IEnumerable<string> CommandLine, ERunOptions AdditionalOptions = ERunOptions.None, string LocalCache = null, bool bQuiet = false)
-		{
 			string IOSDeploy = Path.Combine(Globals.UnrealRootDir, "Engine/Extras/ThirdPartyNotUE/ios-deploy/bin/ios-deploy");
 			return ExecuteDeploymentCommandNoWait(IOSDeploy, CommandLine, null, AdditionalOptions, LocalCache, bQuiet);
 		}
@@ -916,13 +898,6 @@ namespace Gauntlet
 		public static ILongProcessResult ExecuteDevicectlCommandNoWait(string CommandLine, ERunOptions AdditionalOptions = ERunOptions.None, string LocalCache = null, bool bQuiet = false)
 		{
 			CommandLine = string.Format("devicectl {0}", CommandLine);
-			string XCRun = "/usr/bin/xcrun";
-			return ExecuteDeploymentCommandNoWait(XCRun, CommandLine, AdditionalOptions: AdditionalOptions, LocalCache: LocalCache, bQuiet: bQuiet);
-		}
-
-		public static ILongProcessResult ExecuteDevicectlCommandNoWait(string[] CommandLine, ERunOptions AdditionalOptions = ERunOptions.None, string LocalCache = null, bool bQuiet = false)
-		{
-			CommandLine = ["devicectl", ..CommandLine];
 			string XCRun = "/usr/bin/xcrun";
 			return ExecuteDeploymentCommandNoWait(XCRun, CommandLine, AdditionalOptions: AdditionalOptions, LocalCache: LocalCache, bQuiet: bQuiet);
 		}
@@ -999,11 +974,6 @@ namespace Gauntlet
 
 		public static ILongProcessResult ExecuteDeploymentCommandNoWait(string Executable, string CommandLine, string WorkingDir = null, ERunOptions AdditionalOptions = ERunOptions.None, string LocalCache = null, bool bQuiet = false)
 		{
-			return ExecuteDeploymentCommandNoWait(Executable, CommandLineParser.SplitCommandLine(CommandLine), WorkingDir, AdditionalOptions, LocalCache, bQuiet);
-		}
-
-		public static ILongProcessResult ExecuteDeploymentCommandNoWait(string Executable, IEnumerable<string> CommandLine, string WorkingDir = null, ERunOptions AdditionalOptions = ERunOptions.None, string LocalCache = null, bool bQuiet = false)
-		{
 			if (!AdditionalOptions.HasFlag(ERunOptions.UseShellExecute) && !File.Exists(Executable))
 			{
 				throw new AutomationException("Unable to find deployment binary at {0}", Executable);
@@ -1011,7 +981,7 @@ namespace Gauntlet
 
 			if (!bQuiet)
 			{
-				Log.Info("{DeploymentExecutable} executing '{Command}'", Executable, string.Join(' ', CommandLine));
+				Log.Info("{DeploymentExecutable} executing '{Command}'", Executable, CommandLine);
 			}
 
 			ERunOptions RunOptions = ERunOptions.NoWaitForExit | AdditionalOptions;
