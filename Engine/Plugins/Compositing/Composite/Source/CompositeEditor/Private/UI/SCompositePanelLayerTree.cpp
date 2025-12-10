@@ -1111,6 +1111,97 @@ void SCompositePanelLayerTree::SelectCompositeActors(const TArray<TWeakObjectPtr
 	}
 }
 
+void SCompositePanelLayerTree::SelectObjects(const TArray<UObject*>& InObjects)
+{
+	if (!TreeView.IsValid())
+	{
+		return;
+	}
+
+	TreeView->ClearSelection();
+
+	bool bSelectionChanged = false;
+	
+	// Silence the normal invoke of selection changes in the tree. A single, bulk selection change will be invoked after all objects are selected
+	TGuardValue<bool> SilenceSelectionChangesGuard(bSilenceSelectionChanges, true);
+	for (const UObject* Object : InObjects)
+	{
+		if (const ACompositeActor* CompositeActor = Cast<ACompositeActor>(Object))
+		{
+			FCompositeActorTreeItemPtr* TreeItem = CompositeActorTreeItems.FindByPredicate([&CompositeActor](const FCompositeActorTreeItemPtr& InTreeItem)
+			{
+				return InTreeItem.IsValid() && InTreeItem->CompositeActor == CompositeActor;
+			});
+
+			if (TreeItem)
+			{
+				TreeView->SetItemSelection(*TreeItem, true);
+				bSelectionChanged = true;
+			}
+		}
+		else if (const UCompositeLayerBase* CompositeLayer = Cast<UCompositeLayerBase>(Object))
+		{
+			FCompositeActorTreeItemPtr* TreeItem = nullptr;
+			for (const FCompositeActorTreeItemPtr& ActorTreeItem : CompositeActorTreeItems)
+			{
+				if (!ActorTreeItem.IsValid())
+				{
+					continue;
+				}
+
+				TreeItem = ActorTreeItem->Children.FindByPredicate([&CompositeLayer](const FCompositeActorTreeItemPtr& InTreeItem)
+				{
+					return InTreeItem.IsValid() && InTreeItem->HasValidCompositeLayer() && InTreeItem->GetCompositeLayer() == CompositeLayer;
+				});
+
+				if (TreeItem)
+				{
+					break;
+				}
+			}
+
+			if (TreeItem)
+			{
+				TreeView->SetItemSelection(*TreeItem, true);
+				bSelectionChanged = true;
+			}
+		}
+	}
+
+	if (bSelectionChanged)
+	{
+		InvokeLayerSelectionChanged();
+	}
+}
+
+TArray<UObject*> SCompositePanelLayerTree::GetSelectedObjects()
+{
+	TArray<UObject*> SelectedObjects;
+
+	if (TreeView.IsValid())
+	{
+		TArray<FCompositeActorTreeItemPtr> SelectedTreeItems = TreeView->GetSelectedItems();
+		for (const FCompositeActorTreeItemPtr& TreeItem : SelectedTreeItems)
+		{
+			if (!TreeItem.IsValid())
+			{
+				continue;
+			}
+
+			if (TreeItem->HasValidCompositeLayer())
+			{
+				SelectedObjects.Add(TreeItem->GetCompositeLayer());
+			}
+			else if (TreeItem->CompositeActor.IsValid())
+			{
+				SelectedObjects.Add(TreeItem->CompositeActor.Get());
+			}
+		}
+	}
+	
+	return SelectedObjects;
+}
+
 float SCompositePanelLayerTree::GetMinimumHeight() const
 {
 	// Calculate the number of rows the tree view should be displaying
@@ -1724,11 +1815,14 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 
 void SCompositePanelLayerTree::OnLayerSelectionChanged(FCompositeActorTreeItemPtr InTreeItem, ESelectInfo::Type SelectInfo)
 {
-	if (bSilenceSelectionChanges)
+	if (!bSilenceSelectionChanges)
 	{
-		return;
+		InvokeLayerSelectionChanged();
 	}
-	
+}
+
+void SCompositePanelLayerTree::InvokeLayerSelectionChanged()
+{
 	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
 	
 	TArray<UObject*> SelectedLayers;

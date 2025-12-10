@@ -17,6 +17,7 @@ public:
 	UE_API virtual TSet<UClass*> GetObjectClassesToFilter() const override;
 	UE_API virtual TSet<TSubclassOf<AActor>> GetObjectClassesToPlace() const override;
 	UE_API virtual TArray<AActor*> FindAssociatedActors(AActor* InActor) const override;
+	UE_API virtual TArray<FObjectMixerEditorActorSubObject> GetActorSubObjects(AActor* InActor) const override;
 	UE_API virtual bool IsActorAssociated(AActor* Actor, AActor* AssociatedActor) const override;
 	UE_API virtual bool HasCustomDropHandling(const ISceneOutlinerTreeItem& DropTarget) const override;
 	UE_API virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;

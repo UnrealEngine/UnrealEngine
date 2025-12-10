@@ -1056,6 +1056,61 @@ FReply SCompositePassTree::OnKeyDown(const FGeometry& MyGeometry, const FKeyEven
 	return FReply::Unhandled();
 }
 
+void SCompositePassTree::SelectPasses(const TArray<UCompositePassBase*>& InPasses)
+{
+	if (!TreeView.IsValid())
+	{
+		return;
+	}
+	
+	TreeView->ClearSelection();
+
+	for (UCompositePassBase* Pass : InPasses)
+	{
+		for (const FPassTreeItemPtr& TreeItem : FilteredPassTreeItems)
+		{
+			if (!TreeItem.IsValid())
+			{
+				continue;
+			}
+			
+			FPassTreeItemPtr* TreeItemToSelect = TreeItem->Children.FindByPredicate([Pass](const FPassTreeItemPtr& ChildItem)
+			{
+				return ChildItem.IsValid() && ChildItem->HasValidPassIndex() && ChildItem->GetPass() == Pass;
+			});
+
+			if (TreeItemToSelect)
+			{
+				TreeView->SetItemSelection(*TreeItemToSelect, true);
+			}
+		}
+	}
+}
+
+TArray<UCompositePassBase*> SCompositePassTree::GetSelectedPasses() const
+{
+	TArray<UCompositePassBase*> SelectedPasses;
+	
+	if (TreeView.IsValid())
+	{
+		TArray<FPassTreeItemPtr> SelectedItems = TreeView->GetSelectedItems();
+		for (const FPassTreeItemPtr& SelectedItem : SelectedItems)
+		{
+			if (!SelectedItem.IsValid())
+			{
+				continue;
+			}
+
+			if (UCompositePassBase* Pass = SelectedItem->GetPass())
+			{
+				SelectedPasses.Add(Pass);
+			}
+		}
+	}
+
+	return SelectedPasses;
+}
+
 TArray<TObjectPtr<UCompositePassBase>>& SCompositePassTree::GetPassList(TWeakObjectPtr<UCompositeLayerPlate> InPlate, EPassType InPassType)
 {
 	check(InPlate.IsValid());

@@ -32,12 +32,19 @@ struct FObjectMixerEditorListRowUObject : ISceneOutlinerTreeItem
 	/** Constant identifier for this tree item */
 	const FObjectKey ID;
 
+	/** If the UObject list row should be displayed as part of a container, this is the container's property name in this object's outer */
+	FName ContainerProperty = NAME_None;
+
+	/** If true, the mixer displays rows for all of this object's parents up to its owning actor; otherwise, it is parented directly to its owning actor */
+	bool bIncludeObjectStack = false;
+	
 	/* Begin ISceneOutlinerTreeItem Implementation */
 	static UE_API const FSceneOutlinerTreeItemType Type;
 	UE_API virtual FString GetDisplayString() const override;
 	virtual bool CanInteract() const override { return true; }
 	virtual bool IsValid() const override { return !ObjectSoftPtr.IsNull(); }
 	virtual FSceneOutlinerTreeItemID GetID() const override { return ID; }
+	virtual TSharedRef<SWidget> GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow) override;
 	/* End ISceneOutlinerTreeItem Implementation */
 };
 
