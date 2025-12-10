@@ -62,6 +62,7 @@ FCookBodySetupInfo::FCookBodySetupInfo() :
 	bCookTriMesh(false),
 	bSupportUVFromHitResults(false),
 	bSupportFaceRemap(false),
+	bSupportVertexRemap(true),
 	bTriMeshError(false)
 {
 }
@@ -139,6 +140,7 @@ UBodySetup::UBodySetup(const FObjectInitializer& ObjectInitializer)
 	bGenerateMirroredCollision = true;
 	bGenerateNonMirroredCollision = true;
 	bSupportUVsAndFaceRemap = false;
+	bSupportVertexRemap = true;
 	DefaultInstance.SetObjectType(ECC_PhysicsBody);
 #if WITH_EDITORONLY_DATA
 	BuildScale_DEPRECATED = 1.0f;
@@ -326,6 +328,7 @@ void UBodySetup::GetCookInfo(FCookBodySetupInfo& OutCookInfo, EPhysXMeshCookFlag
 			OutCookInfo.TriMeshCookFlags = CookFlags;
 
 			OutCookInfo.bSupportFaceRemap = bSupportUVsAndFaceRemap;
+			OutCookInfo.bSupportVertexRemap = bSupportVertexRemap;
 		}
 		else
 		{
@@ -1522,6 +1525,11 @@ void UBodySetup::GetGeometryDDCKey(FString& OutString) const
 	if (bSupportUVsAndFaceRemap)
 	{
 		OutString += FString("_1");
+	}
+
+	if (!bSupportVertexRemap)
+	{
+		OutString += FString("_V");
 	}
 }
 

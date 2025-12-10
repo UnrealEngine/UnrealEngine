@@ -323,8 +323,17 @@ namespace Chaos
 					}
 				}
 
-				TUniquePtr<TArray<int32>> OutFaceRemapPtr = MakeUnique<TArray<int32>>(OutFaceRemap);
-				TUniquePtr<TArray<int32>> OutVertexRemapPtr = Chaos::TriMeshPerPolySupport ? MakeUnique<TArray<int32>>(OutVertexRemap) : nullptr;
+				
+				TUniquePtr<TArray<int32>> OutFaceRemapPtr = InParams.bSupportFaceRemap ? MakeUnique<TArray<int32>>(OutFaceRemap) : nullptr;
+				TUniquePtr<TArray<int32>> OutVertexRemapPtr = (InParams.bSupportVertexRemap && Chaos::TriMeshPerPolySupport) ? MakeUnique<TArray<int32>>(OutVertexRemap) : nullptr;
+				if (!OutFaceRemapPtr)
+				{
+					OutFaceRemap.Empty();
+				}
+				if (!OutVertexRemapPtr)
+				{
+					OutVertexRemap.Empty();
+				}
 				Chaos::FTriangleMeshImplicitObject::FBuildSettings MeshBuildSettings;
 				MeshBuildSettings.PerFaceBounds = InParams.TriangleMeshDesc.bReducedMemoryRepresentation ? Chaos::FTrimeshBVH::EPerFaceBoundsRepresentation::Byte : Chaos::FTrimeshBVH::EPerFaceBoundsRepresentation::VectorizedFloat;
 				constexpr bool bCullsBackFaceRaycast = false;
@@ -333,7 +342,10 @@ namespace Chaos
 				OutTriangleMeshes.Emplace(TriangleMesh);
 
 				// Propagate remapped indices from the FTriangleMeshImplicitObject back to the remap array
-				CopyUpdatedFaceRemapFromTriangleMesh(*TriangleMesh, OutFaceRemap);
+				if (InParams.bSupportFaceRemap)
+				{
+					CopyUpdatedFaceRemapFromTriangleMesh(*TriangleMesh, OutFaceRemap);
+				}
 			};
 
 			if(FinalVerts.Num() < TNumericLimits<uint16>::Max())

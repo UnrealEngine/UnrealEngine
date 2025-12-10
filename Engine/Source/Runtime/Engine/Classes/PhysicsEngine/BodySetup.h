@@ -115,6 +115,9 @@ struct FCookBodySetupInfo
 	/** Whether to support face remap, needed for physical material masks */
 	bool bSupportFaceRemap;
 
+	/** Whether to support vertex remap, needed for skeletal mesh per-poly collision and any other FBodyInstance::UpdateTriMeshVertices calls */
+	bool bSupportVertexRemap;
+
 	/** Error generating cook info for trimesh*/
 	bool bTriMeshError;
 };
@@ -193,6 +196,14 @@ class UBodySetup : public UBodySetupCore
 	 */
 	UPROPERTY()
 	uint8 bSupportUVsAndFaceRemap:1;
+
+	/**
+	 * If true, the physics triangle mesh will store the vertex remap table. This is needed
+	 * to support skeletal mesh per-poly collision, and any other FBodyInstance::UpdateTriMeshVertices calls.
+	 * Both this flag and the p.Chaos.TriMeshPerPolySupport cvar must be true for the vertex remap table to be set.
+	 */
+	UPROPERTY()
+	uint8 bSupportVertexRemap:1;
 
 	/** Flag used to know if we have created the physics convex and tri meshes from the cooked data yet */
 	uint8 bCreatedPhysicsMeshes:1;
