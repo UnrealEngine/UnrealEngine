@@ -271,9 +271,9 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 
 	if (bImportStaticMeshes && (CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None || CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_StaticMesh))
 	{
-		if (bCombineStaticMeshes)
+		if (CombineStaticMeshesBehavior != EInterchangeCombineStaticMeshesBehavior::DoNotCombine)
 		{
-			// Combine all the static meshes
+			// Combine static meshes based on the selected combine behavior
 
 			bool bFoundMeshes = false;
 			{
@@ -294,6 +294,24 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 						TArray<FString>& TranslatedNodes = MeshUidsPerLodIndex.FindOrAdd(LodIndex);
 						for (const UInterchangeBaseNode* BaseNode : SceneNodeContainer.BaseNodes)
 						{
+							switch (CombineStaticMeshesBehavior)
+							{
+							case EInterchangeCombineStaticMeshesBehavior::VisibleOnly:
+								if (const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(BaseNode))
+								{
+									bool bIsActorVisible;
+									if (SceneNode->GetCustomActorVisibility(bIsActorVisible) && !bIsActorVisible)
+									{
+										continue;
+									}
+								}
+
+							case EInterchangeCombineStaticMeshesBehavior::All:
+								// Falls Through...
+							default:
+								break;
+							}
+							
 							TranslatedNodes.Add(BaseNode->GetUniqueID());
 						}
 					}

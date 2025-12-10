@@ -109,7 +109,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 			CommonMeshesProperties->VertexColorImportOption = EInterchangeVertexColorImportOption::IVCIO_Ignore;
 			bImportSkeletalMeshes = false;
 			bImportStaticMeshes = true;
-			bCombineStaticMeshes = true;
+			CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::All;
 			bBuildNanite = false;
 			LodGroup = NAME_None;
 			bCollision = false;
@@ -132,7 +132,7 @@ void UInterchangeGenericMeshPipeline::AdjustSettingsForContext(const FInterchang
 					CommonMeshesProperties->ForceAllMeshAsType = EInterchangeForceMeshType::IFMT_StaticMesh;
 					CommonMeshesProperties->bAutoDetectMeshType = false;
 					bImportSkeletalMeshes = false;
-					bCombineStaticMeshes = true;
+					CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::All;
 					LodGroup = NAME_None;
 					bSupportFaceRemap = false;
 					bCollision = false;
@@ -261,7 +261,7 @@ bool UInterchangeGenericMeshPipeline::IsPropertyChangeNeedRefresh(const FPropert
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bImportStaticMeshes),
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bImportSkeletalMeshes),
 		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bCreatePhysicsAsset),
-		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, bCombineStaticMeshes)
+		GET_MEMBER_NAME_CHECKED(UInterchangeGenericMeshPipeline, CombineStaticMeshesBehavior),
 	};
 	
 	if (NeedRefreshProperties.Contains(PropertyChangedEvent.GetPropertyName()))
@@ -398,6 +398,15 @@ void UInterchangeGenericMeshPipeline::PostLoad()
 	if(!bImportCollision_DEPRECATED)
 	{
 		bCollision = bImportCollision_DEPRECATED;
+	}
+
+	if (!bCombineStaticMeshes_DEPRECATED)
+	{
+		CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::DoNotCombine;
+	}
+	else if (bCombineStaticMeshes_DEPRECATED)
+	{
+		CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::All;
 	}
 }
 

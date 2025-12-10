@@ -27,6 +27,16 @@ class UInterchangeStaticMeshFactoryNode;
 class UInterchangeStaticMeshLodDataNode;
 class UPhysicsAsset;
 
+UENUM(BlueprintType)
+enum class EInterchangeCombineStaticMeshesBehavior : uint8
+{
+	All UMETA(DisplayName="Combine All", Tooltip="Combine all the meshes into a single static mesh"),
+	
+	VisibleOnly UMETA(DisplayName = "Combine Visible Meshes Only", Tooltip="Skip adding the hidden meshes to the combined Static Mesh"),
+
+	DoNotCombine UMETA(DisplayName = "Do Not Combine Static Meshes", Tooltip = "All Static Meshes will be imported as individual assets")
+};
+
 /* Hide drop down will make sure the class is not showing in the class picker */
 UCLASS(MinimalAPI, BlueprintType, hidedropdown)
 class UInterchangeGenericMeshPipeline : public UInterchangePipelineBase
@@ -51,9 +61,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes")
 	bool bImportStaticMeshes = true;
 
-	/** If enabled, all translated static mesh nodes will be imported as a single static mesh. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes")
-	bool bCombineStaticMeshes = false;
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage = "bCombineStaticMeshes is no longer used. Use CombineStaticMeshesBehavior"))
+	bool bCombineStaticMeshes_DEPRECATED = false;
+
+	/** Specifies the behavior for combining static meshes into a single static mesh. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta=(DisplayName = "Combine Static Meshes"))
+	EInterchangeCombineStaticMeshesBehavior CombineStaticMeshesBehavior = EInterchangeCombineStaticMeshesBehavior::DoNotCombine;
 
 	/** The LOD group that will be assigned to this mesh. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Static Meshes", meta=(DisplayName = "LOD Group"), meta = (ReimportRestrict = "true"))
