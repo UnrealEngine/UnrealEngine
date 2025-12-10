@@ -45,6 +45,27 @@ namespace HordeServer.Jobs
 	/// </summary>
 	public class JobCollection : IJobCollection
 	{
+		/// <summary>
+		/// Ease of use struct used to pass telemetry context for job telemetry.
+		/// </summary>
+		internal struct TelemetryContext
+		{
+			/// <summary>
+			/// The job that relates to the telemetry.
+			/// </summary>
+			internal IJob Job { get; set; }
+
+			/// <summary>
+			/// The build config object to use when deriving telemetry sinks.
+			/// </summary>
+			internal IOptionsMonitor<BuildConfig> BuildConfig { get; set; }
+
+			/// <summary>
+			/// The telemetry writer used to publish telemetry.
+			/// </summary>
+			internal ITelemetryWriter TelemetryWriter { get; set; }
+		}
+
 		class Job : IJob
 		{
 			readonly JobCollection _collection;
@@ -783,7 +804,7 @@ namespace HordeServer.Jobs
 		const int MaxRetries = 2;
 
 		readonly IMongoCollection<JobDocument> _jobs;
-		
+
 		[SuppressMessage("CodeQuality", "IDE0052:Remove unread private members")]
 		readonly MongoIndex<JobDocument> _streamThenTemplateThenCreationTimeIndex;
 		readonly MongoIndex<JobDocument> _startedByBisectTaskIdIndex;
@@ -1725,7 +1746,8 @@ namespace HordeServer.Jobs
 			// Update the state of dependent jobsteps
 			if (refreshDependentJobSteps)
 			{
-				RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+				IJob jobObject = CreateJobObject(jobDocument, graph);
+				RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id), new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 				RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 			}
 
@@ -2078,7 +2100,8 @@ namespace HordeServer.Jobs
 				}
 			}
 
-			RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id));
+			IJob jobObject = CreateJobObject(jobDocument, graph);
+			RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id), new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 			RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 
 			return await TryUpdateAsync(jobDocument, updateBuilder.Combine(updates), cancellationToken);
@@ -2105,7 +2128,7 @@ namespace HordeServer.Jobs
 		/// <param name="graph">The graph definition for this job</param>
 		/// <param name="logger">Logger for output messages</param>
 		/// <param name="jobAudit"></param>
-		private static void CreateBatches(JobDocument job, IGraph graph, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+		private void CreateBatches(JobDocument job, IGraph graph, ILogger logger, IAuditLogChannel<JobId> jobAudit)
 		{
 			UpdateBatches(job, graph, new List<UpdateDefinition<JobDocument>>(), logger, jobAudit);
 		}
@@ -2118,7 +2141,7 @@ namespace HordeServer.Jobs
 		/// <param name="updates">List of updates for the job</param>
 		/// <param name="logger">Logger for updates</param>
 		/// <param name="jobAudit"></param>
-		static void UpdateBatches(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+		void UpdateBatches(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
 		{
 			UpdateDefinitionBuilder<JobDocument> updateBuilder = Builders<JobDocument>.Update;
 
@@ -2128,7 +2151,8 @@ namespace HordeServer.Jobs
 			updates.Add(updateBuilder.Set(x => x.NextSubResourceId, job.NextSubResourceId));
 
 			// Update all the dependencies
-			RefreshDependentJobSteps(job, graph, new List<UpdateDefinition<JobDocument>>(), logger, jobAudit);
+			IJob jobObject = CreateJobObject(job, graph);
+			RefreshDependentJobSteps(job, graph, new List<UpdateDefinition<JobDocument>>(), logger, jobAudit, new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 			RefreshJobPriority(job, updates, logger, jobAudit);
 		}
 
@@ -2573,7 +2597,8 @@ namespace HordeServer.Jobs
 		/// <param name="updates">List of updates to the job</param>
 		/// <param name="logger">Logger instance</param>
 		/// <param name="jobAudit"></param>
-		static void RefreshDependentJobSteps(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit)
+		/// <param name="telemetryContext">Context object used in telemetry constuction, and emissions.</param>
+		static void RefreshDependentJobSteps(JobDocument job, IGraph graph, List<UpdateDefinition<JobDocument>> updates, ILogger logger, IAuditLogChannel<JobId> jobAudit, TelemetryContext? telemetryContext = null)
 		{
 			// Update the batches
 			UpdateDefinitionBuilder<JobDocument> updateBuilder = Builders<JobDocument>.Update;
@@ -2601,6 +2626,25 @@ namespace HordeServer.Jobs
 							{
 								newState = JobStepState.Skipped;
 								newOutcome = JobStepOutcome.Failure;
+
+								// [TEMPORARY][START] This explicit emission of a skipped job step ref should be removed upon UE-357024.
+								try
+								{
+									if (telemetryContext != null && telemetryContext.Value.BuildConfig.CurrentValue.TryGetStream(job.StreamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
+									{
+										JobStepRefTelemetry? telemetry = JobStepRefTelemetry.ConstructJobStepRefTelemetryFromJob(telemetryContext.Value.Job, batchIdx, stepIdx, newOutcome, newState);
+
+										if (telemetry != null)
+										{
+											telemetryContext.Value.TelemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, telemetry);
+										}
+									}
+								}
+								catch (Exception ex)
+								{
+									logger.LogError(ex, "Unable to create synthesized job step ref telemetry.");
+								}
+								// [TEMPORARY][END] This explicit emission of a skipped job step ref should be removed upon UE-357024.
 							}
 							else if (!steps.Any(x => !x.AbortRequested && JobStepExtensions.IsPendingState(x.State)))
 							{

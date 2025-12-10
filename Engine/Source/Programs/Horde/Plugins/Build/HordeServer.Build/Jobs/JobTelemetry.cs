@@ -2,6 +2,8 @@
 
 using System.ComponentModel.DataAnnotations.Schema;
 using EpicGames.Analytics.Telemetry;
+using EpicGames.Horde.Agents;
+using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
@@ -513,6 +515,234 @@ namespace HordeServer.Jobs
 			Label = name;
 			Outcome = outcome;
 			State = state;
+		}
+	}
+	/// <summary>
+	/// Record used for Job Step Ref telemetry. Models a Job Step Ref.
+	/// </summary>
+	public record JobStepRefTelemetry
+	{
+		/// <summary>
+		/// The telemetry event name.
+		/// </summary>
+		public string EventName { get; init; }
+
+		/// <summary>
+		/// The schema version of the telemetry.
+		/// </summary>
+		public int SchemaVersion { get; init; }
+
+		/// <summary>
+		/// The job step ref id.
+		/// </summary>
+		public string Id { get; init; }
+
+		/// <summary>
+		/// The job id.
+		/// </summary>
+		public string JobId { get; init; }
+
+		/// <summary>
+		/// The batch id.
+		/// </summary>
+		public string BatchId { get; init; }
+
+		/// <summary>
+		/// The step id.
+		/// </summary>
+		public string StepId { get; init; }
+
+		/// <summary>
+		/// The init time of the batch.
+		/// </summary>
+		public float BatchInitTime { get; init; }
+
+		/// <summary>
+		/// The wait time of the batch.
+		/// </summary>
+		public float BatchWaitTime { get; init; }
+
+		/// <summary>
+		/// The commit id.
+		/// </summary>
+		public string? Change { get; init; }
+
+		/// <summary>
+		/// The job name.
+		/// </summary>
+		public string JobName { get; init; }
+
+		/// <summary>
+		/// The step finish time.
+		/// </summary>
+		public DateTime? FinishTime { get; init; }
+
+		/// <summary>
+		/// The owning job's start time.
+		/// </summary>
+		public DateTime? JobStartTime { get; init; }
+
+		/// <summary>
+		/// The step name.
+		/// </summary>
+		public string StepName { get; init; }
+
+		/// <summary>
+		/// The step state.
+		/// </summary>
+		public JobStepState? State { get; init; }
+
+		/// <summary>
+		/// The step outcome.
+		/// </summary>
+		public JobStepOutcome? Outcome { get; init; }
+
+		/// <summary>
+		/// The pool id of the associated agent.
+		/// </summary>
+		public PoolId? PoolId { get; init; }
+
+		/// <summary>
+		/// The start time of the step.
+		/// </summary>
+		public DateTime? StartTime { get; init; }
+
+		/// <summary>
+		/// The stream id.
+		/// </summary>
+		public StreamId StreamId { get; init; }
+
+		/// <summary>
+		/// The template id of the owning job.
+		/// </summary>
+		public TemplateId TemplateId { get; init; }
+
+		/// <summary>
+		/// The id of the agent that ran the step.
+		/// </summary>
+		public AgentId? AgentId { get; init; }
+
+		/// <summary>
+		/// Whether issues have been updated or not.
+		/// </summary>
+		public bool UpdateIssues { get; init; }
+
+		/// <summary>
+		/// The duration of the step.
+		/// </summary>
+		public double? Duration { get; init; }
+
+		/// <summary>
+		/// The default event name.
+		/// </summary>
+		public const string DefaultEventName = "State.JobStepRef";
+
+		/// <summary>
+		/// Current schema version.
+		/// </summary>
+		public static readonly int CurrentSchemaVersion = 2;
+
+		/// <summary>
+		/// Constructor.
+		/// </summary>
+		/// <param name="id">The job step ref id.</param>
+		/// <param name="jobId">The job id.</param>
+		/// <param name="batchId">The batch id.</param>
+		/// <param name="stepId">The step id.</param>
+		/// <param name="agentId">The id of the agent that ran the step.</param>
+		/// <param name="batchInitTime">The init time of the batch.</param>
+		/// <param name="batchWaitTime">The wait time of the batch.</param>
+		/// <param name="change">The commit id.</param>
+		/// <param name="finishTime">The step finish time.</param>
+		/// <param name="jobName">The job name.</param>
+		/// <param name="jobStartTime">The owning job's start time.</param>
+		/// <param name="stepName">The step name.</param>
+		/// <param name="state">The step state.</param>
+		/// <param name="outcome">The step outcome.</param>
+		/// <param name="poolId">The pool id of the associated agent.</param>
+		/// <param name="startTime">The start time of the step.</param>
+		/// <param name="streamId">The stream id.</param>
+		/// <param name="templateId">The template id of the owning job.</param>
+		/// <param name="updateIssues">Whether issues have been updated or not.</param>
+		/// <param name="duration">The duration of the step.</param>
+		public JobStepRefTelemetry(string id, string jobId, string batchId, string stepId, AgentId? agentId, float batchInitTime, float batchWaitTime, string? change, DateTime? finishTime, string jobName, DateTime? jobStartTime, string stepName, JobStepState? state, JobStepOutcome? outcome, PoolId? poolId, DateTime? startTime, StreamId streamId, TemplateId templateId, bool updateIssues, double? duration)
+		{
+			EventName = DefaultEventName;
+			SchemaVersion = CurrentSchemaVersion;
+			Id = id;
+			JobId = jobId;
+			BatchId = batchId;
+			StepId = stepId;
+			BatchInitTime = batchInitTime;
+			BatchWaitTime = batchWaitTime;
+			Change = change;
+			FinishTime = finishTime;
+			JobName = jobName;
+			JobStartTime = jobStartTime;
+			StepName = stepName;
+			State = state;
+			Outcome = outcome;
+			PoolId = poolId;
+			StartTime = startTime;
+			StreamId = streamId;
+			TemplateId = templateId;
+			AgentId = agentId;
+			UpdateIssues = updateIssues;
+			Duration = duration;
+		}
+
+		/// <summary>
+		/// Create method used to construct a JobStepRef telemetry event from a job, the provided batch index, and step index. This will take a new outcome and state to use in the telemetry emission.
+		/// </summary>
+		/// <param name="job">The job to use in constructing the telemetry event.</param>
+		/// <param name="batchIdx">The index of the job batch (into the job's batches) to use in constructing the telemetry event.</param>
+		/// <param name="stepIdx">The index of the job step (into the batch's steps) to use in constructing the telemetry event.</param>
+		/// <param name="newOutcome">The job step ref telemetry event's step outcome.</param>
+		/// <param name="newStepState">The job step ref telemetry event's step state.</param>
+		/// <returns>The JobStepRefTelemetry event, null if unable to construct due to invalid parameters.</returns>
+		/// <remarks>Should only be used until full state replication is completed in UE-357021.</remarks>
+		public static JobStepRefTelemetry? ConstructJobStepRefTelemetryFromJob(IJob job, int batchIdx, int stepIdx, JobStepOutcome newOutcome, JobStepState newStepState)
+		{
+			if (batchIdx < 0 || job.Batches.Count <= batchIdx)
+			{
+				return null;
+			}
+
+			IJobStepBatch batch = job.Batches[batchIdx];
+
+			if (stepIdx < 0 || batch.Steps.Count <= stepIdx)
+			{
+				return null;
+			}
+
+			IJobStep step = batch.Steps[stepIdx];
+			JobStepRefId jobStepRefId = new JobStepRefId(job.Id, batch.Id, step.Id);
+			float waitTime = (float)(batch.GetWaitTime() ?? TimeSpan.Zero).TotalSeconds;
+			float initTime = (float)(batch.GetInitTime() ?? TimeSpan.Zero).TotalSeconds;
+
+			JobStepRefTelemetry telemetry = new JobStepRefTelemetry(
+				jobStepRefId.ToString(),
+				job.Id.ToString(),
+				batch.Id.ToString(),
+				step.Id.ToString(),
+				batch.AgentId,
+				initTime,
+				waitTime,
+				job.CommitId?.Name ?? "0",
+				step.FinishTimeUtc,
+				job.Name,
+				job.CreateTimeUtc,
+				step.Name,
+				newStepState,
+				newOutcome,
+				batch.PoolId,
+				step.StartTimeUtc,
+				job.StreamId,
+				job.TemplateId,
+				job.UpdateIssues,
+				(step.FinishTimeUtc != null && step.StartTimeUtc != null) ? (double)(step.FinishTimeUtc.Value - step.StartTimeUtc.Value).TotalSeconds : null);
+
+			return telemetry;
 		}
 	}
 }

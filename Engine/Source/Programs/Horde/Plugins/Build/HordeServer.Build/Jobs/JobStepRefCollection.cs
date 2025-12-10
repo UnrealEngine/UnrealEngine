@@ -11,6 +11,7 @@ using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Telemetry;
 using HordeServer.Utilities;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
@@ -156,37 +157,42 @@ namespace HordeServer.Jobs
 		}
 
 		/// <inheritdoc/>
-		public async Task<IJobStepRef> InsertOrReplaceAsync(JobStepRefId id, string jobName, string stepName, StreamId streamId, TemplateId templateId, CommitIdWithOrder commitId, LogId? logId, PoolId? poolId, AgentId? agentId, JobStepState? state, JobStepOutcome? outcome, bool updateIssues, CommitIdWithOrder? lastSuccess, CommitIdWithOrder? lastWarning, float waitTime, float initTime, DateTime jobStartTimeUtc, DateTime startTimeUtc, DateTime? finishTimeUtc, List<string>? stepMetadata = null)
+		public async Task<IJobStepRef> InsertOrReplaceAsync(JobStepRefId id, string jobName, string stepName, StreamId streamId, TemplateId templateId, CommitIdWithOrder commitId, LogId? logId, PoolId? poolId, AgentId? agentId, JobStepState? state, JobStepOutcome? outcome, bool updateIssues, CommitIdWithOrder? lastSuccess, CommitIdWithOrder? lastWarning, float waitTime, float initTime, DateTime jobStartTimeUtc, DateTime startTimeUtc, DateTime? finishTimeUtc, List<string>? stepMetadata = null, ILogger? logger = null)
 		{
 			JobStepRef newJobStepRef = new JobStepRef(id, jobName, stepName, streamId, templateId, commitId, logId, poolId, agentId, state, outcome, updateIssues, lastSuccess, lastWarning, waitTime, initTime, jobStartTimeUtc, startTimeUtc, finishTimeUtc, stepMetadata);
 			await _jobStepRefs.ReplaceOneAsync(Builders<JobStepRef>.Filter.Eq(x => x.Id, newJobStepRef.Id), newJobStepRef, new ReplaceOptions { IsUpsert = true });
 
-			if (_buildConfig.CurrentValue.TryGetStream(streamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
+			try
 			{
-				_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new
+				if (_buildConfig.CurrentValue.TryGetStream(streamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
 				{
-					EventName = "State.JobStepRef",
-					Id = id.ToString(),
-					JobId = id.JobId.ToString(),
-					BatchId = id.BatchId.ToString(),
-					StepId = id.StepId.ToString(),
-					AgentId = agentId,
-					BatchInitTime = initTime,
-					BatchWaitTime = waitTime,
-					Change = commitId?.Name,
-					FinishTime = finishTimeUtc,
-					JobName = jobName,
-					JobStartTime = jobStartTimeUtc,
-					StepName = stepName,
-					State = state,
-					Outcome = outcome,
-					PoolId = poolId,
-					StartTime = startTimeUtc,
-					StreamId = streamId,
-					TemplateId = templateId,
-					UpdateIssues = updateIssues,
-					Duration = (finishTimeUtc != null) ? (double?)(finishTimeUtc.Value - startTimeUtc).TotalSeconds : null
-				});
+					_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobStepRefTelemetry(
+						id.ToString(),
+						id.JobId.ToString(),
+						id.BatchId.ToString(),
+						id.StepId.ToString(),
+						agentId,
+						initTime,
+						waitTime,
+						commitId?.Name,
+						finishTimeUtc,
+						jobName,
+						jobStartTimeUtc,
+						stepName,
+						state,
+						outcome,
+						poolId,
+						startTimeUtc,
+						streamId,
+						templateId,
+						updateIssues,
+						(finishTimeUtc != null) ? (double?)(finishTimeUtc.Value - startTimeUtc).TotalSeconds : null)
+					);
+				}
+			}
+			catch (Exception ex)
+			{
+				logger?.LogError(ex, "Unable to create job step ref telemetry.");
 			}
 
 			return newJobStepRef;
@@ -248,7 +254,7 @@ namespace HordeServer.Jobs
 			{
 				filter &= filterBuilder.Ne(x => x.Outcome, JobStepOutcome.Failure);
 			}
-			if(!includePreStartAndSkippedStates)
+			if (!includePreStartAndSkippedStates)
 			{
 				filter &= filterBuilder.Ne(x => x.State, JobStepState.Skipped);
 				filter &= filterBuilder.Ne(x => x.State, JobStepState.Ready);
