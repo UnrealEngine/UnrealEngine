@@ -161,6 +161,43 @@ float UUserInterfaceSettings::CalculateScale(FIntPoint Size, bool& bError) const
 	}
 }
 
+uint32 UUserInterfaceSettings::GetFontDisplayDPI() const
+{
+	if (bUseCustomFontDPI)
+	{
+		return CustomFontDPI;
+	}
+	return ConvertToFontDPI(FontDPIPreset);
+}
+
+constexpr uint32 UUserInterfaceSettings::ConvertToFontDPI(EFontDPI inFontDPIEntry)
+{
+	switch (inFontDPIEntry)
+	{
+	case EFontDPI::Unreal:
+		return 96;
+	case EFontDPI::Standard:
+	case EFontDPI::Custom:
+	default:
+		return 72;
+	}
+}
+
+float UUserInterfaceSettings::ConvertFontSizeFromNativeToDisplay(float NativeFontSize) const
+{
+	const float FontDisplayDPI = static_cast<float>(GetFontDisplayDPI());
+	const float DisplayedSize = NativeFontSize * static_cast<float>(FontConstants::RenderDPI) / FontDisplayDPI;
+	return DisplayedSize;
+}
+
+float UUserInterfaceSettings::ConvertFontSizeFromDisplayToNative(float DisplayFontSize) const
+{
+	const float FontDisplayDPI = static_cast<float>(GetFontDisplayDPI());
+	const float NativeSize = DisplayFontSize * FontDisplayDPI / static_cast<float>(FontConstants::RenderDPI);
+	const float RoundedSize = FMath::GridSnap(NativeSize, 0.01f);
+	return RoundedSize;
+}
+
 #if WITH_EDITOR
 FText UUserInterfaceSettings::GetFontDPIDisplayString() const
 {
@@ -180,15 +217,6 @@ FText UUserInterfaceSettings::GetFontDPIDisplayString() const
 	return FText::Format(LOCTEXT("DPI","{DPI} DPI"), Args);
 }
 
-uint32 UUserInterfaceSettings::GetFontDisplayDPI() const
-{
-	if (bUseCustomFontDPI)
-	{
-		return CustomFontDPI;
-	}
-	return ConvertToFontDPI(FontDPIPreset);
-}
-
 constexpr EFontDPI UUserInterfaceSettings::ConvertToEFontDPI(uint32 inFontDPI)
 {
 	switch (inFontDPI)
@@ -196,19 +224,6 @@ constexpr EFontDPI UUserInterfaceSettings::ConvertToEFontDPI(uint32 inFontDPI)
 		case 72: return EFontDPI::Standard;
 		case 96: return EFontDPI::Unreal;
 		default: return EFontDPI::Custom;
-	}
-}
-
-constexpr uint32 UUserInterfaceSettings::ConvertToFontDPI(EFontDPI inFontDPIEntry)
-{
-	switch (inFontDPIEntry)
-	{
-		case EFontDPI::Unreal:
-			return 96;
-		case EFontDPI::Standard:
-		case EFontDPI::Custom:
-		default:
-			return 72;
 	}
 }
 

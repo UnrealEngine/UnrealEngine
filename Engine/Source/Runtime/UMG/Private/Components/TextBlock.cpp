@@ -9,6 +9,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
+#include "Engine/UserInterfaceSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextBlock)
 
@@ -273,6 +274,28 @@ void UTextBlock::SetFontOutlineMaterial(UMaterialInterface* InMaterial)
 {
 	Font.OutlineSettings.OutlineMaterial = InMaterial;
 	SetFont(Font);
+}
+
+void UTextBlock::SetFontSize(float DisplayFontSize)
+{
+	// Convert from your project FontResolution setting DPI to the native default render DPI
+	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>();
+	if (UISettings)
+	{
+
+		Font.Size = UISettings->ConvertFontSizeFromDisplayToNative(DisplayFontSize);
+		SetFont(Font);
+	}
+}
+
+UMG_API float UTextBlock::GetFontSize() const
+{
+	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>();
+	if (UISettings)
+	{
+		return UISettings->ConvertFontSizeFromNativeToDisplay(Font.Size);
+	}
+	return 0.0f;
 }
 
 UMaterialInstanceDynamic* UTextBlock::GetDynamicFontMaterial()
