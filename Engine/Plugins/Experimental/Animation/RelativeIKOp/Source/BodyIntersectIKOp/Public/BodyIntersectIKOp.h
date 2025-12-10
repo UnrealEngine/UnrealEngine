@@ -18,18 +18,6 @@ struct FKSphylElem;
 class UPhysicsAsset;
 class USkeletalMesh;
 
-enum class EBodyIntersectPairType : uint8 
-{
-	SphereSphere,
-	SphereBox,
-	BoxBox,
-	SphereCapsule,
-	BoxCapsule,
-	CapsuleCapsule,
-	
-	Unknown
-};
-
 // Used to hold all debug draw info for convenience
 struct FDebugBodyIntersectDrawInfo
 {
@@ -115,29 +103,11 @@ private:
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 	void SetGoalPosFromCompSpace(FIKRigGoal* Goal, const FTransform& BoneTfm, const FVector& CompSpaceLoc) const;
-
-	static void UpdateShapeScaleForShapeType(const FKShapeElem* ShapeElem, FVector& ShapeScale);
-
-	static double CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, FKShapeElem* TargetShapeElem, FVector& OutDeltaDir);
-	static double CalcSphereSphereShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphereElem* ShapeElem2);
-	static double CalcSphereBoxShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKBoxElem* ShapeElem2);
-	static double CalcSphereCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2);
-	static double CalcBoxBoxShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKBoxElem* ShapeElem1, const FTransform& ShapeTfm2, const FKBoxElem* ShapeElem2);
-	static double CalcBoxCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKBoxElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2);
-	static double CalcCapsuleCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphylElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2);
-
-	static double SegmentDistToAABB(const FVector& A, const FVector& B, const FVector& BoxMin, const FVector& BoxMax, FVector& OutSeg, FVector& OutBox);
-	
-	static double CalcIntersectionDelta(const FVector& TargetPoint, double TargetRadius, const FTransform& ShapeTfm, FKShapeElem* ShapeElem, FVector& OutDeltaDir);
-	static float CalcPointShapeDist(FVector& OutDeltaDir, const FVector& TargetPoint, const FTransform& ShapeTfm, const FKSphereElem* SphereElem);
-	static float CalcPointShapeDist(FVector& OutDeltaDir, const FVector& TargetPoint, const FTransform& ShapeTfm, const FKSphylElem* CapsuleElem);
 	
 	static double CalcShapeSmallRadius(FKShapeElem* ShapeElem);
 	static double CalcShapeAvgRadius(FKShapeElem* ShapeElem);
 
 	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
-
-	static EBodyIntersectPairType CalcBodyIntersectPairType(const FKShapeElem* ShapeElem1, const FKShapeElem* ShapeElem2, bool &NeedInverse);
 
 #if WITH_EDITOR
 public:
