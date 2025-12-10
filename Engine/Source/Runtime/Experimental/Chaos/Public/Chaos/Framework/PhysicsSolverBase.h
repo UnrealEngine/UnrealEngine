@@ -520,18 +520,6 @@ namespace Chaos
 			return bUseCollisionResimCache;
 		}
 
-		UE_DEPRECATED(5.6, "Use SetPhysicsReplication_Internal")
-			void SetPhysicsReplication(FPhysicsReplicationAsync* InPhysicsReplication)
-		{
-			PhysicsReplication_DEPRECATED = InPhysicsReplication;
-		}
-
-		UE_DEPRECATED(5.6, "Use GetPhysicsReplication_Internal which return the interface instead of the implementation")
-			FPhysicsReplicationAsync* GetPhysicsReplication()
-		{
-			return PhysicsReplication_DEPRECATED;
-		}
-
 		void SetPhysicsReplication_Internal(IPhysicsReplicationAsync* InPhysicsReplication)
 		{
 			PhysicsReplicationAsync = InPhysicsReplication;
@@ -824,19 +812,11 @@ namespace Chaos
 			return PhysicsHistoryTimeLength;
 		}
 
-
 		/** Get the number of physics history frames to cache */
 		static int32 GetPhysicsHistoryCount()
 		{
 			const int32 PhysicsHistoryCount = FChaosSolversModule::GetModule()->GetSettingsProvider().GetPhysicsHistoryCount();
 			return PhysicsHistoryCount;
-		}
-
-		UE_DEPRECATED(5.5, "ResimulationErrorThreshold has been renamed, please use GetResimulationErrorPositionThreshold.")
-		static float ResimulationErrorThreshold()
-		{
-			const float ResimulationErrorThreshold = FChaosSolversModule::GetModule()->GetSettingsProvider().GetResimulationErrorPositionThreshold();
-			return ResimulationErrorThreshold;
 		}
 
 		static bool GetResimulationErrorPositionThresholdEnabled()
@@ -955,9 +935,8 @@ namespace Chaos
 
 		TUniquePtr<FRewindData> MRewindData;
 		TUniquePtr<IRewindCallback> MRewindCallback;
-		FPhysicsReplicationAsync* PhysicsReplication_DEPRECATED;
-		IPhysicsReplicationAsync* PhysicsReplicationAsync;
-		IPhysicsReplicationLODAsync* PhysicsReplicationLODAsync;
+		IPhysicsReplicationAsync* PhysicsReplicationAsync = nullptr;
+		IPhysicsReplicationLODAsync* PhysicsReplicationLODAsync = nullptr;
 
 		bool bUseCollisionResimCache;
 
