@@ -146,6 +146,7 @@ struct FNotificationInfo
 		bUseCopyToClipboard(false),
 		WidthOverride(320.0f),
 		bFireAndForget(true),
+		DefaultState(SNotificationItem::CS_None),
 		CheckBoxState(ECheckBoxState::Unchecked),
 		CheckBoxStateChanged(),
 		CheckBoxText(),
@@ -174,6 +175,7 @@ struct FNotificationInfo
 		bUseCopyToClipboard(false),
 		WidthOverride(320.0f),
 		bFireAndForget(true),
+		DefaultState(SNotificationItem::CS_None),
 		CheckBoxState(ECheckBoxState::Unchecked),
 		CheckBoxStateChanged(),
 		CheckBoxText(),
@@ -230,6 +232,9 @@ struct FNotificationInfo
 
 	/** When true the notification will automatically time out after the expire duration. */ 
 	bool bFireAndForget;
+
+	/** Defines what state should this notification have by default */
+	SNotificationItem::ECompletionState DefaultState;
 
 	/** When set this will display a check box on the notification; handles getting the current check box state */
 	TAttribute<ECheckBoxState> CheckBoxState;

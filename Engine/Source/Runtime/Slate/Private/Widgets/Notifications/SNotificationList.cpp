@@ -908,6 +908,11 @@ TSharedRef<SNotificationItem> SNotificationList::AddNotification(const FNotifica
 		{
 			NewItem->ExpireAndFadeout();
 		}
+
+		if (Info.DefaultState != SNotificationItem::ECompletionState::CS_None)
+		{
+			NewItem->SetCompletionState(Info.DefaultState);
+		}
 	}
 	else
 	{
