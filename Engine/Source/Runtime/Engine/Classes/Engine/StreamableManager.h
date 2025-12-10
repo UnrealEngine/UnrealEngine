@@ -17,6 +17,12 @@
 #include "UObject/SoftObjectPtr.h"
 #include "Experimental/StreamableManagerError.h"
 
+#ifndef UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
+#define UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING 0
+#endif
+
+class IStreamableAsyncLoader;
+
 enum class EStreamableProgressType : uint8
 {
 	/** Load progress */
@@ -229,6 +235,11 @@ struct FStreamableHandle : public TSharedFromThis<FStreamableHandle>
 		return bIsCombinedHandle;
 	}
 
+	bool IsUsingJustInTimeAsyncLoader()
+	{
+		return bUseJustInTimeAsyncLoader;
+	}
+
 	/** True if an error occured */
 	bool HasError() const
 	{
@@ -284,6 +295,13 @@ struct FStreamableHandle : public TSharedFromThis<FStreamableHandle>
 	{
 		return Priority;
 	}
+
+	/**
+	 * Set priority (useful to update remaining async loads to a different priority than the handle was created with).
+	 * This only takes affect when using just in time async loading.
+	 * @see bUseJustInTimeAsyncLoader
+	 */
+	ENGINE_API void SetPriority(TAsyncLoadPriority InPriority);
 
 	/** Returns download priority. Only valid if a download has been requested and is not yet complete. */
 	ENGINE_API TOptional<FStreamableDownloadPriority> GetDownloadPriority() const;
@@ -652,6 +670,9 @@ private:
 
 	/** If true, this is a combined handle that depends on child handles. */
 	bool bIsCombinedHandle;
+
+	/** If true, use the JIT async loader when queueing requests */
+	bool bUseJustInTimeAsyncLoader = false;
 };
 
 enum class EStreamableManagerCombinedHandleOptions : uint8 
@@ -699,6 +720,9 @@ struct FStreamableAsyncLoadParams
 	bool bManageActiveHandle = false;
 	/** [optional] If true, the handle will start in a stalled state and will not attempt to actually async load until StartStalledHandle is called on it */
 	bool bStartStalled = false;
+	/** [optional] If true, async load requests will be trickled to the async loader instead of queueing all at once, while continuing to queue subsequent requests as processed on the AsyncLoadingThread */
+	/** Useful for not overloading the async loading queue and if improved control over prioritization/cancellation is needed (remaining requests are queued at updated handle priorities and only if necessary/not cancelled) */
+	bool bUseJustInTimeAsyncLoader = false;
 	/** [optional] EXPERIMENTAL - If present, will attempt to download necessary packages with IoStoreOnDemand */
 	TOptional<FStreamableDownloadParams> DownloadParams;
 };
@@ -895,7 +919,10 @@ private:
 	void FindInMemory(FSoftObjectPath& InOutTarget, struct FStreamable* Existing, UPackage* Package = nullptr);
 	FSoftObjectPath HandleLoadedRedirector(UObjectRedirector* LoadedRedirector, FSoftObjectPath RequestedPath, struct FStreamable* RequestedStreamable);
 	struct FStreamable* FindStreamable(const FSoftObjectPath& Target) const;
-	struct FStreamable* StreamInternal(const FSoftObjectPath& Target, TAsyncLoadPriority Priority, TSharedRef<FStreamableHandle> Handle);
+	struct FStreamable* StreamInternal(const FSoftObjectPath& Target, TAsyncLoadPriority Priority, TSharedRef<FStreamableHandle> Handle, TSharedRef<IStreamableAsyncLoader> AsyncLoader);
+
+	void CancelJITLoadsRecursively(TSharedRef<FStreamableHandle> Handle);
+
 	ENGINE_API UObject* GetStreamed(const FSoftObjectPath& Target) const;
 	void CheckCompletedRequests(const FSoftObjectPath& Target, struct FStreamable* Existing);
 

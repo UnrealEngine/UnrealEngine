@@ -18,6 +18,8 @@
 #include "Tickable.h"
 #include "Serialization/LoadTimeTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/StreamableManagerProfiling.h"
+#include "StreamableAsyncLoader.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
 #include <type_traits>
@@ -74,6 +76,22 @@ static FAutoConsoleVariableRef CVarLogStreamableFailuresAsErrors(
 		TEXT("Log all streamable failures as errors."),
 		ECVF_Default
 	);
+
+static bool GStreamableEnableJITAsyncLoading = false;
+static FAutoConsoleVariableRef CVarStreamableEnableJITAsyncLoading(
+	TEXT("s.StreamableEnableJITAsyncLoading"),
+	GStreamableEnableJITAsyncLoading,
+	TEXT("If enabled, streamable manager will trickle async load requests followed by just in time processing of subsequent requests, providing opportunities for reprioritization/cancels between requests"),
+	ECVF_Default
+);
+
+static bool GStreamableEnableJITAsyncLoadingGlobally = false;
+static FAutoConsoleVariableRef CVarStreamableEnableJITAsyncLoadingGlobally(
+	TEXT("s.StreamableEnableJITAsyncLoadingGlobally"),
+	GStreamableEnableJITAsyncLoadingGlobally,
+	TEXT("If enabled, streamable manager will trickle async load requests regardless of if it was specified in the request parameters"),
+	ECVF_Default
+);
 
 #if !UE_BUILD_SHIPPING
 static FString GStreamableErrorOnRequest;
@@ -706,6 +724,15 @@ EAsyncPackageState::Type FStreamableHandle::WaitUntilComplete(float Timeout, boo
 	// If we have have a timeout we can't call FlushAsyncLoading so use ProcessAsyncLoadingUntilComplete 
 	if (Timeout == 0.0f && !GStreamableFlushAllAsyncLoadRequestsOnWait)
 	{
+#if UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
+		// Below queues pending requests without using the JIT async loader so we can flush these below.
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FStreamableManager::CancelJITLoadsRecursively);
+
+			// Recursively disable JIT loads and enqueue pending async load requests if needed.
+			OwningManager->CancelJITLoadsRecursively(AsShared());
+		}
+#endif // UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
 		TArray<int32> RequestIds = OwningManager->GetAsyncLoadRequestIds(AsShared());
 		FlushAsyncLoading(RequestIds);	
 		if (ensureMsgf(HasLoadCompletedOrStalled(), TEXT("Flushing async loading by request id did not complete loading for streamable handle %s"), *GetDebugName()))
@@ -797,6 +824,11 @@ void FStreamableHandle::SetDebugNameIfEmptyOrDefault(const FString& NewName)
 	{
 		DebugName = NewName;
 	}
+}
+
+void FStreamableHandle::SetPriority(TAsyncLoadPriority InPriority)
+{
+	Priority = InPriority;
 }
 
 TOptional<FStreamableDownloadPriority> FStreamableHandle::GetDownloadPriority() const
@@ -991,6 +1023,8 @@ void FStreamableHandle::CancelHandle()
 		}
 	}
 
+	bUseJustInTimeAsyncLoader = false;
+
 	if (DownloadContext)
 	{
 		// This may destroy DownloadContext if its not pending
@@ -1069,11 +1103,13 @@ void FStreamableHandle::ReleaseHandle()
 		CanceledChildCount = 0;
 
 		OwningManager = nullptr;
+		bUseJustInTimeAsyncLoader = false;
 	}
 	else
 	{
 		// Set to release on complete
 		bReleaseWhenLoaded = true;
+		bUseJustInTimeAsyncLoader = false;
 	}
 }
 
@@ -1146,6 +1182,8 @@ void FStreamableHandle::CompleteLoad()
 	if (IsActive())
 	{
 		bLoadCompleted = true;
+
+		bUseJustInTimeAsyncLoader = false;
 
 		ExecuteDelegate(MoveTemp(CompleteDelegate), AsShared(), MoveTemp(CancelDelegate));
 		UnbindDelegates();
@@ -1486,8 +1524,13 @@ struct FStreamable
 	/** Handles waiting for this to load. Handles may be duplicated with redirectors. */
 	TArray< TSharedRef< FStreamableHandle> > LoadingHandles;
 
+#if UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
+	/** Id for async load request with async loading system */
+	std::atomic<int32> RequestId = INDEX_NONE;
+#else
 	/** Id for async load request with async loading system */
 	int32 RequestId = INDEX_NONE;
+#endif // UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
 
 	/** If this object is currently being loaded */
 	bool bAsyncLoadRequestOutstanding = false;
@@ -1559,6 +1602,9 @@ void RemoveActiveHandle(FStreamable& Streamable, FStreamableHandle& Handle)
 FStreamableManager::FStreamableManager()
 	: FGCObject(EFlags::AddStableNativeReferencesOnly)
 {
+#if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+	FStreamableManagerProfiling::TryInitialize();
+#endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FStreamableManager::OnPreGarbageCollect);
 	bForceSynchronousLoads = false;
 	ManagerName = TEXT("StreamableManager");
@@ -1699,7 +1745,7 @@ FStreamable* FStreamableManager::FindStreamable(const FSoftObjectPath& Target) c
 	return Existing;
 }
 
-FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetName, TAsyncLoadPriority Priority, TSharedRef<FStreamableHandle> Handle)
+FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetName, TAsyncLoadPriority Priority, TSharedRef<FStreamableHandle> Handle, TSharedRef<IStreamableAsyncLoader> AsyncLoader)
 {
 	check(IsInGameThread());
 	UE_LOG(LogStreamableManager, Verbose, TEXT("Asynchronous load %s"), *InTargetName.ToString());
@@ -1712,7 +1758,10 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 		{
 			UE_LOG(LogStreamableManager, Verbose, TEXT("     Already in progress %s"), *TargetName.ToString());
 			check(!Existing->Target); // should not be a load request unless the target is invalid
-			check(Existing->RequestId != INDEX_NONE);
+			check(Existing->RequestId != INDEX_NONE || Existing->ActiveHandles.ContainsByPredicate([](const FStreamableHandle* Handle)
+			{
+				return Handle->bUseJustInTimeAsyncLoader;
+			}));
 			ensure(IsAsyncLoading()); // Nothing should be pending if there is no async loading happening
 
 			// Don't return as we potentially want to sync load it
@@ -1827,17 +1876,77 @@ FStreamable* FStreamableManager::StreamInternal(const FSoftObjectPath& InTargetN
 #if WITH_EDITOR
 				FCookLoadScope CookLoadScope(Handle->GetCookLoadType());
 #endif
-				// This may overwrite an existing request id, this is intentional - see comment above re: cancellation
-				Existing->RequestId = LoadPackageAsync(PackagePath,
-					NAME_None /* PackageNameToCreate */,
-					FLoadPackageAsyncDelegate::CreateSP(Handle, &FStreamableHandle::AsyncLoadCallbackWrapper, TargetName),
-					PKG_None /* InPackageFlags */,
-					INDEX_NONE /* InPIEInstanceID */,
-					Priority /* InPackagePriority */);
+				uint32 RequestStartTime = FPlatformTime::Cycles();
+				TWeakPtr<FStreamableHandle> WeakHandle = Handle;
+				FLoadPackageAsyncDelegate LoadPackageAsyncDelegate = FLoadPackageAsyncDelegate::CreateLambda(
+					[WeakHandle, TargetName, RequestStartTime](const FName& LoadedPackageName, UPackage* LoadedPackage, EAsyncLoadingResult::Type Result)
+					{
+#if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+						double SecondsPassed = double(FPlatformTime::Cycles() - RequestStartTime) * FPlatformTime::GetSecondsPerCycle();
+						FStreamableManagerProfiling::OnStreamableCompleted(SecondsPassed);
+#endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+						if (TSharedPtr<FStreamableHandle> Handle = WeakHandle.Pin())
+						{
+							Handle->AsyncLoadCallbackWrapper(LoadedPackageName, LoadedPackage, Result, TargetName);
+						}
+					});
+
+				FStreamableAsyncLoaderRequestQueuedDelegate RequestQueuedDelegate = FStreamableAsyncLoaderRequestQueuedDelegate::CreateLambda(
+					[WeakHandle, Existing](int32 InRequestID)
+					{
+#if UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+						FStreamableManagerProfiling::OnStreamableQueuedForAsyncLoad();
+#endif // UE_STREAMABLE_MANAGER_PROFILING_ENABLED
+						if (WeakHandle.IsValid())
+						{
+							Existing->RequestId = InRequestID;
+						}
+					});
+
+				AsyncLoader->AddAsyncLoadRequest(
+					PackagePath,
+					MoveTemp(RequestQueuedDelegate),
+					MoveTemp(LoadPackageAsyncDelegate),
+					Handle->GetPriority()
+				);
 			}
 		}
 	}
 	return Existing;
+}
+
+void FStreamableManager::CancelJITLoadsRecursively(TSharedRef<FStreamableHandle> Handle)
+{
+	if (Handle->bUseJustInTimeAsyncLoader)
+	{
+		// JIT loader does not populate StreamableItem RequestIDs until they are queued. This block here will:
+		// 1. Cancel the JIT loader (bUseJustInTimeAsyncLoader = false)
+		// 2. If there are streamables not found in memory, will queue async load requests as normal thus populating their RequestIDs (needed in the next step when flushing).
+		Handle->bUseJustInTimeAsyncLoader = false;
+		for (int32 i = 0; i < Handle->RequestedAssets.Num(); i++)
+		{
+			// TODO split StreamInternal further so below is not duplicated?
+			FSoftObjectPath TargetName = ResolveRedirects(Handle->RequestedAssets[i]);
+			FStreamable* Existing = StreamableItems.FindRef(TargetName);
+			if (!Existing)
+			{
+				continue;
+			}
+			if (Existing->RequestId != INDEX_NONE)
+			{
+				continue;
+			}
+
+			Existing->bAsyncLoadRequestOutstanding = false;
+			TSharedRef<FStreamableAsyncLoader> AsyncLoader = MakeShared<FStreamableAsyncLoader>();
+			StreamInternal(Handle->RequestedAssets[i], Handle->Priority, Handle, AsyncLoader);
+		}
+	}
+
+	for (TSharedPtr<FStreamableHandle>& ChildHandle : Handle->ChildHandles)
+	{
+		CancelJITLoadsRecursively(ChildHandle.ToSharedRef());
+	}
 }
 
 bool FStreamableManager::ShouldStripDebugName()
@@ -1860,6 +1969,9 @@ TSharedPtr<FStreamableHandle> FStreamableManager::RequestAsyncLoad(FStreamableAs
 	NewRequest->UpdateDelegate = MoveTemp(Params.OnUpdate);
 	NewRequest->OwningManager = this;
 	NewRequest->RequestedAssets = MoveTemp(Params.TargetsToStream);
+#if UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
+	NewRequest->bUseJustInTimeAsyncLoader = (GStreamableEnableJITAsyncLoading && Params.bUseJustInTimeAsyncLoader) || GStreamableEnableJITAsyncLoadingGlobally;
+#endif // UE_ENABLE_STREAMABLE_JIT_ASYNC_LOADING
 	if (!ShouldStripDebugName())
 	{
 		NewRequest->DebugName = MoveTemp(DebugName);
@@ -2053,14 +2165,26 @@ void FStreamableManager::StartHandleRequests(TSharedRef<FStreamableHandle> Handl
 	TArray<FStreamable *> ExistingStreamables;
 	ExistingStreamables.Reserve(Handle->RequestedAssets.Num());
 
+	TSharedPtr<IStreamableAsyncLoader> AsyncLoader;
+	if (Handle->bUseJustInTimeAsyncLoader)
+	{
+		AsyncLoader = MakeShared<FStreamableJustInTimeAsyncLoader>(Handle);
+	}
+	else
+	{
+		AsyncLoader = MakeShared<FStreamableAsyncLoader>();
+	}
+
 	for (int32 i = 0; i < Handle->RequestedAssets.Num(); i++)
 	{
-		FStreamable* Existing = StreamInternal(Handle->RequestedAssets[i], Handle->Priority, Handle);
+		FStreamable* Existing = StreamInternal(Handle->RequestedAssets[i], Handle->Priority, Handle, AsyncLoader.ToSharedRef());
 		check(Existing);
 
 		ExistingStreamables.Add(Existing);
 		Existing->AddLoadingRequest(Handle);
 	}
+
+	AsyncLoader->StartAsyncLoadRequests();
 
 	// Go through and complete loading anything that's already in memory, this may call the callback right away
 	for (int32 i = 0; i < Handle->RequestedAssets.Num(); i++)
