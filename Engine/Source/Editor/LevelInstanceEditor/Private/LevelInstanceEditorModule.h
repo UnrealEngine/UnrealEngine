@@ -42,6 +42,9 @@ public:
 	DECLARE_DERIVED_EVENT(FLevelInstanceEditorModule, ILevelInstanceEditorModule::FTryExitEditorModeEvent, FTryExitEditorModeEvent);
 	virtual FTryExitEditorModeEvent& OnTryExitEditorMode() override { return TryExitEditorModeEvent; }
 
+	virtual FOnLevelInstanceEditModeChanged& OnLevelInstanceEditModeChanged() override { return OnLevelInstanceEditModeChangedDelegate; }
+	virtual void BroadcastOnLevelInstanceEditModeChanged(ILevelInstanceInterface* LevelInstance, ELevelInstanceEditMode NewMode) override { OnLevelInstanceEditModeChangedDelegate.Broadcast(LevelInstance, NewMode); }
+
 	virtual bool IsEditInPlaceStreamingEnabled() const override;
 	virtual bool IsSubSelectionEnabled() const override;
 
@@ -131,6 +134,8 @@ private:
 	
 	FExitEditorModeEvent ExitEditorModeEvent;
 	FTryExitEditorModeEvent TryExitEditorModeEvent;
+
+	FOnLevelInstanceEditModeChanged OnLevelInstanceEditModeChangedDelegate;
 
 	TScriptInterface<IInputBehaviorSource> DefaultBehaviorSource;
 };

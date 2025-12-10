@@ -485,6 +485,12 @@ void ULevelInstanceSubsystem::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded
 			InWorld->RemoveStreamingLevels(StreamingLevels);
 		}
 
+		if (LevelInstanceEdit.IsValid())
+		{
+			ILevelInstanceInterface* LI = LevelInstanceEdit->GetLevelInstance();
+			BroadcastOnLevelInstanceEditModeChanged(LI, ILevelInstanceEditorModule::ELevelInstanceEditMode::None);
+		}
+
 		LoadedLevelInstances.Empty();
 		LevelInstanceEdit.Reset();
 		PropertyOverrideEdit.Reset();
@@ -562,6 +568,8 @@ void ULevelInstanceSubsystem::RegisterLoadedLevelStreamingLevelInstanceEditor(UL
 		check(!LevelInstanceEdit.IsValid());
 		ILevelInstanceInterface* LevelInstance = LevelStreaming->GetLevelInstance();
 		LevelInstanceEdit = MakeUnique<FLevelInstanceEdit>(LevelStreaming, LevelInstance);
+
+		BroadcastOnLevelInstanceEditModeChanged(LevelInstance, ILevelInstanceEditorModule::ELevelInstanceEditMode::Original);
 	}
 }
 
@@ -1851,6 +1859,19 @@ void ULevelInstanceSubsystem::BreakLevelInstance_Impl(ILevelInstanceInterface* L
 	}
 }
 
+void ULevelInstanceSubsystem::BroadcastOnLevelInstanceEditModeChanged(ILevelInstanceInterface* LevelInstance, ILevelInstanceEditorModule::ELevelInstanceEditMode NewMode)
+{
+	if (LevelInstance == nullptr)
+	{
+		return;
+	}
+
+	if (ILevelInstanceEditorModule* EditorModule = FModuleManager::Get().GetModulePtr<ILevelInstanceEditorModule>("LevelInstanceEditor"))
+	{
+		EditorModule->BroadcastOnLevelInstanceEditModeChanged(LevelInstance, NewMode);
+	}
+}
+
 bool ULevelInstanceSubsystem::LevelInstanceHasLevelScriptBlueprint(const ILevelInstanceInterface* LevelInstance) const
 {
 	if (LevelInstance)
@@ -2676,6 +2697,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 	GEditor->SelectNone(true, true);
 
 	// Remove from streaming level...
+	BroadcastOnLevelInstanceEditModeChanged(LevelInstance, ILevelInstanceEditorModule::ELevelInstanceEditMode::None);
 	InLevelInstanceEdit.Reset();
 
 	if (bChangesCommitted)
@@ -3046,7 +3068,10 @@ void ULevelInstanceSubsystem::EditLevelInstancePropertyOverrides(ILevelInstanceI
 	UActorEditorContextSubsystem::Get()->PushContext();
 
 	// Load Edit LevelInstance level
-	ULevelStreamingLevelInstanceEditorPropertyOverride::Load(GetLevelInstance(LevelInstanceID));
+	LevelInstance = GetLevelInstance(LevelInstanceID);
+	BroadcastOnLevelInstanceEditModeChanged(LevelInstance, ILevelInstanceEditorModule::ELevelInstanceEditMode::Override);
+
+	ULevelStreamingLevelInstanceEditorPropertyOverride::Load(LevelInstance);
 
 	// Select Context Actor
 	SelectActorFromActorName(GetLevelInstance(LevelInstanceID), ActorNameToSelect);
@@ -3125,6 +3150,8 @@ bool ULevelInstanceSubsystem::CommitLevelInstancePropertyOverridesInternal(TUniq
 	{
 		UpdateLevelInstancesFromPropertyOverrideAsset(PreviousOverrideAsset, LevelInstanceWithOverrides->GetPropertyOverrideAsset());
 	}
+
+	BroadcastOnLevelInstanceEditModeChanged(LevelInstanceWithOverrides, ILevelInstanceEditorModule::ELevelInstanceEditMode::None);
 
 	BlockOnLoading();
 
