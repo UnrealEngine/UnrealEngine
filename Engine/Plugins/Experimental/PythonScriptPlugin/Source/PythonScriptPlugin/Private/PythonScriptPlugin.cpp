@@ -757,6 +757,26 @@ bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(const FString& Location)
 #endif
 }
 
+void FPythonScriptPlugin::ForceDisablePythonAtRuntime(UE::FSourceLocation Location)
+{
+#if WITH_PYTHON
+	if (bIsInterpreterInitialized)
+	{
+		const FString CallerLocation = UE::SourceLocation::Full(Location).ToString();
+		if (!UE::Python::Private::bIsEnabledByDefault || !UE::Python::Private::bIsPythonLifeCycleDynamic)
+		{
+			UE_LOG(LogPython, Warning, TEXT("Python disabled via IPythonScriptPlugin::DisablePythonAtRuntime: %s"), *CallerLocation);
+		}
+		else
+		{
+			UE_LOG(LogPython, Log, TEXT("Python disabled via IPythonScriptPlugin::DisablePythonAtRuntime: %s"), *CallerLocation);
+		}
+
+		ShutdownPython();
+		bIsForceEnabledAtRuntime = false;
+	}
+#endif
+}
 
 bool FPythonScriptPlugin::ExecPythonCommand(const TCHAR* InPythonCommand)
 {
@@ -1006,8 +1026,7 @@ void FPythonScriptPlugin::ConfigureAndInitializePython()
 	FPythonScriptPluginEditorStyle::Get();
 	if (UToolMenus::IsToolMenuUIEnabled())
 	{
-		check(CmdMenu == nullptr);
-		CmdMenu = new FPythonCommandMenuImpl();
+		CmdMenu = MakeUnique<FPythonCommandMenuImpl>();
 		CmdMenu->OnStartupMenu();
 
 		UToolMenus::Get()->RegisterStringCommandHandler("Python", FToolMenuExecuteString::CreateLambda([this](const FString& InString, const FToolMenuContext& InContext) {
@@ -1023,30 +1042,10 @@ void FPythonScriptPlugin::ShutdownModule()
 {
 #if WITH_EDITOR
 	FEditorPythonExecuter::OnShutdownModule();
+	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 #endif
 
 #if WITH_PYTHON
-	FCoreDelegates::OnPreExit.RemoveAll(this);
-	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
-
-	RemoteExecution.Reset();
-
-#if WITH_EDITOR
-	if (CmdMenu)
-	{
-		CmdMenu->OnShutdownMenu();
-		delete CmdMenu;
-		CmdMenu = nullptr;
-	}
-
-	if (UToolMenus* ToolMenus = UToolMenus::TryGet())
-	{
-		ToolMenus->UnregisterStringCommandHandler("Python");
-	}
-#endif // WITH_EDITOR
-
-	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdExec);
-	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdREPLExec);
 	ShutdownPython();
 #endif	// WITH_PYTHON
 }
@@ -1434,6 +1433,27 @@ void FPythonScriptPlugin::ShutdownPython()
 		return;
 	}
 
+	FCoreDelegates::OnPreExit.RemoveAll(this);
+
+	RemoteExecution.Reset();
+
+#if WITH_EDITOR
+	if (CmdMenu)
+	{
+		CmdMenu->OnShutdownMenu();
+		CmdMenu.Reset();
+	}
+
+	if (UToolMenus* ToolMenus = UToolMenus::TryGet())
+	{
+		ToolMenus->UnregisterStringCommandHandler("Python");
+	}
+#endif // WITH_EDITOR
+
+	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdExec);
+	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdREPLExec);
+
+
 	if (PyMainThreadState)
 	{
 		// We need to restore the original GIL prior to calling Py_Finalize
@@ -1481,8 +1501,6 @@ void FPythonScriptPlugin::ShutdownPython()
 	FEditorSupportDelegates::PrepareToCleanseEditorObject.RemoveAll(this);
 #endif	// WITH_EDITOR
 
-	FPyReferenceCollector::Get().PurgeUnrealGeneratedTypes();
-
 #if WITH_EDITOR
 	PyEditor::ShutdownModule();
 #endif	// WITH_EDITOR
@@ -1503,10 +1521,12 @@ void FPythonScriptPlugin::ShutdownPython()
 		Py_Finalize();
 	}
 
-	bIsConfigured = false;
+	ShutdownPyWrappers();
+	FPyReferenceCollector::Get().Shutdown();
+	FPyReferenceCollector::Get().PurgeUnrealGeneratedTypes();
+
 	bIsInterpreterInitialized = false;
 	bIsFullyInitialized = false;
-	bIsEnabled = false;
 	bIsForceEnabledAtRuntime = false;
 	bHasTicked = false;
 }
@@ -1560,7 +1580,7 @@ void FPythonScriptPlugin::GenerateStubCode()
 
 void FPythonScriptPlugin::RunStartupScripts()
 {
-	if (bIsFullyInitialized)
+	if (bIsFullyInitialized || !bIsInterpreterInitialized)
 	{
 		return;
 	}
@@ -1574,9 +1594,11 @@ void FPythonScriptPlugin::RunStartupScripts()
 		PySysPaths = PyUtil::GetSystemPaths();
 	}
 
-	auto RunTimedStartupScript = [this](const FString& StartupScript, const FText& StartupScriptInfoText, const bool bRunAsFile)
+	double InitTotalTime = 0.0;
+
+	auto RunTimedStartupScript = [this, &InitTotalTime](const FString& StartupScript, const FText& StartupScriptInfoText, const bool bRunAsFile)
 	{
-		UE_SCOPED_TIMER(*StartupScriptInfoText.ToString(), LogPython, Display);
+		FScopedDurationTimeCustomLogger TimeLogger(*StartupScriptInfoText.ToString(), InitTotalTime, [](const TCHAR* Msg) { UE_LOG(LogPython, Display, TEXT("%s"), Msg) });
 		if (bRunAsFile)
 		{
 			// Execute these files in the "public" scope, as if their contents had been run directly in the console

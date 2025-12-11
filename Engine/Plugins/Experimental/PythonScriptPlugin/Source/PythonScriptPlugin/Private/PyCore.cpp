@@ -2174,6 +2174,18 @@ void InitializeModule()
 void ShutdownModule()
 {
 	PyCoreUtil::ClearTickerCallbacks();
+	if (GetPythonTypeContainerSingleton().IsValid())
+	{
+		UObject* PythonTypesPackage = GetPythonTypeContainerSingleton().Get();
+		PythonTypesPackage->Rename(TEXT("PythonTypes_Garbage"), nullptr, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+		PythonTypesPackage->MarkAsGarbage();
+		if (PythonTypesPackage->IsRooted())
+		{
+			PythonTypesPackage->RemoveFromRoot();
+		}
+		PythonTypesPackage->ClearFlags(RF_Public | RF_Standalone);
+		GetPythonTypeContainerSingleton().Reset();
+	}
 }
 
 FPythonLogCapture& GetPythonLogCapture()

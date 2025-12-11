@@ -832,6 +832,12 @@ void FPyWrapperTypeReinstancer::ProcessPending()
 	}
 }
 
+void FPyWrapperTypeReinstancer::Shutdown()
+{
+	ClassesToReinstance.Empty();
+	StructsToReinstance.Empty();
+}
+
 void FPyWrapperTypeReinstancer::AddReferencedObjects(FReferenceCollector& InCollector)
 {
 	for (auto& ClassToReinstancePair : ClassesToReinstance)
@@ -3296,6 +3302,25 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	}
 }
 
+void FPyWrapperTypeRegistry::Shutdown()
+{
+	PythonWrappedTypeNameToUnrealTypeName.Empty();
+	PythonWrappedClasses.Empty();
+	PythonWrappedStructs.Empty();
+	PythonWrappedEnums.Empty();
+	PythonWrappedDelegates.Empty();
+	GeneratedWrappedTypes.Empty();
+	GeneratedWrappedTypesForModule.Empty();
+	UnresolvedMakeFuncs.Empty();
+	UnresolvedBreakFuncs.Empty();
+	OrphanedWrappedTypes.Empty();
+	NativePythonModules.Empty();
+	OnModuleDirtiedDelegate.Clear();
+	InlineStructFactories.Empty();
+
+	bCanRegisterInlineStructFactories.store(true);
+}
+
 void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedType(PyTypeObject* PyType, const PyGenUtil::FGeneratedWrappedType* GeneratedTypeData, FPyFileWriter& OutPythonScript, FPyOnlineDocsSection* OutOnlineDocsSection)
 {
 	const FString PyTypeName = UTF8_TO_TCHAR(PyType->tp_name);
@@ -4122,6 +4147,23 @@ void FPyWrapperTypeRegistry::UnregisterPythonTypeName(const FString& InPythonTyp
 			return ExistingUnrealTypeName == InUnrealTypeName;
 		}
 	);
+}
+
+void ShutdownPyWrappers()
+{
+	FPyWrapperObjectFactory::Get().Shutdown();
+	FPyWrapperStructFactory::Get().Shutdown();
+	FPyWrapperDelegateFactory::Get().Shutdown();
+	FPyWrapperMulticastDelegateFactory::Get().Shutdown();
+	FPyWrapperNameFactory::Get().Shutdown();
+	FPyWrapperTextFactory::Get().Shutdown();
+	FPyWrapperArrayFactory::Get().Shutdown();
+	FPyWrapperFixedArrayFactory::Get().Shutdown();
+	FPyWrapperSetFactory::Get().Shutdown();
+	FPyWrapperMapFactory::Get().Shutdown();
+	FPyWrapperFieldPathFactory::Get().Shutdown();
+	FPyWrapperTypeReinstancer::Get().Shutdown();
+	FPyWrapperTypeRegistry::Get().Shutdown();
 }
 
 #endif	// WITH_PYTHON

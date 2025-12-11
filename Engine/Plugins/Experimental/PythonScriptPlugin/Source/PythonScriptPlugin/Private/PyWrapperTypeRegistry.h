@@ -123,6 +123,11 @@ public:
 		MappedInstances.Remove(FInternalKey(TPyWrapperTypeFactoryConversion<UnrealType, KeyType>::UnrealTypeToKeyType(InUnrealInstance), InWrappedPyType));
 	}
 
+	void Shutdown()
+	{
+		MappedInstances.Reset();
+	}
+
 protected:
 	/** Callback used to initialize this type */
 	typedef TFunctionRef<int(PythonType*)> FCreateInstanceInitializerFunc;
@@ -339,6 +344,8 @@ public:
 	/** Process any pending re-instance requests */
 	void ProcessPending();
 
+	void Shutdown();
+
 private:
 	/** Pending pairs of classes that to be re-instanced */
 	TArray<TPair<TObjectPtr<UPythonGeneratedClass>, TObjectPtr<UPythonGeneratedClass>>> ClassesToReinstance;
@@ -488,6 +495,8 @@ public:
 	/** Generate stub Python code for our wrapped types */
 	void GenerateStubCodeForWrappedTypes(const EPyOnlineDocsFilterFlags InDocGenFlags = EPyOnlineDocsFilterFlags::IncludeNone) const;
 
+	void Shutdown();
+
 private:
 	/** Call the game-thread only logic */
 	void ExecutePostInitOnGameThread();
@@ -552,5 +561,7 @@ private:
 	/** Callback for when a Python module is dirtied */
 	FOnModuleDirtied OnModuleDirtiedDelegate;
 };
+
+void ShutdownPyWrappers();
 
 #endif	// WITH_PYTHON

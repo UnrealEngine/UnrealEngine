@@ -109,13 +109,15 @@ public:
 	virtual bool IsPythonConfigured() const override;
 	virtual bool IsPythonInitialized() const override;
 	virtual bool ForceEnablePythonAtRuntime(UE::FSourceLocation Location = UE::FSourceLocation::Current()) override;
-	bool ForceEnablePythonAtRuntime(const FString& Location);
+	virtual void ForceDisablePythonAtRuntime(UE::FSourceLocation Location = UE::FSourceLocation::Current()) override;
 	virtual bool ExecPythonCommand(const TCHAR* InPythonCommand) override;
 	virtual bool ExecPythonCommandEx(FPythonCommandEx& InOutPythonCommand) override;
 	virtual FString GetInterpreterExecutablePath() const override;
 	virtual FSimpleMulticastDelegate& OnPythonConfigured() override;
 	virtual FSimpleMulticastDelegate& OnPythonInitialized() override;
 	virtual FSimpleMulticastDelegate& OnPythonShutdown() override;
+
+	bool ForceEnablePythonAtRuntime(const FString& Location);
 
 	//~ IModuleInterface interface
 	virtual void StartupModule() override;
@@ -167,10 +169,6 @@ private:
 
 	void ShutdownPython();
 
-	void InitPipInstaller();
-
-	void RunPipInstaller();
-
 	void RequestStubCodeGeneration();
 
 	void GenerateStubCode();
@@ -214,7 +212,7 @@ private:
 	TUniquePtr<FPythonScriptRemoteExecution> RemoteExecution;
 	FPythonCommandExecutor CmdExec;
 	FPythonREPLCommandExecutor CmdREPLExec;
-	IPythonCommandMenu* CmdMenu = nullptr;
+	TUniquePtr<IPythonCommandMenu> CmdMenu = nullptr;
 	FTSTicker::FDelegateHandle TickHandle;
 	FTSTicker::FDelegateHandle TickOnceHandle;
 	FTSTicker::FDelegateHandle ModuleDelayedHandle;

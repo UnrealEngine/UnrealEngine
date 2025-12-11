@@ -13,6 +13,11 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/PurgingReferenceCollector.h"
 
+#if WITH_EDITOR
+#include "CoreGlobals.h"
+#include "ObjectTools.h"
+#endif
+
 #if WITH_PYTHON
 
 FPyReferenceCollector& FPyReferenceCollector::Get()
@@ -33,6 +38,7 @@ void FPyReferenceCollector::RemoveWrappedInstance(FPyWrapperBase* InInstance)
 
 void FPyReferenceCollector::AddReferencedObjects(FReferenceCollector& InCollector)
 {
+	if (!PythonWrappedInstances.IsEmpty())
 	{
 		FPyScopedGIL GIL;
 		for (FPyWrapperBase* PythonWrappedInstance : PythonWrappedInstances)
@@ -81,6 +87,28 @@ void FPyReferenceCollector::PurgeUnrealObjectReferences(const TArrayView<const U
 
 void FPyReferenceCollector::PurgeUnrealGeneratedTypes()
 {
+#if WITH_EDITOR
+	// Only do the reference cleaning when the editor is not shuthing down to avoid wasting time.
+	if (!IsEngineExitRequested())
+	{
+		// Preclean to only grab the object that are refered by other systems
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+
+		TArray<UObject*> PythonObjectInstances;
+		ForEachObjectOfClass(UPythonGeneratedClass::StaticClass(), [&PythonObjectInstances](UObject* InObject)
+			{
+				UPythonGeneratedClass* PythonGeneratedClass = CastChecked<UPythonGeneratedClass>(InObject);
+				ForEachObjectOfClass(PythonGeneratedClass, [&PythonObjectInstances](UObject* InInnerObject)
+					{
+						PythonObjectInstances.Add(InInnerObject);
+					}, false, RF_NoFlags, EInternalObjectFlags::Native);
+			}, false, RF_ClassDefaultObject, EInternalObjectFlags::Native);
+
+		ObjectTools::ForceReplaceReferences(nullptr, PythonObjectInstances);
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	}
+#endif //WITH_EDITOR
+
 	FPurgingReferenceCollector PurgingReferenceCollector;
 	TArray<FWeakObjectPtr> WeakReferencesToPurgedObjects;
 
@@ -199,10 +227,8 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypes()
 
 	if (PurgingReferenceCollector.HasObjectToPurge())
 	{
-		Py_BEGIN_ALLOW_THREADS
 		AddReferencedObjects(PurgingReferenceCollector);
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-		Py_END_ALLOW_THREADS
 
 		for (const FWeakObjectPtr& WeakReferencesToPurgedObject : WeakReferencesToPurgedObjects)
 		{
@@ -220,6 +246,11 @@ void FPyReferenceCollector::PurgeUnrealGeneratedTypes()
 			}
 		}
 	}
+}
+
+void FPyReferenceCollector::Shutdown()
+{
+	PythonWrappedInstances.Reset();
 }
 
 void FPyReferenceCollector::AddReferencedObjectsFromDelegate(FReferenceCollector& InCollector, FScriptDelegate& InDelegate)
