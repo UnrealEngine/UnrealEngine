@@ -70,6 +70,7 @@ namespace Jupiter.Implementation
 		private async Task RunConsistencyCheckAsync(CancellationToken cancellationToken)
 		{
 			ulong countOfBuildsChecked = 0;
+			ulong countOfUnfinalizedBuilds = 0;
 			ulong countOfIncorrectBuildsFound = 0;
 			ulong countOfUnresolvableBlobs = 0;
 			ulong countOfBlobsChecked = 0;
@@ -85,7 +86,7 @@ namespace Jupiter.Implementation
 			},
 				async (tuple, token) =>
 				{
-					(NamespaceId ns, BucketId bucket, CbObjectId buildId) = tuple;
+					(NamespaceId ns, BucketId bucket, CbObjectId buildId, bool isFinalized) = tuple;
 					Interlocked.Increment(ref countOfBuildsChecked);
 
 					if (countOfBuildsChecked % 100 == 0)
@@ -114,6 +115,13 @@ namespace Jupiter.Implementation
 
 					if (_settings.CurrentValue.CheckBuildStoreMissingBlobs)
 					{
+						if (!isFinalized)
+						{
+							_logger.LogInformation("Build {BuildId} in {Namespace}.{Bucket} is not finalized. Skipping.", buildId, ns, bucket);
+							Interlocked.Increment(ref countOfUnfinalizedBuilds);
+							return;
+						}
+
 						await foreach ((string _, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId).WithCancellation(token))
 						{
 							RefId refId = RefId.FromName($"{buildId}/{partId}");
@@ -185,7 +193,7 @@ namespace Jupiter.Implementation
 			
 			if (_settings.CurrentValue.CheckBuildStoreMissingBlobs)
 			{
-				_logger.LogInformation("Build Store Consistency check finished. Found {CountOfUnresolvableBlobs} unresolvable blobs. Found {CountOfMissingBlobsFound} missing blobs ({CountOfBlobsChecked} total). Found {CountOfMissingBlocksFound} missing blocks ({CountOfBlocksChecked} total). Encountered {CountOfBlobErrors} BlobNotFoundExceptions. Encountered {CountOfRefErrors} RefNotFoundExceptions. Processed {CountOfBuilds} builds.", countOfUnresolvableBlobs, countOfMissingBlobsFound, countOfBlobsChecked, countOfMissingBlocksFound, countOfBlocksChecked, countOfBuildsChecked, countOfBlobErrors, countOfRefErrors);
+				_logger.LogInformation("Build Store Consistency check finished. Found {CountOfUnresolvableBlobs} unresolvable blobs. Found {CountOfMissingBlobsFound} missing blobs ({CountOfBlobsChecked} total). Found {CountOfMissingBlocksFound} missing blocks ({CountOfBlocksChecked} total). Encountered {CountOfBlobErrors} BlobNotFoundExceptions. Encountered {CountOfRefErrors} RefNotFoundExceptions. Processed {CountOfBuilds} builds ({CountOfUnfinalizedBuilds} not finalized).", countOfUnresolvableBlobs, countOfMissingBlobsFound, countOfBlobsChecked, countOfMissingBlocksFound, countOfBlocksChecked, countOfBlobErrors, countOfRefErrors, countOfBuildsChecked, countOfUnfinalizedBuilds);
 			}
 		}
 

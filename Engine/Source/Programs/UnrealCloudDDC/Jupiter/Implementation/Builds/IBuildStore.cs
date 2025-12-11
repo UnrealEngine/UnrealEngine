@@ -25,7 +25,7 @@ public interface IBuildStore
 	Task UpdateTTL(NamespaceId ns, BucketId bucket, CbObjectId buildId, uint ttl);
 	Task DeleteBuild(NamespaceId ns, BucketId bucket, CbObjectId buildId);
 	Task<uint?> GetTTL(NamespaceId ns, BucketId bucket, CbObjectId buildId);
-	IAsyncEnumerable<(NamespaceId, BucketId, CbObjectId)> ListAllBuildsAsync(CancellationToken cancellationToken);
+	IAsyncEnumerable<(NamespaceId, BucketId, CbObjectId, bool)> ListAllBuildsAsync(CancellationToken cancellationToken);
 }
 
 public class BuildMetadata

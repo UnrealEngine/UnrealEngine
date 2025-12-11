@@ -161,12 +161,12 @@ public class MemoryBuildStore : IBuildStore
 		return Task.FromResult(_builds.TryGetValue(key, out MemoryBuildRecord? value) ? (uint?)(value.ExpireTime - DateTime.Now).TotalSeconds : null);
 	}
 
-	public async IAsyncEnumerable<(NamespaceId, BucketId, CbObjectId)> ListAllBuildsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+	public async IAsyncEnumerable<(NamespaceId, BucketId, CbObjectId, bool)> ListAllBuildsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		await Task.CompletedTask;
 		foreach (MemoryBuildRecord build in _builds.Values.OrderByDescending(record => record.CreationDate))
 		{
-			yield return (build.Namespace, build.Bucket, build.BuildId);
+			yield return (build.Namespace, build.Bucket, build.BuildId, build.IsFinalized);
 		}
 	}
 

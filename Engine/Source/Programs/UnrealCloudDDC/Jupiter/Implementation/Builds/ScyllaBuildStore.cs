@@ -253,7 +253,7 @@ public class ScyllaBuildStore : IBuildStore
 		return null;
 	}
 
-	public async IAsyncEnumerable<(NamespaceId, BucketId, CbObjectId)> ListAllBuildsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+	public async IAsyncEnumerable<(NamespaceId, BucketId, CbObjectId, bool)> ListAllBuildsAsync([EnumeratorCancellation] CancellationToken cancellationToken)
 	{
 		using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_all_builds");
 
@@ -271,7 +271,7 @@ public class ScyllaBuildStore : IBuildStore
 		
 		foreach (ScyllaBuildEntry buildEntry in entries)
 		{
-			yield return (new NamespaceId(buildEntry.Namespace), new BucketId(buildEntry.BucketId), new CbObjectId(buildEntry.BuildId));
+			yield return (new NamespaceId(buildEntry.Namespace), new BucketId(buildEntry.BucketId), new CbObjectId(buildEntry.BuildId), buildEntry.IsFinalized);
 		}
 	}
 
