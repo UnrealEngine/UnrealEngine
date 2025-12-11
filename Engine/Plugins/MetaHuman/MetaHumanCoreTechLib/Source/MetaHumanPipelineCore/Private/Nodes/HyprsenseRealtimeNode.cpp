@@ -957,7 +957,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		Inputs = { {(void*)DetectorInputArray.GetData(), DetectorInputArray.Num() * sizeof(float)} };
 		Outputs = { {(void*)Scores.GetData(), Scores.Num() * sizeof(float)}, {(void*)Boxes.GetData(), Boxes.Num() * sizeof(float)} };
 
-		if (FaceDetector->RunSync(Inputs, Outputs) != UE::NNE::IModelInstanceGPU::ERunSyncStatus::Ok)
+		if (FaceDetector->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
 		{
 			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToDetect);
 			InPipelineData->SetErrorNodeMessage(TEXT("Failed to face detect"));

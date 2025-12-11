@@ -1141,6 +1141,11 @@ void FPipelineProcess::PushThreadPerNode()
 		delete Process;
 	}
 
+	if (InternalSyncNodeProcess)
+	{
+		delete InternalSyncNodeProcess;
+	}
+
 	UE_LOG(LogMetaHumanPipeline, Display, TEXT("Run end"));
 }
 

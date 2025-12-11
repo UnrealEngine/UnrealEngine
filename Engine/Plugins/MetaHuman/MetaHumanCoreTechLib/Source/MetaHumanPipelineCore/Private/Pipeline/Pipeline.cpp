@@ -14,7 +14,7 @@ namespace UE::MetaHuman::Pipeline
 	{
 		TEXT("mh.Pipeline.BalancedGPUSelection"),
 		false,
-		TEXT("The MeshTracker pipeline will try to balance out the workload on multiple GPUs."),
+		TEXT("The depth processing pipeline will try to balance out the workload on multiple GPUs."),
 		ECVF_Default
 	};
 
