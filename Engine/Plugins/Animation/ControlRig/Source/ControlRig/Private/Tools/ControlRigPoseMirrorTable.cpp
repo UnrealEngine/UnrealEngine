@@ -201,9 +201,16 @@ bool FControlRigPoseMirrorTable::IsMatched(const UControlRig* ControlRig,const F
 	return false;
 }
 
-//Now returns mirrored global and local unmirrored
 void FControlRigPoseMirrorTable::GetMirrorTransform(const FRigControlCopy& ControlCopy, bool bDoLocal, bool bIsMatched, FTransform& OutGlobalTransform,
 	FTransform& OutLocalTransform) const
+{
+	FControlRigPoseMirrorContext Context;
+	Context.bDoLocal = bDoLocal;
+	Context.bIsMatched = bIsMatched;
+	GetMirrorTransform(ControlCopy, Context, OutGlobalTransform, OutLocalTransform);
+}
+
+void FControlRigPoseMirrorTable::GetMirrorTransform(const FRigControlCopy& ControlCopy, const FControlRigPoseMirrorContext& InContext, FTransform& OutGlobalTransform, FTransform& OutLocalTransform) const
 {
 	const UControlRigPoseMirrorSettings* Settings = GetDefault<UControlRigPoseMirrorSettings>();
 	FTransform GlobalTransform = ControlCopy.GlobalTransform;
@@ -212,7 +219,7 @@ void FControlRigPoseMirrorTable::GetMirrorTransform(const FRigControlCopy& Contr
 	OutLocalTransform = LocalTransform;
 	if (Settings)
 	{
-		if (!bIsMatched) //still do it if not a matching, need to mirror translation
+		if (!InContext.bIsMatched) //still do it if not a matching, need to mirror translation
 		{
 			FRigVMMirrorSettings MirrorSettings;
 			MirrorSettings.MirrorAxis = Settings->MirrorAxis;
@@ -224,7 +231,32 @@ void FControlRigPoseMirrorTable::GetMirrorTransform(const FRigControlCopy& Contr
 			FTransform NewLocalTransform = MirrorSettings.MirrorTransform(LocalTransform);
 			OutLocalTransform.SetTranslation(NewLocalTransform.GetTranslation());
 			OutLocalTransform.SetRotation(NewLocalTransform.GetRotation());
-			return;
+		}
+		else
+		{
+			const FVector Identity(1.0, 1.0, 1.0);
+			if (InContext.TranslationFactor.Equals(Identity, KINDA_SMALL_NUMBER) == false)
+			{
+				FVector Translate = GlobalTransform.GetTranslation();
+				Translate *= InContext.TranslationFactor;
+				OutGlobalTransform.SetTranslation(Translate);
+				Translate = LocalTransform.GetTranslation();
+				Translate *= InContext.TranslationFactor;
+				OutLocalTransform.SetTranslation(Translate);
+			}
+			if (InContext.RotationFactor.Equals(Identity, KINDA_SMALL_NUMBER) == false)
+			{
+				FVector Euler = GlobalTransform.GetRotation().Euler();
+				Euler *= InContext.RotationFactor;
+				FQuat Quat;
+				Quat = Quat.MakeFromEuler(Euler);
+				OutGlobalTransform.SetRotation(Quat);
+
+				Euler = LocalTransform.GetRotation().Euler();
+				Euler *= InContext.RotationFactor;
+				Quat = Quat.MakeFromEuler(Euler);
+				OutLocalTransform.SetRotation(Quat);
+			}
 		}
 	}
 }
