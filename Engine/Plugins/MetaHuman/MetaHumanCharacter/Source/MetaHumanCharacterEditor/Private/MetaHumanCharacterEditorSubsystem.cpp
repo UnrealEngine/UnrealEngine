@@ -1192,16 +1192,23 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull
 	const FString FullPackagePath = InGeneratedAssetsOuter->GetPackage()->GetName();
 	
 	USkeletalMesh* CreatedFaceMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(InDNAReader, FullPackagePath, FaceMeshName.ToString(), EMetaHumanImportDNAType::Face);
-	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(CreatedFaceMesh, InDNAReader, true /*bIsFace*/);
-	OutCharacterData->FaceMesh = CreatedFaceMesh;
-	OutCharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CreatedFaceMesh));
-	
-	FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(OutCharacterData->HeadMaterials, OutCharacterData->FaceMesh);
-	ForEachCharacterActor(OutCharacterData, [OutCharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+	if (CreatedFaceMesh)
 	{
-		Actor->UpdateFaceComponentMesh(OutCharacterData->FaceMesh);
-		Actor->OnFaceMeshUpdated();
-	});
+		FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(CreatedFaceMesh, InDNAReader, true /*bIsFace*/);
+		OutCharacterData->FaceMesh = CreatedFaceMesh;
+		OutCharacterData->FaceDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CreatedFaceMesh));
+
+		FMetaHumanCharacterSkinMaterials::SetHeadMaterialsOnMesh(OutCharacterData->HeadMaterials, OutCharacterData->FaceMesh);
+		ForEachCharacterActor(OutCharacterData, [OutCharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+			{
+				Actor->UpdateFaceComponentMesh(OutCharacterData->FaceMesh);
+				Actor->OnFaceMeshUpdated();
+			});
+	}
+	else
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to generate Face Skeletal Mesh from DNA");
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateCharacterBodyMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
