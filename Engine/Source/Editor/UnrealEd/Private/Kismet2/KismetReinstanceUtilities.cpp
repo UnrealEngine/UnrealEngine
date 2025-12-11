@@ -53,6 +53,7 @@
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/UObjectArchetypeHelper.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
+#include "Reinstancing/ReinstancingInternal.h"
 
 DECLARE_CYCLE_STAT(TEXT("Replace Instances"), EKismetReinstancerStats_ReplaceInstancesOfClass, STATGROUP_KismetReinstancer );
 DECLARE_CYCLE_STAT(TEXT("Find Referencers"), EKismetReinstancerStats_FindReferencers, STATGROUP_KismetReinstancer );
@@ -2190,7 +2191,7 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 			// Otherwise, just use the old object's current name.
 			NewName = OldObject->GetFName();
 		}
-		NewArchetype = UObject::GetArchetypeFromRequiredInfo(NewClass, OldObject->GetOuter(), NewName, OldObject->GetFlags() & RF_ReInst);
+		NewArchetype = UObject::GetArchetypeFromRequiredInfo(NewClass, OldObject->GetOuter(), NewName, OldObject->GetFlags() & RF_Reinst);
 	}
 	else
 	{
@@ -2300,7 +2301,7 @@ void FBlueprintCompileReinstancer::ReplaceObjectHelper(UObject*& OldObject, UCla
 
 	check(NewUObject != nullptr);
 
-	NewUObject->SetFlags(OldFlags & RF_ReInst);
+	NewUObject->SetFlags(OldFlags & RF_Reinst);
 
 	TMap<UObject*, UObject*> CreatedInstanceMap;
 	TArray< TTuple<UObject*, UObject*>> OrderedListOfObjectToCopy;
@@ -2447,7 +2448,7 @@ static void ReplaceActorHelper(AActor* OldActor, UClass* OldClass, UObject*& New
 	SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnInfo.bDeferConstruction = true;
 	SpawnInfo.Name = OldActor->GetFName();
-	SpawnInfo.ObjectFlags |= OldActor->GetFlags() & RF_ReInst;
+	SpawnInfo.ObjectFlags |= OldActor->GetFlags() & RF_Reinst;
 
 	if (!OldActor->IsListedInSceneOutliner())
 	{
@@ -3407,7 +3408,7 @@ void FBlueprintCompileReinstancer::PreCreateSubObjectsForReinstantiation_Inner(
 		UClass* OldSubObjectClass = OldSubObject->GetClass();
 		UObject* OldSubObjectOuter = OldSubObject->GetOuter();
 		FName SubObjectName = OldSubObject->GetFName();
-		EObjectFlags SubObjectFlags = OldSubObject->GetFlags() & RF_ReInst;
+		EObjectFlags SubObjectFlags = OldSubObject->GetFlags() & RF_Reinst;
 
 		// Only re-create objects that are created from a default object,
 		// skip any default subobjects are they will be created by their parent object CDO.

@@ -51,6 +51,7 @@
 #include "BlueprintEditorModule.h"
 #include "Algo/TopologicalSort.h"
 #include "Animation/AnimBlueprint.h"
+#include "Reinstancing/ReinstancingInternal.h"
 #include "Stats/StatsHierarchical.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/OverridableManager.h"
@@ -2885,7 +2886,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 					NewClass->SetDefaultObject(nullptr);
 				}
 				UObject* NewCDO = NewClass->GetDefaultObject(true);
-				NewCDO->SetFlags(OldCDO->GetFlags() & RF_ReInst);
+				NewCDO->SetFlags(OldCDO->GetFlags() & RF_Reinst);
 
 				UBlueprint* CompiledBlueprint = UBlueprint::GetBlueprintFromClass(OldClass);
 				if (CompiledBlueprint && CompiledBlueprint->bIsRegeneratingOnLoad)
@@ -3229,7 +3230,7 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 				// reconstruct
 				FMakeClassSpawnableOnScope TemporarilySpawnable(NewClass);
 
-				UObject* NewArchetype = NewObject<UObject>(OriginalOuter, NewClass, OriginalName, OriginalFlags & RF_ReInst, Template, false, bUsePrePopulatedInstancingGraph ? &PrePopulatedInstancingGraph : nullptr);
+				UObject* NewArchetype = NewObject<UObject>(OriginalOuter, NewClass, OriginalName, OriginalFlags & RF_Reinst, Template, false, bUsePrePopulatedInstancingGraph ? &PrePopulatedInstancingGraph : nullptr);
 
 				OldArchetypeToNewArchetype.Add(OldInstance, NewArchetype);
 				OldToNewTemplatesForClass->Add(OldInstance, NewArchetype);
