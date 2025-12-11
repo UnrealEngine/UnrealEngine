@@ -560,6 +560,7 @@ const CFunctionType& CSemanticProgram::GetOrCreateFunctionType(
     const CTypeBase& ParamsType,
     const CTypeBase& InReturnType,
     SEffectSet Effects,
+    bool bClosed,
     TArray<const CTypeVariable*> TypeVariables,
     bool bImplicitlySpecialized)
 {
@@ -567,6 +568,7 @@ const CFunctionType& CSemanticProgram::GetOrCreateFunctionType(
     {
         return
             FuncType->GetEffects() == Effects && 
+            FuncType->IsClosed() == bClosed &&
             &FuncType->GetParamsType() == &ParamsType &&
             &FuncType->GetReturnType() == &InReturnType &&
             FuncType->GetTypeVariables() == TypeVariables &&
@@ -578,7 +580,14 @@ const CFunctionType& CSemanticProgram::GetOrCreateFunctionType(
         return *PreexistingFuncType;
     }
 
-    const int32_t TypeIndex = ParamsType._FunctionTypesWithThisParameterType.AddNew(*this, ParamsType, InReturnType, Effects, Move(TypeVariables), bImplicitlySpecialized);
+    const int32_t TypeIndex = ParamsType._FunctionTypesWithThisParameterType.AddNew(
+        *this,
+        ParamsType,
+        InReturnType,
+        Effects,
+        bClosed,
+        Move(TypeVariables),
+        bImplicitlySpecialized);
     return *ParamsType._FunctionTypesWithThisParameterType[TypeIndex];
 }
 
@@ -957,8 +966,11 @@ void CSemanticProgram::PopulateCoreAPI()
     }
     _closedClass = CreateAttributeClass(VerseModuleBuiltInPart, "closed", _attributeClass);
     {
+        _closedClass->_Definition->AddAttributeClass(_attributeScopeFunction);
         _closedClass->_Definition->AddAttributeClass(_attributeScopeEnum);
         _closedClass->_Definition->AddAttributeClass(_attributeScopeEnumMacro);
+        _closedClass->_Definition->AddAttributeClass(_attributeScopeEffect);
+        _closedClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
 
     auto MakeEffectAttributeClass = [&](const char* Name, SAccessLevel AccessLevel = SAccessLevel::EKind::Public) -> CClassDefinition*
@@ -1204,6 +1216,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({Type.Get(), &_comparableType}),
             *Type,
             ConvergesDecidesEffectSet,
+            /*bClosed*/ false,
             {Type.Get()});
         NewFunction->_NegativeType = &FunctionType;
         NewFunction->_Signature = SSignature(FunctionType, {
@@ -1218,8 +1231,8 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         return CreateIntrinsicFunction(
             FunctionName,
-            /*Params =*/{{ValName, OpType}},
-            /*ReturnType =*/*OpType,
+            /*Params*/ {{ValName, OpType}},
+            /*ReturnType*/ *OpType,
             bFallible ? ConvergesDecidesEffectSet : ConvergesEffectSet);
     };
 
@@ -1228,8 +1241,8 @@ void CSemanticProgram::PopulateCoreAPI()
 
         return CreateIntrinsicFunction(
             FunctionName,
-            /*Params =*/{{LhsName, OpType}, {RhsName, OpType}},
-            /*ReturnType =*/*OpType,
+            /*Params*/ {{LhsName, OpType}, {RhsName, OpType}},
+            /*ReturnType*/ *OpType,
             bFallible ? ConvergesDecidesEffectSet : ConvergesEffectSet);
     };
 
@@ -1237,8 +1250,8 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         return CreateIntrinsicFunction(
             FunctionName,
-            /*Params =*/{{LhsName, LeftType}, {RhsName, RightType}},
-            /*ReturnType =*/*ResultType,
+            /*Params*/ {{LhsName, LeftType}, {RhsName, RightType}},
+            /*ReturnType*/ *ResultType,
             bFallible ? ConvergesDecidesEffectSet : ConvergesEffectSet);
     };
 
@@ -1247,8 +1260,8 @@ void CSemanticProgram::PopulateCoreAPI()
         const CTypeBase* ReferenceType = &GetOrCreateReferenceType(OpType, OpType);
         return CreateIntrinsicFunction(
             FunctionName,
-            /*Params =*/{{LhsName, ReferenceType}, {RhsName, OpType}},
-            /*ReturnType =*/*OpType,
+            /*Params*/ {{LhsName, ReferenceType}, {RhsName, OpType}},
+            /*ReturnType*/ *OpType,
             bFallible ? TransactsDecidesPredictsEffectSet : TransactsPredictsEffectSet);
     };
 
@@ -1265,8 +1278,8 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         return CreateIntrinsicFunction(
             FunctionName,
-            /*Params =*/{{ValName, &_rationalType}},
-            /*ReturnType =*/*_intType,
+            /*Params*/ {{ValName, &_rationalType}},
+            /*ReturnType*/ *_intType,
             ConvergesEffectSet);
     };
 
@@ -1333,6 +1346,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&ArrayType, &ArrayType}),
             ArrayType,
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {ElementType.Get()},
             true);
         _ArrayAddOp->_NegativeType = &FunctionType;
@@ -1355,6 +1369,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&ArrayReferenceType, &ArrayType}),
             ArrayType,
             TransactsPredictsEffectSet,
+            /*bClosed*/ false,
             {ElementType.Get()},
             true);
         _ArrayAddAssignOp->_NegativeType = &FunctionType;
@@ -1368,8 +1383,8 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         _ArrayLength = CreateIntrinsicFunction(
             _Symbols->AddChecked("operator'array.Length'"),
-            /*Params =*/{},
-            /*ReturnType =*/*_intType,
+            /*Params*/ {},
+            /*ReturnType*/ *_intType,
             ConvergesEffectSet);
         _ArrayLength->_ExtensionFieldAccessorKind = EExtensionFieldAccessorKind::ExtensionDataMember;
     }
@@ -1385,6 +1400,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&ArrayType, _intType}),
             *ElementType,
             ConvergesDecidesEffectSet,
+            /*bClosed*/ false,
             {ElementType.Get()},
             true);
         _ArrayCallOp->_NegativeType = &FunctionType;
@@ -1413,6 +1429,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&ArrayReferenceType, _intType}),
             GetOrCreateReferenceType(ElementNegativeType.Get(), ElementPositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
+            /*bClosed*/ false,
             {ElementNegativeType.Get(), ElementPositiveType.Get()},
             true);
         _ArrayRefCallOp0->_NegativeType = &FunctionType;
@@ -1437,6 +1454,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&ArrayReferenceType, _intType}),
             GetOrCreateReferenceType(&_falseType, ElementPositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
+            /*bClosed*/ false,
             {ElementPositiveType.Get()},
             true);
         _ArrayRefCallOp1->_NegativeType = &FunctionType;
@@ -1476,6 +1494,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&MapReferenceType, KeyType.Get()}),
             GetOrCreateReferenceType(ValueNegativeType.Get(), ValuePositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
+            /*bClosed*/ false,
             {KeyType.Get(), ValueNegativeType.Get(), ValuePositiveType.Get()},
             true);
         _MapRefCallOp->_NegativeType = &FunctionType;
@@ -1511,6 +1530,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&MapType, &MapType}),
             MapType,
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {KeyType.Get(), ValueType.Get()},
             true);
         _MapConcatenateMaps->_NegativeType = &FunctionType;
@@ -1546,6 +1566,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&MapType, KeyType.Get()}),
             *ValueType,
             ConvergesDecidesEffectSet,
+            /*bClosed*/ false,
             {KeyType.Get(), ValueType.Get()},
             true);
         _WeakMapCallOp->_NegativeType = &FunctionType;
@@ -1578,6 +1599,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&WeakMapReferenceType, KeyType.Get()}),
             GetOrCreateReferenceType(ValueNegativeType.Get(), ValuePositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
+            /*bClosed*/ false,
             {KeyType.Get(), ValueNegativeType.Get(), ValuePositiveType.Get()},
             true);
         _WeakMapRefCallOp0->_NegativeType = &FunctionType;
@@ -1603,6 +1625,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&WeakMapReferenceType, &_comparableType}),
             GetOrCreateReferenceType(&_falseType, ValuePositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
+            /*bClosed*/ false,
             {ValuePositiveType.Get()},
             true);
         _WeakMapRefCallOp1->_NegativeType = &FunctionType;
@@ -1645,6 +1668,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({ExplicitKeyType->GetType(), ExplicitValueType->GetType()}),
             GetOrCreateTypeType(&MapType, &NegativeMapType),
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {KeyType, NegativeKeyType, ValueType, NegativeValueType},
             true);
 
@@ -1671,6 +1695,7 @@ void CSemanticProgram::PopulateCoreAPI()
             OptionType,
             *ValueType,
             ConvergesDecidesEffectSet,
+            /*bClosed*/ false,
             {ValueType.Get()},
             true);
         _OptionQueryOp->_NegativeType = &FunctionType;
@@ -1695,6 +1720,7 @@ void CSemanticProgram::PopulateCoreAPI()
             *ValType,
             *ValType,
             ConvergesReadsDecidesEffectSet,
+            /*bClosed*/ false,
             {ValType.Get()},
             true);
         _FitsInPlayerMap->_NegativeType = &FunctionType;
@@ -1735,6 +1761,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&_anyType, ExplicitType->GetType()}),
             *ResultType,
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {ResultType, NegativeResultType},
             false
         );
@@ -1760,6 +1787,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&_anyType, _stringAlias->GetType()}),
             _anyType,
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {},
             false
         );
@@ -1786,6 +1814,7 @@ void CSemanticProgram::PopulateCoreAPI()
             GetOrCreateTupleType({&_anyType, _stringAlias->GetType()}),
             _anyType,
             ConvergesEffectSet,
+            /*bClosed*/ false,
             {},
             false
         );

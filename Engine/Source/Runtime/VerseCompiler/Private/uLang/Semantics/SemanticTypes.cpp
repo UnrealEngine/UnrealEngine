@@ -873,6 +873,7 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
                 *InstParamsType,
                 *InstReturnType,
                 FunctionType.GetEffects(),
+                /*bClosed*/ FunctionType.IsClosed(),
                 FunctionType.GetTypeVariables(),
                 FunctionType.ImplicitlySpecialized());
     }
@@ -1052,6 +1053,7 @@ const CFunctionType* SemanticTypeUtils::Instantiate(const CFunctionType* Functio
             *InstParamsType,
             *InstReturnType,
             FunctionType->GetEffects(),
+            /*bClosed*/ FunctionType->IsClosed(),
             {},
             FunctionType->ImplicitlySpecialized());
 }
@@ -1128,6 +1130,7 @@ namespace {
             *ParamsType,
             *ReturnType,
             Type.GetEffects(),
+            /*bClosed*/ Type.IsClosed(),
             Type.GetTypeVariables(),
             Type.ImplicitlySpecialized());
     }
@@ -1370,6 +1373,7 @@ namespace {
             *ParamsType,
             *ReturnType,
             Type.GetEffects(),
+            /*bClosed*/ Type.IsClosed(),
             {},
             Type.ImplicitlySpecialized());
     }

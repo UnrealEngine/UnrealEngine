@@ -608,6 +608,7 @@ public:
         const CTypeBase& ParamsType,
         const CTypeBase& ReturnType,
         SEffectSet Effects = EffectSets::FunctionDefault,
+        bool bClosed = false,
         TArray<const CTypeVariable*> TypeVariables = {},
         bool ImplicitlySpecialized = false);
 

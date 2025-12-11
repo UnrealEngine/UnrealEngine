@@ -891,7 +891,11 @@ private:
                     DefinitionVst->SetNumNewLinesAfter(NumNewLinesForSpacing);
                     GenerateForAttributes(Function, FunctionName, DefinitionVst);
                     Parent->AppendChild(DefinitionVst);
-                    GenerateForEffectAttributes(Function._Signature.GetFunctionType()->GetEffects(), EffectSets::FunctionDefault, *Call);
+                    GenerateForEffectAttributes(
+                        Function._Signature.GetFunctionType()->GetEffects(),
+                        EffectSets::FunctionDefault,
+                        Function._Signature.GetFunctionType()->IsClosed(),
+                        *Call);
                 }
             }
         }
@@ -906,7 +910,10 @@ private:
             GenerateForAttributes(Function, FunctionName, TypedCall);
             Parent->AppendChild(TypedCall);
             GenerateForEffectAttributes(
-                Function._Signature.GetFunctionType()->GetEffects(), EffectSets::FunctionDefault, *Call);
+                Function._Signature.GetFunctionType()->GetEffects(),
+                EffectSets::FunctionDefault,
+                Function._Signature.GetFunctionType()->IsClosed(),
+                *Call);
         }
 
         return true;
@@ -1335,7 +1342,7 @@ private:
             const CFunctionType* FunctionType = &Type.AsChecked<CFunctionType>();
             PrePost->AppendChild(Name);
             PrePost->AppendChild(GenerateForParamTypes(FunctionType->GetParamTypes()));
-            GenerateForEffectAttributes(FunctionType->GetEffects(), EffectSets::FunctionDefault, *PrePost);
+            GenerateForEffectAttributes(FunctionType->GetEffects(), EffectSets::FunctionDefault, FunctionType->IsClosed(), *PrePost);
             return TSRef<Macro>::New(
                 NullWhence(),
                 GenerateUseOfIntrinsic("type"),
@@ -1403,7 +1410,7 @@ private:
         return GenerateForType(Type->GetNormalType());
     }
 
-    void GenerateForEffectAttributes(const SEffectSet Effects, const SEffectSet DefaultEffects, Verse::Vst::Node& CallAttributable) const
+    void GenerateForEffectAttributes(const SEffectSet Effects, const SEffectSet DefaultEffects, bool bClosed, Verse::Vst::Node& CallAttributable) const
     {
         using namespace Verse::Vst;
 
@@ -1413,6 +1420,10 @@ private:
             {
                 CallAttributable.AppendAux(TSRef<Clause>::New(GenerateUseOfDefinition(*EffectClass->Definition()).As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder));
             }
+        }
+        if (bClosed)
+        {
+            CallAttributable.AppendAux(TSRef<Clause>::New(GenerateUseOfDefinition(*_Program._closedClass->Definition()).As<Node>(), NullWhence(), Clause::EForm::IsAppendAttributeHolder));
         }
     }
 

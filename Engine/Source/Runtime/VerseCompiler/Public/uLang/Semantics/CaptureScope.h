@@ -28,7 +28,7 @@ public:
 
     TArray<const CDefinition*> GetCaptures() const
     {
-        TArray<const CDefinition*> Captures(_Captures.Num());
+        TArray<const CDefinition*> Captures(static_cast<int32_t>(_Captures.Num()));
         for (auto [Definition, Index] : _Captures)
         {
             Captures[Index] = Definition;

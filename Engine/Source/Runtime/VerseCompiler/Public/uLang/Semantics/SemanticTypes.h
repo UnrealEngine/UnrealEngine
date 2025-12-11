@@ -1062,19 +1062,27 @@ public:
         const CTypeBase& ParamsType,
         const CTypeBase& ReturnType,
         const SEffectSet Effects,
+        bool bClosed,
         TArray<const CTypeVariable*>&& TypeVariables = {},
-        bool ImplicitlySpecialized = false)
+        bool bImplicitlySpecialized = false)
         : CNormalType(ETypeKind::Function, Program)
         , _ParamsType(&ParamsType)
         , _ReturnType(ReturnType)
         , _Effects(Effects)
+        , _bClosed(bClosed)
         , _TypeVariables(Move(TypeVariables))
-        , _bImplicitlySpecialized(ImplicitlySpecialized)
-    {}
+        , _bImplicitlySpecialized(bImplicitlySpecialized)
+    {
+        for (const CTypeVariable* TypeVariable : _TypeVariables)
+        {
+            ULANG_ASSERT(TypeVariable);
+        }
+    }
 
     const CTypeBase& GetParamsType() const                 { return *_ParamsType; }
     const CTypeBase& GetReturnType() const                 { return _ReturnType; }
     SEffectSet GetEffects() const                          { return _Effects; }
+    bool IsClosed() const                                  { return _bClosed; }
     bool ImplicitlySpecialized() const                     { return _bImplicitlySpecialized; }
     const TArray<const CTypeVariable*>& GetTypeVariables() const { return _TypeVariables; }
 
@@ -1123,6 +1131,7 @@ private:
     const CTypeBase* _ParamsType;
     const CTypeBase& _ReturnType;
     SEffectSet _Effects;
+    bool _bClosed;
     TArray<const CTypeVariable*> _TypeVariables;
     bool _bImplicitlySpecialized;
 };

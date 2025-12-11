@@ -3057,6 +3057,7 @@ public:
                     *RemappedParamsType,
                     *RemappedReturnType,
                     FunctionType.GetEffects(),
+                    FunctionType.IsClosed(),
                     FunctionType.GetTypeVariables(),
                     FunctionType.ImplicitlySpecialized());
         }
@@ -4135,7 +4136,8 @@ private:
         TArrayG<const CDefinition*, TInlineElementAllocator<4>>& ConflictingDefinitions,
         const CDefinition& Definition,
         const CSymbol& Name,
-        const CTypeBase* ParamType)
+        const CTypeBase* ParamType,
+        bool bClosed)
     {
         // NOTE: (yiliang.siew) If it is explicitly (i.e. `(local:)Identifier`) qualified, then we just need to make sure
         // that no shadowing occurs within the function's body and enclosed scopes themselves.
@@ -4214,7 +4216,8 @@ private:
 
             // Allow two definitions that are valid overloads.
             const CFunctionType* FunctionOfType2 = DefinitionAsFunctionOfType(*ExistingResolvedDefn._Definition);
-            if (ParamType && FunctionOfType2 && SemanticTypeUtils::AreDomainsDistinct(ParamType, &FunctionOfType2->GetParamsType(), _Context._Package->_UploadedAtFNVersion))
+            if (ParamType && FunctionOfType2 && !bClosed && !FunctionOfType2->IsClosed() &&
+                SemanticTypeUtils::AreDomainsDistinct(ParamType, &FunctionOfType2->GetParamsType(), _Context._Package->_UploadedAtFNVersion))
             {
                 continue;
             }
@@ -4236,9 +4239,14 @@ private:
             TArrayG<const CDefinition*, TInlineElementAllocator<4>> ConflictingDefinitions;
 
             {
-                const CFunctionType* FunctionOfType1 = DefinitionAsFunctionOfType(Definition);
-                const CTypeBase* ParamType = FunctionOfType1 ? &FunctionOfType1->GetParamsType() : nullptr;
-                CollectConflictingDefinitions(ConflictingDefinitions, Definition, Definition.GetName(), ParamType);
+                const CTypeBase* ParamType = nullptr;
+                bool bClosed = false;
+                if (const CFunctionType* FunctionOfType1 = DefinitionAsFunctionOfType(Definition))
+                {
+                    ParamType = &FunctionOfType1->GetParamsType();
+                    bClosed = FunctionOfType1->IsClosed();
+                }
+                CollectConflictingDefinitions(ConflictingDefinitions, Definition, Definition.GetName(), ParamType, bClosed);
             }
 
             // If this is inside a class/interface and it's a function then check against extension methods
@@ -4259,7 +4267,7 @@ private:
                             ExtensionParamTypes.Add(Function->GetParentScope()->ScopeAsType());
                             ExtensionParamTypes.Add(&FunctionOfType->GetParamsType());
                             const CTypeBase* ExtensionParamType = CFunctionType::GetOrCreateParamType(*_Program, Move(ExtensionParamTypes));
-                            CollectConflictingDefinitions(ConflictingDefinitions, Definition, ExtensionSymbol.GetValue(), ExtensionParamType);
+                            CollectConflictingDefinitions(ConflictingDefinitions, Definition, ExtensionSymbol.GetValue(), ExtensionParamType, FunctionOfType->IsClosed());
                         }
                     }
                 }
@@ -8446,6 +8454,8 @@ private:
 
         const SEffectSet Effects = GetEffectsFromAttributes(*ElementAnalysis.InvocationAst, DefaultEffects);
 
+        bool bClosed = ElementAnalysis.InvocationAst->HasAttributeClassHack(_Program->_closedClass, *_Program);
+
         if (!_Context._Scope->CanAccessEpicInternal() && _Context._Scope->IsControlScope())
         {
             AppendGlitch(
@@ -8571,7 +8581,7 @@ private:
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Queue up job that processes the qualifier, parameters, and return type
-        EnqueueDeferredTask(Deferred_Type, [this, bMarkedAsConstructor, Effects, Function, FunctionDefinitionAst, ElementAnalysis, ExprCtx]
+        EnqueueDeferredTask(Deferred_Type, [this, bMarkedAsConstructor, Effects, bClosed, Function, FunctionDefinitionAst, ElementAnalysis, ExprCtx]
         {
             TGuardValue<const CFunction*> CurrentFunctionGuard(_Context._Function, Function);
             TGuardValue<CScope*> CurrentScopeGuard(_Context._Scope, &Function->_EnclosingScope);
@@ -8696,12 +8706,14 @@ private:
                 *PositiveParamType,
                 *NegativeReturnType,
                 Effects,
+                bClosed,
                 TArray<const CTypeVariable*>(TypeVariables));
 
             const CFunctionType* PositiveFunctionType = &_Program->GetOrCreateFunctionType(
                 *NegativeParamType,
                 *PositiveReturnType,
                 Effects,
+                bClosed,
                 Move(TypeVariables));
 
             if (!PositiveFunctionType->GetTypeVariables().IsEmpty())
@@ -11631,9 +11643,9 @@ private:
             ArgsType,
             *VarAccessType,
             EffectSets::Converges,
+            /*bClosed*/ false,
             {},
-            true // implicitly specialized
-        );
+            /*bImplicitlySpecialized*/ true);
 
         TSPtr<CExpressionBase> SelfID = Context;
         if (!SelfID)
@@ -18251,6 +18263,17 @@ private:
             }
         }
 
+        if (DataDefinition->IsLive())
+        {
+            if (_Context._Scope->GetLogicalScope().GetKind() == CScope::EKind::Module)
+            {
+                AppendGlitch(
+                    *DataDefAst,
+                    EDiagnostic::ErrSemantic_Unimplemented,
+                    "Module-scoped `live` is not yet implemented.");
+            }
+        }
+
         DeferredRequireOverrideDoesntChangeAccessLevel(DataDefAst.As<CExpressionBase>(), *DataDefinition);
 
         // Analyze the explicit qualifier
@@ -20048,17 +20071,22 @@ private:
             // Check for an immediate `CFunctionType`.
             if (const CFunctionType* FunctionType = Type->GetNormalType().AsNullable<CFunctionType>())
             {
+                if (!FunctionType->IsClosed())
+                {
+                    const CUnknownType* UnknownType = _Program->GetDefaultUnknownType();
+                    return {ETypeTypesTag::NotFunction, UnknownType, UnknownType};
+                }
                 // For now, only support `<computes><reads>` functions in type position.
                 if (!(EffectSets::Computes | EffectSets::Reads).HasAll(FunctionType->GetEffects()))
                 {
                     const CUnknownType* UnknownType = _Program->GetDefaultUnknownType();
-                    return { ETypeTypesTag::NotFunction, UnknownType, UnknownType };
+                    return {ETypeTypesTag::NotFunction, UnknownType, UnknownType};
                 }
                 return {
                     ETypeTypesTag::Function,
                     &FunctionType->GetParamsType(),
                     &FunctionType->GetReturnType(),
-                    FunctionType->GetEffects() };
+                    FunctionType->GetEffects()};
             }
         }
         // Otherwise, use more expensive subtyping check.
@@ -20300,6 +20328,7 @@ private:
                         *UnknownType,
                         *UnknownType,
                         FunctionType->GetEffects(),
+                        /*bClosed*/ FunctionType->IsClosed(),
                         {},
                         FunctionType->ImplicitlySpecialized());
                     NegativeReturnType = UnknownType;
@@ -20317,6 +20346,7 @@ private:
                     *InstParamsType,
                     *InstReturnType,
                     FunctionType->GetEffects(),
+                    /*bClosed*/ false,
                     {},
                     FunctionType->ImplicitlySpecialized());
                 NegativeReturnType = SemanticTypeUtils::Substitute(*NegativeReturnType, ETypePolarity::Negative, Substitutions);

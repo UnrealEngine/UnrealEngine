@@ -89,6 +89,8 @@ public:
         CopyToEmpty(Ptr, Count, 0, 0);
     }
 
+    ULANG_FORCEINLINE TArrayG(bool, const ElementType& = ElementType(), RawAllocatorArgsType&&...) = delete;
+
     ULANG_FORCEINLINE TArrayG(int32_t Count, const ElementType& Value = ElementType(), RawAllocatorArgsType&&... RawAllocatorArgs)
         : _ElementStorage(ForwardArg<RawAllocatorArgsType>(RawAllocatorArgs)...)
     {
