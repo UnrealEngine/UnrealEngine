@@ -158,14 +158,8 @@ namespace Gauntlet
 					continue;
 				}
 
-				// Android builds are always packaged, and we can always replace the command line
-				BuildFlags Flags = BuildFlags.Packaged | BuildFlags.CanReplaceCommandLine;
-
-				// if there's data then the pak files are in an obb and we can sub in a new exe
-				if (FilesToInstall.Count() > 0)
-				{
-					Flags |= BuildFlags.CanReplaceExecutable;
-				}
+				// Android builds are always packaged, and we can always replace the command line and executable
+				BuildFlags Flags = BuildFlags.Packaged | BuildFlags.CanReplaceCommandLine | BuildFlags.CanReplaceExecutable;
 				if (AbsPath.Contains("Bulk"))
 				{
 					Flags |= BuildFlags.Bulk;
