@@ -136,6 +136,7 @@ struct FLevelInstanceMenuUtils
 		FText EntryLabel = bSingleEntry ? LOCTEXT("OverrideLevelInstances", "Override") : FText::FromString(LevelInstance->GetWorldAsset().GetAssetName());
 		if (bCanEdit)
 		{
+			// EntryDesc contains the reason the menu cannot be enabled, when CanEnterEditPropertyOverrides would return false. It returned true, so the item will be enabled, and we set another tooltip
 			FText EntryActionDesc = LOCTEXT("EditLevelInstancesPropertyOverridesTooltip", "Edit only this level instance, without changing the level asset or any other level instances.");
 			EntryDesc = FText::Format(LOCTEXT("OverrideLevelInstanceName", "{0}\n\nActor name: {1}\nAsset path: {2}"), EntryActionDesc, FText::FromString(LevelInstanceActor->GetActorLabel()), FText::FromString(LevelInstance->GetWorldAssetPackage()));
 		}
@@ -188,11 +189,6 @@ struct FLevelInstanceMenuUtils
 
 	static void CreateEditPropertyOverridesMenu(UToolMenu* Menu, AActor* ContextActor)
 	{
-		if (!ULevelInstanceSettings::Get()->IsPropertyOverrideEnabled())
-		{
-			return;
-		}
-
 		if (ULevelInstanceSubsystem* LevelInstanceSubsystem = ContextActor->GetWorld()->GetSubsystem<ULevelInstanceSubsystem>())
 		{
 			TArray<ILevelInstanceInterface*> LevelInstanceHierarchy;

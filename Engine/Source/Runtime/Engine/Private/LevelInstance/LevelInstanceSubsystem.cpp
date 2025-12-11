@@ -2355,11 +2355,20 @@ bool ULevelInstanceSubsystem::CanEditLevelInstancePropertyOverrides(const ILevel
 		return false;
 	}
 
-	if (!ULevelInstanceSettings::Get()->IsPropertyOverrideEnabled())
+	if (!ULevelInstanceSettings::Get()->IsLevelInstancePropertyOverrideSettingEnabled())
 	{
 		if (OutReason)
 		{
-			*OutReason = LOCTEXT("LevelInstanceNotEnabledPropertyOverrides", "Level Instance property override feature is not enabled");
+			*OutReason = LOCTEXT("LevelInstanceNotEnabledPropertyOverrides", "Check the \"Enable Level Instance Property Overrides\" Editor Setting");
+		}
+		return false;
+	}
+
+	if (!ULevelInstanceSettings::Get()->IsPropertyOverridePolicyDefined())
+	{
+		if (OutReason)
+		{
+			*OutReason = LOCTEXT("LevelInstanceNotEnabledPropertyOverrides", "Provide an override policy class in your DefaultEngine.ini file.\nFor ex. under [/Script/Engine.LevelInstanceSettings], add PropertyOverridePolicyClass=/Script/Engine.LevelInstancePropertyOverrideSamplePolicy");
 		}
 		return false;
 	}
