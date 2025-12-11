@@ -24,21 +24,6 @@ FText FAvaTransitionSceneMatchCondition::GetDescription(const FGuid& InId, FStat
 }
 #endif
 
-void FAvaTransitionSceneMatchCondition::PostLoad(FStateTreeDataView InInstanceDataView)
-{
-	Super::PostLoad(InInstanceDataView);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (LayerType_DEPRECATED != EAvaTransitionLayerCompareType::None)
-	{
-		if (FInstanceDataType* InstanceData = UE::AvaTransition::TryGetInstanceData(*this, InInstanceDataView))
-		{
-			InstanceData->SceneComparisonType = SceneComparisonType_DEPRECATED;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 bool FAvaTransitionSceneMatchCondition::TestCondition(FStateTreeExecutionContext& InContext) const
 {
 	const FAvaTransitionContext& TransitionContext = InContext.GetExternalData(TransitionContextHandle);

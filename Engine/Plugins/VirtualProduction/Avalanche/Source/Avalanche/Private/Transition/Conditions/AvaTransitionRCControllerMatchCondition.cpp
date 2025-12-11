@@ -25,22 +25,6 @@ FText FAvaTransitionRCControllerMatchCondition::GetDescription(const FGuid& InId
 }
 #endif
 
-void FAvaTransitionRCControllerMatchCondition::PostLoad(FStateTreeDataView InInstanceDataView)
-{
-	Super::PostLoad(InInstanceDataView);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (ControllerId_DEPRECATED.Name != NAME_None)
-	{
-		if (FInstanceDataType* InstanceData = UE::AvaTransition::TryGetInstanceData(*this, InInstanceDataView))
-		{
-			InstanceData->ControllerId        = ControllerId_DEPRECATED;
-			InstanceData->ValueComparisonType = ValueComparisonType_DEPRECATED;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 bool FAvaTransitionRCControllerMatchCondition::Link(FStateTreeLinker& InLinker)
 {
 	FAvaTransitionCondition::Link(InLinker);

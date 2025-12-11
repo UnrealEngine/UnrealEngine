@@ -22,21 +22,6 @@ FText FAvaTransitionStateMatchCondition::GetDescription(const FGuid& InId, FStat
 }
 #endif
 
-void FAvaTransitionStateMatchCondition::PostLoad(FStateTreeDataView InInstanceDataView)
-{
-	Super::PostLoad(InInstanceDataView);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (TransitionState_DEPRECATED != EAvaTransitionRunState::Unknown)
-	{
-		if (FInstanceDataType* InstanceData = UE::AvaTransition::TryGetInstanceData(*this, InInstanceDataView))
-		{
-			InstanceData->TransitionState = TransitionState_DEPRECATED;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 bool FAvaTransitionStateMatchCondition::TestCondition(FStateTreeExecutionContext& InContext) const
 {
 	TArray<const FAvaTransitionBehaviorInstance*> BehaviorInstances = QueryBehaviorInstances(InContext);

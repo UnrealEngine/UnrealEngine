@@ -32,21 +32,6 @@ bool FAvaTransitionDelayTask::Link(FStateTreeLinker& InLinker)
 	return true;
 }
 
-void FAvaTransitionDelayTask::PostLoad(FStateTreeDataView InInstanceDataView)
-{
-	Super::PostLoad(InInstanceDataView);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (Duration_DEPRECATED >= 0.f)
-	{
-		if (FInstanceDataType* InstanceData = UE::AvaTransition::TryGetInstanceData(*this, InInstanceDataView))
-		{
-			InstanceData->Duration = Duration_DEPRECATED;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 EStateTreeRunStatus FAvaTransitionDelayTask::EnterState(FStateTreeExecutionContext& InContext, const FStateTreeTransitionResult& InTransition) const
 {
 	FInstanceDataType& InstanceData = InContext.GetInstanceData(*this);

@@ -15,14 +15,6 @@ class IAvaRCTransitionExtension : public IAvaTransitionExtension
 public:
 	static constexpr const TCHAR* ExtensionIdentifier = TEXT("IAvaRCTransitionExtension");
 
-	UE_DEPRECATED(5.5, "Please use CompareControllers that takes in FAvaTransitionContext instead")
-	virtual EAvaTransitionComparisonResult CompareControllers(const FGuid& InControllerId
-		, const FAvaTransitionScene& InMyScene
-		, const FAvaTransitionScene& InOtherScene) const
-	{
-		return EAvaTransitionComparisonResult::None;
-	}
-
 	/**
 	 * Compares the values of an RC controller with the given ControllerId between two transition contexts
 	 * @param InControllerId the Id of the controller to compare

@@ -8,22 +8,6 @@
 #include "StateTreeExecutionContext.h"
 #include "Transition/AvaTransitionSequenceUtils.h"
 
-void FAvaTransitionInitializeSequence::PostLoad(FStateTreeDataView InInstanceDataView)
-{
-	Super::PostLoad(InInstanceDataView);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (QueryType_DEPRECATED != EAvaTransitionSequenceQueryType::None)
-	{
-		if (FInstanceDataType* InstanceData = UE::AvaTransition::TryGetInstanceData(*this, InInstanceDataView))
-		{
-			InstanceData->InitializeTime = InitializeTime_DEPRECATED;
-			InstanceData->PlayMode       = PlayMode_DEPRECATED;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 EAvaTransitionSequenceWaitType FAvaTransitionInitializeSequence::GetWaitType(FStateTreeExecutionContext& InContext) const
 {
 	return EAvaTransitionSequenceWaitType::NoWait;

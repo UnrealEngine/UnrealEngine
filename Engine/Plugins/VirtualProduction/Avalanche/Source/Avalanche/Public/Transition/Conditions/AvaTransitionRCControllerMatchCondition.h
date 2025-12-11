@@ -30,35 +30,17 @@ struct AVALANCHE_API FAvaTransitionRCControllerMatchCondition : public FAvaTrans
 
 	using FInstanceDataType = FAvaTransitionRCControllerMatchConditionInstanceData;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAvaTransitionRCControllerMatchCondition() = default;
-	virtual ~FAvaTransitionRCControllerMatchCondition() override = default;
-	FAvaTransitionRCControllerMatchCondition(const FAvaTransitionRCControllerMatchCondition&) = default;
-	FAvaTransitionRCControllerMatchCondition(FAvaTransitionRCControllerMatchCondition&&) = default;
-	FAvaTransitionRCControllerMatchCondition& operator=(const FAvaTransitionRCControllerMatchCondition&) = default;
-	FAvaTransitionRCControllerMatchCondition& operator=(FAvaTransitionRCControllerMatchCondition&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	//~ Begin FStateTreeNodeBase
 #if WITH_EDITOR
 	virtual FText GetDescription(const FGuid& InId, FStateTreeDataView InInstanceDataView, const IStateTreeBindingLookup& InBindingLookup, EStateTreeNodeFormatting InFormatting) const override;
 #endif
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual void PostLoad(FStateTreeDataView InInstanceDataView) override;
 	virtual bool Link(FStateTreeLinker& InLinker) override;
 	//~ End FStateTreeNodeBase
 
 	//~ Begin FStateTreeConditionBase
 	virtual bool TestCondition(FStateTreeExecutionContext& InContext) const override;
 	//~ End FStateTreeConditionBase
-
-	UE_DEPRECATED(5.5, "ControllerId has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data ControllerId instead"))
-	FAvaRCControllerId ControllerId_DEPRECATED;
-
-	UE_DEPRECATED(5.5, "ValueComparisonType has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data ValueComparisonType instead"))
-	EAvaTransitionComparisonResult ValueComparisonType_DEPRECATED = EAvaTransitionComparisonResult::None;
 
 	TStateTreeExternalDataHandle<UAvaSceneSubsystem> SceneSubsystemHandle;
 };

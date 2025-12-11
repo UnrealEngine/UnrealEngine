@@ -117,24 +117,6 @@ void UAvaSequencePlayer::ContinueSequence()
 	PlayInternal();
 }
 
-void UAvaSequencePlayer::PreviewFrame()
-{
-	UAvaSequence* PlayedSequence = Cast<UAvaSequence>(Sequence);
-	if (!PlayedSequence)
-	{
-		return;
-	}
-
-	if (const FAvaMark* const Mark = PlayedSequence->GetPreviewMark())
-	{
-		if (!Mark->Frames.IsEmpty())
-		{
-			FMovieSceneSequencePlaybackParams PlaybackParams(FString(Mark->GetLabel()), EUpdatePositionMethod::Play);
-			SetPlaybackPosition(PlaybackParams);
-		}
-	}
-}
-
 void UAvaSequencePlayer::JumpTo(FFrameTime InJumpToFrame, bool bInEvaluate)
 {
 	if (NeedsQueueLatentAction())

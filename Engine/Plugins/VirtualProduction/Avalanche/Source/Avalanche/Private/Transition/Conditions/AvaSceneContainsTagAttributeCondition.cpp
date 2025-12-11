@@ -77,24 +77,6 @@ FText FAvaSceneContainsTagAttributeConditionBase::GetDescription(const FGuid& In
 }
 #endif
 
-void FAvaSceneContainsTagAttributeConditionBase::PostLoad(FStateTreeDataView InInstanceDataView)
-{
-	Super::PostLoad(InInstanceDataView);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (LayerType_DEPRECATED != EAvaTransitionLayerCompareType::None)
-	{
-		if (FInstanceDataType* InstanceData = UE::AvaTransition::TryGetInstanceData(*this, InInstanceDataView))
-		{
-			InstanceData->SceneType      = SceneType_DEPRECATED;
-			InstanceData->LayerType      = LayerType_DEPRECATED;
-			InstanceData->SpecificLayers = SpecificLayers_DEPRECATED;
-			InstanceData->TagAttribute   = TagAttribute_DEPRECATED;
-		}
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
 bool FAvaSceneContainsTagAttributeConditionBase::Link(FStateTreeLinker& InLinker)
 {
 	FAvaTransitionCondition::Link(InLinker);

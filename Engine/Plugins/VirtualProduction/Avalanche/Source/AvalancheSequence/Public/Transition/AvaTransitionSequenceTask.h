@@ -23,25 +23,11 @@ struct AVALANCHESEQUENCE_API FAvaTransitionSequenceTask : public FAvaTransitionS
 
 	using FInstanceDataType = FAvaTransitionSequenceTaskInstanceData;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAvaTransitionSequenceTask() = default;
-	virtual ~FAvaTransitionSequenceTask() override = default;
-	FAvaTransitionSequenceTask(const FAvaTransitionSequenceTask&) = default;
-	FAvaTransitionSequenceTask(FAvaTransitionSequenceTask&&) = default;
-	FAvaTransitionSequenceTask& operator=(const FAvaTransitionSequenceTask&) = default;
-	FAvaTransitionSequenceTask& operator=(FAvaTransitionSequenceTask&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	//~ Begin FStateTreeNodeBase
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual void PostLoad(FStateTreeDataView InInstanceDataView) override;
 	//~ End FStateTreeNodeBase
 
 	//~ Begin FAvaTransitionSequenceTaskBase
 	virtual EAvaTransitionSequenceWaitType GetWaitType(FStateTreeExecutionContext& InContext) const override;
 	//~ End FAvaTransitionSequenceTaskBase
-
-	UE_DEPRECATED(5.5, "WaitType has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data WaitType instead"))
-	EAvaTransitionSequenceWaitType WaitType_DEPRECATED = EAvaTransitionSequenceWaitType::WaitUntilStop;
 };

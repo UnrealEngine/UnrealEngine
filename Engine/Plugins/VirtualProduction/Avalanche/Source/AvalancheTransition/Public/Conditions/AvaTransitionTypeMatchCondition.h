@@ -22,28 +22,14 @@ struct AVALANCHETRANSITION_API FAvaTransitionTypeMatchCondition : public FAvaTra
 
 	using FInstanceDataType = FAvaTransitionTypeMatchConditionInstanceData;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FAvaTransitionTypeMatchCondition() = default;
-	virtual ~FAvaTransitionTypeMatchCondition() override = default;
-	FAvaTransitionTypeMatchCondition(const FAvaTransitionTypeMatchCondition&) = default;
-	FAvaTransitionTypeMatchCondition(FAvaTransitionTypeMatchCondition&&) = default;
-	FAvaTransitionTypeMatchCondition& operator=(const FAvaTransitionTypeMatchCondition&) = default;
-	FAvaTransitionTypeMatchCondition& operator=(FAvaTransitionTypeMatchCondition&&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	//~ Begin FStateTreeNodeBase
 #if WITH_EDITOR
 	virtual FText GetDescription(const FGuid& InId, FStateTreeDataView InInstanceDataView, const IStateTreeBindingLookup& InBindingLookup, EStateTreeNodeFormatting InFormatting) const override;
 #endif
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-	virtual void PostLoad(FStateTreeDataView InInstanceDataView) override;
 	//~ End FStateTreeNodeBase
 
 	//~ Begin FStateTreeConditionBase
 	virtual bool TestCondition(FStateTreeExecutionContext& InContext) const override;
 	//~ End FStateTreeConditionBase
-
-	UE_DEPRECATED(5.5, "TransitionType has been moved to Instance Data")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use the Instance Data TransitionType instead"))
-	EAvaTransitionType TransitionType_DEPRECATED = EAvaTransitionType::None;
 };
