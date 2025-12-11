@@ -320,7 +320,7 @@ class TMapPrinter(ContainerPrinterHelper):
 
 	def children(self):
 		for Str, Pair in super().children():
-			yield (f'[{Pair['Key']}] = {Pair['Value'].type}', Pair['Value'])
+			yield (f"[{Pair['Key']}] = {Pair['Value'].type}", Pair['Value'])
 
 # ------------------------------------------------------------------------------
 # TWeakObjectPtr
