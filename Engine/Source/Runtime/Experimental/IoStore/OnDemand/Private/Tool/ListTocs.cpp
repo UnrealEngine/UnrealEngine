@@ -263,6 +263,7 @@ static void ToJson(FJsonWriter JsonWriter, const FOnDemandToc& Toc, EOnDemandToc
 		JsonWriter->WriteValue(TEXT("BlockSize"), uint64(Toc.Header.BlockSize));
 		JsonWriter->WriteValue(TEXT("CompressionFormat"), Toc.Header.CompressionFormat);
 		JsonWriter->WriteValue(TEXT("ChunksDirectory"), Toc.Header.ChunksDirectory);
+		JsonWriter->WriteValue(TEXT("HostGroupName"), Toc.Header.HostGroupName);
 	}
 	JsonWriter->WriteObjectEnd();
 	JsonWriter->WriteObjectStart(TEXT("Meta"));
