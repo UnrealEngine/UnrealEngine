@@ -537,7 +537,16 @@ namespace Jupiter.Implementation
 			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.get_namespaces");
 
 			{
-				RowSet rowSet = await _session.ExecuteAsync(_getNamespacesStatement.Bind());
+				RowSet rowSet;
+
+				try
+				{
+					rowSet = await _session.ExecuteAsync(_getNamespacesStatement.Bind());
+				}
+				catch (QueryExecutionException e)
+				{
+					throw new RemoteServiceException("Error communicating with Scylla", e);
+				}
 
 				foreach (Row row in rowSet)
 				{
@@ -555,7 +564,16 @@ namespace Jupiter.Implementation
 				// this will likely generate duplicates from the statements above but that is not a huge issue
 				using TelemetrySpan _ = _tracer.BuildScyllaSpan("scylla.get_old_namespaces");
 
-				RowSet rowSet = await _session.ExecuteAsync(_getNamespacesOldStatement.Bind());
+				RowSet rowSet;
+
+				try
+				{
+					rowSet = await _session.ExecuteAsync(_getNamespacesOldStatement.Bind());
+				}
+				catch (QueryExecutionException e)
+				{
+					throw new RemoteServiceException("Error communicating with Scylla", e);
+				}
 
 				foreach (Row row in rowSet)
 				{

@@ -433,7 +433,23 @@ public class ScyllaBlobIndex : IBlobIndex
 			refUpdateTasks[i] = _mapper.InsertAsync<ScyllaBlobIncomingReference>(incomingReference);
 		}
 
-		await Task.WhenAll(refUpdateTasks);
+		try
+		{
+			await Task.WhenAll(refUpdateTasks);
+		}
+		catch (AggregateException e)
+		{
+			if (e.InnerExceptions.Any(exception => exception.GetType() == typeof(QueryExecutionException)))
+			{
+				throw new RemoteServiceException("Error communicating with Scylla", e);
+			}
+
+			throw;
+		}
+		catch (QueryExecutionException e)
+		{
+			throw new RemoteServiceException("Error communicating with Scylla", e);
+		}
 	}
 
 	public async Task RemoveReferencesAsync(NamespaceId ns, BlobId id, List<BaseBlobReference>? referencesToRemove, CancellationToken cancellationToken)

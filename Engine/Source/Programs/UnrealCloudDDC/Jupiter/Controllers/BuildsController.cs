@@ -643,6 +643,19 @@ namespace Jupiter.Controllers
 				// cancellation is not an issue so we can suppress this
 				partialResult = true;
 			}
+			catch (AggregateException e)
+			{
+				if (e.InnerExceptions.Any(exception => exception.GetType() == typeof(RemoteServiceException)))
+				{
+					return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+				}
+
+				throw;
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+			}
 			// Collect the results that was newest that match our limits and search
 			List<BuildMetadata> foundResultsInBuckets = foundResults.Values.Skip(searchRequest.Options.Skip).Take(searchRequest.Options.Limit).ToList();
 
@@ -2285,13 +2298,30 @@ namespace Jupiter.Controllers
 			responseObject.BeginArray("blocks");
 
 			BlockContext context = BlockContext.FromObject(buildRecord.BuildObject, useBaseBranch: false);
-			bool blocksFound = await WriteBlockMetadata(context, responseObject);
 
-			if (!blocksFound)
+			try
 			{
-				// no blocks found in the branch, fallback to the base branch
-				BlockContext baseContext = BlockContext.FromObject(buildRecord.BuildObject, useBaseBranch: true);
-				await WriteBlockMetadata(baseContext, responseObject);
+				bool blocksFound = await WriteBlockMetadata(context, responseObject);
+
+				if (!blocksFound)
+				{
+					// no blocks found in the branch, fallback to the base branch
+					BlockContext baseContext = BlockContext.FromObject(buildRecord.BuildObject, useBaseBranch: true);
+					await WriteBlockMetadata(baseContext, responseObject);
+				}
+			}
+			catch (AggregateException e)
+			{
+				if (e.InnerExceptions.Any(exception => exception.GetType() == typeof(RemoteServiceException)))
+				{
+					return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+				}
+
+				throw;
+			}
+			catch (RemoteServiceException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
 			responseObject.EndArray();
