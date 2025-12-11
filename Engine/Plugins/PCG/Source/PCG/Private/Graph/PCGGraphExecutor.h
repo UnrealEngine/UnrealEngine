@@ -250,7 +250,7 @@ private:
 	void ProcessCachedResults(TConstArrayView<FCachedResult*> CachedResults);
 	void ProcessCachedResultsInternal(TConstArrayView<FCachedResult*> CachedResults, FTaskIds& OutNextTasks);
 
-	/** Combine all param data into one on the Params pin, if any.*/
+	/** Combine all param data on the Overrides pin into a single output, if needed.*/
 	void CombineParams(FPCGGraphTask& Task);
 
 	struct FTaskResult

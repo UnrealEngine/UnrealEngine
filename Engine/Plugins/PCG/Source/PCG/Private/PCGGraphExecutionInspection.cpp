@@ -147,7 +147,7 @@ void FPCGGraphExecutionInspection::StoreInspectionData(const FPCGStack* InStack,
 				{
 					if (FPCGDataCollection* CollectionInCache = InOutInspectionCache.Find(Stack))
 					{
-						CollectionInCache->TaggedData.Append(PinDataCollection.TaggedData);
+						(*CollectionInCache) += PinDataCollection;
 					}
 					else
 					{
