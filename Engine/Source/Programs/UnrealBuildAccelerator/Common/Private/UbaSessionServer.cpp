@@ -22,6 +22,14 @@ namespace uba
 		bool casRefcounted;
 	};
 
+	struct SessionServer::RacingProcessExitInfo
+	{
+		SessionServer* server;
+		EventSlim allowedToExit;
+		ProcessHandle remoteProcess;
+		ProcessStartInfo::ExitedCallback* exitedFunc;
+	};
+
 	class SessionServer::RemoteProcess final : public Process
 	{
 	public:
@@ -95,6 +103,9 @@ namespace uba
 			exitedFunc(userData, h, response);
 		}
 
+		using Process::AddRef;
+		using Process::Release;
+
 		SessionServer* m_server;
 		ProcessStartInfoHolder m_startInfo;
 		Futex m_exitedLock;
@@ -112,7 +123,10 @@ namespace uba
 		bool m_allowCrossArchitecture = false;
 		u32 m_clientId = ~0u;
 		u32 m_sessionId = 0;
+		u64 m_startTime = 0;
 		TString m_executingHost;
+
+		ProcessHandle m_racingProcess;
 
 		struct KnownInput { StringKey file; CasKey key; u32 mappingAlignment = 0; bool allowProxy = true; };
 		KnownInput* m_knownInputs = nullptr;
@@ -312,10 +326,85 @@ namespace uba
 		#endif
 	}
 
-	ProcessHandle SessionServer::RunProcessRacing(u32 raceAgainstRemoteProcessId)
+	ProcessHandle SessionServer::RunProcessRacing(const ProcessToRaceCallback& callback)
 	{
-		// TODO: Implement
-		return {};
+		u64 newestStartTime = 0;
+		RemoteProcess* newest = nullptr;
+
+		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, lock);
+		for (const ProcessHandle& h : m_activeRemoteProcesses)
+		{
+			RemoteProcess& rp = *(RemoteProcess*)h.m_process;
+			if (rp.m_startTime <= newestStartTime)
+				continue;
+			if (!rp.m_startInfo.rules->SupportsRacing())
+				continue;
+			if (rp.m_racingProcess.IsValid()) // && !rc.m_racingProcess.IsCancelled()
+				continue;
+			newest = &rp;
+			newestStartTime = rp.m_startTime;
+		}
+
+		if (!newest)
+			return {};
+
+		ProcessStartInfo psi = newest->m_startInfo;
+		ProcessHandle remoteHandle(newest);
+		if (!callback(remoteHandle, psi))
+			return {};
+
+		StringBuffer<> logFile;
+		logFile.Append(psi.logFile);
+		if (const tchar* dot = logFile.Last('.'))
+		{
+			u64 offset = dot - logFile.data;
+			logFile.Resize(offset).Append(TCV("_racing")).Append(psi.logFile + offset);
+		}
+		else
+			logFile.Append(TCV("_racing"));
+		psi.logFile = logFile.data;
+
+		auto rpi = new RacingProcessExitInfo;
+		rpi->server = this;
+		rpi->remoteProcess = std::move(remoteHandle);
+		rpi->exitedFunc = psi.exitedFunc;
+		rpi->allowedToExit.Create(EventResetType_Manual);
+
+		psi.exitedFunc = [](void* userData, const ProcessHandle& h, ProcessExitedResponse& r)
+			{
+				auto& rpi = *(RacingProcessExitInfo*)userData;
+				rpi.allowedToExit.IsSet();
+
+				auto& remoteProcess = *(RemoteProcess*)rpi.remoteProcess.m_process;
+				auto& racingProcess = *(ProcessImpl*)h.m_process;
+
+				if (racingProcess.IsCancelled())
+				{
+					remoteProcess.m_racingProcess = {};
+				}
+				else
+				{
+					// We got here before remote process.. need to make sure process exit callback is called first
+					rpi.server->OnRaceLost(remoteProcess);
+					remoteProcess.m_exitCode = ProcessCancelExitCode;
+					remoteProcess.m_done.Set();
+					remoteProcess.CallProcessExit(rpi.remoteProcess);
+				}
+
+				rpi.exitedFunc(racingProcess.m_startInfo.userData, h, r);
+
+				delete &rpi;
+			};
+
+		ProcessHandle racingProcess = InternalRunProcess(psi, true, nullptr, m_allowLocalDetour, rpi);
+
+		m_trace.ProcessRace(racingProcess.GetId(), newest->GetId());
+
+		newest->m_racingProcess = racingProcess;
+
+		rpi->allowedToExit.Set();
+
+		return racingProcess;
 	}
 
 	ProcessHandle SessionServer::RunProcessRemote(const ProcessStartInfo& startInfo, float weight, const void* knownInputs, u32 knownInputsCount, bool allowCrossArchitecture)
@@ -350,7 +439,7 @@ namespace uba
 				memcpy(knownInputsCopy, knownInputs, knownInputsBytes);
 
 			#if defined(__clang_analyzer__)
-			free(knownInputsCopy); // doesn't seem to understand it is handed over
+			free(knownInputsCopy); // analyzer doesn't seem to understand it is handed over
 			#endif
 
 			m_server.AddWork([remoteProcess, this, knownInputsCopy, knownInputsCount, rules](const WorkContext& context)
@@ -1294,11 +1383,11 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::WriteReceivedFiles(RemoteProcess& process, Timer& writeFilesTimer, const ConnectionInfo& connectionInfo)
+	bool SessionServer::WriteReceivedFiles(Vector<ReceivedFile>& receivedFiles, RemoteProcess& process, Timer& writeFilesTimer, const ConnectionInfo& connectionInfo)
 	{
 		TimerScope ts(writeFilesTimer);
 		Atomic<bool> writeSuccess = true;
-		m_server.ParallelFor(u32(process.m_receivedFiles.size()), process.m_receivedFiles, [&](const WorkContext&, auto& it)
+		m_server.ParallelFor(u32(receivedFiles.size()), receivedFiles, [&](const WorkContext&, auto& it)
 			{
 				if (!WriteReceivedFile(*it, &process, connectionInfo))
 					writeSuccess = false;
@@ -1308,7 +1397,14 @@ namespace uba
 		return writeSuccess;
 	}
 
-	void SessionServer::ReleaseReceivedFiles(const Vector<ReceivedFile>& receivedFiles)
+	void SessionServer::SkipReceivedFiles(Vector<ReceivedFile>& receivedFiles, const ConnectionInfo& connectionInfo)
+	{
+		u32 clientId = connectionInfo.GetId();
+		for (auto& file : receivedFiles)
+			m_storage.SkipWrite(file.casKey, clientId);
+	}
+
+	void SessionServer::ReleaseReceivedFiles(Vector<ReceivedFile>& receivedFiles)
 	{
 		for (auto& file : receivedFiles)
 			if (file.casRefcounted)
@@ -1474,12 +1570,17 @@ namespace uba
 		if (sessionIndex >= m_clientSessions.size())
 			return m_logger.Error(TC("Got ProcessAvailable message from connection using bad sessionid (%u/%llu)"), sessionIndex, m_clientSessions.size());
 		ClientSession& session = *m_clientSessions[sessionIndex];
+		auto processesLostRace = std::move(session.processesLostRace);
 		sessionsLock.Leave();
 
 		bool isCrossArchitecture = IsArmBinary != session.isArm;
 
 		u32 weight32 = reader.ReadU32();
 		float availableWeight = *(float*)&weight32;
+
+		writer.Write7BitEncoded(processesLostRace.size());
+		for (auto& lostProcess : processesLostRace)
+			writer.WriteU32(lostProcess);
 
 		Vector<RemoteProcess*> processesWithKnownInputsToSend;
 
@@ -1663,6 +1764,13 @@ namespace uba
 		auto& process = *(RemoteProcess*)h.m_process;
 
 		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, cs2);
+
+		ProcessHandle racingProcess = process.m_racingProcess;
+		bool hasRacingProcess = racingProcess.IsValid();
+		bool useRacingProcess = false;
+		if (hasRacingProcess)
+			useRacingProcess = !racingProcess.Cancel(); // If cancel fails it means that racing process has started writing files and we have to let it finish
+
 		if (!m_activeRemoteProcesses.erase(&process))
 		{
 			cs2.Leave();
@@ -1678,36 +1786,51 @@ namespace uba
 		if (session.enabled)
 			++m_availableRemoteSlotCount;
 		process.m_clientId = ~0u;
+		auto receivedFiles = std::move(process.m_receivedFiles);
 		cs2.Leave();
+
+		Timer writeFilesTimer;
 
 		u32 exitCode = reader.ReadU32();
 		u32 logLineCount = reader.ReadU32();
-
-		process.m_exitCode = exitCode;
-		process.m_logLines.reserve(logLineCount);
+		Vector<ProcessLogLine> logLines;
+		logLines.reserve(logLineCount);
 		while (logLineCount-- != 0)
 		{
 			TString text = reader.ReadString();
 			LogEntryType type = LogEntryType(reader.ReadByte());
-			process.m_logLines.push_back({ std::move(text), type });
+			logLines.push_back({ std::move(text), type });
 		}
 
-		auto& startInfo = process.m_startInfo;
+		process.m_logLines = std::move(logLines);
 
-		if (auto func = startInfo.logLineFunc)
-			for (auto& line : process.m_logLines)
-				func(startInfo.logLineUserData, line.text.c_str(), u32(line.text.size()), line.type);
+		bool filesWritten = false;
+		if (!useRacingProcess)
+		{
+			auto& startInfo = process.m_startInfo;
 
-		Timer writeFilesTimer;
-		if (startInfo.writeOutputFilesOnFail || startInfo.rules->IsExitCodeSuccess(exitCode))
-			if (!WriteReceivedFiles(process, writeFilesTimer, connectionInfo))
-				exitCode = UBA_EXIT_CODE(20);
-		auto receivedFiles = std::move(process.m_receivedFiles);
+			if (auto func = startInfo.logLineFunc)
+				for (auto& line : process.m_logLines)
+					func(startInfo.logLineUserData, line.text.c_str(), u32(line.text.size()), line.type);
+			if (startInfo.writeOutputFilesOnFail || startInfo.rules->IsExitCodeSuccess(exitCode))
+			{
+				filesWritten = true;
+				if (!WriteReceivedFiles(receivedFiles, process, writeFilesTimer, connectionInfo)) // Reduce refcount
+					exitCode = UBA_EXIT_CODE(20);
+			}
+		}
+		else
+		{
+			exitCode = ProcessCancelExitCode;
+		}
+
+		if (!filesWritten)
+			SkipReceivedFiles(receivedFiles, connectionInfo); // We need to inform storage server that we don't need these anymore (to reduce ref count for active casentries)
 
 		u32 id = process.m_processId;
 		Vector<ProcessLogLine> emptyLines;
-		auto& logLines = (exitCode != 0 || m_detailedTrace) ? process.m_logLines : emptyLines;
-		m_trace.ProcessExited(id, exitCode, reader.GetPositionData(), reader.GetLeft(), logLines);
+		auto& tracedLogLines = (exitCode != 0 || m_detailedTrace) ? process.m_logLines : emptyLines;
+		m_trace.ProcessExited(id, exitCode, reader.GetPositionData(), reader.GetLeft(), tracedLogLines);
 
 		ProcessStats processStats;
 		processStats.Read(reader, ~0u);
@@ -1717,6 +1840,13 @@ namespace uba
 		process.m_wallTime = processStats.wallTime;
 		process.m_peakMemory = processStats.peakJobMemory > 0 ? processStats.peakJobMemory : processStats.peakMemory;
 		process.m_server = nullptr;
+
+		// If not using the racing process we want it to call exit function with cancel first before we call the remote process exit function
+		if (hasRacingProcess)
+			if (!racingProcess.WaitForExit(60*60*1000))
+				m_logger.Error(TC("Timed out waiting for cancelled racing process!"));
+
+		process.m_exitCode = exitCode;
 		process.m_done.Set();
 		process.CallProcessExit(h);
 
@@ -1868,12 +1998,16 @@ namespace uba
 		}
 
 		auto& remoteProcess = *(RemoteProcess*)h.m_process;
+		auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
 
 		Timer writeFilesTimer; // TODO: This should be added somewhere
 		if (prevExitCode == 0)
-			if (!WriteReceivedFiles(remoteProcess, writeFilesTimer, connectionInfo))
+		{
+			if (!WriteReceivedFiles(receivedFiles, remoteProcess, writeFilesTimer, connectionInfo))
 				prevExitCode = UBA_EXIT_CODE(20);
-		auto receivedFiles = std::move(remoteProcess.m_receivedFiles);
+		}
+		else
+			SkipReceivedFiles(receivedFiles, connectionInfo);
 		//processStats.writeFiles = writeFilesTimer
 
 		SCOPED_FUTEX(remoteProcess.m_exitedLock, exitedLock);
@@ -2132,6 +2266,7 @@ namespace uba
 				process->m_clientId = clientId;
 				process->m_sessionId = sessionId;
 				process->m_executingHost = session.name;
+				process->m_startTime = GetTime();
 				UBA_ASSERT(!process->m_cancelled);
 				m_activeRemoteProcesses.insert(process);
 				return process;
@@ -2193,6 +2328,18 @@ namespace uba
 		process->m_done.Set();
 
 		ReleaseReceivedFiles(receivedFiles);
+	}
+
+	void SessionServer::OnRaceLost(RemoteProcess& process)
+	{
+		// We want to tell client to remove this process
+		SCOPED_CRITICAL_SECTION(m_remoteProcessAndSessionLock, queueLock);
+		if (process.m_sessionId == 0) // Was disconnected
+			return;
+		u32 sessionIndex = process.m_sessionId - 1;
+		UBA_ASSERT(sessionIndex < m_clientSessions.size());
+		ClientSession& session = *m_clientSessions[sessionIndex];
+		session.processesLostRace.push_back(process.GetId());
 	}
 
 	ProcessHandle SessionServer::ProcessRemoved(u32 processId)

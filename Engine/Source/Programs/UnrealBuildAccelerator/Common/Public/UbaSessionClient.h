@@ -99,7 +99,7 @@ namespace uba
 		bool UpdateNameToHashTableFromServer(StackBinaryReader<SendMaxSize>& reader);
 		void Connect();
 		void BuildEnvironmentVariables(BinaryReader& reader);
-		bool SendProcessAvailable(Vector<InternalProcessStartInfo>& out, float availableWeight);
+		bool SendProcessAvailable(Vector<InternalProcessStartInfo>& outStartInfos, Vector<u32>& outCancelled, float availableWeight);
 		void SendReturnProcess(u32 processId, const tchar* reason);
 		bool SendProcessInputs(ProcessImpl& process);
 		bool SendProcessFinished(ProcessImpl& process, u32 exitCode);

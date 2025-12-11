@@ -83,7 +83,9 @@ namespace uba
 	{
 		Scheduler* scheduler = nullptr;
 		ProcessStartInfo2* startInfo;
+		Atomic<u32> refCount = 1;
 		u32 processIndex = ~0u;
+		u32 processCount = 1;
 		bool wasReturned = false;
 		bool hasCheckedWasReturned = false;
 		bool isLocal = true;
@@ -155,7 +157,8 @@ namespace uba
 			table->GetValueAsU32(maxLocalProcessors, TC("MaxLocalProcessors"));
 			table->GetValueAsU32(maxParallelCacheQueries, TC("MaxParallelCacheQueries"));
 			table->GetValueAsBool(useThreadToExitRemoteProcess, TC("UseThreadToExitRemoteProcess"));
-			
+			table->GetValueAsU32(maxRacingPercent, TC("MaxRacingPercent"));
+
 			table->GetValueAsBool(memWatchdog, TC("MemTrack")); // Legacy
 
 			table->GetValueAsBool(memWatchdog, TC("MemWatchdog"));
@@ -176,6 +179,7 @@ namespace uba
 	Scheduler::Scheduler(const SchedulerCreateInfo& info)
 	:	m_session(info.session)
 	,	m_maxLocalProcessors(info.maxLocalProcessors != ~0u ? info.maxLocalProcessors : GetLogicalProcessorCount())
+	,	m_maxRacingWeight(info.maxRacingPercent*float(m_maxLocalProcessors)/100.0f)
 	,	m_maxParallelCacheQueries(info.maxParallelCacheQueries)
 	,	m_updateThreadWakeup(EventResetType_Auto)
 	,	m_enableProcessReuse(info.enableProcessReuse)
@@ -229,6 +233,11 @@ namespace uba
 			while (!m_memThread.Wait(1) && !m_memEstimatedUsage)
 				;
 		}
+		else if (m_maxRacingWeight)
+		{
+			m_memThreadEvent.Create(EventResetType_Manual);
+			m_memThread.Start([this]() { ThreadMemoryCheckLoop();  return 0; }, TC("UbaMemTrackLoop"));
+		}
 
 		m_loop = true;
 		m_updateThread.Start([this]() { ThreadLoop(); return 0; }, TC("UbaSchedLoop"));
@@ -265,6 +274,11 @@ namespace uba
 			m_memThreadEvent.Set();
 			m_memThread.Wait();
 			SaveMemTrackTable();
+		}
+		else if (m_maxRacingWeight)
+		{
+			m_memThreadEvent.Set();
+			m_memThread.Wait();
 		}
 
 		{
@@ -493,15 +507,33 @@ namespace uba
 	bool Scheduler::ProcessReturned(Process& process, bool isLocal)
 	{
 		auto& si = process.GetStartInfo();
+
+		if (!si.userData)
+		{
+			if (!isLocal)
+				process.Cancel(); // This can happen when racing process won.. then remote process callback already called so userData is nullptr
+			return false;
+		}
+		
 		auto& ei = *(ExitProcessInfo*)si.userData;
 		float processWeight = 0;
 		u32 processIndex;
 
+		++ei.refCount;
+		auto eig = MakeGuard([&]() { UBA_ASSERT(ei.refCount); if (!--ei.refCount) delete &ei; });
+
+		// We can end up here at the same time for both remote and racing process pointing to the same ExitProcessInfo
+		// The last one of them needs to update the process entries lock, the first needs to early exit
+		// Note that local process does not affect processCount until ProcessExit which is called in parallel between Cancel and WaitForExit
+
+		// Remote processes can only end up here from disconnect or network message. so a remote process can't finish and return at the same time
+
+		// Local processes can only end up here from race/memtrack killing them. They can also not finish at the same time since the Cancel call
+		// will fail if process is about to finish.
+
+
 		if (isLocal)
 		{
-			if (!si.userData)
-				return false;
-
 			processWeight = ei.startInfo->weight;
 			processIndex = ei.processIndex; // Must be fetched before cancel
 
@@ -516,10 +548,11 @@ namespace uba
 		{
 			processIndex = ei.processIndex; // Must be fetched before cancel
 			ei.wasReturned = true;
-			process.Cancel(); // Cancel will call ProcessExited
+
+			bool res = process.Cancel(); // Cancel will call ProcessExited
+			UBA_ASSERTF(res, TC("Failed to cancel remote process?"));(void)res;
 		}
 		
-
 		if (processIndex == ~0u)
 		{
 			UBA_ASSERT(!isLocal);
@@ -535,25 +568,34 @@ namespace uba
 			}
 		}
 
+		// We let the process that matches ei.isLocal do the return of process
+		// .. if remote process cancels first it will give over ownership to local race process
+		// .. if race process cancels first ei.isLocal will still be false and remote will clean up
+		if (ei.isLocal != isLocal)
+			return true;
+
+		UBA_ASSERT(ei.processCount == 0);
+
 		SCOPED_FUTEX(m_processEntriesLock, lock);
 
 		if (isLocal)
 			m_activeLocalProcessWeight -= processWeight;
 
-		if (m_processEntries[processIndex].runStatus != RunStatus_Running)
-			return m_session.GetLogger().Error(TC("This should not happen (%u)"), m_processEntries[processIndex].runStatus);
+		ProcessEntry& entry = m_processEntries[processIndex];
+		if (entry.runStatus != RunStatus_Running)
+			return m_session.GetLogger().Error(TC("This should not happen (%u)"), entry.runStatus);
 
 		bool success = !m_cancelled;
 
 		if (success)
 		{
-			m_processEntries[processIndex].runStatus = RunStatus_QueuedForRun;
+			entry.runStatus = RunStatus_QueuedForRun;
 			m_processEntriesRunStart = Min(m_processEntriesRunStart, processIndex);
 		}
 		else
 		{
 			m_session.GetLogger().Error(TC("Here to check this path works"));
-			m_processEntries[processIndex].runStatus = RunStatus_Skipped;
+			entry.runStatus = RunStatus_Skipped;
 			ProcessHandle ph(&process);
 			FinishProcess(ph);
 		}
@@ -614,14 +656,50 @@ namespace uba
 
 	void Scheduler::ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle)
 	{
-		auto ig = MakeGuard([info]() { delete info; });
-
-		bool isLocal = !handle.IsRemote();
+		auto ig = MakeGuard([info]() { UBA_ASSERT(info->refCount);if (!--info->refCount) delete info; });
 
 		auto si = info->startInfo;
 
-		if (isLocal && si)
+		if (!handle.IsRemote() && si)
 			LocalProcessExit(*si, handle);
+
+		u32 processCount = info->processCount--;
+
+		if (processCount == 2)
+		{
+			UBA_ASSERT(handle.GetExitCode() == ProcessCancelExitCode);
+
+			float weight = info->startInfo->weight;
+
+			if (handle.IsRemote()) // Racing process won. Let's make it a "real" local process
+			{
+				// handle.HasExited() returns true before we get in here.. so might not found racing process
+				SCOPED_FUTEX(m_racingProcessesLock, lock);
+				for (auto i=m_racingProcesses.begin(),e=m_racingProcesses.end(); i!=e; ++i)
+				{
+					auto& rp = *(ProcessImpl*)i->m_process;
+					if (rp.m_startInfo.userData != info)
+						continue;
+					m_racingProcesses.erase(i);
+					break;
+				}
+
+				// Turn it into real process adding weight
+				info->isLocal = true;
+				
+				m_activeLocalProcessWeight += weight;
+
+				UpdateActiveProcessCounter(true, 1);
+				UpdateActiveProcessCounter(false, -1);
+			}
+
+			m_activeRacingProcessWeight -= weight;
+
+			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
+			info->wasReturned = false;
+			info->hasCheckedWasReturned = false;
+			return;
+		}
 
 		{
 			SCOPED_CRITICAL_SECTION(m_wasReturnedLock, lock);
@@ -636,7 +714,7 @@ namespace uba
 			return;
 		}
 
-		if (!m_useThreadToExitRemoteProcess || isLocal)
+		if (!m_useThreadToExitRemoteProcess || info->isLocal)
 		{
 			ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
 			return;
@@ -644,10 +722,13 @@ namespace uba
 
 		// If process is remote we want to return as soon as possible to return worker thread
 		ig.Cancel();
+
 		m_finishedRemoteProcessThreads.emplace_back([this, handle = handle, info]()
 			{
 				ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
-				delete info;
+				UBA_ASSERT(info->refCount);
+				if (!--info->refCount)
+					delete info;
 				return 0;
 
 			}, TC("UbaScheRemFin"));
@@ -715,7 +796,9 @@ namespace uba
 
 	u32 Scheduler::PopProcess(bool isLocal, RunStatus& outPrevStatus)
 	{
-		bool atMaxLocalWeight = m_activeLocalProcessWeight >= float(m_maxLocalProcessors);
+		float activeWeight = m_activeLocalProcessWeight;
+		float maxWeight = float(m_maxLocalProcessors);
+		bool atMaxLocalWeight = activeWeight >= maxWeight;
 		auto processEntries = m_processEntries.data();
 		bool allFinished = true;
 
@@ -750,6 +833,8 @@ namespace uba
 				if (m_forceRemote && entry.canExecuteRemotely)
 					continue;
 				if (runStatus == RunStatus_QueuedForRun && atMaxLocalWeight)
+					continue;
+				if (activeWeight > 1.0f && activeWeight + entry.info->weight > maxWeight + 1.0f)
 					continue;
 			}
 			else
@@ -920,8 +1005,12 @@ namespace uba
 			SCOPED_FUTEX(m_processEntriesLock, lock);
 			u32 indexToRun = PopProcess(isLocal, prevStatus);
 			if (indexToRun == ~0u)
-				return false;
-
+			{
+				lock.Leave();
+				if (!isLocal)
+					return false;
+				return RaceRemoteProcess();
+			}
 			auto& processEntry = m_processEntries[indexToRun];
 			auto info = processEntry.info;
 			bool canDetour = processEntry.canDetour && !m_forceNative;
@@ -964,6 +1053,61 @@ namespace uba
 				m_session.RunProcessRemote(si, info->weight, info->knownInputs, info->knownInputsCount);
 			return true;
 		}
+	}
+
+	bool Scheduler::RaceRemoteProcess()
+	{
+		if (!m_activeRemoteProcesses || !m_maxRacingWeight)
+			return false;
+
+		float totalWeight = m_activeLocalProcessWeight + m_activeRacingProcessWeight;
+		if (totalWeight >= m_maxRacingWeight)
+			return false;
+
+		if (!LocalProcessOkToSpawn())
+			return false;
+
+		SCOPED_FUTEX(m_racingProcessesLock, lock);
+		lock.Leave(); // Have to leave to prevent entrance inversion with m_remoteProcessAndSessionLock
+
+		ProcessHandle handle = m_session.RunProcessRacing([&](ProcessHandle& remoteProcess, ProcessStartInfo& psi)
+			{
+				auto ei = (ExitProcessInfo*)remoteProcess.GetStartInfo().userData;
+				float weight = ei->startInfo->weight;
+				if (totalWeight + weight > m_maxRacingWeight)
+					return false;
+				m_activeRacingProcessWeight += weight;
+				psi.userData = ei;
+				psi.exitedFunc = [](void* userData, const ProcessHandle& handle, ProcessExitedResponse& response)
+					{
+						auto ei = (ExitProcessInfo*)userData;
+						ei->scheduler->ProcessExited(ei, handle);
+					};
+
+				LocalProcessStart(*ei->startInfo);
+
+				lock.Enter(); // Enter here instead
+
+				++ei->refCount;
+				++ei->processCount;
+				return true;
+			});
+
+		lock.Enter(); // In case we didn't create a process
+
+		for (auto i=m_racingProcesses.begin();i!=m_racingProcesses.end();)
+		{
+			if (i->HasExited())
+				i = m_racingProcesses.erase(i);
+			else
+				++i;
+		}
+
+		if (!handle.IsValid())
+			return false;
+
+		m_racingProcesses.emplace_back(handle);
+		return true;
 	}
 
 	bool Scheduler::HandleReuseMessage(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode)
@@ -1072,6 +1216,7 @@ namespace uba
 
 		if (isDone)
 		{
+			//UBA_ASSERT(exitCode == 0);
 			entry.runStatus = exitCode == 0 ? RunStatus_Success : RunStatus_Failed;
 			entry.info = nullptr;
 			entry.dependencies = nullptr;
@@ -1166,9 +1311,25 @@ namespace uba
 
 	void Scheduler::KillNewestLocalProcess(StringView reason)
 	{
-		ProcessHandle ph = m_session.GetNewestLocalProcess();
+		ProcessHandle ph;
+
+		// Kill racing processes first and then newest
+		
+		SCOPED_FUTEX(m_racingProcessesLock, lock);
+		for (auto i=m_racingProcesses.rbegin();i!=m_racingProcesses.rend(); ++i)
+		{
+			if (i->HasExited())
+				continue;
+			ph = *i;
+			break;
+		}
+		
 		if (!ph.IsValid())
-			return;
+		{
+			ph = m_session.GetNewestLocalProcess();
+			if (!ph.IsValid())
+				return;
+		}
 
 		m_session.GetTrace().SchedulerKillProcess(ph.GetId());
 
@@ -1199,6 +1360,8 @@ namespace uba
 					UBA_ASSERT(res);(void)res;
 				};
 		}
+		else
+			++ei->refCount;
 
 		StringKey key(impl.m_nativeProcessId, impl.m_nativeProcessCreationTime);
 		SCOPED_FUTEX(m_processesLock, l);
@@ -1301,6 +1464,7 @@ namespace uba
 				}
 			}			
 
+			UBA_ASSERT(stats.activeProcessCount);
 			--stats.activeProcessCount;
 
 			if (processPeakMemory >= stats.baseline) // Don't know if this test is too aggressive.. but 
@@ -1327,8 +1491,18 @@ namespace uba
 		{
 			StringKey key(impl.m_nativeProcessId, impl.m_nativeProcessCreationTime);
 			SCOPED_FUTEX(m_processesLock, l);
-			bool res = m_processes.erase(key) == 1;
-			UBA_ASSERTF(res, TC("Tried to erase local process from process list but can't find it (%s)"), info.GetDescription());(void)res;
+			auto findIt = m_processes.find(key);
+			UBA_ASSERTF(findIt != m_processes.end(), TC("Tried to erase local process from process list but can't find it (%s)"), info.GetDescription());
+			if (findIt != m_processes.end())
+			{
+				if (auto ep = findIt->second.ep)
+				{
+					UBA_ASSERT(ep->refCount);
+					if (!--ep->refCount)
+						delete ep;
+				}
+				m_processes.erase(findIt);
+			}
 		}
 	}
 
@@ -1473,6 +1647,29 @@ namespace uba
 			m_memWaitThreshold = u64(double(memTotal) * double(memStartWaitPercent) / 100.0);
 			memKillThreshold = u64(double(memTotal) * double(m_memStartKillPercent) / 100.0);
 
+			// Kill racing processes if we have run over racing process weight
+			float totalWeight = m_activeLocalProcessWeight + m_activeRacingProcessWeight;
+			if (totalWeight > m_maxRacingWeight)
+			{
+				SCOPED_FUTEX(m_racingProcessesLock, lock);
+				for (auto i=m_racingProcesses.rbegin();i!=m_racingProcesses.rend(); ++i)
+				{
+					if (i->HasExited())
+						continue;
+					ProcessHandle ph = *i;
+					m_session.GetTrace().SchedulerKillProcess(ph.GetId());
+					u64 startTime = GetTime();
+					if (!ProcessReturned(*ph.m_process, true))
+						continue;
+					m_session.GetLogger().Info(TC("Killed process %s (%s) - Too many racing processes"), ph.GetStartInfo().GetDescription(), TimeToText(GetTime() - startTime).str);
+					break;
+				}
+			}
+
+
+			if (!m_memWatchdog)
+				continue;
+
 			u64 untrackedMemory = 0;
 			u64 processMemTotalPageCount = 0;
 
@@ -1582,6 +1779,9 @@ namespace uba
 				while (memUsed > memKillThreshold)
 				{
 					str.Clear().Appendf(TC("Low on memory (%s/%s). Kill threshold is %s"), BytesToText(memUsed).str, BytesToText(memTotal).str, BytesToText(memKillThreshold).str);
+
+					// kill racing processes first
+
 					KillNewestLocalProcess(str);
 					if (!GetMemoryInfo(logger, memAvail, memTotal, &maxPageFile))
 						break;

@@ -1489,7 +1489,7 @@ namespace uba
 	};
 
 
-	bool SessionClient::SendProcessAvailable(Vector<InternalProcessStartInfo>& out, float availableWeight)
+	bool SessionClient::SendProcessAvailable(Vector<InternalProcessStartInfo>& outStartInfos, Vector<u32>& outCancelled, float availableWeight)
 	{
 		StackBinaryReader<SendMaxSize> reader;
 
@@ -1508,6 +1508,9 @@ namespace uba
 			}
 		}
 
+		u64 processesLostRaceCount = reader.Read7BitEncoded();
+		while (processesLostRaceCount--)
+			outCancelled.push_back(reader.ReadU32());
 
 		while (true)
 		{
@@ -1524,8 +1527,7 @@ namespace uba
 				m_remoteExecutionEnabled = false;
 				break;
 			}
-			out.push_back({});
-			InternalProcessStartInfo& info = out.back();
+			InternalProcessStartInfo& info = outStartInfos.emplace_back();
 			info.processId = processId;
 			info.Read(reader);
 
@@ -1558,7 +1560,7 @@ namespace uba
 			}
 		}
 
-		if (!out.empty())
+		if (!outStartInfos.empty())
 			if (neededDirectoryTableSize > GetDirectoryTableSize())
 				if (!SendUpdateDirectoryTable(reader.Reset()))
 					return false;
@@ -1957,6 +1959,7 @@ namespace uba
 		};
 
 		Vector<InternalProcessStartInfo> startInfos;
+		Vector<u32> cancelledProcesses;
 
 		auto TryKill = [&](ProcessRec& rec, const tchar* reason)
 			{
@@ -2041,8 +2044,9 @@ namespace uba
 				}
 
 				startInfos.clear();
+				cancelledProcesses.clear();
 
-				if (!SendProcessAvailable(startInfos, availableWeight))
+				if (!SendProcessAvailable(startInfos, cancelledProcesses, availableWeight))
 				{
 					m_loop = false;
 					break;
@@ -2060,6 +2064,21 @@ namespace uba
 
 						// We must always wait for cancelled processes to really finish since we might get new processes from host
 						// which depend on this process and then outputs might collide.
+				}
+
+				for (u32 cancelled : cancelledProcesses)
+				{
+					for (auto& rec : activeProcesses)
+					{
+						if (rec.handle.GetId() != cancelled)
+							continue;
+						TryKill(rec, TC("Killed by server"));
+
+						// We must always wait for cancelled processes to really finish since we might get new processes from host
+						// which depend on this process and then outputs might collide.
+						if (!rec.handle.WaitForExit(60*1000))
+							m_logger.Error(TC("Failed to wait for killed process to exit"));
+					}
 				}
 
 				if (startInfos.empty())

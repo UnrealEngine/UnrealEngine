@@ -153,6 +153,11 @@ namespace uba
 		{
 			return !file.EndsWith(TCV("vctip.exe")); // This is hacky but we don't want to start vctip.exe
 		}
+
+		virtual bool SupportsRacing() const override
+		{
+			return true;
+		}
 	};
 
 	class ApplicationRulesVcLink : public ApplicationRulesVC
@@ -390,6 +395,11 @@ namespace uba
 		virtual bool CanDependOnCompressedFiles() override
 		{
 			return true; // Yes, .pch
+		}
+
+		virtual bool SupportsRacing() const override
+		{
+			return true;
 		}
 	};
 

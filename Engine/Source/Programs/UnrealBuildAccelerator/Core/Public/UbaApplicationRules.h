@@ -205,6 +205,11 @@ namespace uba
 			return false;
 		}
 
+		virtual bool SupportsRacing() const
+		{
+			return false;
+		}
+
 		u32 index = ~0u;
 	};
 

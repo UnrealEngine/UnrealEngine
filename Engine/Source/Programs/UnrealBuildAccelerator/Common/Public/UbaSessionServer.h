@@ -29,7 +29,8 @@ namespace uba
 
 		// Will kick off a local process with the same startInfo as the one provided to start the process with id matching raceAgainstRemoteProcessId
 		// This can be useful if there are free local cores and we know local machine is faster or network connection to remote is slow
-		ProcessHandle RunProcessRacing(u32 raceAgainstRemoteProcessId);
+		using ProcessToRaceCallback = Function<bool(ProcessHandle&, ProcessStartInfo&)>;
+		ProcessHandle RunProcessRacing(const ProcessToRaceCallback& callback);
 
 		// Disable remote execution. This will tell all clients to stop taking on new processes and disconnect as soon as their current processes are finished
 		void DisableRemoteExecution();
@@ -105,10 +106,12 @@ namespace uba
 		bool WriteDirectoryTable(ClientSession& session, BinaryReader& reader, BinaryWriter& writer);
 		bool WriteNameToHashTable(BinaryReader& reader, BinaryWriter& writer, u32 requestedSize);
 
+		struct RacingProcessExitInfo;
 		class RemoteProcess;
 
 		RemoteProcess* DequeueProcess(ClientSession& session, u32 sessionId, u32 clientId);
 		void OnCancelled(RemoteProcess* process);
+		void OnRaceLost(RemoteProcess& process);
 		ProcessHandle ProcessRemoved(u32 processId);
 
 		ProcessHandle GetProcess(u32 processId);
@@ -125,8 +128,9 @@ namespace uba
 		
 		struct ReceivedFile;
 		bool WriteReceivedFile(ReceivedFile& file, RemoteProcess* process, const ConnectionInfo& connectionInfo);
-		bool WriteReceivedFiles(RemoteProcess& process, Timer& writeFilesTimer, const ConnectionInfo& connectionInfo);
-		void ReleaseReceivedFiles(const Vector<ReceivedFile>& receivedFiles);
+		bool WriteReceivedFiles(Vector<ReceivedFile>& receivedFiles, RemoteProcess& process, Timer& writeFilesTimer, const ConnectionInfo& connectionInfo);
+		void SkipReceivedFiles(Vector<ReceivedFile>& receivedFiles, const ConnectionInfo& connectionInfo);
+		void ReleaseReceivedFiles(Vector<ReceivedFile>& receivedFiles);
 
 		void TraceSessionUpdate();
 
@@ -169,6 +173,7 @@ namespace uba
 		{
 			TString name;
 			UnorderedSet<CasKey> sentKeys;
+			Vector<u32> processesLostRace;
 			Futex dirTablePosLock;
 			u32 dirTablePos = 0;
 			u32 clientId = ~0u;

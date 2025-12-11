@@ -38,6 +38,7 @@ namespace uba
 		bool writeToCache = false; // Set to true in combination with setting cacheClient to populate cache
 		bool useThreadToExitRemoteProcess = false; // Set this to true to move exit process call from job to thread. 
 		bool memWatchdog = false; // Will watch memory and throttle/kill processes if needed
+		u32 maxRacingPercent = 0u; // If processor weights go below this percent, then we will start filling up with racing processes
 		u8 memTracingLevel = 0;
 		u8 memStartWaitPercent = 85; // When memory usage goes above this percent, no new processes will be spawned until back below
 		u8 memStartKillPercent = 95; // When memory usage goes above this percent, newest processes will be killed to bring it back below
@@ -136,6 +137,7 @@ namespace uba
 		u32 PopProcess(bool isLocal, RunStatus& outPrevStatus);
 		bool RunCacheQuery();
 		bool RunQueuedProcess(bool isLocal);
+		bool RaceRemoteProcess();
 		bool HandleReuseMessage(Process& process, NextProcessInfo& outNextProcess, u32 prevExitCode);
 		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache);
 		void SkipProcess(ProcessStartInfo2& info);
@@ -156,6 +158,7 @@ namespace uba
 
 		SessionServer& m_session;
 		u32 m_maxLocalProcessors;
+		float m_maxRacingWeight;
 		u32 m_maxParallelCacheQueries;
 		
 		struct ProcessEntry
@@ -189,7 +192,8 @@ namespace uba
 		bool m_cancelled = false;
 		ConfigTable* m_processConfigs = nullptr;
 
-		float m_activeLocalProcessWeight = 0.0f;
+		Atomic<float> m_activeLocalProcessWeight = 0.0f;
+		Atomic<float> m_activeRacingProcessWeight = 0.0f;
 		u32 m_activeCacheQueries = 0;
 		Atomic<u32> m_activeCacheDownloads = 0;
 
@@ -231,6 +235,9 @@ namespace uba
 		Futex m_processesLock;
 		struct ProcessRecord { ProcessImpl& process; ExitProcessInfo* ep; };
 		UnorderedMap<StringKey, ProcessRecord> m_processes;
+
+		Futex m_racingProcessesLock;
+		List<ProcessHandle> m_racingProcesses;
 
 		Scheduler(const Scheduler&) = delete;
 		void operator=(const Scheduler&) = delete;
