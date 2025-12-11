@@ -93,8 +93,7 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 	}
 	else
 	{
-		if (Outer
-			&& Outer->GetClass() != UPackage::StaticClass()) // packages cannot have subobjects
+		if (Outer && Cast<UPackage>(Outer) == nullptr) // packages cannot have subobjects
 		{
 			// Get a lock on the UObject hash tables for the duration of the GetArchetype operation
 			FScopedUObjectHashTablesLock HashTablesLock;
@@ -119,9 +118,8 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 				{
 					ArchetypeToSearch = FEditorCacheArchetypeManager::Get().GetCachedArchetype(Outer);
 				}
-#endif
-
 				if (!ArchetypeToSearch)
+#endif
 				{
 					ArchetypeToSearch = FindArchetypeFromRequiredInfoImpl<bUseImmutableArchetype, bUseArchetypeCache>(Outer->GetClass(), Outer->GetOuter(), Outer->GetFName(), Outer->GetFlags(), bUseUpToDateClass, Policy);
 				}
