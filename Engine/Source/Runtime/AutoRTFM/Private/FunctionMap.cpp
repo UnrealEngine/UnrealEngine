@@ -8,6 +8,8 @@
 #include "AutoRTFM/ReportHazard.h"
 #include "BuildMacros.h"
 #include "FunctionMapInlines.h"
+#include "ContextInlines.h"
+#include "TransactionInlines.h"
 #include "Utils.h"
 
 #include <cinttypes>
@@ -310,14 +312,25 @@ AUTORTFM_DISABLE_NO_SANITIZE static void* FunctionMapReportError(void* Open, con
 	}
 #endif
 
-	std::string FunctionDescription = GetFunctionDescription(Open);
+	// This is gross - but if we are allowed to recover from missing functions (the eventual mode
+	// we intend to ship AutoRTFM in to users), then we will do an abort in the report error calls
+	// below. Which would mean we wouldn't free the allocation backing the string below! Get around
+	// it by putting it in an explicit heap allocation, and (ab)use our existing on-abort handling
+	// system to free the memory.
+	std::string* const FunctionDescription = new std::string(GetFunctionDescription(Open));
+
+	FContext::Get()->GetCurrentTransaction()->DeferUntilAbort([FunctionDescription]
+	{
+		delete FunctionDescription;
+	});
+
 	if (Where)
 	{
-		AUTORTFM_REPORT_ERROR("Could not find function %p '%s' where '%s'.", Open, FunctionDescription.c_str(), Where);
+		AUTORTFM_REPORT_ERROR("Could not find function %p '%s' where '%s'.", Open, FunctionDescription->c_str(), Where);
 	}
 	else
 	{
-		AUTORTFM_REPORT_ERROR("Could not find function %p '%s'.", Open, FunctionDescription.c_str());
+		AUTORTFM_REPORT_ERROR("Could not find function %p '%s'.", Open, FunctionDescription->c_str());
 	}
 	return nullptr;
 }

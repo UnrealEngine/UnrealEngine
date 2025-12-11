@@ -38,14 +38,11 @@ namespace UE
 // modifications we should make.
 struct FTransactionallySafeMutex final
 {
-	// Always open because the constructor will create the underlying mutex.
-	UE_AUTORTFM_ALWAYS_OPEN
 	FTransactionallySafeMutex() : State(MakeShared<FState>())
 	{
 	}
 
 	// Construct in a locked state.
-	UE_AUTORTFM_ALWAYS_OPEN
 	inline explicit FTransactionallySafeMutex(UE::FAcquireLock Tag) : State(MakeShared<FState>(Tag))
 	{
 	}
@@ -257,13 +254,11 @@ private:
 
 	struct FState final
 	{
-		UE_AUTORTFM_NOAUTORTFM
 		FState() : bTransactionallyLocked(false), bRegisteredCommitHandler(false) {}
 
-		UE_AUTORTFM_NOAUTORTFM
 		explicit FState(UE::FAcquireLock Tag) : Mutex(Tag), bTransactionallyLocked(false), bRegisteredCommitHandler(false) {}
 
-		UE_AUTORTFM_NOAUTORTFM
+		AUTORTFM_DISABLE
 		~FState()
 		{
 			ensure(TransactionalLockCount == 0);
@@ -271,7 +266,7 @@ private:
 			ensure(bRegisteredCommitHandler == false);
 		}
 
-		UE_AUTORTFM_NOAUTORTFM
+		AUTORTFM_DISABLE
 		void ResetTransactionState()
 		{
 			TransactionalLockCount = 0;
@@ -279,25 +274,25 @@ private:
 			bRegisteredCommitHandler = false;
 		}
 
-		UE_AUTORTFM_ALWAYS_OPEN
+		AUTORTFM_OPEN
 		void MutexLock()
 		{
 			Mutex.Lock();
 		}
 		
-		UE_AUTORTFM_ALWAYS_OPEN
+		AUTORTFM_OPEN
 		bool MutexTryLock()
 		{
 			return Mutex.TryLock();
 		}
 
-		UE_AUTORTFM_ALWAYS_OPEN
+		AUTORTFM_OPEN
 		void MutexUnlock()
 		{
 			Mutex.Unlock();
 		}
 
-		UE_AUTORTFM_ALWAYS_OPEN
+		AUTORTFM_OPEN
 		bool MutexIsLocked()
 		{
 			return Mutex.IsLocked();

@@ -324,11 +324,21 @@ AutoRTFM::FStackRange FContext::GetThreadStackRange()
 		Stack.Low = static_cast<char*>(Stack.High) - StackSize;
 #else
 		pthread_attr_t Attr{};
-		pthread_getattr_np(pthread_self(), &Attr);
+
+		{
+			const int Error = pthread_getattr_np(pthread_self(), &Attr);
+			AUTORTFM_ASSERT(0 == Error);
+		}
+
 		Stack.Low = 0;
 		size_t StackSize = 0;
 		pthread_attr_getstack(&Attr, &Stack.Low, &StackSize);
 		Stack.High = static_cast<char*>(Stack.Low) + StackSize;
+
+		{
+			const int Error = pthread_attr_destroy(&Attr);
+			AUTORTFM_ASSERT(0 == Error);
+		}
 #endif
 
 		AUTORTFM_ASSERT(Stack.High > Stack.Low);
