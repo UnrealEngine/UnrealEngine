@@ -139,6 +139,9 @@ struct FControlRigObjectVersion
 		// Overrides now only store the path to the leaf as well as the details about the leaf property
 		OverridesStorePathAndLeafPropertyOnly,
 
+		// Overrides now only store the hash for validation, not the size since size can change without changing the payload (containers), also starts including hash for maps and sets
+		OverridesStoreLeafPropertyHashOnly,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

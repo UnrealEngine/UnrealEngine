@@ -216,8 +216,8 @@ private:
 	UE_API void UpdateHash();
 	UE_API bool IsDataValid() const;
 	UE_API bool IsDataValid(const TArray<uint8, TAlignedHeapAllocator<16>>& InDataArray, const uint32& InOutPropertyHash) const;
-	UE_API uint32 GetPropertyHash(bool bStoresOnlyPathAndLeafProperty) const;
-	UE_API uint32 GetPropertyHash(const FProperty* InProperty, bool bStoresOnlyPathAndLeafProperty) const;
+	UE_API uint32 GetPropertyHash() const;
+	UE_API uint32 GetPropertyHash(const FProperty* InProperty) const;
 
 	template<typename T>
 	bool InitFromLegacyString(const FString& InLegacyString, const T& InDefault)
