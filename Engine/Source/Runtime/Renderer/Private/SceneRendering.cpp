@@ -2958,6 +2958,9 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 	// Prepare custom render passes and their views:
 	CustomRenderPassInfos.Empty(Scene->CustomRenderPassRendererInputs.Num());
 
+	// If multiple CRPs are in use with MSAA active, we share the non-MSAA version of scene textures across them.
+	FCustomRenderPassInfo* CustomRenderPassInfoNoMSAA = nullptr;
+
 	int32 NumAdditionalViews = 0;
 	int32 IncrementIfNotRemoved = 1;
 	for (int32 i = 0; i < Scene->CustomRenderPassRendererInputs.Num(); i+=IncrementIfNotRemoved)
@@ -2998,19 +3001,25 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		// The GetDefaultMSAACount call below must match the logic that initializes NumSamples in FSceneTexturesConfig::Init.  Downstream
 		// code uses NumSamples to detect MSAA, after the config has been initialized.
 		FCustomRenderPassInfo* CustomRenderPassInfo;
-		if (GetDefaultMSAACount(Scene->GetFeatureLevel(), GDynamicRHI->RHIGetPlatformTextureMaxSampleCount()) > 1)
+		if (SceneCaptureUserData.bExcludeFromSceneTextureExtents)
+		{
+			// If excluded from scene texture extents, generate its own scene textures struct, by not passing a source view family.
+			CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS);
+		}
+		else if (GetDefaultMSAACount(Scene->GetFeatureLevel(), GDynamicRHI->RHIGetPlatformTextureMaxSampleCount()) > 1)
 		{
 			// If main pass is MSAA, create a view family with its own FSceneTextures, by calling the constructor that doesn't accept another view family.
 			// MSAA isn't supported for custom render passes, so we'll initialize this one without MSAA (see FSceneRenderer::OnRenderBegin, where we set
 			// NumSamples to 1 for Custom Render Pass scene texture configs).  First custom render pass gets its own, subsequent custom render passes share
 			// with the first custom render pass.
-			if (CustomRenderPassInfos.Num() == 0)
+			if (!CustomRenderPassInfoNoMSAA)
 			{
 				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS);
+				CustomRenderPassInfoNoMSAA = CustomRenderPassInfo;
 			}
 			else
 			{
-				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS, CustomRenderPassInfos[0].ViewFamily);
+				CustomRenderPassInfo = &CustomRenderPassInfos.Emplace_GetRef(FamilyCVS, CustomRenderPassInfoNoMSAA->ViewFamily);
 			}
 		}
 		else
@@ -3037,6 +3046,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		ViewInitOptions.ViewActor = PassInput.ViewActor;
 		ViewInitOptions.ShowOnlyPrimitives = PassInput.ShowOnlyPrimitives;
 		ViewInitOptions.HiddenPrimitives = PassInput.HiddenPrimitives;
+		ViewInitOptions.bExcludeFromSceneTextureExtents = SceneCaptureUserData.bExcludeFromSceneTextureExtents;
 
 		FSceneView NewView(ViewInitOptions);
 		FViewInfo* ViewInfo = &CustomRenderPassInfo->Views.Emplace_GetRef(&NewView);
@@ -3181,6 +3191,22 @@ FIntPoint FSceneRenderer::QuantizeViewRectMin(const FIntPoint& ViewRectMin)
 // static
 FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& ViewFamily)
 {
+	// If this function is called for a CustomRenderPass view family, it means it is getting its own scene textures,
+	// separate from the main renderer, and only its own views should be counted, not AllViews.
+	if (ViewFamily.Views[0]->CustomRenderPass)
+	{
+		FIntPoint FamilySizeUpperBound(0, 0);
+		for (const FSceneView* View : ViewFamily.Views)
+		{
+			FamilySizeUpperBound.X = FMath::Max(FamilySizeUpperBound.X, View->UnscaledViewRect.Max.X);
+			FamilySizeUpperBound.Y = FMath::Max(FamilySizeUpperBound.Y, View->UnscaledViewRect.Max.Y);
+		}
+
+		FIntPoint DesiredBufferSize;
+		QuantizeSceneBufferSize(FamilySizeUpperBound, DesiredBufferSize);
+		return DesiredBufferSize;
+	}
+
 	// If not supporting screen percentage, bypass all computation.
 	// This bypasses not only resolution scaling, but also quantizing the buffer size.
 	// The only configurations that do not support screen percentage are Forward Mobile non-HDR and Forward Mobile w/ Tonemap Subpass.
@@ -3191,6 +3217,12 @@ FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& V
 
 		for (const FSceneView* View : ViewFamily.AllViews)
 		{
+			// If a custom render pass has bExcludeFromSceneTextureExtents set, it will get its own scene textures, and shouldn't be counted in the main view family.
+			if (View->CustomRenderPass && View->bExcludeFromSceneTextureExtents)
+			{
+				continue;
+			}
+
 			FamilySizeUpperBound.X = FMath::Max(FamilySizeUpperBound.X, View->UnscaledViewRect.Max.X);
 			FamilySizeUpperBound.Y = FMath::Max(FamilySizeUpperBound.Y, View->UnscaledViewRect.Max.Y);
 		}
@@ -3226,6 +3258,12 @@ FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& V
 	float MaxOverscanResolutionFraction = 1.0f;
 	for (const FSceneView* View : ViewFamily.AllViews)
 	{
+		// If a custom render pass has bExcludeFromSceneTextureExtents set, it will get its own scene textures, and shouldn't be counted in the main view family.
+		if (View->CustomRenderPass && View->bExcludeFromSceneTextureExtents)
+		{
+			continue;
+		}
+
 		MaxOverscanResolutionFraction = FMath::Max(MaxOverscanResolutionFraction, View->SceneViewInitOptions.OverscanResolutionFraction);
 	}
 
@@ -3233,6 +3271,12 @@ FIntPoint FSceneRenderer::GetDesiredInternalBufferSize(const FSceneViewFamily& V
 	
 	for (const FSceneView* View : ViewFamily.AllViews)
 	{
+		// If a custom render pass has bExcludeFromSceneTextureExtents set, it will get its own scene textures, and shouldn't be counted in the main view family.
+		if (View->CustomRenderPass && View->bExcludeFromSceneTextureExtents)
+		{
+			continue;
+		}
+
 		// Note: This ensures that custom passes (rendered with the main renderer) ignore screen percentage, like regular scene captures.
 		const float AdjustedResolutionFractionUpperBounds = View->CustomRenderPass ? 1.0f : (View->SceneViewInitOptions.OverridePrimaryResolutionFraction > 0.0 ? (View->SceneViewInitOptions.OverridePrimaryResolutionFraction * ViewFamily.SecondaryViewFraction)  : ResolutionFractionUpperBound);
 		
@@ -4022,7 +4066,15 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder, co
 				// needs to be copied.  The FSceneTextures structure itself is pointer shared, and doesn't need to be copied.
 				for (FCustomRenderPassInfo& CustomRenderPass : Renderer->CustomRenderPassInfos)
 				{
-					CustomRenderPass.ViewFamily.SceneTexturesConfig = Renderer->ViewFamily.SceneTexturesConfig;
+					// If this is excluded from scene texture extents, it computes its own scene texture config, rather than copying.
+					if (CustomRenderPass.ViewFamily.Views[0]->bExcludeFromSceneTextureExtents)
+					{
+						InitializeSceneTexturesConfig(CustomRenderPass.ViewFamily.SceneTexturesConfig, CustomRenderPass.ViewFamily);
+					}
+					else
+					{
+						CustomRenderPass.ViewFamily.SceneTexturesConfig = Renderer->ViewFamily.SceneTexturesConfig;
+					}
 
 					// Custom Render Passes don't support MSAA.  If MSAA is enabled, the first Custom Render Pass will allocate a separate non-MSAA
 					// FSceneTextures, initialized using this config (see logic in the FSceneRenderer constructor that fills in CustomRenderPassInfos).

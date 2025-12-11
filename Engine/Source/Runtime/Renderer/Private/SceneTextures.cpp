@@ -163,12 +163,32 @@ public:
 		// If explicitly requested, don't include this in history tracking for future requests.  This extent request can still be adjusted based on existing history.
 		bool bExcludeFromHistoryUpdate = false;
 
-		for (const FSceneView* View : ViewFamily.AllViews)
+		// If this function is called for a CustomRenderPass view family, it means it is getting its own scene textures,
+		// separate from the main renderer, and only its own views should be counted, not AllViews.
+		if (ViewFamily.Views[0]->CustomRenderPass)
 		{
-			bIsSceneCapture |= View->bIsSceneCapture;
-			bIsReflectionCapture |= View->bIsReflectionCapture;
-			bIsVRScene |= (IStereoRendering::IsStereoEyeView(*View) && GEngine->XRSystem.IsValid());
-			bExcludeFromHistoryUpdate |= View->bExcludeFromSceneTextureExtents;
+			for (const FSceneView* View : ViewFamily.Views)
+			{
+				bIsSceneCapture |= View->bIsSceneCapture;
+				bIsReflectionCapture |= View->bIsReflectionCapture;
+				bExcludeFromHistoryUpdate |= View->bExcludeFromSceneTextureExtents;
+			}
+		}
+		else
+		{
+			for (const FSceneView* View : ViewFamily.AllViews)
+			{
+				// If a custom render pass has bExcludeFromSceneTextureExtents set, it will get its own scene textures, and shouldn't be counted in the main view family.
+				if (View->CustomRenderPass && View->bExcludeFromSceneTextureExtents)
+				{
+					continue;
+				}
+
+				bIsSceneCapture |= View->bIsSceneCapture;
+				bIsReflectionCapture |= View->bIsReflectionCapture;
+				bIsVRScene |= (IStereoRendering::IsStereoEyeView(*View) && GEngine->XRSystem.IsValid());
+				bExcludeFromHistoryUpdate |= View->bExcludeFromSceneTextureExtents;
+			}
 		}
 
 		FIntPoint DesiredExtent = FIntPoint::ZeroValue;

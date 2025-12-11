@@ -1345,16 +1345,24 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, CustomRenderPasses, "CustomRenderPasses");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, CustomRenderPasses);
 
-		// We want to reset the scene texture uniform buffer to its original state after custom render passes,
-		// so they can't affect downstream rendering.
-		EMobileSceneTextureSetupMode OriginalSceneTextureSetupMode = SceneTextures.MobileSetupMode;
-		TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> OriginalSceneTextureUniformBuffer = SceneTextures.MobileUniformBuffer;
-
 		for (int32 i = 0; i < CustomRenderPassInfos.Num(); ++i)
 		{
 			FCustomRenderPassBase* CustomRenderPass = CustomRenderPassInfos[i].CustomRenderPass;
 			TArray<FViewInfo>& CustomRenderPassViews = CustomRenderPassInfos[i].Views;
 			check(CustomRenderPass);
+
+			// Initialize scene textures if owned by this Custom Render Pass (not reusing the main view family).
+			FViewFamilyInfo& CustomRenderPassViewFamily = CustomRenderPassInfos[i].ViewFamily;
+			if (CustomRenderPassViewFamily.IsSceneTexturesOwner())
+			{
+				FSceneTextures::InitializeViewFamily(GraphBuilder, CustomRenderPassViewFamily, FamilySize);
+			}
+			FSceneTextures& CustomRenderPassSceneTextures = CustomRenderPassViewFamily.GetSceneTextures();
+
+			// We want to reset the scene texture uniform buffer to its original state after custom render passes,
+			// so they can't affect downstream rendering.
+			EMobileSceneTextureSetupMode OriginalSceneTextureSetupMode = CustomRenderPassSceneTextures.MobileSetupMode;
+			TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> OriginalSceneTextureUniformBuffer = CustomRenderPassSceneTextures.MobileUniformBuffer;
 
 			CustomRenderPass->BeginPass(GraphBuilder);
 
@@ -1369,23 +1377,23 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 				if (bIsFullDepthPrepassEnabled)
 				{
-					RenderFullDepthPrepass(GraphBuilder, CustomRenderPassViews, SceneTextures, InstanceCullingManager, true);
+					RenderFullDepthPrepass(GraphBuilder, CustomRenderPassViews, CustomRenderPassSceneTextures, InstanceCullingManager, true);
 					if (!bRequiresSceneDepthAux)
 					{
-						AddResolveSceneDepthPass(GraphBuilder, CustomRenderPassViews, SceneTextures.Depth);
+						AddResolveSceneDepthPass(GraphBuilder, CustomRenderPassViews, CustomRenderPassSceneTextures.Depth);
 					}
 				}
 
 				// Render base pass if the custom pass requires it. Otherwise if full depth prepass is not enabled, then depth is generated in the base pass.
 				if (CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthAndBasePass || (CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthPass && !bIsFullDepthPrepassEnabled))
 				{
-					RenderCustomRenderPassBasePass(GraphBuilder, CustomRenderPassViews, ViewFamilyTexture, SceneTextures, InstanceCullingManager, CustomRenderPass->IsTranslucentIncluded());
+					RenderCustomRenderPassBasePass(GraphBuilder, CustomRenderPassViews, ViewFamilyTexture, CustomRenderPassSceneTextures, InstanceCullingManager, CustomRenderPass->IsTranslucentIncluded());
 				}
 
-				SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::SceneColor | EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneDepthAux;
-				SceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.MobileSetupMode);
+				CustomRenderPassSceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::SceneColor | EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneDepthAux;
+				CustomRenderPassSceneTextures.MobileUniformBuffer = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &CustomRenderPassSceneTextures, CustomRenderPassSceneTextures.MobileSetupMode);
 
-				CopySceneCaptureComponentToTarget(GraphBuilder, SceneTextures, CustomRenderPass->GetRenderTargetTexture(), ViewFamily, CustomRenderPassViews);
+				CopySceneCaptureComponentToTarget(GraphBuilder, CustomRenderPassSceneTextures, CustomRenderPass->GetRenderTargetTexture(), ViewFamily, CustomRenderPassViews);
 
 				CustomRenderPass->PostRender(GraphBuilder);
 
@@ -1399,8 +1407,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 			CustomRenderPass->EndPass(GraphBuilder);
 
-			SceneTextures.MobileSetupMode = OriginalSceneTextureSetupMode;
-			SceneTextures.MobileUniformBuffer = OriginalSceneTextureUniformBuffer;
+			CustomRenderPassSceneTextures.MobileSetupMode = OriginalSceneTextureSetupMode;
+			CustomRenderPassSceneTextures.MobileUniformBuffer = OriginalSceneTextureUniformBuffer;
 		}
 	}
 

@@ -2007,6 +2007,11 @@ public:
 		return bIsViewFamilyInfo && SceneTextures->bIsSceneTexturesInitialized ? SceneTextures : nullptr;
 	}
 
+	inline bool IsSceneTexturesOwner() const
+	{
+		return bIsViewFamilyInfo && SceneTextures->Owner == this;
+	}
+
 private:
 	friend struct FMinimalSceneTextures;
 	friend struct FSceneTextures;

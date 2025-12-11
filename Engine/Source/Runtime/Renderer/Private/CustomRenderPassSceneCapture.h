@@ -20,6 +20,7 @@ public:
 	bool bMainViewResolution = false;
 	bool bMainViewCamera = false;
 	bool bIgnoreScreenPercentage = false;
+	bool bExcludeFromSceneTextureExtents = false;
 	FIntPoint SceneTextureDivisor = FIntPoint(1, 1);
 	FName UserSceneTextureBaseColor;
 	FName UserSceneTextureNormal;

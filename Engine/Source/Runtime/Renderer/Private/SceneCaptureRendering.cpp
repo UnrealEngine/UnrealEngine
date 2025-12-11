@@ -1039,6 +1039,7 @@ public:
 		UserData->bMainViewResolution = CaptureComponent->ShouldRenderWithMainViewResolution();
 		UserData->bMainViewCamera = CaptureComponent->ShouldRenderWithMainViewCamera();
 		UserData->bIgnoreScreenPercentage = CaptureComponent->ShouldIgnoreScreenPercentage();
+		UserData->bExcludeFromSceneTextureExtents = CaptureComponent->bExcludeFromSceneTextureExtents;
 		UserData->SceneTextureDivisor = CaptureComponent->MainViewResolutionDivisor.ComponentMax(FIntPoint(1,1));
 		UserData->UserSceneTextureBaseColor = CaptureComponent->UserSceneTextureBaseColor;
 		UserData->UserSceneTextureNormal = CaptureComponent->UserSceneTextureNormal;
