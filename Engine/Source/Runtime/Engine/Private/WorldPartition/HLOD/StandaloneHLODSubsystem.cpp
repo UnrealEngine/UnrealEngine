@@ -6,6 +6,7 @@
 
 #if WITH_EDITOR
 
+#include "FileHelpers.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "WorldPartition/ActorDescContainerSubsystem.h"
@@ -274,6 +275,11 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 		for (const FString& Package : Packages)
 		{
 			if (!Package.Contains(LevelPackagePrefix))
+			{
+				continue;
+			}
+
+			if (!FEditorFileUtils::IsMapPackageAsset(Package))
 			{
 				continue;
 			}
