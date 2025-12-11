@@ -125,7 +125,7 @@ namespace uba
 		bool Create(const SessionCreateInfo& info);
 
 		void ValidateStartInfo(const ProcessStartInfo& startInfo);
-		ProcessHandle InternalRunProcess(const ProcessStartInfo& startInfo, bool async, ProcessImpl* parent, bool enableDetour);
+		ProcessHandle InternalRunProcess(const ProcessStartInfo& startInfo, bool async, ProcessImpl* parent, bool enableDetour, void* userData);
 		void ProcessAdded(Process& process, u32 sessionId);
 		void ProcessExited(ProcessImpl& process, u64 executionTime);
 		void PrintProcessStats(ProcessStats& stats, const tchar* logName);

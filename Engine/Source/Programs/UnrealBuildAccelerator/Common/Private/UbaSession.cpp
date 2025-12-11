@@ -180,6 +180,7 @@ namespace uba
 		UBA_ASSERT(m_process);
 		return m_process->IsRemote();
 	}
+
 	ProcessExecutionType ProcessHandle::GetExecutionType() const
 	{
 		UBA_ASSERT(m_process);
@@ -2168,7 +2169,7 @@ namespace uba
 		FlushDeadProcesses();
 		ValidateStartInfo(startInfo);
 		enableDetour &= m_allowLocalDetour;
-		return InternalRunProcess(startInfo, async, nullptr, enableDetour);
+		return InternalRunProcess(startInfo, async, nullptr, enableDetour, startInfo.userData);
 	}
 
 	void Session::ValidateStartInfo(const ProcessStartInfo& startInfo)
@@ -2177,7 +2178,7 @@ namespace uba
 		UBA_ASSERTF(!TStrchr(startInfo.workingDir, '~'), TC("WorkingDir path must use long name (%s)"), startInfo.workingDir);
 	}
 
-	ProcessHandle Session::InternalRunProcess(const ProcessStartInfo& startInfo, bool async, ProcessImpl* parent, bool enableDetour)
+	ProcessHandle Session::InternalRunProcess(const ProcessStartInfo& startInfo, bool async, ProcessImpl* parent, bool enableDetour, void* userData)
 	{
 		auto& si = const_cast<ProcessStartInfo&>(startInfo);
 		const tchar* originalLogFile = si.logFile;
@@ -2207,7 +2208,7 @@ namespace uba
 		void* env = GetProcessEnvironmentVariables();
 		auto process = new ProcessImpl(*this, processId, parent, enableDetour);
 		ProcessHandle h(process);
-		if (!process->Start(startInfo, m_runningRemote, env, async))
+		if (!process->Start(startInfo, m_runningRemote, env, async, userData))
 			h = {};
 
 		si.logFile = originalLogFile;
@@ -2647,7 +2648,7 @@ namespace uba
 
 		SCOPED_FUTEX(m_processesLock, lock);
 		bool success = m_processes.try_emplace(processId, ProcessHandle(&process)).second;
-		UBA_ASSERT(success);(void)success;
+		UBA_ASSERTF(success, TC("Failed to add process with id %u. It already exists (%s)"), processId, startInfo.GetDescription());(void)success;
 	}
 
 	void Session::ProcessExited(ProcessImpl& process, u64 executionTime)

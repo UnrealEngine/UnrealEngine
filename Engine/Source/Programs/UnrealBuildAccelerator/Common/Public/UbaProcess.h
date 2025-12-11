@@ -71,7 +71,7 @@ namespace uba
 
 		struct PipeReader;
 
-		bool Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async);
+		bool Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async, void* userDataOverride);
 
 		bool IsActive();
 		bool IsCancelled();
@@ -119,6 +119,7 @@ namespace uba
 		Futex m_initLock;
 		u32 m_id;
 		FileMappingAllocation m_comMemory;
+		void* m_userDataOverride = nullptr;
 
 	#if PLATFORM_WINDOWS
 		SharedEvent m_cancelEvent;

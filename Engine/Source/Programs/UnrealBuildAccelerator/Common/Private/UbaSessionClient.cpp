@@ -2205,7 +2205,7 @@ namespace uba
 						process->m_shared.overlayFilesSize = u32(startInfo.overlayFilesData.size());
 					}
 
-					if (!process->Start(startInfo, true, env, true)) // If false, exitFunction is not called
+					if (!process->Start(startInfo, true, env, true, exitedRec)) // If false, exitFunction is not called
 					{
 						SendReturnProcess(rec->handle.GetId(), TC("Failed to find executable"));
 						activeProcesses.pop_back();

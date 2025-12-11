@@ -210,11 +210,12 @@ namespace uba
 		}
 	}
 
-	bool ProcessImpl::Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async)
+	bool ProcessImpl::Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async, void* userDataOverride)
 	{
 		m_startTime = GetTime();
 
 		m_startInfo = startInfo;
+		m_userDataOverride = userDataOverride;
 		m_runningRemote = runningRemote;
 
 		FixPathSeparators(m_startInfo.workingDirStr.data());
@@ -269,6 +270,8 @@ namespace uba
 			if (!res)
 			{
 				sharedMemory.CloseHandle(m_session.m_logger, memHandle, TC("OverlayFiles"));
+				m_exitCode = 44325;
+				CallExitedFunc();
 				return false;
 			}
 
@@ -514,7 +517,7 @@ namespace uba
 	{
 		SCOPED_FUTEX(m_logLinesLock, l); // Abuse exiting mutex to not waste memory
 		if (!m_cancelAllowed)
-			return false;
+			return m_cancelled;
 		m_cancelled = true;
 		#if PLATFORM_WINDOWS
 		m_cancelEvent.Set();
@@ -774,9 +777,9 @@ namespace uba
 		if (!m_startInfo.exitedFunc)
 			return;
 		auto exitedFunc = m_startInfo.exitedFunc;
-		auto userData = m_startInfo.userData;
+		auto userData = m_userDataOverride ? m_userDataOverride : m_startInfo.userData;
+		m_userDataOverride = nullptr;
 		m_startInfo.exitedFunc = nullptr;
-		m_startInfo.userData = nullptr;
 		ProcessHandle h;
 		h.m_process = this;
 		ProcessExitedResponse exitedResponse = ProcessExitedResponse_None;
@@ -1271,7 +1274,7 @@ namespace uba
 		info.rootsHandle = m_startInfo.rootsHandle;
 
 		ProcessImpl* parent = isChild ? this : nullptr;
-		ProcessHandle h = m_session.InternalRunProcess(info, true, parent, true);
+		ProcessHandle h = m_session.InternalRunProcess(info, true, parent, true, nullptr);
 		if (!h.m_process)
 		{
 			// TODO: Do we need to log something here? This failure is most likely a cause of something else so error logging might show somewhere else
