@@ -16,7 +16,7 @@ FString FObjectMixerEditorListRowUObject::GetDisplayString() const
 		return RowData.GetDisplayNameOverride().ToString();
 	}
 	
-	return IsValid() ? ObjectSoftPtr.Get()->GetName() : FString();
+	return IsValid() && ObjectSoftPtr.IsValid() ? ObjectSoftPtr.Get()->GetName() : FString();
 }
 
 class SObjectTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
