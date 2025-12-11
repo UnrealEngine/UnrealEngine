@@ -53,7 +53,7 @@ namespace HordeServer.Jobs
 			/// <summary>
 			/// The job that relates to the telemetry.
 			/// </summary>
-			internal IJob Job { get; set; }
+			internal IJob? Job { get; set; }
 
 			/// <summary>
 			/// The build config object to use when deriving telemetry sinks.
@@ -1746,7 +1746,7 @@ namespace HordeServer.Jobs
 			// Update the state of dependent jobsteps
 			if (refreshDependentJobSteps)
 			{
-				IJob jobObject = CreateJobObject(jobDocument, graph);
+				IJob? jobObject = CreateJobObject(jobDocument, graph);
 				RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id), new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 				RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 			}
@@ -2100,7 +2100,7 @@ namespace HordeServer.Jobs
 				}
 			}
 
-			IJob jobObject = CreateJobObject(jobDocument, graph);
+			IJob? jobObject = CreateJobObject(jobDocument, graph);
 			RefreshDependentJobSteps(jobDocument, graph, updates, _logger, GetJobLogger(jobDocument.Id), new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 			RefreshJobPriority(jobDocument, updates, _logger, GetJobLogger(jobDocument.Id));
 
@@ -2151,7 +2151,7 @@ namespace HordeServer.Jobs
 			updates.Add(updateBuilder.Set(x => x.NextSubResourceId, job.NextSubResourceId));
 
 			// Update all the dependencies
-			IJob jobObject = CreateJobObject(job, graph);
+			IJob? jobObject = CreateJobObject(job, graph);
 			RefreshDependentJobSteps(job, graph, new List<UpdateDefinition<JobDocument>>(), logger, jobAudit, new TelemetryContext() { BuildConfig = _buildConfig, TelemetryWriter = _telemetryWriter, Job = jobObject });
 			RefreshJobPriority(job, updates, logger, jobAudit);
 		}

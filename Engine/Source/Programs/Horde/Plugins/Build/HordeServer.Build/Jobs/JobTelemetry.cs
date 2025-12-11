@@ -202,7 +202,7 @@ namespace HordeServer.Jobs
 			IsPreflight = false;
 			StepTotalCount = 0;
 			StepPassCount = 0;
-			StepWarningCount= 0;
+			StepWarningCount = 0;
 			StepFailureCount = 0;
 			JobStepsTotalTime = 0;
 			PassRatio = 0;
@@ -701,8 +701,13 @@ namespace HordeServer.Jobs
 		/// <param name="newStepState">The job step ref telemetry event's step state.</param>
 		/// <returns>The JobStepRefTelemetry event, null if unable to construct due to invalid parameters.</returns>
 		/// <remarks>Should only be used until full state replication is completed in UE-357021.</remarks>
-		public static JobStepRefTelemetry? ConstructJobStepRefTelemetryFromJob(IJob job, int batchIdx, int stepIdx, JobStepOutcome newOutcome, JobStepState newStepState)
+		public static JobStepRefTelemetry? ConstructJobStepRefTelemetryFromJob(IJob? job, int batchIdx, int stepIdx, JobStepOutcome newOutcome, JobStepState newStepState)
 		{
+			if (job == null)
+			{
+				return null;
+			}
+
 			if (batchIdx < 0 || job.Batches.Count <= batchIdx)
 			{
 				return null;
