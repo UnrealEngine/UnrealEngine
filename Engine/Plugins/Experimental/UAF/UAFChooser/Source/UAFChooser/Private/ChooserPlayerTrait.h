@@ -32,6 +32,10 @@ struct FChooserPlayerTrait : FAdditiveTrait, IUpdate
 		void Destruct(const FExecutionContext& Context, const FTraitBinding& Binding);
 
 		TObjectPtr<UObject> CurrentSelection = nullptr;
+		float CurrentStartTime = 0;
+		bool CurrentMirror = false;
+		uint32 CurrentCurveOverridesHash = 0;
+
 		float CachedTimeLeft = 0;
 	};
 

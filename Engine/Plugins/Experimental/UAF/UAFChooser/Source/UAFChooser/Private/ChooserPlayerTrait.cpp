@@ -95,7 +95,20 @@ namespace UE::UAF
 				return FObjectChooserBase::EIteratorStatus::Continue;
 			}));
 
-			if (Result != InstanceData->CurrentSelection)
+			// todo: update to match the ABP version:
+
+			// Restart the animation:
+			// - if we've been told to do so via bForceBlendTo
+			// - if this node just became relevant
+			// - if we chose a new animation
+			// - if the mirror setting has changed
+			// - for playback rate of 0, when the start time changes (within Settings.MinDeltaTimeToForceBlendTo seconds of tolerance) - for choosing poses as frames of an animation sequence - @todo: handle looping properly
+			// - if the curve values are different
+
+			if (Settings.bForceBlendTo || Result != InstanceData->CurrentSelection ||
+			 	InstanceData->CurrentMirror != Settings.bMirror ||
+			 	(!FMath::IsNearlyEqual(InstanceData->CurrentStartTime, Settings.StartTime, Settings.MinDeltaTimeToForceBlendTo) && Settings.PlaybackRate == 0.0f) ||
+			 	InstanceData->CurrentCurveOverridesHash != Settings.CurveOverrides.Hash)
 			{
 				IBlendStack::FGraphRequest GraphRequest;
 
@@ -136,6 +149,9 @@ namespace UE::UAF
 				}
 				
 				InstanceData->CurrentSelection = Result;
+				InstanceData->CurrentMirror = Settings.bMirror;
+				InstanceData->CurrentStartTime = Settings.StartTime;
+				InstanceData->CurrentCurveOverridesHash = Settings.CurveOverrides.Hash;
 			}
 		}
 	}
