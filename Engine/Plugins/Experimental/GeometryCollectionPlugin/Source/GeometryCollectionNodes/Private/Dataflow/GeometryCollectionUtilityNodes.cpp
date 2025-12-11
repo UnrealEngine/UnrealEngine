@@ -202,6 +202,7 @@ FCreateLeafConvexHullsDataflowNode::FCreateLeafConvexHullsDataflowNode(const UE:
 	RegisterInputConnection(&OptionalSelectionFilter);
 	RegisterInputConnection(&SimplificationDistanceThreshold).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&ConvexDecompositionSettings).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RequireNegativeSpaceCovering).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterOutputConnection(&Collection);
 	RegisterOutputConnection(&SphereCovering);
 
@@ -252,6 +253,9 @@ void FCreateLeafConvexHullsDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 			LeafSettings.DecompositionSettings.bOnlyConnectedToHull = InDecompSettings.bOnlyConnectedToHull;
 			LeafSettings.DecompositionSettings.NegativeSpaceMinRadius = InDecompSettings.NegativeSpaceMinRadius;
 			LeafSettings.DecompositionSettings.NegativeSpaceTolerance = InDecompSettings.NegativeSpaceTolerance;
+
+			const FDataflowSphereCovering& RequireCovering = GetValue(Context, &RequireNegativeSpaceCovering);
+			LeafSettings.DecompositionSettings.CustomEmptySpace = RequireCovering.Spheres.Num() > 0 ? &RequireCovering.Spheres : nullptr;
 
 			LeafSettings.bComputeIntersectionsBeforeHull = bComputeIntersectionsBeforeHull;
 			TArray<FGeometryCollectionConvexUtility::FSphereCoveringInfo> SphereCoverings;

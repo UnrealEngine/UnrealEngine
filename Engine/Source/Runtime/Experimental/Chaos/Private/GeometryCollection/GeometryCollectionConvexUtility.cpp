@@ -1431,7 +1431,7 @@ void HullsFromGeometry(
 
 			if (OptionalDecompositionSettings)
 			{
-				bool bAttemptDecomposition = OptionalDecompositionSettings->MaxHullsPerGeometry > 1 || OptionalDecompositionSettings->ErrorTolerance > 0.0 || OptionalDecompositionSettings->bProtectNegativeSpace;
+				bool bAttemptDecomposition = OptionalDecompositionSettings->MaxHullsPerGeometry > 1 || OptionalDecompositionSettings->ErrorTolerance > 0.0 || OptionalDecompositionSettings->bProtectNegativeSpace || OptionalDecompositionSettings->CustomEmptySpace;
 				double InitialGeoVolume = 0.0, InitialHullVolume = 0.0;
 				if (bAttemptDecomposition && (OptionalDecompositionSettings->MinGeoVolumeToDecompose > 0.0 || OptionalDecompositionSettings->MaxGeoToHullVolumeRatioToDecompose < 1.0))
 				{
@@ -1482,7 +1482,7 @@ void HullsFromGeometry(
 					const bool bIsSolid = Decomposition.IsInputSolid();
 					Decomposition.bTreatAsSolid = bIsSolid;
 
-					if (OptionalDecompositionSettings->bProtectNegativeSpace)
+					if (OptionalDecompositionSettings->bProtectNegativeSpace || OptionalDecompositionSettings->CustomEmptySpace)
 					{
 						// Use settings tuned for navigation-driven decomposition
 
@@ -1499,7 +1499,19 @@ void HullsFromGeometry(
 						Decomposition.ConvexEdgeAngleMoreSamplesThreshold = 180;
 						Decomposition.ThickenAfterHullFailure = PreprocessOptions.ThickenInputAfterHullFailure;
 
-						Decomposition.InitializeNegativeSpace(Settings);
+						if (OptionalDecompositionSettings->bProtectNegativeSpace)
+						{
+							Decomposition.InitializeNegativeSpace(Settings);
+						}
+						if (OptionalDecompositionSettings->CustomEmptySpace)
+						{
+							// Get the matrix transform from CustomEmptySpace to bone-local space
+							FMatrix ToBoneLocal = OptionalDecompositionSettings->CustomEmptySpaceWorldTransform.ToMatrixWithScale() * GlobalTransformArray[Idx].ToInverseMatrixWithScale();
+							// conservatively scale radii in the non-uniform case, since we don't want the spheres to overlap the input geometry
+							double ToBoneLocalScale = ToBoneLocal.GetMinimumAxisScale();
+							Decomposition.AddCoveringToInitialNegativeSpace(*OptionalDecompositionSettings->CustomEmptySpace, ToBoneLocal, ToBoneLocalScale);
+						}
+
 						if (OutComputedNavigableSpheres)
 						{
 							FGeometryCollectionConvexUtility::FSphereCoveringInfo SphereInfo

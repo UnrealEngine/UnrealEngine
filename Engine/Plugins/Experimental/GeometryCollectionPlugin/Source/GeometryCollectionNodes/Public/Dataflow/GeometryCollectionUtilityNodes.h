@@ -194,6 +194,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = Convex, meta = (DataflowInput))
 	FDataflowConvexDecompositionSettings ConvexDecompositionSettings;
 
+	/** Negative space that must be used. Applies in addition to any automatically-detected covering added via ConvexDecompositionSettings. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowSphereCovering RequireNegativeSpaceCovering;
+
 	UPROPERTY(EditAnywhere, Category = "Debug Draw", meta = (ShowOnlyInnerProperties))
 	FDataflowNodeDebugDrawSettings DebugDrawRenderSettings;
 
