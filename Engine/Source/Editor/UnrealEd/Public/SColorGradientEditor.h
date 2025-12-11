@@ -63,7 +63,7 @@ public:
 	SLATE_END_ARGS()
 
 	UNREALED_API SColorGradientEditor();
-	UNREALED_API virtual ~SColorGradientEditor() = default;
+	inline virtual ~SColorGradientEditor() = default;
 
 	UNREALED_API void Construct( const FArguments& InArgs );
 
