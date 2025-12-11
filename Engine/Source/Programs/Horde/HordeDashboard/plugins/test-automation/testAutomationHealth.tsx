@@ -680,7 +680,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
 
                                 <Stack horizontal>
                                     <Stack horizontal verticalAlign="center" tokens={{childrenGap: 6}} style={{cursor: 'default'}}>
-                                        <Label style={{whiteSpace: 'nowrap'}}>Workflow Notification: </Label>
+                                        <Label style={{whiteSpace: 'nowrap'}}>Degradation Notification: </Label>
                                         {!notificationOptions && <Text style={{color:textEmphasisColor(), cursor: 'default'}}>no workflow available in this stream</Text>}
                                         {!!notificationOptions && <ComboBox
                                             key={`notification-${test.updated}`}
