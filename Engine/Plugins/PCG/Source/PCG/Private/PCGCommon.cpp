@@ -176,8 +176,18 @@ namespace PCGHiGenGrid
 		{
 			return EPCGHiGenGrid::Unbounded;
 		}
-		// TODO: support other units
-		return ensure(IsValidGridSize(InGridSize)) ? static_cast<EPCGHiGenGrid>(InGridSize / 100) : EPCGHiGenGrid::Uninitialized;
+		else if (InGridSize <= GridToGridSize(EPCGHiGenGrid::GridMin))
+		{
+			return EPCGHiGenGrid::GridMin;
+		}
+		else if (InGridSize >= GridToGridSize(EPCGHiGenGrid::GridMax))
+		{
+			return EPCGHiGenGrid::GridMax;
+		}
+
+		// Grid size is in cm, but EPCGHiGenGrid is in meters so we convert the units before rounding.
+		const uint32 RoundedGridSizeMeters = FMath::RoundUpToPowerOfTwo(InGridSize / 100);
+		return static_cast<EPCGHiGenGrid>(RoundedGridSizeMeters);
 	}
 
 	uint32 UninitializedGridSize()
