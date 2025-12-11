@@ -576,10 +576,6 @@ extern "C"
 	{
 		return new uba::ProcessHandle(server->RunProcessRemote(info, weight, knownInputs, knownInputsCount, allowCrossArchitecture));
 	}
-	uba::ProcessHandle* SessionServer_RunProcessRacing(uba::SessionServer* server, uba::u32 raceAgainstRemoteProcessId)
-	{
-		return new uba::ProcessHandle(server->RunProcessRacing(raceAgainstRemoteProcessId));
-	}
 	uba::u64 SessionServer_RegisterRoots(uba::SessionServer* server, const void* rootsData, uba::u64 rootsDataSize)
 	{
 		return server->RegisterRoots(rootsData, rootsDataSize);
