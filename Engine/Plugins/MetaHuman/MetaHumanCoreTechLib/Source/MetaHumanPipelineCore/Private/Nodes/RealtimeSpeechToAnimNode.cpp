@@ -264,7 +264,7 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 		return false;
 	}
 
-	const FString Backend = CVarMetaHumanRealtimeAudioBackend.GetValueOnAnyThread();
+	const FString Backend = GetNNEBackend();
 
 	if (Backend == "NNERuntimeORTDml") // GPU cases
 	{
@@ -367,6 +367,23 @@ int32 FRealtimeSpeechToAnimNode::GetLookahead(void)
 	FScopeLock Lock(&LookaheadMutex);
 
 	return Lookahead;
+}
+
+void FRealtimeSpeechToAnimNode::SetNNEBackend(const FString& InNNEBackend)
+{
+	NNEBackend = InNNEBackend;
+}
+
+FString FRealtimeSpeechToAnimNode::GetNNEBackend(void) const
+{
+	if (NNEBackend.IsEmpty())
+	{
+		return CVarMetaHumanRealtimeAudioBackend.GetValueOnAnyThread();
+	}
+	else
+	{
+		return NNEBackend;
+	}
 }
 
 }

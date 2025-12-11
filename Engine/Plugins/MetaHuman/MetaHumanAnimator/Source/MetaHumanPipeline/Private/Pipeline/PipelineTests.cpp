@@ -301,15 +301,18 @@ void FPipelineTestAdvancedNodes::GetTests(TArray<FString>& OutBeautifiedNames, T
 	// TODO commenting out refinement tracker tests until upgraded to match the new HyprFace tracker
 	Tests.Add("JsonTracker");
 	Tests.Add("DepthMapDiagnostics");
-	Tests.Add("RealtimeMono-None");
-	Tests.Add("RealtimeMono-Input");
-	Tests.Add("RealtimeMono-FaceDetect");
-	Tests.Add("RealtimeMono-Headpose");
-	Tests.Add("RealtimeMono-Trackers");
-	Tests.Add("RealtimeMono-Solver");
+	Tests.Add("RealtimeMono-None-NNERuntimeORTDml");
+	Tests.Add("RealtimeMono-Input-NNERuntimeORTDml");
+	Tests.Add("RealtimeMono-FaceDetect-NNERuntimeORTDml");
+	Tests.Add("RealtimeMono-Headpose-NNERuntimeORTDml");
+	Tests.Add("RealtimeMono-Trackers-NNERuntimeORTDml");
+	Tests.Add("RealtimeMono-Trackers-NNERuntimeORTCpu"); // Add IREE when models support it
+	Tests.Add("RealtimeMono-Solver-NNERuntimeORTDml");
 	Tests.Add("RealtimeMonoSmoothing");
 	Tests.Add("Audio");
-	Tests.Add("RealtimeAudio");
+	Tests.Add("RealtimeAudio-NNERuntimeORTDml");
+	Tests.Add("RealtimeAudio-NNERuntimeORTCpu");
+	Tests.Add("RealtimeAudio-NNERuntimeIREECpu");
 
 	for (const FString& Test : Tests)
 	{
@@ -1381,6 +1384,9 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					{
 						check(false);
 					}
+
+					Realtime->SetNNEBackend(Params[1]);
+
 					Realtime->LoadModels();
 
 					TestHelper->Pipeline.MakeConnection(Load, NeutralFrame);
@@ -1390,7 +1396,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					{
 						TSharedPtr<FUEImageSaveNode> Save = TestHelper->Pipeline.MakeNode<FUEImageSaveNode>("Save");
 
-						Save->FilePath = OutputDir + "/Realtime/" + Params[0] + "/%04d.png";
+						Save->FilePath = OutputDir + "/Realtime/" + Params[0] + "/" + Params[1] + "/%04d.png";
 						Save->FrameNumberOffset = 0;
 
 						TestHelper->Pipeline.MakeConnection(Realtime, Save);
@@ -1468,6 +1474,7 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 					Convert->SampleRate = 16000;
 
 					TSharedPtr<FRealtimeSpeechToAnimNode> Realtime = TestHelper->Pipeline.MakeNode<FRealtimeSpeechToAnimNode>("Realtime");
+					Realtime->SetNNEBackend(Params[0]);
 					Realtime->LoadModels();
 
 					TestHelper->Pipeline.MakeConnection(Load, Convert);

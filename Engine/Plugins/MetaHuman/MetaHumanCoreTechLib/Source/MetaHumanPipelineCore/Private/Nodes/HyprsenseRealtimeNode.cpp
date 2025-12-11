@@ -706,6 +706,23 @@ bool FHyprsenseRealtimeNode::GetHeadStabilization() const
 	return bHeadStabilization;
 }
 
+void FHyprsenseRealtimeNode::SetNNEBackend(const FString& InNNEBackend)
+{
+	NNEBackend = InNNEBackend;
+}
+
+FString FHyprsenseRealtimeNode::GetNNEBackend(void) const
+{
+	if (NNEBackend.IsEmpty())
+	{
+		return CVarMetaHumanRealtimeVideoBackend.GetValueOnAnyThread();
+	}
+	else
+	{
+		return NNEBackend;
+	}
+}
+
 bool FHyprsenseRealtimeNode::LoadModels()
 {
 	using namespace UE::NNE;
@@ -732,7 +749,7 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		return false;
 	}
 
-	const FString Backend = CVarMetaHumanRealtimeVideoBackend.GetValueOnAnyThread();
+	const FString Backend = GetNNEBackend();
 
 	if (Backend == "NNERuntimeORTDml") // GPU cases
 	{

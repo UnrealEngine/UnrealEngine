@@ -67,6 +67,9 @@ public:
 	UE_API void SetHeadStabilization(bool bInHeadStabilization);
 	UE_API bool GetHeadStabilization() const;
 
+	UE_API void SetNNEBackend(const FString& InNNEBackend);
+	UE_API FString GetNNEBackend(void) const;
+
 private:
 
 	EHyprsenseRealtimeNodeDebugImage DebugImage = EHyprsenseRealtimeNodeDebugImage::None;
@@ -80,6 +83,7 @@ private:
 	TSharedPtr<UE::NNE::IModelInstanceRunSync> FaceDetector = nullptr;
 	TSharedPtr<UE::NNE::IModelInstanceRunSync> Headpose = nullptr;
 	TSharedPtr<UE::NNE::IModelInstanceRunSync> Solver = nullptr;
+	FString NNEBackend;
 
 	const uint32 HeadposeInputSizeX = 256;
 	const uint32 HeadposeInputSizeY = 256;

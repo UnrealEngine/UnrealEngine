@@ -38,6 +38,9 @@ public:
 	UE_API void SetLookahead(int32 InLookahead);
 	UE_API int32 GetLookahead(void);
 
+	UE_API void SetNNEBackend(const FString& InNNEBackend);
+	UE_API FString GetNNEBackend(void) const;
+
 	enum ErrorCode
 	{
 		FailedToInitialize = 0,
@@ -49,6 +52,7 @@ public:
 private:
 
 	TSharedPtr<UE::NNE::IModelInstanceRunSync> Model = nullptr;
+	FString NNEBackend;
 
 	TArray<float, TAlignedHeapAllocator<64>> AudioBuffer; // IREE case requires 64 byte alignment
 	TArray<float, TAlignedHeapAllocator<64>> CurveValues;
