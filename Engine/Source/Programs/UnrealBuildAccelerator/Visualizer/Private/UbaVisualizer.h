@@ -183,6 +183,7 @@ namespace uba
 		struct ProcessBrushes
 		{
 			HBRUSH inProgress = 0;
+			HBRUSH inProgressRace = 0;
 			HBRUSH success = 0;
 			HBRUSH error = 0;
 			HBRUSH returned = 0;

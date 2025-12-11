@@ -480,6 +480,8 @@ namespace uba
 
 			m_processBrushes[0].inProgress = CreateSolidBrush(RGB(70, 70, 70));
 			m_processBrushes[1].inProgress = CreateSolidBrush(RGB(130, 130, 130));
+			m_processBrushes[0].inProgressRace = CreateSolidBrush(RGB(50, 50, 50));
+			m_processBrushes[1].inProgressRace = CreateSolidBrush(RGB(120, 120, 120));
 
 			m_processBrushes[0].error = CreateSolidBrush(RGB(140, 0, 0));
 			m_processBrushes[1].error = CreateSolidBrush(RGB(190, 0, 0));
@@ -520,6 +522,8 @@ namespace uba
 
 			m_processBrushes[0].inProgress = CreateSolidBrush(RGB(150, 150, 150));
 			m_processBrushes[1].inProgress = CreateSolidBrush(RGB(180, 180, 180));
+			m_processBrushes[0].inProgressRace = CreateSolidBrush(RGB(130, 130, 130));
+			m_processBrushes[1].inProgressRace = CreateSolidBrush(RGB(170, 170, 170));
 
 			m_processBrushes[0].error = CreateSolidBrush(RGB(255, 70, 70));
 			m_processBrushes[1].error = CreateSolidBrush(RGB(255, 100, 70));
@@ -2606,7 +2610,7 @@ namespace uba
 		if (!process.returnedReason.empty())
 			brush = m_processBrushes[selected].returned;
 		else if (!done)
-			brush = m_processBrushes[selected].inProgress;
+			brush = process.isRacing ? m_processBrushes[selected].inProgressRace : m_processBrushes[selected].inProgress;
 		else if (process.type == TraceView::ProcessType_CacheFetchTest)
 			brush = m_processBrushes[selected].cacheFetchTest;
 		else if (process.type == TraceView::ProcessType_CacheFetchDownload)

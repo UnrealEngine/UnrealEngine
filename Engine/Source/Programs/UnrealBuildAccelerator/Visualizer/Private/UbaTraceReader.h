@@ -30,6 +30,7 @@ namespace uba
 			bool bitmapDirty = true;
 			bool isRemote = false;
 			bool isReuse = false;
+			bool isRacing = false;
 			u64 createFilesTime = 0;
 			u64 writeFilesTime = 0;
 			Vector<u8> stats;

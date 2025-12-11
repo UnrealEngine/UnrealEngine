@@ -76,6 +76,7 @@ namespace uba
 		UBA_TRACE_TYPE(StringAdd) \
 		UBA_TRACE_TYPE(StatusUpdate2) \
 		UBA_TRACE_TYPE(TableUpdate) \
+		UBA_TRACE_TYPE(ProcessRace) \
 
 	enum TraceType : u8
 	{
@@ -84,7 +85,7 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	static constexpr u32 TraceVersion = 50;
+	static constexpr u32 TraceVersion = 51;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -128,6 +129,7 @@ namespace uba
 		void ProcessExited(u32 processId, u32 exitCode);
 		void ProcessReturned(u32 processId, StringView reason);
 		void ProcessAddBreadcrumbs(u32 processId, StringView breadcrumbs, bool deleteOld);
+		void ProcessRace(u32 processId, u32 remoteProcess);
 		void ProxyCreated(u32 clientId, const tchar* proxyName);
 		void ProxyUsed(u32 clientId, const tchar* proxyName);
 		void FileFetchLight(u32 clientId, const CasKey& key, u64 fileSize);

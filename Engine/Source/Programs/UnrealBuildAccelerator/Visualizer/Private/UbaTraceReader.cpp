@@ -882,6 +882,23 @@ namespace uba
 			process.bitmapDirty = true;
 			break;
 		}
+		case TraceType_ProcessRace:
+		{
+			u32 id = reader.ReadU32();
+			u32 remoteId = reader.ReadU32();(void)remoteId;
+
+			auto findIt = m_activeProcesses.find(id);
+			if (findIt != m_activeProcesses.end())
+			{
+				TraceView::ProcessLocation& active = findIt->second;
+				auto& session = GetSession(out, active.sessionIndex);
+
+				auto& processes = session.processors[active.processorIndex].processes;
+				TraceView::Process& process = processes[active.processIndex];
+				process.isRacing = true;
+			}
+			break;
+		}
 		case TraceType_FileFetchBegin:
 		{
 			Guid clientUid = ReadClientId(out, reader);
