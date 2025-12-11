@@ -58,6 +58,7 @@ static TAutoConsoleVariable<int32> CVarSubsurfaceShadowMinSourceAngle(
 );
 
 extern TAutoConsoleVariable<float> CVarMaxDOFResolutionBias;
+extern bool GVirtualShadowMapPrefilteredDistantProjectEnable;
 
 #if MAX_TEST_PERMUTATION > 0
 static TAutoConsoleVariable<int32> CVarTestPermutation(
@@ -214,7 +215,7 @@ class FVirtualShadowMapProjectionCS : public FGlobalShader
 		}
 		
 		// Only need the far Prefiltered Distant Clipmap permutation for directional lights.
-		if( PermutationVector.Get< FPrefilteredDistantClipmap >() && !PermutationVector.Get< FDirectionalLightDim >() )
+		if( PermutationVector.Get< FPrefilteredDistantClipmap >() && (!GVirtualShadowMapPrefilteredDistantProjectEnable || !PermutationVector.Get< FDirectionalLightDim >()) )
 		{
 			return false;
 		}
