@@ -6,11 +6,11 @@
 #include "EvaluationVM/KeyframeState.h"
 #include "TransformArrayOperations.h"
 #include "Animation/InputScaleBias.h"
-#include "UAF/Attributes/AttributeCollection.h"
-#include "UAF/Attributes/Transformers/Accumulate.h"
-#include "UAF/Attributes/Transformers/Interpolate.h"
-#include "UAF/Attributes/Transformers/Overwrite.h"
-#include "UAF/Attributes/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/Transformers/Accumulate.h"
+#include "UAF/ValueRuntime/Transformers/Interpolate.h"
+#include "UAF/ValueRuntime/Transformers/Overwrite.h"
+#include "UAF/ValueRuntime/Transformers/Sanitize.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlendKeyframes)
 

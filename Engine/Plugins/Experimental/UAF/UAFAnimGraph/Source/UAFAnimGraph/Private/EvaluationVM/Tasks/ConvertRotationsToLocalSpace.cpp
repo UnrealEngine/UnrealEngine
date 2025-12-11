@@ -4,7 +4,7 @@
 
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/Tasks/ConvertRotationSpaceDefs.h"
-#include "UAF/Attributes/Transformers/BoneSpace.h"
+#include "UAF/ValueRuntime/Transformers/BoneSpace.h"
 
 #if UE_ANIM_CONVERT_ROTATION_SPACE_TASKS_ISPC
 #include "ConvertRotationSpace.ispc.generated.h"

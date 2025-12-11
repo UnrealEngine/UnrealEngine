@@ -2,19 +2,19 @@
 
 #include "UAF/Attributes/EngineAttributes.h"
 
-#include "UAF/Attributes/AttributeRuntimeRegistry.h"
-#include "UAF/Attributes/Transformers/Accumulate.h"
-#include "UAF/Attributes/Transformers/AdditiveSpace.h"
-#include "UAF/Attributes/Transformers/Interpolate.h"
-#include "UAF/Attributes/Transformers/Layer.h"
-#include "UAF/Attributes/Transformers/Overwrite.h"
-#include "UAF/Attributes/Transformers/Sanitize.h"
+#include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
+#include "UAF/ValueRuntime/Transformers/Accumulate.h"
+#include "UAF/ValueRuntime/Transformers/AdditiveSpace.h"
+#include "UAF/ValueRuntime/Transformers/Interpolate.h"
+#include "UAF/ValueRuntime/Transformers/Layer.h"
+#include "UAF/ValueRuntime/Transformers/Overwrite.h"
+#include "UAF/ValueRuntime/Transformers/Sanitize.h"
 
 namespace UE::UAF
 {
 	void RegisterEngineAttributes()
 	{
-		FAttributeRuntimeRegistry& RuntimeRegistry = FAttributeRuntimeRegistry::Get();
+		FValueRuntimeRegistry& RuntimeRegistry = FValueRuntimeRegistry::Get();
 
 		RuntimeRegistry.RegisterSetMapInitializer<FFloatAnimationAttribute>();
 		RuntimeRegistry.RegisterSetMapInitializer<FIntegerAnimationAttribute>();

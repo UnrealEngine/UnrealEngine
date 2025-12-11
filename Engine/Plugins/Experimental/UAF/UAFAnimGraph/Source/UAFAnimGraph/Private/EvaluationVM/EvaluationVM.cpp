@@ -35,32 +35,32 @@ namespace UE::UAF
 		, EvaluationFlags(InEvaluationFlags)
 	{
 		// Push an invalid context
-		EvaluationContextStack.Push(FAttributeEvaluationContext());
+		EvaluationContextStack.Push(FEvaluationTaskContext());
 	}
 
 	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UAbstractSkeletonSetBinding& InSetBinding, FName InSetName, int32 InCurrentLOD)
-		: AttributeValueTransformerMap(FAttributeRuntimeRegistry::Get().GetTransformerMap())
+		: AttributeValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)
 	{
-		EvaluationContextStack.Push(FAttributeEvaluationContext(InSetBinding, InSetName));
+		EvaluationContextStack.Push(FEvaluationTaskContext(InSetBinding, InSetName));
 	}
 
 	// REMOVE ME: Exclusively for testing that before/after yields the same results
 	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, const UAbstractSkeletonSetBinding* InSetBinding, FName InSetName, int32 InCurrentLOD)
 		: ReferencePose(&InReferencePose)
-		, AttributeValueTransformerMap(FAttributeRuntimeRegistry::Get().GetTransformerMap())
+		, AttributeValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)
 	{
 		if (InSetBinding != nullptr)
 		{
-			EvaluationContextStack.Push(FAttributeEvaluationContext(*InSetBinding, InSetName));
+			EvaluationContextStack.Push(FEvaluationTaskContext(*InSetBinding, InSetName));
 		}
 		else
 		{
 			// Push an invalid context
-			EvaluationContextStack.Push(FAttributeEvaluationContext());
+			EvaluationContextStack.Push(FEvaluationTaskContext());
 		}
 	}
 
@@ -119,7 +119,7 @@ namespace UE::UAF
 		return Keyframe;
 	}
 
-	const FAttributeEvaluationContext& FEvaluationVM::GetActiveEvaluationContext() const
+	const FEvaluationTaskContext& FEvaluationVM::GetActiveEvaluationContext() const
 	{
 		return EvaluationContextStack.Last();
 	}
@@ -131,7 +131,7 @@ namespace UE::UAF
 
 	bool FEvaluationVM::PushEvaluationContext(const UAbstractSkeletonSetBinding& SetBinding, FName SetName)
 	{
-		FAttributeEvaluationContext NewContext(SetBinding, SetName);
+		FEvaluationTaskContext NewContext(SetBinding, SetName);
 		if (NewContext.IsValid())
 		{
 			EvaluationContextStack.Push(MoveTemp(NewContext));
@@ -145,7 +145,7 @@ namespace UE::UAF
 	bool FEvaluationVM::PushEvaluationContext(FName SetName)
 	{
 		// Copy the currently active context
-		FAttributeEvaluationContext NewContext = EvaluationContextStack.Last();
+		FEvaluationTaskContext NewContext = EvaluationContextStack.Last();
 		if (NewContext.SetNamedSet(SetName))
 		{
 			EvaluationContextStack.Push(MoveTemp(NewContext));

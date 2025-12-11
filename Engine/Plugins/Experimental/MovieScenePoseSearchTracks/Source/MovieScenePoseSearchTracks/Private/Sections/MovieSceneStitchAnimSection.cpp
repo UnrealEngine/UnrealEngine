@@ -7,7 +7,7 @@
 #include "Animation/BuiltInAttributeTypes.h"
 #include "AnimMixerComponentTypes.h"
 #include "Channels/MovieSceneChannelProxy.h"
-#include "DecompressionTools.h"
+#include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
 #include "EntitySystem/BuiltInComponentTypes.h"

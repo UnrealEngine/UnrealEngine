@@ -5,7 +5,7 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimRootMotionProvider.h"
 #include "BonePose.h"
-#include "DecompressionTools.h"
+#include "EvaluationVM/Tasks/DecompressionTools.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
 
@@ -34,7 +34,7 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 {
 	using namespace UE::UAF;
 	
-	const FAttributeEvaluationContext& VMContext = VM.GetActiveEvaluationContext();
+	const FEvaluationTaskContext& VMContext = VM.GetActiveEvaluationContext();
 
 	if(const UAnimSequence* AnimSequencePtr = AnimSequence.Get())
 	{

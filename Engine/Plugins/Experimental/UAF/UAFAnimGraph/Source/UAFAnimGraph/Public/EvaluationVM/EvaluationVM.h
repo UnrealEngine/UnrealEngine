@@ -7,15 +7,15 @@
 #include "ConstExprUID.h"
 #include "Animation/AnimCurveFilter.h"
 #include "EvaluationVM/EvaluationFlags.h"
+#include "EvaluationVM/EvaluationTaskContext.h"
 #include "EvaluationVM/KeyframeState.h"
 #include "Hash/Fnv.h"
 #include "ReferencePose.h"
 #include "Misc/Crc.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
-#include "UAF/Attributes/AttributeCollection.h"
-#include "UAF/Attributes/AttributeEvaluationContext.h"
-#include "UAF/Attributes/AttributeRuntimeRegistry.h"
-#include "UAF/Attributes/Transformers/Transformer.h"
+#include "UAF/ValueRuntime/AttributeCollection.h"
+#include "UAF/ValueRuntime/Transformers/Transformer.h"
+#include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 
 #define UE_API UAFANIMGRAPH_API
 
@@ -198,7 +198,7 @@ namespace UE::UAF
 		[[nodiscard]] UE_API FKeyframeState MakeUninitializedKeyframe(bool bAdditiveKeyframe) const;
 
 		// Returns the evaluation context that controls what state we produce
-		[[nodiscard]] UE_API const FAttributeEvaluationContext& GetActiveEvaluationContext() const;
+		[[nodiscard]] UE_API const FEvaluationTaskContext& GetActiveEvaluationContext() const;
 
 		// Returns the named set we are currently evaluating with
 		[[nodiscard]] UE_API const FAttributeNamedSetPtr& GetActiveNamedSet() const;
@@ -242,7 +242,7 @@ namespace UE::UAF
 		const FReferencePose* ReferencePose = nullptr;
 
 		// The internal context that controls what state we are producing
-		TArray<FAttributeEvaluationContext> EvaluationContextStack;
+		TArray<FEvaluationTaskContext> EvaluationContextStack;
 
 		// Shared map of attribute value transformers
 		FAttributeValueTransformerMapPtr AttributeValueTransformerMap;

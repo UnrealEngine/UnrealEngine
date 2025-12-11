@@ -6,8 +6,8 @@
 #include "Animation/AnimData/AttributeIdentifier.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "UAF/Attributes/AttributeBindingIndex.h"
-#include "UAF/Attributes/AttributeCollection.h"
 #include "UAF/Attributes/AttributeBindingData.h"
+#include "UAF/ValueRuntime/AttributeCollection.h"
 
 #include "AbstractSkeletonSetBinding.generated.h"
 

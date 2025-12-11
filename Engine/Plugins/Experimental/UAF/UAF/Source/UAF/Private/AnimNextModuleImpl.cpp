@@ -32,7 +32,7 @@
 #include "Features/IModularFeatures.h"
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
 #include "RewindDebugger/RewindDebuggerUAFRuntime.h"
-#include "UAF/Attributes/AttributeRuntimeRegistry.h"
+#include "UAF/ValueRuntime/ValueRuntimeRegistry.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UAF/Attributes/EngineAttributes.h"
 
@@ -94,7 +94,7 @@ namespace UE::UAF
 
 		FSystemFactory::Init();
 
-		FAttributeRuntimeRegistry::Init();
+		FValueRuntimeRegistry::Init();
 		RegisterEngineAttributes();
 
 #if UAF_TRACE_ENABLED
@@ -140,7 +140,7 @@ namespace UE::UAF
 		IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &GRewindDebuggerUAFRuntime);
 #endif
 		
-		FAttributeRuntimeRegistry::Destroy();
+		FValueRuntimeRegistry::Destroy();
 		FRigVMRuntimeDataRegistry::Destroy();
 		FDataRegistry::Destroy();
 		FSystemFactory::Destroy();

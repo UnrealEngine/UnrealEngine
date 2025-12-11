@@ -12,8 +12,8 @@
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/TraceAnimNextGraphInstances.h"
 
-#include "UAF/Attributes/AttributeCollection.h"
 #include "UAF/Attributes/EngineAttributes.h"
+#include "UAF/ValueRuntime/AttributeCollection.h"
 
 namespace UE::UAF
 {
