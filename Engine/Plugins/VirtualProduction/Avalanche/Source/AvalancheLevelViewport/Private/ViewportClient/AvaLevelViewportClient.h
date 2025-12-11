@@ -73,6 +73,7 @@ public:
 	virtual void UpdateMouseDelta() override;
 	virtual EMouseCursor::Type GetCursor(FViewport* InViewport, int32 InX, int32 InY) override;
 	virtual FMatrix CalcViewRotationMatrixForControllingActorView(const FRotator& InViewRotation) const override;
+	virtual bool ProcessScreenShots(FViewport* InViewport) override;
 	//~ End FEditorViewportClient
 
 	//~ Begin IAvaViewportWorldCoordinateConverter

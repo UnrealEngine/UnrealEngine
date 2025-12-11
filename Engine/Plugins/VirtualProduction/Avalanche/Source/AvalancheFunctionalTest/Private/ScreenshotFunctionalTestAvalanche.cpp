@@ -45,10 +45,6 @@ void AScreenshotFunctionalTestAvalanche::RequestScreenshot()
 	// PIE uses FEditorViewportClient::ProcessScreenShots() which fires FScreenshotRequest::OnScreenshotCaptured() (static)
 	// instead of UGameViewportClient::OnScreenshotCaptured() (instance) that base class registers to
 	FScreenshotRequest::OnScreenshotCaptured().AddUObject(this, &AScreenshotFunctionalTestAvalanche::OnScreenShotCaptured);
-
-	// Request the actual screenshot (base class only registers callbacks)
-	FIntRect ViewRect = FIntRect(); // Empty ViewRect = entire render target
-	FScreenshotRequest::RequestScreenshot(TEXT(""), /*bInShowUI*/ false, /*bAddUniqueSuffix*/ true, /*bHdrScreenshot*/ false, ViewRect);
 }
 
 void AScreenshotFunctionalTestAvalanche::OnScreenShotCaptured(int32 InSizeX, int32 InSizeY, const TArray<FColor>& InImageData)

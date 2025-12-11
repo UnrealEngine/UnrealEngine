@@ -12,6 +12,7 @@
 #include "Editor/UnrealEdEngine.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "FunctionalTestBase.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/AvaCameraZoomController.h"
 #include "Interaction/AvaChildTransformLockOperation.h"
@@ -21,12 +22,15 @@
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 #include "MouseDeltaTracker.h"
+#include "FunctionalTestingModule.h"
 #include "SAvaLevelViewport.h"
 #include "SceneView.h"
+#include "ScreenshotFunctionalTestAvalanche.h"
 #include "Selection.h"
 #include "Selection/AvaSelectionProviderSubsystem.h"
 #include "SLevelViewport.h"
 #include "UnrealEdGlobals.h"
+#include "UObject/UObjectIterator.h"
 #include "Visualizers/IAvaViewportBoundingBoxVisualizer.h"
 
 #define LOCTEXT_NAMESPACE "AvaLevelViewportClient"
@@ -439,6 +443,28 @@ void FAvaLevelViewportClient::DrawCanvas(FViewport& InViewport, FSceneView& View
 FMatrix FAvaLevelViewportClient::CalcViewRotationMatrixForControllingActorView(const FRotator& InViewRotation) const
 {
 	return CalcViewRotationMatrix(InViewRotation);
+}
+
+bool FAvaLevelViewportClient::ProcessScreenShots(FViewport* InViewport)
+{
+	bool bIsRunningAvaScreenshotTest = false;
+
+	for (AScreenshotFunctionalTestAvalanche* Test : TObjectRange<AScreenshotFunctionalTestAvalanche>())
+	{
+		if (!Test->IsTemplate() && Test->IsRunning())
+		{
+			return false;
+		}
+	}
+
+	/*
+	if (IFunctionalTestingModule::Get().IsRunning())
+	{
+		return false;
+	}
+	*/
+
+	return FEditorViewportClient::ProcessScreenShots(InViewport);
 }
 
 FSceneView* FAvaLevelViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, const int32 StereoViewIndex)
