@@ -2380,6 +2380,60 @@ void SAnimationEditorViewportTabBody::ToggleRotateCameraToFollowBone()
 	}
 }
 
+EAxis::Type SAnimationEditorViewportTabBody::GetBoneAsCameraAxis(FAnimationViewportClient::EDirection Direction) const
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetBoneAsCameraAxis(Direction);
+	}
+
+	return EAxis::Type::None;
+}
+
+UE::Math::TVector<double> SAnimationEditorViewportTabBody::GetBoneAsCameraPositionOffset() const
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetBoneAsCameraPositionOffset();
+	}
+
+	return UE::Math::TVector<double>::Zero();
+}
+
+FRotator SAnimationEditorViewportTabBody::GetBoneAsCameraRotationOffset() const
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->GetBoneAsCameraRotationOffset();
+	}
+
+	return FRotator();
+}
+
+void SAnimationEditorViewportTabBody::SetBoneAsCameraAxis(FAnimationViewportClient::EDirection Direction, EAxis::Type Axis)
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		return AnimViewportClient->SetBoneAsCameraAxis(Direction, Axis);
+	}
+}
+
+void SAnimationEditorViewportTabBody::SetBoneAsCameraPositionOffset(UE::Math::TVector<double> Offset)
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SetBoneAsCameraPositionOffset(Offset);
+	}
+}
+
+void SAnimationEditorViewportTabBody::SetBoneAsCameraRotationOffset(const FRotator& Offset)
+{
+	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())
+	{
+		AnimViewportClient->SetBoneAsCameraRotationOffset(Offset);
+	}
+}
+
 bool SAnimationEditorViewportTabBody::GetShouldRotateCameraToFollowBone() const
 {
 	if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient = GetAnimationViewportClient())

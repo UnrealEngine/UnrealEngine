@@ -551,6 +551,26 @@ public:
 	bool IsCameraFollowEnabled(EAnimationViewportCameraFollowMode InCameraFollowMode) const;
 	FName GetCameraFollowBoneName() const;
 	void ToggleRotateCameraToFollowBone();
+
+	/** Gets the axis for a direction when using the Bone As Camera follow mode */
+	EAxis::Type GetBoneAsCameraAxis(FAnimationViewportClient::EDirection Direction) const;
+
+	/** Sets the axis for a direction when using the Bone As Camera follow mode */
+	void SetBoneAsCameraAxis(FAnimationViewportClient::EDirection Direction, EAxis::Type Axis);
+
+	/** Gets the position offset from the bone origin in world coordiantes for the Bone As Camera follow mode */
+	UE::Math::TVector<double> GetBoneAsCameraPositionOffset() const;
+
+	/** Gets the rotation offset from the bone in world coordiantes for the Bone As Camera follow mode */
+	FRotator GetBoneAsCameraRotationOffset() const;
+	/** Sets the forward axis for the Bone As Camera follow mode */
+
+	/** Sets the position offset from the bone origin in world coordiantes for the Bone As Camera follow mode */
+	void SetBoneAsCameraPositionOffset(UE::Math::TVector<double> Offset);
+
+	/** Sets the rotation offset from the bone in world coordiantes for the Bone As Camera follow mode */
+	void SetBoneAsCameraRotationOffset(const FRotator& Offset);
+
 	bool GetShouldRotateCameraToFollowBone() const;
 	void TogglePauseAnimationOnCameraMove();
 	bool GetShouldPauseAnimationOnCameraMove() const;

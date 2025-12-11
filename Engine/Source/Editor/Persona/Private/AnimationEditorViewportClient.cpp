@@ -387,6 +387,12 @@ void FAnimationViewportClient::SetCameraFollowMode(EAnimationViewportCameraFollo
 		bCanFollow = PreviewMeshComponent->GetBoneIndex(InBoneName) != INDEX_NONE;
 	}
 
+	// When switching out of bone as camera we want to reset our coordinate system to something sensible
+	if (InCameraFollowMode != EAnimationViewportCameraFollowMode::BoneAsCamera && CameraFollowMode == EAnimationViewportCameraFollowMode::BoneAsCamera)
+	{
+		EnableCameraLock(true);
+	}
+
 	if(bCanFollow && InCameraFollowMode != EAnimationViewportCameraFollowMode::None)
 	{
 		ConfigOption->SetViewCameraFollow(AssetEditorToolkitPtr.Pin()->GetEditorName(), InCameraFollowMode, InBoneName, ViewportIndex);
@@ -395,13 +401,14 @@ void FAnimationViewportClient::SetCameraFollowMode(EAnimationViewportCameraFollo
 		CameraFollowBoneName = InBoneName;
 
 		bCameraLock = true;
-		bUsingOrbitCamera = true;
+		bUsingOrbitCamera = InCameraFollowMode != EAnimationViewportCameraFollowMode::BoneAsCamera;
+		bDisableInput = InCameraFollowMode == EAnimationViewportCameraFollowMode::BoneAsCamera;
 
 		if (PreviewMeshComponent != nullptr)
 		{
 			FVector LookAtLocation = LastLookAtLocation;
 
-			switch(CameraFollowMode)
+			switch (CameraFollowMode)
 			{
 			case EAnimationViewportCameraFollowMode::Bounds:
 				{
@@ -420,13 +427,19 @@ void FAnimationViewportClient::SetCameraFollowMode(EAnimationViewportCameraFollo
 					LookAtLocation = PreviewMeshComponent->GetBoneLocation(InBoneName);
 				}
 				break;
+				case EAnimationViewportCameraFollowMode::BoneAsCamera:
+				{
+					SetViewLocation(PreviewMeshComponent->GetBoneLocation(CameraFollowBoneName));
+					SetViewRotation(PreviewMeshComponent->GetBoneQuaternion(CameraFollowBoneName).Rotator());
+				}
+				break;
 			}
-
+		
 			OrbitRotation = FQuat::Identity;
-			SetLookAtLocation(LookAtLocation, true);
+			SetLookAtLocation(LookAtLocation, bUsingOrbitCamera);
 			LastLookAtLocation = LookAtLocation;
-			bUsingOrbitCamera = true;
 		}
+
 	}
 	else
 	{
@@ -436,6 +449,7 @@ void FAnimationViewportClient::SetCameraFollowMode(EAnimationViewportCameraFollo
 		CameraFollowBoneName = NAME_None;
 
 		OrbitRotation = FQuat::Identity;
+		bDisableInput = false;
 		EnableCameraLock(false);
 		FocusViewportOnPreviewMesh(false);
 		Invalidate();
@@ -479,6 +493,55 @@ EAnimationViewportCameraFollowMode FAnimationViewportClient::GetCameraFollowMode
 FName FAnimationViewportClient::GetCameraFollowBoneName() const
 {
 	return CameraFollowBoneName;
+}
+
+EAxis::Type FAnimationViewportClient::GetBoneAsCameraAxis(EDirection Direction) const
+{
+	if (Direction == EDirection::Forward)
+	{
+		return BoneAsCameraForward;
+	}
+	if (Direction == EDirection::Right)
+	{
+		return BoneAsCameraRight;
+	}
+	return BoneAsCameraUp;
+}
+
+UE::Math::TVector<double> FAnimationViewportClient::GetBoneAsCameraPositionOffset() const
+{
+	return BoneAsCameraPositionOffset;
+}
+
+FRotator FAnimationViewportClient::GetBoneAsCameraRotationOffset() const
+{
+	return BoneAsCameraRotationOffset;
+}
+
+void FAnimationViewportClient::SetBoneAsCameraAxis(EDirection Direction, EAxis::Type Axis)
+{
+	if (Direction == EDirection::Forward)
+	{
+		BoneAsCameraForward = Axis;
+	}
+	else if (Direction == EDirection::Right)
+	{
+		BoneAsCameraRight = Axis;
+	}
+	else
+	{
+		BoneAsCameraUp = Axis;
+	}
+}
+
+void FAnimationViewportClient::SetBoneAsCameraPositionOffset(UE::Math::TVector<double> Offset)
+{
+	BoneAsCameraPositionOffset = Offset;
+}
+
+void FAnimationViewportClient::SetBoneAsCameraRotationOffset(const FRotator& Offset)
+{
+	BoneAsCameraRotationOffset = Offset;
 }
 
 void FAnimationViewportClient::JumpToDefaultCamera()
@@ -896,6 +959,27 @@ void FAnimationViewportClient::HandlePreviewScenePostTick()
 					{
 						SetCameraFollowMode(EAnimationViewportCameraFollowMode::None);
 						return;
+					}
+				}
+				break;
+			case EAnimationViewportCameraFollowMode::BoneAsCamera:
+				{
+					const int32 BoneIndex = PreviewMeshComponent->GetBoneIndex(CameraFollowBoneName);
+					if (BoneIndex != INDEX_NONE)
+					{
+						FTransform BoneTransform = PreviewMeshComponent->GetBoneTransform(CameraFollowBoneName);
+
+						FViewportCameraTransform& ViewTransform = GetViewTransform();
+
+						const FVector Forward = BoneTransform.GetUnitAxis(BoneAsCameraForward);
+						const FVector Right = BoneTransform.GetUnitAxis(BoneAsCameraRight);
+						const FVector Up = BoneTransform.GetUnitAxis(BoneAsCameraUp);
+						const FVector Origin = BoneTransform.GetTranslation() + BoneAsCameraPositionOffset;
+						FTransform NewViewTransform = FTransform(Forward, Right, Up, Origin);
+						NewViewTransform.SetRotation(BoneAsCameraRotationOffset.Quaternion() * NewViewTransform.Rotator().Quaternion());
+
+						ViewTransform.SetLocation(NewViewTransform.GetLocation());
+						ViewTransform.SetRotation(NewViewTransform.GetRotation().Rotator());
 					}
 				}
 				break;
