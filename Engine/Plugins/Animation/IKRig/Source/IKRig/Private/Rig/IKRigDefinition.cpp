@@ -378,6 +378,12 @@ void UIKRigDefinition::PostLoad()
 	{
 		return !InSolver.IsValid();
 	});
+
+	// clean out null goals
+	Goals.RemoveAll([](const TObjectPtr<UIKRigEffectorGoal>& InGoal)
+	{
+		return !InGoal;
+	});
 }
 
 const TArray<FInstancedStruct>& UIKRigDefinition::GetSolverStructs() const
