@@ -80,6 +80,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Baked Sim Material"))
 	TObjectPtr <class UMaterialInstance> BakedSimMaterial;
 
+	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Baked UnderWater Sim Material"))
+	TObjectPtr <class UMaterialInstance> BakedSimUnderWaterMaterial;
+
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Baked Sim River To Lake Transition Material"))
 	TObjectPtr <class UMaterialInstance> BakedSimRiverToLakeTransitionMaterial;
 
@@ -95,6 +98,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Spline River To Ocean Transition Material"))
 	TObjectPtr <class UMaterialInstance> SplineRiverToOceanTransitionMaterial;
 
+	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Spline River UnderWater Material"))
+	TObjectPtr <class UMaterialInstance> SplineRiverUnderWaterMaterial;
+
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Smoothing Width"))
 	int SmoothingWidth = 5;
 
@@ -109,7 +115,7 @@ public:
 
 	UPROPERTY()
 	float  SimDx;
-
+	
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BakedWaterSurfaceTexture;
 	
@@ -169,7 +175,7 @@ public:
 
 	UE_API void Bake();
 
-	UE_API void InitializeVirtualTexture(TObjectPtr<UTexture2D> InTexture);
+	UE_API void InitializeVirtualTexture(TObjectPtr<UTexture2D> InTexture);	
 
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
