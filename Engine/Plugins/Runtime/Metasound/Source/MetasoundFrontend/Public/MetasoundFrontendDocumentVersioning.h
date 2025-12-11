@@ -82,7 +82,7 @@ namespace Metasound::Frontend
 
 		struct FTaskData
 		{
-			TWeakObjectPtr<UObject> AssetPtr;
+			TStrongObjectPtr<UObject> AssetPtr;
 			UE::Tasks::FTask Task;
 		};
 		TMap<FUniqueId, FTaskData> ActiveVersionTaskData;
