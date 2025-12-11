@@ -1035,7 +1035,6 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 
 			if (InOutPinToDataInterface.Contains({ TaskId, OutputPinProperties.Label }))
 			{
-				ensure(false);
 				continue;
 			}
 
