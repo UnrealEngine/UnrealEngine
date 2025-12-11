@@ -498,8 +498,7 @@ void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) 
 	// of the inherited member's default value type. This is a use case that otherwise leads to data loss. @see UE-218685
 	//
 	// By excluding object properties that fit into either scenario from subobject instancing on the CDO, we can avoid this.
-	if (ensure(Obj)
-		&& Obj->HasAnyFlags(RF_ClassDefaultObject))
+	if (Obj->HasAnyFlags(RF_ClassDefaultObject))
 	{
 #if WITH_VERSE_BPVM
 		const UObject* ObjArchetype = ObjectInitializer.GetArchetype();
