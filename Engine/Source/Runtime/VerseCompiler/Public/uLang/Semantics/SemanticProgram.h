@@ -439,6 +439,9 @@ public:
     TCachedIntrinsicDefinition<CClassDefinition> _import_as_attribute{ *this, "/Verse.org/Native/import_as_attribute" };
     TCachedIntrinsicDefinition<CFunction> _import_as{ *this, "/Verse.org/Native/import_as" };
 
+    TCachedIntrinsicDefinition<CClassDefinition> _cpp_name_attribute{ *this, "/Verse.org/Native/cpp_name_attribute" };
+    TCachedIntrinsicDefinition<CFunction> _cpp_name{ *this, "/Verse.org/Native/cpp_name" };
+
     TCachedIntrinsicDefinition<CClassDefinition> _doc_attribute{ *this, "/Verse.org/Native/doc_attribute" };
 
     TCachedIntrinsicDefinition<CClassDefinition> _message_class{ *this, "/Verse.org/Verse/message" };
