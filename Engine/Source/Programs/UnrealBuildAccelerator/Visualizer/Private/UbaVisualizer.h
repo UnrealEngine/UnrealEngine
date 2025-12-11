@@ -54,6 +54,8 @@ namespace uba
 		TString fontName;
 		u32 maxActiveVisible = 5;
 		u32 maxActiveProcessHeight = 16;
+		u32 boxHeight = 12;
+		float horizontalScaleValue = 0.5f;
 
 		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) bool show##name = defaultValue;
 		UBA_VISUALIZER_FLAGS1
@@ -220,7 +222,6 @@ namespace uba
 		HPEN m_activeProcPen = 0;
 		HPEN m_processUpdatePen = 0;
 		HPEN m_checkboxPen = 0;
-		int m_boxHeight = 12;
 		int m_sessionStepY = 0;
 
 		Font m_defaultFont;
