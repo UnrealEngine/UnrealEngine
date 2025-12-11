@@ -142,6 +142,7 @@ constexpr EIOSEventType operator+(EIOSEventType type, int Index) { return (EIOSE
 // protects the input stack used on 2 threads
 static FCriticalSection CriticalSection;
 static TArray<TouchInput> TouchInputStack;
+static TArray<int32> KeyInputStack;
 
 FName FIOSInputInterface::InputClassName_DefaultMobileTouch;
 FString FIOSInputInterface::HardwareDeviceIdentifier_DefaultMobileTouch;
@@ -163,8 +164,7 @@ FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMes
 	
 	KeyboardController->SetGCKeyCodeToCharTranslator(FAppleKeyboardController::FKeyCodeTranslator::CreateLambda([](uint32 KeyCode)
 	{
-		// Currently character events and injected to the controller using UIKit Events as these have the layout and character translation we need.
-		return 0;
+		return TranslateGCKeyCodeToASCII(KeyCode);
 	}));
 
 	KeyboardController->SetGCKeyCodeToPlatformCodeTranslator(FAppleKeyboardController::FKeyCodeTranslator::CreateLambda([](uint32 KeyCode)
@@ -295,7 +295,7 @@ void ModifyVectorByOrientation(FVector& Vec, bool bIsRotation)
 }
 #endif
 
-void FIOSInputInterface::ProcessTouchesAndKeys(uint32 ControllerId, const TArray<TouchInput>& InTouchInputStack)
+void FIOSInputInterface::ProcessTouchesAndKeys(uint32 ControllerId, const TArray<TouchInput>& InTouchInputStack, const TArray<int32>& InKeyInputStack)
 {
     for(int i = 0; i < InTouchInputStack.Num(); ++i)
     {
@@ -328,6 +328,16 @@ void FIOSInputInterface::ProcessTouchesAndKeys(uint32 ControllerId, const TArray
             MessageHandler->OnTouchFirstMove(Touch.Position, Touch.Force, Touch.Handle, ControllerId);
         }
     }
+    
+    // these come in pairs
+    for(int32 KeyIndex = 0; KeyIndex < InKeyInputStack.Num(); KeyIndex+=2)
+    {
+        int32 KeyCode = InKeyInputStack[KeyIndex];
+        int32 CharCode = InKeyInputStack[KeyIndex + 1];
+        MessageHandler->OnKeyDown(KeyCode, CharCode, false);
+        MessageHandler->OnKeyChar((TCHAR)CharCode,  false);
+        MessageHandler->OnKeyUp  (KeyCode, CharCode, false);
+    }
 }
 
 void FIOSInputInterface::SendControllerEvents()
@@ -336,14 +346,16 @@ void FIOSInputInterface::SendControllerEvents()
 	MouseController->SendControllerEvents();
 
     TArray<TouchInput> LocalTouchInputStack;
+    TArray<int32> LocalKeyInputStack;
     {
         FScopeLock Lock(&CriticalSection);
         Exchange(LocalTouchInputStack, TouchInputStack);
+        Exchange(LocalKeyInputStack, KeyInputStack);
     }
     
 #if !PLATFORM_TVOS
     // on ios, touches always go go player 0
-    ProcessTouchesAndKeys(0, LocalTouchInputStack);
+    ProcessTouchesAndKeys(0, LocalTouchInputStack, LocalKeyInputStack);
 #endif
 
     
@@ -452,6 +464,15 @@ void FIOSInputInterface::QueueTouchInput(const TArray<TouchInput>& InTouchEvents
     FScopeLock Lock(&CriticalSection);
     
     TouchInputStack.Append(InTouchEvents);
+}
+
+void FIOSInputInterface::QueueKeyInput(int32 Key, int32 Char)
+{
+    FScopeLock Lock(&CriticalSection);
+    
+    // put the key and char into the array
+    KeyInputStack.Add(Key);
+    KeyInputStack.Add(Char);
 }
 
 void FIOSInputInterface::EnableMotionData(bool bEnable)

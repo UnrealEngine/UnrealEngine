@@ -4,7 +4,6 @@
 
 #include "Containers/SpscQueue.h"
 #include "GenericPlatform/GenericApplication.h"
-#include "Misc/Optional.h"
 
 #include "Templates/SharedPointer.h"
 
@@ -27,7 +26,7 @@ public:
 	 */
 	void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler);
 	
-	/** Process and dispatches all queued key events to UE's input system */
+	/** Process and dispatches all queued key events to UE's input system*/
 	void SendControllerEvents();
 	
 	/** Returns the current state of all modifier keys */
@@ -53,12 +52,12 @@ public:
 	void ForceUpdatePressedKeysState();
 
 	/**
-	 * If set to true, keyboard input will be ignored 
+	 * If set to true, keyboard input from GCKeyboard will be ignored 
 	 * @param bNewIsInhibited new inhibited state
 	 */
 	void SetInhibited(bool bNewIsInhibited);
 
-	/** Returns true if we are ignoring keyboard inputs */
+	/** Returns true if we are ignoring GC Keyboard inputs */
 	bool IsInhibited() const
 	{
 		return bIsKeyboardInhibited;
@@ -76,45 +75,6 @@ public:
 	{
 		return AvailabilityChangedDelegate;
 	}
-	
-	/** Type of key events */
-	enum class EKeyEvent : uint8
-	{
-		Invalid,
-		KeyUp,
-		KeyDown
-	};
-
-	/**
-	 * Structure containing information about a key event that will be dispatched in the game thread
-	 */
-	struct FDeferredEvent
-	{
-		EKeyEvent KeyEventType = EKeyEvent::Invalid;
-		TOptional<uint32> GCKeyCode;
-		uint32 TranslatedKeyCode = 0;
-		uint32 CharCode = 0;
-		bool bIsRepeat = false;
-		double LastRepeatTime = 0.0;
-	};
-	
-	/**
-	 * Queues a a key event built externally  to be dispatched in the game thread
-	 * @param Event to queue
-	 */
-	void QueueExternalKeyChangeEvent(const FDeferredEvent& InExternalKeyEvent);
-	
-	/**
-	 * Queues a a key event built externally to be dispatched in the game thread. The event will be transformed in its respective key up and key down events, to act as a one off key event
-	 * @param Event to queue
-	 */
-	void QueueOneOffExternalKeyEvent(const FDeferredEvent& InExternalKeyEvent);
-	
-	/**
-	 * Evaluates a character to see if it is a printable character (ASCII or Unicode)
-	 * @return true if the character is printable
-	 */
-	bool IsPrintableChar(TCHAR InChar) const;
 
 protected:
 	
@@ -124,6 +84,23 @@ protected:
 	FKeyCodeTranslator KeyCodeToCharTranslator;
 
 	TSharedRef<FGenericApplicationMessageHandler> MessageHandler;
+	
+	enum class EKeyEvent : uint8
+	{
+		Invalid,
+		KeyUp,
+		KeyDown
+	};
+
+	struct FDeferredEvent
+	{
+		EKeyEvent KeyEventType = EKeyEvent::Invalid;
+		uint32 GCKeyCode = 0;
+		uint32 TranslatedKeyCode = 0;
+		uint32 CharCode = 0;
+		bool bIsRepeat = false;
+		double LastRepeatTime = 0.0;
+	};
 	
 	struct FInternalModifierKeyState
 	{
@@ -147,7 +124,7 @@ protected:
 	void HandleKeyboardDisconnected();
 	void HandleKeyChangeEvent(GCKeyCode keyCode, BOOL pressed);
 	
-	EKeyEvent GetUpdatedKeyStateForKey(const FDeferredEvent& InDeferredEvent);
+	EKeyEvent GetUpdatedKeyStateForKey(GCKeyCode KeyCode);
 	
 	void UpdateModifierKeyState(bool& OutModifierKeyFlag, GCKeyCode ModifierKeyCode, const FDeferredEvent& InKeyEvent);
 	

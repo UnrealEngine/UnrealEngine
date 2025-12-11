@@ -360,15 +360,9 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimens
 
 bool FIOSPlatformApplicationMisc::RequiresVirtualKeyboard()
 {
-	{
-		FIOSApplication* IOSApplication = [IOSAppDelegate GetDelegate].IOSApplication;
-		FIOSInputInterface* InputInterface = IOSApplication ? IOSApplication->GetIOSInputInterface() : nullptr;
-		if (ensure(InputInterface))
-		{
-			return !InputInterface->IsAnyPhysicalKeyboardConnected();
-		}
-	}
-	
-	// Falback to showing the virtual keyboard
-	return true;
+#if !PLATFORM_TVOS
+    return PLATFORM_HAS_TOUCH_MAIN_SCREEN;
+#else
+    return true;
+#endif
 }
