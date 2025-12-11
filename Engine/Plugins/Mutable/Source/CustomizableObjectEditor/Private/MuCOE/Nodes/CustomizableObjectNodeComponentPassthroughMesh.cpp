@@ -34,8 +34,11 @@ void UCustomizableObjectNodeComponentPassthroughMesh::BackwardsCompatibleFixup(i
 				CustomRemovePin(*Pin);
 			}
 		}
-		
-		SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+
+		if (!SkeletalMeshPin.Get())
+		{
+			SkeletalMeshPin = CustomCreatePin(EGPD_Input, UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+		}
 	}
 }
 

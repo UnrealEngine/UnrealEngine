@@ -90,6 +90,10 @@ public:
 
 	UCustomizableObjectMacroLibrary() {};
 
+	// UObject interface
+	UE_API virtual void PostLoad() override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
+
 	/** Creates a new macro with the basic nodes and adds it to the library. */
 	UE_API UCustomizableObjectMacro* AddMacro();
 
