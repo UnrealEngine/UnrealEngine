@@ -954,7 +954,7 @@ namespace UE::Sanitizer::RaceDetector {
 			int32 NewRefCount = FPlatformAtomics::InterlockedDecrement(&RefCount);
 			if (NewRefCount == 0)
 			{
-				delete this;
+				ReleaseLastRef();
 			}
 			return NewRefCount;
 		}
@@ -978,7 +978,9 @@ namespace UE::Sanitizer::RaceDetector {
 
 		static volatile int64 ObjectCount;
 	private:
-		volatile int32 RefCount = 1;
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void ReleaseLastRef();
+
+		volatile int32 RefCount = 0;
 
 		// Save space by allocating the first sync object as part of the bank itself.
 		// Most of the time the sync object will be at offset 0.
