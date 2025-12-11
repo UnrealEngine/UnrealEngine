@@ -1,12 +1,16 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/SCompoundWidget.h"
 
+namespace UE::TraceBasedDebuggers
+{
+struct FTraceSessionDescriptor;
+}
+
 class FSpawnTabArgs;
-struct FChaosVDTraceSessionDescriptor;
 class FChaosVDEngine;
 class SDockTab;
 
@@ -27,8 +31,8 @@ public:
 
 private:
 
-	void HandleSessionOpened(const FChaosVDTraceSessionDescriptor& InSessionDescriptor);
-	void HandleSessionClosed(const FChaosVDTraceSessionDescriptor& InSessionDescriptor);
+	void HandleSessionOpened(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor);
+	void HandleSessionClosed(const UE::TraceBasedDebuggers::FTraceSessionDescriptor& InSessionDescriptor);
 
 	virtual TSharedRef<SDockTab> HandleTabSpawnRequest(const FSpawnTabArgs& Args, FName TabSessionID);
 

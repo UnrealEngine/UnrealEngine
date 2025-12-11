@@ -61,7 +61,7 @@
 #include "Styling/StyleColors.h"
 #include "Styling/ToolBarStyle.h"
 #include "TabSpawers/ChaosVDSceneQueryBrowserTab.h"
-#include "Trace/ChaosVDTraceManager.h"
+#include "TraceSessionsManager.h"
 #include "Visualizers/ChaosVDCharacterGroundConstraintsDataComponentVisualizer.h"
 #include "Visualizers/ChaosVDJointConstraintsDataComponentVisualizer.h"
 #include "Visualizers/ChaosVDParticleDataComponentVisualizer.h"
@@ -394,9 +394,9 @@ void SChaosVDMainTab::UpdateTraceProcessingNotificationUpdate()
 	TSharedRef<FChaosVDEngine> CVDEngineInstance = GetChaosVDEngineInstance();
 
 	// Live sessions should not show the notification pop up. When CVD is connected in live debugging mode the UI already has feedback to inform the user.
-	if (CVDEngineInstance->GetCurrentSessionDescriptors().Num() > 0 && !CVDEngineInstance->HasAnyLiveSessionActive())
+	if (CVDEngineInstance->GetTraceSessionDescriptors().Num() > 0 && !CVDEngineInstance->HasAnyLiveSessionActive())
 	{
-		FChaosVDModule::Get().GetTraceManager()->EnumerateActiveSessions([&bIsTraceAnalysisInProgress](const TSharedRef<const TraceServices::IAnalysisSession>& InSession)
+		FChaosVDModule::Get().GetTraceSessionsManager()->EnumerateActiveSessions([&bIsTraceAnalysisInProgress](const TSharedRef<const TraceServices::IAnalysisSession>& InSession)
 		{
 			// TODO: We should implement a way to gather the actual progress so we can report that in the UI
 			// but the Trace API don't have that data yet.
@@ -727,15 +727,14 @@ FReply SChaosVDMainTab::BrowseAndOpenChaosVDRecording()
 			}
 		case EChaosVDBrowseFileModalResponse::CurrentSaveFolder:
 			{
-				UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>();
-				const FString FolderPath = Settings && !Settings->DefaultSavePathOverride.FilePath.IsEmpty() ? Settings->DefaultSavePathOverride.FilePath : FChaosVDTraceManager::GetDefaultSaveDirectoryPath();
-
+				// GetSaveDirPath will return the path to use base on the current ChaosVDGeneralSettings (i.e., using DefaultSavePathOverride if set)
+				const FString FolderPath = FChaosVDModule::Get().GetTraceSessionsManager()->GetSaveDirPath();
 				BrowseChaosVDRecordingFromFolder(*FolderPath, LoadingMode);
 				break;
 			}
 		case EChaosVDBrowseFileModalResponse::LocalTraceStore:
 			{
-				const FString TraceStorePath = FChaosVDModule::Get().GetTraceManager()->GetLocalTraceStoreDirPath();
+				const FString TraceStorePath = FChaosVDModule::Get().GetTraceSessionsManager()->GetLocalTraceStoreDirPath();
 				if (TraceStorePath.IsEmpty())
 				{
 					UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to access Trace Store..."), __func__);
@@ -983,7 +982,7 @@ bool SChaosVDMainTab::ConnectToLiveSession(int32 SessionID, const FString& InSes
 
 bool SChaosVDMainTab::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode) const
 {
-	UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This menthod is no longer supported. Please use the overload that takes a Remote Session ID."), __func__);
+	UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This method is no longer supported. Please use the overload that takes a Remote Session ID."), __func__);
 	return false;
 }
 
@@ -1243,10 +1242,12 @@ void SChaosVDMainTab::HandleDisconnectSessionClicked()
 	
 		if (bIsAlreadyInLiveSession)
 		{
-			TArrayView<FChaosVDTraceSessionDescriptor> ActiveSessions = GetChaosVDEngineInstance()->GetCurrentSessionDescriptors();
-			for (FChaosVDTraceSessionDescriptor& ActiveSession : ActiveSessions)
+			using namespace UE::TraceBasedDebuggers;
+			const TSharedPtr<FTraceSessionsManager> SessionsManager = FChaosVDModule::Get().GetTraceSessionsManager();
+			const TArrayView<FTraceSessionDescriptor> ActiveSessions = GetChaosVDEngineInstance()->GetTraceSessionDescriptors();
+			for (FTraceSessionDescriptor& ActiveSession : ActiveSessions)
 			{
-				FChaosVDModule::Get().GetTraceManager()->CloseSession(ActiveSession.SessionName);
+				SessionsManager->CloseSession(ActiveSession.SessionName);
 				ActiveSession.bIsLiveSession = false;
 			}
 
@@ -1259,7 +1260,7 @@ FText SChaosVDMainTab::GetDisconnectButtonText() const
 {
 	if (GetChaosVDEngineInstance()->HasAnyLiveSessionActive())
 	{
-		if (GetChaosVDEngineInstance()->GetCurrentSessionDescriptors().Num() > 1)
+		if (GetChaosVDEngineInstance()->GetTraceSessionDescriptors().Num() > 1)
 		{
 			return LOCTEXT("DisconnectFromMultipleSessions", "Disconnect from all Sessions");
 		}

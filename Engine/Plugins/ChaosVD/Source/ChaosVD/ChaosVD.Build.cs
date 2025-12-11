@@ -34,6 +34,7 @@ public class ChaosVD : ModuleRules
 				"WorkspaceMenuStructure",
 				"TraceAnalysis", 
 				"TraceBasedDebuggers",
+				"TraceBasedDebuggersAnalysis",
 				"TraceInsights",
 				"TraceLog", 
 				"GeometryFramework",

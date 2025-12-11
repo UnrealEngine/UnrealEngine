@@ -2,27 +2,30 @@
 
 #include "ChaosVDModule.h"
 
+#include "Chaos/ChaosVDEngineEditorBridge.h"
 #include "ChaosVDCommands.h"
 #include "ChaosVDEngine.h"
 #include "ChaosVDPlaybackController.h"
+#include "ChaosVDRuntimeModule.h"
 #include "ChaosVDSceneCompositionReport.h"
 #include "ChaosVDSceneParticleCustomization.h"
 #include "ChaosVDSettingsManager.h"
 #include "ChaosVDStyle.h"
 #include "ChaosVDTabsIDs.h"
 #include "DesktopPlatformModule.h"
+#include "ExtensionsSystem/ChaosVDExtensionsManager.h"
+#include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
 #include "IDesktopPlatform.h"
 #include "Misc/App.h"
 #include "Misc/Guid.h"
-#include "Trace/ChaosVDTraceManager.h"
+#include "Settings/ChaosVDGeneralSettings.h"
+#include "Trace/ChaosVDTraceModule.h"
+#include "TraceSessionsManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SChaosVDMainTab.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
-#include "DetailsCustomizations/ChaosVDShapeDataCustomization.h"
-#include "ExtensionsSystem/ChaosVDExtensionsManager.h"
-#include "Framework/Application/SlateApplication.h"
-#include "HAL/FileManager.h"
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
@@ -45,9 +48,9 @@ FChaosVDModule& FChaosVDModule::Get()
 }
 
 void FChaosVDModule::StartupModule()
-{	
+{
 	FChaosVDStyle::Initialize();
-	
+
 	FChaosVDCommands::Register();
 
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FChaosVDTabID::ChaosVisualDebuggerTab, FOnSpawnTab::CreateRaw(this, &FChaosVDModule::SpawnMainTab))
@@ -56,7 +59,35 @@ void FChaosVDModule::StartupModule()
 								.SetIcon(FSlateIcon(FChaosVDStyle::GetStyleSetName(), "ChaosVisualDebugger"))
 								.SetGroup(WorkspaceMenu::GetMenuStructure().GetDeveloperToolsDebugCategory());
 
-	ChaosVDTraceManager = MakeShared<FChaosVDTraceManager>();
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	ChaosVDTraceManager = MakeShared<UE::TraceBasedDebuggers::FTraceSessionsManager>(
+		FChaosVDRuntimeModule::Get()
+		, FChaosVDEngineEditorBridge::Get()
+		, MakeShared<FChaosVDTraceModule>()
+		, /*DefaultSavePath*/TEXT("ChaosVisualDebugger"));
+
+	// Set options using lambdas so the most recent values from the settings are used
+	// (i.e., users can change settings during the session while the trace manager is created only once)
+	ChaosVDTraceManager->SetSaveRecordingsToDisk(MakeAttributeLambda([]
+		{
+			if (const UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+			{
+				return Settings->bSaveRecordingsToDisk;
+			}
+			return false;
+		}));
+
+	ChaosVDTraceManager->SetSavePathOverride(MakeAttributeLambda([]
+		{
+			if (const UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+			{
+				return Settings->DefaultSavePathOverride;
+			}
+			return FFilePath{};
+		}));
+
+	UE::Trace::ToggleChannel(TEXT("ChaosVD"), /*bEnabled*/true);
+#endif // WITH_CHAOS_VISUAL_DEBUGGER
 
 	if (IsStandaloneChaosVisualDebugger())
 	{
