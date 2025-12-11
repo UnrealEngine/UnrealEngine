@@ -170,7 +170,7 @@ void UMassSimulationSubsystem::HandleSimulationTickingEnabledCVarChange(IConsole
 				{
 					// if enabling call StartSimulation ony if the world has already begun play. Otherwise the 
 					// simulation ticking will be started at the right time automatically
-					if (World->HasBegunPlay())
+					if (MassSimulationSubsystem->HasCalledBeginPlay())
 					{
 						MassSimulationSubsystem->StartSimulation(*World);
 					}
