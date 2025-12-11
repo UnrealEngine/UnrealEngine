@@ -453,6 +453,9 @@ void UMetaHumanCharacterFixedCompatibilityBodyProperties::OnMetaHumanBodyTypeCha
 	MetaHumanCharacterSubsystem->SetMetaHumanBodyType(MetaHumanCharacter, MetaHumanBodyType, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
 	OwnerTool->bNeedsFullUpdate = true;
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+	
+	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	OwnerTool->bNeedsFullUpdate = true;
 
 	const FText CommandChangeDescription = LOCTEXT("BodyFixedCompatibilityCommandChange", "Set Fixed Compatibility Body");
 	
