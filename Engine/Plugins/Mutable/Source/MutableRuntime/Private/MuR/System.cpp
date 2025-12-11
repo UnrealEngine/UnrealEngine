@@ -247,47 +247,30 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(BeginUpdate_GameThread);
 
     	FLiveInstance* LiveInstance = m_pD->FindLiveInstance(InInstanceID);
-    	if (!LiveInstance)
+    	check(LiveInstance);
+		check(InParams);
+
+    	FScheduledOpInline Root(LiveInstance->Model->GetPrivate()->Program.States[InStateIndex].Root, 0, 0, true);
+    	CodeRunnerBegin Runner(
+    		LiveInstance->Model,
+    		InParams,
+    		LiveInstance->Cache,
+    		InMeshIdRegistry,
+    		InImageIdRegistry,
+    		InMaterialIdRegistry,
+    		InSkeletalMeshIdRegistry,
+    		LiveInstance->PassthroughObjectLoader,
+    		Root,
+    		InLodMask);
+
+    	TManagedPtr<const FInstance> Result = Runner.RunCode(FScheduledOpInline(Root, 0));
+    	if (!Result)
     	{
-    		UE_LOG(LogMutableCore, Error, TEXT("Invalid instance id in mutable update."));
-    		return nullptr;
+    		// In case of failure return an empty instance, to prevent following code to have to check it every time
+    		Result = MakeManaged<FInstance>();
     	}
     	
-		if (!InParams)
-		{
-			UE_LOG(LogMutableCore, Error, TEXT("Invalid parameters in mutable update."));
-			return nullptr;
-		}
-
-    	m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
-    	m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
-
-		m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
-    	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
-    	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = InMaterialIdRegistry;
-    	m_pD->WorkingMemoryManager.CurrentSkeletalMeshIdRegistry = InSkeletalMeshIdRegistry;
-    	
-    	
-		OP::ADDRESS RootAt = LiveInstance->Model->GetPrivate()->Program.States[InStateIndex].Root;
-
-    	CodeRunnerBegin Runner(*this, LiveInstance->Model, InParams, InLodMask);
-    	
-    	TManagedPtr<const FInstance> Result = Runner.RunCode(FScheduledOpInline(RootAt, 0));
-    	if (!Result)
-		{
-			// In case of failure return an empty instance, to prevent following code to have to check it every time
-			Result = MakeManaged<FInstance>();
-		}
-
-    	m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-    	m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
-
-    	m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = nullptr;
-    	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = nullptr;
-    	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = nullptr;
-    	m_pD->WorkingMemoryManager.CurrentSkeletalMeshIdRegistry = nullptr;
-
-		return Result;
+    	return Result;
 	}
 
 	
@@ -1077,28 +1060,22 @@ namespace UE::Mutable::Private
     {
     public:
 
-        RelevantParameterVisitor
-            (
+        RelevantParameterVisitor(
                 FSystem::Private* InSystem,
 				const TSharedPtr<const FModel>& InModel,
                 const TSharedPtr<const FParameters>& InParams,
-                bool* InFlags
-            )
-            : UniqueDiscreteCoveredCodeVisitor<>( InSystem, InModel, InParams, FSystem::AllLODs )
+                TArray<uint32>& OutRelevantParameters) :
+			UniqueDiscreteCoveredCodeVisitor<>(InSystem, InModel, InParams, FSystem::AllLODs),
+		    RelevantParameters(OutRelevantParameters)
         {
-            Flags = InFlags;
+            OP::ADDRESS At = InModel->GetPrivate()->Program.States[0].Root;
 
-            FMemory::Memset( Flags, 0, sizeof(bool)*InParams->GetCount() );
-
-            OP::ADDRESS at = InModel->GetPrivate()->Program.States[0].Root;
-
-            Run( at );
+            Run(At);
         }
 
-
-        bool Visit( OP::ADDRESS at, FProgram& Program ) override
+        bool Visit(OP::ADDRESS At, FProgram& Program) override
         {
-            switch ( Program.GetOpType(at) )
+            switch (Program.GetOpType(At))
             {
             case EOpType::BO_PARAMETER:
             case EOpType::NU_PARAMETER:
@@ -1111,29 +1088,27 @@ namespace UE::Mutable::Private
 			case EOpType::MI_PARAMETER:
 			case EOpType::IS_PARAMETER:
             {
-				OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(at);
+				OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(At);
 				OP::ADDRESS ParamIndex = args.variable;
-                Flags[ParamIndex] = true;
+                RelevantParameters.Add(ParamIndex);
                 break;
             }
             default:
                 break;
             }
 
-            return UniqueDiscreteCoveredCodeVisitor<>::Visit( at, Program );
+            return UniqueDiscreteCoveredCodeVisitor<>::Visit( At, Program );
         }
 
     private:
-
-        //! Non-owned result buffer
-        bool* Flags;
+        TArray<uint32>& RelevantParameters;
     };
 
 
     //---------------------------------------------------------------------------------------------
-    void FSystem::GetParameterRelevancy( FInstance::FID InstanceID,
-                                        const TSharedPtr<const FParameters>& FParameters,
-                                        bool* Flags )
+    void FSystem::GetParameterRelevancy(FInstance::FID InstanceID,
+    	const TSharedPtr<const FParameters>& FParameters,
+        TArray<uint32>& OutRelevantParameters)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
@@ -1143,7 +1118,7 @@ namespace UE::Mutable::Private
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
 		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 		
-		RelevantParameterVisitor visitor( m_pD, LiveInstance->Model, FParameters, Flags );
+		RelevantParameterVisitor visitor(m_pD, LiveInstance->Model, FParameters, OutRelevantParameters);
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
 		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;

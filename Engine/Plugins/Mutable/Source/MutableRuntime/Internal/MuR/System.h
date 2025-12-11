@@ -215,16 +215,11 @@ namespace UE::Mutable::Private
         UE_API void ReleaseInstance(FInstance::FID InstanceID);
 
 		//! Calculate the relevancy of every parameter. Some parameters may be unused depending on
-		//! the values of other parameters. This method will set to true the flags for parameters
-		//! that are relevant, and to false otherwise. This is useful to hide irrelevant parameters
-		//! in dynamic user interfaces.
-        //! \param pModel The model used to create the FParameters instance.
-        //! \param pParameters Parameter set that we want to find the relevancy of.
-        //! \param pFlags is a pointer to a preallocated array of booleans that contains at least
-		//! pParameters->GetCount() elements.
-        UE_API void GetParameterRelevancy( FInstance::FID InstanceID,
-									const TSharedPtr<const FParameters>& FParameters,
-									bool* Flags );
+		//! the values of other parameters. This is useful to hide irrelevant parameters in
+		//! dynamic user interfaces.
+        UE_API void GetParameterRelevancy(FInstance::FID InstanceID,
+        	const TSharedPtr<const FParameters>& FParameters,
+			TArray<uint32>& OutRelevantParameters);
 
 		UE_API static FMeshId GetMeshId(const TSharedPtr<FMeshIdRegistry>& Registry, const TSharedPtr<const FModel>& Model, const FParameters* Params, OP::ADDRESS RootAt);
     	

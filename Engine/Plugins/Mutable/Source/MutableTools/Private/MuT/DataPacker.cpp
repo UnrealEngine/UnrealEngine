@@ -5,7 +5,6 @@
 #include "Containers/Array.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/UnrealMemory.h"
-#include "MuR/CodeVisitor.h"
 #include "MuR/Image.h"
 #include "MuR/Layout.h"
 #include "MuR/Mesh.h"

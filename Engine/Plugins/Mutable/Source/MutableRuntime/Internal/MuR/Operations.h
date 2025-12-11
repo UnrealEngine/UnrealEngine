@@ -439,7 +439,11 @@ namespace UE::Mutable::Private
     struct TOperation
     {
         typedef ADDRESS_TYPE ADDRESS;
-        typedef ADDRESS_TYPE CONSTANT_STRING_INDEX;
+        typedef ADDRESS_TYPE PARAMETER;
+    	typedef ADDRESS_TYPE CONSTANT_SHAPE_INDEX;
+    	typedef ADDRESS_TYPE CONSTANT_MATRIX_INDEX;
+    	typedef ADDRESS_TYPE CONSTANT_EXTENSIONDATA_INDEX;
+    	typedef ADDRESS_TYPE CONSTANT_STRING_INDEX;
 		typedef ADDRESS_TYPE LIST_UINT32_ADDRESS;
 
         /** Arguments for every operation type. */
@@ -465,12 +469,12 @@ namespace UE::Mutable::Private
 
     	struct MatrixConstantArgs
     	{
-    		ADDRESS value;
+    		CONSTANT_MATRIX_INDEX value;
     	};
 
         struct ResourceConstantArgs
         {
-            ADDRESS value;
+            CONSTANT_EXTENSIONDATA_INDEX value;
         };
 
         struct MeshConstantArgs
@@ -492,12 +496,12 @@ namespace UE::Mutable::Private
     	
 		struct ParameterArgs
 		{
-			ADDRESS variable;
+			PARAMETER variable;
 		};
 
 		struct MaterialParameterArgs
 		{
-			ADDRESS Variable;
+			PARAMETER Variable;
 
 			LIST_UINT32_ADDRESS ScalarParameterNames;
 			LIST_UINT32_ADDRESS ColorParameterNames;
@@ -513,7 +517,7 @@ namespace UE::Mutable::Private
 
     	struct MeshSkeletalMeshBreakArgs
     	{
-    		ADDRESS SkeletalMeshParameter;
+    		PARAMETER SkeletalMeshParameter;
     		uint8 LOD = 0;
 			uint8 Section = 0;
 			uint32 MeshID = 0;
@@ -741,7 +745,9 @@ namespace UE::Mutable::Private
 
         struct ImageComposeArgs
         {
-            ADDRESS layout, base, blockImage;
+            ADDRESS layout;
+        	ADDRESS base;
+        	ADDRESS blockImage;
             ADDRESS mask;
             uint64 BlockId;
         };
@@ -990,7 +996,7 @@ namespace UE::Mutable::Private
 		{
 			ADDRESS Source;
 			ADDRESS MorphShape;
-			ADDRESS VertexSelectionShapeOrBone;
+			CONSTANT_SHAPE_INDEX VertexSelectionShapeOrBone;
 
 			float Dist, Factor, MaxBoneRadius;
 

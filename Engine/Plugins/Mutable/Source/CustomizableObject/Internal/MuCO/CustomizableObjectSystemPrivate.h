@@ -569,7 +569,7 @@ public:
 	bool bForceHighPriority = false;
 	
 	FInstanceUpdateData InstanceUpdateData;
-	TArray<int32> RelevantParametersInProgress;
+	TArray<uint32> RelevantParameters;
 
 	const FInstanceUpdateData::FComponent* GetComponentUpdateData(FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
 

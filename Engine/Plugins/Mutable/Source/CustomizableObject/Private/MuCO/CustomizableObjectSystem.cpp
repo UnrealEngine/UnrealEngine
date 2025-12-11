@@ -1952,9 +1952,7 @@ namespace impl
 
 		check(OperationData->Parameters);
 		check(OperationData->InstanceID != 0);
-
-		OperationData->RelevantParametersInProgress.Empty();
-
+		
 		// This must run in the mutable thread.
 		check(UCustomizableObjectSystem::GetInstance() != nullptr);
 		check(UCustomizableObjectSystem::GetInstance()->GetPrivate() != nullptr);
@@ -1962,20 +1960,7 @@ namespace impl
 		// Update the parameter relevancy.
 		{
 			MUTABLE_CPUPROFILER_SCOPE(ParameterRelevancy)
-
-			const int32 NumParameters = OperationData->Parameters->GetCount();
-
-			TArray<bool> Relevant;
-			Relevant.SetNumZeroed(NumParameters);
-			OperationData->MutableSystem->GetParameterRelevancy(OperationData->InstanceID, OperationData->Parameters, Relevant.GetData());
-
-			for (int32 ParamIndex = 0; ParamIndex < NumParameters; ++ParamIndex)
-			{
-				if (Relevant[ParamIndex])
-				{
-					OperationData->RelevantParametersInProgress.Add(ParamIndex);
-				}
-			}
+			OperationData->MutableSystem->GetParameterRelevancy(OperationData->InstanceID, OperationData->Parameters, OperationData->RelevantParameters);
 		}
 
 		OperationData->TaskGetMeshesTime = FPlatformTime::Seconds() - OperationData->TaskGetMeshesTimeStart;
@@ -2777,46 +2762,45 @@ namespace impl
 	}
 
 	
-	void Task_Game_Callbacks(const TSharedRef<FUpdateContextPrivate>& OperationData)
+	void Task_Game_Callbacks(const TSharedRef<FUpdateContextPrivate>& Context)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Game_Callbacks)
-		FMutableScopeTimer Timer(OperationData->TaskCallbacksTime);
+		FMutableScopeTimer Timer(Context->TaskCallbacksTime);
 
 		check(IsInGameThread());
 
 		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 		if (!System || !System->IsValidLowLevel() || System->HasAnyFlags(RF_BeginDestroyed))
 		{
-			OperationData->UpdateResult = EUpdateResult::Error;
-			FinishUpdateGlobal(OperationData);
+			Context->UpdateResult = EUpdateResult::Error;
+			FinishUpdateGlobal(Context);
 			return;
 		}
 
-		UCustomizableObjectInstance* CustomizableObjectInstance = OperationData->Instance.Get();
-
-		// TODO: Review checks.
-		if (!CustomizableObjectInstance || !CustomizableObjectInstance->IsValidLowLevel() )
+		UCustomizableObjectInstance* Instance = Context->Instance.Get();
+		if (!Instance)
 		{
-			OperationData->UpdateResult = EUpdateResult::Error;
-			FinishUpdateGlobal(OperationData);
+			Context->UpdateResult = EUpdateResult::Error;
+			FinishUpdateGlobal(Context);
 			return;
 		}
 
-		UCustomizableObject* CustomizableObject = CustomizableObjectInstance->GetCustomizableObject();
-		if (!CustomizableObject)
+		UCustomizableObject* Object = Instance->GetCustomizableObject();
+		if (!Object)
 		{
-			OperationData->UpdateResult = EUpdateResult::Error;
-			FinishUpdateGlobal(OperationData);
+			Context->UpdateResult = EUpdateResult::Error;
+			FinishUpdateGlobal(Context);
 			return;
 		}
-		
+
+		Instance->GetPrivate()->RelevantParameters = MoveTemp(Context->RelevantParameters);
 
 		// Actual work
 		// TODO MTBL-391: Review This hotfix
-		UpdateSkeletalMesh(OperationData);
+		UpdateSkeletalMesh(Context);
 
 		// End Update
-		FinishUpdateGlobal(OperationData);
+		FinishUpdateGlobal(Context);
 	}
 
 
@@ -2919,7 +2903,7 @@ namespace impl
 		//-------------------------------------------------------------
 		CustomizableObjectSystemPrivate->MutableTaskGraph.AddGameThreadTask(
 			TEXT("Task_Game_Callbacks"),
-			[OperationData]()
+			[OperationData](float RemainingTime)
 			{
 				Task_Game_Callbacks(OperationData);
 			},
@@ -2972,13 +2956,6 @@ namespace impl
 				// From now this instance will reuse this InstanceID until it gets out of LiveUpdateMode
 				ObjectInstancePrivateData->LiveUpdateModeInstanceID = OperationData->InstanceID;
 			}
-		}
-
-		
-		if (OperationData->GetCapturedDescriptor().GetBuildParameterRelevancy())
-		{
-			// Relevancy
-			ObjectInstancePrivateData->RelevantParameters = OperationData->RelevantParametersInProgress;
 		}
 		
 		// TODO: If this is the first code that runs after the CO program has finished AND if it's
@@ -3042,7 +3019,7 @@ namespace impl
 		//-------------------------------------------------------------
 		SystemPrivate->MutableTaskGraph.AddGameThreadTask(
 			TEXT("Task_Game_ConvertResources"),
-			[OperationData]()
+			[OperationData](float RemainingTime)
 			{
 				Task_Game_ConvertResources(OperationData);
 			},
@@ -3523,7 +3500,7 @@ namespace impl
 
 		SystemPrivate->MutableTaskGraph.AddGameThreadTask(
 		TEXT("Task_Game_LockCache"),
-		[Operation]()
+		[Operation](float RemainingTime)
 		{
 			impl::Task_Game_LockCache(Operation);
 		},
@@ -4305,7 +4282,7 @@ void UCustomizableObjectSystemPrivate::StartUpdateSkeletalMesh(const TSharedRef<
 
 	MutableTaskGraph.AddGameThreadTask(
 		TEXT("Task_Game_StartUpdate"),
-		[Context]
+		[Context](float RemainingTime)
 		{
 			impl::Task_Game_StartUpdate(Context);
 		},

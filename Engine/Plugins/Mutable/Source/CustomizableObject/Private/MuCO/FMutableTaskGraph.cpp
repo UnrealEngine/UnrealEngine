@@ -71,9 +71,9 @@ FMutableTaskGraph::~FMutableTaskGraph()
 }
 
 
-void FMutableTaskGraph::AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, bool bLockMutableThread, const TArray<UE::Tasks::FTask>& Prerequisites)
+void FMutableTaskGraph::AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, bool bLockMutableThread, const TArray<UE::Tasks::FTask>& Prerequisites)
 {
-	GameThreadTasks.Enqueue({ DebugName, Forward<TUniqueFunction<void()>>(TaskBody), Prerequisites, bLockMutableThread });
+	GameThreadTasks.Enqueue({ DebugName, Forward<TUniqueFunction<void(float)>>(TaskBody), Prerequisites, bLockMutableThread });
 }
 
 
@@ -288,10 +288,13 @@ void FMutableTaskGraph::TryLaunchGameThreadTask()
 {
 	MUTABLE_CPUPROFILER_SCOPE(AdvanceCurrentOperation);
 
-	double CurrentTime = FPlatformTime::Seconds(); 
-	const double EndTime = CurrentTime + CVarGameThreadTaskMaxTime.GetValueOnGameThread();
+	const double TickTime = CVarGameThreadTaskMaxTime.GetValueOnGameThread();
+	
+	const double StartTime = FPlatformTime::Seconds();
+	double RemainingTime = TickTime;
+	bool bLoop = true;
 
-	while (CurrentTime < EndTime)
+	while (bLoop)
 	{
 		const FGameThreadTask* PendingTask = GameThreadTasks.Peek();
 		if (!PendingTask)
@@ -318,10 +321,11 @@ void FMutableTaskGraph::TryLaunchGameThreadTask()
 		GameThreadTasks.Dequeue(CurrentTask); // Dequeue now since current task can enqueue new tasks.
 
 		// Careful! From this point, PendingTask is no longer valid.
-		
-		CurrentTask.Body();
 
-		CurrentTime = FPlatformTime::Seconds(); 
+		CurrentTask.Body(RemainingTime);
+
+		RemainingTime = TickTime - (FPlatformTime::Seconds() - StartTime);
+		bLoop = RemainingTime > 0.0;
 	}
 
 	UnlockMutableThread();

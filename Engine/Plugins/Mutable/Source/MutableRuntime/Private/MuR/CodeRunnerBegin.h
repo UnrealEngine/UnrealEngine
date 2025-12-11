@@ -18,30 +18,41 @@ namespace UE::Mutable::Private
 
 	struct FScheduledOpInline
 	{
-		explicit FScheduledOpInline(OP::ADDRESS InAt = 0, const uint16 InStage = 0, const uint16 InExecutionIndex = 0) :
+		explicit FScheduledOpInline(OP::ADDRESS InAt = 0, const uint16 InStage = 0, const uint16 InExecutionIndex = 0, bool bInEvaluate = true) :
 			At(InAt),
 			Stage(InStage),
-		 	ExecutionIndex(InExecutionIndex)
+			bEvaluate(bInEvaluate),
+			ExecutionIndex(InExecutionIndex)
+		{
+		}
+
+		explicit FScheduledOpInline(OP::ADDRESS InAt, const FScheduledOpInline& InOpTemplate) :
+			At(InAt),
+			bEvaluate(InOpTemplate.bEvaluate),
+			ExecutionIndex(InOpTemplate.ExecutionIndex)
 		{
 		}
 		
-		explicit FScheduledOpInline(OP::ADDRESS InAt, const FScheduledOpInline& InOpTemplate) :
+		explicit FScheduledOpInline(OP::ADDRESS InAt, const FScheduledOpInline& InOpTemplate, bool bInEvaluate) :
 			At(InAt),
-     		ExecutionIndex(InOpTemplate.ExecutionIndex)
+			bEvaluate(bInEvaluate),
+			ExecutionIndex(InOpTemplate.ExecutionIndex)
 		{
 		}
 		
 		FScheduledOpInline(const FScheduledOpInline& InOpTemplate, uint16 InStage) :
 			At(InOpTemplate.At),
          	Stage(InStage),
-            ExecutionIndex(InOpTemplate.ExecutionIndex)
+			bEvaluate(InOpTemplate.bEvaluate),
+			ExecutionIndex(InOpTemplate.ExecutionIndex)
 		{
 		}
 
 		bool operator==(const FScheduledOpInline& Other) const;
 
 		OP::ADDRESS At = 0;
-		uint16 Stage = 0;
+		uint8 Stage = 0;
+		uint8 bEvaluate = 0;
 		uint16 ExecutionIndex = 0;
 		OP::ADDRESS CustomState = 0;
 	};
@@ -98,12 +109,21 @@ namespace UE::Mutable::Private
 	class CodeRunnerBegin
 	{
 	public:
-		CodeRunnerBegin(FSystem& InSystem, const TSharedPtr<const FModel>& InModel, const TSharedPtr<const FParameters>& InParams, uint32 InLodMask);
+		MUTABLERUNTIME_API CodeRunnerBegin(
+			const TSharedPtr<const FModel>& InModel,
+			const TSharedPtr<const FParameters>& InParams,
+			const TSharedPtr<FProgramCache>& InProgramCache,
+			const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
+			const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
+			const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
+			const TSharedPtr<FSkeletalMeshIdRegistry>& InSkeletalMeshIdRegistry,
+			const TSharedPtr<FPassthroughObjectLoader>& InPassthroughObjectLoader,
+			const FScheduledOpInline& InRoot,
+			uint32 InLodMask);
 
 		TManagedPtr<const FInstance> RunCode(const FScheduledOpInline& Root);
-
-		FWorkingMemoryManager& GetMemory() const;
 		
+	private:
 		FScheduledOpInline PopOp();
 		
 		void PushOp(const FScheduledOpInline& Item);
@@ -137,7 +157,6 @@ namespace UE::Mutable::Private
 		TSharedPtr<const FModel> Model;
 		TSharedPtr<const FParameters> Params;
 
-		FSystem& System;
 		FProgram& Program;
 		
 		uint32 LodMask;
@@ -154,5 +173,14 @@ namespace UE::Mutable::Private
 		TMap<FCacheAddressInline, TManagedPtr<const FInstance>> ResultsInstance;
 		TMap<FCacheAddressInline, TManagedPtr<const String>> ResultsString;
 		TMap<FCacheAddressInline, TManagedPtr<const FExtensionData>> ResultsExtensionData;
+
+		TSharedPtr<FProgramCache> ProgramCache;
+
+		TSharedPtr<FMeshIdRegistry> MeshIdRegistry;
+		TSharedPtr<FImageIdRegistry> ImageIdRegistry;
+		TSharedPtr<FMaterialIdRegistry> MaterialIdRegistry;
+		TSharedPtr<FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry;
+
+		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
 	};
 }

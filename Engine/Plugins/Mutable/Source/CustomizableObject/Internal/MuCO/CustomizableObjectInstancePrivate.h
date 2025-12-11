@@ -245,7 +245,7 @@ public:
 	
 	// Indices of the parameters that are relevant for the given parameter values.
 	// This only gets updated if parameter decorations are generated.
-	TArray<int> RelevantParameters;
+	TArray<uint32> RelevantParameters;
 
 	// Only used in LiveUpdateMode to reuse core instances between updates and their temp data to speed up updates, but spend way more memory
 	UE::Mutable::Private::FInstance::FID LiveUpdateModeInstanceID = 0;
@@ -341,6 +341,8 @@ public:
 	/** Finds in ProjectorParameters a parameter with name ParamName, returns the index if found, -1 otherwise. */
 	UE_API int32 FindProjectorParameterNameIndex(const FString& ParamName) const;
 	
+	UE_API bool IsParameterRelevant(uint32 ParameterIndex) const;
+
 	UE_API UCustomizableObjectInstance* GetPublic() const;
 
 	// If any components are using this instance, they will store the min of their distances to the player here every frame for LOD purposes

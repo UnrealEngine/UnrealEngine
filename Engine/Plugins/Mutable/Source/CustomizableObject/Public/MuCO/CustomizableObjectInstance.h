@@ -433,10 +433,7 @@ public:
 
 	/** Immediately destroy the Mutable Core Live Update Instance attached to this (if exists). */
 	CUSTOMIZABLEOBJECT_API void DestroyLiveUpdateInstance();
-
-	/** Return true if changing the parameter would affect the Instance given its current generation. */
-	CUSTOMIZABLEOBJECT_API bool IsParameterRelevant(int32 ParameterIndex) const;
-
+	
 	/** Return true if the given parameter has any effect in the current object state, and considering the current values of the other parameters. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API bool IsParameterRelevant(const FString& ParamName) const;

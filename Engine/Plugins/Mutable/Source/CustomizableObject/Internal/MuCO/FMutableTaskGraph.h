@@ -43,7 +43,7 @@ class FMutableTaskGraph
 	struct FGameThreadTask
 	{
 		FString DebugName;
-		TUniqueFunction<void()> Body;
+		TUniqueFunction<void(float)> Body;
 		TArray<UE::Tasks::FTask> Prerequisites;
 		bool bLockMutableThread = false;
 	
@@ -56,7 +56,7 @@ public:
 
 	~FMutableTaskGraph();
 
-	void AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, bool bLockMutableThread = false, const TArray<UE::Tasks::FTask>& Prerequisites = {});
+	void AddGameThreadTask(const TCHAR* DebugName, TUniqueFunction<void(float)>&& TaskBody, bool bLockMutableThread = false, const TArray<UE::Tasks::FTask>& Prerequisites = {});
 	
 	/** Create and launch a task on the Mutable Thread with Normal priority. */
 	UE::Tasks::FTask AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& Prerequisites = {});

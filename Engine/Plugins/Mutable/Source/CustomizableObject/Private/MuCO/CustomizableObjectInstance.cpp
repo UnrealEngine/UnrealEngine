@@ -588,10 +588,10 @@ void UCustomizableObjectInstance::SetCurrentState(const FString& StateName)
 }
 
 
-bool UCustomizableObjectInstance::IsParameterRelevant(int32 ParameterIndex) const
+bool UCustomizableInstancePrivate::IsParameterRelevant(uint32 ParameterIndex) const
 {
 	// This should have been precalculated in the last update if the appropriate flag in the instance was set.
-	return GetPrivate()->RelevantParameters.Contains(ParameterIndex);
+	return RelevantParameters.Contains(ParameterIndex);
 }
 
 
