@@ -815,10 +815,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// <returns></returns>
 		public override async Task FlushAsync(CancellationToken cancellationToken = default)
 		{
-			if (_disposed)
-			{
-				throw new ObjectDisposedException(GetType().Name);
-			}
+			ObjectDisposedException.ThrowIf(_disposed, this);
 
 			await CompleteAsync(cancellationToken);
 			await _writeQueue.FlushAsync(cancellationToken);
