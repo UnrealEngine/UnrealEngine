@@ -27,8 +27,9 @@ namespace UE::AIAssistant
 			ESearchCase::IgnoreCase, ESearchDir::FromEnd) ||
 			Descriptor.ToolsetName.IsEmpty() || Descriptor.ToolName.IsEmpty())
 		{
-			FString Message =
-				TEXT("Invalid tool name format. Expected format: ToolsetName.ToolName");
+			FString Message = FString::Printf(
+				TEXT("Invalid tool name format. Expected format: ToolsetName.ToolName, got %s"),
+				*ToolsetAndToolName);
 			if (LogErrors)
 			{
 				UE_LOG(LogAIAssistant, Error, TEXT("%s"), *Message);
@@ -101,7 +102,7 @@ namespace UE::AIAssistant
 	{
 		// Split the tool name to get the toolset name and the actual tool name.
 		TValueOrError<FToolDescriptor, FString> ToolDescriptor =
-			FToolDescriptor::FromString(ToolsetAndToolName, true);
+			FToolDescriptor::FromString(ToolsetAndToolName);
 		if (ToolDescriptor.HasError())
 		{
 			return MakeFulfilledPromise<TValueOrError<FString, FString>>(

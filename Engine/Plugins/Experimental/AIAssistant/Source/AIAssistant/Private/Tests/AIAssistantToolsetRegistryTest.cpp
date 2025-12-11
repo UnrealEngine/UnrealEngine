@@ -25,13 +25,11 @@ bool FAIAssistantToolsetDescriptorFromStringValidName::RunTest(const FString& Un
 		FToolDescriptor::FromString(TEXT("ToolsetName.ToolName"));
 	(void)TestTrue(TEXT("FromString_Valid"), Descriptor.HasValue());
 	FToolDescriptor* Value = Descriptor.TryGetValue();
-	if (!Value)
+	if (TestNotNull(TEXT("FromString_Valid_FoundValue"), Value))
 	{
-		return false;
+		(void)TestEqual(TEXT("FromString_Valid_ToolsetName"), Value->ToolsetName, TEXT("ToolsetName"));
+		(void)TestEqual(TEXT("FromString_Valid_ToolName"), Value->ToolName, TEXT("ToolName"));
 	}
-	(void)TestEqual(TEXT("FromString_Valid_ToolsetName"), Value->ToolsetName, TEXT("ToolsetName"));
-	(void)TestEqual(TEXT("FromString_Valid_ToolName"), Value->ToolName, TEXT("ToolName"));
-
 	return true;
 }
 
@@ -47,6 +45,11 @@ bool FAIAssistantToolsetDescriptorFromStringInvalidToolsetName::RunTest(
 	TValueOrError<FToolDescriptor, FString> Descriptor =
 		FToolDescriptor::FromString(TEXT("InvalidToolNameWithoutDot"));
 	(void)TestTrue(TEXT("FromString_Invalid_MissingDot"), Descriptor.HasError());
+	(void)TestEqual(
+		TEXT("FromString_Invalid_MissingDot_String"),
+		Descriptor.GetError(),
+		TEXT("Invalid tool name format. Expected format: ")
+		TEXT("ToolsetName.ToolName, got InvalidToolNameWithoutDot"));
 
 	return true;
 }
@@ -63,6 +66,11 @@ bool FAIAssistantToolsetDescriptorFromStringMissingToolsetName::RunTest(
 	TValueOrError<FToolDescriptor, FString> Descriptor =
 		FToolDescriptor::FromString(TEXT(".ToolNameWithoutToolset"));
 	(void)TestTrue(TEXT("FromString_Invalid_MissingToolsetName"), Descriptor.HasError());
+	(void)TestEqual(
+		TEXT("FromString_Invalid_MissingToolsetName_String"),
+		Descriptor.GetError(),
+		TEXT("Invalid tool name format. Expected format: ")
+		TEXT("ToolsetName.ToolName, got .ToolNameWithoutToolset"));
 
 	return true;
 }
@@ -79,6 +87,11 @@ bool FAIAssistantToolsetDescriptorFromStringMissingToolName::RunTest(
 	TValueOrError<FToolDescriptor, FString> Descriptor =
 		FToolDescriptor::FromString(TEXT("ToolsetWithoutToolname."));
 	(void)TestTrue(TEXT("FromString_Invalid_MissingToolName"), Descriptor.HasError());
+	(void)TestEqual(
+		TEXT("FromString_Invalid_MissingToolName_String"),
+		Descriptor.GetError(),
+		TEXT("Invalid tool name format. Expected format: ")
+		TEXT("ToolsetName.ToolName, got ToolsetWithoutToolname."));
 
 	return true;
 }
