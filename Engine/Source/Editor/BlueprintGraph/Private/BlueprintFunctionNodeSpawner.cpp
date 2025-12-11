@@ -4,7 +4,6 @@
 
 #include "BlueprintActionFilter.h"
 #include "BlueprintEditorSettings.h"
-#include "BlueprintGraph/BlueprintFunctionNodeSpawnerImpl.h"
 #include "BlueprintNodeSpawnerUtils.h"
 #include "BlueprintNodeTemplateCache.h"
 #include "BlueprintTypePromotion.h"
@@ -51,6 +50,156 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintFunctionNodeSpawner)
 
 #define LOCTEXT_NAMESPACE "BlueprintFunctionNodeSpawner"
+
+/*******************************************************************************
+ * Static UBlueprintFunctionNodeSpawner Helpers
+ ******************************************************************************/
+
+//------------------------------------------------------------------------------
+namespace BlueprintFunctionNodeSpawnerImpl
+{
+	FVector2D BindingOffset = FVector2D::ZeroVector;
+	static const FText FallbackCategory = LOCTEXT("UncategorizedFallbackCategory", "Call Function");
+
+	/**
+	 * 
+	 * 
+	 * @param  NewNode	
+	 * @param  BoundObject	
+	 * @return 
+	 */
+	static bool BindFunctionNode(UK2Node_CallFunction* NewNode, FBindingObject BoundObject);
+
+	/**
+	 * 
+	 * 
+	 * @param  NewNode	
+	 * @param  BindingSpawner	
+	 * @return 
+	 */
+	template <class NodeType>
+	static bool BindFunctionNode(UK2Node_CallFunction* NewNode, UBlueprintNodeSpawner* BindingSpawner);
+
+	/**
+	 * 
+	 * 
+	 * @param  InputNode
+	 * @return 
+	 */
+	static FVector2D CalculateBindingPosition(UEdGraphNode* const InputNode);
+
+	/**
+	 * 
+	 * 
+	 * @param  Struct	
+	 * @param  Function	
+	 * @param  OperatorMetaTag	
+	 * @return 
+	 */
+	static bool IsStructOperatorFunc(const UScriptStruct* Struct, const UFunction* Function, FName const OperatorMetaTag);
+}
+
+//------------------------------------------------------------------------------
+static bool BlueprintFunctionNodeSpawnerImpl::BindFunctionNode(UK2Node_CallFunction* NewNode, FBindingObject BoundObject)
+{
+	bool bSuccessfulBinding = false;
+
+	bool const bIsTemplateNode = FBlueprintNodeTemplateCache::IsTemplateOuter(NewNode->GetGraph());
+	if (!bIsTemplateNode)
+	{
+		if (FProperty const* BoundProperty = BoundObject.Get<FProperty>())
+		{
+			if (UK2Node_CallFunctionOnMember* CallOnMemberNode = Cast<UK2Node_CallFunctionOnMember>(NewNode))
+			{
+				// force bIsConsideredSelfContext to false, else the target 
+				// could end up being the skeleton class (and functionally, 
+				// there is no difference)
+				CallOnMemberNode->MemberVariableToCallOn.SetFromField<FProperty>(BoundProperty, /*bIsConsideredSelfContext =*/false);
+				bSuccessfulBinding = true;
+				CallOnMemberNode->ReconstructNode();
+			}
+			else
+			{
+				UBlueprintNodeSpawner* TempNodeSpawner = UBlueprintVariableNodeSpawner::CreateFromMemberOrParam(UK2Node_VariableGet::StaticClass(), BoundProperty);
+				bSuccessfulBinding = BindFunctionNode<UK2Node_VariableGet>(NewNode, TempNodeSpawner);
+			}
+		}
+		else if (AActor* BoundActor = BoundObject.Get<AActor>())
+		{
+			auto PostSpawnSetupLambda = [](UEdGraphNode* InNewNode, bool /*bIsTemplateNode*/, AActor* ActorInst)
+			{
+				UK2Node_Literal* ActorRefNode = CastChecked<UK2Node_Literal>(InNewNode);
+				ActorRefNode->SetObjectRef(ActorInst);
+			};
+			UBlueprintNodeSpawner::FCustomizeNodeDelegate PostSpawnDelegate = UBlueprintNodeSpawner::FCustomizeNodeDelegate::CreateStatic(PostSpawnSetupLambda, BoundActor);
+			
+			UBlueprintNodeSpawner* TempNodeSpawner = UBlueprintNodeSpawner::Create<UK2Node_Literal>(/*Outer =*/GetTransientPackage(), PostSpawnDelegate);
+			bSuccessfulBinding = BindFunctionNode<UK2Node_Literal>(NewNode, TempNodeSpawner);
+		}		
+	}
+	return bSuccessfulBinding;
+}
+
+//------------------------------------------------------------------------------
+template <class NodeType>
+static bool BlueprintFunctionNodeSpawnerImpl::BindFunctionNode(UK2Node_CallFunction* NewNode, UBlueprintNodeSpawner* BindingSpawner)
+{
+	bool bSuccessfulBinding = false;
+
+	FVector2D BindingPos = CalculateBindingPosition(NewNode);
+	UEdGraph* ParentGraph = NewNode->GetGraph();
+	NodeType* BindingNode = CastChecked<NodeType>(BindingSpawner->Invoke(ParentGraph, IBlueprintNodeBinder::FBindingSet(), BindingPos));
+
+	BindingOffset.Y += UEdGraphSchema_K2::EstimateNodeHeight(BindingNode);
+
+	UEdGraphPin* LiteralOutput = BindingNode->GetValuePin();
+	UEdGraphPin* CallSelfInput = NewNode->FindPin(UEdGraphSchema_K2::PN_Self);
+	// connect the new "get-var" node with the spawned function node
+	if ((LiteralOutput != nullptr) && (CallSelfInput != nullptr))
+	{
+		LiteralOutput->MakeLinkTo(CallSelfInput);
+		bSuccessfulBinding = true;
+	}
+
+	return bSuccessfulBinding;
+}
+
+//------------------------------------------------------------------------------
+static FVector2D BlueprintFunctionNodeSpawnerImpl::CalculateBindingPosition(UEdGraphNode* const InputNode)
+{
+	float const EstimatedVarNodeWidth = 224.0f;
+	FVector2D AttachingNodePos;
+	AttachingNodePos.X = InputNode->NodePosX - EstimatedVarNodeWidth;
+
+	float const EstimatedVarNodeHeight = 48.0f;
+	float const EstimatedFuncNodeHeight = UEdGraphSchema_K2::EstimateNodeHeight(InputNode);
+	float const FuncNodeMidYCoordinate = InputNode->NodePosY + (EstimatedFuncNodeHeight / 2.0f);
+	AttachingNodePos.Y = FuncNodeMidYCoordinate - (EstimatedVarNodeWidth / 2.0f);
+
+	AttachingNodePos += BindingOffset;
+	return AttachingNodePos;
+}
+
+//------------------------------------------------------------------------------
+static bool BlueprintFunctionNodeSpawnerImpl::IsStructOperatorFunc(const UScriptStruct* Struct, const UFunction* Function, FName const OperatorMetaTag)
+{
+	bool bIsOperatorFunc = false;
+
+	FString NamedOperatorFunction = Struct->GetMetaData(OperatorMetaTag);
+	if (!NamedOperatorFunction.IsEmpty())
+	{
+		UObject* OperatorOuter = nullptr;
+		if (ResolveName(OperatorOuter, NamedOperatorFunction, /*Create =*/false, /*Throw =*/false))
+		{
+			if ((Function->GetOuter() == OperatorOuter) &&
+				(Function->GetName()  == NamedOperatorFunction))
+			{
+				bIsOperatorFunc = true;
+			}
+		}
+	}
+	return bIsOperatorFunc;
+}
 
 /*******************************************************************************
  * UBlueprintFunctionNodeSpawner

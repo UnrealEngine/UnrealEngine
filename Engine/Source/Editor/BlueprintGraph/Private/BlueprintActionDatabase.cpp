@@ -10,7 +10,6 @@
 #include "BlueprintAssetHandler.h"
 #include "BlueprintBoundEventNodeSpawner.h"
 #include "BlueprintComponentNodeSpawner.h"
-#include "BlueprintGraph/BlueprintPrivateFunctionNodeSpawner.h"
 #include "BlueprintDelegateNodeSpawner.h"
 #include "BlueprintEditorSettings.h"
 #include "BlueprintEventNodeSpawner.h"
@@ -700,12 +699,7 @@ static void BlueprintActionDatabaseImpl::AddClassFunctionActions(UClass const* c
 			//        Blueprint "implemented interface", then we don't need to 
 			//        include it (the function is accounted for in from the 
 			//        interface class).
-
-			UBlueprintNodeSpawner* FuncSpawner = UBlueprintPrivateFunctionNodeSpawner::Create(Function);
-			if(!FuncSpawner)
-			{
-				FuncSpawner =  UBlueprintFunctionNodeSpawner::Create(Function);
-			}
+			UBlueprintFunctionNodeSpawner* FuncSpawner = UBlueprintFunctionNodeSpawner::Create(Function);
 			
 			// Only add this action to the list of the operator function is not already registered. Otherwise we will 
 			// get a bunch of duplicate operator actions
