@@ -1919,6 +1919,7 @@ namespace uba
 
 	void StorageImpl::ReleaseCasEntryNoLock(CasEntry& casEntry, bool dropIfZero)
 	{
+		UBA_ASSERT(casEntry.refCount > 0);
 		if (--casEntry.refCount)
 			return;
 		if (!casEntry.dropped || !dropIfZero)
