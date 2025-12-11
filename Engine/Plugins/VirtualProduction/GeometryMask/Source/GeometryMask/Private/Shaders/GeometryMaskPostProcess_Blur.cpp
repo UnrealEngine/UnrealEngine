@@ -140,9 +140,9 @@ namespace UE::GeometryMask
 }
 
 FGeometryMaskPostProcessParameters_Blur::FGeometryMaskPostProcessParameters_Blur()
-	: PerChannelBlurStrength({ 16, 16, 16, 16})
 {
-	bPerChannelApplyBlur.Init(false, 4);
+	bPerChannelApplyBlur.Init(false, UE::GeometryMask::MaxNumChannels);
+	PerChannelBlurStrength.Init(16.0,  UE::GeometryMask::MaxNumChannels);
 }
 
 FGeometryMaskPostProcess_Blur::FGeometryMaskPostProcess_Blur(const FGeometryMaskPostProcessParameters_Blur& InParameters)
@@ -176,11 +176,10 @@ void FGeometryMaskPostProcess_Blur::Execute_RenderThread(
 {
 	ensure(IsInRenderingThread());
 
-	static constexpr int32 ChannelCount = 4;
-	int32 PerChannelSampleCount[ChannelCount];
-	TArray<FVector4f> PerChannelWeightsAndOffsets[ChannelCount];
+	int32 PerChannelSampleCount[UE::GeometryMask::MaxNumChannels];
+	TArray<FVector4f> PerChannelWeightsAndOffsets[UE::GeometryMask::MaxNumChannels];
 
-	for (int32 ChannelIdx = 0; ChannelIdx < ChannelCount; ++ChannelIdx)
+	for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
 	{
 		double BlurStrength = Parameters.PerChannelBlurStrength[ChannelIdx];
 
@@ -232,7 +231,7 @@ void FGeometryMaskPostProcess_Blur::Execute_RenderThread(
 			
 			FGeometryMaskBlurCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGeometryMaskBlurCS::FParameters>();
 			{
-				for (int32 ChannelIdx = 0; ChannelIdx < ChannelCount; ++ChannelIdx)
+				for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
 				{
 					int32 WeightsAndOffsetsIdxOffset = ChannelIdx * UE::GeometryMask::Private::MaxNumSteps;
 					for (int32 WeightAndOffsetIdx = 0; WeightAndOffsetIdx < PerChannelWeightsAndOffsets[ChannelIdx].Num(); ++WeightAndOffsetIdx)
@@ -268,7 +267,7 @@ void FGeometryMaskPostProcess_Blur::Execute_RenderThread(
 			
 			FGeometryMaskBlurCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGeometryMaskBlurCS::FParameters>();
 			{
-				for (int32 ChannelIdx = 0; ChannelIdx < ChannelCount; ++ChannelIdx)
+				for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
 				{
 					int32 WeightsAndOffsetsIdxOffset = ChannelIdx * UE::GeometryMask::Private::MaxNumSteps;
 					for (int32 WeightAndOffsetIdx = 0; WeightAndOffsetIdx < PerChannelWeightsAndOffsets[ChannelIdx].Num(); ++WeightAndOffsetIdx)

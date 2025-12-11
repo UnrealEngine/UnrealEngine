@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "GeometryMaskConstants.h"
 #include "GeometryMaskPostProcess.h"
 #include "Templates/SharedPointer.h"
 
@@ -17,8 +18,8 @@ struct FGeometryMaskPostProcessParameters_Blur
 {
 	FGeometryMaskPostProcessParameters_Blur();
 	
-	TBitArray<TInlineAllocator<4>> bPerChannelApplyBlur;
-	TArray<double, TInlineAllocator<4>> PerChannelBlurStrength;
+	TBitArray<TInlineAllocator<UE::GeometryMask::MaxNumChannels>> bPerChannelApplyBlur;
+	TArray<double, TInlineAllocator<UE::GeometryMask::MaxNumChannels>> PerChannelBlurStrength;
 };
 
 class FGeometryMaskPostProcess_Blur

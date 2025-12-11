@@ -27,7 +27,6 @@ namespace UE::GeometryMaskEditor::Private
 	constexpr const TCHAR* DefaultTexturePath = TEXT("/Engine/EngineResources/Black");
 
 	static FName TextureParameterName = TEXT("Mask_Texture");
-	static FName ChannelParameterName = TEXT("Mask_Channel");
 	static FName InvertParameterName = TEXT("Mask_Invert");
 	static FName PaddingParameterName = TEXT("Mask_Padding");
 	static FName OpacityParameterName = TEXT("OpacityMultiplier");
@@ -43,12 +42,16 @@ SGeometryMaskCanvasPreview::SGeometryMaskCanvasPreview()
 SGeometryMaskCanvasPreview::~SGeometryMaskCanvasPreview()
 {
 	FEditorSupportDelegates::PrepareToCleanseEditorObject.RemoveAll(this);
+
+	FWorldDelegates::OnWorldCleanup.Remove(OnWorldCleanupDelegateHandle);
+	OnWorldCleanupDelegateHandle.Reset();
 }
 
 void SGeometryMaskCanvasPreview::Construct(const FArguments& InArgs)
 {
+	OnWorldCleanupDelegateHandle = FWorldDelegates::OnWorldCleanup.AddSP(this, &SGeometryMaskCanvasPreview::OnWorldCleanup);
+
 	CanvasId = InArgs._CanvasId;
-	ColorChannel = InArgs._Channel;
 	bShowPaddingFrame = InArgs._PaddingFrameVisibility;
 	Invert = InArgs._Invert;
 	HasSolidBackground = InArgs._SolidBackground;
@@ -136,28 +139,11 @@ const FName SGeometryMaskCanvasPreview::GetCanvasName() const
 
 const EGeometryMaskColorChannel SGeometryMaskCanvasPreview::GetColorChannel(const bool bOnlyValid) const
 {
-	EGeometryMaskColorChannel Result = ColorChannel.Get(EGeometryMaskColorChannel::Red);
-	if (bOnlyValid)
-	{
-		Result = UE::GeometryMask::GetValidMaskChannel(Result, false);
-	}
-
-	return Result;
+	return EGeometryMaskColorChannel::Red;
 }
 
 void SGeometryMaskCanvasPreview::SetColorChannel(const EGeometryMaskColorChannel InColorChannel)
 {
-	if (InColorChannel == EGeometryMaskColorChannel::None)
-	{
-		return;
-	}
-
-	ColorChannel.Set(InColorChannel);
-	
-	if (PreviewMID)
-	{
-		PreviewMID->SetVectorParameterValue(UE::GeometryMaskEditor::Private::ChannelParameterName, UE::GeometryMask::MaskChannelEnumToVector[InColorChannel]);
-	}
 }
 
 const bool SGeometryMaskCanvasPreview::IsPaddingFrameVisible() const
@@ -304,7 +290,6 @@ void SGeometryMaskCanvasPreview::UpdateBrush(const UGeometryMaskCanvas* InCanvas
 	if (bHasValidMID)
 	{
 		PreviewMID->SetTextureParameterValue(UE::GeometryMaskEditor::Private::TextureParameterName, InTexture);
-		PreviewMID->SetVectorParameterValue(UE::GeometryMaskEditor::Private::ChannelParameterName, UE::GeometryMask::MaskChannelEnumToVector[GetColorChannel()]);
 		PreviewMID->SetScalarParameterValue(UE::GeometryMaskEditor::Private::InvertParameterName, IsInverted() ? 1.0f : 0.0f);
 	}
 
@@ -319,5 +304,14 @@ void SGeometryMaskCanvasPreview::UpdateBrush(const UGeometryMaskCanvas* InCanvas
 		
 		PreviewBrush->ImageSize = ImageSize;
 		AspectRatio.Set(ImageSize.X / ImageSize.Y);
+	}
+}
+
+void SGeometryMaskCanvasPreview::OnWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources)
+{
+	const ULevel* const CanvasLevel = CanvasId.Get().Level.ResolveObjectPtr();
+	if (!CanvasLevel || CanvasLevel->GetWorld() == InWorld || CanvasLevel->GetOuter() == InWorld)
+	{
+		UpdateBrush(/*Canvas*/nullptr, /*Texture*/nullptr);
 	}
 }

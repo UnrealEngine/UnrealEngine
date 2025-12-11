@@ -24,7 +24,6 @@ FGMECanvasItemViewModel::FGMECanvasItemViewModel(
 	if (const UGeometryMaskCanvas* Canvas = InCanvas.Get())
 	{
 		CanvasId = Canvas->GetCanvasId();		
-		ColorChannel = Canvas->GetColorChannel();
 		CanvasTextureWeak = Canvas->GetTexture();
 		KnownWriterCount = Canvas->GetWriters().Num();
 

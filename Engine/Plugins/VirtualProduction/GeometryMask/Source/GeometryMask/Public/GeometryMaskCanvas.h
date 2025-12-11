@@ -30,8 +30,6 @@ class GEOMETRYMASK_API UGeometryMaskCanvas : public UObject
 	GENERATED_BODY()
 
 public:
-	virtual void BeginDestroy() override;
-
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
@@ -97,7 +95,8 @@ public:
 	void SetInnerFeatherRadius(const int32 InValue);
 
 	/** Get the color channel to write to in the texture. */
-	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering")
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering", meta=(DeprecatedFunction, DeprecationMessage="Color channel management has been deprecated as it's no longer needed"))
 	EGeometryMaskColorChannel GetColorChannel() const;
 
 	/** Called when Writers becomes non-empty. */
@@ -122,7 +121,10 @@ public:
 		return CanvasResource;
 	}
 
+	UE_DEPRECATED(5.8, "AssignResource has been deprecated as resource management is done by the canvas itself")
 	void AssignResource(UGeometryMaskCanvasResource* InResource, EGeometryMaskColorChannel InColorChannel);
+
+	UE_DEPRECATED(5.8, "FreeResource has been deprecated as resource management is done by the canvas itself")
 	void FreeResource();
 
 public:
@@ -188,10 +190,6 @@ private:
 	/** Canvas GPU resource to use. */
 	UPROPERTY(Transient)
 	TObjectPtr<UGeometryMaskCanvasResource> CanvasResource;
-
-	/** Color Channel being written to in the texture. */
-	UPROPERTY(Transient, Getter)
-	EGeometryMaskColorChannel ColorChannel = EGeometryMaskColorChannel::None;
 
 	/** List of objects that write to this canvas. */
 	TArray<TWeakInterfacePtr<IGeometryMaskWriteInterface>> Writers;

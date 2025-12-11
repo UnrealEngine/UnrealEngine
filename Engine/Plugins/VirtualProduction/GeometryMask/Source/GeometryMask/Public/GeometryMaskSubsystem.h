@@ -11,55 +11,73 @@
 
 #include "GeometryMaskSubsystem.generated.h"
 
+#define UE_API GEOMETRYMASK_API
+
 class UGeometryMaskWorldSubsystem;
 
 using FOnGeometryMaskResourceCreated = TMulticastDelegate<void(const UGeometryMaskCanvasResource*)>;
 using FOnGeometryMaskResourceDestroyed = TMulticastDelegate<void(const UGeometryMaskCanvasResource*)>;
 
 /** Maintains the registered named canvases. */
-UCLASS(BlueprintType)
-class GEOMETRYMASK_API UGeometryMaskSubsystem
-	: public UEngineSubsystem
+UCLASS(BlueprintType, MinimalAPI)
+class UGeometryMaskSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 
 public:
 	/** Returns the default, blank canvas. */
 	UFUNCTION(BlueprintCallable, Category = "Canvas")
-	UGeometryMaskCanvas* GetDefaultCanvas();
+	UE_API UGeometryMaskCanvas* GetDefaultCanvas();
 
-	int32 GetNumCanvasResources() const;
+	UE_DEPRECATED(5.8, "CanvasResources is deprecated. Subsystem no longer manages resources")
+	UE_API int32 GetNumCanvasResources() const;
 
-	const TSet<TObjectPtr<UGeometryMaskCanvasResource>>& GetCanvasResources() const;
+	UE_DEPRECATED(5.8, "CanvasResources is deprecated. Subsystem no longer manages resources")
+	UE_API const TSet<TObjectPtr<UGeometryMaskCanvasResource>>& GetCanvasResources() const;
 
-	void Update(UWorld* InWorld, FSceneViewFamily& InViewFamily);
+	UE_API void Update(UWorld* InWorld, FSceneViewFamily& InViewFamily);
 
 	/** Toggles if no arg given. */
-	void ToggleUpdate(const TOptional<bool>& bInShouldUpdate = {});
+	UE_API void ToggleUpdate(const TOptional<bool>& bInShouldUpdate = {});
 
 	/** Called when a new canvas resource is created. */
-	FOnGeometryMaskResourceCreated& OnGeometryMaskResourceCreated() { return OnGeometryMaskResourceCreatedDelegate; }
+	UE_DEPRECATED(5.8, "OnGeometryMaskResourceCreated is deprecated. Subsystem no longer manages resources")
+	FOnGeometryMaskResourceCreated& OnGeometryMaskResourceCreated()
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return OnGeometryMaskResourceCreatedDelegate;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/** Called when a canvas resource is destroyed. */
-	FOnGeometryMaskResourceDestroyed& OnGeometryMaskResourceDestroyed() { return OnGeometryMaskResourceDestroyedDelegate; }
+	UE_DEPRECATED(5.8, "OnGeometryMaskResourceDestroyed is deprecated. Subsystem no longer manages resources")
+	FOnGeometryMaskResourceDestroyed& OnGeometryMaskResourceDestroyed()
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return OnGeometryMaskResourceDestroyedDelegate;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 private:
-	void UpdateLevel(const ULevel* InLevel, UGeometryMaskWorldSubsystem* InWorldSubsystem, FSceneViewFamily& InViewFamily);
+	UE_API void UpdateLevel(const ULevel* InLevel, UGeometryMaskWorldSubsystem* InWorldSubsystem, FSceneViewFamily& InViewFamily);
 
 	/** Find and assign the next available resource to the given canvas. */
-	void AssignResourceToCanvas(UGeometryMaskCanvas* InCanvas);
+	UE_DEPRECATED(5.8, "AssignResourceToCanvas is deprecated. Subsystem no longer manages resources")
+	UE_API void AssignResourceToCanvas(UGeometryMaskCanvas* InCanvas);
 
-	/** Re-arrange used canvases such that they use as few Canvas Resource's as possible.
-	 *  Note that this could cause momentary visual artifacts.
-	 *  This won't check for unused canvas's, only resource channels. */
-	void CompactResources();
+	UE_DEPRECATED(5.8, "CompactResources is deprecated. Subsystem no longer manages resources")
+	UE_API void CompactResources();
 
-	void OnWorldDestroyed(UWorld* InWorld);
+	UE_DEPRECATED(5.8, "OnWorldDestroyed is deprecated. Subsystem no longer manages resources")
+	UE_API void OnWorldDestroyed(UWorld* InWorld);
 
 private:
 	friend class UGeometryMaskWorldSubsystem;
 
+	UE_DEPRECATED(5.8, "OnGeometryMaskResourceCreatedDelegate is deprecated. Subsystem no longer manages resources")
 	FOnGeometryMaskResourceCreated OnGeometryMaskResourceCreatedDelegate;
+
+	UE_DEPRECATED(5.8, "OnGeometryMaskResourceDestroyedDelegate is deprecated. Subsystem no longer manages resources")
 	FOnGeometryMaskResourceDestroyed OnGeometryMaskResourceDestroyedDelegate;
 
 	std::atomic<bool> bDoUpdates = true;
@@ -68,6 +86,9 @@ private:
 	TObjectPtr<UGeometryMaskCanvas> DefaultCanvas;
 
 	/** Pool of GPU/Texture resources used by the canvases. */
-	UPROPERTY(Getter)
-	TSet<TObjectPtr<UGeometryMaskCanvasResource>> CanvasResources;
+	UE_DEPRECATED(5.8, "CanvasResources is deprecated. Subsystem no longer manages resources")
+	UPROPERTY()
+	TSet<TObjectPtr<UGeometryMaskCanvasResource>> CanvasResources_DEPRECATED;
 };
+
+#undef UE_API

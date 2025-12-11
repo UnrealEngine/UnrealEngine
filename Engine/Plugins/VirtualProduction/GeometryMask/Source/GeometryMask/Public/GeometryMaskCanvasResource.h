@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "GeometryMaskConstants.h"
 #include "GeometryMaskTypes.h"
 #include "UObject/Object.h"
 
@@ -28,32 +29,38 @@ class GEOMETRYMASK_API UGeometryMaskCanvasResource
 	GENERATED_BODY()
 
 public:
-	/** (R, G, B, A) */
-	static constexpr int32 MaxNumChannels = 4;
-	static constexpr int32 MaxNumAvailableChannels = 3; // Skip alpha, as it's not universally supported (RT format)
-	static constexpr int32 MaxTextureSize = 8192;
-	
+	static constexpr int32 MaxNumChannels = UE::GeometryMask::MaxNumChannels;
+	static constexpr int32 MaxNumAvailableChannels = UE::GeometryMask::MaxNumChannels;
+	static constexpr int32 MaxTextureSize = UE::GeometryMask::MaxTextureSize;
+
 	UGeometryMaskCanvasResource();
 
 	virtual void BeginDestroy() override;
 
 	/** Will return the first available color channel without a canvas assigned. EGeometryMaskColorChannel::None if not available. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	const EGeometryMaskColorChannel GetNextAvailableColorChannel() const;
 
 	/** Requests usage of the given color channel for this resource. Will return true if successful. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	bool Checkout(const EGeometryMaskColorChannel InColorChannel, const FGeometryMaskCanvasId& InRequestingCanvasId);
 
 	/** Returns/frees the color channel associated with the given canvas name. Returns true if canvas name found. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	bool Checkin(const FGeometryMaskCanvasId& InRequestingCanvasId);
 
 	/** Re-arranges used channels such that they are used sequentially. Returns number of unused channels. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	int32 Compact();
 
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	int32 GetNumChannelsUsed() const;
 
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	bool IsAnyChannelUsed() const;
 
 	/** Get the list of dependent canvases, for debug purposes. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	TArray<FGeometryMaskCanvasId> GetDependentCanvasIds() const;
 
 	void UpdateViewportSize();
@@ -83,17 +90,22 @@ private:
 
 	FGeometryMaskDrawingContext* GetDrawingContextForLevel(const ULevel* InLevel, uint8 InSceneViewIndex);
 	FGeometryMaskDrawingContext* GetDrawingContextForCanvas(const FGeometryMaskCanvasId& InCanvasId);
+
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	FGeometryMaskDrawingContext* GetDrawingContextForChannel(EGeometryMaskColorChannel InColorChannel);
 
 	[[maybe_unused]] bool RemoveInvalidDrawingContexts();
 
-	UPROPERTY(NoClear, EditFixedSize, meta = (EditFixedOrder))
-	TMap<EGeometryMaskColorChannel, FGeometryMaskCanvasId> DependentCanvasIds;
-
-	TBitArray<TInlineAllocator<MaxNumChannels>> UsedChannelMask;
-
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	UPROPERTY()
-	int32 NumUsedChannels = 0;
+	TMap<EGeometryMaskColorChannel, FGeometryMaskCanvasId> DependentCanvasIds_DEPRECATED;
+
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
+	TBitArray<TInlineAllocator<UE::GeometryMask::MaxNumChannels>> UsedChannelMask;
+
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
+	UPROPERTY()
+	int32 NumUsedChannels_DEPRECATED = 0;
 
 	/** Canvas used for drawing. Using FCanvas over UCanvas for perf */
 	TSharedPtr<FCanvas> Canvas;

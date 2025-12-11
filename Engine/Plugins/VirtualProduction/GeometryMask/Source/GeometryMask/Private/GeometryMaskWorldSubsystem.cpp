@@ -25,19 +25,15 @@ void UGeometryMaskWorldSubsystem::Deinitialize()
 	{
 		for (const TPair<FName, TObjectPtr<UGeometryMaskCanvas>>& NamedCanvas : LevelState.Value.NamedCanvases)
 		{
-			if (IsValid(NamedCanvas.Value))
+			if (NamedCanvas.Value)
 			{
-				NamedCanvas.Value->Free();	
+				NamedCanvas.Value->Free();
+				OnGeometryMaskCanvasDestroyedDelegate.Broadcast(NamedCanvas.Value->GetCanvasId());
 			}
 		}
 	}
 
 	LevelStates.Empty();
-
-	if (UGeometryMaskSubsystem* EngineSubsystem = GEngine->GetEngineSubsystem<UGeometryMaskSubsystem>())
-	{
-		EngineSubsystem->OnWorldDestroyed(GetWorld());
-	}
 }
 
 const FGeometryMaskLevelState* UGeometryMaskWorldSubsystem::FindLevelState(const ULevel* InLevel) const
@@ -87,14 +83,23 @@ UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* I
 	const TObjectPtr<UGeometryMaskCanvas>& NewCanvas = LevelState.NamedCanvases.Emplace(InName, NewObject<UGeometryMaskCanvas>(this, ObjectName));
 
 	NewCanvas->Initialize(InLevel, InName);
-	EngineSubsystem->AssignResourceToCanvas(NewCanvas);
-
-	NewCanvas->OnActivated().BindUObject(this, &UGeometryMaskWorldSubsystem::OnCanvasActivated, NewCanvas.Get());
-	NewCanvas->OnDeactivated().BindUObject(this, &UGeometryMaskWorldSubsystem::OnCanvasDeactivated, NewCanvas.Get());
-	
 	OnGeometryMaskCanvasCreatedDelegate.Broadcast(NewCanvas);
 
 	return NewCanvas;
+}
+
+void UGeometryMaskWorldSubsystem::ForEachCanvas(TFunctionRef<void(UGeometryMaskCanvas*, const FCanvasContext&)> InFunc) const
+{
+	FCanvasContext Context;
+	for (const TPair<TWeakObjectPtr<const ULevel>, FGeometryMaskLevelState>& LevelStatePair : LevelStates)
+	{
+		Context.LevelWeak = LevelStatePair.Key;
+		for (const TPair<FName, TObjectPtr<UGeometryMaskCanvas>>& CanvasPair : LevelStatePair.Value.NamedCanvases)
+		{
+			Context.CanvasName = CanvasPair.Key;
+			InFunc(CanvasPair.Value, Context);
+		}
+	}
 }
 
 TArray<FName> UGeometryMaskWorldSubsystem::GetCanvasNames(const ULevel* InLevel)
@@ -125,8 +130,7 @@ int32 UGeometryMaskWorldSubsystem::RemoveWithoutWriters()
 			{
 				if (NamedCanvas->GetWriters().IsEmpty())
 				{
-					OnGeometryMaskCanvasDestroyed().Broadcast(NamedCanvas->GetCanvasId());
-					NamedCanvas->FreeResource();
+					OnGeometryMaskCanvasDestroyedDelegate.Broadcast(NamedCanvas->GetCanvasId());
 				}
 
 				CanvasIter.RemoveCurrent();
@@ -141,44 +145,4 @@ int32 UGeometryMaskWorldSubsystem::RemoveWithoutWriters()
 	}
 
 	return NumRemoved;
-}
-
-void UGeometryMaskWorldSubsystem::OnCanvasActivated(UGeometryMaskCanvas* InCanvas)
-{
-	check(InCanvas);
-	
-	if (InCanvas->IsDefaultCanvas())
-	{
-		return;
-	}
-
-	// Already has a resource
-	if (InCanvas->GetResource())
-	{
-		return;
-	}
-
-	UGeometryMaskSubsystem* EngineSubsystem = GEngine->GetEngineSubsystem<UGeometryMaskSubsystem>();
-	if (!ensureAlwaysMsgf(EngineSubsystem, TEXT("UGeometryMaskSubsystem not resolved.")))
-	{
-		return;
-	}
-
-	// Provide a new resource for the canvas to write to
-	EngineSubsystem->AssignResourceToCanvas(InCanvas);
-}
-
-void UGeometryMaskWorldSubsystem::OnCanvasDeactivated(UGeometryMaskCanvas* InCanvas)
-{
-	if (!InCanvas || !IsValid(InCanvas) || InCanvas->IsDefaultCanvas())
-	{
-		return;
-	}
-
-	if (const UGeometryMaskCanvasResource* CanvasResource = InCanvas->GetResource())
-	{
-		// Resource assigned, so free it up
-		OnGeometryMaskCanvasDestroyed().Broadcast(InCanvas->GetCanvasId());
-		InCanvas->FreeResource();
-	}
 }

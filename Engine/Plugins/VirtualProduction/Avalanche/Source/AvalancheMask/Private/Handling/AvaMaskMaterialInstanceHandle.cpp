@@ -53,7 +53,6 @@ bool FAvaMaskMaterialInstanceHandle::SaveOriginalState(const FStructView& InHand
 			HandleData->OriginalMaskMaterialParameters.SetFromMaterial(
 				ParentMaterial
 				, UE::AvaMask::Internal::TextureParameterInfo
-				, UE::AvaMask::Internal::ChannelParameterInfo
 				, UE::AvaMask::Internal::InvertParameterInfo
 				, UE::AvaMask::Internal::BaseOpacityParameterInfo
 				, UE::AvaMask::Internal::PaddingParameterInfo
@@ -77,7 +76,6 @@ bool FAvaMaskMaterialInstanceHandle::ApplyOriginalState(
 		SetMaskParameters(
 			HandleData->OriginalMaskMaterialParameters.Texture
 			, HandleData->OriginalMaskMaterialParameters.BaseOpacity
-			, HandleData->OriginalMaskMaterialParameters.Channel
 			, HandleData->OriginalMaskMaterialParameters.bInvert);
 		
 		if (UMaterialInterface* OriginalMaterial = HandleData->OriginalMaterial.Get())
@@ -109,7 +107,6 @@ bool FAvaMaskMaterialInstanceHandle::ApplyModifiedState(
 			SetMaskParameters(
 				InModifiedParameters.MaterialParameters.Texture
 				, InModifiedParameters.MaterialParameters.BaseOpacity
-				, InModifiedParameters.MaterialParameters.Channel
 				, InModifiedParameters.MaterialParameters.bInvert
 			);
 

@@ -84,7 +84,6 @@ bool UAvaMask2DWriteModifier::ApplyWrite(TNotNull<AActor*> InActor, TNotNull<UGe
 		{
 			FGeometryMaskWriteParameters Parameters = WriteComponent->GetParameters();
 			Parameters.CanvasName = Channel;
-			Parameters.ColorChannel = InCanvas->GetColorChannel();
 			Parameters.OperationType = WriteOperation;
 			WriteComponent->SetParameters(Parameters);
 		}
@@ -164,7 +163,6 @@ void UAvaMask2DWriteModifier::SetupMaskWriteComponent(IGeometryMaskWriteInterfac
 		// Set canvas name to write to
 		FGeometryMaskWriteParameters WriteParameters = InMaskWriter->GetParameters();
 		WriteParameters.CanvasName = Channel;
-		WriteParameters.ColorChannel = Canvas->GetColorChannel();
 
 		InMaskWriter->SetParameters(WriteParameters);
 	}

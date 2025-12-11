@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
 #include "Containers/ContainerAllocationPolicies.h"
+#include "GeometryMaskConstants.h"
 #include "GeometryMaskPostProcess.h"
 #include "RenderGraphResources.h"
 #include "Templates/SharedPointer.h"
@@ -19,8 +20,8 @@ struct FGeometryMaskPostProcessParameters_DistanceField
 {
 	FGeometryMaskPostProcessParameters_DistanceField();
 	
-	TBitArray<TInlineAllocator<4>> bPerChannelCalculateDF;
-	TArray<double, TInlineAllocator<4>> PerChannelRadius;
+	TBitArray<TInlineAllocator<UE::GeometryMask::MaxNumChannels>> bPerChannelCalculateDF;
+	TArray<double, TInlineAllocator<UE::GeometryMask::MaxNumChannels>> PerChannelRadius;
 };
 
 /** */

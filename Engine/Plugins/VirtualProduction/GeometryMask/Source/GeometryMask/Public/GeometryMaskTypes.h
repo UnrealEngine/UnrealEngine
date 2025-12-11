@@ -26,7 +26,9 @@ ENUM_CLASS_FLAGS(EGeometryMaskColorChannel)
 
 namespace UE::GeometryMask
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Use to convert between a multiplied vector and an EGeometryMaskColorChannel enum value. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	static TMap<FLinearColor, EGeometryMaskColorChannel> VectorToMaskChannelEnum =
 	{
 		{ {1, 0, 0, 0}, EGeometryMaskColorChannel::Red },
@@ -34,8 +36,9 @@ namespace UE::GeometryMask
 		{ {0, 0, 1, 0}, EGeometryMaskColorChannel::Blue },
 		{ {0, 0, 0, 1}, EGeometryMaskColorChannel::Alpha }
 	};
-	
+
 	/** Use to convert between a EGeometryMaskColorChannel enum value and a multiplied vector. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	static TMap<EGeometryMaskColorChannel, FLinearColor> MaskChannelEnumToVector =
 	{
 		{ EGeometryMaskColorChannel::Red, {1, 0, 0, 0} },
@@ -45,6 +48,7 @@ namespace UE::GeometryMask
 	};
 
 	/** Use to convert between a EGeometryMaskColorChannel enum value and an FColor. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	static TMap<EGeometryMaskColorChannel, FColor> MaskChannelEnumToColor =
 	{
 		{ EGeometryMaskColorChannel::Red, {255, 0, 0, 0} },
@@ -52,6 +56,7 @@ namespace UE::GeometryMask
 		{ EGeometryMaskColorChannel::Blue, {0, 0, 255, 0} },
 		{ EGeometryMaskColorChannel::Alpha, {0, 0, 0, 255} }
 	};	
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Use to convert between a EGeometryMaskColorChannel and it's value name (as string). */
 	static TMap<EGeometryMaskColorChannel, FString> MaskChannelEnumToString =
@@ -64,9 +69,11 @@ namespace UE::GeometryMask
 		{ EGeometryMaskColorChannel::Num, TEXT("Num/Max") }
 	};
 
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	GEOMETRYMASK_API EGeometryMaskColorChannel VectorToMaskChannel(const FLinearColor& InVector);
 
 	/** Returns a valid ColorChannel (R,G,B or A). */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	GEOMETRYMASK_API EGeometryMaskColorChannel GetValidMaskChannel(EGeometryMaskColorChannel InColorChannel, bool bInIncludeAlpha = false);
 
 	GEOMETRYMASK_API FStringView ChannelToString(EGeometryMaskColorChannel InColorChannel);
@@ -192,13 +199,21 @@ struct FGeometryMaskWriteParameters
 {
 	GENERATED_BODY()
 
-public:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FGeometryMaskWriteParameters() = default;
+	FGeometryMaskWriteParameters(const FGeometryMaskWriteParameters&) = default;
+	FGeometryMaskWriteParameters(FGeometryMaskWriteParameters&&) = default;
+	FGeometryMaskWriteParameters& operator=(const FGeometryMaskWriteParameters&) = default;
+	FGeometryMaskWriteParameters& operator=(FGeometryMaskWriteParameters&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** Specifies the GeometryMaskCanvas to reference. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Canvas")
 	FName CanvasName;
-	
-	UPROPERTY(EditAnywhere, Category = "Write")
-	EGeometryMaskColorChannel ColorChannel = EGeometryMaskColorChannel::Red;
+
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
+	UPROPERTY()
+	EGeometryMaskColorChannel ColorChannel_DEPRECATED = EGeometryMaskColorChannel::Red;
 
 	UPROPERTY(EditAnywhere, Category = "Write")
 	EGeometryMaskCompositeOperation OperationType = EGeometryMaskCompositeOperation::Add;

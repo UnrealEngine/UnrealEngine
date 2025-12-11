@@ -18,26 +18,9 @@ namespace UE::AvaMask::Internal
 	/** Note that this assumes the parameters have the same name for all materials, which they should if using the provided material function. */
 	static FMaterialParameterInfo TextureParameterInfo = { TEXT("Mask_Texture") };
 	static FMaterialParameterInfo BaseOpacityParameterInfo = { TEXT("Mask_BaseOpacity") };
-	static FMaterialParameterInfo ChannelParameterInfo = { TEXT("Mask_Channel") };
 	static FMaterialParameterInfo InvertParameterInfo = { TEXT("Mask_Invert") };
 	static FMaterialParameterInfo PaddingParameterInfo = { TEXT("Mask_Padding") };
 	static FMaterialParameterInfo FeatherParameterInfo = { TEXT("Mask_Feather") };
-	
-	static TMap<FLinearColor, EGeometryMaskColorChannel> VectorToMaskChannelEnum =
-	{
-		{ {1, 0, 0, 0}, EGeometryMaskColorChannel::Red },
-		{ {0, 1, 0, 0}, EGeometryMaskColorChannel::Green },
-		{ {0, 0, 1, 0}, EGeometryMaskColorChannel::Blue },
-		{ {0, 0, 0, 1}, EGeometryMaskColorChannel::Alpha }
-	};
-	
-	static TMap<EGeometryMaskColorChannel, FLinearColor> MaskChannelEnumToVector =
-	{
-		{ EGeometryMaskColorChannel::Red, {1, 0, 0, 0} },
-		{ EGeometryMaskColorChannel::Green, {0, 1, 0, 0} },
-		{ EGeometryMaskColorChannel::Blue, {0, 0, 1, 0} },
-		{ EGeometryMaskColorChannel::Alpha, {0, 0, 0, 1} }
-	};
 
 	static FName HandleTag = TEXT("Modifier.Mask2D");
 

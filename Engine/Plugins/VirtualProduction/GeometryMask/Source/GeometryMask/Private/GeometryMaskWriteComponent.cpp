@@ -50,13 +50,11 @@ void UGeometryMaskWriteMeshComponent::DrawToCanvas(FCanvas* InCanvas)
 
 	UpdateCachedData();
 
-	FColor Color = UE::GeometryMask::MaskChannelEnumToColor[GetParameters().ColorChannel];
-	ESimpleElementBlendMode ElementBlendMode = SE_BLEND_Additive;
-	if (GetParameters().OperationType == EGeometryMaskCompositeOperation::Subtract)
-	{
-		Color = FColor(255 - Color.R, 255 - Color.G, 255 - Color.B, 255);
-		ElementBlendMode = SE_BLEND_Modulate;
-	}
+	const FLinearColor Color = GetParameters().OperationType == EGeometryMaskCompositeOperation::Subtract 
+		? FLinearColor::Black 
+		: FLinearColor::White;
+
+	constexpr ESimpleElementBlendMode ElementBlendMode = ESimpleElementBlendMode::SE_BLEND_Opaque;
 
 	// Write to Canvas BatchElements
 	{
@@ -440,7 +438,6 @@ bool UGeometryMaskWriteMeshComponent::TryResolveCanvas()
 		if (UGeometryMaskCanvas* Canvas = CanvasWeak.Get())
 		{
 			// Register this writer
-			Parameters.ColorChannel = Canvas->GetColorChannel();
 			Canvas->AddWriter(this);
 			return true;
 		}

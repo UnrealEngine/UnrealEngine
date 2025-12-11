@@ -38,18 +38,13 @@ namespace UE::GeometryMask::Private
 UGeometryMaskCanvasResource::UGeometryMaskCanvasResource()
 	: DefaultDrawingContext()
 {
-	// @note: We omit the Alpha channel as it's not uniformly supported
-	DependentCanvasIds = { { EGeometryMaskColorChannel::Red, FGeometryMaskCanvasId(EForceInit::ForceInit) }, { EGeometryMaskColorChannel::Green, FGeometryMaskCanvasId(EForceInit::ForceInit) }, { EGeometryMaskColorChannel::Blue, FGeometryMaskCanvasId(EForceInit::ForceInit) } };
-
-	UsedChannelMask.Init(false, MaxNumChannels);
-
 	FGeometryMaskPostProcessParameters_Blur PostProcessParameters_Blur;
-	PostProcessParameters_Blur.bPerChannelApplyBlur.SetRange(0, 4, false);
-	PostProcessParameters_Blur.PerChannelBlurStrength = { 16, 16, 16, 16 };
+	PostProcessParameters_Blur.bPerChannelApplyBlur.Init(false, UE::GeometryMask::MaxNumChannels);
+	PostProcessParameters_Blur.PerChannelBlurStrength.Init(16.0, UE::GeometryMask::MaxNumChannels);
 	PostProcess_Blur = MakeShared<FGeometryMaskPostProcess_Blur>(PostProcessParameters_Blur);
 
 	FGeometryMaskPostProcessParameters_DistanceField PostProcessParameters_DistanceField;
-	PostProcessParameters_DistanceField.bPerChannelCalculateDF.SetRange(0, 4, false);
+	PostProcessParameters_DistanceField.bPerChannelCalculateDF.Init(false, UE::GeometryMask::MaxNumChannels);
 	PostProcess_DistanceField = MakeShared<FGeometryMaskPostProcess_DistanceField>(PostProcessParameters_DistanceField);
 }
 
@@ -61,20 +56,10 @@ void UGeometryMaskCanvasResource::BeginDestroy()
 
 const EGeometryMaskColorChannel UGeometryMaskCanvasResource::GetNextAvailableColorChannel() const
 {
-	for (const TPair<EGeometryMaskColorChannel, FGeometryMaskCanvasId>& ColorChannelCanvas : DependentCanvasIds)
-	{
-		if (ColorChannelCanvas.Value.IsNone())
-		{
-			return ColorChannelCanvas.Key;
-		}
-	}
-
 	return EGeometryMaskColorChannel::None;
 }
 
-bool UGeometryMaskCanvasResource::Checkout(
-	const EGeometryMaskColorChannel InColorChannel,
-	const FGeometryMaskCanvasId& InRequestingCanvasId)
+bool UGeometryMaskCanvasResource::Checkout(const EGeometryMaskColorChannel InColorChannel,const FGeometryMaskCanvasId& InRequestingCanvasId)
 {
 	if (!ensure(InColorChannel != EGeometryMaskColorChannel::Num && InColorChannel != EGeometryMaskColorChannel::None))
 	{
@@ -82,16 +67,6 @@ bool UGeometryMaskCanvasResource::Checkout(
 		return false;
 	}
 
-	if (!ensure(DependentCanvasIds[InColorChannel].Name.IsNone()))
-	{
-		// Channel already in used
-		return false;
-	}
-
-	DependentCanvasIds[InColorChannel] = InRequestingCanvasId;
-	UsedChannelMask[static_cast<int32>(InColorChannel)] = true;
-	NumUsedChannels++;
-	
 	RemoveInvalidDrawingContexts();
 
 	FGeometryMaskDrawingContext* DrawingContext = GetDrawingContextForCanvas(InRequestingCanvasId);
@@ -106,117 +81,34 @@ bool UGeometryMaskCanvasResource::Checkout(
 
 bool UGeometryMaskCanvasResource::Checkin(const FGeometryMaskCanvasId& InRequestingCanvasId)
 {
-	for (TPair<EGeometryMaskColorChannel, FGeometryMaskCanvasId>& ColorChannelCanvas : DependentCanvasIds)
-	{
-		if (ColorChannelCanvas.Value == InRequestingCanvasId)
-		{
-			// Effectively free this ColorChannel and make available for Checkout
-			ColorChannelCanvas.Value.ResetToNone();
-			ResetRenderParameters(ColorChannelCanvas.Key);
-			UsedChannelMask[static_cast<int32>(ColorChannelCanvas.Key)] = false;
-			NumUsedChannels--;
-			
-			return true;
-		}
-	}
-
-	RemoveInvalidDrawingContexts();
-
 	// The requesting canvas name wasn't present in this Resource
+	RemoveInvalidDrawingContexts();
 	return false;
 }
 
 int32 UGeometryMaskCanvasResource::Compact()
 {
-	int32 NumUsedChannelsAfterCompact = 0;
-	EGeometryMaskColorChannel LastAvailableColorChannel = EGeometryMaskColorChannel::None;
-	for (int32 ChannelIdx = 0; ChannelIdx < MaxNumAvailableChannels; ++ChannelIdx)
-	{
-		EGeometryMaskColorChannel ColorChannel = static_cast<EGeometryMaskColorChannel>(ChannelIdx);
-		bool bIsChannelUsed = UsedChannelMask[ChannelIdx];
-
-		if (!bIsChannelUsed && LastAvailableColorChannel == EGeometryMaskColorChannel::None)
-		{
-			LastAvailableColorChannel = ColorChannel;
-			continue;
-		}
-
-		// Channel is used, and there was a previous one available to move to
-		if (bIsChannelUsed)
-		{
-			// Re-assign to last available channel
-			if (LastAvailableColorChannel != EGeometryMaskColorChannel::None)
-			{
-				FGeometryMaskCanvasId& UsedCanvasId = DependentCanvasIds[ColorChannel];
-				const ULevel* Level = UsedCanvasId.Level.ResolveObjectPtr();
-
-				if (Level && Level->OwningWorld)
-				{
-					if (UGeometryMaskWorldSubsystem* MaskSubsystem = Level->OwningWorld->GetSubsystem<UGeometryMaskWorldSubsystem>())
-					{
-						if (UGeometryMaskCanvas* UsedCanvas = MaskSubsystem->GetNamedCanvas(Level, UsedCanvasId.Name))
-						{
-							// Re-assign to that last available channel, freeing this one
-							UsedCanvas->AssignResource(this, LastAvailableColorChannel);						
-							++NumUsedChannelsAfterCompact;
-
-							// "Checkin" current channel and make available
-							UsedCanvasId.ResetToNone();
-							ResetRenderParameters(ColorChannel);
-							UsedChannelMask[ChannelIdx] = false;
-							LastAvailableColorChannel = ColorChannel;
-
-							// "Checkout" last channel that this was moved to
-							DependentCanvasIds[LastAvailableColorChannel] = UsedCanvasId;
-							UsedChannelMask[static_cast<int32>(LastAvailableColorChannel)] = true;
-							UsedCanvas->UpdateRenderParameters();
-						}
-					}
-				}
-			}
-			else
-			{
-				++NumUsedChannelsAfterCompact;
-			}
-		}
-	}
-
-	RemoveInvalidDrawingContexts();
-
-	NumUsedChannels = NumUsedChannelsAfterCompact;
-	return MaxNumAvailableChannels - NumUsedChannelsAfterCompact;
+	return 0;
 }
 
 int32 UGeometryMaskCanvasResource::GetNumChannelsUsed() const
 {
-	return NumUsedChannels;
+	return UE::GeometryMask::MaxNumChannels;
 }
 
 bool UGeometryMaskCanvasResource::IsAnyChannelUsed() const
 {
-	return NumUsedChannels > 0;
+	return true;
 }
 
 TArray<FGeometryMaskCanvasId> UGeometryMaskCanvasResource::GetDependentCanvasIds() const
 {
-	TArray<FGeometryMaskCanvasId> DependentCanvases;
-	DependentCanvases.Reserve(DependentCanvasIds.Num());
-
-	for (const TPair<EGeometryMaskColorChannel, FGeometryMaskCanvasId>& DependentCanvas : DependentCanvasIds)
-	{
-		if (!DependentCanvas.Value.IsNone())
-		{
-			DependentCanvases.Emplace(DependentCanvas.Value);
-		}
-	}
-	
-	return DependentCanvases;
+	return {};
 }
 
 void UGeometryMaskCanvasResource::UpdateViewportSize()
 {
-	if (!IsValid(RenderTargetTexture)
-		|| IsUnreachable())
+	if (!IsValid(RenderTargetTexture) || IsUnreachable())
 	{
 		return;
 	}
@@ -248,19 +140,19 @@ void UGeometryMaskCanvasResource::UpdateViewportSize()
 	int32 SizeX = NewScaledViewportSize.X;
 	int32 SizeY = NewScaledViewportSize.Y;
 
-	if (const float RatioX = static_cast<float>(SizeX) / MaxTextureSize;
+	if (const float RatioX = static_cast<float>(SizeX) / UE::GeometryMask::MaxTextureSize;
 		RatioX > 1.0)
 	{
 		// Width too big, cap to max and reduce height proportionally
-		SizeX = MaxTextureSize;
+		SizeX = UE::GeometryMask::MaxTextureSize;
 		SizeY /= RatioX;
 	}
 
-	if (const float RatioY = static_cast<float>(SizeY) / MaxTextureSize;
+	if (const float RatioY = static_cast<float>(SizeY) / UE::GeometryMask::MaxTextureSize;
 		RatioY > 1.0)
 	{
 		// Height too big, cap to max and reduce width proportionally
-		SizeY = MaxTextureSize;
+		SizeY = UE::GeometryMask::MaxTextureSize;
 		SizeX /= RatioY;
 	}
 
@@ -357,8 +249,7 @@ void UGeometryMaskCanvasResource::ResetRenderParameters(EGeometryMaskColorChanne
 
 void UGeometryMaskCanvasResource::SetViewportSize(FGeometryMaskDrawingContext& InDrawingContext, const FIntPoint& InViewportSize)
 {
-	if (InViewportSize.Size() > 0
-		&& InDrawingContext.ViewportSize != InViewportSize)
+	if (InViewportSize.Size() > 0 && InDrawingContext.ViewportSize != InViewportSize)
 	{
 		InDrawingContext.ViewportSize = InViewportSize;
 		UpdateViewportSize();
@@ -370,13 +261,8 @@ int32 UGeometryMaskCanvasResource::GetViewportPadding(const FGeometryMaskDrawing
 	int32 MaxFeatherRadius = 0;
 	{
 		const FGeometryMaskPostProcessParameters_DistanceField& DistanceFieldParameters = PostProcess_DistanceField->GetParameters();
-		for (int32 ChannelIdx = 0; ChannelIdx < MaxNumChannels; ++ChannelIdx)
+		for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
 		{
-			if (!UsedChannelMask[ChannelIdx])
-			{
-				continue;
-			}
-			
 			if (DistanceFieldParameters.bPerChannelCalculateDF[ChannelIdx])
 			{
 				MaxFeatherRadius = FMath::Max(MaxFeatherRadius, DistanceFieldParameters.PerChannelRadius[ChannelIdx]);
@@ -387,13 +273,8 @@ int32 UGeometryMaskCanvasResource::GetViewportPadding(const FGeometryMaskDrawing
 	int32 MaxBlurRadius = 0;
 	{
 		const FGeometryMaskPostProcessParameters_Blur& BlurParameters = PostProcess_Blur->GetParameters();
-		for (int32 ChannelIdx = 0; ChannelIdx < MaxNumChannels; ++ChannelIdx)
+		for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
 		{
-			if (!UsedChannelMask[ChannelIdx])
-			{
-				continue;
-			}
-			
 			if (BlurParameters.bPerChannelApplyBlur[ChannelIdx])
 			{
 				MaxBlurRadius = FMath::Max(MaxBlurRadius, UE::GeometryMask::Internal::ComputeEffectiveKernelSize(BlurParameters.PerChannelBlurStrength[ChannelIdx]));
@@ -412,6 +293,7 @@ UCanvasRenderTarget2D* UGeometryMaskCanvasResource::GetRenderTargetTexture()
 		RenderTargetTexture = NewObject<UCanvasRenderTarget2D>(this, ObjectName);
 		RenderTargetTexture->bForceLinearGamma = false;
 		RenderTargetTexture->bAutoGenerateMips = false;
+		RenderTargetTexture->RenderTargetFormat = RTF_R16f; // single channel only
 		RenderTargetTexture->SetSampleCount(GetSampleCount());
 		RenderTargetTexture->InitAutoFormat(MaxViewportSize.X, MaxViewportSize.Y);
 	}
@@ -419,10 +301,7 @@ UCanvasRenderTarget2D* UGeometryMaskCanvasResource::GetRenderTargetTexture()
 	return RenderTargetTexture;
 }
 
-void UGeometryMaskCanvasResource::Update(
-	const ULevel* InLevel,
-	FSceneView& InView,
-	int32 InViewIndex)
+void UGeometryMaskCanvasResource::Update(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex)
 {
 	Draw(InLevel, InView, InViewIndex);
 }
@@ -540,7 +419,7 @@ FGeometryMaskDrawingContext* UGeometryMaskCanvasResource::GetDrawingContextForCa
 
 FGeometryMaskDrawingContext* UGeometryMaskCanvasResource::GetDrawingContextForChannel(EGeometryMaskColorChannel InColorChannel)
 {
-	return GetDrawingContextForCanvas(DependentCanvasIds[InColorChannel]);
+	return nullptr;
 }
 
 bool UGeometryMaskCanvasResource::RemoveInvalidDrawingContexts()

@@ -13,11 +13,5 @@ void UGeometryMaskReadComponent::SetParameters(FGeometryMaskReadParameters& InPa
 
 bool UGeometryMaskReadComponent::TryResolveCanvas()
 {
-	const bool bResult = TryResolveNamedCanvas(Parameters.CanvasName);
-	if (bResult)
-	{
-		Parameters.ColorChannel = CanvasWeak.Get()->GetColorChannel();
-	}
-	
-	return bResult;
+	return TryResolveNamedCanvas(Parameters.CanvasName);
 }

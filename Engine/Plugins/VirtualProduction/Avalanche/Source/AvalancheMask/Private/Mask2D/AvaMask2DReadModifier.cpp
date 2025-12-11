@@ -178,8 +178,6 @@ bool UAvaMask2DReadModifier::ApplyRead(TNotNull<UObject*> InMaterialContainer, T
 	MaskedState.MaterialParameters.CanvasName = InCurrentCanvas->GetCanvasName();
 	MaskedState.MaterialParameters.Texture = InCurrentCanvas->GetTexture();
 	MaskedState.MaterialParameters.BaseOpacity = BaseOpacity;
-	MaskedState.MaterialParameters.Channel = InCurrentCanvas->GetColorChannel();
-	MaskedState.MaterialParameters.ChannelAsVector = UE::GeometryMask::MaskChannelEnumToVector[InCurrentCanvas->GetColorChannel()];
 	MaskedState.MaterialParameters.bInvert = bInverted;
 	MaskedState.MaterialParameters.Padding = ViewportPadding;
 	MaskedState.MaterialParameters.bApplyFeathering = bUseFeathering;

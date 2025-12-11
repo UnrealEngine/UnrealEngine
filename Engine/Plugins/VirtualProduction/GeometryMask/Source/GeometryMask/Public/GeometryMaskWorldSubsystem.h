@@ -34,6 +34,14 @@ public:
 	/** Retrieves a Canvas, uniquely identified by this world and the canvas name. */
 	UGeometryMaskCanvas* GetNamedCanvas(const ULevel* InLevel, FName InName);
 
+	struct FCanvasContext
+	{
+		FName CanvasName;
+		TWeakObjectPtr<const ULevel> LevelWeak;
+	};
+	/** Invokes the given function ref for each existing canvas */
+	void ForEachCanvas(TFunctionRef<void(UGeometryMaskCanvas*, const FCanvasContext&)> InFunc) const;
+
 	/** Returns all registered canvas names for this world. */
 	TArray<FName> GetCanvasNames(const ULevel* InLevel);
 	
@@ -57,10 +65,6 @@ private:
 
 	FGeometryMaskLevelState& FindOrAddLevelState(const ULevel* InLevel);
 
-	void OnCanvasActivated(UGeometryMaskCanvas* InCanvas);
-	void OnCanvasDeactivated(UGeometryMaskCanvas* InCanvas);
-
-private:
 	friend class UGeometryMaskSubsystem;
 
 	TSharedPtr<FGeometryMaskSceneViewExtension> GeometryMaskSceneViewExtension;

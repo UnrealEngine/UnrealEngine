@@ -40,6 +40,14 @@ struct FAvaMask2DMaterialParameters
 {
 	GENERATED_BODY()
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAvaMask2DMaterialParameters() = default;
+	FAvaMask2DMaterialParameters(const FAvaMask2DMaterialParameters&) = default;
+	FAvaMask2DMaterialParameters(FAvaMask2DMaterialParameters&&) = default;
+	FAvaMask2DMaterialParameters& operator=(const FAvaMask2DMaterialParameters&) = default;
+	FAvaMask2DMaterialParameters& operator=(FAvaMask2DMaterialParameters&&) = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	AVALANCHEMASK_API bool HasSameParameters(const FAvaMask2DMaterialParameters& InOther) const;
 
 	/** Canvas/Channel name. */
@@ -51,12 +59,14 @@ struct FAvaMask2DMaterialParameters
 	TObjectPtr<UTexture> Texture = nullptr;
 
 	/** Multiplies the mask texture to determine which channel to read from. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	UPROPERTY()
-	EGeometryMaskColorChannel Channel = EGeometryMaskColorChannel::Red;
+	EGeometryMaskColorChannel Channel_DEPRECATED = EGeometryMaskColorChannel::Red;
 
 	/** Multiplies the mask texture to determine which channel to read from. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	UPROPERTY()
-	FLinearColor ChannelAsVector = FLinearColor::Red;
+	FLinearColor ChannelAsVector_DEPRECATED = FLinearColor::Red;
 
 	/** Whether the mask result should be inverted when applied. This is stored in the material as a float to allow runtime modification. */
 	UPROPERTY()
@@ -86,7 +96,11 @@ struct FAvaMask2DMaterialParameters
 	bool StoreFromMaterial(const UMaterialInterface* InMaterial);
 
 	/** Set current values from the input material and named parameters, return true if successful. */
+	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed. Use the overload without the Channel Parameter")
 	bool SetFromMaterial(const UMaterialInterface* InMaterial, const FMaterialParameterInfo& InTextureParameter, const FMaterialParameterInfo& InChannelParameter, const FMaterialParameterInfo& InInvertParameter, const FMaterialParameterInfo& InBaseOpacityParameter, const FMaterialParameterInfo& InPaddingParameter, const FMaterialParameterInfo& InFeatherParameter);
+
+	/** Set current values from the input material and named parameters, return true if successful. */
+	bool SetFromMaterial(const UMaterialInterface* InMaterial, const FMaterialParameterInfo& InTextureParameter, const FMaterialParameterInfo& InInvertParameter, const FMaterialParameterInfo& InBaseOpacityParameter, const FMaterialParameterInfo& InPaddingParameter, const FMaterialParameterInfo& InFeatherParameter);
 };
 
 /** Encapsulates all parameters to apply to a given modifier subject. */

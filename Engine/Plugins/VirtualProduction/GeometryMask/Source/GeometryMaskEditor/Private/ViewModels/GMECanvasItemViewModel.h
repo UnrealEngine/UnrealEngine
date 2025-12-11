@@ -38,7 +38,6 @@ public:
 	const FGeometryMaskCanvasId& GetCanvasId() const;
 	FName GetCanvasName() const;
 	const FText& GetCanvasInfo() const;
-	const EGeometryMaskColorChannel GetColorChannel() const { return ColorChannel; }
 	const UTexture* GetCanvasTexture() const;
 	float GetMemoryUsage();
 
@@ -48,7 +47,6 @@ private:
 private:
 	FGeometryMaskCanvasId CanvasId;
 	FText InfoText;
-	EGeometryMaskColorChannel ColorChannel;
 	TWeakObjectPtr<const UGeometryMaskCanvas> CanvasWeak;
 	TWeakObjectPtr<UTexture> CanvasTextureWeak;
 	int32 KnownReaderCount;

@@ -15,7 +15,6 @@ DECLARE_GPU_STAT_NAMED(GeometryMaskJFtoDF, TEXT("GeometryMaskJFtoDF"));
 
 namespace UE::GeometryMask::Private
 {
-	static constexpr int32 MaxNumChannels = 4;
 	static constexpr int32 NumNeighbors = 8;
 	static constexpr int32 MaxSteps = 13;
 
@@ -57,7 +56,7 @@ class FGeometryMaskJFInitCSBase : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FGeometryMaskJFInitCSBase, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_ARRAY(FVector4f, Offsets, [UE::GeometryMask::Private::MaxNumChannels * (UE::GeometryMask::Private::NumNeighbors + 1)])
+		SHADER_PARAMETER_ARRAY(FVector4f, Offsets, [UE::GeometryMask::MaxNumChannels * (UE::GeometryMask::Private::NumNeighbors + 1)])
 		SHADER_PARAMETER(FIntPoint, InputDimensions)
 		SHADER_PARAMETER(FVector2f, OneOverInputDimensions)
 		SHADER_PARAMETER(FVector2f, UVRatioAdjustment)
@@ -207,8 +206,8 @@ IMPLEMENT_SHADER_TYPE(template<>, FGeometryMaskJFtoDFCS4, TEXT("/Plugin/Geometry
 
 FGeometryMaskPostProcessParameters_DistanceField::FGeometryMaskPostProcessParameters_DistanceField()
 {
-	bPerChannelCalculateDF.Init(false, 4);
-	PerChannelRadius.Init(0.0, 4);
+	bPerChannelCalculateDF.Init(false, UE::GeometryMask::MaxNumChannels);
+	PerChannelRadius.Init(0.0, UE::GeometryMask::MaxNumChannels);
 }
 
 FGeometryMaskPostProcess_DistanceField::FGeometryMaskPostProcess_DistanceField(const FGeometryMaskPostProcessParameters_DistanceField& InParameters)
@@ -265,7 +264,7 @@ void FGeometryMaskPostProcess_DistanceField::Execute_RenderThread(
 		FIntVector4 ChannelMap(ForceInitToZero);
 		{
 			int32 ActiveChannelIdx = 0;
-			for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::Private::MaxNumChannels; ++ChannelIdx)
+			for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
 			{
 				for (int32 ChannelMaskIdx = ActiveChannelIdx; ChannelMaskIdx < Parameters.bPerChannelCalculateDF.Num(); ++ChannelMaskIdx)
 				{
@@ -283,7 +282,7 @@ void FGeometryMaskPostProcess_DistanceField::Execute_RenderThread(
 
 		// Used to calculate step size per-channel
 		FIntVector4 SizeFromRadius;
-		for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::Private::MaxNumChannels; ++ChannelIdx)
+		for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
 		{
 			SizeFromRadius[ChannelIdx] = Parameters.PerChannelRadius[ChannelIdx];
 		}
@@ -324,19 +323,19 @@ void FGeometryMaskPostProcess_DistanceField::Execute_RenderThread(
 				StepComputeShader = StepComputeShader1;
 				OutputComputeShader = OutputComputeShader1;
 			}
-			else if (NumActiveChannels == 2)
+			else if (UE::GeometryMask::MaxNumChannels >= 2 && NumActiveChannels == 2)
 			{
 				InitComputeShader = InitComputeShader2;
 				StepComputeShader = StepComputeShader2;
 				OutputComputeShader = OutputComputeShader2;
 			}
-			else if (NumActiveChannels == 3)
+			else if (UE::GeometryMask::MaxNumChannels >= 3 && NumActiveChannels == 3)
 			{
 				InitComputeShader = InitComputeShader3;
 				StepComputeShader = StepComputeShader3;
 				OutputComputeShader = OutputComputeShader3;
 			}
-			else if(NumActiveChannels == 4)
+			else if(UE::GeometryMask::MaxNumChannels == 4 && NumActiveChannels == 4)
 			{
 				InitComputeShader = InitComputeShader4;
 				StepComputeShader = StepComputeShader4;
@@ -522,7 +521,7 @@ void FGeometryMaskPostProcess_DistanceField::Execute_RenderThread(
 				FGeometryMaskJFtoDFCSBase::FParameters* PassParameters = GraphBuilder.AllocParameters<FGeometryMaskJFtoDFCSBase::FParameters>();
 				{
 					FVector4f StepDistanceMultipliers;
-					for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::Private::MaxNumChannels; ++ChannelIdx)
+					for (int32 ChannelIdx = 0; ChannelIdx < UE::GeometryMask::MaxNumChannels; ++ChannelIdx)
 					{
 						const float Radius = Parameters.bPerChannelCalculateDF[ChannelIdx] ? FMath::Max(1, Parameters.PerChannelRadius[ChannelIdx]) : InputSize.GetMax();
 						StepDistanceMultipliers[ChannelIdx] = static_cast<float>(InputSize.GetMax()) / Radius; 

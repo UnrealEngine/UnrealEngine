@@ -271,8 +271,7 @@ void UAvaMaskEditorMode::OnSelectionChanged(const UTypedElementSelectionSet* InS
 	if (InSelectionSet)
 	{
 		PreviewCanvasId.ResetToNone();
-		PreviewCanvasChannel = EGeometryMaskColorChannel::None;
-		
+
 		if (const UTypedElementSelectionSet* SelectionSet = WeakActorSelectionSet.Get())
 		{
 			TArray<UObject*> AllSelected = SelectionSet->GetSelectedObjects();
@@ -300,7 +299,6 @@ void UAvaMaskEditorMode::OnSelectionChanged(const UTypedElementSelectionSet* InS
 					}
 
 					PreviewCanvasId = SelectedMaskCanvas->GetCanvasId();
-					PreviewCanvasChannel = SelectedMaskCanvas->GetColorChannel();
 				}
 			}
 			else
@@ -342,7 +340,6 @@ void UAvaMaskEditorMode::UpdatePreviewWidget()
 	if (CanvasPreviewWidget.IsValid())
 	{
 		CanvasPreviewWidget->SetCanvasId(PreviewCanvasId);
-		CanvasPreviewWidget->SetColorChannel(PreviewCanvasChannel);
 	}
 }
 
@@ -371,7 +368,6 @@ bool UAvaMaskEditorMode::AddMaskToSelected(const TArray<AActor*>& InMaskingActor
 
 	const UGeometryMaskCanvas* ParentCanvas = GetCanvasReferencedByActor(ParentActor);
 	const FName ChannelName = ParentMaskReadModifier->GetChannel();
-	const EGeometryMaskColorChannel ColorChannel = ParentCanvas ? ParentCanvas->GetColorChannel() : EGeometryMaskColorChannel::Red;
 
 	for (AActor* PlacedActor : InMaskingActors)
 	{
@@ -391,7 +387,6 @@ bool UAvaMaskEditorMode::AddMaskToSelected(const TArray<AActor*>& InMaskingActor
 			}
 
 			PreviewCanvasId = FGeometryMaskCanvasId(ParentActor->GetLevel(), ChannelName);
-			PreviewCanvasChannel = ColorChannel;
 		}
 	}
 		
