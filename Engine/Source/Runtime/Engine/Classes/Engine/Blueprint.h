@@ -444,6 +444,10 @@ class UBlueprint : public UBlueprintCore, public IBlueprintPropertyGuidProvider
 	UPROPERTY(transient)
 	uint8 bQueuedForCompilation : 1 ;
 
+	/** If set to true, prevent MarkBlueprintAsStructurallyModified to do its job. Use that only when you will call MarkBlueprintAsStructurallyModified or equivalent later. */
+	UPROPERTY(transient)
+	uint8 bSuppressStructurallyModified :1 = false;
+
 	/**whether or not you want to continuously rerun the construction script for an actor as you drag it in the editor, or only when the drag operation is complete*/
 	UPROPERTY(EditAnywhere, Category=BlueprintOptions)
 	uint8 bRunConstructionScriptOnDrag : 1;
