@@ -8,8 +8,8 @@
 #include "Logging/StructuredLog.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
+#include "Trace/UdpMessagingTrace.h"
 #include "UdpMessagingPrivate.h"
-#include "UdpMessagingTracing.h"
 
 
 namespace UE::UdpMessaging {
@@ -18,12 +18,15 @@ namespace UE::UdpMessaging {
 FSocketSender::FSocketSender(FSocket* InSocket, const TCHAR* InDescription, const FOptions& InOptions /* = FOptions() */)
 	: Socket(InSocket)
 	, SocketSubsystem(ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM))
+	, SocketAddr(SocketSubsystem->CreateInternetAddr())
 	, bStopping(false)
 	, WaitTime(InOptions.WaitTime)
 	, Description(InDescription)
 {
 	check(Socket != nullptr);
 	check(Socket->GetSocketType() == SOCKTYPE_Datagram);
+
+	Socket->GetAddress(*SocketAddr);
 
 	int32 NewSize = 0;
 	Socket->SetSendBufferSize(InOptions.SendBufferSize, NewSize);
@@ -60,7 +63,7 @@ bool FSocketSender::Send(
 	const TSharedRef<TArray<uint8>>& InData,
 	const FIPv4Endpoint& InRecipient,
 	bool bAllowSegmentation, /* = false */
-    bool bHighPriority /* = false */
+	bool bHighPriority /* = false */
 )
 {
 	if (!bStopping)

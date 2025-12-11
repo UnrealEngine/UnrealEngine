@@ -11,7 +11,7 @@
 #include "Transport/UdpSerializedMessage.h"
 #include "Shared/UdpMessagingSettings.h"
 #include "UdpMessageSegmenter.h"
-#include "UdpMessagingTracing.h"
+#include "Trace/UdpMessagingTrace.h"
 
 namespace UdpSerializeMessageTaskDetails
 {
@@ -146,6 +146,13 @@ void SerializeMessageV16_18(FArchive& Archive, const TSharedRef<IMessageContext,
 void FUdpSerializeMessageTask::DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	SCOPED_MESSAGING_TRACE(FUdpSerializeMessageTask_DoTask);
+
+#if UDPMESSAGINGTRACE_ENABLED
+	FUdpSerializedMessage::FTraceMetadata& TraceMetadata = SerializedMessage->GetTraceMetadata();
+	TraceMetadata.TypeInfo = MessageContext->GetMessageTypePathName();
+	TraceMetadata.SerializationStartTime = FUdpMessagingTime::Now();
+#endif
+
 	if (MessageContext->IsValid())
 	{
 		// Note that some complex values are serialized manually here, so that we can ensure
@@ -244,6 +251,10 @@ void FUdpSerializeMessageTask::DoTask(ENamedThreads::Type CurrentThread, const F
 	{
 		SerializedMessage->UpdateState(EUdpSerializedMessageState::Invalid);
 	}
+
+#if UDPMESSAGINGTRACE_ENABLED
+	TraceMetadata.SerializationEndTime = FUdpMessagingTime::Now();
+#endif
 
 	UE_LOG(LogUdpMessaging, Verbose, TEXT("Serialized %s from %s to %" INT64_FMT " bytes"), *MessageContext->GetMessageTypePathName().ToString(), *MessageContext->GetSender().ToString(), SerializedMessage->TotalSize());
 

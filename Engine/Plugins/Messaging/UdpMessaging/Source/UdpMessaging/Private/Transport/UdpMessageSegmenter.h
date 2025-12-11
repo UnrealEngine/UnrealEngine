@@ -6,6 +6,7 @@
 #include "Shared/UdpMessageSegment.h"
 #include "Shared/UdpMessagingTime.h"
 #include "Templates/SharedPointer.h"
+#include "Trace/UdpMessagingTrace.h"
 
 
 // IMessageContext forward declaration
@@ -100,7 +101,7 @@ public:
 	/**
 	 * Gets the number of segments that have been acknowledged. Always zero for unreliable messages
 	 *
-	 * @return Number of pending segments.
+	 * @return Number of acknowledged segments.
 	 */
 	uint32 GetAcknowledgedSegmentsCount() const
 	{
@@ -148,8 +149,12 @@ public:
 		return SegmentSize - GetDataSegmentHeaderSize();
 	}
 
-	/** Initializes the segmenter. */
-	void Initialize();
+	/**
+	 * Attempt to initialize an uninitialized segmenter.
+	 *
+	 * @return true if the segmenter was uninitialized and serialization is complete, false otherwise.
+	 */
+	bool TryInitialize();
 
 	/**
 	 * Checks whether all segments have been sent.
@@ -247,11 +252,16 @@ public:
 	 * Checks whether the serialization of the message to segment and send completed. The serialization may be performing asynchronously and can may succeed or fail. The message cannot be segmented
 	 * and sent until it was serialized sucessfully.
 	 * @return true if the message is serialization is done, false if it still serializing.
-	 * @see Initialize()
+	 * @see TryInitialize()
 	 * @see IsInvalid()
 	 * @see IsInitialized()
 	 */
 	bool IsMessageSerializationDone() const;
+
+#if UDPMESSAGINGTRACE_ENABLED
+	/** Once serialization completes, the processor passes in context we use to record facts about this message. */
+	void EmitPostInitializeTraceEvents(uint16 InSenderTraceId, uint16 InRecipientTraceId, int32 InMessageId);
+#endif
 
 private:
 	/** Used to seek and output portions of SerializedMessage. */

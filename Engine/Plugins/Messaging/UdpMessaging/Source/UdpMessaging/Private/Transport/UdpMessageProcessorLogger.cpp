@@ -431,7 +431,7 @@ namespace UE::UdpMessaging::Private
 		TStringBuilder<512> Builder;
 		Builder.Append(Stat.Endpoint.ToString());
 		Builder.Append(TEXT(","));
-		Builder.Appendf(TEXT("%.3f"), Stat.LastSegmentReceivedTime.RawValue);
+		Builder.Appendf(TEXT("%s"), *Stat.LastSegmentReceivedTime.EstimatedLocalDateTime().ToString());
 		Builder.Append(TEXT(","));
 		Builder.Append(Stat.NodeId.ToString());
 		Builder.Append(TEXT(","));

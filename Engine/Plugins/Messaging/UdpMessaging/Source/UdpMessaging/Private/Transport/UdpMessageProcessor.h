@@ -22,7 +22,9 @@
 #include "Shared/UdpMessagingTime.h"
 #include "UdpMessageSegmenter.h"
 #include "UdpMessagingPrivate.h"
-#include "UdpMessagingTracing.h"
+#include "Trace/UdpMessagingTrace.h"
+
+#include <atomic>
 
 
 class IMessageContext;
@@ -160,7 +162,7 @@ class FUdpMessageProcessor
 		uint16 MaxSegmentSize;
 
 		/** Holds the collection of reassembled messages. */
-		TMap<int32, TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>> ReassembledMessages;
+		TMap<int32, TSharedPtr<FUdpReassembledMessage>> ReassembledMessages;
 
 		/** Holds the collection of message segmenters. */
 		TMap<int32, TSharedPtr<FUdpMessageSegmenter>> Segmenters;
@@ -216,6 +218,11 @@ class FUdpMessageProcessor
 
 		/** Various transport statistics for this endpoint */
 		FMessageTransportStatistics Statistics;
+
+#if UDPMESSAGINGTRACE_ENABLED
+		/** ID used for trace events. */
+		uint16 NodeTraceId;
+#endif
 
 		/** Default constructor. */
 		FNodeInfo();
@@ -386,8 +393,9 @@ class FUdpMessageProcessor
 		/**
 		 * For a given list of segments to acknowledge record how long it took to receive a response and update our
 		 * average round trip time. We also use this opportunity to calculate any loss and update our window size.
+		 * @return true if the message has been fully acknowledged, false otherwise.
 		 */
-		void MarkAcks(int32 MessageId, const TArray<uint32>& Segments, const FUdpMessagingTime InCurrentTime)
+		bool MarkAcks(int32 MessageId, const TArray<uint32>& Segments, const FUdpMessagingTime InCurrentTime)
 		{
 			TSharedPtr<FUdpMessageSegmenter> Segmenter = MarkAcksOnSegmenter(MessageId, Segments, InCurrentTime);
 			FTimespan MaxSpan(0);
@@ -415,6 +423,15 @@ class FUdpMessageProcessor
 
 			const uint32 LostSegmentCount = ExpireSegments(InCurrentTime);
 			ComputeWindowSize(Acks, LostSegmentCount);
+
+			if (Segmenter)
+			{
+				return Segmenter->IsSendingComplete() && Segmenter->AreAcknowledgementsComplete();
+			}
+			else
+			{
+				return false;
+			}
 		}
 
 		/**
@@ -530,18 +547,26 @@ class FUdpMessageProcessor
 	struct FInboundSegment
 	{
 		/** Holds the segment data. */
-		TSharedPtr<FArrayReader, ESPMode::ThreadSafe> Data;
+		TSharedPtr<FArrayReader> Data;
 
 		/** Holds the sender's network endpoint. */
 		FIPv4Endpoint Sender;
 
-		/** Default constructor. */
-		FInboundSegment() { }
+#if UDPMESSAGINGTRACE_ENABLED
+		const FUdpMessagingTime EnqueueTime;
+#endif
 
 		/** Creates and initializes a new instance. */
-		FInboundSegment(const TSharedPtr<FArrayReader, ESPMode::ThreadSafe>& InData, const FIPv4Endpoint& InSender)
+		FInboundSegment(
+			const TSharedPtr<FArrayReader>& InData,
+			const FIPv4Endpoint& InSender,
+			FUdpMessagingTime InEnqueueTime
+		)
 			: Data(InData)
 			, Sender(InSender)
+#if UDPMESSAGINGTRACE_ENABLED
+			, EnqueueTime(InEnqueueTime)
+#endif
 		{ }
 	};
 
@@ -550,28 +575,37 @@ class FUdpMessageProcessor
 	struct FOutboundMessage
 	{
 		/** Holds the serialized message. */
-		TSharedPtr<FUdpSerializedMessage, ESPMode::ThreadSafe> SerializedMessage;
+		TSharedPtr<FUdpSerializedMessage> SerializedMessage;
 
 		/** Holds the recipients. */
 		TArray<FGuid> RecipientIds;
 
 		EMessageFlags MessageFlags;
 
-		/** Default constructor. */
-		FOutboundMessage() { }
+#if UDPMESSAGINGTRACE_ENABLED
+		const FUdpMessagingTime EnqueueTime;
+#endif
 
 		/** Creates and initializes a new instance. */
-		FOutboundMessage(TSharedPtr<FUdpSerializedMessage, ESPMode::ThreadSafe> InSerializedMessage, const TArray<FGuid>& InRecipientIds, EMessageFlags InFlags)
+		FOutboundMessage(
+			const TSharedRef<FUdpSerializedMessage>& InSerializedMessage,
+			const TArray<FGuid>& InRecipientIds,
+			EMessageFlags InFlags,
+			FUdpMessagingTime InEnqueueTime
+		)
 			: SerializedMessage(InSerializedMessage)
 			, RecipientIds(InRecipientIds)
 			, MessageFlags(InFlags)
+#if UDPMESSAGINGTRACE_ENABLED
+			, EnqueueTime(InEnqueueTime)
+#endif
 		{ }
 	};
 
 	bool FillDataChunk(FUdpMessageSegment::FDataChunk& OutDataChunk, FNodeInfo& NodeInfo, TSharedPtr<FUdpMessageSegmenter>& Segmenter, int32 MessageId);
 
-	/** Returns an initialized segment ready for sending or ready to receive ack. */
-	TSharedPtr<FUdpMessageSegmenter>* GetInitializedSegmenter(FNodeInfo& NodeInfo, int32 MessageId);
+	/** Returns the specified segmenter if valid, and attempts to initialize it if necessary. */
+	TSharedPtr<FUdpMessageSegmenter>* GetSegmenter(FNodeInfo& NodeInfo, int32 MessageId);
 
 	int32 ClampMaxSegments(int32 MaxSegments, const TSharedPtr<FUdpMessageSegmenter>& Segmenter, const FNodeInfo& NodeInfo) const;
 
@@ -905,12 +939,12 @@ protected:
 	 * @param ReassembledMessage The message to deliver.
 	 * @param NodeInfo Details of the node that sent the message.
 	 */
-	void TryDeliverMessage(const TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage, FNodeInfo& NodeInfo);
+	void TryDeliverMessage(const TSharedPtr<FUdpReassembledMessage>& ReassembledMessage, FNodeInfo& NodeInfo);
 
 	/**
 	 * Lookup the reassembled message type and try to determine the source struct type.
 	 */
-	bool LookupAndCacheMessageType(TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage);
+	bool LookupAndCacheMessageType(TSharedPtr<FUdpReassembledMessage>& ReassembledMessage);
 
 	/**
 	 * Removes the specified node from the list of known remote endpoints.
@@ -1023,6 +1057,9 @@ private:
 	/** Checks all known nodes to see if any have both segmenters and send windows ready to transmit. */
 	bool MoreToSend();
 
+	/** Increments and returns the running message ID, bounding it to be non-negative. */
+	int32 AssignNextMessageId();
+
 	/** Consume an Outbound Message for processing. */
 	void ConsumeOneOutboundMessage(const FOutboundMessage& OutboundMessage);
 
@@ -1058,6 +1095,14 @@ private:
 
 	/** Indicate if we added new nodes during this frame. */
 	bool bAddedNewKnownNodes = false;
+
+#if UDPMESSAGINGTRACE_ENABLED
+	/** FNodeInfo trace ID. 0 == invalid. */
+	static std::atomic<uint16> NextNodeTraceId;
+
+	/** Holds the local node trace ID. */
+	uint16 LocalNodeTraceId;
+#endif
 
 	/** Holds the local node identifier. */
 	FGuid LocalNodeId;

@@ -108,29 +108,33 @@ bool FUdpMessageSegmenter::GetPendingSegment(uint32 InSegment, TArray<uint8>& Ou
 }
 
 
-void FUdpMessageSegmenter::Initialize()
+bool FUdpMessageSegmenter::TryInitialize()
 {
-	if (MessageReader != nullptr)
+	if (!ensureMsgf(!IsInitialized(), TEXT("Tried to initialize an already initialized segmenter")))
 	{
-		return;
+		return false;
 	}
 
-	if (SerializedMessage->GetState() == EUdpSerializedMessageState::Complete)
+	if (SerializedMessage->GetState() != EUdpSerializedMessageState::Complete)
 	{
-		MessageReader = SerializedMessage->CreateReader();
-		PendingSendSegmentsCount = (MessageReader->TotalSize() + GetSegmentPayloadSize() - 1) / GetSegmentPayloadSize();
-		PendingSendSegments.Init(true, PendingSendSegmentsCount);
-		if (EnumHasAnyFlags(GetMessageFlags(), EMessageFlags::Reliable))
-		{
-			AcknowledgeSegments.Init(false, PendingSendSegmentsCount);
-		}
-		else
-		{
-			// Acks for unreliable messages are always zero
-			AcknowledgeSegments.Init(false, 0);
-		}		
-		AcknowledgeSegmentsCount = 0;
+		return false;
 	}
+
+	MessageReader = SerializedMessage->CreateReader();
+	PendingSendSegmentsCount = (MessageReader->TotalSize() + GetSegmentPayloadSize() - 1) / GetSegmentPayloadSize();
+	PendingSendSegments.Init(true, PendingSendSegmentsCount);
+	if (EnumHasAnyFlags(GetMessageFlags(), EMessageFlags::Reliable))
+	{
+		AcknowledgeSegments.Init(false, PendingSendSegmentsCount);
+	}
+	else
+	{
+		// Acks for unreliable messages are always zero
+		AcknowledgeSegments.Init(false, 0);
+	}
+	AcknowledgeSegmentsCount = 0;
+
+	return true;
 }
 
 
@@ -272,3 +276,43 @@ bool FUdpMessageSegmenter::WasRetransmitted(uint32 SegmentId) const
 
 	return RetransmittedSegments.Contains(SegmentId);
 }
+
+#if UDPMESSAGINGTRACE_ENABLED
+void FUdpMessageSegmenter::EmitPostInitializeTraceEvents(uint16 InSenderTraceId, uint16 InRecipientTraceId, int32 InMessageId)
+{
+	const TVariant<FName, FTopLevelAssetPath> TypeInfo(
+		TInPlaceType<FTopLevelAssetPath>(), SerializedMessage->GetTraceMetadata().TypeInfo);
+
+	TRACE_UDPMESSAGING_MESSAGE_TYPEINFO(
+		InSenderTraceId,
+		InRecipientTraceId,
+		InMessageId,
+		TypeInfo
+	);
+
+	TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+		SerializedMessage->GetTraceMetadata().SerializationStartTime.Cycles,
+		InSenderTraceId,
+		InRecipientTraceId,
+		InMessageId,
+		UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::BeginSerialize
+	);
+
+	TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+		SerializedMessage->GetTraceMetadata().SerializationEndTime.Cycles,
+		InSenderTraceId,
+		InRecipientTraceId,
+		InMessageId,
+		UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::EndSerialize
+	);
+
+	TRACE_UDPMESSAGING_MESSAGE_SUMMARY(
+		InSenderTraceId,
+		InRecipientTraceId,
+		InMessageId,
+		GetMessageSize(),
+		GetSegmentCount(),
+		GetMessageFlags()
+	);
+}
+#endif // #if UDPMESSAGINGTRACE_ENABLED

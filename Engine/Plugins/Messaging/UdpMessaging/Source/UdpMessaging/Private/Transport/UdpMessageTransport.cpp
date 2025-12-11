@@ -12,17 +12,15 @@
 #include "Shared/UdpMessagingSettings.h"
 #include "Tasks/Task.h"
 #include "Tasks/TaskConcurrencyLimiter.h"
+#include "Trace/UdpMessagingTrace.h"
 #include "Transport/UdpReassembledMessage.h"
 #include "Transport/UdpDeserializedMessage.h"
 #include "Transport/UdpMessageProcessor.h"
-#include "UdpMessageProcessor.h"
 
 #if PLATFORM_DESKTOP
 #include "UdpMessageProcessorLogger.h"
 #endif
 
-/* FUdpMessageTransport structors
- *****************************************************************************/
 
 TAutoConsoleVariable<int32> CVarMaxRetriesForBadEndpoint(
 	TEXT("MessageBus.UDP.MaxRetriesForBadEndpoint"),
@@ -469,6 +467,15 @@ void FUdpMessageTransport::HandleProcessorMessageReassembled(FUdpReassembledMess
 	auto DeserializeReassembledMessage = [DeserializedMessage = MoveTemp(DeserializedMessage), TransportHandler = this->TransportHandler, ReassembledMessagePtr = MoveTemp(ReassembledMessagePtr), NodeId](uint32 Slot)
 	{
 		const FUdpReassembledMessage& ReassembledMessage = *ReassembledMessagePtr.Get();
+
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			FPlatformTime::Cycles64(),
+			ReassembledMessage.GetTraceMetadata().SenderShortId,
+			ReassembledMessage.GetTraceMetadata().RecipientShortId,
+			ReassembledMessage.GetTraceMetadata().MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::BeginDeserialize
+		);
+
 		if (DeserializedMessage->Deserialize(ReassembledMessage))
 		{
 			TransportHandler->ReceiveTransportMessage(DeserializedMessage, NodeId);
@@ -479,14 +486,22 @@ void FUdpMessageTransport::HandleProcessorMessageReassembled(FUdpReassembledMess
 			FString TypeInfoStr = TypeInfo.IsValid() ? TypeInfo->GetName() : TEXT("UNKNOWN TYPE");
 			UE_LOG(LogUdpMessaging, Verbose, TEXT("Failed to deserialize message of type %s from %s"), *TypeInfoStr, *NodeId.ToString());
 		}
+
 		// We always mark the message as delivered even if we can't deserialize it. There may be some messages that can't be deserialized because of missing type information.
 		ReassembledMessagePtr->MarkDelivered();
+
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			FPlatformTime::Cycles64(),
+			ReassembledMessage.GetTraceMetadata().SenderShortId,
+			ReassembledMessage.GetTraceMetadata().RecipientShortId,
+			ReassembledMessage.GetTraceMetadata().MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Delivered
+		);
 	};
 
 	if (DeserializationTasks)
 	{
 		// The user has asked for async deserialization.  Dispatch the task.
-		// 
 		DeserializationTasks->Push(UE_SOURCE_LOCATION, MoveTemp(DeserializeReassembledMessage));
 	}
 	else

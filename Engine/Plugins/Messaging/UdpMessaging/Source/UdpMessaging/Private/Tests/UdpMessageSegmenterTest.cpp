@@ -39,10 +39,11 @@ void RunSegmentationTest(FAutomationTestBase& Test, uint32 MessageSize, uint16 S
 	// create and initialize segmenter
 	const uint16 SegmentSize = IntCastChecked<uint16>((uint32)SegmentPayloadSize + FUdpMessageSegmenter::GetDataSegmentHeaderSize());
 	FUdpMessageSegmenter Segmenter = FUdpMessageSegmenter(Message, SegmentSize);
-	Segmenter.Initialize();
+
+	const bool bInitializeResult = Segmenter.TryInitialize();
+	Test.TestTrue(TEXT("Attempting to initialize the segmenter succeeds"), bInitializeResult);
 
 	Test.TestEqual(TEXT("Our calculation of segment count must match the segmenter"), Segmenter.GetSegmentCount(), NumSegments);
-
 
 	// invariants
 	{

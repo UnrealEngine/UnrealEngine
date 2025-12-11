@@ -5,6 +5,7 @@
 #include "IMessageContext.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "Shared/UdpMessagingTime.h"
+#include "Trace/UdpMessagingTrace.h"
 #include "UdpMessagingPrivate.h"
 
 // IMessageContext forward declaration
@@ -359,6 +360,26 @@ public:
 	{
 		TypeInfo = MoveTemp(InTypeInfo);
 	}
+
+#if UDPMESSAGINGTRACE_ENABLED
+	struct FTraceMetadata
+	{
+		uint16 SenderShortId = 0;
+		uint16 RecipientShortId = 0;
+		int32 MessageId = 0;
+	};
+
+	const FTraceMetadata& GetTraceMetadata() const
+	{
+		return TraceMetadata;
+	}
+
+	FTraceMetadata& GetTraceMetadata()
+	{
+		return TraceMetadata;
+	}
+#endif
+
 private:
 	/** Holds the message's type information. */
 	TWeakObjectPtr<UScriptStruct> TypeInfo;
@@ -404,4 +425,8 @@ private:
 
 	/** Indicates whether or not this message is malformed. */
 	bool bIsMalformed = false;
+
+#if UDPMESSAGINGTRACE_ENABLED
+	FTraceMetadata TraceMetadata;
+#endif
 };

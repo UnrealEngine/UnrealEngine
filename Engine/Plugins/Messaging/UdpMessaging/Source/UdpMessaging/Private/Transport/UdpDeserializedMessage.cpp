@@ -12,7 +12,7 @@
 #include "Shared/UdpMessagingSettings.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "UdpMessagingTracing.h"
+#include "Trace/UdpMessagingTrace.h"
 
 /* FUdpDeserializedMessage structors
 *****************************************************************************/

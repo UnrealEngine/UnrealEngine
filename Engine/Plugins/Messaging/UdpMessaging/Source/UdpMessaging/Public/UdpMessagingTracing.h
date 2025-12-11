@@ -2,13 +2,8 @@
 
 #pragma once
 
-#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Misc/CoreMiscDefines.h"
 
-namespace UE::Trace { class FChannel; }
+UE_DEPRECATED_HEADER(5.8, "SCOPED_MESSAGING_TRACE and MessagingChannel are now exported by MessagingTrace.h in the Messaging module.")
 
-#if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
-UE_TRACE_CHANNEL_EXTERN(MessagingChannel, UDPMESSAGING_API);
-#define SCOPED_MESSAGING_TRACE(TraceName) TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(TraceName, MessagingChannel)
-#else
-#define SCOPED_MESSAGING_TRACE(TraceName)
-#endif
+#include "MessagingTrace.h"

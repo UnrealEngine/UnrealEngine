@@ -11,6 +11,7 @@
 
 
 class FEvent;
+class FInternetAddr;
 class FRunnableThread;
 class FSocket;
 class ISocketSubsystem;
@@ -101,6 +102,9 @@ public:
 		bool bHighPriority = false
 	);
 
+	/** Get the address to which this socket is bound. */
+	const TSharedRef<FInternetAddr>& GetAddress() const { return SocketAddr; }
+
 	/** If send segmentation offload is enabled, returns the max datagram payload. Otherwise 0. */
 	uint16 GetSegmentOffloadSize() const { return SegmentOffloadSize; }
 
@@ -147,6 +151,9 @@ private:
 
 	/** Cached pointer to the platform socket subsystem. */
 	ISocketSubsystem* SocketSubsystem;
+
+	/** Cached socket binding address. */
+	TSharedRef<FInternetAddr> SocketAddr;
 
 	/** Flag indicating that the thread is stopping. */
 	std::atomic<bool> bStopping;

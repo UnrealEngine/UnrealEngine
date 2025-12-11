@@ -13,6 +13,7 @@
 #include "UdpMessagingPrivate.h"
 #include "Shared/SocketSender.h"
 #include "Shared/UdpMessagingSettings.h"
+#include "Trace/UdpMessagingTrace.h"
 #include "Transport/UdpMessageBeacon.h"
 #include "Transport/UdpMessageSegmenter.h"
 #include "Transport/UdpReassembledMessage.h"
@@ -24,6 +25,10 @@
 
 /* FUdpMessageHelloSender static initialization
  *****************************************************************************/
+
+#if UDPMESSAGINGTRACE_ENABLED
+std::atomic<uint16> FUdpMessageProcessor::NextNodeTraceId(1);
+#endif
 
 const int32 FUdpMessageProcessor::DeadHelloIntervals = 5;
 
@@ -252,7 +257,7 @@ bool FUdpMessageProcessor::EnqueueInboundSegment(const TSharedPtr<FArrayReader, 
 		return false;
 	}
 
-	InboundSegments.Enqueue(FInboundSegment(Data, InSender));
+	InboundSegments.Enqueue(Data, InSender, FUdpMessagingTime::Now());
 
 	WorkEvent->Trigger();
 
@@ -269,6 +274,8 @@ bool FUdpMessageProcessor::EnqueueOutboundMessage(const TSharedRef<IMessageConte
 	TMap<uint8, TArray<FGuid>> RecipientPerVersions = GetRecipientsPerProtocolVersion(Recipients);
 	for (const auto& RecipientVersion : RecipientPerVersions)
 	{
+		const FUdpMessagingTime EnqueueTime = FUdpMessagingTime::Now();
+
 		// Create a message to serialize using that protocol version
 		TSharedRef<FUdpSerializedMessage, ESPMode::ThreadSafe> SerializedMessage = MakeShared<FUdpSerializedMessage, ESPMode::ThreadSafe>(MessageFormat, RecipientVersion.Key, MessageContext->GetFlags());
 
@@ -276,7 +283,7 @@ bool FUdpMessageProcessor::EnqueueOutboundMessage(const TSharedRef<IMessageConte
 		TGraphTask<FUdpSerializeMessageTask>::CreateTask().ConstructAndDispatchWhenReady(MessageContext, SerializedMessage, WorkEvent);
 
 		// Enqueue the message
-		OutboundMessages.Enqueue(FOutboundMessage(SerializedMessage, RecipientVersion.Value, MessageContext->GetFlags()));
+		OutboundMessages.Enqueue(SerializedMessage, RecipientVersion.Value, MessageContext->GetFlags(), EnqueueTime);
 	}
 
 	return true;
@@ -355,6 +362,14 @@ bool FUdpMessageProcessor::Init()
 		SocketSender = MakeUnique<UE::UdpMessaging::FSocketSender>(Socket, TEXT("FUdpMessageProcessor.Sender"), SenderOpts);
 
 		Beacon = MakeUnique<FUdpMessageBeacon>(SocketSender.Get(), LocalNodeId, MulticastEndpoint);
+
+#if UDPMESSAGINGTRACE_ENABLED
+		LocalNodeTraceId = NextNodeTraceId++;
+#endif
+
+		TRACE_UDPMESSAGING_DISCOVERED_NODE(
+			LocalNodeTraceId, 0, LocalNodeId, FIPv4Endpoint(SocketSender->GetAddress()), UDP_MESSAGING_TRANSPORT_PROTOCOL_VERSION
+		);
 
 		// Current protocol version 18
 		SupportedProtocolVersions.Add(UDP_MESSAGING_TRANSPORT_PROTOCOL_VERSION);
@@ -512,9 +527,10 @@ void FUdpMessageProcessor::ConsumeInboundSegments()
 	const FTimespan MaxWorkTimespan = FTimespan::FromMilliseconds(5);
 	const FUdpMessagingTime EndWorkTime = FUdpMessagingTime::Now() + MaxWorkTimespan;
 
-	FInboundSegment Segment;
-	while (InboundSegments.Dequeue(Segment))
+	while (TOptional<FInboundSegment> SegmentOptional = InboundSegments.Dequeue())
 	{
+		FInboundSegment& Segment = SegmentOptional.GetValue();
+
 		// quick hack for TTP# 247103
 		if (!Segment.Data.IsValid())
 		{
@@ -536,8 +552,14 @@ void FUdpMessageProcessor::ConsumeInboundSegments()
 
 			if (!NodeInfo.NodeId.IsValid())
 			{
+#if UDPMESSAGINGTRACE_ENABLED
+				NodeInfo.NodeTraceId = NextNodeTraceId++;
+#endif
 				NodeInfo.NodeId = Header.SenderNodeId;
 				NodeInfo.ProtocolVersion = Header.ProtocolVersion;
+
+				TRACE_UDPMESSAGING_DISCOVERED_NODE(NodeInfo.NodeTraceId, LocalNodeTraceId,
+					NodeInfo.NodeId, Segment.Sender, NodeInfo.ProtocolVersion);
 
 				const uint16 MaxSegmentSizeV10_V17 = 2048 - UE::UdpMessaging::PacketHeaderBytes;
 				const uint16 MaxSegmentSize = GetDefault<UUdpMessagingSettings>()->GetMaxPacketSize()
@@ -619,6 +641,17 @@ void FUdpMessageProcessor::ConsumeInboundSegments()
 	}
 }
 
+int32 FUdpMessageProcessor::AssignNextMessageId()
+{
+	++LastSentMessage;
+	if (LastSentMessage < 0)
+	{
+		// Prevent negative message ids
+		LastSentMessage = 0;
+	}
+	return LastSentMessage;
+}
+
 void FUdpMessageProcessor::ConsumeOneOutboundMessage(const FOutboundMessage& OutboundMessage)
 {
 	const auto FindNodeWithLog = [this](const FGuid &Id)
@@ -638,38 +671,56 @@ void FUdpMessageProcessor::ConsumeOneOutboundMessage(const FOutboundMessage& Out
 
 	const bool bIsReliable = EnumHasAnyFlags(OutboundMessage.MessageFlags, EMessageFlags::Reliable);
 
-	++LastSentMessage;
-	if (LastSentMessage < 0)
-	{
-		// Prevent negative message ids
-		LastSentMessage = 0;
-	}
+	const int32 MessageId = AssignNextMessageId();
 
 	for (FNodeInfo* RecipientNodeInfo : Recipients)
 	{
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			OutboundMessage.EnqueueTime.Cycles,
+			LocalNodeTraceId,
+			RecipientNodeInfo->NodeTraceId,
+			MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::EnqueueOutbound
+		);
+
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			FPlatformTime::Cycles64(),
+			LocalNodeTraceId,
+			RecipientNodeInfo->NodeTraceId,
+			MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::ConsumeOutbound
+		);
+
 		UE_LOG(LogUdpMessaging, VeryVerbose, TEXT("Passing %" INT64_FMT " byte message to be segment-sent %d to %s with id %s"),
 				OutboundMessage.SerializedMessage->TotalSize(),
-				LastSentMessage,
+				MessageId,
 				*RecipientNodeInfo->Endpoint.ToString(),
 				*RecipientNodeInfo->NodeId.ToString());
 
 		if (!bIsReliable && !RecipientNodeInfo->CanSendSegments())
 		{
 			// Discard unreliable messages that cannot be sent.
+			TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+				FPlatformTime::Cycles64(),
+				LocalNodeTraceId,
+				RecipientNodeInfo->NodeTraceId,
+				MessageId,
+				UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Discarded
+			);
 			continue;
 		}
 
 		TSharedPtr<FUdpMessageSegmenter> Segmenter = MakeShared<FUdpMessageSegmenter>(
 			OutboundMessage.SerializedMessage.ToSharedRef(), RecipientNodeInfo->MaxSegmentSize);
 
-		RecipientNodeInfo->Segmenters.Add(LastSentMessage, Segmenter);
+		RecipientNodeInfo->Segmenters.Add(MessageId, Segmenter);
 		if (bIsReliable)
 		{
-			RecipientNodeInfo->ReliableWorkQueue.Add(LastSentMessage);
+			RecipientNodeInfo->ReliableWorkQueue.Add(MessageId);
 		}
 		else
 		{
-			RecipientNodeInfo->UnreliableWorkQueue.Add(LastSentMessage);
+			RecipientNodeInfo->UnreliableWorkQueue.Add(MessageId);
 		}
 	}
 }
@@ -678,9 +729,9 @@ void FUdpMessageProcessor::ConsumeOutboundMessages()
 {
 	SCOPED_MESSAGING_TRACE(FUdpMessageProcessor_ConsumeOutputMessages);
 	
-	FOutboundMessage OutboundMessage;
-	while (OutboundMessages.Dequeue(OutboundMessage))
+	while (TOptional<FOutboundMessage> OutboundMessageOptional = OutboundMessages.Dequeue())
 	{
+		const FOutboundMessage& OutboundMessage = OutboundMessageOptional.GetValue();
 		ConsumeOneOutboundMessage(OutboundMessage);
 	}
 }
@@ -715,7 +766,18 @@ void FUdpMessageProcessor::ProcessAbortSegment(FInboundSegment& Segment, FNodeIn
 	FUdpMessageSegment::FAbortChunk AbortChunk;
 	AbortChunk.Serialize(*Segment.Data, NodeInfo.ProtocolVersion);
 
-	NodeInfo.Segmenters.Remove(AbortChunk.MessageId);
+	const int32 NumRemoved = NodeInfo.Segmenters.Remove(AbortChunk.MessageId);
+
+	if (NumRemoved)
+	{
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			FPlatformTime::Cycles64(),
+			LocalNodeTraceId,
+			NodeInfo.NodeTraceId,
+			AbortChunk.MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Discarded
+		);
+	}
 }
 
 
@@ -737,7 +799,17 @@ void FUdpMessageProcessor::ProcessAcknowledgeSegment(FInboundSegment& Segment, F
 		SendSegmenterStatsToListeners(AcknowledgeChunk.MessageId, NodeInfo.NodeId, Segmenter);
 	}
 
-	NodeInfo.Segmenters.Remove(AcknowledgeChunk.MessageId);
+	const int32 NumRemoved = NodeInfo.Segmenters.Remove(AcknowledgeChunk.MessageId);
+	if (NumRemoved)
+	{
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			FPlatformTime::Cycles64(),
+			LocalNodeTraceId,
+			NodeInfo.NodeTraceId,
+			AcknowledgeChunk.MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Complete
+		);
+	}
 
 	UE_LOG(LogUdpMessaging, Verbose, TEXT("Received Acknowledge for %d from %s"), AcknowledgeChunk.MessageId , *NodeInfo.NodeId.ToString());
 }
@@ -751,7 +823,17 @@ void FUdpMessageProcessor::ProcessAcknowledgeSegmentsSegment(FInboundSegment& Se
 	AcknowledgeChunk.Serialize(*Segment.Data, NodeInfo.ProtocolVersion);
 
 	UE_LOG(LogUdpMessaging, Verbose, TEXT("Received AcknowledgeSegments for %d from %s"), AcknowledgeChunk.MessageId, *NodeInfo.NodeId.ToString());
-	NodeInfo.MarkAcks(AcknowledgeChunk.MessageId, AcknowledgeChunk.Segments, FUdpMessagingTime::Now());
+	const bool bIsComplete = NodeInfo.MarkAcks(AcknowledgeChunk.MessageId, AcknowledgeChunk.Segments, FUdpMessagingTime::Now());
+	if (bIsComplete)
+	{
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			FPlatformTime::Cycles64(),
+			LocalNodeTraceId,
+			NodeInfo.NodeTraceId,
+			AcknowledgeChunk.MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Complete
+		);
+	}
 }
 
 
@@ -790,12 +872,19 @@ void FUdpMessageProcessor::ProcessDataSegment(FInboundSegment& Segment, FNodeInf
 		return;
 	}
 
-	TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage = NodeInfo.ReassembledMessages.FindOrAdd(DataChunk.MessageId);
+	TSharedPtr<FUdpReassembledMessage>& ReassembledMessage = NodeInfo.ReassembledMessages.FindOrAdd(DataChunk.MessageId);
 
 	// Reassemble message
 	if (!ReassembledMessage.IsValid())
 	{
-		ReassembledMessage = MakeShared<FUdpReassembledMessage, ESPMode::ThreadSafe>(NodeInfo.ProtocolVersion, DataChunk.MessageFlags, DataChunk.MessageSize, DataChunk.TotalSegments, DataChunk.Sequence, Segment.Sender);
+		ReassembledMessage = MakeShared<FUdpReassembledMessage>(
+			NodeInfo.ProtocolVersion,
+			DataChunk.MessageFlags,
+			DataChunk.MessageSize,
+			DataChunk.TotalSegments,
+			DataChunk.Sequence,
+			Segment.Sender
+		);
 
 		if (ReassembledMessage->IsMalformed())
 		{
@@ -806,6 +895,14 @@ void FUdpMessageProcessor::ProcessDataSegment(FInboundSegment& Segment, FNodeInf
 			ReassembledMessage.Reset();
 			return;
 		}
+
+#if UDPMESSAGINGTRACE_ENABLED
+		ReassembledMessage->GetTraceMetadata() = { .SenderShortId = NodeInfo.NodeTraceId, .RecipientShortId = LocalNodeTraceId, .MessageId = DataChunk.MessageId };
+#endif
+
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(Segment.EnqueueTime.Cycles, NodeInfo.NodeTraceId, LocalNodeTraceId, DataChunk.MessageId, UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::FirstSegmentEnqueueInbound);
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(FPlatformTime::Cycles64(), NodeInfo.NodeTraceId, LocalNodeTraceId, DataChunk.MessageId, UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::BeginReassembly);
+		TRACE_UDPMESSAGING_MESSAGE_SUMMARY(NodeInfo.NodeTraceId, LocalNodeTraceId, DataChunk.MessageId, DataChunk.MessageSize, DataChunk.TotalSegments, DataChunk.MessageFlags);
 	}
 
 	NodeInfo.Statistics.TotalBytesReceived += DataChunk.Data.Num();
@@ -841,6 +938,8 @@ void FUdpMessageProcessor::ProcessDataSegment(FInboundSegment& Segment, FNodeInf
 	{
 		return;
 	}
+
+	TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(FPlatformTime::Cycles64(), NodeInfo.NodeTraceId, LocalNodeTraceId, DataChunk.MessageId, UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::EndReassembly);
 
 	UE_LOG(LogUdpMessaging, Verbose, TEXT("FUdpMessageProcessor::ProcessDataSegment: Reassembled %d bytes message %s with %d for %s (%s)"),
 		ReassembledMessage->GetData().Num(),
@@ -984,8 +1083,15 @@ bool FUdpMessageProcessor::LookupAndCacheMessageType(TSharedPtr<FUdpReassembledM
 	}
 
 	FNameOrFTopLevel AssetPath = FUdpDeserializedMessage::PeekMessageTypeInfoName(*ReassembledMessage);
-	FString PathAsString = Visit([](auto&& Path) -> FString { return Path.ToString(); }, AssetPath);
 
+	TRACE_UDPMESSAGING_MESSAGE_TYPEINFO(
+		ReassembledMessage->GetTraceMetadata().SenderShortId,
+		ReassembledMessage->GetTraceMetadata().RecipientShortId,
+		ReassembledMessage->GetTraceMetadata().MessageId,
+		AssetPath
+	);
+
+	FString PathAsString = Visit([](auto&& Path) -> FString { return Path.ToString(); }, AssetPath);
 	if (TWeakObjectPtr<UScriptStruct>* TypeInfo = CachedTypeInfoMap.Find(PathAsString))
 	{
 		ReassembledMessage->SetMessageTypeInfo(*TypeInfo);
@@ -1004,7 +1110,7 @@ bool FUdpMessageProcessor::LookupAndCacheMessageType(TSharedPtr<FUdpReassembledM
 	return false;
 }
 
-void FUdpMessageProcessor::TryDeliverMessage(const TSharedPtr<FUdpReassembledMessage, ESPMode::ThreadSafe>& ReassembledMessage, FNodeInfo& NodeInfo)
+void FUdpMessageProcessor::TryDeliverMessage(const TSharedPtr<FUdpReassembledMessage>& ReassembledMessage, FNodeInfo& NodeInfo)
 {
 	// Do not deliver message while saving or garbage collecting since those deliveries will fail anyway...
 	if (ReassembledMessage->GetMessageTypeInfo() == nullptr && (UE::IsSavingPackage() || IsGarbageCollecting()))
@@ -1013,9 +1119,29 @@ void FUdpMessageProcessor::TryDeliverMessage(const TSharedPtr<FUdpReassembledMes
 		return;
 	}
 
+	TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+		FPlatformTime::Cycles64(),
+		NodeInfo.NodeTraceId,
+		LocalNodeTraceId,
+		ReassembledMessage->GetTraceMetadata().MessageId,
+		UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::PendingDelivery
+	);
+
 	if (NodeInfo.NodeId.IsValid())
 	{
 		MessageReassembledDelegate.ExecuteIfBound(ReassembledMessage, nullptr, NodeInfo.NodeId);
+	}
+	else
+	{
+		UE_LOG(LogUdpMessaging, Display, TEXT("Unable to deliver %s due to invalid NodeId"), *ReassembledMessage->Describe());
+
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			FPlatformTime::Cycles64(),
+			ReassembledMessage->GetTraceMetadata().SenderShortId,
+			ReassembledMessage->GetTraceMetadata().RecipientShortId,
+			ReassembledMessage->GetTraceMetadata().MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Discarded
+		);
 	}
 
 	// Mark the message pending delivery but do not remove it from the list yet, this is to prevent the double delivery of reliable message.
@@ -1251,7 +1377,7 @@ void FUdpMessageProcessor::UpdateKnownNodes()
 	}
 }
 
-TSharedPtr<FUdpMessageSegmenter>* FUdpMessageProcessor::GetInitializedSegmenter(FNodeInfo& NodeInfo, int32 MessageId)
+TSharedPtr<FUdpMessageSegmenter>* FUdpMessageProcessor::GetSegmenter(FNodeInfo& NodeInfo, int32 MessageId)
 {
 	TSharedPtr<FUdpMessageSegmenter>* FoundSegmenter = NodeInfo.Segmenters.Find(MessageId);
 	if (!FoundSegmenter)
@@ -1263,13 +1389,26 @@ TSharedPtr<FUdpMessageSegmenter>* FUdpMessageProcessor::GetInitializedSegmenter(
 	TSharedPtr<FUdpMessageSegmenter>& Segmenter = *FoundSegmenter;
 	if (!Segmenter->IsInitialized())
 	{
-		Segmenter->Initialize();
+		// This is essentially polling on the async serialization to complete.
+		if (Segmenter->TryInitialize())
+		{
+#if UDPMESSAGINGTRACE_ENABLED
+			Segmenter->EmitPostInitializeTraceEvents(LocalNodeTraceId, NodeInfo.NodeTraceId, MessageId);
+#endif
+		}
 	}
 
 	if (Segmenter->IsInvalid())
 	{
 		UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpMessageProcessor::GetInitializedSegments segmenter is invalid. Removing from send queue."));
 		NodeInfo.Segmenters.Remove(MessageId);
+		TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+			FPlatformTime::Cycles64(),
+			LocalNodeTraceId,
+			NodeInfo.NodeTraceId,
+			MessageId,
+			UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Discarded
+		);
 		return nullptr;
 	}
 
@@ -1331,7 +1470,7 @@ FSentSegmentInfo FUdpMessageProcessor::SendNextSegmentsForMessageId(
 	int32 MaxSegments /* = 1 */
 )
 {
-	TSharedPtr<FUdpMessageSegmenter>* FoundSegmenter = GetInitializedSegmenter(NodeInfo, MessageId);
+	TSharedPtr<FUdpMessageSegmenter>* FoundSegmenter = GetSegmenter(NodeInfo, MessageId);
 	if (!FoundSegmenter)
 	{
 		// It's possible that a segmenter was fully ack and removed from the segmenter list.
@@ -1349,6 +1488,13 @@ FSentSegmentInfo FUdpMessageProcessor::SendNextSegmentsForMessageId(
 			UE_LOG(LogUdpMessaging, Error,
 				TEXT("FUdpMessageProcessor::SendNextSegmentsForMessageId: Node %s initially asked for protocol version %d but changed to %d. Cannot deliver message %d"),
 				*NodeInfo.Endpoint.ToString(), Segmenter->GetProtocolVersion(), Header.ProtocolVersion, MessageId);
+			TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+				FPlatformTime::Cycles64(),
+				LocalNodeTraceId,
+				NodeInfo.NodeTraceId,
+				MessageId,
+				UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Discarded
+			);
 			NodeInfo.Segmenters.Remove(MessageId);
 			return FSentSegmentInfo(MessageId);
 		}
@@ -1424,6 +1570,13 @@ FSentSegmentInfo FUdpMessageProcessor::SendNextSegmentsForMessageId(
 			if (Segmenter->IsSendingComplete() && !bIsReliable)
 			{
 				// Not reliably sent so we don't need to wait for acks.
+				TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+					FPlatformTime::Cycles64(),
+					LocalNodeTraceId,
+					NodeInfo.NodeTraceId,
+					MessageId,
+					UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Complete
+				);
 				UE_LOG(LogUdpMessaging, VeryVerbose, TEXT("FUdpMessageProcessor::UpdateSegmenters: Finished with message segmenter for %s"), *NodeInfo.NodeId.ToString());
 				NodeInfo.Segmenters.Remove(MessageId);
 			}
@@ -1698,6 +1851,13 @@ bool FUdpMessageProcessor::UpdateReassemblers(FNodeInfo& NodeInfo)
 
 			if (!ReassembledMessage->IsPendingDelivery())
 			{
+				TRACE_UDPMESSAGING_MESSAGE_LIFECYCLE(
+					FPlatformTime::Cycles64(),
+					ReassembledMessagePtr->GetTraceMetadata().SenderShortId,
+					ReassembledMessagePtr->GetTraceMetadata().RecipientShortId,
+					ReassembledMessagePtr->GetTraceMetadata().MessageId,
+					UE::UdpMessaging::Trace::EUdpMessageLifecycleEvent::Discarded
+				);
 				PendingTypeLookup.Remove(ReassembledMessagePtr);
 				It.RemoveCurrent();
 			}
