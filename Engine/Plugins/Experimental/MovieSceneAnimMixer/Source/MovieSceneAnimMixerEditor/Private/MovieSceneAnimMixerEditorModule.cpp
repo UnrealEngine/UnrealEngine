@@ -3,7 +3,9 @@
 #include "MovieSceneAnimMixerEditorModule.h"
 
 #include "AnimBlueprintExtension_SequencerMixerTarget.h"
+#include "AnimMixerTargetMenuProviders.h"
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
+#include "IMovieSceneAnimMixerTargetMenuProvider.h"
 #include "ISequencerModule.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -104,10 +106,39 @@ namespace UE::MovieScene
 		));
 
 		SequencerModule.RegisterChannelInterface<FMovieSceneByteChannelDefaultOnly>();
+
+		// Register target menu providers
+		AutomaticTargetMenuProvider = MakeUnique<FAutomaticTargetMenuProvider>();
+		AnimInstanceTargetMenuProvider = MakeUnique<FAnimInstanceTargetMenuProvider>();
+		AnimBlueprintTargetMenuProvider = MakeUnique<FAnimBlueprintTargetMenuProvider>();
+		AnimNextInjectionTargetMenuProvider = MakeUnique<FAnimNextInjectionTargetMenuProvider>();
+
+		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AutomaticTargetMenuProvider.Get());
+		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimInstanceTargetMenuProvider.Get());
+		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimBlueprintTargetMenuProvider.Get());
+		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimNextInjectionTargetMenuProvider.Get());
 	}
 
 	void FMovieSceneAnimMixerEditorModule::ShutdownModule()
 	{
+		// Unregister target menu providers
+		if (AutomaticTargetMenuProvider)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AutomaticTargetMenuProvider.Get());
+		}
+		if (AnimInstanceTargetMenuProvider)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimInstanceTargetMenuProvider.Get());
+		}
+		if (AnimBlueprintTargetMenuProvider)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimBlueprintTargetMenuProvider.Get());
+		}
+		if (AnimNextInjectionTargetMenuProvider)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimNextInjectionTargetMenuProvider.Get());
+		}
+
 		if (ISequencerModule* SequencerModule = FModuleManager::Get().GetModulePtr<ISequencerModule>(SequencerModuleName.Resolve()))
 		{
 			SequencerModule->UnregisterTrackModel(AnimationMixerTrackModelHandle);

@@ -5,6 +5,8 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 #include "MovieSceneTrackEditor.h"
+#include "MovieSceneMixedAnimationTarget.h"
+#include "StructUtils/InstancedStruct.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
 
@@ -60,6 +62,8 @@ private:
 
 	TSharedRef<SWidget> BuildAddSectionSubMenu(TWeakViewModelPtr<IOutlinerExtension> WeakViewModel, TWeakViewModelPtr<FSequencerEditorViewModel> WeakEditor);
 	void HandleAddAnimationTrackMenuEntryExecute(TArray<FGuid> ObjectBindings);
+	void HandleAddMixerTrackWithTarget(TArray<FGuid> ObjectBindings, TInstancedStruct<FMovieSceneMixedAnimationTarget> Target);
+	void BuildTargetSelectionMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, const UClass* ObjectClass);
 	void PopulateAddAnimationMenu(FMenuBuilder& MenuBuilder, TWeakViewModelPtr<IOutlinerExtension> WeakViewModel, TWeakViewModelPtr<FSequencerEditorViewModel> WeakEditor);
 
 	bool FilterAnimSequences(const FAssetData& AssetData, USkeleton* Skeleton);

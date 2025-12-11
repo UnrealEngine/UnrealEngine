@@ -3,7 +3,7 @@
 #include "SGraphPinVariableReference.h"
 #include "EditorUtils.h"
 #include "K2Node_CallFunction.h"
-#include "SVariablePickerCombo.h"
+#include "Variables/SVariablePickerCombo.h"
 #include "ScopedTransaction.h"
 #include "UncookedOnlyUtils.h"
 #include "Component/AnimNextComponent.h"

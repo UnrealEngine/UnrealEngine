@@ -31,6 +31,9 @@ namespace UnrealBuildTool.Rules
 					"SequencerCore",
 					"Slate",
 					"SlateCore",
+					"UAF",
+					"UAFEditor",
+					"UAFUncookedOnly",
 					"UnrealEd",
 				}
 			);

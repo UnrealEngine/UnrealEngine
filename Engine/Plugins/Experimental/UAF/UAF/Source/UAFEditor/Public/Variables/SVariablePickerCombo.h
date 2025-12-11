@@ -25,7 +25,7 @@ using FOnGetVariableReference = TDelegate<FAnimNextSoftVariableReference()>;
 /** Retrieves the variable type to display */
 using FOnGetVariableType = TDelegate<FAnimNextParamType()>;
 
-class SVariablePickerCombo : public SCompoundWidget
+class UAFEDITOR_API SVariablePickerCombo : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SVariablePickerCombo) {}

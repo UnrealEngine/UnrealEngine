@@ -3,7 +3,10 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Internationalization/Text.h"
 #include "MovieSceneMixedAnimationTarget.generated.h"
+
+struct FSlateBrush;
 
 /**
  * Defines a Mixed Anim Target that animation pose-producing tracks can send pose-producing tasks to. 
@@ -15,7 +18,7 @@
 USTRUCT(meta=(DisplayName="Automatic"))
 struct FMovieSceneMixedAnimationTarget
 {
-	GENERATED_BODY() 
+	GENERATED_BODY()
 
 	virtual ~FMovieSceneMixedAnimationTarget() = default;
 
@@ -27,6 +30,14 @@ struct FMovieSceneMixedAnimationTarget
 	bool HasFiredWarningForTarget() const { return bHasFiredWarningForTarget; }
 
 	void SetHasFiredWarningForTarget(bool bNewHasFiredState) { bHasFiredWarningForTarget = bNewHasFiredState; }
+
+#if WITH_EDITOR
+	/** Get the icon to display for this target type in the Sequencer outliner. Returns nullptr for no icon. */
+	virtual const FSlateBrush* GetIcon() const { return nullptr; }
+
+	/** Get a short display name for this target (e.g., "Automatic", specific target node name, etc.) */
+	virtual FText GetShortDisplayName() const { return NSLOCTEXT("MovieSceneMixedAnimationTarget", "Automatic", "Automatic"); }
+#endif
 
 private:
 	bool bHasFiredWarningForTarget = false;

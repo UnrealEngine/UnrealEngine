@@ -26,6 +26,13 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimInstanceTarget : public FMovieScen
 	{
 		return GetTypeHash(FMovieSceneAnimInstanceTarget::StaticStruct());
 	}
+
+#if WITH_EDITOR
+	virtual FText GetShortDisplayName() const override
+	{
+		return NSLOCTEXT("MovieSceneAnimInstanceTarget", "CustomAnimInstance", "Custom Anim Instance");
+	}
+#endif
 };
 
 

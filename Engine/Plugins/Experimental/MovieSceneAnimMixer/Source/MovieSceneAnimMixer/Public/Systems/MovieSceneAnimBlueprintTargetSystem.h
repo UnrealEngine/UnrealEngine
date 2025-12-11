@@ -34,8 +34,15 @@ struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBlueprintTarget : public FMovieSce
 	FMovieSceneAnimBlueprintTarget()
 		: BlueprintNodeName(FAnimNode_SequencerMixerTarget::DefaultTargetName)
 	{
-		
+
 	}
+
+#if WITH_EDITOR
+	virtual FText GetShortDisplayName() const override
+	{
+		return FText::FromName(BlueprintNodeName);
+	}
+#endif
 };
 
 UCLASS(MinimalAPI)

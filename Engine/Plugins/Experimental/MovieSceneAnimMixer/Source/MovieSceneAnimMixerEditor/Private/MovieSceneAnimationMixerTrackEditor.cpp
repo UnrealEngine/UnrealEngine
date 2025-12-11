@@ -6,11 +6,14 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ClassIconFinder.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Features/IModularFeatures.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "GameFramework/Actor.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
+#include "IMovieSceneAnimMixerTargetMenuProvider.h"
 #include "ISequencer.h"
 #include "MovieSceneAnimationMixerItemInterface.h"
+#include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneTrack.h"
 #include "MVVM/Extensions/IObjectBindingExtension.h"
@@ -24,14 +27,160 @@
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "SequencerUtilities.h"
-#include "MovieSceneAnimationMixerLayer.h"
-#include "Features/IModularFeatures.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Images/SImage.h"
 
 #define LOCTEXT_NAMESPACE "MovieSceneAnimationMixerTrackEditor"
 
 
 namespace UE::Sequencer
 {
+
+/**
+ * Combo widget for selecting the animation mixer target type in the outliner.
+ * Displays the current target icon and short name, and provides a dropdown menu
+ * to change the target using registered IMovieSceneAnimMixerTargetMenuProvider instances.
+ */
+class SAnimMixerTargetComboWidget : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SAnimMixerTargetComboWidget) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, TWeakObjectPtr<UMovieSceneAnimationMixerTrack> InWeakTrack, TWeakPtr<ISequencer> InWeakSequencer, FGuid InObjectBinding)
+	{
+		WeakTrack = InWeakTrack;
+		WeakSequencer = InWeakSequencer;
+		ObjectBinding = InObjectBinding;
+
+		ChildSlot
+		.HAlign(HAlign_Left)
+		[
+			SNew(SBox)
+			.WidthOverride(120.f)
+			.Clipping(EWidgetClipping::ClipToBounds)
+			[
+				SNew(SComboButton)
+				.ToolTipText(this, &SAnimMixerTargetComboWidget::GetTargetDisplayName)
+				.OnGetMenuContent(this, &SAnimMixerTargetComboWidget::GetMenuContent)
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(0.f, 0.f, 4.f, 0.f)
+					[
+						SNew(SImage)
+						.Image(this, &SAnimMixerTargetComboWidget::GetTargetIcon)
+						.Visibility(this, &SAnimMixerTargetComboWidget::GetTargetIconVisibility)
+					]
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(this, &SAnimMixerTargetComboWidget::GetTargetDisplayName)
+						.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					]
+				]
+			]
+		];
+	}
+
+private:
+	TSharedRef<SWidget> GetMenuContent()
+	{
+		FMenuBuilder MenuBuilder(true, nullptr);
+
+		// Get the bound object for target menu providers
+		UObject* BoundObject = nullptr;
+		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+		if (Sequencer && ObjectBinding.IsValid())
+		{
+			TArrayView<TWeakObjectPtr<>> BoundObjects = Sequencer->FindBoundObjects(ObjectBinding, Sequencer->GetFocusedTemplateID());
+			if (BoundObjects.Num() > 0)
+			{
+				BoundObject = BoundObjects[0].Get();
+			}
+		}
+
+		// Find all registered target menu providers
+		TArray<IMovieSceneAnimMixerTargetMenuProvider*> Providers = IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimMixerTargetMenuProvider>(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName());
+
+		// Sort providers by priority (lower values appear first)
+		Providers.Sort([](const IMovieSceneAnimMixerTargetMenuProvider& A, const IMovieSceneAnimMixerTargetMenuProvider& B)
+		{
+			return A.GetTargetMenuPriority() < B.GetTargetMenuPriority();
+		});
+
+		// Callback when a target is selected
+		auto OnTargetSelected = [this](TInstancedStruct<FMovieSceneMixedAnimationTarget> Target)
+		{
+			SetTarget(MoveTemp(Target));
+		};
+
+		// Populate menu from all providers
+		for (IMovieSceneAnimMixerTargetMenuProvider* Provider : Providers)
+		{
+			if (Provider)
+			{
+				Provider->PopulateTargetMenu(MenuBuilder, BoundObject, OnTargetSelected);
+			}
+		}
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	const FSlateBrush* GetTargetIcon() const
+	{
+		UMovieSceneAnimationMixerTrack* Track = WeakTrack.Get();
+		if (Track)
+		{
+			const FMovieSceneMixedAnimationTarget* Target = Track->MixedAnimationTarget.GetPtr<FMovieSceneMixedAnimationTarget>();
+			if (Target)
+			{
+				return Target->GetIcon();
+			}
+		}
+		return nullptr;
+	}
+
+	EVisibility GetTargetIconVisibility() const
+	{
+		return GetTargetIcon() != nullptr ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+
+	FText GetTargetDisplayName() const
+	{
+		UMovieSceneAnimationMixerTrack* Track = WeakTrack.Get();
+		if (Track)
+		{
+			const FMovieSceneMixedAnimationTarget* Target = Track->MixedAnimationTarget.GetPtr<FMovieSceneMixedAnimationTarget>();
+			if (Target)
+			{
+				return Target->GetShortDisplayName();
+			}
+		}
+		return LOCTEXT("UnknownTarget", "Unknown");
+	}
+
+	void SetTarget(TInstancedStruct<FMovieSceneMixedAnimationTarget> NewTarget)
+	{
+		UMovieSceneAnimationMixerTrack* Track = WeakTrack.Get();
+		TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+		if (Track && Sequencer)
+		{
+			FScopedTransaction Transaction(LOCTEXT("SetAnimMixerTarget", "Set Animation Mixer Target"));
+			Track->Modify();
+			Track->MixedAnimationTarget = MoveTemp(NewTarget);
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		}
+	}
+
+	TWeakObjectPtr<UMovieSceneAnimationMixerTrack> WeakTrack;
+	TWeakPtr<ISequencer> WeakSequencer;
+	FGuid ObjectBinding;
+};
 
 class FAnimMixerAnimationSection
 	: public FCommonAnimationSection
@@ -273,14 +422,85 @@ void FAnimationMixerTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBuilder
 {
 	if (ObjectClass != nullptr && (ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass())))
 	{
-		MenuBuilder.AddMenuEntry(
+		MenuBuilder.AddSubMenu(
 			LOCTEXT("AddAnimationTrack", "Animation Mixer"),
 			LOCTEXT("AddAnimationTrackTooltip", "Adds a new animation track for playing back Anim Sequences and other sources of animation."),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.Animation"),
-			FUIAction(
-				FExecuteAction::CreateSP(this, &FAnimationMixerTrackEditor::HandleAddAnimationTrackMenuEntryExecute, ObjectBindings)
-			)
+			FNewMenuDelegate::CreateSP(this, &FAnimationMixerTrackEditor::BuildTargetSelectionMenu, TArray<FGuid>(ObjectBindings), ObjectClass),
+			FUIAction(),
+			NAME_None,
+			EUserInterfaceActionType::None,
+			false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.Animation")
 		);
+	}
+}
+
+void FAnimationMixerTrackEditor::BuildTargetSelectionMenu(FMenuBuilder& MenuBuilder, TArray<FGuid> ObjectBindings, const UClass* ObjectClass)
+{
+	// Get the bound object for target menu providers
+	UObject* BoundObject = nullptr;
+	TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (Sequencer && ObjectBindings.Num() > 0)
+	{
+		TArrayView<TWeakObjectPtr<>> BoundObjects = Sequencer->FindBoundObjects(ObjectBindings[0], Sequencer->GetFocusedTemplateID());
+		if (BoundObjects.Num() > 0)
+		{
+			BoundObject = BoundObjects[0].Get();
+		}
+	}
+
+	// Find all registered target menu providers
+	TArray<IMovieSceneAnimMixerTargetMenuProvider*> Providers = IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneAnimMixerTargetMenuProvider>(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName());
+
+	// Sort providers by priority (lower values appear first)
+	Providers.Sort([](const IMovieSceneAnimMixerTargetMenuProvider& A, const IMovieSceneAnimMixerTargetMenuProvider& B)
+	{
+		return A.GetTargetMenuPriority() < B.GetTargetMenuPriority();
+	});
+
+	// Callback when a target is selected
+	auto OnTargetSelected = [this, ObjectBindings](TInstancedStruct<FMovieSceneMixedAnimationTarget> Target)
+	{
+		HandleAddMixerTrackWithTarget(ObjectBindings, MoveTemp(Target));
+	};
+
+	// Populate menu from all providers
+	for (IMovieSceneAnimMixerTargetMenuProvider* Provider : Providers)
+	{
+		if (Provider)
+		{
+			Provider->PopulateTargetMenu(MenuBuilder, BoundObject, OnTargetSelected);
+		}
+	}
+}
+
+void FAnimationMixerTrackEditor::HandleAddMixerTrackWithTarget(TArray<FGuid> ObjectBindings, TInstancedStruct<FMovieSceneMixedAnimationTarget> Target)
+{
+	UMovieScene* MovieScene = GetFocusedMovieScene();
+
+	if (MovieScene == nullptr)
+	{
+		return;
+	}
+
+	if (MovieScene->IsReadOnly())
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddMixerTrack_Transaction", "Add Mixer Track"));
+
+	MovieScene->Modify();
+
+	for (const FGuid& Guid : ObjectBindings)
+	{
+		FFindOrCreateTrackResult TrackResult = FindOrCreateTrackForObject(Guid, UMovieSceneAnimationMixerTrack::StaticClass());
+		if (TrackResult.bWasCreated)
+		{
+			UMovieSceneAnimationMixerTrack* MixerTrack = CastChecked<UMovieSceneAnimationMixerTrack>(TrackResult.Track);
+			MixerTrack->SetDisplayName(MixerTrack->GetDefaultDisplayName());
+			MixerTrack->MixedAnimationTarget = Target;
+		}
 	}
 }
 
@@ -322,6 +542,25 @@ TSharedPtr<SWidget> FAnimationMixerTrackEditor::BuildOutlinerColumnWidget(const 
 				TWeakViewModelPtr<FSequencerEditorViewModel>(Editor)
 			),
 			Params.ViewModel);
+	}
+
+	if (ColumnName == FCommonOutlinerNames::Edit)
+	{
+		// Only show target combo on the track itself, not on layers
+		if (TViewModelPtr<ITrackExtension> TrackModel = Params.ViewModel.ImplicitCast())
+		{
+			if (UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(TrackModel->GetTrack()))
+			{
+				// Get the object binding for this track
+				FGuid ObjectBindingGuid;
+				if (TViewModelPtr<IObjectBindingExtension> ObjectBinding = Params.ViewModel->FindAncestorOfType<IObjectBindingExtension>())
+				{
+					ObjectBindingGuid = ObjectBinding->GetObjectGuid();
+				}
+
+				return SNew(SAnimMixerTargetComboWidget, MixerTrack, GetSequencer(), ObjectBindingGuid);
+			}
+		}
 	}
 
 	return FMovieSceneTrackEditor::BuildOutlinerColumnWidget(Params, ColumnName);

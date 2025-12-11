@@ -5,7 +5,7 @@
 #include "PropertyHandle.h"
 #include "DetailWidgetRow.h"
 #include "IPropertyUtilities.h"
-#include "SVariablePickerCombo.h"
+#include "Variables/SVariablePickerCombo.h"
 #include "UncookedOnlyUtils.h"
 #include "Param/ParamCompatibility.h"
 #include "Param/ParamUtils.h"

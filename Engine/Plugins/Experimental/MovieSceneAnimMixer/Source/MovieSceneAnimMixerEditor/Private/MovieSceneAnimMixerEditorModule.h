@@ -6,21 +6,32 @@
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
 #include "Modules/ModuleInterface.h"
 
+class FAutomaticTargetMenuProvider;
+class FAnimInstanceTargetMenuProvider;
+class FAnimBlueprintTargetMenuProvider;
+class FAnimNextInjectionTargetMenuProvider;
+
 namespace UE::MovieScene
 {
 	class FMovieSceneAnimMixerEditorModule : public IModuleInterface, public IAnimGraph_SequencerMixerTargetConnector
 	{
 	public:
-		
+
 		// IModuleInterface interface
 		virtual void StartupModule() override;
 		virtual void ShutdownModule() override;
-		
+
 		virtual void GetSequencerMixerTargetRequiredExtensions(TArray<TSubclassOf<UAnimBlueprintExtension>>& OutExtensions) const override;
 
 	private:
 		FDelegateHandle AnimationTrackEditorHandle;
 		FDelegateHandle AnimationMixerTrackModelHandle;
+
+		// Target menu providers
+		TUniquePtr<FAutomaticTargetMenuProvider> AutomaticTargetMenuProvider;
+		TUniquePtr<FAnimInstanceTargetMenuProvider> AnimInstanceTargetMenuProvider;
+		TUniquePtr<FAnimBlueprintTargetMenuProvider> AnimBlueprintTargetMenuProvider;
+		TUniquePtr<FAnimNextInjectionTargetMenuProvider> AnimNextInjectionTargetMenuProvider;
 	};
 }
 
