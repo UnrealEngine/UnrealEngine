@@ -6,6 +6,10 @@
 #include "UbaStats.h"
 #include "UbaTrace.h"
 
+#if !PLATFORM_WINDOWS
+typedef void* HBITMAP;
+#endif
+
 namespace uba
 {
 	class NetworkClient;
@@ -225,8 +229,6 @@ namespace uba
 		TraceReader(Logger& logger);
 		~TraceReader();
 
-		#if PLATFORM_WINDOWS
-
 		// Use for file read
 		bool ReadFile(TraceView& out, const tchar* fileName, bool replay);
 		bool UpdateReadFile(TraceView& out, u64 maxTime, bool& outChanged);
@@ -264,8 +266,6 @@ namespace uba
 
 		Vector<u32> m_sessionIndexToSession;
 
-		#endif
-
 		Logger& m_logger;
 		TraceChannel m_channel;
 		FileMappingHandle m_memoryHandle;
@@ -273,7 +273,10 @@ namespace uba
 		u8* m_memoryBegin = nullptr;
 		u8* m_memoryPos = nullptr;
 		u8* m_memoryEnd = nullptr;
-		HANDLE m_hostProcess = NULL;
 		Futex m_memoryFutex;
+
+		#if PLATFORM_WINDOWS
+		HANDLE m_hostProcess = NULL;
+		#endif
 	};
 }

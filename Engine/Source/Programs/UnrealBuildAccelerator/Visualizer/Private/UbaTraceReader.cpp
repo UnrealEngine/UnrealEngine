@@ -93,11 +93,9 @@ namespace uba
 		Unmap();
 	}
 
-#if PLATFORM_WINDOWS
-
 	u64 ConvertTime(const TraceView& view, u64 time)
 	{
-		return u64(time * view.timeMultiplier);
+		return u64(double(time) * view.timeMultiplier);
 	}
 
 	bool TraceReader::ReadFile(TraceView& out, const tchar* fileName, bool replay)
@@ -273,7 +271,10 @@ namespace uba
 
 		if (*namedTrace && m_namedTrace != namedTrace)
 		{
+#if PLATFORM_WINDOWS
 			m_memoryHandle.mh = ::OpenFileMappingW(PAGE_READWRITE, false, namedTrace);
+#endif
+
 			if (!m_memoryHandle.IsValid())
 			{
 				if (!silentFail)
@@ -303,11 +304,14 @@ namespace uba
 		m_memoryEnd = m_memoryBegin + *(u32*)m_memoryBegin;
 		outChanged = !m_activeProcesses.empty() || m_memoryPos != m_memoryEnd;
 		bool keepRunning = ReadMemory(out, true, maxTime);
+
+#if PLATFORM_WINDOWS
 		if (m_hostProcess && WaitForSingleObject(m_hostProcess, 0) != WAIT_TIMEOUT)
 		{
 			StopAllActive(out, GetTime() - out.realStartTime);
 			keepRunning = false;
 		}
+#endif
 
 		if (keepRunning || m_namedTrace.empty())
 			return true;
@@ -354,9 +358,11 @@ namespace uba
 			bool replay = maxTime != ~u64(0);
 
 			u32 hostProcessId = traceReader.ReadU32();
+#if PLATFORM_WINDOWS
 			m_hostProcess = 0;
 			if (trackHost && !replay)
 				m_hostProcess = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
+#endif
 			u64 traceSystemStartTimeUs = 0;
 
 			if (version < TraceReadCompatibilityVersion || version > TraceVersion)
@@ -1524,9 +1530,11 @@ namespace uba
 
 	void TraceReader::Unmap()
 	{
+#if PLATFORM_WINDOWS
 		if (m_hostProcess)
 			CloseHandle(m_hostProcess);
 		m_hostProcess = 0;
+#endif
 		if (m_memoryBegin)
 			UnmapViewOfFile(m_logger, m_memoryBegin, 0, TC("TraceReader"));
 		m_memoryBegin = nullptr;
@@ -1672,6 +1680,4 @@ namespace uba
 		}
 		return { info.data, hyperlink };
 	}
-
-#endif // PLATFORM_WINDOWS
 }

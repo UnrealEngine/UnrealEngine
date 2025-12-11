@@ -24,21 +24,21 @@ namespace uba
 			#endif
 			return false;
 		}
-		config.GetValueAsInt(x, L"X");
-		config.GetValueAsInt(y, L"Y");
-		config.GetValueAsU32(width, L"Width");
-		config.GetValueAsU32(height, L"Height");
-		config.GetValueAsU32(fontSize, L"FontSize");
-		config.GetValueAsString(fontName, L"FontName");
-		config.GetValueAsU32(maxActiveVisible, L"MaxActiveVisible");
-		config.GetValueAsU32(maxActiveProcessHeight, L"MaxActiveProcessHeight");
+		config.GetValueAsInt(x, TC("X"));
+		config.GetValueAsInt(y, TC("Y"));
+		config.GetValueAsU32(width, TC("Width"));
+		config.GetValueAsU32(height, TC("Height"));
+		config.GetValueAsU32(fontSize, TC("FontSize"));
+		config.GetValueAsString(fontName, TC("FontName"));
+		config.GetValueAsU32(maxActiveVisible, TC("MaxActiveVisible"));
+		config.GetValueAsU32(maxActiveProcessHeight, TC("MaxActiveProcessHeight"));
 
-		config.GetValueAsU32(boxHeight, L"BoxHeight");
+		config.GetValueAsU32(boxHeight, TC("BoxHeight"));
 		u64 temp;
-		if (config.GetValueAsU64(temp, L"HorizontalScrollValue"))
+		if (config.GetValueAsU64(temp, TC("HorizontalScrollValue")))
 			horizontalScaleValue = float(double(temp) / 10000000.0);
 
-#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) config.GetValueAsBool(show##name, L"Show" #name);
+#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) config.GetValueAsBool(show##name, TC("Show" #name));
 		UBA_VISUALIZER_FLAGS1
 		#undef UBA_VISUALIZER_FLAG
 		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) config.GetValueAsBool(name, TC(#name));
@@ -52,19 +52,19 @@ namespace uba
 	bool VisualizerConfig::Save(Logger& logger)
 	{
 		Config config;
-		config.AddValue(L"X", x);
-		config.AddValue(L"Y", y);
-		config.AddValue(L"Width", width);
-		config.AddValue(L"Height", height);
-		config.AddValue(L"FontSize", fontSize);
-		config.AddValue(L"FontName", fontName.c_str());
-		config.AddValue(L"MaxActiveVisible", maxActiveVisible);
-		config.AddValue(L"MaxActiveProcessHeight", maxActiveProcessHeight);
+		config.AddValue(TC("X"), x);
+		config.AddValue(TC("Y"), y);
+		config.AddValue(TC("Width"), width);
+		config.AddValue(TC("Height"), height);
+		config.AddValue(TC("FontSize"), fontSize);
+		config.AddValue(TC("FontName"), fontName.c_str());
+		config.AddValue(TC("MaxActiveVisible"), maxActiveVisible);
+		config.AddValue(TC("MaxActiveProcessHeight"), maxActiveProcessHeight);
 
-		config.AddValue(L"BoxHeight", boxHeight);
-		config.AddValue(L"HorizontalScrollValue", u64(double(horizontalScaleValue)*10000000.0));
+		config.AddValue(TC("BoxHeight"), boxHeight);
+		config.AddValue(TC("HorizontalScrollValue"), u64(double(horizontalScaleValue)*10000000.0));
 
-		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) config.AddValue(L"Show" #name, show##name);
+		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) config.AddValue(TC("Show" #name), show##name);
 		UBA_VISUALIZER_FLAGS1
 		#undef UBA_VISUALIZER_FLAG
 		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) config.AddValue(TC(#name), name);

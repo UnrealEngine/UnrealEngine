@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "UbaNetworkClient.h"
-#include "UbaThread.h"
 #include "UbaTraceReader.h"
 #include "UbaVisualizerConfig.h"
 
