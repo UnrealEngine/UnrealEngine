@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "VirtualTextureEnum.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Engine/TextureDefines.h"
@@ -133,7 +134,7 @@ struct FTextureLODGroup
 	int32 VirtualTextureTileSizeBias = 0;
 
 	UPROPERTY()
-	EVTProducerPriority VirtualTextureStreamingPriority;
+	EVTProducerPriority VirtualTextureStreamingPriority = EVTProducerPriority::Normal;
 
 	/** Allows us to override max anisotropy. If unspecified, uses r.MaxAnisotropy */
 	UPROPERTY()
