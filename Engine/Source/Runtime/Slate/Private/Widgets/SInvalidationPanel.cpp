@@ -40,7 +40,7 @@ namespace DynamicInvalidationCVars
 {
 	void ConsoleVariableEnableDynamicInvalidationChanged(IConsoleVariable*);
 
-	static int32 DynamicInvalidationOptions = 0;
+	static int32 DynamicInvalidationOptions = 2;
 	static FAutoConsoleVariableRef CVarDynamicInvalidationOptions(
 		TEXT("Slate.DynamicInvalidation.Options"),
 		DynamicInvalidationOptions,
