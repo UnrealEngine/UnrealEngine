@@ -838,6 +838,52 @@ bool FAIAssistantWebApplicationProcessMessageToolCallMessage::RunTest(
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebApplicationProcessMessageOnlyProcessRequiredToolCalls,
+	"AI.Assistant.WebApplication.ProcessMessage.OnlyProcessRequiredToolCalls",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebApplicationProcessMessageOnlyProcessRequiredToolCalls::RunTest(
+	const FString& UnusedParameters)
+{
+	FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
+	auto WebApplication = WebApplicationWithTracker.WebApplication;
+	if (!WebApplicationWithTracker.EnsureInitialized()) return false;
+
+	FToolCallContent PeanutButter = MakeToolCallContent(
+		TEXT("Sandwich.SpreadPeanutButter"),
+		TEXT(R"json({"type": "crunchy"})json"),
+		MakeTuple(1, 1));
+	FToolCallContent Jelly = MakeToolCallContent(
+		TEXT("Sandwich.SpreadJelly"),
+		TEXT(R"json({"flavor": "strawberry"})json"),
+		MakeTuple(1, 2));
+	Jelly.ResponseRequired = false;
+
+	FMessage AgentToolCallMessage = MakeAgentToolCallMessage(1, { PeanutButter, Jelly });
+
+	WebApplication->bCallBaseProcessToolCallContent = false;
+	WebApplication->ProcessToolCallContentFakeResults.Enqueue(
+		MakeShared<TPromise<TValueOrError<void, FString>>>(
+			MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue())));
+	WebApplication->ProcessToolCallContentFakeResults.Enqueue(
+		MakeShared<TPromise<TValueOrError<void, FString>>>(
+			MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue())));
+	WebApplication->ProcessMessage(AgentToolCallMessage);
+
+	// Check that the tool that did not require a resopnse was not processed.
+	if (TestEqual(
+		TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
+		WebApplication->ProcessToolCallContentCalls.Num(), 1))
+	{
+		(void)TestEqual(
+			TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
+			WebApplication->ProcessToolCallContentCalls[0], PeanutButter);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebApplicationProcessMessageProcessOnlyOnce,
 	"AI.Assistant.WebApplication.ProcessMessage.ProcessOnlyOnce",
 	AIAssistantTest::Flags);

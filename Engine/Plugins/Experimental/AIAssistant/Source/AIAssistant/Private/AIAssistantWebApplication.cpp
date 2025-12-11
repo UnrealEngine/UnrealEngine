@@ -237,7 +237,10 @@ namespace UE::AIAssistant
 		Algo::TransformIf(
 			Message.MessageContent,
 			ToolCalls,
-			[](const auto& Item) { return Item.ContentType == EMessageContentType::ToolCall; },
+			[](const auto& Item) {
+				const FToolCallContent* ToolCall = Item.Content.template TryGet<FToolCallContent>();
+				return ToolCall && ToolCall->ResponseRequired.Get(false);
+			},
 			[](const auto& Item) { return Item.Content.template Get<FToolCallContent>(); });
 
 		// Process each tool call sequentially.
@@ -268,11 +271,10 @@ namespace UE::AIAssistant
 		const FToolCallContent& ToolCall)
 	{
 		FToolsetRegistry& ToolsetRegistry = GetToolsetRegistry();
-		bool ResponseRequired = ToolCall.ResponseRequired.Get(false);
 		auto ToolCallId = ToolCall.ToolCallId;
 		auto Name = ToolCall.Name;
 		// Tool call must have an ID if a response is required.
-		if (ResponseRequired && !ToolCallId.IsSet())
+		if (!ToolCallId.IsSet())
 		{
 			FString ErrorMessage = FString::Printf(
 				TEXT("Tool call '%s' with arguments '%s' requires a response but has no ID"),
@@ -282,21 +284,15 @@ namespace UE::AIAssistant
 		}
 		// Execute the tool and add the response to the conversation when the tool call completes.
 		return ToolsetRegistry.ExecuteTool(Name, ToolCall.JsonArguments).Next(
-			[WeakThis = SharedThis(this).ToWeakPtr(), ResponseRequired, Name, ToolCallId](
+			[WeakThis = SharedThis(this).ToWeakPtr(), Name, ToolCallId](
 				const TValueOrError<FString, FString>& ToolResult) -> TValueOrError<void, FString>
 			{
 				auto This = WeakThis.Pin();
 				if (!This) return MakeError(WebApplicationShutDownMessage);
 
-				if (ResponseRequired)
-				{
-					This->AddUserMessageToConversation(
-						CreateToolResponseMessage(Name, *ToolCallId, ToolResult));
-				}
-				if (ToolResult.HasError())
-				{
-					return MakeError(ToolResult.GetError());
-				}
+				This->AddUserMessageToConversation(
+					CreateToolResponseMessage(Name, *ToolCallId, ToolResult));
+				if (ToolResult.HasError()) return MakeError(ToolResult.GetError());
 				return MakeValue();
 			});
 	}
