@@ -28,6 +28,16 @@ enum class EMeshBooleanOperationEnum : uint8
 	Dataflow_Max                UMETA(Hidden)
 };
 
+// Enum to select among the input meshes for a Mesh Boolean operation
+UENUM(BlueprintType)
+enum class EDataflowMeshBooleanInputMeshEnum : uint8
+{
+	None,
+	First,
+	Second,
+	Both
+};
+
 /**
  *
  * Compute a Mesh Boolean between Mesh1 and Mesh2
@@ -53,6 +63,17 @@ private:
 	/** Boolean operation */
 	UPROPERTY(EditAnywhere, Category = "Boolean");
 	EMeshBooleanOperationEnum Operation = EMeshBooleanOperationEnum::Dataflow_MeshBoolean_Intersect;
+
+	/** Whether to weld common edges at the joins of the mesh boolean */
+	UPROPERTY(EditAnywhere, Category = "Boolean", AdvancedDisplay)
+	bool bWeldSharedEdges = false;
+
+	/** Whether to simplify the result along new edges */
+	UPROPERTY(EditAnywhere, Category = "Simplification")
+	bool bSimplifyAlongNewEdges = true;
+	
+	UPROPERTY(EditAnywhere, Category = "Simplification", AdvancedDisplay, DisplayName="Preserve UV Quality for Mesh", meta=(EditCondition="bSimplifyAlongNewEdges"))
+	EDataflowMeshBooleanInputMeshEnum PreserveUVQualityForMesh = EDataflowMeshBooleanInputMeshEnum::First;
 
 	/** Mesh input */
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
