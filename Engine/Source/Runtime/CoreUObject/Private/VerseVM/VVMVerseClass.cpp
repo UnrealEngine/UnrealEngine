@@ -406,20 +406,15 @@ void UVerseClass::GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetad
 }
 #endif
 
-static bool NeedsPostLoad(UObject* InObj)
-{
-	return InObj->HasAnyFlags(RF_NeedPostLoad);
-}
-
 static bool NeedsInit(UObject* InObj)
 {
-	if (NeedsPostLoad(InObj))
+	if (InObj->HasAnyFlags(RF_NeedPostLoad))
 	{
 		return false;
 	}
 	if (InObj->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
-		if (NeedsPostLoad(InObj->GetClass()))
+		if (InObj->GetClass()->HasAnyFlags(RF_NeedPostLoad))
 		{
 			return false;
 		}
@@ -470,6 +465,15 @@ void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) 
 {
 	Super::SetupObjectInitializer(ObjectInitializer);
 
+	UObject* Obj = ObjectInitializer.GetObj();
+
+	// Previous versions of the editor added subobjects to prefabs without propagating these flags.
+	// Fix them up here on load, so e.g. CallInitInstanceFunctions can check RF_ArchetypeObject.
+	if (Obj->HasAllFlags(RF_NeedLoad))
+	{
+		Obj->SetFlags(Obj->GetOuter()->GetMaskedFlags(RF_PropagateToSubObjects));
+	}
+
 	// In Verse, a subclass initializer can override a member type/value if the member is defined by a parent class. Unlike
 	// native UClass types though, a parent class constructor is NOT run on the CDO, and the initializer for the CDO will
 	// either be run AFTER native UObject initialization (in the compiled class case), or will not be run at all (in the
@@ -494,7 +498,6 @@ void UVerseClass::SetupObjectInitializer(FObjectInitializer& ObjectInitializer) 
 	// of the inherited member's default value type. This is a use case that otherwise leads to data loss. @see UE-218685
 	//
 	// By excluding object properties that fit into either scenario from subobject instancing on the CDO, we can avoid this.
-	const UObject* Obj = ObjectInitializer.GetObj();
 	if (ensure(Obj)
 		&& Obj->HasAnyFlags(RF_ClassDefaultObject))
 	{
