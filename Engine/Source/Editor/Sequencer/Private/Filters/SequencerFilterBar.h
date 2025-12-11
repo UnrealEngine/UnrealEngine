@@ -266,6 +266,9 @@ protected:
 	bool PassesAllInternalFilters(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode);
 	bool PassesAllCustomTextFilters(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode);
 
+	/** Calls the event before nodes are filtered to give filters a chance to pre-process */
+	void PreFilter() const;
+
 	TArray<TSharedRef<FSequencerTrackFilter>> GetFilterList(const bool bInIncludeCustomTextFilters = false) const;
 
 	/** The Sequencer this filter bar is interacting with */
@@ -281,8 +284,8 @@ protected:
 	TSharedRef<FFilterCategory> MiscCategory;
 	TSharedRef<FFilterCategory> TransientCategory;
 
-	TSharedPtr<FSequencerTrackFilterCollection> CommonFilters;
-	TSharedPtr<FSequencerTrackFilterCollection> InternalFilters;
+	TSharedRef<FSequencerTrackFilterCollection> CommonFilters;
+	TSharedRef<FSequencerTrackFilterCollection> InternalFilters;
 
 	TSharedRef<FSequencerTrackFilter_Text> TextFilter;
 	TSharedRef<FSequencerTrackFilter_HideIsolate> HideIsolateFilter;

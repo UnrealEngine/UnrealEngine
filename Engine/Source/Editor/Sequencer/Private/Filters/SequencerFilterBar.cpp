@@ -93,9 +93,6 @@ FSequencerFilterBar::~FSequencerFilterBar()
     LevelFilter->OnChanged().RemoveAll(this);
     HideIsolateFilter->OnChanged().RemoveAll(this);
     SelectedFilter->OnChanged().RemoveAll(this);
-
-	CommonFilters.Reset();
-	InternalFilters.Reset();
 }
 
 TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> FSequencerFilterBar::CreateTextFilter()
@@ -1398,30 +1395,46 @@ UWorld* FSequencerFilterBar::GetWorld() const
 	return nullptr;
 }
 
+void FSequencerFilterBar::PreFilter() const
+{
+	auto PreFilter = [this](const TSharedRef<FSequencerTrackFilter>& InFilter)
+		{
+			if (IsFilterActive(InFilter))
+			{
+				InFilter->OnPreFilter();
+			}
+		};
+
+	auto PreFilterCollection = [PreFilter](const TSharedRef<FSequencerTrackFilterCollection>& InCollection)
+		{
+			InCollection->ForEachFilter([PreFilter]
+				(const TSharedRef<FSequencerTrackFilter>& InFilter)
+				{
+					PreFilter(InFilter);
+					return true;
+				});
+		};
+
+	PreFilterCollection(CommonFilters);
+	PreFilterCollection(InternalFilters);
+
+	PreFilter(TextFilter);
+	PreFilter(HideIsolateFilter);
+	PreFilter(LevelFilter);
+	PreFilter(GroupFilter);
+	PreFilter(SelectedFilter);
+	PreFilter(ModifiedFilter);
+}
+
 const FSequencerFilterData& FSequencerFilterBar::FilterNodes()
 {
 	//SCOPE_LOG_TIME_IN_SECONDS(TEXT("FSequencerFilterBar::FilterNodes()"), nullptr);
 
-	// Update the world for the level filter
-	const UObject* const PlaybackContext = Sequencer.GetPlaybackContext();
-	UWorld* const World = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
-	LevelFilter->UpdateWorld(World);
-
-	// Update the group filter
-	if (const UMovieSceneSequence* const FocusedMovieSceneSequence = Sequencer.GetFocusedMovieSceneSequence())
-	{
-		GroupFilter->UpdateMovieScene(FocusedMovieSceneSequence->GetMovieScene());
-	}
+	// Allow all filters to do any pre-processing before filtering
+	PreFilter();
 
 	// Reset all filter data
 	FilterData.Reset();
-
-	// Always include the bottom spacer
-	TViewModelPtr<IOutlinerExtension> SpacerNode;
-	if (const FSequenceModel* const SequenceModel = Sequencer.GetNodeTree()->GetRootNode()->CastThis<FSequenceModel>())
-	{
-		SpacerNode = CastViewModelChecked<IOutlinerExtension>(SequenceModel->GetBottomSpacer());
-	}
 
 	// Loop through all nodes and filter recursively
 	const bool bHasActiveFilter = HasAnyFilterActive();
@@ -1431,7 +1444,13 @@ const FSequencerFilterData& FSequencerFilterBar::FilterNodes()
 	}
 
 	// Always filter in spacer node
-	SpacerNode->SetFilteredOut(false);
+	if (const FSequenceModel* const SequenceModel = Sequencer.GetNodeTree()->GetRootNode()->CastThis<FSequenceModel>())
+	{
+		if (const TViewModelPtr<IOutlinerExtension> SpacerNode = CastViewModelChecked<IOutlinerExtension>(SequenceModel->GetBottomSpacer()))
+		{
+			SpacerNode->SetFilteredOut(false);
+		}
+	}
 
 	return FilterData;
 }

@@ -117,6 +117,9 @@ public:
 
 	virtual bool SupportsSequence(UMovieSceneSequence* const InSequence) const { return true; }
 
+	/** Event called before nodes are filtered to give the filter a chance to pre-process */
+	virtual void OnPreFilter() {}
+
 protected:
 	void MapToggleAction(const TSharedPtr<FUICommandInfo>& InCommand)
 	{
