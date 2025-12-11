@@ -40,7 +40,7 @@ namespace UnrealBuildBase
 		public static List<FileReference> EnumeratePlugins(FileReference? ProjectFile)
 		{
 			List<DirectoryReference> BaseDirs = [.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Plugins")];
-			if(ProjectFile != null)
+			if (ProjectFile != null)
 			{
 				BaseDirs.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Plugins"));
 				BaseDirs.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Mods"));
@@ -85,9 +85,9 @@ namespace UnrealBuildBase
 				bool bSearchSubDirectories = true;
 				foreach (FileItem PluginFile in ChildDirectory.EnumerateFiles())
 				{
-					if(PluginFile.HasExtension(".uplugin"))
+					if (PluginFile.HasExtension(".uplugin"))
 					{
-						lock(FileNames)
+						lock (FileNames)
 						{
 							FileNames.Add(PluginFile.Location);
 						}
@@ -127,7 +127,7 @@ namespace UnrealBuildBase
 				PluginDirectories.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Mods"));
 			}
 			Rules.Populate(PluginDirectories);
-			List<FileReference> Plugins = Rules.Get(PluginDirectories, UnrealBuildBase.Rules.RulesFileType.UbtPlugin);
+			List<FileReference> Plugins = Rules.Get(PluginDirectories, Rules.RulesFileType.UbtPlugin);
 			return Plugins;
 		}
 
@@ -182,7 +182,7 @@ namespace UnrealBuildBase
 			Both,
 		}
 
-		private static bool BuildUbtPluginsInternal(PluginSet PluginSet, FileReference? ProjectFile, 
+		private static bool BuildUbtPluginsInternal(PluginSet PluginSet, FileReference? ProjectFile,
 			List<FileReference> Built, IEnumerable<FileReference> NotBuilt, IEnumerable<string>? DefineConstants, ILogger Logger)
 		{
 			// Collect the work to be done
@@ -222,7 +222,7 @@ namespace UnrealBuildBase
 			// Build the things needing to be built
 			bool bBuildSuccess = true;
 			Dictionary<FileReference, CsProjBuildRecordEntry>? BuiltPlugins =
-				CompileScriptModule.Build(UnrealBuildBase.Rules.RulesFileType.UbtPlugin, [.. NotBuilt],
+				CompileScriptModule.Build(Rules.RulesFileType.UbtPlugin, [.. NotBuilt],
 				BaseDirectories, DefineConstants, CompileScriptModule.BuildFlags.UseBuildRecords, out bBuildSuccess, Logger);
 
 			// Add any built plugins back into the cache

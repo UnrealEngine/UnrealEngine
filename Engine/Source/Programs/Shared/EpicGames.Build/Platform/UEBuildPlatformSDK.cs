@@ -846,7 +846,7 @@ namespace EpicGames.Core
 							Logger.LogWarning("Project {Project} is overriding {Platform} SDK to {OverrideMainVersion}", projectFile.GetFileNameWithoutAnyExtensions(), platform, overrideMainVersion);
 
 							ConfigSDKVersions[MainVersionKey] = overrideMainVersion;
-							UEBuildPlatformSDK.bHasAnySDKOverride = true;
+							bHasAnySDKOverride = true;
 							bHasSDKOverride = true;
 							ProjectsThatOverrodeSDK.Add(projectFile);
 						}

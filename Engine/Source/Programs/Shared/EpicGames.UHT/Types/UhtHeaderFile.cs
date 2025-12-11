@@ -107,7 +107,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// The header being referenced in a direct include
 		/// </summary>
-		Include,	
+		Include,
 
 		/// <summary>
 		/// The header being referenced is a passive reference (i.e. NoExportTypes.h or a header referenced by a header being included)
@@ -227,7 +227,7 @@ namespace EpicGames.UHT.Types
 		/// Resource collector for the header file
 		/// </summary>
 		[JsonIgnore]
-		public UhtReferenceCollector References { get; init; } 
+		public UhtReferenceCollector References { get; init; }
 
 		/// <summary>
 		/// Collection of headers directly included by this header
@@ -267,7 +267,7 @@ namespace EpicGames.UHT.Types
 			_messageSite = new UhtSimpleMessageSite(Session);
 			_sourceFile = new UhtSourceFile(Session, path);
 			_messageSite.MessageSource = _sourceFile;
-			FileNameWithoutExtension = System.IO.Path.GetFileNameWithoutExtension(_sourceFile.FilePath);
+			FileNameWithoutExtension = Path.GetFileNameWithoutExtension(_sourceFile.FilePath);
 			GeneratedHeaderFileName = FileNameWithoutExtension + ".generated.h";
 			IsNoExportTypes = String.Equals(_sourceFile.FileName, "NoExportTypes", StringComparison.OrdinalIgnoreCase);
 		}

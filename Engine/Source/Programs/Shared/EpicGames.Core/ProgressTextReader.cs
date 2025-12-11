@@ -144,7 +144,7 @@ namespace EpicGames.Core
 				string remainingLine = line;
 
 				// Look for a progress directive at the end of a line, in square brackets
-				if (trimLine.EndsWith("]", StringComparison.Ordinal))
+				if (trimLine.EndsWith(']'))
 				{
 					for (int lastIdx = trimLine.Length - 2; lastIdx >= 0 && trimLine[lastIdx] != ']'; lastIdx--)
 					{

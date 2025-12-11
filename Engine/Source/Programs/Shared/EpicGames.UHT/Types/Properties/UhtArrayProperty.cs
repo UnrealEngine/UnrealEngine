@@ -172,7 +172,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
-			builder.AppendConstInitMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"), 
+			builder.AppendConstInitMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_Inner"),
 				(builder) => builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, ""), "0", tabs);
 			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
 			builder.Append(Allocator == UhtPropertyAllocator.MemoryImage ? "EArrayPropertyFlags::UsesMemoryImageAllocator" : "EArrayPropertyFlags::None").Append(", ");

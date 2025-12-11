@@ -16,28 +16,28 @@ public class PerforceViewMapTests
 			.Maps("//UE5/Main/Engine/Plugins/SomeFile.xml", "Engine/Plugins/SomeFile.xml")
 			.Maps("//UE5/Main/Engine/Plugins/Sub/Dir/SomeFile.xml", "Engine/Plugins/Sub/Dir/SomeFile.xml")
 			.NoMap("//UE5/Main/Engine/Plugins/SomeFile.cpp");
-		
+
 		// ... wildcard
 		AssertMapSpec("//UE5/Engine/... Engine/...")
 			.Maps("//UE5/Engine/SomeFile.xml", "Engine/SomeFile.xml")
 			.Maps("//UE5/Engine/Some/Dir/SomeFile.xml", "Engine/Some/Dir/SomeFile.xml");
-		
+
 		// ... wildcard rewrite
 		AssertMapSpec("//UE5/Engine/... NewDir/...")
 			.Maps("//UE5/Engine/SomeFile.xml", "NewDir/SomeFile.xml")
 			.Maps("//UE5/Engine/Some/Dir/SomeFile.xml", "NewDir/Some/Dir/SomeFile.xml");
-		
+
 		// * wildcard
 		AssertMapSpec("//UE5/Engine/* Engine/*")
 			.Maps("//UE5/Engine/SomeFile.xml", "Engine/SomeFile.xml")
 			.NoMap("//UE5/Engine/Some/Dir/SomeFile.xml");
-		
+
 		// * wildcard with file extension
 		AssertMapSpec("//UE5/Engine/*.cpp Engine/*.cpp")
 			.Maps("//UE5/Engine/SomeFile.cpp", "Engine/SomeFile.cpp")
 			.NoMap("//UE5/Engine/MyHeader.h")
 			.NoMap("//UE5/Engine/Some/Dir/SomeFile.cpp");
-		
+
 		// %%1 numbered wildcard
 		AssertMapSpec("//UE5/Engine/%%1 %%1")
 			.Maps("//UE5/Engine/SomeFile.cpp", "SomeFile.cpp");
@@ -51,13 +51,13 @@ public class PerforceViewMapTests
 			Assert.AreEqual(mappedPath, target);
 			return this;
 		}
-		
+
 		public MapAssertion NoMap(string depotPath)
 		{
 			Assert.IsFalse(map.TryMapFile(depotPath, StringComparison.Ordinal, out string _));
 			return this;
 		}
 	}
-	
-	private static MapAssertion AssertMapSpec(string mapping) => new (PerforceViewMap.Parse([mapping]));
+
+	private static MapAssertion AssertMapSpec(string mapping) => new(PerforceViewMap.Parse([mapping]));
 }

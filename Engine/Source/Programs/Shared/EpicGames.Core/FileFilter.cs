@@ -111,7 +111,7 @@ namespace EpicGames.Core
 			FileFilter? filter = null;
 			if (rules != null && rules.Count > 0)
 			{
-				FileFilterType defaultType = rules[0].StartsWith("-", StringComparison.Ordinal) ? FileFilterType.Include : FileFilterType.Exclude;
+				FileFilterType defaultType = rules[0].StartsWith('-') ? FileFilterType.Include : FileFilterType.Exclude;
 				filter = new FileFilter(defaultType);
 				filter.AddRules(rules);
 			}

@@ -507,7 +507,7 @@ namespace EpicGames.Perforce
 						}
 						rootRecord.RequiredTagsBitMask |= requiredTagBitMask;
 					}
-					
+
 					TaggedPropertyInfo tagInfo = new TaggedPropertyInfo(new Utf8String(tagName), tagAttribute.Optional, parentRecords, property, requiredTagBitMask);
 
 					Type fieldType = property.PropertyType;
@@ -515,7 +515,7 @@ namespace EpicGames.Perforce
 					PropertyInfo propertyCopy = property;
 					if (fieldType == typeof(DateTime))
 					{
-						tagInfo.Write = (writer, value) => WriteUtf8StringWithTag(writer, new Utf8String(((long)((DateTime)value - PerforceReflection.UnixEpoch).TotalSeconds).ToString()));
+						tagInfo.Write = (writer, value) => WriteUtf8StringWithTag(writer, new Utf8String(((long)((DateTime)value - UnixEpoch).TotalSeconds).ToString()));
 						tagInfo.ReadFromString = (obj, value) => propertyCopy.SetValue(obj, ParseStringAsDateTime(value));
 					}
 					else if (fieldType == typeof(bool))
@@ -557,7 +557,7 @@ namespace EpicGames.Perforce
 					}
 					else if (fieldType == typeof(DateTimeOffset?))
 					{
-						tagInfo.ReadFromString = (obj, value) => propertyCopy.SetValue(obj, ParseStringAsNullableDateTimeOffset(value));
+						tagInfo.ReadFromString = (obj, value) => propertyCopy.SetValue(obj, ParseStringAsDateTimeOffset(value));
 					}
 					else if (fieldType == typeof(List<string>))
 					{
@@ -600,12 +600,12 @@ namespace EpicGames.Perforce
 			return (CreateRecordDelegate)dynamicMethod.CreateDelegate(typeof(CreateRecordDelegate));
 		}
 
-		static object ParseString(Utf8String str)
+		static string ParseString(Utf8String str)
 		{
 			return str.ToString();
 		}
 
-		static object ParseStringAsDateTime(Utf8String str)
+		static DateTime ParseStringAsDateTime(Utf8String str)
 		{
 			string text = str.ToString();
 
@@ -616,7 +616,7 @@ namespace EpicGames.Perforce
 			}
 			else
 			{
-				return PerforceReflection.UnixEpoch + TimeSpan.FromSeconds(Int64.Parse(text));
+				return UnixEpoch + TimeSpan.FromSeconds(Int64.Parse(text));
 			}
 		}
 
@@ -656,7 +656,7 @@ namespace EpicGames.Perforce
 			}
 		}
 
-		static object ParseStringAsLong(Utf8String str)
+		static long ParseStringAsLong(Utf8String str)
 		{
 			long value;
 			int bytesConsumed;
@@ -667,7 +667,7 @@ namespace EpicGames.Perforce
 			return value;
 		}
 
-		static object ParseStringAsNullableDateTimeOffset(Utf8String str)
+		static DateTimeOffset ParseStringAsDateTimeOffset(Utf8String str)
 		{
 			string text = str.ToString();
 			return DateTimeOffset.Parse(Regex.Replace(text, "[^0-9]*$", "")); // Strip timezone name (eg. "EST")

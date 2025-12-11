@@ -46,7 +46,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 	/// Unique ID to avoid tests clashing with each other
 	/// </summary>
 	protected string TestGuid { get; }
-	
+
 	private readonly string _clientName;
 
 	protected BasePerforceFixtureTest()
@@ -77,7 +77,7 @@ public abstract class BasePerforceFixtureTest : IDisposable
 
 	protected DirectoryReference CreateTempDir()
 	{
-		DirectoryReference dir = new (Path.Join(Path.GetTempPath(), "p4-" + _clientName));
+		DirectoryReference dir = new(Path.Join(Path.GetTempPath(), "p4-" + _clientName));
 		DirectoryReference.CreateDirectory(dir);
 		TempDir = dir;
 		return dir;

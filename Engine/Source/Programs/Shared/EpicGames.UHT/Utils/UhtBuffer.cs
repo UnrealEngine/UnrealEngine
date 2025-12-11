@@ -167,17 +167,17 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Adjustment to the bucket index to account for the minimum bucket size
 		/// </summary>
-		private static readonly int s_buckedAdjustment = BitOperations.Log2((uint)UhtBuffer.MinSize);
+		private static readonly int s_buckedAdjustment = BitOperations.Log2((uint)MinSize);
 
 		/// <summary>
 		/// Total number of supported buckets
 		/// </summary>
-		private static readonly int s_bucketCount = 32 - UhtBuffer.s_buckedAdjustment;
+		private static readonly int s_bucketCount = 32 - s_buckedAdjustment;
 
 		/// <summary>
 		/// Bucket lookaside list
 		/// </summary>
-		private static readonly UhtBuffer?[] s_lookAsideArray = new UhtBuffer?[UhtBuffer.s_bucketCount];
+		private static readonly UhtBuffer?[] s_lookAsideArray = new UhtBuffer?[s_bucketCount];
 
 		/// <summary>
 		/// The bucket index associated with the buffer
@@ -231,9 +231,9 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Buffer that should be returned with a call to Return</returns>
 		public static UhtBuffer Borrow(int size)
 		{
-			if (size <= UhtBuffer.MinSize)
+			if (size <= MinSize)
 			{
-				return BorrowInternal(size, 0, UhtBuffer.MinSize);
+				return BorrowInternal(size, 0, MinSize);
 			}
 			else
 			{
@@ -247,7 +247,7 @@ namespace EpicGames.UHT.Utils
 				usize |= usize >> 8;
 				usize |= usize >> 16;
 				++usize;
-				int bucket = BitOperations.Log2(usize) - UhtBuffer.s_buckedAdjustment;
+				int bucket = BitOperations.Log2(usize) - s_buckedAdjustment;
 				return BorrowInternal(size, bucket, (int)usize);
 			}
 		}
@@ -285,10 +285,10 @@ namespace EpicGames.UHT.Utils
 		/// <param name="buffer">The buffer to be returned.</param>
 		public static void Return(UhtBuffer buffer)
 		{
-			lock (UhtBuffer.s_lookAsideArray)
+			lock (s_lookAsideArray)
 			{
-				buffer.NextBuffer = UhtBuffer.s_lookAsideArray[buffer.Bucket];
-				UhtBuffer.s_lookAsideArray[buffer.Bucket] = buffer;
+				buffer.NextBuffer = s_lookAsideArray[buffer.Bucket];
+				s_lookAsideArray[buffer.Bucket] = buffer;
 			}
 		}
 
@@ -301,12 +301,12 @@ namespace EpicGames.UHT.Utils
 		/// <returns>The allocated buffer</returns>
 		private static UhtBuffer BorrowInternal(int size, int bucket, int bucketSize)
 		{
-			lock (UhtBuffer.s_lookAsideArray)
+			lock (s_lookAsideArray)
 			{
-				if (UhtBuffer.s_lookAsideArray[bucket] != null)
+				if (s_lookAsideArray[bucket] != null)
 				{
-					UhtBuffer buffer = UhtBuffer.s_lookAsideArray[bucket]!;
-					UhtBuffer.s_lookAsideArray[bucket] = buffer.NextBuffer;
+					UhtBuffer buffer = s_lookAsideArray[bucket]!;
+					s_lookAsideArray[bucket] = buffer.NextBuffer;
 					buffer.Reset(size);
 					return buffer;
 				}
@@ -382,17 +382,17 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Adjustment to the bucket index to account for the minimum bucket size
 		/// </summary>
-		private static readonly int s_buckedAdjustment = BitOperations.Log2((uint)UhtByteBuffer.MinSize);
+		private static readonly int s_buckedAdjustment = BitOperations.Log2((uint)MinSize);
 
 		/// <summary>
 		/// Total number of supported buckets
 		/// </summary>
-		private static readonly int s_bucketCount = 32 - UhtByteBuffer.s_buckedAdjustment;
+		private static readonly int s_bucketCount = 32 - s_buckedAdjustment;
 
 		/// <summary>
 		/// Bucket lookaside list
 		/// </summary>
-		private static readonly UhtByteBuffer?[] s_lookAsideArray = new UhtByteBuffer?[UhtByteBuffer.s_bucketCount];
+		private static readonly UhtByteBuffer?[] s_lookAsideArray = new UhtByteBuffer?[s_bucketCount];
 
 		/// <summary>
 		/// The bucket index associated with the buffer
@@ -446,9 +446,9 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Buffer that should be returned with a call to Return</returns>
 		public static UhtByteBuffer Borrow(int size)
 		{
-			if (size <= UhtByteBuffer.MinSize)
+			if (size <= MinSize)
 			{
-				return BorrowInternal(size, 0, UhtByteBuffer.MinSize);
+				return BorrowInternal(size, 0, MinSize);
 			}
 			else
 			{
@@ -462,7 +462,7 @@ namespace EpicGames.UHT.Utils
 				usize |= usize >> 8;
 				usize |= usize >> 16;
 				++usize;
-				int bucket = BitOperations.Log2(usize) - UhtByteBuffer.s_buckedAdjustment;
+				int bucket = BitOperations.Log2(usize) - s_buckedAdjustment;
 				return BorrowInternal(size, bucket, (int)usize);
 			}
 		}
@@ -473,10 +473,10 @@ namespace EpicGames.UHT.Utils
 		/// <param name="buffer">The buffer to be returned.</param>
 		public static void Return(UhtByteBuffer buffer)
 		{
-			lock (UhtByteBuffer.s_lookAsideArray)
+			lock (s_lookAsideArray)
 			{
-				buffer.NextBuffer = UhtByteBuffer.s_lookAsideArray[buffer.Bucket];
-				UhtByteBuffer.s_lookAsideArray[buffer.Bucket] = buffer;
+				buffer.NextBuffer = s_lookAsideArray[buffer.Bucket];
+				s_lookAsideArray[buffer.Bucket] = buffer;
 			}
 		}
 
@@ -489,12 +489,12 @@ namespace EpicGames.UHT.Utils
 		/// <returns>The allocated buffer</returns>
 		private static UhtByteBuffer BorrowInternal(int size, int bucket, int bucketSize)
 		{
-			lock (UhtByteBuffer.s_lookAsideArray)
+			lock (s_lookAsideArray)
 			{
-				if (UhtByteBuffer.s_lookAsideArray[bucket] != null)
+				if (s_lookAsideArray[bucket] != null)
 				{
-					UhtByteBuffer buffer = UhtByteBuffer.s_lookAsideArray[bucket]!;
-					UhtByteBuffer.s_lookAsideArray[bucket] = buffer.NextBuffer;
+					UhtByteBuffer buffer = s_lookAsideArray[bucket]!;
+					s_lookAsideArray[bucket] = buffer.NextBuffer;
 					buffer.Reset(size);
 					return buffer;
 				}

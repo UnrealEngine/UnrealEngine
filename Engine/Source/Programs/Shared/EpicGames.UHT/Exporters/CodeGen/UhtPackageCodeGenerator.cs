@@ -70,10 +70,10 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				throw new UhtIceException($"Module {otherModule.ShortName} was not discovered by reference collection from module {Module.ShortName}, so objects in it cannot be linked");
 			}
-		} 
+		}
 
 		/// <inheritdoc/>
-		public int GetObjectIndex(UhtObject obj) 
+		public int GetObjectIndex(UhtObject obj)
 		{
 			if (obj.Module.Linking == null)
 			{
@@ -87,7 +87,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				throw new UhtIceException($"Object {obj.FullName} is not linkable from module {obj.Module.ShortName}");
 			}
-		} 
+		}
 
 		/// <summary>
 		/// Return the external declaration for an object

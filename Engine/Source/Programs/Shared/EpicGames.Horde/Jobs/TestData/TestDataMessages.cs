@@ -497,7 +497,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// </summary>
 		public List<string> TestIds { get; set; } = new List<string>();
 	}
-	
+
 	/// <summary>
 	/// A test audit entry
 	/// </summary>
@@ -602,7 +602,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Whether or not the test healthy
 		/// </summary>
-		public bool IsHealthy {  get; set; }
+		public bool IsHealthy { get; set; }
 
 		/// <summary>
 		/// The state associated with the test health
@@ -705,7 +705,7 @@ namespace EpicGames.Horde.Jobs.TestData
 		/// <summary>
 		/// Test UID for looking up in test details
 		/// </summary>
-		public string UID { get; set; } =String.Empty;
+		public string UID { get; set; } = String.Empty;
 
 		/// <summary>
 		/// The number of test warnings generated

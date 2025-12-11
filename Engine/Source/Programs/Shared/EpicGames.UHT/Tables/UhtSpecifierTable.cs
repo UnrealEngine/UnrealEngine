@@ -551,7 +551,7 @@ namespace EpicGames.UHT.Tables
 		/// <param name="specifier">The specifier to add</param>
 		public UhtSpecifierTable Add(UhtSpecifier specifier)
 		{
-			base.Add(specifier.Name, specifier);
+			Add(specifier.Name, specifier);
 			return this;
 		}
 	}

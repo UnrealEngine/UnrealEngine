@@ -44,7 +44,7 @@ namespace EpicGames.Core
 			List<(int, int)>? names = ParsePropertyNames(format);
 			if (names != null && properties != null)
 			{
-				foreach((int offset, int length) in names)
+				foreach ((int offset, int length) in names)
 				{
 					ReadOnlySpan<char> argument = format.AsSpan(offset, length);
 
@@ -66,7 +66,7 @@ namespace EpicGames.Core
 					{
 						argument = argument.Slice(0, alignmentIdx);
 					}
-					
+
 					// Try to get the property value
 					object? value;
 					if (TryGetPropertyValue(argument, properties, out value))
@@ -139,7 +139,7 @@ namespace EpicGames.Core
 		/// <param name="result">Buffer to receive the escaped string</param>
 		public static void Escape(ReadOnlySpan<char> text, StringBuilder result)
 		{
-			foreach(char character in text)
+			foreach (char character in text)
 			{
 				result.Append(character);
 				if (character == '{' || character == '}')
@@ -265,7 +265,7 @@ namespace EpicGames.Core
 		public static bool TryGetPropertyValue(ReadOnlySpan<char> name, IEnumerable<KeyValuePair<string, object?>> properties, out object? value)
 		{
 			int number;
-			if (Int32.TryParse(name, System.Globalization.NumberStyles.Integer, null, out number))
+			if (Int32.TryParse(name, NumberStyles.Integer, null, out number))
 			{
 				foreach (KeyValuePair<string, object?> property in properties)
 				{

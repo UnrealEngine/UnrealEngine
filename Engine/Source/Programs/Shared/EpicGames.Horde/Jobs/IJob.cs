@@ -1944,7 +1944,7 @@ namespace EpicGames.Horde.Jobs
 
 		/// <inheritdoc/>
 		public string? Message { get; set; }
-	
+
 		/// <inheritdoc/>
 		public string? Severity { get; set; }
 

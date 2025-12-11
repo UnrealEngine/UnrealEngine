@@ -247,7 +247,7 @@ namespace EpicGames.UHT.Tokenizer
 					tokenReader.ConsumeToken();
 					tokenReader.Require('(', "deprecation macro");
 					token = tokenReader.GetToken();
-					if (!token.IsConstFloat() && !token.IsIdentifier("all", ignoreCase:true))
+					if (!token.IsConstFloat() && !token.IsIdentifier("all", ignoreCase: true))
 					{
 						throw new UhtTokenException(tokenReader, token, "'all' or constant float version in deprecation macro");
 					}

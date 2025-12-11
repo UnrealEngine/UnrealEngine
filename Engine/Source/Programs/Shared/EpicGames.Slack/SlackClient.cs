@@ -99,13 +99,13 @@ namespace EpicGames.Slack
 			_serializerOptions = new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 			_logger = logger;
 		}
-		
+
 		/// <inheritdoc/>
 		public void Dispose()
 		{
 			_httpClient.Dispose();
 		}
-		
+
 		/// <summary>
 		/// Create a Slack client with a retry policy
 		/// </summary>
@@ -132,12 +132,12 @@ namespace EpicGames.Slack
 					{
 						logger.LogInformation("Slack HTTP request to {Uri} was rate limited. Retry {RetryCount}/5. Waiting {WaitTime}s...",
 							outcome.Result.RequestMessage?.RequestUri, retryCount, (int)timespan.TotalSeconds);
-						
+
 						return Task.CompletedTask;
 					}
 				);
-			PolicyHttpMessageHandler pollyHandler = new (retryPolicy) { InnerHandler = new HttpClientHandler() };
-			HttpClient httpClient = new (pollyHandler, true); // SlackClient will dispose this
+			PolicyHttpMessageHandler pollyHandler = new(retryPolicy) { InnerHandler = new HttpClientHandler() };
+			HttpClient httpClient = new(pollyHandler, true); // SlackClient will dispose this
 			httpClient.DefaultRequestHeaders.Add("Authorization", $"Bearer {slackToken ?? ""}");
 			return new SlackClient(httpClient, logger);
 		}
@@ -151,9 +151,9 @@ namespace EpicGames.Slack
 
 		private async Task<TResponse> SendRequestAsync<TResponse>(string requestUrl, object request, Func<TResponse, bool> shouldLogError, CancellationToken cancellationToken) where TResponse : SlackResponse
 		{
-			using HttpRequestMessage sendMessageRequest = new (HttpMethod.Post, requestUrl);
+			using HttpRequestMessage sendMessageRequest = new(HttpMethod.Post, requestUrl);
 			string requestJson = JsonSerializer.Serialize(request, _serializerOptions);
-			using StringContent messageContent = new (requestJson, Encoding.UTF8, "application/json");
+			using StringContent messageContent = new(requestJson, Encoding.UTF8, "application/json");
 			sendMessageRequest.Content = messageContent;
 			return await SendRequestAsync<TResponse>(sendMessageRequest, requestJson, shouldLogError, cancellationToken);
 		}
@@ -546,7 +546,7 @@ namespace EpicGames.Slack
 			{
 				_logger.LogWarning(ex, "Failed to get Slack user email {Url} ({Error})", $"{UsersLookupByEmailUrl}?email={email}", ex.Message);
 				return null;
-			} 
+			}
 		}
 
 		#endregion

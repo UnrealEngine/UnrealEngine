@@ -162,7 +162,7 @@ namespace EpicGames.ProjectStore
 		/// Explicitly define which host to use ignoring any service discovery, only use this is you explicitly want to hit a specific host
 		/// </summary>
 		public string? OverrideHost { get; set; }
-		
+
 		/// <summary>
 		/// Override which namespace is being used
 		/// </summary>
@@ -178,7 +178,7 @@ namespace EpicGames.ProjectStore
 		/// </summary>
 		public ILogger? EchoLogger { get; set; }
 	}
-	
+
 	/// <summary>
 	/// Advanced options for downloading builds
 	/// </summary>
@@ -240,7 +240,7 @@ namespace EpicGames.ProjectStore
 			/// <summary>
 			/// Has an active access token
 			/// </summary>
-			LoggedIn, 
+			LoggedIn,
 			/// <summary>
 			/// No access token found, will require interactive login
 			/// </summary>
@@ -302,7 +302,7 @@ namespace EpicGames.ProjectStore
 		/// <param name="optionsOverride">Optional per invocation overrides of options</param>		
 		/// <param name="cancellationToken">A cancellation token</param>
 		/// <returns></returns>
-		Task DownloadBuildFromUriAsync(Uri uri, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null,  CloudBuildDownloadOptions? downloadOptions = null,  IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken));
+		Task DownloadBuildFromUriAsync(Uri uri, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken));
 
 		/// <summary>
 		/// Search for builds in UE Cloud Storage using a regular expression to describe which buckets the build might be in
@@ -533,7 +533,7 @@ namespace EpicGames.ProjectStore
 
 			DirectoryReference oidcDir = DirectoryReference.Combine(Unreal.RootDirectory, "Engine", "Binaries", "DotNET", "OidcToken", binaryTypeDotnet);
 			FileReference oidcExe = new FileReference(Path.Combine(oidcDir.FullName, "OidcToken" + RuntimePlatform.ExeExtension));
-			
+
 			OidcTokenExePath = oidcExe;
 		}
 
@@ -551,7 +551,7 @@ namespace EpicGames.ProjectStore
 			{
 				args += $"--host {defaultHost}";
 			}
-			
+
 			if (optionsOverride?.OverrideHost != null)
 			{
 				args += $" --override-host {optionsOverride.OverrideHost}";

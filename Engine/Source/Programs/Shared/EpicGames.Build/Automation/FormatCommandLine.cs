@@ -16,9 +16,9 @@ namespace UnrealBuildBase
 		public static string FormatCommandLine(IEnumerable<string> arguments)
 		{
 			StringBuilder result = new StringBuilder();
-			foreach(string argument in arguments)
+			foreach (string argument in arguments)
 			{
-				if(result.Length > 0)
+				if (result.Length > 0)
 				{
 					result.Append(' ');
 				}
@@ -36,7 +36,7 @@ namespace UnrealBuildBase
 		{
 			// Check if the argument contains a space. If not, we can just pass it directly.
 			int spaceIdx = argument.IndexOf(' ', StringComparison.Ordinal);
-			if(spaceIdx == -1)
+			if (spaceIdx == -1)
 			{
 				return argument;
 			}

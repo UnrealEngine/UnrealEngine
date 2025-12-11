@@ -130,7 +130,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Pattern for matched strings
 		/// </summary>
-		public string? Pattern { get; set; } 
+		public string? Pattern { get; set; }
 
 		/// <summary>
 		/// Constructor

@@ -77,7 +77,7 @@ namespace EpicGames.Redis
 		}
 
 		/// <inheritdoc/>
-		public override bool Equals(object? obj) 
+		public override bool Equals(object? obj)
 			=> obj is SortedSetEntry ssObj && Equals(ssObj);
 
 		/// <inheritdoc/>
@@ -85,15 +85,15 @@ namespace EpicGames.Redis
 			=> HashCode.Combine(Score, Element);
 
 		/// <inheritdoc/>
-		public bool Equals(SortedSetEntry<T> other) 
+		public bool Equals(SortedSetEntry<T> other)
 			=> Score == other.Score && Equals(Element, other.Element);
 
 		/// <inheritdoc/>
-		public int CompareTo(SortedSetEntry<T> other) 
+		public int CompareTo(SortedSetEntry<T> other)
 			=> Score.CompareTo(other.Score);
 
 		/// <inheritdoc/>
-		public int CompareTo(object? obj) 
+		public int CompareTo(object? obj)
 			=> obj is SortedSetEntry<T> ssObj ? CompareTo(ssObj) : -1;
 
 		/// <inheritdoc/>

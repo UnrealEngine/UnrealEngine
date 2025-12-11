@@ -49,7 +49,7 @@ namespace EpicGames.Core
 				{
 					// Compute the length of the unescaped string
 					int length = span.Length;
-					for(int idx = firstIdx; idx < span.Length; idx++)
+					for (int idx = firstIdx; idx < span.Length; idx++)
 					{
 						if (span[idx] == '\\')
 						{
@@ -84,7 +84,7 @@ namespace EpicGames.Core
 					Span<byte> output = result.AsSpan(firstIdx);
 
 					// Compute the length of the unescaped string
-					for(; ;)
+					for (; ; )
 					{
 						switch (input[1])
 						{

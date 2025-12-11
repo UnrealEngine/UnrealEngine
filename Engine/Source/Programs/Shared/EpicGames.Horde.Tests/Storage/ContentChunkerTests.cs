@@ -67,7 +67,7 @@ namespace EpicGames.Horde.Tests.Storage
 		{
 			Random random = new Random(0);
 
-			int[] lengths = [ 0, 1, 32 * 1024, 129 * 1024, 256 * 1024, 4 * 1024 * 1024 ];
+			int[] lengths = [0, 1, 32 * 1024, 129 * 1024, 256 * 1024, 4 * 1024 * 1024];
 
 			foreach (int length in lengths)
 			{

@@ -29,7 +29,7 @@ namespace EpicGames.Tracing.UnrealInsights
 		// public const ushort _LeaveScope_T_Unused2 = 15;
 		public const ushort WellKnownNum = 16;
 	}
-	
+
 	public class UnrealInsightsReader
 	{
 		public Dictionary<ushort, EventType> EventTypes { get; } = new Dictionary<ushort, EventType>();
@@ -50,7 +50,7 @@ namespace EpicGames.Tracing.UnrealInsights
 
 			Dictionary<ushort, MemoryStream> threadStreams = Demux(reader);
 			reader.EnsureEntireStreamIsConsumed(); // There should be no more trailing bytes once all packets are consumed.
-			
+
 			void ReadThreadStream(ushort threadId)
 			{
 				MemoryStream threadStream = threadStreams[threadId];
@@ -63,10 +63,10 @@ namespace EpicGames.Tracing.UnrealInsights
 
 			// Read the NewEvents first to ensure event types are registered
 			ReadThreadStream(TransportPacket.ThreadIdEvents);
-			
+
 			// Read the important events next
 			ReadThreadStream(TransportPacket.ThreadIdImportants);
-			
+
 			foreach (ushort threadId in threadStreams.Keys)
 			{
 				ReadThreadStream(threadId);
@@ -98,7 +98,7 @@ namespace EpicGames.Tracing.UnrealInsights
 				NumTransportPacketsRead++;
 			}
 			reader.EnsureEntireStreamIsConsumed();
-			
+
 			// Reset stream positions so it can be read from the beginning once returned
 			threadStreams.Values.ToList().ForEach(ms => ms.Position = 0);
 
@@ -120,14 +120,14 @@ namespace EpicGames.Tracing.UnrealInsights
 				{
 					uid = reader.ReadPackedUid(out _);
 				}
-				
+
 				if (uid >= PredefinedEventUid.WellKnownNum)
 				{
 					if (!EventTypes.TryGetValue(uid, out EventType? eventType))
 					{
 						throw new Exception($"No event type registered for UID {uid} / 0x{uid:X4}");
 					}
-				
+
 					GenericEvent @event = GenericEvent.Deserialize(uid, reader, eventType);
 					eventsRead.Add(@event);
 				}
@@ -144,13 +144,13 @@ namespace EpicGames.Tracing.UnrealInsights
 							(ushort newEventUid, EventType newEvent) = EventType.Deserialize(reader);
 							EventTypes[newEventUid] = newEvent;
 							break;
-						
+
 						case PredefinedEventUid.EnterScope:
 							break;
 
 						case PredefinedEventUid.LeaveScope:
 							break;
-						
+
 						case PredefinedEventUid.EnterScope_T:
 							reader.BaseStream.Position -= 1; // Reset so UID can be read inside event's deserialize method
 							eventsRead.Add(EnterScopeEventTimestamp.Deserialize(reader));
@@ -169,11 +169,11 @@ namespace EpicGames.Tracing.UnrealInsights
 
 			return eventsRead;
 		}
-		
+
 		public Dictionary<ushort, List<ITraceEvent>> GetEventsPerUid()
 		{
 			Dictionary<ushort, List<ITraceEvent>> eventsPerUid = new Dictionary<ushort, List<ITraceEvent>>();
-			
+
 			foreach ((ushort _, List<ITraceEvent> threadEvents) in EventsPerThread)
 			{
 				foreach (ITraceEvent @event in threadEvents)
@@ -187,7 +187,7 @@ namespace EpicGames.Tracing.UnrealInsights
 					events.Add(@event);
 				}
 			}
-		
+
 			return eventsPerUid;
 		}
 

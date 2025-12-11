@@ -124,7 +124,7 @@ namespace EpicGames.UHT.Types
 		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
 		{
 			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FDelegatePropertyParams", "UECodeGen_Private::EPropertyGenFlags::Delegate");
-			AppendMemberDefRef(builder, context, Function, Exporters.CodeGen.UhtSingletonType.Registered);
+			AppendMemberDefRef(builder, context, Function, UhtSingletonType.Registered);
 			AppendMemberDefEnd(builder, context, name, nameSuffix);
 			return builder;
 		}

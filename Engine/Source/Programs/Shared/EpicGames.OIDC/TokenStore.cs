@@ -90,7 +90,7 @@ namespace EpicGames.OIDC
 			{
 				providers[key] = Convert.FromBase64String(value);
 			}
-			
+
 			_crypt.IV = Convert.FromBase64String(state.Key);
 
 			return providers;

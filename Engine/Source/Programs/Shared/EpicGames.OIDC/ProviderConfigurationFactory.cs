@@ -87,7 +87,7 @@ namespace EpicGames.OIDC
 			{
 				throw new Exception($"Failed to read config after {MaxAttempts} attempts. Unable to read configuration");
 			}
-	
+
 			using Aes aes = Aes.Create();
 			int ivLength = aes.IV.Length;
 			byte[] iv = new byte[ivLength];
@@ -101,7 +101,7 @@ namespace EpicGames.OIDC
 
 			return await JsonSerializer.DeserializeAsync<ClientAuthConfigurationV1>(cryptoStream, ProviderConfigurationStateContext.Default.ClientAuthConfigurationV1);
 		}
-		
+
 		public const string DefaultEncryptionKey = "892a27ef5cbf4894af2e6bd53a54aa48";
 
 		public static IConfiguration BindOptions(ClientAuthConfigurationV1 remoteAuthConfig)
@@ -117,7 +117,7 @@ namespace EpicGames.OIDC
 		}
 	}
 
-	public class ClientAuthConfigurationV1: OidcTokenOptions
+	public class ClientAuthConfigurationV1 : OidcTokenOptions
 	{
 		/// <summary>
 		/// The provider in Providers to use by default

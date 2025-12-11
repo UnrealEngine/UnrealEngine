@@ -119,19 +119,19 @@ namespace EpicGames.Horde.Tests.Compute
 			await using RemoteComputeSocket agentSocket = new(serverTransport, ComputeProtocol.Latest, new TestLogger("agent"));
 			await RunAgentTestsAsync(localSocket, agentSocket, cts.Token);
 		}
-		
+
 		[TestMethod]
 		public async Task TestAgentMessageLoopTcpAesAsync()
 		{
 			using CancellationTokenSource cts = new(TestTimoutMs);
 			(Socket localSocket, Socket agentSocket) = await CreateSocketsAsync(cts.Token);
-			
+
 			byte[] key = AesTransport.CreateKey();
 			await using TcpTransport localTcp = new(localSocket);
 			await using TcpTransport agentTcp = new(agentSocket);
 			await using AesTransport localAes = new(localTcp, key);
 			await using AesTransport agentAes = new(agentTcp, key);
-			
+
 			await using IdleTimeoutTransport localIdleTimeout = new(localAes, TimeSpan.FromSeconds(15));
 			await using IdleTimeoutTransport agentIdleTimeout = new(agentAes, TimeSpan.FromSeconds(15));
 			await using RemoteComputeSocket localComputeSocket = new(localIdleTimeout, ComputeProtocol.Latest, new TestLogger("local"));
@@ -143,7 +143,7 @@ namespace EpicGames.Horde.Tests.Compute
 		internal static async Task<(Socket client, Socket server)> CreateSocketsAsync(CancellationToken cancellationToken)
 		{
 			int port = GetAvailablePort();
-			using TcpListener listener = new (IPAddress.Loopback, port);
+			using TcpListener listener = new(IPAddress.Loopback, port);
 			listener.Start();
 			Socket clientSocket = new(SocketType.Stream, ProtocolType.Tcp);
 			Task clientConnectTask = clientSocket.ConnectAsync(IPAddress.Loopback, port, cancellationToken).AsTask();
@@ -259,7 +259,7 @@ namespace EpicGames.Horde.Tests.Compute
 						{
 							continue;
 						}
-						
+
 						return port;
 					}
 					finally
@@ -267,7 +267,7 @@ namespace EpicGames.Horde.Tests.Compute
 						listener.Stop();
 					}
 				}
-				
+
 				throw new InvalidOperationException("Unable to acquire a locally available IP port");
 			}
 		}

@@ -20,7 +20,7 @@ public class AppContainerException : Exception
 	public AppContainerException(string? message) : base(message)
 	{
 	}
-	
+
 	/// <inheritdoc/>
 	public AppContainerException(string? message, Exception? innerException) : base(message, innerException)
 	{
@@ -40,7 +40,7 @@ public sealed class AppContainer : IDisposable
 		S_OK = 0x0000,
 		E_INVALIDARG = 0x80070057,
 	}
-	
+
 	private enum PROC_THREAD_ATTRIBUTES
 	{
 		PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009,
@@ -50,7 +50,7 @@ public sealed class AppContainer : IDisposable
 	{
 		ERROR_ALREADY_EXISTS = 0x000000B7
 	}
-	
+
 	[StructLayout(LayoutKind.Sequential)]
 	[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Win32 API naming convention")]
 	private struct SID_AND_ATTRIBUTES
@@ -58,7 +58,7 @@ public sealed class AppContainer : IDisposable
 		public IntPtr Sid;
 		public int Attributes;
 	}
-	
+
 	[StructLayout(LayoutKind.Sequential)]
 	[SuppressMessage("Style", "IDE1006:Naming Styles", Justification = "Win32 API naming convention")]
 	private struct SECURITY_CAPABILITIES
@@ -68,19 +68,19 @@ public sealed class AppContainer : IDisposable
 		public uint CapabilityCount;
 		public uint Reserved;
 	}
-	
+
 	[DllImport("advapi32.dll")]
 	private static extern IntPtr FreeSid(IntPtr pSid);
-	
+
 	[DllImport("advapi32.dll", CharSet = CharSet.Auto, SetLastError = true)]
 	private static extern bool ConvertSidToStringSid(IntPtr pSid, out IntPtr ptrSid);
-	
+
 	[DllImport("kernel32.dll", SetLastError = true)]
 	private static extern bool DeleteProcThreadAttributeList(IntPtr lpAttributeList);
-	
+
 	[DllImport("kernel32.dll", SetLastError = true)]
 	static extern IntPtr LocalFree(IntPtr hMem);
-	
+
 	[DllImport("kernel32.dll", SetLastError = true)]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	private static extern bool UpdateProcThreadAttribute(
@@ -91,7 +91,7 @@ public sealed class AppContainer : IDisposable
 		IntPtr cbSize,
 		IntPtr lpPreviousValue,
 		IntPtr lpReturnSize);
-	
+
 	[DllImport("kernel32.dll", SetLastError = true)]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	private static extern bool InitializeProcThreadAttributeList(
@@ -99,7 +99,7 @@ public sealed class AppContainer : IDisposable
 		int dwAttributeCount,
 		int dwFlags,
 		ref IntPtr lpSize);
-	
+
 	[DllImport("userenv.dll", SetLastError = false, ExactSpelling = true)]
 	private static extern HRESULT CreateAppContainerProfile(
 		[MarshalAs(UnmanagedType.LPWStr)] string pszAppContainerName,
@@ -108,19 +108,18 @@ public sealed class AppContainer : IDisposable
 		[In] SID_AND_ATTRIBUTES[] pCapabilities,
 		uint dwCapabilityCount,
 		out IntPtr ppSidAppContainerSid);
-	
+
 	[DllImport("userenv.dll", SetLastError = false, ExactSpelling = true)]
 	private static extern HRESULT GetAppContainerFolderPath(
 		[MarshalAs(UnmanagedType.LPWStr)] string pszAppContainerSid,
 		[MarshalAs(UnmanagedType.LPWStr)] out string ppszPath);
 
-	
 	[DllImport("userenv.dll", SetLastError = false, ExactSpelling = true)]
 	private static extern HRESULT DeleteAppContainerProfile([MarshalAs(UnmanagedType.LPWStr)] string pszAppContainerName);
 
 	[DllImport("userenv.dll", SetLastError = false, ExactSpelling = true)]
 	private static extern HRESULT DeriveAppContainerSidFromAppContainerName([MarshalAs(UnmanagedType.LPWStr)] string pszAppContainerName, out IntPtr ppsidAppContainerSid);
-	
+
 	private static string ManagedConvertSidToStringSid(IntPtr sid)
 	{
 		IntPtr sidStringPtr = IntPtr.Zero;
@@ -130,7 +129,7 @@ public sealed class AppContainer : IDisposable
 			{
 				throw new AppContainerException("Failed converting SID to string SID", new Win32Exception());
 			}
-			
+
 			string? sidString = Marshal.PtrToStringAuto(sidStringPtr);
 			return sidString ?? throw new AppContainerException("Failed converting string pointer");
 		}
@@ -142,7 +141,7 @@ public sealed class AppContainer : IDisposable
 			}
 		}
 	}
-	
+
 	private static HRESULT HResultFromWin32(uint errorCode)
 	{
 		const int FacilityWin32 = 7;
@@ -152,9 +151,9 @@ public sealed class AppContainer : IDisposable
 		}
 		return (HRESULT)((errorCode & 0x0000FFFF) | (FacilityWin32 << 16) | 0x80000000);
 	}
-	
+
 	#endregion
-	
+
 	/// <summary>
 	/// Name of the container
 	/// </summary>
@@ -163,13 +162,13 @@ public sealed class AppContainer : IDisposable
 	private readonly IntPtr _sid;
 	private IntPtr _attribList;
 	private bool _isDisposed;
-	
+
 	private AppContainer(string containerName, IntPtr sid)
 	{
 		ContainerName = containerName;
 		_sid = sid;
 	}
-	
+
 	/// <inheritdoc/>
 	public void Dispose()
 	{
@@ -179,17 +178,17 @@ public sealed class AppContainer : IDisposable
 			{
 				FreeSid(_sid);
 			}
-			
+
 			if (_attribList != IntPtr.Zero)
 			{
-				DeleteProcThreadAttributeList(_attribList);	
+				DeleteProcThreadAttributeList(_attribList);
 			}
-			
+
 			GC.SuppressFinalize(this);
 			_isDisposed = true;
 		}
 	}
-	
+
 	/// <summary>
 	/// Create an AppContainer
 	/// </summary>
@@ -206,16 +205,16 @@ public sealed class AppContainer : IDisposable
 		{
 			res = DeriveAppContainerSidFromAppContainerName(containerName, out sid);
 		}
-	
+
 		if (res != HRESULT.S_OK)
 		{
 			FreeSid(sid);
 			throw new AppContainerException($"Unable to create AppContainer profile '{containerName}. Error: {res}");
 		}
-		
+
 		return new AppContainer(containerName, sid);
 	}
-	
+
 	/// <summary>
 	/// Delete an AppContainer
 	/// </summary>
@@ -229,7 +228,7 @@ public sealed class AppContainer : IDisposable
 			throw new AppContainerException($"Unable to delete AppContainer profile '{containerName}. Error: {res}");
 		}
 	}
-	
+
 	/// <summary>
 	/// Get home directory path for the AppContainer
 	/// </summary>
@@ -246,7 +245,7 @@ public sealed class AppContainer : IDisposable
 
 		return new DirectoryInfo(folderPath);
 	}
-	
+
 	/// <summary>
 	/// Grant permissions to a directory for current AppContainer
 	/// </summary>
@@ -256,13 +255,13 @@ public sealed class AppContainer : IDisposable
 	{
 		AccessControlType controlType = AccessControlType.Allow;
 		DirectorySecurity dirSecurity = dirInfo.GetAccessControl();
-		SecurityIdentifier sid = new (_sid);
+		SecurityIdentifier sid = new(_sid);
 		const InheritanceFlags InheritanceFlags = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
 
 		dirSecurity.AddAccessRule(new FileSystemAccessRule(sid, rights, InheritanceFlags, PropagationFlags.None, controlType));
 		dirInfo.SetAccessControl(dirSecurity);
 	}
-	
+
 	/// <summary>
 	/// Get attribute list for use in STARTUPINFOEX struct given to CreateProcess
 	/// </summary>
@@ -274,7 +273,7 @@ public sealed class AppContainer : IDisposable
 		{
 			return _attribList;
 		}
-		
+
 		SECURITY_CAPABILITIES securityCapabilities = new() { AppContainerSid = _sid, Capabilities = IntPtr.Zero, CapabilityCount = 0, Reserved = 0 };
 		IntPtr lpSize = IntPtr.Zero;
 
@@ -283,14 +282,14 @@ public sealed class AppContainer : IDisposable
 		{
 			throw new Exception("Unable to initialize thread attribute list size", new Win32Exception());
 		}
-		
+
 		IntPtr attribList = Marshal.AllocHGlobal(lpSize);
 		isSuccess = InitializeProcThreadAttributeList(attribList, 1, 0, ref lpSize);
 		if (!isSuccess)
 		{
 			throw new Exception("Unable to initialize thread attribute list", new Win32Exception());
 		}
-		
+
 		IntPtr scPtr = Marshal.AllocHGlobal(Marshal.SizeOf(securityCapabilities));
 		Marshal.StructureToPtr(securityCapabilities, scPtr, false);
 
@@ -302,7 +301,7 @@ public sealed class AppContainer : IDisposable
 			(IntPtr)Marshal.SizeOf(securityCapabilities),
 			IntPtr.Zero,
 			IntPtr.Zero);
-			
+
 		if (!isSuccess)
 		{
 			throw new Exception("Unable to update thread attribute list", new Win32Exception());

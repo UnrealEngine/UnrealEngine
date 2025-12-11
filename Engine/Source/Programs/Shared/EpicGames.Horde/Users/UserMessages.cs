@@ -122,7 +122,7 @@ namespace EpicGames.Horde.Users
 			Value = value;
 		}
 	}
-	
+
 	/// <summary>
 	/// Resolved permissions for an action in a given ACL scope
 	/// </summary>
@@ -132,17 +132,17 @@ namespace EpicGames.Horde.Users
 		/// Scope name
 		/// </summary>
 		public string Scope { get; set; }
-		
+
 		/// <summary>
 		/// Action name
 		/// </summary>
 		public string Action { get; set; }
-		
+
 		/// <summary>
 		/// Whether action is authorized in given scope
 		/// </summary>
 		public bool IsAuthorized { get; set; }
-		
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -153,7 +153,7 @@ namespace EpicGames.Horde.Users
 			IsAuthorized = isAuthorized;
 		}
 	}
-	
+
 	/// <summary>
 	/// Resolved permissions for ACL scopes for a given user
 	/// </summary>

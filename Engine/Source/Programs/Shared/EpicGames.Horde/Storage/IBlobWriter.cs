@@ -215,7 +215,7 @@ namespace EpicGames.Horde.Storage
 		{
 			public IoHash Hash { get; }
 
-			public IBlobRef Innermost 
+			public IBlobRef Innermost
 				=> throw new NotImplementedException();
 
 			public BlobRef(IoHash hash)

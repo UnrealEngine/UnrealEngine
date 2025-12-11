@@ -29,7 +29,7 @@ namespace EpicGames.Perforce
 		/// Display the time as well as the date (-t)
 		/// </summary>
 		IncludeTimes = 4,
-		
+
 		/// <summary>
 		/// List long output, with the full text of each changelist description (-l)
 		/// </summary>

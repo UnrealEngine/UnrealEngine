@@ -59,19 +59,19 @@ namespace EpicGames.Core
 		public JsonTracerSpanContext Context => _jsonTracerContext;
 
 		ISpanContext ISpan.Context => Context;
-		
+
 		public string OperationName { get; private set; }
-		
+
 		private readonly JsonTracer _tracer;
 		private readonly JsonTracerSpanContext _jsonTracerContext;
 		private DateTimeOffset _finishTimestamp;
 		private bool _finished;
 		private readonly Dictionary<string, object> _tags;
 		private readonly List<JsonTracerSpan.Reference> _references;
-		
+
 		public DateTimeOffset StartTimestamp { get; }
 		public Dictionary<string, object> Tags => new Dictionary<string, object>(_tags);
-		
+
 		/// <summary>
 		/// The finish time of the span; only valid after a call to <see cref="Finish()"/>.
 		/// </summary>
@@ -103,7 +103,7 @@ namespace EpicGames.Core
 			_tracer = jsonTracer;
 			OperationName = operationName;
 			StartTimestamp = startTimestamp;
-			
+
 			_tags = initialTags == null
 				? []
 				: new Dictionary<string, object>(initialTags);
@@ -111,7 +111,7 @@ namespace EpicGames.Core
 			_references = references == null
 				? []
 				: [.. references];
-			
+
 			JsonTracerSpanContext? parentContext = FindPreferredParentRef(_references);
 			if (parentContext == null)
 			{
@@ -127,36 +127,36 @@ namespace EpicGames.Core
 			}
 		}
 
-		public ISpan SetTag(string key, string value) => SetObjectTag(key, value); 
+		public ISpan SetTag(string key, string value) => SetObjectTag(key, value);
 		public ISpan SetTag(string key, bool value) => SetObjectTag(key, value);
 		public ISpan SetTag(string key, int value) => SetObjectTag(key, value);
 		public ISpan SetTag(string key, double value) => SetObjectTag(key, value);
 
-		public ISpan SetTag(BooleanTag tag, bool value) 
-		{ 
-			SetObjectTag(tag.Key, value); 
-			return this; 
+		public ISpan SetTag(BooleanTag tag, bool value)
+		{
+			SetObjectTag(tag.Key, value);
+			return this;
 		}
 
-		public ISpan SetTag(IntOrStringTag tag, string value) 
-		{ 
-			SetObjectTag(tag.Key, value); 
-			return this; 
+		public ISpan SetTag(IntOrStringTag tag, string value)
+		{
+			SetObjectTag(tag.Key, value);
+			return this;
 		}
 
-		public ISpan SetTag(IntTag tag, int value) 
-		{ 
-			SetObjectTag(tag.Key, value); 
-			return this; 
+		public ISpan SetTag(IntTag tag, int value)
+		{
+			SetObjectTag(tag.Key, value);
+			return this;
 		}
 
-		public ISpan SetTag(StringTag tag, string value) 
-		{ 
-			SetObjectTag(tag.Key, value); 
-			return this; 
+		public ISpan SetTag(StringTag tag, string value)
+		{
+			SetObjectTag(tag.Key, value);
+			return this;
 		}
 
-		private ISpan SetObjectTag(string key, object value)
+		private JsonTracerSpan SetObjectTag(string key, object value)
 		{
 			lock (_lock)
 			{
@@ -196,7 +196,7 @@ namespace EpicGames.Core
 				_finished = true;
 			}
 		}
-		
+
 		private static JsonTracerSpanContext? FindPreferredParentRef(IList<Reference> references)
 		{
 			if (!references.Any())
@@ -207,7 +207,7 @@ namespace EpicGames.Core
 			// return the context of the parent, if applicable
 			foreach (Reference reference in references)
 			{
-				if (OpenTracing.References.ChildOf.Equals(reference.ReferenceType, StringComparison.Ordinal))
+				if (References.ChildOf.Equals(reference.ReferenceType, StringComparison.Ordinal))
 				{
 					return reference.Context;
 				}
@@ -216,7 +216,7 @@ namespace EpicGames.Core
 			// otherwise, return the context of the first reference
 			return references.First().Context;
 		}
-		
+
 		private void CheckForFinished(string format, params object[] args)
 		{
 			if (_finished)
@@ -246,12 +246,12 @@ namespace EpicGames.Core
 			{
 				return Equals(obj as Reference);
 			}
-			
+
 			public bool Equals(Reference? other)
 			{
 				return other != null &&
-				       EqualityComparer<JsonTracerSpanContext>.Default.Equals(Context, other.Context) &&
-				       ReferenceType == other.ReferenceType;
+					   EqualityComparer<JsonTracerSpanContext>.Default.Equals(Context, other.Context) &&
+					   ReferenceType == other.ReferenceType;
 			}
 
 #pragma warning disable IDE0070 // Use 'System.HashCode'
@@ -274,13 +274,13 @@ namespace EpicGames.Core
 		private readonly List<JsonTracerSpan.Reference> _references = [];
 		private readonly Dictionary<string, object> _tags = [];
 		private bool _ignoreActiveSpan;
-		
+
 		public JsonTracerSpanBuilder(JsonTracer tracer, string operationName)
 		{
 			_tracer = tracer;
 			_operationName = operationName;
 		}
-		
+
 		public ISpanBuilder AsChildOf(ISpanContext? parent)
 		{
 			if (parent == null)
@@ -288,7 +288,7 @@ namespace EpicGames.Core
 				return this;
 			}
 
-			return AddReference(OpenTracing.References.ChildOf, parent);
+			return AddReference(References.ChildOf, parent);
 		}
 
 		public ISpanBuilder AsChildOf(ISpan? parent)
@@ -298,7 +298,7 @@ namespace EpicGames.Core
 				return this;
 			}
 
-			return AddReference(OpenTracing.References.ChildOf, parent.Context);
+			return AddReference(References.ChildOf, parent.Context);
 		}
 
 		public ISpanBuilder AddReference(string referenceType, ISpanContext? referencedContext)
@@ -318,51 +318,51 @@ namespace EpicGames.Core
 		}
 
 		public ISpanBuilder WithTag(string key, string value)
-		{ 
-			_tags[key] = value; 
-			return this; 
+		{
+			_tags[key] = value;
+			return this;
 		}
-		
-		public ISpanBuilder WithTag(string key, bool value) 
-		{ 
-			_tags[key] = value; 
-			return this; 
+
+		public ISpanBuilder WithTag(string key, bool value)
+		{
+			_tags[key] = value;
+			return this;
 		}
 
 		public ISpanBuilder WithTag(string key, int value)
-		{ 
-			_tags[key] = value; 
-			return this; 
+		{
+			_tags[key] = value;
+			return this;
 		}
 
-		public ISpanBuilder WithTag(string key, double value) 
-		{ 
-			_tags[key] = value; 
-			return this; 
+		public ISpanBuilder WithTag(string key, double value)
+		{
+			_tags[key] = value;
+			return this;
 		}
 
-		public ISpanBuilder WithTag(BooleanTag tag, bool value) 
-		{ 
-			_tags[tag.Key] = value; 
-			return this; 
+		public ISpanBuilder WithTag(BooleanTag tag, bool value)
+		{
+			_tags[tag.Key] = value;
+			return this;
 		}
 
-		public ISpanBuilder WithTag(IntOrStringTag tag, string value) 
-		{ 
-			_tags[tag.Key] = value; 
-			return this; 
+		public ISpanBuilder WithTag(IntOrStringTag tag, string value)
+		{
+			_tags[tag.Key] = value;
+			return this;
 		}
-		
-		public ISpanBuilder WithTag(IntTag tag, int value) 
-		{ 
-			_tags[tag.Key] = value; 
-			return this; 
+
+		public ISpanBuilder WithTag(IntTag tag, int value)
+		{
+			_tags[tag.Key] = value;
+			return this;
 		}
 
 		public ISpanBuilder WithTag(StringTag tag, string value)
-		{ 
-			_tags[tag.Key] = value; 
-			return this; 
+		{
+			_tags[tag.Key] = value;
+			return this;
 		}
 
 		public ISpanBuilder WithStartTimestamp(DateTimeOffset timestamp)
@@ -390,15 +390,15 @@ namespace EpicGames.Core
 			}
 
 			ISpanContext? activeSpanContext = _tracer.ActiveSpan?.Context;
-			if (!_references.Any() && !_ignoreActiveSpan && activeSpanContext != null)
+			if (_references.Count == 0 && !_ignoreActiveSpan && activeSpanContext != null)
 			{
-				_references.Add(new JsonTracerSpan.Reference((JsonTracerSpanContext)activeSpanContext, OpenTracing.References.ChildOf));
+				_references.Add(new JsonTracerSpan.Reference((JsonTracerSpanContext)activeSpanContext, References.ChildOf));
 			}
 
 			return new JsonTracerSpan(_tracer, _operationName, _startTimestamp, _tags, _references);
 		}
 	}
-	
+
 	public class JsonTracer : ITracer
 	{
 		public IScopeManager ScopeManager { get; }
@@ -407,7 +407,7 @@ namespace EpicGames.Core
 		private readonly object _lock = new object();
 		private readonly List<JsonTracerSpan> _finishedSpans = [];
 		private readonly DirectoryReference? _telemetryDir;
-		
+
 		public JsonTracer(DirectoryReference? telemetryDir = null)
 		{
 			ScopeManager = new AsyncLocalScopeManager();
@@ -446,7 +446,7 @@ namespace EpicGames.Core
 			if (_telemetryDir != null)
 			{
 				string telemetryScopeId = Environment.GetEnvironmentVariable("UE_TELEMETRY_SCOPE_ID") ?? "noscope";
-				
+
 				FileReference file;
 				using (System.Diagnostics.Process process = System.Diagnostics.Process.GetCurrentProcess())
 				{
@@ -462,7 +462,7 @@ namespace EpicGames.Core
 				}
 			}
 		}
-		
+
 		public List<JsonTracerSpan> GetFinishedSpans()
 		{
 			lock (_lock)
@@ -503,7 +503,7 @@ namespace EpicGames.Core
 			writer.WriteArrayEnd();
 			writer.WriteObjectEnd();
 		}
-		
+
 		internal void AppendFinishedSpan(JsonTracerSpan jsonTracerSpan)
 		{
 			lock (_lock)

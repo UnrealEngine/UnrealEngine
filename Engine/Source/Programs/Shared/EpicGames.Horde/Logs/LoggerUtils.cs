@@ -20,9 +20,9 @@ namespace EpicGames.Horde.Logs
 		{
 			foreach ((ILogger? logger, LogLevel level) in loggerAndLevels)
 			{
-				#pragma warning disable CA2254 // Template should be a static 
+#pragma warning disable CA2254 // Template should be a static 
 				logger?.Log(level, message, args);
-				#pragma warning restore CA2254 // Template should be a static 
+#pragma warning restore CA2254 // Template should be a static 
 			}
 		}
 
@@ -37,9 +37,9 @@ namespace EpicGames.Horde.Logs
 		{
 			foreach ((ILogger? logger, LogLevel level) in loggerAndLevels)
 			{
-				#pragma warning disable CA2254 // Template should be a static 
+#pragma warning disable CA2254 // Template should be a static 
 				logger?.Log(level, exception, message, args);
-				#pragma warning restore CA2254 // Template should be a static 
+#pragma warning restore CA2254 // Template should be a static 
 			}
 		}
 	}

@@ -128,7 +128,7 @@ namespace EpicGames.Horde
 			=> _converter.FromStringId(new StringId(new Utf8String(reader.GetUtf8String().ToArray())));
 
 		/// <inheritdoc/>
-		public override void Write(Utf8JsonWriter writer, TValue value, JsonSerializerOptions options) 
+		public override void Write(Utf8JsonWriter writer, TValue value, JsonSerializerOptions options)
 			=> writer.WriteStringValue(_converter.ToStringId(value).Span);
 
 		/// <inheritdoc/>

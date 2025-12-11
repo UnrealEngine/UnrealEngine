@@ -162,8 +162,8 @@ namespace EpicGames.Horde.Storage
 				Parent = parent;
 				Name = name;
 
-				_directories = new Dictionary<string, DirectoryState>(DirectoryReference.Comparer);
-				_files = new Dictionary<string, FileState>(FileReference.Comparer);
+				_directories = new Dictionary<string, DirectoryState>(FileSystemReference.Comparer);
+				_files = new Dictionary<string, FileState>(FileSystemReference.Comparer);
 			}
 
 			public DirectoryState(DirectoryState? parent, IMemoryReader reader)
@@ -172,7 +172,7 @@ namespace EpicGames.Horde.Storage
 				Name = reader.ReadString();
 
 				int numDirectories = (int)reader.ReadUnsignedVarInt();
-				_directories = new Dictionary<string, DirectoryState>(numDirectories, DirectoryReference.Comparer);
+				_directories = new Dictionary<string, DirectoryState>(numDirectories, FileSystemReference.Comparer);
 
 				for (int idx = 0; idx < numDirectories; idx++)
 				{
@@ -181,7 +181,7 @@ namespace EpicGames.Horde.Storage
 				}
 
 				int numFiles = (int)reader.ReadUnsignedVarInt();
-				_files = new Dictionary<string, FileState>(numFiles, FileReference.Comparer);
+				_files = new Dictionary<string, FileState>(numFiles, FileSystemReference.Comparer);
 
 				for (int idx = 0; idx < numFiles; idx++)
 				{
@@ -961,7 +961,7 @@ namespace EpicGames.Horde.Storage
 							removeDirectories.Add(nextDirectory);
 						}
 					}
-					else if(filter.PossiblyMatches(nextNamePrefix))
+					else if (filter.PossiblyMatches(nextNamePrefix))
 					{
 						ForgetMatchingFiles(layer, nextDirectory, nextNamePrefix + "/", filter);
 					}
@@ -1067,8 +1067,8 @@ namespace EpicGames.Horde.Storage
 		{
 			public string Name { get; } = name;
 			public DirectoryState? State { get; set; }
-			public Dictionary<string, DirectoryToSync> Directories { get; } = new Dictionary<string, DirectoryToSync>(DirectoryReference.Comparer);
-			public Dictionary<string, FileToSync> Files { get; } = new Dictionary<string, FileToSync>(FileReference.Comparer);
+			public Dictionary<string, DirectoryToSync> Directories { get; } = new Dictionary<string, DirectoryToSync>(FileSystemReference.Comparer);
+			public Dictionary<string, FileToSync> Files { get; } = new Dictionary<string, FileToSync>(FileSystemReference.Comparer);
 
 			public DirectoryToSync? FindDirectoryExactCase(string name)
 				=> (Directories.TryGetValue(name, out DirectoryToSync? dirToSync) && Name.Equals(name, StringComparison.Ordinal)) ? dirToSync : null;

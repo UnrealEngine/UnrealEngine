@@ -40,7 +40,7 @@ namespace EpicGames.UBA.Impl
 		{
 			_logger = logger;
 			int receiveTimeoutSeconds = 10 * 60; // 10 minutes. This should never happen
-			_handle = NetworkServer_Create(_logger.GetHandle(), maxWorkers, sendSize, receiveTimeoutSeconds, (byte)(useQuic?1:0));
+			_handle = NetworkServer_Create(_logger.GetHandle(), maxWorkers, sendSize, receiveTimeoutSeconds, (byte)(useQuic ? 1 : 0));
 		}
 
 		#region IDisposable

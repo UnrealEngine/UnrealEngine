@@ -68,15 +68,15 @@ namespace EpicGames.Core
 		/// <returns>Path to the directory, with the correct trailing path separator</returns>
 		private static string FixTrailingPathSeparator(string dirName)
 		{
-			if(dirName.Length == 2 && dirName[1] == ':')
+			if (dirName.Length == 2 && dirName[1] == ':')
 			{
 				return dirName + Path.DirectorySeparatorChar;
 			}
-			else if(dirName.Length == 3 && dirName[1] == ':' && dirName[2] == Path.DirectorySeparatorChar)
+			else if (dirName.Length == 3 && dirName[1] == ':' && dirName[2] == Path.DirectorySeparatorChar)
 			{
 				return dirName;
 			}
-			else if(dirName.Length > 1 && dirName[^1] == Path.DirectorySeparatorChar)
+			else if (dirName.Length > 1 && dirName[^1] == Path.DirectorySeparatorChar)
 			{
 				return dirName.TrimEnd(Path.DirectorySeparatorChar);
 			}
@@ -231,7 +231,7 @@ namespace EpicGames.Core
 		/// <param name="destinationDir">The destination directory</param>
 		public static void Move(DirectoryReference sourceDir, DirectoryReference destinationDir)
 			=> Directory.Move(sourceDir.FullName, destinationDir.FullName);
-		
+
 		/// <summary>
 		/// Copies a directory from one location to another
 		/// </summary>
@@ -240,18 +240,18 @@ namespace EpicGames.Core
 		public static void Copy(DirectoryReference sourceDir, DirectoryReference destinationDir)
 		{
 			CreateDirectory(destinationDir);
-			
+
 			foreach (string file in Directory.GetFiles(sourceDir.FullName))
 			{
 				File.Copy(file, Path.Combine(destinationDir.FullName, Path.GetFileName(file)), true);
 			}
-			
+
 			foreach (string directory in Directory.GetDirectories(sourceDir.FullName))
 			{
 				Copy(new(directory), Combine(destinationDir, Path.GetFileName(directory)));
 			}
 		}
-		
+
 		/// <summary>
 		/// Calculates the total size in bytes of all files in a directory and its subdirectories
 		/// </summary>
@@ -271,7 +271,7 @@ namespace EpicGames.Core
 			}
 			return size;
 		}
-		
+
 		/// <summary>
 		/// Helper function to create a remote directory reference. Unlike normal DirectoryReference objects, these aren't converted to a full path in the local filesystem.
 		/// </summary>

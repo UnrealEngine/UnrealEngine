@@ -15,12 +15,12 @@ namespace EpicGames.OIDC;
 public class FakeOidcTokenManager : IOidcTokenManager
 {
 	private const string AccessTokenPrefix = "fakeAccessToken";
-	
+
 	/// <summary>
 	/// Refresh token in use
 	/// </summary>
 	public string? RefreshToken { get; set; }
-	
+
 	/// <summary>
 	/// Latest access token
 	/// </summary>
@@ -30,12 +30,12 @@ public class FakeOidcTokenManager : IOidcTokenManager
 	/// Time to live for newly minted access token
 	/// </summary>
 	public TimeSpan AccessTokenTtl { get; set; } = TimeSpan.FromMinutes(15);
-	
+
 	/// <summary>
 	/// Expiry time for access token
 	/// </summary>
 	public DateTimeOffset AccessTokenExpiry { get; set; } = DateTimeOffset.UnixEpoch;
-	
+
 	private int _refreshCounter = 1;
 	private int _accessCounter = 1;
 	private readonly Func<DateTimeOffset> _utcNow;
@@ -71,16 +71,16 @@ public class FakeOidcTokenManager : IOidcTokenManager
 		}
 
 		OidcTokenInfo tokenInfo = GetOidcTokenInfo();
-		
+
 		// Ensure token is valid at least for another two minutes
 		if (tokenInfo.IsValid(_utcNow().AddMinutes(-2)))
 		{
 			return Task.FromResult<OidcTokenInfo?>(tokenInfo);
 		}
-		
+
 		// Access token not valid, simulate a refresh with provider
 		RefreshAccessToken();
-		
+
 		// Assume the updated access token is valid
 		return Task.FromResult<OidcTokenInfo?>(GetOidcTokenInfo());
 	}
@@ -102,7 +102,7 @@ public class FakeOidcTokenManager : IOidcTokenManager
 		{
 			throw new Exception($"Empty or null token: {token}");
 		}
-		
+
 		string[] parts = token.Split('-');
 		string prefix = parts[0];
 		int id = Convert.ToInt32(parts[1]);
@@ -123,7 +123,7 @@ public class FakeOidcTokenManager : IOidcTokenManager
 			throw new Exception($"Access token expired ({totalSeconds} seconds ago). Token: {token}");
 		}
 	}
-	
+
 	/// <summary>
 	/// Perform fake refresh of the access token
 	/// </summary>
@@ -132,7 +132,7 @@ public class FakeOidcTokenManager : IOidcTokenManager
 		AccessTokenExpiry = _utcNow() + AccessTokenTtl;
 		AccessToken = $"{AccessTokenPrefix}-{_accessCounter++}-{AccessTokenExpiry.ToUnixTimeMilliseconds()}-{AccessTokenExpiry.ToString()}";
 	}
-	
+
 	private OidcTokenInfo GetOidcTokenInfo()
 	{
 		return new OidcTokenInfo { RefreshToken = RefreshToken, AccessToken = AccessToken, TokenExpiry = AccessTokenExpiry };

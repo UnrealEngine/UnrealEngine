@@ -49,7 +49,7 @@ namespace UnrealBuildBase
 		} = new HashSet<string>(IgnoredGlobalParameters, StringComparer.InvariantCultureIgnoreCase);
 
 		readonly HashSet<string> GlobalParameterValues = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
-		
+
 		public void SetGlobal(string Parameter)
 		{
 			if (IgnoredGlobalParameters.Contains(Parameter))
@@ -58,13 +58,13 @@ namespace UnrealBuildBase
 			}
 
 			if (!GlobalParameters.ContainsKey(Parameter))
-            {
+			{
 				throw new Exception($"unknown global parameter {Parameter}");
-            }
+			}
 
 			GlobalParameterValues.Add(Parameter);
 		}
-		
+
 		public bool TrySetGlobal(string Parameter)
 		{
 			if (IgnoredGlobalParameters.Contains(Parameter))
@@ -73,44 +73,44 @@ namespace UnrealBuildBase
 			}
 
 			if (!GlobalParameters.ContainsKey(Parameter))
-            {
+			{
 				return false;
-            }
+			}
 
 			GlobalParameterValues.Add(Parameter);
 			return true;
 		}
 
 		public bool IsSetGlobal(string Parameter)
-        {
+		{
 			if (IgnoredGlobalParameters.Contains(Parameter))
 			{
 				throw new Exception($"cannot check if ignored global parameter {Parameter} is set");
 			}
 
 			if (!GlobalParameters.ContainsKey(Parameter))
-            {
+			{
 				throw new Exception($"unknown global parameter {Parameter}");
-            }
+			}
 
 			return GlobalParameterValues.Contains(Parameter);
-        }
+		}
 
 		Dictionary<string, object?> UncheckedParameters = new Dictionary<string, object?>(StringComparer.InvariantCultureIgnoreCase);
 		public void SetUnchecked(string Name, object? Value = null)
-        {
+		{
 			UncheckedParameters[Name] = Value;
-        }
+		}
 
 		public bool IsSetUnchecked(string Name)
-        {
+		{
 			return UncheckedParameters.ContainsKey(Name);
-        }
+		}
 
 		public object? GetValueUnchecked(string Name)
-        {
-            return UncheckedParameters.TryGetValue(Name, out object? Out) ? Out : null;
-        }
+		{
+			return UncheckedParameters.TryGetValue(Name, out object? Out) ? Out : null;
+		}
 
 		public bool IsParameterIgnored(string Parameter)
 		{

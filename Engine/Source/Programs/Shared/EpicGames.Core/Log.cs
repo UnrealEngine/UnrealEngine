@@ -170,13 +170,13 @@ namespace EpicGames.Core
 		/// Log-backup-2021.10.29-19.53.17.txt
 		/// </summary>
 		public static bool BackupLogFiles { get; set; } = true;
-		
+
 		/// <summary>
 		/// The number of backups to be preserved - when there are more than this, the oldest backups will be deleted.
 		/// Backups will not be deleted if BackupLogFiles is false.
 		/// </summary>
 		public static int LogFileBackupCount { get; set; } = 10;
-		
+
 		/// <summary>
 		/// Path to the log file being written to. May be null.
 		/// </summary>
@@ -227,7 +227,7 @@ namespace EpicGames.Core
 		/// <param name="outputFile">The file to back up</param>
 		public static void BackupLogFile(FileReference outputFile)
 		{
-			if (!Log.BackupLogFiles || !FileReference.Exists(outputFile))
+			if (!BackupLogFiles || !FileReference.Exists(outputFile))
 			{
 				return;
 			}
@@ -246,7 +246,7 @@ namespace EpicGames.Core
 				// sort them from newest to oldest
 				.OrderByDescending(x => x.GetFileName())
 				// skip the newest ones that are to be kept; -1 because we're about to create another backup.
-				.Skip(Log.LogFileBackupCount - 1))
+				.Skip(LogFileBackupCount - 1))
 			{
 				Logger.LogDebug("Deleting old log file: {File}", oldBackup);
 				FileReference.Delete(oldBackup);
@@ -725,7 +725,7 @@ namespace EpicGames.Core
 		[StringFormatMethod("Format")]
 		public static void TraceWarningOnce(FileReference file, string format, params object?[] args)
 		{
-			WriteLinePrivate( true, LogEventType.Warning, LogFormatOptions.NoSeverityPrefix, "{0}: warning: {1}", file, String.Format(format, args));
+			WriteLinePrivate(true, LogEventType.Warning, LogFormatOptions.NoSeverityPrefix, "{0}: warning: {1}", file, String.Format(format, args));
 		}
 
 		/// <summary>
@@ -890,7 +890,7 @@ namespace EpicGames.Core
 		/// Renders all the captured events to another logger
 		/// </summary>
 		/// <param name="logger"></param>
-		public void RenderTo(ILogger logger) => Events.ForEach( x => logger.Log(x.Level, x.Id, x, null, (s, e) => s.ToString()) );
+		public void RenderTo(ILogger logger) => Events.ForEach(x => logger.Log(x.Level, x.Id, x, null, (s, e) => s.ToString()));
 
 		/// <inheritdoc/>
 		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => _scopeCollection.BeginScope(state);
@@ -1052,7 +1052,7 @@ namespace EpicGames.Core
 
 			bool bJsonStdOut = Environment.CommandLine.Contains("JsonStdOut", StringComparison.InvariantCulture);
 			string? envVar = Environment.GetEnvironmentVariable("UE_LOG_JSON_TO_STDOUT");
-			if(bJsonStdOut || envVar != null && Int32.TryParse(envVar, out int value) && value != 0)
+			if (bJsonStdOut || envVar != null && Int32.TryParse(envVar, out int value) && value != 0)
 			{
 				WriteJsonToStdOut = true;
 			}
@@ -1192,8 +1192,8 @@ namespace EpicGames.Core
 		{
 			lock (_syncObject)
 			{
-				IEnumerable<StartupTraceListener> startupListeners = Trace.Listeners.OfType<StartupTraceListener>();
-				if (startupListeners.Any())
+				List<StartupTraceListener> startupListeners = [.. Trace.Listeners.OfType<StartupTraceListener>()];
+				if (startupListeners.Count != 0)
 				{
 					Trace.Listeners.Remove(startupListeners.First());
 				}
@@ -1214,8 +1214,8 @@ namespace EpicGames.Core
 			lock (_syncObject)
 			{
 				// find the StartupTraceListener in the listeners that was added early on
-				IEnumerable<StartupTraceListener> startupListeners = Trace.Listeners.OfType<StartupTraceListener>();
-				if (startupListeners.Any())
+				List<StartupTraceListener> startupListeners = [.. Trace.Listeners.OfType<StartupTraceListener>()];
+				if (startupListeners.Count != 0)
 				{
 					StartupTraceListener startupListener = startupListeners.First();
 					startupListener.CopyTo(firstTextWriter);

@@ -218,7 +218,7 @@ namespace EpicGames.Core
 			int offset = 0;
 			for (; ; )
 			{
-				int length = BuzHash.FindChunkLength(span[offset..], minSize, maxSize, targetSize, out uint rollingHash);
+				int length = FindChunkLength(span[offset..], minSize, maxSize, targetSize, out uint rollingHash);
 
 				offset += length;
 				if (offset >= span.Length)
@@ -327,7 +327,7 @@ namespace EpicGames.Core
 
 			// Fast path for appending data to the buffer up to the chunk window size
 			int length = Math.Min(windowSize, inputData.Length);
-			rollingHash = BuzHash.Add(0, inputData.Slice(0, length));
+			rollingHash = Add(0, inputData.Slice(0, length));
 
 			// Get the threshold for the rolling hash to split the output
 			uint rollingHashThreshold = (uint)((1L << 32) / (targetSize - minSize));
@@ -340,7 +340,7 @@ namespace EpicGames.Core
 				ReadOnlySpan<byte> tailSpan = inputData.Slice(length - windowSize, inputData.Length - windowSize);
 				ReadOnlySpan<byte> headSpan = inputData.Slice(length);
 
-				int count = BuzHash.Update(tailSpan, headSpan, minSize, rollingHashThreshold, ref rollingHash);
+				int count = Update(tailSpan, headSpan, minSize, rollingHashThreshold, ref rollingHash);
 				if (count != -1)
 				{
 					length += count;

@@ -172,7 +172,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
-			builder.AppendConstInitMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"), 
+			builder.AppendConstInitMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ElementProp"),
 				(builder) => builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, ""), "0", tabs);
 			if (ValueProperty is UhtStructProperty structProperty)
 			{

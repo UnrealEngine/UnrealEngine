@@ -43,7 +43,7 @@ namespace EpicGames.UHT.Parsers
 		{
 		}
 	}
-		
+
 	/// <summary>
 	/// Collection of helper methods
 	/// </summary>

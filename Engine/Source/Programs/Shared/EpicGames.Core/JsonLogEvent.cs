@@ -60,7 +60,7 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Creates a json log event from the given logger paramters
+		/// Creates a json log event from the given logger parameters
 		/// </summary>
 		/// <inheritdoc cref="ILogger.Log{TState}(LogLevel, EventId, TState, Exception, Func{TState, Exception, String})"/>
 		public static JsonLogEvent FromLoggerState<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
@@ -316,7 +316,7 @@ namespace EpicGames.Core
 			}
 			return 1;
 		}
-		
+
 		/// <summary>
 		/// Counts the number of newlines in an escaped JSON string
 		/// </summary>

@@ -42,13 +42,13 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		Stream.GetChangelist(6).AssertDepotFiles(SyncDir);
 		await Stream.GetChangelist(6).AssertHaveTableAsync(PerforceConnection, useHaveTable);
 	}
-	
+
 	private class CleanCounter
 	{
 		public int NumCleans { get; private set; } = 0;
 		public int NumFilesDeleted { get; private set; } = 0;
 		public int NumDirsDeleted { get; private set; } = 0;
-		
+
 		public void OnClean(int numFiles, int numDirs)
 		{
 			NumCleans += 1;
@@ -56,7 +56,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 			NumDirsDeleted += numDirs;
 			Console.WriteLine($"Clean performed: numFiles={numFiles} numDirs={numDirs}");
 		}
-		
+
 		public CleanCounter Reset()
 		{
 			NumCleans = 0;
@@ -64,7 +64,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 			NumDirsDeleted = 0;
 			return this;
 		}
-		
+
 		public CleanCounter Assert(int expectedCount, int expectedNumFilesCleaned, int expectedNumDirsCleaned)
 		{
 			Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual(expectedCount, NumCleans);
@@ -73,28 +73,28 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 			return this;
 		}
 	}
-	
+
 	[TestMethod]
 	[DataRow(true, DisplayName = "With have-table")]
 	public async Task SyncSkipCleanIfPossibleAsync(bool useHaveTable)
 	{
 		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable);
 		await AssertHaveTableFileCountAsync(0);
-		
+
 		CleanCounter cc = new();
 		ws.OnClean += cc.OnClean;
-		
+
 		// Sync first time, clean is expected
 		await SyncAsync(ws, 6, assertFiles: true, useHaveTable: useHaveTable);
 		cc.Assert(1, 0, 0).Reset();
-		
+
 		// Simulate some build output inside workspace
 		await File.WriteAllTextAsync(Path.Join(SyncDir, "build-output.obj"), "somecontent");
-		
+
 		// Finalize and clean up is called when job finishes
 		await ws.CleanAsync(PerforceConnection, true, CancellationToken.None);
 		cc.Assert(1, 1, 0).Reset();
-		
+
 		// Syncing again should not result in a clean up, as it was called during finalize and we're using the same P4 client
 		await SyncAsync(ws, 7, assertFiles: true, useHaveTable: useHaveTable);
 		cc.Assert(0, 0, 0).Reset();
@@ -285,7 +285,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		// Assert - cache becomes empty
 		PerforceFixture.AssertCacheEquals(CacheDir, Array.Empty<string>());
 	}
-	
+
 	[TestMethod]
 	[DataRow(true, DisplayName = "With have-table")]
 	[DataRow(false, DisplayName = "Without have-table")]
@@ -293,17 +293,17 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 	{
 		// Arrange
 		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable, true);
-		
+
 		// Act
 		await SyncAsync(ws, 7);
-		
+
 		// Assert
 		ChangelistFixture cl = Stream.GetChangelist(7);
 		DepotFileFixture file = cl.GetFile("//Foo/Main/main.cpp")!;
 		Assert.IsNotNull(file);
 		Assert.AreEqual(await GetDepotFileModTimeAsync(file), GetLocalFileModTime(file));
 	}
-	
+
 	[TestMethod]
 	[DataRow(true, DisplayName = "With have-table")]
 	[DataRow(false, DisplayName = "Without have-table")]
@@ -313,10 +313,10 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 		ManagedWorkspace ws = await CreateManagedWorkspaceAsync(useHaveTable, true);
 		await SyncAsync(ws, 7);
 		await SyncAsync(ws, 1);
-		
+
 		// Act
 		await SyncAsync(ws, 7);
-		
+
 		// Assert
 		ChangelistFixture cl = Stream.GetChangelist(7);
 		DepotFileFixture file = cl.GetFile("//Foo/Main/main.cpp")!;
@@ -326,10 +326,10 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 
 	private DateTime GetLocalFileModTime(DepotFileFixture file)
 	{
-		FileInfo fi = new (Path.Join(SyncDir, file.ClientFile));
+		FileInfo fi = new(Path.Join(SyncDir, file.ClientFile));
 		return fi.LastWriteTimeUtc;
 	}
-	
+
 	private async Task<DateTime> GetDepotFileModTimeAsync(DepotFileFixture file)
 	{
 		List<FStatRecord> fstatRecords = await PerforceConnection.FStatAsync($"{file.DepotFile}#{file.Revision}").ToListAsync();
@@ -403,7 +403,7 @@ public class ManagedWorkspaceTest : BasePerforceFixtureTest
 
 	private async Task<ManagedWorkspace> CreateManagedWorkspaceAsync(bool useHaveTable, bool useModTime = false)
 	{
-		ManagedWorkspaceOptions options = new() { UseHaveTable = useHaveTable, UseModTime = useModTime};
+		ManagedWorkspaceOptions options = new() { UseHaveTable = useHaveTable, UseModTime = useModTime };
 		ManagedWorkspace ws = await ManagedWorkspace.CreateAsync(Environment.MachineName, TempDir, options, TracerProvider.Default.GetTracer("Test"), _mwLogger, CancellationToken.None);
 		await ws.SetupAsync(PerforceConnection, StreamName, CancellationToken.None);
 		return ws;

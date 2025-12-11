@@ -93,7 +93,7 @@ namespace EpicGames.Horde.Issues
 		/// <summary>
 		/// Creates an issue key for a file
 		/// </summary>
-		public static IssueKey FromFile(string file, bool note = false) => new IssueKey(file, note? IssueKeyType.Note : IssueKeyType.File);
+		public static IssueKey FromFile(string file, bool note = false) => new IssueKey(file, note ? IssueKeyType.Note : IssueKeyType.File);
 
 		/// <summary>
 		/// Creates an issue key for a file

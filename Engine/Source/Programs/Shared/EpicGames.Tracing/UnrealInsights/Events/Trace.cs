@@ -14,15 +14,15 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				new EventTypeField(16, 2, EventTypeField.TypeInt16, "Endian"),
 				new EventTypeField(18, 1, EventTypeField.TypeInt8, "PointerSize")
 			});
-		
+
 		public ulong StartCycle { get; private set; }
 		public ulong CycleFrequency { get; private set; }
 		public ushort Endian { get; private set; }
 		public byte PointerSize { get; private set; }
 
-		public ushort Size => (ushort) (EventType.GetEventSize() + TraceImportantEventHeader.HeaderSize);
+		public ushort Size => (ushort)(EventType.GetEventSize() + TraceImportantEventHeader.HeaderSize);
 		public EventType Type => EventType;
-		
+
 		public TraceNewTraceEvent(ulong startCycle, ulong cycleFrequency, ushort endian, byte pointerSize)
 		{
 			StartCycle = startCycle;
@@ -30,7 +30,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 			Endian = endian;
 			PointerSize = pointerSize;
 		}
-		
+
 		public void Serialize(ushort uid, BinaryWriter writer)
 		{
 			new TraceImportantEventHeader(uid, EventType.GetEventSize()).Serialize(writer);
@@ -39,7 +39,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 			writer.Write(Endian);
 			writer.Write(PointerSize);
 		}
-		
+
 		public static TraceNewTraceEvent Deserialize(BinaryReader reader)
 		{
 			ulong startCycle = reader.ReadUInt64();
@@ -59,12 +59,11 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				new EventTypeField(8, 4, EventTypeField.TypeInt32, "SortHint"),
 				new EventTypeField(12, 0, EventTypeField.TypeAnsiString, "Name")
 			});
-			
 
-		public ushort Size => (ushort) (_genericEvent.Size + TraceImportantEventHeader.HeaderSize);
+		public ushort Size => (ushort)(_genericEvent.Size + TraceImportantEventHeader.HeaderSize);
 		public EventType Type => EventType;
 		private readonly GenericEvent _genericEvent;
-		
+
 		public TraceThreadInfoEvent(int threadId, int systemId, int sortHint, string name)
 		{
 			Field[] fields =

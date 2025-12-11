@@ -719,7 +719,7 @@ namespace EpicGames.UHT.Types
 						{
 							continue;
 						}
-						
+
 						if (property.PropertyFlags.HasExactFlags(EPropertyFlags.OutParm | EPropertyFlags.ReturnParm, EPropertyFlags.OutParm))
 						{
 							FunctionFlags |= EFunctionFlags.HasOutParms;
@@ -967,7 +967,7 @@ namespace EpicGames.UHT.Types
 							if (returnProperty == null || returnProperty is not UhtOptionalProperty)
 							{
 								this.LogError($"Verse function '{SourceName}' marked as 'decides' must have a 'TOptional<...>' return value");
-							}							
+							}
 						}
 
 						if (Outer is UhtClass parent && !parent.IsVerseField)

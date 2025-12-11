@@ -65,11 +65,11 @@ namespace EpicGames.LogMatchers
 
 		static LogLevel GetLogLevel(ILogCursor cursor)
 		{
-			if(cursor.IsMatch(0, s_errorPattern))
+			if (cursor.IsMatch(0, s_errorPattern))
 			{
 				return LogLevel.Error;
 			}
-			else if(cursor.IsMatch(0, s_warningPattern))
+			else if (cursor.IsMatch(0, s_warningPattern))
 			{
 				return LogLevel.Warning;
 			}

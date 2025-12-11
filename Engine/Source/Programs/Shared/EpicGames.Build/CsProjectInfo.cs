@@ -126,7 +126,7 @@ namespace EpicGames.Core
 		public static CsProjectInfo Read(FileReference file, Dictionary<string, string> properties)
 		{
 			CsProjectInfo? project;
-			if(!TryRead(file, properties, out project))
+			if (!TryRead(file, properties, out project))
 			{
 				throw new Exception(String.Format("Unable to read '{0}'", file));
 			}
@@ -243,14 +243,14 @@ namespace EpicGames.Core
 							continue;
 						}
 					case "IsEngineProject":
-					{
-						projectInfo.Properties[element.Name] = "False";
-						if (projectInfo.Properties.TryGetValue("EngineDirectory", out string? engineDirectory) && !String.IsNullOrEmpty(engineDirectory))
 						{
-							projectInfo.Properties[element.Name] = projectInfo.ProjectPath.IsUnderDirectory(new DirectoryReference(engineDirectory)).ToString();
+							projectInfo.Properties[element.Name] = "False";
+							if (projectInfo.Properties.TryGetValue("EngineDirectory", out string? engineDirectory) && !String.IsNullOrEmpty(engineDirectory))
+							{
+								projectInfo.Properties[element.Name] = projectInfo.ProjectPath.IsUnderDirectory(new DirectoryReference(engineDirectory)).ToString();
+							}
+							continue;
 						}
-						continue;
-					}
 					case "IsAutomationProject": projectInfo.Properties[element.Name] = projectInfo.ProjectPath.FullName.EndsWith(".automation.csproj", StringComparison.OrdinalIgnoreCase).ToString(); continue;
 					case "HasAssemblyInfo": projectInfo.Properties[element.Name] = FileReference.Exists(FileReference.Combine(projectInfo.ProjectPath.Directory, "Properties", "AssemblyInfo.cs")).ToString(); continue;
 					default: break;
@@ -322,7 +322,7 @@ namespace EpicGames.Core
 			{
 				// Don't include embedded assemblies; they aren't referenced externally by the compiled executable
 				bool bEmbedInteropTypes = GetChildElementBoolean(parentElement, "EmbedInteropTypes", false);
-				if(!bEmbedInteropTypes)
+				if (!bEmbedInteropTypes)
 				{
 					if (!OperatingSystem.IsWindows() && hintPath.Contains('\\', StringComparison.Ordinal))
 					{
@@ -509,7 +509,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		static IEnumerable<FileReference> FindMatchingFiles(FileReference inPath)
 		{
-			List<FileReference> foundFiles = [];		
+			List<FileReference> foundFiles = [];
 
 			// split off the drive root
 			string driveRoot = Path.GetPathRoot(inPath.FullName)!;
@@ -779,17 +779,17 @@ namespace EpicGames.Core
 			{
 				// Find the end of the variable name, accounting for changes in scope
 				int endIdx = idx + 2;
-				for(int depth = 1; depth > 0; endIdx++)
+				for (int depth = 1; depth > 0; endIdx++)
 				{
-					if(endIdx == newText.Length)
+					if (endIdx == newText.Length)
 					{
 						throw new Exception("Encountered end of string while expanding properties");
 					}
-					else if(newText[endIdx] == '(')
+					else if (newText[endIdx] == '(')
 					{
 						depth++;
 					}
-					else if(newText[endIdx] == ')')
+					else if (newText[endIdx] == ')')
 					{
 						depth--;
 					}
@@ -799,7 +799,7 @@ namespace EpicGames.Core
 				string[] tokens = Tokenize(newText.Substring(idx + 2, (endIdx - 1) - (idx + 2)));
 
 				// Make sure the first token is a valid property name
-				if(tokens.Length == 0 || !(Char.IsLetter(tokens[0][0]) || tokens[0][0] == '_' || tokens[0][0] == '[' ))
+				if (tokens.Length == 0 || !(Char.IsLetter(tokens[0][0]) || tokens[0][0] == '_' || tokens[0][0] == '['))
 				{
 					throw new Exception(String.Format("Invalid property name '{0}' in .csproj file", tokens[0]));
 				}
@@ -817,7 +817,7 @@ namespace EpicGames.Core
 
 				// Evaluate any functions within it
 				int tokenIdx = 1;
-				while(tokenIdx + 3 < tokens.Length && tokens[tokenIdx] == "." && tokens[tokenIdx + 2] == "(")
+				while (tokenIdx + 3 < tokens.Length && tokens[tokenIdx] == "." && tokens[tokenIdx + 2] == "(")
 				{
 					// Read the method name
 					string methodName = tokens[tokenIdx + 1];
@@ -827,18 +827,18 @@ namespace EpicGames.Core
 
 					// Parse any arguments
 					List<object> arguments = [];
-					if(tokens[tokenIdx] != ")")
+					if (tokens[tokenIdx] != ")")
 					{
 						arguments.Add(ParseArgument(tokens[tokenIdx]));
 						tokenIdx++;
 
-						while(tokenIdx + 1 < tokens.Length && tokens[tokenIdx] == ",")
+						while (tokenIdx + 1 < tokens.Length && tokens[tokenIdx] == ",")
 						{
 							arguments.Add(ParseArgument(tokens[tokenIdx + 2]));
 							tokenIdx += 2;
 						}
 
-						if(tokens[tokenIdx] != ")")
+						if (tokens[tokenIdx] != ")")
 						{
 							throw new Exception("Missing closing parenthesis in condition");
 						}
@@ -852,7 +852,7 @@ namespace EpicGames.Core
 					{
 						value = typeof(string).InvokeMember(methodName, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.InvokeMethod, Type.DefaultBinder, value, [.. arguments])!.ToString()!;
 					}
-					catch(Exception ex)
+					catch (Exception ex)
 					{
 						throw new Exception(String.Format("Unable to evaluate condition '{0}'", text), ex);
 					}
@@ -864,7 +864,7 @@ namespace EpicGames.Core
 				}
 
 				// Make sure there's nothing left over
-				if(tokenIdx != tokens.Length)
+				if (tokenIdx != tokens.Length)
 				{
 					throw new Exception(String.Format("Unable to parse token '{0}'", newText));
 				}
@@ -886,14 +886,14 @@ namespace EpicGames.Core
 		static object ParseArgument(string token)
 		{
 			// Try to parse a string
-			if(token.Length > 2 && token[0] == '\'' && token[^1] == '\'')
+			if (token.Length > 2 && token[0] == '\'' && token[^1] == '\'')
 			{
 				return token.Substring(1, token.Length - 2);
 			}
 
 			// Try to parse an integer
 			int value;
-			if(Int32.TryParse(token, out value))
+			if (Int32.TryParse(token, out value))
 			{
 				return value;
 			}
@@ -910,9 +910,9 @@ namespace EpicGames.Core
 		static string[] Tokenize(string condition)
 		{
 			List<string> tokens = [];
-			for (int idx = 0; idx < condition.Length; )
+			for (int idx = 0; idx < condition.Length;)
 			{
-				if(Char.IsWhiteSpace(condition[idx]))
+				if (Char.IsWhiteSpace(condition[idx]))
 				{
 					// Whitespace
 					idx++;
@@ -933,13 +933,13 @@ namespace EpicGames.Core
 				{
 					// Quoted string
 					int startIdx = idx++;
-					for(;;idx++)
+					for (; ; idx++)
 					{
-						if(idx == condition.Length)
+						if (idx == condition.Length)
 						{
 							throw new Exception(String.Format("Missing end quote in condition string ('{0}')", condition));
 						}
-						if(condition[idx] == '\'')
+						if (condition[idx] == '\'')
 						{
 							break;
 						}
@@ -1018,11 +1018,11 @@ namespace EpicGames.Core
 
 					tokens.Add(condition.Substring(startIdx, idx - startIdx));
 				}
-				else if(Char.IsLetterOrDigit(condition[idx]) || condition[idx] == '_')
+				else if (Char.IsLetterOrDigit(condition[idx]) || condition[idx] == '_')
 				{
 					// Identifier or number
 					int startIdx = idx++;
-					while(idx < condition.Length && (Char.IsLetterOrDigit(condition[idx]) || condition[idx] == '_'))
+					while (idx < condition.Length && (Char.IsLetterOrDigit(condition[idx]) || condition[idx] == '_'))
 					{
 						idx++;
 					}
@@ -1048,17 +1048,17 @@ namespace EpicGames.Core
 			const string HexChars = "0123456789abcdef";
 
 			string? newText = text;
-			if(newText != null)
+			if (newText != null)
 			{
-				for(int idx = 0; idx + 2 < newText.Length; idx++)
+				for (int idx = 0; idx + 2 < newText.Length; idx++)
 				{
-					if(newText[idx] == '%')
+					if (newText[idx] == '%')
 					{
 						int upperDigitIdx = HexChars.IndexOf(Char.ToLowerInvariant(newText[idx + 1]), StringComparison.Ordinal);
-						if(upperDigitIdx != -1)
+						if (upperDigitIdx != -1)
 						{
 							int lowerDigitIdx = HexChars.IndexOf(Char.ToLowerInvariant(newText[idx + 2]), StringComparison.Ordinal);
-							if(lowerDigitIdx != -1)
+							if (lowerDigitIdx != -1)
 							{
 								char newChar = (char)((upperDigitIdx << 4) | lowerDigitIdx);
 								newText = newText.Substring(0, idx) + newChar + newText.Substring(idx + 3);

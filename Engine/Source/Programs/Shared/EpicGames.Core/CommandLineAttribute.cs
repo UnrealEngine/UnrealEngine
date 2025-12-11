@@ -45,7 +45,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Description of the operation.
 		/// </summary>
-		public string? Description { get; set;}
+		public string? Description { get; set; }
 
 		/// <summary>
 		/// Constructor

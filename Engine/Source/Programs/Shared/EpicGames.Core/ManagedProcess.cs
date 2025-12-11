@@ -138,11 +138,11 @@ namespace EpicGames.Core
 		/// </summary>
 		public ManagedProcessGroup(bool bKillOnJobClose = true)
 		{
-			if(SupportsJobObjects)
+			if (SupportsJobObjects)
 			{
 				// Create the job object that the child process will be added to
 				JobHandle = CreateJobObject(IntPtr.Zero, IntPtr.Zero);
-				if(JobHandle == null)
+				if (JobHandle == null)
 				{
 					throw new Win32Exception();
 				}
@@ -159,7 +159,7 @@ namespace EpicGames.Core
 				IntPtr limitInformationPtr = Marshal.AllocHGlobal(length);
 				Marshal.StructureToPtr(limitInformation, limitInformationPtr, false);
 
-				if(SetInformationJobObject(JobHandle, JobObjectExtendedLimitInformation, limitInformationPtr, length) == 0)
+				if (SetInformationJobObject(JobHandle, JobObjectExtendedLimitInformation, limitInformationPtr, length) == 0)
 				{
 					throw new Win32Exception();
 				}
@@ -178,7 +178,7 @@ namespace EpicGames.Core
 		/// <param name="processHandle">Handle to the process to add</param>
 		public void AddProcess(IntPtr processHandle)
 		{
-			if(SupportsJobObjects && AssignProcessToJobObject(JobHandle, processHandle) == 0)
+			if (SupportsJobObjects && AssignProcessToJobObject(JobHandle, processHandle) == 0)
 			{
 				// Support for nested job objects was only added in Windows 8; prior to that, assigning processes to job objects would fail. Figure out if we're already in a job, and ignore the error if we are.
 				int originalError = Marshal.GetLastWin32Error();
@@ -222,7 +222,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public void Dispose()
 		{
-			if(JobHandle != null)
+			if (JobHandle != null)
 			{
 				JobHandle.Dispose();
 				JobHandle = null;
@@ -278,7 +278,7 @@ namespace EpicGames.Core
 			public SafeHandle? hStdOutput;
 			public SafeHandle? hStdError;
 		}
-		
+
 		[StructLayout(LayoutKind.Sequential)]
 		class STARTUPINFOEX
 		{
@@ -297,7 +297,7 @@ namespace EpicGames.Core
 
 		const int HANDLE_FLAG_INHERIT = 1;
 
-        const int STARTF_USESTDHANDLES = 0x00000100;
+		const int STARTF_USESTDHANDLES = 0x00000100;
 
 		[Flags]
 		enum ProcessCreationFlags : int
@@ -324,7 +324,7 @@ namespace EpicGames.Core
 		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern IntPtr GetCurrentProcess();
 
-        const int DUPLICATE_SAME_ACCESS = 2;
+		const int DUPLICATE_SAME_ACCESS = 2;
 
 		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern int DuplicateHandle(
@@ -728,7 +728,7 @@ namespace EpicGames.Core
 							startupInfo.hStdOutput = stdOutWrite;
 							startupInfo.hStdError = stdErrWrite;
 							startupInfo.dwFlags = STARTF_USESTDHANDLES;
-							
+
 							flags |= ProcessCreationFlags.EXTENDED_STARTUPINFO_PRESENT;
 							STARTUPINFOEX startupInfoEx = new() { StartupInfo = startupInfo, lpAttributeList = IntPtr.Zero };
 
@@ -739,7 +739,7 @@ namespace EpicGames.Core
 
 							// Under heavy load (ie. spawning large number of processes, typically Clang) we see CreateProcess very occasionally failing with ERROR_ACCESS_DENIED.
 							int[] retryDelay = [100, 200, 1000, 5000];
-							for(int attemptIdx = 0; ; attemptIdx++)
+							for (int attemptIdx = 0; ; attemptIdx++)
 							{
 								if (CreateProcess(null, new StringBuilder("\"" + fileName + "\" " + commandLine), IntPtr.Zero, IntPtr.Zero, true, flags, environmentBlock, workingDirectory, startupInfoEx, processInfo) != 0)
 								{
@@ -812,7 +812,6 @@ namespace EpicGames.Core
 							throw new Win32Exception();
 						}
 					}
-					
 
 					// Allow the thread to start running
 					if (ResumeThread(processInfo.hThread) == -1)
@@ -974,7 +973,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public void Dispose()
 		{
-			if(_processHandle != null)
+			if (_processHandle != null)
 			{
 				_ = TerminateProcess(_processHandle, 0);
 				_ = WaitForSingleObject(_processHandle, INFINITE);
@@ -982,12 +981,12 @@ namespace EpicGames.Core
 				_processHandle.Dispose();
 				_processHandle = null;
 			}
-			if(_stdInWrite != null)
+			if (_stdInWrite != null)
 			{
 				_stdInWrite.Dispose();
 				_stdInWrite = null;
 			}
-			if(_stdOutRead != null)
+			if (_stdOutRead != null)
 			{
 				_stdOutRead.Dispose();
 				_stdOutRead = null;
@@ -1000,7 +999,7 @@ namespace EpicGames.Core
 			StdErrText?.Dispose();
 			_accountingProcessGroup?.Dispose();
 
-			if(_frameworkProcess != null)
+			if (_frameworkProcess != null)
 			{
 				_frameworkCancellationSource?.Cancel();
 
@@ -1038,7 +1037,7 @@ namespace EpicGames.Core
 		{
 			// Fill the buffer, reentering managed code every 20ms to allow thread abort exceptions to be thrown
 			Task<int> readTask = StdOut!.ReadAsync(buffer, offset, count);
-			while(!readTask.Wait(20))
+			while (!readTask.Wait(20))
 			{
 				// Spin through managed code to allow things like ThreadAbortExceptions to be thrown.
 			}
@@ -1079,8 +1078,8 @@ namespace EpicGames.Core
 		public Task CopyToAsync(Action<byte[], int, int> writeOutput, int bufferSize, CancellationToken cancellationToken)
 		{
 			Task WriteOutputAsync(byte[] buffer, int offset, int length, CancellationToken cancellationToken)
-			{ 
-				writeOutput(buffer, offset, length); 
+			{
+				writeOutput(buffer, offset, length);
 				return Task.CompletedTask;
 			}
 			return CopyToAsync(WriteOutputAsync, bufferSize, cancellationToken);
@@ -1189,19 +1188,19 @@ namespace EpicGames.Core
 			byte[] buffer = new byte[32 * 1024];
 			byte lastCharacter = 0;
 			int numBytesInBuffer = 0;
-			for(;;)
+			for (; ; )
 			{
 				// If we're got a single line larger than 32kb (!), enlarge the buffer to ensure we can handle it
-				if(numBytesInBuffer == buffer.Length)
+				if (numBytesInBuffer == buffer.Length)
 				{
 					Array.Resize(ref buffer, buffer.Length + 32 * 1024);
 				}
 
 				// Fill the buffer, reentering managed code every 20ms to allow thread abort exceptions to be thrown
 				int numBytesRead = Read(buffer, numBytesInBuffer, buffer.Length - numBytesInBuffer);
-				if(numBytesRead == 0)
+				if (numBytesRead == 0)
 				{
-					if(numBytesInBuffer > 0)
+					if (numBytesInBuffer > 0)
 					{
 						outputLines.Add(Console.OutputEncoding.GetString(buffer, 0, numBytesInBuffer));
 					}
@@ -1213,11 +1212,11 @@ namespace EpicGames.Core
 
 				// Pull out all the complete output lines
 				int lastStartIdx = 0;
-				for(int idx = 0; idx < numBytesInBuffer; idx++)
+				for (int idx = 0; idx < numBytesInBuffer; idx++)
 				{
-					if(buffer[idx] == '\r' || buffer[idx] == '\n')
+					if (buffer[idx] == '\r' || buffer[idx] == '\n')
 					{
-						if(buffer[idx] != '\n' || lastCharacter != '\r')
+						if (buffer[idx] != '\n' || lastCharacter != '\r')
 						{
 							outputLines.Add(Console.OutputEncoding.GetString(buffer, lastStartIdx, idx - lastStartIdx));
 						}
@@ -1265,11 +1264,11 @@ namespace EpicGames.Core
 			{
 				// Busy wait for the ReadLine call to finish, so we can get interrupted by thread abort exceptions
 				Task<string?> readLineTask = StdOutText!.ReadLineAsync();
-				for (;;)
+				for (; ; )
 				{
 					const int MillisecondsTimeout = 20;
-					if (token.HasValue 
-							? readLineTask.Wait(MillisecondsTimeout, token.Value) 
+					if (token.HasValue
+							? readLineTask.Wait(MillisecondsTimeout, token.Value)
 							: readLineTask.Wait(MillisecondsTimeout))
 					{
 						line = readLineTask.IsCompleted ? readLineTask.Result : null;
@@ -1320,7 +1319,7 @@ namespace EpicGames.Core
 			if (_frameworkProcess == null)
 			{
 				using ProcessWaitHandle waitHandle = new ProcessWaitHandle(_processHandle!);
-				await waitHandle.WaitOneAsync(cancellationToken); 
+				await waitHandle.WaitOneAsync(cancellationToken);
 			}
 			else
 			{
@@ -1335,10 +1334,10 @@ namespace EpicGames.Core
 		{
 			get
 			{
-				if(_frameworkProcess == null)
+				if (_frameworkProcess == null)
 				{
 					int value;
-					if(GetExitCodeProcess(_processHandle!, out value) == 0)
+					if (GetExitCodeProcess(_processHandle!, out value) == 0)
 					{
 						throw new Win32Exception();
 					}
@@ -1422,7 +1421,7 @@ namespace EpicGames.Core
 				else
 				{
 					// returns non-zero on success and success means the process has exited
-					if(GetExitCodeProcess(_processHandle!, out _) != 0)
+					if (GetExitCodeProcess(_processHandle!, out _) != 0)
 					{
 						return true;
 					}
@@ -1456,7 +1455,7 @@ namespace EpicGames.Core
 		/// <param name="killDescendants"></param>
 		public void Kill(bool killDescendants = true)
 		{
-			if(_frameworkProcess != null)
+			if (_frameworkProcess != null)
 			{
 				if (_frameworkProcess.HasExited)
 				{

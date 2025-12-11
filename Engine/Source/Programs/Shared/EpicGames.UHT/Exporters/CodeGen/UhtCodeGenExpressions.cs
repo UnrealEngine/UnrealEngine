@@ -14,13 +14,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	internal static class UhtExpressionFactory
 	{
 		static readonly ReadOnlyMemory<char> s_tabs = String.Empty.PadLeft(100, '\t').AsMemory();
-	
+
 		internal static TabsExpression Tabs(int count) => new TabsExpression(count, s_tabs);
 
-		internal static SingletonRefExpression SingletonRef(IUhtObjectLinker provider, UhtObject? obj, UhtSingletonType type) 
+		internal static SingletonRefExpression SingletonRef(IUhtObjectLinker provider, UhtObject? obj, UhtSingletonType type)
 			=> new SingletonRefExpression(provider, obj, type, false);
 
-		internal static SingletonRefExpression ConstInitSingletonRef(IUhtObjectLinker provider, UhtObject? obj, bool explicitType=false) 
+		internal static SingletonRefExpression ConstInitSingletonRef(IUhtObjectLinker provider, UhtObject? obj, bool explicitType = false)
 			=> new SingletonRefExpression(provider, obj, UhtSingletonType.ConstInit, explicitType);
 
 		internal static SimpleExpression VniModuleStatics(UhtModule module)
@@ -42,7 +42,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				throw new UhtIceException($"Trying to indent something by more than {Tabs.Length}");
 			}
-			if (Count <=0)
+			if (Count <= 0)
 			{
 				charsWritten = 0;
 				return true;
@@ -55,7 +55,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			charsWritten = 0;
 			return false;
 		}
-	}	
+	}
 
 	/// <summary>
 	/// Utility class for simple expressions such as variable names derived from a type name.
@@ -76,11 +76,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	{
 		public string ToString(string? format, IFormatProvider? formatProvider) => $"{this}";
 
-		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider) => (Obj, Type, Obj?.IsCrossModuleRef(Provider)) switch 
+		public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider) => (Obj, Type, Obj?.IsCrossModuleRef(Provider)) switch
 		{
-			(null, _, _) => destination.TryWrite($"nullptr", out charsWritten), 
+			(null, _, _) => destination.TryWrite($"nullptr", out charsWritten),
 			(_, UhtSingletonType.ConstInit, false) => destination.TryWrite($"&{Provider.GetSingletonName(Obj, UhtSingletonType.ConstInit)}", out charsWritten),
-			(_, UhtSingletonType.ConstInit, true) => 
+			(_, UhtSingletonType.ConstInit, true) =>
 				destination.TryWrite($"UHT_LINK_{Obj.Module.ShortName}({Provider.GetModuleIndex(Obj.Module)}, {Provider.GetObjectIndex(Obj)}, &{Provider.GetSingletonName(Obj, UhtSingletonType.ConstInit)})", out charsWritten),
 			(_, _, _) => destination.TryWrite($"{Provider.GetSingletonName(Obj, Type)}", out charsWritten),
 		};

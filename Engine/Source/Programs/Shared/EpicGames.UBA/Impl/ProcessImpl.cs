@@ -29,7 +29,7 @@ namespace EpicGames.UBA.Impl
 				ExitCallbackDelegate = RaiseExited;
 			}
 
-			_handle = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.RootsHandle, (byte)(info.TrackInputs?1:0), info.LogFile ?? String.Empty, ExitCallbackDelegate);
+			_handle = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.RootsHandle, (byte)(info.TrackInputs ? 1 : 0), info.LogFile ?? String.Empty, ExitCallbackDelegate);
 		}
 
 		void RaiseExited(nint userData, nint handle)
@@ -168,7 +168,7 @@ namespace EpicGames.UBA.Impl
 
 		public object? UserData { get; }
 
-		public void Cancel(bool terminate) => ProcessHandle_Cancel(_handle, (byte)(terminate?1:0));
+		public void Cancel(bool terminate) => ProcessHandle_Cancel(_handle, (byte)(terminate ? 1 : 0));
 		#endregion
 
 		internal void RaiseExited()

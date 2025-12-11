@@ -305,7 +305,7 @@ namespace EpicGames.Perforce
 
 		/// <inheritdoc/>
 		public ILogger Logger { get; set; }
-		
+
 		/// <inheritdoc/>
 		public Tracer Tracer { get; set; }
 

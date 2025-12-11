@@ -294,7 +294,7 @@ namespace EpicGames.Core
 		/// <param name="size">Size of data to read</param>
 		private void ReadBulkData(Array data, int size)
 		{
-			System.Buffer.BlockCopy(_buffer!, _bufferPos, data, 0, size);
+			Buffer.BlockCopy(_buffer!, _bufferPos, data, 0, size);
 			_bufferPos += size;
 		}
 

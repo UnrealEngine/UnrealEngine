@@ -12,7 +12,7 @@ namespace EpicGames.UHT.Utils
 	/// <summary>
 	/// JSON converter to output the meta data
 	/// </summary>
-	public class UhtMetaDataConverter : JsonConverter<UhtMetaData> 
+	public class UhtMetaDataConverter : JsonConverter<UhtMetaData>
 	{
 		/// <summary>
 		/// Read the JSON value

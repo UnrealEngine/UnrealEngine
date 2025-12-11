@@ -184,7 +184,7 @@ namespace EpicGames.LogMatchers
 
 				while (builder.Current.CurrentLine != null)
 				{
-					if(bIsRaceDetectorTrace && builder.Current.TryMatch(RaceDetectorStackTracePattern, out match))
+					if (bIsRaceDetectorTrace && builder.Current.TryMatch(RaceDetectorStackTracePattern, out match))
 					{
 						if (!bFoundFirstRaceDetectorStackTrace)
 						{

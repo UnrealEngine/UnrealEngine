@@ -86,7 +86,7 @@ public static class OpenTelemetrySettingsExtensions
 		string data = JsonSerializer.Serialize(settings);
 		return asBase64 ? Convert.ToBase64String(Encoding.UTF8.GetBytes(data)) : data;
 	}
-	
+
 	/// <summary>
 	/// Deserializes a JSON string of OpenTelemetrySettings
 	/// </summary>
@@ -102,7 +102,7 @@ public static class OpenTelemetrySettingsExtensions
 		{
 			throw new JsonException($"Unable to deserialize {nameof(OpenTelemetrySettings)} from JSON");
 		}
-		
+
 		return settings;
 	}
 }

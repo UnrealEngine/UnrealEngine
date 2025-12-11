@@ -11,9 +11,9 @@ namespace EditorDataStorageUhtExtension
 	sealed class Extension
 	{
 		private const string DynamicTemplateMetadata = "EditorDataStorage_DynamicColumnTemplate";
-	    
+
 		[UhtCodeGeneratorInjector(
-			UhtType = typeof(UhtScriptStruct), 
+			UhtType = typeof(UhtScriptStruct),
 			Location = UhtCodeGeneratorInjectionLocation.GeneratedMacro)]
 		public static void InjectDynamicColumnTemplateStaticAttribute(StringBuilder builder, UhtType uhtType, int leadingTabs, string eolSequence)
 		{

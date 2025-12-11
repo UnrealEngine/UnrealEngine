@@ -17,11 +17,11 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			ushort val1 = 0x1234;
 			Assert.AreEqual(0x34, BinaryReaderExtensions.GetLowByte(val1));
 			Assert.AreEqual(0x12, BinaryReaderExtensions.GetHighByte(val1));
-			
+
 			ushort val2 = BinaryReaderExtensions.MakeShort(0x56, 0x78);
 			Assert.AreEqual(0x56, BinaryReaderExtensions.GetLowByte(val2));
 			Assert.AreEqual(0x78, BinaryReaderExtensions.GetHighByte(val2));
-			
+
 			ushort val3 = BinaryReaderExtensions.MakeShort(0x25, 0x00);
 			Assert.AreEqual(0x25, val3);
 		}
@@ -44,7 +44,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			AssertGetPackedUid(12, false, 0x18, 0xCA);
 			AssertGetPackedUid(5, false, 0x0A, 0x0A);
 			AssertGetPackedUid(12, false, 0x18, 0xF3);
-			
+
 			AssertGetPackedUid(17, true, 0x23, 0x00);
 			AssertGetPackedUid(18, true, 0x25, 0x00);
 			AssertGetPackedUid(39, true, 0x4F, 0x00);
@@ -53,7 +53,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			AssertGetPackedUid(0x13, true, 0x27, 0x00);
 			AssertGetPackedUid(0x4513, true, 0x27, 0x45);
 		}
-		
+
 		[TestMethod]
 		public void WritePackedUid()
 		{
@@ -69,11 +69,11 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Assert.AreEqual(expectTwoByteUid, isTwoByteUid);
 				Assert.AreEqual(uid, deserializedUid);
 			}
-			
+
 			AssertWriteUid(0x00, false);
 			AssertWriteUid(0x0A, false);
 			AssertWriteUid(0x05, false);
-		
+
 			AssertWriteUid(17, true);
 			AssertWriteUid(18, true);
 			AssertWriteUid(126, true);
@@ -99,28 +99,28 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			Assert7Bit(127, "7F");
 			Assert7Bit(128, "80 01");
 			Assert7Bit(129, "81 01");
-			
+
 			Assert7Bit(16383, "FF 7F");
 			Assert7Bit(16384, "80 80 01");
 			Assert7Bit(16385, "81 80 01");
-			
+
 			Assert7Bit(2097151, "FF FF 7F");
 			Assert7Bit(2097152, "80 80 80 01");
 			Assert7Bit(2097153, "81 80 80 01");
-			
+
 			Assert7Bit(268435455, "FF FF FF 7F");
 			Assert7Bit(268435456, "80 80 80 80 01");
 			Assert7Bit(268435457, "81 80 80 80 01");
-			
+
 			Assert7Bit(34359738367, "FF FF FF FF 7F");
 			Assert7Bit(34359738368, "80 80 80 80 80 01");
 			Assert7Bit(34359738369, "81 80 80 80 80 01");
-			
+
 			Assert7Bit(562949953421311, "FF FF FF FF FF FF 7F");
 			Assert7Bit(562949953421312, "80 80 80 80 80 80 80 01");
 			Assert7Bit(562949953421313, "81 80 80 80 80 80 80 01");
 		}
-		
+
 		[TestMethod]
 		public void Serialize7Bit()
 		{
@@ -143,23 +143,23 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			Assert7Bit(127, "7F");
 			Assert7Bit(128, "80 01");
 			Assert7Bit(129, "81 01");
-			
+
 			Assert7Bit(16383, "FF 7F");
 			Assert7Bit(16384, "80 80 01");
 			Assert7Bit(16385, "81 80 01");
-			
+
 			Assert7Bit(2097151, "FF FF 7F");
 			Assert7Bit(2097152, "80 80 80 01");
 			Assert7Bit(2097153, "81 80 80 01");
-			
+
 			Assert7Bit(268435455, "FF FF FF 7F");
 			Assert7Bit(268435456, "80 80 80 80 01");
 			Assert7Bit(268435457, "81 80 80 80 01");
-			
+
 			Assert7Bit(34359738367, "FF FF FF FF 7F");
 			Assert7Bit(34359738368, "80 80 80 80 80 01");
 			Assert7Bit(34359738369, "81 80 80 80 80 01");
-			
+
 			Assert7Bit(562949953421311, "FF FF FF FF FF FF 7F");
 			Assert7Bit(562949953421312, "80 80 80 80 80 80 80 01");
 			Assert7Bit(562949953421313, "81 80 80 80 80 80 80 01");
@@ -177,8 +177,8 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				using MemoryStream ms = new MemoryStream();
 				using BinaryWriter writer = new BinaryWriter(ms);
 				TransportPacket packet = TransportPacket.Create(0, 0);
-				packet.Serialize(writer, new [] { (uid1, event1 as ITraceEvent), (uid2, event2 as ITraceEvent) });
-				
+				packet.Serialize(writer, new[] { (uid1, event1 as ITraceEvent), (uid2, event2 as ITraceEvent) });
+
 				ms.Position = 0;
 				using BinaryReader reader = new BinaryReader(ms);
 
@@ -186,7 +186,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Assert.AreEqual(0, deserializedPacket.ThreadIdAndMarkers);
 				Assert.AreEqual(event1.Size + event2.Size, deserializedPacket.GetData().Length);
 			}
-			
+
 			{
 				using MemoryStream ms = new MemoryStream();
 				using BinaryWriter writer = new BinaryWriter(ms);
@@ -200,7 +200,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Assert.AreEqual(1, deserializedPacket.ThreadIdAndMarkers);
 				Assert.AreEqual(0, deserializedPacket.GetData().Length);
 			}
-			
+
 			{
 				using MemoryStream ms = new MemoryStream();
 				using BinaryWriter writer = new BinaryWriter(ms);
@@ -215,7 +215,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Assert.AreEqual(0, deserializedPacket.GetData().Length);
 			}
 		}
-		
+
 		[TestMethod]
 		public void SerializeDeserialize()
 		{
@@ -231,8 +231,8 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				using MemoryStream ms = new MemoryStream();
 				using BinaryWriter writer = new BinaryWriter(ms);
 				TransportPacket packet = TransportPacket.Create(0, 0);
-				packet.Serialize(writer, new [] { (uid1, event1 as ITraceEvent), (uid2, event2 as ITraceEvent) });
-				
+				packet.Serialize(writer, new[] { (uid1, event1 as ITraceEvent), (uid2, event2 as ITraceEvent) });
+
 				ms.Position = 0;
 				using BinaryReader reader = new BinaryReader(ms);
 
@@ -241,18 +241,18 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Assert.AreEqual(event1.Size + event2.Size, deserializedPacket.GetData().Length);
 				reader.EnsureEntireStreamIsConsumed();
 			}
-			
+
 			{
 				using MemoryStream ms = new MemoryStream();
 				using BinaryWriter writer = new BinaryWriter(ms);
 				TransportPacket packet = TransportPacket.Create(0, 0);
-				packet.Serialize(writer, new []
+				packet.Serialize(writer, new[]
 				{
 					(uid1, event1.Type as ITraceEvent),
 					(uid2, event2.Type as ITraceEvent),
 					(uid3, event3.Type as ITraceEvent)
 				});
-				
+
 				ms.Position = 0;
 				using BinaryReader reader = new BinaryReader(ms);
 

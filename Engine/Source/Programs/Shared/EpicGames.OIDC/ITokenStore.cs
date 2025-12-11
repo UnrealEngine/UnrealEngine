@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace EpicGames.OIDC
 {
-	public interface ITokenStore: IDisposable
+	public interface ITokenStore : IDisposable
 	{
 		public bool TryGetRefreshToken(string oidcProvider, [MaybeNullWhen(false)] out string refreshToken);
 

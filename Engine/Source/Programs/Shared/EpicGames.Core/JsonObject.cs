@@ -143,12 +143,12 @@ namespace EpicGames.Core
 			{
 				return false;
 			}
-			JsonObject jsonObject = (JsonObject) obj;
+			JsonObject jsonObject = (JsonObject)obj;
 			if (_rawOrderedObject.Count != jsonObject._rawOrderedObject.Count)
 			{
 				return false;
 			}
-			
+
 			foreach (DictionaryEntry entry in _rawOrderedObject)
 			{
 				if (!jsonObject._rawOrderedObject.Contains(entry.Key))
@@ -180,7 +180,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static object? ParseElement(JsonElement element)
 		{
-			switch(element.ValueKind)
+			switch (element.ValueKind)
 			{
 				case JsonValueKind.Array:
 					{
@@ -222,10 +222,10 @@ namespace EpicGames.Core
 			switch (obj)
 			{
 				case OrderedDictionary objDictionary:
-					SystemJsonObject dictionaryJson= [];
+					SystemJsonObject dictionaryJson = [];
 					foreach (object? key in objDictionary.Keys)
 					{
-						dictionaryJson.Add((string) key, ToJsonNode(objDictionary[key]));
+						dictionaryJson.Add((string)key, ToJsonNode(objDictionary[key]));
 					}
 					return dictionaryJson;
 				case Array objArray:
@@ -248,9 +248,9 @@ namespace EpicGames.Core
 		public SystemJsonObject ToSystemJsonObject()
 		{
 			SystemJsonObject returnObject = [];
-			foreach (DictionaryEntry entry in _rawOrderedObject )
+			foreach (DictionaryEntry entry in _rawOrderedObject)
 			{
-				returnObject.Add((string) entry.Key, ToJsonNode(entry.Value));
+				returnObject.Add((string)entry.Key, ToJsonNode(entry.Value));
 			}
 			return returnObject;
 		}
@@ -842,7 +842,7 @@ namespace EpicGames.Core
 			{
 				return;
 			}
-			
+
 			_rawOrderedObject[fieldName] = value.ToString();
 		}
 

@@ -40,10 +40,10 @@ namespace EpicGames.Horde.Agents.Leases
 	{
 		/// <summary>No specific reason</summary>
 		None = 0,
-		
+
 		/// <summary>Lease finished due to an unhandled or unknown error</summary>
 		UnexpectedError = 1,
-		
+
 		/// <summary>Lease finished with a non-zero exit code</summary>
 		NonZeroExitCode = 2,
 
@@ -52,13 +52,13 @@ namespace EpicGames.Horde.Agents.Leases
 
 		/// <summary>Server initiated</summary>
 		ServerInitiated = 8,
-		
+
 		/// <summary>Agent initiated</summary>
 		AgentInitiated = 16,
-		
+
 		/// <summary>Agent's session was terminated</summary>
 		AgentSessionTerminated = 32,
-		
+
 		/// <summary>Agent became busy during lease (e.g non-Horde related work came up running on a workstation)</summary>
 		AgentBusy = 64,
 
@@ -67,10 +67,10 @@ namespace EpicGames.Horde.Agents.Leases
 		/// For example two identical jobs executing or too many leases from a single user
 		/// </summary>
 		Duplicate = 128,
-		
+
 		/// <summary>Lease execution timed out</summary>
 		TimedOut = 256,
-		
+
 		/// <summary>Lease no longer needed despite scheduled/started</summary>
 		NoLongerNeeded = 512,
 	}

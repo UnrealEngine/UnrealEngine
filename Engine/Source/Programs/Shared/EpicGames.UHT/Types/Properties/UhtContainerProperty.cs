@@ -60,7 +60,7 @@ namespace EpicGames.UHT.Types
 		{
 			return ValueProperty.NeedsGCBarrierWhenPassedToFunction(function);
 		}
-		
+
 		/// <inheritdoc/>
 		public override void Validate(UhtStruct outerStruct, UhtProperty outermostProperty, UhtValidationOptions options)
 		{

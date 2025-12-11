@@ -70,7 +70,7 @@ public class ChangelistFixture
 		(FileSet actual, FileSet expected) = GetFileSets(clientRoot);
 		AssertFileSets(actual, expected);
 	}
-	
+
 	/// <summary>
 	/// Assert directory contains exactly the specified file set
 	/// </summary>
@@ -324,7 +324,7 @@ public class PerforceFixture
 					// data.txt is excluded in view
 				}),
 		});
-	
+
 	public StreamFixture StreamFooSparseDev { get; } = new("//Foo/Main-SparseDev", 13,
 		new List<ChangelistFixture>
 		{

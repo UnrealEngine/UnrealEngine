@@ -311,7 +311,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 			{
 				_locatorPrefix = instanceSuffix;
 			}
-			else if (basePath.EndsWith("/", StringComparison.Ordinal))
+			else if (basePath.EndsWith('/'))
 			{
 				_locatorPrefix = $"{basePath}{instanceSuffix}";
 			}

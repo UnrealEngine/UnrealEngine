@@ -33,7 +33,7 @@ namespace EpicGames.LogMatchers
 			{
 				// Careful to match the first WARNING or ERROR in the line here.
 				LogLevel level = LogLevel.Error;
-				if(match.Groups[1].Value.Equals("WARNING", StringComparison.OrdinalIgnoreCase))
+				if (match.Groups[1].Value.Equals("WARNING", StringComparison.OrdinalIgnoreCase))
 				{
 					level = LogLevel.Warning;
 				}

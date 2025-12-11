@@ -77,15 +77,15 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 						ushort auxDataSize;
 						if (fieldType.TypeInfo == EventTypeField.TypeAnsiString)
 						{
-							auxDataSize = (ushort) _fields[i].String!.Length;
+							auxDataSize = (ushort)_fields[i].String!.Length;
 						}
 						else if (fieldType.TypeInfo == EventTypeField.TypeWideString)
 						{
-							auxDataSize = (ushort) (_fields[i].String!.Length * 2);
+							auxDataSize = (ushort)(_fields[i].String!.Length * 2);
 						}
 						else
 						{
-							auxDataSize = (ushort) _fields[i].GetArray()!.Length;
+							auxDataSize = (ushort)_fields[i].GetArray()!.Length;
 						}
 
 						totalSize += sizeof(uint); // AuxHeader
@@ -93,7 +93,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 					}
 					totalSize += sizeof(byte); // AuxTerminal UID
 				}
-				
+
 				return totalSize;
 			}
 		}
@@ -107,7 +107,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				writer.Write(serialLow);
 				writer.Write(BinaryReaderExtensions.GetHighWord(Serial));
 			}
-			
+
 			for (int i = 0; i < _eventType.Fields.Count; i++)
 			{
 				EventTypeField fieldType = _eventType.Fields[i];
@@ -174,7 +174,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 					if (!_eventType.IsImportant())
 					{
 						// Well-known UIDs are only shifted in non-important events
-						auxUid = (ushort) (auxUid << 1);
+						auxUid = (ushort)(auxUid << 1);
 					}
 
 					byte[] data;
@@ -193,19 +193,19 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 					uint auxHeader = 0;
 					auxHeader = SetBits(auxHeader, auxUid, 0, 8);
-					auxHeader = SetBits(auxHeader, (uint) i, 8, 5);
-					auxHeader = SetBits(auxHeader, (uint) data.Length, 13, 19);
-					
+					auxHeader = SetBits(auxHeader, (uint)i, 8, 5);
+					auxHeader = SetBits(auxHeader, (uint)data.Length, 13, 19);
+
 					writer.Write(auxHeader);
 					writer.Write(data);
 				}
-				
+
 				ushort auxDataTerminalUid = PredefinedEventUid.AuxDataTerminal;
-				
+
 				if (!_eventType.IsImportant())
 				{
 					// Well-known UIDs are only shifted in non-important events
-					auxDataTerminalUid = (ushort) (auxDataTerminalUid << 1);
+					auxDataTerminalUid = (ushort)(auxDataTerminalUid << 1);
 				}
 				writer.Write((byte)auxDataTerminalUid);
 			}
@@ -216,7 +216,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		{
 			Field[] fields = new Field[eventType.Fields.Count];
 			uint serial = 0;
-			
+
 			if (!eventType.IsNoSync() && !eventType.IsImportant())
 			{
 				// Read uint24 as serial
@@ -243,11 +243,11 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				}
 				else if (fieldType.TypeInfo == EventTypeField.TypeInt64)
 				{
-					fields[i] = Field.FromLong((long) reader.ReadUInt64());
+					fields[i] = Field.FromLong((long)reader.ReadUInt64());
 				}
 				else if (fieldType.TypeInfo == EventTypeField.TypePointer)
 				{
-					fields[i] = Field.FromLong((long) reader.ReadUInt64());
+					fields[i] = Field.FromLong((long)reader.ReadUInt64());
 				}
 				else if (fieldType.TypeInfo == EventTypeField.TypeFloat32)
 				{
@@ -278,13 +278,13 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 			if (eventType.MaybeHasAux())
 			{
-				for (;;)
+				for (; ; )
 				{
 					ushort auxUid = reader.ReadByte();
 					if (!eventType.IsImportant())
 					{
 						// Well-known UIDs are only shifted in non-important events
-						auxUid = (ushort) (auxUid >> 1);
+						auxUid = (ushort)(auxUid >> 1);
 					}
 
 					if (auxUid == PredefinedEventUid.AuxData)
@@ -296,7 +296,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 						uint size = ReadBits(auxHeader, 13, 19);
 
 						byte[] auxData = reader.ReadBytesStrict((int)size);
-						
+
 						if (eventType.Fields[fieldIndex].TypeInfo == EventTypeField.TypeAnsiString)
 						{
 							fields[fieldIndex] = Field.FromString(Encoding.ASCII.GetString(auxData));
@@ -345,13 +345,13 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 			int size = (int)ReadBits(header, 13, 19);
 			return (uid, fieldIndex, size);
 		}
-		
+
 		internal static uint SerializeAuxHeader(ushort uid, int fieldIndex, int size)
 		{
 			uint header = 0;
 			header = SetBits(header, uid, 0, 8);
-			header = SetBits(header, (uint) fieldIndex, 8, 5);
-			header = SetBits(header, (uint) size, 13, 19);
+			header = SetBits(header, (uint)fieldIndex, 8, 5);
+			header = SetBits(header, (uint)size, 13, 19);
 			return header;
 		}
 	}

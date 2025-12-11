@@ -951,7 +951,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonConverter(typeof(UhtNullableTypeListJsonConverter<UhtType>))]
 		//TODO - this should return a IReadOnlyList
-		public List<UhtType> Children => _children ?? UhtType.s_emptyTypeList;
+		public List<UhtType> Children => _children ?? s_emptyTypeList;
 
 		/// <summary>
 		/// Helper to string method

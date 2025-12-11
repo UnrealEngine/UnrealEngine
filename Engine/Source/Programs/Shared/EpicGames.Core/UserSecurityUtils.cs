@@ -20,11 +20,11 @@ public static class UserSecurityUtils
 		{
 			return false;
 		}
-		
+
 		try
 		{
 			using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-			WindowsPrincipal principal = new (identity);
+			WindowsPrincipal principal = new(identity);
 			return principal.IsInRole(WindowsBuiltInRole.Administrator);
 		}
 		catch

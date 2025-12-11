@@ -144,7 +144,7 @@ namespace EpicGames.BuildGraph
 		public bool TryResolveReference(string name, [NotNullWhen(true)] out BgNodeDef[]? outNodes)
 		{
 			// Check if it's a tag reference or node reference
-			if (name.StartsWith("#", StringComparison.Ordinal))
+			if (name.StartsWith('#'))
 			{
 				// Check if it's a regular node or output name
 				BgNodeOutput? output;
@@ -195,7 +195,7 @@ namespace EpicGames.BuildGraph
 		public bool TryResolveInputReference(string name, [NotNullWhen(true)] out BgNodeOutput[]? outOutputs)
 		{
 			// Check if it's a tag reference or node reference
-			if (name.StartsWith("#", StringComparison.Ordinal))
+			if (name.StartsWith('#'))
 			{
 				// Check if it's a regular node or output name
 				BgNodeOutput? output;

@@ -36,13 +36,14 @@ namespace EpicGames.Core
 		/// </summary>
 		public static void InstallAssemblyResolver(string pathToBinariesDotNET)
 		{
+			string[] knownAssemblyNames = [ "SwarmAgent.exe", "../ThirdParty/Ionic/Ionic.Zip.Reduced.dll", "../ThirdParty/Newtonsoft/NewtonSoft.Json.dll" ];
 			AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
 			{
 				// Name is fully qualified assembly definition - e.g. "p4dn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=ff968dc1933aba6f"
 				string assemblyName = args.Name!.Split(',')[0];
 
 				return (
-					from knownAssemblyName in new[] { "SwarmAgent.exe", "../ThirdParty/Ionic/Ionic.Zip.Reduced.dll", "../ThirdParty/Newtonsoft/NewtonSoft.Json.dll" }
+					from knownAssemblyName in knownAssemblyNames
 					where assemblyName.Equals(Path.GetFileNameWithoutExtension(knownAssemblyName), StringComparison.OrdinalIgnoreCase)
 					let resolvedAssemblyFilename = Path.Combine(pathToBinariesDotNET, knownAssemblyName)
 					// check if the file exists first. If we just try to load it, we correctly throw an exception, but it's a generic
@@ -103,9 +104,9 @@ namespace EpicGames.Core
 
 			string assemblyName = Path.GetFileNameWithoutExtension(assemblyPath);
 			DateTime assemblyLastWriteTime = File.GetLastWriteTimeUtc(assemblyPath);
-			lock(s_assemblyLocationCache)
+			lock (s_assemblyLocationCache)
 			{
-				if (s_assemblyLocationCache.ContainsKey(assemblyName))
+				if (!s_assemblyLocationCache.TryAdd(assemblyName, assemblyPath))
 				{
 					// We already have this assembly in our cache. Only replace it if the discovered file is newer (to avoid stale assemblies breaking stuff).
 					if (assemblyLastWriteTime > s_assemblyWriteTimes[assemblyName])
@@ -116,8 +117,6 @@ namespace EpicGames.Core
 				}
 				else
 				{
-					// This is the first copy of this assembly ... add it to our cache.
-					s_assemblyLocationCache.Add(assemblyName, assemblyPath);
 					s_assemblyWriteTimes.Add(assemblyName, assemblyLastWriteTime);
 				}
 			}
@@ -132,7 +131,7 @@ namespace EpicGames.Core
 					{
 						if (s_assemblyLocationCache.TryGetValue(assemblyName, out string? assemblyLocation))
 						{
-							// We have this assembly in our folder.					
+							// We have this assembly in our folder.
 							if (File.Exists(assemblyLocation))
 							{
 								// The assembly still exists, so load it.

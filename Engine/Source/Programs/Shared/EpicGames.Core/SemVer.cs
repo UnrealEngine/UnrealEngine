@@ -76,7 +76,7 @@ namespace EpicGames.Core
 				return false;
 			}
 		}
-		
+
 		/// <inheritdoc/>
 		public override int GetHashCode() => String.GetHashCode(_text.AsSpan(0, _length), StringComparison.Ordinal);
 

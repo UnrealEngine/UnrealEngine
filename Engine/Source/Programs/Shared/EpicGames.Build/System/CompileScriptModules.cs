@@ -94,7 +94,7 @@ namespace UnrealBuildBase
 
 			public void ValidateRecursively(Dictionary<FileReference, CsProjBuildRecordEntry> BuildRecords, FileReference ProjectPath)
 			{
-				CompileScriptModule.ValidateBuildRecordRecursively(BuildRecords, ProjectPath, this, Logger);
+				ValidateBuildRecordRecursively(BuildRecords, ProjectPath, this, Logger);
 			}
 
 			public void SetValidBuildRecords(IReadOnlyDictionary<FileReference, CsProjBuildRecordEntry> Records)
@@ -460,8 +460,8 @@ namespace UnrealBuildBase
 
 		private static bool ValidateGlobbedFiles(DirectoryReference ProjectDirectory, List<CsProjBuildRecord.Glob> Globs, HashSet<string> Dependencies, out string ValidationFailureMessage)
 		{
-			string[] AllFiles = [..Directory.EnumerateFiles(ProjectDirectory.FullName, "*", SearchOption.AllDirectories)];
-			
+			string[] AllFiles = [.. Directory.EnumerateFiles(ProjectDirectory.FullName, "*", SearchOption.AllDirectories)];
+
 			// First, evaluate globs
 
 			// Files are grouped by ItemType (e.g. Compile, EmbeddedResource) to ensure that Exclude and
@@ -485,7 +485,7 @@ namespace UnrealBuildBase
 				{
 					matcher.AddExcludePatterns(Glob.Exclude);
 				}
-				
+
 				// Not using GetResultsInFullPath, as internally it's super slow
 				// Match returns filenames separated with '/'
 				if (OperatingSystem.IsWindows())
@@ -510,7 +510,7 @@ namespace UnrealBuildBase
 			// Then, validation that our evaluation matches what we're comparing against
 
 			// Look for extra files that were found.
-			HashSet<string> newFiles = [..Files.Values.SelectMany(x => x)];
+			HashSet<string> newFiles = [.. Files.Values.SelectMany(x => x)];
 			newFiles.ExceptWith(Dependencies);
 			ValidationFailureMessage = newFiles.Count > 0 ? $"Found additional files: {String.Join(Environment.NewLine, newFiles.Order())}" : String.Empty;
 
@@ -557,7 +557,7 @@ namespace UnrealBuildBase
 					return false;
 				}
 			}
-			
+
 			if (!ValidateGlobbedFiles(ProjectDirectory, BuildRecord.Globs, BuildRecord.Dependencies, out ValidationFailureMessage))
 			{
 				return false;
@@ -603,7 +603,7 @@ namespace UnrealBuildBase
 			}
 
 			// Are all referenced build records valid?
-			foreach (CsProjBuildRecordRef ReferencedProject in Entry.BuildRecord. ProjectReferencesAndTimes)
+			foreach (CsProjBuildRecordRef ReferencedProject in Entry.BuildRecord.ProjectReferencesAndTimes)
 			{
 				FileReference FullProjectPath = FileReference.FromString(Path.GetFullPath(ReferencedProject.ProjectPath, ProjectPath.Directory.FullName));
 				ValidateBuildRecordRecursively(BuildRecords, FullProjectPath, Hook, Logger);

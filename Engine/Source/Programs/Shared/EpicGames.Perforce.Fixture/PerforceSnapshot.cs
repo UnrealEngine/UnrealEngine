@@ -49,7 +49,7 @@ public record WorkspaceFile(
 		// the trick below is to workaround differences in line endings after sync (client vs server).
 		content = content.Replace("\r\n", "\n", StringComparison.Ordinal);
 		long size = content.Length;
-		
+
 		return new WorkspaceFile(path, size, content, PerforceFixture.CalcMd5(content).ToUpperInvariant(), -1);
 	}
 }
@@ -66,7 +66,7 @@ public record WorkspaceSnapshot(int Change, int ShelvedChange, HashSet<Workspace
 		HashSet<WorkspaceFile> localFiles = PerforceSnapshot.GetLocalFileSet(clientRoot);
 		AssertFileSets(localFiles, Files);
 	}
-	
+
 	/// <summary>
 	/// Assert directory contains exactly the specified file set
 	/// </summary>
@@ -83,7 +83,7 @@ public record WorkspaceSnapshot(int Change, int ShelvedChange, HashSet<Workspace
 			actualList.Sort((a, b) => String.Compare(a.Path, b.Path, StringComparison.Ordinal));
 
 			string ReplaceLineEndings(string s) => s.Replace("\n", "\\n").Replace("\r", "\\r");
-			
+
 			Console.WriteLine("Expected " + new string('-', 90));
 			foreach (WorkspaceFile wf in expectedList)
 			{
@@ -112,7 +112,7 @@ public class PerforceSnapshot(PerforceConnection perforce)
 	public const string FooRelease = "//Foo/Release";
 	public const string FooMainSparseDev = "//Foo/Main-SparseDev";
 	public const string FooMainSparseRel = "//Foo/Main-SparseRel";
-	
+
 	public static readonly IReadOnlyList<WorkspaceState> FooMainStates = [
 		// Normal changelists
 		Main(2), Main(3), Main(4), Main(5), Main(6), Main(7), Main(9),
@@ -120,18 +120,18 @@ public class PerforceSnapshot(PerforceConnection perforce)
 		// Shelved changelists
 		Main(2, 8), Main(3, 8), Main(7, 8), Main(9, 8)
 	];
-		
+
 	public static readonly IReadOnlyList<WorkspaceState> FooReleaseStates = [Release(11), Release(12)];
 	public static readonly IReadOnlyList<WorkspaceState> FooMainSparseDevStates = [SparseDev(9), SparseDev(13)];
-	
-	private static readonly JsonSerializerOptions s_jsonSerializerOptions = new () { WriteIndented = true };
+
+	private static readonly JsonSerializerOptions s_jsonSerializerOptions = new() { WriteIndented = true };
 	private static readonly Lazy<ServerSnapshot> s_serverSnapshot = new(LoadSnapshot);
 
 	public static ServerSnapshot GetSnapshot() => s_serverSnapshot.Value;
-	public static WorkspaceState Main(int cl, int shelvedCl = -1) => new (FooMain, cl, shelvedCl);
-	public static WorkspaceState Release(int cl, int shelvedCl = -1) => new (FooRelease, cl, shelvedCl);
-	public static WorkspaceState SparseDev(int cl, int shelvedCl = -1) => new (FooMainSparseDev, cl, shelvedCl);
-	
+	public static WorkspaceState Main(int cl, int shelvedCl = -1) => new(FooMain, cl, shelvedCl);
+	public static WorkspaceState Release(int cl, int shelvedCl = -1) => new(FooRelease, cl, shelvedCl);
+	public static WorkspaceState SparseDev(int cl, int shelvedCl = -1) => new(FooMainSparseDev, cl, shelvedCl);
+
 	private static ServerSnapshot LoadSnapshot()
 	{
 		Assembly assembly = typeof(PerforceSnapshot).Assembly;
@@ -141,11 +141,11 @@ public class PerforceSnapshot(PerforceConnection perforce)
 		{
 			throw new FileNotFoundException($"Embedded resource not found: {ResourceName}");
 		}
-			
+
 		ServerSnapshot? snapshot = JsonSerializer.Deserialize<ServerSnapshot>(stream, s_jsonSerializerOptions);
 		return snapshot ?? throw new Exception("Unable to JSON deserialize snapshot");
 	}
-	
+
 	public async Task TakeSnapshotsAsync(string snapshotJsonFile)
 	{
 		Dictionary<string, StreamSnapshot> streamSnapshots = new();
@@ -177,13 +177,13 @@ public class PerforceSnapshot(PerforceConnection perforce)
 		Console.WriteLine($"Syncing {ss.Stream} @ {ss.Cl} with shelve {ss.ShelvedCl} ...\n");
 		string guid = Guid.NewGuid().ToString()[..8];
 		string pathFriendlyName = $"{ss.Stream.Replace("/", "", StringComparison.Ordinal)}-{ss.Cl}-{ss.ShelvedCl}";
-		DirectoryReference dir = new (Path.Join(Path.GetTempPath(), $"p4-snapshot-{guid}-{pathFriendlyName}"));
+		DirectoryReference dir = new(Path.Join(Path.GetTempPath(), $"p4-snapshot-{guid}-{pathFriendlyName}"));
 		DirectoryReference.CreateDirectory(dir);
 
 		HashSet<WorkspaceFile> workspaceFiles = [];
 		(IPerforceConnection perforce, string clientRoot) = await CreateClientAsync(ss.Stream, CancellationToken.None);
 		await perforce.SyncAsync($"//...@{ss.Cl}").ToListAsync();
-		
+
 		if (ss.ShelvedCl > 0)
 		{
 			await perforce.UnshelveAsync(
@@ -198,10 +198,10 @@ public class PerforceSnapshot(PerforceConnection perforce)
 			string content = await File.ReadAllTextAsync(absPath);
 			workspaceFiles.Add(WorkspaceFile.Create(localFile, content));
 		}
-		
+
 		return new WorkspaceSnapshot(ss.Cl, ss.ShelvedCl, workspaceFiles);
 	}
-	
+
 	public static HashSet<WorkspaceFile> GetLocalFileSet(string clientRoot)
 	{
 		EnumerationOptions options = new() { RecurseSubdirectories = true };
@@ -231,8 +231,8 @@ public class PerforceSnapshot(PerforceConnection perforce)
 		string clientName = $"p4-snapshot-{guid}";
 		string clientRoot = Path.Join(Path.GetTempPath(), clientName);
 		Directory.CreateDirectory(clientRoot);
-		
-		ClientRecord newClient = new (clientName, perforce.Settings.UserName, clientRoot)
+
+		ClientRecord newClient = new(clientName, perforce.Settings.UserName, clientRoot)
 		{
 			Host = Environment.MachineName,
 			Type = "partitioned",
@@ -242,8 +242,8 @@ public class PerforceSnapshot(PerforceConnection perforce)
 		Directory.CreateDirectory(newClient.Root);
 		await perforce.TryDeleteClientAsync(DeleteClientOptions.None, clientName, ct);
 		await perforce.CreateClientAsync(newClient, ct);
-		
-		PerforceSettings perforceSettings = new (perforce.Settings) { ClientName = clientName, PreferNativeClient = true };
+
+		PerforceSettings perforceSettings = new(perforce.Settings) { ClientName = clientName, PreferNativeClient = true };
 		return (await PerforceConnection.CreateAsync(perforceSettings, NullLogger.Instance), clientRoot);
 	}
 }

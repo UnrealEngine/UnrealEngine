@@ -166,7 +166,7 @@ namespace EpicGames.UHT.Tables
 		/// <param name="value">Value to be added</param>
 		public UhtKeywordTable Add(UhtKeyword value)
 		{
-			base.Add(value.Name, value);
+			Add(value.Name, value);
 			return this;
 		}
 

@@ -37,7 +37,7 @@ public class PerforceViewFilterTest
 		AssertInclude(false, "/Docs/readme.txt", "-/...", "/Engine/...");
 		AssertInclude(false, "/Docs/readme.txt", "-...", "/Engine/...");
 		AssertInclude(false, "/Engine/main.cpp", "/...", "-/Engine/...");
-		
+
 		AssertInclude(false, "/Engine/main.cpp", "-...");
 		AssertInclude(false, "Engine/main.cpp", "-...");
 		AssertInclude(true, "/main.cpp", "-...", "*");
@@ -47,7 +47,7 @@ public class PerforceViewFilterTest
 		AssertInclude(true, "/Engine/main.cpp", "-...", "Engine/...");
 		AssertInclude(true, "Engine/main.cpp", "-...", "/Engine/...");
 	}
-	
+
 	[TestMethod]
 	public void DirectoryWildcardFileTypes()
 	{
@@ -61,7 +61,7 @@ public class PerforceViewFilterTest
 		AssertInclude(true, "/Engine/readme.txt", "-...h", "-...cpp");
 		AssertInclude(false, "/Engine/readme.txt", "/Docs/...", "-...h", "-...cpp");
 	}
-	
+
 	[TestMethod]
 	public void Exact()
 	{
@@ -70,7 +70,7 @@ public class PerforceViewFilterTest
 		AssertInclude(true, "/main.cpp", "main.cpp");
 		AssertInclude(true, "main.cpp", "main.cpp");
 		AssertInclude(true, "main.cpp", "/main.cpp");
-		
+
 		AssertInclude(true, "/Engine/main.cpp", "/Engine/main.cpp");
 		AssertInclude(false, "/Engine/main.cpp", "/Engine/main.c");
 		AssertInclude(false, "/Engine/main.cpp", "-/Engine/main.cpp");
@@ -93,7 +93,7 @@ public class PerforceViewFilterTest
 	{
 		Assert.AreEqual(expectIncluded, PerforceViewFilter.Parse(filters).IncludeFile(path, StringComparison.OrdinalIgnoreCase));
 	}
-	
+
 	private static void AssertEntry(string text, bool include, string wildcard, string prefix, string suffix)
 	{
 		PerforceViewFilterEntry e = PerforceViewFilterEntry.Parse(text);

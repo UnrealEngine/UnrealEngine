@@ -137,7 +137,7 @@ namespace EpicGames.UHT.Types
 		/// No export flags
 		/// </summary>
 		None = 0,
-	
+
 		/// <summary>
 		/// Indicates that the StaticEnum function should be exported to other modules
 		/// </summary>
@@ -197,7 +197,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		[JsonConverter(typeof(JsonStringEnumConverter))]
 		public EEnumFlags EnumFlags { get; set; } = EEnumFlags.None;
-		
+
 		/// <summary>
 		/// UHT only script struct flags
 		/// </summary>
@@ -317,11 +317,11 @@ namespace EpicGames.UHT.Types
 #pragma warning restore CA1308 // Normalize strings to uppercase
 					}
 					break;
-				// no support for other types ATM
+					// no support for other types ATM
 			}
 			return builder;
 		}
-		
+
 		/// <inheritdoc/>
 		protected override bool ResolveSelf(UhtResolvePhase phase)
 		{
@@ -444,7 +444,7 @@ namespace EpicGames.UHT.Types
 					throw new UhtIceException("Unexpected UhtEnumCppForm value");
 			}
 		}
-		
+
 		/// <summary>
 		/// Return the enum name without any namespacing
 		/// </summary>
@@ -457,7 +457,7 @@ namespace EpicGames.UHT.Types
 				case UhtEnumCppForm.Namespaced:
 				case UhtEnumCppForm.EnumClass:
 					int lastColons = longEnumName.LastIndexOf("::", StringComparison.Ordinal);
-					return lastColons == -1 ? longEnumName: longEnumName[(lastColons + 2)..];
+					return lastColons == -1 ? longEnumName : longEnumName[(lastColons + 2)..];
 
 				case UhtEnumCppForm.Regular:
 					return longEnumName;

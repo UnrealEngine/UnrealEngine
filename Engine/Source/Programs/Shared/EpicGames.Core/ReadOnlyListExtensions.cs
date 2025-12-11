@@ -112,7 +112,7 @@ namespace EpicGames.Core
 		public static int FindIndex<T>(this IReadOnlyList<T> list, Predicate<T> predicate)
 		{
 			int foundIndex = -1;
-			for(int idx = 0; idx < list.Count; idx++)
+			for (int idx = 0; idx < list.Count; idx++)
 			{
 				if (predicate(list[idx]))
 				{

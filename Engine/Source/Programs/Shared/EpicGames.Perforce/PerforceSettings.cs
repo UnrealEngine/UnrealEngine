@@ -124,7 +124,7 @@ namespace EpicGames.Perforce
 		public PerforceSettings(IPerforceEnvironment environment)
 		{
 			ServerAndPort = environment.GetValue("P4PORT") ?? "perforce:1666";
-			UserName = environment.GetValue("P4USER") ?? System.Environment.UserName;
+			UserName = environment.GetValue("P4USER") ?? Environment.UserName;
 			Password = environment.GetValue("P4PASSWD");
 			HostName = environment.GetValue("P4HOST");
 			ClientName = environment.GetValue("P4CLIENT");

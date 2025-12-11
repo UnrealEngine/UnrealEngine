@@ -65,7 +65,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// State of the step.
 		/// </summary>
-		public JobStepState? State{ get; }
+		public JobStepState? State { get; }
 
 		/// <summary>
 		/// Outcome of the step, once complete.

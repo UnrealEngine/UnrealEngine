@@ -162,7 +162,7 @@ namespace EpicGames.Core
 		/// <returns>Sequence of formatted lines in the table</returns>
 		public static void FormatTable(IReadOnlyList<KeyValuePair<string, string>> items, int indent, int minFirstColumnWidth, int maxWidth, List<string> lines)
 		{
-			if(items.Count > 0)
+			if (items.Count > 0)
 			{
 				// string used to intent the param
 				string indentString = new string(' ', indent);
@@ -171,7 +171,7 @@ namespace EpicGames.Core
 				int rightPadding = Math.Max(minFirstColumnWidth, items.Max(x => x.Key.Length + 2));
 
 				// Build the formatted params
-				foreach(KeyValuePair<string, string> item in items)
+				foreach (KeyValuePair<string, string> item in items)
 				{
 					// build the param first, including intend and padding on the rights size
 					string paramString = indentString + item.Key.PadRight(rightPadding);
@@ -179,7 +179,7 @@ namespace EpicGames.Core
 					// Build the description line by line, adding the same amount of intending each time. 
 					IEnumerable<string> descriptionLines = StringUtils.WordWrap(item.Value, maxWidth - paramString.Length);
 
-					foreach(string descriptionLine in descriptionLines)
+					foreach (string descriptionLine in descriptionLines)
 					{
 						// Formatting as following:
 						// <Indent>-param<Right Padding>Description<New line>

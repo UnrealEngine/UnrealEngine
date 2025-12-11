@@ -243,9 +243,9 @@ namespace EpicGames.Core
 			int nextOffset = offset + 1;
 			cursor.TryGetLine(nextOffset, out nextLine);
 
-			while (numLines < maxLines && nextLine!=null)
+			while (numLines < maxLines && nextLine != null)
 			{
-				
+
 				if (pattern.IsMatch(nextLine))
 				{
 					return nextOffset;

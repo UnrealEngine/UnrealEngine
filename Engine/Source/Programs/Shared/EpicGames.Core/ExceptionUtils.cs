@@ -129,7 +129,7 @@ namespace EpicGames.Core
 						}
 
 						string valueString;
-						if(value is List<string> valueList)
+						if (value is List<string> valueList)
 						{
 							valueString = String.Format("({0})", String.Join(", ", valueList.Select(x => String.Format("\"{0}\"", x))));
 						}

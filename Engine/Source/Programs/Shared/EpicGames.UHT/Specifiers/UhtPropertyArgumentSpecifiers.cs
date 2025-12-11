@@ -47,7 +47,7 @@ namespace EpicGames.UHT.Parsers
 				context.MessageSite.LogError("Only parameters in service request functions can be marked NotReplicated");
 			}
 		}
-		
+
 		[UhtSpecifier(Extends = UhtTableNames.PropertyArgument, ValueType = UhtSpecifierValueType.None)]
 		private static void RequiredSpecifier(UhtSpecifierContext specifierContext)
 		{

@@ -158,7 +158,7 @@ namespace EpicGames.Core
 		/// <typeparam name="T">Type of the object to parse</typeparam>
 		/// <param name="obj">The object instance</param>
 		/// <returns>Http content object</returns>
-		private static HttpContent ToJsonContent<T>(T obj)
+		private static StringContent ToJsonContent<T>(T obj)
 		{
 			return new StringContent(JsonSerializer.Serialize<T>(obj), Encoding.UTF8, "application/json");
 		}
@@ -176,7 +176,7 @@ namespace EpicGames.Core
 			return JsonSerializer.Deserialize<T>(bytes, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
 		}
 	}
-	
+
 	/// <summary>
 	/// Extension methods for HttpRequestMessage
 	/// </summary>
@@ -188,7 +188,7 @@ namespace EpicGames.Core
 			"Signature",
 			"AWSAccessKeyId"
 		};
-		
+
 		/// <summary>
 		/// Returns a new URI with sensitive query parameters redacted from the request URI.
 		/// </summary>
@@ -199,14 +199,14 @@ namespace EpicGames.Core
 			{
 				return uri;
 			}
-			
+
 			NameValueCollection queryParams = HttpUtility.ParseQueryString(uri.Query);
 			foreach (string key in queryParams.AllKeys.OfType<string>())
 			{
 				string value = s_sensitiveKeys.Contains(key) ? "redacted" : queryParams[key] ?? String.Empty;
 				queryParams[key] = value;
 			}
-			
+
 			return new UriBuilder(uri) { Query = String.Join("&", queryParams) }.Uri;
 		}
 	}
@@ -306,9 +306,9 @@ namespace EpicGames.Core
 		{
 			public NonOwningHandler(HttpMessageHandler inner) => InnerHandler = inner;
 
-			#pragma warning disable CA2215 // Intentionally skip calling base.Dispose to prevent cascading dispose
+#pragma warning disable CA2215 // Intentionally skip calling base.Dispose to prevent cascading dispose
 			protected override void Dispose(bool disposing) { }
-			#pragma warning restore CA2215 // Dispose objects before losing scope
+#pragma warning restore CA2215 // Dispose objects before losing scope
 		}
 
 		private static readonly Lazy<SocketsHttpHandler> s_defaultHandler = new(InternalCreateDefaultHandler);

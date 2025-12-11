@@ -18,8 +18,8 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				new EventTypeField(4, 1, EventTypeField.TypeInt8, "ConfigurationType"),
 				new EventTypeField(5, 1, EventTypeField.TypeInt8, "TargetType"),
 			});
-		
-		public ushort Size => (ushort) (_genericEvent.Size + TraceImportantEventHeader.HeaderSize);
+
+		public ushort Size => (ushort)(_genericEvent.Size + TraceImportantEventHeader.HeaderSize);
 		public EventType Type => EventType;
 		private readonly GenericEvent _genericEvent;
 
@@ -39,7 +39,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 			_genericEvent = new GenericEvent(0, fields, EventType);
 		}
-		
+
 		public void Serialize(ushort uid, BinaryWriter writer)
 		{
 			new TraceImportantEventHeader(uid, _genericEvent.Size).Serialize(writer);

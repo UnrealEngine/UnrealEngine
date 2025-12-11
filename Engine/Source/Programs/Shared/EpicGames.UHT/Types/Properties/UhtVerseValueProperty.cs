@@ -19,7 +19,7 @@ namespace EpicGames.UHT.Types
 	{
 		/// <inheritdoc/>
 		// Note that this is a type alias which resolves differently depending on which VM is being used for Verse
-		public override string EngineClassName => "VerseValueProperty"; 
+		public override string EngineClassName => "VerseValueProperty";
 
 		/// <inheritdoc/>
 		protected override string CppTypeText => "FVerseValue";

@@ -62,7 +62,7 @@ namespace EpicGames.Core
 		public static string Indent(string text, string indent)
 		{
 			string result = "";
-			if(text.Length > 0)
+			if (text.Length > 0)
 			{
 				result = indent + text.Replace("\n", "\n" + indent, StringComparison.Ordinal);
 			}
@@ -77,10 +77,10 @@ namespace EpicGames.Core
 		/// <returns>The expanded string</returns>
 		public static string ExpandProperties(string text, Dictionary<string, string> properties)
 		{
-			return ExpandProperties(text, name => 
-			{ 
-				properties.TryGetValue(name, out string? value); 
-				return value; 
+			return ExpandProperties(text, name =>
+			{
+				properties.TryGetValue(name, out string? value);
+				return value;
 			});
 		}
 
@@ -201,9 +201,9 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				for(int tryMaxIdx = maxIdx; ; tryMaxIdx--)
+				for (int tryMaxIdx = maxIdx; ; tryMaxIdx--)
 				{
-					if(tryMaxIdx == minIdx)
+					if (tryMaxIdx == minIdx)
 					{
 						return maxIdx;
 					}
@@ -302,7 +302,7 @@ namespace EpicGames.Core
 		{
 			return objects.Aggregate(new StringBuilder(prefix), (sb, obj) => sb.AppendFormat($"\n    {obj}")).ToString();
 		}
-		
+
 		/// <summary>
 		/// Parses a hexadecimal digit
 		/// </summary>
@@ -336,7 +336,7 @@ namespace EpicGames.Core
 		public static byte[] ParseHexString(ReadOnlySpan<char> text)
 		{
 			byte[]? bytes;
-			if(!TryParseHexString(text, out bytes))
+			if (!TryParseHexString(text, out bytes))
 			{
 				throw new FormatException(String.Format("Invalid hex string: '{0}'", text.ToString()));
 			}
@@ -386,15 +386,15 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static bool TryParseHexString(ReadOnlySpan<char> text, Span<byte> bytes)
 		{
-			if((text.Length & 1) != 0)
+			if ((text.Length & 1) != 0)
 			{
 				return false;
 			}
 
-			for(int idx = 0; idx < text.Length; idx += 2)
+			for (int idx = 0; idx < text.Length; idx += 2)
 			{
 				int value = (GetHexDigit(text[idx]) << 4) | GetHexDigit(text[idx + 1]);
-				if(value < 0)
+				if (value < 0)
 				{
 					return false;
 				}
@@ -655,22 +655,22 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="bytesString"></param>
 		/// <returns></returns>
-		public static long ParseBytesString( string bytesString )
+		public static long ParseBytesString(string bytesString)
 		{
 			bytesString = bytesString.Trim();
 
-			int power = s_byteSizes.FindIndex( s => (s != s_byteSizes[0]) && bytesString.EndsWith(s, StringComparison.InvariantCultureIgnoreCase ) ); // need to handle 'B' suffix separately
+			int power = s_byteSizes.FindIndex(s => (s != s_byteSizes[0]) && bytesString.EndsWith(s, StringComparison.InvariantCultureIgnoreCase)); // need to handle 'B' suffix separately
 			if (power == -1 && bytesString.EndsWith(s_byteSizes[0], StringComparison.Ordinal))
 			{
 				power = 0;
 			}
 			if (power != -1)
 			{
-				bytesString = bytesString.Substring(0, bytesString.Length - s_byteSizes[power].Length );
+				bytesString = bytesString.Substring(0, bytesString.Length - s_byteSizes[power].Length);
 			}
 
 			double value = Double.Parse(bytesString);
-			if (power > 0 )
+			if (power > 0)
 			{
 				value *= Math.Pow(1024, power);
 			}
@@ -684,14 +684,14 @@ namespace EpicGames.Core
 		/// <param name="bytesString"></param>
 		/// <param name="bytes">Receives the parsed bytes</param>
 		/// <returns></returns>
-		public static bool TryParseBytesString( string bytesString, out long? bytes )
+		public static bool TryParseBytesString(string bytesString, out long? bytes)
 		{
 			try
 			{
 				bytes = ParseBytesString(bytesString);
 				return true;
 			}
-			catch(Exception)
+			catch (Exception)
 			{
 			}
 

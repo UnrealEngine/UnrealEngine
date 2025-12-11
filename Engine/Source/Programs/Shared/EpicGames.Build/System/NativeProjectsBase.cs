@@ -43,24 +43,24 @@ namespace UnrealBuildBase
 		/// </summary>
 		public static IEnumerable<DirectoryReference> EnumerateBaseDirectories(ILogger Logger)
 		{
-			if(CachedBaseDirectories == null)
+			if (CachedBaseDirectories == null)
 			{
-				lock(LockObject)
+				lock (LockObject)
 				{
-					if(CachedBaseDirectories == null)
+					if (CachedBaseDirectories == null)
 					{
 						HashSet<DirectoryReference> BaseDirs = [];
 						foreach (FileReference RootFile in DirectoryLookupCache.EnumerateFiles(Unreal.RootDirectory))
 						{
-							if(RootFile.HasExtension(".uprojectdirs"))
+							if (RootFile.HasExtension(".uprojectdirs"))
 							{
-								foreach(string Line in File.ReadAllLines(RootFile.FullName))
+								foreach (string Line in File.ReadAllLines(RootFile.FullName))
 								{
 									string TrimLine = Line.Trim();
-									if(!TrimLine.StartsWith(';'))
+									if (!TrimLine.StartsWith(';'))
 									{
 										DirectoryReference BaseProjectDir = DirectoryReference.Combine(Unreal.RootDirectory, TrimLine);
-										if(BaseProjectDir.IsUnderDirectory(Unreal.RootDirectory))
+										if (BaseProjectDir.IsUnderDirectory(Unreal.RootDirectory))
 										{
 											BaseDirs.Add(BaseProjectDir);
 										}
@@ -85,18 +85,18 @@ namespace UnrealBuildBase
 		/// <returns>List of projects</returns>
 		public static IEnumerable<FileReference> EnumerateProjectFiles(ILogger Logger)
 		{
-			if(CachedProjectFiles == null)
+			if (CachedProjectFiles == null)
 			{
-				lock(LockObject)
+				lock (LockObject)
 				{
-					if(CachedProjectFiles == null)
+					if (CachedProjectFiles == null)
 					{
 						HashSet<FileReference> ProjectFiles = [];
-						foreach(DirectoryReference BaseDirectory in EnumerateBaseDirectories(Logger))
+						foreach (DirectoryReference BaseDirectory in EnumerateBaseDirectories(Logger))
 						{
-							if(DirectoryLookupCache.DirectoryExists(BaseDirectory))
+							if (DirectoryLookupCache.DirectoryExists(BaseDirectory))
 							{
-								foreach(DirectoryReference SubDirectory in DirectoryLookupCache.EnumerateDirectories(BaseDirectory))
+								foreach (DirectoryReference SubDirectory in DirectoryLookupCache.EnumerateDirectories(BaseDirectory))
 								{
 									// Ignore system directories (specifically for Mac, since temporary folders are created here)
 									string DirectoryName = SubDirectory.GetDirectoryName();
@@ -105,9 +105,9 @@ namespace UnrealBuildBase
 										continue;
 									}
 
-									foreach(FileReference File in DirectoryLookupCache.EnumerateFiles(SubDirectory))
+									foreach (FileReference File in DirectoryLookupCache.EnumerateFiles(SubDirectory))
 									{
-										if(File.HasExtension(".uproject"))
+										if (File.HasExtension(".uproject"))
 										{
 											ProjectFiles.Add(File);
 										}

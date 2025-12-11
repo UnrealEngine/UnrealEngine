@@ -814,7 +814,7 @@ namespace EpicGames.UHT.Types
 				BindSuper(SuperIdentifier, UhtFindOptions.Class);
 			}
 			BindBases(BaseIdentifiers, UhtFindOptions.Class);
-			BindVerseInterfaces();       
+			BindVerseInterfaces();
 			base.BindSuperAndBases();
 		}
 
@@ -1165,7 +1165,7 @@ namespace EpicGames.UHT.Types
 									}
 									else
 									{
-										gsToResolve = AddGetterSetter(gsToResolve, property.Getter ?? $"Get{property.SourceName}", property, false);	
+										gsToResolve = AddGetterSetter(gsToResolve, property.Getter ?? $"Get{property.SourceName}", property, false);
 									}
 								}
 							}
@@ -1303,8 +1303,8 @@ namespace EpicGames.UHT.Types
 			using UhtDefineScopeListBuilder<UhtFunction> functionList = new(DefineScope);
 			foreach (UhtFunction function in functions)
 			{
-				if (function.NextFunction is not null) 
-				{ 
+				if (function.NextFunction is not null)
+				{
 					throw new Exception("Unexpectedly initialized next link on property");
 				}
 				function.NextFunction = functionList.Add(function);

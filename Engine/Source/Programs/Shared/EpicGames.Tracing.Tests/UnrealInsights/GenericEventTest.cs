@@ -24,39 +24,39 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 		private readonly string _traceThreadInfoHex1 = "24 00 1B 00 02 00 00 00 74 9D 02 00 FF FF FF FF 01 43 01 00 47 61 6D 65 54 68 72 65 61 64 03";
 		private readonly string _traceThreadInfoHex2 = "24 00 16 00 03 00 00 00 00 00 00 00 FF FF FF 7F 01 A3 00 00 54 72 61 63 65 03";
 		private readonly string _traceThreadInfoHex3 = "24 00 25 00 04 00 00 00 D8 BB 06 00 50 00 00 00 01 83 02 00 46 6F 72 65 67 72 6F 75 6E 64 20 57 6F 72 6B 65 72 20 23 30 03";
-		
+
 		[TestMethod]
 		public void Deserialize_Memory_MemoryScope()
 		{
 			GenericEvent event1 = DeserializeAndAssertGenericEvent(_memoryMemoryScopeHex1, MemoryMemoryScopeEvent.EventType, false, 18, 45);
 			Assert.AreEqual(0x27, event1.GetFields()[0].Int!.Value);
-			
+
 			GenericEvent event2 = DeserializeAndAssertGenericEvent(_memoryMemoryScopeHex2, MemoryMemoryScopeEvent.EventType, false, 18, 46);
 			Assert.AreEqual(0x27, event2.GetFields()[0].Int!.Value);
-			
+
 			GenericEvent event3 = DeserializeAndAssertGenericEvent(_memoryMemoryScopeHex3, MemoryMemoryScopeEvent.EventType, false, 18, 5832765);
 			Assert.AreEqual(0x33, event3.GetFields()[0].Int!.Value);
 		}
-		
+
 		[TestMethod]
 		public void Serialize_Memory_MemoryScope()
 		{
-			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex1, MemoryMemoryScopeEvent.EventType, false, 18, new []
+			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex1, MemoryMemoryScopeEvent.EventType, false, 18, new[]
 			{
 				Field.FromInt(0x27),
 			}, 45);
-			
-			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex2, MemoryMemoryScopeEvent.EventType, false, 18, new []
+
+			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex2, MemoryMemoryScopeEvent.EventType, false, 18, new[]
 			{
 				Field.FromInt(0x27),
 			}, 46);
-			
-			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex3, MemoryMemoryScopeEvent.EventType, false, 18, new []
+
+			SerializeAndAssertGenericEvent(_memoryMemoryScopeHex3, MemoryMemoryScopeEvent.EventType, false, 18, new[]
 			{
 				Field.FromInt(0x33),
 			}, 5832765);
 		}
-		
+
 		[TestMethod]
 		public void Deserialize_Trace_NewTrace()
 		{
@@ -67,11 +67,11 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			Assert.AreEqual(21069, fields[2].Int!.Value);
 			Assert.AreEqual(8, fields[3].Int!.Value);
 		}
-		
+
 		[TestMethod]
 		public void Serialize_Trace_NewTrace_Generic()
 		{
-			SerializeAndAssertGenericEvent(_traceNewTraceHex, TraceNewTraceEvent.EventType, true, 16, new []
+			SerializeAndAssertGenericEvent(_traceNewTraceHex, TraceNewTraceEvent.EventType, true, 16, new[]
 			{
 				Field.FromLong(25582215261913),
 				Field.FromLong(10000000),
@@ -79,14 +79,14 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Field.FromInt(8),
 			});
 		}
-		
+
 		[TestMethod]
 		public void Serialize_Trace_NewTrace()
 		{
 			TraceNewTraceEvent @event = new TraceNewTraceEvent(25582215261913, 10000000, 21069, 8);
 			SerializeAndAssertEvent(_traceNewTraceHex, @event, true, 16);
 		}
-		
+
 		[TestMethod]
 		public void Deserialize_Trace_ThreadInfo()
 		{
@@ -98,7 +98,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Assert.AreEqual(-1, fields[2].Int!.Value);
 				Assert.AreEqual("GameThread", fields[3].String!);
 			}
-			
+
 			{
 				GenericEvent @event = DeserializeAndAssertGenericEvent(_traceThreadInfoHex2, TraceThreadInfoEvent.EventType, true, 36);
 				Field[] fields = @event.GetFields();
@@ -107,7 +107,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Assert.AreEqual(2147483647, fields[2].Int!.Value);
 				Assert.AreEqual("Trace", fields[3].String!);
 			}
-			
+
 			{
 				GenericEvent @event = DeserializeAndAssertGenericEvent(_traceThreadInfoHex3, TraceThreadInfoEvent.EventType, true, 36);
 				Field[] fields = @event.GetFields();
@@ -117,7 +117,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Assert.AreEqual("Foreground Worker #0", fields[3].String!);
 			}
 		}
-		
+
 		[TestMethod]
 		public void Serialize_Trace_ThreadInfo()
 		{
@@ -125,18 +125,18 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				TraceThreadInfoEvent @event = new TraceThreadInfoEvent(2, 171380, -1, "GameThread");
 				SerializeAndAssertEvent(_traceThreadInfoHex1, @event, true, 36);
 			}
-			
+
 			{
 				TraceThreadInfoEvent @event = new TraceThreadInfoEvent(3, 0, 2147483647, "Trace");
 				SerializeAndAssertEvent(_traceThreadInfoHex2, @event, true, 36);
 			}
-			
+
 			{
 				TraceThreadInfoEvent @event = new TraceThreadInfoEvent(4, 441304, 80, "Foreground Worker #0");
 				SerializeAndAssertEvent(_traceThreadInfoHex3, @event, true, 36);
 			}
 		}
-		
+
 		[TestMethod]
 		public void Deserialize_Diagnostics_Session2()
 		{
@@ -151,11 +151,11 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			Assert.AreEqual(3, fields[6].Int!.Value);
 			Assert.AreEqual(4, fields[7].Int!.Value);
 		}
-		
+
 		[TestMethod]
 		public void Serialize_Diagnostics_Session2_Generic()
 		{
-			SerializeAndAssertGenericEvent(_diagnosticsSession2Hex, DiagnosticsSession2Event.EventType, true, 34, new []
+			SerializeAndAssertGenericEvent(_diagnosticsSession2Hex, DiagnosticsSession2Event.EventType, true, 34, new[]
 			{
 				Field.FromString("Win64"),
 				Field.FromString("UnrealEditor"),
@@ -167,14 +167,14 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Field.FromInt(4)
 			});
 		}
-		
+
 		[TestMethod]
 		public void Serialize_Diagnostics_Session2()
 		{
 			DiagnosticsSession2Event @event = new DiagnosticsSession2Event("Win64", "UnrealEditor", @" D:\depot\starship-main\QAGame\QAGame.uproject -trace=cpu -game", "++UE5+Main", "++UE5+Main-CL-17442524", 17442524, 3, 4);
 			SerializeAndAssertEvent(_diagnosticsSession2Hex, @event, true, 34);
 		}
-		
+
 		[TestMethod]
 		public void CpuProfiler_EventSpec_Deserialize()
 		{
@@ -182,7 +182,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			Assert.AreEqual(9524, @event.GetFields()[0].Int!.Value);
 			Assert.AreEqual("K2Node_VariableGet /Engine/EngineSky/BP_Sky_Sphere.BP_Sky_Sphere:UserConstructionScript.K2Node_VariableGet_983", @event.GetFields()[1].String!);
 		}
-		
+
 		[TestMethod]
 		public void CpuProfiler_EventSpec_Serialize_Generic()
 		{
@@ -192,29 +192,29 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				Field.FromString("K2Node_VariableGet /Engine/EngineSky/BP_Sky_Sphere.BP_Sky_Sphere:UserConstructionScript.K2Node_VariableGet_983")
 			});
 		}
-		
+
 		[TestMethod]
 		public void CpuProfiler_EventSpec_Serialize()
 		{
 			CpuProfilerEventSpecEvent @event = new CpuProfilerEventSpecEvent(9524, "K2Node_VariableGet /Engine/EngineSky/BP_Sky_Sphere.BP_Sky_Sphere:UserConstructionScript.K2Node_VariableGet_983");
 			SerializeAndAssertEvent(_cpuProfilerEventSpecHex, @event, true, 33);
 		}
-		
+
 		[TestMethod]
 		public void CpuProfiler_EventBatch_Deserialize()
 		{
 			GenericEvent @event = DeserializeAndAssertGenericEvent(_cpuProfilerEventBatchHex1, CpuProfilerEventBatchEvent.EventType, false, 39);
 			byte[] eventData = @event.GetFields()[0].GetArray()!;
 			Assert.AreEqual(241, eventData.Length);
-			
+
 			CpuProfilerSerializer serializer = new CpuProfilerSerializer(10000000);
 			serializer.Read(eventData);
 
 			byte[] eventDataSerialized = serializer.Write()[0];
-			
+
 			AssertHexString(eventData, eventDataSerialized);
 		}
-		
+
 		[TestMethod]
 		public void CpuProfiler_EventBatch_Serialize()
 		{
@@ -222,7 +222,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			CpuProfilerEventBatchEvent @event = new CpuProfilerEventBatchEvent(data);
 			SerializeAndAssertEvent(_cpuProfilerEventBatchHex1, @event, false, 39);
 		}
-		
+
 		[TestMethod]
 		public void CpuProfiler_EventBatch_EncodeDecodeTimestamp()
 		{
@@ -247,7 +247,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			AssertTimestamp(4828284612, true);
 			AssertTimestamp(4828284612, false);
 		}
-		
+
 		[TestMethod]
 		public void Deserialize_Logging_LogMessage()
 		{
@@ -262,7 +262,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			Assert.AreEqual(0x44, bytes[2]);
 			Assert.AreEqual(0x7E, bytes[25]);
 		}
-		
+
 		[TestMethod]
 		public void SerializeEventWithAuxAndImportant()
 		{
@@ -277,7 +277,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			};
 			GenericEvent @event = new GenericEvent(98989, fields, CpuProfilerEventSpecEvent.EventType);
 			Assert.AreEqual(0x77, @event.Size);
-			
+
 			TraceImportantEventHeader eventHeader = new TraceImportantEventHeader(uid, @event.Size);
 			eventHeader.Serialize(writer);
 			@event.Serialize(20, writer);
@@ -310,7 +310,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			Assert.AreEqual(0xC1, data[1]);
 			Assert.AreEqual(0x0D, data[2]);
 			Assert.AreEqual(0x00, data[3]);
-			
+
 			(ushort uid, int fieldIndex, int size) = GenericEvent.DeserializeAuxHeader(header);
 			Assert.AreEqual(PredefinedEventUid.AuxData, uid);
 			Assert.AreEqual(1, fieldIndex);
@@ -328,12 +328,12 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 
 			return bytes;
 		}
-		
+
 		internal static byte[] HexStringToBytes(string hexData)
 		{
 			return StringToByteArray(hexData.Replace(" ", "", StringComparison.Ordinal));
 		}
-		
+
 		public static string ToHexString(byte[] ba)
 		{
 			return BitConverter.ToString(ba).Replace("-", " ", StringComparison.Ordinal);
@@ -349,17 +349,17 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 
 			Assert.AreEqual(expected, actual);
 		}
-		
+
 		internal static void AssertHexString(string expected, byte[] actual)
 		{
 			AssertHexString(expected, ToHexString(actual));
 		}
-		
+
 		internal static void AssertHexString(byte[] expected, byte[] actual)
 		{
 			AssertHexString(ToHexString(expected), ToHexString(actual));
 		}
-		
+
 		private static GenericEvent DeserializeAndAssertGenericEvent(string hexData, EventType eventType, bool isImportant, ushort expectedUid, uint? expectedSerial = 0)
 		{
 			byte[] block = HexStringToBytes(hexData);
@@ -377,12 +377,12 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			else
 			{
 				uid = reader.ReadPackedUid(out _);
-				Assert.AreEqual(expectedUid, uid);	
+				Assert.AreEqual(expectedUid, uid);
 			}
-			
+
 			GenericEvent @event = GenericEvent.Deserialize(uid, reader, eventType);
 			reader.EnsureEntireStreamIsConsumed();
-			
+
 			Assert.AreEqual(expectedSerial, @event.Serial);
 			Assert.AreEqual(eventType.Fields.Count, @event.GetFields().Length);
 			return @event;
@@ -407,12 +407,12 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 			{
 				writer.WritePackedUid(uid);
 			}
-			
+
 			@event.Serialize(20, writer);
-			
+
 			AssertHexString(expectedHexData, ms.ToArray());
 		}
-		
+
 		private static void SerializeAndAssertEvent(string expectedHexData, ITraceEvent @event, bool isImportant, ushort uid)
 		{
 			using MemoryStream ms = new MemoryStream();
@@ -425,7 +425,7 @@ namespace EpicGames.Tracing.Tests.UnrealInsights
 				int expectedEventSize = expectedData.Length - TraceImportantEventHeader.HeaderSize;
 				Assert.AreEqual(expectedData.Length, @event.Size);
 			}
-			
+
 			AssertHexString(expectedHexData, ms.ToArray());
 		}
 	}

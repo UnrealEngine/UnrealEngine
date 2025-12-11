@@ -76,7 +76,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public void Dispose()
 		{
-			if(!_leaveOpen && _writer != null)
+			if (!_leaveOpen && _writer != null)
 			{
 				_writer.Dispose();
 				_writer = null!;
@@ -90,7 +90,7 @@ namespace EpicGames.Core
 				_indent += "\t";
 			}
 		}
-		
+
 		private void DecreaseIndent()
 		{
 			if (_style == JsonWriterStyle.Readable)
@@ -190,7 +190,7 @@ namespace EpicGames.Core
 				_writer.WriteLine();
 			}
 		}
-		
+
 		private void WriteLine(string line)
 		{
 			if (_style == JsonWriterStyle.Readable)
@@ -211,7 +211,7 @@ namespace EpicGames.Core
 		public void WriteStringArrayField(string name, IEnumerable<string> values)
 		{
 			WriteArrayStart(name);
-			foreach(string value in values)
+			foreach (string value in values)
 			{
 				WriteValue(value);
 			}

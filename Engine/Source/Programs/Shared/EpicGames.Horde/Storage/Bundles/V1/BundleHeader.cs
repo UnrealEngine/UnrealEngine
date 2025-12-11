@@ -69,7 +69,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// <summary>
 		/// Maximum number of export refs from a single bundle
 		/// </summary>
-		public const int MaxExportRefs = MaxSectionSize / V1.BundleExportRef.NumBytes;
+		public const int MaxExportRefs = MaxSectionSize / BundleExportRef.NumBytes;
 
 		/// <summary>
 		/// Signature bytes
@@ -654,7 +654,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		/// Constructor
 		/// </summary>
 		public BundlePacketCollection() : this(Array.Empty<BundlePacket>()) { }
-	
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -683,7 +683,7 @@ namespace EpicGames.Horde.Storage.Bundles.V1
 		{
 			byte[] data = new byte[length];
 			await stream.ReadFixedLengthBytesAsync(data, cancellationToken);
-			return BundlePacketCollection.Read(data);
+			return Read(data);
 		}
 
 		/// <inheritdoc/>

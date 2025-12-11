@@ -13,8 +13,8 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				new EventTypeField(0, 4, EventTypeField.TypeInt32, "Id"),
 				new EventTypeField(4, 0, EventTypeField.TypeAnsiString, "Name")
 			});
-		
-		public ushort Size => (ushort) (_genericEvent.Size + TraceImportantEventHeader.HeaderSize);
+
+		public ushort Size => (ushort)(_genericEvent.Size + TraceImportantEventHeader.HeaderSize);
 		public EventType Type => EventType;
 
 		public uint Id { get; }
@@ -26,13 +26,13 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		{
 			Id = id;
 			_name = name;
-			
+
 			Field[] fields =
 			{
 				Field.FromInt((int) Id),
 				Field.FromString(_name),
 			};
-			
+
 			_genericEvent = new GenericEvent(0, fields, EventType);
 		}
 
@@ -42,13 +42,13 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 			_genericEvent.Serialize(uid, writer);
 		}
 	}
-	
+
 	public class CpuProfilerEventBatchEvent : ITraceEvent
 	{
 		public static readonly EventType EventType = new EventType(0, "CpuProfiler", "EventBatch", EventType.FlagMaybeHasAux | EventType.FlagNoSync,
 			new List<EventTypeField>() { new EventTypeField(0, 0, EventTypeField.TypeArray, "Data") });
-		
-		public ushort Size => (ushort) (_genericEvent.Size + sizeof(ushort));
+
+		public ushort Size => (ushort)(_genericEvent.Size + sizeof(ushort));
 		public EventType Type => EventType;
 
 		readonly GenericEvent _genericEvent;
@@ -58,14 +58,14 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 			Field[] fields = { Field.FromArray(data) };
 			_genericEvent = new GenericEvent(0, fields, EventType);
 		}
-		
+
 		public void Serialize(ushort uid, BinaryWriter writer)
 		{
 			writer.WritePackedUid(uid);
 			_genericEvent.Serialize(uid, writer);
 		}
 	}
-	
+
 	public class CpuProfilerScopeEvent
 	{
 		public ulong Timestamp { get; }
@@ -85,7 +85,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 			return $"{nameof(CpuProfilerScopeEvent)}({name} {nameof(Timestamp)}={Timestamp} {nameof(SpecId)}={SpecId})";
 		}
 	}
-	
+
 	/// <summary>
 	/// Stateful serializer that can serialize/deserialize the data argument in CpuProfiler.EventBatch events
 	/// </summary>
@@ -98,12 +98,12 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		{
 			_cycleFrequency = cycleFrequency;
 		}
-		
+
 		public void Read(byte[] eventBatchData)
 		{
 			using MemoryStream ms = new MemoryStream(eventBatchData);
 			using BinaryReader reader = new BinaryReader(ms);
-			
+
 			ulong absTimestamp = 0;
 			ulong lastTimestamp = 0;
 
@@ -135,14 +135,14 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				}
 			}
 		}
-		
+
 		public List<byte[]> Write()
 		{
 			List<MemoryStream> streams = new List<MemoryStream>();
 			MemoryStream stream = new MemoryStream();
 			BinaryWriter writer = new BinaryWriter(stream);
 			streams.Add(stream);
-			
+
 			ulong lastAbsTimestamp = 0;
 			foreach (CpuProfilerScopeEvent scope in ScopeEvents)
 			{
@@ -156,11 +156,11 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 					timestamp = (scope.Timestamp - lastAbsTimestamp) / _cycleFrequency;
 				}
 				lastAbsTimestamp = scope.Timestamp;
-				
+
 				TraceUtils.Write7BitUint(writer, EncodeTimestamp(timestamp, scope.IsEnterScope));
 				if (scope.IsEnterScope)
 				{
-					TraceUtils.Write7BitUint(writer, (ulong) scope.SpecId!);
+					TraceUtils.Write7BitUint(writer, (ulong)scope.SpecId!);
 				}
 
 				// Split buffers after 250 bytes
@@ -177,13 +177,13 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 			return streams.Select(x => x.ToArray()).ToList();
 		}
-		
+
 		internal static ulong EncodeTimestamp(ulong timestamp, bool isScopeEnter)
 		{
 			ulong value = (timestamp << 1) | (uint)(isScopeEnter ? 1 : 0);
 			return value;
 		}
-		
+
 		internal static (ulong Timestamp, bool IsScopeEnter) DecodeTimestamp(ulong value)
 		{
 			bool isScopeEnter = (value & 1) != 0;

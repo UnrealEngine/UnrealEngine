@@ -167,8 +167,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// e.g. properties of a class, where some properties are only present when WITH_EDITORONLY_DATA is defined
 	/// </summary>
 	/// <typeparam name="T"></typeparam>
-	public class UhtDefineScopeListBuilder<T> : IDisposable 
-		where T: UhtType
+	public class UhtDefineScopeListBuilder<T> : IDisposable
+		where T : UhtType
 	{
 		/// <summary>
 		/// Initialize the builder with an empty 'head' link.
@@ -189,9 +189,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// in the scope(s) the new object is defined in.
 		/// </summary>
 		/// <param name="inNext">Object to append to the list</param>
-		public UhtDefineScopeLink<T> Add(T inNext) 
+		public UhtDefineScopeLink<T> Add(T inNext)
 		{
-			foreach (UhtDefineScopeLink<T> link in _pending) 
+			foreach (UhtDefineScopeLink<T> link in _pending)
 			{
 				link.Add(inNext);
 			}
@@ -231,7 +231,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// are set.
 	/// </summary>
 	/// <typeparam name="T"></typeparam>
-	public class UhtDefineScopeLink<T> where T: UhtType
+	public class UhtDefineScopeLink<T> where T : UhtType
 	{
 		/// <summary>
 		/// Initialize this link with the declaration scope of the object holding the link.
@@ -281,8 +281,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			_next.Add(null);
 		}
-	
-	 	/// <summary>
+
+		/// <summary>
 		/// Returns true if there is a next element for every combination of scopes which this is defined.
 		/// </summary>
 		public bool IsComplete { get; private set; }
@@ -297,12 +297,12 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// Only the last element may be null.
 		/// </summary>
 		public IReadOnlyList<T?> Next => _next;
-		
+
 		// Ordered list of next objects with differing scopes
 		private readonly List<T?> _next = [];
-	
-	  	// The scope in which this link is defined
-	 	private readonly UhtDefineScope _thisScope;
+
+		// The scope in which this link is defined
+		private readonly UhtDefineScope _thisScope;
 
 		// When any the bits in this are matched by the bits in the next added item, this link is complete
 		private readonly uint _completionMask;
@@ -315,7 +315,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private static uint ToCompletionMask(UhtDefineScope scope)
 		{
 			// Shift other scopes by 1 so that 'None' is assigned a bit as well
-			return scope == UhtDefineScope.None ? 1 : (uint)scope << 1;			
+			return scope == UhtDefineScope.None ? 1 : (uint)scope << 1;
 		}
 
 		// The second mask used by this class, this is used to track when a next node is already present for
@@ -464,7 +464,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <param name="outerType">Output type owning the instances</param>
 		/// <param name="macroSuffix">Macro being created</param>
 		/// <returns>String builder</returns>
-		public static StringBuilder AppendMultiMacroRefs<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, 
+		public static StringBuilder AppendMultiMacroRefs<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances,
 			UhtHeaderCodeGenerator generator, UhtType outerType, string macroSuffix) where T : UhtType
 		{
 			foreach (UhtDefineScope defineScope in instances.EnumerateDefinedScopes())
@@ -486,7 +486,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <param name="macroSuffix">Macro being created</param>
 		/// <param name="appendAction">Action to invoke to append an instance</param>
 		/// <returns>String builder</returns>
-		public static StringBuilder AppendSingleMacro<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtDefineScopeNames defineScopeNames, 
+		public static StringBuilder AppendSingleMacro<T>(this StringBuilder builder, UhtUsedDefineScopes<T> instances, UhtDefineScopeNames defineScopeNames,
 			UhtHeaderCodeGenerator generator, UhtType outerType, string macroSuffix, Action<StringBuilder, IEnumerable<T>> appendAction) where T : UhtType
 		{
 			if (instances.SoleScope == UhtDefineScope.None)
@@ -930,7 +930,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <param name="prefix"></param>
 		/// <param name="endl"></param>
 		/// <returns></returns>
-		public static StringBuilder AppendScopeLink(this StringBuilder builder, UhtDefineScopeLink<UhtProperty>? link, UhtDefineScopeNames defineScopeNames, IUhtPropertyMemberContext context, int tabs, string? prefix, string? endl) 
+		public static StringBuilder AppendScopeLink(this StringBuilder builder, UhtDefineScopeLink<UhtProperty>? link, UhtDefineScopeNames defineScopeNames, IUhtPropertyMemberContext context, int tabs, string? prefix, string? endl)
 		{
 			// No link or link contains nothing
 			if (link is null)
@@ -961,7 +961,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <param name="prefix"></param>
 		/// <param name="endl"></param>
 		/// <returns></returns>
-		public static StringBuilder AppendScopeLink(this StringBuilder builder, UhtDefineScopeLink<UhtFunction>? link, UhtDefineScopeNames defineScopeNames, IUhtPropertyMemberContext context, int tabs, string? prefix, string? endl) 
+		public static StringBuilder AppendScopeLink(this StringBuilder builder, UhtDefineScopeLink<UhtFunction>? link, UhtDefineScopeNames defineScopeNames, IUhtPropertyMemberContext context, int tabs, string? prefix, string? endl)
 		{
 			// No link or link contains nothing
 			if (link is null)

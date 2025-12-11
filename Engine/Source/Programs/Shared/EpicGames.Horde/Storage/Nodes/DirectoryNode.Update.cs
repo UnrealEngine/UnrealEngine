@@ -285,7 +285,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			for (; ; )
 			{
 				FileUpdate fileUpdate = files.Current;
-				if (fileUpdate.Path.Length < prefix.Length || !fileUpdate.Path.AsSpan().StartsWith(prefix, FileReference.Comparison))
+				if (fileUpdate.Path.Length < prefix.Length || !fileUpdate.Path.AsSpan().StartsWith(prefix, FileSystemReference.Comparison))
 				{
 					return true;
 				}

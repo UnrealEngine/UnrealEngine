@@ -11,7 +11,7 @@ namespace EpicGames.Tracing.UnrealInsights
 			ulong value = 0;
 			ulong byteIndex = 0;
 			bool hasMoreBytes;
-			
+
 			do
 			{
 				byte byteValue = reader.ReadByte();
@@ -19,7 +19,7 @@ namespace EpicGames.Tracing.UnrealInsights
 				value |= (ulong)(byteValue & 0x7f) << (int)(byteIndex * 7);
 				++byteIndex;
 			} while (hasMoreBytes);
-			
+
 			return value;
 		}
 
@@ -31,11 +31,11 @@ namespace EpicGames.Tracing.UnrealInsights
 				byte hasMoreBytesBit = (byte)(value > 0x7F ? 1 : 0);
 				byte hasMoreBytes = (byte)(hasMoreBytesBit << 7);
 				byte byteToWrite = (byte)((value & 0x7F) | hasMoreBytes);
-				
+
 				writer.Write(byteToWrite);
 				value >>= 7;
 				numBytesWritten++;
-				
+
 			} while (value > 0);
 
 			return numBytesWritten;

@@ -287,7 +287,7 @@ namespace EpicGames.Horde.Storage
 
 				_responseBatchChannel.Writer.TryComplete();
 			}
-			catch(Exception ex)
+			catch (Exception ex)
 			{
 				_responseBatchChannel.Writer.TryComplete(ex);
 			}

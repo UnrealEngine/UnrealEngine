@@ -239,7 +239,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
-			if (!String.IsNullOrEmpty(offset) && IsBitfield) 
+			if (!String.IsNullOrEmpty(offset) && IsBitfield)
 			{
 				throw new ArgumentException("Cannot create bool property initialization for a bitfield at a specified offset");
 			}

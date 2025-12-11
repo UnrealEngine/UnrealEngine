@@ -169,7 +169,7 @@ namespace EpicGames.Perforce.Managed
 		/// The current revision number for cache archives.
 		/// </summary>
 		static int CurrentVersion { get; } = Enum.GetValues(typeof(ManagedWorkspaceVersion)).Cast<int>().Max();
-		
+
 		/// <summary>
 		/// File format version for untracked state file
 		/// </summary>
@@ -194,7 +194,7 @@ namespace EpicGames.Perforce.Managed
 		/// Name of the main data file for a repository
 		/// </summary>
 		const string DataFileName = "Repository.dat";
-		
+
 		/// <summary>
 		/// Name of the untracked state file for a repository
 		/// </summary>
@@ -214,12 +214,12 @@ namespace EpicGames.Perforce.Managed
 		/// Whether a repair operation should be run on this workspace. Set whenever the state may be inconsistent.
 		/// </summary>
 		bool _requiresRepair;
-		
+
 		/// <summary>
 		/// Tracer
 		/// </summary>
 		readonly Tracer _tracer;
-		
+
 		/// <summary>
 		/// The log output device
 		/// </summary>
@@ -259,12 +259,12 @@ namespace EpicGames.Perforce.Managed
 		/// All the files which are currently being tracked
 		/// </summary>
 		Dictionary<FileContentId, CachedFileInfo> _contentIdToTrackedFile = new Dictionary<FileContentId, CachedFileInfo>();
-		
+
 		/// <summary>
 		/// Notification that a clean has been performed
 		/// </summary>
 		public delegate void OnCleanDelegate(int numFilesDeleted, int numDirsDeleted);
-		
+
 		/// <summary>
 		/// Occurs when a clean operation has been performed.
 		/// </summary>
@@ -428,7 +428,7 @@ namespace EpicGames.Perforce.Managed
 		public static async Task<ManagedWorkspace> LoadAsync(string hostName, DirectoryReference baseDir, ManagedWorkspaceOptions options, Tracer tracer, ILogger logger, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(LoadAsync)}");
-			
+
 			if (!Exists(baseDir))
 			{
 				throw new FatalErrorException("No valid repository found at {0}", baseDir);
@@ -472,7 +472,7 @@ namespace EpicGames.Perforce.Managed
 		private async Task SaveAsync(TransactionState state, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(SaveAsync)}");
-			
+
 			// Allocate the buffer for writing
 			int serializedSize = sizeof(int) + sizeof(byte) + sizeof(int) + sizeof(int) + _contentIdToTrackedFile.Values.Sum(x => x.GetSerializedSize()) + _workspace.GetSerializedSize();
 			byte[] buffer = new byte[serializedSize];
@@ -496,7 +496,7 @@ namespace EpicGames.Perforce.Managed
 			await FileReference.WriteAllBytesAsync(dataFile, buffer, cancellationToken);
 			CompleteTransaction(dataFile);
 		}
-		
+
 		/// <summary>
 		/// Mark whether current repository in combination with P4 client contains untracked files
 		/// Stores data in a file separate to the repository metadata as that can grow large (hundreds of megabytes)
@@ -507,20 +507,20 @@ namespace EpicGames.Perforce.Managed
 			{
 				throw new ArgumentException("Unable to save untracked state as P4 client name is not set");
 			}
-			
+
 			using MemoryStream ms = new(300);
 			await using BinaryWriter bw = new(ms);
 			bw.Write(UntrackedFileVersion);
 			bw.Write(connection.Settings.ClientName);
 			bw.Write(containsUntrackedFiles);
-			
+
 			// Write it to disk
 			FileReference dataFile = FileReference.Combine(_baseDir, UntrackedStateFileName);
 			BeginTransaction(dataFile);
 			await FileReference.WriteAllBytesAsync(dataFile, ms.ToArray(), cancellationToken);
 			CompleteTransaction(dataFile);
 		}
-		
+
 		/// <summary>
 		/// Check if current repository in combination with P4 client contains untracked files
 		/// If deserialization is not possible, assume the repo contains untracked files 
@@ -535,17 +535,17 @@ namespace EpicGames.Perforce.Managed
 				{
 					return true;
 				}
-				
+
 				byte[] data = await File.ReadAllBytesAsync(dataFile.FullName, cancellationToken);
-				using MemoryStream ms = new (data);
-				using BinaryReader br = new (ms);
-				
+				using MemoryStream ms = new(data);
+				using BinaryReader br = new(ms);
+
 				int version = br.ReadInt32();
 				if (version != UntrackedFileVersion)
 				{
 					return true;
 				}
-				
+
 				string clientName = br.ReadString();
 				bool containsUntrackedFiles = br.ReadBoolean();
 				return clientName != connection.Settings.ClientName || containsUntrackedFiles;
@@ -555,7 +555,7 @@ namespace EpicGames.Perforce.Managed
 				return true;
 			}
 		}
-		
+
 		#region Commands
 
 		/// <summary>
@@ -573,7 +573,7 @@ namespace EpicGames.Perforce.Managed
 			{
 				await CleanInternalAsync(removeUntracked, cancellationToken);
 			}
-			
+
 			if (perforce != null && removeUntracked)
 			{
 				await SaveUntrackedStateAsync(perforce, false, cancellationToken);
@@ -590,7 +590,7 @@ namespace EpicGames.Perforce.Managed
 		private async Task CleanInternalAsync(bool removeUntracked, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(CleanInternalAsync)}");
-			
+
 			FileInfo[] filesToDelete;
 			DirectoryInfo[] directoriesToDelete;
 			using (Trace("FindFilesToClean"))
@@ -639,7 +639,7 @@ namespace EpicGames.Perforce.Managed
 							return ValueTask.CompletedTask;
 						});
 					}
-					
+
 					{
 						using TelemetrySpan cleanDirsSpan = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.CleaningDirs");
 						await Parallel.ForEachAsync(directoriesToDelete, options, (directoryToDelete, ct) =>
@@ -654,7 +654,7 @@ namespace EpicGames.Perforce.Managed
 
 				await SaveAsync(TransactionState.Clean, cancellationToken);
 			}
-			
+
 			OnClean?.Invoke(filesToDelete.Length, directoriesToDelete.Length);
 		}
 
@@ -714,7 +714,7 @@ namespace EpicGames.Perforce.Managed
 		public async Task RepairCacheAsync(CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(RepairCacheAsync)}");
-			
+
 			using (Trace("Repair"))
 			using (ILoggerProgress status = _logger.BeginProgressScope("Checking cache..."))
 			{
@@ -821,7 +821,7 @@ namespace EpicGames.Perforce.Managed
 		public async Task StatsAsync(IPerforceConnection perforceClient, List<string> streamNames, List<string> view, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(StatsAsync)}");
-			
+
 			_logger.LogInformation("Finding stats for {NumStreams} streams", streamNames.Count);
 			using (_logger.BeginIndentScope("  "))
 			{
@@ -929,7 +929,7 @@ namespace EpicGames.Perforce.Managed
 		public async Task StatusAsync()
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(StatusAsync)}");
-			
+
 			// Print size stats
 			_logger.LogInformation("Cache contains {NumFiles:n0} files, {TotalSize:n1}mb", _contentIdToTrackedFile.Count, _contentIdToTrackedFile.Values.Sum(x => x.Length) / (1024.0 * 1024.0));
 			_logger.LogInformation("Stage contains {NumFiles:n0} files, {TotalSize:n1}mb", _workspace.GetFiles().Count, _workspace.GetFiles().Sum(x => x._length) / (1024.0 * 1024.0));
@@ -941,15 +941,15 @@ namespace EpicGames.Perforce.Managed
 				_logger.LogInformation("Local changes:");
 				foreach (string difference in differences)
 				{
-					if (difference.StartsWith("+", StringComparison.Ordinal))
+					if (difference.StartsWith('+'))
 					{
 						Console.ForegroundColor = ConsoleColor.Green;
 					}
-					else if (difference.StartsWith("-", StringComparison.Ordinal))
+					else if (difference.StartsWith('-'))
 					{
 						Console.ForegroundColor = ConsoleColor.Red;
 					}
-					else if (difference.StartsWith("!", StringComparison.Ordinal))
+					else if (difference.StartsWith('!'))
 					{
 						Console.ForegroundColor = ConsoleColor.Yellow;
 					}
@@ -978,7 +978,7 @@ namespace EpicGames.Perforce.Managed
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(SyncAsync)}");
 			span.SetAttribute("horde.mw.use_have_table", _options.UseHaveTable);
-			
+
 			Stopwatch timer = Stopwatch.StartNew();
 			if (changeNumber == -1)
 			{
@@ -1015,7 +1015,7 @@ namespace EpicGames.Perforce.Managed
 					{
 						await CleanInternalAsync(removeUntracked, cancellationToken);
 					}
-					
+
 					// Immediately after a potential clean, mark repository having untracked files.
 					// This ensure a clean is run next time even if the sync below is aborted or fails
 					await SaveUntrackedStateAsync(perforce, true, cancellationToken);
@@ -1047,7 +1047,7 @@ namespace EpicGames.Perforce.Managed
 				await RemoveFilesFromWorkspaceAsync(contents, cancellationToken);
 				await AddFilesToWorkspaceAsync(perforce, contents, fakeSync, cancellationToken);
 			}
-			
+
 			_logger.LogInformation("Completed in {ElapsedTime}s", $"{timer.Elapsed.TotalSeconds:0.0}");
 		}
 
@@ -1058,7 +1058,7 @@ namespace EpicGames.Perforce.Managed
 		public async Task UnshelveAsync(IPerforceConnection perforce, int unshelveChangelist, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(UnshelveAsync)}");
-			
+
 			// Need to mark those files as dirty - update the workspace with those files 
 			// Delete is fine, but need to flag anything added
 
@@ -1169,7 +1169,7 @@ namespace EpicGames.Perforce.Managed
 		public async Task<Tuple<int, StreamSnapshot>[]> PopulateCleanAsync(List<PopulateRequest> requests, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(PopulateCleanAsync)}");
-			
+
 			// Revert all changes in each of the unique clients
 			foreach (PopulateRequest request in requests)
 			{
@@ -1274,7 +1274,7 @@ namespace EpicGames.Perforce.Managed
 		public async Task PopulateSyncAsync(List<PopulateRequest> requests, Tuple<int, StreamSnapshot>[] streamState, bool fakeSync, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(PopulateSyncAsync)}");
-			
+
 			// Sync all the new files
 			for (int idx = 0; idx < requests.Count; idx++)
 			{
@@ -1349,7 +1349,7 @@ namespace EpicGames.Perforce.Managed
 
 			if (_options.UseModTime)
 			{
-				client.Options = ClientOptions.ModTime;	
+				client.Options = ClientOptions.ModTime;
 			}
 
 			if (_options.Partitioned)
@@ -1467,7 +1467,7 @@ namespace EpicGames.Perforce.Managed
 				List<OpenedRecord> openedFilesResponse = await perforceClient.OpenedAsync(OpenedOptions.ShortOutput, -1, perforceClient.Settings.ClientName!, null, 1, FileSpecList.Any, cancellationToken).ToListAsync(cancellationToken);
 
 				// If there are any files, revert them
-				if (openedFilesResponse.Any())
+				if (openedFilesResponse.Count != 0)
 				{
 					await perforceClient.RevertAsync(-1, null, RevertOptions.KeepWorkspaceFiles, new[] { "//..." }, cancellationToken);
 				}
@@ -1529,7 +1529,7 @@ namespace EpicGames.Perforce.Managed
 				Stopwatch timer = Stopwatch.StartNew();
 
 				// Sync an initial set of files. Either start with a full workspace and remove files, or start with nothing and add files.
-				if (view.Count == 0 || view[0].StartsWith("-", StringComparison.Ordinal))
+				if (view.Count == 0 || view[0].StartsWith('-'))
 				{
 					await UpdateHaveTablePathAsync(perforceClient, $"//{perforceClient.Settings.ClientName}/...@{changeNumber}", _tracer, cancellationToken);
 				}
@@ -1542,7 +1542,7 @@ namespace EpicGames.Perforce.Managed
 				foreach (string filter in view)
 				{
 					string syncPath;
-					if (filter.StartsWith("-", StringComparison.Ordinal))
+					if (filter.StartsWith('-'))
 					{
 						syncPath = String.Format("//{0}/{1}#0", perforceClient.Settings.ClientName, RemoveLeadingSlash(filter.Substring(1)));
 					}
@@ -1569,8 +1569,8 @@ namespace EpicGames.Perforce.Managed
 		{
 			using TelemetrySpan span = tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(UpdateHaveTablePathAsync)}");
 			span.SetAttribute("horde.sync_path", syncPath);
-			
-            PerforceResponseList<SyncSummaryRecord> responseList = await perforceClient.TrySyncQuietAsync(SyncOptions.KeepWorkspaceFiles, -1, new[] { syncPath }, cancellationToken);
+
+			PerforceResponseList<SyncSummaryRecord> responseList = await perforceClient.TrySyncQuietAsync(SyncOptions.KeepWorkspaceFiles, -1, new[] { syncPath }, cancellationToken);
 			foreach (PerforceResponse<SyncSummaryRecord> response in responseList)
 			{
 				PerforceError? error = response.Error;
@@ -1627,7 +1627,7 @@ namespace EpicGames.Perforce.Managed
 		private async Task<StreamSnapshotFromMemory> FindClientContentsAsync(IPerforceConnection perforceClient, int changeNumber, CancellationToken cancellationToken)
 		{
 			StreamTreeBuilder builder = new StreamTreeBuilder();
-			
+
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(FindClientContentsAsync)}");
 			using (Trace("FetchMetadata"))
 			using (ILoggerProgress scope = _logger.BeginProgressScope("Fetching metadata..."))
@@ -1794,7 +1794,7 @@ namespace EpicGames.Perforce.Managed
 		public async Task<StreamSnapshotFromMemory> FindClientContentsWithoutHaveTableAsync(IPerforceConnection perforceClient, string streamName, IReadOnlyList<string> view, int changeNumber, CancellationToken cancellationToken)
 		{
 			DepotStreamTreeBuilder builder = new();
-			
+
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(FindClientContentsWithoutHaveTableAsync)}");
 			using (Trace("FetchMetadata"))
 			using (ILoggerProgress scope = _logger.BeginProgressScope("Fetching metadata (without have table)..."))
@@ -1896,7 +1896,7 @@ namespace EpicGames.Perforce.Managed
 			StreamSnapshotFromMemory contents = _options.UseHaveTable
 				? await FindClientContentsAsync(perforceClient, changeNumber, cancellationToken)
 				: await FindClientContentsWithoutHaveTableAsync(perforceClient, basePath.ToString(), view, changeNumber, cancellationToken);
-			
+
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ManagedWorkspace)}.{nameof(FindAndSaveClientContentsAsync)}");
 			using (Trace("WriteMetadata"))
 			using (ILoggerProgress scope = _logger.BeginProgressScope($"Saving metadata to {cacheFile}..."))
@@ -2161,7 +2161,7 @@ namespace EpicGames.Perforce.Managed
 				if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 				{
 					ulong freeSpace;
-            		bool success = GetDiskFreeSpaceEx(_baseDir.FullName, out _, out _, out freeSpace);
+					bool success = GetDiskFreeSpaceEx(_baseDir.FullName, out _, out _, out freeSpace);
 					if (!success)
 					{
 						throw new InsufficientSpaceException($"Can't get free space for {_baseDir.FullName}");
@@ -2387,9 +2387,9 @@ namespace EpicGames.Perforce.Managed
 					DateTime lastWriteTime = _options.UseModTime
 						? new DateTime(fileToMove._workspaceFile._lastModifiedTicks, DateTimeKind.Utc)
 						: DateTime.UtcNow;
-					
+
 					FileReference.SetLastWriteTimeUtc(targetFile, lastWriteTime);
-					fileToMove._workspaceFile.UpdateMetadata();	
+					fileToMove._workspaceFile.UpdateMetadata();
 				}
 				catch
 				{

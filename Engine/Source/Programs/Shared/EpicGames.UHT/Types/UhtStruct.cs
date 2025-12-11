@@ -81,7 +81,7 @@ namespace EpicGames.UHT.Types
 
 		/// <inheritdoc/>
 		public override string EngineClassName => IsVerseField ? "VerseStruct" : "Struct";
-		
+
 		/// <summary>
 		/// Super type
 		/// </summary>
@@ -253,7 +253,7 @@ namespace EpicGames.UHT.Types
 			{
 				return ScanForInstancedReferencedInternal(deepScan);
 			}
-			finally 
+			finally
 			{
 				scanForInstanceReferencedStack.RemoveAt(scanForInstanceReferencedStack.Count - 1);
 			}
@@ -497,30 +497,30 @@ namespace EpicGames.UHT.Types
 				SparseClassDataStruct = Session.FindType(null, UhtFindOptions.EngineName | UhtFindOptions.ScriptStruct, sparseClassDataTypeName) as UhtScriptStruct;
 
 				// make sure the sparse class data struct actually exists
-				if (SparseClassDataStruct  == null)
+				if (SparseClassDataStruct == null)
 				{
 					this.LogError($"Unable to find sparse data type '{sparseClassDataTypeName}' for class '{SourceName}'");
 					continue;
 				}
 
 				// check the data struct for invalid properties
-				foreach (UhtProperty property in SparseClassDataStruct  .Properties)
+				foreach (UhtProperty property in SparseClassDataStruct.Properties)
 				{
 					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintAssignable))
 					{
-						property.LogError($"Sparse class data types can not contain blueprint assignable delegates. Type '{SparseClassDataStruct  .EngineName}' Delegate '{property.SourceName}'");
+						property.LogError($"Sparse class data types can not contain blueprint assignable delegates. Type '{SparseClassDataStruct.EngineName}' Delegate '{property.SourceName}'");
 					}
 
 					// all sparse properties should have EditDefaultsOnly
 					if (!property.PropertyFlags.HasFlag(EPropertyFlags.Deprecated) && !property.PropertyFlags.HasAllFlags(EPropertyFlags.Edit | EPropertyFlags.DisableEditOnInstance))
 					{
-						property.LogError($"Sparse class data types must be VisibleDefaultsOnly or EditDefaultsOnly. Type '{SparseClassDataStruct  .EngineName}' Property '{property.SourceName}'");
+						property.LogError($"Sparse class data types must be VisibleDefaultsOnly or EditDefaultsOnly. Type '{SparseClassDataStruct.EngineName}' Property '{property.SourceName}'");
 					}
 
 					// no sparse properties should have BlueprintReadWrite
 					if (property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintVisible) && !property.PropertyFlags.HasAnyFlags(EPropertyFlags.BlueprintReadOnly))
 					{
-						property.LogError($"Sparse class data types must not be BlueprintReadWrite. Type '{SparseClassDataStruct  .EngineName}' Property '{property.SourceName}'");
+						property.LogError($"Sparse class data types must not be BlueprintReadWrite. Type '{SparseClassDataStruct.EngineName}' Property '{property.SourceName}'");
 					}
 				}
 
@@ -536,11 +536,11 @@ namespace EpicGames.UHT.Types
 							UhtScriptStruct? superSparseScriptStruct = Session.FindType(null, UhtFindOptions.EngineName | UhtFindOptions.ScriptStruct, superSparseClassDataTypeName) as UhtScriptStruct;
 							if (superSparseScriptStruct != null)
 							{
-								if (!SparseClassDataStruct  .IsChildOf(superSparseScriptStruct))
+								if (!SparseClassDataStruct.IsChildOf(superSparseScriptStruct))
 								{
 									this.LogError(
 										$"Class '{SourceName}' is a child of '{superClass.SourceName}' but its sparse class data struct " +
-										$"'{SparseClassDataStruct  .EngineName}', does not inherit from '{superSparseScriptStruct.EngineName}'.");
+										$"'{SparseClassDataStruct.EngineName}', does not inherit from '{superSparseScriptStruct.EngineName}'.");
 								}
 							}
 						}

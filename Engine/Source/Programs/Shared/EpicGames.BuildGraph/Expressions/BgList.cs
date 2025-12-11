@@ -135,7 +135,7 @@ namespace EpicGames.BuildGraph.Expressions
 		/// <returns></returns>
 		public static BgList<T> Concat(params BgList<T>[] others)
 		{
-			BgList<T> result = BgList<T>.Empty;
+			BgList<T> result = Empty;
 			for (int idx = 0; idx < others.Length; idx++)
 			{
 				result = Concat(result, others[idx]);

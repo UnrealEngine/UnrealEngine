@@ -205,18 +205,18 @@ namespace EpicGames.Horde.Compute
 	public sealed class ComputeExecutionCancelledException : ComputeException
 	{
 		private const string Text = "Compute execution cancelled";
-		
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
 		public ComputeExecutionCancelledException() : base(Text)
 		{
 		}
-		
+
 		private ComputeExecutionCancelledException(Exception innerException) : base(Text, innerException)
 		{
 		}
-		
+
 		/// <summary>
 		/// Try constructing and throwing if the exception message matches a cancellation exception
 		/// </summary>

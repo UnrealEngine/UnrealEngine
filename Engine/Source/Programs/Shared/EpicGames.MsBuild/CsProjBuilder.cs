@@ -201,7 +201,7 @@ namespace EpicGames.MsBuild
 					TargetBuildTime = hook.GetLastWriteTime(project.DirectoryPath, targetPath),
 					ProjectPath = Path.GetRelativePath(buildRecordPath.Directory.FullName, project.FullPath)
 				};
-				
+
 				// the .csproj
 				buildRecord.Dependencies.Add(Path.GetRelativePath(project.DirectoryPath, project.FullPath));
 

@@ -189,7 +189,7 @@ namespace EpicGames.Core
 
 			public void AddMetadata(string name, string value)
 			{
-				foreach(ITraceSpan span in _spans)
+				foreach (ITraceSpan span in _spans)
 				{
 					span.AddMetadata(name, value);
 				}

@@ -19,7 +19,7 @@ namespace EpicGames.Core
 			/// <inheritdoc/>
 			public void Dispose()
 			{
-				foreach(IDisposable child in this)
+				foreach (IDisposable child in this)
 				{
 					child.Dispose();
 				}
@@ -50,7 +50,7 @@ namespace EpicGames.Core
 			foreach (ILogger logger in Loggers)
 			{
 				IDisposable? next = logger.BeginScope(state);
-				if(next != null)
+				if (next != null)
 				{
 					scope.Add(next);
 				}
@@ -61,9 +61,9 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public bool IsEnabled(LogLevel logLevel)
 		{
-			foreach(ILogger logger in Loggers)
+			foreach (ILogger logger in Loggers)
 			{
-				if(logger.IsEnabled(logLevel))
+				if (logger.IsEnabled(logLevel))
 				{
 					return true;
 				}

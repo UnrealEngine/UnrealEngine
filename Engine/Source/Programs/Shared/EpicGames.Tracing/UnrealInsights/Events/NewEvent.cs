@@ -35,21 +35,21 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		private static readonly byte Field_Pod = ToOctalByte("000");
 		private static readonly byte Field_String = ToOctalByte("010");
 
-		public static readonly byte TypeBool = (byte) (Field_Pod | Field_Integer | Field_8);
-		public static readonly byte TypeInt8 = (byte) (Field_Pod | Field_Integer | Field_8);
-		public static readonly byte TypeInt16 = (byte) (Field_Pod | Field_Integer | Field_16);
-		public static readonly byte TypeInt32 = (byte) (Field_Pod | Field_Integer | Field_32);
-		public static readonly byte TypeInt64 = (byte) (Field_Pod | Field_Integer | Field_64);
-		public static readonly byte TypePointer = (byte) (Field_Pod | Field_Integer | Field_Ptr);
-		public static readonly byte TypeFloat32 = (byte) (Field_Pod | Field_Float | Field_32);
-		public static readonly byte TypeFloat64 = (byte) (Field_Pod | Field_Float | Field_64);
-		public static readonly byte TypeAnsiString = (byte) (Field_String | Field_Integer | Field_Array | Field_8);
-		public static readonly byte TypeWideString = (byte) (Field_String | Field_Integer | Field_Array | Field_16);
-		public static readonly byte TypeArray = (byte) (Field_Array);
+		public static readonly byte TypeBool = (byte)(Field_Pod | Field_Integer | Field_8);
+		public static readonly byte TypeInt8 = (byte)(Field_Pod | Field_Integer | Field_8);
+		public static readonly byte TypeInt16 = (byte)(Field_Pod | Field_Integer | Field_16);
+		public static readonly byte TypeInt32 = (byte)(Field_Pod | Field_Integer | Field_32);
+		public static readonly byte TypeInt64 = (byte)(Field_Pod | Field_Integer | Field_64);
+		public static readonly byte TypePointer = (byte)(Field_Pod | Field_Integer | Field_Ptr);
+		public static readonly byte TypeFloat32 = (byte)(Field_Pod | Field_Float | Field_32);
+		public static readonly byte TypeFloat64 = (byte)(Field_Pod | Field_Float | Field_64);
+		public static readonly byte TypeAnsiString = (byte)(Field_String | Field_Integer | Field_Array | Field_8);
+		public static readonly byte TypeWideString = (byte)(Field_String | Field_Integer | Field_Array | Field_16);
+		public static readonly byte TypeArray = (byte)(Field_Array);
 
 		public static byte ToOctalByte(string Value)
 		{
-			return (byte) Convert.ToInt32(Value, 8);
+			return (byte)Convert.ToInt32(Value, 8);
 		}
 
 		public static string TypeInfoToString(byte ByteInfo)
@@ -134,7 +134,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		{
 			return (TypeInfo & Field_Array) != 0;
 		}
-		
+
 		public bool IsAuxData()
 		{
 			return IsArray();
@@ -142,7 +142,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 
 		public void SetName(string Name)
 		{
-			NameSize = (byte) Encoding.UTF8.GetBytes(Name).Length;
+			NameSize = (byte)Encoding.UTF8.GetBytes(Name).Length;
 			this.Name = Name;
 		}
 
@@ -171,7 +171,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		public string EventName { get; private set; }
 		public byte Flags { get; private set; }
 		public List<EventTypeField> Fields { get; private set; }
-		
+
 		public string Name => $"{LoggerName}.{EventName}";
 
 		private int _eventSize;
@@ -204,7 +204,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		{
 			return new EventType(uid, "WellKnown", name, 0, new List<EventTypeField>());
 		}
-		
+
 		private static EventType Self()
 		{
 			return new EventType(0, "EventType", "Self", 0, new List<EventTypeField>());
@@ -216,7 +216,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 			Fields.Add(field);
 			_eventSize += field.Size;
 		}
-		
+
 		public bool IsWellKnown()
 		{
 			return NewEventUid < PredefinedEventUid.WellKnownNum;
@@ -236,7 +236,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		{
 			return (Flags & FlagNoSync) != 0;
 		}
-		
+
 		public bool HasSerial => !IsNoSync() && !IsImportant();
 
 		public int NumAuxFields => Fields.FindAll(x => x.IsAuxData()).Count;
@@ -248,14 +248,14 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 		/// <returns></returns>
 		public ushort GetEventSize()
 		{
-			return (ushort) _eventSize;
+			return (ushort)_eventSize;
 		}
 
 		public override string ToString()
 		{
 			return $"EventType({Name})";
 		}
-		
+
 		public string ToStringDetailed()
 		{
 			string fieldText = String.Join(',', Fields.Select(x => x.ToString()));
@@ -289,7 +289,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				ushort fieldArraySize = (ushort)(Fields.Count * EventTypeField.StructSize);
 				ushort namesSize = (ushort)(loggerNameBytes.Length + eventNameBytes.Length + Fields.Sum(x => x.NameSize));
 				ushort newEventSize = (ushort)(2 + 1 + 1 + 1 + 1 + fieldArraySize + namesSize);
-				
+
 				newEventSize += TraceImportantEventHeader.HeaderSize;
 				return newEventSize;
 			}
@@ -324,21 +324,21 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 				return false;
 			}
 
-			return Equals((EventType) obj);
+			return Equals((EventType)obj);
 		}
 
 		public void Serialize(ushort uid, BinaryWriter writer)
 		{
-			new TraceImportantEventHeader(PredefinedEventUid.NewEvent, (ushort) (Size - TraceImportantEventHeader.HeaderSize)).Serialize(writer);
-			
+			new TraceImportantEventHeader(PredefinedEventUid.NewEvent, (ushort)(Size - TraceImportantEventHeader.HeaderSize)).Serialize(writer);
+
 			byte[] loggerNameBytes = Encoding.UTF8.GetBytes(LoggerName);
 			byte[] eventNameBytes = Encoding.UTF8.GetBytes(EventName);
 
 			writer.Write(uid); // UID of the new event to declare
-			writer.Write((byte) Fields.Count);
+			writer.Write((byte)Fields.Count);
 			writer.Write(Flags);
-			writer.Write((byte) loggerNameBytes.Length);
-			writer.Write((byte) eventNameBytes.Length);
+			writer.Write((byte)loggerNameBytes.Length);
+			writer.Write((byte)eventNameBytes.Length);
 
 			foreach (EventTypeField field in Fields)
 			{
@@ -364,7 +364,7 @@ namespace EpicGames.Tracing.UnrealInsights.Events
 			byte flags = reader.ReadByte();
 			byte loggerNameSize = reader.ReadByte();
 			byte eventNameSize = reader.ReadByte();
-			
+
 			EventTypeField[] fields = new EventTypeField[fieldCount];
 
 			for (int i = 0; i < fieldCount; i++)

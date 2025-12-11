@@ -178,7 +178,7 @@ namespace EpicGames.Core
 		{
 			_logger = logger;
 			_buffer = new LogBuffer(50);
-			
+
 			if (logEventSinks != null)
 			{
 				_logEventSinks.AddRange(logEventSinks);
@@ -317,7 +317,7 @@ namespace EpicGames.Core
 			if (line.Length > 0 && line[0] == '{')
 			{
 				int length = line.Length;
-				while(length > 0 && Char.IsWhiteSpace(line[length - 1]))
+				while (length > 0 && Char.IsWhiteSpace(line[length - 1]))
 				{
 					length--;
 				}
@@ -374,7 +374,7 @@ namespace EpicGames.Core
 			// Handle any complete lines
 			for (; scanIdx < span.Length; scanIdx++)
 			{
-				if(span[scanIdx] == '\n')
+				if (span[scanIdx] == '\n')
 				{
 					AddLine(data.Slice(baseIdx, scanIdx - baseIdx));
 					baseIdx = scanIdx + 1;
@@ -538,7 +538,7 @@ namespace EpicGames.Core
 				{
 					_logger.LogWarning(KnownLogEvents.Systemic_LogEventMatcher, ex, "Exception while parsing log events with {Type}. Buffer size {Length}.", matcher.GetType().Name, _buffer.Length);
 				}
-				if(match != null)
+				if (match != null)
 				{
 					if (currentMatch == null || match.Priority > currentMatch.Priority)
 					{

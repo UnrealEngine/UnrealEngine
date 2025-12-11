@@ -24,7 +24,7 @@ namespace EpicGames.Perforce
 		/// Default tracer. A custom tracer can also be passed to constructor or factory methods.
 		/// </summary>
 		public static Tracer DefaultTracer { get; } = TracerProvider.Default.GetTracer("Perforce");
-		
+
 		/// <summary>
 		/// Create a new Perforce connection
 		/// </summary>
@@ -209,10 +209,10 @@ namespace EpicGames.Perforce
 		/// Additional options to append to the command line
 		/// </summary>
 		public List<string> GlobalOptions { get; } = new List<string>();
-		
+
 		/// <inheritdoc/>
 		public ILogger Logger { get; set; }
-		
+
 		/// <inheritdoc/>
 		public Tracer Tracer { get; set; }
 
@@ -405,7 +405,7 @@ namespace EpicGames.Perforce
 		}
 
 		#region Command wrappers
-		
+
 		private static void AddAttributes(IPerforceConnection perforce, TelemetrySpan span, string commandType, string command, IReadOnlyList<string> arguments, IReadOnlyList<string>? fileArguments)
 		{
 			span.SetAttribute("epic.perforce.command_type", commandType)
@@ -416,7 +416,7 @@ namespace EpicGames.Perforce
 				.SetAttribute("epic.perforce.username", perforce.Settings.UserName)
 				.SetAttribute("epic.perforce.server_port", perforce.Settings.ServerAndPort)
 				.SetAttribute("epic.perforce.hostname", perforce.Settings.HostName);
-			
+
 			// Useful attributes but mostly hinting for Datadog
 			span.SetAttribute("type", "db")
 				.SetAttribute("db.query", command + " " + String.Join(' ', arguments))
@@ -454,10 +454,10 @@ namespace EpicGames.Perforce
 		{
 			using TelemetrySpan span = perforce.Tracer.StartActiveSpan(command);
 			AddAttributes(perforce, span, "normal", command, arguments, fileArguments);
-			
+
 			await using IPerforceOutput response = perforce.Command(command, arguments, fileArguments, inputData, null, false);
 			List<PerforceResponse> responses = await response.ReadResponsesAsync(statRecordType, cancellationToken);
-			
+
 			span.SetAttribute("epic.perforce.res.count", responses.Count);
 			return responses;
 		}
@@ -1353,7 +1353,7 @@ namespace EpicGames.Perforce
 		{
 			return (await TryGetStreamViewAsync(connection, streamName, changeNumber, cancellationToken)).Data;
 		}
-		
+
 		/// <summary>
 		/// Queries the view for a stream
 		/// </summary>
@@ -1380,7 +1380,7 @@ namespace EpicGames.Perforce
 		{
 			return TryGetStreamViewAsync(connection, null, streamName, changeNumber, cancellationToken);
 		}
-		
+
 		/// <summary>
 		/// Queries the view for a stream
 		/// </summary>
@@ -1398,12 +1398,12 @@ namespace EpicGames.Perforce
 			{
 				arguments.Add($"-c{changeNumber}");
 			}
-			
+
 			if (!String.IsNullOrEmpty(clientName))
 			{
 				arguments.Add(clientName);
 			}
-			
+
 			return SingleResponseCommandAsync<ClientRecord>(connection, "client", arguments, null, cancellationToken);
 		}
 
@@ -2971,7 +2971,7 @@ namespace EpicGames.Perforce
 			arguments.Add("-l");
 			arguments.Add("-n");
 			arguments.Add(propertyName);
-			
+
 			return await SingleResponseCommandAsync<PropertyRecord>(connection, "property", arguments, null, cancellationToken);
 		}
 
@@ -3599,7 +3599,7 @@ namespace EpicGames.Perforce
 		public static Task<PerforceResponseList<StreamLogRecord>> TryGetStreamLogAsync(this IPerforceConnection connection, StreamLogOptions options, int? changeNumber, int? maxChanges, string[] streams, CancellationToken cancellationToken = default)
 		{
 			List<string> arguments = [];
-			
+
 			if ((options & StreamLogOptions.IncludeHistory) != 0)
 			{
 				arguments.Add("-i");
@@ -3624,7 +3624,7 @@ namespace EpicGames.Perforce
 			{
 				arguments.Add($"-c{changeNumber.Value}");
 			}
-            if (maxChanges != null)
+			if (maxChanges != null)
 			{
 				arguments.Add($"-m{maxChanges.Value}");
 			}

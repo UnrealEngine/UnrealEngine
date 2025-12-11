@@ -50,7 +50,8 @@ namespace EpicGames.UBA
 				{
 					Trace_SetGlobal(_handle);
 					GlobalTraceImpl = this;
-				} catch (EntryPointNotFoundException)
+				}
+				catch (EntryPointNotFoundException)
 				{
 				}
 			}

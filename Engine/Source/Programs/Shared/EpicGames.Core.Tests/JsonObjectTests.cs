@@ -32,9 +32,9 @@ namespace EpicGames.Core.Tests
 		[TestCleanup]
 		public void RemoveTempDir()
 		{
-			if (Directory.Exists(JsonObjectTests.s_tempDirectory.FullName))
+			if (Directory.Exists(s_tempDirectory.FullName))
 			{
-				Directory.Delete(JsonObjectTests.s_tempDirectory.FullName, true);
+				Directory.Delete(s_tempDirectory.FullName, true);
 			}
 		}
 
@@ -438,9 +438,9 @@ namespace EpicGames.Core.Tests
 		public void SetObjectArrayField()
 		{
 			string fieldName = "Attacks";
-			EnemyAttack[] attacks = 
-			[ 
-				new EnemyAttack("Attack1", 40, StatusEffect.Sleep), 
+			EnemyAttack[] attacks =
+			[
+				new EnemyAttack("Attack1", 40, StatusEffect.Sleep),
 				new EnemyAttack("Attack2", 100, StatusEffect.Burn)
 			];
 			Assert.IsTrue(_validTestObject.ContainsField(fieldName));
@@ -532,7 +532,7 @@ namespace EpicGames.Core.Tests
 		[TestMethod]
 		public void Constructor()
 		{
-			JsonObject obj= new JsonObject();
+			JsonObject obj = new JsonObject();
 			Assert.AreEqual(0, obj.KeyNames.Count());
 		}
 
@@ -570,7 +570,7 @@ namespace EpicGames.Core.Tests
 			JsonObject jsonObject = new JsonObject();
 			jsonObject.AddOrSetFieldValue(escapeCharacterFieldName, escapeString);
 			string jsonString = jsonObject.ToJsonString();
-			Assert.AreEqual(correctString , jsonString);
+			Assert.AreEqual(correctString, jsonString);
 		}
 		[TestMethod]
 		public void KeyNameCaseSensitivity()

@@ -14,7 +14,7 @@ namespace EpicGames.Analytics.Generators
 		/// Analytics Generator namespace.
 		/// </summary>
 		public const string AnalyticsTableGenNamespace = "EpicGames.Analytics.Generated";
-		
+
 		/// <summary>
 		/// Analytics Generator prefix used in generated files.
 		/// </summary>

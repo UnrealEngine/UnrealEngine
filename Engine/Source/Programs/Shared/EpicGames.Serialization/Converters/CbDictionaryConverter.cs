@@ -128,7 +128,7 @@ namespace EpicGames.Serialization.Converters
 			foreach (CbField element in field)
 			{
 				string key = element.Name.ToString();
-				
+
 				TValue value = CbSerializer.Deserialize<TValue>(element);
 
 				dictionary.Add(key, value);

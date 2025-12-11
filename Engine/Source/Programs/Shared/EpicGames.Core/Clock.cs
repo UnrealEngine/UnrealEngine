@@ -83,10 +83,10 @@ public class DefaultClock : IClock
 {
 	/// <inheritdoc/>
 	public DateTime UtcNow => DateTime.UtcNow;
-	
+
 	/// <inheritdoc/>
 	public TimeZoneInfo TimeZone => TimeZoneInfo.Local;
-	
+
 	/// <inheritdoc/>
 	public ITicker AddTicker(string name, TimeSpan interval, Func<CancellationToken, ValueTask<TimeSpan?>> tickAsync, ILogger logger)
 	{
@@ -113,10 +113,10 @@ public class StubClock : IClock
 		get => _utcNow;
 		set => _utcNow = value.ToUniversalTime();
 	}
-	
+
 	/// <inheritdoc/>
 	public TimeZoneInfo TimeZone { get; set; } = TimeZoneInfo.Local;
-	
+
 	/// <inheritdoc/>
 	public ITicker AddTicker(string name, TimeSpan interval, Func<CancellationToken, ValueTask<TimeSpan?>> tickAsync, ILogger logger)
 	{
@@ -173,7 +173,7 @@ public static class ClockExtensions
 	/// <param name="tickAsync">Callback for the tick. Returns the time interval until the next tick, or null to cancel the tick.</param>
 	/// <param name="logger">Logger for error messages</param>
 	/// <returns>Handle to the event</returns>
-	public static ITicker AddTicker<T>(this IClock clock, TimeSpan interval, Func<CancellationToken, ValueTask<TimeSpan?>> tickAsync, ILogger logger) 
+	public static ITicker AddTicker<T>(this IClock clock, TimeSpan interval, Func<CancellationToken, ValueTask<TimeSpan?>> tickAsync, ILogger logger)
 		=> clock.AddTicker(typeof(T).Name, interval, tickAsync, logger);
 
 	/// <summary>
@@ -184,7 +184,7 @@ public static class ClockExtensions
 	/// <param name="tickAsync">Trigger callback</param>
 	/// <param name="logger">Logger for any error messages</param>
 	/// <returns>Handle to the event</returns>
-	public static ITicker AddTicker<T>(this IClock clock, TimeSpan interval, Func<CancellationToken, ValueTask> tickAsync, ILogger logger) 
+	public static ITicker AddTicker<T>(this IClock clock, TimeSpan interval, Func<CancellationToken, ValueTask> tickAsync, ILogger logger)
 		=> clock.AddTicker(typeof(T).Name, interval, tickAsync, logger);
 
 	/// <summary>
@@ -195,6 +195,6 @@ public static class ClockExtensions
 	/// <param name="tickAsync">Callback for the tick. Returns the time interval until the next tick, or null to cancel the tick.</param>
 	/// <param name="logger">Logger for error messages</param>
 	/// <returns>New ticker instance</returns>
-	public static ITicker AddSharedTicker<T>(this IClock clock, TimeSpan interval, Func<CancellationToken, ValueTask> tickAsync, ILogger logger) 
+	public static ITicker AddSharedTicker<T>(this IClock clock, TimeSpan interval, Func<CancellationToken, ValueTask> tickAsync, ILogger logger)
 		=> clock.AddSharedTicker(typeof(T).Name, interval, tickAsync, logger);
 }

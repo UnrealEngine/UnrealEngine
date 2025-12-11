@@ -706,7 +706,7 @@ namespace EpicGames.UHT.Types
 				// It's a UStruct or UClass
 				rootSettings.MetaData.Add(RefTypeName, foundStruct.PathName);
 			}
-			else if(foundType is UhtEnum foundEnum)
+			else if (foundType is UhtEnum foundEnum)
 			{
 				// It's an enum
 				rootSettings.MetaData.Add(RefTypeName, foundEnum.PathName);

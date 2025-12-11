@@ -11,7 +11,7 @@ namespace EpicGames.OIDC;
 // ReSharper disable once ClassNeverInstantiated.Global
 public class InMemoryTokenStore : ITokenStore
 {
-	private readonly Dictionary<string, string> _providerToRefreshToken = new ();
+	private readonly Dictionary<string, string> _providerToRefreshToken = new();
 
 	/// <inheritdoc/>
 	public virtual bool TryGetRefreshToken(string oidcProvider, out string refreshToken)

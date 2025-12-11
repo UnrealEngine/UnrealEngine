@@ -108,7 +108,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="typesFilter"></param>
 		/// <returns></returns>
-		public IEnumerable<UhtObject> SortReferences(UhtSingletonTypeFlag typesFilter) 
+		public IEnumerable<UhtObject> SortReferences(UhtSingletonTypeFlag typesFilter)
 		{
 			return Uniques.Select((UhtObject Obj, UhtSingletonTypeFlag Matching) (p) => (p.Key, p.Value & typesFilter))
 				.Where(p => p.Matching != UhtSingletonTypeFlag.None)
@@ -230,7 +230,7 @@ namespace EpicGames.UHT.Utils
 				else
 				{
 					ExternalObjects.Add(obj, type);
-					Modules.Add(obj.Module);	
+					Modules.Add(obj.Module);
 				}
 			}
 			if (obj != null && obj is not UhtPackage && type == UhtSingletonType.Registered)

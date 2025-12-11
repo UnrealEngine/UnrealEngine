@@ -23,7 +23,7 @@ namespace EpicGames.Horde.Users
 		/// <summary>
 		/// Special user id for an anonymous administrator
 		/// </summary>
-		public static UserId Anonymous { get; } = UserId.Parse("63f7d3525119b9aa4c0f035a");
+		public static UserId Anonymous { get; } = Parse("63f7d3525119b9aa4c0f035a");
 
 		/// <inheritdoc cref="BinaryId.Parse(System.String)"/>
 		public static UserId Parse(string text) => new UserId(BinaryId.Parse(text));

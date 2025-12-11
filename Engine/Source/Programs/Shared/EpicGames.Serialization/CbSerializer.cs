@@ -231,173 +231,173 @@ namespace EpicGames.Serialization
 			switch (jsonElement.ValueKind)
 			{
 				case JsonValueKind.Object:
-				{
-					if (String.IsNullOrEmpty(fieldName))
-					{
-						writer.BeginObject();
-					}
-					else
-					{
-						writer.BeginObject(fieldName);
-					}
-
-					foreach (JsonProperty prop in jsonElement.EnumerateObject())
-					{
-						ReadJsonField(prop.Value, prop.Name, writer);
-					}
-
-					writer.EndObject();
-					break;
-				}
-				case JsonValueKind.Array:
-				{
-					if (String.IsNullOrEmpty(fieldName))
-					{
-						writer.BeginArray();
-					}
-					else
-					{
-						writer.BeginArray(fieldName);
-					}
-
-					foreach (JsonElement prop in jsonElement.EnumerateArray())
-					{
-						ReadJsonField(prop, null, writer);
-					}
-
-					writer.EndArray();
-					break;
-				}
-				case JsonValueKind.Null:
-				{
-					if (String.IsNullOrEmpty(fieldName))
-					{
-						writer.WriteNullValue();
-					}
-					else
-					{
-						writer.WriteNull(fieldName);
-					}
-					break;
-				}
-				case JsonValueKind.True:
-				{
-					if (String.IsNullOrEmpty(fieldName))
-					{
-						writer.WriteBoolValue(true);
-					}
-					else
-					{
-						writer.WriteBool(fieldName, true);
-					}
-					break;
-				}
-				case JsonValueKind.False:
-				{
-					if (String.IsNullOrEmpty(fieldName))
-					{
-						writer.WriteBoolValue(false);
-					}
-					else
-					{
-						writer.WriteBool(fieldName, false);
-					}
-					break;
-				}
-				case JsonValueKind.Number:
-				{
-					if (String.IsNullOrEmpty(fieldName))
-					{
-						writer.WriteDoubleValue(jsonElement.GetDouble());
-					}
-					else
-					{
-						writer.WriteDouble(fieldName, jsonElement.GetDouble());
-					}
-					break;
-				}
-				case JsonValueKind.String:
-				{
-					string? value = jsonElement.GetString() ?? "";
-
-					if (CbObjectId.TryParse(value, out CbObjectId oid))
 					{
 						if (String.IsNullOrEmpty(fieldName))
 						{
-							writer.WriteObjectIdValue(oid);
+							writer.BeginObject();
 						}
 						else
 						{
-							writer.WriteObjectId(fieldName, oid);
+							writer.BeginObject(fieldName);
 						}
 
-						return;
-					}
+						foreach (JsonProperty prop in jsonElement.EnumerateObject())
+						{
+							ReadJsonField(prop.Value, prop.Name, writer);
+						}
 
+						writer.EndObject();
+						break;
+					}
+				case JsonValueKind.Array:
 					{
-						if (IoHash.TryParse(value, out IoHash hash))
+						if (String.IsNullOrEmpty(fieldName))
+						{
+							writer.BeginArray();
+						}
+						else
+						{
+							writer.BeginArray(fieldName);
+						}
+
+						foreach (JsonElement prop in jsonElement.EnumerateArray())
+						{
+							ReadJsonField(prop, null, writer);
+						}
+
+						writer.EndArray();
+						break;
+					}
+				case JsonValueKind.Null:
+					{
+						if (String.IsNullOrEmpty(fieldName))
+						{
+							writer.WriteNullValue();
+						}
+						else
+						{
+							writer.WriteNull(fieldName);
+						}
+						break;
+					}
+				case JsonValueKind.True:
+					{
+						if (String.IsNullOrEmpty(fieldName))
+						{
+							writer.WriteBoolValue(true);
+						}
+						else
+						{
+							writer.WriteBool(fieldName, true);
+						}
+						break;
+					}
+				case JsonValueKind.False:
+					{
+						if (String.IsNullOrEmpty(fieldName))
+						{
+							writer.WriteBoolValue(false);
+						}
+						else
+						{
+							writer.WriteBool(fieldName, false);
+						}
+						break;
+					}
+				case JsonValueKind.Number:
+					{
+						if (String.IsNullOrEmpty(fieldName))
+						{
+							writer.WriteDoubleValue(jsonElement.GetDouble());
+						}
+						else
+						{
+							writer.WriteDouble(fieldName, jsonElement.GetDouble());
+						}
+						break;
+					}
+				case JsonValueKind.String:
+					{
+						string? value = jsonElement.GetString() ?? "";
+
+						if (CbObjectId.TryParse(value, out CbObjectId oid))
 						{
 							if (String.IsNullOrEmpty(fieldName))
 							{
-								writer.WriteHashValue(hash);
+								writer.WriteObjectIdValue(oid);
 							}
 							else
 							{
-								writer.WriteHash(fieldName, hash);
+								writer.WriteObjectId(fieldName, oid);
 							}
 
 							return;
 						}
-					}
 
-					int pos = value.IndexOf(BinaryAttachmentPrefix, StringComparison.OrdinalIgnoreCase);
-					if  (pos != -1)
-					{
-						value = value.Substring(pos);
-						if (IoHash.TryParse(value, out IoHash hash))
 						{
-							if (String.IsNullOrEmpty(fieldName))
+							if (IoHash.TryParse(value, out IoHash hash))
 							{
-								writer.WriteBinaryAttachmentValue(hash);
-							}
-							else
-							{
-								writer.WriteBinaryAttachment(fieldName, hash);
-							}
+								if (String.IsNullOrEmpty(fieldName))
+								{
+									writer.WriteHashValue(hash);
+								}
+								else
+								{
+									writer.WriteHash(fieldName, hash);
+								}
 
-							return;
+								return;
+							}
 						}
-					}
 
-					pos = value.IndexOf(CompactBinaryAttachmentPrefix, StringComparison.OrdinalIgnoreCase);
-					if  (pos != -1)
-					{
-						value = value.Substring(pos);
-						if (IoHash.TryParse(value, out IoHash hash))
+						int pos = value.IndexOf(BinaryAttachmentPrefix, StringComparison.OrdinalIgnoreCase);
+						if (pos != -1)
 						{
-							if (String.IsNullOrEmpty(fieldName))
+							value = value.Substring(pos);
+							if (IoHash.TryParse(value, out IoHash hash))
 							{
-								writer.WriteObjectAttachmentValue(hash);
-							}
-							else
-							{
-								writer.WriteObjectAttachment(fieldName, hash);
-							}
+								if (String.IsNullOrEmpty(fieldName))
+								{
+									writer.WriteBinaryAttachmentValue(hash);
+								}
+								else
+								{
+									writer.WriteBinaryAttachment(fieldName, hash);
+								}
 
-							return;
+								return;
+							}
 						}
-					}
 
-					if (String.IsNullOrEmpty(fieldName))
-					{
-						writer.WriteStringValue(value);
+						pos = value.IndexOf(CompactBinaryAttachmentPrefix, StringComparison.OrdinalIgnoreCase);
+						if (pos != -1)
+						{
+							value = value.Substring(pos);
+							if (IoHash.TryParse(value, out IoHash hash))
+							{
+								if (String.IsNullOrEmpty(fieldName))
+								{
+									writer.WriteObjectAttachmentValue(hash);
+								}
+								else
+								{
+									writer.WriteObjectAttachment(fieldName, hash);
+								}
+
+								return;
+							}
+						}
+
+						if (String.IsNullOrEmpty(fieldName))
+						{
+							writer.WriteStringValue(value);
+						}
+						else
+						{
+							writer.WriteString(fieldName, value);
+						}
+						break;
 					}
-					else
-					{
-						writer.WriteString(fieldName, value);
-					}
-					break;
-				}
 				case JsonValueKind.Undefined:
 					break;
 				default:

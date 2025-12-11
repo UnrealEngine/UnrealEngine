@@ -52,7 +52,7 @@ namespace EpicGames.Horde.Commits
 		/// <summary>
 		/// Date/time that change was committed
 		/// </summary>
-		public DateTime DateUtc{ get; set; }
+		public DateTime DateUtc { get; set; }
 
 		/// <summary>
 		/// Tags for this commit

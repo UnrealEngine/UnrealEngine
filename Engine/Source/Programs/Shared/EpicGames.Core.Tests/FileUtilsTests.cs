@@ -24,7 +24,7 @@ namespace EpicGames.Core.Tests
 			FileUtils.ForceDeleteDirectory(subDir);
 			Assert.IsFalse(Directory.Exists(subDir));
 		}
-		
+
 		[TestMethod]
 		public void ForceDeleteDirectoryLongPath()
 		{
@@ -32,7 +32,7 @@ namespace EpicGames.Core.Tests
 			FileUtils.ForceDeleteDirectory(subDir);
 			Assert.IsFalse(Directory.Exists(subDir));
 		}
-		
+
 		[TestMethod]
 		public void ForceDeleteDirectoryContentsNormalPath()
 		{
@@ -40,12 +40,12 @@ namespace EpicGames.Core.Tests
 			Directory.CreateDirectory(subDir);
 			string filePath = Path.Join(subDir, "file.txt");
 			File.WriteAllText(filePath, "placeholder");
-			
+
 			FileUtils.ForceDeleteDirectoryContents(subDir);
 			Assert.IsTrue(Directory.Exists(subDir));
 			Assert.IsFalse(File.Exists(filePath));
 		}
-		
+
 		[TestMethod]
 		public void ForceDeleteDirectoryContentsLongPath()
 		{
@@ -76,7 +76,7 @@ namespace EpicGames.Core.Tests
 			Directory.CreateDirectory(subDir);
 			return subDir;
 		}
-		
+
 		private static DirectoryReference CreateTempDir()
 		{
 			string tempDir = Path.Join(Path.GetTempPath(), "epicgames-core-tests-" + Guid.NewGuid().ToString()[..8]);

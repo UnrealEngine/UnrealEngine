@@ -35,7 +35,7 @@ namespace EpicGames.OIDC
 
 		public OidcStatus GetStatusForProvider(string providerIdentifier);
 	}
-	
+
 	public class OidcTokenManager : IOidcTokenManager
 	{
 		private readonly object _lockObject = new object();
@@ -182,12 +182,12 @@ namespace EpicGames.OIDC
 		/// Both access and refresh token are valid
 		/// </summary>
 		Connected,
-		
+
 		/// <summary>
 		/// No refresh token is set and requires login
 		/// </summary>
 		NotLoggedIn,
-		
+
 		/// <summary>
 		/// Access token has not been generated or has expired, and needs refreshing 
 		/// </summary>
@@ -198,7 +198,7 @@ namespace EpicGames.OIDC
 	{
 		public string? RefreshToken { get; set; }
 		public string? AccessToken { get; set; }
-		
+
 		/// <summary>
 		/// When access token expires
 		/// </summary>
@@ -255,7 +255,7 @@ namespace EpicGames.OIDC
 		public string? RawUrl { get; init; }
 #pragma warning restore CA1056
 		public string? ContentType { get; init; }
-		public Stream Body { get; init;}
+		public Stream Body { get; init; }
 		public Encoding BodyEncoding { get; init; }
 	}
 
@@ -298,7 +298,7 @@ namespace EpicGames.OIDC
 		/// <inheritdoc/>
 		public long ContentLength64 { get => _response.ContentLength64; set => _response.ContentLength64 = value; }
 		/// <inheritdoc/>
-		public int StatusCode  { get => _response.StatusCode; set => _response.StatusCode = value; }
+		public int StatusCode { get => _response.StatusCode; set => _response.StatusCode = value; }
 		/// <inheritdoc/>
 		public Stream OutputStream => _response.OutputStream;
 
@@ -395,7 +395,7 @@ namespace EpicGames.OIDC
 			return (new OidcHttpRequest(context), new OidcHttpResponse(context));
 		}
 	}
-	
+
 	public class OidcTokenClient
 	{
 		public string Name => _name;
@@ -486,7 +486,7 @@ namespace EpicGames.OIDC
 		{
 			OidcTokenInfo tokenInfo = await DoLoginAsync(cancellationToken);
 
-   			if (String.IsNullOrEmpty(tokenInfo.RefreshToken))
+			if (String.IsNullOrEmpty(tokenInfo.RefreshToken))
 			{
 				throw new Exception("No refresh token was provided in response.");
 			}
@@ -785,13 +785,13 @@ namespace EpicGames.OIDC
 					throw new Exception($"Error using the refresh token: {refreshTokenResult.Error} , details: {refreshTokenResult.ErrorDescription}");
 				}
 			}
-			
+
 			_refreshToken = refreshTokenResult.RefreshToken;
 			_accessToken = refreshTokenResult.AccessToken;
 			_tokenExpiry = refreshTokenResult.AccessTokenExpiration;
 
 			// refresh tokens are always one time use only so we need to store this new refresh token we got so it can be used the next time
-   			if (String.IsNullOrEmpty(refreshTokenResult.RefreshToken))
+			if (String.IsNullOrEmpty(refreshTokenResult.RefreshToken))
 			{
 				throw new Exception("No refresh token was provided in response to refresh.");
 			}
@@ -843,7 +843,7 @@ namespace EpicGames.OIDC
 				throw new NotLoggedInException();
 			}
 
-			OidcTokenInfo tokenInfo = new ()
+			OidcTokenInfo tokenInfo = new()
 			{
 				RefreshToken = _refreshToken,
 				AccessToken = _accessToken,
@@ -863,7 +863,7 @@ namespace EpicGames.OIDC
 		{
 			return GetStatus(_refreshToken, _accessToken, _tokenExpiry);
 		}
-		
+
 		public static OidcStatus GetStatus(string? refreshToken, string? accessToken, DateTimeOffset accessTokenExpiry)
 		{
 			if (String.IsNullOrEmpty(refreshToken))
@@ -895,7 +895,7 @@ namespace EpicGames.OIDC
 		{
 			ErrorDescription = errorDescription;
 		}
-		public string ErrorDescription { get;  }
+		public string ErrorDescription { get; }
 	}
 
 	public class HttpServerException : Exception
@@ -932,7 +932,7 @@ namespace EpicGames.OIDC
 		[Required] public string DisplayName { get; set; } = null!;
 
 		public Uri? RedirectUri { get; set; } = null;
-		
+
 		public List<Uri>? PossibleRedirectUri { get; set; } = null!;
 		[Required] public bool LoadClaimsFromUserProfile { get; set; } = false;
 

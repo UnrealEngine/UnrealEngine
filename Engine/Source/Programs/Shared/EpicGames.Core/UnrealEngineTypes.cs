@@ -1270,7 +1270,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Flags that are propagated to properties inside array container
 		/// </summary>
-		PropagateToArrayInner =	ExportObject | PersistentInstance | InstancedReference | ContainsInstancedReference | Config | EditConst | Deprecated | EditorOnly | AutoWeak | UObjectWrapper | TObjectPtr,
+		PropagateToArrayInner = ExportObject | PersistentInstance | InstancedReference | ContainsInstancedReference | Config | EditConst | Deprecated | EditorOnly | AutoWeak | UObjectWrapper | TObjectPtr,
 
 		/// <summary>
 		/// Flags that are propagated to properties inside optional container
@@ -1295,7 +1295,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// The flags that should never be set on interface properties
 		/// </summary>
-		InterfaceClearMask = ExportObject|InstancedReference|ContainsInstancedReference,
+		InterfaceClearMask = ExportObject | InstancedReference | ContainsInstancedReference,
 
 		/// <summary>
 		/// All the properties that can be stripped for final release console builds
@@ -1523,8 +1523,8 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Flags that are always computed, never loaded or done with code generation
 		/// </summary>
-		ComputedFlags = NetDeltaSerializeNative | NetSerializeNative | SerializeNative | PostSerializeNative | CopyNative | IsPlainOldData | 
-			NoDestructor | ZeroConstructor | IdenticalNative | AddStructReferencedObjects | ExportTextItemNative | ImportTextItemNative | 
+		ComputedFlags = NetDeltaSerializeNative | NetSerializeNative | SerializeNative | PostSerializeNative | CopyNative | IsPlainOldData |
+			NoDestructor | ZeroConstructor | IdenticalNative | AddStructReferencedObjects | ExportTextItemNative | ImportTextItemNative |
 			SerializeFromMismatchedTag | PostScriptConstruct | NetSharedSerialization
 	}
 

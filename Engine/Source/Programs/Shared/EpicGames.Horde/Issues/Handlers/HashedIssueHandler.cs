@@ -85,8 +85,10 @@ namespace EpicGames.Horde.Issues.Handlers
 
 				return channel;
 
-			} catch { 
-				return null; 
+			}
+			catch
+			{
+				return null;
 			}
 		}
 
@@ -166,7 +168,7 @@ namespace EpicGames.Horde.Issues.Handlers
 						issue.Keys.AddHash(hash);
 						stepEvent.AuditLogger?.LogDebug("Fingerprint key: '{Key}' generated from event: '{Event}'", hash, stepEvent.Render());
 						AddFileMetadata(issue, stepEvent);
-						issue.Metadata.Add("Node", _context.NodeName);						
+						issue.Metadata.Add("Node", _context.NodeName);
 						if (!String.IsNullOrEmpty(channel))
 						{
 							issue.Metadata.Add("Channel", channel);

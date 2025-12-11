@@ -360,8 +360,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return $"{{ TEXT(\"{mountPointName}\"), TEXT(\"{cppModuleName}\") }}";
 		}
 
-		private static (int Start, int End) GetTypeRange<T>(ReadOnlyCollection<UhtObject> objects, int start) 
-			where T: UhtObject
+		private static (int Start, int End) GetTypeRange<T>(ReadOnlyCollection<UhtObject> objects, int start)
+			where T : UhtObject
 		{
 			if (objects.Count > start && objects[start] is T)
 			{
@@ -378,7 +378,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		}
 
 		private static SimpleExpression ModuleLinkableObjects(UhtModule module) => new SimpleExpression("Z_LinkableObjects_", module.ShortName);
-		private static SimpleExpression ModuleLinkedModules(UhtModule module) => module.Linking!.ReferencedModules.Count == 0 
+		private static SimpleExpression ModuleLinkedModules(UhtModule module) => module.Linking!.ReferencedModules.Count == 0
 			? new SimpleExpression("", "{}")
 			: new SimpleExpression("Z_LinkedModules_", module.ShortName);
 	}

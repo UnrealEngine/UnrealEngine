@@ -18,7 +18,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Span for the sequence of characters
 		/// </summary>
-		public ReadOnlySpan<char> Span => Memory.Span; 
+		public ReadOnlySpan<char> Span => Memory.Span;
 
 		/// <summary>
 		/// Length of the sequence of characters

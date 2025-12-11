@@ -110,7 +110,7 @@ namespace EpicGames.Core
 			{
 				foreach (FileInfo childInfo in parentInfo.EnumerateFiles())
 				{
-					if (String.Equals(childInfo.Name, info.Name, FileReference.Comparison))
+					if (String.Equals(childInfo.Name, info.Name, FileSystemReference.Comparison))
 					{
 						return childInfo;
 					}

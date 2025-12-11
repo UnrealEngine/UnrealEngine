@@ -308,7 +308,6 @@ namespace EpicGames.Serialization
 			return GetConverter(property.PropertyType);
 		}
 
-		
 		/// <summary>
 		/// Adds a new converter to the type to converter mapping if it does not exist
 		/// </summary>

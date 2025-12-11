@@ -424,7 +424,7 @@ namespace EpicGames.UHT.Types
 		/// True if the property should codegen as an array
 		/// </summary>
 		IsRigVMArray = 1 << 14,
-		
+
 		/// <summary>
 		/// True if the property should codegen as a byte enumeration
 		/// </summary>
@@ -572,12 +572,12 @@ namespace EpicGames.UHT.Types
 		/// Type expected in a getter/setter argument list
 		/// </summary>
 		GetterSetterArg,
-		
+
 		/// <summary>
 		/// Type expected from a getter
 		/// </summary>
 		GetterRetVal,
-		
+
 		/// <summary>
 		/// Type expected as a setter argument
 		/// </summary>
@@ -610,7 +610,7 @@ namespace EpicGames.UHT.Types
 				textType == UhtPropertyTextType.InterfaceFunctionArgOrRetVal ||
 				textType == UhtPropertyTextType.SetterParameterArgType;
 		}
-		
+
 		/// <summary>
 		/// Test to see if the text type is for a getter retVal or setter argType
 		/// </summary>
@@ -1392,7 +1392,7 @@ namespace EpicGames.UHT.Types
 				builder.Append(" const");
 			}
 
-			shouldHaveRef = textType == UhtPropertyTextType.SetterParameterArgType || (textType == UhtPropertyTextType.GetterRetVal && passCppArgsByRef); 
+			shouldHaveRef = textType == UhtPropertyTextType.SetterParameterArgType || (textType == UhtPropertyTextType.GetterRetVal && passCppArgsByRef);
 			if (shouldHaveRef || isParameter && ArrayDimensions == null && (passCppArgsByRef || PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm | EPropertyFlags.ReferenceParm)))
 			{
 				builder.Append('&');
@@ -1618,7 +1618,7 @@ namespace EpicGames.UHT.Types
 					// Call the GetNextProperty function we defined
 					builder.Append($"GetNextProperty_{EngineName}(), ");
 				}
-				else 
+				else
 				{
 					// 0 or 1, so we should be appending null or a property defined in the same scopes as this. Otherwise the builder should have appended an explicit null
 					UhtProperty? next = NextProperty!.Next[0];
@@ -2480,7 +2480,7 @@ namespace EpicGames.UHT.Types
 			}
 			return NeedsGCBarrierWhenPassedToFunctionImpl(function);
 		}
-		
+
 		/// <summary>
 		/// Customization point for subclasses for NeedsGCBarrierWhenPassedToFunction
 		/// </summary>
@@ -2490,7 +2490,7 @@ namespace EpicGames.UHT.Types
 			return false;
 		}
 		#endregion
-		
+
 		#region Helper methods
 		/// <summary>
 		/// Generate a new name suffix based on the current suffix and the new suffix

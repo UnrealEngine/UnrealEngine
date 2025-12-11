@@ -84,7 +84,7 @@ namespace EpicGames.Horde.Storage.Clients
 				_outer = outer;
 				_basePath = basePath ?? String.Empty;
 
-				if (!_basePath.EndsWith("/", StringComparison.Ordinal))
+				if (!_basePath.EndsWith('/'))
 				{
 					_basePath += "/";
 				}
@@ -158,7 +158,7 @@ namespace EpicGames.Horde.Storage.Clients
 			=> new Handle(this, locator);
 
 		/// <inheritdoc/>
-		public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? options = null, CancellationToken cancellationToken = default) 
+		public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? options = null, CancellationToken cancellationToken = default)
 			=> new BlobWriterImpl(this, basePath, options);
 
 		/// <inheritdoc/>

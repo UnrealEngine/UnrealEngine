@@ -93,7 +93,7 @@ namespace EpicGames.UHT.Types
 					{
 						AppendTemplateType(builder);
 					}
-					else 
+					else
 					{
 						builder.Append("UClass*");
 					}

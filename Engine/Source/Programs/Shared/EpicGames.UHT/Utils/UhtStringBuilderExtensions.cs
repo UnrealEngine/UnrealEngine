@@ -175,13 +175,13 @@ namespace EpicGames.UHT.Utils
 		/// <param name="tabs">Number of tabs to start the line</param>
 		/// <param name="endl">Text to end the line</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendArrayView(this StringBuilder builder, string? staticsName, string? arrayName, int tabs, string? endl) 
+		public static StringBuilder AppendArrayView(this StringBuilder builder, string? staticsName, string? arrayName, int tabs, string? endl)
 		{
 			if (arrayName is null)
 			{
 				return builder.AppendTabs(tabs).Append("{}").Append(endl);
 			}
-			if (staticsName is not null) 
+			if (staticsName is not null)
 			{
 				return builder.AppendTabs(tabs).Append("MakeArrayView(").Append(staticsName).Append("::").Append(arrayName).Append(')').Append(endl);
 			}
@@ -198,7 +198,7 @@ namespace EpicGames.UHT.Utils
 		/// <param name="tabs">Number of tabs to start the line</param>
 		/// <param name="endl">Text to end the line</param>
 		/// <returns>Destination builder</returns>
-		public static StringBuilder AppendMetaDataArrayView(this StringBuilder builder, UhtMetaData metaData, string? staticsName, string arrayName, int tabs, string endl) 
+		public static StringBuilder AppendMetaDataArrayView(this StringBuilder builder, UhtMetaData metaData, string? staticsName, string arrayName, int tabs, string endl)
 		{
 			if (metaData.IsEmpty())
 			{

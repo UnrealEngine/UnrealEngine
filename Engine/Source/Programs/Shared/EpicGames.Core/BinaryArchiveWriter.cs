@@ -345,7 +345,7 @@ namespace EpicGames.Core
 				{
 					int copySize = Math.Min(size - pos, _buffer.Length - _bufferPos);
 
-					System.Buffer.BlockCopy(data, pos, _buffer, _bufferPos, copySize);
+					Buffer.BlockCopy(data, pos, _buffer, _bufferPos, copySize);
 					_bufferPos += copySize;
 					pos += copySize;
 

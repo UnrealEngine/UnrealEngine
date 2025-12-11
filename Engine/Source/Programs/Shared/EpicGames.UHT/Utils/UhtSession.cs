@@ -382,7 +382,7 @@ namespace EpicGames.UHT.Utils
 				// Writing billions of files to the same directory causes issues.  Use ourselves to throttle reference writes
 				try
 				{
-					UhtExportFactory.s_writeRefSemaphore.WaitOne();
+					s_writeRefSemaphore.WaitOne();
 					{
 						string outPath = Path.Combine(Session.ReferenceMode == UhtReferenceMode.Reference ? ReferenceDirectory : VerifyDirectory, fileName);
 						if (!Session.WriteSource(outPath, exported.Span))
@@ -393,7 +393,7 @@ namespace EpicGames.UHT.Utils
 				}
 				finally
 				{
-					UhtExportFactory.s_writeRefSemaphore.Release();
+					s_writeRefSemaphore.Release();
 				}
 
 				// If we are verifying, read the existing file and check the contents
@@ -1844,11 +1844,11 @@ namespace EpicGames.UHT.Utils
 			}
 
 			GetMessageParts(msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message);
-			Logger.Log(logLevel, KnownLogEvents.UHT, "{File}({Line}){FileFragment}: {Severity}: {Message}", 
-				new FileReference(filePath), 
-				new LogValue(LogValueType.LineNumber, lineNumber.ToString()), 
-				fragmentPath, 
-				new LogValue(LogValueType.Severity, severity), 
+			Logger.Log(logLevel, KnownLogEvents.UHT, "{File}({Line}){FileFragment}: {Severity}: {Message}",
+				new FileReference(filePath),
+				new LogValue(LogValueType.LineNumber, lineNumber.ToString()),
+				fragmentPath,
+				new LogValue(LogValueType.Severity, severity),
 				new LogValue(LogValueType.Message, message));
 		}
 
@@ -2062,18 +2062,18 @@ namespace EpicGames.UHT.Utils
 
 				if (Tables != null)
 				{
-				if (Manifest != null)
-				{
+					if (Manifest != null)
+					{
 						Tables.AddPlugins(Manifest.UhtPlugins);
 					}
 					if (EnableInputCacheRead || EnableInputCacheWrite)
 					{
 						Tables.ValidateCacheableTypes(Logger);
 					}
-					}
+				}
 
 				if (Manifest != null)
-					{
+				{
 					AssemblyDateTime = UhtUtilities.GetLatestAssemblyDateTime(Manifest.UhtPlugins);
 				}
 				Logger.LogInformation("UHT compiled-in object format {CompiledInObjectFormat}", CompiledInObjectFormat);
@@ -2140,7 +2140,7 @@ namespace EpicGames.UHT.Utils
 				headerFile.ReadFromCache();
 				if (!headerFile.WasCached)
 				{
-				headerFile.Read();
+					headerFile.Read();
 					UhtHeaderFileParser.Parse(headerFile);
 
 					if (EnableInputCacheWrite && !headerFile.WasCached)
@@ -2257,7 +2257,7 @@ namespace EpicGames.UHT.Utils
 		private void StepLinkModules()
 		{
 			Log.Logger.LogTrace("Step - Link modules");
-		
+
 			foreach (UhtModule module in Modules)
 			{
 				Dictionary<UhtModule, int> referencedModules = module.Headers.SelectMany(h => h.References.Modules)
@@ -3123,7 +3123,7 @@ namespace EpicGames.UHT.Utils
 				{
 					using StreamWriter output = new(Manifest!.ExternalDependenciesFile);
 					foreach (string dep in externalDependencies)
-					{ 
+					{
 						output.WriteLine(dep);
 					}
 				}

@@ -125,8 +125,8 @@ namespace UnrealBuildBase
 		/// Invalidate the cache for the givcen directory
 		/// </summary>
 		/// <param name="DirectoryPath">Directory to invalidate</param>
-        public static void InvalidateRulesFileCache(string DirectoryPath)
-        {
+		public static void InvalidateRulesFileCache(string DirectoryPath)
+		{
 			DirectoryReference dirRef = new DirectoryReference(DirectoryPath);
 			lock (Root)
 			{
@@ -165,7 +165,7 @@ namespace UnrealBuildBase
 			Directory parentDir = Root;
 			for (int i = 0; i != parts.Length; ++i)
 			{
-				parentDir.SubDirectories ??= new(DirectoryReference.Comparer);
+				parentDir.SubDirectories ??= new(FileSystemReference.Comparer);
 				if (!parentDir.SubDirectories.TryGetValue(parts[i], out Directory? dir))
 				{
 					if (!createIfNotFound)
@@ -375,7 +375,7 @@ namespace UnrealBuildBase
 				else
 				{
 					subDir = new();
-					dir.SubDirectories ??= new(DirectoryReference.Comparer);
+					dir.SubDirectories ??= new(FileSystemReference.Comparer);
 					dir.SubDirectories.Add(subDirItem.Name, subDir);
 				}
 				subDir.IsScanned = true;

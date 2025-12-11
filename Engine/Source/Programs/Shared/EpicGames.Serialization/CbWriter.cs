@@ -1105,7 +1105,7 @@ namespace EpicGames.Serialization
 		/// <param name="writer">Writer for output data</param>
 		/// <param name="name">Name of the field</param>
 		/// <param name="value">Value to be written</param>
-		public static void WriteUuid(this ICbWriter writer, CbFieldName name,  Guid value)
+		public static void WriteUuid(this ICbWriter writer, CbFieldName name, Guid value)
 		{
 			Span<byte> buffer = writer.WriteField(CbFieldType.Uuid, name, 16);
 			value.TryWriteBytes(buffer, true, out _);

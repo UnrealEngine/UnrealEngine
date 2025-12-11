@@ -17,8 +17,8 @@ namespace EpicGames.Horde.Compute.Clients
 	/// </summary>
 	public sealed class LocalComputeClient : IComputeClient, IAsyncDisposable
 	{
-		private static readonly ClusterId s_cluster = new ("_local");
-		
+		private static readonly ClusterId s_cluster = new("_local");
+
 		class LeaseImpl : IComputeLease
 		{
 			public ClusterId Cluster { get; } = s_cluster;
@@ -87,13 +87,13 @@ namespace EpicGames.Horde.Compute.Clients
 			await worker.RunAsync(socket, cancellationToken);
 			await socket.CloseAsync(cancellationToken);
 		}
-		
+
 		/// <inheritdoc/>
 		public Task<ClusterId> GetClusterAsync(Requirements? requirements, string? requestId, ConnectionMetadataRequest? connection, ILogger logger, CancellationToken cancellationToken = default)
 		{
 			return Task.FromResult(s_cluster);
 		}
-		
+
 		/// <inheritdoc/>
 		public Task<IComputeLease?> TryAssignWorkerAsync(ClusterId? clusterId, Requirements? requirements, string? requestId, ConnectionMetadataRequest? connection, bool? useUbaCache, ILogger logger, CancellationToken cancellationToken)
 		{
@@ -108,7 +108,7 @@ namespace EpicGames.Horde.Compute.Clients
 		{
 			return Task.CompletedTask;
 		}
-		
+
 		/// <inheritdoc/>
 		public Task<UbaConfig> AllocateUbaCacheServerAsync(ClusterId clusterId, CancellationToken cancellationToken = default)
 		{

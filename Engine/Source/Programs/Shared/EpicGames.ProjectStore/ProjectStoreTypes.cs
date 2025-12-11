@@ -94,7 +94,7 @@ namespace EpicGames.ProjectStore
 	/// <summary>
 	/// Exception indicating errors when finding or importing snapshots.
 	/// </summary>
-	public class BuildIndexException : Exception 
+	public class BuildIndexException : Exception
 	{
 		/// <summary>
 		/// Default constructor
@@ -127,16 +127,16 @@ namespace EpicGames.ProjectStore
 	/// Base class for all builds we could want to import, whether discovered via looking them up in the P:/ drive or
 	/// discovered via the Unreal Cloud DDC builds API.
 	/// </summary>
-	#pragma warning disable CA1724
+#pragma warning disable CA1724
 	public abstract class Build
-	#pragma warning restore CA1724
+#pragma warning restore CA1724
 	{
 		/// <summary>
 		/// Delegate used to run command-line applications
 		/// </summary>
-		#pragma warning disable CA1051	
+#pragma warning disable CA1051
 		protected readonly RunAppDelegate RunApp;
-		#pragma warning restore CA1051	
+#pragma warning restore CA1051
 
 		/// <summary>
 		/// Constructor.
@@ -209,15 +209,12 @@ namespace EpicGames.ProjectStore
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1308", Justification = "We know the hashed strings are safe to lowercase using ToLowerInvariant()")]
 		protected static string GetProjectID(FileReference projectFile)
 		{
-			using (System.Security.Cryptography.MD5 hasher = System.Security.Cryptography.MD5.Create())
-			{
-				byte[] bytes = System.Text.Encoding.UTF8.GetBytes(projectFile.FullName.Replace("\\", "/", StringComparison.InvariantCulture));
-				byte[] hashed = hasher.ComputeHash(bytes);
+			byte[] bytes = Encoding.UTF8.GetBytes(projectFile.FullName.Replace("\\", "/", StringComparison.InvariantCulture));
+			byte[] hashed = System.Security.Cryptography.MD5.HashData(bytes);
 
-				string hexString = Convert.ToHexString(hashed).ToLowerInvariant();
+			string hexString = Convert.ToHexString(hashed).ToLowerInvariant();
 
-				return projectFile.GetFileNameWithoutAnyExtensions() + "." + hexString.Substring(0, 8);
-			}
+			return projectFile.GetFileNameWithoutAnyExtensions() + "." + hexString.Substring(0, 8);
 		}
 
 		/// <summary>
@@ -600,9 +597,9 @@ namespace EpicGames.ProjectStore
 		/// <summary>
 		/// A delegate used to run command-line apps. See documentation of RunAppDelegate for details.
 		/// </summary>
-		#pragma warning disable CA1051	
+#pragma warning disable CA1051
 		protected readonly RunAppDelegate RunApp;
-		#pragma warning restore CA1051	
+#pragma warning restore CA1051
 
 		/// <summary>
 		/// Retrieves a list of changelists for a given branch/project/platform/runtime that can be imported
@@ -674,7 +671,7 @@ namespace EpicGames.ProjectStore
 
 			string runtimeSuffix = (runtime == "game" ? "" : textInfo.ToTitleCase(runtime));
 
-			if (platform.ToLower() == "win64")
+			if (platform.Equals("win64", StringComparison.OrdinalIgnoreCase))
 			{
 				buildsDir = DirectoryReference.Combine(buildsDir, "Windows" + runtimeSuffix);
 			}
@@ -850,7 +847,7 @@ namespace EpicGames.ProjectStore
 
 			IConfiguration config = ProviderConfigurationFactory.BindOptions(authConfig);
 			using (ITokenStore tokenStore = TokenStoreFactory.CreateTokenStore())
-			{ 
+			{
 				OidcTokenManager tokenManager = OidcTokenManager.CreateTokenManager(config, tokenStore);
 
 				try
@@ -942,7 +939,7 @@ namespace EpicGames.ProjectStore
 				platform = "linuxserver";
 			}
 
-			return String.Format("{0}.oplog.{1}.{2}",  project, branch, platform);
+			return String.Format("{0}.oplog.{1}.{2}", project, branch, platform);
 		}
 
 		/// <summary>

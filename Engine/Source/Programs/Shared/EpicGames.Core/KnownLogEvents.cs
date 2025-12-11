@@ -239,12 +239,12 @@ namespace EpicGames.Core
 		/// Cache size reached
 		/// </summary>
 		public static EventId Systemic_Xge_CacheLimit { get; } = new EventId(714);
-		
+
 		/// <summary>
 		/// Current logging level may impact performance
 		/// </summary>
 		public static EventId Systemic_Xge_DetailedLogging { get; } = new EventId(715);
-		
+
 		/// <summary>
 		/// Metadata about an XGE task (local or remote execution, start/end time etc)
 		/// </summary>
@@ -364,7 +364,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Thread Sanitizer Error
 		/// </summary>
-		public static EventId Sanitizer_Thread{ get; } = new EventId(801);
+		public static EventId Sanitizer_Thread { get; } = new EventId(801);
 
 		/// <summary>
 		/// Address Sanitizer Error

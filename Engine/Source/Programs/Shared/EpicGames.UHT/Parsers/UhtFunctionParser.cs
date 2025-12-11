@@ -120,7 +120,7 @@ namespace EpicGames.UHT.Parsers
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		private static UhtParseResult ParseCatchAllKeyword(UhtParsingScope topScope, ref UhtToken token)
 		{
-			if (topScope.HeaderParser.NamespaceDepth == 1 && UhtFunctionParser.IsValidateDelegateDeclaration(token))
+			if (topScope.HeaderParser.NamespaceDepth == 1 && IsValidateDelegateDeclaration(token))
 			{
 				return ParseUDelegate(topScope, token, false);
 			}

@@ -585,7 +585,7 @@ namespace EpicGames.Horde.Jobs
 		/// </summary>
 		public CommitId? PreflightCommitId
 		{
-			get => _preflightCommitId ?? Horde.Commits.CommitId.FromPerforceChange(_preflightChange);
+			get => _preflightCommitId ?? Commits.CommitId.FromPerforceChange(_preflightChange);
 			set => _preflightCommitId = value;
 		}
 		CommitId? _preflightCommitId;

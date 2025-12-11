@@ -57,7 +57,7 @@ namespace EpicGames.Horde.Issues.Handlers
 
 		static IssueFingerprint? ParseIssueFingerprint(JsonLogEvent line)
 		{
-			JsonNode? node = JsonObject.Parse(line.Data.Span, s_jsonNodeOptions);
+			JsonNode? node = JsonNode.Parse(line.Data.Span, s_jsonNodeOptions);
 			if (node != null)
 			{
 				JsonObject? properties = node["properties"] as JsonObject;

@@ -38,7 +38,7 @@ public class AppContainerTests
 		_tempFile = new FileInfo(uniqueTempFile);
 		File.WriteAllText(uniqueTempFile, FileContent);
 	}
-	
+
 	[ClassInitialize]
 	public static void ClassInit(TestContext _)
 	{
@@ -47,7 +47,7 @@ public class AppContainerTests
 			Assert.Inconclusive("AppContainer tests only run on Windows");
 		}
 	}
-	
+
 	[TestCleanup]
 	public void Cleanup()
 	{
@@ -55,10 +55,10 @@ public class AppContainerTests
 		{
 			AppContainer.Delete(containerName);
 		}
-		
+
 		_tempDir.Delete(true);
 	}
-	
+
 	[TestMethod]
 	public void CreateOrUseExisting()
 	{
@@ -73,7 +73,7 @@ public class AppContainerTests
 		});
 		Assert.AreEqual(ac.ContainerName, sameAc.ContainerName);
 	}
-	
+
 	[TestMethod]
 	public async Task FileSystem_CanRead_AllowedDir_Async()
 	{
@@ -83,7 +83,7 @@ public class AppContainerTests
 		appContainer.AddDirectoryAccess(_tempDir, FileSystemRights.FullControl);
 		Assert.IsTrue(await IsFileReadableAsync(appContainer, _tempFile.FullName));
 	}
-	
+
 	[TestMethod]
 	public async Task FileSystem_CannotRead_DefaultTempDir_Async()
 	{
@@ -91,7 +91,7 @@ public class AppContainerTests
 		Assert.IsTrue(await IsFileReadableAsync(null));
 		Assert.IsFalse(await IsFileReadableAsync(appContainer));
 	}
-	
+
 	[TestMethod]
 	public async Task FileSystem_CanRead_WindowsDir_Async()
 	{
@@ -112,14 +112,14 @@ public class AppContainerTests
 		// Use built-in Windows tool findstr.exe as an external process to launch and read from the file system with
 		// findstr.exe finds a string in the given file. If exit code is zero, file could be read and string was found.
 		string exe = @"c:\Windows\System32\findstr.exe";
-		
+
 		if (appContainer != null)
 		{
 			string destFileName = Path.Join(appContainer.GetFolderPath().FullName, "target.exe");
 			File.Copy(exe, destFileName, true);
 			exe = destFileName;
 		}
-		
+
 		(int exitCode, string _) = await RunProcessAsync(exe, $"\"{matchString}\" {filename}", appContainer);
 
 		return exitCode switch
@@ -138,7 +138,7 @@ public class AppContainerTests
 		s_allocatedNames.Add(containerName);
 		return containerName;
 	}
-	
+
 	private static AppContainer Create()
 	{
 		string containerName = GetName();
@@ -148,7 +148,7 @@ public class AppContainerTests
 
 	private static async Task<(int exitCode, string output)> RunProcessAsync(string fileName, string commandLine, AppContainer? appContainer)
 	{
-		using ManagedProcess process = new (null, fileName, commandLine, null, null, null, ProcessPriorityClass.Normal, appContainer);
+		using ManagedProcess process = new(null, fileName, commandLine, null, null, null, ProcessPriorityClass.Normal, appContainer);
 		using MemoryStream ms = new(500);
 		await process.CopyToAsync((buffer, offset, length) => { ms.Write(buffer, offset, length); }, 4096, CancellationToken.None);
 		await process.WaitForExitAsync(CancellationToken.None);

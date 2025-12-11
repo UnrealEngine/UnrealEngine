@@ -128,7 +128,7 @@ namespace EpicGames.Horde
 		/// <param name="serverUrl">Horde server URL to use</param>
 		public static void SetDefaultServerUrl(Uri serverUrl)
 		{
-			if (!serverUrl.OriginalString.EndsWith("/", StringComparison.Ordinal))
+			if (!serverUrl.OriginalString.EndsWith('/'))
 			{
 				serverUrl = new Uri(serverUrl.OriginalString + "/");
 			}

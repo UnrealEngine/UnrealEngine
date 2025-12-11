@@ -145,7 +145,7 @@ namespace EpicGames.LogMatchers
 				// Try to match a Clang or LLVM diagnostic
 				Match? match;
 				if ((builder.Current.TryMatch(s_clangDiagnosticPattern, out match) ||
-				     builder.Current.TryMatch(s_llvmDiagnosticPattern, out match)) && IsSourceFile(match))
+					 builder.Current.TryMatch(s_llvmDiagnosticPattern, out match)) && IsSourceFile(match))
 				{
 					LogLevel level = GetLogLevelFromSeverity(match);
 
@@ -159,7 +159,7 @@ namespace EpicGames.LogMatchers
 						SkipClangMarker(builder);
 
 						if (!(builder.Next.TryMatch(s_clangNotePattern, out match) ||
-						      builder.Next.TryMatch(s_llvmNotePattern, out match)))
+							  builder.Next.TryMatch(s_llvmNotePattern, out match)))
 						{
 							break;
 						}
@@ -226,7 +226,6 @@ namespace EpicGames.LogMatchers
 				outEvent = builder.ToMatch(LogEventPriority.Highest, LogLevel.Information, KnownLogEvents.Systemic_XCode);
 				return true;
 			}
-			
 
 			outEvent = null;
 			return false;
@@ -280,7 +279,7 @@ namespace EpicGames.LogMatchers
 						return true;
 					}
 				}
-				else if (codeGroup.Value.StartsWith("C", StringComparison.Ordinal))
+				else if (codeGroup.Value.StartsWith('C'))
 				{
 					if (codeGroup.Value.Equals("C1060", StringComparison.Ordinal))
 					{

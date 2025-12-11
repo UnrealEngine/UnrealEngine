@@ -212,7 +212,7 @@ namespace EpicGames.Horde.Compute.Clients
 		{
 			_cancellationSource.Dispose();
 		}
-		
+
 		/// <inheritdoc/>
 		public async Task<ClusterId> GetClusterAsync(Requirements? requirements, string? requestId, ConnectionMetadataRequest? connection, ILogger logger, CancellationToken cancellationToken = default)
 		{
@@ -223,23 +223,23 @@ namespace EpicGames.Horde.Compute.Clients
 				Connection = connection,
 				Protocol = (int)ComputeProtocol.Latest
 			};
-			
+
 			using HttpResponseMessage httpResponse = await HordeHttpRequest.PostAsync(_httpClient, "api/v2/compute/_cluster", request, _cancellationSource.Token);
 			if (!httpResponse.IsSuccessStatusCode)
 			{
 				string body = await httpResponse.Content.ReadAsStringAsync(cancellationToken);
 				throw new ComputeClientException($"Unable to find suitable cluster. HTTP status code {httpResponse.StatusCode}: {body}");
 			}
-			
+
 			GetClusterResponse? response = await httpResponse.Content.ReadFromJsonAsync<GetClusterResponse>(HordeHttpClient.JsonSerializerOptions, cancellationToken);
 			if (response == null)
 			{
 				throw new InvalidOperationException();
 			}
-			
+
 			return response.ClusterId;
 		}
-		
+
 		/// <inheritdoc/>
 		public async Task<IComputeLease?> TryAssignWorkerAsync(ClusterId? clusterId, Requirements? requirements, string? requestId, ConnectionMetadataRequest? connection, bool? useUbaCache, ILogger logger, CancellationToken cancellationToken)
 		{
@@ -267,7 +267,7 @@ namespace EpicGames.Horde.Compute.Clients
 			using HttpResponseMessage response = await HordeHttpRequest.PostAsync(_httpClient, $"api/v2/compute/{clusterId}/resource-needs", request, _cancellationSource.Token);
 			response.EnsureSuccessStatusCode();
 		}
-		
+
 		/// <inheritdoc/>
 		public async Task<UbaConfig> AllocateUbaCacheServerAsync(ClusterId clusterId, CancellationToken cancellationToken = default)
 		{
@@ -286,17 +286,17 @@ namespace EpicGames.Horde.Compute.Clients
 				}
 				throw new ComputeClientException($"Error allocating UBA cache server: {content}");
 			}
-			
+
 			httpResponse.EnsureSuccessStatusCode();
 			UbaConfig? response = await httpResponse.Content.ReadFromJsonAsync<UbaConfig>(HordeHttpClient.JsonSerializerOptions, cancellationToken);
 			if (response == null)
 			{
 				throw new InvalidOperationException();
 			}
-			
+
 			return response;
 		}
-		
+
 		async IAsyncEnumerable<LeaseInfo> ConnectAsync(ClusterId? clusterId, Requirements? requirements, string? requestId, ConnectionMetadataRequest? connection, bool? useUbaCache, ILogger workerLogger, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
 			_logger.LogDebug("Requesting compute resource");
@@ -370,10 +370,10 @@ namespace EpicGames.Horde.Compute.Clients
 					throw new InvalidOperationException();
 				}
 			}
-			
+
 			string nonce = response.Nonce;
 			nonce = nonce.Length <= 8 ? nonce : $"{nonce[..4]}...{nonce[^4..]}"; // Trim large nonce strings
-			
+
 			(string host, int port) agentAddress = (response.Ip, response.Port); // Canonical address of agent not accounting for relays
 			(string host, int port) connectionAddress = agentAddress; // De facto address of agent, accounting for relays
 			if (response.ConnectionMode == ConnectionMode.Relay && !String.IsNullOrEmpty(response.ConnectionAddress))
@@ -381,10 +381,10 @@ namespace EpicGames.Horde.Compute.Clients
 				agentAddress.port = response.Ports[ConnectionMetadataPort.ComputeId].AgentPort;
 				connectionAddress = (response.ConnectionAddress, response.Ports[ConnectionMetadataPort.ComputeId].Port);
 			}
-			
+
 			// Connect to the remote machine
-			using Socket socket = new (SocketType.Stream, ProtocolType.Tcp);
-			
+			using Socket socket = new(SocketType.Stream, ProtocolType.Tcp);
+
 			workerLogger.LogDebug(
 				"Connecting to {AgentId}. Agent={AgentHost}:{AgentPort} Connection={ConnectionMode}/{ConnectionHost}:{ConnectionPort} Encryption={Encryption} LeaseId={LeaseId} Requirements={Requirements} PublicIp={PublicIp} Nonce={Nonce}",
 				response.AgentId,
@@ -398,7 +398,7 @@ namespace EpicGames.Horde.Compute.Clients
 				request.Requirements,
 				request.Connection?.ClientPublicIp,
 				nonce);
-			
+
 			try
 			{
 				switch (response.ConnectionMode)
@@ -431,13 +431,13 @@ namespace EpicGames.Horde.Compute.Clients
 			byte[] nonceData = StringUtils.ParseHexString(response.Nonce);
 			await socket.SendMessageAsync(nonceData, SocketFlags.None, cancellationToken);
 			workerLogger.LogInformation("Connected to {AgentId} ({Ip}) under lease {LeaseId} (agent version: {AgentVersion})", response.AgentId, response.Ip, response.LeaseId, response.AgentVersion ?? "unknown");
-			
-			response.Properties = [..response.Properties, $"{KnownPropertyNames.LeaseId}={response.LeaseId}"];
+
+			response.Properties = [.. response.Properties, $"{KnownPropertyNames.LeaseId}={response.LeaseId}"];
 			await using ComputeTransport transport = await CreateTransportAsync(socket, response, cancellationToken);
 			await using RemoteComputeSocket computeSocket = new(transport, (ComputeProtocol)response.Protocol, workerLogger);
 			yield return new LeaseInfo(response.ClusterId, response.Properties, response.AssignedResources, computeSocket, response.Ip, response.Uba, response.ConnectionMode, response.Ports);
 		}
-		
+
 		private async Task ConnectWithRetryAsync(Socket socket, string host, int port, TimeSpan timeout, int maxRetries, CancellationToken cancellationToken)
 		{
 			TimeSpan retryDelay = TimeSpan.FromSeconds(1);
@@ -445,7 +445,7 @@ namespace EpicGames.Horde.Compute.Clients
 			{
 				try
 				{
-					using CancellationTokenSource timeoutCts = new (timeout);
+					using CancellationTokenSource timeoutCts = new(timeout);
 					using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, cancellationToken);
 					await socket.ConnectAsync(host, port, linkedCts.Token);
 					return;
@@ -466,7 +466,7 @@ namespace EpicGames.Horde.Compute.Clients
 					_logger.LogInformation("Unable to connect to {Host}:{Port} within {Timeout} ms. Error code: {Error}. Waiting {RetryDelay} ms before retrying...",
 						host, port, (int)timeout.TotalMilliseconds, se.SocketErrorCode, (int)retryDelay.TotalMilliseconds);
 				}
-				
+
 				await Task.Delay(retryDelay, cancellationToken);
 			}
 		}

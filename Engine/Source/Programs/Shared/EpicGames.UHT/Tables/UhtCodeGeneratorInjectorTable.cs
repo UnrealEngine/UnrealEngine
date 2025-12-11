@@ -45,7 +45,7 @@ namespace EpicGames.UHT.Tables
 	/// Entrypoint for code generation injector
 	/// </summary>
 	internal delegate void UhtCodeGeneratorInjectorDelegate(StringBuilder builder, UhtType type, int leadingTabs, string eolSequence);
-	
+
 	/// <summary>
 	/// Holds a set of injectors discovered via reflection
 	/// </summary>
@@ -83,7 +83,7 @@ namespace EpicGames.UHT.Tables
 				default:
 					throw new ArgumentOutOfRangeException(nameof(location), location, "Unhandled injection location");
 			}
-			
+
 			UhtCodeGeneratorInjectorDesire desire = new(type.GetType(), location);
 			if (_injectorsTable.TryGetValue(desire, out List<UhtCodeGeneratorInjectorDelegate>? injectors))
 			{
@@ -127,21 +127,21 @@ namespace EpicGames.UHT.Tables
 				{
 					MethodInfo methodLhs = lhs.Method;
 					MethodInfo methodRhs = rhs.Method;
-					
+
 					// Sort by module
 					int moduleComparison = String.Compare(methodLhs.Module.Name, methodRhs.Module.Name, StringComparison.Ordinal);
 					if (moduleComparison != 0)
 					{
 						return moduleComparison;
 					}
-					
+
 					// Sort by declaring class
 					int declaredClassComparison = String.Compare(methodLhs.DeclaringType!.Name, methodRhs.DeclaringType!.Name, StringComparison.Ordinal);
 					if (declaredClassComparison != 0)
 					{
 						return declaredClassComparison;
 					}
-					
+
 					// Sort by method name
 					return String.Compare(methodLhs.Name, methodRhs.Name, StringComparison.Ordinal);
 				});

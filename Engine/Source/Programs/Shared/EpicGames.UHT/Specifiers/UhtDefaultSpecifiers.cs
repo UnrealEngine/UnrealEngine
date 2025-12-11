@@ -221,7 +221,7 @@ namespace EpicGames.UHT.Parsers
 			const string StrictValue = "Strict";
 			const string NoneValue = "None";
 			if (!value.Span.Equals(StrictValue, StringComparison.OrdinalIgnoreCase) &&
-			    !value.Span.Equals(NoneValue, StringComparison.OrdinalIgnoreCase))
+				!value.Span.Equals(NoneValue, StringComparison.OrdinalIgnoreCase))
 			{
 				type.LogError(metaData.LineNumber, $"'{key}' metadata was '{value}' but it must be '{StrictValue}' or '{NoneValue}'");
 			}
@@ -245,7 +245,6 @@ namespace EpicGames.UHT.Parsers
 			}
 		}
 
-  
 		/// <summary>
 		/// Validator for metadata on various types which must be a long path name to another type/function/etc.
 		/// </summary>
@@ -269,7 +268,7 @@ namespace EpicGames.UHT.Parsers
 				if (!UhtUtilities.IsValidLongPathName(element))
 				{
 					UhtType? found = type.FindType(UhtFindOptions.TypesMask | UhtFindOptions.EngineName | UhtFindOptions.NoSelf, element);
-					string message = found is not null 
+					string message = found is not null
 						? $"MetaData {key} on {type.EngineName} has value '{element}' which is not a valid long path name. Did you mean '{found.PathName}' ?"
 						: $"MetaData {key} on {type.EngineName} has value '{element}' which is not a valid long path name. Replace it with a full path name specifying the package containing the type.";
 					type.LogError(message);

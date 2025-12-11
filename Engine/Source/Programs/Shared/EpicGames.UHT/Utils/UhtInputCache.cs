@@ -54,7 +54,7 @@ namespace EpicGames.UHT.Utils
 		/// Construct an instance from a reader
 		/// </summary>
 		/// <param name="reader"></param>
-		public UhtInputFile(IMemoryReader reader) 
+		public UhtInputFile(IMemoryReader reader)
 		{
 			FileName = reader.ReadString()!;
 			LastWriteTimeUtc = reader.ReadInt64();
@@ -67,7 +67,7 @@ namespace EpicGames.UHT.Utils
 		/// Write the input file information
 		/// </summary>
 		/// <param name="writer">Destination writer</param>
-		public void Write(IMemoryWriter  writer)
+		public void Write(IMemoryWriter writer)
 		{
 			writer.WriteString(FileName);
 			writer.WriteInt64(LastWriteTimeUtc);
@@ -1070,8 +1070,8 @@ namespace EpicGames.UHT.Utils
 		{
 			if (_files.TryGetValue(fileName, out UhtInputFile value))
 			{
-				entry = new() 
-				{ 
+				entry = new()
+				{
 					LastWriteTimeUtc = new(value.LastWriteTimeUtc),
 					UncompressedSize = value.UncompressedSize,
 					CompressedData = _data[(int)value.CacheStart..(int)value.CacheEnd],
@@ -1206,7 +1206,7 @@ namespace EpicGames.UHT.Utils
 
 				module.Session.CacheFilesWritten.Increment();
 			}
-			catch(Exception ex) 
+			catch (Exception ex)
 			{
 				module.Session.Logger.LogTrace("Error creating input cache {Message}", ex.Message);
 				DeleteCache(module);

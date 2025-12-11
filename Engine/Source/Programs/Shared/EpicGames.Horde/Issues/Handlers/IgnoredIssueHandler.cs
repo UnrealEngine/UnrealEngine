@@ -35,7 +35,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public IgnoredIssueHandler() {}
+		public IgnoredIssueHandler() { }
 
 		/// <inheritdoc/>
 		public override bool HandleEvent(IssueEvent logEvent)

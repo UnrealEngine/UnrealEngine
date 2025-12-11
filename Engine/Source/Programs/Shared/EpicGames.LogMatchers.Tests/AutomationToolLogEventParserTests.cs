@@ -786,7 +786,7 @@ namespace EpicGames.LogMatchers.Tests
 		{
 			string[] lines =
 			{
-				@"==================", 
+				@"==================",
 				@"WARNING: ThreadSanitizer: data race (pid=21089)",
 				@"  Write of size 1 at 0x00004060ea38 by thread T25:",
 				@"    #0 FPaths::IsStaged() /mnt/horde/++UE5/Sync/Engine/Source/./Runtime/Core/Private/Misc/Paths.cpp:172:33 (CitySampleEditor+0x2c0f2f44) (BuildId: 6622c84dbb6a946e)",
@@ -1447,7 +1447,7 @@ namespace EpicGames.LogMatchers.Tests
 			// the last error event is on line 15
 			// generic error level matching is currently disabled
 			// CheckEventGroup(logEvents.Slice(logEvents.Count - 2, 1), 14, 1, LogLevel.Error, KnownLogEvents.ZenCli_Event);
-			
+
 			// the last event is an information on line 19
 			CheckEventGroup(logEvents.Slice(logEvents.Count - 1, 1), 33, 1, LogLevel.Information, KnownLogEvents.ZenCli_Event);
 		}

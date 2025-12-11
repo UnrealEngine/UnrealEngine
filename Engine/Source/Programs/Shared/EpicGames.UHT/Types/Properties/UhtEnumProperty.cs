@@ -130,8 +130,8 @@ namespace EpicGames.UHT.Types
 				case UhtPropertyTextType.ClassFunctionArgOrRetVal:
 				case UhtPropertyTextType.InterfaceFunctionArgOrRetVal:
 				case UhtPropertyTextType.EventFunctionArgOrRetVal:
-					if (enumObj.CppForm == UhtEnumCppForm.EnumClass || 
-						(!isTemplateArgument && (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm) || 
+					if (enumObj.CppForm == UhtEnumCppForm.EnumClass ||
+						(!isTemplateArgument && (property.PropertyFlags.HasAnyFlags(EPropertyFlags.ReturnParm) ||
 						!property.PropertyFlags.HasAnyFlags(EPropertyFlags.OutParm))))
 					{
 						builder.Append(enumObj.FullyQualifiedCppType);
@@ -273,14 +273,14 @@ namespace EpicGames.UHT.Types
 					builder.AppendMemberDef(UnderlyingProperty, context, name, GetNameSuffix(nameSuffix, "_Underlying"), "0", tabs);
 				}
 				AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FEnumPropertyParams", "UECodeGen_Private::EPropertyGenFlags::Enum");
-				AppendMemberDefRef(builder, context, Enum, Exporters.CodeGen.UhtSingletonType.Registered);
+				AppendMemberDefRef(builder, context, Enum, UhtSingletonType.Registered);
 				AppendMemberDefEnd(builder, context, name, nameSuffix);
 				return builder;
 			}
 			else
 			{
 				AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FBytePropertyParams", "UECodeGen_Private::EPropertyGenFlags::Byte");
-				AppendMemberDefRef(builder, context, Enum, Exporters.CodeGen.UhtSingletonType.Registered);
+				AppendMemberDefRef(builder, context, Enum, UhtSingletonType.Registered);
 				AppendMemberDefEnd(builder, context, name, nameSuffix);
 			}
 			return builder;
@@ -293,7 +293,8 @@ namespace EpicGames.UHT.Types
 			{
 				if (UnderlyingProperty != null)
 				{
-					builder.AppendConstInitMemberDef(UnderlyingProperty, context, name, GetNameSuffix(nameSuffix, "_Underlying"), (builder) => {
+					builder.AppendConstInitMemberDef(UnderlyingProperty, context, name, GetNameSuffix(nameSuffix, "_Underlying"), (builder) =>
+					{
 						builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, "");
 					}, "0", tabs);
 				}

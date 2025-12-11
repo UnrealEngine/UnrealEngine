@@ -173,7 +173,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Sink for write requests
 		/// </summary>
-		public ChannelWriter<OutputChunk[]> RequestWriter 
+		public ChannelWriter<OutputChunk[]> RequestWriter
 			=> _channel.Writer;
 
 		/// <summary>

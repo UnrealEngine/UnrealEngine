@@ -18,7 +18,7 @@ namespace EpicGames.Core
 		/// <param name="other">The trace listener to receive the buffered output</param>
 		public void CopyTo(TraceListener other)
 		{
-			foreach(string line in _buffer.ToString().Split("\n"))
+			foreach (string line in _buffer.ToString().Split("\n"))
 			{
 				other.WriteLine(line);
 			}
@@ -30,7 +30,7 @@ namespace EpicGames.Core
 		/// <param name="message">The message to write</param>
 		public override void Write(string? message)
 		{
-			if(NeedIndent)
+			if (NeedIndent)
 			{
 				WriteIndent();
 			}

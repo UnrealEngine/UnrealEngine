@@ -112,7 +112,7 @@ namespace EpicGames.Core
 				yield return interfaceType;
 			}
 		}
-	
+
 		bool TryReadXmlDoc(Assembly assembly, [NotNullWhen(true)] out XmlDocument? xmlDoc)
 		{
 			XmlDocument? documentation;

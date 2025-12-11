@@ -368,7 +368,7 @@ namespace EpicGames.Core
 			}
 		}
 
-		static object ReadArrayPropertyValue(ref Utf8JsonReader reader)
+		static List<object?> ReadArrayPropertyValue(ref Utf8JsonReader reader)
 		{
 			List<object?> result = [];
 			while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
@@ -544,7 +544,7 @@ namespace EpicGames.Core
 			// Try to log the event
 			IEnumerable<KeyValuePair<string, object?>>? values = state as IEnumerable<KeyValuePair<string, object?>>;
 			string? format = values?.FirstOrDefault(x => x.Key.Equals(MessageTemplate.FormatPropertyName, StringComparison.Ordinal)).Value?.ToString();
-			string message = (format == null)? formatter(state, exception) : MessageTemplate.Render(format, values);
+			string message = (format == null) ? formatter(state, exception) : MessageTemplate.Render(format, values);
 			return new LogEvent(time, level, eventId, message, format, values, LogException.FromException(exception));
 		}
 

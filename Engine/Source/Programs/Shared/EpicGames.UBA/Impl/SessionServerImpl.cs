@@ -30,7 +30,7 @@ namespace EpicGames.UBA.Impl
 			_storage = storage;
 			_client = client;
 			_logger = logger;
-			_handle = SessionServerCreateInfo_Create(_storage.GetHandle(), _client.GetHandle(), _logger.GetHandle(), info.RootDirectory, info.TraceOutputFile, (byte)(info.DisableCustomAllocator?1:0), (byte)(info.LaunchVisualizer?1:0), (byte)(info.ResetCas?1:0), (byte)(info.WriteToDisk?1:0), (byte)(info.DetailedTrace?1:0), (byte)(info.AllowWaitOnMem?1:0), (byte)(info.AllowKillOnMem?1:0), (byte)(info.StoreObjFilesCompressed?1:0));
+			_handle = SessionServerCreateInfo_Create(_storage.GetHandle(), _client.GetHandle(), _logger.GetHandle(), info.RootDirectory, info.TraceOutputFile, (byte)(info.DisableCustomAllocator ? 1 : 0), (byte)(info.LaunchVisualizer ? 1 : 0), (byte)(info.ResetCas ? 1 : 0), (byte)(info.WriteToDisk ? 1 : 0), (byte)(info.DetailedTrace ? 1 : 0), (byte)(info.AllowWaitOnMem ? 1 : 0), (byte)(info.AllowKillOnMem ? 1 : 0), (byte)(info.StoreObjFilesCompressed ? 1 : 0));
 		}
 
 		#region IDisposable
@@ -197,7 +197,7 @@ namespace EpicGames.UBA.Impl
 			{
 				_trace.Dispose();
 			}
-			
+
 			if (_handle != IntPtr.Zero)
 			{
 				SessionServer_Destroy(_handle);

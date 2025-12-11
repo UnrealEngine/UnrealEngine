@@ -135,7 +135,7 @@ namespace EpicGames.AspNet
 			await _next(context);
 
 			// we limit the server timing header to 10 metrics because otherwise we risk generating very large response headers for operations that do a lot of work
-			string serverTimingValue = serverTiming.Metrics.Any() ? String.Join(",", serverTiming.Metrics.Take(10)) : "";
+			string serverTimingValue = serverTiming.Metrics.Count != 0 ? String.Join(",", serverTiming.Metrics.Take(10)) : "";
 			context.Response.AppendTrailer(
 				"Server-Timing",
 				serverTimingValue);
@@ -145,7 +145,7 @@ namespace EpicGames.AspNet
 		{
 			context.Response.OnStarting(() =>
 			{
-				if (serverTiming.Metrics.Any())
+				if (serverTiming.Metrics.Count != 0)
 				{
 					string serverTimingValue = String.Join(",", serverTiming.Metrics.Take(10));
 					context.Response.Headers.Append("Server-Timing", serverTimingValue);

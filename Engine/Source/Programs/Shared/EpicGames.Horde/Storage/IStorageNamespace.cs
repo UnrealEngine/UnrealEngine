@@ -273,7 +273,7 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		/// <param name="store">The store instance to read from</param>
 		/// <param name="refName">Ref name to use as a base path</param>
-		public static IBlobWriter CreateBlobWriter(this IStorageNamespace store, RefName refName) 
+		public static IBlobWriter CreateBlobWriter(this IStorageNamespace store, RefName refName)
 			=> store.CreateBlobWriter(refName.ToString());
 
 		#endregion

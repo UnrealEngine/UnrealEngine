@@ -160,7 +160,7 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public override bool CanConvertFrom(ITypeDescriptorContext? context, Type? sourceType)
 		{
-			return 
+			return
 				sourceType == typeof(byte[]) ||
 				sourceType == typeof(Memory<byte>) ||
 				sourceType == typeof(ReadOnlyMemory<byte>) ||

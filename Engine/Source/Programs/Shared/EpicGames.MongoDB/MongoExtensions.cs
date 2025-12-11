@@ -26,7 +26,7 @@ namespace EpicGames.MongoDB
 			{
 				query = query.Skip(index.Value);
 			}
-			if(count != null)
+			if (count != null)
 			{
 				query = query.Limit(count.Value);
 			}

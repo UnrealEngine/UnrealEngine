@@ -85,7 +85,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public void Dispose()
 		{
-			if(_message != null)
+			if (_message != null)
 			{
 				Log.PopStatus();
 				_message = null!;

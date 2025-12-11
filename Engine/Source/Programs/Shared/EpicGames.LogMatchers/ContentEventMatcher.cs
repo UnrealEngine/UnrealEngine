@@ -17,10 +17,10 @@ namespace EpicGames.LogMatchers
 		static readonly Regex s_pattern = new Regex(
 			@"^\s*" +
 			@"(?:\[[\d\.\-: ]+\])*" +
-			@"(?<channel>[a-zA-Z0-9]+):\s+" + 
-			@"(?<severity>Error:|Warning:)\s+" + 
-			@"(?:\[AssetLog\] )?" + 
-			@"(?<asset>(?:[a-zA-Z]:)?[^:]+(?:.uasset|.umap)):\s*" + 
+			@"(?<channel>[a-zA-Z0-9]+):\s+" +
+			@"(?<severity>Error:|Warning:)\s+" +
+			@"(?:\[AssetLog\] )?" +
+			@"(?<asset>(?:[a-zA-Z]:)?[^:]+(?:.uasset|.umap)):\s*" +
 			@"(?<message>.*)");
 
 		/// <inheritdoc/>
@@ -40,7 +40,7 @@ namespace EpicGames.LogMatchers
 					builder.AnnotateAsset(match.Groups["asset"]);
 					builder.Annotate(match.Groups["message"], LogEventMarkup.Message);
 
-					while(builder.IsNextLineHanging())
+					while (builder.IsNextLineHanging())
 					{
 						builder.MoveNext();
 					}

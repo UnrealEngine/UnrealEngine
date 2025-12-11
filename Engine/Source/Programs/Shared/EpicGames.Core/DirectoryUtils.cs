@@ -39,7 +39,7 @@ namespace EpicGames.Core
 					{
 						foreach (DirectoryInfo childInfo in parentInfo.EnumerateDirectories())
 						{
-							if (String.Equals(childInfo.Name, info.Name, DirectoryReference.Comparison))
+							if (String.Equals(childInfo.Name, info.Name, FileSystemReference.Comparison))
 							{
 								return childInfo;
 							}

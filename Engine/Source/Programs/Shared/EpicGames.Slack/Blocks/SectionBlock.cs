@@ -65,7 +65,7 @@ namespace EpicGames.Slack.Blocks
 		/// </summary>
 		public static void AddSection(this ISlackBlockContainer container, TextObject text)
 		{
-			SectionBlock block = new (text);
+			SectionBlock block = new(text);
 			container.Blocks.Add(block);
 		}
 
@@ -76,7 +76,7 @@ namespace EpicGames.Slack.Blocks
 		/// </summary>
 		public static void AddSection(this ISlackBlockContainer container, List<TextObject> fields)
 		{
-			SectionBlock block = new (fields);
+			SectionBlock block = new(fields);
 			container.Blocks.Add(block);
 		}
 	}

@@ -35,9 +35,9 @@ namespace UnrealBuildBase
 			return DirectoryItem.GetItemByDirectoryReference(Directory).EnumerateDirectories().Select(x => x.Location);
 		}
 
-        public static void InvalidateCachedDirectory(DirectoryReference Directory)
-        {
+		public static void InvalidateCachedDirectory(DirectoryReference Directory)
+		{
 			DirectoryItem.GetItemByDirectoryReference(Directory).ResetCachedInfo();
-        }
+		}
 	}
 }

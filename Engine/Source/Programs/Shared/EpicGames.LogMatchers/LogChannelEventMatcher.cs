@@ -32,8 +32,8 @@ namespace EpicGames.LogMatchers
 				LogEventBuilder builder = new LogEventBuilder(input);
 				builder.Annotate(match.Groups["channel"], LogEventMarkup.Channel);
 				builder.Annotate(match.Groups["severity"], LogEventMarkup.Severity);
-				
-				while(builder.IsNextLineHanging())
+
+				while (builder.IsNextLineHanging())
 				{
 					builder.MoveNext();
 				}
@@ -46,7 +46,7 @@ namespace EpicGames.LogMatchers
 				};
 
 				return builder.ToMatch(LogEventPriority.Low, level, KnownLogEvents.Engine_LogChannel);
-				
+
 			}
 			return null;
 		}

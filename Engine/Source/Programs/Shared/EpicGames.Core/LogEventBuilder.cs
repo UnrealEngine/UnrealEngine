@@ -284,7 +284,7 @@ namespace EpicGames.Core
 			_properties.Add(name, span);
 
 			_spans ??= [];
-			for(int insertIdx = _spans.Count; ;insertIdx--)
+			for (int insertIdx = _spans.Count; ; insertIdx--)
 			{
 				if (insertIdx == 0 || _spans[insertIdx - 1]._offset < offset)
 				{

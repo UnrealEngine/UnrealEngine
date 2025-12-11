@@ -152,7 +152,7 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public IMemoryOwner<byte> Alloc(int minSize, object? tag) => new Allocation(this, minSize);
 	}
-	
+
 	/// <summary>
 	/// Implementation of <see cref="IMemoryAllocator{Byte}"/> which returns memory backed by memory mapped files
 	/// </summary>

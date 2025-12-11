@@ -67,7 +67,7 @@ namespace EpicGames.Core
 		/// Base directory for all matched files
 		/// </summary>
 		public DirectoryReference BaseDirectory { get; }
-		
+
 		/// <summary>
 		/// List of tokens in the pattern. Every second token is a wildcard, other tokens are string fragments. Always has an odd number of elements. Path separators are normalized to the host platform format.
 		/// </summary>
@@ -92,24 +92,24 @@ namespace EpicGames.Core
 		{
 			// Normalize the path separators
 			StringBuilder text = new StringBuilder(pattern);
-			if(Path.DirectorySeparatorChar != '\\')
+			if (Path.DirectorySeparatorChar != '\\')
 			{
 				text.Replace('\\', Path.DirectorySeparatorChar);
 			}
-			if(Path.DirectorySeparatorChar != '/')
+			if (Path.DirectorySeparatorChar != '/')
 			{
 				text.Replace('/', Path.DirectorySeparatorChar);
 			}
 
 			// Find the base directory, stopping when we hit a wildcard. The source directory must end with a path specification.
 			int baseDirectoryLen = 0;
-			for(int idx = 0; idx < text.Length; idx++)
+			for (int idx = 0; idx < text.Length; idx++)
 			{
-				if(text[idx] == Path.DirectorySeparatorChar)
+				if (text[idx] == Path.DirectorySeparatorChar)
 				{
 					baseDirectoryLen = idx + 1;
 				}
-				else if(text[idx] == '?' || text[idx] == '*' || (idx + 2 < text.Length && text[idx] == '.' && text[idx + 1] == '.' && text[idx + 2] == '.'))
+				else if (text[idx] == '?' || text[idx] == '*' || (idx + 2 < text.Length && text[idx] == '.' && text[idx + 1] == '.' && text[idx + 2] == '.'))
 				{
 					break;
 				}
@@ -121,12 +121,12 @@ namespace EpicGames.Core
 			// Convert any directory wildcards ("...") into complete directory wildcards ("\\...\\"). We internally treat use "...\\" as the wildcard 
 			// token so we can correctly match zero directories. Patterns such as "foo...bar" should require at least one directory separator, so 
 			// should be converted to "foo*\\...\\*bar".
-			for(int idx = baseDirectoryLen; idx < text.Length; idx++)
+			for (int idx = baseDirectoryLen; idx < text.Length; idx++)
 			{
-				if(text[idx] == '.' && text[idx + 1] == '.' && text[idx + 2] == '.')
+				if (text[idx] == '.' && text[idx + 1] == '.' && text[idx + 2] == '.')
 				{
 					// Insert a directory separator before
-					if(idx > baseDirectoryLen && text[idx - 1] != Path.DirectorySeparatorChar)
+					if (idx > baseDirectoryLen && text[idx - 1] != Path.DirectorySeparatorChar)
 					{
 						text.Insert(idx++, '*');
 						text.Insert(idx++, Path.DirectorySeparatorChar);
@@ -136,7 +136,7 @@ namespace EpicGames.Core
 					idx += 3;
 
 					// Insert a directory separator after
-					if(idx == text.Length || text[idx] != Path.DirectorySeparatorChar)
+					if (idx == text.Length || text[idx] != Path.DirectorySeparatorChar)
 					{
 						text.Insert(idx++, Path.DirectorySeparatorChar);
 						text.Insert(idx++, '*');
@@ -147,15 +147,15 @@ namespace EpicGames.Core
 			// Parse the tokens
 			List<string> tokens = [];
 			int lastIdx = baseDirectoryLen;
-			for(int idx = baseDirectoryLen; idx < text.Length; idx++)
+			for (int idx = baseDirectoryLen; idx < text.Length; idx++)
 			{
-				if(text[idx] == '?' || text[idx] == '*')
+				if (text[idx] == '?' || text[idx] == '*')
 				{
 					tokens.Add(text.ToString(lastIdx, idx - lastIdx));
 					tokens.Add(text.ToString(idx, 1));
 					lastIdx = idx + 1;
 				}
-				else if(idx - 3 >= baseDirectoryLen && text[idx] == Path.DirectorySeparatorChar && text[idx - 1] == '.' && text[idx - 2] == '.' && text[idx - 3] == '.')
+				else if (idx - 3 >= baseDirectoryLen && text[idx] == Path.DirectorySeparatorChar && text[idx - 1] == '.' && text[idx - 2] == '.' && text[idx - 3] == '.')
 				{
 					tokens.Add(text.ToString(lastIdx, idx - 3 - lastIdx));
 					tokens.Add(text.ToString(idx - 3, 4));
@@ -172,18 +172,18 @@ namespace EpicGames.Core
 		/// <returns>Pattern which matches a directory</returns>
 		public FilePattern AsDirectoryPattern()
 		{
-			if(ContainsWildcards())
+			if (ContainsWildcards())
 			{
 				return this;
 			}
 			else
 			{
 				StringBuilder pattern = new StringBuilder();
-				foreach(string token in Tokens)
+				foreach (string token in Tokens)
 				{
 					pattern.Append(token);
 				}
-				if(pattern.Length > 0)
+				if (pattern.Length > 0)
 				{
 					pattern.Append(Path.DirectorySeparatorChar);
 				}
@@ -199,7 +199,7 @@ namespace EpicGames.Core
 		/// <returns>Location of the referenced file</returns>
 		public FileReference GetSingleFile()
 		{
-			if(Tokens.Count == 1)
+			if (Tokens.Count == 1)
 			{
 				return FileReference.Combine(BaseDirectory, Tokens[0]);
 			}
@@ -236,15 +236,15 @@ namespace EpicGames.Core
 		public bool IsCompatibleWith(FilePattern other)
 		{
 			// Check there are the same number of tokens in each pattern
-			if(Tokens.Count != other.Tokens.Count)
+			if (Tokens.Count != other.Tokens.Count)
 			{
 				return false;
 			}
 
 			// Check all the wildcard tokens match
-			for(int idx = 1; idx < Tokens.Count; idx += 2)
+			for (int idx = 1; idx < Tokens.Count; idx += 2)
 			{
-				if(Tokens[idx] != other.Tokens[idx])
+				if (Tokens[idx] != other.Tokens[idx])
 				{
 					return false;
 				}
@@ -260,14 +260,14 @@ namespace EpicGames.Core
 		{
 			StringBuilder pattern = new StringBuilder("^");
 			pattern.Append(Regex.Escape(Tokens[0]));
-			for(int idx = 1; idx < Tokens.Count; idx += 2)
+			for (int idx = 1; idx < Tokens.Count; idx += 2)
 			{
 				// Append the wildcard expression
-				if(Tokens[idx] == "?")
+				if (Tokens[idx] == "?")
 				{
 					pattern.Append("([^\\/])");
 				}
-				else if(Tokens[idx] == "*")
+				else if (Tokens[idx] == "*")
 				{
 					pattern.Append("([^\\/]*)");
 				}
@@ -290,13 +290,13 @@ namespace EpicGames.Core
 		public string GetRegexReplacementPattern()
 		{
 			StringBuilder pattern = new StringBuilder();
-			for(int idx = 0;;idx += 2)
+			for (int idx = 0; ; idx += 2)
 			{
 				// Append the escaped replacement character
 				pattern.Append(Tokens[idx].Replace("$", "$$", StringComparison.Ordinal));
 
 				// Check if we've reached the end of the string
-				if(idx == Tokens.Count - 1)
+				if (idx == Tokens.Count - 1)
 				{
 					break;
 				}
@@ -316,28 +316,28 @@ namespace EpicGames.Core
 		public static Dictionary<FileReference, FileReference> CreateMapping(HashSet<FileReference>? files, ref FilePattern sourcePattern, ref FilePattern targetPattern)
 		{
 			// If the source pattern ends in a directory separator, or a set of input files are specified and it doesn't contain wildcards, treat it as a full directory match
-			if(sourcePattern.EndsWithDirectorySeparator())
+			if (sourcePattern.EndsWithDirectorySeparator())
 			{
 				sourcePattern = new FilePattern(sourcePattern.BaseDirectory, String.Join("", sourcePattern.Tokens) + "...");
 			}
-			else if(files != null)
+			else if (files != null)
 			{
 				sourcePattern = sourcePattern.AsDirectoryPattern();
 			}
 
 			// If we have multiple potential source files, but no wildcards in the output pattern, assume it's a directory and append the pattern from the source.
-			if(sourcePattern.ContainsWildcards() && !targetPattern.ContainsWildcards())
+			if (sourcePattern.ContainsWildcards() && !targetPattern.ContainsWildcards())
 			{
 				StringBuilder newPattern = new StringBuilder();
-				foreach(string token in targetPattern.Tokens)
+				foreach (string token in targetPattern.Tokens)
 				{
 					newPattern.Append(token);
 				}
-				if(newPattern.Length > 0 && newPattern[^1] != Path.DirectorySeparatorChar)
+				if (newPattern.Length > 0 && newPattern[^1] != Path.DirectorySeparatorChar)
 				{
 					newPattern.Append(Path.DirectorySeparatorChar);
 				}
-				foreach(string token in sourcePattern.Tokens)
+				foreach (string token in sourcePattern.Tokens)
 				{
 					newPattern.Append(token);
 				}
@@ -345,17 +345,17 @@ namespace EpicGames.Core
 			}
 
 			// If the target pattern ends with a directory separator, treat it as a full directory match if it has wildcards, or a copy of the source pattern if not
-			if(targetPattern.EndsWithDirectorySeparator())
+			if (targetPattern.EndsWithDirectorySeparator())
 			{
 				targetPattern = new FilePattern(targetPattern.BaseDirectory, String.Join("", targetPattern.Tokens) + "...");
 			}
 
 			// Handle the case where source and target pattern are both individual files
 			Dictionary<FileReference, FileReference> targetFileToSourceFile = [];
-			if(sourcePattern.ContainsWildcards() || targetPattern.ContainsWildcards())
+			if (sourcePattern.ContainsWildcards() || targetPattern.ContainsWildcards())
 			{
 				// Check the two patterns are compatible
-				if(!sourcePattern.IsCompatibleWith(targetPattern))
+				if (!sourcePattern.IsCompatibleWith(targetPattern))
 				{
 					throw new FilePatternException($"File patterns '{sourcePattern}' and '{targetPattern}' do not have matching wildcards");
 				}
@@ -366,7 +366,7 @@ namespace EpicGames.Core
 
 				// Apply it to the source directory
 				List<FileReference> sourceFiles;
-				if(files == null)
+				if (files == null)
 				{
 					sourceFiles = filter.ApplyToDirectory(sourcePattern.BaseDirectory, true);
 				}
@@ -381,7 +381,7 @@ namespace EpicGames.Core
 				// Get the source and target regexes
 				string sourceRegex = sourcePattern.GetRegexPattern();
 				string targetRegex = targetPattern.GetRegexReplacementPattern();
-				for(int idx = 0; idx < sourceFiles.Count; idx++)
+				for (int idx = 0; idx < sourceFiles.Count; idx++)
 				{
 					string sourceRelativePath = sourceFiles[idx].MakeRelativeTo(sourcePattern.BaseDirectory);
 					string targetRelativePath = Regex.Replace(sourceRelativePath, sourceRegex, targetRegex);
@@ -389,10 +389,10 @@ namespace EpicGames.Core
 				}
 
 				// Add them to the output map
-				for(int idx = 0; idx < targetFiles.Length; idx++)
+				for (int idx = 0; idx < targetFiles.Length; idx++)
 				{
 					FileReference? existingSourceFile;
-					if(targetFileToSourceFile.TryGetValue(targetFiles[idx], out existingSourceFile) && existingSourceFile != sourceFiles[idx])
+					if (targetFileToSourceFile.TryGetValue(targetFiles[idx], out existingSourceFile) && existingSourceFile != sourceFiles[idx])
 					{
 						throw new FilePatternException($"Output file '{targetFiles[idx]}' is mapped from '{existingSourceFile}' and '{sourceFiles[idx]}'");
 					}
@@ -403,7 +403,7 @@ namespace EpicGames.Core
 			{
 				// Just copy a single file
 				FileReference sourceFile = sourcePattern.GetSingleFile();
-				if(FileReference.Exists(sourceFile))
+				if (FileReference.Exists(sourceFile))
 				{
 					FileReference targetFile = targetPattern.GetSingleFile();
 					targetFileToSourceFile[targetFile] = sourceFile;
@@ -415,9 +415,9 @@ namespace EpicGames.Core
 			}
 
 			// Check that no source file is also destination file
-			foreach(FileReference sourceFile in targetFileToSourceFile.Values)
+			foreach (FileReference sourceFile in targetFileToSourceFile.Values)
 			{
-				if(targetFileToSourceFile.ContainsKey(sourceFile))
+				if (targetFileToSourceFile.ContainsKey(sourceFile))
 				{
 					throw new FilePatternException($"'{sourceFile}' is listed as a source and target file");
 				}
@@ -436,13 +436,13 @@ namespace EpicGames.Core
 		public static List<FileReference> CheckInputFiles(IEnumerable<FileReference> inputFiles, DirectoryReference baseDirectory)
 		{
 			List<FileReference> files = [];
-			foreach(FileReference inputFile in inputFiles)
+			foreach (FileReference inputFile in inputFiles)
 			{
-				if(!inputFile.IsUnderDirectory(baseDirectory))
+				if (!inputFile.IsUnderDirectory(baseDirectory))
 				{
 					throw new FilePatternSourceFileNotUnderBaseDirException($"Source file '{inputFile}' is not under '{baseDirectory}'");
 				}
-				else if(!FileReference.Exists(inputFile))
+				else if (!FileReference.Exists(inputFile))
 				{
 					throw new FilePatternSourceFileMissingException($"Source file '{inputFile}' does not exist");
 				}

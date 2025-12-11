@@ -84,7 +84,7 @@ namespace EpicGames.Horde
 				.OrResult(x => (x.StatusCode >= HttpStatusCode.InternalServerError && x.StatusCode != HttpStatusCode.ServiceUnavailable) || x.StatusCode == HttpStatusCode.RequestTimeout)
 				.WaitAndRetryAsync(retryTimes, OnTimeoutAsync);
 		}
-		
+
 		/// <summary>
 		/// Create a default retry policy 
 		/// </summary>
@@ -92,8 +92,8 @@ namespace EpicGames.Horde
 		{
 			return HttpPolicyExtensions
 				.HandleTransientHttpError()
-				.Or<TaskCanceledException>(ex => 
-					ex.InnerException is TimeoutException && 
+				.Or<TaskCanceledException>(ex =>
+					ex.InnerException is TimeoutException &&
 					ex.InnerException.Message.Contains("ConnectTimeout", StringComparison.Ordinal))
 				.OrResult(response => response.StatusCode == HttpStatusCode.ServiceUnavailable)
 				.WaitAndRetryAsync(6, retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)));

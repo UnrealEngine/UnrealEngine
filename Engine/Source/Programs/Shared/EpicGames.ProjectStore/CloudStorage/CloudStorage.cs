@@ -171,8 +171,8 @@ namespace EpicGames.ProjectStore
 			}
 
 			string namespaceId = components[0];
-			string bucketId = components[1];	
-			string buildId = components[2];	
+			string bucketId = components[1];
+			string buildId = components[2];
 
 			optionsOverride ??= new CloudBuildOptionsOverride();
 			optionsOverride.DefaultHost = uri.GetLeftPart(UriPartial.Authority);
@@ -196,7 +196,7 @@ namespace EpicGames.ProjectStore
 			string zenFolderPath = downloadOptions?.ZenStateFolder != null ? $"--zen-folder-path={downloadOptions.ZenStateFolder.FullName} " : "";
 
 			string wildcardOption = includeFiles == null ? "" : $"--wildcard \"{String.Join(';', includeFiles.Select(p => ToZenWildcard(outputDir, p)))}\"";
-			string excludeOption =  excludeFiles == null ? "" : $"--exclude-wildcard \"{String.Join(';', excludeFiles.Select(p => ToZenWildcard(outputDir, p)))}\"";
+			string excludeOption = excludeFiles == null ? "" : $"--exclude-wildcard \"{String.Join(';', excludeFiles.Select(p => ToZenWildcard(outputDir, p)))}\"";
 			// pass the access token via environment variable to avoid showing it on the cli
 			string cmdline = $"{traceOption}builds download {_options.Value.GetHostCliArgs(optionsOverride)} --namespace {ns} --bucket {bucketId} {wildcardOption} {excludeOption} {allowMultipartOption} {append} {http2Options} {boostWorkersOption} {boostWorkerMemoryOption} {zenFolderPath} \"{outputDir}\" {buildId}";
 
@@ -321,7 +321,7 @@ namespace EpicGames.ProjectStore
 					{
 						commit = commitField.AsString();
 					}
-					
+
 					yield return new FindBuildResponse(buildName, buildId, bucketId, commit, createdAt, metadata);
 				}
 			}
@@ -373,7 +373,7 @@ namespace EpicGames.ProjectStore
 
 			return FindBuildsAsync(regex, query, searchOptions, optionsOverride, cancellationToken);
 		}
-		
+
 		/// <inheritdoc />
 		public IEnumerable<FindBuildResponse> FindBuilds(string project, string? type, string? branch, CbObject query, CloudBuildSearchOptions? searchOptions = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default(CancellationToken))
 		{
@@ -569,7 +569,7 @@ namespace EpicGames.ProjectStore
 				// increasingly long time to wait before retrying
 				int[] waitDurationSeconds = [60, 300, 900];
 				int waitDuration = waitDurationSeconds[retryAttempt];
-				
+
 				ZenExitCodes zenExitCode = AsZenExitCodeValue(exitCode);
 				// retry on zen exit codes that indicate transient issues
 				if (zenExitCode is ZenExitCodes.HttpServiceUnavailable or ZenExitCodes.HttpBadGateway or ZenExitCodes.HttpGatewayTimeout)
@@ -633,7 +633,7 @@ namespace EpicGames.ProjectStore
 					Console.WriteLine(line);
 				}
 			}
-	
+
 			cancellationToken.ThrowIfCancellationRequested();
 
 			await managedProcess.WaitForExitAsync(cancellationToken);

@@ -36,7 +36,7 @@ public static class KnownPropertyNames
 	/// Whether the agent is a .NET self-contained app
 	/// </summary>
 	public const string SelfContained = "SelfContained";
-	
+
 	/// <summary>
 	/// Self-reported tool ID of an agent. Used by the server when pushing updates to select the correct tool package.
 	/// </summary>
@@ -51,7 +51,7 @@ public static class KnownPropertyNames
 	/// Pools requested by the agent to join when registering with server
 	/// </summary>
 	public const string RequestedPools = "RequestedPools";
-	
+
 	/// <summary>
 	/// The total size of storage space on drive, in bytes
 	/// </summary>
@@ -66,12 +66,12 @@ public static class KnownPropertyNames
 	/// IP address used for sending compute task payloads
 	/// </summary>
 	public const string ComputeIp = "ComputeIp";
-		
+
 	/// <summary>
 	/// Port used for sending compute task payloads
 	/// </summary>
 	public const string ComputePort = "ComputePort";
-	
+
 	/// <summary>
 	/// Protocol version for compute task payloads
 	/// </summary>
@@ -86,23 +86,23 @@ public static class KnownPropertyNames
 	/// AWS: Instance type
 	/// </summary>
 	public const string AwsInstanceType = "aws-instance-type";
-	
+
 	/// <summary>
 	/// Whether the Wine compatibility layer is enabled (for running Windows applications on Linux)
 	/// </summary>
 	public const string WineEnabled = "WineEnabled";
-	
+
 	/// <summary>
 	/// Whether the agent is trusted (boolean)
 	/// </summary>
 	public const string Trusted = "Trusted";
-	
+
 	/// <summary>
 	/// Whether the agent want to receive software updates from the server (boolean)
 	/// In some cases, an external script/process will take care of updating the agent (for example, Unreal Toolbox)
 	/// </summary>
 	public const string AutoUpdate = "AutoUpdate";
-	
+
 	/// <summary>
 	/// ID of current lease
 	/// </summary>

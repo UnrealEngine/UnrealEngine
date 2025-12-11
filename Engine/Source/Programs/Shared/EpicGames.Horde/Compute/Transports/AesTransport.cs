@@ -19,12 +19,12 @@ public sealed class AesTransport : ComputeTransport
 	/// Length of the required encryption key. 
 	/// </summary>
 	public const int KeyLength = 32;
-	
+
 	/// <summary>
 	/// Length of the nonce. This should be a cryptographically random number, and does not have to be secret.
 	/// </summary>
 	public const int NonceLength = 12;
-	
+
 	private const int TagSize = 16; // AES-GCM tag size in bytes
 	private const int BufferLength = sizeof(int); // Length of buffer stored as int
 	private const int HeaderLength = BufferLength + NonceLength;
@@ -48,7 +48,7 @@ public sealed class AesTransport : ComputeTransport
 		_inner = inner;
 		_leaveInnerOpen = leaveInnerOpen;
 		_remainingData = new MemoryStream(readBufferSize);
-		
+
 		if (key.Length != KeyLength)
 		{
 			throw new ArgumentException("Key must be 32 bytes", nameof(key)); // AES-256
@@ -56,13 +56,13 @@ public sealed class AesTransport : ComputeTransport
 
 		_aes = new AesGcm(key.ToArray(), TagSize);
 	}
-	
+
 	/// <summary>
 	/// Create a random key for this transport
 	/// </summary>
 	/// <returns>A cryptographically random key</returns>
 	public static byte[] CreateKey() => RandomNumberGenerator.GetBytes(KeyLength);
-	
+
 	/// <inheritdoc/>
 	public override async ValueTask SendAsync(ReadOnlySequence<byte> buffer, CancellationToken cancellationToken)
 	{
@@ -70,22 +70,22 @@ public sealed class AesTransport : ComputeTransport
 		try
 		{
 			int bufferLength = (int)buffer.Length;
-			
+
 			// Message format: [length (4 bytes)][nonce (12 bytes)][encrypted data][tag (16 bytes)]
 			int messageSize = HeaderLength + bufferLength + TagSize;
 			byte[] message = new byte[messageSize];
 			BitConverter.TryWriteBytes(message.AsSpan(0, BufferLength), bufferLength);
 			RandomNumberGenerator.Fill(message.AsSpan(BufferLength, NonceLength));
-			
+
 			// Copy sequence to contiguous array for encryption
 			byte[] plaintext = buffer.ToArray();
-			
+
 			_aes.Encrypt(
 				message.AsSpan(BufferLength, NonceLength),
 				plaintext,
 				message.AsSpan(HeaderLength, bufferLength),
 				message.AsSpan(HeaderLength + bufferLength, TagSize));
-			
+
 			await _inner.SendAsync(message, cancellationToken);
 		}
 		finally
@@ -93,7 +93,7 @@ public sealed class AesTransport : ComputeTransport
 			_sendSemaphore.Release();
 		}
 	}
-	
+
 	/// <inheritdoc/>
 	public override async ValueTask<int> RecvAsync(Memory<byte> buffer, CancellationToken cancellationToken)
 	{
@@ -105,7 +105,7 @@ public sealed class AesTransport : ComputeTransport
 			{
 				int bytesToCopyFromPrev = Math.Min((int)(_remainingData.Length - _remainingData.Position), buffer.Length);
 				_remainingData.Read(buffer.Span[..bytesToCopyFromPrev]); // TODO: Check actual bytes read
-				
+
 				// If we've consumed all data, reset or dispose the stream
 				if (_remainingData.Position >= _remainingData.Length)
 				{
@@ -114,21 +114,21 @@ public sealed class AesTransport : ComputeTransport
 
 				return bytesToCopyFromPrev;
 			}
-			
+
 			byte[] headerData = new byte[HeaderLength];
 			await _inner.RecvFullAsync(headerData, cancellationToken);
 			int bufferLength = BitConverter.ToInt32(headerData.AsSpan(0, BufferLength));
-			
+
 			const int MaxMessageSize = 100 * 1024 * 1024; // 100 MB
 			if (bufferLength is <= 0 or > MaxMessageSize)
 			{
 				throw new InvalidDataException($"Invalid or too large frame length: {bufferLength}");
 			}
-			
+
 			// Once we know the buffer size, read the encrypted data from underlying transport
 			byte[] encryptedBuffer = new byte[bufferLength + TagSize]; // TODO: Use shared buffer
 			await _inner.RecvFullAsync(encryptedBuffer, cancellationToken);
-			
+
 			// Decrypt the message
 			byte[] plaintext = new byte[bufferLength]; // TODO: Use shared buffer
 			try
@@ -143,11 +143,11 @@ public sealed class AesTransport : ComputeTransport
 			{
 				throw new InvalidDataException("Decryption failed - data may be corrupted or tampered with");
 			}
-			
+
 			// Copy decrypted data to the output buffer which be smaller than actual decrypted buffer
 			int bytesToCopy = Math.Min(plaintext.Length, buffer.Length);
 			plaintext.AsSpan(0, bytesToCopy).CopyTo(buffer.Span);
-			
+
 			// Store remaining data for next receive call, if any
 			if (bytesToCopy < bufferLength)
 			{
@@ -155,7 +155,7 @@ public sealed class AesTransport : ComputeTransport
 				_remainingData.Write(plaintext.AsSpan(bytesToCopy, bufferLength - bytesToCopy));
 				_remainingData.Position = 0;
 			}
-			
+
 			return bytesToCopy;
 		}
 		finally
@@ -163,13 +163,13 @@ public sealed class AesTransport : ComputeTransport
 			_recvSemaphore.Release();
 		}
 	}
-	
+
 	/// <inheritdoc/>
 	public override ValueTask MarkCompleteAsync(CancellationToken cancellationToken)
 	{
 		return _inner.MarkCompleteAsync(cancellationToken);
 	}
-	
+
 	/// <inheritdoc/>
 	public override async ValueTask DisposeAsync()
 	{
@@ -179,7 +179,7 @@ public sealed class AesTransport : ComputeTransport
 			_aes.Dispose();
 			_sendSemaphore.Dispose();
 			_recvSemaphore.Dispose();
-			
+
 			if (!_leaveInnerOpen)
 			{
 				await _inner.DisposeAsync();

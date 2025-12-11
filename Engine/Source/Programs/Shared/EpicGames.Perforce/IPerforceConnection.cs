@@ -21,7 +21,7 @@ namespace EpicGames.Perforce
 		/// Logger for this connection
 		/// </summary>
 		ILogger Logger { get; }
-		
+
 		/// <summary>
 		/// Tracer for this connection
 		/// </summary>

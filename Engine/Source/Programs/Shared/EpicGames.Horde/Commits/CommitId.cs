@@ -163,7 +163,7 @@ namespace EpicGames.Horde.Commits
 		/// Creates a commit it from a Perforce changelist number. Temporary helper method for migration purposes.
 		/// </summary>
 		public static new CommitIdWithOrder? FromPerforceChange(int? change)
-			=> (change == null) ? null : CommitIdWithOrder.FromPerforceChange(change.Value);
+			=> (change == null) ? null : FromPerforceChange(change.Value);
 
 		/// <inheritdoc/>
 		public override bool Equals(object? obj)

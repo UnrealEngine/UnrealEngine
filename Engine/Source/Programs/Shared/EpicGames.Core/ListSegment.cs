@@ -84,11 +84,11 @@ namespace EpicGames.Core
 		/// <param name="offset">Offset for the start of the segment</param>
 		public ListSegment<T> Slice(int offset)
 		{
-			if(offset < 0)
+			if (offset < 0)
 			{
 				throw new ArgumentException("Offset may not be negative", nameof(offset));
 			}
-			if(offset > Count)
+			if (offset > Count)
 			{
 				throw new ArgumentException("Offset may not exceed the length of the existing segment", nameof(offset));
 			}
@@ -102,19 +102,19 @@ namespace EpicGames.Core
 		/// <param name="count">Number of elements to include</param>
 		public ListSegment<T> Slice(int offset, int count)
 		{
-			if(offset < 0)
+			if (offset < 0)
 			{
 				throw new ArgumentException("Offset may not be negative", nameof(offset));
 			}
-			if(offset > Count)
+			if (offset > Count)
 			{
 				throw new ArgumentException("Offset may not exceed the length of the existing segment", nameof(offset));
 			}
-			if(count < 0)
+			if (count < 0)
 			{
 				throw new ArgumentException("Count may not be negative", nameof(count));
 			}
-			if(offset + count > Count)
+			if (offset + count > Count)
 			{
 				throw new ArgumentException("Offset plus count may not exceed the length of the segment", nameof(count));
 			}

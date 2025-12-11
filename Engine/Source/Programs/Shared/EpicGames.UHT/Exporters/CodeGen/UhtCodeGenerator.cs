@@ -208,7 +208,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			FastArraySerializer = Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FFastArraySerializer") as UhtScriptStruct;
 
 			// Perform some startup initialization to compute things we need over and over again
-			
+
 			if (Session.GoWide)
 			{
 				Parallel.ForEach(Factory.Session.Modules, module =>

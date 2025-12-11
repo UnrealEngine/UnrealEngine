@@ -100,7 +100,7 @@ namespace EpicGames.UHT.Tokenizer
 				}
 				else
 				{
-					return new ReadOnlySpan<StringView>(UhtTokenBufferReader.s_emptyComments);
+					return new ReadOnlySpan<StringView>(s_emptyComments);
 				}
 			}
 		}

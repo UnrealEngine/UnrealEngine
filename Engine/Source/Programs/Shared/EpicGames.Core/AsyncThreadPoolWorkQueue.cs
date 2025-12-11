@@ -18,17 +18,17 @@ public sealed class AsyncThreadPoolWorkQueue : IDisposable
 	/// Object used for controlling access to updating _lockObject
 	/// </summary>
 	private readonly object _lockObject = new();
-	
+
 	/// <summary>
 	/// Event which indicates whether the queue is empty.
 	/// </summary>
 	private readonly ManualResetEvent _emptyEvent = new(true);
-	
+
 	/// <summary>
 	/// Number of concurrent workers that will process tasks
 	/// </summary>
 	private readonly int _numWorkers;
-	
+
 	/// <summary>
 	/// Number of tasks remaining in the queue. This is updated in an atomic way.
 	/// </summary>
@@ -38,7 +38,7 @@ public sealed class AsyncThreadPoolWorkQueue : IDisposable
 	/// Channel used as the queue for tasks
 	/// </summary>
 	readonly Channel<Func<CancellationToken, Task>> _tasks = Channel.CreateUnbounded<Func<CancellationToken, Task>>();
-	
+
 	/// <summary>
 	/// Constructor
 	/// </summary>
@@ -47,7 +47,7 @@ public sealed class AsyncThreadPoolWorkQueue : IDisposable
 	{
 		_numWorkers = numWorkers;
 	}
-	
+
 	/// <summary>
 	/// Dispose
 	/// </summary>
@@ -80,7 +80,7 @@ public sealed class AsyncThreadPoolWorkQueue : IDisposable
 		{
 			return;
 		}
-		
+
 		List<Task> tasks = [];
 		for (int i = 0; i < _numWorkers; i++)
 		{
@@ -118,7 +118,7 @@ public sealed class AsyncThreadPoolWorkQueue : IDisposable
 			}
 		}
 	}
-	
+
 	/// <summary>
 	/// When the number of outstanding tasks transitions between 0 and 1 and vice-versa, we need to set the event 
 	/// based on the actual counter. While the adjustment of the counter happens with interlocked instructions,

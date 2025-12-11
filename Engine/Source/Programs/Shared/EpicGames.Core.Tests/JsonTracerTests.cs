@@ -28,16 +28,16 @@ namespace EpicGames.Core.Tests
 
 			Assert.AreEqual(2, tracer.GetFinishedSpans().Count);
 		}
-		
+
 		[TestMethod]
 		public void SpansWithTags()
 		{
 			JsonTracer tracer = new JsonTracer();
 			using (IScope scope1 = tracer.BuildSpan("bogusOp1").WithTag("age", 94).StartActive())
-			{ 
+			{
 			}
 			using (IScope scope2 = tracer.BuildSpan("bogusOp1").WithTag("foo", "bar").StartActive())
-			{ 
+			{
 			}
 
 			List<JsonTracerSpan> spans = tracer.GetFinishedSpans();
@@ -50,11 +50,11 @@ namespace EpicGames.Core.Tests
 		public void SerializeToJson()
 		{
 			JsonTracer tracer = new JsonTracer();
-			using (IScope scope1 = tracer.BuildSpan("bogusOp1").WithTag("age", 94).WithTag("foo", "bar").StartActive()) 
+			using (IScope scope1 = tracer.BuildSpan("bogusOp1").WithTag("age", 94).WithTag("foo", "bar").StartActive())
 			{
 			}
-			using (IScope scope2 = tracer.BuildSpan("bogusOp2").WithTag("Service", "myService").WithTag("Resource", "myResource").StartActive()) 
-			{ 
+			using (IScope scope2 = tracer.BuildSpan("bogusOp2").WithTag("Service", "myService").WithTag("Resource", "myResource").StartActive())
+			{
 			}
 
 			using StringWriter sw = new StringWriter();
@@ -102,7 +102,7 @@ namespace EpicGames.Core.Tests
 			{
 				using (IScope asyncChildScope = tracer.BuildSpan("AsyncChild").StartActive())
 				{
-					await Task.Run(() => 
+					await Task.Run(() =>
 					{
 						using (IScope taskChildScope = tracer.BuildSpan("TaskChild").StartActive())
 						{

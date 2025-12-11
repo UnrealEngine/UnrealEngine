@@ -13,11 +13,11 @@ namespace EpicGames.Tracing.UnrealInsights
 		public const int ThreadIdEvents = 0;
 		public const int ThreadIdInternal = 1;
 		public const int ThreadIdImportants = ThreadIdInternal;
-		
+
 		private const ushort EncodedMarker = 0x8000;
 		private const ushort PartialMarker = 0x4000;
 		private const ushort ThreadIdMask = PartialMarker - 1;
-		
+
 		public ushort PacketSize { get; private set; }
 		public ushort ThreadIdAndMarkers { get; private set; }
 		public ushort DecodedSize { get; private set; }
@@ -26,26 +26,26 @@ namespace EpicGames.Tracing.UnrealInsights
 		{
 			return _data;
 		}
-	
+
 		private TransportPacket()
 		{
 		}
-		
+
 		public bool IsEncoded()
 		{
 			return (ThreadIdAndMarkers & EncodedMarker) != 0;
 		}
-		
+
 		public bool IsPartial()
 		{
 			return (ThreadIdAndMarkers & PartialMarker) != 0;
 		}
-		
+
 		public ushort GetThreadId()
 		{
-			return (ushort) (ThreadIdAndMarkers & ThreadIdMask);
+			return (ushort)(ThreadIdAndMarkers & ThreadIdMask);
 		}
-		
+
 		public static bool IsNormalThread(ushort threadId)
 		{
 			if (threadId == ThreadIdEvents)
@@ -74,7 +74,7 @@ namespace EpicGames.Tracing.UnrealInsights
 				return @event.Size;
 			});
 			totalSize += 4; // The two uint16 writes below are included
-			
+
 			writer.Write(totalSize);
 			writer.Write(ThreadIdAndMarkers);
 

@@ -317,7 +317,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.AppendTabs(tabs).Append('{').Append(endl);
 			}
-			
+
 			if (function.Children.Count == 0)
 			{
 				return builder;
@@ -425,7 +425,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.AppendTabs(tabs).Append('}').Append(endl);
 			}
-			
+
 			return builder;
 		}
 
@@ -676,7 +676,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		#region AutoGettersSetters support
 		protected static UhtUsedDefineScopes<UhtProperty> GetAutoGetterSetterProperties(UhtClass classObj)
 		{
-			UhtUsedDefineScopes<UhtProperty> properties =  new(classObj.Properties.Where(
+			UhtUsedDefineScopes<UhtProperty> properties = new(classObj.Properties.Where(
 				x => x.PropertyExportFlags.HasAnyFlags(UhtPropertyExportFlags.GetterSpecifiedAuto | UhtPropertyExportFlags.SetterSpecifiedAuto
 				)));
 			return properties;

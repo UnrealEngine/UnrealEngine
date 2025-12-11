@@ -1318,7 +1318,7 @@ namespace EpicGames.Serialization
 				return defaultValue;
 			}
 		}
-		
+
 		/// <summary>
 		/// Access the field as a UUID. Returns a nil UUID on error.
 		/// </summary>
@@ -1606,7 +1606,7 @@ namespace EpicGames.Serialization
 		/// <param name="name"></param>
 		/// <returns></returns>
 #pragma warning disable CA1043 // Use Integral Or String Argument For Indexers
-		public CbField this[CbFieldName name] => this.FirstOrDefault(field => field.Name == name.Text) ?? CbField.Empty;
+		public CbField this[CbFieldName name] => this.FirstOrDefault(field => field.Name == name.Text) ?? Empty;
 #pragma warning restore CA1043 // Use Integral Or String Argument For Indexers
 
 		/// <summary>
@@ -2426,7 +2426,7 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Empty array constant
 		/// </summary>
-		public static CbObject Empty { get; } = CbObject.FromFieldNoCheck(new CbField(new byte[] { (byte)CbFieldType.Object, 0 }));
+		public static CbObject Empty { get; } = FromFieldNoCheck(new CbField(new byte[] { (byte)CbFieldType.Object, 0 }));
 
 		/// <summary>
 		/// The inner field object
@@ -2659,7 +2659,6 @@ namespace EpicGames.Serialization
 			writer.WriteEndObject();
 		}
 
-		
 		/// <summary>
 		/// Write this object to JSON
 		/// </summary>
@@ -2740,18 +2739,18 @@ namespace EpicGames.Serialization
 		{
 			if (!StringUtils.TryParseHexString(text, out byte[]? bytes))
 			{
-				objectId = CbObjectId.Zero;
+				objectId = Zero;
 				return false;
 			}
 			if (bytes.Length != 12)
 			{
-				objectId = CbObjectId.Zero;
+				objectId = Zero;
 				return false;
 			}
 			objectId = new CbObjectId(bytes);
 			return true;
 		}
-		
+
 		/// <summary>
 		/// Generates a new object id
 		/// </summary>

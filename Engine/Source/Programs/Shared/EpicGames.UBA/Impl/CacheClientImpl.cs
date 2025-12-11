@@ -86,7 +86,7 @@ namespace EpicGames.UBA.Impl
 		public CacheClientImpl(ISessionServer server, bool reportMissReason, string crypto, string hint)
 		{
 			_sessionServer = server;
-			_handle = CacheClient_Create(_sessionServer.GetHandle(), (byte)(reportMissReason?1:0), crypto, hint);
+			_handle = CacheClient_Create(_sessionServer.GetHandle(), (byte)(reportMissReason ? 1 : 0), crypto, hint);
 		}
 
 		public bool Connect(string host, int port, int desiredConnectionCount)
@@ -136,7 +136,7 @@ namespace EpicGames.UBA.Impl
 
 		public FetchFromCacheResult FetchFromCache(ulong rootsHandle, uint bucket, ProcessStartInfo info)
 		{
-			nint si = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, rootsHandle, (byte)(info.TrackInputs?1:0), info.LogFile ?? String.Empty, null);
+			nint si = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, rootsHandle, (byte)(info.TrackInputs ? 1 : 0), info.LogFile ?? String.Empty, null);
 			nint result = CacheClient_FetchFromCache3(_handle, rootsHandle, bucket, si);
 			ProcessStartInfo_Destroy(si);
 

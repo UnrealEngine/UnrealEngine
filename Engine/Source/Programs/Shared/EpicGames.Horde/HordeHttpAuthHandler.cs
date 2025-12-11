@@ -240,7 +240,7 @@ namespace EpicGames.Horde
 
 			lock (_lockObject)
 			{
-				if (TryGetCurrentAuthState(out AuthState? authState) && Object.Equals(authState.TokenInfo?.AccessToken, accessToken))
+				if (TryGetCurrentAuthState(out AuthState? authState) && Equals(authState.TokenInfo?.AccessToken, accessToken))
 				{
 					_currentAuthResult = null;
 				}

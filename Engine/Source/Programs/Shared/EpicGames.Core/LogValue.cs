@@ -40,7 +40,7 @@ namespace EpicGames.Core
 		/// Name to use for the type tag
 		/// </summary>
 		public string? Name { get; }
-		
+
 		/// <summary>
 		/// Constructor
 		/// </summary>

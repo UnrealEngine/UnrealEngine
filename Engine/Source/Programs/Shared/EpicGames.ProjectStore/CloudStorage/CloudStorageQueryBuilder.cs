@@ -169,7 +169,7 @@ namespace EpicGames.ProjectStore
 
 			return _generatedObject;
 		}
-		
+
 		private void WriteValue<T>(string? fieldName, T value)
 		{
 			CbConverter<T> converter = CbConverter.GetConverter<T>();

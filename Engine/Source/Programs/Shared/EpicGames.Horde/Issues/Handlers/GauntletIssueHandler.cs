@@ -165,7 +165,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		{
 			if (TryGetHash(issueEvent, out Md5Hash hash))
 			{
-				string key = $"hash:{hash}";				
+				string key = $"hash:{hash}";
 				if (!hasCallstack)
 				{
 					// add job step salt if no Callstack property was found
@@ -257,7 +257,7 @@ namespace EpicGames.Horde.Issues.Handlers
 			{
 				foreach (JsonProperty property in properties.EnumerateObject())
 				{
-					if (property.Name.StartsWith(searchType, System.StringComparison.OrdinalIgnoreCase))
+					if (property.Name.StartsWith(searchType, StringComparison.OrdinalIgnoreCase))
 					{
 						// if name is longer, check if it is a split property pattern: {name}${index}
 						if (property.Name.Length > searchType.Length && property.Name.Substring(searchType.Length, 1) != "$")
@@ -318,7 +318,7 @@ namespace EpicGames.Horde.Issues.Handlers
 				string summaryTemplate = hasCallstack ? "Automation {Meta:GauntletType} " + callstack + " {Severity} in {Meta:Node}" : "Automation {Meta:GauntletType} {Severity} in {Meta:Node}";
 
 				string gauntletType = GetEventPrefix(issueEvent.EventId!.Value);
-				IssueEventGroup issue = new IssueEventGroup($"Gauntlet:{gauntletType}",summaryTemplate, IssueChangeFilter.All);
+				IssueEventGroup issue = new IssueEventGroup($"Gauntlet:{gauntletType}", summaryTemplate, IssueChangeFilter.All);
 				issue.Events.Add(issueEvent);
 				GetHash(issueEvent, issue.Keys, issue.Metadata, hasCallstack);
 				issue.Metadata.Add("GauntletType", gauntletType);

@@ -233,15 +233,17 @@ namespace EpicGames.OIDC
 #pragma warning disable IDE1006 // Pinvoke code doesnt use the same naming conventions as C#
 	static class CryptProtectDataHelper
 	{
-		
-		[StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
-		private struct DataBlob {
+
+		[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+		private struct DataBlob
+		{
 			public int cbData;
 			public IntPtr pbData;
 		}
 
 		[Flags]
-		private enum CryptProtectFlags {
+		private enum CryptProtectFlags
+		{
 			// for remote-access situations where ui is not an option
 			// if UI was specified on protect or unprotect operation, the call
 			// will fail and GetLastError() will indicate ERROR_PASSWORD_RESTRICTION
@@ -266,7 +268,8 @@ namespace EpicGames.OIDC
 		}
 
 		[Flags]
-		private enum CryptProtectPromptFlags {
+		private enum CryptProtectPromptFlags
+		{
 			// prompt on unprotect
 			CryptprotectPromptOnUnprotect = 0x1,
 
@@ -274,8 +277,9 @@ namespace EpicGames.OIDC
 			CryptprotectPromptOnProtect = 0x2
 		}
 
-		[StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
-		private struct CryptprotectPromptstruct {
+		[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+		private struct CryptprotectPromptstruct
+		{
 			public int cbSize;
 			public CryptProtectPromptFlags dwPromptFlags;
 			public IntPtr hwndApp;
@@ -284,8 +288,8 @@ namespace EpicGames.OIDC
 
 		[
 			DllImport("Crypt32.dll",
-				SetLastError=true,
-				CharSet=System.Runtime.InteropServices.CharSet.Auto)
+				SetLastError = true,
+				CharSet = CharSet.Auto)
 		]
 		[return: MarshalAs(UnmanagedType.Bool)]
 		private static extern bool CryptProtectData(
@@ -300,8 +304,8 @@ namespace EpicGames.OIDC
 
 		[
 			DllImport("Crypt32.dll",
-				SetLastError=true,
-				CharSet=System.Runtime.InteropServices.CharSet.Auto)
+				SetLastError = true,
+				CharSet = CharSet.Auto)
 		]
 		[return: MarshalAs(UnmanagedType.Bool)]
 		private static extern bool CryptUnprotectData(
@@ -349,8 +353,7 @@ namespace EpicGames.OIDC
 				dataHandle.Free();
 				entropyHandle.Free();
 			}
-		
-		
+
 			byte[] buf = new byte[dataOut.cbData];
 			Marshal.Copy(dataOut.pbData, buf, 0, dataOut.cbData);
 			return buf;
@@ -391,8 +394,7 @@ namespace EpicGames.OIDC
 				dataHandle.Free();
 				entropyHandle.Free();
 			}
-		
-		
+
 			byte[] buf = new byte[dataOut.cbData];
 			Marshal.Copy(dataOut.pbData, buf, 0, dataOut.cbData);
 			return buf;

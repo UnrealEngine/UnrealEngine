@@ -22,7 +22,7 @@ public static class HordeRoutes
 	public static Uri JobPath(Uri hordeUrl, string jobId)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
-		
+
 		return new Uri(hordeUrl, $"job/{jobId}");
 	}
 
@@ -43,7 +43,7 @@ public static class HordeRoutes
 	{
 		Uri? url = HordeEnvVars.HordeUrl;
 		string? jobId = HordeEnvVars.JobId;
-		
+
 		ArgumentNullException.ThrowIfNull(url);
 		ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
 
@@ -62,13 +62,13 @@ public static class HordeRoutes
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
 		ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
-		
+
 		QueryStringBuilder query = new QueryStringBuilder();
 		query.Add("step", stepId);
 
 		return new Uri(hordeUrl, $"job/{jobId}?{query}");
 	}
-	
+
 	/// <summary>
 	/// Returns a <see cref="System.Uri"/> for a given Horde step with details
 	/// taken from environment variables.
@@ -88,11 +88,11 @@ public static class HordeRoutes
 		Uri? url = HordeEnvVars.HordeUrl;
 		string? jobId = HordeEnvVars.JobId;
 		string? stepId = HordeEnvVars.StepId;
-		
+
 		ArgumentNullException.ThrowIfNull(url);
 		ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
 		ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
-		
+
 		return StepPath(url, jobId, stepId);
 	}
 
@@ -108,7 +108,7 @@ public static class HordeRoutes
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
 		ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
-		
+
 		QueryStringBuilder query = new QueryStringBuilder();
 		query.Add("job", jobId);
 		query.Add("step", stepId);
@@ -136,11 +136,11 @@ public static class HordeRoutes
 		Uri? url = HordeEnvVars.HordeUrl;
 		string? jobId = HordeEnvVars.JobId;
 		string? stepId = HordeEnvVars.StepId;
-		
+
 		ArgumentNullException.ThrowIfNull(url);
 		ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
 		ArgumentException.ThrowIfNullOrWhiteSpace(stepId);
-		
+
 		return TestAutomationPath(url, jobId, stepId);
 	}
 
@@ -155,7 +155,7 @@ public static class HordeRoutes
 	public static Uri LogPath(Uri hordeUrl, string logId)
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(logId);
-		
+
 		return new Uri(hordeUrl, $"log/{logId}");
 	}
 }

@@ -27,7 +27,7 @@ namespace EpicGames.Horde.Issues.Handlers
 			public string _conflictLocalizationNamespace = "";
 			public string _conflictLocalizationKey = "";
 
-			public bool HasLocalizationKey() { return !System.String.IsNullOrEmpty(_localizationKey); } 
+			public bool HasLocalizationKey() { return !System.String.IsNullOrEmpty(_localizationKey); }
 			public string GetNamespaceKeyString() { return HasLocalizationKey() ? _localizationNamespace + "," + _localizationKey : ""; }
 
 			public bool HasFile() { return !System.String.IsNullOrEmpty(_file); }
@@ -99,7 +99,7 @@ namespace EpicGames.Horde.Issues.Handlers
 		/// <param name="data">The localization data</param>
 		private static void AddLocalizationIssueKeys(HashSet<IssueKey> keys, LocalizationData data)
 		{
-			if(data.HasFile())
+			if (data.HasFile())
 			{
 				keys.AddSourceFile(data._file, IssueKeyType.File);
 			}
@@ -254,7 +254,7 @@ namespace EpicGames.Horde.Issues.Handlers
 					LocalizationData data = GetLocalizationData(issueEvent);
 
 					IssueEventGroup issueGroup;
-					if(data.HasAnyFile())
+					if (data.HasAnyFile())
 					{
 						// Create a new issue group (might be grouped later based on keys)
 						issueGroup = CreateNewIssueGroup();
@@ -272,7 +272,7 @@ namespace EpicGames.Horde.Issues.Handlers
 
 					AddLocalizationIssueKeys(issueGroup.Keys, data);
 
-					if(issueGroup.Keys.Count > 0 && !_issues.Contains(issueGroup))
+					if (issueGroup.Keys.Count > 0 && !_issues.Contains(issueGroup))
 					{
 						_issues.Add(issueGroup);
 						issueEvent.AuditLogger?.LogDebug("{IssueType} issue added for event: '{Event}'", issueGroup.Type, issueEvent.Render());

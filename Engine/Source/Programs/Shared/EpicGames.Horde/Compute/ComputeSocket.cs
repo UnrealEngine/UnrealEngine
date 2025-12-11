@@ -422,18 +422,18 @@ namespace EpicGames.Horde.Compute
 				{
 					return;
 				}
-				
+
 				_isClosing = true;
 			}
-			
+
 			try
 			{
 				// Close the transport layer, freeing the remote end to shutdown.
 				await _transport.MarkCompleteAsync(cancellationToken);
-				
+
 				// Close all the buffers
 				await DetachAllBuffersAsync(true, true, cancellationToken);
-				
+
 				// Wait for the reader to stop
 				if (_recvTask != null)
 				{

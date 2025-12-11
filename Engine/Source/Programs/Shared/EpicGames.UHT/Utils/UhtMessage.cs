@@ -264,7 +264,7 @@ namespace EpicGames.UHT.Utils
 						{
 							builder.Append(" in ");
 						}
-						builder.Append(UhtMessage.FormatContext(ec));
+						builder.Append(FormatContext(ec));
 					}
 				}
 			}
@@ -543,13 +543,13 @@ namespace EpicGames.UHT.Utils
 		/// Get the extra context associated with this thread
 		/// </summary>
 		/// <returns>Extra context</returns>
-		public static UhtTlsMessageExtraContext? GetTls() { return UhtTlsMessageExtraContext.s_tls.Value; }
+		public static UhtTlsMessageExtraContext? GetTls() { return s_tls.Value; }
 
 		/// <summary>
 		/// Get the extra context interface
 		/// </summary>
 		/// <returns>Extra context interface</returns>
-		public static IUhtMessageExtraContext? GetMessageExtraContext() { return UhtTlsMessageExtraContext.s_tls.Value; }
+		public static IUhtMessageExtraContext? GetMessageExtraContext() { return s_tls.Value; }
 	}
 
 	/// <summary>

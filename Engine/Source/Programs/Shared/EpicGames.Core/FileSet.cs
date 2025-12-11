@@ -18,7 +18,7 @@ namespace EpicGames.Core
 		/// An empty fileset
 		/// </summary>
 		public static FileSet Empty { get; } = new FileSetFromFiles([]);
-		
+
 		/// <summary>
 		/// Path of this tree
 		/// </summary>
@@ -209,7 +209,7 @@ namespace EpicGames.Core
 			{
 				pathToSourceFile[pathPrefix + path] = file;
 			}
-			foreach((string path, FileSet fileSet) in EnumerateDirectories())
+			foreach ((string path, FileSet fileSet) in EnumerateDirectories())
 			{
 				fileSet.FlattenInternal(pathPrefix + path + "/", pathToSourceFile);
 			}
@@ -244,6 +244,7 @@ namespace EpicGames.Core
 	{
 		readonly Dictionary<string, FileReference> _files = [];
 		readonly Dictionary<string, FileSetFromFiles> _subTrees = [];
+		internal static readonly char[] Separator = ['/', '\\'];
 
 		/// <summary>
 		/// Private constructor
@@ -263,7 +264,7 @@ namespace EpicGames.Core
 		{
 			foreach ((string path, FileReference file) in inputFiles)
 			{
-				string[] fragments = path.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries);
+				string[] fragments = path.Split(Separator, StringSplitOptions.RemoveEmptyEntries);
 
 				FileSetFromFiles current = this;
 				for (int idx = 0; idx < fragments.Length - 1; idx++)

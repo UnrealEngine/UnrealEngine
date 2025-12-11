@@ -236,7 +236,7 @@ namespace EpicGames.Core
 					Console.WriteLine("Specify \"<CommandName> -Help\" for command-specific help");
 					return 0;
 				}
-				else 
+				else
 				{
 					command = (ICommand)serviceProvider.GetService(defaultCommandType)!;
 				}

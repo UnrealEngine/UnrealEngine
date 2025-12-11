@@ -138,7 +138,7 @@ namespace EpicGames.UHT.Utils
 		{
 			// Combined time of UBT and UHT
 			DateTime compositeTimestamp = LatestDateTime(
-				new FileInfo(Assembly.GetExecutingAssembly().Location).LastWriteTimeUtc, 
+				new FileInfo(Assembly.GetExecutingAssembly().Location).LastWriteTimeUtc,
 				new FileInfo(typeof(UhtSession).Assembly.Location).LastWriteTimeUtc);
 
 			if (plugins != null)
@@ -232,10 +232,10 @@ namespace EpicGames.UHT.Utils
 					return new UhtEngineNameParts { Prefix = new StringView(String.Empty), EngineName = new StringView(sourceName), IsDeprecated = false };
 			}
 		}
-	
+
 		private static readonly SearchValues<char> s_pathNameDelimiters = SearchValues.Create(['.', ':']);
 
-	 	/// <summary>
+		/// <summary>
 		/// Returns whether the given string is a valid long path name for an object.
 		/// See FSoftObjectPath::SetPath for reference.
 		/// e.g. MyClass is a short name, but /Script/MyModule.MyClass is a full path name.
@@ -254,7 +254,7 @@ namespace EpicGames.UHT.Utils
 			}
 
 			// Reject paths that contain two consecutive delimiters in any position 
-			for (ReadOnlySpan<char> spanIt = name.Span; !spanIt.IsEmpty; )
+			for (ReadOnlySpan<char> spanIt = name.Span; !spanIt.IsEmpty;)
 			{
 				int index = spanIt.IndexOfAny(s_pathNameDelimiters);
 				if (index < 0)
@@ -262,7 +262,7 @@ namespace EpicGames.UHT.Utils
 					break;
 				}
 				// Note that we don't reject a trailing delimiter, like FSoftObjectPath
-				if (index + 1 < spanIt.Length && s_pathNameDelimiters.Contains(spanIt[index+1]))
+				if (index + 1 < spanIt.Length && s_pathNameDelimiters.Contains(spanIt[index + 1]))
 				{
 					return false;
 				}
@@ -272,7 +272,7 @@ namespace EpicGames.UHT.Utils
 			return true;
 		}
 
-	 	/// <summary>
+		/// <summary>
 		/// Returns whether the given string is a valid long path name for an object.
 		/// See FSoftObjectPath::SetPath for reference.
 		/// e.g. MyClass is a short name, but /Script/MyModule.MyClass is a full path name.
@@ -416,7 +416,7 @@ namespace EpicGames.UHT.Utils
 			0xbdbdf21c, 0xcabac28a, 0x53b39330, 0x24b4a3a6, 0xbad03605, 0xcdd70693, 0x54de5729, 0x23d967bf, 0xb3667a2e, 0xc4614ab8, 0x5d681b02, 0x2a6f2b94, 0xb40bbe37, 0xc30c8ea1, 0x5a05df1b, 0x2d02ef8d
 		];
 
-		private static readonly uint[] s_striHashTable = 
+		private static readonly uint[] s_striHashTable =
 		[
 			0x00000000, 0x04C11DB7, 0x09823B6E, 0x0D4326D9, 0x130476DC, 0x17C56B6B, 0x1A864DB2, 0x1E475005, 0x2608EDB8, 0x22C9F00F, 0x2F8AD6D6, 0x2B4BCB61, 0x350C9B64, 0x31CD86D3, 0x3C8EA00A, 0x384FBDBD,
 			0x4C11DB70, 0x48D0C6C7, 0x4593E01E, 0x4152FDA9, 0x5F15ADAC, 0x5BD4B01B, 0x569796C2, 0x52568B75, 0x6A1936C8, 0x6ED82B7F, 0x639B0DA6, 0x675A1011, 0x791D4014, 0x7DDC5DA3, 0x709F7B7A, 0x745E66CD,

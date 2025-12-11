@@ -57,7 +57,7 @@ public static class HordeEnvVars
 			{
 				return null;
 			}
-			
+
 			return Uri.TryCreate(value, UriKind.Absolute, out Uri? uri) ? uri : null;
 		}
 	}

@@ -490,7 +490,7 @@ namespace EpicGames.BuildGraph.Expressions
 		{
 			return (T)node.Modify(fences: node.Fences.Add(inputs));
 		}
-		
+
 		/// <summary>
 		/// Add a label to the node.
 		/// </summary>

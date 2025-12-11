@@ -62,7 +62,7 @@ namespace UnrealBuildBase
 		public DirectoryItem? GetParentDirectoryItem()
 		{
 			DirectoryReference? parent = Location.ParentDirectory;
-			return parent != null ? DirectoryItem.GetItemByDirectoryReference(parent) : null;
+			return parent != null ? GetItemByDirectoryReference(parent) : null;
 		}
 
 		/// <summary>
@@ -130,7 +130,7 @@ namespace UnrealBuildBase
 			{
 				FileReference fileRef = FileReference.Combine(Location, file);
 				FileItem fileItem = FileItem.GetItemByFileReference(fileRef);
-				fileItem.Update(new() { Attributes = FileAttributes.Normal, Size = long.MaxValue }, true); 
+				fileItem.Update(new() { Attributes = FileAttributes.Normal, Size = long.MaxValue }, true);
 				cacheFiles.Add(file, fileItem);
 			}
 
@@ -233,7 +233,7 @@ namespace UnrealBuildBase
 		/// Scans the directory for directories and files, used for lazy initialization.
 		/// </summary>
 		/// <returns></returns>
-		(Dictionary<string, DirectoryItem> , Dictionary<string, FileItem>) Scan()
+		(Dictionary<string, DirectoryItem>, Dictionary<string, FileItem>) Scan()
 		{
 			if (_info != null && !_info.Exists)
 			{
@@ -258,8 +258,8 @@ namespace UnrealBuildBase
 					}
 				}
 
-				Dictionary<string, DirectoryItem>? newDirs = new(dirCount, FileReference.Comparer);
-				Dictionary<string, FileItem>? newFiles = new(entries.Count - dirCount, FileReference.Comparer);
+				Dictionary<string, DirectoryItem>? newDirs = new(dirCount, FileSystemReference.Comparer);
+				Dictionary<string, FileItem>? newFiles = new(entries.Count - dirCount, FileSystemReference.Comparer);
 
 				foreach (DirectoryEnumerator.Entry entry in entries)
 				{
@@ -355,7 +355,7 @@ namespace UnrealBuildBase
 		public static void WriteDebugFileWithAllEnumeratedFiles(string OutFile)
 		{
 			SortedSet<string> AllFiles = [];
-			foreach (DirectoryItem Item in DirectoryItem.LocationToItem.Values)
+			foreach (DirectoryItem Item in LocationToItem.Values)
 			{
 				if (Item.Files != null)
 				{

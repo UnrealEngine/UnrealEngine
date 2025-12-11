@@ -35,7 +35,7 @@ namespace EpicGames.Core
 				result = FileUtils.GetFileMode_Mac(sourceFileName);
 			}
 
-			if(result >= 0)
+			if (result >= 0)
 			{
 				entry.ExternalAttributes = (int)result << 16;
 			}
@@ -64,7 +64,7 @@ namespace EpicGames.Core
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 			{
 				int mode = entry.ExternalAttributes >> 16;
-				if(mode != 0)
+				if (mode != 0)
 				{
 					FileUtils.SetFileMode_Linux(targetFileName, (ushort)mode);
 				}

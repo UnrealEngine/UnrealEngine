@@ -127,8 +127,8 @@ namespace EpicGames.Core
 		/// Default setting to use
 		/// </summary>
 		Default = Params,
-	
-	 	/// <summary>
+
+		/// <summary>
 		/// Generate all possible types at once for comparison
 		/// </summary>
 		All = Params | ConstInit,
@@ -182,7 +182,7 @@ namespace EpicGames.Core
 		/// dependencies which are needed because of generated code (e.g. FStructBaseChain references)
 		/// </summary>
 		public bool ValidateModuleDependencies { get; set; } = false;
-		
+
 		/// <summary>
 		/// If true, enable the input cache read
 		/// </summary>
@@ -243,7 +243,7 @@ namespace EpicGames.Core
 				int length = name.Length;
 				foreach (string define in PublicDefines)
 				{
-					if (!define.StartsWith(name, System.StringComparison.Ordinal))
+					if (!define.StartsWith(name, StringComparison.Ordinal))
 					{
 						continue;
 					}

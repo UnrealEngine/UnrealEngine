@@ -64,9 +64,9 @@ namespace EpicGames.Core
 					}
 					else
 					{
-						while(!mutex.WaitOne(100))
+						while (!mutex.WaitOne(100))
 						{
-							if(_disposing.WaitOne(0))
+							if (_disposing.WaitOne(0))
 							{
 								return;
 							}

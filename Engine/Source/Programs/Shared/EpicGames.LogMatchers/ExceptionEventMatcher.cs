@@ -20,7 +20,7 @@ namespace EpicGames.LogMatchers
 			if (cursor.IsMatch(s_pattern))
 			{
 				LogEventBuilder builder = new LogEventBuilder(cursor);
-				while(builder.Current.IsMatch(1, s_atPattern))
+				while (builder.Current.IsMatch(1, s_atPattern))
 				{
 					builder.MoveNext();
 				}
