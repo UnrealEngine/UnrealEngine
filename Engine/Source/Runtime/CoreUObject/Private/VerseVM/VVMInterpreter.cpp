@@ -3363,8 +3363,11 @@ class AUTORTFM_DISABLE FInterpreter
 			// CDO subobjects use traditional UE object construction, which also requires they be UObjects.
 			bNativeRepresentation |= EnumHasAnyFlags(FInstantiationScope::Context.Flags, RF_DefaultSubObject);
 
-			// Module-toplevel objects (aka. "globals") are represented as UObjects
-			bNativeRepresentation |= FInstantiationScope::Context.bModuleTopLevel;
+			if (!EnumHasAnyFlags(Class.Flags, VClass::EFlags::CustomAttribute))
+			{
+				// Module-toplevel objects (aka. "globals") are represented as UObjects
+				bNativeRepresentation |= FInstantiationScope::Context.bModuleTopLevel;
+			}
 
 			// Debugging functionality. This lets us test that both paths work as expected and not just with the smaller
 			// subset of code that uses native Verse interop.

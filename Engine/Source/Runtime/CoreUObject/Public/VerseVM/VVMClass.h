@@ -168,7 +168,8 @@ struct VClass : VNamedType
 		UniversallyAccessible = 1 << 6,
 		EpicInternal = 1 << 7,
 		Predicts = 1 << 8,
-		PersonaConstructible = 1 << 9
+		PersonaConstructible = 1 << 9,
+		CustomAttribute = 1 << 10,
 	};
 
 	EKind GetKind() const { return Kind; }
