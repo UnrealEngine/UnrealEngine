@@ -404,7 +404,7 @@ void FAnimNextModuleInstance::CopyProxyVariables()
 {
 	int32 ProxyReadIndex = 0;
 	{
-		FWriteScopeLock WriteLock(ProxyLock);
+		UE::TWriteScopeLock WriteLock(ProxyLock);
 
 		// Flip the write buffer index
 		ProxyReadIndex = ProxyWriteIndex;
@@ -543,14 +543,14 @@ void FAnimNextModuleInstance::RaiseTraitEvents(const UE::UAF::FTraitEventList& E
 
 EPropertyBagResult FAnimNextModuleInstance::SetProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TConstArrayView<uint8> InData)
 {
-	FWriteScopeLock WriteLock(ProxyLock);
+	UE::TWriteScopeLock WriteLock(ProxyLock);
 	FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
 	return Proxy.SetVariable(InVariable, InType, InData);
 }
 
 EPropertyBagResult FAnimNextModuleInstance::WriteProxyVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TArrayView<uint8>)> InFunction)
 {
-	FWriteScopeLock WriteLock(ProxyLock);
+	UE::TWriteScopeLock WriteLock(ProxyLock);
 	FUAFInstanceVariableDataProxy& Proxy = ProxyVariables[ProxyWriteIndex];
 	TArrayView<uint8> Data;
 	EPropertyBagResult Result = Proxy.WriteVariable(InVariable, InType, Data);
@@ -563,7 +563,7 @@ EPropertyBagResult FAnimNextModuleInstance::WriteProxyVariable(const FAnimNextVa
 
 EPropertyBagResult FAnimNextModuleInstance::ReadVariableFromExternal(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TFunctionRef<void(TConstArrayView<uint8>)> InFunction)
 {
-	FReadScopeLock Lock(SystemReferenceLock);
+	UE::TReadScopeLock Lock(SystemReferenceLock);
 
 	TArrayView<uint8> Data;
 	EPropertyBagResult Result = Variables.AccessVariable(InVariable, InType, Data);
@@ -576,7 +576,7 @@ EPropertyBagResult FAnimNextModuleInstance::ReadVariableFromExternal(const FAnim
 
 bool FAnimNextModuleInstance::ReadComponentFromExternal(UScriptStruct* InComponentType, TFunctionRef<void(FConstStructView InComponentStruct)> InFunction)
 {
-	FReadScopeLock Lock(SystemReferenceLock);
+	UE::TReadScopeLock Lock(SystemReferenceLock);
 
 	if (const FUAFAssetInstanceComponent* Component = TryGetComponent(InComponentType))
 	{
@@ -635,6 +635,11 @@ void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(
 {
 	using namespace UE::UAF;
 
+#if UE_AUTORTFM
+	// As we only have a SPSC queue under AutoRTFM, we limit enquing tasks to the game thread for now
+	check(IsInGameThread());
+#endif
+
 	FModuleEventTickFunction* FoundTickFunction = nullptr;
 	if(TickFunctions.Num() > 0)
 	{
@@ -657,7 +662,7 @@ void FAnimNextModuleInstance::QueueTask(FName InEventName, TUniqueFunction<void(
 		}
 	}
 
-	TMpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>* Queue = nullptr;
+	FModuleEventTickFunction::FTaskQueueType* Queue = nullptr;
 	if (FoundTickFunction)
 	{
 		switch (InLocation)

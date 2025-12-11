@@ -555,7 +555,10 @@ protected:
 			else if (DesiredLockType == LockType_Write)
 			{
 				Registry->Lock.WriteLock();
-				Registry->WriteLockOwnerThread = FPlatformTLS::GetCurrentThreadId();
+				UE_AUTORTFM_OPEN
+				{
+					Registry->WriteLockOwnerThread.store(FPlatformTLS::GetCurrentThreadId());
+				};
 			}
 
 			// Increment the matching lock count within the RigVM registry.
@@ -632,7 +635,10 @@ protected:
 			else if (DesiredLockType == LockType_Write)
 			{
 				ensure(CurrentLockCount == 0);
-				Registry->WriteLockOwnerThread = static_cast<uint32>(-1);
+				UE_AUTORTFM_OPEN
+				{
+					Registry->WriteLockOwnerThread.store(static_cast<uint32>(-1));
+				};
 				Registry->Lock.WriteUnlock();
 			}
 		}

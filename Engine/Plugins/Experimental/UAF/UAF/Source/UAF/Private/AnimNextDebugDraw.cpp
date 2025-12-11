@@ -168,7 +168,7 @@ FDebugDraw::FDebugDraw(UObject* InOwner)
 
 void FDebugDraw::RemovePrimitive()
 {
-	FWriteScopeLock WriteLock(Lock);
+	UE::TWriteScopeLock WriteLock(Lock);
 
 	Scene->RemovePrimitive(&SceneDesc);
 	bIsRegistered = false;
@@ -182,7 +182,7 @@ void FDebugDraw::RemovePrimitive()
 
 void FDebugDraw::Draw()
 {
-	FWriteScopeLock WriteLock(Lock);
+	UE::TWriteScopeLock WriteLock(Lock);
 
 	if (!bIsRegistered)
 	{

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -7,6 +7,7 @@
 #include "PrimitiveSceneProxy.h"
 #include "PrimitiveSceneProxyDesc.h"
 #include "RigVMCore/RigVMDrawInterface.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 class UObject;
 struct FRigVMDrawInterface;
@@ -86,7 +87,7 @@ private:
 	bool bIsRegistered = false;
 
 	// Lock to prevent unregistration during WT drawing
-	FRWLock Lock;
+	FTransactionallySafeRWLock Lock;
 
 	friend struct ::FAnimNextModuleInstance;
 	friend struct UE::UAF::FModuleEventTickFunction;

@@ -16,6 +16,7 @@
 #include "Module/SystemDependency.h"
 #include "Module/UAFWeakSystemReference.h"
 #include "Containers/MpscQueue.h"
+#include "Containers/TransactionallySafeSpscQueue.h"
 
 namespace UE::UAF::Private
 {
@@ -26,6 +27,10 @@ namespace UE::UAF::Private
 
 		// Lock for concurrent allocations/resolves
 		FTransactionallySafeRWLock SystemInstancesLock;
+		
+		// Currently dont support a transactionally safe TMpscQueue, so we need to just use Spsc for now for actions that might run in transactions
+		// like deletes
+		TTransactionallySafeSpscQueue<TUniqueFunction<void()>> PendingDeletes;
 
 		// Actions to perform once world tick is completed each frame
 		TMpscQueue<TUniqueFunction<void()>> PendingActions;
@@ -36,6 +41,11 @@ namespace UE::UAF::Private
 			using namespace UE::UAF;
 
 			TUniqueFunction<void()> PendingAction;
+			while (PendingDeletes.Dequeue(PendingAction))
+			{
+				PendingAction();
+			}
+
 			while (PendingActions.Dequeue(PendingAction))
 			{
 				PendingAction();
@@ -98,7 +108,7 @@ struct FCustomSystemDeleter
 			InInstance->bHasBeenQueuedForRelease = true;
 #endif // WITH_EDITOR
 
-			Private::GetPool().PendingActions.Enqueue([Handle = Handle]()
+			Private::GetPool().PendingDeletes.Enqueue([Handle = Handle]()
 			{
 				UE::TWriteScopeLock InstancesLockScope(Private::GetPool().SystemInstancesLock);
 				Private::GetPool().SystemInstances.Release(Handle);
@@ -164,6 +174,7 @@ void FSystemReference::Destroy()
 {
 	checkf(Private::GPool != nullptr, TEXT("UAF: System pool has already been destroyed"));
 	checkf(Private::GPool->PendingActions.IsEmpty(), TEXT("UAF: System pool has pending actions that were added after Engine PreExit"));
+	checkf(Private::GPool->PendingDeletes.IsEmpty(), TEXT("UAF: System pool has pending deletes that were added after Engine PreExit"));
 	checkf(Private::GPool->SystemInstances.Num() == 0, TEXT("UAF: System pool is being destroyed with %d allocated entries"), Private::GPool->SystemInstances.Num());
 
 	delete Private::GPool;

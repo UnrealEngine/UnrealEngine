@@ -14,6 +14,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "Module/AnimNextModuleInitMethod.h"
 #include "Module/TaskRunLocation.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "AnimNextModuleInstance.generated.h"
 
 #define UE_API UAF_API
@@ -222,13 +223,13 @@ private:
 	UE::UAF::FTraitEventList OutputEventList;
 
 	// Lock to ensure event list actions are thread safe
-	FRWLock EventListLock;
+	FTransactionallySafeRWLock EventListLock;
 
 	// Lock to ensure proxy access is thread safe
-	FRWLock ProxyLock;
+	FTransactionallySafeRWLock ProxyLock;
 
 	// Lock guarding against gross concurrent access via system references (safety only: should rarely contend if dependencies are set correctly)
-	FRWLock SystemReferenceLock;
+	FTransactionallySafeRWLock SystemReferenceLock;
 
 	// Proxy public variables, double-buffered
 	UPROPERTY(Transient)

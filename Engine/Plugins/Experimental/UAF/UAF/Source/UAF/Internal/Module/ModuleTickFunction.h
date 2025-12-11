@@ -7,6 +7,9 @@
 #include "Containers/SpscQueue.h"
 #include "TaskSyncManager.h"
 #include "Script/UAFScriptComponent.h"
+#if UE_AUTORTFM
+#include "Containers/TransactionallySafeSpscQueue.h"
+#endif
 
 struct FAnimNextModuleInstance;
 
@@ -57,8 +60,14 @@ struct FModuleEventTickFunction : public FTickFunction
 	FAnimNextModuleInstance* ModuleInstance = nullptr;
 
 	// Tasks queued to execute once per event
-	TMpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PreExecuteTasks;
-	TMpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>> PostExecuteTasks;
+#if UE_AUTORTFM
+	using FTaskQueueType = TTransactionallySafeSpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>;
+#else
+	using FTaskQueueType = TMpscQueue<TUniqueFunction<void(const FModuleTaskContext&)>>;
+#endif
+
+	FTaskQueueType PreExecuteTasks;
+	FTaskQueueType PostExecuteTasks;
 
 	// Tasks queued to execute on the game thread after the current tick completes
 	TArray<TUniqueFunction<void()>> PostExecuteGameThreadTaskList;

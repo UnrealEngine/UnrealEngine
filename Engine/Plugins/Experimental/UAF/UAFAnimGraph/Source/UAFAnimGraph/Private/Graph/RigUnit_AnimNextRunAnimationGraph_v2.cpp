@@ -112,7 +112,7 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 
 	// A module can contain multiple graphs, we copy the input event list since it might be appended to during our update
 	{
-		FReadScopeLock ReadLock(ModuleInstance.EventListLock);
+		UE::TReadScopeLock ReadLock(ModuleInstance.EventListLock);
 		InputEventList = ModuleInstance.InputEventList;
 	}
 
@@ -152,7 +152,7 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	{
 		const int32 NumInputEvents = InputEventList.Num();
 
-		FWriteScopeLock WriteLock(ModuleInstance.EventListLock);
+		UE::TWriteScopeLock WriteLock(ModuleInstance.EventListLock);
 
 		// Append the new input events
 		for (int32 EventIndex = NumOriginalInputEvents; EventIndex < NumInputEvents; ++EventIndex)
