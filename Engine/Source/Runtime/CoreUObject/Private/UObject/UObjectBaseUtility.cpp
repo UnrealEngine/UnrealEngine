@@ -176,14 +176,14 @@ void UObjectBaseUtility::ReattachExternalPackage()
 UObject* UObjectBaseUtility::GetOutermostObject() const
 {
 	UObject* Top = (UObject*)(this);
-	if (Cast<UPackage>(Top) != nullptr)
+	if (Top->IsA<UPackage>())
 	{
 		return nullptr;
 	}
 	for (;;)
 	{
 		UObject* CurrentOuter = Top->GetOuter();
-		if (Cast<UPackage>(CurrentOuter) != nullptr)
+		if (CurrentOuter->IsA<UPackage>())
 		{
 			return Top;
 		}
@@ -343,9 +343,9 @@ UObjectBaseUtility* UObjectBaseUtility::GetImplementingOuterObject(const UClass*
  */
 bool UObjectBaseUtility::IsIn( const UObject* SomeOuter ) const
 {
-	if (const UPackage* OuterPackage = Cast<UPackage>(SomeOuter))
+	if (SomeOuter->IsA<UPackage>())
 	{
-		return IsInPackage(OuterPackage);
+		return IsInPackage(static_cast<const UPackage*>(SomeOuter));
 	}
 	return IsInOuter(SomeOuter);
 }

@@ -1043,21 +1043,21 @@ UObject* StaticFindObjectInPackageInternal(FUObjectHashTables& ThreadHash, const
 	return Result;
 }
 
-UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UObject* ObjectOuter, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
+UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, const UObject* ObjectPackage, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
 {
 	ExclusiveInternalFlags |= GetMandatoryInternalExclusionFlags();
 
 	// If they specified an outer use that during the hashing
 	UObject* Result = nullptr;
-	if (ObjectOuter != nullptr)
+	if (ObjectPackage != nullptr)
 	{
-		int32 Hash = GetObjectOuterHash(ObjectName, (PTRINT)ObjectOuter);
+		int32 Hash = GetObjectOuterHash(ObjectName, (PTRINT)ObjectPackage);
 		FHashTableLock HashLock(ThreadHash);
 		bool bExactClass = !!(Flags & EFindObjectFlags::ExactClass);
 		for (TMultiMap<int32, uint32>::TConstKeyIterator HashIt(ThreadHash.HashOuter, Hash); HashIt; ++HashIt)
 		{
-			FUObjectItem* ObjectEntry = GUObjectArray.IndexToObject(HashIt.Value());
-			UObject* Object = static_cast<UObject*>(ObjectEntry->GetObject());
+			uint32 InternalIndex = HashIt.Value();
+			UObject* Object = static_cast<UObject*>(GUObjectArray.IndexToObject(InternalIndex)->GetObject());
 			if
 				/* check that the name matches the name we're searching for */
 				((Object->GetFName() == ObjectName)
@@ -1066,15 +1066,15 @@ UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, 
 				&& !Object->HasAnyFlags(ExcludeFlags)
 
 				/* check that the object has the correct Outer */
-				&& Object->GetOuter() == ObjectOuter
+				&& Object->GetOuter() == ObjectPackage
 
 				/** If a class was specified, check that the object is of the correct class */
 				&& (ObjectClass == nullptr || (bExactClass ? Object->GetClass() == ObjectClass : Object->IsA(ObjectClass)))
 				
 				/** Include (or not) pending kill objects */
-				&& !ObjectEntry->HasAnyFlags(ExclusiveInternalFlags))
+				&& !Object->HasAnyInternalFlags(ExclusiveInternalFlags))
 			{
-				checkf(!ObjectEntry->IsUnreachable(), TEXT("%s"), *Object->GetFullName());
+				checkf(!Object->IsUnreachable(), TEXT("%s"), *Object->GetFullName());
 				if (Result)
 				{
 					UE_LOG(LogUObjectHash, Warning, TEXT("Ambiguous search, could be %s or %s"), *GetFullNameSafe(Result), *GetFullNameSafe(Object));
@@ -1090,13 +1090,10 @@ UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, 
 		}
 
 #if WITH_EDITOR
-		// if the search fail and the ObjectOuter is a UPackage, lookup potential external package
-		if (Result == nullptr)
+		// if the search fail and the OuterPackage is a UPackage, lookup potential external package
+		if (Result == nullptr && ObjectPackage->IsA(UPackage::StaticClass()))
 		{
-			if (const UPackage* ObjectPackage = Cast<UPackage>(ObjectOuter))
-			{
-				Result = StaticFindObjectInPackageInternal(ThreadHash, ObjectClass, ObjectPackage, ObjectName, Flags, ExcludeFlags, ExclusiveInternalFlags);
-			}
+			Result = StaticFindObjectInPackageInternal(ThreadHash, ObjectClass, static_cast<const UPackage*>(ObjectPackage), ObjectName, Flags, ExcludeFlags, ExclusiveInternalFlags);
 		}
 #endif
 	}
@@ -1562,12 +1559,10 @@ void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Resu
 	checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
 
 #if WITH_EDITOR
-	if (const UPackage* OuterPackage = Cast<UPackage>(Outer))
+	// uncomment ensure to more easily find place where GetObjectsWithOuter should be replaced with GetObjectsWithPackage
+	if (!/*ensure*/(!Outer->GetClass()->IsChildOf(UPackage::StaticClass())))
 	{
-		// uncomment ensure to more easily find place where GetObjectsWithOuter should be replaced with GetObjectsWithPackage
-		// ensure(!OuterPackage);
-
-		GetObjectsWithPackage(OuterPackage, Results, bIncludeNestedObjects, ExclusionFlags, ExclusionInternalFlags);
+		GetObjectsWithPackage((UPackage*)Outer, Results, bIncludeNestedObjects, ExclusionFlags, ExclusionInternalFlags);
 		return;
 	}
 #endif
@@ -1628,12 +1623,11 @@ void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRe
 	checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
 	
 #if WITH_EDITOR
-	if (const UPackage* OuterPackage = Cast<UPackage>(Outer))
+	// uncomment ensure to more easily find place where ForEachObjectWithOuter should be replaced with ForEachObjectWithPackage
+	if (!/*ensure*/(!Outer->GetClass()->IsChildOf(UPackage::StaticClass())))
 	{
-		// uncomment ensure to more easily find place where GetObjectsWithOuter should be replaced with GetObjectsWithPackage
-		// ensure(!OuterPackage)
-
-		ForEachObjectWithPackage(OuterPackage, [Operation](UObject* InObject) { Operation(InObject); return true; }, bIncludeNestedObjects, ExclusionFlags, ExclusionInternalFlags);
+		ForEachObjectWithPackage((UPackage*)Outer, [Operation](UObject* InObject) { Operation(InObject); return true; }, bIncludeNestedObjects, ExclusionFlags, ExclusionInternalFlags);
+		return;
 	}
 #endif
 
@@ -1682,17 +1676,15 @@ UObjectBase* FindObjectWithOuter(const class UObjectBase* Outer, const class UCl
 {
 	UObject* Result = nullptr;
 	check( Outer );
-	
-	if(!NameToLookFor.IsNone())
+	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
+	EInternalObjectFlags ExclusionInternalFlags = GetMandatoryInternalExclusionFlags();
+
+	if( NameToLookFor != NAME_None )
 	{
-		// Don't calculate mandatory exclusion flags here as they are handled inside
-		Result = StaticFindObjectFastInternal(ClassToLookFor, static_cast<const UObject*>(Outer), NameToLookFor);
+		Result = StaticFindObjectFastInternal(ClassToLookFor, static_cast<const UObject*>(Outer), NameToLookFor, EFindObjectFlags::None, RF_NoFlags, ExclusionInternalFlags);
 	}
 	else
 	{
-		// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
-		EInternalObjectFlags ExclusionInternalFlags = GetMandatoryInternalExclusionFlags();
-
 		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 		FHashTableLock HashLock(ThreadHash);
 		FHashBucket* Inners = ThreadHash.ObjectOuterMap.Find(Outer);
@@ -1874,6 +1866,8 @@ void ForEachObjectOfClass(const UClass* ClassToLookFor, TFunctionRef<void(UObjec
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ForEachObjectOfClass);
 
+	ExclusionInternalFlags |= GetMandatoryInternalExclusionFlags();
+
 	// Most classes searched for have around 10 subclasses, some have hundreds
 	TArray<const UClass*, TInlineAllocator<16>> ClassesToSearch;
 	ClassesToSearch.Add(ClassToLookFor);
@@ -1883,8 +1877,7 @@ void ForEachObjectOfClass(const UClass* ClassToLookFor, TFunctionRef<void(UObjec
 
 	if (bIncludeDerivedClasses)
 	{
-		// RecursivelyPopulate expects the full exclusion flags, while the implementation function adds them
-		RecursivelyPopulateDerivedClasses(ThreadHash, ClassToLookFor, ClassesToSearch, ExclusionInternalFlags | GetMandatoryInternalExclusionFlags());
+		RecursivelyPopulateDerivedClasses(ThreadHash, ClassToLookFor, ClassesToSearch, ExclusionInternalFlags);
 	}
 
 	ForEachObjectOfClasses_Implementation(ThreadHash, ClassesToSearch, Operation, ExclusionFlags, ExclusionInternalFlags);
@@ -2007,7 +2000,7 @@ UE_AUTORTFM_NOAUTORTFM  // This is not safe to be called from a closed transacti
 void HashObject(UObjectBase* Object)
 {
 	FName Name = Object->GetFName();
-	if (!Name.IsNone())
+	if (Name != NAME_None)
 	{
 		LLM_SCOPE_BYTAG(UObjectHash);
 #if LLM_ALLOW_ASSETS_TAGS
@@ -2064,7 +2057,7 @@ UE_AUTORTFM_NOAUTORTFM  // This is not safe to be called from a closed transacti
 void UnhashObject(UObjectBase* Object)
 {
 	FName Name = Object->GetFName();
-	if (!Name.IsNone())
+	if (Name != NAME_None)
 	{
 		LLM_SCOPE_BYTAG(UObjectHash);
 #if LLM_ALLOW_ASSETS_TAGS
