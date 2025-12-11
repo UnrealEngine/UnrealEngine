@@ -16,6 +16,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetProcessor)
 
+DEFINE_STAT(STAT_Anim_RetargetProcessorRun);
+
 #define LOCTEXT_NAMESPACE "IKRetargetProcessor"
 
 // This is the default end of branch index value, meaning we haven't cached it yet
@@ -1283,6 +1285,8 @@ TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 	const float InDeltaTime,
 	const int32 InLOD)
 {
+	SCOPE_CYCLE_COUNTER(STAT_Anim_RetargetProcessorRun);
+	
 	if (!ensure(bIsInitialized))
 	{
 		return InSourceGlobalPose;

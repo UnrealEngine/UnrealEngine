@@ -14,6 +14,8 @@
 
 #define UE_API IKRIG_API
 
+DECLARE_CYCLE_STAT_EXTERN(TEXT("IK Retarget Processor Run"), STAT_Anim_RetargetProcessorRun, STATGROUP_Anim, UE_API);
+
 struct FIKRetargetOpBase;
 enum class ERetargetTranslationMode : uint8;
 enum class ERetargetRotationMode : uint8;
