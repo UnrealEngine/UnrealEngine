@@ -1195,6 +1195,23 @@ public:
                 return;
             }
         }
+
+        TOptional<uint64_t> DependeeAvailableAtVersion = CalculateCombinedAvailableAttributeVersion(Dependee, *_Program);
+        TOptional<uint64_t> DependencyAvailableAtVersion = CalculateCombinedAvailableAttributeVersion(Dependency, *_Program);
+        if (DependencyAvailableAtVersion.IsSet()
+            && (!DependeeAvailableAtVersion.IsSet() || DependeeAvailableAtVersion.GetValue() < DependencyAvailableAtVersion.GetValue()))
+        {
+            AppendGlitch(
+                GlitchNode,
+                EDiagnostic::ErrSemantic_Inaccessible,
+                CUTF8String(
+                    "Definition %s is available for UploadedAtFNVersion>=%" PRIu64 ", but depends on %s, which is only available for UploadedAtFNVersion>=%" PRIu64 ". "
+                    "The definition should not be available for any Fortnite version that its dependencies are not.",
+                    GetQualifiedNameString(Dependee).AsCString(),
+                    DependeeAvailableAtVersion.Get(0),
+                    GetQualifiedNameString(Dependency).AsCString(),
+                    DependencyAvailableAtVersion.GetValue()));
+        }
     }
 
     //-------------------------------------------------------------------------------------------------
