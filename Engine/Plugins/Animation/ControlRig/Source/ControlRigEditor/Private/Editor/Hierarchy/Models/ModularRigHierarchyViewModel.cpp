@@ -128,13 +128,10 @@ namespace UE::ControlRigEditor
 			for (const FName& ModuleName : ModuleNames)
 			{
 				Controller->ReparentModule(ModuleName, ParentModuleName);
-
-				// @todo this wasn't called in previous versions. It is working here now,
-				// but UModularRigController::ReorderModule causes a bug after undo/redo (see log).
-				//if (NewModuleIndex != INDEX_NONE)
-				//{
-				//	Controller->ReorderModule(ModuleName, NewModuleIndex);
-				//}
+				if (NewModuleIndex != INDEX_NONE)
+				{
+					Controller->ReorderModule(ModuleName, NewModuleIndex);
+				}
 			}			
 		}
 	}

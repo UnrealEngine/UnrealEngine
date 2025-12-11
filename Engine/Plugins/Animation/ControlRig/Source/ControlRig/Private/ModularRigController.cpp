@@ -1627,6 +1627,7 @@ bool UModularRigController::ReorderModule(const FName& InModuleName, int32 InMod
 		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
 		return false;
 	}
+	Model->UpdateCachedChildren();
 
 	TArray<FRigModuleReference*> ChildModules;
 	
