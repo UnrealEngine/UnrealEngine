@@ -123,6 +123,17 @@ public:
 
     virtual const Eigen::Matrix4<real_t>& getTransform(size_t atFrame = 0) const = 0;
 
+	/**
+		@brief Is the object of derived class ObjectPlaneInternal.
+
+		A means by which to identity derived class type to avoid the need for dynamic casting and RTTI.
+
+		@return
+			true if the object is of derived class ObjectPlaneInternal
+	 */
+
+	virtual bool isInternalType() const { return false; }
+
     // --------------------------------------------------------------------
     // Constructors
     // --------------------------------------------------------------------

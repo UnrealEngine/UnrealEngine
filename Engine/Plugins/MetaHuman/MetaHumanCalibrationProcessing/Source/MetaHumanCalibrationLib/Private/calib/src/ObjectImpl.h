@@ -10,6 +10,8 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE::calib)
 struct ObjectPlaneInternal : ObjectPlane
 {
     virtual void setProjectionFlag(bool) = 0;
+
+	virtual bool isInternalType() const override { return true; }
 };
 
 CARBON_NAMESPACE_END(TITAN_NAMESPACE::calib)

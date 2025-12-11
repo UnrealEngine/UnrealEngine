@@ -58,7 +58,5 @@ public class MetaHumanCalibrationLib : ModuleRules
 
 		// AutoRTFM cannot be used with exceptions.
 		bDisableAutoRTFMInstrumentation = true;
-
-		bUseRTTI = true;
 	}
 }

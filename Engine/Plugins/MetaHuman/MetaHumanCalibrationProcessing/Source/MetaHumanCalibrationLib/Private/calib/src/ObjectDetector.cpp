@@ -54,9 +54,9 @@ struct ObjectDetectorSingle : ObjectDetectorImpl
         {
             for (size_t j = 0; j < detectedPatterns.size(); j++)
             {
-                auto objectPlane = dynamic_cast<ObjectPlaneInternal*>(object->getObjectPlane(i));
-                CARBON_ASSERT(objectPlane, "Invalid dynamic cast between ObjectPlane* and ObjectPlaneInternal*.");
-                if (detectedPatterns[j].rows() ==
+				CARBON_ASSERT(object->getObjectPlane(i) && object->getObjectPlane(i)->isInternalType(), "Invalid conversion between ObjectPlane* and ObjectPlaneInternal*.");
+				auto objectPlane = static_cast<ObjectPlaneInternal*>(object->getObjectPlane(i));
+				if (detectedPatterns[j].rows() ==
                     objectPlane->getPatternShape()[0] * object->getObjectPlane(i)->getPatternShape()[1])
                 {
                     objectPlane->setProjectionFlag(true);
