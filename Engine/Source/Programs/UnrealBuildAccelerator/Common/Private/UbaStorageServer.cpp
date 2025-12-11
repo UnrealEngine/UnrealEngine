@@ -163,6 +163,13 @@ namespace uba
 		return res;
 	}
 
+	bool StorageServer::SkipWrite(const CasKey& casKey, u32 clientId)
+	{
+		if (clientId != 0)
+			ReleaseActiveRefCount(casKey, clientId);
+		return true;
+	}
+
 	void StorageServer::ActiveFetch::Release(StorageServer& server, const tchar* reason)
 	{
 		if (ownsMapping)
@@ -992,7 +999,7 @@ namespace uba
 				{
 					++casEntry.refCount;
 					if (!casEntry.refCount)
-						m_logger.Error(TC("CasEntry refcount wrap-around during store. This is bad, report to uba devs"));
+						m_logger.Error(TC("CasEntry %s refcount wrap-around during store. This is bad, report to uba devs (%s)"), CasKeyString(casKey).str, hint.data);
 					SCOPED_WRITE_LOCK(m_activeRefCountsLock, refCountLock);
 					m_activeRefCounts[clientId].push_back(&casEntry);
 				}
