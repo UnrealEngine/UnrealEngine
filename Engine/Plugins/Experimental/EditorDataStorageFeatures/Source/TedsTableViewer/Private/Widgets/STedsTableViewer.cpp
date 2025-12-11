@@ -28,6 +28,7 @@ namespace UE::Editor::DataStorage
 	void STedsTableViewer::Construct(const FArguments& InArgs)
 	{
 		OnSelectionChanged = InArgs._OnSelectionChanged;
+		GetCustomTableViewerRowMapping = InArgs._GetCustomTableViewerRowMapping;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		ItemHeight = InArgs._ItemHeight;
 		ItemPadding = InArgs._ItemPadding;
@@ -59,8 +60,7 @@ namespace UE::Editor::DataStorage
 			.ColumnMetaData = InArgs._ColumnMetaData,
 			.CellWidgetPurpose = CellWidgetPurpose,
 			.HeaderWidgetPurpose = HeaderWidgetPurpose,
-			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible),
-			.PrimaryColumn = InArgs._PrimaryColumn
+			.IsItemVisibleDelegate = FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible)
 		});
 
 		InstanceCounter++;
@@ -295,12 +295,24 @@ namespace UE::Editor::DataStorage
 	{
 		return ListView->IsItemVisible(InItem);
 	}
+	
+	FString STedsTableViewer::GetTableViewerRowMapping(const TableViewerItemPtr InItem) const
+	{
+		if(GetCustomTableViewerRowMapping.IsBound())
+		{
+			if (FString RowMapping = GetCustomTableViewerRowMapping.Execute(TableViewerIdentifier, InItem.RowHandle); !RowMapping.IsEmpty())
+			{
+				return RowMapping;
+			}
+		}
+		return TableViewerUtils::CreateRowMappingKey(TableViewerIdentifier, InItem);
+	}
 
-	RowHandle STedsTableViewer::AddOrFindTableViewerUIRow(TableViewerItemPtr InItem) const
+	RowHandle STedsTableViewer::AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const
 	{
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
-			const FString MappingKey = TableViewerUtils::CreateRowMappingKey(TableViewerIdentifier, InItem);
+			const FString MappingKey = GetTableViewerRowMapping(InItem);
 			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it
 			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey)); Storage->IsRowAvailable(ExistingRow))
 			{

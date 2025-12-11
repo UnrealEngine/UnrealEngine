@@ -187,7 +187,12 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 
 	FString CreateRowMappingKey(const FName& HierarchyIdentifier, const TableViewerItemPtr Item)
 	{
-		return FString::Printf(TEXT("%s.%llu"), *HierarchyIdentifier.ToString(), Item.RowHandle);
+		return CreateRowMappingKey(HierarchyIdentifier, Item.RowHandle);
+	}
+	
+	FString CreateRowMappingKey(const FName& HierarchyIdentifier, const RowHandle Item)
+	{
+		return FString::Printf(TEXT("%s.%llu"), *HierarchyIdentifier.ToString(), Item);
 	}
 	
 	RowHandle GetTableViewerUiRow(const ICoreProvider* DataStorage, const RowHandle ChildWidgetRow)

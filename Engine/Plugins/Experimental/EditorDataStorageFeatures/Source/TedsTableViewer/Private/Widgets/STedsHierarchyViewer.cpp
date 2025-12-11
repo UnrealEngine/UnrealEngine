@@ -33,6 +33,7 @@ namespace UE::Editor::DataStorage
 	{
 		HierarchyInterface = MoveTemp(InHierarchyInterface);
 		OnSelectionChanged = InArgs._OnSelectionChanged;
+		GetCustomTableViewerRowMapping = InArgs._GetCustomTableViewerRowMapping;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
 		
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
@@ -277,7 +278,7 @@ namespace UE::Editor::DataStorage
 	{
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
-			const FString TableRowId = TableViewerUtils::CreateRowMappingKey(TableViewerIdentifier, Item);
+			const FString TableRowId = GetTableViewerRowMapping(Item);
 			if (const RowHandle UIRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(TableRowId)); Storage->IsRowAvailable(UIRow))
 			{
 				if (bExpanded)
@@ -436,12 +437,24 @@ namespace UE::Editor::DataStorage
 	{
 		return TreeView->IsItemVisible(InItem);
 	}
+	
+	FString SHierarchyViewer::GetTableViewerRowMapping(const TableViewerItemPtr InItem) const
+	{
+		if(GetCustomTableViewerRowMapping.IsBound())
+		{
+			if (FString RowMapping = GetCustomTableViewerRowMapping.Execute(TableViewerIdentifier, InItem.RowHandle); !RowMapping.IsEmpty())
+			{
+				return RowMapping;
+			}
+		}
+		return TableViewerUtils::CreateRowMappingKey(TableViewerIdentifier, InItem);
+	}
 
-	RowHandle SHierarchyViewer::AddOrFindTableViewerUIRow(TableViewerItemPtr InItem) const
+	RowHandle SHierarchyViewer::AddOrFindTableViewerUIRow(const TableViewerItemPtr InItem) const
 	{
 		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
 		{
-			const FString MappingKey = TableViewerUtils::CreateRowMappingKey(TableViewerIdentifier, InItem);
+			const FString MappingKey = GetTableViewerRowMapping(InItem);
 			// If the row already existed but was removed from TreeView's SparseItemInfos (Searching, Filters, etc.), re-expand it
 			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, FMapKey(MappingKey)); Storage->IsRowAvailable(ExistingRow))
 			{
