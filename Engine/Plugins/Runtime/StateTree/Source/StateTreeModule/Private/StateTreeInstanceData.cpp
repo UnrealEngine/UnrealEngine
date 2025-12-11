@@ -192,6 +192,16 @@ namespace UE::StateTree::InstanceData::Private
 		case EStateTreeDataSourceType::SharedInstanceDataObject:
 			return true;
 
+		case EStateTreeDataSourceType::ExecutionRuntimeData:
+		case EStateTreeDataSourceType::ExecutionRuntimeDataObject:
+		case EStateTreeDataSourceType::ExecutionRuntimeDataAny:
+		{
+			const int32 ActiveIndex = CurrentFrame.ExecutionRuntimeIndexBase.Get() + Handle.GetIndex();
+			return Handle.HasValidIndex()
+				&& CurrentFrame.ExecutionRuntimeIndexBase.IsValid() 
+				&& InstanceStorage.GetExecutionRuntimeData().IsValidIndex(ActiveIndex);
+		}
+
 		case EStateTreeDataSourceType::GlobalParameterData:
 		{
 			// Defined as State Parameter in one of its parent frame
@@ -333,6 +343,30 @@ namespace UE::StateTree::InstanceData
 		case EStateTreeDataSourceType::SharedInstanceDataObject:
 			check(SharedInstanceStorage);
 			return SharedInstanceStorage->GetMutableObject(Handle.GetIndex());
+
+		case EStateTreeDataSourceType::ExecutionRuntimeData:
+		{
+			const int32 ActiveIndex = CurrentFrame.ExecutionRuntimeIndexBase.Get() + Handle.GetIndex();
+			return InstanceStorage.GetExecutionRuntimeData().GetMutableStruct(ActiveIndex);
+		}
+		case EStateTreeDataSourceType::ExecutionRuntimeDataObject:
+		{
+			const int32 ActiveIndex = CurrentFrame.ExecutionRuntimeIndexBase.Get() + Handle.GetIndex();
+			return InstanceStorage.GetExecutionRuntimeData().GetMutableObject(ActiveIndex);
+		}
+		case EStateTreeDataSourceType::ExecutionRuntimeDataAny:
+		{
+			const int32 ActiveIndex = CurrentFrame.ExecutionRuntimeIndexBase.Get() + Handle.GetIndex();
+			UE::StateTree::InstanceData::FInstanceContainer& Container = InstanceStorage.GetExecutionRuntimeData();
+			if (Container.IsObject(ActiveIndex))
+			{
+				return Container.GetMutableObject(ActiveIndex);
+			}
+			else
+			{
+				return Container.GetMutableStruct(ActiveIndex);
+			}
+		}
 
 		case EStateTreeDataSourceType::GlobalParameterData:
 		{

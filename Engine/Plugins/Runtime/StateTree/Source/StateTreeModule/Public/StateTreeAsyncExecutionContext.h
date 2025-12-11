@@ -163,6 +163,25 @@ struct TStateTreeStrongExecutionContext
 	std::conditional_t<bWithWriteAccess, T*, const T*> GetInstanceDataPtr() const&& = delete;
 
 	/**
+	 * Get the Execution Runtime Data of recorded node. Only callable on lvalue because it would have lost the access track.
+	 * @return nullptr if the frame or state containing the node is no longer active.
+	 */
+	template<typename T>
+	std::conditional_t<bWithWriteAccess, T*, const T*> GetExecutionRuntimeDataPtr() const&
+	{
+		FStateTreeDataView DataView = GetExecutionRuntimeDataPtrInternal();
+		if (DataView.IsValid() && ensure(DataView.GetStruct() == T::StaticStruct()))
+		{
+			return static_cast<T*>(DataView.GetMutableMemory());
+		}
+
+		return nullptr;
+	}
+
+	template<typename T>
+	std::conditional_t<bWithWriteAccess, T*, const T*> GetExecutionRuntimeDataPtr() const&& = delete;
+
+	/**
 	 * Get the info of active frame, state and node this Context is based on
 	 * @return an invalid FActivePathInfo if the frame or state containing the node is no longer active.
 	 */
@@ -186,6 +205,7 @@ private:
 	}
 
 	UE_API FStateTreeDataView GetInstanceDataPtrInternal() const;
+	UE_API FStateTreeDataView GetExecutionRuntimeDataPtrInternal() const;
 
 	UE_API static void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage, UE::StateTree::ETickReason Reason) requires bWithWriteAccess;
 

@@ -320,14 +320,30 @@ FStateTreeDataView TStateTreeStrongExecutionContext<bWithWriteAccess>::GetInstan
 	Async::FActivePathInfo ActivePath = GetActivePathInfo();
 	if (ActivePath.IsValid())
 	{
-		const FStateTreeNodeBase& Node = ActivePath.GetNode();
-		FStateTreeDataView InstanceDataView = InstanceData::GetDataViewOrTemporary(
+		return InstanceData::GetDataViewOrTemporary(
 			*Storage,
 			/* SharedInstanceStorage */ nullptr,
 			*ActivePath.Frame,
 			ActivePath.GetNode().InstanceDataHandle);
+	}
 
-		return InstanceDataView;
+	return {};
+}
+
+template <bool bWithWriteAccess>
+FStateTreeDataView TStateTreeStrongExecutionContext<bWithWriteAccess>::GetExecutionRuntimeDataPtrInternal() const
+{
+	using namespace UE::StateTree;
+
+	Async::FActivePathInfo ActivePath = GetActivePathInfo();
+	if (ActivePath.IsValid())
+	{
+		const FStateTreeDataHandle DataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::ExecutionRuntimeDataAny, ActivePath.GetNode().ExecutionRuntimeTemplateIndex.Get());
+		return InstanceData::GetDataViewOrTemporary(
+			*Storage,
+			/* SharedInstanceStorage */ nullptr,
+			*ActivePath.Frame,
+			DataHandle);
 	}
 
 	return {};

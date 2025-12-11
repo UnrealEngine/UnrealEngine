@@ -2746,22 +2746,8 @@ FStateTreeDataView FStateTreeExecutionContext::GetExecutionRuntimeDataView() con
 		return FStateTreeDataView();
 	}
 
-	const UE::StateTree::InstanceData::FInstanceContainer& Container = Storage.GetExecutionRuntimeData();
-	const int32 ActiveIndex = CurrentlyProcessedFrame->ExecutionRuntimeIndexBase.Get() + CurrentNode->ExecutionRuntimeTemplateIndex.Get();
-
-	if (!ensureMsgf(Container.IsValidIndex(ActiveIndex), TEXT("Invalid execution runtime data index.")))
-	{
-		return FStateTreeDataView();
-	}
-
-	if (Container.IsObject(ActiveIndex))
-	{
-		return Container.GetMutableObject(ActiveIndex);
-	}
-	else
-	{
-		return const_cast<UE::StateTree::InstanceData::FInstanceContainer&>(Container).GetMutableStruct(ActiveIndex);
-	}
+	const FStateTreeDataHandle DataHandle = FStateTreeDataHandle(EStateTreeDataSourceType::ExecutionRuntimeDataAny, CurrentNode->ExecutionRuntimeTemplateIndex.Get());
+	return UE::StateTree::InstanceData::GetDataView(Storage, CurrentlyProcessedSharedInstanceStorage, *CurrentlyProcessedFrame, DataHandle);
 }
 
 EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedStateTreeTransitionResult& RecordedTransition)

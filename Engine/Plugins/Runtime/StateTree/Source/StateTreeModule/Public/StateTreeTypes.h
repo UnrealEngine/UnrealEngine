@@ -333,6 +333,9 @@ enum class EStateTreeDataSourceType : uint8
 	/** Node instance data for the duration of the execution. */
 	ExecutionRuntimeDataObject,
 
+	/** Node instance data for the duration of the execution. Discover at runtime if it's a struct or an object. */
+	ExecutionRuntimeDataAny,
+
 	/** Context Data, Tree Parameters */
 	ContextData,
 
@@ -996,6 +999,13 @@ struct FCompactStateTreeState
 	/** If set to true, the state has a custom tick rate. */
 	UPROPERTY()
 	uint8 bHasCustomTickRate : 1 = false;
+
+	/**
+	 * If set to true, linked asset can be override at runtime.
+	 * Bindings may prevent a linked asset to be override.
+	 */
+	UPROPERTY()
+	uint8 bLinkedAssetOverrideAllowed : 1 = true;
 };
 
 USTRUCT()

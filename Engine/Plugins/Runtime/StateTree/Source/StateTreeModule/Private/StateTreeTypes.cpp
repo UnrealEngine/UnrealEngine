@@ -174,6 +174,8 @@ FStateTreeDataHandle FStateTreeDataHandle::ToObjectSource() const
 		return FStateTreeDataHandle(EStateTreeDataSourceType::EvaluationScopeInstanceDataObject, Index, StateHandle);
 	case EStateTreeDataSourceType::ExecutionRuntimeData:
 		return FStateTreeDataHandle(EStateTreeDataSourceType::ExecutionRuntimeDataObject, Index, StateHandle);
+	case EStateTreeDataSourceType::ExecutionRuntimeDataAny:
+		return FStateTreeDataHandle(EStateTreeDataSourceType::ExecutionRuntimeDataObject, Index, StateHandle);
 	default:
 		return *this;
 	}
@@ -192,6 +194,8 @@ FStateTreeDataHandle FStateTreeDataHandle::ToStructSource() const
 	case EStateTreeDataSourceType::EvaluationScopeInstanceDataObject:
 		return FStateTreeDataHandle(EStateTreeDataSourceType::EvaluationScopeInstanceData, Index, StateHandle);
 	case EStateTreeDataSourceType::ExecutionRuntimeDataObject:
+		return FStateTreeDataHandle(EStateTreeDataSourceType::ExecutionRuntimeData, Index, StateHandle);
+	case EStateTreeDataSourceType::ExecutionRuntimeDataAny:
 		return FStateTreeDataHandle(EStateTreeDataSourceType::ExecutionRuntimeData, Index, StateHandle);
 	default:
 		return *this;
