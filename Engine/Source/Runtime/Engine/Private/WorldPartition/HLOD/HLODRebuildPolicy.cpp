@@ -87,7 +87,7 @@ EHLODRebuildPolicyDecision UHLODRebuildPolicy::Evaluate(const AWorldPartitionHLO
 {
 	EHLODRebuildPolicyDecision FinalDecision = EHLODRebuildPolicyDecision::None;
 
-	UE_LOG(LogHLODBuilder, Log, TEXT("Evaluating HLOD rebuild policies..."));
+	UE_LOG(LogHLODBuilder, Display, TEXT("Evaluating HLOD rebuild policies..."));
 
 	for (TSubclassOf<UHLODRebuildPolicy> HLODRebuildPolicyClass : GetRebuildPoliciesClasses())
 	{
@@ -121,8 +121,8 @@ EHLODRebuildPolicyDecision UHLODRebuildPolicy::Evaluate(const AWorldPartitionHLO
 		FString PolicyName = UHLODRebuildPolicyCDO->GetClass()->GetName();
 		FString DecisionString = StaticEnum<EHLODRebuildPolicyDecision>()->GetNameStringByValue(static_cast<int64>(Decision));
 		
-		UE_CLOG( Reason.IsEmpty(), LogHLODBuilder, Log, TEXT(" * %s -> %s"), *PolicyName, *DecisionString);
-		UE_CLOG(!Reason.IsEmpty(), LogHLODBuilder, Log, TEXT(" * %s -> %s (%s)"), *PolicyName, *DecisionString, *Reason);
+		UE_CLOG( Reason.IsEmpty(), LogHLODBuilder, Display, TEXT(" * %s -> %s"), *PolicyName, *DecisionString);
+		UE_CLOG(!Reason.IsEmpty(), LogHLODBuilder, Display, TEXT(" * %s -> %s (%s)"), *PolicyName, *DecisionString, *Reason);
 		
 		if (Decision != EHLODRebuildPolicyDecision::None)
 		{
@@ -135,6 +135,9 @@ EHLODRebuildPolicyDecision UHLODRebuildPolicy::Evaluate(const AWorldPartitionHLO
 			break;
 		}
 	}
+
+	FString FinalDecisionString = StaticEnum<EHLODRebuildPolicyDecision>()->GetNameStringByValue(static_cast<int64>(FinalDecision));
+	UE_LOG(LogHLODBuilder, Display, TEXT("Evaluated HLOD rebuild policies, final decision: %s"), *FinalDecisionString);
 
 	return FinalDecision;
 }

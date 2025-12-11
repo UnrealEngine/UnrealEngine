@@ -837,7 +837,6 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 
 	if (RebuildDecision != EHLODRebuildPolicyDecision::ApproveRebuild)
 	{
-		UE_LOG(LogHLODBuilder, Verbose, TEXT("HLOD actor \"%s\" doesn't need to be rebuilt."), *HLODActor->GetActorLabel());
 		return false;
 	}
 
@@ -923,10 +922,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (BuildResult.HLODComponents.IsEmpty())
 			{
-				UE_LOG(LogHLODBuilder, Log, TEXT("HLOD generation created no component for HLOD actor %s. Listing source components:"), *HLODActor->GetActorLabel());
+				UE_LOG(LogHLODBuilder, Display, TEXT("HLOD generation created no component for HLOD actor %s. Listing source components:"), *HLODActor->GetActorLabel());
 				for (UActorComponent* SourceComponent : HLODBuildContext.SourceComponents)
 				{
-					UE_LOG(LogHLODBuilder, Log, TEXT("\t* %s"), *SourceComponent->GetPathName());
+					UE_LOG(LogHLODBuilder, Display, TEXT("\t* %s"), *SourceComponent->GetPathName());
 				}
 			}
 
