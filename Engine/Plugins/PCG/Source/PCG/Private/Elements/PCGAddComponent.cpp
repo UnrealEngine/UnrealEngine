@@ -13,6 +13,7 @@
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Engine.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGAddComponent)
@@ -30,6 +31,12 @@ void UPCGAddComponentSettings::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	// Note: Before we were not allowing template editing if we were spawning as attribute, so force it at false in that case.
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGAllowTemplateWhenSpawningFromAttribute && bUseClassAttribute)
+	{
+		bAllowTemplateComponentEditing = false;
+	}
+
 	SetupOnBlueprintChangedEvent();
 
 	if (TemplateComponentClass && TemplateComponent)
@@ -374,6 +381,7 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 
 		// Now create and add the components
 		AddComponents(Context,
+			Settings,
 			TransformAccessor.Get(),
 			TransformKeys.Get(),
 			ClassOrTemplateAccessor.Get(),
@@ -394,6 +402,7 @@ bool FPCGAddComponentElement::ExecuteInternal(FPCGContext* InContext) const
 }
 
 void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
+	const UPCGAddComponentSettings* Settings,
 	const IPCGAttributeAccessor* TransformAccessor,
 	const IPCGAttributeAccessorKeys* TransformKeys,
 	const IPCGAttributeAccessor* ClassOrTemplateAccessor,
@@ -472,11 +481,28 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 			TSoftClassPtr<UActorComponent> ComponentClassPtr(ClassOrTemplatePath);
 			ComponentClass = ComponentClassPtr.Get();
 
+			bool bCopyTemplateComponent = false;
+
 			if (!ComponentClass)
 			{
 				TSoftObjectPtr<UActorComponent> ComponentObjectPtr(ClassOrTemplatePath);
 				ComponentTemplate = ComponentObjectPtr.Get();
 				ComponentClass = ComponentTemplate ? ComponentTemplate->GetClass() : nullptr;
+			}
+			else if (Settings->bAllowTemplateComponentEditing && Settings->TemplateComponent)
+			{
+				// Use the Template from the settings if it exists. Only use it if it is a parent class of the class we want to spawn
+				if (!ComponentClass->IsChildOf(Settings->TemplateComponent->GetClass()))
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidTemplateClass", "For input {0}, point index {1}, tried to spawn a component of class {2}, while providing a template component of type {3}. This is invalid. The template component must be of a parent class of the spawned component class."),
+						Context->CurrentInputIndex,
+						j,
+						FText::FromName(ComponentClass->GetFName()),
+						FText::FromName(Settings->TemplateComponent->GetClass()->GetFName())));
+					continue;
+				}
+
+				bCopyTemplateComponent = true;
 			}
 			
 			if (TargetActor && ComponentClass)
@@ -486,6 +512,11 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 				if (!Component)
 				{
 					continue;
+				}
+
+				if (bCopyTemplateComponent)
+				{
+					UEngine::CopyPropertiesForUnrelatedObjects(Settings->TemplateComponent, Component);
 				}
 
 				Component->RegisterComponent();

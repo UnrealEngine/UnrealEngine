@@ -72,7 +72,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Option!=EPCGSpawnActorOption::CollapseActors", EditConditionHides))
 	TArray<FName> TagsToAddOnActors;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = Settings, meta = (ShowInnerProperties, EditCondition = "bAllowTemplateActorEditing && Option != EPCGSpawnActorOption::CollapseActors", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = Settings, meta = (ShowInnerProperties, EditCondition = "GetAllowTemplateActorEditing()", EditConditionHides))
 	TObjectPtr<AActor> TemplateActor;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta = (EditCondition = "Option != EPCGSpawnActorOption::CollapseActors", EditConditionHides))
@@ -91,7 +91,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	bool bSpawnByAttribute = false;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bSpawnByAttribute"))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "bSpawnByAttribute", PCG_Overridable))
 	FName SpawnAttribute = NAME_None;
 
 	/** Adds a warning to the node on repeated spawning with identical conditions (ie. same actor at same spawn location, etc). */
@@ -111,16 +111,9 @@ protected:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (OnlyPlaceable, DisallowCreateNew))
 	TSubclassOf<AActor> TemplateActorClass;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditCondition = "Option != EPCGSpawnActorOption::CollapseActors"))
+	/** Can modify the template actor for the expected class. When spawning by attribute, it is mandatory for that template actor to be a parent class of ALL actors that will be spawned. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (EditConditionHides, EditCondition = "Option != EPCGSpawnActorOption::CollapseActors"))
 	bool bAllowTemplateActorEditing = false;
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	EPCGSpawnActorGenerationTrigger bGenerationTrigger_DEPRECATED = EPCGSpawnActorGenerationTrigger::Default;
-
-	UPROPERTY()
-	TArray<FPCGActorPropertyOverride> ActorOverrides_DEPRECATED;
-#endif
 
 public:
 	virtual void PostLoad() override;
@@ -139,7 +132,9 @@ public:
 	PCG_API void SetTemplateActorClass(const TSubclassOf<AActor>& InTemplateActorClass);
 	PCG_API void SetAllowTemplateActorEditing(bool bInAllowTemplateActorEditing);
 	const TSubclassOf<AActor>& GetTemplateActorClass() const { return TemplateActorClass; }
-	bool GetAllowTemplateActorEditing() const { return bAllowTemplateActorEditing; }
+
+	UFUNCTION()
+	PCG_API bool GetAllowTemplateActorEditing() const;
 
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SpawnActor")); }

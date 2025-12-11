@@ -122,6 +122,7 @@ protected:
 
 private:
 	void AddComponents(FPCGAddComponentContext* Context,
+		const UPCGAddComponentSettings* Settings,
 		const IPCGAttributeAccessor* TransformAccessor,
 		const IPCGAttributeAccessorKeys* TransformKeys,
 		const IPCGAttributeAccessor* ClassAccessor,

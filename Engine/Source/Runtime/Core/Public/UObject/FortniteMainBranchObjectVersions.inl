@@ -727,5 +727,8 @@ FORTNITE_MAIN_VERSION(AddMeshDeformerUsageFlag, 237)
 // Add landscape texture patch alpha override for height/weight patches
 FORTNITE_MAIN_VERSION(LandscapeTexturePatchAlphaOverride, 238)
 
+// For SpawnActor/AddComponent, allow template to be used for the spawned actor.
+FORTNITE_MAIN_VERSION(PCGAllowTemplateWhenSpawningFromAttribute, 239)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

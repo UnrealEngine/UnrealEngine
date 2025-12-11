@@ -193,6 +193,11 @@ void UPCGSpawnActorSettings::SetAllowTemplateActorEditing(bool bInAllowTemplateA
 #endif // WITH_EDITOR
 }
 
+bool UPCGSpawnActorSettings::GetAllowTemplateActorEditing() const
+{
+	return Option != EPCGSpawnActorOption::CollapseActors && bAllowTemplateActorEditing;
+}
+
 FPCGElementPtr UPCGSpawnActorSettings::CreateElement() const
 {
 	return MakeShared<FPCGSpawnActorElement>();
@@ -259,25 +264,13 @@ void UPCGSpawnActorSettings::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
-	// Apply data deprecation - deprecated in UE 5.3
-	if (bGenerationTrigger_DEPRECATED != EPCGSpawnActorGenerationTrigger::Default)
-	{
-		GenerationTrigger = bGenerationTrigger_DEPRECATED;
-		bGenerationTrigger_DEPRECATED = EPCGSpawnActorGenerationTrigger::Default;
-	}
-
-	if (!ActorOverrides_DEPRECATED.IsEmpty())
-	{
-		for (const FPCGActorPropertyOverride& Override : ActorOverrides_DEPRECATED)
-		{
-			SpawnedActorPropertyOverrideDescriptions.Emplace(Override.InputSource, Override.PropertyTarget);
-		}
-
-		ActorOverrides_DEPRECATED.Empty();
-	}
-
 	// Since the template actor editing is set to false by default, this needs to be corrected on post-load for proper deprecation
-	if (TemplateActor)
+	// Note: Before we were not allowing template editing if we were spawning as attribute, so force it at false in that case.
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGAllowTemplateWhenSpawningFromAttribute && bSpawnByAttribute)
+	{
+		bAllowTemplateActorEditing = false;
+	}
+	else if (TemplateActor && Option != EPCGSpawnActorOption::CollapseActors)
 	{
 		bAllowTemplateActorEditing = true;
 	}
@@ -391,7 +384,7 @@ void UPCGSpawnActorSettings::OnObjectsReplaced(const TMap<UObject*, UObject*>& I
 void UPCGSpawnActorSettings::RefreshTemplateActor()
 {
 	// Implementation note: this is similar to the child actor component implementation
-	if (TemplateActorClass && bAllowTemplateActorEditing)
+	if (TemplateActorClass && GetAllowTemplateActorEditing())
 	{
 		const bool bCreateNewTemplateActor = (!TemplateActor || TemplateActor->GetClass() != TemplateActorClass);
 
@@ -619,7 +612,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 					FPCGTaggedData PartialInput = Input;
 					PartialInput.Data = Element.Value.PartitionData;
 
-					SpawnOrCollapse(Element.Key, nullptr, PartialInput, Cast<UPCGBasePointData>(Element.Value.PartitionData), OutPointData);
+					SpawnOrCollapse(Element.Key, Settings->TemplateActor, PartialInput, Cast<UPCGBasePointData>(Element.Value.PartitionData), OutPointData);
 
 					// Exception case here: if we've spawned actors but are merging the PCG inputs,
 					// normally this node is taken as a subgraph node (e.g. no need to do anything more than forwarding the inputs)
@@ -794,8 +787,17 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	check(Context && TargetActor && PointData);
 	check(IsInGameThread());
 
-	if (PointData->GetNumPoints() == 0)
+	if (PointData->GetNumPoints() == 0 || !InTemplateActorClass)
 	{
+		return;
+	}
+
+	// Verify first if the template actor and template class matches. If they are not, the spawn will fail.
+	if (InTemplateActor && !InTemplateActorClass->IsChildOf(InTemplateActor->GetClass()))
+	{
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidTemplateClass", "Tried to spawn an actor of class {0}, while providing a template actor of type {1}. This is invalid. The template actor must be of a parent class of the spawned actor class."),
+			FText::FromName(InTemplateActorClass->GetFName()),
+			FText::FromName(InTemplateActor->GetClass()->GetFName())));
 		return;
 	}
 
@@ -816,7 +818,10 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	const bool bForceDisableActorParsing = (Settings->bForceDisableActorParsing);
 
 	AActor* TemplateActor = nullptr;
-	if (InTemplateActor)
+	// We can use the template actor as-is if the classes matches perfectly.
+	const bool bClassMismatch = InTemplateActor && InTemplateActorClass != InTemplateActor->GetClass();
+
+	if (InTemplateActor && !bClassMismatch)
 	{
 		if (Settings->SpawnedActorPropertyOverrideDescriptions.IsEmpty())
 		{
@@ -829,13 +834,19 @@ void FPCGSpawnActorElement::SpawnActors(FPCGSubgraphContext* Context, AActor* Ta
 	}
 	else
 	{
-		if (Settings->SpawnedActorPropertyOverrideDescriptions.IsEmpty())
+		if (Settings->SpawnedActorPropertyOverrideDescriptions.IsEmpty() && !bClassMismatch)
 		{
 			TemplateActor = Cast<AActor>(InTemplateActorClass->GetDefaultObject());
 		}
 		else
 		{
 			TemplateActor = NewObject<AActor>(GetTransientPackage(), InTemplateActorClass, NAME_None, RF_ArchetypeObject);
+
+			// If we have a class mismatch, copy the properties from the template actor.
+			if (bClassMismatch)
+			{
+				UEngine::CopyPropertiesForUnrelatedObjects(InTemplateActor, TemplateActor);
+			}
 		}
 	}
 
