@@ -15,6 +15,7 @@ struct FKShapeElem;
 struct FKSphereElem;
 struct FKBoxElem;
 struct FKSphylElem;
+struct FResolvedBoneChain;
 class UPhysicsAsset;
 class USkeletalMesh;
 
@@ -25,6 +26,8 @@ struct FDebugBodyIntersectDrawInfo
 	TArray<TTuple<FName,FTransform>> TargetIntersectTfms;
 	TArray<bool> TargetIntersectDetected;
 	TArray<TTuple<FName,FTransform>> GoalIntersectTfms;
+	
+	TArray<TTuple<float,FTransform>> PoleIntersectTfms;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Goal Intersect Settings"))
@@ -41,6 +44,24 @@ struct FIKGoalIntersectShapeSettings
 	// Local offset of shape from goal bone
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Goal Intersect Settings")
 	FVector GoalShapeOffset = FVector::ZeroVector;
+};
+
+USTRUCT(BlueprintType, meta = (DisplayName = "Pole Vector Settings"))
+struct FIKPoleVectorIntersectSettings
+{
+	GENERATED_BODY()
+
+	// The body along ik chain to check intersections and apply pole vector rotation
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector Intersect Settings", meta=(ReinitializeOnEdit))
+	FName BodyName = NAME_None;
+	
+	// Sphere size scale (base radius is body min radius or 1.0) for intersection checks
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector Intersect Settings", meta = (ClampMin="0.0"))
+	double SphereScale = 1.0;
+	
+	// Local sphere offset from body bone
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector Intersect Settings")
+	FVector SphereOffset = FVector::ZeroVector;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Body Intersect IK Settings"))
@@ -64,6 +85,55 @@ struct FIKRetargetBodyIntersectIKOpSettings : public FIKRetargetOpSettingsBase
 	// **NOTE: Only Sphere, Capsule and Box bodies currently supported**
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
 	TArray<FName> IntersectBodies;
+	
+	// Check bodies in Pole Vector Intersect Settings for intersection and try to fixup using pole vector rotation
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector", meta=(ReinitializeOnEdit))
+	bool bEnablePoleVectorIntersect = true;
+	
+	// Body settings for pole vector intersection fixup
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector", meta=(ReinitializeOnEdit))
+	TArray<FIKPoleVectorIntersectSettings> PoleVectorIntersectSettings;
+};
+
+// Per-chain pole vector intersection functionality
+struct FPoleVectorChainIntersector
+{
+	void Initialize(
+		const FIKRetargetBodyIntersectIKOpSettings* InSettings,
+		const TArray<int32>& InBodySettingsIdx,
+		const FResolvedBoneChain* InTargetChain,
+		const FTargetSkeleton& InTargetSkeleton);
+	
+	void ApplyIntersectRotation(
+		const FRetargetSkeleton& TargetSkeleton,
+		TArray<FTransform>& OutTargetGlobalPose,
+		FDebugBodyIntersectDrawInfo& DebugInfo) const;
+	
+	FVector GetIntersectDelta(
+		const FTransform& PoleTfm,
+		FKSphereElem* PoleSphere,
+		const TArray<FTransform>& TargetGlobalPose,
+		FDebugBodyIntersectDrawInfo& DebugInfo) const;
+	
+	FVector CalculatePoleVector(
+		const EAxis::Type& PoleAxis,
+		const TArray<int32>& BoneIndices,
+		const TArray<FTransform>& GlobalPose) const;
+	
+	FVector GetChainAxisNormalized(
+		const TArray<int32>& BoneIndices,
+		const TArray<FTransform>& GlobalPose) const;
+	
+	TObjectPtr<const UPhysicsAsset> PhysicsAsset;
+	
+	const FIKRetargetBodyIntersectIKOpSettings* Settings;
+	const FResolvedBoneChain* TargetBoneChain;
+	
+	TArray<int32> PoleBodiesSettingsIdx;
+	TArray<int32> PoleBonesIdx;
+	TArray<int32> IntersectBonesIdx;
+	
+	TArray<int32> AllChildrenWithinChain;
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Body Intersect Goals"))
@@ -83,6 +153,12 @@ struct FIKRetargetBodyIntersectIKOp : public FIKRetargetOpBase
 		const double InDeltaTime,
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
+	
+	UE_API virtual void RunAfterParent(
+		FIKRetargetProcessor& InProcessor,
+		const double InDeltaTime,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose) override;
 
 	UE_API virtual void OnAddedToStack(const UIKRetargeter* InRetargetAsset, const FIKRetargetOpBase* InParentOp) override;
 
@@ -98,16 +174,13 @@ struct FIKRetargetBodyIntersectIKOp : public FIKRetargetOpBase
 	FIKRetargetBodyIntersectIKOpSettings Settings;
 
 private:
+	void InitPoleVectorIntersectors(const TArray<FResolvedBoneChain>& TargetChains, const FTargetSkeleton& InTargetSkeleton);
+	
 	void UpdateCacheSkelInfo(const FTargetSkeleton& InTargetSkeleton);
 	void UpdateTargetBoneMap(FName TargetBoneName);
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 	void SetGoalPosFromCompSpace(FIKRigGoal* Goal, const FTransform& BoneTfm, const FVector& CompSpaceLoc) const;
-	
-	static double CalcShapeSmallRadius(FKShapeElem* ShapeElem);
-	static double CalcShapeAvgRadius(FKShapeElem* ShapeElem);
-
-	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
 
 #if WITH_EDITOR
 public:
@@ -135,6 +208,9 @@ private:
 
 	// Cache ik goals to check
 	TArray<const FIKRigGoal*> IntersectIKGoals;
+	
+	// Array (per-chain w/ pv bodies) of intersectors
+	TArray<FPoleVectorChainIntersector> PoleVectorChainIntersectors;
 	
 	// Cache source/target bone-names
 	TArray<FName> TargetBoneNames;

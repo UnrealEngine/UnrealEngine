@@ -62,13 +62,21 @@ bool FIKRetargetBodyIntersectIKOp::Initialize(
 	}
 
 	PhysicsAsset = Settings.TargetPhysicsAssetOverride;
-
 	if (!PhysicsAsset)
 	{
 		InLog.LogWarning( FText::Format(
 		LOCTEXT("MissingPhysicsAsset", "{0}: Intersect Physics Asset must be specified. "), FText::FromName(GetName())));
 		return false;
 	}
+	
+	const FRetargeterBoneChains& BoneChains = InProcessor.GetBoneChains();
+	const TArray<FResolvedBoneChain>* TargetChains = BoneChains.GetResolvedBoneChains(ERetargetSourceOrTarget::Target, ParentRigOp->Settings.IKRigAsset);
+	if (!TargetChains)
+	{
+		return false;
+	}
+	
+	InitPoleVectorIntersectors(*TargetChains, InTargetSkeleton);
 
 	UpdateCacheSkelInfo(InTargetSkeleton);
 
@@ -134,8 +142,8 @@ void FIKRetargetBodyIntersectIKOp::Run(
 		const int32 TargetBoneIdx = CacheTargetSkelIndices[GoalBoneName];
 		const FTransform TargetBoneTfm = OutTargetGlobalPose[TargetBoneIdx];
 
-		FKShapeElem* GoalShape = FindBodyShape(PhysicsAsset, IKGoal->BoneName);
-		double GoalRadius = CalcShapeSmallRadius(GoalShape); // * GoalSettings.SphereScale;
+		FKShapeElem* GoalShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, IKGoal->BoneName);
+		double GoalRadius = FPhysShapeUtils::CalcShapeSmallRadius(GoalShape); // * GoalSettings.SphereScale;
 		if (FMath::IsNearlyZero(GoalRadius))
 		{
 			continue;
@@ -163,14 +171,14 @@ void FIKRetargetBodyIntersectIKOp::Run(
 				
 			int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
 			FTransform BodyTfm = OutTargetGlobalPose[BodyPoseIdx];
-			FKShapeElem* ShapeElem = FindBodyShape(PhysicsAsset, BodyName);
+			FKShapeElem* ShapeElem = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodyName);
 			if (!ShapeElem)
 			{
 				continue;
 			}
 
 			FVector DeltaDir = FVector::ZeroVector;
-			double Dist = FBodyIntersectHelper::CalcIntersectionPairDelta(GoalTfm, GoalShape, BodyTfm, ShapeElem, DeltaDir);
+			double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(GoalTfm, GoalShape, BodyTfm, ShapeElem, DeltaDir);
 			if (Dist > 0.0)
 			{
 				SphereOffsetGoal += Dist * DeltaDir;
@@ -212,6 +220,272 @@ void FIKRetargetBodyIntersectIKOp::Run(
 		}
 	}
 #endif
+}
+
+void FIKRetargetBodyIntersectIKOp::RunAfterParent(
+	FIKRetargetProcessor& InProcessor,
+	const double InDeltaTime,
+	const TArray<FTransform>& InSourceGlobalPose,
+	TArray<FTransform>& OutTargetGlobalPose)
+{
+	if (InProcessor.IsIKForcedOff())
+	{
+		return;
+	}
+
+	if (!bIsInitialized)
+	{
+		return;
+	}
+	
+	if (!Settings.bEnablePoleVectorIntersect)
+	{
+		return;
+	}
+	
+	FDebugBodyIntersectDrawInfo LocalDebugInfo;
+	
+	const FRetargetSkeleton& TargetSkeleton = InProcessor.GetTargetSkeleton();
+	for (const FPoleVectorChainIntersector& PVI : PoleVectorChainIntersectors)
+	{
+		PVI.ApplyIntersectRotation(TargetSkeleton, OutTargetGlobalPose, LocalDebugInfo);
+	}
+	
+#if WITH_EDITOR
+	if (Settings.bDebugDraw)
+	{
+		FScopeLock ScopeLock(&DebugDataMutex);
+		DebugDrawInfo.PoleIntersectTfms = LocalDebugInfo.PoleIntersectTfms;
+	}
+#endif //WITH_EDITOR
+}
+
+void FPoleVectorChainIntersector::Initialize(
+	const FIKRetargetBodyIntersectIKOpSettings* InSettings,
+	const TArray<int32>& InBodySettingsIdx,
+	const FResolvedBoneChain* InTargetChain,
+	const FTargetSkeleton& InTargetSkeleton)
+{
+	Settings = InSettings;
+	PhysicsAsset = InSettings->TargetPhysicsAssetOverride;
+	TargetBoneChain = InTargetChain;
+	IntersectBonesIdx.Reset();
+	PoleBodiesSettingsIdx.Reset();
+	PoleBonesIdx.Reset();
+	AllChildrenWithinChain.Reset();
+	
+	for (int32 SettingsIdx : InBodySettingsIdx)
+	{
+		const FIKPoleVectorIntersectSettings& PvIsectSetting = Settings->PoleVectorIntersectSettings[SettingsIdx];
+		int32 BoneIdx = InTargetSkeleton.FindBoneIndexByName(PvIsectSetting.BodyName);
+		if (BoneIdx == INDEX_NONE)
+		{
+			continue;
+		}
+		
+		PoleBodiesSettingsIdx.Add(SettingsIdx);
+		PoleBonesIdx.Add(BoneIdx);
+	}
+	
+	for (const FName IntersectBone : Settings->IntersectBodies)
+	{
+		// TODO: Normalize code to remove FName->Index maps and just keep struct of bones/indices
+		int32 BoneIdx = InTargetSkeleton.FindBoneIndexByName(IntersectBone);
+		IntersectBonesIdx.Add(BoneIdx);
+	}
+	
+	// cache indices of bones in chain (and their children recursively) excluding children of the end bone
+	TArray<int32> AllChildrenIndices;
+	InTargetSkeleton.GetChildrenIndicesRecursive(TargetBoneChain->BoneIndices[0],AllChildrenIndices);
+	TArray<int32> ChildrenOfEndIndices = {TargetBoneChain->BoneIndices.Last()};
+	InTargetSkeleton.GetChildrenIndicesRecursive(TargetBoneChain->BoneIndices.Last(),ChildrenOfEndIndices);
+	
+	for (int32 ChildIndex : AllChildrenIndices)
+	{
+		if (ChildrenOfEndIndices.Contains(ChildIndex))
+		{
+			continue;
+		}
+		AllChildrenWithinChain.Add(ChildIndex);
+	}
+}
+
+void FPoleVectorChainIntersector::ApplyIntersectRotation(
+	const FRetargetSkeleton& TargetSkeleton,
+	TArray<FTransform>& OutTargetGlobalPose,
+	FDebugBodyIntersectDrawInfo& DebugInfo) const
+{
+	const FVector TargetChainAxisNorm = GetChainAxisNormalized(TargetBoneChain->BoneIndices, OutTargetGlobalPose);
+	const FVector ChainOriginLoc = OutTargetGlobalPose[TargetBoneChain->BoneIndices[0]].GetLocation();
+	
+	// Get all child local bone transforms
+	TArray<FTransform> AllChildrenInputLocalTransforms = TargetSkeleton.GetLocalTransformsOfMultipleBones(AllChildrenWithinChain, OutTargetGlobalPose);
+	
+	double TotalWeight = 0.0;
+	double TotalAngle = 0.0;
+	for (int32 Index = 0; Index < PoleBonesIdx.Num(); ++Index)
+	{
+		int32 BoneIdx = PoleBonesIdx[Index];
+		int32 SettingsIdx = PoleBodiesSettingsIdx[Index];
+		
+		if (!Settings->PoleVectorIntersectSettings.IsValidIndex(SettingsIdx))
+		{
+			continue;
+		}
+		
+		const FTransform TargetBoneTfm = OutTargetGlobalPose[BoneIdx];
+		
+		// TODO: Should we copy these settings into the struct?
+		const FIKPoleVectorIntersectSettings& BodySettings = Settings->PoleVectorIntersectSettings[SettingsIdx];
+
+		FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodySettings.BodyName);
+		double BodyRadius = FPhysShapeUtils::CalcShapeSmallRadius(BodyShape) * BodySettings.SphereScale;
+		if (FMath::IsNearlyZero(BodyRadius))
+		{
+			continue;
+		}
+		
+		FTransform LocalTfm(BodySettings.SphereOffset);
+		FTransform PoleTfm = LocalTfm * TargetBoneTfm;
+		FVector SphereLoc = PoleTfm.GetLocation();
+		FVector SphereOriginVec = SphereLoc - ChainOriginLoc;
+		FVector SpherePoleVec = FVector::VectorPlaneProject(SphereOriginVec, TargetChainAxisNorm);
+		
+		// TODO: Potentially blend/early-out when pole vec is much smaller than sphere radius
+		
+		FKSphereElem PoleBodySphere;
+		PoleBodySphere.Radius = static_cast<float>(BodyRadius);
+		PoleBodySphere.Center = BodySettings.SphereOffset;
+		
+		FVector IsectDelta = GetIntersectDelta(PoleTfm, &PoleBodySphere, OutTargetGlobalPose, DebugInfo);
+		FVector PoleDelta = FVector::VectorPlaneProject(IsectDelta, TargetChainAxisNorm);
+		if (PoleDelta.IsNearlyZero())
+		{
+			continue;
+		}
+		
+		FVector DesiredLoc = SpherePoleVec + PoleDelta;
+		
+		FVector PoleNorm = SpherePoleVec.GetSafeNormal();
+		FVector RotDir = FVector::CrossProduct(TargetChainAxisNorm, PoleNorm);
+		
+		FVector DesiredNorm = DesiredLoc.GetSafeNormal();
+		double Angle = FMath::Atan2(FVector::DotProduct(DesiredNorm, RotDir), FVector::DotProduct(DesiredNorm,PoleNorm));
+		
+		TotalAngle += Angle;
+		TotalWeight += 1.0;
+	}
+	
+	if (!FMath::IsNearlyZero(TotalWeight))
+	{
+		FQuat Rotation(TargetChainAxisNorm, TotalAngle / TotalWeight);
+	
+		// rotate the base of the chain to match the pole vectors
+		FTransform& BaseOfChain = OutTargetGlobalPose[TargetBoneChain->BoneIndices[0]];
+		BaseOfChain.SetRotation(Rotation * BaseOfChain.GetRotation());
+	
+		// Update changes to children of the chain
+		TargetSkeleton.UpdateGlobalTransformsOfMultipleBones(AllChildrenWithinChain, AllChildrenInputLocalTransforms,OutTargetGlobalPose);
+	}
+	
+#if WITH_EDITOR
+	if (Settings->bDebugDraw)
+	{
+		for (int32 Index = 0; Index < PoleBonesIdx.Num(); ++Index)
+		{
+			int32 BoneIdx = PoleBonesIdx[Index];
+			int32 SettingsIdx = PoleBodiesSettingsIdx[Index];
+		
+			if (!Settings->PoleVectorIntersectSettings.IsValidIndex(SettingsIdx))
+			{
+				continue;
+			}
+		
+			const FTransform TargetBoneTfm = OutTargetGlobalPose[BoneIdx];
+			
+			const FIKPoleVectorIntersectSettings& BodySettings = Settings->PoleVectorIntersectSettings[SettingsIdx];
+
+			FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodySettings.BodyName);
+			double BodyRadius = FPhysShapeUtils::CalcShapeSmallRadius(BodyShape) * BodySettings.SphereScale;
+			if (FMath::IsNearlyZero(BodyRadius))
+			{
+				continue;
+			}
+		
+			FTransform LocalTfm(BodySettings.SphereOffset);
+			DebugInfo.PoleIntersectTfms.Emplace(static_cast<float>(BodyRadius), LocalTfm * TargetBoneTfm);
+		}
+	}
+#endif //WITH_EDITOR
+}
+
+FVector FPoleVectorChainIntersector::GetIntersectDelta(
+	const FTransform& PoleTfm,
+	FKSphereElem* PoleSphere,
+	const TArray<FTransform>& TargetGlobalPose,
+	FDebugBodyIntersectDrawInfo& DebugInfo) const
+{
+	FVector TotalDelta = FVector::ZeroVector;
+	for (int Index = 0; Index < Settings->IntersectBodies.Num(); ++Index)
+	{
+		if ( !IntersectBonesIdx.IsValidIndex(Index) )
+		{
+			continue;
+		}
+		
+		int32 BoneIdx = IntersectBonesIdx[Index];
+		if (BoneIdx == INDEX_NONE)
+		{
+			continue;
+		}
+		
+		FName BodyName = Settings->IntersectBodies[Index];
+		if (PhysicsAsset->FindBodyIndex(BodyName) == INDEX_NONE)
+		{
+			continue;
+		}
+		
+		FTransform BodyTfm = TargetGlobalPose[BoneIdx];
+		FKShapeElem* ShapeElem = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodyName);
+		if (!ShapeElem)
+		{
+			continue;
+		}
+
+		FVector DeltaDir = FVector::ZeroVector;
+		double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PoleTfm, PoleSphere, BodyTfm, ShapeElem, DeltaDir);
+		if (Dist > 0.0)
+		{
+			TotalDelta += DeltaDir * Dist;
+#if WITH_EDITOR
+			// TODO: Add intersection detected code here
+#endif //WITH_EDITOR
+		}
+	}
+	
+	return TotalDelta;
+}
+
+FVector FPoleVectorChainIntersector::CalculatePoleVector(
+	const EAxis::Type& PoleAxis,
+	const TArray<int32>& BoneIndices,
+	const TArray<FTransform>& GlobalPose) const
+{
+	check(!BoneIndices.IsEmpty())
+
+	const FVector ChainNormal = GetChainAxisNormalized(BoneIndices, GlobalPose);
+	const FVector UnitPoleAxis = GlobalPose[BoneIndices[0]].GetUnitAxis(PoleAxis);
+	const FVector PoleVector = FVector::VectorPlaneProject(UnitPoleAxis, ChainNormal);
+	return PoleVector.GetSafeNormal();
+}
+
+FVector FPoleVectorChainIntersector::GetChainAxisNormalized(
+	const TArray<int32>& BoneIndices,
+	const TArray<FTransform>& GlobalPose) const
+{
+	const FVector ChainOrigin = GlobalPose[BoneIndices[0]].GetLocation();
+	const FVector ChainAxis = GlobalPose[BoneIndices.Last()].GetLocation() - ChainOrigin;
+	return ChainAxis.GetSafeNormal();
 }
 
 FVector FIKRetargetBodyIntersectIKOp::GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const
@@ -264,78 +538,48 @@ void FIKRetargetBodyIntersectIKOp::SetGoalPosFromCompSpace(FIKRigGoal* Goal, con
 	}
 }
 
-double FIKRetargetBodyIntersectIKOp::CalcShapeSmallRadius(FKShapeElem* ShapeElem)
+void FIKRetargetBodyIntersectIKOp::InitPoleVectorIntersectors(
+	const TArray<FResolvedBoneChain>& TargetChains,
+	const FTargetSkeleton& InTargetSkeleton)
 {
-	// Return 1.0 as default so scaling can set "size" of sphere
-	const double DefaultRadius = 1.0;
-	if (!ShapeElem)
+	PoleVectorChainIntersectors.Reset();
+	
+	if (!Settings.bEnablePoleVectorIntersect)
 	{
-		return DefaultRadius;
+		return;
 	}
 	
-	switch (ShapeElem->GetShapeType())
+	// TODO: Can remove a lot of the checks/nesting in the loop if we use fix up code to user per-chain settings/info instead
+	TMap<const FResolvedBoneChain*, TArray<int32>> ChainSetupMap;
+	for (int32 SettingsIdx = 0; SettingsIdx < Settings.PoleVectorIntersectSettings.Num(); ++SettingsIdx)
 	{
-	case EAggCollisionShape::Sphere:
+		const FIKPoleVectorIntersectSettings& PoleVecInfo = Settings.PoleVectorIntersectSettings[SettingsIdx];
+		int32 BoneIdx = InTargetSkeleton.FindBoneIndexByName(PoleVecInfo.BodyName);
+		if (BoneIdx == INDEX_NONE)
 		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
-			return SphereElem->Radius;
+			continue;
 		}
-
-	case EAggCollisionShape::Sphyl:
+		
+		for (const FResolvedBoneChain& Chain : TargetChains)
 		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
-			return CapsuleElem->Radius;
-		}
-	case EAggCollisionShape::Box:
-		{
-			FKBoxElem* BoxElem = static_cast<FKBoxElem*>(ShapeElem);
-			return 0.5 * FMath::Min(FMath::Min(BoxElem->X, BoxElem->Y), BoxElem->Z);
-		}
-		// case EAggCollisionShape::Convex:
-		// 	{
-		// 		FKConvexElem* ConvElem = static_cast<FKConvexElem*>(ShapeElem);
-		// 		return 0.5 * ConvElem->ElemBox.GetSize().GetMin();
-		// 	}
-
-	default:
-		{
-			return DefaultRadius;
+			if (!Chain.BoneIndices.Contains(BoneIdx))
+			{
+				continue;
+			}
+			
+			if (!ChainSetupMap.Contains(&Chain))
+			{
+				ChainSetupMap.Emplace(&Chain, {});
+			}
+			ChainSetupMap[&Chain].Add(SettingsIdx);
 		}
 	}
-}
-
-double FIKRetargetBodyIntersectIKOp::CalcShapeAvgRadius(FKShapeElem* ShapeElem)
-{
-	switch (ShapeElem->GetShapeType())
+	
+	for (const TPair<const FResolvedBoneChain*, TArray<int32>>& ChainSetupPair : ChainSetupMap)
 	{
-	case EAggCollisionShape::Sphere:
-		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
-			return SphereElem->Radius;
-		}
-
-	case EAggCollisionShape::Sphyl:
-		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
-			return CapsuleElem->Radius + 0.25*CapsuleElem->Length;
-		}
-
-	default:
-		{
-			return 0.0;
-		}
+		FPoleVectorChainIntersector& NewPVI = PoleVectorChainIntersectors.AddDefaulted_GetRef();
+		NewPVI.Initialize(&Settings, ChainSetupPair.Value, ChainSetupPair.Key, InTargetSkeleton);
 	}
-}
-
-FKShapeElem* FIKRetargetBodyIntersectIKOp::FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName)
-{
-	int32 BodyIdx = PhysAsset->FindBodyIndex(BoneName);
-	if (BodyIdx == INDEX_NONE)
-	{
-		UE_LOG(LogAnimation, Warning, TEXT("No body index found: %s"), *BoneName.ToString());
-		return nullptr;
-	}
-	return PhysAsset->SkeletalBodySetups[BodyIdx]->AggGeom.GetElement(0);
 }
 
 void FIKRetargetBodyIntersectIKOp::UpdateTargetBoneMap(FName TargetBoneName)
@@ -406,7 +650,7 @@ void FIKRetargetBodyIntersectIKOp::DebugDraw(
 	{
 		const TTuple<FName, FTransform>& IntersectBody = DebugDrawInfo.TargetIntersectTfms[i];
 		const FName BodyName = IntersectBody.Get<0>();
-		const FKShapeElem* ShapeElem = FindBodyShape(Settings.TargetPhysicsAssetOverride, BodyName);
+		const FKShapeElem* ShapeElem = FPhysShapeUtils::FindBodyShape(Settings.TargetPhysicsAssetOverride, BodyName);
 		if (!ShapeElem)
 		{
 			continue;
@@ -427,7 +671,7 @@ void FIKRetargetBodyIntersectIKOp::DebugDraw(
 	for (const TTuple<FName, FTransform>& GoalIntersectShape : DebugDrawInfo.GoalIntersectTfms)
 	{
 		const FName BodyName = GoalIntersectShape.Get<0>();
-		const FKShapeElem* ShapeElem = FindBodyShape(Settings.TargetPhysicsAssetOverride, BodyName);
+		const FKShapeElem* ShapeElem = FPhysShapeUtils::FindBodyShape(Settings.TargetPhysicsAssetOverride, BodyName);
 		if (!ShapeElem)
 		{
 			continue;
@@ -438,6 +682,18 @@ void FIKRetargetBodyIntersectIKOp::DebugDraw(
 		GoalShapeTfm.RemoveScaling();
 		FTransform CompTfm = GoalShapeTfm * InComponentTransform;
 		DebugDrawPhysBody(InPDI, CompTfm, ShapeScale, ShapeElem, FLinearColor::Red);
+	}
+	
+	for (const TTuple<float, FTransform>& PoleIntersect : DebugDrawInfo.PoleIntersectTfms)
+	{
+		FKSphereElem SphereElem;
+		SphereElem.Radius = PoleIntersect.Get<0>();
+		
+		FTransform PoleShapeTfm = PoleIntersect.Get<1>();
+		FVector ShapeScale = PoleShapeTfm.GetScale3D()*InComponentScale;
+		PoleShapeTfm.RemoveScaling();
+		FTransform CompTfm = PoleShapeTfm * InComponentTransform;
+		DebugDrawPhysBody(InPDI, CompTfm, ShapeScale, &SphereElem, FLinearColor::Red);
 	}
 }
 

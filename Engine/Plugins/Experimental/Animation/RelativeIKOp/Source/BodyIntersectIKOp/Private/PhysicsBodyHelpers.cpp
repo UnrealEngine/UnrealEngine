@@ -5,7 +5,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
-double FBodyIntersectHelper::CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, FKShapeElem* TargetShapeElem, FVector& OutDeltaDir)
+double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, FKShapeElem* TargetShapeElem, FVector& OutDeltaDir)
 {
 	if (!GoalShapeElem || !TargetShapeElem)
 	{
@@ -106,7 +106,7 @@ double FBodyIntersectHelper::CalcIntersectionPairDelta(const FTransform& GoalSha
 	return Dist;
 }
 
-double FBodyIntersectHelper::SegmentDistToAABB(
+double FBodyIntersectUtils::SegmentDistToAABB(
 	const FVector& A1, const FVector& A2,
 	const FVector& BoxMin, const FVector& BoxMax,
 	FVector& OutSeg, FVector& OutBox)
@@ -167,7 +167,7 @@ double FBodyIntersectHelper::SegmentDistToAABB(
 	return FMath::Sqrt(bestD2);
 }
 
-double FBodyIntersectHelper::CalcSphereSphereShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphereElem* ShapeElem2)
+double FBodyIntersectUtils::CalcSphereSphereShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphereElem* ShapeElem2)
 {
 	const double SphereRadius1 = ShapeTfm1.GetScale3D().GetAbsMin() * ShapeElem1->Radius;
 	const FVector WorldCenter1 = ShapeTfm1.TransformPositionNoScale(ShapeElem1->Center);
@@ -182,7 +182,7 @@ double FBodyIntersectHelper::CalcSphereSphereShapeDelta(FVector& OutDeltaDir, co
 	return DistToEdge;
 }
 
-double FBodyIntersectHelper::CalcSphereBoxShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKBoxElem* ShapeElem2)
+double FBodyIntersectUtils::CalcSphereBoxShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKBoxElem* ShapeElem2)
 {
 	const double SphereRadius1 = ShapeTfm1.GetScale3D().GetAbsMin() * ShapeElem1->Radius;
 	const FVector WorldCenter1 = ShapeTfm1.TransformPositionNoScale(ShapeElem1->Center);
@@ -228,7 +228,7 @@ double FBodyIntersectHelper::CalcSphereBoxShapeDelta(FVector& OutDeltaDir, const
 	return DistToEdge;
 }
 
-double FBodyIntersectHelper::CalcSphereCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
+double FBodyIntersectUtils::CalcSphereCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphereElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
 {
 	const double SphereRadius1 = ShapeTfm1.GetScale3D().GetAbsMin() * ShapeElem1->Radius;
 
@@ -252,14 +252,14 @@ double FBodyIntersectHelper::CalcSphereCapsuleShapeDelta(FVector& OutDeltaDir, c
 	return DistToEdge;
 }
 
-double FBodyIntersectHelper::CalcBoxBoxShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKBoxElem* ShapeElem1, const FTransform& ShapeTfm2, const FKBoxElem* ShapeElem2)
+double FBodyIntersectUtils::CalcBoxBoxShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKBoxElem* ShapeElem1, const FTransform& ShapeTfm2, const FKBoxElem* ShapeElem2)
 {
 	// TODO: Warning for no implementation
 	OutDeltaDir = FVector::ZeroVector;
 	return 0;
 }
 
-double FBodyIntersectHelper::CalcBoxCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKBoxElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
+double FBodyIntersectUtils::CalcBoxCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKBoxElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
 {
 	FTransform ShapeTfm1NoScale = ShapeTfm1;
 	ShapeTfm1NoScale.RemoveScaling();
@@ -341,7 +341,7 @@ double FBodyIntersectHelper::CalcBoxCapsuleShapeDelta(FVector& OutDeltaDir, cons
 	return DistToEdge;
 }
 
-double FBodyIntersectHelper::CalcCapsuleCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphylElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
+double FBodyIntersectUtils::CalcCapsuleCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphylElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2)
 {
 	FTransform ShapeTfm1NoScale = ShapeTfm1;
 	ShapeTfm1NoScale.RemoveScaling();
@@ -372,7 +372,7 @@ double FBodyIntersectHelper::CalcCapsuleCapsuleShapeDelta(FVector& OutDeltaDir, 
 	return DistToEdge;
 }
 
-EBodyIntersectPairType FBodyIntersectHelper::CalcBodyIntersectPairType(const FKShapeElem* ShapeElem1, const FKShapeElem* ShapeElem2, bool &NeedInverse)
+EBodyIntersectPairType FBodyIntersectUtils::CalcBodyIntersectPairType(const FKShapeElem* ShapeElem1, const FKShapeElem* ShapeElem2, bool &NeedInverse)
 {
 	uint8 TypeIndex1 = static_cast<uint8>(ShapeElem1->GetShapeType());
 	uint8 TypeIndex2 = static_cast<uint8>(ShapeElem2->GetShapeType());
@@ -389,4 +389,78 @@ EBodyIntersectPairType FBodyIntersectHelper::CalcBodyIntersectPairType(const FKS
 		return static_cast<EBodyIntersectPairType>(PairTypeIndex);
 	}
 	return EBodyIntersectPairType::Unknown;
+}
+
+double FPhysShapeUtils::CalcShapeSmallRadius(FKShapeElem* ShapeElem)
+{
+	// Return 1.0 as default so scaling can set "size" of sphere
+	const double DefaultRadius = 1.0;
+	if (!ShapeElem)
+	{
+		return DefaultRadius;
+	}
+	
+	switch (ShapeElem->GetShapeType())
+	{
+	case EAggCollisionShape::Sphere:
+		{
+			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
+			return SphereElem->Radius;
+		}
+
+	case EAggCollisionShape::Sphyl:
+		{
+			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
+			return CapsuleElem->Radius;
+		}
+	case EAggCollisionShape::Box:
+		{
+			FKBoxElem* BoxElem = static_cast<FKBoxElem*>(ShapeElem);
+			return 0.5 * FMath::Min(FMath::Min(BoxElem->X, BoxElem->Y), BoxElem->Z);
+		}
+		// case EAggCollisionShape::Convex:
+		// 	{
+		// 		FKConvexElem* ConvElem = static_cast<FKConvexElem*>(ShapeElem);
+		// 		return 0.5 * ConvElem->ElemBox.GetSize().GetMin();
+		// 	}
+
+	default:
+		{
+			return DefaultRadius;
+		}
+	}
+}
+
+double FPhysShapeUtils::CalcShapeAvgRadius(FKShapeElem* ShapeElem)
+{
+	switch (ShapeElem->GetShapeType())
+	{
+	case EAggCollisionShape::Sphere:
+		{
+			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
+			return SphereElem->Radius;
+		}
+
+	case EAggCollisionShape::Sphyl:
+		{
+			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
+			return CapsuleElem->Radius + 0.25*CapsuleElem->Length;
+		}
+
+	default:
+		{
+			return 0.0;
+		}
+	}
+}
+
+FKShapeElem* FPhysShapeUtils::FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName)
+{
+	int32 BodyIdx = PhysAsset->FindBodyIndex(BoneName);
+	if (BodyIdx == INDEX_NONE)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("No body index found: %s"), *BoneName.ToString());
+		return nullptr;
+	}
+	return PhysAsset->SkeletalBodySetups[BodyIdx]->AggGeom.GetElement(0);
 }

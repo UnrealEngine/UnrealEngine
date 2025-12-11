@@ -9,6 +9,7 @@ struct FKShapeElem;
 struct FKSphereElem;
 struct FKBoxElem;
 struct FKSphylElem;
+class UPhysicsAsset;
 
 enum class EBodyIntersectPairType : uint8 
 {
@@ -25,7 +26,7 @@ enum class EBodyIntersectPairType : uint8
 /**
  * Helper static class providing physics body intersection delta functions
  */
-class FBodyIntersectHelper
+class FBodyIntersectUtils
 {
 public:
 	static double CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, FKShapeElem* TargetShapeElem, FVector& OutDeltaDir);
@@ -41,4 +42,13 @@ private:
 	static double CalcCapsuleCapsuleShapeDelta(FVector& OutDeltaDir, const FTransform& ShapeTfm1, const FKSphylElem* ShapeElem1, const FTransform& ShapeTfm2, const FKSphylElem* ShapeElem2);
 
 	static double SegmentDistToAABB(const FVector& A, const FVector& B, const FVector& BoxMin, const FVector& BoxMax, FVector& OutSeg, FVector& OutBox);
+};
+
+class FPhysShapeUtils
+{
+public:
+	static double CalcShapeSmallRadius(FKShapeElem* ShapeElem);
+	static double CalcShapeAvgRadius(FKShapeElem* ShapeElem);
+
+	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
 };
