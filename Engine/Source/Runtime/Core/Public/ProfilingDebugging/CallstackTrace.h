@@ -125,7 +125,7 @@ namespace FCallstackXORAndRLE
 {
 	inline uint32 Compress(TConstArrayView<uint64> Addresses, TArrayView<uint8> Compressed)
 	{
-		check(Addresses.Num() * 8 < Compressed.Num());
+		check(Addresses.Num() * 8 <= Compressed.Num());
 		uint32 OutIdx = 0;
 		uint32 CompressedBytes = 0;
 		uint64 LastAddress = 0;
