@@ -8,6 +8,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "Delegates/IntegerSequence.h"
 #include "Templates/Invoke.h"
+#include "Templates/TupleFwd.h"
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/MemoryLayout.h"
 #include "Templates/Requires.h"
@@ -28,9 +29,6 @@
 
 class FArchive;
 
-template <typename... Types>
-struct TTuple;
-
 template <typename T> constexpr bool TIsTuple_V = false;
 
 template <typename... Types> constexpr bool TIsTuple_V<               TTuple<Types...>> = true;
@@ -43,9 +41,6 @@ struct TIsTuple
 {
 	enum { Value = TIsTuple_V<T> };
 };
-
-template <typename KeyType, typename ValueType>
-using TPair = TTuple<KeyType, ValueType>;
 
 template <typename... Types>
 constexpr TTuple<std::decay_t<Types>...> MakeTuple(Types&&... Args);

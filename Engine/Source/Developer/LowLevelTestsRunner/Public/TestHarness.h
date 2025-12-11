@@ -10,6 +10,7 @@
 #include "CoreTypes.h"
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
+#include "Templates/TupleFwd.h"
 
 #if PLATFORM_MAC
 // Fix type redefinition error of FVector
@@ -108,8 +109,6 @@ THIRD_PARTY_INCLUDES_END
 #define DISABLED_SECTION(...) auto LLT_CONCAT(disabled_section_,__LINE__) = []()
 
 // Tell Catch how to print TTuple<KeyType, ValueType>
-template <typename... Types> struct TTuple;
-
 template <typename KeyType, typename ValueType>
 struct Catch::StringMaker<TTuple<KeyType, ValueType>>
 {

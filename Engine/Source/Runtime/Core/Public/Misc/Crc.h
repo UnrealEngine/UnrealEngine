@@ -7,11 +7,9 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/CString.h"
 #include "Misc/Char.h"
+#include "Templates/TupleFwd.h"
 #include "Templates/UnrealTypeTraits.h"
 #include "Traits/IsCharType.h"
-
-template <typename... Types>
-struct TTuple;
 
 /** 
  * CRC hash generation for different types of input data
