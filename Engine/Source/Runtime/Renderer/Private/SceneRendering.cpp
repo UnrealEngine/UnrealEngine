@@ -1133,6 +1133,16 @@ FRDGBufferUAVRef FViewInfo::GetRayTracingInstanceHitCountUAV(FRDGBuilder& GraphB
 	return nullptr;
 }
 
+const FRayTracingScene::FViewHandle& FViewInfo::GetRayTracingSceneViewHandle() const
+{
+	if (UNLIKELY(IStereoRendering::IsStereoEyePass(StereoPass) && IStereoRendering::IsASecondaryPass(StereoPass)))
+	{
+		return GetPrimaryView()->RayTracingSceneViewHandle;
+	}
+
+	return RayTracingSceneViewHandle;
+}
+
 #endif // RHI_RAYTRACING
 
 #if DO_CHECK || USING_CODE_ANALYSIS

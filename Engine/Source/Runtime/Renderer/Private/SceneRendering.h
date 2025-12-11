@@ -1558,15 +1558,7 @@ public:
 
 	FRDGBufferUAVRef GetRayTracingInstanceHitCountUAV(FRDGBuilder& GraphBuilder) const;
 
-	inline const FRayTracingScene::FViewHandle& GetRayTracingSceneViewHandle() const
-	{
-		if (UNLIKELY(IStereoRendering::IsStereoEyePass(StereoPass) && IStereoRendering::IsASecondaryPass(StereoPass)))
-		{
-			return GetPrimaryView()->RayTracingSceneViewHandle;
-		}
-
-		return RayTracingSceneViewHandle;
-	}
+	RENDERER_API const FRayTracingScene::FViewHandle& GetRayTracingSceneViewHandle() const;
 
 	inline void SetRayTracingSceneViewHandle(const FRayTracingScene::FViewHandle& InHandle)
 	{
