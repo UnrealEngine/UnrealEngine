@@ -371,7 +371,10 @@ private:
 
 		UE_AUTORTFM_OPEN
 		{
-			Result = FPlatformAtomics::AtomicRead_Relaxed((int32*)&ObjectFlags);
+			// Make this load acquire by default so that we can rely on looking at flags
+			// as a barrier between the thread setting a flag and a thread taking a decision
+			// depending on that flag.
+			Result = ((std::atomic<int32>*)&ObjectFlags)->load(std::memory_order_acquire);
 		};
 
 		return Result;
