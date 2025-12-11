@@ -9,6 +9,8 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <algorithm>
+#include <cctype>
 
 namespace TITAN_API_NAMESPACE
 {
@@ -17,7 +19,6 @@ struct EvaluateRigAPI::Private
 {
 	std::shared_ptr<TITAN_NAMESPACE::Rig<float>> dnaRig;
 };
-
 
 EvaluateRigAPI::EvaluateRigAPI()
     : m(new Private())
@@ -53,6 +54,13 @@ bool EvaluateRigAPI::IsRigDNASet() const
 	return m->dnaRig != nullptr;
 }
 
+std::string ToLower(const std::string& s) {
+	std::string out = s;
+	std::transform(out.begin(), out.end(), out.begin(),
+		[](unsigned char c) { return std::tolower(c); });
+	return out;
+}
+
 
 bool EvaluateRigAPI::EvaluateRawControls(const std::map<std::string, float>& InControls, const std::vector<int>& InMeshIndices, int InLod, std::vector<Eigen::Matrix<float, 3, -1>>& OutMeshVertices) const
 {
@@ -63,6 +71,14 @@ bool EvaluateRigAPI::EvaluateRawControls(const std::map<std::string, float>& InC
 		TITAN_CHECK_OR_RETURN(InLod >= 0 && InLod < m->dnaRig->GetRigGeometry()->NumLODs(), false, "Lod is invalid");
 
 		const auto& RawControlNames = m->dnaRig->GetRawControlNames();
+
+		// Anim Sequences are not case sensitive, so we have to support both upper and lower case InControls
+		// Convert all control names to lower case and create a map back to the original control names
+		std::map<std::string, std::string> LowerControlNamesToInputControlNames;
+		for (const auto& [k, v] : InControls) {
+			LowerControlNamesToInputControlNames[ToLower(k)] = k;
+		}
+
 		Eigen::VectorX<float> Controls(static_cast<int>(RawControlNames.size()));
 		int NumMeshes = m->dnaRig->GetRigGeometry()->NumMeshes();
 
@@ -73,14 +89,17 @@ bool EvaluateRigAPI::EvaluateRawControls(const std::map<std::string, float>& InC
 
 		for (unsigned i = 0; i < RawControlNames.size(); ++i)
 		{
-			auto it = InControls.find(RawControlNames[i]);
-			if (it == InControls.end())
+			// convert reference raw control name to lower case and search for corresponding name in list of lowercase input controls
+			const auto LowerRawControlName = ToLower(RawControlNames[i]);
+			auto LowerIt = LowerControlNamesToInputControlNames.find(LowerRawControlName);
+
+			if (LowerIt == LowerControlNamesToInputControlNames.end())
 			{
 				Controls(static_cast<int>(i)) = 0; // set control to zero
 			}
 			else
 			{
-				Controls(static_cast<int>(i)) = it->second;
+				Controls(static_cast<int>(i)) = InControls.at(LowerIt->second);
 			}
 		}
 		OutMeshVertices = m->dnaRig->EvaluateVertices(Controls, InLod, InMeshIndices, TITAN_NAMESPACE::Rig<float>::ControlsType::RawControls);
