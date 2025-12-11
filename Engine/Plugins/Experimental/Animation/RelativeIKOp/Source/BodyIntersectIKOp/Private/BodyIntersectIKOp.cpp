@@ -157,6 +157,12 @@ void FIKRetargetBodyIntersectIKOp::Run(
 		
 		for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
 		{
+			if (!Settings.bEnableGoalIntersect)
+			{
+				// TODO: Move this test further out but still allow debug rendering of intersect bodies, etc
+				continue;
+			}
+			
 			FName BodyName = Settings.IntersectBodies[j];
 			if (!CacheTargetSkelIndices.Contains(BodyName))
 			{
