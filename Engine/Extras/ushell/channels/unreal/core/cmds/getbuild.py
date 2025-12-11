@@ -9,6 +9,18 @@ import os
 from peafour import P4
 import string
 import fzf
+import subprocess
+from flow.text import text
+
+def run_cmd(cmd, dryrun = False):
+    with text.cyan:
+        print("== Running command: ", end="")
+    print("." + cmd[1:])
+    if not dryrun:
+        ret = subprocess.run(cmd)
+        if ret.returncode:
+            return (False, ret.returncode)
+    return (True, "")
 
 #-------------------------------------------------------------------------------
 class GetBuild(unrealcmd.Cmd):
@@ -35,6 +47,8 @@ If you find multiple builds that match you will be given the option to pick one,
     verbose             = unrealcmd.Opt(False, "Enable verbose logging output")
     preflight           = unrealcmd.Opt(False, "If set, shows preflights")
     wildcard            = unrealcmd.Opt("", "Windows style wildcard (using * and ?) to match file paths to include")
+    sync                = unrealcmd.Opt(False, "Use P4 to sync to the specified changelist.")
+    buildgroup          = unrealcmd.Opt("", "The build group to filter, this is frequently globally unique and thus allows you to uniquely specify a build without any other options")
 
     dest                = unrealcmd.Opt("", "The directory to download the build to. Local contents will be overwritten. Defaults to `<projectdir>/Saved/<StagedBuilds/PackagedBuilds>/<platform>`")
     match               = unrealcmd.Opt("", "Either a build id (hexadecimal string), a changelist (number) or a key value separate list of key=values you want to find a build for. e.g. changelist=1337;job=foo")
@@ -119,10 +133,14 @@ If you find multiple builds that match you will be given the option to pick one,
                 yield item.name + "/"
 
     def convert_platform(self, platform):
-        was_server = False
-        if platform.endswith("-server"):
-            platform = platform[0:-7]
-            was_server = True
+        # strip suffix to map platform name separately
+        def strip_suffix(platform):
+            for suffix in ["-server", "-client"]:
+                if platform.endswith(suffix):
+                    return platform[0:-len(suffix)], suffix
+            return platform, ""
+
+        platform, suffix = strip_suffix(platform)
 
         # non-windows platforms do not load the windows platform but we still need to translate the platform name
         # as such we hardcode the conversion for this platform
@@ -131,12 +149,10 @@ If you find multiple builds that match you will be given the option to pick one,
 
         try:
             converted_platform = self.get_platform(platform).get_config_name()
-            if was_server:
-                return converted_platform + "-server"
-            return converted_platform
+            return converted_platform + suffix
         except ValueError:
             # unknown platform, just assume the name it valid
-            return platform
+            return platform + suffix
 
     def convert_buildtype(self, build_type):
         if build_type == "packaged":
@@ -178,7 +194,7 @@ If you find multiple builds that match you will be given the option to pick one,
             return build_id_arg
         return None
 
-    def build_query(self, search_request, build_type, branch, platforms, preflight):
+    def build_query(self, search_request, build_type, branch, platforms, preflight, buildgroup):
         search_changelist = None
         if search_request.isnumeric():
             search_changelist = search_request
@@ -190,13 +206,17 @@ If you find multiple builds that match you will be given the option to pick one,
             search_request = "" # special case handling the build_id filtering
 
         query = {}
+
         for statement in search_request.split(";"):
-            if statement.find("=") != -1:
+            if statement.find("!=") != -1:
+                k, v = statement.split("!=")
+                query[k] = {"$neq": v}
+            elif statement.find("=") != -1:
                 k, v = statement.split("=")
                 query[k] = {"$eq": v}
 
         if search_changelist:
-            query["commit"] = {"$lte": int(search_changelist)}
+            query["commit"] = {"$eq": int(search_changelist)}
 
         if build_id:
             query["buildId"] = {"$eq": str(build_id)}
@@ -204,7 +224,12 @@ If you find multiple builds that match you will be given the option to pick one,
         if build_type:
             query["type"] = {"$eq": str(build_type)}
 
-        if branch:
+        if buildgroup:
+            query["buildgroup"] = {"$eq": str(buildgroup)}
+
+        # ignore the defaulted branch filtering when specifying build group as that uniquely identifies the branch anyway
+        # this allows us to download a build from any branch if you know its build group
+        if branch and not buildgroup:
             query["branch"] = {"$eq": str(branch.lower())}
 
         if not preflight:
@@ -216,10 +241,11 @@ If you find multiple builds that match you will be given the option to pick one,
             for platform in platforms:
                 p = platform.lower()
                 platform_filters.append(p)
-                if not p.endswith("-server"):
+                # if not explicitly specified, add -client suffix for every platform
+                if not p.endswith("-server") and not p.endswith("-client"):
                     platform_filters.append(f"{p}-client")
-
-                if self.is_server_platform(p):
+                # if not explicitly specified, add -server suffix for server platform
+                if not p.endswith("-server") and self.is_server_platform(p):
                     platform_filters.append(f"{p}-server")
 
             query["platform"] =  {"$in": platform_filters}
@@ -385,7 +411,7 @@ If you find multiple builds that match you will be given the option to pick one,
         builds_to_download = []
         found_builds = {}
 
-        query = self.build_query(self.args.match, build_type, branch, platforms_to_download, self.args.preflight)
+        query = self.build_query(self.args.match, build_type, branch, platforms_to_download, self.args.preflight, self.args.buildgroup)
         bucket_regex = f"{project}.{build_type}.*".lower()
         request = {
             "bucketRegex": bucket_regex,
@@ -459,6 +485,12 @@ If you find multiple builds that match you will be given the option to pick one,
                 "--exclude-wildcard=" + getattr(self.args, "exclude-wildcard", "")
             )
 
-            result = self.run_zen(args)
+            result |= self.run_zen(args)
+
+        if result == 0 and self.args.sync:
+            (result, err) = run_cmd(f"_p4 sync {selected_build["commit"]}")
+            if result == False:
+                self.print_error(f"P4 sync failed with error: {err}. Aborting.")
+                return False
 
         return result

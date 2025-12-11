@@ -8,6 +8,9 @@ import slnutils
 import subprocess
 from pathlib import Path
 
+UPROJ_OPT_STR = "Prefer opening active project's .uproject ('--uproj=no' to disable,"
+" 'USHELL_UPROJ=yes/no' environment variable to change the default behaviour)."
+
 #-------------------------------------------------------------------------------
 def _make_temp_vcxproj(ctx, path, name, target, ubt_args=""):
     eng_dir = ctx.get_engine().get_dir()
@@ -72,6 +75,12 @@ class _Base(unrealcmd.MultiPlatformCmd):
             sln_path = engine.get_dir().parent / base_name
 
         return sln_path
+
+    def _get_uproject_path(self):
+        ue_context = self.get_unreal_context()
+
+        if project := ue_context.get_project():
+            return project.get_path()
 
     def _open_sln(self):
         if os.name != "nt":
@@ -416,6 +425,7 @@ class File(_Base):
 #-------------------------------------------------------------------------------
 class OpenVS(_Base):
     """ Opens a solution in Visual Studio. """
+    uproj = unrealcmd.Opt((None, "yes", "no"), UPROJ_OPT_STR)
 
     def main(self):
         if os.name != "nt":
@@ -423,16 +433,31 @@ class OpenVS(_Base):
             return False
 
         self.print_info("Opening solution in Visual Studio")
-        sln_path = self._get_sln_path()
+
+        use_uproj = slnutils.use_uproj(self.args)
+
+        if use_uproj:
+            sln_path = self._get_uproject_path()
+            if sln_path:
+                sln_path = sln_path.parent
+        else:
+            sln_path = self._get_sln_path()
+
         print("Path:", sln_path)
-        if not os.path.isfile(sln_path):
-            self.print_error("Project file not found")
-            return False
+
+        if use_uproj:
+            if not sln_path:
+                self.print_error("Project path not found")
+                return False
+        else:
+            if not os.path.isfile(sln_path):
+                self.print_error("Project file not found")
+                return False
 
         args = (
             sln_path,
         )
-        
+
         run_args = ("cmd.exe", "/d", "/c", "start devenv", sln_path)
         shell_open = self.get_exec_context().create_runnable(*run_args)
         return shell_open.run()
@@ -441,6 +466,7 @@ class OpenVS(_Base):
 #-------------------------------------------------------------------------------
 class OpenRider(_Base):
     """ Opens a solution in Rider. """
+    uproj = unrealcmd.Opt((None, "yes", "no"), UPROJ_OPT_STR)
 
     def main(self):
         if os.name != "nt":
@@ -448,7 +474,14 @@ class OpenRider(_Base):
             return False
 
         self.print_info("Opening solution in Rider")
-        sln_path = self._get_sln_path()
+
+        use_uproj = slnutils.use_uproj(self.args)
+
+        if use_uproj:
+            sln_path = self._get_uproject_path()
+        else:
+            sln_path = self._get_sln_path()
+
         print("Path:", sln_path)
         if not os.path.isfile(sln_path):
             self.print_error("Project file not found")

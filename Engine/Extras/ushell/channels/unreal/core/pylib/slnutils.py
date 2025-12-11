@@ -18,3 +18,9 @@ def find_rider_bin():
             return candidate
 
     return Path("rider64.exe")
+
+def use_uproj(args):
+    if args.uproj is None:
+        return os.getenv("USHELL_UPROJ", "no").lower() == "yes"
+    else:
+        return args.uproj.lower() == "yes"

@@ -31,7 +31,7 @@ class Debugger(object):
         import vs.dte
         for instance in vs.dte.running():
             candidate = instance.get_sln_path()
-            if candidate and engine_dir.is_relative_to(Path(candidate).parent):
+            if candidate and Path(candidate).is_relative_to(engine_dir.parent):
                 if instance.attach(pid, transport, host_ip):
                     break
         else:
