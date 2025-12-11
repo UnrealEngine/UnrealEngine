@@ -101,7 +101,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FVerseValue", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VerseProperty(UhtPropertyResolveArgs args)
+		private static UhtVerseValueProperty? VerseProperty(UhtPropertyResolveArgs args)
 		{
 			UhtVerseValueProperty property = new(args.PropertySettings);
 			return property;

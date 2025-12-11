@@ -409,7 +409,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TEnumAsByte")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? EnumProperty(UhtPropertyResolveArgs args)
+		private static UhtByteProperty? EnumProperty(UhtPropertyResolveArgs args)
 		{
 			UhtType outer = args.PropertySettings.Outer;
 			UhtEnum? enumObj = null;
@@ -418,7 +418,7 @@ namespace EpicGames.UHT.Types
 				.Require("TEnumAsByte")
 				.Require('<')
 				.Optional("enum")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) =>
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList =>
 				{
 					enumObj = outer.FindType(UhtFindOptions.Enum | UhtFindOptions.SourceName, tokenList, args.TokenReader) as UhtEnum;
 				})

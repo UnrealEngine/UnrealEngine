@@ -213,7 +213,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FScriptInterface", Options = UhtPropertyTypeOptions.Simple)] // This can't be immediate due to the reference to UInterface
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? FScriptInterfaceProperty(UhtPropertyResolveArgs args)
+		private static UhtInterfaceProperty? FScriptInterfaceProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtInterfaceProperty(args.PropertySettings, args.Session.IInterface);
 		}

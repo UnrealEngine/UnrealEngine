@@ -95,7 +95,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "double", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? DoubleProperty(UhtPropertyResolveArgs args)
+		private static UhtDoubleProperty? DoubleProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtDoubleProperty(args.PropertySettings);
 		}

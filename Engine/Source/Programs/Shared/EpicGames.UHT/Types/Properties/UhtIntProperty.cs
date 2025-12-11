@@ -79,7 +79,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "int32", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? Int32Property(UhtPropertyResolveArgs args)
+		private static UhtIntProperty? Int32Property(UhtPropertyResolveArgs args)
 		{
 			return new UhtIntProperty(args.PropertySettings);
 		}
@@ -89,7 +89,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "signed int", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? IntProperty(UhtPropertyResolveArgs args)
+		private static UhtIntProperty? IntProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtIntProperty(args.PropertySettings);
 		}

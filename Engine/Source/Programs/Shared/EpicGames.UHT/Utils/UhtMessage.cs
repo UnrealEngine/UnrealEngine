@@ -229,9 +229,9 @@ namespace EpicGames.UHT.Utils
 			{
 				return $"'{c}'";
 			}
-			else if (context is string[] stringArray)
+			else if (context is IEnumerable<string> stringEnumerable)
 			{
-				return UhtUtilities.MergeTypeNames(stringArray, "or", true);
+				return UhtUtilities.MergeTypeNames(stringEnumerable, "or", true);
 			}
 			else
 			{

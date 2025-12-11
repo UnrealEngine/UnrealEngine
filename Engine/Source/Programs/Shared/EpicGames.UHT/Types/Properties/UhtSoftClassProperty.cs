@@ -5,7 +5,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Tables;
-using EpicGames.UHT.Tokenizer;
 using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
@@ -104,7 +103,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TSoftClassPtr")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? SoftClassPtrProperty(UhtPropertyResolveArgs args)
+		private static UhtSoftClassProperty? SoftClassPtrProperty(UhtPropertyResolveArgs args)
 		{
 			UhtClass? metaClass = args.ParseTemplateClass();
 			if (metaClass == null)

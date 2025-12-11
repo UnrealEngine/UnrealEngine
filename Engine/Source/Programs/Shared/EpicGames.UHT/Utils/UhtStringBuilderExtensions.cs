@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq.Expressions;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Exporters.CodeGen;
@@ -26,7 +25,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Names of meta data entries that will not appear in shipping builds for game code
 		/// </summary>
-		private static readonly HashSet<string> s_hiddenMetaDataNames = new(new string[]{ UhtNames.Comment, UhtNames.ToolTip }, StringComparer.OrdinalIgnoreCase);
+		private static readonly HashSet<string> s_hiddenMetaDataNames = new([UhtNames.Comment, UhtNames.ToolTip], StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Append tabs to the builder

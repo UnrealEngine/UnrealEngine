@@ -12,7 +12,7 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Exporters.CodeGen
 {
-	internal class UhtHeaderCodeGeneratorHFile
+	internal sealed class UhtHeaderCodeGeneratorHFile
 		: UhtHeaderCodeGenerator
 	{
 		public static string RigVMExecuteContextParamName = "ExecuteContext";
@@ -43,7 +43,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("// IWYU pragma: private, include \"").Append(HeaderFile.IncludeFilePath).Append("\"\r\n");
 
 				string strippedName = Path.GetFileNameWithoutExtension(HeaderFile.FilePath);
-				string defineName = $"{Module.ShortName.ToUpper()}_{strippedName}_generated_h".Replace('.', '_');
+				string defineName = $"{Module.ShortName.ToUpperInvariant()}_{strippedName}_generated_h".Replace('.', '_');
 
 				builder.Append("\r\n");
 				builder.Append("#ifdef ").Append(defineName).Append("\r\n");
@@ -312,7 +312,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 								baseType = baseType[5..].Trim();
 							}
 
-							if (baseType.EndsWith("&", StringComparison.Ordinal))
+							if (baseType.EndsWith('&'))
 							{
 								baseType = baseType[..^1].Trim();
 							}
@@ -551,7 +551,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						foreach (UhtProperty property in scriptStruct.Properties)
 						{
 							builder.Append("\t\tField_").Append(property.SourceName).Append(" = ").Append(enumValue).Append(", \\\r\n");
-							enumValue = enumValue << 1;
+							enumValue <<= 1;
 						}
 						builder.Append("\t}; \\\r\n");
 
@@ -588,7 +588,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						foreach (UhtProperty property in scriptStruct.Properties)
 						{
 							string propName = property.SourceName;
-							bool isBoolWithB = (property is UhtBoolProperty && propName.StartsWith("b", StringComparison.Ordinal));
+							bool isBoolWithB = (property is UhtBoolProperty && propName.StartsWith('b'));
 							string cleanPropName = isBoolWithB ? propName[1..] : propName;
 							builder.Append("\tinline bool ").Append(cleanPropName).Append("Modified() const { return !!(ModifiedFlags & Field_"). Append(propName).Append("); } \\\r\n");
 
@@ -632,7 +632,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						foreach (UhtProperty property in scriptStruct.Properties)
 						{
 							string propName = property.SourceName;
-							bool isBoolWithB = (property is UhtBoolProperty && propName.StartsWith("b", StringComparison.Ordinal));
+							bool isBoolWithB = (property is UhtBoolProperty && propName.StartsWith('b'));
 							string cleanPropName = isBoolWithB ? propName[1..] : propName;
 
 							builder.Append("\t\tif (Other.").Append(cleanPropName).Append("Modified()");
@@ -665,7 +665,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						{
 							string propName = property.SourceName;
 							bool isBool = property is UhtBoolProperty;
-							bool isBoolWithB = isBool && propName.StartsWith("b", StringComparison.Ordinal);
+							bool isBoolWithB = isBool && propName.StartsWith('b');
 							string cleanPropName = isBoolWithB ? propName[1..] : propName;
 
 							builder.Append("\t\tif (To.").Append(cleanPropName).Append("Modified()) \\\r\n");
@@ -730,7 +730,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private StringBuilder AppendEnum(StringBuilder builder, UhtEnum enumObj)
 		{
 			// Export FOREACH macro
-			builder.Append("#define FOREACH_ENUM_").Append(enumObj.EngineName.ToUpper()).Append("(op) ");
+			builder.Append("#define FOREACH_ENUM_").Append(enumObj.EngineName.ToUpperInvariant()).Append("(op) ");
 			bool hasExistingMax = EnumHasExistingMax(enumObj);
 			long maxEnumValue = hasExistingMax ? GetMaxEnumValue(enumObj) : 0;
 			foreach (UhtEnumValue enumValue in enumObj.EnumValues)
@@ -745,12 +745,14 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (enumObj.CppForm == UhtEnumCppForm.EnumClass)
 			{
 				builder.Append("\r\n");
-				enumObj.Namespace.AppendSingleLine(builder, (StringBuilder builder) =>
+				enumObj.Namespace.AppendSingleLine(builder, builder =>
 				{
 					builder.Append("enum class ").Append(enumObj.CppType);
 					if (enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
 					{
-						builder.Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLower());
+#pragma warning disable CA1308 // Normalize strings to uppercase
+						builder.Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLowerInvariant());
+#pragma warning restore CA1308 // Normalize strings to uppercase
 					}
 					builder.Append(';');
 				});
@@ -761,9 +763,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			else if (enumObj.CppForm == UhtEnumCppForm.Regular && enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
 			{
 				builder.Append("\r\n");
-				enumObj.Namespace.AppendSingleLine(builder, (StringBuilder builder) =>
+				enumObj.Namespace.AppendSingleLine(builder, builder =>
 				{
-					builder.Append("enum ").Append(enumObj.CppType).Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLower()).Append(';');
+#pragma warning disable CA1308 // Normalize strings to uppercase
+					builder.Append("enum ").Append(enumObj.CppType).Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLowerInvariant()).Append(';');
+#pragma warning restore CA1308 // Normalize strings to uppercase
 				});
 			}
 			else if (enumObj.CppForm == UhtEnumCppForm.Namespaced && enumObj.UnderlyingType != UhtEnumUnderlyingType.Unspecified)
@@ -771,7 +775,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				string[] splitName = enumObj.CppType.Split("::");
 				builder.Append("\r\n");
 				builder.Append("namespace ").Append(enumObj.Namespace.FullSourceName).Append(splitName[0]).Append(" { enum ").Append(splitName[1]);
-				builder.Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLower());
+#pragma warning disable CA1308 // Normalize strings to uppercase
+				builder.Append(" : ").Append(enumObj.UnderlyingType.ToString().ToLowerInvariant());
+#pragma warning restore CA1308 // Normalize strings to uppercase
 				builder.Append("; }\r\n");
 			}
 
@@ -875,7 +881,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			AppendPropertyAccessors(builder, classObj, getterSetterProperties);
 
 			// Collect the callback function and sort by name to make the order stable
-			List<UhtFunction> callbackFunctions = new(classObj.Functions.Where(x => x.FunctionFlags.HasAnyFlags(EFunctionFlags.Event) && x.SuperFunction == null));
+			List<UhtFunction> callbackFunctions = [.. classObj.Functions.Where(x => x.FunctionFlags.HasAnyFlags(EFunctionFlags.Event) && x.SuperFunction == null)];
 			callbackFunctions.Sort((x, y) => StringComparerUE.OrdinalIgnoreCase.Compare(x.EngineName, y.EngineName));
 			bool hasCallbacks = callbackFunctions.Count > 0;
 
@@ -1165,7 +1171,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						string propertyName = property.SourceName;
 						ReadOnlySpan<char> cleanPropertyName = propertyName.AsSpan();
-						if (property is UhtBoolProperty && propertyName.StartsWith("b", StringComparison.Ordinal))
+						if (property is UhtBoolProperty && propertyName.StartsWith('b'))
 						{
 							cleanPropertyName = cleanPropertyName[1..];
 						}
@@ -1261,6 +1267,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private StringBuilder AppendPropertyAccessors(StringBuilder builder, UhtClass classObj, IEnumerable<UhtProperty> getterSetterProperties)
 		{
+			getterSetterProperties = [.. getterSetterProperties];
 			if (getterSetterProperties.Any())
 			{
 				using UhtMacroCreator macro = new(builder, this, classObj, AccessorsMacroSuffix);

@@ -15,7 +15,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	/// <summary>
 	/// Collection of all registrations for a specific package
 	/// </summary>
-	internal class UhtRegistrations
+	internal sealed class UhtRegistrations
 	{
 		public UhtUsedDefineScopes<UhtEnum> Enumerations { get; } = new();
 		public UhtUsedDefineScopes<UhtScriptStruct> ScriptStructs { get; } = new();
@@ -23,7 +23,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		public UhtUsedDefineScopes<UhtClass> Classes { get; } = new();
 	}
 
-	internal class UhtHeaderCodeGeneratorCppFile : UhtHeaderCodeGenerator
+	internal sealed class UhtHeaderCodeGeneratorCppFile : UhtHeaderCodeGenerator
 	{
 
 		/// <summary>
@@ -57,8 +57,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				bool addedArchiveUObjectFromStructuredArchiveHeader = false;
 				bool addedCoreNetHeader = false;
 				bool addedRigVMHeaders = false;
-				HashSet<UhtHeaderFile> addedIncludes = new();
-				List<string> includesToAdd = new();
+				HashSet<UhtHeaderFile> addedIncludes = [];
+				List<string> includesToAdd = [];
 				addedIncludes.Add(HeaderFile);
 
 				if (headerInfo.NeedsFastArrayHeaders)
@@ -324,7 +324,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 				}
 
-				Dictionary<UhtPackage, UhtRegistrations> packageRegistrations = new();
+				Dictionary<UhtPackage, UhtRegistrations> packageRegistrations = [];
 				foreach (UhtField field in HeaderFile.References.ExportTypes)
 				{
 					if (field is UhtEnum enumObj)
@@ -870,7 +870,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\tstatic UE_CONSTINIT_UOBJECT_DECL inline UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain> StructBases[] = {\r\n");
 					if (scriptStruct.SuperScriptStruct is not null) 
 					{
-						List<UhtScriptStruct> supers = new();
+						List<UhtScriptStruct> supers = [];
 						for (UhtScriptStruct? super = scriptStruct.SuperScriptStruct; super is not null; super = super.SuperScriptStruct)
 						{
 							supers.Add(super);
@@ -1694,7 +1694,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		private static StringBuilder AppendVerseNativeCallableProxyFunctions(StringBuilder builder, UhtClass classObj, UhtUsedDefineScopes<UhtFunction> verseNativeCallableFunctions)
 		{
 			return builder.AppendInstances(verseNativeCallableFunctions, UhtDefineScopeNames.Standard,
-				(StringBuilder builder, UhtFunction function) =>
+				(builder, function) =>
 				{
 					AppendVerseNativeCallableFunction(builder, classObj, function, UhtNames.VerseProxySuffix);
 				});
@@ -2820,7 +2820,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\tstatic UE_CONSTINIT_UOBJECT_DECL inline UE::CodeGen::ConstInit::TCompiledInObjectPtr<const FStructBaseChain> StructBases[] = {\r\n");
 					if (classObj.SuperClass is not null)
 					{
-						List<UhtClass> supers = new();
+						List<UhtClass> supers = [];
 						for (UhtClass? super = classObj.SuperClass; super is not null; super = super.SuperClass)
 						{
 							supers.Add(super);
@@ -2873,7 +2873,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					{
 						using UhtConditionalMacroBlock block = new(builder, "UE_WITH_CONSTINIT_UOBJECT", Session.IsUsingMultipleCompiledInObjectFormats);
 						builder.Append($"UE::CodeGen::ConstInit::FClassImplementedInterface {staticsName}::Interfaces[] = {{\r\n");
-						Action<UhtClass> appendConstInitInterfaceParam = (interfaceObj) =>
+						void AppendConstInitInterfaceParam(UhtClass interfaceObj)
 						{
 							if (interfaceObj.ClassFlags.HasAnyFlags(EClassFlags.Interface))
 							{
@@ -2888,17 +2888,17 @@ namespace EpicGames.UHT.Exporters.CodeGen
 									.AppendObjectHash(classObj, context, interfaceObj.AlternateObject)
 									.Append("\r\n");
 							}
-						};
+						}
 						foreach (UhtStruct structObj in classObj.Bases)
 						{
 							if (structObj is UhtClass interfaceObj)
 							{
-								appendConstInitInterfaceParam(interfaceObj);
+								AppendConstInitInterfaceParam(interfaceObj);
 							}
 						}
 						foreach (UhtClass interfaceObj in classObj.FlattenedVerseInterfaces)
 						{
-							appendConstInitInterfaceParam(interfaceObj);
+							AppendConstInitInterfaceParam(interfaceObj);
 						}
 						builder.Append("};\r\n");
 					}
@@ -3323,7 +3323,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private static List<UhtScriptStruct> FindNoExportStructs(UhtStruct structObj)
 		{
-			List<UhtScriptStruct> outScriptStructs = new();
+			List<UhtScriptStruct> outScriptStructs = [];
 			FindNoExportStructsRecursive(outScriptStructs, structObj);
 			outScriptStructs.Reverse();
 			return outScriptStructs;
@@ -3341,7 +3341,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return registrations;
 		}
 
-		private class PropertyMemberContextImpl : IUhtPropertyMemberContext
+		private sealed class PropertyMemberContextImpl : IUhtPropertyMemberContext
 		{
 			private readonly UhtHeaderCodeGenerator _codeGenerator;
 			private readonly UhtStruct _outerStruct;

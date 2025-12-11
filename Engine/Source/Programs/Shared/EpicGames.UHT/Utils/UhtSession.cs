@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
@@ -120,7 +119,7 @@ namespace EpicGames.UHT.Utils
 	/// <summary>
 	/// Implementation of the export factory
 	/// </summary>
-	class UhtExportFactory : IUhtExportFactory
+	sealed class UhtExportFactory : IUhtExportFactory
 	{
 		public struct Output
 		{
@@ -163,12 +162,12 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Collection of error from mismatches with the reference files
 		/// </summary>
-		public Dictionary<string, bool> ReferenceErrorMessages { get; } = new Dictionary<string, bool>();
+		public Dictionary<string, bool> ReferenceErrorMessages { get; } = [];
 
 		/// <summary>
 		/// List of export outputs
 		/// </summary>
-		public List<Output> Outputs { get; } = new List<Output>();
+		public List<Output> Outputs { get; } = [];
 
 		/// <summary>
 		/// Directory for the reference output
@@ -183,7 +182,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Collection of external dependencies
 		/// </summary>
-		public HashSet<string> ExternalDependencies { get; } = new HashSet<string>();
+		public HashSet<string> ExternalDependencies { get; } = [];
 
 		/// <summary>
 		/// Create a new instance of the export factory
@@ -242,7 +241,7 @@ namespace EpicGames.UHT.Utils
 				Task[]? prereqTasks = prereqs?.Where(x => x != null).Cast<Task>().ToArray();
 				if (prereqTasks != null && prereqTasks.Length > 0)
 				{
-					return Task.Factory.ContinueWhenAll(prereqTasks, (Task[] tasks) => { Session.TryNoErrorCheck(null, () => action(this)); });
+					return Task.Factory.ContinueWhenAll(prereqTasks, tasks => { Session.TryNoErrorCheck(null, () => action(this)); });
 				}
 				else
 				{
@@ -490,7 +489,7 @@ namespace EpicGames.UHT.Utils
 			// If outputs were exported
 			if (Outputs.Count > 0)
 			{
-				List<UhtExportFactory.Output> saves = new();
+				List<UhtExportFactory.Output> saves = [];
 
 				// Collect information about the outputs
 				foreach (UhtExportFactory.Output output in Outputs)
@@ -518,7 +517,7 @@ namespace EpicGames.UHT.Utils
 				// Perform the renames
 				if (Session.GoWide)
 				{
-					Parallel2.ForEach(saves, (UhtExportFactory.Output output) =>
+					Parallel2.ForEach(saves, output =>
 					{
 						RenameSource(output);
 					});
@@ -538,7 +537,7 @@ namespace EpicGames.UHT.Utils
 			{
 				if (Session.GoWide)
 				{
-					Parallel2.ForEach(outputsByDirectory, (KeyValuePair<string, HashSet<string>> kvp) =>
+					Parallel2.ForEach(outputsByDirectory, kvp =>
 					{
 						CullOutputDirectory(kvp.Key, kvp.Value);
 					});
@@ -1157,7 +1156,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Helper class for returning a sequence of auto-incrementing indices
 		/// </summary>
-		private class TypeCounter
+		private sealed class TypeCounter
 		{
 
 			/// <summary>
@@ -1796,7 +1795,7 @@ namespace EpicGames.UHT.Utils
 				UhtMessage[]? messageArray = null;
 				lock (_messages)
 				{
-					messageArray = _messages.ToArray();
+					messageArray = [.. _messages];
 					_messages.Clear();
 					if (messageArray.Length == 0)
 					{
@@ -1859,7 +1858,7 @@ namespace EpicGames.UHT.Utils
 		/// <returns>List of all the messages</returns>
 		public List<string> CollectMessages()
 		{
-			List<string> messages = new();
+			List<string> messages = [];
 			foreach (UhtMessage msg in FetchOrderedMessages())
 			{
 				GetMessageParts(msg, out string filePath, out int lineNumber, out string fragmentPath, out string severity, out string message);
@@ -1874,7 +1873,7 @@ namespace EpicGames.UHT.Utils
 		/// <returns>Enumerator</returns>
 		private IOrderedEnumerable<UhtMessage> FetchOrderedMessages()
 		{
-			List<UhtMessage> messages = new();
+			List<UhtMessage> messages = [];
 			lock (_messages)
 			{
 				messages.AddRange(_messages);
@@ -2194,7 +2193,7 @@ namespace EpicGames.UHT.Utils
 						tasks.Add(Task.Factory.StartNew(() => { UhtInputCache.Write(module, ConfigData.Span); }, CancellationToken.None, TaskCreationOptions.None, TaskScheduler.Default));
 					}
 				}
-				_inputCacheWriteTasks = tasks.ToArray();
+				_inputCacheWriteTasks = [.. tasks];
 			}
 		}
 
@@ -2322,7 +2321,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Collection of reserved names
 		/// </summary>
-		private static readonly HashSet<string> s_reservedNames = new() { "none" };
+		private static readonly HashSet<string> s_reservedNames = ["none"];
 
 		/// <summary>
 		/// Symbol table for names as they appear in the C++ source.  This is case sensitive
@@ -2606,7 +2605,7 @@ namespace EpicGames.UHT.Utils
 		/// <param name="name">The name of the symbol</param>
 		private static void FindTypeError(IUhtMessageSite messageSite, int lineNumber, UhtFindOptions options, string name)
 		{
-			List<string> types = new();
+			List<string> types = [];
 			if (options.HasAnyFlags(UhtFindOptions.Enum))
 			{
 				types.Add("'enum'");
@@ -2937,7 +2936,7 @@ namespace EpicGames.UHT.Utils
 		#endregion
 
 		#region Validation helpers
-		private readonly HashSet<UhtScriptStruct> _scriptStructsValidForNet = new();
+		private readonly HashSet<UhtScriptStruct> _scriptStructsValidForNet = [];
 
 		/// <summary>
 		/// Validate that the given referenced script structure is valid for network operations.  If the structure
@@ -3065,7 +3064,7 @@ namespace EpicGames.UHT.Utils
 
 		private void StepExport()
 		{
-			HashSet<string> externalDependencies = new();
+			HashSet<string> externalDependencies = [];
 			Try(null, () =>
 			{
 				Logger.LogDebug("Step - Exports");

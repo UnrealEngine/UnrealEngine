@@ -3,7 +3,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
@@ -23,8 +22,8 @@ namespace EpicGames.UHT.Types
 	/// </summary>
 	public class UhtModule
 	{
-		private readonly List<UhtHeaderFile> _headers = new();
-		private readonly SortedDictionary<string, UhtPackage> _packages = new();
+		private readonly List<UhtHeaderFile> _headers = [];
+		private readonly SortedDictionary<string, UhtPackage> _packages = [];
 		private readonly HashSet<string> _ubtModuleDependencies = [];
 		private readonly Lazy<UhtInputCache> _inputCache;
 
@@ -198,8 +197,8 @@ namespace EpicGames.UHT.Types
 				ShortName = packageName[(lastSlashIndex + 1)..];
 			}
 
-			Api = $"{ShortName.ToUpper()}_API ";
-			NonAttributedApi = $"{ShortName.ToUpper()}_NON_ATTRIBUTED_API ";
+			Api = $"{ShortName.ToUpperInvariant()}_API ";
+			NonAttributedApi = $"{ShortName.ToUpperInvariant()}_NON_ATTRIBUTED_API ";
 
 			ScriptPackage = new(this, packageName, packageFlags);
 

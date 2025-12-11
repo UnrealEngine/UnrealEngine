@@ -92,7 +92,7 @@ namespace EpicGames.UHT.Types
 	/// <summary>
 	/// Comparer for meta data keys
 	/// </summary>
-	class UhtMetaDataKeyComparer : IEqualityComparer<UhtMetaDataKey>, IComparer<UhtMetaDataKey>
+	sealed class UhtMetaDataKeyComparer : IEqualityComparer<UhtMetaDataKey>, IComparer<UhtMetaDataKey>
 	{
 		/// <summary>
 		/// Compare two keys
@@ -258,15 +258,6 @@ namespace EpicGames.UHT.Types
 		public void Clear()
 		{
 			Dictionary?.Clear();
-		}
-
-		/// <summary>
-		/// Copy the elements of the meta data
-		/// </summary>
-		/// <returns>A deep copy of the meta data</returns>
-		public UhtMetaData Clone()
-		{
-			return (UhtMetaData)MemberwiseClone();
 		}
 
 		/// <summary>
@@ -641,7 +632,7 @@ namespace EpicGames.UHT.Types
 					output.Add(new KeyValuePair<string, string>(GetKeyString(kvp.Key), kvp.Value));
 				}
 
-				output.Sort((KeyValuePair<string, string> lhs, KeyValuePair<string, string> rhs) =>
+				output.Sort((lhs, rhs) =>
 				{
 					return StringComparerUE.OrdinalIgnoreCase.Compare(lhs.Key, rhs.Key);
 				});

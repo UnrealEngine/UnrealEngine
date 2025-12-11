@@ -133,7 +133,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TLazyObjectPtr")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? LazyObjectPtrProperty(UhtPropertyResolveArgs args)
+		private static UhtLazyObjectPtrProperty? LazyObjectPtrProperty(UhtPropertyResolveArgs args)
 		{
 			UhtClass? propertyClass = args.ParseTemplateObject(UhtTemplateObjectMode.Normal);
 			if (propertyClass == null)

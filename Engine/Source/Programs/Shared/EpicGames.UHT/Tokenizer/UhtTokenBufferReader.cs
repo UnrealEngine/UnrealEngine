@@ -13,11 +13,11 @@ namespace EpicGames.UHT.Tokenizer
 	/// </summary>
 	public sealed class UhtTokenBufferReader : IUhtTokenReader, IUhtMessageLineNumber
 	{
-		private static readonly StringView[] s_emptyComments = Array.Empty<StringView>();
+		private static readonly StringView[] s_emptyComments = [];
 
 		private readonly IUhtMessageSite _messageSite;
 		private List<StringView>? _comments = null;
-		private readonly List<UhtToken> _recordedTokens = new();
+		private readonly List<UhtToken> _recordedTokens = [];
 		private IUhtTokenPreprocessor? _tokenPreprocessor = null;
 		private UhtToken _currentToken = new(); // PeekToken must have been invoked first
 		private readonly ReadOnlyMemory<char> _data;
@@ -96,7 +96,7 @@ namespace EpicGames.UHT.Tokenizer
 			{
 				if (_comments != null && _committedComments != 0)
 				{
-					return new ReadOnlySpan<StringView>(_comments.ToArray(), 0, _committedComments);
+					return new ReadOnlySpan<StringView>([.. _comments], 0, _committedComments);
 				}
 				else
 				{
@@ -342,7 +342,7 @@ namespace EpicGames.UHT.Tokenizer
 			_savedInputPos = InputPos;
 			if (_comments != null)
 			{
-				_savedComments ??= new List<StringView>();
+				_savedComments ??= [];
 				_savedComments.Clear();
 				_savedComments.AddRange(_comments);
 			}
@@ -730,7 +730,7 @@ ResetStateMachineCheck:
 												localValueSpan.CompareTo("UDELEGATE", StringComparison.Ordinal) == 0 ||
 												localValueSpan.CompareTo("UFUNCTION", StringComparison.Ordinal) == 0)
 											{
-												this.LogError($"'{localValueSpan.ToString()}' must not be inside preprocessor blocks, except for WITH_EDITORONLY_DATA");
+												this.LogError($"'{localValueSpan}' must not be inside preprocessor blocks, except for WITH_EDITORONLY_DATA");
 											}
 											else if (localValueSpan.CompareTo("void", StringComparison.Ordinal) == 0)
 											{

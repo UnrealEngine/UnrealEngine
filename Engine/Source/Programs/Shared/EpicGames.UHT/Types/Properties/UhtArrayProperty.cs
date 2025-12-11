@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
 using EpicGames.UHT.Tokenizer;
@@ -261,7 +260,7 @@ namespace EpicGames.UHT.Types
 		#region Keyword
 		[UhtPropertyType(Keyword = "TArray")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		private static UhtProperty? ArrayProperty(UhtPropertyResolveArgs args)
+		private static UhtArrayProperty? ArrayProperty(UhtPropertyResolveArgs args)
 		{
 			UhtPropertySettings propertySettings = args.PropertySettings;
 			IUhtTokenReader tokenReader = args.TokenReader;

@@ -93,7 +93,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "int64", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? Int64Property(UhtPropertyResolveArgs args)
+		private static UhtInt64Property? Int64Property(UhtPropertyResolveArgs args)
 		{
 			return new UhtInt64Property(args.PropertySettings);
 		}

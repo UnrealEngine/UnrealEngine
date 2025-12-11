@@ -14,7 +14,7 @@ namespace EpicGames.UHT.Parsers
 	/// namespace parser
 	/// </summary>
 	[UnrealHeaderTool]
-	class UhtNamespaceParser
+	sealed class UhtNamespaceParser
 	{
 		[UhtKeyword(Extends = UhtTableNames.Global, Keyword = "namespace", DisableUsageError = true)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]

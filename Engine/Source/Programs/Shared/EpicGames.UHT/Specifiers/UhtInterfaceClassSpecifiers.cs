@@ -10,7 +10,7 @@ namespace EpicGames.UHT.Parsers
 {
 	[UnrealHeaderTool]
 	[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-	class UhtInterfaceClassSpecifiers
+	sealed class UhtInterfaceClassSpecifiers
 	{
 		[UhtSpecifier(Extends = UhtTableNames.Interface, ValueType = UhtSpecifierValueType.Legacy)]
 		private static void DependsOnSpecifier(UhtSpecifierContext specifierContext)

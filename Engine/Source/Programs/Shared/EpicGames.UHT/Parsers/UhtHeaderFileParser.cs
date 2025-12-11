@@ -136,7 +136,7 @@ namespace EpicGames.UHT.Parsers
 	{
 		private static readonly Lazy<List<string>> s_names = new (() =>
 		{
-			List<string> outList = new();
+			List<string> outList = [];
 			FieldInfo[] fields = typeof(UhtCompilerDirective).GetFields();
 			for (int bit = 0; bit < 32; ++bit)
 			{
@@ -224,7 +224,7 @@ namespace EpicGames.UHT.Parsers
 		{
 			List<string> names = s_names.Value;
 			ulong intFlags = (ulong)inFlags;
-			List<string> outList = new();
+			List<string> outList = [];
 			for (int bit = 0; bit < 32; ++bit)
 			{
 				ulong mask = (ulong)1 << bit;
@@ -1105,10 +1105,9 @@ namespace EpicGames.UHT.Parsers
 
 			EngineVersion engineVersion = HeaderFile.Session.EngineVersion;
 
-			int major, minor, patch;
-			majorToken.GetConstInt(out major);
-			minorToken.GetConstInt(out minor);
-			patchToken.GetConstInt(out patch);
+			majorToken.GetConstInt(out int major);
+			minorToken.GetConstInt(out int minor);
+			patchToken.GetConstInt(out int patch);
 			EngineVersion defineVersion = new EngineVersion(major, minor, patch);
 
 			bool? conditionPasses = null;

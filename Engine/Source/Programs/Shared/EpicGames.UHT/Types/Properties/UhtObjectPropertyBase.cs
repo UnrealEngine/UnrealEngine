@@ -735,7 +735,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TSubclassOf")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? SubclassOfProperty(UhtPropertyResolveArgs args)
+		private static UhtClassProperty? SubclassOfProperty(UhtPropertyResolveArgs args)
 		{
 			UhtClass? metaClass = args.ParseTemplateClass();
 			if (metaClass == null)
@@ -760,7 +760,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? ObjectPtrProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (UhtClass referencedClass, int typeStartPos) => {
+			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) => {
 				args.ConditionalLogPointerUsage(args.Config.ObjectPtrMemberBehavior, "ObjectPtr", typeStartPos, null);
 				if (referencedClass.IsChildOf(args.Session.UClass))
 				{
@@ -777,7 +777,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "verse::type", Options = UhtPropertyTypeOptions.Simple)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VerseTypeProperty(UhtPropertyResolveArgs args)
+		private static UhtClassProperty? VerseTypeProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseType, args.Session.UObject);
 		}
@@ -787,7 +787,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseSubTypeProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (UhtClass referencedClass, int typeStartPos) => {
+			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) => {
 				return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseSubtype, referencedClass);
 			});
 		}
@@ -795,7 +795,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "verse::castable_type", Options = UhtPropertyTypeOptions.Simple)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VerseCastableTypeProperty(UhtPropertyResolveArgs args)
+		private static UhtClassProperty? VerseCastableTypeProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableType, args.Session.UObject);
 		}
@@ -805,7 +805,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseCastableSubtypeProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (UhtClass referencedClass, int typeStartPos) => {
+			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) => {
 				return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseCastableSubtype, referencedClass);
 			});
 		}
@@ -813,7 +813,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "verse::concrete_type", Options = UhtPropertyTypeOptions.Simple)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? VerseConcreteTypeProperty(UhtPropertyResolveArgs args)
+		private static UhtClassProperty? VerseConcreteTypeProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseConcreteType, args.Session.UObject);
 		}
@@ -823,7 +823,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseConcreteSubtypeProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (UhtClass referencedClass, int typeStartPos) => {
+			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.Normal, (referencedClass, typeStartPos) => {
 				return new UhtClassProperty(args.PropertySettings, UhtObjectCppForm.VerseConcreteSubtype, referencedClass);
 			});
 		}
@@ -833,7 +833,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? TInterfaceInstanceProperty(UhtPropertyResolveArgs args)
 		{
-			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.NativeInterfaceProxy, (UhtClass referencedClass, int typeStartPos) => {
+			return args.ParseTemplateObjectProperty(UhtTemplateObjectMode.NativeInterfaceProxy, (referencedClass, typeStartPos) => {
 				return new UhtObjectProperty(args.PropertySettings, UhtObjectCppForm.TInterfaceInstance, referencedClass);
 			});
 		}

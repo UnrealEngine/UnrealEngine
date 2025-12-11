@@ -795,7 +795,7 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Empty list of type used when children are requested but no children have been added.
 		/// </summary>
-		private static readonly List<UhtType> s_emptyTypeList = new();
+		private static readonly List<UhtType> s_emptyTypeList = [];
 
 		/// <summary>
 		/// All UHT runs are associated with a given session.  The session holds all the global information for a run.
@@ -1070,7 +1070,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="child">Child to be added</param>
 		public void AddChildDirectly(UhtType child)
 		{
-			_children ??= new();
+			_children ??= [];
 			_children.Add(child);
 		}
 
@@ -1086,7 +1086,7 @@ namespace EpicGames.UHT.Types
 			}
 			if (source._children != null)
 			{
-				_children ??= new();
+				_children ??= [];
 				foreach (UhtType child in source._children)
 				{
 					child.Outer = this;

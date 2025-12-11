@@ -128,7 +128,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 	}
 
 	[UnrealHeaderTool]
-	class UhtCodeGenerator : IUhtSingletonNameProvider, IUhtSessionSettingsProvider
+	sealed class UhtCodeGenerator : IUhtSingletonNameProvider, IUhtSessionSettingsProvider
 	{
 		[UhtExporter(Name = "CodeGen", Description = "Standard UnrealEngine code generation", Options = UhtExporterOptions.Default,
 			CppFilters = new string[] { "*.generated.cpp", "*.generated.*.cpp", "*.gen.cpp", "*.gen.*.cpp" },
@@ -203,7 +203,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		private void Generate()
 		{
-			List<Task?> prereqs = new();
+			List<Task?> prereqs = [];
 
 			FastArraySerializer = Session.FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FFastArraySerializer") as UhtScriptStruct;
 
@@ -239,7 +239,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					}
 
 					HeaderInfos[headerFile.HeaderFileTypeIndex].Task = Factory.CreateTask(prereqs,
-						(IUhtExportFactory factory) =>
+						factory =>
 						{
 							new UhtHeaderCodeGeneratorHFile(this, headerFile).Generate(factory);
 							new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
@@ -249,7 +249,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					// Still needs to write cpp file since UBT expects it to exist (there are very few of these)
 					HeaderInfos[headerFile.HeaderFileTypeIndex].Task = Factory.CreateTask(prereqs,
-						(IUhtExportFactory factory) =>
+						factory =>
 						{
 							new UhtHeaderCodeGeneratorHFile(this, headerFile).Generate(factory);
 							new UhtHeaderCodeGeneratorCppFile(this, headerFile).Generate(factory);
@@ -285,7 +285,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				generatedModules.Add(Factory.CreateTask(prereqs,
-					(IUhtExportFactory factory) =>
+					factory =>
 					{
 						List<UhtHeaderFile> moduleSortedHeaders = GetSortedHeaderFiles(module);
 						if (writeHeader)
@@ -305,7 +305,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					moduleTasks.Add(output);
 				}
 			}
-			Task.WaitAll(moduleTasks.ToArray());
+			Task.WaitAll([.. moduleTasks]);
 		}
 
 		#region Utility functions

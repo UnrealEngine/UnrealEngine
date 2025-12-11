@@ -122,7 +122,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FUtf8String")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? Utf8StrProperty(UhtPropertyResolveArgs args)
+		private static UhtUtf8StrProperty? Utf8StrProperty(UhtPropertyResolveArgs args)
 		{
 			UhtPropertySettings propertySettings = args.PropertySettings;
 			IUhtTokenReader tokenReader = args.TokenReader;

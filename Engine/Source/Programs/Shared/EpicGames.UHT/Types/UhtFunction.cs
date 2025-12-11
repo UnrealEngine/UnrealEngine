@@ -433,7 +433,7 @@ namespace EpicGames.UHT.Types
 		/// Return read only memory of all the function parameters
 		/// </summary>
 		[JsonIgnore]
-		public ReadOnlyMemory<UhtType> ParameterProperties => new(Children.ToArray(), 0, HasReturnProperty ? Children.Count - 1 : Children.Count);
+		public ReadOnlyMemory<UhtType> ParameterProperties => new([.. Children], 0, HasReturnProperty ? Children.Count - 1 : Children.Count);
 
 		/// <summary>
 		/// True if the function has any outputs including a return value

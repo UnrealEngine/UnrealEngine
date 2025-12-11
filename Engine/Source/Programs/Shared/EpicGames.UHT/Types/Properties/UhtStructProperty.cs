@@ -274,8 +274,7 @@ namespace EpicGames.UHT.Types
 						propPath = SourceName + " / " + property.SourceName;
 						return false;
 					}
-					string? innerPropPath;
-					if (!property.IsAllowedInOptionalClass(out innerPropPath))
+					if (!property.IsAllowedInOptionalClass(out string? innerPropPath))
 					{
 						propPath = SourceName + " / " + innerPropPath;
 						return false;
@@ -619,7 +618,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TInstancedStruct")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? InstancedStructProperty(UhtPropertyResolveArgs args)
+		private static UhtTemplateStructProperty? InstancedStructProperty(UhtPropertyResolveArgs args)
 		{
 			UhtScriptStruct? baseScriptStruct = args.ParseTemplateScriptStruct();
 			if (baseScriptStruct == null || baseScriptStruct.Session.FInstancedStruct == null)
@@ -642,7 +641,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TStateTreePropertyRef")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? StateTreePropertyRefProperty(UhtPropertyResolveArgs args)
+		private static UhtStructProperty? StateTreePropertyRefProperty(UhtPropertyResolveArgs args)
 		{
 			const string RefTypeName = "RefType";
 			const string IsRefToArrayName = "IsRefToArray";
@@ -686,7 +685,7 @@ namespace EpicGames.UHT.Types
 			tokenReader
 				.Optional("struct")
 				.Optional("class")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList token) => { identifier = token; });
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, token => { identifier = token; });
 			if (identifier == null)
 			{
 				throw new UhtIceException("Expected an identifier list");

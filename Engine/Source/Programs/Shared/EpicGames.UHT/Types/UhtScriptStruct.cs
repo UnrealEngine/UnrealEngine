@@ -384,7 +384,7 @@ namespace EpicGames.UHT.Types
 		public string TypeConstRef(bool castType = false)
 		{
 			string typeNoRef = TypeNoRef(castType);
-			if (typeNoRef.StartsWith("T", StringComparison.Ordinal) || typeNoRef.StartsWith("F", StringComparison.Ordinal))
+			if (typeNoRef.StartsWith('T') || typeNoRef.StartsWith('F'))
 			{
 				return $"const {typeNoRef}&";
 			}
@@ -413,7 +413,7 @@ namespace EpicGames.UHT.Types
 		public string TypeNoRef(bool castType = false)
 		{
 			string typeOriginal = TypeOriginal(castType);
-			if (typeOriginal.EndsWith("&", StringComparison.Ordinal))
+			if (typeOriginal.EndsWith('&'))
 			{
 				return typeOriginal[0..^1];
 			}

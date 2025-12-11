@@ -2,13 +2,9 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using System.Text;
-using EpicGames.Core;
-using EpicGames.UHT.Exporters.CodeGen;
 using EpicGames.UHT.Types;
-using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Tables
 {
@@ -55,7 +51,7 @@ namespace EpicGames.UHT.Tables
 	/// </summary>
 	public sealed class UhtCodeGeneratorInjectorTable
 	{
-		private readonly Dictionary<UhtCodeGeneratorInjectorDesire, List<UhtCodeGeneratorInjectorDelegate>?> _injectorsTable = new();
+		private readonly Dictionary<UhtCodeGeneratorInjectorDesire, List<UhtCodeGeneratorInjectorDelegate>?> _injectorsTable = [];
 		private readonly List<Type> _supportedLeafTypes;
 
 		/// <summary>
@@ -63,11 +59,11 @@ namespace EpicGames.UHT.Tables
 		/// </summary>
 		public UhtCodeGeneratorInjectorTable()
 		{
-			_supportedLeafTypes = new List<Type>
-			{
+			_supportedLeafTypes =
+			[
 				typeof(UhtClass),
 				typeof(UhtScriptStruct),
-			};
+			];
 		}
 
 		internal void Inject(StringBuilder builder, UhtType type, UhtCodeGeneratorInjectionLocation location)
@@ -108,8 +104,7 @@ namespace EpicGames.UHT.Tables
 				if (attribute.UhtType.IsAssignableFrom(supportedLeafType))
 				{
 					UhtCodeGeneratorInjectorDesire desire = new(supportedLeafType, attribute.Location);
-					List<UhtCodeGeneratorInjectorDelegate>? injectors;
-					if (!_injectorsTable.TryGetValue(desire, out injectors))
+					if (!_injectorsTable.TryGetValue(desire, out List<UhtCodeGeneratorInjectorDelegate>? injectors))
 					{
 						injectors = [];
 						_injectorsTable.Add(desire, injectors);

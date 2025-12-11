@@ -182,9 +182,9 @@ namespace EpicGames.UHT.Tables
 			ModuleName = attribute.ModuleName;
 			Options = attribute.Options;
 			Delegate = exporterDelegate;
-			CppFilters = attribute.CppFilters != null ? new List<string>(attribute.CppFilters) : new List<string>();
-			HeaderFilters = attribute.HeaderFilters != null ? new List<string>(attribute.HeaderFilters) : new List<string>();
-			OtherFilters = attribute.OtherFilters != null ? new List<string>(attribute.OtherFilters) : new List<string>();
+			CppFilters = attribute.CppFilters != null ? [.. attribute.CppFilters] : new List<string>();
+			HeaderFilters = attribute.HeaderFilters != null ? [.. attribute.HeaderFilters] : new List<string>();
+			OtherFilters = attribute.OtherFilters != null ? [.. attribute.OtherFilters] : new List<string>();
 		}
 	}
 

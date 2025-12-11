@@ -116,7 +116,7 @@ namespace EpicGames.UHT.Tables
 	/// </summary>
 	public class UhtStructDefaultValueTable
 	{
-		private readonly Dictionary<StringView, UhtStructDefaultValue> _structDefaultValues = new();
+		private readonly Dictionary<StringView, UhtStructDefaultValue> _structDefaultValues = [];
 		private UhtStructDefaultValue? _default = null;
 
 		/// <summary>

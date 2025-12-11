@@ -257,7 +257,7 @@ namespace EpicGames.UHT.Types
 		#region Keyword
 		[UhtPropertyType(Keyword = "TSet")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		private static UhtProperty? SetProperty(UhtPropertyResolveArgs args)
+		private static UhtSetProperty? SetProperty(UhtPropertyResolveArgs args)
 		{
 			UhtPropertySettings propertySettings = args.PropertySettings;
 			IUhtTokenReader tokenReader = args.TokenReader;

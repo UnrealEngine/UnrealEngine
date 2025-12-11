@@ -270,7 +270,7 @@ namespace EpicGames.UHT.Types
 		public UhtEnum(UhtHeaderFile headerFile, UhtNamespace namespaceObj, UhtType outer, int lineNumber) : base(headerFile, namespaceObj, outer, lineNumber)
 		{
 			MetaData.KeyConversion = this;
-			EnumValues = new List<UhtEnumValue>();
+			EnumValues = [];
 		}
 
 		/// <summary>
@@ -312,7 +312,9 @@ namespace EpicGames.UHT.Types
 				case UhtEnumCppForm.EnumClass:
 					{
 						UhtEnumUnderlyingType underlyingType = UnderlyingType != UhtEnumUnderlyingType.Unspecified ? UnderlyingType : UhtEnumUnderlyingType.Int32;
-						builder.Append($"enum class {SourceName} : {underlyingType.ToString().ToLower()};");
+#pragma warning disable CA1308 // Normalize strings to uppercase
+						builder.Append($"enum class {SourceName} : {underlyingType.ToString().ToLowerInvariant()};");
+#pragma warning restore CA1308 // Normalize strings to uppercase
 					}
 					break;
 				// no support for other types ATM

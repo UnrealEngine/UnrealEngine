@@ -260,7 +260,7 @@ namespace EpicGames.UHT.Types
 		#region Keyword
 		[UhtPropertyType(Keyword = "TOptional")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		private static UhtProperty? OptionalProperty(UhtPropertyResolveArgs args)
+		private static UhtOptionalProperty? OptionalProperty(UhtPropertyResolveArgs args)
 		{
 			UhtPropertySettings propertySettings = args.PropertySettings;
 			IUhtTokenReader tokenReader = args.TokenReader;

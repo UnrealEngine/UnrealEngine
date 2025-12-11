@@ -4,7 +4,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Xml.Linq;
 using EpicGames.Core;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Types;
@@ -27,7 +26,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		/// <summary>
 		/// Collection of instances
 		/// </summary>
-		public List<T> Instances { get; } = new();
+		public List<T> Instances { get; } = [];
 
 		/// <summary>
 		/// If true, there are no instances

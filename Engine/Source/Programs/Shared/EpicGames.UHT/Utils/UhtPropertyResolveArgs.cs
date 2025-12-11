@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Diagnostics;
 using EpicGames.Core;
 using EpicGames.UHT.Parsers;
 using EpicGames.UHT.Tables;
@@ -228,7 +227,7 @@ namespace EpicGames.UHT.Utils
 				.Require('<')
 				.Optional("const", () => { isNativeConstTemplateArg = true; })
 				.Optional("class")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) => { identifier = tokenList; })
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
 				.Optional("const", () => { isNativeConstTemplateArg = true; })
 				.Require('>');
 
@@ -304,7 +303,7 @@ namespace EpicGames.UHT.Utils
 			TokenReader
 				.Require('<')
 				.Optional("class")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) => { identifier = tokenList; })
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
 				.Require('>');
 
 			if (identifier == null)
@@ -341,7 +340,7 @@ namespace EpicGames.UHT.Utils
 			TokenReader
 				.Require('<')
 				.Optional("struct")
-				.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList tokenList) => { identifier = tokenList; })
+				.RequireCppIdentifier(UhtCppIdentifierOptions.None, tokenList => { identifier = tokenList; })
 				.Require('>');
 
 			if (identifier == null)

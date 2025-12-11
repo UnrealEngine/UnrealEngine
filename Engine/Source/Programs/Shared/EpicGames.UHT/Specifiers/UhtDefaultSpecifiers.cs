@@ -204,7 +204,7 @@ namespace EpicGames.UHT.Parsers
 		[UhtSpecifierValidator(Extends = UhtTableNames.Default)]
 		private static void DevelopmentStatusSpecifierValidator(UhtType type, UhtMetaData metaData, UhtMetaDataKey key, StringView value)
 		{
-			string[] allowedValues = { "EarlyAccess", "Experimental" };
+			string[] allowedValues = ["EarlyAccess", "Experimental"];
 			foreach (string allowedValue in allowedValues)
 			{
 				if (value.Equals(allowedValue, StringComparison.OrdinalIgnoreCase))

@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text;
 using EpicGames.Core;
@@ -12,7 +13,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 {
 	using static UhtExpressionFactory;
 
-	internal class UhtPackageCodeGeneratorCppFile : UhtPackageCodeGenerator
+	internal sealed class UhtPackageCodeGeneratorCppFile : UhtPackageCodeGenerator
 	{
 		/// <summary>
 		/// Construct an instance of this generator object
@@ -37,7 +38,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				StringBuilder builder = borrower.StringBuilder;
 
 				// Collect information from all of the headers
-				List<UhtField> singletons = new();
+				List<UhtField> singletons = [];
 				StringBuilder declarations = new();
 				IoHash bodiesHash = IoHash.Zero;
 				foreach (UhtHeaderFile headerFile in packageSortedHeaders)
@@ -80,7 +81,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 				IoHash declarationsHash = IoHash.Compute(declarations.ToString());
 
-				singletons.Sort((UhtField lhs, UhtField rhs) =>
+				singletons.Sort((lhs, rhs) =>
 				{
 					bool lhsIsDel = IsDelegateFunction(lhs);
 					bool rhsIsDel = IsDelegateFunction(rhs);
@@ -212,7 +213,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					string strippedName = PackageInfos[package.PackageTypeIndex].StrippedName;
 					string singletonName = GetSingletonName(package, UhtSingletonType.Registered);
 					string staticsName = GetSingletonName(package, UhtSingletonType.Statics);
-					UhtField[] packageSingletons = singletons.Where(x => x.Package == package).ToArray();
+					UhtField[] packageSingletons = [.. singletons.Where(x => x.Package == package)];
 					EPackageFlags flags = package.PackageFlags & (EPackageFlags.ClientOptional | EPackageFlags.ServerSideOnly | EPackageFlags.EditorOnly | EPackageFlags.Developer | EPackageFlags.UncookedOnly);
 
 					// Entire loop body is #if/#else/#endif
@@ -288,9 +289,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.AppendLine($"}};");
 
 					// UhtSession orders types according to UhtObject.LinkOrder to guarantee this ordering
-					(int classesStart, int classesEnd) = GetTypeRange<UhtClass>(linkableObjectsOrdered, 0);
-					(int structsStart, int structsEnd) = GetTypeRange<UhtScriptStruct>(linkableObjectsOrdered, classesEnd);
-					(int enumsStart, int enumsEnd) = GetTypeRange<UhtEnum>(linkableObjectsOrdered, structsEnd);
+					(int classesStart, int classesEnd) = GetTypeRange<UhtClass>(linkableObjectsOrdered.AsReadOnly(), 0);
+					(int structsStart, int structsEnd) = GetTypeRange<UhtScriptStruct>(linkableObjectsOrdered.AsReadOnly(), classesEnd);
+					(int enumsStart, int enumsEnd) = GetTypeRange<UhtEnum>(linkableObjectsOrdered.AsReadOnly(), structsEnd);
 					int othersStart = enumsEnd;
 					builder.AppendLine($$"""
 						static FRegisterCompiledInObjects Z_Register_Module{{Module.ShortName}}{ {
@@ -359,7 +360,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return $"{{ TEXT(\"{mountPointName}\"), TEXT(\"{cppModuleName}\") }}";
 		}
 
-		private static (int Start, int End) GetTypeRange<T>(IReadOnlyList<UhtObject> objects, int start) 
+		private static (int Start, int End) GetTypeRange<T>(ReadOnlyCollection<UhtObject> objects, int start) 
 			where T: UhtObject
 		{
 			if (objects.Count > start && objects[start] is T)

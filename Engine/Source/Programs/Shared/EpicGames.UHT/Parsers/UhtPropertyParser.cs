@@ -328,7 +328,7 @@ namespace EpicGames.UHT.Parsers
 	/// </summary>
 	public readonly struct UhtThreadBorrower<T> : IDisposable where T : new()
 	{
-		private static readonly ThreadLocal<List<T>> s_tls = new(() => new());
+		private static readonly ThreadLocal<List<T>> s_tls = new(() => []);
 		private readonly T _instance;
 
 		/// <summary>
@@ -479,8 +479,8 @@ namespace EpicGames.UHT.Parsers
 	/// </summary>
 	public static class UhtPropertyParser
 	{
-		private static readonly Dictionary<StringView, UhtLayoutMacroType> s_layoutMacroTypes = new(new[]
-		{
+		private static readonly Dictionary<StringView, UhtLayoutMacroType> s_layoutMacroTypes = new(
+		[
 			UhtLayoutMacroType.Array.MacroNameAndValue(),
 			UhtLayoutMacroType.ArrayEditorOnly.MacroNameAndValue(),
 			UhtLayoutMacroType.Bitfield.MacroNameAndValue(),
@@ -488,7 +488,7 @@ namespace EpicGames.UHT.Parsers
 			UhtLayoutMacroType.Field.MacroNameAndValue(),
 			UhtLayoutMacroType.FieldEditorOnly.MacroNameAndValue(),
 			UhtLayoutMacroType.FieldInitialized.MacroNameAndValue(),
-		});
+		]);
 
 		/// <summary>
 		/// Parse the property

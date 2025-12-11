@@ -615,7 +615,7 @@ namespace EpicGames.UHT.Parsers
 						// Default value.
 						if (topScope.TokenReader.TryOptional('='))
 						{
-							List<UhtToken> defaultValueTokens = new();
+							List<UhtToken> defaultValueTokens = [];
 							int parenthesisNestCount = 0;
 							while (!topScope.TokenReader.IsEOF)
 							{

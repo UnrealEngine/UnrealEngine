@@ -423,55 +423,55 @@ namespace EpicGames.UHT.Types
 		/// Collection of show categories
 		/// </summary>
 		[JsonIgnore]
-		public List<string> ShowCategories { get; } = new List<string>();
+		public List<string> ShowCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of hide categories
 		/// </summary>
 		[JsonIgnore]
-		public List<string> HideCategories { get; } = new List<string>();
+		public List<string> HideCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of auto expand categories
 		/// </summary>
 		[JsonIgnore]
-		public List<string> AutoExpandCategories { get; } = new List<string>();
+		public List<string> AutoExpandCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of auto collapse categories
 		/// </summary>
 		[JsonIgnore]
-		public List<string> AutoCollapseCategories { get; } = new List<string>();
+		public List<string> AutoCollapseCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of prioritize categories
 		/// </summary>
 		[JsonIgnore]
-		public List<string> PrioritizeCategories { get; } = new List<string>();
+		public List<string> PrioritizeCategories { get; } = [];
 
 		/// <summary>
 		/// Collection of show functions
 		/// </summary>
 		[JsonIgnore]
-		public List<string> ShowFunctions { get; } = new List<string>();
+		public List<string> ShowFunctions { get; } = [];
 
 		/// <summary>
 		/// Collection of hide functions
 		/// </summary>
 		[JsonIgnore]
-		public List<string> HideFunctions { get; } = new List<string>();
+		public List<string> HideFunctions { get; } = [];
 
 		/// <summary>
 		/// Sparse class data types
 		/// </summary>
 		[JsonIgnore]
-		public List<string> SparseClassDataTypes { get; } = new List<string>();
+		public List<string> SparseClassDataTypes { get; } = [];
 
 		/// <summary>
 		/// Class group names
 		/// </summary>
 		[JsonIgnore]
-		public List<string> ClassGroupNames { get; } = new List<string>();
+		public List<string> ClassGroupNames { get; } = [];
 
 		/// <summary>
 		/// After functions are fully resolved, points to the first non-delegate function in this class
@@ -640,7 +640,7 @@ namespace EpicGames.UHT.Types
 		[SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "<Pending>")]
 		public List<UhtToken[]>? VerseInterfaceIdentifiers { get; set; } = null;
 
-		private static readonly List<UhtClass> s_emptyVerseInterfaces = new();
+		private static readonly List<UhtClass> s_emptyVerseInterfaces = [];
 		private List<UhtClass>? _verseInterfaces = null;
 		private List<UhtClass>? _flattenedVerseInterfaces = null;
 
@@ -1289,7 +1289,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		protected void LinkFunctions()
 		{
-			List<UhtFunction> functions = new();
+			List<UhtFunction> functions = [];
 			foreach (UhtType type in Children)
 			{
 				// Delegates are not linked into class's field list
@@ -1504,7 +1504,7 @@ namespace EpicGames.UHT.Types
 
 		private static List<string> GetStringListMetaData(UhtType? type, string key)
 		{
-			List<string> outStrings = new();
+			List<string> outStrings = [];
 			AppendStringListMetaData(type, key, outStrings);
 			return outStrings;
 		}
@@ -1765,10 +1765,10 @@ namespace EpicGames.UHT.Types
 		/// <returns>Resulting dictionary</returns>
 		private static Dictionary<string, List<GetterSetterToResolve>> AddGetterSetter(Dictionary<string, List<GetterSetterToResolve>>? gsToResolve, string name, UhtProperty property, bool setter)
 		{
-			gsToResolve ??= new Dictionary<string, List<GetterSetterToResolve>>();
+			gsToResolve ??= [];
 			if (!gsToResolve.TryGetValue(name, out List<GetterSetterToResolve>? gsList))
 			{
-				gsList = new List<GetterSetterToResolve>();
+				gsList = [];
 				gsToResolve.Add(name, gsList);
 			}
 			gsList.Add(new GetterSetterToResolve { Property = property, Setter = setter });
@@ -2381,7 +2381,7 @@ namespace EpicGames.UHT.Types
 					UhtClass? verseInterface = (UhtClass?)FindType(UhtFindOptions.Class | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, identifier);
 					if (verseInterface != null)
 					{
-						_verseInterfaces ??= new List<UhtClass>();
+						_verseInterfaces ??= [];
 						_verseInterfaces.Add(verseInterface);
 					}
 					else

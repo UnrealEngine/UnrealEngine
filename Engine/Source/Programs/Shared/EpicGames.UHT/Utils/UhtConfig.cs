@@ -32,7 +32,7 @@ namespace EpicGames.UHT.Utils
 	/// <summary>
 	/// Collection of the behaviors for engine, engine plugin, and non engine projects
 	/// </summary>
-	public struct UhtIssueBehaviorSet
+	public record UhtIssueBehaviorSet
 	{
 
 		/// <summary>
@@ -91,7 +91,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="module"></param>
 		/// <returns></returns>
-		public readonly UhtIssueBehavior GetBehavior(UhtModule module)
+		public UhtIssueBehavior GetBehavior(UhtModule module)
 		{
 			return module.IsPartOfEngine ? (module.IsPlugin ? EnginePlugin : Engine) : NonEngine;
 		}

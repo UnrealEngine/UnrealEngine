@@ -122,8 +122,8 @@ namespace EpicGames.UHT.Types
 	{
 		private readonly UhtSimpleMessageSite _messageSite;
 		private readonly UhtSourceFile _sourceFile;
-		private readonly List<UhtHeaderFile> _referencedHeaders = new();
-		private readonly List<UhtType> _children = new();
+		private readonly List<UhtHeaderFile> _referencedHeaders = [];
+		private readonly List<UhtType> _children = [];
 
 		/// <summary>
 		/// Contents of the header
@@ -233,7 +233,7 @@ namespace EpicGames.UHT.Types
 		/// Collection of headers directly included by this header
 		/// </summary>
 		[JsonIgnore]
-		public List<UhtHeaderFile> IncludedHeaders { get; } = new List<UhtHeaderFile>();
+		public List<UhtHeaderFile> IncludedHeaders { get; } = [];
 
 		#region IUHTMessageSite implementation
 		/// <inheritdoc/>
@@ -494,8 +494,8 @@ namespace EpicGames.UHT.Types
 		{
 			options |= UhtValidationOptions.Shadowing;
 
-			Dictionary<int, UhtFunction> usedRPCIds = new();
-			Dictionary<int, UhtFunction> rpcsNeedingHookup = new();
+			Dictionary<int, UhtFunction> usedRPCIds = [];
+			Dictionary<int, UhtFunction> rpcsNeedingHookup = [];
 			foreach (UhtType type in Children)
 			{
 				if (type is UhtClass classObj)

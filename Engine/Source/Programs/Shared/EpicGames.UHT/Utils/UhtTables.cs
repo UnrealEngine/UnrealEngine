@@ -234,7 +234,7 @@ namespace EpicGames.UHT.Utils
 		/// <summary>
 		/// Collection of named tables
 		/// </summary>
-		public Dictionary<string, TTable> Tables { get; } = new Dictionary<string, TTable>();
+		public Dictionary<string, TTable> Tables { get; } = [];
 
 		/// <summary>
 		/// The name of the group of tables
@@ -296,7 +296,7 @@ namespace EpicGames.UHT.Utils
 		{
 			List<TTable> orderedList = new(Tables.Count);
 			List<TTable> remainingList = new(Tables.Count);
-			HashSet<UhtLookupTableBase> doneTables = new();
+			HashSet<UhtLookupTableBase> doneTables = [];
 
 			// Collect all of the tables
 			foreach (KeyValuePair<string, TTable> kvp in Tables)
@@ -689,7 +689,7 @@ namespace EpicGames.UHT.Utils
 				{
 					throw new Exception($"Unable to find UnrealHeaderTool attribute InitMethod {parserAttribute.InitMethod}");
 				}
-				initInfo.Invoke(null, Array.Empty<object>());
+				initInfo.Invoke(null, []);
 			}
 
 			// Scan the methods for things we are interested in

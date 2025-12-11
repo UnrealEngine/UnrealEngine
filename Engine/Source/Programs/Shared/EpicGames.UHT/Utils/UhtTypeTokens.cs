@@ -233,7 +233,7 @@ namespace EpicGames.UHT.Utils
 						typeTokens.Add(token);
 						if (token.IsIdentifier("UPARAM"))
 						{
-							tokenReader.SkipBrackets('(', ')', 0, (UhtToken x) => typeTokens.Add(x));
+							tokenReader.SkipBrackets('(', ')', 0, x => typeTokens.Add(x));
 						}
 						else if (token.IsIdentifier("const"))
 						{

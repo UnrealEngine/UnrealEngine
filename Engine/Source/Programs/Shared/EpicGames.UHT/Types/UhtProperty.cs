@@ -975,8 +975,8 @@ namespace EpicGames.UHT.Types
 		/// <summary>
 		/// Collection of recognized casts when parsing array dimensions
 		/// </summary>
-		private static readonly string[] s_casts = new string[]
-		{
+		private static readonly string[] s_casts =
+		[
 			"(uint32)",
 			"(int32)",
 			"(uint16)",
@@ -999,7 +999,7 @@ namespace EpicGames.UHT.Types
 			"static_cast<signed>",
 			"static_cast<unsigned int>",
 			"static_cast<signed int>",
-		};
+		];
 
 		/// <summary>
 		/// Collection of invalid names for parameters 
@@ -2229,7 +2229,7 @@ namespace EpicGames.UHT.Types
 
 			if (outerStruct.IsVerseField && !PropertyCaps.HasAnyFlags(UhtPropertyCaps.SupportsVerse))
 			{
-				this.LogError($"Property type '{outermostProperty.TypeTokens.ToString()}' isn't support as a Verse type");
+				this.LogError($"Property type '{outermostProperty.TypeTokens}' isn't support as a Verse type");
 			}
 
 			if (!options.HasAnyFlags(UhtValidationOptions.IsKeyOrValue))

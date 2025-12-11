@@ -205,7 +205,7 @@ namespace EpicGames.UHT.Parsers
 							// Skip tokens until we encounter a comma, a closing brace or a UMETA declaration
 							// There are tokens after the initializer so it's not a standalone literal,
 							// so set it to an invalid value.
-							int skippedCount = topScope.TokenReader.ConsumeUntil(new string[] { ",", "}", "UMETA" });
+							int skippedCount = topScope.TokenReader.ConsumeUntil([",", "}", "UMETA"]);
 							if (skippedCount == 0 && !parsedValue)
 							{
 								throw new UhtTokenException(topScope.TokenReader, topScope.TokenReader.PeekToken(), "enumerator initializer");

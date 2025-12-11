@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.UHT.Tables;
@@ -186,7 +185,7 @@ namespace EpicGames.UHT.Parsers
 					topScope.TokenReader
 						.RequireIdentifier("meta")
 						.Require('=')
-						.RequireList('(', ')', ',', false, (IEnumerable<UhtToken> tokens) =>
+						.RequireList('(', ')', ',', false, tokens =>
 						{
 							foreach (UhtToken token in tokens)
 							{
@@ -229,7 +228,7 @@ namespace EpicGames.UHT.Parsers
 				}
 
 				topScope.TokenReader
-					.RequireList('(', ')', ',', false, (IEnumerable<UhtToken> tokens) =>
+					.RequireList('(', ')', ',', false, tokens =>
 					{
 						if (!isGetUpgradeInfo && !isGetNextAggregateName)
 						{

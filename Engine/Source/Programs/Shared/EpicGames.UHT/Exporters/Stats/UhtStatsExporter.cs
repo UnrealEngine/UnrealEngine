@@ -10,13 +10,13 @@ using Microsoft.Extensions.Logging;
 namespace EpicGames.UHT.Exporters.Stats
 {
 	[UnrealHeaderTool]
-	internal class UhtStatsExporter
+	internal sealed class UhtStatsExporter
 	{
 		[UhtExporter(Name = "Stats", Description = "Type Stats", Options = UhtExporterOptions.None)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		private static void StatsExporter(IUhtExportFactory factory)
 		{
-			SortedDictionary<string, int> countByType = new();
+			SortedDictionary<string, int> countByType = [];
 			foreach (UhtModule module in factory.Session.Modules)
 			{
 				foreach (UhtPackage package in module.Packages)

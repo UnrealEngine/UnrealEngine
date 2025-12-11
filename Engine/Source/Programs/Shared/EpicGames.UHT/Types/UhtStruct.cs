@@ -134,7 +134,7 @@ namespace EpicGames.UHT.Types
 		/// </summary>
 		private static readonly ThreadLocal<List<UhtType>> s_scanForInstanceReferencedStack = new(() =>
 		{
-			return new List<UhtType>();
+			return [];
 		});
 
 		/// <summary>
@@ -193,7 +193,7 @@ namespace EpicGames.UHT.Types
 			return false;
 		}
 
-		private static readonly List<UhtStruct> s_emptyBases = new();
+		private static readonly List<UhtStruct> s_emptyBases = [];
 		private List<UhtStruct>? _bases = null;
 
 		#region Resolution support
@@ -218,21 +218,19 @@ namespace EpicGames.UHT.Types
 			if (phase == UhtResolvePhase.Final)
 			{
 				// Build a linked list of each property of this struct/class/function
-				using (UhtDefineScopeListBuilder<UhtProperty> propertyList = new(DefineScope))
+				using UhtDefineScopeListBuilder<UhtProperty> propertyList = new(DefineScope);
+				foreach (UhtType type in Children)
 				{
-					foreach (UhtType type in Children)
+					if (type is UhtProperty property)
 					{
-						if (type is UhtProperty property)
+						if (property.NextProperty is not null)
 						{
-							if (property.NextProperty is not null)
-							{
-								throw new Exception("Unexpectedly initialized next link on property");
-							}
-							property.NextProperty = propertyList.Add(property);
+							throw new Exception("Unexpectedly initialized next link on property");
 						}
+						property.NextProperty = propertyList.Add(property);
 					}
-					FirstProperty = propertyList.Head;
 				}
+				FirstProperty = propertyList.Head;
 			}
 		}
 
@@ -325,7 +323,7 @@ namespace EpicGames.UHT.Types
 					UhtStruct? baseStruct = (UhtStruct?)FindType(findOptions | UhtFindOptions.Class | UhtFindOptions.ScriptStruct | UhtFindOptions.SourceName | UhtFindOptions.NoSelf, baseIdentifier);
 					if (baseStruct != null)
 					{
-						_bases ??= new List<UhtStruct>();
+						_bases ??= [];
 						_bases.Add(baseStruct);
 						HeaderFile.AddReferencedHeader(baseStruct);
 					}
@@ -388,7 +386,7 @@ namespace EpicGames.UHT.Types
 
 			if (policy.MemberToolTipsRequired)
 			{
-				Dictionary<string, UhtProperty> toolTipToType = new();
+				Dictionary<string, UhtProperty> toolTipToType = [];
 				foreach (UhtProperty property in Properties)
 				{
 					// we don't require tooltips / comments on hidden properties.
@@ -438,7 +436,7 @@ namespace EpicGames.UHT.Types
 			{
 				if (this is UhtClass)
 				{
-					Dictionary<string, UhtType> toolTipToType = new();
+					Dictionary<string, UhtType> toolTipToType = [];
 					foreach (UhtType child in Children)
 					{
 						if (child is UhtFunction function)

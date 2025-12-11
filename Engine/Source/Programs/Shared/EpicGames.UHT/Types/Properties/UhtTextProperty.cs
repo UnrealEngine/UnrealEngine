@@ -146,7 +146,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FText", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? TextProperty(UhtPropertyResolveArgs args)
+		private static UhtTextProperty? TextProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtTextProperty(args.PropertySettings);
 		}
@@ -468,8 +468,7 @@ namespace EpicGames.UHT.Types
 			switch (token.TokenType)
 			{
 				case UhtTokenType.Identifier:
-					UhtLocTextDefaultValue locTextDefaultValue;
-					if (property.Session.TryGetLocTextDefaultValue(token.Value, out locTextDefaultValue))
+					if (property.Session.TryGetLocTextDefaultValue(token.Value, out UhtLocTextDefaultValue locTextDefaultValue))
 					{
 						if (locTextDefaultValue.Delegate(property, defaultValueReader, ref token, innerDefaultValue))
 						{

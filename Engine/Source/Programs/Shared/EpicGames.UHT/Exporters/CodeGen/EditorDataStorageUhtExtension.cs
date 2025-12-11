@@ -8,7 +8,7 @@ using EpicGames.UHT.Types;
 namespace EditorDataStorageUhtExtension
 {
 	[UnrealHeaderTool]
-	class Extension
+	sealed class Extension
 	{
 		private const string DynamicTemplateMetadata = "EditorDataStorage_DynamicColumnTemplate";
 	    

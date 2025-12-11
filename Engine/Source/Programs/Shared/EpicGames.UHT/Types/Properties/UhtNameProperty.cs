@@ -112,7 +112,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "FName", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? NameProperty(UhtPropertyResolveArgs args)
+		private static UhtNameProperty? NameProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtNameProperty(args.PropertySettings);
 		}

@@ -95,7 +95,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "unsigned int", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? UnsignedProperty(UhtPropertyResolveArgs args)
+		private static UhtUInt32Property? UnsignedProperty(UhtPropertyResolveArgs args)
 		{
 			return new UhtUInt32Property(args.PropertySettings);
 		}

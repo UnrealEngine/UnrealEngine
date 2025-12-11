@@ -214,9 +214,9 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendConstInitMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, Action<StringBuilder>? outerFunc, string? offset, int tabs)
 		{
-			Action<StringBuilder> thisOuterFunc = (builder) => builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, "");
-			builder.AppendConstInitMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ValueProp"), thisOuterFunc, "1", tabs);
-			builder.AppendConstInitMemberDef(KeyProperty, context, name, GetNameSuffix(nameSuffix, "_Key_KeyProp"), thisOuterFunc, "0", tabs);
+			void ThisOuterFunc(StringBuilder builder) => builder.AppendConstInitMemberPtr(this, context, name, nameSuffix, tabs, "");
+			builder.AppendConstInitMemberDef(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ValueProp"), ThisOuterFunc, "1", tabs);
+			builder.AppendConstInitMemberDef(KeyProperty, context, name, GetNameSuffix(nameSuffix, "_Key_KeyProp"), ThisOuterFunc, "0", tabs);
 			AppendConstInitMemberDefStart(builder, context, name, nameSuffix, outerFunc, offset, tabs);
 			builder.AppendConstInitMemberPtr(KeyProperty, context, name, GetNameSuffix(nameSuffix, "_Key_KeyProp"), tabs, ", ");
 			builder.AppendConstInitMemberPtr(ValueProperty, context, name, GetNameSuffix(nameSuffix, "_ValueProp"), tabs, ", ");
@@ -317,7 +317,7 @@ namespace EpicGames.UHT.Types
 		#region Keyword
 		[UhtPropertyType(Keyword = "TMap")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
-		private static UhtProperty? MapProperty(UhtPropertyResolveArgs args)
+		private static UhtMapProperty? MapProperty(UhtPropertyResolveArgs args)
 		{
 			UhtPropertySettings propertySettings = args.PropertySettings;
 			IUhtTokenReader tokenReader = args.TokenReader;

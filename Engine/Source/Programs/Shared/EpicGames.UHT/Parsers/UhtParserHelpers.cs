@@ -70,7 +70,7 @@ namespace EpicGames.UHT.Parsers
 				{
 					tokenReader
 						.Require("public", "public access modifier")
-						.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList identifier) =>
+						.RequireCppIdentifier(UhtCppIdentifierOptions.None, identifier =>
 						{
 							identifier.RedirectTypeIdentifier(config);
 							scratch.SuperIdentifier = identifier.ToArray();
@@ -79,7 +79,7 @@ namespace EpicGames.UHT.Parsers
 						{
 							tokenReader
 								.Require("public", "public interface access specifier")
-								.RequireCppIdentifier(UhtCppIdentifierOptions.AllowTemplates, (UhtTokenList identifier) =>
+								.RequireCppIdentifier(UhtCppIdentifierOptions.AllowTemplates, identifier =>
 								{
 									scratch.BaseIdentifiers.Add(identifier.ToArray());
 								});
@@ -89,7 +89,7 @@ namespace EpicGames.UHT.Parsers
 							tokenReader.Require('(');
 							tokenReader.RequireList(')', ',', false, () =>
 							{
-								tokenReader.RequireCppIdentifier(UhtCppIdentifierOptions.None, (UhtTokenList identifier) =>
+								tokenReader.RequireCppIdentifier(UhtCppIdentifierOptions.None, identifier =>
 								{
 									scratch.VerseInterfaceIdentifiers.Add(identifier.ToArray());
 								});

@@ -151,7 +151,7 @@ namespace EpicGames.UHT.Tables
 		/// <summary>
 		/// List of catch-alls associated with this table
 		/// </summary>
-		public List<UhtKeywordCatchAllDelegate> CatchAlls { get; } = new List<UhtKeywordCatchAllDelegate>();
+		public List<UhtKeywordCatchAllDelegate> CatchAlls { get; } = [];
 
 		/// <summary>
 		/// Construct a new keyword table
@@ -265,7 +265,7 @@ namespace EpicGames.UHT.Tables
 					}
 					else
 					{
-						tables ??= new List<string>();
+						tables ??= [];
 						if (info.AllowText != null)
 						{
 							tables.Add($"{keywordTable.UserName} {info.AllowText}");

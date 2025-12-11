@@ -142,7 +142,7 @@ namespace EpicGames.UHT.Types
 		[UhtPropertyType(Keyword = "TFieldPath", Options = UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
-		private static UhtProperty? FieldPathProperty(UhtPropertyResolveArgs args)
+		private static UhtFieldPathProperty? FieldPathProperty(UhtPropertyResolveArgs args)
 		{
 			using UhtMessageContext tokenContext = new("TFieldPath");
 			UhtToken identifier = new();

@@ -75,7 +75,7 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		public readonly T[] GetBlock()
 		{
-			return _block ?? Array.Empty<T>();
+			return _block ?? [];
 		}
 
 		/// <summary>
