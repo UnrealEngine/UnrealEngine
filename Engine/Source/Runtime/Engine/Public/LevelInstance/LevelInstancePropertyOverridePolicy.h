@@ -13,7 +13,8 @@ class ULevelInstancePropertyOverridePolicy : public UWorldPartitionPropertyOverr
 {
 	GENERATED_BODY()
 public:
-	ULevelInstancePropertyOverridePolicy() {}
+	ENGINE_API ULevelInstancePropertyOverridePolicy(FVTableHelper& Helper);
+	ULevelInstancePropertyOverridePolicy() = default;
 	virtual ~ULevelInstancePropertyOverridePolicy() = default;
 
 #if WITH_EDITOR
