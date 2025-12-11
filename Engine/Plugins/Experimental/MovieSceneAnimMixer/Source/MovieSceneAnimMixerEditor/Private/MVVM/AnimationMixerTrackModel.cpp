@@ -27,6 +27,7 @@
 #include "Styling/SlateTypes.h"
 #include "Rendering/DrawElements.h"
 #include "MVVM/ViewModels/VirtualTrackArea.h"
+#include "Framework/Application/SlateApplication.h"
 
 namespace UE::Sequencer
 {
@@ -203,24 +204,7 @@ void FAnimationMixerTrackModel::ShiftRowsDownFromIndex(int32 StartIndex, const T
 	}
 
 	MixerTrack->Modify();
-
-	// Insert a new empty layer at StartIndex to shift layers from that index down
-	TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = const_cast<TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>&>(MixerTrack->GetLayers());
-	if (StartIndex <= Layers.Num())
-	{
-		UMovieSceneAnimationMixerLayer* NewEmptyLayer = NewObject<UMovieSceneAnimationMixerLayer>(MixerTrack, NAME_None, RF_Transactional);
-		Layers.Insert(NewEmptyLayer, StartIndex);
-
-		// Update row indices for all sections and child tracks in layers from StartIndex onwards
-		for (int32 LayerIndex = StartIndex; LayerIndex < Layers.Num(); ++LayerIndex)
-		{
-			UMovieSceneAnimationMixerLayer* Layer = Layers[LayerIndex];
-			if (Layer)
-			{
-				AnimationMixerHelpers::UpdateLayerRowIndices(Layer, MixerTrack, LayerIndex, &ExcludeSections);
-			}
-		}
-	}
+	MixerTrack->InsertLayer(StartIndex);
 
 	// Rebuild layer models with updated indices
 	ForceUpdate();
@@ -324,6 +308,10 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 
 	const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = MixerTrack->GetLayers();
 
+	// Check if ctrl key is held - allows insertion between layers
+	const bool bCtrlHeld = FSlateApplication::Get().GetModifierKeys().IsControlDown();
+	const int32 LastLayerIndex = Layers.Num() - 1;
+
 	// Handle single-layer collapsed view
 	if (Layers.Num() == 1 && bIsInDrag)
 	{
@@ -338,12 +326,12 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 
 		if (Context.VirtualMousePos.Y < TrackTop || Context.LocalMousePos.Y <= 0)
 		{
-			// Above track - insert above layer 0
+			// Above track - always allowed (new layer at top)
 			return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::AboveLayer, 0, TrackTop, TrackBottom };
 		}
 		else if (Context.VirtualMousePos.Y > TrackBottom)
 		{
-			// Below track - insert below layer 0
+			// Below track - always allowed (new layer at bottom)
 			return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::BelowLayer, 0, TrackTop, TrackBottom };
 		}
 		else
@@ -375,7 +363,7 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 		float VirtualChildBottom = ChildVirtualGeometry.NestedBottom;
 		float VirtualChildHeight = VirtualChildBottom - VirtualChildTop;
 
-		// Check if above all rows
+		// Check if above all rows - always allowed (new layer at top)
 		if (LastRowIndex == -1 && (Context.VirtualMousePos.Y <= VirtualChildTop || Context.LocalMousePos.Y <= 0))
 		{
 			return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::AboveLayer, 0, VirtualChildTop, VirtualChildBottom };
@@ -390,21 +378,58 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 
 			if (LocalMouseY < ZoneBoundary)
 			{
-				// Top 25% - insert above
-				return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::AboveLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+				// Top 25% zone
+				// Insert above is only allowed if:
+				// - This is the first layer (row 0) - always allowed as "new layer at top"
+				// - Ctrl is held - allows insertion between layers
+				if (CurrentRowIndex == 0 || bCtrlHeld)
+				{
+					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::AboveLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+				}
+				else
+				{
+					// Without ctrl, drop onto this layer instead
+					if (bIsChildTrackRow)
+					{
+						// Can't drop onto child track - no preview
+						return TOptional<FAnimMixerDropPreview>();
+					}
+					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+				}
 			}
 			else if (LocalMouseY > VirtualChildHeight - ZoneBoundary)
 			{
-				// Bottom 25% - insert below
-				return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::BelowLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+				// Bottom 25% zone
+				// Insert below is only allowed if:
+				// - This is the last layer - always allowed as "new layer at bottom"
+				// - Ctrl is held - allows insertion between layers
+				if (CurrentRowIndex == LastLayerIndex || bCtrlHeld)
+				{
+					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::BelowLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+				}
+				else
+				{
+					// Without ctrl, drop onto this layer instead
+					if (bIsChildTrackRow)
+					{
+						// Can't drop onto child track - no preview
+						return TOptional<FAnimMixerDropPreview>();
+					}
+					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+				}
 			}
 			else
 			{
 				// Middle 50%
 				if (bIsChildTrackRow)
 				{
-					// Can't drop onto child track - default to below
-					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::BelowLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+					// Can't drop onto child track
+					// If ctrl is held, allow insert below, otherwise no preview
+					if (bCtrlHeld || CurrentRowIndex == LastLayerIndex)
+					{
+						return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::BelowLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+					}
+					return TOptional<FAnimMixerDropPreview>();
 				}
 				else
 				{
@@ -417,7 +442,7 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 		LastRowIndex = CurrentRowIndex;
 	}
 
-	// Below all rows - insert at end
+	// Below all rows - always allowed (new layer at bottom)
 	if (Context.VirtualMousePos.Y >= 0 && LastRowIndex >= 0)
 	{
 		// Get geometry of last layer

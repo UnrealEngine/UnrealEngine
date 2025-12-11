@@ -518,5 +518,47 @@ UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::GetLayerForChild
 	return nullptr;
 }
 
+UMovieSceneAnimationMixerLayer* UMovieSceneAnimationMixerTrack::InsertLayer(int32 InsertIndex)
+{
+	// Clamp insert index to valid range
+	InsertIndex = FMath::Clamp(InsertIndex, 0, Layers.Num());
+
+	// Create the new layer
+	UMovieSceneAnimationMixerLayer* NewLayer = NewObject<UMovieSceneAnimationMixerLayer>(this, NAME_None, RF_Transactional);
+
+	// Insert at the specified position
+	Layers.Insert(NewLayer, InsertIndex);
+
+	// Update row indices for all layers from InsertIndex onwards
+	for (int32 LayerIndex = InsertIndex; LayerIndex < Layers.Num(); ++LayerIndex)
+	{
+		UMovieSceneAnimationMixerLayer* Layer = Layers[LayerIndex];
+		if (!Layer)
+		{
+			continue;
+		}
+
+		// Update sections in this layer
+		for (UMovieSceneSection* Section : Layer->GetSections())
+		{
+			if (Section)
+			{
+				Section->Modify();
+				Section->SetRowIndex(LayerIndex);
+			}
+		}
+
+		// Update child track row index if this layer has one
+		if (UMovieSceneTrack* ChildTrack = Layer->GetChildTrack())
+		{
+			if (int32* TrackRowIndex = ChildTracks.Find(ChildTrack))
+			{
+				*TrackRowIndex = LayerIndex;
+			}
+		}
+	}
+
+	return NewLayer;
+}
 
 #undef LOCTEXT_NAMESPACE

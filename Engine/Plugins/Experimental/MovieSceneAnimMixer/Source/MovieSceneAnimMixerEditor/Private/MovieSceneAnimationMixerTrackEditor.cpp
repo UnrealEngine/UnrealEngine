@@ -772,6 +772,61 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 		}
 		MenuBuilder.EndSection();
 	}
+	else
+	{
+		// Insert layer options - only show on layer rows
+		const int32 CurrentLayerIndex = LayerExtension->GetRowIndex();
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("LayerManagement_Label", "Layer Management"));
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("InsertLayerAbove", "Insert Layer Above"),
+				LOCTEXT("InsertLayerAbove_Tooltip", "Insert a new empty layer above this one"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateLambda([WeakViewModel, WeakEditor, CurrentLayerIndex]()
+				{
+					TViewModelPtr<ITrackRowExtension>        LayerExt  = WeakViewModel.ImplicitPin();
+					TViewModelPtr<FSequencerEditorViewModel> Editor    = WeakEditor.Pin();
+					TSharedPtr<ISequencer>                   Sequencer = Editor ? Editor->GetSequencer() : nullptr;
+
+					UMovieSceneAnimationMixerTrack* MixerTrack = LayerExt ? Cast<UMovieSceneAnimationMixerTrack>(LayerExt->GetParentTrack()) : nullptr;
+					if (Sequencer && MixerTrack)
+					{
+						FScopedTransaction Transaction(LOCTEXT("InsertLayerAboveTransaction", "Insert Layer Above"));
+						MixerTrack->Modify();
+
+						MixerTrack->InsertLayer(CurrentLayerIndex);
+
+						Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+					}
+				}))
+			);
+
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("InsertLayerBelow", "Insert Layer Below"),
+				LOCTEXT("InsertLayerBelow_Tooltip", "Insert a new empty layer below this one"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateLambda([WeakViewModel, WeakEditor, CurrentLayerIndex]()
+				{
+					TViewModelPtr<ITrackRowExtension>        LayerExt  = WeakViewModel.ImplicitPin();
+					TViewModelPtr<FSequencerEditorViewModel> Editor    = WeakEditor.Pin();
+					TSharedPtr<ISequencer>                   Sequencer = Editor ? Editor->GetSequencer() : nullptr;
+
+					UMovieSceneAnimationMixerTrack* MixerTrack = LayerExt ? Cast<UMovieSceneAnimationMixerTrack>(LayerExt->GetParentTrack()) : nullptr;
+					if (Sequencer && MixerTrack)
+					{
+						FScopedTransaction Transaction(LOCTEXT("InsertLayerBelowTransaction", "Insert Layer Below"));
+						MixerTrack->Modify();
+
+						MixerTrack->InsertLayer(CurrentLayerIndex + 1);
+
+						Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+					}
+				}))
+			);
+		}
+		MenuBuilder.EndSection();
+	}
 
 	if (TViewModelPtr<ISectionOwnerExtension> SectionOwner = WeakViewModel.ImplicitPin())
 	{ 

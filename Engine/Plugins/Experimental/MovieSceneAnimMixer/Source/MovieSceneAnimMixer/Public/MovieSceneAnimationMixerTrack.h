@@ -164,6 +164,9 @@ public:
 	/** Get the layer containing the given child track */
 	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* GetLayerForChildTrack(UMovieSceneTrack* Track) const;
 
+	/** Insert a new empty layer at the specified index, shifting existing layers down */
+	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* InsertLayer(int32 InsertIndex);
+
 public: 
 	UPROPERTY(EditAnywhere, Category = "Mixed Animation")
 	TInstancedStruct<FMovieSceneMixedAnimationTarget> MixedAnimationTarget;
