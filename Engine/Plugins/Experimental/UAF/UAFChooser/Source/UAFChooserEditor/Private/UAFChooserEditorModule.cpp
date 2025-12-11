@@ -103,6 +103,13 @@ void FModule::StartupModule()
 							}
     					}
     					));
+    				
+    				if(!InContext.WorkspaceEditor->GetEditorModeManager().IsModeActive(UUAFChooserEditorMode::EM_UAFChooser))
+					{
+						InContext.WorkspaceEditor->GetEditorModeManager().ActivateMode(UUAFChooserEditorMode::EM_UAFChooser);
+					}
+    				
+					FEdMode* EditorMode = InContext.WorkspaceEditor->GetEditorModeManager().GetActiveMode(UUAFChooserEditorMode::EM_UAFChooser);
 
 					TSharedPtr<SWidget> ChooserTableView = ChooserEditorModule.CreateChooserTableView(Model, InContext.WorkspaceEditor->GetToolkitCommands());
 

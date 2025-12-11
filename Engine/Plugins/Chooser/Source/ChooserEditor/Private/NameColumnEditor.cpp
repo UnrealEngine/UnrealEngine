@@ -117,9 +117,9 @@ namespace UE::ChooserEditor
 			];
 	}
 
-	void CreateNamePropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+	void CreateNamePropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
     {
-    	CreatePropertyAccessMenus<FNameContextProperty>("FName", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+    	CreatePropertyAccessMenus<FNameContextProperty>("FName", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, BindingChanged);
      }
 
 	void RegisterNameWidgets()

@@ -30,6 +30,11 @@ bool FStructContextProperty::SetValue(FChooserEvaluationContext& Context, const 
 
 #if WITH_EDITOR
 
+void FOutputStructColumn::InputValueChanged()
+{
+	StructTypeChanged();
+}
+
 void FOutputStructColumn::StructTypeChanged()
 {
 	if (InputValue.IsValid())

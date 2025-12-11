@@ -204,9 +204,9 @@ namespace UE::ChooserEditor
 		.OnValueChanged(ValueChanged);
 	}
 
-	void CreateObjectPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+	void CreateObjectPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
     {
-    	CreatePropertyAccessMenus<FObjectContextProperty>("object", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+    	CreatePropertyAccessMenus<FObjectContextProperty>("object", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, BindingChanged);
      }
 
 

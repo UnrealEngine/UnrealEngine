@@ -98,6 +98,7 @@ public:
 	virtual UScriptStruct* GetInputBaseType() const { return nullptr; }
 	virtual const UScriptStruct* GetInputType() const { return nullptr; }
 	virtual void SetInputType(const UScriptStruct* Type) { }
+	virtual void InputValueChanged() {};
 
 	virtual bool HasPrimaryInput()
 	{

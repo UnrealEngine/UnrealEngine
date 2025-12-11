@@ -62,10 +62,10 @@ void CreatePropertyAccessMenus(const FString& TypeFilter, FOnAddBinding OnAddBin
 
 
 template <typename PropertyType>
-void CreatePropertyAccessMenus(const FString& TypeFilter, UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+void CreatePropertyAccessMenus(const FString& TypeFilter, UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void ()> BindingChanged)
 {
 	FOnAddBinding OnAddBinding  = FOnAddBinding::CreateLambda( 
-	[Parameter, TransactionObject, ContextClassOwner](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
+	[Parameter, TransactionObject, ContextClassOwner, BindingChanged](FName InPropertyName, const TArray<FBindingChainElement>& InBindingChain)
 	{
 		if (Parameter)
 		{
@@ -80,6 +80,12 @@ void CreatePropertyAccessMenus(const FString& TypeFilter, UObject* TransactionOb
 			PropertyType& Property = Parameter->GetMutable<PropertyType>();
 
 			UE::ChooserEditor::SPropertyAccessChainWidget::SetPropertyBinding(const_cast<IHasContextClass*>(ContextClassOwner), InBindingChain, Property.Binding);
+			if (BindingChanged.IsSet())
+			{
+				BindingChanged();
+			}
+				
+				
 		}
 	});
 	

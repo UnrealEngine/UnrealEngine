@@ -154,9 +154,9 @@ TSharedRef<SWidget> CreateFloatRangeColumnWidget(UChooserTable* Chooser, FChoose
 	];
 }
 		
-void CreateFloatPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+void CreateFloatPropertyMenus(UObject* TransactionObject, const IHasContextClass* ContextClassOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
 {
-	CreatePropertyAccessMenus<FFloatContextProperty>("double", TransactionObject, ContextClassOwner, Parameter, MenuBuilder);
+	CreatePropertyAccessMenus<FFloatContextProperty>("double", TransactionObject, ContextClassOwner, Parameter, MenuBuilder, BindingChanged);
 }
 	
 void RegisterFloatRangeWidgets()

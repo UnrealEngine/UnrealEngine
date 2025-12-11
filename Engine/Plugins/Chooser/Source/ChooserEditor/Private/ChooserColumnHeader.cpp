@@ -23,7 +23,10 @@ namespace UE::ChooserEditor
 
 		if (UStruct* ColumnInputType = Column->GetInputBaseType())
 		{
-			FObjectChooserWidgetFactories::CreateParametersMenu(ColumnInputType,Chooser, Chooser->GetContextOwner(), Column->GetInputValuePtr(), MenuBuilder);
+			FObjectChooserWidgetFactories::CreateParametersMenu(ColumnInputType,Chooser, Chooser->GetContextOwner(), Column->GetInputValuePtr(), MenuBuilder,
+				[Column](){
+					Column->InputValueChanged();
+				});
 		}
 
 		return MenuBuilder.MakeWidget();

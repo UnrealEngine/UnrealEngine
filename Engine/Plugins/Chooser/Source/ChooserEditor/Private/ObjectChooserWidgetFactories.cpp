@@ -39,11 +39,11 @@ void FObjectChooserWidgetFactories::RegisterParameterMenuCreator(const UStruct* 
 	ParameterMenuCreators.Add(ParameterBaseType, Creator);
 }
 
-void FObjectChooserWidgetFactories::CreateParametersMenu(const UStruct* ParameterBaseType, UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)
+void FObjectChooserWidgetFactories::CreateParametersMenu(const UStruct* ParameterBaseType, UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)
 {
 	for (FParameterMenuCreatorMap::TConstKeyIterator It = ParameterMenuCreators.CreateConstKeyIterator(ParameterBaseType); It; ++It)
 	{
-		It->Value(TransactionObject, ContextOwner, Parameter, MenuBuilder);
+		It->Value(TransactionObject, ContextOwner, Parameter, MenuBuilder, BindingChanged);
 	}	
 }
 

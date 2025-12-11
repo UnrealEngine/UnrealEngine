@@ -43,6 +43,7 @@ struct FOutputStructColumn : public FChooserColumnBase
 	FInstancedStruct InputValue;
 
 #if WITH_EDITOR
+	virtual void InputValueChanged() override;
 	UE_API void StructTypeChanged();
 	mutable FInstancedStruct TestValue;
 

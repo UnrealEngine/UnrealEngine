@@ -31,7 +31,7 @@ namespace UE::ChooserEditor
 	typedef TFunction<TSharedRef<SWidget>(bool bReadOnly, UObject* TransactionObject, void* Value, UClass* ResultBaseClass, FChooserWidgetValueChanged)> FChooserWidgetCreator;
 	typedef TFunction<TSharedRef<SWidget>(UChooserTable* Chooser, FChooserColumnBase* Column, int Row)> FColumnWidgetCreator;
 	
-	typedef TFunction<void(UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder)> FParameterMenuCreator;
+	typedef TFunction<void(UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged)> FParameterMenuCreator;
 
 	class FObjectChooserWidgetFactories
 	{
@@ -57,7 +57,7 @@ namespace UE::ChooserEditor
 		static UE_API void RegisterColumnWidgetCreator(const UStruct* ColumnType, FColumnWidgetCreator Creator);
 		
 		static UE_API void RegisterParameterMenuCreator(const UStruct* ParameterBaseType, FParameterMenuCreator);
-		static UE_API void CreateParametersMenu(const UStruct* ParameterBaseType, UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder);
+		static UE_API void CreateParametersMenu(const UStruct* ParameterBaseType, UObject* TransactionObject, const IHasContextClass* ContextOwner, FInstancedStruct* Parameter, FMenuBuilder& MenuBuilder, TFunction<void()> BindingChanged);
 		
 	private:
 		static UE_API TMap<const UStruct*, FColumnWidgetCreator>  ColumnWidgetCreators;
