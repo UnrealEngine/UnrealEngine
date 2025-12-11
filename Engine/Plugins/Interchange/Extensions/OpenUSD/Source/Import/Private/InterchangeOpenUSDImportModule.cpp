@@ -24,6 +24,7 @@
 #include "InterchangeManager.h"
 #include "InterchangeProjectSettings.h"
 
+#include "Engine/Engine.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
 
@@ -190,7 +191,14 @@ void FInterchangeOpenUSDImportModule::StartupModule()
 		}
 	};
 
-	PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
+	if (GEngine)
+	{
+		RegisterItems();
+	}
+	else
+	{
+		PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
+	}
 #endif	  // USE_USD_SDK
 }
 void FInterchangeOpenUSDImportModule::ShutdownModule()
