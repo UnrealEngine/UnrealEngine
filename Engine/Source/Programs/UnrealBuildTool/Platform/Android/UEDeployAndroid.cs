@@ -3742,7 +3742,7 @@ namespace UnrealBuildTool
 						try
 						{
 							FileStream SourceFile = File.OpenRead(SourceSOFile.FullName);
-
+							uint SourceCompressedSize = CompressedSize;
 							UncompressedSize = (uint)SourceFile.Length;
 							CompressedSize = 0;
 							Compression = 8;        // deflate
@@ -3805,6 +3805,9 @@ namespace UnrealBuildTool
 
 								// write compressed data
 								DestWriter.BaseStream.Write(CompressedBuffer, 0, (int)CompressedSize);
+
+								// advance the base stream forward by the source file size so we land on the next header
+								SourceReader.BaseStream.Position += SourceCompressedSize;
 							}
 
 							// write central directory entry for this file
