@@ -319,6 +319,8 @@ void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvasResource::Draw);
+
 	UE_LOG(LogGeometryMask, VeryVerbose, TEXT("UGeometryMaskCanvasResource::Update Level: %s"), *InLevel->GetName());
 
 	if (UCanvasRenderTarget2D* Texture = GetRenderTargetTexture())
@@ -367,17 +369,19 @@ void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView
 			Canvas->SetBaseTransform(DrawingContextRef.ViewProjectionMatrix);
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvasResource::Draw::OnDrawToCanvas);
-				
 				OnDrawToCanvas().Broadcast(DrawingContextRef, Canvas.Get());
 			}
 
 			// Restore original transform
 			Canvas->SetBaseTransform(CanvasMatrix);
 		}
-		
+
 		// End
 		{
-			Canvas->Flush_GameThread();
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvasResource::Draw::Flush);
+				Canvas->Flush_GameThread();
+			}
 
 			// Post Process
 			if (bApplyDF || bApplyBlur)

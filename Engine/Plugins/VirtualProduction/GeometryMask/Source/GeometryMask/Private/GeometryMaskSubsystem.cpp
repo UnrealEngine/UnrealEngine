@@ -78,6 +78,8 @@ void UGeometryMaskSubsystem::UpdateLevel(const ULevel* InLevel, UGeometryMaskWor
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskSubsystem::UpdateLevel);
+
 	int32 ViewIndex = 0;
 
 	for (const FSceneView*& View : InViewFamily.Views)
