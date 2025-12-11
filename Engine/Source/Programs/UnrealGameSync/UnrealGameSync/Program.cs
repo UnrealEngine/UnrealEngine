@@ -109,7 +109,7 @@ namespace UnrealGameSync
 					bool runUpdateCheck = ShouldRunAutoUpdate(args);
 
 					// Check for a newer version of the application
-					if (runUpdateCheck && Launcher.SyncAndRunLatest(instanceMutex, args) != LauncherResult.Continue)
+					if (runUpdateCheck && firstInstance && Launcher.SyncAndRunLatest(instanceMutex, args) != LauncherResult.Continue)
 					{
 						return;
 					}
