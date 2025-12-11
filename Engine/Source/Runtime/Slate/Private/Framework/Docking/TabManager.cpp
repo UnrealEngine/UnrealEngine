@@ -2398,9 +2398,35 @@ bool FTabManager::IsTabAllowedInSidebar(const FTabId TabId) const
 	return false;
 }
 
-void FTabManager::ToggleSidebarOpenTabs()
+void FTabManager::ToggleSidebarOpenTabs(const TSet<FTabId>& InExceptions)
 {
-	if(TemporarilySidebaredTabs.Num() == 0)
+	bool bHasSidebarTabs = !TemporarilySidebaredTabs.IsEmpty();
+
+	// Check if TemporarilySidebaredTabs only contains InExceptions
+	if (bHasSidebarTabs)
+	{
+		bool bHasOnlyExceptions = true;
+
+		for (const TWeakPtr<SDockTab>& WeakTab : TemporarilySidebaredTabs)
+		{
+			if (TSharedPtr<SDockTab> Tab = WeakTab.Pin())
+			{
+				const FTabId TabId = Tab->GetLayoutIdentifier();
+				if (!InExceptions.Contains(TabId))
+				{
+					bHasOnlyExceptions = false;
+					break;
+				}
+			}
+		}
+
+		if (bHasOnlyExceptions)
+		{
+			bHasSidebarTabs = false;
+		}
+	}
+
+	if (!bHasSidebarTabs)
 	{
 		// Sidebar opened tabs not in a sidebar already
 		for (int32 AreaIndex = 0; AreaIndex < DockAreas.Num(); ++AreaIndex)
@@ -2412,7 +2438,11 @@ void FTabManager::ToggleSidebarOpenTabs()
 				TArray<TSharedRef<SDockTab>> AllTabs = SomeDockArea->GetAllChildTabs();
 				for (TSharedRef<SDockTab>& Tab : AllTabs)
 				{
-					if (IsTabAllowedInSidebar(Tab->GetLayoutIdentifier()) && !SomeDockArea->IsTabInSidebar(Tab) && Tab->GetParentDockTabStack()->CanMoveTabToSideBar(Tab))
+					const FTabId TabId = Tab->GetLayoutIdentifier();
+					if (!InExceptions.Contains(TabId)
+						&& IsTabAllowedInSidebar(Tab->GetLayoutIdentifier())
+						&& !SomeDockArea->IsTabInSidebar(Tab)
+						&& Tab->GetParentDockTabStack()->CanMoveTabToSideBar(Tab))
 					{
 						Tab->GetParentDockTabStack()->MoveTabToSidebar(Tab);
 						TemporarilySidebaredTabs.Add(Tab);
@@ -2424,16 +2454,25 @@ void FTabManager::ToggleSidebarOpenTabs()
 	}
 	else
 	{
-		for (TWeakPtr<SDockTab>& TabPtr : TemporarilySidebaredTabs)
+		for (auto It = TemporarilySidebaredTabs.CreateIterator(); It; ++It)
 		{
-			if (TSharedPtr<SDockTab> Tab = TabPtr.Pin())
+			if (TSharedPtr<SDockTab> Tab = It->Pin())
 			{
-				Tab->GetParentDockTabStack()->GetDockArea()->RestoreTabFromSidebar(Tab.ToSharedRef());
+				const FTabId TabId = Tab->GetLayoutIdentifier();
+				if (!InExceptions.Contains(TabId))
+				{
+					Tab->GetParentDockTabStack()->GetDockArea()->RestoreTabFromSidebar(Tab.ToSharedRef());
+					It.RemoveCurrent();
+				}
+			}
+			else
+			{
+				It.RemoveCurrent();
 			}
 		}
-
-		TemporarilySidebaredTabs.Empty();
 	}
+
+	OnToggleTemporarilySidebaredTabs.Broadcast(!bHasSidebarTabs, InExceptions);
 }
 
 TSharedPtr<SDockTab> FTabManager::SpawnTab(const FTabId& TabId, const TSharedPtr<SWindow>& ParentWindow, const bool bCanOutputBeNullptr)

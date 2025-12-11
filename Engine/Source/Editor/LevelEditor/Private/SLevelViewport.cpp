@@ -2690,7 +2690,8 @@ void SLevelViewport::OnToggleImmersive()
 
 void SLevelViewport::OnToggleSidebarTabs()
 {
-	ParentLevelEditor.Pin()->GetTabManager()->ToggleSidebarOpenTabs();
+	static const TSet<FTabId> Exceptions = { FTabId(TEXT("Sequencer")) };
+	ParentLevelEditor.Pin()->GetTabManager()->ToggleSidebarOpenTabs(Exceptions);
 }
 
 bool SLevelViewport::IsImmersive() const

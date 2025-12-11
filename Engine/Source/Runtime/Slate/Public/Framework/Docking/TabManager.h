@@ -182,6 +182,12 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FCanSpawnTab, const FSpawnTabArgs&);
  */
 DECLARE_DELEGATE_RetVal_OneParam( TSharedPtr<SDockTab>, FOnFindTabToReuse, const FTabId& )
 
+DECLARE_MULTICAST_DELEGATE_TwoParams(
+	FOnToggleTemporarilySidebaredTabs,
+	const bool /*bInSidebared*/,
+	/** Tab exceptions that were requested to not be sidebared */
+	const TSet<FTabId>& /*InExceptions*/)
+
 struct FMinorTabConfig
 {
 public:
@@ -1120,6 +1126,8 @@ class FTabManager : public TSharedFromThis<FTabManager>
 	
 		FOnReadOnlyModeChanged& GetOnReadOnlyModeChangedDelegate() { return OnReadOnlyModeChanged; }
 
+		FOnToggleTemporarilySidebaredTabs& GetOnToggleTemporarilySidebaredTabsDelegate() { return OnToggleTemporarilySidebaredTabs; }
+
 		/* Prevent or allow all tabs to be drag */
 		void SetCanDoDragOperation(bool CanDoDragOperation) { bCanDoDragOperation = CanDoDragOperation; }
 		
@@ -1138,7 +1146,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		/**
 		 * Temporarily moves all open tabs in this tab manager to a sidebar or restores them from a temporary state
 		 */
-		SLATE_API void ToggleSidebarOpenTabs();
+		SLATE_API void ToggleSidebarOpenTabs(const TSet<FTabId>& InExceptions = {});
 
 		/** @return The local workspace menu root */
 		SLATE_API const TSharedRef<FWorkspaceItem> GetLocalWorkspaceMenuRoot() const;
@@ -1466,6 +1474,9 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		/** Keep alive the PanelDrawer tabs that have no area */
 		TMap<FTabId, TSharedRef<SDockTab>> PanelDrawerActiveHiddenTabs;
+
+		/** Delegate that broadcasts when the tab manager toggles between temporarily sidebared tabs */
+		FOnToggleTemporarilySidebaredTabs OnToggleTemporarilySidebaredTabs;
 };
 
 
