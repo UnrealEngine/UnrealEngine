@@ -187,7 +187,18 @@ public:
 						const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
 						{
 							AutoRTFM::OnCommit([this] { DrainTransactionallyDeferredLoadPackages(); });
-							AutoRTFM::PushOnAbortHandler(this, [this] { TransactionallyDeferredLoadPackages.Empty(); });
+							AutoRTFM::OnComplete([this]
+							{
+								if (!AutoRTFM::IsRetrying() && !TransactionallyDeferredLoadPackages.IsEmpty())
+								{
+									for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
+									{
+										UE_LOG(LogStreaming, Display, TEXT("Ignoring aborted load for package '%s'"), *Payload.PackagePath.GetDebugNameWithExtension());
+									}
+									
+									TransactionallyDeferredLoadPackages.Empty();
+								}
+							});
 						});
 						ensure(Status == AutoRTFM::EContextStatus::OnTrack);
 					}
@@ -337,17 +348,8 @@ public:
 						RequestIdsClone.Add(RequestId);
 					}
 
-					const bool bShouldPopOnAbortHandler = !TransactionallyDeferredLoadPackages.IsEmpty();
-
 					const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
 					{
-						if (bShouldPopOnAbortHandler)
-						{
-							// Pop the on-abort handler so that we don't purge the list of transactionally
-							// deferred packages to load, which we need to do in the retry below.
-							AutoRTFM::PopOnAbortHandler(this);
-						}
-
 						AutoRTFM::OnComplete([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
 						{
 							check(AutoRTFM::IsRetrying());

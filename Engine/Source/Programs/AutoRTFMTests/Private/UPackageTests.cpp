@@ -738,4 +738,21 @@ TEST_CASE("UPackage.AsyncLoading")
 			REQUIRE(Package);
 		});
 	}
+
+	SECTION("Flush In Child Transaction")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			FLoadPackageAsyncDelegate Delegate;
+			int32 RequestId = LoadPackageAsync(*Name, Delegate);
+
+			AutoRTFM::Testing::Commit([&]
+			{
+				FlushAsyncLoading(RequestId);
+			});
+		});
+	}
 }
