@@ -1328,7 +1328,10 @@ namespace UE::Mutable::Private
 
 		bool AquireCachedResult(FCacheAddress Address)
 		{
-			check(Address.At)
+			if (!Address.At)
+			{
+				return false;
+			}
 
 			check(Address.At < OpExecutionData.size_code());
 
