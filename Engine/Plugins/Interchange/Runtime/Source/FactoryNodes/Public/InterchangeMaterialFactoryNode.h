@@ -275,6 +275,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
 	INTERCHANGEFACTORYNODES_API bool SetCustomDisplacementCenter(float AttributeValue);
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	INTERCHANGEFACTORYNODES_API bool GetCustomDisplacementMagnitude(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	INTERCHANGEFACTORYNODES_API bool SetCustomDisplacementMagnitude(float AttributeValue);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ShadingModel)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(TranslucencyLightingMode)
@@ -284,6 +290,7 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(RefractionMethod)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ScreenSpaceReflections)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(DisplacementCenter)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(DisplacementMagnitude)
 };
 
 UCLASS(MinimalAPI, BlueprintType)

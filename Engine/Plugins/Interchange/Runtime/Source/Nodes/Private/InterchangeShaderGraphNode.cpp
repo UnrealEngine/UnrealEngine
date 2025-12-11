@@ -373,6 +373,16 @@ bool UInterchangeShaderGraphNode::SetCustomDisplacementCenterMode(float Attribut
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DisplacementCenter, float);
 }
 
+bool UInterchangeShaderGraphNode::GetCustomDisplacementMagnitude(float& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(DisplacementMagnitude, float);
+}
+
+bool UInterchangeShaderGraphNode::SetCustomDisplacementMagnitude(float AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DisplacementMagnitude, float);
+}
+
 FString UInterchangeFunctionCallShaderNode::GetTypeName() const
 {
 	const FString TypeName = TEXT("FunctionCallShaderNode");

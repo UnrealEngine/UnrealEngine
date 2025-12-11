@@ -331,6 +331,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
 	UE_API bool SetCustomDisplacementCenterMode(float AttributeValue);
 
+	/**
+	 * Set the magnitude of the displacement
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	UE_API bool GetCustomDisplacementMagnitude(float& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	UE_API bool SetCustomDisplacementMagnitude(float AttributeValue);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(TwoSided)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(TwoSidedTransmission)
@@ -338,7 +347,8 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(IsAShaderFunction)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ScreenSpaceReflections)
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(BlendMode)
-	IMPLEMENT_NODE_ATTRIBUTE_KEY(DisplacementCenter);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(DisplacementCenter)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(DisplacementMagnitude)
 };
 
 #undef UE_API

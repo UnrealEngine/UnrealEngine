@@ -425,6 +425,16 @@ bool UInterchangeMaterialFactoryNode::SetCustomDisplacementCenter(float Attribut
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DisplacementCenter, float);
 }
 
+bool UInterchangeMaterialFactoryNode::GetCustomDisplacementMagnitude(float& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(DisplacementMagnitude, float);
+}
+
+bool UInterchangeMaterialFactoryNode::SetCustomDisplacementMagnitude(float AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(DisplacementMagnitude, float);
+}
+
 FString UInterchangeMaterialExpressionFactoryNode::GetTypeName() const
 {
 	const FString TypeName = TEXT("MaterialExpressionFactoryNode");

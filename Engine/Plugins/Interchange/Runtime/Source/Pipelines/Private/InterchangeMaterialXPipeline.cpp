@@ -8,6 +8,7 @@
 #include "InterchangePipelineLog.h"
 
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialFunction.h"
 #include "Misc/PackageName.h"
 
@@ -781,7 +782,6 @@ void UInterchangeMaterialXPipeline::ExecutePipeline(UInterchangeBaseNodeContaine
 	Super::ExecutePipeline(NodeContainer, InSourceDatas, ContentBasePath);
 
 #if WITH_EDITOR
-
 	// we only override the volume shader if it's not a data-driven path
 	if (bVolumetricMaterial)
 	{
@@ -802,32 +802,63 @@ void UInterchangeMaterialXPipeline::ExecutePipeline(UInterchangeBaseNodeContaine
 		}
 	}
 
-	auto UpdateMaterialXNodes = [this, NodeContainer](const FString& NodeUid, UInterchangeMaterialFunctionCallExpressionFactoryNode* FactorNode)
+	TArray<UInterchangeMaterialFunctionCallExpressionFactoryNode*> DisplacementNodes;
+	// only add the StaticBoolParameter if the MX_Displacement hasn't been overridden
+	const bool bRecomputeNormalsStaticBool = DisplacementFunctionsPath ==  MaterialXSettings->PredefinedSurfaceShaders.FindChecked(EInterchangeMaterialXShaders::Displacement).ToString();
+
+	auto UpdateMaterialXNodes = [this, NodeContainer, &DisplacementNodes, bRecomputeNormalsStaticBool](const FString& NodeUid, UInterchangeMaterialFunctionCallExpressionFactoryNode* FactoryNode)
 	{
 		const FString MaterialFunctionMemberName = GET_MEMBER_NAME_CHECKED(UMaterialExpressionMaterialFunctionCall, MaterialFunction).ToString();
 
-		FString FunctionShaderNodeUID = FactorNode->GetUniqueID();
+		FString FunctionShaderNodeUID = FactoryNode->GetUniqueID();
 		FunctionShaderNodeUID.RemoveFromStart(TEXT("Factory_"));
 
 		const UInterchangeFunctionCallShaderNode* FunctionCallShaderNode = Cast<UInterchangeFunctionCallShaderNode>(NodeContainer->GetNode(FunctionShaderNodeUID));
 		
 		if(int32 EnumType; FunctionCallShaderNode->GetInt32Attribute(UE::Interchange::MaterialX::Attributes::EnumType, EnumType))
 		{
-			int32 EnumValue;
-			FunctionCallShaderNode->GetInt32Attribute(UE::Interchange::MaterialX::Attributes::EnumValue, EnumValue);
-			FactorNode->AddStringAttribute(MaterialFunctionMemberName, MaterialXSettings->GetAssetPathString(MaterialXSettings->ToEnumKey(EnumType, EnumValue)));
+			if (int32 EnumValue; FunctionCallShaderNode->GetInt32Attribute(UE::Interchange::MaterialX::Attributes::EnumValue, EnumValue))
+			{
+				FactoryNode->AddStringAttribute(MaterialFunctionMemberName, MaterialXSettings->GetAssetPathString(MaterialXSettings->ToEnumKey(EnumType, EnumValue)));
+
+				if (bRecomputeNormalsStaticBool &&
+					EnumType == UE::Interchange::MaterialX::IndexSurfaceShaders &&
+					EnumValue == int32(EInterchangeMaterialXShaders::Displacement))
+				{
+					DisplacementNodes.Emplace(FactoryNode);
+				}
+			}
 		}
-		if(FString MaterialFunctionPath; FactorNode->GetStringAttribute(MaterialFunctionMemberName, MaterialFunctionPath))
+		if(FString MaterialFunctionPath; FactoryNode->GetStringAttribute(MaterialFunctionMemberName, MaterialFunctionPath))
 		{
 			if (const EInterchangeMaterialXSettings* EnumPtr = PathToEnumMapping.Find(MaterialFunctionPath))
 			{
-				FactorNode->AddStringAttribute(MaterialFunctionMemberName, MaterialXSettings->GetAssetPathString(*EnumPtr));
+				FactoryNode->AddStringAttribute(MaterialFunctionMemberName, MaterialXSettings->GetAssetPathString(*EnumPtr));
 			}
 		}
 	};
 
 	//Find all translated node we need for this pipeline
 	NodeContainer->IterateNodesOfType<UInterchangeMaterialFunctionCallExpressionFactoryNode>(UpdateMaterialXNodes);
+
+
+	// Create StaticBool expression Factory node
+	for(UInterchangeMaterialFunctionCallExpressionFactoryNode* DisplacementExpressionFactoryNode : DisplacementNodes)
+	{
+		const FString ParentUid = DisplacementExpressionFactoryNode->GetUniqueID();
+		const FString InputName = TEXT("bRecomputeNormals");
+		const FString MaterialExpressionUid = ParentUid + TEXT("\\") + InputName;
+
+		UInterchangeMaterialExpressionFactoryNode* StaticBoolExpressionFactoryNode = NewObject<UInterchangeMaterialExpressionFactoryNode>(NodeContainer);
+		StaticBoolExpressionFactoryNode->SetCustomExpressionClassName(UMaterialExpressionStaticBoolParameter::StaticClass()->GetName());
+		NodeContainer->SetupNode(StaticBoolExpressionFactoryNode, MaterialExpressionUid, InputName, EInterchangeNodeContainerType::FactoryData, ParentUid);
+
+		const FName DefaultValueMemberName = GET_MEMBER_NAME_CHECKED(UMaterialExpressionStaticBoolParameter, DefaultValue);
+		StaticBoolExpressionFactoryNode->AddBooleanAttribute(DefaultValueMemberName.ToString(), bRecomputeNormals);
+		StaticBoolExpressionFactoryNode->AddApplyAndFillDelegates<bool>(DefaultValueMemberName.ToString(), UMaterialExpressionStaticBoolParameter::StaticClass(), DefaultValueMemberName);
+
+		UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(DisplacementExpressionFactoryNode, InputName, StaticBoolExpressionFactoryNode->GetUniqueID());
+	}
 #endif
 }
 

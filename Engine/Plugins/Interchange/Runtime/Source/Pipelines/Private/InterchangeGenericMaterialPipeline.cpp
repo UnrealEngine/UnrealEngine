@@ -2022,6 +2022,11 @@ void UInterchangeGenericMaterialPipeline::HandleCommonParameters(const UIntercha
 			{
 				MaterialFactoryNode->SetCustomDisplacementCenter(DisplacementCenter);
 			}
+
+			if (float DisplacementMagnitude; ShaderGraphNode->GetCustomDisplacementMagnitude(DisplacementMagnitude))
+			{
+				MaterialFactoryNode->SetCustomDisplacementMagnitude(DisplacementMagnitude);
+			}
 		}
 	}
 }
@@ -4058,6 +4063,11 @@ bool UInterchangeGenericMaterialPipeline::HandleSubstrate(const UInterchangeShad
 			if (float DisplacementCenter; !bOverrideDisplacement && ShaderGraphNode->GetCustomDisplacementCenterMode(DisplacementCenter))
 			{
 				MaterialFactoryNode->SetCustomDisplacementCenter(DisplacementCenter);
+			}
+
+			if (float DisplacementMagnitude; ShaderGraphNode->GetCustomDisplacementMagnitude(DisplacementMagnitude))
+			{
+				MaterialFactoryNode->SetCustomDisplacementMagnitude(DisplacementMagnitude);
 			}
 		}
 

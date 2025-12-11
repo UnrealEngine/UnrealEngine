@@ -106,6 +106,12 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Volume")
 	bool bVolumetricMaterial = true;
 
+	/** Recompute the normals for displacement shaders, this option is best suited with procedural normals (for example shader graphs created specifically for offline-renderers).
+	  * Otherwise this option should be disabled if there's already a normal map plugged to the normal input of the surfaceshader.
+	  */
+	UPROPERTY(EditAnywhere, config, Category = "Displacement")
+	bool bRecomputeNormals = true;
+
 protected:
 	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams) override;
 	UE_API virtual void ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath) override;

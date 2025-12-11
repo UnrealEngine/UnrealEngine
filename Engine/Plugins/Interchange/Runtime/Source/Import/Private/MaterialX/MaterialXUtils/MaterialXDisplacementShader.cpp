@@ -22,13 +22,34 @@ TSharedRef<FMaterialXBase> FMaterialXDisplacementShader::MakeInstance(UInterchan
 
 UInterchangeBaseNode* FMaterialXDisplacementShader::Translate(MaterialX::NodePtr DisplacementNode)
 {
+	using namespace UE::Interchange::Materials;
 	this->SurfaceShaderNode = DisplacementNode;
 
-	UInterchangeShaderNode* DisplacementShaderNode = FMaterialXSurfaceShaderAbstract::Translate(EInterchangeMaterialXShaders::Displacement);
-	// by default the center is at 0.5, but in order to compute correctly the normals from the displacement we need it at 0 in MX_Displacement material function
-	ShaderGraphNode->SetCustomDisplacementCenterMode(0.f);
+	float DisplacementCenter = 0.f;
 
-	using namespace UE::Interchange::Materials;
+	// if we set the bias and scale in the details panel then we should remove it from the shader graph
+	if (mx::InputPtr Input = DisplacementNode->getInput("scale"))
+	{
+		if (Input->hasValue() && Input->getTypedAttribute<bool>("ue_displacement_attribute"))
+		{
+			ShaderGraphNode->SetCustomDisplacementMagnitude(Input->getValue()->asA<float>());
+			DisplacementNode->removeInput(Input->getName());
+		}
+	}
+
+	if (mx::InputPtr Input = DisplacementNode->getInput("bias"))
+	{
+		if (Input->hasValue() && Input->getTypedAttribute<bool>("ue_displacement_attribute"))
+		{
+			DisplacementCenter = Input->getValue()->asA<float>();
+			DisplacementNode->removeInput(Input->getName());
+		}
+	}
+
+	UInterchangeShaderNode* DisplacementShaderNode = FMaterialXSurfaceShaderAbstract::Translate(EInterchangeMaterialXShaders::Displacement);
+	// by default the center is at 0.5, but in order to compute correctly the normals from the displacement we need it at 0 in MX_Displacement
+	// only if we're creating a shadergraph for the input and we're recomputing the normals (see MaterialXPipeline)
+	ShaderGraphNode->SetCustomDisplacementCenterMode(DisplacementCenter);
 
 	// Outputs
 	UInterchangeShaderPortsAPI::ConnectOuputToInputByName(ShaderGraphNode, Common::Parameters::Displacement.ToString(), DisplacementShaderNode->GetUniqueID(), Common::Parameters::Displacement.ToString());
