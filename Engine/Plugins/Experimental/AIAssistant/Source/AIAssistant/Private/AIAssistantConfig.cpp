@@ -10,74 +10,77 @@
 
 #include "AIAssistantLog.h"
 
-const FString FAIAssistantConfig::DefaultFilename("AIAssistant.json");
-
-const FString FAIAssistantConfig::DefaultMainUrl(
-	"https://dev.epicgames.com/community/assistant/embedded");
-
-TArray<FString> FAIAssistantConfig::GetDefaultSearchDirectories()
+namespace UE::AIAssistant
 {
-	TArray<FString> BaseSearchPaths =
+	const FString FConfig::DefaultFilename("AIAssistant.json");
+
+	const FString FConfig::DefaultMainUrl(
+		"https://dev.epicgames.com/community/assistant/embedded");
+
+	TArray<FString> FConfig::GetDefaultSearchDirectories()
 	{
-		FPaths::EngineConfigDir(),
-		FPaths::EngineUserDir(),
-		FPaths::EngineVersionAgnosticUserDir(),
-	};
-	TArray<FString> AllPathsToSearch;
-	TArray<TOptional<FPaths::EPathConversion>> PathConversions =
-	{
-		TOptional(FPaths::EPathConversion::Engine_NotForLicensees),
-		TOptional(FPaths::EPathConversion::Engine_NoRedist),
-		TOptional(FPaths::EPathConversion::Engine_LimitedAccess),
-		TOptional<FPaths::EPathConversion>(),
-	};
-	for (const TOptional<FPaths::EPathConversion>& PathConversion : PathConversions)
-	{
-		for (const FString& BaseSearchPath : BaseSearchPaths)
+		TArray<FString> BaseSearchPaths =
 		{
-			AllPathsToSearch.Emplace(
-				PathConversion.IsSet()
-				? FPaths::ConvertPath(BaseSearchPath, PathConversion.GetValue())
-				: BaseSearchPath);
-		}
-		
-	}
-	return AllPathsToSearch;
-}
-
-FString FAIAssistantConfig::FindConfigFile(const TArray<FString>& SearchDirectories)
-{
-	for (auto SearchDirectory : SearchDirectories)
-	{
-		auto FullFilename = FPaths::Combine(SearchDirectory, DefaultFilename);
-		UE_LOG(
-			LogAIAssistant, Verbose, TEXT("Searching for AI assistant config in %s"),
-			*FullFilename);
-		if (FPaths::FileExists(FullFilename))
+			FPaths::EngineConfigDir(),
+			FPaths::EngineUserDir(),
+			FPaths::EngineVersionAgnosticUserDir(),
+		};
+		TArray<FString> AllPathsToSearch;
+		TArray<TOptional<FPaths::EPathConversion>> PathConversions =
 		{
-			return FullFilename;
-		}
-	}
-	return FString();
-}
+			TOptional(FPaths::EPathConversion::Engine_NotForLicensees),
+			TOptional(FPaths::EPathConversion::Engine_NoRedist),
+			TOptional(FPaths::EPathConversion::Engine_LimitedAccess),
+			TOptional<FPaths::EPathConversion>(),
+		};
+		for (const TOptional<FPaths::EPathConversion>& PathConversion : PathConversions)
+		{
+			for (const FString& BaseSearchPath : BaseSearchPaths)
+			{
+				AllPathsToSearch.Emplace(
+					PathConversion.IsSet()
+					? FPaths::ConvertPath(BaseSearchPath, PathConversion.GetValue())
+					: BaseSearchPath);
+			}
 
-FAIAssistantConfig FAIAssistantConfig::Load(const FString& Filename)
-{
-	FString Json(TEXT("{}"));
-	if (!Filename.IsEmpty() && !FFileHelper::LoadFileToString(Json, *Filename))
-	{
-		UE_LOG(
-			LogAIAssistant, Error, TEXT("Failed to load AI assistant config from \"%s\"."),
-			*Filename);
+		}
+		return AllPathsToSearch;
 	}
-	FAIAssistantConfig Config;
-	if (!Config.FromJson(Json))
+
+	FString FConfig::FindConfigFile(const TArray<FString>& SearchDirectories)
 	{
-		UE_LOG(
-			LogAIAssistant, Error, TEXT("Failed to load AI assistant config \"%s\" from \"%s\"."),
-			*Json, *Filename);
-		// Use the default config.
-		(void)Config.FromJson(FString());
+		for (auto SearchDirectory : SearchDirectories)
+		{
+			auto FullFilename = FPaths::Combine(SearchDirectory, DefaultFilename);
+			UE_LOG(
+				LogAIAssistant, Verbose, TEXT("Searching for AI assistant config in %s"),
+				*FullFilename);
+			if (FPaths::FileExists(FullFilename))
+			{
+				return FullFilename;
+			}
+		}
+		return FString();
 	}
-	return Config;
+
+	FConfig FConfig::Load(const FString& Filename)
+	{
+		FString Json(TEXT("{}"));
+		if (!Filename.IsEmpty() && !FFileHelper::LoadFileToString(Json, *Filename))
+		{
+			UE_LOG(
+				LogAIAssistant, Error, TEXT("Failed to load AI assistant config from \"%s\"."),
+				*Filename);
+		}
+		FConfig Config;
+		if (!Config.FromJson(Json))
+		{
+			UE_LOG(
+				LogAIAssistant, Error, TEXT("Failed to load AI assistant config \"%s\" from \"%s\"."),
+				*Json, *Filename);
+			// Use the default config.
+			(void)Config.FromJson(FString());
+		}
+		return Config;
+	}
 }

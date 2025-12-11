@@ -110,7 +110,7 @@ private:
 	TSharedPtr<SWidgetSwitcher> WebBrowserOrWebConnectionSwitcherWidget;
 	
 	// Configuration.
-	FAIAssistantConfig Config;
+	UE::AIAssistant::FConfig Config;
 
 	// Guards MaybeWebApplication.
 	mutable UE::FRecursiveMutex WebApplicationMutex;

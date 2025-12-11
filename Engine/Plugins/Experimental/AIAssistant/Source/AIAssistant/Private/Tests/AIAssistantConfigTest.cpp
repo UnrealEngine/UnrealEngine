@@ -21,7 +21,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAIAssistantConfigTestHasDefaultSearchDirectories::RunTest(const FString& UnusedParameters)
 {
-	const auto DefaultSearchDirectories = FAIAssistantConfig::GetDefaultSearchDirectories();
+	const auto DefaultSearchDirectories = FConfig::GetDefaultSearchDirectories();
 	(void)TestNotEqual(
 		TEXT("NumDefaultSearchDirectories"), DefaultSearchDirectories.Num(), 0);
 	return true;
@@ -37,11 +37,11 @@ bool FAIAssistantConfigTestFindConfigFileExists::RunTest(const FString& UnusedPa
 	const FTemporaryDirectory TemporaryDirectoryUnused;  // Should be ignored.
 	const FTemporaryDirectory TemporaryDirectoryWithConfig;
 	const FString ConfigFilename =
-		FPaths::Combine(*TemporaryDirectoryWithConfig, FAIAssistantConfig::DefaultFilename);
+		FPaths::Combine(*TemporaryDirectoryWithConfig, FConfig::DefaultFilename);
 	TestTrue(TEXT("WriteConfigFile"), FFileHelper::SaveStringToFile(TEXT(""), *ConfigFilename));
 	(void)TestEqual(
 		TEXT("FindConfigFileExists"),
-		FAIAssistantConfig::FindConfigFile({ *TemporaryDirectoryUnused, *TemporaryDirectoryWithConfig }),
+		FConfig::FindConfigFile({ *TemporaryDirectoryUnused, *TemporaryDirectoryWithConfig }),
 		ConfigFilename);
 	return true;
 }
@@ -56,7 +56,7 @@ bool FAIAssistantConfigTestFindConfigFileMissing::RunTest(const FString& UnusedP
 	const FTemporaryDirectory TemporaryDirectory;
 	(void)TestEqual(
 		TEXT("FindConfigFileMissing"),
-		FAIAssistantConfig::FindConfigFile({ *TemporaryDirectory }),
+		FConfig::FindConfigFile({ *TemporaryDirectory }),
 		"");
 	return true;
 }
@@ -68,8 +68,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAIAssistantConfigTestLoadDefault::RunTest(const FString& UnusedParameters)
 {
-	const FAIAssistantConfig Config = FAIAssistantConfig::Load("");
-	(void)TestEqual("main_url", Config.MainUrl, FAIAssistantConfig::DefaultMainUrl);
+	const FConfig Config = FConfig::Load("");
+	(void)TestEqual("main_url", Config.MainUrl, FConfig::DefaultMainUrl);
 	return true;
 }
 
@@ -81,12 +81,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAIAssistantConfigTestLoadMainUrl::RunTest(const FString& UnusedParameters)
 {
 	const FTemporaryDirectory TemporaryDirectory;
-	const FString ConfigFilename(FPaths::Combine(*TemporaryDirectory, FAIAssistantConfig::DefaultFilename));
+	const FString ConfigFilename(FPaths::Combine(*TemporaryDirectory, FConfig::DefaultFilename));
 	verify(
 		FFileHelper::SaveStringToFile(
 			FString(TEXT(R"json({"main_url": "https://localhost/assistant"})json")),
 			*ConfigFilename));
-	FAIAssistantConfig Config = FAIAssistantConfig::Load(ConfigFilename);
+	FConfig Config = FConfig::Load(ConfigFilename);
 	(void)TestEqual(TEXT("main_url"), Config.MainUrl, "https://localhost/assistant");
 	return true;
 }
@@ -99,13 +99,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAIAssistantConfigTestIgnoresAdditionalFields::RunTest(const FString& UnusedParameters)
 {
 	const FTemporaryDirectory TemporaryDirectory;
-	const FString ConfigFilename(FPaths::Combine(*TemporaryDirectory, FAIAssistantConfig::DefaultFilename));
+	const FString ConfigFilename(FPaths::Combine(*TemporaryDirectory, FConfig::DefaultFilename));
 	verify(
 		FFileHelper::SaveStringToFile(
 			FString(TEXT(R"json({"ignore_me": "stuff to ignore"})json")),
 			*ConfigFilename));
-	const FAIAssistantConfig Config = FAIAssistantConfig::Load(ConfigFilename);
-	(void)TestEqual(TEXT("main_url"), Config.MainUrl, FAIAssistantConfig::DefaultMainUrl);
+	const FConfig Config = FConfig::Load(ConfigFilename);
+	(void)TestEqual(TEXT("main_url"), Config.MainUrl, FConfig::DefaultMainUrl);
 	return true;
 }
 

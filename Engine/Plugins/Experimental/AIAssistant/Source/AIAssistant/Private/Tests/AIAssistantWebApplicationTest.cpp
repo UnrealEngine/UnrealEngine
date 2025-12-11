@@ -91,7 +91,7 @@ namespace UE::AIAssistant
 	struct TWebApplicationWithTracker
 	{
 		TWebApplicationWithTracker(FAutomationTestBase& InTestBase) :
-			Config(FAIAssistantConfig::Load()),
+			Config(FConfig::Load()),
 			WebApplication(MakeShared<FWebApplicationType>(WebApiTracker.CreateFactory())),
 			TestBase(InTestBase)
 		{
@@ -219,7 +219,7 @@ namespace UE::AIAssistant
 		}
 
 		FFakeWebApiTracker WebApiTracker;
-		FAIAssistantConfig Config;
+		FConfig Config;
 		TSharedPtr<FWebApplicationType> WebApplication;
 		FAutomationTestBase& TestBase;
 	};
