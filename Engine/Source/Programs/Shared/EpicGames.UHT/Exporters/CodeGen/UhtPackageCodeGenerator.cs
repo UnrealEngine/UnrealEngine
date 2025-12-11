@@ -213,7 +213,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			return builder.AppendSingletonRef(provider, obj, UhtSingletonType.ConstInit);
 		}
 
-
 		internal static StringBuilder AppendLinkingMacros(this StringBuilder builder, UhtSession session, IEnumerable<UhtModule> modules)
 		{
 			if (modules.Any() && session.IsUsingCompiledInObjectFormat(UhtCompiledInObjectFormat.ConstInit))

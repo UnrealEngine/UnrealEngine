@@ -55,7 +55,6 @@ namespace EpicGames.UHT.Types
 			UpdateCaps();
 		}
 
-
 		/// <summary>
 		/// Construct a type from the cache
 		/// </summary>

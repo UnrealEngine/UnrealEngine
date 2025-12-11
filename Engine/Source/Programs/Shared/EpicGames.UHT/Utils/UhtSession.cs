@@ -584,7 +584,7 @@ namespace EpicGames.UHT.Utils
 				{
 					try
 					{
-						File.Delete(Path.Combine(outputDirectory, filePath));
+						File.Delete(filePath);
 					}
 					catch (Exception)
 					{
@@ -1047,7 +1047,6 @@ namespace EpicGames.UHT.Utils
 			FStateTreePropertyRef = (UhtScriptStruct?)FindType(null, UhtFindOptions.SourceName | UhtFindOptions.ScriptStruct, "FStateTreePropertyRef");
 		}
 		#endregion
-
 
 		#region Statistics
 		/// <summary>

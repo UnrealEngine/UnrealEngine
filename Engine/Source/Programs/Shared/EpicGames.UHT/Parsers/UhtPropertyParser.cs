@@ -385,7 +385,6 @@ namespace EpicGames.UHT.Parsers
 		{
 		}
 
-
 		/// <summary>
 		/// Construct a type from the cache
 		/// </summary>
