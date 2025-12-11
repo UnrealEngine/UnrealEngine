@@ -35,6 +35,7 @@ public:
 	UE_API void SetZoomRatio(const float NewRatio) override;
 	UE_API float ConvertAbsoluteRatioToZoomed(const float InAbsoluteRatio) const override;
 	UE_API float ConvertZoomedRatioToAbsolute(const float InZoomedRatio) const override;
+	UE_API double GetPlayBackRatioFromFocusPoint(const double InFocusPoint) const;
 	UE_API void UpdatePlaybackRange(const TRange<double>& NewRange);
 	UE_API void Stop();
 
@@ -46,7 +47,6 @@ private:
 
 	UE_API void UpdateDisplayRange(const double MinValue, const double MaxValue);
 	UE_API bool IsRatioWithinDisplayRange(const double Ratio) const;
-	UE_API double GetPlayBackRatioFromFocusPoint(const double InFocusPoint) const;
 
 	double CurrentPlaybackRatio = 0.f;
 	double FocusPointLockPosition = 0.95f;
