@@ -192,7 +192,7 @@ struct FValidateAssetsSettings
 	
 	/** If true, captured log warnings during validation are added to the validation results as errors (requires bCaptureLogsDuringValidation) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Validation")
-	bool bCaptureWarningsDuringValidationAsErrors = true;
+	bool bCaptureWarningsDuringValidationAsErrors = false;
 
 	/** Maximum number of assets to attempt to validate */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Validation")
