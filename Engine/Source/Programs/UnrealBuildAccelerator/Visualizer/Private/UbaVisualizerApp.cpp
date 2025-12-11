@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UbaVisualizer.h"
 #include "UbaConfig.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaVersion.h"
+#include "Windows/UbaVisualizerWin.h"
 #include <tlhelp32.h>
 #include <psapi.h>
 
@@ -76,7 +76,7 @@ struct MessageBoxLogWriter : public LogWriter
 			m_visualizer->Lock(false);
 	}
 	
-	Visualizer* m_visualizer = nullptr;
+	VisualizerWin* m_visualizer = nullptr;
 };
 
 int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ PWSTR pCmdLine, _In_ int nShowCmd)
@@ -314,7 +314,7 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	visualizerConfig.Load(logger);
 
 	NetworkBackendTcp networkBackend(logWriter);
-	Visualizer visualizer(visualizerConfig, logger);
+	VisualizerWin visualizer(visualizerConfig, logger);
 	logWriter.m_visualizer = &visualizer;
 
 	if (channel.count)
