@@ -45,7 +45,7 @@ void FPointLightSceneProxy::GetLightShaderParameters(FLightRenderParameters& Lig
 	LightParameters.WorldPosition = GetOrigin();
 	LightParameters.InvRadius = InvRadius;
 	LightParameters.Color = GetColor();
-	LightParameters.FalloffExponent = FalloffExponent;
+	LightParameters.FalloffExponent = bInverseSquared ? 0.0f : FalloffExponent;
 
 	// TODO LWC - GetDirection() seems like it needs to be normalized, somehow accumulating error with large-scale position values
 	LightParameters.Direction = (FVector3f)-GetDirection(); // LWC_TODO: Precision Loss

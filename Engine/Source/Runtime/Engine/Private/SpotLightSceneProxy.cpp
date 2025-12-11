@@ -29,7 +29,7 @@ void FSpotLightSceneProxy::GetLightShaderParameters(FLightRenderParameters& Ligh
 	LightParameters.WorldPosition = GetOrigin();
 	LightParameters.InvRadius = InvRadius;
 	LightParameters.Color = GetColor();
-	LightParameters.FalloffExponent = FalloffExponent;
+	LightParameters.FalloffExponent = bInverseSquared ? 0.0f : FalloffExponent;
 	LightParameters.Direction = FVector3f(-GetDirection());
 	LightParameters.Tangent = FVector3f(WorldToLight.M[0][2], WorldToLight.M[1][2], WorldToLight.M[2][2]);
 	LightParameters.SpotAngles = FVector2f(CosOuterCone, InvCosConeDifference);

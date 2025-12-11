@@ -17,6 +17,7 @@
 #endif
 
 #include "/Engine/Shared/LightGridDefinitions.h"
+#include "MegaLights/MegaLightsEstimateLight.ush"
 
 RWStructuredBuffer<uint> RWNumCulledLightsGrid;
 
@@ -50,10 +51,12 @@ float3 LightGridCullMarginZParams;
 uint LightGridCullMaxZ;
 
 uint MegaLightsSupportedStartIndex;
+float MinSampleWeightEstimate;
 
 StructuredBuffer<float4> LightViewSpacePositionAndRadius;
 StructuredBuffer<float4> LightViewSpaceDirAndPreprocAngle;
 StructuredBuffer<float4> LightViewSpaceRectPlanes;
+StructuredBuffer<float4> LightViewSpaceWeightEstimate;
 
 StructuredBuffer<int> IndirectionIndices;
 
@@ -258,43 +261,66 @@ bool OverlapsLight(uint LocalLightIndex, FCellBounds CellBounds, out bool bIsRec
 		bool bUseTightRectLightCulling = asuint(ViewSpaceDirAndPreprocAngle.w) & 0x2;
 		bIsTexturedLight = asuint(ViewSpaceDirAndPreprocAngle.w) & 0x4;
 
-		bool bPassSpotLightTest = true;
-#if REFINE_SPOTLIGHT_BOUNDS
-		{
-			float TanConeAngle = asfloat(asuint(ViewSpaceDirAndPreprocAngle.w) & 0xFFFFFFF8);
+		bool bPassEstimatedWeightTest = true;
 
-			// Set to 0 for non-acute cones, or non-spot lights.
-			if (TanConeAngle > 0.0f)
-			{
-				float3 ViewSpaceLightDirection = -ViewSpaceDirAndPreprocAngle.xyz;
-				bPassSpotLightTest = !IsAabbOutsideInfiniteAcuteConeApprox(ViewSpaceLightPosition, ViewSpaceLightDirection, TanConeAngle, CellBounds.ViewCenter, CellBounds.ViewExtent);
-			}
+		if (LocalLightIndex >= MegaLightsSupportedStartIndex)
+		{
+			const float4 LightWeightEstimate = LightViewSpaceWeightEstimate[LocalLightIndex];
+			const float LightPower = LightWeightEstimate.x;
+			const float LightFalloffExponent = LightWeightEstimate.y;
+
+			float EstimatedWeight = EstimateLocalLight(
+				BoxDistanceSq,
+				LightPower,
+				1.0f / LightRadius,	
+				LightFalloffExponent);
+
+			bPassEstimatedWeightTest = EstimatedWeight > MinSampleWeightEstimate;
 		}
-#endif // REFINE_SPOTLIGHT_BOUNDS
+
+		bool bPassSpotLightTest = true;
 		bool bPassRectLightTest = true;
-#if REFINE_RECTLIGHT_BOUNDS
+
+		if (bPassEstimatedWeightTest)
 		{
-			if (bIsRectLight)
+			#if REFINE_SPOTLIGHT_BOUNDS
 			{
-				float3 D = CellBounds.ViewCenter - ViewSpaceLightPosition;
-				float4 Plane = float4(ViewSpaceDirAndPreprocAngle.xyz, 0.0);
+				float TanConeAngle = asfloat(asuint(ViewSpaceDirAndPreprocAngle.w) & 0xFFFFFFF8);
 
-				bPassRectLightTest = !IsAabbInFrontOfPlane(D, CellBounds.ViewExtent, Plane);
-
-				if(bPassRectLightTest && bUseTightRectLightCulling)
+				// Set to 0 for non-acute cones, or non-spot lights.
+				if (TanConeAngle > 0.0f)
 				{
-					for (uint PlaneIndex = 0; PlaneIndex < NUM_PLANES_PER_RECT_LIGHT; PlaneIndex++)
+					float3 ViewSpaceLightDirection = -ViewSpaceDirAndPreprocAngle.xyz;
+					bPassSpotLightTest = !IsAabbOutsideInfiniteAcuteConeApprox(ViewSpaceLightPosition, ViewSpaceLightDirection, TanConeAngle, CellBounds.ViewCenter, CellBounds.ViewExtent);
+				}
+			}
+			#endif // REFINE_SPOTLIGHT_BOUNDS
+
+			#if REFINE_RECTLIGHT_BOUNDS
+			{
+				if (bIsRectLight)
+				{
+					float3 D = CellBounds.ViewCenter - ViewSpaceLightPosition;
+					float4 Plane = float4(ViewSpaceDirAndPreprocAngle.xyz, 0.0);
+
+					bPassRectLightTest = !IsAabbInFrontOfPlane(D, CellBounds.ViewExtent, Plane);
+
+					if(bPassRectLightTest && bUseTightRectLightCulling)
 					{
-						if (IsAabbInFrontOfPlane(CellBounds.ViewCenter, CellBounds.ViewExtent, LightViewSpaceRectPlanes[LocalLightIndex * NUM_PLANES_PER_RECT_LIGHT + PlaneIndex]))
+						for (uint PlaneIndex = 0; PlaneIndex < NUM_PLANES_PER_RECT_LIGHT; PlaneIndex++)
 						{
-							bPassRectLightTest = false;
+							if (IsAabbInFrontOfPlane(CellBounds.ViewCenter, CellBounds.ViewExtent, LightViewSpaceRectPlanes[LocalLightIndex * NUM_PLANES_PER_RECT_LIGHT + PlaneIndex]))
+							{
+								bPassRectLightTest = false;
+							}
 						}
 					}
 				}
 			}
+			#endif // REFINE_RECTLIGHT_BOUNDS
 		}
-#endif // REFINE_RECTLIGHT_BOUNDS
-		return bPassSpotLightTest && bPassRectLightTest;
+
+		return bPassEstimatedWeightTest && bPassSpotLightTest && bPassRectLightTest;
 	}
 
 	bIsRectLight = false;

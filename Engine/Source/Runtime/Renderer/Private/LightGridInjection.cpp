@@ -412,6 +412,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightViewSpacePositionAndRadius)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightViewSpaceDirAndPreprocAngle)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightViewSpaceRectPlanes)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LightViewSpaceWeightEstimate)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int32>, IndirectionIndices)
 
 		SHADER_PARAMETER(FIntVector, CulledGridSize)
@@ -423,6 +424,7 @@ public:
 		SHADER_PARAMETER(uint32, NumAvailableLinks)
 		SHADER_PARAMETER(uint32, LightGridPixelSizeShift)
 		SHADER_PARAMETER(uint32, MegaLightsSupportedStartIndex)
+		SHADER_PARAMETER(float, MinSampleWeightEstimate)
 
 		SHADER_PARAMETER(uint32, LightGridZSliceScale)
 		SHADER_PARAMETER(uint32, LightGridCullMarginXY)
@@ -551,6 +553,7 @@ static void PackLightData(
 	const FViewInfo& View,
 	const FSimpleLightEntry& SimpleLight,
 	const FSimpleLightPerViewEntry& SimpleLightPerViewData,
+	FLinearColor SimpleLightColor,
 	int32 PrevLocalLightIndex,
 	bool bHandledByMegaLights,
 	const float RayEndBias)
@@ -595,8 +598,7 @@ static void PackLightData(
 		| (SimpleLight.SpecularScale > 1.0f ? 1u << 30u : 0u)
 		| (SimpleLight.DiffuseScale > 1.0f ? 1u << 31u : 0u);
 
-	const FVector3f LightColor = (FVector3f)SimpleLight.Color * FLightRenderParameters::GetLightExposureScale(View.GetLastEyeAdaptationExposure(), SimpleLight.InverseExposureBlend);
-	const FVector2f LightColorPacked = PackLightColor(LightColor);
+	const FVector2f LightColorPacked = PackLightColor(FVector3f(SimpleLightColor));
 
 	const uint32 VirtualShadowMapIdAndPrevLocalLightIndex = PackVirtualShadowMapIdAndPrevLocalLightIndex(INDEX_NONE, PrevLocalLightIndex);
 
@@ -714,6 +716,7 @@ FLightGrid LightGridInjection(
 	FRDGBufferSRVRef LightViewSpacePositionAndRadiusSRV,
 	FRDGBufferSRVRef LightViewSpaceDirAndPreprocAngleSRV,
 	FRDGBufferSRVRef LightViewSpaceRectPlanesSRV,
+	FRDGBufferSRVRef LightViewSpaceWeightEstimateSRV,
 	FRDGBufferSRVRef IndirectionIndicesSRV,
 	bool bThreadGroupPerCell,
 	bool bThreadGroupSize32,
@@ -844,6 +847,7 @@ FLightGrid LightGridInjection(
 	PassParameters->LightGridCullMarginZParams = LightGridCullMarginZParams;
 	PassParameters->LightGridCullMaxZ = LightGridCullMaxZ;
 	PassParameters->MegaLightsSupportedStartIndex = MegaLightsSupportedStartIndex;
+	PassParameters->MinSampleWeightEstimate = MegaLights::GetMinSampleWeightEstimate();
 	PassParameters->ViewCulledDataOffset = AssociatedPrimaryView ? MaxNumCells * GMaxCulledLightsPerCell : 0;
 	PassParameters->ViewGridCellOffset = AssociatedPrimaryView ? MaxNumCells : 0;
 
@@ -857,8 +861,9 @@ FLightGrid LightGridInjection(
 	PassParameters->LightViewSpacePositionAndRadius = LightViewSpacePositionAndRadiusSRV;
 	PassParameters->LightViewSpaceDirAndPreprocAngle = LightViewSpaceDirAndPreprocAngleSRV;
 	PassParameters->LightViewSpaceRectPlanes = LightViewSpaceRectPlanesSRV;
-
+	PassParameters->LightViewSpaceWeightEstimate = LightViewSpaceWeightEstimateSRV;
 	PassParameters->IndirectionIndices = IndirectionIndicesSRV;
+
 	const bool bIsHZBValid = IsHZBValid(View, EHZBType::FurthestHZB);
 	if (bIsHZBValid)
 	{
@@ -908,6 +913,11 @@ FLightGrid LightGridInjection(
 #endif
 
 	return Output;
+}
+
+FLinearColor GetSimpleLightColor(const FViewInfo& View, const FSimpleLightEntry& SimpleLight)
+{
+	return SimpleLight.Color * FLightRenderParameters::GetLightExposureScale(View.GetLastEyeAdaptationExposure(), SimpleLight.InverseExposureBlend);
 }
 
 FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, TArray<FForwardLightUniformParameters*, TInlineAllocator<2>>& PerViewForwardLightUniformParameters)
@@ -967,6 +977,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		TArray<FVector4f, SceneRenderingAllocator> ViewSpacePosAndRadiusData;
 		TArray<FVector4f, SceneRenderingAllocator> ViewSpaceDirAndPreprocAngleData;
 		TArray<FVector4f, SceneRenderingAllocator> ViewSpaceRectPlanesData;
+		TArray<FVector4f, SceneRenderingAllocator> ViewSpaceWeightEstimateData;
 
 		TArray<int32, SceneRenderingAllocator> IndirectionIndices;
 
@@ -1016,6 +1027,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				ViewSpacePosAndRadiusData.AddUninitialized(SimpleLightsEnd);
 				ViewSpaceDirAndPreprocAngleData.AddZeroed(SimpleLightsEnd);
 				ViewSpaceRectPlanesData.AddZeroed(SimpleLightsEnd * NUM_PLANES_PER_RECT_LIGHT);
+				ViewSpaceWeightEstimateData.AddZeroed(SimpleLightsEnd);
 			}
 
 			const uint32 LightShaderParameterFlags = bRenderRectLightsAsSpotLights ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
@@ -1048,6 +1060,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						ViewSpacePosAndRadiusData.Reserve(ViewSpacePosAndRadiusData.Num() + NumMegaSimpleLights);
 						ViewSpaceDirAndPreprocAngleData.Reserve(ViewSpaceDirAndPreprocAngleData.Num() + NumMegaSimpleLights);
 						ViewSpaceRectPlanesData.Reserve(ViewSpaceRectPlanesData.Num() + NumMegaSimpleLights);
+						ViewSpaceWeightEstimateData.Reserve(ViewSpaceWeightEstimateData.Num() + NumMegaSimpleLights);
 						IndirectionIndices.Reserve(IndirectionIndices.Num() + NumMegaSimpleLights);
 
 						if (bNeedsLightNames)
@@ -1077,12 +1090,20 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						NewSimpleLightIdToForwardLightIndex.Add(SimpleLight.LightId, IndexInBuffer);
 					}
 
-					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, PrevForwardLightIndex, true /*bHandledByMegaLights*/, GlobalRayEndBias);
+					const FLinearColor SimpleLightColor = GetSimpleLightColor(View, SimpleLight);
+					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, PrevForwardLightIndex, true /*bHandledByMegaLights*/, GlobalRayEndBias);
 
 					const FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetViewMatrix().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
 					ViewSpacePosAndRadiusData.Add(ViewSpacePosAndRadius);
 					ViewSpaceDirAndPreprocAngleData.AddZeroed();
 					ViewSpaceRectPlanesData.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
+
+					FVector4f WeightEstimateData;
+					WeightEstimateData.X = SimpleLightColor.GetLuminance() * FMath::Max(SimpleLight.DiffuseScale, SimpleLight.SpecularScale);
+					WeightEstimateData.Y = SimpleLight.Exponent;
+					WeightEstimateData.Z = 0.0f;
+					WeightEstimateData.W = 0.0f;
+					ViewSpaceWeightEstimateData.Add(WeightEstimateData);
 
 					IndirectionIndices.Add(IndexInBuffer);
 
@@ -1269,6 +1290,17 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							ViewSpaceRectPlanesData.AddZeroed(NUM_PLANES_PER_RECT_LIGHT);
 						}
 
+						FVector4f WeightEstimateData;
+						WeightEstimateData.X = LightParameters.Color.GetLuminance() * FMath::Max(LightParameters.DiffuseScale, LightParameters.SpecularScale);
+						if (bIsRectLight)
+						{
+							WeightEstimateData.X *= 2.0f * LightParameters.SourceRadius * 2.0f * LightParameters.SourceLength;
+						}
+						WeightEstimateData.Y = LightProxy->IsInverseSquared() ? 0.0f : LightParameters.FalloffExponent;
+						WeightEstimateData.Z = 0.0f;
+						WeightEstimateData.W = 0.0f;
+						ViewSpaceWeightEstimateData.Add(WeightEstimateData);
+
 						bHasRectLights |= bIsRectLight;
 						bHasTexturedLights |= LightProxy->HasSourceTexture();
 					}
@@ -1422,7 +1454,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 					const FSimpleLightEntry& SimpleLight = SimpleLights.InstanceData[SimpleLightIndex];
 					const FSimpleLightPerViewEntry& SimpleLightPerViewData = SimpleLights.GetViewDependentData(SimpleLightIndex, ViewIndex, Views.Num());
-					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, INDEX_NONE /*PrevLocalLightIndex*/, false /*bHandledByMegaLights*/, GlobalRayEndBias);
+					const FLinearColor SimpleLightColor = GetSimpleLightColor(View, SimpleLight);
+					PackLightData(LightData, View, SimpleLight, SimpleLightPerViewData, SimpleLightColor, INDEX_NONE /*PrevLocalLightIndex*/, false /*bHandledByMegaLights*/, GlobalRayEndBias);
 					
 					FVector4f ViewSpacePosAndRadius(FVector4f(View.ViewMatrices.GetViewMatrix().TransformPosition(SimpleLightPerViewData.Position)), SimpleLight.Radius);
 					ViewSpacePosAndRadiusData[SortedIndex] = ViewSpacePosAndRadius;
@@ -1520,15 +1553,18 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		check(ViewSpacePosAndRadiusData.Num() == NumVisibleLocalLights);
 		check(ViewSpaceDirAndPreprocAngleData.Num() == NumVisibleLocalLights);
 		check(ViewSpaceRectPlanesData.Num() == NumVisibleLocalLights * NUM_PLANES_PER_RECT_LIGHT);
+		check(ViewSpaceWeightEstimateData.Num() == NumVisibleLocalLights);
 		check(IndirectionIndices.Num() == NumVisibleLocalLights);
 
 		FRDGBufferRef LightViewSpacePositionAndRadius = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpacePosAndRadiusData"), TConstArrayView<FVector4f>(ViewSpacePosAndRadiusData));
 		FRDGBufferRef LightViewSpaceDirAndPreprocAngle = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpaceDirAndPreprocAngleData"), TConstArrayView<FVector4f>(ViewSpaceDirAndPreprocAngleData));
 		FRDGBufferRef LightViewSpaceRectPlanes = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpaceRectPlanesData"), TConstArrayView<FVector4f>(ViewSpaceRectPlanesData));
+		FRDGBufferRef LightViewSpaceWeightEstimate = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpaceWeightEstimateData"), TConstArrayView<FVector4f>(ViewSpaceWeightEstimateData));
 
 		FRDGBufferSRVRef LightViewSpacePositionAndRadiusSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(LightViewSpacePositionAndRadius));
 		FRDGBufferSRVRef LightViewSpaceDirAndPreprocAngleSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(LightViewSpaceDirAndPreprocAngle));
 		FRDGBufferSRVRef LightViewSpaceRectPlanesSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(LightViewSpaceRectPlanes));
+		FRDGBufferSRVRef LightViewSpaceWeightEstimateSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(LightViewSpaceWeightEstimate));
 
 		FRDGBufferRef IndirectionIndicesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("IndirectionIndices"), TConstArrayView<int32>(IndirectionIndices));
 		FRDGBufferSRVRef IndirectionIndicesSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(IndirectionIndicesBuffer));
@@ -1592,6 +1628,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				LightViewSpacePositionAndRadiusSRV,
 				LightViewSpaceDirAndPreprocAngleSRV,
 				LightViewSpaceRectPlanesSRV,
+				LightViewSpaceWeightEstimateSRV,
 				nullptr,
 				/*bThreadGroupPerCell*/ true,
 				/*bThreadGroupSize32*/ false,
@@ -1633,6 +1670,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			LightViewSpacePositionAndRadiusSRV,
 			LightViewSpaceDirAndPreprocAngleSRV,
 			LightViewSpaceRectPlanesSRV,
+			LightViewSpaceWeightEstimateSRV,
 			IndirectionIndicesSRV,
 			NumThreadsPerCell > 1,
 			NumThreadsPerCell == 32,

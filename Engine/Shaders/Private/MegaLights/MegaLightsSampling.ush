@@ -117,3 +117,23 @@ void AddLightSample(inout FLightSampler LightSampler, float SampleWeight, uint F
 		LightSampler.LightIndexRandom[LightSampleIndex] = clamp(LightSampler.LightIndexRandom[LightSampleIndex], 0, 0.9999f);
 	}
 }
+
+void PrintLightType(inout FShaderPrintContext DebugContext, FDeferredLightData LightData)
+{
+	if (LightData.bRectLight)
+	{
+		Print(DebugContext, TEXT("Rct  "), FontValue);
+	}
+	else if (LightData.bSpotLight)
+	{
+		Print(DebugContext, TEXT("Spt  "), FontValue);
+	}
+	else if (!LightData.bRadialLight)
+	{
+		Print(DebugContext, TEXT("Dir  "), FontLightGreen);
+	}
+	else 
+	{
+		Print(DebugContext, TEXT("Pnt  "), FontValue);
+	}
+}

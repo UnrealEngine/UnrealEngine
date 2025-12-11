@@ -44,6 +44,7 @@
 #include "MegaLightsLightTargetPDF.ush"
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"
+#include "MegaLightsEstimateLight.ush"
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
@@ -56,7 +57,8 @@ ADAPTIVE_LICM
 
 uint2 DownsampledViewMin;
 uint2 DownsampledViewSize;
-float MinSampleWeight;
+float Log2MinSampleWeight;
+float MinSampleWeightEstimate;
 uint2 NumSamplesPerPixel;
 int UseIESProfiles;
 int UseLightFunctionAtlas;
@@ -165,7 +167,7 @@ void SampleLight(
 	bool bWasVisibleInLastFrame = true;
 
 #if GUIDE_BY_HISTORY
-	if (LightTargetPDF.Weight > MinSampleWeight && PrevForwardLightIndex >= 0)
+	if (LightTargetPDF.Weight > Log2MinSampleWeight && PrevForwardLightIndex >= 0)
 	{
 		bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
 	}
@@ -178,11 +180,12 @@ void SampleLight(
 	if (DebugContext.bIsActive)
 	{
 		Newline(DebugContext);
-		Print(DebugContext, LightSceneId, Select(LightSceneId == DebugLightId, FontSelected, FontValue));
-		Print(DebugContext, ForwardLightIndex, Select(LightSceneId == DebugLightId, FontSelected, FontValue));
-		Print(DebugContext, LightTargetPDF.Weight, Select(LightTargetPDF.Weight > MinSampleWeight, FontWhite, FontGrey));
-		Print(DebugContext, LightData.LightFunctionAtlasLightIndex, Select(LightData.LightFunctionAtlasLightIndex != 0, FontWhite, FontGrey));
-		Print(DebugContext, LightData.IESAtlasIndex, Select(LightData.IESAtlasIndex != -1, FontWhite, FontGrey));
+		PrintLightType(DebugContext, LightData);
+		Print(DebugContext, LightSceneId, Select(LightSceneId == DebugLightId, FontSelected, FontValue), 10, 1);
+		Print(DebugContext, ForwardLightIndex, Select(LightSceneId == DebugLightId, FontSelected, FontValue), 10, 1);
+		Print(DebugContext, LightTargetPDF.Weight, Select(LightTargetPDF.Weight > Log2MinSampleWeight, FontWhite, FontGrey));
+		Print(DebugContext, LightData.LightFunctionAtlasLightIndex, Select(LightData.LightFunctionAtlasLightIndex != 0, FontWhite, FontGrey), 10, 1);
+		Print(DebugContext, LightData.IESAtlasIndex, Select(LightData.IESAtlasIndex != -1, FontWhite, FontGrey), 10, 1);
 		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(bWasVisibleInLastFrame, FontWhite, FontGrey), 4, 1);
 
 		if ((DebugVisualizeLight != 0 && LightSceneId == DebugLightId) || DebugVisualizeLight == 2)
@@ -193,7 +196,7 @@ void SampleLight(
 		}
 	}
 
-	if (LightTargetPDF.Weight > MinSampleWeight)
+	if (LightTargetPDF.Weight > Log2MinSampleWeight)
 	{
 		if (!bWasVisibleInLastFrame)
 		{
@@ -204,7 +207,7 @@ void SampleLight(
 	}
 }
 
-void SampleLight(
+void SampleLocalLight(
 	uint2 ScreenCoord,
 	float3 TranslatedWorldPosition,
 	const FMegaLightsMaterial Material,
@@ -218,19 +221,23 @@ void SampleLight(
 	const FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);
 	FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-	SampleLight(
-		ScreenCoord, 
-		TranslatedWorldPosition,
-		Material,
-		LightingChannelMask,
-		VisibleLightHash,
-		bHasValidHistory,
-		LocalLightIndex,
-		LightData,
-		LocalLightData.Internal,
-		UnpackLightingChannelMask(LocalLightData),
-		LightSampler,
-		DebugContext);
+	float LightWeightEstimate = EstimateLocalLight(LightData, TranslatedWorldPosition);
+	if (LightWeightEstimate >= MinSampleWeightEstimate)
+	{
+		SampleLight(
+			ScreenCoord, 
+			TranslatedWorldPosition,
+			Material,
+			LightingChannelMask,
+			VisibleLightHash,
+			bHasValidHistory,
+			LocalLightIndex,
+			LightData,
+			LocalLightData.Internal,
+			UnpackLightingChannelMask(LocalLightData),
+			LightSampler,
+			DebugContext);
+	}
 }
 
 void SampleDirectionalLight(
@@ -355,13 +362,16 @@ void GenerateLightSamplesCS(
 					Print(DebugContext, TEXT("NumLightsInGridCell: "));
 					Print(DebugContext, NumLightsInGridCell, FontValue);
 					Newline(DebugContext);
+					Print(DebugContext, TEXT("GridIndex          : "));
+					Print(DebugContext, GridIndex, FontValue);
+					Newline(DebugContext);
 					Print(DebugContext, TEXT("NumLocalLights     : "));
 					Print(DebugContext, NumLocalLights, Select(NumLocalLights < MAX_LOCAL_LIGHT_INDEX + 1, FontLightGreen, FontRed));
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("ValidGuideHistory  : "));
 					Print(DebugContext, bHasValidHistory, FontValue);
 					Newline(DebugContext);
-					Print(DebugContext, TEXT("LightId | LocalLightId | Weight  | LFAtlas   | IESAtlas  | History"), FontSilver);
+					Print(DebugContext, TEXT("LightId | LocalLightId | Weight  | LFAtlas | IESAtlas | History"), FontSilver);
 				}
 
 #if GUIDE_BY_HISTORY
@@ -417,7 +427,7 @@ void GenerateLightSamplesCS(
 						
 						++GridLightIndex;
 						++LightLoopIterationCount;
-						SampleLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
+						SampleLocalLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
 					}
 				}
 				else
@@ -437,7 +447,7 @@ void GenerateLightSamplesCS(
 						if (LocalLightIndex == VectorLocalLightIndex)
 						{
 							++GridLightIndex;
-							SampleLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
+							SampleLocalLight(ScreenCoord, TranslatedWorldPosition, Material, LightingChannelMask, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
 						}
 					}
 				}
@@ -459,7 +469,7 @@ void GenerateLightSamplesCS(
 				{
 					Newline(DebugContext);
 					Newline(DebugContext);
-					Print(DebugContext, TEXT("LightId    | Weight    | History | AsVis | Trace | UV"), FontSilver);
+					Print(DebugContext, TEXT("LightId | Weight | History | AsVis | Trace | UV"), FontSilver);
 				}
 
 				// Finalize samples
@@ -605,7 +615,7 @@ void GenerateLightSamplesCS(
 					if (DebugContext.bIsActive)
 					{						
 						Newline(DebugContext);
-						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
+						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
 						Print(DebugContext, CandidateLightSample.Weight, FontValue);
 
 						const uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, ForwardLightData.PrevLocalLightIndex);
@@ -616,7 +626,7 @@ void GenerateLightSamplesCS(
 						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x8 ? 1 : 0;
 						Print(DebugContext, VisibleInLastFrameMaskDebug, FontValue, 10, 0);
 						Print(DebugContext, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue, 8, 0);
-						Print(DebugContext, LightSampleRay.bCompleted ? 0u : 1u, FontValue, 8, 0);
+						Print(DebugContext, LightSampleRay.bCompleted ? 0u : 1u, FontValue, 6, 0);
 						Print(DebugContext, LightSampleRay.UV, Select(bAreaLight, FontValue, FontSilver), 8, 3);
 						if (DebugMode == DEBUG_MODE_VISUALIZE_SAMPLING)
 						{

@@ -86,6 +86,7 @@ namespace MegaLights
 		FScreenPassRenderTarget OverrideOutput);
 
 	uint32 GetSampleMargin();
+	float GetMinSampleWeightEstimate();
 
 	bool HasWarning(const FSceneViewFamily& ViewFamily);
 	void WriteWarnings(const FSceneViewFamily& ViewFamily, FScreenMessageWriter& Writer);

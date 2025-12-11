@@ -45,7 +45,7 @@ FLightTargetPDF GetLocalLightTargetPDF(FDeferredLightData LightData, float4 Ligh
 		Lum *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
 	}
 
-	// Simulate tonemapping
+	// Perceptual weighting reduces noise in areas with very strong hidden lights
 	FLightTargetPDF LightTargetPDF = InitLightTargetPDF();
 	LightTargetPDF.Weight = log2(Lum + 1.0f);
 	return LightTargetPDF;

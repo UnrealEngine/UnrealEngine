@@ -6,11 +6,13 @@
 #include "MegaLightsVolume.ush"
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"
+#include "MegaLightsEstimateLight.ush"
 
 uint VolumeDebugMode;
 float3 VolumeFrameJitterOffset;
 uint3 NumSamplesPerVoxel;
 float VolumeMinSampleWeight;
+float MinSampleWeightEstimate;
 uint3 DownsampledVolumeViewSize;
 float VolumeInverseSquaredLightDistanceBiasScale;
 uint DebugVisualizeLight;
@@ -68,8 +70,9 @@ void SampleLight(
 	if (DebugContext.bIsActive)
 	{
 		Newline(DebugContext);
-		Print(DebugContext, LightSceneId, Select(LightSceneId == DebugLightId, FontSelected, FontValue));
-		Print(DebugContext, ForwardLightIndex, Select(LightSceneId == DebugLightId, FontSelected, FontValue));
+		PrintLightType(DebugContext, LightData);
+		Print(DebugContext, LightSceneId, Select(LightSceneId == DebugLightId, FontSelected, FontValue), 10, 1);
+		Print(DebugContext, ForwardLightIndex, Select(LightSceneId == DebugLightId, FontSelected, FontValue), 10, 1);
 		Print(DebugContext, SampleWeight, Select(SampleWeight > VolumeMinSampleWeight, FontWhite, FontGrey));
 		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(bWasVisibleInLastFrame, FontWhite, FontGrey));
 
@@ -92,7 +95,7 @@ void SampleLight(
 	}
 }
 
-void SampleLight(
+void SampleLocalLight(
 	float3 TranslatedWorldPosition,
 	float3 CameraVector,
 	float DistanceBiasSqr,
@@ -115,13 +118,17 @@ void SampleLight(
 
 	const FDeferredLightData LightData = ConvertToDeferredLight(LocalLightData);
 
-	const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLightData);
+	float LightWeightEstimate = EstimateLocalLight(LightData, TranslatedWorldPosition);
+	if (LightWeightEstimate >= MinSampleWeightEstimate)
+	{
+		const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLightData);
 
-	SampleLight(
-		TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, 
-		VisibleLightHash, bHasValidHistory, LocalLightIndex, LocalLightData.Internal.LightSceneId, LightData, VolumetricScatteringIntensity, LocalLightData.Internal.PrevLocalLightIndex,
-		LightSampler,
-		DebugContext);
+		SampleLight(
+			TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, 
+			VisibleLightHash, bHasValidHistory, LocalLightIndex, LocalLightData.Internal.LightSceneId, LightData, VolumetricScatteringIntensity, LocalLightData.Internal.PrevLocalLightIndex,
+			LightSampler,
+			DebugContext);
+	}
 }
 
 void SampleDirectionalLight(
@@ -306,7 +313,7 @@ void VolumeGenerateLightSamplesCS(
 					}
 						
 					++GridLightIndex;
-					SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
+					SampleLocalLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
 				}
 			}
 			else
@@ -324,7 +331,7 @@ void VolumeGenerateLightSamplesCS(
 					if (LocalLightIndex == VectorLocalLightIndex)
 					{
 						++GridLightIndex;
-						SampleLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
+						SampleLocalLight(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LocalLightIndex, LightSampler, DebugContext);
 					}
 				}
 			}
@@ -343,7 +350,7 @@ void VolumeGenerateLightSamplesCS(
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("Selected	: "));
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("LightId    | Weight"), FontSilver);
+				Print(DebugContext, TEXT("LightId | Weight"), FontSilver);
 
 				for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
 				{
@@ -405,7 +412,7 @@ void VolumeGenerateLightSamplesCS(
 					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 
 					Newline(DebugContext);
-					Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
+					Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
 					Print(DebugContext, LightSample.Weight, FontValue);
 				}
 
