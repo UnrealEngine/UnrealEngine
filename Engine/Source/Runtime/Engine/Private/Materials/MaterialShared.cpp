@@ -4086,7 +4086,7 @@ bool FMaterial::TryGetShaders(const FMaterialShaderTypes& InTypes, const FVertex
 #if WITH_EDITOR || WITH_ODSC
 					if (!ShouldCacheShaderType(ShaderType, InVertexFactoryType, PermutationId))
 					{
-						return false;
+						continue;
 					}
 #endif // WITH_EDITOR || WITH_ODSC
 
