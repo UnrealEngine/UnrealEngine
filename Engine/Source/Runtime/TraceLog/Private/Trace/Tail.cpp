@@ -22,7 +22,7 @@ static_assert(ETransport::Active == ETransport::TidPacketSync, "Tail-tracing is 
 
 ////////////////////////////////////////////////////////////////////////////////
 uint32		GetEncodeMaxSize(uint32);
-int32		Encode(const void*, int32, void*, int32);
+int32		EncodeInstr(const void*, int32, void*, int32);
 void*		Writer_MemoryAllocate(SIZE_T, uint32);
 void		Writer_MemoryFree(void*, uint32);
 void		Writer_SendData(uint32, uint8* __restrict, uint32);
@@ -255,7 +255,7 @@ void Writer_TailAppend(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 #endif
 		Packet->DecodedSize = uint16(Size);
 
-		int32 EncodedSize = Encode(Data, Size, Packet->Data, EncodeMaxSize);
+		int32 EncodedSize = EncodeInstr(Data, Size, Packet->Data, EncodeMaxSize);
 		if (EncodedSize > 0)
 		{
 			// Reclaim buffer space (worst case size - actual size)

@@ -29,50 +29,32 @@ namespace Trace {
 namespace Private {
 
 ////////////////////////////////////////////////////////////////////////////////
-int32 Encode(const void* Src, int32 SrcSize, void* Dest, int32 DestSize)
+TRACELOG_API uint32 GetEncodeMaxSize(uint32 InputSize)
+{
+	return LZ4_COMPRESSBOUND(InputSize);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+TRACELOG_API int32 Encode(const void* Src, int32 SrcSize, void* Dest, int32 DestSize)
+{
+	constexpr int Acceleration = 1; // increase by 1 for small speed increase
+	return TRACE_PRIVATE_LZ4_NAMESPACE LZ4_compress_fast((const char*)Src, (char*)Dest, SrcSize, DestSize, Acceleration);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int32 EncodeInstr(const void* Src, int32 SrcSize, void* Dest, int32 DestSize)
 {
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 	FProfilerScope _(__func__);
 #endif
-	int Result = TRACE_PRIVATE_LZ4_NAMESPACE LZ4_compress_fast(
-		(const char*)Src,
-		(char*)Dest,
-		SrcSize,
-		DestSize,
-		1 // increase by 1 for small speed increase
-	);
+	int Result = Encode(Src, SrcSize, Dest, DestSize);
+#if UE_TRACE_ENABLED
 	if (!Result)
 	{
-#if UE_TRACE_ENABLED 
 		UE_TRACE_MESSAGE_F(CompressionError, "LZ4 failed to compress %d bytes (dest %d bytes).", SrcSize, DestSize);
+	}
 #endif
-	}
 	return Result;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-int32 EncodeNoInstr(const void* Src, int32 SrcSize, void* Dest, int32 DestSize)
-{
-	int Result = TRACE_PRIVATE_LZ4_NAMESPACE LZ4_compress_fast(
-		(const char*)Src,
-		(char*)Dest,
-		SrcSize,
-		DestSize,
-		1 // increase by 1 for small speed increase
-	);
-	if (!Result)
-	{
-		// Cannot emit error message here since it might cause
-		// events.
-		//PLATFORM_BREAK();
-	}
-	return Result;
-}
-
-////////////////////////////////////////////////////////////////////////////////
-uint32 GetEncodeMaxSize(uint32 InputSize)
-{
-	return LZ4_COMPRESSBOUND(InputSize);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

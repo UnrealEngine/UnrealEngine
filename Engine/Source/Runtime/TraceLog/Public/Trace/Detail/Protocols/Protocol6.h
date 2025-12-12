@@ -27,6 +27,7 @@ using Protocol5::EKnownEventUids;
 ////////////////////////////////////////////////////////////////////////////////
 enum class EEventFlags : uint8
 {
+	None			= 0,
 	Important		= 1 << 0,
 	MaybeHasAux		= 1 << 1,
 	NoSync			= 1 << 2,
@@ -42,42 +43,47 @@ enum EFieldFamily : uint8
 };
 	
 ////////////////////////////////////////////////////////////////////////////////
+struct FNewEventField
+{
+	uint8	FieldType; // EFieldFamily
+	uint8	Unused;
+	union
+	{
+		struct
+		{
+			uint16	Offset;
+			uint16	Size;
+			uint8	TypeInfo; // EFieldType
+			uint8	NameSize;
+		} Regular;
+		struct
+		{
+			uint16	Offset;
+			uint16	RefUid;
+			uint8	TypeInfo; // EFieldType
+			uint8	NameSize;
+		} Reference;
+		struct
+		{
+			uint16	Offset;
+			uint16	Unused1;
+			uint8	Unused2;
+			uint8	TypeInfo; // EFieldType
+		} DefinitionId;
+	};
+};
+static_assert(sizeof(FNewEventField) == 8, "Struct layout assumption doesn't match expectation");
+
 struct FNewEventEvent
 {
-	uint16		EventUid;
-	uint8		FieldCount;
-	uint8		Flags;
-	uint8		LoggerNameSize;
-	uint8		EventNameSize;
-	struct
-	{
-		uint8	FieldType;
-		union
-		{
-			struct
-			{
-				uint16	Offset;
-				uint16	Size;
-				uint8	TypeInfo;
-				uint8	NameSize;
-			} Regular;
-			struct
-			{
-				uint16	Offset;
-				uint16	RefUid; 
-				uint8	TypeInfo;
-				uint8	NameSize;
-			} Reference;
-			struct
-			{
-				uint16	Offset;
-				uint16	Unused1;
-				uint8	Unused2;
-				uint8	TypeInfo;
-			} DefinitionId;
-		};
-	} Fields[];
+	uint16			EventUid;
+	uint8			FieldCount;
+	uint8			Flags; // EEventFlags
+	uint8			LoggerNameSize;
+	uint8			EventNameSize;
+	FNewEventField	Fields[];
 };
+static_assert(sizeof(FNewEventEvent) == 6, "Struct layout assumption doesn't match expectation");
 	
 ////////////////////////////////////////////////////////////////////////////////
 

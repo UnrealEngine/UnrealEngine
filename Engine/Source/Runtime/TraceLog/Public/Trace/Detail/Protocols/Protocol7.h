@@ -24,6 +24,7 @@ using Protocol6::FEventHeaderSync;
 using Protocol6::FAuxHeader;
 using Protocol6::EEventFlags;
 using Protocol6::EFieldFamily;
+using Protocol6::FNewEventField;
 using Protocol6::FNewEventEvent;
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -37,8 +37,8 @@ namespace Trace {
 namespace Private {
 
 ////////////////////////////////////////////////////////////////////////////////
+int32			EncodeInstr(const void*, int32, void*, int32);
 int32			Encode(const void*, int32, void*, int32);
-int32			EncodeNoInstr(const void*, int32, void*, int32);
 void			Writer_SetUpdateCallback(OnUpdateFunc* Callback);
 void			Writer_SendData(uint32, uint8* __restrict, uint32);
 void			Writer_InitializeTail(int32);
@@ -452,7 +452,7 @@ void Writer_SendDataNoInstr(uint32 ThreadId, uint8* __restrict Data, uint32 Size
 		TTidPacketEncoded<MaxEncodedBuffer + EncodingOverhead> Packet;
 
 		Packet.DecodedSize = uint16(Size);
-		Packet.PacketSize = uint16(EncodeNoInstr(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
+		Packet.PacketSize = uint16(Encode(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
 
 		if (Packet.PacketSize > 0 &&
 			Packet.PacketSize < (Packet.DecodedSize + EncodingOverhead))
@@ -523,7 +523,7 @@ void Writer_SendData(uint32 ThreadId, uint8* __restrict Data, uint32 Size)
 		TTidPacketEncoded<MaxEncodedBuffer + EncodingOverhead> Packet;
 
 		Packet.DecodedSize = uint16(Size);
-		Packet.PacketSize = uint16(Encode(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
+		Packet.PacketSize = uint16(EncodeInstr(Data, Packet.DecodedSize, Packet.Data, sizeof(Packet.Data)));
 
 		if (Packet.PacketSize > 0 &&
 			Packet.PacketSize < (Packet.DecodedSize + EncodingOverhead))
@@ -661,7 +661,7 @@ static void Writer_TraceStats(const FStatistics& InStats)
 	if (GDataHandle)
 	{
 		const uint64 CurrentTimeCycle = TimeGetRelativeTimestamp();
-		const float BlockPoolFreeFraction = InStats.BlockPoolAllocatedBlocks ? 
+		const float BlockPoolFreeFraction = InStats.BlockPoolAllocatedBlocks ?
 			float(InStats.BlockPoolFreeBlocks) / float(InStats.BlockPoolAllocatedBlocks) : 1.0f;
 		const float BlockPoolUsage = 1.0f - BlockPoolFreeFraction;
 		const uint32 DeltaEmitted = uint32(InStats.BytesEmitted - LastEmitted);
@@ -1021,10 +1021,10 @@ static void Writer_InternalInitializeImpl()
 	}
 
 	double StartDateTime = std::chrono::duration_cast<std::chrono::duration<double>>
-	(std::chrono::system_clock::now().time_since_epoch()).count();
-	
+		(std::chrono::system_clock::now().time_since_epoch()).count();
+
 	GStartCycle = TimeGetTimestamp();
-	
+
 	Writer_InitializeSharedBuffers();
 	Writer_InitializePool();
 	Writer_InitializeControl();
