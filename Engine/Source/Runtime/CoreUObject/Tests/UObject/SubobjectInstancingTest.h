@@ -70,6 +70,12 @@ public:
 	TObjectPtr<USubobjectInstancingTestDirectlyNestedObject> InnerObject;
 };
 
+UCLASS(Transient)
+class USubobjectInstancingTransientTestObject : public USubobjectInstancingTestObject
+{
+	GENERATED_BODY()
+};
+
 UCLASS(DefaultToInstanced)
 class USubobjectInstancingDefaultToInstancedTestObject : public USubobjectInstancingTestObject
 {
@@ -136,6 +142,9 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject> InnerObjectFromType;
+
+	UPROPERTY(Instanced)
+	TObjectPtr<USubobjectInstancingTransientTestObject> TransientInnerObjectFromType;
 
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> InnerObjectUsingNew;

@@ -57,6 +57,9 @@ USubobjectInstancingTestOuterObject::USubobjectInstancingTestOuterObject(const F
 	// Property flags will exclude RF_DefaultSubObject, and runtime behavior is similar to LocalOnlyInnerObject above (i.e. no inheritance)
 	InnerObjectUsingNew = NewObject<USubobjectInstancingTestObject>(this, TEXT("InnerObjectUsingNew"));
 
+	// Property with transient semantics inferred from the class type (Transient); all non-archetype instances will be RF_Transient
+	TransientInnerObjectFromType = CreateDefaultSubobject<USubobjectInstancingTransientTestObject>(TEXT("TransientInnerObjectFromType"));
+
 	// Transient reference to an instanced subobject that is constructed via NewObject() instead of CreateDefaultSubobject() (not serialized)
 	TransientInnerObjectUsingNew = NewObject<USubobjectInstancingTestObject>(this, TEXT("TransientInnerObjectUsingNew"));
 
@@ -675,6 +678,57 @@ namespace SubobjectInstancingTest::Private
 
 			USubobjectInstancingTestOuterObject* NewOuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_NoFlags, Template);
 			CHECK(OuterObject->TransientInnerObjectUsingNew != NewOuterObject->TransientInnerObjectUsingNew);
+		}
+
+		SECTION("Native property initialized to a transient type instantiation from CDO")
+		{
+			USubobjectInstancingTestOuterObject* OuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass);
+
+			REQUIRE(OuterObject->TransientInnerObjectFromType != nullptr);
+			CHECK(OuterObject->TransientInnerObjectFromType->IsInOuter(OuterObject));
+
+			CHECK(OuterObject->TransientInnerObjectFromType->TestValue == 100);
+
+			// Transient class types impose RF_Transient on all non-archetype instantiations (see StaticAllocateObject).
+			CHECK(OuterObject->TransientInnerObjectFromType->HasAllFlags(RF_Transient));
+
+			CHECK(OuterObject->TransientInnerObjectFromType->HasAllFlags(RF_DefaultSubObject));
+			CHECK(OuterObject->TransientInnerObjectFromType->HasAllFlags(OuterObject->GetMaskedFlags(RF_PropagateToSubObjects)));
+
+			CHECK_FALSE(OuterObject->TransientInnerObjectFromType->IsTemplate());
+			CHECK(OuterObject->TransientInnerObjectFromType->IsDefaultSubobject());
+			CHECK_FALSE(OuterObject->TransientInnerObjectFromType->IsTemplateForSubobjects());
+
+			USubobjectInstancingTestOuterObject* NewOuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass);
+			CHECK(OuterObject->TransientInnerObjectFromType != NewOuterObject->TransientInnerObjectFromType);
+		}
+
+		SECTION("Native property initialized to a transient type instantiation from template")
+		{
+			USubobjectInstancingTestOuterObject* Template = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_ArchetypeObject);
+			Template->TransientInnerObjectFromType->TestValue = 200;
+
+			USubobjectInstancingTestOuterObject* OuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_NoFlags, Template);
+
+			REQUIRE(OuterObject->TransientInnerObjectFromType != nullptr);
+			CHECK(OuterObject->TransientInnerObjectFromType->IsInOuter(OuterObject));
+
+			// The property itself is not transient, so the template is used as the basis for property initialization.
+			CHECK(OuterObject->TransientInnerObjectFromType->TestValue == 200);
+
+			// Transient class types impose RF_Transient on all non-archetype instantiations (see StaticAllocateObject).
+			CHECK(OuterObject->TransientInnerObjectFromType->HasAllFlags(RF_Transient));
+			CHECK_FALSE(Template->TransientInnerObjectFromType->HasAnyFlags(RF_Transient));
+
+			CHECK(OuterObject->TransientInnerObjectFromType->HasAllFlags(RF_DefaultSubObject));
+			CHECK(OuterObject->TransientInnerObjectFromType->HasAllFlags(OuterObject->GetMaskedFlags(RF_PropagateToSubObjects)));
+
+			CHECK_FALSE(OuterObject->TransientInnerObjectFromType->IsTemplate());
+			CHECK(OuterObject->TransientInnerObjectFromType->IsDefaultSubobject());
+			CHECK_FALSE(OuterObject->TransientInnerObjectFromType->IsTemplateForSubobjects());
+
+			USubobjectInstancingTestOuterObject* NewOuterObject = NewObject<USubobjectInstancingTestOuterObject>(GetTransientPackage(), InstancingTestClass, NAME_None, RF_NoFlags, Template);
+			CHECK(OuterObject->TransientInnerObjectFromType != NewOuterObject->TransientInnerObjectFromType);
 		}
 	}
 

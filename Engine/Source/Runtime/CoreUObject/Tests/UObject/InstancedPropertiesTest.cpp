@@ -79,6 +79,31 @@ TEST_CASE_NAMED(FInstancedPropertiesTest, "CoreUObject::InstancedProperties", "[
 #endif
 	}
 
+	SECTION("Transient type instanced object property")
+	{
+		const FName TransientTypeInstancedObjectPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, TransientInnerObjectFromType);
+		const FProperty* TransientTypeInstancedObjectProperty = USubobjectInstancingTestOuterObject::StaticClass()->FindPropertyByName(TransientTypeInstancedObjectPropertyName);
+
+		REQUIRE(TransientTypeInstancedObjectProperty != nullptr);
+		CHECK(TransientTypeInstancedObjectProperty->IsA<FObjectProperty>());
+		
+		const FObjectProperty* ObjectProperty = CastFieldChecked<FObjectProperty>(TransientTypeInstancedObjectProperty);
+		{
+			REQUIRE(ObjectProperty->PropertyClass != nullptr);
+			CHECK(ObjectProperty->PropertyClass->HasAllClassFlags(CLASS_Transient));
+		}
+
+		CHECK(TransientTypeInstancedObjectProperty->ContainsInstancedObjectProperty());
+		// Note: CLASS_Transient imposes RF_Transient on all non-archetype allocations (see StaticAllocateObject), which means the referenced object will not be exported on save.
+		// It does NOT impose CPF_Transient - the property value is instead serialized as NULL on save if the referenced object is not also exported.
+		CHECK_FALSE(TransientTypeInstancedObjectProperty->HasAllPropertyFlags(CPF_Transient));
+		CHECK(TransientTypeInstancedObjectProperty->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK(TransientTypeInstancedObjectProperty->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		CHECK(TransientTypeInstancedObjectProperty->GetBoolMetaData(TEXT("EditInline")));
+#endif
+	}
+
 	SECTION("Instanced object array property")
 	{
 		const FName InstancedObjectArrayPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, InnerObjectArray);
