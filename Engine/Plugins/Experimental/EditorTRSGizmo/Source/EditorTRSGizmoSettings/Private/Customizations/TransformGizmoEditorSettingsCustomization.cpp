@@ -1,0 +1,348 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "TransformGizmoEditorSettingsCustomization.h"
+
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "EditorTRSSettings.h"
+#include "IDetailGroup.h"
+#include "IDetailTreeNode.h"
+#include "IPropertyRowGenerator.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyPath.h"
+#include "Settings/EditorProjectSettings.h"
+#include "Settings/EditorStyleSettings.h"
+#include "TransformGizmoEditorSettings.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Text/STextBlock.h"
+
+#define LOCTEXT_NAMESPACE "TransformGizmoEditorSettingsCustomization"
+
+namespace TransformGizmoEditorSettingsCustomizationLocals
+{
+	/** Recursively searches for a nested property handle given an initial parent handle and a list of property names representing the path. */
+	TSharedPtr<IPropertyHandle> GetNestedPropertyHandle(const TSharedPtr<IPropertyHandle>& InParentHandle, const std::initializer_list<FName> InPropertyPath)
+	{
+		TSharedPtr<IPropertyHandle> CurrentHandle = InParentHandle;
+		for (const FName PropertyName : InPropertyPath)
+		{
+			CurrentHandle = CurrentHandle->GetChildHandle(PropertyName);
+			if (!CurrentHandle.IsValid())
+			{
+				return nullptr;
+			}
+		}
+
+		return CurrentHandle;
+	}
+
+	FText MakeToolTipTextWithDefaultValue(const TSharedPtr<IPropertyHandle>& InPropertyHandle, const FText& InDefaultValueText)
+	{
+		FText ToolTipText = InPropertyHandle->GetToolTipText();
+
+		ToolTipText = FText::Format(
+				LOCTEXT("ToolTipWithDefaultValueFormat", "{0}\n(Default: {1})"),
+				ToolTipText,
+				InDefaultValueText);
+
+		return ToolTipText;
+	}
+}
+
+TSharedRef<IDetailCustomization> FTransformGizmoEditorSettingsCustomization::MakeInstance()
+{
+	return MakeShared<FTransformGizmoEditorSettingsCustomization>();
+}
+
+FTransformGizmoEditorSettingsCustomization::FTransformGizmoEditorSettingsCustomization()
+{
+	IsUsingExperimentalGizmosAttribute = TAttribute<bool>::Create(
+		[]()
+		{
+			const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>();
+			if (!ensure(Settings))
+			{
+				return false;
+			}
+
+			return Settings->bUseExperimentalGizmo;
+		});
+}
+
+void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& InDetailBuilder)
+{
+	using namespace TransformGizmoEditorSettingsCustomizationLocals;
+
+	UEditorTRSEditorSettings* EditorTRSEditorSettings = GetMutableDefault<UEditorTRSEditorSettings>();
+	if (!ensure(EditorTRSEditorSettings))
+	{
+		return;
+	}
+
+	// Refresh details when we switch between gizmo versions
+	EditorTRSEditorSettings->OnSettingChanged().AddLambda(
+	[WeakDetailBuilder = InDetailBuilder.ToWeakPtr()](UObject*, struct FPropertyChangedEvent&)
+	{
+		 if (WeakDetailBuilder.IsValid())
+		 {
+			 WeakDetailBuilder.Pin()->ForceRefreshDetails();
+		 }
+	});
+
+	// Early-out if we're not using the 5.8 gizmos - the default detail layout will be used instead
+	if (!EditorTRSEditorSettings->bEnableExperimentalGizmo58)
+	{
+		return;
+	}
+
+	UEditorTRSSettings* EditorTRSSettings = GetMutableDefault<UEditorTRSSettings>();
+	if (!ensure(EditorTRSSettings))
+	{
+		return;
+	}
+
+	UEditorStyleSettings* EditorStyleSettings = GetMutableDefault<UEditorStyleSettings>();
+	if (!ensure(EditorStyleSettings))
+	{
+		return;
+	}
+
+	// Hide Default categories
+	{
+		InDetailBuilder->HideCategory("Transform Gizmo");
+		InDetailBuilder->HideCategory("Experimental");
+	}
+
+	IDetailCategoryBuilder& GizmoAppearanceCategory = InDetailBuilder->EditCategory(
+		"GizmoAppearance",
+		LOCTEXT("GizmoAppearanceCategoryName", "Gizmo Appearance"));
+	{
+		GizmoAppearanceCategory.SetSortOrder(0);
+
+		const TSharedPtr<IPropertyHandle> StylePropertyHandle = InDetailBuilder->AddObjectPropertyData({ EditorTRSSettings }, GET_MEMBER_NAME_CHECKED(UEditorTRSSettings, Style));
+
+		const TSharedPtr<IPropertyHandle> AxisSizeMultiplierPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, AxisSizeMultiplier));
+		GizmoAppearanceCategory.AddProperty(AxisSizeMultiplierPropertyHandle)
+			.DisplayName(LOCTEXT("AxisLineLengthDisplayName", "Axis Line Length"))
+			.ToolTip(MakeToolTipTextWithDefaultValue(AxisSizeMultiplierPropertyHandle, FText::AsNumber(FTransformGizmoStyle().AxisSizeMultiplier)))
+			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+
+		const TSharedPtr<IPropertyHandle> AxisLineThicknessPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, LineThicknessMultiplier));
+		GizmoAppearanceCategory.AddProperty(AxisLineThicknessPropertyHandle)
+			.DisplayName(LOCTEXT("AxisLineThicknessDisplayName", "Axis Line Thickness"))
+			.ToolTip(MakeToolTipTextWithDefaultValue(AxisLineThicknessPropertyHandle, FText::AsNumber(FTransformGizmoStyle().LineThicknessMultiplier)))
+			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+
+		const TSharedPtr<IPropertyHandle> HandleSizePropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, HandleSizeMultiplier));
+		GizmoAppearanceCategory.AddProperty(HandleSizePropertyHandle)
+			.DisplayName(LOCTEXT("HandleSizeDisplayName", "Handle Size"))
+			.ToolTip(MakeToolTipTextWithDefaultValue(HandleSizePropertyHandle, FText::AsNumber(FTransformGizmoStyle().HandleSizeMultiplier)))
+			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+
+		const TSharedPtr<IPropertyHandle> PlanarAxisOffsetPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, PlanarAxisOffsetFromOrigin));
+		GizmoAppearanceCategory.AddProperty(PlanarAxisOffsetPropertyHandle)
+			.DisplayName(LOCTEXT("PlanarAxisOffsetDisplayName", "Planar Axis Offset (from origin)"))
+			.ToolTip(MakeToolTipTextWithDefaultValue(PlanarAxisOffsetPropertyHandle, FText::AsNumber(FTransformGizmoStyle().PlanarAxisOffsetFromOrigin)))
+			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+
+		const TSharedPtr<IPropertyHandle> ArcballOpacityPropertyHandle =
+		GetNestedPropertyHandle(
+			StylePropertyHandle,
+			{
+				GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, RotateStyle),
+				GET_MEMBER_NAME_CHECKED(FGizmoElementRotateStyle, ArcballStyle),
+				GET_MEMBER_NAME_CHECKED(FGizmoElementRotateArcballStyle, Colors),
+				GET_MEMBER_NAME_CHECKED(FGizmoPerStateValueLinearColor, Default),
+				GET_MEMBER_NAME_CHECKED(FLinearColor, A)
+			});
+
+		// Clamp Opacity
+		{
+			const FString OpacityMinStr = TEXT("0.0");
+			const FString OpacityMaxStr = TEXT("1.0");
+			ArcballOpacityPropertyHandle->SetInstanceMetaData("UIMin", OpacityMinStr);
+			ArcballOpacityPropertyHandle->SetInstanceMetaData("UIMax", OpacityMaxStr);
+			ArcballOpacityPropertyHandle->SetInstanceMetaData("ClampMin", OpacityMinStr);
+			ArcballOpacityPropertyHandle->SetInstanceMetaData("ClampMax", OpacityMaxStr);
+		}
+
+		GizmoAppearanceCategory.AddProperty(ArcballOpacityPropertyHandle)
+		.DisplayName(LOCTEXT("ArcballOpacityDisplayName", "Arcball Opacity"))
+		.ToolTip(MakeToolTipTextWithDefaultValue(ArcballOpacityPropertyHandle,
+			FText::AsNumber(
+				FTransformGizmoStyle().RotateStyle.ArcballStyle.Colors.Default.Get(FLinearColor::White).A)))
+		.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+
+		// Shading
+		{
+			const TSharedPtr<IPropertyHandle> ShadingTogglePropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, bUseShading));
+			GizmoAppearanceCategory.AddProperty(ShadingTogglePropertyHandle)
+			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+
+			const TSharedPtr<IPropertyHandle> ShadingAmbientPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, ShadingAmbient));
+			GizmoAppearanceCategory.AddProperty(ShadingAmbientPropertyHandle)
+			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+
+			const TSharedPtr<IPropertyHandle> ShadingGlossinessPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, ShadingSpecularGlossiness));
+			GizmoAppearanceCategory.AddProperty(ShadingGlossinessPropertyHandle)
+			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+		}
+
+		// Occlusion
+		{
+			const FText OcclusionSettingsGroupDisplayName = LOCTEXT("OcclusionSettingsGroupName", "Occlusion Settings");
+			IDetailGroup& OcclusionGroup = GizmoAppearanceCategory.AddGroup(
+				"OcclusionSettings",
+				OcclusionSettingsGroupDisplayName);
+
+			const FMargin IconPadding(4.0f, 0.0, 0.0f, 0.0f);
+
+			FDetailWidgetRow& OcclusionGroupRow = OcclusionGroup.HeaderRow();
+			OcclusionGroupRow
+			.ShouldAutoExpand(true)
+			.WholeRowContent()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SHorizontalBox)
+				.ToolTipText(
+					LOCTEXT(
+						"OcclusionSettingsGroupTooltip",
+						"Changing this occlusion value also updates the other occlusion setting in the General > Appearance section and affects spline occlusion."))
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				[
+					SNew(STextBlock)
+					.Text(OcclusionSettingsGroupDisplayName)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.Padding(IconPadding)
+				.AutoWidth()
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.Info"))
+				]
+			];
+
+			const UEditorStyleSettings* DefaultEditorStyleSettings = GetDefault<UEditorStyleSettings>();
+
+			const TSharedPtr<IPropertyHandle> OcclusionDitheringPatternSizePropertyHandle = InDetailBuilder->AddObjectPropertyData({ EditorStyleSettings }, GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, OccludedDitheringPatternSize));
+			OcclusionGroup.AddPropertyRow(OcclusionDitheringPatternSizePropertyHandle.ToSharedRef())
+			.ToolTip(MakeToolTipTextWithDefaultValue(OcclusionDitheringPatternSizePropertyHandle, FText::AsNumber(DefaultEditorStyleSettings->OccludedDitheringPatternSize)));
+
+			const TSharedPtr<IPropertyHandle> OcclusionOpacityPropertyHandle = InDetailBuilder->AddObjectPropertyData({ EditorStyleSettings }, GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, OccludedDithering));
+			OcclusionGroup.AddPropertyRow(OcclusionOpacityPropertyHandle.ToSharedRef())
+			.ToolTip(MakeToolTipTextWithDefaultValue(OcclusionOpacityPropertyHandle, FText::AsNumber(DefaultEditorStyleSettings->OccludedDithering)));
+
+			const TSharedPtr<IPropertyHandle> OcclusionBrightnessPropertyHandle = InDetailBuilder->AddObjectPropertyData({ EditorStyleSettings }, GET_MEMBER_NAME_CHECKED(UEditorStyleSettings, OccludedBrightness));
+			OcclusionGroup.AddPropertyRow(OcclusionBrightnessPropertyHandle.ToSharedRef())
+			.ToolTip(MakeToolTipTextWithDefaultValue(OcclusionBrightnessPropertyHandle, FText::AsNumber(DefaultEditorStyleSettings->OccludedBrightness)));
+		}
+	}
+
+	IDetailCategoryBuilder& GizmoInteractionCategory = InDetailBuilder->EditCategory(
+		"GizmoInteraction",
+		LOCTEXT("GizmoInteractionCategoryName", "Gizmo Interaction"));
+	{
+		GizmoInteractionCategory.SetSortOrder(1);
+
+		const TSharedPtr<IPropertyHandle> GizmoParametersPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, GizmosParameters));
+
+		TSharedPtr<IPropertyHandle> InteractionPropertyHandle = InDetailBuilder->AddObjectPropertyData({ EditorTRSSettings }, GET_MEMBER_NAME_CHECKED(UEditorTRSSettings, Interaction));
+
+		const TSharedPtr<IPropertyHandle> IndirectScaleIsUniformPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bUniformIndirectScale));
+		GizmoInteractionCategory.AddProperty(IndirectScaleIsUniformPropertyHandle);
+
+		const TSharedPtr<IPropertyHandle> PersistHandleSelectionPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bPersistHandleSelection));
+		GizmoInteractionCategory.AddProperty(PersistHandleSelectionPropertyHandle);
+
+		const TSharedPtr<IPropertyHandle> SequentialIndirectAxesButtonsPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bSequentialIndirectAxesButtons));
+		GizmoInteractionCategory.AddProperty(SequentialIndirectAxesButtonsPropertyHandle);
+
+		const TSharedPtr<IPropertyHandle> DefaultRotateModePropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, RotateMode));
+		GizmoInteractionCategory.AddProperty(DefaultRotateModePropertyHandle);
+
+		const TSharedPtr<IPropertyHandle> ScaleTypePropertyHandle =
+			InteractionPropertyHandle
+			->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoInteraction, ScaleInteraction))
+			->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmoElementScaleInteraction, ScaleType));
+		GizmoInteractionCategory.AddProperty(ScaleTypePropertyHandle)
+		.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+	}
+
+	IDetailCategoryBuilder& LegacyGizmoCategory = InDetailBuilder->EditCategory(
+		"LegacyGizmo",
+		LOCTEXT("LegacyGizmoCategoryName", "Legacy Gizmo"));
+	{
+		LegacyGizmoCategory.SetSortOrder(2);
+
+		// Enable Legacy Gizmo
+		// @note: This inverts the logic of the existing bUseExperimentalGizmo property
+		{
+			TSharedPtr<IPropertyHandle> UseExperimentalGizmoPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bUseExperimentalGizmo));
+
+			const FText EnableLegacyGizmoDisplayName = LOCTEXT("UseLegacyGizmoDisplayName", "Enable Legacy");
+			LegacyGizmoCategory
+			.AddCustomRow(EnableLegacyGizmoDisplayName)
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(EnableLegacyGizmoDisplayName)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([UseExperimentalGizmoPropertyHandle]()
+				{
+					bool bUseExperimentalGizmo = false;
+					if (UseExperimentalGizmoPropertyHandle->GetValue(bUseExperimentalGizmo) == FPropertyAccess::Success)
+					{
+						return bUseExperimentalGizmo ? ECheckBoxState::Unchecked : ECheckBoxState::Checked;
+					}
+
+					return ECheckBoxState::Undetermined;
+				})
+				.OnCheckStateChanged_Lambda([UseExperimentalGizmoPropertyHandle](ECheckBoxState InCheckState)
+				{
+					const bool bEnableLegacyGizmo = (InCheckState == ECheckBoxState::Checked);
+					UseExperimentalGizmoPropertyHandle->SetValue(!bEnableLegacyGizmo);
+				})
+			];
+		}
+
+		// Gizmo Size
+		TSharedPtr<IPropertyHandle> GizmoSizePropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, TransformGizmoSize));
+		LegacyGizmoCategory.AddProperty(GizmoSizePropertyHandle);
+
+		// Enable Arcball Rotate
+		TSharedPtr<IPropertyHandle> EnableArcballPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableArcballRotate));
+		LegacyGizmoCategory.AddProperty(EnableArcballPropertyHandle);
+
+		// Enable Screen Rotate
+		TSharedPtr<IPropertyHandle> EnableScreenRotatePropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableScreenRotate));
+		LegacyGizmoCategory.AddProperty(EnableScreenRotatePropertyHandle);
+
+		// Enable Axis Drawing for Transform Edit Widget
+		TSharedPtr<IPropertyHandle> EnableAxisDrawingPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableAxisDrawing));
+		LegacyGizmoCategory.AddProperty(EnableAxisDrawingPropertyHandle);
+
+		// Enable Combined Translate/Rotate Widget
+		TSharedPtr<IPropertyHandle> EnableCombinedTranslateRotatePropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bEnableCombinedTranslateRotate));
+		LegacyGizmoCategory.AddProperty(EnableCombinedTranslateRotatePropertyHandle);
+	}
+}
+
+void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+{
+	// Not used, but must be implemented
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -352,8 +352,8 @@ void UGizmoElementTranslateAxis::ApplyStyle()
 		ArrowElement->SetSideDirection(SideDirection);
 		ArrowElement->SetBodyLength(Style.AxisLength * Style.AxisLengthMultiplier * SizeCoefficient);
 		ArrowElement->SetBodyRadius(FMath::Max(MinLineRadius, LineRadius * Style.LineThicknessMultiplier) * SizeCoefficient);
-		ArrowElement->SetHeadLength(Style.ArrowHeight * Style.ArrowSizeMultiplier * SizeCoefficient);
-		ArrowElement->SetHeadRadius(Style.ArrowRadius * Style.ArrowSizeMultiplier * SizeCoefficient);
+		ArrowElement->SetHeadLength(Style.ArrowHeight * Style.ArrowSizeMultiplier * Style.HandleSizeMultiplier * SizeCoefficient);
+		ArrowElement->SetHeadRadius(Style.ArrowRadius * Style.ArrowSizeMultiplier * Style.HandleSizeMultiplier * SizeCoefficient);
 
 		UE::Editor::InteractiveToolsFramework::ApplyMaterialsToElement(ArrowElement, Style.Materials);
 		UE::Editor::InteractiveToolsFramework::ApplyColorsToElement(ArrowElement, Style.Colors);

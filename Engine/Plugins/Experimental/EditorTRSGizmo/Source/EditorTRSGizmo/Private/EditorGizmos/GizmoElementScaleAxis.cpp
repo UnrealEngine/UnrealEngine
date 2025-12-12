@@ -230,7 +230,7 @@ void UGizmoElementScaleAxis::ApplyStyle()
 
 		ArrowHeadElement->SetNumSides(Style.NumSegments);
 		ArrowHeadElement->SetSideDirection(SideDirection);
-		ArrowHeadElement->SetLength(Style.HeadSize * SizeCoefficient);
+		ArrowHeadElement->SetLength(Style.HeadSize * Style.HandleSizeMultiplier * SizeCoefficient);
 
 		UE::Editor::InteractiveToolsFramework::ApplyMaterialsToElement(ArrowHeadElement, Style.Materials);
 		UE::Editor::InteractiveToolsFramework::ApplyColorsToElement(ArrowHeadElement, Style.Colors);

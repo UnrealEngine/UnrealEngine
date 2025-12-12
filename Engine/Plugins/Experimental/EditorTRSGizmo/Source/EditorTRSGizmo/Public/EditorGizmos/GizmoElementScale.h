@@ -25,6 +25,9 @@ struct FGizmoElementScaleAxisStyle : public FGizmoStyleBase
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 1.0f))
 	float AxisOffsetFromCenter = 20.0f;
 
+	UPROPERTY()
+	float HandleSizeMultiplier = 1.0f;
+
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
 	float LineThickness = 3.0f;
 
@@ -117,6 +120,10 @@ struct FGizmoElementScalePlanarStyle : public FGizmoStyleBase
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
 	float Size = 12.0f;
 
+	/** Usually derived from a user setting, similar to AxisLengthMultiplier */
+	UPROPERTY()
+	float SizeMultiplier = 1.0f;
+
 	/** Thickness/Depth */
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
 	float Thickness = 1.5f;
@@ -135,6 +142,10 @@ struct FGizmoElementScaleUniformStyle : public FGizmoStyleBase
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
 	float Size = 12.0f;
 	
+	/** Usually derived from a user setting, similar to AxisLengthMultiplier */
+	UPROPERTY()
+	float SizeMultiplier = 1.0f;
+
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
 	float LineThickness = 1.0f;
 };

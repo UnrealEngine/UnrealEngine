@@ -24,6 +24,9 @@ struct FGizmoElementTranslateAxisStyle : public FGizmoStyleBase
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 1.0f))
 	float AxisOffsetFromCenter = 20.0f;
 
+	UPROPERTY()
+	float HandleSizeMultiplier = 1.0f;
+
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
 	float LineThickness = 3.0f;
 
@@ -52,6 +55,7 @@ struct FGizmoElementTranslateAxisStyle : public FGizmoStyleBase
 			&& InLeft.AxisLength == InRight.AxisLength
 			&& InLeft.AxisLengthMultiplier == InRight.AxisLengthMultiplier
 			&& InLeft.AxisOffsetFromCenter == InRight.AxisOffsetFromCenter
+			&& InLeft.HandleSizeMultiplier == InRight.HandleSizeMultiplier
 			&& InLeft.LineThickness == InRight.LineThickness
 			&& InLeft.ArrowSizeMultiplier == InRight.ArrowSizeMultiplier
 			&& InLeft.ArrowHeight == InRight.ArrowHeight
@@ -81,6 +85,10 @@ struct FGizmoElementTranslatePlanarStyle : public FGizmoStyleBase
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
 	float Size = 12.0f;
 
+	/** Usually derived from a user setting, similar to AxisLengthMultiplier */
+	UPROPERTY()
+	float SizeMultiplier = 1.0f;
+
 	/** Thickness/Depth */
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
 	float Thickness = 1.5f;
@@ -98,6 +106,10 @@ struct FGizmoElementTranslateUniformStyle : public FGizmoStyleBase
 
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
 	float Size = 14.0f;
+
+	/** Usually derived from a user setting, similar to AxisLengthMultiplier */
+	UPROPERTY()
+	float SizeMultiplier = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
 	float LineThickness = 3.0f;

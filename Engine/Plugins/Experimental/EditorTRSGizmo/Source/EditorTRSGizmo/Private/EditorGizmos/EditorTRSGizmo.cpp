@@ -290,6 +290,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				TransformGizmoLocals::ApplyTransformStyleTo(InParentStyle, ElementStyle);
 				ElementStyle.SizeCoefficient = InSizeCoefficient;
 				ElementStyle.AxisLengthMultiplier = InParentStyle.GetModifiedAxisSizeMultiplier();
+				ElementStyle.HandleSizeMultiplier = InParentStyle.HandleSizeMultiplier;
 				ElementStyle.VertexColorMaterial = InVertexColorMaterial;
 				ElementStyle.DeltaTextBackgroundColor = InParentStyle.DeltaTextBackgroundColor;
 
@@ -311,6 +312,9 @@ namespace UE::Editor::InteractiveToolsFramework
 				TransformGizmoLocals::ApplyTransformStyleTo(InParentStyle, ElementStyle);
 				ElementStyle.SizeCoefficient = InSizeCoefficient;
 				ElementStyle.AxisStyle = MakeTranslateAxisStyle(InParentStyle, InVertexColorMaterial, InSizeCoefficient);
+				ElementStyle.PlanarStyle.OffsetFromOrigin = InParentStyle.PlanarAxisOffsetFromOrigin;
+				ElementStyle.PlanarStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
+				ElementStyle.UniformStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
 
 				return ElementStyle;
 			}
@@ -395,6 +399,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				TransformGizmoLocals::ApplyTransformStyleTo(InParentStyle, ElementStyle);
 				ElementStyle.SizeCoefficient = InSizeCoefficient;
 				ElementStyle.AxisLengthMultiplier = InParentStyle.GetModifiedAxisSizeMultiplier();
+				ElementStyle.HandleSizeMultiplier  = InParentStyle.HandleSizeMultiplier;
 				ElementStyle.VertexColorMaterial = InVertexColorMaterial;
 				ElementStyle.DeltaTextBackgroundColor = InParentStyle.DeltaTextBackgroundColor;
 
@@ -435,6 +440,8 @@ namespace UE::Editor::InteractiveToolsFramework
 				TransformGizmoLocals::ApplyTransformStyleTo(InParentStyle, ElementStyle);
 				ElementStyle.SizeCoefficient = InSizeCoefficient;
 				ElementStyle.VertexColorMaterial = InVertexColorMaterial;
+				ElementStyle.OffsetFromOrigin = InParentStyle.PlanarAxisOffsetFromOrigin;
+				ElementStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
 
 				return ElementStyle;
 			}
@@ -455,6 +462,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				ElementStyle.SizeCoefficient = InSizeCoefficient;
 				ElementStyle.AxisStyle = MakeScaleAxisStyle(InParentStyle, InVertexColorMaterial, InSizeCoefficient);
 				ElementStyle.PlanarStyle = MakeScalePlanarStyle(InParentStyle, InVertexColorMaterial, InSizeCoefficient);
+				ElementStyle.UniformStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
 				ElementStyle.UniformStyle.Materials.Default = FGizmoMaterialVariant{ InGizmo.GreyMaterial, { } };
 
 				return ElementStyle;
@@ -2585,15 +2593,22 @@ void UEditorTRSGizmo::UpdatePlanarHandle(UGizmoElementBox* InElement, const FVec
 
     const float SizeCoeff = GetSizeCoefficient();
 
-    FVector PlanarHandleCenter = (InUpDirection + InSideDirection) * (Style.TranslateStyle.PlanarStyle.OffsetFromOrigin) * SizeCoeff;
+	// Updates the style with parent overrides
+	FGizmoElementTranslatePlanarStyle LocalStyle(Style.TranslateStyle.PlanarStyle);
+	LocalStyle.OffsetFromOrigin = Style.PlanarAxisOffsetFromOrigin;
+	LocalStyle.SizeMultiplier = Style.HandleSizeMultiplier;
+
+    const FVector PlanarHandleCenter = (InUpDirection + InSideDirection) * (LocalStyle.OffsetFromOrigin) * SizeCoeff;
 
 	InElement->SetCenter(PlanarHandleCenter);
-	InElement->SetDimensions(FVector(Style.TranslateStyle.PlanarStyle.Thickness, Style.TranslateStyle.PlanarStyle.Size, Style.TranslateStyle.PlanarStyle.Size) * SizeCoeff);
+
+	const float SideSize = LocalStyle.Size * LocalStyle.SizeMultiplier;
+	InElement->SetDimensions(FVector(LocalStyle.Thickness, SideSize, SideSize) * SizeCoeff);
 
 	InElement->SetHoverVertexColor(Style.HoverColor);
 	InElement->SetInteractVertexColor(Style.InteractColor);
 
-	UpdateElement(InElement, Style.TranslateStyle.PlanarStyle);
+	UpdateElement(InElement, LocalStyle);
 }
 
 UGizmoElementRectangle* UEditorTRSGizmo::MakeTranslateScreenSpaceHandle()
@@ -2630,16 +2645,20 @@ void UEditorTRSGizmo::UpdateTranslateScreenSpaceHandle(UGizmoElementRectangle* I
 
 	const float SizeCoeff = GetSizeCoefficient();
 
-	InElement->SetHeight(Style.TranslateStyle.UniformStyle.Size * SizeCoeff);
-	InElement->SetWidth(Style.TranslateStyle.UniformStyle.Size * SizeCoeff);
+	FGizmoElementTranslateUniformStyle LocalStyle = Style.TranslateStyle.UniformStyle;
+	LocalStyle.SizeMultiplier = Style.HandleSizeMultiplier;
+
+	const float Size = LocalStyle.Size * LocalStyle.SizeMultiplier * SizeCoeff;
+	InElement->SetHeight(Size);
+	InElement->SetWidth(Size);
 
 	InElement->SetMaterial(TransparentVertexColorMaterial);
 	InElement->SetSubdueMaterial(TransparentVertexColorMaterial);
 
-	InElement->SetLineColor(Style.TranslateStyle.UniformStyle.Colors.Default.Get(Style.GreyColor));
-	InElement->SetLineThickness(FMath::Max(Style.MinLineThickness, Style.TranslateStyle.UniformStyle.LineThickness * Style.LineThicknessMultiplier) * SizeCoeff);
+	InElement->SetLineColor(LocalStyle.Colors.Default.Get(Style.GreyColor));
+	InElement->SetLineThickness(FMath::Max(Style.MinLineThickness, LocalStyle.LineThickness * Style.LineThicknessMultiplier) * SizeCoeff);
 
-	UpdateElement(InElement, Style.TranslateStyle.UniformStyle);
+	UpdateElement(InElement, LocalStyle);
 }
 
 UGizmoElementTorus* UEditorTRSGizmo::MakeRotateAxis(ETransformGizmoPartIdentifier InPartId, const FVector& TorusAxis0, const FVector& TorusAxis1, UMaterialInterface* InMaterial)

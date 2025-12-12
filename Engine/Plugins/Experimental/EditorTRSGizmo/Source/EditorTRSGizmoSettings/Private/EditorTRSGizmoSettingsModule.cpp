@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Customizations/GizmoPerStateValueCustomization.h"
+#include "Customizations/TransformGizmoEditorSettingsCustomization.h"
 #include "DetailsViewArgs.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorTRSSettings.h"
@@ -115,6 +116,10 @@ private:
 	{
 		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
+		PropertyEditorModule.RegisterCustomClassLayout(
+			UTransformGizmoEditorSettings::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FTransformGizmoEditorSettingsCustomization::MakeInstance));
+
 		// PropertyEditorModule.RegisterCustomPropertyTypeLayout(
 		// 	"GizmoPerStateValueDouble",
 		// 	FOnGetPropertyTypeCustomizationInstance::CreateStatic(&TGizmoPerStateValueCustomization<FGizmoPerStateValueDouble>::MakeInstance));
@@ -176,7 +181,15 @@ private:
 
 	void UnregisterCustomizations()
 	{
-		
+		const FName PropertyEditorModuleName("PropertyEditor");
+		if (FModuleManager::Get().IsModuleLoaded(PropertyEditorModuleName))
+		{
+			if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::Get().GetModulePtr<FPropertyEditorModule>(PropertyEditorModuleName))
+			{
+				const FName TransformGizmoEditorSettingsClassName = UTransformGizmoEditorSettings::StaticClass()->GetFName();
+				PropertyEditorModule->UnregisterCustomClassLayout(TransformGizmoEditorSettingsClassName);
+			}
+		}
 	}
 
 	/** Called from StartupModule and sets up console commands for the plugin via IConsoleManager */

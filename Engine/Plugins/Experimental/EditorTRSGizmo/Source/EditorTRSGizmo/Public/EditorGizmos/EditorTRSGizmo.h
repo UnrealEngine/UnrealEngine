@@ -122,6 +122,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.1f, DisplayPriority = -1))
 	float AxisSizeMultiplier = 0.5f;
 
+	/** Applies to arrow heads, planar and uniform handles. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f, DisplayPriority = -1))
+	float HandleSizeMultiplier = 1.0f;
+
+	/** Applies to both translate and scale planar handles. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f, DisplayPriority = -1))
+	float PlanarAxisOffsetFromOrigin = 40.0f;
+
 	/** Used to prevent sub-pixel line sizes. */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f))
 	float MinLineThickness = 1.0f;

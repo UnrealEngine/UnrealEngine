@@ -590,7 +590,7 @@ void UGizmoElementScaleGroup::ApplyStyle()
 		const FVector PlanarHandleCenter = (UpDirection + SideDirection) * (PlanarStyle.OffsetFromOrigin) * SizeCoefficient;
 
 		InPlanarElement->SetCenter(PlanarHandleCenter);
-		InPlanarElement->SetDimensions(FVector(PlanarStyle.Thickness, PlanarStyle.Size, PlanarStyle.Size) * SizeCoefficient);
+		InPlanarElement->SetDimensions(FVector(PlanarStyle.Thickness, PlanarStyle.Size * PlanarStyle.SizeMultiplier, PlanarStyle.Size * PlanarStyle.SizeMultiplier) * SizeCoefficient);
 
 		using namespace UE::Editor::InteractiveToolsFramework;
 
@@ -609,7 +609,7 @@ void UGizmoElementScaleGroup::ApplyStyle()
 
 		const float SizeCoefficient = Style.SizeCoefficient.Get(1.0f);
 
-		UniformElement->SetDimensions(FVector(Style.UniformStyle.Size, Style.UniformStyle.Size, Style.UniformStyle.Size) * SizeCoefficient);
+		UniformElement->SetDimensions(FVector(Style.UniformStyle.Size, Style.UniformStyle.Size * Style.UniformStyle.SizeMultiplier, Style.UniformStyle.Size * Style.UniformStyle.SizeMultiplier) * SizeCoefficient);
 
 		using namespace UE::Editor::InteractiveToolsFramework;
 

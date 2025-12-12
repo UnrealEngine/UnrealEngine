@@ -59,6 +59,10 @@ void UEditorTRSSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Pr
 			FoundCVar->Set(Debug.bFreezeCamera);
 		}
 	}
+
+	// This is a catch all - more than just the given parameters are applied below
+	const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>();
+	UEditorInteractiveGizmoManager::OnGizmosParametersChangedDelegate().Broadcast(Settings->GizmosParameters);
 }
 
 void UEditorTRSSettings::OnTransformSettingChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
