@@ -31,8 +31,7 @@ namespace UE::Dataflow
 					}
 				}
 			}
-			// we don't want to render all render groups, so we select the priority ones
-			return (RenderGroup == TEXT("Surface") || RenderGroup == TEXT("UVs"));
+			return true;
 		}
 	}
 

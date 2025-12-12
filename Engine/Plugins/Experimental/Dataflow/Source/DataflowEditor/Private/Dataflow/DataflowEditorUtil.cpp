@@ -11,6 +11,7 @@
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowRenderingFactory.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
+#include "DataflowRendering/DataflowRenderableTypeInstance.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
@@ -122,6 +123,42 @@ namespace UE::Dataflow
 		return MakeShared<FEngineContext>(nullptr);
 	}
 
+	bool IsViewModeSupported(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, const IDataflowConstructionViewMode& ViewMode, bool bCheckDebugDraw)
+	{
+		if (const TSharedPtr<FEngineContext> Context = EditorContent.GetDataflowContext())
+		{
+			if (TSharedPtr<const FDataflowNode> DataflowNode = EdNode.GetDataflowNode())
+			{
+				// first check the rendering collection rendering system (legacy)
+				if (const FRenderingFactory* const Factory = FRenderingFactory::GetInstance())
+				{
+					for (const FRenderingParameter& Parameter : EdNode.GetRenderParameters())
+					{
+						if (Factory->CanRenderNodeOutput(FGraphRenderingState{ EdNode.GetDataflowNodeGuid(), DataflowNode.Get(), Parameter, *Context, ViewMode }))
+						{
+							return true;
+						}
+					}
+				}
+
+				// check if the node needs debug draw
+				if (bCheckDebugDraw && DataflowNode->CanDebugDrawViewMode(ViewMode.GetName()))
+				{
+					return true;
+				}
+
+				// check the component based rendering system (new)
+				TArray<FRenderableTypeInstance> RenderableInstances;
+				FRenderableTypeInstance::GetRenderableInstancesForNode(*Context, ViewMode, *DataflowNode, RenderableInstances);
+				if (RenderableInstances.Num() > 0)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	bool CanRenderNodeOutput(const UDataflowEdNode& EdNode, const UDataflowBaseContent& EditorContent, const IDataflowConstructionViewMode& ViewMode, bool bCheckDebugDraw)
 	{
 		if (const TSharedPtr<FEngineContext> Context = EditorContent.GetDataflowContext())
@@ -185,7 +222,7 @@ namespace UE::Dataflow
 		{
 			if (const IDataflowConstructionViewMode* const ViewMode = FRenderingViewModeFactory::GetInstance().GetViewMode(ViewModeName))
 			{
-				if (CanRenderNodeOutput(EdNode, EditorContent, *ViewMode))
+				if (IsViewModeSupported(EdNode, EditorContent, *ViewMode))
 				{
 					OutValidViewModeNames.Add(ViewModeName);
 				}

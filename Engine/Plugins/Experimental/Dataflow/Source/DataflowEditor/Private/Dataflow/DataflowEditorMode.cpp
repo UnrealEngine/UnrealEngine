@@ -955,7 +955,7 @@ void UDataflowEditorMode::SetConstructionViewModeForNode(const UDataflowEdNode* 
 				for (const TPair<FName, TUniquePtr<UE::Dataflow::IDataflowConstructionViewMode>>& ViewMode : UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewModes())
 				{
 					check(ViewMode.Value.IsValid());
-					const bool bCanRender = UE::Dataflow::CanRenderNodeOutput(*Node, *EditorContent, *ViewMode.Value);
+					const bool bCanRender = UE::Dataflow::IsViewModeSupported(*Node, *EditorContent, *ViewMode.Value);
 					if (bCanRender)
 					{
 						OutViewModeName = ViewMode.Key;
@@ -970,7 +970,7 @@ void UDataflowEditorMode::SetConstructionViewModeForNode(const UDataflowEdNode* 
 		{
 			SetConstructionViewMode(NewViewMode);
 		}
-		else if (UE::Dataflow::CanRenderNodeOutput(*Node, *EditorContent, *GetConstructionViewMode()))        // Can we use the current view mode?
+		else if (UE::Dataflow::IsViewModeSupported(*Node, *EditorContent, *GetConstructionViewMode()))        // Can we use the current view mode?
 		{
 			// no need to switch
 		}
@@ -1008,7 +1008,7 @@ bool UDataflowEditorMode::CanChangeConstructionViewModeTo(const FName& NewViewMo
 						{
 							if (const UE::Dataflow::IDataflowConstructionViewMode* const ViewMode = UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewMode(NewViewModeName))
 							{
-								if (UE::Dataflow::CanRenderNodeOutput(*SelectedDataflowEdNode, *EditorContent, *ViewMode))
+								if (UE::Dataflow::IsViewModeSupported(*SelectedDataflowEdNode, *EditorContent, *ViewMode))
 								{
 									return true;
 								}
