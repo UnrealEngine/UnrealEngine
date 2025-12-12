@@ -1023,6 +1023,30 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return bSuccess;
 	}
 
+	FName FNodeClassRegistry::GetOwningPluginName(const FNodeClassRegistryKey& InKey) const
+	{
+		FName PluginName;
+		auto GetPluginName = [&PluginName](const INodeClassRegistryEntry& Entry)
+		{
+			PluginName = Entry.GetPluginName();
+		};
+
+		AccessNodeEntryThreadSafe(InKey, GetPluginName);
+		return PluginName;
+	}
+
+	FName FNodeClassRegistry::GetOwningModuleName(const FNodeClassRegistryKey& InKey) const
+	{
+		FName ModuleName;
+		auto GetModuleName = [&ModuleName](const INodeClassRegistryEntry& Entry)
+		{
+			ModuleName = Entry.GetModuleName();
+		};
+
+		AccessNodeEntryThreadSafe(InKey, GetModuleName);
+		return ModuleName;
+	}
+
 	bool FNodeClassRegistry::RegisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeClassKey, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform)
 	{
 		if (IsNodeRegistered(InNodeClassKey))
@@ -1180,14 +1204,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return false;
 	}
 
-	bool FNodeClassRegistry::RegisterConversionNode(const FConverterNodeClassRegistryKey& InNodeKey, const FConverterNodeInfo& InNodeInfo)
+	bool FNodeClassRegistry::RegisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FConverterNodeInfo& InNodeInfo)
 	{
-		if (!ConverterNodeClassRegistry.Contains(InNodeKey))
+		if (!ConverterNodeClassRegistry.Contains(InConversionKey))
 		{
-			ConverterNodeClassRegistry.Add(InNodeKey);
+			ConverterNodeClassRegistry.Add(InConversionKey);
 		}
 
-		FConverterNodeClassRegistryValue& ConverterNodeList = ConverterNodeClassRegistry[InNodeKey];
+		FConverterNodeClassRegistryValue& ConverterNodeList = ConverterNodeClassRegistry[InConversionKey];
 
 		if (ensureAlways(!ConverterNodeList.PotentialConverterNodes.Contains(InNodeInfo)))
 		{
@@ -1199,6 +1223,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// If we hit this, someone attempted to add the same converter node to our list multiple times.
 			return false;
 		}
+	}
+
+	bool FNodeClassRegistry::UnregisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FNodeClassRegistryKey& InNodeKey)
+	{
+		if (FConverterNodeClassRegistryValue* ConverterNodeList = ConverterNodeClassRegistry.Find(InConversionKey))
+		{
+			auto HasSameNodeKey = [&InNodeKey](const FConverterNodeClassInfo& InInfo) -> bool
+			{
+				return InInfo.NodeKey == InNodeKey;
+			};
+			int32 NumRemoved = ConverterNodeList->PotentialConverterNodes.RemoveAll(HasSameNodeKey);
+
+			return NumRemoved > 0;
+		}
+		return false;
 	}
 
 	bool FNodeClassRegistry::IsNodeRegistered(const FNodeClassRegistryKey& InKey) const
@@ -1389,7 +1428,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FNodeClassRegistry::IterateRegistry(FIterateMetasoundFrontendClassFunction InIterFunc, EMetasoundFrontendClassType InClassType) const
 	{
-		UE_LOG(LogMetaSound, Warning, TEXT("Calling FMetasoundRegistryContainer::IterateRegistry(...) is not threadsafe. Please use Metasound::Frontend::ISearchEngine instead"));
+		UE_LOG(LogMetaSound, Verbose, TEXT("Calling FMetasoundRegistryContainer::IterateRegistry(...) is can be slow and prone to deadlocks because it locks the registry with a critical section. Please use Metasound::Frontend::ISearchEngine instead"));
+
+		UE::TScopeLock Lock(RegistryMapsCriticalSection);
 		auto WrappedFunc = [&](const TPair<FNodeClassRegistryKey, TSharedPtr<INodeClassRegistryEntry, ESPMode::ThreadSafe>>& Pair)
 		{
 			InIterFunc(Pair.Value->GetFrontendClass());

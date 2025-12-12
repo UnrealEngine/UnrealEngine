@@ -26,6 +26,7 @@ namespace Metasound
 	namespace MetasoundArrayNodesPrivate
 	{
 		// Convenience function for make FNodeClassMetadata of array nodes.
+		METASOUNDFRONTEND_API FNodeClassName CreateArrayNodeClassName(const FName& InOperatorName, const FName& InDataTypeName);
 		METASOUNDFRONTEND_API FNodeClassMetadata CreateArrayNodeClassMetadata(const FName& InDataTypeName, const FName& InOperatorName, const FText& InDisplayName, const FText& InDescription, const FVertexInterface& InDefaultInterface, int32 MajorVersion=1, int32 MinorVersion=0, bool bIsDeprecated=false);
 
 		METASOUNDFRONTEND_API FVertexInterface CreateArrayNumInterface(const FName& InArrayDataTypeName);
@@ -34,6 +35,20 @@ namespace Metasound
 		METASOUNDFRONTEND_API FVertexInterface CreateArraySubsetInterface(const FName& InArrayDataTypeName);
 		METASOUNDFRONTEND_API FVertexInterface CreateArrayConcatInterface(const FName& InArrayDataTypeName);
 		METASOUNDFRONTEND_API FVertexInterface CreateArrayLastIndexInterface(const FName& InArrayDataTypeName);
+
+		METASOUNDFRONTEND_API Frontend::FNodeClassRegistryKey CreateArrayNumNodeClassRegistryKey(const FName& InArrayDataTypeName);
+		METASOUNDFRONTEND_API Frontend::FNodeClassRegistryKey CreateArrayGetNodeClassRegistryKey(const FName& InArrayDataTypeName);
+		METASOUNDFRONTEND_API Frontend::FNodeClassRegistryKey CreateArraySetNodeClassRegistryKey(const FName& InArrayDataTypeName);
+		METASOUNDFRONTEND_API Frontend::FNodeClassRegistryKey CreateArraySubsetNodeClassRegistryKey(const FName& InArrayDataTypeName);
+		METASOUNDFRONTEND_API Frontend::FNodeClassRegistryKey CreateArrayConcatNodeClassRegistryKey(const FName& InArrayDataTypeName);
+		METASOUNDFRONTEND_API Frontend::FNodeClassRegistryKey CreateArrayLastIndexNodeClassRegistryKey(const FName& InArrayDataTypeName);
+
+		METASOUNDFRONTEND_API FNodeClassMetadata CreateArrayNumNodeClassMetadata(const FName& InArrayDataTypeName, const FText& InArrayDataTypeDisplayText);
+		METASOUNDFRONTEND_API FNodeClassMetadata CreateArrayGetNodeClassMetadata(const FName& InArrayDataTypeName, const FName& InElementDataTypeName, const FText& InArrayDataTypeDisplayText);
+		METASOUNDFRONTEND_API FNodeClassMetadata CreateArraySetNodeClassMetadata(const FName& InArrayDataTypeName, const FName& InElementDataTypeName, const FText& InArrayDataTypeDisplayText);
+		METASOUNDFRONTEND_API FNodeClassMetadata CreateArraySubsetNodeClassMetadata(const FName& InArrayDataTypeName, const FText& InArrayDataTypeDisplayText);
+		METASOUNDFRONTEND_API FNodeClassMetadata CreateArrayConcatNodeClassMetadata(const FName& InArrayDataTypeName, const FText& InArrayDataTypeDisplayText);
+		METASOUNDFRONTEND_API FNodeClassMetadata CreateArrayLastIndexNodeClassMetadata(const FName& InArrayDataTypeName, const FText& InArrayDataTypeDisplayText);
 
 		// Retrieve the ElementType from an ArrayType
 		template<typename ArrayType>
@@ -86,23 +101,9 @@ namespace Metasound
 
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
-			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
-			{
-				const FName DataTypeName = GetMetasoundDataTypeName<ArrayType>();
-				const FName OperatorName = TEXT("Num");
-				const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArrayNumDisplayNamePattern", "Num ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
-				const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArrayNumDescription", "Number of elements in the array");
-				const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArrayNumInterface(DataTypeName);
+			using namespace MetasoundArrayNodesPrivate;
 
-				FNodeClassMetadata NodeClassMetadata = MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
-				NodeClassMetadata.Keywords.Append({
-					METASOUND_LOCTEXT("ArrayNumKeyword_Length", "length"),
-					METASOUND_LOCTEXT("ArrayNumKeyword_Size", "size"),
-				});
-				return NodeClassMetadata;
-			};
-			
-			static const FNodeClassMetadata Metadata = CreateNodeClassMetadata();
+			static const FNodeClassMetadata Metadata = MetasoundArrayNodesPrivate::CreateArrayNumNodeClassMetadata(GetMetasoundDataTypeName<ArrayType>(), GetMetasoundDataTypeDisplayText<ArrayType>());
 
 			return Metadata;
 		}
@@ -176,17 +177,9 @@ namespace Metasound
 
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
-			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
-			{
-				const FName DataTypeName = GetMetasoundDataTypeName<ArrayType>();
-				const FName OperatorName = TEXT("Get"); 
-				const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArrayGetDisplayNamePattern", "Get ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
-				const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArrayGetDescription", "Get element at index in array.");
-				const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArrayGetInterface(DataTypeName, GetMetasoundDataTypeName<ElementType>());
-				return MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
-			};
-			
-			static const FNodeClassMetadata Metadata = CreateNodeClassMetadata();
+			using namespace MetasoundArrayNodesPrivate;
+
+			static FNodeClassMetadata Metadata = CreateArrayGetNodeClassMetadata(GetMetasoundDataTypeName<ArrayType>(), GetMetasoundDataTypeName<ElementType>(), GetMetasoundDataTypeDisplayText<ArrayType>());
 
 			return Metadata;
 		}
@@ -338,18 +331,9 @@ namespace Metasound
 
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
-			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
-			{
-				const FName DataTypeName = GetMetasoundDataTypeName<ArrayType>();
-				const FName OperatorName = TEXT("Set"); 
-				const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArraySetDisplayNamePattern", "Set ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
-				const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArraySetDescription", "Set element at index in array.");
-				const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArraySetInterface(DataTypeName, GetMetasoundDataTypeName<ElementType>());
-			
-				return MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
-			};
-			
-			static const FNodeClassMetadata Metadata = CreateNodeClassMetadata();
+			using namespace MetasoundArrayNodesPrivate;
+
+			static FNodeClassMetadata Metadata = CreateArraySetNodeClassMetadata(GetMetasoundDataTypeName<ArrayType>(), GetMetasoundDataTypeName<ElementType>(), GetMetasoundDataTypeDisplayText<ArrayType>());
 
 			return Metadata;
 		}
@@ -490,22 +474,9 @@ namespace Metasound
 
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
-			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
-			{
-				const FName DataTypeName = GetMetasoundDataTypeName<ArrayType>();
-				const FName OperatorName = TEXT("Concat"); 
-				const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArrayConcatDisplayNamePattern", "Concatenate ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
-				const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArrayConcatDescription", "Concatenates two arrays on trigger.");
-				const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArrayConcatInterface(DataTypeName);
-			
-				FNodeClassMetadata NodeClassMetadata = MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
-				NodeClassMetadata.Keywords.Append({
-					METASOUND_LOCTEXT("ArrayConcatKeyword_Append", "append"),
-				});
-				return NodeClassMetadata;
-			};
-			
-			static const FNodeClassMetadata Metadata = CreateNodeClassMetadata();
+			using namespace MetasoundArrayNodesPrivate;
+
+			static const FNodeClassMetadata Metadata = CreateArrayConcatNodeClassMetadata(GetMetasoundDataTypeName<ArrayType>(), GetMetasoundDataTypeDisplayText<ArrayType>());
 
 			return Metadata;
 		}
@@ -588,22 +559,9 @@ namespace Metasound
 
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
-			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
-			{
-				const FName DataTypeName = GetMetasoundDataTypeName<ArrayType>();
-				const FName OperatorName = TEXT("Subset"); 
-				const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArraySubsetDisplayNamePattern", "Subset ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
-				const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArraySubsetDescription", "Subset array on trigger.");
-				const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArraySubsetInterface(DataTypeName);
-			
-				FNodeClassMetadata NodeClassMetadata = MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
-				NodeClassMetadata.Keywords.Append({
-					METASOUND_LOCTEXT("ArraySubsetKeyword_Slice", "slice"),
-				});
-				return NodeClassMetadata;
-			};
-			
-			static const FNodeClassMetadata Metadata = CreateNodeClassMetadata();
+			using namespace MetasoundArrayNodesPrivate;
+
+			static const FNodeClassMetadata Metadata = CreateArraySubsetNodeClassMetadata(GetMetasoundDataTypeName<ArrayType>(), GetMetasoundDataTypeDisplayText<ArrayType>());
 
 			return Metadata;
 		}
@@ -700,18 +658,9 @@ namespace Metasound
 
 		static const FNodeClassMetadata& GetNodeInfo()
 		{
-			auto CreateNodeClassMetadata = []() -> FNodeClassMetadata
-				{
-					const FName DataTypeName = GetMetasoundDataTypeName<ArrayType>();
-					const FName OperatorName = TEXT("GetLastIndex");
-					const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArrayLastIndexDisplayNamePattern", "Get Last Index ({0})", GetMetasoundDataTypeDisplayText<ArrayType>());
-					const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArrayLastIndexDescription", "Last index of the array");
-					const FVertexInterface NodeInterface = MetasoundArrayNodesPrivate::CreateArrayLastIndexInterface(DataTypeName);
+			using namespace MetasoundArrayNodesPrivate;
 
-					return MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(DataTypeName, OperatorName, NodeDisplayName, NodeDescription, NodeInterface);
-				};
-
-			static const FNodeClassMetadata Metadata = CreateNodeClassMetadata();
+			static const FNodeClassMetadata Metadata = CreateArrayLastIndexNodeClassMetadata(GetMetasoundDataTypeName<ArrayType>(), GetMetasoundDataTypeDisplayText<ArrayType>());
 
 			return Metadata;
 		}

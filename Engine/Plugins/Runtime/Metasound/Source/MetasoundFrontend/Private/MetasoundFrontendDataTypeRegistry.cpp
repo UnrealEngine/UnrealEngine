@@ -569,13 +569,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			public:
 				virtual ~FDataTypeRegistry() = default;
 
-				/** Register a data type
-				 * @param InName - Name of data type.
-				 * @param InEntry - TUniquePtr to data type registry entry.
-				 *
-				 * @return True on success, false on failure.
-				 */
+	
 				virtual bool RegisterDataType(TUniquePtr<IDataTypeRegistryEntry>&& InEntry) override;
+				virtual bool UnregisterDataType(const FName& InDataTypeName) override;
 
 				virtual void GetRegisteredDataTypeNames(TArray<FName>& OutNames) const override;
 
@@ -715,7 +711,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 
 					// Register nodes associated with data type.
-					FMetasoundFrontendRegistryContainer* NodeRegistry = FMetasoundFrontendRegistryContainer::Get();
+					INodeClassRegistry* NodeRegistry = INodeClassRegistry::Get();
 					if (ensure(nullptr != NodeRegistry))
 					{
 						if (Entry->GetDataTypeInfo().bIsParsable)
@@ -748,6 +744,56 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 
 				return false;
+			}
+
+			bool FDataTypeRegistry::UnregisterDataType(const FName& InDataTypeName)
+			{
+				METASOUND_LLM_SCOPE;
+
+				bool bSuccess = false;
+				if (const IDataTypeRegistryEntry* Entry = FindDataTypeRegistryEntry(InDataTypeName))
+				{
+					bSuccess = true;
+					const FDataTypeRegistryInfo& DataTypeInfo = Entry->GetDataTypeInfo();
+
+					// Unregister nodes associated with data type.
+					INodeClassRegistry& NodeRegistry = INodeClassRegistry::GetChecked();
+					if (DataTypeInfo.bIsParsable)
+					{
+						NodeRegistry.UnregisterNode(FNodeClassRegistryKey{Entry->GetFrontendInputClass().Metadata});
+						NodeRegistry.UnregisterNode(FNodeClassRegistryKey{Entry->GetFrontendOutputClass().Metadata});
+						NodeRegistry.UnregisterNode(FNodeClassRegistryKey{Entry->GetFrontendLiteralClass().Metadata});
+						NodeRegistry.UnregisterNode(FNodeClassRegistryKey{Entry->GetFrontendVariableClass().Metadata});
+						NodeRegistry.UnregisterNode(FNodeClassRegistryKey{Entry->GetFrontendVariableMutatorClass().Metadata});
+						NodeRegistry.UnregisterNode(FNodeClassRegistryKey{Entry->GetFrontendVariableAccessorClass().Metadata});
+						NodeRegistry.UnregisterNode(FNodeClassRegistryKey{Entry->GetFrontendVariableDeferredAccessorClass().Metadata});
+
+						if (DataTypeInfo.bIsConstructorType)
+						{
+							NodeRegistry.UnregisterNode(FNodeClassRegistryKey{Entry->GetFrontendConstructorInputClass().Metadata});
+							NodeRegistry.UnregisterNode(FNodeClassRegistryKey{Entry->GetFrontendConstructorOutputClass().Metadata});
+						}
+					}
+					
+					{
+						UE::TScopeLock ObjectRegistryLock(RegistryObjectMapMutex);
+						if (const UClass* Class = DataTypeInfo.ProxyGeneratorClass)
+						{
+							bSuccess = bSuccess && RegisteredObjectClasses.Remove(Class);
+						}
+					}
+					
+					{
+						UE::TScopeLock RegistryLock(RegistryMapMutex);
+						bSuccess = bSuccess && RegisteredDataTypes.Remove(InDataTypeName);
+					}
+
+				}
+
+				UE_CLOG(bSuccess, LogMetaSound, Verbose, TEXT("Unregistered Metasound Datatype [Name:%s]."), *InDataTypeName.ToString());
+				UE_CLOG(!bSuccess, LogMetaSound, Error, TEXT("Failed to unregistered Metasound Datatype [Name:%s]."), *InDataTypeName.ToString());
+
+				return bSuccess;
 			}
 
 			void FDataTypeRegistry::GetRegisteredDataTypeNames(TArray<FName>& OutNames) const

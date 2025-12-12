@@ -310,12 +310,18 @@ namespace Metasound
 			virtual ~IDataTypeRegistry() = default;
 
 			/** Register a data type
-			 * @param InName - Name of data type.
 			 * @param InEntry - TUniquePtr to data type registry entry.
 			 *
 			 * @return True on success, false on failure.
 			 */
 			virtual bool RegisterDataType(TUniquePtr<IDataTypeRegistryEntry>&& InEntry) = 0;
+
+			/** Unregister a data type.
+			 * @param InDataTypeName
+			 *
+			 * @return True on success, false on failure.
+			 */
+			virtual bool UnregisterDataType(const FName& InDataTypeName) = 0;
 
 			/** Provides all names of registered DataTypes. */
 			virtual void GetRegisteredDataTypeNames(TArray<FName>& OutNames) const = 0;

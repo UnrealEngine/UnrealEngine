@@ -7,6 +7,49 @@
 
 namespace Metasound
 {
+	namespace ArrayShuffleNodePrivate
+	{
+		const FLazyName ArrayShuffleOperatorName = "Shuffle";
+		constexpr int32 ArrayShuffleNodeMajorVersion = 1;
+		constexpr int32 ArrayShuffleNodeMinorVersion = 0;
+
+		Frontend::FNodeClassRegistryKey CreateArrayShuffleNodeClassRegistryKey(const FName& InArrayDataTypeName)
+		{
+			return Frontend::FNodeClassRegistryKey(EMetasoundFrontendClassType::External, MetasoundArrayNodesPrivate::CreateArrayNodeClassName(ArrayShuffleOperatorName, InArrayDataTypeName), ArrayShuffleNodeMajorVersion, ArrayShuffleNodeMinorVersion);
+		}
+
+		FVertexInterface CreateArrayShuffleNodeInterface(const FName& InArrayDataTypeName, const FName& InElementDataTypeName)
+		{
+			using namespace ArrayNodeShuffleVertexNames;
+
+			return FVertexInterface {
+				FInputVertexInterface{
+					TInputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerNext)),
+					TInputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerShuffle)),
+					TInputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerReset)),
+					FInputDataVertex(METASOUND_GET_PARAM_NAME(InputShuffleArray), InArrayDataTypeName, METASOUND_GET_PARAM_METADATA(InputShuffleArray)),
+					TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputShuffleSeed), -1),
+					TInputDataVertex<bool>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputAutoShuffle), true),
+					TInputDataVertex<bool>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputShuffleEnableSharedState), false)
+					},
+				FOutputVertexInterface{
+					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputTriggerOnNext)),
+					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputTriggerOnShuffle)),
+					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputTriggerOnResetSeed)),
+					FOutputDataVertex(METASOUND_GET_PARAM_NAME(OutputShuffledValue), InElementDataTypeName, METASOUND_GET_PARAM_METADATA(OutputShuffledValue), EVertexAccessType::Reference)
+				}
+			};
+		}
+
+		FNodeClassMetadata CreateArrayShuffleNodeClassMetadata(const FName& InArrayDataTypeName, const FName& InElementDataTypeName, const FText& InArrayDataTypeDisplayText)
+		{
+			const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("ArrayOpArrayShuffleDisplayNamePattern", "Shuffle ({0})", InArrayDataTypeDisplayText);
+			const FText NodeDescription = METASOUND_LOCTEXT("ArrayOpArrayShuffleDescription", "Output next element of a shuffled array on trigger.");
+
+			return MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(InArrayDataTypeName, ArrayShuffleOperatorName, NodeDisplayName, NodeDescription, CreateArrayShuffleNodeInterface(InArrayDataTypeName, InElementDataTypeName), ArrayShuffleNodeMajorVersion, ArrayShuffleNodeMinorVersion);
+		}
+	}
+
 	/**
 	* FArrayIndexShuffler
 	*/

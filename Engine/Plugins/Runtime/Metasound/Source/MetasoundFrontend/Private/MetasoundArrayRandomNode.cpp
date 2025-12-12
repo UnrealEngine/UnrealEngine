@@ -34,6 +34,51 @@ namespace Metasound
 			"State is shared with other nodes with the same input array data (by value) regardless of where the node is located. Useful for sharing state regardless of graph composition or between multiple nodes within a single MetaSound using the same input data. Input array type must implement a hash function.")
 	DEFINE_METASOUND_ENUM_END()
 
+	namespace ArrayRandomNodePrivate
+	{
+		const FLazyName ArrayRandomOperatorName{"Random Get"};
+		constexpr int32 ArrayRandomNodeMajorVersion = 1;
+		constexpr int32 ArrayRandomNodeMinorVersion = 1;
+
+		Frontend::FNodeClassRegistryKey CreateArrayRandomNodeClassRegistryKey(const FName& InArrayDataTypeName)
+		{
+			return Frontend::FNodeClassRegistryKey(EMetasoundFrontendClassType::External, MetasoundArrayNodesPrivate::CreateArrayNodeClassName(ArrayRandomOperatorName, InArrayDataTypeName), ArrayRandomNodeMajorVersion, ArrayRandomNodeMinorVersion);
+		}
+
+		FVertexInterface CreateArrayRandomNodeInterface(const FName& InArrayDataTypeName, const FName& InElementDataTypeName)
+		{
+			using namespace ArrayNodeRandomGetVertexNames;
+
+			return FVertexInterface {
+				FInputVertexInterface{
+					TInputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerNextValue)),
+					TInputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputTriggerResetSeed)),
+					FInputDataVertex(METASOUND_GET_PARAM_NAME(InputRandomArray), InArrayDataTypeName, METASOUND_GET_PARAM_METADATA(InputRandomArray)),
+					TInputDataVertex<TArray<float>>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputWeights)),
+					TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputSeed), -1),
+					TInputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputNoRepeatOrder), 1),
+					TInputDataVertex<bool>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputEnableSharedState), false),
+					TInputConstructorVertex<FEnumSharedStateBehaviorType>(METASOUND_GET_PARAM_NAME_AND_METADATA(InputSharedStateBehavior), (int32)ESharedStateBehaviorType::SameNodeInComposition)
+				},
+				FOutputVertexInterface{
+					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputTriggerOnNext)),
+					TOutputDataVertex<FTrigger>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputTriggerOnReset)),
+					FOutputDataVertex(METASOUND_GET_PARAM_NAME(ShuffleOutputValue), InElementDataTypeName, METASOUND_GET_PARAM_METADATA(ShuffleOutputValue), EVertexAccessType::Reference),
+					TOutputDataVertex<int32>(METASOUND_GET_PARAM_NAME_AND_METADATA(OutputIndex))
+				}
+			};
+		}
+
+		FNodeClassMetadata CreateArrayRandomNodeClassMetadata(const FName& InArrayDataTypeName, const FName& InElementDataTypeName, const FText& InArrayDataTypeDisplayText)
+		{
+			const FText NodeDisplayName = METASOUND_LOCTEXT_FORMAT("RandomArrayGetNode_OpDisplayNamePattern", "Random Get ({0})", InArrayDataTypeDisplayText);
+
+			const FText NodeDescription = METASOUND_LOCTEXT("RandomArrayGetNode_Description", "Randomly retrieve data from input array using the supplied weights.");
+
+			return MetasoundArrayNodesPrivate::CreateArrayNodeClassMetadata(InArrayDataTypeName, ArrayRandomOperatorName, NodeDisplayName, NodeDescription, CreateArrayRandomNodeInterface(InArrayDataTypeName, InElementDataTypeName), ArrayRandomNodeMajorVersion, ArrayRandomNodeMinorVersion);
+		}
+	}
+
 	FArrayRandomGet::FArrayRandomGet(int32 InSeed, int32 InMaxIndex, const TArray<float>& InWeights, int32 InNoRepeatOrder)
 	{
 		UpdateState(InSeed, InMaxIndex, InWeights, InNoRepeatOrder);

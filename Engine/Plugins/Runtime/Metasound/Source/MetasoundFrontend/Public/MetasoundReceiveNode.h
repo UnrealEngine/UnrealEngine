@@ -37,6 +37,9 @@ namespace Metasound
 
 	namespace ReceiveNodePrivate
 	{
+		UE_INTERNAL
+		METASOUNDFRONTEND_API Frontend::FNodeClassRegistryKey CreateNodeClassRegistryKey(const FName& InDataTypeName);
+
 		template<typename TDataType>
 		class TReceiverOperator : public TExecutableOperator<TReceiverOperator<TDataType>>
 		{

@@ -84,6 +84,8 @@ namespace Metasound::Frontend
 #if WITH_EDITORONLY_DATA
 		virtual bool RegisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) override;
 		virtual bool UnregisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) override;
+		virtual FName GetOwningPluginName(const FNodeClassRegistryKey& InKey) const override;
+		virtual FName GetOwningModuleName(const FNodeClassRegistryKey& InKey) const override;
 
 		virtual bool RegisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) override;
 		virtual bool RegisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) override;
@@ -99,8 +101,10 @@ namespace Metasound::Frontend
 		virtual bool IsNodeRegistered(const FNodeClassRegistryKey& InKey) const override;
 		virtual bool IsGraphRegistered(const FGraphRegistryKey& InKey) const override;
 
-		virtual bool RegisterConversionNode(const FConverterNodeClassRegistryKey& InNodeKey, const FConverterNodeInfo& InNodeInfo) override;
+		virtual bool RegisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FConverterNodeInfo& InNodeInfo) override;
+		virtual bool UnregisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FNodeClassRegistryKey& InNodeKey) override;
 
+		UE_DEPRECATED(5.8, "Use Metasound::Frontend::ISearchEngine instead.")
 		virtual void IterateRegistry(FIterateMetasoundFrontendClassFunction InIterFunc, EMetasoundFrontendClassType InClassType = EMetasoundFrontendClassType::Invalid) const override;
 
 		// Find Frontend class data.

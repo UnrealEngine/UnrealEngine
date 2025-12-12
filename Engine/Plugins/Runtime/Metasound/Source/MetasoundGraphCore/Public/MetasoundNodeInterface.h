@@ -144,8 +144,8 @@ namespace Metasound
 		UE_API FNodeClassMetadata(const FNodeClassMetadata& InOther);
 		UE_API FNodeClassMetadata(
 			FNodeClassName InClassName,
-			int32 InMajorVersion = -1,
-			int32 InMinorVersion = -1,
+			int32 InMajorVersion,
+			int32 InMinorVersion,
 			FText InDisplayName = { },
 			FText InDescription = { },
 			FString InAuthor = { },

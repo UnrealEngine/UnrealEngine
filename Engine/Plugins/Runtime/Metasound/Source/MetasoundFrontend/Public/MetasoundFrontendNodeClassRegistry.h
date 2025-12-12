@@ -343,6 +343,12 @@ namespace Metasound::Frontend
 		
 		/** Unregister a node migration from one plugin and/or module to another. This should be used during module shutdown. */
 		virtual bool UnregisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) = 0;
+
+		/** Name of the plugin registering this node. */
+		virtual FName GetOwningPluginName(const FNodeClassRegistryKey& InKey) const = 0;
+		
+		/** Name of the module registering this node. */
+		virtual FName GetOwningModuleName(const FNodeClassRegistryKey& InKey) const = 0;
 #endif
 
 		/** Returns true if the provided registry key corresponds to a valid registered node. */
@@ -356,6 +362,7 @@ namespace Metasound::Frontend
 		virtual bool IsNodeNative(const FNodeClassRegistryKey& InKey) const { return false; }
 
 		// Iterates class types in registry.  If InClassType is set to a valid class type (optional), only iterates classes of the given type
+		UE_DEPRECATED(5.8, "This will be used internally only due to thread safety issues. Use Metasound::Frontend::ISearchEngine instead.")
 		virtual void IterateRegistry(FIterateMetasoundFrontendClassFunction InIterFunc, EMetasoundFrontendClassType InClassType = EMetasoundFrontendClassType::Invalid) const = 0;
 
 		// Query for MetaSound Frontend document objects.
@@ -401,7 +408,11 @@ namespace Metasound::Frontend
 		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
 		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, Metasound::FDefaultNamedVertexWithLiteralNodeConstructorParams&&) const { return nullptr; }
 
-		virtual bool RegisterConversionNode(const FConverterNodeClassRegistryKey& InNodeKey, const FConverterNodeClassInfo& InNodeInfo) = 0;
+		/** Registers a node as a converter node */
+		virtual bool RegisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FConverterNodeClassInfo& InNodeInfo) = 0;
+		
+		/** Unregisters a node as a converter node */
+		virtual bool UnregisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FNodeClassRegistryKey& InNodeKey) = 0;
 
 		// Returns a list of possible nodes to use to convert from FromDataType to ToDataType.
 		// Returns an empty array if none are available.

@@ -188,7 +188,6 @@ namespace Metasound::Frontend
 		};
 
 		UE_API bool RegisterNodeInternal(TUniquePtr<INodeClassRegistryEntry>&& InEntry);
-		UE_API bool UnregisterNodeInternal(const FNodeClassMetadata& InMetadata);
 	} // namespace NodeRegistrationPrivate
 
 	template<typename TNodeType, typename ConfigurationType=void>
@@ -241,14 +240,20 @@ namespace Metasound::Frontend
 		return RegisterNode<TNodeType, ConfigurationType>(FModuleInfo{});
 	}
 
+	/** Unregister a node using a registry key. */
+	UE_API bool UnregisterNode(const FNodeClassRegistryKey& InRegistryKey, const FModuleInfo& InOwningModuleInfo);
+	
+	/** Unregister a node using FNodeClassMetadata. */
+	UE_API bool UnregisterNode(const FNodeClassMetadata& InMetadata, const FModuleInfo& InOwningModuleInfo);
 
+	/** Unregister a node by node template param. */
 	template<typename TNodeType>
 	bool UnregisterNode(const FModuleInfo& InOwningModuleInfo)
 	{
 		using namespace NodeRegistrationPrivate;
 		if constexpr(TIsCreateNodeClassMetadataDeclared<TNodeType>::Value)
 		{
-			return UnregisterNodeInternal(TNodeType::CreateNodeClassMetadata());
+			return UnregisterNode(FNodeClassRegistryKey{TNodeType::CreateNodeClassMetadata()}, InOwningModuleInfo);
 		}
 		else
 		{
@@ -257,7 +262,7 @@ namespace Metasound::Frontend
 			// Register a node using a prototype node.
 			FNodeInitData InitData;
 			TUniquePtr<Metasound::INode> Node = MakeUnique<TNodeType>(InitData);
-			return UnregisterNodeInternal(Node->GetMetadata());
+			return UnregisterNode(Node->GetMetadata(), InOwningModuleInfo);
 		}
 	}
 

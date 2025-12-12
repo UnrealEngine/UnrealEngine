@@ -37,6 +37,15 @@ namespace Metasound
 
 		int32 GetCurrentMinorVersion() { return 0; }
 	}
+
+	namespace ReceiveNodePrivate
+	{
+		Frontend::FNodeClassRegistryKey CreateNodeClassRegistryKey(const FName& InDataTypeName)
+		{
+			using namespace ReceiveNodeInfo;
+			return Frontend::FNodeClassRegistryKey{EMetasoundFrontendClassType::External, GetClassNameForDataType(InDataTypeName), GetCurrentMajorVersion(), GetCurrentMinorVersion()};
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

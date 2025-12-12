@@ -120,9 +120,30 @@ namespace Metasound::Frontend
 			return bSuccessfullyRegisteredNode;
 		}
 
-		bool UnregisterNodeInternal(const FNodeClassMetadata& InMetadata)
+	}
+
+	bool UnregisterNode(const FNodeClassRegistryKey& InRegistryKey, const FModuleInfo& InModuleInfo)
+	{
+		INodeClassRegistry& Registry = INodeClassRegistry::GetChecked();
+
+#if WITH_EDITORONLY_DATA && !UE_BUILD_SHIPPING
+		if (Registry.IsNodeRegistered(InRegistryKey))
 		{
-			return INodeClassRegistry::Get()->UnregisterNode(FNodeClassRegistryKey(InMetadata));
+			/** Check that the module info used to register the node matches the module
+			* info that is used to unregister the node. */
+			const FName ExpectedPlugin = Registry.GetOwningPluginName(InRegistryKey);
+			const FName ExpectedModule = Registry.GetOwningModuleName(InRegistryKey);
+			const bool bIsMatchingModuleInfo = (InModuleInfo.PluginName == ExpectedPlugin) && (InModuleInfo.ModuleName == ExpectedModule);
+
+			UE_CLOG(!bIsMatchingModuleInfo, LogMetaSound, Error, TEXT("Owning Module Info does not match between registration and unregistration of node %s. Expected unregistration to come from plugin %s and module %s, but encountered it from plugin %s and module %s"), *InRegistryKey.ToString(), *ExpectedPlugin.ToString(), *ExpectedModule.ToString(), *InModuleInfo.PluginName.ToString(), *InModuleInfo.ModuleName.ToString());
 		}
+#endif
+
+		return Registry.UnregisterNode(InRegistryKey);
+	}
+
+	bool UnregisterNode(const FNodeClassMetadata& InMetadata, const FModuleInfo& InModuleInfo)
+	{
+		return UnregisterNode(FNodeClassRegistryKey(InMetadata), InModuleInfo);
 	}
 }
