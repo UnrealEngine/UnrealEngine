@@ -34,6 +34,7 @@ struct FToolBuilderState;
 class USkeletonModifier;
 class UGeometrySelectionManager;
 class UModelingSelectionInteraction;
+class UInteractiveCommand;
 
 namespace UE
 {
@@ -263,4 +264,7 @@ private:
 	void InitializeGeometrySelectionSystems();
 	void PopulateViewportToolbar();
 	void RemoveViewportToolbarExtensions();
+	
+	UPROPERTY(NonTransactional)
+	TArray<TObjectPtr<UInteractiveCommand>> ModelingModeCommands;
 };
