@@ -18,7 +18,7 @@ namespace UE::AIAssistant
 
 	FToolCallContent MakeToolCallContent(
 		FString Name,
-		FString ArgumentsRawJson,
+		FString JsonArguments,
 		TOptional<TTuple<int, int>> MessageAndToolCallIndex);
 
 	FMessage MakeAgentToolCallMessage(int Index, const TArray<FToolCallContent>& ToolCalls);

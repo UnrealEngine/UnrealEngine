@@ -278,12 +278,12 @@ namespace UE::AIAssistant
 		{
 			FString ErrorMessage = FString::Printf(
 				TEXT("Tool call '%s' with arguments '%s' requires a response but has no ID"),
-				*Name, *ToolCall.ArgumentsRawJson);
+				*Name, *ToolCall.JsonArguments);
 			return MakeFulfilledPromise<TValueOrError<void, FString>>(
 				MakeError(ErrorMessage)).GetFuture();
 		}
 		// Execute the tool and add the response to the conversation when the tool call completes.
-		return ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson).Next(
+		return ToolsetRegistry.ExecuteTool(Name, ToolCall.JsonArguments).Next(
 			[WeakThis = SharedThis(this).ToWeakPtr(), Name, ToolCallId](
 				const TValueOrError<FString, FString>& ToolResult) -> TValueOrError<void, FString>
 			{

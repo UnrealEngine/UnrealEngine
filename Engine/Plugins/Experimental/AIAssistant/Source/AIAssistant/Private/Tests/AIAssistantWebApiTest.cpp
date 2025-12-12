@@ -4,8 +4,6 @@
 #include "Containers/UnrealString.h"
 #include "Internationalization/Regex.h"
 #include "Misc/AutomationTest.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
 #include "Templates/Tuple.h"
 
 #include "AIAssistantFakeWebApi.h"
@@ -64,6 +62,71 @@ namespace UE::AIAssistant
 	};
 }
 
+BEGIN_DEFINE_SPEC(AIAssistantWebApiTextMessageContent, "AI.Assistant.WebApi.TextMessageContent",
+	AIAssistantTest::Flags)
+	FTextMessageContent Message;
+	FTextMessageContent Markdown;
+END_DEFINE_SPEC(AIAssistantWebApiTextMessageContent)
+
+void AIAssistantWebApiTextMessageContent::Define()
+{
+	BeforeEach([this]
+		{
+			Message.Text = TEXT("Hello");
+			Message.Format.Reset();
+
+			Markdown.Text = TEXT("Hello");
+			Markdown.Format = FString(TEXT("markdown"));
+		});
+
+	Describe("Equality operator", [this]
+		{
+			It("returns true when the object is identical", [this]
+				{
+					FTextMessageContent Same;
+					Same.Text = TEXT("Hello");
+					Same.Format.Reset();
+					// Intentional self-compare in test.
+					TestTrue(TEXT("Message should be equal to itself"), Message == Message); //-V501
+					TestTrue(TEXT("Messages with same Text and unset Format should be equal"), Message == Same);
+				});
+			It("returns false when text is different", [this]
+				{
+					FTextMessageContent DifferentText;
+					DifferentText.Text = TEXT("Different");
+					DifferentText.Format.Reset();
+					TestFalse(TEXT("Messages with different Text should not be equal"), Message == DifferentText);
+				});
+			It("returns true when formats are present and identical", [this]
+				{
+					FTextMessageContent MarkdownSame;
+					MarkdownSame.Text = TEXT("Hello");
+					MarkdownSame.Format = FString(TEXT("markdown"));
+					TestTrue(TEXT("Messages with same Text and same Format should be equal"),
+						Markdown == MarkdownSame);
+				});
+			It("returns false when formats are present and different", [this]
+				{
+					FTextMessageContent Plain;
+					Plain.Text = TEXT("Hello");
+					Plain.Format = FString(TEXT("plain"));
+					TestFalse(TEXT("Messages with same Text but different Format should not be equal"),
+						Markdown == Plain);
+				});
+			It("treats unset formats as equal to 'markdown'", [this]
+				{
+					FTextMessageContent WithoutFormat;
+					WithoutFormat.Text = TEXT("Hello");
+					WithoutFormat.Format.Reset();
+
+					TestTrue(TEXT("Messages with absent Format should be treated as markdown"),
+						Markdown == WithoutFormat);
+					TestTrue(TEXT("Messages with absent Format should be treated as markdown"),
+						WithoutFormat == Markdown);
+				});
+		});
+}
+
 BEGIN_DEFINE_SPEC(AIAssistantWebApiToolCallContent, "AI.Assistant.WebApi.ToolCallContent",
 	AIAssistantTest::Flags)
 	FToolCallContent ToolCall;
@@ -75,63 +138,106 @@ void AIAssistantWebApiToolCallContent::Define()
 	BeforeEach([this]
 		{
 			ToolCall.Name = TEXT("agent_status");
-			ToolCall.ArgumentsRawJson = TEXT(R"json({"foo": 1})json");
+			ToolCall.JsonArguments = TEXT(R"json({"foo": 1})json");
 			ToolCall.ToolCallId.Reset();
 			ToolCall.ResponseRequired.Reset();
 
 			WithIdAndResponse.Name = TEXT("agent_status");
-			WithIdAndResponse.ArgumentsRawJson = TEXT(R"json({"foo": 1})json");
+			WithIdAndResponse.JsonArguments = TEXT(R"json({"foo": 1})json");
 			WithIdAndResponse.ToolCallId = TEXT("ToolCall1-0");
 			WithIdAndResponse.ResponseRequired = true;
 		});
 
-	Describe("JSON Serialization", [this]
-	{
-		It("parses arguments as a JSON object and stores it as a raw json string", [this]
+	Describe("Equality operator", [this]
 		{
-			const FString Input = TEXT(R"json(
-			{
-				"name": "agent_status",
-				"arguments": {"foo":1,"bar":true,"nested":{"x":"y"}}
-			})json");
-			FToolCallContent Content;
-			const bool bParsedOk = Content.FromJson(Input);
-			TestTrue(TEXT("FromJson should succeed"), bParsedOk);
-			TestEqual(TEXT("Name parsed"), Content.Name, FString(TEXT("agent_status")));
-			TestEqual(
-				TEXT("ArgumentsRawJson preserved as-is"),
-				Content.ArgumentsRawJson,
-				TEXT(R"json({"foo":1,"bar":true,"nested":{"x":"y"}})json"));
-		});
+			It("returns true when the object is identical", [this]
+				{
+					FToolCallContent ToolCallSame;
+					ToolCallSame.Name = TEXT("agent_status");
+					ToolCallSame.JsonArguments = TEXT(R"json({"foo": 1})json");
+					ToolCallSame.ToolCallId.Reset();
+					ToolCallSame.ResponseRequired.Reset();
+					// Intentional self-compare in test.
+					TestTrue(TEXT("Tool call should be equal to itself"), ToolCall == ToolCall); //-V501
+					TestTrue(TEXT("Tool calls with same fields and unset optionals should be equal"),
+						ToolCall == ToolCallSame);
+				});
+			It("returns false when the name is different", [this]
+				{
+					FToolCallContent DifferentName;
+					DifferentName.Name = TEXT("other_tool");
+					DifferentName.JsonArguments = TEXT(R"json({"foo": 1})json");
+					DifferentName.ToolCallId.Reset();
+					DifferentName.ResponseRequired.Reset();
+					TestFalse(TEXT("Tool calls with different Name should not be equal"),
+						ToolCall == DifferentName);
+				});
+			It("returns false when the JsonArguments are different", [this]
+				{
+					FToolCallContent DifferentArguments;
+					DifferentArguments.Name = TEXT("agent_status");
+					DifferentArguments.JsonArguments = TEXT(R"json({"foo": 2})json");
+					DifferentArguments.ToolCallId.Reset();
+					DifferentArguments.ResponseRequired.Reset();
+					TestFalse(TEXT("Tool calls with different JsonArguments should not be equal"),
+						ToolCall == DifferentArguments);
+				});
+			It("returns true when the ToolCallId and ResponseRequired are set", [this]
+				{
+					FToolCallContent WithIdAndResponseSame;
+					WithIdAndResponseSame.Name = TEXT("agent_status");
+					WithIdAndResponseSame.JsonArguments = TEXT(R"json({"foo": 1})json");
+					WithIdAndResponseSame.ToolCallId = TEXT("ToolCall1-0");
+					WithIdAndResponseSame.ResponseRequired = true;
+					TestTrue(TEXT("Tool calls with same ToolCallId and ResponseRequired should be equal"),
+						WithIdAndResponse == WithIdAndResponseSame);
+				});
+			It("returns false when the ToolCallIds are different", [this]
+				{
+					FToolCallContent DifferentToolCallId;
+					DifferentToolCallId.Name = TEXT("agent_status");
+					DifferentToolCallId.JsonArguments = TEXT(R"json({"foo": 1})json");
+					DifferentToolCallId.ToolCallId = TEXT("ToolCall1-1");
+					DifferentToolCallId.ResponseRequired = true;
+					TestFalse(TEXT("Tool calls with different ToolCallId should not be equal"),
+						WithIdAndResponse == DifferentToolCallId);
+				});
+			It("returns false when the ResponseRequireds are different", [this]
+				{
+					FToolCallContent DifferentResponseRequired;
+					DifferentResponseRequired.Name = TEXT("agent_status");
+					DifferentResponseRequired.JsonArguments = TEXT(R"json({"foo": 1})json");
+					DifferentResponseRequired.ToolCallId = TEXT("ToolCall1-0");
+					DifferentResponseRequired.ResponseRequired = false;
+					TestFalse(TEXT("Tool calls with different ResponseRequired should not be equal"),
+						WithIdAndResponse == DifferentResponseRequired);
+				});
+			It("returns false when one ResponseRequired is set and the other is absent", [this]
+				{
+					FToolCallContent WithResponseRequired;
+					WithResponseRequired.Name = TEXT("agent_status");
+					WithResponseRequired.JsonArguments = TEXT(R"json({"foo": 1})json");
+					WithResponseRequired.ToolCallId.Reset();
+					WithResponseRequired.ResponseRequired = true;
 
-		It("emits arguments as a raw json string", [this]
-		{
-			// Now serialize it back and verify the JSON type is Object, not String.
-			const FString Json = ToolCall.ToJson();
-			TSharedPtr<FJsonObject> Object;
-			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Json);
-			if (!TestTrue(
-				TEXT("Serialized output should be valid JSON object"),
-				FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
-			{
-				return;
-			}
-			const TSharedPtr<FJsonValue> Arguments = Object->TryGetField(TEXT("arguments"));
-			if (!TestTrue(TEXT("'arguments' field should exist"), Arguments.IsValid()))
-			{
-				return;
-			}
-			TestEqual(
-				TEXT("'arguments' should be a JSON object (not a string)"),
-				Arguments->Type, EJson::Object);
-			const TSharedPtr<FJsonObject> ArgumentsObject = Arguments->AsObject();
-			if (!TestTrue(TEXT("'arguments' object should be valid"), ArgumentsObject.IsValid()))
-			{
-				return;
-			}
-			TestEqual(TEXT("foo == 1"), ArgumentsObject->GetIntegerField(TEXT("foo")), 1);
+					FToolCallContent WithoutResponseRequired = WithResponseRequired;
+					WithoutResponseRequired.ResponseRequired.Reset();
+
+					TestFalse(
+						TEXT("Presence/absence of ResponseRequired should affect equality"),
+						WithResponseRequired == WithoutResponseRequired);
+				});
+			It("returns false when one ToolCallId is set and the other is absent", [this]
+				{
+					FToolCallContent WithIdOnly;
+					WithIdOnly.Name = TEXT("agent_status");
+					WithIdOnly.JsonArguments = TEXT(R"json({"foo": 1})json");
+					WithIdOnly.ToolCallId = TEXT("ToolCall1-0");
+					WithIdOnly.ResponseRequired.Reset();
+					TestFalse(TEXT("Presence/absence of ToolCallId should affect equality"),
+						WithIdOnly == ToolCall);
+				});
 		});
-	});
 }
 
 
@@ -146,64 +252,204 @@ void AIAssistantWebApiToolResponseContent::Define()
 		{
 			Response.ToolCallId = TEXT("ToolCall1-0");
 			Response.Name = TEXT("agent_status");
-			Response.ResponseRawJson = TEXT(R"json({"ok": true})json");
+			Response.JsonResponse = TEXT(R"json({"ok": true})json");
 			Response.Success.Reset();
 			Response.ErrorMessage.Reset();
 		});
 
-	Describe("JSON Serialization", [this]
-	{
-		It("parses response as a JSON object and stores it as a raw json string", [this]
+	Describe("Equality operator", [this]
 		{
-			const FString Input = TEXT(R"json(
-			{
-				"toolCallId": "ToolCall1-0",
-				"name": "agent_status",
-				"response": {"ok":true}
-			})json");
+			It("returns true when the object is identical", [this]
+				{
+					FToolResponseContent ResponseSame;
+					ResponseSame.ToolCallId = TEXT("ToolCall1-0");
+					ResponseSame.Name = TEXT("agent_status");
+					ResponseSame.JsonResponse = TEXT(R"json({"ok": true})json");
+					ResponseSame.Success.Reset();
+					ResponseSame.ErrorMessage.Reset();
+					
+					// Intentional self-compare in test.
+					TestTrue(TEXT("Tool response should be equal to itself"), Response == Response); //-V501
+					TestTrue(TEXT("Tool responses with same basic fields and unset optionals should be equal"),
+						Response == ResponseSame);
+				});
+			It("returns false when the ToolCallId differs", [this]
+				{
+					FToolResponseContent DifferentToolCallId;
+					DifferentToolCallId.ToolCallId = TEXT("ToolCall1-1");
+					DifferentToolCallId.Name = TEXT("agent_status");
+					DifferentToolCallId.JsonResponse = TEXT(R"json({"ok": true})json");
+					DifferentToolCallId.Success.Reset();
+					DifferentToolCallId.ErrorMessage.Reset();
+					TestFalse(TEXT("Tool responses with different ToolCallId should not be equal"),
+						Response == DifferentToolCallId);
+				});
+			It("returns false when the name differs", [this]
+				{
+					FToolResponseContent DifferentName;
+					DifferentName.ToolCallId = TEXT("ToolCall1-0");
+					DifferentName.Name = TEXT("other_tool");
+					DifferentName.JsonResponse = TEXT(R"json({"ok": true})json");
+					DifferentName.Success.Reset();
+					DifferentName.ErrorMessage.Reset();
+					TestFalse(TEXT("Tool responses with different Name should not be equal"),
+						Response == DifferentName);
+				});
+			It("returns false when the JsonResponse differs", [this]
+				{
+					FToolResponseContent DifferentJson;
+					DifferentJson.ToolCallId = TEXT("ToolCall1-0");
+					DifferentJson.Name = TEXT("agent_status");
+					DifferentJson.JsonResponse = TEXT(R"json({"ok": false})json");
+					DifferentJson.Success.Reset();
+					DifferentJson.ErrorMessage.Reset();
+					TestFalse(TEXT("Tool responses with different JsonResponse should not be equal"),
+						Response == DifferentJson);
+				});
+			It("returns true because it treats unset Success value as true", [this]
+				{
+					FToolResponseContent SuccessTrue;
+					SuccessTrue.ToolCallId = TEXT("ToolCall1-0");
+					SuccessTrue.Name = TEXT("agent_status");
+					SuccessTrue.JsonResponse = TEXT(R"json({"ok": true})json");
+					SuccessTrue.Success = true;
+					SuccessTrue.ErrorMessage.Reset();
+					TestTrue(TEXT("Tool responses with unset Success and a Success set to true should be equal"),
+						Response == SuccessTrue);
 
-			FToolResponseContent Content;
-			const bool bParsedOk = Content.FromJson(Input);
-			TestTrue(TEXT("FromJson should succeed"), bParsedOk);
+					FToolResponseContent SuccessTrueSame = SuccessTrue;
+					TestTrue(TEXT("Tool responses with same Success and ErrorMessage should be equal"),
+						SuccessTrue == SuccessTrueSame);
+				});
+			It("returns false when Success does not match", [this]
+				{
+					FToolResponseContent SuccessTrue;
+					SuccessTrue.ToolCallId = TEXT("ToolCall1-0");
+					SuccessTrue.Name = TEXT("agent_status");
+					SuccessTrue.JsonResponse = TEXT(R"json({"ok": true})json");
+					SuccessTrue.Success = true;
+					SuccessTrue.ErrorMessage.Reset();
 
-			TestEqual(TEXT("ToolCallId parsed"), Content.ToolCallId, FString(TEXT("ToolCall1-0")));
-			TestEqual(TEXT("Name parsed"), Content.Name, FString(TEXT("agent_status")));
+					FToolResponseContent SuccessFalse;
+					SuccessFalse.ToolCallId = TEXT("ToolCall1-0");
+					SuccessFalse.Name = TEXT("agent_status");
+					SuccessFalse.JsonResponse = TEXT(R"json({"ok": true})json");
+					SuccessFalse.Success = false;
+					SuccessFalse.ErrorMessage.Reset();
+					TestFalse(TEXT("Tool responses with different Success should not be equal"),
+						Response == SuccessFalse);
+					TestFalse(TEXT("Tool responses with different Success should not be equal"),
+						SuccessTrue == SuccessFalse);
+				});
+			It("returns true with identical ErrorMessages", [this]
+				{
+					FToolResponseContent WithError;
+					WithError.ToolCallId = TEXT("ToolCall1-0");
+					WithError.Name = TEXT("agent_status");
+					WithError.JsonResponse = TEXT(R"json({"ok": false})json");
+					WithError.Success = false;
+					WithError.ErrorMessage = FString(TEXT("error"));
+					
+					FToolResponseContent WithErrorSame = WithError;
 
-			// Raw field should be stored as JSON text (object), not a quoted JSON string.
-			TestEqual(
-				TEXT("ResponseRawJson preserved as-is"),
-				Content.ResponseRawJson,
-				TEXT(R"json({"ok":true})json"));
+					TestTrue(TEXT("Tool responses with same ErrorMessage should be equal"),
+						WithError == WithErrorSame);
+				});
+			It("returns false when error messages differ", [this]
+				{
+					FToolResponseContent WithError;
+					WithError.ToolCallId = TEXT("ToolCall1-0");
+					WithError.Name = TEXT("agent_status");
+					WithError.JsonResponse = TEXT(R"json({"ok": false})json");
+					WithError.Success = false;
+					WithError.ErrorMessage = FString(TEXT("error"));
+
+					FToolResponseContent DifferentError = WithError;
+					DifferentError.ErrorMessage = FString(TEXT("other error"));
+					
+					TestFalse(TEXT("Tool responses with different ErrorMessage should not be equal"),
+						WithError == DifferentError);
+				});
 		});
-
-		It("emits response as a raw json string", [this]
-		{
-			// Now serialize it back and verify the JSON type is Object, not String.
-			const FString Output = Response.ToJson();
-			TSharedPtr<FJsonObject> Object;
-			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Output);
-			if (!TestTrue(
-				TEXT("Serialized output should be valid JSON object"),
-				FJsonSerializer::Deserialize(Reader, Object) && Object.IsValid()))
-			{
-				return;
-			}
-			const TSharedPtr<FJsonValue> ResponseField = Object->TryGetField(TEXT("response"));
-			if (!TestTrue(TEXT("'response' field should exist"), ResponseField.IsValid()))
-			{
-				return;
-			}
-			TestEqual(TEXT("'response' should be a JSON object (not a string)"),
-				ResponseField->Type, EJson::Object);
-			const TSharedPtr<FJsonObject> ResponseObject = ResponseField->AsObject();
-			if (!TestTrue(TEXT("'response' object should be valid"), ResponseObject.IsValid()))
-			{
-				return;
-			}
-			TestTrue(TEXT("ok == true"), ResponseObject->GetBoolField(TEXT("ok")));
-		});
-	});
 }
+
+
+BEGIN_DEFINE_SPEC(AIAssistantWebApiMessageContent, "AI.Assistant.WebApi.MessageContent",
+	AIAssistantTest::Flags)
+	FTextMessageContent HelloText;
+	FMessageContent TextContent;
+END_DEFINE_SPEC(AIAssistantWebApiMessageContent)
+
+void AIAssistantWebApiMessageContent::Define()
+{
+	BeforeEach([this]
+		{
+			HelloText.Text = TEXT("Hello");
+			HelloText.Format.Reset();
+
+			TextContent.ContentType = EMessageContentType::Text;
+			TextContent.bVisibleToUser = true;
+			TextContent.Content.Emplace<FTextMessageContent>(HelloText);
+		});
+
+	Describe("Equality operator", [this]
+		{
+			It("returns true when the object is identical", [this]
+				{
+					FMessageContent TextContentSame;
+					TextContentSame.ContentType = EMessageContentType::Text;
+					TextContentSame.bVisibleToUser = true;
+					TextContentSame.Content.Emplace<FTextMessageContent>(HelloText);
+					
+					// Intentional self-compare in test.
+					TestTrue(TEXT("Message content should be equal to itself"),
+						TextContent == TextContent); //-V501
+					TestTrue(TEXT("Message contents with same Text variant and visibility should be equal"),
+						TextContent == TextContentSame);
+				});
+			It("returns false when text is different", [this]
+				{
+					FTextMessageContent DifferentText;
+					DifferentText.Text = TEXT("Different");
+					DifferentText.Format.Reset();
+
+					FMessageContent DifferentTextContent;
+					DifferentTextContent.ContentType = EMessageContentType::Text;
+					DifferentTextContent.bVisibleToUser = true;
+					DifferentTextContent.Content.Emplace<FTextMessageContent>(DifferentText);
+
+					TestFalse(TEXT("Message contents with different Text should not be equal"),
+						TextContent == DifferentTextContent);
+				});
+			It("returns false when visibility is different", [this]
+				{
+					FMessageContent DifferentVisibility;
+					DifferentVisibility.ContentType = EMessageContentType::Text;
+					DifferentVisibility.bVisibleToUser = false;
+					DifferentVisibility.Content.Emplace<FTextMessageContent>(HelloText);
+
+					TestFalse(TEXT("Message contents with different visibility should not be equal"),
+						TextContent == DifferentVisibility);
+				});
+			It("returns false when the content type is different", [this]
+				{
+					FToolCallContent ToolCall;
+					ToolCall.Name = TEXT("tool");
+					ToolCall.JsonArguments = TEXT(R"json({})json");
+					ToolCall.ToolCallId.Reset();
+					ToolCall.ResponseRequired.Reset();
+
+					FMessageContent ToolCallContent;
+					ToolCallContent.ContentType = EMessageContentType::ToolCall;
+					ToolCallContent.bVisibleToUser = false;
+					ToolCallContent.Content.Emplace<FToolCallContent>(ToolCall);
+
+					TestFalse(TEXT("Message contents with different ContentType should not be equal"),
+						TextContent == ToolCallContent);
+				});
+		});
+}
+
 
 BEGIN_DEFINE_SPEC(AIAssistantWebApiMessageId, "AI.Assistant.WebApi.MessageId",
 	AIAssistantTest::Flags)
@@ -266,6 +512,100 @@ void AIAssistantWebApiMessageId::Define()
 		});
 }
 
+BEGIN_DEFINE_SPEC(AIAssistantWebApiMessage, "AI.Assistant.WebApi.Message", AIAssistantTest::Flags)
+	FMessage Message;
+END_DEFINE_SPEC(AIAssistantWebApiMessage)
+
+void AIAssistantWebApiMessage::Define()
+{
+	BeforeEach([this]
+		{
+			Message = MakeAgentTextMessage(1, TEXT("Hello"));
+		});
+
+	Describe("Equality operator", [this]
+		{
+			It("returns true when the object is identical", [this]
+				{
+					FMessage MessageSame = MakeAgentTextMessage(1, TEXT("Hello"));
+					// Intentional self-compare in test.
+					TestTrue(TEXT("Message should be equal to itself"), Message == Message); //-V501
+					TestTrue(TEXT("Messages created with same helper parameters should be equal"),
+						Message == MessageSame);
+				});
+
+			It("returns false when the MessageId differs", [this]
+				{
+					FMessage DifferentMessageId = MakeAgentTextMessage(2, TEXT("Hello"));
+					TestFalse(TEXT("Messages with different MessageId should not be equal"),
+						Message == DifferentMessageId);
+				});
+
+			It("returns false when a present MessageId is compared to an absent MessageId", [this]
+				{
+					FMessage NoMessageId = MakeAgentTextMessage(1, TEXT("Hello"));
+					NoMessageId.MessageId.Reset();
+
+					TestFalse(TEXT("Messages differing by presence/absence of MessageId should not be equal"),
+						Message == NoMessageId);
+				});
+
+			It("returns false when the roles differ", [this]
+				{
+					FMessage DifferentRole = MakeTextMessage(EMessageRole::User, TEXT("Hello"));
+					DifferentRole.MessageId = MakeMessageId(1);
+					TestFalse(TEXT("Messages with different MessageRole should not be equal"),
+						Message == DifferentRole);
+				});
+
+			It("returns false when the text content differs", [this]
+				{
+					FMessage DifferentText = MakeAgentTextMessage(1, TEXT("Other text"));
+					TestFalse(TEXT("Messages with different text content should not be equal"),
+						Message == DifferentText);
+				});
+
+			It("returns false when the content count differs", [this]
+				{
+					FMessage ExtraContent = MakeAgentTextMessage(1, TEXT("Hello"));
+					// Add an extra content entry so the counts differ
+					ExtraContent.MessageContent.Add(Message.MessageContent[0]);
+
+					TestFalse(TEXT("Messages with different number of MessageContents should not be equal"),
+						Message == ExtraContent);
+				});
+
+			It("returns true when the date matches", [this]
+				{
+					FMessage WithDate = MakeAgentTextMessage(1, TEXT("Hello"));
+					WithDate.Date = FDateTime(2024, 1, 1);
+					FMessage WithDateSame = MakeAgentTextMessage(1, TEXT("Hello"));
+					WithDateSame.Date = FDateTime(2024, 1, 1);
+					TestTrue(TEXT("Messages with same Date should be equal"), WithDate == WithDateSame);
+				});
+
+			It("returns false when the date differs", [this]
+				{
+					FMessage WithDate = MakeAgentTextMessage(1, TEXT("Hello"));
+					WithDate.Date = FDateTime(2024, 1, 1);
+					FMessage DifferentDate = MakeAgentTextMessage(1, TEXT("Hello"));
+					DifferentDate.Date = FDateTime(2024, 1, 2);
+					TestFalse(TEXT("Messages with different Date should not be equal"),
+						WithDate == DifferentDate);
+				});
+
+			It("returns false when one date is set and the other is absent", [this]
+				{
+					FMessage WithDate = MakeAgentTextMessage(1, TEXT("Hello"));
+					WithDate.Date = FDateTime(2024, 1, 1);
+					FMessage DateUnset = MakeAgentTextMessage(1, TEXT("Hello"));
+					DateUnset.Date.Reset();
+					TestFalse(TEXT("Messages differing by presence/absence of Date should not be equal"),
+						WithDate == DateUnset);
+				});
+		});
+}
+
 BEGIN_DEFINE_SPEC(AIAssistantWebApiConversationId, "AI.Assistant.WebApi.ConversationId",
 	AIAssistantTest::Flags)
 	FConversationId ConversationId;
@@ -319,6 +659,259 @@ void AIAssistantWebApiConversationId::Define()
 
 					TestNotEqual(TEXT("Different ConversationId value should produce different hash"),
 						Hash, HashDifferent);
+				});
+		});
+}
+
+BEGIN_DEFINE_SPEC(AIAssistantWebApiConversationDescriptor,
+	"AI.Assistant.WebApi.ConversationDescriptor", AIAssistantTest::Flags)
+	FConversationDescriptor Descriptor;
+	FConversationDescriptor DescriptorWithConversationId;
+END_DEFINE_SPEC(AIAssistantWebApiConversationDescriptor)
+
+void AIAssistantWebApiConversationDescriptor::Define()
+{
+	BeforeEach([this]
+		{
+			// Base descriptor without ConversationId
+			Descriptor.ConversationId.Reset();
+			Descriptor.DisplayName = TEXT("My Conversation");
+			Descriptor.Labels = { TEXT("red"), TEXT("blue") };
+			Descriptor.CreatedAt = FDateTime(2000, 1, 1);
+			Descriptor.UpdatedAt = FDateTime(2025, 1, 1);
+
+			// Descriptor with ConversationId
+			DescriptorWithConversationId = Descriptor;
+			DescriptorWithConversationId.ConversationId = MakeConversationId(1);
+		});
+
+	Describe("Equality operator", [this]
+		{
+			It("returns true when descriptors have same values and no ConversationId", [this]
+				{
+					FConversationDescriptor DescriptorSame = Descriptor;
+					
+					// Intentional self-compare in test.
+					TestTrue(TEXT("ConversationDescriptor should be equal to itself"),
+						Descriptor == Descriptor); //-V501
+					TestTrue(TEXT("Descriptors with same values and no ConversationId should be equal"),
+						Descriptor == DescriptorSame);
+				});
+
+			It("returns true when descriptors have same ConversationId", [this]
+				{
+					FConversationDescriptor WithConversationIdSame = DescriptorWithConversationId;
+
+					TestTrue(TEXT("Descriptors with same ConversationId should be equal"),
+						DescriptorWithConversationId == WithConversationIdSame);
+				});
+
+			It("returns false when the ConversationId differs", [this]
+				{
+					FConversationDescriptor DifferentConversationId = DescriptorWithConversationId;
+					DifferentConversationId.ConversationId->Id = TEXT("Conversation2");
+
+					TestFalse(TEXT("Descriptors with different ConversationId should not be equal"),
+						DescriptorWithConversationId == DifferentConversationId);
+				});
+
+			It("returns false when one ConversationId is set and the other is absent", [this]
+				{
+					FConversationDescriptor ConversationIdMissing = DescriptorWithConversationId;
+					ConversationIdMissing.ConversationId.Reset();
+
+					TestFalse(TEXT("Presence/absence of ConversationId should affect equality"),
+						DescriptorWithConversationId == ConversationIdMissing);
+				});
+
+			It("returns false when the DisplayName differs", [this]
+				{
+					FConversationDescriptor DifferentDisplayName = Descriptor;
+					DifferentDisplayName.DisplayName = TEXT("Other Conversation");
+					TestFalse(TEXT("Descriptors with different DisplayName should not be equal"),
+						Descriptor == DifferentDisplayName);
+				});
+
+			It("returns false when Labels content differs", [this]
+				{
+					FConversationDescriptor DifferentLabels = Descriptor;
+					DifferentLabels.Labels[0] = TEXT("green");
+					TestFalse(TEXT("Descriptors with different Labels content should not be equal"),
+						Descriptor == DifferentLabels);
+				});
+
+			It("returns false when Labels size differs", [this]
+				{
+					FConversationDescriptor ExtraLabel = Descriptor;
+					ExtraLabel.Labels.Add(TEXT("yellow"));
+					TestFalse(TEXT("Descriptors with different Labels size should not be equal"),
+						Descriptor == ExtraLabel);
+				});
+
+			It("returns false when CreatedAt differs", [this]
+				{
+					FConversationDescriptor DifferentCreatedAt = Descriptor;
+					DifferentCreatedAt.CreatedAt = FDateTime(2000, 1, 2);
+					TestFalse(TEXT("Descriptors with different CreatedAt should not be equal"),
+						Descriptor == DifferentCreatedAt);
+				});
+
+			It("returns false when UpdatedAt differs", [this]
+				{
+					FConversationDescriptor DifferentUpdatedAt = Descriptor;
+					DifferentUpdatedAt.UpdatedAt = FDateTime(2025, 1, 2);
+					TestFalse(TEXT("Descriptors with different UpdatedAt should not be equal"),
+						Descriptor == DifferentUpdatedAt);
+				});
+		});
+}
+
+BEGIN_DEFINE_SPEC(AIAssistantWebApiConversation, "AI.Assistant.WebApi.Conversation",
+	AIAssistantTest::Flags)
+	FConversationDescriptor Descriptor;
+	FMessage AgentMessage;
+	FMessage UserMessage;
+	FConversation Conversation;
+END_DEFINE_SPEC(AIAssistantWebApiConversation)
+
+void AIAssistantWebApiConversation::Define()
+{
+	BeforeEach([this]
+		{
+			// Base descriptor
+			Descriptor.ConversationId = MakeConversationId(1);
+			Descriptor.DisplayName = TEXT("My Conversation");
+			Descriptor.Labels = { TEXT("red") };
+			Descriptor.CreatedAt = FDateTime(2000, 1, 1);
+			Descriptor.UpdatedAt = FDateTime(2025, 1, 1);
+
+			// Base messages
+			AgentMessage = MakeAgentTextMessage(1, TEXT("Hello"));
+			UserMessage = MakeUserTextMessage(TEXT("Hi"));
+
+			// Base conversation
+			Conversation.Descriptor = Descriptor;
+			Conversation.Messages = { AgentMessage, UserMessage };
+		});
+
+	Describe("Equality operator", [this]
+		{
+			It("returns true when the object is identical", [this]
+				{
+					FConversationDescriptor DescriptorSame = Descriptor;
+
+					FConversation ConversationSame;
+					ConversationSame.Descriptor = DescriptorSame;
+					ConversationSame.Messages = {
+						MakeAgentTextMessage(1, TEXT("Hello")),
+						MakeUserTextMessage(TEXT("Hi")),
+					};
+					
+					// Intentional self-compare in test.
+					TestTrue(TEXT("Conversation should be equal to itself"),
+						Conversation == Conversation); //-V501
+					TestTrue(TEXT("Conversations with same descriptor and messages should be equal"),
+						Conversation == ConversationSame);
+				});
+
+			It("returns false when the descriptor differs", [this]
+				{
+					FConversationDescriptor DifferentDescriptor = Descriptor;
+					DifferentDescriptor.DisplayName = TEXT("Other Conversation");
+
+					FConversation ConversationDifferentDescriptor;
+					ConversationDifferentDescriptor.Descriptor = DifferentDescriptor;
+					ConversationDifferentDescriptor.Messages = { AgentMessage, UserMessage };
+
+					TestFalse(TEXT("Conversations with different descriptor should not be equal"),
+						Conversation == ConversationDifferentDescriptor);
+				});
+
+			It("returns false when the message contents differ", [this]
+				{
+					FConversation ConversationDifferentMessages;
+					ConversationDifferentMessages.Descriptor = Descriptor;
+					ConversationDifferentMessages.Messages = {
+						MakeAgentTextMessage(1, TEXT("Other text")),
+						UserMessage
+					};
+
+					TestFalse(TEXT("Conversations with different message content should not be equal"),
+						Conversation == ConversationDifferentMessages);
+				});
+
+			It("returns false when the number of messages differs", [this]
+				{
+					FConversation ConversationExtraMessage;
+					ConversationExtraMessage.Descriptor = Descriptor;
+					ConversationExtraMessage.Messages = {
+						AgentMessage,
+						UserMessage,
+						MakeUserTextMessage(TEXT("Extra"))
+					};
+
+					TestFalse(TEXT("Conversations with different number of messages should not be equal"),
+						Conversation == ConversationExtraMessage);
+				});
+		});
+}
+
+BEGIN_DEFINE_SPEC(AIAssistantWebApiAddMessageToConversationOptions,
+	"AI.Assistant.WebApi.AddMessageToConversationOptions", AIAssistantTest::Flags)
+	FAddMessageToConversationOptions Options;
+END_DEFINE_SPEC(AIAssistantWebApiAddMessageToConversationOptions)
+
+void AIAssistantWebApiAddMessageToConversationOptions::Define()
+{
+	BeforeEach([this]
+		{
+			// Base options
+			Options.ConversationId = MakeConversationId(1);
+			Options.Message = MakeAgentTextMessage(1, TEXT("Hello"));
+		});
+
+	Describe("Equality operator", [this]
+		{
+			It("returns true when the object is identical", [this]
+				{
+					FAddMessageToConversationOptions OptionsSame;
+					OptionsSame.ConversationId = MakeConversationId(1);
+					OptionsSame.Message = MakeAgentTextMessage(1, TEXT("Hello"));
+					
+					// Intentional self-compare in test.
+					TestTrue(TEXT("Options should be equal to itself"), Options == Options); //-V501
+					TestTrue(TEXT("Options with same ConversationId and Message should be equal"),
+						Options == OptionsSame);
+				});
+
+			It("returns false when the ConversationId differs", [this]
+				{
+					FAddMessageToConversationOptions DifferentConversationId;
+					DifferentConversationId.ConversationId = MakeConversationId(2);
+					DifferentConversationId.Message = MakeAgentTextMessage(1, TEXT("Hello"));
+
+					TestFalse(TEXT("Options with different ConversationId should not be equal"),
+						Options == DifferentConversationId);
+				});
+
+			It("returns false when one ConversationId is set and the other is absent", [this]
+				{
+					FAddMessageToConversationOptions ConversationIdMissing;
+					ConversationIdMissing.ConversationId.Reset();
+					ConversationIdMissing.Message = MakeAgentTextMessage(1, TEXT("Hello"));
+
+					TestFalse(TEXT("Options differing by presence/absence of ConversationId should not be equal"),
+						Options == ConversationIdMissing);
+				});
+
+			It("returns false when the Message differs", [this]
+				{
+					FAddMessageToConversationOptions DifferentMessage;
+					DifferentMessage.ConversationId = MakeConversationId(1);
+					DifferentMessage.Message = MakeAgentTextMessage(1, TEXT("Other text"));
+
+					TestFalse(TEXT("Options with different Message should not be equal"),
+						Options == DifferentMessage);
 				});
 		});
 }

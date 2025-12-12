@@ -55,12 +55,12 @@ namespace UE::AIAssistant
 
 	FToolCallContent MakeToolCallContent(
 		FString Name,
-		FString ArgumentsRawJson,
+		FString JsonArguments,
 		TOptional<TTuple<int, int>> MessageAndToolCallIndex)
 	{
 		FToolCallContent ToolCallContent;
 		ToolCallContent.Name = Name;
-		ToolCallContent.ArgumentsRawJson = ArgumentsRawJson;
+		ToolCallContent.JsonArguments = JsonArguments;
 		if (MessageAndToolCallIndex.IsSet())
 		{
 			const auto& [MessageIndex, ToolCallIndex] = MessageAndToolCallIndex.GetValue();

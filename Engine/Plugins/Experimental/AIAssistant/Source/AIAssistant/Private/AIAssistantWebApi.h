@@ -62,6 +62,15 @@ namespace UE::AIAssistant
 		// (Optional) Text format, default is set as markdown.
 		TOptional<FString> Format;
 
+		bool operator==(const FTextMessageContent& Other) const {
+			static const FString Markdown = TEXT("markdown");
+
+			const FString& ThisFormat = Format.IsSet() ? Format.GetValue() : Markdown;
+			const FString& OtherFormat = Other.Format.IsSet() ? Other.Format.GetValue() : Markdown;
+
+			return Text == Other.Text && ThisFormat == OtherFormat;
+		}
+
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("text", Text);
 			JSON_SERIALIZE_OPTIONAL("format", Format);
@@ -74,15 +83,22 @@ namespace UE::AIAssistant
 		// Tool name (e.g., 'agent_status', 'reference').
 		FString Name;
 		// Tool-specific arguments.
-		FString ArgumentsRawJson;
+		FString JsonArguments;
 		// UUID for tool calls that expect response.
 		TOptional<FString> ToolCallId;
 		// Whether agent expects response, default is set to false.
 		TOptional<bool> ResponseRequired;
 
+		bool operator==(const FToolCallContent& Other) const {
+			return Name == Other.Name
+				&& JsonArguments == Other.JsonArguments
+				&& ToolCallId == Other.ToolCallId
+				&& ResponseRequired == Other.ResponseRequired;
+		};
+
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("name", Name);
-			JSON_SERIALIZE_RAW_JSON_STRING("arguments", ArgumentsRawJson);
+			JSON_SERIALIZE("arguments", JsonArguments);
 			JSON_SERIALIZE_OPTIONAL("toolCallId", ToolCallId);
 			JSON_SERIALIZE_OPTIONAL("responseRequired", ResponseRequired);
 		END_JSON_SERIALIZER
@@ -96,16 +112,27 @@ namespace UE::AIAssistant
 		// Name of the tool that was called.
 		FString Name;
 		// Response data from client execution.
-		FString ResponseRawJson;
+		FString JsonResponse;
 		// Whether execution succeeded. An empty value represents true.
 		TOptional<bool> Success;
 		// Error details if success=false.
 		TOptional<FString> ErrorMessage;
 
+		bool operator==(const FToolResponseContent& Other) const {
+			bool SuccessValue = !Success.IsSet() || *Success;
+			bool OtherSuccessValue = !Other.Success.IsSet() || *Other.Success;
+
+			return ToolCallId == Other.ToolCallId
+				&& Name == Other.Name
+				&& JsonResponse == Other.JsonResponse
+				&& SuccessValue == OtherSuccessValue
+				&& ErrorMessage == Other.ErrorMessage;
+		};
+
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE("toolCallId", ToolCallId);
 			JSON_SERIALIZE("name", Name);
-			JSON_SERIALIZE_RAW_JSON_STRING("response", ResponseRawJson);
+			JSON_SERIALIZE("response", JsonResponse);
 			JSON_SERIALIZE_OPTIONAL("success", Success);
 			JSON_SERIALIZE_OPTIONAL("errorMessage", ErrorMessage);
 		END_JSON_SERIALIZER
@@ -126,6 +153,25 @@ namespace UE::AIAssistant
 		FMessageContentVariant Content;
 		// Whether the message is visible to the user.
 		bool bVisibleToUser = true;
+
+		bool operator==(const FMessageContent& Other) const
+		{
+			return (
+				ContentType == Other.ContentType
+				&& bVisibleToUser == Other.bVisibleToUser
+				&& Visit(
+					[&](const auto& Value, const auto& Other)
+					{
+						if constexpr (std::is_same_v<decltype(Value), decltype(Other)>)
+						{
+							return Value == Other;
+						}
+						else
+						{
+							return false;
+						}
+					}, Content, Other.Content));
+		}
 
 		BEGIN_JSON_SERIALIZER
 			UE_JSON_SERIALIZE_ENUM_VARIANT_BEGIN("contentType", ContentType, "content", Content);
@@ -169,6 +215,14 @@ namespace UE::AIAssistant
 		EMessageRole MessageRole;
 		// Content of the message.
 		TArray<FMessageContent> MessageContent;
+
+		bool operator==(const FMessage& Other) const
+		{
+			return MessageId == Other.MessageId
+				&& Date == Other.Date
+				&& MessageRole == Other.MessageRole
+				&& MessageContent == Other.MessageContent;
+		}
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE("id", MessageId);
@@ -219,6 +273,15 @@ namespace UE::AIAssistant
 		// conversation.
 		FDateTime UpdatedAt;
 
+		bool operator==(const FConversationDescriptor& Other) const
+		{
+			return ConversationId == Other.ConversationId
+				&& DisplayName == Other.DisplayName
+				&& Labels == Other.Labels
+				&& CreatedAt == Other.CreatedAt
+				&& UpdatedAt == Other.UpdatedAt;
+		}
+
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE("conversationId", ConversationId);
 			JSON_SERIALIZE("displayName", DisplayName);
@@ -236,6 +299,11 @@ namespace UE::AIAssistant
 		// Messages in the conversation, ordered chronologically.
 		TArray<FMessage> Messages;
 
+		bool operator==(const FConversation& Other) const
+		{
+			return Descriptor == Other.Descriptor && Messages == Other.Messages;
+		}
+
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OBJECT_SERIALIZABLE("descriptor", Descriptor);
 			JSON_SERIALIZE_ARRAY_SERIALIZABLE("messages", Messages, FMessage);
@@ -250,6 +318,11 @@ namespace UE::AIAssistant
 		TOptional<FConversationId> ConversationId;
 		// Message to add to the conversation.
 		FMessage Message;
+
+		bool operator==(const FAddMessageToConversationOptions& Other) const
+		{
+			return ConversationId == Other.ConversationId && Message == Other.Message;
+		}
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_OPTIONAL_OBJECT_SERIALIZABLE("conversationId", ConversationId);
