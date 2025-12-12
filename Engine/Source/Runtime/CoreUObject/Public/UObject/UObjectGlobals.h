@@ -1533,6 +1533,22 @@ public:
 	}
 
 	/**
+	 * Adds a member variable property that should not be instanced for this object. Not intended for use outside of engine code.
+	 */
+	UE_INTERNAL void AddPropertyToSubobjectExclusionList(const FProperty* Property)
+	{
+		SubobjectInstantiationExclusionList.Add(Property);
+	}
+
+	/**
+	 * Checks if a member variable property should not be instanced for this object. Not intended for use outside of engine code.
+	 */
+	UE_INTERNAL bool IsPropertyInSubobjectExclusionList(const FProperty* Property) const
+	{
+		return SubobjectInstantiationExclusionList.Contains(Property);
+	}
+
+	/**
 	 * Asserts with the specified message if code is executed inside UObject constructor
 	 **/
 	static COREUOBJECT_API void AssertIfInConstructor(UObject* Outer, const TCHAR* ErrorMessage);
@@ -1700,12 +1716,6 @@ private:
 
 	/** Asserts if SetDefaultSubobjectClass or DoNotCreateOptionalDefaultSuobject are called inside of the constructor body */
 	COREUOBJECT_API void AssertIfSubobjectSetupIsNotAllowed(TArrayView<const FName> SubobjectNames) const;
-
-	friend class UVerseClass;
-	void AddPropertyToSubobjectExclusionList(const FProperty* Property)
-	{
-		SubobjectInstantiationExclusionList.Add(Property);
-	}
 
 	/**  object to initialize, from static allocate object, after construction **/
 	UObject* Obj;

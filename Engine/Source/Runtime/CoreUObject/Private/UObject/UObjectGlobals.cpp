@@ -4407,11 +4407,6 @@ void FObjectInitializer::InstanceSubobjects(UClass* Class, bool bNeedInstancing,
 
 	FObjectInstancingGraph TempInstancingGraph;
 	FObjectInstancingGraph* UseInstancingGraph = InstanceGraph ? InstanceGraph : &TempInstancingGraph;
-	// Transfer any excluded properties from FObjectInitializer into FObjectInstancingGraph
-	for (const FProperty* Property : SubobjectInstantiationExclusionList)
-	{
-		UseInstancingGraph->AddPropertyToSubobjectExclusionList(Property);
-	}
 	{
 		UseInstancingGraph->AddNewObject(Obj, ObjectArchetype);
 	}
