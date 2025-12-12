@@ -4,10 +4,10 @@ using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Core
 {
-#pragma warning disable CA1707 // Identifiers should not contain underscores
 	/// <summary>
 	/// Well known log events
 	/// </summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Intentional")]
 	public static class KnownLogEvents
 	{
 		/// <summary>
@@ -59,6 +59,11 @@ namespace EpicGames.Core
 		/// UHT compiler message
 		/// </summary>
 		public static EventId UHT { get; } = new EventId(110);
+
+		/// <summary>
+		/// UBA message
+		/// </summary>
+		public static EventId UBA { get; } = new EventId(111);
 
 		/// <summary>
 		/// Linker error
@@ -421,5 +426,4 @@ namespace EpicGames.Core
 		/// </summary>
 		public static EventId ZenCli_Max { get; } = new EventId(1199);
 	}
-#pragma warning restore CA1707 // Identifiers should not contain underscores
 }
