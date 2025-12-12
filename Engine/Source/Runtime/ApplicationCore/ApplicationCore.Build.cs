@@ -43,6 +43,9 @@ public class ApplicationCore : ModuleRules
 
 			// Uses DXGI to query GPU hardware prior to RHI startup
 			PublicSystemLibraries.Add("DXGI.lib");
+
+			// DPI functions
+			PublicSystemLibraries.Add("Shcore.lib");
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{

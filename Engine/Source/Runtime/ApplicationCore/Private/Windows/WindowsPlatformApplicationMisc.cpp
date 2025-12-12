@@ -31,13 +31,11 @@ THIRD_PARTY_INCLUDES_START
 #include "dxgi1_3.h"
 #include "dxgi1_4.h"
 #include "dxgi1_6.h"
+#include "shellscalingapi.h"
 #include "Windows/HideWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_END
 
 #define LOCTEXT_NAMESPACE "WindowsPlatformApplicationMisc"
-
-typedef HRESULT(STDAPICALLTYPE *GetDpiForMonitorProc)(HMONITOR Monitor, int32 DPIType, uint32 *DPIX, uint32 *DPIY);
-APPLICATIONCORE_API GetDpiForMonitorProc GetDpiForMonitor;
 
 void FWindowsPlatformApplicationMisc::PreInit()
 {
@@ -292,54 +290,20 @@ void FWindowsPlatformApplicationMisc::SetHighDPIMode()
 		bool bAllowHighDpiWhenUnattended = false;
 		GConfig->GetBool(TEXT("/Script/Engine.UserInterfaceSettings"), TEXT("bAllowHighDpiWhenUnattended"), bAllowHighDpiWhenUnattended, GEngineIni);
 
-		if (void* ShCoreDll = FPlatformProcess::GetDllHandle(TEXT("shcore.dll")))
+		if (!IsRunningCommandlet() && (!FApp::IsUnattended() || bAllowHighDpiWhenUnattended))
 		{
-			typedef enum _PROCESS_DPI_AWARENESS {
-				PROCESS_DPI_UNAWARE = 0,
-				PROCESS_SYSTEM_DPI_AWARE = 1,
-				PROCESS_PER_MONITOR_DPI_AWARE = 2
-			} PROCESS_DPI_AWARENESS;
+			PROCESS_DPI_AWARENESS CurrentAwareness = PROCESS_DPI_UNAWARE;
 
-			typedef HRESULT(STDAPICALLTYPE *SetProcessDpiAwarenessProc)(PROCESS_DPI_AWARENESS Value);
-			SetProcessDpiAwarenessProc SetProcessDpiAwareness = (SetProcessDpiAwarenessProc)FPlatformProcess::GetDllExport(ShCoreDll, TEXT("SetProcessDpiAwareness"));
-			GetDpiForMonitor = (GetDpiForMonitorProc)FPlatformProcess::GetDllExport(ShCoreDll, TEXT("GetDpiForMonitor"));
+			GetProcessDpiAwareness(nullptr, &CurrentAwareness);
 
-			typedef HRESULT(STDAPICALLTYPE *GetProcessDpiAwarenessProc)(HANDLE hProcess, PROCESS_DPI_AWARENESS* Value);
-			GetProcessDpiAwarenessProc GetProcessDpiAwareness = (GetProcessDpiAwarenessProc)FPlatformProcess::GetDllExport(ShCoreDll, TEXT("GetProcessDpiAwareness"));
-
-			if (SetProcessDpiAwareness && GetProcessDpiAwareness && !IsRunningCommandlet() && (!FApp::IsUnattended() || bAllowHighDpiWhenUnattended))
+			if (CurrentAwareness != PROCESS_PER_MONITOR_DPI_AWARE)
 			{
-				PROCESS_DPI_AWARENESS CurrentAwareness = PROCESS_DPI_UNAWARE;
-
-				GetProcessDpiAwareness(nullptr, &CurrentAwareness);
-
-				if (CurrentAwareness != PROCESS_PER_MONITOR_DPI_AWARE)
+				UE_LOG(LogInit, Log, TEXT("Setting process to per monitor DPI aware"));
+				HRESULT Hr = SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE); // PROCESS_PER_MONITOR_DPI_AWARE_VALUE
+																					// We dont care about this warning if we are in any kind of headless mode
+				if (Hr != S_OK)
 				{
-					UE_LOG(LogInit, Log, TEXT("Setting process to per monitor DPI aware"));
-					HRESULT Hr = SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE); // PROCESS_PER_MONITOR_DPI_AWARE_VALUE
-																						// We dont care about this warning if we are in any kind of headless mode
-					if (Hr != S_OK)
-					{
-						UE_LOG(LogInit, Warning, TEXT("SetProcessDpiAwareness failed.  Error code %x"), Hr);
-					}
-				}
-			}
-
-			FPlatformProcess::FreeDllHandle(ShCoreDll);
-		}
-		else if (void* User32Dll = GetModuleHandle(L"user32.dll"))
-		{
-			typedef BOOL(WINAPI *SetProcessDpiAwareProc)(void);
-			SetProcessDpiAwareProc SetProcessDpiAware = (SetProcessDpiAwareProc)FPlatformProcess::GetDllExport(User32Dll, TEXT("SetProcessDPIAware"));
-
-			if (SetProcessDpiAware && !IsRunningCommandlet() && (!FApp::IsUnattended() || bAllowHighDpiWhenUnattended))
-			{
-				UE_LOG(LogInit, Log, TEXT("Setting process to DPI aware"));
-
-				BOOL Result = SetProcessDpiAware();
-				if (Result == 0)
-				{
-					UE_LOG(LogInit, Warning, TEXT("SetProcessDpiAware failed"));
+					UE_LOG(LogInit, Warning, TEXT("SetProcessDpiAwareness failed.  Error code %x"), Hr);
 				}
 			}
 		}
@@ -382,30 +346,21 @@ int32 FWindowsPlatformApplicationMisc::GetMonitorDPI(const FMonitorInfo& Monitor
 
 	if (IsHighDPIAwarenessEnabled())
 	{
-		if (GetDpiForMonitor)
-		{
-			RECT MonitorDim;
-			MonitorDim.left = MonitorInfo.DisplayRect.Left;
-			MonitorDim.top = MonitorInfo.DisplayRect.Top;
-			MonitorDim.right = MonitorInfo.DisplayRect.Right;
-			MonitorDim.bottom = MonitorInfo.DisplayRect.Bottom;
+		RECT MonitorDim;
+		MonitorDim.left = MonitorInfo.DisplayRect.Left;
+		MonitorDim.top = MonitorInfo.DisplayRect.Top;
+		MonitorDim.right = MonitorInfo.DisplayRect.Right;
+		MonitorDim.bottom = MonitorInfo.DisplayRect.Bottom;
 
-			HMONITOR Monitor = MonitorFromRect(&MonitorDim, MONITOR_DEFAULTTONEAREST);
-			if (Monitor)
-			{
-				uint32 DPIX = 0;
-				uint32 DPIY = 0;
-				if (SUCCEEDED(GetDpiForMonitor(Monitor, 0 /*MDT_EFFECTIVE_DPI*/, &DPIX, &DPIY)))
-				{
-					DisplayDPI = DPIX;
-				}
-			}
-		}
-		else
+		HMONITOR Monitor = MonitorFromRect(&MonitorDim, MONITOR_DEFAULTTONEAREST);
+		if (Monitor)
 		{
-			HDC Context = GetDC(nullptr);
-			DisplayDPI = GetDeviceCaps(Context, LOGPIXELSX);
-			ReleaseDC(nullptr, Context);
+			uint32 DPIX = 0;
+			uint32 DPIY = 0;
+			if (SUCCEEDED(GetDpiForMonitor(Monitor, MDT_EFFECTIVE_DPI, &DPIX, &DPIY)))
+			{
+				DisplayDPI = DPIX;
+			}
 		}
 	}
 
@@ -446,26 +401,16 @@ float FWindowsPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y
 
 	if (IsHighDPIAwarenessEnabled())
 	{
-		if (GetDpiForMonitor)
+		POINT Position = { static_cast<LONG>(X), static_cast<LONG>(Y) };
+		HMONITOR Monitor = MonitorFromPoint(Position, MONITOR_DEFAULTTONEAREST);
+		if (Monitor)
 		{
-			POINT Position = { static_cast<LONG>(X), static_cast<LONG>(Y) };
-			HMONITOR Monitor = MonitorFromPoint(Position, MONITOR_DEFAULTTONEAREST);
-			if (Monitor)
+			uint32 DPIX = 0;
+			uint32 DPIY = 0;
+			if (SUCCEEDED(GetDpiForMonitor(Monitor, MDT_EFFECTIVE_DPI, &DPIX, &DPIY)))
 			{
-				uint32 DPIX = 0;
-				uint32 DPIY = 0;
-				if (SUCCEEDED(GetDpiForMonitor(Monitor, 0 /*MDT_EFFECTIVE_DPI*/, &DPIX, &DPIY)))
-				{
-					Scale = (float)DPIX / USER_DEFAULT_SCREEN_DPI;
-				}
+				Scale = (float)DPIX / USER_DEFAULT_SCREEN_DPI;
 			}
-		}
-		else
-		{
-			HDC Context = GetDC(nullptr);
-			int32 DPI = GetDeviceCaps(Context, LOGPIXELSX);
-			Scale = (float)DPI / USER_DEFAULT_SCREEN_DPI;
-			ReleaseDC(nullptr, Context);
 		}
 	}
 
