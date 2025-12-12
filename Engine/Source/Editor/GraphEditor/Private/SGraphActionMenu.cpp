@@ -1319,9 +1319,10 @@ void SGraphActionMenu::ScoreAndAddActions(int32 StartingIndex)
 		// If we're filtering, search check to see if we need to show this action
 		bool bShowAction = true;
 		float EachWeight = TNumericLimits<float>::Lowest();
+		const bool bFuzzyFiltering = ActionSchema->AllowsFuzzyActionFiltering(*CurrentAction);
 
 		// only filter out per strict rule if the schema doesn't rely on fuzzy filter weights
-		if (!ActionSchema->AllowsFuzzyActionFiltering(*CurrentAction))
+		if (!bFuzzyFiltering)
 		{
 			const FString& SearchText = CurrentAction->GetFullSearchText();
 			for (int32 FilterIndex = 0; (FilterIndex < FilterTerms.Num()) && bShowAction; ++FilterIndex)
@@ -1341,6 +1342,13 @@ void SGraphActionMenu::ScoreAndAddActions(int32 StartingIndex)
 		{
 			// Get the 'weight' of this in relation to the filter
 			EachWeight = ActionSchema->GetActionFilteredWeight(*CurrentAction, FilterTerms, SanitizedFilterTerms, DraggedFromPins);
+
+			// skip this action if the weight is too low
+			if (bFuzzyFiltering && EachWeight <= SMALL_NUMBER)
+	        {
+			    continue;
+            }
+			
 			// If this action has a greater relevance than others, cache its index.
 			if (EachWeight > BestMatchCount)
 			{

@@ -1082,96 +1082,205 @@ float URigVMEdGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& I
 	}
 	TArray<FString> MenuDescriptionsReversed = MenuDescriptions;
 	Algo::Reverse(MenuDescriptionsReversed);
-	
-	const TArray<FString>& Keywords = InCurrentAction.GetSearchKeywordsArray();
 
-	auto LevenshteinSingle = [](const FStringView& A, const FStringView& B) -> float
+	TArray<FString> KeywordsArray = InCurrentAction.GetSearchKeywordsArray();
+	FString KeywordsJoined = RigVMStringUtils::JoinStrings(KeywordsArray,TEXT(",")).ToLower();
+	KeywordsArray.Reset();
+	if (!RigVMStringUtils::SplitString(KeywordsJoined, TEXT(","), KeywordsArray))
 	{
-		float WorstCase = static_cast<float>(A.Len() + B.Len());
-		WorstCase = WorstCase < 1.0f ? 1.0f : WorstCase;
-		return 1.0f - (static_cast<float>(Algo::LevenshteinDistance(A, B)) / WorstCase);
-	};
+		KeywordsArray = InCurrentAction.GetSearchKeywordsArray();
+	}
+	const TSet<FString> UniqueKeywords = TSet<FString>(KeywordsArray);
+	KeywordsArray = UniqueKeywords.Array();
+
+	auto LevenshteinSingle = [](const FStringView& A, const FStringView& B, const int32& MinLength) -> float
+		{
+			if (A.Len() < MinLength || B.Len() < MinLength)
+			{
+				return A.Equals(B, ESearchCase::CaseSensitive) ? 1.f : 0.f;
+			}
+			
+			const float WorstCase = static_cast<float>(FMath::Max<int32>(A.Len(), B.Len()) - MinLength);
+			if (WorstCase < 1.f - SMALL_NUMBER)
+			{
+				return 0.f;
+			}
+
+			const int32 Distance = Algo::LevenshteinDistance(A, B);
+			return FMath::Max(0.f, 1.0f - (static_cast<float>(Distance) / WorstCase));
+		};
 
 	// returns the maximum weight for a given clause within an array of candidates
-	auto LevenshteinSingleMaxInArray = [LevenshteinSingle](const FString& A, const TArrayView<const FString>& B) -> float
-	{
-		float Weight = 0.f;
-		for (const FString& ElementInB : B)
+	auto LevenshteinSingleMaxInArray = [LevenshteinSingle](const FString& A, const TArrayView<const FString>& B, const int32& MinLength) -> float
 		{
-			Weight = FMath::Max(Weight, LevenshteinSingle(A, ElementInB));
-		}
-		return Weight;
-	};
+			float Weight = 0.f;
+			for (const FString& ElementInB : B)
+			{
+				Weight = FMath::Max(Weight, LevenshteinSingle(A, ElementInB, MinLength));
+			}
+			return Weight;
+		};
 
 	// returns the maximum weight for an array of clauses within an array of candidates
-	auto LevenshteinMaxInArray = [LevenshteinSingleMaxInArray](const TArrayView<const FString>& A, const TArrayView<const FString>& B) -> float
-	{
-		float Weight = 0.f;
-		for (const FString& ElementInA : A)
+	auto LevenshteinMaxInArray = [LevenshteinSingleMaxInArray](const TArrayView<const FString>& A, const TArrayView<const FString>& B, const int32& MinLength) -> float
 		{
-			Weight = FMath::Max(Weight, LevenshteinSingleMaxInArray(ElementInA, B));
-		}
-		return Weight;
-	};
+			float Weight = 0.f;
+			for (const FString& ElementInA : A)
+			{
+				Weight = FMath::Max(Weight, LevenshteinSingleMaxInArray(ElementInA, B, MinLength));
+			}
+			return Weight;
+		};
 
 	// returns the maximum weight for all clauses for a matching array of candidates
-	auto LevenshteinSameSizeArrays = [LevenshteinSingle](const TArrayView<const FString>& A, const TArrayView<const FString>& B) -> float
-	{
-		if (A.Num() != B.Num() || A.IsEmpty() || B.IsEmpty())
+	auto LevenshteinSameSizeArrays = [LevenshteinSingle](const TArrayView<const FString>& A, const TArrayView<const FString>& B, const int32& MinLength) -> float
 		{
-			return 0.f;
-		}
-		float Weight = 0.f;
-		for (int32 Index = 0; Index < A.Num(); Index++)
-		{
-			Weight += LevenshteinSingle(A[Index], B[Index]);
-		}
-		return Weight / static_cast<float>(A.Num());
-	};
+			if (A.Num() != B.Num() || A.IsEmpty() || B.IsEmpty())
+			{
+				return 0.f;
+			}
+			float Weight = 0.f;
+			for (int32 Index = 0; Index < A.Num(); Index++)
+			{
+				const float SingleWeight = LevenshteinSingle(A[Index], B[Index], MinLength);
+				if (SingleWeight < SMALL_NUMBER)
+				{
+					return 0;
+				}
+				Weight += SingleWeight;
+			}
+			return Weight / static_cast<float>(A.Num());
+		};
 
 	// returns the maximum weight of an array of clauses for any matching subarrays within a larger array of candidates
-	auto LevenshteinArbitraryArrays = [LevenshteinSameSizeArrays](const TArrayView<const FString>& A, const TArrayView<const FString>& B) -> float
-	{
-		if (A.IsEmpty() || B.IsEmpty() || A.Num() > B.Num())
+	auto LevenshteinArbitraryArrays = [LevenshteinSameSizeArrays](const TArrayView<const FString>& A, const TArrayView<const FString>& B, const int32& MinLength) -> float
 		{
-			return 0.f;
-		}
-		float Weight = 0.f;
-		for (int32 Offset = 0; Offset <= B.Num() - A.Num(); Offset++)
-		{
-			const TArrayView<const FString> PartOfB = B.Slice(Offset, A.Num());
-			Weight = FMath::Max(Weight, LevenshteinSameSizeArrays(A, PartOfB));
-		}
-		return Weight;
-	};
+			if (A.IsEmpty() || B.IsEmpty() || A.Num() > B.Num())
+			{
+				return 0.f;
+			}
+			float Weight = 0.f;
+			for (int32 Offset = 0; Offset <= B.Num() - A.Num(); Offset++)
+			{
+				const TArrayView<const FString> PartOfB = B.Slice(Offset, A.Num());
+				Weight = FMath::Max(Weight, LevenshteinSameSizeArrays(A, PartOfB, MinLength));
+			}
+			return Weight;
+		};
 
 	const FString JoinedSanitizedFilterTerms = RigVMStringUtils::JoinStrings(SanitizedFilterTerms, TEXT(""));
 	const FString JoinedMenuDescriptions = RigVMStringUtils::JoinStrings(MenuDescriptions, TEXT(""));
+	const TArray<FString>& Categories = InCurrentAction.GetCategoryChain();
+	const FString JoinedCategories = RigVMStringUtils::JoinStrings(Categories, TEXT(""));
+
+	enum EScoreType : int32
+	{
+		Description,
+		Keywords,
+		ConstantCategoryWeight,
+		CategoriesFuzzyMatch,
+		NumberOfWordsDifference,
+		TotalNumberOfScoreTypes
+	};
+
+	static constexpr uint64 Divisor = 32;
+	static constexpr uint32 MinimumFuzzyLength = 3;
 
 	// build up the score with a set of priorities
-	float Score = 0.f;
-	
-	// exact match start has the highest weight
-	if (JoinedMenuDescriptions.StartsWith(JoinedSanitizedFilterTerms, ESearchCase::IgnoreCase))
-	{
-		Score += 2048.f;
-	}
-	// string contained somewhere second highest weight
-	if (JoinedMenuDescriptions.Contains(JoinedSanitizedFilterTerms, ESearchCase::IgnoreCase))
-	{
-		Score += 1024.f;
-	}
-	
-	// fuzzy match with the joined string
-	Score += 512.f * LevenshteinSingle(JoinedSanitizedFilterTerms, JoinedMenuDescriptions);
-	// fuzzy match within the menu descriptions
-	Score += 256.f * FMath::Max(LevenshteinArbitraryArrays(SanitizedFilterTerms, MenuDescriptions), LevenshteinArbitraryArrays(SanitizedFilterTerms, MenuDescriptionsReversed));
-	// fuzzy match within the keywords
-	Score += 64.f * LevenshteinMaxInArray(SanitizedFilterTerms, Keywords);
-	// additional weight based on the distance in the number of terms and the number of menu descriptions (get transform vs get transform array)
-	Score += 32.f * (1.f - (FMath::Max(0.f, static_cast<float>(MenuDescriptions.Num() - SanitizedFilterTerms.Num())) / static_cast<float>(FMath::Max3(MenuDescriptions.Num(), SanitizedFilterTerms.Num(), 1))));
+	TArray<float, TInlineAllocator<TotalNumberOfScoreTypes>> Scores;
+	Scores.AddZeroed(TotalNumberOfScoreTypes);
 
-	return Score;
+	// exact match start has the highest weight
+	if (JoinedMenuDescriptions.Equals(JoinedSanitizedFilterTerms, ESearchCase::IgnoreCase))
+	{
+		Scores[Description] = 1;
+	}
+	else if (JoinedMenuDescriptions.StartsWith(JoinedSanitizedFilterTerms, ESearchCase::IgnoreCase))
+	{
+		Scores[Description] = 0.9f;
+	}
+	else if (JoinedMenuDescriptions.Contains(JoinedSanitizedFilterTerms, ESearchCase::IgnoreCase))
+	{
+		Scores[Description] = 0.8f;
+	}
+	else
+	{
+		Scores[Description] = 0.7f * LevenshteinSingle(JoinedSanitizedFilterTerms, JoinedMenuDescriptions, MinimumFuzzyLength);
+		if (Scores[Description] < SMALL_NUMBER)
+		{
+			const FString CategoryAndDescription = JoinedCategories + JoinedMenuDescriptions;
+			Scores[Description] = 0.6f * LevenshteinSingle(JoinedSanitizedFilterTerms, CategoryAndDescription, MinimumFuzzyLength);
+		}
+		else if (Scores[Description] < SMALL_NUMBER)
+		{
+			Scores[Description] = 0.5f * FMath::Max(LevenshteinArbitraryArrays(SanitizedFilterTerms, MenuDescriptions, MinimumFuzzyLength), LevenshteinArbitraryArrays(SanitizedFilterTerms, MenuDescriptionsReversed, MinimumFuzzyLength));
+		}
+	}
+
+	if (Scores[Description] < 0.25f)
+	{
+		// exact keyword match start has the second-highest weight
+		if (KeywordsArray.ContainsByPredicate([JoinedSanitizedFilterTerms](const FString& Keyword) -> bool
+		{
+			return Keyword.Equals(JoinedSanitizedFilterTerms, ESearchCase::IgnoreCase);
+		}))
+		{
+			Scores[Keywords] = 1.f;
+		}
+		else if (KeywordsArray.ContainsByPredicate([JoinedSanitizedFilterTerms](const FString& Keyword) -> bool
+		{
+			return Keyword.Contains(JoinedSanitizedFilterTerms, ESearchCase::IgnoreCase);
+		}))
+		{
+			Scores[Keywords] = 0.9f;
+		}
+		else
+		{
+			// fuzzy match within the keywords
+			Scores[Keywords] = 0.5f * LevenshteinMaxInArray(SanitizedFilterTerms, KeywordsArray, MinimumFuzzyLength);
+		}
+	}
+
+	// if we find multiple matches with the same weight - let's add the category in as well
+	static const TMap<FString,float> CategoryWeights = {
+		{TEXT("math"), 0.5f},
+		{TEXT("array"), 0.4f},
+		{TEXT("core"), 0.3f},
+		{TEXT("execution"), 0.2f},
+		{TEXT("simulation"), 0.1f},
+	};
+
+	if ((Scores[Description] + Scores[Keywords]) > SMALL_NUMBER)
+	{
+		if (!Categories.IsEmpty())
+		{
+			if (const float* CategoryWeight = CategoryWeights.Find(Categories[0].ToLower()))
+			{
+				Scores[ConstantCategoryWeight] = *CategoryWeight;
+			}
+		}
+	}
+
+	// fuzzy match within the categories
+	Scores[CategoriesFuzzyMatch] = LevenshteinSingle(JoinedSanitizedFilterTerms, JoinedCategories, MinimumFuzzyLength);
+
+	if ((Scores[Description] + Scores[Keywords] + Scores[CategoriesFuzzyMatch]) > SMALL_NUMBER)
+	{
+		// additional weight based on the distance in the number of terms and the number of menu descriptions (get transform vs get transform array)
+		Scores[NumberOfWordsDifference] = 1.f - (FMath::Max(0.f, static_cast<float>(MenuDescriptions.Num() - SanitizedFilterTerms.Num())) / static_cast<float>(FMath::Max3(MenuDescriptions.Num(), SanitizedFilterTerms.Num(), 1)));
+	}
+
+	uint64 OverallScore = 0;
+	uint64 Multiplier = 1;
+	for (int32 ScoreIndex = Scores.Num() - 1; ScoreIndex >= 0; --ScoreIndex)
+	{
+		const int32 ScoreInt32 = FMath::Min(static_cast<int32>(Divisor) - 1, FMath::FloorToInt32(Scores[ScoreIndex] * (static_cast<float>(Divisor) - 0.1f)));
+		OverallScore += static_cast<uint64>(ScoreInt32) * Multiplier;
+		Multiplier *= Divisor;
+	}
+
+	const double OverallScoreDouble = static_cast<double>(OverallScore);
+	return static_cast<float>(OverallScoreDouble);
 }
 
 bool URigVMEdGraphSchema::SupportsPinType(const UScriptStruct* ScriptStruct) const
