@@ -12,7 +12,8 @@
 #include "BaseGizmos/GizmoElementTorus.h"
 #include "BaseGizmos/GizmoMath.h"
 #include "CircleTypes.h"
-#include "EditorGizmoElementSharedPrivate.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.inl"
 #include "EditorGizmos/EditorGizmoMath.h"
 #include "EditorGizmos/GizmoElementText.h"
 #include "EditorInteractiveToolsFrameworkStyle.h"
@@ -121,7 +122,7 @@ void UGizmoElementTranslateAxis::SetStyle(const FGizmoElementTranslateAxisStyle&
 
 UE::Geometry::FFrame3d UGizmoElementTranslateAxis::MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const EAxisList::Type InAxisList) const
 {
-	using namespace UE::Editor::InteractiveToolsFramework::Private;
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
 
 	return MakeTransformedPlane(
 		InTransform,
@@ -157,6 +158,7 @@ void UGizmoElementTranslateAxis::Setup(
 	const EAxisList::Type InAxis,
 	const FGizmoElementTranslateAxisStyle& InStyle)
 {
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
 	using namespace UE::Editor::InteractiveToolsFramework::Private;
 	using namespace GizmoElementTranslateAxisLocals;
 
@@ -386,7 +388,7 @@ void UGizmoElementTranslateAxis::FState::Initialize(const FDeltaParameters& InPa
 	Translation = InParameters.Translation;
 	AxisDirection = InParameters.AxisDirection;
 	PlaneNormal = InParameters.PlaneNormal;
-	bIsSingleAxis = UE::Editor::InteractiveToolsFramework::Private::IsAxisSingular(InParameters.AxisList);
+	bIsSingleAxis = UE::Editor::InteractiveToolsFramework::Internal::IsAxisSingular(InParameters.AxisList);
 }
 
 void UGizmoElementTranslateAxis::FState::Update(const FDeltaParameters& InParameters)

@@ -408,7 +408,8 @@ public:
 	FVector InteractionBidirection = FVector::ZeroVector;
 
 	/** Used to translate interaction direction to aligned (accounts for flipping, etc.) */
-	FVector ViewToAlignedSign = FVector::OneVector;
+	UE::Math::TIntVector3<int8> ViewToAlignedSign = UE::Math::TIntVector3<int8>(1);
+
 	UPROPERTY()
 	FVector2D InteractionBidirection2D = FVector2D::ZeroVector;
 
@@ -659,18 +660,6 @@ protected:
 	/**
 	 * Rotate interaction methods
 	 */
-	//
-	// /** Handle click press, shared across the three Rotate Axis handlers. */
-	// UE_API virtual void OnClickPressRotateAxisInternal(
-	// 	const FInputDeviceRay& InPressPos,
-	// 	const FVector& InAxisDirection,
-	// 	const EAxis::Type InAxis,
-	// 	const FVector2D& InScreenAxisDirection,
-	// 	const TFunctionRef<const UE::Geometry::FFrame3d()> InGetPlaneFunc,
-	// 	const bool bInAttemptArcRotate = true);
-	//
-	// /** Handle click drag, shared across the three Rotate Axis handlers. */
-	// UE_API virtual void OnClickDragRotateAxisInternal(const FInputDeviceRay& InDragPos);
 
 	/** Handle click press for any rotate axis */
 	UE_API virtual void OnClickPressRotateAxis(const FInputDeviceRay& InPressPos) override;
@@ -688,8 +677,15 @@ protected:
 	/** Compute angle (degrees) delta based on screen-space start/end positions. Intended to be used in combination with ComputeAxisRotateDelta */
 	UE_API virtual double ComputeAxisRotateDeltaAngle(const FVector2D& InStartPos, const FInputDeviceRay& InDragPos);
 
+	// @TODO: Overwrite ComputeGimbalRotateDelta
 	/** Compute gimbal rotate delta based on screen-space start/end positions */
-	UE_API virtual FQuat ComputeGimbalRotateDelta(const FVector2D& InStartPos, const FVector2D& InEndPos);
+	UE_API virtual FQuat ComputeGimbalRotateDelta2(const FVector2D& InStartPos, const FVector2D& InEndPos, const double InAngleSign = 1.0);
+
+	UE_API virtual FVector GetGimbalRotationAxis(const int32 InAxis) const override;
+
+	// @TODO: Overwrite GetScreenGimbalRotateAxisDir
+	/** Get screen-space axis for gimbal rotation drag */
+	UE_API FVector2D GetScreenGimbalRotateAxisDir2(const FInputDeviceRay& InPressPos);
 
 	// @TODO: Overwrite GetScreenRotateAxisDir
 	/** Get screen-space axis for rotation drag */
@@ -830,6 +826,9 @@ private:
 	/** Initializes the interaction plane according to the current state. */
 	void InitializeInteractionPlane(const UE::Geometry::FFrame3d& InFrame);
 
+	/** Initializes both the interaction and aligned planes to the input value. */
+	void InitializeInteractionPlanes(const UE::Geometry::FFrame3d& InFrame);
+
 	/** Initializes screen-space interaction according to the input ray and current state. */
 	void InitializeScreenInteraction(const FInputDeviceRay& InDeviceRay);
 
@@ -843,7 +842,6 @@ private:
 	EAxis::Type GetAxisForIndex(const int32 InIndex) const;
 	EAxis::Type GetAxisForPart(const ETransformGizmoPartIdentifier InPartId) const;
 	EAxisList::Type GetAxisListForPart(const ETransformGizmoPartIdentifier InPartId) const;
-	FVector GetAxisVectorForPart(const ETransformGizmoPartIdentifier InPartId) const;
 	
 	ETransformGizmoPartIdentifier GetPartForAxisList(const EAxisList::Type InAxisList) const;
 
@@ -867,6 +865,9 @@ private:
 		UGizmoElementRotateAxis* InElement,
 		MakePullQuatFunc&& InMakePullQuat,
 		MakeArcQuatFunc&& InMakeArcQuat);
+
+	/** Gets a corresponding axis vector in world space for the given PartId.*/
+	bool GetRotateAxisVectorForPart(const ETransformGizmoPartIdentifier InPartId, FVector& OutAxisVector) const;
 
 	static int32 GetRotateAxisIndexForPart(const ETransformGizmoPartIdentifier InPartId);
 
@@ -939,7 +940,7 @@ protected:
 	UPROPERTY()
 	FTransform StartTransform = FTransform::Identity;
 
-	// Interaction, best fit for viewport interaction
+	// Interaction, best fit for viewport interaction (could be in screen space rather than world)
 	UE::Geometry::FFrame3d InteractionPlane;
 
 	// Aligns with the actual element being manipulated, may be the same or different to the interaction plane
@@ -980,6 +981,9 @@ protected:
 
 	/** Actual rotate mode used (based on view dependant information). */
 	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::Arc;
+
+	/** Corrective sign so that an intended positive angular change maps to a clockwise rotation. Only apply once when needed (some operations already account for it). */
+	int8 ClockwiseCorrectionSignForAxis = 1;
 
 	/** Switch from tangential to normal projection based on the first mouse drag. */
 	bool bTrySwitchingToNormalPull = false;
@@ -1078,6 +1082,7 @@ private:
 		double InteractionAngleCurrent;
 		double InteractionRadius;
 		double HitAngle;
+		FVector PointOnCircleDirection = FVector::ZeroVector;
 
 		FVector ReferencePoint = FVector::ZeroVector;
 

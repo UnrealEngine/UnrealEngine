@@ -6,7 +6,7 @@
 #include "BaseGizmos/GizmoViewContext.h"
 #include "ContextObjectStore.h"
 #include "EditorGizmoElementHitMultiTarget.h"
-#include "EditorGizmoElementSharedPrivate.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.h"
 #include "EditorGizmos/EditorTransformGizmoSource.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorGizmos/EditorTransformProxy.h"
@@ -33,7 +33,7 @@ UInteractiveGizmo* UEditorTRSGizmoBuilder::BuildGizmo(const FToolBuilderState& S
 	TransformGizmo->SetCustomizationFunction(CustomizationFunction);
 	TransformGizmo->Setup();
 	TransformGizmo->TransformGizmoSource = UEditorTransformGizmoSource::CreateNew(TransformGizmo, GetTransformGizmoContext(SceneState));
-	TransformGizmo->TransformAdjuster = MakeShared<UE::Editor::InteractiveToolsFramework::Private::FTransformGizmoScaleAdjuster>(QueriesAPI, TransformGizmo->TransformGizmoSource);
+	TransformGizmo->TransformAdjuster = MakeShared<UE::Editor::InteractiveToolsFramework::Internal::FTransformGizmoScaleAdjuster>(QueriesAPI, TransformGizmo->TransformGizmoSource);
 	TransformGizmo->GizmoViewContext = GizmoViewContext;
 	// TransformGizmo->AssetEditorContext = SceneState.ToolManager->GetContextObjectStore()->FindContext<IAssetEditorContextInterface>();
 

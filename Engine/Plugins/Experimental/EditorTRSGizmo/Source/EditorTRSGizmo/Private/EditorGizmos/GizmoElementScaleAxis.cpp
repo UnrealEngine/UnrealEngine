@@ -9,7 +9,7 @@
 #include "BaseGizmos/GizmoElementLineStrip.h"
 #include "BaseGizmos/GizmoMath.h"
 #include "CircleTypes.h"
-#include "EditorGizmoElementSharedPrivate.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.h"
 #include "EditorGizmos/EditorGizmoMath.h"
 #include "GizmoElementValueWidget.h"
 #include "Math/UnitConversion.h"
@@ -186,7 +186,7 @@ void UGizmoElementScaleAxis::SetInteraction(const FGizmoElementScaleInteraction&
 
 UE::Geometry::FFrame3d UGizmoElementScaleAxis::MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const EAxisList::Type InAxisList) const
 {
-	using namespace UE::Editor::InteractiveToolsFramework::Private;
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
 
 	return MakeTransformedPlane(
 		InTransform,
@@ -288,7 +288,7 @@ void UGizmoElementScaleAxis::Setup(
 	const EAxisList::Type InAxis,
 	const FGizmoElementScaleAxisStyle& InStyle)
 {
-	using namespace UE::Editor::InteractiveToolsFramework::Private;
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
 	using namespace UE::Editor::InteractiveToolsFramework::Private::GizmoElementScaleAxisLocals;
 
 	if (ArrowBodyElement)
@@ -560,7 +560,7 @@ void UGizmoElementScaleAxis::FState::Initialize(const FDeltaParameters& InParame
 	DeltaRadius = FMath::Abs(InParameters.Scale);
 	DeltaSign = InParameters.Scale >= 0.0 ? 1 : -1;
 	AxisSign = InParameters.Scale > -1.0 ? 1 : -1;
-	bIsSingleAxis = UE::Editor::InteractiveToolsFramework::Private::IsAxisSingular(InParameters.AxisList);
+	bIsSingleAxis = UE::Editor::InteractiveToolsFramework::Internal::IsAxisSingular(InParameters.AxisList);
 	PlaneIntersectionPoint = InParameters.PlaneIntersectionPoint;
 }
 

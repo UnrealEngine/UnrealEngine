@@ -2,9 +2,8 @@
 
 #pragma once
 
-#include "BaseBehaviors/BehaviorTargetInterfaces.h"
-#include "CoreTypes.h"
 #include "BaseGizmos/GizmoElementGroup.h"
+#include "EditorGizmoElementInterfaces.h"
 #include "EditorGizmos/EditorGizmoElementShared.h"
 #include "EditorGizmos/GizmoElementRotate.h"
 #include "FrameTypes.h"
@@ -30,7 +29,9 @@ class UGizmoViewContext;
  * Combines the various visual elements of a Rotation Axis gizmo, include the main ring and delta arc.
  */
 UCLASS(Transient, MinimalAPI)
-class UGizmoElementRotateAxis : public UGizmoElementGroupBase
+class UGizmoElementRotateAxis
+	: public UGizmoElementGroupBase
+	, public UE::Editor::InteractiveToolsFramework::IPlaneProvider
 {
 	GENERATED_BODY()
 
@@ -43,6 +44,7 @@ public:
 		FRotationContext RotationContext = FRotationContext();
 		FVector PlaneNormal = FVector::UpVector;
 		double Angle = 0.0;
+		int8 DisplaySign = 1; // In general, we ensure a clockwise rotation appears clockwise to the axis, but the actual angle applied might be the opposite (for X, Y).
 		bool bIsIndirectManipulation = false;
 		bool bIsCursorInViewport = true; // Whether the cursor is currently within the viewport (determines some visibility)
 		FVector CursorLocation = FVector::ZeroVector;
@@ -65,11 +67,20 @@ public:
 	/** Sets and applies the given Style. */
 	void SetStyle(const FGizmoElementRotateAxisStyle& InStyle);
 
-	/** Creates and returns a Plane (as an FFrame) transformed into the given coordinate space. */
-	UE::Geometry::FFrame3d MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem) const;
+	//~ Begin IPlaneProvider
+	virtual UE::Geometry::FFrame3d MakePlane(
+		const FTransform& InTransform,
+		const UGizmoViewContext* InViewContext,
+		const EToolContextCoordinateSystem InCoordinateSystem,
+		const EAxisList::Type InAxisList = EAxisList::None) const override;
 
-	/** Creates and returns a Plane (as an FFrame) transformed into the given coordinate space. This overload considers the RotationContext. */
-	UE::Geometry::FFrame3d MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const FRotationContext& InRotationContext) const;
+	virtual UE::Geometry::FFrame3d MakePlane(
+		const FTransform& InTransform,
+		const UGizmoViewContext* InViewContext,
+		const EToolContextCoordinateSystem InCoordinateSystem,
+		const FRotationContext& InRotationContext,
+		const EAxisList::Type InAxisList = EAxisList::None) const override;
+	//~ End IPlaneProvider
 
 	/** Renders various debug visualizations, if enabled. */
 	void DrawDebug(IToolsContextRenderAPI* RenderAPI, const FGizmoDebugSettings& InSettings);
@@ -149,6 +160,7 @@ private:
 		double Angle = 0.0;
 		FVector PlaneNormal = FVector::UpVector;
 		bool bShowCursor = false;
+		int8 DisplaySign = 1;
 
 		void Initialize(const FDeltaParameters& InParameters, const int32 InAxisIndex);
 		void Update(const FDeltaParameters& InParameters);

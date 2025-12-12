@@ -3,8 +3,8 @@
 #include "GizmoElementScaleGroup.h"
 
 #include "BaseGizmos/GizmoElementBox.h"
-#include "EditorGizmoElementSharedPrivate.h"
-#include "EditorGizmos/EditorGizmoMath.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.inl"
 #include "GizmoElementScaleAxis.h"
 #include "ToolDataVisualizer.h"
 
@@ -29,7 +29,7 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 			AxisDeltaParameters.AxisDirection =
 				InGroupParameters.CoordinateSystem == EToolContextCoordinateSystem::Local
 				? InGroupParameters.Transform.GetUnitAxis(InAxis)
-				: GetAxisVector(InAxis);
+				: Internal::GetAxisVector(InAxis);
 
 			return AxisDeltaParameters;
 		}
@@ -95,51 +95,6 @@ void UGizmoElementScaleGroup::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 			if (UGizmoElementScaleAxis* ScaleAxisElement = Cast<UGizmoElementScaleAxis>(InElement))
 			{
 				ScaleAxisElement->DrawDebug(RenderAPI, InSettings);
-			}
-			// We're interacting with a specific part, but not a scale axis
-			else
-			{
-				FToolDataVisualizer Draw;
-				Draw.BeginFrame(RenderAPI);
-				{
-					// @todo:
-					// const FVector Origin = DebugData.StartTransform.GetLocation();
-					// const FVector Origin = FVector::ZeroVector;
-					// const FVector PlaneNormal = InteractionState.Plane.GetNormal();
-					//
-					// Draw.DrawGrid(
-					// 	Origin,
-					// 	PlaneNormal,
-					// 	FVector::OneVector * 100,
-					// 	FLinearColor::Gray,
-					// 	1, false);
-					//
-					// constexpr float PointSize = 20.0f;
-					//
-					// Draw.DrawPoint(InteractionState.PlaneCurrentPosition, FLinearColor::Red, PointSize, false);
-					//
-					// Draw.DrawPoint(InteractionState.PlaneStartPosition, FLinearColor::Blue, PointSize, false);
-					// Draw.DrawPoint(InteractionState.PlaneCurrentPosition, FLinearColor::Green, PointSize, false);
-					//
-					// Draw.DrawCircle(
-					// 	Origin,
-					// 	PlaneNormal,
-					// 	static_cast<float>(InteractionState.StartRadius),
-					// 	128,
-					// 	FLinearColor::Blue,
-					// 	0,
-					// 	false);
-					//
-					// Draw.DrawCircle(
-					// 	Origin,
-					// 	PlaneNormal,
-					// 	static_cast<float>(InteractionState.CurrentRadius),
-					// 	128,
-					// 	FLinearColor::Red,
-					// 	0,
-					// 	false);
-				}
-				Draw.EndFrame();
 			}
 		},
 		InPartId);
@@ -239,7 +194,7 @@ void UGizmoElementScaleGroup::SetInteraction(const FGizmoElementScaleInteraction
 
 UE::Geometry::FFrame3d UGizmoElementScaleGroup::MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const EAxisList::Type InAxisList) const
 {
-	using namespace UE::Editor::InteractiveToolsFramework::Private;
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
 	
 	return MakeTransformedPlaneForAxisList(
 		InTransform,
@@ -310,7 +265,7 @@ void UGizmoElementScaleGroup::Setup(
 	{
 		auto MakePlanarElement = [&](const FPlanarParameters& InParameters)
 		{
-			using namespace UE::Editor::InteractiveToolsFramework::Private;
+			using namespace UE::Editor::InteractiveToolsFramework::Internal;
 
 			FGizmoElementScalePlanarStyle PlanarStyle = InStyle.PlanarStyle;
 			InParameters.StyleOverride.ApplyTo(PlanarStyle);
@@ -439,7 +394,7 @@ void UGizmoElementScaleGroup::FState::Initialize(const FDeltaParameters& InParam
 	PlaneNormal = InParameters.PlaneNormal;
 	PlaneIntersectionPoint = InParameters.PlaneIntersectionPoint;
 	AxisList = InParameters.AxisList;
-	bIsSingleAxis = UE::Editor::InteractiveToolsFramework::Private::IsAxisSingular(AxisList);
+	bIsSingleAxis = UE::Editor::InteractiveToolsFramework::Internal::IsAxisSingular(AxisList);
 }
 
 void UGizmoElementScaleGroup::FState::Update(const FDeltaParameters& InParameters)
@@ -584,10 +539,11 @@ void UGizmoElementScaleGroup::ApplyStyle()
 		FGizmoElementScalePlanarStyle PlanarStyle = Style.PlanarStyle;
 		InPlanarStyleOverride.ApplyTo(PlanarStyle);
 
-		const FVector UpDirection = InPlanarElement->GetUpDirection();
-		const FVector SideDirection = InPlanarElement->GetSideDirection();
+		// The two vectors below are used for positive offsets, so we convert them from cartesian (might be negative) to UE handedness
+		const FVector PositiveUpDirection = InPlanarElement->GetUpDirection().GetAbs();
+		const FVector PositiveSideDirection = InPlanarElement->GetSideDirection().GetAbs();
 
-		const FVector PlanarHandleCenter = (UpDirection + SideDirection) * (PlanarStyle.OffsetFromOrigin) * SizeCoefficient;
+		const FVector PlanarHandleCenter = (PositiveUpDirection + PositiveSideDirection) * (PlanarStyle.OffsetFromOrigin) * SizeCoefficient;
 
 		InPlanarElement->SetCenter(PlanarHandleCenter);
 		InPlanarElement->SetDimensions(FVector(PlanarStyle.Thickness, PlanarStyle.Size * PlanarStyle.SizeMultiplier, PlanarStyle.Size * PlanarStyle.SizeMultiplier) * SizeCoefficient);

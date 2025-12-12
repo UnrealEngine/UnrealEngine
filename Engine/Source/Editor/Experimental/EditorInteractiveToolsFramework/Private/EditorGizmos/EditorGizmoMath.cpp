@@ -2,9 +2,9 @@
 
 #include "EditorGizmos/EditorGizmoMath.h"
 
+#include "BaseGizmos/GizmoElementShared.h"
 #include "BaseGizmos/GizmoViewContext.h"
 #include "CircleTypes.h"
-#include "Splines/SplineMath.h"
 
 namespace UE::Editor::GizmoMath
 {
@@ -119,14 +119,16 @@ namespace UE::Editor::GizmoMath
 		using namespace UE::Geometry;
 
 		const FVector PlaneOrigin = InPlane.Origin;
-		const FVector PlaneAxisX = InPlane.GetAxis(1).GetSafeNormal();
-		const FVector PlaneAxisY = InPlane.GetAxis(2).GetSafeNormal();
+		FVector UnusedPlaneNormal;
+		FVector PlaneUp;
+		FVector PlaneSide;
+		UE::InteractiveToolsFramework::BreakPlaneFrame(InPlane, UnusedPlaneNormal, PlaneUp, PlaneSide);
 
 		// Make unit square from plane
 		const FVector PlanePointBottomLeft = PlaneOrigin;
-		const FVector PlanePointBottomRight = PlaneOrigin + PlaneAxisX;
-		const FVector PlanePointTopLeft = PlaneOrigin + PlaneAxisY;
-		const FVector PlanePointTopRight = PlaneOrigin + PlaneAxisX + PlaneAxisY;
+		const FVector PlanePointBottomRight = PlaneOrigin + PlaneSide;
+		const FVector PlanePointTopLeft = PlaneOrigin + PlaneUp;
+		const FVector PlanePointTopRight = PlaneOrigin + PlaneSide + PlaneUp;
 
 		FVector2d PlanePointBottomLeft2D = InView->WorldToPixel(PlanePointBottomLeft);
 		FVector2d PlanePointBottomRight2D = InView->WorldToPixel(PlanePointBottomRight);
@@ -177,28 +179,32 @@ namespace UE::Editor::GizmoMath
 			return false; // Failed to compute the screen to plane matrix
 		}
 
-		const FVector PointOnPlane = PlaneToScreen.Inverse() * FVector(InScreenPoint.X, InScreenPoint.Y, 1.0f);
+		const FVector PointOnPlane = PlaneToScreen.Inverse() * FVector(InScreenPoint.X, InScreenPoint.Y, 1.0);
 		if (PointOnPlane.IsNearlyZero())
 		{
 			return false;
 		}
 
 		const FVector PlaneOrigin = InPlane.Origin;
-		const FVector PlaneAxisX = InPlane.GetAxis(1).GetSafeNormal();
-		const FVector PlaneAxisY = InPlane.GetAxis(2).GetSafeNormal();
+		FVector UnusedPlaneNormal;
+		FVector PlaneUp;
+		FVector PlaneSide;
+		UE::InteractiveToolsFramework::BreakPlaneFrame(InPlane, UnusedPlaneNormal, PlaneUp, PlaneSide);
 
 		const FVector PlaneOriginToCirclePoint = PointOnPlane;
 
 		// Keep point relative to plane origin for angle computation
-		OutPoint = (PlaneOriginToCirclePoint.X * PlaneAxisX) + (PlaneOriginToCirclePoint.Y * PlaneAxisY);
+		OutPoint = (PlaneOriginToCirclePoint.X * PlaneSide) + (PlaneOriginToCirclePoint.Y * PlaneUp);
 		if (OutPoint.IsNearlyZero())
 		{
 			return false;
 		}
 
-		OutAngle = FMath::Atan2(
-			FVector::DotProduct(OutPoint, PlaneAxisY),
-			FVector::DotProduct(OutPoint, PlaneAxisX));
+		const FVector::FReal PointUp = FVector::DotProduct(OutPoint, PlaneUp);
+		const FVector::FReal PointSide = FVector::DotProduct(OutPoint, PlaneSide);
+
+		// Angle is relative to Up, and we flip the "Side" from the cartesian LHS convention, to UE RHS (when viewed towards the plane)
+		OutAngle = FMath::Atan2(-PointSide, PointUp);
 
 		// Now add the plane origin to the point to get the world space position
 		OutPoint += PlaneOrigin;
@@ -227,8 +233,8 @@ namespace UE::Editor::GizmoMath
 			return false;
 		}
 
-		const FVector2d::FReal PointU = PointOnPlane.X;
-		const FVector2d::FReal PointV = PointOnPlane.Y;
+		const FVector2d::FReal PointU = PointOnPlane.Y;
+		const FVector2d::FReal PointV = PointOnPlane.X;
 
 		const double DistanceToPoint = FMath::Sqrt(PointU * PointU + PointV * PointV);
 		if (FMath::IsNearlyZero(DistanceToPoint))
@@ -240,10 +246,14 @@ namespace UE::Editor::GizmoMath
 		const double DistanceV = PointV / DistanceToPoint;
 
 		const FVector PlaneOrigin = InPlane.Origin;
-		const FVector PlaneAxisX = InPlane.GetAxis(1).GetSafeNormal();
-		const FVector PlaneAxisY = InPlane.GetAxis(2).GetSafeNormal();
+		FVector UnusedPlaneNormal;
+		FVector PlaneUp;
+		FVector PlaneSide;
+		UE::InteractiveToolsFramework::BreakPlaneFrame(InPlane, UnusedPlaneNormal, PlaneUp, PlaneSide);
+		
 
-		OutPointOnCircle = PlaneOrigin + (InCircleRadius * DistanceU) * PlaneAxisX + (InCircleRadius * DistanceV) * PlaneAxisY;
+		// Angle is relative to Up, and we flip the "Side" from the cartesian LHS convention, to UE RHS (when viewed towards the plane)
+		OutPointOnCircle = PlaneOrigin + (InCircleRadius * DistanceV) * PlaneSide + (InCircleRadius * DistanceU) * PlaneUp;
 
 		return true;
 	}
@@ -252,16 +262,24 @@ namespace UE::Editor::GizmoMath
 	{
 		// Compute a positive rotation around the plane normal to check CW or CCW from view.
 		// This then suffices for both angle and translation manipulations.
-		constexpr double SampleLength = 10.0;
 		constexpr double SampleAngleRad = FMath::DegreesToRadians(5.0);
 
+		const FVector PlaneOrigin = InPlane.Origin;
+		FVector PlaneNormal;
+		FVector PlaneUp;
+		FVector PlaneSide;
+		UE::InteractiveToolsFramework::BreakPlaneFrame(InPlane, PlaneNormal, PlaneUp, PlaneSide);
+
+		// Scale sample length so it's meaningful at different gizmo scales (should act more like pixels)
+		const double SampleLength = FVector::Distance(InView->GetViewLocation(), PlaneOrigin) * 0.1;
+
 		// Project samples onto plane
-		const FVector SamplePoint1 = InPlane.Origin + InPlane.GetAxis(1) * SampleLength;
-		const FQuat Theta = FQuat(InPlane.GetAxis(0), SampleAngleRad);
-		const FVector SamplePoint2 = InPlane.Origin + Theta.RotateVector(InPlane.GetAxis(1)) * SampleLength;
+		const FVector SamplePoint1 = PlaneOrigin + PlaneUp * SampleLength;
+		const FQuat Theta = FQuat(PlaneNormal, SampleAngleRad);
+		const FVector SamplePoint2 = PlaneOrigin + Theta.RotateVector(PlaneUp) * SampleLength;
 
 		// Project world samples to view
-		const FVector2d PlaneOrigin2D = InView->WorldToPixel(InPlane.Origin);
+		const FVector2d PlaneOrigin2D = InView->WorldToPixel(PlaneOrigin);
 		const FVector2d SamplePoint2D1 = InView->WorldToPixel(SamplePoint1);
 		const FVector2d SamplePoint2D2 = InView->WorldToPixel(SamplePoint2);
 

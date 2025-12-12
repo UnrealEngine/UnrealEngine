@@ -6,7 +6,7 @@
 #include "BaseGizmos/GizmoElementCircle.h"
 #include "BaseGizmos/GizmoElementCylinder.h"
 #include "BaseGizmos/GizmoElementSphere.h"
-#include "EditorGizmoElementSharedPrivate.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.h"
 #include "GizmoElementRotateAxis.h"
 #include "GizmoElementTranslateAxis.h"
 
@@ -30,7 +30,7 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 			AxisDeltaParameters.AxisDirection =
 				InGroupParameters.CoordinateSystem == EToolContextCoordinateSystem::Local
 				? InGroupParameters.Transform.GetUnitAxis(InAxis)
-				: GetAxisVector(InAxis);
+				: Internal::GetAxisVector(InAxis);
 
 			return AxisDeltaParameters;
 		}
@@ -158,7 +158,7 @@ void UGizmoElementTranslateGroup::FState::Initialize(const FDeltaParameters& InP
 	Translation = InParameters.Transform.GetLocation();
 	PlaneNormal = InParameters.PlaneNormal;
 	AxisList = InParameters.AxisList;
-	bIsSingleAxis = UE::Editor::InteractiveToolsFramework::Private::IsAxisSingular(AxisList);
+	bIsSingleAxis = UE::Editor::InteractiveToolsFramework::Internal::IsAxisSingular(AxisList);
 }
 
 void UGizmoElementTranslateGroup::FState::Update(const FDeltaParameters& InParameters)
@@ -256,7 +256,7 @@ void UGizmoElementTranslateGroup::SetStyle(const FGizmoElementTranslateStyle& In
 
 UE::Geometry::FFrame3d UGizmoElementTranslateGroup::MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const EAxisList::Type InAxisList) const
 {
-	using namespace UE::Editor::InteractiveToolsFramework::Private;
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
 	
 	return MakeTransformedPlaneForAxisList(
 		InTransform,

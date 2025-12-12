@@ -8,7 +8,8 @@
 #include "BaseGizmos/GizmoElementLineStrip.h"
 #include "BaseGizmos/GizmoElementTorus.h"
 #include "CircleTypes.h"
-#include "EditorGizmoElementSharedPrivate.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.inl"
 #include "EditorGizmos/EditorGizmoMath.h"
 #include "EditorGizmos/GizmoElementWidget.h"
 #include "EditorGizmos/GizmoRotationUtil.h"
@@ -214,55 +215,30 @@ void UGizmoElementRotateAxis::SetStyle(const FGizmoElementRotateAxisStyle& InSty
 	ApplyStyle();
 }
 
-UE::Geometry::FFrame3d UGizmoElementRotateAxis::MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem) const
+UE::Geometry::FFrame3d UGizmoElementRotateAxis::MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const EAxisList::Type InAxisList) const
 {
-	using namespace UE::Editor::InteractiveToolsFramework::Private;
-
-	// Interaction Plane
-	const FVector PlaneOrigin = InTransform.GetLocation();
-
-	FVector PlaneNormal;
-	FVector PlaneAxisY; // Up
-	FVector PlaneAxisZ; // Side
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
 
 	if (Axis == EAxisList::Screen)
 	{
-		PlaneNormal = -InViewContext->GetViewDirection();
-		PlaneAxisY = InViewContext->GetViewUp();
-		PlaneAxisZ = InViewContext->GetViewRight();
-	}
-	else
-	{
-		const bool bIsLocal = InCoordinateSystem == EToolContextCoordinateSystem::Local;
-		auto TransformAxis = [&](const FVector& InAxis)
-		{
-			if (bIsLocal)
-			{
-				return InTransform.TransformVectorNoScale(InAxis);
-			}
-
-			return InAxis;
-		};
-
-		PlaneNormal = NormalAxis;
-		PlaneAxisY = SideAxis;
-		PlaneAxisZ = UpAxis;
-
-		PlaneNormal = TransformAxis(PlaneNormal);
-		PlaneAxisY = TransformAxis(PlaneAxisY);
-		PlaneAxisZ = TransformAxis(PlaneAxisZ);
+		return MakeScreenAlignedPlane(InTransform.GetLocation(), InViewContext);
 	}
 
-	return UE::Geometry::FFrame3d(PlaneOrigin, PlaneNormal, PlaneAxisY, PlaneAxisZ);
+	return MakeTransformedPlane(
+		InTransform,
+		InCoordinateSystem,
+		NormalAxis,
+		UpAxis,
+		SideAxis);
 }
 
-UE::Geometry::FFrame3d UGizmoElementRotateAxis::MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const FRotationContext& InRotationContext) const
+UE::Geometry::FFrame3d UGizmoElementRotateAxis::MakePlane(const FTransform& InTransform, const UGizmoViewContext* InViewContext, const EToolContextCoordinateSystem InCoordinateSystem, const FRotationContext& InRotationContext, const EAxisList::Type InAxisList) const
 {
 	UE::Geometry::FFrame3d Plane;
 
 	if (InRotationContext.bUseExplicitRotator)
 	{
-		using namespace UE::Editor::InteractiveToolsFramework::Private;
+		using namespace UE::Editor::InteractiveToolsFramework::Internal;
 
 		// Decompose rotations
 		UE::GizmoRotationUtil::FRotationDecomposition Decomposition;
@@ -271,13 +247,13 @@ UE::Geometry::FFrame3d UGizmoElementRotateAxis::MakePlane(const FTransform& InTr
 		FTransform LocationOnlyTransform = FTransform::Identity;
 		LocationOnlyTransform.SetLocation(InTransform.GetLocation());
 
-		Plane = MakePlane(LocationOnlyTransform, InViewContext, InCoordinateSystem);
+		Plane = MakePlane(LocationOnlyTransform, InViewContext, InCoordinateSystem, Axis);
 
 		Plane.Rotate(UE::Geometry::TQuaternion<double>(Decomposition.R[AxisIndex]));
 	}
 	else
 	{
-		Plane = MakePlane(InTransform, InViewContext, InCoordinateSystem);
+		Plane = MakePlane(InTransform, InViewContext, InCoordinateSystem, Axis);
 	}
 
 	return Plane;
@@ -285,6 +261,8 @@ UE::Geometry::FFrame3d UGizmoElementRotateAxis::MakePlane(const FTransform& InTr
 
 void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const FGizmoDebugSettings& InSettings)
 {
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
+
 	if (bIsShowingDelta || GetElementInteractionState() == EGizmoElementInteractionState::Selected)
 	{
 		FToolDataVisualizer Draw;
@@ -304,10 +282,14 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 
 		auto DrawTransform = [&](const FTransform& InTransform, const float InAxisLength)
 		{
+			const FVector TransformX = InTransform.GetUnitAxis(EAxis::X);
+			const FVector TransformY = InTransform.GetUnitAxis(EAxis::Y);
+			const FVector TransformZ = InTransform.GetUnitAxis(EAxis::Z);
+
 			Draw.DrawDirectionalArrow(
 				InTransform.GetLocation(),
-				InTransform.GetLocation() + (InTransform.GetUnitAxis(EAxis::X) * InAxisLength),
-				InTransform.GetUnitAxis(EAxis::X),
+				InTransform.GetLocation() + (TransformX * InAxisLength),
+				TransformX,
 				FLinearColor::Red,
 				5.0f,
 				0.0f,
@@ -315,8 +297,8 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 
 			Draw.DrawDirectionalArrow(
 				InTransform.GetLocation(),
-				InTransform.GetLocation() + (InTransform.GetUnitAxis(EAxis::Y) * InAxisLength),
-				InTransform.GetUnitAxis(EAxis::Y),
+				InTransform.GetLocation() + (TransformY * InAxisLength),
+				TransformY,
 				FLinearColor::Green,
 				5.0f,
 				0.0f,
@@ -324,8 +306,8 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 
 			Draw.DrawDirectionalArrow(
 				InTransform.GetLocation(),
-				InTransform.GetLocation() + (InTransform.GetUnitAxis(EAxis::Z) * InAxisLength),
-				InTransform.GetUnitAxis(EAxis::Z),
+				InTransform.GetLocation() + (TransformZ * InAxisLength),
+				TransformZ,
 				FLinearColor::Blue,
 				5.0f,
 				0.0f,
@@ -338,7 +320,8 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 			Draw.DrawPoint(DebugData.HitPointCurrent, FLinearColor::Yellow, 15.0f, false);
 		}
 
-		if (InSettings.bDrawCursor)
+		constexpr bool bDrawCursorLocal = false;
+		if (InSettings.bDrawCursor && bDrawCursorLocal)
 		{
 			Draw.DrawLine(DebugData.HitPointCurrent, DebugData.HitPointCurrent + (DebugData.CursorDirection * 50));
 		}
@@ -346,31 +329,34 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 		// Element Transform
 		if (InSettings.bDrawElementTransform)
 		{
-			FVector Axis0 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxisTangent());
-			FVector Axis1 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxisBitangent());
-			FVector Normal = Axis1 ^ Axis0;
+			FVector Origin = StartState.RotatedTransform.GetLocation();
 
-			DrawAxis(Normal, FLinearColor::Red);
-			DrawAxis(Axis1, FLinearColor::Green);
-			DrawAxis(Axis0, FLinearColor::Blue);
+			FVector Axis0 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxisBitangent());
+			FVector Axis1 = StartState.RotatedTransform.TransformVectorNoScale(DeltaArcElement->GetAxisTangent());
+			FVector Normal = StartState.RotatedTransform.TransformVectorNoScale(NormalAxis);
 
 			// @todo: This isn't right - coordinate systems should be fetched from somewhere
 			UE::Geometry::FFrame3d P1 = MakePlane(DebugData.LastRenderTransform, GizmoViewContext, EToolContextCoordinateSystem::Local);
 			UE::Geometry::FFrame3d P2 = MakePlane(DebugData.LastDeltaTransform, GizmoViewContext, EToolContextCoordinateSystem::Local);
 
-			DrawTransform(P1.ToFTransform(), 30.0f);
-			DrawTransform(P2.ToFTransform(), 20.0f);
+			using namespace UE::InteractiveToolsFramework;
+			UE::Geometry::FFrame3d ElementPlane = MakePlaneFrame(
+				Origin,
+				Normal,
+				UpAxis,
+				SideAxis);
 
+			DrawTransform(ElementPlane.ToFTransform(), 30.0f);
 
 			// Clock
 			{
-				FVector Origin = StartState.RotatedTransform.GetLocation();
-
-				UE::Editor::InteractiveToolsFramework::Private::GetAxisBasis(
+				GetAxisBasis(
 					Axis,
 					Normal,
 					Axis0,
 					Axis1);
+
+				const FQuat ElementQuat = FQuat(ElementPlane.Rotation);
 
 				const FVector AxisX = Axis0;
 				const FVector AxisY = Axis1;
@@ -390,10 +376,13 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 
 				for (int32 SpokeIndex = 0; SpokeIndex < NumSpokePoints; ++SpokeIndex)
 				{
-					const FVector SpokePoint = Origin
-						+ (Axis0 * FMath::Cos(RadialSpacingRad * SpokeIndex)
-						+ Axis1 * FMath::Sin(RadialSpacingRad * SpokeIndex))
-						* Radius;
+					const FVector LocalSpokePoint(
+						0.0f,
+						FMath::Cos(RadialSpacingRad * SpokeIndex),
+						FMath::Sin(RadialSpacingRad * SpokeIndex));
+
+					const FVector SpokePoint = Origin + ElementQuat.RotateVector(LocalSpokePoint) * Radius;
+					// const FVector SpokePoint = Origin + Axis0.RotateAngleAxisRad(RadialSpacingRad * SpokeIndex, Normal) * Radius;
 
 					Draw.DrawLine(
 						Origin,
@@ -408,10 +397,12 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 					const double RotationSpeed = 1.0;
 					const double TimeOffset = FPlatformTime::Seconds() * RotationSpeed;
 
-					const FVector SpokePoint = Origin
-						+ (Axis0 * FMath::Cos(RadialSpacingRad  + TimeOffset)
-						+ Axis1 * FMath::Sin(RadialSpacingRad + TimeOffset))
-						* Radius;
+					const FVector LocalSpokePoint(
+						0.0f,
+						FMath::Cos(RadialSpacingRad + TimeOffset),
+						FMath::Sin(RadialSpacingRad + TimeOffset));
+
+					const FVector SpokePoint = Origin + ElementQuat.RotateVector(LocalSpokePoint) * Radius;
 
 					Draw.DrawLine(
 						Origin,
@@ -454,6 +445,7 @@ void UGizmoElementRotateAxis::Setup(
 	const EAxisList::Type InAxis,
 	const FGizmoElementRotateAxisStyle& InStyle)
 {
+	using namespace UE::Editor::InteractiveToolsFramework::Internal;
 	using namespace UE::Editor::InteractiveToolsFramework::Private;
 	using namespace GizmoElementRotateAxisLocals;
 
@@ -467,17 +459,14 @@ void UGizmoElementRotateAxis::Setup(
 
 	GetAxisBasis<FVector::FReal>(InAxis, NormalAxis, UpAxis, SideAxis);
 
-	// Re-calculate normal based on the side and up axis
-	NormalAxis = SideAxis ^ UpAxis;
-
 	// Primary Ring Element
 	if (!AxisRingElement)
 	{
 		AxisRingElement = NewObject<UGizmoElementTorus>();
 		AxisRingElement->SetPartIdentifier(InPartId);
 		AxisRingElement->SetCenter(FVector::ZeroVector);
-		AxisRingElement->SetAxisTangent(UpAxis);
-		AxisRingElement->SetAxisBitangent(SideAxis);
+		AxisRingElement->SetAxisBitangent(UpAxis);
+		AxisRingElement->SetAxisTangent(SideAxis);
 		AxisRingElement->SetPartialType(EGizmoElementPartialType::PartialViewDependent);
 		AxisRingElement->SetPartialStartAngle(0.0f);
 		AxisRingElement->SetPartialEndAngle(UE_PI);
@@ -508,8 +497,8 @@ void UGizmoElementRotateAxis::Setup(
 	{
 		DeltaArcElement = NewObject<UGizmoElementArc>();
 		DeltaArcElement->SetCenter(FVector::ZeroVector);
-		DeltaArcElement->SetAxisBitangent(SideAxis);
-		DeltaArcElement->SetAxisTangent(UpAxis);
+		DeltaArcElement->SetAxisBitangent(UpAxis);
+		DeltaArcElement->SetAxisTangent(SideAxis);
 		DeltaArcElement->SetPartialType(EGizmoElementPartialType::Partial);
 		DeltaArcElement->SetPartialStartAngle(0.0f);
 		DeltaArcElement->SetPartialEndAngle(0.0f);
@@ -547,8 +536,8 @@ void UGizmoElementRotateAxis::Setup(
 	{
 		OriginElement = NewObject<UGizmoElementCircle>();
 		OriginElement->SetCenter(FVector::ZeroVector);
-		OriginElement->SetAxisTangent(FVector::UpVector);
-		OriginElement->SetAxisBitangent(FVector::RightVector);
+		OriginElement->SetAxisBitangent(FVector::UpVector);
+		OriginElement->SetAxisTangent(FVector::RightVector);
 		OriginElement->SetViewAlignType(EGizmoElementViewAlignType::PointOnly);
 		OriginElement->SetViewAlignNormal(-FVector::ForwardVector);
 
@@ -600,7 +589,7 @@ void UGizmoElementRotateAxis::Setup(
 	}
 
 	SetViewAlignType(EGizmoElementViewAlignType::Axial);
-	SetViewAlignNormal(UpAxis);
+	SetViewAlignNormal(SideAxis);
 
 	SetPartIdentifier(InPartId, true);
 
@@ -682,9 +671,8 @@ void UGizmoElementRotateAxis::UpdateDelta(const FDeltaParameters& InParameters)
 
 	CurrentState.Update(InParameters);
 
-	double StartAngle = StartState.Angle;
+	const double StartAngle = StartState.Angle;
 	const double CurrentAngle = CurrentState.Angle; // CurrentAngle is affected by modification, so it may be snapped
-	double ClampedCurrentAngle = CurrentState.Angle;
 
 	FVector DeltaNextNormal = FVector::UpVector;
 
@@ -693,21 +681,24 @@ void UGizmoElementRotateAxis::UpdateDelta(const FDeltaParameters& InParameters)
 	{
 		ScaledRadius = DeltaArcElement->GetRadius();
 
-		const FVector AxisNormal = DeltaArcElement->GetAxisBitangent() ^ DeltaArcElement->GetAxisTangent();
-		DeltaNextNormal = DeltaArcElement->GetAxisBitangent().RotateAngleAxisRad(CurrentAngle, AxisNormal);
+		DeltaNextNormal = UpAxis.RotateAngleAxisRad(CurrentAngle, NormalAxis);
 
-		FMath::GetMinMax(StartAngle, ClampedCurrentAngle);
+		// Arc angles are CW, incoming angle is CCW, so flip
+		double ArcStartAngle = StartAngle * -1;
+		double ArcEndAngle = CurrentAngle * -1;
+
+		FMath::GetMinMax(ArcStartAngle, ArcEndAngle);
 
 		// Clamp End such that it's no more than 360 degrees relative to Start
-		ClampedCurrentAngle = FMath::Min(ClampedCurrentAngle, StartAngle + UE_TWO_PI);
+		ArcEndAngle = FMath::Min(ArcEndAngle, ArcStartAngle + UE_TWO_PI);
 
 		UE_CLOG(bLog, LogGizmoElementRotateAxis, Verbose, TEXT("[%lli] Start Angle: %.1f | Current Angle: %.1f"),
 			GFrameCounter,
-			FMath::RadiansToDegrees(StartState.Angle),
-			FMath::RadiansToDegrees(CurrentState.Angle));
+			FMath::RadiansToDegrees(StartAngle),
+			FMath::RadiansToDegrees(CurrentAngle));
 
-		DeltaArcElement->SetPartialStartAngle(StartAngle);
-		DeltaArcElement->SetPartialEndAngle(ClampedCurrentAngle);
+		DeltaArcElement->SetPartialStartAngle(ArcStartAngle);
+		DeltaArcElement->SetPartialEndAngle(ArcEndAngle);
 	}
 
 	FVector DirectionToCursor = InParameters.CursorLocation - StartState.Transform.GetLocation();
@@ -762,7 +753,7 @@ void UGizmoElementRotateAxis::UpdateDelta(const FDeltaParameters& InParameters)
 
 		const double DeltaAngle = CurrentState.Angle - StartState.Angle;
 
-		DeltaWidgetElement->SetUnitText(DeltaAngle, EUnitType::Angle, TextNumberFormattingOptions);
+		DeltaWidgetElement->SetUnitText(StartState.DisplaySign * DeltaAngle, EUnitType::Angle, TextNumberFormattingOptions);
 	}
 
 	// Origin to Cursor Line Element
@@ -937,6 +928,7 @@ void UGizmoElementRotateAxis::FState::Initialize(const FDeltaParameters& InParam
 	Angle = InParameters.Angle;
 	PlaneNormal = InParameters.PlaneNormal;
 	bShowCursor = !InParameters.bIsIndirectManipulation && InParameters.RotateMode != EAxisRotateMode::Pull;
+	DisplaySign = InParameters.DisplaySign;
 
 	// Store rotated transform if needed
 	if (RotationContext.bUseExplicitRotator)

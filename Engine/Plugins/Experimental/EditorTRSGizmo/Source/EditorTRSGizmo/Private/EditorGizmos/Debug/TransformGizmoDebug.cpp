@@ -8,7 +8,7 @@
 
 #include "BaseGizmos/GizmoMath.h"
 #include "CanvasTypes.h"
-#include "EditorGizmos/EditorGizmoElementSharedPrivate.h"
+#include "EditorGizmos/EditorGizmoMath.h"
 #include "EditorGizmos/EditorTRSGizmo.h"
 #include "EditorGizmos/GizmoElementGimbal.h"
 #include "EditorGizmos/GizmoElementRotateAxis.h"
@@ -311,7 +311,7 @@ void UTransformGizmoDebug::Draw(
 
 			case EGizmoTransformMode::Rotate:
 			{
-				// // Rotate mode displays as arcs, etc.
+				// Rotate mode displays as arcs, etc.
 				const float InteractionRadius = static_cast<float>(TransformGizmo->DebugData.InteractionRadius);
 				float ArcAngleMin = static_cast<float>(FMath::RadiansToDegrees(TransformGizmo->DebugData.InteractionAngleStart));
 				float ArcAngleMax = static_cast<float>(FMath::RadiansToDegrees(TransformGizmo->DebugData.InteractionAngleCurrent));
@@ -319,14 +319,41 @@ void UTransformGizmoDebug::Draw(
 				FVector StartNormal = (TransformGizmo->DebugData.InteractionStart.GetLocation() - TransformGizmo->DebugData.TransformStart.GetLocation()).GetSafeNormal();
 				FVector InteractionStartOvershoot = TransformGizmo->DebugData.TransformStart.GetLocation() + (StartNormal * InteractionRadius);
 
+				const bool bDrawPullString = TransformGizmo->RotateMode == EAxisRotateMode::Pull && !TransformGizmo->Interaction.RotateInteraction.Direction.IsSet();
+				if (bDrawPullString)
+				{
+					const FGizmoElementRotateStyle& RotateStyle = TransformGizmo->Style.RotateStyle;
+					const float Radius = InRenderState.PixelToWorldScale * RotateStyle.AxisStyle.Radius * 0.5f * RotateStyle.AxisStyle.RadiusMultiplier;
+
+					const FVector PointOnCircleAxis = TransformGizmo->CurrentTransform.GetLocation() + (TransformGizmo->DebugData.PointOnCircleDirection * Radius);
+					Draw.DrawPoint(PointOnCircleAxis, FLinearColor::Blue, 8.0f, false);
+
+					const FVector CursorPoint = TransformGizmo->InteractionPlanarCurrPoint;
+					Draw.DrawPoint(CursorPoint, FLinearColor::Blue, 8.0f, false);
+
+					Draw.DrawDirectionalArrow(PointOnCircleAxis, CursorPoint, CameraFacingNormal, FLinearColor::Blue, InRenderState.PixelToWorldScale * 24.0f, 0.0f, false);
+				}
+
+				constexpr bool bDrawPointOnScreenPlane = false;
+				if (bDrawPointOnScreenPlane)
+				{
+					FVector2d ScreenPoint = TransformGizmo->DebugData.InteractionScreenPos;
+					FVector HitPoint = FVector::ZeroVector;
+					double HitAngle = 0.0;
+					if (UE::Editor::GizmoMath::ComputeAngleInPlaneFromScreen(
+						TransformGizmo->GizmoViewContext,
+						ScreenPoint,
+						TransformGizmo->AlignedInteractionPlane,
+						HitPoint,
+						HitAngle))
+					{
+						Draw.DrawPoint(HitPoint, FLinearColor::Red, 8.0f, false);
+					}
+				}
+
 				constexpr bool bDrawClock = false;
 				if (bDrawClock && InSettings.bDrawInputCorrespondence && TransformGizmo->LastHitPart != ETransformGizmoPartIdentifier::RotateArcball)
 				{
-					// const FVector Origin = TransformGizmo->AlignedInteractionPlane.Origin;
-					// const FVector Normal = TransformGizmo->AlignedInteractionPlanarNormal;
-					// const FVector Axis0 = TransformGizmo->AlignedInteractionPlanarAxisX;
-					// const FVector Axis1 = TransformGizmo->AlignedInteractionPlanarAxisY;
-
 					FVector Origin = TransformGizmo->InteractionPlanarStartPoint;
 					FVector Normal = TransformGizmo->InteractionPlanarNormal;
 					FVector Axis0 = TransformGizmo->InteractionPlanarAxisX;
@@ -599,31 +626,37 @@ void UTransformGizmoDebug::DrawCanvas(
 
 	if (InSettings.bDrawCursor)
 	{
-		// X
+		constexpr bool bDrawCursorCrosshairs = false;
+		if (bDrawCursorCrosshairs)
 		{
-			FVector2D Start(TransformGizmo->DebugData.InteractionScreenPos.X, 0.0f);
-			FVector2D End(TransformGizmo->DebugData.InteractionScreenPos.X, 1.0f * ViewSize.Y);
+			// X
+			{
+				FVector2D Start(TransformGizmo->DebugData.InteractionScreenPos.X, 0.0f);
+				FVector2D End(TransformGizmo->DebugData.InteractionScreenPos.X, 1.0f * ViewSize.Y);
 
-			FCanvasLineItem LineItem(Start, End);
-			LineItem.SetColor(InteractionCurrentColor);
-			LineItem.LineThickness = 1.0f;
+				FCanvasLineItem LineItem(Start, End);
+				LineItem.SetColor(InteractionCurrentColor);
+				LineItem.LineThickness = 1.0f;
 
-			InCanvas->DrawItem(LineItem);
-		}
+				InCanvas->DrawItem(LineItem);
+			}
 
-		// Y
-		{
-			FVector2D Start(0.0f, TransformGizmo->DebugData.InteractionScreenPos.Y);
-			FVector2D End(1.0f * ViewSize.X,TransformGizmo->DebugData.InteractionScreenPos.Y);
+			// Y
+			{
+				FVector2D Start(0.0f, TransformGizmo->DebugData.InteractionScreenPos.Y);
+				FVector2D End(1.0f * ViewSize.X,TransformGizmo->DebugData.InteractionScreenPos.Y);
 
-			FCanvasLineItem LineItem(Start, End);
-			LineItem.SetColor(InteractionCurrentColor);
-			LineItem.LineThickness = 1.0f;
+				FCanvasLineItem LineItem(Start, End);
+				LineItem.SetColor(InteractionCurrentColor);
+				LineItem.LineThickness = 1.0f;
 
-			InCanvas->DrawItem(LineItem);
+				InCanvas->DrawItem(LineItem);
+			}
 		}
 
 		// Rotation Direction
+		constexpr bool bDrawRotationDirection = true;
+		if (bDrawRotationDirection)
 		{				
 			FVector2D Start(TransformGizmo->DebugData.InteractionScreenPos);
 			FVector2D End = TransformGizmo->DebugData.InteractionScreenPos + TransformGizmo->DebugData.CursorDirectionSS * 50.0f;

@@ -18,7 +18,7 @@ namespace UE::Editor::InteractiveToolsFramework
 	class IPlaneProvider;
 }
 
-namespace UE::Editor::InteractiveToolsFramework::Private
+namespace UE::Editor::InteractiveToolsFramework::Internal
 {
 	/** Adjuster to apply various scale adjustments provided by external sources. */
 	class FTransformGizmoScaleAdjuster : public GizmoRenderingUtil::IViewBasedTransformAdjuster
@@ -119,97 +119,31 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 		return false;
 	}
 
-	inline EAxisList::Type GetPlaneNormalAxis(EAxisList::Type InPlaneAxis)
-	{
-		if (InPlaneAxis == EAxisList::YZ)
-		{
-			return EAxisList::X;
-		}
-
-		if (InPlaneAxis == EAxisList::XZ)
-		{
-			return EAxisList::Y;
-		}
-
-		if (InPlaneAxis == EAxisList::XY)
-		{
-			return EAxisList::Z;
-		}
-
-		if (InPlaneAxis == EAxisList::LU)
-		{
-			return EAxisList::Forward;
-		}
-
-		if (InPlaneAxis == EAxisList::UF)
-		{
-			return EAxisList::Left;
-		}
-
-		if (InPlaneAxis == EAxisList::LF)
-		{
-			return EAxisList::Up;
-		}
-
-		ensure(false);
-
-		return EAxisList::None;
-	}
-
-	/** Get Forward, Up, Side vectors for the given axis. */
+	/**
+	 * Compute Forward, Up, and Side vectors for the given axis.
+	 * Vectors are returned so that when viewed along the axis (for example, top-down for Z),
+	 * 'Side' points left and 'Up' points upward in that view. This can result in a negative
+	 * Up vector in world space. The orientation is selected to provide a consistent basis
+	 * for plane and other calculations that rely on a stable axis orientation relative to the input normal.
+	 */
 	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
-	void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide, const EAxisList::Type InAxisCoordinateSystem)
-	{
-		switch (InAxis)
-		{
-		case EAxisList::X:
-		case EAxisList::Forward:
-			OutForward = Math::TVector<RealType>::XAxisVector;
-			OutUp = Math::TVector<RealType>::YAxisVector;
-			OutSide = Math::TVector<RealType>::ZAxisVector;
-			break;
+	void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide, const EAxisList::Type InAxisCoordinateSystem);
 
-		case EAxisList::Y:
-		case EAxisList::Left:
-			OutForward = Math::TVector<RealType>::YAxisVector;
-			if (InAxisCoordinateSystem == EAxisList::LeftUpForward)
-			{
-				OutForward = -OutForward;
-			}
-			OutUp = Math::TVector<RealType>::ZAxisVector;
-			OutSide = Math::TVector<RealType>::XAxisVector;	
-			break;
-
-		case EAxisList::Z:
-		case EAxisList::Up:
-			OutForward = Math::TVector<RealType>::ZAxisVector;
-			OutUp = Math::TVector<RealType>::XAxisVector;
-			OutSide = Math::TVector<RealType>::YAxisVector;
-			break;
-
-		// Screen, Uniform etc all use the same forward/up/side vectors
-		case EAxisList::Screen:
-		case EAxisList::All:
-		case EAxisList::LeftUpForward:
-			OutForward = Math::TVector<RealType>::XAxisVector;
-			OutUp = Math::TVector<RealType>::YAxisVector;
-			OutSide = Math::TVector<RealType>::ZAxisVector;
-			break;
-
-		default:
-			break;
-		}
-	}
-
-	/** Get Forward, Up, Side vectors for the given axis. */
+	/**
+	 * Compute Forward, Up, and Side vectors for the given axis.
+	 * Vectors are returned so that when viewed along the axis (for example, top-down for Z),
+	 * 'Side' points left and 'Up' points upward in that view. This can result in a negative
+	 * Up vector in world space. The orientation is selected to provide a consistent basis
+	 * for plane and other calculations that rely on a stable axis orientation relative to the input normal.
+	 */
 	template <typename RealType UE_REQUIRES(std::is_floating_point_v<RealType>)>
-	void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide)
-	{
-		return GetAxisBasis(InAxis, OutForward, OutUp, OutSide, AxisDisplayInfo::GetAxisDisplayCoordinateSystem());
-	}
+	void GetAxisBasis(EAxisList::Type InAxis, Math::TVector<RealType>& OutForward, Math::TVector<RealType>& OutUp, Math::TVector<RealType>& OutSide);
 
 	/** Returns an index (0-2) from the given AxisList. The AxisList should specify a single value. */
 	int32 GetAxisIndex(const EAxisList::Type InAxisList);
+
+	/** Utility to create a screen-aligned plane from the given ViewContext and world origin. */
+	Geometry::FFrame3d MakeScreenAlignedPlane(const FVector& InPlaneOrigin, const UGizmoViewContext* InViewContext);
 
 	/** Utility to create a plane for the given transform and coordinate space. */
 	Geometry::FFrame3d MakeTransformedPlane(
@@ -236,4 +170,11 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 		const Geometry::FFrame3d& InPlane,
 		const UGizmoViewContext* InViewContext,
 		FVector& OutDirectionToRemove);
+
+	/** 
+	 * Returns a corrective sign for the given axis such that a positive angle results in a clockwise rotation, relative to that axis' plane. 
+	 * To visualize the need for this, add a positive angle to each axis while is ortho mode for that axis and not how X and Y are negated.
+	 * Take care to only apply this once, and only to angles. A quat applied to a rotation corrects for this (so in effect, a positive angle in a quat is inverted when applied to X, Y).
+	 */
+	int8 GetClockwiseAngleSignForAxis(const EAxis::Type InAxis);
 }

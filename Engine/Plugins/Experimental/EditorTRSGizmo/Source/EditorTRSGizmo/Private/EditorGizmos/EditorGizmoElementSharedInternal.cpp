@@ -1,12 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "EditorGizmoElementSharedPrivate.h"
+#include "EditorGizmos/EditorGizmoElementSharedInternal.h"
 
 #include "BaseGizmos/GizmoElementBox.h"
 #include "EditorGizmoElementInterfaces.h"
+#include "BaseGizmos/GizmoElementShared.h"
 #include "EditorGizmos/TransformGizmoInterfaces.h"
+#include "FrameTypes.h"
 
-namespace UE::Editor::InteractiveToolsFramework::Private
+namespace UE::Editor::InteractiveToolsFramework::Internal
 {
 	FTransformGizmoScaleAdjuster::FTransformGizmoScaleAdjuster(
 		const IToolsContextQueriesAPI* InQueriesAPI,
@@ -68,31 +70,36 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 		}
 	}
 
+	Geometry::FFrame3d MakeScreenAlignedPlane(const FVector& InPlaneOrigin, const UGizmoViewContext* InViewContext)
+	{
+		// View "Up" and "Right" are different to Plane Up/Side - see GetAxisBasis
+
+		const FVector PlaneNormal = -InViewContext->GetViewDirection(); // Face view, not away from view
+		const FVector PlaneUp = InViewContext->GetViewUp();
+		const FVector PlaneSide = -InViewContext->GetViewRight(); // Make left-handed
+
+		using namespace UE::InteractiveToolsFramework;
+		return MakePlaneFrame(InPlaneOrigin, PlaneNormal, PlaneUp, PlaneSide);
+	}
+
 	Geometry::FFrame3d MakeTransformedPlane(const FTransform& InTransform, const EToolContextCoordinateSystem InCoordinateSystem, const FVector& InForwardDirection, const FVector& InUpDirection, const FVector& InSideDirection)
 	{
 		const FVector PlaneOrigin = InTransform.GetLocation();
 
 		FVector PlaneNormal = InForwardDirection;
-		FVector PlaneAxisY = InUpDirection;
-		FVector PlaneAxisZ = InSideDirection;
+		FVector PlaneUp = InUpDirection;
+		FVector PlaneSide = InSideDirection;
 
 		const bool bIsLocal = InCoordinateSystem == EToolContextCoordinateSystem::Local;
-		auto TransformAxis = [&](const FVector& InAxis)
+		if (bIsLocal)
 		{
-			if (bIsLocal)
-			{
-				return InTransform.TransformVectorNoScale(InAxis);	
-			}
+			PlaneNormal = InTransform.TransformVectorNoScale(PlaneNormal);
+			PlaneUp = InTransform.TransformVectorNoScale(PlaneUp);
+			PlaneSide = InTransform.TransformVectorNoScale(PlaneSide);
+		}
 
-			return InAxis;
-		};
-
-		PlaneNormal = TransformAxis(PlaneNormal);
-		PlaneAxisY = TransformAxis(PlaneAxisY);
-		PlaneAxisZ = TransformAxis(PlaneAxisZ);
-
-		const Geometry::FFrame3d Result = Geometry::FFrame3d(PlaneOrigin, PlaneNormal, PlaneAxisY, PlaneAxisZ);
-		return Result;
+		using namespace UE::InteractiveToolsFramework;
+		return MakePlaneFrame(PlaneOrigin, PlaneNormal, PlaneUp, PlaneSide);
 	}
 
 	Geometry::FFrame3d MakeTransformedPlaneForAxisList(
@@ -107,14 +114,15 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 		{
 			return Geometry::FFrame3d();
 		}
-	
+
+		using namespace UE::InteractiveToolsFramework;
 		using namespace UE::Editor::InteractiveToolsFramework;
 
 		const FVector PlaneOrigin = InTransform.GetLocation();
 
 		FVector PlaneNormal = FVector::ForwardVector;
-		FVector PlaneAxisY; // Up
-		FVector PlaneAxisZ; // Side
+		FVector PlaneUp = FVector::UpVector;
+		FVector PlaneSide = FVector::RightVector;
 
 		const bool bIsLocal = InCoordinateSystem == EToolContextCoordinateSystem::Local;
 		auto TransformAxis = [&](const FVector& InAxis)
@@ -132,12 +140,12 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 			if (const UGizmoElementBox* PlanarElement = InGetPlanarElementFunc(InAxisList))
 			{
 				PlaneNormal = PlanarElement->GetViewDependentAxis();
-				PlaneAxisY = PlanarElement->GetUpDirection();
-				PlaneAxisZ = PlanarElement->GetSideDirection();
+				PlaneUp = PlanarElement->GetUpDirection();
+				PlaneSide = PlanarElement->GetSideDirection();
 
 				PlaneNormal = TransformAxis(PlaneNormal);
-				PlaneAxisY = TransformAxis(PlaneAxisY);
-				PlaneAxisZ = TransformAxis(PlaneAxisZ);
+				PlaneUp = TransformAxis(PlaneUp);
+				PlaneSide = TransformAxis(PlaneSide);
 			}
 		}
 		else if (IsAxisSingular(InAxisList))
@@ -149,12 +157,10 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 		}
 		else
 		{
-			PlaneNormal = -InViewContext->GetViewDirection();
-			PlaneAxisY = InViewContext->GetViewUp();
-			PlaneAxisZ = InViewContext->GetViewRight();
+			return MakeScreenAlignedPlane(PlaneOrigin, InViewContext);
 		}
 
-		return Geometry::FFrame3d(PlaneOrigin, PlaneNormal, PlaneAxisY, PlaneAxisZ);
+		return MakePlaneFrame(PlaneOrigin, PlaneNormal, PlaneUp, PlaneSide);
 	}
 
 	Geometry::FFrame3d ModifyPlaneForView(
@@ -164,40 +170,50 @@ namespace UE::Editor::InteractiveToolsFramework::Private
 	{
 		if (!InViewContext)
 		{
-			return Geometry::FFrame3d();
+			return InPlane;
 		}
 
-		const FVector XAxis = InPlane.GetAxis(0);
-		const FVector YAxis = InPlane.GetAxis(1);
-		const FVector ZAxis = InPlane.GetAxis(2);
+		using namespace UE::InteractiveToolsFramework;
+
+		FVector PlaneNormal = FVector::ForwardVector;
+		FVector PlaneUp = FVector::UpVector;
+		FVector PlaneSide = FVector::RightVector;
+		BreakPlaneFrame(InPlane, PlaneNormal, PlaneUp, PlaneSide);
 
 		const FVector ViewDirection = InViewContext->GetViewDirection();
-		const FVector::FReal XDot = FMath::Abs(FVector::DotProduct(ViewDirection, XAxis));
-		const FVector::FReal YDot = FMath::Abs(FVector::DotProduct(ViewDirection, YAxis));
-		const FVector::FReal ZDot = FMath::Abs(FVector::DotProduct(ViewDirection, ZAxis));
+		const FVector::FReal NormalDot = FMath::Abs(FVector::DotProduct(ViewDirection, PlaneNormal));
+		const FVector::FReal UpDot = FMath::Abs(FVector::DotProduct(ViewDirection, PlaneUp));
+		const FVector::FReal SideDot = FMath::Abs(FVector::DotProduct(ViewDirection, PlaneSide));
 
 		constexpr double DotThreshold = 0.1;
 
-		FVector PrimaryDirection = InPlane.GetAxis(0); // X Axis is the plane normal
-		if (FVector::DotProduct(PrimaryDirection, XAxis) > DotThreshold)
+		// @todo: do we need to test this?
+		FVector PrimaryDirection = PlaneNormal; // X Axis is the plane normal
+		if (FVector::DotProduct(PrimaryDirection, PlaneNormal) > DotThreshold)
 		{
-			PrimaryDirection = (YDot > ZDot) ? YAxis : ZAxis;
-			OutDirectionToRemove = (YDot > ZDot) ? ZAxis : YAxis;
+			PrimaryDirection = (UpDot > SideDot) ? PlaneUp : PlaneSide;
+			OutDirectionToRemove = (UpDot > SideDot) ? PlaneSide : PlaneUp;
 		}
-		else if (FVector::DotProduct(PrimaryDirection, YAxis) > DotThreshold)
+		else if (FVector::DotProduct(PrimaryDirection, PlaneUp) > DotThreshold)
 		{
-			PrimaryDirection = (XDot > ZDot) ? XAxis : ZAxis;
-			OutDirectionToRemove = (XDot > ZDot) ? ZAxis : XAxis;
+			PrimaryDirection = (NormalDot > SideDot) ? PlaneNormal : PlaneSide;
+			OutDirectionToRemove = (NormalDot > SideDot) ? PlaneSide : PlaneNormal;
 		}
 		else
 		{
-			PrimaryDirection = (XDot > YDot) ? XAxis : YAxis;
-			OutDirectionToRemove = (XDot > YDot) ? YAxis : XAxis;
+			PrimaryDirection = (NormalDot > UpDot) ? PlaneNormal : PlaneUp;
+			OutDirectionToRemove = (NormalDot > UpDot) ? PlaneUp : PlaneNormal;
 		}
 
 		Geometry::FFrame3d ModifiedPlane = InPlane;
 		ModifiedPlane.AlignAxis(0, PrimaryDirection); // Align the plane normal to the primary direction
 
 		return ModifiedPlane;
+	}
+
+	int8 GetClockwiseAngleSignForAxis(const EAxis::Type InAxis)
+	{
+		// Z is correct, others aren't
+		return InAxis == EAxis::Z ? 1 : -1;
 	}
 }
