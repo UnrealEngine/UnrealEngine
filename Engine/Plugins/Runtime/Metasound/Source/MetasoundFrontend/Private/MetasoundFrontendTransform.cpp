@@ -819,6 +819,7 @@ namespace Metasound
 				else
 				{
 					InOutBuilderToTransform.SetGraphInputDefaults(InputName, ClassInput.GetDefaults());
+
 				}
 
 				check(InputNode);

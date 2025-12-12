@@ -18,6 +18,15 @@
 
 namespace Metasound::Frontend::PresetDocConfigPrivate
 {
+	// This likely should be deprecated in favor of using config data directly
+	void BroadcastInputInheritanceUpdated(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& InNodeID)
+	{
+		auto IsNode = [&InNodeID](const FMetasoundFrontendClassInput& Input) { return Input.NodeID == InNodeID; };
+		const int32 Index = Builder.GetConstDocumentChecked().RootGraph.GetDefaultInterface().Inputs.IndexOfByPredicate(IsNode);
+		const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder).GetDocumentDelegates()
+			.InterfaceDelegates.OnInputInheritsDefaultChanged.Broadcast(Index);
+	}
+
 	bool IsInheritableInputNode(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID)
 	{
 		const FMetasoundFrontendNode* Node = Builder.FindNode(NodeID);
@@ -148,11 +157,22 @@ bool FMetaSoundFrontendPresetConfigurationVertexMetadata::IsDefaultEditable() co
 
 void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultReset(const FMetaSoundFrontendDocumentBuilder& Builder)
 {
+	using namespace Metasound::Frontend;
+
 	bOverrideInheritedDefault = false;
+	PresetDocConfigPrivate::BroadcastInputInheritanceUpdated(const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder), GetNodeID());
 }
 
 void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultUpdated(const FMetaSoundFrontendDocumentBuilder& Builder)
 {
-	bOverrideInheritedDefault = true;
+	using namespace Metasound::Frontend;
+
+	// When actively configuring the document, ignore calls to defaults being
+	// updated as this means the request isn't being applied by a user/client code.
+	if (!Builder.IsConfiguringDocument())
+	{
+		bOverrideInheritedDefault = true;
+		PresetDocConfigPrivate::BroadcastInputInheritanceUpdated(const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder), GetNodeID());
+	}
 }
 #undef LOCTEXT_NAMESPACE

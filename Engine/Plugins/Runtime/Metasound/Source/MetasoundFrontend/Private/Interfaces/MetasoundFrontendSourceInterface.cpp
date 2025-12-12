@@ -102,10 +102,10 @@ namespace Metasound::Frontend
 					Inputs =
 					{
 						{
-							LOCTEXT("StartTime", "Start Time"),
-							LOCTEXT("StartTime Description", "[0, Duration] The StartTime of the source passed into the MetaSound from the Gameplay API."),
-							GetMetasoundDataTypeName<FTime>(),
-							Inputs::StartTime
+							.DisplayName = LOCTEXT("StartTime", "Start Time"),
+							.Description = LOCTEXT("StartTime Description", "[0, Duration] The StartTime of the source passed into the MetaSound from the Gameplay API."),
+							.DataType = GetMetasoundDataTypeName<FTime>(),
+							.InitValue = FAudioParameter(Inputs::StartTime, 0.f)
 						}
 					};
 #if WITH_EDITOR

@@ -545,6 +545,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API void InitNodeLocations();
 
+	// Whether or not the builder is actively configuring or re-configuring its document.
+	UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
+	UE_API bool IsConfiguringDocument() const;
+
 	UE_API bool IsDependencyReferenced(const FGuid& InClassID) const;
 
 	// Determines if the builder's document configuration is of the given type

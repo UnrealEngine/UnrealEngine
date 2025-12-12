@@ -4317,6 +4317,11 @@ void FMetaSoundFrontendDocumentBuilder::InitNodeLocations()
 #endif // WITH_EDITORONLY_DATA
 }
 
+bool FMetaSoundFrontendDocumentBuilder::IsConfiguringDocument() const
+{
+	return bInDocConfigScope;
+}
+
 bool FMetaSoundFrontendDocumentBuilder::IsDependencyReferenced(const FGuid& InClassID) const
 {
 	bool bIsReferenced = false;
