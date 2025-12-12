@@ -1118,7 +1118,8 @@ void UWorldPartitionRuntimeHashSet::PostLoad()
 		FixupHLODSetup(RuntimePartition);
 	}
 
-	if (!GetWorld()->IsGameWorld())
+	// Clear streaming data that could have inadvertently been serialized while saving in PIE when loading from disk (need to keep it when coming from PIE duplication).
+	if (GetLinker())
 	{
 		FlushStreamingContent();
 	}
