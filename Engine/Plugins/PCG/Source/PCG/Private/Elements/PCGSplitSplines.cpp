@@ -174,7 +174,7 @@ namespace PCGSplitSpline
 		}
 		else
 		{
-			TEnumAsByte<ESplinePointType::Type> SplitPointType = GetPointTypeForTouchedPoint(SplinePoints[LastControlPointIndexInSegment].Type);
+			TEnumAsByte<ESplinePointType::Type> SplitPointType = GetPointTypeForTouchedPoint(SplinePoints[LastControlPointIndexInSegment % SplinePoints.Num()].Type);
 			AddSplitPoint(EndKey, SplitPointType, LastControlKey, NextControlKey);
 			bNeedsEndTangentAdjustment = true;
 		}
