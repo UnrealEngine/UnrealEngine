@@ -82,6 +82,17 @@ void AddAssetValidationMessages(
     }
 }
 
+FText MakeTimestampedMessageLogPageTitle(const FText& BaseTitle)
+{
+	return MakeTimestampedMessageLogPageTitle(BaseTitle, FDateTime::UtcNow());
+}
+
+FText MakeTimestampedMessageLogPageTitle(const FText& BaseTitle, const FDateTime& UtcTimestamp)
+{
+	static const FTextFormat TimestampedPageTitleFmt = NSLOCTEXT("DataValidation", "TimestampedPageTitleFmt", "[{0}]\t{1}");
+	return FText::Format(TimestampedPageTitleFmt, FText::AsDateTime(UtcTimestamp, EDateTimeStyle::Short, EDateTimeStyle::Default), BaseTitle);
+}
+
 struct FLogMessageGathererImpl : public FOutputDevice
 {
     FLogMessageGathererImpl()

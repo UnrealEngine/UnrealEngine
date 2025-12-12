@@ -116,6 +116,10 @@ namespace UE::DataValidation
         FMessageLog& Log,
         EMessageSeverity::Type Severity,
         TConstArrayView<FText> Messages);
+
+	/** Prepend the given UTC timestamp (or UtcNow if none provided) to the given base title to provide a pseudo-unique title, eg) "[Timestamp] BaseTitle" */
+	UE_API FText MakeTimestampedMessageLogPageTitle(const FText& BaseTitle);
+	UE_API FText MakeTimestampedMessageLogPageTitle(const FText& BaseTitle, const FDateTime& UtcTimestamp);
 }
 
 #undef UE_API
