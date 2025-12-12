@@ -89,10 +89,10 @@ namespace UE::ImageWidgets
 
 	TSharedRef<SDockTab> FImageWidgetsModule::MakeColorViewerTab(const FSpawnTabArgs&)
 	{
-		TSharedRef<SDockTab> WidgetReflectorTab = SNew(SDockTab)
+		TSharedRef<SDockTab> Tab = SNew(SDockTab)
 			.TabRole(NomadTab);
-		WidgetReflectorTab->SetContent(GetColorViewer());
-		return WidgetReflectorTab;
+		Tab->SetContent(GetColorViewer());
+		return Tab;
 	}
 
 	TSharedRef<SWidget> FImageWidgetsModule::GetColorViewer()
