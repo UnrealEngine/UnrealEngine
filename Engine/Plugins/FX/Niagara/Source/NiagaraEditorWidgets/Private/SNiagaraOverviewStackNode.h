@@ -62,6 +62,7 @@ protected:
 
 	TSharedRef<SWidget> CreateEnabledCheckbox();
 	TSharedRef<SButton> CreateIsolateButton();
+	TSharedRef<SButton> CreateBoundsButton();
 	TSharedRef<SWidget> CreateEmitterThumbnail();
 	TSharedRef<SWidget> CreateEmitterRendererThumbnails();
 	TSharedRef<SWidget> CreateSummaryViewToggle();
@@ -95,6 +96,12 @@ private:
 	EVisibility GetToggleIsolateVisibility() const;
 	const FSlateBrush* GetToggleIsolateImage() const;
 	FSlateColor GetToggleIsolateImageColor() const;
+
+	FText GetToggleBoundsToolTip() const;
+	FReply OnToggleBoundsButtonClicked();
+	EVisibility GetToggleBoundsVisibility() const;
+	const FSlateBrush* GetToggleBoundsImage() const;
+	FSlateColor GetToggleBoundsImageColor() const;
 
 	EVisibility GetScalabilityIndicatorVisibility() const;
 	FSlateColor GetScalabilityTintAlpha() const;

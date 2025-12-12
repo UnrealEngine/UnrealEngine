@@ -963,6 +963,10 @@ void FNiagaraSystemToolkit::ToggleShowEmitterBounds(TSharedRef<FNiagaraEmitterHa
 	if (FNiagaraEmitterHandle* EmitterHandle = EmitterViewModel->GetEmitterHandle())
 	{
 		EmitterHandle->SetDebugShowBounds(!EmitterHandle->GetDebugShowBounds());
+		if (Viewport.IsValid())
+		{
+			Viewport->RefreshViewport();
+		}
 	}
 }
 

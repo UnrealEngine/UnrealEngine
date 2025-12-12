@@ -611,14 +611,25 @@ TSharedRef<SWidget> SNiagaraOverviewStackNode::CreateTopContentBar_Default()
 	{		
 		// Isolate toggle button
 		TopContentBar->AddSlot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(2, 0, 0, 0)
-			[
-				CreateIsolateButton()
-			];
+		.AutoWidth()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(2, 0, 0, 0)
+		[
+			CreateIsolateButton()
+		];
 
+		// Bounds toggle button
+		TopContentBar->AddSlot()
+		.AutoWidth()
+		.HAlign(HAlign_Left)
+		.VAlign(VAlign_Center)
+		.Padding(2, 0, 0, 0)
+		[
+			CreateBoundsButton()
+		];
+
+		// Renderer thumbnails
 		TopContentBar->AddSlot()
 		.AutoWidth()
 		.HAlign(HAlign_Left)
@@ -1004,6 +1015,24 @@ TSharedRef<SButton> SNiagaraOverviewStackNode::CreateIsolateButton()
 	];
 }
 
+TSharedRef<SButton> SNiagaraOverviewStackNode::CreateBoundsButton()
+{
+	return SNew(SButton)
+	.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
+	.HAlign(HAlign_Center)
+	.ContentPadding(1)
+	.ToolTipText(this, &SNiagaraOverviewStackNode::GetToggleBoundsToolTip)
+	.OnClicked(this, &SNiagaraOverviewStackNode::OnToggleBoundsButtonClicked)
+	.Visibility(this, &SNiagaraOverviewStackNode::GetToggleBoundsVisibility)
+	.IsFocusable(false)
+	.Content()
+	[
+		SNew(SImage)
+		.Image(this, &SNiagaraOverviewStackNode::GetToggleBoundsImage)
+		.ColorAndOpacity(this, &SNiagaraOverviewStackNode::GetToggleBoundsImageColor)
+	];
+}
+
 TSharedRef<SButton> SNiagaraOverviewStackNode::CreateCaptureThumbnailButton()
 {
 	return SNew(SButton)
@@ -1203,6 +1232,43 @@ FSlateColor SNiagaraOverviewStackNode::GetToggleIsolateImageColor() const
 		EmitterHandleViewModel->GetIsIsolated()
 		? FAppStyle::GetSlateColor("SelectionColor")
 		: FLinearColor::Gray;
+}
+
+FText SNiagaraOverviewStackNode::GetToggleBoundsToolTip() const
+{
+	return LOCTEXT("ToggleBoundsTooltip", "Toggle debug emitter bounds visibility on / off");
+}
+
+FReply SNiagaraOverviewStackNode::OnToggleBoundsButtonClicked()
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
+	FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel.IsValid() ? EmitterHandleViewModel->GetEmitterHandle() : nullptr;
+	if (EmitterHandle)
+	{
+		EmitterHandle->SetDebugShowBounds(!EmitterHandle->GetDebugShowBounds());
+	}
+	return FReply::Handled();
+}
+
+EVisibility SNiagaraOverviewStackNode::GetToggleBoundsVisibility() const
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
+	return EmitterHandleViewModel.IsValid() &&
+		EmitterHandleViewModel->GetOwningSystemEditMode() == ENiagaraSystemViewModelEditMode::SystemAsset
+		? EVisibility::Visible
+		: EVisibility::Collapsed;
+}
+
+const FSlateBrush* SNiagaraOverviewStackNode::GetToggleBoundsImage() const
+{
+	return FAppStyle::Get().GetBrush("AssetEditor.ToggleShowBounds");
+}
+
+FSlateColor SNiagaraOverviewStackNode::GetToggleBoundsImageColor() const
+{
+	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = EmitterHandleViewModelWeak.Pin();
+	FNiagaraEmitterHandle* EmitterHandle = EmitterHandleViewModel.IsValid() ? EmitterHandleViewModel->GetEmitterHandle() : nullptr;
+	return EmitterHandle && EmitterHandle->GetDebugShowBounds() ? FAppStyle::GetSlateColor("SelectionColor") : FLinearColor::Gray;
 }
 
 FSlateColor SNiagaraOverviewStackNode::GetScalabilityTintAlpha() const
