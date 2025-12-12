@@ -264,7 +264,7 @@ namespace AutomationTool.DeviceReservation
 			public Tags Tags { get; set; }
 		}
 
-		public class Tags
+		public class Tags : ICloneable
 		{
 			public enum Type
 			{
@@ -381,6 +381,17 @@ namespace AutomationTool.DeviceReservation
 			public override int GetHashCode()
 			{
 				return ToString().GetHashCode();
+			}
+
+			object ICloneable.Clone() => Clone();
+			public Tags Clone()
+			{
+				Tags Other = (Tags)MemberwiseClone();
+				Other.Required = new List<string>(Required);
+				Other.Preferred = new List<string>(Preferred);
+				Other.Undesired = new List<string>(Undesired);
+				Other.Blocked = new List<string>(Blocked);
+				return Other;
 			}
 
 			/// <summary>
