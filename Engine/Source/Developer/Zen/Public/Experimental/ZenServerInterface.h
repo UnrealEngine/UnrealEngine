@@ -368,6 +368,7 @@ private:
 	FZenServiceEndpoint Endpoint;
 	static uint16 AutoLaunchedPort;
 	static uint32 AutoLaunchedPid;
+	static const uint32 DefaultSmallOperationTimeoutMS;
 	bool bHasLaunchedLocal = false;
 	bool bHasLaunchedSystemService = false;
 	bool bIsRunningLocally = true;
