@@ -342,7 +342,7 @@ private:
 		TArray<struct FActorReplacementHelper>& ReplacementActors;
 		TMap<FSoftObjectPath, UObject*>& ReinstancedObjectsWeakReferenceMap;
 		TMap<UObject*, FObjectInstancingGraph>& GraphCache;
-		TMap<TObjectPtr<const UClass>, FBlake3Hash>& ConstructionVersioningData;
+		TMap<TObjectPtr<const UClass>, FBlake3Hash>* ConstructionVersioningData;
 		TArray<UObject*>& ObjectsReplaced;
 		TSet<UPackage*>& CleanPackageList;
 		bool& bSelectionChanged;
