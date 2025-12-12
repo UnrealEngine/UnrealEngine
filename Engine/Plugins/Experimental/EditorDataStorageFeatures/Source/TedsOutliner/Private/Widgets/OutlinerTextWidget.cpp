@@ -127,6 +127,12 @@ namespace UE::Editor::Outliner::TextWidget::Private
 	};
 }
 
+template<>
+struct TWidgetTypeTraits<UE::Editor::Outliner::TextWidget::Private::SOutlinerEditableTextWidget>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 void UOutlinerTextWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {

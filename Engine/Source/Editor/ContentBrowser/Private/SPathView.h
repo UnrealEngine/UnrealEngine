@@ -602,6 +602,12 @@ private:
 	TSharedPtr<SExpandableArea> FavoritesArea;
 };
 
+template<>
+struct TWidgetTypeTraits<class SFavoriteAssetTreeItem>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** AssetTreeItem for the Favorite view to override some behavior */
 class SFavoriteAssetTreeItem : public SAssetTreeItem
 {
