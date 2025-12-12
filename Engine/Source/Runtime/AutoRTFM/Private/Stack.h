@@ -30,7 +30,7 @@ namespace AutoRTFM
 //   InlineCapacity - the number of elements that can be held before spilling to
 //                    the heap.
 //   Validation - if Disabled, do not perform validity assertions.
-template<typename T, size_t InlineCapacity, EContainerValidation Validation = EContainerValidation::Enabled>
+template <typename T, size_t InlineCapacity, EContainerValidation Validation = EContainerValidation::Enabled>
 class AUTORTFM_DISABLE_NO_SANITIZE TStack
 {
 public:
@@ -89,7 +89,7 @@ public:
 		}
 		return *this;
 	}
-	
+
 	// Clears all the items from the stack, preserving the capacity.
 	void Clear()
 	{
@@ -164,7 +164,7 @@ public:
 	{
 		if (NewCapacity <= Capacity)
 		{
-			return; // Already has space for the new capacity
+			return;  // Already has space for the new capacity
 		}
 
 		if constexpr (std::is_trivial_v<T>)
@@ -198,9 +198,15 @@ public:
 		Capacity = NewCapacity;
 	}
 
-	inline size_t Num() const { return Count; }
+	inline size_t Num() const
+	{
+		return Count;
+	}
 
-	inline bool IsEmpty() const { return Count == 0; }
+	inline bool IsEmpty() const
+	{
+		return Count == 0;
+	}
 
 	T& operator[](size_t Index)
 	{
@@ -238,14 +244,26 @@ public:
 		return Data[Count - 1];
 	}
 
-	T* begin() { return Data; }
-	const T* begin() const { return Data; }
-	T* end() { return Data + Count; }
-	const T* end() const { return Data + Count; }
+	T* begin()
+	{
+		return Data;
+	}
+	const T* begin() const
+	{
+		return Data;
+	}
+	T* end()
+	{
+		return Data + Count;
+	}
+	const T* end() const
+	{
+		return Data + Count;
+	}
 
 	// Equality operator
-	template<typename OtherT, size_t OtherInlineCapacity>
-	bool operator == (const TStack<OtherT, OtherInlineCapacity>& Other) const
+	template <typename OtherT, size_t OtherInlineCapacity>
+	bool operator==(const TStack<OtherT, OtherInlineCapacity>& Other) const
 	{
 		if (Num() != Other.Num())
 		{
@@ -321,8 +339,14 @@ private:
 		Count = 0;
 	}
 
-	T* InlineData() { return reinterpret_cast<T*>(InlineDataBuffer); }
-	const T* InlineData() const { return reinterpret_cast<const T*>(InlineDataBuffer); }
+	T* InlineData()
+	{
+		return reinterpret_cast<T*>(InlineDataBuffer);
+	}
+	const T* InlineData() const
+	{
+		return reinterpret_cast<const T*>(InlineDataBuffer);
+	}
 
 	alignas(T) std::byte InlineDataBuffer[sizeof(T) * InlineCapacity];
 	T* Data = reinterpret_cast<T*>(InlineDataBuffer);
@@ -330,6 +354,6 @@ private:
 	size_t Count = 0;
 };
 
-}
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

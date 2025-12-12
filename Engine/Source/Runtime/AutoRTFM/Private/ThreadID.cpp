@@ -28,4 +28,4 @@ FThreadID FThreadID::GetCurrent()
 
 }
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

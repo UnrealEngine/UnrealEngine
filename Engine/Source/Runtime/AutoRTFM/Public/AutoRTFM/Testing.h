@@ -10,13 +10,19 @@ namespace AutoRTFM::Testing
 // Implemented by the test framework, and called when AUTORTFM_TESTING_ASSERT() fails.
 void AssertionFailure(const char* Expression, const char* File, int Line);
 
-#define AUTORTFM_TESTING_ASSERT(Condition) \
-	do { if (!(Condition)) { AssertionFailure("AUTORTFM_TESTING_ASSERT(" #Condition ")", __FILE__, __LINE__); }} while (false)
+#define AUTORTFM_TESTING_ASSERT(Condition)                                                   \
+	do                                                                                       \
+	{                                                                                        \
+		if (!(Condition))                                                                    \
+		{                                                                                    \
+			AssertionFailure("AUTORTFM_TESTING_ASSERT(" #Condition ")", __FILE__, __LINE__); \
+		}                                                                                    \
+	} while (false)
 
 // Run the callback in a transaction like Transact, but abort program
 // execution if the result is anything other than autortfm_committed.
 // Useful for testing.
-template<typename TFunctor>
+template <typename TFunctor>
 static UE_AUTORTFM_FORCEINLINE void Commit(AUTORTFM_IMPLICIT_ENABLE const TFunctor& Functor)
 {
 	const ETransactionResult Result = Transact(Functor);
@@ -25,7 +31,7 @@ static UE_AUTORTFM_FORCEINLINE void Commit(AUTORTFM_IMPLICIT_ENABLE const TFunct
 
 // Run the callback in a transaction like Transact, but abort program
 // execution if the result is anything other than abort.
-template<typename TFunctor>
+template <typename TFunctor>
 static UE_AUTORTFM_FORCEINLINE void Abort(AUTORTFM_IMPLICIT_ENABLE const TFunctor& Functor)
 {
 	const ETransactionResult Result = Transact(Functor);
@@ -38,7 +44,10 @@ UE_AUTORTFM_API ForTheRuntime::EAutoRTFMEnabledState ForceSetAutoRTFMRuntime(For
 struct FEnabledStateResetterScoped final
 {
 	FEnabledStateResetterScoped(ForTheRuntime::EAutoRTFMEnabledState State) : Original(ForceSetAutoRTFMRuntime(State)) {}
-	~FEnabledStateResetterScoped() { ForceSetAutoRTFMRuntime(Original); }
+	~FEnabledStateResetterScoped()
+	{
+		ForceSetAutoRTFMRuntime(Original);
+	}
 
 private:
 	const ForTheRuntime::EAutoRTFMEnabledState Original;
@@ -46,4 +55,4 @@ private:
 
 #undef AUTORTFM_TESTING_ASSERT
 
-} // namespace AutoRTFM::Testing
+}  // namespace AutoRTFM::Testing

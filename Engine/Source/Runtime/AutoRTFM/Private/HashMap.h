@@ -14,7 +14,7 @@ namespace AutoRTFM
 {
 
 // A simple structure holding a templated key and value pair.
-template<typename KeyType, typename ValueType>
+template <typename KeyType, typename ValueType>
 struct TKeyAndValue
 {
 	KeyType Key;
@@ -24,16 +24,18 @@ struct TKeyAndValue
 // HashMap is an unordered hashmap.
 // TODO(SOL-7652): This currently wraps a std::unordered_map. Reimplement to
 // improve performance and to avoid platform-specific variations in behavior.
-template<typename KeyType, typename ValueType, typename Hash = std::hash<KeyType>, typename Equal = std::equal_to<KeyType>>
+template <typename KeyType, typename ValueType, typename Hash = std::hash<KeyType>, typename Equal = std::equal_to<KeyType>>
 class THashMap
 {
 	using FInnerMap = std::unordered_map<KeyType, ValueType, Hash, Equal, StlAllocator<std::pair<const KeyType, ValueType>>>;
 
-	template<bool bConst>
+	template <bool bConst>
 	class TIterator
 	{
 		using FInnerIterator = std::conditional_t<bConst, typename FInnerMap::const_iterator, typename FInnerMap::iterator>;
-		using FKeyAndValue = std::conditional_t<bConst, const TKeyAndValue<const KeyType, ValueType>, TKeyAndValue<const KeyType, ValueType>>;
+		using FKeyAndValue =
+			std::conditional_t<bConst, const TKeyAndValue<const KeyType, ValueType>, TKeyAndValue<const KeyType, ValueType>>;
+
 	public:
 		// Constructor wrapping inner-iterator
 		TIterator(FInnerIterator InnerIterator) : InnerIterator{InnerIterator} {}
@@ -42,19 +44,17 @@ class THashMap
 		// Move constructor
 		TIterator(TIterator&&) = default;
 		// Copy assignment operator
-		TIterator& operator = (const TIterator& Other) = default;
+		TIterator& operator=(const TIterator& Other) = default;
 		// Move assignment operator
-		TIterator& operator = (TIterator&& Other) = default;
+		TIterator& operator=(TIterator&& Other) = default;
 
 		FKeyAndValue& operator*() const
 		{
 			// Super hacky: Reinterpret a std::pair to a TKeyAndValue so
-			// that THashMap's iterator has the interface of a TMap instead of a 
+			// that THashMap's iterator has the interface of a TMap instead of a
 			// std::unordered_map.
 			// TODO(SOL-7652): Remove this filth when THashMap is reimplemented.
-			using FPair = std::conditional_t<bConst,
-				const std::pair<const KeyType, ValueType>,
-				std::pair<const KeyType, ValueType>>;
+			using FPair = std::conditional_t<bConst, const std::pair<const KeyType, ValueType>, std::pair<const KeyType, ValueType>>;
 			FPair* Pair = &*InnerIterator;
 			FKeyAndValue* KeyAndValue = reinterpret_cast<FKeyAndValue*>(Pair);
 			static_assert(std::is_same_v<decltype(Pair->first), decltype(KeyAndValue->Key)>);
@@ -72,12 +72,12 @@ class THashMap
 			return *this;
 		}
 
-		bool operator == (const TIterator& Other) const
+		bool operator==(const TIterator& Other) const
 		{
 			return InnerIterator == Other.InnerIterator;
 		}
 
-		bool operator != (const TIterator& Other) const
+		bool operator!=(const TIterator& Other) const
 		{
 			return InnerIterator != Other.InnerIterator;
 		}
@@ -103,25 +103,25 @@ public:
 	{
 		if (this != &Other)
 		{
-			Other.Map.clear(); // Ensure Other is cleared.
+			Other.Map.clear();  // Ensure Other is cleared.
 		}
 	}
 	// Copy assignment operator
-	THashMap& operator = (const THashMap& Other) = default;
+	THashMap& operator=(const THashMap& Other) = default;
 	// Move assignment operator
-	THashMap& operator = (THashMap&& Other)
+	THashMap& operator=(THashMap&& Other)
 	{
 		if (this != &Other)
 		{
 			Map = std::move(Other.Map);
-			Other.Map.clear(); // Ensure Other is cleared.
+			Other.Map.clear();  // Ensure Other is cleared.
 		}
 		return *this;
 	}
 
 	// Set the value associated with a key, replacing any existing entry with
 	// the given key.
-	template<typename K, typename V>
+	template <typename K, typename V>
 	void Add(K&& Key, V&& Value)
 	{
 		Map[std::forward<K>(Key)] = std::forward<V>(Value);
@@ -129,9 +129,9 @@ public:
 
 	// Looks up the value with the given key, returning a pointer to the value
 	// if found or nullptr if not found.
-	// Warning: The returned pointer will become invalid if the hash map is 
+	// Warning: The returned pointer will become invalid if the hash map is
 	// modified.
-	template<typename K>
+	template <typename K>
 	ValueType* Find(K&& Key)
 	{
 		typename FInnerMap::iterator It = Map.find(std::forward<K>(Key));
@@ -141,9 +141,9 @@ public:
 	// Looks up the value with the given key, returning a reference to the
 	// existing value if found or a reference to a newly added, zero-initialized
 	// value if not found.
-	// Warning: The returned reference will become invalid if the hash map is 
+	// Warning: The returned reference will become invalid if the hash map is
 	// modified.
-	template<typename K>
+	template <typename K>
 	ValueType& FindOrAdd(K&& Key)
 	{
 		return Map[std::forward<K>(Key)];
@@ -188,15 +188,27 @@ public:
 	}
 
 	// Iterator methods
-	ConstIterator begin() const { return ConstIterator{Map.begin()}; }
-	ConstIterator end() const { return ConstIterator{Map.end()}; }
-	Iterator begin() { return Iterator{Map.begin()}; }
-	Iterator end() { return Iterator{Map.end()}; }
+	ConstIterator begin() const
+	{
+		return ConstIterator{Map.begin()};
+	}
+	ConstIterator end() const
+	{
+		return ConstIterator{Map.end()};
+	}
+	Iterator begin()
+	{
+		return Iterator{Map.begin()};
+	}
+	Iterator end()
+	{
+		return Iterator{Map.end()};
+	}
 
 private:
 	FInnerMap Map;
 };
 
-}  // AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

@@ -82,7 +82,7 @@
 // whether AutoRTFM instrumentation should be enabled for each individual
 // function based on the AutoRTFM-enabled state of each callee made by the
 // function. If the function calls any AutoRTFM-disabled function, then the
-// function will also be AutoRTFM-disabled, otherwise the function is 
+// function will also be AutoRTFM-disabled, otherwise the function is
 // AutoRTFM-enabled.
 // Applying the annotation to a class is equivalent to applying the annotation
 // to each method of the class.
@@ -135,7 +135,7 @@
 #define AUTORTFM_SANITIZER_ONLY(...)
 #endif
 
-#else // ^^^ UE_AUTORTFM ^^^ | vvv !UE_AUTORTFM vvv
+#else  // ^^^ UE_AUTORTFM ^^^ | vvv !UE_AUTORTFM vvv
 
 #define UE_AUTORTFM_NOAUTORTFM
 #define UE_AUTORTFM_ALWAYS_OPEN
@@ -176,7 +176,7 @@
 #define UE_AUTORTFM_ASSUME_SAFE
 #endif
 
-#define UE_AUTORTFM_CONCAT_IMPL(A, B) A ## B
+#define UE_AUTORTFM_CONCAT_IMPL(A, B) A##B
 #define UE_AUTORTFM_CONCAT(A, B) UE_AUTORTFM_CONCAT_IMPL(A, B)
 
 #if defined(_MSC_VER)
@@ -196,7 +196,6 @@
 #define UE_AUTORTFM_ASSUME(x)
 #endif
 
-
 #if (defined(UE_BUILD_DEBUG) && UE_BUILD_DEBUG) || (defined(AUTORTFM_BUILD_DEBUG) && AUTORTFM_BUILD_DEBUG)
 // Force-inlining can make debugging glitchy. Disable this if we're running a debug build.
 #undef UE_AUTORTFM_CALLSITE_FORCEINLINE
@@ -206,11 +205,8 @@
 #endif
 
 #ifdef _MSC_VER
-#define AUTORTFM_DISABLE_UNREACHABLE_CODE_WARNINGS \
-	__pragma (warning(push)) \
-	__pragma (warning(disable: 4702)) /* unreachable code */
-#define AUTORTFM_RESTORE_UNREACHABLE_CODE_WARNINGS \
-	__pragma (warning(pop))
+#define AUTORTFM_DISABLE_UNREACHABLE_CODE_WARNINGS __pragma(warning(push)) __pragma(warning(disable : 4702)) /* unreachable code */
+#define AUTORTFM_RESTORE_UNREACHABLE_CODE_WARNINGS __pragma(warning(pop))
 #else
 #define AUTORTFM_DISABLE_UNREACHABLE_CODE_WARNINGS
 #define AUTORTFM_RESTORE_UNREACHABLE_CODE_WARNINGS
@@ -224,6 +220,8 @@
 #define UE_AUTORTFM_CRITICAL_INLINE static UE_AUTORTFM_FORCEINLINE
 #define UE_AUTORTFM_CRITICAL_INLINE_ALWAYS static UE_AUTORTFM_FORCEINLINE_ALWAYS
 #else
-#define UE_AUTORTFM_CRITICAL_INLINE UE_AUTORTFM_FORCEINLINE // TODO: This needs to be revisited. we don't want bloated executables when modules are enabled
-#define UE_AUTORTFM_CRITICAL_INLINE_ALWAYS UE_AUTORTFM_FORCEINLINE_ALWAYS // TODO: This needs to be revisited. we don't want bloated executables when modules are enabled
+#define UE_AUTORTFM_CRITICAL_INLINE \
+	UE_AUTORTFM_FORCEINLINE  // TODO: This needs to be revisited. we don't want bloated executables when modules are enabled
+#define UE_AUTORTFM_CRITICAL_INLINE_ALWAYS \
+	UE_AUTORTFM_FORCEINLINE_ALWAYS  // TODO: This needs to be revisited. we don't want bloated executables when modules are enabled
 #endif

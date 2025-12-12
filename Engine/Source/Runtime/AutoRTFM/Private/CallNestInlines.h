@@ -4,13 +4,13 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "Context.h"
 #include "CallNest.h"
+#include "Context.h"
 
 namespace AutoRTFM
 {
 
-template<typename TTryFunctor>
+template <typename TTryFunctor>
 void FCallNest::Try(const TTryFunctor& TryFunctor)
 {
 	AbortJump.TryCatch(
@@ -26,6 +26,6 @@ void FCallNest::Try(const TTryFunctor& TryFunctor)
 		});
 }
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

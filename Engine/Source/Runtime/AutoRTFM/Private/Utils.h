@@ -34,32 +34,30 @@ namespace AutoRTFM
 // based on ForTheRuntime::GetInternalAbortAction() and
 // ForTheRuntime::GetEnsureOnInternalAbort().
 // If ProgramCounter is null, then the return address of the call will be used.
-AUTORTFM_DISABLE __attribute__((__format__(__printf__, 4, 5)))
-UE_AUTORTFM_API void ReportError(const char* File, int Line, void* ProgramCounter, const char* Format, ...);
+AUTORTFM_DISABLE __attribute__((__format__(__printf__, 4, 5))) UE_AUTORTFM_API void ReportError(
+	const char* File, int Line, void* ProgramCounter, const char* Format, ...);
 
-[[noreturn]] inline void InternalUnreachable(); //-V1082 Silence PVS [[noreturn]] false positive warning
+[[noreturn]] inline void InternalUnreachable();  //-V1082 Silence PVS [[noreturn]] false positive warning
 
 std::string GetFunctionDescription(void* FunctionPtr);
 
-template<typename TReturnType, typename... TParameterTypes>
+template <typename TReturnType, typename... TParameterTypes>
 std::string GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...))
 {
-    return GetFunctionDescription(reinterpret_cast<void*>(FunctionPtr));
+	return GetFunctionDescription(reinterpret_cast<void*>(FunctionPtr));
 }
 
 // We use a special calling convention for this call to minimize
 // the cost of calling this function (which is super unlikely to
 // be called because it is the asserting true codepath, EG. only
 // fatal process destroying explosions happen here).
-[[clang::preserve_most, noreturn]]
-UE_AUTORTFM_FORCENOINLINE void DoAssert(void(*Logger)());
+[[clang::preserve_most, noreturn]] UE_AUTORTFM_FORCENOINLINE void DoAssert(void (*Logger)());
 
 // We use a special calling convention for this call to minimize
 // the cost of calling this function (which is super unlikely to
 // be called because it is the expecting true codepath, EG. only
 // things we don't expect to happen get here).
-[[clang::preserve_most]]
-UE_AUTORTFM_FORCENOINLINE void DoExpect(void(*Logger)());
+[[clang::preserve_most]] UE_AUTORTFM_FORCENOINLINE void DoExpect(void (*Logger)());
 
 // Logs a message using a printf-style format string and va_list arguments.
 inline void LogV(const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, va_list Args)
@@ -73,8 +71,8 @@ inline void LogV(const char* File, int Line, void* ProgramCounter, autortfm_log_
 }
 
 // Logs a message using a printf-style format string and variadic arguments.
-__attribute__((__format__(__printf__, 5, 6)))
-inline void Log(const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, ...)
+__attribute__((__format__(__printf__, 5, 6))) inline void Log(
+	const char* File, int Line, void* ProgramCounter, autortfm_log_severity Severity, const char* Format, ...)
 {
 	if (ProgramCounter == nullptr)
 	{
@@ -94,8 +92,7 @@ inline void LogWithCallstackV(autortfm_log_severity Severity, const char* Format
 }
 
 // Logs a message with a callstack using a printf-style format string and variadic arguments.
-__attribute__((__format__(__printf__, 2, 3)))
-inline void LogWithCallstack(autortfm_log_severity Severity, const char* Format, ...)
+__attribute__((__format__(__printf__, 2, 3))) inline void LogWithCallstack(autortfm_log_severity Severity, const char* Format, ...)
 {
 	va_list Args;
 	va_start(Args, Format);
@@ -117,8 +114,8 @@ inline void EnsureFailureV(const char* File, int Line, void* ProgramCounter, con
 
 // Reports an ensure failure using a printf-style format string and variadic arguments.
 // If ProgramCounter is null, then the return address of the call will be used.
-__attribute__((__format__(__printf__, 5, 6)))
-inline void EnsureFailure(const char* File, int Line, void* ProgramCounter, const char* Condition, const char* Format, ...)
+__attribute__((__format__(__printf__, 5, 6))) inline void EnsureFailure(
+	const char* File, int Line, void* ProgramCounter, const char* Condition, const char* Format, ...)
 {
 	if (ProgramCounter == nullptr)
 	{
@@ -133,7 +130,7 @@ inline void EnsureFailure(const char* File, int Line, void* ProgramCounter, cons
 
 // Rounds Value down to the next multiple of Alignment.
 // Alignment must be a power of two.
-template<typename T>
+template <typename T>
 inline constexpr T AlignDown(T Value, T Alignment)
 {
 	static_assert(std::is_integral_v<T>);
@@ -142,7 +139,7 @@ inline constexpr T AlignDown(T Value, T Alignment)
 
 // Rounds Value up to the next multiple of Alignment.
 // Alignment must be a power of two.
-template<typename T>
+template <typename T>
 inline constexpr T AlignUp(T Value, T Alignment)
 {
 	static_assert(std::is_integral_v<T>);
@@ -151,7 +148,7 @@ inline constexpr T AlignUp(T Value, T Alignment)
 
 // Rounds Value down to the next multiple of Multiple.
 // Unlike AlignDown(), Multiple does not need to be a power of two.
-template<typename T>
+template <typename T>
 inline constexpr T RoundDown(T Value, T Multiple)
 {
 	static_assert(std::is_integral_v<T>);
@@ -160,7 +157,7 @@ inline constexpr T RoundDown(T Value, T Multiple)
 
 // Rounds Value up to the next multiple of Multiple.
 // Unlike AlignUp(), Multiple does not need to be a power of two.
-template<typename T>
+template <typename T>
 inline constexpr T RoundUp(T Value, T Multiple)
 {
 	static_assert(std::is_integral_v<T>);
@@ -168,22 +165,24 @@ inline constexpr T RoundUp(T Value, T Multiple)
 }
 
 // Returns the linear interpolation between Start and End using the coefficient Fraction.
-template<typename T>
+template <typename T>
 inline constexpr T Lerp(T Start, T End, T Fraction)
 {
 	return Start + Fraction * (End - Start);
 }
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
 #define AUTORTFM_LIKELY(x) __builtin_expect(!!(x), 1)
 #define AUTORTFM_UNLIKELY(x) __builtin_expect(!!(x), 0)
 
 #define AUTORTFM_REQUIRE_SEMICOLON static_assert(true)
 
-#define AUTORTFM_REPORT_ERROR(Format, ...) ::AutoRTFM::ReportError(__FILE__, __LINE__, /* ProgramCounter */ nullptr, Format, ##__VA_ARGS__)
+#define AUTORTFM_REPORT_ERROR(Format, ...) \
+	::AutoRTFM::ReportError(__FILE__, __LINE__, /* ProgramCounter */ nullptr, Format, ##__VA_ARGS__)
 
-#define AUTORTFM_LOG_AT_SEVERITY(Severity, Format, ...) ::AutoRTFM::Log(__FILE__, __LINE__, /* ProgramCounter */ nullptr, Severity, Format, ##__VA_ARGS__)
+#define AUTORTFM_LOG_AT_SEVERITY(Severity, Format, ...) \
+	::AutoRTFM::Log(__FILE__, __LINE__, /* ProgramCounter */ nullptr, Severity, Format, ##__VA_ARGS__)
 
 #define AUTORTFM_VERBOSE(Format, ...) AUTORTFM_LOG_AT_SEVERITY(autortfm_log_verbose, Format, ##__VA_ARGS__)
 #define AUTORTFM_LOG(Format, ...) AUTORTFM_LOG_AT_SEVERITY(autortfm_log_info, Format, ##__VA_ARGS__)
@@ -191,17 +190,57 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 #define AUTORTFM_ERROR(Format, ...) AUTORTFM_LOG_AT_SEVERITY(autortfm_log_error, Format, ##__VA_ARGS__)
 #define AUTORTFM_FATAL(Format, ...) AUTORTFM_LOG_AT_SEVERITY(autortfm_log_fatal, Format, ##__VA_ARGS__)
 
-#define AUTORTFM_VERBOSE_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_verbose, Format, Args)
-#define AUTORTFM_LOG_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_info, Format, Args)
-#define AUTORTFM_WARN_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_warn, Format, Args)
-#define AUTORTFM_ERROR_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_error, Format, Args)
-#define AUTORTFM_FATAL_V(Format, Args) ::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_fatal, Format, Args)
+#define AUTORTFM_VERBOSE_V(Format, Args) \
+	::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_verbose, Format, Args)
+#define AUTORTFM_LOG_V(Format, Args) \
+	::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_info, Format, Args)
+#define AUTORTFM_WARN_V(Format, Args) \
+	::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_warn, Format, Args)
+#define AUTORTFM_ERROR_V(Format, Args) \
+	::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_error, Format, Args)
+#define AUTORTFM_FATAL_V(Format, Args) \
+	::AutoRTFM::LogV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, autortfm_log_fatal, Format, Args)
 
-#define AUTORTFM_VERBOSE_IF(Condition, Format, ...) do { if (Condition) { AUTORTFM_VERBOSE(Format, ##__VA_ARGS__); } } while(false)
-#define AUTORTFM_LOG_IF(Condition, Format, ...) do { if (Condition) { AUTORTFM_LOG(Format, ##__VA_ARGS__); } } while(false)
-#define AUTORTFM_WARN_IF(Condition, Format, ...) do { if (Condition) { AUTORTFM_WARN(Format, ##__VA_ARGS__); } } while(false)
-#define AUTORTFM_ERROR_IF(Condition, Format, ...) do { if (AUTORTFM_UNLIKELY(Condition)) { AUTORTFM_ERROR(Format, ##__VA_ARGS__); } } while(false)
-#define AUTORTFM_FATAL_IF(Condition, Format, ...) do { if (AUTORTFM_UNLIKELY(Condition)) { AUTORTFM_FATAL(Format, ##__VA_ARGS__); } } while(false)
+#define AUTORTFM_VERBOSE_IF(Condition, Format, ...)  \
+	do                                               \
+	{                                                \
+		if (Condition)                               \
+		{                                            \
+			AUTORTFM_VERBOSE(Format, ##__VA_ARGS__); \
+		}                                            \
+	} while (false)
+#define AUTORTFM_LOG_IF(Condition, Format, ...)  \
+	do                                           \
+	{                                            \
+		if (Condition)                           \
+		{                                        \
+			AUTORTFM_LOG(Format, ##__VA_ARGS__); \
+		}                                        \
+	} while (false)
+#define AUTORTFM_WARN_IF(Condition, Format, ...)  \
+	do                                            \
+	{                                             \
+		if (Condition)                            \
+		{                                         \
+			AUTORTFM_WARN(Format, ##__VA_ARGS__); \
+		}                                         \
+	} while (false)
+#define AUTORTFM_ERROR_IF(Condition, Format, ...)  \
+	do                                             \
+	{                                              \
+		if (AUTORTFM_UNLIKELY(Condition))          \
+		{                                          \
+			AUTORTFM_ERROR(Format, ##__VA_ARGS__); \
+		}                                          \
+	} while (false)
+#define AUTORTFM_FATAL_IF(Condition, Format, ...)  \
+	do                                             \
+	{                                              \
+		if (AUTORTFM_UNLIKELY(Condition))          \
+		{                                          \
+			AUTORTFM_FATAL(Format, ##__VA_ARGS__); \
+		}                                          \
+	} while (false)
 
 // If AUTORTFM_VERBOSE_ENABLED is 0, then replace all the verbose logging macros
 // with no-ops.
@@ -214,29 +253,44 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 #define AUTORTFM_VERBOSE_IF(...) AUTORTFM_REQUIRE_SEMICOLON
 #endif
 
-#define AUTORTFM_ENSURE(Condition) do { \
-	if (AUTORTFM_UNLIKELY(!(Condition))) { \
-		[[maybe_unused]] static bool bCalled = [] { \
-			::AutoRTFM::EnsureFailure(__FILE__, __LINE__, /* ProgramCounter */ nullptr, #Condition, nullptr); \
-			return true; \
-		}(); \
-	} } while(false)
+#define AUTORTFM_ENSURE(Condition)                                                                                \
+	do                                                                                                            \
+	{                                                                                                             \
+		if (AUTORTFM_UNLIKELY(!(Condition)))                                                                      \
+		{                                                                                                         \
+			[[maybe_unused]] static bool bCalled = []                                                             \
+			{                                                                                                     \
+				::AutoRTFM::EnsureFailure(__FILE__, __LINE__, /* ProgramCounter */ nullptr, #Condition, nullptr); \
+				return true;                                                                                      \
+			}();                                                                                                  \
+		}                                                                                                         \
+	} while (false)
 
-#define AUTORTFM_ENSURE_MSG(Condition, Format, ...) do { \
-	if (AUTORTFM_UNLIKELY(!(Condition))) { \
-		[[maybe_unused]] static bool bCalled = [&] { \
-			::AutoRTFM::EnsureFailure(__FILE__, __LINE__, /* ProgramCounter */ nullptr, #Condition, Format, ##__VA_ARGS__); \
-			return true; \
-		}(); \
-	} } while(false)
+#define AUTORTFM_ENSURE_MSG(Condition, Format, ...)                                                                             \
+	do                                                                                                                          \
+	{                                                                                                                           \
+		if (AUTORTFM_UNLIKELY(!(Condition)))                                                                                    \
+		{                                                                                                                       \
+			[[maybe_unused]] static bool bCalled = [&]                                                                          \
+			{                                                                                                                   \
+				::AutoRTFM::EnsureFailure(__FILE__, __LINE__, /* ProgramCounter */ nullptr, #Condition, Format, ##__VA_ARGS__); \
+				return true;                                                                                                    \
+			}();                                                                                                                \
+		}                                                                                                                       \
+	} while (false)
 
-#define AUTORTFM_ENSURE_MSG_V(Condition, Format, Args) do { \
-	if (AUTORTFM_UNLIKELY(!(Condition))) { \
-		[[maybe_unused]] static bool bCalled = [&] { \
-			::AutoRTFM::EnsureFailureV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, #Condition, Format, Args); \
-			return true; \
-		}(); \
-	} } while(false)
+#define AUTORTFM_ENSURE_MSG_V(Condition, Format, Args)                                                                  \
+	do                                                                                                                  \
+	{                                                                                                                   \
+		if (AUTORTFM_UNLIKELY(!(Condition)))                                                                            \
+		{                                                                                                               \
+			[[maybe_unused]] static bool bCalled = [&]                                                                  \
+			{                                                                                                           \
+				::AutoRTFM::EnsureFailureV(__FILE__, __LINE__, /* ProgramCounter */ nullptr, #Condition, Format, Args); \
+				return true;                                                                                            \
+			}();                                                                                                        \
+		}                                                                                                               \
+	} while (false)
 
 #define AUTORTFM_DUMP_STACKTRACE(Message, ...) ::AutoRTFM::LogWithCallstack(autortfm_log_error, Message, ##__VA_ARGS__)
 
@@ -252,14 +306,14 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 // and line numbers), but then pass this to another function
 // `DoAssert` which has a special calling convention that makes
 // the caller as optimal as possible (at the expense of the callee).
-#define AUTORTFM_ASSERT(exp) \
-	if (AUTORTFM_UNLIKELY(!(exp))) \
-	{ \
-		auto Lambda = [] \
-		{ \
+#define AUTORTFM_ASSERT(exp)                                     \
+	if (AUTORTFM_UNLIKELY(!(exp)))                               \
+	{                                                            \
+		auto Lambda = []                                         \
+		{                                                        \
 			AUTORTFM_FATAL("AUTORTFM_ASSERT(%s) failure", #exp); \
-		}; \
-		AutoRTFM::DoAssert(Lambda); \
+		};                                                       \
+		AutoRTFM::DoAssert(Lambda);                              \
 	}
 
 // For places where zero cost is truly important, AUTORTFM_ASSERT_DEBUG will
@@ -269,27 +323,27 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 #if AUTORTFM_BUILD_SHIPPING || AUTORTFM_BUILD_TEST
 #define AUTORTFM_ASSERT_DEBUG(exp) ((void)AUTORTFM_LIKELY(static_cast<bool>(exp)))
 #else
-#define AUTORTFM_ASSERT_DEBUG(exp) \
-	if (AUTORTFM_UNLIKELY(!(exp))) \
-	{ \
-		auto Lambda = [] \
-		{ \
+#define AUTORTFM_ASSERT_DEBUG(exp)                                     \
+	if (AUTORTFM_UNLIKELY(!(exp)))                                     \
+	{                                                                  \
+		auto Lambda = []                                               \
+		{                                                              \
 			AUTORTFM_FATAL("AUTORTFM_ASSERT_DEBUG(%s) failure", #exp); \
-		}; \
-		AutoRTFM::DoAssert(Lambda); \
+		};                                                             \
+		AutoRTFM::DoAssert(Lambda);                                    \
 	}
 #endif
 
 // Same funkiness as AUTORTFM_ASSERT, except that it doesn't cause a fatal error.
 // TODO: Maybe upgrade the Info -> Warning?
-#define AUTORTFM_EXPECT(exp) \
-	if (AUTORTFM_UNLIKELY(!(exp))) \
-	{ \
-		auto Lambda = [] \
-		{ \
+#define AUTORTFM_EXPECT(exp)                                                                      \
+	if (AUTORTFM_UNLIKELY(!(exp)))                                                                \
+	{                                                                                             \
+		auto Lambda = []                                                                          \
+		{                                                                                         \
 			::AutoRTFM::LogWithCallstack(autortfm_log_info, "AUTORTFM_EXPECT(%s) failure", #exp); \
-		}; \
-		AutoRTFM::DoExpect(Lambda); \
+		};                                                                                        \
+		AutoRTFM::DoExpect(Lambda);                                                               \
 	}
 
 #if defined(__has_feature)
@@ -311,13 +365,13 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 #endif
 
 #if !defined(CA_SUPPRESS)
-#define CA_SUPPRESS( WarningNumber )
+#define CA_SUPPRESS(WarningNumber)
 #endif
 
-[[noreturn]] inline void AutoRTFM::InternalUnreachable() //-V1082 Silence PVS [[noreturn]] false positive warning
+[[noreturn]] inline void AutoRTFM::InternalUnreachable()  //-V1082 Silence PVS [[noreturn]] false positive warning
 {
 	AUTORTFM_FATAL("Unreachable encountered!");
 	__builtin_unreachable();
 }
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

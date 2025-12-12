@@ -15,71 +15,70 @@ static_assert(UE_AUTORTFM_ENABLED, "AutoRTFM/API.cpp requires the compiler flag 
 
 namespace
 {
-	// Move this to a local only and use functions to access this
+// Move this to a local only and use functions to access this
 #if UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT
-	int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault;
+int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault;
 #else
-	int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault;
-#endif // UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT
+int GAutoRTFMRuntimeEnabled = AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault;
+#endif  // UE_AUTORTFM_ENABLED_RUNTIME_BY_DEFAULT
 
-	int GAutoRTFMInternalAbortAction = AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash;
-	int GAutoRTFMRetryTransactions = AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry;
+int GAutoRTFMInternalAbortAction = AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash;
+int GAutoRTFMRetryTransactions = AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry;
 
-	// Set the percentage chance [0..100] that AutoRTFM will be enabled.
-	// 100.0 means that AutoRTFM will always be enabled; 1.0 means that AutoRTFM has a 1% chance of being enabled.
-	// See `AutoRTFM::ForTheRuntime::CoinTossDisable` for implementation details.
-	float GAutoRTFMEnabledProbability = 100.0f;
+// Set the percentage chance [0..100] that AutoRTFM will be enabled.
+// 100.0 means that AutoRTFM will always be enabled; 1.0 means that AutoRTFM has a 1% chance of being enabled.
+// See `AutoRTFM::ForTheRuntime::CoinTossDisable` for implementation details.
+float GAutoRTFMEnabledProbability = 100.0f;
 
-	AUTORTFM_SANITIZER_ONLY(AutoRTFM::Sanitizer::EMode GSanitizerMode = AutoRTFM::Sanitizer::EMode::Error);
-	AUTORTFM_SANITIZER_ONLY(bool GSanitizerRecordClosedWriteCallstacks = false);
+AUTORTFM_SANITIZER_ONLY(AutoRTFM::Sanitizer::EMode GSanitizerMode = AutoRTFM::Sanitizer::EMode::Error);
+AUTORTFM_SANITIZER_ONLY(bool GSanitizerRecordClosedWriteCallstacks = false);
 
-	bool GAutoRTFMEnsureOnInternalAbort = true;
+bool GAutoRTFMEnsureOnInternalAbort = true;
 
-	// A linked-list of open->closed function tables populated by
-	// autortfm_register_open_to_closed_functions(). This is consumed by
-	// ProcessAllPendingOpenToClosedRegistrations() when autortfm_initialize()
-	// is called.
-	autortfm_open_to_closed_table* GPendingOpenToClosedRegistrations = nullptr;
+// A linked-list of open->closed function tables populated by
+// autortfm_register_open_to_closed_functions(). This is consumed by
+// ProcessAllPendingOpenToClosedRegistrations() when autortfm_initialize()
+// is called.
+autortfm_open_to_closed_table* GPendingOpenToClosedRegistrations = nullptr;
 
-	constexpr int GMaxRegisteredHeapRedirects = 4;
-	AutoRTFM::FHeapRedirectCallbacks GRegisteredHeapRedirects[GMaxRegisteredHeapRedirects];
-	int GNumRegisteredHeapRedirects = 0;
+constexpr int GMaxRegisteredHeapRedirects = 4;
+AutoRTFM::FHeapRedirectCallbacks GRegisteredHeapRedirects[GMaxRegisteredHeapRedirects];
+int GNumRegisteredHeapRedirects = 0;
 }
 #endif  // UE_AUTORTFM
 
 namespace AutoRTFM
 {
-	namespace Testing
-	{
-		UE_AUTORTFM_API ForTheRuntime::EAutoRTFMEnabledState ForceSetAutoRTFMRuntime(ForTheRuntime::EAutoRTFMEnabledState State)
-		{
+namespace Testing
+{
+UE_AUTORTFM_API ForTheRuntime::EAutoRTFMEnabledState ForceSetAutoRTFMRuntime(ForTheRuntime::EAutoRTFMEnabledState State)
+{
 #if UE_AUTORTFM
-			const int Original = GAutoRTFMRuntimeEnabled;
-			if (GAutoRTFMRuntimeEnabled != State)
-			{
-				GAutoRTFMRuntimeEnabled = State;
-				if (GExternAPI.OnRuntimeEnabledChanged)
-				{
-					GExternAPI.OnRuntimeEnabledChanged();
-				}
-			}
-			return static_cast<ForTheRuntime::EAutoRTFMEnabledState>(Original);
-#else
-			UE_AUTORTFM_UNUSED(State);
-			return ForTheRuntime::AutoRTFM_ForcedDisabled;
-#endif
+	const int Original = GAutoRTFMRuntimeEnabled;
+	if (GAutoRTFMRuntimeEnabled != State)
+	{
+		GAutoRTFMRuntimeEnabled = State;
+		if (GExternAPI.OnRuntimeEnabledChanged)
+		{
+			GExternAPI.OnRuntimeEnabledChanged();
 		}
-	} // Testing
-} // AutoRTFM
-
+	}
+	return static_cast<ForTheRuntime::EAutoRTFMEnabledState>(Original);
+#else
+	UE_AUTORTFM_UNUSED(State);
+	return ForTheRuntime::AutoRTFM_ForcedDisabled;
+#endif
+}
+}  // namespace Testing
+}  // namespace AutoRTFM
 
 #if UE_AUTORTFM
 namespace AutoRTFM
 {
-	AUTORTFM_INTERNAL bool IsAutoRTFMInitialized()
-	{
-		return FContext::Get() != nullptr;
-	}
+AUTORTFM_INTERNAL bool IsAutoRTFMInitialized()
+{
+	return FContext::Get() != nullptr;
+}
 }
 #endif
 
@@ -87,79 +86,81 @@ namespace AutoRTFM
 {
 
 #if AUTORTFM_SANITIZER
-	namespace Sanitizer
+namespace Sanitizer
+{
+EMode GetMode()
+{
+	return GSanitizerMode;
+}
+
+void SetMode(EMode Mode)
+{
+	if (GSanitizerMode != Mode)
 	{
-		EMode GetMode()
+		GSanitizerMode = Mode;
+		if (GExternAPI.OnSanitizerModeChanged)
 		{
-			return GSanitizerMode;
-		}
-
-		void SetMode(EMode Mode)
-		{
-			if (GSanitizerMode != Mode)
-			{
-				GSanitizerMode = Mode;
-				if (GExternAPI.OnSanitizerModeChanged)
-				{
-					GExternAPI.OnSanitizerModeChanged();
-				}
-			}
-		}
-
-		void BeginDisable()
-		{
-			if (FContext* Context = FContext::Get())
-			{
-				if (FTransaction* Transaction = Context->GetCurrentTransaction())
-				{
-					Transaction->DisableSanitizer();
-				}
-			}
-		}
-
-		void EndDisable()
-		{
-			if (FContext* Context = FContext::Get())
-			{
-				if (FTransaction* Transaction = Context->GetCurrentTransaction())
-				{
-					Transaction->EnableSanitizer();
-				}
-			}
-		}
-
-		bool RecordClosedWriteCallstacks()
-		{
-			return GSanitizerRecordClosedWriteCallstacks;
-		}
-
-		void SetRecordClosedWriteCallstacks(bool bEnable)
-		{
-			if (GSanitizerRecordClosedWriteCallstacks != bEnable)
-			{
-				GSanitizerRecordClosedWriteCallstacks = bEnable;
-				if (GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged)
-				{
-					GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged();
-				}
-			}
+			GExternAPI.OnSanitizerModeChanged();
 		}
 	}
-#endif // AUTORTFM_SANITIZER
+}
 
-	namespace ForTheRuntime
+void BeginDisable()
+{
+	if (FContext* Context = FContext::Get())
 	{
-		bool SetAutoRTFMRuntime(EAutoRTFMEnabledState State)
+		if (FTransaction* Transaction = Context->GetCurrentTransaction())
 		{
-			// #noop if AutoRTFM is not compiled in
+			Transaction->DisableSanitizer();
+		}
+	}
+}
+
+void EndDisable()
+{
+	if (FContext* Context = FContext::Get())
+	{
+		if (FTransaction* Transaction = Context->GetCurrentTransaction())
+		{
+			Transaction->EnableSanitizer();
+		}
+	}
+}
+
+bool RecordClosedWriteCallstacks()
+{
+	return GSanitizerRecordClosedWriteCallstacks;
+}
+
+void SetRecordClosedWriteCallstacks(bool bEnable)
+{
+	if (GSanitizerRecordClosedWriteCallstacks != bEnable)
+	{
+		GSanitizerRecordClosedWriteCallstacks = bEnable;
+		if (GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged)
+		{
+			GExternAPI.OnSanitizerRecordClosedWriteCallstacksChanged();
+		}
+	}
+}
+}  // namespace Sanitizer
+#endif  // AUTORTFM_SANITIZER
+
+namespace ForTheRuntime
+{
+bool SetAutoRTFMRuntime(EAutoRTFMEnabledState State)
+{
+	// #noop if AutoRTFM is not compiled in
 #if UE_AUTORTFM
-			auto Stringify = [](int Query) -> const char*
-			{
-				switch (Query)
-				{
-				default:
-					InternalUnreachable();
-#define HANDLE_CASE(x) case x: return #x
+	auto Stringify = [](int Query) -> const char*
+	{
+		switch (Query)
+		{
+			default:
+				InternalUnreachable();
+#define HANDLE_CASE(x) \
+	case x:            \
+		return #x
 				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_ForcedEnabled);
 				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_ForcedDisabled);
 				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_OverriddenEnabled);
@@ -169,221 +170,221 @@ namespace AutoRTFM
 				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault);
 				HANDLE_CASE(EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault);
 #undef HANDLE_CASE
-				}
-			};
+		}
+	};
 
-			auto DoIgnoreLog = [&](int State, int Stored)
-			{
-				AUTORTFM_LOG("Ignoring changing AutoRTFM runtime state to '%s' as it was previously set to '%s'", Stringify(State), Stringify(Stored));
-			};
+	auto DoIgnoreLog = [&](int State, int Stored)
+	{
+		AUTORTFM_LOG("Ignoring changing AutoRTFM runtime state to '%s' as it was previously set to '%s'", Stringify(State),
+			Stringify(Stored));
+	};
 
-			switch (GAutoRTFMRuntimeEnabled)
+	switch (GAutoRTFMRuntimeEnabled)
+	{
+		default:
+			break;
+		case EAutoRTFMEnabledState::AutoRTFM_ForcedEnabled:
+		case EAutoRTFMEnabledState::AutoRTFM_ForcedDisabled:
+			DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
+			return false;
+	}
+
+	switch (GAutoRTFMRuntimeEnabled)
+	{
+		default:
+			break;
+		case EAutoRTFMEnabledState::AutoRTFM_OverriddenEnabled:
+		case EAutoRTFMEnabledState::AutoRTFM_OverriddenDisabled:
+			if ((State == EAutoRTFMEnabledState::AutoRTFM_Enabled) || (State == EAutoRTFMEnabledState::AutoRTFM_Disabled)
+				|| (State == EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault)
+				|| (State == EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault))
 			{
-			default:
-				break;
-			case EAutoRTFMEnabledState::AutoRTFM_ForcedEnabled:
-			case EAutoRTFMEnabledState::AutoRTFM_ForcedDisabled:
 				DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
 				return false;
 			}
-
-			switch (GAutoRTFMRuntimeEnabled)
+		case EAutoRTFMEnabledState::AutoRTFM_Enabled:
+		case EAutoRTFMEnabledState::AutoRTFM_Disabled:
+			if ((State == EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault)
+				|| (State == EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault))
 			{
-			default:
-				break;
-			case EAutoRTFMEnabledState::AutoRTFM_OverriddenEnabled:
-			case EAutoRTFMEnabledState::AutoRTFM_OverriddenDisabled:
-				if ((State == EAutoRTFMEnabledState::AutoRTFM_Enabled) ||
-					(State == EAutoRTFMEnabledState::AutoRTFM_Disabled) ||
-					(State == EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault) ||
-					(State == EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault))
-				{
-					DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
-					return false;
-				}
-			case EAutoRTFMEnabledState::AutoRTFM_Enabled:
-			case EAutoRTFMEnabledState::AutoRTFM_Disabled:
-				if ((State == EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault) ||
-					(State == EAutoRTFMEnabledState::AutoRTFM_DisabledByDefault))
-				{
-					DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
-					return false;
-				}
-			}
-
-			if (GAutoRTFMRuntimeEnabled != State)
-			{
-				GAutoRTFMRuntimeEnabled = State;
-				if (GExternAPI.OnRuntimeEnabledChanged)
-				{
-					GExternAPI.OnRuntimeEnabledChanged();
-				}
-			}
-
-			return true;
-#else
-			UE_AUTORTFM_UNUSED(State);
-			return false;
-#endif
-		}
-
-		bool IsAutoRTFMRuntimeEnabledInternal()
-		{
-			// #noop if AutoRTFM is not compiled in
-#if UE_AUTORTFM
-			switch (GAutoRTFMRuntimeEnabled)
-			{
-			default:
-				return false;
-			case EAutoRTFMEnabledState::AutoRTFM_Enabled:
-			case EAutoRTFMEnabledState::AutoRTFM_ForcedEnabled:
-			case EAutoRTFMEnabledState::AutoRTFM_OverriddenEnabled:
-			case EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault:
-				return true;
-			}
-#else
-			return false;
-#endif
-		}
-
-		void SetAutoRTFMEnabledProbability(float Chance)
-		{
-#if UE_AUTORTFM
-			AUTORTFM_ASSERT(Chance >= 0.0f && Chance <= 100.0f);
-			GAutoRTFMEnabledProbability = Chance;
-#else
-			UE_AUTORTFM_UNUSED(Chance);
-#endif
-		}
-
-		float GetAutoRTFMEnabledProbability()
-		{
-#if UE_AUTORTFM
-			return GAutoRTFMEnabledProbability;
-#else
-			return 0.0f;
-#endif
-		}
-
-		bool CoinTossDisable()
-		{
-#if UE_AUTORTFM
-			if (!IsAutoRTFMRuntimeEnabled())
-			{
+				DoIgnoreLog(State, GAutoRTFMRuntimeEnabled);
 				return false;
 			}
+	}
 
-			static std::random_device Device;
-			static std::mt19937 Generator(Device());
-			static std::uniform_real_distribution<float> Distribution(0.0f, 100.0f);
-
-			// A value in the range [0..100), EG. inclusive of 0, exclusive of 100.
-			// So a `GAutoRTFMEnabledProbability` of 100 is always greater than the
-			// potential random range, and `GAutoRTFMEnabledProbability` of 0 is
-			// always less than or equal to the range.
-			const float Random = Distribution(Generator);
-
-			if (GAutoRTFMEnabledProbability <= Random)
-			{
-				// If we have the runtime cvar set to `ForcedEnabled` then it'll ignore this call!
-				return AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedDisabled);
-			}
-#endif
-
-			return false;
-		}
-
-		void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State)
+	if (GAutoRTFMRuntimeEnabled != State)
+	{
+		GAutoRTFMRuntimeEnabled = State;
+		if (GExternAPI.OnRuntimeEnabledChanged)
 		{
-#if UE_AUTORTFM
-			GAutoRTFMInternalAbortAction = State;
-#else
-			UE_AUTORTFM_UNUSED(State);
-#endif
-		}
-
-		EAutoRTFMInternalAbortActionState GetInternalAbortAction()
-		{
-#if UE_AUTORTFM
-			return static_cast<EAutoRTFMInternalAbortActionState>(GAutoRTFMInternalAbortAction);
-#else
-			return Crash;
-#endif
-		}
-
-		bool GetEnsureOnInternalAbort()
-		{
-#if UE_AUTORTFM
-			return GAutoRTFMEnsureOnInternalAbort;
-#else
-			return false;
-#endif
-		}
-
-		void SetEnsureOnInternalAbort([[maybe_unused]] bool bEnabled)
-		{
-#if UE_AUTORTFM
-			GAutoRTFMEnsureOnInternalAbort = bEnabled;
-#endif
-		}
-
-		void SetRetryTransaction(EAutoRTFMRetryTransactionState State)
-		{
-#if UE_AUTORTFM
-			if (GAutoRTFMRetryTransactions != State)
-			{
-				GAutoRTFMRetryTransactions = State;
-				if (GExternAPI.OnRetryTransactionsChanged)
-				{
-					GExternAPI.OnRetryTransactionsChanged();
-				}
-			}
-#else
-			UE_AUTORTFM_UNUSED(State);
-#endif
-		}
-
-		EAutoRTFMRetryTransactionState GetRetryTransaction()
-		{
-#if UE_AUTORTFM
-			return static_cast<EAutoRTFMRetryTransactionState>(GAutoRTFMRetryTransactions);
-#else
-			return NoRetry;
-#endif
-		}
-
-		bool ShouldRetryNonNestedTransactions()
-		{
-#if UE_AUTORTFM
-			switch (GAutoRTFMRetryTransactions)
-			{
-			default:
-				return false;
-			case EAutoRTFMRetryTransactionState::RetryNonNested:
-			case EAutoRTFMRetryTransactionState::RetryNestedToo:
-				return true;
-			}
-#else
-			return false;
-#endif
-		}
-
-		bool ShouldRetryNestedTransactionsToo()
-		{
-#if UE_AUTORTFM
-			switch (GAutoRTFMRetryTransactions)
-			{
-			default:
-				return false;
-			case EAutoRTFMRetryTransactionState::RetryNestedToo:
-				return true;
-			}
-#else
-			return false;
-#endif
+			GExternAPI.OnRuntimeEnabledChanged();
 		}
 	}
+
+	return true;
+#else
+	UE_AUTORTFM_UNUSED(State);
+	return false;
+#endif
 }
+
+bool IsAutoRTFMRuntimeEnabledInternal()
+{
+	// #noop if AutoRTFM is not compiled in
+#if UE_AUTORTFM
+	switch (GAutoRTFMRuntimeEnabled)
+	{
+		default:
+			return false;
+		case EAutoRTFMEnabledState::AutoRTFM_Enabled:
+		case EAutoRTFMEnabledState::AutoRTFM_ForcedEnabled:
+		case EAutoRTFMEnabledState::AutoRTFM_OverriddenEnabled:
+		case EAutoRTFMEnabledState::AutoRTFM_EnabledByDefault:
+			return true;
+	}
+#else
+	return false;
+#endif
+}
+
+void SetAutoRTFMEnabledProbability(float Chance)
+{
+#if UE_AUTORTFM
+	AUTORTFM_ASSERT(Chance >= 0.0f && Chance <= 100.0f);
+	GAutoRTFMEnabledProbability = Chance;
+#else
+	UE_AUTORTFM_UNUSED(Chance);
+#endif
+}
+
+float GetAutoRTFMEnabledProbability()
+{
+#if UE_AUTORTFM
+	return GAutoRTFMEnabledProbability;
+#else
+	return 0.0f;
+#endif
+}
+
+bool CoinTossDisable()
+{
+#if UE_AUTORTFM
+	if (!IsAutoRTFMRuntimeEnabled())
+	{
+		return false;
+	}
+
+	static std::random_device Device;
+	static std::mt19937 Generator(Device());
+	static std::uniform_real_distribution<float> Distribution(0.0f, 100.0f);
+
+	// A value in the range [0..100), EG. inclusive of 0, exclusive of 100.
+	// So a `GAutoRTFMEnabledProbability` of 100 is always greater than the
+	// potential random range, and `GAutoRTFMEnabledProbability` of 0 is
+	// always less than or equal to the range.
+	const float Random = Distribution(Generator);
+
+	if (GAutoRTFMEnabledProbability <= Random)
+	{
+		// If we have the runtime cvar set to `ForcedEnabled` then it'll ignore this call!
+		return AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedDisabled);
+	}
+#endif
+
+	return false;
+}
+
+void SetInternalAbortAction(EAutoRTFMInternalAbortActionState State)
+{
+#if UE_AUTORTFM
+	GAutoRTFMInternalAbortAction = State;
+#else
+	UE_AUTORTFM_UNUSED(State);
+#endif
+}
+
+EAutoRTFMInternalAbortActionState GetInternalAbortAction()
+{
+#if UE_AUTORTFM
+	return static_cast<EAutoRTFMInternalAbortActionState>(GAutoRTFMInternalAbortAction);
+#else
+	return Crash;
+#endif
+}
+
+bool GetEnsureOnInternalAbort()
+{
+#if UE_AUTORTFM
+	return GAutoRTFMEnsureOnInternalAbort;
+#else
+	return false;
+#endif
+}
+
+void SetEnsureOnInternalAbort([[maybe_unused]] bool bEnabled)
+{
+#if UE_AUTORTFM
+	GAutoRTFMEnsureOnInternalAbort = bEnabled;
+#endif
+}
+
+void SetRetryTransaction(EAutoRTFMRetryTransactionState State)
+{
+#if UE_AUTORTFM
+	if (GAutoRTFMRetryTransactions != State)
+	{
+		GAutoRTFMRetryTransactions = State;
+		if (GExternAPI.OnRetryTransactionsChanged)
+		{
+			GExternAPI.OnRetryTransactionsChanged();
+		}
+	}
+#else
+	UE_AUTORTFM_UNUSED(State);
+#endif
+}
+
+EAutoRTFMRetryTransactionState GetRetryTransaction()
+{
+#if UE_AUTORTFM
+	return static_cast<EAutoRTFMRetryTransactionState>(GAutoRTFMRetryTransactions);
+#else
+	return NoRetry;
+#endif
+}
+
+bool ShouldRetryNonNestedTransactions()
+{
+#if UE_AUTORTFM
+	switch (GAutoRTFMRetryTransactions)
+	{
+		default:
+			return false;
+		case EAutoRTFMRetryTransactionState::RetryNonNested:
+		case EAutoRTFMRetryTransactionState::RetryNestedToo:
+			return true;
+	}
+#else
+	return false;
+#endif
+}
+
+bool ShouldRetryNestedTransactionsToo()
+{
+#if UE_AUTORTFM
+	switch (GAutoRTFMRetryTransactions)
+	{
+		default:
+			return false;
+		case EAutoRTFMRetryTransactionState::RetryNestedToo:
+			return true;
+	}
+#else
+	return false;
+#endif
+}
+}  // namespace ForTheRuntime
+}  // namespace AutoRTFM
 
 #if (defined(__AUTORTFM_ENABLED) && __AUTORTFM_ENABLED)
 #include "AutoRTFM/Constants.h"
@@ -392,8 +393,8 @@ namespace AutoRTFM
 #include "ContextInlines.h"
 #include "ContextStatus.h"
 #include "FunctionMapInlines.h"
-#include "TransactionInlines.h"
 #include "Toggles.h"
+#include "TransactionInlines.h"
 #include "Utils.h"
 
 // This is the implementation of the AutoRTFM.h API. Ideally, functions here should just delegate to some internal API.
@@ -411,7 +412,8 @@ AUTORTFM_INTERNAL bool RTFM_autortfm_is_transactional()
 	return true;
 }
 
-AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact(void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
+AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact(
+	void (*UninstrumentedWork)(void*), void (*InstrumentedWork)(void*), void* Arg)
 {
 	FContext* Context = FContext::Get();
 	return static_cast<autortfm_result>(Context->Transact(UninstrumentedWork, InstrumentedWork, Arg));
@@ -419,11 +421,7 @@ AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact(void (*UninstrumentedWo
 
 UE_AUTORTFM_FORCEINLINE autortfm_result TransactThenOpenImpl(void (*UninstrumentedWork)(void*), void* Arg)
 {
-	return static_cast<autortfm_result>(
-		AutoRTFM::Transact([&]
-		{
-			autortfm_open(UninstrumentedWork, Arg);
-		}));
+	return static_cast<autortfm_result>(AutoRTFM::Transact([&] { autortfm_open(UninstrumentedWork, Arg); }));
 }
 
 AUTORTFM_INTERNAL autortfm_result RTFM_autortfm_transact_then_open(void (*UninstrumentedWork)(void*), void* Arg)
@@ -453,8 +451,8 @@ AUTORTFM_INTERNAL autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)
 	}
 	else
 	{
-		AUTORTFM_REPORT_ERROR("Could not find function %p '%s' for autortfm_close()",
-			reinterpret_cast<void*>(UninstrumentedWork), GetFunctionDescription(UninstrumentedWork).c_str());
+		AUTORTFM_REPORT_ERROR("Could not find function %p '%s' for autortfm_close()", reinterpret_cast<void*>(UninstrumentedWork),
+			GetFunctionDescription(UninstrumentedWork).c_str());
 	}
 
 	return static_cast<autortfm_status>(Context->GetStatus());
@@ -467,7 +465,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(bool bN
 	{
 		FContext::Get()->GetCurrentTransaction()->DisableSanitizer();
 	}
-#endif // AUTORTFM_SANITIZER
+#endif  // AUTORTFM_SANITIZER
 }
 
 extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open(bool bNoSanitize)
@@ -479,7 +477,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open(bool b
 	{
 		FContext::Get()->GetCurrentTransaction()->EnableSanitizer();
 	}
-#endif // AUTORTFM_SANITIZER
+#endif  // AUTORTFM_SANITIZER
 
 	if (Context->IsAborting())
 	{
@@ -519,7 +517,7 @@ extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_open_from_closed_no_s
 	FContext* Context = FContext::Get();
 
 	FTransaction* Transaction = Context->GetCurrentTransaction();
-	
+
 	AUTORTFM_SANITIZER_ONLY(Transaction->DisableSanitizer());
 
 	Work(Arg);
@@ -553,7 +551,7 @@ AUTORTFM_INTERNAL void RTFM_CascadingRetryTransactionInternal()
 	Context->AbortTransaction(EContextStatus::AbortedByCascadingRetry);
 }
 
-AUTORTFM_INTERNAL void RTFM_OnCommitInternal(TTask<void()> && Work)
+AUTORTFM_INTERNAL void RTFM_OnCommitInternal(TTask<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
 	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
@@ -777,7 +775,7 @@ extern "C" autortfm_result autortfm_transact(void (*UninstrumentedWork)(void*), 
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-	    return static_cast<autortfm_result>(FContext::Get()->Transact(UninstrumentedWork, InstrumentedWork, Arg));
+		return static_cast<autortfm_result>(FContext::Get()->Transact(UninstrumentedWork, InstrumentedWork, Arg));
 	}
 
 	(*UninstrumentedWork)(Arg);
@@ -813,7 +811,7 @@ extern "C" autortfm_transaction_id autortfm_current_transaction_id() noexcept
 
 extern "C" void autortfm_abort_transaction() noexcept
 {
-	AUTORTFM_ASSERT(autortfm_is_closed()); // RollbackTransaction should be used when in the open.
+	AUTORTFM_ASSERT(autortfm_is_closed());  // RollbackTransaction should be used when in the open.
 	RTFM_autortfm_abort_transaction();
 }
 
@@ -869,13 +867,15 @@ extern "C" autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), voi
 			std::string FunctionDescription = GetFunctionDescription(UninstrumentedWork);
 			if (ForTheRuntime::GetInternalAbortAction() == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
 			{
-				AUTORTFM_FATAL("Could not find function %p '%s' in autortfm_close()", UninstrumentedWork, FunctionDescription.c_str());
+				AUTORTFM_FATAL(
+					"Could not find function %p '%s' in autortfm_close()", UninstrumentedWork, FunctionDescription.c_str());
 			}
 			else
 			{
-				AUTORTFM_ENSURE_MSG(!ForTheRuntime::GetEnsureOnInternalAbort(), "Could not find function %p '%s' in autortfm_close()", UninstrumentedWork, FunctionDescription.c_str());
+				AUTORTFM_ENSURE_MSG(!ForTheRuntime::GetEnsureOnInternalAbort(),
+					"Could not find function %p '%s' in autortfm_close()", UninstrumentedWork, FunctionDescription.c_str());
 			}
-	        Context->AbortByLanguageAndThrow();
+			Context->AbortByLanguageAndThrow();
 		}
 	}
 	else
@@ -1032,7 +1032,7 @@ void ForTheRuntime::CascadingRetryRollbackTransaction()
 	Context->RollbackTransaction(AutoRTFM::EContextStatus::AbortedByCascadingRetry);
 }
 
-void ForTheRuntime::OnCommitInternal(TTask<void()> && Work)
+void ForTheRuntime::OnCommitInternal(TTask<void()>&& Work)
 {
 	if (autortfm_is_closed())
 	{
@@ -1042,14 +1042,14 @@ void ForTheRuntime::OnCommitInternal(TTask<void()> && Work)
 	Work();
 }
 
-void ForTheRuntime::OnPreAbortInternal(TTask<void()> && Work)
+void ForTheRuntime::OnPreAbortInternal(TTask<void()>&& Work)
 {
 	if (autortfm_is_closed())
 	{
 		return RTFM_OnPreAbortInternal(std::move(Work));
 	}
 }
-void ForTheRuntime::OnAbortInternal(TTask<void()> && Work)
+void ForTheRuntime::OnAbortInternal(TTask<void()>&& Work)
 {
 	if (autortfm_is_closed())
 	{
@@ -1057,7 +1057,7 @@ void ForTheRuntime::OnAbortInternal(TTask<void()> && Work)
 	}
 }
 
-void ForTheRuntime::OnCompleteInternal(TTask<void()> && Work)
+void ForTheRuntime::OnCompleteInternal(TTask<void()>&& Work)
 {
 	if (autortfm_is_closed())
 	{
@@ -1089,7 +1089,7 @@ void ForTheRuntime::PopAllOnCommitHandlersInternal(const void* Key)
 	}
 }
 
-void ForTheRuntime::PushOnAbortHandlerInternal(const void* Key, TTask<void()> && Work)
+void ForTheRuntime::PushOnAbortHandlerInternal(const void* Key, TTask<void()>&& Work)
 {
 	if (autortfm_is_closed())
 	{
@@ -1114,20 +1114,20 @@ void ForTheRuntime::PopAllOnAbortHandlersInternal(const void* Key)
 }
 
 UE_AUTORTFM_NOAUTORTFM
-void ForTheRuntime::RegisterOnCommitFromTheOpen(TTask<void()> && Work)
+void ForTheRuntime::RegisterOnCommitFromTheOpen(TTask<void()>&& Work)
 {
 	RTFM_OnCommitInternal(std::move(Work));
 }
 
 UE_AUTORTFM_NOAUTORTFM
-void ForTheRuntime::RegisterOnAbortFromTheOpen(TTask<void()> && Work)
+void ForTheRuntime::RegisterOnAbortFromTheOpen(TTask<void()>&& Work)
 {
 	RTFM_OnAbortInternal(std::move(Work));
 }
 
 void ForTheRuntime::RedirectedLoad(uint32_t AddressSpace, void* DestPointer, uint64_t Size, uint64_t SourceAddress)
 {
-	for(int RedirectedHeapIndex = 0; RedirectedHeapIndex < GNumRegisteredHeapRedirects; RedirectedHeapIndex++)
+	for (int RedirectedHeapIndex = 0; RedirectedHeapIndex < GNumRegisteredHeapRedirects; RedirectedHeapIndex++)
 	{
 		FHeapRedirectCallbacks* HeapRedirects = &GRegisteredHeapRedirects[RedirectedHeapIndex];
 
@@ -1141,7 +1141,7 @@ void ForTheRuntime::RedirectedLoad(uint32_t AddressSpace, void* DestPointer, uin
 
 void ForTheRuntime::RedirectedStore(uint32_t AddressSpace, uint64_t DestAddress, uint64_t Size, const void* SourcePointer)
 {
-	for(int RedirectedHeapIndex = 0; RedirectedHeapIndex < GNumRegisteredHeapRedirects; RedirectedHeapIndex++)
+	for (int RedirectedHeapIndex = 0; RedirectedHeapIndex < GNumRegisteredHeapRedirects; RedirectedHeapIndex++)
 	{
 		FHeapRedirectCallbacks* HeapRedirects = &GRegisteredHeapRedirects[RedirectedHeapIndex];
 
@@ -1172,8 +1172,10 @@ void RegisterHeapRedirectCallbacks(FHeapRedirectCallbacks Callbacks)
 	// function we translate the function pointers passed in to be their closed variants
 	FHeapRedirectCallbacks ClosedCallbacks;
 	ClosedCallbacks.AddressSpace = Callbacks.AddressSpace;
-	ClosedCallbacks.RedirectedLoad = reinterpret_cast<void (*)(void*, uint64_t, uint64_t)>(autortfm_lookup_function(reinterpret_cast<void*>(Callbacks.RedirectedLoad), "RegisterHeapRedirects"));
-	ClosedCallbacks.RedirectedStore = reinterpret_cast<void (*)(uint64_t, uint64_t, const void*)>(autortfm_lookup_function(reinterpret_cast<void*>(Callbacks.RedirectedStore), "RegisterHeapRedirects"));
+	ClosedCallbacks.RedirectedLoad = reinterpret_cast<void (*)(void*, uint64_t, uint64_t)>(
+		autortfm_lookup_function(reinterpret_cast<void*>(Callbacks.RedirectedLoad), "RegisterHeapRedirects"));
+	ClosedCallbacks.RedirectedStore = reinterpret_cast<void (*)(uint64_t, uint64_t, const void*)>(
+		autortfm_lookup_function(reinterpret_cast<void*>(Callbacks.RedirectedStore), "RegisterHeapRedirects"));
 	GRegisteredHeapRedirects[GNumRegisteredHeapRedirects++] = ClosedCallbacks;
 }
 
@@ -1184,7 +1186,7 @@ extern "C" void autortfm_on_commit(void (*Work)(void*), void* Arg)
 		return RTFM_autortfm_on_commit(Work, Arg);
 	}
 
-    Work(Arg);
+	Work(Arg);
 }
 
 extern "C" void autortfm_on_pre_abort(void (*Work)(void*), void* Arg) noexcept
@@ -1201,7 +1203,6 @@ extern "C" void autortfm_on_abort(void (*Work)(void*), void* Arg) noexcept
 	{
 		return RTFM_autortfm_on_abort(Work, Arg);
 	}
-
 }
 
 extern "C" void autortfm_push_on_abort_handler(const void* Key, void (*Work)(void*), void* Arg) noexcept
@@ -1210,7 +1211,6 @@ extern "C" void autortfm_push_on_abort_handler(const void* Key, void (*Work)(voi
 	{
 		return RTFM_autortfm_push_on_abort_handler(Key, Work, Arg);
 	}
-
 }
 
 extern "C" void autortfm_pop_on_abort_handler(const void* Key) noexcept
@@ -1219,7 +1219,6 @@ extern "C" void autortfm_pop_on_abort_handler(const void* Key) noexcept
 	{
 		return RTFM_autortfm_pop_on_abort_handler(Key);
 	}
-
 }
 
 extern "C" void* autortfm_did_allocate(void* Ptr, size_t Size) noexcept
@@ -1229,7 +1228,7 @@ extern "C" void* autortfm_did_allocate(void* Ptr, size_t Size) noexcept
 		return RTFM_autortfm_did_allocate(Ptr, Size);
 	}
 
-    return Ptr;
+	return Ptr;
 }
 
 extern "C" void autortfm_did_free(void* Ptr) noexcept
@@ -1262,8 +1261,8 @@ extern "C" void autortfm_did_free(void* Ptr) noexcept
 // code.
 extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_check_abi(void* const Ptr, const size_t Size) noexcept
 {
-    struct FConstants final
-    {
+	struct FConstants final
+	{
 		const uint32_t Major = AutoRTFM::Constants::Major;
 		const uint32_t Minor = AutoRTFM::Constants::Minor;
 		const uint32_t Patch = AutoRTFM::Constants::Patch;
@@ -1287,14 +1286,14 @@ extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_check_abi(void* const Ptr, const
 		{
 			return !(*this == Other);
 		}
-    } RuntimeConstants;
+	} RuntimeConstants;
 
 	AUTORTFM_FATAL_IF(sizeof(FConstants) != Size, "ABI error between AutoRTFM compiler and runtime");
 
-    const FConstants* const CompilerConstants = static_cast<FConstants*>(Ptr);
+	const FConstants* const CompilerConstants = static_cast<FConstants*>(Ptr);
 
 	AUTORTFM_FATAL_IF(RuntimeConstants != *CompilerConstants, "ABI error between AutoRTFM compiler and runtime");
 }
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__AUTORTFM) && __AUTORTFM

@@ -11,8 +11,7 @@ namespace AutoRTFM
 // https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170#callercallee-saved-registers
 // Registers that must be saved:
 // RBX, RBP, RDI, RSI, RSP, R12, R13, R14, R15, and XMM6-XMM15
-UE_AUTORTFM_NOAUTORTFM __attribute__((noinline)) __attribute((naked))
-bool FLongJump::SaveContext(void* Buffer)
+UE_AUTORTFM_NOAUTORTFM __attribute__((noinline)) __attribute((naked)) bool FLongJump::SaveContext(void* Buffer)
 {
 	__asm
 	{
@@ -38,8 +37,8 @@ bool FLongJump::SaveContext(void* Buffer)
 		movupd  [rcx + 192], xmm13
 		movupd  [rcx + 208], xmm14
 		movupd  [rcx + 224], xmm15
-		
-		// Save register control & status state
+
+			// Save register control & status state
 		stmxcsr [rcx + 240]
 		fnstcw  [rcx + 244]
 
@@ -47,13 +46,12 @@ bool FLongJump::SaveContext(void* Buffer)
 		mov     r8,          [rsp]
 		mov     [rcx + 248], r8
 
-		// Return 0 to indicate that this is a context-save
+			// Return 0 to indicate that this is a context-save
 		mov     rax, 0
 		ret
 	}
 }
-UE_AUTORTFM_NOAUTORTFM __attribute__((noinline)) __attribute((naked))
-void FLongJump::RestoreContext(void* Buffer)
+UE_AUTORTFM_NOAUTORTFM __attribute__((noinline)) __attribute((naked)) void FLongJump::RestoreContext(void* Buffer)
 {
 	__asm
 	{
@@ -85,11 +83,11 @@ void FLongJump::RestoreContext(void* Buffer)
 		fldcw          [rcx + 244]
 		fnclex
 
-		// Replace caller's return address with saved return address and return.
+			// Replace caller's return address with saved return address and return.
 		mov     r8,    [rcx + 248]
 		mov     [rsp], r8
 
-		// Return 1 to indicate that this is a context-restore
+			// Return 1 to indicate that this is a context-restore
 		mov     rax, 1
 		ret
 	}
@@ -97,7 +95,6 @@ void FLongJump::RestoreContext(void* Buffer)
 
 }
 
-#endif // AUTORTFM_USE_SAVE_RESTORE_CONTEXT
+#endif  // AUTORTFM_USE_SAVE_RESTORE_CONTEXT
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
-
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

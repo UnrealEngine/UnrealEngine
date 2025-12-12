@@ -17,7 +17,7 @@
 
 #if AUTORTFM_SANITIZER
 #include "CallstackTree.h"
-#endif // AUTORTFM_SANITIZER
+#endif  // AUTORTFM_SANITIZER
 
 #include <optional>
 
@@ -45,13 +45,19 @@ public:
 	// Clears the tracked transaction state and resets back to the default Uninitialized state.
 	void Reset();
 
-	bool IsNested() const { return !!Parent; }
-	FTransaction* GetParent() const { return Parent; }
+	bool IsNested() const
+	{
+		return !!Parent;
+	}
+	FTransaction* GetParent() const
+	{
+		return Parent;
+	}
 
 	// This should just use type displays or ranges. Maybe ranges could even work out great.
 	bool IsNestedWithin(const FTransaction* Other) const
 	{
-		for (const FTransaction* Current = this; ; Current = Current->Parent)
+		for (const FTransaction* Current = this;; Current = Current->Parent)
 		{
 			if (!Current)
 			{
@@ -64,7 +70,10 @@ public:
 		}
 	}
 
-	inline bool IsScopedTransaction() const { return bIsStackScoped; }
+	inline bool IsScopedTransaction() const
+	{
+		return bIsStackScoped;
+	}
 
 	void DeferUntilCommit(TTask<void()>&&);
 	void DeferUntilPreAbort(TTask<void()>&&);
@@ -83,9 +92,12 @@ public:
 
 	// Record that a write is about to occur at the given LogicalAddress of Size bytes.
 	void RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Flags = EWriteFlags::Default);
-	template<unsigned SIZE> void RecordWrite(void* LogicalAddress);
-	template<unsigned SIZE> void RecordWriteInsertedSlow(void* LogicalAddress);
-	template<unsigned SIZE> void RecordWriteNotInsertedSlow(void* LogicalAddress);
+	template <unsigned SIZE>
+	void RecordWrite(void* LogicalAddress);
+	template <unsigned SIZE>
+	void RecordWriteInsertedSlow(void* LogicalAddress);
+	template <unsigned SIZE>
+	void RecordWriteNotInsertedSlow(void* LogicalAddress);
 
 	void DidAllocate(void* LogicalAddress, size_t Size);
 	void DidFree(void* LogicalAddress);
@@ -94,7 +106,10 @@ public:
 	bool IsFresh() const;
 
 	// The stack range represents all stack memory inside the transaction scope
-	inline FStackRange GetStackRange() const { return StackRange; }
+	inline FStackRange GetStackRange() const
+	{
+		return StackRange;
+	}
 
 	// Returns true if the LogicalAddress is within the stack of the transaction.
 	inline bool IsOnStack(const void* LogicalAddress) const;
@@ -102,11 +117,14 @@ public:
 #if AUTORTFM_SANITIZER
 	inline void SanitizerOpenWrite(void* Ptr, size_t Size);
 
-	inline void DisableSanitizer() { SanitizerDisableCount++; }
+	inline void DisableSanitizer()
+	{
+		SanitizerDisableCount++;
+	}
 
 	inline void EnableSanitizer()
 	{
-		AUTORTFM_ASSERT(SanitizerDisableCount > 0);;
+		AUTORTFM_ASSERT(SanitizerDisableCount > 0);
 		SanitizerDisableCount--;
 	}
 
@@ -146,7 +164,7 @@ private:
 	// - When the transaction is active, the Parent field is used to support transaction nesting.
 	//   This field points to our immediate outer nest; it's null when this is the top level.
 	// - When the transaction is "freed"--sitting in the FTransactionPool free list--this field is
-	//   used to point to the next free item, forming a linked list of reusable FTransactions. 
+	//   used to point to the next free item, forming a linked list of reusable FTransactions.
 	//   (See GetIntrusiveAddress.)
 	FTransaction* Parent;
 
@@ -192,6 +210,6 @@ private:
 	bool bIsInAllocateFn;
 };
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

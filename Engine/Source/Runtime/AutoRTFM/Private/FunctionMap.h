@@ -19,12 +19,14 @@ AUTORTFM_DISABLE_NO_SANITIZE void FunctionMapAdd(autortfm_open_to_closed_table* 
 // library thunk redirections.
 AUTORTFM_DISABLE_NO_SANITIZE void* FunctionMapLookupExhaustive(void* OpenFn, const char* Where);
 
-template<typename ReturnType, typename... ParameterTypes>
-AUTORTFM_DISABLE_NO_SANITIZE auto FunctionMapLookupExhaustive(ReturnType (*Function)(ParameterTypes...), const char* Where) -> ReturnType (*)(ParameterTypes...)
+template <typename ReturnType, typename... ParameterTypes>
+AUTORTFM_DISABLE_NO_SANITIZE auto FunctionMapLookupExhaustive(ReturnType (*Function)(ParameterTypes...), const char* Where)
+	-> ReturnType (*)(ParameterTypes...)
 {
-	return reinterpret_cast<ReturnType (*)(ParameterTypes...)>(FunctionMapLookupExhaustive(reinterpret_cast<void*>(Function), Where));
+	return reinterpret_cast<ReturnType (*)(ParameterTypes...)>(
+		FunctionMapLookupExhaustive(reinterpret_cast<void*>(Function), Where));
 }
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

@@ -4,8 +4,8 @@
 
 #include "Utils.h"
 
-#include "ContextInlines.h"
 #include "BuildMacros.h"
+#include "ContextInlines.h"
 
 #include <utility>
 
@@ -16,17 +16,16 @@
 #include <execinfo.h>
 #endif
 
-
 namespace AutoRTFM
 {
 
-void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noreturn]] false positive warning
+void DoAssert(void (*Logger)())  //-V1082 Silence PVS [[noreturn]] false positive warning
 {
 	Logger();
 	__builtin_unreachable();
 }
 
-void DoExpect(void(*Logger)())
+void DoExpect(void (*Logger)())
 {
 	Logger();
 }
@@ -34,30 +33,30 @@ void DoExpect(void(*Logger)())
 std::string GetFunctionDescription(void* FunctionPtr)
 {
 #if AUTORTFM_PLATFORM_WINDOWS
-    // This is gross, but it works. It's possible for someone to have SymInitialized before. But if they had, then this
-    // will just fail. Also, this function is called in cases where we're failing, so it's ok if we do dirty things.
-    SymInitialize(GetCurrentProcess(), nullptr, true);
+	// This is gross, but it works. It's possible for someone to have SymInitialized before. But if they had, then this
+	// will just fail. Also, this function is called in cases where we're failing, so it's ok if we do dirty things.
+	SymInitialize(GetCurrentProcess(), nullptr, true);
 
-    DWORD64 Displacement = 0;
-    DWORD64 Address = reinterpret_cast<DWORD64>(FunctionPtr);
-    char Buffer[sizeof(SYMBOL_INFO) + MAX_SYM_NAME * sizeof(TCHAR)];
-    PSYMBOL_INFO Symbol = reinterpret_cast<PSYMBOL_INFO>(Buffer);
-    Symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
-    Symbol->MaxNameLen = MAX_SYM_NAME;
-    if (SymFromAddr(GetCurrentProcess(), Address, &Displacement, Symbol))
-    {
-        return Symbol->Name;
-    }
-    else
-    {
-        return "<error getting description>";
-    }
-#else // AUTORTFM_PLATFORM_WINDOWS -> so !AUTORTFM_PLATFORM_WINDOWS
-    char** const symbols = backtrace_symbols(&FunctionPtr, 1);
-    std::string Name(*symbols);
-    free(symbols);
-    return Name;
-#endif // AUTORTFM_PLATFORM_WINDOWS -> so !AUTORTFM_PLATFORM_WINDOWS
+	DWORD64 Displacement = 0;
+	DWORD64 Address = reinterpret_cast<DWORD64>(FunctionPtr);
+	char Buffer[sizeof(SYMBOL_INFO) + MAX_SYM_NAME * sizeof(TCHAR)];
+	PSYMBOL_INFO Symbol = reinterpret_cast<PSYMBOL_INFO>(Buffer);
+	Symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+	Symbol->MaxNameLen = MAX_SYM_NAME;
+	if (SymFromAddr(GetCurrentProcess(), Address, &Displacement, Symbol))
+	{
+		return Symbol->Name;
+	}
+	else
+	{
+		return "<error getting description>";
+	}
+#else   // AUTORTFM_PLATFORM_WINDOWS -> so !AUTORTFM_PLATFORM_WINDOWS
+	char** const symbols = backtrace_symbols(&FunctionPtr, 1);
+	std::string Name(*symbols);
+	free(symbols);
+	return Name;
+#endif  // AUTORTFM_PLATFORM_WINDOWS -> so !AUTORTFM_PLATFORM_WINDOWS
 }
 
 UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* File, int Line, void* ProgramCounter, const char* Format, ...)
@@ -110,11 +109,12 @@ UE_AUTORTFM_API UE_AUTORTFM_FORCENOINLINE void ReportError(const char* File, int
 			break;
 
 		default:
-			::AutoRTFM::EnsureFailure(File, Line, ProgramCounter, "Unexpected InternalAbortAction", "InternalAbortAction = %d", int(InternalAbortAction));
+			::AutoRTFM::EnsureFailure(
+				File, Line, ProgramCounter, "Unexpected InternalAbortAction", "InternalAbortAction = %d", int(InternalAbortAction));
 			break;
 	}
 }
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__AUTORTFM) && __AUTORTFM

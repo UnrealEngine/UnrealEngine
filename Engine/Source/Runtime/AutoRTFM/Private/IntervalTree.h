@@ -4,8 +4,8 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "ExternAPI.h"
 #include "ContainerValidation.h"
+#include "ExternAPI.h"
 #include "Stack.h"
 #include "Utils.h"
 
@@ -18,20 +18,28 @@ namespace AutoRTFM
 
 struct FInterval final
 {
-	constexpr FInterval(uintptr_t Start, uintptr_t End) :
-		Start{Start}, End{End} {}
+	constexpr FInterval(uintptr_t Start, uintptr_t End) : Start{Start}, End{End} {}
 
-	FInterval(const void* const Address, const size_t Size) :
-		Start(reinterpret_cast<uintptr_t>(Address)), End(reinterpret_cast<uintptr_t>(Address) + Size) {}
+	FInterval(const void* const Address, const size_t Size)
+		: Start(reinterpret_cast<uintptr_t>(Address))
+		, End(reinterpret_cast<uintptr_t>(Address) + Size)
+	{
+	}
 
-	size_t Size() const { return End - Start; }
-	bool operator < (const FInterval& Other) const { return Start < Other.Start; }
+	size_t Size() const
+	{
+		return End - Start;
+	}
+	bool operator<(const FInterval& Other) const
+	{
+		return Start < Other.Start;
+	}
 
 	uintptr_t Start;
 	uintptr_t End;
 };
 
-template<typename DataTypeIn>
+template <typename DataTypeIn>
 struct AUTORTFM_DISABLE_NO_SANITIZE TIntervalTree final
 {
 private:
@@ -46,19 +54,30 @@ public:
 	TIntervalTree(const TIntervalTree&) = delete;
 	TIntervalTree& operator=(const TIntervalTree&) = delete;
 
-	bool Insert(const void* const Address, const size_t Size) requires (!bHasData)
+	bool Insert(const void* const Address, const size_t Size)
+	requires(!bHasData)
 	{
-		return Insert(FInsertArgs{.Interval = FInterval{Address, Size}});
+		return Insert(FInsertArgs{
+			.Interval = FInterval{Address, Size}
+        });
 	}
 
-	bool Insert(const void* const Address, const size_t Size, DataType&& Data) requires (bHasData)
+	bool Insert(const void* const Address, const size_t Size, DataType&& Data)
+	requires(bHasData)
 	{
-		return Insert(FInsertArgs{.Interval = FInterval{Address, Size}, .Data = std::move(Data)});
+		return Insert(FInsertArgs{
+			.Interval = FInterval{Address, Size},
+              .Data = std::move(Data)
+        });
 	}
 
-	bool Insert(const void* const Address, const size_t Size, const DataType& Data) requires (bHasData)
+	bool Insert(const void* const Address, const size_t Size, const DataType& Data)
+	requires(bHasData)
 	{
-		return Insert(FInsertArgs{.Interval = FInterval{Address, Size}, .Data = Data});
+		return Insert(FInsertArgs{
+			.Interval = FInterval{Address, Size},
+              .Data = Data
+        });
 	}
 
 	bool Contains(const void* const Address, const size_t Size) const
@@ -66,7 +85,8 @@ public:
 		return Query(Address, Size);
 	}
 
-	const DataType* Get(const void* const Address, const size_t Size) const requires (bHasData)
+	const DataType* Get(const void* const Address, const size_t Size) const
+	requires(bHasData)
 	{
 		return Query(Address, Size);
 	}
@@ -100,8 +120,7 @@ public:
 
 			if constexpr (bHasData)
 			{
-				Insert(
-				{
+				Insert({
 					.Interval = Other.Nodes.Interval(Current),
 					.Data = std::move(Other.Nodes.Data(Current)),
 				});
@@ -137,13 +156,15 @@ public:
 	{
 		FIterator(const FIterator&) = default;
 		FIterator& operator=(const FIterator&) = default;
- 
-		FInterval operator*() const requires(!bHasData)
+
+		FInterval operator*() const
+		requires(!bHasData)
 		{
 			return Tree->Nodes.Interval(Node);
 		}
 
-		FIntervalAndData operator*() const requires(bHasData)
+		FIntervalAndData operator*() const
+		requires(bHasData)
 		{
 			return {.Interval = Tree->Nodes.Interval(Node), .Data = Tree->Nodes.Data(Node)};
 		}
@@ -154,8 +175,8 @@ public:
 			return *this;
 		}
 
-		bool operator == (const FIterator& Other) const = default;
-		bool operator != (const FIterator& Other) const = default;
+		bool operator==(const FIterator& Other) const = default;
+		bool operator!=(const FIterator& Other) const = default;
 
 	private:
 		friend struct TIntervalTree;
@@ -224,7 +245,7 @@ private:
 		NodeIndex Capacity = 0;
 
 		FNodes() = default;
-		
+
 		~FNodes()
 		{
 			Reset();
@@ -265,22 +286,54 @@ private:
 			SetColor(Count, Node.Color);
 			if constexpr (bHasData)
 			{
-				new(&Ptrs.Data[Count]) DataType(std::move(Node.Data));
+				new (&Ptrs.Data[Count]) DataType(std::move(Node.Data));
 			}
 
 			return static_cast<NodeIndex>(Count++);
 		}
 
-		FInterval& Interval(NodeIndex Index) { return Ptrs.Interval[Index]; }
-		const FInterval& Interval(NodeIndex Index) const { return Ptrs.Interval[Index]; }
-		NodeIndex& Left(NodeIndex Index) { return Ptrs.Left[Index]; }
-		const NodeIndex& Left(NodeIndex Index) const { return Ptrs.Left[Index]; }
-		NodeIndex& Right(NodeIndex Index) { return Ptrs.Right[Index]; }
-		const NodeIndex& Right(NodeIndex Index) const { return Ptrs.Right[Index]; }
-		NodeIndex& Parent(NodeIndex Index) { return Ptrs.Parent[Index]; }
-		const NodeIndex& Parent(NodeIndex Index) const { return Ptrs.Parent[Index]; }
-		DataType& Data(NodeIndex Index) requires(bHasData) { return Ptrs.Data[Index]; }
-		const DataType& Data(NodeIndex Index) const requires(bHasData) { return Ptrs.Data[Index]; }
+		FInterval& Interval(NodeIndex Index)
+		{
+			return Ptrs.Interval[Index];
+		}
+		const FInterval& Interval(NodeIndex Index) const
+		{
+			return Ptrs.Interval[Index];
+		}
+		NodeIndex& Left(NodeIndex Index)
+		{
+			return Ptrs.Left[Index];
+		}
+		const NodeIndex& Left(NodeIndex Index) const
+		{
+			return Ptrs.Left[Index];
+		}
+		NodeIndex& Right(NodeIndex Index)
+		{
+			return Ptrs.Right[Index];
+		}
+		const NodeIndex& Right(NodeIndex Index) const
+		{
+			return Ptrs.Right[Index];
+		}
+		NodeIndex& Parent(NodeIndex Index)
+		{
+			return Ptrs.Parent[Index];
+		}
+		const NodeIndex& Parent(NodeIndex Index) const
+		{
+			return Ptrs.Parent[Index];
+		}
+		DataType& Data(NodeIndex Index)
+		requires(bHasData)
+		{
+			return Ptrs.Data[Index];
+		}
+		const DataType& Data(NodeIndex Index) const
+		requires(bHasData)
+		{
+			return Ptrs.Data[Index];
+		}
 
 		void SetColor(NodeIndex Index, EColor Color)
 		{
@@ -308,7 +361,7 @@ private:
 
 		FNodes(const FNodes&) = delete;
 		FNodes& operator=(const FNodes&) = delete;
-	
+
 		void Resize(NodeIndex NewCapacity)
 		{
 			size_t TotalSize = 0;
@@ -337,7 +390,7 @@ private:
 				{
 					for (size_t I = 0; I < NumToCopy; I++)
 					{
-						new(&NewData[I]) DataType(std::move(Ptrs.Data[I]));
+						new (&NewData[I]) DataType(std::move(Ptrs.Data[I]));
 						Ptrs.Data[I].~DataType();
 					}
 				}
@@ -359,7 +412,7 @@ private:
 			Memory = NewMemory;
 		}
 
-		template<typename T>
+		template <typename T>
 		static size_t SubAllocate(size_t& Offset, size_t Count)
 		{
 			size_t Base = AlignUp(Offset, alignof(T));
@@ -411,16 +464,22 @@ private:
 		return Node;
 	}
 
-	struct FInsertArgsNoData { FInterval Interval; };
-	struct FInsertArgsWithData { FInterval Interval; DataType Data; };
+	struct FInsertArgsNoData
+	{
+		FInterval Interval;
+	};
+	struct FInsertArgsWithData
+	{
+		FInterval Interval;
+		DataType Data;
+	};
 	using FInsertArgs = std::conditional_t<bHasData, FInsertArgsWithData, FInsertArgsNoData>;
 
 	UE_AUTORTFM_FORCEINLINE NodeIndex AddNode(FInsertArgs&& Args, NodeIndex Parent = InvalidNode)
 	{
 		if constexpr (bHasData)
 		{
-			return Nodes.Push(
-			{
+			return Nodes.Push({
 				.Interval = Args.Interval,
 				.Parent = Parent,
 				.Color = (Parent == InvalidNode) ? EColor::Black : EColor::Red,
@@ -429,8 +488,7 @@ private:
 		}
 		else
 		{
-			return Nodes.Push(
-			{
+			return Nodes.Push({
 				.Interval = Args.Interval,
 				.Parent = Parent,
 				.Color = (Parent == InvalidNode) ? EColor::Black : EColor::Red,
@@ -450,7 +508,7 @@ private:
 
 		NodeIndex Current = Root;
 
-		for(;;)
+		for (;;)
 		{
 			const FInterval Interval = Nodes.Interval(Current);
 
@@ -508,7 +566,7 @@ private:
 			return (InvalidNode == Index) || (EColor::Black == Nodes.Color(Index));
 		};
 
-		for(;;)
+		for (;;)
 		{
 			NodeIndex Parent = Nodes.Parent(Current);
 
@@ -596,7 +654,7 @@ private:
 				if (bCurrentIsLeft)
 				{
 					Nodes.Left(Parent) = Nodes.Right(Current);
-					
+
 					if (InvalidNode != Nodes.Left(Parent))
 					{
 						Nodes.Parent(Nodes.Left(Parent)) = Parent;
@@ -742,6 +800,6 @@ private:
 // FIntervalTree is an TIntervalTree with no data
 using FIntervalTree = TIntervalTree<void>;
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

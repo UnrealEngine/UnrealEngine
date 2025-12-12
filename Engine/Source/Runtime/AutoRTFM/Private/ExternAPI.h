@@ -31,6 +31,6 @@ inline void Free(void* Pointer)
 	return GExternAPI.Free(Pointer);
 }
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

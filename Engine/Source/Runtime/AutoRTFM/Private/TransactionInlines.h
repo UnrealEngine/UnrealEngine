@@ -4,25 +4,25 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
+#include "AutoRTFM/ReportHazard.h"
 #include "Context.h"
 #include "HitSet.h"
 #include "ScopedGuard.h"
 #include "Transaction.h"
 #include "Utils.h"
 #include "WriteLog.h"
-#include "AutoRTFM/ReportHazard.h"
 
 #include <utility>
 
 #if __has_include(<sanitizer/asan_interface.h>)
-#	include <sanitizer/asan_interface.h>
-#	if defined(__SANITIZE_ADDRESS__)
-#		define AUTORTFM_CHECK_ASAN_FAKE_STACKS 1
-#	elif defined(__has_feature)
-#		if __has_feature(address_sanitizer)
-#			define AUTORTFM_CHECK_ASAN_FAKE_STACKS 1
-#		endif
-#	endif
+#include <sanitizer/asan_interface.h>
+#if defined(__SANITIZE_ADDRESS__)
+#define AUTORTFM_CHECK_ASAN_FAKE_STACKS 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define AUTORTFM_CHECK_ASAN_FAKE_STACKS 1
+#endif
+#endif
 #endif
 
 #ifndef AUTORTFM_CHECK_ASAN_FAKE_STACKS
@@ -34,22 +34,22 @@ namespace AutoRTFM
 
 UE_AUTORTFM_FORCEINLINE bool FTransaction::IsOnStack(const void* LogicalAddress) const
 {
-    if (StackRange.Contains(LogicalAddress))
-    {
-        return true;
-    }
+	if (StackRange.Contains(LogicalAddress))
+	{
+		return true;
+	}
 
 #if AUTORTFM_CHECK_ASAN_FAKE_STACKS
-    if (void* FakeStack = __asan_get_current_fake_stack())
-    {
-        void* Beg = nullptr;
-        void* End = nullptr;
-        void* RealAddress = __asan_addr_is_in_fake_stack(FakeStack, const_cast<void*>(LogicalAddress), &Beg, &End);
-        return RealAddress && StackRange.Contains(RealAddress);
-    }
+	if (void* FakeStack = __asan_get_current_fake_stack())
+	{
+		void* Beg = nullptr;
+		void* End = nullptr;
+		void* RealAddress = __asan_addr_is_in_fake_stack(FakeStack, const_cast<void*>(LogicalAddress), &Beg, &End);
+		return RealAddress && StackRange.Contains(RealAddress);
+	}
 #endif  // AUTORTFM_CHECK_ASAN_FAKE_STACKS
 
-    return false;
+	return false;
 }
 
 UE_AUTORTFM_FORCEINLINE bool FTransaction::ShouldRecordWrite(void* LogicalAddress) const
@@ -61,8 +61,8 @@ UE_AUTORTFM_FORCEINLINE bool FTransaction::ShouldRecordWrite(void* LogicalAddres
 	return !IsOnStack(LogicalAddress);
 }
 
-AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE
-void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Flags /* = EWriteFlags::Default */)
+AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(
+	void* LogicalAddress, size_t Size, EWriteFlags Flags /* = EWriteFlags::Default */)
 {
 	if (AUTORTFM_UNLIKELY(0 == Size))
 	{
@@ -99,16 +99,13 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Fl
 
 	Stats.Collect<EStatsKind::NewMemoryTrackerMiss>();
 
-	FWriteLogEntry Entry
-	{
-		.LogicalAddress = static_cast<std::byte*>(LogicalAddress),
+	FWriteLogEntry Entry{.LogicalAddress = static_cast<std::byte*>(LogicalAddress),
 		.Data = static_cast<std::byte*>(LogicalAddress),
 		.Size = Size,
-		.Flags = Flags
-	};
+		.Flags = Flags};
 
 	AutoRTFM::TScopedGuard<bool> RecursionGuard(bIsInAllocateFn, true);
-	
+
 	switch (Entry.Size)
 	{
 		case 8:
@@ -128,46 +125,46 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, EWriteFlags Fl
 #if AUTORTFM_SANITIZER
 	if ((Flags & EWriteFlags::NoSanitize) != EWriteFlags::NoSanitize)
 	{
-		FCallstackTree::FHandle CallstackHandle = 
-			AutoRTFM::Sanitizer::RecordClosedWriteCallstacks()
-				? Context->GetCallstackHandle()
-				: FCallstackTree::InvalidHandle;
+		FCallstackTree::FHandle CallstackHandle =
+			AutoRTFM::Sanitizer::RecordClosedWriteCallstacks() ? Context->GetCallstackHandle() : FCallstackTree::InvalidHandle;
 		ClosedWrites.Insert(LogicalAddress, Size, CallstackHandle);
 	}
 #endif
 }
 
-template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* LogicalAddress)
+template <unsigned SIZE>
+AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* LogicalAddress)
 {
-    static_assert(SIZE <= 8);
+	static_assert(SIZE <= 8);
 
-    if (!ShouldRecordWrite(LogicalAddress))
-    {
-        Stats.Collect<EStatsKind::HitSetSkippedBecauseOfStackLocalMemory>();
-        return;
-    }
+	if (!ShouldRecordWrite(LogicalAddress))
+	{
+		Stats.Collect<EStatsKind::HitSetSkippedBecauseOfStackLocalMemory>();
+		return;
+	}
 
-    FHitSetEntry Entry{};
-    Entry.Address = reinterpret_cast<uintptr_t>(LogicalAddress);
-    Entry.Size = static_cast<uint16_t>(SIZE);
+	FHitSetEntry Entry{};
+	Entry.Address = reinterpret_cast<uintptr_t>(LogicalAddress);
+	Entry.Size = static_cast<uint16_t>(SIZE);
 
 	switch (HitSet.FindOrTryInsertNoResize(Entry))
 	{
-	case FHitSet::EInsertResult::Exists:
-		Stats.Collect<EStatsKind::HitSetHit>();
-		return;
-	case FHitSet::EInsertResult::Inserted:
-		AUTORTFM_MUST_TAIL return FTransaction::RecordWriteInsertedSlow<SIZE>(LogicalAddress);
-	case FHitSet::EInsertResult::NotInserted:
-		AUTORTFM_MUST_TAIL return FTransaction::RecordWriteNotInsertedSlow<SIZE>(LogicalAddress);
+		case FHitSet::EInsertResult::Exists:
+			Stats.Collect<EStatsKind::HitSetHit>();
+			return;
+		case FHitSet::EInsertResult::Inserted:
+			AUTORTFM_MUST_TAIL return FTransaction::RecordWriteInsertedSlow<SIZE>(LogicalAddress);
+		case FHitSet::EInsertResult::NotInserted:
+			AUTORTFM_MUST_TAIL return FTransaction::RecordWriteNotInsertedSlow<SIZE>(LogicalAddress);
 	}
 }
 
-template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransaction::RecordWriteNotInsertedSlow(void* LogicalAddress)
+template <unsigned SIZE>
+AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransaction::RecordWriteNotInsertedSlow(void* LogicalAddress)
 {
-    FHitSetEntry Entry{};
-    Entry.Address = reinterpret_cast<uintptr_t>(LogicalAddress);
-    Entry.Size = static_cast<uint16_t>(SIZE);
+	FHitSetEntry Entry{};
+	Entry.Address = reinterpret_cast<uintptr_t>(LogicalAddress);
+	Entry.Size = static_cast<uint16_t>(SIZE);
 
 	if (HitSet.FindOrTryInsert(Entry))
 	{
@@ -180,7 +177,8 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransac
 	return RecordWriteInsertedSlow<SIZE>(LogicalAddress);
 }
 
-template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransaction::RecordWriteInsertedSlow(void* LogicalAddress)
+template <unsigned SIZE>
+AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransaction::RecordWriteInsertedSlow(void* LogicalAddress)
 {
 	if (NewMemoryTracker.Contains(LogicalAddress, SIZE))
 	{
@@ -196,9 +194,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCENOINLINE void FTransac
 
 #if AUTORTFM_SANITIZER
 	FCallstackTree::FHandle CallstackHandle =
-		AutoRTFM::Sanitizer::RecordClosedWriteCallstacks()
-			? Context->GetCallstackHandle()
-			: FCallstackTree::InvalidHandle;
+		AutoRTFM::Sanitizer::RecordClosedWriteCallstacks() ? Context->GetCallstackHandle() : FCallstackTree::InvalidHandle;
 	ClosedWrites.Insert(LogicalAddress, SIZE, CallstackHandle);
 #endif
 }
@@ -238,7 +234,7 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilCommit(TTask<void()>&& Call
 	// within a transactional context, and thus the memory is allocating under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
 	TTask<void()> Copy(Callback);
-    CommitTasks.Add(std::move(Copy));
+	CommitTasks.Add(std::move(Copy));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilPreAbort(TTask<void()>&& Callback)
@@ -247,7 +243,7 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilPreAbort(TTask<void()>&& Ca
 	// within a transactional context, and thus the memory is allocating under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
 	TTask<void()> Copy(Callback);
-    PreAbortTasks.Add(std::move(Copy));
+	PreAbortTasks.Add(std::move(Copy));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilAbort(TTask<void()>&& Callback)
@@ -256,7 +252,7 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilAbort(TTask<void()>&& Callb
 	// within a transactional context, and thus the memory is allocating under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
 	TTask<void()> Copy(Callback);
-    AbortTasks.Add(std::move(Copy));
+	AbortTasks.Add(std::move(Copy));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilComplete(TTask<void()>&& Callback)
@@ -308,7 +304,7 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilAbortHandler(const void
 	// within a transactional context, and thus the memory is allocating under
 	// transactionalized conditions. By copying, we create an open copy of the callback.
 	TTask<void()> Copy(Callback);
-    AbortTasks.AddKeyed(Key, std::move(Copy));
+	AbortTasks.AddKeyed(Key, std::move(Copy));
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::PopDeferUntilAbortHandler(const void* Key)
@@ -331,23 +327,23 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::PopAllDeferUntilAbortHandlers(const v
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::CollectStats() const
 {
-    Stats.Collect<EStatsKind::AverageWriteLogEntries>(WriteLog.Num());
-    Stats.Collect<EStatsKind::MaximumWriteLogEntries>(WriteLog.Num());
+	Stats.Collect<EStatsKind::AverageWriteLogEntries>(WriteLog.Num());
+	Stats.Collect<EStatsKind::MaximumWriteLogEntries>(WriteLog.Num());
 
-    Stats.Collect<EStatsKind::AverageWriteLogBytes>(WriteLog.TotalSize());
-    Stats.Collect<EStatsKind::MaximumWriteLogBytes>(WriteLog.TotalSize());
+	Stats.Collect<EStatsKind::AverageWriteLogBytes>(WriteLog.TotalSize());
+	Stats.Collect<EStatsKind::MaximumWriteLogBytes>(WriteLog.TotalSize());
 
-    Stats.Collect<EStatsKind::AverageCommitTasks>(CommitTasks.Num());
-    Stats.Collect<EStatsKind::MaximumCommitTasks>(CommitTasks.Num());
+	Stats.Collect<EStatsKind::AverageCommitTasks>(CommitTasks.Num());
+	Stats.Collect<EStatsKind::MaximumCommitTasks>(CommitTasks.Num());
 
-    Stats.Collect<EStatsKind::AveragePreAbortTasks>(PreAbortTasks.Num());
-    Stats.Collect<EStatsKind::MaximumPreAbortTasks>(PreAbortTasks.Num());
+	Stats.Collect<EStatsKind::AveragePreAbortTasks>(PreAbortTasks.Num());
+	Stats.Collect<EStatsKind::MaximumPreAbortTasks>(PreAbortTasks.Num());
 
-    Stats.Collect<EStatsKind::AverageAbortTasks>(AbortTasks.Num());
-    Stats.Collect<EStatsKind::MaximumAbortTasks>(AbortTasks.Num());
+	Stats.Collect<EStatsKind::AverageAbortTasks>(AbortTasks.Num());
+	Stats.Collect<EStatsKind::MaximumAbortTasks>(AbortTasks.Num());
 
-    Stats.Collect<EStatsKind::AverageHitSetSize>(HitSet.GetCount());
-    Stats.Collect<EStatsKind::AverageHitSetCapacity>(HitSet.GetCapacity());
+	Stats.Collect<EStatsKind::AverageHitSetSize>(HitSet.GetCount());
+	Stats.Collect<EStatsKind::AverageHitSetCapacity>(HitSet.GetCapacity());
 }
 
 #if AUTORTFM_SANITIZER
@@ -377,10 +373,10 @@ void FTransaction::SanitizerOpenWrite(void* Ptr, size_t Size)
 		}
 	}
 }
-#endif // AUTORTFM_SANITIZER
+#endif  // AUTORTFM_SANITIZER
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
 #undef AUTORTFM_CHECK_ASAN_FAKE_STACKS
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

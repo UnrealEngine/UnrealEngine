@@ -4,8 +4,8 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "Utils.h"
 #include "ExternAPI.h"
+#include "Utils.h"
 
 #include <cstddef>
 
@@ -21,7 +21,7 @@ namespace AutoRTFM
 //   InlineBlockDataSize - The size of the data section of the inline block.
 //   DataAlignment - The maximum supported alignment of data from this allocator.
 //   GrowthPercentage - The percentage to grow the block size each reallocation.
-template<size_t InlineBlockDataSize = 256, size_t DataAlignment = 16, size_t GrowthPercentage = 200>
+template <size_t InlineBlockDataSize = 256, size_t DataAlignment = 16, size_t GrowthPercentage = 200>
 class TBlockAllocator
 {
 public:
@@ -70,7 +70,8 @@ public:
 
 	// Constructs and returns a new T into the memory returned by calling
 	// Allocate(sizeof(T), alignof(T)).
-	template<typename T, typename... ArgTypes> T* New(ArgTypes&&... Args)
+	template <typename T, typename... ArgTypes>
+	T* New(ArgTypes&&... Args)
 	{
 		return new (Allocate(sizeof(T), alignof(T))) T(Forward<ArgTypes>(Args)...);
 	}
@@ -80,7 +81,7 @@ private:
 	TBlockAllocator(const TBlockAllocator&) = delete;
 	TBlockAllocator& operator=(const TBlockAllocator&) = delete;
 	TBlockAllocator& operator=(TBlockAllocator&&) = delete;
-	
+
 	static constexpr size_t BlockAlignment = std::max<size_t>(DataAlignment, 8);
 
 	struct alignas(BlockAlignment) FBlockHeader
@@ -123,6 +124,6 @@ private:
 	alignas(BlockAlignment) std::byte Data[InlineBlockDataSize];
 };
 
-}
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

@@ -24,7 +24,7 @@ public:
 	StlAllocator() = default;
 
 	template <typename U>
-	StlAllocator(const StlAllocator<U>&) {};
+	StlAllocator(const StlAllocator<U>&){};
 
 	T* allocate(size_t Count)
 	{
@@ -49,6 +49,6 @@ bool operator!=(const StlAllocator<T>&, const StlAllocator<U>&)
 	return false;
 }
 
-}  // AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

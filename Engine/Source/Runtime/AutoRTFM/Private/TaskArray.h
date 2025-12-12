@@ -23,7 +23,7 @@ namespace AutoRTFM
 // Task            - the task data type
 // Key             - the data type used as a key for push / pop.
 // InlineTaskCount - the number of tasks that can be allocated before a performing heap allocations.
-template<typename TaskType, typename KeyType = const void*>
+template <typename TaskType, typename KeyType = const void*>
 class TTaskArray
 {
 	struct FEntry
@@ -44,10 +44,22 @@ class TTaskArray
 		// head and tail pointers as necessary.
 		void Unlink(FEntry*& ListHead, FEntry*& ListTail)
 		{
-			if (ListHead == this) { ListHead = Next; }
-			if (ListTail == this) { ListTail = Prev; }
-			if (Next) { Next->Prev = Prev; }
-			if (Prev) { Prev->Next = Next; }
+			if (ListHead == this)
+			{
+				ListHead = Next;
+			}
+			if (ListTail == this)
+			{
+				ListTail = Prev;
+			}
+			if (Next)
+			{
+				Next->Prev = Prev;
+			}
+			if (Prev)
+			{
+				Prev->Next = Next;
+			}
 			Next = nullptr;
 			Prev = nullptr;
 		}
@@ -69,6 +81,7 @@ class TTaskArray
 			ListTail = this;
 		}
 	};
+
 public:
 	// The shared pool type for task arrays.
 	using FEntryPool = TPool<FEntry, 256>;
@@ -76,8 +89,7 @@ public:
 	// Constructor.
 	// TaskEntryPool is used to allocate new task entries and can be shared
 	// between task arrays.
-	TTaskArray(FEntryPool& TaskEntryPool) : EntryPool{TaskEntryPool}
-	{}
+	TTaskArray(FEntryPool& TaskEntryPool) : EntryPool{TaskEntryPool} {}
 
 	// Destructor. Returns all allocated tasks to the pool.
 	~TTaskArray()
@@ -99,7 +111,7 @@ public:
 	}
 
 	// Adds the unkeyed task to the end of the array.
-	template<typename TaskParamType>
+	template <typename TaskParamType>
 	void Add(TaskParamType&& Task)
 	{
 		FEntry* Entry = EntryPool.Take(std::forward<TaskParamType>(Task));
@@ -108,7 +120,7 @@ public:
 	}
 
 	// Adds the keyed task to the end of the array.
-	template<typename TaskParamType>
+	template <typename TaskParamType>
 	void AddKeyed(KeyType Key, TaskParamType&& Task)
 	{
 		Add(std::forward<TaskParamType>(Task));
@@ -173,7 +185,7 @@ public:
 
 		return false;
 	}
-	
+
 	// Removes all the tasks with the given key.
 	// Returns true if a task with the given key was removed, or false if
 	// there are no remaining tasks with the given key.
@@ -196,7 +208,7 @@ public:
 	// Traverses the tasks from least recently added to most recently added,
 	// calling Callback with each task, and removing each from the array.
 	// Callback is a function-like type with the signature: void(TASK_TYPE&)
-	template<typename CallbackType>
+	template <typename CallbackType>
 	void RemoveEachForward(CallbackType&& Callback)
 	{
 		while (FEntry* Entry = Head)
@@ -214,7 +226,7 @@ public:
 	// Traverses the tasks from most recently added to least recently added,
 	// calling Callback with each task, and removing each from the array.
 	// Callback is a function-like type with the signature: void(TASK_TYPE&)
-	template<typename CallbackType>
+	template <typename CallbackType>
 	void RemoveEachBackward(CallbackType&& Callback)
 	{
 		while (FEntry* Entry = Tail)
@@ -267,6 +279,6 @@ private:
 	size_t Count = 0;
 };
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

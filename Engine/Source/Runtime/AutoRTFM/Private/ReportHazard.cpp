@@ -93,4 +93,4 @@ is never modified or freed from the open if it might also be written-to from the
 	AUTORTFM_REPORT_ERROR("Failure was caused by an AutoRTFM hazard.");
 }
 
-#endif // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__AUTORTFM) && __AUTORTFM

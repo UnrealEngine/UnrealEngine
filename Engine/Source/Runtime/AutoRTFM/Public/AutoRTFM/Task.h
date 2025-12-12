@@ -6,8 +6,8 @@
 #include <type_traits>
 #include <utility>
 
-#include "CAPI.h"
 #include "AutoRTFM/Defines.h"
+#include "CAPI.h"
 #include "Constants.h"
 
 namespace AutoRTFM
@@ -16,16 +16,16 @@ namespace AutoRTFM
 // TTask is a small std::function like class that can wrap a functor (lambda, etc).
 // TTask is used by AutoRTFM for callbacks such as OnCommit and OnAbort
 // handlers, which there may be many accumulating throughout a transaction.
-// For this reason TTask is designed to be compact in size (smaller than 
+// For this reason TTask is designed to be compact in size (smaller than
 // TFunction), but large enough to fit the most common functors used by AutoRTFM
 // tasks.
 // Note: to prevent generating closed-variants of task-wrapped functions,
 // operator() cannot be called from the closed. All other operations on
 // the task can be called from the open or closed.
-template<typename Signature>
+template <typename Signature>
 class TTask;
 
-template<typename ReturnType, typename... ParameterTypes>
+template <typename ReturnType, typename... ParameterTypes>
 class TTask<ReturnType(ParameterTypes...)>
 {
 public:
@@ -49,14 +49,14 @@ private:
 		using MoveFn = void(FPayload& Dst, FPayload& Src);
 		using DestructFn = void(FPayload& Payload);
 
-		CallFn* Call = nullptr; // Calls the function held by the payload.
-		CopyFn* Copy = nullptr; // Copies the payload.
-		MoveFn* Move = nullptr; // Moves the payload.
-		DestructFn* Destruct = nullptr; // Destructs the payload.
+		CallFn* Call = nullptr;          // Calls the function held by the payload.
+		CopyFn* Copy = nullptr;          // Copies the payload.
+		MoveFn* Move = nullptr;          // Moves the payload.
+		DestructFn* Destruct = nullptr;  // Destructs the payload.
 	};
-	
+
 	// Traits helper for a functor (T).
-	template<typename T>
+	template <typename T>
 	struct TTraits
 	{
 		// True iff T can fit within the inline payload, and does not require
@@ -64,13 +64,14 @@ private:
 		static constexpr bool bCanUseInline = sizeof(T) <= InlineDataSize && alignof(T) <= InlineDataAlignment;
 
 		// True iff the copy constructor of the functor T is AutoRTFM-disabled.
-		static constexpr bool bCopyDisabled = AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(::new T(std::declval<const T&>()))); //-V501
+		static constexpr bool bCopyDisabled =
+			AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(::new T(std::declval<const T&>())));  //-V501
 
 		// True iff the move constructor of the functor T is AutoRTFM-disabled.
-		static constexpr bool bMoveDisabled = AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(::new T(std::declval<T&&>()))); //-V501
+		static constexpr bool bMoveDisabled = AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(::new T(std::declval<T&&>())));  //-V501
 
 		// True iff the destructor of the functor T is AutoRTFM-disabled.
-		static constexpr bool bDestructorDisabled = AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(std::declval<T>().~T())); //-V501
+		static constexpr bool bDestructorDisabled = AutoRTFM::IsDisabled(AUTORTFM_MODE_OF_CALL(std::declval<T>().~T()));  //-V501
 
 		// Returns the functor from the payload.
 		static T* FunctionFrom(FPayload& Payload)
@@ -102,7 +103,7 @@ private:
 			}
 			if constexpr (bCanUseInline)
 			{
-				new(Dst.Inline) T(*FunctionFrom(Src));
+				new (Dst.Inline) T(*FunctionFrom(Src));
 			}
 			else
 			{
@@ -122,7 +123,7 @@ private:
 			}
 			if constexpr (bCanUseInline)
 			{
-				new(Dst.Inline) T(std::move(*FunctionFrom(Src)));
+				new (Dst.Inline) T(std::move(*FunctionFrom(Src)));
 			}
 			else
 			{
@@ -151,8 +152,9 @@ private:
 		}
 
 		// The methods to operate on a payload for a functor of type T.
-		static constexpr FPayloadMethods PayloadMethods { &Call, &Copy, &Move, &Destruct };
+		static constexpr FPayloadMethods PayloadMethods{&Call, &Copy, &Move, &Destruct};
 	};
+
 public:
 	// Constructor.
 	// The TTask is constructed in a non-set state.
@@ -186,17 +188,11 @@ public:
 	}
 
 	// Constructor from functor.
-	template
-	<
-		typename FunctorType,
-		typename = std::enable_if_t
-		<
-			// Use the explicit TTask copy / move constructors instead of this constructor
-			!std::is_same_v<std::decay_t<FunctorType>, TTask> &&
-			// The templated argument must be a functor with the correct signature
-			std::is_invocable_r_v<ReturnType, std::decay_t<FunctorType>, ParameterTypes...>
-		>
-	>
+	template <typename FunctorType, typename = std::enable_if_t<
+										// Use the explicit TTask copy / move constructors instead of this constructor
+										!std::is_same_v<std::decay_t<FunctorType>, TTask> &&
+										// The templated argument must be a functor with the correct signature
+										std::is_invocable_r_v<ReturnType, std::decay_t<FunctorType>, ParameterTypes...>>>
 	TTask(FunctorType&& Functor)
 	{
 		using Decayed = std::decay_t<FunctorType>;
@@ -206,7 +202,7 @@ public:
 		PayloadMethods = &Traits::PayloadMethods;
 		if (Traits::bCanUseInline)
 		{
-			new(Payload.Inline) Decayed(std::forward<FunctorType>(Functor));
+			new (Payload.Inline) Decayed(std::forward<FunctorType>(Functor));
 		}
 		else
 		{
@@ -215,7 +211,7 @@ public:
 	}
 
 	// Copy assignment operator
-	TTask& operator = (const TTask& Other)
+	TTask& operator=(const TTask& Other)
 	{
 		if (&Other != this)
 		{
@@ -230,7 +226,7 @@ public:
 	}
 
 	// Move assignment operator
-	TTask& operator = (TTask&& Other)
+	TTask& operator=(TTask&& Other)
 	{
 		if (&Other != this)
 		{
@@ -246,7 +242,7 @@ public:
 	}
 
 	// Call operator. Cannot be called from the closed.
-	template<typename... ArgumentTypes>
+	template <typename... ArgumentTypes>
 	AUTORTFM_DISABLE ReturnType operator()(ArgumentTypes&&... Arguments) const
 	{
 		return PayloadMethods->Call(Payload, std::forward<ArgumentTypes>(Arguments)...);
@@ -283,4 +279,4 @@ private:
 // Tasks are designed to be compact.
 static_assert(sizeof(TTask<void()>) <= 24);
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM

@@ -36,7 +36,7 @@ enum class EReturnFromOpenMode
 
 // Concept that matches if the type T has a static field with the signature:
 //    static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = <mode>;
-template<typename T>
+template <typename T>
 concept CHasReturnFromOpenModeField = std::is_same_v<decltype(T::AutoRTFMReturnFromOpenMode), const EReturnFromOpenMode>;
 
 // Concept that matches if the type T has a static method with the signature:
@@ -46,19 +46,20 @@ concept CHasReturnFromOpenModeField = std::is_same_v<decltype(T::AutoRTFMReturnF
 // Closed is a reference to a default-constructed T, which is constructed and
 // destructed in the closed.
 // Open is the return value from the open-lambda, which can be copied or moved.
-template<typename T>
-concept CHasAssignFromOpenToClosedMethod = std::is_same_v<decltype(T::AutoRTFMAssignFromOpenToClosed(std::declval<T&>(), std::declval<T>())), void>;
+template <typename T>
+concept CHasAssignFromOpenToClosedMethod =
+	std::is_same_v<decltype(T::AutoRTFMAssignFromOpenToClosed(std::declval<T&>(), std::declval<T>())), void>;
 
 // Evaluates to the EReturnFromOpenMode for the given type.
 // Evaluates to EReturnFromOpenMode::Unsupported, unless specialized.
-template<typename T>
+template <typename T>
 static constexpr EReturnFromOpenMode ReturnFromOpenModeFor = EReturnFromOpenMode::Unsupported;
 
 // Specialization of ReturnFromOpenModeFor for types that have a static field with the signature:
 //    static constexpr AutoRTFM::EReturnFromOpenMode AutoRTFMReturnFromOpenMode = <mode>;
 // Evaluates to the field's mode.
 // See CHasReturnFromOpenModeField.
-template<CHasReturnFromOpenModeField T>
+template <CHasReturnFromOpenModeField T>
 static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T> = T::AutoRTFMReturnFromOpenMode;
 
 // Specialization of ReturnFromOpenModeFor for types that have a static mode with the signature:
@@ -66,19 +67,20 @@ static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T> = T::AutoRTFMRetur
 // Where `U` is `T`, `const T&` or `T&&`
 // Evaluates to EReturnFromOpenMode::CustomMethod.
 // See CHasAssignFromOpenToClosedMethod.
-template<CHasAssignFromOpenToClosedMethod T>
+template <CHasAssignFromOpenToClosedMethod T>
 static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T> = EReturnFromOpenMode::CustomMethod;
 
 // Specialization of ReturnFromOpenModeFor for fundamental types.
 // Evaluates to EReturnFromOpenMode::CopyConstructInClosed.
-template<typename T> requires(std::is_fundamental_v<T>)
+template <typename T>
+requires(std::is_fundamental_v<T>)
 static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T> = EReturnFromOpenMode::CopyConstructInClosed;
 
 // Specialization of ReturnFromOpenModeFor for raw pointer types.
 // Evaluates to EReturnFromOpenMode::CopyConstructInClosed.
-template<typename T>
+template <typename T>
 static constexpr EReturnFromOpenMode ReturnFromOpenModeFor<T*> = EReturnFromOpenMode::CopyConstructInClosed;
 
-#endif // UE_AUTORTFM
+#endif  // UE_AUTORTFM
 
 }

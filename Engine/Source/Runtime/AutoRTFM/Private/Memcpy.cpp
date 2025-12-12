@@ -13,14 +13,14 @@ namespace AutoRTFM
 void* MemcpyToNew(void* InDst, const void* InSrc, size_t Size, FContext* Context)
 {
 	AUTORTFM_VERBOSE("MemcpyToNew(%p, %p, %zu)", InDst, InSrc, Size);
-    return memcpy(InDst, InSrc, Size);
+	return memcpy(InDst, InSrc, Size);
 }
 
 void* Memcpy(void* InDst, const void* InSrc, size_t Size, FContext* Context)
 {
 	AUTORTFM_VERBOSE("Memcpy(%p, %p, %zu)", InDst, InSrc, Size);
-    Context->RecordWrite(InDst, Size);
-    return memcpy(InDst, InSrc, Size);
+	Context->RecordWrite(InDst, Size);
+	return memcpy(InDst, InSrc, Size);
 }
 
 void* Memmove(void* InDst, const void* InSrc, size_t Size, FContext* Context)
@@ -37,6 +37,6 @@ void* Memset(void* InDst, int Value, size_t Size, FContext* Context)
 	return memset(InDst, Value, Size);
 }
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__AUTORTFM) && __AUTORTFM

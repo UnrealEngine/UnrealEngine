@@ -19,22 +19,22 @@ namespace AutoRTFM
 
 // A unique identifier for a thread of execution.
 // Constructed as FThreadID::Invalid.
-struct AUTORTFM_DISABLE_NO_SANITIZE FThreadID 
+struct AUTORTFM_DISABLE_NO_SANITIZE FThreadID
 {
 	// An invalid thread identifier.
 	UE_AUTORTFM_API static const FThreadID Invalid;
 
 	// Returns the currently executing thread's unique identifier.
 	UE_AUTORTFM_API static FThreadID GetCurrent();
-	
+
 	// Equality operator
-	inline bool operator == (const FThreadID& Other) const
+	inline bool operator==(const FThreadID& Other) const
 	{
 		return Value == Other.Value;
 	}
 
 	// Inequality operator
-	inline bool operator != (const FThreadID& Other) const
+	inline bool operator!=(const FThreadID& Other) const
 	{
 		return Value != Other.Value;
 	}
@@ -48,4 +48,4 @@ struct AUTORTFM_DISABLE_NO_SANITIZE FThreadID
 
 }
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

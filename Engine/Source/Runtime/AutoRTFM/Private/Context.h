@@ -32,9 +32,9 @@ public:
 	static FContext* Get();
 	static void Destroy();
 
-    // This is public API
-    ETransactionResult Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg);
-    
+	// This is public API
+	ETransactionResult Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg);
+
 	EContextStatus CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg);
 
 	void AbortByRequestAndThrow();
@@ -48,22 +48,27 @@ public:
 	ETransactionResult CommitTransaction();
 	[[noreturn]] void AbortTransaction(EContextStatus NewStatus);
 	void ClearTransactionStatus();
-	inline bool IsAborting() const { return IsStatusAborting(Status); }
+	inline bool IsAborting() const
+	{
+		return IsStatusAborting(Status);
+	}
 	bool IsTransactional() const;
 	bool IsCommitting() const;
 	bool IsCommittingOrAborting() const;
 	bool IsRetrying() const;
 
-    // Record that a write is about to occur at the given LogicalAddress of Size bytes.
-    void RecordWrite(void* LogicalAddress, size_t Size);
-    template<unsigned SIZE> void RecordWrite(void* LogicalAddress);
-	template<unsigned SIZE> void RecordWriteSlow(void* LogicalAddress);
+	// Record that a write is about to occur at the given LogicalAddress of Size bytes.
+	void RecordWrite(void* LogicalAddress, size_t Size);
+	template <unsigned SIZE>
+	void RecordWrite(void* LogicalAddress);
+	template <unsigned SIZE>
+	void RecordWriteSlow(void* LogicalAddress);
 
-    void DidAllocate(void* LogicalAddress, size_t Size);
-    void DidFree(void* LogicalAddress);
+	void DidAllocate(void* LogicalAddress, size_t Size);
+	void DidFree(void* LogicalAddress);
 
-    // The rest of this is internalish.
-    [[noreturn]] void AbortByLanguageAndThrow();
+	// The rest of this is internalish.
+	[[noreturn]] void AbortByLanguageAndThrow();
 
 	inline uint64_t GetNumDeferredTransactions() const
 	{
@@ -86,9 +91,18 @@ public:
 		return CurrentTransaction;
 	}
 
-	inline FCallNest* GetCurrentNest() const { return CurrentNest; }
-	inline bool IsContextThread() const { return CurrentThreadId == FThreadID::GetCurrent(); }
-	inline EContextStatus GetStatus() const { return IsContextThread() ? Status : EContextStatus::Idle; }
+	inline FCallNest* GetCurrentNest() const
+	{
+		return CurrentNest;
+	}
+	inline bool IsContextThread() const
+	{
+		return CurrentThreadId == FThreadID::GetCurrent();
+	}
+	inline EContextStatus GetStatus() const
+	{
+		return IsContextThread() ? Status : EContextStatus::Idle;
+	}
 	[[noreturn]] void Throw();
 
 	void DumpState() const;
@@ -132,8 +146,14 @@ public:
 		}
 	}
 
-	inline FTaskPool& GetTaskPool() { return TaskPool; }
-	inline FTransactionPool& GetTransactionPool() { return TransactionPool; }
+	inline FTaskPool& GetTaskPool()
+	{
+		return TaskPool;
+	}
+	inline FTransactionPool& GetTransactionPool()
+	{
+		return TransactionPool;
+	}
 
 	// Returns the stack address limits for the caller thread.
 	static FStackRange GetThreadStackRange();
@@ -141,14 +161,20 @@ public:
 #if AUTORTFM_SANITIZER
 	FCallstackTree::FHandle GetCallstackHandle(size_t FramesToSkip = 0);
 	void LogCallstack(FCallstackTree::FHandle, autortfm_log_severity);
-	void IncrementNumSanitizerIssues() { NumSanitizerIssues++; }
+	void IncrementNumSanitizerIssues()
+	{
+		NumSanitizerIssues++;
+	}
 #endif
 
 private:
 	UE_AUTORTFM_API static FContext* Instance;
 
-	FContext() { Reset(); }
-    FContext(const FContext&) = delete;
+	FContext()
+	{
+		Reset();
+	}
+	FContext(const FContext&) = delete;
 	~FContext();
 
 	void MaterializeDeferredTransactions();
@@ -162,18 +188,18 @@ private:
 
 	ETransactionResult ResolveNestedTransaction(FTransaction* NewTransaction);
 	bool AttemptToCommitTransaction(FTransaction* const Transaction);
-    
-    // All of this other stuff ought to be private?
-    void Reset();
+
+	// All of this other stuff ought to be private?
+	void Reset();
 
 	// We defer allocating FTransactions at the top of the transaction stack.
 	// This allows us to make starting a transaction in the open a load, some math, and a store.
 	uint64_t NumDeferredTransactions{0};
-    FTransaction* CurrentTransaction{nullptr}; 
+	FTransaction* CurrentTransaction{nullptr};
 	FCallNest* CurrentNest{nullptr};
 
-    FStackRange Stack;
-    EContextStatus Status{EContextStatus::Idle};
+	FStackRange Stack;
+	EContextStatus Status{EContextStatus::Idle};
 	FThreadID CurrentThreadId;
 	uint32_t StackLocalInitializerDepth = 0;
 	FTaskPool TaskPool;
@@ -186,6 +212,6 @@ private:
 #endif
 };
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

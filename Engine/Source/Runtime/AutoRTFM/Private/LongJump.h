@@ -9,7 +9,7 @@
 
 #include <setjmp.h>
 
-#if AUTORTFM_PLATFORM_WINDOWS && AUTORTFM_ARCHITECTURE_X64 // We only have an Windows X64 implementation right now.
+#if AUTORTFM_PLATFORM_WINDOWS && AUTORTFM_ARCHITECTURE_X64  // We only have an Windows X64 implementation right now.
 #define AUTORTFM_USE_SAVE_RESTORE_CONTEXT 1
 #else
 #define AUTORTFM_USE_SAVE_RESTORE_CONTEXT 0
@@ -29,11 +29,11 @@ public:
 		memset(this, 0, sizeof(*this));
 	}
 
-	template<typename TTryFunctor, typename TCatchFunctor>
+	template <typename TTryFunctor, typename TCatchFunctor>
 	void TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& CatchFunctor);
-	
+
 	[[noreturn]] void Throw();
-	
+
 private:
 #if AUTORTFM_USE_SAVE_RESTORE_CONTEXT
 	static bool SaveContext(void* Buffer);
@@ -47,7 +47,7 @@ private:
 	bool bIsSet;
 };
 
-template<typename TTryFunctor, typename TCatchFunctor>
+template <typename TTryFunctor, typename TCatchFunctor>
 void FLongJump::TryCatch(const TTryFunctor& TryFunctor, const TCatchFunctor& CatchFunctor)
 {
 	AUTORTFM_ASSERT(!bIsSet);
@@ -83,7 +83,6 @@ inline void FLongJump::Throw()
 #endif
 }
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
-
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

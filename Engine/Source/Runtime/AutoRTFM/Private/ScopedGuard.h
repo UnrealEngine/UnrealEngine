@@ -9,27 +9,25 @@
 namespace AutoRTFM
 {
 
-template<typename T>
+template <typename T>
 class AUTORTFM_DISABLE_NO_SANITIZE TScopedGuard
 {
 public:
-    TScopedGuard(T& Ref, const T& Value)
-        : OldValue(Ref)
-        , Ref(Ref)
-    {
-        Ref = Value;
-    }
+	TScopedGuard(T& Ref, const T& Value) : OldValue(Ref), Ref(Ref)
+	{
+		Ref = Value;
+	}
 
-    ~TScopedGuard()
-    {
-        Ref = OldValue;
-    }
+	~TScopedGuard()
+	{
+		Ref = OldValue;
+	}
 
 private:
-    T OldValue;
-    T& Ref;
+	T OldValue;
+	T& Ref;
 };
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

@@ -4,16 +4,15 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
-#include "AutoRTFM/Defines.h"
 #include "AutoRTFM/Constants.h"
+#include "AutoRTFM/Defines.h"
 #include "FunctionMap.h"
 #include "Utils.h"
 
 namespace AutoRTFM
 {
 
-AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCEINLINE
-void* FunctionMapLookupUsingMagicPrefix(void* OpenFn)
+AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCEINLINE void* FunctionMapLookupUsingMagicPrefix(void* OpenFn)
 {
 	constexpr uint64_t UbsanMagic = 0xc105'cafe;
 
@@ -87,12 +86,13 @@ AUTORTFM_DISABLE_NO_SANITIZE inline void* FunctionMapLookup(void* OpenFn, const 
 	AUTORTFM_MUST_TAIL return FunctionMapLookupExhaustive(OpenFn, Where);
 }
 
-template<typename TReturnType, typename... TParameterTypes>
-AUTORTFM_DISABLE_NO_SANITIZE auto FunctionMapLookup(TReturnType (*OpenFn)(TParameterTypes...), const char* Where) -> TReturnType (*)(TParameterTypes...)
+template <typename TReturnType, typename... TParameterTypes>
+AUTORTFM_DISABLE_NO_SANITIZE auto FunctionMapLookup(TReturnType (*OpenFn)(TParameterTypes...), const char* Where)
+	-> TReturnType (*)(TParameterTypes...)
 {
-    return reinterpret_cast<TReturnType (*)(TParameterTypes...)>(FunctionMapLookup(reinterpret_cast<void*>(OpenFn), Where));
+	return reinterpret_cast<TReturnType (*)(TParameterTypes...)>(FunctionMapLookup(reinterpret_cast<void*>(OpenFn), Where));
 }
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

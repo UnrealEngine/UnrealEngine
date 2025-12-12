@@ -14,7 +14,7 @@ namespace AutoRTFM
 
 // An allocator of objects of a single type, backed by a TBlockAllocator with
 // and internal linked list for free items.
-// Items can be constructed and returned from the pool with Take(). 
+// Items can be constructed and returned from the pool with Take().
 // The memory of items returned to the pool with Return() will be reused for
 // the next calls to Take() in a LIFO order.
 //
@@ -22,7 +22,7 @@ namespace AutoRTFM
 //   ItemType - the pooled item type.
 //   InlineCapacity - the number of items that can be held before spilling to
 //                    the heap.
-template<typename ItemType, size_t InlineCapacity>
+template <typename ItemType, size_t InlineCapacity>
 class TPool
 {
 public:
@@ -32,8 +32,8 @@ public:
 	TPool() = default;
 
 	// Acquires a new Item from the pool, forward-constructing the item with Arguments.
-	template<typename ... ArgumentTypes>
-	FItem* Take(ArgumentTypes&& ... Arguments)
+	template <typename... ArgumentTypes>
+	FItem* Take(ArgumentTypes&&... Arguments)
 	{
 		void* Memory = nullptr;
 		if (FreeList)
@@ -83,10 +83,16 @@ public:
 	}
 
 	// Returns the number of items allocated.
-	size_t GetNumAllocated() const { return NumAllocated; }
+	size_t GetNumAllocated() const
+	{
+		return NumAllocated;
+	}
 
 	// Returns the number of items currently in use (not returned).
-	size_t GetNumInUse() const { return NumInUse; }
+	size_t GetNumInUse() const
+	{
+		return NumInUse;
+	}
 
 private:
 	struct TFreeEntry
@@ -117,4 +123,4 @@ private:
 
 }  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

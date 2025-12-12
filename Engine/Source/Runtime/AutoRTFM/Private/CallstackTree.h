@@ -66,8 +66,8 @@ private:
 	{
 		FHandle Parent;
 		autortfm_callstack_frame PC;
-		
-		bool operator == (const FEntry&) const = default;
+
+		bool operator==(const FEntry&) const = default;
 	};
 
 	using FEntryList = TStack<FEntry, 32>;
@@ -106,14 +106,13 @@ private:
 	};
 
 	FEntryList Entries;
-	std::unordered_set<FHandle, FHasher, FEquality, StlAllocator<FHandle>> Lookup
-	{
+	std::unordered_set<FHandle, FHasher, FEquality, StlAllocator<FHandle>> Lookup{
 		/* bucket_count */ 32,
 		/* hash */ FHasher{Entries},
 		/* equal */ FEquality{Entries},
 	};
 };
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // (defined(__AUTORTFM) && __AUTORTFM)
+#endif  // (defined(__AUTORTFM) && __AUTORTFM)

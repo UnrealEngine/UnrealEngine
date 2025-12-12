@@ -45,7 +45,7 @@ void FContext::Destroy()
 	FContext* Context = Instance;
 	// Null instance before deleting the context, as freeing the context may
 	// attempt to use the context.
-	Instance = nullptr; 
+	Instance = nullptr;
 	Context->~FContext();
 	AutoRTFM::Free(Context);
 }
@@ -73,17 +73,17 @@ FContext::~FContext()
 
 bool FContext::IsTransactional() const
 {
-    return GetStatus() == EContextStatus::OnTrack;
+	return GetStatus() == EContextStatus::OnTrack;
 }
 
 bool FContext::IsCommitting() const
 {
 	switch (GetStatus())
 	{
-	default:
-		return false;
-	case EContextStatus::Committing:
-		return true;
+		default:
+			return false;
+		case EContextStatus::Committing:
+			return true;
 	}
 }
 
@@ -91,11 +91,11 @@ bool FContext::IsCommittingOrAborting() const
 {
 	switch (GetStatus())
 	{
-	default:
-		return true;
-	case EContextStatus::Idle:
-	case EContextStatus::OnTrack:
-		return false;
+		default:
+			return true;
+		case EContextStatus::Idle:
+		case EContextStatus::OnTrack:
+			return false;
 	}
 }
 
@@ -126,15 +126,15 @@ void FContext::StartTransaction()
 void FContext::StartNonDeferredTransaction()
 {
 	AUTORTFM_ASSERT(GetNumDeferredTransactions() == 0);
-	AUTORTFM_ENSURE_MSG(CurrentTransaction, "FContext::StartNonDeferredTransaction() can only be called within a scoped transaction");
+	AUTORTFM_ENSURE_MSG(
+		CurrentTransaction, "FContext::StartNonDeferredTransaction() can only be called within a scoped transaction");
 
 	PushTransaction(
 		/* Closed */ false,
 		/* bIsScoped */ false,
-		/* StackRange */ CurrentTransaction->GetStackRange()
-	);
+		/* StackRange */ CurrentTransaction->GetStackRange());
 
-	// This form of transaction is always ultimately within a scoped Transact 
+	// This form of transaction is always ultimately within a scoped Transact
 	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 
 	GAutoRTFMMetrics.NumTransactionsStarted++;
@@ -214,7 +214,6 @@ void FContext::RollbackTransaction(EContextStatus NewStatus)
 			PopTransaction();
 		}
 	}
-
 }
 
 void FContext::AbortTransaction(EContextStatus NewStatus)
@@ -230,10 +229,7 @@ EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void*
 
 	PushCallNest(CallNestPool.Take(this));
 
-	CurrentNest->Try([&]
-	{ 
-		ClosedFunction(Arg);
-	});
+	CurrentNest->Try([&] { ClosedFunction(Arg); });
 
 	PopCallNest();
 
@@ -264,10 +260,9 @@ FTransaction* FContext::PushTransaction(bool bClosed, bool bIsScoped, FStackRang
 
 	FTransaction* NewTransaction = TransactionPool.Take(this);
 	NewTransaction->Initialize(
-		/* Parent */ CurrentTransaction, 
-		/* bIsScoped */ bIsScoped, 
-		/* StackRange */ StackRange
-	);
+		/* Parent */ CurrentTransaction,
+		/* bIsScoped */ bIsScoped,
+		/* StackRange */ StackRange);
 
 	CurrentTransaction = NewTransaction;
 
@@ -290,17 +285,17 @@ void FContext::ClearTransactionStatus()
 {
 	switch (Status)
 	{
-	case EContextStatus::OnTrack:
-		break;
-	case EContextStatus::AbortedByLanguage:
-	case EContextStatus::AbortedByRequest:
-	case EContextStatus::AbortedByCascadingAbort:
-	case EContextStatus::AbortedByCascadingRetry:
-	case EContextStatus::AbortedByFailedLockAcquisition:
-		Status = EContextStatus::OnTrack;
-		break;
-	default:
-		AutoRTFM::InternalUnreachable();
+		case EContextStatus::OnTrack:
+			break;
+		case EContextStatus::AbortedByLanguage:
+		case EContextStatus::AbortedByRequest:
+		case EContextStatus::AbortedByCascadingAbort:
+		case EContextStatus::AbortedByCascadingRetry:
+		case EContextStatus::AbortedByFailedLockAcquisition:
+			Status = EContextStatus::OnTrack;
+			break;
+		default:
+			AutoRTFM::InternalUnreachable();
 	}
 }
 
@@ -316,15 +311,15 @@ ETransactionResult FContext::ResolveNestedTransaction(FTransaction* Transaction)
 
 	switch (Status)
 	{
-	case EContextStatus::AbortedByRequest:
-		return ETransactionResult::AbortedByRequest;
-	case EContextStatus::AbortedByLanguage:
-		return ETransactionResult::AbortedByLanguage;
-	case EContextStatus::AbortedByCascadingAbort:
-	case EContextStatus::AbortedByCascadingRetry:
-		return ETransactionResult::AbortedByCascade;
-	default:
-		AutoRTFM::InternalUnreachable();
+		case EContextStatus::AbortedByRequest:
+			return ETransactionResult::AbortedByRequest;
+		case EContextStatus::AbortedByLanguage:
+			return ETransactionResult::AbortedByLanguage;
+		case EContextStatus::AbortedByCascadingAbort:
+		case EContextStatus::AbortedByCascadingRetry:
+			return ETransactionResult::AbortedByCascade;
+		default:
+			AutoRTFM::InternalUnreachable();
 	}
 }
 
@@ -339,7 +334,7 @@ AutoRTFM::FStackRange FContext::GetThreadStackRange()
 
 #if AUTORTFM_PLATFORM_WINDOWS
 		GetCurrentThreadStackLimits(reinterpret_cast<PULONG_PTR>(&Stack.Low), reinterpret_cast<PULONG_PTR>(&Stack.High));
-#elif defined(__APPLE__)         
+#elif defined(__APPLE__)
 		Stack.High = pthread_get_stackaddr_np(pthread_self());
 		size_t StackSize = pthread_get_stacksize_np(pthread_self());
 		Stack.Low = static_cast<char*>(Stack.High) - StackSize;
@@ -371,35 +366,35 @@ AutoRTFM::FStackRange FContext::GetThreadStackRange()
 
 ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg)
 {
-    if (AUTORTFM_UNLIKELY(EContextStatus::Committing == Status))
-    {
-    	return ETransactionResult::AbortedByTransactDuringCommit;
-    }
+	if (AUTORTFM_UNLIKELY(EContextStatus::Committing == Status))
+	{
+		return ETransactionResult::AbortedByTransactDuringCommit;
+	}
 
-    if (AUTORTFM_UNLIKELY(IsAborting()))
-    {
-    	return ETransactionResult::AbortedByTransactDuringAbort;
-    }
-    
-    AUTORTFM_ASSERT(Status == EContextStatus::Idle || Status == EContextStatus::OnTrack);
+	if (AUTORTFM_UNLIKELY(IsAborting()))
+	{
+		return ETransactionResult::AbortedByTransactDuringAbort;
+	}
 
-    if (!InstrumentedFunction)
-    {
+	AUTORTFM_ASSERT(Status == EContextStatus::Idle || Status == EContextStatus::OnTrack);
+
+	if (!InstrumentedFunction)
+	{
 		AUTORTFM_WARN("Could not find function in AutoRTFM::FContext::Transact");
-        return ETransactionResult::AbortedByLanguage;
-    }
+		return ETransactionResult::AbortedByLanguage;
+	}
 
 	// TODO: We could do better if we ever need to. There is no fundamental
 	// reason we can't have a "range" of deferred transactions in the middle
 	// of the transaction stack.
 	MaterializeDeferredTransactions();
 	AUTORTFM_ASSERT(!GetNumDeferredTransactions());
-    
+
 	FCallNest* NewNest = CallNestPool.Take(this);
 
 	void* TransactStackStart = &NewNest;
 
-	ETransactionResult Result = ETransactionResult::Committed; // Initialize to something to make the compiler happy.
+	ETransactionResult Result = ETransactionResult::Committed;  // Initialize to something to make the compiler happy.
 
 	if (!CurrentTransaction)
 	{
@@ -429,6 +424,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 				Context.Reset();
 			}
+
 		private:
 			FContext& Context;
 			bool bCommitOnDestruct = true;
@@ -458,78 +454,79 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 		{
 			Status = EContextStatus::OnTrack;
 			AUTORTFM_ASSERT(CurrentTransaction->IsFresh());
-			CurrentNest->Try([&] () { InstrumentedFunction(Arg); });
-			AUTORTFM_ASSERT(CurrentTransaction == NewTransaction); // The transaction lambda should have unwound any nested transactions.
+			CurrentNest->Try([&]() { InstrumentedFunction(Arg); });
+			AUTORTFM_ASSERT(
+				CurrentTransaction == NewTransaction);  // The transaction lambda should have unwound any nested transactions.
 			AUTORTFM_ASSERT(Status != EContextStatus::Idle);
 
 			switch (Status)
 			{
-			case EContextStatus::OnTrack:
-				AUTORTFM_VERBOSE("About to commit; my state is:");
-				DumpState();
-				AUTORTFM_VERBOSE("Committing...");
+				case EContextStatus::OnTrack:
+					AUTORTFM_VERBOSE("About to commit; my state is:");
+					DumpState();
+					AUTORTFM_VERBOSE("Committing...");
 
-				if (AUTORTFM_UNLIKELY(!bTriedToRunOnce && AutoRTFM::ForTheRuntime::ShouldRetryNonNestedTransactions()))
-				{
-					// We skip trying to commit this time, and instead re-run the transaction.
-					Status = EContextStatus::AbortedByFailedLockAcquisition;
-					CurrentTransaction->AbortWithoutThrowing();
+					if (AUTORTFM_UNLIKELY(!bTriedToRunOnce && AutoRTFM::ForTheRuntime::ShouldRetryNonNestedTransactions()))
+					{
+						// We skip trying to commit this time, and instead re-run the transaction.
+						Status = EContextStatus::AbortedByFailedLockAcquisition;
+						CurrentTransaction->AbortWithoutThrowing();
+						ClearTransactionStatus();
+
+						// We've tried to run at least once if we get here!
+						CurrentTransaction->Reset();
+						bTriedToRunOnce = true;
+						continue;
+					}
+
+					if (AttemptToCommitTransaction(CurrentTransaction))
+					{
+						Result = ETransactionResult::Committed;
+						break;
+					}
+
+					AUTORTFM_VERBOSE("Commit failed!");
+
+					AUTORTFM_ASSERT(Status != EContextStatus::OnTrack);
+					AUTORTFM_ASSERT(Status != EContextStatus::Idle);
+					break;
+
+				case EContextStatus::AbortedByRequest:
+					Result = ETransactionResult::AbortedByRequest;
+					break;
+
+				case EContextStatus::AbortedByLanguage:
+					Result = ETransactionResult::AbortedByLanguage;
+					break;
+
+				case EContextStatus::AbortedByCascadingAbort:
+					Result = ETransactionResult::AbortedByCascade;
+					break;
+
+				case EContextStatus::AbortedByCascadingRetry:
+					// Clean up the transaction to get it ready for re-execution.
 					ClearTransactionStatus();
-
-					// We've tried to run at least once if we get here!
 					CurrentTransaction->Reset();
-					bTriedToRunOnce = true;
+
+					AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
+
+					// Lastly check whether the AutoRTFM runtime was disabled during
+					// the call to `PostAbortCallback`, and if so just execute the
+					// function without AutoRTFM as a fallback.
+					if (!ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+					{
+						UninstrumentedFunction(Arg);
+						Result = ETransactionResult::Committed;
+						break;
+					}
+
 					continue;
-				}
 
-				if (AttemptToCommitTransaction(CurrentTransaction))
-				{
-					Result = ETransactionResult::Committed;
-					break;
-				}
+				case EContextStatus::AbortedByFailedLockAcquisition:
+					continue;  // Retry the transaction
 
-				AUTORTFM_VERBOSE("Commit failed!");
-
-				AUTORTFM_ASSERT(Status != EContextStatus::OnTrack);
-				AUTORTFM_ASSERT(Status != EContextStatus::Idle);
-				break;
-
-			case EContextStatus::AbortedByRequest:
-				Result = ETransactionResult::AbortedByRequest;
-				break;
-
-			case EContextStatus::AbortedByLanguage:
-				Result = ETransactionResult::AbortedByLanguage;
-				break;
-
-			case EContextStatus::AbortedByCascadingAbort:
-				Result = ETransactionResult::AbortedByCascade;
-				break;
-
-			case EContextStatus::AbortedByCascadingRetry:
-				// Clean up the transaction to get it ready for re-execution.
-				ClearTransactionStatus();
-				CurrentTransaction->Reset();
-
-				AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
-
-				// Lastly check whether the AutoRTFM runtime was disabled during
-				// the call to `PostAbortCallback`, and if so just execute the
-				// function without AutoRTFM as a fallback.
-				if (!ForTheRuntime::IsAutoRTFMRuntimeEnabled())
-				{
-					UninstrumentedFunction(Arg);
-					Result = ETransactionResult::Committed;
-					break;
-				}
-
-				continue;
-
-			case EContextStatus::AbortedByFailedLockAcquisition:
-				continue; // Retry the transaction
-
-			default:
-				Unreachable();
+				default:
+					Unreachable();
 			}
 
 			break;
@@ -559,7 +556,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 				bCommitOnDestruct = false;
 
 				ETransactionResult Result = Context.ResolveNestedTransaction(Context.CurrentTransaction);
-				
+
 				Context.PopCallNest();
 				Context.PopTransaction();
 
@@ -573,7 +570,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 					// transaction stack contains only scoped transactions.
 					if (Context.CurrentTransaction->IsScopedTransaction())
 					{
-						Context.CurrentTransaction->AbortAndThrow(); // note: does not return
+						Context.CurrentTransaction->AbortAndThrow();  // note: does not return
 					}
 				}
 				else
@@ -583,6 +580,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 				return Result;
 			}
+
 		private:
 			FContext& Context;
 			bool bCommitOnDestruct = true;
@@ -636,7 +634,7 @@ ETransactionResult FContext::Transact(void (*UninstrumentedFunction)(void*), voi
 
 void FContext::AbortByRequestAndThrow()
 {
-    AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
+	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 	GAutoRTFMMetrics.NumTransactionsAbortedByRequest++;
 	RollbackTransaction(EContextStatus::AbortedByRequest);
 	Throw();
@@ -644,7 +642,7 @@ void FContext::AbortByRequestAndThrow()
 
 void FContext::AbortByLanguageAndThrow()
 {
-    AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
+	AUTORTFM_ASSERT(Status == EContextStatus::OnTrack);
 	GAutoRTFMMetrics.NumTransactionsAbortedByLanguage++;
 	RollbackTransaction(EContextStatus::AbortedByLanguage);
 	Throw();
@@ -672,7 +670,6 @@ void FContext::DumpState() const
 {
 	AUTORTFM_VERBOSE("Context at %p", this);
 }
-
 
 #if AUTORTFM_SANITIZER
 FCallstackTree::FHandle FContext::GetCallstackHandle(size_t FramesToSkip /* = 0 */)
@@ -711,6 +708,6 @@ void FContext::LogCallstack(FCallstackTree::FHandle Handle, autortfm_log_severit
 }
 #endif
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__AUTORTFM) && __AUTORTFM

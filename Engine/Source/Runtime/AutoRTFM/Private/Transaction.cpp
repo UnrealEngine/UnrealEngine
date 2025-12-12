@@ -43,7 +43,7 @@ FTransaction** FTransaction::GetIntrusiveAddress()
 }
 
 FTransaction::FTransaction(FContext* InContext)
-    : Context(InContext)
+	: Context(InContext)
 	, CommitTasks(Context->GetTaskPool())
 	, PreAbortTasks(Context->GetTaskPool())
 	, AbortTasks(Context->GetTaskPool())
@@ -104,16 +104,9 @@ void FTransaction::Reset()
 
 bool FTransaction::IsFresh() const
 {
-	return HitSet.IsEmpty()
-		&& NewMemoryTracker.IsEmpty()
-		&& WriteLog.IsEmpty()
-		&& CommitTasks.IsEmpty()
-		&& PreAbortTasks.IsEmpty()
-		&& AbortTasks.IsEmpty()
-		&& (CompletionTasks == std::nullopt || CompletionTasks->IsEmpty())
-		&& DeferredPopOnCommitHandlers.IsEmpty()
-		&& DeferredPopOnAbortHandlers.IsEmpty()
-		&& DeferredPopAllOnCommitHandlers.IsEmpty()
+	return HitSet.IsEmpty() && NewMemoryTracker.IsEmpty() && WriteLog.IsEmpty() && CommitTasks.IsEmpty() && PreAbortTasks.IsEmpty()
+		&& AbortTasks.IsEmpty() && (CompletionTasks == std::nullopt || CompletionTasks->IsEmpty())
+		&& DeferredPopOnCommitHandlers.IsEmpty() && DeferredPopOnAbortHandlers.IsEmpty() && DeferredPopAllOnCommitHandlers.IsEmpty()
 		&& DeferredPopAllOnAbortHandlers.IsEmpty()
 #if AUTORTFM_SANITIZER
 		&& ClosedWrites.IsEmpty()
@@ -136,19 +129,13 @@ void FTransaction::AbortWithoutThrowing()
 	CommitTasks.Reset();
 
 	// Call each of the pre memory rollback on-abort handlers.
-	PreAbortTasks.RemoveEachBackward([&](TTask<void()>& Task)
-	{ 
-		Task();
-	});
+	PreAbortTasks.RemoveEachBackward([&](TTask<void()>& Task) { Task(); });
 
 	// Revert all memory in the write-log.
 	Undo();
 
 	// Call each of the post memory rollback on-abort handlers.
-	AbortTasks.RemoveEachBackward([&](TTask<void()>& Task)
-	{ 
-		Task();
-	});
+	AbortTasks.RemoveEachBackward([&](TTask<void()>& Task) { Task(); });
 
 	if (IsNested())
 	{
@@ -156,10 +143,7 @@ void FTransaction::AbortWithoutThrowing()
 	}
 	else
 	{
-		CompletionTasks->RemoveEachForward([&](TTask<void()>& Task)
-		{ 
-			Task();
-		});
+		CompletionTasks->RemoveEachForward([&](TTask<void()>& Task) { Task(); });
 
 		AUTORTFM_ASSERT(Context->IsAborting());
 	}
@@ -167,30 +151,30 @@ void FTransaction::AbortWithoutThrowing()
 
 void FTransaction::AbortAndThrow()
 {
-    AbortWithoutThrowing();
+	AbortWithoutThrowing();
 	Context->Throw();
 }
 
 bool FTransaction::AttemptToCommit()
 {
-    AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::Committing);
-    AUTORTFM_ASSERT(Context->GetCurrentTransaction() == this);
+	AUTORTFM_ASSERT(Context->GetStatus() == EContextStatus::Committing);
+	AUTORTFM_ASSERT(Context->GetCurrentTransaction() == this);
 
-    Stats.Collect<EStatsKind::Commit>();
-    CollectStats();
+	Stats.Collect<EStatsKind::Commit>();
+	CollectStats();
 
-    bool bResult;
-    if (IsNested())
-    {
-        CommitNested();
-        bResult = true;
-    }
-    else
-    {
-        bResult = AttemptToCommitOuterNest();
-    }
+	bool bResult;
+	if (IsNested())
+	{
+		CommitNested();
+		bResult = true;
+	}
+	else
+	{
+		bResult = AttemptToCommitOuterNest();
+	}
 
-    return bResult;
+	return bResult;
 }
 
 void FTransaction::Undo()
@@ -200,8 +184,8 @@ void FTransaction::Undo()
 	// Prevent custom rollback functions from triggering the AutoRTFM sanitizer
 	AUTORTFM_SANITIZER_DISABLE_SCOPE();
 	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Reset());
-	
-	for(auto Iter = WriteLog.rbegin(); Iter != WriteLog.rend(); ++Iter)
+
+	for (auto Iter = WriteLog.rbegin(); Iter != WriteLog.rend(); ++Iter)
 	{
 		FWriteLogEntry Entry = *Iter;
 		// No write records should be within the transaction's stack range.
@@ -248,7 +232,7 @@ void FTransaction::CommitNested()
 
 			if (Parent->HitSet.FindOrTryInsert(HitSetEntry))
 			{
-				continue; // Don't duplicate the write-log entry.
+				continue;  // Don't duplicate the write-log entry.
 			}
 		}
 
@@ -266,7 +250,7 @@ void FTransaction::CommitNested()
 	}
 
 #if AUTORTFM_SANITIZER
-	for (TClosedWriteTree:: FIntervalAndData Entry : ClosedWrites)
+	for (TClosedWriteTree::FIntervalAndData Entry : ClosedWrites)
 	{
 		const void* Address = reinterpret_cast<void*>(Entry.Interval.Start);
 		if (!Parent->IsOnStack(Address))
@@ -319,7 +303,7 @@ void FTransaction::CommitNested()
 
 bool FTransaction::AttemptToCommitOuterNest()
 {
-    AUTORTFM_ASSERT(!Parent);
+	AUTORTFM_ASSERT(!Parent);
 
 	AUTORTFM_VERBOSE("About to run commit tasks!");
 	Context->DumpState();
@@ -330,15 +314,9 @@ bool FTransaction::AttemptToCommitOuterNest()
 
 	AUTORTFM_SANITIZER_ONLY(ClosedWrites.Reset());
 
-	CommitTasks.RemoveEachForward([] (TTask<void()>& Task)
-	{ 
-		Task();
-	});
+	CommitTasks.RemoveEachForward([](TTask<void()>& Task) { Task(); });
 
-	CompletionTasks->RemoveEachForward([] (TTask<void()>& Task)
-	{ 
-		Task();
-	});
+	CompletionTasks->RemoveEachForward([](TTask<void()>& Task) { Task(); });
 
 	return true;
 }
@@ -347,11 +325,11 @@ bool FTransaction::AttemptToCommitOuterNest()
 void FTransaction::SanitizerReportConflictingOpenWrite(void* Ptr, size_t Size, FCallstackTree::FHandle ClosedWriteCallstack)
 {
 	Sanitizer::EMode SanitizerMode = this->SanitizerMode();
-	
+
 	const autortfm_log_severity Severity = (SanitizerMode == Sanitizer::EMode::Error) ? autortfm_log_error : autortfm_log_warn;
 
 	FCallstackTree::FHandle const OpenWriteCallstack = Context->GetCallstackHandle(/* FramesToSkip */ 2);
-	
+
 	if (Severity == autortfm_log_warn)
 	{
 		struct FCallstackPair
@@ -361,24 +339,25 @@ void FTransaction::SanitizerReportConflictingOpenWrite(void* Ptr, size_t Size, F
 
 			struct FHasher
 			{
-				size_t operator() (FCallstackPair Pair) const
+				size_t operator()(FCallstackPair Pair) const
 				{
 					return (static_cast<size_t>(Pair.Open) << 32) | static_cast<size_t>(Pair.Closed);
 				}
 			};
-			bool operator == (const FCallstackPair&) const = default;
+			bool operator==(const FCallstackPair&) const = default;
 		};
 		static std::unordered_set<FCallstackPair, FCallstackPair::FHasher> Reported;
 		if (!Reported.emplace(OpenWriteCallstack, ClosedWriteCallstack).second)
 		{
-			return; // Already reported
+			return;  // Already reported
 		}
 	}
 
 	Context->IncrementNumSanitizerIssues();
 
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
-	AUTORTFM_LOG_AT_SEVERITY(Severity, "********************************************************************************************");
+	AUTORTFM_LOG_AT_SEVERITY(
+		Severity, "********************************************************************************************");
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: 0x%zu bytes at %p was modified in the closed and now the open.", Size, Ptr);
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "This may lead to memory corruption if the transaction is aborted.");
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
@@ -397,7 +376,8 @@ void FTransaction::SanitizerReportConflictingOpenWrite(void* Ptr, size_t Size, F
 
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: The open write was at:");
 	Context->LogCallstack(OpenWriteCallstack, Severity);
-	AUTORTFM_LOG_AT_SEVERITY(Severity, "********************************************************************************************");
+	AUTORTFM_LOG_AT_SEVERITY(
+		Severity, "********************************************************************************************");
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
 
 	if (SanitizerMode == Sanitizer::EMode::Error)
@@ -405,8 +385,8 @@ void FTransaction::SanitizerReportConflictingOpenWrite(void* Ptr, size_t Size, F
 		AUTORTFM_FATAL("<AutoRTFMSan fatal error>");
 	}
 }
-#endif // AUTORTFM_SANITIZER
+#endif  // AUTORTFM_SANITIZER
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__AUTORTFM) && __AUTORTFM

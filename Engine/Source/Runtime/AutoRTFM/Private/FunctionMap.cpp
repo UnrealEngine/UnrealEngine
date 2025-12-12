@@ -7,8 +7,8 @@
 #include "AutoRTFM.h"
 #include "AutoRTFM/ReportHazard.h"
 #include "BuildMacros.h"
-#include "FunctionMapInlines.h"
 #include "ContextInlines.h"
+#include "FunctionMapInlines.h"
 #include "TransactionInlines.h"
 #include "Utils.h"
 
@@ -21,9 +21,9 @@
 #include <string.h>
 
 #if AUTORTFM_PLATFORM_WINDOWS
-	#include "WindowsHeader.h"
+#include "WindowsHeader.h"
 #elif AUTORTFM_PLATFORM_LINUX
-	#include <pthread.h>
+#include <pthread.h>
 #endif
 
 namespace AutoRTFM
@@ -107,7 +107,8 @@ public:
 		}
 
 		FHashMap* NewMap = FHashMap::Allocate(NewCapacity2n);
-		for (autortfm_open_to_closed_mapping* OldEntry = Map->Entries, *FinalEntry = Map->Entries + Map->IndexMask; OldEntry <= FinalEntry; ++OldEntry)
+		for (autortfm_open_to_closed_mapping *OldEntry = Map->Entries, *FinalEntry = Map->Entries + Map->IndexMask;
+			 OldEntry <= FinalEntry; ++OldEntry)
 		{
 			if (!OldEntry->Open)
 			{
@@ -182,22 +183,19 @@ public:
 		size_t MapSlots = 1llu << Map->Capacity2n;
 		AUTORTFM_LOG("Function Map Stats");
 		AUTORTFM_LOG("==================");
-		AUTORTFM_LOG("Occupancy: %zu entries in %zu slots (load factor %g%%)",
-					 Map->EntryCount,
-					 MapSlots,
-					 static_cast<double>(Map->EntryCount * 1000llu / MapSlots) / 10.0);
+		AUTORTFM_LOG("Occupancy: %zu entries in %zu slots (load factor %g%%)", Map->EntryCount, MapSlots,
+			static_cast<double>(Map->EntryCount * 1000llu / MapSlots) / 10.0);
 
-		std::map<uintptr_t, size_t> CollisionMap; // <probes required to find the function, number of functions>
-		for (const autortfm_open_to_closed_mapping* Entry = Map->Entries, *FinalEntry = Map->Entries + Map->IndexMask; Entry <= FinalEntry; ++Entry)
+		std::map<uintptr_t, size_t> CollisionMap;  // <probes required to find the function, number of functions>
+		for (const autortfm_open_to_closed_mapping *Entry = Map->Entries, *FinalEntry = Map->Entries + Map->IndexMask;
+			 Entry <= FinalEntry; ++Entry)
 		{
 			if (Entry->Open)
 			{
 				uintptr_t ActualIndex = std::distance<const autortfm_open_to_closed_mapping*>(Map->Entries, Entry);
 				uintptr_t IdealIndex = FunctionPtrHash(Entry->Open, Map->Capacity2n) & Map->IndexMask;
 				// We need to account for wraparound in this calculation.
-				uintptr_t Delta = (IdealIndex <= ActualIndex)
-					? ActualIndex - IdealIndex
-					: ActualIndex + MapSlots - IdealIndex;
+				uintptr_t Delta = (IdealIndex <= ActualIndex) ? ActualIndex - IdealIndex : ActualIndex + MapSlots - IdealIndex;
 
 				CollisionMap[Delta] += 1;
 			}
@@ -211,9 +209,9 @@ public:
 
 private:
 	FFunctionMap(const FFunctionMap&) = delete;
-	FFunctionMap& operator = (const FFunctionMap&) = delete;
+	FFunctionMap& operator=(const FFunctionMap&) = delete;
 	FFunctionMap(FFunctionMap&&) = delete;
-	FFunctionMap& operator = (FFunctionMap&&) = delete;
+	FFunctionMap& operator=(FFunctionMap&&) = delete;
 
 	FFunctionMap(FHashMap*& Map, std::mutex& Mutex) : Map{Map}, Mutex{Mutex}
 	{
@@ -247,12 +245,12 @@ inline void* FollowRelocation(void* Function)
 	std::byte* Ptr = reinterpret_cast<std::byte*>(Function);
 	uint16_t U16;
 	memcpy(&U16, Ptr, 2);
-	if (U16 == 0x25ff) // jmp qword ptr [rip+<relative-address>]
+	if (U16 == 0x25ff)  // jmp qword ptr [rip+<relative-address>]
 	{
 		uint32_t RelativeAddress;
-		memcpy(&RelativeAddress, Ptr+2, 4);
-		Ptr += RelativeAddress + 6; // apply relative offset
-		memcpy(&Ptr, Ptr, 8);	   // load pointer
+		memcpy(&RelativeAddress, Ptr + 2, 4);
+		Ptr += RelativeAddress + 6;  // apply relative offset
+		memcpy(&Ptr, Ptr, 8);        // load pointer
 		return Ptr;
 	}
 #endif  // is-x64
@@ -260,52 +258,34 @@ inline void* FollowRelocation(void* Function)
 	return nullptr;
 }
 
-
 AUTORTFM_DISABLE_NO_SANITIZE static void* FunctionMapReportError(void* Open, const char* Where)
 {
 #if AUTORTFM_PLATFORM_WINDOWS
-	if (Open == &InitializeCriticalSection ||
-		Open == &InitializeCriticalSectionAndSpinCount ||
-		Open == &SetCriticalSectionSpinCount ||
-		Open == &TryEnterCriticalSection ||
-		Open == &EnterCriticalSection ||
-		Open == &LeaveCriticalSection ||
-		Open == &DeleteCriticalSection)
+	if (Open == &InitializeCriticalSection || Open == &InitializeCriticalSectionAndSpinCount || Open == &SetCriticalSectionSpinCount
+		|| Open == &TryEnterCriticalSection || Open == &EnterCriticalSection || Open == &LeaveCriticalSection
+		|| Open == &DeleteCriticalSection)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::CriticalSection);
 		return nullptr;
 	}
-	else if (Open == &TryAcquireSRWLockExclusive ||
-		Open == &AcquireSRWLockExclusive ||
-		Open == &ReleaseSRWLockExclusive ||
-		Open == &TryAcquireSRWLockShared ||
-		Open == &AcquireSRWLockShared ||
-		Open == &ReleaseSRWLockShared ||
-		Open == &TryAcquireSRWLockExclusive)
+	else if (Open == &TryAcquireSRWLockExclusive || Open == &AcquireSRWLockExclusive || Open == &ReleaseSRWLockExclusive
+			 || Open == &TryAcquireSRWLockShared || Open == &AcquireSRWLockShared || Open == &ReleaseSRWLockShared
+			 || Open == &TryAcquireSRWLockExclusive)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::RWLock);
 		return nullptr;
 	}
 #elif AUTORTFM_PLATFORM_LINUX
-	if (Open == &pthread_mutexattr_init ||
-		Open == &pthread_mutexattr_settype ||
-		Open == &pthread_mutex_init ||
-		Open == &pthread_mutexattr_destroy ||
-		Open == &pthread_mutex_destroy ||
-		Open == &pthread_mutex_trylock ||
-		Open == &pthread_mutex_lock ||
-		Open == &pthread_mutex_unlock)
+	if (Open == &pthread_mutexattr_init || Open == &pthread_mutexattr_settype || Open == &pthread_mutex_init
+		|| Open == &pthread_mutexattr_destroy || Open == &pthread_mutex_destroy || Open == &pthread_mutex_trylock
+		|| Open == &pthread_mutex_lock || Open == &pthread_mutex_unlock)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::CriticalSection);
 		return nullptr;
 	}
-	else if (Open == &pthread_rwlock_init ||
-		Open == &pthread_rwlock_destroy ||
-		Open == &pthread_rwlock_trywrlock ||
-		Open == &pthread_rwlock_wrlock ||
-		Open == &pthread_rwlock_unlock ||
-		Open == &pthread_rwlock_tryrdlock ||
-		Open == &pthread_rwlock_rdlock)
+	else if (Open == &pthread_rwlock_init || Open == &pthread_rwlock_destroy || Open == &pthread_rwlock_trywrlock
+			 || Open == &pthread_rwlock_wrlock || Open == &pthread_rwlock_unlock || Open == &pthread_rwlock_tryrdlock
+			 || Open == &pthread_rwlock_rdlock)
 	{
 		ForTheRuntime::ReportAutoRTFMHazard(ForTheRuntime::EHazardType::RWLock);
 		return nullptr;
@@ -319,10 +299,7 @@ AUTORTFM_DISABLE_NO_SANITIZE static void* FunctionMapReportError(void* Open, con
 	// system to free the memory.
 	std::string* const FunctionDescription = new std::string(GetFunctionDescription(Open));
 
-	FContext::Get()->GetCurrentTransaction()->DeferUntilAbort([FunctionDescription]
-	{
-		delete FunctionDescription;
-	});
+	FContext::Get()->GetCurrentTransaction()->DeferUntilAbort([FunctionDescription] { delete FunctionDescription; });
 
 	if (Where)
 	{
@@ -335,7 +312,7 @@ AUTORTFM_DISABLE_NO_SANITIZE static void* FunctionMapReportError(void* Open, con
 	return nullptr;
 }
 
-} // anonymous namespace
+}  // anonymous namespace
 
 void FunctionMapDumpStats()
 {
@@ -402,6 +379,6 @@ void* FunctionMapLookupExhaustive(void* OpenFn, const char* Where)
 	AUTORTFM_MUST_TAIL return FunctionMapReportError(OpenFn, Where);
 }
 
-} // namespace AutoRTFM
+}  // namespace AutoRTFM
 
-#endif // defined(__AUTORTFM) && __AUTORTFM
+#endif  // defined(__AUTORTFM) && __AUTORTFM
