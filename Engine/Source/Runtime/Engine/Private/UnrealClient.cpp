@@ -1358,6 +1358,72 @@ int32 FStatUnitData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 In
 	return InY;
 }
 
+int32 FStatThermalsData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 InX, int32 InY)
+{
+	const EDeviceThermalState CurrentThermalState = FPlatformMisc::GetDeviceThermalState();
+
+	FLinearColor StatColor = FColor::White;
+	FString SeverityStr;
+	switch (CurrentThermalState)
+	{
+	case EDeviceThermalState::Unsupported:
+		SeverityStr = TEXT("Unsupported");
+		StatColor = FColor::Blue;
+		break;
+	case EDeviceThermalState::None:
+		SeverityStr = TEXT("None");
+		StatColor = FColor::Green;
+		break;
+	case EDeviceThermalState::Light:
+		SeverityStr = TEXT("Light");
+		StatColor = FColor::Yellow;
+		break;
+	case EDeviceThermalState::Moderate:
+		SeverityStr = TEXT("Moderate");
+		StatColor = FColor::Orange;
+		break;
+	case  EDeviceThermalState::Severe:
+		SeverityStr = TEXT("Severe");
+		StatColor = FColor::Red;
+		break;
+	case  EDeviceThermalState::Critical:
+		SeverityStr = TEXT("Critical");
+		StatColor = FColor::Red;
+		break;
+	case  EDeviceThermalState::Emergency:
+		SeverityStr = TEXT("Emergency");
+		StatColor = FColor::Red;
+		break;
+	default:
+		SeverityStr = TEXT("Unknown");
+		StatColor = FColor::Blue;
+		break;
+	}
+
+	UFont* SmallFont = GEngine->GetSmallFont();
+	check(SmallFont);
+
+	const FString LabelText = TEXT("Thermal throttle state:   ");
+	const int32 TitleSize = SmallFont->GetStringSize(*LabelText);
+
+	const int32 LabelCoordX = InX - TitleSize;
+	InCanvas->DrawShadowedString(
+		LabelCoordX,
+		InY,
+		*LabelText,
+		SmallFont,
+		FColor::White);
+
+	InCanvas->DrawShadowedString(
+		InX,
+		InY,
+		*SeverityStr,
+		SmallFont,
+		StatColor);
+
+	return InY;
+}
+
 int32 FStatHitchesData::DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 InX, int32 InY)
 {
 	const double CurrentTime = FPlatformTime::Seconds();

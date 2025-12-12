@@ -19,6 +19,7 @@ struct FInputKeyEventArgs;
 struct FKey;
 struct FStatHitchesData;
 struct FStatUnitData;
+struct FStatThermalsData;
 
 /**
  * An abstract interface to a viewport's client.
@@ -329,6 +330,11 @@ public:
 	 * Get a ptr to the stat unit data for this viewport
 	 */
 	virtual FStatUnitData* GetStatUnitData() const { return NULL; }
+
+	/**
+	 * Get a ptr to the stat thermals data for this viewport
+	 */
+	virtual FStatThermalsData* GetStatThermalsData() const { return NULL; }
 
 	/**
 	* Get a ptr to the stat unit data for this viewport

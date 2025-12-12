@@ -348,6 +348,7 @@ UGameViewportClient::UGameViewportClient(const FObjectInitializer& ObjectInitial
 	if (HasAnyFlags(RF_ClassDefaultObject) == false)
 	{
 		StatUnitData = new FStatUnitData();
+		StatThermalsData = new FStatThermalsData();
 		StatHitchesData = new FStatHitchesData();
 		FCoreDelegates::StatCheckEnabled.AddUObject(this, &UGameViewportClient::HandleViewportStatCheckEnabled);
 		FCoreDelegates::StatEnabled.AddUObject(this, &UGameViewportClient::HandleViewportStatEnabled);
@@ -423,6 +424,12 @@ UGameViewportClient::~UGameViewportClient()
 	{
 		delete StatUnitData;
 		StatUnitData = NULL;
+	}
+	
+	if (StatThermalsData)
+	{
+		delete StatThermalsData;
+		StatThermalsData = NULL;
 	}
 }
 

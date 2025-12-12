@@ -700,6 +700,14 @@ public:
 	}
 
 	/**
+	 * Get a ptr to the stat thermals data for this viewport
+	 */
+	virtual FStatThermalsData* GetStatThermalsData() const override
+	{
+		return StatThermalsData;
+	}
+
+	/**
 	 * Get a ptr to the stat unit data for this viewport
 	 */
 	virtual FStatHitchesData* GetStatHitchesData() const override
@@ -1072,6 +1080,9 @@ private:
 
 	/** Data needed to display perframe stat tracking when STAT UNIT is enabled */
 	FStatUnitData* StatUnitData;
+
+	/** Data needed to display thermal state when STAT THERMALS is enabled */
+	FStatThermalsData* StatThermalsData;
 
 	/** Data needed to display perframe stat tracking when STAT HITCHES is enabled */
 	FStatHitchesData* StatHitchesData;

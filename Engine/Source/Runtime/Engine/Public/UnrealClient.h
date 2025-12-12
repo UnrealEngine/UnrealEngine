@@ -385,6 +385,14 @@ struct FStatUnitData
 	int32 DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 InX, int32 InY);
 };
 
+struct FStatThermalsData
+{
+	FStatThermalsData() = default;
+
+	/** Render function to display the stat */
+	int32 DrawStat(FViewport* InViewport, FCanvas* InCanvas, int32 InX, int32 InY);
+};
+
 /** Data needed to display perframe stat tracking when STAT HITCHES is enabled */
 struct FStatHitchesData
 {
