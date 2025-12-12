@@ -31,7 +31,7 @@ struct FGameplayEffectAttributeCaptureDefinition
 	}
 
 	FGameplayEffectAttributeCaptureDefinition(FGameplayAttribute InAttribute, EGameplayEffectAttributeCaptureSource InSource, bool InSnapshot)
-		: AttributeToCapture(InAttribute), AttributeSource(InSource), bSnapshot(InSnapshot)
+		: AttributeToCapture(MoveTemp(InAttribute)), AttributeSource(InSource), bSnapshot(InSnapshot)
 	{
 
 	}

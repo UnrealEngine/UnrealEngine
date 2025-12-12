@@ -656,7 +656,7 @@ void FAggregatorRef::TakeSnapshotOf(const FAggregatorRef& RefToSnapshot)
 	{
 		FAggregator* SrcData = RefToSnapshot.Data.Get();
 
-		Data = TSharedPtr<FAggregator>(new FAggregator());
+		Data = MakeShared<FAggregator>();
 		Data->TakeSnapshotOf(*SrcData);
 	}
 	else
