@@ -107,6 +107,10 @@ public:
 	float GetMotionRadius() const { return MotionRadius; }
 	void SetMotionRadius(float Radius) { MotionRadius = Radius; }
 
+	bool IsFloorEnabled() const;
+	void ToggleFloorEnabled();
+	float GetFloorOffset() const;
+	void SetFloorOffset(float Offset);
 
 protected:	
 	/** SEditorViewport interface */

@@ -970,6 +970,33 @@ bool SNiagaraSystemViewport::IsMotionEnabled() const
 	return bMotionEnabled;
 }
 
+bool SNiagaraSystemViewport::IsFloorEnabled() const
+{
+	return AdvancedPreviewScene ? AdvancedPreviewScene->IsFloorEnabled() : false;
+}
+
+void SNiagaraSystemViewport::ToggleFloorEnabled()
+{
+	if ( AdvancedPreviewScene )
+	{
+		AdvancedPreviewScene->SetFloorVisibility(!AdvancedPreviewScene->IsFloorEnabled());
+	}
+}
+
+float SNiagaraSystemViewport::GetFloorOffset() const
+{
+	return AdvancedPreviewScene ? AdvancedPreviewScene->GetFloorOffset() : 0.0f;
+}
+
+void SNiagaraSystemViewport::SetFloorOffset(float Offset)
+{
+	if (AdvancedPreviewScene)
+	{
+		AdvancedPreviewScene->SetFloorOffset(Offset);
+		RefreshViewport();
+	}
+}
+
 void SNiagaraSystemViewport::RefreshViewport()
 {
 	//reregister the preview components, so if the preview material changed it will be propagated to the render thread
