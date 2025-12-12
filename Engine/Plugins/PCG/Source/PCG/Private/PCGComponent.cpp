@@ -69,14 +69,6 @@ namespace PCGComponent
 		Delegate.Broadcast(PCGComponent, std::forward<Args>(InArgs)...);
 	}
 
-#if WITH_EDITOR
-	/** Have a CVar for dynamic tracking for runtime until we have a better solution to also have "culling" for local components and dynamic tracking. */
-	static TAutoConsoleVariable<bool> CVarDisableDynamicTrackingForRuntimeGen(
-		TEXT("pcg.RuntimeGeneration.DisableDynamicTracking"),
-		false,
-		TEXT("In Editor and with runtime gen, a change with one tracked element will refresh all the local components. If it is too resource intensive, it can be disabled."));
-#endif
-	
 	static TAutoConsoleVariable<bool> CVarDisableStealingForFlattenInPostProcessGraph(
 		TEXT("pcg.Advanced.DisableStealingForFlattenInPostProcessGraph"),
 		false,

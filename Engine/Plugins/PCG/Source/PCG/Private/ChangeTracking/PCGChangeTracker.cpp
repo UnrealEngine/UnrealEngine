@@ -8,6 +8,15 @@
 #include "PCGGraphExecutionStateInterface.h"
 #include "Subsystems/PCGSubsystem.h"
 
+namespace PCGChangeTracker
+{
+	/** Have a CVar for dynamic tracking for runtime until we have a better solution to also have "culling" for local components and dynamic tracking. */
+	static TAutoConsoleVariable<bool> CVarDisableDynamicTrackingForRuntimeGen(
+		TEXT("pcg.RuntimeGeneration.DisableDynamicTracking"),
+		false,
+		TEXT("In Editor and with runtime gen, a change with one tracked element will refresh all the local components. If it is too resource intensive, it can be disabled."));
+}
+
 void FPCGChangeTracker::ResetCurrentExecution()
 {
 	PCG::TScopeLock Lock(CurrentExecutionDynamicTrackingLock);
@@ -167,10 +176,10 @@ void FPCGChangeTracker::UpdateDynamicTracking(IPCGGraphExecutionSource* InExecut
 	const bool bIsLocal = InExecutionSource->GetExecutionState().IsLocalSource();
 	const bool bIsRuntime = InExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem();
 
-	/*if (bIsRuntime && PCGComponent::CVarDisableDynamicTrackingForRuntimeGen.GetValueOnAnyThread())
+	if (bIsRuntime && PCGChangeTracker::CVarDisableDynamicTrackingForRuntimeGen.GetValueOnAnyThread())
 	{
 		return;
-	}*/
+	}
 
 	// If the component is local, we defer the tracking to the original component.
 	// So move everything to the original (while making sure we are not duplicating keys/settings).

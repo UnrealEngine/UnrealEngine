@@ -324,6 +324,18 @@ void FPCGComponentExecutionState::ForEachSettingTrackingKey(const FPCGSelectionK
 	Component->ApplyToEachSettings(InKey, InCallback);
 }
 
+void FPCGComponentExecutionState::AddLocalSourceDynamicTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceDynamicTrackingKeys)
+{
+	check(Component);
+	Component->ChangeTracker.AddLocalSourceDynamicTrackingKeys(LocalSourceDynamicTrackingKeys);
+}
+
+void FPCGComponentExecutionState::AddLocalSourceCurrentTrackingKeys(const FPCGSelectionKeyToSettingsMap& LocalSourceCurrentExecutionTrackingKeys, const TSet<const UPCGSettings*>& LocalSourceCurrentExecutionTrackingSettings)
+{
+	check(Component);
+	Component->ChangeTracker.AddLocalSourceCurrentTrackingKeys(LocalSourceCurrentExecutionTrackingKeys, LocalSourceCurrentExecutionTrackingSettings);
+}
+
 bool FPCGComponentExecutionState::IsRefreshInProgress() const
 {
 	check(Component);
