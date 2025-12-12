@@ -867,7 +867,7 @@ private:
             {
                 const CTypeBase* ReturnType = Function._Signature.GetReturnType();
                 if (const CTypeType* ReturnTypeType = ReturnType->GetNormalType().AsNullable<CTypeType>();
-                    ReturnTypeType && !Function.GetReturnTypeIr() && Function._Signature.GetEffects() == EffectSets::Computes)
+                    ReturnTypeType && !Function.GetReturnTypeIr() && Function._Signature.GetEffects() == EffectSets::ParametricTypeDefault)
                 {
                     TSRef<Definition> DefinitionVst = TSRef<Definition>::New(
                         NullWhence(),

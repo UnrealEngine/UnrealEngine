@@ -8449,7 +8449,7 @@ private:
         }
         else 
         {
-            DefaultEffects = EffectSets::Computes;
+            DefaultEffects = EffectSets::ParametricTypeDefault;
         }
 
         const SEffectSet Effects = GetEffectsFromAttributes(*ElementAnalysis.InvocationAst, DefaultEffects);
@@ -8500,7 +8500,7 @@ private:
         {
             //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
             // Queue up process to validate function attributes
-            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Function, FunctionDefinitionAst, Effects]
+            EnqueueDeferredTask(Deferred_ValidateAttributes, [this, Function, FunctionDefinitionAst, DefaultEffects, Effects]
             {
                 CScope::EKind ScopeKind = Function->_EnclosingScope.GetLogicalScope().GetKind();
                 const bool bHasNativeAttribute = Function->IsNative();
@@ -8543,13 +8543,10 @@ private:
 
                     ValidateTypeIsNative(Function->_Signature.GetReturnType(), EValidateTypeIsNativeContext::Parameter, *FunctionDefinitionAst);
                 }
-                else
+                else if (DefaultEffects[EEffect::diverges] && !Effects[EEffect::diverges] && Function->GetBodyAst())
                 {
                     // Don't allow the converges effect on non-native functions.
-                    if (!Effects[EEffect::diverges] && Function->GetBodyAst())
-                    {
-                        AppendGlitch(*FunctionDefinitionAst, EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native functions.");
-                    }
+                    AppendGlitch(*FunctionDefinitionAst, EDiagnostic::ErrSemantic_InvalidEffectDeclaration, "The 'converges' effect is only allowed on native functions.");
                 }
 
                 if (bHasConstructorAttribute)
