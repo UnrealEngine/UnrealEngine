@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					"Json",
 					"JsonUtilities",
 					"MovieScene",
+					"MovieSceneTracks",
 					"SlateCore",
 					"UniversalObjectLocator"
 				}

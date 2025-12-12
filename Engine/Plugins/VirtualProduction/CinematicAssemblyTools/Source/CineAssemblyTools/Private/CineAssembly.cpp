@@ -14,6 +14,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
+#include "Tracks/MovieSceneEventTrack.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UniversalObjectLocator.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -122,6 +123,22 @@ bool UCineAssembly::IsCompatibleAsSubSequence(const UMovieSceneSequence& ParentS
 {
 	return !bIsDataOnly;
 }
+
+#if WITH_EDITOR
+ETrackSupport UCineAssembly::IsTrackSupportedImpl(TSubclassOf<class UMovieSceneTrack> InTrackClass) const
+{
+	if (GetTypedOuter<UCineAssemblySchema>())
+	{
+		if (InTrackClass == UMovieSceneEventTrack::StaticClass())
+		{
+			return ETrackSupport::NotSupported;
+		}
+	}
+
+	return Super::IsTrackSupportedImpl(InTrackClass);
+}
+#endif //WITH_EDITOR
+
 
 void UCineAssembly::Initialize()
 {

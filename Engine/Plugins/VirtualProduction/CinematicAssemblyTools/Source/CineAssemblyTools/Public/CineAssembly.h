@@ -31,6 +31,10 @@ public:
 	//~ End UMovieSceneSequence Interface
 
 	//~ Begin ULevelSquence Interface
+#if WITH_EDITOR
+	CINEASSEMBLYTOOLS_API virtual ETrackSupport IsTrackSupportedImpl(TSubclassOf<class UMovieSceneTrack> InTrackClass) const override;
+#endif //WITH_EDITOR
+
 	CINEASSEMBLYTOOLS_API virtual void Initialize() override;
 	//~ End ULevelSquence Interface
 
