@@ -349,7 +349,7 @@ protected:
 	uint16 NextInstanceDataID = 0;
 
 	/** Per-actor-class instance data populated by AddActorInstance */
-	UPROPERTY(Instanced, VisibleAnywhere, Category=InstancedActors)
+	UPROPERTY(Instanced, VisibleAnywhere, BlueprintReadOnly, Category=InstancedActors)
 	TArray<TObjectPtr<UInstancedActorsData>> PerActorClassInstanceData;
 
 	/** World space cumulative instance bounds, calculated in BeginPlay */

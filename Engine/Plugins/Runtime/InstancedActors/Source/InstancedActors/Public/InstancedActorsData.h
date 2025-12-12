@@ -104,7 +104,7 @@ public:
 	uint16 ID;
 
 	// The fully realized actor type for these instances
-	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category=InstancedActors)
 	TSubclassOf<AActor> ActorClass;
 
 	const FInstancedActorsTagSet& GetAdditionalTags() const
