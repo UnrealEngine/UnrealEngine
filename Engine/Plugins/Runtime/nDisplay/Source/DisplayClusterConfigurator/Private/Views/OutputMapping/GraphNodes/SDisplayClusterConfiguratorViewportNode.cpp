@@ -37,6 +37,11 @@ void SDisplayClusterConfiguratorViewportNode::UpdateGraphNode()
 {
 	SDisplayClusterConfiguratorBaseNode::UpdateGraphNode();
 
+	if (!IsGraphNodeValid())
+	{
+		return;
+	}
+
 	BackgroundImage = SNew(SImage)
 		.ColorAndOpacity(this, &SDisplayClusterConfiguratorViewportNode::GetBackgroundColor)
 		.Image(this, &SDisplayClusterConfiguratorViewportNode::GetBackgroundBrush)
@@ -170,6 +175,11 @@ void SDisplayClusterConfiguratorViewportNode::Tick(const FGeometry& AllottedGeom
 
 bool SDisplayClusterConfiguratorViewportNode::IsNodeVisible() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return false;
+	}
+
 	UDisplayClusterConfiguratorViewportNode* ViewportEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorViewportNode>();
 	TSharedPtr<FDisplayClusterConfiguratorBlueprintEditor> Toolkit = ToolkitPtr.Pin();
 	check(Toolkit.IsValid());
@@ -193,6 +203,11 @@ float SDisplayClusterConfiguratorViewportNode::GetNodeMaximumSize() const
 
 bool SDisplayClusterConfiguratorViewportNode::IsAspectRatioFixed() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return false;
+	}
+
 	UDisplayClusterConfiguratorViewportNode* ViewportEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorViewportNode>();
 	return ViewportEdNode->IsFixedAspectRatio();
 }
@@ -200,6 +215,11 @@ bool SDisplayClusterConfiguratorViewportNode::IsAspectRatioFixed() const
 void SDisplayClusterConfiguratorViewportNode::BeginUserInteraction() const
 {
 	SDisplayClusterConfiguratorBaseNode::BeginUserInteraction();
+
+	if (!IsGraphNodeValid())
+	{
+		return;
+	}
 
 	const UDisplayClusterConfiguratorViewportNode* ViewportEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorViewportNode>();
 	UDisplayClusterConfigurationViewport* Viewport = ViewportEdNode->GetObjectChecked<UDisplayClusterConfigurationViewport>();
@@ -210,6 +230,11 @@ void SDisplayClusterConfiguratorViewportNode::EndUserInteraction() const
 {
 	SDisplayClusterConfiguratorBaseNode::EndUserInteraction();
 	
+	if (!IsGraphNodeValid())
+	{
+		return;
+	}
+
 	if (bIsManagingPreviewTexture)
 	{
 		const UDisplayClusterConfiguratorViewportNode* ViewportEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorViewportNode>();
@@ -224,6 +249,11 @@ FSlateColor SDisplayClusterConfiguratorViewportNode::GetBackgroundColor() const
 {
 	TSharedPtr<FDisplayClusterConfiguratorBlueprintEditor> Toolkit = ToolkitPtr.Pin();
 	check(Toolkit.IsValid());
+
+	if (!IsGraphNodeValid())
+	{
+		return FSlateColor();
+	}
 
 	TSharedRef<IDisplayClusterConfiguratorViewOutputMapping> OutputMapping = Toolkit->GetViewOutputMapping();
 
@@ -294,6 +324,11 @@ const FSlateBrush* SDisplayClusterConfiguratorViewportNode::GetBackgroundBrush()
 
 TOptional<FSlateRenderTransform> SDisplayClusterConfiguratorViewportNode::GetBackgroundRenderTransform() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return TOptional<FSlateRenderTransform>();
+	}
+
 	UDisplayClusterConfiguratorViewportNode* ViewportEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorViewportNode>();
 	const FDisplayClusterConfigurationRectangle& Region = ViewportEdNode->GetCfgViewportRegion();
 	const FDisplayClusterConfigurationViewport_RemapData& RemapData = ViewportEdNode->GetCfgViewportRemap();
@@ -333,6 +368,11 @@ const FSlateBrush* SDisplayClusterConfiguratorViewportNode::GetNodeShadowBrush()
 
 const FSlateBrush* SDisplayClusterConfiguratorViewportNode::GetBorderBrush() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return nullptr;
+	}
+
 	if (GetOwnerPanel()->SelectionManager.SelectedNodes.Contains(GraphNode))
 	{
 		return FDisplayClusterConfiguratorStyle::Get().GetBrush("DisplayClusterConfigurator.Node.Viewport.Border.Brush.Selected");
@@ -373,6 +413,11 @@ FSlateColor SDisplayClusterConfiguratorViewportNode::GetTextColor() const
 
 FText SDisplayClusterConfiguratorViewportNode::GetPositionAndSizeText() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return FText::GetEmpty();
+	}
+
 	UDisplayClusterConfiguratorViewportNode* ViewportEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorViewportNode>();
 	const FDisplayClusterConfigurationRectangle& CfgViewportRegion = ViewportEdNode->GetCfgViewportRegion();
 
@@ -381,6 +426,11 @@ FText SDisplayClusterConfiguratorViewportNode::GetPositionAndSizeText() const
 
 FText SDisplayClusterConfiguratorViewportNode::GetTransformText() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return FText::GetEmpty();
+	}
+
 	UDisplayClusterConfiguratorViewportNode* ViewportEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorViewportNode>();
 	const FDisplayClusterConfigurationViewport_RemapData& RemapData = ViewportEdNode->GetCfgViewportRemap();
 
@@ -421,6 +471,11 @@ FText SDisplayClusterConfiguratorViewportNode::GetTransformText() const
 
 EVisibility SDisplayClusterConfiguratorViewportNode::GetTransformTextVisibility() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return EVisibility::Collapsed;
+	}
+
 	UDisplayClusterConfiguratorViewportNode* ViewportEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorViewportNode>();
 	const FDisplayClusterConfigurationViewport_RemapData& RemapData = ViewportEdNode->GetCfgViewportRemap();
 	return RemapData.IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -454,6 +509,11 @@ EVisibility SDisplayClusterConfiguratorViewportNode::GetLockIconVisibility() con
 
 void SDisplayClusterConfiguratorViewportNode::UpdatePreviewTexture()
 {
+	if (!IsGraphNodeValid())
+	{
+		return;
+	}
+
 	UDisplayClusterConfiguratorViewportNode* ViewportEdNode = GetGraphNodeChecked<UDisplayClusterConfiguratorViewportNode>();
 	UTexture* CurrentTexture = ViewportEdNode->GetPreviewTexture();
 

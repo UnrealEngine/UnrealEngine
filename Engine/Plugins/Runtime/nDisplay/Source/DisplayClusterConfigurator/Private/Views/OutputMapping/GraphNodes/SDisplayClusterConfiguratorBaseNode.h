@@ -154,6 +154,9 @@ protected:
 		return CastedNode;
 	}
 
+	/** Checks that the graph node this widget displays is valid and has not been destroyed or garbage collected */
+	bool IsGraphNodeValid() const;
+	
 protected:
 	TWeakPtr<FDisplayClusterConfiguratorBlueprintEditor> ToolkitPtr;
 

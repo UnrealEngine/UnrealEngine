@@ -132,6 +132,11 @@ FMargin SDisplayClusterConfiguratorCanvasNode::GetBackgroundPosition() const
 
 FText SDisplayClusterConfiguratorCanvasNode::GetCanvasSizeText() const
 {
+	if (!IsGraphNodeValid())
+	{
+		return FText::GetEmpty();
+	}
+
 	UDisplayClusterConfiguratorCanvasNode* CanvasNode = GetGraphNodeChecked<UDisplayClusterConfiguratorCanvasNode>();
 	const FVector2D& Resolution = CanvasNode->GetResolution();
 	return FText::Format(LOCTEXT("ClusterResolution", "Cluster Resolution {0} x {1}"), FText::AsNumber(FMath::RoundToInt(Resolution.X)), FText::AsNumber(FMath::RoundToInt(Resolution.Y)));
