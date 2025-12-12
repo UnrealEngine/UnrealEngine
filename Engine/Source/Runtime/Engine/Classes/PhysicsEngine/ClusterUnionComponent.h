@@ -215,6 +215,7 @@ public:
 	using FSpatialAcceleration = Chaos::ISpatialAcceleration<FExternalSpatialAccelerationPayload, Chaos::FReal, 3>;
 
 	ENGINE_API UClusterUnionComponent(const FObjectInitializer& ObjectInitializer);
+	ENGINE_API virtual ~UClusterUnionComponent();
 
 	UFUNCTION(BlueprintCallable, Category="Cluster Union")
 	ENGINE_API void AddComponentToCluster(UPrimitiveComponent* InComponent, const TArray<int32>& BoneIds, bool bRebuildGeometry = true);

@@ -116,6 +116,15 @@ UClusterUnionComponent::UClusterUnionComponent(const FObjectInitializer& ObjectI
 	bEnableDamageFromCollision = true;
 }
 
+UClusterUnionComponent::~UClusterUnionComponent()
+{
+	ensureMsgf(
+		!PhysicsProxy,
+		TEXT("ClusterUnionComponent %s destroyed while still attached to physics proxy. "
+			"BeginDestroy() might be overridden without a base class call."),
+			*GetName());
+}
+
 FPhysScene_Chaos* UClusterUnionComponent::GetChaosScene() const
 {
 	if (AActor* Owner = GetOwner(); Owner && Owner->GetWorld())
