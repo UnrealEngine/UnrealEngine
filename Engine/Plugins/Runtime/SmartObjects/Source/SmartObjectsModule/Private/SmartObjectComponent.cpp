@@ -335,7 +335,7 @@ FBox USmartObjectComponent::GetSmartObjectBounds() const
 	{
 		if (const USmartObjectDefinition* Definition = GetDefinition())
 		{
-			BoundingBox = Definition->GetBounds().TransformBy(Owner->GetTransform());
+			BoundingBox = Definition->GetBounds().TransformBy(GetComponentTransform());
 		}
 	}
 
