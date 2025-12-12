@@ -15,3 +15,10 @@ void UPCGRawBufferData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	// This data does not have a bespoke CRC implementation so just use the unique object instance UID.
 	AddUIDToCrc(Ar);
 }
+
+void UPCGRawBufferData::ReleaseTransientResources(const TCHAR* InReason)
+{
+	Super::ReleaseTransientResources(InReason);
+
+	Data.Empty();
+}

@@ -92,6 +92,8 @@ FComputeDataProviderRenderProxy* UPCGDebugDataProvider::GetRenderProxy()
 			return;
 		}
 
+		LLM_SCOPE_BYTAG(PCG);
+
 		const float* DataAsFloat = static_cast<const float*>(InData);
 
 		UE_LOG(LogPCG, Warning, TEXT("%s - %s"), *SettingsName, *KernelName);

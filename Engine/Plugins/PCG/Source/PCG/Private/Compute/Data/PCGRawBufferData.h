@@ -29,6 +29,7 @@ public:
 	PCG_ASSIGN_TYPE_INFO(FPCGDataTypeInfoRawBuffer);
 
 	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	PCG_API virtual void ReleaseTransientResources(const TCHAR* InRease = nullptr) override;
 	//~End UPCGData interface
 
 	void SetData(TArray<uint32>&& InData) { Data = MoveTemp(InData); }

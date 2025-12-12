@@ -199,10 +199,14 @@ FComputeDataProviderRenderProxy* UPCGRawBufferDataProvider::GetRenderProxy()
 			return;
 		}
 
+		LLM_SCOPE_BYTAG(PCG);
+
 		ReadbackState->Data.Append(static_cast<const uint32*>(InData), InNumBytes / sizeof(uint32));
 
 		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ReadbackState, DataProviderWeakPtr, GenerationCount, ExportMode, OutputPinLabel, OutputPinLabelAlias, BindingWeakPtr, PinDesc]()
 		{
+			LLM_SCOPE_BYTAG(PCG);
+
 			UPCGDataBinding* Binding = BindingWeakPtr.Get();
 			if (!Binding)
 			{
