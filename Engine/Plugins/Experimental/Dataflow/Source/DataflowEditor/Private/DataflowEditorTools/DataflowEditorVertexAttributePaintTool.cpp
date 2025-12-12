@@ -789,6 +789,7 @@ void UDataflowEditorVertexAttributePaintTool::Setup()
 	//DynamicMeshComponent->FastNotifyVertexAttributesUpdated(EMeshRenderAttributeFlags::VertexColors);
 	GetToolManager()->PostInvalidation();
 
+	LoadBrushConfig(ToolProperties->BrushProperties.BrushMode);
 	SetBrushMode(ToolProperties->BrushProperties.BrushMode);
 
 	SetPrimaryFalloffType(EMeshSculptFalloffType::Smooth);
@@ -816,8 +817,11 @@ void UDataflowEditorVertexAttributePaintTool::Shutdown(EToolShutdownType Shutdow
 		MeshElementsDisplay->Disconnect();
 	}
 
+	// make sure the tool properties are saved for the next session
 	if (ToolProperties)
 	{
+		SaveBrushConfig(ToolProperties->BrushProperties.BrushMode);
+
 		ToolProperties->DisplayProperties.ColorRamp.OnColorCurveChangedDelegate.RemoveAll(this);
 		ToolProperties->SaveProperties(this);
 	}
@@ -966,6 +970,31 @@ void UDataflowEditorVertexAttributePaintTool::SetBrushFalloff(float NewFalloff)
 	}
 }
 
+void UDataflowEditorVertexAttributePaintTool::SaveBrushConfig(EDataflowEditorToolEditOperation BrushMode)
+{
+	if (ToolProperties)
+	{
+		// Save the current brush config 
+		FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigToSave;
+		BrushConfigToSave.BrushSize = GetBrushAdaptiveSize();
+		BrushConfigToSave.Value = ToolProperties->BrushProperties.AttributeValue;
+		BrushConfigToSave.Falloff = GetBrushFalloff();
+		ToolProperties->SetBrushConfig(BrushMode, BrushConfigToSave);
+	}
+}
+
+void UDataflowEditorVertexAttributePaintTool::LoadBrushConfig(EDataflowEditorToolEditOperation BrushMode)
+{
+	const FDataflowEditorVertexAttributePaintToolBrushConfig& NewBrushConfig = ToolProperties->GetBrushConfig(BrushMode);
+	SetBrushAdaptiveSize(NewBrushConfig.BrushSize);
+	ToolProperties->BrushProperties.AttributeValue = NewBrushConfig.Value;
+	SetBrushFalloff(NewBrushConfig.Falloff);
+
+	FPropertyChangedEvent ValuePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue)));
+	ToolProperties->PostEditChangeProperty(ValuePropertyChangedEvent);
+
+}
+
 void UDataflowEditorVertexAttributePaintTool::SetBrushMode(EDataflowEditorToolEditOperation NewBrushMode)
 {
 	if (ToolProperties && BrushProperties)
@@ -974,23 +1003,14 @@ void UDataflowEditorVertexAttributePaintTool::SetBrushMode(EDataflowEditorToolEd
 		ToolProperties->BrushProperties.BrushMode = NewBrushMode;
 
 		// Save the current brush config 
-		FDataflowEditorVertexAttributePaintToolBrushConfig BrushConfigToSave;
-		BrushConfigToSave.BrushSize = GetBrushAdaptiveSize();
-		BrushConfigToSave.Value = ToolProperties->BrushProperties.AttributeValue;
-		BrushConfigToSave.Falloff = GetBrushFalloff();
-		ToolProperties->SetBrushConfig(CurrentBrushMode, BrushConfigToSave);
+		SaveBrushConfig(CurrentBrushMode);
 
 		// Load the new brush config 
-		const FDataflowEditorVertexAttributePaintToolBrushConfig& NewBrushConfig = ToolProperties->GetBrushConfig(NewBrushMode);
-		SetBrushAdaptiveSize(NewBrushConfig.BrushSize);
-		ToolProperties->BrushProperties.AttributeValue = NewBrushConfig.Value;
-		SetBrushFalloff(NewBrushConfig.Falloff);
+		LoadBrushConfig(NewBrushMode);
 
 		// Send notification for the changed properties
 		FPropertyChangedEvent BrushModePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, BrushMode)));
 		ToolProperties->PostEditChangeProperty(BrushModePropertyChangedEvent);
-		FPropertyChangedEvent ValuePropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue)));
-		ToolProperties->PostEditChangeProperty(ValuePropertyChangedEvent);
 
 		ToolProperties->SaveConfig();
 		BrushProperties->SaveConfig();
@@ -1669,7 +1689,7 @@ TArray<int32> UDataflowEditorVertexAttributePaintTool::GetSelectedVertices() con
 	return {};
 }
 
-void UDataflowEditorVertexAttributePaintTool::ApplyValueToSelection(EDataflowEditorToolEditOperation Operation, float InValue)
+void UDataflowEditorVertexAttributePaintTool::ApplyValueToSelection(EDataflowEditorToolEditOperation Operation, float InValue, bool bWithTransaction)
 {
 	if (!VertexData.IsValid())
 	{
@@ -1682,8 +1702,10 @@ void UDataflowEditorVertexAttributePaintTool::ApplyValueToSelection(EDataflowEdi
 		return;
 	}
 
-	BeginChange();
-
+	if (bWithTransaction)
+	{
+		BeginChange();
+	}
 	if (FDynamicMesh3* Mesh = GetSculptMesh())
 	{
 		ROIWeightValueBuffer.SetNum(VertexROI.Num(), EAllowShrinking::No);
@@ -1701,7 +1723,10 @@ void UDataflowEditorVertexAttributePaintTool::ApplyValueToSelection(EDataflowEdi
 	// update colors
 	UpdateVertexColorOverlay();
 	GetToolManager()->PostInvalidation();
-	EndChange();
+	if (bWithTransaction)
+	{
+		EndChange();
+	}
 }
 
 void UDataflowEditorVertexAttributePaintTool::PruneSelection(float Threshold)

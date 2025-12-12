@@ -1111,6 +1111,31 @@ namespace UE::Dataflow::Editor
 
 	void FVertexAttributePaintToolDetailCustomization::MakeSelectionAddMultiplySliderOperationRow(IDetailCategoryBuilder& EditValuesCategory) const
 	{
+		struct FSliderState
+		{
+			float Value = 0.f;
+		};
+
+		TSharedPtr<FSliderState> SliderState = MakeShared<FSliderState>();
+
+		auto GetCurrentValue = [SliderState]()
+			{
+				return SliderState->Value;
+			};
+
+		auto ResetValue = [SliderState](EDataflowEditorToolEditOperation Mode)
+			{
+				switch (Mode)
+				{
+				case EDataflowEditorToolEditOperation::Add:
+					SliderState->Value = 0.f;
+					break;
+				case EDataflowEditorToolEditOperation::Multiply:
+					SliderState->Value = 1.f;
+					break;
+				}
+			};
+
 		TSharedRef<SSegmentedControl<EDataflowEditorToolEditOperation>> AddMultiplyButtonsWidget =
 			SNew(SSegmentedControl<EDataflowEditorToolEditOperation>)
 			.ToolTipText(LOCTEXT("InteractiveEditModeTooltip",
@@ -1118,6 +1143,10 @@ namespace UE::Dataflow::Editor
 				"Multiply: applies the current value multiplied by the flood value to the new value.\n"
 				"This operation applies interactively while dragging the slider. It operates on the currently selected vertices."))
 			.Value(EDataflowEditorToolEditOperation::Add)
+			.OnValueChanged_Lambda([ResetValue](EDataflowEditorToolEditOperation Mode)
+				{
+					ResetValue(Mode);
+				})
 			+ SSegmentedControl<EDataflowEditorToolEditOperation>::Slot(EDataflowEditorToolEditOperation::Add)
 			.Text(LOCTEXT("BrushAddMode", "Add"))
 			+ SSegmentedControl<EDataflowEditorToolEditOperation>::Slot(EDataflowEditorToolEditOperation::Multiply)
@@ -1139,42 +1168,20 @@ namespace UE::Dataflow::Editor
 				switch (AddMultiplyButtonsWidget->GetValue())
 				{
 				case EDataflowEditorToolEditOperation::Add: return 1.f;
-				case EDataflowEditorToolEditOperation::Multiply: return 10.f;
+				case EDataflowEditorToolEditOperation::Multiply: return 2.f;
 				}
 				return 0.f;
 			};
 
-		struct FSliderState
-		{
-			float Value = 0.f;
-		};
 
-		TSharedPtr<FSliderState> SliderState = MakeShared<FSliderState>();
-
-		auto GetCurrentValue = [SliderState]()
-			{
-				return SliderState->Value;
-			};
-
-		auto ResetValue = [SliderState, AddMultiplyButtonsWidget]()
-			{
-				switch (AddMultiplyButtonsWidget->GetValue())
-				{
-				case EDataflowEditorToolEditOperation::Add: 
-					SliderState->Value = 0.f;
-					break;
-				case EDataflowEditorToolEditOperation::Multiply:
-					SliderState->Value = 1.f;
-					break;
-				}
-			};
 
 		auto ApplyOperation = [this, SliderState, AddMultiplyButtonsWidget](float NewValue)
 			{
 				if (Tool.IsValid())
 				{
 					SliderState->Value = NewValue;
-					Tool->ApplyValueToSelection(AddMultiplyButtonsWidget->GetValue(), NewValue);
+					// bWithTransaction = false because we already are tracking our own transaction ( see OnBeginSliderMovement_Lambda and OnEndSliderMovement_Lambda)
+					Tool->ApplyValueToSelection(AddMultiplyButtonsWidget->GetValue(), NewValue, /*bWithTransaction*/false);
 				}
 			};
 
@@ -1195,24 +1202,18 @@ namespace UE::Dataflow::Editor
 				})
 			.OnBeginSliderMovement_Lambda([this]()
 				{
-					// TODO(ccaillaud)
-					/*if (Tool.IsValid())
+					if (Tool.IsValid())
 					{
 						Tool->BeginChange();
-					}*/
+					}
 				})
-			.OnEndSliderMovement_Lambda([this, ResetValue](float)
+			.OnEndSliderMovement_Lambda([this, ResetValue, AddMultiplyButtonsWidget](float)
 				{
-					const FText TransactionLabel = LOCTEXT("FloodWeightChange", "Flood values on vertices.");
-					// TODO(ccaillaud)
-					/*if (Tool.IsValid())
+					if (Tool.IsValid())
 					{
-						Tool->EndChange(TransactionLabel);
-					}*/
-
-					// reset the value
-					//SliderState-
-					ResetValue();
+						Tool->EndChange();
+					}
+					ResetValue(AddMultiplyButtonsWidget->GetValue());
 				})
 			.ToolTipText(LOCTEXT("FloodWeightsToolTip", "Drag the slider to interactively adjust values on the selected vertices."))
 			;

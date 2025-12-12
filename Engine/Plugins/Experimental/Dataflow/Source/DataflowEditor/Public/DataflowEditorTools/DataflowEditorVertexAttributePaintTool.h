@@ -52,6 +52,11 @@ namespace UE::DataflowEditorVertexAttributePaintTool::CVars
 	extern bool DataflowEditorUseNewWeightMapTool;
 }
 
+namespace UE::Dataflow::Editor
+{
+	class FVertexAttributePaintToolDetailCustomization;
+}
+
 DECLARE_STATS_GROUP(TEXT("Dataflow_VertexAttributePaintTool"), STATGROUP_VertexAttributePaintTool, STATCAT_Advanced);
 DECLARE_CYCLE_STAT(TEXT("Dataflow_VertexAttributePaintTool_UpdateROI"), VertexAttributePaintTool_UpdateROI, STATGROUP_VertexAttributePaintTool);
 DECLARE_CYCLE_STAT(TEXT("Dataflow_VertexAttributePaintTool_ApplyStamp"), VertexAttributePaintTool_ApplyStamp, STATGROUP_VertexAttributePaintTool);
@@ -287,14 +292,20 @@ public:
 			{
 				for (const int32 Idx : WeightToDynamicMesh[DynamicMeshToWeight[VertexIdx]])
 				{
-					ActiveWeightEditChangeTracker->SaveVertexOneRingTriangles(Idx, true);
+					if (ActiveWeightEditChangeTracker)
+					{
+						ActiveWeightEditChangeTracker->SaveVertexOneRingTriangles(Idx, true);
+					}
 					const float Value = Lambda(*ActiveWeightMap, Idx);
 					ActiveWeightMap->SetValue(Idx, &Value);
 				}
 			}
 			else
 			{
-				ActiveWeightEditChangeTracker->SaveVertexOneRingTriangles(VertexIdx, true);
+				if (ActiveWeightEditChangeTracker)
+				{
+					ActiveWeightEditChangeTracker->SaveVertexOneRingTriangles(VertexIdx, true);
+				}
 				const float Value = Lambda(*ActiveWeightMap, VertexIdx);
 				ActiveWeightMap->SetValue(VertexIdx, &Value);
 			}
@@ -406,7 +417,7 @@ public:
 	UE_API void PruneSelection(float Threshold);
 
 	// selection operations
-	UE_API void ApplyValueToSelection(EDataflowEditorToolEditOperation Operation, float InValue);
+	UE_API void ApplyValueToSelection(EDataflowEditorToolEditOperation Operation, float InValue, bool bWithTransaction = true);
 	UE_API void MirrorValues();
 
 	UE_API TArray<int32> GetSelectedVertices() const;
@@ -426,6 +437,9 @@ protected:
 	UE_API virtual void OnCancelStroke() override;
 
 	UE_API void OnColorRampChanged(TArray<FRichCurve*> Curves);
+
+	void SaveBrushConfig(EDataflowEditorToolEditOperation BrushMode);
+	void LoadBrushConfig(EDataflowEditorToolEditOperation BrushMode);
 
 	virtual bool SharesBrushPropertiesChanges() const override { return false; }
 	// end UMeshSculptToolBase API
@@ -510,6 +524,7 @@ protected:
 	UE_API bool SyncWeightBufferWithMesh(const FDynamicMesh3* Mesh);
 	UE_API void SetVerticesToWeightMap(const TSet<int32>& Vertices, double WeightValue);
 
+	friend class UE::Dataflow::Editor::FVertexAttributePaintToolDetailCustomization;
 	UE_API void BeginChange();
 	UE_API void EndChange();
 	UE_API void CancelChange();
