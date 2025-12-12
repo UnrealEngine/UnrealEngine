@@ -687,7 +687,13 @@ void HandleReflectedRootConstantBuffer(
 bool VerifyBoundUniform(const FShaderCompilerInput& Input, FStringView UniformBufferName)
 {
 	EShaderFrequency ShaderFrequency = Input.Target.GetFrequency();
-	const TArray<FString>& DisallowedUniformBufferNames = (ShaderFrequency == SF_Vertex) ? Input.VSDisallowedUniformBufferNames : Input.NonVSDisallowedUniformBufferNames;
+	bool bUsesMaterialVSUB = (ShaderFrequency == SF_Vertex || ShaderFrequency == SF_Mesh);
+	if (!bUsesMaterialVSUB)
+	{
+		bUsesMaterialVSUB = Input.Environment.GetCompileArgument(TEXT("SHADER_USES_ONLY_VERTEX_DATA"), false) && Input.Environment.GetCompileArgument(TEXT("SHADER_SUPPORTS_MATERIAL_VS_UB"), false);
+	}
+
+	const TArray<FString>& DisallowedUniformBufferNames = (bUsesMaterialVSUB) ? Input.VSDisallowedUniformBufferNames : Input.NonVSDisallowedUniformBufferNames;
 	if (DisallowedUniformBufferNames.Contains(UniformBufferName))
 	{
 		return false;

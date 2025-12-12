@@ -1417,18 +1417,6 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 	return TranslationResult;
 }
 
-static FString GenerateCombinedCodeChunk(const TCHAR* CommonCodeChunk, const TCHAR* VSCodeChunk)
-{
-	return FString::Printf(
-		"#if VERTEXSHADER" HLSL_LINE_TERMINATOR
-		"%s" HLSL_LINE_TERMINATOR
-		"#else" HLSL_LINE_TERMINATOR
-		"%s" HLSL_LINE_TERMINATOR
-		"#endif" HLSL_LINE_TERMINATOR,
-		VSCodeChunk,
-		CommonCodeChunk);
-}
-
 uint64 HasShaderFrequency(uint64 ShaderFrequencyMask, EShaderFrequency ShaderFrequency)
 {
 	return (ShaderFrequencyMask & (1ULL << ((uint64)ShaderFrequency))) ? 1 : 0;
@@ -2450,7 +2438,12 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 	if (UseMaterialVSUniformBuffer())
 	{
-		ResourcesStringPrefix += GenerateCombinedCodeChunk(TEXT("#define __Material_UB_VS__ Material"), TEXT("#define __Material_UB_VS__ MaterialVS"));
+		ResourcesStringPrefix += TEXT(
+			"#if (VERTEXSHADER || MESHSHADER || (SHADER_USES_ONLY_VERTEX_DATA && SHADER_SUPPORTS_MATERIAL_VS_UB))" HLSL_LINE_TERMINATOR
+			"#define __Material_UB_VS__ MaterialVS" HLSL_LINE_TERMINATOR
+			"#else" HLSL_LINE_TERMINATOR
+			"#define __Material_UB_VS__ Material" HLSL_LINE_TERMINATOR
+			"#endif" HLSL_LINE_TERMINATOR);
 	}
 	else
 	{
@@ -2995,6 +2988,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 	// (bUsesWorldPositionOffset is actually a 1-bit uint32 bitfield member)
 	OutEnvironment.SetDefineAndCompileArgument(TEXT("USES_WORLD_POSITION_OFFSET"), EnvironmentDefines->bUsesWorldPositionOffset);
 	OutEnvironment.SetDefineAndCompileArgument(TEXT("USES_DISPLACEMENT"), EnvironmentDefines->bUsesDisplacement);
+	OutEnvironment.SetDefineAndCompileArgument(TEXT("SHADER_SUPPORTS_MATERIAL_VS_UB"), !EnvironmentDefines->bUsesDisplacement);
 
 	OutEnvironment.SetDefine(TEXT("USES_EXPLICIT_DERIVATIVES"), EnvironmentDefines->bUsesExplicitDerivatives);
 	OutEnvironment.SetDefineAndCompileArgument(TEXT("USES_FIRST_PERSON_INTERPOLATION"), EnvironmentDefines->bUsesFirstPersonInterpolation);

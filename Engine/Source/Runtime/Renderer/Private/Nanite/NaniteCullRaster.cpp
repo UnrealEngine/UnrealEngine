@@ -1776,6 +1776,12 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 			OutEnvironment.SetDefine(TEXT("VIRTUAL_TEXTURE_FORCE_BILINEAR_FILTERING"), 1);
 		}
 
+		if (!PermutationVector.Get<FPixelProgrammableDim>())
+		{
+			// Using *AndCompileArgument because there's some validation happening in the shader compiler to make sure we're using the expected uniform buffer
+			OutEnvironment.SetDefineAndCompileArgument(TEXT("SHADER_USES_ONLY_VERTEX_DATA"), true);
+		}
+
 		OutEnvironment.CompilerFlags.Add(CFLAG_CheckForDerivativeOps);
 
 		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
