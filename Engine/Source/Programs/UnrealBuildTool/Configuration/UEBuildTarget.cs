@@ -2937,12 +2937,7 @@ namespace UnrealBuildTool
 #if __VPROJECT_AVAILABLE__
 					if (!rerunCodeGen)
 					{
-						HashSet<string>? lastRunVNIModules = null;
-
-						if (lastRunVNIModules == null)
-						{
-							lastRunVNIModules = new(lastRunContext.Makefile.VNIModules.Select(m => m.ModuleName));
-						}
+						HashSet<string>? lastRunVNIModules = new(lastRunContext.Makefile.VNIModules.Select(m => m.ModuleName));
 
 						foreach (VNIModuleInfo module in makefile.VNIModules)
 						{

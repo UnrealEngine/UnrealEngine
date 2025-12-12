@@ -43,7 +43,9 @@ namespace UnrealBuildTool
 			{
 				lock (LockObject)
 				{
+#pragma warning disable CA1508 // Avoid dead conditional code - required to check for null again after locking
 					if (CachedTargetNameToProjectFile == null)
+#pragma warning restore CA1508
 					{
 						using ITimelineEvent _ = Timeline.ScopeEvent("Find target files");
 						Dictionary<string, FileReference> TargetNameToProjectFile = [];

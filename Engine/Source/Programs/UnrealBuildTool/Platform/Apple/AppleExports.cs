@@ -399,13 +399,13 @@ namespace UnrealBuildTool
 				}
 
 				_MobileProvisionDir = new DirectoryReference(Environment.GetEnvironmentVariable("HOME") + MobileProvisionDir);
-				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir?.FullName ?? "Not set");
+				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir.FullName ?? "Not set");
 				return _MobileProvisionDir!;
 			}
 			else
 			{
 				_MobileProvisionDir = new DirectoryReference(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "/Apple Computer/MobileDevice/Provisioning Profiles/");
-				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir?.FullName ?? "Not set");
+				Console.WriteLine(" Setting Mobile Provision Profile Dir: {0}", _MobileProvisionDir.FullName ?? "Not set");
 				return _MobileProvisionDir!;
 			}
 		}

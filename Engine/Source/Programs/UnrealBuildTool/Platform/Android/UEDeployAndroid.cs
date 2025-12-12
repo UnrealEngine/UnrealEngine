@@ -3778,12 +3778,6 @@ namespace UnrealBuildTool
 								byte[] CompressedBuffer = CompressedStream.GetBuffer();
 								CompressedSize = (uint)CompressedStream.Length;
 
-								// calculate location after header and any additional alignment needed (only if uncompressed)
-								uint HeaderSize = (uint)(4 + 2 + 2 + 2 + 2 + 2 + 4 + 4 + 4 + 2 + 2 + FilenameLen + ExtraLen);
-								uint HeaderEnd = Location + HeaderSize;
-								uint DataStart = (uint)((HeaderEnd + 3) & ~3);
-								ushort ExtraAlign = (ushort)(Compression != 0 ? 0 : (DataStart - HeaderEnd));
-
 								// write local header
 								DestWriter.Write(Header);
 								DestWriter.Write(Version);
@@ -3795,13 +3789,9 @@ namespace UnrealBuildTool
 								DestWriter.Write(CompressedSize);
 								DestWriter.Write(UncompressedSize);
 								DestWriter.Write(FilenameLen);
-								DestWriter.Write((ushort)(ExtraLen + ExtraAlign));
+								DestWriter.Write(ExtraLen);
 								DestWriter.BaseStream.Write(Filename, 0, FilenameLen);
 								DestWriter.BaseStream.Write(Extra, 0, ExtraLen);
-								while (ExtraAlign-- > 0)
-								{
-									DestWriter.Write((byte)0);
-								}
 
 								// write compressed data
 								DestWriter.BaseStream.Write(CompressedBuffer, 0, (int)CompressedSize);

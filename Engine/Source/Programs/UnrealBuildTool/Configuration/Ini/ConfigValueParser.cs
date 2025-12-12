@@ -263,8 +263,8 @@ namespace UnrealBuildTool
 		{
 			if (TryParseTyped(typeof(T), Line, out object? ObjResult) && ObjResult != null)
 			{
-				Result = (T)ObjResult!;
-				return (Result != null);
+				Result = (T)ObjResult;
+				return true;
 			}
 
 			Result = default;

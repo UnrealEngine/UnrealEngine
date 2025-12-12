@@ -385,21 +385,16 @@ namespace UnrealBuildTool
 					DateTime startTimeUTC = DateTime.UtcNow;
 					Process LocalProcess = new Process();
 					LocalProcess.StartInfo = SnDbsStartInfo;
-					bool bShouldRedirectOuput = EventHandlerWrapper != null;
-					if (bShouldRedirectOuput)
-					{
-						SnDbsStartInfo.RedirectStandardError = true;
-						SnDbsStartInfo.RedirectStandardOutput = true;
-						LocalProcess.EnableRaisingEvents = true;
-						LocalProcess.OutputDataReceived += EventHandlerWrapper;
-						LocalProcess.ErrorDataReceived += EventHandlerWrapper;
-					}
+					SnDbsStartInfo.RedirectStandardError = true;
+					SnDbsStartInfo.RedirectStandardOutput = true;
+					LocalProcess.EnableRaisingEvents = true;
+					LocalProcess.OutputDataReceived += EventHandlerWrapper;
+					LocalProcess.ErrorDataReceived += EventHandlerWrapper;
+
 					LocalProcess.Start();
-					if (bShouldRedirectOuput)
-					{
-						LocalProcess.BeginOutputReadLine();
-						LocalProcess.BeginErrorReadLine();
-					}
+
+					LocalProcess.BeginOutputReadLine();
+					LocalProcess.BeginErrorReadLine();
 
 					Logger.LogInformation("Distributing {NumAction} action{ActionS} to SN-DBS",
 						NumActions,

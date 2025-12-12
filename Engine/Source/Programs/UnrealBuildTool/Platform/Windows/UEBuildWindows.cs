@@ -1561,8 +1561,8 @@ namespace UnrealBuildTool
 			IEnumerable<WindowsCompiler> PreferredCompilers = GetPreferredCompilers(TargetRules);
 			if (PreferredCompilers.Any())
 			{
-				WindowsCompiler? Compiler = PreferredCompilers.FirstOrDefault(x => MicrosoftPlatformSDK.HasValidCompiler(x, Architecture, Logger));
-				if (Compiler != null)
+				WindowsCompiler Compiler = PreferredCompilers.FirstOrDefault(x => MicrosoftPlatformSDK.HasValidCompiler(x, Architecture, Logger));
+				if (Compiler != default)
 				{
 					if (Compiler != PreferredCompilers.First())
 					{
@@ -1572,7 +1572,7 @@ namespace UnrealBuildTool
 					{
 						Logger.LogDebug("{Target} {Platform} {Architecture} Compiler set to preferred compiler {Compiler}", TargetRules?.Name ?? "Default", TargetRules?.Platform ?? UnrealTargetPlatform.Win64, Architecture, Compiler);
 					}
-					return (WindowsCompiler)Compiler;
+					return Compiler;
 				}
 				Logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} No preferred compilers available [{Preferred}]", TargetRules?.Name ?? "Default", TargetRules?.Platform ?? UnrealTargetPlatform.Win64, Architecture, String.Join(',', PreferredCompilers));
 			}

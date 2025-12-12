@@ -123,7 +123,7 @@ namespace UnrealBuildTool
 			{
 				lock (SearchedDirectories)
 				{
-					SearchedDirectories?.Add(Directory.Location);
+					SearchedDirectories.Add(Directory.Location);
 				}
 			}
 			else

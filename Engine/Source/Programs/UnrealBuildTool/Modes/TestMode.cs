@@ -215,7 +215,7 @@ namespace UnrealBuildTool
 						}
 					}
 					FieldInfo? TestMetadataField = FindFieldUpwards(TestModuleType, "TestMetadata", BindingFlags.Static | BindingFlags.NonPublic);
-					if (UpdateBuildGraphMetadata != null && TestMetadataField != null)
+					if (TestMetadataField != null)
 					{
 						TestModuleRules.Metadata MetadataValue = (TestModuleRules.Metadata)TestMetadataField.GetValue(null)!;
 						if (MetadataValue != null && !String.IsNullOrEmpty(MetadataValue.TestName))

@@ -188,14 +188,14 @@ namespace UnrealBuildTool
 			};
 			try
 			{
-				Command? MaybeCommand = JsonSerializer.Deserialize<Command>(CommandString, jsonOptions);
-				if (MaybeCommand is null)
-				{
-					Console.Error.WriteLine($"Failed to parse command {CommandString}");
-					return;
-				}
+				Command command = JsonSerializer.Deserialize<Command>(CommandString, jsonOptions);
+				// Unclear if 0 is a valid sequence number - if it is then there's no way to determine a blank JSON input from an intentional default(Command).
+				//if (command is null)
+				//{
+				//	Console.Error.WriteLine($"Failed to parse command {CommandString}");
+				//	return;
+				//}
 				Logger.LogInformation($"Got command {CommandString}");
-				Command command = MaybeCommand.Value;
 				switch (command.Type)
 				{
 					case CommandType.Quit:

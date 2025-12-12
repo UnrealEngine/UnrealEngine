@@ -436,11 +436,6 @@ namespace UnrealBuildTool
 					Console.WriteLine(ex.Message);
 				}
 
-				if (Info == null)
-				{
-					return false;
-				}
-
 				// Get the name of the bundle
 				Info.GetString("CFBundleIdentifier", out CFBundleIdentifier);
 				if (CFBundleIdentifier == null)

@@ -3186,7 +3186,7 @@ namespace UnrealBuildTool
 				IDictionary<string, string> dictionary = (IDictionary<string, string>)value;
 				return String.Join(',', dictionary.Select(x => $"{x.Key}:{x.Value}"));
 			}
-			return value?.ToString() ?? String.Empty;
+			return value.ToString() ?? String.Empty;
 		}
 
 		/// <summary>

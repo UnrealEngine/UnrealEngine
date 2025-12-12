@@ -445,7 +445,7 @@ namespace UnrealBuildTool
 				if (ValueNode != null)
 				{
 					ValueNode.RemoveAll();
-					ValueNode?.ParentNode?.RemoveChild(ValueNode);
+					ValueNode.ParentNode?.RemoveChild(ValueNode);
 				}
 
 				//remove key
