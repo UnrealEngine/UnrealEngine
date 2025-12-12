@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "CineAssembly.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 
@@ -43,7 +44,7 @@ void UCineAssemblySchema::PostInitProperties()
 
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && (!TemplateSequence))
 	{
-		TemplateSequence = NewObject<ULevelSequence>(this);
+		TemplateSequence = NewObject<UCineAssembly>(this);
 		TemplateSequence->Initialize();
 
 #if WITH_EDITOR

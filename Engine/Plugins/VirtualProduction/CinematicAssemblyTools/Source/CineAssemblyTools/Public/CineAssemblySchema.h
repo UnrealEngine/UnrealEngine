@@ -8,6 +8,8 @@
 
 #include "CineAssemblySchema.generated.h"
 
+class UCineAssembly;
+
 /** The types of assembly metadata supported by Cine Assembly Schemas */
 UENUM()
 enum class ECineAssemblyMetadataType : uint8
@@ -121,7 +123,7 @@ public:
 
 	/** Template sequence, owned and managed by the schema, to use when creating the assembly as a starting point.  */
 	UPROPERTY()
-	TObjectPtr<ULevelSequence> TemplateSequence;
+	TObjectPtr<UCineAssembly> TemplateSequence;
 
 	/** Path to another level sequence asset to use as a template when creating the assembly as a starting point. */
 	UPROPERTY()
