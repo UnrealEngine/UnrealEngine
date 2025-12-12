@@ -307,23 +307,7 @@ FText FAssetViewItem::GetItemAssetAccessSpecifierText() const
 	EAssetAccessSpecifier AssetAccessSpecifier;
 	if (GetItemAssetAccessSpecifier(AssetAccessSpecifier))
 	{
-		switch (AssetAccessSpecifier)
-		{
-			case EAssetAccessSpecifier::Public:
-			{
-				return LOCTEXT("PublicAssetState", "Public");
-			}
-
-			case EAssetAccessSpecifier::EpicInternal:
-			{
-				return LOCTEXT("PrivateAssetState", "Epic Internal");
-			}
-
-			case EAssetAccessSpecifier::Private:
-			{
-				return LOCTEXT("EpicInternalAssetState", "Private");
-			}
-		}
+		return AssetAccessSpecifierAsText(AssetAccessSpecifier);
 	}
 
 	// This would only happen if there's something wrong with the underlying FContentBrowserItem.

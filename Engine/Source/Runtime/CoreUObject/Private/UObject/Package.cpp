@@ -21,6 +21,32 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Package)
 
+FText AssetAccessSpecifierAsText(EAssetAccessSpecifier InAccess)
+{
+#define LOCTEXT_NAMESPACE "AssetAccessSpecifier"
+	switch (InAccess)
+	{
+	case EAssetAccessSpecifier::Public:
+	{
+		return LOCTEXT("Public", "Public");
+	}
+
+	case EAssetAccessSpecifier::EpicInternal:
+	{
+		return LOCTEXT("EpicInternal", "Epic Internal");
+	}
+
+	case EAssetAccessSpecifier::Private:
+	{
+		return LOCTEXT("Private", "Private");
+	}
+	default:
+		ensureMsgf(false, TEXT("Unknwon EAssetAccessSpecifier value %d"), (int64)InAccess);
+		return FText::GetEmpty();
+	}
+#undef LOCTEXT_NAMESPACE
+}
+
 /*-----------------------------------------------------------------------------
 	UPackage.
 -----------------------------------------------------------------------------*/

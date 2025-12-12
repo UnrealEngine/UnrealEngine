@@ -207,6 +207,8 @@ enum class EAssetAccessSpecifier : uint8
 	EpicInternal,
 };
 
+COREUOBJECT_API FText AssetAccessSpecifierAsText(EAssetAccessSpecifier);
+
 /**
 * A package.
 */
