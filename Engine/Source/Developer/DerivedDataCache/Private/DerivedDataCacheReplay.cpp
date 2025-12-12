@@ -193,7 +193,7 @@ struct TCacheStoreReplayBatch
 			Request.UserData = Index++;
 		}
 
-		(InCacheStore.*CacheFunctionFor<FRequest>)(ModifiedRequests, Owner, [this](FResponse&& Response)
+		(InCacheStore.*CacheStoreFunctionFor<FRequest>)(ModifiedRequests, Owner, [this](FResponse&& Response)
 		{
 			const int32 Index = int32(Response.UserData);
 			Response.UserData = Requests[Index].UserData;
@@ -914,7 +914,7 @@ bool FCacheReplayReader::FState::DispatchRequests(const TConstArrayView<RequestT
 		{
 			// Owners with non-blocking priority can execute the request directly because it will be async.
 			FRequestBarrier Barrier(Owner);
-			Invoke(CacheFunctionFor<RequestType>, TargetCache, FilteredRequests, Owner, [](TCacheResponseFor<RequestType>&&){});
+			Invoke(CacheStoreFunctionFor<RequestType>, TargetCache, FilteredRequests, Owner, [](TCacheResponseFor<RequestType>&&){});
 		}
 		else
 		{
@@ -922,7 +922,7 @@ bool FCacheReplayReader::FState::DispatchRequests(const TConstArrayView<RequestT
 			BlockingTasks.Add(Tasks::Launch(TEXT("CacheReplayTask"), [this, Requests = MoveTemp(FilteredRequests)]
 			{
 				FRequestOwner BlockingOwner(EPriority::Blocking);
-				Invoke(CacheFunctionFor<RequestType>, TargetCache, Requests, BlockingOwner, [](TCacheResponseFor<RequestType>&&){});
+				Invoke(CacheStoreFunctionFor<RequestType>, TargetCache, Requests, BlockingOwner, [](TCacheResponseFor<RequestType>&&){});
 				BlockingOwner.Wait();
 			}));
 		}
