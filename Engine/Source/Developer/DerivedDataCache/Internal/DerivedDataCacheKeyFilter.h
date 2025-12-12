@@ -41,6 +41,7 @@ public:
 	 */
 	UE_API void SetSalt(uint32 Salt);
 	UE_API uint32 GetSalt() const;
+	UE_API bool RequiresSalt() const;
 
 	/** Returns true if the filter matches the key. The output is the same until the salt changes. */
 	UE_API bool IsMatch(const FCacheKey& Key) const;

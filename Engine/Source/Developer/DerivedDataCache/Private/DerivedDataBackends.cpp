@@ -1137,8 +1137,8 @@ bool FBackendDebugOptions::ParseFromTokens(FBackendDebugOptions& OutOptions, con
 	}
 	if (OutOptions.SimulateMissFilter)
 	{
-		UE_LOG(LogDerivedDataCache, Display,
-			TEXT("%s: Using salt %s%u to filter cache keys to simulate misses on."),
+		UE_CLOGF(OutOptions.SimulateMissFilter.RequiresSalt(), LogDerivedDataCache, Display,
+			"%ls: Using salt %ls%u to filter cache keys to simulate misses on.",
 			InNodeName, *Prefix, OutOptions.SimulateMissFilter.GetSalt());
 	}
 	Prefix.RemoveAt(PrefixLen, Prefix.Len() - PrefixLen);

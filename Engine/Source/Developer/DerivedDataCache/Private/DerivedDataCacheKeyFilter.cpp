@@ -2,6 +2,7 @@
 
 #include "DerivedDataCacheKeyFilter.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/Find.h"
 #include "Containers/SharedString.h"
 #include "DerivedDataCacheKey.h"
@@ -120,6 +121,14 @@ void FCacheKeyFilter::SetSalt(uint32 Salt)
 uint32 FCacheKeyFilter::GetSalt() const
 {
 	return State ? State->Salt : 0;
+}
+
+bool FCacheKeyFilter::RequiresSalt() const
+{
+	using namespace UE::DerivedData::Private;
+	using FTypeRate = FCacheKeyFilterState::FTypeRate;
+	const auto HasFractionalRate = [](uint32 Rate) { return Rate > 0 && Rate < MAX_uint32; };
+	return State && (HasFractionalRate(State->DefaultRate) || Algo::AnyOf(State->Types, Projection(&FTypeRate::Rate, HasFractionalRate)));
 }
 
 bool FCacheKeyFilter::IsMatch(const FCacheKey& Key) const

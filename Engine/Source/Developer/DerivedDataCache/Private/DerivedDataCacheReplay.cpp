@@ -1080,8 +1080,8 @@ static FCacheKeyFilter ParseReplayKeyFilter(const TCHAR* const CommandLine)
 			}
 		}
 
-		UE_LOG(LogDerivedDataCache, Display,
-			TEXT("Replay: Using salt -DDC-ReplaySalt=%u to filter cache keys to replay."), KeyFilter.GetSalt());
+		UE_CLOGF(KeyFilter.RequiresSalt(), LogDerivedDataCache, Display,
+			"Replay: Using salt -DDC-ReplaySalt=%u to filter cache keys to replay.", KeyFilter.GetSalt());
 	}
 
 	return KeyFilter;

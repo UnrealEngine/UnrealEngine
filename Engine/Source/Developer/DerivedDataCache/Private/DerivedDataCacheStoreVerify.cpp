@@ -62,8 +62,8 @@ public:
 
 		if (Filter)
 		{
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("Verify: Using salt -DDC-VerifySalt=%u to filter cache keys to verify."), Filter.GetSalt());
+			UE_CLOGF(Filter.RequiresSalt(), LogDerivedDataCache, Display,
+				"Verify: Using salt -DDC-VerifySalt=%u to filter cache keys to verify.", Filter.GetSalt());
 		}
 
 		bPutOnError = bPutOnError || FParse::Param(CommandLine, TEXT("DDC-VerifyFix"));
