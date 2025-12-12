@@ -298,15 +298,26 @@ public:
 		return static_cast< const UObject* >( Object.GetEvenIfUnreachable() );
 	}
 
+	UE_DEPRECATED(5.8, "GetUObjectRef has been deprecated.")
 	WeakPtrType& GetUObjectRef()
 	{
 		return Object;
 	}
 
+	UE_DEPRECATED(5.8, "GetUObjectRef has been deprecated.")
 	const WeakPtrType& GetUObjectRef() const
 	{
 		return Object;
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	auto GetRemoteId() const
+	{
+		FReadAccessScope ReadScope = GetReadAccessScope();
+
+		return Object.GetRemoteId();
+	}
+#endif
 
 	/**
 	 * Gets the name of the function to call on the bound object
@@ -795,20 +806,26 @@ public:
 	 * For advanced uses only -- you should never need call this function in normal circumstances.
  	 * @return	List of objects bound to this delegate
 	 */
-	TArray< UObject* > GetAllObjectsEvenIfUnreachable() const
+	TArray<UObject*> GetAllObjectsEvenIfUnreachable() const
 	{
-		FReadAccessScope ReadScope = GetReadAccessScope();    
+		FReadAccessScope ReadScope = GetReadAccessScope();
+		using WeakPtrType = typename UnicastDelegateType::WeakPtrType;
 		TArray<UObject*> Result;
-		for (auto* Ref : GetAllObjectRefsEvenIfUnreachable())
+		for (typename InvocationListType::TIterator CurDelegate(InvocationList); CurDelegate; ++CurDelegate)
 		{
-			Result.Add(Ref->GetEvenIfUnreachable());
+			if (UObject* CurObjectPtr = CurDelegate->GetUObjectEvenIfUnreachable())
+			{
+				Result.Add(CurObjectPtr);
+			}
 		}
 		return Result;
 	}
-	
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "GetAllObjectRefsEvenIfUnreachable has been deprecated.")
 	TArray< typename UnicastDelegateType::WeakPtrType* > GetAllObjectRefsEvenIfUnreachable() const
 	{
-		FReadAccessScope ReadScope = GetReadAccessScope();        
+		FReadAccessScope ReadScope = GetReadAccessScope();
 		using WeakPtrType = typename UnicastDelegateType::WeakPtrType;
 		TArray< WeakPtrType* > OutputList;
 		for( typename InvocationListType::TIterator CurDelegate( InvocationList ); CurDelegate; ++CurDelegate )
@@ -821,6 +838,7 @@ public:
 		}
 		return OutputList;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Returns the amount of memory allocated by this delegate's invocation list, not including sizeof(*this).

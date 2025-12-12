@@ -152,19 +152,19 @@ bool FMulticastDelegateProperty::Identical( const void* A, const void* B, uint32
 		if ((PortFlags & PPF_AvoidRemoteObjectMigration) != 0)
 		{
 			// Before comparing the actual object pointers, compare their remote ids to prevent dereferencing objects that may be remote
-			if (BindingA.GetUObjectRef().GetRemoteId() != BindingB.GetUObjectRef().GetRemoteId())
+			if (BindingA.GetRemoteId() != BindingB.GetRemoteId())
 			{
 				return false;
 			}
 		}
 		else
 #endif
-		if (BindingA.GetUObject() != BindingB.GetUObject())
+		if (BindingA.GetFunctionName() != BindingB.GetFunctionName())
 		{
 			return false;
 		}
 
-		if (BindingA.GetFunctionName() != BindingB.GetFunctionName())
+		if (BindingA.GetUObject() != BindingB.GetUObject())
 		{
 			return false;
 		}
