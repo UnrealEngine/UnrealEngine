@@ -24,17 +24,13 @@ namespace UE::ShaderLibrary::Private
 	const uint32 GShaderPipelineArchiveVersion = 1;
 
 	const FString ShaderExtension = ".ushaderbytecode";
-	const FString CookCacheShaderExtension = ".ucacheshaderbytecode";
 	const FString ShaderAssetInfoExtension = ".assetinfo.json";
 	const FString ShaderTypeInfoExtension = ".stinfo";
 	const FString StableExtension = ".shk";
 	const FString PipelineExtension = ".ushaderpipelines";
 
-	static const FString CookCacheSuffix = "_CookCache";
-
-	// ShaderCode(_CookCache)-LibraryName-Platform.u(cache)shaderbytecode
-	const FString ShaderCodePatternStr = "^ShaderCode(?:_CookCache)?\\-(\\w*)\\-([\\w\\-]*)\\.(?:ushaderbytecode|ucacheshaderbytecode)$";
-	const FString ShaderArchivePatternStr = "^ShaderArchive(?:_CookCache)?\\-(\\w*)\\-([\\w\\-]*)\\.(?:ushaderbytecode|ucacheshaderbytecode)$";
+	const FString ShaderCodePatternStr = "^ShaderCode\\-(\\w*)\\-([\\w\\-]*)\\.ushaderbytecode$";
+	const FString ShaderArchivePatternStr = "^ShaderArchive\\-(\\w*)\\-([\\w\\-]*)\\.ushaderbytecode$";
 	const FString StableInfoPatternStr = "^ShaderStableInfo\\-(\\w*)\\-([\\w\\-]*)\\.shk$";
 	const FString ShaderFileForChunkPatternStr = "Shader.*_Chunk[0-9]+-.*\\.(ushaderbytecode|assetinfo.json|stinfo|ushaderpipelines)";
 
@@ -90,18 +86,9 @@ namespace UE::ShaderLibrary::Private
 		return BaseDebugInfoPath / TEXT("Shaders");
 	}
 
-	FString GetCodeArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ESaveToDiskTarget Target)
+	FString GetCodeArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform)
 	{
-		switch (Target)
-		{
-		case ESaveToDiskTarget::Staging:
-			return BaseDir / FString::Printf(TEXT("ShaderArchive-%s-"), *LibraryName) + Platform.ToString() + ShaderExtension;
-		case ESaveToDiskTarget::CookCache:
-			return BaseDir / FString::Printf(TEXT("ShaderArchive%s-%s-"), *CookCacheSuffix, *LibraryName) + Platform.ToString() + CookCacheShaderExtension;
-		default:
-			checkNoEntry();
-			return FString();
-		}
+		return BaseDir / FString::Printf(TEXT("ShaderArchive-%s-"), *LibraryName) + Platform.ToString() + ShaderExtension;
 	}
 
 	FString GetStableInfoArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform)
@@ -114,46 +101,19 @@ namespace UE::ShaderLibrary::Private
 		return BaseDir / FString::Printf(TEXT("ShaderArchive-%s-"), *LibraryName) + Platform.ToString() + PipelineExtension;
 	}
 
-	FString GetShaderCodeFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ESaveToDiskTarget Target)
+	FString GetShaderCodeFilename(const FString& BaseDir, const FString& LibraryName, FName Platform)
 	{
-		switch (Target)
-		{
-		case ESaveToDiskTarget::Staging:
-			return BaseDir / FString::Printf(TEXT("ShaderCode-%s-"), *LibraryName) + Platform.ToString() + ShaderExtension;
-		case ESaveToDiskTarget::CookCache:
-			return BaseDir / FString::Printf(TEXT("ShaderCode%s-%s-"), *CookCacheSuffix, *LibraryName) + Platform.ToString() + CookCacheShaderExtension;
-		default:
-			checkNoEntry();
-			return FString();
-		}
+		return BaseDir / FString::Printf(TEXT("ShaderCode-%s-"), *LibraryName) + Platform.ToString() + ShaderExtension;
 	}
 
-	FString GetShaderAssetInfoFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ESaveToDiskTarget Target)
+	FString GetShaderAssetInfoFilename(const FString& BaseDir, const FString& LibraryName, FName Platform)
 	{
-		switch (Target)
-		{
-		case ESaveToDiskTarget::Staging:
-			return BaseDir / FString::Printf(TEXT("ShaderAssetInfo-%s-"), *LibraryName) + Platform.ToString() + ShaderAssetInfoExtension;
-		case ESaveToDiskTarget::CookCache:
-			return BaseDir / FString::Printf(TEXT("ShaderAssetInfo%s-%s-"), *CookCacheSuffix, *LibraryName) + Platform.ToString() + ShaderAssetInfoExtension;
-		default:
-			checkNoEntry();
-			return FString();
-		}
+		return BaseDir / FString::Printf(TEXT("ShaderAssetInfo-%s-"), *LibraryName) + Platform.ToString() + ShaderAssetInfoExtension;
 	}
 
-	FString GetShaderTypeInfoFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ESaveToDiskTarget Target)
+	FString GetShaderTypeInfoFilename(const FString& BaseDir, const FString& LibraryName, FName Platform)
 	{
-		switch (Target)
-		{
-		case ESaveToDiskTarget::Staging:
-			return BaseDir / FString::Printf(TEXT("ShaderTypeInfo-%s-"), *LibraryName) + Platform.ToString() + ShaderTypeInfoExtension;
-		case ESaveToDiskTarget::CookCache:
-			return BaseDir / FString::Printf(TEXT("ShaderTypeInfo%s-%s-"), *CookCacheSuffix, *LibraryName) + Platform.ToString() + ShaderTypeInfoExtension;
-		default:
-			checkNoEntry();
-			return FString();
-		}
+		return BaseDir / FString::Printf(TEXT("ShaderTypeInfo-%s-"), *LibraryName) + Platform.ToString() + ShaderTypeInfoExtension;
 	}
 
 	FString GetShaderDebugFolder(const FString& BaseDir, const FString& LibraryName, FName Platform)

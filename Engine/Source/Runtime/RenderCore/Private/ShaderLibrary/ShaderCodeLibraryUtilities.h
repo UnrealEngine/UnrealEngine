@@ -15,22 +15,15 @@ class ICookArtifactReader;
 
 namespace UE::ShaderLibrary::Private
 {
-	enum class ESaveToDiskTarget : uint8
-	{
-		Staging = 0,
-		CookCache,
-	};
-
 	// Compile time switch to enable the new feature of pruning stale shader data from incremental cooks.
 	// Remove this switch once the feature is stable enough not to need an off switch.
-	constexpr bool bIncrementalCookPruningEnabled = true;
+	constexpr bool bIncrementalCookPruningEnabled = false;
 
 	// Shader library constants:
 	extern const uint32 GShaderCodeArchiveVersion;
 	extern const uint32 GShaderPipelineArchiveVersion;
 
 	extern const FString ShaderExtension;
-	extern const FString CookCacheShaderExtension;
 	extern const FString ShaderAssetInfoExtension;
 	extern const FString ShaderTypeInfoExtension;
 	extern const FString StableExtension;
@@ -55,12 +48,12 @@ namespace UE::ShaderLibrary::Private
 
 	// Shader library utility functions:
 	FString GetShaderCodeLibraryDebugInfoPath();
-	FString GetCodeArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ESaveToDiskTarget Target);
+	FString GetCodeArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform);
 	FString GetStableInfoArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform);
 	FString GetPipelinesArchiveFilename(const FString& BaseDir, const FString& LibraryName, FName Platform);
-	FString GetShaderCodeFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ESaveToDiskTarget Target);
-	FString GetShaderAssetInfoFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ESaveToDiskTarget Target);
-	FString GetShaderTypeInfoFilename(const FString& BaseDir, const FString& LibraryName, FName Platform, ESaveToDiskTarget Target);
+	FString GetShaderCodeFilename(const FString& BaseDir, const FString& LibraryName, FName Platform);
+	FString GetShaderAssetInfoFilename(const FString& BaseDir, const FString& LibraryName, FName Platform);
+	FString GetShaderTypeInfoFilename(const FString& BaseDir, const FString& LibraryName, FName Platform);
 	FString GetShaderDebugFolder(const FString& BaseDir, const FString& LibraryName, FName Platform);
 
 	/** Helper function shared between the cooker and runtime */

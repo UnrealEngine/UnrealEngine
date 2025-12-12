@@ -16,8 +16,6 @@
 #include "Misc/SecureHash.h"
 #include "Serialization/Archive.h"
 #include "ShaderCodeArchive.h"
-#include "ShaderLibrary/ShaderCodeLibraryUtilities.h" // ESaveToDiskTarget. Maybe put it in a separate header to avoid the need to include ShaderCodeLibraryUtilities.h?
-#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
 
@@ -36,7 +34,6 @@ struct FShaderCodeStats
 	};
 
 	int32 NumShaderMaps = 0;
-	/** Maps from a shader type hash (see FShaderMapResourceCode::FShaderEditorOnlyDataEntry::ShaderTypeHashes) to its statistics. */
 	TMap<uint64, FPerTypeStats> ShaderTypeStats;
 };
 
@@ -47,7 +44,6 @@ struct FShaderCodeStats
 class FEditorShaderCodeArchive
 {
 	using ECookShaderLibrarySource = ShaderCodeArchive::ECookShaderLibrarySource;
-	using ESaveToDiskTarget = UE::ShaderLibrary::Private::ESaveToDiskTarget;
 
 	const FName FormatName;
 	FString LibraryName;
@@ -121,7 +117,7 @@ public:
 		FShaderCodeStats& CodeStats, ECookShaderLibrarySource CookSource);
 
 	/** Produces another archive that contains the code only for these assets */
-	TUniquePtr<FEditorShaderCodeArchive> CreateChunk(int ChunkId, const TSet<FName>& PackagesInChunk);
+	FEditorShaderCodeArchive* CreateChunk(int ChunkId, const TSet<FName>& PackagesInChunk);
 
 	/** Adds entries for the specified shader map from another archive with all its individual shaders and their code to this archive. */
 	int32 AddShaderCode(int32 OtherShaderMapIndex, const FEditorShaderCodeArchive& OtherArchive,
@@ -141,9 +137,6 @@ public:
 		AddExistingShaderCodeLibrary(OutputDir, CodeStats, CookSource);
 	}
 
-	/** Resets bReferencedByOplog and bReferencedByStaging to false for all shadermap-asset associations. */
-	void InitializeReferenceTracking();
-
 	/** Called by the cooker to report which assets are referenced in the current cook or in incrementalcook oplog. */
 	void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context);
 
@@ -154,8 +147,7 @@ public:
 	 * Shader entries and all their code to *.ushaderbytecode file,
 	 * Asset-shader associations to *.assetinfo.json file,
 	 * and shader type information to *.stinfo file. */
-	bool SaveToDisk(const FString& OutputDir, const FString& MetaOutputDir,
-		ESaveToDiskTarget Target = ESaveToDiskTarget::Staging, TArray<FString>* OutputFilenames = nullptr);
+	bool SaveToDisk(const FString& OutputDir, const FString& MetaOutputDir, bool bSaveOnlyAssetInfo = false, TArray<FString>* OutputFilenames = nullptr);
 
 	/** Creates a native shader library for this archive, returns the output filenames,
 	 * and deletes the shader code and pipeline files as they are no longer needed. */
@@ -164,22 +156,11 @@ public:
 	/** Prints the shader library statistics to the log. */
 	void DumpStatsAndDebugInfo();
 
-	/** Invokes the specified callback for each asset that references the specified shader type hash.
-	 * This can be slow and should only be used for debugging code or fallback conditions for assertions.
-	 * The callback must return true to continue iterating. */
-	void ForEachAssetReferencingShaderType(uint64 InShaderTypeHash, FSerializedShaderArchive::FAssetFilterFunctionRef AssetReferenceCallback) const;
-
 public:
 	/** Loads all existing shader code libraries from the new meta data directory and patches their entries into this archive. */
 	static bool CreatePatchLibrary(FName FormatName, FString const& LibraryName, TArray<FString> const& OldMetaDataDirs, FString const& NewMetaDataDir, FString const& OutDir, bool bNativeFormat, bool bNeedsDeterministicOrder);
 
-	TUniquePtr<FEditorShaderCodeArchive> CreateArchiveFromAssetsReferencedByStaging();
-	TUniquePtr<FEditorShaderCodeArchive> CreateArchiveFromAssetsReferencedByOplog();
-	TUniquePtr<FEditorShaderCodeArchive> CreateArchiveFromAssetsOnlyReferencedByOplog();
-
 private:
-	TUniquePtr<FEditorShaderCodeArchive> CreateArchiveFromFilteredAssets(const FString& NewLibraryName, FSerializedShaderArchive::FAssetFilterFunctionRef ShouldKeepAsset);
-
 	// Calls AddShaderCode() for all shader maps from the new library unless they were already added in one of the old libraries.
 	void MakePatchLibrary(TArray<FEditorShaderCodeArchive*> const& OldLibraries, FEditorShaderCodeArchive const& NewLibrary);
 
@@ -212,10 +193,6 @@ private:
 
 	void MarkShaderMapDirty(int32 ShaderMapIndex);
 	void MarkAllShaderMapsDirty();
-
-	// Wrapper to move all data from InArchive into this archive.
-	// Constant members such as Format and such must be equal since they must never change.
-	void AssignFrom(FEditorShaderCodeArchive& InArchive);
 
 };
 

@@ -1103,7 +1103,7 @@ private:
 	 * Finishes collection of data that should be in the named code library (e.g. load data from previous
 	 * incremental cook)
 	 */
-	void FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name, bool bInitializeReferenceTracking);
+	void FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name);
 	/**
 	 * Prune the named ShaderLibrary of any data no longer referenced by assets in the current cook or
 	 * IncrementalCook oplog.
