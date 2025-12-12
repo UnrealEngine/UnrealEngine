@@ -10,6 +10,8 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 
 #pragma warning disable CA1710 // Identifiers should have correct suffix
@@ -79,6 +81,7 @@ namespace EpicGames.Core
 	/// </summary>
 	[DebuggerDisplay("Count = {Count}")]
 	[DebuggerTypeProxy(typeof(CommandLineArgumentListView))]
+	[JsonConverter(typeof(CommandLineArgumentsJsonConverter))]
 	public class CommandLineArguments : IReadOnlyList<string>, IReadOnlyCollection<string>, IEnumerable<string>, IEnumerable
 	{
 		/// <summary>
@@ -1444,6 +1447,50 @@ namespace EpicGames.Core
 				Append(result, argument);
 			}
 			return result.ToString();
+		}
+	}
+
+	/// <summary>
+	/// Serializes command-line arguments to and from an array of strings.
+	/// </summary>
+	public class CommandLineArgumentsJsonConverter : JsonConverter<CommandLineArguments>
+	{
+		/// <inheritdoc />
+		public override CommandLineArguments? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+		{
+			List<string> arguments = [];
+			if (reader.TokenType != JsonTokenType.StartArray)
+			{
+				throw new JsonException();
+			}
+			while (reader.Read())
+			{
+				if (reader.TokenType == JsonTokenType.EndArray)
+				{
+					return new CommandLineArguments([.. arguments]);
+				}
+
+				if (reader.TokenType != JsonTokenType.String)
+				{
+					throw new JsonException();
+				}
+
+				string argument = reader.GetString()!;
+				arguments.Add(argument);
+			}
+
+			throw new JsonException();
+		}
+
+		/// <inheritdoc />
+		public override void Write(Utf8JsonWriter writer, CommandLineArguments value, JsonSerializerOptions options)
+		{
+			writer.WriteStartArray();
+			for (int i = 0; i < value.Count; ++i)
+			{
+				writer.WriteStringValue(value[i]);
+			}
+			writer.WriteEndArray();
 		}
 	}
 }

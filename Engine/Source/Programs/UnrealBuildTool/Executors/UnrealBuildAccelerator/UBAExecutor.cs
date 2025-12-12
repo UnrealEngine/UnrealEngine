@@ -30,7 +30,6 @@ namespace UnrealBuildTool
 		readonly Task _initTask;
 		readonly CancellationTokenSource _cancellationSource;
 		readonly bool _bCompactOutput;
-		readonly IActionResultStore _resultStore;
 
 		IServer? _server;
 		IStorageServer? _storageServer;
@@ -171,8 +170,6 @@ namespace UnrealBuildTool
 			_cancellationSource = new();
 			_initTask = new(() => { Init(targetDescriptors, logger); }, TaskCreationOptions.LongRunning);
 			_initTask.Start();
-
-			_resultStore = new ContentAddressableActionResultStore(new FileSystemStorageProvider());
 		}
 
 		private void Init(IEnumerable<TargetDescriptor> targetDescriptors, ILogger logger)
@@ -603,6 +600,9 @@ namespace UnrealBuildTool
 			}
 			finally
 			{
+				_cancellationSource.Cancel();
+				_agentCoordinators.ForEach(ac => ac.Stop());
+
 				DisposeCacheClients();
 
 				lock (_sessionLock)
@@ -778,6 +778,9 @@ namespace UnrealBuildTool
 			};
 
 			using IScheduler scheduler = IScheduler.CreateScheduler(session, cache, NumParallelProcesses, UBAConfig.bForceBuildAllRemote);
+
+			// This must not outlive the cancellation token source being cancelled in order for it to correctly save results.
+			await using IActionResultStore resultStore = new ContentAddressableActionResultStore(new FileSystemStorageProvider(), logger);
 
 			int totalActions = 0;
 			int cacheTotalActions = 0;
@@ -990,7 +993,7 @@ namespace UnrealBuildTool
 
 				ExecuteResults result = new(logLines, exitCode, executionTime, processorTime, peakMemory, action, additionalDescription);
 				actionLogger.AddActionToLog(result);
-				resultStoreTasks.Add(Task.Run(() => _resultStore.StoreResultAsync(action, ActionResult.From(result), _cancellationSource.Token)));
+				resultStoreTasks.Add(Task.Run(() => resultStore.StoreResultAsync(action, ActionResult.From(result), _cancellationSource.Token)));
 
 				return ProcessFinishedResponse.None;
 			});
@@ -1122,9 +1125,6 @@ namespace UnrealBuildTool
 					Console.CancelKeyPress -= cancelHandler;
 					cancelHandler = null;
 				}
-
-				_cancellationSource.Cancel();
-				_agentCoordinators.ForEach(ac => ac.Stop());
 			}
 		}
 

@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
-using System.Text;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -14,17 +13,17 @@ namespace UnrealBuildTool
 	/// <summary>
 	/// Describes all of the information needed to initialize a UEBuildTarget object
 	/// </summary>
-	class TargetDescriptor
+	internal sealed record class TargetDescriptor
 	{
-		public static string TEST_TARGETS_SUFFIX = "Tests";
+		public const string TEST_TARGETS_SUFFIX = "Tests";
 
-		public FileReference? ProjectFile;
-		public string Name;
-		public UnrealTargetPlatform Platform;
-		public UnrealTargetConfiguration Configuration;
-		public UnrealArchitectures Architectures;
-		public CommandLineArguments AdditionalArguments;
-		public bool IsTestsTarget = false;
+		public FileReference? ProjectFile { get; set; }
+		public required string Name { get; set; }
+		public UnrealTargetPlatform Platform { get; set; }
+		public UnrealTargetConfiguration Configuration { get; set; }
+		public required UnrealArchitectures Architectures { get; set; }
+		public required CommandLineArguments AdditionalArguments { get; set; }
+		public bool IsTestsTarget { get; set; }
 
 		public static string GetTestedName(string Name)
 		{
@@ -39,56 +38,56 @@ namespace UnrealBuildTool
 		/// Foreign plugin to compile against this target
 		/// </summary>
 		[CommandLine("-Plugin=")]
-		public FileReference? ForeignPlugin = null;
+		public FileReference? ForeignPlugin { get; set; }
 
 		/// <summary>
 		/// Whether we should treat the ForeignPlugin argument as a local plugin for building purposes
 		/// </summary>
 		[CommandLine("-BuildPluginAsLocal")]
-		public bool bBuildPluginAsLocal = false;
+		public bool bBuildPluginAsLocal { get; set; }
 
 		/// <summary>
 		/// When building a foreign plugin, whether to build plugins it depends on as well.
 		/// </summary>
 		[CommandLine("-BuildDependantPlugins")]
-		public bool bBuildDependantPlugins = false;
+		public bool bBuildDependantPlugins { get; set; }
 
 		/// <summary>
 		/// Set of module names to compile.
 		/// </summary>
 		[CommandLine("-Module=", ListSeparator = '+')]
-		public HashSet<string> OnlyModuleNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		public HashSet<string> OnlyModuleNames { get; } = new(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Lists of files to compile
 		/// </summary>
 		[CommandLine("-FileList=")]
-		public List<FileReference> FileLists = new List<FileReference>();
+		public List<FileReference> FileLists { get; } = [];
 
 		/// <summary>
 		/// Individual file(s) to compile
 		/// </summary>
 		[CommandLine("-File=")]
 		[CommandLine("-SingleFile=")]
-		public List<FileReference> SpecificFilesToCompile = new List<FileReference>();
+		public List<FileReference> SpecificFilesToCompile { get; } = [];
 
 		/// <summary>
 		/// Relative path to file(s) to compile
 		/// </summary>
 		[CommandLine("-Files=", ListSeparator = ';')]
-		public List<string> RelativePathsToSpecificFilesToCompile = new List<string>();
+		public List<string> RelativePathsToSpecificFilesToCompile { get; } = [];
 
 		/// <summary>
 		/// Working directory when compiling with RelativePathsToSpecificFilesToCompile
 		/// </summary>
 		[CommandLine("-WorkingDir=")]
-		public string? WorkingDir = null;
+		public string? WorkingDir { get; set; }
 
 		/// <summary>
 		/// Will build all files that directly include any of the files provided in -SingleFile, not including generated code
 		/// </summary>
 		[CommandLine("-SingleFileBuildDependents")]
-		public bool bSingleFileBuildDependents;
+		public bool bSingleFileBuildDependents { get; set; }
 
 		/// <summary>
 		/// Whether to perform hot reload for this target
@@ -96,60 +95,60 @@ namespace UnrealBuildTool
 		[CommandLine("-NoHotReload", Value = nameof(HotReloadMode.Disabled))]
 		[CommandLine("-ForceHotReload", Value = nameof(HotReloadMode.FromIDE))]
 		[CommandLine("-LiveCoding", Value = nameof(HotReloadMode.LiveCoding))]
-		public HotReloadMode HotReloadMode = HotReloadMode.Default;
+		public HotReloadMode HotReloadMode { get; set; }
 
 		/// <summary>
 		/// Map of module name to suffix for hot reloading from the editor
 		/// </summary>
-		public Dictionary<string, int> HotReloadModuleNameToSuffix = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+		public Dictionary<string, int> HotReloadModuleNameToSuffix { get; } = new(StringComparer.OrdinalIgnoreCase);
 
 		/// <summary>
 		/// Path to a file containing a list of modules that may be modified for live coding.
 		/// </summary>
 		[CommandLine("-LiveCodingModules=")]
-		public FileReference? LiveCodingModules = null;
+		public FileReference? LiveCodingModules { get; set; }
 
 		/// <summary>
 		/// Path to the manifest for passing info about the output to live coding
 		/// </summary>
 		[CommandLine("-LiveCodingManifest=")]
-		public FileReference? LiveCodingManifest = null;
+		public FileReference? LiveCodingManifest { get; set; }
 
 		/// <summary>
 		/// If a non-zero value, a live coding request will be terminated if more than the given number of actions are required.
 		/// </summary>
 		[CommandLine("-LiveCodingLimit=")]
-		public uint LiveCodingLimit = 0;
+		public uint LiveCodingLimit { get; set; }
 
 		/// <summary>
 		/// Suppress messages about building this target
 		/// </summary>
 		[CommandLine("-Quiet")]
-		public bool bQuiet;
+		public bool bQuiet { get; set; }
 
 		/// <summary>
 		/// Clean the target before trying to build it
 		/// </summary>
 		[CommandLine("-Rebuild")]
-		public bool bRebuild;
+		public bool bRebuild { get; set; }
 
 		/// <summary>
 		/// Whether to unify C++ code into larger files for faster compilation.
 		/// </summary>
 		[CommandLine("-DisableUnity", Value = "false")]
-		public bool bUseUnityBuild = true;
+		public bool bUseUnityBuild { get; set; } = true;
 
 		/// <summary>
 		/// Whether to force C++ source files to be combined into larger files for faster compilation.
 		/// </summary>
 		[CommandLine("-ForceUnity")]
-		public bool bForceUnityBuild = false;
+		public bool bForceUnityBuild { get; set; }
 
 		/// <summary>
 		/// Enables "include what you use" mode.
 		/// </summary>
 		[CommandLine("-IWYU")]
-		public bool bIWYU = false;
+		public bool bIWYU { get; set; }
 
 		/// <summary>
 		/// Intermediate environment. Determines if the intermediates end up in a different folder than normal.
@@ -176,6 +175,8 @@ namespace UnrealBuildTool
 		}
 		private UnrealIntermediateEnvironment? IntermediateEnvironmentOverride;
 
+		public OriginalTargetDescriptor Original { get; private set; }
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -185,6 +186,7 @@ namespace UnrealBuildTool
 		/// <param name="Configuration">Configuration to build</param>
 		/// <param name="Architectures">Architectures to build for</param>
 		/// <param name="Arguments">Other command-line arguments for the target</param>
+		[SetsRequiredMembers]
 		public TargetDescriptor(FileReference? ProjectFile, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architectures, CommandLineArguments? Arguments)
 		{
 			this.ProjectFile = ProjectFile;
@@ -259,11 +261,8 @@ namespace UnrealBuildTool
 				}
 			}
 			this.AdditionalArguments = new CommandLineArguments(AdditionalArguments.ToArray());
-		}
 
-		public TargetDescriptor Copy()
-		{
-			return (TargetDescriptor)MemberwiseClone();
+			Original = OriginalTargetDescriptor.From(this);
 		}
 
 		public static TargetDescriptor FromTargetInfo(TargetInfo Info)
@@ -286,22 +285,15 @@ namespace UnrealBuildTool
 			// apply the intermediate environment from the build configuration
 			if (BuildConfiguration.IntermediateEnvironment.HasValue)
 			{
-				TargetDescriptors.ForEach(x => x.IntermediateEnvironment = BuildConfiguration.IntermediateEnvironment.Value);
+				foreach (TargetDescriptor TargetDescriptor in TargetDescriptors)
+				{
+					TargetDescriptor.IntermediateEnvironment = BuildConfiguration.IntermediateEnvironment.Value;
+					// We have to remake the original to include the corrected IntermediateEnvironment.
+					// This should be included in the original as it's still before it's been handed over to the user.
+					TargetDescriptor.Original = OriginalTargetDescriptor.From(TargetDescriptor);
+				}
 			}
 
-			return TargetDescriptors;
-		}
-
-		/// <summary>
-		/// Parse a list of target descriptors from the command line
-		/// </summary>
-		/// <param name="Arguments">Command-line arguments</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <returns>List of target descriptors</returns>
-		public static List<TargetDescriptor> ParseCommandLine(CommandLineArguments Arguments, ILogger Logger)
-		{
-			List<TargetDescriptor> TargetDescriptors = new List<TargetDescriptor>();
-			ParseCommandLine(Arguments, false, false, false, TargetDescriptors, Logger);
 			return TargetDescriptors;
 		}
 
@@ -611,87 +603,6 @@ namespace UnrealBuildTool
 			// Register any found descriptors for telemetry, using the first as the primary target
 			TelemetryService.Get().SetPrimaryTargetDetails(TargetDescriptors.FirstOrDefault());
 			TargetDescriptors.ForEach(x => TelemetryService.Get().AddEndpointsFromConfig(x.ProjectFile?.Directory, Logger));
-		}
-
-		/// <summary>
-		/// Try to parse the project file from the command line
-		/// </summary>
-		/// <param name="Arguments">The command line arguments</param>
-		/// <param name="ProjectFile">The project file that was parsed</param>
-		/// <returns>True if the project file was parsed, false otherwise</returns>
-		public static bool TryParseProjectFileArgument(CommandLineArguments Arguments, [NotNullWhen(true)] out FileReference? ProjectFile)
-		{
-			FileReference? ExplicitProjectFile;
-			if (Arguments.TryGetValue("-Project=", out ExplicitProjectFile))
-			{
-				ProjectFile = ExplicitProjectFile;
-				return true;
-			}
-
-			for (int Idx = 0; Idx < Arguments.Count; Idx++)
-			{
-				if (Arguments[Idx][0] != '-' && Arguments[Idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
-				{
-					Arguments.MarkAsUsed(Idx);
-					ProjectFile = new FileReference(Arguments[Idx]);
-					return true;
-				}
-			}
-
-			if (Unreal.IsProjectInstalled())
-			{
-				ProjectFile = Unreal.GetInstalledProjectFile()!;
-				return true;
-			}
-
-			ProjectFile = null;
-			return false;
-		}
-
-		/// <summary>
-		/// Format this object for the debugger
-		/// </summary>
-		/// <returns>String representation of this target descriptor</returns>
-		public override string ToString()
-		{
-			StringBuilder Result = new StringBuilder();
-			Result.AppendFormat("{0} {1} {2}", Name, Platform, Configuration);
-			Result.AppendFormat($" -Architecture={Architectures}");
-			if (ProjectFile != null)
-			{
-				Result.AppendFormat(" -Project={0}", Utils.MakePathSafeToUseWithCommandLine(ProjectFile));
-			}
-			if (AdditionalArguments != null && AdditionalArguments.Count > 0)
-			{
-				Result.AppendFormat(" {0}", AdditionalArguments);
-			}
-			return Result.ToString();
-		}
-
-		public override int GetHashCode()
-		{
-#pragma warning disable RS1024
-			return String.GetHashCode(ProjectFile?.FullName) +
-				Name.GetHashCode() +
-				Platform.GetHashCode() +
-				Configuration.GetHashCode() +
-				Architectures.GetHashCode();
-#pragma warning restore RE1024
-		}
-
-		public override bool Equals(object? Obj)
-		{
-			TargetDescriptor? Other = Obj as TargetDescriptor;
-			if (Other != null)
-			{
-				return
-					ProjectFile == Other.ProjectFile &&
-					Name == Other.Name &&
-					Platform == Other.Platform &&
-					Configuration == Other.Configuration &&
-					Architectures.Architectures.SequenceEqual(Other.Architectures.Architectures);
-			}
-			return false;
 		}
 	}
 }
