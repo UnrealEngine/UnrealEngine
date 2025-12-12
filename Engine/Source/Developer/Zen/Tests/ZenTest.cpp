@@ -14,7 +14,7 @@
 namespace UE
 {
 
-TEST_CASE("Zen::ZenServerInterface", "[Zen][Basic]")
+TEST_CASE("Zen::ZenServerInterface", "[Zen][Slow]")
 {
 	using namespace UE::Zen;
 	uint16 DefaultTestPort = 8559;
