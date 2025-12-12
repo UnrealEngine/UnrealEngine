@@ -718,20 +718,12 @@ bool FSoundWaveProxyPlayer::InitializeDecoder(const FSoundWaveProxyRef& InWavePr
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSoundWaveProxyPlayer::InitializeDecoder);
 
 	FName Format = InWaveProxy->GetRuntimeFormat();
-	IAudioInfoFactory* Factory = IAudioInfoFactoryRegistry::Get().Find(Format);
-	if (!ensure(Factory))
-	{
-		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to find AudioInfoFactory for format: %s"),
-			*InWaveProxy->GetPackageName().ToString(), *Format.ToString());
-		return false;
-	}
-
 	TUniquePtr<ICompressedAudioInfo> InfoInstance;
-	InfoInstance.Reset(Factory->Create());
+	InfoInstance.Reset(IAudioInfoFactoryRegistry::Get().Create(Format, InWaveProxy->GetFName()));
 
 	if (!ensure(InfoInstance.IsValid()))
 	{
-		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to create info from factory for for format: %s"), *InWaveProxy->GetPackageName().ToString(), *Format.ToString());
+		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyPlayer::InitializeDecoder: Failed to create CompressedAudioInfo for wave (package: %s). Unable to create info from factory for format: %s"), *InWaveProxy->GetPackageName().ToString(), *Format.ToString());
 		return false;
 	}
 
