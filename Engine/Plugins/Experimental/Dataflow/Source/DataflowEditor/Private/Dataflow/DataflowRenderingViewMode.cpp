@@ -23,6 +23,8 @@ namespace UE::Dataflow
 		return ELevelViewportType::LVT_Perspective;
 	}
 
+	////////////////////////////////////////////////////////////////////////////////////////////////
+
 	FName FDataflowConstruction2DViewMode::Name = FName("2DView");
 
 	FName FDataflowConstruction2DViewMode::GetName() const
@@ -40,6 +42,8 @@ namespace UE::Dataflow
 		return FText(LOCTEXT("2DViewTooltipText", "Default 2D View"));
 	}
 	
+	////////////////////////////////////////////////////////////////////////////////////////////////
+
 	FName FDataflowConstruction3DViewMode::Name = FName("3DView");
 
 	FName FDataflowConstruction3DViewMode::GetName() const
@@ -56,6 +60,8 @@ namespace UE::Dataflow
 	{
 		return FText(LOCTEXT("3DViewTooltipText", "Default 3D View"));
 	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////
 
 	FName FDataflowConstructionUVViewMode::Name = FName("UVView");
 
@@ -74,6 +80,25 @@ namespace UE::Dataflow
 		return FText(LOCTEXT("UVViewTooltipText", "UV/Texture Coordinate View"));
 	}
 
+	////////////////////////////////////////////////////////////////////////////////////////////////
+
+	FName FDataflowConstructionMaterialViewMode::Name = FName("MaterialView");
+
+	FName FDataflowConstructionMaterialViewMode::GetName() const
+	{
+		return Name;
+	}
+
+	FText FDataflowConstructionMaterialViewMode::GetButtonText() const
+	{
+		return FText(LOCTEXT("MaterialViewButtonText", "MaterialView"));
+	}
+
+	FText FDataflowConstructionMaterialViewMode::GetTooltipText() const
+	{
+		return FText(LOCTEXT("MaterialViewTooltipText", "Material View"));
+	}
+
 	//
 	// Factory
 	//
@@ -84,6 +109,7 @@ namespace UE::Dataflow
 		ViewModeMap.Add(FDataflowConstruction2DViewMode::Name, MakeUnique<FDataflowConstruction2DViewMode>());
 		ViewModeMap.Add(FDataflowConstruction3DViewMode::Name, MakeUnique<FDataflowConstruction3DViewMode>());
 		ViewModeMap.Add(FDataflowConstructionUVViewMode::Name, MakeUnique<FDataflowConstructionUVViewMode>());
+		ViewModeMap.Add(FDataflowConstructionMaterialViewMode::Name, MakeUnique<FDataflowConstructionMaterialViewMode>());
 	}
 
 	FRenderingViewModeFactory& FRenderingViewModeFactory::GetInstance()

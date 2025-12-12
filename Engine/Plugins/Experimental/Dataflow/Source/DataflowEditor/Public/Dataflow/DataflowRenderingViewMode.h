@@ -89,6 +89,16 @@ namespace UE::Dataflow
 		DATAFLOWEDITOR_API virtual FText GetTooltipText() const override;
 	};
 
+	class FDataflowConstructionMaterialViewMode : public FDataflowConstruction3DViewModeBase
+	{
+	public:
+		DATAFLOWEDITOR_API static FName Name;
+		virtual ~FDataflowConstructionMaterialViewMode() = default;
+	private:
+		DATAFLOWEDITOR_API virtual FName GetName() const override;
+		DATAFLOWEDITOR_API virtual FText GetButtonText() const override;
+		DATAFLOWEDITOR_API virtual FText GetTooltipText() const override;
+	};
 
 	//
 	// ViewMode registry/factory
