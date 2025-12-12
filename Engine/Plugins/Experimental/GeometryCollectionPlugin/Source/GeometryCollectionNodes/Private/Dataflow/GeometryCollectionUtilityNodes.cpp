@@ -11,6 +11,7 @@
 #include "GeometryCollection/GeometryCollectionConvexUtility.h"
 #include "GeometryCollection/Facades/CollectionHierarchyFacade.h"
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
+#include "GeometryCollectionToDynamicMesh.h"
 #include "Dataflow/DataflowDebugDrawInterface.h"
 #include "Dataflow/DataflowDebugDraw.h"
 #include "Dataflow/DataflowDynamicMeshDebugDrawMesh.h"
@@ -33,6 +34,7 @@ namespace UE::Dataflow
 	void GeometryCollectionUtilityNodes()
 	{
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMakeDataflowConvexDecompositionSettingsNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateNegativeSpaceSphereCovering);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateLeafConvexHullsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSimplifyConvexHullsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateNonOverlappingConvexHullsDataflowNode);
@@ -473,6 +475,7 @@ FGenerateClusterConvexHullsFromLeafHullsDataflowNode::FGenerateClusterConvexHull
 	RegisterInputConnection(&ErrorTolerance).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&OptionalSelectionFilter);
 	RegisterInputConnection(&bAllowMergingLeafHulls).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RequireNegativeSpaceCovering).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&bProtectNegativeSpace).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&TargetNumSamples).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&MinSampleSpacing).SetCanHidePin(true).SetPinIsHidden(true);
@@ -520,6 +523,13 @@ void FGenerateClusterConvexHullsFromLeafHullsDataflowNode::Evaluate(UE::Dataflow
 				NegativeSpaceSettings.bOnlyConnectedToHull = bOnlyConnectedToHull;
 				NegativeSpaceSettings.Sanitize();
 				bHasNegativeSpace = UE::FractureEngine::Convex::ComputeConvexHullsNegativeSpace(*GeomCollection, NegativeSpace, NegativeSpaceSettings, bHasSelectionFilter, SelectionArray);
+			}
+
+			const FDataflowSphereCovering& RequireCovering = GetValue(Context, &RequireNegativeSpaceCovering);
+			if (RequireCovering.Spheres.Num() > 0)
+			{
+				bHasNegativeSpace = true;
+				NegativeSpace.Append(RequireCovering.Spheres);
 			}
 
 			const int32 InConvexCount = GetValue(Context, &ConvexCount);
@@ -598,6 +608,103 @@ void FGenerateClusterConvexHullsFromLeafHullsDataflowNode::DebugDraw(UE::Dataflo
 
 /* --------------------------------------------------------------------------------------------------------------------------- */
 
+FCreateNegativeSpaceSphereCovering::FCreateNegativeSpaceSphereCovering(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&OptionalSelectionFilter);
+	RegisterInputConnection(&TargetNumSamples).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinSampleSpacing).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&NegativeSpaceTolerance).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&MinRadius).SetCanHidePin(true).SetPinIsHidden(true);
+
+	RegisterOutputConnection(&SphereCovering);
+}
+
+void FCreateNegativeSpaceSphereCovering::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&SphereCovering))
+	{
+		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		FDataflowSphereCovering ResultSphereCovering;
+
+		UE::Geometry::FNegativeSpaceSampleSettings NegativeSpaceSettings;
+		NegativeSpaceSettings.TargetNumSamples = GetValue(Context, &TargetNumSamples);
+		NegativeSpaceSettings.MinRadius = GetValue(Context, &MinRadius);
+		NegativeSpaceSettings.ReduceRadiusMargin = GetValue(Context, &NegativeSpaceTolerance);
+		NegativeSpaceSettings.MinSpacing = GetValue(Context, &MinSampleSpacing);
+		NegativeSpaceSettings.SampleMethod = ConvertNegativeSpaceSampleMethodDataflowEnum(SampleMethod);
+		NegativeSpaceSettings.bRequireSearchSampleCoverage = bRequireSearchSampleCoverage;
+		NegativeSpaceSettings.bOnlyConnectedToHull = bOnlyConnectedToHull;
+		NegativeSpaceSettings.Sanitize();
+
+		FDataflowTransformSelection InTransformSelection = GetValue(Context, &OptionalSelectionFilter);
+
+		// If optional selection input not connected select everything by default
+		if (!IsConnected(&OptionalSelectionFilter))
+		{
+			InTransformSelection.InitializeFromCollection(InCollection, true);
+		}
+		if (InTransformSelection.AnySelected())
+		{
+			TArray<int32> TransformSelectionArray = InTransformSelection.AsArray();
+
+			GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(InCollection);
+			Chaos::Facades::FCollectionHierarchyFacade HierarchyFacade(InCollection);
+			TArray<int32> LeafSelectionArray = TransformSelectionArray;
+			SelectionFacade.ConvertSelectionToRigidNodes(LeafSelectionArray);
+
+			UE::Geometry::FGeometryCollectionToDynamicMeshes CollectionToMeshes;
+			UE::Geometry::FGeometryCollectionToDynamicMeshes::FToMeshOptions ToMeshOptions;
+			ToMeshOptions.bWeldVertices = false;
+			ToMeshOptions.bSaveIsolatedVertices = false;
+			if (CollectionToMeshes.InitFromTransformSelection(InCollection, LeafSelectionArray, ToMeshOptions)
+				&& !CollectionToMeshes.Meshes.IsEmpty())
+			{
+				UE::Geometry::FDynamicMesh3 CombinedMesh = MoveTemp(*CollectionToMeshes.Meshes[0].Mesh);
+				for (int32 MeshIdx = 1; MeshIdx < CollectionToMeshes.Meshes.Num(); ++MeshIdx)
+				{
+					CombinedMesh.AppendWithOffsets(*CollectionToMeshes.Meshes[MeshIdx].Mesh);
+				}
+
+				UE::Geometry::FDynamicMeshAABBTree3 Tree(&CombinedMesh, true);
+				UE::Geometry::TFastWindingTree<UE::Geometry::FDynamicMesh3> Winding(&Tree, true);
+				constexpr bool bHasFlippedTriangles = false;
+				ResultSphereCovering.Spheres.AddNegativeSpace(Winding, NegativeSpaceSettings, bHasFlippedTriangles);
+			}
+		}
+
+		SetValue(Context, MoveTemp(ResultSphereCovering), &SphereCovering);
+	}
+}
+
+#if WITH_EDITOR
+bool FCreateNegativeSpaceSphereCovering::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return ViewModeName == UE::Dataflow::FDataflowConstruction3DViewMode::Name;
+}
+
+void FCreateNegativeSpaceSphereCovering::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const
+{
+	using namespace UE::Geometry;
+
+	if ((DebugDrawParameters.bNodeIsSelected || DebugDrawParameters.bNodeIsPinned))
+	{
+		if (SphereCoveringDebugDrawRenderSettings.bDisplaySphereCovering)
+		{
+			if (const FDataflowOutput* SphereCoveringOutput = FindOutput(&SphereCovering))
+			{
+				const FDataflowSphereCovering& OutSpheres = SphereCoveringOutput->GetValue(Context, SphereCovering);
+
+				UE::Dataflow::Convex::SphereCoveringDebugDrawProc(DataflowRenderingInterface, OutSpheres, SphereCoveringDebugDrawRenderSettings);
+			}
+		}
+	}
+}
+#endif
+
+/* --------------------------------------------------------------------------------------------------------------------------- */
+
 FGenerateClusterConvexHullsFromChildrenHullsDataflowNode::FGenerateClusterConvexHullsFromChildrenHullsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
@@ -606,6 +713,7 @@ FGenerateClusterConvexHullsFromChildrenHullsDataflowNode::FGenerateClusterConvex
 	RegisterInputConnection(&ErrorTolerance).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&OptionalSelectionFilter);
 	RegisterInputConnection(&bAllowMergingLeafHulls).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RequireNegativeSpaceCovering).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&bProtectNegativeSpace).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&TargetNumSamples).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&MinSampleSpacing).SetCanHidePin(true).SetPinIsHidden(true);
@@ -653,6 +761,13 @@ void FGenerateClusterConvexHullsFromChildrenHullsDataflowNode::Evaluate(UE::Data
 				NegativeSpaceSettings.bOnlyConnectedToHull = bOnlyConnectedToHull;
 				NegativeSpaceSettings.Sanitize();
 				bHasNegativeSpace = UE::FractureEngine::Convex::ComputeConvexHullsNegativeSpace(*GeomCollection, NegativeSpace, NegativeSpaceSettings, bHasSelectionFilter, SelectionArray);
+			}
+
+			const FDataflowSphereCovering& RequireCovering = GetValue(Context, &RequireNegativeSpaceCovering);
+			if (RequireCovering.Spheres.Num() > 0)
+			{
+				bHasNegativeSpace = true;
+				NegativeSpace.Append(RequireCovering.Spheres);
 			}
 
 			const int32 InConvexCount = GetValue(Context, &ConvexCount);
@@ -739,6 +854,7 @@ FMergeConvexHullsDataflowNode::FMergeConvexHullsDataflowNode(const UE::Dataflow:
 	RegisterInputConnection(&ErrorTolerance).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&OptionalSelectionFilter);
 	RegisterInputConnection(&bProtectNegativeSpace).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RequireNegativeSpaceCovering).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&TargetNumSamples).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&MinSampleSpacing).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&NegativeSpaceTolerance).SetCanHidePin(true).SetPinIsHidden(true);
@@ -905,6 +1021,12 @@ void FMergeConvexHullsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 		if (bInProtectNegativeSpace && !bComputeNegativeSpacePerBone)
 		{
 			bHasPrecomputedNegativeSpace = UE::FractureEngine::Convex::ComputeConvexHullsNegativeSpace(InCollection, NegativeSpace, NegativeSpaceSettings, bHasSelectionFilter, SelectionArray, false);
+		}
+		const FDataflowSphereCovering& RequireCovering = GetValue(Context, &RequireNegativeSpaceCovering);
+		if (RequireCovering.Spheres.Num() > 0)
+		{
+			bHasPrecomputedNegativeSpace = true;
+			NegativeSpace.Append(RequireCovering.Spheres);
 		}
 
 		const int32 InMaxConvexCount = GetValue(Context, &MaxConvexCount);

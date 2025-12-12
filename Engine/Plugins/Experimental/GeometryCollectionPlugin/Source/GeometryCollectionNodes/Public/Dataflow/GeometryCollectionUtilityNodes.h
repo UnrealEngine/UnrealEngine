@@ -358,6 +358,75 @@ enum class ENegativeSpaceSampleMethodDataflowEnum : uint8
 
 /**
  *
+ * Generates a negative space sphere covering for a given geometry collection or subset of bones in the collection
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FCreateNegativeSpaceSphereCovering : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FCreateNegativeSpaceSphereCovering, "CreateNegativeSpaceSphereCovering", "GeometryCollection|Utilities", "")
+
+private:
+	UPROPERTY(meta = (DataflowInput))
+	FManagedArrayCollection Collection;
+
+	UPROPERTY(meta = (DataflowOutput))
+	FDataflowSphereCovering SphereCovering;
+
+	/** Optional transform selection -- if not provided, covering for all leaf geometry will be computed. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowTransformSelection OptionalSelectionFilter;
+
+
+	/** Method to use to find and sample negative space */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace)
+	ENegativeSpaceSampleMethodDataflowEnum SampleMethod = ENegativeSpaceSampleMethodDataflowEnum::NavigableVoxelSearch;
+
+	/** Whether to require that all candidate locations identified by Voxel Search are covered by negative space samples, up to the specified Min Sample Spacing. Only applies to Voxel Search. */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (EditCondition = "SampleMethod != ENegativeSpaceSampleMethodDataflowEnum::Uniform"))
+	bool bRequireSearchSampleCoverage = true;
+
+	/** When performing Voxel Search, only look for negative space that is connected out to the convex hull. This removes inaccessable internal negative space from consideration. Only applies to Voxel Search. */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (EditCondition = "SampleMethod != ENegativeSpaceSampleMethodDataflowEnum::Uniform"))
+	bool bOnlyConnectedToHull = true;
+
+	/** Approximate number of spheres to consider when covering negative space. Only applicable with the Uniform Sample Method or if Require Search Sample Coverage is disabled. */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput, ClampMin = 1, EditCondition = "SampleMethod == ENegativeSpaceSampleMethodDataflowEnum::Uniform || !bRequireSearchSampleCoverage"))
+	int32 TargetNumSamples = 50;
+
+	/** Minimum desired spacing between spheres; if > 0, will attempt not to place sphere centers closer than this */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput, ClampMin = 0, Units = cm))
+	double MinSampleSpacing = 0.0;
+
+	/** Amount of space to leave between input geometry and protected negative space */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput, ClampMin = .01, UIMin = .1, Units = cm))
+	double NegativeSpaceTolerance = 2.0;
+
+	/** Spheres smaller than this are not included in the negative space */
+	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput, ClampMin = 0, Units = cm))
+	double MinRadius = 10.0;
+
+	UPROPERTY(EditAnywhere, Category = "Debug Draw - Sphere Covering", meta = (ShowOnlyInnerProperties))
+	FDataflowNodeSphereCoveringDebugDrawSettings SphereCoveringDebugDrawRenderSettings;
+
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+#if WITH_EDITOR
+	virtual bool CanDebugDraw() const override
+	{
+		return true;
+	}
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
+
+public:
+	FCreateNegativeSpaceSphereCovering(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ *
  * Generates cluster convex hulls for leafs hulls
  *
  */
@@ -411,7 +480,11 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Convex", meta = (DataflowInput))
 	bool bAllowMergingLeafHulls = false;
 
-	/** Whether to use a sphere cover to define negative space that should not be covered by convex hulls */
+	/** Negative space that must be used. Applies in addition to any automatically-detected covering added via bProtectNegativeSpace. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowSphereCovering RequireNegativeSpaceCovering;
+
+	/** Whether to generate a sphere cover to define negative space that should not be covered by convex hulls */
 	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput))
 	bool bProtectNegativeSpace = false;
 
@@ -524,7 +597,11 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Convex", meta = (DataflowInput))
 	bool bAllowMergingLeafHulls = false;
 
-	/** Whether to use a sphere cover to define negative space that should not be covered by convex hulls */
+	/** Negative space that must be used. Applies in addition to any automatically-detected covering added via bProtectNegativeSpace. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowSphereCovering RequireNegativeSpaceCovering;
+
+	/** Whether to generate a sphere cover to define negative space that should not be covered by convex hulls */
 	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput))
 	bool bProtectNegativeSpace = false;
 
@@ -699,7 +776,11 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Convex", meta = (Units = cm, EditCondition = "MergeProximityFilter != EConvexHullProximityFilter::None"))
 	float MergeProximityDistanceThreshold = .1f;
 
-	/** Whether to use a sphere cover to define negative space that should not be covered by convex hulls */
+	/** Negative space that must be used. Applies in addition to any automatically-detected covering added via bProtectNegativeSpace. */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowSphereCovering RequireNegativeSpaceCovering;
+
+	/** Whether to generate a sphere cover to define negative space that should not be covered by convex hulls */
 	UPROPERTY(EditAnywhere, Category = NegativeSpace, meta = (DataflowInput))
 	bool bProtectNegativeSpace = false;
 
