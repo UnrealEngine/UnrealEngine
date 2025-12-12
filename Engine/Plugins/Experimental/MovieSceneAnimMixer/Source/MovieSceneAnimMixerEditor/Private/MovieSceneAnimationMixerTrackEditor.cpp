@@ -29,6 +29,7 @@
 #include "SequencerUtilities.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Images/SImage.h"
+#include "MVVM/AnimationMixerTrackModel.h"
 
 #define LOCTEXT_NAMESPACE "MovieSceneAnimationMixerTrackEditor"
 
@@ -547,7 +548,7 @@ TSharedPtr<SWidget> FAnimationMixerTrackEditor::BuildOutlinerColumnWidget(const 
 	if (ColumnName == FCommonOutlinerNames::Edit)
 	{
 		// Only show target combo on the track itself, not on layers
-		if (TViewModelPtr<ITrackExtension> TrackModel = Params.ViewModel.ImplicitCast())
+		if (TViewModelPtr<FAnimationMixerTrackModel> TrackModel = Params.ViewModel.ImplicitCast())
 		{
 			if (UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(TrackModel->GetTrack()))
 			{

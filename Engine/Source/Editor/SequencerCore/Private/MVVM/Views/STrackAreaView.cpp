@@ -426,7 +426,28 @@ void STrackAreaView::UpdateHoverStates( const FGeometry& MyGeometry, const FPoin
 
 	// Set the node that we are hovering
 	TViewModelPtr<IOutlinerExtension> NewHoveredItem = PinnedOutliner->HitTestNode(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()).Y);
+
 	TSharedPtr<FOutlinerViewModel> OutlinerModel = PinnedOutliner->GetOutlinerModel();
+
+	bool bHoveredItemChanging = OutlinerModel && (NewHoveredItem != OutlinerModel->GetHoveredItem());
+	// Suppress hover for items outside the drag owner's track during section drag
+	if (bHoveredItemChanging && NewHoveredItem && ViewModel)
+	{
+		if (ISequencerEditTool* EditTool = ViewModel->GetEditTool())
+		{
+			if (ISequencerEditToolDragOperation* DragOp = EditTool->GetCurrentDragOperation())
+			{
+				if (TSharedPtr<FViewModel> DragOwner = DragOp->GetDragOwnerTrackModel())
+				{
+					if (!DragOwner->IsAncestorOf(NewHoveredItem.AsModel(), /*bIncludeThis*/ true))
+					{
+						NewHoveredItem = nullptr;
+					}
+				}
+			}
+		}
+	}
+
 	if (OutlinerModel)
 	{
 		OutlinerModel->SetHoveredItem(NewHoveredItem);

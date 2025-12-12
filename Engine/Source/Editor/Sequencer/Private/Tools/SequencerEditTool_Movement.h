@@ -42,6 +42,7 @@ public:
 	virtual FName GetIdentifier() const override;
 	virtual bool CanDeactivate() const override;
 	virtual TSharedPtr<UE::Sequencer::ITrackAreaHotspot> GetDragHotspot() const override;
+	virtual UE::Sequencer::ISequencerEditToolDragOperation* GetCurrentDragOperation() const override;
 
 protected:
 

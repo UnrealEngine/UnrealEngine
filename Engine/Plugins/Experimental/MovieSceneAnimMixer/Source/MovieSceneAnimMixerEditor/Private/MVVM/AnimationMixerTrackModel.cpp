@@ -25,6 +25,8 @@
 #include "MovieSceneSection.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
+#include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "Rendering/DrawElements.h"
 #include "MVVM/ViewModels/VirtualTrackArea.h"
 #include "Framework/Application/SlateApplication.h"
@@ -254,29 +256,80 @@ int32 FAnimationMixerTrackModel::OnPaintSectionDragPreview(
 	}
 
 	const FAnimMixerDropPreview& Preview = CachedPreview.GetValue();
-	const FTableRowStyle* RowStyle = &FCoreStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
 
-	const FSlateBrush* Brush = nullptr;
-	switch (Preview.Zone)
+	// Convert virtual coordinates to physical coordinates
+	FVector2D PhysicalTop = VirtualTrackArea.VirtualToPhysical(FVector2D(0.0f, Preview.VirtualTop));
+	FVector2D PhysicalBottom = VirtualTrackArea.VirtualToPhysical(FVector2D(0.0f, Preview.VirtualBottom));
+	float PhysicalHeight = PhysicalBottom.Y - PhysicalTop.Y;
+
+	if (Preview.Zone == FAnimMixerDropPreview::EZone::OntoLayer)
 	{
-		case FAnimMixerDropPreview::EZone::AboveLayer:
-			Brush = &RowStyle->DropIndicator_Above;
-			break;
-		case FAnimMixerDropPreview::EZone::BelowLayer:
-			Brush = &RowStyle->DropIndicator_Below;
-			break;
-		case FAnimMixerDropPreview::EZone::OntoLayer:
-			Brush = &RowStyle->DropIndicator_Onto;
-			break;
+		// Draw dashed outline around the section bounds (matching STrackAreaView drop target style)
+		FSlateColor DashColor = FStyleColors::AccentBlue;
+
+		const FSlateBrush* HorizontalBrush = FAppStyle::GetBrush("WideDash.Horizontal");
+		const FSlateBrush* VerticalBrush = FAppStyle::GetBrush("WideDash.Vertical");
+
+		// Calculate horizontal bounds from section frame range
+		float DropMinX = 0.f;
+		float DropMaxX = TrackAreaGeometry.GetLocalSize().X;
+
+		if (Preview.SectionFrameRange.HasLowerBound() && Preview.SectionFrameRange.HasUpperBound())
+		{
+			DropMinX = VirtualTrackArea.FrameToPixel(Preview.SectionFrameRange.GetLowerBoundValue());
+			DropMaxX = VirtualTrackArea.FrameToPixel(Preview.SectionFrameRange.GetUpperBoundValue());
+		}
+
+		float TrackPosition = PhysicalTop.Y;
+		float TrackHeight = PhysicalHeight;
+
+		// Top edge
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			LayerId,
+			TrackAreaGeometry.ToPaintGeometry(FVector2f(DropMaxX - DropMinX, HorizontalBrush->ImageSize.Y), FSlateLayoutTransform(FVector2f(DropMinX, TrackPosition))),
+			HorizontalBrush,
+			ESlateDrawEffect::None,
+			DashColor.GetSpecifiedColor());
+
+		// Bottom edge
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			LayerId,
+			TrackAreaGeometry.ToPaintGeometry(FVector2f(DropMaxX - DropMinX, HorizontalBrush->ImageSize.Y), FSlateLayoutTransform(FVector2f(DropMinX, TrackPosition + (TrackHeight - HorizontalBrush->ImageSize.Y)))),
+			HorizontalBrush,
+			ESlateDrawEffect::None,
+			DashColor.GetSpecifiedColor());
+
+		// Left edge
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			LayerId,
+			TrackAreaGeometry.ToPaintGeometry(FVector2f(VerticalBrush->ImageSize.X, TrackHeight), FSlateLayoutTransform(FVector2f(DropMinX, TrackPosition))),
+			VerticalBrush,
+			ESlateDrawEffect::None,
+			DashColor.GetSpecifiedColor());
+
+		// Right edge
+		FSlateDrawElement::MakeBox(
+			OutDrawElements,
+			LayerId,
+			TrackAreaGeometry.ToPaintGeometry(FVector2f(VerticalBrush->ImageSize.X, TrackHeight), FSlateLayoutTransform(FVector2f(DropMaxX - VerticalBrush->ImageSize.X, TrackPosition))),
+			VerticalBrush,
+			ESlateDrawEffect::None,
+			DashColor.GetSpecifiedColor());
+
+		LayerId++;
 	}
-
-	if (Brush)
+	else
 	{
-		// Convert virtual coordinates to physical coordinates
-		FVector2D PhysicalTop = VirtualTrackArea.VirtualToPhysical(FVector2D(0.0f, Preview.VirtualTop));
-		FVector2D PhysicalBottom = VirtualTrackArea.VirtualToPhysical(FVector2D(0.0f, Preview.VirtualBottom));
+		// AboveLayer/BelowLayer - use row-style drop indicators
+		const FTableRowStyle* RowStyle = &FCoreStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
 
-		float PhysicalHeight = PhysicalBottom.Y - PhysicalTop.Y;
+		const FSlateBrush* Brush = (Preview.Zone == FAnimMixerDropPreview::EZone::AboveLayer)
+			? &RowStyle->DropIndicator_Above
+			: &RowStyle->DropIndicator_Below;
+
 		FVector2D LocalSize(TrackAreaGeometry.GetLocalSize().X, PhysicalHeight);
 		FVector2D LocalPosition(0.0f, PhysicalTop.Y);
 
@@ -304,6 +357,20 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 	if (!Context.Section || !Context.DraggedSections || !MixerTrack)
 	{
 		return TOptional<FAnimMixerDropPreview>();
+	}
+
+	// Compute combined frame range of all dragged sections (for outline drawing)
+	TRange<FFrameNumber> DraggedSectionRange = TRange<FFrameNumber>::Empty();
+	for (UMovieSceneSection* Section : *Context.DraggedSections)
+	{
+		if (Section)
+		{
+			TRange<FFrameNumber> SectionRange = Section->GetRange();
+			if (!SectionRange.IsEmpty())
+			{
+				DraggedSectionRange = TRange<FFrameNumber>::Hull(DraggedSectionRange, SectionRange);
+			}
+		}
 	}
 
 	const TArray<TObjectPtr<UMovieSceneAnimationMixerLayer>>& Layers = MixerTrack->GetLayers();
@@ -337,7 +404,7 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 		else
 		{
 			// Within track - drop onto layer 0
-			return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, 0, TrackTop, TrackBottom };
+			return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, 0, TrackTop, TrackBottom, DraggedSectionRange };
 		}
 	}
 
@@ -378,11 +445,8 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 
 			if (LocalMouseY < ZoneBoundary)
 			{
-				// Top 25% zone
-				// Insert above is only allowed if:
-				// - This is the first layer (row 0) - always allowed as "new layer at top"
-				// - Ctrl is held - allows insertion between layers
-				if (CurrentRowIndex == 0 || bCtrlHeld)
+				// Top 25% zone- only use insertion drop zone in ctrl insertion case
+				if (bCtrlHeld)
 				{
 					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::AboveLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
 				}
@@ -394,16 +458,13 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 						// Can't drop onto child track - no preview
 						return TOptional<FAnimMixerDropPreview>();
 					}
-					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom, DraggedSectionRange };
 				}
 			}
 			else if (LocalMouseY > VirtualChildHeight - ZoneBoundary)
 			{
-				// Bottom 25% zone
-				// Insert below is only allowed if:
-				// - This is the last layer - always allowed as "new layer at bottom"
-				// - Ctrl is held - allows insertion between layers
-				if (CurrentRowIndex == LastLayerIndex || bCtrlHeld)
+				// Bottom 25% zone- only use insertion drop zones in ctrl insertion case
+				if (bCtrlHeld)
 				{
 					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::BelowLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
 				}
@@ -415,7 +476,7 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 						// Can't drop onto child track - no preview
 						return TOptional<FAnimMixerDropPreview>();
 					}
-					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom, DraggedSectionRange };
 				}
 			}
 			else
@@ -434,7 +495,7 @@ TOptional<FAnimMixerDropPreview> FAnimationMixerTrackModel::ComputeDropPreview(c
 				else
 				{
 					// Drop onto section layer
-					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom };
+					return FAnimMixerDropPreview{ FAnimMixerDropPreview::EZone::OntoLayer, CurrentRowIndex, VirtualChildTop, VirtualChildBottom, DraggedSectionRange };
 				}
 			}
 		}

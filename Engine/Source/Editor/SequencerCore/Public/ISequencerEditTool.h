@@ -16,6 +16,7 @@ namespace Sequencer
 
 struct ITrackAreaHotspot;
 class FVirtualTrackArea;
+class FViewModel;
 
 /**
  * Interface for drag and drop operations that are handled by edit tools in Sequencer.
@@ -56,6 +57,9 @@ public:
 	/** Override to implement drag-specific paint logic */
 	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const = 0;
 
+	/** Get the track model that owns this drag operation (for hover suppression). Returns nullptr if not applicable. */
+	virtual TSharedPtr<FViewModel> GetDragOwnerTrackModel() const { return nullptr; }
+
 public:
 
 	/** Virtual destructor. */
@@ -81,7 +85,8 @@ public:
 	virtual FName GetIdentifier() const = 0;
 	virtual bool CanDeactivate() const = 0;
 	virtual TSharedPtr<ITrackAreaHotspot> GetDragHotspot() const = 0;
-	
+	virtual ISequencerEditToolDragOperation* GetCurrentDragOperation() const { return nullptr; }
+
 public:
 
 	/** Virtual destructor. */

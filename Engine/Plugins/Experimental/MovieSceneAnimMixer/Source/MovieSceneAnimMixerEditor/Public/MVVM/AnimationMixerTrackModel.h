@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Misc/FrameNumber.h"
+#include "Math/Range.h"
 #include "MVVM/ViewModels/TrackModel.h"
 #include "MVVM/ViewModelPtr.h"
 
@@ -25,8 +27,9 @@ struct FAnimMixerDropPreview
 
 	EZone Zone = EZone::OntoLayer;
 	int32 TargetRowIndex = INDEX_NONE;
-	float VirtualTop = 0.0f;       
-	float VirtualBottom = 0.0f;    
+	float VirtualTop = 0.0f;
+	float VirtualBottom = 0.0f;
+	TRange<FFrameNumber> SectionFrameRange; 
 
 	bool operator==(const FAnimMixerDropPreview& Other) const
 	{

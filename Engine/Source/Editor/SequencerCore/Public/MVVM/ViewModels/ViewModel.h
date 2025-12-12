@@ -242,6 +242,25 @@ public:
 		return TParentModelIterator<T>(SharedThis(const_cast<FViewModel*>(this)), bIncludeThis);
 	}
 
+	/**
+	 * Returns true if this view model is an ancestor of the given view model.
+	 * @param InDescendant The potential descendant to check
+	 * @param bIncludeThis If true, returns true when InDescendant.Get() == this
+	 */
+	bool IsAncestorOf(const TSharedPtr<FViewModel>& InDescendant, bool bIncludeThis = false) const
+	{
+		TSharedPtr<FViewModel> Current = bIncludeThis ? InDescendant : (InDescendant ? InDescendant->WeakParent.Pin() : nullptr);
+		while (Current)
+		{
+			if (Current.Get() == this)
+			{
+				return true;
+			}
+			Current = Current->WeakParent.Pin();
+		}
+		return false;
+	}
+
 protected:
 
 	/** Chain a new children list to the existing children lists */

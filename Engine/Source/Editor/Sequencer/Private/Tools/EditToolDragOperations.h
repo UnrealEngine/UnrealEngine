@@ -178,6 +178,9 @@ public:
 	virtual void AddSnapTime(FFrameNumber SnapTime) override;
 	virtual void AddModel(TSharedPtr<UE::Sequencer::FViewModel> Model) override;
 
+	/* ISequencerEditToolDragOperation */
+	virtual TSharedPtr<UE::Sequencer::FViewModel> GetDragOwnerTrackModel() const override;
+
 protected:
 	/** Calculate the possible horizontal movement we can, constrained by sections running into things. */
 	TOptional<FFrameNumber> GetMovementDeltaX(const FPointerEvent& MouseEvent, FFrameTime MouseTime);
@@ -228,6 +231,9 @@ protected:
 
 	/** If the user is moving them via clicking on the Section then we'll allow vertical re-arranging, otherwise not. */
 	bool bAllowVerticalMovement;
+
+	/** Cached drag owner track model (computed in AddModel) */
+	TWeakPtr<UE::Sequencer::FViewModel> CachedDragOwnerTrackModel;
 
 protected:
 	void GetSections(TArray<UMovieSceneSection*>& OutSections) override { OutSections = Sections.Array(); }

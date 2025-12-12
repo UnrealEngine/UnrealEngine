@@ -732,7 +732,7 @@ void FMoveKeysAndSections::AddModel(TSharedPtr<UE::Sequencer::FViewModel> Model)
 		if (UMovieSceneSection* Section = SectionModel->GetSection())
 		{
 			Sections.Add(Section);
-	
+
 			if (UMovieScene* MovieScene = Section->GetTypedOuter<UMovieScene>())
 			{
 				// If the section is in a group, we also want to add the sections it is grouped with
@@ -753,7 +753,21 @@ void FMoveKeysAndSections::AddModel(TSharedPtr<UE::Sequencer::FViewModel> Model)
 	if (TSharedPtr<IDraggableTrackAreaExtension> DraggableItem = Model->CastThisShared<IDraggableTrackAreaExtension>())
 	{
 		DraggedItems.Add(DraggableItem);
+
+		// Cache the drag owner track model if not already set (used for hover suppression during drag)
+		if (!CachedDragOwnerTrackModel.IsValid())
+		{
+			if (TViewModelPtr<ISectionDragOwnerExtension> TrackExt = Model->FindAncestorOfType<ISectionDragOwnerExtension>(true))
+			{
+				CachedDragOwnerTrackModel = TrackExt.AsModel();
+			}
+		}
 	}
+}
+
+TSharedPtr<UE::Sequencer::FViewModel> FMoveKeysAndSections::GetDragOwnerTrackModel() const
+{
+	return CachedDragOwnerTrackModel.Pin();
 }
 
 void FMoveKeysAndSections::OnBeginDrag(const FPointerEvent& MouseEvent, FVector2D LocalMousePos, const UE::Sequencer::FVirtualTrackArea& VirtualTrackArea)

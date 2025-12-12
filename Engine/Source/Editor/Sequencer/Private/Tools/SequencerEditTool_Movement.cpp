@@ -618,3 +618,8 @@ TSharedPtr<UE::Sequencer::ITrackAreaHotspot> FSequencerEditTool_Movement::GetDra
 {
 	return DelayedDrag.IsSet() ? DelayedDrag->Hotspot : nullptr;
 }
+
+UE::Sequencer::ISequencerEditToolDragOperation* FSequencerEditTool_Movement::GetCurrentDragOperation() const
+{
+	return DragOperation.Get();
+}
