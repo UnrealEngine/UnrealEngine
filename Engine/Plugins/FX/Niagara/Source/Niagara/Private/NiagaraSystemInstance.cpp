@@ -1730,7 +1730,7 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Error, TEXT("A data interface currently in use by an System has been destroyed."));
+			UE_LOG(LogNiagara, Error, TEXT("A data interface currently in use by '%s' has been destroyed."), *GetNameSafe(System));
 			bDataInterfacesInitialized = false;
 		}
 	}
