@@ -167,7 +167,13 @@ namespace UnrealBuildTool
 					if (!WarnedKeys.Contains(Key))
 					{
 						WarnedKeys.Add(Key);
-						Log.Logger.LogWarning($"DEPRECATION: '{Key}', {Context}, has been deprecated. Using '{Remapped}' instead. It is recommended you update your .ini files as soon as possible, and replace {Key} with {Remapped}");
+						Log.Logger.LogWarning(
+							"DEPRECATION: '{Key}', {Context}, has been deprecated. Using '{Remapped}' instead. It is recommended you update your .ini files as soon as possible, and replace {Key} with {Remapped}",
+							Key,
+							Context,
+							Remapped,
+							Key,
+							Remapped);
 					}
 					return Remapped;
 				}

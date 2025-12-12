@@ -379,7 +379,7 @@ namespace UnrealBuildTool
 			Arguments.ApplyTo(this);
 
 			Logger.LogInformation($"====================================================");
-			Logger.LogInformation($"Running IWYU. {(bWrite ? "" : "(Preview mode. Add -Write to write modifications to files)")}");
+			Logger.LogInformation("Running IWYU. {PreviewMode}", bWrite ? "" : "(Preview mode. Add -Write to write modifications to files)");
 			Logger.LogInformation($"====================================================");
 
 			// Fixup the log path if it wasn't overridden by a config file
@@ -407,7 +407,7 @@ namespace UnrealBuildTool
 
 			if (TargetDescriptors.Count != 1)
 			{
-				Logger.LogError($"IWYUMode can only handle command lines that produce one target (Cmdline: {Arguments})");
+				Logger.LogError("IWYUMode can only handle command lines that produce one target (Cmdline: {CommandLine})", Arguments);
 				return 0;
 			}
 
@@ -421,7 +421,7 @@ namespace UnrealBuildTool
 				{
 					if (!String.Equals(OnlyModuleName, ModuleToUpdateName, StringComparison.OrdinalIgnoreCase))
 					{
-						Logger.LogError($"ModuleToUpdate '{ModuleToUpdateName}' was not in list of specified modules: {String.Join(", ", TargetDescriptors[0].OnlyModuleNames)}");
+						Logger.LogError("ModuleToUpdate '{ModuleToUpdate}' was not in list of specified modules: {Modules}", ModuleToUpdateName, String.Join(", ", TargetDescriptors[0].OnlyModuleNames));
 						return -1;
 					}
 				}
@@ -455,7 +455,7 @@ namespace UnrealBuildTool
 			{
 				using ITimelineEvent _ = Timeline.ScopeEvent("CreatingTargets");
 				// Create target to be able to traverse all existing modules
-				Logger.LogInformation($"Creating BuildTarget for {TargetName}...");
+				Logger.LogInformation("Creating BuildTarget for {Target}...", TargetName);
 				UEBuildTarget Target = UEBuildTarget.Create(TargetDescriptors[0], BuildConfiguration, Logger);
 
 				if (TargetDescriptors[0].Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
@@ -475,7 +475,7 @@ namespace UnrealBuildTool
 					UEModuleToUpdate = Target.GetModuleByName(ModuleToUpdateName);
 					if (UEModuleToUpdate == null)
 					{
-						Logger.LogError($"Can't find module with name {ModuleToUpdateName}");
+						Logger.LogError("Can't find module with name {ModuleToUpdate}", ModuleToUpdateName);
 						return -1;
 					}
 				}
@@ -605,11 +605,14 @@ namespace UnrealBuildTool
 					{
 						ValidPaths.Add(Path);
 					}
-					Logger.LogInformation($"Will update files matching {PathToUpdate}. Note, path is case sensitive");
+					Logger.LogInformation("Will update files matching {PathToUpdate}. Note, path is case sensitive", PathToUpdate);
 				}
 				else
 				{
-					Logger.LogInformation($"Will update {ModulesToUpdateCount} module(s) using IWYU. ({ModulesSkippedCount} skipped because of bEnforceIWYU=false)...");
+					Logger.LogInformation(
+						"Will update {ModulesToUpdateCount} module(s) using IWYU. ({ModulesSkippedCount} skipped because of bEnforceIWYU=false)...",
+						ModulesToUpdateCount,
+						ModulesSkippedCount);
 				}
 			}
 
@@ -625,7 +628,7 @@ namespace UnrealBuildTool
 				{
 					string TocName = TargetName + ".txt";
 					FileReference TocReference = FileReference.Combine(Unreal.EngineDirectory, "Intermediate", "IWYU", TocName);
-					Logger.LogInformation($"Reading TOC from {TocReference.FullName}...");
+					Logger.LogInformation("Reading TOC from {TOCPath}...", TocReference.FullName);
 					if (FileReference.Exists(TocReference))
 					{
 						TocContent = FileReference.ReadAllLines(TocReference).ToList();
@@ -693,14 +696,14 @@ namespace UnrealBuildTool
 				}
 
 				// First parse all iwyu files and add main entry to lookup (that is the last entry in each file)
-				Logger.LogInformation($"Parsing {TocContent.Count} .iwyu files...");
+				Logger.LogInformation("Parsing {IWYUFileCount} .iwyu files...", TocContent.Count);
 				using ITimelineEvent parsingIwyu = Timeline.ScopeEvent("ParsingIwyu");
 				Parallel2.ForEach(TocContent, (IWYUFilePath) =>
 				{
 					string? JsonContent = File.ReadAllText(IWYUFilePath);
 					if (JsonContent == null)
 					{
-						Logger.LogError($"Failed to read file {IWYUFilePath}");
+						Logger.LogError("Failed to read file {IWYUFilePath}", IWYUFilePath);
 						Interlocked.Exchange(ref ReadSuccess, 0);
 						return;
 					}
@@ -731,7 +734,7 @@ namespace UnrealBuildTool
 						{
 							if (!Infos.TryAdd(mainInfo.File, mainInfo))
 							{
-								Logger.LogError($"Found {mainInfo.File} multiple times");
+								Logger.LogError("Found {IWYUFilePath} multiple times", mainInfo.File);
 								Interlocked.Exchange(ref ReadSuccess, 0);
 								return;
 							}
@@ -739,7 +742,7 @@ namespace UnrealBuildTool
 					}
 					catch (Exception e)
 					{
-						Logger.LogError($"Failed to parse json {IWYUFilePath}: {e.Message} - File will be deleted");
+						Logger.LogError(e, "Failed to parse json {IWYUFilePath}: {Message} - File will be deleted", IWYUFilePath, e.Message);
 						//File.Delete(IWYUFilePath);
 						Interlocked.Exchange(ref ReadSuccess, 0);
 						return;
@@ -1036,7 +1039,7 @@ namespace UnrealBuildTool
 				}
 			}
 			*/
-			Logger.LogInformation($"Found {Infos.Count} IWYU entries...");
+			Logger.LogInformation("Found {IWYUEntryCount} IWYU entries...", Infos.Count);
 
 			Logger.LogInformation($"Resolving Includes...");
 			using ITimelineEvent resolvingIncludes = Timeline.ScopeEvent("ResolvingIncludes");
@@ -1182,13 +1185,13 @@ namespace UnrealBuildTool
 			int InfosCount = Infos.Count;
 			Logger.LogInformation($"Parsing included headers not supporting being compiled...");
 			ParseSkippedHeaders(SkippedHeaders, Infos, PathToModule, NameToModule);
-			Logger.LogInformation($"Added {Infos.Count - InfosCount} more read-only IWYU entries...");
+			Logger.LogInformation("Added {IWYUEntryCount} more read-only IWYU entries...", Infos.Count - InfosCount);
 
 			foreach ((IWYUInfo Info, IWYUInfo From) in IncludedInsideDecl)
 			{
 				if (Info.IncludesSeenInFile.Count != 0) // Remove include in ScriptSerialization.h and remove this check
 				{
-					Logger.LogWarning($"{Info.File} - Included inside declaration in {From.File} but has includes itself.");
+					Logger.LogWarning("{IWYUFilePath} - Included inside declaration in {FromIWYUFilePath} but has includes itself.", Info.File, From.File);
 				}
 				Info.Includes.Clear();
 				Info.ForwardDeclarations.Clear();
@@ -1296,11 +1299,11 @@ namespace UnrealBuildTool
 				{
 					if (info.File.Contains(PrintInfo, StringComparison.OrdinalIgnoreCase))
 					{
-						Logger.LogInformation($"--- {info.File} ---");
+						Logger.LogInformation("--- {IWYUFilePath} ---", info.File);
 						Logger.LogInformation($"  Transitive includes");
 						foreach (KeyValuePair<string, string> i in info.TransitiveIncludes)
 						{
-							Logger.LogInformation($"    {i.Key}");
+							Logger.LogInformation("    {TransitiveInclude}", i.Key);
 						}
 						found = true;
 					}
@@ -1310,7 +1313,7 @@ namespace UnrealBuildTool
 					return 0;
 				}
 
-				Logger.LogError($"PrintInfo file not found ({PrintInfo})");
+				Logger.LogError("PrintInfo file not found ({PrintInfoPath})", PrintInfo);
 				return 1;
 			}
 
@@ -1771,7 +1774,7 @@ namespace UnrealBuildTool
 					if (ErrorOnMoreIncludes)
 					{
 						Interlocked.Exchange(ref ProcessSuccess, 0);
-						Logger.LogError($"{Info.File} - Found special include using macro and did not expect more includes in this file");
+						Logger.LogError("{IWYUFilePath} - Found special include using macro and did not expect more includes in this file", Info.File);
 						return;
 					}
 
@@ -2149,7 +2152,7 @@ namespace UnrealBuildTool
 				}
 				catch (IWYUUnsupportedFormattingException ex)
 				{
-					Logger.LogError(ex, ex.Message);
+					Logger.LogError(ex, "{Message}", ex.Message);
 					Interlocked.Exchange(ref ProcessSuccess, 0);
 				}
 				catch (Exception ex)
@@ -2165,7 +2168,11 @@ namespace UnrealBuildTool
 				return -1;
 			}
 
-			Logger.LogInformation($"Parsed {FilesParseCount} and updated {UpdatedFiles.Count} files (Found {OutOfDateCount} .iwyu files out of date)");
+			Logger.LogInformation(
+				"Parsed {FilesParseCount} and updated {UpdatedFilesCount} files (Found {OutOfDateCount} .iwyu files out of date)",
+				FilesParseCount,
+				UpdatedFiles.Count,
+				OutOfDateCount);
 
 			// Wooohoo, all files are up-to-date
 			if (UpdatedFiles.Count == 0)
@@ -2213,7 +2220,7 @@ namespace UnrealBuildTool
 					if (P4Process.ExitCode != 0)
 					{
 						P4Success = false;
-						Logger.LogError($"p4 edit failed - {P4Process.StartInfo.Arguments}");
+						Logger.LogError("p4 edit failed - {P4Arguments}", P4Process.StartInfo.Arguments);
 					}
 					P4Process.Close();
 				}
@@ -2236,11 +2243,11 @@ namespace UnrealBuildTool
 				{
 					// Check out files in batches. This can go quite crazy if there are lots of files.
 					// Should probably revisit this code to prevent 100s of p4 processes to start at once
-					Logger.LogInformation($"Opening {ReadOnlyFileInfos.Count} files for edit in P4... ({SkippedCount} files skipped)");
+					Logger.LogInformation("Opening {ReadOnlyCount} files for edit in P4... ({SkippedCount} files skipped)", ReadOnlyFileInfos.Count, SkippedCount);
 					int ShowCount = 8;
 					foreach (IWYUInfo Info in ReadOnlyFileInfos)
 					{
-						Logger.LogInformation($"   edit {Info.File}");
+						Logger.LogInformation("   edit {IWYUFilePath}", Info.File);
 						if (--ShowCount == 0)
 						{
 							break;
@@ -2248,7 +2255,7 @@ namespace UnrealBuildTool
 					}
 					if (ReadOnlyFileInfos.Count > 5)
 					{
-						Logger.LogInformation($"   ... and {ReadOnlyFileInfos.Count - 5} more.");
+						Logger.LogInformation("   ... and {RemainingReadOnlyCount} more.", ReadOnlyFileInfos.Count - 5);
 					}
 
 					StringBuilder P4Arguments = new();
@@ -2280,7 +2287,7 @@ namespace UnrealBuildTool
 			}
 
 			bool WriteSuccess = true;
-			Logger.LogInformation($"Writing {UpdatedFiles.Count - SkippedCount} files to disk...");
+			Logger.LogInformation("Writing {WriteCount} files to disk...", UpdatedFiles.Count - SkippedCount);
 
 			foreach ((IWYUInfo Info, List<string> NewLines) in UpdatedFiles)
 			{
@@ -2295,7 +2302,7 @@ namespace UnrealBuildTool
 				}
 				catch (Exception e)
 				{
-					Logger.LogError($"Failed to write {Info.File}: {e.Message} - File will be reverted");
+					Logger.LogError("Failed to write {IWYUFilePath}: {Message} - File will be reverted", Info.File, e.Message);
 					SkippedFiles.Add(Info.Source!); // In case other entries from same file is queued
 
 					AddP4Process($"revert {String.Join(' ', Info.Source!.Files.Select(f => f.File))}");
@@ -2478,7 +2485,7 @@ namespace UnrealBuildTool
 			int PrintCount = 20;
 
 			Logger.LogInformation("");
-			Logger.LogInformation($"Top {PrintCount} most reduction in bytes parsed by compiler frontend");
+			Logger.LogInformation("Top {PrintCount} most reduction in bytes parsed by compiler frontend", PrintCount);
 			Logger.LogInformation("----------------------------------------------------------");
 			int End = Math.Min(20, ByteSizeDiffList.Count);
 
@@ -2501,7 +2508,13 @@ namespace UnrealBuildTool
 
 				float Percent = 100.0f - (((float)OptimizedSize) / (OptimizedSize + Saved) * 100.0f);
 				string Name = Path.GetFileName(File.File);
-				Logger.LogInformation($"{Name.PadRight(LongestName)}   {PrettySize(OptimizedSize + Saved).PadRight(8)} -> {PrettySize(OptimizedSize).PadRight(8)}  (Saved {PrettySize(Saved).PadRight(7)} or {Percent:0.0}%)");
+				Logger.LogInformation(
+					"{PaddedIWYUFilePath}   {OriginalSize} -> {OptimizedSize}  (Saved {SavedBytes} or {Percent:0.0}%)",
+					Name.PadRight(LongestName),
+					PrettySize(OptimizedSize + Saved).PadRight(8),
+					PrettySize(OptimizedSize).PadRight(8),
+					PrettySize(Saved).PadRight(7),
+					Percent);
 			}
 			Logger.LogInformation("");
 
@@ -2509,7 +2522,7 @@ namespace UnrealBuildTool
 			Directory.CreateDirectory(iwyuDir.FullName);
 			string resultFile = DirectoryReference.Combine(iwyuDir, "CompareToplist.txt").FullName;
 			File.WriteAllLines(resultFile, ByteSizeDiffList.Take(200).Select(Item => Item.Item2.File));
-			Logger.LogInformation($"Sorted top list written to {resultFile} (Can be used as input to -PathToUpdateFile=<file>)");
+			Logger.LogInformation("Sorted top list written to {ResultPath} (Can be used as input to -PathToUpdateFile=<file>)", resultFile);
 			return 0;
 		}
 	}

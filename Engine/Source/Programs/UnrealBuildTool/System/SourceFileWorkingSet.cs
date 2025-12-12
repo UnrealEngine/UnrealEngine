@@ -139,7 +139,7 @@ namespace UnrealBuildTool
 			}
 			catch
 			{
-				Logger.LogInformation($"Failed to start git process using command line {GitPath} {Arguments}");
+				Logger.LogInformation("Failed to start git process using command line {GitPath} {Arguments}", GitPath, Arguments);
 				BackgroundProcess.Dispose();
 				BackgroundProcess = null;
 			}

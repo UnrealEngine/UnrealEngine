@@ -208,7 +208,7 @@ namespace UnrealBuildTool
 										Dependencies.Append(" -> ");
 									}
 								}
-								Logger.LogInformation($"   {Dependencies}");
+								Logger.LogInformation("   {Dependencies}", Dependencies);
 							}
 						}
 					}

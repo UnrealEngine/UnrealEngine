@@ -408,7 +408,7 @@ namespace UnrealBuildTool
 										Logger.LogInformation("  <VCProjectFileGenerator>\r\n    <Version>{ProposedFormat}</Version>\r\n  </VCProjectFileGenerator>", Settings.ProjectFileFormat);
 										Settings.ProjectFileFormat = ProposedFormat;
 									}
-									Logger.LogInformation(String.Empty);
+									Logger.LogInformation("");
 								}
 							}
 						}

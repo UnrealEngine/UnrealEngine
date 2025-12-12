@@ -150,7 +150,7 @@ namespace UnrealBuildTool
 
 				bool bCertTimeIsValid = (EffectiveDate < Now) && (ExpirationDate > Now);
 				string CertLine = String.Format("CERTIFICATE-Name:{0},Validity:{1},StartDate:{2},EndDate:{3}", GetFriendlyNameFromCert(TestCert), bCertTimeIsValid ? "VALID" : "EXPIRED", EffectiveDate.ToString("o"), ExpirationDate.ToString("o"));
-				Log.Logger.LogInformation(CertLine);
+				Log.Logger.LogInformation("{Certificate}", CertLine);
 				Certs.Add(CertLine);
 			}
 			return Certs;
@@ -643,7 +643,7 @@ namespace UnrealBuildTool
 
 					if (!File.Exists(SourceName))
 					{
-						_logger?.LogInformation("Failed to find " + CodeSigningConfig.Program_GameName + "-Info.plist. Please create new .plist or copy a base .plist from a provided game sample.");
+						_logger?.LogInformation("Failed to find {GameName}-Info.plist. Please create new .plist or copy a base .plist from a provided game sample.", CodeSigningConfig.Program_GameName);
 					}
 				}
 			}
@@ -661,7 +661,7 @@ namespace UnrealBuildTool
 
 			if (File.Exists(SourceName))
 			{
-				_logger?.LogInformation(" ... reading source .plist: " + SourceName);
+				_logger?.LogInformation(" ... reading source .plist: {PlistPath}", SourceName);
 				PListSource = File.ReadAllText(SourceName);
 				return true;
 			}

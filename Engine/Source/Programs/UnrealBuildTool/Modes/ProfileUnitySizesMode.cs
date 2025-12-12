@@ -188,7 +188,7 @@ namespace UnrealBuildTool
 			const int UnitySizeDivision = 8;
 			const int TotalBuilds = UnitySizeDivision + 3;
 
-			Logger.LogInformation($"{Module.Name}:");
+			Logger.LogInformation("{Module}:", Module.Name);
 
 			int CurrentModuleUnitySize = Module.Rules.GetNumIncludedBytesPerUnityCPP();
 			int TargetUnitySize = Target.Rules.NumIncludedBytesPerUnityCPP;
@@ -199,7 +199,7 @@ namespace UnrealBuildTool
 			TimingData CurrentCompileTime = await GetBestCompileModuleTimeAsync($"  [{BuildNum++}/{TotalBuilds}] ", BuildConfiguration, TargetDescriptor, Module, Logger, CurrentModuleUnitySize, false, false);
 			if (!CurrentCompileTime.IsValid())
 			{
-				Logger.LogInformation($"Skipping module because it doesn't compile with current settings.");
+				Logger.LogInformation("Skipping module because it doesn't compile with current settings.");
 				return;
 			}
 
@@ -221,7 +221,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Logger.LogInformation($"{Module.Name} Timings CPUTiming(secs) | ExecutorTiming(secs) | NumFiles:");
+			Logger.LogInformation("{Module} Timings CPUTiming(secs) | ExecutorTiming(secs) | NumFiles:", Module.Name);
 			PrintUnityInfo($"Current({CurrentModuleUnitySize})", CurrentCompileTime, Logger);
 			PrintUnityInfo("Disabled", DisableUnityCompileTime, Logger);
 			CurrentUnitySize = UnitySizeInc;
@@ -242,7 +242,7 @@ namespace UnrealBuildTool
 
 			if (BestTiming != CurrentCompileTime)
 			{
-				Logger.LogInformation($"Better unity size than current: {BestTiming.UnitySize}");
+				Logger.LogInformation("Better unity size than current: {BestTimingUnitySize}", BestTiming.UnitySize);
 			}
 		}
 
@@ -251,21 +251,17 @@ namespace UnrealBuildTool
 		/// </summary>
 		void PrintUnityInfo(string TimingPrefix, TimingData TimingData, ILogger Logger)
 		{
-			const int FirstColWidth = 15;
-			const int ColWidth = 10;
+			const string FirstColWidth = "15";
+			const string ColWidth = "10";
 			if (TimingData.IsValid())
 			{
-				string FormatString = String.Format("  {0,-" + FirstColWidth.ToString() + "}: {1,-" + ColWidth.ToString() + "} | {2,-" + ColWidth.ToString() + "} | {3,-" + ColWidth.ToString() + "}",
-					TimingPrefix,
-					TimingData.CPUTiming,
-					TimingData.ExecutorTiming,
-					TimingData.NumFiles);
-				Logger.LogInformation(FormatString);
+				const string Format = $"  {{TimingPrefix,-{FirstColWidth}}}: {{CPUTime,-{ColWidth}}} | {{ExecutorTime,-{ColWidth}}} | {{FileCount,-{ColWidth}}}";
+				Logger.LogInformation(Format, TimingPrefix, TimingData.CPUTiming, TimingData.ExecutorTiming, TimingData.NumFiles);
 			}
 			else
 			{
-				string FormatString = String.Format("  {0,-" + FirstColWidth.ToString() + "}: Failed", TimingPrefix);
-				Logger.LogInformation(FormatString);
+				const string Format = $"  {{TimingPrefix,-{FirstColWidth}}}: Failed";
+				Logger.LogInformation(Format, TimingPrefix);
 			}
 		}
 
@@ -305,7 +301,7 @@ namespace UnrealBuildTool
 				if (!bPriming)
 				{
 					// Clear the output directory
-					Logger.LogInformation($"{LogPrefix}Deleting intermediate directory...");
+					Logger.LogInformation("{LogPrefix}Deleting intermediate directory...", LogPrefix);
 					try
 					{
 						DirectoryItem IntermDir = DirectoryItem.GetItemByDirectoryReference(Module.IntermediateDirectory);
@@ -315,7 +311,7 @@ namespace UnrealBuildTool
 					}
 					catch (Exception ex)
 					{
-						Logger.LogError(ex, $"{LogPrefix}Failed to delete {Module.Name}'s intermediate directory.");
+						Logger.LogError(ex, "{LogPrefix}Failed to delete {Module}'s intermediate directory.", LogPrefix, Module.Name);
 					}
 
 					// Add the module name to the cmdline
@@ -327,15 +323,15 @@ namespace UnrealBuildTool
 				{
 					if (bPriming)
 					{
-						Logger.LogInformation($"{LogPrefix}Priming module...");
+						Logger.LogInformation("{LogPrefix}Priming module...", LogPrefix);
 					}
 					else if (bDisableUnity)
 					{
-						Logger.LogInformation($"{LogPrefix}Compiling with no unity files...");
+						Logger.LogInformation("{LogPrefix}Compiling with no unity files...", LogPrefix);
 					}
 					else
 					{
-						Logger.LogInformation($"{LogPrefix}Compiling with unity size '{UnitySize}'...");
+						Logger.LogInformation("{LogPrefix}Compiling with unity size '{UnitySize}'...", LogPrefix, UnitySize);
 					}
 
 					TimingLogger NewTimingLogger = new(Logger);
@@ -345,7 +341,7 @@ namespace UnrealBuildTool
 			}
 			catch
 			{
-				Logger.LogInformation($"{LogPrefix}Compile Failed");
+				Logger.LogInformation("{LogPrefix}Compile Failed", LogPrefix);
 			}
 
 			NewTimingData.UnitySize = UnitySize;
@@ -354,7 +350,12 @@ namespace UnrealBuildTool
 			{
 				if (NewTimingData.IsValid())
 				{
-					Logger.LogInformation($"{LogPrefix}Finished: CPUTime:{NewTimingData.CPUTiming}s | ExecutorTime:{NewTimingData.ExecutorTiming}s | NumFiles:{NewTimingData.NumFiles}");
+					Logger.LogInformation(
+						"{LogPrefix}Finished: CPUTime:{CPUTime}s | ExecutorTime:{ExecutorTime}s | NumFiles:{FileCount}",
+						LogPrefix,
+						NewTimingData.CPUTiming,
+						NewTimingData.ExecutorTiming,
+						NewTimingData.NumFiles);
 				}
 			}
 

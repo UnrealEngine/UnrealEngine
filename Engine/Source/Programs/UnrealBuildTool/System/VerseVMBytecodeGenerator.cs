@@ -806,7 +806,7 @@ namespace UnrealBuildTool
 			{
 				FileReference File = FileReference.Combine(GenDirectory, FileName);
 				bool bWritten = FileReference.WriteAllTextIfDifferent(File, Method());
-				Logger.LogDebug($"\tWriting out generated header file. Changed:{bWritten} Path:'{File}'");
+				Logger.LogDebug("\tWriting out generated header file. Changed:{Changed} Path:'{Path}'", bWritten, File);
 			};
 
 			GenFile("VVMBytecodeOps.gen.h", EmitBytecodeMacroList);
@@ -820,7 +820,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public static void Generate(ILogger Logger, DirectoryReference Directory)
 		{
-			Logger.LogDebug($"VerseVMBytecodeGenerator.Generate, generating CPP headers in: '{Directory}'");
+			Logger.LogDebug("VerseVMBytecodeGenerator.Generate, generating CPP headers in: '{OutputDirectory}'", Directory);
 			_ = new VerseVMBytecodeGenerator(Logger, Directory);
 		}
 

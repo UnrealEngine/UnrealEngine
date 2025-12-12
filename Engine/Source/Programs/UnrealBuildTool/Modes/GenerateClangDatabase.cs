@@ -185,7 +185,7 @@ namespace UnrealBuildTool
 					}
 					Writer.WriteArrayEnd();
 				}
-				Logger.LogInformation($"ClangDatabase written to {DatabaseFile.FullName}");
+				Logger.LogInformation("ClangDatabase written to {DatabasePath}", DatabaseFile.FullName);
 
 			}
 

@@ -280,7 +280,7 @@ namespace UnrealBuildTool
 			}
 			catch (Exception e)
 			{
-				Logger.LogWarning(e.Message);
+				Logger.LogWarning(e, "{Message}", e.Message);
 			}
 			
 			return Result;

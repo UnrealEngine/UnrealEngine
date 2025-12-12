@@ -427,7 +427,7 @@ namespace UnrealBuildTool
 			{
 				logger.LogInformation("  Object Compression Allowed");
 			}
-			logger.LogDebug($"  RootDir {_rootDirRef}");
+			logger.LogDebug("  RootDir {RootDir}", _rootDirRef);
 		}
 
 		private async Task WriteActionOutputFileAsync(ILogger logger, IEnumerable<LinkedAction> inputActions)
@@ -837,7 +837,7 @@ namespace UnrealBuildTool
 								logger.LogInformation("{Description} {StatusDescription} [RemoteExecutor: {ExecutingHost}]: Exited with error code {ExitCode} ({Error}). This action will retry locally", action.CommandDescription, action.StatusDescription, executingHost, exitCode, error);
 								foreach (string line in logLines)
 								{
-									logger.LogInformation(line);
+									logger.LogInformation("{ErroredProcessLine}", line);
 								}
 								++localRetryActions;
 								return ProcessFinishedResponse.RerunLocal;
@@ -1250,7 +1250,12 @@ namespace UnrealBuildTool
 			{
 				if (_usedBuckets.Add(bucket))
 				{
-					logger.LogDebug($"Cache bucket {bucket} used. Action: {action.CommandDescription} {action.StatusDescription} ({String.Join(" + ", action.GroupNames)})");
+					logger.LogDebug(
+						"Cache bucket {CacheBucket} used. Action: {CommandDescription} {StatusDescription} ({GroupNames})",
+						bucket,
+						action.CommandDescription,
+						action.StatusDescription,
+						String.Join(" + ", action.GroupNames));
 				}
 			}
 

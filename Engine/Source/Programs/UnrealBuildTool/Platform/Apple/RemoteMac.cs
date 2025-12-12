@@ -769,7 +769,7 @@ namespace UnrealBuildTool
 			Execute(GetRemotePath(Unreal.RootDirectory), CommandLine, Logger);
 
 			Logger.LogInformation("[Remote] Uploading cooked data directory...");
-			Logger.LogInformation(CookedDataDirectory);
+			Logger.LogInformation("{CookedDataDirectory}", CookedDataDirectory);
 			UploadDirectory(new DirectoryReference(CookedDataDirectory), Logger);
 
 			Logger.LogInformation("An Xcode project file has been generated on your remote Mac at the above address. Please access it to debug your IPA.");

@@ -633,7 +633,7 @@ namespace UnrealBuildTool
 							CycleDescription += "\t\tNone?? Coding error!\n";
 						}
 
-						Logger.LogInformation(CycleDescription);
+						Logger.LogInformation("{CycleDescription}", CycleDescription);
 					}
 				}
 

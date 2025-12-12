@@ -141,7 +141,7 @@ namespace UnrealBuildTool
 				return true;
 			}
 
-			Logger.LogInformation($"{Reason} Creating temporary .Target.cs files.", Reason);
+			Logger.LogInformation("{Reason} Creating temporary .Target.cs files.", Reason);
 
 			// make sure directory exists
 			DirectoryReference.CreateDirectory(TempDir);

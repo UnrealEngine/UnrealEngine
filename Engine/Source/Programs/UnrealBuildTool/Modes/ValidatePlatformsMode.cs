@@ -85,7 +85,7 @@ namespace UnrealBuildTool
 			}
 			foreach (string Message in ExceptionMessages)
 			{
-				Logger.LogInformation(Message);
+				Logger.LogInformation("{Message}", Message);
 			}
 			return Task.FromResult(0);
 		}

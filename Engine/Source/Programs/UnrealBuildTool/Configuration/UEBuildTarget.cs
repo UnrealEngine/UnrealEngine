@@ -2920,14 +2920,22 @@ namespace UnrealBuildTool
 								int CountHeaders(UHTModuleInfo info) => info.PublicUObjectClassesHeaders.Count + info.PublicUObjectHeaders.Count + info.InternalUObjectHeaders.Count + info.PrivateUObjectHeaders.Count;
 								if (CountHeaders(module) != CountHeaders(lastModule))
 								{
-									Logger.LogDebug($"Target {GetTargetName(context.Descriptor)} module {module.ModuleName} has different number of headers than previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. will rerun code gen");
+									Logger.LogDebug(
+										"Target {CurrentTarget} module {Module} has a different number of headers than previous target {PreviousTarget}, will rerun code gen",
+										GetTargetName(context.Descriptor),
+										module.ModuleName,
+										GetTargetName(lastRunContext.Descriptor));
 									rerunCodeGen = true;
 									break;
 								}
 							}
 							else
 							{
-								Logger.LogDebug($"Target {GetTargetName(context.Descriptor)} has uht module {module.ModuleName} that previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. will rerun code gen");
+								Logger.LogDebug(
+									"Target {CurrentTarget} has uht module {Module} that previous target {PreviousTarget} did not have, will rerun code gen",
+									GetTargetName(context.Descriptor),
+									module.ModuleName,
+									GetTargetName(lastRunContext.Descriptor));
 								rerunCodeGen = true;
 								break;
 							}
@@ -2943,7 +2951,10 @@ namespace UnrealBuildTool
 						{
 							if (!lastRunVNIModules.Contains(module.ModuleName))
 							{
-								Logger.LogDebug($"Target {GetTargetName(context.Descriptor)} has vni modules that previous target {GetTargetName(lastRunContext.Descriptor)} did not have!.. will rerun code gen");
+								Logger.LogDebug(
+									"Target {CurrentTarget} has vni modules that previous target {PreviousTarget} did not have, will rerun code gen",
+									GetTargetName(context.Descriptor),
+									GetTargetName(lastRunContext.Descriptor));
 								rerunCodeGen = true;
 								break;
 							}
@@ -4934,7 +4945,7 @@ namespace UnrealBuildTool
 									{
 										if (Module.RulesFile.ToFileInfo().IsReadOnly) // support for local module changes
 										{
-											Logger.Log(PCHLoggerLevel, $"{Prefix} Module '{Module.Name}': Please set 'UnsafeTypeCastWarningLevel' to 'WarningLevel.Error' instead of 'WarningLevel.Warning'. This creates PCH permutations.");
+											Logger.Log(PCHLoggerLevel, "{Prefix} Module '{Module}': Please set 'UnsafeTypeCastWarningLevel' to 'WarningLevel.Error' instead of 'WarningLevel.Warning'. This creates PCH permutations.", Prefix, Module.Name);
 											bFoundIssues = true;
 										}
 									}
@@ -4949,7 +4960,7 @@ namespace UnrealBuildTool
 							{
 								if (Module.RulesFile.ToFileInfo().IsReadOnly && !(Target.DisableOptimizeCodeForModules?.Contains(Module.Name) ?? false)) // support for local module changes
 								{
-									Logger.Log(PCHLoggerLevel, $"{Prefix} Module '{Module.Name}': Do not set 'OptimizeCode' to 'CodeOptimization.Never'. This creates PCH permutations.");
+									Logger.Log(PCHLoggerLevel, "{Prefix} Module '{Module}': Do not set 'OptimizeCode' to 'CodeOptimization.Never'. This creates PCH permutations.", Prefix, Module.Name);
 									bFoundIssues = true;
 								}
 							}

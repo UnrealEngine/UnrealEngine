@@ -845,6 +845,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
+#pragma warning disable CA2254 // Template should be a static expression - message is the static template here
 			bool AnyErrors = false;
 			void LoggerFunc(string? message, params object?[] args)
 			{
@@ -884,6 +885,7 @@ namespace UnrealBuildTool
 					AnyErrors = true;
 				}
 			}
+#pragma warning restore CA2254
 
 			IOrderedEnumerable<DirectoryReference> PublicIncludePaths = Module.Rules.PublicIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);
 			IOrderedEnumerable<DirectoryReference> PrivateIncludePaths = Module.Rules.PrivateIncludePaths.Select(x => DirectoryReference.FromString(x)!).OrderBy(x => x.FullName);

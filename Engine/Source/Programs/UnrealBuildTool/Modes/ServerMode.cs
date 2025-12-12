@@ -195,7 +195,7 @@ namespace UnrealBuildTool
 				//	Console.Error.WriteLine($"Failed to parse command {CommandString}");
 				//	return;
 				//}
-				Logger.LogInformation($"Got command {CommandString}");
+				Logger.LogInformation("Got command {Command}", CommandString);
 				switch (command.Type)
 				{
 					case CommandType.Quit:

@@ -643,7 +643,7 @@ namespace UnrealBuildTool
 						int ExitCode = await process.WaitForExitAsync(cancellationToken);
 						if (ExitCode != 0)
 						{
-							logger.LogInformation($"UbaAgent exited with exit code: {ExitCode}");
+							logger.LogInformation("UbaAgent exited with exit code: {ExitCode}", ExitCode);
 						}
 					}
 
@@ -937,7 +937,7 @@ namespace UnrealBuildTool
 							await Task.Delay(500); // Sleep a little bit to make sure previous horde status is visible
 							string status = (queuedAgents + activeAgents) == 0 ? " - No agents available" : " - No additional agents available";
 							hordeSession.UpdateHordeStatus(status);
-							_logger.LogDebug(status);
+							_logger.LogDebug("{HordeStatus}", status);
 							break;
 						}
 					}

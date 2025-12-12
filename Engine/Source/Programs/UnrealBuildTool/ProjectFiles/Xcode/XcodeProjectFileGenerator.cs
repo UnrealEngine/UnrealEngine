@@ -410,7 +410,7 @@ namespace UnrealBuildTool
 
 				string ProjectName = PrimaryProjectNameForPlatform(Platform);
 				string WorkspaceDataFilePath = PrimaryProjectPath + "/" + ProjectName + ".xcworkspace/contents.xcworkspacedata";
-				Logger.LogInformation($"Writing xcode workspace {Path.GetDirectoryName(WorkspaceDataFilePath)}");
+				Logger.LogInformation("Writing xcode workspace {WorkspaceDataPath}", Path.GetDirectoryName(WorkspaceDataFilePath));
 				bSuccess = WriteFileIfChanged(WorkspaceDataFilePath, WorkspaceDataContent.ToString(), Logger, new UTF8Encoding());
 				if (bSuccess)
 				{

@@ -368,7 +368,7 @@ namespace UnrealBuildTool
 			}
 
 			// Try to get the cached hierarchy with this key
-			Logger.LogInformation($"Requested Hierarchy: {Type},{ProjectDir},{Platform},{CustomConfig}");
+			Logger.LogInformation("Requested Hierarchy: {Type},{ProjectDir},{Platform},{CustomConfig}", Type, ProjectDir, Platform, CustomConfig);
 			return HierarchyKeyToHierarchy.GetOrAdd(Key, new Lazy<ConfigHierarchy>(() => InternalReadHierarchy(Logger, Type, ProjectDir, Platform, CustomConfig, HotfixDir, IncludePluginsForTargetType, OverrideStrings))).Value;
 		}
 
@@ -382,7 +382,7 @@ namespace UnrealBuildTool
 			foreach (FileReference IniFileName in IniFileNames)
 			{
 				ConfigFile? File;
-				Logger.LogInformation($"Trying to load: {IniFileName}");
+				Logger.LogInformation("Trying to load: {IniPath}", IniFileName);
 				if (TryReadFile(IniFileName, out File))
 				{
 					Logger.LogInformation($"    Found!");
@@ -396,7 +396,7 @@ namespace UnrealBuildTool
 
 					if (TryReadFile(HotfixFile, out File))
 					{
-						Logger.LogInformation($"    Hotfixed with '{HotfixFile}'");
+						Logger.LogInformation("    Hotfixed with '{HotfixPath}'", HotfixFile);
 						Files.Add(File);
 						ReadFiles.Add(HotfixFile);
 					}
@@ -407,7 +407,7 @@ namespace UnrealBuildTool
 			{
 				ConfigFile OverrideFile = new ConfigFile(OverrideString);
 				Files.Add(OverrideFile);
-				Logger.LogInformation($"Trying to load override: {OverrideFile}");
+				Logger.LogInformation("Trying to load override: {OverridePath}", OverrideFile);
 			}
 
 			// Create the hierarchy

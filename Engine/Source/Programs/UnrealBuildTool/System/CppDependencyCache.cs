@@ -266,7 +266,7 @@ namespace UnrealBuildTool
 			int index = FullName.IndexOf(Intermediate, FileReference.Comparison);
 			if (index == -1)
 			{
-				Logger.LogWarning($"Path {InputFile} is not under intermediate folder");
+				Logger.LogWarning("Path {InputPath} is not under intermediate folder", InputFile);
 				OutInfo = null;
 				return false;
 			}
@@ -280,7 +280,7 @@ namespace UnrealBuildTool
 
 			if (!filterPath.StartsWith(Build))
 			{
-				Logger.LogWarning($"Path {InputFile} is not under intermediate build folder");
+				Logger.LogWarning("Path {InputPath} is not under intermediate build folder", InputFile);
 				OutInfo = null;
 				return false;
 			}
@@ -309,7 +309,7 @@ namespace UnrealBuildTool
 
 			if (partition == null)
 			{
-				Logger.LogWarning($"CppDependencyCache - There is no partition covering path to {InputFile}!");
+				Logger.LogWarning("CppDependencyCache - There is no partition covering path to {InputPath}!", InputFile);
 				OutInfo = null;
 				return false;
 			}

@@ -520,7 +520,7 @@ namespace UnrealBuildTool
 
 				if (_warnOnNoPartition)
 				{
-					logger.LogWarning($"FileHashCache - {fullName} is not under intermediate folder");
+					logger.LogWarning("FileHashCache - {FilePath} is not under intermediate folder", fileRef);
 				}
 				return null;
 			}
@@ -562,7 +562,7 @@ namespace UnrealBuildTool
 			{
 				if (_warnOnNoPartition)
 				{
-					logger.LogWarning($"FileHashCache - There is no partition covering path to {fileRef}!");
+					logger.LogWarning("FileHashCache - There is no partition covering path to {FilePath}!", fileRef);
 				}
 				return null;
 			}
@@ -579,7 +579,11 @@ namespace UnrealBuildTool
 				int version = reader.ReadInt32();
 				if (version != Partition.CurrentVersion)
 				{
-					logger.LogDebug($"Unable to read dependency cache from {partition.Location}; version {version} vs current {Partition.CurrentVersion}");
+					logger.LogDebug(
+						"Unable to read dependency cache from {PartitionPath}; version {ReadVersion} vs current {CurrentVersion}",
+						partition.Location,
+						version,
+						Partition.CurrentVersion);
 					return;
 				}
 

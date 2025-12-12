@@ -780,7 +780,7 @@ namespace UnrealBuildTool
 			catch (Exception ex)
 			{
 				XcodeProjectFile = null;
-				Logger.LogError(ex.ToString());
+				Logger.LogError(ex, "{Exception}", ex.ToString());
 			}
 			finally
 			{

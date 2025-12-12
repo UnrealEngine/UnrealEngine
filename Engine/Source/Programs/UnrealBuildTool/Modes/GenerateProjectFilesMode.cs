@@ -266,7 +266,7 @@ namespace UnrealBuildTool
 			{
 				using ITimelineEvent ExecuteScope = Timeline.ScopeEvent($"Generating {Pair.Key} project files");
 				Logger.LogInformation("");
-				Logger.LogInformation($"Generating {Pair.Key} project files:");
+				Logger.LogInformation("Generating {ProjectFormat} project files:", Pair.Key);
 
 				ProjectFileGenerator.Current = Pair.Value;
 				Arguments.ApplyTo(Pair.Value);
