@@ -6,6 +6,7 @@
 #include "Algo/MaxElement.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Facades/PVTreeFacade.h"
 
 struct FBranchUVData
 {
@@ -76,15 +77,20 @@ void FPVMaterialSettings::SetBranchUVMaterial(FManagedArrayCollection& Collectio
 		float PScale = PointFacade.GetPointScale(PointIndex);
 
 		check(BudDevelopment.Num() > 2);
-		MinGeneration = FMath::Min(MinGeneration, BudDevelopment[0]);
 		MinAge = FMath::Min(MinAge, BudDevelopment[2]);
 		MinPScale = FMath::Min(MinPScale, PScale);
 
-		MaxGeneration = FMath::Max(MaxGeneration, BudDevelopment[0]);
 		MaxAge = FMath::Max(MaxAge, BudDevelopment[2]);
 		MaxPScale = FMath::Max(MaxPScale, PScale);
 	}
 	
+	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++)
+	{
+		const int32 GenerationNumber = PV::Facades::FTreeFacade::GetGenerationNumberFromSourceBud(Collection, BranchIndex);
+		MinGeneration = FMath::Min(MinGeneration, GenerationNumber);
+		MaxGeneration = FMath::Max(MaxGeneration, GenerationNumber);
+	}
+
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++)
 	{
 		const auto& BranchPoints = BranchFacade.GetPoints(BranchIndex);
@@ -93,13 +99,15 @@ void FPVMaterialSettings::SetBranchUVMaterial(FManagedArrayCollection& Collectio
 
 		float BranchMaterialVal = 0;
 
+		const int32 GenerationNumber = PV::Facades::FTreeFacade::GetGenerationNumberFromSourceBud(Collection, BranchIndex);
+	
 		TArray<int> BudDevelopment = PointFacade.GetBudDevelopment(BranchRootPoint);
 		float PScale = PointFacade.GetPointScale(BranchRootPoint);
-		check(BudDevelopment.Num() >= 2);
+		check(BudDevelopment.Num() > 2);
 		
 		if (MaterialMode == EUVMaterialMode::Generation)
 		{
-			BranchMaterialVal = GetMaterialValue(BudDevelopment[0], MinGeneration, MaxGeneration, MinGeneration, MaxGeneration);
+			BranchMaterialVal = GetMaterialValue(GenerationNumber, MinGeneration, MaxGeneration, MinGeneration, MaxGeneration);
 		}
 		else if (MaterialMode == EUVMaterialMode::Age)
 		{

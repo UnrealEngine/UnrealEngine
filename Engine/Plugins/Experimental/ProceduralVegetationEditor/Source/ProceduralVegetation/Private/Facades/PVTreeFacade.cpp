@@ -133,6 +133,21 @@ namespace PV::Facades
 			OutCollection, PointsToRemove, BranchesToRemove, FoliageInstancesToRemove);
 	}
 
+	int32 FTreeFacade::GetGenerationNumberFromSourceBud(const FManagedArrayCollection& Collection, int32 BranchIndex)
+	{
+		const FBranchFacade BranchFacade(Collection);
+		const FPointFacade PointFacade(Collection);
+		
+		const auto& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+		check(BranchPoints.Num() > 0);
+		const int32 BranchRootPoint = BranchPoints[0];
+
+		TArray<int32> BudDevelopment = PointFacade.GetBudDevelopment(BranchRootPoint);
+		check(BudDevelopment.Num() > 0);
+	
+		return BudDevelopment[0];
+	}
+
 	void FTreeFacade::GatherChildBranches(const FBranchFacade& InBranchFacade, const int InParentIndex, TArray<int32>& OutBranchesToRemove)
 	{
 		const TArray<int32>& BranchChildren = InBranchFacade.GetChildren(InParentIndex);

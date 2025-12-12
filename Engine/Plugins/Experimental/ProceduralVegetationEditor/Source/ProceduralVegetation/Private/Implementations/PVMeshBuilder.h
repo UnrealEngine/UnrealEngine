@@ -226,6 +226,8 @@ struct FLocalDynamicMeshData
 		FVector3f Position;
 		FVector3f Normal;
 		FVector2f UV;
+		FVector2f UV1;
+		FVector2f UV2;
 		float NjordPixelId;
 	};
 
