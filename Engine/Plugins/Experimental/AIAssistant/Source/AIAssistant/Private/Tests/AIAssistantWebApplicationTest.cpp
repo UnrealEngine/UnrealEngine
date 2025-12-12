@@ -756,12 +756,12 @@ bool FAIAssistantWebApplicationOnConversationUpdateProcessMessages::RunTest(
 	{
 		(void)TestEqual(
 			TEXT("OnConversationUpdate_Message0"),
-			WebApplication->ProcessMessageCalls[0],
-			Conversation.Messages[0]);
+			WebApplication->ProcessMessageCalls[0].ToJson(true),
+			Conversation.Messages[0].ToJson(true));
 		(void)TestEqual(
 			TEXT("OnConversationUpdate_Message1"),
-			WebApplication->ProcessMessageCalls[1],
-			Conversation.Messages[1]);
+			WebApplication->ProcessMessageCalls[1].ToJson(true),
+			Conversation.Messages[1].ToJson(true));
 	}
 	
 	return true;
@@ -828,10 +828,10 @@ bool FAIAssistantWebApplicationProcessMessageToolCallMessage::RunTest(
 	{
 		(void)TestEqual(
 			TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
-			WebApplication->ProcessToolCallContentCalls[0], PeanutButter);
+			WebApplication->ProcessToolCallContentCalls[0].ToJson(true), PeanutButter.ToJson(true));
 		(void)TestEqual(
 			TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
-			WebApplication->ProcessToolCallContentCalls[1], Jelly);
+			WebApplication->ProcessToolCallContentCalls[1].ToJson(true), Jelly.ToJson(true));
 	}
 
 	return true;
@@ -870,14 +870,14 @@ bool FAIAssistantWebApplicationProcessMessageOnlyProcessRequiredToolCalls::RunTe
 			MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue())));
 	WebApplication->ProcessMessage(AgentToolCallMessage);
 
-	// Check that the tool that did not require a resopnse was not processed.
+	// Check that the tool that did not require a response was not processed.
 	if (TestEqual(
 		TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
 		WebApplication->ProcessToolCallContentCalls.Num(), 1))
 	{
 		(void)TestEqual(
 			TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
-			WebApplication->ProcessToolCallContentCalls[0], PeanutButter);
+			WebApplication->ProcessToolCallContentCalls[0].ToJson(true), PeanutButter.ToJson(true));
 	}
 
 	return true;
@@ -922,7 +922,7 @@ bool FAIAssistantWebApplicationProcessMessageProcessOnlyOnce::RunTest(
 	{
 		(void)TestEqual(
 			TEXT("ProcessToolCallContent should be passed the SpreadPeanutButter tool"),
-			WebApplication->ProcessToolCallContentCalls[0], PeanutButter);
+			WebApplication->ProcessToolCallContentCalls[0].ToJson(true), PeanutButter.ToJson(true));
 	}
 
 	return true;
@@ -972,7 +972,7 @@ bool FAIAssistantWebApplicationProcessMessageExitGracefullyOnError::RunTest(
 	{
 		(void)TestEqual(
 			TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
-			WebApplication->ProcessToolCallContentCalls[0], PeanutButter);
+			WebApplication->ProcessToolCallContentCalls[0].ToJson(true), PeanutButter.ToJson(true));
 	}
 
 	return true;
@@ -1055,7 +1055,8 @@ bool FAIAssistantWebApplicationProcessToolCallContentSuccessfulCall::RunTest(
 	{
 		TestEqual(
 			TEXT("ProcessToolCallContent should add the expected message to the conversation"),
-			WebApplication->AddUserMessageToConversationCalls[0], ExpectedResponse);
+			WebApplication->AddUserMessageToConversationCalls[0].ToJson(true),
+			ExpectedResponse.ToJson(true));
 	}
 
 	return true;
@@ -1104,7 +1105,8 @@ bool FAIAssistantWebApplicationProcessToolCallContentErroneousCall::RunTest(
 	{
 		(void)TestEqual(
 			TEXT("ProcessToolCallContent should not be called after shutdown"),
-			WebApplication->AddUserMessageToConversationCalls[0], ExpectedResponse);
+			WebApplication->AddUserMessageToConversationCalls[0].ToJson(true),
+			ExpectedResponse.ToJson(true));
 	}
 
 	return true;
