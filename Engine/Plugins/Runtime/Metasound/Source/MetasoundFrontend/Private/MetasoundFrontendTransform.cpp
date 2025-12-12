@@ -510,6 +510,9 @@ namespace Metasound
 			if (TConstStructView<FMetaSoundFrontendDocumentConfiguration> DocConfig = InOutBuilderToTransform.GetConstDocumentConfiguration(); DocConfig.IsValid())
 			{
 				InOutBuilderToTransform.ConfigureDocument(true /* bLogFailure */);
+				
+				TScriptInterface<IMetaSoundDocumentInterface> DocInterface(&InOutBuilderToTransform.CastDocumentObjectChecked<UObject>());
+				DocInterface->ConformObjectToDocument();
 				InOutBuilderToTransform.SynchronizeDependencyMetadata();
 			}
 
