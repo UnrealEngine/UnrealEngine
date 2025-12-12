@@ -37,6 +37,7 @@ extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUObjectLeniency;
 
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarUseDynamicSubobjectInstancing;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarEnableAssetClassRedirectors;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarFullyQualifyModulesInManifest;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarForceCompileFramework;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarBreakOnVerseRuntimeError;
 } // namespace Verse

@@ -38,6 +38,7 @@ TAutoConsoleVariable<bool> CVarUObjectLeniency(TEXT("verse.UObjectLeniency"), fa
 
 TAutoConsoleVariable<bool> CVarUseDynamicSubobjectInstancing(TEXT("verse.UseDynamicSubobjectInstancing"), true, TEXT("If true, Verse classes compiled with dynamic reference support will use dynamic subobject instancing."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarEnableAssetClassRedirectors(TEXT("verse.EnableAssetClassRedirectors"), false, TEXT("If true, asset class aliases will be added to the list of redirectors for their package."), ECVF_Default);
+TAutoConsoleVariable<bool> CVarFullyQualifyModulesInManifest(TEXT("verse.FullyQualifyModulesInManifest"), true, TEXT("If true, modules in the manifest will be fully qualified."), ECVF_Default);
 /** Fallback to legacy behaviour */
 TAutoConsoleVariable<bool> CVarEditInlineSubobjectProperties(TEXT("verse.EditInlineSubobjectProperties"), true, TEXT("If true, ObjectProperties of Verse classes will all be tagged with EditInline."), ECVF_Default);
 
