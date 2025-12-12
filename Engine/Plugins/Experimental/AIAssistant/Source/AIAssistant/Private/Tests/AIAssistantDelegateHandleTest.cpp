@@ -13,6 +13,8 @@
 
 using namespace UE::AIAssistant;
 
+#if WITH_DEV_AUTOMATION_TESTS
+
 namespace
 {
 	struct FCallCounter
@@ -135,3 +137,5 @@ void AIAssistantDelegateHandleRaii::Define()
 				});
 		});
 }
+
+#endif  // WITH_DEV_AUTOMATION_TESTS
