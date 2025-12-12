@@ -3598,12 +3598,16 @@ class AUTORTFM_DISABLE FInterpreter
 				}
 			}
 
-			VValue Result = UnwrapTransparentRef(
-				Context,
-				FieldResult.Value,
-				CurrentTask,
-				CurrentAwaitPC,
-				[&](VValue Value) { Object->SetField(Context, FieldName, Value); });
+			VValue Result = FieldResult.Value;
+			if (Field.Type != EFieldType::Constant)
+			{
+				Result = UnwrapTransparentRef(
+					Context,
+					Result,
+					CurrentTask,
+					CurrentAwaitPC,
+					[&](VValue Value) { Object->SetField(Context, FieldName, Value); });
+			}
 
 			DEF(Op.Dest, Result);
 			return {FOpResult::Return};
