@@ -1831,15 +1831,21 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 			if (ZenService.GetInstance().IsServiceRunningLocally())
 			{
 				UE_LOG(LogDerivedDataCache, Warning,
-					TEXT("%s: Unable to reach ZenServer HTTP service at %s with namespace %s. Status: %d . Response: %s"),
-					*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace, ReadinessResponse->GetStatusCode(),
+					TEXT("%s: Unable to reach ZenServer HTTP service at %s with namespace %s. ErrorCode: %s, Error: %s, Status: %d, Response: %s"),
+					*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace,
+					*WriteToString<16>(LexToString(ReadinessResponse->GetErrorCode())),
+					ReadinessResponse->GetStatusCode() == 0 ? TEXT("") : *WriteToString<64>(ReadinessResponse->GetError()),
+					ReadinessResponse->GetStatusCode(),
 					*ResponseString);
 			}
 			else
 			{
 				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("%s: Unable to reach ZenServer HTTP service at %s with namespace %s. Status: %d . Response: %s"),
-					*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace, ReadinessResponse->GetStatusCode(),
+					TEXT("%s: Unable to reach ZenServer HTTP service at %s with namespace %s. ErrorCode: %s, Error: %s, Status: %d, Response: %s"),
+					*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace,
+					*WriteToString<16>(LexToString(ReadinessResponse->GetErrorCode())),
+					ReadinessResponse->GetStatusCode() == 0 ? TEXT("") : *WriteToString<64>(ReadinessResponse->GetError()),
+					ReadinessResponse->GetStatusCode(),
 					*ResponseString);
 			}
 		}

@@ -119,6 +119,9 @@ enum class EHttpErrorCode : uint8
 	TimedOut,
 };
 
+DEVHTTP_API FAnsiStringView LexToString(EHttpErrorCode ErrorCode);
+DEVHTTP_API bool TryLexFromString(EHttpErrorCode& OutErrorCode, FAnsiStringView View);
+
 class IHttpManager
 {
 public:
