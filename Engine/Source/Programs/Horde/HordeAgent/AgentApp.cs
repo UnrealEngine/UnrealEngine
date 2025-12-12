@@ -3,6 +3,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -146,6 +147,7 @@ namespace HordeAgent
 					logger.LogInformation("Config source: {ConfigSource}", configSource);
 				}
 				logger.LogInformation("Logs dir: {LogsDir}", settings.LogsDir);
+				LogGcStats(logger);
 			}
 			
 			IServiceCollection services = new ServiceCollection();
@@ -201,6 +203,8 @@ namespace HordeAgent
 			services.AddSingleton<GrpcService>();
 			services.AddSingleton<TelemetryService>();
 			services.AddHostedService(sp => sp.GetRequiredService<TelemetryService>());
+			services.AddSingleton<RuntimeWatchdog>();
+			services.AddHostedService(sp => sp.GetRequiredService<RuntimeWatchdog>());
 
 			services.AddSingleton<JobHandlerFactory>();
 			services.AddSingleton<StatusService>();
@@ -385,6 +389,18 @@ namespace HordeAgent
 				.Where(path => !String.IsNullOrEmpty(path))
 				.Select(path => new FileReference(path))
 				.ToList();
+		}
+
+		internal static void LogGcStats(ILogger logger)
+		{
+			string concurrentGc = "<unknown>";
+			if (GC.GetConfigurationVariables().TryGetValue("ConcurrentGC", out object? concurrentGcObj))
+			{
+				concurrentGc = concurrentGcObj?.ToString() ?? "null";
+			}
+			
+			logger.LogInformation("GC: ServerGc={ServerGc} LatencyMode={LatencyMode} ConcurrentGc={ConcurrentGc}",
+				GCSettings.IsServerGC, GCSettings.LatencyMode, concurrentGc);
 		}
 	}
 }
