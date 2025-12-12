@@ -296,6 +296,19 @@ public:
 	}
 
 	/**
+	 * Retrieve the object flags directly
+	 *
+	 * @param InMemoryOrder	Memory ordering to apply when reading the flags from memory
+	 * @return Flags for this object
+	 **/
+	FORCEINLINE EObjectFlags GetFlags(std::memory_order InMemoryOrder) const
+	{
+		EObjectFlags Flags = (EObjectFlags)GetFlagsInternal(InMemoryOrder);
+		checkfSlow((Flags & ~RF_AllFlags) == 0, TEXT("%s flagged as RF_AllFlags"), *GetFName().ToString());
+		return Flags;
+	}
+
+	/**
 	 *	Atomically adds the specified flags.
 	 */
 	FORCENOINLINE void AtomicallySetFlags( EObjectFlags FlagsToAdd )
@@ -371,10 +384,24 @@ private:
 
 		UE_AUTORTFM_OPEN
 		{
-			// Make this load acquire by default so that we can rely on looking at flags
+			Result = ((std::atomic<int32>*)&ObjectFlags)->load(std::memory_order_relaxed);
+		};
+
+		return Result;
+	}
+
+	FORCEINLINE int32 GetFlagsInternal(std::memory_order InMemoryOrder) const
+	{
+		static_assert(sizeof(int32) == sizeof(ObjectFlags), "Flags must be 32-bit for atomics.");
+
+		int32 Result = 0;
+
+		UE_AUTORTFM_OPEN
+		{
+			// Make this load use memory ordering so that we can rely on looking at flags
 			// as a barrier between the thread setting a flag and a thread taking a decision
 			// depending on that flag.
-			Result = ((std::atomic<int32>*)&ObjectFlags)->load(std::memory_order_acquire);
+			Result = ((std::atomic<int32>*)&ObjectFlags)->load(InMemoryOrder);
 		};
 
 		return Result;

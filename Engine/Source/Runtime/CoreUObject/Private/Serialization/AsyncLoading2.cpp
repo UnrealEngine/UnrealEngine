@@ -8433,7 +8433,7 @@ bool FAsyncPackage2::CreateRuntimeExports(FAsyncLoadingThreadState2& ThreadState
 				// We cannot test RF_NeedLoad since it is removed before we start serializing.
 				// Since under multithreaded mode, we might race, we always enter the serialization
 				// race unless we are positive the serialization is completed.
-				else if (Export.Object && !Export.Object->HasAnyFlags(RF_LoadCompleted) && !CanDeferSerialization(Export))
+				else if (Export.Object && !Export.Object->HasAnyFlags(RF_LoadCompleted, std::memory_order_acquire) && !CanDeferSerialization(Export))
 				{
 					check(BundleEntry.CommandType == FExportBundleEntry::ExportCommandType_Serialize);
 
@@ -8540,7 +8540,7 @@ bool FAsyncPackage2::PreloadRuntimeExports(FAsyncLoadingThreadState2& ThreadStat
 					// We cannot test RF_NeedLoad since it is removed before we start serializing.
 					// Since under multithreaded mode, we might race, we always enter the serialization
 					// race unless we are positive the serialization is completed.
-					if (Export.Object && !Export.Object->HasAnyFlags(RF_LoadCompleted))
+					if (Export.Object && !Export.Object->HasAnyFlags(RF_LoadCompleted, std::memory_order_acquire))
 					{
 						EventDrivenSerializeExport(*LocalHeaderData, BundleEntry.LocalExportIndex, &Ar);
 					}
@@ -8757,7 +8757,7 @@ void FAsyncPackage2::ConditionalSerializeExport(const FAsyncPackageHeaderData& H
 	// We cannot test RF_NeedLoad since it is removed before we start serializing.
 	// Since under multithreaded mode, we might race, we always enter the serialization
 	// race unless we are positive the serialization is completed.
-	if (!Export.Object->HasAllFlags(RF_LoadCompleted))
+	if (!Export.Object->HasAllFlags(RF_LoadCompleted, std::memory_order_acquire))
 	{
 		FAsyncPackageScope2 Scope(this);
 		EventDrivenSerializeExport(Header, LocalExportIndex, nullptr);
@@ -8804,7 +8804,7 @@ void FAsyncPackage2::ConditionalSerializeImport(const FAsyncPackageHeaderData& H
 		// We cannot test RF_NeedLoad since it is removed before we start serializing.
 		// Since under multithreaded mode, we might race, we always enter the serialization
 		// race unless we are positive the serialization is completed.
-		if (FromImportStore->HasAllFlags(RF_LoadCompleted))
+		if (FromImportStore->HasAllFlags(RF_LoadCompleted, std::memory_order_acquire))
 		{
 			return;
 		}
@@ -9400,7 +9400,7 @@ void FAsyncPackage2::EventDrivenSerializeExport(const FAsyncPackageHeaderData& H
 	// We cannot test RF_NeedLoad since it is removed before we start serializing.
 	// Since under multithreaded mode, we might race, we always enter the serialization
 	// race unless we are positive the serialization is completed.
-	if (Object->HasAnyFlags(RF_LoadCompleted))
+	if (Object->HasAnyFlags(RF_LoadCompleted, std::memory_order_acquire))
 	{
 		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("SerializeExport"),
 			TEXT("Skipped already serialized export %s"), *Header.NameMap.GetName(Export.ObjectName).ToString());

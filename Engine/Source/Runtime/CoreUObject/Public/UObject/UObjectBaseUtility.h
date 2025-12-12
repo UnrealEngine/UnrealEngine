@@ -97,6 +97,19 @@ public:
 	}
 
 	/**
+	 * Used to safely check whether any of the passed in flags are set. 
+	 *
+	 * @param FlagsToCheck	Object flags to check for.
+	 * @param MemoryOrder	Memory ordering to apply when reading the flags from memory
+	 * @return true if any of the passed in flags are set, false otherwise  (including no flags passed in).
+	 */
+	inline bool HasAnyFlags( EObjectFlags FlagsToCheck, std::memory_order InMemoryOrder) const
+	{
+		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
+		return (GetFlags(InMemoryOrder) & FlagsToCheck) != 0;
+	}
+
+	/**
 	 * Used to safely check whether all of the passed in flags are set. 
 	 *
 	 * @param FlagsToCheck	Object flags to check for
@@ -106,6 +119,19 @@ public:
 	{
 		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
 		return ((GetFlags() & FlagsToCheck) == FlagsToCheck);
+	}
+
+	/**
+	 * Used to safely check whether all of the passed in flags are set. 
+	 *
+	 * @param FlagsToCheck	Object flags to check for
+	 * @param MemoryOrder	Memory ordering to apply when reading the flags from memory
+	 * @return true if all of the passed in flags are set (including no flags passed in), false otherwise
+	 */
+	inline bool HasAllFlags( EObjectFlags FlagsToCheck, std::memory_order InMemoryOrder) const
+	{
+		checkSlow(!(FlagsToCheck & (RF_MarkAsNative | RF_MarkAsRootSet)) || FlagsToCheck == RF_AllFlags); // These flags can't be used outside of constructors / internal code
+		return ((GetFlags(InMemoryOrder) & FlagsToCheck) == FlagsToCheck);
 	}
 
 	/**
