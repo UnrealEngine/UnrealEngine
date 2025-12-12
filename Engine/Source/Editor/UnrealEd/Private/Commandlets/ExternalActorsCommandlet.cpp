@@ -4,6 +4,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Editor.h"
@@ -54,6 +55,12 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 		if (bRepair)
 		{
 			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Bad parameters: -repair cannot be used with -disable"));
+			return 1;
+		}
+
+		if (bEnable)
+		{
+			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Bad parameters: -enable cannot be used with -disable"));
 			return 1;
 		}
 
@@ -194,7 +201,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 		{
 			if (!MainWorld->PersistentLevel->IsUsingExternalActors())
 			{
-				UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for partitioned level '%s' (already disabled)"), *FullMapName);
+				UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for level '%s' (already disabled)"), *FullMapName);
 				Result = 0;
 				continue;
 			}
@@ -241,14 +248,25 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 				{
 					WorldPartition->Initialize(MainWorld, FTransform::Identity);
 
+					TArray<FString> LocalPackagesToDelete;
+					WorldPartition->ForEachActorDescContainerInstance([&LocalPackagesToDelete](UActorDescContainerInstance* ActorDescContainerInstance)
+					{
+						for (const FAssetData& InvalidActor : ActorDescContainerInstance->GetContainer()->GetInvalidActors())
+						{
+							LocalPackagesToDelete.Add(InvalidActor.ToSoftObjectPath().ToString());
+						}
+					});
+
+					// This will uninitialize the world partition object 
 					if (!UWorldPartition::RemoveWorldPartition(WorldPartition->GetWorld()->GetWorldSettings()))
 					{
+						WorldPartition->Uninitialize();
 						UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Error disabling external actors for partitioned level '%s'"), *FullMapName);
 						Result = 0;
 						continue;
 					}
 
-					WorldPartition->Uninitialize();
+					PackagesToDelete.Append(LocalPackagesToDelete);
 				}
 			}
 
@@ -283,6 +301,34 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 
 				MainWorld->PersistentLevel->SetUseActorFolders(false);
 				MainWorld->PersistentLevel->SetUseExternalActors(false);
+			}
+		}
+		else if (bEnable)
+		{
+			if (MainWorld->PersistentLevel->IsUsingExternalActors())
+			{
+				UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot enable external actors for level '%s' (already enabled)"), *FullMapName);
+				Result = 0;
+				continue;
+			}
+
+			if (!bReport)
+			{
+				for (AActor* Actor : MainWorld->PersistentLevel->Actors)
+				{
+					if (IsValid(Actor) && Actor->SupportsExternalPackaging())
+					{
+						Actor->SetPackageExternal(true);
+						PackagesToSave.Add(Actor->GetPackage());
+					}
+				}
+
+				if (PackagesToSave.Num())
+				{
+					PackagesToSave.Add(MainWorld->GetPackage());
+				}
+
+				MainWorld->PersistentLevel->SetUseExternalActors(true);
 			}
 		}
 		else
@@ -389,18 +435,29 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 		FSavePackageArgs SaveArgs;
 		SaveArgs.TopLevelFlags = RF_Standalone;
 
+		bool bForceInitializedWorld;
+		const bool bInitializedPhysicsSceneForSave = GEditor->InitializePhysicsSceneForSaveIfNecessary(MainWorld, bForceInitializedWorld);
+
 		for (UPackage* PackageToSave : PackagesToSave)
 		{
 			const FString PackageFileName = SourceControlHelpers::PackageFilename(PackageToSave);
 			UE_LOG(LogExternalActorsCommandlet, Display, TEXT("Saving package '%s'"), *PackageFileName);
 
-			if (PackageHelper.Checkout(PackageToSave))
-			{				
-				if (UPackage::SavePackage(PackageToSave, nullptr, *PackageFileName, SaveArgs))
-				{
-					PackageHelper.AddToSourceControl(PackageToSave);
-				}
+			bool bCanSavePackage = true;
+			if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*PackageFileName))
+			{
+				bCanSavePackage = PackageHelper.Checkout(PackageToSave);
 			}
+
+			if (bCanSavePackage && UPackage::SavePackage(PackageToSave, nullptr, *PackageFileName, SaveArgs))
+			{
+				PackageHelper.AddToSourceControl(PackageToSave);
+			}
+		}
+
+		if (bInitializedPhysicsSceneForSave)
+		{
+			GEditor->CleanupPhysicsSceneThatWasInitializedForSave(MainWorld, bForceInitializedWorld);
 		}
 
 		CollectGarbage(RF_NoFlags);
