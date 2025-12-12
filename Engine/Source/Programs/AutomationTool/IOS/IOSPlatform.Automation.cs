@@ -1239,6 +1239,7 @@ public class IOSPlatform : ApplePlatform
 				Arguments += " -e '{\\\"APP_DISTRIBUTOR_ID_OVERRIDE\\\": \\\"com.apple.AppStore\\\"}'";
 				Arguments += " --terminate-existing";	// if it's already running on device, kill it first
 				Arguments += " --console";	// attach to the console so we can get log output
+				Arguments += " --environment-variables '{\"OS_ACTIVITY_DT_MODE\":\"enable\"}'";	// ask os_log to go into stdout/stderr
 				Arguments += " --device " + Params.DeviceNames[0];
 				Arguments += " \"" + BundleIdentifier + "\" --";
 			}

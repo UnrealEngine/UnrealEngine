@@ -1932,7 +1932,7 @@ namespace Gauntlet
 						Instance.AppInstance.Kill();
 					}
 
-					string WarningMessage = $"Encountered {Ex.GetType()} when attempting to run install {Ex.Message}";
+					string WarningMessage = $"Encountered exception when attempting to run install: {Ex}";
 					if (Ex is DeviceException)
 					{
 						UnrealDeviceReservation.MarkProblemDevice(Install.Device, WarningMessage);
