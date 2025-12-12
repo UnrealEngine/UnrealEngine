@@ -1597,7 +1597,7 @@ void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
 		}
 
 		FName SelectedConfigurationName(NAME_None);
-		if (SelectedConfiguration && *SelectedConfiguration != TEXT("All"))
+		if (!ArtifactConfigurationSet.IsEmpty() && SelectedConfiguration && *SelectedConfiguration != TEXT("All"))
 		{
 			SelectedConfigurationName = FName(*SelectedConfiguration);
 		}
@@ -2460,7 +2460,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 					}
 
 					FName SelectedConfigurationName(NAME_None);
-					if (SelectedConfiguration && *SelectedConfiguration != TEXT("All"))
+					if (!ArtifactConfigurationSet.IsEmpty() && SelectedConfiguration && *SelectedConfiguration != TEXT("All"))
 					{
 						SelectedConfigurationName = FName(*SelectedConfiguration);
 					}
