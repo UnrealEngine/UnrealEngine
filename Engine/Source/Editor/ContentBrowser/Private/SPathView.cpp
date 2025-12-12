@@ -2361,9 +2361,9 @@ void SPathView::Populate(const bool bIsRefreshingFilter)
 	const bool bFilteringByText = !TreeData->GetFolderPathTextFilter().GetRawFilterText().IsEmpty();
 
 	// Batch the selection changed event
-	// Only emit events when the user isn't filtering or doing the first population.
+	// Only emit events when the user isn't filtering
 	FScopedSelectionChangedEvent ScopedSelectionChangedEvent(SharedThis(this),
-		!bFilteringByText && !bIsRefreshingFilter && !bInitialPopulationRequestedAttribute.Get());
+		!bFilteringByText && !bIsRefreshingFilter);
 	TreeData->PopulateFullFolderTree(CreateCompiledFolderFilter());
 	TreeData->FilterFullFolderTree();
 	TreeData->SortRootItems();
