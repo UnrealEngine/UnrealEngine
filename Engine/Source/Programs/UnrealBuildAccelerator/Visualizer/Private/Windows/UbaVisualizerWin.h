@@ -28,52 +28,17 @@ namespace uba
 		bool Unselect();
 		void Reset();
 		void PaintClient(const Function<void(HDC hdc, HDC memDC, RECT& clientRect)>& paintFunc);
-		void PaintAll(HDC hdc, const RECT& clientRect);
-		void PaintActiveProcesses(int& posY, const RECT& clientRect, const Function<void(TraceView::ProcessLocation&, u32, bool)>& drawProcess);
-		void PaintProcessRect(TraceView::Process& process, HDC hdc, RECT rect, const RECT& progressRect, bool selected, bool writingBitmap, HBRUSH& lastSelectedBrush);
-		void PaintTimeline(HDC hdc, const RECT& clientRect);
+
+		struct PaintContext;
+		struct DrawTextLogger;
+
+		void PaintAll(PaintContext& context, const RECT& clientRect);
+		void PaintActiveProcesses(PaintContext& context, int& posY, const RECT& clientRect, const Function<void(TraceView::ProcessLocation&, u32, bool)>& drawProcess);
+		void PaintProcessRect(PaintContext& context, TraceView::Process& process, RECT rect, const RECT& progressRect, bool selected, bool writingBitmap);
+		void PaintTimeline(PaintContext& context, const RECT& clientRect);
 		using DrawTextFunc = Function<void(const StringBufferBase& text, RECT& rect, u32* outWidth)>;
 		void PaintDetailedStats(int& posY, const RECT& progressRect, TraceView::Session& session, bool isRemote, u64 playTime, const DrawTextFunc& drawTextFunc);
 
-		struct Stats
-		{
-			u64 recvBytesPerSecond = 0;
-			u64 sendBytesPerSecond = 0;
-			u64 ping = 0;
-			u64 memAvail = 0;
-			u64 memTotal = 0;
-			u64 recvBytes = 0;
-			u64 sendBytes = 0;
-			u64 procActive = 0;
-			u16 connectionCount = 0;
-			float cpuLoad = 0;
-			struct Drive
-			{
-				u8 busyPercent;
-				u64 readPerSecond = 0;
-				u64 writePerSecond = 0;
-			};
-			Map<char, Drive> drives;
-		};
-		struct HitTestResult
-		{
-			u32 section = ~0u;
-			TraceView::ProcessLocation processLocation;
-			bool processSelected = false;
-			u32 sessionSelectedIndex = ~0u;
-			bool statsSelected = false;
-			Stats stats;
-			u32 buttonSelected = ~0u;
-			float timelineSelected = 0;
-			u32 fetchedFilesSelected = ~0u;
-			bool workSelected = false;
-			u32 workTrack = ~0u;
-			u32 workIndex = ~0u;
-			bool activeProcessGraphSelected = false;
-			u16 activeProcessCount = 0u;
-			TString hyperLink;
-		};
-		u64 GetPlayTime();
 		int GetTimelineHeight();
 		int GetTimelineTop(const RECT& clientRect);
 		void HitTest(HitTestResult& outResult, const POINT& pos);
@@ -108,7 +73,6 @@ namespace uba
 		void UpdateProcessFont();
 		void ChangeFontSize(int offset);
 		void Redraw(bool now);
-		void SetActiveFont(const Font& font);
 		void UpdateTheme();
 		bool ActiveProcessesShouldFillHeight();
 		StringBuffer<128> GetWorldTime(u64 time);
@@ -116,9 +80,6 @@ namespace uba
 
 		StringBuffer<256> m_namedTrace;
 		StringBuffer<256> m_fileName;
-		u32 m_replay = 0;
-		u64 m_startTime = 0;
-		u64 m_pauseTime = 0;
 
 		u64 m_lastPaintTimeMs;
 
@@ -175,7 +136,6 @@ namespace uba
 		u32 m_activeProcessCountHistory[5];
 		u32 m_activeProcessCountHistoryIterator = 0;
 
-		HDC m_activeHdc = 0;
 		Font m_activeFont;
 
 		int m_progressRectLeft = 30;
@@ -197,8 +157,6 @@ namespace uba
 		float m_zoomValue = 0.5f;
 		float m_horizontalScaleValue = 0.5f;
 		bool m_autoScroll = true;
-		bool m_paused = false;
-		u64 m_pauseStart = 0;
 
 		bool m_isInPaint = false;
 

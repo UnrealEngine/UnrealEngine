@@ -19,7 +19,14 @@ namespace uba
 	public:
 		enum ProcessType : u8 { ProcessType_Normal, ProcessType_CacheFetchTest, ProcessType_CacheFetchDownload, ProcessType_Task };
 
-		struct Process
+		struct BitmapCache
+		{
+			HBITMAP bitmap = 0;
+			u32 bitmapOffset = 0;
+			bool bitmapDirty = true;
+		};
+
+		struct Process : BitmapCache
 		{
 			u32 id = 0;
 			u32 exitCode = ~0u;
@@ -28,10 +35,7 @@ namespace uba
 			TString description;
 			TString returnedReason;
 			TString breadcrumbs;
-			HBITMAP bitmap = 0;
-			u32 bitmapOffset = 0;
 			ProcessType type = ProcessType_Normal;
-			bool bitmapDirty = true;
 			bool isRemote = false;
 			bool isReuse = false;
 			bool isRacing = false;
@@ -54,16 +58,13 @@ namespace uba
 			u32 count = 1;
 		};
 
-		struct WorkRecord
+		struct WorkRecord : BitmapCache
 		{
 			const tchar* description = nullptr;
 			u64 start = 0;
 			u64 stop = 0;
 			Vector<WorkRecordLogEntry> entries;
-			HBITMAP bitmap = 0;
-			u32 bitmapOffset = 0;
 			u32 color = ColorWork;
-			bool bitmapDirty = true;
 		};
 
 		struct WorkTrack
