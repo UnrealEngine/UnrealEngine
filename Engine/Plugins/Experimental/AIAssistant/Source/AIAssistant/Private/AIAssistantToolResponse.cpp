@@ -31,7 +31,7 @@ namespace UE::AIAssistant
 		ToolResponse.Success.Emplace(ToolResult.HasValue());
 		if (*ToolResponse.Success)
 		{
-			ToolResponse.JsonResponse = ToolResult.GetValue();
+			ToolResponse.ResponseRawJson = ToolResult.GetValue();
 		}
 		else
 		{
