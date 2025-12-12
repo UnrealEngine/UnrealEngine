@@ -66,21 +66,24 @@ FIOSApplication::~FIOSApplication()
 
 void FIOSApplication::HandlePhysicalKeyboardConnectionChanged()
 {
-	FIOSView *View = [[IOSAppDelegate GetDelegate] IOSView];
+	IOSViewController* ViewController = [[IOSAppDelegate GetDelegate] IOSController];
 	
-	if (!ensure(View))
+	if (!ensure(ViewController))
 	{
 		return;
 	}
 
-	// TODO: When the dedicated view for external keyboard is implemented, we need to make it first responder here
-
 	if (InputInterface->IsAnyPhysicalKeyboardConnected())
 	{
+		ViewController.controllerUserInteractionEnabled = false;
+		[ViewController becomeFirstResponder];
 		UE_LOG(LogIOS, Log, TEXT("[%hs] External keyboard connected."), __func__);
 	}
 	else
 	{
+		ViewController.controllerUserInteractionEnabled = true;
+		[ViewController resignFirstResponder];
+
 		UE_LOG(LogIOS, Log, TEXT("[%hs] All external keyboards disconnected"), __func__);
 	}
 }

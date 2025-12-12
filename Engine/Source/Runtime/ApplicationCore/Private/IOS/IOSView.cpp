@@ -664,8 +664,9 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 		[CachedMarkedText release];
 		CachedMarkedText = nil;
 	}
-
-	if ([self IsAnyPhysicalKeyboardConnected])
+	
+	TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+	if (!KeyboardController)
 	{
 		return;
 	}
@@ -675,12 +676,14 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	{
 		int32 Char = [theText characterAtIndex:CharIndex];
 
-		// FPlatformMisc::LowLevelOutputDebugStringf(TEXT("sending key '%c' to game\n"), Char);
+		FAppleKeyboardController::FDeferredEvent KeyEvent;
+		
+		KeyEvent.CharCode = Char;
 
 		if (Char == '\n')
 		{
 			// send the enter keypress
-			FIOSInputInterface::QueueKeyInput(KEYCODE_ENTER, Char);
+			KeyEvent.TranslatedKeyCode = KEYCODE_ENTER;
 			
 			// hide the keyboard
 			if (!bIsUsingIntegratedKeyboard)
@@ -690,8 +693,10 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 		}
 		else
 		{
-			FIOSInputInterface::QueueKeyInput(Char, Char);
+			KeyEvent.TranslatedKeyCode = Char;
 		}
+
+		KeyboardController->QueueOneOffExternalKeyEvent(KeyEvent);
 	}
 }
 
@@ -703,12 +708,17 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	}
 
 
-	if ([self IsAnyPhysicalKeyboardConnected])
+	TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+	if (!KeyboardController)
 	{
 		return;
 	}
-
-	FIOSInputInterface::QueueKeyInput(KEYCODE_BACKSPACE, '\b');
+	
+	FAppleKeyboardController::FDeferredEvent KeyEvent;
+	KeyEvent.CharCode = '\b';
+	KeyEvent.TranslatedKeyCode = KEYCODE_BACKSPACE;
+	
+	KeyboardController->QueueOneOffExternalKeyEvent(KeyEvent);
 }
 
 -(void)ActivateKeyboard:(bool)bInSendEscapeOnClose
@@ -780,17 +790,21 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	return FParse::Param(FCommandLine::Get(), TEXT("NewKeyboard")) || bUseIntegratedKeyboard;
 }
 
--(bool)IsAnyPhysicalKeyboardConnected;
+-(TWeakPtr<FAppleKeyboardController>)GetKeyboardController
 {
-	FIOSInputInterface* InputInterface = [IOSAppDelegate GetDelegate].IOSApplication->GetIOSInputInterface();
-
-	return InputInterface ? InputInterface->IsAnyPhysicalKeyboardConnected() : false;
+	FIOSApplication* IOSApplication = [IOSAppDelegate GetDelegate].IOSApplication;
+	FIOSInputInterface* InputInterface = IOSApplication ? IOSApplication->GetIOSInputInterface() : nullptr;
+	
+	return InputInterface ? InputInterface->GetKeyboardController() : nullptr;
 }
 
 -(BOOL)becomeFirstResponder
 {
+	TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+	bool bIsAnyPhysicalKeyboardConnected = KeyboardController && KeyboardController->IsAnyKeyboardConnected();
+
 	volatile int32 ShowCount = KeyboardShowCount;
-	if (ShowCount >= 1)
+	if (ShowCount >= 1 && !bIsAnyPhysicalKeyboardConnected)
 	{
 		return [super becomeFirstResponder];
 	}
@@ -804,8 +818,16 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 {
 	if (bSendEscapeOnClose)
 	{
-		// tell the console to close itself
-		FIOSInputInterface::QueueKeyInput(KEYCODE_ESCAPE, 0);
+		TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+		if (KeyboardController)
+		{
+			FAppleKeyboardController::FDeferredEvent KeyEvent;
+			KeyEvent.CharCode = 0;
+			KeyEvent.TranslatedKeyCode = KEYCODE_ESCAPE;
+
+			// tell the console to close itself
+			KeyboardController->QueueOneOffExternalKeyEvent(KeyEvent);
+		}
 	}
 	
 	return [super resignFirstResponder];
@@ -1290,5 +1312,97 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	[IOSAppDelegate UpdateSupportedInterfaceOrientations];
  } 
  #endif
+
+- (BOOL)canBecomeFirstResponder
+{
+	return true;
+}
+
+-(TWeakPtr<FAppleKeyboardController>)GetKeyboardController
+{
+	FIOSApplication* IOSApplication = [IOSAppDelegate GetDelegate].IOSApplication;
+	FIOSInputInterface* InputInterface = IOSApplication ? IOSApplication->GetIOSInputInterface() : nullptr;
+	return InputInterface ? InputInterface->GetKeyboardController() : nullptr;
+}
+
+- (bool)IsAnyPhysicalKeyboardConnected
+{
+	TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+	return KeyboardController ? KeyboardController->IsAnyKeyboardConnected() : false;
+}
+
+- (bool)ProcessKeyPresses:(NSSet<UIPress *> *)keypresses eventType:(FAppleKeyboardController::EKeyEvent)eventType
+{
+	TSharedPtr<FAppleKeyboardController> KeyboardController = ([self GetKeyboardController]).Pin();
+	if (KeyboardController && KeyboardController->IsAnyKeyboardConnected())
+	{
+		for (UIPress* Press in keypresses.allObjects)
+		{
+			if (UIKey* PressedKey = Press ? Press.key : nil)
+			{
+				// Sequences like backspace or new lines are handled by the controller internally using GC Key events
+				// So it is safe (and desired) ignore them here
+
+				unichar Char = [PressedKey.characters length] == 1 ? [PressedKey.characters characterAtIndex:0] : 0;
+				if (KeyboardController->IsPrintableChar((TCHAR) Char))
+				{
+					FAppleKeyboardController::FDeferredEvent KeyEvent;
+					KeyEvent.KeyEventType = eventType;
+
+					// Backspaces are currently considered printable characters becasue UMG widgets perform the delete based on the char code
+					// but its key code needs to be the mapped HID codese, otherwise the backspace will not work in other slate widgets
+					KeyEvent.TranslatedKeyCode = Char == '\b' ? KEYCODE_BACKSPACE : Char;
+
+					KeyEvent.CharCode = Char;
+					
+					KeyboardController->QueueExternalKeyChangeEvent(KeyEvent);
+				}
+			}
+		}
+		
+		return true;
+	}
+	
+	return false;
+}
+
+- (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event
+{
+	if ([self ProcessKeyPresses:presses eventType:FAppleKeyboardController::EKeyEvent::KeyDown])
+	{
+		return;
+	}
+	
+	[super pressesBegan:presses withEvent:event];
+}
+
+- (void)pressesChanged:(NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event
+{
+	if ([self IsAnyPhysicalKeyboardConnected])
+	{
+		return;
+	}
+	[super pressesChanged:presses withEvent:event];
+}
+
+- (void)pressesEnded:(NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event
+{
+	if ([self ProcessKeyPresses:presses eventType:FAppleKeyboardController::EKeyEvent::KeyUp])
+	{
+		return;
+	}
+
+	[super pressesEnded:presses withEvent:event];
+}
+
+- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(nullable UIPressesEvent *)event
+{
+	if ([self ProcessKeyPresses:presses eventType:FAppleKeyboardController::EKeyEvent::KeyUp])
+	{
+		return;
+	}
+
+	[super pressesCancelled:presses withEvent:event];
+}
 
 @end
