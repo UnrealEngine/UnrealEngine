@@ -159,6 +159,17 @@ class FBuildStorageToolApp
 		return MenuBarWidget;
 	}
 
+	void ExploreLogDirectory()
+	{
+		FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir());
+		if (!Path.Len() || !IFileManager::Get().DirectoryExists(*Path))
+		{
+			return;
+		}
+
+		FPlatformProcess::ExploreFolder(*FPaths::GetPath(Path));
+	}
+
 	void OpenLogWindow()
 	{
 		/*** Output Log Widget ***/
@@ -211,6 +222,17 @@ class FBuildStorageToolApp
 			bSearchable,
 			NAME_None,
 			bRecursivelySearchable);
+
+		MenuBuilder.AddMenuEntry(
+					LOCTEXT("ExploreLogDirectory", "Explore Log Directory"),
+					LOCTEXT("ExploreLogDirectory_ToolTip", "Explore the directory containing log files"),
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateRaw( this, &FBuildStorageToolApp::ExploreLogDirectory )
+					),
+					NAME_None,
+					EUserInterfaceActionType::Button
+				);
 
 		MenuBuilder.AddMenuEntry(
 					LOCTEXT("OpenLogWindow", "Open Log Window"),
