@@ -3245,7 +3245,6 @@ FReplicationWriter::EWriteStatus FReplicationWriter::PrepareAndSendHugeObjectPay
 	}
 
 	const bool bEnqueueSuccess = Attachments.Enqueue(AttachmentType, ObjectIndexForOOBAttachment, MakeArrayView(PartialNetBlobs.GetData(), PartialNetBlobs.Num()));
-	check(bEnqueueSuccess);
 	if (!bEnqueueSuccess)
 	{
 		UE_LOG(LogIris, Error, TEXT("Unable to enqueue huge object attachments: %s. Connection %u will be disconnected."), *NetRefHandleManager->PrintObjectFromIndex(InternalIndex), Context.GetLocalConnectionId());
