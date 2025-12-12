@@ -47,6 +47,9 @@ try {
 }
 )js");
 
+	const FString FWebApi::ConvertErrorToString =
+		TEXT(R"js(error instanceof Error ? error.toString() : error)js");
+
 	FWebApi::FWebApi(
 		IWebJavaScriptExecutor& JavaScriptExecutor,
 		IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder) :
@@ -203,7 +206,7 @@ try {
 				WebJavaScriptResultDelegate->FormatJavaScriptHandler(HandlerId);
 			return TPair<FString, FString>(
 				FString::Format(*HandlerFormat, { TEXT("result"), TEXT("false") }),
-				FString::Format(*HandlerFormat, { TEXT("error"), TEXT("true") }));
+				FString::Format(*HandlerFormat, { *ConvertErrorToString, TEXT("true") }));
 		}
 		return TPair<FString, FString>();
 	}

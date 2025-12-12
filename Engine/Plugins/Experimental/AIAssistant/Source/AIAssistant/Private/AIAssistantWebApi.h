@@ -573,6 +573,10 @@ namespace UE::AIAssistant
 		//   a function error.
 		static const FString FunctionCallFormatTemplate;
 		static const FString FunctionCallbackFormatTemplate;
+
+		// JavaScript that converts a variable called "error" into a string or returns the
+		// original object.
+		static const FString ConvertErrorToString;
 	};
 }
 

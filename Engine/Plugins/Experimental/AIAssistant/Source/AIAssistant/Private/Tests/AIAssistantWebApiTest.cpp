@@ -61,6 +61,11 @@ namespace UE::AIAssistant
 		{
 			return *WebApi.WebJavaScriptResultDelegate;
 		}
+
+		static const FString& GetConvertErrorToString()
+		{
+			return FWebApi::ConvertErrorToString;
+		}
 	};
 }
 
@@ -420,7 +425,7 @@ bool FAIAssistantWebApiTestFormatResultAndErrorHandlers::RunTest(
 		Handlers.Value,
 		FString::Format(
 			*JavaScriptResultDelegate.FormatJavaScriptHandler(FakeHandlerId),
-			{ TEXT("error"), TEXT("true") }));
+			{ *FWebApiAccessor::GetConvertErrorToString(), TEXT("true")}));
 	return true;
 }
 
