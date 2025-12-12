@@ -394,6 +394,10 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				.CreateTitleBar(!WindowConfig.bEmbedTitleAreaContent)
 				.SizingRule(WindowConfig.bIsUserSizable ? ESizingRule::UserSized : ESizingRule::FixedSize)
 				.SupportsMaximize(WindowConfig.bSupportsMaximize)
+#if PLATFORM_MAC
+				// this is needed to allow Slate-rendered Metal views to show up on XCode's view debugger
+				.SupportsTransparency(EWindowTransparency::PerPixel)
+#endif
 				.SupportsMinimize(WindowConfig.bSupportsMinimize);
 
 			const bool bShowRootWindowImmediately = false;
