@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
+
 #include "CoreMinimal.h"
+#include "GenericPlatform/GenericConfigRules.h"
 
 // iOSConfigRuleProvider represents the interface used to return the info required to load multiple config files
 // instances are registered with iOSConfigRuleProviders during +load time and queried during FIOSConfigRules::InitRules
@@ -20,7 +23,7 @@
 + (void)empty;
 @end
 
-class FIOSConfigRules
+class FIOSConfigRules : public FGenericConfigRules
 {
 	struct FConfigRuleParams
 	{
@@ -38,6 +41,6 @@ public:
 	// PredefinedVariables contains a set of K/V pairs that are used while
 	// processing the rules. They are included in the map returned by GetConfigRulesMap.
 	// returns true if a config rule file was processed.
-	static bool Init(TMap<FString, FString>&& PredefinedVariables);
-	static const TMap<FString, FString>& GetConfigRulesMap() { return ConfigRuleVariablesMap; }
+	static APPLICATIONCORE_API bool Init(TMap<FString, FString>&& PredefinedVariables);
+	static APPLICATIONCORE_API const TMap<FString, FString>& GetConfigRulesMap() { return ConfigRuleVariablesMap; }
 };
