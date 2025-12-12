@@ -5,7 +5,6 @@
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
 #include "Containers/UnrealString.h"
-#include "Delegates/IDelegateInstance.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
@@ -15,6 +14,7 @@
 
 #include "AIAssistantConsole.h"
 #include "AIAssistantConversationReadyExecutor.h"
+#include "AIAssistantDelegateHandle.h"
 #include "AIAssistantLog.h"
 #include "AIAssistantToolsetRegistry.h"
 #include "AIAssistantWebApi.h"
@@ -41,7 +41,7 @@ namespace UE::AIAssistant
 		explicit FWebApplication(
 			TFunction<TSharedPtr<FWebApi>()>&& WebApiFactory);
 
-		virtual ~FWebApplication();
+		virtual ~FWebApplication() = default;
 
 		// Disable move and delete.
 		FWebApplication(const FWebApplication&) = delete;
@@ -152,7 +152,7 @@ namespace UE::AIAssistant
 		// Subscription to a cvar that controls the mode of the assistant.
 		TOptional<FUefnModeSubscription> UefnModeSubscription;
 		// Reference to a culture change notification delegate.
-		FDelegateHandle CultureChangeDelegateHandle;
+		FDelegateHandleRaii CultureChangeDelegateHandle;
 
 		// Handle for conversation update registration.
 		TOptional<FWebApi::FConversationUpdateHandle> OnConversationUpdateHandle;

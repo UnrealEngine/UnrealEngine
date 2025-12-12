@@ -33,14 +33,6 @@ namespace UE::AIAssistant
 	{
 	}
 
-	FWebApplication::~FWebApplication()
-	{
-		if (CultureChangeDelegateHandle.IsValid())
-		{
-			FInternationalization::Get().OnCultureChanged().Remove(CultureChangeDelegateHandle);
-		}
-	}
-
 	void FWebApplication::CreateConversation()
 	{
 		(void)WithWebApi(
@@ -306,8 +298,10 @@ namespace UE::AIAssistant
 		// Subscribe to culture / language modifications.
 		if (!CultureChangeDelegateHandle.IsValid())
 		{
-			CultureChangeDelegateHandle = FInternationalization::Get().OnCultureChanged().AddSP(
-				SharedThis(this), &FWebApplication::OnCultureChanged);
+			auto& OnCultureChanged = FInternationalization::Get().OnCultureChanged();
+			CultureChangeDelegateHandle = FDelegateHandleRaii::Create(
+				OnCultureChanged,
+				OnCultureChanged.AddSP(SharedThis(this), &FWebApplication::OnCultureChanged));
 		}
 
 		// Subscribe to editor mode updates.
