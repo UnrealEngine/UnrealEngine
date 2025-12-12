@@ -28,20 +28,8 @@ namespace uba
 		bool Unselect();
 		void Reset();
 		void PaintClient(const Function<void(HDC hdc, HDC memDC, RECT& clientRect)>& paintFunc);
-
-		struct PaintContext;
-		struct DrawTextLogger;
-
-		void PaintAll(PaintContext& context, const RECT& clientRect);
-		void PaintActiveProcesses(PaintContext& context, int& posY, const RECT& clientRect, const Function<void(TraceView::ProcessLocation&, u32, bool)>& drawProcess);
-		void PaintProcessRect(PaintContext& context, TraceView::Process& process, RECT rect, const RECT& progressRect, bool selected, bool writingBitmap);
-		void PaintTimeline(PaintContext& context, const RECT& clientRect);
-		using DrawTextFunc = Function<void(const StringBufferBase& text, RECT& rect, u32* outWidth)>;
-		void PaintDetailedStats(int& posY, const RECT& progressRect, TraceView::Session& session, bool isRemote, u64 playTime, const DrawTextFunc& drawTextFunc);
-
-		int GetTimelineHeight();
-		int GetTimelineTop(const RECT& clientRect);
-		void HitTest(HitTestResult& outResult, const POINT& pos);
+		virtual void PaintEmptyScreen(PaintContext& context) override;
+		virtual void FinishIncompatible() override;
 
 		void WriteProcessStats(Logger& out, const TraceView::Process& process);
 		void WriteWorkStats(Logger& out, const TraceView::WorkRecord& record);
@@ -58,87 +46,21 @@ namespace uba
 		void StopDragToScroll();
 		void SaveSettings();
 		void DirtyBitmaps(bool full);
-		void PrintCacheWriteStats(Logger& logger, u32 processId);
 
-		struct Font
-		{
-			HFONT handle = 0;
-			HFONT handleUnderlined = 0;
-			int height = 0;
-			int offset = 0;
-		};
-
-		void UpdateFont(Font& font, int height, bool createUnderline);
 		void UpdateDefaultFont();
 		void UpdateProcessFont();
 		void ChangeFontSize(int offset);
 		void Redraw(bool now);
 		void UpdateTheme();
-		bool ActiveProcessesShouldFillHeight();
-		StringBuffer<128> GetWorldTime(u64 time);
-		StringBuffer<128> GetWorldTime(float seconds);
 
 		StringBuffer<256> m_namedTrace;
 		StringBuffer<256> m_fileName;
 
 		u64 m_lastPaintTimeMs;
 
-		struct ProcessBrushes
-		{
-			HBRUSH inProgress = 0;
-			HBRUSH inProgressRace = 0;
-			HBRUSH success = 0;
-			HBRUSH error = 0;
-			HBRUSH returned = 0;
-			HBRUSH recv = 0;
-			HBRUSH send = 0;
-			HBRUSH cacheFetchTest = 0;
-			HBRUSH cacheFetchDownload = 0;
-			HBRUSH warning = 0;
-		};
-
-		ProcessBrushes m_processBrushes[2]; // Non-selected and selected
-
 		Atomic<bool> m_looping = false;
 		HWND m_hwnd = 0;
 		HWND m_parentHwnd = 0;
-		COLORREF m_textColor = {};
-		COLORREF m_textWarningColor = {};
-		COLORREF m_textErrorColor = {};
-		COLORREF m_sendColor = {};
-		COLORREF m_recvColor = {};
-		COLORREF m_cpuColor = {};
-		COLORREF m_memColor = {};
-		COLORREF m_driveColor = {};
-		COLORREF m_activeProcColor = {};
-		HBRUSH m_backgroundBrush = 0;
-		HBRUSH m_tooltipBackgroundBrush = 0;
-		HPEN m_textPen = 0;
-		HPEN m_separatorPen = 0;
-		HPEN m_sendPen = 0;
-		HPEN m_recvPen = 0;
-		HPEN m_cpuPen = 0;
-		HPEN m_memPen = 0;
-		HPEN m_drivePen = 0;
-		HPEN m_activeProcPen = 0;
-		HPEN m_processUpdatePen = 0;
-		HPEN m_checkboxPen = 0;
-		int m_sessionStepY = 0;
-
-		Font m_defaultFont;
-		Font m_processFont;
-		Font m_timelineFont;
-		Font m_popupFont;
-
-		int m_processFontOffsetY = 0;
-
-		Font m_activeProcessFont[32];
-		u32 m_activeProcessCountHistory[5];
-		u32 m_activeProcessCountHistoryIterator = 0;
-
-		Font m_activeFont;
-
-		int m_progressRectLeft = 30;
 
 		NetworkClient* m_client = nullptr;
 		Event m_clientDisconnect;
@@ -147,15 +69,8 @@ namespace uba
 		StringBuffer<256> m_newTraceName;
 		Event m_listenTimeout;
 
-		int m_contentWidth = 0;
-		int m_contentHeight = 0;
-
 		int m_contentWidthWhenThumbTrack = 0;
 
-		float m_scrollPosX = 0;
-		float m_scrollPosY = 0;
-		float m_zoomValue = 0.5f;
-		float m_horizontalScaleValue = 0.5f;
 		bool m_autoScroll = true;
 
 		bool m_isInPaint = false;
@@ -164,25 +79,7 @@ namespace uba
 		HBITMAP m_lastBitmap = 0;
 		int m_lastBitmapOffset = BitmapCacheHeight;
 
-		u32 m_activeSection = ~0u;
-		TraceView::ProcessLocation m_processSelectedLocation;
-		bool m_processSelected = false;
-		u32 m_sessionSelectedIndex = ~0u;
-		bool m_statsSelected = false;
-		bool m_activeProcessGraphSelected = false;
-		u64 m_activeProcessCount = 0u;
-		Stats m_stats;
-		u32 m_buttonSelected = ~0u;
-		float m_timelineSelected = 0;
-		u32 m_fetchedFilesSelected = ~0u;
-		TString m_hyperLinkSelected;
-
-		bool m_workSelected = false;
-		u32 m_workTrack = ~0u;
-		u32 m_workIndex = ~0u;
-		
 		bool m_usingNamed = false;
-		bool m_mouseOverWindow = false;
 		bool m_showPopup = false;
 		bool m_locked = false;
 		bool m_handlingTimer = false;
@@ -200,16 +97,14 @@ namespace uba
 		bool m_horizontalScrollBarEnabled = true;
 		bool m_verticalScrollBarEnabled = true;
 
-		TString m_filterString;
-
 		Thread m_thread;
-
-		UnorderedMap<Color, HBRUSH> m_coloredBrushes;
 
 		void PostNewTrace(u32 replay, bool paused);
 		void PostNewTitle(const StringView& title);
 		void PostQuit();
 		LRESULT WinProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
 		static LRESULT CALLBACK StaticWinProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
+
+		struct PaintContextWin;
 	};
 }
