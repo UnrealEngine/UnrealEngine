@@ -301,8 +301,8 @@ namespace AutomationTool.Tasks
 			if (!fileToProjectInfo.ContainsKey(file))
 			{
 				// Try to read this project
-				CsProjectInfo projectInfo;
-				if (!CsProjectInfo.TryRead(file, initialProperties, out projectInfo))
+				DotnetProjectInfo projectInfo;
+				if (!DotnetProjectInfo.TryRead(file, initialProperties, out projectInfo))
 				{
 					throw new AutomationException("Couldn't read project '{0}'", file.FullName);
 				}

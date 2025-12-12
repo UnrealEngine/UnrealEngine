@@ -78,16 +78,17 @@ public sealed record class DotnetProjectInfo : IDotnetProjectInfo
 	/// Reads project information for the given file.
 	/// </summary>
 	/// <param name="file">The project file to read</param>
-	/// <param name="properties">Initial set of property values</param>
+	/// <param name="globalProperties">Initial set of property values</param>
 	/// <returns>The parsed project info</returns>
-	public static DotnetProjectInfo Read(FileReference file, IReadOnlyDictionary<string, string> properties)
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	public static DotnetProjectInfo Read(FileReference file, IReadOnlyDictionary<string, string> globalProperties)
 	{
-		DotnetProjectInfo? project;
-		if (!TryRead(file, properties, out project))
-		{
-			throw new Exception(String.Format("Unable to read '{0}'", file));
-		}
-		return project;
+		// First register MSBuild so we can use it to parse our project file. By not having the internal routine
+		// inline, we avoid having the issue of the Microsoft.Build libraries being resolved prior to the build path
+		// being set.
+		MsBuildSupport.RegisterMsBuildPath(MsBuildRegistration.Instance);
+
+		return ReadImpl(file, globalProperties);
 	}
 
 	/// <summary>
@@ -102,77 +103,97 @@ public sealed record class DotnetProjectInfo : IDotnetProjectInfo
 		IReadOnlyDictionary<string, string> globalProperties,
 		[NotNullWhen(true)] out DotnetProjectInfo? outProjectInfo)
 	{
-		// First register MSBuild so we can use it to parse our project file. By not having the internal routine
-		// inline, we avoid having the issue of the Microsoft.Build libraries being resolved prior to the build path
-		// being set.
-		MsBuildSupport.RegisterMsBuildPath(MsBuildRegistration.Instance);
-
-		return TryReadImpl(file, globalProperties, out outProjectInfo);
+		try
+		{
+			outProjectInfo = Read(file, globalProperties);
+			return true;
+		}
+		catch
+		{
+			outProjectInfo = null;
+			return false;
+		}
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	private static bool TryReadImpl(
-		FileReference file,
-		IReadOnlyDictionary<string, string> globalProperties,
-		[NotNullWhen(true)] out DotnetProjectInfo? outProjectInfo)
+	private static DotnetProjectInfo ReadImpl(FileReference file, IReadOnlyDictionary<string, string> globalProperties)
 	{
-		try
+		using ProjectCollection projectCollection = new();
+		ProjectOptions projectOptions = new()
 		{
-			using ProjectCollection projectCollection = new();
-			ProjectOptions projectOptions = new()
-			{
-				GlobalProperties = globalProperties.ToDictionary(),
-				LoadSettings = ProjectLoadSettings.IgnoreMissingImports | ProjectLoadSettings.IgnoreInvalidImports,
-				ProjectCollection = projectCollection,
-			};
-			Project project = Project.FromFile(file.FullName, projectOptions);
+			GlobalProperties = globalProperties.ToDictionary(),
+			LoadSettings = ProjectLoadSettings.IgnoreMissingImports | ProjectLoadSettings.IgnoreInvalidImports,
+			ProjectCollection = projectCollection,
+		};
+		Project project = Project.FromFile(file.FullName, projectOptions);
 
-			Dictionary<string, string> properties = project.Properties.ToDictionary(p => p.Name, p => p.EvaluatedValue);
+		Dictionary<string, string> properties = project.Properties.ToDictionary(p => p.Name, p => p.EvaluatedValue);
 
-			DirectoryReference projectDirectory = new(project.DirectoryPath);
-			FileReference GetFullPath(string path) =>
-				Path.IsPathFullyQualified(path) ? new FileReference(path) : FileReference.Combine(projectDirectory, path);
+		DirectoryReference projectDirectory = new(project.DirectoryPath);
+		FileReference GetFullPath(string path) =>
+			Path.IsPathFullyQualified(path) ? new FileReference(path) : FileReference.Combine(projectDirectory, path);
 
-			bool IsPrivate(ProjectItem item) => !item.HasMetadata("Private") || Boolean.Parse(item.GetMetadataValue("Private"));
+		bool IsPrivate(ProjectItem item) => !item.HasMetadata("Private") || Boolean.Parse(item.GetMetadataValue("Private"));
 
-			IEnumerable<ProjectItem> validReferences = project.GetItems("Reference")
-				.Where(r => r.HasMetadata("HintPath"));
-			Dictionary<FileReference, bool> references = validReferences
-				.ToDictionary(r => GetFullPath(r.GetMetadataValue("HintPath")), IsPrivate);
-
-			Dictionary<FileReference, bool> projectReferences = project.GetItems("ProjectReference")
-				.ToDictionary(pr => GetFullPath(pr.EvaluatedInclude), IsPrivate);
-
-			List<FileReference> compileReferences = [.. project.GetItems("Compile").Select(c => GetFullPath(c.EvaluatedInclude))];
-
-			bool ShouldCopy(ProjectItem item)
-			{
-				string copyTo = item.GetMetadataValue("CopyToOutputDirectory");
-				return copyTo.Equals("Always", StringComparison.OrdinalIgnoreCase) || copyTo.Equals("PreserveNewest", StringComparison.OrdinalIgnoreCase);
-			}
-
-			IEnumerable<ProjectItem> contentAndNoneRefs = project.GetItems("Content").Concat(project.GetItems("None"));
-			Dictionary<FileReference, bool> contentReferences = contentAndNoneRefs
-				.ToDictionary(cr => GetFullPath(cr.EvaluatedInclude), ShouldCopy);
-
-			outProjectInfo = new()
-			{
-				Properties = properties,
-				References = references,
-				ProjectReferences = projectReferences,
-				CompileReferences = compileReferences,
-				ContentReferences = contentReferences,
-				ProjectPath = file,
-			};
-			return true;
-		}
-		catch (Exception)
+		// For references with hint paths, multiple values appear to be all loaded, checked that they're the correct assembly,
+		// and the highest versioned assembly is used. It would be unreasonable to recreate this behaviour here, and it's not
+		// clear how we would get MSBuild to evaluate this for us, so we should just warn if people do silly things like this.
+		IEnumerable<string> unparseableReferences = project.GetItems("Reference")
+			.Where(r => !r.HasMetadata("EmbedInteropTypes") || !Boolean.Parse(r.GetMetadataValue("EmbedInteropTypes")))
+			.Where(r => r.HasMetadata("HintPath"))
+			.GroupBy(r => r.EvaluatedInclude)
+			.Where(grp => grp.DistinctBy(r => (hintPath: r.GetMetadataValue("HintPath"), isPrivate: IsPrivate(r))).Count() > 1)
+			.Select(grp => grp.Key);
+		string unparseableReferencesString = string.Join(", ", unparseableReferences);
+		if (unparseableReferencesString.Length != 0)
 		{
-			// Do nothing.
+			throw new Exception($"Project '{file}' has multiple <Reference>s for the same Include but with different HintPath / Private values ({unparseableReferencesString}) - please fix.");
 		}
 
-		outProjectInfo = null;
-		return false;
+		IEnumerable<ProjectItem> validReferences = project.GetItems("Reference")
+			.Where(r => !r.HasMetadata("EmbedInteropTypes") || !Boolean.Parse(r.GetMetadataValue("EmbedInteropTypes")))
+			.Where(r => r.HasMetadata("HintPath"))
+			.Reverse()
+			.DistinctBy(r => r.EvaluatedInclude);
+		Dictionary<FileReference, bool> references = validReferences
+			.ToDictionary(r => GetFullPath(r.GetMetadataValue("HintPath")), IsPrivate);
+
+		// For project references, we deal with duplicate elements by taking the last value (hence the .Reverse call)
+		// as this follows MSBuild's actual behaviour as documented.
+		// https://learn.microsoft.com/en-us/visualstudio/msbuild/comparing-properties-and-items?view=visualstudio#property-and-item-evaluation-order
+		IEnumerable<ProjectItem> dedupedProjectReferences = project.GetItems("ProjectReference")
+			.Reverse()
+			.DistinctBy(pr => pr.EvaluatedInclude);
+		Dictionary<FileReference, bool> projectReferences = dedupedProjectReferences
+			.ToDictionary(pr => GetFullPath(pr.EvaluatedInclude), IsPrivate);
+
+		List<FileReference> compileReferences = [.. project.GetItems("Compile").Select(c => GetFullPath(c.EvaluatedInclude)).Distinct()];
+
+		bool ShouldCopy(ProjectItem item)
+		{
+			string copyTo = item.GetMetadataValue("CopyToOutputDirectory");
+			return copyTo.Equals("Always", StringComparison.OrdinalIgnoreCase) || copyTo.Equals("PreserveNewest", StringComparison.OrdinalIgnoreCase);
+		}
+
+		// For Content and None items, no matter the ordering, if any reference has CopyToOutputDirectory set to Always or PreserveNewest,
+		// then they will be copied, even if later items explicitly set it to Never.
+		// This contradicts the documented MSBuild behaviour, which is very cool.
+		IEnumerable<(ProjectItem item, bool shouldCopy)> contentAndNoneRefs = project.GetItems("Content")
+			.Concat(project.GetItems("None"))
+			.GroupBy(cr => cr.EvaluatedInclude)
+			.Select(grp => (item: grp.Last(), shouldCopy: grp.Any(ShouldCopy)));
+		Dictionary<FileReference, bool> contentReferences = contentAndNoneRefs
+			.ToDictionary(tup => GetFullPath(tup.item.EvaluatedInclude), tup => tup.shouldCopy);
+
+		return new()
+		{
+			Properties = properties,
+			References = references,
+			ProjectReferences = projectReferences,
+			CompileReferences = compileReferences,
+			ContentReferences = contentReferences,
+			ProjectPath = file,
+		};
 	}
 
 	private class MsBuildRegistration : IMsBuildRegistration

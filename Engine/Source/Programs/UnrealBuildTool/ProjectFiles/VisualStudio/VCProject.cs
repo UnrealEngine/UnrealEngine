@@ -2712,24 +2712,20 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Extract information from the csproj file based on the supplied configuration
 		/// </summary>
-		public IDotnetProjectInfo? GetProjectInfo(UnrealTargetConfiguration InConfiguration)
+		public IDotnetProjectInfo GetProjectInfo(UnrealTargetConfiguration InConfiguration)
 		{
 			if (CachedProjectInfo.TryGetValue(InConfiguration, out IDotnetProjectInfo? value))
 			{
 				return value;
 			}
 
-			CsProjectInfo? Info;
-
 			Dictionary<string, string> Properties = [];
 			Properties.Add("Platform", "AnyCPU");
 			Properties.Add("Configuration", InConfiguration.ToString());
 			Properties.Add("EngineDirectory", Unreal.EngineDirectory.FullName);
-			if (CsProjectInfo.TryRead(ProjectFilePath, Properties, out Info))
-			{
-				CachedProjectInfo.Add(InConfiguration, Info);
-			}
 
+			DotnetProjectInfo Info = DotnetProjectInfo.Read(ProjectFilePath, Properties);
+			CachedProjectInfo.Add(InConfiguration, Info);
 			return Info;
 		}
 
@@ -2738,7 +2734,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		public bool IsDotnetCoreOrDotnet5Plus()
 		{
-			IDotnetProjectInfo Info = GetProjectInfo(UnrealTargetConfiguration.Debug)!;
+			IDotnetProjectInfo Info = GetProjectInfo(UnrealTargetConfiguration.Debug);
 			return Info.IsDotnetCoreOrDotnet5Plus();
 		}
 
