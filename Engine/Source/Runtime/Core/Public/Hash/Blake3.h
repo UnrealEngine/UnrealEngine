@@ -173,6 +173,18 @@ inline void LexFromString(FBlake3Hash& OutHash, const TCHAR* Buffer)
 	OutHash = FBlake3Hash(Buffer);
 }
 
+/** Construct a hash from a 64-character hex string. */
+template <typename CharType>
+inline bool TryLexFromString(FBlake3Hash& OutHash, TStringView<CharType> String)
+{
+	if (String.Len() == sizeof(FBlake3Hash) * 2)
+	{
+		OutHash = FBlake3Hash(String);
+		return true;
+	}
+	return false;
+}
+
 /** Convert a hash to a 64-character hex string. */
 [[nodiscard]] CORE_API FString LexToString(const FBlake3Hash& Hash);
 

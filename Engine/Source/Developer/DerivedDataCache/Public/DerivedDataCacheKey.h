@@ -135,6 +135,17 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
 	return Builder << Bucket.ToString();
 }
 
+template <typename CharType>
+inline bool TryLexFromString(FCacheBucket& OutBucket, TStringView<CharType> String)
+{
+	if (FCacheBucket::IsValidName(String))
+	{
+		OutBucket = FCacheBucket(String);
+		return true;
+	}
+	return false;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 template <typename CharType>
@@ -142,6 +153,9 @@ inline TStringBuilderBase<CharType>& operator<<(TStringBuilderBase<CharType>& Bu
 {
 	return Builder << Key.Bucket << CharType('/') << Key.Hash;
 }
+
+UE_API bool TryLexFromString(FCacheKey& OutKey, FAnsiStringView String);
+UE_API bool TryLexFromString(FCacheKey& OutKey, FWideStringView String);
 
 UE_API void SerializeForLog(FCbWriter& Writer, const FCacheKey& Key);
 

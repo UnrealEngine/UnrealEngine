@@ -16,6 +16,7 @@
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "String/Find.h"
+#include "String/Split.h"
 
 namespace UE::DerivedData::Private
 {
@@ -198,6 +199,24 @@ FCacheBucket::FCacheBucket(FWideStringView Name, FStringView DisplayName)
 void FCacheBucket::ToDisplayName(FStringBuilderBase& OutDisplayName) const
 {
 	Private::GetCacheBuckets().GetDisplayName(*this, OutDisplayName);
+}
+
+template <typename CharType>
+static inline bool TryLexKeyFromString(FCacheKey& OutKey, TStringView<CharType> String)
+{
+	TStringView<CharType> Bucket, Hash;
+	return String::SplitFirstChar(String, '/', Bucket, Hash) &&
+		TryLexFromString(OutKey.Bucket, Bucket) && TryLexFromString(OutKey.Hash, Hash);
+}
+
+bool TryLexFromString(FCacheKey& OutKey, FAnsiStringView String)
+{
+	return TryLexKeyFromString(OutKey, String);
+}
+
+bool TryLexFromString(FCacheKey& OutKey, FWideStringView String)
+{
+	return TryLexKeyFromString(OutKey, String);
 }
 
 void SerializeForLog(FCbWriter& Writer, const FCacheKey& Key)

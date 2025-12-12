@@ -167,6 +167,18 @@ inline void LexFromString(FIoHash& OutHash, const TCHAR* Buffer)
 	OutHash = FIoHash(Buffer);
 }
 
+/** Construct a hash from a 40-character hex string. */
+template <typename CharType>
+inline bool TryLexFromString(FIoHash& OutHash, TStringView<CharType> String)
+{
+	if (String.Len() == sizeof(FIoHash) * 2)
+	{
+		OutHash = FIoHash(String);
+		return true;
+	}
+	return false;
+}
+
 /** Convert a hash to a 40-character hex string. */
 [[nodiscard]] CORE_API FString LexToString(const FIoHash& Hash);
 
