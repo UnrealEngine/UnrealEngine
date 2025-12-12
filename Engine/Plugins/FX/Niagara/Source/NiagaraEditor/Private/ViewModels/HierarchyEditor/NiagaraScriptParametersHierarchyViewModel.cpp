@@ -214,20 +214,25 @@ void UNiagaraScriptParametersHierarchyViewModel::OnParametersChanged(TOptional<T
 		if(ChangedData.GetScriptStruct() == FNiagaraParameterRenamedData::StaticStruct())
 		{
 			const FNiagaraParameterRenamedData& RenamedData = ChangedData.Get<FNiagaraParameterRenamedData>();
-			if(RenamedData.OldScriptVariable->GetIsStaticSwitch() && RenamedData.NewScriptVariable->GetIsStaticSwitch())
+			const UNiagaraScriptVariable* OldScriptVariable = RenamedData.OldScriptVariable.Get();
+			const UNiagaraScriptVariable* NewScriptVariable = RenamedData.NewScriptVariable.Get();
+			if (ensureMsgf(OldScriptVariable && NewScriptVariable, TEXT("UNiagaraScriptParametersHierarchyViewModel::OnParametersChanged - OldVariable(%p) NewVariable(%p)"), OldScriptVariable, NewScriptVariable))
 			{
-				TArray<UNiagaraHierarchyScriptParameter*> AllHierarchyScriptParameters;
-				HierarchyRoot->GetChildrenOfType<UNiagaraHierarchyScriptParameter>(AllHierarchyScriptParameters, true);
-
-				UNiagaraHierarchyScriptParameter** FoundHierarchyScriptParameter = AllHierarchyScriptParameters.FindByPredicate([Guid = RenamedData.OldScriptVariable->Metadata.GetVariableGuid()](UNiagaraHierarchyScriptParameter* Candidate)
+				if(OldScriptVariable->GetIsStaticSwitch() && NewScriptVariable->GetIsStaticSwitch())
 				{
-					return Candidate->GetPersistentIdentity().Guids[0] == Guid;
-				});
+					TArray<UNiagaraHierarchyScriptParameter*> AllHierarchyScriptParameters;
+					HierarchyRoot->GetChildrenOfType<UNiagaraHierarchyScriptParameter>(AllHierarchyScriptParameters, true);
 
-				if(FoundHierarchyScriptParameter)
-				{
-					HierarchyRoot->Modify();
-					(*FoundHierarchyScriptParameter)->Initialize(*RenamedData.NewScriptVariable);
+					UNiagaraHierarchyScriptParameter** FoundHierarchyScriptParameter = AllHierarchyScriptParameters.FindByPredicate([Guid = OldScriptVariable->Metadata.GetVariableGuid()](UNiagaraHierarchyScriptParameter* Candidate)
+					{
+						return Candidate->GetPersistentIdentity().Guids[0] == Guid;
+					});
+
+					if(FoundHierarchyScriptParameter)
+					{
+						HierarchyRoot->Modify();
+						(*FoundHierarchyScriptParameter)->Initialize(*NewScriptVariable);
+					}
 				}
 			}
 		}
