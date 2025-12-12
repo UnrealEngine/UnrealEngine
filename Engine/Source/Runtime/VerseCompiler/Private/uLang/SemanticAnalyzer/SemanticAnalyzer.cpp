@@ -4002,7 +4002,7 @@ private:
         }
         else if (const CPointerType* PointerType = Type.AsNullable<CPointerType>())
         {
-            // The inner type of a ref does not impact the layout of the container.
+            ValidateTypeIsNative(PointerType->PositiveValueType(), Context, DefineeAst);
         }
         else if (const COptionType* OptionType = Type.AsNullable<COptionType>())
         {
