@@ -18,6 +18,9 @@ public:
 		/** When the global variables were added and a couple were renamed. */
 		GlobalValueRename,
 
+		/** When usage and material flags were added. */
+		FlagsAdded,
+
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
 	};

@@ -42,6 +42,7 @@
 #include "Misc/Guid.h"
 #include "Model/DMMaterialBuildState.h"
 #include "Model/DynamicMaterialModel.h"
+#include "Model/DynamicMaterialModelEditorOnlyDataVersion.h"
 #include "UObject/Package.h"
 #include "Utils/DMBuildRequestSubsystem.h"
 
@@ -172,13 +173,15 @@ UDynamicMaterialModelEditorOnlyData::UDynamicMaterialModelEditorOnlyData()
 	, Domain(EMaterialDomain::MD_Surface)
 	, BlendMode(EBlendMode::BLEND_Opaque)
 	, ShadingModel(EDMMaterialShadingModel::DefaultLit)
-	, bHasPixelAnimation(false)
-	, bTwoSided(true)
-	, bOutputTranslucentVelocityEnabled(true)
-	, bNaniteTessellationEnabled(true)
+	, UsageFlags(0)
+	, GeneralFlags(static_cast<uint8>(EDMMaterialFlagsGeneral::TwoSided))
+	, LightingFlags(0)
+	, TranslucencyFlags(0)
+	, MotionFlags(static_cast<uint8>(EDMMaterialFlagsMotion::OutputTranslucentVelocity | EDMMaterialFlagsMotion::ResponsiveAA))
+	, ForwardRendererFlags(0)
+	, OpacityMaskClipValue(0.5f)
 	, DisplacementCenter(0.5f)
 	, DisplacementMagnitude(1.f)
-	, bResponsiveAAEnabled(true)
 	, bBuildRequested(false)
 {
 	BaseColor =           CreateDefaultSubobject<UDMMaterialPropertyBaseColor>(          "MaterialProperty_BaseColor");
@@ -282,13 +285,11 @@ void UDynamicMaterialModelEditorOnlyData::OnBlendModeChanged()
 	switch (BlendMode)
 	{
 		case EBlendMode::BLEND_Opaque:
-			SetHasPixelAnimation(false);
 			RemoveSlotForMaterialProperty(EDMMaterialPropertyType::Opacity);
 			RemoveSlotForMaterialProperty(EDMMaterialPropertyType::OpacityMask);
 			break;
 
 		case EBlendMode::BLEND_Masked:
-			SetHasPixelAnimation(false);
 			EnsureSwapSlotMaterialProperty(EDMMaterialPropertyType::Opacity, EDMMaterialPropertyType::OpacityMask);
 			break;
 
@@ -312,7 +313,7 @@ void UDynamicMaterialModelEditorOnlyData::OnMaterialFlagChanged()
 	RequestMaterialBuild();
 }
 
-void UDynamicMaterialModelEditorOnlyData::OnDisplacementSettingsChanged()
+void UDynamicMaterialModelEditorOnlyData::OnMaterialSettingsChanged()
 {
 	RequestMaterialBuild();
 }
@@ -403,20 +404,12 @@ void UDynamicMaterialModelEditorOnlyData::BuildMaterial(bool bInDirtyAssets)
 	Expressions.Empty();
 	MaterialModel->DynamicMaterial->MaterialDomain = Domain;
 	MaterialModel->DynamicMaterial->BlendMode = BlendMode;
-	MaterialModel->DynamicMaterial->bHasPixelAnimation = bHasPixelAnimation;
-	MaterialModel->DynamicMaterial->TwoSided = bTwoSided;
-	MaterialModel->DynamicMaterial->bOutputTranslucentVelocity = bOutputTranslucentVelocityEnabled;
-	MaterialModel->DynamicMaterial->bEnableTessellation = bNaniteTessellationEnabled;
-	MaterialModel->DynamicMaterial->bEnableResponsiveAA = bResponsiveAAEnabled;
+
+	SetMaterialFlags(MaterialModel->DynamicMaterial);
+
+	MaterialModel->DynamicMaterial->OpacityMaskClipValue = OpacityMaskClipValue;
 	MaterialModel->DynamicMaterial->DisplacementScaling.Magnitude = DisplacementMagnitude;
 	MaterialModel->DynamicMaterial->DisplacementScaling.Center = DisplacementCenter;
-
-	// Not setting this to true can cause the level associated with this material to dirty itself when it
-	// is used with Niagara. It doesn't negatively affect the material in any meaningful way.
-	MaterialModel->DynamicMaterial->SetUsageByFlag(MATUSAGE_NiagaraMeshParticles, true);
-
-	// Need Nanite usage flag to be set to true if there is displacement/tessellation.
-	MaterialModel->DynamicMaterial->SetUsageByFlag(MATUSAGE_Nanite, bNaniteTessellationEnabled);
 
 	switch (ShadingModel)
 	{
@@ -598,6 +591,53 @@ void UDynamicMaterialModelEditorOnlyData::BuildMaterial(bool bInDirtyAssets)
 	OnMaterialBuiltDelegate.Broadcast(MaterialModel);
 }
 
+void UDynamicMaterialModelEditorOnlyData::SetMaterialFlags(UMaterial* InMaterial)
+{
+	// Match data type of EMaterialUsage (int)
+	for (int Flag = 0; Flag < EMaterialUsage::MATUSAGE_MAX; ++Flag)
+	{
+		const EMaterialUsage UsageFlag = static_cast<EMaterialUsage>(Flag);
+		const EDMMaterialFlagsUsage DMUsageFlag = static_cast<EDMMaterialFlagsUsage>(1 << Flag);
+
+		InMaterial->SetUsageByFlag(UsageFlag, HasUsageFlag(DMUsageFlag));
+	}
+
+	InMaterial->TwoSided = HasGeneralFlag(EDMMaterialFlagsGeneral::TwoSided);
+	InMaterial->bTangentSpaceNormal = HasGeneralFlag(EDMMaterialFlagsGeneral::TangentSpaceNormal);
+	InMaterial->bUsesDistortion = HasGeneralFlag(EDMMaterialFlagsGeneral::UsesDistortion);
+	InMaterial->bNormalCurvatureToRoughness = HasGeneralFlag(EDMMaterialFlagsGeneral::NormalCurvatureToRoughness);
+	InMaterial->bFullyRough = HasGeneralFlag(EDMMaterialFlagsGeneral::FullyRough);
+	InMaterial->DitheredLODTransition = HasGeneralFlag(EDMMaterialFlagsGeneral::DitheredLODTransition);
+	InMaterial->bEnableDisplacementFade = HasGeneralFlag(EDMMaterialFlagsGeneral::EnableDisplacementFade);
+	InMaterial->bGenerateSphericalParticleNormals = HasGeneralFlag(EDMMaterialFlagsGeneral::GenerateSphericalParticleNormals);
+
+	InMaterial->bCastDynamicShadowAsMasked = HasLightingFlag(EDMMaterialFlagsLighting::CastDynamicShadowAsMasked);
+	InMaterial->bContactShadows = HasLightingFlag(EDMMaterialFlagsLighting::ContactShadows);
+	InMaterial->bUseEmissiveForDynamicAreaLighting = HasLightingFlag(EDMMaterialFlagsLighting::UseEmissiveForDynamicAreaLighting);
+	InMaterial->bCompatibleWithLumenCardSharing = HasLightingFlag(EDMMaterialFlagsLighting::CompatibleWithLumenCardSharing);
+	InMaterial->bAllowTranslucentLocalLightShadow = HasLightingFlag(EDMMaterialFlagsLighting::AllowTranslucentLocalLightShadow);
+	InMaterial->bUseLightmapDirectionality = HasLightingFlag(EDMMaterialFlagsLighting::UseLightmapDirectionality);
+	InMaterial->bAllowNegativeEmissiveColor = HasLightingFlag(EDMMaterialFlagsLighting::AllowNegativeEmissiveColor);
+
+	InMaterial->bDisableDepthTest = HasTranslucencyFlag(EDMMaterialFlagsTranslucency::DisableDepthTest);
+	InMaterial->bScreenSpaceReflections = HasTranslucencyFlag(EDMMaterialFlagsTranslucency::ScreenSpaceReflections);
+	InMaterial->AllowTranslucentCustomDepthWrites = HasTranslucencyFlag(EDMMaterialFlagsTranslucency::AllowTranslucentCustomDepthWrites);
+	InMaterial->bAllowFrontLayerTranslucency = HasTranslucencyFlag(EDMMaterialFlagsTranslucency::AllowFrontLayerTranslucency);
+	InMaterial->bWriteOnlyAlpha = HasTranslucencyFlag(EDMMaterialFlagsTranslucency::WriteOnlyAlpha);
+	InMaterial->DitherOpacityMask = HasTranslucencyFlag(EDMMaterialFlagsTranslucency::DitherOpacityMask);
+
+	InMaterial->bHasPixelAnimation = HasMotionFlag(EDMMaterialFlagsMotion::PixelAnimation);
+	InMaterial->bEnableResponsiveAA = HasMotionFlag(EDMMaterialFlagsMotion::ResponsiveAA);
+	InMaterial->bOutputTranslucentVelocity = HasMotionFlag(EDMMaterialFlagsMotion::OutputTranslucentVelocity);
+
+	InMaterial->bEnableMobileSeparateTranslucency = HasForwardRendererFlag(EDMMaterialFlagsForwardRenderer::MobileSeparateTranslucency);
+	InMaterial->bUseAlphaToCoverage = HasForwardRendererFlag(EDMMaterialFlagsForwardRenderer::AlphaToCoverage);
+	InMaterial->bForwardRenderUsePreintegratedGFForSimpleIBL = HasForwardRendererFlag(EDMMaterialFlagsForwardRenderer::ForwardRenderUsePreintegratedGFForSimpleIBL);
+	InMaterial->bUseHQForwardReflections = HasForwardRendererFlag(EDMMaterialFlagsForwardRenderer::HighQualityForwardReflections);
+	InMaterial->bForwardBlendsSkyLightCubemaps = HasForwardRendererFlag(EDMMaterialFlagsForwardRenderer::ForwardBlendsSkyLightCubemaps);
+	InMaterial->bUsePlanarForwardReflections = HasForwardRendererFlag(EDMMaterialFlagsForwardRenderer::PlanarForwardReflections);
+}
+
 void UDynamicMaterialModelEditorOnlyData::RequestMaterialBuild(EDMBuildRequestType InRequestType)
 {
 	UDynamicMaterialEditorSettings* Settings = UDynamicMaterialEditorSettings::Get();
@@ -735,8 +775,12 @@ void UDynamicMaterialModelEditorOnlyData::SetChannelListPreset(FName InPresetNam
 
 	SetBlendMode(Preset->DefaultBlendMode);
 	SetShadingModel(Preset->DefaultShadingModel);
-	SetHasPixelAnimation(Preset->bDefaultAnimated);
-	SetIsTwoSided(Preset->bDefaultTwoSided);
+	UsageFlags = Preset->UsageFlag;
+	GeneralFlags = Preset->GeneralFlags;
+	LightingFlags = Preset->LightingFlags;
+	TranslucencyFlags = Preset->TranslucencyFlags;
+	MotionFlags = Preset->MotionFlags;
+	ForwardRendererFlags = Preset->ForwardRendererFlags;
 }
 
 const FMaterialStatistics& UDynamicMaterialModelEditorOnlyData::GetMaterialStats() const
@@ -914,89 +958,257 @@ void UDynamicMaterialModelEditorOnlyData::SetShadingModel(EDMMaterialShadingMode
 	OnShadingModelChanged();
 }
 
+EDMMaterialFlagsUsage UDynamicMaterialModelEditorOnlyData::GetUsageFlags() const
+{
+	return static_cast<EDMMaterialFlagsUsage>(UsageFlags);
+}
+
+bool UDynamicMaterialModelEditorOnlyData::HasUsageFlag(EDMMaterialFlagsUsage InFlag) const
+{
+	return (UsageFlags & static_cast<int>(InFlag)) > 0;
+}
+
+bool UDynamicMaterialModelEditorOnlyData::SetUsageFlag(EDMMaterialFlagsUsage InFlag, bool bInSet)
+{
+	if (bInSet == HasUsageFlag(InFlag))
+	{
+		return false;
+	}
+
+	if (bInSet)
+	{
+		UsageFlags |= static_cast<int>(InFlag);
+	}
+	else
+	{
+		UsageFlags &= ~static_cast<int>(InFlag);
+	}
+
+	OnMaterialFlagChanged();
+
+	return true;
+}
+
+EDMMaterialFlagsGeneral UDynamicMaterialModelEditorOnlyData::GetGeneralFlags() const
+{
+	return static_cast<EDMMaterialFlagsGeneral>(GeneralFlags);
+}
+
+bool UDynamicMaterialModelEditorOnlyData::HasGeneralFlag(EDMMaterialFlagsGeneral InFlag) const
+{
+	return (GeneralFlags & static_cast<uint8>(InFlag)) > 0;
+}
+
+bool UDynamicMaterialModelEditorOnlyData::SetGeneralFlag(EDMMaterialFlagsGeneral InFlag, bool bInSet)
+{
+	if (bInSet == HasGeneralFlag(InFlag))
+	{
+		return false;
+	}
+
+	if (bInSet)
+	{
+		GeneralFlags |= static_cast<uint8>(InFlag);
+	}
+	else
+	{
+		GeneralFlags &= ~static_cast<uint8>(InFlag);
+	}
+
+	OnMaterialFlagChanged();
+
+	return true;
+}
+
+EDMMaterialFlagsLighting UDynamicMaterialModelEditorOnlyData::GetLightingFlags() const
+{
+	return static_cast<EDMMaterialFlagsLighting>(LightingFlags);
+}
+
+bool UDynamicMaterialModelEditorOnlyData::HasLightingFlag(EDMMaterialFlagsLighting InFlag) const
+{
+	return (LightingFlags & static_cast<uint8>(InFlag)) > 0;
+}
+
+bool UDynamicMaterialModelEditorOnlyData::SetLightingFlag(EDMMaterialFlagsLighting InFlag, bool bInSet)
+{
+	if (bInSet == HasLightingFlag(InFlag))
+	{
+		return false;
+	}
+
+	if (bInSet)
+	{
+		LightingFlags |= static_cast<uint8>(InFlag);
+	}
+	else
+	{
+		LightingFlags &= ~static_cast<uint8>(InFlag);
+	}
+
+	OnMaterialFlagChanged();
+
+	return true;
+}
+
+EDMMaterialFlagsTranslucency UDynamicMaterialModelEditorOnlyData::GetTranslucencyFlags() const
+{
+	return static_cast<EDMMaterialFlagsTranslucency>(TranslucencyFlags);
+}
+
+bool UDynamicMaterialModelEditorOnlyData::HasTranslucencyFlag(EDMMaterialFlagsTranslucency InFlag) const
+{
+	return (TranslucencyFlags & static_cast<uint8>(InFlag)) > 0;
+}
+
+bool UDynamicMaterialModelEditorOnlyData::SetTranslucencyFlag(EDMMaterialFlagsTranslucency InFlag, bool bInSet)
+{
+	if (bInSet == HasTranslucencyFlag(InFlag))
+	{
+		return false;
+	}
+
+	if (bInSet)
+	{
+		TranslucencyFlags |= static_cast<uint8>(InFlag);
+	}
+	else
+	{
+		TranslucencyFlags &= ~static_cast<uint8>(InFlag);
+	}
+
+	OnMaterialFlagChanged();
+
+	return true;
+}
+
+EDMMaterialFlagsMotion UDynamicMaterialModelEditorOnlyData::GetMotionFlags() const
+{
+	return static_cast<EDMMaterialFlagsMotion>(MotionFlags);
+}
+
+bool UDynamicMaterialModelEditorOnlyData::HasMotionFlag(EDMMaterialFlagsMotion InFlag) const
+{
+	return (MotionFlags & static_cast<uint8>(InFlag)) > 0;
+}
+
+bool UDynamicMaterialModelEditorOnlyData::SetMotionFlag(EDMMaterialFlagsMotion InFlag, bool bInSet)
+{
+	if (bInSet == HasMotionFlag(InFlag))
+	{
+		return false;
+	}
+
+	if (bInSet)
+	{
+		MotionFlags |= static_cast<uint8>(InFlag);
+	}
+	else
+	{
+		MotionFlags &= ~static_cast<uint8>(InFlag);
+	}
+
+	OnMaterialFlagChanged();
+
+	return true;
+}
+
+EDMMaterialFlagsForwardRenderer UDynamicMaterialModelEditorOnlyData::GetForwardRendererFlags() const
+{
+	return static_cast<EDMMaterialFlagsForwardRenderer>(ForwardRendererFlags);
+}
+
+bool UDynamicMaterialModelEditorOnlyData::HasForwardRendererFlag(EDMMaterialFlagsForwardRenderer InFlag) const
+{
+	return (ForwardRendererFlags & static_cast<uint8>(InFlag)) > 0;
+}
+
+bool UDynamicMaterialModelEditorOnlyData::SetForwardRendererFlag(EDMMaterialFlagsForwardRenderer InFlag, bool bInSet)
+{
+	if (bInSet == HasForwardRendererFlag(InFlag))
+	{
+		return false;
+	}
+
+	if (bInSet)
+	{
+		ForwardRendererFlags |= static_cast<uint8>(InFlag);
+	}
+	else
+	{
+		ForwardRendererFlags &= ~static_cast<uint8>(InFlag);
+	}
+
+	OnMaterialFlagChanged();
+
+	return true;
+}
+
+float UDynamicMaterialModelEditorOnlyData::GetOpacityMaskClipValue() const
+{
+	return OpacityMaskClipValue;
+}
+
+void UDynamicMaterialModelEditorOnlyData::SetOpacityMaskClipValue(float InClipValue)
+{
+	if (FMath::IsNearlyEqual(OpacityMaskClipValue, InClipValue))
+	{
+		return;
+	}
+
+	OpacityMaskClipValue = InClipValue;
+
+	OnMaterialSettingsChanged();
+}
+
 bool UDynamicMaterialModelEditorOnlyData::GetHasPixelAnimation() const
 {
-	return bHasPixelAnimation;
+	return HasMotionFlag(EDMMaterialFlagsMotion::PixelAnimation);
 }
 
 void UDynamicMaterialModelEditorOnlyData::SetHasPixelAnimation(bool bInHasAnimation)
 {
-	if (bHasPixelAnimation == bInHasAnimation)
-	{
-		return;
-	}
-
-	bHasPixelAnimation = bInHasAnimation;
-
-	OnMaterialFlagChanged();
+	SetMotionFlag(EDMMaterialFlagsMotion::PixelAnimation, bInHasAnimation);
 }
 
 bool UDynamicMaterialModelEditorOnlyData::GetIsTwoSided() const
 {
-	return bTwoSided;
+	return HasGeneralFlag(EDMMaterialFlagsGeneral::TwoSided);
 }
 
 void UDynamicMaterialModelEditorOnlyData::SetIsTwoSided(bool bInEnabled)
 {
-	if (bTwoSided == bInEnabled)
-	{
-		return;
-	}
-
-	bTwoSided = bInEnabled;
-
-	OnMaterialFlagChanged();
+	SetGeneralFlag(EDMMaterialFlagsGeneral::TwoSided, bInEnabled);
 }
 
 bool UDynamicMaterialModelEditorOnlyData::IsOutputTranslucentVelocityEnabled() const
 {
-	return bOutputTranslucentVelocityEnabled;
+	return HasMotionFlag(EDMMaterialFlagsMotion::OutputTranslucentVelocity);
 }
 
 void UDynamicMaterialModelEditorOnlyData::SetOutputTranslucentVelocityEnabled(bool bInEnabled)
 {
-	if (bOutputTranslucentVelocityEnabled == bInEnabled)
-	{
-		return;
-	}
-
-	bOutputTranslucentVelocityEnabled = bInEnabled;
-
-	OnMaterialFlagChanged();
+	SetMotionFlag(EDMMaterialFlagsMotion::OutputTranslucentVelocity, bInEnabled);
 }
 
 bool UDynamicMaterialModelEditorOnlyData::IsNaniteTessellationEnabled() const
 {
-	return bNaniteTessellationEnabled;
+	return HasUsageFlag(EDMMaterialFlagsUsage::DMMFU_Nanite);
 }
 
 void UDynamicMaterialModelEditorOnlyData::SetNaniteTessellationEnabled(bool bInEnabled)
 {
-	if (bNaniteTessellationEnabled == bInEnabled)
-	{
-		return;
-	}
-
-	bNaniteTessellationEnabled = bInEnabled;
-
-	OnMaterialFlagChanged();
+	SetUsageFlag(EDMMaterialFlagsUsage::DMMFU_Nanite, bInEnabled);
 }
 
 bool UDynamicMaterialModelEditorOnlyData::IsResponsiveAAEnabled() const
 {
-	return bResponsiveAAEnabled;
+	return HasMotionFlag(EDMMaterialFlagsMotion::ResponsiveAA);
 }
 
 void UDynamicMaterialModelEditorOnlyData::SetResponsiveAAEnabled(bool bInEnabled)
 {
-	if (bResponsiveAAEnabled == bInEnabled)
-	{
-		return;
-	}
-
-	bResponsiveAAEnabled = bInEnabled;
-
-	OnMaterialFlagChanged();
+	SetMotionFlag(EDMMaterialFlagsMotion::ResponsiveAA, bInEnabled);
 }
 
 float UDynamicMaterialModelEditorOnlyData::GetDisplacementCenter() const
@@ -1013,7 +1225,7 @@ void UDynamicMaterialModelEditorOnlyData::SetDisplacementCenter(float InCenter)
 
 	DisplacementCenter = InCenter;
 
-	OnDisplacementSettingsChanged();
+	OnMaterialSettingsChanged();
 }
 
 float UDynamicMaterialModelEditorOnlyData::GetDisplacementMagnitude() const
@@ -1030,7 +1242,7 @@ void UDynamicMaterialModelEditorOnlyData::SetDisplacementMagnitude(float InMagni
 
 	DisplacementMagnitude = InMagnitude;
 
-	OnDisplacementSettingsChanged();
+	OnMaterialSettingsChanged();
 }
 
 void UDynamicMaterialModelEditorOnlyData::OpenMaterialEditor() const
@@ -1462,18 +1674,39 @@ void UDynamicMaterialModelEditorOnlyData::PostEditChangeChainProperty(FPropertyC
 	{
 		OnShadingModelChanged();
 	}
-	else if (Property == GET_MEMBER_NAME_CHECKED(ThisClass, bHasPixelAnimation)
-		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, bTwoSided)
-		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, bOutputTranslucentVelocityEnabled)
-		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, bNaniteTessellationEnabled)
-		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, bResponsiveAAEnabled))
+	else if (Property == GET_MEMBER_NAME_CHECKED(ThisClass, UsageFlags)
+		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, GeneralFlags)
+		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, LightingFlags)
+		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, TranslucencyFlags)
+		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, MotionFlags)
+		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, ForwardRendererFlags))
 	{
 		OnMaterialFlagChanged();
 	}
-	else if (Property == GET_MEMBER_NAME_CHECKED(ThisClass, DisplacementCenter)
+	else if (Property == GET_MEMBER_NAME_CHECKED(ThisClass, OpacityMaskClipValue)
+		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, DisplacementCenter)
 		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, DisplacementMagnitude))
 	{
-		OnDisplacementSettingsChanged();
+		 OnMaterialSettingsChanged();
+	}
+}
+
+void UDynamicMaterialModelEditorOnlyData::Serialize(FArchive& InAr)
+{
+	InAr.UsingCustomVersion(FDynamicMaterialModelEditorOnlyDataVersion::GUID);
+
+	Super::Serialize(InAr);
+
+	if (!InAr.IsLoading())
+	{
+		return;
+	}
+
+	int32 EODVersion = InAr.CustomVer(FDynamicMaterialModelEditorOnlyDataVersion::GUID);
+
+	if (EODVersion < FDynamicMaterialModelEditorOnlyDataVersion::FlagsAdded)
+	{
+		ConvertDeprecatedVarsToFlags();
 	}
 }
 
@@ -1565,6 +1798,38 @@ void UDynamicMaterialModelEditorOnlyData::ReinitComponents()
 			--SlotIdx;
 		}
 	}
+}
+
+void UDynamicMaterialModelEditorOnlyData::ConvertDeprecatedVarsToFlags()
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	if (bNaniteTessellationEnabled_DEPRECATED)
+	{
+		UsageFlags |= static_cast<int>(EDMMaterialFlagsUsage::DMMFU_Nanite);
+	}
+
+	if (bTwoSided_DEPRECATED)
+	{
+		GeneralFlags |= static_cast<uint8>(EDMMaterialFlagsGeneral::TwoSided);
+	}
+
+	if (bHasPixelAnimation_DEPRECATED)
+	{
+		MotionFlags |= static_cast<uint8>(EDMMaterialFlagsMotion::PixelAnimation);
+	}
+
+	if (bOutputTranslucentVelocityEnabled_DEPRECATED)
+	{
+		MotionFlags |= static_cast<uint8>(EDMMaterialFlagsMotion::OutputTranslucentVelocity);
+	}
+
+	if (bResponsiveAAEnabled_DEPRECATED)
+	{
+		MotionFlags |= static_cast<uint8>(EDMMaterialFlagsMotion::ResponsiveAA);
+	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UDynamicMaterialModelEditorOnlyData::PostEditorDuplicate()

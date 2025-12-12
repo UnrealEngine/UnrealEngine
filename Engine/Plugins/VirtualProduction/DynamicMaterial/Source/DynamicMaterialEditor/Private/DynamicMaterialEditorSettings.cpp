@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "Model/DynamicMaterialModel.h"
 #include "Model/DynamicMaterialModelBase.h"
+#include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UObjectIterator.h"
 
@@ -154,16 +155,16 @@ UDynamicMaterialEditorSettings::UDynamicMaterialEditorSettings()
 	Opaque.bEmissive = true;
 	Opaque.DefaultBlendMode = BLEND_Opaque;
 	Opaque.DefaultShadingModel = EDMMaterialShadingModel::DefaultLit;
-	Opaque.bDefaultAnimated = false;
-	Opaque.bDefaultTwoSided = true;
+	Opaque.UsageFlag |= EDMMaterialFlagsUsage::DMMFU_NiagaraMeshParticles;
+	Opaque.GeneralFlags |= static_cast<uint8>(EDMMaterialFlagsGeneral::TwoSided);
 
 	FDMMaterialChannelListPreset Emissive;
 	Emissive.Name = TEXT("Emissive");
 	Emissive.bEmissive = true;
 	Emissive.DefaultBlendMode = BLEND_Opaque;
 	Emissive.DefaultShadingModel = EDMMaterialShadingModel::Unlit;
-	Emissive.bDefaultAnimated = false;
-	Emissive.bDefaultTwoSided = true;
+	Emissive.UsageFlag |= EDMMaterialFlagsUsage::DMMFU_NiagaraMeshParticles;
+	Emissive.GeneralFlags |= static_cast<uint8>(EDMMaterialFlagsGeneral::TwoSided);
 
 	FDMMaterialChannelListPreset Translucent;
 	Translucent.Name = TEXT("Translucent");
@@ -171,8 +172,8 @@ UDynamicMaterialEditorSettings::UDynamicMaterialEditorSettings()
 	Translucent.bOpacity = true;
 	Translucent.DefaultBlendMode = BLEND_Translucent;
 	Translucent.DefaultShadingModel = EDMMaterialShadingModel::Unlit;
-	Translucent.bDefaultAnimated = false;
-	Translucent.bDefaultTwoSided = true;
+	Translucent.UsageFlag |= EDMMaterialFlagsUsage::DMMFU_NiagaraMeshParticles;
+	Translucent.GeneralFlags |= static_cast<uint8>(EDMMaterialFlagsGeneral::TwoSided);
 
 	FDMMaterialChannelListPreset PBR;
 	PBR.Name = TEXT("PBR");
@@ -187,8 +188,8 @@ UDynamicMaterialEditorSettings::UDynamicMaterialEditorSettings()
 	PBR.bDisplacement = true;
 	PBR.DefaultBlendMode = BLEND_Opaque;
 	PBR.DefaultShadingModel = EDMMaterialShadingModel::DefaultLit;
-	PBR.bDefaultAnimated = false;
-	PBR.bDefaultTwoSided = true;
+	PBR.UsageFlag |= EDMMaterialFlagsUsage::DMMFU_NiagaraMeshParticles;
+	PBR.GeneralFlags |= static_cast<uint8>(EDMMaterialFlagsGeneral::TwoSided);
 
 	FDMMaterialChannelListPreset All;
 	All.Name = TEXT("All");
@@ -210,8 +211,8 @@ UDynamicMaterialEditorSettings::UDynamicMaterialEditorSettings()
 	All.bSurfaceThickness = true;
 	All.DefaultBlendMode = BLEND_Opaque;
 	All.DefaultShadingModel = EDMMaterialShadingModel::DefaultLit;
-	All.bDefaultAnimated = false;
-	All.bDefaultTwoSided = true;
+	All.UsageFlag |= EDMMaterialFlagsUsage::DMMFU_NiagaraMeshParticles;
+	All.GeneralFlags |= static_cast<uint8>(EDMMaterialFlagsGeneral::TwoSided);
 
 	MaterialChannelPresets.Add(PBR);
 	MaterialChannelPresets.Add(Opaque);
@@ -246,18 +247,22 @@ void UDynamicMaterialEditorSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	if (bValidatedPresets)
+	if (!bValidatedPresets)
 	{
-		return;
+		for (FDMMaterialChannelListPreset& Preset : MaterialChannelPresets)
+		{
+			Preset.bBaseColor = Preset.Name != TEXT("Emissive");
+			Preset.bEmissive = true;
+		}
+
+		bValidatedPresets = true;
 	}
 
-	for (FDMMaterialChannelListPreset& Preset : MaterialChannelPresets)
+	if (!bConvertedVarsToFlags)
 	{
-		Preset.bBaseColor = Preset.Name != TEXT("Emissive");
-		Preset.bEmissive = true;
+		ConvertDeprecatedVarsToFlags();
+		bConvertedVarsToFlags = true;
 	}
-
-	bValidatedPresets = true;
 }
 
 void UDynamicMaterialEditorSettings::PreEditChange(FEditPropertyChain& InPropertyAboutToChange)
@@ -601,6 +606,26 @@ void UDynamicMaterialEditorSettings::EnsureUniqueChannelPresetNames()
 	}
 
 	PreEditPresetNames.Empty();
+}
+
+void UDynamicMaterialEditorSettings::ConvertDeprecatedVarsToFlags()
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	for (FDMMaterialChannelListPreset& Preset : MaterialChannelPresets)
+	{
+		if (Preset.bDefaultTwoSided_DEPRECATED)
+		{
+			Preset.GeneralFlags |= static_cast<uint8>(EDMMaterialFlagsGeneral::TwoSided);
+		}
+
+		if (Preset.bDefaultAnimated_DEPRECATED)
+		{
+			Preset.MotionFlags |= static_cast<uint8>(EDMMaterialFlagsMotion::PixelAnimation);
+		}
+	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #undef LOCTEXT_NAMESPACE
