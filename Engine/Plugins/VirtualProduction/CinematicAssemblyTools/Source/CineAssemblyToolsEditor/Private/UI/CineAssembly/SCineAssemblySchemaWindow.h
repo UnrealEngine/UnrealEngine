@@ -279,6 +279,9 @@ private:
 	/** Callback when an actor is added to the template sequence, used to remove the actor(s) from the binding */
 	void OnActorAddedToSequencer(AActor* InActor, const FGuid InBinding);
 
+	/** Callback whenever MovieScene data in the template sequence is changed */
+	void OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType);
+
 	/** Extends the sequencer widget's toolbar */
 	void AddSequencerToolbarExtension(FToolBarBuilder& Builder);
 

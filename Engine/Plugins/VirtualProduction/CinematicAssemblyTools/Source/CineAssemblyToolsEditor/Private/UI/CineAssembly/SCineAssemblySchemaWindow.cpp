@@ -26,6 +26,7 @@
 #include "SequencerSettings.h"
 #include "Settings/ContentBrowserSettings.h"
 #include "Styling/StyleColors.h"
+#include "Tracks/MovieSceneCVarTrack.h"
 #include "UObject/Package.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -133,6 +134,7 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 
 	Sequencer = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer").CreateSequencer(SequencerInitParams);
 	Sequencer->OnActorAddedToSequencer().AddSP(this, &SCineAssemblySchemaWindow::OnActorAddedToSequencer);
+	Sequencer->OnMovieSceneDataChanged().AddSP(this, &SCineAssemblySchemaWindow::OnMovieSceneDataChanged);
 
 	return SNew(SBorder)
 		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
@@ -1527,6 +1529,27 @@ void SCineAssemblySchemaWindow::UpdateAssetList()
 	{
 		SchemaToConfigure->Modify();
 		SchemaToConfigure->SubsequenceTemplates = Templates;
+	}
+}
+
+void SCineAssemblySchemaWindow::OnMovieSceneDataChanged(EMovieSceneDataChangeType InChangeType)
+{
+	// In order to mute cvar tracks, we only care about changes when a track is added (in case it was a cvar track)
+	// or when a track value changes (which includes the user trying to unmute the track)
+	if ((InChangeType == EMovieSceneDataChangeType::MovieSceneStructureItemAdded) || (InChangeType == EMovieSceneDataChangeType::TrackValueChanged))
+	{
+		if (UMovieScene* MovieScene = SchemaToConfigure->TemplateSequence->GetMovieScene())
+		{
+			// Because we do not have any additional information about what the actual MovieScene change was, we just loop through every track
+			// and force all of the cvar tracks to be muted
+			for (UMovieSceneTrack* Track : MovieScene->GetTracks())
+			{
+				if (UMovieSceneCVarTrack* CVarTrack = Cast<UMovieSceneCVarTrack>(Track))
+				{
+					CVarTrack->SetLocalEvalDisabled(true);
+				}
+			}
+		}
 	}
 }
 

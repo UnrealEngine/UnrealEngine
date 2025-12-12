@@ -37,6 +37,7 @@ namespace UnrealBuildTool.Rules
 					"MovieRenderPipelineCore",
 					"MovieScene",
 					"MovieSceneTools",
+					"MovieSceneTracks",
 					"NamingTokens",
 					"NamingTokensUI",
 					"Projects",
