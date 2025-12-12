@@ -30,6 +30,7 @@ namespace uba
 		void PaintClient(const Function<void(HDC hdc, HDC memDC, RECT& clientRect)>& paintFunc);
 		virtual void PaintEmptyScreen(PaintContext& context) override;
 		virtual void FinishIncompatible() override;
+		virtual HBRUSH CreateSolidBrush(COLORREF color) override;
 
 		void WriteProcessStats(Logger& out, const TraceView::Process& process);
 		void WriteWorkStats(Logger& out, const TraceView::WorkRecord& record);

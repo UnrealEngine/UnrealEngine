@@ -54,7 +54,7 @@ namespace uba
 		virtual void SetPen(HPEN pen) override { ::SelectObject(hdc, pen); }
 		virtual void SetFont(HFONT font) override { ::SelectObject(hdc, font); }
 		virtual u32 SetTextAlign(u32 align) override { return ::SetTextAlign(hdc, align); }
-		virtual void ExtTextOutW(int x, int y, UINT options, CONST RECT * lprect, StringView str) override { ::ExtTextOutW(hdc, x, y, options, lprect, str.data, str.count, NULL); }
+		virtual void ExtTextOutW(int x, int y, u32 options, CONST RECT * lprect, StringView str) override { ::ExtTextOutW(hdc, x, y, options, lprect, str.data, str.count, NULL); }
 		
 		virtual void SetActiveFont(const Font& font) override
 		{
@@ -99,9 +99,9 @@ namespace uba
 			::Polyline(hdc, polyLine.data(), int(polyLine.size()));
 		}
 
-		virtual void PolyPolyline(const POINT* points, const DWORD* lines, u32 lineCount) override
+		virtual void PolyPolyline(const POINT* points, const u32* lines, u32 lineCount) override
 		{
-			::PolyPolyline(hdc, points, lines, int(lineCount));
+			::PolyPolyline(hdc, points, (const DWORD*)lines, int(lineCount));
 		}
 
 		virtual void DrawCenteredText(const StringBuffer<>* rows, u32 rowCount, bool drawBackground) override
@@ -966,6 +966,11 @@ namespace uba
 		SetWindowTextW(m_hwnd, GetTitlePrefix(title).Appendf(L" (Listening for new sessions on channel '%s')", m_listenChannel.data).data);
 	}
 
+	HBRUSH VisualizerWin::CreateSolidBrush(COLORREF color)
+	{
+		return ::CreateSolidBrush(color);
+	}
+
 	void VisualizerWin::WriteProcessStats(Logger& out, const TraceView::Process& process)
 	{
 		bool hasExited = process.stop != ~u64(0);
@@ -1201,21 +1206,6 @@ namespace uba
 		BOOL useDarkMode = m_config.DarkMode;
 		u32 attribute = 20; // DWMWA_USE_IMMERSIVE_DARK_MODE
 		DwmSetWindowAttribute(m_hwnd, attribute, &useDarkMode, sizeof(useDarkMode));
-	}
-
-	bool Visualizer::ActiveProcessesShouldFillHeight()
-	{
-		return !m_config.showDetailedData && !m_config.showTitleBars && !m_config.showCpuMemStats && !m_config.showNetworkStats && !m_config.showDriveStats && !m_config.showProcessBars;
-	}
-
-	StringBuffer<128> Visualizer::GetWorldTime(u64 time)
-	{
-		return GetWorldTime(TimeToS(time));
-	}
-
-	StringBuffer<128> Visualizer::GetWorldTime(float seconds)
-	{
-		return StringBuffer<128>(DateToText(float(m_traceView.traceSystemStartTimeUs / 1'000'000) + seconds).str);
 	}
 
 	void VisualizerWin::PostNewTrace(u32 replay, bool paused)

@@ -9,6 +9,25 @@ namespace uba
 {
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	#if !PLATFORM_WINDOWS
+	struct POINT { int x; int y; };
+	struct SIZE { int cx; int cy; };
+	struct RECT { int left; int top; int right; int bottom; };
+	using COLORREF = u32;
+	using HFONT = void*;
+	using HPEN = void*;
+	using HBRUSH = void*;
+	#define TRANSPARENT  1
+	#define OPAQUE       2
+	#define TA_LEFT      0
+	#define TA_RIGHT     2
+	#define TA_CENTER    6
+	#define ETO_CLIPPED  0x0004
+	#define RGB(r,g,b)          ((COLORREF)(((u8)(r)|((u16)((u8)(g))<<8))|(((u32)(u8)(b))<<16)))
+	#endif
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	class Visualizer
 	{
 	public:
@@ -39,7 +58,7 @@ namespace uba
 			virtual void SetPen(HPEN pen) = 0;
 			virtual void SetFont(HFONT font) = 0;
 			virtual u32 SetTextAlign(u32 align) = 0;
-			virtual void ExtTextOutW(int x, int y, UINT options, CONST RECT * lprect, StringView str) = 0;
+			virtual void ExtTextOutW(int x, int y, u32 options, const RECT* lprect, StringView str) = 0;
 			virtual void SetActiveFont(const Font& font) = 0;
 			virtual Font& GetActiveFont() = 0;
 			virtual void SetBrush(HBRUSH b) = 0;
@@ -47,7 +66,7 @@ namespace uba
 			virtual void Rectangle(int left, int top, int right, int bottom) = 0;
 			virtual void Line(int fromX, int fromY, int toX, int toY) = 0;
 			virtual void Polyline(const Vector<POINT>& polyLine) = 0;
-			virtual void PolyPolyline(const POINT* points, const DWORD* lines, u32 lineCount) = 0;
+			virtual void PolyPolyline(const POINT* points, const u32* lines, u32 lineCount) = 0;
 			virtual void DrawCenteredText(const StringBuffer<>* rows, u32 rowCount, bool drawBackground) = 0;
 			virtual SIZE GetTextSize(StringView str) = 0;
 			virtual void DrawCached(TraceView::BitmapCache& process, RECT rect, int offsetY, int textHeight, RECT clippingRect, const Function<void(PaintContext& textCacheContext)>& func) = 0;
@@ -65,8 +84,10 @@ namespace uba
 		using DrawTextFunc = Function<void(const StringBufferBase& text, RECT& rect, u32* outWidth)>;
 		void PaintDetailedStats(PaintContext& context, int& posY, const RECT& progressRect, TraceView::Session& session, bool isRemote, u64 playTime, const DrawTextFunc& drawTextFunc);
 		void PrintCacheWriteStats(Logger& logger, u32 processId);
+
 		virtual void PaintEmptyScreen(PaintContext& context);
 		virtual void FinishIncompatible();
+		virtual HBRUSH CreateSolidBrush(COLORREF color);
 
 		void UpdateFont(Font& font, int height, bool createUnderline);
 
