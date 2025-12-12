@@ -1211,7 +1211,7 @@ float URigVMEdGraphSchema::GetActionFilteredWeight(const FEdGraphSchemaAction& I
 			const FString CategoryAndDescription = JoinedCategories + JoinedMenuDescriptions;
 			Scores[Description] = 0.6f * LevenshteinSingle(JoinedSanitizedFilterTerms, CategoryAndDescription, MinimumFuzzyLength);
 		}
-		else if (Scores[Description] < SMALL_NUMBER)
+		if (Scores[Description] < SMALL_NUMBER)
 		{
 			Scores[Description] = 0.5f * FMath::Max(LevenshteinArbitraryArrays(SanitizedFilterTerms, MenuDescriptions, MinimumFuzzyLength), LevenshteinArbitraryArrays(SanitizedFilterTerms, MenuDescriptionsReversed, MinimumFuzzyLength));
 		}
