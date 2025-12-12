@@ -112,10 +112,11 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	Visualizer::Visualizer(VisualizerConfig& config, Logger& logger)
+	Visualizer::Visualizer(VisualizerConfig& config, Logger& logger, VisualizerBackend& backend)
 	:	m_logger(logger)
 	,	m_config(config)
 	,	m_trace(logger)
+	,	m_backend(backend)
 	{
 	}
 
@@ -623,7 +624,7 @@ namespace uba
 				StringBuffer<> str;
 				str.Appendf(TC("Unsupported trace version %u (Versions supported are %u to %u)"), m_traceView.version, TraceReadCompatibilityVersion, TraceVersion);
 				context.SetTextColor(m_textWarningColor);
-				context.DrawCenteredText(&str, 1, false);
+				context.DrawCenteredText(&str, 1, nullptr);
 			}
 			else
 			{
@@ -1205,7 +1206,7 @@ namespace uba
 							int processWidth = rect.right - rect.left;
 							if (shouldDrawText && m_config.ShowProcessText && processWidth > 3)
 							{
-								context.DrawCached(process, rect, offsetY, textHeight, progressRect, [&](PaintContext& textCacheContext)
+								context.DrawCached(process, rect, offsetY, textHeight, m_processFont, progressRect, [&](PaintContext& textCacheContext)
 									{
 										RECT rect2{ 0, int(process.bitmapOffset), 256, int(process.bitmapOffset) + m_processFont.height };
 										RECT rect3{ 0, int(process.bitmapOffset), processWidth, int(process.bitmapOffset) + m_processFont.height };
@@ -1372,7 +1373,7 @@ namespace uba
 								if (insres.second)
 								{
 									auto c = (u8*)&color;
-									insres.first->second = CreateSolidBrush(RGB(c[2], c[1], c[0]));
+									insres.first->second = m_backend.CreateSolidBrush(RGB(c[2], c[1], c[0]));
 								}
 								brush = insres.first->second;
 							}
@@ -1393,7 +1394,7 @@ namespace uba
 							int processWidth = rect.right - rect.left;
 							if (shouldDrawText && m_config.ShowProcessText && processWidth > 3)
 							{
-								context.DrawCached(work, rect, offsetY, textHeight, progressRect, [&](PaintContext& textCacheContext)
+								context.DrawCached(work, rect, offsetY, textHeight, m_processFont, progressRect, [&](PaintContext& textCacheContext)
 									{
 										RECT rect2{ 0,int(work.bitmapOffset), 256, int(work.bitmapOffset) + m_processFont.height };
 										textCacheContext.FillRect(rect2, brush);
@@ -1462,7 +1463,7 @@ namespace uba
 			str[1].Appendf(TC("Box Count: %u"), visibleBoxes);
 
 			context.SetFont(m_popupFont);
-			context.DrawCenteredText(str, 2, true);
+			context.DrawCenteredText(str, 2, m_tooltipBackgroundBrush);
 		}
 
 		if (m_config.showCursorLine && m_mouseOverWindow)
@@ -2388,17 +2389,80 @@ namespace uba
 		}
 	}
 
+	void Visualizer::WriteProcessStats(Logger& out, const TraceView::Process& process)
+	{
+		bool hasExited = process.stop != ~u64(0);
+		out.Info(TC("  %ls"), process.description.c_str());
+		out.Info(TC("  ProcessId: %u"), process.id);
+		out.Info(TC("  Start:     %ls"), TimeToText(process.start, true).str);
+		if (hasExited)
+			out.Info(TC("  Duration:  %ls"), TimeToText(process.stop - process.start, true).str);
+		if (hasExited && process.exitCode != 0)
+			out.Info(TC("  ExitCode:  %u"), process.exitCode);
+
+		if (process.stop != ~u64(0))
+		{
+			out.Info(TC(""));
+
+			BinaryReader reader(process.stats.data(), 0, process.stats.size());
+			ProcessStats processStats;
+			SessionStats sessionStats;
+			StorageStats storageStats;
+			KernelStats kernelStats;
+
+			processStats.Read(reader, m_traceView.version);
+			if (reader.GetLeft())
+			{
+				if (process.isRemote || (m_traceView.version >= 36 && !process.isReuse))
+					sessionStats.Read(reader, m_traceView.version);
+				storageStats.Read(reader, m_traceView.version);
+				kernelStats.Read(reader, m_traceView.version);
+			}
+
+			out.Info(TC("  ----------- Detours stats -----------"));
+			processStats.Print(out, m_traceView.frequency);
+
+			if (!sessionStats.IsEmpty())
+			{
+				out.Info(TC(""));
+				out.Info(TC("  ----------- Session stats -----------"));
+				sessionStats.Print(out, m_traceView.frequency);
+			}
+
+			if (!storageStats.IsEmpty())
+			{
+				out.Info(TC(""));
+				out.Info(TC("  ----------- Storage stats -----------"));
+				storageStats.Print(out, m_traceView.frequency);
+			}
+
+			if (!kernelStats.IsEmpty())
+			{
+				out.Info(TC(""));
+				out.Info(TC("  ----------- Kernel stats ------------"));
+				kernelStats.Print(out, false, m_traceView.frequency);
+			}
+
+			PrintCacheWriteStats(out, process.id);
+		}
+	}
+
+	void Visualizer::WriteWorkStats(Logger& out, const TraceView::WorkRecord& record)
+	{
+		out.Info(TC("  %ls"), record.description);
+		out.Info(TC("  Start:     %ls"), TimeToText(record.start, true).str);
+		if (record.stop != ~u64(0))
+			out.Info(TC("  Duration:  %ls"), TimeToText(record.stop - record.start, true).str);
+		for (auto& e : record.entries)
+			out.Info(TC("   %ls (%ls)"), e.text, TimeToText(e.time - record.start).str);
+	}
+
 	void Visualizer::PaintEmptyScreen(PaintContext& context)
 	{
 	}
 
 	void Visualizer::FinishIncompatible()
 	{
-	}
-
-	HBRUSH Visualizer::CreateSolidBrush(COLORREF color)
-	{
-		return 0;
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

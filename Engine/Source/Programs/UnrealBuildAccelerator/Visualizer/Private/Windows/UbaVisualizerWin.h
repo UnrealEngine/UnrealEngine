@@ -8,6 +8,8 @@
 
 namespace uba
 {
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	class VisualizerWin : public Visualizer
 	{
 	public:
@@ -30,10 +32,7 @@ namespace uba
 		void PaintClient(const Function<void(HDC hdc, HDC memDC, RECT& clientRect)>& paintFunc);
 		virtual void PaintEmptyScreen(PaintContext& context) override;
 		virtual void FinishIncompatible() override;
-		virtual HBRUSH CreateSolidBrush(COLORREF color) override;
 
-		void WriteProcessStats(Logger& out, const TraceView::Process& process);
-		void WriteWorkStats(Logger& out, const TraceView::WorkRecord& record);
 		void CopyTextToClipboard(const TString& str);
 		void UnselectAndRedraw();
 		bool UpdateAutoscroll();
@@ -76,10 +75,6 @@ namespace uba
 
 		bool m_isInPaint = false;
 
-		static constexpr int BitmapCacheHeight = 1024*1024;
-		HBITMAP m_lastBitmap = 0;
-		int m_lastBitmapOffset = BitmapCacheHeight;
-
 		bool m_usingNamed = false;
 		bool m_showPopup = false;
 		bool m_locked = false;
@@ -87,8 +82,6 @@ namespace uba
 
 		HBITMAP m_cachedBitmap = 0;
 		RECT m_cachedBitmapRect = { INT_MIN, INT_MIN, INT_MIN, INT_MIN };
-
-		Vector<HBITMAP> m_textBitmaps;
 
 		POINT m_mouseAnchor = {};
 		float m_scrollAtAnchorX = 0;
@@ -107,5 +100,8 @@ namespace uba
 		static LRESULT CALLBACK StaticWinProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
 
 		struct PaintContextWin;
+		friend class VisualizerBackendGDI;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

@@ -3,34 +3,17 @@
 #pragma once
 
 #include "UbaTraceReader.h"
+#include "UbaVisualizerBackend.h"
 #include "UbaVisualizerConfig.h"
 
 namespace uba
 {
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	#if !PLATFORM_WINDOWS
-	struct POINT { int x; int y; };
-	struct SIZE { int cx; int cy; };
-	struct RECT { int left; int top; int right; int bottom; };
-	using COLORREF = u32;
-	using HFONT = void*;
-	using HPEN = void*;
-	using HBRUSH = void*;
-	#define TRANSPARENT  1
-	#define OPAQUE       2
-	#define TA_LEFT      0
-	#define TA_RIGHT     2
-	#define TA_CENTER    6
-	#define RGB(r,g,b)          ((COLORREF)((u8(r)|(u16(u8(g))<<8))|(u32(u8(b))<<16)))
-	#endif
-
-	////////////////////////////////////////////////////////////////////////////////////////////////////
-
 	class Visualizer
 	{
 	public:
-		Visualizer(VisualizerConfig& config, Logger& logger);
+		Visualizer(VisualizerConfig& config, Logger& logger, VisualizerBackend& backend);
 
 	protected:
 		u64 GetPlayTime();
@@ -40,39 +23,8 @@ namespace uba
 		StringBuffer<128> GetWorldTime(float seconds);
 		bool ActiveProcessesShouldFillHeight();
 
-		struct Font
-		{
-			HFONT handle = 0;
-			HFONT handleUnderlined = 0;
-			int height = 0;
-			int offset = 0;
-		};
-
-		struct PaintContext
-		{
-			virtual RECT GetClientRect() = 0;
-
-			virtual void SetBkMode(int mode) = 0;
-			virtual void SetPen(HPEN pen) = 0;
-			virtual void SetBrush(HBRUSH b) = 0;
-			virtual void SetFont(const Font& font, bool underlined = false) = 0;
-			virtual void SetTextColor(COLORREF color) = 0;
-			virtual u32 SetTextAlign(u32 align) = 0;
-			virtual void Text(int x, int y, const RECT* lprect, StringView str) = 0;
-			virtual COLORREF GetTextColor() = 0;
-			virtual Font& GetFont() = 0;
-			virtual void FillRect(const RECT& r, HBRUSH b) = 0;
-			virtual void Rectangle(int left, int top, int right, int bottom) = 0;
-			virtual void Line(int fromX, int fromY, int toX, int toY) = 0;
-			virtual void Polyline(const Vector<POINT>& polyLine) = 0;
-			virtual void PolyPolyline(const POINT* points, const u32* lines, u32 lineCount) = 0;
-			virtual void DrawCenteredText(const StringBuffer<>* rows, u32 rowCount, bool drawBackground) = 0;
-			virtual SIZE GetTextSize(StringView str) = 0;
-			virtual void DrawCached(TraceView::BitmapCache& process, RECT rect, int offsetY, int textHeight, RECT clippingRect, const Function<void(PaintContext& textCacheContext)>& func) = 0;
-
-			virtual POINT GetCursorClientPos() = 0;
-		};
-
+		using Font = VisualizerBackend::Font;
+		using PaintContext = VisualizerBackend::PaintContext;
 		struct HitTestResult;
 
 		void HitTest(HitTestResult& outResult, PaintContext& context, const POINT& pos);
@@ -83,10 +35,11 @@ namespace uba
 		using DrawTextFunc = Function<void(const StringBufferBase& text, RECT& rect, u32* outWidth)>;
 		void PaintDetailedStats(PaintContext& context, int& posY, const RECT& progressRect, TraceView::Session& session, bool isRemote, u64 playTime, const DrawTextFunc& drawTextFunc);
 		void PrintCacheWriteStats(Logger& logger, u32 processId);
+		void WriteProcessStats(Logger& out, const TraceView::Process& process);
+		void WriteWorkStats(Logger& out, const TraceView::WorkRecord& record);
 
 		virtual void PaintEmptyScreen(PaintContext& context);
 		virtual void FinishIncompatible();
-		virtual HBRUSH CreateSolidBrush(COLORREF color);
 
 		void UpdateFont(Font& font, int height, bool createUnderline);
 
@@ -156,6 +109,7 @@ namespace uba
 		VisualizerConfig m_config;
 		TraceReader m_trace;
 		TraceView m_traceView;
+		VisualizerBackend& m_backend;
 
 		ProcessBrushes m_processBrushes[2]; // Non-selected and selected
 

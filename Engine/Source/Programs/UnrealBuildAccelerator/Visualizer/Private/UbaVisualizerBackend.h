@@ -1,0 +1,69 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+namespace uba
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	#if !PLATFORM_WINDOWS
+	struct POINT { int x; int y; };
+	struct SIZE { int cx; int cy; };
+	struct RECT { int left; int top; int right; int bottom; };
+	using COLORREF = u32;
+	using HFONT = void*;
+	using HPEN = void*;
+	using HBRUSH = void*;
+	#define TRANSPARENT  1
+	#define OPAQUE       2
+	#define TA_LEFT      0
+	#define TA_RIGHT     2
+	#define TA_CENTER    6
+	#define RGB(r,g,b)          ((COLORREF)((u8(r)|(u16(u8(g))<<8))|(u32(u8(b))<<16)))
+	#endif
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	class VisualizerBackend
+	{
+	public:
+		struct Font
+		{
+			HFONT handle = 0;
+			HFONT handleUnderlined = 0;
+			int height = 0;
+			int offset = 0;
+		};
+
+		struct PaintContext
+		{
+			virtual RECT GetClientRect() = 0;
+
+			virtual void SetBkMode(int mode) = 0;
+			virtual void SetPen(HPEN pen) = 0;
+			virtual void SetBrush(HBRUSH b) = 0;
+			virtual void SetFont(const Font& font, bool underlined = false) = 0;
+			virtual void SetTextColor(COLORREF color) = 0;
+			virtual u32 SetTextAlign(u32 align) = 0;
+			virtual void Text(int x, int y, const RECT* lprect, StringView str) = 0;
+			virtual COLORREF GetTextColor() = 0;
+			virtual Font& GetFont() = 0;
+			virtual void FillRect(const RECT& r, HBRUSH b) = 0;
+			virtual void Rectangle(int left, int top, int right, int bottom) = 0;
+			virtual void Line(int fromX, int fromY, int toX, int toY) = 0;
+			virtual void Polyline(const Vector<POINT>& polyLine) = 0;
+			virtual void PolyPolyline(const POINT* points, const u32* lines, u32 lineCount) = 0;
+			virtual void DrawCenteredText(const StringBuffer<>* rows, u32 rowCount, HBRUSH backgroundBrush) = 0;
+			virtual SIZE GetTextSize(StringView str) = 0;
+			virtual void DrawCached(TraceView::BitmapCache& process, RECT rect, int offsetY, int textHeight, Font& processFont, RECT clippingRect, const Function<void(PaintContext& textCacheContext)>& func) = 0;
+
+			virtual POINT GetCursorClientPos() = 0;
+		};
+
+		virtual void ResetCaches() = 0;
+
+		virtual HBRUSH CreateSolidBrush(COLORREF color) = 0;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+}

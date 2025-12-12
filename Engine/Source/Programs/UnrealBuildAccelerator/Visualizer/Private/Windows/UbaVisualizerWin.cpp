@@ -2,8 +2,9 @@
 
 #include "UbaVisualizerWin.h"
 #include "UbaConfig.h"
-#include <algorithm>
+#include "UbaVisualizerBackendGDI.h"
 
+#include <algorithm>
 #include <uxtheme.h>
 #include <dwmapi.h>
 #include <shellscalingapi.h>
@@ -45,190 +46,6 @@ namespace uba
 		Popup_Quit,
 	};
 
-	struct VisualizerWin::PaintContextWin : public Visualizer::PaintContext 
-	{
-		virtual RECT GetClientRect() override { return clientRect; }
-		virtual void SetBkMode(int mode) override { ::SetBkMode(hdc, mode); }
-		virtual void SetTextColor(COLORREF color) override { ::SetTextColor(hdc, color); }
-		virtual COLORREF GetTextColor() override { return ::GetTextColor(hdc); }
-		virtual void SetPen(HPEN pen) override { ::SelectObject(hdc, pen); }
-		virtual u32 SetTextAlign(u32 align) override { return ::SetTextAlign(hdc, align); }
-		virtual void Text(int x, int y, const RECT* clipRect, StringView str) override { ::ExtTextOutW(hdc, x, y, clipRect ? ETO_CLIPPED : 0, clipRect, str.data, str.count, NULL); }
-		
-		virtual void SetFont(const Font& font, bool underlined) override
-		{
-			if (underlined)
-			{
-				if (font.handleUnderlined == activeFont.handleUnderlined)
-					return;
-				::SelectObject(hdc, font.handleUnderlined);
-			}
-			else
-			{
-				if (font.handle == activeFont.handle)
-					return;
-				::SelectObject(hdc, font.handle);
-			}
-			activeFont = font;
-		}
-
-		virtual Font& GetFont() override
-		{
-			return activeFont;
-		}
-
-		virtual void SetBrush(HBRUSH b) override
-		{
-			if (lastSelectedBrush != b)
-			{
-				SelectObject(hdc, b);
-				lastSelectedBrush = b;
-			}
-		}
-
-		virtual void FillRect(const RECT& r, HBRUSH b) override
-		{
-			SetBrush(b);
-			PatBlt(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, PATCOPY);
-		}
-
-		virtual void Rectangle(int left, int top, int right, int bottom) override
-		{
-			SetBrush((HBRUSH)GetStockObject(NULL_BRUSH));
-			::Rectangle(hdc, left, top, right, bottom);
-		}
-
-		virtual void Line(int fromX, int fromY, int toX, int toY) override
-		{
-			::MoveToEx(hdc, fromX, fromY, NULL);
-			::LineTo(hdc, toX, toY);
-		}
-
-		virtual void Polyline(const Vector<POINT>& polyLine) override
-		{
-			::Polyline(hdc, polyLine.data(), int(polyLine.size()));
-		}
-
-		virtual void PolyPolyline(const POINT* points, const u32* lines, u32 lineCount) override
-		{
-			::PolyPolyline(hdc, points, (const DWORD*)lines, int(lineCount));
-		}
-
-		virtual void DrawCenteredText(const StringBuffer<>* rows, u32 rowCount, bool drawBackground) override
-		{
-			for (u32 i=0; i!=rowCount; ++i)
-			{ 
-				SIZE textSize = GetTextSize(rows[i]);
-
-				RECT rect = { 0, 0, 0, 0 };
-				int top = (clientRect.bottom - textSize.cy)/2 + i*20;
-				rect.left = (clientRect.right - textSize.cx)/2;
-				rect.right = (clientRect.right + textSize.cx)/2;
-				rect.bottom = top + textSize.cy;
-				rect.top = top;
-
-				if (drawBackground)
-				{
-					RECT r = rect;
-					InflateRect(&r, 4, 2);
-					FillRect(r, owner.m_tooltipBackgroundBrush);
-				}
-				Text(rect.left, rect.top, nullptr, rows[i]);
-			}
-		}
-
-		virtual SIZE GetTextSize(StringView str) override
-		{
-			SIZE s;
-			return GetTextExtentPoint32W(hdc, str.data, str.count, &s) ? s : SIZE();
-		}
-
-		virtual void DrawCached(TraceView::BitmapCache& process, RECT rect, int offsetY, int textHeight, RECT clippingRect, const Function<void(PaintContext& textCacheContext)>& func) override
-		{
-			if (!process.bitmap || process.bitmapDirty)
-			{
-				if (!process.bitmap)
-				{
-					if (owner.m_lastBitmapOffset == BitmapCacheHeight)
-					{
-						if (owner.m_lastBitmap)
-							owner.m_textBitmaps.push_back(owner.m_lastBitmap);
-
-						owner.m_lastBitmapOffset = 0;
-						owner.m_lastBitmap = CreateCompatibleBitmap(hdc, 256, BitmapCacheHeight);
-					}
-					process.bitmap = owner.m_lastBitmap;
-					process.bitmapOffset = owner.m_lastBitmapOffset;
-					owner.m_lastBitmapOffset += owner.m_processFont.height;
-				}
-				if (lastSelectedBitmap != process.bitmap)
-				{
-					SelectObject(textDC, process.bitmap);
-					lastSelectedBitmap = process.bitmap;
-				}
-
-				PaintContextWin textCacheContext{owner, NULL, textDC, clientRect };
-				func(textCacheContext);
-			}
-
-			if (lastSelectedBitmap != process.bitmap)
-			{
-				SelectObject(textDC, process.bitmap);
-				lastSelectedBitmap = process.bitmap;
-			}
-
-			int processWidth = rect.right - rect.left;
-			int width = Min(processWidth, 256);
-			int bitmapOffsetY = process.bitmapOffset;
-			int bltOffsetY = offsetY;
-			if (bltOffsetY < 0)
-			{
-				bitmapOffsetY -= bltOffsetY;
-				bltOffsetY = 0;
-			}
-			int height = Min(textHeight, owner.m_processFont.height);
-			if (bltOffsetY + height > textHeight)
-				height = textHeight - bltOffsetY;
-
-			int left = rect.left;
-			if (left <= -256 || height <= 0)
-				return;
-
-			int bitmapOffsetX = rect.left - left;
-
-			if (left < clippingRect.left)
-			{
-				int diff = clippingRect.left - left;
-				rect.left = clippingRect.left;
-				width -= diff;
-				bitmapOffsetX += diff;
-			}
-			BitBlt(hdc, rect.left, rect.top + bltOffsetY, width, height, textDC, bitmapOffsetX, bitmapOffsetY, SRCCOPY);
-		}
-
-		virtual POINT GetCursorClientPos() override
-		{
-			POINT p;
-			GetCursorPos(&p);
-			ScreenToClient(hwnd, &p);
-			return p;
-		}
-
-		PaintContextWin(VisualizerWin& o, HWND hw, HDC dc, const RECT& cr, HDC tdc = 0) : owner(o), hwnd(hw), hdc(dc), clientRect(cr), textDC(tdc) {}
-
-
-		VisualizerWin& owner;
-		HWND hwnd;
-		HDC hdc;
-		const RECT& clientRect;
-
-		Font activeFont;
-
-		HDC textDC = NULL;
-		HBRUSH lastSelectedBrush = 0;
-		HBITMAP lastSelectedBitmap = 0;
-	};
-
 	class WriteTextLogger : public Logger
 	{
 	public:
@@ -240,7 +57,7 @@ namespace uba
 	};
 
 	VisualizerWin::VisualizerWin(VisualizerConfig& config, Logger& logger)
-		:	Visualizer(config, logger)
+	:	Visualizer(config, logger, *new VisualizerBackendGDI())
 	{
 		memset(m_activeProcessFont, 0, sizeof(m_activeProcessFont));
 		memset(m_activeProcessCountHistory, 0, sizeof(m_activeProcessCountHistory));
@@ -467,14 +284,9 @@ namespace uba
 
 	void VisualizerWin::Reset()
 	{
-		for (HBITMAP bm : m_textBitmaps)
-			DeleteObject(bm);
-		DeleteObject(m_lastBitmap);
+		m_backend.ResetCaches();
 		m_contentWidth = 0;
 		m_contentHeight = 0;
-		m_textBitmaps.clear();
-		m_lastBitmap = 0;
-		m_lastBitmapOffset = BitmapCacheHeight;
 		//m_autoScroll = true;
 		//m_scrollPosX = 0;
 		//m_scrollPosY = 0;
@@ -682,7 +494,7 @@ namespace uba
 		{
 			RECT clientRect;
 			GetClientRect(m_hwnd, &clientRect);
-			PaintContextWin context(*this, NULL, NULL, clientRect);
+			VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, clientRect);
 			HitTestResult res;
 			HitTest(res, context, { -1, -1 });
 		}
@@ -832,12 +644,7 @@ namespace uba
 		if (!full)
 			return;
 
-		for (HBITMAP bm : m_textBitmaps)
-			DeleteObject(bm);
-		DeleteObject(m_lastBitmap);
-		m_textBitmaps.clear();
-		m_lastBitmapOffset = BitmapCacheHeight;
-		m_lastBitmap = 0;
+		m_backend.ResetCaches();
 	}
 
 	void Visualizer::UpdateFont(Font& font, int height, bool createUnderline)
@@ -967,86 +774,13 @@ namespace uba
 				str[0].Append(TCV("No trace active"));
 		}
 		context.SetFont(m_popupFont);
-		context.DrawCenteredText(str, 2, false);
+		context.DrawCenteredText(str, 2, nullptr);
 	}
 
 	void VisualizerWin::FinishIncompatible()
 	{
 		StringBuffer<> title;
 		SetWindowTextW(m_hwnd, GetTitlePrefix(title).Appendf(L" (Listening for new sessions on channel '%s')", m_listenChannel.data).data);
-	}
-
-	HBRUSH VisualizerWin::CreateSolidBrush(COLORREF color)
-	{
-		return ::CreateSolidBrush(color);
-	}
-
-	void VisualizerWin::WriteProcessStats(Logger& out, const TraceView::Process& process)
-	{
-		bool hasExited = process.stop != ~u64(0);
-		out.Info(L"  %ls", process.description.c_str());
-		out.Info(L"  ProcessId: %u", process.id);
-		out.Info(L"  Start:     %ls", TimeToText(process.start, true).str);
-		if (hasExited)
-			out.Info(L"  Duration:  %ls", TimeToText(process.stop - process.start, true).str);
-		if (hasExited && process.exitCode != 0)
-			out.Info(L"  ExitCode:  %u", process.exitCode);
-
-		if (process.stop != ~u64(0))
-		{
-			out.Info(L"");
-
-			BinaryReader reader(process.stats.data(), 0, process.stats.size());
-			ProcessStats processStats;
-			SessionStats sessionStats;
-			StorageStats storageStats;
-			KernelStats kernelStats;
-
-			processStats.Read(reader, m_traceView.version);
-			if (reader.GetLeft())
-			{
-				if (process.isRemote || (m_traceView.version >= 36 && !process.isReuse))
-					sessionStats.Read(reader, m_traceView.version);
-				storageStats.Read(reader, m_traceView.version);
-				kernelStats.Read(reader, m_traceView.version);
-			}
-
-			out.Info(L"  ----------- Detours stats -----------");
-			processStats.Print(out, m_traceView.frequency);
-
-			if (!sessionStats.IsEmpty())
-			{
-				out.Info(L"");
-				out.Info(L"  ----------- Session stats -----------");
-				sessionStats.Print(out, m_traceView.frequency);
-			}
-
-			if (!storageStats.IsEmpty())
-			{
-				out.Info(L"");
-				out.Info(L"  ----------- Storage stats -----------");
-				storageStats.Print(out, m_traceView.frequency);
-			}
-
-			if (!kernelStats.IsEmpty())
-			{
-				out.Info(L"");
-				out.Info(L"  ----------- Kernel stats ------------");
-				kernelStats.Print(out, false, m_traceView.frequency);
-			}
-
-			PrintCacheWriteStats(out, process.id);
-		}
-	}
-
-	void VisualizerWin::WriteWorkStats(Logger& out, const TraceView::WorkRecord& record)
-	{
-		out.Info(L"  %ls", record.description);
-		out.Info(L"  Start:     %ls", TimeToText(record.start, true).str);
-		if (record.stop != ~u64(0))
-			out.Info(L"  Duration:  %ls", TimeToText(record.stop - record.start, true).str);
-		for (auto& e : record.entries)
-			out.Info(L"   %ls (%ls)", e.text, TimeToText(e.time - record.start).str);
 	}
 
 	void VisualizerWin::CopyTextToClipboard(const TString& str)
@@ -1114,7 +848,7 @@ namespace uba
 		{
 			RECT clientRect;
 			GetClientRect(m_hwnd, &clientRect);
-			PaintContextWin context(*this, NULL, NULL, clientRect);
+			VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, clientRect);
 			HitTest(res, context, pos);
 		}
 		m_activeSection = res.section;
@@ -1328,7 +1062,7 @@ namespace uba
 					HBITMAP nullBmp = CreateCompatibleBitmap(memDC, 1, 1);
 					HBITMAP oldBmp = (HBITMAP)SelectObject(textDC, nullBmp);
 
-					PaintContextWin context(*this, m_hwnd, memDC, rect, textDC);
+					VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, m_hwnd, memDC, rect, textDC);
 					PaintAll(context, rect);
 
 					SelectObject(textDC, oldBmp);
@@ -1612,7 +1346,7 @@ namespace uba
 
 				RECT clientRect;
 				GetClientRect(m_hwnd, &clientRect);
-				PaintContextWin context(*this, NULL, NULL, clientRect);
+				VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, clientRect);
 				HitTestResult res;
 				HitTest(res, context, { -1, -1 });
 				UpdateScrollbars(true);
@@ -1665,7 +1399,7 @@ namespace uba
 					GetClientRect(hWnd, &r);
 
 					HitTestResult res;
-					PaintContextWin context(*this, NULL, NULL, r);
+					VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, r);
 					HitTest(res, context, { -1, -1 });
 
 					m_scrollPosX = Min(Max(m_scrollPosX, float(r.right - m_contentWidth)), 0.0f);
