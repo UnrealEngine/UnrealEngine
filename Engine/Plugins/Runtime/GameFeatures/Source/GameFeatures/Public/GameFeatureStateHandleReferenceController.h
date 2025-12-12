@@ -1,0 +1,59 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "GameFeatureStateHandle.h"
+#include "GameFeatureTypes.h"
+#include "Delegates/Delegate.h"
+#include "Delegates/DelegateCombinations.h"
+
+namespace UE::GameFeatures { struct FResult; }
+struct FGameFeatureProtocolOptions;
+
+#define UE_API GAMEFEATURES_API
+
+// TODO these currently are no longer needed but keeping for now incase we find the return handle + refresh idea doesnt work out
+using UMultipleGameFeatureStateHandleLoadComplete = TDelegate<void(const TMap<FString, UE::GameFeatures::FResult>& /*Results*/)>;
+using UGameFeatureStateHandleLoadComplete = TDelegate<void(const UE::GameFeatures::FResult& /*Result*/)>;
+
+struct FGameFeatureStateHandleReferenceControllerInternal;
+class FGameFeatureStateHandleReferenceController
+{
+public:
+	static UE_API FGameFeatureStateHandleReferenceController& Get();
+	static UE_API bool IsLifetimeControlEnabled();
+
+	UE_API void RegisterNewStateHandle(const FGameFeatureStateHandle& StateHandle);
+	UE_API void UnregisterStateHandle(FGameFeatureStateHandle& StateHandle);
+
+	UE_API void LoadAndActivateGameFeaturePlugin(const FGameFeatureStateHandle& StateHandle, const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const UGameFeatureStateHandleLoadComplete& CompleteDelegate);
+	UE_API void LoadAndActivateGameFeaturePlugin(const FGameFeatureStateHandle& StateHandle, const TArray<FString>& PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const UMultipleGameFeatureStateHandleLoadComplete& CompleteDelegate);
+
+	UE_API void LoadGameFeaturePlugin(const FGameFeatureStateHandle& StateHandle, const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const UGameFeatureStateHandleLoadComplete& CompleteDelegate);
+	UE_API void LoadGameFeaturePlugin(const FGameFeatureStateHandle& StateHandle, const TArray<FString>& PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const UMultipleGameFeatureStateHandleLoadComplete& CompleteDelegate);
+
+	UE_API void RegisterGameFeaturePlugin(const FGameFeatureStateHandle& StateHandle, const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const UGameFeatureStateHandleLoadComplete& CompleteDelegate);
+	UE_API void RegisterGameFeaturePlugin(const FGameFeatureStateHandle& StateHandle, const TArray<FString>& PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const UMultipleGameFeatureStateHandleLoadComplete& CompleteDelegate);
+
+	/** Removes all the GFPs references held by this list of handles, and will empty out the StateHandle list */
+	UE_API void ResetGameFeatureStateHandle(const FGameFeatureStateHandle& StateHandle, TFunction<void(bool)> OnComplete = [](bool) {});
+
+	/** Removes a single GFP references held by this list of handles, and will empty out the StateHandle list */
+	UE_API void ResetSingleGameFeatureStateHandle(const FGameFeatureStateHandle& StateHandle, const FString& PluginURL, TFunction<void(bool)> OnComplete = [](bool) {});
+
+	/** Adds or Updates the GFP URL to the PluginState */
+	UE_API void AddOrUpdateReference(const FGameFeatureStateHandle& StateHandle, const FString& GameFeaturePluginURL, EGameFeaturePluginState PluginState, bool bCollectDepends = true);
+
+private:
+	FGameFeatureStateHandleReferenceController();
+	FGameFeatureStateHandleReferenceController(FGameFeatureStateHandleReferenceController const&) = delete;
+	FGameFeatureStateHandleReferenceController& operator=(FGameFeatureStateHandleReferenceController const&) = delete;
+
+	void RemoveReferences(const FGameFeatureStateHandle& StateHandle, const TArray<FString>& PluginsToRemoveRefences, TFunction<void(bool)> OnComplete);
+
+	bool GetDowngradedTargetState(const FString& PluginURL, EGameFeaturePluginState& OutTransitionState) const;
+
+	TUniquePtr<FGameFeatureStateHandleReferenceControllerInternal> Internal;
+};
+
+#undef UE_API
