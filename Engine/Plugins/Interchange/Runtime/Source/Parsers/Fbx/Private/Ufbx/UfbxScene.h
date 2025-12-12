@@ -27,15 +27,17 @@ namespace UE::Interchange::Private
 
 	private:
 		void ProcessNode(UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& Node);
+		bool IsInSkeleton(const ufbx_node& Node);
+		FMatrix GetBindPoseMatrix(const ufbx_node& InNode);
 
 		FUfbxParser& Parser;
 
-		TSet<uint32> CommonJointRootNodes;
-		TMap<ufbx_node*, FString> SkeletonRootPerBone;
+		TSet<const ufbx_node*> CommonJointRootNodes;
+		TMap<const ufbx_node*, FString> SkeletonRootPerBone;
 
+		TMap<const ufbx_node*, FMatrix> BindPose;
 		TMap<const ufbx_node*, TMap<FString, FMatrix>> JointToMeshIdToGlobalBindPoseReferenceMap;
 		TMap<const ufbx_node*, TMap<FString, FMatrix>> JointToMeshIdToGlobalBindPoseJointMap;
-		TMap<const ufbx_node*, FMatrix> JointToBindPoseMap;
 	};
 
 }

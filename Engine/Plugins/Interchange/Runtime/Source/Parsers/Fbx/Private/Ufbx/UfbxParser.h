@@ -97,6 +97,7 @@ namespace UE::Interchange::Private
 		virtual void SetConvertSettings(const bool InbConvertScene, const bool InbForceFrontXAxis, const bool InbConvertSceneUnit, const bool InbKeepFbxNamespace, const bool InbConsiderClusterBeforePoseForMeshBindPose)  override
 		{
 			bKeepFbxNamespace = InbKeepFbxNamespace;
+			bConsiderClusterBeforePoseForMeshBindPose = InbConsiderClusterBeforePoseForMeshBindPose;
 		}
 
 		virtual bool LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer) override;
@@ -438,6 +439,7 @@ namespace UE::Interchange::Private
 		};
 
 		bool bKeepFbxNamespace = false;
+		bool bConsiderClusterBeforePoseForMeshBindPose = false;
 
 		// Unique names for elements by type, to base Label and Uid on
 		FUniqueNames ElementNames;
