@@ -42,7 +42,6 @@ public:
 
 	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	virtual bool CanBeSerialized() const override { return false; }
-	virtual bool HoldsTransientResources() const override { return true; }
 	virtual bool IsCacheable() const override { return false; }
 	PCG_API virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override;
 	PCG_API virtual EPCGDataType GetUnderlyingDataType() const override;

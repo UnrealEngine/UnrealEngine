@@ -74,9 +74,6 @@ public:
 	/** Whether the data can be placed in the graph cache. */
 	virtual bool IsCacheable() const { return true; }
 
-	/** Whether this data is holding onto one or more transient resources. This information can be used to pro-actively release the resource when the data is no longer in use. */
-	virtual bool HoldsTransientResources() const { return false; }
-
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) {}
 
 	/** If this data is a proxy, returns the underlying data type, otherwise returns this data type. */
@@ -183,6 +180,11 @@ private:
 	/** Usage flags to record any current usages of this data. Used to help manage lifetimes of any internal transient resources. */
 	mutable std::atomic<__underlying_type(EPCGDataUsage)> Usage{ 0 };
 	mutable std::atomic<int32> CollectionRefCount{ 0 };
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "No longer required")
+	virtual bool HoldsTransientResources() const { return false; }
 };
 
 USTRUCT(BlueprintType, meta = (HasNativeBreak = "/Script/PCG.PCGDataFunctionLibrary.BreakTaggedData", HasNativeMake = "/Script/PCG.PCGDataFunctionLibrary.MakeTaggedData"))

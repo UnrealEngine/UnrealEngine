@@ -1209,22 +1209,7 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 #endif // WITH_EDITOR
 
 		// If the task is a post execute, then we can safely clear the data after getting it from the results.
-		bool bNeedsManualClear = (ActiveTask.Element == GraphCompiler.GetSharedTrivialPostGraphElement());
-
-		// Data holding transient resources needed originally to be released late (at the end of the generation)
-		// because we had no way to assess input usage. With the cvar here (if it's true), it's not the case anymore.
-		if (!bNeedsManualClear && !PCGSystemSwitches::CVarReleaseTransientResourcesEarly.GetValueOnAnyThread())
-		{
-			for (const FPCGTaggedData& TaggedData : ActiveTask.Context->OutputData.TaggedData)
-			{
-				// Don't release any data that holds onto transient resources mid-execution. Clear these at the end.
-				if (TaggedData.Data && TaggedData.Data->HoldsTransientResources())
-				{
-					bNeedsManualClear = true;
-					break;
-				}
-			}
-		}
+		const bool bNeedsManualClear = (ActiveTask.Element == GraphCompiler.GetSharedTrivialPostGraphElement());
 
 		// Store output in data map.
 		FTaskResult NewResult{ ActiveTask.NodeId, &ActiveTask.Context->OutputData, bNeedsManualClear };

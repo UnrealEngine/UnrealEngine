@@ -107,11 +107,6 @@ namespace PCGSystemSwitches
 		TEXT("Forces all subgraph executions to be dynamic. Performance warning, also requires to flush all compiled graphs."));
 #endif
 
-	TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly(
-		TEXT("pcg.ReleaseTransientResourcesEarly"),
-		true,
-		TEXT("Aggressively release transient (esp. GPU) data when possible."));
-
 #if UE_ENABLE_DEBUG_DRAWING
 	TAutoConsoleVariable<bool> CVarPCGDebugDrawGeneratedCells(
 		TEXT("pcg.GraphExecution.DebugDrawGeneratedCells"),
@@ -130,6 +125,15 @@ namespace PCGSystemSwitches
 		TEXT("pcg.Graph.GPU.PassGPUDataThroughGridLinks"),
 		true,
 		TEXT("Whether proxies for GPU data are cached in per pin output data and passed through grid links. If false data is read back to CPU."));
+
+	// Deprecated section.
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly(
+		TEXT("pcg.ReleaseTransientResourcesEarly"),
+		true,
+		TEXT("DEPRECATED: This feature is always enabled now."),
+		ECVF_ReadOnly);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 namespace PCGHiGenGrid

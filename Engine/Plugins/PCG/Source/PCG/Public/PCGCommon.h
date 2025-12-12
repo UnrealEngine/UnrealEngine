@@ -455,13 +455,15 @@ namespace PCGSystemSwitches
 	extern TAutoConsoleVariable<bool> CVarForceDynamicGraphDispatch;
 #endif
 
-	extern PCG_API TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly;
 	extern PCG_API TAutoConsoleVariable<bool> CVarPCGDebugDrawGeneratedCells;
 	extern TAutoConsoleVariable<bool> CVarPassGPUDataThroughGridLinks;
 
 #if !UE_BUILD_SHIPPING
 	extern PCG_API TAutoConsoleVariable<bool> CVarFuzzGPUMemory;
 #endif
+
+	UE_DEPRECATED(5.8, "This feature is always enabled now")
+	extern PCG_API TAutoConsoleVariable<bool> CVarReleaseTransientResourcesEarly;
 }
 
 /** Describes space referential for operations that create data */

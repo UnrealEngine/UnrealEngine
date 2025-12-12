@@ -30,7 +30,6 @@ public:
 	// ~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoRenderTarget2D);
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
-	virtual bool HoldsTransientResources() const override { return bOwnsRenderTarget; }
 	virtual bool IsCacheable() const { return Super::IsCacheable() && !bOwnsRenderTarget; }
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override;
 	// ~End UPCGData interface

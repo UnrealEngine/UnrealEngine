@@ -88,8 +88,7 @@ void UPCGData::ClearUsage(EPCGDataUsage InUsage) const
 
 	Usage &= ~static_cast<__underlying_type(EPCGDataUsage)>(InUsage);
 
-	if (Usage == static_cast<__underlying_type(EPCGDataUsage)>(EPCGDataUsage::None) && 
-		(!PCGSystemSwitches::CVarReleaseTransientResourcesEarly.GetValueOnAnyThread() || CollectionRefCount == 0))
+	if (Usage == static_cast<__underlying_type(EPCGDataUsage)>(EPCGDataUsage::None) && CollectionRefCount == 0)
 	{
 #ifdef PCG_DATA_USAGE_LOGGING
 		UE_LOG(LogPCG, Warning, TEXT("%s: !! ReleaseTransientResources after usage unmarked !!"), *GetName());
@@ -118,11 +117,6 @@ void UPCGData::IncCollectionRefCount() const
 void UPCGData::DecCollectionRefCount() const
 {
 	--CollectionRefCount;
-
-	if (!PCGSystemSwitches::CVarReleaseTransientResourcesEarly.GetValueOnAnyThread())
-	{
-		return;
-	}
 
 	ensure(CollectionRefCount >= 0);
 
