@@ -1250,10 +1250,17 @@ float USequencerSettings::GetLastFilterBarSizeCoefficient() const
 	return LastFilterBarSizeCoefficient;
 }
 
-void USequencerSettings::SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient)
+void USequencerSettings::SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient, const bool bInSaveConfig)
 {
-	LastFilterBarSizeCoefficient = bInSizeCoefficient;
-	SaveConfig();
+	if (LastFilterBarSizeCoefficient != bInSizeCoefficient)
+	{
+		LastFilterBarSizeCoefficient = bInSizeCoefficient;
+
+		if (bInSaveConfig)
+		{
+			SaveConfig();
+		}
+	}
 }
 
 void USequencerSettings::SetThumbnailCaptureSettings(const FSequencerThumbnailCaptureSettings& InNewValue)

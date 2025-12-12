@@ -552,6 +552,11 @@ TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 
 	return SNew(SSplitter)
 		.Orientation(Orient_Horizontal)
+		.OnSplitterFinishedResizing_Lambda([this]()
+			{
+				GetSequencerSettings()->SaveConfig();
+			})
+
 		+ SSplitter::Slot()
 		.Value(TAttribute<float>::CreateLambda([this]()
 			{
@@ -565,7 +570,7 @@ TSharedRef<SWidget> SSequencer::ConstructFilterBarContent()
 			}))
 		.OnSlotResized_Lambda([this](const float InNewCoefficient)
 			{
-				GetSequencerSettings()->SetLastFilterBarSizeCoefficient(InNewCoefficient);
+				GetSequencerSettings()->SetLastFilterBarSizeCoefficient(InNewCoefficient, false);
 			})
 		[
 			SFilterBarClippingHorizontalBox::WrapVerticalListWithHeading(FilterBarWidgetRef

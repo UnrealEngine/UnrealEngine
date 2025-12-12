@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SNavigationToolView.h"
 #include "Filters/Widgets/SFilterBarClippingHorizontalBox.h"
@@ -196,6 +196,13 @@ TSharedRef<SWidget> SNavigationToolView::ConstructSplitterContent()
 
 	return SNew(SSplitter)
 		.Orientation(Orient_Horizontal)
+		.OnSplitterFinishedResizing_Lambda([this]()
+			{
+				if (UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>())
+				{
+					ToolSettings->SaveConfig();
+				}
+			})
 		+ SSplitter::Slot()
 		.Value(TAttribute<float>::CreateLambda([this]()
 			{
@@ -209,7 +216,7 @@ TSharedRef<SWidget> SNavigationToolView::ConstructSplitterContent()
 			{
 				if (UNavigationToolSettings* const ToolSettings = GetMutableDefault<UNavigationToolSettings>())
 				{
-					ToolSettings->SetLastFilterBarSizeCoefficient(InNewCoefficient);
+					ToolSettings->SetLastFilterBarSizeCoefficient(InNewCoefficient, false);
 				}
 			})
 		[

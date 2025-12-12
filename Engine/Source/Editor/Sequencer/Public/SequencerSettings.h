@@ -565,7 +565,7 @@ public:
 	UE_API void SetFilterBarLayout(const EFilterBarLayout InLayout);
 
 	UE_API float GetLastFilterBarSizeCoefficient() const;
-	UE_API void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient);
+	UE_API void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient, const bool bInSaveConfig);
 	
 	/** Gets the settings that determine how the asset thumbnail is captured when the sequence is saved. */
 	const FSequencerThumbnailCaptureSettings& GetThumbnailCaptureSettings() const { return ThumbnailCaptureSettings; }

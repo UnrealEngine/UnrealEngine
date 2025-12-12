@@ -253,12 +253,16 @@ float UNavigationToolSettings::GetLastFilterBarSizeCoefficient() const
 	return FMath::Max<float>(LastFilterBarSizeCoefficient, 0.05f);
 }
 
-void UNavigationToolSettings::SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient)
+void UNavigationToolSettings::SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient, const bool bInSaveConfig)
 {
 	if (LastFilterBarSizeCoefficient != bInSizeCoefficient)
 	{
 		LastFilterBarSizeCoefficient = bInSizeCoefficient;
-		SaveConfig();
+
+		if (bInSaveConfig)
+		{
+			SaveConfig();
+		}
 	}
 }
 
