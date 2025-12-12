@@ -45,6 +45,7 @@ namespace UE::Landscape
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InHeightPatch)
 			SHADER_PARAMETER_SAMPLER(SamplerState, InHeightPatchSampler)
 			SHADER_PARAMETER(FMatrix44f, InHeightmapToPatch)
+			SHADER_PARAMETER(FMatrix44f, InHeightmapTextureTransformToUV)
 			// Value in patch that corresponds to the landscape mid value, which is our "0 height".
 			SHADER_PARAMETER(float, InZeroInEncoding)
 			// Scale to apply to source values relative to the value that represents 0 height.
@@ -63,10 +64,11 @@ namespace UE::Landscape
 			SHADER_PARAMETER(uint32, InFlags)
 			// Height source texture color channel
 			SHADER_PARAMETER(uint32, InTextureChannel)
-			// Alpha source mode, override texture (White system texture if undefined), and texture alpha color channel
+			// Alpha source mode, override texture (White system texture if undefined), alpha texture color channel, and texture transform
 			SHADER_PARAMETER(uint32, InAlphaMode)
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InHeightPatchAlphaTexture)
 			SHADER_PARAMETER(uint32, InAlphaTextureChannel)
+			SHADER_PARAMETER(FMatrix44f, InAlphaTextureTransformToUV)
 
 			RENDER_TARGET_BINDING_SLOTS() // Holds our output
 		END_SHADER_PARAMETER_STRUCT()
@@ -183,6 +185,7 @@ namespace UE::Landscape
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InWeightPatch)
 			SHADER_PARAMETER_SAMPLER(SamplerState, InWeightPatchSampler)
 			SHADER_PARAMETER(FMatrix44f, InWeightmapToPatch)
+			SHADER_PARAMETER(FMatrix44f, InWeightmapTextureTransformToUV)
 			// Amount of the patch edge to not apply in UV space. Generally set to 0.5/Dimensions to avoid applying
 			// the edge half-pixels.
 			SHADER_PARAMETER(FVector2f, InEdgeUVDeadBorder)
@@ -195,10 +198,11 @@ namespace UE::Landscape
 			SHADER_PARAMETER(uint32, InFlags)
 			// Weight source texture color channel
 			SHADER_PARAMETER(uint32, InTextureChannel)
-			// Alpha source mode, override texture (White system texture if undefined), and alpha texture color channel
+			// Alpha source mode, override texture (White system texture if undefined), alpha texture color channel, and texture transform
 			SHADER_PARAMETER(uint32, InAlphaMode)
 			SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, InWeightPatchAlphaTexture)
 			SHADER_PARAMETER(uint32, InAlphaTextureChannel)
+			SHADER_PARAMETER(FMatrix44f, InAlphaTextureTransformToUV)
 
 			RENDER_TARGET_BINDING_SLOTS() // Holds our output
 		END_SHADER_PARAMETER_STRUCT()

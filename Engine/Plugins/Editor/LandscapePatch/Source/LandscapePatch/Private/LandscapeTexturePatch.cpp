@@ -195,6 +195,22 @@ namespace LandscapeTexturePatchLocals
 	}
 }
 
+FMatrix44d FLandscapeTexturePatchTextureTransform::GetTransformToUV(const FTransform& PatchToWorldIn, const FVector2f& PatchWorldDimensionsIn) const
+{
+	// Calculate UV transforms: Scale (relative or world), Offset, and Rotation. Shader applies transformation to patch UV before sampling
+	// Scale is relative to local UV space unless bUseWorldSpaceScale is enabled. PatchWorldDimensions = PatchUnscaledSize * PatchScale
+	FVector UVOffset = FVector(Offset.X, Offset.Y, 0.0);
+	
+	// Clamp scale to avoid divide by zero
+	const double ScaleX = FMath::Abs(Scale.X) < SMALL_NUMBER ? FMath::FloatSelect(Scale.X, 1.0, -1.0) * SMALL_NUMBER : Scale.X;
+	const double ScaleY = FMath::Abs(Scale.Y) < SMALL_NUMBER ? FMath::FloatSelect(Scale.Y, 1.0, -1.0) * SMALL_NUMBER : Scale.Y;
+	FVector UVRelativeScale = FVector(1.0 / ScaleX, 1.0 / ScaleY, 1.0);
+	const FVector PatchWorldScale = PatchToWorldIn.GetScale3D();
+	FVector2f UVWorldScale = (PatchWorldDimensionsIn * FVector2f(PatchWorldScale.X, PatchWorldScale.Y)) / FVector2f(ScaleX, ScaleY);
+
+	return FTransform(FRotator(0.0, Rotation, 0.0), UVOffset, bUseWorldSpaceScale ? FVector(UVWorldScale.X, UVWorldScale.Y, 1.0) : UVRelativeScale).ToMatrixWithScale();
+}
+
 UTextureRenderTarget2D* FLandscapeTexturePatchAlphaSettings::GetAlphaRenderTarget(UObject* InOuter)
 {
 #if WITH_EDITOR
@@ -551,7 +567,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UE::Landscape::
 			FRDGTextureRef PatchTexture = GraphBuilder.RegisterExternalTexture(PatchRenderTarget);
 			FRDGTextureSRVRef PatchSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(PatchTexture, 0));
 			ShaderParams->InHeightPatch = PatchSRV;
-			ShaderParams->InHeightPatchSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
+			ShaderParams->InHeightPatchSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 
 			// Heightmap alpha override resource. Pass white system texture when invalid (no transparency)
 			if (PatchAlphaTextureResource != nullptr && PatchAlphaTextureResource->GetTexture2DRHI())
@@ -680,7 +696,7 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 			FRDGTextureRef PatchTexture = GraphBuilder.RegisterExternalTexture(PatchRenderTarget);
 			FRDGTextureSRVRef PatchSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(PatchTexture, 0));
 			ShaderParams->InWeightPatch = PatchSRV;
-			ShaderParams->InWeightPatchSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
+			ShaderParams->InWeightPatchSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 
 			// Weightmap alpha override resource. Pass white system texture when invalid (no transparency)
 			if (PatchAlphaTextureResource != nullptr && PatchAlphaTextureResource->GetTexture2DRHI())
@@ -708,8 +724,8 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 }
 
 void ULandscapeTexturePatch::GetCommonShaderParams(const FTransform& LandscapeHeightmapToWorldIn,
-	const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn, 
-	FTransform& PatchToWorldOut, FVector2f& PatchWorldDimensionsOut, FMatrix44f& HeightmapToPatchOut, FIntRect& DestinationBoundsOut, 
+	const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn, const FLandscapeTexturePatchTextureTransform& SourceTextureUVTransformIn,
+	FTransform& PatchToWorldOut, FVector2f& PatchWorldDimensionsOut, FMatrix44f& HeightmapToPatchOut, FMatrix44f& SourceTextureTransformToUVOut, FIntRect& DestinationBoundsOut,
 	FVector2f& EdgeUVDeadBorderOut, float& FalloffWorldMarginOut) const
 {
 	using namespace LandscapeTexturePatchLocals;
@@ -731,9 +747,10 @@ void ULandscapeTexturePatch::GetCommonShaderParams(const FTransform& LandscapeHe
 	// In unreal, matrix composition is done by multiplying the subsequent ones on the right, and the result
 	// is transpose of what our shader will expect (because unreal right multiplies vectors by matrices).
 	FMatrix44d LandscapeToPatchUVTransposed = LandscapeToWorld * WorldToPatch * PatchLocalToUVs;
-	HeightmapToPatchOut = (FMatrix44f)LandscapeToPatchUVTransposed.GetTransposed();
+	HeightmapToPatchOut = static_cast<FMatrix44f>(LandscapeToPatchUVTransposed.GetTransposed());
 
-
+	SourceTextureTransformToUVOut = static_cast<FMatrix44f>(SourceTextureUVTransformIn.GetTransformToUV(PatchToWorldOut, PatchWorldDimensionsOut));
+	
 	// Get the output bounds, which are used to limit the amount of landscape pixels we have to process. 
 	// To get them, convert all of the corners into heightmap 2d coordinates and get the bounding box.
 	auto PatchUVToHeightmap2DCoordinates = [&PatchToWorldOut, &FromPatchUVToPatch, &LandscapeHeightmapToWorldIn](const FVector2f& UV)
@@ -774,8 +791,8 @@ void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHe
 	using namespace UE::Landscape;
 
 	FTransform PatchToWorld;
-	GetCommonShaderParams(LandscapeHeightmapToWorldIn, SourceResolutionIn, DestinationResolutionIn,
-		PatchToWorld, ParamsOut.InPatchWorldDimensions, ParamsOut.InHeightmapToPatch, 
+	GetCommonShaderParams(LandscapeHeightmapToWorldIn, SourceResolutionIn, DestinationResolutionIn, HeightTextureUVTransform,
+		PatchToWorld, ParamsOut.InPatchWorldDimensions, ParamsOut.InHeightmapToPatch, ParamsOut.InHeightmapTextureTransformToUV,
 		DestinationBoundsOut, ParamsOut.InEdgeUVDeadBorder, ParamsOut.InFalloffWorldMargin);
 
 	FVector3d ComponentScale = PatchToWorld.GetScale3D();
@@ -835,6 +852,7 @@ void ULandscapeTexturePatch::GetHeightShaderParams(const FTransform& LandscapeHe
 
 	ParamsOut.InAlphaMode = static_cast<uint8>(HeightAlphaSettings.GetAlphaSourceMode());
 	ParamsOut.InAlphaTextureChannel = static_cast<uint8>(HeightAlphaSettings.AlphaTextureChannel);
+	ParamsOut.InAlphaTextureTransformToUV = static_cast<FMatrix44f>(HeightAlphaSettings.AlphaTextureUVTransform.GetTransformToUV(PatchToWorld, ParamsOut.InPatchWorldDimensions));
 }
 
 void ULandscapeTexturePatch::GetWeightShaderParams(
@@ -846,8 +864,8 @@ void ULandscapeTexturePatch::GetWeightShaderParams(
 	using namespace UE::Landscape;
 
 	FTransform PatchToWorld;
-	GetCommonShaderParams(LandscapeHeightmapToWorldIn, SourceResolutionIn, DestinationResolutionIn,
-		PatchToWorld, ParamsOut.InPatchWorldDimensions, ParamsOut.InWeightmapToPatch,
+	GetCommonShaderParams(LandscapeHeightmapToWorldIn, SourceResolutionIn, DestinationResolutionIn, WeightPatchInfo->WeightTextureUVTransform,
+		PatchToWorld, ParamsOut.InPatchWorldDimensions, ParamsOut.InWeightmapToPatch, ParamsOut.InWeightmapTextureTransformToUV,
 		DestinationBoundsOut, ParamsOut.InEdgeUVDeadBorder, ParamsOut.InFalloffWorldMargin);
 
 	// Use the override blend mode if present, otherwise fall back to more general blend mode.
@@ -865,6 +883,7 @@ void ULandscapeTexturePatch::GetWeightShaderParams(
 
 	ParamsOut.InAlphaMode = static_cast<uint8>(GetWeightPatchAlphaSourceMode(WeightPatchInfo->WeightmapLayerName));
 	ParamsOut.InAlphaTextureChannel = static_cast<uint8>(GetWeightPatchAlphaTextureChannel(WeightPatchInfo->WeightmapLayerName));
+	ParamsOut.InAlphaTextureTransformToUV = static_cast<FMatrix44f>(GetWeightPatchAlphaTextureTransform(WeightPatchInfo->WeightmapLayerName).GetTransformToUV(PatchToWorld, ParamsOut.InPatchWorldDimensions));
 }
 
 // This function determines how our internal height render targets get converted to the format that gets
@@ -1104,7 +1123,7 @@ void ULandscapeTexturePatch::ReinitializeHeight(UTextureRenderTarget2D* InCombin
 		FRDGTextureRef HeightmapSource = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Source->GetTexture2DRHI(), TEXT("ReinitializationSource")));
 		FRDGTextureSRVRef SourceSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(HeightmapSource, 0));
 		HeightmapResampleParams->InSource = SourceSRV;
-		HeightmapResampleParams->InSourceSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
+		HeightmapResampleParams->InSourceSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 		HeightmapResampleParams->InPatchToSource = PatchToSource;
 
 		FRDGTextureRef DestinationTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Destination->GetTexture2DRHI(), TEXT("ReinitializationDestination")));
@@ -1247,7 +1266,7 @@ void ULandscapeTexturePatch::ReinitializeWeightPatch(ULandscapeWeightPatchTextur
 			ShaderParams->InSource = GraphBuilder.CreateSRV(Desc);
 		}
 
-		ShaderParams->InSourceSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp>::GetRHI();
+		ShaderParams->InSourceSampler = TStaticSamplerState<SF_Bilinear, AM_Wrap, AM_Wrap, AM_Wrap>::GetRHI();
 
 		ShaderParams->InPatchToSource = PatchToSource;
 
@@ -1981,6 +2000,32 @@ void ULandscapeWeightPatchTextureInfo::SetWeightPatchAlphaTextureChannel(ELandsc
 #endif // WITH_EDITOR
 }
 
+void ULandscapeWeightPatchTextureInfo::SetWeightPatchTextureTransform(const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty)
+{
+#if WITH_EDITOR
+	if (WeightTextureUVTransform == InTextureTransform)
+	{
+		return;
+	}
+	Modify(bAlwaysMarkDirty);
+
+	WeightTextureUVTransform = InTextureTransform;
+#endif // WITH_EDITOR
+}
+
+void ULandscapeWeightPatchTextureInfo::SetWeightPatchAlphaTextureTransform(const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty)
+{
+#if WITH_EDITOR
+	if (WeightPatchAlphaSettings.AlphaTextureUVTransform == InTextureTransform)
+	{
+		return;
+	}
+	Modify(bAlwaysMarkDirty);
+
+	WeightPatchAlphaSettings.AlphaTextureUVTransform = InTextureTransform;
+#endif // WITH_EDITOR
+}
+
 #if WITH_EDITOR
 void ULandscapeWeightPatchTextureInfo::TransitionSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode)
 {
@@ -2029,6 +2074,19 @@ void ULandscapeTexturePatch::SetHeightSourceMode(ELandscapeTexturePatchSourceMod
 #endif // WITH_EDITOR
 }
 
+void ULandscapeTexturePatch::SetHeightTextureTransform(const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty)
+{
+#if WITH_EDITOR
+	if (HeightTextureUVTransform == InTextureTransform)
+	{
+		return;
+	}
+	Modify(bAlwaysMarkDirty);
+
+	HeightTextureUVTransform = InTextureTransform;
+#endif // WITH_EDITOR
+}
+
 void ULandscapeTexturePatch::SetHeightTextureChannel(ELandscapeTexturePatchTextureChannel InTextureChannel, bool bAlwaysMarkDirty)
 {
 #if WITH_EDITOR
@@ -2054,6 +2112,19 @@ void ULandscapeTexturePatch::SetHeightAlphaSourceMode(ELandscapeTexturePatchAlph
 {
 #if WITH_EDITOR
 	HeightAlphaSettings.SetAlphaSourceMode(InNewMode, this, bAlwaysMarkDirty);
+#endif // WITH_EDITOR
+}
+
+void ULandscapeTexturePatch::SetHeightAlphaTextureTransform(const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty)
+{
+#if WITH_EDITOR
+	if (HeightAlphaSettings.AlphaTextureUVTransform == InTextureTransform)
+	{
+		return;
+	}
+	Modify(bAlwaysMarkDirty);
+
+	HeightAlphaSettings.AlphaTextureUVTransform = InTextureTransform;
 #endif // WITH_EDITOR
 }
 
@@ -2452,6 +2523,10 @@ void ULandscapeTexturePatch::SetWeightPatchAlphaTextureAsset(const FName& InWeig
 	// Set the default weightmap alpha texture for all weightmap patches
 	if (InWeightmapLayerName.IsNone())
 	{
+		if (WeightPatchesAlphaSettings.AlphaTextureAsset == InTexture)
+		{
+			return;
+		}
 		Modify(bAlwaysMarkDirty);
 		WeightPatchesAlphaSettings.AlphaTextureAsset = InTexture;
 		return;
@@ -2477,6 +2552,52 @@ void ULandscapeTexturePatch::SetWeightPatchAlphaTextureAsset(const FName& InWeig
 	}
 	const FString LayerNameString = InWeightmapLayerName.ToString();
 	UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::SetWeightPatchAlphaTextureAsset: Unable to find data for weight layer %s"), *LayerNameString);
+}
+
+const FLandscapeTexturePatchTextureTransform& ULandscapeTexturePatch::GetWeightPatchAlphaTextureTransform(const FName& InWeightmapLayerName) const
+{
+	// Get the default weightmap alpha texture transform for all weightmap patches
+	if (InWeightmapLayerName.IsNone())
+	{
+		return WeightPatchesAlphaSettings.AlphaTextureUVTransform;
+	}
+
+	for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
+	{
+		if (IsValid(WeightPatch) && WeightPatch->WeightmapLayerName == InWeightmapLayerName)
+		{
+			return GetWeightPatchAlphaSettingsConst(WeightPatch).AlphaTextureUVTransform;
+		}
+	}
+
+	UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::GetWeightPatchAlphaTextureTransform: Unable to get data for weight layer %s"), *InWeightmapLayerName.ToString());
+	return WeightPatchesAlphaSettings.AlphaTextureUVTransform;
+}
+
+void ULandscapeTexturePatch::SetWeightPatchAlphaTextureTransform(const FName& InWeightmapLayerName, const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty)
+{
+	// Set the default weightmap alpha texture transform for all weightmap patches
+	if (InWeightmapLayerName.IsNone())
+	{
+		if (WeightPatchesAlphaSettings.AlphaTextureUVTransform == InTextureTransform)
+		{
+			return;
+		}
+		Modify(bAlwaysMarkDirty);
+		WeightPatchesAlphaSettings.AlphaTextureUVTransform = InTextureTransform;
+		return;
+	}
+
+	for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
+	{
+		if (IsValid(WeightPatch) && WeightPatch->WeightmapLayerName == InWeightmapLayerName)
+		{
+			WeightPatch->SetWeightPatchAlphaTextureTransform(InTextureTransform, bAlwaysMarkDirty);
+			return;
+		}
+	}
+
+	UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::SetWeightPatchAlphaTextureTransform: Unable to set data for weight layer %s"), *InWeightmapLayerName.ToString());
 }
 
 ELandscapeTexturePatchTextureChannel ULandscapeTexturePatch::GetWeightPatchAlphaTextureChannel(const FName& InWeightmapLayerName) const
@@ -2562,6 +2683,35 @@ ELandscapeTexturePatchSourceMode ULandscapeTexturePatch::GetWeightPatchSourceMod
 		}
 	}
 	return ELandscapeTexturePatchSourceMode::None;
+}
+
+const FLandscapeTexturePatchTextureTransform& ULandscapeTexturePatch::GetWeightPatchTextureTransform(const FName& InWeightmapLayerName) const
+{
+	for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
+	{
+		if (IsValid(WeightPatch) && WeightPatch->WeightmapLayerName == InWeightmapLayerName)
+		{
+			return WeightPatch->WeightTextureUVTransform;
+		}
+	}
+
+	// There is no default texture transform for all weight patches (Only the alpha texture is overridable). Log an explicit error here
+	UE_LOG(LogLandscapePatch, Error, TEXT("ULandscapeTexturePatch::GetWeightPatchTextureTransform: Unable to get transform data for weight layer %s. The weight patch transform will fallback to the height texture patch transform."), *InWeightmapLayerName.ToString());
+	return HeightTextureUVTransform;
+}
+
+void ULandscapeTexturePatch::SetWeightPatchTextureTransform(const FName& InWeightmapLayerName, const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty)
+{
+	for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
+	{
+		if (IsValid(WeightPatch) && WeightPatch->WeightmapLayerName == InWeightmapLayerName)
+		{
+			WeightPatch->SetWeightPatchTextureTransform(InTextureTransform, bAlwaysMarkDirty);
+			return;
+		}
+	}
+
+	UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::SetWeightPatchTextureTransform: Unable to set data for weight layer %s"), *InWeightmapLayerName.ToString());
 }
 
 ELandscapeTexturePatchTextureChannel ULandscapeTexturePatch::GetWeightPatchTextureChannel(const FName& InWeightmapLayerName) const

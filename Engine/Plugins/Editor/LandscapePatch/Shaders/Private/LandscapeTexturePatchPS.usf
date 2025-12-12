@@ -79,15 +79,10 @@ float GetFalloffAlpha(float FalloffWorldMargin, float2 PatchWorldDimensions, flo
 	return Alpha;
 }
 
-float4 SamplePatchTexture(Texture2D<float4> InPatchTexture, SamplerState InPatchTextureSampler, float2 InPatchUVCoordinates)
+// Applies UV space transform (scale, rotation, offset) to a given UV
+float2 GetTransformedUV(float2 InUV, float4x4 InTransform)
 {
-	float4 TextureSample = 0.0f;
-	// We could have used a AM_Border sampler with a border color of 0, but this is not supported on all plaforms : 
-	if (all(InPatchUVCoordinates >= 0.0f) && all(InPatchUVCoordinates <= 1.0f))
-	{
-		TextureSample = InPatchTexture.Sample(InPatchTextureSampler, InPatchUVCoordinates);
-	}
-	return TextureSample;
+	return mul(float4(InUV.xy, 0.0, 1.0), InTransform).xy;	
 }
 
 float GetChannelFromSample(uint InTextureChannel, float4 InSampledValue)
@@ -131,6 +126,7 @@ float GetAlphaFactor(uint InAlphaMode, uint InAlphaTextureChannel, float4 InPatc
 Texture2D<float4> InHeightPatch;
 SamplerState InHeightPatchSampler;
 float4x4 InHeightmapToPatch;
+float4x4 InHeightmapTextureTransformToUV;
 float2 InPatchWorldDimensions;
 float2 InEdgeUVDeadBorder;
 float InFalloffWorldMargin;
@@ -146,10 +142,11 @@ uint InBlendMode;
 uint InFlags;
 // Height source texture color channel
 uint InTextureChannel;
-// Alpha source mode, override texture (White system texture if undefined), and alpha texture color channel
+// Alpha source mode, override texture (White system texture if undefined), alpha texture color channel, and texture transform
 uint InAlphaMode;
 Texture2D<float4> InHeightPatchAlphaTexture;
 uint InAlphaTextureChannel;
+float4x4 InAlphaTextureTransformToUV;
 
 uint ConvertPatchBlendModeToHeightAlphaFlags()
 {
@@ -180,9 +177,13 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	float2x2 HeightmapToPatchRotateScale = (float2x2) InHeightmapToPatch;
 	float2 HeightmapToPatchTranslate = InHeightmapToPatch._m03_m13;
 	
+	// Store normalized coordinates that map the patch to a [0, 1] UV space with no tiling (used for patch falloff)
 	float2 PatchUVCoordinates = mul(HeightmapToPatchRotateScale, SVPos.xy) + HeightmapToPatchTranslate;
-	float4 PatchSampledValue = SamplePatchTexture(InHeightPatch, InHeightPatchSampler, PatchUVCoordinates);
+	// Apply the scale, offset, rotation UV space transform to convert from normalized UV to tiling space (utilizes AM_Wrap sampler) 
+	float2 PatchUVCoordinatesTransformed = GetTransformedUV(PatchUVCoordinates, InHeightmapTextureTransformToUV);	
+	float2 PatchAlphaUVCoordinatesTransformed = GetTransformedUV(PatchUVCoordinates, InAlphaTextureTransformToUV);	
 
+	float4 PatchSampledValue = InHeightPatch.Sample(InHeightPatchSampler, PatchUVCoordinatesTransformed);
 	// When using an internal texture/native packed height we enforce that the data comes from the RG channels
 	// Otherwise, get the selected texture channel to use for the height
 	float PatchStoredHeight = bInputIsPackedHeight ? UnpackHeight(PatchSampledValue.xy) : GetChannelFromSample(InTextureChannel, PatchSampledValue);
@@ -191,8 +192,7 @@ void ApplyLandscapeTextureHeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	
 	float Alpha = GetFalloffAlpha(InFalloffWorldMargin, InPatchWorldDimensions, PatchUVCoordinates, InEdgeUVDeadBorder, bRectangularFalloff);
 	
-	// TODO [jared.ritchie] Apply alpha specific UV scale/offset/rotation once tiling is added
-	float4 PatchAlphaSampledValue = SamplePatchTexture(InHeightPatchAlphaTexture, InHeightPatchSampler, PatchUVCoordinates);
+	float4 PatchAlphaSampledValue = InHeightPatchAlphaTexture.Sample(InHeightPatchSampler, PatchAlphaUVCoordinatesTransformed);
 	// Apply the alpha from the source height texture or use the standalone alpha texture
 	Alpha *= GetAlphaFactor(InAlphaMode, InAlphaTextureChannel, PatchSampledValue, PatchAlphaSampledValue);
 
@@ -252,6 +252,7 @@ uint2 InSourceWeightmapCoordOffset;
 Texture2D<float4> InWeightPatch;
 SamplerState InWeightPatchSampler;
 float4x4 InWeightmapToPatch;
+float4x4 InWeightmapTextureTransformToUV;
 float2 InPatchWorldDimensions;
 float2 InEdgeUVDeadBorder;
 float InFalloffWorldMargin;
@@ -261,10 +262,11 @@ uint InBlendMode;
 uint InFlags;
 // Weight source texture color channel
 uint InTextureChannel;
-// Alpha source mode, override texture (White system texture if undefined), and alpha texture color channel
+// Alpha source mode, override texture (White system texture if undefined), alpha texture color channel, and texture transform
 uint InAlphaMode;
 Texture2D<float4> InWeightPatchAlphaTexture;
 uint InAlphaTextureChannel;
+float4x4 InAlphaTextureTransformToUV;
 
 uint ConvertPatchBlendModeToWeightAlphaFlags()
 {
@@ -294,16 +296,20 @@ void ApplyLandscapeTextureWeightPatch(in float4 SVPos : SV_POSITION, out float4 
 	float2x2 WeightmapToPatchRotateScale = (float2x2) InWeightmapToPatch;
 	float2 WeightmapToPatchTranslate = InWeightmapToPatch._m03_m13;
 	
+	// Store normalized coordinates that map the patch to a [0, 1] UV space with no tiling (used for patch falloff)
 	float2 PatchUVCoordinates = mul(WeightmapToPatchRotateScale, SVPos.xy) + WeightmapToPatchTranslate;
-	float4 PatchSampledValue = SamplePatchTexture(InWeightPatch, InWeightPatchSampler, PatchUVCoordinates);
+	// Apply the scale, offset, rotation UV space transform to convert from normalized UV to tiling space (utilizes AM_Wrap sampler) 
+	float2 PatchUVCoordinatesTransformed = GetTransformedUV(PatchUVCoordinates, InWeightmapTextureTransformToUV);
+	float2 PatchAlphaUVCoordinatesTransformed = GetTransformedUV(PatchUVCoordinates, InAlphaTextureTransformToUV);
+
+	float4 PatchSampledValue = InWeightPatch.Sample(InWeightPatchSampler, PatchUVCoordinatesTransformed);
 	// Get the selected texture color channel from the sample
 	float PatchWeight = GetChannelFromSample(InTextureChannel, PatchSampledValue);
 
 	float Alpha = GetFalloffAlpha(InFalloffWorldMargin, InPatchWorldDimensions, PatchUVCoordinates, InEdgeUVDeadBorder, bRectangularFalloff);
 
-	// TODO [jared.ritchie] Apply alpha specific UV scale/offset/rotation once tiling is added
 	// Apply the alpha from the source weight texture or use the standalone alpha texture
-	float4 PatchAlphaSampledValue = SamplePatchTexture(InWeightPatchAlphaTexture, InWeightPatchSampler, PatchUVCoordinates);
+	float4 PatchAlphaSampledValue = InWeightPatchAlphaTexture.Sample(InWeightPatchSampler, PatchAlphaUVCoordinatesTransformed);
 	Alpha *= GetAlphaFactor(InAlphaMode, InAlphaTextureChannel, PatchSampledValue, PatchAlphaSampledValue);
 	
 	OutColor = float4(PackWeight(PatchWeight), PackWeightAlpha(Alpha, ConvertPatchBlendModeToWeightAlphaFlags()));

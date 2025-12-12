@@ -183,6 +183,40 @@ enum class ELandscapeTextureHeightPatchZeroHeightMeaning : uint8
 };
 
 USTRUCT(BlueprintType)
+struct FLandscapeTexturePatchTextureTransform
+{
+	GENERATED_BODY()
+public:
+	/** If enabled, texture UVs are scaled using world-space units (1000 = tile texture every 10 meters). If disabled, scaling is applied in local UV space. */
+	UPROPERTY(EditAnywhere, Category = WeightPatch)
+	bool bUseWorldSpaceScale = false;
+
+	/** Scale applied to the texture's UV. By default, scaling is applied in local UV space. Relative scale 2.0 = texture is twice as large as original size. 
+	* When World Space Scale is enabled, scale 1000 = tile texture every 10 meters. 
+	*/
+	UPROPERTY(EditAnywhere, Category = WeightPatch)
+	FVector2D Scale = FVector2D(1, 1);
+	
+	/** Rotation in degrees applied to the texture's UV. */
+	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (UIMin = "0", UIMax = "360", ClampMin = "0", ClampMax = "360"))
+	float Rotation = 0;
+
+	/** Relative offset applied to the texture's UV. */
+	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	FVector2D Offset = FVector2D(0, 0);
+
+	FMatrix44d GetTransformToUV(const FTransform& PatchToWorldIn, const FVector2f& PatchWorldDimensionsIn) const;
+
+	FORCEINLINE bool operator==(const FLandscapeTexturePatchTextureTransform InTransform) const
+	{
+		return bUseWorldSpaceScale == InTransform.bUseWorldSpaceScale && 
+			Scale.X == InTransform.Scale.X && Scale.Y == InTransform.Scale.Y && 
+			Offset.X == InTransform.Offset.X && Offset.Y == InTransform.Offset.Y &&
+			Rotation == InTransform.Rotation;
+	}
+};
+
+USTRUCT(BlueprintType)
 struct FLandscapeTexturePatchAlphaSettings
 {
 	GENERATED_BODY()
@@ -221,7 +255,9 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Texture Alpha Settings", Instanced, AdvancedDisplay, meta = (DisplayName = "Debug Data", EditConditionHides, EditCondition = "AlphaSourceMode != ELandscapeTexturePatchAlphaSourceMode::None"))
 	TObjectPtr<ULandscapeWeightTextureBackedRenderTarget> InternalAlphaData;
 
-	// TODO [jared.ritchie] Add Scale/Offset/Rotation UV properties here
+	/* Alpha texture's UV transform (Scale, Offset, Rotation) */
+	UPROPERTY(EditAnywhere, Category = "Texture Alpha Settings", meta = (DisplayName = "Alpha Texture Transform"), meta = (EditConditionHides, EditCondition = "AlphaSourceMode != ELandscapeTexturePatchAlphaSourceMode::None"))
+	FLandscapeTexturePatchTextureTransform AlphaTextureUVTransform;
 
 private:
 	/** When the source mode changes, there are transition steps that need run to clean up render targets / internal data.
@@ -275,11 +311,11 @@ public:
 
 protected:
 	/** Name of the target layer to affect. */
-	UPROPERTY(EditAnywhere, Category = WeightPatch)
+	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (DisplayName = "Target Layer Name"))
 	FName WeightmapLayerName;
 
-	/** Specifies if this patch edits the visibility layer. */
-	UPROPERTY(EditAnywhere, Category = WeightPatch)
+	/** Specifies if this patch affects the visibility layer. */
+	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (DisplayName = "Affects Visibility Layer"))
 	bool bEditVisibilityLayer = false;
 	
 	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (EditConditionHides, EditCondition = "false"))
@@ -294,6 +330,9 @@ protected:
 		EditCondition = "SourceMode == ELandscapeTexturePatchSourceMode::TextureAsset", 
 		DisallowedAssetDataTags = "VirtualTextureStreaming=True"))
 	TObjectPtr<UTexture> TextureAsset = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = WeightPatch, meta = (DisplayName = "Texture Transform"), meta = (EditConditionHides, EditCondition = "SourceMode != ELandscapeTexturePatchSourceMode::None"))
+	FLandscapeTexturePatchTextureTransform WeightTextureUVTransform;
 
 	/** Color channel of the texture used for weight data. By default the weight texture's red channel is used. */
 	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (EditConditionHides, EditCondition = "SourceMode != ELandscapeTexturePatchSourceMode::None"))
@@ -330,6 +369,8 @@ protected:
 	void SetWeightPatchAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode InSourceMode, bool bInOverrideAlpha, bool bAlwaysMarkDirty = true);
 	void SetWeightPatchTextureChannel(ELandscapeTexturePatchTextureChannel InTextureChannel, bool bAlwaysMarkDirty = true);
 	void SetWeightPatchAlphaTextureChannel(ELandscapeTexturePatchTextureChannel InTextureChannel, bool bAlwaysMarkDirty = true);
+	void SetWeightPatchTextureTransform(const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty = true);
+	void SetWeightPatchAlphaTextureTransform(const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty = true);
 
 #if WITH_EDITOR
 	void TransitionSourceModeInternal(ELandscapeTexturePatchSourceMode OldMode, ELandscapeTexturePatchSourceMode NewMode);
@@ -489,6 +530,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	LANDSCAPEPATCH_API virtual void SetHeightSourceMode(ELandscapeTexturePatchSourceMode NewMode);
 
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual const FLandscapeTexturePatchTextureTransform& GetHeightTextureTransform() const { return HeightTextureUVTransform; };
+
+	/**
+	 * Sets the height texture's UV transform. Transform is applied relative UVSpace unless struct property bInWorldSpaceScale is true
+	 * @param InTextureTransform the height texture's transform
+	 * @param bAlwaysMarkDirty mark the package dirty when transform changes
+	 */
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual void SetHeightTextureTransform(const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty = true);
+
 	/**
 	 * Sets the height texture's color channel. Texture channel is restricted when HeightSource is InternalData or HeightEncoding is NativePackedHeight (Assumes RG channels)
 	 * @param InTextureChannel the color channel of the texture to use
@@ -510,6 +562,17 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	LANDSCAPEPATCH_API virtual void SetHeightAlphaSourceMode(ELandscapeTexturePatchAlphaSourceMode InNewMode, bool bAlwaysMarkDirty = true);
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual const FLandscapeTexturePatchTextureTransform& GetHeightAlphaTextureTransform() const { return HeightAlphaSettings.AlphaTextureUVTransform; };
+
+	/**
+	 * Sets the height alpha texture's UV transform. Transform is applied relative UVSpace unless struct property bInWorldSpaceScale is true
+	 * @param InTextureTransform the height alpha texture's transform
+	 * @param bAlwaysMarkDirty mark the package dirty when alpha transform changes
+	 */
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual void SetHeightAlphaTextureTransform(const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty = true);
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	virtual ELandscapeTexturePatchTextureChannel GetHeightAlphaSourceTextureChannel() const { return HeightAlphaSettings.AlphaTextureChannel; }
@@ -639,6 +702,18 @@ public:
 	LANDSCAPEPATCH_API virtual ELandscapeTexturePatchSourceMode GetWeightPatchSourceMode(const FName& InWeightmapLayerName);
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual const FLandscapeTexturePatchTextureTransform& GetWeightPatchTextureTransform(const FName& InWeightmapLayerName) const;
+
+	/**
+	 * Sets the weight texture's UV transform. Transform is applied relative UVSpace unless struct property bInWorldSpaceScale is true
+	 * @param InWeightmapLayerName weightmap layer name to set the texture transform
+	 * @param InTextureTransform the weight texture's transform
+	 * @param bAlwaysMarkDirty mark the package dirty when transform changes
+	 */
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual void SetWeightPatchTextureTransform(const FName& InWeightmapLayerName, const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty = true);
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	LANDSCAPEPATCH_API virtual UTexture* GetWeightPatchTextureAsset(const FName& InWeightmapLayerName);
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
@@ -694,6 +769,19 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	LANDSCAPEPATCH_API void SetWeightPatchAlphaTextureAsset(const FName& InWeightmapLayerName, UTexture* InTexture, bool bInOverrideAlpha = true, bool bAlwaysMarkDirty = true);
+
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual const FLandscapeTexturePatchTextureTransform& GetWeightPatchAlphaTextureTransform(const FName& InWeightmapLayerName) const;
+
+	/**
+	 * Sets the weight texture's alpha UV transform. Transform is applied relative UVSpace unless struct property bInWorldSpaceScale is true
+	 * @param InWeightmapLayerName weightmap layer name to set the texture transform
+	 * @param InTextureTransform the weight alpha texture's transform
+	 * @param bAlwaysMarkDirty mark the package dirty when alpha transform changes
+	 */
+	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
+	LANDSCAPEPATCH_API virtual void SetWeightPatchAlphaTextureTransform(const FName& InWeightmapLayerName, const FLandscapeTexturePatchTextureTransform& InTextureTransform, bool bAlwaysMarkDirty = true);
+
 
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	LANDSCAPEPATCH_API virtual ELandscapeTexturePatchTextureChannel GetWeightPatchAlphaTextureChannel(const FName& InWeightmapLayerName) const;
@@ -780,6 +868,9 @@ protected:
 		EditCondition = "HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureAsset", 
 		DisallowedAssetDataTags = "VirtualTextureStreaming=True"))
 	TObjectPtr<UTexture> HeightTextureAsset = nullptr;
+
+	UPROPERTY(EditAnywhere, Category = HeightPatch, meta = (DisplayName = "Texture Transform"), meta = (EditConditionHides, EditCondition = "HeightSourceMode != ELandscapeTexturePatchSourceMode::None"))
+	FLandscapeTexturePatchTextureTransform HeightTextureUVTransform;
 
 	UE_DEPRECATED(5.8, "bUseAlphaChannel is deprecated, use the ELandscapeTexturePatchAlphaSourceMode to define the alpha behavior.")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use HeightAlphaSettings instead. See ELandscapeTexturePatchAlphaSourceMode::SourceTextureChannel to enable legacy behavior"))
@@ -912,9 +1003,9 @@ private:
 		FTextureResource* InMergedLandscapeTextureResource, int32 LandscapeTextureSliceIndex, const FIntPoint& LandscapeTextureResolution, 
 		const FTransform& LandscapeHeightmapToWorld, bool& bHasRenderedSomething, ERHIAccess OutputAccess = ERHIAccess::None);
 
-	void GetCommonShaderParams(const FTransform& LandscapeHeightmapToWorldIn, 
-		const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn,
-		FTransform& PatchToWorldOut, FVector2f& PatchWorldDimensionsOut, FMatrix44f& HeightmapToPatchOut, 
+	void GetCommonShaderParams(const FTransform& LandscapeHeightmapToWorldIn,
+		const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn, const FLandscapeTexturePatchTextureTransform& SourceTextureUVTransformIn,
+		FTransform& PatchToWorldOut, FVector2f& PatchWorldDimensionsOut, FMatrix44f& HeightmapToPatchOut, FMatrix44f& SourceTextureTransformToUVOut,
 		FIntRect& DestinationBoundsOut, FVector2f& EdgeUVDeadBorderOut, float& FalloffWorldMarginOut) const;
 	void GetHeightShaderParams(const FTransform& LandscapeHeightmapToWorldIn, 
 		const FIntPoint& SourceResolutionIn, const FIntPoint& DestinationResolutionIn,
