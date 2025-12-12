@@ -991,26 +991,35 @@ bool FConvertToTextAnalyzer::OnNewEvent(uint16 RouteId, const FEventTypeInfo& Ty
 		Serializer.BeginAttribute();
 		Serializer.WriteKey("Flags");
 		Serializer.Append("\"");
-		const uint8 EventFlags = TypeInfo.GetFlags();
-		if ((EventFlags & (uint8)EEventFlags::Definition) != 0)
+
+		IAnalyzer::EEventFlags EventFlags = TypeInfo.GetFlags();
+		if (TypeInfo.IsDefinition())
 		{
 			Serializer.Append("Definition|");
+			EnumRemoveFlags(EventFlags, IAnalyzer::EEventFlags::Definition);
 		}
-		if ((EventFlags & (uint8)EEventFlags::Important) != 0)
+		if (TypeInfo.IsImportant())
 		{
 			Serializer.Append("Important|");
+			EnumRemoveFlags(EventFlags, IAnalyzer::EEventFlags::Important);
 		}
-		if ((EventFlags & (uint8)EEventFlags::MaybeHasAux) != 0)
+		if (TypeInfo.MaybeHasAux())
 		{
 			Serializer.Append("MaybeHasAux|");
+			EnumRemoveFlags(EventFlags, IAnalyzer::EEventFlags::MaybeHasAux);
 		}
-		if ((EventFlags & (uint8)EEventFlags::NoSync) != 0)
+		if (TypeInfo.IsNoSync())
 		{
 			Serializer.Append("NoSync");
+			EnumRemoveFlags(EventFlags, IAnalyzer::EEventFlags::NoSync);
 		}
 		else
 		{
 			Serializer.Append("Sync");
+		}
+		if ((uint32)EventFlags != 0)
+		{
+			Serializer.Appendf("|%u", (uint32)EventFlags);
 		}
 		Serializer.Append("\"");
 		Serializer.EndAttribute();
@@ -1177,11 +1186,11 @@ bool FConvertToTextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEven
 
 	EventsTotalSize += TotalEventSize;
 
-	const bool bHasAttachment = ((TypeInfo.GetFlags() & (uint8)EEventFlags::Important) == 0) &&
+	const bool bHasAttachment = !TypeInfo.IsImportant() &&
 								(AuxSize == 0) &&
 								(RawSize > FixedSize) &&
 								(AttachmentSize > 0) &&
-								EventData.GetAttachment() != nullptr;
+								(EventData.GetAttachment() != nullptr);
 
 	bool bEmitSizeStats = false;
 

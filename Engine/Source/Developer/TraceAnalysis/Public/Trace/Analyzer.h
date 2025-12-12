@@ -6,6 +6,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "TraceAnalysisDebug.h"
+#include "Trace/Detail/Protocol.h"
 #include "Trace/Trace.h"
 
 #include <type_traits>
@@ -74,8 +75,11 @@ public:
 		UE_API uint32 GetOffset() const;
 #endif // UE_TRACE_ANALYSIS_DEBUG_API
 
-		/** Gets the size in bytes for this field */
+		/** Gets the size in bytes for this field. */
 		UE_API uint8 GetSize() const;
+
+		/** Gets the size in bytes for the type of this field. */
+		UE_API uint8 GetTypeSize() const;
 	};
 
 	struct FEventFieldHandle
@@ -84,16 +88,28 @@ public:
 		int32	Detail;
 	};
 
+	enum class EEventFlags : uint8
+	{
+		None        = 0,
+		Important   = 1 << 0,
+		MaybeHasAux = 1 << 1,
+		NoSync      = 1 << 2,
+		Definition  = 1 << 3,
+	};
+
 	struct FEventTypeInfo
 	{
 		/** Each event is assigned a unique ID when logged. Note that this is not
 		 * guaranteed to be the same for the same event from one trace to the next. */
 		UE_API uint32 GetId() const;
 
-#if UE_TRACE_ANALYSIS_DEBUG_API
 		/** Returns the event's flags. */
-		UE_API uint8 GetFlags() const;
-#endif // UE_TRACE_ANALYSIS_DEBUG_API
+		UE_API EEventFlags GetFlags() const;
+		inline bool IsImportant() const  { return ((uint8)GetFlags() & (uint8)EEventFlags::Important) != 0; }
+		inline bool IsSync() const       { return ((uint8)GetFlags() & (uint8)EEventFlags::NoSync) == 0; }
+		inline bool IsNoSync() const     { return ((uint8)GetFlags() & (uint8)EEventFlags::NoSync) != 0; }
+		inline bool IsDefinition() const { return ((uint8)GetFlags() & (uint8)EEventFlags::Definition) != 0; }
+		inline bool MaybeHasAux() const  { return ((uint8)GetFlags() & (uint8)EEventFlags::MaybeHasAux) != 0; }
 
 		/** The name of the event. */
 		UE_API const ANSICHAR* GetName() const;
@@ -356,11 +372,13 @@ public:
 		return true;
 	}
 
-#if UE_TRACE_ANALYSIS_DEBUG_API
+	/** Called when information about trace transport and trace protocol versions are available.
+	 * This is called after OnAnalysisBegin(), but before any OnNewEvent() or OnEvent() calls.
+	 * @param TransportVersion The version of the trace transport (see Trace\Detail\Transport.h)
+	 * @param ProtocolVersion The version of the trace protocol (see Trace\Detail\Protocols\*.h) */
 	virtual void OnVersion(uint32 TransportVersion, uint32 ProtocolVersion)
 	{
 	}
-#endif // UE_TRACE_ANALYSIS_DEBUG_API
 
 private:
 	template <typename ValueType> static ValueType CoerceValue(const void* Addr, int8 SizeAndType);
