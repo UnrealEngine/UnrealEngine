@@ -46,6 +46,7 @@ namespace UE::Dataflow::Editor
 		void AddBrushValueAtBrushRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushValueQueryMethodRow(IDetailCategoryBuilder& BrushCategory) const;
 		void AddBrushHitBackFacesRow(IDetailCategoryBuilder& BrushCategory) const;
+		void AddVisibilityFilterRow(IDetailCategoryBuilder& BrushCategory) const;
 		
 
 		void AddSelectionUI(IDetailLayoutBuilder& DetailBuilder) const;
@@ -73,6 +74,8 @@ namespace UE::Dataflow::Editor
 		TArray<FName> BrushQueryTypeNames;
 		TMap<FName, EDataflowEditorToolValueQueryType> BrushQueryTypeEnumFromNames;
 		TMap<EDataflowEditorToolValueQueryType, FName> BrushQueryTypeNameFromEnum;
+
+		TArray<FName> VisibilityFilterNames;
 
 		static float WeightSliderWidths;
 		static float WeightEditingLabelsPercent;

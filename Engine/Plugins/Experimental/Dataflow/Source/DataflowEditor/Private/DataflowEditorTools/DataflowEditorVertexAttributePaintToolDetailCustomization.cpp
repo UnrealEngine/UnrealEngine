@@ -33,6 +33,31 @@ namespace UE::Dataflow::Editor
 	static const FName QueryTypeVertexFast(TEXT("Nearest Vertex Fast"));
 	static const FName QueryTypeVertexAccurate(TEXT("Nearest Vertex Accurate"));
 
+	static const FName VisibilityFilterNone(TEXT("All"));
+	static const FName VisibilityFilterUnoccluded(TEXT("Unoccluded"));
+
+	static EDataflowEditorToolVisibilityType GetVisibilityFilterEnumFromName(FName Name)
+	{
+		if (Name == VisibilityFilterUnoccluded) 
+		{ 
+			return EDataflowEditorToolVisibilityType::Unoccluded;
+		}
+		// VisibilityFilterNone & default 
+		return EDataflowEditorToolVisibilityType::None;
+	}
+
+	static FName GetVisibilityFilterNameFromEnum(EDataflowEditorToolVisibilityType Enum)
+	{
+		switch (Enum)
+		{
+		case EDataflowEditorToolVisibilityType::Unoccluded: 
+			return VisibilityFilterUnoccluded;
+		case EDataflowEditorToolVisibilityType::None:
+		default:
+			return VisibilityFilterNone;
+		}
+	}
+
 	///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	FVertexAttributePaintToolDetailCustomization::FVertexAttributePaintToolDetailCustomization()
 	{
@@ -47,6 +72,9 @@ namespace UE::Dataflow::Editor
 		BrushQueryTypeNameFromEnum.Add(EDataflowEditorToolValueQueryType::Interpolated, QueryTypeInterpolated);
 		BrushQueryTypeNameFromEnum.Add(EDataflowEditorToolValueQueryType::NearestVertexFast, QueryTypeVertexFast);
 		BrushQueryTypeNameFromEnum.Add(EDataflowEditorToolValueQueryType::NearestVertexAccurate, QueryTypeVertexAccurate);
+
+		VisibilityFilterNames.Add(VisibilityFilterNone);
+		VisibilityFilterNames.Add(VisibilityFilterUnoccluded);
 
 	}
 
@@ -459,6 +487,12 @@ namespace UE::Dataflow::Editor
 			AddBrushValueQueryMethodRow(QueryCategory);
 		}
 
+		IDetailCategoryBuilder& FiltersCategory = DetailBuilder.EditCategory("Filters", FText::GetEmpty(), ECategoryPriority::Important);
+		FiltersCategory.InitiallyCollapsed(false);
+		{
+			AddVisibilityFilterRow(FiltersCategory);
+		}
+
 		// Mesh Display category
 		IDetailCategoryBuilder& MeshDisplayCategory = DetailBuilder.EditCategory("MeshDisplay", FText::GetEmpty(), ECategoryPriority::Important);
 		MeshDisplayCategory.InitiallyCollapsed(false);
@@ -715,7 +749,7 @@ namespace UE::Dataflow::Editor
 				SNew(SComboBox<FName>)
 					.ComboBoxStyle(&FAppStyle::Get().GetWidgetStyle<FComboBoxStyle>(TEXT("ComboBox")))
 					.OptionsSource(&BrushQueryTypeNames)
-					.HasDownArrow(false)
+					.HasDownArrow(true)
 					.InitiallySelectedItem(QueryTypeVertexFast)
 					.ContentPadding(0.f)
 					.OnGenerateWidget_Lambda([this](FName Item)
@@ -742,6 +776,54 @@ namespace UE::Dataflow::Editor
 										? BrushQueryTypeNameFromEnum.FindRef(ToolProperties->BrushProperties.ValueQueryType, QueryTypeVertexFast)
 										: QueryTypeVertexFast;
 									return FText::FromName(CurrentItemName);
+								})
+					]
+			];
+	}
+
+	void FVertexAttributePaintToolDetailCustomization::AddVisibilityFilterRow(IDetailCategoryBuilder& BrushCategory) const
+	{
+		const EDataflowEditorToolVisibilityType InitialValue = (ToolProperties.IsValid()) ? ToolProperties->BrushProperties.VisibilityFilter :EDataflowEditorToolVisibilityType::None;
+			
+
+		BrushCategory.AddCustomRow(LOCTEXT("VisibilityFilterCategory", "VisibilityFilter"), false)
+			.NameContent()
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("VisibilityFilterLabel", "Visibility Filter"))
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.ToolTipText(LOCTEXT("VisibilityFilterTooltip", "Method to use to filter faces to paint on"))
+			]
+			.ValueContent()
+			[
+				SNew(SComboBox<FName>)
+					.ComboBoxStyle(&FAppStyle::Get().GetWidgetStyle<FComboBoxStyle>(TEXT("ComboBox")))
+					.OptionsSource(&VisibilityFilterNames)
+					.HasDownArrow(true)
+					.InitiallySelectedItem(GetVisibilityFilterNameFromEnum(InitialValue))
+					.ContentPadding(0.f)
+					.OnGenerateWidget_Lambda([this](FName Item)
+						{
+							return SNew(STextBlock)
+								.Margin(FMargin(2, 1))
+								.Justification(ETextJustify::Left)
+								.Text(FText::FromString(Item.ToString()));
+						})
+					.OnSelectionChanged_Lambda([this](const FName InSelection, ESelectInfo::Type InSelectInfo)
+						{
+							if (ToolProperties.IsValid())
+							{
+								ToolProperties->BrushProperties.VisibilityFilter = GetVisibilityFilterEnumFromName(InSelection);
+							}
+						})
+					.Content()
+					[
+						SNew(STextBlock)
+							.Margin(FMargin(2, 1))
+							.Text_Lambda([this]()
+								{
+									const EDataflowEditorToolVisibilityType CurrentValue = (ToolProperties.IsValid()) ? ToolProperties->BrushProperties.VisibilityFilter : EDataflowEditorToolVisibilityType::None;
+									return FText::FromName(GetVisibilityFilterNameFromEnum(CurrentValue));
 								})
 					]
 			];

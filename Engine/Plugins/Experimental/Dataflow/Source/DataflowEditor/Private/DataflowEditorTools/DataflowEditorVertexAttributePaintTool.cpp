@@ -1913,7 +1913,7 @@ void UDataflowEditorVertexAttributePaintTool::ApplyVisibilityFilter(TSet<int32>&
 	}
 
 	OutputBuffer.Reset();
-	ApplyVisibilityFilter(TempROIBuffer, OutputBuffer);
+	ApplyVisibilityFilter(ROIBuffer, OutputBuffer);
 
 	Vertices.Reset();
 	for (int32 VertexIdx : OutputBuffer)
@@ -1945,23 +1945,22 @@ void UDataflowEditorVertexAttributePaintTool::ApplyVisibilityFilter(const TArray
 			VisibilityFilterBuffer[idx] = true;
 			UE::Geometry::FVertexInfo VertexInfo;
 			Mesh->GetVertex(Vertices[idx], VertexInfo, true, false, false);
-			FVector3d Centroid = VertexInfo.Position;
-			FVector3d FaceNormal = (FVector3d)VertexInfo.Normal;
-			if (FaceNormal.Dot((Centroid - LocalEyePosition)) > 0)
+			const FVector3d Centroid = VertexInfo.Position;
+			const FVector3d FaceNormal = (FVector3d)VertexInfo.Normal;
+			const FVector3d CameraToVertexNormal = UE::Geometry::Normalized(Centroid - LocalEyePosition);
+			if (!FaceNormal.IsZero() && FaceNormal.Dot(CameraToVertexNormal) > 0)
 			{
 				VisibilityFilterBuffer[idx] = false;
 			}
-			if (ToolProperties->BrushProperties.VisibilityFilter == EDataflowEditorToolVisibilityType::Unoccluded)
+			else if (ToolProperties->BrushProperties.VisibilityFilter == EDataflowEditorToolVisibilityType::Unoccluded)
 			{
-				int32 HitTID = Octree.FindNearestHitObject(FRay3d(LocalEyePosition, UE::Geometry::Normalized(Centroid - LocalEyePosition)));
+				const FVector RayDirection = CameraToVertexNormal;
+				const FVector RayOrigin = LocalEyePosition;
+				const double MaxDistance = (LocalEyePosition - Centroid).Size() - UE_SMALL_NUMBER;
+				const int32 HitTID = Octree.FindNearestHitObject(FRay3d(RayOrigin, RayDirection), MaxDistance);
 				if (HitTID != IndexConstants::InvalidID && Mesh->IsTriangle(HitTID))
 				{
-					// Check to see if our vertex has been occulded by another triangle.
-					UE::Geometry::FIndex3i TriVertices = Mesh->GetTriangle(HitTID);
-					if (TriVertices[0] != Vertices[idx] && TriVertices[1] != Vertices[idx] && TriVertices[2] != Vertices[idx])
-					{
-						VisibilityFilterBuffer[idx] = false;
-					}
+					VisibilityFilterBuffer[idx] = false;
 				}
 			}
 		});
