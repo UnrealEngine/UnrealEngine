@@ -192,7 +192,7 @@ private:
 
 #if DO_CHECK
 		/** Used to make sure that the sink is only called with a completed state one per request attempt */
-		int32				SinkCounter = 0;
+		int32						SinkCounter = 0;
 #endif // DO_CHECK
 	};
 
@@ -202,6 +202,7 @@ private:
 	void								CompleteRequest(FRequest&& Request, const UE::IoStore::HTTP::FTicketStatus& TicketStatus);
 	void								RetryRequest(FRequest&& Request);
 
+	void								ProcessFailedRequests();
 	void								ProcessRetryAttempts(uint32 TicketCount);
 
 	TUniquePtr<HTTP::FConnectionPool>	CreateConnection(FAnsiStringView HostUrl) const;
@@ -211,11 +212,15 @@ private:
 	uint32								GetRetryLimitForRequest(const FRequest& Request) const;
 
 	void								Log(const FRequest& Request, const HTTP::FTicketStatus& TicketStatus) const;
+	void								LogError(const FRequest& Request, const FString& ErrorReason) const;
 
 	FMultiEndpointHttpClientConfig		Config;
 	TArray<TUniquePtr<FConnection>>		Connections;
 	HTTP::FEventLoop					EventLoop;
 	TArray<FRequest>					Retries;
+	/** Stores the response for requests that failed to be issued, to be flushed in the next Tick */
+	TArray<FRequest>					FailedRequests;
+
 	struct FTicketInfo
 	{
 		HTTP::FTicket HttpTicket;

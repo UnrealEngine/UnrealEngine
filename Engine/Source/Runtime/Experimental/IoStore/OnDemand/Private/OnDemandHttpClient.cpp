@@ -294,6 +294,7 @@ bool FMultiEndpointHttpClient::Tick(int32 WaitTimeMs, uint32 MaxKiBPerSecond)
 
 	const uint32 TicketCount = EventLoop.Tick(WaitTimeMs);
 
+	ProcessFailedRequests();
 	ProcessRetryAttempts(TicketCount);
 
 	const bool bIsIdle = EventLoop.IsIdle();
@@ -389,6 +390,15 @@ void FMultiEndpointHttpClient::GetHttpStats(FOnDemandHttpStats& Out) const
 FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(FRequest&& Request)
 {
 	using namespace UE::IoStore::HTTP;
+
+	if (Request.Connection.CurrentHost == INDEX_NONE)
+	{
+		// Store the request response so we can invoke it in the next tick.
+		// This way the calling code does not need to handle multiple paths.
+		FailedRequests.Emplace(MoveTemp(Request));
+
+		return 0;
+	}
 
 	check(Request.Connection.HostGroup.IsEmpty() == false);
 	check(Request.Connection.Pools[Request.Connection.CurrentHost].IsValid());
@@ -556,7 +566,8 @@ void FMultiEndpointHttpClient::CompleteRequest(FRequest&& Request, const UE::IoS
 
 #if DO_CHECK
 	check(Request.SinkCounter == Request.RetryCount);
-#endif
+#endif // DO_CHECK
+
 	Log(Request, TicketStatus);
 
 	FMultiEndpointHttpClientResponse Response
@@ -657,9 +668,37 @@ void FMultiEndpointHttpClient::RetryRequest(FRequest&& Request)
 	Retries.Emplace(MoveTemp(Request));
 }
 
+void FMultiEndpointHttpClient::ProcessFailedRequests()
+{
+	if (FailedRequests.IsEmpty())
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMultiEndpointHttpClient::ProcessFailedRequests);
+
+	for (FRequest& Request :FailedRequests)
+	{
+#if DO_CHECK
+		check(Request.SinkCounter == 0);
+#endif // DO_CHECK
+
+		FMultiEndpointHttpClientResponse Response
+		{
+			.Reason = TEXT("Hostgroup had no valid urls for the request")
+		};
+
+		LogError(Request, Response.Reason);
+
+		Request.OnResponse(MoveTemp(Response));
+	}
+
+	FailedRequests.Empty();
+}
+
 void FMultiEndpointHttpClient::ProcessRetryAttempts(uint32 TicketCount)
 {
-	if(Retries.IsEmpty())
+	if (Retries.IsEmpty())
 	{
 		return;
 	}
@@ -771,7 +810,11 @@ FMultiEndpointHttpClient::FConnection& FMultiEndpointHttpClient::GetConnection(c
 	Conn.Pools.SetNum(HostGroup.Hosts().Num());
 	Conn.CurrentHost = HostGroup.PrimaryHostIndex();
 
-	Conn.Pools[Conn.CurrentHost] = CreateConnection(HostGroup.PrimaryHost());
+	if (Conn.CurrentHost != INDEX_NONE)
+	{
+		Conn.Pools[Conn.CurrentHost] = CreateConnection(HostGroup.PrimaryHost());
+	}
+
 	return Conn;
 }
 
@@ -842,6 +885,12 @@ void FMultiEndpointHttpClient::Log(const FRequest& Request, const HTTP::FTicketS
 	);
 
 #endif //!NO_LOGGING
+}
+
+void FMultiEndpointHttpClient::LogError(const FRequest& Request, const FString& ErrorReason) const
+{
+	// Attempt to keep roughly the same format as ::Log where is makes sense.
+	UE_LOGF(LogHttpIoDispatcher, Error, "http-  0:     0ms      0KiB [ ???] %hs (Attempt 0/0) %ls", *Request.RelativeUrl, *ErrorReason);
 }
 
 } // namespace UE::IoStore
