@@ -169,6 +169,9 @@ ENUM_CLASS_FLAGS(EOnDemandMountOptions);
  * Example:
  * http(s)://<Host>/<TocRelativePath>/chunks/<1-Byte Hex>/<hash>.iochunk
  * http(s)://<Host>/<TOC.ChunksDirectory>/chunks/<1-Byte Hex>/<hash>.iochunk
+ *
+ * Host group parameters does not need to be specific when mounting on-demand containers.
+ * The containers will be deferred until the specified host group is registered.
  */
 struct FOnDemandMountArgs
 {
@@ -181,7 +184,7 @@ struct FOnDemandMountArgs
 	/** Serialize the TOC from the specified file path. */
 	FString FilePath;
 	/** Name of a new or existing host group. */
-	FName HostGroupName = FOnDemandHostGroup::DefaultName;
+	FName HostGroupName = NAME_None;
 	/** List of URLs from where to download the chunks. */
 	FOnDemandHostGroup HostGroup;
 	/** Mount options. */

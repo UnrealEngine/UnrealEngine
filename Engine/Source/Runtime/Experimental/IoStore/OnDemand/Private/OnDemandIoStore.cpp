@@ -1746,11 +1746,19 @@ FIoStatus FOnDemandIoStore::SetupHostGroup(const FSharedOnDemandContainer& Conta
 		return OutHostNames;
 	};
 
-	UE_CLOG(Container->HostGroupName != MountArgs.HostGroupName, LogIoStoreOnDemand, Log,
-		TEXT("Overriding container host group '%s' with '%s' from mount option"),
-		*Container->HostGroupName.ToString(), *MountArgs.HostGroupName.ToString());
+	if (Container->HostGroupName.IsNone())
+	{
+		Container->HostGroupName = MountArgs.HostGroupName.IsNone()
+			? FOnDemandHostGroup::DefaultName
+			: MountArgs.HostGroupName;
+	}
+	else if (!MountArgs.HostGroupName.IsNone() && MountArgs.HostGroupName != Container->HostGroupName)
+	{
+		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Overriding container host group '%s' with '%s' from mount option"),
+			*Container->HostGroupName.ToString(), *MountArgs.HostGroupName.ToString());
+		Container->HostGroupName = MountArgs.HostGroupName;
+	}
 
-	Container->HostGroupName = MountArgs.HostGroupName;
 	if (FHttpIoDispatcher::IsHostGroupRegistered(Container->HostGroupName))
 	{
 		return FIoStatus::Ok;
