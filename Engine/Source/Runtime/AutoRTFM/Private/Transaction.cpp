@@ -375,6 +375,8 @@ void FTransaction::SanitizerReportConflictingOpenWrite(void* Ptr, size_t Size, F
 		}
 	}
 
+	Context->IncrementNumSanitizerIssues();
+
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "");
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "********************************************************************************************");
 	AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: 0x%zu bytes at %p was modified in the closed and now the open.", Size, Ptr);

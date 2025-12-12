@@ -186,6 +186,7 @@ typedef struct
 
 #if UE_AUTORTFM_ENABLED
 // Initialize the AutoRTFM library.
+// Must only be called once for the lifetime of the application.
 // Parameters:
 //   ExternAPI - Function pointers used by AutoRTFM for heap allocations, etc.
 //               Must be non-null.
@@ -194,6 +195,16 @@ UE_AUTORTFM_API void autortfm_initialize(const autortfm_extern_api* ExternAPI) A
 UE_AUTORTFM_CRITICAL_INLINE void autortfm_initialize(const autortfm_extern_api* ExternAPI) AUTORTFM_NOEXCEPT
 {
 	UE_AUTORTFM_UNUSED(ExternAPI);
+}
+#endif
+
+#if UE_AUTORTFM_ENABLED
+// Shutdown the AutoRTFM library.
+// Must only be called once for the lifetime of the application, after autortfm_initialize().
+UE_AUTORTFM_API void autortfm_shutdown() AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_shutdown() AUTORTFM_NOEXCEPT
+{
 }
 #endif
 

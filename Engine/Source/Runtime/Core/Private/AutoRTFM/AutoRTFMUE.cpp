@@ -417,7 +417,7 @@ static void AutoRTFMFree(void* Pointer)
 
 CORE_API void AutoRTFM::InitializeForUE(RollbackWriteFn RollbackWrite /* = nullptr */)
 {
-	AutoRTFM::ForTheRuntime::FExternAPI ExternAPI
+	AutoRTFM::FExternAPI ExternAPI
 	{
 		.Allocate = AutoRTFMAllocate,
 		.Reallocate = AutoRTFMReallocate,
@@ -438,7 +438,7 @@ CORE_API void AutoRTFM::InitializeForUE(RollbackWriteFn RollbackWrite /* = nullp
 		.RollbackWrite = RollbackWrite,
 	};
 	
-	AutoRTFM::ForTheRuntime::Initialize(ExternAPI);
+	AutoRTFM::Initialize(ExternAPI);
 
 	// Call the OnAutoRTFMXXXChanged() handlers now so that values are logged
 	// and crash context data is set.

@@ -7001,6 +7001,8 @@ void FEngineLoop::AppExit()
 	FInternationalization::TearDown();
 
 	FTraceAuxiliary::Shutdown();
+	
+	AutoRTFM::Shutdown();
 }
 
 void FEngineLoop::PostInitRHI()

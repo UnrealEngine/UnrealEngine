@@ -688,12 +688,25 @@ extern "C" void autortfm_initialize(const autortfm_extern_api* ExternAPI) noexce
 
 	AUTORTFM_ASSERT(ExternAPI);
 	AUTORTFM_ASSERT(ExternAPI->Allocate);
-	AUTORTFM_ASSERT(ExternAPI->AllocateZeroed);
 	AUTORTFM_ASSERT(ExternAPI->Reallocate);
+	AUTORTFM_ASSERT(ExternAPI->AllocateZeroed);
 	AUTORTFM_ASSERT(ExternAPI->Free);
+	AUTORTFM_ASSERT(ExternAPI->Log);
+	AUTORTFM_ASSERT(ExternAPI->LogWithCallstack);
+	AUTORTFM_ASSERT(ExternAPI->EnsureFailure);
+	AUTORTFM_ASSERT(ExternAPI->IsLogActive);
+	AUTORTFM_ASSERT(ExternAPI->CaptureCallstack);
+	AUTORTFM_ASSERT(ExternAPI->LogCallstack);
+
 	GExternAPI = *ExternAPI;
 	FContext::Create();
 	ProcessAllPendingOpenToClosedRegistrations();
+}
+
+extern "C" void autortfm_shutdown() noexcept
+{
+	AutoRTFM::UnreachableIfClosed("TODO: Mark this as AUTORTFM_DISABLED and fixup callers");
+	FContext::Destroy();
 }
 
 // Each function will be forked by the compiler into an open and closed variant.
@@ -959,11 +972,6 @@ extern "C" UE_AUTORTFM_ALWAYS_OPEN bool autortfm_is_on_current_transaction_stack
 	return false;
 }
 
-void ForTheRuntime::Initialize(const ForTheRuntime::FExternAPI& ExternAPI)
-{
-	autortfm_initialize(&ExternAPI);
-}
-
 void ForTheRuntime::CascadingAbortTransactionInternal()
 {
 	AUTORTFM_ASSERT(autortfm_is_closed());
@@ -1143,6 +1151,16 @@ void ForTheRuntime::RedirectedStore(uint32_t AddressSpace, uint64_t DestAddress,
 			return;
 		}
 	}
+}
+
+void Initialize(const FExternAPI& ExternAPI)
+{
+	autortfm_initialize(&ExternAPI);
+}
+
+void Shutdown()
+{
+	autortfm_shutdown();
 }
 
 void RegisterHeapRedirectCallbacks(FHeapRedirectCallbacks Callbacks)

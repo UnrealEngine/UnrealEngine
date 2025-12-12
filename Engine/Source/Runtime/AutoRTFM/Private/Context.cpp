@@ -39,6 +39,17 @@ FContext* FContext::Create()
 	return Instance;
 }
 
+void FContext::Destroy()
+{
+	AUTORTFM_ENSURE(Instance != nullptr);
+	FContext* Context = Instance;
+	// Null instance before deleting the context, as freeing the context may
+	// attempt to use the context.
+	Instance = nullptr; 
+	Context->~FContext();
+	AutoRTFM::Free(Context);
+}
+
 void ResetAutoRTFMMetrics()
 {
 	GAutoRTFMMetrics = FAutoRTFMMetrics{};
@@ -48,6 +59,16 @@ void ResetAutoRTFMMetrics()
 FAutoRTFMMetrics GetAutoRTFMMetrics()
 {
 	return GAutoRTFMMetrics;
+}
+
+FContext::~FContext()
+{
+#if AUTORTFM_SANITIZER
+	if (NumSanitizerIssues)
+	{
+		AUTORTFM_WARN("AutoRTFMSan: %zu sanitizer issues detected", NumSanitizerIssues);
+	}
+#endif
 }
 
 bool FContext::IsTransactional() const

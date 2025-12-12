@@ -223,8 +223,6 @@ namespace Sanitizer
 #if UE_AUTORTFM
 namespace ForTheRuntime
 {
-	using FExternAPI = autortfm_extern_api;
-	UE_AUTORTFM_API void Initialize(const FExternAPI& ExternAPI);
 	UE_AUTORTFM_API void CascadingAbortTransactionInternal();
 	UE_AUTORTFM_API void CascadingRetryTransactionInternal();
 	UE_AUTORTFM_API void OnCommitInternal(TTask<void()>&& Work);
@@ -263,6 +261,29 @@ template<typename FunctorType>
 auto AutoRTFMLookupInstrumentedFunctorInvoker(const FunctorType& Functor) -> void(*)(void*)
 {
 	return nullptr;
+}
+#endif
+
+using FExternAPI = autortfm_extern_api;
+
+// Initialize the AutoRTFM library.
+// Must only be called once for the lifetime of the application.
+#if UE_AUTORTFM
+UE_AUTORTFM_API void Initialize(const FExternAPI& ExternAPI);
+#else
+UE_AUTORTFM_CRITICAL_INLINE void Initialize(const FExternAPI& ExternAPI)
+{
+	UE_AUTORTFM_UNUSED(ExternAPI);
+}
+#endif
+
+// Shutdown the AutoRTFM library.
+// Must only be called once for the lifetime of the application, after autortfm_initialize().
+#if UE_AUTORTFM
+UE_AUTORTFM_API void Shutdown();
+#else
+UE_AUTORTFM_CRITICAL_INLINE void Shutdown()
+{
 }
 #endif
 

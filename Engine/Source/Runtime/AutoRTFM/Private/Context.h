@@ -30,6 +30,7 @@ class AUTORTFM_DISABLE_NO_SANITIZE FContext final
 public:
 	static FContext* Create();
 	static FContext* Get();
+	static void Destroy();
 
     // This is public API
     ETransactionResult Transact(void (*UninstrumentedFunction)(void*), void (*InstrumentedFunction)(void*), void* Arg);
@@ -140,6 +141,7 @@ public:
 #if AUTORTFM_SANITIZER
 	FCallstackTree::FHandle GetCallstackHandle(size_t FramesToSkip = 0);
 	void LogCallstack(FCallstackTree::FHandle, autortfm_log_severity);
+	void IncrementNumSanitizerIssues() { NumSanitizerIssues++; }
 #endif
 
 private:
@@ -147,6 +149,7 @@ private:
 
 	FContext() { Reset(); }
     FContext(const FContext&) = delete;
+	~FContext();
 
 	void MaterializeDeferredTransactions();
 	void StartNonDeferredTransaction();
@@ -179,6 +182,7 @@ private:
 
 #if AUTORTFM_SANITIZER
 	FCallstackTree CallstackTree;
+	size_t NumSanitizerIssues = 0;
 #endif
 };
 
