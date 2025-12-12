@@ -3989,6 +3989,11 @@ void FBlueprintCompilationManagerImpl::RelinkSkeleton(UClass* SkeletonToRelink)
 void FBlueprintCompilationManagerImpl::GatherOutOfDateDependenciesRecursive(TObjectPtr<UBlueprint> Gather, TSet<TObjectPtr<UBlueprint>>& OutOfDateDeps)
 {	
 	FBlueprintEditorUtils::EnsureCachedDependenciesUpToDate(Gather);
+	
+	if(!Gather->bHasBeenRegenerated && Gather->GetLinker())
+	{
+		return;
+	}
 		
 	// make sure any dirty dependencies are also compiled:
 	for (TWeakObjectPtr<UBlueprint> BPWeak : Gather->CachedDependencies)
