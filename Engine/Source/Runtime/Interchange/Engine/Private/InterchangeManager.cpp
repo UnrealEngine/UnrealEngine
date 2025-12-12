@@ -100,7 +100,7 @@ namespace UE::Interchange::Private
 
 	void FillPipelineAnalyticData(FAnalyticsHelper& AnalyticsHelper, UInterchangePipelineBase* Pipeline, const int32 UniqueId, const FString& ParentPipeline)
 	{
-		if (!FEngineAnalytics::IsAvailable())
+		if (!Pipeline || !FEngineAnalytics::IsAvailable())
 		{
 			return;
 		}
