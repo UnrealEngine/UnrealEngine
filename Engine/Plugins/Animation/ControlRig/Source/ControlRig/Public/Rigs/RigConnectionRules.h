@@ -85,7 +85,10 @@ public:
 private:
 
 	const URigHierarchy* Hierarchy;
+
+	/** The specific module if the rule is used in a Modular Rig, or nullptr if it is used in a Control Rig Module */
 	const FRigModuleInstance* Module;
+
 	const FRigElementKeyRedirector* Redirector;
 
 	friend class UModularRigRuleManager;
