@@ -985,7 +985,7 @@ FTAAOutputs AddTemporalAAPass(
 		{
 			if (bUseHistoryTexture[i])
 			{
-				GraphBuilder.QueueTextureExtraction(NewHistoryTexture[i], &OutputHistory->RT[i], ERDGResourceExtractionFlags::AllowTransient);
+				GraphBuilder.QueueTextureExtraction(NewHistoryTexture[i], &OutputHistory->RT[i]);
 			}
 		}
 
