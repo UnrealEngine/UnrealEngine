@@ -698,7 +698,14 @@ namespace Chaos
 			AsyncInternalAcceleration->SetSyncTimestamp(LatestExternalTimestampConsumed_Internal);
 			AsyncExternalAcceleration->SetSyncTimestamp(LatestExternalTimestampConsumed_Internal);
 		};
-		TaskDispatcher.FlushAccelerationQueue(FlushAsyncAccelerationQueueLambda);
+		if (bSingleWorkerPhysics)
+		{
+			FlushAsyncAccelerationQueueLambda();
+		}
+		else
+		{
+			TaskDispatcher.FlushAccelerationQueue(FlushAsyncAccelerationQueueLambda);
+		}
 	}
 
 	//TODO: make static and _External suffix

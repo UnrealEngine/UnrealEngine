@@ -2662,7 +2662,7 @@ namespace Chaos
 	{
 		FPullPhysicsData* PullData = MarshallingManager.GetCurrentPullData_Internal();
 
-		if (!(GSingleThreadedPhysics || CVars::bSingleThreadPullData))
+		if (!(bSingleWorkerPhysics || CVars::bSingleThreadPullData))
 		{
 			using TSOA = typename TParticleView<FPBDRigidParticles>::TSOA;
 			using THandle = typename TSOA::THandleType;
@@ -2779,11 +2779,10 @@ namespace Chaos
 			RewindData->BufferPhysicsResults(PullData->DirtyRigidErrors);
 		}
 
-		if (!(GSingleThreadedPhysics || CVars::bSingleThreadPullData))
+		if (!(bSingleWorkerPhysics || CVars::bSingleThreadPullData))
 		{
 			TaskDispatcher->WaitTaskEndBufferResults();
 		}
-
 
 		// Now that results have been buffered we have completed a solve step so we can broadcast that event
 		EventPostSolve.Broadcast(MLastDt);
