@@ -51,6 +51,10 @@ class SWebBrowserView;
 	bool bVideoTextureValid;
 	bool bUsingIndirectRendering;
 	bool bAllowScreenshots;
+	// needs to be atomic as it is set on the game thread
+	// but read from AppKit/UIKit's UI thread during WebKit
+	// callbacks
+	std::atomic<bool> bShuttingDown;
 }
 #if !PLATFORM_TVOS
 @property(strong) WKWebView* WebView;
@@ -86,6 +90,7 @@ enableFloatingCloseButton : (bool)bEnableFloatingCloseButton;
 -(void)set3D:(bool)InIs3DBrowser;
 -(void)setDefaultVisibility;
 -(void)setVisibility:(bool)InIsVisible;
+-(void)disableCallbacksOnShutdown;
 -(void)stopLoading;
 -(void)reload;
 -(void)goBack;
