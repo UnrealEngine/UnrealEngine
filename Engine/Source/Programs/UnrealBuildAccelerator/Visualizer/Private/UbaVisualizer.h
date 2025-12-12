@@ -22,8 +22,7 @@ namespace uba
 	#define TA_LEFT      0
 	#define TA_RIGHT     2
 	#define TA_CENTER    6
-	#define ETO_CLIPPED  0x0004
-	#define RGB(r,g,b)          ((COLORREF)(((u8)(r)|((u16)((u8)(g))<<8))|(((u32)(u8)(b))<<16)))
+	#define RGB(r,g,b)          ((COLORREF)((u8(r)|(u16(u8(g))<<8))|(u32(u8(b))<<16)))
 	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -52,16 +51,16 @@ namespace uba
 		struct PaintContext
 		{
 			virtual RECT GetClientRect() = 0;
+
 			virtual void SetBkMode(int mode) = 0;
-			virtual void SetTextColor(COLORREF color) = 0;
-			virtual COLORREF GetTextColor() = 0;
 			virtual void SetPen(HPEN pen) = 0;
-			virtual void SetFont(HFONT font) = 0;
-			virtual u32 SetTextAlign(u32 align) = 0;
-			virtual void ExtTextOutW(int x, int y, u32 options, const RECT* lprect, StringView str) = 0;
-			virtual void SetActiveFont(const Font& font) = 0;
-			virtual Font& GetActiveFont() = 0;
 			virtual void SetBrush(HBRUSH b) = 0;
+			virtual void SetFont(const Font& font, bool underlined = false) = 0;
+			virtual void SetTextColor(COLORREF color) = 0;
+			virtual u32 SetTextAlign(u32 align) = 0;
+			virtual void Text(int x, int y, const RECT* lprect, StringView str) = 0;
+			virtual COLORREF GetTextColor() = 0;
+			virtual Font& GetFont() = 0;
 			virtual void FillRect(const RECT& r, HBRUSH b) = 0;
 			virtual void Rectangle(int left, int top, int right, int bottom) = 0;
 			virtual void Line(int fromX, int fromY, int toX, int toY) = 0;
@@ -98,7 +97,6 @@ namespace uba
 			#undef UBA_VISUALIZER_FLAG
 			VisualizerFlag_Count
 		};
-
 
 		struct Stats
 		{

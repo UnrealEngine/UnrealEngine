@@ -52,17 +52,27 @@ namespace uba
 		virtual void SetTextColor(COLORREF color) override { ::SetTextColor(hdc, color); }
 		virtual COLORREF GetTextColor() override { return ::GetTextColor(hdc); }
 		virtual void SetPen(HPEN pen) override { ::SelectObject(hdc, pen); }
-		virtual void SetFont(HFONT font) override { ::SelectObject(hdc, font); }
 		virtual u32 SetTextAlign(u32 align) override { return ::SetTextAlign(hdc, align); }
-		virtual void ExtTextOutW(int x, int y, u32 options, CONST RECT * lprect, StringView str) override { ::ExtTextOutW(hdc, x, y, options, lprect, str.data, str.count, NULL); }
+		virtual void Text(int x, int y, const RECT* clipRect, StringView str) override { ::ExtTextOutW(hdc, x, y, clipRect ? ETO_CLIPPED : 0, clipRect, str.data, str.count, NULL); }
 		
-		virtual void SetActiveFont(const Font& font) override
+		virtual void SetFont(const Font& font, bool underlined) override
 		{
+			if (underlined)
+			{
+				if (font.handleUnderlined == activeFont.handleUnderlined)
+					return;
+				::SelectObject(hdc, font.handleUnderlined);
+			}
+			else
+			{
+				if (font.handle == activeFont.handle)
+					return;
+				::SelectObject(hdc, font.handle);
+			}
 			activeFont = font;
-			::SelectObject(hdc, font.handle);
 		}
 
-		virtual Font& GetActiveFont() override
+		virtual Font& GetFont() override
 		{
 			return activeFont;
 		}
@@ -123,7 +133,7 @@ namespace uba
 					InflateRect(&r, 4, 2);
 					FillRect(r, owner.m_tooltipBackgroundBrush);
 				}
-				ExtTextOutW(rect.left, rect.top, 0, NULL, rows[i]);
+				Text(rect.left, rect.top, nullptr, rows[i]);
 			}
 		}
 
@@ -956,7 +966,7 @@ namespace uba
 			else
 				str[0].Append(TCV("No trace active"));
 		}
-		context.SetActiveFont(m_popupFont);
+		context.SetFont(m_popupFont);
 		context.DrawCenteredText(str, 2, false);
 	}
 
