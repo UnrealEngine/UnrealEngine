@@ -668,12 +668,19 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 	{
 		check(bUseSubSections);
 
-		TArray<FMatrix, SceneRenderingAllocator>& PartInstanceTransforms = Collector.AllocateOneFrameResource<TArray<FMatrix, SceneRenderingAllocator>>();
-		PartInstanceTransforms.AddUninitialized(DynamicData->Transforms.Num());
+		TConstArrayView<FMatrix> PartInstanceTransforms; // only used when !bIsNanite
 
-		for (int32 TransformIndex = 0; TransformIndex < DynamicData->Transforms.Num(); ++TransformIndex)
+		if (!bIsNanite)
 		{
-			PartInstanceTransforms[TransformIndex] = FMatrix(DynamicData->Transforms[TransformIndex]) * LocalToWorld;
+			TArray<FMatrix, SceneRenderingAllocator>& Tmp = Collector.AllocateOneFrameResource<TArray<FMatrix, SceneRenderingAllocator>>();
+			Tmp.AddUninitialized(DynamicData->Transforms.Num());
+
+			for (int32 TransformIndex = 0; TransformIndex < DynamicData->Transforms.Num(); ++TransformIndex)
+			{
+				Tmp[TransformIndex] = FMatrix(DynamicData->Transforms[TransformIndex]) * LocalToWorld;
+			}
+
+			PartInstanceTransforms = Tmp;
 		}
 
 		bool bInstanceMaskAndFlagsDirty = false;
@@ -698,15 +705,45 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 
 		checkf(PartRayTracingGeometries.Num() == SectionArray.Num(), TEXT("Expected to have one part per section (%d vs %d)."), PartRayTracingGeometries.Num(), SectionArray.Num());
 
+		TArrayView<uint32> PrimitiveInstanceIndices; // only used when bIsNanite
+
+		if (bIsNanite)
+		{
+			checkf(TransformToInstanceMapping.Num() == DynamicData->Transforms.Num(), TEXT("Invalid transform to instance mapping. There are %d transforms but mapping array only has %d entries."), DynamicData->Transforms.Num(), TransformToInstanceMapping.Num());
+
+			// pre-allocate array of primitive instance indices to avoid multiple allocations and copies later
+			TArray<uint32, SceneRenderingAllocator>& Tmp = Collector.AllocateOneFrameResource<TArray<uint32, SceneRenderingAllocator>>();
+			Tmp.AddUninitialized(PartRayTracingGeometries.Num());
+
+			PrimitiveInstanceIndices = Tmp;
+		}
+
 		for (int32 SectionIndex = 0; SectionIndex < PartRayTracingGeometries.Num(); ++SectionIndex)
 		{
 			const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
 
 			FRayTracingInstance RayTracingInstance;
 			RayTracingInstance.Geometry = &PartRayTracingGeometries[SectionIndex];
-			RayTracingInstance.InstanceTransformsView = MakeConstArrayView(&PartInstanceTransforms[Section.TransformIndex], 1);
 			RayTracingInstance.MaterialsView = MakeConstArrayView(&CachedPartRayTracingMaterials[SectionIndex], 1);
 			RayTracingInstance.bInstanceMaskAndFlagsDirty = bInstanceMaskAndFlagsDirty;
+
+			if (bIsNanite)
+			{
+				int32 InstanceIndex = TransformToInstanceMapping[Section.TransformIndex];
+
+				if (InstanceIndex < 0)
+				{
+					continue;
+				}
+
+				PrimitiveInstanceIndices[SectionIndex] = InstanceIndex;
+
+				RayTracingInstance.PrimitiveInstanceIndicesView = MakeConstArrayView(&PrimitiveInstanceIndices[SectionIndex], 1); // parts are stored in GPU Scene as instances
+			}
+			else
+			{
+				RayTracingInstance.InstanceTransformsView = MakeConstArrayView(&PartInstanceTransforms[Section.TransformIndex], 1);
+			}
 
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 			{
@@ -1532,6 +1569,8 @@ void FNaniteGeometryCollectionSceneProxy::UpdateInstanceSceneDataBuffers(const F
 	check(TransformCount == TransformToGeometryIndices.Num());
 	check(TransformCount == TransformChildren.Num());
 
+	TransformToInstanceMapping.Reset(TransformCount);
+
 	// set the prev by copying the last current
 	ProxyData.PrevInstanceToPrimitiveRelative = ProxyData.InstanceToPrimitiveRelative;
 	bCanSkipRedundantTransformUpdates = false; // should we compare the transform to better decide about this ? 
@@ -1553,8 +1592,11 @@ void FNaniteGeometryCollectionSceneProxy::UpdateInstanceSceneDataBuffers(const F
 		const int32 TransformToGeometryIndex = TransformToGeometryIndices[TransformIndex];
 		if (SimulationType[TransformIndex] != FGeometryCollection::ESimulationTypes::FST_Rigid)
 		{
+			TransformToInstanceMapping.Add(-1);
 			continue;
 		}
+
+		TransformToInstanceMapping.Add(ProxyData.InstanceToPrimitiveRelative.Num());
 
 		const FGeometryNaniteData& NaniteData = GeometryNaniteData[TransformToGeometryIndex];
 		const FRenderTransform& InstanceToPrimitiveRelative = ProxyData.InstanceToPrimitiveRelative.Emplace_GetRef(InstanceSceneDataBuffersImpl.ComputeInstanceToPrimitiveRelative(DynamicData->Transforms[TransformIndex], AccessTag));
@@ -1586,20 +1628,6 @@ void FNaniteGeometryCollectionSceneProxy::SetDynamicData_RenderThread(FRHIComman
 	FGeometryCollectionSceneProxyBase::SetDynamicData_RenderThread(RHICmdList, NewDynamicData);
 
 	UpdateInstanceSceneDataBuffers(PrimitiveLocalToWorld);
-}
-
-void FNaniteGeometryCollectionSceneProxy::ResetPreviousTransforms_RenderThread()
-{
-	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-	FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffersImpl.BeginWriteAccess(AccessTag);
-	// Reset previous transforms to avoid locked motion vectors
-	// TODO: we should be able to just turn off & delete the prev transforms instead.
-	check(ProxyData.InstanceToPrimitiveRelative.Num() == ProxyData.PrevInstanceToPrimitiveRelative.Num()); // Sanity check, should always have matching associated arrays
-	for (int32 InstanceIndex = 0; InstanceIndex < ProxyData.InstanceToPrimitiveRelative.Num(); ++InstanceIndex)
-	{
-		ProxyData.PrevInstanceToPrimitiveRelative[InstanceIndex] = ProxyData.InstanceToPrimitiveRelative[InstanceIndex];
-	}
-	InstanceSceneDataBuffersImpl.EndWriteAccess(AccessTag);
 }
 
 void FNaniteGeometryCollectionSceneProxy::FlushGPUSceneUpdate_GameThread()

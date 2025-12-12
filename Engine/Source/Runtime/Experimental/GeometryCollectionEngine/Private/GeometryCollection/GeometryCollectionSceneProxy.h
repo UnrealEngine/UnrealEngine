@@ -220,6 +220,8 @@ protected:
 
 	TArray<UMaterialInterface*> Materials;
 
+	TArray<int32> TransformToInstanceMapping;
+
 	int32 NumTransforms = 0;
 
 	FGeometryCollectionDynamicData* DynamicData = nullptr;
@@ -359,8 +361,6 @@ public:
 
 	/** Called on render thread to setup dynamic geometry for rendering */
 	void SetDynamicData_RenderThread(FRHICommandListBase& RHICmdList, FGeometryCollectionDynamicData* NewDynamicData, const FMatrix &PrimitiveLocalToWorld);
-
-	void ResetPreviousTransforms_RenderThread();
 
 	void FlushGPUSceneUpdate_GameThread();
 
