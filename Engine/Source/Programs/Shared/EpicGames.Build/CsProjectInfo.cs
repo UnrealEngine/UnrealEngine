@@ -381,8 +381,10 @@ namespace EpicGames.Core
 			}
 		}
 
+		/// <summary>
 		/// recursive helper used by the function below that will append RemainingComponents one by one to ExistingPath, 
 		/// expanding wildcards as necessary. The complete list of files that match the complete path is returned out OutFoundFiles
+		/// </summary>
 		static void ProcessPathComponents(DirectoryReference existingPath, IEnumerable<string> remainingComponents, List<FileReference> outFoundFiles)
 		{
 			if (!remainingComponents.Any())
@@ -666,7 +668,7 @@ namespace EpicGames.Core
 			}
 			catch (CsProjectParseException ex)
 			{
-				throw new CsProjectParseException($"{ex.Message} while parsing {element} in project file {projectInfo.ProjectPath}", ex);
+				throw new CsProjectParseException($"{ex.Message} while parsing {element.Name} in project file {projectInfo.ProjectPath}", ex);
 			}
 		}
 

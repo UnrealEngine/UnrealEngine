@@ -66,7 +66,7 @@ namespace EpicGames.UHT.Types
 		public StringBuilder AppendSingleLine(StringBuilder builder, Action<StringBuilder> body)
 		{
 			ReadOnlySpan<char> namespaceName = FullSourceName.AsSpan();
-			if (namespaceName.EndsWith("::"))
+			if (namespaceName.EndsWith("::", StringComparison.Ordinal))
 			{
 				namespaceName = namespaceName[..^2];
 			}
@@ -92,7 +92,7 @@ namespace EpicGames.UHT.Types
 		public StringBuilder AppendMultipleLines(StringBuilder builder, Action<StringBuilder> body)
 		{
 			ReadOnlySpan<char> namespaceName = FullSourceName.AsSpan();
-			if (namespaceName.EndsWith("::"))
+			if (namespaceName.EndsWith("::", StringComparison.Ordinal))
 			{
 				namespaceName = namespaceName[..^2];
 			}

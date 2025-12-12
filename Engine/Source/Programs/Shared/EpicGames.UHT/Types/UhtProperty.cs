@@ -1996,7 +1996,7 @@ namespace EpicGames.UHT.Types
 							{
 								foreach (string cast in s_casts)
 								{
-									if (dim.StartsWith(cast))
+									if (dim.StartsWith(cast, StringComparison.Ordinal))
 									{
 										dim = dim[cast.Length..];
 										again = true;

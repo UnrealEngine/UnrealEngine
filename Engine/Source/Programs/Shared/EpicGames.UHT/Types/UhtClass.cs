@@ -1547,7 +1547,7 @@ namespace EpicGames.UHT.Types
 			int tokenCount = tokens.Length;
 
 			// Skip all of the API and virtual keywords
-			for (; tokenIndex < tokenCount && (tokens[tokenIndex].IsValue("virtual") || tokens[tokenIndex].Value.Span.EndsWith("_API")); ++tokenIndex)
+			for (; tokenIndex < tokenCount && (tokens[tokenIndex].IsValue("virtual") || tokens[tokenIndex].Value.Span.EndsWith("_API", StringComparison.Ordinal)); ++tokenIndex)
 			{
 				// Nothing to do in the body
 			}
@@ -1692,7 +1692,7 @@ namespace EpicGames.UHT.Types
 
 					// Make sure we match the expected type
 					if (tokenSpan.Length > expectedSpan.Length ||
-						!expectedSpan.StartsWith(tokenSpan))
+						!expectedSpan.StartsWith(tokenSpan, StringComparison.Ordinal))
 					{
 						return false;
 					}

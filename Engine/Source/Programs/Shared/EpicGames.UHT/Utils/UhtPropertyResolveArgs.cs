@@ -247,7 +247,7 @@ namespace EpicGames.UHT.Utils
 			{
 				UhtTokenList last = identifier.Last;
 				UhtToken token = last.Token;
-				if (!token.Value.Span.StartsWith("I") || !token.Value.Span.EndsWith(UhtNames.VerseProxySuffix))
+				if (!token.Value.Span.StartsWith("I", StringComparison.Ordinal) || !token.Value.Span.EndsWith(UhtNames.VerseProxySuffix, StringComparison.Ordinal))
 				{
 					TokenReader.LogError(token.InputLine, $"Expected a Verse interface proxy.  Must begin with 'I' and end with '{UhtNames.VerseProxySuffix}'");
 					return null;

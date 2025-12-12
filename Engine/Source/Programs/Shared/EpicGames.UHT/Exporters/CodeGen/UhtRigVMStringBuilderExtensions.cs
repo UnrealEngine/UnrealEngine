@@ -39,7 +39,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			builder.Append("const ");
 			string paramterType = parameter.TypeOriginal(castType);
 			ReadOnlySpan<char> parameterTypeSpan = paramterType.AsSpan();
-			if (parameterTypeSpan.EndsWith("&"))
+			if (parameterTypeSpan.EndsWith("&", StringComparison.Ordinal))
 			{
 				parameterTypeSpan = parameterTypeSpan[0..^1];
 			}
@@ -55,7 +55,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			string paramterType = parameter.TypeOriginal(castType);
 			ReadOnlySpan<char> parameterTypeSpan = paramterType.AsSpan();
-			if (parameterTypeSpan.EndsWith("&"))
+			if (parameterTypeSpan.EndsWith("&", StringComparison.Ordinal))
 			{
 				builder.Append(parameterTypeSpan);
 			}
@@ -70,7 +70,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 		{
 			string paramterType = parameter.TypeOriginal(castType);
 			ReadOnlySpan<char> parameterTypeSpan = paramterType.AsSpan();
-			if (parameterTypeSpan.EndsWith("&"))
+			if (parameterTypeSpan.EndsWith("&", StringComparison.Ordinal))
 			{
 				parameterTypeSpan = parameterTypeSpan[0..^1];
 			}

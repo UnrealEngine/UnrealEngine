@@ -233,8 +233,8 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="prereqs">Tasks that must be completed prior to this task running</param>
 		/// <param name="action">Action to be invoked to generate the output</param>
-		/// <returns>Task object or null if the task was immediately executed.</returns>
-		public Task? CreateTask(List<Task?>? prereqs, UhtExportTaskDelegate action)
+		/// <returns>Task object or Task.CompletedTask if the task was immediately executed.</returns>
+		public Task CreateTask(List<Task?>? prereqs, UhtExportTaskDelegate action)
 		{
 			if (Session.GoWide)
 			{
@@ -251,7 +251,7 @@ namespace EpicGames.UHT.Utils
 			else
 			{
 				Session.TryNoErrorCheck(null, () => action(this));
-				return null;
+				return Task.CompletedTask;
 			}
 		}
 
@@ -259,8 +259,8 @@ namespace EpicGames.UHT.Utils
 		/// Create a task to export two files
 		/// </summary>
 		/// <param name="action">Action to be invoked to generate the output</param>
-		/// <returns>Task object or null if the task was immediately executed.</returns>
-		public Task? CreateTask(UhtExportTaskDelegate action)
+		/// <returns>Task object or Task.CompletedTask if the task was immediately executed.</returns>
+		public Task CreateTask(UhtExportTaskDelegate action)
 		{
 			return CreateTask(null, action);
 		}
@@ -1674,7 +1674,7 @@ namespace EpicGames.UHT.Utils
 			StringView parts = new(fullName);
 			while (parts.Length > 0)
 			{
-				int sep = parts.Span.IndexOf("::");
+				int sep = parts.Span.IndexOf("::", StringComparison.Ordinal);
 				if (sep == -1)
 				{
 					sep = parts.Length;
@@ -2153,7 +2153,7 @@ namespace EpicGames.UHT.Utils
 						}
 						catch (Exception ex)
 						{
-							Logger.LogInformation("File {Filename} failed to serialize to input cache: {Message}", headerFile.FilePath, ex.Message);
+							Logger.LogInformation(ex, "File {Filename} failed to serialize to input cache: {Message}", headerFile.FilePath, ex.Message);
 							FilesCacheWriteErrors.Increment();
 						}
 					}

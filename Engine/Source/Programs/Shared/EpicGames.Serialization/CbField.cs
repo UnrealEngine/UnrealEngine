@@ -2790,9 +2790,9 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public byte[] ToByteArray()
 		{
-			byte[] b = new byte[12];
-			CopyTo(b);
-			return b;
+			byte[] bytes = new byte[12];
+			CopyTo(bytes);
+			return bytes;
 		}
 
 		/// <summary>

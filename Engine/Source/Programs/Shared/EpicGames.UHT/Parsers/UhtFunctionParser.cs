@@ -588,7 +588,7 @@ namespace EpicGames.UHT.Parsers
 
 		internal static bool IsValidateDelegateDeclaration(UhtToken token)
 		{
-			return (token.IsIdentifier() && token.Value.Span.StartsWith("DECLARE_DYNAMIC_"));
+			return (token.IsIdentifier() && token.Value.Span.StartsWith("DECLARE_DYNAMIC_", StringComparison.Ordinal));
 		}
 
 		private static void ParseParameterList(UhtParsingScope topScope, UhtPropertyParseOptions options)

@@ -259,7 +259,7 @@ namespace EpicGames.Core
 			{
 				int hashCode = 2083322454;
 				hashCode = hashCode * -1521134295 + EqualityComparer<JsonTracerSpanContext>.Default.GetHashCode(Context);
-				hashCode = hashCode * -1521134295 + EqualityComparer<string>.Default.GetHashCode(ReferenceType);
+				hashCode = hashCode * -1521134295 + StringComparer.Ordinal.GetHashCode(ReferenceType);
 				return hashCode;
 			}
 #pragma warning restore IDE0070 // Use 'System.HashCode'

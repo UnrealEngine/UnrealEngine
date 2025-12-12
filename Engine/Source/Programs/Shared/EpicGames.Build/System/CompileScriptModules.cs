@@ -434,9 +434,9 @@ namespace UnrealBuildBase
 						BuildRecord = JsonSerializer.Deserialize<CsProjBuildRecord>(FileReference.ReadAllText(JsonFile));
 						Logger.LogTrace("Loaded script module build record {JsonFile}", JsonFile);
 					}
-					catch (Exception Ex)
+					catch (Exception ex)
 					{
-						Logger.LogWarning("[{JsonFile}] Failed to load build record: {Message}", JsonFile, Ex.Message);
+						Logger.LogWarning(ex, "[{JsonFile}] Failed to load build record: {Message}", JsonFile, ex.Message);
 					}
 
 					if (BuildRecord != null && BuildRecord.ProjectPath != null)

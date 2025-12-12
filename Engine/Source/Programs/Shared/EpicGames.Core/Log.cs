@@ -915,7 +915,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Temporary status message displayed on the console.
 		/// </summary>
-		[DebuggerDisplay("{HeadingText}")]
+		[DebuggerDisplay("{_headingText}")]
 		class StatusMessage
 		{
 			/// <summary>

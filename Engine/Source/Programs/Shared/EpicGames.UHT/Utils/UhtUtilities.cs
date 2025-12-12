@@ -213,7 +213,7 @@ namespace EpicGames.UHT.Utils
 				case 'A':
 				case 'U':
 					// If it is a class prefix, check for deprecated class prefix also
-					if (sourceName.Span.Length > 12 && sourceName.Span[1..].StartsWith("DEPRECATED_"))
+					if (sourceName.Span.Length > 12 && sourceName.Span[1..].StartsWith("DEPRECATED_", StringComparison.Ordinal))
 					{
 						return new UhtEngineNameParts { Prefix = new StringView(sourceName, 0, 12), EngineName = new StringView(sourceName, 12), IsDeprecated = true };
 					}

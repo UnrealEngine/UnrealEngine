@@ -317,7 +317,7 @@ namespace EpicGames.UHT.Types
 				catch (Exception ex)
 				{
 					Session.FilesCacheReadErrors.Increment();
-					Session.Logger.LogInformation("File {FileName} failed to deserialize from input cache: {Message}", _sourceFile.FilePath, ex.Message);
+					Session.Logger.LogInformation(ex, "File {FileName} failed to deserialize from input cache: {Message}", _sourceFile.FilePath, ex.Message);
 				}
 			}
 			else

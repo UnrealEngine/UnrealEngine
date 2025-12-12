@@ -36,15 +36,15 @@ namespace EpicGames.UHT.Utils
 		/// </summary>
 		/// <param name="prereqs">Tasks that must be completed prior to this task running</param>
 		/// <param name="action">Action to be invoked to generate the output(s)</param>
-		/// <returns>Task object or null if the task was immediately executed.</returns>
-		public Task? CreateTask(List<Task?>? prereqs, UhtExportTaskDelegate action);
+		/// <returns>Task object or Task.CompletedTask if the task was immediately executed.</returns>
+		public Task CreateTask(List<Task?>? prereqs, UhtExportTaskDelegate action);
 
 		/// <summary>
 		/// Create a task
 		/// </summary>
 		/// <param name="action">Action to be invoked to generate the output(s)</param>
-		/// <returns>Task object or null if the task was immediately executed.</returns>
-		public Task? CreateTask(UhtExportTaskDelegate action);
+		/// <returns>Task object or Task.CompletedTask if the task was immediately executed.</returns>
+		public Task CreateTask(UhtExportTaskDelegate action);
 
 		/// <summary>
 		/// Commit the contents of the string builder as the output.

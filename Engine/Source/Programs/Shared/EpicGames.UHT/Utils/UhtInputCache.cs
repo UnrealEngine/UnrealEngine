@@ -1148,7 +1148,7 @@ namespace EpicGames.UHT.Utils
 			}
 			catch (Exception ex)
 			{
-				module.Session.Logger.LogTrace("Error reading input cache {Message}", ex.Message);
+				module.Session.Logger.LogTrace(ex, "Error reading input cache {Message}", ex.Message);
 				DeleteCache(module);
 				module.Session.CacheFilesSkippedCorrupted.Increment();
 				return new();
@@ -1208,7 +1208,7 @@ namespace EpicGames.UHT.Utils
 			}
 			catch (Exception ex)
 			{
-				module.Session.Logger.LogTrace("Error creating input cache {Message}", ex.Message);
+				module.Session.Logger.LogTrace(ex, "Error creating input cache {Message}", ex.Message);
 				DeleteCache(module);
 			}
 		}

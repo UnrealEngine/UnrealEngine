@@ -1144,7 +1144,7 @@ namespace EpicGames.Perforce.Managed
 			PerforceResponseList<PrintRecord> printResponse = await perforce.TryPrintAsync($"{perforceClient.Root}{Path.DirectorySeparatorChar}...", $"//{perforceClient.Name}/...@={unshelveChangelist}", cancellationToken);
 			if (!printResponse.Succeeded)
 			{
-				_logger.LogWarning("Unable to print shelved changelist: {Error}", printResponse.ToString());
+				_logger.LogWarning("Unable to print shelved changelist: {Error}", printResponse.FirstError?.ToString());
 			}
 
 			_logger.LogInformation("Completed in {TimeSeconds}s", $"{timer.Elapsed.TotalSeconds:0.0}");

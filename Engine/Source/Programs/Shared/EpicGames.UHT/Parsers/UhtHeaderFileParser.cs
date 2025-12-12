@@ -780,7 +780,7 @@ namespace EpicGames.UHT.Parsers
 			}
 
 			// Identifiers which end in _API are known
-			if (token.Value.Span.Length > 4 && token.Value.Span.EndsWith("_API"))
+			if (token.Value.Span.Length > 4 && token.Value.Span.EndsWith("_API", StringComparison.Ordinal))
 			{
 				return UhtParseResult.Unhandled;
 			}
@@ -1256,7 +1256,7 @@ namespace EpicGames.UHT.Parsers
 			while (true)
 			{
 				UhtToken peekToken = replayReader.PeekToken();
-				if (!peekToken.IsValue("virtual") && !peekToken.Value.Span.EndsWith("_API"))
+				if (!peekToken.IsValue("virtual") && !peekToken.Value.Span.EndsWith("_API", StringComparison.Ordinal))
 				{
 					break;
 				}
@@ -1272,7 +1272,7 @@ namespace EpicGames.UHT.Parsers
 			// Allow explicit constructors
 			{
 				bool foundExplicit = replayReader.TryOptional("explicit");
-				if (replayReader.PeekToken().Value.Span.EndsWith("_API"))
+				if (replayReader.PeekToken().Value.Span.EndsWith("_API", StringComparison.Ordinal))
 				{
 					replayReader.ConsumeToken();
 					if (!foundExplicit)

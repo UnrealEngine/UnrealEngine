@@ -222,7 +222,7 @@ namespace EpicGames.UHT.Tokenizer
 		public static IUhtTokenReader OptionalEndsWith(this IUhtTokenReader tokenReader, string text, Action<string> action)
 		{
 			ref UhtToken token = ref tokenReader.PeekToken();
-			if (token.IsIdentifier() && token.Value.Span.EndsWith(text))
+			if (token.IsIdentifier() && token.Value.Span.EndsWith(text, StringComparison.Ordinal))
 			{
 				tokenReader.ConsumeToken();
 				action(token.Value.Span.ToString());
