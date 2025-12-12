@@ -67,6 +67,11 @@ FTexture3DResource::FTexture3DResource(UVolumeTexture* InOwner, const FStreamabl
 : FStreamableTextureResource(InOwner, InOwner->GetPlatformData(), InState, false)
 , InitialData(InState.RequestedFirstLODIdx())
 {
+	if (!GRHIGlobals.SupportsTexture3DAnisotropicFiltering)
+	{
+		MaxAniso = 1;
+	}
+
 	const int32 FirstLODIdx = InState.RequestedFirstLODIdx();
 
 	// changed to use TryLoadMipsWithSizes
@@ -115,6 +120,10 @@ FTexture3DResource::FTexture3DResource(UVolumeTexture* InOwner, const FTexture3D
 	, ProxiedResource(InProxiedResource)
 	, InitialData(0)
 {
+	if (!GRHIGlobals.SupportsTexture3DAnisotropicFiltering)
+	{
+		MaxAniso = 1;
+	}
 }
 
 void FTexture3DResource::CreateTexture(FRHICommandListBase& RHICmdList)

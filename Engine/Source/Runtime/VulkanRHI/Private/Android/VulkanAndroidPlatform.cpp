@@ -2108,6 +2108,10 @@ void FVulkanAndroidPlatform::PostInitGPU(const FVulkanDevice& InDevice)
 	SetupRequiresDepthStencilFullWriteWorkaround(InDevice);
 	SetupRequiresMergedDepthStencilLayoutWorkaround(InDevice);
 
+	// The Vulkan specification does not provide concrete guidance on anisotropic filtering for 3D textures, 
+	// and on some Android GPUs this results in undefined behavior
+	GRHIGlobals.SupportsTexture3DAnisotropicFiltering = false;
+
 	// start external compilers if precaching is specified.	
 	static const auto CVarChunkedPSOCache = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Vulkan.UseChunkedPSOCache"));
 	static const auto CVarNumRemoteProgramCompileServices = IConsoleManager::Get().FindConsoleVariable(TEXT("Android.Vulkan.NumRemoteProgramCompileServices"));

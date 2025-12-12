@@ -227,6 +227,9 @@ struct FRHIGlobals
 	/** Whether to initialize 3D textures using a bulk data (or through a mip update if false). */
 	bool SupportsTexture3D = true;
 
+	/** Whether RHI supports anisotropic filtering for 3D textures. */
+	bool SupportsTexture3DAnisotropicFiltering = true;
+
 	/** true if bulk data should be used with 3d textures */
 	bool UseTexture3DBulkData = false;
 
