@@ -10,12 +10,7 @@
 
 UMetaHumanIdentityFactoryNew::UMetaHumanIdentityFactoryNew()
 {
-	// Creating Identity assets on non-Windows platforms is currently disabled
-#if PLATFORM_WINDOWS
 	bCreateNew = true;
-#else
-	bCreateNew = false;
-#endif
 	bEditAfterNew = true;
 	SupportedClass = UMetaHumanIdentity::StaticClass();
 }

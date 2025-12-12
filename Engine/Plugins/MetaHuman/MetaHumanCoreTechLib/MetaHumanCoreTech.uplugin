@@ -19,10 +19,7 @@
 		{
 			"Name": "MetaHumanCoreTechLib",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanCoreTech",
@@ -37,10 +34,7 @@
 		{
 			"Name": "MetaHumanCaptureData",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
-			"PlatformAllowList": [
-				"Win64"
-			]
+			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "MetaHumanPipelineCore",
