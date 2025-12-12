@@ -827,6 +827,10 @@ struct FGameplayEffectRemovalInfo
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Removal")
 	FGameplayEffectContextHandle EffectContext;
 	
+	/** Which AbilitySystemComponent this Gameplay Effect was applied to */
+	UPROPERTY(Transient)
+	TObjectPtr<UAbilitySystemComponent> OwningASC = {};
+
 	/** The Effect being Removed */
 	const FActiveGameplayEffect* ActiveEffect = nullptr;
 };

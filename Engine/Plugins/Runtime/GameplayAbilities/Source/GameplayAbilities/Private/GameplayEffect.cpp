@@ -2782,6 +2782,7 @@ void FActiveGameplayEffect::PreReplicatedRemove(const struct FActiveGameplayEffe
 	FGameplayEffectRemovalInfo GameplayEffectRemovalInfo;
 	GameplayEffectRemovalInfo.ActiveEffect = this;
 	GameplayEffectRemovalInfo.StackCount = ClientCachedStackCount;
+	GameplayEffectRemovalInfo.OwningASC = InArray.Owner;
 	//Check duration to set bPrematureRemoval as req.
 	if (DurationHandle.IsValid())
 	{
@@ -4769,6 +4770,7 @@ bool FActiveGameplayEffectsContainer::InternalRemoveActiveGameplayEffect(int32 I
 		GameplayEffectRemovalInfo.bPrematureRemoval = bPrematureRemoval;
 		GameplayEffectRemovalInfo.bPredictionRejected = bPredictionRejected;
 		GameplayEffectRemovalInfo.EffectContext = Effect.Spec.GetEffectContext();
+		GameplayEffectRemovalInfo.OwningASC = Owner;
 
 		if (StacksToRemove > 0 && Effect.Spec.GetStackCount() > StacksToRemove)
 		{
@@ -4832,9 +4834,6 @@ bool FActiveGameplayEffectsContainer::InternalRemoveActiveGameplayEffect(int32 I
 		else
 		{
 			// Not locked, so do the removal right away.
-
-			// Remove this handle from the global map
-			Effect.Handle.RemoveFromGlobalMap();
 
 			// If we are not scope locked, then there is no way this idx should be referring to something on the pending add list.
 			// It is possible to remove a GE that is pending add, but it would happen while the scope lock is still in effect, resulting
@@ -6424,9 +6423,6 @@ void FActiveGameplayEffectsContainer::DecrementLock()
 			{
 				UE_LOG(LogGameplayEffects, Verbose, TEXT("%s: Finish PendingRemove: %s. Auth: %d"), *GetNameSafe(Owner->GetOwnerActor()), *Effect.GetDebugString(), IsNetAuthority());
 				
-				// Remove this handle from the global map
-				Effect.Handle.RemoveFromGlobalMap();
-
 				GameplayEffects_Internal.RemoveAtSwap(idx, EAllowShrinking::No);
 				ModifiedArray = true;
 				PendingRemoves--;

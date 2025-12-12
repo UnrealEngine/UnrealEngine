@@ -1220,7 +1220,8 @@ bool UAbilitySystemBlueprintLibrary::IsActiveGameplayEffectHandleValid(FActiveGa
 
 bool UAbilitySystemBlueprintLibrary::IsActiveGameplayEffectHandleActive(FActiveGameplayEffectHandle Handle)
 {
-	return Handle.IsValid() && Handle.GetOwningAbilitySystemComponent() && Handle.GetOwningAbilitySystemComponent()->GetActiveGameplayEffect(Handle) != nullptr;
+	// GetOwningAbilitySystemComponent will only return a valid pointer if the effect is still active
+	return Handle.IsValid() && Handle.GetOwningAbilitySystemComponent();
 }
 
 UAbilitySystemComponent* UAbilitySystemBlueprintLibrary::GetAbilitySystemComponentFromActiveGameplayEffectHandle(FActiveGameplayEffectHandle Handle)

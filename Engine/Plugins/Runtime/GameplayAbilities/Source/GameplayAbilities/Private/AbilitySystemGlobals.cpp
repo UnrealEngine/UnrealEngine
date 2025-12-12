@@ -694,7 +694,6 @@ void UAbilitySystemGlobals::OnPreBeginPIE(const bool bIsSimulatingInEditor)
 void UAbilitySystemGlobals::ResetCachedData()
 {
 	IGameplayCueInterface::ClearTagToFunctionMap();
-	FActiveGameplayEffectHandle::ResetGlobalHandleMap();
 }
 
 void UAbilitySystemGlobals::HandlePreLoadMap(const FWorldContext& WorldContext, const FString& MapName)

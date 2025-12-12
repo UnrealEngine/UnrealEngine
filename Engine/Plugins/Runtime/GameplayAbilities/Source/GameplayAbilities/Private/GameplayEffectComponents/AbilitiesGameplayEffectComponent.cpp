@@ -32,41 +32,44 @@ void UAbilitiesGameplayEffectComponent::AddGrantedAbilityConfig(const FGameplayA
 // Reminder: this is happening on the authority only
 void UAbilitiesGameplayEffectComponent::OnInhibitionChanged(FActiveGameplayEffectHandle ActiveGEHandle, bool bIsInhibited) const
 {
-	if (bIsInhibited)
-	{
-		RemoveAbilities(ActiveGEHandle);
-	}
-	else
-	{
-		GrantAbilities(ActiveGEHandle);
-	}
-}
-
-// Reminder: this is happening on the authority only
-void UAbilitiesGameplayEffectComponent::GrantAbilities(FActiveGameplayEffectHandle ActiveGEHandle) const
-{
 	UAbilitySystemComponent* ASC = ActiveGEHandle.GetOwningAbilitySystemComponent();
 	if (!ensure(ASC))
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("%s was passed an ActiveGEHandle %s which did not have a valid associated AbilitySystemComponent"), ANSI_TO_TCHAR(__func__), *ActiveGEHandle.ToString());
-		return;
-	}
-
-	if (ASC->bSuppressGrantAbility)
-	{
-		UE_LOG(LogGameplayEffects, Warning, TEXT("%s suppressed by %s bSuppressGrantAbility"), *GetName(), *ASC->GetName());
+		UE_LOG(LogGameplayEffects, Error, TEXT("%hs was passed an ActiveGEHandle %s which did not have a valid associated AbilitySystemComponent (is it PendingRemove?)"), __FUNCTION__, *ActiveGEHandle.ToString());
 		return;
 	}
 
 	const FActiveGameplayEffect* ActiveGE = ASC->GetActiveGameplayEffect(ActiveGEHandle);
-	if (!ActiveGE)
+	if (!ensure(ActiveGE))
 	{
-		UE_LOG(LogGameplayEffects, Warning, TEXT("ActiveGEHandle %s did not corresponds to Active Gameplay Effect on %s. This could potentially happen if you remove the GE during the application of other GE's"), *ActiveGEHandle.ToString(), *ASC->GetName());
+		UE_LOG(LogGameplayEffects, Error, TEXT("ActiveGEHandle %s did not corresponds to Active Gameplay Effect on %s. This is unexpected since GetOwningAbilitySystemComponent succeeded."), *ActiveGEHandle.ToString(), *ASC->GetName());
 		return;
 	}
-	const FGameplayEffectSpec& ActiveGESpec = ActiveGE->Spec;
 
-	const TArray<FGameplayAbilitySpec>& AllAbilities = ASC->GetActivatableAbilities();
+	if (bIsInhibited)
+	{
+		RemoveAbilities(*ASC, *ActiveGE);
+	}
+	else
+	{
+		GrantAbilities(*ASC, *ActiveGE);
+	}
+}
+
+// Reminder: this is happening on the authority only and any call to an ASC member function can invalidate ActiveGE.
+void UAbilitiesGameplayEffectComponent::GrantAbilities(UAbilitySystemComponent& ASC, const FActiveGameplayEffect& ActiveGE) const
+{
+	if (ASC.bSuppressGrantAbility)
+	{
+		UE_LOG(LogGameplayEffects, Log, TEXT("%s suppressed by %s bSuppressGrantAbility"), *GetName(), *ASC.GetName());
+		return;
+	}
+
+	// Make sure these are copies because ASC.GiveAbility could invalidate ActiveGE
+	const FGameplayEffectSpec ActiveGESpec = ActiveGE.Spec;
+	const FActiveGameplayEffectHandle ActiveGEHandle = ActiveGE.Handle;
+
+	const TArray<FGameplayAbilitySpec>& AllAbilities = ASC.GetActivatableAbilities();
 	for (const FGameplayAbilitySpecConfig& AbilityConfig : GrantAbilityConfigs)
 	{
 		// Check that we're configured
@@ -78,13 +81,13 @@ void UAbilitiesGameplayEffectComponent::GrantAbilities(FActiveGameplayEffectHand
 
 		// Only do this if we haven't assigned the ability yet! This prevents cases where stacking GEs
 		// would regrant the ability every time the stack was applied
-		const bool bAlreadyGrantedAbility = AllAbilities.ContainsByPredicate([ASC, AbilityCDO, &ActiveGEHandle](FGameplayAbilitySpec& Spec) { return Spec.Ability == AbilityCDO && Spec.GameplayEffectHandle == ActiveGEHandle; });
+		const bool bAlreadyGrantedAbility = AllAbilities.ContainsByPredicate([AbilityCDO, &ActiveGEHandle](FGameplayAbilitySpec& Spec) { return Spec.Ability == AbilityCDO && Spec.GameplayEffectHandle == ActiveGEHandle; });
 		if (bAlreadyGrantedAbility)
 		{
 			continue;
 		}
 
-		const FString ContextString = FString::Printf(TEXT("%s for %s from %s"), ANSI_TO_TCHAR(__func__), *AbilityCDO->GetName(), *GetNameSafe(ActiveGESpec.Def));
+		const FString ContextString = FString::Printf(TEXT("%hs for %s from %s"), __FUNCTION__, *AbilityCDO->GetName(), *GetNameSafe(ActiveGESpec.Def));
 		const int32 Level = static_cast<int32>(AbilityConfig.LevelScalableFloat.GetValueAtLevel(ActiveGESpec.GetLevel(), &ContextString));
 
 		// Now grant that ability to the owning actor
@@ -92,22 +95,16 @@ void UAbilitiesGameplayEffectComponent::GrantAbilities(FActiveGameplayEffectHand
 		AbilitySpec.SetByCallerTagMagnitudes = ActiveGESpec.SetByCallerTagMagnitudes;
 		AbilitySpec.GameplayEffectHandle = ActiveGEHandle;
 
-		ASC->GiveAbility(AbilitySpec);
+		ASC.GiveAbility(AbilitySpec);
 	}
 }
 
-// Reminder: this is happening on the authority only and the ActiveGEHandle can be considered 'inactive' by this time.
-void UAbilitiesGameplayEffectComponent::RemoveAbilities(FActiveGameplayEffectHandle ActiveGEHandle) const
+// Reminder: this is happening on the authority only and the ActiveGE can be considered 'inactive' (pending remove) by this time.
+// Once you do anything on the ASC, ActiveGE can become invalid -- so cache any values you need before any ASC calls.
+void UAbilitiesGameplayEffectComponent::RemoveAbilities(UAbilitySystemComponent& ASC, const FActiveGameplayEffect& ActiveGE) const
 {
-	UAbilitySystemComponent* ASC = ActiveGEHandle.GetOwningAbilitySystemComponent();
-	if (!ensure(ASC))
-	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("%s was passed an ActiveGEHandle %s which did not have a valid associated AbilitySystemComponent"), ANSI_TO_TCHAR(__func__), *ActiveGEHandle.ToString());
-		return;
-	}
-
-	FScopedAbilityListLock ScopedAbilityListLock(*ASC);
-	const TArray<const FGameplayAbilitySpec*> GrantedAbilities = ASC->FindAbilitySpecsFromGEHandle(ScopedAbilityListLock, ActiveGEHandle, EConsiderPending::All);
+	FScopedAbilityListLock ScopedAbilityListLock(ASC);
+	const TArray<const FGameplayAbilitySpec*> GrantedAbilities = ASC.FindAbilitySpecsFromGEHandle(ScopedAbilityListLock, ActiveGE.Handle, EConsiderPending::All);
 	for (const FGameplayAbilitySpecConfig& AbilityConfig : GrantAbilityConfigs)
 	{
 		// Check that we're configured
@@ -129,12 +126,12 @@ void UAbilitiesGameplayEffectComponent::RemoveAbilities(FActiveGameplayEffectHan
 		{
 			case EGameplayEffectGrantedAbilityRemovePolicy::CancelAbilityImmediately:
 			{
-				ASC->ClearAbility(AbilitySpecDef.Handle);
+				ASC.ClearAbility(AbilitySpecDef.Handle);
 				break;
 			}
 			case EGameplayEffectGrantedAbilityRemovePolicy::RemoveAbilityOnEnd:
 			{
-				ASC->SetRemoveAbilityOnEnd(AbilitySpecDef.Handle);
+				ASC.SetRemoveAbilityOnEnd(AbilitySpecDef.Handle);
 				break;
 			}
 			default:
@@ -162,11 +159,15 @@ void UAbilitiesGameplayEffectComponent::OnActiveGameplayEffectRemoved(const FGam
 	const FActiveGameplayEffect* ActiveGE = RemovalInfo.ActiveEffect;
 	if (!ensure(ActiveGE))
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("FGameplayEffectRemovalInfo::ActiveEffect was not populated in %s"), ANSI_TO_TCHAR(__func__));
+		UE_LOG(LogGameplayEffects, Error, TEXT("FGameplayEffectRemovalInfo::ActiveEffect was not populated in %hs"), __FUNCTION__);
 		return;
 	}
 
-	RemoveAbilities(ActiveGE->Handle);
+	UAbilitySystemComponent* OwningASC = RemovalInfo.OwningASC;
+	if (ensure(OwningASC))
+	{
+		RemoveAbilities(*OwningASC, *ActiveGE);
+	}
 }
 
 #if WITH_EDITOR
