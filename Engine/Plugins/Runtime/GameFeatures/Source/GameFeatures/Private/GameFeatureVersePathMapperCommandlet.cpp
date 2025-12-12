@@ -12,6 +12,7 @@
 #include "GameFeaturesSubsystemSettings.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Misc/TVariant.h"
@@ -635,7 +636,25 @@ namespace GameFeatureVersePathMapper
 					}
 					else if (ChunkIdStringOverride.Contains(ChunkOrBundle.ChunkOrBundle.Get<int32>()))
 					{
-						ChunkPattern = GetChunkPattern(NamedChunkPatternFormat, Plugin->GetName());
+						FString NamedChunkStr = Plugin->GetName();
+						
+						TSharedPtr<FJsonObject> ObjectPtr;
+						FString FileContents;
+						const FString& PluginDescriptorFilename = Plugin->GetDescriptorFileName();
+						if (FFileHelper::LoadFileToString(FileContents, *PluginDescriptorFilename))
+						{
+							TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(FileContents);
+							if (FJsonSerializer::Deserialize(Reader, ObjectPtr) && ObjectPtr.IsValid())
+							{
+								FString CookToNamePakChunk;
+								if (ObjectPtr->TryGetStringField(TEXT("CookToNamePakChunk"), CookToNamePakChunk))
+								{
+									NamedChunkStr = CookToNamePakChunk;
+								}
+							}
+						}
+						
+						ChunkPattern = GetChunkPattern(NamedChunkPatternFormat, NamedChunkStr);
 					}
 					else
 					{
