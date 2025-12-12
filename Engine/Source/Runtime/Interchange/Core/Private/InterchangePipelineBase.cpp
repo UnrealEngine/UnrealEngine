@@ -7,6 +7,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
+#include "AnalyticsEventAttribute.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangePipelineBase)
 
@@ -179,6 +180,97 @@ FName UInterchangePipelineBase::GetResultsPropertyName()
 {
 	return GET_MEMBER_NAME_CHECKED(UInterchangePipelineBase, Results);
 }
+
+bool UInterchangePipelineBase::CanAddPropertyToAnalytics(FProperty* Property) const
+{
+	if (!ensure(Property))
+	{
+		return false;
+	}
+
+	if (Property->HasAnyPropertyFlags(CPF_Transient))
+	{
+		return false;
+	}
+
+	if (Property->GetFName() == UInterchangePipelineBase::GetPropertiesStatesPropertyName())
+	{
+		return false;
+	}
+
+	if (Property->GetFName() == UInterchangePipelineBase::GetResultsPropertyName())
+	{
+		return false;
+	}
+
+#if WITH_EDITORONLY_DATA
+	FObjectProperty* SubObject = CastField<FObjectProperty>(Property);
+	UInterchangePipelineBase* SubPipeline = SubObject 
+												? Cast<UInterchangePipelineBase>(SubObject->GetObjectPropertyValue_InContainer(this)) 
+												: nullptr;
+	if (!SubPipeline && Property->GetMetaData("Category").IsEmpty())
+	{
+		//In Editor do not add property with no category
+		return false;
+	}
+#endif
+
+	return true;
+}
+
+void UInterchangePipelineBase::AddPropertyAnalytics(FProperty* Property, TArray<FAnalyticsEventAttribute>& PipelineAttributes)
+{
+	if (!ensure(Property))
+	{
+		return;
+	}
+
+	const FString PropertyName = Property->GetName();
+	constexpr int PortFlags = 0;
+
+	if (FArrayProperty* Array = CastField<FArrayProperty>(Property))
+	{
+		FScriptArrayHelper_InContainer ArrayHelper(Array, this);
+		for (int32 i = 0; i < ArrayHelper.Num(); i++)
+		{
+			FString	Buffer;
+			Array->Inner->ExportTextItem_Direct(Buffer, ArrayHelper.GetRawPtr(i), ArrayHelper.GetRawPtr(i), this, PortFlags);
+
+			PipelineAttributes.Add(FAnalyticsEventAttribute(FString::Printf(TEXT("Property%s.%s"), *GetCategoryNameForAnalytics(*Property), *PropertyName), Buffer));
+		}
+	}
+	else
+	{
+		for (int32 Index = 0; Index < Property->ArrayDim; Index++)
+		{
+			FString PropertyIndexName = PropertyName;
+			if (Property->ArrayDim != 1)
+			{
+				PropertyIndexName += TEXT("[") + FString::FromInt(Index) + TEXT("]");
+			}
+
+			FString	Value;
+			Property->ExportText_InContainer(Index, Value, this, this, this, PortFlags);
+			PipelineAttributes.Add(FAnalyticsEventAttribute(FString::Printf(TEXT("Property%s.%s"), *GetCategoryNameForAnalytics(*Property), *PropertyIndexName), Value));
+		}
+	}
+}
+
+FString UInterchangePipelineBase::GetCategoryNameForAnalytics(const FProperty& Property) const
+{
+	FString CategoryName = FString();
+
+#if WITH_EDITORONLY_DATA
+	CategoryName = Property.GetMetaData("Category");
+	CategoryName.ReplaceCharInline(TEXT('.'), TEXT('_'));
+	CategoryName.RemoveSpacesInline();
+	CategoryName = TEXT(".") + CategoryName;
+#endif
+
+	return CategoryName;
+}
+
+
 
 void UInterchangePipelineBase::LoadSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename, TMap<FName, FInterchangePipelinePropertyStates>& ParentPropertiesStates, bool bResetPreDialog, bool& bOutRequiresSaving)
 {

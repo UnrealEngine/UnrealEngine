@@ -21,6 +21,7 @@
 #include "InterchangeTaskSystem.h"
 #include "InterchangeTranslatorBase.h"
 #include "InterchangeWriterBase.h"
+#include "Misc/Guid.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Templates/Tuple.h"
 #include "UObject/GCObject.h"
@@ -38,6 +39,8 @@ class UInterchangeFactoryBaseNode;
 class UInterchangePipelineBase;
 class UInterchangePythonPipelineBase;
 class ULevel;
+
+struct FAnalyticsEventAttribute;
 
 namespace UE::Interchange
 {
@@ -229,7 +232,7 @@ namespace UE
 		class FImportAsyncHelper : protected FGCObject
 		{
 		public:
-			FImportAsyncHelper();
+			FImportAsyncHelper(const FGuid& AnalyticsID);
 
 			~FImportAsyncHelper();
 
@@ -365,6 +368,8 @@ namespace UE
 
 			mutable FCriticalSection ImportedSceneObjectsPerSourceIndexLock;
 			TMap<int32, TArray<FImportedObjectInfo>> ImportedSceneObjectsPerSourceIndex;
+
+			FGuid AnalyticsID;
 		};
 
 		/* This function takes an asset that represents a pipeline and generates a UInterchangePipelineBase asset. */
@@ -798,7 +803,7 @@ public:
 	 * Return a pointer to an FImportAsyncHelper. The pointer is deleted when ReleaseAsyncHelper is called.
 	 * @param Data - The data to pass to the different import tasks.
 	 */
-	INTERCHANGEENGINE_API TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> CreateAsyncHelper(const UE::Interchange::FImportAsyncHelperData& Data, const FImportAssetParameters& ImportAssetParameters);
+	INTERCHANGEENGINE_API TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> CreateAsyncHelper(const UE::Interchange::FImportAsyncHelperData& Data, const FImportAssetParameters& ImportAssetParameters, const FGuid& InAnalyticsID);
 
 	/** Delete the specified AsyncHelper and remove it from the array that was holding it. */
 	INTERCHANGEENGINE_API void ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper);

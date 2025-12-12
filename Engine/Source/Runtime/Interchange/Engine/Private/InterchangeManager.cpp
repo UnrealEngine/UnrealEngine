@@ -98,7 +98,7 @@ namespace UE::Interchange::Private
 #endif
 	}
 
-	void FillPipelineAnalyticData(UInterchangePipelineBase* Pipeline, const int32 UniqueId, const FString& ParentPipeline)
+	void FillPipelineAnalyticData(FAnalyticsHelper& AnalyticsHelper, UInterchangePipelineBase* Pipeline, const int32 UniqueId, const FString& ParentPipeline)
 	{
 		if (!FEngineAnalytics::IsAvailable())
 		{
@@ -116,78 +116,35 @@ namespace UE::Interchange::Private
 
 		for (FProperty* Property = Class->PropertyLink; Property; Property = Property->PropertyLinkNext)
 		{
-			if (Property->HasAnyPropertyFlags(CPF_Transient))
+			if (!Pipeline || !Pipeline->CanAddPropertyToAnalytics(Property))
 			{
 				continue;
 			}
 
-			if (Property->GetFName() == UInterchangePipelineBase::GetPropertiesStatesPropertyName())
-			{
-				continue;
-			}
-
-			if (Property->GetFName() == UInterchangePipelineBase::GetResultsPropertyName())
-			{
-				continue;
-			}
-
-			const FString PropertyName = Property->GetName();
 			FObjectProperty* SubObject = CastField<FObjectProperty>(Property);
 			UInterchangePipelineBase* SubPipeline = SubObject ? Cast<UInterchangePipelineBase>(SubObject->GetObjectPropertyValue_InContainer(Pipeline)) : nullptr;
-			//Add the category name to the key
-			FString CategoryName = FString();
-#if WITH_EDITORONLY_DATA
-			CategoryName = Property->GetMetaData("Category");
-			if (!SubPipeline && CategoryName.IsEmpty())
-			{
-				//In Editor do not add property with no category
-				continue;
-			}
-			CategoryName.ReplaceCharInline(TEXT('.'), TEXT('_'));
-			CategoryName.RemoveSpacesInline();
-			CategoryName = TEXT(".") + CategoryName;
-#endif
-
 			
-			if (FArrayProperty* Array = CastField<FArrayProperty>(Property))
-			{
-				FScriptArrayHelper_InContainer ArrayHelper(Array, Pipeline);
-				for (int32 i = 0; i < ArrayHelper.Num(); i++)
-				{
-					FString	Buffer;
-					Array->Inner->ExportTextItem_Direct(Buffer, ArrayHelper.GetRawPtr(i), ArrayHelper.GetRawPtr(i), Pipeline, PortFlags);
-					
-					PipelineAttribs.Add(FAnalyticsEventAttribute(FString::Printf(TEXT("Property%s.%s"), *CategoryName, *PropertyName), Buffer));
-				}
-			}
-			else if (SubPipeline)
+			
+			if (SubPipeline)
 			{
 				// Save the settings if the referenced pipeline is a subobject of ours
 				if (SubPipeline->IsInOuter(Pipeline))
 				{
 					//Go recursive with subObject, like if they are part of the same object
-					FillPipelineAnalyticData(SubPipeline, UniqueId, PipelineChainName);
+					FillPipelineAnalyticData(AnalyticsHelper, SubPipeline, UniqueId, PipelineChainName);
 				}
 			}
 			else
 			{
-				for (int32 Index = 0; Index < Property->ArrayDim; Index++)
-				{
-					FString PropertyIndexName = PropertyName;
-					if (Property->ArrayDim != 1)
-					{
-						PropertyIndexName += TEXT("[") + FString::FromInt(Index) + TEXT("]");
-					}
-
-					FString	Value;
-					Property->ExportText_InContainer(Index, Value, Pipeline, Pipeline, Pipeline, PortFlags);
-					PipelineAttribs.Add(FAnalyticsEventAttribute(FString::Printf(TEXT("Property%s.%s"), *CategoryName, *PropertyIndexName), Value));
-				}
+				Pipeline->AddPropertyAnalytics(Property, PipelineAttribs);
 			}
 		}
 		
-		FString EventString = "Interchange.Usage.Import.Pipeline";
-		FEngineAnalytics::GetProvider().RecordEvent(EventString, PipelineAttribs);
+		{
+			const FString PipelineEventIdentifier = "Interchange.Usage.Import.Pipeline";
+			AnalyticsHelper.SendAnalyticsImmediate(PipelineEventIdentifier, PipelineAttribs);
+		}
+		
 	}
 
 	// Json writer subclass to allow us to avoid using a SharedPtr to write basic Json.
@@ -331,9 +288,10 @@ UInterchangeBaseNodeContainer* UE::Interchange::FScopedBaseNodeContainer::GetBas
 	return ScopedBaseNodeContainerPtr.Get();
 }
 
-UE::Interchange::FImportAsyncHelper::FImportAsyncHelper()
+UE::Interchange::FImportAsyncHelper::FImportAsyncHelper(const FGuid& InAnalyticsID)
 	: AssetImportResult(MakeShared<FImportResult>())
 	, SceneImportResult(MakeShared<FImportResult>())
+	, AnalyticsID(InAnalyticsID)
 {
 	bCancel = false;
 
@@ -565,19 +523,17 @@ bool UE::Interchange::FImportAsyncHelper::IsImportingObject(UObject* Object) con
 
 void UE::Interchange::FImportAsyncHelper::SendAnalyticImportEndData()
 {
-	if (!FEngineAnalytics::IsAvailable())
+	if (bCancel || !FEngineAnalytics::IsAvailable())
 	{
 		return;
 	}
 
 	TArray<FAnalyticsEventAttribute> Attribs;
 	//Set the unique id of this import
+	Attribs.Add(FAnalyticsHelper::CreateAnalyticsIDAttribute(AnalyticsID));
 	Attribs.Add(FAnalyticsEventAttribute(TEXT("UniqueId"), UniqueId));
 	Attribs.Add(FAnalyticsEventAttribute(TEXT("IsCanceled"), bCancel));
-	if (bCancel)
-	{
-		return;
-	}
+	
 
 	const UInterchangeBaseNodeContainer* PrimaryBaseNodeContainer = BaseNodeContainers[0].Get();
 	if(const UInterchangeSourceNode* PrimarySourceNode = UInterchangeSourceNode::GetUniqueInstance(PrimaryBaseNodeContainer))
@@ -661,8 +617,10 @@ void UE::Interchange::FImportAsyncHelper::SendAnalyticImportEndData()
 		Attribs.Add(FAnalyticsEventAttribute(TEXT("ErrorTypes"), AnalyticsConvertMapToJsonFragment(ErrorTypes)));
 	}
 
-	FString EventString = "Interchange.Usage.ImportResult";
-	FEngineAnalytics::GetProvider().RecordEvent(EventString, Attribs);
+	{
+		const FString ImportResultEventIdentifier = "Interchange.Usage.ImportResult";
+		FEngineAnalytics::GetProvider().RecordEvent(ImportResultEventIdentifier, Attribs);
+	}
 }
 
 void UE::Interchange::FImportAsyncHelper::ReleaseTranslatorsSource()
@@ -1843,7 +1801,9 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	static int32 GeneratedUniqueID = 0;
 	int32 UniqueId = ++GeneratedUniqueID;
 
-	TSharedPtr<UE::Interchange::FAnalyticsHelper, ESPMode::ThreadSafe> AnalyticsHelper = MakeShared< UE::Interchange::FAnalyticsHelper, ESPMode::ThreadSafe>();
+	const FGuid AnalyticsGuid = FGuid::NewDeterministicGuid(ContentPath, static_cast<uint64>(FDateTime::UtcNow().GetTicks()));
+
+	TSharedPtr<UE::Interchange::FAnalyticsHelper, ESPMode::ThreadSafe> AnalyticsHelper = MakeShared< UE::Interchange::FAnalyticsHelper, ESPMode::ThreadSafe>(AnalyticsGuid);
 	const FString UsageImportAnalayticsId = "Interchange.Usage.Import";
 	auto PreReturn = [&AnalyticsHelper]()
 	{
@@ -2067,7 +2027,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	TaskData.DestinationName = ImportAssetParameters.DestinationName;
 	TaskData.bReplaceExisting = ImportAssetParameters.bReplaceExisting;
 
-	TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = CreateAsyncHelper(TaskData, ImportAssetParameters);
+	TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = CreateAsyncHelper(TaskData, ImportAssetParameters, AnalyticsGuid);
 	AsyncHelper->UniqueId = UniqueId;
 	AsyncHelper->bRunSynchronous = ImportAssetParameters.bRunSynchronous;
 
@@ -2180,7 +2140,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 			{
 				AsyncHelper->Pipelines.Add(Pipeline);
 				AsyncHelper->OriginalPipelines.Add(Pipeline);
-				UE::Interchange::Private::FillPipelineAnalyticData(Pipeline, UniqueId, FString());
+				UE::Interchange::Private::FillPipelineAnalyticData(*AnalyticsHelper, Pipeline, UniqueId, FString());
 			}
 		}
 	}
@@ -2454,7 +2414,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 				{
 					AsyncHelper->OriginalPipelines.Add(Pipeline);
 				}
-				UE::Interchange::Private::FillPipelineAnalyticData(Pipeline, UniqueId, FString());
+				UE::Interchange::Private::FillPipelineAnalyticData(*AnalyticsHelper, Pipeline, UniqueId, FString());
 			}
 		}
 	}
@@ -2718,9 +2678,9 @@ const UClass* UInterchangeManager::GetRegisteredFactoryClass(const UClass* Class
 	return Result;
 }
 
-TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchangeManager::CreateAsyncHelper(const UE::Interchange::FImportAsyncHelperData& Data, const FImportAssetParameters& ImportAssetParameters)
+TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> UInterchangeManager::CreateAsyncHelper(const UE::Interchange::FImportAsyncHelperData& Data, const FImportAssetParameters& ImportAssetParameters, const FGuid& InAnalyticsID)
 {
-	TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = MakeShared<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>();
+	TSharedRef<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelper = MakeShared<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe>(InAnalyticsID);
 	//Copy the task data
 	AsyncHelper->TaskData = Data;
 	

@@ -23,11 +23,14 @@
 
 #include "InterchangePipelineBase.generated.h"
 
+#define UE_API INTERCHANGECORE_API
+
 class FText;
 class UClass;
 class UInterchangeBaseNodeContainer;
 class UInterchangeResult;
 class UInterchangeSourceData;
+struct FAnalyticsEventAttribute;
 struct FFrame;
 
 UENUM(BlueprintType)
@@ -234,7 +237,7 @@ public:
 	 * FString PipelineDisplayName;
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API FString ScriptedGetPipelineDisplayName() const;
+	UE_API FString ScriptedGetPipelineDisplayName() const;
 	/** The default implementation (call if the blueprint do not have any implementation) will call the virtual ExecutePipeline */
 	FString ScriptedGetPipelineDisplayName_Implementation() const
 	{
@@ -249,7 +252,7 @@ public:
 	 * @note - the FTaskPipeline is calling this function not the virtual one that is call by the default implementation.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API void ScriptedExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath);
+	UE_API void ScriptedExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath);
 	/** The default implementation, which is called if the Blueprint does not have any implementation, calls the virtual ExecutePipeline(). */
 	void ScriptedExecutePipeline_Implementation(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath)
 	{
@@ -262,7 +265,7 @@ public:
 	 * @note - The FTaskPreCompletion task calls this function, not the virtual one that is called by the default implementation.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API void ScriptedExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& FactoryNodeKey, UObject* CreatedAsset, bool bIsAReimport);
+	UE_API void ScriptedExecutePostFactoryPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& FactoryNodeKey, UObject* CreatedAsset, bool bIsAReimport);
 	/** The default implementation, which is called if the Blueprint does not have any implementation, calls the virtual ExecutePostFactoryPipeline(). */
 	void ScriptedExecutePostFactoryPipeline_Implementation(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& FactoryNodeKey, UObject* CreatedAsset, bool bIsAReimport)
 	{
@@ -276,7 +279,7 @@ public:
 	 * @note - the FTaskPostImport calls this function not the virtual one that is call by the default implementation.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API void ScriptedExecutePostImportPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& FactoryNodeKey, UObject* CreatedAsset, bool bIsAReimport);
+	UE_API void ScriptedExecutePostImportPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& FactoryNodeKey, UObject* CreatedAsset, bool bIsAReimport);
 	/** The default implementation, which is called if the Blueprint does not have any implementation, calls the virtual ExecutePostImportPipeline(). */
 	void ScriptedExecutePostImportPipeline_Implementation(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& FactoryNodeKey, UObject* CreatedAsset, bool bIsAReimport)
 	{
@@ -290,7 +293,7 @@ public:
 	 * @note - the FTaskCompletion_GameThread calls this function not the virtual one that is call by the default implementation.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API void ScriptedExecutePostBroadcastPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& FactoryNodeKey, UObject* CreatedAsset, bool bIsAReimport);
+	UE_API void ScriptedExecutePostBroadcastPipeline(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& FactoryNodeKey, UObject* CreatedAsset, bool bIsAReimport);
 	/** The default implementation, which is called if the Blueprint does not have any implementation, calls the virtual ExecutePostBroadcastPipeline(). */
 	void ScriptedExecutePostBroadcastPipeline_Implementation(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FString& FactoryNodeKey, UObject* CreatedAsset, bool bIsAReimport)
 	{
@@ -303,7 +306,7 @@ public:
 	 * The Interchange manager calls this function, not the virtual one that is called by the default implementation.
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API void ScriptedExecuteExportPipeline(UInterchangeBaseNodeContainer* BaseNodeContainer);
+	UE_API void ScriptedExecuteExportPipeline(UInterchangeBaseNodeContainer* BaseNodeContainer);
 
 	/** The default implementation, which is called if the Blueprint does not have any implementation, calls the virtual ExecuteExportPipeline(). */
 	void ScriptedExecuteExportPipeline_Implementation(UInterchangeBaseNodeContainer* BaseNodeContainer)
@@ -333,7 +336,7 @@ public:
 	 * the Interchange framework calls this function, not the virtual one that is called by the default implementation.
 	 */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API void ScriptedSetReimportSourceIndex(UClass* ReimportObjectClass, const int32 SourceFileIndex);
+	UE_API void ScriptedSetReimportSourceIndex(UClass* ReimportObjectClass, const int32 SourceFileIndex);
 
 	/** The default implementation, which is called if the Blueprint does not have any implementation, calls the virtual SetReimportContentFromSourceIndex(). */
 	void ScriptedSetReimportSourceIndex_Implementation(UClass* ReimportObjectClass, const int32 SourceFileIndex)
@@ -353,11 +356,11 @@ public:
 		return true;
 	}
 
-	INTERCHANGECORE_API static FString GetDefaultConfigFileName();
+	UE_API static FString GetDefaultConfigFileName();
 	
-	INTERCHANGECORE_API void LoadSettings(const FName PipelineStackName, bool bResetPreDialog = false);
+	UE_API void LoadSettings(const FName PipelineStackName, bool bResetPreDialog = false);
 
-	INTERCHANGECORE_API void SaveSettings(const FName PipelineStackName);
+	UE_API void SaveSettings(const FName PipelineStackName);
 
 	/**
 	 * This function is called before we show the pipeline dialog. Pipelines that override it can change the existing settings according to the reimport type.
@@ -366,11 +369,11 @@ public:
 	 * @Note - The function will set the context of the pipeline.
 	 * @Param ContextParams - Give all the context information to the pipeline for the current import.
 	 */
-	INTERCHANGECORE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams);
-	INTERCHANGECORE_API virtual void AdjustSettingsFromCache();
+	UE_API virtual void AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams);
+	UE_API virtual void AdjustSettingsFromCache();
 
 	/** Transfer the source pipeline adjust settings to this pipeline. */
-	INTERCHANGECORE_API void TransferAdjustSettings(const UInterchangePipelineBase* SourcePipeline);
+	UE_API void TransferAdjustSettings(const UInterchangePipelineBase* SourcePipeline);
 
 	void SetShowEssentialsMode(bool bShowEssentialsModeValue)
 	{
@@ -476,31 +479,31 @@ public:
 	/**
 	 * Return a const property states pointer. Return nullptr if the property does not exist.
 	 */
-	INTERCHANGECORE_API const FInterchangePipelinePropertyStates* GetPropertyStates(const FName PropertyPath) const;
+	UE_API const FInterchangePipelinePropertyStates* GetPropertyStates(const FName PropertyPath) const;
 
 	/**
 	 * Return a mutable property states pointer. Return nullptr if the property does not exist.
 	 */
-	INTERCHANGECORE_API FInterchangePipelinePropertyStates* GetMutablePropertyStates(const FName PropertyPath);
+	UE_API FInterchangePipelinePropertyStates* GetMutablePropertyStates(const FName PropertyPath);
 
 	/**
 	 * Return true if the property has valid states, or false if no states were set for the property.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API bool DoesPropertyStatesExist(const FName PropertyPath) const;
+	UE_API bool DoesPropertyStatesExist(const FName PropertyPath) const;
 
 	/**
 	 * Return a mutable property states reference. Add the property states if it doesn't exist.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Pipeline")
-	INTERCHANGECORE_API FInterchangePipelinePropertyStates& FindOrAddPropertyStates(const FName PropertyPath);
+	UE_API FInterchangePipelinePropertyStates& FindOrAddPropertyStates(const FName PropertyPath);
 
 	/**
 	 * Return the property name of the properties states map.
 	 */
-	static INTERCHANGECORE_API FName GetPropertiesStatesPropertyName();
+	static UE_API FName GetPropertiesStatesPropertyName();
 
-	static INTERCHANGECORE_API FName GetResultsPropertyName();
+	static UE_API FName GetResultsPropertyName();
 
 	bool CanEditPropertiesStates() { return bAllowPropertyStatesEdition; }
 
@@ -536,11 +539,11 @@ public:
 	* Update/reset the TWeakObjectPtrs to point to their original TObjectPtr.
 	* Works based on Variable naming.
 	*/
-	INTERCHANGECORE_API void UpdateWeakObjectPtrs();
+	UE_API void UpdateWeakObjectPtrs();
 
 	/** Begin UObject overrides*/
-	INTERCHANGECORE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
-	INTERCHANGECORE_API virtual void Serialize(FArchive& Ar) override;
+	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void Serialize(FArchive& Ar) override;
 	/** End UObject overrides */
 
 	/*
@@ -573,11 +576,17 @@ public:
 	FSoftObjectPath OriginalPipelinePath;
 #endif
 
-	INTERCHANGECORE_API UInterchangePipelineBase* GetMostPipelineOuter() const;
+	UE_API UInterchangePipelineBase* GetMostPipelineOuter() const;
+
+	UE_API virtual bool CanAddPropertyToAnalytics(FProperty* Property) const;
+
+	UE_API virtual void AddPropertyAnalytics(FProperty* Property, TArray<FAnalyticsEventAttribute>& PipelineAttributes);
 
 protected:
 
-	INTERCHANGECORE_API virtual FString GetPipelineDisplayName() const;
+	UE_API virtual FString GetCategoryNameForAnalytics(const FProperty& Property) const;
+
+	UE_API virtual FString GetPipelineDisplayName() const;
 
 	virtual void ExecutePipeline(UInterchangeBaseNodeContainer* BaseNodeContainer, const TArray<UInterchangeSourceData*>& SourceDatas, const FString& ContentBasePath)
 	{
@@ -617,15 +626,15 @@ protected:
 	{
 	}
 
-	INTERCHANGECORE_API void LoadSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename, TMap<FName, FInterchangePipelinePropertyStates>& ParentPropertiesStates, bool bResetPreDialog, bool& bOutRequiresSaving);
+	UE_API void LoadSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename, TMap<FName, FInterchangePipelinePropertyStates>& ParentPropertiesStates, bool bResetPreDialog, bool& bOutRequiresSaving);
 
-	INTERCHANGECORE_API void SaveSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename);
+	UE_API void SaveSettingsInternal(const FName PipelineStackName, const FString& ConfigFilename);
 
 #if WITH_EDITOR
-	static INTERCHANGECORE_API void InternalToggleVisibilityPropertiesOfMetaDataValue(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, bool bDoTransientSubPipeline, const FString& MetaDataKey, const FString& MetaDataValue, const bool bVisibilityState);
-	static INTERCHANGECORE_API void HidePropertiesOfCategory(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, const FString& HideCategoryName, bool bDoTransientSubPipeline = false);
-	static INTERCHANGECORE_API void HidePropertiesOfSubCategory(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, const FString& HideSubCategoryName, bool bDoTransientSubPipeline = false);
-	static INTERCHANGECORE_API void HideProperty(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, const FName& HidePropertyName);
+	static UE_API void InternalToggleVisibilityPropertiesOfMetaDataValue(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, bool bDoTransientSubPipeline, const FString& MetaDataKey, const FString& MetaDataValue, const bool bVisibilityState);
+	static UE_API void HidePropertiesOfCategory(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, const FString& HideCategoryName, bool bDoTransientSubPipeline = false);
+	static UE_API void HidePropertiesOfSubCategory(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, const FString& HideSubCategoryName, bool bDoTransientSubPipeline = false);
+	static UE_API void HideProperty(UInterchangePipelineBase* OuterMostPipeline, UInterchangePipelineBase* Pipeline, const FName& HidePropertyName);
 #endif //WITH_EDITOR
 	
 	/**
@@ -681,3 +690,5 @@ protected:
 
 	TArray<FInterchangeConflictInfo> ConflictInfos; 
 };
+
+#undef UE_API
