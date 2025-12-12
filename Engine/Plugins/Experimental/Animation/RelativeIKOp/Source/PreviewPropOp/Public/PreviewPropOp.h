@@ -4,6 +4,7 @@
 #include "DynamicMeshBuilder.h"
 #include "Animation/BoneReference.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Retargeter/IKRetargetOps.h"
 
@@ -16,6 +17,7 @@
 struct FIKRigGoal;
 struct FKShapeElem;
 class UAnimInstance;
+class UAnimSequence;
 class UAnimSequenceBase;
 class UPhysicsAsset;
 class USkeletalMeshComponent;
@@ -35,8 +37,10 @@ struct FDebugPropDrawInfo
 
 struct FPropMeshData
 {
+	int32 PropIdx;
 	TArray<uint32> Indices;
 	TArray<FDynamicMeshVertex> Vertices;
+	TArray<FVector3f> RestVLocation;
 
 	int32 SourceAttachBoneIndex;
 	int32 TargetAttachBoneIndex;
@@ -51,7 +55,11 @@ struct FPreviewPropsData
 // #if WITH_EDITORONLY_DATA
 	// Prop mesh to preview
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
-	TObjectPtr<UStaticMesh> PropMesh;
+	TObjectPtr<UStaticMesh> PropStaticMeshAsset;
+	
+	// Prop mesh to preview
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	TObjectPtr<USkeletalMesh> PropSkeletalMeshAsset;
 
 	// Source skeletal mesh bone to attach prop to
 	UPROPERTY(EditAnywhere, Category = "Prop", meta=(ReinitializeOnEdit))
@@ -60,7 +68,36 @@ struct FPreviewPropsData
 	// Local transform of prop relative to attach bone
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
 	FTransform AttachTransform;
+	
+	// Prop mesh to anim sequence
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	TObjectPtr<UAnimSequence> PropAnimSequence;
+	
+	// Prop mesh to anim sequence start time
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	float PropAnimStartTime = 0.0f;
+	
+	// Prop mesh to anim sequence is looping
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop", meta=(ReinitializeOnEdit))
+	bool PropAnimIsLooping = true;
 // ##endif //WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+	const FMeshDescription* GetMeshDescription(int32 LodIndex) const
+	{
+		if (PropSkeletalMeshAsset != nullptr)
+		{
+			return PropSkeletalMeshAsset->GetMeshDescription(LodIndex);
+		}
+	
+		if (PropStaticMeshAsset != nullptr)
+		{
+			return PropStaticMeshAsset->GetMeshDescription(LodIndex);
+		}
+
+		return nullptr;
+	}
+#endif //WITH_EDITOR
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Preview Prop Settings"))
@@ -129,7 +166,9 @@ private:
 
 #if WITH_EDITOR
 	void UpdateAnimSeqPlayhead(UAnimInstance* SourceAnimInstance);
-	float ComputePropAnimPlayhead(float PropAnimLength, bool bLooping) const;
+	float ComputePropAnimPlayhead(float PropAnimLength, float PropAnimStartTime, bool bLooping) const;
+	
+	void GetAnimSeqFramePose(const UAnimSequenceBase* AnimSeq, double Time, TArray<FName>& OutBones, TArray<FTransform>& OutPose) const;
 	
 	static bool GetMeshVertTris(FPropMeshData& OutMeshData, const FPreviewPropsData& PreviewProp);
 	
@@ -142,6 +181,8 @@ public:
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
 	virtual bool HasDebugDrawing() override { return true; };
+	void UpdateSkinnedVertices(USkeletalMesh* SkeletalMeshAsset, FPropMeshData& PropMeshDataIn, const TArray<FMatrix44f>& RefToPoseMatrices);
+	void GetRefToAnimPoseMatrices(UAnimSequence* InAnimation, float AnimPlayhead, USkeletalMesh* SkeletalMeshAsset, TArray<FMatrix44f>& OutRefToPose) const;
 
 private:
 	// Bone transforms for prop preview
