@@ -9,7 +9,7 @@
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "HAL/FileManager.h"
-#include "HAL/LowLevelMemTracker.h"
+#include "HAL/LowLevelMemTracker.h" 
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/Runnable.h"
@@ -1462,6 +1462,7 @@ FCache::FGetToken FCache::Get(uint64 Key, FIoBuffer& OutData) const
 			else if (const FIoBuffer* Data = MemCache.Get(Key); Data != nullptr)
 			{
 				OutData = FIoBuffer(FIoBuffer::Clone, Data->Data(), Data->GetSize());
+				FOnDemandIoBackendStats::Get()->OnCacheGet(OutData.GetSize(), ECacheType::Memory);
 			}
 		}
 		else
@@ -1469,6 +1470,7 @@ FCache::FGetToken FCache::Get(uint64 Key, FIoBuffer& OutData) const
 			if (const FIoBuffer* Data = MemCache.Get(Key); Data != nullptr)
 			{
 				OutData = *Data;
+				FOnDemandIoBackendStats::Get()->OnCacheGet(OutData.GetSize(), ECacheType::Memory);
 			}
 
 			if (Partial.Key == Key)
@@ -1477,8 +1479,6 @@ FCache::FGetToken FCache::Get(uint64 Key, FIoBuffer& OutData) const
 			}
 		}
 	}
-
-	FOnDemandIoBackendStats::Get()->OnCacheGet(OutData.GetSize(), ECacheType::Memory);
 
 	return 0;
 }
