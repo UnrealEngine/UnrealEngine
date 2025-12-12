@@ -222,8 +222,6 @@ void AIAssistantWebApiMessageId::Define()
 			It("returns true when the object is identical", [this]
 				{
 					FMessageId MessageIdSame = MakeMessageId(1);
-					// Intentional self-compare in test.
-					TestTrue(TEXT("MessageId should be equal to itself"), MessageId == MessageId); //-V501
 					TestTrue(TEXT("MessageIds created with same index should be equal"),
 						MessageId == MessageIdSame);
 				});
@@ -283,9 +281,6 @@ void AIAssistantWebApiConversationId::Define()
 			It("returns true when the object is identical", [this]
 				{
 					FConversationId ConversationIdSame = MakeConversationId(1);
-					// Intentional self-compare in test.
-					TestTrue(TEXT("ConversationId should be equal to itself"),
-						ConversationId == ConversationId); //-V501
 					TestTrue(TEXT("ConversationIds with same Id should be equal"),
 						ConversationId == ConversationIdSame);
 				});
