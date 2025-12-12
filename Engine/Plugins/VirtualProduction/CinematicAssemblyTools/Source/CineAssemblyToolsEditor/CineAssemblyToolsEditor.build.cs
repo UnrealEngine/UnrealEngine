@@ -19,6 +19,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"AssetTools",
 					"CineAssemblyTools",
+					"CinematicCamera",
 					"ClassViewer",
 					"ContentBrowser",
 					"ContentBrowserData",

@@ -285,6 +285,9 @@ private:
 	/** Extends the sequencer widget's toolbar */
 	void AddSequencerToolbarExtension(FToolBarBuilder& Builder);
 
+	/** Extends the Sequencer Toolbar with custom entries for this specific Sequencer */
+	void ExtendSequencerToolbarBaseCommands(FToolBarBuilder& Builder);
+
 	/** Returns the visibility of the display rate warning toolbar widget */
 	EVisibility GetDisplayRateWarningVisibility() const;
 

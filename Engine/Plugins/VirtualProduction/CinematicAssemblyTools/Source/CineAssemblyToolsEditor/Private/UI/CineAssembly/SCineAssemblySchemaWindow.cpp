@@ -21,6 +21,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
+#include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
 #include "Sequencer/CineAssemblySchemaSpawnRegister.h"
 #include "SequencerUtilities.h"
 #include "SequencerSettings.h"
@@ -125,9 +126,9 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::BuildUI()
 	SequencerInitParams.ViewParams.UniqueName = TEXT("CineAssemblySchemaTemplateSequencer");
 
 	SequencerInitParams.ViewParams.ToolbarExtender = MakeShared<FExtender>();
+	SequencerInitParams.ViewParams.ToolbarExtender->AddToolBarExtension("BaseCommands", EExtensionHook::First, nullptr, FToolBarExtensionDelegate::CreateRaw(this, &SCineAssemblySchemaWindow::ExtendSequencerToolbarBaseCommands));
 	SequencerInitParams.ViewParams.ToolbarExtender->AddToolBarExtension("Snapping", EExtensionHook::After, nullptr, FToolBarExtensionDelegate::CreateSP(this, &SCineAssemblySchemaWindow::AddSequencerToolbarExtension));
 
-	//SequencerInitParams.HostCapabilities.bSupportsCurveEditor = true;
 	SequencerInitParams.HostCapabilities.bSupportsAddFromContentBrowser = true;
 	SequencerInitParams.HostCapabilities.bSupportsDragAndDrop = true;
 	SequencerInitParams.HostCapabilities.bSupportsSidebar = true;
@@ -1568,6 +1569,27 @@ void SCineAssemblySchemaWindow::OnActorAddedToSequencer(AActor* InActor, const F
 				FSequencerUtilities::RemoveAllBindings(Sequencer.ToSharedRef(), Proxy);
 			}));
 	}
+}
+
+void SCineAssemblySchemaWindow::ExtendSequencerToolbarBaseCommands(FToolBarBuilder& Builder)
+{
+	Builder.BeginStyleOverride("SequencerToolbar");
+
+	Builder.AddToolBarButton(
+		FUIAction(FExecuteAction::CreateLambda([this]() 
+			{
+				FCineAssemblySchemaSequencerUtilities::CreateCamera(Sequencer.ToSharedRef());
+			})),
+		"CreateCamera",
+		FText::GetEmpty(),
+		LOCTEXT("CreateCameraTooltipText", "Create a new camera and set it as the current camera cut"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.CreateCamera"),
+		EUserInterfaceActionType::Button
+	);
+
+	Builder.AddSeparator();
+
+	Builder.EndStyleOverride();
 }
 
 void SCineAssemblySchemaWindow::AddSequencerToolbarExtension(FToolBarBuilder& Builder)
