@@ -97,9 +97,6 @@ public:
 	void OnCacheSetMaxBytes(uint64 TotalSize) IAS_STATISTICS_IMPL()
 	void OnCacheSuspended(double Seconds) IAS_STATISTICS_IMPL()
 
-	// Per session
-	void OnHttpDistributedEndpointResolved() IAS_STATISTICS_IMPL()
-
 	// Per hostgroup
 	void OnHttpConnected() IAS_STATISTICS_IMPL()
 	void OnHttpDisconnected() IAS_STATISTICS_IMPL()

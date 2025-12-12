@@ -403,7 +403,6 @@ FCounterAtomicInt		GCacheRejectBytes(TEXT("Ias/CachePutRejectBytes"), TraceCount
 double					GAnalyticsStartTiming = 0.0;
 // http stats
 int64					GAppResumeCount = 0;
-bool					GHttpDistributedEndpointResolved = false;
 FCounterInt				GHttpConnectCount(TEXT("Ias/HttpConnectCount"), TraceCounterDisplayHint_None);
 FCounterInt				GHttpDisconnectCount(TEXT("Ias/HttpDisconnectCount"), TraceCounterDisplayHint_None);
 UE_IAX_COUNTER(HttpGetCount, FCounterInt);
@@ -1011,7 +1010,6 @@ void FOnDemandIoBackendStats::ReportGeneralAnalytics(TArray<FAnalyticsEventAttri
 	AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 		, TEXT("IaxTimeSpent"), TimeSpent
 		, TEXT("IasAppResumeCount"), GAppResumeCount
-		, TEXT("IasHttpDistributedEndpointResolved"), GHttpDistributedEndpointResolved
 		, TEXT("IasHttpHasEverConnected"), GHttpConnectCount.Get() > 0 // Report if the system has ever actually managed to make a connection
 	);
 
@@ -1141,7 +1139,6 @@ private:
 	{
 		// Report if the system has ever actually managed to make a connection
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
-			,TEXT("IasHttpDistributedEndpointResolved"), GHttpDistributedEndpointResolved
 			,TEXT("IasHttpHasEverConnected"), GHttpConnectCount.Get() > 0
 		);
 
@@ -1390,11 +1387,6 @@ void FOnDemandIoBackendStats::OnCacheSetMaxBytes(uint64 TotalSize)
 void FOnDemandIoBackendStats::OnCacheSuspended(double Seconds)
 {
 	GCacheSuspendedSeconds.Set(Seconds);
-}
-
-void FOnDemandIoBackendStats::OnHttpDistributedEndpointResolved()
-{
-	GHttpDistributedEndpointResolved = true;
 }
 
 void FOnDemandIoBackendStats::OnHttpConnected()
