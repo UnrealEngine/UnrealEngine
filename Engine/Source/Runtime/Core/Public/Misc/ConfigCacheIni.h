@@ -7,7 +7,6 @@
 #pragma once
 
 #include "Algo/Reverse.h"
-#include "Async/TransactionallySafeSharedMutex.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
@@ -606,9 +605,6 @@ private:
 	// if this is set, then we track changes made to sections for saving or replaying later (currently unused)
 	FConfigCommandStream* ChangeTracker = nullptr;
 	
-	// thread safety for reading while something is modifying this file
-	UE::FTransactionallySafeSharedMutex SharedMutex;
-	
 #if UE_WITH_CONFIG_TRACKING
 	mutable TRefCountPtr<UE::ConfigAccessTracking::FFile> FileAccess;
 #endif
@@ -1162,7 +1158,7 @@ public:
 	
 	// tracks runtime changes for optimal saving
 	FConfigCommandStream RuntimeChanges;
-		
+	
 	friend FArchive& operator<<(FArchive& Ar, FConfigBranch& ConfigBranch);
 	
 	/** Appends a new INI file to the SourceIniHierarchy and combines it with the current contents

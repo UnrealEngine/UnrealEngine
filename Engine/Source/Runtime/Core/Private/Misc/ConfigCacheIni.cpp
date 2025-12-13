@@ -33,8 +33,6 @@
 #include "Serialization/LargeMemoryReader.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
-#include "Async/SharedLock.h"
-#include "Async/UniqueLock.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Logging/MessageLog.h"
 #include <limits>
@@ -3442,9 +3440,6 @@ bool FConfigBranch::AddDynamicLayersToHierarchy(const TArray<FDynamicLayerInfo>&
 	{
 		SafeReload();
 	}
-	
-	// don't allow a read while modifying it here
-	UE::TUniqueLock WriteLock(InMemoryFile.SharedMutex);
 
 	static bool bDumpIniLoadInfo = FParse::Param(FCommandLine::Get(), TEXT("dumpiniloads"));
 
@@ -3602,9 +3597,6 @@ bool FConfigBranch::AddDynamicLayerStringToHierarchy(const FString& Filename, co
 	{
 		SafeReload();
 	}
-
-	// don't allow a read while modifying it here
-	UE::TUniqueLock WriteLock(InMemoryFile.SharedMutex);
 
 	bool bInsertedAtEnd = false;
 
@@ -3814,9 +3806,6 @@ void FConfigBranch::SafeUnload()
 void FConfigBranch::SafeReload()
 {
 	LLM_SCOPE(ELLMTag::ConfigSystem);
-
-	// this can modify InMemoryFile, so we need to protect it 
-	UE::TSharedLock ReadLock(InMemoryFile.SharedMutex);
 
 	double StartTime = FPlatformTime::Seconds();
 
@@ -4674,10 +4663,6 @@ bool FConfigCacheIni::GetString( const TCHAR* Section, const TCHAR* Key, FString
 	{
 		return false;
 	}
-	
-	// don't read while something may be modifying the File (generally a Branch's InMmeoryFile) 
-	UE::TSharedLock ReadLock(File->SharedMutex);
-	
 	const FConfigSection* Sec = File->FindSection( Section );
 	if( !Sec )
 	{
@@ -4706,10 +4691,6 @@ bool FConfigCacheIni::GetText( const TCHAR* Section, const TCHAR* Key, FText& Va
 	{
 		return false;
 	}
-	
-	// don't read while something may be modifying the File (generally a Branch's InMmeoryFile) 
-	UE::TSharedLock ReadLock(File->SharedMutex);
-
 	const FConfigSection* Sec = File->FindSection( Section );
 	if( !Sec )
 	{
