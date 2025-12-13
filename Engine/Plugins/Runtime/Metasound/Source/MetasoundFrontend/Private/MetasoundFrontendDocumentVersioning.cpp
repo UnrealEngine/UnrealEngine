@@ -1276,61 +1276,69 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			IDocumentBuilderRegistry::GetChecked().FinishBuilding(ClassName, AssetPath);
 		}
 
-		InMetaSound.SetInternalFlags(EInternalObjectFlags::Async);
-		FTaskData NewTaskData
-		{
-			.AssetPtr = TStrongObjectPtr<UObject>(&InMetaSound),
-			.Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, AssetId, bIsDeterministic]()
-			{
-				FTaskData TaskData;
-				{
-					FScopeLock VersionLock(&ActiveVersionCritSection);
-					if (const FTaskData* TaskEntry = ActiveVersionTaskData.Find(AssetId))
-					{
-						TaskData = *TaskEntry;
-					}
-					else
-					{
-						return;
-					}
-				}
-
-				{
-					FGCScopeGuard ScopeGuard;
-
-					if (UObject* VersioningMetaSound = TaskData.AssetPtr.Get())
-					{
-						FDocumentIDGenerator::FScopeDeterminism DeterminismScope(bIsDeterministic);
-						FMetaSoundFrontendDocumentBuilder DocBuilder(VersioningMetaSound);
-						const bool bVersionedDoc = VersionDocument(DocBuilder);
-						const bool bVersionedInterfaces = VersionInterfacesInternal(DocBuilder);
-
-						if (bVersionedDoc || bVersionedInterfaces)
-						{
-							DocBuilder.GetMetasoundAsset().SetVersionedOnLoad();
-						}
-
-						ForEachObjectWithOuter(VersioningMetaSound, [](UObject* Object)
-						{
-							if (Object->HasAnyInternalFlags(EInternalObjectFlags::Async))
-							{
-								METASOUND_VERSIONING_LOG(VeryVerbose, TEXT("Clearing object '%s' async flag (object likely generated while MetaSound versioning)"), *Object->GetName());
-								Object->ClearInternalFlags(EInternalObjectFlags::Async);
-							}
-						});
-						VersioningMetaSound->ClearInternalFlags(EInternalObjectFlags::Async);
-					}
-				}
-
-				{
-					FScopeLock VersionLock(&ActiveVersionCritSection);
-					ActiveVersionTaskData.Remove(AssetId);
-				}
-			})
-		};
-
 		{
 			FScopeLock Lock(&ActiveVersionCritSection);
+			
+			if (ActiveVersionTaskData.Contains(AssetId))
+			{
+				// Early out if an async task has already begun
+				return;
+			}
+
+			UE_LOG(LogMetaSound, Verbose, TEXT("Beginning async versioning for %s"), *AssetPath.ToString());
+			InMetaSound.SetInternalFlags(EInternalObjectFlags::Async);
+			FTaskData NewTaskData
+			{
+				.AssetPtr = TStrongObjectPtr<UObject>(&InMetaSound),
+				.Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, AssetId, bIsDeterministic]()
+				{
+					FTaskData TaskData;
+					{
+						FScopeLock VersionLock(&ActiveVersionCritSection);
+						if (const FTaskData* TaskEntry = ActiveVersionTaskData.Find(AssetId))
+						{
+							TaskData = *TaskEntry;
+						}
+						else
+						{
+							return;
+						}
+					}
+
+					{
+						FGCScopeGuard ScopeGuard;
+
+						if (UObject* VersioningMetaSound = TaskData.AssetPtr.Get())
+						{
+							FDocumentIDGenerator::FScopeDeterminism DeterminismScope(bIsDeterministic);
+							FMetaSoundFrontendDocumentBuilder DocBuilder(VersioningMetaSound);
+							const bool bVersionedDoc = VersionDocument(DocBuilder);
+							const bool bVersionedInterfaces = VersionInterfacesInternal(DocBuilder);
+
+							if (bVersionedDoc || bVersionedInterfaces)
+							{
+								DocBuilder.GetMetasoundAsset().SetVersionedOnLoad();
+							}
+
+							ForEachObjectWithOuter(VersioningMetaSound, [](UObject* Object)
+							{
+								if (Object->HasAnyInternalFlags(EInternalObjectFlags::Async))
+								{
+									METASOUND_VERSIONING_LOG(Verbose, TEXT("Clearing object '%s' async flag (object likely generated while MetaSound versioning)"), *Object->GetName());
+									Object->ClearInternalFlags(EInternalObjectFlags::Async);
+								}
+							});
+							VersioningMetaSound->ClearInternalFlags(EInternalObjectFlags::Async);
+						}
+					}
+
+					{
+						FScopeLock VersionLock(&ActiveVersionCritSection);
+						ActiveVersionTaskData.Remove(AssetId);
+					}
+				})
+			};
+
 			ActiveVersionTaskData.Add(AssetId, MoveTemp(NewTaskData));
 		}
 	}
@@ -1461,11 +1469,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 						else
 						{
+							METASOUND_VERSIONING_LOG(Verbose, TEXT("Skipping wait for %s to versioning reference in async task: no task executing"), *InMetaSound.GetFullName());
 							continue;
 						}
 					}
 
-					METASOUND_VERSIONING_LOG(VeryVerbose, TEXT("Waiting for %s to finish versioning on async task..."), *InMetaSound.GetFullName());
+					METASOUND_VERSIONING_LOG(Verbose, TEXT("Waiting for %s to finish versioning on async task..."), *InMetaSound.GetFullName());
 					TaskToWaitFor.Wait();
 				}
 			}
@@ -1495,11 +1504,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
+				METASOUND_VERSIONING_LOG(Verbose, TEXT("Skipping wait for %s to version on async task: no task executing"), *InMetaSound.GetFullName());
 				return;
 			}
 		}
 
-		METASOUND_VERSIONING_LOG(VeryVerbose, TEXT("Waiting for %s to finish versioning on async task..."), *InMetaSound.GetFullName());
+		METASOUND_VERSIONING_LOG(Verbose, TEXT("Waiting for %s to finish versioning on async task..."), *InMetaSound.GetFullName());
 		TaskToWaitFor.Wait();
 	}
 } // namespace Metasound::Frontend

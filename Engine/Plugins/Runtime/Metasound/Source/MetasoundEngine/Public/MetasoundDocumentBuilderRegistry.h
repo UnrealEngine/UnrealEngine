@@ -3,6 +3,7 @@
 
 #include "Algo/Find.h"
 #include "Async/Async.h"
+#include "CoreGlobals.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
@@ -67,6 +68,8 @@ namespace Metasound::Engine
 		template <typename BuilderClass = UMetaSoundBuilderBase>
 		BuilderClass& FindOrBeginBuilding(UObject& InMetaSoundObject, bool bIsTransacting = false) const
 		{
+			check(IsInGameThread());
+
 			if (!bIsTransacting)
 			{
 				check(InMetaSoundObject.IsAsset());
@@ -75,15 +78,15 @@ namespace Metasound::Engine
 			TScriptInterface<IMetaSoundDocumentInterface> DocInterface = &InMetaSoundObject;
 			check(DocInterface.GetObject());
 
+#if WITH_EDITORONLY_DATA
+			WaitUntilVersioningComplete(InMetaSoundObject);
+#endif // WITH_EDITORONLY_DATA
+
 			FScopeLock Lock(&BuildersCriticalSection);
 			if (UMetaSoundBuilderBase* Builder = FindBuilderObject(&InMetaSoundObject))
 			{
 				return *CastChecked<BuilderClass>(Builder);
 			}
-
-#if WITH_EDITORONLY_DATA
-			WaitUntilVersioningComplete(InMetaSoundObject);
-#endif // WITH_EDITORONLY_DATA
 
 			FNameBuilder BuilderName;
 			BuilderName.Append(InMetaSoundObject.GetName());

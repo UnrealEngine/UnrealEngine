@@ -10,6 +10,7 @@
 #include "Misc/Guid.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundTrace.h"
 
 namespace Metasound::Frontend
@@ -152,6 +153,12 @@ namespace Metasound::Frontend
 	{
 		METASOUND_LLM_SCOPE;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::StripUnusedPages);
+
+		checkf(InBuilder.GetConstDocumentChecked().Metadata.Version.Number == FVersioningManager::GetMaxDocumentVersion(),
+			TEXT("Document must be versioned prior to stripping pages. Expected %s, found %s on asset %s"), 
+			*FVersioningManager::GetMaxDocumentVersion().ToString(),
+			*InBuilder.GetConstDocumentChecked().Metadata.Version.Number.ToString(), 
+			*InBuilder.GetDebugName());
 
 		if (InTargetPages.Num() < 1)
 		{

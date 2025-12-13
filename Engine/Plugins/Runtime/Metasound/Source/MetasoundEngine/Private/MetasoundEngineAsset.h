@@ -346,7 +346,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				{
 					// Versioning asset is applied after async load of soft object
 					// references to ensure document properties are ready for versioning.
-					IMetaSoundAssetManager::GetChecked().RequestAsyncLoadReferencedAssets(InMetaSound, &ReferenceAssetClassCache);
+					UE_LOG(LogMetaSound, Display, TEXT("Delaying asset versioning due to need to async load soft references for MetaSound %s"), *InMetaSound.GetOwningAssetName());
+					IMetaSoundAssetManager::GetChecked().RequestAsyncLoadReferencedAssets(InMetaSound, &ReferenceAssetClassCache); 
 				}
 
 				// There is no way to determine if a commandlet is going to read directly from a MetaSound object
