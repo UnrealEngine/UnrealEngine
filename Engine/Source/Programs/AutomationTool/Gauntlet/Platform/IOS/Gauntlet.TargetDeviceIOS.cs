@@ -146,7 +146,7 @@ namespace Gauntlet
 		/// </summary>
 		private IOSAppInstall InstallCache = null;
 
-		public AppiumContainer AppiumContainer { get; private set; } = null;
+		private AppiumContainer AppiumContainer = null;
 
 		public TargetDeviceIOS(string InName, string InCachePath = null)
 		{
@@ -1372,12 +1372,6 @@ namespace Gauntlet
 			catch (Exception Ex)
 			{
 				Log.Error(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to move artifacts out of temp directory:\n{Exception}", Ex.Message);
-			}
-
-			AppiumContainer.Config AppiumConfig = AppiumContainer.AppiumConfig;
-			if (!Globals.Params.ParseParam("NoAppiumScreenshots") && AppiumConfig != null && AppiumConfig.ScreenshotPeriod > 0)
-			{
-				IOSDevice.AppiumContainer.StopScreenshotLoop(Path.Combine(DestinationArtifactPath, "Screenshots"));
 			}
 		}
 	}
