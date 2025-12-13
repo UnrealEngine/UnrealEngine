@@ -378,6 +378,9 @@ nginx:
 
   ## The length of the nginx backlog, bump this if you increase `net.core.somaxconn` beyond 4096
   backlog: 4096
+  
+  ## Proxy read timeout. Increase this if experiencing 504 errors during large operations.
+  readTimeout: 60s
 
   ## Liveness and readiness probes, defaults to corresponding endpoints
   ##
