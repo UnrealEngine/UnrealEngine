@@ -15,5 +15,13 @@ public class UbaVisualizer : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"UbaCommon",
 		});
+
+		if (Target.Platform == UnrealTargetPlatform.Mac)
+		{
+			PublicFrameworks.AddRange([
+				"Cocoa",
+				"AppKit"
+			]);
+		}
 	}
 }

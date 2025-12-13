@@ -100,10 +100,13 @@ public class UbaAgentTarget : TargetRules
 			{
 				Rules.Architectures.Architectures.Add(UnrealArch.Arm64);
 			}
-			string BinaryPrefix = Rules.bShouldCompileAsDLL ? "lib" : string.Empty;
-			string BinaryExt = Rules.bShouldCompileAsDLL ? ".dylib" : string.Empty;
-			BinaryName = $"{BinaryPrefix}{Rules.LaunchModuleName}{BinaryExt}";
-			Rules.OutputFile = Path.Combine(BinariesFolder, BinaryName);
+			if (Rules.LaunchModuleName != "UbaVisualizer") // Revisit this. UbaVisualizer fails packaging if name is changed
+			{
+				string BinaryPrefix = Rules.bShouldCompileAsDLL ? "lib" : string.Empty;
+				string BinaryExt = Rules.bShouldCompileAsDLL ? ".dylib" : string.Empty;
+				BinaryName = $"{BinaryPrefix}{Rules.LaunchModuleName}{BinaryExt}";
+				Rules.OutputFile = Path.Combine(BinariesFolder, BinaryName);
+			}
 			Rules.GlobalDefinitions.AddRange(new string[] {
 				"UBA_DETOURS_LIBRARY=\"libUbaDetours.dylib\"",
 				"UBA_AGENT_EXECUTABLE=\"UbaAgent\"",
