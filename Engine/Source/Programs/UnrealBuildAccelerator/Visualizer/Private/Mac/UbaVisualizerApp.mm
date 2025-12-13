@@ -1,3 +1,5 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 #import <Cocoa/Cocoa.h>
 
 #include "UbaFile.h"
