@@ -102,7 +102,8 @@ TSharedPtr<SGraphPin> FGraphPinHandle::FindInGraphPanel(const SGraphPanel& InPan
 
 
 SGraphPin::SGraphPin()
-	: GraphPinObj(nullptr)
+	: PinImageHighDetailSlot(nullptr)
+	, GraphPinObj(nullptr)
 	, PinColorModifier(FLinearColor::White)
 	, CachedNodeOffset(FVector2f::ZeroVector)
 	, Custom_Brush_Connected(nullptr)
@@ -115,6 +116,7 @@ SGraphPin::SGraphPin()
 	, bDragAndDropEnabled(true)
 	, bIsDiffHighlighted(false)
 	, bFadeConnections(false)
+	, bIsSnappingEnabled(false)
 {
 	IsEditable = true;
 
@@ -338,9 +340,7 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			.Padding(0.0f, 0.0f, InArgs._SideToSideMargin, 0.0f)
-			[
-				PinWidgetRef
-			]
+			.Expose(PinImageHighDetailSlot)
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
@@ -362,9 +362,7 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 			.AutoWidth()
 			.VAlign(VAlign_Center)
 			.Padding(InArgs._SideToSideMargin, 0.0f, 0.0f, 0.0f)
-			[
-				PinWidgetRef
-			];
+			.Expose(PinImageHighDetailSlot);
 	}
 
 	// Set up a hover for pins that is tinted the color of the pin.
@@ -380,11 +378,7 @@ void SGraphPin::Construct(const FArguments& InArgs, UEdGraphPin* InPin)
 			[
 				SAssignNew(PinNameLODBranchNode, SLevelOfDetailBranchNode)
 				.UseLowDetailSlot(this, &SGraphPin::UseLowDetailPinNames)
-				.LowDetail()
-				[
-					//@TODO: Try creating a pin-colored line replacement that doesn't measure text / call delegates but still renders
-					PinWidgetRef
-				]
+				.OnGetActiveDetailSlotContent(this, &SGraphPin::OnGetActiveDetailSlotContent)
 				.HighDetail()
 				[
 					PinContent.ToSharedRef()
@@ -425,7 +419,7 @@ void SGraphPin::RefreshLOD()
 
 void SGraphPin::SetIsEditable(TAttribute<bool> InIsEditable)
 {
-	IsEditable = InIsEditable;
+	IsEditable = MoveTemp(InIsEditable);
 }
 
 FReply SGraphPin::OnPinMouseDown( const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent )
@@ -1510,6 +1504,37 @@ bool SGraphPin::UseLowDetailPinNames() const
 		}
 	}
 	return false;
+}
+
+TSharedRef<SWidget> SGraphPin::OnGetActiveDetailSlotContent(bool bChangedToHighDetail) const
+{
+	if (PinImage)
+	{
+		// Here, we need to make sure we detach PinImage before setting it into the other slot
+		PinImage->ConditionallyDetatchParentWidget(PinImage->GetParentWidget().Get());
+
+		if (bChangedToHighDetail)
+		{
+			if (const TSharedPtr<SHorizontalBox> RowWidget = FullPinHorizontalRowWidget.Pin())
+			{
+				for (int32 i = 0; i < RowWidget->GetChildren()->NumSlot(); ++i)
+				{
+					if (&RowWidget->GetSlot(i) == PinImageHighDetailSlot)
+					{
+						RowWidget->GetSlot(i).AttachWidget(PinImage.ToSharedRef());
+						break;
+					}
+				}
+				return RowWidget.ToSharedRef();
+			}
+		}
+		else
+		{
+			return PinImage.ToSharedRef();
+		}
+	}
+
+	return SNullWidget::NullWidget;
 }
 
 EVisibility SGraphPin::GetPinVisiblity() const
