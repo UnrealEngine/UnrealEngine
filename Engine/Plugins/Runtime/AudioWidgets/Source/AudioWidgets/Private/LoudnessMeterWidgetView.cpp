@@ -11,6 +11,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Permutations.h"
 #include "SAudioMeterWidget.h"
+#include "SDragReorderableTileView.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Colors/SColorPicker.h"
@@ -18,7 +19,6 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSpacer.h"
-#include "Widgets/Views/STileView.h"
 
 #include <limits>
 
@@ -253,41 +253,33 @@ namespace AudioWidgets
 
 		DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnMakeTileInnerContent, FLoudnessMetricRef);
 
-		class SLoudnessMetricTileView;
-
 		/**
 		 * Represents a loudness metric that is being dragged from a given source tile view.
 		 * A decorator renders the content of the tile, with a rounded border selection highlight.
 		 */
-		class FLoudnessValueDragDropOp : public FDragDropOperation
+		class FLoudnessValueDragDropOp : public TItemDragDropOperation<FLoudnessMetricRef, FLoudnessValueDragDropOp>
 		{
 		public:
-			DRAG_DROP_OPERATOR_TYPE(FLoudnessValueDragDropOp, FDragDropOperation)
+			using Base = TItemDragDropOperation<FLoudnessMetricRef, FLoudnessValueDragDropOp>;
 
-			FLoudnessValueDragDropOp(TSharedRef<SLoudnessMetricTileView> InSourceTileView, FLoudnessMetricRef InLoudnessMetric, FOnMakeTileInnerContent InOnMakeTileInnerContent)
-				: WeakSourceTileView(InSourceTileView.ToWeakPtr())
+			DRAG_DROP_OPERATOR_TYPE(FLoudnessValueDragDropOp, Base)
+
+			FLoudnessValueDragDropOp(TSharedRef<Base::STileViewType> InSourceTileView, FLoudnessMetricRef InLoudnessMetric, FOnMakeTileInnerContent InOnMakeTileInnerContent)
+				: Base(InSourceTileView)
 				, LoudnessMetric(InLoudnessMetric)
 				, OnMakeTileInnerContent(InOnMakeTileInnerContent)
 			{
 				Construct();
 			}
 
-			virtual FCursorReply OnCursorQuery() override;
 			virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
 
-			TSharedPtr<SLoudnessMetricTileView> GetSourceTileView() const { return WeakSourceTileView.Pin(); }
-			FLoudnessMetricRef GetLoudnessMetric() const { return LoudnessMetric; }
+			virtual const FLoudnessMetricRef& GetItem() const final { return LoudnessMetric; }
 
 		private:
-			const TWeakPtr<SLoudnessMetricTileView> WeakSourceTileView;
 			const FLoudnessMetricRef LoudnessMetric;
 			const FOnMakeTileInnerContent OnMakeTileInnerContent;
 		};
-
-		FCursorReply FLoudnessValueDragDropOp::OnCursorQuery()
-		{
-			return FCursorReply::Cursor(EMouseCursor::GrabHand);
-		}
 
 		TSharedPtr<SWidget> FLoudnessValueDragDropOp::GetDefaultDecorator() const
 		{
@@ -319,16 +311,40 @@ namespace AudioWidgets
 				];
 		}
 
+		/**
+		 * Delegate adapter to execute the necessary delegate to show or hide the numeric value of the given loudness metric.
+		 */
+		void SetShowLoudnessMetricValue(const FLoudnessMetricRef& LoudnessMetric, bool bShowValue)
+		{
+			if (LoudnessMetric->bShowValue.Get() != bShowValue)
+			{
+				LoudnessMetric->OnShowValueToggleRequested.ExecuteIfBound();
+			}
+		}
+
+		/**
+		 * Delegate adapter to execute the necessary delegate to show or hide the meter for the given loudness metric.
+		 */
+		void SetShowLoudnessMetricMeter(const FLoudnessMetricRef& LoudnessMetric, bool bShowMeter)
+		{
+			if (LoudnessMetric->bShowMeter.Get() != bShowMeter)
+			{
+				LoudnessMetric->OnShowMeterToggleRequested.ExecuteIfBound();
+			}
+		}
 
 		/**
 		 * TileView widget for displaying an observable collection of loudness metrics.
+		 * Dropping of a dragged loudness metric onto the tile view is supported if the tile view is currently empty.
 		 */
-		class SLoudnessMetricTileView : public STileView<FLoudnessMetricRef>
+		class SLoudnessMetricTileView : public SDragReorderableTileView<FLoudnessValueDragDropOp>
 		{
 		public:
-			void Construct(const FArguments& InArgs, FOnMakeTileInnerContent InOnMakeTileInnerContent)
+			using Base = SDragReorderableTileView<FLoudnessValueDragDropOp>;
+
+			void Construct(const Base::FArguments& InArgs, FOnMakeTileInnerContent InOnMakeTileInnerContent, FOnSetShowItem InOnSetShowItem, FOnReorderItems InOnReorderItems)
 			{
-				STileView<FLoudnessMetricRef>::Construct(InArgs);
+				Base::Construct(InArgs, InOnSetShowItem, InOnReorderItems);
 
 				OnMakeTileInnerContent = InOnMakeTileInnerContent;
 			}
@@ -338,17 +354,45 @@ namespace AudioWidgets
 				return (OnMakeTileInnerContent.IsBound()) ? OnMakeTileInnerContent.Execute(LoudnessMetric) : SNullWidget::NullWidget;
 			}
 
+			virtual TSharedPtr<FLoudnessValueDragDropOp> CreateDragDropOperation() override
+			{
+				ensure(GetSelectionMode() == ESelectionMode::Single);
+				if (FLoudnessMetricRef* SelectedItem = SelectedItems.FindArbitraryElement()) // As we are using ESelectionMode::Single an arbitrary element is the only element.
+				{
+					TSharedRef<FLoudnessValueDragDropOp> DragDropOperation = MakeShared<FLoudnessValueDragDropOp>(SharedThis(this), *SelectedItem, OnMakeTileInnerContent);
+
+					// Hold a weak pointer to maintain awareness of whether a tile is currently being dragged:
+					WeakDragDropOperation = DragDropOperation;
+
+					return DragDropOperation;
+				}
+				return nullptr;
+			}
+
+			bool HasDragDropOperation() const { return WeakDragDropOperation.IsValid(); }
+
 		private:
 			FOnMakeTileInnerContent OnMakeTileInnerContent;
+			TWeakPtr<FDragDropOperation> WeakDragDropOperation;
 		};
 
 
 		/**
-		 * Tile widget for a single loudness metric.
+		 * Tile widget for a single loudness metric. Dragging and dropping tiles is supported.
 		 */
-		class SLoudnessMetricTile : public STableRow<FLoudnessMetricRef>
+		class SLoudnessMetricTile : public SDragReorderableTile<FLoudnessValueDragDropOp>
 		{
 		public:
+			const FSlateBrush* GetHoveredBorder() const
+			{
+				if (IsHovered())
+				{
+					static const FSlateRoundedBoxBrush RoundedHoverBrush(FStyleColors::Hover, 4.0f);
+					return &RoundedHoverBrush;
+				}
+				return nullptr;
+			}
+
 			FLinearColor GetOverlayColor() const
 			{
 				if (IsBeingDragged())
@@ -357,11 +401,6 @@ namespace AudioWidgets
 				}
 				return FLinearColor::Transparent;
 			}
-
-			bool IsBeingDragged() const { return WeakDragDropOperation.IsValid(); }
-
-		private:
-			TWeakPtr<FDragDropOperation> WeakDragDropOperation; // Will be set when a drag is detected.
 		};
 
 
@@ -433,13 +472,18 @@ namespace AudioWidgets
 				[
 					SNew(SBox)
 						.VAlign(EVerticalAlignment::VAlign_Center)
-						.Padding(4.0f)
+						.Padding(3.0f)
 						[
 							SNew(SBorder)
-								.BorderImage(&RoundedPanelBrush)
-								.Padding(0.0f, 8.0f)
+								.BorderImage(TileWidget, &SLoudnessMetricTile::GetHoveredBorder)
+								.Padding(1.0f)
 								[
-									OwnerTileView->MakeTileInnerContent(InItem)
+									SNew(SBorder)
+										.BorderImage(&RoundedPanelBrush)
+										.Padding(0.0f, 8.0f)
+										[
+											OwnerTileView->MakeTileInnerContent(InItem)
+										]
 								]
 						]
 				]
@@ -678,21 +722,19 @@ namespace AudioWidgets
 		MetersCollectionView->RefreshVisibleItems();
 
 		const auto GetTimerPanelVisibility = [bIsVisible = TimerPanelParams.bIsVisible]() { return (bIsVisible.Get()) ? EVisibility::Visible : EVisibility::Collapsed; };
-		const TAttribute<EVisibility> GetNumericValuesPanelVisibility = TAttribute<EVisibility>::CreateSPLambda(ValuesCollectionView, [&InValuesCollectionView = ValuesCollectionView.Get()]()
-			{
-				return (InValuesCollectionView.HasVisibleItems()) ? EVisibility::Visible : EVisibility::Collapsed;
-			});
 
 		constexpr float MeterWidth = 79.0f;
 		constexpr float MeterMinHeight = 160.0f;
 
 		TSharedRef<SLoudnessMetricTileView> MeterTileView = SNew(SLoudnessMetricTileView,
-				FOnMakeTileInnerContent::CreateStatic(&MakeMeterTileInnerContent, LoudnessScaleParams))
+				FOnMakeTileInnerContent::CreateStatic(&MakeMeterTileInnerContent, LoudnessScaleParams),
+				SLoudnessMetricTileView::FOnSetShowItem::CreateStatic(&SetShowLoudnessMetricMeter),
+				SLoudnessMetricTileView::FOnReorderItems::CreateSP(MetersCollectionView, &FLoudnessMetricCollectionView::DraggedItemReorder))
 			.OnGenerateTile_Static(&MakeMeterValueTileWidget)
 			.ListItemsSource(MetersCollectionView->GetVisibleItems())
 			.ItemWidth(MeterWidth)
 			.ItemAlignment(EListItemAlignment::CenterAligned)
-			.SelectionMode(ESelectionMode::None)
+			.SelectionMode(ESelectionMode::Single)
 			.ScrollbarVisibility(EVisibility::Collapsed);
 
 		MeterTileView->SetItemHeight(TAttribute<float>::CreateLambda([&TileView = *MeterTileView]()
@@ -704,6 +746,20 @@ namespace AudioWidgets
 				const int32 HeightDivisor = FMath::Max(1, NumLines);
 				return FMath::Max(PanelSize.Y / HeightDivisor, MeterMinHeight);
 			}));
+
+		const TAttribute<EVisibility> GetNumericValuesPanelVisibility = TAttribute<EVisibility>::CreateSPLambda(ValuesCollectionView,
+			[&InValuesCollectionView = ValuesCollectionView.Get(), MeterTileViewWeak = MeterTileView.ToWeakPtr()]()
+			{
+				if (TSharedPtr<SLoudnessMetricTileView> PinnedMeterTileView = MeterTileViewWeak.Pin())
+				{
+					if (PinnedMeterTileView->HasDragDropOperation())
+					{
+						// Never hide the numeric values panel if a meter is being dragged so that the meter can be dropped onto it.
+						return EVisibility::Visible;
+					}
+				}
+				return (InValuesCollectionView.HasVisibleItems()) ? EVisibility::Visible : EVisibility::Collapsed;
+			});
 
 		return SNew(SBorder)
 			.Padding(0.0f)
@@ -775,14 +831,16 @@ namespace AudioWidgets
 					.AutoHeight()
 					[
 						SNew(SLoudnessMetricTileView,
-								FOnMakeTileInnerContent::CreateStatic(&MakeValueTileInnerContent, LoudnessScaleParams))
+								FOnMakeTileInnerContent::CreateStatic(&MakeValueTileInnerContent, LoudnessScaleParams),
+								SLoudnessMetricTileView::FOnSetShowItem::CreateStatic(&SetShowLoudnessMetricValue),
+								SLoudnessMetricTileView::FOnReorderItems::CreateSP(ValuesCollectionView, &FLoudnessMetricCollectionView::DraggedItemReorder))
 							.Visibility(GetNumericValuesPanelVisibility)
 							.OnGenerateTile_Static(&MakeNumericValueTileWidget)
 							.ListItemsSource(ValuesCollectionView->GetVisibleItems())
 							.ItemHeight(60.0f)
 							.ItemWidth(60.0f)
 							.ItemAlignment(EListItemAlignment::CenterAligned)
-							.SelectionMode(ESelectionMode::None)
+							.SelectionMode(ESelectionMode::Single)
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()
@@ -865,6 +923,41 @@ namespace AudioWidgets
 			{
 				VisibleItems->RemoveAt(Index);
 				VisibleItems->EmplaceAt(Index, LoudnessMetricRef);
+			}
+		}
+	}
+
+	void FLoudnessMeterWidgetView::FLoudnessMetricCollectionView::DraggedItemReorder(const FLoudnessMetricRef& ItemDroppedOnto, bool bInsertAfter, const FLoudnessMetricRef& DragDropItem)
+	{
+		// Find the given items in the array of all loudness metrics (these are unchanging indexes that uniquely identify the loudness metrics):
+		const int32 DroppedOntoLoudnessMetricIndex = LoudnessMetrics->Find(ItemDroppedOnto);
+		const int32 DragDropLoudnessMetricIndex = LoudnessMetrics->Find(DragDropItem);
+		if (ensure(DroppedOntoLoudnessMetricIndex != INDEX_NONE && DragDropLoudnessMetricIndex != INDEX_NONE && DragDropLoudnessMetricIndex != DroppedOntoLoudnessMetricIndex))
+		{
+			// We get the current PermutationArray and then modify it as required.
+			const uint64 CurrentPermutationIndex = DisplayOrderParams.PermutationIndex.Get();
+			TArray<uint8> PermutationArray = GetPermutationArray(CurrentPermutationIndex, LoudnessMetrics->Num());
+
+			// Remove dragged item from current position:
+			PermutationArray.Remove(DragDropLoudnessMetricIndex);
+
+			const int32 DroppedOntoPosition = PermutationArray.Find(DroppedOntoLoudnessMetricIndex);
+			if (ensure(DroppedOntoPosition != INDEX_NONE))
+			{
+				// Place dragged item at new position:
+				const int32 InsertPosition = bInsertAfter ? DroppedOntoPosition + 1 : DroppedOntoPosition;
+				PermutationArray.EmplaceAt(InsertPosition, DragDropLoudnessMetricIndex);
+
+				// Get the new permutation index with the reordering applied:
+				const uint64 NewPermutationIndex = GetPermutationIndex(PermutationArray);
+				if (NewPermutationIndex != CurrentPermutationIndex && DisplayOrderParams.OnPermutationChanged.IsBound())
+				{
+					// Raise request to change ordering with new PermutationIndex:
+					DisplayOrderParams.OnPermutationChanged.Execute(NewPermutationIndex);
+
+					// Proactive refresh:
+					RefreshVisibleItems();
+				}
 			}
 		}
 	}

@@ -98,6 +98,8 @@ namespace AudioWidgets
 			TSharedRef<FLoudnessMetricRefArray> GetVisibleItems() { return VisibleItems; }
 			bool HasVisibleItems() const { return !VisibleItems->IsEmpty(); }
 
+			void DraggedItemReorder(const FLoudnessMetricRef& ItemDroppedOnto, bool bInsertAfter, const FLoudnessMetricRef& DragDropItem);
+
 		private:
 			static uint64 GetPermutationIndex(TArrayView<uint8> PermutationArray);
 			static TArray<uint8> GetPermutationArray(uint64 PermutationIndex, uint8 NumValues);
