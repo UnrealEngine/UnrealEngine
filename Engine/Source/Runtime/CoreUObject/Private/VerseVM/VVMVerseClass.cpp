@@ -574,6 +574,13 @@ enum ETraverseSubobjectsFlag : uint32
 };
 
 void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty* RefProperty, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags);
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+AUTORTFM_DISABLE bool TraverseValueInternal(
+	Verse::FAllocationContext Context, bool bTransactional,
+	UObject* InObject, Verse::VValue Value, const FString& PropName, const FString& Prefix, int32 Index,
+	ETraverseSubobjectsFlag Flags, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation);
+#endif
 } // namespace VerseClassPrivate
 
 #if WITH_EDITORONLY_DATA
@@ -589,12 +596,19 @@ void UVerseClass::SerializeDefaultObject(UObject* Object, FStructuredArchive::FS
 	TrackDefaultInitializedProperties(Object);
 }
 
-static void TrackDefaultInitializedPropertiesInSubobject(UObject* Subobject, const UObject* CDO)
+struct FInitializedPropertyVisitor
 {
 	// Keep track of visited property-owner pairs to avoid referencing cycles.
 	TSet<TTuple<const FProperty*, void*>> VisitedPropOwners;
+	const UObject* CDO;
 
-	Subobject->GetClass()->Visit(Subobject, [&VisitedPropOwners, &CDO](const FPropertyVisitorContext& Context) -> EPropertyVisitorControlFlow {
+	FInitializedPropertyVisitor(const UObject* InCDO)
+		: CDO(InCDO)
+	{
+	}
+
+	EPropertyVisitorControlFlow operator()(const FPropertyVisitorContext& Context)
+	{
 		const FPropertyVisitorPath& PropertyPath = Context.Path;
 		const FPropertyVisitorData& Data = Context.Data;
 		const FProperty* Property = PropertyPath.Top().Property;
@@ -631,13 +645,25 @@ static void TrackDefaultInitializedPropertiesInSubobject(UObject* Subobject, con
 
 		if (bIsInCDO)
 		{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+			if (const FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(Property))
+			{
+				VerseProperty->VisitProperties(Context, *this);
+			}
+#endif
 			return EPropertyVisitorControlFlow::StepInto;
 		}
 		else
 		{
 			return EPropertyVisitorControlFlow::StepOver;
 		}
-	});
+	}
+};
+
+static void TrackDefaultInitializedPropertiesInSubobject(UObject* Subobject, const UObject* CDO)
+{
+	FInitializedPropertyVisitor Visitor(CDO);
+	Subobject->GetClass()->Visit(Subobject, Visitor);
 }
 
 void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
@@ -688,6 +714,24 @@ void UVerseClass::TrackDefaultInitializedProperties(void* DefaultData) const
 	}
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void UVerseClass::TrackDefaultInitializedPropertiesOfGlobalField(
+	Verse::FAllocationContext Context,
+	UObject* Module,
+	Verse::VValue Value)
+{
+	VerseClassPrivate::TraverseValueInternal(
+		Context,
+		false,
+		Module,
+		Value,
+		FString(),
+		FString(),
+		0,
+		VerseClassPrivate::ETraverseSubobjectsFlag::NoNameGeneration,
+		[Module](UObject* Obj, const FString& Name) { TrackDefaultInitializedPropertiesInSubobject(Obj, Module); });
+}
+#endif
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -955,13 +999,6 @@ void RenameSubobject(UObject* Subobject, const FString& InName)
 }
 
 void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, UStruct* Struct, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags = ETraverseSubobjectsFlag::None);
-
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-AUTORTFM_DISABLE bool TraverseValueInternal(
-	Verse::FAllocationContext Context, bool bTransactional,
-	UObject* InObject, Verse::VValue Value, const FString& PropName, const FString& Prefix, int32 Index,
-	ETraverseSubobjectsFlag Flags, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation);
-#endif
 
 void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty* RefProperty, const FString& Prefix, const TFunctionRef<void(UObject* /*Subobject*/, const FString& /*CanonicalSubobjectName*/)> Operation, ETraverseSubobjectsFlag Flags)
 {
@@ -1282,15 +1319,17 @@ void UVerseClass::RenameDefaultSubobjects(UObject* InObject)
 	});
 }
 
-#if WITH_VERSE_VM
-AUTORTFM_DISABLE void UVerseClass::RenameSubobjectsOfGlobalField(Verse::FAllocationContext Context,
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+void UVerseClass::RenameSubobjectsOfGlobalField(
+	Verse::FAllocationContext Context,
 	UObject* Module,
 	const FString& GlobalFieldName,
 	Verse::VValue Value)
 {
 	check(Module);
 	check(!GlobalFieldName.IsEmpty());
-	VerseClassPrivate::TraverseValueInternal(Context,
+	VerseClassPrivate::TraverseValueInternal(
+		Context,
 		false,
 		Module,
 		Value,

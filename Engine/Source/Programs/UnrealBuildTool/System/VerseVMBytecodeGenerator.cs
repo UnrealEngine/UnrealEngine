@@ -1189,14 +1189,6 @@ namespace UnrealBuildTool
 				.Arg("Object", Role.Use)
 				.Arg("ConstructedToken", Role.Use)
 				.Suspends();
-			Inst("BeginModule")
-				.Arg("Dest", Role.UnifyDef)
-				.Arg("ModuleName", Role.Immediate, Arity.Fixed, "VUniqueString");
-			Inst("EndModule");
-			Inst("RenameSubobjectsOfGlobalField")
-				.Arg("FieldName", Role.Immediate, Arity.Fixed, "VUniqueString")
-				.Arg("Value", Role.Use)
-				.Suspends();
 			Inst("RequireConcreteDefaultField")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Object", Role.Use)
@@ -1208,6 +1200,15 @@ namespace UnrealBuildTool
 				.Arg("Outgoing", Role.UnifyDef)
 				.Arg("Incoming", Role.UnifyDef)
 				.Arg("Source", Role.Use)
+				.Suspends();
+			Inst("BeginModule")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("ModuleName", Role.Immediate, Arity.Fixed, "VUniqueString");
+			Inst("EndModule")
+				.Arg("Module", Role.Use);
+			Inst("EndModuleData")
+				.Arg("FieldName", Role.Immediate, Arity.Fixed, "VUniqueString")
+				.Arg("Value", Role.Use)
 				.Suspends();
 
 			string[] NewObjectOps = ["NewObject", "NewObjectICClass"];

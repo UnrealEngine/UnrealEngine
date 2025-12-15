@@ -204,6 +204,9 @@ public:
 	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
 
+	// Like FProperty::Visit, but not an override because this can easily cause stack overflows on cycles in unsuspecting callers.
+	COREUOBJECT_API void VisitProperties(const FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext&)> InFunc) const;
+
 	COREUOBJECT_API virtual void PostDuplicate(const FField& InField) override;
 
 #if WITH_EDITORONLY_DATA

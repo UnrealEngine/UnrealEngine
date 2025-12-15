@@ -3333,6 +3333,27 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
+	FOpResult EndModuleDataImpl(OpType& Op)
+	{
+		const VValue Operand = GetOperand(Op.Value);
+
+		// TODO: this REQUIRE_CONCRETE call is too shallow; it'll miss nonconcrete subexpressions in
+		//       Operand
+		REQUIRE_CONCRETE(Operand);
+
+		UObject* Module = FInstantiationScope::Context.Outer;
+		VUniqueString& FieldName = *Op.FieldName.Get();
+
+#if WITH_EDITORONLY_DATA
+		UVerseClass::TrackDefaultInitializedPropertiesOfGlobalField(Context, Module, Operand);
+#endif
+
+		UVerseClass::RenameSubobjectsOfGlobalField(Context, Module, FString(FieldName.AsStringView()), Operand);
+
+		return FOpResult{FOpResult::Return};
+	}
+
+	template <typename OpType>
 	FOpResult LoadConstructorImpl(OpType& Op)
 	{
 		VValue ClassOperand = GetOperand(Op.Class);
@@ -4423,25 +4444,6 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 
 	template <typename OpType>
-	FOpResult RenameSubobjectsOfGlobalFieldImpl(OpType& Op)
-	{
-		const VValue Operand = GetOperand(Op.Value);
-
-		// TODO: this REQUIRE_CONCRETE call is too shallow; it'll miss nonconcrete subexpressions in
-		//       Operand
-		REQUIRE_CONCRETE(Operand);
-
-		VUniqueString& FieldName = *Op.FieldName.Get();
-		UVerseClass::RenameSubobjectsOfGlobalField(
-			Context,
-			FInstantiationScope::Context.Outer,
-			FString::Printf(TEXT("%hs"), *FUtf8String{FieldName.AsStringView()}),
-			Operand);
-
-		return FOpResult{FOpResult::Return};
-	}
-
-	template <typename OpType>
 	FOpResult BeginProfileBlockImpl(OpType& Op)
 	{
 		DEF(Op.Dest, VInt(Context, BitCast<int64>(FPlatformTime::Cycles64())));
@@ -5106,6 +5108,7 @@ class AUTORTFM_DISABLE FInterpreter
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(ConstructNativeDefaultObject, AwaitPC, BatchedRefs)
 	OP(RequireConcreteDefaultField)
 	OP(MoveConcreteDefaultObject)
+	OP(EndModuleData)
 
 	// NOTE: These two instructions must run in the same FInterpreter as each other, because they push+pop InstantiationContext.
 	// This is currently the case because CallWithSelf requires a concrete Self.
@@ -5204,9 +5207,14 @@ class AUTORTFM_DISABLE FInterpreter
 	{
 		V_DIE_IF(InstantiationContext.IsEmpty());
 		InstantiationContext.RemoveAt(InstantiationContext.Num() - 1);
+
+		VValue ModuleOperand = GetOperand(Op.Module);
+		UClass* Module = CastChecked<UClass>(ModuleOperand.ExtractUObject());
+		UObject* ModuleCDO = Module->GetDefaultObject();
+
+		FOverridableManager::Get().Disable(ModuleCDO, /*bPropagateToSubObjects*/ true);
 	}
 	END_OP_CASE(EndModule)
-	OP(RenameSubobjectsOfGlobalField)
 
 	OP(LoadConstructor)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl, AwaitPC, BatchedRefs)
@@ -6004,9 +6012,9 @@ class AUTORTFM_DISABLE FInterpreter
 						OP(BindNativeClass)
 						OP_IMPL_CAPTURES_EFFECT_TOKENS(ConstructNativeDefaultObject, Op.AwaitPC, Op.BatchedRefs.Get())
 						OP(EndDefaultConstructor)
-						OP(RenameSubobjectsOfGlobalField)
 						OP(RequireConcreteDefaultField)
 						OP(MoveConcreteDefaultObject)
+						OP(EndModuleData)
 
 						OP(LoadConstructor)
 						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl, Op.AwaitPC, Op.BatchedRefs.Get())

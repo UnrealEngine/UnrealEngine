@@ -187,6 +187,13 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	UE_INTERNAL COREUOBJECT_API virtual void TrackDefaultInitializedProperties(void* DefaultData) const override;
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	AUTORTFM_DISABLE COREUOBJECT_API static void TrackDefaultInitializedPropertiesOfGlobalField(
+		Verse::FAllocationContext Context,
+		UObject* Module,
+		Verse::VValue Value);
+#endif
 #endif
 
 private:
@@ -344,7 +351,8 @@ public:
 	// used to rename "subobjects" of module-scope globals so that the serialization system across
 	// the server/cooker/editor refers to these objects using consistent names. (this is the
 	// module-scope vvm analogue of RenameDefaultSubobjects.)
-	AUTORTFM_DISABLE COREUOBJECT_API static void RenameSubobjectsOfGlobalField(Verse::FAllocationContext Context,
+	AUTORTFM_DISABLE COREUOBJECT_API static void RenameSubobjectsOfGlobalField(
+		Verse::FAllocationContext Context,
 		UObject* Module,
 		const FString& GlobalFieldName,
 		Verse::VValue Value);
