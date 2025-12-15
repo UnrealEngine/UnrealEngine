@@ -228,7 +228,7 @@ void FConsoleSlateDebuggerPassBase::HandlePaintDebugInfo(const FPaintArgs& InArg
 		if (TSharedPtr<const SWidget> Widget = WidgetInfo.Widget.Pin())
 		{
 			// Skip the widget if collapsed or not in a window anymore (ex: in an unactive tab)
-			if (Widget->GetProxyHandle().GetWidgetVisibility(Widget.Get()).IsCollapsed() || !FSlateApplicationBase::Get().FindWidgetWindow(Widget.ToSharedRef()))
+			if (!Widget->GetProxyHandle().GetWidgetVisibility(Widget.Get()).IsVisible() || !FSlateApplicationBase::Get().FindWidgetWindow(Widget.ToSharedRef()))
 			{
 				continue;
 			}
