@@ -21,22 +21,22 @@ namespace uba
     public:
         struct PaintContextMac : PaintContext
         {
-			virtual RECT GetClientRect()
+			virtual SIZE GetClientSize() override
             {
-                return clientRect;
+                return clientSize;
             }
-			virtual void SetBkMode(int mode) {}
-			virtual void SetPen(HPEN pen) {}
-			virtual void SetBrush(HBRUSH b) {}
-			virtual void SetFont(const Font& font, bool underlined = false) { activeFont = font; }
-			virtual void SetTextColor(COLORREF color) {}
-			virtual u32 SetTextAlign(u32 align) { return 0; }
+			virtual void SetBkMode(int mode) override {}
+			virtual void SetPen(HPEN pen) override {}
+			virtual void SetBrush(HBRUSH b) override {}
+			virtual void SetFont(const Font& font, bool underlined = false) override { activeFont = font; }
+			virtual void SetTextColor(COLORREF color) override {}
+			virtual u32 SetTextAlign(u32 align) override { return 0; }
 
             int textOffsetX = 0;
             int textOffsetY = 0;
             NSRect textRect;
 
-			virtual void Text(int x, int y, const RECT* lprect, StringView str)
+			virtual void Text(int x, int y, const RECT* lprect, StringView str) override
             {         
                 NSString *text = [NSString stringWithUTF8String:str.data];
 
@@ -97,7 +97,7 @@ namespace uba
 
 			virtual POINT GetCursorClientPos() { return {}; }
 
-            RECT clientRect;
+            SIZE clientSize;
 			Font activeFont;
         };
 
@@ -112,7 +112,26 @@ namespace uba
         {
             char path[512];
             GetFullPathNameW("~/Trace.uba", 512, path, nullptr);
-            m_trace.ReadFile(m_traceView, path, false);
+
+            m_fileName.Append(path);
+            if (true)
+            {
+                m_trace.ReadFile(m_traceView, path, true);
+
+                m_startTime = GetTime();
+                
+                bool changed = true;
+                u64 time = 0;
+                m_traceView.finished = false;
+                m_trace.UpdateReadFile(m_traceView, time, changed);
+                m_pauseStart = m_startTime + time;
+                m_pauseTime = m_startTime - m_pauseStart;
+                m_autoScroll = true;
+                m_replay = 1;
+            }
+            else
+                m_trace.ReadFile(m_traceView, path, false);
+
 		    m_defaultFont.height = 14;
 		    m_processFont.height = 14;
 		    m_timelineFont.height = 14;
@@ -128,7 +147,21 @@ namespace uba
         {
         }
 
-        using Visualizer::PaintAll;
+        void Paint(SIZE size)
+        {
+            m_clientWidth = size.cx;
+            m_clientHeight = size.cy;
+
+            uba::VisualizerBackendMac::PaintContextMac context;
+            context.clientSize = size;
+            RECT r { 0, 0, size.cx, size.cy };
+            PaintAll(context, r);
+        }
+
+        void Update()
+        {
+            UpdateTrace();
+        }
     };
 
 	void Visualizer::UpdateFont(Font& font, int height, bool createUnderline)
@@ -172,11 +205,9 @@ namespace uba
 }
 
 - (void)tick:(NSTimer *)timer {
-    // advance your “time” or simulation here
     _time += 1.0 / 60.0;
 
-    // Call into C++ per-frame if you like:
-    // cpp_update_example(_time);
+    _visualizer->Update();
 
     // Request a redraw
     [self setNeedsDisplay:YES];
@@ -208,26 +239,11 @@ namespace uba
                                   bounds.size.height - 10)];
     [path stroke];
 */
-    uba::VisualizerBackendMac::PaintContextMac context;
-    uba::RECT r { 0, 0, (int)bounds.size.width, (int)bounds.size.height };
-    context.clientRect = r;
-    _visualizer->PaintAll(context, r);
-
-    // Call into C++ renderer if you want:
-    cpp_render_example(float(bounds.size.width), float(bounds.size.height));
+    uba::SIZE size = { (int)bounds.size.width, (int)bounds.size.height };
+    _visualizer->Paint(size);
 }
 
 @end
-
-// Dummy C++ function implementation (replace with your own):
-void cpp_render_example(float width, float height) {
-    // This is normal C++ code, do whatever you want here.
-    // For example, update some state, log, etc.
-    // For actual drawing, pass data back to Objective-C++ or keep state
-    // in a shared object that drawRect uses.
-    (void)width;
-    (void)height;
-}
 
 @interface AppDelegate : NSObject <NSWindowDelegate>
 @end

@@ -198,11 +198,11 @@ namespace uba
 	StringBufferBase& Visualizer::GetTitlePrefix(StringBufferBase& out)
 	{
 		out.Clear();
-		out.Append(L"UbaVisualizer");
+		out.Append(TC("UbaVisualizer"));
 		#if UBA_DEBUG
-		out.Append(L" (DEBUG)");
+		out.Append(TC(L" (DEBUG)"));
 		#endif
-		out.Append(L" - ");
+		out.Append(TC(" - "));
 		return out;
 	}
 
@@ -2544,7 +2544,7 @@ namespace uba
 		{
 			m_trace.ReadFile(m_traceView, m_fileName.data, m_replay != 0);
 			m_traceView.finished = m_replay == 0;
-			PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (v%u) - %s", m_fileName.data, m_traceView.version, GetWorldTime((u64)0).data));
+			PostNewTitle(GetTitlePrefix(title).Appendf(TC("%s (v%u) - %s"), m_fileName.data, m_traceView.version, GetWorldTime((u64)0).data));
 		}
 		else if (m_usingNamed)
 		{
@@ -2552,7 +2552,7 @@ namespace uba
 				return false;
 			m_namedTrace.Clear().Append(m_newTraceName);
 			m_traceView.finished = false;
-			PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (Listening for new sessions on channel '%s')", m_namedTrace.data, m_listenChannel.data));
+			PostNewTitle(GetTitlePrefix(title).Appendf(TC("%s (Listening for new sessions on channel '%s')"), m_namedTrace.data, m_listenChannel.data));
 		}
 
 		return true;
