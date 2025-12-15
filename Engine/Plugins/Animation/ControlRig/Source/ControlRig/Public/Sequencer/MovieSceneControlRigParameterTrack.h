@@ -181,6 +181,12 @@ public:
 
 	CONTROLRIG_API void UpdateControlRigSettingsOverrides(const FInstancedPropertyBag& InNewOverrides);
 	CONTROLRIG_API void ApplyControlRigSettingsOverrides(UControlRig* InControlRig);
+	CONTROLRIG_API void RecreateControlRig();
+	
+
+	CONTROLRIG_API FInstancedPropertyBag GetCurrentRigSettings();
+	CONTROLRIG_API void SyncRigSettingsToCurrentRig(FInstancedPropertyBag& InSettings);
+	CONTROLRIG_API FInstancedPropertyBag BuildNewRigSettings(const TMap<FName, FString>& InSettingsToOverride);
 	
 public:
 	CONTROLRIG_API TArray<FName> GetControlsWithDifferentRotationOrders() const;

@@ -1281,6 +1281,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
 	static UE_API bool SetControlRigApplyMode(UControlRig* InControlRig, EControlRigFKRigExecuteMode InApplyMode);
 
+	/*
+	 * Recreate a control rig track with new settings
+	 *
+	 * @param InTrack Track to recreate Control Rig
+	 * @param InSettingsToOverride Map of public variable name and value strings that should be applied to the rig.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig")
+	static UE_API bool RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* InTrack, const TMap<FName, FString>& InSettingsToOverride);
+	
 	/**
 	* Delete anim layer at specified index
 	* @param Index The index where the anim layer exists

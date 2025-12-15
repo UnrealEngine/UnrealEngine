@@ -1054,6 +1054,28 @@ void UMovieSceneControlRigParameterTrack::ApplyControlRigSettingsOverrides(UCont
 	
 }
 
+void UMovieSceneControlRigParameterTrack::RecreateControlRig()
+{
+	Modify();
+	ControlRig->Modify();
+	
+	ControlRig->Initialize();
+	ControlRig->Evaluate_AnyThread();
+
+	for (UMovieSceneSection* Section : GetAllSections())
+	{
+		if (Section)
+		{
+			UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section);
+			if (CRSection)
+			{
+				Section->Modify();
+				CRSection->RecreateWithThisControlRig(CRSection->GetControlRig(), true);
+			}
+		}
+	}	
+}
+
 
 TArray<FName> UMovieSceneControlRigParameterTrack::GetControlsWithDifferentRotationOrders() const
 {
@@ -1213,6 +1235,107 @@ bool UMovieSceneControlRigParameterTrack::GetFbxCurveDataFromChannelMetadata(con
 	return false;
 }
 #endif
+
+FInstancedPropertyBag UMovieSceneControlRigParameterTrack::GetCurrentRigSettings()
+{
+	if (!ControlRig)
+	{
+		return {};
+	}
+	
+	TArray<FPropertyBagPropertyDesc> BagProperties;
+	TArray<const FProperty*> SourceProperties;
+	TArray<FRigVMExternalVariable> PublicVariables = ControlRig->GetPublicVariables();
+	for (const FRigVMExternalVariable& Variable : PublicVariables)
+	{
+		const FProperty* SourceProperty = ControlRig->GetClass()->FindPropertyByName(Variable.GetName());
+		SourceProperties.Add(SourceProperty);
+		
+		BagProperties.Add(FPropertyBagPropertyDesc(Variable.GetName(), SourceProperty));
+	}
+
+	if (BagProperties.Num() == 0)
+	{
+		return {};
+	}
+
+	FInstancedPropertyBag Settings;
+	Settings.AddProperties(BagProperties);
+
+	SyncRigSettingsToCurrentRig(Settings);
+
+	return Settings;
+}
+
+void UMovieSceneControlRigParameterTrack::SyncRigSettingsToCurrentRig(FInstancedPropertyBag& InSettings)
+{
+	if (!ControlRig)
+	{
+		return;
+	}
+	
+	for (const FPropertyBagPropertyDesc& PropertyDesc : InSettings.GetPropertyBagStruct()->GetPropertyDescs())
+	{
+		FRigVMExternalVariable Variable = ControlRig->GetPublicVariableByName(PropertyDesc.Name);
+		if (Variable.IsValid())
+		{
+			const uint8* SourceAddress  = Variable.GetProperty()->ContainerPtrToValuePtr<uint8>(ControlRig);
+			uint8* TargetAddress = InSettings.GetMutableValue().GetMemory() + PropertyDesc.CachedProperty->GetOffset_ForInternal();
+			FRigVMMemoryStorageStruct::CopyProperty(
+				PropertyDesc.CachedProperty,
+				TargetAddress,
+				Variable.GetProperty(),	
+				SourceAddress
+				);
+		}
+	}
+}
+
+FInstancedPropertyBag UMovieSceneControlRigParameterTrack::BuildNewRigSettings(const TMap<FName, FString>& InSettingsToOverride)
+{
+	FInstancedPropertyBag Result = ControlRigSettingsOverrides;
+	if (!Result.IsValid())
+	{
+		Result = GetCurrentRigSettings();
+	}
+
+	const UPropertyBag* BagStruct = Result.GetPropertyBagStruct();
+
+	bool bSuccess = true;
+	for (const TPair<FName, FString>& Pair : InSettingsToOverride)
+	{
+		const FPropertyBagPropertyDesc* Desc = Result.FindPropertyDescByName(Pair.Key);
+		if (!Desc)
+		{
+			bSuccess = false;
+			break;
+		}
+
+		// Making sure string parsing is the same as current Control Rig APIs
+		FControlRigOverrideValue StringParser(Pair.Key.ToString(), BagStruct, Result.GetValue().GetMemory(), TrackName);
+		const FControlRigOverrideValueErrorPipe::TReportFunction ReportFunction = [this, Pair, &bSuccess](const TCHAR* V, ELogVerbosity::Type Verbosity)
+			{
+				bSuccess = false;
+				UE_LOG(LogControlRig, Warning, TEXT("Problem during import of property '%s' for Control Rig Track '%s': %s"), *Pair.Key.ToString(), *TrackName.ToString(), V);
+			};
+		StringParser.SetFromString(Pair.Value, ReportFunction);
+		if (!StringParser.IsValid())
+		{
+			bSuccess = false;
+			break;
+		}
+
+		(void)StringParser.CopyToSubject(Result.GetMutableValue().GetMemory(), BagStruct);
+	}
+
+	// Avoid changing anything unless all overrides can be applied correctly
+	if (!bSuccess)
+	{
+		return {};
+	}
+
+	return Result;
+}
 
 UControlRig* UMovieSceneControlRigParameterTrack::GetGameWorldControlRig(UWorld* InWorld) 
 {

@@ -1602,18 +1602,8 @@ void FControlRigParameterTrackEditor::FRecreateRigOperator::Start(const TSharedR
 		return;
 	}
 	
-	TArray<FPropertyBagPropertyDesc> BagProperties;
-	TArray<const FProperty*> SourceProperties;
-	TArray<FRigVMExternalVariable> PublicVariables = ControlRig->GetPublicVariables();
-	for (const FRigVMExternalVariable& Variable : PublicVariables)
-	{
-		const FProperty* SourceProperty = ControlRig->GetClass()->FindPropertyByName(Variable.GetName());
-		SourceProperties.Add(SourceProperty);
-		
-		BagProperties.Add(FPropertyBagPropertyDesc(Variable.GetName() , SourceProperty));
-	}
-
-	if (BagProperties.Num() == 0)
+	SettingsForNewControlRig = InTrack->GetCurrentRigSettings();
+	if (!SettingsForNewControlRig.IsValid())
 	{
 		return;
 	}
@@ -1621,7 +1611,6 @@ void FControlRigParameterTrackEditor::FRecreateRigOperator::Start(const TSharedR
 	WeakTrackEditor = InTrackEditor;
 	WeakTrack = InTrack;
 	WeakControlRig = ControlRig;
-	SettingsForNewControlRig.AddProperties(BagProperties);
 
 	FDetailsViewArgs DetailsViewArgs;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
@@ -1714,6 +1703,9 @@ void FControlRigParameterTrackEditor::FRecreateRigOperator::RefreshSettingsFromC
 		Abort();
 		return;
 	}
+
+	
+	WeakTrack.Get()->SyncRigSettingsToCurrentRig(SettingsForNewControlRig);
 	
 	UControlRig* ControlRig = WeakTrack.Get()->GetControlRig();
 
@@ -1761,26 +1753,9 @@ void FControlRigParameterTrackEditor::FRecreateRigOperator::OnRigSettingsChanged
 			
 	FScopedTransaction Transaction(LOCTEXT("RecreateControlRigWithNewSettings_Transaction", "Recreated Control Rig with New Settings"));
 	
-	Track->Modify();
-	ControlRig->Modify();
-
 	Track->UpdateControlRigSettingsOverrides(SettingsForNewControlRig);
-	ControlRig->Initialize();
-	ControlRig->Evaluate_AnyThread();
-
-	for (UMovieSceneSection* Section : Track->GetAllSections())
-	{
-		if (Section)
-		{
-			UMovieSceneControlRigParameterSection* CRSection = Cast<UMovieSceneControlRigParameterSection>(Section);
-			if (CRSection)
-			{
-				Section->Modify();
-				CRSection->RecreateWithThisControlRig(CRSection->GetControlRig(), true);
-			}
-		}
-	}
-
+	Track->RecreateControlRig();
+	
 	TrackEditor->GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
 }
 

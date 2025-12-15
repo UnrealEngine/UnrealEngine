@@ -4182,5 +4182,41 @@ UAIESelectionSets* UControlRigSequencerEditorLibrary::GetSelectionSets(bool bAdd
 	return nullptr;
 }
 
+bool UControlRigSequencerEditorLibrary::RecreateControlRigWithNewSettings(UMovieSceneControlRigParameterTrack* InTrack, const TMap<FName, FString>& InSettingsToOverride)
+{
+	if (!InTrack)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Invalid track"), ELogVerbosity::Error);
+		return false;
+	}
+
+	UControlRig* ControlRig = InTrack->GetControlRig();
+	if (!ControlRig)
+	{
+		FFrame::KismetExecutionMessage(TEXT("Track does not have a control rig"), ELogVerbosity::Error);
+		return false;
+	}
+
+	FInstancedPropertyBag NewSettings = InTrack->BuildNewRigSettings(InSettingsToOverride);
+	if (!NewSettings.IsValid())
+	{
+		FFrame::KismetExecutionMessage(TEXT("Invalid Settings"), ELogVerbosity::Error);
+		return false;
+	}
+	
+	FScopedTransaction Transaction(LOCTEXT("RecreateControlRigWithNewSettings_Transaction", "Recreated Control Rig with New Settings"));
+	
+	InTrack->UpdateControlRigSettingsOverrides(NewSettings);
+	InTrack->RecreateControlRig();
+
+	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	if (WeakSequencer.IsValid())
+	{
+		WeakSequencer.Pin()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+	}
+	
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE
 
