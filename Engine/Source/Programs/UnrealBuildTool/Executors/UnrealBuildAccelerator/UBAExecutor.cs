@@ -283,6 +283,11 @@ namespace UnrealBuildTool
 				config.AddValue("Storage", "CompressionLevel", UBAConfig.CompressionLevel);
 			}
 
+			if (!String.IsNullOrEmpty(UBAConfig.SharedMemoryTempFile))
+			{
+				config.AddValue("Storage", "SharedMemoryTempFile", UBAConfig.SharedMemoryTempFile);
+			}
+
 			if (!UBAConfig.bCleanupOnDispose)
 			{
 				config.AddValue("Storage", "SkipCleanupOnShutdown", "true"); // For faster shutdown
