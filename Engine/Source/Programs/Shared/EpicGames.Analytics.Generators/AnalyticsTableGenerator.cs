@@ -168,7 +168,7 @@ namespace EpicGames.Analytics.Generators
 				}
 			}
 
-			return String.IsNullOrEmpty(tableName) ? null : new AnalyticsTableToGenerate(telemetryName, tableName, columns);
+			return String.IsNullOrEmpty(tableName) ? null : new AnalyticsTableToGenerate(telemetryName, tableName!, columns);
 #nullable disable
 		}
 
