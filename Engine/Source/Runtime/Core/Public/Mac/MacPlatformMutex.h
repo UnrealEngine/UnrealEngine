@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Apple/AppleRecursiveMutex.h"
 #include "Containers/UnrealString.h"
+#include "HAL/PThreadsRecursiveMutex.h"
 #include "HAL/PThreadsSharedMutex.h"
 #include "Misc/Timespan.h"
 
@@ -37,7 +37,7 @@ private:
 	int32 FileHandle;
 };
 
-using FPlatformRecursiveMutex = FAppleRecursiveMutex;
+using FPlatformRecursiveMutex = FPThreadsRecursiveMutex;
 using FPlatformSharedMutex = FPThreadsSharedMutex;
 using FPlatformSystemWideMutex = FMacSystemWideMutex;
 
