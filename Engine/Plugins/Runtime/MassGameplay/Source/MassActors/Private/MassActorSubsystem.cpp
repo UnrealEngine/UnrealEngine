@@ -185,6 +185,8 @@ void FMassActorManager::DisconnectActor(const TObjectKey<const AActor> Actor, co
 		if (FMassActorFragment* Data = EntityManager->GetFragmentDataPtr<FMassActorFragment>(Handle))
 		{
 			Data->ResetAndUpdateHandleMap();
+			// Since we're disconnecting the actor, the entity should no longer be registered in the MassActorSubsystem (or MassActorRepresentationProcessor).
+			EntityManager->RemoveFragmentFromEntity(Handle, FMassActorFragment::StaticStruct());
 		}
 	}
 	else
