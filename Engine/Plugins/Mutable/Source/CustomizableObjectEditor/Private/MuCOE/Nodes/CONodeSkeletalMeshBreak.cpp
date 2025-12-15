@@ -75,6 +75,9 @@ void UCONodeSkeletalMeshBreak::SetPinEditableName(const UEdGraphPin& Pin, const 
 	UCustomizableObjectNodePinData* PinData = GetPinData(Pin);
 	if (UCONodeSkeletalMeshBreakPinData* CastedPinData = Cast<UCONodeSkeletalMeshBreakPinData>(PinData))
 	{
+		FScopedTransaction LocalTransaction(LOCTEXT("UCONodeSkeletalMeshBreak_SetNamePinEditableNameTransaction", "Change Pin Name"));
+		CastedPinData->Modify();
+		
 		CastedPinData->TargetMaterialSlotName = FName{Value.ToString()};
 		PinEditableNameChangedDelegate.Broadcast(Pin, Value);
 	}

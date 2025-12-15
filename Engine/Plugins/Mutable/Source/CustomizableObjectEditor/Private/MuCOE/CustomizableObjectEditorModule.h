@@ -106,7 +106,6 @@ private:
 
 	FName MeshReshapeBoneReferenceUStructName;
 	FName BoneToRemoveUStructName;
-	FName COVariableUStructName;
 
 	/** Cook requests. */
 	TMap<TWeakObjectPtr<UCustomizableObject>, TArray<TSharedRef<FCompilationRequest>>> CookCompileRequests;

@@ -6,22 +6,12 @@
 #include "IDetailCustomization.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
-#include "MuCOE/COVariable.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "CONodeMaterialModify.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
 class UCustomizableObjectNodeRemapPinsByName;
-
-UCLASS()
-class UCONodeMaterialModifyRemapPins: public UCustomizableObjectNodeRemapPinsByName
-{
-public:
-	GENERATED_BODY()
-
-	virtual bool Equal(const UCustomizableObjectNode& Node, const UEdGraphPin& OldPin, const UEdGraphPin& NewPin) const override;
-};
 
 
 // todo: Remove this enum and use the "EUVLayoutMode" so we support the option of getting the UV layout from the material  
@@ -43,24 +33,30 @@ class UCONodeMaterialModifyParameterPinData : public UCustomizableObjectNodePinD
 	GENERATED_BODY()
 
 public:
-	UCONodeMaterialModifyParameterPinData()
-	{
-		VariableData.Id = FGuid::NewGuid();
-	}
-	
-	UPROPERTY(EditAnywhere, Category = NoCategory)
-	FCOVariable VariableData;
 	
 	/** Layer index of this parameter inside a Layered Material.
 	-1 if the material does not contain layers.*/
 	UPROPERTY(EditAnywhere, Category = NoCategory)
 	int32 LayerIndex = -1;
-
+	
+	UPROPERTY()
+	FName ParameterName;
+	
 	/**
 	 * Handle change in the LayerIndex property
 	 * @param PropertyChangedEvent The Property Change Event
 	 */
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	
+
+	virtual void Copy(const UCustomizableObjectNodePinData& Other) override
+	{
+		if (const UCONodeMaterialModifyParameterPinData* PinDataOldPin = Cast<UCONodeMaterialModifyParameterPinData>(&Other))
+		{
+			LayerIndex = PinDataOldPin->LayerIndex;
+			ParameterName = PinDataOldPin->ParameterName;
+		}
+	}
 };
 
 
@@ -73,25 +69,19 @@ class UCONodeMaterialModifyTextureParamPinData : public UCONodeMaterialModifyPar
 	GENERATED_BODY()
 	
 public:
-	UCONodeMaterialModifyTextureParamPinData() 
-	{
-		VariableData.Type = UEdGraphSchema_CustomizableObject::PC_Texture;
-	}
 	
-
 	virtual void Copy(const UCustomizableObjectNodePinData& Other) override
 	{
+		Super::Copy(Other);
+		
 		if (const UCONodeMaterialModifyTextureParamPinData* PinDataOldPin = Cast<UCONodeMaterialModifyTextureParamPinData>(&Other))
 		{
-			VariableData = PinDataOldPin->VariableData;
-            
             UVLayoutMode = PinDataOldPin->UVLayoutMode;
             UVLayout = PinDataOldPin->UVLayout;
             ReferenceTexture = PinDataOldPin->ReferenceTexture;
 		}
 	}
 
-	
 	constexpr static int32 UV_LAYOUT_IGNORE = -1;
 	
 	UPROPERTY(EditAnywhere, Category = NoCategory)
@@ -115,12 +105,6 @@ UCLASS()
 class UCONodeMaterialModifyPassthroughTextureParamPinData : public UCONodeMaterialModifyParameterPinData
 {
 	GENERATED_BODY()
-	
-public:
-	UCONodeMaterialModifyPassthroughTextureParamPinData()
-	{
-		VariableData.Type = UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough;
-	}
 };
 
 
@@ -131,12 +115,6 @@ UCLASS()
 class UCONodeMaterialModifyScalarParamPinData : public UCONodeMaterialModifyParameterPinData
 {
 	GENERATED_BODY()
-	
-public:
-	UCONodeMaterialModifyScalarParamPinData()
-	{
-		VariableData.Type = UEdGraphSchema_CustomizableObject::PC_Float;
-	}
 };
 
 
@@ -147,12 +125,6 @@ UCLASS()
 class UCONodeMaterialModifyColorParamPinData : public UCONodeMaterialModifyParameterPinData
 {
 	GENERATED_BODY()
-	
-public:
-	UCONodeMaterialModifyColorParamPinData()
-	{
-		VariableData.Type = UEdGraphSchema_CustomizableObject::PC_Color;
-	}
 };
 
 
@@ -177,6 +149,7 @@ public:
 	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
 	virtual TArray<FName> GetAllowedPinViewerCreationTypes() const override;
+	virtual TArray<FName> GetPinAllowedTypes(const UEdGraphPin& Pin) const override;
 	virtual bool IsExperimental() const override;
 
 	// Own Interface : Editable area of the pin name management

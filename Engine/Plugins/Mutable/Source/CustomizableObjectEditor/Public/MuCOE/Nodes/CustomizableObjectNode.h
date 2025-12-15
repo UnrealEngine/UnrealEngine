@@ -351,6 +351,13 @@ public:
 	// Returns an array with all the PC_Types that can be created from the pin viewer
 	UE_API virtual TArray<FName> GetAllowedPinViewerCreationTypes() const;
 
+	/**
+	 * Get the types the provided pin can changed to. 
+	 * @param Pin The pin you whant to know the types it can be changed to. 
+	 * @return A list of pin category names.
+	 */
+	UE_API virtual TArray<FName> GetPinAllowedTypes(const UEdGraphPin& Pin) const;
+
 	UE_API virtual bool IsCompatibleWithGraph(UEdGraph const* Graph) const override;
 	
 	UPROPERTY()

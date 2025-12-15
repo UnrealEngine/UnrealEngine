@@ -37,19 +37,6 @@ FText SPinViewer::GetPinName(const UEdGraphPin& Pin)
 	{
 		PinComposedName =  Pin.PinName.ToString();
 	}
-
-	// Append Pin Editable Name
-	if (const UCustomizableObjectNode* OwningNode = Cast<UCustomizableObjectNode>(Pin.GetOwningNode()))
-	{
-		if (OwningNode->ShouldPinViewerShowPinEditableName(Pin))
-		{
-			const FString EditablePinName = OwningNode->GetPinEditableName(Pin).ToString();
-			if (!EditablePinName.IsEmpty())
-			{
-				PinComposedName = FString::Printf(TEXT("%s : %s"), *PinComposedName, *EditablePinName);
-			}
-		}
-	}
 	
 	return FText::FromString(PinComposedName);
 }
@@ -202,6 +189,8 @@ void SPinViewer::PinsRemapped(const TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRema
 void SPinViewer::Construct(const FArguments& InArgs)
 {
 	Node = TStrongObjectPtr<UCustomizableObjectNode>{InArgs._Node};
+	check(Node)
+	
 	Node->RemapPinsDelegate.AddSP(this, &SPinViewer::PinsRemapped);
 	Node->NodeConnectionListChangedDelegate.AddSP(this, &SPinViewer::UpdateWidget);
 	Node->PinEditableNameChangedDelegate.AddSP(this, &SPinViewer::OnPinEditableNameChange);

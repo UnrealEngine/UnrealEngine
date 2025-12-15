@@ -122,6 +122,7 @@
 #include "Nodes/CONodeExternalTypeParameter.h"
 #include "Nodes/CONodeSkeletalMeshBreak.h"
 #include "UObject/Class.h"
+#include "Widgets/SMutablePinTypeSelector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphSchema_CustomizableObject)
 
@@ -1143,6 +1144,16 @@ void UEdGraphSchema_CustomizableObject::GetContextMenuActions(UToolMenu* Menu, U
 							}
 
 						})));
+				}
+				
+				const TArray<FName> AllowedTypes = Node->GetPinAllowedTypes(*Pin);
+				if (AllowedTypes.Num())
+				{
+					FEdGraphPinReference PinReference = FEdGraphPinReference(const_cast<UEdGraphPin*>(Pin));
+					TSharedRef<SMutablePinTypeSelector> TypeSelectionSlate = SNew(SMutablePinTypeSelector).PinReference(PinReference);
+					
+					FToolMenuSection& Section = Menu->FindOrAddSection("EdGraphSchemaPinActions");
+					Section.AddEntry(FToolMenuEntry::InitWidget("Pin Type Selector", TypeSelectionSlate,  LOCTEXT("SetPinType_Label", "Pin Type"), true));
 				}
 				
 				if (TSharedPtr<IDetailsView> Widget = Node->CustomizePinDetails(*Pin))

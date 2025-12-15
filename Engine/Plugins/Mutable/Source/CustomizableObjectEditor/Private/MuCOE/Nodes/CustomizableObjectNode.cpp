@@ -669,7 +669,6 @@ int32 UCustomizableObjectNode::GetLOD() const
 void UCustomizableObjectNode::SetPinHidden(UEdGraphPin& Pin, bool bHidden)
 {
 	Pin.SafeSetHidden(bHidden && CanPinBeHidden(Pin));
-
 	GetGraph()->NotifyGraphChanged();
 }
 
@@ -805,6 +804,12 @@ bool UCustomizableObjectNode::IsInMacro() const
 TArray<FName> UCustomizableObjectNode::GetAllowedPinViewerCreationTypes() const
 {
 	return UEdGraphSchema_CustomizableObject::SupportedMacroPinTypes;
+}
+
+
+TArray<FName> UCustomizableObjectNode::GetPinAllowedTypes(const UEdGraphPin& Pin) const
+{
+	return {};
 }
 
 

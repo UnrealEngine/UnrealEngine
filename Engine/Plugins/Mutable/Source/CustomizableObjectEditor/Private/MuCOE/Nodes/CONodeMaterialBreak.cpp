@@ -6,6 +6,7 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
+#include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByPosition.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeMaterialBreak)
@@ -18,21 +19,6 @@ struct FSlateBrush;
 
 const FName BreakMaterialMaterialParameterPinName = "Parameter";
 const FText BreakMaterialMaterialParameterPinText = LOCTEXT("Parameter", "Parameter");
-
-bool UCustomizableObjectNodeBreakMaterialRemapPins::Equal(const UCustomizableObjectNode& Node, const UEdGraphPin& OldPin, const UEdGraphPin& NewPin) const
-{
-	UCONodeMaterialBreakParameterPinData* OldPinData = Cast<UCONodeMaterialBreakParameterPinData>(Node.GetPinData(OldPin));
-	UCONodeMaterialBreakParameterPinData* NewPinData = Cast<UCONodeMaterialBreakParameterPinData>(Node.GetPinData(NewPin));
-
-	if (OldPinData && NewPinData)
-	{
-		return OldPin.Direction == NewPin.Direction && OldPinData->VariableData.Type == NewPinData->VariableData.Type && OldPinData->VariableData.Id == NewPinData->VariableData.Id;
-	}
-	else
-	{
-		return Super::Equal(Node, OldPin, NewPin);
-	}
-}
 
 
 void UCONodeMaterialBreak::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
@@ -52,19 +38,17 @@ void UCONodeMaterialBreak::AllocateDefaultPins(UCustomizableObjectNodeRemapPins*
 		
 		if (UCONodeMaterialBreakParameterPinData* PinData = Cast<UCONodeMaterialBreakParameterPinData>(GetPinData(*Pin)))
 		{
-			FText FriendlyName;
-			
+			// Use the same pin data as the old pin since the new one is a copy
+			UEdGraphPin* NewPin = CustomCreatePin(EGPD_Output, Pin->PinType.PinCategory, BreakMaterialMaterialParameterPinName, BreakMaterialMaterialParameterPinText, PinData);
+
 			if (PinData->LayerIndex == 0)
 			{
-				FriendlyName = FText::Format(LOCTEXT("BackgroundLayerText", "{0} - Background"), BreakMaterialMaterialParameterPinText);
+				NewPin->PinFriendlyName = FText::Format(LOCTEXT("BackgroundLayerText", "{0} - Background"), FText::FromName(BreakMaterialMaterialParameterPinName));
 			}
 			else if (PinData->LayerIndex > 0)
 			{
-				FriendlyName = FText::Format(LOCTEXT("LayerText", "{0} - Layer {1}"), BreakMaterialMaterialParameterPinText, FText::FromString(FString::FromInt(PinData->LayerIndex)));
+				NewPin->PinFriendlyName = FText::Format(LOCTEXT("LayerText", "{0} - Layer {1}"), FText::FromName(BreakMaterialMaterialParameterPinName), FText::FromString(FString::FromInt(PinData->LayerIndex)));
 			}
-
-			// Use the same pin data as the old pin since the new one is a copy
-			CustomCreatePin(EGPD_Output, PinData->VariableData.Type, BreakMaterialMaterialParameterPinName, FriendlyName, PinData);
 		}
 	}
 }
@@ -150,7 +134,7 @@ EAddPinNodeButtonLocation UCONodeMaterialBreak::GetAddPinButtonNodeSide() const
 
 UCustomizableObjectNodeRemapPins* UCONodeMaterialBreak::CreateRemapPinsDefault() const
 {
-	return NewObject<UCustomizableObjectNodeBreakMaterialRemapPins>();
+	return NewObject<UCustomizableObjectNodeRemapPinsByPosition>();
 }
 
 
@@ -165,6 +149,22 @@ TArray<FName> UCONodeMaterialBreak::GetAllowedPinViewerCreationTypes() const
 }
 
 
+TArray<FName> UCONodeMaterialBreak::GetPinAllowedTypes(const UEdGraphPin& Pin) const
+{
+	if (Pin.Direction == EGPD_Output)
+	{
+		const TArray<FName> PinAllowedTypes = GetAllowedPinViewerCreationTypes();
+		check(PinAllowedTypes.Contains(Pin.PinType.PinCategory));
+		
+		return PinAllowedTypes;
+	}
+	else
+	{	
+		return Super::GetPinAllowedTypes(Pin);
+	}
+}
+
+
 void UCONodeMaterialBreak::AddPinFromUI()
 {
 	Super::AddPinFromUI();
@@ -173,11 +173,7 @@ void UCONodeMaterialBreak::AddPinFromUI()
 	Modify();
 	
 	const FName NewPinCategory = UEdGraphSchema_CustomizableObject::PC_Float;
-	
 	UCONodeMaterialBreakParameterPinData* PinData = NewObject<UCONodeMaterialBreakParameterPinData>(this);
-	PinData->VariableData.Type = NewPinCategory;
-	PinData->VariableData.Id = FGuid::NewGuid();
-
 	if (CustomCreatePin(EEdGraphPinDirection::EGPD_Output, NewPinCategory, BreakMaterialMaterialParameterPinName, BreakMaterialMaterialParameterPinText, PinData))
 	{
 		GetGraph()->NotifyNodeChanged(this);
@@ -202,7 +198,10 @@ void UCONodeMaterialBreak::SetPinEditableName(const UEdGraphPin& Pin, const FTex
 	UCustomizableObjectNodePinData* PinData = GetPinData(Pin);
 	if (UCONodeMaterialBreakParameterPinData* CastedPinData = Cast<UCONodeMaterialBreakParameterPinData>(PinData))
 	{
-		CastedPinData->VariableData.Name = FName{Value.ToString()};
+		FScopedTransaction LocalTransaction(LOCTEXT("UCONodeMaterialBreak_SetNamePinEditableNameTransaction", "Change Pin Name"));
+		CastedPinData->Modify();
+		
+		CastedPinData->ParameterName = FName{Value.ToString()};
 		PinEditableNameChangedDelegate.Broadcast(Pin, Value);
 	}
 	else
@@ -217,7 +216,7 @@ FText UCONodeMaterialBreak::GetPinEditableName(const UEdGraphPin& Pin) const
 	const UCustomizableObjectNodePinData* PinData = GetPinData(Pin);
 	if (const UCONodeMaterialBreakParameterPinData* CastedPinData = Cast<UCONodeMaterialBreakParameterPinData>(PinData))
 	{
-		return FText::FromName(CastedPinData->VariableData.Name);
+		return FText::FromName(CastedPinData->ParameterName);
 	}
 
 	return Super::GetPinEditableName(Pin);
@@ -226,7 +225,7 @@ FText UCONodeMaterialBreak::GetPinEditableName(const UEdGraphPin& Pin) const
 
 FName UCONodeMaterialBreak::GetPinParameterName(const UEdGraphPin& Pin) const
 {
-	return GetPinData<UCONodeMaterialBreakParameterPinData>(Pin).VariableData.Name;
+	return GetPinData<UCONodeMaterialBreakParameterPinData>(Pin).ParameterName;
 }
 
 

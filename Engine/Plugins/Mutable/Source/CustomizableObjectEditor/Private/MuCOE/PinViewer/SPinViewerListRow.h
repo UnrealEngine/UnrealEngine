@@ -10,6 +10,7 @@
 class SPinViewer;
 class STableViewBase;
 class SWidget;
+class UCustomizableObjectNode;
 
 /** Custom row for a SListView that allows to add custom widgets as a row element. */
 class SPinViewerListRow : public SMutableExpandableTableRow<TSharedPtr<FEdGraphPinReference>>
@@ -35,8 +36,18 @@ public:
 	/** Returns the state of the check box in function of the visibility of the pin */
 	ECheckBoxState IsVisibilityChecked() const;
 
+	void OnEditableNameCommited(const FText& NewPinEditableName, ETextCommit::Type Arg) const;
+	FText GetEditableName() const;
+	
+
 private:
+	
+	FName GetInitiallySelectedPinType() const;
+	
 	SPinViewer* PinViewer = nullptr;
+	
+	/** Weak pointer to the Customizable Object node that contains this property */
+	TWeakObjectPtr<UCustomizableObjectNode> PinOwner;
 	
 	/** Pin representing this row. */
 	FEdGraphPinReference PinReference;
