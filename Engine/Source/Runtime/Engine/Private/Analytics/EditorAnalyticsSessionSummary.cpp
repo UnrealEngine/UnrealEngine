@@ -13,6 +13,8 @@
 #include "Framework/Docking/SDockingTabStack.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#include "EditorUsageAnalyticsSummary.h"
+
 #include "Interfaces/IAnalyticsPropertyStore.h"
 #include "Kismet2/DebuggerCommands.h"
 #include "ProfilingDebugging/StallDetector.h"
@@ -54,11 +56,11 @@ namespace EditorAnalyticsCVars
 		TEXT("Disables collecting focused widget times for analytics summary."));
 }
 
+
 FEditorAnalyticsSessionSummary::FEditorAnalyticsSessionSummary(TSharedPtr<IAnalyticsPropertyStore> Store, uint32 MonitorProcessId)
 	: FEngineAnalyticsSessionSummary(MoveTemp(Store), MonitorProcessId)
 	, LastUserActivityTimeSecs(FPlatformTime::Seconds())
 	, AccountedUserIdleSecs(0)
-	, TimeOfLastUpdate(FPlatformTime::Seconds())
 {
 	EditorAnalyticsProperties::UserInteractionCount.Set(GetStore(), 0);
 	EditorAnalyticsProperties::Idle1Min.Set(GetStore(), 0);
@@ -98,10 +100,21 @@ FEditorAnalyticsSessionSummary::FEditorAnalyticsSessionSummary(TSharedPtr<IAnaly
 	FSlateApplication::Get().GetOnModalLoopTickEvent().AddRaw(this, &FEditorAnalyticsSessionSummary::Tick);
 	FSlateApplication::Get().GetLastUserInteractionTimeUpdateEvent().AddRaw(this, &FEditorAnalyticsSessionSummary::OnSlateUserInteraction);
 	UPackage::PackageDirtyStateChangedEvent.AddRaw(this, &FEditorAnalyticsSessionSummary::OnDirtyPackageStateChanged);
+
+	if (!EditorAnalyticsCVars::CVarDisableFocusTimes.GetValueOnAnyThread())
+	{
+		// we want to make sure an instance is created so the usage summary starts listening to events
+		FEditorUsageAnalyticsSummary::Get().Start();
+	}
 }
 
 void FEditorAnalyticsSessionSummary::ShutdownInternal()
 {
+	if (!EditorAnalyticsCVars::CVarDisableFocusTimes.GetValueOnAnyThread())
+	{
+		FEditorUsageAnalyticsSummary::Get().Shutdown();
+	}
+
 	FEditorDelegates::PreBeginPIE.RemoveAll(this);
 	FEditorDelegates::EndPIE.RemoveAll(this);
 	FSlateApplication::Get().GetOnModalLoopTickEvent().RemoveAll(this);
@@ -145,104 +158,7 @@ bool FEditorAnalyticsSessionSummary::UpdateSessionProgressInternal(bool bCrashin
 	EditorAnalyticsProperties::ShaderDDCHits.Set(GetStore(), GShaderCompilerStats->GetDDCHits());
 	EditorAnalyticsProperties::TimeShaderCompilationWasActive.Set(GetStore(), GShaderCompilerStats->GetTimeShaderCompilationWasActive());
 
-	if (!EditorAnalyticsCVars::CVarDisableFocusTimes.GetValueOnAnyThread())
-	{
-		UpdateUserFocusTimes(FPlatformTime::Seconds());
-	}
-
 	return bShouldPersist;
-}
-
-namespace EditorAnalyticsSessionSummaryHelpers
-{
-	bool GetFocusedTabIdentifierIfInFocusPath(TSharedPtr<const FSlateUser> SlateUser, FString& OutTabIdentifier)
-	{
-		if (!SlateUser.IsValid() || !SlateUser->HasValidFocusPath())
-		{
-			return false;
-		}
-
-		const FWeakWidgetPath& WeakFocusPath = SlateUser->GetWeakFocusPath();
-
-		// intentionally don't check 0 index as that'll be the window
-		for (int i = WeakFocusPath.Widgets.Num() - 1; i > 0; --i)
-		{
-			TWeakPtr<SWidget> WidgetInPathWeakPtr = WeakFocusPath.Widgets[i];
-
-			if (!WidgetInPathWeakPtr.IsValid())
-			{
-				continue;
-			}
-
-			TSharedPtr<SWidget> WidgetInPath = WidgetInPathWeakPtr.Pin();
-
-			// docking tab stack is the part of the docking stuff that shows up in focus paths
-			if (WidgetInPath->GetTypeAsString() == TEXT("SDockingTabStack"))
-			{
-				SDockingTabStack* TabStackWidget = reinterpret_cast<SDockingTabStack*>(WidgetInPath.Get());
-
-				if (TabStackWidget != nullptr)
-				{
-					TSharedPtr<SDockTab> TabWidget = TabStackWidget->GetSelectedTabFromWell();
-
-					if (TabWidget.IsValid())
-					{
-						OutTabIdentifier = TabWidget->GetLayoutIdentifier().ToString();
-
-						return true;
-					}
-
-				}
-			}
-		}
-
-		return false;
-	}
-}
-
-void FEditorAnalyticsSessionSummary::UpdateUserFocusTimes(double CurrTimeSecs)
-{
-	// This can get called from a console control handler thread. Getting the SlateApplication is only valid on certain threads.
-	if (!IsInGameThread() && !IsInSlateThread() && !IsInAsyncLoadingThread() && !IsInParallelLoadingThread())
-	{
-		return;
-	}
-
-	// Make sure we have a slate application to query
-	if (!FSlateApplication::IsInitialized())
-	{
-		return;
-	}
-
-	FSlateApplication& SlateApplication = FSlateApplication::Get();
-
-	TSharedPtr<const FSlateUser> CurrentUser = SlateApplication.GetCursorUser();
-
-	double PrevTimeOfLastUpdate = TimeOfLastUpdate.load();
-
-	// similar to our other timer updates, we want to ensure only a single thread performs this update
-	if (TimeOfLastUpdate.compare_exchange_strong(PrevTimeOfLastUpdate, CurrTimeSecs))
-	{
-		FString TabIdentifier;
-		if (EditorAnalyticsSessionSummaryHelpers::GetFocusedTabIdentifierIfInFocusPath(CurrentUser, TabIdentifier))
-		{
-			TabIdentifier = FString(TEXT("FocusTime")).Append(TabIdentifier);
-			float DeltaAsFloat = static_cast<float>(CurrTimeSecs - PrevTimeOfLastUpdate);
-
-			if (!GetStore()->Contains(TabIdentifier))
-			{
-				GetStore()->Set(TabIdentifier, DeltaAsFloat);
-			}
-			else
-			{
-				GetStore()->Update(TabIdentifier, [DeltaAsFloat](float& InOutValue)
-					{
-						InOutValue += DeltaAsFloat;
-						return true;
-					});
-			}
-		}
-	}
 }
 
 bool FEditorAnalyticsSessionSummary::UpdateUserIdleTime(double CurrTimeSecs, bool bReset)

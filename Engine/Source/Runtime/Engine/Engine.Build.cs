@@ -72,7 +72,7 @@ public class Engine : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"EditorAnalyticsSession",
+					"EditorAnalyticsSession"
 				}
 			);
 		}
@@ -219,6 +219,9 @@ public class Engine : ModuleRules
 					"Zen"
 				}
 			);
+
+			// editor telemetry events
+			PrivateDependencyModuleNames.Add("EditorToolEvents");
 		}
 
 		PrivateIncludePathModuleNames.AddRange(

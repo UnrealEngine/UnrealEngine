@@ -26,8 +26,7 @@ public class EditorToolEvents : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Core",
-				"Engine"
+				"Core"
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
@@ -36,6 +35,9 @@ public class EditorToolEvents : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"SlateCore",
+				"Slate",
+				"Json"
 			}
 			);
 		
