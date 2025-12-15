@@ -9,6 +9,7 @@
 
 #define UE_MEDIAUTILS_DEVELOPMENT_DELEGATE (UE_BUILD_DEVELOPMENT || UE_BUILD_DEBUG)
 
+class FTextureResource;
 class IMediaTextureSample;
 class UMediaTexture;
 
@@ -19,7 +20,7 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSampleDiscardedDelegate, const UMediaTexture* /*Owner*/, TSharedMediaTextureSample /*FlushedSample*/);
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnPreSampleRenderDelegate, const UMediaTexture* /*Owner*/, bool /*UseSample*/, TSharedMediaTextureSample /*SampleToRender*/);
-
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSampleRenderedDelegate, const FTextureResource* /*MediaTextureResource*/, TSharedMediaTextureSample /*RenderedSample*/);
 
 #if UE_MEDIAUTILS_DEVELOPMENT_DELEGATE
 
@@ -38,4 +39,10 @@ public:
 	static MEDIAUTILS_API FOnPreSampleRenderDelegate OnPreSampleRender_RenderThread;
 
 #endif //UE_MEDIAUTILS_DEVELOPMENT_DELEGATE
+
+	/**
+	 * Callback when a sample has been rendered in the MediaTexture.
+	 * This can be used to extend the MediaTexture rendering pipeline. 
+	 */
+	static MEDIAUTILS_API FOnSampleRenderedDelegate OnSampleRendered_RenderThread;
 };

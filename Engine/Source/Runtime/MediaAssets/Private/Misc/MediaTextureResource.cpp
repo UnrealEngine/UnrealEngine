@@ -667,6 +667,9 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 				}
 
 				SET_FLOAT_STAT(STAT_MediaUtils_TextureSampleTime, Sample->GetTime().Time.GetTotalMilliseconds());
+
+				// Notify extensions the media texture has been updated with a new sample.
+				FMediaDelegates::OnSampleRendered_RenderThread.Broadcast(this, Sample);
 			}
 		}
 	}

@@ -9,3 +9,5 @@ FMediaDelegates::FOnSampleDiscardedDelegate FMediaDelegates::OnSampleDiscarded_R
 FMediaDelegates::FOnPreSampleRenderDelegate FMediaDelegates::OnPreSampleRender_RenderThread;
 
 #endif //UE_MEDIAUTILS_DEVELOPMENT_DELEGATE
+
+FMediaDelegates::FOnSampleRenderedDelegate FMediaDelegates::OnSampleRendered_RenderThread;
