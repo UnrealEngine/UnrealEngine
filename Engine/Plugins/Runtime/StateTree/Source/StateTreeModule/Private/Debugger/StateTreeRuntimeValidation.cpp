@@ -238,7 +238,7 @@ void FRuntimeValidationInstanceData::ValidateInstanceData(const UStateTree* NewS
 			}
 
 			TSharedPtr<FStateTreeInstanceData> SharedPtr = NewStateTree->GetSharedInstanceData();
-			if (ensureMsgf(SharedPtr, TEXT("The shared instance data is invalid")))
+			if (SharedPtr)
 			{
 				if (!SharedPtr->GetStorage().AreAllInstancesValid())
 				{

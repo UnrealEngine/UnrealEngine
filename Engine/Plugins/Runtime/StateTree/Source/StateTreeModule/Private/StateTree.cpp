@@ -139,6 +139,11 @@ static int32 GetThreadIndexForSharedInstanceData()
 
 TSharedPtr<FStateTreeInstanceData> UStateTree::GetSharedInstanceData() const
 {
+	if (SharedInstanceData.Num() == 0)
+	{
+		return TSharedPtr<FStateTreeInstanceData>();
+	}
+
 	int32 ThreadIndex = GetThreadIndexForSharedInstanceData();
 
 	// If shared instance data for this thread exists, return it.

@@ -995,7 +995,9 @@ TConstArrayView<FStateTreeExecutionFrame> FStateTreeExecutionContext::FSelectSta
 FStateTreeExecutionContext::FCurrentlyProcessedFrameScope::FCurrentlyProcessedFrameScope(FStateTreeExecutionContext& InContext, const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame) : Context(InContext)
 {
 	check(CurrentFrame.StateTree);
-	FStateTreeInstanceStorage* SharedInstanceDataStorage = &CurrentFrame.StateTree->GetSharedInstanceData()->GetMutableStorage();
+
+	TSharedPtr<FStateTreeInstanceData> SharedPtr = CurrentFrame.StateTree->GetSharedInstanceData();
+	FStateTreeInstanceStorage* SharedInstanceDataStorage = SharedPtr ? &(SharedPtr->GetMutableStorage()) : nullptr;
 
 	SavedFrame = Context.CurrentlyProcessedFrame;
 	SavedParentFrame = Context.CurrentlyProcessedParentFrame;
