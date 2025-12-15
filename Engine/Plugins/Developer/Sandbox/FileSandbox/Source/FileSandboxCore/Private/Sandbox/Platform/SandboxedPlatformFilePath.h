@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Misc/Paths.h"
 
 namespace UE::FileSandboxCore
 {
@@ -24,6 +25,21 @@ public:
 		: SandboxPath(MoveTemp(InSandboxPath))
 		, NonSandboxPath(MoveTemp(InNonSandboxPath))
 	{
+	}
+
+	/**
+	 * Creates a platform file path that maps from an engine mount point to sandboxed mount point
+	 * @param InSandboxMountPointPath Directory in the sandbox file structure where mount points are stored, i.e. "MySandbox/Sandbox"
+	 * @param InAssetPath Name of the mount point, such as "Game", "Engine", "MyPlugin", etc.
+	 * @param InFilesystemPath Root directory such as "MyProject/Content", "Engine/Content", "MyPlugin/Content", etc.
+	 */
+	static FSandboxedPlatformFilePath CreateMountPoint(
+		const FString& InSandboxMountPointPath, const FString& InAssetPath, const FString& InFilesystemPath
+		)
+	{
+		FString AbsoluteSandboxPath = FPaths::ConvertRelativePathToFull(InSandboxMountPointPath / InAssetPath) / TEXT("");
+		FString AbsoluteNonSandboxPath = FPaths::ConvertRelativePathToFull(InFilesystemPath) / TEXT("");
+		return FSandboxedPlatformFilePath(MoveTemp(AbsoluteNonSandboxPath), MoveTemp(AbsoluteSandboxPath));
 	}
 
 	static FSandboxedPlatformFilePath CreateSandboxPath(FString&& InNonSandboxPath, const FSandboxedPlatformFilePath& InRootPath)

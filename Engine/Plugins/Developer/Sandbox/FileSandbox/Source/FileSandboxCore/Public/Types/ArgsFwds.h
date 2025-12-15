@@ -2,6 +2,10 @@
 
 #pragma once
 
+#include "HAL/Platform.h"
+
+class FString;
+
 namespace UE::FileSandboxCore
 {
 struct FDeleteSandboxByDirectoryArgs;
@@ -20,4 +24,9 @@ template<typename TErrorType>
 struct TSandboxCreationResult;
 using FNewSandboxResult = TSandboxCreationResult<FNewSandboxError>;
 using FLoadSandboxResult = TSandboxCreationResult<FLoadSandboxError>;
+
+enum class EBreakBehavior : uint8;
+enum class ESandboxFileChange : uint8;
+
+using FProcessFileChangeSignature = EBreakBehavior(const FString& InPath, ESandboxFileChange InChange);
 }

@@ -48,4 +48,14 @@ bool ISandboxManager::CanLeaveSandbox() const
 	ISandboxLock* ActiveLock = GetActiveLock();
 	return !ActiveLock || ActiveLock->CanLeaveSandbox();
 }
+
+void ISandboxManager::EnumerateFileChangesByName(
+	const FString& InSandboxName, TFunctionRef<FProcessFileChangeSignature> InProcess, const FString& InBaseDirectory
+	) const
+{
+	if (const TOptional<FString> FullPath = FindSandboxByName(InSandboxName, InBaseDirectory))
+	{
+		EnumerateFileChanges(*FullPath, InProcess);
+	}
+}
 }

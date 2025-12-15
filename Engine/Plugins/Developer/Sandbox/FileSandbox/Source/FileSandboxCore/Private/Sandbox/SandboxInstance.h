@@ -37,7 +37,7 @@ public:
 	//~ Begin ISandboxInstance Interface
 	virtual FPersistResult PersistSandbox(const FPersistArgs& InArgs) override;
 	virtual FDiscardResult DiscardSandbox(const FDiscardArgs& InArgs) override;
-	virtual TArray<FString> GatherChangedFiles() const override;
+	virtual void EnumerateFileChanges(TFunctionRef<FProcessFileChangeSignature> InProcess) const override;
 	virtual bool DeletedPackageExistsInNonSandbox(const FString& InFilename) const override;
 	virtual const FFileSandboxCore_SandboxMetaData& GetInitialMetaData() const override { return MetaData; }
 	virtual const TCHAR* GetRootDirectory() const override { return *RootDirectory; }

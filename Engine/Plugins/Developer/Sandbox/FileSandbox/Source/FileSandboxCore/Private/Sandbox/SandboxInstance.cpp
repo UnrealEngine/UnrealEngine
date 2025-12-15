@@ -6,14 +6,16 @@
 #include "Misc/PackageName.h"
 #include "Persist/AggregatePersistErrorHandler.h"
 #include "Persist/AppendTextErrorHandler.h"
+#include "Persist/DiffUtils.h"
 #include "Persist/LogPersistErrorHandler.h"
 #include "Types/Manager/SandboxInitArgs.h"
 #include "Types/Sandbox/DiscardResult.h"
 #include "Types/SandboxFileChange.h"
+#include "Utils/PackageSandboxUtils.h"
+#include "Utils/SandboxFileUtils.h"
+#include "Utils/SandboxDirectoryUtils.h"
 #include "Utils/AssetUtils.h"
 #include "Utils/FileChange/FileChange.h"
-#include "Utils/PackageSandboxUtils.h"
-#include "Utils/SandboxDirectoryUtils.h"
 #include "Utils/SandboxFileUtils.h"
 
 namespace UE::FileSandboxCore
@@ -146,9 +148,9 @@ FDiscardResult FSandboxInstance::DiscardSandbox(const FDiscardArgs& InArgs)
 	return Result;
 }
 
-TArray<FString> FSandboxInstance::GatherChangedFiles() const
+void FSandboxInstance::EnumerateFileChanges(TFunctionRef<FProcessFileChangeSignature> InProcess) const
 {
-	return PlatformFile->GatherSandboxChangedFilenames();
+	FileSandboxCore::EnumerateFileChanges(*PlatformFile->GetLowerLevel(), GetRootDirectory(), ManifestContent, InProcess);
 }
 
 bool FSandboxInstance::DeletedPackageExistsInNonSandbox(const FString& InFilename) const

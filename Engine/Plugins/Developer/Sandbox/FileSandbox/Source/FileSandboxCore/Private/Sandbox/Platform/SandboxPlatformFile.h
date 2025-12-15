@@ -97,12 +97,6 @@ public:
 		TArray<FName>& OutPackagesPendingPurge,
 		TFunctionRef<void(const FFileChange&)> InProcessFileChangeCallback = [](const FFileChange&){}
 		);
-
-	/** 
-	 * Gather all files changes that are currently in the sandbox.
-	 * @return Array of filepaths in no particular order.
-	 */
-	TArray<FString> GatherSandboxChangedFilenames() const;
 	
 	/** @return Whether the given package file was deleted and exists on non sandbox path. */
 	bool DeletedPackageExistsInNonSandbox(FString InFilename) const;

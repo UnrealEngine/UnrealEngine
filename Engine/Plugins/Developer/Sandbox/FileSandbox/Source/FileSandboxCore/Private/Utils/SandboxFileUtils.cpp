@@ -47,4 +47,9 @@ FString GetMetadataFileName()
 {
 	return TEXT("metadata.json");
 }
+
+FString GetSandboxMountPointRoot(const FString& InSandboxRootPath)
+{
+	return InSandboxRootPath / TEXT("Sandbox");
+}
 }

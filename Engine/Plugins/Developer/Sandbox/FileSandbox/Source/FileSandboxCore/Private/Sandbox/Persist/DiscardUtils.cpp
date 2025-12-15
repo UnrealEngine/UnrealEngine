@@ -34,6 +34,7 @@ void DiscardRemovedPaths(
 			}
 		
 			InProcessFileChangeCallback(FFileChange{ NonSandboxPath, EFileChangeAction::Added });
+			return EBreakBehavior::Continue;
 		});
 }
 
@@ -57,6 +58,7 @@ void DiscardAddedAndModifiedPaths(
 		}
 				
 		InProcessFileChangeCallback(FFileChange{ InPath.GetNonSandboxPath(), EFileChangeAction::Modified });
+		return EBreakBehavior::Continue;
 	};
 	
 	const auto HandleAddedFile = [&](const FSandboxedPlatformFilePath& InPath)
@@ -72,6 +74,7 @@ void DiscardAddedAndModifiedPaths(
 		}
 				
 		InProcessFileChangeCallback(FFileChange{ InPath.GetNonSandboxPath(), EFileChangeAction::Added });
+		return EBreakBehavior::Continue;
 	};
 	
 	ScanForEditedOrAddedFiles(InLowerLevel, InMountPoints, HandleEditedFile, HandleAddedFile);

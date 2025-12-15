@@ -7,13 +7,16 @@
 #include "Types/Manager/LeaveSandboxArgs.h"
 #include "Types/Manager/LeaveSandboxResult.h"
 #include "Types/Manager/SandboxCreationResult.h"
+#include "Utils/SandboxDirectoryUtils.h"
 
 #define UE_API FILESANDBOXCORE_API
 
 namespace UE::FileSandboxCore
 {
-class ISandboxLock;
 class ISandboxInstance;
+class ISandboxLock;
+enum class EBreakBehavior : uint8;
+enum class ESandboxFileChange : uint8;
 	
 DECLARE_MULTICAST_DELEGATE_OneParam(FSandboxInstanceEvent, ISandboxInstance&);
 using FSandboxShutdownEvent = FSimpleMulticastDelegate;
@@ -118,7 +121,27 @@ public:
 
 	/** @return Whether the is any active sandbox. */
 	bool HasActiveSandbox() const { return GetActiveSandboxInstance() != nullptr; }
-
+	
+	/** 
+	 *  Invokes InProcess for every effective file change that would be performed if the sandbox was persisted.
+	 * 
+	 * Effective changes can differ from the actual actions performed during sandbox because external changes could have been made to the project
+	 * outside of sandbox.
+	 * 
+	 * The implementation respects file changes that have occured since the sandbox the last time the sandbox was active.
+	 * Examples: Suppose that while the engine is sandboxed file x is
+	 * - removed: then, outside of sandbox, file x is added. Then X would not be listed (InProcess not invoked).
+	 * - added: then, outside of sandbox, file x is added. Then X would be reported as edited.
+	 * - edited: then, outside of sandbox, file x is removed. Then X would be reported as added.
+	 * If no external changes are made, the file action is reported exactly as it was performed in the sandbox without changes.
+	 */
+	UE_API void EnumerateFileChangesByName(
+		const FString& InSandboxName, TFunctionRef<FProcessFileChangeSignature> InProcess,
+		const FString& InBaseDirectory = GetBaseSandboxDirectory()
+		) const;
+	
+	/** Alternative version that uses the sandbox root directory instead.*/
+	virtual void EnumerateFileChanges(const FString& InSandboxRootPath, TFunctionRef<FProcessFileChangeSignature> InProcess) const = 0;
 	
 	/** @return Event invoked after a sandbox has been successfully created. */
 	virtual FSandboxInstanceEvent& OnPostSandboxStartup() = 0;

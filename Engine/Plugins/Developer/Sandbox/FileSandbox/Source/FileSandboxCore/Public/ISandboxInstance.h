@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "Types/GatheredFileChanges.h"
 #include "Types/Sandbox/DiscardArgs.h"
 #include "Types/Sandbox/PersistResult.h"
+#include "Types/ArgsFwds.h"
 
 #define UE_API FILESANDBOXCORE_API
 
@@ -11,6 +13,7 @@ struct FFileSandboxCore_SandboxMetaData;
 
 namespace UE::FileSandboxCore
 {
+enum class EFileChangeGatherFlags : uint8;
 enum class EBreakBehavior : uint8;
 struct FDiscardResult;
 struct FPersistArgs;
@@ -55,7 +58,13 @@ public:
 	
 	
 	/** Enumerates all files that have been changed (added, removed, or edited). */
-	virtual TArray<FString> GatherChangedFiles() const = 0;
+	UE_API FGatheredFileChanges GatherChangedFiles(EFileChangeGatherFlags InFlags = EFileChangeGatherFlags::All) const;
+	
+	/** 
+	 * Invokes InProcess for every effective file change that would be performed if the sandbox was persisted.
+	 * @see ISandboxManager::EnumerateFileChanges.
+	 */
+	virtual void EnumerateFileChanges(TFunctionRef<FProcessFileChangeSignature> InProcess) const = 0;
 
 	
 	/** @return Whether the given package file exists on non sandbox path, i.e. whether the file was deleted in sandbox mode. */

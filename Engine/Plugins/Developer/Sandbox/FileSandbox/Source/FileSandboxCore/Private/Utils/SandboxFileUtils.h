@@ -17,4 +17,7 @@ TOptional<FFileSandboxCore_ManifestData> LoadManifest(const FString& InRootDirec
 FString GetManifestFileName();
 /* @return The name to give the metadata file. */
 FString GetMetadataFileName();
+
+/** @return Path to directory in the sandbox file structure where mount points are stored, i.e. "MySandbox/Sandbox" */
+FString GetSandboxMountPointRoot(const FString& InSandboxRootPath);
 }

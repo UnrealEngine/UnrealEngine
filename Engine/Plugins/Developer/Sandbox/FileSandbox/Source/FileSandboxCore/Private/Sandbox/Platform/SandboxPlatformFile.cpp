@@ -2,6 +2,7 @@
 
 #include "SandboxPlatformFile.h"
 
+#include "Algo/ForEach.h"
 #include "Containers/UnrealString.h"
 #include "Engine/GameEngine.h"
 #include "Engine/World.h"
@@ -21,12 +22,14 @@
 #include "Sandbox/Persist/PersistUtils.h"
 #include "SandboxMountPoint.h"
 #include "Sandbox/Persist/DiffUtils.h"
+#include "Types/EBreakBehavior.h"
 #include "Types/Sandbox/PersistArgs.h"
 #include "Types/Sandbox/PersistResult.h"
 #include "Types/SandboxFileChange.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "Utils/AssetUtils.h"
+#include "Utils/SandboxFileUtils.h"
 #include "Utils/FileChange/FileChange.h"
 
 #if UE_SANDBOX_WITH_DIRECTORY_WATCHER
@@ -81,7 +84,7 @@ FSandboxPlatformFile::~FSandboxPlatformFile()
 
 FString FSandboxPlatformFile::GetSandboxRootPath() const
 {
-	return RootPath / TEXT("Sandbox");
+	return GetSandboxMountPointRoot(RootPath);
 }
 
 void FSandboxPlatformFile::SetSandboxEnabled(bool bInEnabled)
@@ -101,12 +104,11 @@ bool FSandboxPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine
 	LowerLevel->CreateDirectoryTree(*GetSandboxRootPath());
 
 	// Set-up the initial set of content mount paths
-	TArray<FString> RootPaths;
-	FPackageName::QueryRootContentPaths(RootPaths);
-	for (const FString& Path : RootPaths)
+	EnumerateMountPoints([this](const FString& InAssetPath, const FString& InFilesystemPath)
 	{
-		RegisterContentMountPath(Path, FPackageName::LongPackageNameToFilename(Path));
-	}
+		RegisterContentMountPath(InAssetPath, InFilesystemPath);
+		return EBreakBehavior::Continue;
+	});
 
 	// Watch for new content mount paths
 	FPackageName::OnContentPathMounted().AddRaw(this, &FSandboxPlatformFile::OnContentPathMounted);
@@ -783,33 +785,6 @@ void FSandboxPlatformFile::DiscardSandbox(
 #endif
 }
 
-TArray<FString> FSandboxPlatformFile::GatherSandboxChangedFilenames() const
-{
-	TArray<FString> ChangedFiles;
-	
-	// Gather deleted paths
-	{
-		const FScopeLock DeletedSandboxPathsLock(&DeletedSandboxPathsCS);
-		ChangedFiles.Reserve(DeletedSandboxPaths.Num());
-		AnalyzeFilesMarkedRemoved(*LowerLevel, DeletedSandboxPaths, [&ChangedFiles](const FNonSandboxPath& RemovedNonSandboxPath)
-		{
-			ChangedFiles.Add(RemovedNonSandboxPath);
-		});
-	}
-
-	// Gather mounts files
-	{
-		const FScopeLock SandboxMountPointsLock(&SandboxMountPointsCS);
-		const auto HandleChangedFile = [&ChangedFiles](const FSandboxedPlatformFilePath& InPath)
-		{
-			ChangedFiles.Add(InPath.GetNonSandboxPath());
-		};
-		ScanForEditedOrAddedFiles(*LowerLevel, SandboxMountPoints, HandleChangedFile, HandleChangedFile);
-	}
-
-	return ChangedFiles;
-}
-
 bool FSandboxPlatformFile::DeletedPackageExistsInNonSandbox(FString InFilename) const
 {
 	const FSandboxedPlatformFilePath ResolvedPath = ToSandboxPath(MoveTemp(InFilename));
@@ -830,22 +805,20 @@ void FSandboxPlatformFile::OnContentPathDismounted(const FString& InAssetPath, c
 
 void FSandboxPlatformFile::RegisterContentMountPath(const FString& InAssetPath, const FString& InFilesystemPath)
 {
-	FString AbsoluteSandboxPath = FPaths::ConvertRelativePathToFull(GetSandboxRootPath() / InAssetPath) / TEXT("");
-	FString AbsoluteNonSandboxPath = FPaths::ConvertRelativePathToFull(InFilesystemPath) / TEXT("");
-	const bool bCreatedDirectory = LowerLevel->CreateDirectory(*AbsoluteSandboxPath);
-	
+	const FSandboxedPlatformFilePath MountPointPath = FSandboxedPlatformFilePath::CreateMountPoint(
+		GetSandboxRootPath(), InAssetPath, InFilesystemPath
+		);
+	const bool bCreatedDirectory = LowerLevel->CreateDirectory(*MountPointPath.GetSandboxPath());
 	UE_CLOG(!bCreatedDirectory, LogFileSandbox, Error,
 		TEXT("Failed to create sandboxed mount directory %s for mount point %s"),
-		*AbsoluteSandboxPath, *AbsoluteNonSandboxPath
+		*MountPointPath.GetSandboxPath(), *MountPointPath.GetNonSandboxPath()
 		);
 	
 	if (bCreatedDirectory)
 	{
 		const FScopeLock SandboxMountPointsLock(&SandboxMountPointsCS);
 
-		FSandboxMountPoint& SandboxMountPoint = SandboxMountPoints.Add_GetRef(
-			FSandboxMountPoint{ FSandboxedPlatformFilePath(MoveTemp(AbsoluteNonSandboxPath), MoveTemp(AbsoluteSandboxPath)) }
-			);
+		FSandboxMountPoint& SandboxMountPoint = SandboxMountPoints.Add_GetRef(FSandboxMountPoint{ MountPointPath });
 #if UE_SANDBOX_WITH_DIRECTORY_WATCHER
 		if (IDirectoryWatcher* DirectoryWatcher = GetDirectoryWatcher())
 		{

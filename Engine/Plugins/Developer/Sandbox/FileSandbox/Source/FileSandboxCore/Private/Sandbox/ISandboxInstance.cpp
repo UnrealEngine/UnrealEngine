@@ -2,6 +2,7 @@
 
 #include "ISandboxInstance.h"
 
+#include "Types/EBreakBehavior.h"
 #include "Types/Sandbox/DiscardArgs.h"
 #include "Types/Sandbox/DiscardResult.h"
 #include "Types/Sandbox/PersistArgs.h"
@@ -11,7 +12,8 @@ namespace UE::FileSandboxCore
 {
 void ISandboxInstance::PersistAll()
 {
-	const TArray<FString> ChangedFiles = GatherChangedFiles();
+	const FGatheredFileChanges FileChanges = GatherChangedFiles(EFileChangeGatherFlags::None);
+	const TArray<FString>& ChangedFiles = FileChanges.NonSandboxPaths;
 	PersistSandbox(FPersistArgs{ ChangedFiles });
 }
 
@@ -20,5 +22,20 @@ void ISandboxInstance::DiscardAll()
 	const FDiscardResult Result = DiscardSandbox(FDiscardArgs());
 	HotReloadPackages(Result.PackagesPendingHotReload);
 	PurgePackages(Result.PackagesPendingPurge);
+}
+
+FGatheredFileChanges ISandboxInstance::GatherChangedFiles(EFileChangeGatherFlags InFlags) const
+{
+	FGatheredFileChanges Result;
+	EnumerateFileChanges([InFlags, &Result](const FString& InFile, ESandboxFileChange InChange)
+	{
+		Result.NonSandboxPaths.Add(InFile);
+		if (EnumHasAnyFlags(InFlags, EFileChangeGatherFlags::IncludeChangeTypes))
+		{
+			Result.FileActions.Add(InChange);
+		}
+		return EBreakBehavior::Continue;
+	});
+	return Result;
 }
 }

@@ -7,6 +7,9 @@
 #include "LogFileSandbox.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Paths.h"
+#include "Persist/DiffUtils.h"
+#include "Types/EBreakBehavior.h"
+#include "Types/SandboxFileChange.h"
 #include "Types/Manager/DeleteSandboxByDirectoryArgs.h"
 #include "Types/Manager/DeleteSandboxResult.h"
 #include "Types/Manager/LeaveSandboxResult.h"
@@ -127,6 +130,22 @@ FLeaveSandboxResult FSandboxManager::LeaveSandbox(const FLeaveSandboxArgs& InLea
 	ActiveSandboxData.Reset();
 	OnPostSandboxShutdownDelegate.Broadcast();
 	return ELeaveSandboxErrorCode::Success;
+}
+
+void FSandboxManager::EnumerateFileChanges(const FString& InSandboxRootPath, TFunctionRef<FProcessFileChangeSignature> InProcess) const
+{
+	ISandboxInstance* Instance = GetActiveSandboxInstance();
+	if (Instance && FPaths::IsSamePath(Instance->GetRootDirectory(), InSandboxRootPath))
+	{
+		Instance->EnumerateFileChanges(InProcess);
+	}
+	else if (const TOptional<FFileSandboxCore_ManifestData> Manifest = LoadManifest(InSandboxRootPath))
+	{
+		IPlatformFile& PlatformFile = Instance 
+			? *FPlatformFileManager::Get().GetPlatformFile().GetLowerLevel() 
+			: FPlatformFileManager::Get().GetPlatformFile();
+		FileSandboxCore::EnumerateFileChanges(PlatformFile, InSandboxRootPath, *Manifest, InProcess);
+	}
 }
 
 void FSandboxManager::OnEngineExit()
