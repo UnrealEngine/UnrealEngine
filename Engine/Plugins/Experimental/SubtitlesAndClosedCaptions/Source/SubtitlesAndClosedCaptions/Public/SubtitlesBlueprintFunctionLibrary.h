@@ -29,8 +29,16 @@ public:
 	static UE_API void StopSubtitlesInAsset(TSoftObjectPtr<USubtitleAssetUserData> SubtitleAsset);
 
 	// Queues an individual subtitle from a struct, or a single entry in a Subtitle asset's array.
+	UE_DEPRECATED(5.8, "Use QueueSingleSubtitle. It removes extraneous and confusing parameters.")
 	UFUNCTION(BlueprintCallable, Category = Subtitles)
 	static UE_API void QueueSubtitle(const FSubtitleAssetData& Subtitle, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
+
+	// Queues an individual subtitle.	
+	// Parameters form an FSubtitleAssetData (see SubtitlesAndClosedCaptionsDelegates.h), but the Duration Type is removed as it is irrelevant for queueing this way.
+	UFUNCTION(BlueprintCallable, Category = Subtitles)
+	static UE_API void QueueSingleSubtitle(
+		const FText Text, const float Duration, const float StartOffset, const float Priority, const ESubtitleType SubtitleType, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
+
 
 	UFUNCTION(BlueprintCallable, Category = Subtitles)
 	static UE_API bool IsSubtitleActive(const FSubtitleAssetData& Subtitle);

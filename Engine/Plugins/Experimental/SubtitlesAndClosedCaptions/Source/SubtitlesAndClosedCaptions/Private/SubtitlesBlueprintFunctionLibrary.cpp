@@ -34,8 +34,24 @@ void USubtitlesBlueprintFunctionLibrary::StopSubtitlesInAsset(TSoftObjectPtr<USu
 	}
 }
 
+// Old deprecated version of QueueSingleSubtitle; use that instead.
 void USubtitlesBlueprintFunctionLibrary::QueueSubtitle(const FSubtitleAssetData& Subtitle, const ESubtitleTiming Timing)
 {
+	FQueueSubtitleParameters Params{ Subtitle };
+	FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(Params, Timing);
+}
+
+void USubtitlesBlueprintFunctionLibrary::QueueSingleSubtitle(
+	const FText Text, const float Duration, const float StartOffset, const float Priority, const ESubtitleType SubtitleType, const ESubtitleTiming Timing)
+{
+	FSubtitleAssetData Subtitle{
+		.Text = Text,
+		.SubtitleDurationType = ESubtitleDurationType::UseDurationProperty,	// There is no sound to synchronize to, so use the provided duration.
+		.Duration = Duration,
+		.StartOffset = StartOffset,
+		.Priority = Priority,
+		.SubtitleType = SubtitleType,
+	};
 	FQueueSubtitleParameters Params{ Subtitle };
 	FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(Params, Timing);
 }

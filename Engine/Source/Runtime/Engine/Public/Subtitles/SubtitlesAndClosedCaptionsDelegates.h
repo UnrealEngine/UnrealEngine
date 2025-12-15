@@ -62,7 +62,7 @@ struct FSubtitleAssetData
 
 #if WITH_EDITORONLY_DATA
 	// Editor-only helper value for SubtitleDefaultDuration's EditCondition.
-	UPROPERTY(Transient)
+	UPROPERTY(Transient, VisibleDefaultsOnly, Category = "Subtitles|Duration")
 	bool bCanEditDuration = (SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
 #endif
 
