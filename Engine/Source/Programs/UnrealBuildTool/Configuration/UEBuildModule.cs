@@ -673,7 +673,7 @@ namespace UnrealBuildTool
 		/// <returns>Trimmed string, or the current instance if unchanged</returns>
 		private static string TrimDefinition(string Def)
 		{
-			int IndexOfAssign = Def.IndexOf('=');
+			int IndexOfAssign = Def.IndexOf('=', StringComparison.Ordinal);
 			if (IndexOfAssign != -1)
 			{
 				ReadOnlySpan<char> DefSpan = Def.AsSpan();

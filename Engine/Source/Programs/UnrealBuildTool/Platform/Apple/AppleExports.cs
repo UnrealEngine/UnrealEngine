@@ -252,7 +252,7 @@ namespace UnrealBuildTool
 				SharedPlatformIni.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseAutomaticCodeSigning", out bUseAutomaticCodeSigning);
 
 				// disable automatic signing, if some extra options imply manual
-				if (ExtraOptions.Contains("CODE_SIGN_IDENTITY"))
+				if (ExtraOptions.Contains("CODE_SIGN_IDENTITY", StringComparison.Ordinal))
 				{
 					bUseAutomaticCodeSigning = false;
 				}

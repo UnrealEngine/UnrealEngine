@@ -258,9 +258,9 @@ namespace UnrealBuildTool
 					string IncludeDirectory = GetIncludeDirectory(IncludeSearchPath, Path.GetDirectoryName(CurProject.ProjectFilePath.FullName)!);
 					if (IncludeDirectory != null && !IncludeDirectories.Contains(IncludeDirectory))
 					{
-						if (IncludeDirectory.Contains(Unreal.RootDirectory.FullName))
+						if (IncludeDirectory.Contains(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
 						{
-							IncludeDirectories.Add(IncludeDirectory.Replace(Unreal.RootDirectory.FullName, UnrealRootPath));
+							IncludeDirectories.Add(IncludeDirectory.Replace(Unreal.RootDirectory.FullName, UnrealRootPath, StringComparison.Ordinal));
 						}
 						else
 						{
@@ -280,8 +280,8 @@ namespace UnrealBuildTool
 
 				foreach (string PreProcessorDefinition in CurProject.IntelliSensePreprocessorDefinitions)
 				{
-					string Definition = PreProcessorDefinition.Replace("TEXT(\"", "").Replace("\")", "").Replace("()=", "=");
-					string AlternateDefinition = Definition.Contains("=0") ? Definition.Replace("=0", "=1") : Definition.Replace("=1", "=0");
+					string Definition = PreProcessorDefinition.Replace("TEXT(\"", "", StringComparison.Ordinal).Replace("\")", "", StringComparison.Ordinal).Replace("()=", "=", StringComparison.Ordinal);
+					string AlternateDefinition = Definition.Contains("=0", StringComparison.Ordinal) ? Definition.Replace("=0", "=1", StringComparison.Ordinal) : Definition.Replace("=1", "=0", StringComparison.Ordinal);
 
 					if (Definition.Equals("WITH_EDITORONLY_DATA=0", StringComparison.Ordinal))
 					{
@@ -345,7 +345,7 @@ namespace UnrealBuildTool
 				if (EqPos >= 0)
 				{
 					string Key = PreprocessorDefinition.Substring(0, EqPos);
-					string Value = PreprocessorDefinition.Substring(EqPos).Replace("\"", "\\\"");
+					string Value = PreprocessorDefinition.Substring(EqPos).Replace("\"", "\\\"", StringComparison.Ordinal);
 					PreprocessorDefinitionsList.Append("\t\"-D" + Key + Value + "\"\n");
 				}
 				else
@@ -550,25 +550,25 @@ namespace UnrealBuildTool
 		private static bool IsPathExcludedOnLinux(string SourceFileRelativeToRoot)
 		{
 			// minimal filtering as it is helpful to be able to look up symbols from other platforms
-			return SourceFileRelativeToRoot.Contains("Source/ThirdParty/");
+			return SourceFileRelativeToRoot.Contains("Source/ThirdParty/", StringComparison.Ordinal);
 		}
 
 		private static bool IsPathExcludedOnMac(string SourceFileRelativeToRoot)
 		{
-			return SourceFileRelativeToRoot.Contains("Source/ThirdParty/") ||
-				SourceFileRelativeToRoot.Contains("/Windows/") ||
-				SourceFileRelativeToRoot.Contains("/Linux/") ||
-				SourceFileRelativeToRoot.Contains("/VisualStudioSourceCodeAccess/") ||
-				SourceFileRelativeToRoot.Contains("/WmfMedia/") ||
-				SourceFileRelativeToRoot.Contains("/WindowsDeviceProfileSelector/") ||
-				SourceFileRelativeToRoot.Contains("/WindowsMoviePlayer/") ||
-				SourceFileRelativeToRoot.Contains("/WinRT/");
+			return SourceFileRelativeToRoot.Contains("Source/ThirdParty/", StringComparison.Ordinal) ||
+				SourceFileRelativeToRoot.Contains("/Windows/", StringComparison.Ordinal) ||
+				SourceFileRelativeToRoot.Contains("/Linux/", StringComparison.Ordinal) ||
+				SourceFileRelativeToRoot.Contains("/VisualStudioSourceCodeAccess/", StringComparison.Ordinal) ||
+				SourceFileRelativeToRoot.Contains("/WmfMedia/", StringComparison.Ordinal) ||
+				SourceFileRelativeToRoot.Contains("/WindowsDeviceProfileSelector/", StringComparison.Ordinal) ||
+				SourceFileRelativeToRoot.Contains("/WindowsMoviePlayer/", StringComparison.Ordinal) ||
+				SourceFileRelativeToRoot.Contains("/WinRT/", StringComparison.Ordinal);
 		}
 
 		private static bool IsPathExcludedOnWindows(string SourceFileRelativeToRoot)
 		{
 			// minimal filtering as it is helpful to be able to look up symbols from other platforms
-			return SourceFileRelativeToRoot.Contains("Source\\ThirdParty\\");
+			return SourceFileRelativeToRoot.Contains("Source\\ThirdParty\\", StringComparison.Ordinal);
 		}
 
 		private bool IsTargetExcluded(string TargetName, UnrealTargetPlatform TargetPlatform, UnrealTargetConfiguration TargetConfig)

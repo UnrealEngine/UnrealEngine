@@ -34,7 +34,7 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 			// Create all the directories
 			foreach (string DirSrc in Directories)
 			{
-				string DirDst = DirSrc.ToString().Replace(SourceDirectory.ToString(), DestinationDirectory.ToString());
+				string DirDst = DirSrc.Replace(SourceDirectory, DestinationDirectory, StringComparison.Ordinal);
 				Directory.CreateDirectory(DirDst);
 			}
 
@@ -43,7 +43,7 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 			// Copy all the files
 			foreach (string FileSrc in Files)
 			{
-				string FileDst = FileSrc.ToString().Replace(SourceDirectory.ToString(), DestinationDirectory.ToString());
+				string FileDst = FileSrc.Replace(SourceDirectory, DestinationDirectory, StringComparison.Ordinal);
 				if (!File.Exists(FileDst))
 				{
 					File.Copy(FileSrc, FileDst);
@@ -89,7 +89,7 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 			IEnumerable<string> Entries = Directory.EnumerateFileSystemEntries(RootDirectory, "*", SearchOption.TopDirectoryOnly);
 			foreach (string Entry in Entries)
 			{
-				string NewEntryName = Path.GetFileName(Entry).Replace(OldValue, NewValue);
+				string NewEntryName = Path.GetFileName(Entry).Replace(OldValue, NewValue, StringComparison.Ordinal);
 				string ParentDirectory = Path.GetDirectoryName(Entry)!;
 
 				string EntryDestination = Path.Combine(ParentDirectory, NewEntryName);
@@ -129,7 +129,7 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 			foreach (string SrcFile in Files)
 			{
 				string FileContents = File.ReadAllText(SrcFile);
-				FileContents = FileContents.Replace(OldValue, NewValue);
+				FileContents = FileContents.Replace(OldValue, NewValue, StringComparison.Ordinal);
 				File.WriteAllText(SrcFile, FileContents);
 			}
 		}
@@ -282,7 +282,8 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 			string BundleId;
 			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleIdentifier", out BundleId);
 
-			BundleId = BundleId.Replace("[PROJECT_NAME]", ((ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame")).Replace("_", "");
+			string ProjectName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame";
+			BundleId = BundleId.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
 			return BundleId;
 		}
 
@@ -292,7 +293,8 @@ namespace UnrealBuildTool.ProjectFiles.Xcode
 			string BundleName;
 			Ini.GetString("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "BundleName", out BundleName);
 
-			BundleName = BundleName.Replace("[PROJECT_NAME]", ((ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame")).Replace("_", "");
+			string ProjectName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame";
+			BundleName = BundleName.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
 			return BundleName;
 		}
 

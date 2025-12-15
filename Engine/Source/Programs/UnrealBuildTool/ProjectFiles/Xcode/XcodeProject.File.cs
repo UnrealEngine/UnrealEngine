@@ -267,7 +267,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					{
 						// first find the build.cs file 
 						// look if it contains any of the excluded names, and is so, don't include it
-						bool isExtension = File.Reference.FullName.Contains("Extensions");
+						bool isExtension = File.Reference.FullName.Contains("Extensions", StringComparison.Ordinal);
 						if (isExtension || !ExcludedFolders.Any(x => File.Reference.ContainsName(x, BuildFileOffset)))
 						{
 							// will fill in the response file later
@@ -397,7 +397,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				string RelativePath = Utils.CleanDirectorySeparators(File.Reference.MakeRelativeTo(ProjectDirectory), '/');
 				string SourceTree = "SOURCE_ROOT";
 
-				if (FileName.Contains("UserNotifications.framework"))
+				if (FileName.Contains("UserNotifications.framework", StringComparison.Ordinal))
 				{
 					SourceTree = "DEVELOPER_DIR";
 					RelativePath = File.Reference.FullName;
@@ -407,7 +407,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			foreach (ManualFileReference File in ManualFiles)
 			{
 				string FileName = Path.GetFileName(File.RelativePath);
-				if (FileName.Contains("UserNotifications.framework"))
+				if (FileName.Contains("UserNotifications.framework", StringComparison.Ordinal))
 				{
 					File.SourceTree = "PLATFORM_DEVELOPER_SDK_DIR";
 					File.RelativePath = "iPhoneOS.sdk/System/Library/Frameworks/UserNotifications.framework";
@@ -635,7 +635,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <returns>The normalized path</returns>
 		internal static string ConvertPath(string InPath)
 		{
-			return InPath.Replace("\\", "/");
+			return InPath.Replace("\\", "/", StringComparison.Ordinal);
 		}
 	}
 }

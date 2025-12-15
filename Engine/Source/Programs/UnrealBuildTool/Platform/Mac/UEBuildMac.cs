@@ -201,8 +201,8 @@ namespace UnrealBuildTool
 			SupportedArchitecture = SupportedArchitecture.ToLower();
 			DefaultArchitecture = DefaultArchitecture.ToLower();
 
-			bool bSupportsArm64 = SupportedArchitecture.Contains("universal") || SupportedArchitecture.Contains("apple");
-			bool bSupportsX86 = SupportedArchitecture.Contains("universal") || SupportedArchitecture.Contains("intel");
+			bool bSupportsArm64 = SupportedArchitecture.Contains("universal", StringComparison.Ordinal) || SupportedArchitecture.Contains("apple", StringComparison.Ordinal);
+			bool bSupportsX86 = SupportedArchitecture.Contains("universal", StringComparison.Ordinal) || SupportedArchitecture.Contains("intel", StringComparison.Ordinal);
 
 			// make sure we found a good value
 			if (!bSupportsArm64 && !bSupportsX86)
@@ -226,12 +226,12 @@ namespace UnrealBuildTool
 					Architectures.Add(UnrealArch.X64);
 				}
 			}
-			else if (DefaultArchitecture.Contains("host"))
+			else if (DefaultArchitecture.Contains("host", StringComparison.Ordinal))
 			{
 				// if we don't support Arm, then always use X64, otherwise use whatever the host arch is
 				Architectures.Add(bSupportsArm64 ? UnrealArch.Host.Value : UnrealArch.X64);
 			}
-			else if (DefaultArchitecture.Contains("apple"))
+			else if (DefaultArchitecture.Contains("apple", StringComparison.Ordinal))
 			{
 				if (!bSupportsArm64)
 				{
@@ -239,7 +239,7 @@ namespace UnrealBuildTool
 				}
 				Architectures.Add(UnrealArch.Arm64);
 			}
-			else if (DefaultArchitecture.Contains("intel"))
+			else if (DefaultArchitecture.Contains("intel", StringComparison.Ordinal))
 			{
 				if (!bSupportsX86)
 				{

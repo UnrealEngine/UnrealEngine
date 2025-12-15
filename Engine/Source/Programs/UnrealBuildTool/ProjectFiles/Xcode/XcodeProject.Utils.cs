@@ -148,7 +148,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public static string Plist(string Command, string PlistFile)
 		{
-			Command = Command.Replace("\"", "\\\"");
+			Command = Command.Replace("\"", "\\\"", StringComparison.Ordinal);
 			return Utils.RunLocalProcessAndReturnStdOut("/usr/libexec/PlistBuddy", $"-c \"{Command}\" \"{PlistFile}\"");
 		}
 
@@ -186,8 +186,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		public static IEnumerable<string> PlistArray(string Entry)
 		{
 			return Plist($"Print {Entry}")
-				.Replace("Array {", "")
-				.Replace("}", "")
+				.Replace("Array {", "", StringComparison.Ordinal)
+				.Replace("}", "", StringComparison.Ordinal)
 				.Trim()
 				.ReplaceLineEndings()
 				.Split(Environment.NewLine)

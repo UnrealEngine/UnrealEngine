@@ -817,7 +817,7 @@ namespace UnrealBuildTool
 			string FileName = File.GetFileName();
 
 			// Find the end of the target and module name
-			int HyphenIdx = FileName.IndexOf('-');
+			int HyphenIdx = FileName.IndexOf('-', StringComparison.Ordinal);
 			if (HyphenIdx == -1)
 			{
 				throw new BuildException("Hot-reloadable files are expected to contain a hyphen, eg. UnrealEditor-Core");

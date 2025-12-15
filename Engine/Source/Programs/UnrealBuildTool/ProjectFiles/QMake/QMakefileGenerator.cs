@@ -48,7 +48,7 @@ namespace UnrealBuildTool
 		/// <returns>Pair representing macro name and value.</returns>
 		private void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
 		{
-			int EqualsIndex = Definition.IndexOf('=');
+			int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
 			if (EqualsIndex >= 0)
 			{
 				Key = Definition.Substring(0, EqualsIndex);
@@ -178,15 +178,15 @@ namespace UnrealBuildTool
 						{
 							// Escape special characters
 							// If the value contains spaces, we must put the whole value inside quotes
-							value = value.Replace("\"", "\\\\\\\"");
+							value = value.Replace("\"", "\\\\\\\"", StringComparison.Ordinal);
 							bool hasSpaces = false;
-							if (value.Contains(' '))
+							if (value.Contains(' ', StringComparison.Ordinal))
 							{
-								value = value.Replace(" ", "\\ ");
+								value = value.Replace(" ", "\\ ", StringComparison.Ordinal);
 								hasSpaces = true;
 							}
-							value = value.Replace("{", "\\{");
-							value = value.Replace("}", "\\}");
+							value = value.Replace("{", "\\{", StringComparison.Ordinal);
+							value = value.Replace("}", "\\}", StringComparison.Ordinal);
 
 							DefinesAndValues.Add("\t");
 							DefinesAndValues.Add(define);
@@ -301,11 +301,11 @@ namespace UnrealBuildTool
 				{
 					string SourceFileRelativeToRoot = CurSourceFile.MakeRelativeTo(Unreal.EngineDirectory);
 					// Exclude some directories that we don't compile (note that we still want Windows/Mac etc for code navigation)
-					if (!SourceFileRelativeToRoot.Contains($"Source{Seperator}ThirdParty{Seperator}"))
+					if (!SourceFileRelativeToRoot.Contains($"Source{Seperator}ThirdParty{Seperator}", StringComparison.Ordinal))
 					{
-						if (SourceFileRelativeToRoot.EndsWith(".cpp"))
+						if (SourceFileRelativeToRoot.EndsWith(".cpp", StringComparison.Ordinal))
 						{
-							if (!SourceFileRelativeToRoot.StartsWith("..") && !Path.IsPathRooted(SourceFileRelativeToRoot))
+							if (!SourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(SourceFileRelativeToRoot))
 							{
 								QMakeSourceFilesListBuilder.Append("\t\"" + $"$$unrealRootPath{Seperator}Engine{Seperator}" + SourceFileRelativeToRoot + "\" \\\n");
 							}

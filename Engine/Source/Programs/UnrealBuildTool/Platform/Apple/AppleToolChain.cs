@@ -312,7 +312,7 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		protected override string EscapePreprocessorDefinition(string Definition)
 		{
-			return Definition.Contains('"') ? Definition.Replace("\"", "\\\"") : Definition;
+			return Definition.Contains('"', StringComparison.Ordinal) ? Definition.Replace("\"", "\\\"", StringComparison.Ordinal) : Definition;
 		}
 
 		protected override void GetCppStandardCompileArgument(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
@@ -692,7 +692,7 @@ namespace UnrealBuildTool
 				}
 				
 				// Additional escaping for backslashes and quotes since we are executing a shell and passing in our command as a quoted string
-				string ShellCommand = $"-c \"{Command.Replace(@"\", @"\\").Replace("\"", "\\\"")}\"";
+				string ShellCommand = $"-c \"{Command.Replace(@"\", @"\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
 				// Finally, we assign the action our finished shell command before it executes
 				StripAction.CommandArguments = ShellCommand;
 			}
@@ -866,7 +866,12 @@ namespace UnrealBuildTool
 					//   - when no destinations were supplied
 					//   - when trying to build iOS app to run on local mac 
 					//   - when using manual codesigning because the main use of this is to update provisioning information (reducing potential for issues)
-					if (Platform == UnrealTargetPlatform.Mac || DestinationIds == null || DestinationIds.Count == 0 || DestinationIds[0].Length == 0 || DestinationIds[0].Contains(AppleToolChainSettings.LocalMacUUID) || !bUseAutomaticCodeSigning)
+					if (Platform == UnrealTargetPlatform.Mac ||
+						DestinationIds == null ||
+						DestinationIds.Count == 0 ||
+						DestinationIds[0].Length == 0 ||
+						DestinationIds[0].Contains(AppleToolChainSettings.LocalMacUUID, StringComparison.Ordinal) ||
+						!bUseAutomaticCodeSigning)
 					{
 						DestinationParam = $"-destination generic/platform=\"{AppleExports.GetDestinationPlatform(Platform, Architectures)}\"";
 					}
@@ -904,7 +909,7 @@ namespace UnrealBuildTool
 					LocalProcess.ErrorDataReceived += (Sender, Args) =>
 					{
 						if (Args != null && Args.Data != null
-						&& Args.Data.Contains("Failed to load profile") && Args.Data.Contains("<stdin>"))
+						&& Args.Data.Contains("Failed to load profile", StringComparison.Ordinal) && Args.Data.Contains("<stdin>", StringComparison.Ordinal))
 						{
 							Logger.LogInformation("Silencing the following provision profile error, it is not affecting code signing:");
 							LocalProcessOutput(Args, false, Logger);

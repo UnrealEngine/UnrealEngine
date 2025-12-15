@@ -111,13 +111,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			StringBuilder ResponseFileContents = new();
 			ResponseFileContents.Append("-std=c++20 ");
 			ResponseFileContents.Append("-isystem");
-			ResponseFileContents.AppendJoin(" -isystem", SystemIncludePaths.Select(x => x.FullName.Contains(' ') ? $"\"{x.FullName}\"" : x.FullName));
+			ResponseFileContents.AppendJoin(" -isystem", SystemIncludePaths.Select(x => x.FullName.Contains(' ', StringComparison.Ordinal) ? $"\"{x.FullName}\"" : x.FullName));
 			ResponseFileContents.Append(" -I");
-			ResponseFileContents.AppendJoin(" -I", UserIncludePaths.Select(x => x.FullName.Contains(' ') ? $"\"{x.FullName}\"" : x.FullName));
+			ResponseFileContents.AppendJoin(" -I", UserIncludePaths.Select(x => x.FullName.Contains(' ', StringComparison.Ordinal) ? $"\"{x.FullName}\"" : x.FullName));
 			if (ForceIncludeFiles != null)
 			{
 				ResponseFileContents.Append(" -include ");
-				ResponseFileContents.AppendJoin(" -include ", ForceIncludeFiles.Select(x => x.Contains(' ') ? $"\"{x}\"" : x));
+				ResponseFileContents.AppendJoin(" -include ", ForceIncludeFiles.Select(x => x.Contains(' ', StringComparison.Ordinal) ? $"\"{x}\"" : x));
 			}
 			ResponseFileContents.Append(" -D");
 			ResponseFileContents.AppendJoin(" -D", AllDefines);
@@ -195,7 +195,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						}
 						catch (System.IO.IOException ex)
 						{
-							if (ex.Message.Contains("already exists"))
+							if (ex.Message.Contains("already exists", StringComparison.Ordinal))
 							{
 								// Some other thread is probably copying the same file, ignore
 							}
@@ -605,9 +605,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		{
 			foreach (string Entry in Paths)
 			{
-				string FinalPath = Entry.Replace("$(Engine)", Unreal.EngineDirectory.FullName);
-				FinalPath = FinalPath.Replace("$(Project)", ProductDirectory.FullName);
-				FinalPath = FinalPath.Replace("$(Platform)", Platform.ToString());
+				string FinalPath = Entry.Replace("$(Engine)", Unreal.EngineDirectory.FullName, StringComparison.Ordinal);
+				FinalPath = FinalPath.Replace("$(Project)", ProductDirectory.FullName, StringComparison.Ordinal);
+				FinalPath = FinalPath.Replace("$(Platform)", Platform.ToString(), StringComparison.Ordinal);
 
 				//				Console.WriteLine($"Looking for {FinalPath}");
 				if (File.Exists(FinalPath) || Directory.Exists(FinalPath))
@@ -1172,7 +1172,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		{
 			// figure out the default configuration to use
 			string Default = "Development";
-			if (!UnrealData.bMakeProjectPerTarget && BuildConfigs.Any(x => x.Info.DisplayName.Contains(" Editor")))
+			if (!UnrealData.bMakeProjectPerTarget && BuildConfigs.Any(x => x.Info.DisplayName.Contains(" Editor", StringComparison.Ordinal)))
 			{
 				Default = "Development Editor";
 			}
@@ -1292,7 +1292,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			if (TargetType == Type.Build)
 			{
 				// get paths to Unreal bits to be able to run UBT
-				string UProjectParam = GameProject == null ? "" : $"{GameProject.FullName.Replace(" ", "\\ ")}";
+				string UProjectParam = GameProject == null ? "" : $"{GameProject.FullName.Replace(" ", "\\ ", StringComparison.Ordinal)}";
 				string UEDir = XcodeFileCollection.ConvertPath(Path.GetFullPath(Directory.GetCurrentDirectory() + "../../.."));
 				string BuildToolPath = UEDir + "/Engine/Build/BatchFiles/Mac/XcodeBuild.sh";
 
@@ -1344,7 +1344,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					if (ProfileFile.GetExtension() == ".mobileprovision")
 					{
 						// extract UUID from .mobileprovision
-						string command = $"-c \"egrep -a -A 2 UUID {ProfileFile.FullName.Replace(" ", "\\ ")} | grep string | xargs\"";
+						string command = $"-c \"egrep -a -A 2 UUID {ProfileFile.FullName.Replace(" ", "\\ ", StringComparison.Ordinal)} | grep string | xargs\"";
 						string UUID = Utils.RunLocalProcessAndReturnStdOut("/bin/sh", command);
 						// extract from <string>XXX-XXX-XXX</string>
 						UUID = UUID.Substring("<string>".Length, UUID.Length - "<string></string>".Length);
@@ -1499,7 +1499,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			// create per-config Xcconfig files
 			foreach (XcodeBuildConfig Config in BuildConfigList.BuildConfigs)
 			{
-				Config.CreateXcconfigFile(Project, Platform, $"{Name}_{Config.Info.DisplayName.Replace(" ", "")}");
+				Config.CreateXcconfigFile(Project, Platform, $"{Name}_{Config.Info.DisplayName.Replace(" ", "", StringComparison.Ordinal)}");
 			}
 		}
 
@@ -1562,7 +1562,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					}
 
 					// make it relative to Binaries dir
-					string FixedDest = Dylib.Path.Replace("$(BinaryOutputDir)", "");
+					string FixedDest = Dylib.Path.Replace("$(BinaryOutputDir)", "", StringComparison.Ordinal);
 					CopyScript.Add($"ditto \\\"{FixedSource}\\\" \\\"${{DEST_EXE_DIR}}{FixedDest}\\\"");
 				}
 			}
@@ -2155,7 +2155,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			Xcconfig.AppendLine("// Unreal project-wide variables");
 			Xcconfig.AppendLine($"UE_XCODE_BUILD_MODE = Default");
 			Xcconfig.AppendLine($"UE_PRODUCT_NAME = {UnrealData.ProductName}");
-			Xcconfig.AppendLine($"UE_PRODUCT_NAME_STRIPPED = {UnrealData.ProductName.Replace("_", "").Replace(" ", "")}");
+			Xcconfig.AppendLine($"UE_PRODUCT_NAME_STRIPPED = {UnrealData.ProductName.Replace("_", "", StringComparison.Ordinal).Replace(" ", "", StringComparison.Ordinal)}");
 			Xcconfig.AppendLine($"UE_DISPLAY_NAME = {UnrealData.DisplayName}");
 			Xcconfig.AppendLine($"UE_SIGNING_PREFIX = {SigningPrefix}");
 			Xcconfig.AppendLine($"UE_PLATFORM_NAME = {Platform}");
@@ -2435,7 +2435,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			// create per-config Xcconfig files
 			foreach (XcodeBuildConfig Config in BuildConfigList.BuildConfigs)
 			{
-				Config.CreateXcconfigFile(Project, Platform, $"{Name}_{Config.Info.DisplayName.Replace(" ", "")}");
+				Config.CreateXcconfigFile(Project, Platform, $"{Name}_{Config.Info.DisplayName.Replace(" ", "", StringComparison.Ordinal)}");
 			}
 		}
 
@@ -2648,7 +2648,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			Xcconfig.AppendLine("// Unreal project-wide variables");
 			Xcconfig.AppendLine($"UE_XCODE_BUILD_MODE = Default");
 			Xcconfig.AppendLine($"UE_PRODUCT_NAME = {Name}");
-			Xcconfig.AppendLine($"UE_PRODUCT_NAME_STRIPPED = {Name.Replace("_", "").Replace(" ", "")}");
+			Xcconfig.AppendLine($"UE_PRODUCT_NAME_STRIPPED = {Name.Replace("_", "", StringComparison.Ordinal).Replace(" ", "", StringComparison.Ordinal)}");
 			Xcconfig.AppendLine($"UE_DISPLAY_NAME = {UnrealData.DisplayName}");
 			Xcconfig.AppendLine($"UE_SIGNING_PREFIX = {SigningPrefix}");
 			Xcconfig.AppendLine($"UE_PLATFORM_NAME = {Platform}");

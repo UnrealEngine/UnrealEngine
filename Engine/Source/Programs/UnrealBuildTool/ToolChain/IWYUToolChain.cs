@@ -290,7 +290,7 @@ namespace UnrealBuildTool
 
 			if (TargetPlatform == UnrealTargetPlatform.Win64)
 			{
-				result = result.Replace("-MD", "/clang:-MD").Replace("-MF", "/clang:-MF");
+				result = result.Replace("-MD", "/clang:-MD", StringComparison.Ordinal).Replace("-MF", "/clang:-MF", StringComparison.Ordinal);
 			}
 			return result;
 		}

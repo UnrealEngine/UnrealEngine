@@ -198,8 +198,8 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			{
 				foreach (string PlatformName in UnrealTargetPlatform.GetValidPlatformNames())
 				{
-					string AltName = PlatformName == "Win64" ? "windows" : PlatformName.ToLower();
-					if ((SourceFile.Reference.FullName.ToLower().Contains("/" + PlatformName.ToLower() + "/") || SourceFile.Reference.FullName.ToLower().Contains("/" + AltName + "/"))
+					string AltName = PlatformName == "Win64" ? "windows" : PlatformName;
+					if ((SourceFile.Reference.FullName.Contains($"/{PlatformName}/", StringComparison.OrdinalIgnoreCase) || SourceFile.Reference.FullName.Contains($"/{AltName}/", StringComparison.OrdinalIgnoreCase))
 						&& PlatformName != "Mac" && PlatformName != "IOS" && PlatformName != "TVOS")
 					{
 						// Build phase is used for indexing only and indexing currently works only with files that can be compiled for Mac, so skip files for other platforms
@@ -263,7 +263,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <returns>The normalized path</returns>
 		private static string ConvertPath(string InPath)
 		{
-			return InPath.Replace("\\", "/");
+			return InPath.Replace("\\", "/", StringComparison.Ordinal);
 		}
 
 		/// <summary>
@@ -889,7 +889,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("\t\t\t\tGCC_PREPROCESSOR_DEFINITIONS = (" + ProjectFileGenerator.NewLine);
 			foreach (string Definition in IntelliSensePreprocessorDefinitions)
 			{
-				Content.Append("\t\t\t\t\t\"" + Definition.Replace("\"", "").Replace("\\", "") + "\"," + ProjectFileGenerator.NewLine);
+				Content.Append("\t\t\t\t\t\"" + Definition.Replace("\"", "", StringComparison.Ordinal).Replace("\\", "", StringComparison.Ordinal) + "\"," + ProjectFileGenerator.NewLine);
 			}
 			Content.Append("\t\t\t\t\t\"__INTELLISENSE__\"," + ProjectFileGenerator.NewLine);
 			Content.Append("\t\t\t\t\t\"MONOLITHIC_BUILD=1\"," + ProjectFileGenerator.NewLine);
@@ -898,7 +898,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("\t\t\t\tHEADER_SEARCH_PATHS = (" + ProjectFileGenerator.NewLine);
 			foreach (string SearchPath in IntelliSenseSystemIncludeSearchPaths)
 			{
-				string Path = SearchPath.Contains(' ') ? "\\\"" + SearchPath + "\\\"" : SearchPath;
+				string Path = SearchPath.Contains(' ', StringComparison.Ordinal) ? "\\\"" + SearchPath + "\\\"" : SearchPath;
 				Content.Append("\t\t\t\t\t\"" + Path + "\"," + ProjectFileGenerator.NewLine);
 			}
 			Content.Append("\t\t\t\t);" + ProjectFileGenerator.NewLine);
@@ -906,7 +906,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			Content.Append("\t\t\t\tUSER_HEADER_SEARCH_PATHS = (" + ProjectFileGenerator.NewLine);
 			foreach (string SearchPath in IntelliSenseIncludeSearchPaths)
 			{
-				string Path = SearchPath.Contains(' ') ? "\\\"" + SearchPath + "\\\"" : SearchPath;
+				string Path = SearchPath.Contains(' ', StringComparison.Ordinal) ? "\\\"" + SearchPath + "\\\"" : SearchPath;
 				Content.Append("\t\t\t\t\t\"" + Path + "\"," + ProjectFileGenerator.NewLine);
 			}
 			Content.Append("\t\t\t\t);" + ProjectFileGenerator.NewLine);
@@ -1088,7 +1088,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 
 				// we are going to load/sign the UnrealEditor.app when doing modular editor builds, so reuse the shared identifier
 				bool bBuildingEditor = Config.ProjectTarget!.TargetRules!.Type == TargetType.Editor && Config.ProjectTarget!.TargetRules!.LinkType == TargetLinkType.Modular;
-				string MacBundleIdentifier = bBuildingEditor ? ("com.epicgames.UnrealEditor") : (IOSBundleIdentifier.Replace("[PROJECT_NAME]", TargetName).Replace("_", ""));
+				string MacBundleIdentifier = bBuildingEditor ? ("com.epicgames.UnrealEditor") : (IOSBundleIdentifier.Replace("[PROJECT_NAME]", TargetName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal));
 				// Xcode 14 wants this to match what is in the final plist
 				Content.Append("\t\t\t\t\"PRODUCT_BUNDLE_IDENTIFIER[sdk=macosx*]\" = " + MacBundleIdentifier + ";" + ProjectFileGenerator.NewLine);
 			}
@@ -1510,15 +1510,15 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 											if (BuildPlatform.Platform == UnrealTargetPlatform.Mac)
 											{
 												string MacExecutableName = MakeExecutableFileName(ExeName, UnrealTargetPlatform.Mac, Configuration, ProjectTarget.TargetRules.Architectures, ProjectTarget.TargetRules.UndecoratedConfiguration);
-												string IOSExecutableName = MacExecutableName.Replace("-Mac-", "-IOS-");
-												string TVOSExecutableName = MacExecutableName.Replace("-Mac-", "-TVOS-");
+												string IOSExecutableName = MacExecutableName.Replace("-Mac-", "-IOS-", StringComparison.Ordinal);
+												string TVOSExecutableName = MacExecutableName.Replace("-Mac-", "-TVOS-", StringComparison.Ordinal);
 												BuildConfigs.Add(new XcodeBuildConfig(ConfigName, TargetName, FileReference.Combine(MacBinaryDir, MacExecutableName), FileReference.Combine(IOSBinaryDir, IOSExecutableName), FileReference.Combine(TVOSBinaryDir, TVOSExecutableName), ProjectTarget, Configuration));
 											}
 											else if (BuildPlatform.Platform == UnrealTargetPlatform.IOS || BuildPlatform.Platform == UnrealTargetPlatform.TVOS)
 											{
 												string IOSExecutableName = MakeExecutableFileName(ExeName, UnrealTargetPlatform.IOS, Configuration, ProjectTarget.TargetRules.Architectures, ProjectTarget.TargetRules.UndecoratedConfiguration);
-												string TVOSExecutableName = IOSExecutableName.Replace("-IOS-", "-TVOS-");
-												//string MacExecutableName = IOSExecutableName.Replace("-IOS-", "-Mac-");
+												string TVOSExecutableName = IOSExecutableName.Replace("-IOS-", "-TVOS-", StringComparison.Ordinal);
+												//string MacExecutableName = IOSExecutableName.Replace("-IOS-", "-Mac-", StringComparison.Ordinal);
 												BuildConfigs.Add(new XcodeBuildConfig(ConfigName, TargetName, FileReference.Combine(MacBinaryDir, IOSExecutableName), FileReference.Combine(IOSBinaryDir, IOSExecutableName), FileReference.Combine(TVOSBinaryDir, TVOSExecutableName), ProjectTarget, Configuration));
 											}
 										}

@@ -2066,7 +2066,7 @@ namespace UnrealBuildTool
 				{
 					if (PathRemaining.Length > 0)
 					{
-						int SlashIndex = PathRemaining.IndexOf(Path.DirectorySeparatorChar);
+						int SlashIndex = PathRemaining.IndexOf(Path.DirectorySeparatorChar, StringComparison.Ordinal);
 						string SplitDirectory;
 						if (SlashIndex != -1)
 						{

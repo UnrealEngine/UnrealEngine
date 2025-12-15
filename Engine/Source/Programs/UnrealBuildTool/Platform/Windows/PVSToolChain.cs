@@ -769,9 +769,9 @@ namespace UnrealBuildTool
 			{
 				foreach (string pathMask in ApplicationSettings.PathMasks)
 				{
-					if (pathMask.Contains(':') || pathMask.Contains('\\') || pathMask.Contains('/'))
+					if (pathMask.Contains(':', StringComparison.Ordinal) || pathMask.Contains('\\', StringComparison.Ordinal) || pathMask.Contains('/', StringComparison.Ordinal))
 					{
-						if (Path.IsPathRooted(pathMask) && !pathMask.Contains(':'))
+						if (Path.IsPathRooted(pathMask) && !pathMask.Contains(':', StringComparison.Ordinal))
 						{
 							configFileContents.AppendFormat("exclude-path=*{0}*\n", pathMask);
 						}

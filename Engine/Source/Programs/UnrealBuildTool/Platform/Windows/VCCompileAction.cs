@@ -543,7 +543,7 @@ namespace UnrealBuildTool
 			foreach (string definition in Definitions)
 			{
 				// Escape all quotation marks so that they get properly passed with the command line.
-				string definitionArgument = definition.Contains('"') ? definition.Replace("\"", "\\\"") : definition;
+				string definitionArgument = definition.Contains('"', StringComparison.Ordinal) ? definition.Replace("\"", "\\\"", StringComparison.Ordinal) : definition;
 				VCToolChain.AddDefinition(arguments, definitionArgument);
 			}
 

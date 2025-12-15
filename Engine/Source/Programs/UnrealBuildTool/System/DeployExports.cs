@@ -28,8 +28,8 @@ namespace UnrealBuildTool
 				Unreal.RootDirectory.GetDirectoryName(),
 				Environment.UserName);
 
-			DeployFolder = DeployFolder.Replace(" ", "");
-			DeployFolder = DeployFolder.Replace(".", "");
+			DeployFolder = DeployFolder.Replace(" ", "", StringComparison.Ordinal);
+			DeployFolder = DeployFolder.Replace(".", "", StringComparison.Ordinal);
 
 			if (DeployFolder.Length > DeployFolderMaxLength)
 			{

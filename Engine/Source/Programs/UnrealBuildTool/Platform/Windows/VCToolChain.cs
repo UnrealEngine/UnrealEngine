@@ -216,7 +216,7 @@ namespace UnrealBuildTool
 		public static void AddDefinition(List<string> Arguments, string Definition)
 		{
 			// Split the definition into name and value
-			int ValueIdx = Definition.IndexOf('=');
+			int ValueIdx = Definition.IndexOf('=', StringComparison.Ordinal);
 			if (ValueIdx == -1)
 			{
 				AddDefinition(Arguments, Definition, null);
@@ -230,7 +230,7 @@ namespace UnrealBuildTool
 		public static void AddDefinition(List<string> Arguments, string Variable, string? Value)
 		{
 			// If the value has a space in it and isn't wrapped in quotes, do that now
-			if (Value != null && !Value.StartsWith("\"") && (Value.Contains(' ') || Value.Contains('$')))
+			if (Value != null && !Value.StartsWith("\"", StringComparison.Ordinal) && (Value.Contains(' ', StringComparison.Ordinal) || Value.Contains('$', StringComparison.Ordinal)))
 			{
 				Value = "\"" + Value + "\"";
 			}
@@ -2858,7 +2858,7 @@ namespace UnrealBuildTool
 				// Preprocessor definitions.
 				foreach (string Definition in CompileEnvironment.Definitions)
 				{
-					if (!Definition.Contains("_API"))
+					if (!Definition.Contains("_API", StringComparison.Ordinal))
 					{
 						AddDefinition(Arguments, Definition);
 					}
@@ -2888,7 +2888,7 @@ namespace UnrealBuildTool
 					CompileAction.PrerequisiteItems.Add(IconFile);
 
 					// Setup the compile environment, setting the icon to use via a macro. This is used in Default.rc2.
-					AddDefinition(Arguments, $"BUILD_ICON_FILE_NAME=\"\\\"{NormalizeCommandLinePath(IconFile, RootPaths).Replace("/", "\\\\")}\\\"\"");
+					AddDefinition(Arguments, $"BUILD_ICON_FILE_NAME=\"\\\"{NormalizeCommandLinePath(IconFile, RootPaths).Replace("/", "\\\\", StringComparison.Ordinal)}\\\"\"");
 				}
 
 				// Apply the target settings for the resources

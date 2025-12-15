@@ -112,8 +112,8 @@ namespace UnrealBuildTool
 			Hash = (Hash * 31) + Type.GetHashCode();
 			Hash = (Hash * 31) + ((ProjectDir == null) ? 0 : ProjectDir.GetHashCode());
 			Hash = (Hash * 31) + Platform.GetHashCode();
-			Hash = (Hash * 31) + SectionName.GetHashCode();
-			Hash = (Hash * 31) + KeyName.GetHashCode();
+			Hash = (Hash * 31) + SectionName.GetHashCode(StringComparison.Ordinal);
+			Hash = (Hash * 31) + KeyName.GetHashCode(StringComparison.Ordinal);
 			return Hash;
 		}
 	}

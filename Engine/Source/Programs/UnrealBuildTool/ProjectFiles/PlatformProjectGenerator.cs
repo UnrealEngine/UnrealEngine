@@ -73,10 +73,10 @@ namespace UnrealBuildTool
 		public virtual bool HasVisualStudioSupport(VSSettings InVSSettings)
 		{
 			int HashResult = 691;
-			HashResult *= InVSSettings.Platform.ToString().GetHashCode();
-			HashResult *= InVSSettings.Configuration.ToString().GetHashCode();
-			HashResult *= InVSSettings.ProjectFileFormat.ToString().GetHashCode();
-			HashResult *= InVSSettings.Architecture != null ? InVSSettings.Architecture.ToString()!.GetHashCode() : 1;
+			HashResult *= InVSSettings.Platform.ToString().GetHashCode(StringComparison.Ordinal);
+			HashResult *= InVSSettings.Configuration.ToString().GetHashCode(StringComparison.Ordinal);
+			HashResult *= InVSSettings.ProjectFileFormat.ToString().GetHashCode(StringComparison.Ordinal);
+			HashResult *= InVSSettings.Architecture != null ? InVSSettings.Architecture.ToString()!.GetHashCode(StringComparison.Ordinal) : 1;
 
 			return FoundVSISupportDict.GetOrAdd(HashResult, _ =>
 			{

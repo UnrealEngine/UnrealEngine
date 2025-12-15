@@ -1157,7 +1157,7 @@ namespace UnrealBuildTool
 			// Special handling for the __LINE__ directive, since we need an updated line number for the current token
 			if (macro.Name == Identifiers.__FILE__)
 			{
-				Token token = new(TokenType.String, TokenFlags.None, String.Format("\"{0}\"", GetCurrentFileMacroValue(context).Replace("\\", "\\\\")));
+				Token token = new(TokenType.String, TokenFlags.None, String.Format("\"{0}\"", GetCurrentFileMacroValue(context).Replace("\\", "\\\\", StringComparison.Ordinal)));
 				outputTokens.Add(token);
 			}
 			else if (macro.Name == Identifiers.__LINE__)
@@ -1315,7 +1315,7 @@ namespace UnrealBuildTool
 					{
 						throw new PreprocessorException(context, "{0} is not an argument name", macro.Tokens[idx].Text);
 					}
-					expandedTokens.Add(new Token(TokenType.String, token.Flags & TokenFlags.HasLeadingSpace, String.Format("\"{0}\"", Token.Format(arguments[paramIdx]).Replace("\\", "\\\\").Replace("\"", "\\\""))));
+					expandedTokens.Add(new Token(TokenType.String, token.Flags & TokenFlags.HasLeadingSpace, String.Format("\"{0}\"", Token.Format(arguments[paramIdx]).Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal))));
 				}
 				else if (macro.HasVariableArgumentList && idx + 2 < macro.Tokens.Count && token.Type == TokenType.Comma && macro.Tokens[idx + 1].Type == TokenType.HashHash && macro.Tokens[idx + 2].Identifier == Identifiers.__VA_ARGS__)
 				{
@@ -1398,7 +1398,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="inputTokens">The input token list</param>
 		/// <param name="inputIdx">First token index in the input token list. Set to the last uncopied token index on return.</param>
-		/// <param name="outputTokens">List to recieve the output tokens</param>
+		/// <param name="outputTokens">List to receive the output tokens</param>
 		/// <returns>True if a balanced expression was read, or false if the end of the list was encountered before finding a matching token</returns>
 		static bool ReadBalancedToken(List<Token> inputTokens, ref int inputIdx, List<Token> outputTokens)
 		{
@@ -1437,7 +1437,7 @@ namespace UnrealBuildTool
 		/// Copies a single token from one list of tokens to another, or if it's an opening parenthesis, the entire subexpression until the closing parenthesis.
 		/// </summary>
 		/// <param name="inputEnumerator">The input token list</param>
-		/// <param name="outputTokens">List to recieve the output tokens</param>
+		/// <param name="outputTokens">List to receive the output tokens</param>
 		/// <param name="context">The context that the parser is in</param>
 		/// <returns>True if a balanced expression was read, or false if the end of the list was encountered before finding a matching token</returns>
 		static bool ReadBalancedToken(IEnumerator<Token> inputEnumerator, List<Token> outputTokens, PreprocessorContext context)

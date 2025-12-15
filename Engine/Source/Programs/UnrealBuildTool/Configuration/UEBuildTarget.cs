@@ -2297,7 +2297,7 @@ namespace UnrealBuildTool
 						{
 							string FilenameFragment = $"{AppName}{Rules.DecoratedSeparator}{LibraryName}";
 							IEnumerable<UEBuildBinary> Candidates = Binaries.Where(x =>
-								x.Type == UEBuildBinaryType.DynamicLinkLibrary && x.OutputFilePath.GetFileNameWithoutAnyExtensions().Contains(FilenameFragment));
+								x.Type == UEBuildBinaryType.DynamicLinkLibrary && x.OutputFilePath.GetFileNameWithoutAnyExtensions().Contains(FilenameFragment, StringComparison.Ordinal));
 							return Candidates.FirstOrDefault()?.OutputFilePath.GetFileName().ToString() ?? LibraryName;
 						}
 
@@ -6644,9 +6644,9 @@ namespace UnrealBuildTool
 				{
 					// The hardcoded engine directory needs to be a relative path to match the normal EngineDir format. Not doing so breaks the network file system (TTP#315861).
 					string OutputFilePath = ExecutableBinary.OutputFilePath.FullName;
-					if (Platform == UnrealTargetPlatform.Mac && OutputFilePath.Contains(".app/Contents/MacOS"))
+					if (Platform == UnrealTargetPlatform.Mac && OutputFilePath.Contains(".app/Contents/MacOS", StringComparison.Ordinal))
 					{
-						OutputFilePath = OutputFilePath.Substring(0, OutputFilePath.LastIndexOf(".app/Contents/MacOS") + 4);
+						OutputFilePath = OutputFilePath.Substring(0, OutputFilePath.LastIndexOf(".app/Contents/MacOS", StringComparison.Ordinal) + 4);
 					}
 
 					DirectoryReference OutputDir = new DirectoryReference(OutputFilePath).ParentDirectory!;

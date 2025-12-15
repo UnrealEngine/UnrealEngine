@@ -66,7 +66,7 @@ namespace UnrealBuildTool
 				string EnvironmentVariable = M.ToString();
 				if (EnvironmentVariable.StartsWith("$") && EnvironmentVariable.EndsWith(")"))
 				{
-					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2).Replace("(", "");
+					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2).Replace("(", "", StringComparison.Ordinal);
 				}
 
 				if (EnvironmentVariable.StartsWith("%") && EnvironmentVariable.EndsWith("%"))
@@ -74,8 +74,8 @@ namespace UnrealBuildTool
 					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2);
 				}
 
-				// Resolve environment variable.				
-				Result = Result.Replace(M.ToString(), Environment.GetEnvironmentVariable(EnvironmentVariable));
+				// Resolve environment variable.
+				Result = Result.Replace(M.ToString(), Environment.GetEnvironmentVariable(EnvironmentVariable), StringComparison.Ordinal);
 
 				// Move on to next match. Multiple environment variables are handled correctly by regexp.
 				M = M.NextMatch();
@@ -160,7 +160,7 @@ namespace UnrealBuildTool
 		/// <returns>Escaped shell argument</returns>
 		public static string EscapeShellArgument(string Argument)
 		{
-			return Argument.Replace(" ", "\\ ");
+			return Argument.Replace(" ", "\\ ", StringComparison.Ordinal);
 		}
 
 		/// <summary>
@@ -663,7 +663,7 @@ namespace UnrealBuildTool
 			// look to see what kind of slashes we had
 			if (LocalString.Contains('\\', StringComparison.Ordinal))
 			{
-				LocalString = LocalString.Replace("\\", "/");
+				LocalString = LocalString.Replace("\\", "/", StringComparison.Ordinal);
 				bHadBackSlashes = true;
 			}
 
@@ -720,12 +720,12 @@ namespace UnrealBuildTool
 				LocalString = LocalString.Substring(0, PreviousSeparatorIndex) + LocalString.Substring(Index + ParentDirLength);
 			}
 
-			LocalString = LocalString.Replace("./", "");
+			LocalString = LocalString.Replace("./", "", StringComparison.Ordinal);
 
 			// restore back slashes now
 			if (bHadBackSlashes)
 			{
-				LocalString = LocalString.Replace("/", "\\");
+				LocalString = LocalString.Replace("/", "\\", StringComparison.Ordinal);
 			}
 
 			// and pass back out
@@ -890,7 +890,7 @@ namespace UnrealBuildTool
 		{
 			Filename = Path.GetFileName(Filename);
 
-			int DotIndex = Filename.IndexOf('.');
+			int DotIndex = Filename.IndexOf('.', StringComparison.Ordinal);
 			if (DotIndex == -1)
 			{
 				return Filename; // No need to copy string
@@ -1628,13 +1628,13 @@ namespace UnrealBuildTool
 					CommandLine.Append(' ');
 				}
 
-				if (!Argument.Contains(' '))
+				if (!Argument.Contains(' ', StringComparison.Ordinal))
 				{
 					CommandLine.Append(Argument);
 				}
 				else
 				{
-					int EqualsIdx = Argument.IndexOf('=');
+					int EqualsIdx = Argument.IndexOf('=', StringComparison.Ordinal);
 					if (EqualsIdx != -1 && Argument[0] == '-')
 					{
 						CommandLine.Append(Argument, 0, EqualsIdx + 1);

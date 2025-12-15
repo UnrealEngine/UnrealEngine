@@ -45,7 +45,7 @@ namespace UnrealBuildTool
 
 					foreach (string ErrorToken in ErrorMessageTokens)
 					{
-						if (Line.Data.Contains(ErrorToken))
+						if (Line.Data.Contains(ErrorToken, StringComparison.Ordinal))
 						{
 							OutputReceivedDataEventHandlerEncounteredError = true;
 							OutputReceivedDataEventHandlerEncounteredErrorMessage += Line.Data;
@@ -106,8 +106,8 @@ namespace UnrealBuildTool
 			BundleID += ".embedded"; // This is necessary because the wrapper that contains this framework cannot have the same BundleID.
 
 			string Plist = FileReference.ReadAllText(PlistTemplatePath);
-			Plist = Plist.Replace("BUNDLE_NAME", BundleName);
-			Plist = Plist.Replace("BUNDLE_ID", BundleID);
+			Plist = Plist.Replace("BUNDLE_NAME", BundleName, StringComparison.Ordinal);
+			Plist = Plist.Replace("BUNDLE_ID", BundleID, StringComparison.Ordinal);
 
 			FileReference.WriteAllText(MissingPlistPath, Plist);
 		}
@@ -384,7 +384,7 @@ namespace UnrealBuildTool
 						MobileProvisionFile = ProvisioningData.MobileProvisionFile;
 						MobileProvisionUUID = ProvisioningData.MobileProvisionUUID;
 						TeamUUID = ProvisioningData.TeamUUID;
-						if (ProvisioningData.BundleIdentifier == null || !ProvisioningData.BundleIdentifier.Contains('*'))
+						if (ProvisioningData.BundleIdentifier == null || !ProvisioningData.BundleIdentifier.Contains('*', StringComparison.Ordinal))
 						{
 							// If the BundleIndentifer contains a wild card it will not be valid to use in the plist.
 							BundleID = ProvisioningData.BundleIdentifier;
@@ -398,7 +398,7 @@ namespace UnrealBuildTool
 						MobileProvisionUUID = MobileProvision.GetUniqueId();
 						MobileProvision.TryGetTeamUniqueId(out TeamUUID);
 						string BundleIdentifier = MobileProvision.GetBundleIdentifier();
-						if (!BundleIdentifier.Contains('*'))
+						if (!BundleIdentifier.Contains('*', StringComparison.Ordinal))
 						{
 							// If the BundleIndentifer contains a wild card it will not be valid to use in the plist.
 							BundleID = BundleIdentifier;
@@ -775,7 +775,10 @@ namespace UnrealBuildTool
 			string BundleExecutable = bIsUnrealGame ? (bIsClient ? "UnrealClient" : "UnrealGame") : (bIsClient ? GameName + "Client" : GameName);
 			Text.AppendLine(String.Format("\t<string>{0}</string>", BundleExecutable));
 			Text.AppendLine("\t<key>CFBundleIdentifier</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", BundleIdentifier.Replace("[PROJECT_NAME]", ProjectName).Replace("_", "")));
+			string SanitizedBundleIdentifier = BundleIdentifier
+				.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal)
+				.Replace("_", "", StringComparison.Ordinal);
+			Text.AppendLine(String.Format("\t<string>{0}</string>", SanitizedBundleIdentifier));
 			Text.AppendLine("\t<key>CFBundleInfoDictionaryVersion</key>");
 			Text.AppendLine("\t<string>6.0</string>");
 			Text.AppendLine("\t<key>CFBundleName</key>");
@@ -924,7 +927,7 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(ExtraData))
 			{
-				ExtraData = ExtraData.Replace("\\n", "\n");
+				ExtraData = ExtraData.Replace("\\n", "\n", StringComparison.Ordinal);
 				foreach (string Line in ExtraData.Split("\r\n".ToCharArray()))
 				{
 					if (!String.IsNullOrWhiteSpace(Line))
@@ -995,9 +998,10 @@ namespace UnrealBuildTool
 
 				XDoc.DocumentType!.InternalSubset = "";
 				UPL.ProcessPluginNode("None", "iosPListUpdates", "", ref XDoc);
-				string result = XDoc.Declaration?.ToString() + "\n" + XDoc.ToString()
-					.Replace("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"[]>",
-						"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
+				string result = XDoc.Declaration?.ToString() + "\n" + XDoc.ToString().Replace(
+					"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"[]>",
+					"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
+					StringComparison.Ordinal);
 				File.WriteAllText(PListFile, result);
 
 				Text = new StringBuilder(result);
@@ -1413,7 +1417,10 @@ namespace UnrealBuildTool
 			string BundleExecutable = bIsUnrealGame ? (bIsClient ? "UnrealClient" : "UnrealGame") : (bIsClient ? GameName + "Client" : GameName);
 			Text.AppendLine(String.Format("\t<string>{0}</string>", BundleExecutable));
 			Text.AppendLine("\t<key>CFBundleIdentifier</key>");
-			Text.AppendLine(String.Format("\t<string>{0}</string>", BundleIdentifier.Replace("[PROJECT_NAME]", ProjectName).Replace("_", "")));
+			string SanitizedBundleIdentifier = BundleIdentifier
+				.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal)
+				.Replace("_", "", StringComparison.Ordinal);
+			Text.AppendLine(String.Format("\t<string>{0}</string>", SanitizedBundleIdentifier));
 			Text.AppendLine("\t<key>CFBundleInfoDictionaryVersion</key>");
 			Text.AppendLine("\t<string>6.0</string>");
 			Text.AppendLine("\t<key>CFBundleName</key>");

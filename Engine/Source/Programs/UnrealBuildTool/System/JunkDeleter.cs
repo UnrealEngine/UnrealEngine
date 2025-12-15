@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 				if (IsFile(junk))
 				{
 					string fileName = Path.GetFileName(junk);
-					if (fileName.Contains('*'))
+					if (fileName.Contains('*', StringComparison.Ordinal))
 					{
 						// Wildcard search and delete
 						string directoryToLookIn = Path.GetDirectoryName(junk)!;
@@ -151,7 +151,7 @@ namespace UnrealBuildTool
 			string fileName = Path.GetFileName(pathToCheck);
 			if (String.IsNullOrEmpty(fileName) == false)
 			{
-				if (fileName.Contains('*'))
+				if (fileName.Contains('*', StringComparison.Ordinal))
 				{
 					// Assume wildcards are file because the path will be searched for files and directories anyway.
 					return true;

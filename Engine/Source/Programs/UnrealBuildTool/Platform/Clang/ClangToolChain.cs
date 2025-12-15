@@ -1224,7 +1224,7 @@ namespace UnrealBuildTool
 			}
 			else
 			{
-				string ObjectFileExtension = (CompileEnvironment.AdditionalArguments != null && CompileEnvironment.AdditionalArguments.Contains("-emit-llvm")) ? ".bc" : ".o";
+				string ObjectFileExtension = (CompileEnvironment.AdditionalArguments?.Contains("-emit-llvm", StringComparison.Ordinal) ?? false) ? ".bc" : ".o";
 				OutputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(FileName, ObjectFileExtension)));
 				CompileResult.ObjectFiles.Add(OutputFile);
 			}
@@ -1372,7 +1372,7 @@ namespace UnrealBuildTool
 			CPPOutput Result = new();
 			ClangSpecificFileActionGraphBuilder GraphBuilder = new(Logger);
 			Action Action = CompileCPPFile(CompileEnvironment, DummyFile, OutputDir, "<Unknown>", GraphBuilder, GlobalArguments, Result);
-			Action.PrerequisiteItems.RemoveWhere(File => File.Name.Contains(DummyName));
+			Action.PrerequisiteItems.RemoveWhere(File => File.Name.Contains(DummyName, StringComparison.Ordinal));
 			Action.bCanExecuteRemotely = true;
 			Action.bCanExecuteRemotelyWithSNDBS = Action.bCanExecuteRemotely && !CompileEnvironment.bBuildLocallyWithSNDBS;
 			Action.Weight = CompileActionWeight;

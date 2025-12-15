@@ -380,7 +380,7 @@ namespace UnrealBuildTool
 				{
 					// MacOS Mojave includes a new version of SSH that generates keys that are incompatible with our version of SSH. Make sure the detected keys have the right signature.
 					string Text = FileReference.ReadAllText(KeyFile);
-					if (Text.Contains("---BEGIN RSA PRIVATE KEY---"))
+					if (Text.Contains("---BEGIN RSA PRIVATE KEY---", StringComparison.Ordinal))
 					{
 						OutPrivateKey = KeyFile;
 						return true;
@@ -401,8 +401,8 @@ namespace UnrealBuildTool
 		private string ExpandVariables(string Input)
 		{
 			string Result = Input;
-			Result = Result.Replace("${SSH_PRIVATE_KEY}", SshPrivateKey!.FullName);
-			Result = Result.Replace("${CYGWIN_SSH_PRIVATE_KEY}", GetLocalCygwinPath(SshPrivateKey));
+			Result = Result.Replace("${SSH_PRIVATE_KEY}", SshPrivateKey!.FullName, StringComparison.Ordinal);
+			Result = Result.Replace("${CYGWIN_SSH_PRIVATE_KEY}", GetLocalCygwinPath(SshPrivateKey), StringComparison.Ordinal);
 			return Result;
 		}
 
@@ -689,7 +689,7 @@ namespace UnrealBuildTool
 
 			foreach (string LocalArgument in TargetDesc.AdditionalArguments)
 			{
-				int EqualsIdx = LocalArgument.IndexOf('=');
+				int EqualsIdx = LocalArgument.IndexOf('=', StringComparison.Ordinal);
 				if (EqualsIdx == -1)
 				{
 					RemoteArguments.Add(LocalArgument);
@@ -851,7 +851,11 @@ namespace UnrealBuildTool
 		/// <returns>Equivalent remote path</returns>
 		private string GetRemotePath(string LocalPath)
 		{
-			return String.Format("{0}/{1}", RemoteBaseDir, LocalPath.Replace(":", "").Replace('\\', '/').Replace(' ', '_')).Replace('(', '_').Replace(')', '_').Replace('[', '_').Replace(']', '_');
+			string SanitizedLocalPath = LocalPath
+				.Replace(":", "", StringComparison.Ordinal)
+				.Replace('\\', '/')
+				.Replace(' ', '_');
+			return String.Format("{0}/{1}", RemoteBaseDir, SanitizedLocalPath).Replace('(', '_').Replace(')', '_').Replace('[', '_').Replace(']', '_');
 		}
 
 		/// <summary>
@@ -875,7 +879,10 @@ namespace UnrealBuildTool
 		/// <returns>The escaped argument</returns>
 		private static string EscapeShellArgument(string Argument)
 		{
-			return Argument.Replace(" ", "\\ ").Replace("[", "\\\\[").Replace("]", "\\\\]");
+			return Argument
+				.Replace(" ", "\\ ", StringComparison.Ordinal)
+				.Replace("[", "\\\\[", StringComparison.Ordinal)
+				.Replace("]", "\\\\]", StringComparison.Ordinal);
 		}
 
 		/// <summary>
@@ -1002,7 +1009,7 @@ namespace UnrealBuildTool
 				{
 					DirectoryReference.CreateDirectory(TargetFile.Directory);
 					string ScriptText = FileReference.ReadAllText(SourceFile);
-					FileReference.WriteAllText(TargetFile, ScriptText.Replace("\r\n", "\n"));
+					FileReference.WriteAllText(TargetFile, ScriptText.Replace("\r\n", "\n", StringComparison.Ordinal));
 				}
 				TargetFiles.Add(TargetFile);
 			}
@@ -1333,7 +1340,7 @@ namespace UnrealBuildTool
 			{
 				FullCommand.AppendFormat("{0} ", CommonSshArgument);
 			}
-			FullCommand.Append(Command.Replace("\"", "\\\""));
+			FullCommand.Append(Command.Replace("\"", "\\\"", StringComparison.Ordinal));
 
 			using (Process SSHProcess = new Process())
 			{

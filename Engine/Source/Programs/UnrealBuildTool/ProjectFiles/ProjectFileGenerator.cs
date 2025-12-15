@@ -3876,11 +3876,11 @@ namespace UnrealBuildTool
 						{
 							configsFound = true;
 
-							if (Config.Contains("Development|"))
+							if (Config.Contains("Development|", StringComparison.Ordinal))
 							{
 								bFoundDevelopmentConfig = true;
 							}
-							else if (Config.Contains("Debug|"))
+							else if (Config.Contains("Debug|", StringComparison.Ordinal))
 							{
 								bFoundDebugConfig = true;
 							}

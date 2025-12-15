@@ -96,7 +96,7 @@ namespace UnrealBuildTool
 
 		public override FileReference GetDebugFile(FileReference OutputFile, string DebugExtension)
 		{
-			if (OutputFile.FullName.Contains(".framework"))
+			if (OutputFile.FullName.Contains(".framework", StringComparison.Ordinal))
 			{
 				// need to put the debug info outside of the framework
 				return FileReference.Combine(OutputFile.Directory.ParentDirectory!, OutputFile.ChangeExtension(DebugExtension).GetFileName());
@@ -380,7 +380,7 @@ namespace UnrealBuildTool
 				// Add the additional libraries to the argument list.
 				foreach (string AdditionalLibrary in LinkEnvironment.SystemLibraries)
 				{
-					if (AdditionalLibrary.Contains(".framework/"))
+					if (AdditionalLibrary.Contains(".framework/", StringComparison.Ordinal))
 					{
 						LinkArguments.Add($"-l\"{NormalizeCommandLinePath(FileReference.FromString(AdditionalLibrary), LinkEnvironment.RootPaths)}\"");
 					}
@@ -497,7 +497,7 @@ namespace UnrealBuildTool
 			string AppBundleName = Executable.GetFileNameWithoutExtension();
 
 			// Strip off any platform suffix
-			int SuffixIdx = AppBundleName.IndexOf('-');
+			int SuffixIdx = AppBundleName.IndexOf('-', StringComparison.Ordinal);
 			if (SuffixIdx != -1)
 			{
 				AppBundleName = AppBundleName.Substring(0, SuffixIdx);
@@ -554,7 +554,7 @@ namespace UnrealBuildTool
 		private static bool IsCompiledAsFramework(string ExecutablePath)
 		{
 			// @todo ios: Get the receipt to here which has the property
-			return ExecutablePath.Contains(".framework");
+			return ExecutablePath.Contains(".framework", StringComparison.Ordinal);
 		}
 
 		private static string GetdSYMPath(FileItem Executable)
@@ -809,7 +809,7 @@ namespace UnrealBuildTool
 				// create the directories
 				foreach (string directory in Directory.EnumerateDirectories(Path.Combine(EngineDir, "Build", "TVOS", "Resources", "Assets.xcassets"), "*", SearchOption.AllDirectories))
 				{
-					Dir = directory.Replace(Path.Combine(EngineDir, "Build", "TVOS"), IntermediateDir);
+					Dir = directory.Replace(Path.Combine(EngineDir, "Build", "TVOS"), IntermediateDir, StringComparison.Ordinal);
 					if (!Directory.Exists(Dir))
 					{
 						Directory.CreateDirectory(Dir);
@@ -818,7 +818,7 @@ namespace UnrealBuildTool
 				// copy the default files
 				foreach (string file in Directory.EnumerateFiles(Path.Combine(EngineDir, "Build", "TVOS", "Resources", "Assets.xcassets"), "*", SearchOption.AllDirectories))
 				{
-					Dir = file.Replace(Path.Combine(EngineDir, "Build", "TVOS"), IntermediateDir);
+					Dir = file.Replace(Path.Combine(EngineDir, "Build", "TVOS"), IntermediateDir, StringComparison.Ordinal);
 					File.Copy(file, Dir, true);
 					FileInfo DestFileInfo = new FileInfo(Dir);
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;
@@ -868,7 +868,7 @@ namespace UnrealBuildTool
 				// create the directories
 				foreach (string directory in Directory.EnumerateDirectories(Path.Combine(EngineDir, "Build", "IOS", "Resources", "Assets.xcassets"), "*", SearchOption.AllDirectories))
 				{
-					Dir = directory.Replace(Path.Combine(EngineDir, "Build", "IOS"), IntermediateDir);
+					Dir = directory.Replace(Path.Combine(EngineDir, "Build", "IOS"), IntermediateDir, StringComparison.Ordinal);
 					if (!Directory.Exists(Dir))
 					{
 						Directory.CreateDirectory(Dir);
@@ -877,7 +877,7 @@ namespace UnrealBuildTool
 				// copy the default files
 				foreach (string file in Directory.EnumerateFiles(Path.Combine(EngineDir, "Build", "IOS", "Resources", "Assets.xcassets"), "*", SearchOption.AllDirectories))
 				{
-					Dir = file.Replace(Path.Combine(EngineDir, "Build", "IOS"), IntermediateDir);
+					Dir = file.Replace(Path.Combine(EngineDir, "Build", "IOS"), IntermediateDir, StringComparison.Ordinal);
 					File.Copy(file, Dir, true);
 					FileInfo DestFileInfo = new FileInfo(Dir);
 					DestFileInfo.Attributes &= ~FileAttributes.ReadOnly;

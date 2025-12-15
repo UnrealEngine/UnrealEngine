@@ -118,7 +118,7 @@ namespace UnrealBuildTool
 
 			if (HostPlatform == UnrealTargetPlatform.Win64)
 			{
-				Processed = Processed.Replace("/", "\\");
+				Processed = Processed.Replace('/', '\\');
 			}
 			else
 			{
@@ -132,7 +132,7 @@ namespace UnrealBuildTool
 		{
 			string Processed = CommonMakePathString(InRef, InPathType, InRelativeRoot);
 
-			if (Processed.Contains(' '))
+			if (Processed.Contains(' ', StringComparison.Ordinal))
 			{
 				if (HostPlatform == UnrealTargetPlatform.Win64 && InQuoteType == EQuoteType.Double)
 				{
@@ -1234,7 +1234,7 @@ namespace UnrealBuildTool
 			// Get package name
 			string PackageName;
 			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "PackageName", out PackageName);
-			if (PackageName.Contains("[PROJECT]"))
+			if (PackageName.Contains("[PROJECT]", StringComparison.Ordinal))
 			{
 				// project name must start with a letter
 				if (!Char.IsLetter(Target.Name[0]))
@@ -1244,10 +1244,10 @@ namespace UnrealBuildTool
 
 				string ProjectName = Target.Name;
 				// hyphens not allowed so change them to underscores in project name
-				if (ProjectName.Contains('-'))
+				if (ProjectName.Contains('-', StringComparison.Ordinal))
 				{
 					Trace.TraceWarning("Project name contained hyphens, converted to underscore");
-					ProjectName = ProjectName.Replace("-", "_");
+					ProjectName = ProjectName.Replace("-", "_", StringComparison.Ordinal);
 				}
 
 				// check for special characters
@@ -1261,7 +1261,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				PackageName = PackageName.Replace("[PROJECT]", ProjectName);
+				PackageName = PackageName.Replace("[PROJECT]", ProjectName, StringComparison.Ordinal);
 			}
 
 			// Get store version
@@ -1315,7 +1315,7 @@ namespace UnrealBuildTool
 
 							OutFile.BeginArray("lldbPreTargetCreateCommands");
 							FileReference DataFormatters = FileReference.Combine(ProjectRoot, "Engine", "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py");
-							OutFile.AddUnnamedField("command script import \\\"" + DataFormatters.FullName.Replace("\\", "/") + "\\\"");
+							OutFile.AddUnnamedField("command script import \\\"" + DataFormatters.FullName.Replace("\\", "/", StringComparison.Ordinal) + "\\\"");
 							OutFile.EndArray();
 
 							OutFile.BeginArray("lldbPostTargetCreateCommands");
@@ -1655,7 +1655,7 @@ namespace UnrealBuildTool
 
 				foreach (string PathToExclude in PathsToExclude)
 				{
-					OutFile.AppendLine(PathToExclude.Replace('\\', '/').Replace(WorkspaceRootPath, "/"));
+					OutFile.AppendLine(PathToExclude.Replace('\\', '/').Replace(WorkspaceRootPath, "/", StringComparison.Ordinal));
 				}
 			}
 			FileReference.WriteAllText(FileReference.Combine(PrimaryProjectPath, ".ignore"), OutFile.ToString());

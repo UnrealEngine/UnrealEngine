@@ -180,11 +180,11 @@ namespace UnrealBuildTool
 			{
 				if (MissingFieldToParameter.Count == 1)
 				{
-					throw new BuildException("Missing {0} argument", MissingFieldToParameter.First().Value.Prefix.Replace("=", "=..."));
+					throw new BuildException("Missing {0} argument", MissingFieldToParameter.First().Value.Prefix.Replace("=", "=...", StringComparison.Ordinal));
 				}
 				else
 				{
-					throw new BuildException("Missing {0} arguments", StringUtils.FormatList(MissingFieldToParameter.Values.Select(x => x.Prefix.Replace("=", "=..."))));
+					throw new BuildException("Missing {0} arguments", StringUtils.FormatList(MissingFieldToParameter.Values.Select(x => x.Prefix.Replace("=", "=...", StringComparison.Ordinal))));
 				}
 			}
 		}

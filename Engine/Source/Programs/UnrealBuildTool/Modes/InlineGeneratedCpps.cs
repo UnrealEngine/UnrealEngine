@@ -121,7 +121,8 @@ namespace UnrealBuildTool
 									}
 
 									// Search for a header that matches this source file
-									FileItem? FoundHeader = InputFileCollection.HeaderFiles.FirstOrDefault(hf => hf.Name.Replace(".h", String.Empty) == InputFile.Location.GetFileName().Replace(".cpp", String.Empty));
+									string InputFilenameWithoutCpp = InputFile.Location.GetFileName().Replace(".cpp", String.Empty, StringComparison.Ordinal);
+									FileItem? FoundHeader = InputFileCollection.HeaderFiles.FirstOrDefault(hf => hf.Name.Replace(".h", String.Empty, StringComparison.Ordinal) == InputFilenameWithoutCpp);
 									if (FoundHeader == null)
 									{
 										continue;
@@ -222,7 +223,7 @@ namespace UnrealBuildTool
 												TextLines.Insert(LastLineOfInclude + 1, String.Empty);
 											}
 
-											TextLines.Insert(LastLineOfInclude + 1, String.Format("#include UE_INLINE_GENERATED_CPP_BY_NAME({0})", FoundHeader.Name.Replace(".h", String.Empty)));
+											TextLines.Insert(LastLineOfInclude + 1, String.Format("#include UE_INLINE_GENERATED_CPP_BY_NAME({0})", FoundHeader.Name.Replace(".h", String.Empty, StringComparison.Ordinal)));
 											TextLines.Insert(LastLineOfInclude + 1, String.Empty);
 										}
 

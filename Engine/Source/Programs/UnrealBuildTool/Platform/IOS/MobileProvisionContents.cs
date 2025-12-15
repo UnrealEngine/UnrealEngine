@@ -107,7 +107,7 @@ namespace UnrealBuildTool
 			{
 				throw new BuildException("Missing Bundle Identifier in MobileProvision");
 			}
-			return UniqueIdElement.InnerText.Substring(UniqueIdElement.InnerText.IndexOf('.') + 1);
+			return UniqueIdElement.InnerText.Substring(UniqueIdElement.InnerText.IndexOf('.', StringComparison.Ordinal) + 1);
 		}
 
 		/// <summary>

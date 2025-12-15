@@ -811,7 +811,7 @@ namespace UnrealBuildTool
 			{
 				string key = EnvironmentVariable.Key?.ToString() ?? String.Empty;
 				string value = EnvironmentVariable.Value?.ToString() ?? String.Empty;
-				if (!key.StartsWith("UnrealBuildTool_") || !key.Contains("__"))
+				if (!key.StartsWith("UnrealBuildTool_", StringComparison.Ordinal) || !key.Contains("__", StringComparison.Ordinal))
 				{
 					continue;
 				}
@@ -842,7 +842,7 @@ namespace UnrealBuildTool
 					foreach (KeyValuePair<string, string> FieldItem in CategoryItem.Value)
 					{
 						XElement fieldElement = new XElement(ns + FieldItem.Key);
-						if (FieldItem.Value.Contains(';'))
+						if (FieldItem.Value.Contains(';', StringComparison.Ordinal))
 						{
 							foreach (string item in FieldItem.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
 							{

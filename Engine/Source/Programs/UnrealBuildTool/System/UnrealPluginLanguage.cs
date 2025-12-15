@@ -554,8 +554,8 @@ namespace UnrealBuildTool
 				{
 					PluginDir = ".";
 				}
-				StringVariables["PluginDir"] = PluginDir.Replace("\\", "/");
-				StringVariables["AbsPluginDir"] = Path.GetFullPath(PluginDir).Replace("\\", "/");
+				StringVariables["PluginDir"] = PluginDir.Replace("\\", "/", StringComparison.Ordinal);
+				StringVariables["AbsPluginDir"] = Path.GetFullPath(PluginDir).Replace("\\", "/", StringComparison.Ordinal);
 
 				StringVariables["UnrealArch"] = Arch.UEArch;
 				StringVariables["Architecture"] = Arch.NativeArch;
@@ -610,7 +610,7 @@ namespace UnrealBuildTool
 			XDoc = XDocument.Parse("<root " + XMLRootDefinition + "></root>");
 			foreach (string Basename in InXMLFiles)
 			{
-				string Filename = Path.Combine(PathPrefix, Basename.Replace("\\", "/"));
+				string Filename = Path.Combine(PathPrefix, Basename.Replace("\\", "/", StringComparison.Ordinal));
 				Logger.LogInformation("UPL: {FileName}", Filename);
 				if (File.Exists(Filename))
 				{
@@ -1730,7 +1730,7 @@ namespace UnrealBuildTool
 							{
 								foreach (XElement Element in Node.Elements())
 								{
-									string Value = Element.ToString().Replace(" " + XMLRootDefinition + " ", "");
+									string Value = Element.ToString().Replace(" " + XMLRootDefinition + " ", "", StringComparison.Ordinal);
 									GlobalContext.StringVariables["Output"] += Value + "\n";
 								}
 							}
@@ -1784,7 +1784,7 @@ namespace UnrealBuildTool
 							string? With = GetAttribute(CurrentContext, Node, "with");
 							if (Find != null && With != null)
 							{
-								GlobalContext.StringVariables["Output"] = GlobalContext.StringVariables["Output"].Replace(Find, With);
+								GlobalContext.StringVariables["Output"] = GlobalContext.StringVariables["Output"].Replace(Find, With, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -1843,7 +1843,7 @@ namespace UnrealBuildTool
 							bool bRecursive = StringToBool(GetAttribute(CurrentContext, Node, "recursive", true, false, "false"));
 							if (Filespec != null)
 							{
-								if (Filespec.Contains(':') || Filespec.Contains(".."))
+								if (Filespec.Contains(':', StringComparison.Ordinal) || Filespec.Contains("..", StringComparison.Ordinal))
 								{
 									Logger.LogInformation("\nFilespec {FileSpec} not allowed; ignored.", Filespec);
 								}
@@ -1977,7 +1977,7 @@ namespace UnrealBuildTool
 							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
 							if (Result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Source.Contains(Find);
+								CurrentContext.BoolVariables[Result] = Source.Contains(Find, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -2547,7 +2547,7 @@ namespace UnrealBuildTool
 							string With = GetAttribute(CurrentContext, Node, "with", true, false, "");
 							if (Result != null && Find != null)
 							{
-								string Value = Source.Replace(Find, With);
+								string Value = Source.Replace(Find, With, StringComparison.Ordinal);
 								if (Result == "Output")
 								{
 									GlobalContext.StringVariables["Output"] = Value;
@@ -2647,9 +2647,9 @@ namespace UnrealBuildTool
 			GlobalContext.BoolVariables["IsEmbedded"] = bIsEmbedded;
 			GlobalContext.StringVariables["Configuration"] = Configuration;
 
-			GlobalContext.StringVariables["EngineDir"] = EngineDirectory.Replace("\\", "/");
-			GlobalContext.StringVariables["BuildDir"] = BuildDirectory.Replace("\\", "/");
-			GlobalContext.StringVariables["ProjectDir"] = ProjectDirectory.Replace("\\", "/");
+			GlobalContext.StringVariables["EngineDir"] = EngineDirectory.Replace("\\", "/", StringComparison.Ordinal);
+			GlobalContext.StringVariables["BuildDir"] = BuildDirectory.Replace("\\", "/", StringComparison.Ordinal);
+			GlobalContext.StringVariables["ProjectDir"] = ProjectDirectory.Replace("\\", "/", StringComparison.Ordinal);
 
 			ReadOnlyBuildVersion Version = ReadOnlyBuildVersion.Current;
 			GlobalContext.IntVariables["EngineMajorVersion"] = Version.MajorVersion;
@@ -2672,9 +2672,9 @@ namespace UnrealBuildTool
 				GlobalContext.StringVariables["ProjectDir"] = "./";
 			}
 
-			GlobalContext.StringVariables["AbsEngineDir"] = Path.GetFullPath(GlobalContext.StringVariables["EngineDir"]).Replace("\\", "/");
-			GlobalContext.StringVariables["AbsBuildDir"] = Path.GetFullPath(GlobalContext.StringVariables["BuildDir"]).Replace("\\", "/");
-			GlobalContext.StringVariables["AbsProjectDir"] = Path.GetFullPath(GlobalContext.StringVariables["ProjectDir"]).Replace("\\", "/");
+			GlobalContext.StringVariables["AbsEngineDir"] = Path.GetFullPath(GlobalContext.StringVariables["EngineDir"]).Replace("\\", "/", StringComparison.Ordinal);
+			GlobalContext.StringVariables["AbsBuildDir"] = Path.GetFullPath(GlobalContext.StringVariables["BuildDir"]).Replace("\\", "/", StringComparison.Ordinal);
+			GlobalContext.StringVariables["AbsProjectDir"] = Path.GetFullPath(GlobalContext.StringVariables["ProjectDir"]).Replace("\\", "/", StringComparison.Ordinal);
 
 			foreach (string Arch in Architectures)
 			{
@@ -2685,9 +2685,9 @@ namespace UnrealBuildTool
 					{
 						ActiveArch = ArchRemapping[ActiveArch];
 					}
-					string ArchBuildDirectory = Path.Combine(GlobalContext.StringVariables["BuildDir"], ActiveArch.Replace("-", "_"));
-					string ArchBuildDir = ArchBuildDirectory.Replace("\\", "/");
-					string ArchAbsBuildDir = Path.GetFullPath(ArchBuildDir).Replace("\\", "/");
+					string ArchBuildDirectory = Path.Combine(GlobalContext.StringVariables["BuildDir"], ActiveArch.Replace("-", "_", StringComparison.Ordinal));
+					string ArchBuildDir = ArchBuildDirectory.Replace("\\", "/", StringComparison.Ordinal);
+					string ArchAbsBuildDir = Path.GetFullPath(ArchBuildDir).Replace("\\", "/", StringComparison.Ordinal);
 
 					// add it to all the architecture contexts (overrides global context)
 					for (int Index = 1; Index <= ContextIndex; Index++)
@@ -3095,7 +3095,7 @@ namespace UnrealBuildTool
 			if (Result)
 			{
 				string HexString = "";
-				if (TextValue.Contains("A=") && TextValue.Contains("B=") && TextValue.Contains("C=") && TextValue.Contains("D="))
+				if (TextValue.Contains("A=", StringComparison.Ordinal) && TextValue.Contains("B=", StringComparison.Ordinal) && TextValue.Contains("C=", StringComparison.Ordinal) && TextValue.Contains("D=", StringComparison.Ordinal))
 				{
 					char[] Separators = new char[] { '(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D' };
 					string[] ComponentValues = TextValue.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
@@ -3167,7 +3167,7 @@ namespace UnrealBuildTool
 
 		private static bool ExtractPath(string Source, out string Path)
 		{
-			int start = Source.IndexOf('"');
+			int start = Source.IndexOf('"', StringComparison.Ordinal);
 			int end = Source.LastIndexOf('"');
 			if (start != 1 && end != -1 && start < end)
 			{
@@ -3363,7 +3363,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static void ParseKeyValuePair(string TrimmedLine, FileReference Filename, int LineIndex, out string Key, out string Value)
 		{
-			int AssignIndex = TrimmedLine.IndexOf('=');
+			int AssignIndex = TrimmedLine.IndexOf('=', StringComparison.Ordinal);
 			if (AssignIndex < 0)
 			{
 				throw new IniParsingException("Failed to find value when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
@@ -3438,7 +3438,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private IniSection FindOrAddSection(string TrimmedLine, FileReference Filename, int LineIndex)
 		{
-			int SectionEndIndex = TrimmedLine.IndexOf(']');
+			int SectionEndIndex = TrimmedLine.IndexOf(']', StringComparison.Ordinal);
 			if (SectionEndIndex < 1)
 			{
 				throw new IniParsingException("Mismatched brackets when parsing section name in {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);

@@ -287,14 +287,14 @@ namespace UnrealBuildTool
 			// Assumes that quotes at the start and end of the value string mean that everything between them should be passed on unchanged.
 
 			int DoubleQuoteCount = Definition.Count(c => c == '"');
-			bool bHasSingleQuote = Definition.Contains('\'');
-			bool bHasSpace = Definition.Contains(' ');
+			bool bHasSingleQuote = Definition.Contains('\'', StringComparison.Ordinal);
+			bool bHasSpace = Definition.Contains(' ', StringComparison.Ordinal);
 
 			string Escaped = Definition;
 
 			if (DoubleQuoteCount > 0 || bHasSingleQuote || bHasSpace)
 			{
-				int EqualsIndex = Definition.IndexOf('=');
+				int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
 				string Name = Definition[0..EqualsIndex];
 				string Value = Definition[(EqualsIndex + 1)..];
 
@@ -539,7 +539,7 @@ namespace UnrealBuildTool
 			foreach (string Definition in CompileEnvironment.Definitions)
 			{
 				// TODO: Causes ISPC compiler to generate a spurious warning about the universal character set
-				if (!Definition.Contains("\\\\U") && !Definition.Contains("\\\\u"))
+				if (!Definition.Contains("\\\\U", StringComparison.Ordinal) && !Definition.Contains("\\\\u", StringComparison.Ordinal))
 				{
 					GlobalArguments.Add($"-D{EscapeDefinitionForISPC(Definition)}");
 				}
@@ -597,7 +597,7 @@ namespace UnrealBuildTool
 					{
 						string HeaderTarget = Target;
 
-						if (Target.Contains('-'))
+						if (Target.Contains('-', StringComparison.Ordinal))
 						{
 							// Remove lane width and gang size from header file name
 							HeaderTarget = Target.Split('-')[0];
@@ -746,7 +746,7 @@ namespace UnrealBuildTool
 			foreach (string Definition in CompileEnvironment.Definitions)
 			{
 				// TODO: Causes ISPC compiler to generate a spurious warning about the universal character set
-				if (!Definition.Contains("\\\\U") && !Definition.Contains("\\\\u"))
+				if (!Definition.Contains("\\\\U", StringComparison.Ordinal) && !Definition.Contains("\\\\u", StringComparison.Ordinal))
 				{
 					GlobalArguments.Add($"-D{EscapeDefinitionForISPC(Definition)}");
 				}
@@ -798,7 +798,7 @@ namespace UnrealBuildTool
 				{
 					string ObjTarget = Target;
 
-					if (Target.Contains('-'))
+					if (Target.Contains('-', StringComparison.Ordinal))
 					{
 						// Remove lane width and gang size from obj file name
 						ObjTarget = Target.Split('-')[0];

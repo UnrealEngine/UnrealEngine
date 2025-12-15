@@ -318,7 +318,7 @@ namespace UnrealBuildTool
 					XAttribute GeneralExecutableToRun = new XAttribute("Command", ExecutableToRun);
 					if (ProjectTargetType == TargetType.Game)
 					{
-						if (CurConf.ToString().Contains("Debug"))
+						if (CurConf.ToString().Contains("Debug", StringComparison.Ordinal))
 						{
 							string commandArguments = " -debug";
 							XAttribute GeneralExecutableToRunArguments = new XAttribute("CommandArguments", commandArguments);

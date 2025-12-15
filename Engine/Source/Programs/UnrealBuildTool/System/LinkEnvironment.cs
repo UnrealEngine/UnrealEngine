@@ -467,7 +467,8 @@ namespace UnrealBuildTool
 
 			IntermediateDirectory = new DirectoryReference(Other.IntermediateDirectory!.FullName.Replace(
 				ArchConfig.GetFolderNameForArchitectures(Other.Architectures),
-				ArchConfig.GetFolderNameForArchitecture(OverrideArchitecture)));
+				ArchConfig.GetFolderNameForArchitecture(OverrideArchitecture),
+				StringComparison.Ordinal));
 
 			if (DependenciesToSkipPerArchitecture.Count > 0)
 			{

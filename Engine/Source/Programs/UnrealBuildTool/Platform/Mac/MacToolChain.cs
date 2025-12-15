@@ -322,11 +322,11 @@ namespace UnrealBuildTool
 
 			// Only dylibs and frameworks, and only those that are outside of Engine/Binaries/Mac and Engine/Source/ThirdParty, and outside of the folder where the executable is need an additional RPATH entry
 			if ((Library.EndsWith("dylib") || Library.EndsWith(".framework"))
-				&& !LibraryFullPath.Contains("/Engine/Source/ThirdParty/") && LibraryDir != ExeDir && !RPaths.Contains(LibraryDir))
+				&& !LibraryFullPath.Contains("/Engine/Source/ThirdParty/", StringComparison.Ordinal) && LibraryDir != ExeDir && !RPaths.Contains(LibraryDir))
 			{
 				// macOS gatekeeper erroneously complains about not seeing the CEF3 framework in the codesigned Launcher because it's only present in one of the folders specified in RPATHs.
 				// To work around this we will only add a single RPATH entry for it, for the framework stored in .app/Contents/UE/ subfolder of the packaged app bundle
-				bool bCanUseMultipleRPATHs = !ExeAbsolutePath.Contains("EpicGamesLauncher-Mac-Shipping") || !Library.Contains("CEF3");
+				bool bCanUseMultipleRPATHs = !ExeAbsolutePath.Contains("EpicGamesLauncher-Mac-Shipping", StringComparison.Ordinal) || !Library.Contains("CEF3", StringComparison.Ordinal);
 
 				// First, add a path relative to the executable.
 				string FinalExeDir = ExeDir;
@@ -334,7 +334,7 @@ namespace UnrealBuildTool
 				{
 					FinalExeDir = ExeAbsolutePath + ".app/Contents/MacOS";
 				}
-				string RelativePath = Utils.MakePathRelativeTo(LibraryDir, FinalExeDir).Replace("\\", "/");
+				string RelativePath = Utils.MakePathRelativeTo(LibraryDir, FinalExeDir).Replace("\\", "/", StringComparison.Ordinal);
 
 				if (bCanUseMultipleRPATHs)
 				{
@@ -342,7 +342,7 @@ namespace UnrealBuildTool
 
 					// We are referencing plugins that need to be relative to the engine not the dylib we are building
 					// To be safe leave the previous relative loader_path in place and add a relative engine executable path
-					if (!bIsBuildingAppBundle && LibraryDir.Contains("/Engine/Plugins/") && ExeAbsolutePath.EndsWith("dylib"))
+					if (!bIsBuildingAppBundle && LibraryDir.Contains("/Engine/Plugins/", StringComparison.Ordinal) && ExeAbsolutePath.EndsWith("dylib", StringComparison.Ordinal))
 					{
 						int EngineDirStrIndex = LibraryDir.IndexOf("Engine");
 						if (EngineDirStrIndex >= 0)
@@ -363,17 +363,17 @@ namespace UnrealBuildTool
 					string? BundleLibraryDir = null;
 					if (LibraryDir.StartsWith(EngineDir + "/"))
 					{
-						BundleLibraryDir = LibraryDir.Replace(EngineDir, BundleUEDir);
+						BundleLibraryDir = LibraryDir.Replace(EngineDir, BundleUEDir, StringComparison.Ordinal);
 					}
 					else if (ProjectDir != null && LibraryDir.StartsWith(ProjectDir + "/"))
 					{
 						string GameName = GetGameNameFromExecutablePath(ExeAbsolutePath);
-						BundleLibraryDir = LibraryDir.Replace(ProjectDir, BundleUEDir + "/" + GameName);
+						BundleLibraryDir = LibraryDir.Replace(ProjectDir, BundleUEDir + "/" + GameName, StringComparison.Ordinal);
 					}
 
 					if (BundleLibraryDir != null)
 					{
-						string BundleRelativeDir = Utils.MakePathRelativeTo(BundleLibraryDir, ExeDir).Replace("\\", "/");
+						string BundleRelativeDir = Utils.MakePathRelativeTo(BundleLibraryDir, ExeDir).Replace("\\", "/", StringComparison.Ordinal);
 						LinkArguments.Add("-rpath \"@loader_path/" + BundleRelativeDir + "\"");
 					}
 					else
@@ -385,8 +385,8 @@ namespace UnrealBuildTool
 					if (bCanUseMultipleRPATHs)
 					{
 						string StagedUEDir = Path.GetFullPath(ExeDir + "/../../../../../..");
-						string StagedLibraryDir = LibraryDir.Replace(EngineDir, StagedUEDir);
-						string StagedRelativeDir = Utils.MakePathRelativeTo(StagedLibraryDir, ExeDir).Replace("\\", "/");
+						string StagedLibraryDir = LibraryDir.Replace(EngineDir, StagedUEDir, StringComparison.Ordinal);
+						string StagedRelativeDir = Utils.MakePathRelativeTo(StagedLibraryDir, ExeDir).Replace("\\", "/", StringComparison.Ordinal);
 						if (StagedRelativeDir != RelativePath)
 						{
 							LinkArguments.Add("-rpath \"@loader_path/" + StagedRelativeDir + "\"");
@@ -491,7 +491,7 @@ namespace UnrealBuildTool
 			string DylibFilename = Path.GetFileName(DylibPath);
 
 			string AppName = String.Empty;
-			int firstDash = DylibFilename.IndexOf('-');
+			int firstDash = DylibFilename.IndexOf('-', StringComparison.Ordinal);
 			if (firstDash != -1)
 			{
 				AppName = DylibFilename.Substring(0, firstDash);
@@ -561,7 +561,7 @@ namespace UnrealBuildTool
 
 			string DylibsPath = "@rpath";
 
-			string AbsolutePath = MultiArchOutputFile.FullName.Replace("\\", "/");
+			string AbsolutePath = MultiArchOutputFile.FullName.Replace("\\", "/", StringComparison.Ordinal);
 			if (!LinkEnvironment.bIsBuildingLibrary)
 			{
 				LinkArguments.Add("-rpath @loader_path/ -rpath @executable_path/");
@@ -645,8 +645,8 @@ namespace UnrealBuildTool
 				foreach (string AdditionalLibrary in AdditionalLibraries)
 				{
 					if (!String.IsNullOrEmpty(Path.GetDirectoryName(AdditionalLibrary)) &&
-							 (Path.GetDirectoryName(AdditionalLibrary)!.Contains("Binaries/Mac") ||
-							 Path.GetDirectoryName(AdditionalLibrary)!.Contains("Binaries\\Mac")))
+							 (Path.GetDirectoryName(AdditionalLibrary)!.Contains("Binaries/Mac", StringComparison.Ordinal) ||
+							 Path.GetDirectoryName(AdditionalLibrary)!.Contains("Binaries\\Mac", StringComparison.Ordinal)))
 					{
 						// It's an engine or game dylib. Save it for later
 						FileItem LinkedLib;
@@ -662,7 +662,7 @@ namespace UnrealBuildTool
 						LinkAction.PrerequisiteItems.Add(LinkedLib);
 						LinkArguments.Add($"\"{NormalizeCommandLinePath(LinkedLib, LinkEnvironment.RootPaths)}\"");
 					}
-					else if (AdditionalLibrary.Contains(".framework/"))
+					else if (AdditionalLibrary.Contains(".framework/", StringComparison.Ordinal))
 					{
 						LinkArguments.Add($"\"{NormalizeCommandLinePath(FileItem.GetItemByPath(AdditionalLibrary), LinkEnvironment.RootPaths)}\"");
 					}
@@ -749,7 +749,7 @@ namespace UnrealBuildTool
 			{
 				// Add the output file to the command-line.
 				string? InstallName = LinkEnvironment.InstallName;
-				InstallName ??= String.Format("{0}/{1}", DylibsPath, Path.GetFileName(OutputFile.AbsolutePath).Replace($".dylib_{LinkEnvironment.Architecture}", ".dylib"));
+				InstallName ??= String.Format("{0}/{1}", DylibsPath, Path.GetFileName(OutputFile.AbsolutePath).Replace($".dylib_{LinkEnvironment.Architecture}", ".dylib", StringComparison.Ordinal));
 				LinkArguments.Add(String.Format("-install_name \"{0}\"", InstallName));
 			}
 
@@ -810,9 +810,9 @@ namespace UnrealBuildTool
 		public FileItem GenerateDebugInfo(FileItem MachOBinary, LinkEnvironment LinkEnvironment, IActionGraphBuilder Graph)
 		{
 			string BinaryPath = MachOBinary.AbsolutePath;
-			if (BinaryPath.Contains(".app"))
+			if (BinaryPath.Contains(".app", StringComparison.Ordinal))
 			{
-				while (BinaryPath.Contains(".app"))
+				while (BinaryPath.Contains(".app", StringComparison.Ordinal))
 				{
 					BinaryPath = Path.GetDirectoryName(BinaryPath)!;
 				}
@@ -908,19 +908,16 @@ namespace UnrealBuildTool
 					if (!String.IsNullOrEmpty(DSYMExtension))
 					{
 						string BinaryPath = BuildProductPair.Key.FullName;
-						if (BinaryPath.Contains(".app"))
+						while (BinaryPath.Contains(".app", StringComparison.Ordinal))
 						{
-							while (BinaryPath.Contains(".app"))
-							{
-								BinaryPath = Path.GetDirectoryName(BinaryPath)!;
-							}
-							BinaryPath = Path.Combine(BinaryPath, BuildProductPair.Key.GetFileName());
-							BinaryPath = Path.ChangeExtension(BinaryPath, DSYMExtension);
-							FileReference Ref = new FileReference(BinaryPath);
-							BuildProducts[Ref] = BuildProductType.SymbolFile;
+							BinaryPath = Path.GetDirectoryName(BinaryPath)!;
 						}
+						BinaryPath = Path.Combine(BinaryPath, BuildProductPair.Key.GetFileName());
+						BinaryPath = Path.ChangeExtension(BinaryPath, DSYMExtension);
+						FileReference Ref = new FileReference(BinaryPath);
+						BuildProducts[Ref] = BuildProductType.SymbolFile;
 					}
-					else if (BuildProductPair.Value == BuildProductType.SymbolFile && BuildProductPair.Key.FullName.Contains(".app"))
+					else if (BuildProductPair.Value == BuildProductType.SymbolFile && BuildProductPair.Key.FullName.Contains(".app", StringComparison.Ordinal))
 					{
 						BuildProducts.Remove(BuildProductPair.Key);
 					}

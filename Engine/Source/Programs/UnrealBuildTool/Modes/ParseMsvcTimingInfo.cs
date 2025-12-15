@@ -101,7 +101,7 @@ namespace UnrealBuildTool
 			}
 
 			// Build the summary.
-			TimingData Summary = new TimingData(InputFile.FullName.Replace(".timing.txt", String.Empty), TimingDataType.Summary);
+			TimingData Summary = new TimingData(InputFile.FullName.Replace(".timing.txt", String.Empty, StringComparison.Ordinal), TimingDataType.Summary);
 			Summary.AddChild(SummarizeParsedTimingData("IncludeTimings", TimingDataType.Include, Includes));
 			Summary.AddChild(SummarizeParsedTimingData("ClassTimings", TimingDataType.Class, Classes));
 			Summary.AddChild(SummarizeParsedTimingData("FunctionTimings", TimingDataType.Function, Functions));
@@ -306,7 +306,7 @@ namespace UnrealBuildTool
 
 				string ClassName = Match.Groups[1].Value;
 
-				int TemplateIdx = ClassName.IndexOf('<');
+				int TemplateIdx = ClassName.IndexOf('<', StringComparison.Ordinal);
 				if (TemplateIdx != -1)
 				{
 					ClassName = ClassName.Substring(0, TemplateIdx) + "<>";

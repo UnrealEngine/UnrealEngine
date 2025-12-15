@@ -301,7 +301,7 @@ namespace UnrealBuildTool
 					// The file is tiny and harmless to include when not using clang-cl.
 					List<Dictionary<string, object>>? PrecompiledDependencies = ExplicitInputFiles?.Select(File => File["filename"].ToString())
 						.Where(Path => Path != null && Path.EndsWith(".h.pch"))
-						.Select(Path => Path!.Replace(".h.pch", ".cpp"))
+						.Select(Path => Path!.Replace(".h.pch", ".cpp", StringComparison.Ordinal))
 						.Select(Path => new Dictionary<string, object>()
 						{
 							["filename"] = Path
@@ -426,7 +426,7 @@ namespace UnrealBuildTool
 				{
 					if (Variable.HasValue)
 					{
-						TemplateText = TemplateText.Replace($"{{{Variable.Value.Key}}}", Variable.Value.Value!.ToString());
+						TemplateText = TemplateText.Replace($"{{{Variable.Value.Key}}}", Variable.Value.Value!.ToString(), StringComparison.Ordinal);
 					}
 				}
 

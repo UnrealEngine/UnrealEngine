@@ -459,7 +459,7 @@ namespace UnrealBuildTool
 					{
 						continue;
 					}
-					if (BuildTypeSearchParam.Item2(Action).Contains(BuildTypeSearchParam.Item1))
+					if (BuildTypeSearchParam.Item2(Action).Contains(BuildTypeSearchParam.Item1, StringComparison.Ordinal))
 					{
 						BuildType = BuildTypeSearchParam.Item3;
 						Logger.LogInformation("Detected build type as {Type} from '{From}' using search term '{Term}'", BuildTypeSearchParam.Item3.ToString(), BuildTypeSearchParam.Item2(Action), BuildTypeSearchParam.Item1);
@@ -537,8 +537,8 @@ namespace UnrealBuildTool
 		private string SubstituteEnvironmentVariables(string commandLineString)
 		{
 			return commandLineString
-				.Replace("$(DXSDK_DIR)", "$DXSDK_DIR$")
-				.Replace("$(CommonProgramFiles)", "$CommonProgramFiles$");
+				.Replace("$(DXSDK_DIR)", "$DXSDK_DIR$", StringComparison.Ordinal)
+				.Replace("$(CommonProgramFiles)", "$CommonProgramFiles$", StringComparison.Ordinal);
 		}
 
 		private Dictionary<string, string> ParseCommandLineOptions(string LocalToolName, string CompilerCommandLine, string[] SpecialOptions, ILogger Logger, bool SaveResponseFile = false)
@@ -574,7 +574,7 @@ namespace UnrealBuildTool
 				// If we had spaces inside the response file path, we need to reconstruct the path.
 				for (int i = ResponseFileTokenIndex + 1; i < RawTokens.Length; ++i)
 				{
-					if (RawTokens[i - 1].Contains(".response") || RawTokens[i - 1].Contains(".rsp"))
+					if (RawTokens[i - 1].Contains(".response", StringComparison.Ordinal) || RawTokens[i - 1].Contains(".rsp", StringComparison.Ordinal))
 					{
 						break;
 					}
@@ -735,9 +735,9 @@ namespace UnrealBuildTool
 						ProcessedTokens.RemoveRange(i, 2);
 						break;
 					}
-					else if (ProcessedTokens[i].StartsWith(specialOption))
+					else if (ProcessedTokens[i].StartsWith(specialOption, StringComparison.Ordinal))
 					{
-						ParsedCompilerOptions[specialOption] = ProcessedTokens[i].Replace(specialOption, null);
+						ParsedCompilerOptions[specialOption] = ProcessedTokens[i].Replace(specialOption, null, StringComparison.Ordinal);
 						ProcessedTokens.RemoveAt(i);
 						break;
 					}
@@ -772,7 +772,7 @@ namespace UnrealBuildTool
 					(Token == "-framework") ||
 					(Token == "/sourceDependencies") ||
 					(Token == "/sourceDependencies:directives") ||
-					(Token.Contains("/experimental")))
+					(Token.Contains("/experimental", StringComparison.Ordinal)))
 				{
 					++i;
 				}
@@ -781,7 +781,7 @@ namespace UnrealBuildTool
 					// Replace this to make Windows builds compile happily
 					ProcessedTokens[i] = "/wd4668";
 				}
-				else if (Token.Contains("clang++"))
+				else if (Token.Contains("clang++", StringComparison.Ordinal))
 				{
 					ProcessedTokens.RemoveAt(i);
 					i--;
@@ -793,7 +793,7 @@ namespace UnrealBuildTool
 					ProcessedTokens.RemoveAt(i);
 					i--;
 				}
-				else if (!Token.StartsWith("/") && !Token.StartsWith("-") && !Token.Contains(".framework"))
+				else if (!Token.StartsWith("/") && !Token.StartsWith("-") && !Token.Contains(".framework", StringComparison.Ordinal))
 				{
 					ParsedCompilerOptions["InputFile"] = Token;
 					ProcessedTokens.RemoveAt(i);
@@ -1036,7 +1036,7 @@ namespace UnrealBuildTool
 					PrefferedMSVCRedistPath = PotentialMSVCRedistPaths.Find(
 						delegate (string str)
 						{
-							return str.Contains(MsvcCRTRedistVersion);
+							return str.Contains(MsvcCRTRedistVersion, StringComparison.Ordinal);
 						});
 				}
 
@@ -1059,7 +1059,7 @@ namespace UnrealBuildTool
 
 				PotentialMSVCRedistPaths = new List<string>(Directory.EnumerateDirectories(String.Format("{0}/{1}", PrefferedMSVCRedistPath, VCEnv.Architecture)));
 
-				FinalMSVCRedistPath = PotentialMSVCRedistPaths.Find(x => x.Contains(".CRT"));
+				FinalMSVCRedistPath = PotentialMSVCRedistPaths.Find(x => x.Contains(".CRT", StringComparison.Ordinal));
 
 				if (String.IsNullOrEmpty(FinalMSVCRedistPath))
 				{
@@ -1147,7 +1147,7 @@ namespace UnrealBuildTool
 		private void AddCompileAction(LinkedAction Action, IEnumerable<LinkedAction> DependencyActions, ILogger Logger)
 		{
 			string CompilerName = GetCompilerName();
-			if (Action.CommandPath.FullName.Contains("rc.exe"))
+			if (Action.CommandPath.FullName.Contains("rc.exe", StringComparison.Ordinal))
 			{
 				CompilerName = "UEResourceCompiler";
 			}
@@ -1173,7 +1173,7 @@ namespace UnrealBuildTool
 				throw new Exception("We have no IntermediatePath. Bailing. Our Action.CommandArguments were: " + Action.CommandArguments);
 			}
 
-			IntermediatePath = IsApple() ? IntermediatePath.Replace("\\", "/") : IntermediatePath;
+			IntermediatePath = IsApple() ? IntermediatePath.Replace("\\", "/", StringComparison.Ordinal) : IntermediatePath;
 
 			string InputFile = GetOptionValue(ParsedCompilerOptions, "InputFile", Action, Logger, ProblemIfNotFound: true);
 			if (String.IsNullOrEmpty(InputFile))
@@ -1195,7 +1195,7 @@ namespace UnrealBuildTool
 
 			if (ForceOverwriteCompilerOptionModules.Any(x => Action.CommandArguments.Contains(x, StringComparison.OrdinalIgnoreCase)))
 			{
-				OtherCompilerOptions = OtherCompilerOptions.Replace("/WX", "");
+				OtherCompilerOptions = OtherCompilerOptions.Replace("/WX", "", StringComparison.Ordinal);
 			}
 
 			string CompilerOutputExtension = ".unset";
@@ -1223,7 +1223,7 @@ namespace UnrealBuildTool
 			{
 				string PCHIncludeHeader = GetOptionValue(ParsedCompilerOptions, "/Yu", Action, Logger, ProblemIfNotFound: true);
 				string PCHOutputFile = GetOptionValue(ParsedCompilerOptions, "/Fp", Action, Logger, ProblemIfNotFound: true);
-				string PCHToForceInclude = PCHOutputFile.Replace(".pch", "");
+				string PCHToForceInclude = PCHOutputFile.Replace(".pch", "", StringComparison.Ordinal);
 				AddText($"\t.CompilerOptions = '{CLFilterParams}\"%1\" /Fo\"%2\" /Fp\"{PCHOutputFile}\" /Yu\"{PCHIncludeHeader}\" /FI\"{PCHToForceInclude}\" {OtherCompilerOptions} {ShowIncludesParam} '\n");
 				string InputFileExt = Path.GetExtension(InputFile);
 				CompilerOutputExtension = InputFileExt + ".obj";

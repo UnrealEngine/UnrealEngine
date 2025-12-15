@@ -252,7 +252,7 @@ namespace UnrealBuildTool
 
 			List<UnrealTargetPlatform> Platforms = DataDrivenPlatformInfo.GetAllPlatformInfos()
 				.Where(x => x.Value.bIsEnabled)
-				.Select(x => UnrealTargetPlatform.Parse(x.Key.Replace("Windows", "Win64")))
+				.Select(x => UnrealTargetPlatform.Parse(x.Key.Replace("Windows", "Win64", StringComparison.Ordinal)))
 				.ToList();
 
 			bool bHasCode = ProjectHasCode(UProjectFile, bCheckForTempTargets: false);

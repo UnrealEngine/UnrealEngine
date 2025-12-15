@@ -236,7 +236,7 @@ namespace UnrealBuildTool
 		/// <returns>Pair representing macro name and value.</returns>
 		private void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
 		{
-			int EqualsIndex = Definition.IndexOf('=');
+			int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
 			if (EqualsIndex >= 0)
 			{
 				Key = Definition.Substring(0, EqualsIndex);
@@ -484,7 +484,7 @@ namespace UnrealBuildTool
 		public static string EscapePath(string InputPath)
 		{
 			string Result = InputPath;
-			if (Result.Contains(' '))
+			if (Result.Contains(' ', StringComparison.Ordinal))
 			{
 				Result = "\"" + Result + "\"";
 			}

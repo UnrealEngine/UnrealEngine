@@ -175,13 +175,14 @@ namespace UnrealBuildTool
 									{
 										string Include = IncludeMatch.Groups[1].Value;
 
-										if (Include.Contains("/Private/") && PublicDirectories.Any(dir => InputFile.FullName.Contains(System.IO.Path.DirectorySeparatorChar + dir + System.IO.Path.DirectorySeparatorChar)))
+										char pathSep = System.IO.Path.DirectorySeparatorChar;
+										if (Include.Contains("/Private/", StringComparison.Ordinal) && PublicDirectories.Any(dir => InputFile.FullName.Contains($"{pathSep}{dir}{pathSep}", StringComparison.Ordinal)))
 										{
 											Logger.LogError("{FileName}({LineNumber}): Can not update #include '{Include}' in the public file because it may break external code that uses it.", InputFile.FullName, LineNumber, Include);
 											continue;
 										}
 
-										if (Include.Contains(".."))
+										if (Include.Contains("..", StringComparison.Ordinal))
 										{
 											Logger.LogError("{FileName}({LineNumber}): Can not update #include '{Include}', relative pathing is not currently handled.", InputFile.FullName, LineNumber, Include);
 											continue;
@@ -222,7 +223,7 @@ namespace UnrealBuildTool
 											if (FoundIncludeFile != null)
 											{
 												string FullPath = FoundIncludeFile.FullName.Replace('\\', '/');
-												if (FullPath.Contains("ThirdParty"))
+												if (FullPath.Contains("ThirdParty", StringComparison.Ordinal))
 												{
 													Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it is a third party header.", InputFile.FullName, LineNumber, Include);
 													PreferredInclude = Include;
@@ -239,20 +240,20 @@ namespace UnrealBuildTool
 												}
 												else
 												{
-													if (!FullPath.Contains(UnrealRootDirectory))
+													if (!FullPath.Contains(UnrealRootDirectory, StringComparison.Ordinal))
 													{
 														Logger.LogInformation("{FileName}({LineNumber}): Skipping '{Include}' because it isn't under the Unreal root directory.", InputFile.FullName, LineNumber, Include);
 													}
 													else
 													{
-														string? FoundPreferredPath = PreferredPaths.FirstOrDefault(path => FullPath.Contains(path));
+														string? FoundPreferredPath = PreferredPaths.FirstOrDefault(path => FullPath.Contains(path, StringComparison.Ordinal));
 														if (FoundPreferredPath != null)
 														{
 															int end = FullPath.LastIndexOf(FoundPreferredPath) + FoundPreferredPath.Length;
 															PreferredInclude = FullPath.Substring(end);
 
 															// Is the current include a shortened version of the preferred include path?
-															if (PreferredInclude != Include && PreferredInclude.Contains(Include))
+															if (PreferredInclude != Include && PreferredInclude.Contains(Include, StringComparison.Ordinal))
 															{
 																Logger.LogInformation("{FileName}({LineNumber}): Using '{Include}' because it is shorter than '{PreferredInclude}'.", InputFile.FullName, LineNumber, Include, PreferredInclude);
 																PreferredInclude = Include;
@@ -299,7 +300,7 @@ namespace UnrealBuildTool
 										if (bForceUpdate || (PreferredInclude != null && Include != PreferredInclude))
 										{
 											Logger.LogInformation("{FileName}({LineNumber}): Updated '{OldInclude}' -> '{NewInclude}'", InputFile.FullName, LineNumber, Include, PreferredInclude);
-											Text[i] = Line.Replace(Include, PreferredInclude);
+											Text[i] = Line.Replace(Include, PreferredInclude, StringComparison.Ordinal);
 											UpdatedText = true;
 											LinesUpdated.Add(i);
 										}
@@ -376,31 +377,31 @@ namespace UnrealBuildTool
 				}
 
 				// IWYU header
-				if (x.Contains(IWYUFileName))
+				if (x.Contains(IWYUFileName, StringComparison.Ordinal))
 				{
 					return -1;
 				}
-				if (y.Contains(IWYUFileName))
+				if (y.Contains(IWYUFileName, StringComparison.Ordinal))
 				{
 					return 1;
 				}
 
 				// system includes
-				if (x.Contains('<'))
+				if (x.Contains('<', StringComparison.Ordinal))
 				{
 					return 1;
 				}
-				if (y.Contains('<'))
+				if (y.Contains('<', StringComparison.Ordinal))
 				{
 					return -1;
 				}
 
 				// generated header
-				if (x.Contains(".generated.h"))
+				if (x.Contains(".generated.h", StringComparison.Ordinal))
 				{
 					return 1;
 				}
-				if (y.Contains(".generated.h"))
+				if (y.Contains(".generated.h", StringComparison.Ordinal))
 				{
 					return -1;
 				}

@@ -1223,24 +1223,5 @@ namespace UnrealBuildTool
 				ProjectFileGenerator.WriteFileIfChanged(ConfigFilePath, UnrealVSContent.ToString(), Logger);
 			}
 		}
-
-		/// <summary>
-		/// Takes a string and "cleans it up" to make it parsable by the Visual Studio source control provider's file format
-		/// </summary>
-		/// <param name="Str">String to clean up</param>
-		/// <returns>The cleaned up string</returns>
-		public string CleanupStringForSCC(string Str)
-		{
-			string Cleaned = Str;
-
-			// SCC is expecting paths to contain only double-backslashes for path separators.  It's a bit weird but we need to do it.
-			Cleaned = Cleaned.Replace(Path.DirectorySeparatorChar.ToString(), Path.DirectorySeparatorChar.ToString() + Path.DirectorySeparatorChar.ToString());
-			Cleaned = Cleaned.Replace(Path.AltDirectorySeparatorChar.ToString(), Path.DirectorySeparatorChar.ToString() + Path.DirectorySeparatorChar.ToString());
-
-			// SCC is expecting not to see spaces in these strings, so we'll replace spaces with "\u0020"
-			Cleaned = Cleaned.Replace(" ", "\\u0020");
-
-			return Cleaned;
-		}
 	}
 }

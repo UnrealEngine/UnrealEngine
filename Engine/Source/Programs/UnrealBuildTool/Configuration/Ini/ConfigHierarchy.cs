@@ -522,7 +522,12 @@ namespace UnrealBuildTool
 		/// <returns>True if the text was parsed, false otherwise</returns>
 		public static bool TryParse(string Text, out Guid Value)
 		{
-			if (Text.Contains("A=") && Text.Contains("B=") && Text.Contains("C=") && Text.Contains("D="))
+			bool textContainsAbcd =
+				Text.Contains("A=", StringComparison.Ordinal) &&
+				Text.Contains("B=", StringComparison.Ordinal) &&
+				Text.Contains("C=", StringComparison.Ordinal) &&
+				Text.Contains("D=", StringComparison.Ordinal);
+			if (textContainsAbcd)
 			{
 				char[] Separators = new char[] { '(', ')', '=', ',', ' ', 'A', 'B', 'C', 'D' };
 				string[] ComponentValues = Text.Split(Separators, StringSplitOptions.RemoveEmptyEntries);
@@ -1005,18 +1010,18 @@ namespace UnrealBuildTool
 
 		private static string PerformBasicReplacements(string InString, string BaseIniName, string CustomConfig)
 		{
-			string OutString = InString.Replace("{TYPE}", BaseIniName);
+			string OutString = InString.Replace("{TYPE}", BaseIniName, StringComparison.Ordinal);
 
-			OutString = OutString.Replace("{APPSETTINGS}", Unreal.ApplicationSettingDirectory.FullName);
-			OutString = OutString.Replace("{USERSETTINGS}", Unreal.UserSettingDirectory.FullName);
+			OutString = OutString.Replace("{APPSETTINGS}", Unreal.ApplicationSettingDirectory.FullName, StringComparison.Ordinal);
+			OutString = OutString.Replace("{USERSETTINGS}", Unreal.UserSettingDirectory.FullName, StringComparison.Ordinal);
 
 			DirectoryReference? UserDir = Unreal.UserDirectory;
 			if (UserDir != null)
 			{
-				OutString = OutString.Replace("{USER}", UserDir.FullName);
+				OutString = OutString.Replace("{USER}", UserDir.FullName, StringComparison.Ordinal);
 			}
 
-			OutString = OutString.Replace("{CUSTOMCONFIG}", CustomConfig);
+			OutString = OutString.Replace("{CUSTOMCONFIG}", CustomConfig, StringComparison.Ordinal);
 
 			return OutString;
 		}
@@ -1030,16 +1035,16 @@ namespace UnrealBuildTool
 			}
 
 			// if nothing to replace, then skip it entirely
-			if (!InString.Contains(Expansion.Before1) && (Expansion.Before2 == null || !InString.Contains(Expansion.Before2)))
+			if (!InString.Contains(Expansion.Before1, StringComparison.Ordinal) && (Expansion.Before2 == null || !InString.Contains(Expansion.Before2, StringComparison.Ordinal)))
 			{
 				return null;
 			}
 
 			// replace the directory bits
-			string OutString = InString.Replace(Expansion.Before1, Expansion.After1);
+			string OutString = InString.Replace(Expansion.Before1, Expansion.After1, StringComparison.Ordinal);
 			if (Expansion.Before2 != null)
 			{
-				OutString = OutString.Replace(Expansion.Before2, Expansion.After2);
+				OutString = OutString.Replace(Expansion.Before2, Expansion.After2, StringComparison.Ordinal);
 			}
 			return OutString;
 		}
@@ -1048,9 +1053,9 @@ namespace UnrealBuildTool
 		{
 			string PlatformExtensionEngineConfigDir = DirectoryReference.Combine(Unreal.EngineDirectory, "Platforms", PlatformName).FullName;
 
-			string OutString = InString.Replace("{ENGINE}", Unreal.EngineDirectory.FullName);
-			OutString = OutString.Replace("{EXTENGINE}", PlatformExtensionEngineConfigDir);
-			OutString = OutString.Replace("{PLATFORM}", PlatformName);
+			string OutString = InString.Replace("{ENGINE}", Unreal.EngineDirectory.FullName, StringComparison.Ordinal);
+			OutString = OutString.Replace("{EXTENGINE}", PlatformExtensionEngineConfigDir, StringComparison.Ordinal);
+			OutString = OutString.Replace("{PLATFORM}", PlatformName, StringComparison.Ordinal);
 
 			if (ProjectDir != null)
 			{
@@ -1088,12 +1093,12 @@ namespace UnrealBuildTool
 
 				string PlatformExtensionProjectConfigDir = DirectoryReference.Combine(ProjectDir, "Platforms", PlatformName).FullName;
 
-				OutString = OutString.Replace("{PROJECT}", ProjectDir.FullName);
-				OutString = OutString.Replace("{EXTPROJECT}", PlatformExtensionProjectConfigDir);
-				OutString = OutString.Replace("{RESTRICTEDPROJECT_NFL}", NFLDir.FullName);
-				OutString = OutString.Replace("{RESTRICTEDPROJECT_NR}", NRDir.FullName);
-				OutString = OutString.Replace("{RESTRICTEDPROJECT_LA}", LADir.FullName);
-				OutString = OutString.Replace("{OPT_SUBDIR}", OptionalSubDir);
+				OutString = OutString.Replace("{PROJECT}", ProjectDir.FullName, StringComparison.Ordinal);
+				OutString = OutString.Replace("{EXTPROJECT}", PlatformExtensionProjectConfigDir, StringComparison.Ordinal);
+				OutString = OutString.Replace("{RESTRICTEDPROJECT_NFL}", NFLDir.FullName, StringComparison.Ordinal);
+				OutString = OutString.Replace("{RESTRICTEDPROJECT_NR}", NRDir.FullName, StringComparison.Ordinal);
+				OutString = OutString.Replace("{RESTRICTEDPROJECT_LA}", LADir.FullName, StringComparison.Ordinal);
+				OutString = OutString.Replace("{OPT_SUBDIR}", OptionalSubDir, StringComparison.Ordinal);
 
 			}
 
@@ -1144,10 +1149,10 @@ namespace UnrealBuildTool
 
 			foreach (string Layer in ConfigLayers)
 			{
-				bool bHasPlatformTag = Layer.Contains("{PLATFORM}");
-				bool bHasProjectTag = Layer.Contains("{PROJECT}");
-				bool bHasUserTag = Layer.Contains("{USER}");
-				bool bHasCustomConfigTag = Layer.Contains("{CUSTOMCONFIG}");
+				bool bHasPlatformTag = Layer.Contains("{PLATFORM}", StringComparison.Ordinal);
+				bool bHasProjectTag = Layer.Contains("{PROJECT}", StringComparison.Ordinal);
+				bool bHasUserTag = Layer.Contains("{USER}", StringComparison.Ordinal);
+				bool bHasCustomConfigTag = Layer.Contains("{CUSTOMCONFIG}", StringComparison.Ordinal);
 
 				// skip certain layers if we are platform-less, project-less, or userdir-less
 				if ((bHasPlatformTag && PlatformName == "None") ||
@@ -1161,7 +1166,7 @@ namespace UnrealBuildTool
 				string LayerPath = PerformBasicReplacements(Layer, BaseIniName, CustomConfig);
 
 				// we only expand engine/project inis
-				if (Layer.Contains("{ENGINE}") || Layer.Contains("{PROJECT}"))
+				if (Layer.Contains("{ENGINE}", StringComparison.Ordinal) || Layer.Contains("{PROJECT}", StringComparison.Ordinal))
 				{
 					foreach (ConfigLayerExpansion Expansion in ConfigLayerExpansions)
 					{
@@ -1490,7 +1495,7 @@ namespace UnrealBuildTool
 			{
 				string Prop = AProp.Trim(" \t".ToCharArray());
 				// find the first = (UE properties can't have an equal sign, so it's valid to do)
-				int Equals = Prop.IndexOf('=');
+				int Equals = Prop.IndexOf('=', StringComparison.Ordinal);
 				// we must have one
 				if (Equals == -1)
 				{

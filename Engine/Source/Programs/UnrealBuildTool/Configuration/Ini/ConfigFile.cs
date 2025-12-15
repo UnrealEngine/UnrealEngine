@@ -347,7 +347,7 @@ namespace UnrealBuildTool
 			foreach (string Setting in SettingLines)
 			{
 				// Locate and break off the section name
-				string SectionName = Setting.Remove(Setting.IndexOf(':')).Trim(new char[] { '[', ']' });
+				string SectionName = Setting.Remove(Setting.IndexOf(':', StringComparison.Ordinal)).Trim(new char[] { '[', ']' });
 				// lookup remaps
 				RemapSectionOrKey(SectionNameRemap, SectionName, $"which is a config section (found in a string in code - search your .ini files for it, the source file is unknown)");
 				SectionKeyRemap.TryGetValue(SectionName, out CurrentRemap);
@@ -362,7 +362,7 @@ namespace UnrealBuildTool
 
 					if (CurrentSection != null)
 					{
-						string IniKeyValue = Setting.Substring(Setting.IndexOf(':') + 1);
+						string IniKeyValue = Setting.Substring(Setting.IndexOf(':', StringComparison.Ordinal) + 1);
 						TryAddConfigLine(CurrentSection, CurrentRemap, "unknown source file", IniKeyValue, 0, IniKeyValue.Length, DefaultAction, Sections);
 					}
 				}
@@ -459,7 +459,7 @@ namespace UnrealBuildTool
 			// look for a section:name remap
 			if (!NewKey.Equals(Key, StringComparison.Ordinal) && NewKey.Contains(':', StringComparison.Ordinal))
 			{
-				string SectionName = NewKey.Substring(0, NewKey.IndexOf(':'));
+				string SectionName = NewKey.Substring(0, NewKey.IndexOf(':', StringComparison.Ordinal));
 				ConfigFileSection? CurrentSection;
 				if (!Sections.TryGetValue(SectionName, out CurrentSection))
 				{
@@ -467,7 +467,7 @@ namespace UnrealBuildTool
 					Sections.Add(SectionName, CurrentSection);
 				}
 
-				string KeyName = NewKey.Substring(NewKey.IndexOf(':') + 1);
+				string KeyName = NewKey.Substring(NewKey.IndexOf(':', StringComparison.Ordinal) + 1);
 
 				CurrentSection.Lines.Add(new ConfigLine(Action, KeyName, Value, HasStrippedValueQuotes));
 

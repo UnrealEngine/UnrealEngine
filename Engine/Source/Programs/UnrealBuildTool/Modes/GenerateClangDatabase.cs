@@ -153,7 +153,7 @@ namespace UnrealBuildTool
 
 							// Create the command
 							StringBuilder CommandBuilder = new StringBuilder();
-							string CommandPath = Action.CommandPath.FullName.Contains(' ') ? Utils.MakePathSafeToUseWithCommandLine(Action.CommandPath) : Action.CommandPath.FullName;
+							string CommandPath = Action.CommandPath.FullName.Contains(' ', StringComparison.Ordinal) ? Utils.MakePathSafeToUseWithCommandLine(Action.CommandPath) : Action.CommandPath.FullName;
 							CommandBuilder.AppendFormat("{0} {1}", CommandPath, Action.CommandArguments);
 
 							foreach (string ExtraArgument in GetExtraPlatformArguments(TargetToolChain))

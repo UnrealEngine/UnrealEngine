@@ -277,7 +277,7 @@ namespace UnrealBuildTool
 
 					}
 
-					if (!FullPath.Contains("FortniteGame/") && !FullPath.Contains("ThirdParty/"))
+					if (!FullPath.Contains("FortniteGame/", StringComparison.Ordinal) && !FullPath.Contains("ThirdParty/", StringComparison.Ordinal))
 					{
 						SystemIncludeDirectories.Add(String.Format("{0}", FullPath));
 						IncludeIndex++;
@@ -302,7 +302,7 @@ namespace UnrealBuildTool
 						FullPath = Path.Combine(UnrealEngineRootPath, FullPath);
 					}
 
-					if (!FullPath.Contains("FortniteGame/") && !FullPath.Contains("ThirdParty/")) // @todo: skipping Fortnite header paths to shorten clang command line for building
+					if (!FullPath.Contains("FortniteGame/", StringComparison.Ordinal) && !FullPath.Contains("ThirdParty/", StringComparison.Ordinal)) // @todo: skipping Fortnite header paths to shorten clang command line for building
 					{
 						SystemIncludeDirectories.Add(String.Format("{0}", FullPath));
 						IncludeIndex++;
@@ -340,7 +340,7 @@ namespace UnrealBuildTool
 		/// <returns>Pair representing macro name and value.</returns>
 		private void SplitDefinitionAndValue(string Definition, out string Key, out string Value)
 		{
-			int EqualsIndex = Definition.IndexOf('=');
+			int EqualsIndex = Definition.IndexOf('=', StringComparison.Ordinal);
 			if (EqualsIndex >= 0)
 			{
 				Key = Definition.Substring(0, EqualsIndex);

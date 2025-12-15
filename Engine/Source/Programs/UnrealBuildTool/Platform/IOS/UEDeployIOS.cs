@@ -181,12 +181,12 @@ namespace UnrealBuildTool
 
 		public static string EncodeBundleName(string PlistValue, string ProjectName)
 		{
-			string result = PlistValue.Replace("[PROJECT_NAME]", ProjectName).Replace("_", "");
-			result = result.Replace("&", "&amp;");
-			result = result.Replace("\"", "&quot;");
-			result = result.Replace("\'", "&apos;");
-			result = result.Replace("<", "&lt;");
-			result = result.Replace(">", "&gt;");
+			string result = PlistValue.Replace("[PROJECT_NAME]", ProjectName, StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
+			result = result.Replace("&", "&amp;", StringComparison.Ordinal);
+			result = result.Replace("\"", "&quot;", StringComparison.Ordinal);
+			result = result.Replace("\'", "&apos;", StringComparison.Ordinal);
+			result = result.Replace("<", "&lt;", StringComparison.Ordinal);
+			result = result.Replace(">", "&gt;", StringComparison.Ordinal);
 
 			return result;
 		}
@@ -402,7 +402,7 @@ namespace UnrealBuildTool
 
 			if (!String.IsNullOrEmpty(ExtraData))
 			{
-				ExtraData = ExtraData.Replace("\\n", "\n");
+				ExtraData = ExtraData.Replace("\\n", "\n", StringComparison.Ordinal);
 				foreach (string Line in ExtraData.Split("\r\n".ToCharArray()))
 				{
 					if (!String.IsNullOrWhiteSpace(Line))
@@ -451,7 +451,10 @@ namespace UnrealBuildTool
 
 				XDoc.DocumentType!.InternalSubset = "";
 				UPL.ProcessPluginNode("None", "iosPListUpdates", "", ref XDoc);
-				string result = XDoc.Declaration?.ToString() + "\n" + XDoc.ToString().Replace("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"[]>", "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
+				string result = XDoc.Declaration?.ToString() + "\n" + XDoc.ToString().Replace(
+					"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"[]>",
+					"<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
+					StringComparison.Ordinal);
 				File.WriteAllText(PlistFile.FullName, result);
 
 				Text = new StringBuilder(result);
@@ -605,7 +608,7 @@ namespace UnrealBuildTool
 
 			string SubDir = GetTargetPlatformName();
 
-			bool bIsUnrealGame = Executable.FullName.Contains("UnrealGame");
+			bool bIsUnrealGame = Executable.FullName.Contains("UnrealGame", StringComparison.Ordinal);
 			DirectoryReference BinaryPath = Executable.Directory!;
 			string GameExeName = Executable.GetFileName();
 			string GameName = bIsUnrealGame ? "UnrealGame" : GameExeName.Split("-".ToCharArray())[0];
@@ -635,7 +638,7 @@ namespace UnrealBuildTool
 		{
 			string GameName = TargetName;
 			string ProjectDirectory = (DirectoryReference.FromFile(ProjectFile) ?? Unreal.EngineDirectory).FullName;
-			bool bIsUnrealGame = GameName.Contains("UnrealGame");
+			bool bIsUnrealGame = GameName.Contains("UnrealGame", StringComparison.Ordinal);
 
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && Environment.GetEnvironmentVariable("UBT_NO_POST_DEPLOY") != "true")
 			{

@@ -402,7 +402,10 @@ namespace UnrealBuildTool
 					if (FileReference.Exists(SchemeManagementFile))
 					{
 						string SchemeManagementContent = FileReference.ReadAllText(SchemeManagementFile);
-						SchemeManagementContent = SchemeManagementContent.Replace("<key>orderHint</key>\n\t\t\t<integer>1</integer>", "<key>orderHint</key>\n\t\t\t<integer>" + SchemeIndex.ToString() + "</integer>");
+						SchemeManagementContent = SchemeManagementContent.Replace(
+							"<key>orderHint</key>\n\t\t\t<integer>1</integer>",
+							"<key>orderHint</key>\n\t\t\t<integer>" + SchemeIndex.ToString() + "</integer>",
+							StringComparison.Ordinal);
 						FileReference.WriteAllText(SchemeManagementFile, SchemeManagementContent);
 						SchemeIndex++;
 					}

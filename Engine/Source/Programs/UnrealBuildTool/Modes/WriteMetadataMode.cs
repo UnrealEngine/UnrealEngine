@@ -158,7 +158,11 @@ namespace UnrealBuildTool
 							string CurrentText = FileReference.ReadAllText(ManifestFile);
 							if (CurrentText != OutputText)
 							{
-								Logger.LogError("Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}", ManifestFile, CurrentText.Replace("\n", "\n    "), OutputText.Replace("\n", "\n    "));
+								Logger.LogError(
+									"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",
+									ManifestFile,
+									CurrentText.Replace("\n", "\n    ", StringComparison.Ordinal),
+									OutputText.Replace("\n", "\n    ", StringComparison.Ordinal));
 							}
 						}
 
@@ -198,7 +202,11 @@ namespace UnrealBuildTool
 							string CurrentText = FileReference.ReadAllText(ManifestFile);
 							if (CurrentText != OutputText)
 							{
-								Logger.LogError("Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}", ManifestFile, CurrentText.Replace("\n", "\n    "), OutputText.Replace("\n", "\n    "));
+								Logger.LogError(
+									"Build modifies {File}. This is not permitted. Before:\n    {OldFile}\nAfter:\n    {NewFile}",
+									ManifestFile,
+									CurrentText.Replace("\n", "\n    ", StringComparison.Ordinal),
+									OutputText.Replace("\n", "\n    ", StringComparison.Ordinal));
 							}
 						}
 

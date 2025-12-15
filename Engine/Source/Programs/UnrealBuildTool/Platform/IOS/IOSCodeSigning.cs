@@ -213,7 +213,7 @@ namespace UnrealBuildTool
 				bool bPassesNameCheck = p.ApplicationIdentifier.Substring(p.ApplicationIdentifierPrefix.Length + 1) == CFBundleIdentifier;
 				bool bPassesCompanyCheck = false;
 				bool bPassesWildCardCheck = false;
-				if (p.ApplicationIdentifier.Contains('*'))
+				if (p.ApplicationIdentifier.Contains('*', StringComparison.Ordinal))
 				{
 					string CompanyName = p.ApplicationIdentifier.Substring(p.ApplicationIdentifierPrefix.Length + 1);
 
@@ -332,7 +332,7 @@ namespace UnrealBuildTool
 
 						Log.Logger.LogInformation("    {CertHash}", CertHash);
 
-						if (CertToolData.Contains(CertHash))
+						if (CertToolData.Contains(CertHash, StringComparison.Ordinal))
 						{
 							ValidInTimeCert = SourceCert;
 						}
@@ -444,7 +444,8 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					CFBundleIdentifier = CFBundleIdentifier.Replace("${BUNDLE_IDENTIFIER}", Path.GetFileNameWithoutExtension(CodeSigningConfig.ProjectFile));
+					string ProjectFilenameNoExt = Path.GetFileNameWithoutExtension(CodeSigningConfig.ProjectFile);
+					CFBundleIdentifier = CFBundleIdentifier.Replace("${BUNDLE_IDENTIFIER}", ProjectFilenameNoExt, StringComparison.Ordinal);
 				}
 			}
 
@@ -896,7 +897,7 @@ namespace UnrealBuildTool
 				if (p != null)
 				{
 					ProvisionLibrary.Add(Provision, p);
-					if (p.FileName != null && p.UUID != null && p.FileName.Contains(p.UUID) && !File.Exists(Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision")))
+					if (p.FileName != null && p.UUID != null && p.FileName.Contains(p.UUID, StringComparison.Ordinal) && !File.Exists(Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision")))
 					{
 						File.Copy(Provision, Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision"));
 						p = MobileProvisionParser.ParseFile(Path.Combine(ProvisionDirectory, "UE4_" + p.UUID + ".mobileprovision"));
@@ -969,7 +970,7 @@ namespace UnrealBuildTool
 					}
 					else if (Phase == 1)
 					{
-						if (TestProvision.ApplicationIdentifier.Contains('*'))
+						if (TestProvision.ApplicationIdentifier.Contains('*', StringComparison.Ordinal))
 						{
 							string CompanyName = TestProvision.ApplicationIdentifier.Substring(TestProvision.ApplicationIdentifierPrefix.Length + 1);
 							if (CompanyName != "*")
@@ -981,7 +982,7 @@ namespace UnrealBuildTool
 					}
 					else
 					{
-						if (TestProvision.ApplicationIdentifier.Contains('*'))
+						if (TestProvision.ApplicationIdentifier.Contains('*', StringComparison.Ordinal))
 						{
 							string CompanyName = TestProvision.ApplicationIdentifier.Substring(TestProvision.ApplicationIdentifierPrefix.Length + 1);
 							bPassesNameCheck = CompanyName == "*";
@@ -1125,7 +1126,7 @@ namespace UnrealBuildTool
 				for (int i = 0; i < KeyGroups.Count; ++i)
 				{
 					string Entry = KeyGroups[i];
-					if (Entry.Contains('*'))
+					if (Entry.Contains('*', StringComparison.Ordinal))
 					{
 						Entry = NewApplicationIdentifier;
 					}
@@ -1199,7 +1200,7 @@ namespace UnrealBuildTool
 						XCentPList.GetString("com.apple.developer.associated-domains", out AssociatedDomainsString);
 
 						//check if the value is string
-						if (AssociatedDomainsString != null && AssociatedDomainsString.Contains('*'))
+						if (AssociatedDomainsString != null && AssociatedDomainsString.Contains('*', StringComparison.Ordinal))
 						{
 							XCentPList.RemoveKeyValue("com.apple.developer.associated-domains");
 						}
@@ -1208,7 +1209,7 @@ namespace UnrealBuildTool
 							//check if the value is an array
 							List<string> AssociatedDomainsGroup = XCentPList.GetArray("com.apple.developer.associated-domains", "string");
 
-							if (AssociatedDomainsGroup.Count == 1 && AssociatedDomainsGroup[0].Contains('*'))
+							if (AssociatedDomainsGroup.Count == 1 && AssociatedDomainsGroup[0].Contains('*', StringComparison.Ordinal))
 							{
 								XCentPList.RemoveKeyValue("com.apple.developer.associated-domains");
 							}
@@ -1801,14 +1802,14 @@ namespace UnrealBuildTool
 			}
 
 			// special case handling for anything inside Engine/Source, it will go to the Engine/Binaries directory, not the Game's binaries directory
-			if (OrigGamePath.Replace("\\", "/").Contains("Engine/Source"))
+			if (OrigGamePath.Replace("\\", "/", StringComparison.Ordinal).Contains("Engine/Source", StringComparison.Ordinal))
 			{
-				BinariesDirectory = Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", CodeSigningConfig.OSString);
+				BinariesDirectory = Path.Combine(Unreal.EngineDirectory.FullName, "Binaries", OSString);
 			}
-			else if (!OrigGamePath.Replace("\\", "/").Contains(@"Binaries/" + CodeSigningConfig.OSString))
+			else if (!OrigGamePath.Replace("\\", "/", StringComparison.Ordinal).Contains(@"Binaries/" + OSString, StringComparison.Ordinal))
 			{
 				// no sense in adding Binaries\IOS when it's already there. This is a special case to handle packaging UnrealLaunchDaemon from the command line.
-				BinariesDirectory = Path.Combine(GameDirectory, "Binaries", CodeSigningConfig.OSString) + "/";
+				BinariesDirectory = Path.Combine(GameDirectory, "Binaries", OSString) + "/";
 			}
 			else
 			{

@@ -426,7 +426,9 @@ namespace UnrealBuildTool
 			{
 				BundleIdentifier = Bundle;
 			}
-			BundleIdentifier = BundleIdentifier.Replace("[PROJECT_NAME]", ((ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame")).Replace("_", "");
+
+			string ProjectName = (ProjectFile != null) ? ProjectFile.GetFileNameWithoutAnyExtensions() : "UnrealGame";
+			BundleIdentifier = BundleIdentifier.Replace("[PROJECT_NAME]", ProjectName, System.StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal);
 		}
 	}
 
@@ -495,7 +497,7 @@ namespace UnrealBuildTool
 			}
 
 			// add to the dictionary
-			SigningCertificate = SigningCertificate.Replace("\"", "");
+			SigningCertificate = SigningCertificate.Replace("\"", "", StringComparison.Ordinal);
 
 			// read the provision to get the UUID
 			if (MobileProvisionFile == null)
@@ -568,7 +570,7 @@ namespace UnrealBuildTool
 						{
 							idx += "<string>".Length;
 							string FullID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
-							BundleIdentifier = FullID.Substring(FullID.IndexOf('.') + 1);
+							BundleIdentifier = FullID.Substring(FullID.IndexOf('.', StringComparison.Ordinal) + 1);
 						}
 					}
 					idx = AllText.IndexOf("<key>Name</key>");
@@ -664,7 +666,7 @@ namespace UnrealBuildTool
 
 			if (Target.bShouldCompileAsDLL)
 			{
-				int PreviousDefinition = Target.GlobalDefinitions.FindIndex(s => s.Contains("BUILD_EMBEDDED_APP"));
+				int PreviousDefinition = Target.GlobalDefinitions.FindIndex(s => s.Contains("BUILD_EMBEDDED_APP", StringComparison.Ordinal));
 				if (PreviousDefinition >= 0)
 				{
 					Target.GlobalDefinitions.RemoveAt(PreviousDefinition);
@@ -861,7 +863,7 @@ namespace UnrealBuildTool
 			{
 				foreach (string f in Directory.EnumerateFiles(IconDir))
 				{
-					if (f.Contains("Icon") && Path.GetExtension(f).Contains(".png"))
+					if (f.Contains("Icon", StringComparison.Ordinal) && Path.GetExtension(f).Contains(".png", StringComparison.Ordinal))
 					{
 						Logger.LogInformation("Requiring custom build because project {Project} has custom icons", Path.GetFileName(ProjectDirectoryName.FullName));
 						return true;

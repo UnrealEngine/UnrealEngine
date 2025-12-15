@@ -96,17 +96,17 @@ namespace UnrealBuildTool
 					Line.Contains(".cpp.json", System.StringComparison.Ordinal) ||
 					Line.Contains(".cpp.o", System.StringComparison.Ordinal))
 				{
-					Line = Line.Replace("SingleFile.cpp", UniqueDummyName);
+					Line = Line.Replace("SingleFile.cpp", UniqueDummyName, System.StringComparison.Ordinal);
 				}
 				else
 				{
-					Line = Line.Replace(DummyPath, SourceFile.FullName.Replace('\\', '/'));
+					Line = Line.Replace(DummyPath, SourceFile.FullName.Replace('\\', '/'), System.StringComparison.Ordinal);
 				}
 				NewRspLines.Add(Line);
 			}
 
 			Action Action = new Action(this);
-			Action.CommandArguments = CommandArguments.Replace(DummyName, UniqueDummyName);
+			Action.CommandArguments = CommandArguments.Replace(DummyName, UniqueDummyName, System.StringComparison.Ordinal);
 			Action.DependencyListFile = null;
 			Action.StatusDescription = SourceFile.Name;
 
@@ -116,7 +116,7 @@ namespace UnrealBuildTool
 			FileItem ProducedItem = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, UniqueDummyName + ".n"));
 			Action.ProducedItems.Add(ProducedItem);
 
-			if (RspLines.Any(x => x.Contains(".cpp.i")))
+			if (RspLines.Any(x => x.Contains(".cpp.i", System.StringComparison.Ordinal)))
 			{
 				FileItem PreprocessedItem = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, UniqueDummyName + ".i"));
 				Action.ProducedItems.Add(PreprocessedItem);

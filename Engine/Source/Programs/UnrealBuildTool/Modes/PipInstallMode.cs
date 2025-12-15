@@ -718,7 +718,7 @@ namespace UnrealBuildTool.Modes
 			if (FileReference.Exists(PythonSDKFile))
 			{
 				string SDKRootText = FileReference.ReadAllText(PythonSDKFile).Trim();
-				PythonSDKRoot = new DirectoryReference(SDKRootText.Replace("{ENGINE_DIR}", EngineDir.ToString()));
+				PythonSDKRoot = new DirectoryReference(SDKRootText.Replace("{ENGINE_DIR}", EngineDir.ToString(), StringComparison.Ordinal));
 			}
 			else
 			{
@@ -896,7 +896,7 @@ namespace UnrealBuildTool.Modes
 			Left = InStr;
 			Right = null;
 
-			int SplitIdx = InStr.IndexOf(SplitChar);
+			int SplitIdx = InStr.IndexOf(SplitChar, StringComparison.Ordinal);
 			if (SplitIdx < 0)
 			{
 				return;
@@ -1002,9 +1002,9 @@ namespace UnrealBuildTool.Modes
 		{
 			foreach (KeyValuePair<string, string> ChkPair in LogReplaceStrs)
 			{
-				if (CheckStr.Contains(ChkPair.Key))
+				if (CheckStr.Contains(ChkPair.Key, StringComparison.Ordinal))
 				{
-					return CheckStr.Replace(ChkPair.Key, ChkPair.Value);
+					return CheckStr.Replace(ChkPair.Key, ChkPair.Value, StringComparison.Ordinal);
 				}
 			}
 

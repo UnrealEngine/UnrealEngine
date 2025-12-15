@@ -382,7 +382,7 @@ namespace UnrealBuildTool
 		{
 			if (FieldType.IsGenericType)
 			{
-				return String.Format("{0}&lt;{1}&gt;", FieldType.Name.Substring(0, FieldType.Name.IndexOf('`')), String.Join(", ", FieldType.GenericTypeArguments.Select(x => GetPrettyTypeName(x))));
+				return String.Format("{0}&lt;{1}&gt;", FieldType.Name.Substring(0, FieldType.Name.IndexOf('`', StringComparison.Ordinal)), String.Join(", ", FieldType.GenericTypeArguments.Select(x => GetPrettyTypeName(x))));
 			}
 			else
 			{

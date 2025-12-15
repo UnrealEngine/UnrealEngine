@@ -167,7 +167,7 @@ namespace UnrealBuildTool
 				throw new BuildException("NDKROOT is not specified; cannot use Android toolchain.");
 			}
 
-			NDKPath = NDKPath.Replace("\"", "");
+			NDKPath = NDKPath.Replace("\"", "", StringComparison.Ordinal);
 
 			string ArchitecturePathWindows32 = @"prebuilt/windows";
 			string ArchitecturePathWindows64 = @"prebuilt/windows-x86_64";
@@ -251,7 +251,7 @@ namespace UnrealBuildTool
 			ArPathx64 = ArPathArm64;
 
 			GCCToolchainPath = DirectoryReference.FromString(Path.Combine(NDKPath!, @"toolchains/llvm", ArchitecturePath!))!;
-			SysrootPath = DirectoryReference.FromString(Path.Combine(NDKPath!, @"toolchains/llvm", ArchitecturePath!, "sysroot").Replace("\\", "/"))!;
+			SysrootPath = DirectoryReference.FromString(Path.Combine(NDKPath!, @"toolchains/llvm", ArchitecturePath!, "sysroot").Replace("\\", "/", StringComparison.Ordinal))!;
 		}
 
 		public bool Equals(FileReference? InProjectFile, ILogger InLogger)
@@ -330,7 +330,7 @@ namespace UnrealBuildTool
 		{
 			string NDKVersion = GetNdkApiLevel();
 			int NDKVersionInt = MinNdk;
-			if (NDKVersion.Contains('-'))
+			if (NDKVersion.Contains('-', StringComparison.Ordinal))
 			{
 				int Version;
 				if (Int32.TryParse(NDKVersion.Substring(NDKVersion.LastIndexOf('-') + 1), out Version))
@@ -399,7 +399,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			if (ApiString.Contains('-'))
+			if (ApiString.Contains('-', StringComparison.Ordinal))
 			{
 				int Version;
 				if (Int32.TryParse(ApiString.Substring(ApiString.LastIndexOf('-') + 1), out Version))
@@ -492,7 +492,7 @@ namespace UnrealBuildTool
 		/// <inheritdoc/>
 		protected override string EscapePreprocessorDefinition(string Definition)
 		{
-			return Definition.Contains('"') ? Definition.Replace("\"", "\\\"") : Definition;
+			return Definition.Contains('"', StringComparison.Ordinal) ? Definition.Replace("\"", "\\\"", StringComparison.Ordinal) : Definition;
 		}
 
 		/// <inheritdoc/>
@@ -770,7 +770,7 @@ namespace UnrealBuildTool
 			// make sure the DT_SONAME field is set properly (or we can a warning toast at startup on new Android)
 			Result += " -Wl,-soname,libUnreal.so";
 
-			if (!LinkEnvironment.AdditionalArguments.Contains("--version-script"))
+			if (!LinkEnvironment.AdditionalArguments.Contains("--version-script", StringComparison.Ordinal))
 			{
 				FileReference VersionScriptFileName = GetVersionScriptFileName(LinkEnvironment);
 				// Make all symbols hidden (except new/delete operators and ones called from Java)
@@ -866,7 +866,7 @@ namespace UnrealBuildTool
 						}
 
 						// Match patterns like "<arch>_API<digits>_NDK<digits>"
-						int us = segment.IndexOf('_');
+						int us = segment.IndexOf('_', StringComparison.Ordinal);
 						if (us > 0)
 						{
 							string baseName = segment.Substring(0, us);
@@ -1078,7 +1078,7 @@ namespace UnrealBuildTool
 			{
 				StripPath = ArPathx64!;
 			}
-			return StripPath.Replace("-ar", "-strip");
+			return StripPath.Replace("-ar", "-strip", StringComparison.Ordinal);
 		}
 
 		public static string GetReadElfExecutablePath()
@@ -1140,7 +1140,7 @@ namespace UnrealBuildTool
 			// remove all architecture names
 			foreach (string Arch in AllCpuSuffixes.Values)
 			{
-				Pathname = Path.Combine(Path.GetDirectoryName(Pathname)!, Path.GetFileName(Pathname).Replace(Arch, ""));
+				Pathname = Path.Combine(Path.GetDirectoryName(Pathname)!, Path.GetFileName(Pathname).Replace(Arch, "", StringComparison.Ordinal));
 			}
 			return Pathname;
 		}
@@ -1314,7 +1314,7 @@ namespace UnrealBuildTool
 					string? Output = Utils.RunLocalProcessAndReturnStdOut(ReadElfPath!, "--dynamic \"" + Library.FullName + "\"");
 					if (Output != null)
 					{
-						if (Output.Contains("libc++_shared.so"))
+						if (Output.Contains("libc++_shared.so", StringComparison.Ordinal))
 						{
 							if (IsNewNDKModel())
 							{
@@ -1368,7 +1368,7 @@ namespace UnrealBuildTool
 
 			// Write out a response file
 			FileReference ResponseFileName = GetResponseFileName(LinkEnvironment, OutputFile);
-			InputFileNames.Add(LinkResponseArguments.Replace("\\", "/"));
+			InputFileNames.Add(LinkResponseArguments.Replace("\\", "/", StringComparison.Ordinal));
 
 			FileItem ResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, InputFileNames);
 
@@ -1376,7 +1376,7 @@ namespace UnrealBuildTool
 			LinkAction.PrerequisiteItems.Add(ResponseFileItem);
 
 			// Fix up the paths in commandline
-			LinkAction.CommandArguments = LinkAction.CommandArguments.Replace("\\", "/");
+			LinkAction.CommandArguments = LinkAction.CommandArguments.Replace("\\", "/", StringComparison.Ordinal);
 
 			// Only execute linking on the local PC.
 			LinkAction.bCanExecuteRemotely = false;
@@ -1441,12 +1441,12 @@ namespace UnrealBuildTool
 		public static string GetStripPath(FileReference SourceFile)
 		{
 			string StripExe;
-			if (SourceFile.FullName.Contains("-arm64"))
+			if (SourceFile.FullName.Contains("-arm64", StringComparison.Ordinal))
 			{
 				StripExe = ArPathArm64!;
 			}
 			else
-			if (SourceFile.FullName.Contains("-x64"))
+			if (SourceFile.FullName.Contains("-x64", StringComparison.Ordinal))
 			{
 				StripExe = ArPathx64!;
 			}

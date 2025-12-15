@@ -102,7 +102,7 @@ namespace UnrealBuildTool
 
 							if (BashProfileContents[LineIndex].StartsWith("export " + kvp.Key + "="))
 							{
-								string PathVar = BashProfileContents[LineIndex].Split('=')[1].Replace("\"", "");
+								string PathVar = BashProfileContents[LineIndex].Split('=')[1].Replace("\"", "", StringComparison.Ordinal);
 								AndroidEnv.Add(kvp.Key, PathVar);
 							}
 						}
@@ -124,7 +124,7 @@ namespace UnrealBuildTool
 			// don't register if we don't have an NDKROOT specified
 			if (!String.IsNullOrEmpty(NDKPath))
 			{
-				return NDKPath.Replace("\"", "");
+				return NDKPath.Replace("\"", "", StringComparison.Ordinal);
 			}
 
 			// set environment variables (don't check config)
@@ -134,7 +134,7 @@ namespace UnrealBuildTool
 			NDKPath = Environment.GetEnvironmentVariable("NDKROOT");
 			if (!String.IsNullOrEmpty(NDKPath))
 			{
-				return NDKPath.Replace("\"", "");
+				return NDKPath.Replace("\"", "", StringComparison.Ordinal);
 			}
 			return null;
 		}
@@ -170,7 +170,7 @@ namespace UnrealBuildTool
 					}
 				}
 
-				int EqualsIndex = RevisionString.IndexOf('=');
+				int EqualsIndex = RevisionString.IndexOf('=', StringComparison.Ordinal);
 				if (EqualsIndex > 0)
 				{
 					string[] RevisionParts = RevisionString.Substring(EqualsIndex + 1).Trim().Split('.');
@@ -358,7 +358,7 @@ namespace UnrealBuildTool
 
 		private static bool ExtractPath(string Source, out string Path)
 		{
-			int start = Source.IndexOf('"');
+			int start = Source.IndexOf('"', StringComparison.Ordinal);
 			int end = Source.LastIndexOf('"');
 			if (start != 1 && end != -1 && start < end)
 			{
@@ -420,7 +420,7 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			NDKPath = NDKPath.Replace("\"", "");
+			NDKPath = NDKPath.Replace("\"", "", StringComparison.Ordinal);
 
 			// need a supported llvm
 			if (!Directory.Exists(Path.Combine(NDKPath, @"toolchains/llvm")))
@@ -435,7 +435,7 @@ namespace UnrealBuildTool
 				Logger.LogInformation("JAVA_HOME not set");
 				return false;
 			}
-			JavaPath = JavaPath.Replace("\"", "");
+			JavaPath = JavaPath.Replace("\"", "", StringComparison.Ordinal);
 			string JavaReleaseFile = Path.Combine(JavaPath, "release");
 			if (!File.Exists(JavaReleaseFile))
 			{

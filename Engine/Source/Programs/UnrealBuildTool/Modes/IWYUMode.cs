@@ -96,7 +96,7 @@ namespace UnrealBuildTool
 
 		public int GetHashCode(IWYUIncludeEntry x)
 		{
-			return x.Full.GetHashCode();
+			return x.Full.GetHashCode(StringComparison.Ordinal);
 		}
 	}
 
@@ -1087,12 +1087,12 @@ namespace UnrealBuildTool
 				// We don't want to mess around with third party includes.. since we can't see the hierarchy we just assumes that they are optimally included
 				Info.Includes.RemoveAll(Entry =>
 				{
-					return Entry.Full.Contains("/ThirdParty/") || systemPaths.Any(systemPath => Entry.InPath(systemPath));
+					return Entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || systemPaths.Any(systemPath => Entry.InPath(systemPath));
 				});
 
 				foreach (IWYUIncludeEntry Entry in Info.IncludesSeenInFile)
 				{
-					if (Entry.Full.Contains("/ThirdParty/") || systemPaths.Any(systemPath => Entry.InPath(systemPath)))
+					if (Entry.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || systemPaths.Any(systemPath => Entry.InPath(systemPath)))
 					{
 						Info.Includes.Add(Entry);
 					}
@@ -1121,7 +1121,10 @@ namespace UnrealBuildTool
 					{
 						if (!Infos.TryGetValue(Include.Full, out Include.Resolved))
 						{
-							if (!Include.Full.Contains(".gen.cpp") && !Include.Full.Contains("/ThirdParty/") && !Include.Full.Contains("/AutoSDK/") && !Include.Full.Contains("/VNI/"))
+							if (!Include.Full.Contains(".gen.cpp", StringComparison.Ordinal) &&
+								!Include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) &&
+								!Include.Full.Contains("/AutoSDK/", StringComparison.Ordinal) &&
+								!Include.Full.Contains("/VNI/", StringComparison.Ordinal))
 							{
 								lock (SkippedHeaders)
 								{
@@ -1143,7 +1146,7 @@ namespace UnrealBuildTool
 
 				if (STableRowEntry != null && SListViewEntry == null)
 				{
-					SListViewEntry = new IWYUIncludeEntry() { Full = STableRowEntry.Full.Replace("STableRow.h", "SListView.h"), Printable = "Widgets/Views/SListView.h" };
+					SListViewEntry = new IWYUIncludeEntry() { Full = STableRowEntry.Full.Replace("STableRow.h", "SListView.h", StringComparison.Ordinal), Printable = "Widgets/Views/SListView.h" };
 					Info.Includes.Add(SListViewEntry);
 					Infos.TryGetValue(SListViewEntry.Full, out SListViewEntry.Resolved);
 				}
@@ -1251,7 +1254,7 @@ namespace UnrealBuildTool
 				}
 				else // this .gen.cpp is inlined in a cpp..
 				{
-					IncluderInfo = GeneratedCpp.Source.Files.FirstOrDefault(I => I.File.Contains(".cpp") && !I.File.Contains(".gen"));
+					IncluderInfo = GeneratedCpp.Source.Files.FirstOrDefault(I => I.File.Contains(".cpp", StringComparison.Ordinal) && !I.File.Contains(".gen", StringComparison.Ordinal));
 
 					if (IncluderInfo == null)
 					{
@@ -1279,7 +1282,7 @@ namespace UnrealBuildTool
 						continue;
 					}
 
-					bool isExcluded = Include.Full.Contains("/ThirdParty/") || systemPaths.Any(systemPath => Include.InPath(systemPath));
+					bool isExcluded = Include.Full.Contains("/ThirdParty/", StringComparison.Ordinal) || systemPaths.Any(systemPath => Include.InPath(systemPath));
 					if (!isExcluded)
 					{
 						if (Include.Resolved == null)
@@ -1515,13 +1518,13 @@ namespace UnrealBuildTool
 			}
 
 			// There are some codegen files with this name
-			if (Info.File.Contains(".gen.h"))
+			if (Info.File.Contains(".gen.h", StringComparison.Ordinal))
 			{
 				return false;
 			}
 
 			// Skip ThirdParty files if there is a thirdparty sub folder inside a module
-			if (Info.File.Contains("/ThirdParty/"))
+			if (Info.File.Contains("/ThirdParty/", StringComparison.Ordinal))
 			{
 				return false;
 			}
@@ -1529,7 +1532,7 @@ namespace UnrealBuildTool
 			// Filter out files
 			foreach (string ValidPath in ValidPaths)
 			{
-				if (Info.File.Contains(ValidPath))
+				if (Info.File.Contains(ValidPath, StringComparison.Ordinal))
 				{
 					return true;
 				}
@@ -1563,8 +1566,8 @@ namespace UnrealBuildTool
 				}
 
 				bool IsCpp = Info.IsCpp;
-				bool IsPrivate = IsCpp || Info.File.Contains("/Private/");
-				bool IsInternal = Info.File.Contains("/Internal/");
+				bool IsPrivate = IsCpp || Info.File.Contains("/Private/", StringComparison.Ordinal);
+				bool IsInternal = Info.File.Contains("/Internal/", StringComparison.Ordinal);
 
 				// If we only want to update private files we early out for non-private headers
 				if (!IsPrivate && (bUpdateOnlyPrivate || (Info.Module?.Rules.IWYUSupport == IWYUSupport.KeepPublicAsIsForNow)))
@@ -1679,7 +1682,7 @@ namespace UnrealBuildTool
 				// Read all lines of the header/source file
 				string[] ExistingLines = File.ReadAllLines(Info.File);
 
-				if (ExistingLines.Length > 1 && ExistingLines[0].Contains("automatically generated"))
+				if (ExistingLines.Length > 1 && ExistingLines[0].Contains("automatically generated", StringComparison.Ordinal))
 				{
 					return;
 				}
@@ -1720,7 +1723,7 @@ namespace UnrealBuildTool
 				{
 					foreach (IWYUMissingInclude Missing in Info.MissingIncludes)
 					{
-						LookFor_API = LookFor_API || Missing.Full.Contains("Definitions.h");
+						LookFor_API = LookFor_API || Missing.Full.Contains("Definitions.h", StringComparison.Ordinal);
 					}
 				}
 
@@ -1745,20 +1748,20 @@ namespace UnrealBuildTool
 							FirstForwardDeclareLine ??= Line;
 						}
 
-						if (Line.Contains("IWYU pragma: "))
+						if (Line.Contains("IWYU pragma: ", StringComparison.Ordinal))
 						{
-							if (Line.Contains(": begin_keep"))
+							if (Line.Contains(": begin_keep", StringComparison.Ordinal))
 							{
 								ForceKeepScope = true;
 							}
-							else if (Line.Contains(": end_keep"))
+							else if (Line.Contains(": end_keep", StringComparison.Ordinal))
 							{
 								ForceKeepScope = false;
 							}
 						}
 
 						// File is autogenerated by some tool, don't mess with it
-						if (Line.Contains("AUTO GENERATED CONTENT, DO NOT MODIFY"))
+						if (Line.Contains("AUTO GENERATED CONTENT, DO NOT MODIFY", StringComparison.Ordinal))
 						{
 							return;
 						}
@@ -2004,7 +2007,7 @@ namespace UnrealBuildTool
 						if (!LinesToRemove.ContainsKey(OldLine))
 						{
 							// If we find #include SOME_DEFINE we assume that should be last and "end" the include block with that
-							if (!OldLineTrimmedStart.Contains('\"') && !OldLineTrimmedStart.Contains('<'))
+							if (!OldLineTrimmedStart.Contains('\"', StringComparison.Ordinal) && !OldLineTrimmedStart.Contains('<', StringComparison.Ordinal))
 							{
 								IsInFirstIncludeBlock = false;
 							}

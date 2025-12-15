@@ -87,7 +87,7 @@ namespace UnrealBuildTool
 					ToCheck.RemoveAt(LastIndex);
 					foreach (string SearchPath in Directory.GetDirectories(CurrentDir))
 					{
-						if (SearchPath.Contains(SearchPattern))
+						if (SearchPath.Contains(SearchPattern, StringComparison.Ordinal))
 						{
 							Logger.LogInformation("Added repository: {SearchPath}", SearchPath);
 							Repositories!.Add(SearchPath);
@@ -195,7 +195,7 @@ namespace UnrealBuildTool
 			string WorkVersion = InVersion;
 
 			// if has commas, keep the rightmost part with actual numbers
-			if (WorkVersion.Contains(','))
+			if (WorkVersion.Contains(',', StringComparison.Ordinal))
 			{
 				string[] CommaParts = WorkVersion.Split(',');
 				WorkVersion = "";
@@ -217,7 +217,11 @@ namespace UnrealBuildTool
 			}
 
 			// just remove any parens or brackets left
-			WorkVersion = WorkVersion.Replace("(", "").Replace(")", "").Replace("[", "").Replace("]", "");
+			WorkVersion = WorkVersion
+				.Replace("(", "", StringComparison.Ordinal)
+				.Replace(")", "", StringComparison.Ordinal)
+				.Replace("[", "", StringComparison.Ordinal)
+				.Replace("]", "", StringComparison.Ordinal);
 
 			// just return it if now looks value
 			if (HasOnlyVersionCharacters(WorkVersion))
@@ -548,7 +552,7 @@ namespace UnrealBuildTool
 							{
 								// Replace all instances of the application id with the packagename
 								string Contents = File.ReadAllText(ManifestFilename);
-								string NewContents = Contents.Replace("${applicationId}", AppPackageName);
+								string NewContents = Contents.Replace("${applicationId}", AppPackageName, StringComparison.Ordinal);
 								if (Contents != NewContents)
 								{
 									File.WriteAllText(ManifestFilename, NewContents);
@@ -610,7 +614,7 @@ namespace UnrealBuildTool
 					// this causes error "Found 2 versions of internal_impl-XX.X.X.jar"
 					// following codes adds "support-v4-..." to the output jar file name to avoid the collision
 					string OutputFileName = Path.Combine(BaseDirectory, Entry.FileName);
-					if (Entry.FileName.Contains("internal_impl"))
+					if (Entry.FileName.Contains("internal_impl", StringComparison.Ordinal))
 					{
 						string _ZipName = Path.GetFileNameWithoutExtension(ZipFileName);
 						string NewOutputFileName = Path.Combine(Path.GetDirectoryName(OutputFileName)!,

@@ -546,14 +546,14 @@ namespace UnrealBuildTool
 			}
 			if (!String.IsNullOrEmpty(Value))
 			{
-				if (!Value.StartsWith('\"') && (Value.Contains(' ') || Value.Contains('$')))
+				if (!Value.StartsWith('\"') && (Value.Contains(' ', StringComparison.Ordinal) || Value.Contains('$', StringComparison.Ordinal)))
 				{
 					Value = Value.Trim('\"');       // trim any leading or trailing quotes
 					Value = "\"" + Value + "\"";    // ensure wrap string with double quotes
 				}
 
 				// replace double quotes to escaped double quotes if exists
-				Value = Value.Replace("\"", "\\\"");
+				Value = Value.Replace("\"", "\\\"", StringComparison.Ordinal);
 			}
 
 			return Value == null
@@ -923,7 +923,7 @@ namespace UnrealBuildTool
 			List<string> InputFileNames = [];
 			foreach (FileItem InputFile in LinkEnvironment.InputFiles)
 			{
-				string InputAbsolutePath = InputFile.AbsolutePath.Replace("\\", "/");
+				string InputAbsolutePath = InputFile.AbsolutePath.Replace("\\", "/", StringComparison.Ordinal);
 				InputFileNames.Add($"\"{InputAbsolutePath}\"");
 				ArchiveAction.PrerequisiteItems.Add(InputFile);
 			}
@@ -939,7 +939,7 @@ namespace UnrealBuildTool
 
 			// Add the additional arguments specified by the environment.
 			ArchiveAction.CommandArguments += LinkEnvironment.AdditionalArguments;
-			ArchiveAction.CommandArguments = ArchiveAction.CommandArguments.Replace("\\", "/");
+			ArchiveAction.CommandArguments = ArchiveAction.CommandArguments.Replace("\\", "/", StringComparison.Ordinal);
 
 			if (BuildHostPlatform.Current.ShellType == ShellType.Sh)
 			{
@@ -1075,7 +1075,12 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if ((AdditionalLibrary.Contains("Plugins") || AdditionalLibrary.Contains("Binaries/ThirdParty") || AdditionalLibrary.Contains("Binaries\\ThirdParty")) && Path.GetDirectoryName(AdditionalLibrary) != Path.GetDirectoryName(RealOutputFile.AbsolutePath))
+				if ((
+						AdditionalLibrary.Contains("Plugins", StringComparison.Ordinal) ||
+						AdditionalLibrary.Contains("Binaries/ThirdParty", StringComparison.Ordinal) ||
+						AdditionalLibrary.Contains("Binaries\\ThirdParty", StringComparison.Ordinal)
+					) &&
+					Path.GetDirectoryName(AdditionalLibrary) != Path.GetDirectoryName(RealOutputFile.AbsolutePath))
 				{
 					string RelativePath = new FileReference(AdditionalLibrary).Directory.MakeRelativeTo(RealOutputFile.Location.Directory);
 
@@ -1095,7 +1100,7 @@ namespace UnrealBuildTool
 					if (CrossCompiling() && RelativePath.StartsWith(Unreal.RootDirectory.FullName))
 					{
 						// do not replace directly, but take care to avoid potential double slashes or missed slashes
-						string PathFromRootDir = RelativePath.Replace(Unreal.RootDirectory.FullName, "");
+						string PathFromRootDir = RelativePath.Replace(Unreal.RootDirectory.FullName, "", StringComparison.Ordinal);
 						// Path.Combine doesn't combine these properly
 						RelativePath = ((PathFromRootDir.StartsWith('\\') || PathFromRootDir.StartsWith('/')) ? "..\\..\\.." : "..\\..\\..\\") + PathFromRootDir;
 					}
@@ -1138,7 +1143,7 @@ namespace UnrealBuildTool
 				if (CrossCompiling() && RelativePath.StartsWith(Unreal.RootDirectory.FullName))
 				{
 					// do not replace directly, but take care to avoid potential double slashes or missed slashes
-					string PathFromRootDir = RelativePath.Replace(Unreal.RootDirectory.FullName, "");
+					string PathFromRootDir = RelativePath.Replace(Unreal.RootDirectory.FullName, "", StringComparison.Ordinal);
 					// Path.Combine doesn't combine these properly
 					RelativePath = ((PathFromRootDir.StartsWith('\\') || PathFromRootDir.StartsWith('/')) ? "..\\..\\.." : "..\\..\\..\\") + PathFromRootDir;
 				}
@@ -1183,7 +1188,7 @@ namespace UnrealBuildTool
 					FileReference AdditionalLibraryReference = new(AdditionalLibrary);
 
 					// libcrypto/libssl contain number of functions that are being used in different DSOs. FIXME: generalize?
-					if (LinkEnvironment.bIsBuildingDLL && (AdditionalLibraryReference.FullName.Contains("libcrypto") || AdditionalLibraryReference.FullName.Contains("libssl")))
+					if (LinkEnvironment.bIsBuildingDLL && (AdditionalLibraryReference.FullName.Contains("libcrypto", StringComparison.Ordinal) || AdditionalLibraryReference.FullName.Contains("libssl", StringComparison.Ordinal)))
 					{
 						ResponseLines.Add($"--whole-archive \"{NormalizeCommandLinePath(AdditionalLibraryReference, LinkEnvironment.RootPaths)}\" --no-whole-archive");
 					}
@@ -1288,8 +1293,8 @@ namespace UnrealBuildTool
 
 			// Add the additional arguments specified by the environment.
 			LinkArguments.Add(LinkEnvironment.AdditionalArguments);
-			LinkArguments = [.. LinkArguments.Select(x => x.Replace("\\\\", "/"))];
-			LinkArguments = [.. LinkArguments.Select(x => x.Replace("\\", "/"))];
+			LinkArguments = [.. LinkArguments.Select(x => x.Replace("\\\\", "/", StringComparison.Ordinal))];
+			LinkArguments = [.. LinkArguments.Select(x => x.Replace("\\", "/", StringComparison.Ordinal))];
 
 			bool bUseCmdExe = BuildHostPlatform.Current.ShellType == ShellType.Cmd;
 			FileReference ShellBinary = BuildHostPlatform.Current.Shell;
@@ -1298,9 +1303,9 @@ namespace UnrealBuildTool
 			// Linux has issues with scripts and parameter expansion from curely brakets
 			if (!bUseCmdExe)
 			{
-				LinkArguments = [.. LinkArguments.Select(x => x.Replace("{", "'{"))];
-				LinkArguments = [.. LinkArguments.Select(x => x.Replace("}", "}'"))];
-				LinkArguments = [.. LinkArguments.Select(x => x.Replace("$'{", "'${"))]; // fixing $'{ORIGIN}' to be '${ORIGIN}'
+				LinkArguments = [.. LinkArguments.Select(x => x.Replace("{", "'{", StringComparison.Ordinal))];
+				LinkArguments = [.. LinkArguments.Select(x => x.Replace("}", "}'", StringComparison.Ordinal))];
+				LinkArguments = [.. LinkArguments.Select(x => x.Replace("$'{", "'${", StringComparison.Ordinal))]; // fixing $'{ORIGIN}' to be '${ORIGIN}'
 			}
 
 			string LinkScriptName = String.Format((bUseCmdExe ? "Link-{0}.bat" : "Link-{0}.sh"), OutputFile.Location.GetFileName());
@@ -1373,7 +1378,7 @@ namespace UnrealBuildTool
 				RelinkAction.RootPaths = LinkEnvironment.RootPaths;
 				RelinkAction.WorkingDirectory = LinkAction.WorkingDirectory;
 				RelinkAction.StatusDescription = LinkAction.StatusDescription;
-				RelinkAction.CommandDescription = LinkAction.CommandDescription.Replace("Link", "Relink");
+				RelinkAction.CommandDescription = LinkAction.CommandDescription.Replace("Link", "Relink", StringComparison.Ordinal);
 				RelinkAction.bCanExecuteRemotely = false;
 				RelinkAction.CacheBucket = GetCacheBucket(TargetRules, LinkEnvironment);
 				RelinkAction.ArtifactMode = ArtifactMode.Enabled;
@@ -1406,7 +1411,7 @@ namespace UnrealBuildTool
 					}
 
 					// should be the same as RelinkedFileRef
-					RelinkArguments = [.. RelinkArguments.Select(x => x.Replace(LinkOutputFileString, RelinkedFileString))];
+					RelinkArguments = [.. RelinkArguments.Select(x => x.Replace(LinkOutputFileString, RelinkedFileString, StringComparison.Ordinal))];
 
 					FileReference RelinkResponseFileName = GetResponseFileName(LinkEnvironment, FileItem.GetItemByFileReference(FileReference.Combine(OutputFile.Location.Directory, $"{OutputFile.Name}.relink")));
 					FileItem RelinkResponseFileItem = Graph.CreateIntermediateTextFile(RelinkResponseFileName, RelinkArguments);
@@ -1498,8 +1503,8 @@ namespace UnrealBuildTool
 			{
 				// starting with clang 16.x the directory naming changed to include major version only
 				string ClangVersionString = (Info.ClangVersion.Major >= 16) ? Info.ClangVersion.Major.ToString() : Info.ClangVersion.ToString();
-				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "lib", "clang", ClangVersionString, "include").Replace("\\", "/")}");
-				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "usr", "include").Replace("\\", "/")}");
+				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "lib", "clang", ClangVersionString, "include").Replace("\\", "/", StringComparison.Ordinal)}");
+				ExtraArguments.Add($"-isystem {System.IO.Path.Combine(InternalSdkPath, "usr", "include").Replace("\\", "/", StringComparison.Ordinal)}");
 			}
 		}
 

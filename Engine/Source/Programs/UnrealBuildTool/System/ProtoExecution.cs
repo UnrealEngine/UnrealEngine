@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using EpicGames.Core;
@@ -137,7 +138,7 @@ namespace UnrealBuildTool
 				Result.HeaderFiles.Add(GetProducedFileItem(OutputDir, ProducedName, ProtocOutputType.Cpp, ".h"));
 				Result.CppFiles.Add(GetProducedFileItem(OutputDir, ProducedName, ProtocOutputType.Cpp, ".cc"));
 
-				if (FileReference.ReadAllText(ProtoFile.Location).Contains("service"))
+				if (FileReference.ReadAllText(ProtoFile.Location).Contains("service", StringComparison.Ordinal))
 				{
 					ProtoGrpcFiles.Add(ProtoFile);
 

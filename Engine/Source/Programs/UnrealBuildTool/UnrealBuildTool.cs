@@ -197,7 +197,7 @@ namespace UnrealBuildTool
 			string? traceChannel = null;
 			string? traceName = null;
 			string? traceFile = null;
-			if (ArgumentsArray.FirstOrDefault(s => s.Contains("-Session=")) == null)
+			if (ArgumentsArray.FirstOrDefault(s => s.Contains("-Session=", StringComparison.Ordinal)) == null)
 			{
 				FileReference traceFileRef;
 				// Setup trace file and backup old one

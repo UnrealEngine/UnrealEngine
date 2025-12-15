@@ -167,7 +167,8 @@ namespace UnrealBuildTool
 
 				foreach (string PackageSubKeyName in PackageSubKeyNames)
 				{
-					if (PackageSubKeyName.Contains("AppleInc.iTunes") && (PackageSubKeyName.Contains("_x64") || PackageSubKeyName.Contains("_x86")))
+					if (PackageSubKeyName.Contains("AppleInc.iTunes", StringComparison.Ordinal) &&
+						(PackageSubKeyName.Contains("_x64", StringComparison.Ordinal) || PackageSubKeyName.Contains("_x86", StringComparison.Ordinal)))
 					{
 						string FullPackageSubKeyName = PackagesKeyName + "\\" + PackageSubKeyName;
 
@@ -218,7 +219,7 @@ namespace UnrealBuildTool
 					if (SubDirName.StartsWith(AppleOSName))
 					{
 						// get the SDK version from the directory name
-						string SDKString = SubDirName.Replace(AppleOSName, "");
+						string SDKString = SubDirName.Replace(AppleOSName, "", StringComparison.Ordinal);
 						int Major = 0;
 						int Minor = 0;
 

@@ -233,10 +233,10 @@ namespace UnrealBuildTool
 				Hash = (Hash * 31) + Type.GetHashCode();
 				Hash = (Hash * 31) + ((ProjectDir == null) ? 0 : ProjectDir.GetHashCode());
 				Hash = (Hash * 31) + Platform.GetHashCode();
-				Hash = (Hash * 31) + CustomConfig.GetHashCode();
+				Hash = (Hash * 31) + CustomConfig.GetHashCode(StringComparison.Ordinal);
 				foreach (string OverrideString in OverrideStrings)
 				{
-					Hash = (Hash * 31) + OverrideString.GetHashCode();
+					Hash = (Hash * 31) + OverrideString.GetHashCode(StringComparison.Ordinal);
 				}
 				Hash = (Hash * 31) + ((HotfixDir == null) ? 0 : HotfixDir.GetHashCode());
 				Hash = (Hash * 31) + ((IncludePluginsForTargetType == null) ? 0 : IncludePluginsForTargetType.GetHashCode());

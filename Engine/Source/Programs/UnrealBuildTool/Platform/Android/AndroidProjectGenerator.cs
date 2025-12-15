@@ -57,7 +57,7 @@ namespace UnrealBuildTool
 									};
 									p.StartInfo = info;
 									p.Start();
-									return p.StandardOutput.ReadToEnd().Contains("Google.VisualStudio.Android.dll");
+									return p.StandardOutput.ReadToEnd().Contains("Google.VisualStudio.Android.dll", StringComparison.Ordinal);
 								}
 							}
 						}
@@ -224,7 +224,7 @@ namespace UnrealBuildTool
 						string ClientParam = InTargetRules.Type == TargetRules.TargetType.Client ? "-client" : "";
 						string GetTargetDeviceSerial = "$([System.String]::Concat($(AndroidDebugTarget), \"::\").Split(':')[1])";
 						Out.AppendLine(
-							$"    <AndroidPostApkInstallCommands>CALL \"{UatPath}\" BuildCookRun -project=\"{UProjectPath.Replace("\"", "")}\" -FastIterate -FromMsBuild {ClientParam} -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={ShortAbi} -device=\"{GetTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
+							$"    <AndroidPostApkInstallCommands>CALL \"{UatPath}\" BuildCookRun -project=\"{UProjectPath.Replace("\"", "", StringComparison.Ordinal)}\" -FastIterate -FromMsBuild {ClientParam} -skipbuild -skipcook -skipstage -deploy -config={InVSSettings.Configuration} -platform={InVSSettings.Platform} -clientarchitecture={ShortAbi} -device=\"{GetTargetDeviceSerial}\";$(AndroidPostApkInstallCommands)</AndroidPostApkInstallCommands>");
 					}
 					else
 					{
@@ -269,7 +269,7 @@ namespace UnrealBuildTool
 				string VersionFileName = Path.Combine(LLVMRoot, "AndroidVersion.txt");
 				using StreamReader VersionFile = new StreamReader(VersionFileName);
 				string LibsVersion = VersionFile.ReadLine()!;
-				int MajorVersionIndex = LibsVersion.IndexOf('.');
+				int MajorVersionIndex = LibsVersion.IndexOf('.', StringComparison.Ordinal);
 				if (MajorVersionIndex != -1)
 				{
 					LibsVersion = LibsVersion.Substring(0, MajorVersionIndex);

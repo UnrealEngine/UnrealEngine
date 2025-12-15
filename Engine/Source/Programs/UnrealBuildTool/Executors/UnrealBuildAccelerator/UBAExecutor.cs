@@ -864,7 +864,7 @@ namespace UnrealBuildTool
 							{
 								return rerun("C1001");
 							}
-							else if (exitCode != 0 && logLines.Any(x => x.Contains("clang frontend command failed")))
+							else if (exitCode != 0 && logLines.Any(x => x.Contains("clang frontend command failed", StringComparison.Ordinal)))
 							{
 								return rerun("Clang Exception");
 							}
@@ -1173,7 +1173,7 @@ namespace UnrealBuildTool
 
 			// Let pch compile at higher priority
 			System.Diagnostics.ProcessPriorityClass priority = UBAConfig.ProcessPriority;
-			if (priority == System.Diagnostics.ProcessPriorityClass.BelowNormal && action.StatusDescription.Contains("PCH."))
+			if (priority == System.Diagnostics.ProcessPriorityClass.BelowNormal && action.StatusDescription.Contains("PCH.", StringComparison.Ordinal))
 			{
 					priority = System.Diagnostics.ProcessPriorityClass.Normal;
 			}
