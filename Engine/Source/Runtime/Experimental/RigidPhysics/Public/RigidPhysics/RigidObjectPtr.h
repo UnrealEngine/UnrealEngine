@@ -5,6 +5,8 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
+#include "Templates/Requires.h"
+
 namespace UE::Physics
 {
 
@@ -41,6 +43,17 @@ namespace UE::Physics
 
 		UE_INTERNAL TRigidObjectPtr(FInterface* InObject)
 			: Impl(InObject)
+		{
+		}
+
+		// Downcasting. Will fail to compile for attempts to cast to non-derived types.
+		// Will generate "invalid" pointer in the runtime when InPtr is not an instance of right type.
+		template<
+			typename OtherPointerImplType
+			UE_REQUIRES(std::is_base_of_v<typename OtherPointerImplType::FInterface, FInterface>)
+			>
+		UE_INTERNAL TRigidObjectPtr(const TRigidObjectPtr<OtherPointerImplType>& InPtr) 
+			: Impl(InPtr.Get())
 		{
 		}
 
@@ -98,7 +111,6 @@ namespace UE::Physics
 		// Extract the object interface (internal use only)
 		UE_INTERNAL FInterface* Get() const
 		{
-			CheckIsValid();
 			return Impl.Get();
 		}
 

@@ -49,11 +49,15 @@ template<typename T> struct TBounds;
 using FBounds3f = TBounds<float>;
 using FBounds3d = TBounds<double>;
 
+class FGeometryCollection;
+struct FSimulationParameters;	// GC setup
+
 // User-facing classes
 namespace UE::Physics
 {
 	class FRigidBodyContainerHandle;
 	class FRigidBodyHandle;
+	class FRigidGeometryCollectionHandle;
 	class FRigidObjectId;
 	class FRigidQueryDesc;
 	class FRigidQueryHit;
@@ -62,6 +66,7 @@ namespace UE::Physics
 
 	class IRigidBody;
 	class IRigidBodyContainer;
+	class IRigidGeometryCollection;
 	class IRigidLockable;
 	class IRigidQuery;
 	class IRigidScene;
@@ -72,12 +77,14 @@ namespace UE::Physics
 
 	template<typename ContextType> class TRigidBodyContainerPtrImpl;
 	template<typename ContextType> class TRigidBodyPtrImpl;
-	template<bool bConstParam> class TRigidShapeInstancePtr;
+	template<typename ContextType> class TRigidGeometryCollectionPtrImpl;
 	template<typename PtrImplType> class TRigidObjectPtr;
 	template<typename ContextType> class TRigidScenePtrImpl;
+	template<bool bConstParam> class TRigidShapeInstancePtr;
 
 	template<typename ContextType> using TRigidBodyContainerPtr = TRigidObjectPtr<TRigidBodyContainerPtrImpl<ContextType>>;
 	template<typename ContextType> using TRigidBodyPtr = TRigidObjectPtr<TRigidBodyPtrImpl<ContextType>>;
+	template<typename ContextType> using TRigidGeometryCollectionPtr = TRigidObjectPtr<TRigidGeometryCollectionPtrImpl<ContextType>>;
 	template<typename ContextType> using TRigidScenePtr = TRigidObjectPtr<TRigidScenePtrImpl<ContextType>>;
 
 	using FConstRigidShapeInstancePtr = TRigidShapeInstancePtr<true>;
@@ -132,6 +139,7 @@ namespace UE::Physics
 {
 	template<typename ObjectType> class UE_INTERNAL TRigidObjectRegistry;
 	using UE_INTERNAL FRigidBodyContainerRegistry = TRigidObjectRegistry<IRigidBodyContainer>;
+	using UE_INTERNAL FRigidGeometryCollectionRegistry = TRigidObjectRegistry<IRigidGeometryCollection>;
 	using UE_INTERNAL FRigidBodyRegistry = TRigidObjectRegistry<IRigidBody>;
 }
 

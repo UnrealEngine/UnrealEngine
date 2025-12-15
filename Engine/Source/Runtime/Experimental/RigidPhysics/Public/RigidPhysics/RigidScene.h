@@ -12,6 +12,7 @@
 #include "RigidPhysics/RigidTyped.h"
 #include "Templates/SharedPointer.h"
 
+
 namespace UE::Physics
 {
 	class IRigidSceneFactory
@@ -48,6 +49,8 @@ namespace UE::Physics
 
 		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBodyContainer* GetBodyContainer(const FRigidObjectId& InBodyContainerId) const = 0;
 
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidGeometryCollection* GetGeometryCollection(const FRigidObjectId& InGeometryCollectionId) const = 0;
+
 		UE_INTERNAL RIGIDPHYSICS_API virtual bool Query(const FRigidQueryDesc& InQueryDesc, TArray<FRigidQueryHit>& OutHits)
 		{
 			RIGIDPHYSICS_API_UNSUPPORTED();
@@ -82,6 +85,17 @@ namespace UE::Physics
 			RIGIDPHYSICS_API_UNSUPPORTED();
 		}
 
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidGeometryCollection* CreateGeometryCollection(const FRigidDebugName& InName, const FSimulationParameters& InParameters)
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+			return nullptr;
+		}
+
+		UE_INTERNAL RIGIDPHYSICS_API virtual void DestroyGeometryCollection(IRigidGeometryCollection* InGC)
+		{
+			RIGIDPHYSICS_API_UNSUPPORTED();
+		}
+
 	};
 
 	//
@@ -95,6 +109,7 @@ namespace UE::Physics
 		RIGIDPHYSICS_API virtual ~FRigidScene();
 
 		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidBodyContainer* GetBodyContainer(const FRigidObjectId& InBodyContainerId) const override final;
+		UE_INTERNAL RIGIDPHYSICS_API virtual IRigidGeometryCollection* GetGeometryCollection(const FRigidObjectId& InGeometryCollectionId) const override final;
 
 	protected:
 		UE_INTERNAL RIGIDPHYSICS_API FRigidBodyContainerRegistry* GetBodyContainerRegistry() const
@@ -149,6 +164,11 @@ namespace UE::Physics
 			return SceneRaw->GetBodyContainer(InBodyContainerId);
 		}
 
+		IRigidGeometryCollection* GetGeometryCollection(const FRigidObjectId& InGeometryCollectionId) const
+		{
+			return SceneRaw->GetGeometryCollection(InGeometryCollectionId);
+		}
+
 		void RegisterModifier(IRigidSceneModifier* Modifier)
 		{
 			SceneRaw->RegisterModifier(Modifier);
@@ -162,6 +182,10 @@ namespace UE::Physics
 		// Impl in RigidBody.h
 		TRigidBodyPtr<FContext> CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType);
 		void DestroyBody(TRigidBodyPtr<FContext>&& InBody);
+
+		// Impl in RigidGeometryCollection.h
+		TRigidGeometryCollectionPtr<FContext> CreateGeometryCollection(const FRigidDebugName& InName, const FSimulationParameters& InParameters);
+		void DestroyGeometryCollection(TRigidGeometryCollectionPtr<ContextType>&& InGC);
 
 		bool Query(const FRigidQueryDesc& QueryDesc, TArray<FRigidQueryHit>& OutHits)  const
 		{

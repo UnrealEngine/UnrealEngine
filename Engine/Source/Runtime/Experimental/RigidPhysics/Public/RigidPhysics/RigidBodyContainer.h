@@ -132,6 +132,11 @@ namespace UE::Physics
 		TRigidBodyPtr<FContext> CreateBody(const FRigidDebugName& InName, ERigidMovementType InMovementType) const;
 		void DestroyBody(TRigidBodyPtr<FContext>&& InBodyPtr);
 
+		UE_INTERNAL IRigidBodyContainer* Get() const
+		{
+			return BodyContainerRaw;
+		}
+
 	private:
 		// Pointer to implementation, object depends on Context type
 		IRigidBodyContainer* BodyContainerRaw;
@@ -162,6 +167,14 @@ namespace UE::Physics
 			return BodyContainerId;
 		}
 
+		// NOTE: We don't really need the scene handle because it is provided by the Context
+		// in Pin(). It is only needed for the debugger visualizers (see RigidPhysics.natvis).
+		// TODO_CHAOSAPI: Consider making SceneHandle shipping only
+		const FRigidSceneHandle GetSceneHandle() const
+		{
+			return SceneHandle;
+		}
+
 		// Convert the handle to a pointer in the specified context
 		// Impl in RigidContext.h
 		template<typename ContextType>
@@ -172,11 +185,6 @@ namespace UE::Physics
 
 	private:
 		FRigidObjectId BodyContainerId;
-
-		// NOTE: This is deliberately not exposed through a GetSceneHandle() method
-		// We don't really need the scene handle because it is provided by the Context
-		// in Pin(). It is only needed for the debugger visualizers.
-		// TODO_CHAOSAPI: Make this shipping only?
 		FRigidSceneHandle SceneHandle;
 	};
 

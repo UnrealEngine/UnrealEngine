@@ -3,6 +3,7 @@
 #include "RigidPhysics/RigidBody.h"
 #include "RigidPhysics/RigidBodyContainer.h"
 #include "RigidPhysics/RigidContext.h"
+#include "RigidPhysics/RigidGeometryCollection.h"
 #include "RigidPhysics/RigidLog.h"
 #include "RigidPhysics/RigidSceneSettings.h"
 
@@ -63,6 +64,16 @@ namespace UE::Physics
 	{
 		return BodyContainerRegistry->FindObject(InBodyContainerId);
 	}
+
+	IRigidGeometryCollection* FRigidScene::GetGeometryCollection(const FRigidObjectId& InGeometryCollectionId) const
+	{
+		if (IRigidBodyContainer* BodyContainer = BodyContainerRegistry->FindObject(InGeometryCollectionId))
+		{
+			return BodyContainer->AsA<IRigidGeometryCollection>();
+		}
+		return nullptr;
+	}
+
 }
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

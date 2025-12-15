@@ -275,10 +275,7 @@ namespace UE::Physics
 
 		FRigidBodyHandle GetHandle() const;
 
-		FRigidBodyContainerHandle GetContainerHandle() const
-		{
-			return BodyRaw->GetContainerHandle();
-		}
+		FRigidBodyContainerHandle GetContainerHandle() const;
 
 		bool IsActive() const
 		{
@@ -507,7 +504,17 @@ namespace UE::Physics
 	template<typename ContextType>
 	FRigidBodyHandle TRigidBodyPtrImpl<ContextType>::GetHandle() const
 	{
-		return BodyRaw->GetHandle();
+		if (BodyRaw != nullptr)
+		{
+			return BodyRaw->GetHandle();
+		}
+		return FRigidBodyHandle();
+	}
+
+	template<typename ContextType>
+	FRigidBodyContainerHandle TRigidBodyPtrImpl<ContextType>::GetContainerHandle() const
+	{
+		return GetHandle().GetContainerHandle();
 	}
 
 	//
@@ -515,9 +522,9 @@ namespace UE::Physics
 	//
 
 	template<typename ContextType>
-	TRigidBodyPtr<ContextType> TRigidBodyContainerPtrImpl<ContextType>::GetBody(const FRigidObjectId& BodyId) const
+	TRigidBodyPtr<ContextType> TRigidBodyContainerPtrImpl<ContextType>::GetBody(const FRigidObjectId& InBodyId) const
 	{
-		return BodyContainerRaw->GetBody(BodyId);
+		return BodyContainerRaw->GetBody(InBodyId);
 	}
 
 	template<typename ContextType>

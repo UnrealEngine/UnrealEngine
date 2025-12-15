@@ -17,6 +17,8 @@ namespace Chaos::Rigids::Async
 	class UE_INTERNAL FRigidBodyAsyncPT;
 	class UE_INTERNAL FRigidBodyPoolAsyncGT;
 	class UE_INTERNAL FRigidBodyPoolAsyncPT;
+	class UE_INTERNAL FRigidGeometryCollectionAsyncGT;
+	class UE_INTERNAL FRigidGeometryCollectionAsyncPT;
 	class UE_INTERNAL FRigidSceneAsyncGT;
 	class UE_INTERNAL FRigidSceneAsyncPT;
 }

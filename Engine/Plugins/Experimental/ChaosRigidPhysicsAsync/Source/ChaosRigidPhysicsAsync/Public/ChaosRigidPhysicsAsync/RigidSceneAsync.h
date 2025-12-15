@@ -9,6 +9,7 @@
 #include "ChaosRigidPhysicsAsync/RigidBodyAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidBodyContainerAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidFactoryAsync.h"
+#include "ChaosRigidPhysicsAsync/RigidGeometryCollectionAsync.h"
 #include "ChaosRigidPhysicsAsync/RigidSceneSettingsAsync.h"
 #include "ChaosSolversModule.h"
 #include "Containers/Map.h"
@@ -41,9 +42,6 @@ namespace Chaos::Rigids::Async
 	class UE_INTERNAL FRigidSceneAsyncGT 
 		: public UE::Physics::FRigidScene
 		, public TSharedFromThis<FRigidSceneAsyncGT, ESPMode::ThreadSafe>
-#if WITH_ENGINE
-		, public FGCObject
-#endif
 	{
 	public:
 		UE_RIGIDPHYSICS_RIGIDTYPED_DECL(CHAOSRIGIDPHYSICSASYNC_API, FRigidSceneAsyncGT);
@@ -52,20 +50,6 @@ namespace Chaos::Rigids::Async
 			const UE::Physics::FRigidDebugName& InName,
 			const FRigidSceneSettingsAsync& InSceneSettings);
 		virtual ~FRigidSceneAsyncGT();
-
-#if WITH_ENGINE
-		//
-		// Begin FGCObject
-		//
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override final;
-		virtual FString GetReferencerName() const
-		{
-			return "FRigidSceneAsyncGT";
-		}
-		//
-		// End FGCObject
-		//
-#endif
 
 		//
 		// Begin IRigidLockable
@@ -88,6 +72,8 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual void Tick(float Dt) override final;
 		UE_INTERNAL virtual FRigidBodyAsyncGT* CreateBody(const UE::Physics::FRigidDebugName& InName, UE::Physics::ERigidMovementType InMovementType) override final;
 		UE_INTERNAL virtual void DestroyBody(UE::Physics::IRigidBody* InBody) override final;
+		UE_INTERNAL virtual FRigidGeometryCollectionAsyncGT* CreateGeometryCollection(const UE::Physics::FRigidDebugName& InName, const FSimulationParameters& InParameters) override final;
+		UE_INTERNAL virtual void DestroyGeometryCollection(UE::Physics::IRigidGeometryCollection* InGC) override final;
 		//
 		// IRIGIDSCENE END
 		//
@@ -116,7 +102,7 @@ namespace Chaos::Rigids::Async
 		FRigidSceneSettingsAsync SceneSettings;
 
 		FChaosScene* Scene;
-		TObjectPtr<UObject> Owner;
+		TStrongObjectPtr<UObject> Owner;
 
 		TUniquePtr<FRigidBodyPoolAsyncGT> StaticBodyPool;
 		TUniquePtr<FRigidBodyPoolAsyncGT> DynamicBodyPool;
@@ -140,6 +126,8 @@ namespace Chaos::Rigids::Async
 			const UE::Physics::FRigidBodyContainerHandle& InStaticBodyPoolHandle,
 			const UE::Physics::FRigidBodyContainerHandle& InDynamicBodyPoolHandle);
 
+		CHAOSRIGIDPHYSICSASYNC_API virtual ~FRigidSceneAsyncPT();
+
 		//
 		// Begin IRigidLockable
 		//
@@ -156,6 +144,7 @@ namespace Chaos::Rigids::Async
 	public:
 		UE_INTERNAL virtual UE::Physics::FRigidSceneHandle GetHandle() const override final;
 		UE_INTERNAL virtual UE::Physics::IRigidBodyContainer* GetBodyContainer(const UE::Physics::FRigidObjectId& InBodyContainerId) const override final;
+		UE_INTERNAL virtual FRigidGeometryCollectionAsyncPT* GetGeometryCollection(const UE::Physics::FRigidObjectId& InGeometryCollectionId) const override final;
 		UE_INTERNAL virtual void RegisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
 		UE_INTERNAL virtual void UnregisterModifier(UE::Physics::IRigidSceneModifier* Modifier) override final;
 		UE_INTERNAL virtual bool Query(const UE::Physics::FRigidQueryDesc& QueryDesc, TArray<UE::Physics::FRigidQueryHit>& OutHits) override final;
@@ -170,8 +159,10 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void Shutdown();
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void RegisterBodyContainer(UE::Physics::IRigidBodyContainer* InContainer);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void UnregisterBodyContainer(UE::Physics::IRigidBodyContainer* InContainer);
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void CreateStaticBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle, FSingleParticlePhysicsProxy* Proxy);
-		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void CreateDynamicBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle, FSingleParticlePhysicsProxy* Proxy);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void CreateGeometryCollectionPT(const UE::Physics::FRigidBodyContainerHandle& InHandle, FGeometryCollectionPhysicsProxy* InProxy);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DestroyGeometryCollectionPT(const UE::Physics::FRigidBodyContainerHandle& InHandle);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void CreateStaticBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle, FSingleParticlePhysicsProxy* InProxy);
+		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void CreateDynamicBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle, FSingleParticlePhysicsProxy* InProxy);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DestroyBodyPT(const UE::Physics::FRigidBodyHandle& InBodyHandle);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void ActivateBody(const UE::Physics::FRigidBodyHandle& InBodyHandle);
 		UE_INTERNAL CHAOSRIGIDPHYSICSASYNC_API void DeactivateBody(const UE::Physics::FRigidBodyHandle& InBodyHandle);
@@ -188,7 +179,9 @@ namespace Chaos::Rigids::Async
 		FPBDRigidsSolver* Solver;
 		TUniquePtr<FRigidBodyPoolAsyncPT> StaticBodyPool;
 		TUniquePtr<FRigidBodyPoolAsyncPT> DynamicBodyPool;
+		TMap<UE::Physics::FRigidObjectId, UE::Physics::IRigidBodyContainer*> BodyContainerRegistry;
 		TArray<UE::Physics::IRigidSceneModifier*> SceneModifiers;
+		bool bIsStarted;
 	};
 }
 

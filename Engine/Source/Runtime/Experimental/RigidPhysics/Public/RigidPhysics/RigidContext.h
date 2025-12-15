@@ -9,6 +9,7 @@
 #include "RigidPhysics/RigidLog.h"
 #include "RigidPhysics/RigidBody.h"
 #include "RigidPhysics/RigidBodyContainer.h"
+#include "RigidPhysics/RigidGeometryCollection.h"
 #include "RigidPhysics/RigidScene.h"
 
 namespace UE::Physics
@@ -97,7 +98,19 @@ namespace UE::Physics
 		// NOTE: we don't use our copy of SceneHandle here (or anywhere!)
 		if (InContext.IsValid())
 		{
-			return InContext.GetScene()->GetBodyContainer(BodyContainerId);
+			return InContext.GetScene()->GetBodyContainer(GetId());
+		}
+		return nullptr;
+	}
+
+	template<typename ContextType>
+	inline TRigidGeometryCollectionPtr<ContextType> FRigidGeometryCollectionHandle::Pin(const ContextType& InContext) const
+	{
+		if (InContext.IsValid())
+		{
+			// TODO_CHAOSAPI: Could use checked cast here because a FRigidGeometryCollectionHandle will 
+			// always reference a GC or nothing. Currently it will perform an RTTI cast.
+			return BodyContainerHandle.Pin(InContext);
 		}
 		return nullptr;
 	}
@@ -107,9 +120,9 @@ namespace UE::Physics
 	{
 		if (InContext.IsValid())
 		{
-			if (TRigidBodyContainerPtr<ContextType> BodyContainer = InContext.GetScene()->GetBodyContainer(BodyContainerHandle.GetId()))
+			if (TRigidBodyContainerPtr<ContextType> BodyContainer = BodyContainerHandle.Pin(InContext))
 			{
-				return BodyContainer->GetBody(BodyId);
+				return BodyContainer->GetBody(GetId());
 			}
 		}
 		return TRigidBodyPtr<ContextType>();
