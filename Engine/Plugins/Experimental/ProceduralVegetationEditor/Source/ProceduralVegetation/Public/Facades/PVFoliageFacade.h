@@ -70,7 +70,7 @@ namespace PV::Facades
 		
 		const FString GetFoliageName(int32 Index) const;
  
-		const TArray<FString>& GetFoliageNames() const;
+		TArray<FString> GetFoliageNames() const;
  
 		int32 NumFoliageInfo() const { return FoliageInfoNamesAttribute.Num(); };
  

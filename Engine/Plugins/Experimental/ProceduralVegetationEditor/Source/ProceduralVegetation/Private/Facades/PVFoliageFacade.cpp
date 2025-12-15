@@ -452,7 +452,7 @@ namespace PV::Facades
 		return FString();
 	}
  
-	const TArray<FString>& FFoliageFacade::GetFoliageNames() const
+	TArray<FString> FFoliageFacade::GetFoliageNames() const
 	{
 		TArray<FString> FoliageNames;
 		
