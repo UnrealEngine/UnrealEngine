@@ -20,7 +20,7 @@ namespace EpicGames.Horde.Telemetry
 		/// <summary>
 		/// List of telemetry events
 		/// </summary>
-		public List<System.Text.Json.Nodes.JsonObject> Events { get; set; } = new List<System.Text.Json.Nodes.JsonObject>();
+		public List<System.Text.Json.JsonElement> Events { get; set; } = new List<System.Text.Json.JsonElement>();
 	}
 
 	/// <summary>

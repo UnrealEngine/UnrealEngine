@@ -9,7 +9,6 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -454,11 +453,11 @@ namespace EpicGames.Horde
 				for (int i = 0; i < payloads.Length; ++i)
 				{
 					object payload = payloads[i];
-					JsonNode? node = JsonSerializer.SerializeToNode(payload, JsonSerializerOptions);
+					JsonElement element = JsonSerializer.SerializeToElement(payload, JsonSerializerOptions);
 
-					if (node != null && node is JsonObject obj)
+					if (element.ValueKind == JsonValueKind.Object)
 					{
-						request.Events.Add(obj);
+						request.Events.Add(element);
 					}
 					else
 					{
