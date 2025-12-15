@@ -64,6 +64,7 @@ void UChaosMoverSubsystem::Deinitialize()
 				if (AsyncCallback)
 				{
 					Solver->UnregisterAndFreeSimCallbackObject_External(AsyncCallback);
+					AsyncCallback = nullptr;
 				}
 			}
 		}

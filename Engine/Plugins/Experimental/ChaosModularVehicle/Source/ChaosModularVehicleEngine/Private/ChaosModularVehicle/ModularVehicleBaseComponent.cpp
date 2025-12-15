@@ -200,6 +200,7 @@ void UModularVehicleBaseComponent::OnDestroyPhysicsState()
 		NetworkPhysicsComponent->RemoveDataHistory();
 	}
 
+	CachedPhysicsProxy = nullptr;
 }
 
 int UModularVehicleBaseComponent::GenerateNewGuid()

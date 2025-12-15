@@ -813,8 +813,6 @@ public:
 
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
-	virtual void InitializeComponent() override;
-	virtual void UninitializeComponent() override;
 
 	virtual void BeginPlay() override;
 

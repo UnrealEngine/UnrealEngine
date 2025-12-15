@@ -551,26 +551,17 @@ void UNetworkPhysicsComponent::InitPhysics()
 	}
 
 	/** NOTE:
-	* If the NetworkPhysicsComponent is added as a SubObject after the actor has processed bAutoActivate and bWantsInitializeComponent
-	* SetActive(true) and InitializeComponent() needs to be called manually for the component to function properly. */
+	* If the NetworkPhysicsComponent is added as a SubObject after the actor has processed bAutoActivate
+	* SetActive(true) and RegisterComponent() needs to be called manually for the component to function properly. */
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickGroup = TG_PostPhysics;
 	bAutoActivate = true;
-	bWantsInitializeComponent = true;
 	SetIsReplicatedByDefault(true);
 }
 
-void UNetworkPhysicsComponent::BeginPlay()
+void UNetworkPhysicsComponent::OnRegister()
 {
-	Super::BeginPlay();
-
-	// Update async component with current component properties
-	UpdateAsyncComponent(true);
-}
-
-void UNetworkPhysicsComponent::InitializeComponent()
-{
-	Super::InitializeComponent();
+	Super::OnRegister();
 
 	InitializePhysicsReplication();
 }
@@ -655,6 +646,61 @@ void UNetworkPhysicsComponent::InitializePhysicsReplication()
 	}
 }
 
+void UNetworkPhysicsComponent::OnUnregister()
+{
+	Super::OnUnregister();
+
+	UninitializePhysicsReplication();
+}
+
+void UNetworkPhysicsComponent::UninitializePhysicsReplication()
+{
+	if (NetworkPhysicsComponent_Internal)
+	{
+		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+		{
+			AsyncInput->ActorComponent = nullptr;
+			AsyncInput->PhysicsObject = nullptr;
+			AsyncInput->ImplementationInterface_Internal = nullptr;
+		}
+
+		if (UWorld* World = GetWorld())
+		{
+			if (FPhysScene* PhysScene = World->GetPhysicsScene())
+			{
+				if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
+				{
+					/* Run OnUninitialize_Internal on the ISimCallbackObject as a way to unregister input / state history, unsubscribe from delegates etc.
+					* After UnregisterAndFreeSimCallbackObject_External the ISimCallbackObject will not get any callbacks anymore, use this as the last safe place to use the cached FPhysicsObject for example */
+					FAsyncNetworkPhysicsComponent* AsyncNetworkPhysicsComponent = NetworkPhysicsComponent_Internal;
+					Solver->EnqueueCommandImmediate(
+						[AsyncNetworkPhysicsComponent]()
+						{
+							if (AsyncNetworkPhysicsComponent)
+							{
+								AsyncNetworkPhysicsComponent->OnUninitialize_Internal();
+							}
+						}
+					);
+
+					// Clear async component from Physics Thread and memory
+					Solver->UnregisterAndFreeSimCallbackObject_External(NetworkPhysicsComponent_Internal);
+				}
+			}
+		}
+	}
+	NetworkPhysicsComponent_Internal = nullptr;
+	PhysicsObject = nullptr;
+}
+
+void UNetworkPhysicsComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// Update async component with current component properties
+	UpdateAsyncComponent(true);
+}
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 void UNetworkPhysicsComponent::PostMigrate(const struct FUObjectMigrationContext& MigrationContext)
 {
@@ -664,7 +710,7 @@ void UNetworkPhysicsComponent::PostMigrate(const struct FUObjectMigrationContext
 	{
 		// Need to uninitialize the component during migration, because the component is not GC'ed until next frame
 		// Then the call back on AsyncPhysicsNetworkComponent would cause a crash
-		UninitializeComponent();
+		UninitializePhysicsReplication();
 	}
 
 	if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
@@ -676,47 +722,6 @@ void UNetworkPhysicsComponent::PostMigrate(const struct FUObjectMigrationContext
 	}
 }
 #endif
-
-void UNetworkPhysicsComponent::UninitializeComponent()
-{
-	Super::UninitializeComponent();
-
-	if (NetworkPhysicsComponent_Internal)
-	{
-		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
-		{
-			AsyncInput->ActorComponent = nullptr;
-			AsyncInput->PhysicsObject = nullptr;
-			AsyncInput->ImplementationInterface_Internal = nullptr;
-		}
-	}
-
-	if (UWorld* World = GetWorld())
-	{
-		if (FPhysScene* PhysScene = World->GetPhysicsScene())
-		{
-			if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
-			{
-				/* Run OnUninitialize_Internal on the ISimCallbackObject as a way to unregister input / state history, unsubscribe from delegates etc.
-				* After UnregisterAndFreeSimCallbackObject_External the ISimCallbackObject will not get any callbacks anymore, use this as the last safe place to use the cached FPhysicsObject for example */
-				FAsyncNetworkPhysicsComponent* AsyncNetworkPhysicsComponent = NetworkPhysicsComponent_Internal;
-				Solver->EnqueueCommandImmediate(
-					[AsyncNetworkPhysicsComponent]()
-					{
-						if (AsyncNetworkPhysicsComponent)
-						{
-							AsyncNetworkPhysicsComponent->OnUninitialize_Internal();
-						}
-					}
-				);
-
-				// Clear async component from Physics Thread and memory
-				Solver->UnregisterAndFreeSimCallbackObject_External(NetworkPhysicsComponent_Internal);
-			}
-		}
-	}
-	NetworkPhysicsComponent_Internal = nullptr;
-}
 
 void UNetworkPhysicsComponent::GetLifetimeReplicatedProps(TArray< FLifetimeProperty >& OutLifetimeProps) const
 {
@@ -1713,7 +1718,7 @@ void UNetworkPhysicsComponent::UpdateAsyncComponent(const bool bFullUpdate)
 					AsyncInput->ActorName = AActor::GetDebugName(Owner);
 			
 					UNetworkPhysicsSettingsComponent* SettingsComponent = Owner->FindComponentByClass<UNetworkPhysicsSettingsComponent>();
-					if (SettingsComponent && SettingsComponent->GetNetworkPhysicsSettings_Internal() && SettingsComponent->GetSettings_Internal().IsValid())
+					if (SettingsComponent && SettingsComponent->GetSettings_Internal().IsValid())
 					{
 						AsyncInput->SettingsComponent = SettingsComponent->GetSettings_Internal();
 					}
@@ -2109,7 +2114,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 			// Running average of how far behind the forward predicted timeline we receive inputs
 			if (Chaos::FPBDRigidsSolver* RigidsSolver = GetRigidSolver())
 			{
-				if (!bIsServer && !IsLocallyControlled())
+				if (!bIsServer && !IsLocallyControlled() && InputHistory)
 				{
 					const float Dt = RigidsSolver->GetAsyncDeltaTime();
 					const int32 InputPredictedFrames = FMath::Max(RigidsSolver->GetCurrentFrame() - InputHistory->GetLatestFrame(), 0);

@@ -49,28 +49,9 @@ void UNetworkPhysicsSettingsComponent::OnRegister()
 			RootPrimComp->OnComponentPhysicsStateChanged.AddUniqueDynamic(this, &ThisClass::OnComponentPhysicsStateChanged);
 		}
 	}
-}
-
-void UNetworkPhysicsSettingsComponent::OnUnregister()
-{
-	Super::OnUnregister();
-
-	if (AActor* Owner = GetOwner())
-	{
-		if (UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(Owner->GetRootComponent()))
-		{
-			RootPrimComp->OnComponentPhysicsStateChanged.RemoveDynamic(this, &ThisClass::OnComponentPhysicsStateChanged);
-		}
-	}
-}
-
-void UNetworkPhysicsSettingsComponent::InitializeComponent()
-{
-	Super::InitializeComponent();
 
 	if (!SettingsDataAsset)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("UNetworkPhysicsSettingsComponent doesn't have a DataAsset assigned. Settings directly on the component are deprecated - %s"), *AActor::GetDebugName(GetOwner()));
 		return;
 	}
 
@@ -132,9 +113,17 @@ void UNetworkPhysicsSettingsComponent::InitializeComponent()
 	}
 }
 
-void UNetworkPhysicsSettingsComponent::UninitializeComponent()
+void UNetworkPhysicsSettingsComponent::OnUnregister()
 {
-	Super::UninitializeComponent();
+	Super::OnUnregister();
+
+	if (AActor* Owner = GetOwner())
+	{
+		if (UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(Owner->GetRootComponent()))
+		{
+			RootPrimComp->OnComponentPhysicsStateChanged.RemoveDynamic(this, &ThisClass::OnComponentPhysicsStateChanged);
+		}
+	}
 
 	if (SettingsDataAsset)
 	{

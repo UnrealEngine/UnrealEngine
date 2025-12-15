@@ -1353,10 +1353,10 @@ public:
 	ENGINE_API virtual void BeginPlay() override;
 
 	// Register the component into the network manager
-	ENGINE_API virtual void InitializeComponent() override;
+	virtual void OnRegister() override;
 
 	// Unregister the component from the network manager
-	ENGINE_API virtual void UninitializeComponent() override;
+	virtual void OnUnregister() override;
 
 	// Remove state/input history from rewind data
 	ENGINE_API void RemoveDataHistory();
@@ -1583,6 +1583,9 @@ private:
 
 	/** Initializes necessary data for NetworkPhysicsComponent_Internal and callbacks */
 	void InitializePhysicsReplication();
+
+	/** Uninitialize NetworkPhysicsComponent_Internal and callbacks */
+	void UninitializePhysicsReplication();
 
 public:
 	/** Get the delta source stored at index or with frame, @param bValueIsIndex switches between grabbing frame vs index
