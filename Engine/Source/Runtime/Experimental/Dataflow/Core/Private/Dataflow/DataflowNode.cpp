@@ -713,6 +713,45 @@ void FDataflowNode::Invalidate(const UE::Dataflow::FTimestamp& InModifiedTimesta
 	}
 }
 
+void FDataflowNode::EvaluateNode(UE::Dataflow::FContext& Context) const
+{
+	// TODO(dataflow) : in the future we should also have the possibility to evaluate the watched output if needed by the context 
+	if (IsActive())
+	{
+		if (ExpandedOutputs.IsEmpty())
+		{
+			Evaluate(Context, nullptr);
+		}
+		else if (!IsFrozen())
+		{
+			for (const TPair<UE::Dataflow::FConnectionKey, FDataflowOutput*>& OutputByKey : ExpandedOutputs)
+			{
+				if (const FDataflowOutput* const Output = OutputByKey.Value)
+				{
+					// todo(ccaillaud) : shoudl we have an option to skip the non connected outputs ? 
+					if (Context.HasData(Output->CacheKey(), GetTimestamp()))
+					{
+						Evaluate(Context, Output);
+					}
+				}
+			}
+		}
+	}
+	else
+	{
+		for (const TPair<UE::Dataflow::FConnectionKey, FDataflowOutput*>& OutputByKey : ExpandedOutputs)
+		{
+			if (const FDataflowOutput* const Output = OutputByKey.Value)
+			{
+				if (const FDataflowInput* const PassthroughInput = Output->GetPassthroughInput())
+				{
+					Output->ForwardInput(PassthroughInput, Context);
+				}
+			}
+		}
+	}
+}
+
 const FProperty* FDataflowNode::FindProperty(const UStruct* Struct, const void* InProperty, const FName& PropertyName, TArray<const FProperty*>* OutPropertyChain) const
 {
 	return UE::Dataflow::Private::FindProperty(Struct, this, InProperty, PropertyName, OutPropertyChain);

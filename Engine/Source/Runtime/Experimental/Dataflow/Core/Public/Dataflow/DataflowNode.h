@@ -355,6 +355,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	//
 	// Evaluation
 	//
+
+	/** 
+	* This evaluate the node based on the existing state of the outputs
+	* if the node has no output then evaluate will be called with a null output 
+	* otherwise Evaluate will be called for each connected output if it has an outdated cached value in teh context
+	*/
+	void EvaluateNode(UE::Dataflow::FContext& Context) const;
+
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput*) const { ensure(false); }
 
 	virtual bool EvaluateOnGameThreadOnly() const { return false; }
