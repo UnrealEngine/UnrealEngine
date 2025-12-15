@@ -794,6 +794,7 @@ private:
 					if (!AudioComponent.IsPlaying())
 					{
 						ScrubbedSound->SetSoundWave(SoundWave);
+						ScrubbedSound->ModulationSettings = SoundWave->ModulationSettings;
 						ScrubbedSound->SetPlayheadTime(AudioTime);
 						float MaxScrubWidthSeconds = 0.001f * (float)ScrubWidthMillisecondsCVar;
 						ScrubbedSound->SetGrainDurationRange({ MaxScrubWidthSeconds, 0.05f });
