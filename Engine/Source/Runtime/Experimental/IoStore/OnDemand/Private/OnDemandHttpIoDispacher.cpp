@@ -1038,7 +1038,7 @@ private:
 	bool							ProcessHttpRequests();
 	void							CancelRemainingHttpRequests();
 	FHttpRequest*					DequeueHttpRequests();
-	void							CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, FIASHostGroup& HostGroup, const FIoHttpRange& TotalRange);
+	void							CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, const FIoHttpRange& TotalRange);
 	void							CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>&& Headers, FIoBuffer Body, const FIoHttpRange& TotalRange, uint32 StatusCode, bool bCached);
 	void							CompleteRequest(FHttpRequest& Request, FIoBuffer& Body, const FIoHttpRange& TotalRange, uint32 StatusCode, bool bCached)
 									{
@@ -1047,6 +1047,8 @@ private:
 
 	void							ApplyCancellationToken(FHttpRequest* RequestChain, FMultiEndpointHttpClient::FHttpTicketId TicketId);
 	void							CompleteCancellationToken(FHttpRequest* RequestChain);
+
+	void							UpdateHostGroup(FIASHostGroup& Hostgroup, const FMultiEndpointHttpClientResponse& Response) const;
 
 #if UE_ALLOW_HTTP_PAUSE
 	void OnPauseCommand(bool bShouldPause, const TArray<FString>& Args, FOutputDevice& Ar);
@@ -1670,12 +1672,13 @@ bool FHttpDispatcher::ProcessHttpRequests()
 					NumConcurrentRequests--;
 
 					CompleteCancellationToken(HttpRequest);
+					UpdateHostGroup(HostGroup, HttpResponse);
 
 					UE::Tasks::Launch(
 						UE_SOURCE_LOCATION,
-						[this, HttpRequest, HttpResponse = MoveTemp(HttpResponse), TotalRange, HostGroup = MoveTemp(HostGroup)]() mutable
+						[this, HttpRequest, HttpResponse = MoveTemp(HttpResponse), TotalRange]() mutable
 						{
-							CompleteHttpRequest(*HttpRequest, MoveTemp(HttpResponse), HostGroup, TotalRange);
+							CompleteHttpRequest(*HttpRequest, MoveTemp(HttpResponse), TotalRange);
 						}, UE::Tasks::ETaskPriority::BackgroundLow);
 				});
 
@@ -1745,7 +1748,7 @@ FHttpRequest* FHttpDispatcher::DequeueHttpRequests()
 	return nullptr;
 }
 
-void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, FIASHostGroup& HostGroup, const FIoHttpRange& TotalRange)
+void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointHttpClientResponse&& HttpResponse, const FIoHttpRange& TotalRange)
 {
 	if (HttpResponse.RetryCount > 0)
 	{
@@ -1754,7 +1757,6 @@ void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointH
 
 	if (HttpResponse.IsOk())
 	{
-		HostGroup.OnSuccessfulResponse();
 		FOnDemandIoBackendStats::Get()->OnHttpCdnCacheReply(Request.GetHttpRequestType(), HttpResponse.CDNCacheStatus);
 		FOnDemandIoBackendStats::Get()->OnHttpGet(Request.GetHttpRequestType(), HttpResponse.Body.DataSize(), HttpResponse.Sample.GetTotalMs());
 	}
@@ -1765,11 +1767,6 @@ void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointH
 	else
 	{
 		FOnDemandIoBackendStats::Get()->OnHttpError(Request.GetHttpRequestType());
-		if (HostGroup.OnFailedResponse())
-		{
-			// A disconnect was triggered
-			FOnDemandIoBackendStats::Get()->OnHttpDisconnected();
-		}
 	}
 
 	CompleteRequest(Request, MoveTemp(HttpResponse.Headers), HttpResponse.Body, TotalRange, HttpResponse.StatusCode, false);
@@ -1918,6 +1915,21 @@ void FHttpDispatcher::CompleteCancellationToken(FHttpRequest* RequestChain)
 		}
 
 		RequestChain = RequestChain->Next;
+	}
+}
+
+void FHttpDispatcher::UpdateHostGroup(FIASHostGroup& Hostgroup, const FMultiEndpointHttpClientResponse& Response) const
+{
+	if (Response.IsOk())
+	{
+		Hostgroup.OnSuccessfulResponse();
+	}
+	else if (!Response.IsCanceled())
+	{
+		if (Hostgroup.OnFailedResponse())
+		{
+			FOnDemandIoBackendStats::Get()->OnHttpDisconnected(); // A disconnect was triggered
+		}
 	}
 }
 
