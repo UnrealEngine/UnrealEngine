@@ -17,7 +17,7 @@ namespace uba
 
 		struct PaintContextGDI : public PaintContext
 		{
-			virtual RECT GetClientRect() override { return clientRect; }
+			virtual SIZE GetClientSize() override { return clientSize; }
 			virtual void SetBkMode(int mode) override { ::SetBkMode(hdc, mode); }
 			virtual void SetTextColor(COLORREF color) override { ::SetTextColor(hdc, color); }
 			virtual COLORREF GetTextColor() override { return ::GetTextColor(hdc); }
@@ -91,9 +91,9 @@ namespace uba
 					SIZE textSize = GetTextSize(rows[i]);
 
 					RECT rect = { 0, 0, 0, 0 };
-					int top = (clientRect.bottom - textSize.cy)/2 + i*20;
-					rect.left = (clientRect.right - textSize.cx)/2;
-					rect.right = (clientRect.right + textSize.cx)/2;
+					int top = (clientSize.cy - textSize.cy)/2 + i*20;
+					rect.left = (clientSize.cx - textSize.cx)/2;
+					rect.right = (clientSize.cx + textSize.cx)/2;
 					rect.bottom = top + textSize.cy;
 					rect.top = top;
 
@@ -137,7 +137,7 @@ namespace uba
 						lastSelectedBitmap = process.bitmap;
 					}
 
-					PaintContextGDI textCacheContext{owner, NULL, textDC, clientRect };
+					PaintContextGDI textCacheContext{owner, NULL, textDC, clientSize };
 					func(textCacheContext);
 				}
 
@@ -184,13 +184,13 @@ namespace uba
 				return p;
 			}
 
-			PaintContextGDI(VisualizerBackendGDI& o, HWND hw, HDC dc, const RECT& cr, HDC tdc = 0) : owner(o), hwnd(hw), hdc(dc), clientRect(cr), textDC(tdc) {}
+			PaintContextGDI(VisualizerBackendGDI& o, HWND hw, HDC dc, SIZE cs, HDC tdc = 0) : owner(o), hwnd(hw), hdc(dc), clientSize(cs), textDC(tdc) {}
 
 
 			VisualizerBackendGDI& owner;
 			HWND hwnd;
 			HDC hdc;
-			const RECT& clientRect;
+			SIZE clientSize;
 
 			Font activeFont;
 

@@ -253,52 +253,6 @@ namespace uba
 		m_locked = lock;
 	}
 
-	StringBufferBase& VisualizerWin::GetTitlePrefix(StringBufferBase& out)
-	{
-		out.Clear();
-		out.Append(L"UbaVisualizer");
-#if UBA_DEBUG
-		out.Append(L" (DEBUG)");
-#endif
-		out.Append(L" - ");
-		return out;
-	}
-
-	bool VisualizerWin::Unselect()
-	{
-		if (m_processSelected || m_sessionSelectedIndex != ~0u || m_statsSelected || m_timelineSelected != 0 || m_fetchedFilesSelected != ~0u || m_workSelected || !m_hyperLinkSelected.empty())
-		{
-			m_processSelected = false;
-			m_sessionSelectedIndex = ~0u;
-			m_statsSelected = false;
-			m_activeProcessGraphSelected = false;
-			m_buttonSelected = ~0u;
-			m_timelineSelected = 0;
-			m_fetchedFilesSelected = ~0u;
-			m_workSelected = false;
-			m_hyperLinkSelected.clear();
-			return true;
-		}
-		return false;
-	}
-
-	void VisualizerWin::Reset()
-	{
-		m_backend.ResetCaches();
-		m_contentWidth = 0;
-		m_contentHeight = 0;
-		//m_autoScroll = true;
-		//m_scrollPosX = 0;
-		//m_scrollPosY = 0;
-		//m_zoomValue = 0.75f;
-		//m_horizontalScaleValue = 1.0f;
-
-		m_startTime = GetTime();
-		m_pauseTime = 0;
-
-		Unselect();
-	}
-
 	void VisualizerWin::InitBrushes()
 	{
 		if (m_config.DarkMode)
@@ -491,10 +445,13 @@ namespace uba
 		if (m_config.DarkMode)
 			UpdateTheme();
 
+		RECT r;
+		GetClientRect(m_hwnd, &r);
+		m_clientWidth = r.right;
+		m_clientHeight = r.bottom;
+
 		{
-			RECT clientRect;
-			GetClientRect(m_hwnd, &clientRect);
-			VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, clientRect);
+			VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, { m_clientWidth, m_clientHeight });
 			HitTestResult res;
 			HitTest(res, context, { -1, -1 });
 		}
@@ -721,28 +678,30 @@ namespace uba
 			m_activeProcessCountHistory[i] = activeProcessCount;
 	}
 
-	void VisualizerWin::PaintClient(const Function<void(HDC hdc, HDC memDC, RECT& clientRect)>& paintFunc)
+	void VisualizerWin::StopUpdate()
+	{
+		KillTimer(m_hwnd, 0);
+	}
+
+	void VisualizerWin::PaintClient(const Function<void(HDC hdc, HDC memDC)>& paintFunc)
 	{
 		HDC hdc = GetDC(m_hwnd);
 
-		RECT rect;
-		GetClientRect(m_hwnd, &rect);
-
 		HDC memDC = CreateCompatibleDC(hdc);
 
-		if (!EqualRect(&m_cachedBitmapRect, &rect))
+		if (m_cachedBitmapSize.cx != m_clientWidth || m_cachedBitmapSize.cy != m_clientHeight)
 		{
 			if (m_cachedBitmap)
 				DeleteObject(m_cachedBitmap);
-			m_cachedBitmap = CreateCompatibleBitmap(hdc, rect.right - rect.left, rect.bottom - rect.top);
-			m_cachedBitmapRect = rect;
+			m_cachedBitmap = CreateCompatibleBitmap(hdc, m_clientWidth, m_clientHeight);
+			m_cachedBitmapSize = { m_clientWidth, m_clientHeight };
 		}
 		HGDIOBJ oldBmp = SelectObject(memDC, m_cachedBitmap);
 
 		if (!m_isInPaint)
 		{
 			m_isInPaint = true;
-			paintFunc(hdc, memDC, rect);
+			paintFunc(hdc, memDC);
 			m_isInPaint = false;
 		}
 
@@ -806,36 +765,6 @@ namespace uba
 			Redraw(false);
 	}
 
-	bool VisualizerWin::UpdateAutoscroll()
-	{
-		if (!m_autoScroll)
-			return false;
-
-		u64 playTime = GetPlayTime();
-
-
-		RECT rect;
-		GetClientRect(m_hwnd, &rect);
-		if (rect.right == 0)
-			return false;
-
-		float timeS = TimeToS(playTime);
-
-		if (m_config.AutoScaleHorizontal)
-		{
-			m_scrollPosX = 0;
-			timeS = Max(timeS, 20.0f/m_zoomValue);
-			m_config.horizontalScaleValue = Max(float(rect.right - m_progressRectLeft - 2)/(m_zoomValue*timeS*50.0f), 0.001f);
-			return true;
-		}
-		else
-		{
-			float oldScrollPosX = m_scrollPosX;
-			m_scrollPosX = Min(0.0f, (float)rect.right - timeS*50.0f*m_config.horizontalScaleValue*m_zoomValue - float(m_progressRectLeft));
-			return oldScrollPosX != m_scrollPosX;
-		}
-	}
-
 	bool VisualizerWin::UpdateSelection()
 	{
 		if (!m_mouseOverWindow || m_dragToScrollCounter > 0)
@@ -846,16 +775,14 @@ namespace uba
 
 		HitTestResult res;
 		{
-			RECT clientRect;
-			GetClientRect(m_hwnd, &clientRect);
-			VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, clientRect);
+			VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, { m_clientWidth, m_clientHeight });
 			HitTest(res, context, pos);
 		}
 		m_activeSection = res.section;
 
 		if (res.processSelected == m_processSelected && res.processLocation == m_processSelectedLocation &&
 			res.sessionSelectedIndex == m_sessionSelectedIndex &&
-			res.statsSelected == m_statsSelected && memcmp(&res.stats, &m_stats, sizeof(Stats)) == 0 &&
+			res.statsSelected == m_statsSelected && res.stats == m_stats &&
 			res.buttonSelected == m_buttonSelected && res.timelineSelected == m_timelineSelected &&
 			res.activeProcessGraphSelected == m_activeProcessGraphSelected && 
 			res.activeProcessCount == m_activeProcessCount && 
@@ -882,15 +809,12 @@ namespace uba
 
 	void VisualizerWin::UpdateScrollbars(bool redraw)
 	{
-		RECT rect;
-		GetClientRect(m_hwnd, &rect);
-
 		SCROLLINFO si;
 		si.cbSize = sizeof(SCROLLINFO);
 		si.fMask = SIF_ALL | SIF_DISABLENOSCROLL;
 		si.nMin = 0;
 		si.nMax = m_contentHeight;
-		si.nPage = int(rect.bottom);
+		si.nPage = int(m_clientHeight);
 		si.nPos = -int(m_scrollPosY);
 		si.nTrackPos = 0;
 
@@ -934,7 +858,7 @@ namespace uba
 			}
 
 			si.nMax = m_contentWidth;
-			si.nPage = rect.right;
+			si.nPage = m_clientWidth;
 			si.nPos = -int(m_scrollPosX);
 			SetScrollInfo(m_hwnd, SB_HORZ, &si, redraw);
 		}
@@ -984,47 +908,8 @@ namespace uba
 		}
 		case WM_NEWTRACE:
 		{
-			m_replay = u32(wParam);
-			m_paused = lParam;
-			m_autoScroll = true;
-			m_scrollPosX = 0;
-			m_scrollPosY = 0;
-			Reset();
-			StringBuffer<> title;
-			GetTitlePrefix(title);
-
-			auto g = MakeGuard([&]()
-				{
-					Redraw(true);
-					UpdateScrollbars(true);
-				});
-
-			if (m_client)
-			{
-				if (!m_trace.StartReadClient(m_traceView, *m_client))
-				{
-					m_clientDisconnect.Set();
-					return false;
-				}
-				m_namedTrace.Clear().Append(m_newTraceName);
-				m_traceView.finished = false;
-			}
-			else if (!m_fileName.IsEmpty())
-			{
-				m_trace.ReadFile(m_traceView, m_fileName.data, m_replay != 0);
-				m_traceView.finished = m_replay == 0;
-				PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (v%u) - %s", m_fileName.data, m_traceView.version, GetWorldTime((u64)0).data));
-			}
-			else if (m_usingNamed)
-			{
-				if (!m_trace.StartReadNamed(m_traceView, m_newTraceName.data, true, m_replay != 0))
-					return false;
-				m_namedTrace.Clear().Append(m_newTraceName);
-				m_traceView.finished = false;
-				PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (Listening for new sessions on channel '%s')", m_namedTrace.data, m_listenChannel.data));
-			}
-
-			SetTimer(m_hwnd, 0, 200, NULL);
+			if (NewTrace(u32(wParam), lParam != 0))
+				SetTimer(m_hwnd, 0, 200, NULL);
 			return 0;
 		}
 
@@ -1048,8 +933,9 @@ namespace uba
 		case WM_PAINT:
 		{
 			u64 start = GetTime();
-			PaintClient([&](HDC hdc, HDC memDC, RECT& rect)
+			PaintClient([&](HDC hdc, HDC memDC)
 				{
+					RECT rect = { 0, 0, m_clientWidth, m_clientHeight };
 					FillRect(memDC, &rect, m_backgroundBrush);
 					SetBkColor(memDC, m_config.DarkMode ? RGB(70, 70, 70) : RGB(180, 180, 180));
 
@@ -1062,7 +948,7 @@ namespace uba
 					HBITMAP nullBmp = CreateCompatibleBitmap(memDC, 1, 1);
 					HBITMAP oldBmp = (HBITMAP)SelectObject(textDC, nullBmp);
 
-					VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, m_hwnd, memDC, rect, textDC);
+					VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, m_hwnd, memDC, { m_clientWidth, m_clientHeight }, textDC);
 					PaintAll(context, rect);
 
 					SelectObject(textDC, oldBmp);
@@ -1082,6 +968,10 @@ namespace uba
 			int width = LOWORD(lParam);
 			if (m_contentWidth && m_contentWidth + int(m_scrollPosX) < width)
 				m_scrollPosX = float(Min(0, width - m_contentWidth));
+			RECT r;
+			GetClientRect(m_hwnd, &r);
+			m_clientWidth = r.right;
+			m_clientHeight = r.bottom;
 			UpdateScrollbars(true);
 			break;
 		}
@@ -1091,37 +981,7 @@ namespace uba
 				break;
 			m_handlingTimer = true;
 
-			bool changed = false;
-			if (!m_paused)
-			{
-				u64 timeOffset = (GetTime() - m_startTime - m_pauseTime) * m_replay;
-				if (!m_fileName.IsEmpty())
-				{
-					if (m_replay)
-						m_trace.UpdateReadFile(m_traceView, timeOffset, changed);
-				}
-				else if (m_client)
-				{
-					if (!m_trace.UpdateReadClient(m_traceView, *m_client, changed))
-						m_clientDisconnect.Set();
-				}
-				else if (m_usingNamed)
-				{
-					if (!m_trace.UpdateReadNamed(m_traceView, m_replay ? timeOffset : ~u64(0), changed))
-						if (m_listenTimeout.IsCreated())
-							m_listenTimeout.Set();
-				}
-			}
-
-			if (m_traceView.finished)
-			{
-				m_autoScroll = false;
-				KillTimer(m_hwnd, 0);
-				changed = true;
-			}
-
-			changed = UpdateAutoscroll() || changed;
-			changed = UpdateSelection() || changed;
+			bool changed = UpdateTrace();
 			if (changed && !IsIconic(m_hwnd))
 			{
 				UpdateScrollbars(true);
@@ -1148,9 +1008,6 @@ namespace uba
 			{
 				if (m_activeSection == 2 || !controlDown) // process bars
 				{
-					RECT r;
-					GetClientRect(hWnd, &r);
-
 					// Use mouse cursor as scroll anchor point
 					POINT cursorPos = {};
 					GetCursorPos(&cursorPos);
@@ -1194,10 +1051,11 @@ namespace uba
 					UpdateAutoscroll();
 					UpdateSelection();
 
-					int minScroll = r.right - m_contentWidth;
+					int minScroll = m_clientWidth - m_contentWidth;
 					m_scrollPosX = Min(0.0f, Max(m_scrollPosX, float(minScroll)));
-					m_scrollPosY = Min(0.0f, Max(m_scrollPosY, float(r.bottom - m_contentHeight)));
+					m_scrollPosY = Min(0.0f, Max(m_scrollPosY, float(m_clientHeight - m_contentHeight)));
 
+					UpdateAutoscroll();
 					//if (!m_traceView.finished && m_scrollPosX <= minScroll)
 					//	m_autoScroll = true;
 
@@ -1229,11 +1087,9 @@ namespace uba
 			}
 			else
 			{
-				RECT r;
-				GetClientRect(hWnd, &r);
 				float oldScrollY = m_scrollPosY;
 				m_scrollPosY = m_scrollPosY + float(delta);
-				m_scrollPosY = Min(Max(m_scrollPosY, float(r.bottom - m_contentHeight)), 0.0f);
+				m_scrollPosY = Min(Max(m_scrollPosY, float(m_clientHeight - m_contentHeight)), 0.0f);
 				if (oldScrollY != m_scrollPosY)
 				{
 					UpdateScrollbars(true);
@@ -1254,19 +1110,16 @@ namespace uba
 			POINT pos{ p.x, p.y };
 			if (m_dragToScrollCounter > 0)
 			{
-				RECT r;
-				GetClientRect(hWnd, &r);
-
-				if (m_contentHeight <= r.bottom)
+				if (m_contentHeight <= m_clientHeight)
 					m_scrollPosY = 0;
 				else
-					m_scrollPosY = Max(Min(m_scrollAtAnchorY + float(pos.y - m_mouseAnchor.y), 0.0f), float(r.bottom - m_contentHeight));
+					m_scrollPosY = Max(Min(m_scrollAtAnchorY + float(pos.y - m_mouseAnchor.y), 0.0f), float(m_clientHeight - m_contentHeight));
 
-				if (m_contentWidth <= r.right)
+				if (m_contentWidth <= m_clientWidth)
 					m_scrollPosX = 0;
 				else
 				{
-					int minScroll = r.right - m_contentWidth;
+					int minScroll = m_clientWidth - m_contentWidth;
 					m_scrollPosX = Max(Min(m_scrollAtAnchorX + float(pos.x - m_mouseAnchor.x), 0.0f), float(minScroll));
 					if (!m_traceView.finished && m_scrollPosX <= float(minScroll))
 						m_autoScroll = true;
@@ -1311,11 +1164,9 @@ namespace uba
 		{
 			if (!m_parentHwnd && m_traceView.sessions.empty())
 			{
-				RECT r;
-				GetClientRect(hWnd, &r);
-				int centerHrz = r.right/2;
-				int centerVrt = r.bottom/2;
-				r = { centerHrz, centerVrt, centerHrz, centerVrt };
+				int centerHrz = m_clientWidth/2;
+				int centerVrt = m_clientHeight/2;
+				RECT r = { centerHrz, centerVrt, centerHrz, centerVrt };
 				InflateRect(&r, 180, 40);
 				POINTS p = MAKEPOINTS(lParam);
 				if (PtInRect(&r, { p.x, p.y }))
@@ -1344,9 +1195,7 @@ namespace uba
 				bool* values = &m_config.showProgress;
 				values[m_buttonSelected] = !values[m_buttonSelected];
 
-				RECT clientRect;
-				GetClientRect(m_hwnd, &clientRect);
-				VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, clientRect);
+				VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, { m_clientWidth, m_clientHeight });
 				HitTestResult res;
 				HitTest(res, context, { -1, -1 });
 				UpdateScrollbars(true);
@@ -1395,15 +1244,13 @@ namespace uba
 						m_pauseTime = 0;
 					}
 
-					RECT r;
-					GetClientRect(hWnd, &r);
-
 					HitTestResult res;
-					VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, r);
+					VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, { m_clientWidth, m_clientHeight });
 					HitTest(res, context, { -1, -1 });
 
-					m_scrollPosX = Min(Max(m_scrollPosX, float(r.right - m_contentWidth)), 0.0f);
-					m_scrollPosY = Min(0.0f, Max(m_scrollPosY, float(r.bottom - m_contentHeight)));
+					m_scrollPosX = Min(Max(m_scrollPosX, float(m_clientWidth - m_contentWidth)), 0.0f);
+					m_scrollPosY = Min(0.0f, Max(m_scrollPosY, float(m_clientHeight - m_contentHeight)));
+					UpdateAutoscroll();
 
 					UpdateScrollbars(true);
 					Redraw(true);
@@ -1439,11 +1286,9 @@ namespace uba
 			bool useHand = false;
 			if (!m_parentHwnd && m_traceView.sessions.empty())
 			{
-				RECT r;
-				GetClientRect(hWnd, &r);
-				int centerHrz = r.right/2;
-				int centerVrt = r.bottom/2;
-				r = { centerHrz, centerVrt, centerHrz, centerVrt };
+				int centerHrz = m_clientWidth/2;
+				int centerVrt = m_clientHeight/2;
+				RECT r = { centerHrz, centerVrt, centerHrz, centerVrt };
 				InflateRect(&r, 180, 40);
 				POINT pt;
 				GetCursorPos(&pt);
@@ -1731,8 +1576,6 @@ namespace uba
 		}
 		case WM_VSCROLL:
 		{
-			RECT r;
-			GetClientRect(hWnd, &r);
 			float oldScrollY = m_scrollPosY;
 
 			// HIWORD(wParam) only carries 16-bits, so use GetScrollInfo for larger scroll areas
@@ -1748,10 +1591,10 @@ namespace uba
 				m_scrollPosY = -float(scrollInfo.nTrackPos);
 				break;
 			case SB_PAGEDOWN:
-				m_scrollPosY = m_scrollPosY - float(r.bottom);
+				m_scrollPosY = m_scrollPosY - float(m_clientHeight);
 				break;
 			case SB_PAGEUP:
-				m_scrollPosY = m_scrollPosY + float(r.bottom);
+				m_scrollPosY = m_scrollPosY + float(m_clientHeight);
 				break;
 			case SB_LINEDOWN:
 				m_scrollPosY -= 30;
@@ -1760,7 +1603,7 @@ namespace uba
 				m_scrollPosY += 30;
 				break;
 			}
-			m_scrollPosY = Min(Max(m_scrollPosY, float(r.bottom - m_contentHeight)), 0.0f);
+			m_scrollPosY = Min(Max(m_scrollPosY, float(m_clientHeight - m_contentHeight)), 0.0f);
 
 			if (oldScrollY != m_scrollPosY)
 			{
@@ -1771,8 +1614,6 @@ namespace uba
 		}
 		case WM_HSCROLL:
 		{
-			RECT r;
-			GetClientRect(hWnd, &r);
 			float oldScrollX = m_scrollPosX;
 			bool autoScroll = false;
 
@@ -1782,6 +1623,8 @@ namespace uba
 			scrollInfo.fMask = SIF_TRACKPOS;
 			GetScrollInfo(m_hwnd, SB_HORZ, &scrollInfo);
 
+			int right = m_clientWidth;
+
 			switch (LOWORD(wParam))
 			{
 			case SB_THUMBTRACK:
@@ -1790,15 +1633,15 @@ namespace uba
 					m_contentWidthWhenThumbTrack = m_contentWidth;
 				break;
 			case SB_THUMBPOSITION:
-				autoScroll = m_contentWidthWhenThumbTrack - r.right <= HIWORD(wParam) + 10;
+				autoScroll = m_contentWidthWhenThumbTrack - right <= HIWORD(wParam) + 10;
 				m_contentWidthWhenThumbTrack = 0;
 				m_scrollPosX = -float(scrollInfo.nTrackPos);
 				break;
 			case SB_PAGEDOWN:
-				m_scrollPosX = m_scrollPosX - float(r.right);
+				m_scrollPosX = m_scrollPosX - float(right);
 				break;
 			case SB_PAGEUP:
-				m_scrollPosX = m_scrollPosX + float(r.right);
+				m_scrollPosX = m_scrollPosX + float(right);
 				break;
 			case SB_LINEDOWN:
 				m_scrollPosX -= 30;
@@ -1810,9 +1653,9 @@ namespace uba
 				return 0;
 			}
 
-			int minScroll = r.right - m_contentWidth;
+			int minScroll = right - m_contentWidth;
 			m_autoScroll = !m_traceView.finished && (m_scrollPosX <= float(minScroll) || autoScroll);
-			m_scrollPosX = Min(Max(m_scrollPosX, float(r.right - m_contentWidth)), 0.0f);
+			m_scrollPosX = Min(Max(m_scrollPosX, float(right - m_contentWidth)), 0.0f);
 
 			if (oldScrollX != m_scrollPosX)
 			{
@@ -1827,13 +1670,16 @@ namespace uba
 
 	LRESULT CALLBACK VisualizerWin::StaticWinProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam)
 	{
-		auto thisPtr = (VisualizerWin*)GetWindowLongPtr(hWnd, GWLP_USERDATA);
-		if (!thisPtr && Msg == WM_CREATE)
+		VisualizerWin* thisPtr;
+		if (Msg == WM_CREATE)
 		{
 			thisPtr = (VisualizerWin*)lParam;
 			SetWindowLongPtr(hWnd, GWLP_USERDATA, lParam);
 			//EnableNonClientDpiScaling(hWnd);
 		}
+		else
+			thisPtr = (VisualizerWin*)GetWindowLongPtr(hWnd, GWLP_USERDATA);
+
 		if (thisPtr && hWnd == thisPtr->m_hwnd)
 			return thisPtr->WinProc(hWnd, Msg, wParam, lParam);
 		else

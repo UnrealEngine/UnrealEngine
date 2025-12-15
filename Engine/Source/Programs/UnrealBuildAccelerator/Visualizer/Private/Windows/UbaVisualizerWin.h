@@ -27,18 +27,14 @@ namespace uba
 
 	private:
 		bool StartHwndThread();
-		bool Unselect();
-		void Reset();
-		void PaintClient(const Function<void(HDC hdc, HDC memDC, RECT& clientRect)>& paintFunc);
+		void PaintClient(const Function<void(HDC hdc, HDC memDC)>& paintFunc);
 		virtual void PaintEmptyScreen(PaintContext& context) override;
 		virtual void FinishIncompatible() override;
 
 		void CopyTextToClipboard(const TString& str);
 		void UnselectAndRedraw();
-		bool UpdateAutoscroll();
-		bool UpdateSelection();
-		void UpdateScrollbars(bool redraw);
-		StringBufferBase& GetTitlePrefix(StringBufferBase& out);
+		virtual bool UpdateSelection() override;
+		virtual void UpdateScrollbars(bool redraw) override;
 		void InitBrushes();
 		void ThreadLoop();
 		void Pause(bool pause);
@@ -50,11 +46,9 @@ namespace uba
 		void UpdateDefaultFont();
 		void UpdateProcessFont();
 		void ChangeFontSize(int offset);
-		void Redraw(bool now);
+		virtual void Redraw(bool now) override;
+		virtual void StopUpdate() override;
 		void UpdateTheme();
-
-		StringBuffer<256> m_namedTrace;
-		StringBuffer<256> m_fileName;
 
 		u64 m_lastPaintTimeMs;
 
@@ -62,26 +56,16 @@ namespace uba
 		HWND m_hwnd = 0;
 		HWND m_parentHwnd = 0;
 
-		NetworkClient* m_client = nullptr;
-		Event m_clientDisconnect;
-
-		StringBuffer<256>m_listenChannel;
-		StringBuffer<256> m_newTraceName;
-		Event m_listenTimeout;
-
 		int m_contentWidthWhenThumbTrack = 0;
-
-		bool m_autoScroll = true;
 
 		bool m_isInPaint = false;
 
-		bool m_usingNamed = false;
 		bool m_showPopup = false;
 		bool m_locked = false;
 		bool m_handlingTimer = false;
 
 		HBITMAP m_cachedBitmap = 0;
-		RECT m_cachedBitmapRect = { INT_MIN, INT_MIN, INT_MIN, INT_MIN };
+		SIZE m_cachedBitmapSize = { INT_MIN, INT_MIN };
 
 		POINT m_mouseAnchor = {};
 		float m_scrollAtAnchorX = 0;
@@ -94,7 +78,7 @@ namespace uba
 		Thread m_thread;
 
 		void PostNewTrace(u32 replay, bool paused);
-		void PostNewTitle(const StringView& title);
+		virtual void PostNewTitle(const StringView& title);
 		void PostQuit();
 		LRESULT WinProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);
 		static LRESULT CALLBACK StaticWinProc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam);

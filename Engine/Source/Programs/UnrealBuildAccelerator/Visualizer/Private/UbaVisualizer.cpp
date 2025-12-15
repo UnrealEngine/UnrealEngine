@@ -60,13 +60,13 @@ namespace uba
 			r.right = r.left + width;
 			r.bottom = r.top + height;
 
-			RECT clientRect = context.GetClientRect();
+			SIZE clientSize = context.GetClientSize();
 
-			if (r.right > clientRect.right)
+			if (r.right > clientSize.cx)
 				OffsetRect(&r, -width - 15, 0);
-			if (r.bottom > clientRect.bottom)
+			if (r.bottom > clientSize.cy)
 			{
-				OffsetRect(&r, 0, clientRect.bottom - r.bottom);
+				OffsetRect(&r, 0, clientSize.cy - r.bottom);
 				if (r.top < 0)
 					OffsetRect(&r, 0, -r.top);
 			}
@@ -109,6 +109,28 @@ namespace uba
 		bool isFirst = true;
 		using Logger::Log;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	bool Visualizer::Stats::operator==(const Stats& o) const
+	{
+		if (memcmp(this, &o, offsetof(Stats, connectionCount)) != 0)
+			return false;
+		if (connectionCount != o.connectionCount)
+			return false;
+		if (drives.size() != o.drives.size())
+			return false;
+		for (auto i=drives.begin(), i2=o.drives.begin(); i!=drives.end(); ++i, ++i2)
+		{
+			if (i->first != i2->first)
+				return false;
+			const Drive& a = i->second;
+			const Drive& b = i2->second;
+			if (a.busyPercent != b.busyPercent || a.readPerSecond != b.readPerSecond || a.writePerSecond != b.writePerSecond)
+				return false;
+		}
+		return true;
+	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -160,17 +182,28 @@ namespace uba
 		return m_timelineFont.height + 8;
 	}
 
-	int Visualizer::GetTimelineTop(const RECT& clientRect)
+	int Visualizer::GetTimelineTop()
 	{
 		int timelineHeight = GetTimelineHeight();
 		int posY = m_contentHeight - timelineHeight;
-		int maxY = int(clientRect.bottom - timelineHeight);
+		int maxY = int(m_clientHeight - timelineHeight);
 		return m_config.LockTimelineToBottom ? maxY : Min(posY, maxY);
 	}
 
 	bool Visualizer::ActiveProcessesShouldFillHeight()
 	{
 		return !m_config.showDetailedData && !m_config.showTitleBars && !m_config.showCpuMemStats && !m_config.showNetworkStats && !m_config.showDriveStats && !m_config.showProcessBars;
+	}
+
+	StringBufferBase& Visualizer::GetTitlePrefix(StringBufferBase& out)
+	{
+		out.Clear();
+		out.Append(L"UbaVisualizer");
+		#if UBA_DEBUG
+		out.Append(L" (DEBUG)");
+		#endif
+		out.Append(L" - ");
+		return out;
 	}
 
 	StringBuffer<128> Visualizer::GetWorldTime(u64 time)
@@ -187,7 +220,6 @@ namespace uba
 	{
 		u64 playTime = GetPlayTime();
 
-		RECT clientRect = context.GetClientRect();
 		context.SetFont(m_defaultFont);
 
 		int posY = int(m_scrollPosY);
@@ -195,7 +227,7 @@ namespace uba
 		int processStepY = boxHeight + 1;
 		float scaleX = 50.0f*m_zoomValue*m_config.horizontalScaleValue;
 
-		RECT progressRect = clientRect;
+		RECT progressRect = { 0, 0, m_clientWidth, m_clientHeight };
 		progressRect.left += m_progressRectLeft;
 		progressRect.bottom -= 30;
 
@@ -222,7 +254,7 @@ namespace uba
 
 		if (m_config.showTimeline && !m_traceView.sessions.empty())
 		{
-			int timelineTop = GetTimelineTop(clientRect);
+			int timelineTop = GetTimelineTop();
 			if (pos.y >= timelineTop)// && pos.y < timelineTop + 40)
 			{
 				outResult.section = 3;
@@ -303,7 +335,7 @@ namespace uba
 
 		if (m_config.showActiveProcesses && !m_trace.m_activeProcesses.empty())
 		{
-			PaintActiveProcesses(context, posY, clientRect, [&](TraceView::ProcessLocation& processLocation, u32 boxHeight, bool firstWithHeight)
+			PaintActiveProcesses(context, posY, [&](TraceView::ProcessLocation& processLocation, u32 boxHeight, bool firstWithHeight)
 				{
 					if (pos.y < posY || pos.y > posY + int(boxHeight))
 						return;
@@ -437,8 +469,8 @@ namespace uba
 									u64 updateWrite = pair.second.writeBytes[i];
 									auto& statsDrive = outResult.stats.drives[pair.first];
 									statsDrive.busyPercent = updateBusy;
-									statsDrive.readPerSecond = u64(float(updateRead) / duration);
-									statsDrive.writePerSecond = u64(float(updateWrite) / duration);
+									statsDrive.readPerSecond = u32(float(updateRead) / duration);
+									statsDrive.writePerSecond = u32(float(updateWrite) / duration);
 								}
 								return;
 							}
@@ -853,7 +885,7 @@ namespace uba
 
 			m_activeProcessCountHistory[m_activeProcessCountHistoryIterator++ % sizeof_array(m_activeProcessCountHistory)] = u32(m_trace.m_activeProcesses.size());
 
-			PaintActiveProcesses(context, posY, clientRect, [&](TraceView::ProcessLocation& processLocation, u32 boxHeight, bool firstWithHeight)
+			PaintActiveProcesses(context, posY, [&](TraceView::ProcessLocation& processLocation, u32 boxHeight, bool firstWithHeight)
 				{
 					auto& session = m_trace.GetSession(m_traceView, processLocation.sessionIndex);
 					TraceView::Process& process = session.processors[processLocation.processorIndex].processes[processLocation.processIndex];
@@ -1454,7 +1486,7 @@ namespace uba
 		float timelineSelected = m_timelineSelected;
 
 		if (m_config.showTimeline && !m_traceView.sessions.empty())
-			PaintTimeline(context, clientRect);
+			PaintTimeline(context);
 
 		if (!m_filterString.empty())
 		{
@@ -1478,7 +1510,7 @@ namespace uba
 		{
 			int posX = int(m_scrollPosX) + progressRect.left;
 			int left = posX + int(timelineSelected * scaleX);
-			int timelineTop = GetTimelineTop(clientRect);
+			int timelineTop = GetTimelineTop();
 
 			// TODO: Draw line up
 			context.Line(left, 2, left, timelineTop);
@@ -1995,7 +2027,7 @@ namespace uba
 			context.FillRect(main, brush);
 	}
 
-	void Visualizer::PaintActiveProcesses(PaintContext& context, int& posY, const RECT& clientRect, const Function<void(TraceView::ProcessLocation&, u32, bool)>& drawProcess)
+	void Visualizer::PaintActiveProcesses(PaintContext& context, int& posY, const Function<void(TraceView::ProcessLocation&, u32, bool)>& drawProcess)
 	{
 		context.SetFont(m_processFont);
 		int startPosY = posY;
@@ -2014,12 +2046,12 @@ namespace uba
 
 		Font& activeFont = context.GetFont();
 
-		u32 maxHeight = clientRect.bottom;
+		u32 maxHeight = m_clientHeight;
 
 		bool fillHeight = ActiveProcessesShouldFillHeight();
 		if (fillHeight)
 		{
-			maxHeight = clientRect.bottom - posY;
+			maxHeight = m_clientHeight - posY;
 			if (m_config.showTimeline)
 				maxHeight -= GetTimelineHeight();
 		}
@@ -2097,10 +2129,10 @@ namespace uba
 		context.SetFont(m_defaultFont);
 	}
 
-	void Visualizer::PaintTimeline(PaintContext& context, const RECT& clientRect)
+	void Visualizer::PaintTimeline(PaintContext& context)
 	{
 		context.SetFont(m_timelineFont);
-		int top = GetTimelineTop(clientRect);
+		int top = GetTimelineTop();
 		float timeScale = (m_config.horizontalScaleValue*m_zoomValue)*50.0f;
 		float startOffset = ((m_scrollPosX/timeScale) - float(int(m_scrollPosX/timeScale))) * timeScale;
 		int index = -int(startOffset/timeScale);
@@ -2123,7 +2155,7 @@ namespace uba
 
 		int lineStepSize = textStepSize / 5;
 
-		RECT progressRect = clientRect;
+		RECT progressRect = { 0, 0, m_clientWidth, m_clientHeight };
 		progressRect.left += m_progressRectLeft;
 
 		context.SetPen(m_textPen);
@@ -2133,7 +2165,7 @@ namespace uba
 		while (true)
 		{
 			int pos = progressRect.left + int(startOffset + float(index)*timeScale);
-			if (pos >= clientRect.right)
+			if (pos >= m_clientWidth)
 				break;
 
 			int lineBottom = top + 5;
@@ -2463,6 +2495,172 @@ namespace uba
 
 	void Visualizer::FinishIncompatible()
 	{
+	}
+
+	void Visualizer::Redraw(bool now)
+	{
+	}
+
+	void Visualizer::UpdateScrollbars(bool redraw)
+	{
+	}
+
+	void Visualizer::PostNewTitle(const StringView& title)
+	{
+	}
+
+	void Visualizer::StopUpdate()
+	{
+	}
+
+	bool Visualizer::NewTrace(u32 replay, bool paused)
+	{
+		m_replay = replay;
+		m_paused = paused;
+		m_autoScroll = true;
+		m_scrollPosX = 0;
+		m_scrollPosY = 0;
+		Reset();
+		StringBuffer<> title;
+		GetTitlePrefix(title);
+
+		auto g = MakeGuard([&]()
+			{
+				Redraw(true);
+				UpdateScrollbars(true);
+			});
+
+		if (m_client)
+		{
+			if (!m_trace.StartReadClient(m_traceView, *m_client))
+			{
+				m_clientDisconnect.Set();
+				return false;
+			}
+			m_namedTrace.Clear().Append(m_newTraceName);
+			m_traceView.finished = false;
+		}
+		else if (!m_fileName.IsEmpty())
+		{
+			m_trace.ReadFile(m_traceView, m_fileName.data, m_replay != 0);
+			m_traceView.finished = m_replay == 0;
+			PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (v%u) - %s", m_fileName.data, m_traceView.version, GetWorldTime((u64)0).data));
+		}
+		else if (m_usingNamed)
+		{
+			if (!m_trace.StartReadNamed(m_traceView, m_newTraceName.data, true, m_replay != 0))
+				return false;
+			m_namedTrace.Clear().Append(m_newTraceName);
+			m_traceView.finished = false;
+			PostNewTitle(GetTitlePrefix(title).Appendf(L"%s (Listening for new sessions on channel '%s')", m_namedTrace.data, m_listenChannel.data));
+		}
+
+		return true;
+	}
+
+	bool Visualizer::UpdateTrace()
+	{
+		bool changed = false;
+		if (!m_paused)
+		{
+			u64 timeOffset = (GetTime() - m_startTime - m_pauseTime) * m_replay;
+			if (!m_fileName.IsEmpty())
+			{
+				if (m_replay)
+					m_trace.UpdateReadFile(m_traceView, timeOffset, changed);
+			}
+			else if (m_client)
+			{
+				if (!m_trace.UpdateReadClient(m_traceView, *m_client, changed))
+					m_clientDisconnect.Set();
+			}
+			else if (m_usingNamed)
+			{
+				if (!m_trace.UpdateReadNamed(m_traceView, m_replay ? timeOffset : ~u64(0), changed))
+					if (m_listenTimeout.IsCreated())
+						m_listenTimeout.Set();
+			}
+		}
+
+		if (m_traceView.finished)
+		{
+			m_autoScroll = false;
+			StopUpdate();
+			changed = true;
+		}
+
+		changed = UpdateAutoscroll() || changed;
+		changed = UpdateSelection() || changed;
+
+		return changed;
+	}
+
+	bool Visualizer::UpdateAutoscroll()
+	{
+		if (!m_autoScroll)
+			return false;
+
+		u64 playTime = GetPlayTime();
+
+		int right = m_clientWidth;
+		if (right == 0)
+			return false;
+
+		float timeS = TimeToS(playTime);
+
+		if (m_config.AutoScaleHorizontal)
+		{
+			m_scrollPosX = 0;
+			timeS = Max(timeS, 20.0f/m_zoomValue);
+			m_config.horizontalScaleValue = Max(float(right - m_progressRectLeft - 2)/(m_zoomValue*timeS*50.0f), 0.001f);
+			return true;
+		}
+		else
+		{
+			float oldScrollPosX = m_scrollPosX;
+			m_scrollPosX = Min(0.0f, (float)right - timeS*50.0f*m_config.horizontalScaleValue*m_zoomValue - float(m_progressRectLeft));
+			return oldScrollPosX != m_scrollPosX;
+		}
+	}
+
+	bool Visualizer::UpdateSelection()
+	{
+		return false;
+	}
+
+	void Visualizer::Reset()
+	{
+		m_backend.ResetCaches();
+		m_contentWidth = 0;
+		m_contentHeight = 0;
+		//m_autoScroll = true;
+		//m_scrollPosX = 0;
+		//m_scrollPosY = 0;
+		//m_zoomValue = 0.75f;
+		//m_horizontalScaleValue = 1.0f;
+
+		m_startTime = GetTime();
+		m_pauseTime = 0;
+
+		Unselect();
+	}
+
+	bool Visualizer::Unselect()
+	{
+		if (m_processSelected || m_sessionSelectedIndex != ~0u || m_statsSelected || m_timelineSelected != 0 || m_fetchedFilesSelected != ~0u || m_workSelected || !m_hyperLinkSelected.empty())
+		{
+			m_processSelected = false;
+			m_sessionSelectedIndex = ~0u;
+			m_statsSelected = false;
+			m_activeProcessGraphSelected = false;
+			m_buttonSelected = ~0u;
+			m_timelineSelected = 0;
+			m_fetchedFilesSelected = ~0u;
+			m_workSelected = false;
+			m_hyperLinkSelected.clear();
+			return true;
+		}
+		return false;
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

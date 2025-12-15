@@ -37,8 +37,7 @@ namespace uba
 
 		struct PaintContext
 		{
-			virtual RECT GetClientRect() = 0;
-
+			virtual SIZE GetClientSize() = 0;
 			virtual void SetBkMode(int mode) = 0;
 			virtual void SetPen(HPEN pen) = 0;
 			virtual void SetBrush(HBRUSH b) = 0;

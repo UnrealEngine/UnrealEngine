@@ -18,7 +18,8 @@ namespace uba
 	protected:
 		u64 GetPlayTime();
 		int GetTimelineHeight();
-		int GetTimelineTop(const RECT& clientRect);
+		int GetTimelineTop();
+		StringBufferBase& GetTitlePrefix(StringBufferBase& out);
 		StringBuffer<128> GetWorldTime(u64 time);
 		StringBuffer<128> GetWorldTime(float seconds);
 		bool ActiveProcessesShouldFillHeight();
@@ -30,8 +31,8 @@ namespace uba
 		void HitTest(HitTestResult& outResult, PaintContext& context, const POINT& pos);
 		void PaintAll(PaintContext& context, const RECT& clientRect);
 		void PaintProcessRect(PaintContext& context, TraceView::Process& process, RECT rect, const RECT& progressRect, bool selected, bool writingBitmap);
-		void PaintActiveProcesses(PaintContext& context, int& posY, const RECT& clientRect, const Function<void(TraceView::ProcessLocation&, u32, bool)>& drawProcess);
-		void PaintTimeline(PaintContext& context, const RECT& clientRect);
+		void PaintActiveProcesses(PaintContext& context, int& posY, const Function<void(TraceView::ProcessLocation&, u32, bool)>& drawProcess);
+		void PaintTimeline(PaintContext& context);
 		using DrawTextFunc = Function<void(const StringBufferBase& text, RECT& rect, u32* outWidth)>;
 		void PaintDetailedStats(PaintContext& context, int& posY, const RECT& progressRect, TraceView::Session& session, bool isRemote, u64 playTime, const DrawTextFunc& drawTextFunc);
 		void PrintCacheWriteStats(Logger& logger, u32 processId);
@@ -40,7 +41,17 @@ namespace uba
 
 		virtual void PaintEmptyScreen(PaintContext& context);
 		virtual void FinishIncompatible();
+		virtual void Redraw(bool now);
+		virtual void UpdateScrollbars(bool redraw);
+		virtual void PostNewTitle(const StringView& title);
+		virtual bool UpdateSelection();
+		virtual void StopUpdate();
 
+		bool NewTrace(u32 replay, bool paused);
+		bool UpdateTrace();
+		bool UpdateAutoscroll();
+		void Reset();
+		bool Unselect();
 		void UpdateFont(Font& font, int height, bool createUnderline);
 
 		enum VisualizerFlag
@@ -61,15 +72,17 @@ namespace uba
 			u64 recvBytes = 0;
 			u64 sendBytes = 0;
 			u64 procActive = 0;
-			u16 connectionCount = 0;
 			float cpuLoad = 0;
+			u16 connectionCount = 0;
+
 			struct Drive
 			{
 				u8 busyPercent;
-				u64 readPerSecond = 0;
-				u64 writePerSecond = 0;
+				u32 readPerSecond = 0;
+				u32 writePerSecond = 0;
 			};
 			Map<char, Drive> drives;
+			bool operator==(const Stats& o) const;
 		};
 
 		struct HitTestResult
@@ -111,6 +124,19 @@ namespace uba
 		TraceView m_traceView;
 		VisualizerBackend& m_backend;
 
+		StringBuffer<256> m_namedTrace;
+		StringBuffer<256> m_fileName;
+		NetworkClient* m_client = nullptr;
+		Event m_clientDisconnect;
+		Event m_listenTimeout;
+		StringBuffer<256>m_listenChannel;
+		StringBuffer<256> m_newTraceName;
+		bool m_usingNamed = false;
+
+
+		int m_clientWidth;
+		int m_clientHeight;
+
 		ProcessBrushes m_processBrushes[2]; // Non-selected and selected
 
 		static constexpr int GraphHeight = 30;
@@ -149,6 +175,7 @@ namespace uba
 		u32 m_activeProcessCountHistory[5];
 		u32 m_activeProcessCountHistoryIterator = 0;
 
+		bool m_autoScroll = true;
 		bool m_paused = false;
 		u32 m_replay = 0;
 		u64 m_startTime = 0;
