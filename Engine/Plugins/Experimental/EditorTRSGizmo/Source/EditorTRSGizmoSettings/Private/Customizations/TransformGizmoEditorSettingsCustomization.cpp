@@ -38,6 +38,39 @@ namespace TransformGizmoEditorSettingsCustomizationLocals
 
 		return CurrentHandle;
 	}
+	
+	void SetPropertyClamping(
+		const TSharedPtr<IPropertyHandle>& InPropertyHandle,
+		const TOptional<float>& InUIMin,
+		const TOptional<float>& InUIMax,
+		const TOptional<float>& InClampMin,
+		const TOptional<float>& InClampMax)
+	{
+		auto ApplyIfSet = [InPropertyHandle](FName InKey, const TOptional<float>& InValue)
+		{
+			if (!InValue.IsSet())
+			{
+				return;
+			}
+
+			InPropertyHandle->SetInstanceMetaData(InKey, FString::Printf(TEXT("%.1f"), InValue.GetValue()));
+		};
+
+		constexpr FLazyName UIMinKey = FLazyName("UIMin");
+		constexpr FLazyName UIMaxKey = FLazyName("UIMax");
+		constexpr FLazyName ClampMinKey = FLazyName("ClampMin");
+		constexpr FLazyName ClampMaxKey = FLazyName("ClampMax");
+
+		ApplyIfSet(UIMinKey, InUIMin);
+		ApplyIfSet(UIMaxKey, InUIMax);
+		ApplyIfSet(ClampMinKey, InClampMin);
+		ApplyIfSet(ClampMaxKey, InClampMax);
+	}
+
+	void SetPropertyAsMultiplier(const TSharedPtr<IPropertyHandle>& InPropertyHandle)
+	{
+		InPropertyHandle->SetInstanceMetaData("Units", "Multiplier");
+	}
 
 	FText MakeToolTipTextWithDefaultValue(const TSharedPtr<IPropertyHandle>& InPropertyHandle, const FText& InDefaultValueText)
 	{
@@ -124,57 +157,81 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 
 		const TSharedPtr<IPropertyHandle> StylePropertyHandle = InDetailBuilder->AddObjectPropertyData({ EditorTRSSettings }, GET_MEMBER_NAME_CHECKED(UEditorTRSSettings, Style));
 
-		const TSharedPtr<IPropertyHandle> AxisSizeMultiplierPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, AxisSizeMultiplier));
-		GizmoAppearanceCategory.AddProperty(AxisSizeMultiplierPropertyHandle)
-			.DisplayName(LOCTEXT("AxisLineLengthDisplayName", "Axis Line Length"))
-			.ToolTip(MakeToolTipTextWithDefaultValue(AxisSizeMultiplierPropertyHandle, FText::AsNumber(FTransformGizmoStyle().AxisSizeMultiplier)))
-			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
-
-		const TSharedPtr<IPropertyHandle> AxisLineThicknessPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, LineThicknessMultiplier));
-		GizmoAppearanceCategory.AddProperty(AxisLineThicknessPropertyHandle)
-			.DisplayName(LOCTEXT("AxisLineThicknessDisplayName", "Axis Line Thickness"))
-			.ToolTip(MakeToolTipTextWithDefaultValue(AxisLineThicknessPropertyHandle, FText::AsNumber(FTransformGizmoStyle().LineThicknessMultiplier)))
-			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
-
-		const TSharedPtr<IPropertyHandle> HandleSizePropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, HandleSizeMultiplier));
-		GizmoAppearanceCategory.AddProperty(HandleSizePropertyHandle)
-			.DisplayName(LOCTEXT("HandleSizeDisplayName", "Handle Size"))
-			.ToolTip(MakeToolTipTextWithDefaultValue(HandleSizePropertyHandle, FText::AsNumber(FTransformGizmoStyle().HandleSizeMultiplier)))
-			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
-
-		const TSharedPtr<IPropertyHandle> PlanarAxisOffsetPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, PlanarAxisOffsetFromOrigin));
-		GizmoAppearanceCategory.AddProperty(PlanarAxisOffsetPropertyHandle)
-			.DisplayName(LOCTEXT("PlanarAxisOffsetDisplayName", "Planar Axis Offset (from origin)"))
-			.ToolTip(MakeToolTipTextWithDefaultValue(PlanarAxisOffsetPropertyHandle, FText::AsNumber(FTransformGizmoStyle().PlanarAxisOffsetFromOrigin)))
-			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
-
-		const TSharedPtr<IPropertyHandle> ArcballOpacityPropertyHandle =
-		GetNestedPropertyHandle(
-			StylePropertyHandle,
-			{
-				GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, RotateStyle),
-				GET_MEMBER_NAME_CHECKED(FGizmoElementRotateStyle, ArcballStyle),
-				GET_MEMBER_NAME_CHECKED(FGizmoElementRotateArcballStyle, Colors),
-				GET_MEMBER_NAME_CHECKED(FGizmoPerStateValueLinearColor, Default),
-				GET_MEMBER_NAME_CHECKED(FLinearColor, A)
-			});
-
-		// Clamp Opacity
+		// Axis Line Length
 		{
-			const FString OpacityMinStr = TEXT("0.0");
-			const FString OpacityMaxStr = TEXT("1.0");
-			ArcballOpacityPropertyHandle->SetInstanceMetaData("UIMin", OpacityMinStr);
-			ArcballOpacityPropertyHandle->SetInstanceMetaData("UIMax", OpacityMaxStr);
-			ArcballOpacityPropertyHandle->SetInstanceMetaData("ClampMin", OpacityMinStr);
-			ArcballOpacityPropertyHandle->SetInstanceMetaData("ClampMax", OpacityMaxStr);
+			constexpr float UIMaxAxisSizeMultiplier = 10.0f;
+			
+			const TSharedPtr<IPropertyHandle> AxisSizeMultiplierPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, AxisSizeMultiplier));
+			SetPropertyClamping(AxisSizeMultiplierPropertyHandle, { }, UIMaxAxisSizeMultiplier, { }, { });
+			SetPropertyAsMultiplier(AxisSizeMultiplierPropertyHandle);
+
+			GizmoAppearanceCategory.AddProperty(AxisSizeMultiplierPropertyHandle)
+				.DisplayName(LOCTEXT("AxisLineLengthDisplayName", "Axis Line Length"))
+				.ToolTip(MakeToolTipTextWithDefaultValue(AxisSizeMultiplierPropertyHandle, FText::AsNumber(FTransformGizmoStyle().AxisSizeMultiplier)))
+				.EditCondition(IsUsingExperimentalGizmosAttribute, { });
 		}
 
-		GizmoAppearanceCategory.AddProperty(ArcballOpacityPropertyHandle)
-		.DisplayName(LOCTEXT("ArcballOpacityDisplayName", "Arcball Opacity"))
-		.ToolTip(MakeToolTipTextWithDefaultValue(ArcballOpacityPropertyHandle,
-			FText::AsNumber(
-				FTransformGizmoStyle().RotateStyle.ArcballStyle.Colors.Default.Get(FLinearColor::White).A)))
-		.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+		// Axis Line Thickness
+		{
+			// Only in the UI, you can type in higher values
+			constexpr float UIMaxLineThickness = 8.0f;
+
+			const TSharedPtr<IPropertyHandle> AxisLineThicknessPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, LineThicknessMultiplier));
+			SetPropertyClamping(AxisLineThicknessPropertyHandle, { }, UIMaxLineThickness, { }, { });
+			SetPropertyAsMultiplier(AxisLineThicknessPropertyHandle);
+
+			GizmoAppearanceCategory.AddProperty(AxisLineThicknessPropertyHandle)
+				.DisplayName(LOCTEXT("AxisLineThicknessDisplayName", "Axis Line Thickness"))
+				.ToolTip(MakeToolTipTextWithDefaultValue(AxisLineThicknessPropertyHandle, FText::AsNumber(FTransformGizmoStyle().LineThicknessMultiplier)))
+				.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+		}
+
+		// Handle Size
+		{
+			constexpr float UIMaxHandleSize = 4.0f;
+
+			const TSharedPtr<IPropertyHandle> HandleSizePropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, HandleSizeMultiplier));
+			SetPropertyClamping(HandleSizePropertyHandle, { }, UIMaxHandleSize, { }, { });
+			SetPropertyAsMultiplier(HandleSizePropertyHandle);
+
+			GizmoAppearanceCategory.AddProperty(HandleSizePropertyHandle)
+				.DisplayName(LOCTEXT("HandleSizeDisplayName", "Handle Size"))
+				.ToolTip(MakeToolTipTextWithDefaultValue(HandleSizePropertyHandle, FText::AsNumber(FTransformGizmoStyle().HandleSizeMultiplier)))
+				.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+		}
+
+		// Planar Axis Offset
+		{
+			const TSharedPtr<IPropertyHandle> PlanarAxisOffsetPropertyHandle = StylePropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, PlanarAxisOffsetFromOrigin));
+			GizmoAppearanceCategory.AddProperty(PlanarAxisOffsetPropertyHandle)
+				.DisplayName(LOCTEXT("PlanarAxisOffsetDisplayName", "Planar Axis Offset (from origin)"))
+				.ToolTip(MakeToolTipTextWithDefaultValue(PlanarAxisOffsetPropertyHandle, FText::AsNumber(FTransformGizmoStyle().PlanarAxisOffsetFromOrigin)))
+				.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+		}
+
+		// Arcball Opacity
+		{
+			const TSharedPtr<IPropertyHandle> ArcballOpacityPropertyHandle =
+			GetNestedPropertyHandle(
+				StylePropertyHandle,
+				{
+					GET_MEMBER_NAME_CHECKED(FTransformGizmoStyle, RotateStyle),
+					GET_MEMBER_NAME_CHECKED(FGizmoElementRotateStyle, ArcballStyle),
+					GET_MEMBER_NAME_CHECKED(FGizmoElementRotateArcballStyle, Colors),
+					GET_MEMBER_NAME_CHECKED(FGizmoPerStateValueLinearColor, Default),
+					GET_MEMBER_NAME_CHECKED(FLinearColor, A)
+				});
+
+			// Clamp Opacity
+			SetPropertyClamping(ArcballOpacityPropertyHandle, 0.0f, 1.0f, 0.0f, 1.0f);
+
+			GizmoAppearanceCategory.AddProperty(ArcballOpacityPropertyHandle)
+			.DisplayName(LOCTEXT("ArcballOpacityDisplayName", "Arcball Opacity"))
+			.ToolTip(MakeToolTipTextWithDefaultValue(ArcballOpacityPropertyHandle,
+				FText::AsNumber(
+					FTransformGizmoStyle().RotateStyle.ArcballStyle.Colors.Default.Get(FLinearColor::White).A)))
+			.EditCondition(IsUsingExperimentalGizmosAttribute, { });
+		}
 
 		// Shading
 		{

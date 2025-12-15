@@ -2597,15 +2597,18 @@ void UEditorTRSGizmo::UpdatePlanarHandle(UGizmoElementBox* InElement, const FVec
 
 	// Updates the style with parent overrides
 	FGizmoElementTranslatePlanarStyle LocalStyle(Style.TranslateStyle.PlanarStyle);
+	LocalStyle.LineThicknessMultiplier = Style.LineThicknessMultiplier;
 	LocalStyle.OffsetFromOrigin = Style.PlanarAxisOffsetFromOrigin;
 	LocalStyle.SizeMultiplier = Style.HandleSizeMultiplier;
 
-    const FVector PlanarHandleCenter = (InUpDirection + InSideDirection) * (LocalStyle.OffsetFromOrigin) * SizeCoeff;
+	const float PlanarSize = LocalStyle.Size * LocalStyle.SizeMultiplier;
+
+	// Prevent the handles from being centered (or negative)
+	const float MinOffsetFromOrigin = PlanarSize * 0.5f;
+    const FVector PlanarHandleCenter = (InUpDirection + InSideDirection) * FMath::Max(MinOffsetFromOrigin, LocalStyle.OffsetFromOrigin) * SizeCoeff;
 
 	InElement->SetCenter(PlanarHandleCenter);
-
-	const float SideSize = LocalStyle.Size * LocalStyle.SizeMultiplier;
-	InElement->SetDimensions(FVector(LocalStyle.Thickness, SideSize, SideSize) * SizeCoeff);
+	InElement->SetDimensions(FVector(LocalStyle.Thickness * LocalStyle.LineThicknessMultiplier, PlanarSize, PlanarSize) * SizeCoeff);
 
 	InElement->SetHoverVertexColor(Style.HoverColor);
 	InElement->SetInteractVertexColor(Style.InteractColor);

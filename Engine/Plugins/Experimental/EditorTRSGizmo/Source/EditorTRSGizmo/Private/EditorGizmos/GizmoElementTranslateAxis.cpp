@@ -343,7 +343,9 @@ void UGizmoElementTranslateAxis::ApplyStyle()
 
 	const float SizeCoefficient = Style.SizeCoefficient.Get(1.0f);
 
+	const float ArrowHeadRadius = Style.ArrowRadius * Style.ArrowSizeMultiplier * Style.HandleSizeMultiplier;
 	const float MinLineRadius = Style.MinLineThickness * 0.5f;
+	const float MaxLineRadius = ArrowHeadRadius; // Prevents the line radius becoming larger than and overshooting the axis "head"
 	const float LineRadius = Style.LineThickness * 0.5f;
 
 	// Primary Arrow Element
@@ -353,9 +355,9 @@ void UGizmoElementTranslateAxis::ApplyStyle()
 		ArrowElement->SetDirection(ForwardDirection);
 		ArrowElement->SetSideDirection(SideDirection);
 		ArrowElement->SetBodyLength(Style.AxisLength * Style.AxisLengthMultiplier * SizeCoefficient);
-		ArrowElement->SetBodyRadius(FMath::Max(MinLineRadius, LineRadius * Style.LineThicknessMultiplier) * SizeCoefficient);
+		ArrowElement->SetBodyRadius(FMath::Clamp((LineRadius * Style.LineThicknessMultiplier), MinLineRadius, MaxLineRadius) * SizeCoefficient);
 		ArrowElement->SetHeadLength(Style.ArrowHeight * Style.ArrowSizeMultiplier * Style.HandleSizeMultiplier * SizeCoefficient);
-		ArrowElement->SetHeadRadius(Style.ArrowRadius * Style.ArrowSizeMultiplier * Style.HandleSizeMultiplier * SizeCoefficient);
+		ArrowElement->SetHeadRadius(ArrowHeadRadius * SizeCoefficient);
 
 		UE::Editor::InteractiveToolsFramework::ApplyMaterialsToElement(ArrowElement, Style.Materials);
 		UE::Editor::InteractiveToolsFramework::ApplyColorsToElement(ArrowElement, Style.Colors);

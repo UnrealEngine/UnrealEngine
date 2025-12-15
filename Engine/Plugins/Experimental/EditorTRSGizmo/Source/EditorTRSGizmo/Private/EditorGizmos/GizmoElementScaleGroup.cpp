@@ -543,10 +543,14 @@ void UGizmoElementScaleGroup::ApplyStyle()
 		const FVector PositiveUpDirection = InPlanarElement->GetUpDirection().GetAbs();
 		const FVector PositiveSideDirection = InPlanarElement->GetSideDirection().GetAbs();
 
-		const FVector PlanarHandleCenter = (PositiveUpDirection + PositiveSideDirection) * (PlanarStyle.OffsetFromOrigin) * SizeCoefficient;
+		const float PlanarSize = PlanarStyle.Size * PlanarStyle.SizeMultiplier;
+
+		// Prevent the handles from being centered (or negative)
+		const float MinOffsetFromOrigin = PlanarSize * 0.5f;
+		const FVector PlanarHandleCenter = (PositiveUpDirection + PositiveSideDirection) * FMath::Max(MinOffsetFromOrigin, PlanarStyle.OffsetFromOrigin) * SizeCoefficient;
 
 		InPlanarElement->SetCenter(PlanarHandleCenter);
-		InPlanarElement->SetDimensions(FVector(PlanarStyle.Thickness, PlanarStyle.Size * PlanarStyle.SizeMultiplier, PlanarStyle.Size * PlanarStyle.SizeMultiplier) * SizeCoefficient);
+		InPlanarElement->SetDimensions(FVector(PlanarStyle.Thickness * PlanarStyle.LineThicknessMultiplier, PlanarSize, PlanarSize) * SizeCoefficient);
 
 		using namespace UE::Editor::InteractiveToolsFramework;
 
@@ -565,7 +569,7 @@ void UGizmoElementScaleGroup::ApplyStyle()
 
 		const float SizeCoefficient = Style.SizeCoefficient.Get(1.0f);
 
-		UniformElement->SetDimensions(FVector(Style.UniformStyle.Size, Style.UniformStyle.Size * Style.UniformStyle.SizeMultiplier, Style.UniformStyle.Size * Style.UniformStyle.SizeMultiplier) * SizeCoefficient);
+		UniformElement->SetDimensions(FVector(Style.UniformStyle.Size * Style.UniformStyle.SizeMultiplier) * SizeCoefficient);
 
 		using namespace UE::Editor::InteractiveToolsFramework;
 

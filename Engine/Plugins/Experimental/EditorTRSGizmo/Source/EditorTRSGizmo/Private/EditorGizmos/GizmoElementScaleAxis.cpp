@@ -203,9 +203,15 @@ void UGizmoElementScaleAxis::ApplyStyle()
 		return;
 	}
 
-	const float SizeCoefficient = Style.SizeCoefficient.Get(1.0f);
-
 	SetVertexColor(Style.Colors.Default.Get(GetVertexColor()));
+
+	const float SizeCoefficient = Style.SizeCoefficient.Get(1.0f);
+	
+	const float HeadSize = Style.HeadSize * Style.HandleSizeMultiplier;
+
+	const float MinLineRadius = Style.MinLineThickness * 0.5f;
+	const float MaxLineRadius = HeadSize * 0.5f; // Prevents the line radius becoming larger than and overshooting the axis "head"
+	const float LineRadius = Style.LineThickness * 0.5f;
 
 	const FVector BaseLocation = NormalDirection * Style.AxisOffsetFromCenter * SizeCoefficient;
 
@@ -215,7 +221,7 @@ void UGizmoElementScaleAxis::ApplyStyle()
 		ArrowBodyElement->SetNumSides(Style.NumSegments);
 		ArrowBodyElement->SetBase(BaseLocation);
 		ArrowBodyElement->SetHeight(GetAxisLength());
-		ArrowBodyElement->SetRadius(FMath::Max(Style.MinLineThickness * 0.5f, Style.LineThickness * 0.5f * Style.LineThicknessMultiplier) * SizeCoefficient);
+		ArrowBodyElement->SetRadius(FMath::Clamp(LineRadius * Style.LineThicknessMultiplier, MinLineRadius, MaxLineRadius) * SizeCoefficient);
 
 		UE::Editor::InteractiveToolsFramework::ApplyMaterialsToElement(ArrowBodyElement, Style.Materials);
 		UE::Editor::InteractiveToolsFramework::ApplyColorsToElement(ArrowBodyElement, Style.Colors);
@@ -230,7 +236,7 @@ void UGizmoElementScaleAxis::ApplyStyle()
 
 		ArrowHeadElement->SetNumSides(Style.NumSegments);
 		ArrowHeadElement->SetSideDirection(SideDirection);
-		ArrowHeadElement->SetLength(Style.HeadSize * Style.HandleSizeMultiplier * SizeCoefficient);
+		ArrowHeadElement->SetLength(HeadSize * SizeCoefficient);
 
 		UE::Editor::InteractiveToolsFramework::ApplyMaterialsToElement(ArrowHeadElement, Style.Materials);
 		UE::Editor::InteractiveToolsFramework::ApplyColorsToElement(ArrowHeadElement, Style.Colors);
