@@ -2818,7 +2818,7 @@ namespace impl
 					MUTABLE_CPUPROFILER_SCOPE(UpdateSkeletalMesh_PostBeginUpdate1);
 
 					// \TODO: Bring here
-					CustomizableInstancePrivateData->BuildMaterials(OperationData, CustomizableObjectInstance);
+					CustomizableInstancePrivateData->BuildResources(OperationData, CustomizableObjectInstance);
 				}
 
 				// This used to be CustomizableObjectInstance::UpdateSkeletalMesh_PostBeginUpdate2

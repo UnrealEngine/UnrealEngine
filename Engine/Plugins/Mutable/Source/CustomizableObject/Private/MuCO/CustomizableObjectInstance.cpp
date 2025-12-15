@@ -2117,7 +2117,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		}
 	}
 
-	// None of the current meshes requires a mesh update. Continue to BuildMaterials
+	// None of the current meshes requires a mesh update. Continue to BuildResources
 	if (!bUpdateMeshes)
 	{
 		return true;
@@ -5966,9 +5966,9 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 }
 
 
-void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContextPrivate>& Context, UCustomizableObjectInstance* Public)
+void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContextPrivate>& Context, UCustomizableObjectInstance* Public)
 {
-	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildMaterials)
+	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildResources)
 
 	UCustomizableObject* CustomizableObject = Public->GetCustomizableObject();
 
@@ -6001,6 +6001,9 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 	Context->UpdateImageContext = UpdateImageContext;
 	
+	Materials.Empty();
+	Textures.Empty();
+
 	TArray<bool> RecreateRenderStateOnInstanceComponent;
 	RecreateRenderStateOnInstanceComponent.Init(false, Context->NumInstanceComponents);
 
@@ -6082,7 +6085,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 		// SurfaceId per MaterialSlotIndex
 		TArray<int32> SurfaceIdToMaterialIndex;
 
-		MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_LODLoop);
+		MUTABLE_CPUPROFILER_SCOPE(BuildResources_LODLoop);
 
 		const int32 FirstLOD = Context->bStreamMeshLODs ?
 			Context->FirstLODAvailable[ComponentName] :
@@ -6253,7 +6256,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 	// TODO: MTBL-1697 Remove after merging ConvertResources and Callbacks.
 	if (RecreateRenderStateOnInstanceComponent.Find(true) != INDEX_NONE || NotifyUpdateOnInstanceComponent.Find(true) != INDEX_NONE)
 	{
-		MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_RecreateRenderState);
+		MUTABLE_CPUPROFILER_SCOPE(BuildResources_RecreateRenderState);
 
 		for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
 		{
@@ -6311,7 +6314,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 	}
 
 	{
-		MUTABLE_CPUPROFILER_SCOPE(BuildMaterials_Exchange);
+		MUTABLE_CPUPROFILER_SCOPE(BuildResources_Exchange);
 
 		Context->Instance->GetPrivate()->LastMaterialsReuseCache = MoveTemp(Context->Instance->GetPrivate()->CurrentMaterialsReuseCache);
 		Context->Instance->GetPrivate()->LastTextureReuseCache = MoveTemp(Context->Instance->GetPrivate()->CurrentTextureReuseCache);
