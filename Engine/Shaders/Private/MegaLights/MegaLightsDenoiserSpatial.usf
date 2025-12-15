@@ -207,7 +207,6 @@ void DenoiserSpatialCS(
 				float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
 				uint2 RandomSeed = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).xy;
 
-				UNROLL_N(2)
 				for (uint NeighborIndex = 0; NeighborIndex < NumSamples; ++NeighborIndex)
 				{
 					float2 NeighborOffsetInRect = Hammersley16(NeighborIndex, NumSamples, RandomSeed);
