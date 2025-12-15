@@ -141,6 +141,28 @@ namespace uba
 		return true;
 	}
 
+	bool WriteFile(Logger& logger, const tchar* fileName, FileHandle fileHandle, const void* b, u64 bufferLen)
+	{
+		auto& stats = KernelStats::GetCurrent();
+		ExtendedTimerScope ts(stats.writeFile);
+		const u8* buffer = (const u8*)b;
+		u64 writeLeft = bufferLen;
+		while (writeLeft)
+		{
+#if PLATFORM_WINDOWS
+			DWORD written = 0;
+			if (!::WriteFile(asHANDLE(fileHandle), buffer, (DWORD)writeLeft, &written, NULL))
+				return logger.Error(TC("ERROR WriteFile failed writing to file %s (%s)"), fileName, LastErrorToText().data);
+#else
+			auto written = write(asFileDescriptor(fileHandle), buffer, writeLeft);
+			if (written == -1)
+				return false;
+#endif
+			writeLeft -= written;
+		}
+		return true;
+	}
+
 	UBA_NOINLINE bool ReportOpenFileError(Logger& logger, const tchar* fileName, u32 lastError) // To prevent stack usage
 	{
 		StringBuffer<4096> additionalInfo;
@@ -373,7 +395,8 @@ namespace uba
 			return logger.Error(TC("SetFileInformationByHandle failed on %s (%s)"), fileName, LastErrorToText().data);
 		return true;
 #else
-		UBA_ASSERTF(false, TC("SetEndOfFile not implemented"));
+		if (ftruncate(asFileDescriptor(handle), size) == -1)
+			return logger.Error(TC("ftruncate failed on %s (%s)"), fileName, LastErrorToText().data);
 		return false;
 #endif
 	}
@@ -553,6 +576,8 @@ namespace uba
 			flags |= O_CREAT | O_TRUNC;
 		else if (createDisp == OPEN_EXISTING)
 			flags = O_NONBLOCK;
+		else if (createDisp == CREATE_NEW)
+			flags |= O_CREAT | O_EXCL;
 		else
 			UBA_ASSERTF(false, TC("CreateFileW create disposition %u not supported"), createDisp);
 
@@ -580,6 +605,12 @@ namespace uba
 				return (FileHandle)fd;
 			close(fd);
 			SetLastError(ERROR_ACCESS_DENIED);
+			return InvalidFileHandle;
+		}
+
+		if (errno == EEXIST)
+		{
+			SetLastError(ERROR_FILE_EXISTS);
 			return InvalidFileHandle;
 		}
 
