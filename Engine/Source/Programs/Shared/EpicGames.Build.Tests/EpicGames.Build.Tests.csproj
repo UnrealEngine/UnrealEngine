@@ -1,29 +1,7 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\UnrealEngine.csproj.props" />
-  
+﻿<Project Sdk="Microsoft.NET.Sdk">  
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
-    <!-- Configurations are required to be in the project itself despite being declared in UnrealEngine.csproj.props due to
-      a reported Mac-specific issue with project generation. -->
-    <Configuration Condition=" '$(Configuration)' == '' ">Development</Configuration>
-    <Configurations>Debug;Release;Development;Analyze</Configurations>
-    <OutputType>Library</OutputType>
-    <Nullable>enable</Nullable>
-    <IsPackable>false</IsPackable>
-    <NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
-    <PackageReference Include="MSTest.TestAdapter" Version="3.6.4">
-      <TreatAsUsed>true</TreatAsUsed>
-    </PackageReference>
-    <PackageReference Include="MSTest.TestFramework" Version="3.6.4" />
-    <PackageReference Include="coverlet.collector" Version="6.0.4">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
-  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\EpicGames.Build\EpicGames.Build.csproj" />

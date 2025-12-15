@@ -1,37 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <Import Project="..\UnrealEngine.csproj.props" />
-
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
-    <Configuration Condition=" '$(Configuration)' == '' ">Development</Configuration>
-    <OutputType>Library</OutputType>
-    <Deterministic>true</Deterministic>
-    <RootNamespace>EpicGames.Perforce.Fixture</RootNamespace>
-    <GenerateAssemblyCompanyAttribute>false</GenerateAssemblyCompanyAttribute>
-    <GenerateAssemblyInformationalVersionAttribute>false</GenerateAssemblyInformationalVersionAttribute>
-    <GenerateAssemblyProductAttribute>false</GenerateAssemblyProductAttribute>
-    <GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>
-    <GenerateAssemblyFileVersionAttribute>false</GenerateAssemblyFileVersionAttribute>
-    <Configurations>Debug;Release;Development;Analyze</Configurations>
-    <IsPackable>false</IsPackable>
-    <Nullable>enable</Nullable>
-    <NoWarn>$(NoWarn);1591</NoWarn>
     <StartupObject>EpicGames.Perforce.Fixture.Program</StartupObject>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);1591</NoWarn>
   </PropertyGroup>
-
-  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Analyze|AnyCPU' ">
-    <RunAnalyzersDuringBuild>True</RunAnalyzersDuringBuild>
-    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <EnforceCodeStyleInBuild>True</EnforceCodeStyleInBuild>
-    <GenerateDocumentationFile>True</GenerateDocumentationFile>
-    <DocumentationFile></DocumentationFile>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <Compile Include="..\..\Shared\MetaData.cs">
-      <Link>Properties\MetaData.cs</Link>
-    </Compile>
-  </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="snapshot.json" />
