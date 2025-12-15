@@ -239,7 +239,7 @@ FString FSandboxSystemModel::GetActiveSandboxName() const
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 	ISandboxInstance* Instance = Module.GetSandboxManager().GetActiveSandboxInstance();
-	return Instance && IsOwnedBySandboxedEditing(Instance->GetInitialMetaData()) ? Instance->GetInitialMetaData().Name : FString();
+	return Instance && CanBeShownBySandboxedEditing(Instance->GetInitialMetaData()) ? Instance->GetInitialMetaData().Name : FString();
 }
 
 bool FSandboxSystemModel::HasActiveSandbox() const
@@ -256,7 +256,7 @@ void FSandboxSystemModel::ForEachSandbox(TFunctionRef<void(const FSandboxInfo& I
 	Repository.ForEachSandbox([&InProcess](const FString& InRootPath, const FSandboxMetaInfo& MetaInfo)
 	{
 		const FFileSandboxCore_SandboxMetaData& MetaData = MetaInfo.UserMetaData;
-		if (IsOwnedBySandboxedEditing(MetaData))
+		if (CanBeShownBySandboxedEditing(MetaData))
 		{
 			InProcess(FSandboxInfo(MetaData.Name, MetaData.Description, InRootPath, GetLastModified(InRootPath), MetaInfo.VersionInfo.EngineVersion));
 		}
@@ -281,7 +281,7 @@ TOptional<FSandboxInfo> FSandboxSystemModel::GetSandboxInfo(const FString& InSan
 	Repository.ReadMetaData(InSandboxRoot, [&InSandboxRoot, &Result](const FSandboxMetaInfo& MetaInfo)
 	{
 		const FFileSandboxCore_SandboxMetaData& MetaData = MetaInfo.UserMetaData;
-		if (IsOwnedBySandboxedEditing(MetaData))
+		if (CanBeShownBySandboxedEditing(MetaData))
 		{
 			Result.Emplace(MetaData.Name, MetaData.Description, InSandboxRoot, MetaInfo.LastModified, MetaInfo.VersionInfo.EngineVersion);
 		}
@@ -296,7 +296,7 @@ void FSandboxSystemModel::SetDescription(const FString& InSandboxRoot, const FSt
 	ISandboxRepository& Repository = Module.GetDefaultSandboxRepository();
 	Repository.ReadMetaData(InSandboxRoot, [&InSandboxRoot, &InDescription](const FSandboxMetaInfo& MetaInfo)
 	{
-		if (IsOwnedBySandboxedEditing(MetaInfo.UserMetaData))
+		if (CanBeShownBySandboxedEditing(MetaInfo.UserMetaData))
 		{
 			FFileSandboxCore_SandboxMetaData MetaData = MetaInfo.UserMetaData;
 			MetaData.Description = InDescription;

@@ -2,7 +2,9 @@
 
 #include "FileSandboxCoreModule.h"
 
+#include "Misc/CoreDelegates.h"
 #include "Repository/NaiveSandboxRepository.h"
+#include "Utils/CommandLineUtils.h"
 #include "Utils/SandboxDirectoryUtils.h"
 
 #if UE_SANDBOX_WITH_DIRECTORY_WATCHER
@@ -20,6 +22,8 @@ void FFileSandboxCoreModule::StartupModule()
 #else
 	DefaultRepository = MakeUnique<FNaiveSandboxRepository>(GetBaseSandboxDirectory(), *SandboxManager);
 #endif
+	
+	RegisterStartupCommandLineDelegate();
 }
 
 void FFileSandboxCoreModule::ShutdownModule()

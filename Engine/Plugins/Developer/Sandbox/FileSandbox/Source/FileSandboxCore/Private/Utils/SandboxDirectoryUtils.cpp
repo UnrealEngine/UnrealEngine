@@ -2,12 +2,14 @@
 
 #include "Utils/SandboxDirectoryUtils.h"
 
+#include "CommandLineUtils.h"
 #include "Data/ManifestData.h"
 #include "Data/SandboxMetaData.h"
 #include "Data/VersionInfo.h"
 #include "HAL/PlatformFileManager.h"
 #include "JsonObjectConverter.h"
 #include "LogFileSandbox.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "SandboxFileUtils.h"
@@ -20,7 +22,10 @@ namespace UE::FileSandboxCore
 {
 FString GetBaseSandboxDirectory()
 {
-	return FPaths::ProjectIntermediateDir() / TEXT("Sandboxes");
+	const FString CommandLineOverride = ParseDefaultSandboxDirectory();
+	return CommandLineOverride.IsEmpty() 
+		? FPaths::ProjectIntermediateDir() / TEXT("Sandboxes")
+		: CommandLineOverride;
 }
 	
 void ForEachSandbox(

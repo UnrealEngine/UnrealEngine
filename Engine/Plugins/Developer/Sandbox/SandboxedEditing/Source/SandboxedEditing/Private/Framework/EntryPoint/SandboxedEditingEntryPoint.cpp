@@ -23,7 +23,7 @@ FText FSandboxedEditingEntryPoint::GetEntryPointLabel() const
 
 bool FSandboxedEditingEntryPoint::OwnsSandbox(const FileSandboxCore::ISandboxInstance& InSandbox) const
 {
-	return IsOwnedBySandboxedEditing(InSandbox.GetInitialMetaData());
+	return CanBeShownBySandboxedEditing(InSandbox.GetInitialMetaData());
 }
 }
 
