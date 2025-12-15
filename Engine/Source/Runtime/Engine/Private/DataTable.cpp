@@ -428,7 +428,7 @@ EDataValidationResult UDataTable::IsDataValid(FDataValidationContext& Context) c
 
 	if (RowStruct && RowStruct->IsChildOf(FTableRowBase::StaticStruct()))
 	{
-		FDataValidationContext RowContext(Context.WasAssetLoadedForValidation(), Context.GetValidationUsecase(), Context.GetAssociatedExternalObjects());
+		FDataValidationContext RowContext(Context.WasAssetLoadedForValidation(), Context.GetValidationUsecase(), Context.GetAssociatedExternalObjects(), Context.GetMessageLogName());
 		int32 LastNumIssues = 0;
 		for (const TPair<FName, uint8*>& TableRowPair : RowMap)
 		{

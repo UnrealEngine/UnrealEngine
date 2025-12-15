@@ -13,8 +13,6 @@
 namespace UE::DataValidation
 {
 
-const FName MessageLogName("AssetCheck");
-
 void AddAssetValidationMessages(
     FMessageLog& Log,
     const FDataValidationContext& ValidationContext)

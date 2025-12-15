@@ -3409,9 +3409,7 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 			AssetRegistry->GetAssetsByPath(*ExternalActorsPathForWorld, ExternalObjects, /*bRecursive*/true, /*bIncludeOnlyOnDiskAssets*/true);
 		}
 
-		static const FName NAME_AssetCheck = "AssetCheck";
-
-		FMessageLogScopedOverride AssetCheckLogOverride(NAME_AssetCheck);
+		FMessageLogScopedOverride AssetCheckLogOverride(UE::DataValidation::MessageLogName);
 		if (bLogErrorsAsWarnings)
 		{
 			AssetCheckLogOverride.RemapMessageSeverity(EMessageSeverity::Error, EMessageSeverity::Warning);

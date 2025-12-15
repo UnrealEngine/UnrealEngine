@@ -8,6 +8,11 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataValidation)
 
+namespace UE::DataValidation
+{
+	const FName MessageLogName("AssetCheck");
+}
+
 EDataValidationResult CombineDataValidationResults(EDataValidationResult Result1, EDataValidationResult Result2)
 {
 	/**

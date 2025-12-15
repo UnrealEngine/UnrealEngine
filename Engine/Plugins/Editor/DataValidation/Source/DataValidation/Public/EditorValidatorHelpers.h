@@ -22,9 +22,7 @@ namespace EMessageSeverity
 }
 
 namespace UE::DataValidation
-{
-    extern DATAVALIDATION_API const FName MessageLogName; 
-    
+{    
     // Utility to capture log messages from all threads during data validation so they can be filtered
     // and passed as validation errors if desired.
     struct FLogMessageGathererImpl;

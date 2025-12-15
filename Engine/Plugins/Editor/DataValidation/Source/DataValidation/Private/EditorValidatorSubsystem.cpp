@@ -565,7 +565,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	
 	// Add any packages which contain those external objects to be validated
 	{
-		FDataValidationContext ValidationContext(false, InSettings.ValidationUsecase, {});
+		FDataValidationContext ValidationContext(false, InSettings.ValidationUsecase, {}, InSettings.MessageLogName);
 		OutResults.NumExternalObjects = 0;
 		for (auto It = AssetsToExternalObjects.CreateIterator(); It; ++It)
 		{
@@ -658,7 +658,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			ValidationExternalObjects = *ValidationExternalObjectsPtr;
 		}
 
-		FDataValidationContext ValidationContext(false, InSettings.ValidationUsecase, ValidationExternalObjects);
+		FDataValidationContext ValidationContext(false, InSettings.ValidationUsecase, ValidationExternalObjects, InSettings.MessageLogName);
 		EDataValidationResult AssetResult = EDataValidationResult::NotValidated;
 		if (!LoadedAsset)
 		{
@@ -1141,7 +1141,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 
 		FValidateAssetsDetails& Details = OutResults.AssetsDetails.FindOrAdd(Changelist->GetPathName());
 		{
-			FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}); // No associated objects for changelist
+			FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}, Settings.MessageLogName); // No associated objects for changelist
 			Details.Result = IsObjectValidWithContext(Changelist, ValidationContext);
 			UE::DataValidation::AddAssetValidationMessages(DataValidationLog, ValidationContext);
 			ValidationContext.SplitIssues(Details.ValidationWarnings, Details.ValidationErrors);
@@ -1153,7 +1153,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 	TSet<FAssetData> AssetsToValidate;	
 	for (UDataValidationChangelist* Changelist : Changelists)
 	{
-		FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}); // No associated objects for changelist
+		FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}, Settings.MessageLogName); // No associated objects for changelist
 		GatherAssetsToValidateFromChangelist(Changelist, Settings, AssetsToValidate, ValidationContext, OutResults);
 		UE::DataValidation::AddAssetValidationMessages(DataValidationLog, ValidationContext);
 		DataValidationLog.Flush();
@@ -1161,7 +1161,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 
 	// Filter out assets that we don't want to validate
 	{
-		FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}); 
+		FDataValidationContext ValidationContext(false, Settings.ValidationUsecase, {}, Settings.MessageLogName);
 		for (auto It = AssetsToValidate.CreateIterator(); It; ++It)
 		{
 			if (!ShouldValidateAsset(*It, Settings, ValidationContext))
