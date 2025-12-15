@@ -2,10 +2,9 @@
 
 #pragma once
 
-#include "UbaFileMapping.h"
-#include "UbaLogger.h"
 #include "UbaProcessStats.h"
 #include "UbaThread.h"
+#include "UbaTraceChannel.h"
 #include "UbaWorkManager.h"
 
 namespace uba
@@ -14,24 +13,6 @@ namespace uba
 
 	struct ProcessLogLine;
 	struct ProcessStats;
-
-	class TraceChannel
-	{
-	public:
-		TraceChannel(Logger& logger);
-		~TraceChannel();
-
-		bool Init(const tchar* channelName = TC("Default"));
-		void Deinit();
-		bool Write(const tchar* traceName, const tchar* ifMatching = nullptr);
-		bool Read(StringBufferBase& outTraceName);
-		bool IsInitialized();
-
-		Logger& m_logger;
-		MutexHandle m_mutex = InvalidMutexHandle;
-		FileMappingHandle m_memHandle;
-		void* m_mem = nullptr;
-	};
 
 	#define UBA_TRACE_TYPES \
 		UBA_TRACE_TYPE(SessionAdded) \

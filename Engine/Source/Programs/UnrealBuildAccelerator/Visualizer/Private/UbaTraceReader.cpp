@@ -272,7 +272,17 @@ namespace uba
 		if (*namedTrace && m_namedTrace != namedTrace)
 		{
 #if PLATFORM_WINDOWS
+			u64 traceCapacity = 0;
 			m_memoryHandle.mh = ::OpenFileMappingW(PAGE_READWRITE, false, namedTrace);
+#else
+			u64 traceCapacity = 128 * 1024 * 1024;
+			int oflags = O_RDONLY | O_NOFOLLOW;
+			m_memoryHandle.shmFd = shm_open(namedTrace, oflags, S_IRUSR | S_IWUSR);
+
+			// We don't want to unlink
+			//if (m_memoryHandle.shmFd != -1)
+			//	m_memoryHandle.uid = atoi(strchr(namedTrace, '_') + 1);
+			//printf("%s: %i\n", namedTrace, m_memoryHandle.shmFd);
 #endif
 
 			if (!m_memoryHandle.IsValid())
@@ -281,9 +291,13 @@ namespace uba
 					m_logger.Error(TC("OpenFileMappingW - Failed to open file mapping %s (%s)"), namedTrace, LastErrorToText().data);
 				return false;
 			}
-			m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_READ, 0, 0);
+			m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_READ, 0, traceCapacity);
 			if (!m_memoryBegin)
+			{
+				if (!silentFail)
+					m_logger.Error(TC("MapViewOfFile - Failed to map file mapping %s (%s)"), namedTrace, LastErrorToText().data);
 				return false;
+			}
 		}
 
 		m_namedTrace = namedTrace;
@@ -1531,12 +1545,15 @@ namespace uba
 	void TraceReader::Unmap()
 	{
 #if PLATFORM_WINDOWS
+		u64 unmapSize = 0;
 		if (m_hostProcess)
 			CloseHandle(m_hostProcess);
 		m_hostProcess = 0;
+#else
+		u64 unmapSize = 128 * 1024 * 1024;
 #endif
 		if (m_memoryBegin)
-			UnmapViewOfFile(m_logger, m_memoryBegin, 0, TC("TraceReader"));
+			UnmapViewOfFile(m_logger, m_memoryBegin, unmapSize, TC("TraceReader"));
 		m_memoryBegin = nullptr;
 		if (m_memoryHandle.IsValid())
 			CloseFileMapping(m_logger, m_memoryHandle, TC("TraceReader"));

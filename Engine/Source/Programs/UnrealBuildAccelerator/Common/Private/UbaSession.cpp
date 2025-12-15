@@ -1987,7 +1987,7 @@ namespace uba
 				u64 traceReserveSize = info.traceReserveSizeMb * 1024 * 1024;
 				if (m_detailedTrace)
 					traceReserveSize *= 2;
-				m_trace.StartWriteAndThread(IsWindows ? traceName.data : nullptr, traceReserveSize, true); // non-windows named shared memory not implemented (only needed for UbaVisualizer which you can't run on linux either way)
+				m_trace.StartWriteAndThread(traceName.data, traceReserveSize, true);
 			}
 		}
 

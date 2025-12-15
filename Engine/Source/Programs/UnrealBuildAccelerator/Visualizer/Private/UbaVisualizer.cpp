@@ -200,7 +200,7 @@ namespace uba
 		out.Clear();
 		out.Append(TC("UbaVisualizer"));
 		#if UBA_DEBUG
-		out.Append(TC(L" (DEBUG)"));
+		out.Append(TC(" (DEBUG)"));
 		#endif
 		out.Append(TC(" - "));
 		return out;

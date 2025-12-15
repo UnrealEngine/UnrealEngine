@@ -5,14 +5,11 @@
 #include "UbaProcessHandle.h"
 #include "UbaStats.h"
 
-#if PLATFORM_WINDOWS
-#include <tlhelp32.h>
-#include <psapi.h>
-#endif
-
 namespace uba
 {
 	constexpr u64 TraceMessageMaxSize = 256 * 1024;
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	Trace::Trace(LogWriter& logWriter)
 	:	m_logger(logWriter)
@@ -145,6 +142,12 @@ namespace uba
 
 		if (namedTrace)
 		{
+			#if !PLATFORM_WINDOWS
+			StringBuffer<64> uidName;
+			GetMappingHandleName(uidName, m_memoryHandle.uid);
+			namedTrace = uidName.data;
+			#endif
+
 			m_namedTrace = namedTrace;
 			if (channelName && *channelName && m_channel.Init(channelName))
 				m_channel.Write(namedTrace);
@@ -716,161 +719,5 @@ namespace uba
 			writer.Write7BitEncoded(items[i]);
 	}
 
-	TraceChannel::TraceChannel(Logger& logger) : m_logger(logger)
-	{
-	}
-
-	bool TraceChannel::Init(const tchar* channelName)
-	{
-		#if PLATFORM_WINDOWS
-		StringBuffer<245> channelMutex;
-		channelMutex.Append(TCV("Uba")).Append(channelName).Append(TCV("Channel"));
-		m_memHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, 256, channelName, TC("TraceChannel"));
-		if (!m_memHandle.IsValid())
-		{
-			m_logger.Error(TC("Failed to create file mapping %s for trace channel (%s)"), channelName, LastErrorToText().data);
-			return false;
-		}
-		bool isCreator = GetLastError() != ERROR_ALREADY_EXISTS;
-
-		auto mhg = MakeGuard([&]() { CloseFileMapping(m_logger, m_memHandle, TC("TraceChannel")); m_memHandle = {}; });
-
-		m_mem = MapViewOfFile(m_logger, m_memHandle, FILE_MAP_WRITE, 0, 256);
-		if (!m_mem)
-		{
-			m_logger.Error(TC("Failed to map file mapping for uba trace channel"));
-			return false;
-		}
-
-		if (isCreator)
-			*(tchar*)m_mem = 0;
-
-		auto mg = MakeGuard([&]() { UnmapViewOfFile(m_logger, m_mem, 256, channelMutex.data); m_mem = nullptr; });
-
-		channelMutex.Append(channelName).Append(TCV("Mutex"));
-		m_mutex = CreateMutexW(false, channelMutex.data);
-		if (m_mutex == InvalidMutexHandle)
-			return false;
-
-		mg.Cancel();
-		mhg.Cancel();
-		#endif
-		return true;
-	}
-
-	void TraceChannel::Deinit()
-	{
-		#if PLATFORM_WINDOWS
-		if (m_mem)
-			UnmapViewOfFile(m_logger, m_mem, 256, TC("TraceChannel"));
-		if (m_memHandle.IsValid())
-			CloseFileMapping(m_logger, m_memHandle, TC("TraceChannel"));
-		if (m_mutex != InvalidMutexHandle)
-			CloseMutex(m_mutex);
-		m_mem = nullptr;
-		m_memHandle = {};
-		m_mutex = InvalidMutexHandle;
-		#endif
-	}
-
-	TraceChannel::~TraceChannel()
-	{
-		Deinit();
-	}
-
-	bool TraceChannel::Write(const tchar* traceName, const tchar* ifMatching)
-	{
-		#if PLATFORM_WINDOWS
-		WaitForSingleObject((HANDLE)m_mutex, INFINITE);
-		auto g = MakeGuard([this]() { ReleaseMutex(m_mutex); });
-		if (ifMatching)
-			if (!Equals((tchar*)m_mem, ifMatching))
-				return true;
-		TStrcpy_s((tchar*)m_mem, 256, traceName);
-		#endif
-		return true;
-	}
-
-	bool TraceChannel::Read(StringBufferBase& outTraceName)
-	{
-		#if PLATFORM_WINDOWS
-		WaitForSingleObject((HANDLE)m_mutex, INFINITE);
-		outTraceName.Append((tchar*)m_mem);
-		ReleaseMutex(m_mutex);
-		#endif
-		return true;
-	}
-
-	bool TraceChannel::IsInitialized()
-	{
-		return m_mutex != InvalidMutexHandle;
-	}
-
-	static OwnerInfo InternalGetOwnerInfo()
-	{
-		static tchar buffer[260];
-		*buffer = 0;
-
-		OwnerInfo info { buffer, 0 };
-
-		StringBuffer<32> ownerPidStr;
-		ownerPidStr.count = GetEnvironmentVariableW(TC("UBA_OWNER_PID"), ownerPidStr.data, ownerPidStr.capacity);
-		if (ownerPidStr.count)
-		{
-			GetEnvironmentVariableW(TC("UBA_OWNER_ID"), buffer, sizeof_array(buffer));
-			ownerPidStr.Parse(info.pid);
-			return info;
-		}
-
-		#if PLATFORM_WINDOWS
-		HANDLE snapshotHandle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-		if (snapshotHandle == INVALID_HANDLE_VALUE)
-			return info;
-
-		PROCESSENTRY32 pe = { 0 };
-		pe.dwSize = sizeof(PROCESSENTRY32);
-		UnorderedMap<u32, u32> pidToParent;
-		if (Process32First(snapshotHandle, &pe))
-		{
-			do
-			{
-				pidToParent[pe.th32ProcessID] = pe.th32ParentProcessID;
-			}
-			while (Process32Next(snapshotHandle, &pe));
-		}
-		CloseHandle(snapshotHandle);
-
-		u32 pid = ::GetCurrentProcessId();
-		while (true)
-		{
-			auto findIt = pidToParent.find(pid);
-			if (findIt == pidToParent.end())
-				break;
-			pid = findIt->second;
-			pidToParent.erase(findIt);
-
-			HANDLE parentHandle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
-			if (parentHandle == NULL)
-				break;
-			tchar moduleName[260];
-			DWORD len = GetModuleFileNameExW(parentHandle, 0, moduleName, MAX_PATH);
-			CloseHandle(parentHandle);
-			if (!len)
-				break;
-			if (!Contains(moduleName, L"devenv.exe"))
-				continue;
-			TStrcpy_s(buffer, MAX_PATH, L"vs");
-			info.pid = pid;
-			break;
-		}
-		#endif
-
-		return info;
-	}
-
-	const OwnerInfo& GetOwnerInfo()
-	{
-		static OwnerInfo info = InternalGetOwnerInfo();
-		return info;
-	}
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 }
