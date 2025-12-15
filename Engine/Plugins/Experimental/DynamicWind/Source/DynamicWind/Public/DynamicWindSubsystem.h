@@ -34,7 +34,14 @@ public:
 	DYNAMICWIND_API void UpdateWindParameters(const FDynamicWindParameters& Parameters);
 
 private:
+	void CreateTransformProvider(UWorld& World);
+	void ReleaseTransformProvider();
+
 	using FTransformProviderPtr = TSharedPtr<FDynamicWindTransformProvider, ESPMode::ThreadSafe>;
 
 	FTransformProviderPtr TransformProvider;
+#if WITH_EDITORONLY_DATA
+	FDelegateHandle OnPreRecreateScene;
+	FDelegateHandle OnPostRecreateScene;
+#endif
 };

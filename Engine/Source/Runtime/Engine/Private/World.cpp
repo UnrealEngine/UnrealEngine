@@ -782,6 +782,8 @@ FWorldDelegates::FWorldPreRenameEvent FWorldDelegates::OnPreWorldRename;
 FWorldDelegates::FWorldPostRenameEvent FWorldDelegates::OnPostWorldRename;
 FWorldDelegates::FWorldCurrentLevelChangedEvent FWorldDelegates::OnCurrentLevelChanged;
 FWorldDelegates::FWorldCollectSaveReferencesEvent FWorldDelegates::OnCollectSaveReferences;
+FWorldDelegates::FWorldEvent FWorldDelegates::OnPreRecreateScene;
+FWorldDelegates::FWorldEvent FWorldDelegates::OnPostRecreateScene;
 #endif // WITH_EDITOR
 FWorldDelegates::FWorldPostDuplicateEvent FWorldDelegates::OnPostDuplicate;
 FWorldDelegates::FWorldCleanupEvent FWorldDelegates::OnWorldCleanup;
@@ -10045,6 +10047,9 @@ void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcas
 	if (Scene)
 	{
 		ensure(InFeatureLevel == GetFeatureLevel());
+
+		FWorldDelegates::OnPreRecreateScene.Broadcast(this);
+
 		for (ULevel* Level : Levels)
 		{
 			Level->ReleaseRenderingResources();
@@ -10076,6 +10081,8 @@ void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcas
 			Level->PrecomputedVisibilityHandler.UpdateScene(Scene);
 			Level->PrecomputedVolumeDistanceField.UpdateScene(Scene);
 		}
+
+		FWorldDelegates::OnPostRecreateScene.Broadcast(this);
 	}
 }
 

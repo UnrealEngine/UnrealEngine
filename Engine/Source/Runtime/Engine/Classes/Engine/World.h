@@ -4459,6 +4459,9 @@ public:
 	// Callback to add references when Serialize is called during SavePackage
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FWorldCollectSaveReferencesEvent, UWorld*, FArchive&);
 	static UE_API FWorldCollectSaveReferencesEvent OnCollectSaveReferences;
+
+	static UE_API FWorldEvent OnPreRecreateScene;
+	static UE_API FWorldEvent OnPostRecreateScene;
 #endif // WITH_EDITOR
 
 	// Post duplication event.

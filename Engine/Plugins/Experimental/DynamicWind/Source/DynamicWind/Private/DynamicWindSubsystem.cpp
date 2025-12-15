@@ -42,39 +42,47 @@ void UDynamicWindSubsystem::PostInitialize()
 
 	if (UWorld* World = GetWorld())
 	{
-		if (FSceneInterface* Scene = World->Scene)
-		{
-			if (FScene* RenderScene = Scene->GetRenderScene())
-			{
-				TransformProvider = MakeShared<FDynamicWindTransformProvider, ESPMode::ThreadSafe>(*RenderScene);
+		CreateTransformProvider(*World);
+	}
 
-				// Transform provider must be registered on the render thread
-				ENQUEUE_RENDER_COMMAND(RegisterDynamicWindProvider)
-				(
-					[ProviderToRegister = TransformProvider](FRHICommandListImmediate&)
-					{
-						ProviderToRegister->Register();
-					}
-				);
+#if WITH_EDITOR
+	OnPreRecreateScene = FWorldDelegates::OnPreRecreateScene.AddLambda(
+		[this](UWorld* World)
+		{
+			if (World == GetWorld())
+			{
+				ReleaseTransformProvider();
 			}
 		}
-	}
+	);
+	OnPostRecreateScene = FWorldDelegates::OnPostRecreateScene.AddLambda(
+		[this](UWorld* World)
+		{
+			if (World == GetWorld())
+			{
+				CreateTransformProvider(*World);
+			}
+		}
+	);
+#endif // WITH_EDITOR
 }
 
 void UDynamicWindSubsystem::PreDeinitialize()
 {
-	if (TransformProvider.IsValid())
+	ReleaseTransformProvider();
+
+#if WITH_EDITOR
+	if (OnPreRecreateScene.IsValid())
 	{
-		// Transform provider must be unregistered and destroyed on the render thread
-		ENQUEUE_RENDER_COMMAND(UnregisterAndDestroyDynamicWindProvider)
-		(
-			[ProviderToDestroy = MoveTemp(TransformProvider)](FRHICommandListImmediate&) mutable
-			{
-				ProviderToDestroy->Unregister();
-				ProviderToDestroy.Reset(); // should be the last reference out
-			}
-		);
+		FWorldDelegates::OnPreRecreateScene.Remove(OnPreRecreateScene);
+		OnPreRecreateScene.Reset();
 	}
+	if (OnPostRecreateScene.IsValid())
+	{
+		FWorldDelegates::OnPostRecreateScene.Remove(OnPostRecreateScene);
+		OnPostRecreateScene.Reset();
+	}
+#endif // WITH_EDITOR
 
 	Super::PreDeinitialize();
 }
@@ -98,6 +106,42 @@ void UDynamicWindSubsystem::UpdateWindParameters(const FDynamicWindParameters& P
 			[WindProvider=TransformProvider, WindParameters=Parameters](FRHICommandListImmediate&) mutable
 			{
 				WindProvider->UpdateParameters(WindParameters);
+			}
+		);
+	}
+}
+
+void UDynamicWindSubsystem::CreateTransformProvider(UWorld& World)
+{
+	if (FSceneInterface* Scene = World.Scene)
+	{
+		if (FScene* RenderScene = Scene->GetRenderScene())
+		{
+			TransformProvider = MakeShared<FDynamicWindTransformProvider, ESPMode::ThreadSafe>(*RenderScene);
+
+			// Transform provider must be registered on the render thread
+			ENQUEUE_RENDER_COMMAND(RegisterDynamicWindProvider)
+			(
+				[ProviderToRegister = TransformProvider](FRHICommandListImmediate&)
+				{
+					ProviderToRegister->Register();
+				}
+			);
+		}
+	}
+}
+
+void UDynamicWindSubsystem::ReleaseTransformProvider()
+{
+	if (TransformProvider.IsValid())
+	{
+		// Transform provider must be unregistered and destroyed on the render thread
+		ENQUEUE_RENDER_COMMAND(UnregisterAndDestroyDynamicWindProvider)
+		(
+			[ProviderToDestroy = MoveTemp(TransformProvider)](FRHICommandListImmediate&) mutable
+			{
+				ProviderToDestroy->Unregister();
+				ProviderToDestroy.Reset(); // should be the last reference out
 			}
 		);
 	}
