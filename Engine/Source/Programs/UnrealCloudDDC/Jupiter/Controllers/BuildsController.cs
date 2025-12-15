@@ -70,6 +70,11 @@ namespace Jupiter.Controllers
 		private readonly IReferenceResolver _referenceResolver;
 		private readonly ILogger? _auditLogger;
 
+		/// <summary>
+		/// Constant used for access control of parts
+		/// </summary>
+		private const string BuildPartType = "parts";
+
 		public BuildsController(IRefService refService, IBlobService blobStore, IBlockStore blockStore, IBuildStore buildStore, IBlobIndex blobIndex, IReferenceResolver referenceResolver, IDiagnosticContext diagnosticContext, FormatResolver formatResolver, BufferedPayloadFactory bufferedPayloadFactory, NginxRedirectHelper nginxRedirectHelper, INamespacePolicyResolver namespacePolicyResolver, IRequestHelper requestHelper, Tracer tracer, ILogger<BuildsController> logger, IOptionsMonitor<BuildsSettings> settings)
 		{
 			_refService = refService;
@@ -195,8 +200,14 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				await foreach ((string _, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
+				await foreach ((string partName, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 				{
+					ActionResult? accessResultPart = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket, BuildPartType, partName), new[] { JupiterAclAction.WriteBuildPart });
+					if (accessResultPart != null)
+					{
+						return accessResultPart;
+					}
+
 					RefId refId = RefId.FromName($"{buildId}/{partId}");
 					try
 					{
@@ -270,6 +281,8 @@ namespace Jupiter.Controllers
 			{
 				await foreach ((string _, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 				{
+					// we do not access control updating the individual part here as it would cause inconsistencies if some parts were updated but others weren't
+
 					RefId refId = RefId.FromName($"{buildId}/{partId}");
 					await _refService.UpdateTTL(ns, bucket, refId, request.TTL);
 				}
@@ -303,6 +316,8 @@ namespace Jupiter.Controllers
 			{
 				await foreach ((string _, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 				{
+					// we do not explicitly access control the deletion of the build part, makes no sense as you can not delete just individual parts instead you delete the whole build
+
 					RefId refId = RefId.FromName($"{buildId}/{partId}");
 					await _refService.DeleteAsync(ns, bucket, refId);
 				}
@@ -360,8 +375,12 @@ namespace Jupiter.Controllers
 				newObjectWriter.BeginUniformObject("parts", CbFieldType.ObjectId | CbFieldType.HasFieldName);
 				await foreach ((string partName, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 				{
-
-					newObjectWriter.WriteObjectId(partName, partId);
+					ActionResult? accessResultPart = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket, BuildPartType, partName), new[] { JupiterAclAction.ReadBuildPart });
+					if (accessResultPart == null)
+					{
+						// only include the build part if this request has access to it
+						newObjectWriter.WriteObjectId(partName, partId);
+					}
 				}
 				newObjectWriter.EndObject(); // parts
 				newObjectWriter.EndObject(); // root
@@ -746,7 +765,9 @@ namespace Jupiter.Controllers
 				BlockContext newBlockContext = BlockContext.FromObject(newBuildObject);
 
 				async Task CopyRefAsync(NamespaceId ns, BucketId bucket, RefId oldRefId, NamespaceId targetNamespace, BucketId targetBucket, RefId newRefId, CbObjectId? buildPart = null)
-				{ 
+				{
+					// we do not explicitly access control the creation of the build part, this part already existed so we should create a full copy of it
+
 					(RefRecord refRecord, BlobContents? contents) = await _refService.GetAsync(ns, bucket, oldRefId);
 					if (contents == null)
 					{
@@ -870,7 +891,7 @@ namespace Jupiter.Controllers
 		[ProducesDefaultResponseType]
 		public async Task<IActionResult> GetBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, string partId, [FromRoute] string? format = null)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket, BuildPartType, partId), new[] { JupiterAclAction.ReadBuildPart });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -985,7 +1006,7 @@ namespace Jupiter.Controllers
 		[ProducesDefaultResponseType]
 		public async Task<IActionResult> PutBuildPartAsync(NamespaceId ns, BucketId bucket, CbObjectId buildId, CbObjectId partId, string partName)
 		{
-			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteObject });
+			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.WriteBuildPart });
 			if (accessResult != null)
 			{
 				return accessResult;
@@ -1637,11 +1658,17 @@ namespace Jupiter.Controllers
 
 			try
 			{
-				await foreach ((string _, CbObjectId foundPartId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
+				await foreach ((string partName, CbObjectId foundPartId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildId))
 				{
 					if (!CbObjectId.Equals(foundPartId, partId))
 					{
 						continue;
+					}
+
+					ActionResult? accessResultPart = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket, BuildPartType, partName), new[] { JupiterAclAction.ReadBuildPart });
+					if (accessResultPart != null)
+					{
+						return accessResultPart;
 					}
 
 					(RefRecord refRecord, BlobContents? contents)  = await _refService.GetAsync(ns, bucket, RefId.FromName($"{buildId}/{partId}"));
@@ -1710,7 +1737,6 @@ namespace Jupiter.Controllers
 #pragma warning disable IDE0060
 			CbObjectId buildId, 
 			CbObjectId partId, 
-#pragma warning restore IDE0060
 #pragma warning restore IDE0060
 			[Required] [FromBody] BuildPartStatsRequest statsRequest)
 		{

@@ -25,9 +25,20 @@ namespace Jupiter
 			Bucket = bucket;
 		}
 
+		public AccessScope(NamespaceId? ns, BucketId? bucket, string resourceType, string resourceName)
+		{
+			Namespace = ns;
+			Bucket = bucket;
+			ResourceType = resourceType;
+			ResourceName = resourceName;
+		}
+
 		public static AccessScope GlobalScope { get; } = new AccessScope(null, null);
 		public NamespaceId? Namespace { get; }
 		public BucketId? Bucket { get; }
+
+		public string? ResourceType { get; } = null;
+		public string? ResourceName { get; } = null;
 	}
 
 	public class ScopeAuthorizationHandler : AuthorizationHandler<ScopeAccessRequirement, ScopeAccessRequest>

@@ -159,6 +159,8 @@ Access to operations within UnrealCloudDDC is controlled using a set of actions:
     - ReadObject
     - WriteObject
     - DeleteObject
+    - ReadBuildPart
+    - WriteBuildPart
     - EnumerateBucket
     - DeleteBucket
     - DeleteNamespace
@@ -189,6 +191,8 @@ Example configuration that sets transaction log access for users that have acces
       - ReadObject
       - WriteObject
       - EnumerateObject
+      - ReadBuildPart
+      - WriteBuildPart
       scope:
         namespaces:
         - values: 
@@ -209,20 +213,23 @@ Example configuration that sets transaction log access for users that have acces
       - ReadObject
       - WriteObject
       - DeleteObject
+      - ReadBuildPart
+      - WriteBuildPart
       - DeleteBucket
       - DeleteNamespace
       - AdminAction
 
 ```
 If you specify multiple claims in the claims array these are ANDed together thus requiring all the claims. A claim statement like `A=B` requires claim `A` to have value `B` (or contain value `B` in the case of a array).
-You can also specify the `*` claim which grants access for any valid token no matter which claims it has, this is mostly for debug / testing scenarios and shouldnt be used for production data.
+You can also specify the `*` claim which grants access for any valid token no matter which claims it has, this is mostly for debug / testing scenarios and should not be used for production data.
 
 If you specify multiple values under namespace and/or bucket they are ORed (it matches that list of namespaces and buckets).
-Multiple statments under the namespaces and buckets directly are ANDed (all of them have to be satisfied).
+Multiple statements under the namespaces and buckets directly are ANDed (all of them have to be satisfied).
 
 You can also use the `match` and `not` values to create more advanced rules that exclude certain patterns and uses regular expressions to extract only a part of the bucket or namespace.
 
-This is an example of an advanced setup for builds that exclude access to certain platforms (in this example linux is considered a secret platform):
+This is an example of an advanced setup for builds that exclude access to certain platforms (in this example linux is considered a secret platform) as well as excluding access to a build part called "sensitive" unless 
+explicit access is granted via a seperate claim:
 
 ```
     - claims:
@@ -237,10 +244,18 @@ This is an example of an advanced setup for builds that exclude access to certai
           - "linux"
           match: .*\..*\.*\.(.*)
           not: true
+        resources:
+        # access to all parts except the sensitive part
+        - resourceType: "parts"
+          values: 
+          - "sensitive"
+          not: true
       actions:
       - ReadObject
       - WriteObject
       - EnumerateObject
+      - ReadBuildPart
+      - WriteBuildPart
 
     - claims:
       - groups=app-ddc-storage-ue-platform-linux
@@ -256,6 +271,23 @@ This is an example of an advanced setup for builds that exclude access to certai
         - values: 
           - linux
           match: .*\..*\.*\.(.*)
+
+    - claims:
+      - groups=app-ddc-storage-ue-sensitive-access
+      actions:
+      - ReadBuildPart
+      - WriteBuildPart
+      scopes:
+        namespaces:
+        - values: 
+          - ue.builds
+        buckets:
+        - values: 
+          - *
+        resources:
+        - resourceType: "parts"
+          values: 
+          - "sensitive"
 ```
 
 # Common Configuration
@@ -279,20 +311,7 @@ This is an example of how the policies for a namespace could be configured for o
 ```
 namespace:
   policies:
-    ue.ddc:
-      acls:
-      - actions: 
-        - ReadObject
-        - WriteObject
-        claims: 
-        - ExampleClaim   
     ue.oplog:
-      acls:
-      - actions: 
-        - ReadObject
-        - WriteObject
-        claims: 
-        - ExampleClaim   
       storagePool: "oplog"
       UseBlobIndexForExists: true
       GcMethod: TTL

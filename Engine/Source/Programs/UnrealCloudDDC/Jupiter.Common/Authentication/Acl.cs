@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
@@ -42,6 +43,16 @@ public enum JupiterAclAction
 	/// Access to write the transaction log
 	/// </summary>
 	WriteTransactionLog,
+
+	/// <summary>
+	/// Access to read build parts
+	/// </summary>
+	ReadBuildPart,
+
+	/// <summary>
+	/// Access to write build parts
+	/// </summary>
+	WriteBuildPart,
 
 	/// <summary>
 	/// Access to perform administrative task
@@ -236,15 +247,40 @@ public class AclPolicy
 			}
 		}
 
-		List<JupiterAclAction> allowedActions = new List<JupiterAclAction>();
+		bool requiresResourceScope = scope.ResourceType != null && scope.ResourceName != null;
 
-		if (bucketFound)
+		if (!requiresResourceScope && bucketFound)
 		{
 			// this policy match all claims and scopes, we grant the actions it contains
-			allowedActions.AddRange(Actions);
+			return Actions;
 		}
 
-		return allowedActions;
+		if (requiresResourceScope)
+		{
+			bool resourceFound = false;
+			foreach (AclResourceScopeEntry resourceScope in Scope.Resources)
+			{
+				if (string.Equals(resourceScope.ResourceType, scope.ResourceType, StringComparison.OrdinalIgnoreCase))
+				{
+					bool isMatch = resourceScope.Matches(scope.ResourceName ?? string.Empty, logger, Name);
+
+					if (isMatch)
+					{
+						logger.LogDebug("Resource scope matched for policy \'{Name}\'.", Name);
+						resourceFound = true;
+						break;
+					}
+				}
+			}
+
+			if (resourceFound)
+			{
+				return Actions;
+			}
+		}
+
+		// policy did not match
+		return Array.Empty<JupiterAclAction>();
 	}
 }
 
@@ -267,6 +303,22 @@ public class AclScope
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by the configuration system")]
 	// ReSharper disable once CollectionNeverUpdated.Global
 	public List<AclScopeEntry> Buckets { get; set; } = new List<AclScopeEntry>();
+
+	/// <summary>
+	///  List of one or more resources (by-name and type) that this policy applies to
+	/// </summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "Used by the configuration system")]
+	// ReSharper disable once CollectionNeverUpdated.Global
+	public List<AclResourceScopeEntry> Resources { get; set; } = new List<AclResourceScopeEntry>();
+}
+
+/// <summary>
+/// Potential mapping of a scope for a set of resources
+/// </summary>
+public class AclResourceScopeEntry : AclScopeEntry
+{
+	[Required]
+	public string? ResourceType { get; set; } = null;
 }
 
 /// <summary>

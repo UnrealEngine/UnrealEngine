@@ -1,5 +1,7 @@
 # Unreleased
 
+* Added `ReadBuildPart` and `WriteBuildPart` actions - these allows access control per part based on its name for builds. This allows for more sensitive parts of builds to still be distributed as the same thing but those files can be excluded from some users. This is a very advanced use case and we generally recommend to just assign Read and WriteBuildPart to everyone like you would `ReadObject` and `WriteObject` .
+
 # 1.4.0
 Noteworthy and potentially breaking changes:
 * All endpoints have been updated to use the new per-bucket authorization by default. Set the `Auth.UseLegacyConfiguration` setting to `true` to enable the legacy authentication behavior.
