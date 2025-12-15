@@ -10,24 +10,35 @@ namespace UnrealBuildTool.Rules
 	{
 		public TraceBasedDebuggersAnalysis(ReadOnlyTargetRules Target) : base(Target)
 		{
+			bAllowUETypesInNamespaces = true;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Core",
 					"CoreUObject",
+					"Engine",
 					"TraceBasedDebuggers"
 				}
 				);
 
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Slate",
-				}
-				);
-
-			bAllowUETypesInNamespaces = true;
-			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			if (Target.bBuildEditor || Target.bCompileAgainstEditor)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"EditorSubsystem",
+						"EditorWidgets",
+						"Slate",
+						"SlateCore",
+						"StatusBar",
+						"Sockets",
+						"ToolMenus",
+						"UnrealEd"
+					}
+					);
+			}
 
 			// Allow debugger trace analysis on desktop platforms
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop))

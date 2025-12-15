@@ -7,9 +7,12 @@
 #include "Containers/Ticker.h"
 #include "EngineEditorBridge.h"
 #include "Features/IModularFeatures.h"
+#if WITH_EDITOR
 #include "Framework/Notifications/NotificationManager.h"
+#endif
 #include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Trace/DataStream.h"
 #include "Trace/StoreClient.h"
@@ -93,7 +96,10 @@ private:
 
 		float ElapsedTimeSinceLastUpdate = 0.0f;
 
+#if WITH_EDITOR
 		FProgressNotificationHandle NotificationHandle;
+#endif // WITH_EDITOR
+
 		std::atomic<int32> CurrentProgress = 0;
 		FText NotificationTitle;
 	};
@@ -107,6 +113,7 @@ private:
 
 FFileDataStream::FAsyncProgressNotification::~FAsyncProgressNotification()
 {
+#if WITH_EDITOR
 	if (NotificationHandle.IsValid())
 	{
 		// FSlateNotificationManager is not thread safe, so we need to make sure this runs in the game thread
@@ -124,6 +131,7 @@ FFileDataStream::FAsyncProgressNotification::~FAsyncProgressNotification()
 				});
 		}
 	}
+#endif // WITH_EDITOR
 }
 
 void FFileDataStream::FAsyncProgressNotification::EnterProgress(const int32 InCurrentProgress)
@@ -133,6 +141,7 @@ void FFileDataStream::FAsyncProgressNotification::EnterProgress(const int32 InCu
 
 bool FFileDataStream::FAsyncProgressNotification::Tick(const float DeltaTime)
 {
+#if WITH_EDITOR
 	constexpr int32 MaxProgress = 100;
 	constexpr float TimeBetweenUpdatesSeconds = 0.5f;
 
@@ -166,6 +175,9 @@ bool FFileDataStream::FAsyncProgressNotification::Tick(const float DeltaTime)
 	}
 
 	return true;
+#else
+	return false;
+#endif // WITH_EDITOR
 }
 
 FTraceSessionsManager::FTraceSessionsManager(

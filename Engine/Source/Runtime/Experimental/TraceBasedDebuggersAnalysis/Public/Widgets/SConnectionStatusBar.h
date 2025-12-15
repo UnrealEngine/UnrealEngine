@@ -2,24 +2,30 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#if WITH_EDITOR
+
 #include "Widgets/SCompoundWidget.h"
 
-namespace Chaos::VD
+#define UE_API TRACEBASEDDEBUGGERSANALYSIS_API
+
+namespace UE::TraceBasedDebuggers
 {
+struct FRemoteSessionsManager;
 
 /**
- * Status Bar widget that provides information about active CVD connections
+ * Status Bar widget that provides information about active trace-based debugger connections
  */
 class SConnectionStatusBar : public SCompoundWidget
 {
 public:
+	SLATE_DECLARE_WIDGET_API(SConnectionStatusBar, SCompoundWidget, UE_API)
+
 	SLATE_BEGIN_ARGS(SConnectionStatusBar)
 	{
 	}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs, const FGuid& InDebuggerGuid, const TSharedRef<FRemoteSessionsManager>& InRemoteSessionManager);
 
 private:
 
@@ -31,7 +37,7 @@ private:
 	FSlateColor GetWaitingIconColor() const;
 	FSlateColor GetReadyIconColor() const;
 
-	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	void UpdateConnectionStatus(double DeltaTime);
 
@@ -44,6 +50,9 @@ private:
 		ReceivingData,
 		WaitingForData
 	};
+
+	TWeakPtr<FRemoteSessionsManager> RemoteSessionManagerWeakPtr;
+	FGuid DebuggerGuid;
 	EState State = EState::Ready;
 
 	int64 CurrentPendingBytes = 0;
@@ -52,3 +61,7 @@ private:
 };
 
 }
+
+#undef UE_API
+
+#endif // WITH_EDITOR

@@ -1,9 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SConnectionStatusBar.h"
+#include "Widgets/SConnectionStatusBar.h"
 
-#include "Chaos/ChaosVDEngineEditorBridge.h"
-#include "ChaosVDRecordingDetails.h"
+#if WITH_EDITOR
+
 #include "Components/HorizontalBox.h"
 #include "RemoteSessionsManager.h"
 #include "SessionInfo.h"
@@ -11,13 +11,21 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
 
-#define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
+#define LOCTEXT_NAMESPACE "ConnectionStatusBar"
 
-namespace Chaos::VD
+namespace UE::TraceBasedDebuggers
 {
 
-void SConnectionStatusBar::Construct(const FArguments& InArgs)
+SLATE_IMPLEMENT_WIDGET(SConnectionStatusBar)
+void SConnectionStatusBar::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
 {
+}
+
+void SConnectionStatusBar::Construct(const FArguments& InArgs, const FGuid& InDebuggerGuid, const TSharedRef<FRemoteSessionsManager>& InRemoteSessionManager)
+{
+	DebuggerGuid = InDebuggerGuid;
+	RemoteSessionManagerWeakPtr = InRemoteSessionManager;
+
 	ChildSlot
 	[
 		SNew(SHorizontalBox)
@@ -123,7 +131,7 @@ FSlateColor SConnectionStatusBar::GetDownloadIconColor() const
 
 FSlateColor SConnectionStatusBar::GetUploadingIconColor() const
 {
-	// CVD does not upload data, but if we are downloading data we want to slightly see the upload arrow
+	// The debugger does not upload data, but if we are downloading data we want to slightly see the upload arrow
 	return State == EState::ReceivingData ? FLinearColor::White.CopyWithNewOpacity(0.2f) : FLinearColor(0.0,0.0,0.0,0.0);
 }
 
@@ -160,7 +168,7 @@ void SConnectionStatusBar::UpdateConnectionStatus(double DeltaTime)
 
 	ElapsedTimeSinceLastUpdate = 0;
 
-	TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager();
+	const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin();
 	if (!RemoteSessionManager)
 	{
 		State = EState::Ready;
@@ -212,3 +220,5 @@ void SConnectionStatusBar::UpdateConnectionStatus(double DeltaTime)
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#endif // WITH_EDITOR

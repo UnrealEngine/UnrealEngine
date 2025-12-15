@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SChaosVDMainTab.h"
 
@@ -33,7 +33,7 @@
 #include "IDesktopPlatform.h"
 #include "PropertyEditorModule.h"
 #include "SChaosVDPlaybackViewport.h"
-#include "SConnectionStatusBar.h"
+#include "Widgets/SConnectionStatusBar.h"
 #include "Misc/MessageDialog.h"
 #include "StatusBarSubsystem.h"
 #include "ToolMenu.h"
@@ -265,25 +265,39 @@ void SChaosVDMainTab::ExtendMainToolbar()
 {
 	if (!RecordingControls)
 	{
-		RecordingControls = MakeShared<FChaosVDRecordingControls>(StaticCastSharedRef<SChaosVDMainTab>(AsShared()));
-		RecordingControls->Initialize();
+		if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
+		{
+			RecordingControls = MakeShared<FChaosVDRecordingControls>(StaticCastSharedRef<SChaosVDMainTab>(AsShared()), RemoteSessionManager.ToSharedRef());
+			RecordingControls->Initialize();
+		}
 	}
-	
-	RecordingControls->AddToMenu(MainToolBarName);
+
+	if (RecordingControls)
+	{
+		RecordingControls->AddToMenu(MainToolBarName);
+	}
+
 	AddSettingsMenu();
 }
 
 void SChaosVDMainTab::ExtendStatusToolbar()
 {
-	FName StatusBarToolbarID = FName(StatusBarID.ToString() + TEXT(".Toolbar"));
-
-	if (UToolMenu* StatusToolBarMenu = UToolMenus::Get()->ExtendMenu(StatusBarToolbarID))
+	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
 	{
-		FToolMenuSection& ConnectionStatusSection = StatusToolBarMenu->AddSection("ConnectionStatus");
-
-		constexpr bool bNoIndent = true;
-		constexpr bool bSearchable = false;
-		ConnectionStatusSection.AddEntry(FToolMenuEntry::InitWidget("ConnectionStatusBar", SNew(Chaos::VD::SConnectionStatusBar), FText::GetEmpty(), bNoIndent, bSearchable));
+		FName StatusBarToolbarID = FName(StatusBarID.ToString() + TEXT(".Toolbar"));
+	
+		if (UToolMenu* StatusToolBarMenu = UToolMenus::Get()->ExtendMenu(StatusBarToolbarID))
+		{
+			FToolMenuSection& ConnectionStatusSection = StatusToolBarMenu->AddSection("ConnectionStatus");
+	
+			constexpr bool bNoIndent = true;
+			constexpr bool bSearchable = false;
+			ConnectionStatusSection.AddEntry(FToolMenuEntry::InitWidget("ConnectionStatusBar"
+				, SNew(UE::TraceBasedDebuggers::SConnectionStatusBar, Chaos::VD::DebuggerGuid, RemoteSessionManager.ToSharedRef())
+				, FText::GetEmpty()
+				, bNoIndent
+				, bSearchable));
+		}
 	}
 }
 
