@@ -30,6 +30,7 @@
 #include "MovementModeStateMachine.h"
 #include "MoverSimulationTypes.h"
 #include "PBDRigidsSolver.h"
+#include "Physics/NetworkPhysicsComponent.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Physics/NetworkPhysicsComponent.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
@@ -452,9 +453,40 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 	FMoverDefaultSyncState* PostSimDefaultSyncState = OutputData.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
 	check(PostSimDefaultSyncState);
 
+	// Is this a simulated proxy replicating with any other replication mode than physics resimulation?
+	bool bIsNonResimSimProxy = false;
+	if (const FChaosMoverSimulationDefaultInputs* SimInputs = LocalSimInput.FindDataByType<FChaosMoverSimulationDefaultInputs>())
+	{
+		if (SimInputs->AsyncNetworkPhysicsComponent && SimInputs->AsyncNetworkPhysicsComponent->IsNonResimSimProxy())
+		{
+			bIsNonResimSimProxy = true;
+		}
+	}
+
 	if (Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
 	{
-		// Constraint target
+		if (!TimeStep.bIsResimulating && bIsNonResimSimProxy)
+		{
+			const float DeltaSeconds = TimeStep.StepMs * 0.001f;
+
+			// Simulated proxies that replicate with other replication modes than resimulation should act on the particle data which is set by the replication
+			PostSimDefaultSyncState->SetTransforms_WorldSpace(
+				ParticleHandle->GetX() + (ParticleHandle->GetV() * DeltaSeconds),
+				FRotator(Chaos::FRotation3::IntegrateRotationWithAngularVelocity(ParticleHandle->GetR(), ParticleHandle->GetW(), DeltaSeconds)),
+				ParticleHandle->GetV(),
+				FMath::RadiansToDegrees(ParticleHandle->GetW()));
+		}
+		else
+		{
+			// Update velocities on particle from mover simulation
+			ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace());
+			if (CharacterMode.ShouldCharacterRemainUpright())
+			{
+				ParticleHandle->SetW(FMath::DegreesToRadians(PostSimDefaultSyncState->GetAngularVelocityDegrees_WorldSpace()));
+			}
+		}
+
+		// Update constraint target
 		CharacterSimState.TargetDeltaPosition = PostSimDefaultSyncState->GetLocation_WorldSpace() - ParticleHandle->GetX();
 
 		FQuat TgtQuat = PostSimDefaultSyncState->GetOrientation_WorldSpace().Quaternion();
@@ -468,13 +500,6 @@ void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMov
 			UpDir = SimInputs->UpDir;
 		}
 		CharacterSimState.TargetDeltaFacing = AngularDisplacement.Dot(UpDir);
-
-		// Velocity
-		ParticleHandle->SetV(PostSimDefaultSyncState->GetVelocity_WorldSpace());
-		if (CharacterMode.ShouldCharacterRemainUpright())
-		{
-			ParticleHandle->SetW(FMath::DegreesToRadians(PostSimDefaultSyncState->GetAngularVelocityDegrees_WorldSpace()));
-		}
 	}
 	else
 	{
@@ -537,6 +562,14 @@ void UChaosMoverSimulation::PostSimulationTickCharacterConstraint(const IChaosCh
 		CharacterConstraintMode.UpdateConstraintSettings(Settings);
 		Settings.VerticalAxis = SimInputs->UpDir;
 		Settings.TargetHeight = CharacterConstraintMode.GetTargetHeight();
+
+		if (SimInputs->AsyncNetworkPhysicsComponent && SimInputs->AsyncNetworkPhysicsComponent->IsNonResimSimProxy())
+		{
+			Settings.RadialForceLimit = 0.0f;
+			Settings.FrictionForceLimit = 0.0f;
+			Settings.TwistTorqueLimit = 0.0f;
+			Settings.SwingTorqueLimit = 0.0f;
+		}
 	}
 
 	check(Blackboard.Get());
@@ -841,11 +874,11 @@ void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::Cha
 			if (SimInputs->AsyncNetworkPhysicsComponent && !SimInputs->AsyncNetworkPhysicsComponent->IsServer())
 			{
 				// Clear events that are outside of the resimulation window
-				const int32 LastReceivedServerFrame = SimInputs->AsyncNetworkPhysicsComponent->GetLastReceivedServerFrame();
-				if (LastReceivedServerFrame > 0)
+				const int32 LatestReceivedStateServerFrame = SimInputs->AsyncNetworkPhysicsComponent->GetLatestReceivedStateFrame() + SimInputs->AsyncNetworkPhysicsComponent->GetNetworkPhysicsTickOffset();
+				if (LatestReceivedStateServerFrame > 0)
 				{
-					ProcessedEvents.RemoveAllSwap([&LastReceivedServerFrame](const TSharedPtr<FMoverSimulationEventData> Event) {
-						return Event->Context.ServerFrame <= LastReceivedServerFrame;
+					ProcessedEvents.RemoveAllSwap([&LatestReceivedStateServerFrame](const TSharedPtr<FMoverSimulationEventData> Event) {
+						return Event->Context.ServerFrame <= LatestReceivedStateServerFrame;
 						});
 				}
 

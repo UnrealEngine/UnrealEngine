@@ -253,7 +253,10 @@ public :
 			const int32 MinFrameIndex = ClosestData(ExtractFrame, true);
 			const int32 MaxFrameIndex = ClosestData(ExtractFrame, false);
 
-			if (MinFrameIndex != INDEX_NONE && MaxFrameIndex != INDEX_NONE)
+			if (MinFrameIndex != INDEX_NONE
+				&& MaxFrameIndex != INDEX_NONE 
+				&& (MinFrameIndex != MaxFrameIndex)
+				&& (DataHistory[MinFrameIndex].LocalFrame != DataHistory[MaxFrameIndex].LocalFrame))
 			{
 				DataType& ExtractedData = *static_cast<DataType*>(HistoryData);
 				ExtractedData = DataHistory[MinFrameIndex];

@@ -2622,7 +2622,6 @@ void FPhysicsReplicationAsync::DebugDrawReplicationMode(const FPhysicsRepAsyncIn
 
 	FColor DebugColor = FColor::White;
 	FVector BoxExtent = FVector(10.0f, 10.0f, 10.0f);
-	FQuat Rotation = FQuat::Identity;
 
 	if (Input.PhysicsObject)
 	{
@@ -2632,7 +2631,6 @@ void FPhysicsReplicationAsync::DebugDrawReplicationMode(const FPhysicsRepAsyncIn
 			if (Chaos::FGeometryParticleHandle* Handle = Interface.GetParticle(Input.PhysicsObject))
 			{
 				BoxExtent = Handle->LocalBounds().Extents() * 0.5f;
-				Rotation = Handle->GetR();
 			}
 
 			const EPhysicsReplicationMode RepMode = Target->IsWaiting() ? Target->RepModeOverride : Target->RepMode;
@@ -2658,11 +2656,10 @@ void FPhysicsReplicationAsync::DebugDrawReplicationMode(const FPhysicsRepAsyncIn
 		Chaos::FSingleParticlePhysicsProxy* Proxy = Input.Proxy;
 		Chaos::FRigidBodyHandle_Internal* Handle = Proxy->GetPhysicsThreadAPI();
 
-		Rotation = Handle->GetR();
 		DebugColor = FColor::Green;
 	}
 
-	Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Input.TargetState.Position, BoxExtent, Rotation, DebugColor, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, 1.0f);
+	Chaos::FDebugDrawQueue::GetInstance().DrawDebugBox(Input.TargetState.Position, BoxExtent, Input.TargetState.Quaternion, DebugColor, false, PhysicsReplicationCVars::DebugDrawLifeTime, 0, 1.0f);
 #endif
 }
 

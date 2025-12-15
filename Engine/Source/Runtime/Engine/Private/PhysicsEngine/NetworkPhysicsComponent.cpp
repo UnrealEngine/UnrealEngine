@@ -2234,18 +2234,14 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 		}
 
 		// Apply replicated inputs on server and simulated proxies if setting is enabled, and on local player if we are resimulating
-		const bool bApplySimProxyInput = ComponentSettings.GetApplySimProxyInputAtRuntime() && !bIsServer && !IsLocallyControlled();
 		const bool bApplyServerInput = bIsServer && !IsLocallyControlled();
+		const bool bApplySimProxyInputAtRuntime = !bIsServer && !IsLocallyControlled() && !bIsSolverResim && ComponentSettings.GetApplySimProxyInputAtRuntime();
+		const bool bIsReplicatingWithResim = GetPhysicsReplicationMode() == EPhysicsReplicationMode::Resimulation;
 
-		if ((bApplyServerInput || bApplySimProxyInput || bIsSolverResim) && InputHistory && InputData && bCanApplyData)
+		if ((bApplyServerInput || bApplySimProxyInputAtRuntime || bIsSolverResim) && InputHistory && InputData && bCanApplyData)
 		{
 			FNetworkPhysicsPayload* PhysicsData = InputData.Get();
-			int32 NextExpectedInputFrame = PhysicsStep;
-			if (!bIsSolverResim)
-			{
-				NextExpectedInputFrame = bApplySimProxyInput ? LastInputFrameApplied : PhysicsData->LocalFrame;
-				NextExpectedInputFrame++; // Iterate one to get the next frame number we expect to be used
-			}
+			int32 NextExpectedInputFrame = bIsSolverResim ? PhysicsStep : LastInputFrameApplied + 1;
 
 			// There are important inputs earlier than upcoming input to apply
 			if (!bIsSolverResim && NewImportantInputFrame < NextExpectedInputFrame)
@@ -2283,10 +2279,32 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 				}
 			}
 
-			const bool RequireExactFrame = bIsServer && !ComponentSettings.GetAllowInputExtrapolation();
-			if (InputHistory->ExtractData(PhysicsStep, bIsFirstResimFrame, PhysicsData, RequireExactFrame))
+			int32 InputFrameToApply = PhysicsStep;
+
+			// For sim-proxies applying inputs at runtime
+			if (bApplySimProxyInputAtRuntime)
 			{
-				const int32 CurrentInputFrame = bApplySimProxyInput ? InputHistory->GetLatestFrame() : PhysicsData->LocalFrame;
+				// Get either the latest received input frame
+				if (InputHistory->GetLatestFrame() > 0)
+				{
+					InputFrameToApply = FMath::Min(InputFrameToApply, InputHistory->GetLatestFrame());
+				}
+
+				// Or if the sim-proxy should run in the interpolated timeline, get the last received state frame
+				if (IsNonResimSimProxy())
+				{
+					const int32 LatestStateFrame = GetLatestReceivedStateFrame();
+					if (LatestStateFrame > 0)
+					{
+						InputFrameToApply = FMath::Min(InputFrameToApply, LatestStateFrame);
+					}
+				}
+			}
+
+			const bool RequireExactFrame = bIsServer && !ComponentSettings.GetAllowInputExtrapolation();
+			if (InputHistory->ExtractData(InputFrameToApply, bIsFirstResimFrame, PhysicsData, RequireExactFrame))
+			{
+				const int32 CurrentInputFrame = PhysicsData->LocalFrame;
 
 				// Check if the extracted data was altered and if we have a hole in the buffer
 				if (bIsServer && PhysicsData->bDataAltered)
@@ -2315,7 +2333,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 					}
 				}
 				// Check if we have a gap between last used input and current input
-				else if (CurrentInputFrame > NextExpectedInputFrame)
+				else if (NextExpectedInputFrame > 0 && CurrentInputFrame > NextExpectedInputFrame)
 				{
 					if (ComponentSettings.GetApplyDataInsteadOfMergeData())
 					{
@@ -2330,8 +2348,8 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 							bool bLastInput = NextExpectedInputFrame == CurrentInputFrame;
 							if (InputHistory->ExtractData(NextExpectedInputFrame, bIsFirstResimFrame, PhysicsData, (RequireExactFrame || !bLastInput)) && !bLastInput)
 							{
-								// Perform input decay on sim-proxy runtime (non-resim) input
-								if (bApplySimProxyInput && ComponentSettings.GetApplyInputDecaySimProxyInputAtRuntime())
+								// Perform input decay on sim-proxy at runtime if replicated with resimulation
+								if (PhysicsReplicationCVars::ResimulationCVars::bEnableInputDecay && !IsNonResimSimProxy() && bApplySimProxyInputAtRuntime && ComponentSettings.GetApplyInputDecaySimProxyInputAtRuntime())
 								{
 									const float RuntimeInputDecay = GetCurrentSimProxyInputDecayAtRuntime();
 									PhysicsData->DecayData(RuntimeInputDecay);
@@ -2371,11 +2389,11 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 					// Explicitly say this input was not received, since it was altered by the server and when receiving the input for this frame it should get processed as altered but not received when calling ReceiveNewData()
 					PhysicsData->bReceivedData = false;
 					PhysicsData->bImportant = false;
-					InputHistory->RecordData(PhysicsStep, PhysicsData);
+					InputHistory->RecordData(InputFrameToApply, PhysicsData);
 				}
 
-				// Perform input decay on sim-proxy runtime (non-resim) input
-				if (PhysicsReplicationCVars::ResimulationCVars::bEnableInputDecay && !bIsSolverResim && bApplySimProxyInput && ComponentSettings.GetApplyInputDecaySimProxyInputAtRuntime())
+				// Perform input decay on sim-proxy at runtime if replicated with resimulation
+				if (PhysicsReplicationCVars::ResimulationCVars::bEnableInputDecay && !bIsSolverResim && bIsReplicatingWithResim && bApplySimProxyInputAtRuntime && ComponentSettings.GetApplyInputDecaySimProxyInputAtRuntime())
 				{
 					const float RuntimeInputDecay = GetCurrentSimProxyInputDecayAtRuntime();
 					PhysicsData->DecayData(RuntimeInputDecay);
@@ -2397,7 +2415,11 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 					}
 				}
 
-				LastInputFrameApplied = InputHistory->GetLatestFrame();
+				// Update LastInputFrameApplied for always for local player and server, but only during non-resim frames for sim-proxies since we predict inputs for them during resim
+				if (IsLocallyControlled() || IsServer() || !bIsSolverResim)
+				{
+					LastInputFrameApplied = PhysicsData->LocalFrame;
+				}
 
 #if DEBUG_NETWORK_PHYSICS
 				{
@@ -2407,7 +2429,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 #endif
 			}
 #if DEBUG_NETWORK_PHYSICS
-			else if (PhysicsStep <= InputHistory->GetLatestFrame())
+			else if (InputFrameToApply <= InputHistory->GetLatestFrame())
 			{
 				UE_LOG(LogChaos, Log, TEXT("		Non-Determinism: FAILED to extract and apply input from history | IsResim = %d | IsLocallyControlled = %d | -- Printing history --"), bIsSolverResim, IsLocallyControlled());
 				InputHistory->DebugData(FString::Printf(TEXT("InputHistory | Name = %s"), *GetActorName()));
@@ -2957,31 +2979,15 @@ const float FAsyncNetworkPhysicsComponent::GetCurrentSimProxyInputDecayAtRuntime
 	return FMath::Clamp(SimProxyRuntimeInputDecay, 0.0f, 1.0f);
 }
 
-const int32 FAsyncNetworkPhysicsComponent::GetLatestReceivedTargetStateFrame() const
-{
-	const Chaos::FPhysicsSolverBase* BaseSolver = GetSolver();
-	if (const Chaos::FRewindData* RewindData = BaseSolver ? BaseSolver->GetRewindData() : nullptr)
-	{
-		// Todo: we should not have to get a read lock to get this information but instead measure the latest lag upon reception
-		Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
-		if (Chaos::FGeometryParticleHandle* Particle = Interface.GetParticle(PhysicsObject))
-		{
-			return RewindData->GetLatestReceivedTargetStateFrame(*Particle);
-		}
-	}
-
-	return INDEX_NONE;
-}
-
 const float FAsyncNetworkPhysicsComponent::GetForwardPredictionTime() const
 {
 	const Chaos::FPhysicsSolverBase* BaseSolver = GetSolver();
 	if (const Chaos::FRewindData* RewindData = BaseSolver ? BaseSolver->GetRewindData() : nullptr)
 	{
-		int32 LatestReceivedServerFrame = GetLastReceivedServerFrame();
-		if (LatestReceivedServerFrame != INDEX_NONE)
+		const int32 LatestStateFrame = GetLatestReceivedStateFrame();
+		if (LatestStateFrame != INDEX_NONE)
 		{
-			const int32 MeasuredInputDelayFrames = RewindData->GetLatestFrame() - LatestReceivedServerFrame;
+			const int32 MeasuredInputDelayFrames = RewindData->GetLatestFrame() - LatestStateFrame;
 			const float MeasuredInputDelaySeconds = FMath::Max(MeasuredInputDelayFrames, 0.0f) * BaseSolver->GetAsyncDeltaTime();
 			return MeasuredInputDelaySeconds;
 		}
@@ -3234,7 +3240,7 @@ const int32 FAsyncNetworkPhysicsComponent::SetupRewindData()
 	return NumFrames;
 }
 
-int32 FAsyncNetworkPhysicsComponent::GetLastReceivedServerFrame() const
+int32 FAsyncNetworkPhysicsComponent::GetLatestReceivedStateFrame() const
 {
 	if (LastReceivedStateFrame > INDEX_NONE)
 	{

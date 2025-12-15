@@ -145,8 +145,7 @@ void FNetworkPhysicsDebugData::Set(const FAsyncNetworkPhysicsComponent* NetworkP
 		bIsLocallyControlled = NetworkPhysicsComponent->IsLocallyControlled();
 		PhysicsReplicationMode = NetworkPhysicsComponent->GetPhysicsReplicationMode();
 		NetworkPhysicsTickOffset = NetworkPhysicsComponent->GetNetworkPhysicsTickOffset();
-		LastReceivedServerFrame = NetworkPhysicsComponent->GetLastReceivedServerFrame();
-		LatestReceivedTargetStateFrame = NetworkPhysicsComponent->GetLatestReceivedTargetStateFrame();
+		LatestReceivedStateFrame = NetworkPhysicsComponent->GetLatestReceivedStateFrame();
 		ForwardPredictionTime = NetworkPhysicsComponent->GetForwardPredictionTime();
 		CurrentSimProxyInputDecayAtRuntime = NetworkPhysicsComponent->GetCurrentSimProxyInputDecayAtRuntime();
 		CurrentInputDecay = NetworkPhysicsComponent->GetCurrentInputDecay();

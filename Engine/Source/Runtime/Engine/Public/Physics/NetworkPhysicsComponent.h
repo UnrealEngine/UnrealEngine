@@ -1929,7 +1929,8 @@ public:
 	// Get the physics tick offset (add to clients physics tick to get the servers corresponding physics tick)
 	const int32 GetNetworkPhysicsTickOffset() const { return NetworkPhysicsTickOffset; }
 
-	// Get the physics replication mode used
+	/** Get the physics replication mode used
+	* TODO: FPhysicsReplication can change replication mode temporarily on the physics thread, make this correspond to the actual replication mode being used*/
 	const EPhysicsReplicationMode GetPhysicsReplicationMode() const { return PhysicsReplicationMode; }
 
 	// Add state/input history to rewind data
@@ -1941,8 +1942,11 @@ public:
 	// Enable RewindData history caching and return the history size
 	const int32 SetupRewindData();
 
+	// Return true if this is a simulated proxy and it's not currently replicating via physics resimulation
+	const bool IsNonResimSimProxy() const { return NetRole == ENetRole::ROLE_SimulatedProxy && PhysicsReplicationMode != EPhysicsReplicationMode::Resimulation; }
+
 	// Get the frame number of the last server update
-	ENGINE_API int32 GetLastReceivedServerFrame() const;
+	ENGINE_API int32 GetLatestReceivedStateFrame() const;
 
 	/** Returns the time in seconds between the frame of the latest received state and the latest frame we have reached.
 	  * This can be used as a quantity that is stable over the course of a resimulation (from rewind to last frame of resim) and grows with the amount of time being resimulated

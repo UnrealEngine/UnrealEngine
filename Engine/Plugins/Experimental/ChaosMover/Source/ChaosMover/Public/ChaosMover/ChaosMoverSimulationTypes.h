@@ -244,10 +244,7 @@ struct FNetworkPhysicsDebugData : public FMoverDataStructBase
 	int32 NetworkPhysicsTickOffset = INDEX_NONE;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	int32 LastReceivedServerFrame = INDEX_NONE;
-
-	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
-	int32 LatestReceivedTargetStateFrame = INDEX_NONE;
+	int32 LatestReceivedStateFrame = INDEX_NONE;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover Info")
 	float ForwardPredictionTime = -1.0f;
