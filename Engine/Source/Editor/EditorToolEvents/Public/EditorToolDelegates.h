@@ -5,10 +5,7 @@
  */
 
 #pragma once
-
 #include "Delegates/Delegate.h"
-#include "Dom/JsonObject.h"
-#include "Templates/SharedPointer.h"
 
 struct FEditorToolDelegates
 {
@@ -18,7 +15,5 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FEditorToolStarted, const FString &/*class name*/);
 	static EDITORTOOLEVENTS_API FEditorToolStarted OnEditorToolStarted;
 	
-	/**Broadcasted when the editor is closed and sends a summary of widget focus data */
-	DECLARE_MULTICAST_DELEGATE_OneParam(FSendEditorFocusSummary, TSharedPtr<FJsonObject>/*json summary of focus data*/);
-	static EDITORTOOLEVENTS_API FSendEditorFocusSummary OnSendEditorFocusSummary;
+	/*More delegates can be added, starting minimal so only events we use are added*/
 };

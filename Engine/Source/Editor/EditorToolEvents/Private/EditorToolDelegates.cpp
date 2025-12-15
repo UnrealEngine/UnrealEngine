@@ -3,4 +3,3 @@
 #include "EditorToolDelegates.h"
 
 FEditorToolDelegates::FEditorToolStarted	FEditorToolDelegates::OnEditorToolStarted;
-FEditorToolDelegates::FSendEditorFocusSummary	FEditorToolDelegates::OnSendEditorFocusSummary;
