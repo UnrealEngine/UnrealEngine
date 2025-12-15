@@ -105,7 +105,9 @@ protected:
 	UE_API FSlateIcon GetIconForSession(FGuid SessionId) const;
 
 	const TWeakPtr<FRemoteSessionsManager> RemoteSessionManagerWeakPtr;
+#if WITH_TRACE_BASED_DEBUGGERS
 	TWeakPtr<IDataRelayTransport> TraceRelayTransportInstanceWeakPtr;
+#endif
 	const FSlateBrush* StartRecordingBrush = nullptr;
 	const FSlateBrush* StopRecordingBrush = nullptr;
 	FSlateIcon RecordingSessionIcon;

@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_EDITOR
 
@@ -548,6 +548,7 @@ void FRecordingControls::ToggleSingleSessionRecordingState(const TSharedRef<FSes
 
 void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const TSharedRef<FSessionInfo>& SessionInfoRef)
 {
+#if WITH_TRACE_BASED_DEBUGGERS
 	using namespace UE::TraceBasedDebuggers;
 	const TSharedPtr<FRemoteSessionsManager> RemoteSessionManager = RemoteSessionManagerWeakPtr.Pin();
 	if (!RemoteSessionManager)
@@ -696,6 +697,7 @@ void FRecordingControls::SetSessionRecordingState(const bool bIsRecording, const
 		CancelInFlightConnectionAttempt(SessionInfoRef.ToSharedPtr());
 		SendStopRecordingCommandInternal(SessionInfoRef->Address);
 	}
+#endif // WITH_TRACE_BASED_DEBUGGERS
 }
 
 FReply FRecordingControls::ToggleRecordingState()

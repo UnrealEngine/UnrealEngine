@@ -21,7 +21,9 @@ FChaosVDRecordingControls::FChaosVDRecordingControls(const TSharedRef<SChaosVDMa
 	, const TSharedRef<UE::TraceBasedDebuggers::FRemoteSessionsManager>& InRemoteSessionManager)
 	: FRecordingControls(InMainTab->GetStatusBarName(), InRemoteSessionManager, Chaos::VD::DebuggerGuid, LogChaosVDEditor)
 {
+#if WITH_TRACE_BASED_DEBUGGERS
 	TraceRelayTransportInstanceWeakPtr = FChaosVDEngineEditorBridge::Get().GetTraceRelayTransportInstance();
+#endif
 
 	MainTabWeakPtr = InMainTab;
 	CurrentLoadingMode = EChaosVDLoadRecordedDataMode::SingleSource;
