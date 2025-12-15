@@ -932,6 +932,11 @@ void UCustomizableInstancePrivate::TickUpdateCloseCustomizableObjects(UCustomiza
 		return;
 	}
 
+	if (SkeletalMeshStatus == ESkeletalMeshStatus::Error)
+	{
+		return;
+	}
+
 	const UCustomizableObjectSystemPrivate* SystemPrivate = UCustomizableObjectSystem::GetInstance()->GetPrivate();	
 
 	const EUpdateRequired UpdateRequired = SystemPrivate->IsUpdateRequired(Public, true, true, false);
