@@ -3,11 +3,10 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "VerseVM/VVMBitMap.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMCreateFieldInlineCache.h"
+#include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
-#include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMRestValue.h"
 
 namespace Verse

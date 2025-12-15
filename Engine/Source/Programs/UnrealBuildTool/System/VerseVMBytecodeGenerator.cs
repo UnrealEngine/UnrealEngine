@@ -1255,6 +1255,7 @@ namespace UnrealBuildTool
 					.Arg("Token", Role.Use)
 					.Arg("Object", Role.Use)
 					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+					.CapturesReturnEffectToken()
 					.Jump("OnFailure")
 					.Const("SourceEmergentTypeOffset", "uint32", "0")
 					.Const("FieldIndex", "uint32", "0")

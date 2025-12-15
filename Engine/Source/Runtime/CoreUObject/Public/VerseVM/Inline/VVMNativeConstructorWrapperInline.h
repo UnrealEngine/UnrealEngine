@@ -3,11 +3,15 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "VerseVM/VVMNativeConstructorWrapper.h"
+
+#include "AutoRTFM.h"
 #include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
-#include "VerseVM/VVMNativeConstructorWrapper.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMUniqueString.h"
+#include "VerseVM/VVMValue.h"
 
 namespace Verse
 {
@@ -133,7 +137,18 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 
 				if (Field.IsProperty())
 				{
-					Field.UProperty->InitializeValue_InContainer(UEObject);
+					if (CVarUObjectLeniency.GetValueOnAnyThread())
+					{
+						Field.UProperty->InitializeValue_InContainer(UEObject);
+					}
+					else
+					{
+						AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+							Field.UProperty->InitializeValue_InContainer(UEObject);
+						});
+						V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
+					}
+
 					if (Field.Type == EFieldType::FVerseProperty)
 					{
 						Field.UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);

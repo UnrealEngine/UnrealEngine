@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Misc/ScopeExit.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "AutoRTFM.h"
@@ -219,6 +220,13 @@ FOpErr ThrowRuntimeErrorSentry;
 
 namespace
 {
+
+enum class EExecutionLoopKind
+{
+	Main,
+	Suspension
+};
+
 struct AUTORTFM_DISABLE FExecutionState
 {
 	FOp* PC{nullptr};
@@ -473,7 +481,7 @@ class AUTORTFM_DISABLE FInterpreter
 	// If a failure context doesn't escape, we cache it for reuse. An unescaped failure context
 	// is put back in the cache if we finish executing inside that failure context or if we fail.
 	uint32 NumUnescapedFailureContexts = 0; // This represents the number of failure contexts at the top of the failure context stack that have not escaped yet.
-	VFailureContext* _FailureContext;
+	VFailureContext* _FailureContext = nullptr;
 
 	void PushReusableFailureContext()
 	{
@@ -4124,9 +4132,21 @@ class AUTORTFM_DISABLE FInterpreter
 		V_DIE("Unsupported operand to a `SetField` operation!");
 	}
 
-	template <typename OpType>
-	FOpResult CreateFieldImpl(OpType& Op, FOp*& NextPC)
+	template <typename OpType, typename GetFailureContextType>
+	FOpResult CreateFieldImpl(
+		OpType& Op,
+		FOp*& NextPC,
+		const VValue& IncomingEffectToken,
+		GetFailureContextType GetFailureContext,
+		VTask* CurrentTask,
+		EExecutionLoopKind ExecutionLoopKind)
 	{
+		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		{
+			BumpEffectEpoch();
+			REQUIRE_CONCRETE(IncomingEffectToken);
+		}
+
 		VValue TokenOperand = GetOperand(Op.Token);
 		if (UNLIKELY(TokenOperand.IsPlaceholder()))
 		{
@@ -4139,129 +4159,147 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		VValue LeniencyIndicator = GetOperand(Op.LeniencyIndicator);
 
-		V_DIE_UNLESS_MSG(ObjectOperand.IsCell(), "Unsupported object operand to a `CreateField` operation!")
-		VCell& Cell = ObjectOperand.AsCell();
-		uint32 InEmergentType = Cell.EmergentTypeOffset;
+		auto DoImpl = [&] {
+			V_DIE_UNLESS_MSG(ObjectOperand.IsCell(), "Unsupported object operand to a `CreateField` operation!")
+			VCell& Cell = ObjectOperand.AsCell();
+			uint32 InEmergentType = Cell.EmergentTypeOffset;
 
-		// The result of CreateField indicates whether the field has already been created, either
-		// by a previous initializer or as a constant entry in the object's shape.
-		//
-		// For VValueObjects, this state is currently tracked in the fields themselves, using the
-		// uninitialized `VValue()`. Native types don't have sentinel values like this, so they are
-		// wrapped in VNativeConstructorWrapper which uses a separate map.
-		//
-		// Constructors and class bodies use JumpIfInitialized on this result to skip overridden
-		// initializers, so the uninitialized `VValue()` indicates that the field is new.
-		if constexpr (std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> || std::is_same_v<OpType, FOpCreateFieldICValueObjectField>)
-		{
-			if (VValueObject* Object = Cell.DynamicCast<VValueObject>();
-				Object && InEmergentType == Op.SourceEmergentTypeOffset)
+			// The result of CreateField indicates whether the field has already been created, either
+			// by a previous initializer or as a constant entry in the object's shape.
+			//
+			// For VValueObjects, this state is currently tracked in the fields themselves, using the
+			// uninitialized `VValue()`. Native types don't have sentinel values like this, so they are
+			// wrapped in VNativeConstructorWrapper which uses a separate map.
+			//
+			// Constructors and class bodies use JumpIfInitialized on this result to skip overridden
+			// initializers, so the uninitialized `VValue()` indicates that the field is new.
+			if constexpr (std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> || std::is_same_v<OpType, FOpCreateFieldICValueObjectField>)
 			{
-				constexpr FCreateFieldCacheCase::EKind Kind = std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant>
-																? FCreateFieldCacheCase::EKind::ValueObjectConstant
-																: FCreateFieldCacheCase::EKind::ValueObjectField;
-				if (!Object->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
+				if (VValueObject* Object = Cell.DynamicCast<VValueObject>();
+					Object && InEmergentType == Op.SourceEmergentTypeOffset)
 				{
-					NextPC = Op.OnFailure.GetLabeledPC();
-					if (!LeniencyIndicator.IsPlaceholder())
+					constexpr FCreateFieldCacheCase::EKind Kind = std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant>
+																	? FCreateFieldCacheCase::EKind::ValueObjectConstant
+																	: FCreateFieldCacheCase::EKind::ValueObjectField;
+					if (!Object->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
 					{
-						LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+						NextPC = Op.OnFailure.GetLabeledPC();
+						if (!LeniencyIndicator.IsPlaceholder())
+						{
+							LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+						}
 					}
-				}
-				return FOpResult{FOpResult::Return};
-			}
-		}
-
-		if constexpr (std::is_same_v<OpType, FOpCreateFieldICNativeStruct> || std::is_same_v<OpType, FOpCreateFieldICUObject>)
-		{
-			if (VNativeConstructorWrapper* WrappedObject = Cell.DynamicCast<VNativeConstructorWrapper>();
-				WrappedObject && InEmergentType == Op.SourceEmergentTypeOffset)
-			{
-				constexpr FCreateFieldCacheCase::EKind Kind = std::is_same_v<OpType, FOpCreateFieldICNativeStruct>
-																? FCreateFieldCacheCase::EKind::NativeStruct
-																: FCreateFieldCacheCase::EKind::UObject;
-				if (!WrappedObject->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
-				{
-					NextPC = Op.OnFailure.GetLabeledPC();
-					if (!LeniencyIndicator.IsPlaceholder())
-					{
-						LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
-					}
-				}
-				return FOpResult{FOpResult::Return};
-			}
-		}
-
-		VUniqueString& FieldName = *Op.Name.Get();
-		FCreateFieldCacheCase CacheCase;
-		if (VNativeConstructorWrapper* WrappedObject = Cell.DynamicCast<VNativeConstructorWrapper>())
-		{
-			if (!WrappedObject->CreateField(Context, FieldName, &CacheCase))
-			{
-				NextPC = Op.OnFailure.GetLabeledPC();
-				if (!LeniencyIndicator.IsPlaceholder())
-				{
-					LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
-				}
-			}
-		}
-		else if (VValueObject* Object = Cell.DynamicCast<VValueObject>())
-		{
-			if (!Object->CreateField(Context, FieldName, &CacheCase))
-			{
-				NextPC = Op.OnFailure.GetLabeledPC();
-				if (!LeniencyIndicator.IsPlaceholder())
-				{
-					LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
-				}
-			}
-		}
-		else
-		{
-			V_DIE("Unsupported object operand to a `CreateField` operation!");
-		}
-
-		// clang-format off
-		if constexpr (
-			std::is_same_v<OpType, FOpCreateField> ||
-			std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> ||
-			std::is_same_v<OpType, FOpCreateFieldICValueObjectField> ||
-			std::is_same_v<OpType, FOpCreateFieldICNativeStruct> ||
-			std::is_same_v<OpType, FOpCreateFieldICUObject>)
-		// clang-format on
-		{
-			EOpcode NewOpcode;
-			switch (CacheCase.Kind)
-			{
-				case FCreateFieldCacheCase::EKind::ValueObjectConstant:
-					NewOpcode = EOpcode::CreateFieldICValueObjectConstant;
-					break;
-				case FCreateFieldCacheCase::EKind::ValueObjectField:
-					NewOpcode = EOpcode::CreateFieldICValueObjectField;
-					break;
-				case FCreateFieldCacheCase::EKind::NativeStruct:
-					NewOpcode = EOpcode::CreateFieldICNativeStruct;
-					break;
-				case FCreateFieldCacheCase::EKind::UObject:
-					NewOpcode = EOpcode::CreateFieldICUObject;
-					break;
-				case FCreateFieldCacheCase::EKind::Invalid:
 					return FOpResult{FOpResult::Return};
+				}
 			}
-			Op.SourceEmergentTypeOffset = InEmergentType;
-			Op.FieldIndex = CacheCase.FieldIndex;
-			Op.NextEmergentTypeOffset = CacheCase.NextEmergentTypeOffset;
-			StoreStoreFence();
-			Op.Opcode = NewOpcode;
+
+			if constexpr (std::is_same_v<OpType, FOpCreateFieldICNativeStruct> || std::is_same_v<OpType, FOpCreateFieldICUObject>)
+			{
+				if (VNativeConstructorWrapper* WrappedObject = Cell.DynamicCast<VNativeConstructorWrapper>();
+					WrappedObject && InEmergentType == Op.SourceEmergentTypeOffset)
+				{
+					constexpr FCreateFieldCacheCase::EKind Kind = std::is_same_v<OpType, FOpCreateFieldICNativeStruct>
+																	? FCreateFieldCacheCase::EKind::NativeStruct
+																	: FCreateFieldCacheCase::EKind::UObject;
+					if (!WrappedObject->CreateFieldCached(Context, {Kind, Op.FieldIndex, Op.NextEmergentTypeOffset}))
+					{
+						NextPC = Op.OnFailure.GetLabeledPC();
+						if (!LeniencyIndicator.IsPlaceholder())
+						{
+							LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+						}
+					}
+					return FOpResult{FOpResult::Return};
+				}
+			}
+
+			VUniqueString& FieldName = *Op.Name.Get();
+			FCreateFieldCacheCase CacheCase;
+			if (VNativeConstructorWrapper* WrappedObject = Cell.DynamicCast<VNativeConstructorWrapper>())
+			{
+				if (!WrappedObject->CreateField(Context, FieldName, &CacheCase))
+				{
+					NextPC = Op.OnFailure.GetLabeledPC();
+					if (!LeniencyIndicator.IsPlaceholder())
+					{
+						LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+					}
+				}
+			}
+			else if (VValueObject* Object = Cell.DynamicCast<VValueObject>())
+			{
+				if (!Object->CreateField(Context, FieldName, &CacheCase))
+				{
+					NextPC = Op.OnFailure.GetLabeledPC();
+					if (!LeniencyIndicator.IsPlaceholder())
+					{
+						LeniencyIndicator.StaticCast<VFastFailureContext>().bFailed = true;
+					}
+				}
+			}
+			else
+			{
+				V_DIE("Unsupported object operand to a `CreateField` operation!");
+			}
+
+			// clang-format off
+			if constexpr (
+				std::is_same_v<OpType, FOpCreateField> ||
+				std::is_same_v<OpType, FOpCreateFieldICValueObjectConstant> ||
+				std::is_same_v<OpType, FOpCreateFieldICValueObjectField> ||
+				std::is_same_v<OpType, FOpCreateFieldICNativeStruct> ||
+				std::is_same_v<OpType, FOpCreateFieldICUObject>)
+			// clang-format on
+			{
+				EOpcode NewOpcode;
+				switch (CacheCase.Kind)
+				{
+					case FCreateFieldCacheCase::EKind::ValueObjectConstant:
+						NewOpcode = EOpcode::CreateFieldICValueObjectConstant;
+						break;
+					case FCreateFieldCacheCase::EKind::ValueObjectField:
+						NewOpcode = EOpcode::CreateFieldICValueObjectField;
+						break;
+					case FCreateFieldCacheCase::EKind::NativeStruct:
+						NewOpcode = EOpcode::CreateFieldICNativeStruct;
+						break;
+					case FCreateFieldCacheCase::EKind::UObject:
+						NewOpcode = EOpcode::CreateFieldICUObject;
+						break;
+					case FCreateFieldCacheCase::EKind::Invalid:
+						return FOpResult{FOpResult::Return};
+				}
+				Op.SourceEmergentTypeOffset = InEmergentType;
+				Op.FieldIndex = CacheCase.FieldIndex;
+				Op.NextEmergentTypeOffset = CacheCase.NextEmergentTypeOffset;
+				StoreStoreFence();
+				Op.Opcode = NewOpcode;
+			}
+
+			return FOpResult{FOpResult::Return};
+		};
+
+		FOpResult Result = DoImpl();
+
+		if (Result.IsReturn() && ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		{
+			DEF(EffectToken, IncomingEffectToken);
 		}
 
-		return FOpResult{FOpResult::Return};
+		return Result;
 	}
 
-	template <typename OpType>
-	FOpResult CreateFieldSuspensionImpl(OpType& Op)
+	template <typename OpType, typename GetFailureContextType>
+	FOpResult CreateFieldSuspensionImpl(
+		OpType& Op,
+		FOp*& NextPC,
+		const VValue& IncomingEffectToken,
+		GetFailureContextType GetFailureContext,
+		VTask* CurrentTask)
 	{
-		return FastFailSuspensionHelper(Op, [&](auto& Op, auto NextPC) { return CreateFieldImpl(Op, NextPC); });
+		return FastFailSuspensionHelper(Op, [&](auto& Op, auto NextPC) {
+			return CreateFieldImpl(Op, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, EExecutionLoopKind::Suspension);
+		});
 	}
 
 	template <typename OpType, typename GetFailureContextType>
@@ -5173,11 +5211,11 @@ class AUTORTFM_DISABLE FInterpreter
 	OP(LoadConstructor)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl, AwaitPC, BatchedRefs)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObjectICClass, NewObjectImpl, AwaitPC, BatchedRefs)
-	OP_WITH_IMPL(CreateField, CreateFieldImpl, NextPC)
-	OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl, NextPC)
-	OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl, NextPC)
-	OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl, NextPC)
-	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl, NextPC)
+	OP_WITH_IMPL(CreateField, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
+	OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
+	OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
+	OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
+	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
 	OP(UnifyField)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, AwaitPC, BatchedRefs)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject, AwaitPC, BatchedRefs)
@@ -5973,11 +6011,11 @@ class AUTORTFM_DISABLE FInterpreter
 						OP(LoadConstructor)
 						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObject, NewObjectImpl, Op.AwaitPC, Op.BatchedRefs.Get())
 						OP_IMPL_CAPTURES_EFFECT_TOKENS_WITH_IMPL(NewObjectICClass, NewObjectImpl, Op.AwaitPC, Op.BatchedRefs.Get())
-						OP_WITH_IMPL(CreateField, CreateFieldSuspensionImpl)
-						OP_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldSuspensionImpl)
-						OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldSuspensionImpl)
-						OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldSuspensionImpl)
-						OP_WITH_IMPL(CreateFieldICUObject, CreateFieldSuspensionImpl)
+						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateField, CreateFieldSuspensionImpl)
+						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICValueObjectConstant, CreateFieldSuspensionImpl)
+						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldSuspensionImpl)
+						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldSuspensionImpl)
+						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICUObject, CreateFieldSuspensionImpl)
 						OP(UnifyField)
 						OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, Op.AwaitPC, Op.BatchedRefs.Get())
 						OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject, Op.AwaitPC, Op.BatchedRefs.Get())
