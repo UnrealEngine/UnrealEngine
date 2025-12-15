@@ -69,5 +69,4 @@ fi
 
 
 FOLDER=$(dirname "$0")
-node ${FOLDER}/Scripts/start.js "$@"
-
+node "${FOLDER}/Scripts/start.js" "$@"
