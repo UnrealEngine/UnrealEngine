@@ -290,12 +290,6 @@ bool ULandscapeScratchRenderTarget::IsCompatibleWith(const UE::Landscape::FScrat
 		return false;
 	}
 
-	// If it's not been initialized yet, it cannot possibly be compatible
-	if (RenderTarget == nullptr)
-	{ 
-		return false;
-	}
-
 	if (RenderTargetFormat != InParams.Format)
 	{
 		return false;
@@ -421,18 +415,6 @@ void ULandscapeEditResourcesSubsystem::Initialize(FSubsystemCollectionBase& Coll
 	LandscapeDirtyMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeDirtyMaterial.LandscapeDirtyMaterial")));
 	LandscapeLayerUsageMaterial = UE::Landscape::CreateToolLandscapeMaterialInstanceConstant (LoadObject<UMaterial>(nullptr, TEXT("/Engine/EditorLandscapeResources/LandscapeLayerUsageMaterial.LandscapeLayerUsageMaterial")));
 	LandscapeBlackTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Deprecated global variables, use private variables with Getters instead
-	GLayerDebugColorMaterial = LayerDebugColorMaterial;
-	GSelectionColorMaterial = SelectionColorMaterial;
-	GSelectionRegionMaterial = SelectionRegionMaterial;
-	GMaskRegionMaterial = MaskRegionMaterial;
-	GColorMaskRegionMaterial = ColorMaskRegionMaterial;
-	GLandscapeDirtyMaterial = LandscapeDirtyMaterial;
-	GLandscapeLayerUsageMaterial = LandscapeLayerUsageMaterial;
-	GLandscapeBlackTexture = LandscapeBlackTexture;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 }
 
@@ -440,19 +422,6 @@ void ULandscapeEditResourcesSubsystem::Initialize(FSubsystemCollectionBase& Coll
 void ULandscapeEditResourcesSubsystem::Deinitialize()
 {
 	Super::Deinitialize();
-
-#if WITH_EDITOR  
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	GLayerDebugColorMaterial = nullptr;
-	GSelectionColorMaterial = nullptr;
-	GSelectionRegionMaterial = nullptr;
-	GMaskRegionMaterial = nullptr;
-	GColorMaskRegionMaterial = nullptr;
-	GLandscapeDirtyMaterial = nullptr;
-	GLandscapeLayerUsageMaterial = nullptr;
-	GLandscapeBlackTexture = nullptr;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif // WITH_EDITOR
 }
 
 ULandscapeScratchRenderTarget* ULandscapeEditResourcesSubsystem::RequestScratchRenderTarget(const UE::Landscape::FScratchRenderTargetParams& InParams)

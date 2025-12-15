@@ -8044,76 +8044,6 @@ void ALandscape::OnEditLayerDataChanged(const FOnLandscapeEditLayerDataChangedPa
 	}
 }
 
-// Deprecated
-void ALandscape::SetLayerName(int32 InLayerIndex, const FName& InName)
-{
-	const ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	if (ULandscapeEditLayerBase* EditLayer = GetEditLayerInternal(InLayerIndex); (EditLayer != nullptr) && (LandscapeInfo != nullptr))
-	{
-		EditLayer->SetName(InName, /*bInModify = */true);;
-	}
-}
-
-// Deprecated
-float ALandscape::GetLayerAlpha(int32 InLayerIndex, bool bInHeightmap) const
-{
-	if (const ULandscapeEditLayerBase* Layer = GetEditLayerConst(InLayerIndex))
-	{
-		check(Layer != nullptr);
-		return Layer->GetAlphaForTargetType(bInHeightmap ? ELandscapeToolTargetType::Heightmap : ELandscapeToolTargetType::Weightmap);
-	}
-
-	return 1.0f;
-}
-
-// Deprecated
-float ALandscape::GetClampedLayerAlpha(float InAlpha, bool bInHeightmap) const
-{
-	float AlphaClamped = FMath::Clamp<float>(InAlpha, bInHeightmap ? -1.f : 0.f, 1.f);
-	return AlphaClamped;
-}
-
-// Deprecated
-void ALandscape::SetLayerAlpha(int32 InLayerIndex, float InAlpha, bool bInHeightmap)
-{
-	const ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	if (ULandscapeEditLayerBase* EditLayer = GetEditLayerInternal(InLayerIndex); (EditLayer != nullptr) && (LandscapeInfo != nullptr))
-	{
-		EditLayer->SetAlphaForTargetType(bInHeightmap ? ELandscapeToolTargetType::Heightmap : ELandscapeToolTargetType::Weightmap, InAlpha, /*bInModify = */true, EPropertyChangeType::ValueSet);
-	}
-}
-
-// Deprecated
-void ALandscape::SetLayerVisibility(int32 InLayerIndex, bool bInVisible, bool bInForIntermediateRender)
-{
-	const ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
-	if (ULandscapeEditLayerBase* EditLayer = GetEditLayerInternal(InLayerIndex); (EditLayer != nullptr) && (LandscapeInfo != nullptr))
-	{
-		EditLayer->SetVisible(bInVisible, /*bInModify = */bInForIntermediateRender);
-	}
-}
-
-// Deprecated 
-void ALandscape::SetLayerLocked(int32 InLayerIndex, bool bLocked)
-{
-	if (ULandscapeEditLayerBase* EditLayer = GetEditLayerInternal(InLayerIndex); (EditLayer != nullptr))
-	{
-		EditLayer->SetLocked(bLocked, /*bInModify = */true);
-	}
-}
-
-// Deprecated
-void ALandscape::SetLayerBlendMode(int32 InLayerIndex, ELandscapeBlendMode InBlendMode)
-{
-	// ULandscapeEditLayerBase no longer stores blend mode, override getter method on derived classes
-}
-
-// Deprecated
-uint8 ALandscape::GetLayerCount() const
-{
-	return static_cast<uint8>(LandscapeEditLayers.Num());
-}
-
 FLandscapeLayer* ALandscape::GetLayerInternal(int32 InLayerIndex)
 {
 	if (LandscapeEditLayers.IsValidIndex(InLayerIndex))
@@ -9101,33 +9031,6 @@ FName ALandscape::GenerateUniqueLayerName(FName InName) const
 	} while (LandscapeEditLayers.ContainsByPredicate([NewName](const FLandscapeLayer& Layer) { return Layer.EditLayer->GetName() == NewName; }));
 
 	return NewName;
-}
-
-bool ALandscape::IsLayerBlendSubstractive(int32 InLayerIndex, const TWeakObjectPtr<ULandscapeLayerInfoObject>& InLayerInfoObj) const
-{
-	const ULandscapeEditLayerBase* EditLayer = GetEditLayerConst(InLayerIndex);
-
-	if (EditLayer == nullptr)
-	{
-		return false;
-	}
-
-	const bool* AllocationBlend = EditLayer->GetWeightmapLayerAllocationBlend().Find(InLayerInfoObj.Get());
-
-	if (AllocationBlend != nullptr)
-	{
-		return (*AllocationBlend);
-	}
-
-	return false;
-}
-
-void ALandscape::SetLayerSubstractiveBlendStatus(int32 InLayerIndex, bool InStatus, const TWeakObjectPtr<ULandscapeLayerInfoObject>& InLayerInfoObj)
-{
-	if (ULandscapeEditLayerBase* EditLayer = GetEditLayerInternal(InLayerIndex))
-	{
-		EditLayer->AddOrUpdateWeightmapAllocationLayerBlend(InLayerInfoObj.Get(), InStatus, /*bInModify =*/ true);
-	}
 }
 
 void ALandscape::ReplaceLayerSubstractiveBlendStatus(ULandscapeLayerInfoObject* InFromLayerInfo, ULandscapeLayerInfoObject* InToLayerInfo, bool bInShouldDirtyPackage)

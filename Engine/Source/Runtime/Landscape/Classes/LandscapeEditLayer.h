@@ -64,16 +64,6 @@ public:
 				check((InEditLayer != nullptr) && (InLandscape != nullptr));
 			}
 
-			UE_DEPRECATED(5.6, "This FLandscapeLayer constructor is deprecated. Use ULandscapeEditLayerBase constructor.")
-			FExecuteParams(const FLandscapeLayer* InLayer, ALandscape* InLandscape)
-				: Layer(InLayer)
-				, Landscape(InLandscape)
-			{
-				check((InLayer != nullptr) && (InLandscape != nullptr));
-			}
-
-			UE_DEPRECATED(5.6, "Deprecated in preference of ULandscapeEditLayerBase*, use GetEditLayer instead. ")
-			inline const FLandscapeLayer* GetLayer() const { return Layer; }
 			inline const ULandscapeEditLayerBase* GetEditLayer() const { return EditLayer; }
 			inline ALandscape* GetLandscape() const { return Landscape; }
 

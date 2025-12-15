@@ -110,11 +110,6 @@ struct FMergeRenderStep
 		, ComponentsToRender(InComponentsToRender)
 	{}
 
-	UE_DEPRECATED(5.6, "Use the other constructors")
-	FMergeRenderStep(EType InType, const FEditLayerRendererState& InRendererState, const TBitArray<>& InTargetLayerGroupBitIndices, const TArrayView<ULandscapeComponent*>& InComponentsToRender)
-		: FMergeRenderStep(InType, ERenderFlags::None, InRendererState, InTargetLayerGroupBitIndices, InComponentsToRender)
-	{}
-
 	/** Type of operation for this step */
 	EType Type = EType::Invalid;
 	
@@ -131,9 +126,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	/** List of components involved in this step */
 	TArray<ULandscapeComponent*> ComponentsToRender;
-
-	UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupBitIndices")
-	TBitArray<> RenderGroupBitIndices;
 };
 
 
@@ -279,11 +271,6 @@ struct FRenderParams
 
 	/** When separate blend is enabled, tracks how many RenderLayer calls have succeeded yet (valid until the BlendLayer step occurs) */
 	int32 NumSuccessfulRenderLayerStepsUntilBlendLayerStep = 0;
-
-	UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerNames")
-	TArray<FName> RenderGroupTargetLayerNames;
-	UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerInfos")
-	TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos;
 };
 
 
@@ -345,13 +332,6 @@ public:
 
 		/** Additional info about the components that have been processed in this batch render */
 		const TArray<FComponentMergeRenderInfo> SortedComponentMergeRenderInfos;
-
-		UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerNames")
-		TArray<FName> RenderGroupTargetLayerNames;
-		UE_DEPRECATED(5.6, "Renamed : use TargetLayerGroupLayerInfos")
-		TArray<ULandscapeLayerInfoObject*> RenderGroupTargetLayerInfos;
-		UE_DEPRECATED(5.6, "Removed : use MergeRenderContext->GetCurrentRenderBatch()")
-		const FMergeRenderBatch* RenderBatch = nullptr;
 	};
 	void Render(TFunction<void(const FOnRenderBatchTargetGroupDoneParams& /*InParams*/, UE::Landscape::FRDGBuilderRecorder& /*RDGBuilderRecorder*/)> OnRenderBatchTargetGroupDone);
 

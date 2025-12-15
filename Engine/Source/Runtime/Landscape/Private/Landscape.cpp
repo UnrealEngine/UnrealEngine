@@ -229,7 +229,6 @@ static FAutoConsoleVariable CVarLandscapeSilenceMapCheckWarnings_Nanite(
 	TEXT("landscape.Nanite.SilenceMapCheckWarnings"),
 	false,
 	TEXT("Issue MapCheck Info messages instead of warnings if Nanite Data is out of date"));
-static FAutoConsoleVariableDeprecated CVarLandscapeSuppressMapCheckWarnings_Nanite_Deprecated(TEXT("landscape.SupressMapCheckWarnings.Nanite"), TEXT("landscape.Nanite.SilenceMapCheckWarnings"), TEXT("5.6"));
 
 FAutoConsoleVariable CVarStripLayerTextureMipsOnLoad(
 	TEXT("landscape.StripLayerMipsOnLoad"),
@@ -7173,12 +7172,6 @@ FLandscapePhysicalMaterialBuilder::FLandscapePhysicalMaterialBuilder(UWorld* InW
 {
 }
 
-// Deprecated
-void FLandscapePhysicalMaterialBuilder::Build()
-{
-	Build(UE::Landscape::EBuildFlags::None);
-}
-
 void FLandscapePhysicalMaterialBuilder::Build(UE::Landscape::EBuildFlags InBuildFlags)
 {
 	if (World)
@@ -7198,12 +7191,6 @@ void FLandscapePhysicalMaterialBuilder::Build(UE::Landscape::EBuildFlags InBuild
 			UE_LOGFMT_LOC(LogLandscape, Log, "BuildPhysicalMaterialFinalLog", "Build Physical Materials: {NumProxies} landscape {NumProxies}|plural(one=proxy,other=proxies) built", ("NumProxies", NumBuilt));
 		}
 	}
-}
-
-// Deprecated
-void FLandscapePhysicalMaterialBuilder::Rebuild()
-{
-	Build(UE::Landscape::EBuildFlags::ForceRebuild);
 }
 
 int32 FLandscapePhysicalMaterialBuilder::GetOudatedPhysicalMaterialComponentsCount()
@@ -7727,10 +7714,6 @@ void ALandscapeProxy::InvalidateGeneratedComponentData(const TArray<ULandscapeCo
 
 			Subsystem->GetDelegateAccess().OnLandscapeProxyComponentDataChangedDelegate.Broadcast(Iter.Key(), ChangeParams);
 		}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Proxy->OnComponentDataChanged.Broadcast(Iter.Key(), ChangeParams);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 
 		Proxy->UpdateRenderingMethod();

@@ -461,10 +461,6 @@ protected:
 	TArray<FLandscapePerLODMaterialOverride> PerLODOverrideMaterials;
 
 #if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.6, "PreEditPerLODOverrideMaterials has been deprecated. PerLODOverrideMaterial property changes handled in PostEditChange.")
-	UPROPERTY(Transient)
-	TArray<FLandscapePerLODMaterialOverride> PreEditPerLODOverrideMaterials_DEPRECATED;
-
 	/** LOD level of the landscape when generating the Nanite mesh. Mostly there for debug reasons, since Nanite is meant to allow high density meshes, we want to use 0 most of the times. */
 	UPROPERTY(EditAnywhere, Category = Nanite, AdvancedDisplay, meta = (EditCondition = "bEnableNanite", LandscapeInherited))
 	int32 NaniteLODIndex = 0;
@@ -586,17 +582,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TArray<FLandscapeProxyMaterialOverride> LandscapeMaterialsOverride_DEPRECATED;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_DEPRECATED(5.6, "PreEditLandscapeMaterial has been deprecated. LandscapeMaterial Property changes handled in PostEditChange.")
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> PreEditLandscapeMaterial_DEPRECATED;
-
-	UE_DEPRECATED(5.6, "PreEditLandscapeHoleMaterial has been deprecated. LandscapeHoleMaterial Property changes handled in PostEditChange.")
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> PreEditLandscapeHoleMaterial_DEPRECATED;
-
-	UE_DEPRECATED(5.6, "bIsPerformingInteractiveActionOnLandscapeMaterialOverride has been deprecated. PostEditChange checks interaction type.")
-	UPROPERTY(Transient)
-	bool bIsPerformingInteractiveActionOnLandscapeMaterialOverride_DEPRECATED = false;
 #endif // WITH_EDITORONLY_DATA
 
 	/**
@@ -956,10 +941,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	TOptional<bool> HadLayersContentAtPostLoadTime;
 
-	UE_DEPRECATED(5.6, "This has been replaced by the per-platform CVar landscape.HeightmapCompressionMode")
-	UPROPERTY()
-	bool bUseCompressedHeightmapStorage_DEPRECATED = false;
-
 	/** Strip Physics/collision components when cooked for client */
 	UPROPERTY(EditAnywhere, Category = Landscape, AdvancedDisplay, meta = (LandscapeOverridable))
 	bool bStripPhysicsWhenCookedClient = false;
@@ -978,9 +959,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITOR
 	LANDSCAPE_API static ULandscapeLayerInfoObject* VisibilityLayer;
-
-	UE_DEPRECATED(5.6, "Use ULandscapeSubsystem::OnLandscapeProxyComponentDataChanged")
-	FOnLandscapeProxyComponentDataChanged OnComponentDataChanged;
 #endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
@@ -1298,11 +1276,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual bool SupportsForeignSplineMesh() const override { return true; }
 
 	LANDSCAPE_API int32 GetOutdatedGrassMapCount() const;
-	UE_DEPRECATED(5.6, "InSlowTask was unused, please use the parameterless function")
-	void BuildGrassMaps(struct FScopedSlowTask* InSlowTask) { BuildGrassMaps(); }
 	LANDSCAPE_API void BuildGrassMaps();
-	UE_DEPRECATED(5.6, "InSlowTask was unused, please use the parameterless function")
-	void BuildPhysicalMaterial(struct FScopedSlowTask* InSlowTask) { BuildPhysicalMaterial(); }
 	/**
 	 * Builds the physical materials on the components of this proxy
 	 * 
@@ -1334,15 +1308,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	// Query all the LandscapeLayerInfo Objects from the weight layers allocated on this proxy.
 	TMap<FName, ULandscapeLayerInfoObject*> RetrieveTargetLayerInfosFromAllocations() const;
-
-	UE_DEPRECATED(5.6, "This create function is deprecated. Please use new util UE::Landscape::CreateTargetLayerInfo instead.")
-	LANDSCAPE_API static ULandscapeLayerInfoObject* CreateLayerInfo(const TCHAR* InLayerName, const FString& InFilePath, const ULandscapeLayerInfoObject* InTemplate = nullptr);
-
-	UE_DEPRECATED(5.6, "This create function is deprecated. Please use new util UE::Landscape::CreateTargetLayerInfo instead.")
-	LANDSCAPE_API static ULandscapeLayerInfoObject* CreateLayerInfo(const TCHAR* InLayerName, const ULevel* InLevel, const ULandscapeLayerInfoObject* InTemplate = nullptr);
-
-	UE_DEPRECATED(5.6, "This create function is deprecated. Please use new util UE::Landscape::CreateTargetLayerInfo instead.")
-	LANDSCAPE_API ULandscapeLayerInfoObject* CreateLayerInfo(const TCHAR* InLayerName, const ULandscapeLayerInfoObject* InTemplate = nullptr);
 
 	/** Fix up component layers, weightmaps */
 	void FixupWeightmaps();
@@ -1390,10 +1355,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Update the material instances for all the landscape components */
 	LANDSCAPE_API void UpdateAllComponentMaterialInstances(bool bInInvalidateCombinationMaterials = false);
 	LANDSCAPE_API void UpdateAllComponentMaterialInstances(FMaterialUpdateContext& InOutMaterialContext, TArray<class FComponentRecreateRenderStateContext>& InOutRecreateRenderStateContext, bool bInInvalidateCombinationMaterials = false);
-
-	/** Create a thumbnail material for a given layer */
-	UE_DEPRECATED(5.6, "Use UE::Landscape::CreateLandscapeLayerThumbnailMIC")
-	LANDSCAPE_API static ULandscapeMaterialInstanceConstant* GetLayerThumbnailMIC(UMaterialInterface* LandscapeMaterial, FName LayerName, UTexture2D* ThumbnailWeightmap, UTexture2D* ThumbnailHeightmap, ALandscapeProxy* Proxy);
 
 	/** Import the given Height/Weight data into this landscape */
 	LANDSCAPE_API void Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, int32 InMaxX, int32 InMaxY, int32 InNumSubsections, int32 InSubsectionSizeQuads, const TMap<FGuid, TArray<uint16>>& InImportHeightData,
@@ -1563,15 +1524,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UFUNCTION()
 	bool LandscapeExportWeightmapToRenderTarget(UTextureRenderTarget2D* InRenderTarget, FName InLayerName);
 
-	DECLARE_EVENT(ALandscape, FLandscapeMaterialChangedDelegate);
-	UE_DEPRECATED(5.6, "Use ULandscapeSubsystem::OnLandscapeProxyMaterialChanged")
-	FLandscapeMaterialChangedDelegate& OnMaterialChangedDelegate() 
-	{ 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return LandscapeMaterialChangedDelegate; 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	LANDSCAPE_API virtual bool HasLayersContent() const;
 
@@ -1661,9 +1613,6 @@ protected:
 
 
 protected:
-	UE_DEPRECATED(5.6, "Use ULandscapeSubsystem::OnLandscapeProxyComponentDataChanged")
-	FLandscapeMaterialChangedDelegate LandscapeMaterialChangedDelegate;
-
 	// Used to know if the deprecation of shared properties modified before the enforcement system introduction has been performed on load.
 	bool bUpgradeSharedPropertiesPerformed = false;
 #endif // WITH_EDITOR
@@ -1744,11 +1693,7 @@ class FLandscapePhysicalMaterialBuilder
 {
 public:
 	LANDSCAPE_API FLandscapePhysicalMaterialBuilder(UWorld* InWorld);
-	UE_DEPRECATED(5.6, "Use the function with the EBuildFlags param")
-	LANDSCAPE_API void Build();
 	LANDSCAPE_API void Build(UE::Landscape::EBuildFlags InBuildFlags);
-	UE_DEPRECATED(5.6, "Use the Build function with UE::Landscape::EBuildFlags::ForceRebuild")
-	LANDSCAPE_API void Rebuild();
 	LANDSCAPE_API int32 GetOudatedPhysicalMaterialComponentsCount();
 private:
 	UWorld* World;

@@ -263,12 +263,6 @@ FString GetLayerInfoObjectPackageName(const FName& InLayerName, const FString& I
 	return PackageName;
 }
 
-// Deprecated
-FString GetLayerInfoObjectPackageName(const ULevel* InLevel, const FName& InLayerName, FName& OutLayerObjectName)
-{
-	return GetLayerInfoObjectPackageName(InLayerName, GetSharedAssetsPath(InLevel), OutLayerObjectName);
-}
-
 ULandscapeLayerInfoObject* CreateTargetLayerInfo(const FName& InLayerName, const FString& InFilePath)
 {
 	// Appends %s_LayerInfo_%d to ensure the new asset has a valid filename
@@ -487,33 +481,6 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 
 	return true;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FLayerInfoFinder::FLayerInfoFinder()
-{
-	const UClass* AssetClass = ULandscapeLayerInfoObject::StaticClass();
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	FARFilter Filter;
-	FName PackageName = *AssetClass->GetPackage()->GetName();
-	FName AssetName = AssetClass->GetFName();
-											
-	Filter.ClassPaths.Add(FTopLevelAssetPath(PackageName,AssetName));
-	AssetRegistryModule.Get().GetAssets(Filter, LayerInfoAssets);
-}
-
-ULandscapeLayerInfoObject* FLayerInfoFinder::Find(const FName& LayerName) const
-{
-	for (const FAssetData& LayerInfoAsset : LayerInfoAssets)
-	{
-		ULandscapeLayerInfoObject* LayerInfo = CastChecked<ULandscapeLayerInfoObject>(LayerInfoAsset.GetAsset());
-		if (LayerInfo && LayerInfo->LayerName == LayerName)
-		{
-			return LayerInfo;
-		}
-	}
-	return nullptr;
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UMaterialInstance* CreateToolLandscapeMaterialInstanceConstant(UMaterialInterface* BaseMaterial)
 {

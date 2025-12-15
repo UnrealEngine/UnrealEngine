@@ -498,18 +498,6 @@ void ULandscapeComponent::UpdateRejectNavmeshUnderneath()
 }
 
 #if WITH_EDITOR
-// Deprecated
-ULandscapeMaterialInstanceConstant* ALandscapeProxy::GetLayerThumbnailMIC(UMaterialInterface* LandscapeMaterial, FName LayerName, UTexture2D* ThumbnailWeightmap, UTexture2D* ThumbnailHeightmap, ALandscapeProxy* Proxy)
-{
-	if (!LandscapeMaterial)
-	{
-		LandscapeMaterial = Proxy ? Proxy->GetLandscapeMaterial() : UMaterial::GetDefaultMaterial(MD_Surface);
-	}
-
-	FMaterialUpdateContext MaterialUpdateContext(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
-	return UE::Landscape::CreateLandscapeLayerThumbnailMIC(MaterialUpdateContext, LandscapeMaterial, LayerName);
-}
-
 bool ULandscapeComponent::ValidateCombinationMaterial(UMaterialInstanceConstant* InCombinationMaterial) const
 {
 	if (InCombinationMaterial == nullptr)
@@ -3158,24 +3146,6 @@ TMap<FName, ULandscapeLayerInfoObject*> ALandscapeProxy::RetrieveTargetLayerInfo
 	}
 	
 	return InfoObjects;
-}
-
-// Deprecated
-ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayerName, const FString& InFilePath, const ULandscapeLayerInfoObject* InTemplate)
-{
-	return UE::Landscape::CreateTargetLayerInfo(InLayerName, InFilePath);
-}
-
-// Deprecated
-ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayerName, const ULevel* InLevel, const ULandscapeLayerInfoObject* InTemplate)
-{
-	return UE::Landscape::CreateTargetLayerInfo(InLayerName, UE::Landscape::GetSharedAssetsPath(InLevel));
-}
-
-// Deprecated
-ULandscapeLayerInfoObject* ALandscapeProxy::CreateLayerInfo(const TCHAR* InLayerName, const ULandscapeLayerInfoObject* InTemplate)
-{
-	return UE::Landscape::CreateTargetLayerInfo(InLayerName, UE::Landscape::GetSharedAssetsPath(GetLevel()));
 }
 
 #define HEIGHTDATA(X,Y) (HeightData.Num() == 0 ? LandscapeDataAccess::GetTexHeight(0.0f) : HeightData[ FMath::Clamp<int32>(Y,0,VertsY) * VertsX + FMath::Clamp<int32>(X,0,VertsX) ])
@@ -6268,10 +6238,6 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 			check(Subsystem != nullptr);
 			Subsystem->GetDelegateAccess().OnLandscapeProxyMaterialChangedDelegate.Broadcast(this, FOnLandscapeProxyMaterialChangedParams());
 		}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		LandscapeMaterialChangedDelegate.Broadcast();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 

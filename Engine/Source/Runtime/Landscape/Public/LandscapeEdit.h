@@ -30,9 +30,6 @@ class ULandscapeComponent;
 class ULandscapeInfo;
 class ULandscapeLayerInfoObject;
 
-
-#define MAX_LANDSCAPE_LOD_DISTANCE_FACTOR UE_DEPRECATED_MACRO(5.6, "MAX_LANDSCAPE_LOD_DISTANCE_FACTOR has been deprecated because it is no longer necessary") 10.f
-
 #if WITH_EDITOR
 
 /** Landscape EdMode Interface (used by ALandscape in Editor mode to access EdMode properties) */

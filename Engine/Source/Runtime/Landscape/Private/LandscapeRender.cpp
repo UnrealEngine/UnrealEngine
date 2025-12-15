@@ -412,14 +412,6 @@ FLandscapeDebugOptions GLandscapeDebugOptions;
 #if WITH_EDITOR
 LANDSCAPE_API bool GLandscapeEditModeActive = false;
 LANDSCAPE_API int32 GLandscapeEditRenderMode = ELandscapeEditRenderMode::None;
-TObjectPtr<UMaterialInterface> GLayerDebugColorMaterial = nullptr;
-TObjectPtr<UMaterialInterface> GSelectionColorMaterial = nullptr;
-TObjectPtr<UMaterialInterface> GSelectionRegionMaterial = nullptr;
-TObjectPtr<UMaterialInterface> GMaskRegionMaterial = nullptr;
-TObjectPtr<UMaterialInterface> GColorMaskRegionMaterial = nullptr;
-TObjectPtr<UTexture2D> GLandscapeBlackTexture = nullptr;
-TObjectPtr<UMaterialInterface> GLandscapeLayerUsageMaterial = nullptr;
-TObjectPtr<UMaterialInterface> GLandscapeDirtyMaterial = nullptr;
 #endif
 
 void ULandscapeComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
@@ -3447,12 +3439,6 @@ void FLandscapeSharedBuffers::CreateGrassIndexBuffer(FRHICommandListBase& RHICmd
 	IndexBuffer->SetOwnerName(InOwnerName);
 	IndexBuffer->InitResource(RHICmdList);
 	GrassIndexBuffer = IndexBuffer;
-}
-
-
-FLandscapeSharedBuffers::FLandscapeSharedBuffers(FRHICommandListBase& RHICmdList, const int32 InSharedBuffersKey, const int32 InSubsectionSizeQuads, const int32 InNumSubsections, const ERHIFeatureLevel::Type InFeatureLevel, const FName& InOwnerName)
-	: FLandscapeSharedBuffers(RHICmdList, InSharedBuffersKey, InSubsectionSizeQuads, InNumSubsections, 1, InFeatureLevel, InOwnerName)
-{
 }
 
 FLandscapeSharedBuffers::FLandscapeSharedBuffers(FRHICommandListBase& RHICmdList, const int32 InSharedBuffersKey, const int32 InSubsectionSizeQuads, const int32 InNumSubsections, const int32 InNumRayTracingSections, const ERHIFeatureLevel::Type InFeatureLevel, const FName& InOwnerName)

@@ -830,6 +830,7 @@ bool FLandscapeGrassMapsBuilder::CanCurrentlyRender() const
 {
 	if (CanEverRender())
 	{
+		check(World && World->Scene);
 		// GPU scene is required by landscape fixed grid vertex factory
 		EShaderPlatform ShaderPlatform = World->Scene->GetShaderPlatform();
 		ERHIFeatureLevel::Type FeatureLevel = World->GetFeatureLevel();
@@ -1784,12 +1785,6 @@ bool FLandscapeGrassMapsBuilder::FComponentState::IsBeyondEvictionRange(const TA
 
 
 #if WITH_EDITOR
-
-// Deprecated
-void FLandscapeGrassMapsBuilder::Build()
-{
-	Build(UE::Landscape::EBuildFlags::None);
-}
 
 void FLandscapeGrassMapsBuilder::Build(UE::Landscape::EBuildFlags InBuildFlags)
 {
