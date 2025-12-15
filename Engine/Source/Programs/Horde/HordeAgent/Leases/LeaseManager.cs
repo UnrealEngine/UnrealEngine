@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Text;
 using EpicGames.Core;
 using EpicGames.Horde.Agents.Leases;
+using EpicGames.Horde.Agents.Metrics;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using HordeAgent.Services;
