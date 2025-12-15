@@ -58,23 +58,23 @@ TEST_CASE("CallstackTree")
 	SECTION("Deep")
 	{
 		AutoRTFM::FCallstackTree Tree;
-		AutoRTFM::TStack<autortfm_callstack_frame, 5> A{1, 2, 3, 4, 5};
+		AutoRTFM::TStack<autortfm_callstack_frame, 5> A{5, 4, 3, 2, 1};
 		FHandle HandleA = Tree.Add(A.Num(), &A.Front());
 		REQUIRE(HandleA == 5);
 
-		AutoRTFM::TStack<autortfm_callstack_frame, 5> B{1, 2, 3, 4, 5};
+		AutoRTFM::TStack<autortfm_callstack_frame, 5> B{5, 4, 3, 2, 1};
 		FHandle HandleB = Tree.Add(B.Num(), &B.Front());
 		REQUIRE(HandleB == 5);
 
-		AutoRTFM::TStack<autortfm_callstack_frame, 5> C{1, 2, 3};
+		AutoRTFM::TStack<autortfm_callstack_frame, 5> C{3, 2, 1};
 		FHandle HandleC = Tree.Add(C.Num(), &C.Front());
 		REQUIRE(HandleC == 3);
 
-		AutoRTFM::TStack<autortfm_callstack_frame, 5> D{4, 5};
+		AutoRTFM::TStack<autortfm_callstack_frame, 5> D{5, 4};
 		FHandle HandleD = Tree.Add(D.Num(), &D.Front());
 		REQUIRE(HandleD == 7);
 
-		AutoRTFM::TStack<autortfm_callstack_frame, 5> E{1, 2};
+		AutoRTFM::TStack<autortfm_callstack_frame, 5> E{2, 1};
 		FHandle HandleE = Tree.Add(E.Num(), &E.Front());
 		REQUIRE(HandleE == 2);
 

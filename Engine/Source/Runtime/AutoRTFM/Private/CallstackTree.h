@@ -10,27 +10,32 @@
 #include "StlAllocator.h"
 #include "Utils.h"
 
-#include <algorithm>
 #include <cstdint>
 #include <unordered_set>
 
 namespace AutoRTFM
 {
 
+// FCallstackTree is a store for callstacks that internally holds a DAG of
+// frames which reduces memory consumption by de-duplicating common base frames.
 class AUTORTFM_DISABLE_NO_SANITIZE FCallstackTree final
 {
 public:
 	using FHandle = uint32_t;
 	static constexpr FHandle InvalidHandle = 0;
-	static constexpr FHandle MaxHandle = ~static_cast<FHandle>(0);
+	static constexpr FHandle MaxHandle = ~InvalidHandle;
 
-	FHandle Add(size_t StackCount, autortfm_callstack_frame const* StackTrace)
+	// Adds a callstack consisting of NumFrames frames at Frames.
+	// Frames starts with the most deeply-nested frame pointer.
+	// Returns a handle that can be passed to Get() to retrieve the callstack.
+	FHandle Add(size_t NumFrames, autortfm_callstack_frame const* Frames)
 	{
 		FHandle Parent = InvalidHandle;
 		FHandle Handle = InvalidHandle;
-		for (size_t I = 0; I < StackCount; I++)
+		size_t I = NumFrames;
+		while (I--)
 		{
-			FEntry const Entry{Parent, StackTrace[I]};
+			FEntry const Entry{Parent, Frames[I]};
 			if (auto It = Lookup.find(Entry); It != Lookup.end())
 			{
 				Handle = *It;
@@ -48,16 +53,16 @@ public:
 		return Handle;
 	}
 
+	// Retrieves a callstack previously added with Add().
 	TStack<autortfm_callstack_frame, 8> Get(FHandle Handle)
 	{
 		TStack<autortfm_callstack_frame, 8> StackTrace;
 		while (Handle != InvalidHandle)
 		{
 			FEntry const& Entry = Entries[Handle - 1];
-			StackTrace.Push(Entry.PC);
+			StackTrace.Push(Entry.Frame);
 			Handle = Entry.Parent;
 		}
-		std::reverse(StackTrace.begin(), StackTrace.end());
 		return StackTrace;
 	}
 
@@ -65,7 +70,7 @@ private:
 	struct FEntry
 	{
 		FHandle Parent;
-		autortfm_callstack_frame PC;
+		autortfm_callstack_frame Frame;
 
 		bool operator==(const FEntry&) const = default;
 	};
@@ -78,7 +83,7 @@ private:
 		const FEntryList& Entries;
 		size_t operator()(const FEntry& Entry) const
 		{
-			return (Entry.Parent * 31) ^ Entry.PC;
+			return (Entry.Parent * 31) ^ Entry.Frame;
 		}
 		size_t operator()(FHandle Handle) const
 		{

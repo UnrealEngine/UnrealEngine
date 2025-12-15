@@ -139,11 +139,11 @@ extern "C"
 		// Must not be null.
 		bool (*IsLogActive)(autortfm_log_severity Severity);
 
-		// Performs a capture of the currently executing callstack, writing at most
-		// MaxCount frame addresses to StackOut.
+		// Performs a capture of the currently executing callstack, writing at most MaxFrames frame
+		// addresses to StackOut, starting with with the most deeply nested frame.
 		// Returns the number of frame addresses actually written.
 		// Must not be null.
-		size_t (*CaptureCallstack)(size_t MaxCount, autortfm_callstack_frame* StackOut);
+		size_t (*CaptureCallstack)(size_t MaxFrames, autortfm_callstack_frame* StackOut);
 
 		// Prints a callstack captured with CaptureCallstack to the log with the
 		// given severity.
