@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "SkelMeshDNAUtils.h"
 #include "DNAToSkelMeshMap.h"
+#include "DNAAssetUserData.h"
 
 #include "RenderResource.h"
 #include "RHI.h"
@@ -470,19 +471,9 @@ void USkelMeshDNAUtils::UpdateJointBehavior(USkeletalMeshComponent* InSkelMeshCo
 
 UDNAAsset* USkelMeshDNAUtils::GetMeshDNA(USkeletalMesh* InSkelMesh)
 {
-	if (InSkelMesh && InSkelMesh->GetAssetUserDataArray())
+	if (InSkelMesh)
 	{
-		for (UAssetUserData* UserData : *InSkelMesh->GetAssetUserDataArray())
-		{
-			if (UserData && UserData->IsA<UDNAAsset>())
-			{
-				UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
-				if (DNAAsset->GetDNAReader())
-				{
-					return DNAAsset;
-				}
-			}
-		}
+		return InSkelMesh->GetAssetUserData<UDNAAsset>();
 	}
 
 	return nullptr;

@@ -16,10 +16,7 @@
 
 void SDNAAssetImportWindow::Construct(const FArguments& InArgs)
 {
-	ImportUI = InArgs._ImportUI;
 	WidgetWindow = InArgs._WidgetWindow;
-
-	check(ImportUI);
 
 	TSharedPtr<SBox> ImportTypeDisplay;
 	TSharedPtr<SHorizontalBox> DNAHeaderButtons;
@@ -142,21 +139,16 @@ void SDNAAssetImportWindow::Construct(const FArguments& InArgs)
 		]
 		]
 	);
-
-	DetailsView->SetObject(ImportUI);
 }
 
 FReply SDNAAssetImportWindow::OnResetToDefaultClick() const
 {
-	ImportUI->ResetToDefault();
-	//Refresh the view to make sure the custom UI are updating correctly
-	DetailsView->SetObject(ImportUI, true);
 	return FReply::Handled();
 }
 
 FText SDNAAssetImportWindow::GetImportTypeDisplayText() const
 {
-	return ImportUI->bIsReimport ? LOCTEXT("DNAAssetImportWindow_ReImportTypeAnim", "Reimport DNA") : LOCTEXT("DNAAssetImportWindow_ImportTypeAnim", "Import DNA");
+	return LOCTEXT("DNAAssetImportWindow_ImportTypeAnim", "Import DNA");
 }
 
 bool SDNAAssetImportWindow::CanImport()  const

@@ -4,6 +4,8 @@
 
 #include "Components/SkeletalMeshComponent.h"
 #include "DNAAsset.h"
+#include "DNA.h"
+#include "DNAAssetUserData.h"
 #include "DNAIndexMapping.h"
 #include "DNAReader.h"
 #include "Engine/SkeletalMesh.h"
@@ -172,13 +174,27 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 		return;
 	}
 
-	UDNAAsset* DNAAsset = Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass()));
-	if (DNAAsset == nullptr)
+	TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext;
+	TSharedPtr<FDNAIndexMapping> SharedDNAIndexMapping;
+	
+	// We either have DNAAssetUserData on SKM and then use it to get DNA asset or we use legacy asset user data as a fallback option in else
+	if (UDNAAssetUserData* DNAAssetUserData = SkeletalMesh->GetAssetUserData<UDNAAssetUserData>())
 	{
-		return;
+		if (UDNA* DNA = DNAAssetUserData->DNAAsset)
+		{
+			SharedRigRuntimeContext = DNA->GetRigRuntimeContext();
+			SharedDNAIndexMapping = DNA->GetDNAIndexMapping(Skeleton, SkeletalMesh);
+		}
 	}
-
-	TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
+	else
+	{
+		if(UDNAAsset* DNAAsset = SkeletalMesh->GetAssetUserData<UDNAAsset>())
+		{
+			SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
+			SharedDNAIndexMapping = DNAAsset->GetDNAIndexMapping(Skeleton, SkeletalMesh);
+		}
+	}
+	 
 	if (!SharedRigRuntimeContext.IsValid())
 	{
 		return;
@@ -196,7 +212,6 @@ void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext&
 
 	RigInstance->SetLOD(Context.AnimInstanceProxy->GetLODLevel());
 
-	TSharedPtr<FDNAIndexMapping> SharedDNAIndexMapping = DNAAsset->GetDNAIndexMapping(Skeleton, SkeletalMesh);
 	if (LocalDNAIndexMapping != SharedDNAIndexMapping)
 	{
 		const uint16 LODCount = LocalRigRuntimeContext->RigLogic->GetLODCount();

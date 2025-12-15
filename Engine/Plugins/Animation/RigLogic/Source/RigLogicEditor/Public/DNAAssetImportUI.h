@@ -13,10 +13,10 @@
 #include "Factories/ImportSettings.h"
 #include "DNAAssetImportUI.generated.h"
 
-UCLASS(config = EditorPerProjectUserSettings, AutoExpandCategories = (Mesh), MinimalAPI)
-class UDNAAssetImportUI : public UObject, public IImportSettingsParser
+UCLASS(Deprecated, meta = (DeprecationMessage = "This class is not needed and will be removed."))
+class UDEPRECATED_DNAAssetImportUI : public UObject, public IImportSettingsParser
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
 public:
 
@@ -25,13 +25,10 @@ public:
 	TObjectPtr<class USkeletalMesh> SkeletalMesh;
 
 	UFUNCTION(BlueprintCallable, Category = Miscellaneous)
-	void ResetToDefault();
-
-	/** UObject Interface */
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	void ResetToDefault() {};
 
 	/** IImportSettings Interface */
-	virtual void ParseFromJson(TSharedRef<class FJsonObject> ImportSettingsJson) override;
+	virtual void ParseFromJson(TSharedRef<class FJsonObject> ImportSettingsJson) override {};
 
 	/* Whether this UI is construct for a reimport */
 	bool bIsReimport;

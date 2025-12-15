@@ -28,6 +28,7 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.Add("SkeletalMeshUtilitiesCommon");
 				PrivateDependencyModuleNames.Add("RHI");
 				PrivateDependencyModuleNames.Add("RenderCore");
+				PrivateDependencyModuleNames.Add("AssetRegistry");
 			}
 
 			PrivateDependencyModuleNames.AddRange(

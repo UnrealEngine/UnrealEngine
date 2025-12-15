@@ -32,61 +32,65 @@
 
 DEFINE_LOG_CATEGORY(LogDNAAsset);
 
-static constexpr uint32 AVG_EMPTY_SIZE = 4 * 1024;
-static constexpr uint32 AVG_DNA_SIZE = 55 * 1024 * 1024;
-static constexpr uint32 AVG_MACHINE_LEARNED_BEHAVIOR_SIZE = 5 * 1024 * 1024;
-
-static TSharedPtr<IDNAReader> ReadDNAFromStream(rl4::BoundedIOStream* Stream, EDNADataLayer Layer, uint16 MaxLOD)
+namespace DNAAsset_Helpers
 {
-	auto DNAStreamReader = rl4::makeScoped<dna::BinaryStreamReader>(Stream, CalculateDNADataLayerBitmask(Layer), dna::UnknownLayerPolicy::Preserve, MaxLOD, FMemoryResource::Instance());
-	DNAStreamReader->read();
-	if (!rl4::Status::isOk())
+	static constexpr uint32 AVG_EMPTY_SIZE = 4 * 1024;
+	static constexpr uint32 AVG_DNA_SIZE = 55 * 1024 * 1024;
+	static constexpr uint32 AVG_MACHINE_LEARNED_BEHAVIOR_SIZE = 5 * 1024 * 1024;
+
+	static TSharedPtr<IDNAReader> ReadDNAFromStream(rl4::BoundedIOStream* Stream, EDNADataLayer Layer, uint16 MaxLOD)
 	{
-		UE_LOG(LogDNAAsset, Error, TEXT("%s"), ANSI_TO_TCHAR(rl4::Status::get().message));
-		return nullptr;
+		auto DNAStreamReader = rl4::makeScoped<dna::BinaryStreamReader>(Stream, CalculateDNADataLayerBitmask(Layer), dna::UnknownLayerPolicy::Preserve, MaxLOD, FMemoryResource::Instance());
+		DNAStreamReader->read();
+		if (!rl4::Status::isOk())
+		{
+			UE_LOG(LogDNAAsset, Error, TEXT("%s"), ANSI_TO_TCHAR(rl4::Status::get().message));
+			return nullptr;
+		}
+		return MakeShared<FDNAReader<dna::BinaryStreamReader>>(DNAStreamReader.release());
 	}
-	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(DNAStreamReader.release());
-}
 
-static void WriteDNAToStream(const IDNAReader* Source, EDNADataLayer Layer, rl4::BoundedIOStream* Destination)
-{
-	auto DNAWriter = rl4::makeScoped<dna::BinaryStreamWriter>(Destination, FMemoryResource::Instance());
-	if (Source != nullptr)
+	static void WriteDNAToStream(const IDNAReader* Source, EDNADataLayer Layer, rl4::BoundedIOStream* Destination)
 	{
-		DNAWriter->setFrom(Source->Unwrap(), CalculateDNADataLayerBitmask(Layer), dna::UnknownLayerPolicy::Preserve, FMemoryResource::Instance());
+		auto DNAWriter = rl4::makeScoped<dna::BinaryStreamWriter>(Destination, FMemoryResource::Instance());
+		if (Source != nullptr)
+		{
+			DNAWriter->setFrom(Source->Unwrap(), CalculateDNADataLayerBitmask(Layer), dna::UnknownLayerPolicy::Preserve, FMemoryResource::Instance());
+		}
+		DNAWriter->write();
 	}
-	DNAWriter->write();
+
+	static TSharedPtr<IDNAReader> CopyDNALayer(const IDNAReader* Source, EDNADataLayer DNADataLayer, uint32 PredictedSize)
+	{
+		// To avoid lots of reallocations in `FRigLogicMemoryStream`, reserve an approximate size
+		// that we know would cause at most one reallocation in the worst case (but none for the average DNA)
+		TArray<uint8> MemoryBuffer;
+		MemoryBuffer.Reserve(PredictedSize);
+
+		FRigLogicMemoryStream MemoryStream(&MemoryBuffer);
+		WriteDNAToStream(Source, DNADataLayer, &MemoryStream);
+
+		MemoryStream.seek(0ul);
+
+		return ReadDNAFromBuffer(&MemoryBuffer, DNADataLayer);
+	}
+
+	static TSharedPtr<IDNAReader> CreateEmptyDNA(uint32 PredictedSize)
+	{
+		// To avoid lots of reallocations in `FRigLogicMemoryStream`, reserve an approximate size
+		// that we know would cause at most one reallocation in the worst case (but none for the average DNA)
+		TArray<uint8> MemoryBuffer;
+		MemoryBuffer.Reserve(PredictedSize);
+
+		FRigLogicMemoryStream MemoryStream(&MemoryBuffer);
+		WriteDNAToStream(nullptr, EDNADataLayer::All, &MemoryStream);
+
+		MemoryStream.seek(0ul);
+
+		return ReadDNAFromBuffer(&MemoryBuffer, EDNADataLayer::All);
+	}
 }
 
-static TSharedPtr<IDNAReader> CopyDNALayer(const IDNAReader* Source, EDNADataLayer DNADataLayer, uint32 PredictedSize)
-{
-	// To avoid lots of reallocations in `FRigLogicMemoryStream`, reserve an approximate size
-	// that we know would cause at most one reallocation in the worst case (but none for the average DNA)
-	TArray<uint8> MemoryBuffer;
-	MemoryBuffer.Reserve(PredictedSize);
-
-	FRigLogicMemoryStream MemoryStream(&MemoryBuffer);
-	WriteDNAToStream(Source, DNADataLayer, &MemoryStream);
-
-	MemoryStream.seek(0ul);
-
-	return ReadDNAFromBuffer(&MemoryBuffer, DNADataLayer);
-}
-
-static TSharedPtr<IDNAReader> CreateEmptyDNA(uint32 PredictedSize)
-{
-	// To avoid lots of reallocations in `FRigLogicMemoryStream`, reserve an approximate size
-	// that we know would cause at most one reallocation in the worst case (but none for the average DNA)
-	TArray<uint8> MemoryBuffer;
-	MemoryBuffer.Reserve(PredictedSize);
-
-	FRigLogicMemoryStream MemoryStream(&MemoryBuffer);
-	WriteDNAToStream(nullptr, EDNADataLayer::All, &MemoryStream);
-
-	MemoryStream.seek(0ul);
-
-	return ReadDNAFromBuffer(&MemoryBuffer, EDNADataLayer::All);
-}
 
 UDNAAsset::UDNAAsset() : RigRuntimeContext{nullptr}
 {
@@ -122,10 +126,10 @@ TSharedPtr<IDNAReader> UDNAAsset::GetDNAReader()
 void UDNAAsset::SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader)
 {
 	UE::TWriteScopeLock DNAScopeLock{DNAUpdateLock};
-	size_t PredictedSize = AVG_EMPTY_SIZE;
+	size_t PredictedSize = DNAAsset_Helpers::AVG_EMPTY_SIZE;
 	if(SourceDNAReader.IsValid())
 	{
-		PredictedSize = (SourceDNAReader->GetNeuralNetworkCount() != 0) ? AVG_DNA_SIZE + AVG_MACHINE_LEARNED_BEHAVIOR_SIZE : AVG_DNA_SIZE;
+		PredictedSize = (SourceDNAReader->GetNeuralNetworkCount() != 0) ? DNAAsset_Helpers::AVG_DNA_SIZE + DNAAsset_Helpers::AVG_MACHINE_LEARNED_BEHAVIOR_SIZE : DNAAsset_Helpers::AVG_DNA_SIZE;
 	}	
 
 	EDNADataLayer DNALayers = (
@@ -138,7 +142,7 @@ void UDNAAsset::SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader)
 		DNALayers |= EDNADataLayer::Geometry;
 #endif
 
-	DNAReader = CopyDNALayer(SourceDNAReader.Get(), DNALayers, PredictedSize);
+	DNAReader = DNAAsset_Helpers::CopyDNALayer(SourceDNAReader.Get(), DNALayers, PredictedSize);
 	InvalidateRigRuntimeContext();
 	InitializeRigRuntimeContext();
 }
@@ -343,11 +347,11 @@ void UDNAAsset::Serialize(FArchive& Ar)
 					EDNADataLayer::MachineLearnedBehavior |
 					EDNADataLayer::RBFBehavior
 					);
-				TSharedPtr<IDNAReader> BehaviorReader = ReadDNAFromStream(&BehaviorStream, BehaviorLayers, 0u); //0u = max LOD
+				TSharedPtr<IDNAReader> BehaviorReader = DNAAsset_Helpers::ReadDNAFromStream(&BehaviorStream, BehaviorLayers, 0u); //0u = max LOD
 				// Geometry data is always present (even if only as an empty placeholder), just so the uasset
 				// format remains consistent between editor and non-editor builds
 				FArchiveMemoryStream GeometryStream{ &Ar };
-				TSharedPtr<IDNAReader> GeometryReader = ReadDNAFromStream(&GeometryStream, EDNADataLayer::Geometry, 0u); //0u = max LOD
+				TSharedPtr<IDNAReader> GeometryReader = DNAAsset_Helpers::ReadDNAFromStream(&GeometryStream, EDNADataLayer::Geometry, 0u); //0u = max LOD
 
 				pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
 				pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
@@ -363,7 +367,7 @@ void UDNAAsset::Serialize(FArchive& Ar)
 				MemoryStream->seek(0);
 
 				// Now with combined DNA streams we can read the provided memory stream into unified DNAReader
-				DNAReader = ReadDNAFromStream(MemoryStream.get(), EDNADataLayer::All, 0);
+				DNAReader = DNAAsset_Helpers::ReadDNAFromStream(MemoryStream.get(), EDNADataLayer::All, 0);
 			}
 
 			else
@@ -380,7 +384,7 @@ void UDNAAsset::Serialize(FArchive& Ar)
 					DNALayers |= EDNADataLayer::Geometry;
 				}
 
-				DNAReader = ReadDNAFromStream(&DNAStream, EDNADataLayer::All, 0u); //0u = max LOD
+				DNAReader = DNAAsset_Helpers::ReadDNAFromStream(&DNAStream, DNALayers, 0u); //0u = max LOD
 			}
 			InvalidateRigRuntimeContext();
 			InitializeRigRuntimeContext();
@@ -388,7 +392,7 @@ void UDNAAsset::Serialize(FArchive& Ar)
 
 		if (Ar.IsSaving())
 		{
-			TSharedPtr<IDNAReader> EmptyDNA = CreateEmptyDNA(AVG_EMPTY_SIZE);
+			TSharedPtr<IDNAReader> EmptyDNA = DNAAsset_Helpers::CreateEmptyDNA(DNAAsset_Helpers::AVG_EMPTY_SIZE);
 			IDNAReader* ReaderPtr = (DNAReader.IsValid() ? static_cast<IDNAReader*>(DNAReader.Get()) : EmptyDNA.Get());
 			FArchiveMemoryStream DNAStream{ &Ar };
 
@@ -402,7 +406,7 @@ void UDNAAsset::Serialize(FArchive& Ar)
 			DNALayers |= EDNADataLayer::Geometry;
 #endif // #if WITH_EDITORONLY_DATA
 
-			WriteDNAToStream(ReaderPtr, DNALayers, &DNAStream);
+			DNAAsset_Helpers::WriteDNAToStream(ReaderPtr, DNALayers, &DNAStream);
 		}
 	}
 }

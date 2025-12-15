@@ -3,7 +3,8 @@
 #include "DNAToSkelMeshMap.h"
 
 #include "DNAAsset.h"
-
+#include "DNA.h"
+#include "DNAAssetUserData.h"
 #include "Serialization/BufferArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "Misc/Paths.h"
@@ -37,17 +38,36 @@ bool FDNAToSkelMeshMap::InitFromDNAAsset(USkeletalMesh* InSkelMesh)
 {
 #if WITH_EDITORONLY_DATA
 	// Fetch DNAAsset from SkelMesh and use its StreamReader
-	UAssetUserData* UserData = InSkelMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	if (UserData == nullptr)
+	// We either have DNAAssetUserData on SKM and then use it to get DNA asset or we use legacy asset user data as a fallback option in else
+	if(UDNAAssetUserData* DNAAssetUserData = InSkelMesh->GetAssetUserData<UDNAAssetUserData>())
 	{
-		FString PathName = GetPathNameSafe(InSkelMesh);
-		UE_LOG(LogDNAToSkelMeshMap, Warning, TEXT("Could not find DNAAsset user data for %s"), *PathName);
-		return false;
+		if (UDNA* DNA = DNAAssetUserData->DNAAsset)
+		{
+			InitBaseMesh(DNA->GetDNAReader().Get(), InSkelMesh);
+			return true;
+		}
+		else
+		{
+			FString PathName = GetPathNameSafe(InSkelMesh);
+			UE_LOG(LogDNAToSkelMeshMap, Warning, TEXT("No DNA asset is referenced on DNAAssetUserData for %s"), *PathName);
+			return false;
+		}
 	}
-	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
-	InitBaseMesh(DNAAsset->GetDNAReader().Get(), InSkelMesh);
+	else
+	{
+		if(UDNAAsset* DNAAsset = InSkelMesh->GetAssetUserData<UDNAAsset>())
+		{
+			InitBaseMesh(DNAAsset->GetDNAReader().Get(), InSkelMesh);
+			return true;
+		}
+		else
+		{
+			FString PathName = GetPathNameSafe(InSkelMesh);
+			UE_LOG(LogDNAToSkelMeshMap, Warning, TEXT("Could not find DNAAsset user data for %s"), *PathName);
+			return false;
+		}
+	}
 
-	return true;
 #else
 	return false;
 #endif //WITH_EDITORONLY_DATA

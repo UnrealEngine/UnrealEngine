@@ -4,6 +4,9 @@
 
 #include "ControlRig.h"
 #include "DNAReader.h"
+#include "DNA.h"
+#include "DNAAsset.h"
+#include "DNAAssetUserData.h"
 #include "Engine/SkeletalMesh.h"
 #include "RigInstance.h"
 #include "RigLogic.h"
@@ -501,13 +504,25 @@ void FRigUnit_RigLogic_Data::UpdateAnimMapCurves(URigHierarchy* InHierarchy, TAr
 
 TSharedPtr<FSharedRigRuntimeContext> FRigUnit_RigLogic::GetSharedRigRuntimeContext(USkeletalMesh* SkelMesh)
 {
-	UAssetUserData* UserData = SkelMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass());
-	if (UserData == nullptr)
+	TSharedPtr<FSharedRigRuntimeContext> SharedRigRuntimeContext = nullptr;
+
+	// We either have DNAAssetUserData on SKM and then use it to get DNA asset or we use legacy asset user data as a fallback option in else
+	if (UDNAAssetUserData* DNAAssetUserData = SkelMesh->GetAssetUserData<UDNAAssetUserData>())
 	{
-		return nullptr;
+		if (UDNA* DNA = DNAAssetUserData->DNAAsset)
+		{
+			SharedRigRuntimeContext = DNA->GetRigRuntimeContext();
+		}
 	}
-	UDNAAsset* DNAAsset = Cast<UDNAAsset>(UserData);
-	return DNAAsset->GetRigRuntimeContext();
+	else
+	{
+		if (UDNAAsset* DNAAsset = SkelMesh->GetAssetUserData<UDNAAsset>())
+		{
+			SharedRigRuntimeContext = DNAAsset->GetRigRuntimeContext();
+		}
+	}
+
+	return SharedRigRuntimeContext;
 }
 
 FRigUnit_RigLogic_Execute()

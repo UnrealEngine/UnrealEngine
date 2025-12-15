@@ -5,202 +5,270 @@
 =============================================================================*/
 
 #include "DNAImporter.h"
-#include "AssetRegistry/AssetData.h"
-#include "CoreMinimal.h"
-#include "Modules/ModuleManager.h"
+#include "AssetToolsModule.h"
+#include "AssetImportTask.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Interfaces/IMainFrameModule.h"
-#include "AssetRegistry/ARFilter.h"
-#include "Widgets/SWindow.h"
+#include "DNAAssetImportFactory.h"
+#include "EditorReimportHandler.h" 
+#include "EditorFramework/AssetImportData.h"
+#include "DNA.h"
+#include "DNAUtils.h"
+#include "UObject/UObjectGlobals.h"
+#include "DNAAssetUserData.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "DNAAssetImportWindow.h"
 #include "DesktopPlatformModule.h"
 #include "EditorDirectories.h"
 
-TSharedPtr<FDNAImporter> FDNAImporter::StaticInstance;
-TSharedPtr<FDNAImporter> FDNAImporter::StaticPreviewInstance;
+DEFINE_LOG_CATEGORY_STATIC(LogDNAImporter, Log, All);
 
-#define LOCTEXT_NAMESPACE "DNAAssetImport"
+#define LOCTEXT_NAMESPACE "DNAImport"
 
-FDNAAssetImportOptions* GetImportOptions(FDNAImporter * DNAImporter, UDNAAssetImportUI * ImportUI, bool bShowOptionDialog, bool bIsAutomated, const FString & FullPath, bool & OutOperationCanceled, const FString & InFilename)
+
+UDNA* UDNAImporter::ImportDNAWithPrompt(TArray<USkeletalMesh*> SkeletalMeshes)
 {
-	OutOperationCanceled = false;
+	const FString Filename =  PromptForDNAImportFile();
 
-	if (bShowOptionDialog)
+	if(SkeletalMeshes.IsEmpty())
 	{
-		FDNAAssetImportOptions* ImportOptions = DNAImporter->GetImportOptions();
-		ImportOptions->SkeletalMesh = ImportUI->SkeletalMesh;
-
-		// if SkeletalMesh was set by outside, please make sure copy back to UI
-		if (ImportOptions->SkeletalMesh)
-		{
-			ImportUI->SkeletalMesh = ImportOptions->SkeletalMesh;
-		}
-		else
-		{
-			// Look in the current target directory to see if we have a skeleton
-			FARFilter Filter;
-			Filter.PackagePaths.Add(*FPaths::GetPath(FullPath));
-			Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
-
-			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-			TArray<FAssetData> SkeletalMeshAssets;
-			AssetRegistry.GetAssets(Filter, SkeletalMeshAssets);
-			if (SkeletalMeshAssets.Num() > 0)
-			{
-				ImportUI->SkeletalMesh = CastChecked<USkeletalMesh>(SkeletalMeshAssets[0].GetAsset());
-			}
-			else
-			{
-				ImportUI->SkeletalMesh = NULL;
-			}
-		}
-
-		DNAImporter->SetDNAFileName(*FPaths::GetCleanFilename(InFilename));
-
-		//This option must always be the same value has the skeletalmesh one.
-		
-
-		//////////////////////////////////////////////////////////////////////////
-		// Set the information section data
-
-		//Make sure the file is open to be able to read the header before showing the options
-		//If the file is already open it will simply return false.
-		// do analytics on getting DNA data
-		ImportUI->FileName = DNAImporter->GetDNAFileName();
-
-		TSharedPtr<SWindow> ParentWindow;
-
-		if (FModuleManager::Get().IsModuleLoaded("MainFrame"))
-		{
-			IMainFrameModule& MainFrame = FModuleManager::LoadModuleChecked<IMainFrameModule>("MainFrame");
-			ParentWindow = MainFrame.GetParentWindow();
-		}
-
-		// Compute centered window position based on max window size, which include when all categories are expanded
-		const float DNAImportWindowWidth = 410.0f;
-		const float DNAImportWindowHeight = 750.0f;
-		FVector2D DNAImportWindowSize = FVector2D(DNAImportWindowWidth, DNAImportWindowHeight); // Max window size it can get based on current slate
-
-
-		FSlateRect WorkAreaRect = FSlateApplicationBase::Get().GetPreferredWorkArea();
-		FVector2D DisplayTopLeft(WorkAreaRect.Left, WorkAreaRect.Top);
-		FVector2D DisplaySize(WorkAreaRect.Right - WorkAreaRect.Left, WorkAreaRect.Bottom - WorkAreaRect.Top);
-
-		float ScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(DisplayTopLeft.X, DisplayTopLeft.Y);
-		DNAImportWindowSize *= ScaleFactor;
-
-		FVector2D WindowPosition = (DisplayTopLeft + (DisplaySize - DNAImportWindowSize) / 2.0f) / ScaleFactor;
-
-
-		TSharedRef<SWindow> Window = SNew(SWindow)
-			.Title(NSLOCTEXT("UnrealEd", "DNAImportOpionsTitle", "DNA Import Options"))
-			.SizingRule(ESizingRule::Autosized)
-			.AutoCenter(EAutoCenter::None)
-			.ClientSize(DNAImportWindowSize)
-			.ScreenPosition(WindowPosition);
-
-		TSharedPtr<SDNAAssetImportWindow> DNAImportWindow;
-		Window->SetContent
-		(
-			SAssignNew(DNAImportWindow, SDNAAssetImportWindow)
-			.ImportUI(ImportUI)
-			.WidgetWindow(Window)
-			.FullPath(FText::FromString(FullPath))
-			.MaxWindowHeight(DNAImportWindowHeight)
-			.MaxWindowWidth(DNAImportWindowWidth)
-		);
-
-		// @todo: we can make this slow as showing progress bar later
-		FSlateApplication::Get().AddModalWindow(Window, ParentWindow, false);
-
-		ImportUI->SaveConfig();
-
-		if (DNAImportWindow->ShouldImport())
-		{
-			// open dialog
-			// see if it's canceled
-			ApplyImportUIToImportOptions(ImportUI, *ImportOptions);
-
-			return ImportOptions;
-		}
-		else
-		{
-			OutOperationCanceled = true;
-		}
+		const FText Message = LOCTEXT("DNA_ImportSkeletalMeshMissing", "Skeletal Mesh was not provided for Import function.");
+		UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
+		return nullptr;
 	}
-	else if (bIsAutomated)
+	UDNA* ImportedDNA = ImportDNA(Filename, SkeletalMeshes[0]);
+
+	if(ImportedDNA)
 	{
-		//Automation tests set ImportUI settings directly.  Just copy them over
-		FDNAAssetImportOptions* ImportOptions = DNAImporter->GetImportOptions();
-		//Clean up the options
-		FDNAAssetImportOptions::ResetOptions(ImportOptions);
-		ApplyImportUIToImportOptions(ImportUI, *ImportOptions);
-		return ImportOptions;
+		for (USkeletalMesh* SkelMesh : SkeletalMeshes)
+		{
+			// If there is a legacy DNA Asset User data, we should remove it
+			if (UDNAAsset* LegacyDNA = SkelMesh->GetAssetUserData<UDNAAsset>())
+			{
+				SkelMesh->RemoveUserDataOfClass(UDNAAsset::StaticClass());
+			}
+
+			UDNAAssetUserData* DNAAssetUserData = NewObject<UDNAAssetUserData>(SkelMesh);
+			DNAAssetUserData->DNAAsset = ImportedDNA;
+			SkelMesh->AddAssetUserData(DNAAssetUserData);
+			SkelMesh->MarkPackageDirty();
+		}
+		return ImportedDNA;
 	}
 	else
 	{
-		return DNAImporter->GetImportOptions();
+		return nullptr;
 	}
-
-	return NULL;
 }
 
-void ApplyImportUIToImportOptions(UDNAAssetImportUI* ImportUI, FDNAAssetImportOptions& InOutImportOptions)
+bool UDNAImporter::ImportDNAAutomated(const FString FileName, USkeletalMesh* SkeletalMesh)
 {
-	check(ImportUI);
-	InOutImportOptions.SkeletalMesh = ImportUI->SkeletalMesh;
-}
-
-FDNAImporter::~FDNAImporter()
-{
-	CleanUp();
-}
-
-FDNAImporter* FDNAImporter::GetInstance()
-{
-	if (!StaticInstance.IsValid())
+	UDNA* ImportedDNA = ImportDNA(FileName, SkeletalMesh);
+	if (ImportedDNA)
 	{
-		StaticInstance = MakeShareable(new FDNAImporter());
+		SkeletalMesh->RemoveUserDataOfClass(UDNAAsset::StaticClass());
+		
+		UDNAAssetUserData* DNAUserData = NewObject<UDNAAssetUserData>(SkeletalMesh);
+		DNAUserData->DNAAsset = ImportedDNA;
+		SkeletalMesh->AddAssetUserData(DNAUserData);
+		SkeletalMesh->MarkPackageDirty();
+		
+		return true;
 	}
-	return StaticInstance.Get();
+
+	return false;
 }
 
-void FDNAImporter::DeleteInstance()
+UDNA* UDNAImporter::ImportDNA(const FString Filename, USkeletalMesh* SkeletalMesh)
 {
-	StaticInstance.Reset();
+	
+	UDNAAssetImportFactory* DNAFactory = NewObject<UDNAAssetImportFactory>(UDNAAssetImportFactory::StaticClass());
+	// We get the package of the first of selected SkeletalMeshes
+	FString ImportPackagePath = FPackageName::GetLongPackagePath(SkeletalMesh->GetOutermost()->GetName());
+
+	FString AssetName = FPaths::GetBaseFilename(Filename);
+
+	// Check for an existing object
+	FString PathToCheck = FString::Printf(TEXT("%s/%s.%s"), *ImportPackagePath, *AssetName, *AssetName);
+	FAssetData ExistingData = FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(PathToCheck);
+	
+
+	// If we have an existing asset with same name (Skeletal Mesh for example) we should add DNA suffix or create unique name
+	if (ExistingData.IsValid())
+	{ 
+		FString BasePackageName = ImportPackagePath/AssetName;
+		FString PackageName;
+		FAssetToolsModule& AssetToolsModule = FModuleManager::Get().LoadModuleChecked<FAssetToolsModule>("AssetTools");
+		AssetToolsModule.Get().CreateUniqueAssetName(BasePackageName, TEXT("_DNA"), PackageName, AssetName);
+	}
+
+	TStrongObjectPtr<UAssetImportTask> ImportTask(NewObject<UAssetImportTask>(this));
+	ImportTask->Filename = Filename;
+	ImportTask->DestinationPath = ImportPackagePath;
+	ImportTask->DestinationName = AssetName;
+	ImportTask->bAutomated = true;
+	ImportTask->bReplaceExisting = true;
+	ImportTask->Factory = DNAFactory;
+
+	FAssetToolsModule::GetModule().Get().ImportAssetTasks({ ImportTask.Get()});
+
+	if (ImportTask->ImportedObjectPaths.Num() == 1)
+	{
+		UDNA* ImportedDNA = Cast<UDNA>(ImportTask->GetObjects()[0]);
+		return ImportedDNA;
+	}
+
+	return nullptr;
 }
 
-FDNAAssetImportOptions* FDNAImporter::GetImportOptions() const
+bool UDNAImporter::ConvertFromLegacyAssetUserData(USkeletalMesh* SkeletalMesh)
 {
-	return ImportOptions;
+	if(UDNAAsset* LegacyDNA = SkeletalMesh->GetAssetUserData<UDNAAsset>())
+	{
+		UPackage* SkeletalMeshPackage = SkeletalMesh->GetOutermost();
+		FString SkeletalMeshPackagePath = SkeletalMeshPackage->GetName();
+
+		const FString DNAName = FString::Printf(TEXT("%s_DNA"), *SkeletalMesh->GetName());
+		FString DNAPackagePath = FPackageName::GetLongPackagePath(SkeletalMeshPackagePath);
+		DNAPackagePath /= DNAName;
+
+		UPackage* DNAPackage = CreatePackage(*DNAPackagePath);
+
+		UDNA* NewDNAAsset = NewObject<UDNA>(DNAPackage, UDNA::StaticClass());
+		NewDNAAsset->SetDNAReader(LegacyDNA->GetDNAReader());
+		NewDNAAsset->AssetImportData = DuplicateObject(LegacyDNA->AssetImportData.Get(), NewDNAAsset);
+
+		NewDNAAsset->Rename(*DNAName, DNAPackage);
+		NewDNAAsset->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
+		FAssetRegistryModule::AssetCreated(NewDNAAsset);
+		NewDNAAsset->MarkPackageDirty();
+		
+
+		SkeletalMesh->RemoveUserDataOfClass(UDNAAsset::StaticClass());
+		UDNAAssetUserData* DNAAssetUserData = NewObject<UDNAAssetUserData>(SkeletalMesh);
+		DNAAssetUserData->DNAAsset = NewDNAAsset;
+		SkeletalMesh->AddAssetUserData(DNAAssetUserData);
+		SkeletalMesh->MarkPackageDirty();
+
+		return true;
+	}
+	else
+	{
+		FText SkelMeshName = FText::FromString(SkeletalMesh->GetName());
+		const FText Message = FText::Format(LOCTEXT("DNA_CreateErrorMessage", "{0} SkeletalMesh doesn't have Legacy DNA Asset User Data attached!"), SkelMeshName);
+		FNotificationInfo Info(Message);
+		Info.ExpireDuration = 3.0f;
+		Info.bUseLargeFont = false;
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification.IsValid())
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+
+		return false;
+	}
 }
 
-FDNAImporter::FDNAImporter()
-	: ImportOptions(NULL)
+void UDNAImporter::ReimportDNAs(UDNA* ReimportDNA)
 {
-	ImportOptions = new FDNAAssetImportOptions();
-	FMemory::Memzero(*ImportOptions);
+	if(!ReimportDNA)
+	{
+		const FText Message = LOCTEXT("DNA_ReimportFailedInvalidDNA", "Invalid DNA for reimport!");
+		UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
+		return;
+	}
 
-	CurPhase = NOTSTARTED;
+	if (ReimportDNA->AssetImportData && !ReimportDNA->AssetImportData->GetFirstFilename().IsEmpty())
+	{
+		FString Filename = ReimportDNA->AssetImportData->GetFirstFilename();
+		UDNAAssetImportFactory* DNAFactory = NewObject<UDNAAssetImportFactory>(UDNAAssetImportFactory::StaticClass());
+		
+		bool bSuccess = FReimportManager::Instance()->Reimport(ReimportDNA, false, true, Filename, DNAFactory);
+			
+		if (!bSuccess)
+		{
+			const FText Message = LOCTEXT("DNA_ReimportFailedMessage", "Reimporting of DNA failed");
+			UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
+		}
+	}
+	else
+	{
+		FText DNAName = FText::FromString(ReimportDNA->GetName());
+		const FText Message = FText::Format(LOCTEXT("DNA_ReimportErrorMessage", "DNA Asset or AssetImportData is missing for Reimport {0} "), DNAName);
+		FNotificationInfo Info(Message);
+		Info.ExpireDuration = 3.0f;
+		Info.bUseLargeFont = false;
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification.IsValid())
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+
+		UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
+	}
 }
 
-void FDNAImporter::CleanUp()
+void UDNAImporter::ExportDNA(UDNA* ExportDNA)
 {
-	PartialCleanUp();
+	if(!ExportDNA)
+	{
+		const FText Message = LOCTEXT("DNA_ExportFailedInvalidDNA", "Invalid DNA for export!");
+		UE_LOGFMT(LogDNAImporter, Error, "{}", *Message.ToString());
+		return;
+	}
 
-	delete ImportOptions;
-	ImportOptions = NULL;
+	IDesktopPlatform* DesktopPlatform =
+		FDesktopPlatformModule::Get();
+
+	if (DesktopPlatform)
+	{
+		FString ChosenFolder;
+		const bool bPicked = DesktopPlatform->OpenDirectoryDialog(
+			nullptr,
+			TEXT("Choose Folder"),
+			TEXT(""),
+			ChosenFolder
+		);
+
+		if (bPicked)
+		{
+			FString FileName = FPaths::MakeValidFileName(ExportDNA->GetName());
+			const FString Extension = TEXT(".dna");
+			const FString FullExportPath = FPaths::Combine(ChosenFolder, FileName + Extension);
+
+
+			if (ExportDNA && !ChosenFolder.IsEmpty())
+			{
+				WriteDNAToFile(ExportDNA->GetDNAReader().Get(), EDNADataLayer::All, FullExportPath);
+			}
+
+			FText Message;
+			FText DNAName = FText::FromString(ExportDNA->GetName());
+			bool IsExported = IFileManager::Get().FileExists(*FullExportPath);
+
+			if(IsExported)
+			{
+				Message = FText::Format(LOCTEXT("DNA_ExportMessageSuccess", "DNA Asset {0} successfuly exported!"), DNAName);
+			}
+			else
+			{
+				Message = FText::Format(LOCTEXT("DNA_ExportMessageFail", "DNA Asset {0} failed to be exported. "), DNAName);
+			}
+
+			FNotificationInfo Info(Message);
+			Info.ExpireDuration = 3.0f;
+			Info.bUseLargeFont = false;
+			TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+			if (Notification.IsValid())
+			{
+				Notification->SetCompletionState(IsExported? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
+			}
+		}
+	}
 }
 
-void FDNAImporter::PartialCleanUp()
-{
-	// reset
-	CurPhase = NOTSTARTED;
-}
-
-FString FDNAImporter::PromptForDNAImportFile()
+FString UDNAImporter::PromptForDNAImportFile()
 {
 	const FText PromptTitle = LOCTEXT("DNAPromptTitle", "Choose a file to import for DNA");
 

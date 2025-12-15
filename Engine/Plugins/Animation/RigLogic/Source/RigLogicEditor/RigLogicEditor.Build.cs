@@ -21,18 +21,23 @@ namespace UnrealBuildTool.Rules
 					"PropertyEditor",
 					"SlateCore",
 					"ApplicationCore",
+					"ToolMenus",
+					"ContentBrowser",
+					"ContentBrowserData",
+					"AssetDefinition",
 					"Slate",
 					"InputCore",
 					"EditorWidgets",
-					"DesktopPlatform"
+					"DesktopPlatform",
+					"AssetTools"
 				}
 			);
 
 			PrivateIncludePathModuleNames.AddRange(
 				new string[]
 				{
-					"AssetTools",
-					"Settings"
+					"Settings",
+					"UnrealEd"
 				}
 			);
 		}

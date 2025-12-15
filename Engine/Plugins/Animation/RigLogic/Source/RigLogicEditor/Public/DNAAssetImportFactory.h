@@ -20,35 +20,28 @@ class UDNAAssetImportFactory: public UFactory, public FReimportHandler
 	GENERATED_UCLASS_BODY()
 
 public:
-	UPROPERTY()
-		TObjectPtr<class UDNAAssetImportUI> ImportUI;
 
-	/** Prevent garbage collection of original when overriding ImportUI property */
-	UPROPERTY()
-		TObjectPtr<class UDNAAssetImportUI> OriginalImportUI;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Import UI is not needed since it adds unnecessary complexity and therefor it's deprecated")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Import UI is not needed since it adds unnecessary complexity and therefor it's deprecated"))
+	TObjectPtr<class UDEPRECATED_DNAAssetImportUI> ImportUI_DEPRECATED;
 
+	UE_DEPRECATED(5.8, "Import UI is not needed since it adds unnecessary complexity and therefor it's deprecated")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Import UI is not needed since it adds unnecessary complexity and therefor it's deprecated"))
+	TObjectPtr<class UDEPRECATED_DNAAssetImportUI> OriginalImportUI_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** UObject properties */
 	virtual void PostInitProperties() override;
 
 	//~ Begin FReimportHandler Interface
 	virtual bool CanReimport(UObject* Obj, TArray<FString>& OutFilenames) override;
-	virtual void SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths) override
-	{
-		return SetReimportPaths(Obj, NewReimportPaths[0], 0);
-	}
-	virtual void SetReimportPaths(UObject* Obj, const FString& NewReimportPath, const int32 SourceIndex) override {};
-
-	virtual EReimportResult::Type Reimport(UObject* Obj) override
-	{
-		return Reimport(Obj, INDEX_NONE);
-	}
-	virtual EReimportResult::Type Reimport(UObject* Obj, int32 SourceFileIndex);
-	virtual int32 GetPriority() const override;
+	virtual void SetReimportPaths(UObject* Obj, const TArray<FString>& NewReimportPaths) override;
+	virtual EReimportResult::Type Reimport(UObject* Obj) override;
 	virtual void PostImportCleanUp() { CleanUp(); }
 	//~ End FReimportHandler Interface
 
 	/** UFactory interface */
-	virtual UObject* FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled) override;
+	virtual UObject* FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled) override;
 	virtual bool FactoryCanImport(const FString& Filename) override;
 	virtual void CleanUp() override {};
 };

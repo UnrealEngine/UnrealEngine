@@ -36,7 +36,7 @@ enum class EDNADataLayer: uint8;
   * Currently, the design-time part still loads the geometry, as it is needed for the skeletal mesh update; once SkeletalMeshDNAReader is
   * fully implemented, it will be able to read the geometry directly from the SkeletalMesh and won't load it into this asset 
   **/
-UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "MetaHuman DNA Data"))
+UCLASS(MinimalAPI, BlueprintType, meta = (DisplayName = "Legacy MetaHuman DNA Data"))
 class UDNAAsset : public UAssetUserData
 {
 	GENERATED_BODY()
