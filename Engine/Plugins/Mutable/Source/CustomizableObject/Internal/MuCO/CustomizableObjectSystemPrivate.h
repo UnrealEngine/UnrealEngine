@@ -500,9 +500,6 @@ struct FInstanceUpdateData
 };
 
 
-uint32 GetMaterialHash(const FInstanceUpdateData& UpdateData, const FInstanceUpdateData::FMaterial& Material, bool bPersistent);
-
-
 struct FComponentDescriptor
 {
 	TArray<UE::Mutable::Private::FMeshId> MeshDescriptors;
@@ -713,7 +710,7 @@ public:
 	TArray<UE::Mutable::Private::FImageId> CachedTextures;
 
 	/** Materials already build in this update. */
-	TMap<uint32, TStrongObjectPtr<UMaterialInterface>> MaterialUpdateCache; // TODO MATERIAL_PIN replace key with FMaterialId once MaterialPin completed.
+	TMap<UE::Mutable::Private::FMaterialId, TStrongObjectPtr<UMaterialInterface>> MaterialUpdateCache;
 
 	/** Textures already build in this update. */
 	TMap<FTextureCache::FId, TStrongObjectPtr<UTexture>> TextureUpdateCache;

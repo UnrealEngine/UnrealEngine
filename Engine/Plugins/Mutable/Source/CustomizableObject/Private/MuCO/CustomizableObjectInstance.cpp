@@ -5793,8 +5793,7 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 
 	const TSharedRef<const FInstanceUpdateData::FMaterial>& Material = Context->InstanceUpdateData.Materials[MaterialIndex];
 
-	const uint32 MaterialHash = GetMaterialHash(Context->InstanceUpdateData, Material.Get(), Context->bBake); // TODO MATERIAL_PIN Replace with FMaterialId once MaterialPin completed
-	TStrongObjectPtr<UMaterialInterface>* CachedMaterial = Context->MaterialUpdateCache.Find(MaterialHash);
+	TStrongObjectPtr<UMaterialInterface>* CachedMaterial = Context->MaterialUpdateCache.Find(Material->MaterialId);
 	if (CachedMaterial)
 	{
 		Out.Material = CachedMaterial->Get();
@@ -5851,7 +5850,7 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 				MIDName = MIDName.RightChop(MaterialInstanceConstantPrefix.Len());
 			}
 
-			MIDName = FString::Printf(TEXT("MID_%s_h%lu"), *MIDName, MaterialHash);
+			MIDName = FString::Printf(TEXT("MID_%s_h%lu"), *MIDName, UE::Mutable::Private::GetTypeHashPersistent(Material->MaterialId));
 
 			// Add a "tag" to better identify this asset during the bake
 			if (Context->bBake)
@@ -5954,7 +5953,7 @@ FBuildMaterialOut BuildMaterial(const TSharedRef<FUpdateContextPrivate>& Context
 		}
 	}
 
-	Context->MaterialUpdateCache.Add(MaterialHash, TStrongObjectPtr(MaterialInterface));
+	Context->MaterialUpdateCache.Add(Material->MaterialId, TStrongObjectPtr(MaterialInterface));
 
 	Out.Material = MaterialInterface;
 	

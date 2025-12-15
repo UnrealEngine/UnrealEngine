@@ -752,41 +752,6 @@ void FMutablePendingInstanceWork::AddIDRelease(UE::Mutable::Private::FInstance::
 }
 
 
-uint32 GetMaterialHash(const FInstanceUpdateData& UpdateData, const FInstanceUpdateData::FMaterial& Material, bool bPersistent)
-{
-	uint32 Hash = bPersistent ? UE::Mutable::Private::GetTypeHashPersistent(Material.MaterialId) : GetTypeHash(Material.MaterialId);
-	
-	for (int32 Index = Material.FirstScalar; Index < Material.FirstScalar + Material.ScalarCount; ++Index)
-	{
-		const FInstanceUpdateData::FScalar& Scalar = UpdateData.Scalars[Index];
-		
-		Hash = HashCombine(Hash, GetTypeHash(Scalar.Name));
-		Hash = HashCombine(Hash, GetTypeHash(Scalar.Scalar));
-		Hash = HashCombine(Hash, Scalar.MaterialLayer);
-	}
-
-	for (int32 Index = Material.FirstVector; Index < Material.FirstVector + Material.VectorCount; ++Index)
-	{
-		const FInstanceUpdateData::FVector& Vector = UpdateData.Vectors[Index];
-		
-		Hash = HashCombine(Hash, GetTypeHash(Vector.Name));
-		Hash = HashCombine(Hash, GetTypeHash(Vector.Vector));
-		Hash = HashCombine(Hash, Vector.MaterialLayer);
-	}
-
-	for (int32 Index = Material.FirstImage; Index < Material.FirstImage + Material.ImageCount; ++Index)
-	{
-		const TSharedRef<FInstanceUpdateData::FImage>& Image = UpdateData.Images[Index];
-		
-		Hash = HashCombine(Hash, GetTypeHash(Image->ParameterName));
-		Hash = HashCombine(Hash, GetTypeHash(Image->ImageID));
-		Hash = HashCombine(Hash, Image->MaterialLayer);
-	}
-
-	return Hash;
-}
-
-
 UCustomizableObjectSystem* UCustomizableObjectSystem::GetInstance()
 {
 	if (!UCustomizableObjectSystemPrivate::SSystem)
