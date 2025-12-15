@@ -95,6 +95,8 @@ public:
 	virtual bool CanSetWidgetMode(UE::Widget::EWidgetMode NewMode) const override { return false; }
 	virtual bool CanCycleWidgetMode() const override { return false; }
 
+	void FocusViewport(UNiagaraComponent* Component, bool bInstant);
+
 	void SetOrbitModeFromSettings();
 	virtual void SetIsSimulateInEditorViewport(bool bInIsSimulateInEditorViewport) override;
 	UNiagaraSystemEditorData* GetSystemEditorData() const;
@@ -198,11 +200,11 @@ void FNiagaraSystemViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 	FNiagaraSystemInstanceControllerConstPtr SystemInstanceController = NiagaraViewport.IsValid() ? NiagaraViewport->GetPreviewComponent()->GetSystemInstanceController() : nullptr;
 	if (Component && SystemInstanceController.IsValid() && SystemInstanceController->GetAge() > 0.0)
 	{
-		FBox Bounds = Component->GetLocalBounds().GetBox();
+		const FBox Bounds = Component->GetLocalBounds().GetBox();
 		if (bUpdateViewportFocus && Bounds.IsValid)
 		{
-			bool bCachedShouldOrbitCamera = ShouldOrbitCamera();
-			FocusViewportOnBox(Bounds);
+			const bool bCachedShouldOrbitCamera = ShouldOrbitCamera();
+			FocusViewport(Component, true);
 			ToggleOrbitCamera(bCachedShouldOrbitCamera);
 			SetUpdateViewportFocus(false);
 		}
@@ -700,6 +702,24 @@ FLinearColor FNiagaraSystemViewportClient::GetBackgroundColor() const
 	return BackgroundColor;
 }
 
+void FNiagaraSystemViewportClient::FocusViewport(UNiagaraComponent* Component, bool bInstant)
+{
+	FBox FocusBounds = Component->Bounds.GetBox();
+	if (FocusBounds.IsValid == false)
+	{
+		return;
+	}
+
+	UNiagaraSystemEditorData* SystemEditorData = GetSystemEditorData();
+	if (SystemEditorData && SystemEditorData->GetViewportManualFocusDistanceEnabled())
+	{
+		const float Distance = SystemEditorData->GetViewportManualFocusDistance();
+		const FVector HDistance = FVector(Distance * 0.5f);
+		FocusBounds = FBox(FocusBounds.GetCenter() - HDistance, FocusBounds.GetCenter() + HDistance);
+	}
+	FocusViewportOnBox(FocusBounds, bInstant);
+}
+
 FSceneView* FNiagaraSystemViewportClient::CalcSceneView(FSceneViewFamily* ViewFamily, const int32 StereoViewIndex)
 {
 	FSceneView* SceneView = FEditorViewportClient::CalcSceneView(ViewFamily);
@@ -997,6 +1017,34 @@ void SNiagaraSystemViewport::SetFloorOffset(float Offset)
 	}
 }
 
+bool SNiagaraSystemViewport::IsManualFocusDistanceEnabled() const
+{
+	UNiagaraSystemEditorData* SystemEditorData = SystemViewportClient->GetSystemEditorData();
+	return SystemEditorData ? SystemEditorData->GetViewportManualFocusDistanceEnabled() : false;
+}
+
+void SNiagaraSystemViewport::ToggleManualFocusDistance()
+{
+	if ( UNiagaraSystemEditorData* SystemEditorData = SystemViewportClient->GetSystemEditorData() )
+	{
+		SystemEditorData->SetViewportManualFocusDistanceEnabled(!SystemEditorData->GetViewportManualFocusDistanceEnabled());
+	}
+}
+
+void SNiagaraSystemViewport::SetManualFocusDistance(float Distance)
+{
+	if (UNiagaraSystemEditorData* SystemEditorData = SystemViewportClient->GetSystemEditorData())
+	{
+		SystemEditorData->SetViewportManualFocusDistance(Distance);
+	}
+}
+
+float SNiagaraSystemViewport::GetManualFocusDistance() const
+{
+	UNiagaraSystemEditorData* SystemEditorData = SystemViewportClient->GetSystemEditorData();
+	return SystemEditorData ? SystemEditorData->GetViewportManualFocusDistance() : 0.0f;
+}
+
 void SNiagaraSystemViewport::RefreshViewport()
 {
 	//reregister the preview components, so if the preview material changed it will be propagated to the render thread
@@ -1209,9 +1257,9 @@ void SNiagaraSystemViewport::OnFocusViewportToSelection()
 	if( PreviewComponent )
 	{
 		// FocusViewportOnBox disables orbit, so remember our state
-		bool bIsOrbit = SystemViewportClient->ShouldOrbitCamera();
+		const bool bIsOrbit = SystemViewportClient->ShouldOrbitCamera();
 
-		SystemViewportClient->FocusViewportOnBox(PreviewComponent->Bounds.GetBox());
+		SystemViewportClient->FocusViewport(PreviewComponent, false);
 
 		// this will reactivate orbit mode after the transition is done, if needed
 		bIsViewTransitioning = true;

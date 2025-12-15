@@ -166,6 +166,54 @@ namespace UE::NiagaraSystemEditor
 			FSlateIcon()
 		);
 	}
+
+	void AddFocusSettingsToSection(FToolMenuSection& InSection)
+	{
+		InSection.AddSubMenu(
+			"FocusOptions",
+			LOCTEXT("FocusOptionsSubMenu", "Focus Options"),
+			LOCTEXT("FocusOptionsSubMenu_ToolTip", "Adjusts how we focus on the Niagara component"),
+			FNewToolMenuDelegate::CreateLambda(
+				[](UToolMenu* InMenu)
+				{
+					TSharedPtr<SNiagaraSystemViewport> NiagaraSystemViewport = ResolveSystemViewport(InMenu);
+					if (!NiagaraSystemViewport)
+					{
+						return;
+					}
+
+					FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
+
+					UnnamedSection.AddMenuEntry(
+						NAME_None,
+						LOCTEXT("FocusOverrideEnable", "Focus Override Enabled"),
+						LOCTEXT("FocusOverrideEnableToolTip", "When enable we will override the default focus method, which is to use the bounding box."),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateSP(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::ToggleManualFocusDistance),
+							FCanExecuteAction(),
+							FIsActionChecked::CreateSP(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::IsManualFocusDistanceEnabled)
+						),
+						EUserInterfaceActionType::ToggleButton
+					);
+
+					UnnamedSection.AddEntry(
+						FToolMenuEntry::InitWidget(
+							NAME_None,
+							SNew(SSpinBox<float>)
+							.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+							.IsEnabled(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::IsManualFocusDistanceEnabled)
+							.Value(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::GetManualFocusDistance)
+							.OnValueChanged(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::SetManualFocusDistance),
+							LOCTEXT("FocusDistance", "Focus Distance")
+						)
+					);
+				}
+			),
+			false,
+			FSlateIcon()
+		);
+	}
 }
 
 FToolMenuEntry UE::NiagaraSystemEditor::CreateShowSubmenu()
@@ -188,6 +236,7 @@ void UE::NiagaraSystemEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuN
 
 	UE::NiagaraSystemEditor::AddMotionSettingsToSection(PreviewControlsSection);
 	UE::NiagaraSystemEditor::AddFloorSettingsToSection(PreviewControlsSection);
+	UE::NiagaraSystemEditor::AddFocusSettingsToSection(PreviewControlsSection);
 
 	//Adds toggle origin axis to menu
 	FToolMenuSection& ProfileOptionsSection = Submenu->FindOrAddSection(

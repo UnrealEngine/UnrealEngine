@@ -112,6 +112,11 @@ public:
 	float GetFloorOffset() const;
 	void SetFloorOffset(float Offset);
 
+	bool IsManualFocusDistanceEnabled() const;
+	void ToggleManualFocusDistance();
+	void SetManualFocusDistance(float Distance);
+	float GetManualFocusDistance() const;
+
 protected:	
 	/** SEditorViewport interface */
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
