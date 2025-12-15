@@ -4,6 +4,7 @@
 
 #include "ConcertLogGlobal.h"
 #include "IConcertSession.h"
+#include "Replication/Processing/IReplicationDataItem.h"
 #include "Replication/Processing/IReplicationDataSource.h"
 #include "Trace/ConcertProtocolTrace.h"
 
@@ -70,7 +71,7 @@ namespace UE::ConcertSyncCore
 				Forward<TPayloadRefType>(Payload)
 			});
 		};
-		GetDataSource().ExtractReplicationDataForObject(Args.ObjectInfo.ObjectId, CaptureData, CaptureData);
+		Args.Item.ExtractReplicationDataForObject(CaptureData, CaptureData);
 	}
 
 	inline void FObjectReplicationSender::MarkObjectForTrace(const FConcertReplicatedObjectId& Object, FSequenceId Id)

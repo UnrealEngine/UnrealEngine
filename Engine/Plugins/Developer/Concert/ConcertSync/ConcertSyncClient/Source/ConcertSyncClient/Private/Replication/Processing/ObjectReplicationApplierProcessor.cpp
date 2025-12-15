@@ -8,6 +8,7 @@
 #include "Replication/Formats/IObjectReplicationFormat.h"
 #include "Replication/IConcertClientReplicationBridge.h"
 #include "Replication/Processing/Actions/ReplicationActionDispatcher.h"
+#include "Replication/Processing/IReplicationDataItem.h"
 #include "Trace/ConcertProtocolTrace.h"
 
 namespace UE::ConcertSyncClient::Replication
@@ -44,7 +45,7 @@ namespace UE::ConcertSyncClient::Replication
 		const bool bDebugActions = CVarDebugReplicationActions.GetValueOnGameThread();
 		
 		bool bAppliedData = false;
-		GetDataSource().ExtractReplicationDataForObject(Args.ObjectInfo.ObjectId,
+		Args.Item.ExtractReplicationDataForObject(
 			[this, &Args, Object, Actions, bDebugActions, &bAppliedData](const FConcertSessionSerializedPayload& Payload)
 			{
 				CONCERT_TRACE_REPLICATION_OBJECT_SCOPE(SerializeReceivedObject, Args.ObjectInfo.ObjectId.Object, Args.ObjectInfo.SequenceId);

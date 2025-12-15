@@ -2,11 +2,12 @@
 
 #include "ClientReplicationDataCollector.h"
 
-#include "Replication/Data/ReplicationStream.h"
 #include "Replication/Data/ObjectIds.h"
+#include "Replication/Data/ReplicationStream.h"
 #include "Replication/Formats/IObjectReplicationFormat.h"
 #include "Replication/IConcertClientReplicationBridge.h"
 #include "Replication/Manager/Utils/LocalSyncControl.h"
+#include "Replication/Processing/IReplicationDataItem.h"
 #include "Replication/ReplicationPropertyFilter.h"
 
 #include "Algo/RemoveIf.h"
@@ -14,6 +15,63 @@
 
 namespace UE::ConcertSyncClient::Replication
 {
+namespace DataCollector
+{
+class FDataCollectorItem : public ConcertSyncCore::IReplicationDataItem
+{
+	FObjectInfo& ObjectInfo;
+	const FConcertReplicatedObjectId& ObjectToProcess;
+	
+	IConcertClientReplicationBridge& Bridge;
+	const FLocalSyncControl& SyncControl;
+	ConcertSyncCore::IObjectReplicationFormat& ReplicationFormat;
+	
+public:
+	
+	explicit FDataCollectorItem(
+		FObjectInfo& ObjectInfo UE_LIFETIMEBOUND, 
+		const FConcertReplicatedObjectId& ObjectToProcess UE_LIFETIMEBOUND, 
+		IConcertClientReplicationBridge& Bridge UE_LIFETIMEBOUND,
+		const FLocalSyncControl& SyncControl UE_LIFETIMEBOUND, 
+		ConcertSyncCore::IObjectReplicationFormat& ReplicationFormat UE_LIFETIMEBOUND
+		)
+		: ObjectInfo(ObjectInfo)
+		, ObjectToProcess(ObjectToProcess)
+		, Bridge(Bridge)
+		, SyncControl(SyncControl)
+		, ReplicationFormat(ReplicationFormat)
+	{}
+
+	virtual void ExtractReplicationDataForObject(
+		TFunctionRef<void(const FConcertSessionSerializedPayload& Payload)> ProcessCopyable,
+		TFunctionRef<void(FConcertSessionSerializedPayload&& Payload)> ProcessMoveable
+		) override
+	{
+		UObject* Object = Bridge.FindObjectIfAvailable(ObjectToProcess.Object);
+		// Ask the bridge to resolve the object for us. The bridge has the object cached and handles the object getting renamed, etc.
+		// This should resolve. If it does not: same logic as above - either this call is invalid or ConsumePendingObjects lied.
+		if (!ensure(Object) || !ensure(SyncControl.IsObjectAllowed(ObjectToProcess)))
+		{
+			return;
+		}
+
+		ConcertSyncCore::FReplicationPropertyFilter Filter(ObjectInfo.SelectedProperties);
+		TOptional<FConcertSessionSerializedPayload> Payload = ReplicationFormat.CreateReplicationEvent(
+			*Object,
+			[&Filter](const FArchiveSerializedPropertyChain* Chain, const FProperty& Property)
+			{
+				return Filter.ShouldSerializeProperty(Chain, Property);
+			}
+		);
+		if (Payload)
+		{
+			ProcessMoveable(MoveTemp(*Payload));
+			++ObjectInfo.ReplicationSequenceId;
+		}
+	}
+};
+}
+
 	FClientReplicationDataCollector::FClientReplicationDataCollector(
 		IConcertClientReplicationBridge& InReplicationBridge,
 		ConcertSyncCore::IObjectReplicationFormat& InReplicationFormat,
@@ -183,11 +241,13 @@ namespace UE::ConcertSyncClient::Replication
 		return Result;
 	}
 
-	void FClientReplicationDataCollector::ForEachPendingObject(TFunctionRef<void(const ConcertSyncCore::FPendingObjectReplicationInfo&)> ProcessItemFunc) const
+	void FClientReplicationDataCollector::ConsumePendingObjects(
+		TFunctionRef<void(const ConcertSyncCore::FPendingObjectReplicationInfo& Info, ConcertSyncCore::IReplicationDataItem& Item)> InProcess
+		)
 	{
-		for (const TPair<FSoftObjectPath, TArray<FObjectInfo>>& Pair : ObjectsToReplicate)
+		for (TPair<FSoftObjectPath, TArray<FObjectInfo>>& Pair : ObjectsToReplicate)
 		{
-			for (const FObjectInfo& ObjectInfo : Pair.Value)
+			for (FObjectInfo& ObjectInfo : Pair.Value)
 			{
 				const FConcertReplicatedObjectId ObjectId{
 					FConcertObjectInStreamID{ ObjectInfo.StreamId, Pair.Key },
@@ -195,15 +255,15 @@ namespace UE::ConcertSyncClient::Replication
 				};
 				if (!SyncControl.IsObjectAllowed(ObjectId))
 				{
-					continue;;
+					continue;
 				}
-				
+					
 				// The bridge has the object cached. We do not cache the object ourselves!
 				// Funky Unreal flows can cause the object to be renamed out from under us and replaced by a different instance (just by using UObject::Rename()).
 				// The bridge is aware of these flows and FindObjectIfAvailable will catch them.
 				// If FindObjectIfAvailable fails to resolve, OnObjectHidden() is triggered if the object was previously visible.
 				const UObject* Object = Bridge.FindObjectIfAvailable(Pair.Key);
-				
+					
 				const FSoftObjectPath ObjectPath = Object;
 				if (Object && ensureMsgf(ObjectPath == Object, TEXT("Sanity check: the bridge gave us an object with a different path!")))
 				{
@@ -212,56 +272,12 @@ namespace UE::ConcertSyncClient::Replication
 						FConcertReplicatedObjectId {FConcertObjectInStreamID{ ObjectInfo.StreamId, Object },ClientId },
 						ObjectInfo.ReplicationSequenceId
 					};
-					ProcessItemFunc(Info);
+
+					DataCollector::FDataCollectorItem Item(ObjectInfo, Info.ObjectId, Bridge, SyncControl, ReplicationFormat);
+					InProcess(Info, Item);
 				}
 			}
 		}
-	}
-
-	bool FClientReplicationDataCollector::ExtractReplicationDataForObject(
-		const FConcertReplicatedObjectId& ObjectToProcess,
-		TFunctionRef<void(const FConcertSessionSerializedPayload& Payload)> ProcessCopyable,
-		TFunctionRef<void(FConcertSessionSerializedPayload&& Payload)> ProcessMoveable
-		)
-	{
-		TArray<FObjectInfo>* ObjectInfos = ObjectsToReplicate.Find(ObjectToProcess.Object);
-		// ExtractReplicationDataForObject is supposed to be called in response to ForEachPendingObject... so either the call was invalid or ForEachPendingObject lied
-		if (!ensure(ObjectInfos))
-		{
-			return false;
-		}
-
-		// The properties to be replicated depend on the stream: search for it.
-		const int32 StreamIndex = ObjectInfos->IndexOfByPredicate([&ObjectToProcess](const FObjectInfo& ObjectInfo){ return ObjectInfo.StreamId == ObjectToProcess.StreamId; });
-		// Same logic as above: if the stream is not found, then either the call is invalid or ForEachPendingObject lied
-		if (!ensure(ObjectInfos->IsValidIndex(StreamIndex)))
-		{
-			return false;
-		}
-
-		UObject* Object = Bridge.FindObjectIfAvailable(ObjectToProcess.Object);
-		// Finally... ask the bridge to resolve the object for us. The bridge has the object cached and handles the object getting renamed, etc.
-		// This should resolve. If it does not: same logic as above - either this call is invalid or ForEachPendingObject lied.
-		if (!ensure(Object) || !ensure(SyncControl.IsObjectAllowed(ObjectToProcess)))
-		{
-			return false;
-		}
-
-		FObjectInfo& ObjectInfo = (*ObjectInfos)[StreamIndex];
-		ConcertSyncCore::FReplicationPropertyFilter Filter(ObjectInfo.SelectedProperties);
-		TOptional<FConcertSessionSerializedPayload> Payload = ReplicationFormat.CreateReplicationEvent(
-			*Object,
-			[&Filter](const FArchiveSerializedPropertyChain* Chain, const FProperty& Property)
-			{
-				return Filter.ShouldSerializeProperty(Chain, Property);
-			}
-		);
-		if (Payload)
-		{
-			ProcessMoveable(MoveTemp(*Payload));
-			++ObjectInfo.ReplicationSequenceId;
-		}
-		return true;
 	}
 
 	void FClientReplicationDataCollector::StartTrackingObject(UObject& Object)
