@@ -150,6 +150,9 @@ public:
     //! Get the number of mesh vertices for LOD 0, either for the standalone body, or the combined body
     int GetNumLOD0MeshVertices(bool bInCombined) const;
 
+    //! Get the mesh triangle indices for LOD
+    const Eigen::Matrix<int, 3, -1>& GetMeshTriangles(int lod) const;
+
 private:
     void UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, const Eigen::VectorXf& joints, std::shared_ptr<BodyGeometry<float>> poseLogic, std::shared_ptr<BodyLogic<float>> poseGeometry) const;
 

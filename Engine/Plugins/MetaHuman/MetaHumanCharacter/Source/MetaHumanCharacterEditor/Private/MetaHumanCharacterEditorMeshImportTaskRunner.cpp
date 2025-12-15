@@ -21,10 +21,7 @@ FMeshImportTaskRunner::~FMeshImportTaskRunner()
 
 void FMeshImportTaskRunner::Start(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
 		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
-		const TArray<FVector3f>& InTargetVertices,
-		const TArray<FVector3f>& InTargetJointRotations,
-		bool bInTargetIsInAPose, 
-		bool bInEstimateJointsFromMesh)
+		const FConformTargetParams& InConformTargetParams)
 {
 	// Take copy of body and face states
 	BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InBodyState);
@@ -34,11 +31,11 @@ void FMeshImportTaskRunner::Start(const TSharedRef<FMetaHumanCharacterBodyIdenti
 	
     // Start conform process in worker thread
 	TWeakPtr<FMeshImportTaskRunner> WeakTaskRunnerPtr = AsWeak();
-	Async(EAsyncExecution::ThreadPool, [WeakTaskRunnerPtr, InTargetVertices, InTargetJointRotations, bInTargetIsInAPose, bInEstimateJointsFromMesh]()
+	Async(EAsyncExecution::ThreadPool, [WeakTaskRunnerPtr, InConformTargetParams]()
     {   
 		if (TSharedPtr<FMeshImportTaskRunner> ThisTaskRunner = WeakTaskRunnerPtr.Pin())
 		{
-			ThisTaskRunner->bSuccess = ThisTaskRunner->BodyState->Conform(InTargetVertices, InTargetJointRotations, bInTargetIsInAPose, bInEstimateJointsFromMesh);
+			ThisTaskRunner->bSuccess = ThisTaskRunner->BodyState->ConformTarget(InConformTargetParams);
 		}
     },
     [WeakTaskRunnerPtr]()

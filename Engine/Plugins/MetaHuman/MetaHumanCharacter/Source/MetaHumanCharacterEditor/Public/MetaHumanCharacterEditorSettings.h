@@ -84,6 +84,12 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Face Editing|Manipulators")
 	TSoftObjectPtr<class UStaticMesh> MoveManipulatorMesh;
 
+	UPROPERTY(Config, EditAnywhere, Category = "Mesh Import|Manipulators")
+	TSoftObjectPtr<class UStaticMesh> KeyPointCharacterManipulatorMesh;
+	
+	UPROPERTY(Config, EditAnywhere, Category = "Mesh Import|Manipulators")
+	TSoftObjectPtr<class UStaticMesh> KeyPointTargetManipulatorMesh;
+
 	UPROPERTY(Config, EditAnywhere, Category = "Fixed Body Types")
 	bool bShowCompatibilityModeBodies = false;
 

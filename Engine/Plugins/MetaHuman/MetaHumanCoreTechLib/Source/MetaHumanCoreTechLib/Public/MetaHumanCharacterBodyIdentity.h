@@ -4,6 +4,7 @@
 
 #include "DNAAsset.h"
 #include "MetaHumanBodyType.h"
+#include "MetaHumanConformTargetParams.h"
 #include "Memory/SharedBuffer.h"
 #include "MetaHumanCharacterBodyIdentity.generated.h"
 
@@ -129,6 +130,9 @@ public:
 
 	/* Get the number of vertices per LOD */
 	UE_API TArray<int32> GetNumVerticesPerLOD() const;
+	
+	/* Get the triangle indices from the state */
+	UE_API TArray<int32> GetTrianglesIndices() const;
 
 	/** Get vertex in UE coordinate system for a specific dna mesh and dna vertex index */
 	UE_API FVector3f GetVertex(const TArray<FVector3f>& InVertices, int32 InDNAMeshIndex, int32 InDNAVertexIndex) const;
@@ -138,6 +142,9 @@ public:
 
 	/** Blend region based on preset weights */
 	UE_API void BlendPresets(int32 InGizmoIndex, const TArray<TPair<float, const FState*>>& InStates, EBodyBlendOptions InBodyBlendOptions);
+
+	/** Selects a vertex given the input ray */
+	UE_API int32 SelectVertex(FVector3f InOrigin, FVector3f InDirection, FVector3f& OutVertex, FVector3f& OutNormal) const;
 
 	/** Get the number of constraints from the model */
 	UE_API int32 GetNumberOfConstraints() const;
@@ -189,8 +196,11 @@ public:
 	UE_API bool FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 #endif // WITH_EDITORONLY_DATA
 
-	/* Conforms the model to target parameters */
+	/* Conforms the model to target parameters. Vertices must be in MH topology. */
 	UE_API bool Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bTargetIsInAPose, bool bEstimateJointsFromMesh);
+	
+	/* Conforms the model to target parameters. Vertices can be any topology. */
+	UE_API bool ConformTarget(const FConformTargetParams& ConformTargetParams);
 	
 	/* Get delegate for updates from each iteration in conform process */
 	UE_API FMeshConformIteration& OnMeshConformIteration() const;

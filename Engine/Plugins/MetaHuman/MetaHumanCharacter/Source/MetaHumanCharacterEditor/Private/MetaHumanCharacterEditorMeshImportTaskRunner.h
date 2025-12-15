@@ -38,10 +38,7 @@ public:
 
 	void Start(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
 		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
-		const TArray<FVector3f>& InTargetVertices,
-		const TArray<FVector3f>& InTargetJointRotations,
-		bool bInTargetIsInAPose, 
-		bool bInEstimateJointsFromMesh);
+		const FConformTargetParams& InConformTargetParams);
 
 private:
 	void OnIterationUpdate(const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount);

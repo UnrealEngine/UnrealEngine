@@ -3,16 +3,140 @@
 #include "MetaHumanCharacterEditorMeshImportTool.h"
 #include "MetaHumanCharacterEditorToolTargetUtil.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanRigEvaluatedState.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveToolObjects.h"
 #include "MeshDescriptionToDynamicMesh.h"
+#include "MetaHumanConformTargetParams.h"
+#include "StaticMeshAttributes.h"
 #include "ToolTargetManager.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "DynamicMesh/DynamicMesh3.h"
+#include "TransformTypes.h"
+#include "DynamicMesh/MeshNormals.h"
+#include "Intersection/IntrRay3Triangle3.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorMeshImportTool"
+
+namespace UE::MetaHuman
+{
+	static FMeshDescription* GetMeshDescription(UObject* InMesh)
+	{
+		FMeshDescription* MeshDescription = nullptr;
+		
+		constexpr int32 LODIndex = 0;	
+		if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(InMesh))
+		{
+			MeshDescription = StaticMesh->GetMeshDescription(LODIndex);
+		}
+		else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InMesh))
+		{
+			MeshDescription = SkeletalMesh->GetMeshDescription(LODIndex);
+		}
+
+		if (MeshDescription && MeshDescription->NeedsCompact())
+		{
+			FElementIDRemappings IDRemappings;
+			MeshDescription->Compact(IDRemappings);
+		}
+
+		return MeshDescription;
+	}
+	
+	static TArray<FVector3f> GetMeshVertexPositions(FMeshDescription* InMeshDescription)
+	{
+		TArray<FVector3f> VertexPositions;
+		
+		TVertexAttributesConstRef<FVector3f> Positions = InMeshDescription->GetVertexPositions();
+		VertexPositions.Reserve(InMeshDescription->Vertices().Num());
+		for (const FVertexID VertexID : InMeshDescription->Vertices().GetElementIDs())
+		{
+			VertexPositions.Add(Positions[VertexID]);
+		}
+		return VertexPositions;
+	}
+	
+	static TArray<int32> GetMeshVertexIndices(FMeshDescription* InMeshDescription)
+	{
+		TArray<int32> VertexIndices;
+
+		for (const FTriangleID TriangleID : InMeshDescription->Triangles().GetElementIDs())
+		{
+			TArrayView<const FVertexID> TriVertexIDs = InMeshDescription->GetTriangleVertices(TriangleID);
+			const FVertexID V0 = TriVertexIDs[0];
+			const FVertexID V1 = TriVertexIDs[1];
+			const FVertexID V2 = TriVertexIDs[2];
+			
+			VertexIndices.Add(V0.GetValue());
+			VertexIndices.Add(V1.GetValue());
+			VertexIndices.Add(V2.GetValue());
+		}
+		
+		return VertexIndices;
+	}
+	
+	bool HitTestAABBTree(const FDynamicMesh3* InMesh, UE::Geometry::FDynamicMeshAABBTree3* InAABBTree, const FTransform& InMeshTransform, const FRay& InRay, FHitResult& OutHitResult)
+	{
+		OutHitResult = FHitResult();
+
+		if (!InMesh || InMesh->VertexCount() == 0 || !InAABBTree)
+		{
+			return false;
+		}
+		
+		UE::Geometry::FTransformSRT3d MeshTransform(InMeshTransform);
+		FRay LocalRay = MeshTransform.InverseTransformRay(InRay);
+		
+		double HitDistance = 0.0;
+		int32 HitTriangleID = INDEX_NONE;
+		FVector HitBaryCoord;
+		UE::Geometry::IMeshSpatial::FQueryOptions Options;
+		Options.TriangleFilterF = [&](int32 Tid)
+		{
+			// Ignore backfaces by checking normal against ray direction
+			const FVector3d TriNormal = InMesh->GetTriNormal(Tid);
+			return TriNormal.Dot(LocalRay.Direction) < 0;
+		};
+		
+		if (InAABBTree->FindNearestHitTriangle(LocalRay, HitDistance, HitTriangleID, HitBaryCoord, Options))
+		{
+			UE::Geometry::FTriangle3d TriangleVertices;
+			InMesh->GetTriVertices(HitTriangleID, TriangleVertices.V[0], TriangleVertices.V[1], TriangleVertices.V[2]);
+			
+			UE::Geometry::FIntrRay3Triangle3d IntersectionQuery(LocalRay, TriangleVertices);		
+			if (!IntersectionQuery.Find())
+			{
+				return false;
+			}
+			
+			
+			FVector LocalHitPosition = LocalRay.PointAt(IntersectionQuery.RayParameter);
+			FVector WorldHitPosition = MeshTransform.TransformPosition(LocalHitPosition);
+			FVector LocalNormal = TriangleVertices.Normal();
+			FVector WorldNormal = MeshTransform.TransformNormal(LocalNormal);
+						
+			OutHitResult.bBlockingHit = true;
+			OutHitResult.Location     = WorldHitPosition;
+			OutHitResult.ImpactPoint  = WorldHitPosition;
+			OutHitResult.Normal = WorldNormal;
+			OutHitResult.ImpactNormal = WorldNormal;
+			OutHitResult.Distance     = FVector::Dist(InRay.Origin, WorldHitPosition);
+			OutHitResult.FaceIndex    = HitTriangleID;
+			
+			return true;
+		}
+
+		return false;
+	}
+}
+
+// -------------------------------------------------------------------------
+// UMetaHumanCharacterEditorMeshImportToolBuilder implementation -----------
+// -------------------------------------------------------------------------
 
 UInteractiveTool* UMetaHumanCharacterEditorMeshImportToolBuilder::BuildTool(const FToolBuilderState& InSceneState) const
 {
@@ -38,6 +162,10 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorMeshImportToolBuilde
 	return TypeRequirements;
 }
 
+// -----------------------------------------------------------------------------
+// UMetaHumanCharacterEditorMeshImportToolProperties implementation ------------
+// -----------------------------------------------------------------------------
+
 void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform()
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
@@ -48,43 +176,41 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform()
 	// Clear errors before starting
 	OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	
-	TArray<FVector3f> OutVertices;
-	TArray<FVector3f> JointRotations;
-
 	TObjectPtr<UObject> BodyMesh = Mesh.LoadSynchronous();
-	TObjectPtr<UObject> HeadMesh = nullptr;
-	bool bMatchVerticesByUVs = true;
 	
-	EImportErrorCode ErrorCode = Subsystem->GetMeshForBodyConforming(MetaHumanCharacter, BodyMesh, HeadMesh, bMatchVerticesByUVs, OutVertices);
-	if (ErrorCode == EImportErrorCode::Success)
+	if (FMeshDescription* MeshDescription = UE::MetaHuman::GetMeshDescription(BodyMesh))
 	{
-		USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(BodyMesh.Get());
-		if (SkeletalMesh != nullptr)
-		{
-			TArray<FVector3f> JointTranslations;
-			ErrorCode = Subsystem->GetJointsForBodyConforming(SkeletalMesh, JointTranslations, JointRotations);
-		}
-	}
-	if (ErrorCode != EImportErrorCode::Success)
-	{
-		FText ErrorMessage;
-		if (!GetErrorMessageText(ErrorCode, ErrorMessage))
-		{
-			ErrorMessage = LOCTEXT("FailedToConformBody", "Failed to Conform");
-		}
-		DisplayError(ErrorMessage);
-	}
-	else
-	{
-		bool bRepose = false;
-		bool bEstimateJointsFromMesh = false;
-		bool bConformStarted = Subsystem->ConformBodyAsync( MetaHumanCharacter, OutVertices, JointRotations, bRepose, bEstimateJointsFromMesh);
+		TArray<FVector3f> TargetVertices = UE::MetaHuman::GetMeshVertexPositions(MeshDescription);
+		TArray<int32>TargetVertexIndices = UE::MetaHuman::GetMeshVertexIndices(MeshDescription);
+		TArray<FVector3f> TargetJointRotations = {};
+		
+		constexpr bool bTargetIsInAPose = false;
+		constexpr bool bEstimateJointsFromMesh = false;
+		
+		TMap<int32, FVector3f> KeyPointCorrespondences = GetKeyPointCorrespondencesFromCharacter();
+		FConformTargetParams ConformTargetParams{
+			.BodyVertices = TargetVertices,
+			.BodyVertexIndices = TargetVertexIndices,
+			.BodyJointRotations = TargetJointRotations,
+			.KeyPointTargets = KeyPointCorrespondences,
+			.bTargetIsInAPose = bTargetIsInAPose,
+			.bEstimateBodyJointsFromMesh = bEstimateJointsFromMesh
+		};
 
+		const bool bConformStarted = Subsystem->ConformBodyTargetMeshAsync(MetaHumanCharacter, ConformTargetParams);
 		if (bConformStarted)
 		{
 			UpdateClothVisibility(MetaHumanCharacter, true);
 		}
+		else
+		{
+			DisplayError( LOCTEXT("FailedToStartBodyConform", "Failed to Start Body Conform"));
+		}
 	}
+	else
+	{
+		DisplayError( LOCTEXT("FailedToStartBodyConformInvalidMesh", "Failed to Start Body Conform. Invalid Mesh."));
+	}	
 }
 
 bool UMetaHumanCharacterEditorMeshImportToolProperties::CanStartMeshConform() const
@@ -115,10 +241,35 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(b
 	
 	if (!bInSuccess)
 	{
-		FText ErrorMessage = LOCTEXT("FailedToConformBodyComplete", "Error Conforming");
-		DisplayError(ErrorMessage);
+		DisplayError(LOCTEXT("FailedToConformBodyComplete", "Error Conforming"));
 	}
 }
+
+TMap<int32, FVector3f> UMetaHumanCharacterEditorMeshImportToolProperties::GetKeyPointCorrespondencesFromCharacter() const
+{
+	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+	
+	TMap<int32, FVector3f> KeyPointCorrespondences;
+	
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+	TargetMeshKey.CombinedMesh = Mesh;
+	
+	if (FMetaHumanCharacterTargetKeyPoints* KeyPoints = MetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.Find(TargetMeshKey))
+	{
+		for (const TPair<FName, int32>& NameVertexID : KeyPoints->CharacterBodyVertexIndexes)
+		{
+			if (const FVector3f* TargetPosition = KeyPoints->TargetPositions.Find(NameVertexID.Key))
+			{
+				KeyPointCorrespondences.Add(NameVertexID.Value, *TargetPosition);
+			}
+		}
+	}
+	
+	return KeyPointCorrespondences;
+}
+
+
 
 bool UMetaHumanCharacterEditorMeshImportToolProperties::GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const
 {
@@ -150,22 +301,70 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::DisplayError(const FText
 	FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, false);
 }
 
+// -------------------------------------------------------------------
+// UMetaHumanCharacterEditorMeshImportTool implementation ------------
+// -------------------------------------------------------------------
+
 void UMetaHumanCharacterEditorMeshImportTool::Setup()
 {
 	Super::Setup();
-
 	SetToolDisplayName(LOCTEXT("MeshImportToolName", "Mesh Import"));
 
 	MeshImportProperties = NewObject<UMetaHumanCharacterEditorMeshImportToolProperties>(this);
 	AddToolPropertySource(MeshImportProperties);
 	MeshImportProperties->RestoreProperties(this);
 	
-	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	
+	KeyPointsMechanic3D = NewObject<UMeshTarget3DKeyPointMechanic>(this);
+	KeyPointsMechanic3D->Setup(this);
+	KeyPointsMechanic3D->OnTargetKeyPointsModifiedDelegate.BindWeakLambda(this, [this](const FMetaHumanCharacterTargetKeyPoints& TargetKeyPoints)
+	{
+		FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+		TargetMeshKey.CombinedMesh = MeshImportProperties->Mesh;
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitTargetMeshKeypoints(MetaHumanCharacter, TargetMeshKey, TargetKeyPoints);
+	});
+	KeyPointsMechanic3D->OnIsManipulatorOccludedDelegate.BindWeakLambda(this,[this](const FVector& InOrigin, const FVector& InPosition)
+	{
+		FVector Direction = (InPosition - InOrigin).GetSafeNormal();
+		FRay ManipulatorRay(InOrigin, Direction);	
+			
+		constexpr bool bTestTarget = true;
+		constexpr bool bTestChar = true;
+		FMetaHumanTargetHitResult HitTestResult;
+		if (HitTestMesh(ManipulatorRay, bTestTarget, bTestChar, HitTestResult))
+		{
+			double MeshDistance = HitTestResult.HitResult.Distance;
+			double ManipulatorDistance = FVector::Dist(InPosition, InOrigin);
+			constexpr double ToleranceDistance = 3;
+			if (MeshDistance < ManipulatorDistance - ToleranceDistance)
+			{
+				return true;
+			}
+		}
+		return false;
+	});
+	
+	OnAsyncConformIterationDelegateHandle = UMetaHumanCharacterEditorSubsystem::Get()->OnAsyncMeshConformIteration(MetaHumanCharacter).AddWeakLambda(this, [this] (const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals)
+	{
+		RebuildCharacterDynamicMeshes(InBodyVerticesAndNormals.Vertices, InFaceVerticesAndNormals.Vertices);
+
+		KeyPointsMechanic3D->UpdateCharacterManipulatorPositions(InBodyVerticesAndNormals.Vertices, 
+			InFaceVerticesAndNormals.Vertices, 
+			UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter));
+	});
+
 	OnAsyncConformCompleteDelegateHandle = UMetaHumanCharacterEditorSubsystem::Get()->OnAsyncMeshConformCompleted(MetaHumanCharacter).AddWeakLambda(this, [this] (bool bSuccess)
 	{
 		MeshImportProperties->OnAsyncConformComplete(bSuccess);
-	});
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = UMetaHumanCharacterEditorSubsystem::Get()->GetBodyState(MetaHumanCharacter);
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter);
 
+		RebuildCharacterDynamicMeshes(BodyState->GetVerticesAndVertexNormals().Vertices, FaceState->Evaluate().Vertices);
+
+		KeyPointsMechanic3D->UpdateManipulatorPositions(BodyState, FaceState);
+	});
+	
 	if (TStrongObjectPtr<UWorld> TargetWorldPtr = TargetWorld.Pin())
 	{
 		FActorSpawnParameters SpawnInfo;
@@ -177,28 +376,33 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		DynamicMeshComponent->RegisterComponent();
 	}
 	
-	OnSourceMeshChange();
-}
-
-void UMetaHumanCharacterEditorMeshImportTool::UpdateMeshLocationFromOffset() const
-{
-	if (DynamicMeshComponent)
-	{
-		DynamicMeshComponent->SetWorldLocation(MeshImportProperties->MeshOffset);
-	}
+	CharacterBodyDynamicMesh = MakeUnique<UE::Geometry::FDynamicMesh3>();
+	CharacterFaceDynamicMesh = MakeUnique<UE::Geometry::FDynamicMesh3>();
+	
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = UMetaHumanCharacterEditorSubsystem::Get()->GetBodyState(MetaHumanCharacter);
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter);
+	RebuildCharacterDynamicMeshes(BodyState->GetVerticesAndVertexNormals().Vertices, FaceState->Evaluate().Vertices);
+	
+	OnTargetMeshChange();
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutdownType)
 {
+	KeyPointsMechanic3D->Shutdown();
+	
 	if (PreviewMeshActor != nullptr)
 	{
 		PreviewMeshActor->Destroy();
 		PreviewMeshActor = nullptr;
 	}
+	
+	if (OnAsyncConformIterationDelegateHandle.IsValid())
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->OnAsyncMeshConformIteration(MetaHumanCharacter).Remove(OnAsyncConformIterationDelegateHandle);
+	}
 
 	if (OnAsyncConformCompleteDelegateHandle.IsValid())
 	{
-		UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 		UMetaHumanCharacterEditorSubsystem::Get()->OnAsyncMeshConformCompleted(MetaHumanCharacter).Remove(OnAsyncConformCompleteDelegateHandle);
 	}
 
@@ -207,6 +411,129 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 	GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	
 	Super::Shutdown(InShutdownType);
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::UpdateMeshLocationFromOffset() const
+{
+	if (DynamicMeshComponent)
+	{
+		DynamicMeshComponent->SetWorldLocation(MeshImportProperties->MeshOffset);		
+		KeyPointsMechanic3D->UpdateComponentTransform(DynamicMeshComponent->GetComponentTransform());
+	}
+}
+
+bool UMetaHumanCharacterEditorMeshImportTool::HitTest(const FRay& InRay, FHitResult& OutHit)
+{
+	LastHitResult.HitResult = FHitResult();
+	LastHitResult.HitMeshType = EHitMeshType::None;
+	LastHitResult.HitVertexID = INDEX_NONE;
+	
+	if (KeyPointsMechanic3D->HitTest(InRay, OutHit))
+	{
+		return true;
+	}
+
+	constexpr bool bTestTarget = true;
+	constexpr bool bTestChar = true;
+	FMetaHumanTargetHitResult HitResult;
+	if (HitTestMesh(InRay, bTestTarget, bTestChar, HitResult))
+	{
+		LastHitResult = HitResult;
+		OutHit = LastHitResult.HitResult;	
+		return true;
+	}
+	
+	return false;
+}
+
+bool UMetaHumanCharacterEditorMeshImportTool::HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, FMetaHumanTargetHitResult& OutHitResult)
+{
+	bool bIntersectionFound = false;
+	FHitResult TargetHitResult;
+	FHitResult CharacterBodyHitResult;
+	FHitResult CharacterFaceHitResult;
+	
+	float TargetDistance = TNumericLimits<float>::Max();
+	float CharacterBodyDistance = TNumericLimits<float>::Max();
+	float CharacterFaceDistance = TNumericLimits<float>::Max();
+		
+	if (bInTestTarget && DynamicMeshComponent && UE::MetaHuman::HitTestAABBTree(DynamicMeshComponent->GetMesh(), TargetMeshAABBTree.Get(), DynamicMeshComponent->GetComponentTransform(), InRay, TargetHitResult))
+	{
+		bIntersectionFound = true;
+		TargetDistance = TargetHitResult.Distance;
+	}
+	
+	if (bInTestCharacter && UE::MetaHuman::HitTestAABBTree(CharacterBodyDynamicMesh.Get(), CharacterBodyAABBTree.Get(), FTransform(), InRay, CharacterBodyHitResult))
+	{
+		bIntersectionFound = true;
+		CharacterBodyDistance = CharacterBodyHitResult.Distance;
+	}
+	
+	if (bInTestCharacter && UE::MetaHuman::HitTestAABBTree(CharacterFaceDynamicMesh.Get(), CharacterFaceAABBTree.Get(), FTransform(), InRay, CharacterFaceHitResult))
+	{
+		bIntersectionFound = true;
+		CharacterFaceDistance = CharacterFaceHitResult.Distance;
+	}
+	
+	if (bIntersectionFound)
+	{
+		if (TargetDistance < CharacterBodyDistance && TargetDistance < CharacterFaceDistance)
+		{
+			OutHitResult.HitMeshType = EHitMeshType::TargetMesh;
+			OutHitResult.HitResult = TargetHitResult;
+			OutHitResult.HitVertexID = INDEX_NONE;
+		}
+		else if (CharacterBodyDistance < CharacterFaceDistance)
+		{
+			OutHitResult.HitMeshType = EHitMeshType::CharacterBody;
+			OutHitResult.HitResult = CharacterBodyHitResult;
+
+			FVector HitVertex;
+			FVector HitNormal;
+			OutHitResult.HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectBodyVertex(MetaHumanCharacter, LastWorldRay, HitVertex, HitNormal);
+			
+			if (OutHitResult.HitVertexID != INDEX_NONE)
+			{
+				OutHitResult.HitResult.Location = HitVertex;
+				OutHitResult.HitResult.Normal = HitNormal;
+			}
+		}
+		else
+		{
+			OutHitResult.HitMeshType = EHitMeshType::CharacterHead;
+			OutHitResult.HitResult = CharacterFaceHitResult;
+
+			FVector HitVertex;
+			FVector HitNormal;
+			OutHitResult.HitVertexID = UMetaHumanCharacterEditorSubsystem::Get()->SelectFaceVertex(MetaHumanCharacter, LastWorldRay, HitVertex, HitNormal);
+		
+			if (OutHitResult.HitVertexID != INDEX_NONE)
+			{
+				OutHitResult.HitResult.Location = HitVertex;
+				OutHitResult.HitResult.Normal = HitNormal;
+			}
+		}
+		return true;
+	}
+
+	return false;
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::OnBeginDrag(const FRay& InRay)
+{
+	KeyPointsMechanic3D->OnBeginDrag(GetCtrlToggle());
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::OnUpdateDrag(const FRay& InRay)
+{
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::OnEndDrag(const FRay& InRay)
+{
+	if (KeyPointsMechanic3D->OnEndDrag(LastHitResult))
+	{
+		return;
+	}
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InPropertySet, FProperty* InProperty)
@@ -218,13 +545,63 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 
 	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, Mesh))
 	{
-		OnSourceMeshChange();
+		OnTargetMeshChange();
 	}
 
 	UpdateMeshLocationFromOffset();
 }
 
-void UMetaHumanCharacterEditorMeshImportTool::OnSourceMeshChange()
+void UMetaHumanCharacterEditorMeshImportTool::OnTick(float InDeltaTime)
+{
+	if (KeyPointsMechanic3D->IsDraggingManipulator())
+	{
+		bool bHitTestTarget = KeyPointsMechanic3D->GetDraggingManipulatorHitMeshType() == EHitMeshType::TargetMesh;
+		bool bHitTestChar = !bHitTestTarget;
+		FMetaHumanTargetHitResult HitResult;
+		if (HitTestMesh(LastWorldRay, bHitTestTarget, bHitTestChar, HitResult))
+		{
+			LastHitResult = HitResult;
+			KeyPointsMechanic3D->UpdateDraggingManipulatorPosition(LastHitResult);
+		}
+	}
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::Render(IToolsContextRenderAPI* InRenderAPI)
+{
+	Super::Render(InRenderAPI);
+	
+	KeyPointsMechanic3D->Render(InRenderAPI);
+
+	if (FPrimitiveDrawInterface* PDI = InRenderAPI->GetPrimitiveDrawInterface())
+	{
+		// See if there is a better way to check if FHitResult is valid
+		if (GetCtrlToggle() && LastHitResult.HitResult.IsValidBlockingHit())
+		{
+			const FVector StartPoint = LastHitResult.HitResult.Location;
+			const FVector EndPoint = LastHitResult.HitResult.Location + LastHitResult.HitResult.Normal * 5.0;
+			const FLinearColor Color = (LastHitResult.HitMeshType == EHitMeshType::TargetMesh) ? FLinearColor::Blue : FLinearColor::Red;
+			constexpr uint8 DepthPriorityGroup = 0;
+			constexpr float DepthBias = 0.0f;
+			constexpr float Thickness = 0.0f;
+			constexpr bool bScreenSpace = false;
+			PDI->DrawLine(StartPoint,
+				EndPoint,
+				Color,
+				DepthPriorityGroup,
+				Thickness,
+				DepthBias,
+				bScreenSpace);
+		}
+	}
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)
+{
+	Super::DrawHUD(InCanvas, InRenderAPI);
+	KeyPointsMechanic3D->DrawHUD(InCanvas, InRenderAPI);
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshChange()
 {
 	if (!DynamicMeshComponent)
 	{
@@ -245,22 +622,25 @@ void UMetaHumanCharacterEditorMeshImportTool::OnSourceMeshChange()
 		MeshDescription = SkeletalMesh->GetMeshDescription(LODIndex);
 	}
 
-	FDynamicMesh3 DynamicSourceMesh;	
+	FDynamicMesh3 DynamicMesh;
 	if (MeshDescription)
 	{
 		FMeshDescriptionToDynamicMesh Converter;
-		Converter.Convert(MeshDescription, DynamicSourceMesh);
+		Converter.Convert(MeshDescription, DynamicMesh);
 	}
 	
-	if (DynamicSourceMesh.VertexCount() == 0)
+	if (DynamicMesh.VertexCount() == 0)
 	{
 		DynamicMeshComponent->GetDynamicMesh()->Reset();
+		KeyPointsMechanic3D->Clear();
 		return;
 	}
 
-	DynamicMeshComponent->SetMesh(MoveTemp(DynamicSourceMesh));
+	DynamicMeshComponent->SetMesh(MoveTemp(DynamicMesh));
 	DynamicMeshComponent->SetWorldLocation(MeshImportProperties->MeshOffset);
 	
+	TargetMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(DynamicMeshComponent->GetMesh());
+		
 	if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Mesh))
 	{
 		const TArray<FStaticMaterial>& StaticMats = StaticMesh->GetStaticMaterials();
@@ -282,6 +662,80 @@ void UMetaHumanCharacterEditorMeshImportTool::OnSourceMeshChange()
 				DynamicMeshComponent->SetMaterial(i, Mat);
 			}
 		}
+	}
+
+	// Initialize 3d points
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+	TargetMeshKey.CombinedMesh = Mesh;
+	
+	FMetaHumanCharacterTargetKeyPoints CharacterTargetKeyPoints;
+	if (FMetaHumanCharacterTargetKeyPoints* KeyPoints = MetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.Find(TargetMeshKey))
+	{
+		CharacterTargetKeyPoints = *KeyPoints;
+	}
+
+	KeyPointsMechanic3D->Initialize(CharacterTargetKeyPoints, 
+		DynamicMeshComponent->GetComponentTransform(), 
+		UMetaHumanCharacterEditorSubsystem::Get()->GetBodyState(MetaHumanCharacter),
+		UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter));
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::RebuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices)
+{
+	{
+		CharacterBodyDynamicMesh->Clear();
+		
+		for (int32 VertexIndex = 0; VertexIndex < InBodyVertices.Num(); ++VertexIndex)
+		{
+			FVector Position(InBodyVertices[VertexIndex][0], InBodyVertices[VertexIndex][2], InBodyVertices[VertexIndex][1]);
+			CharacterBodyDynamicMesh->AppendVertex(Position);
+		}
+		
+		TArray<int32> TriangleIndices = UMetaHumanCharacterEditorSubsystem::Get()->GetBodyState(MetaHumanCharacter)->GetTrianglesIndices();
+		for (int32 TriangleIndex = 0; TriangleIndex < TriangleIndices.Num(); TriangleIndex += 3)
+		{
+			CharacterBodyDynamicMesh->AppendTriangle(TriangleIndices[TriangleIndex], TriangleIndices[TriangleIndex + 1], TriangleIndices[TriangleIndex + 2]);
+		}
+		
+		if (!CharacterBodyDynamicMesh->HasAttributes())
+		{
+			CharacterBodyDynamicMesh->EnableAttributes();
+		}
+
+		UE::Geometry::FMeshNormals MeshNormals(CharacterBodyDynamicMesh.Get());
+		MeshNormals.RecomputeOverlayNormals(CharacterBodyDynamicMesh->Attributes()->PrimaryNormals());
+		MeshNormals.CopyToOverlay(CharacterBodyDynamicMesh->Attributes()->PrimaryNormals());
+		
+		CharacterBodyAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(CharacterBodyDynamicMesh.Get());
+	}
+	
+	//if (UMetaHumanCharacterEditorSubsystem::Get()->CopyFaceToDynamicMesh(MetaHumanCharacter, *CharacterFaceDynamicMesh))
+	{
+		CharacterFaceDynamicMesh->Clear();
+		
+		for (int32 VertexIndex = 0; VertexIndex < InFaceVertices.Num(); ++VertexIndex)
+		{
+			FVector Position(InFaceVertices[VertexIndex][0], InFaceVertices[VertexIndex][2], InFaceVertices[VertexIndex][1]);
+			CharacterFaceDynamicMesh->AppendVertex(Position);
+		}
+		
+		TArray<int32> TriangleIndices;
+		UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter)->GetTrianglesIndices(TriangleIndices);
+		for (int32 TriangleIndex = 0; TriangleIndex < TriangleIndices.Num(); TriangleIndex += 3)
+		{
+			CharacterFaceDynamicMesh->AppendTriangle(TriangleIndices[TriangleIndex], TriangleIndices[TriangleIndex + 1], TriangleIndices[TriangleIndex + 2]);
+		}
+		
+		if (!CharacterFaceDynamicMesh->HasAttributes())
+		{
+			CharacterFaceDynamicMesh->EnableAttributes();
+		}
+
+		UE::Geometry::FMeshNormals MeshNormals(CharacterFaceDynamicMesh.Get());
+		MeshNormals.RecomputeOverlayNormals(CharacterFaceDynamicMesh->Attributes()->PrimaryNormals());
+		MeshNormals.CopyToOverlay(CharacterFaceDynamicMesh->Attributes()->PrimaryNormals());
+		
+		CharacterFaceAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(CharacterFaceDynamicMesh.Get());
 	}
 }
 

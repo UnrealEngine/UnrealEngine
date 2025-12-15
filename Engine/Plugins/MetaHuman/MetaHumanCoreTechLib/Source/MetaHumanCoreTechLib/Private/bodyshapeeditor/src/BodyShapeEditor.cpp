@@ -738,6 +738,11 @@ int BodyShapeEditor::GetNumLOD0MeshVertices(bool bInCombined) const
 	}
 }
 
+const Eigen::Matrix<int, 3, -1>& BodyShapeEditor::GetMeshTriangles(int lod) const
+{
+    return m->meshTriangles[lod];
+}
+
 const std::vector<int>& BodyShapeEditor::GetMaxSkinWeights() const
 {
     return m->maxSkinWeights;

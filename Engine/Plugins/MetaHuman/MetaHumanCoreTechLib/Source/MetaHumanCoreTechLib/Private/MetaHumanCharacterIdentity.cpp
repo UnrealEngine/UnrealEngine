@@ -453,6 +453,15 @@ void FMetaHumanCharacterIdentity::FState::GetRawBindPose(const TArray<FVector3f>
 	OutBindPoseMap = BindPose;
 }
 
+void FMetaHumanCharacterIdentity::FState::GetTrianglesIndices(TArray<int32>& OutTriangleIndices) const
+{
+	check(Impl->MHCAPI);
+	Eigen::Matrix3Xi Triangles = Impl->MHCAPI->GetLod0TriangleIndices();
+	OutTriangleIndices.SetNumUninitialized(static_cast<int32>(Triangles.size()));
+	Eigen::Map<Eigen::Matrix3Xi> OutTriangleIndicesMap(OutTriangleIndices.GetData(), Triangles.rows(), Triangles.cols());
+	OutTriangleIndicesMap = Triangles;
+}
+
 void FMetaHumanCharacterIdentity::FState::GetFaceModelCoefficients(TArray<float>& OutCoefficients) const
 {
 	check(Impl->MHCAPI);

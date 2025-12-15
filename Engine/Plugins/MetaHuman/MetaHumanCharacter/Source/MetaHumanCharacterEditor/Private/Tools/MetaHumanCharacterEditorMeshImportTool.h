@@ -6,12 +6,15 @@
 #include "MetaHumanCharacterEditorSubTools.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
-#include "BaseTools/MeshSurfacePointTool.h"
+#include "Tools/MetaHumanCharacterEditorMeshEditingTools.h"
+#include "Tools/MetaHumanCharacterEditorMeshTarget3DKeyPointMechanic.h"
+#include "DynamicMesh/DynamicMeshAABBTree3.h"
 
 #include "MetaHumanCharacterEditorMeshImportTool.generated.h"
 
 class AInternalToolFrameworkActor;
 class UDynamicMeshComponent;
+namespace UE::Geometry{class FDynamicMesh3;}
 
 UCLASS()
 class UMetaHumanCharacterEditorMeshImportToolBuilder : public UMetaHumanCharacterEditorToolWithToolTargetsBuilder
@@ -37,7 +40,7 @@ class UMetaHumanCharacterEditorMeshImportToolProperties : public UInteractiveToo
 	GENERATED_BODY()
 
 public:
-	// Static/skeletal mesh used as source for mesh/skeleton.
+	// Static/skeletal mesh used as target for mesh/skeleton.
 	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> Mesh;
 
@@ -51,10 +54,13 @@ public:
 	
 	void OnAsyncConformComplete(bool bInSuccess);
 	
+	TMap<int32, FVector3f> GetKeyPointCorrespondencesFromCharacter() const;
+	
 private:
 	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
 	void DisplayError(const FText& InErrorMessage) const;
 };
+	
 
 UCLASS()
 class UMetaHumanCharacterEditorMeshImportTool : public UMeshSurfacePointTool
@@ -65,14 +71,12 @@ public:
 	//~Begin UMeshSurfacePointTool interface
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
-	// virtual void OnTick(float InDeltaTime) override;
-	//
-	// virtual bool HitTest(const FRay& InRay, FHitResult& OutHit) override;
-	// virtual void OnClickPress(const FInputDeviceRay& InClickPos) override;
-	// virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override;
-	// virtual void OnBeginDrag(const FRay& InRay) override;
-	// virtual void OnUpdateDrag(const FRay& InRay) override;
-	// virtual void OnEndDrag(const FRay& InRay) override;
+	
+	virtual bool HitTest(const FRay& InRay, FHitResult& OutHit) override;
+	virtual void OnBeginDrag(const FRay& InRay) override;
+	virtual void OnUpdateDrag(const FRay& InRay) override;
+	virtual void OnEndDrag(const FRay& InRay) override;
+
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -81,14 +85,26 @@ public:
 
 	virtual void OnPropertyModified(UObject* InPropertySet, FProperty* InProperty) override;
 	UMetaHumanCharacterEditorMeshImportToolProperties* GetMeshImportProperties() const { return MeshImportProperties; }
-
+	
+protected:
+	virtual void OnTick(float InDeltaTime) override;
+	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
+	virtual void DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) override;
+	
 private:
-	void OnSourceMeshChange();
+	void OnTargetMeshChange();
 	void UpdateMeshLocationFromOffset() const;
-
+	
+	bool HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, FMetaHumanTargetHitResult& OutHitResult);
+	
+	void RebuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices);
+	
 private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorMeshImportToolProperties> MeshImportProperties;
+	
+	UPROPERTY()
+	TObjectPtr<UMeshTarget3DKeyPointMechanic> KeyPointsMechanic3D;
 
 	UPROPERTY()
 	TObjectPtr<AInternalToolFrameworkActor> PreviewMeshActor = nullptr;
@@ -96,5 +112,18 @@ private:
 	UPROPERTY()
 	TObjectPtr<UDynamicMeshComponent> DynamicMeshComponent = nullptr;
 	
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacter> MetaHumanCharacter = nullptr;
+	
+	TUniquePtr<UE::Geometry::FDynamicMesh3> CharacterBodyDynamicMesh;
+	TUniquePtr<UE::Geometry::FDynamicMesh3> CharacterFaceDynamicMesh;
+	
+	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> TargetMeshAABBTree;
+	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> CharacterBodyAABBTree;
+	TUniquePtr<UE::Geometry::FDynamicMeshAABBTree3> CharacterFaceAABBTree;
+	
+	FDelegateHandle OnAsyncConformIterationDelegateHandle;
 	FDelegateHandle OnAsyncConformCompleteDelegateHandle;
+	
+	FMetaHumanTargetHitResult LastHitResult;
 };

@@ -1,0 +1,800 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MetaHumanCharacterEditorMeshTarget3DKeyPointMechanic.h"
+
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
+#include "MetaHumanCharacterEditorMeshTargetHitResult.h"
+#include "InteractiveToolManager.h"
+#include "InteractiveToolObjects.h"
+#include "MetaHumanCharacterBodyIdentity.h"
+#include "MetaHumanCharacterEditorMeshEditingTools.h"
+#include "MetaHumanCharacterIdentity.h"
+#include "MetaHumanRigEvaluatedState.h"
+#include "MetaHumanCharacterEditorSettings.h"
+#include "PrimitiveDrawInterface.h"
+#include "SceneView.h"
+#include "Chaos/Convex.h"
+#include "Engine/World.h"
+#include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/Engine.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterMeshTarget3DKeyPointMechanic"
+
+// -----------------------------------------------------
+// FKeyPointData implementation ------------------------
+// -----------------------------------------------------
+
+void FKeyPointData::Initialize(const FMetaHumanCharacterTargetKeyPoints& InCharacterTargetKeyPoints)
+{
+	TargetKeyPoints = InCharacterTargetKeyPoints;
+	ManipulatorIDToKeyPointName.Empty();
+	ManipulatorIDHitType.Empty();
+	ManipulatorPositions.Empty();
+}
+
+bool FKeyPointData::KeyPointIndexExists(const FName& InName) const
+{
+	 if (const int32* VertexIndex = TargetKeyPoints.CharacterBodyVertexIndexes.Find(InName))
+	 {
+	 	return *VertexIndex != INDEX_NONE;
+	 }
+	
+	 if (const int32* VertexIndex = TargetKeyPoints.CharacterHeadVertexIndexes.Find(InName))
+	 {
+	 	return *VertexIndex != INDEX_NONE;
+	 }
+ 	return false;
+ }
+
+ bool FKeyPointData::KeyPointTargetExists(const FName& InName) const
+ {
+ 	return TargetKeyPoints.TargetPositions.Contains(InName);
+ }
+
+int32 FKeyPointData::GetCharacterManipulatorIndex(const FName& InName) const
+{
+	int32 CharacterManipulatorIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < ManipulatorIDToKeyPointName.Num(); Index++)
+	{
+		if (ManipulatorIDToKeyPointName[Index] == InName)
+		{
+			if (ManipulatorIDHitType[Index] == EHitMeshType::CharacterBody || ManipulatorIDHitType[Index] == EHitMeshType::CharacterHead)
+			{
+				CharacterManipulatorIndex = Index;
+				break;
+			}
+		}
+	}
+	return CharacterManipulatorIndex;
+}
+
+int32 FKeyPointData::GetTargetManipulatorIndex(const FName& InName) const
+{
+	int32 TargetManipulatorIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < ManipulatorIDToKeyPointName.Num(); Index++)
+	{
+		if (ManipulatorIDToKeyPointName[Index] == InName)
+		{
+			if (ManipulatorIDHitType[Index] == EHitMeshType::TargetMesh)
+			{
+				TargetManipulatorIndex = Index;
+				break;
+			}
+		}
+	}
+	return TargetManipulatorIndex;
+}
+
+int32 FKeyPointData::GetCorrespondingManipulatorIndex(int32 InManipulatorIndex) const
+{
+	if (InManipulatorIndex == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+	
+	int32 CorrespondingManipulatorIndex = INDEX_NONE;
+
+	const FName ManipulatorName = ManipulatorIDToKeyPointName[InManipulatorIndex];
+	for (int32 Index = 0; Index < ManipulatorIDToKeyPointName.Num(); Index++)
+	{
+		if (Index == InManipulatorIndex)
+		{
+			continue;
+		}
+		
+		if (ManipulatorIDToKeyPointName[Index] == ManipulatorName)
+		{
+			CorrespondingManipulatorIndex = Index;
+			break;
+		}
+	}
+	return CorrespondingManipulatorIndex;
+}
+
+void FKeyPointData::AddTargetKeyPoint(const FName& InName, const FVector& InTargetWorldPosition, const FTransform& InWorldToLocalTransform)
+{	
+	FVector3f LocalTargetPosition = FVector3f(InWorldToLocalTransform.TransformPosition(InTargetWorldPosition));
+	TargetKeyPoints.TargetPositions.Add(InName, LocalTargetPosition);
+	ManipulatorIDToKeyPointName.Add(InName);
+	ManipulatorIDHitType.Add(EHitMeshType::TargetMesh);
+	ManipulatorPositions.Add(InTargetWorldPosition);
+	
+}
+
+void FKeyPointData::AddCharacterKeyPoint(const FName& InName, int32 InCharacterVertexID, bool bInIsHead, const FVector& InCharacterPointPosition)
+{
+	if (bInIsHead)
+	{
+		TargetKeyPoints.CharacterHeadVertexIndexes.Add(InName, InCharacterVertexID);
+		ManipulatorIDHitType.Add(EHitMeshType::CharacterHead);
+	}
+	else
+	{
+		TargetKeyPoints.CharacterBodyVertexIndexes.Add(InName, InCharacterVertexID);	
+		ManipulatorIDHitType.Add(EHitMeshType::CharacterBody);
+	}
+	
+	ManipulatorIDToKeyPointName.Add(InName);
+	ManipulatorPositions.Add(InCharacterPointPosition);
+}
+
+void FKeyPointData::RemoveKeyPoint(int32 InManipulatorIndex)
+{
+	const FName KeyPointName = ManipulatorIDToKeyPointName[InManipulatorIndex];
+	if (ManipulatorIDHitType[InManipulatorIndex] == EHitMeshType::TargetMesh)
+	{
+		TargetKeyPoints.TargetPositions.Remove(KeyPointName);
+	}
+	else if (ManipulatorIDHitType[InManipulatorIndex] == EHitMeshType::CharacterBody)
+	{
+		TargetKeyPoints.CharacterBodyVertexIndexes.Remove(KeyPointName);		
+	}
+	else if (ManipulatorIDHitType[InManipulatorIndex] == EHitMeshType::CharacterHead)
+	{
+		TargetKeyPoints.CharacterHeadVertexIndexes.Remove(KeyPointName);		
+	}
+	
+	ManipulatorIDToKeyPointName.RemoveAt(InManipulatorIndex);
+	ManipulatorIDHitType.RemoveAt(InManipulatorIndex);
+	ManipulatorPositions.RemoveAt(InManipulatorIndex);
+}
+
+void FKeyPointData::CopyToKeyPointCorrespondences(TMap<int32, FVector3f>& OutKeyPointCorrespondences) const
+{
+	OutKeyPointCorrespondences.Empty();
+	for (const TPair<FName, int32>& NameVertexID : TargetKeyPoints.CharacterBodyVertexIndexes)
+	{
+		if (const FVector3f* TargetPosition = TargetKeyPoints.TargetPositions.Find(NameVertexID.Key))
+		{
+			OutKeyPointCorrespondences.Add(NameVertexID.Value, *TargetPosition);
+		}
+	}
+}
+
+bool FKeyPointData::GetKeyPointNameForManipulatorIndex(int32 InManipulatorIndex, FName& OutKeyPointName) const
+{
+	if (ManipulatorIDToKeyPointName.IsValidIndex(InManipulatorIndex))
+	{
+		OutKeyPointName = ManipulatorIDToKeyPointName[InManipulatorIndex];
+		return true;
+	}
+	return false;
+}
+
+TArray<FVector> FKeyPointData::RebuildManipulatorPositions(const FTransform& InComponentTransform, 
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState, 
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState)
+{
+	ManipulatorPositions.Empty();
+	ManipulatorIDToKeyPointName.Empty();
+	ManipulatorIDHitType.Empty();
+	
+	int32 NumManipulators = TargetKeyPoints.CharacterBodyVertexIndexes.Num() + TargetKeyPoints.CharacterHeadVertexIndexes.Num() + TargetKeyPoints.TargetPositions.Num();
+	ManipulatorPositions.Reserve(NumManipulators);
+		
+	TArray<FVector3f> BodyVertices = BodyState->GetVerticesAndVertexNormals().Vertices;
+	TArray<FVector3f> FaceVertices = FaceState->Evaluate().Vertices;
+	
+	for (const TPair<FName, int32>& NameCharVertexIndexPair : TargetKeyPoints.CharacterBodyVertexIndexes)
+	{
+		if (const int32 VertexIndex = NameCharVertexIndexPair.Value; VertexIndex < BodyVertices.Num())
+		{
+			FVector BodyVertexPos = FVector(BodyVertices[VertexIndex][0], BodyVertices[VertexIndex][2], BodyVertices[VertexIndex][1]);
+			ManipulatorPositions.Add(BodyVertexPos);
+			ManipulatorIDToKeyPointName.Add(NameCharVertexIndexPair.Key);
+			ManipulatorIDHitType.Add(EHitMeshType::CharacterBody);
+		}
+	}
+	
+	for (const TPair<FName, int32>& NameCharVertexIndexPair : TargetKeyPoints.CharacterHeadVertexIndexes)
+	{
+		if (const int32 VertexIndex = NameCharVertexIndexPair.Value; VertexIndex < FaceVertices.Num())
+		{
+			constexpr int32 LodIndex = 0;
+			FVector3f HeadVertexPos = FaceState->GetVertex(FaceVertices, LodIndex, VertexIndex);
+			ManipulatorPositions.Add(FVector(HeadVertexPos));
+			ManipulatorIDToKeyPointName.Add(NameCharVertexIndexPair.Key);
+			ManipulatorIDHitType.Add(EHitMeshType::CharacterHead);
+		}
+	}
+	
+	for (const TPair<FName, FVector3f>& NameTargetPosPair : TargetKeyPoints.TargetPositions)
+	{
+		FVector TargetPos = InComponentTransform.TransformPosition(FVector(NameTargetPosPair.Value));
+		ManipulatorPositions.Add(TargetPos);
+		ManipulatorIDToKeyPointName.Add(NameTargetPosPair.Key);
+		ManipulatorIDHitType.Add(EHitMeshType::TargetMesh);
+	}
+	
+	return ManipulatorPositions;
+}
+
+void FKeyPointData::UpdateCharacterManipulatorPositions(const TArray<FVector3f>& InBodyVertices, 
+	const TArray<FVector3f>& InFaceVertices,
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
+{
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorIDToKeyPointName.Num(); ManipulatorIndex++)
+	{
+		if (ManipulatorIDHitType[ManipulatorIndex] == EHitMeshType::CharacterBody || ManipulatorIDHitType[ManipulatorIndex] == EHitMeshType::CharacterHead)
+		{
+			const FName& ManipulatorName = ManipulatorIDToKeyPointName[ManipulatorIndex];		
+			for (const TPair<FName, int32>& NameCharVertexIndexPair : TargetKeyPoints.CharacterBodyVertexIndexes)
+			{
+				if (NameCharVertexIndexPair.Key == ManipulatorName)
+				{
+					const int32 BodyVertexIndex = NameCharVertexIndexPair.Value;
+					if (BodyVertexIndex < InBodyVertices.Num())
+					{
+						FVector BodyVertexPos = FVector(InBodyVertices[BodyVertexIndex][0], InBodyVertices[BodyVertexIndex][2], InBodyVertices[BodyVertexIndex][1]);
+						ManipulatorPositions[ManipulatorIndex] = BodyVertexPos;
+					}
+					break;
+				}
+			}
+		
+			for (const TPair<FName, int32>& NameCharVertexIndexPair : TargetKeyPoints.CharacterHeadVertexIndexes)
+			{
+				if (NameCharVertexIndexPair.Key == ManipulatorName)
+				{
+					const int32 FaceVertexIndex = NameCharVertexIndexPair.Value;
+					if (FaceVertexIndex < InFaceVertices.Num())
+					{
+						constexpr int32 LodIndex = 0;
+						FVector FaceVertexPos =  FVector(InFaceState->GetVertex(InFaceVertices, LodIndex, FaceVertexIndex));
+						ManipulatorPositions[ManipulatorIndex] = FaceVertexPos;
+					}
+					break;
+				}
+			}
+		}
+		
+	}
+}
+
+// ---------------------------------------------------------------
+// UMeshTarget3DKeyPointMechanic implementation ------------------
+// ---------------------------------------------------------------
+
+void UMeshTarget3DKeyPointMechanic::Setup(UInteractiveTool* InParentTool)
+{
+	Super::Setup(InParentTool);
+	
+	if (UInteractiveToolManager* ToolManager = ParentTool->GetToolManager())
+	{
+		if (IToolsContextQueriesAPI* QueriesAPI = ToolManager->GetContextQueriesAPI())
+		{
+			TargetWorld = QueriesAPI->GetCurrentEditingWorld();
+		}
+	}
+
+	if (TargetWorld)
+	{
+		// Spawn an actor used as a container for the manipulator components
+		ManipulatorsActor = TargetWorld->SpawnActor<AInternalToolFrameworkActor>(FVector::ZeroVector, FRotator::ZeroRotator);
+	}
+	
+	MeshEditingToolProperties = NewObject<UMetaHumanCharacterEditorMeshEditingToolProperties>(this);
+}
+
+void UMeshTarget3DKeyPointMechanic::Shutdown()
+{
+	Super::Shutdown();
+	Clear();
+	
+	if (ManipulatorsActor != nullptr)
+	{
+		ManipulatorsActor->Destroy();
+		ManipulatorsActor = nullptr;
+	}
+}
+
+void UMeshTarget3DKeyPointMechanic::Initialize(const FMetaHumanCharacterTargetKeyPoints& InCharacterTargetKeyPoints,
+	const FTransform& InComponentTransform,
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
+{
+	ComponentTransform = InComponentTransform;
+	KeyPointData.Initialize(InCharacterTargetKeyPoints);
+	UpdateManipulatorPositions(InBodyState, InFaceState);
+}
+
+void UMeshTarget3DKeyPointMechanic::RecreateManipulators()
+{
+	if (ManipulatorsActor)
+	{
+		for (UStaticMeshComponent* ManipulatorComponent : ManipulatorComponents)
+		{
+			if (ManipulatorComponent)
+			{
+				ManipulatorComponent->UnregisterComponent();
+				ManipulatorComponent->DestroyComponent();
+			}
+		}
+
+		ManipulatorComponents.Empty();
+		SelectManipulator(INDEX_NONE);
+
+		for (int32 ManipulatorIndex = 0; ManipulatorIndex < KeyPointData.ManipulatorPositions.Num(); ++ManipulatorIndex)
+		{
+			const FVector& ManipulatorPosition = KeyPointData.ManipulatorPositions[ManipulatorIndex];
+			bool bIsCharacter = KeyPointData.ManipulatorIDHitType[ManipulatorIndex] == EHitMeshType::CharacterHead || KeyPointData.ManipulatorIDHitType[ManipulatorIndex] == EHitMeshType::CharacterBody;
+			CreateManipulator(ManipulatorPosition, bIsCharacter);
+		}
+	}
+}
+
+void UMeshTarget3DKeyPointMechanic::Clear()
+{
+	FMetaHumanCharacterTargetKeyPoints EmptyKeyPoints;
+	KeyPointData.Initialize(EmptyKeyPoints);
+	HoveredManipulator = INDEX_NONE;
+	DraggingManipulator = INDEX_NONE;
+	SelectedManipulator = INDEX_NONE;
+	RecreateManipulators(); // Clear Manipulators
+}
+
+void UMeshTarget3DKeyPointMechanic::DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)
+{
+	if (!InCanvas || !InRenderAPI)
+	{
+		return;
+	}
+
+	const FSceneView* SceneView = InRenderAPI->GetSceneView();
+	if (!SceneView)
+	{
+		return;
+	}
+
+	// Choose a font and color
+	UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+	const FLinearColor TextColor = FLinearColor::White;
+	const float DPIScale = InCanvas->GetDPIScale();
+
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < KeyPointData.ManipulatorPositions.Num(); ++ManipulatorIndex)
+	{
+		if (!IsManipulatorVisible(SceneView, ManipulatorIndex))
+		{
+			continue;
+		}
+		
+		FVector ManipulatorPosition = KeyPointData.ManipulatorPositions[ManipulatorIndex];		
+		FVector2D Manipulator2DPixelLocation;
+		if (SceneView->WorldToPixel(ManipulatorPosition, Manipulator2DPixelLocation))
+		{
+			const FVector2D ScreenOffset(12.0f, -12.0f);
+			FVector2D Text2DLocation = (Manipulator2DPixelLocation / DPIScale) + ScreenOffset;
+
+			FText KeyPointText = FText::FromName(KeyPointData.ManipulatorIDToKeyPointName[ManipulatorIndex]);
+			FCanvasTextItem TextItem(Text2DLocation, KeyPointText, Font, TextColor);
+			TextItem.EnableShadow(FLinearColor::Black);
+			
+			InCanvas->DrawItem(TextItem);
+		}
+
+	}
+}
+
+void UMeshTarget3DKeyPointMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
+{
+	if (SelectedManipulator != INDEX_NONE)
+	{
+		if (int32 CorrespondingManipulator = KeyPointData.GetCorrespondingManipulatorIndex(SelectedManipulator); CorrespondingManipulator != INDEX_NONE)
+		{
+			if (FPrimitiveDrawInterface* PDI = InRenderAPI->GetPrimitiveDrawInterface())
+			{
+				FVector Start = KeyPointData.ManipulatorPositions[SelectedManipulator];
+				FVector End = KeyPointData.ManipulatorPositions[CorrespondingManipulator];
+				PDI->DrawLine(Start,End, FLinearColor(1.0, 0.2, 0.2), SDPG_MAX, 0.0f);	
+			}
+		}
+	}
+}
+
+bool UMeshTarget3DKeyPointMechanic::HitTest(const FRay& InRay, FHitResult& OutHit)
+{	
+	const FVector StartPoint = InRay.Origin;
+	const FVector EndPoint = InRay.PointAt(HALF_WORLD_MAX);
+	
+	HoveredManipulator = INDEX_NONE;
+	float Distance = -1;
+	
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+	{
+		UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
+
+		const bool bTraceComplex = false;
+		if (ManipulatorComponent->LineTraceComponent(OutHit, StartPoint, EndPoint, FCollisionQueryParams(SCENE_QUERY_STAT(HitTest), bTraceComplex)))
+		{
+			// Store the index of the manipulator that was hit and the hit distance, which is
+			// used to calculate the movement delta of the gizmo translation
+			if(Distance == -1 || OutHit.Distance < Distance)
+			{
+				HoveredManipulator = ManipulatorIndex;
+				Distance = OutHit.Distance;
+			}
+		}
+	}
+	
+	return HoveredManipulator != INDEX_NONE;
+}
+
+void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier)
+{
+	bCtrlToggledOnBeginDrag = bCtrlModifier;
+	DraggingManipulator = HoveredManipulator;;
+
+	if (!bCtrlToggledOnBeginDrag)
+	{
+		SelectManipulator(HoveredManipulator);
+	}
+}
+
+bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& InHitResult)
+{
+	if (bCtrlToggledOnBeginDrag)
+	{
+		if (DraggingManipulator != INDEX_NONE)
+		{
+			const FName KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[DraggingManipulator];
+			if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::TargetMesh)
+			{
+				KeyPointData.TargetKeyPoints.TargetPositions.Remove(KeyPointName);
+			}
+			else if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::CharacterBody)
+			{
+				KeyPointData.TargetKeyPoints.CharacterBodyVertexIndexes.Remove(KeyPointName);		
+			}
+			else if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::CharacterHead)
+			{
+				KeyPointData.TargetKeyPoints.CharacterHeadVertexIndexes.Remove(KeyPointName);		
+			}
+			
+			KeyPointData.ManipulatorIDToKeyPointName.RemoveAt(DraggingManipulator);
+			KeyPointData.ManipulatorIDHitType.RemoveAt(DraggingManipulator);
+			KeyPointData.ManipulatorPositions.RemoveAt(DraggingManipulator);
+			
+			RecreateManipulators();
+		}
+		else
+		{
+			FName KeyPointName;
+			if (SelectedManipulator != INDEX_NONE)
+			{
+				bool SelectedIsCharacter = KeyPointData.ManipulatorIDHitType[SelectedManipulator] == EHitMeshType::CharacterBody || KeyPointData.ManipulatorIDHitType[SelectedManipulator] == EHitMeshType::CharacterHead;
+				bool HitMeshIsCharacter = InHitResult.HitMeshType == EHitMeshType::CharacterBody || InHitResult.HitMeshType == EHitMeshType::CharacterHead;
+				if (SelectedIsCharacter != HitMeshIsCharacter)
+				{
+					KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[SelectedManipulator];	
+				}
+			}
+			if (KeyPointName.IsNone())
+			{
+				static int32 UniqueCounter = 0;
+				KeyPointName = FName(FString::FromInt(++UniqueCounter));
+			}
+			
+			if (InHitResult.HitMeshType == EHitMeshType::TargetMesh)
+			{
+				if (int32 ManipulatorIndex = KeyPointData.GetTargetManipulatorIndex(KeyPointName); ManipulatorIndex != INDEX_NONE)
+				{
+					UpdateManipulatorPosition(InHitResult, ManipulatorIndex);
+				}
+				else
+				{
+					FTransform WorldToLocalTransform = ComponentTransform.Inverse();
+					KeyPointData.AddTargetKeyPoint(KeyPointName, InHitResult.HitResult.Location, WorldToLocalTransform);
+					
+					CreateManipulator(InHitResult.HitResult.Location, false);
+					int32 AddedIndex = ManipulatorComponents.Num() - 1;
+					SelectManipulator(AddedIndex);
+				}
+			}
+			else if (InHitResult.HitMeshType == EHitMeshType::CharacterBody || InHitResult.HitMeshType == EHitMeshType::CharacterHead)
+			{
+				if (int32 ManipulatorIndex = KeyPointData.GetCharacterManipulatorIndex(KeyPointName); ManipulatorIndex != INDEX_NONE)
+				{
+					UpdateManipulatorPosition(InHitResult, ManipulatorIndex);
+				}
+				else
+				{
+					const bool bIsCharacterHead = InHitResult.HitMeshType == EHitMeshType::CharacterHead;
+					KeyPointData.AddCharacterKeyPoint(KeyPointName, InHitResult.HitVertexID, bIsCharacterHead, InHitResult.HitResult.Location);
+	
+					CreateManipulator(InHitResult.HitResult.Location, true);
+					int32 AddedIndex = ManipulatorComponents.Num() - 1;
+					SelectManipulator(AddedIndex);
+				}
+			}
+		}
+		
+		DraggingManipulator = INDEX_NONE;
+		OnTargetKeyPointsModifiedDelegate.ExecuteIfBound(KeyPointData.TargetKeyPoints);
+		return true;
+	}
+	
+	DraggingManipulator = INDEX_NONE;
+	return false;
+}
+
+bool UMeshTarget3DKeyPointMechanic::IsDraggingManipulator() const
+{
+	return DraggingManipulator != INDEX_NONE;
+}
+
+EHitMeshType UMeshTarget3DKeyPointMechanic::GetDraggingManipulatorHitMeshType() const
+{
+	EHitMeshType HitMeshType = EHitMeshType::None;
+	if (DraggingManipulator != INDEX_NONE && DraggingManipulator < KeyPointData.ManipulatorIDHitType.Num())
+	{
+		HitMeshType =  KeyPointData.ManipulatorIDHitType[DraggingManipulator];
+	}
+	return HitMeshType;
+}
+
+void UMeshTarget3DKeyPointMechanic::UpdateDraggingManipulatorPosition(const FMetaHumanTargetHitResult& InHitResult)
+{
+	if (DraggingManipulator != INDEX_NONE)
+	{
+		UpdateManipulatorPosition(InHitResult, DraggingManipulator);
+	}
+}
+
+void UMeshTarget3DKeyPointMechanic::UpdateManipulatorPosition(const FMetaHumanTargetHitResult& InHitResult, int32 InManipulatorIndex)
+{
+	FName ManipulatorName = KeyPointData.ManipulatorIDToKeyPointName[InManipulatorIndex];
+		
+		if (KeyPointData.ManipulatorIDHitType[InManipulatorIndex] != InHitResult.HitMeshType)
+		{
+			// Deal with change from face index to body index hit or vice versa
+			KeyPointData.ManipulatorIDHitType[InManipulatorIndex] = InHitResult.HitMeshType;
+			if (InHitResult.HitMeshType == EHitMeshType::CharacterBody)
+			{
+				if (int32 Removed = KeyPointData.TargetKeyPoints.CharacterHeadVertexIndexes.Remove(ManipulatorName); Removed > 0)
+				{
+					KeyPointData.TargetKeyPoints.CharacterBodyVertexIndexes.Add(ManipulatorName, InHitResult.HitVertexID);
+				}
+			}
+			else if (InHitResult.HitMeshType == EHitMeshType::CharacterHead)
+			{
+				if (int32 Removed = KeyPointData.TargetKeyPoints.CharacterBodyVertexIndexes.Remove(ManipulatorName); Removed > 0)
+				{
+					KeyPointData.TargetKeyPoints.CharacterHeadVertexIndexes.Add(ManipulatorName, InHitResult.HitVertexID);
+				}
+			}
+		}
+		
+		if (InHitResult.HitMeshType == EHitMeshType::TargetMesh)
+		{
+			if (FVector3f* TargetPos = KeyPointData.TargetKeyPoints.TargetPositions.Find(ManipulatorName))
+			{
+				FTransform WorldToLocalTransform = ComponentTransform.Inverse();
+				FVector3f LocalTargetPosition = FVector3f(WorldToLocalTransform.TransformPosition(InHitResult.HitResult.Location));
+				*TargetPos = LocalTargetPosition;
+			}
+		}
+		else if (InHitResult.HitMeshType == EHitMeshType::CharacterBody)
+		{
+			if (int32* VertexIndex = KeyPointData.TargetKeyPoints.CharacterBodyVertexIndexes.Find(ManipulatorName))
+			{
+				*VertexIndex = InHitResult.HitVertexID;
+			}
+		}
+		else if (InHitResult.HitMeshType == EHitMeshType::CharacterHead)
+		{
+			if (int32* VertexIndex = KeyPointData.TargetKeyPoints.CharacterHeadVertexIndexes.Find(ManipulatorName))
+			{
+				*VertexIndex = InHitResult.HitVertexID;
+			}
+		}
+		
+		KeyPointData.ManipulatorPositions[InManipulatorIndex] = InHitResult.HitResult.Location;
+		ManipulatorComponents[InManipulatorIndex]->SetWorldLocation(InHitResult.HitResult.Location);
+		
+		OnTargetKeyPointsModifiedDelegate.ExecuteIfBound(KeyPointData.TargetKeyPoints);
+}
+
+void UMeshTarget3DKeyPointMechanic::UpdateComponentTransform(const FTransform& InTransform)
+{
+	ComponentTransform = InTransform;
+	
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+	{
+		if (KeyPointData.ManipulatorIDHitType[ManipulatorIndex] == EHitMeshType::TargetMesh)
+		{
+			FName KeyPointName;
+			if (KeyPointData.GetKeyPointNameForManipulatorIndex(ManipulatorIndex, KeyPointName))
+			{
+				if (FVector3f* LocalPos = KeyPointData.TargetKeyPoints.TargetPositions.Find(KeyPointName))
+				{
+					FVector WorldPos = ComponentTransform.TransformPosition(FVector(*LocalPos));
+					ManipulatorComponents[ManipulatorIndex]->SetWorldLocation(WorldPos);
+					KeyPointData.ManipulatorPositions[ManipulatorIndex] = WorldPos;
+				}
+			}
+		}
+	}
+}
+
+void UMeshTarget3DKeyPointMechanic::UpdateCharacterManipulatorPositions(const TArray<FVector3f>& InBodyVertices, 
+	const TArray<FVector3f>& InFaceVertices,
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
+{
+	KeyPointData.UpdateCharacterManipulatorPositions(InBodyVertices, InFaceVertices, InFaceState);
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+	{
+		ManipulatorComponents[ManipulatorIndex]->SetWorldLocation(KeyPointData.ManipulatorPositions[ManipulatorIndex]);
+	}
+}
+
+void UMeshTarget3DKeyPointMechanic::UpdateManipulatorPositions(TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
+		 TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
+{
+	HoveredManipulator = INDEX_NONE;
+	DraggingManipulator = INDEX_NONE;
+	SelectedManipulator = INDEX_NONE;	
+	KeyPointData.RebuildManipulatorPositions(ComponentTransform, InBodyState, InFaceState);
+	RecreateManipulators();	
+}
+
+void UMeshTarget3DKeyPointMechanic::CreateManipulator(const FVector& InPosition, bool bInIsCharacter)
+{
+	if (!ManipulatorsActor)
+	{
+		return;
+	}
+	
+	UStaticMesh* ManipulatorMesh  = GetManipulatorMesh(bInIsCharacter);
+	check(ManipulatorMesh );
+
+	// Use different material for landmarks
+	UMaterialInterface* ManipulatorMaterial = GetManipulatorMaterial(bInIsCharacter);
+	check(ManipulatorMaterial);
+
+	const float GizmoScale = GetManipulatorScale();
+
+	UStaticMeshComponent* ManipulatorComponent = NewObject<UStaticMeshComponent>(ManipulatorsActor);
+	ManipulatorComponent->SetStaticMesh(ManipulatorMesh );
+	ManipulatorComponent->SetWorldScale3D(FVector{ GizmoScale * MeshEditingToolProperties->Size});
+	ManipulatorComponent->SetWorldLocation(InPosition);
+	ManipulatorComponent->SetCastShadow(false);
+	ManipulatorComponent->SetupAttachment(ManipulatorsActor->GetRootComponent());
+	ManipulatorComponent->CreateAndSetMaterialInstanceDynamicFromMaterial(0, ManipulatorMaterial);
+	ManipulatorComponent->RegisterComponent();
+
+	ManipulatorComponents.Add(ManipulatorComponent);
+}
+
+
+UStaticMesh* UMeshTarget3DKeyPointMechanic::GetManipulatorMesh(bool bInIsCharacterMesh) const
+{
+	UStaticMesh* KeyPointManipulatorMesh = nullptr;
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (bInIsCharacterMesh && !Settings->KeyPointCharacterManipulatorMesh.IsNull())
+	{
+		KeyPointManipulatorMesh = Settings->KeyPointCharacterManipulatorMesh.LoadSynchronous();
+	}
+	else if (!Settings->KeyPointTargetManipulatorMesh.IsNull())
+	{
+		KeyPointManipulatorMesh = Settings->KeyPointTargetManipulatorMesh.LoadSynchronous();
+	}
+	else
+	{
+		// Fallback to a simple sphere
+		KeyPointManipulatorMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Script/Engine.StaticMesh'/Engine/BasicShapes/Sphere.Sphere'"));
+	}
+
+	check(KeyPointManipulatorMesh);
+	return KeyPointManipulatorMesh;
+}
+
+UMaterialInterface* UMeshTarget3DKeyPointMechanic::GetManipulatorMaterial(bool bInIsCharacterMaterial) const
+{
+	UMaterialInterface* KeyPointManipulatorMaterial = nullptr;
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	if (bInIsCharacterMaterial && !Settings->KeyPointCharacterManipulatorMesh.IsNull())
+	{
+		KeyPointManipulatorMaterial = Settings->KeyPointCharacterManipulatorMesh->GetMaterial(0);
+	}
+	else if (!Settings->KeyPointTargetManipulatorMesh.IsNull())
+	{
+		KeyPointManipulatorMaterial = Settings->KeyPointTargetManipulatorMesh->GetMaterial(0);
+	}
+	else
+	{
+		// Fallback to a simple material
+		KeyPointManipulatorMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Tools/M_MoveTool_Gizmo.M_MoveTool_Gizmo'"));
+	}
+
+	check(KeyPointManipulatorMaterial);
+	return KeyPointManipulatorMaterial;
+}
+
+float UMeshTarget3DKeyPointMechanic::GetManipulatorScale() const
+{
+	return 0.004f;
+}
+
+bool UMeshTarget3DKeyPointMechanic::IsManipulatorVisible(const FSceneView* InSceneView, int32 InManipulatorIndex) const
+{
+	if (InSceneView && InManipulatorIndex < ManipulatorComponents.Num())
+	{
+		UStaticMeshComponent* Manipulator = ManipulatorComponents[InManipulatorIndex];
+		if (!Manipulator || !Manipulator->IsVisible())
+		{
+			return false;
+		}
+		
+		FVector ManipulatorPosition = KeyPointData.ManipulatorPositions[InManipulatorIndex];
+		if (!InSceneView->ViewFrustum.IntersectPoint(ManipulatorPosition))
+		{
+			return false;
+		}
+		
+		if (OnIsManipulatorOccludedDelegate.IsBound())
+		{
+			if (OnIsManipulatorOccludedDelegate.Execute(InSceneView->ViewMatrices.GetViewOrigin(), ManipulatorPosition))
+			{
+				return false;
+			}
+		}
+		
+		return true;
+	}
+	
+	return false;
+}
+
+void UMeshTarget3DKeyPointMechanic::SelectManipulator(int32 InManipulatorIndex)
+{
+	SelectedManipulator = InManipulatorIndex;
+	FName KeyPointName;
+	if (SelectedManipulator != INDEX_NONE)
+	{
+		KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[SelectedManipulator];
+	}
+
+	for (int32 Index = 0; Index < ManipulatorComponents.Num(); ++Index)
+	{
+		float MarkedValue = 0.0f;
+		if (Index == SelectedManipulator)
+		{
+			MarkedValue = 1.0f;
+		}
+		else if (KeyPointData.ManipulatorIDToKeyPointName[Index] == KeyPointName)
+		{
+			MarkedValue = 0.5f;
+		}
+
+		UMaterialInstanceDynamic* ManipulatorMaterialInstance = CastChecked<UMaterialInstanceDynamic>(ManipulatorComponents[Index]->GetMaterial(0));
+		ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Marked"), MarkedValue);
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

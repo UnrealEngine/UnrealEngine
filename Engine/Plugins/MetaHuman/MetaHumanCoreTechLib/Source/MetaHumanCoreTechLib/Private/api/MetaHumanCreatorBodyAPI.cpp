@@ -43,6 +43,13 @@ struct MetaHumanCreatorBodyAPI::Private
     std::map<std::string, std::shared_ptr<const State>> presetStates;
 
     std::map<std::string, std::vector<PhysicsVolumeDefinition>> physicsBodiesVolumes;
+	
+	mutable struct MeshQuery
+	{
+		std::mutex mutex;
+		std::shared_ptr<AABBTree<float>> aabbTree;
+		Eigen::Matrix<int, 3, -1> triangles;
+	} meshQuery;
 };
 
 static std::map<std::string, std::vector<PhysicsVolumeDefinition>> LoadPhysicsVolumeDefinitions(const JsonElement& bodiesJson, const JsonElement& physicsVertexMasksJson, int topologyNumVertices)
@@ -325,6 +332,56 @@ bool MetaHumanCreatorBodyAPI::GetVertex(int lod, const float* InVertices, int DN
         TITAN_HANDLE_EXCEPTION("failure to get vertex: {}", e.what());
     }
 }
+	
+int MetaHumanCreatorBodyAPI::SelectVertex(const State& State, const Eigen::Vector3f& Origin, const Eigen::Vector3f& Direction, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        int VertexID = -1;
+        constexpr int LodIndex = 0;
+        
+        std::lock_guard<std::mutex> lock(m->meshQuery.mutex);
+        
+        float* VertexDataPtr = (float*)State.GetMesh(LodIndex).data();
+        Eigen::Matrix<float, 3, -1> Vertices = Eigen::Map<const Eigen::Matrix<float, 3, -1>>(VertexDataPtr, 3, State.GetMesh(LodIndex).size() / 3);
+        
+        if (!m->meshQuery.aabbTree.get())
+        {	
+            av::ConstArrayView<int> TrianglesView = GetTriangles(LodIndex);
+            Eigen::Matrix<int, 3, -1> Triangles = Eigen::Map<const Eigen::Matrix<int, 3, -1>>( (int*)TrianglesView.data(), 3, TrianglesView.size() / 3);
+            
+            m->meshQuery.triangles = Triangles;
+            m->meshQuery.aabbTree = std::make_shared<AABBTree<float>>(Vertices.transpose(), m->meshQuery.triangles.transpose());
+        }
+        else
+        {
+            m->meshQuery.aabbTree->Update((const float*)Vertices.data(), m->threadPool.get());
+        }
+        
+        auto [tID, bc, dist] = m->meshQuery.aabbTree->intersectRay(Origin.transpose(), Direction.transpose());
+        if (tID >= 0)
+        {
+            int bestK = 0;
+            const Eigen::Matrix3f triangleVertices = Vertices(Eigen::all, m->meshQuery.triangles.col(tID).transpose());
+            const Eigen::Vector3f intersection = triangleVertices * bc.transpose();
+            const Eigen::RowVector3f distPerVertex = (triangleVertices.colwise() - intersection).colwise().norm();
+            distPerVertex.minCoeff(&bestK);
+            VertexID = m->meshQuery.triangles.col(tID)[bestK];
+            
+            OutVertex = Vertices.col(VertexID);
+            
+            Eigen::Matrix<float, 3, -1> Normals = Eigen::Map<const Eigen::Matrix<float, 3, -1>>( (float*)State.GetMeshNormals(LodIndex).data(), 3, State.GetMeshNormals(LodIndex).size() / 3);
+            OutNormal = Normals.col(VertexID);
+        }
+        
+        return VertexID;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_CHECK_OR_RETURN(false, -1, "failure to select body vertex: {}", e.what());
+    }
+}
 
 void MetaHumanCreatorBodyAPI::GetVertexInfluenceWeights(const State& State, std::vector<TITAN_NAMESPACE::SparseMatrix<float>>& vertexInfluenceWeights) const
 {
@@ -375,6 +432,11 @@ int MetaHumanCreatorBodyAPI::NumLegacyBodies() const
 int MetaHumanCreatorBodyAPI::NumLODs() const
 {
     return m->ptr.NumLODs();
+}
+	
+av::ConstArrayView<int> MetaHumanCreatorBodyAPI::GetTriangles(int lod) const
+{
+	return m->ptr.GetMeshTriangles(lod);
 }
 
 int MetaHumanCreatorBodyAPI::NumPhysicsBodyVolumes(const ::std::string& JointName) const

@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "MetaHumanCharacterIdentity.h"
+#include "MetaHumanConformTargetParams.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterBodyIdentity)
 
@@ -299,6 +300,25 @@ TArray<int32> FMetaHumanCharacterBodyIdentity::FState::GetNumVerticesPerLOD() co
 }
 
 
+TArray<int32> FMetaHumanCharacterBodyIdentity::FState::GetTrianglesIndices() const
+{
+	check(Impl);
+	check(Impl->MHCBodyAPI);
+	
+	TArray<int32> TrianglesIndices;
+	
+	constexpr int32 LodIndex = 0;
+	av::ConstArrayView<int> Triangles = Impl->MHCBodyAPI->GetTriangles(LodIndex);
+	
+	TrianglesIndices.AddUninitialized(Triangles.size());
+	int32* TrianglesIndicesPtr = (int32*)(TrianglesIndices.GetData());
+	
+	FMemory::Memcpy(TrianglesIndicesPtr, Triangles.data(), Triangles.size() * sizeof(int));
+	
+	return TrianglesIndices;
+}
+
+
 FVector3f FMetaHumanCharacterBodyIdentity::FState::GetVertex(const TArray<FVector3f>& InVertices, int32 InDNAMeshIndex, int32 InDNAVertexIndex) const
 {
 	check(Impl->MHCBodyAPI);
@@ -363,6 +383,24 @@ void FMetaHumanCharacterBodyIdentity::FState::BlendPresets(int32 InGizmoIndex, c
 		ensure(Impl->MHCBodyAPI->Blend(*NewBodyShapeState, RegionIndex, InnerStates,UEBodyBlendOptionsToTitanBodyAttribute(InBodyBlendOptions)));
 		Impl->MHCBodyState = NewBodyShapeState;
 	}
+}
+
+int32 FMetaHumanCharacterBodyIdentity::FState::SelectVertex(FVector3f InOrigin, FVector3f InDirection, FVector3f& OutVertex, FVector3f& OutNormal) const
+{
+	check(Impl->MHCBodyState);
+
+	Eigen::Vector3f Origin(InOrigin[0], InOrigin[2], InOrigin[1]);
+	Eigen::Vector3f Direction(InDirection[0], InDirection[2], InDirection[1]);
+	Eigen::Vector3f Vertex;
+	Eigen::Vector3f Normal;
+
+	int32 VertexID = static_cast<int32>(Impl->MHCBodyAPI->SelectVertex(*Impl->MHCBodyState, Origin, Direction, Vertex, Normal));
+	if (VertexID != INDEX_NONE)
+	{
+		OutVertex = FVector3f{ Vertex[0], Vertex[2], Vertex[1] };
+		OutNormal = FVector3f{ Normal[0], Normal[2], Normal[1] };
+	}
+	return VertexID;
 }
 
 int32 FMetaHumanCharacterBodyIdentity::FState::GetNumberOfConstraints() const
@@ -759,6 +797,66 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	return true;
 }
 
+bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTargetParams& ConformTargetParams)
+{
+	TArray<FVector3f> VerticesDNASpace;
+	VerticesDNASpace.AddUninitialized(ConformTargetParams.BodyVertices.Num());
+	for (int32 I = 0; I < ConformTargetParams.BodyVertices.Num(); ++I)
+	{
+		VerticesDNASpace[I] = FVector3f{ ConformTargetParams.BodyVertices[I].X, ConformTargetParams.BodyVertices[I].Z, ConformTargetParams.BodyVertices[I].Y };
+	}
+	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)VerticesDNASpace.GetData(), 3, VerticesDNASpace.Num());
+	const Eigen::Map<const Eigen::Matrix<int, 3, -1>> VertexIndicesEigen((const int*)ConformTargetParams.BodyVertexIndices.GetData(), 3, ConformTargetParams.BodyVertexIndices.Num() / 3);
+		
+	TArray<float> JointRotationsView;
+	if (ConformTargetParams.BodyJointRotations.Num() > 0)
+	{
+		JointRotationsView.SetNumUninitialized(ConformTargetParams.BodyJointRotations.Num() * 3);
+		for (int32 i = 0; i < ConformTargetParams.BodyJointRotations.Num(); ++i)
+		{
+			JointRotationsView[i * 3 + 0] = ConformTargetParams.BodyJointRotations[i].X;
+			JointRotationsView[i * 3 + 1] = -ConformTargetParams.BodyJointRotations[i].Y;
+			JointRotationsView[i * 3 + 2] = -ConformTargetParams.BodyJointRotations[i].Z;
+		}	
+	}
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions options;
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+	options.isAPose = ConformTargetParams.bTargetIsInAPose;
+	NewBodyState->SetApplyFloorOffset(true);
+
+	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount)
+	{
+		FMetaHumanRigEvaluatedState IterationState;
+
+		IterationState.Vertices.AddUninitialized(InVerticesArray.size() / 3);
+		float* VerticesDataPtr = (float*)(IterationState.Vertices.GetData());
+		FMemory::Memcpy(VerticesDataPtr, InVerticesArray.data(), InVerticesArray.size() * sizeof(float));
+
+		IterationState.VertexNormals.AddUninitialized(InNormalsArray.size() / 3);
+		float* NormalsDataPtr = (float*)(IterationState.VertexNormals.GetData());
+		FMemory::Memcpy(NormalsDataPtr, InNormalsArray.data(), InNormalsArray.size() * sizeof(float));
+
+		TArray<FMatrix44f> BindPoseMatrices;
+		BindPoseMatrices.AddUninitialized(InBindPose.size() / 16);
+		FMemory::Memcpy((float*)BindPoseMatrices.GetData(), InBindPose.data(), InBindPose.size()*sizeof(float));
+
+		Impl->MeshConformIterationDelegate.Broadcast(IterationState, BindPoseMatrices, InIterationCount);
+	};
+	
+	// To-do use new API
+	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, options, VerticesEigen, {JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())}, IterationUpdate))
+	{
+		return false;
+	}
+	if (ConformTargetParams.bEstimateBodyJointsFromMesh)
+	{
+		Impl->MHCBodyAPI->VolumetricallyFitHandAndFeetJoints(*NewBodyState);
+	}
+	Impl->MHCBodyState = NewBodyState;
+	return true;
+}
+
+
 FMeshConformIteration& FMetaHumanCharacterBodyIdentity::FState::OnMeshConformIteration() const
 {
 	return Impl->MeshConformIterationDelegate;
@@ -1041,7 +1139,6 @@ TArray<PhysicsBodyVolume> FMetaHumanCharacterBodyIdentity::FState::GetPhysicsBod
 
 	return OutPhysicsBodyVolumes;
 }
-
 
 int32 FMetaHumanCharacterBodyIdentity::GetNumLOD0MeshVertices(bool bInCombined) const
 {

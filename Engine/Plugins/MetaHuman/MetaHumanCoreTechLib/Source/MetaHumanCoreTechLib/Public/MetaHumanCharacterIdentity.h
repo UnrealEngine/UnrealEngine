@@ -160,6 +160,9 @@ public:
 
 	/** Get the raw bind pose (in DNA coord system) */
 	UE_API void GetRawBindPose(const TArray<FVector3f>& InVertices, TArray<float>& OutBindPose) const;
+	
+	/* Get the triangle indices from the state */
+	UE_API void GetTrianglesIndices(TArray<int32>& OutTriangleIndices) const;
 
 	/** Get the coefficients of the underlying model */
 	UE_API void GetFaceModelCoefficients(TArray<float>& OutCoefficients) const;

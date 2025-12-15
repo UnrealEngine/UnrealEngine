@@ -1274,6 +1274,12 @@ int MetaHumanCreatorAPI::NumVertices() const
 {
     return m->patchBlendModelDataManipulator ? m->patchBlendModelDataManipulator->Size() : 0;
 }
+	
+Eigen::Matrix<int, 3, -1> MetaHumanCreatorAPI::GetLod0TriangleIndices() const
+{
+	constexpr int LodIndex = 0;
+	return m->archetypeTriangulatedMeshes[LodIndex].Triangles();
+}
 
 int MetaHumanCreatorAPI::GetNeckRegionIndex() const
 {

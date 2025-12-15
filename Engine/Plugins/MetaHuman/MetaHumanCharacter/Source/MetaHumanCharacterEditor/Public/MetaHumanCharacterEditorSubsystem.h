@@ -230,6 +230,7 @@ namespace UE::MetaHuman
 DECLARE_DELEGATE(FOnNotifyLightingEnvironmentChanged)
 DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
 DECLARE_DELEGATE_OneParam(FOnStudioBackgroundColorChanged, const FLinearColor& InBackgroundColor)
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAsyncMeshConformIteration, const FMetaHumanRigEvaluatedState& /*BodyVerticesAndNormals*/, const FMetaHumanRigEvaluatedState& /*FaceVerticesAndNormals*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnAsyncMeshConformCompleted, bool bSuccess);
 
 /**
@@ -349,6 +350,9 @@ struct FMetaHumanCharacterEditorData
 
 	// Delegate called when the Face State changes
 	FSimpleMulticastDelegate OnBodyStateChangedDelegate;
+	
+	// Delegate called on async mesh iteration
+	FOnAsyncMeshConformIteration OnAsyncMeshConformIterationDelegate;
 	
 	// Delegate called when async mesh conform finishes
 	FOnAsyncMeshConformCompleted OnAsyncMeshConformCompletedDelegate;
@@ -1584,11 +1588,18 @@ public:
 	/* Conforms the body mesh to target parameters */
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
-	/* Conforms the body mesh to target parameters */
-	bool ConformBodyAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bInTargetIsInAPose, bool bInEstimateJointsFromMesh);
+	/* Conforms the body mesh to target mesh */
+	bool ConformBodyTargetMeshAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FConformTargetParams& InConformTargetParams);
 	
 	/* Returns if Async Conform process is pending */
 	bool IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const;
+	
+	/** 
+	 * Returns a reference to a delegate that fires on each conform async iteration
+	 * 
+	 * May only be called if the Character is registered using TryAddObjectToEdit.
+	 */ 
+	FOnAsyncMeshConformIteration& OnAsyncMeshConformIteration(TNotNull<const UMetaHumanCharacter*> InCharacter);
 	
 	/** 
 	 * Returns a reference to a delegate that fires whenever the conform async is completed.
@@ -1597,6 +1608,8 @@ public:
 	 */ 
 	FOnAsyncMeshConformCompleted& OnAsyncMeshConformCompleted(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
+	/* Commit the target mesh keypoints to the character */
+	void CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints);
 	/**
 	 * @brief Blueprint exposed version of the ConformBody functions
 	 *
@@ -1665,6 +1678,11 @@ public:
 	* Is the body a fixed body type, either imported from dna as a whole rig, or a fixed compatibility body
 	*/
 	bool IsFixedBodyType(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+	
+	/**
+	 * Selects a vertex on the body by intersecting the ray with the current body mesh.
+	 */
+	int32 SelectBodyVertex(TNotNull<const UMetaHumanCharacter*> InCharacter, const FRay& InRay, FVector& OutHitVertex, FVector& OutHitNormal) const;
 
 	/**
 	 * Returns the list of body region gizmo positions from the character's state

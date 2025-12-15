@@ -5100,6 +5100,25 @@ void UMetaHumanCharacterEditorSubsystem::UpdateFaceFromBodyInternal(TSharedRef<F
 	}
 }
 
+int32 UMetaHumanCharacterEditorSubsystem::SelectBodyVertex(TNotNull<const UMetaHumanCharacter*> InCharacter, const FRay& InRay, FVector& OutHitVertex, FVector& OutHitNormal) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SelectBodyVertex");
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+
+	FVector3f HitVertex;
+	FVector3f HitNormal;
+	FVector3f RayOrigin(InRay.Origin);
+	FVector3f RayDirection(InRay.Direction);
+	int32 HitVertexID = CharacterData->BodyState->SelectVertex(RayOrigin, RayDirection, HitVertex, HitNormal);
+	if (HitVertexID != INDEX_NONE)
+	{
+		OutHitVertex = FVector(HitVertex);
+		OutHitNormal = FVector(HitNormal);
+	}
+	return HitVertexID;
+}
+
 TArray<FVector3f> UMetaHumanCharacterEditorSubsystem::GetBodyGizmos(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	TSharedRef<const FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
@@ -5466,6 +5485,8 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate(float InPer
 		FSlateNotificationManager::Get().UpdateProgressNotification(MeshImportContext->MeshImportProgressHandle,
 																100.0f * InPercentage);
 	}
+	
+	CharacterData->OnAsyncMeshConformIterationDelegate.Broadcast(InBodyVerticesAndNormals, InFaceVerticesAndNormals);
 }
 
 void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InState, TNotNull<UMetaHumanCharacter*> InCharacter)
@@ -6707,12 +6728,12 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 	return false;
 }
 
-/* Conforms the body mesh to target parameters */
-bool UMetaHumanCharacterEditorSubsystem::ConformBodyAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bInTargetIsInAPose, bool bInEstimateJointsFromMesh)
+bool UMetaHumanCharacterEditorSubsystem::ConformBodyTargetMeshAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,
+		const FConformTargetParams& InConformTargetParams)
 {
 	if (!IsValid(InMetaHumanCharacter))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming body: Invalid MetaHuman character");
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming to target body: Invalid MetaHuman character");
 		return false;
 	}
 	
@@ -6735,10 +6756,7 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBodyAsync(TNotNull<UMetaHumanCha
 	
 	MeshImportContext.MeshImportTaskRunner->Start(CharacterData->BodyState,
 		CharacterData->FaceState,
-		InVertices,
-		InJointRotations,
-		bInTargetIsInAPose, 
-		bInEstimateJointsFromMesh);
+		InConformTargetParams);
 	
 	InMetaHumanCharacter->NotifyRiggingStateChanged();
 
@@ -6757,10 +6775,23 @@ bool UMetaHumanCharacterEditorSubsystem::IsAsyncConformPending(TNotNull<const UM
 	return false;
 }
 
+FOnAsyncMeshConformIteration& UMetaHumanCharacterEditorSubsystem::OnAsyncMeshConformIteration(TNotNull<const UMetaHumanCharacter*> InCharacter)
+{
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	return CharacterData->OnAsyncMeshConformIterationDelegate;
+}
+
 FOnAsyncMeshConformCompleted& UMetaHumanCharacterEditorSubsystem::OnAsyncMeshConformCompleted(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 	return CharacterData->OnAsyncMeshConformCompletedDelegate;
+}
+
+void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints)
+{
+	FMetaHumanCharacterTargetKeyPoints& TargetKeyPoints = InMetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.FindOrAdd(InTargetMeshKey);
+	TargetKeyPoints = InTargetMeshKeyPoints;
+	InMetaHumanCharacter->MarkPackageDirty();
 }
 
 bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)

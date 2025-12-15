@@ -77,6 +77,9 @@ public:
     TITAN_API const std::vector<std::string>& GetRegionNames() const;
 
     int TITAN_API NumVertices() const;
+	
+	//! @returns LOD 0 triangle indices
+	Eigen::Matrix<int, 3, -1> TITAN_API GetLod0TriangleIndices() const;
 
     bool TITAN_API Evaluate(const State& State, float* OutVertices) const;
 

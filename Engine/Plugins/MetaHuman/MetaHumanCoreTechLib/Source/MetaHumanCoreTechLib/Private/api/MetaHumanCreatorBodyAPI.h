@@ -89,6 +89,9 @@ public:
     //! @returns the number of LODs supported by the API
     TITAN_API int NumLODs() const;
 
+	//! @returns the triangle indices of LODs supported by the API
+    av::ConstArrayView<int> GetTriangles(int lod) const;
+
     //! @returns the number of preset bodies
     TITAN_API int NumPresetBodies() const;
 
@@ -176,6 +179,8 @@ public:
 	TITAN_API bool GetNumLOD0MeshVertices(int& OutNumMeshVertices, bool bInCombined) const;
 
     TITAN_API av::ConstArrayView<int> GetBodyToCombinedMapping(int lod) const;
+
+    TITAN_API int SelectVertex(const State& State, const Eigen::Vector3f& Origin, const Eigen::Vector3f& Direction, Eigen::Vector3f& OutVertex, Eigen::Vector3f& OutNormal) const;
 
 private:
     MetaHumanCreatorBodyAPI();

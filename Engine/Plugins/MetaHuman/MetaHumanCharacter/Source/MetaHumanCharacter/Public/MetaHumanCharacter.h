@@ -14,6 +14,7 @@
 #include "MetaHumanCharacterMaterialSet.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanCharacterSkin.h"
+#include "MetaHumanCharacterTargetKeyPoints.h"
 #include "MetaHumanCharacterTeeth.h"
 #include "MetaHumanCharacterViewport.h"
 
@@ -432,6 +433,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, Category = "Pipeline")
 	FMetaHumanCharacterAssemblySettings AssemblySettings;
+	
+	UPROPERTY(VisibleAnywhere, DisplayName = "Target Mesh Keypoints", Category = "Target Mesh")
+	FMetaHumanCharacterTargetKeyPointCollection TargetMeshKeyPointsCollection;
 #endif
 
 #if WITH_EDITOR
