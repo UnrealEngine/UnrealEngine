@@ -2350,7 +2350,7 @@ FZenServiceInstance::PingService(uint32_t AttemptCount, bool Silent)
 			{
 				if (!Silent)
 				{
-					UE_LOGFMT(LogZenServiceInstance, Warning, "Unable to reach Local Unreal Zen Storage Server HTTP service at {Domain}: {Result}", Endpoint.GetURL(), Request.GetDetailedResultString(Endpoint.GetURL()));
+					UE_LOGFMT(LogZenServiceInstance, Display, "Unable to reach Local Unreal Zen Storage Server HTTP service at {Domain}: {Result}", Endpoint.GetURL(), Request.GetDetailedResultString(Endpoint.GetURL()));
 				}
 				break;
 			}
@@ -2620,7 +2620,7 @@ FZenServiceInstance::Initialize()
 							}
 							else
 							{
-								UE_LOG(LogZenServiceInstance, Warning, TEXT("Local ZenServer AutoLaunch completed but unable to reach service at %s"), *Endpoint.GetURL());
+								UE_LOG(LogZenServiceInstance, Display, TEXT("Local ZenServer AutoLaunch completed but unable to reach service at %s"), *Endpoint.GetURL());
 							}
 						}
 					}
