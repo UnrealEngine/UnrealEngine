@@ -14,16 +14,22 @@ const FString UAIAssistantWebJavaScriptResultDelegate::CanceledError(
 	TEXT(R"json("canceled")json"));
 
 void UAIAssistantWebJavaScriptResultDelegate::Bind(
-	UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder)
+	UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder,
+	FSimpleMulticastDelegate& UnbindDelegate)
 {
 	ScopedWebJavaScriptDelegateBinder.Emplace(
 		WebJavaScriptDelegateBinder, GetName(), this, true /* bIsPermanent */);
+	OnPreExitDelegateHandle = UE::AIAssistant::FDelegateHandleRaii::Create(
+		UnbindDelegate,
+		UnbindDelegate.AddUObject(
+			this, &UAIAssistantWebJavaScriptResultDelegate::Unbind));
 }
 
 void UAIAssistantWebJavaScriptResultDelegate::Unbind()
 {
 	ScopedWebJavaScriptDelegateBinder.Reset();
 	CompleteAllPendingPromises();
+	OnPreExitDelegateHandle.Reset();
 }
 
 FString UAIAssistantWebJavaScriptResultDelegate::CreateHandlerId()

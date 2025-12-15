@@ -3,6 +3,7 @@
 #include "Async/Future.h"
 #include "Containers/StaticArray.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/DelegateCombinations.h"
 #include "Misc/AutomationTest.h"
 #include "Templates/Tuple.h"
 #include "UObject/Object.h"
@@ -311,6 +312,37 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromises::RunT
 	// Use Unbind() to force clean up of pending promises as we can't force destruction of the
 	// UObject.
 	ResultDelegate->Unbind();
+
+	(void)TestTrue(TEXT("FutureIsReady"), ResultHandle.Value.IsReady());
+	auto Result = ResultHandle.Value.Consume();
+	(void)TestEqual(
+		TEXT("FutureIsCanceled"),
+		UAIAssistantWebJavaScriptResultDelegate::CanceledError,
+		Result.Json);
+	(void)TestTrue(TEXT("FutureHasError"), Result.bJsonIsError);
+	return true;
+}
+
+DECLARE_MULTICAST_DELEGATE(FAIAssistantTestOnPreExit)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromisesOnPreExit,
+	"AI.Assistant.WebJavaScriptResultDelegate.CompleteAllPendingPromisesOnPreExit",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebJavaScriptResultDelegateTestCompleteAllPendingPromisesOnPreExit::RunTest(
+	const FString& UnusedParameters)
+{
+	FAIAssistantTestOnPreExit OnPreExit;
+	FFakeWebJavaScriptDelegateBinder Binder;
+	TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> ResultDelegate(
+		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
+	ResultDelegate->Bind(Binder, OnPreExit);
+	TPair<FString, TFuture<UAIAssistantWebJavaScriptResultDelegate::FResult>> ResultHandle =
+		ResultDelegate->RegisterResultHandlerForFuture();
+
+	// Use OnPreExit() to force clean up of pending promises.
+	OnPreExit.Broadcast();
 
 	(void)TestTrue(TEXT("FutureIsReady"), ResultHandle.Value.IsReady());
 	auto Result = ResultHandle.Value.Consume();

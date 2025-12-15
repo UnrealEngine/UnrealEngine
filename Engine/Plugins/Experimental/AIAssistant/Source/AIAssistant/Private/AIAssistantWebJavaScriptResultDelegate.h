@@ -4,6 +4,7 @@
 #include "Async/Mutex.h"
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/Guid.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -11,6 +12,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Object.h"
 
+#include "AIAssistantDelegateHandle.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 
 #include "AIAssistantWebJavaScriptResultDelegate.generated.h"
@@ -58,7 +60,9 @@ public:
 
 public:
 	// Bind this object to a JavaScript execution environment as Name ("aiassistantresultdelegate").
-	void Bind(UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder);
+	void Bind(
+		UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder,
+		FSimpleMulticastDelegate& UnbindDelegate = FCoreDelegates::OnPreExit);
 
 	// Unregister this object from the previous JavaScript delegate binder.
 	// NOTE: This must be called before the bound IWebJavaScriptDelegateBinder is destroyed. It's not
@@ -126,6 +130,8 @@ private:
 		ScopedWebJavaScriptDelegateBinder;
 	UE::FMutex PendingPromisesByIdLock; // Guards PendingPromisesById
 	TMap<FString, TPromise<FResult>> PendingPromisesById;
+
+	UE::AIAssistant::FDelegateHandleRaii OnPreExitDelegateHandle;
 
 private:
 	// Create a handler ID.
