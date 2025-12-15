@@ -130,6 +130,10 @@ FTidPacketTransport::EReadPacketResult FTidPacketTransport::ReadPacket()
 			{
 				UE_TRACE_ANALYSIS_DEBUG_Appendf("%02X ", Dest[i]);
 			}
+			if (DecodedSize > 32)
+			{
+				UE_TRACE_ANALYSIS_DEBUG_Append("...");
+			}
 			UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
 #endif // UE_TRACE_ANALYSIS_DEBUG
 		}
@@ -164,6 +168,10 @@ FTidPacketTransport::EReadPacketResult FTidPacketTransport::ReadPacket()
 		for (uint32 i = 0; i < 32 && i < DataSize; ++i)
 		{
 			UE_TRACE_ANALYSIS_DEBUG_Appendf("%02X ", ((uint8*)(PacketBase + 1))[i]);
+		}
+		if (DataSize > 32)
+		{
+			UE_TRACE_ANALYSIS_DEBUG_Append("...");
 		}
 		UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
 #endif // UE_TRACE_ANALYSIS_DEBUG
