@@ -105,21 +105,27 @@ FAIESelectionSetItemName* FAIESelectionSetItem::GetItem(const FString& InName)
 	return nullptr;
 }
 
-bool FAIESelectionSetItem::RemoveItem(const FString& InName)
+bool FAIESelectionSetItem::RemoveItem(const FString& InName, const FString& ActorLabel)
 {
-	int32 RemoveIndex = INDEX_NONE;
+	TArray<int32> IndicesToRemove; //may have dups
 	for (int32 Index = 0; Index < Names.Num(); ++Index)
 	{
 		FAIESelectionSetItemName& LocalName = Names[Index];
 		if (LocalName.Name == InName)
 		{
-			RemoveIndex = Index;
-			break;
+			if (LocalName.OwnerActorName.IsEmpty() || ActorLabel.IsEmpty()
+				|| LocalName.OwnerActorName == ActorLabel)
+			{
+				IndicesToRemove.Insert(Index, 0);
+			}
 		}
 	}
-	if (RemoveIndex != INDEX_NONE)
+	if (IndicesToRemove.Num() > 0)
 	{
-		Names.RemoveAt(RemoveIndex);
+		for (int32 RemoveIndex : IndicesToRemove)
+		{
+			Names.RemoveAt(RemoveIndex);
+		}
 		return true;
 	}
 	return false;
@@ -963,20 +969,30 @@ bool UAIESelectionSets::RemoveSelectionFromSetItem(const FGuid& InGuid, TSharedP
 		const FScopedTransaction Transaction(LOCTEXT("RemoveSelectionFromSetItem", "Remove Selection From Set Item"), !GIsTransacting);
 		Modify();
 	
+		FString OwnerActorName;
 		for (FControlRigAndControlsAndTrack& CRControls : SelectedCRs)
 		{
+			if (AActor* Actor = FActorWithSelectionSet::GetControlRigActor(CRControls.ControlRig))
+			{
+				OwnerActorName = Actor->GetActorLabel(false);
+			}
+			else
+			{
+				OwnerActorName.Empty();
+			}
 			for (FName& ControlName : CRControls.Controls)
 			{
 				FString Name = ControlName.ToString();
-				SetItem->RemoveItem(Name); //mz todo handle dups
+				SetItem->RemoveItem(Name, OwnerActorName); //mz todo handle dups
 			}
 		}
 		for (FObjectAndTrack& ObjectAndTrack : SelectedBoundObjects)
 		{
 			if (AActor* Actor = Cast<AActor>(ObjectAndTrack.BoundObject))
 			{
+				OwnerActorName = Actor->GetActorLabel(false);
 				FString Name = Actor->GetActorLabel(true);
-				SetItem->RemoveItem(Name);
+				SetItem->RemoveItem(Name, OwnerActorName);
 			}
 		}
 		return true;

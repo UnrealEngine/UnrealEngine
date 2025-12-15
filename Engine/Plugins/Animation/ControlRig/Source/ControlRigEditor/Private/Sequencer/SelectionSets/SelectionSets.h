@@ -102,7 +102,7 @@ struct FAIESelectionSetItem
 
 	bool ContainsItem(const FString& Name) const;
 	FAIESelectionSetItemName* GetItem(const FString& Name);
-	bool RemoveItem(const FString& Name);
+	bool RemoveItem(const FString& Name, const FString& ActorLabel);
 
 	bool IsMultiAsset() const;
 	bool ContainsOwnerActor(const FString& ActorLabel) const;
