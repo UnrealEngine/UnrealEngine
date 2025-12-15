@@ -172,9 +172,4 @@ extern ENGINE_API FPSOPrecacheDataArray GetMaterialPSOPrecacheData(FMaterialPSOP
  */
 extern ENGINE_API void DumpPSOPrecacheMaterialStats();
 
-/**
- * Get the total compile time for all material based PSOs for given pass and/or vertex factory name (if nullptr then collected for all passes and/or vertex factory types)
- */
-extern ENGINE_API uint64 GetPSOPrecacheMaterialCompileTime(const TCHAR* InPassName, const TCHAR* InVertexFactoryName);
-
 
