@@ -1,5 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
-
+ 
 #include "ProceduralVegetationPreset.h"
 #include "ProceduralVegetationModule.h"
 #include "Misc/PackageName.h"
@@ -7,22 +7,24 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVProfileFacade.h"
+#include "Helpers/PVFoliageJSONHelper.h"
 #include "Helpers/PVJSONHelper.h"
 #include "Helpers/PVUtilities.h"
-
+#include "Implementations/PVFoliage.h"
+ 
 void FPVPresetVariationInfo::Fill(FName InName, FManagedArrayCollection Collection)
 {
 	Name = InName;
 	
 	const PV::Facades::FFoliageFacade Facade(Collection);
-	for (int32 FoliageIndex = 0; FoliageIndex < Facade.NumFoliageNames(); ++FoliageIndex)
+	for (int32 FoliageIndex = 0; FoliageIndex < Facade.NumFoliageInfo(); ++FoliageIndex)
 	{
-		FoliageMeshes.Emplace(FSoftObjectPath(Facade.GetFoliageName(FoliageIndex)));
+		FoliageMeshes.Emplace(Facade.GetFoliageInfo(FoliageIndex).Mesh);
 	}
-
+ 
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
 	Materials.Emplace(FSoftObjectPath(BranchFacade.GetTrunkMaterialPath()));
-
+ 
 	if (const PV::Facades::FPlantProfileFacade PlantProfileFacade = PV::Facades::FPlantProfileFacade(Collection);
 			PlantProfileFacade.NumProfileEntries() > 0)
 	{
@@ -32,24 +34,24 @@ void FPVPresetVariationInfo::Fill(FName InName, FManagedArrayCollection Collecti
 		}
 	}
 }
-
+ 
 UProceduralVegetationPreset::UProceduralVegetationPreset()
 {
 	FString AssetPath = FPackageName::GetLongPackagePath(GetPackage()->GetName());
 	FoliageFolder.Path = FPaths::Combine(AssetPath, TEXT("Instances"));
 	MaterialsFolder.Path = FPaths::Combine(AssetPath, TEXT("Materials"));
 }
-
+ 
 void UProceduralVegetationPreset::PostLoad()
 {
 	Super::PostLoad();
-
+ 
 	if (PresetVariations.IsEmpty())
 	{
 		FillVariationInfo();
 	}
 }
-
+ 
 void UProceduralVegetationPreset::LoadFromVariantFiles(const TMap<FString, FString>& InVariantFiles)
 {
 	for (const auto& [VariantName, VariantFile] : InVariantFiles)
@@ -62,7 +64,7 @@ void UProceduralVegetationPreset::LoadFromVariantFiles(const TMap<FString, FStri
 		}
 	}
 }
-
+ 
 void UProceduralVegetationPreset::UpdateDataAsset()
 {
 	UE_LOG(LogProceduralVegetation, Log, TEXT("UpdateDataAsset Clicked"));
@@ -71,20 +73,41 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 		UE_LOG(LogProceduralVegetation, Warning, TEXT("Please specify a JSON path"));
 		return;
 	}
-	
+	FString OutError;
 	IFileManager& FileManager = IFileManager::Get();
 	
 	TArray<FString> FileNames;
 	FileManager.FindFiles(FileNames, *JsonDirectoryPath.Path, TEXT("*.json"));
-
+ 
 	Variants.Empty();
+ 
+	FString JSONExtension = ".json";
+	FString FoliageDataFileName = "FoliageData" + JSONExtension;
+ 
+	if (!FileNames.Contains(FoliageDataFileName))
+	{
+		UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to find Foliage Data file"));
+		return;
+	}
+	else
+	{
+		FileNames.Remove(FoliageDataFileName);
+	}
+ 
+	FString FoliageDataPath = JsonDirectoryPath.Path / FoliageDataFileName;
+ 
+	PV::FoliageVariationsMap FoliageVariationsMap;
+ 
+	if (!PV::PVFoliageJSONHelper::LoadFoliageData(FoliageDataPath, FoliageFolder.Path, FoliageVariationsMap, OutError))
+	{
+		UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to load Foliage Data :  Error : %s"), *OutError);
+	}
 	
 	TArray<TSharedPtr<FJsonObject>> MetaFiles;
 	for (const auto& FileName : FileNames)
 	{
 		FString FullPath = JsonDirectoryPath.Path / FileName;
 		FManagedArrayCollection Collection;
-		FString OutError;
 		FString MetaJsonError;
 		if ( PV::LoadMegaPlantsJsonToCollection(Collection, FullPath, OutError))
 		{
@@ -118,6 +141,17 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 		{
 			PV::LoadMetaJsonToCollection(Pair.Value, MetaFiles[0]);
 		}
+ 
+		// load Foliage Data again
+		if (FoliageVariationsMap.Contains(Pair.Key))
+		{
+			FString VariationPresetPath = JsonDirectoryPath.Path / Pair.Key + JSONExtension;
+			
+			if (!PV::PVFoliageJSONHelper::LoadFoliageDataInCollection(Pair.Value, VariationPresetPath, FoliageVariationsMap[Pair.Key], OutError))
+			{
+				UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to load foliage data in collection:  Error : %s"), *OutError);
+			}
+		}
 		
 		VariantIndex++;
 	}
@@ -131,7 +165,7 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 	FillVariationInfo();
 	GetPackage()->SetDirtyFlag(true);
 }
-
+ 
 void UProceduralVegetationPreset::FillVariationInfo()
 {
 	PresetVariations.Empty();
@@ -142,7 +176,7 @@ void UProceduralVegetationPreset::FillVariationInfo()
 		PresetVariations.Emplace(Info);
 	}
 }
-
+ 
 void UProceduralVegetationPreset::ShowHideInternalProperties(bool bDebugEnable)
 {
 #if WITH_METADATA
@@ -151,7 +185,7 @@ void UProceduralVegetationPreset::ShowHideInternalProperties(bool bDebugEnable)
 	{
 		CategoryName = TEXT("Internal");
 	}
-
+ 
 	for (TFieldIterator<FProperty> It(StaticClass()); It; ++It)
 	{
 		FProperty* Property = *It;
@@ -160,7 +194,7 @@ void UProceduralVegetationPreset::ShowHideInternalProperties(bool bDebugEnable)
 			Property->SetMetaData(TEXT("Category"), *CategoryName);
 		}
 	}
-
+ 
 	for (TFieldIterator<UFunction> It(StaticClass()); It; ++It)
 	{
 		UFunction* Function = *It;
@@ -171,7 +205,7 @@ void UProceduralVegetationPreset::ShowHideInternalProperties(bool bDebugEnable)
 	}
 #endif
 }
-
+ 
 void UProceduralVegetationPreset::CreateProfileDataAsset()
 {
 	FString ProfilePackageName(PlantProfileName);
@@ -179,7 +213,7 @@ void UProceduralVegetationPreset::CreateProfileDataAsset()
 	UPackage* PlantProfilePackage = CreatePackage(*PackagePath);
 	
 	UPlantProfileAsset* NewPlantProfileAsset = NewObject<UPlantProfileAsset>(PlantProfilePackage, *ProfilePackageName, RF_Public | RF_Standalone);
-
+ 
 	for (auto& Pair : Variants)
 	{
 		PV::Facades::FPlantProfileFacade Facade = PV::Facades::FPlantProfileFacade(Pair.Value);
@@ -196,7 +230,7 @@ void UProceduralVegetationPreset::CreateProfileDataAsset()
 	IAssetRegistry::Get()->AssetCreated(NewPlantProfileAsset);
 	PlantProfilePackage->SetDirtyFlag(true);
 }
-
+ 
 void UProceduralVegetationPreset::UpdateFoliageAndMaterialPath()
 {
 	for (auto& Pair : Variants)
@@ -204,13 +238,8 @@ void UProceduralVegetationPreset::UpdateFoliageAndMaterialPath()
 		PV::Facades::FFoliageFacade FoliageFacade(Pair.Value);
 		PV::Facades::FBranchFacade BranchFacade(Pair.Value);
 			
-		for (int32 FoliageIndex = 0; FoliageIndex < FoliageFacade.NumFoliageNames(); FoliageIndex++)
+		for (int32 FoliageIndex = 0; FoliageIndex < FoliageFacade.NumFoliageInfo(); FoliageIndex++)
 		{
-			FString ShortName = FoliageFacade.GetFoliageName(FoliageIndex);
-			//FString ObjectName = FString::Format(TEXT("{0}.{1}"),{ ShortName, ShortName});
-			FString FullObjectName = FPaths::Combine(*FoliageFolder.Path, *ShortName);
-			FoliageFacade.SetFoliageName(FoliageIndex, FullObjectName);
-
 			if (!TrunkMaterialName.IsEmpty())
 			{
 				FString FullMaterialName = FPaths::Combine(*MaterialsFolder.Path, TrunkMaterialName + '.' + TrunkMaterialName);

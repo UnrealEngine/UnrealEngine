@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
-
+ 
 #include "Helpers/PVExportHelper.h"
-
+ 
 #include "DynamicWindImportData.h"
 #include "DynamicWindSkeletalData.h"
 #include "EditorSupportDelegates.h"
@@ -20,45 +20,46 @@
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
 #include "UDynamicMesh.h"
-
+ 
 #include "Animation/Skeleton.h"
-
+ 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
-
+ 
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
-
+ 
 #include "DynamicMesh/DynamicBoneAttribute.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 #include "DynamicMesh/MeshTransforms.h"
-
+ 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
-
+ 
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
-
+ 
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
-
+ 
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 #include "GeometryScript/MeshBoneWeightFunctions.h"
 #include "Helpers/PVAnalyticsHelper.h"
-
+ 
 #include "Helpers/PVUtilities.h"
-
+ 
 #include "Misc/Paths.h"
 #include "PhysicsEngine/ConstraintUtils.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
-
+#include "ProceduralVegetation/Private/Implementations/PVFoliage.h"
+ 
 #include "UObject/Package.h"
-
+ 
 #define LOCTEXT_NAMESPACE "PVExportHelper"
-
+ 
 namespace PV::Export::Internal
 {
 	enum class EExportMeshStage
@@ -75,7 +76,7 @@ namespace PV::Export::Internal
 		Complete,
 		MAX
 	};
-
+ 
 	float CalculateMeshExportStageWeight(EExportMeshStage InStage, bool bIsBuildingNaniteAssemblies, bool bIsExportingSkeletalMesh)
 	{
 		switch (InStage)
@@ -103,16 +104,16 @@ namespace PV::Export::Internal
 		default:
 			break;
 		}
-
+ 
 		check(false);
 		return 0.f;
 	}
-
+ 
 	float CalculateMeshExportProgress(EExportMeshStage InStage, float StageProgress, bool bIsBuildingNaniteAssemblies, bool bIsExportingSkeletalMesh)
 	{
 		ensure(StageProgress >= 0 && StageProgress <= 1.01f);
 		StageProgress = FMath::Clamp(StageProgress, 0.f, 1.f);
-
+ 
 		float TotalWeightSum = 0;
 		float ThisStageWeightSum = 0;
 		for (int32 i = 0; i < static_cast<int32>(EExportMeshStage::MAX); ++i)
@@ -124,15 +125,15 @@ namespace PV::Export::Internal
 				ThisStageWeightSum += StatusWeight;
 			}
 		}
-
+ 
 		const float ThisStatusWeight = CalculateMeshExportStageWeight(InStage, bIsBuildingNaniteAssemblies, bIsExportingSkeletalMesh);
 		ThisStageWeightSum += ThisStatusWeight * StageProgress;
-
+ 
 		return TotalWeightSum > 0
 			? ThisStageWeightSum / TotalWeightSum
 			: 0.f;
 	}
-
+ 
 	FText GetMeshExportStageText(EExportMeshStage InStage, bool bIsBuildingNaniteAssemblies, bool bIsExportingSkeletalMesh)
 	{
 		switch (InStage)
@@ -169,19 +170,19 @@ namespace PV::Export::Internal
 		default:
 			break;
 		}
-
+ 
 		check(false);
 		return FText::FromString("Error");
 	}
-
+ 
 	void CleanupPackages(const TArray<UPackage*>& Packages)
 	{
 		TArray<UPackage*> PackagesToReload;
 		PackagesToReload.Reserve(Packages.Num());
-
+ 
 		TArray<UObject*> ObjectsToDelete;
 		ObjectsToDelete.Reserve(Packages.Num());
-
+ 
 		for (UPackage* Package : Packages)
 		{
 			if (Package->HasAnyPackageFlags(PKG_InMemoryOnly))
@@ -193,7 +194,7 @@ namespace PV::Export::Internal
 				PackagesToReload.Add(Package);
 			}
 		}
-
+ 
 		if (PackagesToReload.Num() > 0)
 		{
 			FText UnloadError;
@@ -205,7 +206,7 @@ namespace PV::Export::Internal
 			ObjectTools::ForceDeleteObjects(ObjectsToDelete, false);
 		}
 	}
-
+ 
 	enum class EGetValidAssetPathResult
 	{
 		Success,
@@ -213,14 +214,14 @@ namespace PV::Export::Internal
 		ConflictingPackageExist,
 		SkipAsset
 	};
-
+ 
 	EGetValidAssetPathResult GetValidAssetPath(EPVAssetReplacePolicy AssetReplacePolicy, UClass* AssetClass, FString& InOutPackageName, FString& InOutAssetName)
 	{
 		if (!FPackageName::IsValidTextForLongPackageName(InOutPackageName))
 		{
 			return EGetValidAssetPathResult::InvalidPath;
 		}
-
+ 
 		if (FindPackage(nullptr, *InOutPackageName) != nullptr || FPackageName::DoesPackageExist(InOutPackageName))
 		{
 			if (AssetReplacePolicy == EPVAssetReplacePolicy::Append)
@@ -232,19 +233,19 @@ namespace PV::Export::Internal
 				return EGetValidAssetPathResult::SkipAsset;
 			}
 		}
-
+ 
 		if (Utilities::DoesConflictingPackageExist(InOutPackageName, AssetClass))
 		{
 			return EGetValidAssetPathResult::ConflictingPackageExist;
 		}
-
+ 
 		return EGetValidAssetPathResult::Success;
 	}
-
+ 
 	UPackage* CreateAssetPackage(const FString& LongPackageName)
 	{
 		UPackage* Package = LoadPackage(nullptr, *LongPackageName, LOAD_None);
-
+ 
 		if (Package == nullptr)
 		{
 			Package = CreatePackage(*LongPackageName);
@@ -253,7 +254,7 @@ namespace PV::Export::Internal
 		
 		return Package;
 	}
-
+ 
 	void ReplaceAssetInPackage(const TObjectPtr<UObject>& NewObject)
 	{
 		UPackage* Package = NewObject->GetPackage();
@@ -276,7 +277,7 @@ namespace PV::Export::Internal
 		}
 		NewObject->Rename(*ObjectName, Package, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
 	}
-
+ 
 	TObjectPtr<UDynamicMesh> CollectionToDynamicMesh(const FManagedArrayCollection& Collection)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::CollectionToDynamicMesh);
@@ -286,40 +287,40 @@ namespace PV::Export::Internal
 		{
 			return NewMesh;
 		}
-
+ 
 		const TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(Collection.NewCopy<FGeometryCollection>());
 		if (!GeomCollection.IsValid())
 		{
 			return NewMesh;
 		}
-
+ 
 		const TManagedArray<FTransform3f>& BoneTransforms = Collection.GetAttribute<FTransform3f>(
 			"Transform", FGeometryCollection::TransformGroup);
-
+ 
 		TArray<int32> TransformIndices;
 		TransformIndices.AddUninitialized(BoneTransforms.Num());
-
+ 
 		int32 Idx = 0;
 		for (int32& TransformIdx : TransformIndices)
 		{
 			TransformIdx = Idx++;
 		}
-
+ 
 		constexpr bool bCenterPivot = false;
 		FTransform TransformOut;
 		FDynamicMesh3 CombinedMesh;
 		ConvertGeometryCollectionToDynamicMesh(CombinedMesh, TransformOut, bCenterPivot, *GeomCollection, true, BoneTransforms.GetConstArray(), true, TransformIndices);
-
+ 
 		NewMesh->SetMesh(CombinedMesh);
-
+ 
 		return NewMesh;
 	}
-
+ 
 	bool IsNaniteSupported()
 	{
 		return DoesPlatformSupportNanite(GMaxRHIShaderPlatform);
 	}
-
+ 
 	FGeometryScriptCopyMeshToAssetOptions GetCopyMeshToAssetOptions(const TArray<TObjectPtr<UMaterialInterface>>& InMaterials, const FMeshNaniteSettings& InNaniteSettings, const ENaniteShapePreservation InShapePreservation)
 	{
 		FGeometryScriptCopyMeshToAssetOptions Options;
@@ -328,25 +329,28 @@ namespace PV::Export::Internal
 		Options.bEnableRecomputeTangents = false;
 		Options.bReplaceMaterials = true;
 		Options.NewMaterials = InMaterials;
-
+ 
 		Options.NewNaniteSettings = InNaniteSettings;
 		Options.NewNaniteSettings.bEnabled = IsNaniteSupported();
 		Options.NewNaniteSettings.ShapePreservation = InShapePreservation;
 		Options.bApplyNaniteSettings = true;
-
+ 
 		return Options;
 	}
-
+ 
 	FString GetFoliageName(const Facades::FFoliageFacade& FoliageFacade, int32 Id)
 	{
 		Facades::FFoliageEntryData Data = FoliageFacade.GetFoliageEntry(Id);
-		return FoliageFacade.GetFoliageName(Data.NameId);
+		
+		FPVFoliageInfo Info = FoliageFacade.GetFoliageInfo(Data.NameId);
+		
+		return Info.Mesh.ToString();
 	}
-
+ 
 	TArray<TObjectPtr<UMaterialInterface>> GetMaterialsFromCollection(const FManagedArrayCollection& Collection)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::GetMaterialsFromCollection);
-
+ 
 		TArray<TObjectPtr<UMaterialInterface>> Materials;
 		if (Collection.HasAttribute("MaterialPath", FGeometryCollection::MaterialGroup))
 		{
@@ -358,11 +362,11 @@ namespace PV::Export::Internal
 		}
 		return Materials;
 	}
-
+ 
 	static bool SkeletalMeshToDynamicMesh(const USkeletalMesh* SkeletalMesh, const int32 LodIndex, FDynamicMesh3& ToDynamicMesh)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::SkeletalMeshToDynamicMesh);
-
+ 
 		if (SkeletalMesh->HasMeshDescription(LodIndex))
 		{
 			const FMeshDescription* SourceMesh = SkeletalMesh->GetMeshDescription(LodIndex);
@@ -370,15 +374,15 @@ namespace PV::Export::Internal
 			{
 				return false;
 			}
-
+ 
 			FMeshDescriptionToDynamicMesh Converter;
 			Converter.Convert(SourceMesh, ToDynamicMesh, true);
 			return true;
 		}
-
+ 
 		return false;
 	}
-
+ 
 	bool CombineMeshInstancesToDynamicMesh(
 		const FManagedArrayCollection& Collection,
 		UDynamicMesh* DynamicMesh,
@@ -388,16 +392,16 @@ namespace PV::Export::Internal
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::CombineMeshInstancesToDynamicMesh);
-
+ 
 		const Facades::FFoliageFacade FoliageFacade(Collection);
 		const int32 NumInstances = FoliageFacade.NumFoliageEntries();
-		const int32 NumFoliageNames = FoliageFacade.NumFoliageNames();
+		const int32 NumFoliageNames = FoliageFacade.NumFoliageInfo();
 		
 		if (NumInstances == 0 || NumFoliageNames == 0)
 		{
 			return true;
 		}
-
+ 
 		struct FConvertFoliageToDynamicMeshResult
 		{
 			FString FoliageName;
@@ -406,37 +410,38 @@ namespace PV::Export::Internal
 			FString OutMeshPath;
 			bool bSuccess = true;
 		};
-
+ 
 		TArray<FConvertFoliageToDynamicMeshResult> ConvertFoliageToDynamicMeshResults;
 		TMap<FString, int32> FoliageNameToDynamicMeshResult;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ConvertFoliageToDynamicMeshes);
-
+ 
 			ConvertFoliageToDynamicMeshResults.Reserve(NumFoliageNames);
 			FoliageNameToDynamicMeshResult.Reserve(NumFoliageNames);
-
+ 
 			for (int32 FoliageNameIndex = 0; FoliageNameIndex < NumFoliageNames; ++FoliageNameIndex)
 			{
-				const FString FoliageName = FoliageFacade.GetFoliageName(FoliageNameIndex);
-
+				FPVFoliageInfo Info = FoliageFacade.GetFoliageInfo(FoliageNameIndex);
+				const FString FoliageName = Info.Mesh.ToString();
+				
 				if (FoliageNameToDynamicMeshResult.Contains(FoliageName))
 				{
 					UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Duplicate foliage name %s in foliage facade"), *FoliageName);
 					continue;
 				}
-
+ 
 				FConvertFoliageToDynamicMeshResult& Result = ConvertFoliageToDynamicMeshResults.AddDefaulted_GetRef();
 				Result.FoliageName = FoliageName;
-
+ 
 				FoliageNameToDynamicMeshResult.Add(FoliageName, ConvertFoliageToDynamicMeshResults.Num() - 1);
 			}
-
+ 
 			ParallelFor(ConvertFoliageToDynamicMeshResults.Num(), [&ConvertFoliageToDynamicMeshResults](int32 Index)
 			{
 				FConvertFoliageToDynamicMeshResult& Result = ConvertFoliageToDynamicMeshResults[Index];
-
+ 
 				const FString& FoliageName = Result.FoliageName;
-
+ 
 				if (const TObjectPtr<UStaticMesh> StaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageName))
 				{
 					FText OutErrorMessage;
@@ -446,12 +451,12 @@ namespace PV::Export::Internal
 						Result.bSuccess = false;
 						return;
 					}
-
+ 
 					for (auto Material : StaticMesh->GetStaticMaterials())
 					{
 						Result.OutMaterials.Add(Material.MaterialInterface);
 					}
-
+ 
 					Result.OutMeshPath = StaticMesh->GetFullName();
 				}
 				else if (const TObjectPtr<USkeletalMesh> SkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageName))
@@ -461,12 +466,12 @@ namespace PV::Export::Internal
 						Result.bSuccess = false;
 						return;
 					}
-
+ 
 					for (auto Material : SkeletalMesh->GetMaterials())
 					{
 						Result.OutMaterials.Add(Material.MaterialInterface);
 					}
-
+ 
 					Result.OutDynamicMesh.Attributes()->RemoveAttribute("BoneIndex");
 					Result.OutDynamicMesh.Attributes()->RemoveAttribute("BoneParentIndex");
 					Result.OutMeshPath = SkeletalMesh->GetFullName();
@@ -476,22 +481,22 @@ namespace PV::Export::Internal
 					Result.bSuccess = false;
 				}
 			});
-
+ 
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(RemapMaterials);
-
+ 
 				TSet<UMaterialInterface*> UniqueMaterials;
 				UniqueMaterials.Reserve(ConvertFoliageToDynamicMeshResults.Num() * 2);
 				for (const FConvertFoliageToDynamicMeshResult& Result : ConvertFoliageToDynamicMeshResults)
 				{
 					UniqueMaterials.Append(Result.OutMaterials);
 				}
-
+ 
 				for (UMaterialInterface* Material : UniqueMaterials)
 				{
 					Materials.AddUnique(Material);
 				}
-
+ 
 				for (FConvertFoliageToDynamicMeshResult& Result : ConvertFoliageToDynamicMeshResults)
 				{
 					UE::Geometry::FDynamicMeshMaterialAttribute* MaterialIDs = Result.OutDynamicMesh.Attributes()->GetMaterialID();
@@ -507,34 +512,34 @@ namespace PV::Export::Internal
 						{
 							continue;
 						}
-
+ 
 						check(Result.OutMaterials.IsValidIndex(MaterialID));
-
+ 
 						const int32 NewMaterialID = Materials.Find(Result.OutMaterials[MaterialID]);
 						check(NewMaterialID != INDEX_NONE);
-
+ 
 						MaterialIDs->SetValue(Tid, NewMaterialID);
 					}
 				}
 			}
 		}
-
+ 
 		const float ConvertToDynamicMeshProgress = 0.1f;
 		if (!OnProgressUpdated(ConvertToDynamicMeshProgress))
 		{
 			return false;
 		}
-
+ 
 		struct FGenerateDynamicMeshesResult
 		{
 			FDynamicMesh3 DynamicMesh;
 			int32 ConvertToDynamicMeshResultIndex;
 		};
-
+ 
 		TArray<FGenerateDynamicMeshesResult> GenerateDynamicMeshesResults;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(GenerateDynamicMeshInstances);
-
+ 
 			GenerateDynamicMeshesResults.SetNum(NumInstances);
 			ParallelFor(NumInstances, [
 				&GenerateDynamicMeshesResults,
@@ -544,23 +549,23 @@ namespace PV::Export::Internal
 			](int32 Index)
 			{
 				const FString FoliageName = GetFoliageName(FoliageFacade, Index);
-
+ 
 				const int32* PrevResultIndex = FoliageNameToDynamicMeshResult.Find(FoliageName);
 				if (PrevResultIndex == nullptr)
 				{
 					return;
 				}
-
+ 
 				FConvertFoliageToDynamicMeshResult& ConvertFoliageToDynamicMeshResult = ConvertFoliageToDynamicMeshResults[*PrevResultIndex];
 				if (!ConvertFoliageToDynamicMeshResult.bSuccess)
 				{
 					return;
 				}
-
+ 
 				FGenerateDynamicMeshesResult& Result = GenerateDynamicMeshesResults[Index];
 				Result.DynamicMesh = ConvertFoliageToDynamicMeshResult.OutDynamicMesh;
 				Result.ConvertToDynamicMeshResultIndex = *PrevResultIndex;
-
+ 
 				const int32 FoliageParentBoneID = FoliageFacade.GetParentBoneID(Index);
 				UE::Geometry::FDynamicMeshAttributeSet* MeshAttributes = Result.DynamicMesh.Attributes();
 				UE::Geometry::FDynamicMeshBoneParentIndexAttribute* BoneParentIndices = MeshAttributes->GetBoneParentIndices();
@@ -569,17 +574,17 @@ namespace PV::Export::Internal
 					// Reparent root bone according to the instanced transform
 					BoneParentIndices->SetValue(0, FoliageParentBoneID);
 				}
-
+ 
 				const FTransform Transform = FoliageFacade.GetFoliageTransform(Index);
 				MeshTransforms::ApplyTransform(Result.DynamicMesh, Transform, true);
 			});
 		}
-
+ 
 		bool bWasCanceled = false;
 		DynamicMesh->EditMesh([&](FDynamicMesh3& Mesh)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(AppendDynamicMeshes);
-
+ 
 			for (int32 i = 0; i < GenerateDynamicMeshesResults.Num(); ++i)
 			{
 				const FGenerateDynamicMeshesResult& GenerateDynamicMeshesResult = GenerateDynamicMeshesResults[i];
@@ -588,13 +593,13 @@ namespace PV::Export::Internal
 				{
 					continue;
 				}
-
+ 
 				const int32 VertexStart = Mesh.VertexCount();
 				Mesh.AppendWithOffsets(MeshToAppend);
 				
 				const FConvertFoliageToDynamicMeshResult& ConvertFoliageToDynamicMeshResult = ConvertFoliageToDynamicMeshResults[GenerateDynamicMeshesResult.ConvertToDynamicMeshResultIndex];
 				OnMeshInstanceCombined(ConvertFoliageToDynamicMeshResult.OutMeshPath, i, VertexStart, Mesh.VertexCount());
-
+ 
 				const float CombineMeshesProgress = ConvertToDynamicMeshProgress + i / (float)NumInstances * (1.f - ConvertToDynamicMeshProgress);
 				if (!OnProgressUpdated(CombineMeshesProgress))
 				{
@@ -603,10 +608,10 @@ namespace PV::Export::Internal
 				}
 			}
 		});
-
+ 
 		return !bWasCanceled;
 	}
-
+ 
 	bool ContainsFoliageName(const Facades::FFoliageFacade& FoliageFacade, const FString& InFoliageName)
 	{
 		int32 NumInstances = FoliageFacade.NumFoliageEntries();
@@ -619,27 +624,29 @@ namespace PV::Export::Internal
 				return true;
 			}
 		}
-
+ 
 		return false;
 	}
-
+ 
 	TArray<FString> GetUsedFoliage(const Facades::FFoliageFacade& FoliageFacade)
 	{
 		TArray<FString> OutFoliageNames;
-		OutFoliageNames.Reserve(FoliageFacade.NumFoliageNames());
-
-		for(int32 FoliageNameIndex = 0; FoliageNameIndex < FoliageFacade.NumFoliageNames(); ++FoliageNameIndex)
+		OutFoliageNames.Reserve(FoliageFacade.NumFoliageInfo());
+ 
+		for(int32 FoliageNameIndex = 0; FoliageNameIndex < FoliageFacade.NumFoliageInfo(); ++FoliageNameIndex)
 		{
-			FString FoliageName = FoliageFacade.GetFoliageName(FoliageNameIndex);
+			FPVFoliageInfo Info = FoliageFacade.GetFoliageInfo(FoliageNameIndex);
+			FString FoliageName = Info.Mesh.ToString();
+			
 			if (ContainsFoliageName(FoliageFacade, FoliageName))
 			{
 				OutFoliageNames.Add(FoliageName);
 			}
 		}
-
+ 
 		return OutFoliageNames;
 	}
-
+ 
 	void BuildNaniteAssemblyData(
 		const FManagedArrayCollection& Collection,
 		UStaticMesh* StaticMesh,
@@ -647,27 +654,27 @@ namespace PV::Export::Internal
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::BuildNaniteAssemblyData_StaticMesh);
-
+ 
 		//Create NaniteAssemblyDataBuilder and the main static mesh materials to it
 		FNaniteAssemblyDataBuilder AssemblyBuilder;
 		for (const FStaticMaterial& Material : StaticMesh->GetStaticMaterials())
 		{
 			AssemblyBuilder.AddMaterialSlot(Material.MaterialInterface);
 		}
-
+ 
 		const Facades::FFoliageFacade FoliageFacade(Collection);
 		const TArray<FString> UsedFoliage = GetUsedFoliage(FoliageFacade);
-
+ 
 		TMap<FString, int32> MeshNamePartMap;
 		MeshNamePartMap.Reserve(UsedFoliage.Num());
 		TMap<FString, TArray<TObjectPtr<UMaterialInterface>>> MeshMaterialsMap;
 		MeshMaterialsMap.Reserve(UsedFoliage.Num() * 2);
-
+ 
 		const auto AddStaticMeshToAssembly = [&](const FString& FoliageInstanceObjectPath, TObjectPtr<UStaticMesh> InStaticMesh)
 		{
 			const int32 PartIndex = AssemblyBuilder.FindOrAddPart(InStaticMesh.GetPath());
 			MeshNamePartMap.FindOrAdd(FoliageInstanceObjectPath) = PartIndex;
-
+ 
 			TArray<TObjectPtr<UMaterialInterface>>& MeshMaterials = MeshMaterialsMap.FindOrAdd(FoliageInstanceObjectPath);
 			for (const FStaticMaterial& Material : InStaticMesh->GetStaticMaterials())
 			{
@@ -688,29 +695,29 @@ namespace PV::Export::Internal
 				AddStaticMeshToAssembly(FoliageInstanceObjectPath, PartStaticMesh);
 				continue;
 			}
-
+ 
 			const FString FoliageInstancePackagePath = FPackageName::ObjectPathToPackageName(FoliageInstanceObjectPath);
 			const FString LongFoliagePackagePath = FPackageName::GetLongPackagePath(FoliageInstancePackagePath);
 			const FString ShortFoliagePackageName = FPackageName::GetShortName(FoliageInstancePackagePath);
-
+ 
 			const FString StaticMeshName = "SKM_" + ShortFoliagePackageName;
 			const FString StaticMeshPackagePath = FPaths::Combine(LongFoliagePackagePath, StaticMeshName);
 			const FString StaticMeshObjectPath = FString::Printf(TEXT("%s.%s"), *StaticMeshPackagePath, *StaticMeshName);
-
+ 
 			PartStaticMesh = LoadObject<UStaticMesh>(nullptr, StaticMeshObjectPath);
 			if (PartStaticMesh)
 			{
 				AddStaticMeshToAssembly(FoliageInstanceObjectPath, PartStaticMesh);
 				continue;
 			}
-
+ 
 			const TObjectPtr<USkeletalMesh> PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageInstanceObjectPath);
 			if (!PartSkeletalMesh)
 			{
 				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Could not find foliage instance %s"), *FoliageInstanceObjectPath);
 				continue;
 			}
-
+ 
 			FDynamicMesh3 PartDynamicMesh;
 			if (!SkeletalMeshToDynamicMesh(PartSkeletalMesh, 0, PartDynamicMesh))
 			{
@@ -720,30 +727,30 @@ namespace PV::Export::Internal
 					
 			UPackage* StaticMeshPackage = Internal::CreateAssetPackage(*StaticMeshPackagePath);
 			OutModifiedPackages.Add(StaticMeshPackage);
-
+ 
 			PartStaticMesh = NewObject<UStaticMesh>(StaticMeshPackage, FName(StaticMeshName), RF_Standalone | RF_Public);
-
+ 
 			TArray<TObjectPtr<UMaterialInterface>> PartMaterials;
 			for (auto Material : PartSkeletalMesh->GetMaterials())
 			{
 				PartMaterials.Add(Material.MaterialInterface);
 			}
-
+ 
 			EGeometryScriptOutcomePins Output;
 			FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(PartMaterials, PartStaticMesh->GetNaniteSettings(), NaniteVoxelsSupported() ? ENaniteShapePreservation::Voxelize : ENaniteShapePreservation::PreserveArea);
-
+ 
 			TObjectPtr<UDynamicMesh> DynamicMesh = NewObject<UDynamicMesh>();
 			DynamicMesh->SetMesh(MoveTemp(PartDynamicMesh));
-
+ 
 			UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(DynamicMesh, PartStaticMesh, Options, {}, Output);
-
+ 
 			AddStaticMeshToAssembly(FoliageInstanceObjectPath, PartStaticMesh);
 		}
-
+ 
 		AddNodeToBuilder(AssemblyBuilder, Collection, MeshNamePartMap, MeshMaterialsMap);
 		AssemblyBuilder.ApplyToStaticMesh(*StaticMesh);
 	}
-
+ 
 	void BuildNaniteAssemblyData(
 		const FManagedArrayCollection& Collection,
 		USkeletalMesh* SkeletalMesh,
@@ -751,34 +758,34 @@ namespace PV::Export::Internal
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::BuildNaniteAssemblyData_SkeletalMesh);
-
+ 
 		//Create NaniteAssemblyDataBuilder and the main static mesh materials to it
 		FNaniteAssemblyDataBuilder AssemblyBuilder;
 		for (const FSkeletalMaterial& Material : SkeletalMesh->GetMaterials())
 		{
 			AssemblyBuilder.AddMaterialSlot(Material.MaterialInterface);
 		}
-
+ 
 		const Facades::FFoliageFacade FoliageFacade(Collection);
 		const TArray<FString> UsedFoliage = GetUsedFoliage(FoliageFacade);
-
+ 
 		TMap<FString, int32> MeshNamePartMap;
 		MeshNamePartMap.Reserve(UsedFoliage.Num());
 		TMap<FString, TArray<TObjectPtr<UMaterialInterface>>> MeshMaterialsMap;
 		MeshMaterialsMap.Reserve(UsedFoliage.Num() * 2);
-
+ 
 		const auto AddSkeletalMeshToAssembly = [&](const FString& FoliageInstanceObjectPath, TObjectPtr<USkeletalMesh> InSkeletalMesh)
 		{
 			const int32 PartIndex = AssemblyBuilder.FindOrAddPart(InSkeletalMesh.GetPath());
 			MeshNamePartMap.FindOrAdd(FoliageInstanceObjectPath) = PartIndex;
-
+ 
 			TArray<TObjectPtr<UMaterialInterface>>& MeshMaterials = MeshMaterialsMap.FindOrAdd(FoliageInstanceObjectPath);
 			for (const FSkeletalMaterial& Material : InSkeletalMesh->GetMaterials())
 			{
 				MeshMaterials.AddUnique(Material.MaterialInterface);
 			}
 		};
-
+ 
 		for (const FString& FoliageInstanceObjectPath : UsedFoliage)
 		{
 			if (FoliageInstanceObjectPath.IsEmpty())
@@ -792,19 +799,19 @@ namespace PV::Export::Internal
 				AddSkeletalMeshToAssembly(FoliageInstanceObjectPath, PartSkeletalMesh);
 				continue;
 			}
-
+ 
 			const FString FoliageInstancePackagePath = FPackageName::ObjectPathToPackageName(FoliageInstanceObjectPath);
 			const FString LongFoliagePackagePath = FPackageName::GetLongPackagePath(FoliageInstancePackagePath);
 			const FString ShortFoliagePackageName = FPackageName::GetShortName(FoliageInstancePackagePath);
-
+ 
 			const FString SkeletalMeshName = "SKM_" + ShortFoliagePackageName;
 			const FString SkeletalMeshPackagePath = FPaths::Combine(LongFoliagePackagePath, SkeletalMeshName);
 			const FString SkeletalMeshObjectPath = FString::Printf(TEXT("%s.%s"), *SkeletalMeshPackagePath, *SkeletalMeshName);
-
+ 
 			const FString SkeletonName = "SK_" + ShortFoliagePackageName;
 			const FString SkeletonPackagePath = FPaths::Combine(LongFoliagePackagePath, SkeletonName);
 			const FString SkeletonObjectPath = FString::Printf(TEXT("%s.%s"), *SkeletonPackagePath, *SkeletonName);
-
+ 
 			PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, SkeletalMeshObjectPath);
 			TObjectPtr<USkeleton> Skeleton = LoadObject<USkeleton>(nullptr, SkeletonObjectPath);
 			if (PartSkeletalMesh && Skeleton)
@@ -812,21 +819,21 @@ namespace PV::Export::Internal
 				AddSkeletalMeshToAssembly(FoliageInstanceObjectPath, PartSkeletalMesh);
 				continue;
 			}
-
+ 
 			if (!Skeleton)
 			{
 				UPackage* SkeletonPackage = Internal::CreateAssetPackage(*SkeletonPackagePath);
 				OutModifiedPackages.Add(SkeletonPackage);
-
+ 
 				Skeleton = NewObject<USkeleton>(SkeletonPackage, FName(SkeletonName), RF_Standalone | RF_Public);
-
+ 
 				if (PartSkeletalMesh)
 				{
 					PartSkeletalMesh->SetSkeleton(Skeleton);
 					Skeleton->RecreateBoneTree(PartSkeletalMesh);
 				}
 			}
-
+ 
 			if (!PartSkeletalMesh)
 			{
 				const TObjectPtr<UStaticMesh> PartStaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageInstanceObjectPath);
@@ -835,7 +842,7 @@ namespace PV::Export::Internal
 					UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Could not find foliage instance %s"), *FoliageInstanceObjectPath);
 					continue;
 				}
-
+ 
 				FDynamicMesh3 PartDynamicMesh;
 				FText OutErrorMessage;
 				UE::Conversion::FStaticMeshConversionOptions Options;
@@ -844,48 +851,48 @@ namespace PV::Export::Internal
 					UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Failed to convert foliage instance \"%s\" to dynamic mesh"), *FoliageInstancePackagePath);
 					continue;
 				}
-
+ 
 				UPackage* SkeletalMeshPackage = Internal::CreateAssetPackage(*SkeletalMeshPackagePath);
 				OutModifiedPackages.Add(SkeletalMeshPackage);
-
+ 
 				if (!Skeleton)
 				{
 					UPackage* SkeletonPackage = Internal::CreateAssetPackage(*SkeletonPackagePath);
 					OutModifiedPackages.Add(SkeletonPackage);
 					Skeleton = NewObject<USkeleton>(SkeletonPackage, FName(SkeletonName), RF_Standalone | RF_Public);
 				}
-
+ 
 				PartSkeletalMesh = NewObject<USkeletalMesh>(SkeletalMeshPackage, FName(SkeletalMeshName), RF_Standalone | RF_Public);
 				PartSkeletalMesh->SetSkeleton(Skeleton);
-
+ 
 				TArray<TObjectPtr<UMaterialInterface>> PartMaterials;
 				for (auto Material : PartStaticMesh->GetStaticMaterials())
 				{
 					PartMaterials.Add(Material.MaterialInterface);
 				}
-
+ 
 				ConvertToDefaultSkeletalMesh(PartSkeletalMesh, PartDynamicMesh, PartMaterials);
 			}
 			
 			AddSkeletalMeshToAssembly(FoliageInstanceObjectPath, PartSkeletalMesh);
 		}
-
+ 
 		AddNodeToBuilder(AssemblyBuilder, Collection, MeshNamePartMap, MeshMaterialsMap);
 		AssemblyBuilder.ApplyToSkeletalMesh(*SkeletalMesh);
 	}
-
+ 
 	void AddNodeToBuilder(FNaniteAssemblyDataBuilder& AssemblyBuilder, const FManagedArrayCollection& Collection,
 		const TMap<FString, int32>& InMeshNamePartMap, const TMap<FString, TArray<TObjectPtr<UMaterialInterface>>>& InMeshMaterialsMap)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::AddNodeToBuilder);
-
+ 
 		Facades::FFoliageFacade FoliageFacade(Collection);
 		const int32 NumInstances = FoliageFacade.NumFoliageEntries();
 			
 		for (int32 Id = 0; Id < NumInstances; Id++)
 		{
 			const FString FoliageName = GetFoliageName(FoliageFacade, Id);
-
+ 
 			const int32* PartIndex = InMeshNamePartMap.Find(FoliageName);
 			if (PartIndex == nullptr)
 			{
@@ -894,7 +901,7 @@ namespace PV::Export::Internal
 				
 			const FTransform Transform = FoliageFacade.GetFoliageTransform(Id);
 			const UE::Geometry::FTransformSRT3d GeoTransform(Transform);
-
+ 
 			const int32 FoliageParentBoneID = FoliageFacade.GetParentBoneID(Id);
 				
 			FNaniteAssemblyBoneInfluence Influence;
@@ -902,14 +909,14 @@ namespace PV::Export::Internal
 			Influence.BoneWeight = 1.0;
 				
 			AssemblyBuilder.AddNode(*PartIndex, FTransform3f(GeoTransform), ENaniteAssemblyNodeTransformSpace::Local, { Influence });
-
+ 
 			//Add the materials for part to the assembly builder
 			auto* FoliageMaterials = InMeshMaterialsMap.Find(FoliageName);
 			if (FoliageMaterials == nullptr)
 			{
 				continue;
 			}
-
+ 
 			int32 LocalMaterialIndex = 0;
 			for (auto PartMaterial : *FoliageMaterials)
 			{
@@ -920,17 +927,17 @@ namespace PV::Export::Internal
 				{
 					PartMaterialIndex = AssemblyBuilder.AddMaterialSlot(PartMaterial);
 				}
-
+ 
 				AssemblyBuilder.RemapPartMaterial(*PartIndex, LocalMaterialIndex, PartMaterialIndex);
 				LocalMaterialIndex++;
 			}
 		}
 	}
-
+ 
 	void ConvertToDefaultSkeletalMesh(USkeletalMesh* SkeletalMesh, FDynamicMesh3& Mesh, const TArray<TObjectPtr<UMaterialInterface>>& Materials)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ConvertToDefaultSkeletalMesh);
-
+ 
 		TObjectPtr<UDynamicMesh> DynamicMesh = NewObject<UDynamicMesh>();
 		DynamicMesh->SetMesh(MoveTemp(Mesh));
 		
@@ -938,11 +945,11 @@ namespace PV::Export::Internal
 		int ParentBoneIndex = INDEX_NONE;
 		UE::Geometry::FDynamicMeshAttributeSet* MeshAttributes = DynamicMesh->GetMeshPtr()->Attributes();
 		MeshAttributes->EnableBones(1);
-
+ 
 		UE::Geometry::FDynamicMeshBoneNameAttribute* BoneNames = MeshAttributes->GetBoneNames();
 		UE::Geometry::FDynamicMeshBoneParentIndexAttribute* BoneParentIndices = MeshAttributes->GetBoneParentIndices();
 		UE::Geometry::FDynamicMeshBonePoseAttribute* BonePoses = MeshAttributes->GetBonePoses();
-
+ 
 		int BoneIndex = 0;
 		BoneNames->SetValue(BoneIndex, "Root");
 		BonePoses->SetValue(BoneIndex, FTransform::Identity);
@@ -960,10 +967,10 @@ namespace PV::Export::Internal
 			{},
 			Output
 		);
-
+ 
 		TObjectPtr<USkeleton> Skeleton = SkeletalMesh->GetSkeleton();
 		Skeleton->RecreateBoneTree(SkeletalMesh);
-
+ 
 		const FGeometryScriptBoneWeightProfile SkinProfile = FGeometryScriptBoneWeightProfile();
 		FGeometryScriptSmoothBoneWeightsOptions SmoothBoneWeightsOptions;
 		SmoothBoneWeightsOptions.DistanceWeighingType = EGeometryScriptSmoothBoneWeightsType::GeodesicVoxel;
@@ -975,7 +982,7 @@ namespace PV::Export::Internal
 			SmoothBoneWeightsOptions,
 			SkinProfile
 		);
-
+ 
 		const FName ProfileName = SkinProfile.GetProfileName();
 		UGeometryScriptLibrary_StaticMeshFunctions::CopySkinWeightProfileToSkeletalMesh(
 			DynamicMesh,
@@ -987,7 +994,7 @@ namespace PV::Export::Internal
 			Output
 		);
 	}
-
+ 
 	void AddCollisionToStaticMesh(const FManagedArrayCollection& Collection, TObjectPtr<UStaticMesh> ExportMesh)
 	{
 		UBodySetup* BodySetup = ExportMesh->GetBodySetup();
@@ -1001,7 +1008,7 @@ namespace PV::Export::Internal
 		}
 			
 		FKConvexElem ConvexElem;
-
+ 
 		FGeometryCollection GeoCollection;
 		Collection.CopyTo(&GeoCollection);
 		
@@ -1014,14 +1021,14 @@ namespace PV::Export::Internal
 		ConvexElem.VertexData = Vertices;
 		ConvexElem.UpdateElemBox();
 		BodySetup->AggGeom.ConvexElems.Add(ConvexElem);
-
+ 
 		BodySetup->bHasCookedCollisionData = true;
 		BodySetup->InvalidatePhysicsData();
 		BodySetup->CreatePhysicsMeshes();
-
+ 
 		ExportMesh->SetBodySetup(BodySetup);
 	}
-
+ 
 	bool ExportCollectionToStaticMesh(
 		TObjectPtr<UStaticMesh> ExportMesh,
 		const FManagedArrayCollection& Collection,
@@ -1034,39 +1041,39 @@ namespace PV::Export::Internal
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionToStaticMesh);
-
+ 
 		const auto UpdateStage = [&](EExportMeshStage NewStage, float StageProgress)->bool
 		{
 			return StatusReportCallback(GetMeshExportStageText(NewStage, bBuildNaniteAssemblies, false), CalculateMeshExportProgress(NewStage, StageProgress, bBuildNaniteAssemblies, false));
 		};
-
+ 
 		FManagedArrayCollection ExportedCollection;
 		TObjectPtr<UDynamicMesh> DynamicMesh;
 		TArray<TObjectPtr<UMaterialInterface>> Materials;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(InitExportMesh);
-
+ 
 			if (!UpdateStage(EExportMeshStage::InitializingExportMesh, 0.f))
 			{
 				return false;
 			}
-
+ 
 			Collection.CopyTo(&ExportedCollection);
-
+ 
 			DynamicMesh = CollectionToDynamicMesh(ExportedCollection);
-
+ 
 			if (bCollision)
 			{
 				AddCollisionToStaticMesh(ExportedCollection, ExportMesh);
 			}
-
+ 
 			if (!UpdateStage(EExportMeshStage::InitializingExportMesh, 0.5f))
 			{
 				return false;
 			}
-
+ 
 			Materials = GetMaterialsFromCollection(ExportedCollection);
-
+ 
 			if (!UpdateStage(EExportMeshStage::InitializingExportMesh, 1.f))
 			{
 				return false;
@@ -1091,27 +1098,27 @@ namespace PV::Export::Internal
 				return false;
 			}
 		}
-
+ 
 		EGeometryScriptOutcomePins Output;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(CopyMeshToStaticMesh);
-
+ 
 			if (!UpdateStage(EExportMeshStage::CopyingMeshDataToOutputMesh, 1.f))
 			{
 				return false;
 			}
-
+ 
 			FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(Materials, ExportMesh->GetNaniteSettings(), InShapePreservation);
 			UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(DynamicMesh, ExportMesh, Options, {}, Output);
 		}
-
+ 
 		if (bBuildNaniteAssemblies && bShouldExportFoliage)
 		{
 			if (!UpdateStage(EExportMeshStage::BuildingNaniteAssemblies, 1.f))
 			{
 				return false;
 			}
-
+ 
 			if (NaniteAssembliesSupported())
 			{
 				//Build the nanite assemblies
@@ -1122,7 +1129,7 @@ namespace PV::Export::Internal
 				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Failed to build Nanite Assemblies, because neither Nanite Foliage nor Nanite Assemblies are enabled for the project."));
 			}
 		}
-
+ 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(BuildStaticMesh);
 			if (!UpdateStage(EExportMeshStage::BuildingMesh, 1.f))
@@ -1133,24 +1140,24 @@ namespace PV::Export::Internal
 			ExportMesh->Build(true);
 			FStaticMeshCompilingManager::Get().FinishAllCompilation();
 		}
-
+ 
 		UpdateStage(EExportMeshStage::Complete, 1.f);
 		return true;
 	}
-
+ 
 	void BuildWindImportData(FDynamicWindSkeletalImportData& OutImportData, const FManagedArrayCollection& Collection, const TArray<PV::Facades::FBoneNode>& Bones)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::BuildWindImportData);
-
+ 
 		Facades::FBranchFacade BranchFacade(Collection);
-
+ 
 		for (const auto& Bone : Bones)
 		{
 			int32 SimulationGroupIndex = BranchFacade.GetBranchSimulationGroupIndex(Bone.BranchIndex);
 			OutImportData.Joints.Add({Bone.BoneName, SimulationGroupIndex});
 		}
 	}
-
+ 
 	bool ExportCollectionToSkeletalMesh(
 		TObjectPtr<USkeletalMesh> ExportMesh,
 		const FManagedArrayCollection& Collection,
@@ -1165,7 +1172,7 @@ namespace PV::Export::Internal
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionToSkeletalMesh);
-
+ 
 		const auto UpdateStage = [&](EExportMeshStage NewStage, float StageProgress)->bool
 		{
 			return StatusReportCallback(
@@ -1173,7 +1180,7 @@ namespace PV::Export::Internal
 				CalculateMeshExportProgress(NewStage, StageProgress, bBuildNaniteAssemblies, true)
 			);
 		};
-
+ 
 		FManagedArrayCollection ExportedCollection;
 		TObjectPtr<UDynamicMesh> DynamicMesh;
 		TArray<TObjectPtr<UMaterialInterface>> Materials;
@@ -1182,42 +1189,42 @@ namespace PV::Export::Internal
 		int32 FoliageVertexStart = 0;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(InitExportMesh);
-
+ 
 			if (!UpdateStage(EExportMeshStage::InitializingExportMesh, 0.f))
 			{
 				return false;
 			}
-
+ 
 			Collection.CopyTo(&ExportedCollection);
-
+ 
 			DynamicMesh = CollectionToDynamicMesh(ExportedCollection);
-
+ 
 			if (!UpdateStage(EExportMeshStage::InitializingExportMesh, 0.5f))
 			{
 				return false;
 			}
-
+ 
 			Materials = GetMaterialsFromCollection(ExportedCollection);
-
+ 
 			UE::Geometry::FDynamicMeshAttributeSet* MeshAttributes = DynamicMesh->GetMeshPtr()->Attributes();
-
+ 
 			Facades::FBoneFacade BoneFacade = Facades::FBoneFacade(ExportedCollection);
 			BoneNodes = BoneFacade.GetBoneDataFromCollection();
-
+ 
 			// if bones already not created with bone reduction node create bones with full density
 			if (BoneNodes.IsEmpty())
 			{
 				BoneFacade.CreateBoneData(BoneNodes, 0);
 			}
-
+ 
 			if (bShouldExportFoliage)
 			{
 				AssignBoneIDsToFoliage(BoneNodes, ExportedCollection);
 			}
-
+ 
 			const int32 BoneCount = BoneNodes.Num();
 			MeshAttributes->EnableBones(BoneCount);
-
+ 
 			TArray<int32> VertexPointIDs;
 			BoneFacade.GetPointIds(VertexPointIDs);
 			
@@ -1234,35 +1241,35 @@ namespace PV::Export::Internal
 					UE_LOG(LogProceduralVegetationEditor, Log, TEXT("Invalid Bone Assigned to PointID %i"), PointID);
 				}
 			}
-
+ 
 			FoliageVertexStart = VertexBoneIDs.Num();
-
+ 
 			UE::Geometry::FDynamicMeshBoneNameAttribute* BoneNames = MeshAttributes->GetBoneNames();
 			UE::Geometry::FDynamicMeshBoneParentIndexAttribute* BoneParentIndices = MeshAttributes->GetBoneParentIndices();
 			UE::Geometry::FDynamicMeshBonePoseAttribute* BonePoses = MeshAttributes->GetBonePoses();
-
+ 
 			for (int i = 0; i < BoneCount; i++)
 			{
 				BoneNames->SetValue(i, BoneNodes[i].BoneName);
 				BonePoses->SetValue(i, BoneNodes[i].BoneTransform);
 				BoneParentIndices->SetValue(i, BoneNodes[i].ParentBoneIndex);
 			}
-
+ 
 			if (!UpdateStage(EExportMeshStage::InitializingExportMesh, 1.f))
 			{
 				return false;
 			}
 		}
-
+ 
 		if (!bBuildNaniteAssemblies && bShouldExportFoliage)
 		{
 			if (!UpdateStage(EExportMeshStage::CombiningMeshes, 0.f))
 			{
 				return false;
 			}
-
+ 
 			Facades::FFoliageFacade FoliageFacade(ExportedCollection);
-
+ 
 			// Combine all the foliage instances into one dynamic mesh if not building nanite assemblies
 			if (!CombineMeshInstancesToDynamicMesh(
 				ExportedCollection,
@@ -1272,7 +1279,7 @@ namespace PV::Export::Internal
 				{
 					// Assign parent bone id to foliage vertices
 					int32 FoliageParentBoneID = FoliageFacade.GetParentBoneID(InstanceID);
-
+ 
 					for (int VertexID = VertexStart; VertexID < VertexCount; ++VertexID)
 					{
 						VertexBoneIDs.Add(FoliageParentBoneID);
@@ -1284,17 +1291,17 @@ namespace PV::Export::Internal
 				return false;
 			}
 		}
-
+ 
 		// Convert the dynamic mesh to static mesh
 		EGeometryScriptOutcomePins Output;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(CopyMeshToSkeletalMesh);
-
+ 
 			if (!UpdateStage(EExportMeshStage::CopyingMeshDataToOutputMesh, 1.f))
 			{
 				return false;
 			}
-
+ 
 			FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(Materials, ExportMesh->GetNaniteSettings(), InShapePreservation);
 			Options.BoneHierarchyMismatchHandling = EGeometryScriptBoneHierarchyMismatchHandling::CreateNewReferenceSkeleton;
 			UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh(
@@ -1305,7 +1312,7 @@ namespace PV::Export::Internal
 				Output
 			);
 		}
-
+ 
 		TObjectPtr<USkeleton> Skeleton = ExportMesh->GetSkeleton();
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(RecreateBoneTree);
@@ -1315,38 +1322,38 @@ namespace PV::Export::Internal
 			}
 			Skeleton->RecreateBoneTree(ExportMesh);
 		}
-
+ 
 		const FGeometryScriptBoneWeightProfile SkinProfile = FGeometryScriptBoneWeightProfile();
 		const FName ProfileName = SkinProfile.GetProfileName();
-
+ 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ComputeSmoothBoneWeights);
-
+ 
 			if (!UpdateStage(EExportMeshStage::ComputingBoneWeights, 1.f))
 			{
 				return false;
 			}
-
+ 
 			FGeometryScriptSmoothBoneWeightsOptions SmoothBoneWeightsOptions;
 			SmoothBoneWeightsOptions.DistanceWeighingType = EGeometryScriptSmoothBoneWeightsType::DirectDistance;
 			SmoothBoneWeightsOptions.MaxInfluences = 3;
 			SmoothBoneWeightsOptions.Stiffness = 0.5;
-
+ 
 			UGeometryScriptLibrary_MeshBoneWeightFunctions::ComputeSmoothBoneWeights(
 				DynamicMesh,
 				Skeleton,
 				SmoothBoneWeightsOptions,
 				SkinProfile
 			);
-
+ 
 			if (!UpdateStage(EExportMeshStage::ComputingBoneWeights, 0.8f))
 			{
 				return false;
 			}
-
+ 
 			// Here we make the correction to the weights
 			RemoveUnwantedSkinWeights(DynamicMesh, ProfileName, VertexBoneIDs, FoliageVertexStart, BoneNodes);
-
+ 
 			if (!UpdateStage(EExportMeshStage::ComputingBoneWeights, 1.f))
 			{
 				return false;
@@ -1355,12 +1362,12 @@ namespace PV::Export::Internal
 		
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(CopySkinWeightProfileToSkeletalMesh);
-
+ 
 			if (!UpdateStage(EExportMeshStage::CopyingSkinWeightProfiles, 1.f))
 			{
 				return false;
 			}
-
+ 
 			FGeometryScriptCopySkinWeightProfileToAssetOptions Options;
 			Options.bEmitTransaction = false;
 			Options.bDeferMeshPostEditChange = true;
@@ -1374,14 +1381,14 @@ namespace PV::Export::Internal
 				Output
 			);
 		}
-
+ 
 		if (bBuildNaniteAssemblies && bShouldExportFoliage)
 		{
 			if (!UpdateStage(EExportMeshStage::BuildingNaniteAssemblies, 1.f))
 			{
 				return false;
 			}
-
+ 
 			if (NaniteAssembliesSupported())
 			{
 				//Build the nanite assemblies
@@ -1392,26 +1399,26 @@ namespace PV::Export::Internal
 				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Failed to build Nanite Assemblies, because neither Nanite Foliage nor Nanite Assemblies are enabled for the project."));
 			}
 		}
-
+ 
 		if (InPhysicsAsset)
 		{
 			SetupPhysicAsset(Collection, CollisionGeneration, InPhysicsAsset, BoneNodes);
 		}
-
+ 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DynamicWind);
-
+ 
 			if (!UpdateStage(EExportMeshStage::ImportingDynamicWind, 1.f))
 			{
 				return false;
 			}
-
+ 
 			const bool bWindDataExist = ExportMesh->HasAssetUserDataOfClass(UDynamicWindSkeletalData::StaticClass());
 			const bool bOverwriteWindSettings = InWindSettings ? InWindSettings->bOverwriteExisting : false;
 			
 			FDynamicWindSkeletalImportData ImportData;
 			BuildWindImportData(ImportData, ExportedCollection, BoneNodes);
-
+ 
 			if (InWindSettings)
 			{
 				ImportData.SimulationGroups = InWindSettings->SimulationGroupData;
@@ -1426,28 +1433,28 @@ namespace PV::Export::Internal
 					ImportData.SimulationGroups = WindSkeletalData->SimulationGroups;
 				}
 			}
-
+ 
 			if (!DynamicWind::ImportSkeletalData(*ExportMesh, ImportData))
 			{
 				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Failed to build wind data"));
 			}
 		}
-
+ 
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(BuildSkinnedMesh);
 			if (!UpdateStage(EExportMeshStage::BuildingMesh, 1.f))
 			{
 				return false;
 			}
-
+ 
 			ExportMesh->Build();
 			FSkinnedAssetCompilingManager::Get().FinishAllCompilation();
 		}
-
+ 
 		UpdateStage(EExportMeshStage::Complete, 1.f);
 		return true;
 	}
-
+ 
 	void AttachProceduralVegetationLink(UObject* InExportedMesh, const TObjectPtr<UProceduralVegetation>& InProceduralVegetation)
 	{
 		if (IInterface_AssetUserData* IAssetUserData = Cast<IInterface_AssetUserData>(InExportedMesh))
@@ -1458,16 +1465,16 @@ namespace PV::Export::Internal
 			IAssetUserData->AddAssetUserData(Data);	
 		}
 	}
-
+ 
 	void AssignBoneIDsToFoliage(const TArray<Facades::FBoneNode>& Bones, FManagedArrayCollection& Collection)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::AssignBoneIDsToFoliage);
-
+ 
 		Facades::FPointFacade PointFacade(Collection);
 		Facades::FFoliageFacade FoliageFacade(Collection);
 		
 		int32 NumInstances = FoliageFacade.NumFoliageEntries();
-
+ 
 		auto FindBoneById = ( [&](const int32 Id)
 		{
 			const Facades::FBoneNode* BoneNode = Bones.FindByPredicate([Id](const Facades::FBoneNode& Node)
@@ -1481,7 +1488,7 @@ namespace PV::Export::Internal
 		{
 			Facades::FFoliageEntryData Data = FoliageFacade.GetFoliageEntry(Id);
 			float FoliageLFR = Data.LengthFromRoot;
-
+ 
 			TArray<int32> BoneIDs;
 			for (Facades::FBoneNode BoneNode : Bones)
 			{
@@ -1490,7 +1497,7 @@ namespace PV::Export::Internal
 					BoneIDs.Add(BoneNode.BoneIndex);
 				}
 			}
-
+ 
 			bool bBoneIDAssigned = false;
 			for (const int32& BoneId : BoneIDs)
 			{
@@ -1503,7 +1510,7 @@ namespace PV::Export::Internal
 				int ParentPointIndex = BoneParentNode ? BoneParentNode->PointIndex : INDEX_NONE;
 				float BoneLFR = PointFacade.GetLengthFromRoot(PointIndex);
 				float BoneParentLFR = PointFacade.GetLengthFromRoot(ParentPointIndex);
-
+ 
 				if (FoliageLFR <= BoneLFR && FoliageLFR >= BoneParentLFR)
 				{
 					FoliageFacade.SetParentBoneID(Id, BoneId);
@@ -1511,18 +1518,18 @@ namespace PV::Export::Internal
 					break;
 				}
 			}
-
+ 
 			if (!bBoneIDAssigned)
 			{
 				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("No bone assigned for foliage Id {%i} , Branch Bone count {%i}"), Id , BoneIDs.Num());
 			}
 		}
 	}
-
+ 
 	void RemoveUnwantedSkinWeights(TObjectPtr<UDynamicMesh> DynamicMesh, const FName ProfileName, const TArray<int32>& VertexBoneIDs, int32 FoliageVertexStart, const TArray<Facades::FBoneNode>& BoneNodes)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::RemoveUnwantedSkinWeights);
-
+ 
 		auto InMesh = DynamicMesh->GetMeshPtr();
 		check(InMesh)
 		const int32 NumVertices = VertexBoneIDs.Num();
@@ -1530,27 +1537,27 @@ namespace PV::Export::Internal
 		DynamicMesh->EditMesh([&](FDynamicMesh3& EditMesh)
 		{
 			UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute *SkinWeights = EditMesh.Attributes()->GetSkinWeightsAttribute(ProfileName);
-
+ 
 			ParallelFor(NumVertices, [&](const int32 VertexIdx)
 			{
 				int32 BoneID = VertexBoneIDs[VertexIdx];
-
+ 
 				if (BoneID != INDEX_NONE)
 				{
 					int32 ParentBoneID = BoneNodes[BoneID].ParentBoneIndex;
 				
 					UE::AnimationCore::FBoneWeights Weights;
 					SkinWeights->GetValue(VertexIdx, Weights);
-
+ 
 					auto NextBone = BoneNodes.FindByPredicate([&](const Facades::FBoneNode& Node)
 					{
 						return Node.BoneIndex == BoneID + 1 && Node.BranchIndex == BoneNodes[BoneID].BranchIndex;
 					});
-
+ 
 					for (int32 WeightID = Weights.Num() - 1 ; WeightID >= 0; WeightID--)
 					{
 						auto Weight = Weights[WeightID];
-
+ 
 						bool bValidBone = (Weight.GetBoneIndex() == ParentBoneID);
 						bValidBone |= (Weight.GetBoneIndex() == BoneID);
 						bValidBone |= NextBone && (Weight.GetBoneIndex() == NextBone->BoneIndex);
@@ -1562,7 +1569,7 @@ namespace PV::Export::Internal
 							Weights.RemoveBoneWeight(Weight.GetBoneIndex(),Settings);
 						}
 					}
-
+ 
 					if (VertexIdx > FoliageVertexStart || BoneID == 0 || Weights.Num() == 0)
 					{
 						UE::AnimationCore::FBoneWeightsSettings Settings;
@@ -1580,7 +1587,7 @@ namespace PV::Export::Internal
 				
 		}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
 	}
-
+ 
 	void SetupPhysicAsset(const FManagedArrayCollection& Collection, const EPVCollisionGeneration& CollisionGeneration,UPhysicsAsset* PhysicsAsset, TArray<Facades::FBoneNode> InBones)
 	{
 		if (!PhysicsAsset)
@@ -1588,7 +1595,7 @@ namespace PV::Export::Internal
 			UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("No physics asset specified to create physics bodies"));
 			return;
 		}
-
+ 
 		TArray<TObjectPtr<USkeletalBodySetup>> SkeletalBodySetups;
 		
 		TArray<Facades::FBoneNode> ReducedBones;
@@ -1597,27 +1604,27 @@ namespace PV::Export::Internal
 		Facades::FPlantFacade PlantFacade = Facades::FPlantFacade(Collection);
 		
 		BoneFacade.CreateBoneData(ReducedBones, 1.0, false);
-
+ 
 		for (const Facades::FBoneNode&  Node : ReducedBones)
 		{
 			USkeletalBodySetup* BodySetup = NewObject<USkeletalBodySetup>(PhysicsAsset);
 				
 			auto MappedBone = InBones.FindByPredicate([Node](const Facades::FBoneNode& IterNode){ return Node.PointIndex == IterNode.PointIndex; });
-
+ 
 			if (!MappedBone)
 			{
 				UE_LOG(LogProceduralVegetationEditor, Log, TEXT("MappedBone not found for BodySetup"));
 				continue;
 			}
-
+ 
 			if (!InBones.IsValidIndex(MappedBone->ParentBoneIndex))
 			{
 				UE_LOG(LogProceduralVegetationEditor, Log, TEXT("MapedBone not found for BodySetup"));
 				continue;
 			}
-
+ 
 			bool bTrunk = PlantFacade.IsTrunkIndex(Node.BranchIndex);
-
+ 
 			if (bTrunk || CollisionGeneration == EPVCollisionGeneration::AllGenerations)
 			{
 				BodySetup->BoneName = MappedBone->BoneName;
@@ -1638,13 +1645,13 @@ namespace PV::Export::Internal
 				
 				FVector Direction = (BasePosition - Node.AbsolutePosition);
 				Direction.Normalize();
-
+ 
 				FVector Axis = FVector::UpVector;
 				FQuat Quat = FQuat::FindBetween(Axis, Direction);
-
+ 
 				Element.Center = Direction * Length * 0.5;
 				Element.Rotation = Quat.Rotator();
-
+ 
 				if (Element.Length > 0)
 				{
 					BodySetup->AggGeom.SphylElems.Add(Element);
@@ -1654,14 +1661,14 @@ namespace PV::Export::Internal
 				}
 			}
 		}
-
+ 
 		PhysicsAsset->SkeletalBodySetups = SkeletalBodySetups;
 		PhysicsAsset->UpdateBodySetupIndexMap();
 		PhysicsAsset->UpdateBoundsBodiesArray();
 		FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 	}
 }
-
+ 
 namespace PV::Export
 {
 	EExportResult ExportCollectionAsMesh(
@@ -1673,13 +1680,13 @@ namespace PV::Export
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionAsMesh);
-
+ 
 		TArray<UPackage*> ModifiedPackages;
-
+ 
 		const FDateTime ExportStartTime = FDateTime::Now();
 		TArray<FAnalyticsEventAttribute> AnalyticsEventAttribute = Analytics::GatherExportCommonAttributes(Collection, ExportParams);
 		Analytics::SendExportStartEvent(AnalyticsEventAttribute);
-
+ 
 		const auto ExitWithResult = [&](EExportResult InResult)->EExportResult
 		{
 			const static auto ExportResultToAnalyticsResult = [](EExportResult InExportResult)->PV::Analytics::EExportResult
@@ -1698,27 +1705,27 @@ namespace PV::Export
 				ensure(false);
 				return PV::Analytics::EExportResult::Failed;
 			};
-
+ 
 			if (InResult != EExportResult::Success)
 			{
 				Internal::CleanupPackages(ModifiedPackages);
 			}
-
+ 
 			const double ExportTime = (FDateTime::Now() - ExportStartTime).GetTotalSeconds();
 			Analytics::SendExportFinishedEvent(MoveTemp(AnalyticsEventAttribute), ExportTime, ExportResultToAnalyticsResult(InResult));
 			return InResult;
 		};
-
+ 
 		const auto ExitWithAssetPathResult = [&](Internal::EGetValidAssetPathResult InAssetPathResult)->EExportResult
 		{
 			if (InAssetPathResult == Internal::EGetValidAssetPathResult::SkipAsset)
 			{
 				return ExitWithResult(EExportResult::Skipped);
 			}
-
+ 
 			return ExitWithResult(EExportResult::Fail);
 		};
-
+ 
 		Internal::EGetValidAssetPathResult AssetPathResult;
 		
 		FString MeshName = ExportParams.MeshName.ToString();
@@ -1731,11 +1738,11 @@ namespace PV::Export
 		
 		const bool bCreateNaniteFoliage = ExportParams.bCreateNaniteFoliage && NaniteAssembliesSupported();
 		const bool bShouldExportFoliage = ExportParams.bShouldExportFoliage;
-
+ 
 		if (ExportParams.ExportMeshType == EPVExportMeshType::StaticMesh)
 		{
 			const TObjectPtr<UStaticMesh> ExportMesh = NewObject<UStaticMesh>(Internal::CreateAssetPackage(MeshPackageName), NAME_None, RF_Public | RF_Standalone);
-
+ 
 			if (!PV::Export::Internal::ExportCollectionToStaticMesh(
 				ExportMesh,
 				Collection,
@@ -1750,12 +1757,12 @@ namespace PV::Export
 				ExportMesh->MarkAsGarbage();
 				return ExitWithResult(EExportResult::Cancelled);
 			}
-
+ 
 			Internal::ReplaceAssetInPackage(ExportMesh);
 			ModifiedPackages.Add(ExportMesh->GetOutermost());
-
+ 
 			OutCreatedAssets.Add(MeshPackageName);
-
+ 
 			Internal::AttachProceduralVegetationLink(ExportMesh, InProceduralVegetation);
 		}
 		else if (ExportParams.ExportMeshType == EPVExportMeshType::SkeletalMesh)
@@ -1767,12 +1774,12 @@ namespace PV::Export
 			{
 				return ExitWithAssetPathResult(AssetPathResult);
 			}
-
+ 
 			const TObjectPtr<USkeletalMesh> ExportMesh = NewObject<USkeletalMesh>(Internal::CreateAssetPackage(MeshPackageName), NAME_None, RF_Standalone | RF_Public);
 			const TObjectPtr<USkeleton> ExportSkeleton = NewObject<USkeleton>(Internal::CreateAssetPackage(SkeletonPackageName), NAME_None, RF_Standalone | RF_Public);
-
+ 
 			ExportMesh->SetSkeleton(ExportSkeleton);
-
+ 
 			FString PhysicsAssetName = ExportParams.GetOutputPhysicsAssetName();
 			FString PhysicsPackageName = ExportParams.GetOutputPhysicsAssetPackagePath();
 			AssetPathResult = Internal::GetValidAssetPath(ExportParams.ReplacePolicy, UPhysicsAsset::StaticClass(), PhysicsPackageName, PhysicsAssetName);
@@ -1780,7 +1787,7 @@ namespace PV::Export
 			{
 				return ExitWithAssetPathResult(AssetPathResult);
 			}
-
+ 
 			TObjectPtr<UPhysicsAsset> PhysicsAsset = nullptr;
 			if (ExportParams.IsCollisionEnable())
 			{
@@ -1788,7 +1795,7 @@ namespace PV::Export
 				ExportMesh->SetPhysicsAsset(PhysicsAsset);
 				PhysicsAsset->SetPreviewMesh(ExportMesh, false);
 			}
-
+ 
 			if (!PV::Export::Internal::ExportCollectionToSkeletalMesh(
 				ExportMesh,
 				Collection,
@@ -1819,7 +1826,7 @@ namespace PV::Export
 			{
 				Internal::ReplaceAssetInPackage(PhysicsAsset);
 				ModifiedPackages.Add(PhysicsAsset->GetOutermost());
-
+ 
 				OutCreatedAssets.Add(PhysicsPackageName);
 				Internal::AttachProceduralVegetationLink(PhysicsAsset, InProceduralVegetation);
 			}
@@ -1831,15 +1838,15 @@ namespace PV::Export
 			
 			OutCreatedAssets.Add(MeshPackageName);
 			OutCreatedAssets.Add(SkeletonPackageName);
-
+ 
 			Internal::AttachProceduralVegetationLink(ExportMesh, InProceduralVegetation);
 			Internal::AttachProceduralVegetationLink(ExportSkeleton, InProceduralVegetation);
 		}
-
+ 
 		for (UPackage* Package : ModifiedPackages)
 		{
 			Package->MarkPackageDirty();
-
+ 
 			if (Package->HasAnyPackageFlags(PKG_NewlyCreated))
 			{
 				UObject* Asset = Package->FindAssetInPackage();
@@ -1849,9 +1856,9 @@ namespace PV::Export
 				}
 			}
 		}
-
+ 
 		return ExitWithResult(EExportResult::Success);
 	}
 }
-
+ 
 #undef LOCTEXT_NAMESPACE 

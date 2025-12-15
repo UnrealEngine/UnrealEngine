@@ -29,6 +29,7 @@ public:
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor::Blue; }
 
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::Mesh, EPVRenderType::Foliage }; }
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const override { return TArray{ EPVRenderType::Mesh, EPVRenderType::Foliage, EPVRenderType::FoliageAttachments }; }
 	#endif
 
@@ -45,7 +46,7 @@ private:
 	float EthyleneThreshold = 0.85f;
 
 	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(Tooltip="Override default placement with custom distribution rules.\n\nOverides the distribution settings loaded from the procedural vegetation preset."))
-	bool OverrideDistribution = true;
+	bool OverrideDistribution = false;
 
 	UPROPERTY(EditAnywhere, Category="Distribution Settings", meta=(EditCondition="OverrideDistribution", ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip="Minimum distance between placed instances.\n\nHigher spacing yields a more open distribution; lower spacing allows denser placement."))
 	float InstanceSpacing = 0.3f;
@@ -115,6 +116,18 @@ private:
 
 	UPROPERTY(EditAnywhere, Category="Misc Settings", meta=(EditCondition="OverrideDistribution"))
 	int32 RandomSeed = 123456;
+
+	UPROPERTY(EditAnywhere, Category="ConditionSettings", meta = (ShowOnlyInnerProperties, EditCondition="OverrideDistribution"))
+	FPVFoliageDistributionConditions Conditions;
+	
+	UPROPERTY()
+	FPVFoliageDistributionConditions DefaultConditions;
+	
+	UPROPERTY()
+	FPVFoliageDistributionConditions CustomConditions;
+
+	UPROPERTY()
+	bool bCustomConditionSet = false;
 };
 
 class FPVFoliageDistributorElement : public FPVBaseElement

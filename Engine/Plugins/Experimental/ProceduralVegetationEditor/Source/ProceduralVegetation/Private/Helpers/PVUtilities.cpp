@@ -1,5 +1,5 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
-
+ 
 #include "Helpers/PVUtilities.h"
 #include "ProceduralVegetationModule.h"
 #include "ProceduralVegetationPreset.h"
@@ -15,15 +15,16 @@
 #include "AssetRegistry/AssetData.h"
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
+#include "Implementations/PVFoliage.h"
 #include "Misc/FileHelper.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-
+ 
 namespace PV::Utilities
 {
 #if WITH_EDITOR
 	static TAutoConsoleVariable<bool> CVarEnablePVDebugMode(
 		TEXT("PV.DebugMode.Enabled"),
-		false,
+		true,
 		TEXT("Enables debug mode for the Procedural Vegetation Editor"), 
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* ConsoleVariable)
 			{
@@ -32,7 +33,7 @@ namespace PV::Utilities
 			})
 	);
 #endif
-
+ 
 	bool DebugModeEnabled()
 	{
 #if WITH_EDITOR
@@ -41,12 +42,12 @@ namespace PV::Utilities
 		return false;
 #endif
 	}
-
+ 
 	void AddFoliageInstancesToActor(const Facades::FFoliageFacade& FoliageFacade, AActor* Actor,
 	                                TMap<FString, TObjectPtr<UMeshComponent>>& OutInstancedComponentMap)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Utilities::AddFoliageInstancesToActor());
-
+ 
 		auto OnComponentCreated = [&Actor](UMeshComponent* InInstancedComponent)
 			{
 				InInstancedComponent->RegisterComponentWithWorld(Actor->GetWorld());
@@ -56,25 +57,26 @@ namespace PV::Utilities
 		
 		AddFoliageInstances(FoliageFacade, Actor, FFoliageComponentCreatedCallback::CreateLambda(OnComponentCreated),OutInstancedComponentMap);
 	}
-
+ 
 	void AddFoliageInstances(const Facades::FFoliageFacade& InFoliageFacade, const UObject* InParent, FFoliageComponentCreatedCallback InCallback, TMap<FString, TObjectPtr<UMeshComponent>>& OutInstancedComponentMap)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Utilities::AddFoliageInstances());
-
+ 
 		int32 NumInstances = InFoliageFacade.NumFoliageEntries();
-
+ 
 		OutInstancedComponentMap.Empty();
-
+ 
 		if (NumInstances > 0)
 		{
-			for (int32 FoliageNameIndex = 0; FoliageNameIndex < InFoliageFacade.NumFoliageNames(); ++FoliageNameIndex)
+			for (int32 FoliageNameIndex = 0; FoliageNameIndex < InFoliageFacade.NumFoliageInfo(); ++FoliageNameIndex)
 			{
-				FString FoliageName = InFoliageFacade.GetFoliageName(FoliageNameIndex);
+				FPVFoliageInfo FoliageInfo = InFoliageFacade.GetFoliageInfo(FoliageNameIndex);
+				FString FoliageName = FoliageInfo.Mesh.ToString();
 				FSoftObjectPath MeshPath(FoliageName);
-
+ 
 				UStaticMesh* StaticFoliageMesh = PackageExists(MeshPath.GetLongPackageName(), UStaticMesh::StaticClass()) ? LoadObject<UStaticMesh>(nullptr, *FoliageName) : nullptr;
 				USkeletalMesh* SkeletalFoliageMesh = PackageExists(MeshPath.GetLongPackageName(), USkeletalMesh::StaticClass()) ? LoadObject<USkeletalMesh>(nullptr, *FoliageName) : nullptr;
-
+ 
 				if(StaticFoliageMesh)
 				{
 					UInstancedStaticMeshComponent* InstancedComponent = NewObject<UInstancedStaticMeshComponent>(InParent != nullptr ? InParent->GetPackage() : GetTransientPackage(), StaticFoliageMesh->GetFName());
@@ -102,16 +104,17 @@ namespace PV::Utilities
 					InCallback.ExecuteIfBound(InstancedComponent);
 				}
 			}
-
+ 
 			TMap<FString, TArray<FTransform>> InstanceTransformsMap;
-
+ 
 			for (int32 Id = 0; Id < NumInstances; Id++)
 			{
 				Facades::FFoliageEntryData Data = InFoliageFacade.GetFoliageEntry(Id);
-				FString FoliageName = InFoliageFacade.GetFoliageName(Data.NameId);
-
+				FPVFoliageInfo FoliageInfo = InFoliageFacade.GetFoliageInfo(Data.NameId);
+				FString FoliageName = FoliageInfo.Mesh.ToString();
+				
 				const FTransform Transform = InFoliageFacade.GetFoliageTransform(Id);
-
+ 
 				InstanceTransformsMap.FindOrAdd(FoliageName).Add(Transform);
 			}
 		
@@ -136,7 +139,7 @@ namespace PV::Utilities
 			}
 		}
 	}
-
+ 
 	FString FormatLongPackageNameErrorCode(const FPackageName::EErrorCode ErrorCode)
 	{
 		switch (ErrorCode)
@@ -164,7 +167,7 @@ namespace PV::Utilities
 		}
 		return FString();
 	}
-
+ 
 	bool ValidateAssetPathAndName(const FString& AssetName, const FString& Path, UClass* InClass, FString& OutError)
 	{
 		if (FPackageName::EErrorCode ErrorCode; !FPackageName::IsValidLongPackageName(Path, false, &ErrorCode))
@@ -172,24 +175,24 @@ namespace PV::Utilities
 			OutError =  FormatLongPackageNameErrorCode(ErrorCode);
         	return false;
         }
-
+ 
 		if (FText Reason; !IsFileNameValid(FName(AssetName), Reason))
         {
 			OutError = Reason.ToString();
         	return false;
         }
-
+ 
 		return true;
 	}
-
+ 
 	bool IsFileNameValid(FName FileName, FText& Reason)
 	{
 		FileName.IsValidObjectName(Reason);
 		FFileHelper::IsFilenameValidForSaving(FileName.ToString(), Reason);
-
+ 
 		return Reason.IsEmpty();
 	}
-
+ 
 	bool DoesConflictingPackageExist(const FString& LongPackageName, UClass* AssetClass)
 	{
 		UPackage* Package = FindPackage(nullptr, *LongPackageName);
@@ -203,22 +206,22 @@ namespace PV::Utilities
 			TArray<FAssetData> OutAssets;
 			IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
 			AssetRegistry.GetAssetsByPackageName(*LongPackageName, OutAssets, true);
-
+ 
 			if (OutAssets.Num() == 0)
 			{
 				return false;
 			}
-
+ 
 			if (OutAssets.Num() != 1
 				|| OutAssets[0].AssetClassPath != AssetClass->GetClassPathName())
 			{
 				return true;
 			}
 		}
-
+ 
 		return false;
 	}
-
+ 
 	bool PackageExists(const FString& LongPackageName, UClass* AssetClass)
 	{
 		UPackage* Package = FindPackage(nullptr, *LongPackageName);
@@ -232,26 +235,26 @@ namespace PV::Utilities
 			TArray<FAssetData> OutAssets;
 			IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
 			AssetRegistry.GetAssetsByPackageName(*LongPackageName, OutAssets, true);
-
+ 
 			if (OutAssets.Num() == 0)
 			{
 				return false;
 			}
-
+ 
 			if (OutAssets[0].AssetClassPath == AssetClass->GetClassPathName())
 			{
 				return true;
 			}
 		}
-
+ 
 		return false;
 	}
-
+ 
 	int32 GetMeshTriangles(const FString InMeshPath)
 	{
 		UStaticMesh* StaticFoliageMesh = LoadObject<UStaticMesh>(nullptr, *InMeshPath);
 		USkeletalMesh* SkeletalFoliageMesh = LoadObject<USkeletalMesh>(nullptr, *InMeshPath);
-
+ 
 		int32 NumTriangles = 0;
 		
 		if (StaticFoliageMesh)
@@ -266,13 +269,13 @@ namespace PV::Utilities
 				const FSkeletalMeshLODRenderData& LODData = SkelMeshRenderData->LODRenderData[0];
 				NumTriangles = LODData.GetTotalFaces();
 			}
-
+ 
 			return NumTriangles;
 		}
-
+ 
 		return NumTriangles;
 	}
-
+ 
 	FLinearColor GetRandomHueColor(float Alpha)
 	{
 		Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
@@ -285,7 +288,7 @@ namespace PV::Utilities
 		);
 		return FLinearColor(HueDeg, 0.9, V).HSVToLinearRGB();
 	};
-
+ 
 	bool IsValidPVData(const FManagedArrayCollection& Collection)
 	{
 		Facades::FPointFacade PointFacade = Facades::FPointFacade(Collection);
