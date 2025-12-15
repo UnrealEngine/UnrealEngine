@@ -313,6 +313,7 @@ private:
 	UE_API void PostLoadConvertEverythingToOps();
 	UE_API void PostLoadPutChainMappingInOps();
 	UE_API void PostLoadSplitIKChainsOp();
+	UE_API void PostLoadSplitOps();
 #endif
 	UE_API void CleanRetargetPoses();
 	UE_API void CleanOpStack();

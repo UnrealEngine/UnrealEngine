@@ -167,7 +167,7 @@ struct FOpExecutionTimer
 	UE_API double GetRunningAverage() const;
 
 private:
-	/** running averrage of past n frames */
+	/** running average of past n frames */
 	double RunningAverageTime = 0.0f;
 	/** profiling data; time in seconds of last execution */
 	double TimeThisFrame = 0.0f;
@@ -234,9 +234,9 @@ public:
 	}
 
 	/** (optional) a function which returns true if the operation performs curve processing, false otherwise (default is false) */
-	virtual bool HasCurveProcessing() const 
+	virtual bool HasCurveProcessing() const
 	{
-		return false; 
+		return false;
 	}
 
 	/** a function which allows the user to manually indicate whether to take source curves from the source anim instance, or from the current pose context, since only the first enabled curve processing node must take inputs from the source anim instance*/
@@ -398,6 +398,17 @@ public:
 
 	/** a timer for the op profiler */
 	FOpExecutionTimer Timer;
+
+	/** Called during PostLoad to allow ops to be split into multiple ops during version upgrade.
+     * Return an array of new op instances that replace this op.
+     * If empty, no splitting occurred and the original op is preserved.
+     * @param OutNewOps - Out array which will hold new op instances (if splitting occurred)
+     * @return true if this op is being replaced by OutNewOps, false to keep original op
+	 */
+	virtual bool PostLoadSplitOp(TArray<FInstancedStruct>& OutNewOps)
+	{
+		return false; // No split by default.
+	}
 #endif
 
 	/** Get the name of this op (may be customized by user) */

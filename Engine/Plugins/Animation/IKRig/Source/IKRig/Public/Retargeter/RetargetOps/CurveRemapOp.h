@@ -57,7 +57,8 @@ USTRUCT(BlueprintType, meta = (DisplayName = "Remap Curves"))
 struct FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 {
 	GENERATED_BODY()
-	
+
+public:
 	// NOTE: this op does not do anything in Initialize() or Run().
 	// It implements GetCurvesToRetarget() which the retargeting anim node calls and manages
 	// In the future we may remove this coupling and make the op itself do the work via callbacks
@@ -99,11 +100,16 @@ struct FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 		return FIKRetargetCurveRemapOp::StaticStruct();
 	}
 
+	bool CanHaveChildOps() const override
+	{
+		return true;
+	}
+
 	virtual bool IsSingleton() const override { return true; };
 
-	virtual bool HasCurveProcessing() const override 
-	{ 
-		return true; 
+	virtual bool HasCurveProcessing() const override
+	{
+		return true;
 	}
 
 	virtual void ProcessAnimSequenceCurves(FIKRetargetOpBase::FCurveData InCurveMetaData, FIKRetargetOpBase::FFrameValues InCurveFrameValues,
@@ -112,12 +118,12 @@ struct FIKRetargetCurveRemapOp : public FIKRetargetOpBase
 	UE_API virtual void AnimGraphPreUpdateMainThread(USkeletalMeshComponent& SourceMeshComponent, USkeletalMeshComponent& TargetMeshComponent) override;
 
 	UE_API virtual void AnimGraphEvaluateAnyThread(FPoseContext& Output) override;
-
-	UPROPERTY()
-	FIKRetargetCurveRemapOpSettings Settings;
 	
 	// cached curves, copied on the game thread in PreUpdate()
 	FBlendedHeapCurve SourceCurves;
+
+	UPROPERTY()
+	FIKRetargetCurveRemapOpSettings Settings;
 };
 
 /* The blueprint/python API for editing a Curve Remap Op */

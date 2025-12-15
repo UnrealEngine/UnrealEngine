@@ -147,6 +147,7 @@ void UIKRetargeter::PostLoad()
 #if WITH_EDITOR
 	// NOTE: must run after PostLoadOpStack() to properly patch blend to source "Affect IK"
 	PostLoadSplitIKChainsOp();	
+	PostLoadSplitOps(); // Note: Generic ops splitting, i.e. when turning singleton op into mutliple ones
 #endif
 
 	CleanRetargetPoses();
@@ -745,6 +746,48 @@ void UIKRetargeter::PostLoadSplitIKChainsOp()
 		RemoveOp(Op);
 	}
 }
+
+void UIKRetargeter::PostLoadSplitOps()
+{
+	TArray<int32> OpsToRemove;
+	TArray<FInstancedStruct> OpsToAdd;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	for (int32 OpIndex = 0; OpIndex < RetargetOps.Num(); OpIndex++)
+	{
+		FInstancedStruct& OpStruct = RetargetOps[OpIndex];
+		FIKRetargetOpBase* Op = OpStruct.GetMutablePtr<FIKRetargetOpBase>();
+		if (Op)
+		{
+			TArray<FInstancedStruct> NewOps;
+			// By default there will be no splitting
+			if (Op->PostLoadSplitOp(NewOps))
+			{
+				if (NewOps.Num() > 0)
+				{
+					// Mark index of the original op for removal
+					OpsToRemove.Add(OpIndex);
+
+					// Add the new ops
+					OpsToAdd.Append(MoveTemp(NewOps));
+
+					UE_LOG(LogTemp, Log, TEXT("IK Retargeter: Op %s split into %d new ops during PostLoad"), *Op->GetName().ToString(), NewOps.Num());
+				}
+			}
+		}
+	}
+	// Remove old ops in reverse order to maintain indices
+	for (int32 i = OpsToRemove.Num() - 1; i >= 0; i--)
+	{
+		RetargetOps.RemoveAt(OpsToRemove[i]);
+	}
+	// Add new ops
+	RetargetOps.Append(OpsToAdd);
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
 #endif
 
 FName UIKRetargeter::GetCleanAndUniqueOpName(const FName& InOpName, const int32 InIndexOfOp)
