@@ -3465,7 +3465,7 @@ void SanitizeAndNormalizeSharedLocalBases(inout FSharedLocalBases SharedLocalBas
 			#if IS_NANITE_PASS
 				SharedLocalBases.Tangents[i] = SUBSTRATE_IS_VALID_DIRECTION(FallbackTangent) ? FallbackTangent : float3(1, 0, 0);
 			#else
-				SharedLocalBases.Normals[i] = FallbackTangent;
+				SharedLocalBases.Tangents[i] = FallbackTangent;
 			#endif
 			}
 			SharedLocalBases.Tangents[i] = normalize(SharedLocalBases.Tangents[i]);
