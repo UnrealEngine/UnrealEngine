@@ -2114,7 +2114,7 @@ void UDataflowEditorVertexAttributePaintTool::DrawHUD(FCanvas* Canvas, IToolsCon
 			RenderAPI->GetSceneView()->ScreenToPixel(ScreenBrushPos, ScreenBrushPos2D);
 
 			// Render value under at brush even in mesh mode
-			const FText BaseText = LOCTEXT("DataflowWeightMapPaintTool_ValueAtBrush_TextFormat", "Current Value: {0}");
+			const FText BaseText = LOCTEXT("DataflowWeightMapPaintTool_ValueAtBrush_TextFormat", "Value at brush: {0}");
 			const FText ValueAtBrushText = FText::Format(BaseText, FText::AsNumber(ToolProperties->BrushProperties.ValueAtBrush));
 			FCanvasTextItem TextItem(ScreenBrushPos2D, ValueAtBrushText, GEngine->GetLargeFont(), FLinearColor::White);
 			TextItem.EnableShadow(FLinearColor::Black);
@@ -2732,7 +2732,7 @@ void UDataflowEditorVertexAttributePaintTool::FMirrorData::FindMirroredIndices(c
 		if (Mesh.IsVertex(TargetVertexID))
 		{
 			const FVector TargetPosition = Mesh.GetVertex(TargetVertexID);
-			if (IsPointOnTargetMirrorSide(TargetPosition))
+			if (!IsPointOnTargetMirrorSide(TargetPosition))
 			{
 				OutVerticesToUpdate[Index] = INDEX_NONE;
 			}

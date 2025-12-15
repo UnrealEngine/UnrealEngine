@@ -633,6 +633,39 @@ namespace UE::Dataflow::Editor
 
 	void FVertexAttributePaintToolDetailCustomization::AddBrushValueRow(IDetailCategoryBuilder& BrushCategory) const
 	{
+		auto GetMinValue = [this]() -> float
+			{
+				if (ToolProperties.IsValid())
+				{
+					switch (ToolProperties->BrushProperties.BrushMode)
+					{
+					case EDataflowEditorToolEditOperation::Add: return -1.0f;
+					case EDataflowEditorToolEditOperation::Multiply: return 0.0f;
+					case EDataflowEditorToolEditOperation::Replace: return 0.0f;
+					case EDataflowEditorToolEditOperation::Invert: return 0.0f;
+					case EDataflowEditorToolEditOperation::Relax: return 0.0f;
+					}
+				}
+				return 0.0f;
+			};
+
+		auto GetMaxValue = [this]() -> float
+			{
+				if (ToolProperties.IsValid())
+				{
+					switch (ToolProperties->BrushProperties.BrushMode)
+					{
+					case EDataflowEditorToolEditOperation::Add: return 1.0f;
+					case EDataflowEditorToolEditOperation::Multiply: return 10.f;
+					case EDataflowEditorToolEditOperation::Replace: return 1.0f;
+					case EDataflowEditorToolEditOperation::Invert: return 1.0f;
+					case EDataflowEditorToolEditOperation::Relax: return 1.0f;
+					}
+				}
+				return 1.0f;
+			};
+
+
 		BrushCategory.AddCustomRow(LOCTEXT("ValueCategory", "Value"), false)
 		.NameContent()
 		[
@@ -644,20 +677,19 @@ namespace UE::Dataflow::Editor
 		.ValueContent()
 		[
 			SNew(SSpinBox<float>)
-			.MinValue(0.f)
-			.MaxValue(1.0f)
-			.MaxSliderValue(1.f)
+			.MinValue_Lambda(GetMinValue)
+			.MaxValue_Lambda(GetMaxValue)
 			.Value(1.0f)
 			.SupportDynamicSliderMaxValue(false)
 			.Value_Lambda([this]()
 				{
 					return ToolProperties.IsValid() ? ToolProperties->BrushProperties.AttributeValue : 1.f;
 				})
-			.OnValueChanged_Lambda([this](float NewValue)
+			.OnValueChanged_Lambda([this, GetMinValue, GetMaxValue](float NewValue)
 				{
 					if (ToolProperties.IsValid())
 					{
-						ToolProperties->BrushProperties.AttributeValue = FMath::Clamp(NewValue, 0.f, 1.f);
+						ToolProperties->BrushProperties.AttributeValue = FMath::Clamp(NewValue, GetMinValue(), GetMaxValue());
 						FPropertyChangedEvent PropertyChangedEvent(UBrushBaseProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FDataflowEditorVertexAttributePaintToolBrushProperties, AttributeValue)));
 						ToolProperties->PostEditChangeProperty(PropertyChangedEvent);
 					}
@@ -1307,7 +1339,7 @@ namespace UE::Dataflow::Editor
 	{
 		TSharedRef<SSpinBox<float>> AddValueWidget =
 			SNew(SSpinBox<float>)
-			.MinValue(0)
+			.MinValue(-1)
 			.MaxValue(1)
 			.Value(1)
 			.ToolTipText(LOCTEXT("AddValueSliderToolTip", "Adjust the value to Add to the selected vertices."));
