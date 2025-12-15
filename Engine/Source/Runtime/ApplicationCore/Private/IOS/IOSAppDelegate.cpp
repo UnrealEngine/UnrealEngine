@@ -1469,6 +1469,7 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	NSThread* GameThread = [[NSThread alloc] initWithTarget:self selector:@selector(MainAppThread:) object:self.launchOptions];
 	[GameThread setStackSize:GAME_THREAD_STACK_SIZE];
 	[GameThread start];
+	[GameThread setName:@"GameThread"];
 
 	// this can be slow (1/3 of a second!), so don't make the game thread stall loading for it
 	// check to see if we are using the network file system, if so, disable the idle timer

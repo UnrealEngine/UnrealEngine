@@ -501,6 +501,7 @@ void RunGameThread(id Target, SEL Selector)
 	FCocoaGameThread* GameThread = [[FCocoaGameThread alloc] initWithTarget:Target selector:Selector object:nil];
 	[GameThread setStackSize:GAME_THREAD_STACK_SIZE];
 	[GameThread start];
+	[GameThread setName:@"GameThread"];
 #else
 	[Target performSelector:Selector withObject:nil];
 	
