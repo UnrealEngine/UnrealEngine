@@ -59,17 +59,18 @@ void FText3DLayoutShaper::ShapeBidirectionalText(
 
 		for (const TSharedRef<ILayoutBlock>& Block : Line.Blocks)
 		{
+			const FTextRange RunRange = Block->GetRun()->GetTextRange();
+			const FTextRange BlockRange = Block->GetTextRange();
 			FString BlockText;
 			Block->GetRun()->AppendTextTo(BlockText);
 	
 			const FLayoutBlockTextContext BlockTextContext = Block->GetTextContext();
 			const FName StyleTag(Block->GetRun()->GetRunInfo().Name);
 			const FSlateFontInfo& FontInfo = !StyleTag.IsNone() && InStyles->HasWidgetStyle<FTextBlockStyle>(StyleTag) ? InStyles->GetWidgetStyle<FTextBlockStyle>(StyleTag).Font : InDefaultStyle.Font;
-			const FTextRange BlockRange(0, BlockText.Len());
 
 			const FShapedGlyphSequenceRef ShapedGlyphSequence = ShapedTextCacheUtil::GetShapedTextSubSequence(
 				BlockTextContext.ShapedTextCache,
-				FCachedShapedTextKey(BlockRange, 1.0f, BlockTextContext, FontInfo),
+				FCachedShapedTextKey(RunRange, 1.0f, BlockTextContext, FontInfo),
 				BlockRange,
 				*BlockText,
 				BlockTextContext.TextDirection
@@ -82,10 +83,6 @@ void FText3DLayoutShaper::ShapeBidirectionalText(
 				GlyphEntry.Size = FontInfo.Size;
 			}
 		}
-
-		if (ShapedLine.TextDirection == TextBiDi::ETextDirection::RightToLeft)
-		{
-			Algo::Reverse(ShapedLine.Glyphs);
-		}
 	}
 }
+	
