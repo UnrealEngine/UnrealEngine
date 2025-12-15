@@ -392,7 +392,7 @@ void FTraceAuxiliaryImpl::ForEachChannel(const TCHAR* ChannelList, bool bResolve
 	for (const FStringView& Channel : ExpandedChannels)
 	{
 		TCHAR Name[80];
-		const size_t ChannelNameSize = Channel.CopyString(Name, UE_ARRAY_COUNT(Name) - 1);
+		const size_t ChannelNameSize = Channel.TrimStartAndEnd().CopyString(Name, UE_ARRAY_COUNT(Name) - 1);
 		Name[ChannelNameSize] = '\0';
 
 		Invoke(Callable, this, Name, std::forward<Ts>(Args)...);
