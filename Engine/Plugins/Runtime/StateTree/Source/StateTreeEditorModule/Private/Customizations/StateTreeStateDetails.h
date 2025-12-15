@@ -4,6 +4,8 @@
 
 #include "IDetailCustomization.h"
 #include "EditorUndoClient.h"
+#include "StateTreeEditorData.h"
+#include "StateTreeState.h"
 
 class IDetailLayoutBuilder;
 class IDetailChildrenBuilder;
@@ -22,7 +24,7 @@ public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
 	static TSharedRef<IDetailCustomization> MakeInstance();
 
-	/** IDetailCustomization interface */
+	//~ IDetailCustomization interface
 	virtual void PendingDelete() override;
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 
@@ -32,7 +34,10 @@ protected:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 
+protected:
 	TWeakPtr<IPropertyUtilities> WeakPropertyUtilities;
+	TWeakObjectPtr<UStateTreeEditorData> WeakEditorData;
+	TWeakObjectPtr<UStateTreeState> WeakState;
 
 	bool bIsPendingDelete = false;
 };

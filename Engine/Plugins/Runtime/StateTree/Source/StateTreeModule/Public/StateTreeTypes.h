@@ -186,6 +186,21 @@ enum class EStateTreeStateSelectionBehavior : uint8
 	TrySelectChildrenBasedOnRelativeUtility UE_DEPRECATED(all, "Use TrySelectChildrenAtRandomWeightedByUtility Instead") = TrySelectChildrenAtRandomWeightedByUtility UMETA(Hidden)
 };
 
+namespace UE::StateTree
+{
+	static bool IsSelectionBehaviorUsingUtility(const EStateTreeStateSelectionBehavior Value)
+	{
+		switch(Value)
+		{
+			case EStateTreeStateSelectionBehavior::TrySelectChildrenWithHighestUtility:
+			case EStateTreeStateSelectionBehavior::TrySelectChildrenAtRandomWeightedByUtility:
+				return true;
+			default:
+				return false;
+		}
+	}
+}
+
 
 /** Transitions trigger. */
 UENUM()

@@ -2282,9 +2282,8 @@ bool FStateTreeCompiler::CreateConsiderations(UStateTreeState& State, const FStr
 {
 	if (State.Considerations.Num() != 0)
 	{
-		if (!State.Parent
-			|| (State.Parent->SelectionBehavior != EStateTreeStateSelectionBehavior::TrySelectChildrenWithHighestUtility
-				&& State.Parent->SelectionBehavior != EStateTreeStateSelectionBehavior::TrySelectChildrenAtRandomWeightedByUtility))
+		if (State.Parent == nullptr
+			|| !UE::StateTree::IsSelectionBehaviorUsingUtility(State.Parent->SelectionBehavior))
 		{
 			Log.Reportf(EMessageSeverity::Warning, TEXT("State's Utility Considerations data are compiled but they don't have effect."
 					"The Utility Considerations are used only when parent State's Selection Behavior is:"

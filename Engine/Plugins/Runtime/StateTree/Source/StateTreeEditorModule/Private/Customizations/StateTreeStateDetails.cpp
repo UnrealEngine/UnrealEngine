@@ -60,22 +60,22 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	}
 
 	// Find StateTreeState associated with this panel.
-	TWeakObjectPtr<UStateTreeState> WeakState;
+	UStateTreeState* State = nullptr;
 	for (TWeakObjectPtr<UObject>& WeakObject : Objects)
 	{
 		if (UObject* Object = WeakObject.Get())
 		{
-			if (UStateTreeState* State = Cast<UStateTreeState>(Object))
+			if (UStateTreeState* StateTreeState = Cast<UStateTreeState>(Object))
 			{
-				WeakState = State;
+				State = StateTreeState;
 				break;
 			}
 		}
 	}
+	WeakState = State;
 
 	const UStateTreeSchema* Schema = EditorData ? EditorData->Schema.Get() : nullptr;
 	const FString SchemaPath = Schema ? Schema->GetClass()->GetPathName() : FString();
-	TWeakObjectPtr<UStateTreeEditorData> WeakEditorData = EditorData;
 
 	TSharedPtr<FStateTreeViewModel> ViewModel;
 	if (UStateTreeEditingSubsystem* StateTreeEditingSubsystem = EditorData != nullptr ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr)
@@ -360,25 +360,31 @@ void FStateTreeStateDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 	ConsiderationsProperty->MarkHiddenByCustomization();
 	if (Schema && Schema->AllowUtilityConsiderations())
 	{
-		const FName UtilityCategoryName(TEXT("Selection Utility"));
-		int32 NumConsiderations = WeakState.IsValid() ? WeakState->Considerations.Num() : 0;
-		FText UtilityCategoryText = EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Utility)
-			? FText::Format(LOCTEXT("StateDetailsSelectionUtilityCounted", "Selection Utility ({0})"), NumConsiderations)
-			: LOCTEXT("StateDetailsSelectionUtility", "Selection Utility");
+		const bool bDisplayUtilityConsideration = State
+			&& State->Parent
+			&& UE::StateTree::IsSelectionBehaviorUsingUtility(State->Parent->SelectionBehavior);
+		if (bDisplayUtilityConsideration)
+		{
+			const FName UtilityCategoryName(TEXT("Selection Utility"));
+			int32 NumConsiderations = WeakState.IsValid() ? WeakState->Considerations.Num() : 0;
+			FText UtilityCategoryText = EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetDetailsViewDisplayCount(), EStateTreeEditorUserSettingsNodeType::Utility)
+				? FText::Format(LOCTEXT("StateDetailsSelectionUtilityCounted", "Selection Utility ({0})"), NumConsiderations)
+				: LOCTEXT("StateDetailsSelectionUtility", "Selection Utility");
 
-		IDetailCategoryBuilder& UtilityConsiderationsCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
-			DetailBuilder,
-			ConsiderationsProperty,
-			UtilityCategoryName,
-			UtilityCategoryText,
-			FName("StateTreeEditor.Utility"),
-			UE::StateTree::Colors::Orange,
-			UE::StateTree::Colors::Orange.WithAlpha(192),
-			LOCTEXT("UtilityAddTooltip", "Add new Utility Consideration"),
-			/*SortOrder*/3);
+			IDetailCategoryBuilder& UtilityConsiderationsCategory = UE::StateTreeEditor::EditorNodeUtils::MakeArrayCategory(
+				DetailBuilder,
+				ConsiderationsProperty,
+				UtilityCategoryName,
+				UtilityCategoryText,
+				FName("StateTreeEditor.Utility"),
+				UE::StateTree::Colors::Orange,
+				UE::StateTree::Colors::Orange.WithAlpha(192),
+				LOCTEXT("UtilityAddTooltip", "Add new Utility Consideration"),
+				/*SortOrder*/3);
 
-		// Weight
-		UtilityConsiderationsCategory.AddProperty(WeightProperty);
+			// Weight
+			UtilityConsiderationsCategory.AddProperty(WeightProperty);
+		}
 	}
 
 	// Tasks
