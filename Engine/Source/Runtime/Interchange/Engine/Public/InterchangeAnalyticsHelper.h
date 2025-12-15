@@ -58,6 +58,13 @@ namespace UE::Interchange
 		 */
 		UE_API void SendAnalyticsImmediate(const FString& Identifier, TArray<FAnalyticsEventAttribute> Attributes);
 
+
+		/** 
+		 * Creates an Analytics Event Attribute for the current instance of the analytics helper. 
+		 * Helpful to be used on external analytics events not sent by AnalyticsHelper.
+		 */
+		UE_API FAnalyticsEventAttribute GetAnalyticsIDAttribute() const;
+
 	private:
 		//Analytics Attributes to share with the Translators. (to be sent when Import is finished)
 		TMap<FString, TArray<FAnalyticsEventAttribute>> AnalyticsAttributes;

@@ -101,4 +101,9 @@ namespace UE::Interchange
 			FEngineAnalytics::GetProvider().RecordEvent(Identifier, Attributes);
 		}
 	}
+
+	FAnalyticsEventAttribute FAnalyticsHelper::GetAnalyticsIDAttribute() const
+	{
+		return CreateAnalyticsIDAttribute(AnalyticsID);
+	}
 };
