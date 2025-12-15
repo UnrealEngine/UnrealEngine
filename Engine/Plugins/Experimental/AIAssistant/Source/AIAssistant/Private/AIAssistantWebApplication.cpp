@@ -334,7 +334,7 @@ namespace UE::AIAssistant
 								return This && !This->HandleErrorResult(
 									TEXT("OnConversationUpdate"), Result);
 							});
-						return true;
+						return false;
 					}).Next([WeakThis](auto HandleOrError) {
 						auto This = WeakThis.Pin();
 						if (!This) return;
