@@ -417,4 +417,9 @@ void FDataflowCollectionAddScalarVertexPropertyNode::ExtractVertexWeights(const 
 	}
 }
 
+FName FDataflowCollectionAddScalarVertexPropertyNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
+{
+	return FName(GetWeightAttributeKey(Context).Attribute);
+}
+
 #undef LOCTEXT_NAMESPACE

@@ -162,6 +162,7 @@ private:
 	static constexpr float ReplaceChangedPassthroughValue = UE_BIG_NUMBER;
 	
 	UE_API virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	virtual FName GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const override;
 
 	//~ Begin - FDataflowVertexAttributeEditableNode API
 	virtual void GetSupportedViewModes(UE::Dataflow::FContext& Context, TArray<FName>& OutViewModeNames) const override;

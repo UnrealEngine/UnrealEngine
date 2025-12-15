@@ -719,6 +719,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// returns true to disable node properties in its detail view when the corresponding input is connected ( default is true )
 	virtual bool MakeConnectedPropertiesReadOnly() const { return true; }
 
+	/**
+	* return a vertex attribute to visualize
+	* This attribute will be used as vertex color and displayed in the viewport 
+	* this is only used for collection based visualizations
+	*/
+	virtual FName GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const { return NAME_None; }
+
 	// this method is called when the construction viewport render a specific output in the viewport 
 	// this allow the node to be able to set extra properties on the component or set it up differently 
 	virtual void OnRenderOutput(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup, const TArray<UPrimitiveComponent*>& RenderComponents) const {};

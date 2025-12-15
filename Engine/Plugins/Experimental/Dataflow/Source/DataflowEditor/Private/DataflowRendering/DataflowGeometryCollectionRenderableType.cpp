@@ -79,7 +79,10 @@ namespace UE::Dataflow::Private
 
 						TArrayView<const FTransform3f> BoneTransforms = MakeArrayView(TransformAttribute->GetConstArray());
 
-						// convert to dynamic meshes in parallel
+						// Override vertex color if we have an attribute to visualize
+						TransferAttributeToVisualizeToVertexColor(*GeomCollection, Instance.GetVertexAttributeToVisualize());
+
+						// Convert to dynamic meshes in parallel
 						ParallelFor(DynamicMeshes.Num(),
 							[&DynamicMeshes, &BoneTransforms, &GeomCollection](int32 TransformIndex)
 							{
@@ -109,6 +112,90 @@ namespace UE::Dataflow::Private
 						}
 					}
 				}
+			}
+		}
+
+		template<typename T>
+		void TransferTypedAttributeVertexColor(FGeometryCollection& GeomCollection, FName ValueAttributeName) const
+		{
+			TManagedArray<FLinearColor>* ColorAttribute = GeomCollection.FindAttributeTyped<FLinearColor>(FGeometryCollection::ColorAttribute, FGeometryCollection::VerticesGroup);
+			const TManagedArray<T>* ValueAttribute = GeomCollection.FindAttributeTyped<T>(ValueAttributeName, FGeometryCollection::VerticesGroup);
+			if (ColorAttribute && ValueAttribute)
+			{
+				check(ColorAttribute->Num() == ValueAttribute->Num());
+				const int32 NumVertices = ColorAttribute->Num();
+
+				T MaxValue{ 0 };
+				T MinValue{ 0 };
+				T Range{ 0 };
+				if constexpr (std::is_same_v<T, int32>)
+				{
+					if (const int32* MaxValuePtr = Algo::MaxElement(*ValueAttribute))
+					{
+						MaxValue = *MaxValuePtr;
+					}
+					if (const int32* MinValuePtr = Algo::MinElement(*ValueAttribute))
+					{
+						MinValue = *MinValuePtr;
+					}
+					Range = (MaxValue - MinValue);
+				}
+
+				for (int32 Index = 0; Index < NumVertices; ++Index)
+				{
+					const T& Value = (*ValueAttribute)[Index];
+					if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>)
+					{
+						(*ColorAttribute)[Index] = FLinearColor(Value, Value, Value);
+					}
+					else if constexpr (std::is_same_v<T, bool>)
+					{
+						const float FloatValue = Value ? 1.0f : 0.0f;
+						(*ColorAttribute)[Index] = FLinearColor(FloatValue, FloatValue, FloatValue);
+					}
+					else if constexpr (std::is_same_v<T, int32>)
+					{
+						const float Multiplier = (Range == 0) ? 1.f : (1.f / Range);
+						const float NormalizedValue{ (Value - MinValue) * Multiplier };
+						(*ColorAttribute)[Index] = FLinearColor(NormalizedValue, NormalizedValue, NormalizedValue);
+					}
+					else if constexpr (std::is_same_v<T, FVector3f> || std::is_same_v<T, FVector3d>)
+					{
+						FVector3d NormalizedValue{Value};
+						NormalizedValue.Normalize();
+						(*ColorAttribute)[Index] = FLinearColor(NormalizedValue);
+					}
+				}
+			}
+		}
+
+		void TransferAttributeToVisualizeToVertexColor(FGeometryCollection& GeomCollection, FName VertexAttributeName) const
+		{
+			if (VertexAttributeName.IsNone())
+			{
+				return;
+			}
+			const FManagedArrayCollection::EArrayType AttributeType = GeomCollection.GetAttributeType(VertexAttributeName, FGeometryCollection::VerticesGroup);
+			switch (AttributeType)
+			{
+			case FManagedArrayCollection::EArrayType::FFloatType:
+				TransferTypedAttributeVertexColor<float>(GeomCollection, VertexAttributeName);
+				break;
+			case FManagedArrayCollection::EArrayType::FDoubleType:
+				TransferTypedAttributeVertexColor<double>(GeomCollection, VertexAttributeName);
+				break;
+			case FManagedArrayCollection::EArrayType::FVectorType:
+				TransferTypedAttributeVertexColor<FVector3f>(GeomCollection, VertexAttributeName);
+				break;
+			case FManagedArrayCollection::EArrayType::FVector3dType:
+				TransferTypedAttributeVertexColor<FVector3d>(GeomCollection, VertexAttributeName);
+				break;
+			case FManagedArrayCollection::EArrayType::FInt32Type:
+				TransferTypedAttributeVertexColor<int32>(GeomCollection, VertexAttributeName);
+				break;
+			case FManagedArrayCollection::EArrayType::FBoolType:
+				TransferTypedAttributeVertexColor<bool>(GeomCollection, VertexAttributeName);
+				break;
 			}
 		}
 

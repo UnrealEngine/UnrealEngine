@@ -108,4 +108,13 @@ namespace UE::Dataflow
 		const uint32 RenderGroupHash = GetTypeHash(RenderableType? RenderableType->GetRenderGroup(): NAME_None);
 		return ::HashCombine(OutputCacheKey, RenderGroupHash);
 	}
+
+	const FName FRenderableTypeInstance::GetVertexAttributeToVisualize() const
+	{
+		if (RenderableType && Node)
+		{
+			return Node->GetVertexAttributeToVisualize(EvaluationContext, OutputName, RenderableType->GetRenderGroup());
+		}
+		return NAME_None;
+	}
 }

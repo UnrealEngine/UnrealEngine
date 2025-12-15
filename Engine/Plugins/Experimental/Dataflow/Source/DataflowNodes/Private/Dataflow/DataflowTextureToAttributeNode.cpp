@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowTextureToAttributeNode.h"
+
+#include "Components/DynamicMeshComponent.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Engine/Texture2D.h"
 #include "GeometryCollection/GeometryCollection.h"
@@ -167,6 +169,11 @@ void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 
 		SetValue(Context, MoveTemp(InCollection), &Collection);
 	}
+}
+
+FName FDataflowTextureToAttributeNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
+{
+	return FName(GetValue(Context, &AttributeName, AttributeName));
 }
 
 #undef LOCTEXT_NAMESPACE 

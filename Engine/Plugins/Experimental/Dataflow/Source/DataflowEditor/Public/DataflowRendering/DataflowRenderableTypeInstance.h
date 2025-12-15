@@ -76,6 +76,8 @@ namespace UE::Dataflow
 			}
 		}
 
+		const FName GetVertexAttributeToVisualize() const;
+
 	private:
 		template <typename T>
 		const T& GetOutputValue(FName Name, const T& Default = T()) const
