@@ -46,12 +46,9 @@ struct FIKRetargetRigMapperOpSettings : public FIKRetargetRigMapperOpSettingsBas
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RigMapper)
 	bool bOverrideFromUserDataDefinitions = false;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// TODO: Remove in UE 5.8
-	UE_DEPRECATED(5.7, "Use Definition property instead. This array will be removed in UE 5.8")
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use Definition instead"))
 	TArray<TObjectPtr<URigMapperDefinition>> Definitions;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_API virtual const UClass* GetControllerType() const override;
 	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;

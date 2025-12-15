@@ -266,7 +266,6 @@ void FIKRetargetRigMapperOp::AnimGraphEvaluateAnyThread(FPoseContext& Output)
 
 bool FIKRetargetRigMapperOp::PostLoadSplitOp(TArray<FInstancedStruct>& OutNewOps)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Only split if there are multiple definitions in the old RigMapperOp
 	if (Settings.Definitions.Num() <= 1)
 	{
@@ -312,7 +311,6 @@ bool FIKRetargetRigMapperOp::PostLoadSplitOp(TArray<FInstancedStruct>& OutNewOps
 	}
 
 	return true; // Replace original op with new ops
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 TArray<URigMapperDefinition*> FIKRetargetRigMapperOp::GetDefinitionsToLoad(const USkeletalMesh* InTargetMesh)
