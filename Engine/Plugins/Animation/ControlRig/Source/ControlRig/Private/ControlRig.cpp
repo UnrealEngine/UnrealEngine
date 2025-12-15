@@ -821,28 +821,20 @@ bool UControlRig::AllConnectorsAreResolved(FString* OutFailureReason, FRigElemen
 		// todo: introduce a cache here based on ElementKeyDirector hash and
 		// topology hash of the hierarchy
 		
-		const TArray<FRigModuleConnector> Connectors = GetRigModuleSettings().ExposedConnectors;
-
-		// collect the connection map
-		TMap<FRigElementKey, FRigElementKeyRedirector::FKeyArray> ConnectionMap;
-		for(const FRigModuleConnector& Connector : Connectors)
+		for(const FRigModuleConnector& Connector : GetRigModuleSettings().ExposedConnectors)
 		{
 			if (Connector.Settings.bOptional)
 			{
 				continue;
 			}
 
-			FRigElementKeyRedirector::FKeyArray TargetKeys;
 			const FRigElementKey ConnectorKey(*Connector.Name, ERigElementType::Connector);
 			if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = ElementKeyRedirector.Find(ConnectorKey))
 			{
 				for(const FCachedRigElement& CachedRigElement : *Cache)
 				{
-					if(const_cast<FCachedRigElement*>(&CachedRigElement)->UpdateCache(Hierarchy))
-					{
-						TargetKeys.Add(CachedRigElement.GetKey());
-					}
-					else
+					const bool bIsConnectorValid = const_cast<FCachedRigElement*>(&CachedRigElement)->UpdateCache(Hierarchy);
+					if (!bIsConnectorValid)
 					{
 						if(OutFailureReason)
 						{
@@ -856,7 +848,6 @@ bool UControlRig::AllConnectorsAreResolved(FString* OutFailureReason, FRigElemen
 						return false;
 					}
 				}
-				ConnectionMap.Add(ConnectorKey, TargetKeys);
 			}
 			else
 			{
@@ -1092,15 +1083,21 @@ bool UControlRig::Execute(const FName& InEventName)
 	// followed by the data coming from the skeleton
 	// then the data coming from the skeletal mesh,
 	// and in the future we'll also add the data from the control rig component
-	PublicContext.AssetUserData.Reset();
-	if(const TArray<UAssetUserData*>* ControlRigUserDataArray = GetAssetUserDataArray())
+	if (PublicContext.IsRunningAConstructionEvent())
 	{
-		for(const UAssetUserData* ControlRigUserData : *ControlRigUserDataArray)
+		PublicContext.AssetUserData.Reset();
+		if(const TArray<UAssetUserData*>* ControlRigUserDataArray = GetAssetUserDataArray())
 		{
-			PublicContext.AssetUserData.Add(ControlRigUserData);
+			PublicContext.AssetUserData.Reserve(ControlRigUserDataArray->Num());
+			for(const UAssetUserData* ControlRigUserData : *ControlRigUserDataArray)
+			{
+				if (ControlRigUserData)
+				{
+					PublicContext.AssetUserData.Add(ControlRigUserData);
+				}
+			}
 		}
 	}
-	PublicContext.AssetUserData.Remove(nullptr);
 
 	// if we have any referenced elements dirty them
 	// also reset the recorded read / written transforms as needed

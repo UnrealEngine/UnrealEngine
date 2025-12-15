@@ -693,7 +693,7 @@ void UModularRig::ExecuteQueue()
 					(uint8) EControlRigInteractionType::None
 					: RigUnitContext.InteractionType;
 
-				// Make sure the module's rig has the corrct user data
+				// Make sure the module's rig has the correct user data
 				// The rig will combine the user data of the
 				// - skeleton
 				// - skeletalmesh
@@ -701,16 +701,20 @@ void UModularRig::ExecuteQueue()
 				// - default control rig module
 				// - outer modular rig
 				// - external variables
+				if (RigPublicContext.IsRunningAConstructionEvent())
 				{
 					RigPublicContext.AssetUserData.Reset();
 					if(const TArray<UAssetUserData*>* ControlRigUserDataArray = ModuleRig->GetAssetUserDataArray())
 					{
+						RigPublicContext.AssetUserData.Reserve(ControlRigUserDataArray->Num());
 						for(const UAssetUserData* ControlRigUserData : *ControlRigUserDataArray)
 						{
-							RigPublicContext.AssetUserData.Add(ControlRigUserData);
+							if (ControlRigUserData)
+							{
+								RigPublicContext.AssetUserData.Add(ControlRigUserData);
+							}
 						}
 					}
-					RigPublicContext.AssetUserData.Remove(nullptr);
 				}
 
 				// Copy variable bindings
