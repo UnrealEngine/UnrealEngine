@@ -298,4 +298,13 @@ void UMetaHumanPackageFactory::CleanUp()
 	Super::CleanUp();
 }
 
+bool UMetaHumanPackageFactory::DoesSupportClass(UClass* Class)
+{
+	// This is used to tell if we can support updating a class in-place. The alternative is for object tools to delete
+	// the asset before we replace it. As we do handle unloading and reloading objects and can cope with situations like
+	// being referenced by a wardrobe item, we do want to do an in-place overwrite and we do want to handle it ourselves
+	// so always return true.
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE
