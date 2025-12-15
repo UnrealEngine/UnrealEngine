@@ -540,6 +540,10 @@ void FTransformGizmoEditorSettingsCustomization::OnResetToDefault(TSharedPtr<IPr
 
 	Property->CopyCompleteValue(ValuePtr, DefaultValuePtr);
 	InPropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+
+	GetMutableDefault<UTransformGizmoEditorSettings>()->SaveConfig();
+	GetMutableDefault<UEditorTRSSettings>()->SaveConfig();
+	GetMutableDefault<UEditorTRSEditorSettings>()->SaveConfig();
 }
 
 #undef LOCTEXT_NAMESPACE
