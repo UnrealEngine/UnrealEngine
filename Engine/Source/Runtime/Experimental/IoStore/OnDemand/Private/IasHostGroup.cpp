@@ -30,24 +30,16 @@ static FAutoConsoleVariableRef CVar_IasHttpErrorHighWater(
 
 struct FBitWindow
 {
-	void Reset()
+	FBitWindow()
 	{
-		Reset(Bits.Num());
+		Init(GIasHttpErrorSampleCount);
 	}
 
-	void Reset(uint32 Count)
+	~FBitWindow() = default;
+
+	void Reset()
 	{
-		if (Count > 0)
-		{
-			Count = FMath::RoundUpToPowerOfTwo(Count);
-			Bits.Init(false, Count);
-			Counter = 0;
-			Mask = Count - 1 ;
-		}
-		else
-		{
-			*this = FBitWindow();
-		}
+		Init(Bits.Num());
 	}
 
 	void Add(bool bValue)
@@ -70,6 +62,18 @@ struct FBitWindow
 	}
 
 private:
+
+	void Init(uint32 Count)
+	{
+		if (Count > 0)
+		{
+			Count = FMath::RoundUpToPowerOfTwo(Count);
+			Bits.Init(false, Count);
+			Counter = 0;
+			Mask = Count - 1;
+		}
+	}
+
 	TBitArray<> Bits;
 	uint32 Counter = 0;
 	uint32 Mask = 0;
@@ -93,7 +97,7 @@ struct FIASHostGroup::FImpl
 	void Reset(FOnDemandHostGroup&& InHostGroup)
 	{
 		HostGroup = MoveTemp(InHostGroup);
-		HttpErrorHistory.Reset(GIasHttpErrorSampleCount);
+		HttpErrorHistory.Reset();
 		bHttpEnabled = true;
 	}
 
@@ -114,7 +118,7 @@ TIoStatusOr<FIASHostGroup> FIASHostGroup::Create(FName Name, TConstArrayView<FAn
 	}
 
 	FIASHostGroup HostGroup(Name, Result.ConsumeValueOrDie());
-	HostGroup.Impl->HttpErrorHistory.Reset(GIasHttpErrorSampleCount);
+	HostGroup.Impl->HttpErrorHistory.Reset();
 
 	return HostGroup;
 }
@@ -129,7 +133,7 @@ TIoStatusOr<FIASHostGroup> FIASHostGroup::Create(FName Name, TConstArrayView<FSt
 	}
 
 	FIASHostGroup HostGroup(Name, Result.ConsumeValueOrDie());
-	HostGroup.Impl->HttpErrorHistory.Reset(GIasHttpErrorSampleCount);
+	HostGroup.Impl->HttpErrorHistory.Reset();
 
 	return HostGroup;
 }
