@@ -149,8 +149,8 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 			return TArray<int32>();
 		}
 
-		TPromise<TOptional<FDetectedFrame>> Promise;
-		TFuture<TOptional<FDetectedFrame>> Future = Promise.GetFuture();
+		TPromise<TPair<int32, TOptional<FDetectedFrame>>> Promise;
+		TFuture<TPair<int32, TOptional<FDetectedFrame>>> Future = Promise.GetFuture();
 
 		// Safe to capture this pointer because the Automatic Frame Selection process is a blocking process
 		// Note: Only 1 task in the queue because we are waiting for it to finish before kicking of the next one
@@ -160,40 +160,42 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 				FramePath.Key = CameraPaths.Key[FrameNumber];
 				FramePath.Value = CameraPaths.Value[FrameNumber];
 
-				TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> DetectedFrame =
+				int32 FrameNumberToTry = FrameNumber;
+
+				TOptional<FDetectedFrame> DetectedFrame =
 					PatternDetector->DetectPattern(CameraPair, FramePath, InOptions->SharpnessThreshold);
 
-				if (DetectedFrame.IsSet())
+				if (!DetectedFrame.IsSet())
 				{
 					for (int32 TryAttempt = 1; TryAttempt < 5; ++TryAttempt)
 					{
-						int32 NewFrameIndex = FrameNumber + TryAttempt;
+						FrameNumberToTry = FrameNumber + TryAttempt;
 
-						if (!CameraPaths.Key.IsValidIndex(NewFrameIndex) ||
-							!CameraPaths.Value.IsValidIndex(NewFrameIndex))
+						if (!CameraPaths.Key.IsValidIndex(FrameNumberToTry) ||
+							!CameraPaths.Value.IsValidIndex(FrameNumberToTry))
 						{
 							break;
 						}
 
-						if (FilteredFrameIndices.Contains(NewFrameIndex))
+						if (FilteredFrameIndices.Contains(FrameNumberToTry))
 						{
 							break;
 						}
 
 						TPair<FString, FString> NewFramePair;
-						NewFramePair.Key = CameraPaths.Key[NewFrameIndex];
-						NewFramePair.Value = CameraPaths.Value[NewFrameIndex];
+						NewFramePair.Key = CameraPaths.Key[FrameNumberToTry];
+						NewFramePair.Value = CameraPaths.Value[FrameNumberToTry];
 
 						DetectedFrame = PatternDetector->DetectPattern(CameraPair, NewFramePair, InOptions->SharpnessThreshold);
 
-						if (!DetectedFrame.IsSet())
+						if (DetectedFrame.IsSet())
 						{
 							break;
 						}
 					}
 				}
 
-				Promise.SetValue(MoveTemp(DetectedFrame));
+				Promise.SetValue({ FrameNumberToTry, MoveTemp(DetectedFrame) });
 			};
 
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
@@ -208,10 +210,10 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 			}
 		}
 
-		TOptional<FMetaHumanCalibrationPatternDetector::FDetectedFrame> DetectedFrame = Future.Get();
-		if (DetectedFrame.IsSet())
+		TPair<int32, TOptional<FDetectedFrame>> DetectedFrame = Future.Get();
+		if (DetectedFrame.Value.IsSet())
 		{
-			DetectedFrames.Add(FrameNumber, MoveTemp(DetectedFrame.GetValue()));
+			DetectedFrames.Add(DetectedFrame.Key, MoveTemp(DetectedFrame.Value.GetValue()));
 		}
 
 		if (bCanceled)
