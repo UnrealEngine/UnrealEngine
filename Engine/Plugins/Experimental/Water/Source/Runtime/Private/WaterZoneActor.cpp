@@ -17,6 +17,7 @@
 #include "Engine/GameViewportClient.h"
 #include "WaterBodyInfoMeshComponent.h"
 #include "WaterTerrainComponent.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WaterZoneActor)
 
@@ -39,6 +40,26 @@ TAutoConsoleVariable<float> CVarWaterFallbackDepth(
 	3000.0f,
 	TEXT("Depth to use for all water when there are no ground actors defined."),
 	ECVF_Default);
+
+void OnWaterInfoRenderTargetResolutionMaxChanged_Callback(IConsoleVariable*);
+
+TAutoConsoleVariable<int32> CVarWaterInfoRenderTargetResolutionMax(
+	TEXT("r.Water.WaterInfo.RenderTargetResolutionMax"),
+	0,
+	TEXT("The maximum resolution of the water zone actor's water info render target. If zero, resolution is uncapped"),
+	FConsoleVariableDelegate::CreateStatic(OnWaterInfoRenderTargetResolutionMaxChanged_Callback),
+	ECVF_Default);
+
+void OnWaterInfoRenderTargetResolutionMaxChanged_Callback(IConsoleVariable*)
+{
+	for (AWaterZone* WaterZoneActor : TObjectRange<AWaterZone>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	{
+		if (WaterZoneActor)
+		{
+			WaterZoneActor->MarkForRebuild(EWaterZoneRebuildFlags::UpdateWaterInfoTexture);
+		}
+	}
+}
 
 void OnSkipWaterInfoTextureRenderWhenWorldRenderingDisabled_Callback(IConsoleVariable*);
 
@@ -192,6 +213,18 @@ FBox AWaterZone::GetZoneBounds() const
 	const double StreamingBoundsZ = FMath::Max(ZoneExtent.X, ZoneExtent.Y);
 
 	return FBox(FVector3d(ZoneBounds2D.Min, -StreamingBoundsZ / 2.), FVector3d(ZoneBounds2D.Max, StreamingBoundsZ / 2.0));
+}
+
+FIntPoint AWaterZone::GetRenderTargetResolution() const
+{
+	// Clamp the render resolution if the CVar is set
+	const int32 RenderTargetResolutionMax = CVarWaterInfoRenderTargetResolutionMax.GetValueOnGameThread();
+	if (RenderTargetResolutionMax > 0)
+	{
+		return FIntPoint(FMath::Clamp(RenderTargetResolution.X, 0, RenderTargetResolutionMax), FMath::Clamp(RenderTargetResolution.Y, 0, RenderTargetResolutionMax));
+	}
+
+	return RenderTargetResolution;
 }
 
 void AWaterZone::SetRenderTargetResolution(FIntPoint NewResolution)
@@ -465,6 +498,13 @@ void AWaterZone::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AWaterZone, RenderTargetResolution))
 	{
+		// Clamp the render resolution if the CVar is set
+		const int32 RenderTargetResolutionMax = CVarWaterInfoRenderTargetResolutionMax.GetValueOnGameThread();
+		if (RenderTargetResolutionMax > 0)
+		{
+			RenderTargetResolution.X = FMath::Clamp(RenderTargetResolution.X, 0, RenderTargetResolutionMax);
+			RenderTargetResolution.Y = FMath::Clamp(RenderTargetResolution.Y, 0, RenderTargetResolutionMax);
+		}
 		MarkForRebuild(EWaterZoneRebuildFlags::UpdateWaterInfoTexture, /* DebugRequestingObject = */ this);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AWaterZone, bHalfPrecisionTexture))
@@ -785,7 +825,7 @@ bool AWaterZone::UpdateWaterInfoTexture()
 
 		const ETextureRenderTargetFormat Format = bHalfPrecisionTexture ? ETextureRenderTargetFormat::RTF_RGBA16f : RTF_RGBA32f;
 		UTextureRenderTarget2DArray* OldTexture = WaterInfoTextureArray;
-		WaterInfoTextureArray = FWaterUtils::GetOrCreateTransientRenderTarget2DArray(OldTexture, TEXT("WaterInfoTexture"), RenderTargetResolution, WaterInfoTextureArrayNumSlices, Format);
+		WaterInfoTextureArray = FWaterUtils::GetOrCreateTransientRenderTarget2DArray(OldTexture, TEXT("WaterInfoTexture"), GetRenderTargetResolution(), WaterInfoTextureArrayNumSlices, Format);
 
 		// The water info texture is different, we need to bind the newly created texture to all registered water bodies
 		if (WaterInfoTextureArray != OldTexture)
