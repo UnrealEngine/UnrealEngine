@@ -214,7 +214,7 @@ namespace UE::UAF
 		UE_API FRigVMDrawInterface* GetDebugDrawInterface() const;
 #endif
 		
-		void Log(ELogVerbosity::Type Verbosity, const FString& Message, const FString& TraitName);
+		UE_API void Log(ELogVerbosity::Type Verbosity, const FString& Message, const FString& TraitName) const;
 
 	private:
 		// No copy or move

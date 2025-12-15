@@ -635,7 +635,7 @@ namespace UE::UAF
 	}
 #endif
 
-	void FExecutionContext::Log(ELogVerbosity::Type Verbosity, const FString& InMessage, const FString& TraitName)
+	void FExecutionContext::Log(ELogVerbosity::Type Verbosity, const FString& InMessage, const FString& TraitName) const
 	{
 		const UObject* HostObject = GetHostObject();
 		const UObject* SystemOwner = HostObject ? HostObject->GetOuter() : nullptr;
