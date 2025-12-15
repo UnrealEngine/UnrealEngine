@@ -202,6 +202,7 @@ public:
 	UE_API virtual FText GetAssetName(const FSubobjectData& Data) const;
 	UE_API virtual FText GetAssetPath(const FSubobjectData& Data) const;
 	UE_API virtual bool IsAssetVisible(const FSubobjectData& Data) const;
+	UE_API virtual FText GetToolTipText(const FSubobjectData& Data) const;
 	UE_API virtual FText GetMobilityToolTipText(const FSubobjectData& Data) const;
 	UE_API virtual FText GetComponentEditorOnlyTooltipText(const FSubobjectData& Data) const;
 	UE_API virtual FText GetIntroducedInToolTipText(const FSubobjectData& Data) const;

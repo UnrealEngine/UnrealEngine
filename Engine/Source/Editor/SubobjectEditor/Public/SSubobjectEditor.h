@@ -308,7 +308,7 @@ private:
 	/** Create the tooltip for actor subobjects */
 	TSharedRef<SToolTip> CreateActorTooltipWidget(const FSubobjectEditorTreeNodePtrType& InNode) const;
 	
-	FText GetTooltipText() const;
+	FText GetToolTipText() const;
 	
 	FText GetActorClassNameText() const;
 	FText GetActorSuperClassNameText() const;

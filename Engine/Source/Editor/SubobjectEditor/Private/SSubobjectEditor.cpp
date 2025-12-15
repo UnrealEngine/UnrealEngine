@@ -1575,7 +1575,7 @@ TSharedRef<SToolTip> SSubobject_RowWidget::CreateComponentTooltipWidget(const FS
 				[
 					SNew(STextBlock)
 					.TextStyle(FAppStyle::Get(), "SCSEditor.ComponentTooltip.Title")
-					.Text(this, &SSubobject_RowWidget::GetTooltipText)
+					.Text(this, &SSubobject_RowWidget::GetToolTipText)
 				]
 			]
 		]
@@ -1592,7 +1592,7 @@ TSharedRef<SToolTip> SSubobject_RowWidget::CreateComponentTooltipWidget(const FS
 		]
 	];
 
-	return IDocumentation::Get()->CreateToolTip(TAttribute<FText>(this, &SSubobject_RowWidget::GetTooltipText),
+	return IDocumentation::Get()->CreateToolTip(TAttribute<FText>(this, &SSubobject_RowWidget::GetToolTipText),
 	                                            TooltipContent, InfoBox, GetDocumentationLink(),
 	                                            GetDocumentationExcerptName());
 }
@@ -1655,7 +1655,7 @@ TSharedRef<SToolTip> SSubobject_RowWidget::CreateActorTooltipWidget(const FSubob
 	return IDocumentation::Get()->CreateToolTip(TAttribute<FText>(this, &SSubobject_RowWidget::GetActorDisplayText), TooltipContent, InfoBox, TEXT(""), TEXT(""));
 }
 
-FText SSubobject_RowWidget::GetTooltipText() const
+FText SSubobject_RowWidget::GetToolTipText() const
 {
 	const FSubobjectData* Data = GetSubobjectPtr()->GetDataSource();
 
@@ -1687,16 +1687,7 @@ FText SSubobject_RowWidget::GetTooltipText() const
 	}
 	else
 	{
-		const UClass* Class = (Data->GetComponentTemplate() != nullptr)
-			                      ? Data->GetComponentTemplate()->GetClass()
-			                      : nullptr;
-		const FText ClassDisplayName = FBlueprintEditorUtils::GetFriendlyClassDisplayName(Class);
-
-		FFormatNamedArguments Args;
-		Args.Add(TEXT("ClassName"), ClassDisplayName);
-		Args.Add(TEXT("NodeName"), FText::FromString(Data->GetDisplayString()));
-
-		return FText::Format(LOCTEXT("ComponentTooltip", "{NodeName} ({ClassName})"), Args);
+		return Data->GetToolTipText();
 	}
 }
 

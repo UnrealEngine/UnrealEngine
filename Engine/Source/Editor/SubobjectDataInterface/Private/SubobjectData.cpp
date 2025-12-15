@@ -481,14 +481,7 @@ FString FSubobjectData::GetDisplayString(bool bShowNativeComponentNames /* = tru
 		FString UnnamedString = LOCTEXT("UnnamedToolTip", "Unnamed").ToString();
 		FString NativeString = IsNativeComponent() ? LOCTEXT("NativeToolTip", "Native ").ToString() : TEXT("");
 
-		if (ComponentTemplate != nullptr)
-		{
-			return FString::Printf(TEXT("[%s %s%s]"), *UnnamedString, *NativeString, *ComponentTemplate->GetClass()->GetName());
-		}
-		else
-		{
-			return FString::Printf(TEXT("[%s %s]"), *UnnamedString, *NativeString);
-		}
+		return FString::Printf(TEXT("[%s %s]"), *UnnamedString, *NativeString);
 	}
 }
 
@@ -818,6 +811,24 @@ bool FSubobjectData::IsAssetVisible() const
 	}
 
 	return false;
+}
+
+FText FSubobjectData::GetToolTipText() const
+{
+	REDIRECT_TO_ADAPTER(GetToolTipText)
+
+	FText NodeDisplayName = FText::FromString(GetDisplayString());
+
+	if (const UActorComponent* ComponentTemplate = GetComponentTemplate())
+	{
+		FFormatNamedArguments Args;
+		Args.Add(TEXT("NodeName"), NodeDisplayName);
+		Args.Add(TEXT("ClassName"), GetComponentTemplate()->GetClass()->GetDisplayNameText());
+
+		return FText::Format(LOCTEXT("ComponentTooltip", "{NodeName} ({ClassName})"), Args);
+	}
+
+	return NodeDisplayName;
 }
 
 FText FSubobjectData::GetMobilityToolTipText() const

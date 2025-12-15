@@ -209,6 +209,13 @@ public:
 	UE_API bool IsAssetVisible() const;
 
 	/**
+	* Retrieves tooltip text describing the specified component.
+	*
+	* @returns An FText object containing a description of the component
+	*/
+	UE_API FText GetToolTipText() const;
+
+	/**
 	* Retrieves tooltip text describing the specified component's mobility.
 	*
 	* @returns An FText object containing a description of the component's mobility

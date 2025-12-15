@@ -370,6 +370,11 @@ bool FSubobjectDataAdapterBase::IsAssetVisible(const FSubobjectData& Data) const
 	return false;
 }
 
+FText FSubobjectDataAdapterBase::GetToolTipText(const FSubobjectData& Data) const
+{
+	return FText();
+}
+
 FText FSubobjectDataAdapterBase::GetMobilityToolTipText(const FSubobjectData& Data) const
 {
 	return FText();
