@@ -317,25 +317,37 @@ void FRemoteSessionsManager::EnumerateMessageTypes(const FVisitorFunction& InVis
 	}
 }
 
-void FRemoteSessionsManager::StartSessionDiscovery()
+void FRemoteSessionsManager::StartSessionDiscovery(const FGuid& InDebuggerGuid)
 {
-	if (TickHandle.IsValid())
+	if (ActiveDebuggersUsingSessionDiscovery.IsEmpty())
 	{
-		UE_LOG(LogTraceBasedDebuggers, Warning, TEXT("[%hs] Session discovery already started"), __func__);
-		return;
+		ensureMsgf(!TickHandle.IsValid(), TEXT("Tick handle should never be valid when a debugger starts sessions discovery"));
+		constexpr float TickInterval = 1.0f;
+		TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FRemoteSessionsManager::Tick), TickInterval);
 	}
 
-	constexpr float TickInterval = 1.0f;
-	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FRemoteSessionsManager::Tick), TickInterval);
+	const int32 PreviousCount = ActiveDebuggersUsingSessionDiscovery.Num();
+	ActiveDebuggersUsingSessionDiscovery.AddUnique(InDebuggerGuid);
+	if (PreviousCount == ActiveDebuggersUsingSessionDiscovery.Num())
+	{
+		UE_LOG(LogTraceBasedDebuggers, Warning, TEXT("[%hs] Session discovery already started by debugger %s"), __func__, *InDebuggerGuid.ToString());
+	}
 }
 
-void FRemoteSessionsManager::StopSessionDiscovery()
+void FRemoteSessionsManager::StopSessionDiscovery(const FGuid& InDebuggerGuid)
 {
-	if (TickHandle.IsValid())
+	const int32 NumRemoved = ActiveDebuggersUsingSessionDiscovery.Remove(InDebuggerGuid);
+
+	UE_CLOG(NumRemoved == 0, LogTraceBasedDebuggers, Warning, TEXT("[%hs] Session discovery was not started by debugger %s"), __func__, *InDebuggerGuid.ToString());
+
+	if (ActiveDebuggersUsingSessionDiscovery.IsEmpty())
 	{
-		RemoveExpiredSessions(ERemoveSessionOptions::ForceRemoveAll);
-		FTSTicker::RemoveTicker(TickHandle);
-		TickHandle.Reset();
+		if (ensureMsgf(TickHandle.IsValid(), TEXT("Tick handle should be valid when removing the last debugger requesting sessions discovery")))
+		{
+			RemoveExpiredSessions(ERemoveSessionOptions::ForceRemoveAll);
+			FTSTicker::RemoveTicker(TickHandle);
+			TickHandle.Reset();
+		}
 	}
 }
 

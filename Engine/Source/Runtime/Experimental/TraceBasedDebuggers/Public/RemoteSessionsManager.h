@@ -174,12 +174,22 @@ struct FRemoteSessionsManager : TSharedFromThis<FRemoteSessionsManager>
 	/**
 	 * Starts sending ping requests that potential targets (client, servers or other editors) can answer to and report themselves as available
 	 */
-	UE_API void StartSessionDiscovery();
+	UE_API void StartSessionDiscovery(const FGuid& InDebuggerGuid);
+	UE_DEPRECATED(5.8, "Use overload taking a debugger guid")
+	void StartSessionDiscovery()
+	{
+		StartSessionDiscovery(FGuid{});
+	}
 
 	/**
 	 * Stop sending ping requests to potential targets (client, servers or other editors).
 	 */
-	UE_API void StopSessionDiscovery();
+	UE_API void StopSessionDiscovery(const FGuid& InDebuggerGuid);
+	UE_DEPRECATED(5.8, "Use overload taking a debugger guid")
+	void StopSessionDiscovery()
+	{
+		StopSessionDiscovery(FGuid{});
+	}
 
 	/**
 	 * Issues a command to the provided address to change the state of a data channel
@@ -421,6 +431,7 @@ private:
 
 	FMessagingInitialized MessagingInitializedDelegate;
 
+	TArray<FGuid> ActiveDebuggersUsingSessionDiscovery;
 	TArray<const UScriptStruct*> SupportedMessageTypes;
 
 	bool bInitialized = false;

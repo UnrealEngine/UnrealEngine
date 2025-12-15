@@ -220,7 +220,7 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 
 	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
 	{
-		RemoteSessionManager->StartSessionDiscovery();
+		RemoteSessionManager->StartSessionDiscovery(Chaos::VD::DebuggerGuid);
 	}
 }
 
@@ -228,7 +228,7 @@ SChaosVDMainTab::~SChaosVDMainTab()
 {
 	if (TSharedPtr<UE::TraceBasedDebuggers::FRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetSessionsManager())
 	{
-		RemoteSessionManager->StopSessionDiscovery();
+		RemoteSessionManager->StopSessionDiscovery(Chaos::VD::DebuggerGuid);
 	}
 
 	FChaosVDExtensionsManager::Get().OnExtensionRegistered().RemoveAll(this);
