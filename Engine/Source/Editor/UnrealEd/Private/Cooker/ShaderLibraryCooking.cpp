@@ -568,7 +568,7 @@ void UCookOnTheFlyServer::SaveAndCloseGlobalShaderLibrary()
 		// Save shader code map - cleaning directories is deliberately a separate loop here as we open the cache once per shader platform and we don't assume that they can't be shared across target platforms.
 		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 		{
-			FinishPopulateShaderLibrary(TargetPlatform, GlobalShaderLibName);
+			FinishPopulateShaderLibrary(TargetPlatform, GlobalShaderLibName, false /* bInitializeReferenceTracking */);
 			SaveShaderLibrary(TargetPlatform, GlobalShaderLibName);
 		}
 
@@ -587,13 +587,13 @@ void UCookOnTheFlyServer::GetShaderLibraryPaths(const ITargetPlatform* TargetPla
 	OutMetaDataPath = ConvertToFullSandboxPath(*RootMetaDataPath, true, *TargetPlatform->PlatformName());
 }
 
-void UCookOnTheFlyServer::FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)
+void UCookOnTheFlyServer::FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name, bool bInitializeReferenceTracking)
 {
 	FString ShaderCodeDir;
 	FString MetaDataPath;
 	GetShaderLibraryPaths(TargetPlatform, ShaderCodeDir, MetaDataPath);
 
-	FShaderLibraryCooker::FinishPopulateShaderLibrary(TargetPlatform, Name, ShaderCodeDir, MetaDataPath);
+	FShaderLibraryCooker::FinishPopulateShaderLibrary(TargetPlatform, Name, ShaderCodeDir, MetaDataPath, bInitializeReferenceTracking);
 }
 
 void UCookOnTheFlyServer::PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)

@@ -173,22 +173,21 @@ bool FSerializedShaderArchive::FindOrAddShaderMap(const FSHAHash& Hash, int32& O
 bool FSerializedShaderArchive::FindOrAddShaderMapEditor(const FSHAHash& Hash, int32& OutIndex,
 	const FShaderMapAssetPaths* AssociatedAssets, ECookShaderLibrarySource CookSource)
 {
-	bool bResult = FindOrAddShaderMapNonEditorInternal(Hash, OutIndex);
+	const bool bResult = FindOrAddShaderMapNonEditorInternal(Hash, OutIndex);
 
-	TOptional<FShaderMapAssetPaths> Buffer;
-	const FShaderMapAssetPaths* NormalizedAssets = AssociatedAssets;
+	FShaderMapAssetPaths AssociatedAssetsProxy;
 	if (!AssociatedAssets || AssociatedAssets->IsEmpty())
 	{
 		UE_LOG(LogShaderLibrary, Error,
 			TEXT("FindOrAddShaderMapEditor must be called with non-empty AssociatedAssets using the ShaderMap. ")
-			TEXT("ShaderMaps without assets will be pruned. Pass NAME_None for ShaderMaps that are readded on every cook. ")
+			TEXT("ShaderMaps without assets will be pruned. Pass NAME_None for ShaderMaps that are re-added on every cook. ")
 			TEXT("Hash %s is being assigned to NAME_None and will be pruned next cook."),
 			*Hash.ToString());
-		Buffer.Emplace();
-		Buffer->Add(NAME_None);
-		NormalizedAssets = Buffer.GetPtrOrNull();
+		AssociatedAssetsProxy.Add(NAME_None);
+		AssociatedAssets = &AssociatedAssetsProxy;
 	}
-	for (FName Asset : *NormalizedAssets)
+
+	for (FName Asset : *AssociatedAssets)
 	{
 		FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = ShaderMapAssetAssociations.FindAsset(Asset);
 		if (AssetData)
@@ -391,9 +390,10 @@ bool LoadFromCompactBinary(FCbFieldView Field, FSerializedShaderArchive& OutArch
 			ShaderCodeArchive::ECookShaderLibrarySource LatestSource
 				= ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook;
 			bOk = LoadFromCompactBinary(*ArrayIter++, AssetName) && bOk;
-			uint8 LatestSourceInt;
+			uint8 LatestSourceInt = 0xFF;
 			if (LoadFromCompactBinary(*ArrayIter++, LatestSourceInt)
-				&& LatestSourceInt < (uint8) ShaderCodeArchive::ECookShaderLibrarySource::Count)
+				&& LatestSourceInt >= (uint8)ShaderCodeArchive::ECookShaderLibrarySource::CurrentCook
+				&& LatestSourceInt <= (uint8)ShaderCodeArchive::ECookShaderLibrarySource::PreviousIncremental)
 			{
 				LatestSource = (ShaderCodeArchive::ECookShaderLibrarySource)LatestSourceInt;
 			}
@@ -965,9 +965,18 @@ void FSerializedShaderArchive::FShaderMapAssetAssociations::SortForSaving()
 
 void FSerializedShaderArchive::CreateAsChunkFrom(const FSerializedShaderArchive& Parent, const TSet<FName>& PackagesInChunk, TArray<int32>& OutShaderCodeEntriesNeeded)
 {
+	CreateFromFilteredAssets(Parent, OutShaderCodeEntriesNeeded,
+		[&PackagesInChunk](FName AssetName, const FShaderMapAssetAssociations::FAssociatedAssetData& AssetData)
+		{
+			return PackagesInChunk.Contains(AssetName);
+		});
+}
+
+void FSerializedShaderArchive::CreateFromFilteredAssets(const FSerializedShaderArchive& Parent, TArray<int32>& OutShaderCodeEntriesNeeded, FAssetFilterFunctionRef ShouldKeepAsset)
+{
 	// we should begin with a clean slate
 	checkf(ShaderMapHashes.Num() == 0 && ShaderHashes.Num() == 0 && ShaderMapEntries.Num() == 0 && ShaderEntries.Num() == 0 && PreloadEntries.Num() == 0 && ShaderIndices.Num() == 0,
-		TEXT("Expecting a new, uninitialized FSerializedShaderArchive instance for creating a chunk."));
+		TEXT("Expecting a new, uninitialized FSerializedShaderArchive instance for CreateFromFilteredAssets."));
 
 	// go through parent's shadermap hashes in the order of their addition
 	for (int32 IdxSM = 0, NumSMs = Parent.ShaderMapHashes.Num(); IdxSM < NumSMs; ++IdxSM)
@@ -977,15 +986,30 @@ void FSerializedShaderArchive::CreateAsChunkFrom(const FSerializedShaderArchive&
 		bool bIncludeSM = false;
 		if (UNLIKELY(Assets == nullptr))
 		{
-			UE_LOG(LogShaderLibrary, Warning, TEXT("Shadermap %s is not associated with any asset. Including it in every chunk"), *ShaderMapHash.ToString());
-			bIncludeSM = true;
+			if (UE::ShaderLibrary::Private::bIncrementalCookPruningEnabled)
+			{
+				// ShaderMaps with no Assets occur when we load a ShaderLibrary from a previous cook, and find that
+				// one of the Assets it recorded has recompiled in the current cook, and it recompiled with different ShaderMaps
+				// than were previously recorded. The old ShaderMaps are added, but their association with the Asset is removed.
+				// These unreferenced ShaderMaps should be pruned from any CreateFromFilteredAssets call.
+				bIncludeSM = false;
+			}
+			else
+			{
+				// In the behavior before IncrementalCookPruning was implemented, it should never be possible for a ShaderMap
+				// to be lacking an asset. Log a warning and conservatively keep the ShaderMap in every CreateFromFilteredAssets call.
+				UE_LOG(LogShaderLibrary, Warning, TEXT("Shadermap %s is not associated with any asset. Including it in CreateFromFilteredAssets"), *ShaderMapHash.ToString());
+				bIncludeSM = true;
+			}
 		}
 		else
 		{
 			// if any asset is in the chunk, include
-			for (const FName& Asset : *Assets)
+			for (const FName& AssetName : *Assets)
 			{
-				if (PackagesInChunk.Contains(Asset))
+				const FShaderMapAssetAssociations::FAssociatedAssetData* AssetData = Parent.ShaderMapAssetAssociations.FindAsset(AssetName);
+				check(AssetData); // FShaderMapAssetAssociations guarantees that the Assets using a Shader are present in its list of assets.
+				if (ShouldKeepAsset(AssetName, *AssetData))
 				{
 					bIncludeSM = true;
 					break;

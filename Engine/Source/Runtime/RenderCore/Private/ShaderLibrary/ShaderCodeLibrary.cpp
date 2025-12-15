@@ -1002,7 +1002,7 @@ public:
 							for (const FString& Filename : UshaderbytecodeFiles)
 							{
 								const TCHAR* ChunkSubstring = TEXT("_Chunk");
-								const int kChunkSubstringSize = 6; // stlren(ChunkSubstring)
+								const int kChunkSubstringSize = 6; // strlen(ChunkSubstring)
 								int32 ChunkSuffix = Filename.Find(ChunkSubstring, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
 								if (ChunkSuffix != INDEX_NONE && ChunkSuffix + kChunkSubstringSize < Filename.Len())
 								{
@@ -1561,7 +1561,8 @@ public:
 		StableArchive->AddShader(StableKeyValue, FEditorShaderStableInfo::EMergeRule::OverwriteUnmodifiedWarnModified);
 	}
  
-	void FinishPopulateShaderCode(const FString& ShaderCodeDir, const FString& MetaOutputDir, const TArray<FName>& ShaderFormats)
+	void FinishPopulateShaderCode(const FString& ShaderCodeDir, const FString& MetaOutputDir, const TArray<FName>& ShaderFormats,
+		bool bInitializeReferenceTracking)
 	{
 		for (FName ShaderFormatName : ShaderFormats)
 		{
@@ -1574,6 +1575,10 @@ public:
 			{
 				CodeArchive->FinishPopulate(ShaderCodeDir, CodeStats,
 					ShaderCodeArchive::ECookShaderLibrarySource::PreviousIncremental);
+				if (bInitializeReferenceTracking)
+				{
+					CodeArchive->InitializeReferenceTracking();
+				}
 			}
 
 			FEditorShaderStableInfo* StableArchive = EditorShaderStableInfo[SPlatform];
@@ -1614,7 +1619,8 @@ public:
 
 	bool SaveShaderCode(const FString& ShaderCodeDir, const FString& MetaOutputDir, const TArray<FName>& ShaderFormats, TArray<FString>& OutSCLCSVPath)
 	{
-		bool bOk = ShaderFormats.Num() > 0;
+		using namespace UE::ShaderLibrary::Private;
+		bool bAllOk = ShaderFormats.Num() > 0;
 
 		FScopeLock ScopeLock(&ShaderCodeCS);
 
@@ -1630,25 +1636,32 @@ public:
 				// Still save the full asset info for debugging
 				if (ChunksSaved[SPlatform].Num() == 0)
 				{
-					// always save shaders in our format even if the platform will use native one. This is needed for iterative cooks (Launch On et al)
-					// to reload previously cooked shaders
-					bOk = CodeArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir) && bOk;
-
-					bool bShouldWriteInNativeFormat = bOk && bNativeFormat && CodeArchive->GetFormat()->SupportsShaderArchives();
-					if (bShouldWriteInNativeFormat)
+					TUniquePtr<FEditorShaderCodeArchive> ReferencedAssetsArchive(CodeArchive->CreateArchiveFromAssetsReferencedByStaging());
+					if (!ReferencedAssetsArchive->IsEmpty())
 					{
-						bOk = CodeArchive->PackageNativeShaderLibrary(ShaderCodeDir) && bOk;
-					}
+						// always save shaders in our format even if the platform will use native one. This is needed for iterative cooks (Launch On et al)
+						// to reload previously cooked shaders
+						bool bOk = ReferencedAssetsArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir,
+							ESaveToDiskTarget::Staging);
 
-					if (bOk)
-					{
-						CodeArchive->DumpStatsAndDebugInfo();
+						bool bShouldWriteInNativeFormat = bOk && bNativeFormat && ReferencedAssetsArchive->GetFormat()->SupportsShaderArchives();
+						if (bShouldWriteInNativeFormat)
+						{
+							bOk = ReferencedAssetsArchive->PackageNativeShaderLibrary(ShaderCodeDir) && bOk;
+						}
+
+						if (bOk)
+						{
+							ReferencedAssetsArchive->DumpStatsAndDebugInfo();
+						}
+						bAllOk = bAllOk && bOk;
 					}
 				}
-				else
+				// save UnreferencedAssets for IncrementalCook
+				TUniquePtr<FEditorShaderCodeArchive> UnreferencedAssetsArchive(CodeArchive->CreateArchiveFromAssetsOnlyReferencedByOplog());
+				if (!UnreferencedAssetsArchive->IsEmpty())
 				{
-					// save asset info only, for debugging
-					bOk = CodeArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir, true) && bOk;
+					bAllOk = UnreferencedAssetsArchive->SaveToDisk(ShaderCodeDir, MetaOutputDir, ESaveToDiskTarget::CookCache) && bAllOk;
 				}
 			}
 			FEditorShaderStableInfo* StableArchive = EditorShaderStableInfo[SPlatform];
@@ -1656,7 +1669,7 @@ public:
 			{
 				// Stable shader info is not saved per-chunk (it is not needed at runtime), so save it always
 				FString SCLCSVPath;
-				bOk &= StableArchive->SaveToDisk(MetaOutputDir, SCLCSVPath);
+				bAllOk = StableArchive->SaveToDisk(MetaOutputDir, SCLCSVPath) && bAllOk;
 				
 				// Only add output files if they were actually written to disk (if there were no shaders in the library it is not a failure).
 				if (!SCLCSVPath.IsEmpty())
@@ -1666,12 +1679,14 @@ public:
 			}
 		}
 
-		return bOk;
+		return bAllOk;
 	}
 
 	bool SaveShaderCodeChunk(int32 ChunkId, const TSet<FName>& InPackagesInChunk, const TArray<FName>& ShaderFormats,
 		const FString& SandboxDestinationPath, const FString& SandboxMetadataPath, TArray<FString>& OutChunkFilenames)
 	{
+		using namespace UE::ShaderLibrary::Private;
+
 		bool bOk = ShaderFormats.Num() > 0;
 
 		FScopeLock ScopeLock(&ShaderCodeCS);
@@ -1693,7 +1708,7 @@ public:
 				break;
 			}
 
-			FEditorShaderCodeArchive* PerChunkArchive = OrginalCodeArchive->CreateChunk(ChunkId, InPackagesInChunk);
+			TUniquePtr<FEditorShaderCodeArchive> PerChunkArchive = OrginalCodeArchive->CreateChunk(ChunkId, InPackagesInChunk);
 			if (!PerChunkArchive)
 			{
 				bOk = false;
@@ -1706,7 +1721,8 @@ public:
 
 				// always save shaders in our format even if the platform will use native one. This is needed for iterative cooks (Launch On et al)
 				// to reload previously cooked shaders
-				bOk = PerChunkArchive->SaveToDisk(SandboxDestinationPath, SandboxMetadataPath, false, &OutChunkFilenames) && bOk;
+				bOk = PerChunkArchive->SaveToDisk(SandboxDestinationPath, SandboxMetadataPath,
+					ESaveToDiskTarget::Staging, &OutChunkFilenames) && bOk;
 
 				bool bShouldWriteInNativeFormat = bOk && bNativeFormat && PerChunkArchive->GetFormat()->SupportsShaderArchives();
 				if (bShouldWriteInNativeFormat)
@@ -1783,9 +1799,32 @@ public:
 
 	void DumpShaderTypeStats(const FString& DebugInfoDir, const FString& MetaDataDir)
 	{
-		int32 PlatformId = 0;
-		for (const FShaderCodeStats& PlatformCodeStats : EditorShaderCodeStats)
+		// Returns true if the specified shader type is referenced by any asset for staging
+		auto IsShaderTypeReferencedByStaging = [this](int32 PlatformId, uint64 InShaderTypeHash) -> bool
+			{
+				bool bOutIsReferencedByStaging = false;
+				if (FEditorShaderCodeArchive* ShaderArchive = this->EditorShaderCodeArchive[PlatformId])
+				{
+					ShaderArchive->ForEachAssetReferencingShaderType(
+						InShaderTypeHash,
+						[&bOutIsReferencedByStaging](FName AssetName, const FSerializedShaderArchive::FShaderMapAssetAssociations::FAssociatedAssetData& AssetData) -> bool
+						{
+							if (AssetData.bReferencedByStaging)
+							{
+								// Mark shader type as referenced and stop iterating through further assets
+								bOutIsReferencedByStaging = true;
+								return false;
+							}
+							return true;
+						}
+					);
+				}
+				return bOutIsReferencedByStaging;
+			};
+
+		for (int32 PlatformId = 0; PlatformId < EShaderPlatform::SP_NumPlatforms; ++PlatformId)
 		{
+			const FShaderCodeStats& PlatformCodeStats = EditorShaderCodeStats[PlatformId];
 			if (PlatformCodeStats.NumShaderMaps > 0)
 			{
 				const FName PlatformFName = FGenericDataDrivenShaderPlatformInfo::GetName((EShaderPlatform)PlatformId);
@@ -1794,10 +1833,18 @@ public:
 				TMap<const FShaderType*, FShaderCodeStats::FPerTypeStats> CountersByTypeName;
 				for (const TPair<uint64, FShaderCodeStats::FPerTypeStats>& Pair : PlatformCodeStats.ShaderTypeStats)
 				{
-					const FShaderType* ShaderType = FindShaderTypeByName(FHashedName(Pair.Key));
-					checkf(ShaderType != nullptr, TEXT("Shader library contains a reference to an FShaderType with hash %llu which does not exist.\n"
-												       "If it has been removed or renamed, please bump CookIncrementalVersion to force a rebuild"), Pair.Key);
-					CountersByTypeName.Add(ShaderType, Pair.Value);
+					if (const FShaderType* ShaderType = FindShaderTypeByName(FHashedName(Pair.Key)))
+					{
+						CountersByTypeName.Add(ShaderType, Pair.Value);
+					}
+					else
+					{
+						// This error needs to be suppressed for data used by ShaderMaps or Shaders
+						// that are not referenced by any assets that have bReferencedByStaging.
+						checkf(!IsShaderTypeReferencedByStaging(PlatformId, Pair.Key),
+							TEXT("Shader library contains a reference to an FShaderType with hash %llu which does not exist.\n")
+							TEXT("If it has been removed or renamed, please bump CookIncrementalVersion to force a rebuild"), Pair.Key);
+					}
 				}
 				
 				// sort first by the type of shadertype, then by the name (so all global, material, etc. shaders are grouped together in the CSV)
@@ -1853,7 +1900,6 @@ public:
 					UE_LOG(LogShaderLibrary, Warning, TEXT("Failed to copy from '%s' to '%s'"), *Filename, *MetaPath);
 				}
 			}
-			PlatformId++;
 		}
 	}
 #endif // WITH_EDITOR
@@ -2413,7 +2459,7 @@ bool FShaderLibraryCooker::CreatePatchLibrary(TArray<FString> const& OldMetaData
 }
 
 void FShaderLibraryCooker::FinishPopulateShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name,
-	FString const& SandboxDestinationPath, FString const& SandboxMetadataPath)
+	FString const& SandboxDestinationPath, FString const& SandboxMetadataPath, bool bInitializeReferenceTracking)
 {
 	const FString& ShaderCodeDir = SandboxDestinationPath;
 	const FString& MetaDataPath = SandboxMetadataPath;
@@ -2426,7 +2472,7 @@ void FShaderLibraryCooker::FinishPopulateShaderLibrary(const ITargetPlatform* Ta
 	TargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
 	if (ShaderFormats.Num() > 0)
 	{
-		FShaderLibrariesCollection::Impl->FinishPopulateShaderCode(ShaderCodeDir, MetaDataPath, ShaderFormats);
+		FShaderLibrariesCollection::Impl->FinishPopulateShaderCode(ShaderCodeDir, MetaDataPath, ShaderFormats, bInitializeReferenceTracking);
 	}
 }
 
@@ -2452,6 +2498,8 @@ void FShaderLibraryCooker::PruneShaderLibrary(const ITargetPlatform* TargetPlatf
 
 bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedMetadataDirs, const FString& OutputDir, TArray<FString>& OutWrittenFiles)
 {
+	using namespace UE::ShaderLibrary::Private;
+
 	OutWrittenFiles.Empty();
 
 	bool bNeedsDeterministicOrder = false;
@@ -2529,7 +2577,8 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 	for (TPair<FString, TPair<FEditorShaderCodeArchive, FShaderCodeStats>>& ShaderCodeArchivePair : ShaderCodeArchives)
 	{
 		TArray<FString> CreatedFiles;
-		if (ShaderCodeArchivePair.Value.Key.SaveToDisk(OutShaderCodeDir, TEXT(""), false, &CreatedFiles))
+		if (ShaderCodeArchivePair.Value.Key.SaveToDisk(OutShaderCodeDir, TEXT(""),
+			ESaveToDiskTarget::Staging, &CreatedFiles))
 		{
 			OutWrittenFiles.Append(MoveTemp(CreatedFiles));
 		}
@@ -2539,7 +2588,8 @@ bool FShaderLibraryCooker::MergeShaderCodeArchive(const TArray<FString>& CookedM
 			bSuccess = false;
 		}
 		CreatedFiles.Reset();
-		if (ShaderCodeArchivePair.Value.Key.SaveToDisk(OutContentDir, TEXT(""), false, &CreatedFiles))
+		if (ShaderCodeArchivePair.Value.Key.SaveToDisk(OutContentDir, TEXT(""),
+			ESaveToDiskTarget::Staging, &CreatedFiles))
 		{
 			OutWrittenFiles.Append(MoveTemp(CreatedFiles));
 		}
