@@ -11,6 +11,8 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "SkeletalMeshAttributes.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "Components/SkeletalMeshComponent.h"
 
 UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsset(
 	const FSkeletalMeshAssetOptions& Options,
@@ -18,6 +20,11 @@ UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsse
 	)
 {
 	const FString NewObjectName = FPackageName::GetLongPackageAssetName(Options.NewAssetPath);
+
+	if (!ensure(Options.Skeleton))
+	{
+		return ECreateSkeletalMeshResult::InvalidSkeleton;
+	}
 
 	UPackage* UsePackage;
 	if (Options.UsePackage != nullptr)
@@ -33,16 +40,52 @@ UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsse
 		return ECreateSkeletalMeshResult::InvalidPackage;
 	}
 
-	constexpr EObjectFlags UseFlags = RF_Public | RF_Standalone;
-	USkeletalMesh* NewSkeletalMesh = NewObject<USkeletalMesh>(UsePackage, FName(*NewObjectName), UseFlags);
-	if (ensure(NewSkeletalMesh != nullptr) == false)
-	{
-		return ECreateSkeletalMeshResult::UnknownError;
-	}
+	UsePackage->FullyLoad();
 
-	if (!ensure(Options.Skeleton))
+	USkeletalMesh* NewSkeletalMesh = nullptr;
+
+	// Avoid creating new skeletal mesh every time as this can crash. Instead, first
+	// try to find an existing skeletal mesh for the given package and object name.
+	USkeletalMesh* ExistingSkelMesh = LoadObject<USkeletalMesh>(UsePackage, *NewObjectName, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	bool bSkelMeshUpdate = false;
+	constexpr EObjectFlags UseFlags = RF_Public | RF_Standalone;
+
+	if (ExistingSkelMesh)
 	{
-		return ECreateSkeletalMeshResult::InvalidSkeleton;
+		bSkelMeshUpdate = true;
+		NewSkeletalMesh = ExistingSkelMesh;
+
+		NewSkeletalMesh->PreEditChange(nullptr);
+
+		if (!NewSkeletalMesh->GetMorphTargets().IsEmpty())
+		{
+			NewSkeletalMesh->UnregisterAllMorphTarget();
+		}
+
+		FSkeletalMeshModel* ImportedResource = NewSkeletalMesh->GetImportedModel();
+		ImportedResource->EmptyOriginalReductionSourceMeshData();
+		ImportedResource->LODModels.Empty();
+
+		NewSkeletalMesh->SetNumSourceModels(0);
+		NewSkeletalMesh->GetMaterials().Empty();
+		NewSkeletalMesh->GetRefSkeleton().Empty();
+		NewSkeletalMesh->SetSkeleton(nullptr);
+		NewSkeletalMesh->SetPhysicsAsset(nullptr);
+
+		NewSkeletalMesh->ReleaseResources();
+		NewSkeletalMesh->InvalidateDeriveDataCacheGUID();
+
+		// Make sure that we create non-transient, standalone assets
+		NewSkeletalMesh->ClearFlags(RF_Transient);
+		NewSkeletalMesh->SetFlags(UseFlags);
+	}
+	else
+	{
+		NewSkeletalMesh = NewObject<USkeletalMesh>(UsePackage, FName(*NewObjectName), UseFlags);
+		if (ensure(NewSkeletalMesh != nullptr) == false)
+		{
+			return ECreateSkeletalMeshResult::UnknownError;
+		}
 	}
 
 	const int32 UseNumSourceModels = FMath::Max(1, Options.NumSourceModels);
@@ -124,7 +167,20 @@ UE::AssetUtils::ECreateSkeletalMeshResult UE::AssetUtils::CreateSkeletalMeshAsse
 	{
 		Options.Skeleton->SetPreviewMesh(NewSkeletalMesh);
 	}
-	
+
+	if (bSkelMeshUpdate)
+	{
+		// Force materials to update in the asset editor, if opened
+		for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+		{
+			USkeletalMeshComponent* Component = *It;
+			if (Component && Component->GetSkeletalMeshAsset() == NewSkeletalMesh)
+			{
+				Component->MarkRenderStateDirty();
+			}
+		}
+	}
+
 	ResultsOut.SkeletalMesh = NewSkeletalMesh;
 	return ECreateSkeletalMeshResult::Ok;
 }
