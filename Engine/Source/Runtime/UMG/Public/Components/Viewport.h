@@ -239,6 +239,13 @@ class UViewport : public UContentWidget
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter, Setter, Category = Appearance)
 	FLinearColor BackgroundColor;
 
+	/**
+	 * True = WorldType in the new viewport will be set to "EditorPreview". This is advised when spawning a UMG viewport for Editor Tooling
+	 * as the default World is WorldType=GamePreview and can cause unneeded subsystems to respond to the creation of the new UWorld.
+	 */
+	UPROPERTY(EditAnywhere, Category = "World")
+	bool bIsEditorPreview = false;
+
 	UFUNCTION(BlueprintCallable, Category="Viewport")
 	UMG_API UWorld* GetViewportWorld() const;
 
