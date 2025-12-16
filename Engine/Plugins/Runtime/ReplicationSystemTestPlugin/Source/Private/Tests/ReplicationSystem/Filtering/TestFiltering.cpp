@@ -2,6 +2,9 @@
 
 #include "NetworkAutomationTest.h"
 #include "NetworkAutomationTestMacros.h"
+
+#include "UObject/CoreNetTypes.h"
+
 #include "Iris/IrisConstants.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
@@ -3020,9 +3023,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, TestIsRelevantForConnection)
 	UReplicatedTestObject* ServerObject = Server->CreateObject(0, 0);
 
 	// Send and deliver packets
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, DeliverPacket);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({ Client });
 
 	UE_NET_ASSERT_TRUE(Server->ReplicationSystem->IsRelevantForConnection(ServerObject->NetRefHandle, Client->ConnectionIdOnServer));
 
@@ -3033,9 +3034,7 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, TestIsRelevantForConnection)
 	Server->ReplicationSystem->SetFilter(ServerObject->NetRefHandle, ToOwnerFilterHandle);
 
 	// Send and deliver packets
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, DeliverPacket);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({ Client });
 
 	UE_NET_ASSERT_FALSE(Server->ReplicationSystem->IsRelevantForConnection(ServerObject->NetRefHandle, Client->ConnectionIdOnServer));
 
@@ -3046,22 +3045,58 @@ UE_NET_TEST_FIXTURE(FTestFilteringFixture, TestIsRelevantForConnection)
 	Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, Client->ConnectionIdOnServer);
 
 	// Send and deliver packets
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, DeliverPacket);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({ Client });
 
 	UE_NET_ASSERT_TRUE(Server->ReplicationSystem->IsRelevantForConnection(ServerObject->NetRefHandle, Client->ConnectionIdOnServer));
 
 	// The object should have been created again
 	UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerObject->NetRefHandle), nullptr);
+	
+
+	// Test Subobjects
+	{
+		// Test a normal subobject
+		UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle);
+
+		Server->UpdateAndSend({ Client });
+
+		UE_NET_ASSERT_TRUE(Server->ReplicationSystem->IsRelevantForConnection(ServerSubObject->NetRefHandle, Client->ConnectionIdOnServer));
+
+		// Object should now exist on client
+		UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	}
+
+	// Test a normal subobject
+	{
+		UReplicatedTestObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle);
+
+		Server->UpdateAndSend({ Client });
+
+		UE_NET_ASSERT_TRUE(Server->ReplicationSystem->IsRelevantForConnection(ServerSubObject->NetRefHandle, Client->ConnectionIdOnServer));
+
+		// Object should now exist on client
+		UE_NET_ASSERT_NE(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+	}
+
+	// Test a subobject set to COND_Never
+	{
+		UReplicatedTestObject* ServerSubObjectNever = Server->CreateSubObject(ServerObject->NetRefHandle);
+
+		Server->ReplicationBridge->SetSubObjectNetCondition(ServerSubObjectNever->NetRefHandle, COND_Never);
+
+		Server->UpdateAndSend({ Client });
+
+		UE_NET_ASSERT_FALSE(Server->ReplicationSystem->IsRelevantForConnection(ServerSubObjectNever->NetRefHandle, Client->ConnectionIdOnServer));
+
+		// Object should never exist on client
+		UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObjectNever->NetRefHandle), nullptr);
+	}
 
 	// Finally, remove the owning connection
 	Server->ReplicationSystem->SetOwningNetConnection(ServerObject->NetRefHandle, 0);
 
 	// Send and deliver packets
-	Server->NetUpdate();
-	Server->SendAndDeliverTo(Client, DeliverPacket);
-	Server->PostSendUpdate();
+	Server->UpdateAndSend({ Client });
 
 	UE_NET_ASSERT_FALSE(Server->ReplicationSystem->IsRelevantForConnection(ServerObject->NetRefHandle, Client->ConnectionIdOnServer));
 

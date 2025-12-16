@@ -281,6 +281,22 @@ bool FReplicationWriter::IsReplicationEnabled() const
 	return bReplicationEnabled;
 }
 
+bool FReplicationWriter::IsInReplicatingState(FInternalNetRefIndex ObjectInternalIndex) const
+{
+	if (!ReplicatedObjects.IsValidIndex(ObjectInternalIndex))
+	{
+		ensureMsgf(false, TEXT("Received invalid index: %u"), ObjectInternalIndex);
+		return false;
+	}
+
+	// We let InvalidInternalIndex be accessed because it has an object state too.
+	const FReplicationInfo& Info = GetReplicationInfo(ObjectInternalIndex);
+	const EReplicatedObjectState CurrentState = Info.GetState();
+	
+	// We consider an object to be relevant while it's creation data is in flight and before we sent destruction data.
+	return CurrentState >= EReplicatedObjectState::WaitOnCreateConfirmation && CurrentState <= EReplicatedObjectState::WaitOnFlush;
+}
+
 // $IRIS TODO : May need to introduce queue and send behaviors. For example one may want to send only with object.
 // One may not want to send unless the object is replicated very soon etc.
 bool FReplicationWriter::QueueNetObjectAttachments(FInternalNetRefIndex OwnerInternalIndex, FInternalNetRefIndex SubObjectInternalIndex, TArrayView<const TRefCountPtr<FNetBlob>> InAttachments, ENetObjectAttachmentSendPolicyFlags SendFlags)

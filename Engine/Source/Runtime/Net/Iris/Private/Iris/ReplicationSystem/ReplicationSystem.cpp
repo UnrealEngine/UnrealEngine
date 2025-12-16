@@ -1386,7 +1386,7 @@ bool UReplicationSystem::IsRelevantForConnection(FNetRefHandle Handle, uint32 Co
 	using namespace UE::Net::Private;
 
 	const FReplicationConnections& Connections = Impl->ReplicationSystemInternal.GetConnections();
-	if (!ensureMsgf(Connections.IsValidConnection(ConnectionId), TEXT("Invalid ConnectionId %u passed to UReplicationSystem::GetDataStream."), ConnectionId))
+	if (!ensureMsgf(Connections.IsValidConnection(ConnectionId), TEXT("Invalid ConnectionId %u passed to UReplicationSystem::IsRelevantForConnection."), ConnectionId))
 	{
 		return false;
 	}
@@ -1399,9 +1399,11 @@ bool UReplicationSystem::IsRelevantForConnection(FNetRefHandle Handle, uint32 Co
 	}
 
 	const FReplicationFiltering& Filtering = Impl->ReplicationSystemInternal.GetFiltering();
-	const  FNetBitArrayView ObjectsInScope = Filtering.GetRelevantObjectsInScope(ConnectionId);
+	const FNetBitArrayView ObjectsInScope = Filtering.GetRelevantObjectsInScope(ConnectionId);
 
-	return ObjectsInScope.GetNumBits() > ObjectInternalIndex ? ObjectsInScope.IsBitSet(ObjectInternalIndex) : false;
+	const FReplicationConnection* Connection = Connections.GetConnection(ConnectionId);
+
+	return ObjectsInScope.GetNumBits() > ObjectInternalIndex ? (ObjectsInScope.IsBitSet(ObjectInternalIndex) && Connection->ReplicationWriter->IsInReplicatingState(ObjectInternalIndex)) : false;
 }
 
 void UReplicationSystem::CloseDataStream(uint32 ConnectionId, FName Name)

@@ -864,19 +864,22 @@ FReplicationConditionals::FConditionalsMask FReplicationConditionals::GetLifetim
 	}
 
 	ConditionalsMask.SetConditionEnabled(COND_None, true);
-	ConditionalsMask.SetConditionEnabled(COND_Custom, true);
-	ConditionalsMask.SetConditionEnabled(COND_Dynamic, true);
+	ConditionalsMask.SetConditionEnabled(COND_InitialOnly, bIsInitialState);
 	ConditionalsMask.SetConditionEnabled(COND_OwnerOnly, bIsReplicatingToOwner);
 	ConditionalsMask.SetConditionEnabled(COND_SkipOwner, !bIsReplicatingToOwner);
 	ConditionalsMask.SetConditionEnabled(COND_SimulatedOnly, bRoleSimulated);
 	ConditionalsMask.SetConditionEnabled(COND_AutonomousOnly, bRoleAutonomous);
 	ConditionalsMask.SetConditionEnabled(COND_SimulatedOrPhysics, bRoleSimulated | bRepPhysics);
-	ConditionalsMask.SetConditionEnabled(COND_InitialOnly, bIsInitialState);
 	ConditionalsMask.SetConditionEnabled(COND_InitialOrOwner, bIsReplicatingToOwner | bIsInitialState);
+	ConditionalsMask.SetConditionEnabled(COND_Custom, true);
 	ConditionalsMask.SetConditionEnabled(COND_ReplayOrOwner, bIsReplicatingToOwner);
+	//ConditionalsMask.SetConditionEnabled(COND_ReplayOnly, Not support yet);
 	ConditionalsMask.SetConditionEnabled(COND_SimulatedOnlyNoReplay, bRoleSimulated);
 	ConditionalsMask.SetConditionEnabled(COND_SimulatedOrPhysicsNoReplay, bRoleSimulated | bRepPhysics);
 	ConditionalsMask.SetConditionEnabled(COND_SkipReplay, true);
+	ConditionalsMask.SetConditionEnabled(COND_Dynamic, true);
+	//ConditionalsMask.SetConditionEnabled(COND_Never, false); Ctor sets its false by default
+	//ConditionalsMask.SetConditionEnabled(COND_NetGroup, Not Known); NetGroup is evaluated in FReplicationConditionals::GetChildSubObjectsToReplicate
 	
 	return ConditionalsMask;
 }

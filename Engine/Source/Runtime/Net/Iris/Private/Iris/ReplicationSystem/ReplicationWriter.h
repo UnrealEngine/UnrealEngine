@@ -198,6 +198,9 @@ public:
 	void SetReplicationEnabled(bool bInReplicationEnabled);
 	bool IsReplicationEnabled() const;
 
+	/** Is the object in a state where we can send data about it. It will be false when the object is about to be destroyed or we are waiting for destroy confirmation. */
+	bool IsInReplicatingState(FInternalNetRefIndex ObjectInternalIndex) const;
+
 	void SetNetExports(FNetExports& InNetExports);
 
 	// Attachments
