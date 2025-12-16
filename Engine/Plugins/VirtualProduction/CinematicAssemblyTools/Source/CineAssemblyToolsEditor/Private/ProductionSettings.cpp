@@ -256,7 +256,7 @@ void UProductionSettings::CacheProjectDefaults()
 	ProjectDefaultStartTime = MovieSceneToolsSettings->DefaultStartTime;
 
 	// Cache any registered default asset names for asset classes that could be overridden by the production settings
-	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 	TArray<UFactory*> Factories = AssetTools.GetNewAssetFactories();
 	for (UFactory* Factory : Factories)
 	{
