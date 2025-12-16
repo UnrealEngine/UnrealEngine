@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -17,6 +17,7 @@
     <None Remove="Properties\AssemblyInfo.cs~RF273305d.TMP" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
     <ProjectReference Include="..\CsvStats\CsvStats.csproj" />
     <ProjectReference Include="..\CsvToSvgLib\CsvToSvgLib.csproj" />
   </ItemGroup>

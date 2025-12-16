@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.263.0";
+        private static string VersionString = "4.264.0";
 
         public static string Get() { return VersionString; }
     };
@@ -211,6 +211,7 @@ namespace PerfReportTool
 			"  -summaryTableToJsonFileStream : use a file stream to write Json. Experimental but can avoid OOMs\n" +
 			"  -summaryTableToJsonNoIndent : don't indent json output files\n" +
 			"  -jsonToPrcs <json filename> : write PRCs. PRC files will be written to -summaryTableCache folder\n" +
+			"  -summaryTableToJsonTelemetry : publish the json summary as a telemetry event. Requries -summaryTableToJson.\n" +
 			"\n" +
 			"Performance args for bulk mode:\n" +
 			"  -precacheCount <n> : number of CSV files to precache in the lookahead cache (0 for no precache)\n" +
@@ -447,6 +448,14 @@ namespace PerfReportTool
 			// If we're outputting row data to json, create the dict
 			SummaryTableDataJsonWriteHelper summaryTableJsonHelper = null;
 			string summaryJsonOutPath = GetArg("summaryTableToJson", null);
+			bool summaryTableJsonTelemetry = GetBoolArg("summaryTableToJsonTelemetry");
+
+			if(summaryTableJsonTelemetry && summaryJsonOutPath == null)
+			{
+				Console.WriteLine("-summaryTableToJsonTelemetry was specified, but not -summaryTableToJson. No telemetry will be emitted as json generation is a requirement.");
+				summaryTableJsonTelemetry = false;
+			}
+
 			if (summaryJsonOutPath != null)
 			{
 				summaryTableJsonHelper = new SummaryTableDataJsonWriteHelper(summaryJsonOutPath, 
@@ -719,7 +728,14 @@ namespace PerfReportTool
 								summaryTable.AddRowData(rowData, bReadAllStats, bShowHiddenStats);
 								if (summaryTableJsonHelper != null)
 								{
+
 									summaryTableJsonHelper.AddRowData(rowData);
+
+									// Emit telemetry if enabled
+									if(summaryTableJsonTelemetry)
+									{
+										Telemetry.EnqueuePostSummaryTableMetricEvent(rowData);
+									}
 								}
 							}
 							perfLog.LogTiming("  AddRowData");
@@ -749,6 +765,13 @@ namespace PerfReportTool
 			{
 				summaryTableJsonHelper.WriteToJson(GetBoolArg("summaryTableToJsonFileStream"));
 				perfLog.LogTiming("WriteSummaryDataJson");
+
+				if (summaryTableJsonTelemetry)
+				{
+					Telemetry.Flush();
+					Telemetry.Dispose();
+				}
+
 				if (GetBoolArg("summaryTableToJsonFastMode"))
 				{
 					perfLog.LogTotalTiming();
@@ -2401,4 +2424,3 @@ namespace PerfReportTool
 		}
 	}
 }
-
