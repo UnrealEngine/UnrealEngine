@@ -16,6 +16,9 @@
 #include "Dataflow/DataflowSkeletonAssetTerminalNode.h"
 #include "Dataflow/DataflowTextureToAttributeNode.h"
 #include "Dataflow/DataflowVertexColorToAttributeNode.h"
+#include "Dataflow/DataflowValueSamplerToAttributeNode.h"
+#include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
+#include "Dataflow/SamplerNodes/DataflowGradientSamplerNode.h"
 
 #define LOCTEXT_NAMESPACE "DataflowNodes"
 
@@ -47,12 +50,17 @@ const FName FGeometryCollectionAddScalarVertexPropertyCallbacks::Name = FName("F
 
 void IDataflowNodesPlugin::StartupModule()
 {
+	UE::Dataflow::RegisterValueSamplerTypes();
+
 	UE::Dataflow::RegisterSkeletalMeshNodes();
 	UE::Dataflow::RegisterStaticMeshNodes();
 	UE::Dataflow::RegisterSelectionNodes();
 	UE::Dataflow::RegisterContextOverridesNodes();
 	UE::Dataflow::RegisterTextureToAttributeNodes();
 	UE::Dataflow::RegisterVertexColorToAttributeNodes();
+	UE::Dataflow::RegisterValueSamplerToAttributeNodes();
+	UE::Dataflow::RegisterGradientValueSamplerNodes();
+
 	UE::Dataflow::DataflowCollectionAttributeKeyNodes();
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionAddScalarVertexPropertyNode);
 	DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FDataflowCollectionEditSkinWeightsNode);
