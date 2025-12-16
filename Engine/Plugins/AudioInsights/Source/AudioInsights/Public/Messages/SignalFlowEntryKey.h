@@ -7,13 +7,19 @@
 
 namespace UE::Audio::Insights
 {
-	enum class ESignalFlowEntryType : uint8
+	// Which render stage does this node belong to.
+	// This enum is in the order the render stages occur - from root to audio device
+	enum class ESignalFlowEntryType : int32
 	{
-		OwnerObject,
+		OwnerObject = 0,
 		SoundSource,
 		AudioBus,
 		Submix,
-		AudioDevice
+		AudioDevice,
+
+		///
+		InvalidLow = TNumericLimits<int32>::Lowest(),
+		InvalidMax = TNumericLimits<int32>::Max()
 	};
 
 	struct FSignalFlowEntryKey
@@ -27,7 +33,7 @@ namespace UE::Audio::Insights
 
 		friend uint32 GetTypeHash(const FSignalFlowEntryKey& Key)
 		{
-			return HashCombine(GetTypeHash(static_cast<uint32>(Key.EntryType)), GetTypeHash(Key.EntryID));
+			return HashCombine(GetTypeHash(static_cast<int32>(Key.EntryType)), GetTypeHash(Key.EntryID));
 		}
 
 		bool operator==(const FSignalFlowEntryKey& InOther) const
@@ -38,7 +44,7 @@ namespace UE::Audio::Insights
 		bool operator<(const FSignalFlowEntryKey& InOther) const
 		{
 			return EntryType == InOther.EntryType ? EntryID < InOther.EntryID 
-												  : static_cast<uint32>(EntryType) < static_cast<uint32>(InOther.EntryType);
+												  : static_cast<int32>(EntryType) < static_cast<int32>(InOther.EntryType);
 		}
 
 		ESignalFlowEntryType EntryType = ESignalFlowEntryType::SoundSource;
