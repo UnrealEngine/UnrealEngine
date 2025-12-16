@@ -433,7 +433,7 @@ int32 UCONodeCopySkeletalMeshSection::GetImageUVLayout(int32 ImageIndex) const
 	}
 	else
 	{
-		return UCustomizableObjectNodeMaterialPinDataImage::UV_LAYOUT_IGNORE;
+		return UCONodeSkeletalMeshSectionPinDataImage::UV_LAYOUT_IGNORE;
 	}
 }
 

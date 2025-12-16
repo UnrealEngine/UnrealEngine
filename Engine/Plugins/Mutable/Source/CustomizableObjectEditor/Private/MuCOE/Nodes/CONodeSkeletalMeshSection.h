@@ -258,7 +258,7 @@ private:
 
 /** Additional data for a Material Texture Parameter pin. */
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterialPinDataImage : public UCONodeSkeletalMeshSectionPinDataParameter
+class UCONodeSkeletalMeshSectionPinDataImage : public UCONodeSkeletalMeshSectionPinDataParameter
 {
 	GENERATED_BODY()
 
@@ -316,7 +316,7 @@ private:
 
 /** Additional data for a Material Vector Parameter pin. */
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterialPinDataVector : public UCONodeSkeletalMeshSectionPinDataParameter
+class UCONodeSkeletalMeshSectionPinDataVector : public UCONodeSkeletalMeshSectionPinDataParameter
 {
 	GENERATED_BODY()
 };
@@ -324,7 +324,7 @@ class UCustomizableObjectNodeMaterialPinDataVector : public UCONodeSkeletalMeshS
 
 /** Additional data for a Material Float Parameter pin. */
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterialPinDataScalar : public UCONodeSkeletalMeshSectionPinDataParameter
+class UCONodeSkeletalMeshSectionPinDataScalar : public UCONodeSkeletalMeshSectionPinDataParameter
 {
 	GENERATED_BODY()
 };

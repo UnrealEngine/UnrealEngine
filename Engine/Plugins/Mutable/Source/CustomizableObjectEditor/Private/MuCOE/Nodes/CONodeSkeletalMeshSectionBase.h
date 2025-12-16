@@ -8,6 +8,7 @@
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
+enum class EMaterialParameterType : uint8;
 class UCustomizableObjectLayout;
 class UCONodeSkeletalMeshSection;
 class UEdGraphPin;
@@ -56,7 +57,7 @@ public:
 	GENERATED_BODY()
 	
 	// Own interface
-	virtual const UCONodeSkeletalMeshSection* GetMaterialNode() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetMaterialNode, return {}; );
+	virtual const UCONodeSkeletalMeshSection* GetMaterialNode() const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetMaterialNode, return {}; );
 
 	UCONodeSkeletalMeshSection* GetMaterialNode()
 	{
@@ -67,56 +68,56 @@ public:
 	// Max LOD to propagate this section to, when using automatic LODs.
 	UE_API int32 GetMeshSectionMaxLOD() const;
 
-	virtual TArray<UCustomizableObjectLayout*> GetLayouts() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetLayouts, return {}; );
+	virtual TArray<UCustomizableObjectLayout*> GetLayouts() const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetLayouts, return {}; );
 	
-	virtual UMaterialInterface* GetMaterial() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetMaterial, return {}; );
+	virtual UMaterialInterface* GetMaterial() const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetMaterial, return {}; );
 	
-	virtual UEdGraphPin* GetMeshPin() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetMeshPin, return {}; );
+	virtual UEdGraphPin* GetMeshPin() const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetMeshPin, return {}; );
 
-	virtual UEdGraphPin* GetMaterialAssetPin() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetMaterialAssetPin, return {}; );
+	virtual UEdGraphPin* GetMaterialAssetPin() const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetMaterialAssetPin, return {}; );
 
-	virtual UEdGraphPin* GetEnableTagsPin() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetMaterialAssetPin, return {}; );
+	virtual UEdGraphPin* GetEnableTagsPin() const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetMaterialAssetPin, return {}; );
 	
 	/** Returns the number of Material Parameters. */
-	virtual int32 GetNumParameters(EMaterialParameterType Type) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetNumParameters, return {}; );
+	virtual int32 GetNumParameters(EMaterialParameterType Type) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetNumParameters, return {}; );
 
 	/** Returns the Material Parameter id.
 	 *
 	 * @param ParameterIndex Have to be valid. */
-	virtual FNodeMaterialParameterId GetParameterId(EMaterialParameterType Type, int32 ParameterIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetParameterId, return {}; );
+	virtual FNodeMaterialParameterId GetParameterId(EMaterialParameterType Type, int32 ParameterIndex) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetParameterId, return {}; );
 	
 	/** Returns the Material Parameter name.
 	 *
 	 * @param ParameterIndex Have to be valid. */
-	virtual FName GetParameterName(EMaterialParameterType Type, int32 ParameterIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetParameterName, return {}; );
+	virtual FName GetParameterName(EMaterialParameterType Type, int32 ParameterIndex) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetParameterName, return {}; );
 	
 	/** Get the Material Parameter layer index.
 	 *
 	 * @param ParameterIndex Have to be valid.
 	 * @returns INDEX_NONE for global parameters. */
-	virtual int32 GetParameterLayerIndex(EMaterialParameterType Type, int32 ParameterIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetParameterLayerIndex, return {}; );
+	virtual int32 GetParameterLayerIndex(EMaterialParameterType Type, int32 ParameterIndex) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetParameterLayerIndex, return {}; );
 	
 	/** Get the Material Parameter layer name.
 	 *
 	 * @param ParameterIndex Have to be valid. */
-	virtual FText GetParameterLayerName(EMaterialParameterType Type, int32 ParameterIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetParameterLayerName, return {}; );
+	virtual FText GetParameterLayerName(EMaterialParameterType Type, int32 ParameterIndex) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetParameterLayerName, return {}; );
 
 	/** Returns true if the Material contains the given Material Parameter. */
-	virtual bool HasParameter(const FNodeMaterialParameterId& ParameterId) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::HasParameter, return {}; );
+	virtual bool HasParameter(const FNodeMaterialParameterId& ParameterId) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::HasParameter, return {}; );
 	
 	/** Get the pin for the given Material Parameter.
 	 * Not all parameters have pins.
 	 *
 	 * @param ParameterIndex Material Parameter id.
 	 * @return Can return nullptr. */
-	virtual const UEdGraphPin* GetParameterPin(EMaterialParameterType Type, int32 ParameterIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetMaterialNode, return {}; );
+	virtual const UEdGraphPin* GetParameterPin(EMaterialParameterType Type, int32 ParameterIndex) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetMaterialNode, return {}; );
 
 	/** Get the pin for the given Material Parameter.
 	 * Not all parameters have pins.
 	 *
 	 * @param ParameterId Material Parameter id.
 	 * @return Can return nullptr. */
-	virtual UEdGraphPin* GetParameterPin(const FNodeMaterialParameterId& ParameterId) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetParameterPin, return {}; );
+	virtual UEdGraphPin* GetParameterPin(const FNodeMaterialParameterId& ParameterId) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetParameterPin, return {}; );
 	
 	// --------------------
 	// IMAGES PARAMETERS
@@ -125,35 +126,35 @@ public:
 	/** Returns true if the Material Texture Parameter goes through Mutable.
 	 *
 	 * @param ImageIndex Have to be valid. */
-	virtual bool IsImageMutableMode(int32 ImageIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::IsImageMutableMode, return {}; );
+	virtual bool IsImageMutableMode(int32 ImageIndex) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::IsImageMutableMode, return {}; );
 
 	/** Given an Image pin, returns true if the Material Texture Parameter goes through Mutable. */
-	virtual bool IsImageMutableMode(const UEdGraphPin& Pin) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::IsImageMutableMode, return {}; );
+	virtual bool IsImageMutableMode(const UEdGraphPin& Pin) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::IsImageMutableMode, return {}; );
 	
 	/** Returns the reference texture assigned to a Material Texture Parameter.
 	 *
 	 * @param ImageIndex Have to be valid.
 	 * @return nullptr if it does not have one assigned. */
-	virtual UTexture2D* GetImageReferenceTexture(int32 ImageIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetImageReferenceTexture, return {}; );
+	virtual UTexture2D* GetImageReferenceTexture(int32 ImageIndex) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetImageReferenceTexture, return {}; );
 
 	/** Returns the Texture set in the Material Texture Parameter.
 	 *
 	 * @param ImageIndex Have to be valid. */
-	virtual UTexture2D* GetImageValue(int32 ImageIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetImageValue, return {}; );
+	virtual UTexture2D* GetImageValue(int32 ImageIndex) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetImageValue, return {}; );
 	
 	/** Get the Material Texture Parameter UV Index.
 	 *
 	 * @param ImageIndex Have to be valid.
 	 * @return Return -1 if the UV Index is set to Ignore. Return >= 0 for a valid UV Index.  */ 
-	virtual int32 GetImageUVLayout(int32 ImageIndex) const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetImageUVLayout, return {}; );
+	virtual int32 GetImageUVLayout(int32 ImageIndex) const PURE_VIRTUAL(UCONodeSkeletalMeshSection::GetImageUVLayout, return {}; );
 
 	// This method should be overridden in all derived classes
-	virtual UEdGraphPin* OutputPin() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::OutputPin, return {}; );
+	virtual UEdGraphPin* OutputPin() const PURE_VIRTUAL(UCONodeSkeletalMeshSection::OutputPin, return {}; );
 	
-	virtual FPostImagePinModeChangedDelegate* GetPostImagePinModeChangedDelegate() PURE_VIRTUAL(UCustomizableObjectNodeMaterial::OutputPin, return {}; );
+	virtual FPostImagePinModeChangedDelegate* GetPostImagePinModeChangedDelegate() PURE_VIRTUAL(UCONodeSkeletalMeshSection::OutputPin, return {}; );
 	
 	/** Return true if a Material Parameter has changed on which we had a pin connected or data saved. */
-	virtual bool RealMaterialDataHasChanged() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::OutputPin, return {}; );
+	virtual bool RealMaterialDataHasChanged() const PURE_VIRTUAL(UCONodeSkeletalMeshSection::OutputPin, return {}; );
 
 	// UEdGraphNode interface
 	UE_API virtual FLinearColor GetNodeTitleColor() const override;

@@ -222,14 +222,14 @@ int32 UCONodeMaterialModify::GetImagePinParameterUVIndex(const UEdGraphPin& Pin)
 	switch(TextureParameterPnData.UVLayoutMode)
 	{
 	case EMaterialModifyUVLayoutMode::Ignore:
-		return UCustomizableObjectNodeMaterialPinDataImage::UV_LAYOUT_IGNORE;
+		return UCONodeSkeletalMeshSectionPinDataImage::UV_LAYOUT_IGNORE;
 	case EMaterialModifyUVLayoutMode::Index:
 		return TextureParameterPnData.UVLayout;
 	default:
 		unimplemented();
 	}
 		
-	return UCustomizableObjectNodeMaterialPinDataImage::UV_LAYOUT_IGNORE;
+	return UCONodeSkeletalMeshSectionPinDataImage::UV_LAYOUT_IGNORE;
 }
 
 

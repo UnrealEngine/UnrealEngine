@@ -105,9 +105,9 @@ bool UCustomizableObjectNodeMaterialRemapPinsByName::HasSavedPinData(const UCust
 }
 
 
-bool UCustomizableObjectNodeMaterialPinDataImage::IsDefault() const
+bool UCONodeSkeletalMeshSectionPinDataImage::IsDefault() const
 {
-	const UCustomizableObjectNodeMaterialPinDataImage* Default = Cast<UCustomizableObjectNodeMaterialPinDataImage>(GetClass()->GetDefaultObject(false));
+	const UCONodeSkeletalMeshSectionPinDataImage* Default = Cast<UCONodeSkeletalMeshSectionPinDataImage>(GetClass()->GetDefaultObject(false));
 
 	return PinMode == Default->PinMode &&
 		UVLayoutMode == Default->UVLayoutMode &&
@@ -115,28 +115,28 @@ bool UCustomizableObjectNodeMaterialPinDataImage::IsDefault() const
 }
 
 
-EPinMode UCustomizableObjectNodeMaterialPinDataImage::GetPinMode() const
+EPinMode UCONodeSkeletalMeshSectionPinDataImage::GetPinMode() const
 {
 	return PinMode;
 }
 
 
-void UCustomizableObjectNodeMaterialPinDataImage::SetPinMode(const EPinMode InPinMode)
+void UCONodeSkeletalMeshSectionPinDataImage::SetPinMode(const EPinMode InPinMode)
 {
-	FObjectEditorUtils::SetPropertyValue(this, GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeMaterialPinDataImage, PinMode), InPinMode);
+	FObjectEditorUtils::SetPropertyValue(this, GET_MEMBER_NAME_CHECKED(UCONodeSkeletalMeshSectionPinDataImage, PinMode), InPinMode);
 	NodeMaterial->GetPostImagePinModeChangedDelegate()->Broadcast();
 }
 
 
-void UCustomizableObjectNodeMaterialPinDataImage::Init(UCONodeSkeletalMeshSection& InNodeMaterial)
+void UCONodeSkeletalMeshSectionPinDataImage::Init(UCONodeSkeletalMeshSection& InNodeMaterial)
 {
 	NodeMaterial = &InNodeMaterial;
 }
 
 
-void UCustomizableObjectNodeMaterialPinDataImage::Copy(const UCustomizableObjectNodePinData& Other)
+void UCONodeSkeletalMeshSectionPinDataImage::Copy(const UCustomizableObjectNodePinData& Other)
 {
-	if (const UCustomizableObjectNodeMaterialPinDataImage* PinDataOldPin = Cast<UCustomizableObjectNodeMaterialPinDataImage>(&Other))
+	if (const UCONodeSkeletalMeshSectionPinDataImage* PinDataOldPin = Cast<UCONodeSkeletalMeshSectionPinDataImage>(&Other))
 	{
 		PinMode = PinDataOldPin->PinMode;
 		UVLayoutMode = PinDataOldPin->UVLayoutMode;
@@ -205,7 +205,7 @@ FName UCONodeSkeletalMeshSection::GetImagePinMode(const EPinMode PinMode) const
 
 FName UCONodeSkeletalMeshSection::GetImagePinMode(const UEdGraphPin& Pin) const
 {
-	return GetImagePinMode(GetPinData<UCustomizableObjectNodeMaterialPinDataImage>(Pin).GetPinMode());
+	return GetImagePinMode(GetPinData<UCONodeSkeletalMeshSectionPinDataImage>(Pin).GetPinMode());
 }
 
 
@@ -269,13 +269,13 @@ FText EPinModeToText(const EPinMode PinMode)
 }
 
 
-void UCustomizableObjectNodeMaterialPinDataImage::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UCONodeSkeletalMeshSectionPinDataImage::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	if (const FProperty* PropertyThatChanged = PropertyChangedEvent.Property)
 	{
-		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeMaterialPinDataImage, PinMode))
+		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeSkeletalMeshSectionPinDataImage, PinMode))
 		{
 			NodeMaterial->UCustomizableObjectNode::ReconstructNode();
 		}
@@ -283,9 +283,9 @@ void UCustomizableObjectNodeMaterialPinDataImage::PostEditChangeProperty(FProper
 }
 
 
-bool UCustomizableObjectNodeMaterialPinDataImage::CanEditChange(const FProperty* InProperty) const
+bool UCONodeSkeletalMeshSectionPinDataImage::CanEditChange(const FProperty* InProperty) const
 {
-	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeMaterialPinDataImage, PinMode))
+	if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeSkeletalMeshSectionPinDataImage, PinMode))
 	{
 		return !NodeMaterial->GetPin(*this)->LinkedTo.Num();
 	}
@@ -294,7 +294,7 @@ bool UCustomizableObjectNodeMaterialPinDataImage::CanEditChange(const FProperty*
 }
 
 
-void UCustomizableObjectNodeMaterialPinDataImage::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+void UCONodeSkeletalMeshSectionPinDataImage::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::PostLoad();
 	
@@ -403,7 +403,7 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 				continue;
 			}
 
-			UCustomizableObjectNodeMaterialPinDataImage* PinData = NewObject<UCustomizableObjectNodeMaterialPinDataImage>(this);
+			UCONodeSkeletalMeshSectionPinDataImage* PinData = NewObject<UCONodeSkeletalMeshSectionPinDataImage>(this);
 			PinData->ParameterId_DEPRECATED = FGuid::NewGuid();
 			PinData->ReferenceTexture = Image.ReferenceTexture;
 
@@ -452,7 +452,7 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 				continue;
 			}
 			
-			UCustomizableObjectNodeMaterialPinDataVector* PinData = NewObject<UCustomizableObjectNodeMaterialPinDataVector>(this);
+			UCONodeSkeletalMeshSectionPinDataVector* PinData = NewObject<UCONodeSkeletalMeshSectionPinDataVector>(this);
 			PinData->ParameterId_DEPRECATED = FGuid::NewGuid();
 			
 			// Find referenced Material Parameter
@@ -478,7 +478,7 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 				continue;
 			}
 			
-			UCustomizableObjectNodeMaterialPinDataScalar* PinData = NewObject<UCustomizableObjectNodeMaterialPinDataScalar>(this);
+			UCONodeSkeletalMeshSectionPinDataScalar* PinData = NewObject<UCONodeSkeletalMeshSectionPinDataScalar>(this);
 			PinData->ParameterId_DEPRECATED = FGuid::NewGuid();
 
 			// Find referenced Material Parameter
@@ -507,15 +507,15 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 				{
 					if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
 					{
-						return NewObject<UCustomizableObjectNodeMaterialPinDataImage>(Outer);	
+						return NewObject<UCONodeSkeletalMeshSectionPinDataImage>(Outer);	
 					}
 					else if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Color)
 					{
-						return NewObject<UCustomizableObjectNodeMaterialPinDataVector>(Outer);
+						return NewObject<UCONodeSkeletalMeshSectionPinDataVector>(Outer);
 					}
 					else if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Float)
 					{
-						return NewObject<UCustomizableObjectNodeMaterialPinDataScalar>(Outer);	
+						return NewObject<UCONodeSkeletalMeshSectionPinDataScalar>(Outer);	
 					}
 					else
 					{
@@ -563,7 +563,7 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 		{
 			if (const UEdGraphPin* Pin = GetParameterPin(EMaterialParameterType::Texture, ImageIndex))
 			{
-				UCustomizableObjectNodeMaterialPinDataImage* PinDataImage = Cast<UCustomizableObjectNodeMaterialPinDataImage>(GetPinData(*Pin));
+				UCONodeSkeletalMeshSectionPinDataImage* PinDataImage = Cast<UCONodeSkeletalMeshSectionPinDataImage>(GetPinData(*Pin));
 				PinDataImage->NodeMaterial = this;
 			}
 		}
@@ -573,7 +573,7 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 	{
 		for (const UEdGraphPin* Pin : GetAllPins())
 		{
-			if (UCustomizableObjectNodeMaterialPinDataImage* const PinDataImage = Cast<UCustomizableObjectNodeMaterialPinDataImage>(GetPinData(*Pin)))
+			if (UCONodeSkeletalMeshSectionPinDataImage* const PinDataImage = Cast<UCONodeSkeletalMeshSectionPinDataImage>(GetPinData(*Pin)))
 			{
 				PinDataImage->NodeMaterial = this;
 			}
@@ -639,7 +639,7 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 					{
 						if (TextureName == Texture.ParameterInfo.Name)
 						{
-							if (UCustomizableObjectNodeMaterialPinDataImage* PinDataImage = Cast<UCustomizableObjectNodeMaterialPinDataImage>(GetPinData(*ImagePin)))
+							if (UCONodeSkeletalMeshSectionPinDataImage* PinDataImage = Cast<UCONodeSkeletalMeshSectionPinDataImage>(GetPinData(*ImagePin)))
 							{
 								PinDataImage->PinMode = EPinMode::Mutable;
 							}
@@ -670,7 +670,7 @@ void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObje
 			{
 				const UEdGraphPin* LinkedPin = Pin->LinkedTo[0];
 
-				UCustomizableObjectNodeMaterialPinDataImage& PinData = GetPinData<UCustomizableObjectNodeMaterialPinDataImage>(*Pin);
+				UCONodeSkeletalMeshSectionPinDataImage& PinData = GetPinData<UCONodeSkeletalMeshSectionPinDataImage>(*Pin);
 
 				if (LinkedPin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
 				{
@@ -958,7 +958,7 @@ bool UCONodeSkeletalMeshSection::IsImageMutableMode(const UEdGraphPin& Pin) cons
 
 void UCONodeSkeletalMeshSection::SetImagePinMode(UEdGraphPin& Pin, const EPinMode PinMode) const
 {
-	UCustomizableObjectNodeMaterialPinDataImage& PinData = GetPinData<UCustomizableObjectNodeMaterialPinDataImage>(Pin);
+	UCONodeSkeletalMeshSectionPinDataImage& PinData = GetPinData<UCONodeSkeletalMeshSectionPinDataImage>(Pin);
 
 	Pin.PinType.PinCategory = GetImagePinMode(PinMode);	// Change the category so that it will remap correctly when reconstructing.
 	
@@ -970,7 +970,7 @@ UTexture2D* UCONodeSkeletalMeshSection::GetImageReferenceTexture(const int32 Ima
 {
 	if (const UEdGraphPin* Pin = GetParameterPin(EMaterialParameterType::Texture, ImageIndex))
 	{
-		return GetPinData<UCustomizableObjectNodeMaterialPinDataImage>(*Pin).ReferenceTexture;
+		return GetPinData<UCONodeSkeletalMeshSectionPinDataImage>(*Pin).ReferenceTexture;
 	}
 	else
 	{
@@ -1026,13 +1026,13 @@ int32 UCONodeSkeletalMeshSection::GetImageUVLayout(const int32 ImageIndex) const
 {
 	if (const UEdGraphPin* Pin = GetParameterPin(EMaterialParameterType::Texture, ImageIndex))
 	{
-		const UCustomizableObjectNodeMaterialPinDataImage& PinData = GetPinData<UCustomizableObjectNodeMaterialPinDataImage>(*Pin);
+		const UCONodeSkeletalMeshSectionPinDataImage& PinData = GetPinData<UCONodeSkeletalMeshSectionPinDataImage>(*Pin);
 		switch(PinData.UVLayoutMode)
 		{
 		case EUVLayoutMode::FromMaterial:
 			break;
 		case EUVLayoutMode::Ignore:
-			return UCustomizableObjectNodeMaterialPinDataImage::UV_LAYOUT_IGNORE;
+			return UCONodeSkeletalMeshSectionPinDataImage::UV_LAYOUT_IGNORE;
 		case EUVLayoutMode::Index:
 			return PinData.UVLayout;
 		default:
@@ -1241,7 +1241,7 @@ FString UCONodeSkeletalMeshSection::GetRefreshMessage() const
 
 TSharedPtr<IDetailsView> UCONodeSkeletalMeshSection::CustomizePinDetails(const UEdGraphPin& Pin) const
 {
-	if (UCustomizableObjectNodeMaterialPinDataImage* PinData = Cast<UCustomizableObjectNodeMaterialPinDataImage>(GetPinData(Pin)))
+	if (UCONodeSkeletalMeshSectionPinDataImage* PinData = Cast<UCONodeSkeletalMeshSectionPinDataImage>(GetPinData(Pin)))
 	{
 		FPropertyEditorModule& EditModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -1393,7 +1393,7 @@ UCONodeSkeletalMeshSectionPinDataParameter* UCONodeSkeletalMeshSection::CreatePi
 	{
 	case EMaterialParameterType::Texture:
 		{
-			UCustomizableObjectNodeMaterialPinDataImage* PinDataImage = NewObject<UCustomizableObjectNodeMaterialPinDataImage>(this);
+			UCONodeSkeletalMeshSectionPinDataImage* PinDataImage = NewObject<UCONodeSkeletalMeshSectionPinDataImage>(this);
 			PinDataImage->Init(*this);
 		
 			PinData = PinDataImage;
@@ -1401,13 +1401,13 @@ UCONodeSkeletalMeshSectionPinDataParameter* UCONodeSkeletalMeshSection::CreatePi
 		}
 	case EMaterialParameterType::Vector:
 		{
-			PinData = NewObject<UCustomizableObjectNodeMaterialPinDataVector>(this);	
+			PinData = NewObject<UCONodeSkeletalMeshSectionPinDataVector>(this);	
 			break;
 		}
 
 	case EMaterialParameterType::Scalar:
 		{
-			PinData = NewObject<UCustomizableObjectNodeMaterialPinDataScalar>(this);	
+			PinData = NewObject<UCONodeSkeletalMeshSectionPinDataScalar>(this);	
 			break;
 		}
 
@@ -1517,7 +1517,7 @@ void UCONodeSkeletalMeshSection::PinConnectionListChanged(UEdGraphPin* Pin)
 			}
 		}
 	}
-	else if (Cast<UCustomizableObjectNodeMaterialPinDataImage>(GetPinData(*Pin))) // Image pin
+	else if (Cast<UCONodeSkeletalMeshSectionPinDataImage>(GetPinData(*Pin))) // Image pin
 	{
 		// If necessary, automatically change the Pin Mode. Connected pin can never change its type.
 		if (Pin->LinkedTo.Num())
