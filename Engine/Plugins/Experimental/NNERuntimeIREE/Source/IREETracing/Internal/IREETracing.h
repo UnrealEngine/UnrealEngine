@@ -2,21 +2,18 @@
 
 #pragma once
 
-#include <stddef.h>
-#include <stdint.h>
-#include <string.h>
-
 // Not set when used to build IREE runtime externally
 #ifndef IREETRACING_API
 #define IREETRACING_API
-#endif
+#define OUTSIDE_UE
 
-#ifndef DLLEXPORT
-#define DLLEXPORT
-#endif
-
+//Define IREE_TRACING_FEATURES based on the requested features and the one we are implementing
 #ifndef IREE_TRACING_FEATURES
-#define IREE_TRACING_FEATURES 1 // IREE_TRACING_FEATURE_INSTRUMENTATION
+#define IREE_TRACING_FEATURES (IREE_TRACING_FEATURES_REQUESTED & 1)
+#endif  // !IREE_TRACING_FEATURES
+
+#else
+#include "CoreMinimal.h"
 #endif
 
 #ifdef __cplusplus
@@ -37,7 +34,12 @@ IREETRACING_API void iree_tracing_zone_append_text_string_view(uint32_t zone_id,
 }
 #endif
 
-#if IREE_TRACING_FEATURES & 1
+#ifdef OUTSIDE_UE
+#if IREE_TRACING_FEATURES != 0
+
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
 
 typedef uint32_t iree_zone_id_t;
 
@@ -90,3 +92,4 @@ typedef uint32_t iree_zone_id_t;
 	IREE_TRACE_IMPL_GET_VARIADIC_HELPER_ args
 
 #endif // IREE_TRACING_FEATURES & 1
+#endif // OUTSIDE_UE

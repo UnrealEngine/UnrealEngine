@@ -2,10 +2,6 @@
 
 #include "IREETracing.h"
 
-#ifdef DLLEXPORT
-#undef DLLEXPORT
-#endif
-
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #if !UE_BUILD_SHIPPING && CPUPROFILERTRACE_ENABLED

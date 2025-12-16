@@ -16,6 +16,11 @@ public class IREE : ModuleRules
 			Target.Configuration == UnrealTargetConfiguration.DebugGame ||
 			Target.Configuration == UnrealTargetConfiguration.Development;
 
+		if(bUseLibraryDeveloperVersion)
+		{
+			PrivateDependencyModuleNames.Add("IREETracing");
+		}
+
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			string LibraryName = bUseLibraryDeveloperVersion ? "ireert_dev.lib" : "ireert.lib";
