@@ -1783,10 +1783,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							{
 								if (FMetaSoundFrontendDocumentBuilder* DocBuilder = GetBuilder())
 								{
-									ThisMetadata->OnPropertyChanged(InEvent, *DocBuilder);
-
 									if (UMetasoundEditorGraphInput* Input = Cast<UMetasoundEditorGraphInput>(GraphMember.Get()))
 									{
+										if (const FMetasoundFrontendClassVertex* InputVertex = Input->GetFrontendClassVertex())
+										{
+											ThisMetadata->OnPropertyChanged(InEvent, *DocBuilder, *InputVertex);
+										}
+										
 										if (UMetasoundEditorGraphMemberDefaultLiteral* Literal = Input->GetLiteral())
 										{
 											Literal->ForceRefresh();

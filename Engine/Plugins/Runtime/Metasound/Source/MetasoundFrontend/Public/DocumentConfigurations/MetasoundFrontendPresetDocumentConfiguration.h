@@ -2,6 +2,7 @@
 #pragma once
 
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentVertexConfiguration.h"
 #include "UObject/NameTypes.h"
 
@@ -43,7 +44,7 @@ struct FMetaSoundFrontendPresetDocumentConfiguration final : public FMetaSoundFr
 #endif // WITH_EDITOR
 
 protected:
-	UE_INTERNAL UE_API virtual TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID) const override;
+	UE_INTERNAL UE_API virtual TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) const override;
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Preset Options")
@@ -61,8 +62,8 @@ struct FMetaSoundFrontendPresetConfigurationVertexMetadata : public FMetaSoundFr
 	virtual bool IsDefaultEditable() const override;
 #endif // WITH_EDITOR
 
-	virtual void OnDefaultReset(const FMetaSoundFrontendDocumentBuilder& Builder) override;
-	virtual void OnDefaultUpdated(const FMetaSoundFrontendDocumentBuilder& Builder) override;
+	virtual void OnDefaultReset(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) override;
+	virtual void OnDefaultUpdated(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) override;
 
 	// Enables overriding the input's inherited default value otherwise provided by the parent graph.
 	// Setting to true disables the configuration utilizing the input's default value if updated on the parent asset.

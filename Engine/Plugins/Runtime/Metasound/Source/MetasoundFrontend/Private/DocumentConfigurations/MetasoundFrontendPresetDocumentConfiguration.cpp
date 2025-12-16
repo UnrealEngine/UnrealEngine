@@ -101,12 +101,12 @@ bool FMetaSoundFrontendPresetDocumentConfiguration::ConfigureDocument(FMetaSound
 }
 #endif // WITH_EDITORONLY_DATA
 
-TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> FMetaSoundFrontendPresetDocumentConfiguration::ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID) const
+TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> FMetaSoundFrontendPresetDocumentConfiguration::ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) const
 {
 	using namespace Metasound::Frontend;
 
 	// Presets only need ConfigVertexMetadata for inputs, so don't construct otherwise
-	if (PresetDocConfigPrivate::IsInheritableInputNode(Builder, NodeID))
+	if (PresetDocConfigPrivate::IsInheritableInputNode(Builder, InVertex.NodeID))
 	{
 		return TInstancedStruct<FPresetVertexMetadata>::Make();
 	}
@@ -155,15 +155,15 @@ bool FMetaSoundFrontendPresetConfigurationVertexMetadata::IsDefaultEditable() co
 }
 #endif // WITH_EDITOR
 
-void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultReset(const FMetaSoundFrontendDocumentBuilder& Builder)
+void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultReset(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex)
 {
 	using namespace Metasound::Frontend;
 
 	bOverrideInheritedDefault = false;
-	PresetDocConfigPrivate::BroadcastInputInheritanceUpdated(const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder), GetNodeID());
+	PresetDocConfigPrivate::BroadcastInputInheritanceUpdated(const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder), InVertex.NodeID);
 }
 
-void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultUpdated(const FMetaSoundFrontendDocumentBuilder& Builder)
+void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultUpdated(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex)
 {
 	using namespace Metasound::Frontend;
 
@@ -172,7 +172,7 @@ void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultUpdated(const
 	if (!Builder.IsConfiguringDocument())
 	{
 		bOverrideInheritedDefault = true;
-		PresetDocConfigPrivate::BroadcastInputInheritanceUpdated(const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder), GetNodeID());
+		PresetDocConfigPrivate::BroadcastInputInheritanceUpdated(const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder), InVertex.NodeID);
 	}
 }
 #undef LOCTEXT_NAMESPACE

@@ -1291,7 +1291,7 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphInput(F
 		if (FDocumentVertexConfiguration* DocConfig = Document.Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
 		{
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			DocConfig->AddVertexMetadata(*this, NewNode->GetID());
+			DocConfig->AddVertexMetadata(*this, NewInput);
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
 
@@ -1411,7 +1411,7 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphOutput(
 		if (FDocumentVertexConfiguration* DocConfig = Document.Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
 		{
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-			DocConfig->AddVertexMetadata(*this, NewOutput.NodeID);
+			DocConfig->AddVertexMetadata(*this, NewOutput);
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
 
@@ -5265,6 +5265,8 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphInput(FName InputName, bool b
 
 bool FMetaSoundFrontendDocumentBuilder::RemoveGraphOutput(FName OutputName)
 {
+	using namespace Metasound::Frontend;
+
 	bool bNodesRemoved = true;
 	FGuid ClassID;
 	FGuid NodeID;
@@ -5289,6 +5291,13 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveGraphOutput(FName OutputName)
 
 	if (bNodesRemoved)
 	{
+#if WITH_EDITORONLY_DATA
+		if (FDocumentVertexConfiguration* DocConfig = Document.Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
+		{
+			DocConfig->RemoveVertexMetadata(NodeID);
+		}
+#endif // WITH_EDITORONLY_DATA
+
 		TArray<FMetasoundFrontendClassOutput>& Outputs = Document.RootGraph.GetDefaultInterface().Outputs;
 		auto OutputNameMatches = [OutputName](const FMetasoundFrontendClassOutput& Output) { return Output.Name == OutputName; };
 		const int32 Index = Outputs.IndexOfByPredicate(OutputNameMatches);
@@ -5815,7 +5824,7 @@ bool FMetaSoundFrontendDocumentBuilder::ResetGraphInputDefault(FName InputName)
 		{
 			if (FMetaSoundFrontendDocumentConfigurationVertexMetadata* VertexMetadata = Config->FindVertexMetadata(Input.NodeID))
 			{
-				VertexMetadata->OnDefaultReset(*this);
+				VertexMetadata->OnDefaultReset(*this, Input);
 			}
 		}
 
@@ -6147,7 +6156,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefault(FName InputName, FM
 
 			if (const FDocumentConfigurationVertexMetadata* ConfigVertexMetadata = FindConstVertexMetadata<FDocumentConfigurationVertexMetadata>(Input.NodeID))
 			{
-				const_cast<FMetaSoundFrontendDocumentConfigurationVertexMetadata*>(ConfigVertexMetadata)->OnDefaultUpdated(*this);
+				const_cast<FMetaSoundFrontendDocumentConfigurationVertexMetadata*>(ConfigVertexMetadata)->OnDefaultUpdated(*this, Input);
 			}
 
 			return true;
@@ -6185,7 +6194,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDefaults(FName InputName, T
 			{
 				if (FDocumentConfigurationVertexMetadata* VertexMetadata = DocConfig->FindVertexMetadata(Input.NodeID))
 				{
-					VertexMetadata->OnDefaultUpdated(*this);
+					VertexMetadata->OnDefaultUpdated(*this, Input);
 				}
 			}
 

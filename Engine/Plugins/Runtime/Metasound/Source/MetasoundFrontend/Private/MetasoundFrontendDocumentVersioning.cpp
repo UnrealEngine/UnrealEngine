@@ -1137,7 +1137,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					for (const FMetasoundFrontendClassInput& Input : Document.RootGraph.GetDefaultInterface().Inputs)
 					{
 						// Some inputs don't support inheriting a default (ex. triggers), so ignore if no metadata is added.
-						if (FPresetVertexMetadata* VertexMetadata = PresetConfig.GetMutable().AddVertexMetadata<FPresetVertexMetadata>(OutBuilder, Input.NodeID))
+						if (FPresetVertexMetadata* VertexMetadata = PresetConfig.GetMutable().AddVertexMetadata<FPresetVertexMetadata>(OutBuilder, Input))
 						{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							const bool bOverrideInheritedDefault = !PresetOptions.InputsInheritingDefault.Contains(Input.Name);

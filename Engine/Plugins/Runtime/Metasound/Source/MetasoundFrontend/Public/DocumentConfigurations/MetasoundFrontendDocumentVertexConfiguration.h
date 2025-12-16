@@ -3,6 +3,8 @@
 
 #include "MetasoundFrontendDocumentConfiguration.h"
 
+#include "MetasoundFrontendDocument.h"
+
 #include "MetasoundFrontendDocumentVertexConfiguration.generated.h"
 
 #define UE_API METASOUNDFRONTEND_API
@@ -17,21 +19,10 @@ struct FMetaSoundFrontendDocumentConfigurationVertexMetadata
 {
 	GENERATED_BODY()
 
-private:
-	UPROPERTY()
-	FGuid NodeID;
-
 public:
 	FMetaSoundFrontendDocumentConfigurationVertexMetadata() = default;
-	FMetaSoundFrontendDocumentConfigurationVertexMetadata(const FGuid& InNodeID)
-		: NodeID(InNodeID)
-	{
-	}
 
 	virtual ~FMetaSoundFrontendDocumentConfigurationVertexMetadata() = default;
-
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	const FGuid& GetNodeID() const { return NodeID; }
 
 #if WITH_EDITOR
 	// If true, default values are directly editable if the parent configuration lists member editing as enabled.
@@ -40,14 +31,14 @@ public:
 #endif // WITH_EDITOR
 
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual void OnDefaultReset(const FMetaSoundFrontendDocumentBuilder& Builder) { }
+	virtual void OnDefaultReset(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) { }
 
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual void OnDefaultUpdated(const FMetaSoundFrontendDocumentBuilder& Builder) { }
+	virtual void OnDefaultUpdated(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) { }
 
 #if WITH_EDITOR
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	virtual void OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder) { }
+	virtual void OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder, const FMetasoundFrontendClassVertex& InVertex) { }
 #endif // WITH_EDITOR
 };
 
@@ -59,28 +50,28 @@ struct FMetaSoundFrontendDocumentVertexConfiguration : public FMetaSoundFrontend
 
 	virtual ~FMetaSoundFrontendDocumentVertexConfiguration() = default;
 
-	// Creates and stores new VertexMetadata with the provided NodeID. Overwrites if metadata already exists with
+	// Creates and stores new VertexMetadata. Overwrites if metadata already exists with
 	// default constructed VertexMetadata if configuration supports Metadata.
-	UE_INTERNAL FMetaSoundFrontendDocumentConfigurationVertexMetadata* AddVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID);
+	UE_INTERNAL FMetaSoundFrontendDocumentConfigurationVertexMetadata* AddVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex);
 
 	// Creates and stores new VertexMetadata with the provided type and name, asserting that the type created by the overloaded configuration
 	// matches the template type. Overwrites if metadata already exists with default constructed VertexMetadata. Returns null if configuration
 	// does not support Metadata.
 	template <typename TConfigVertexMetadata>
-	UE_INTERNAL TConfigVertexMetadata* AddVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID)
+	UE_INTERNAL TConfigVertexMetadata* AddVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex)
 	{
-		if (TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata>* Entry = VertexMetadata.Find(NodeID))
+		if (TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata>* Entry = VertexMetadata.Find(InVertex.NodeID))
 		{
 			return &Entry->GetMutable<TConfigVertexMetadata>();
 		}
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-		TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> NewMetadata = ConstructVertexMetadata(Builder, NodeID);
+		TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> NewMetadata = ConstructVertexMetadata(Builder, InVertex);
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		if (NewMetadata.IsValid())
 		{
-			return &VertexMetadata.Add(NodeID, MoveTemp(NewMetadata)).GetMutable<TConfigVertexMetadata>();
+			return &VertexMetadata.Add(InVertex.NodeID, MoveTemp(NewMetadata)).GetMutable<TConfigVertexMetadata>();
 		}
 
 		return nullptr;
@@ -129,7 +120,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 protected:
 	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	UE_API virtual TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID) const;
+	UE_API virtual TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) const;
 
 private:
 	UPROPERTY()

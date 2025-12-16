@@ -10,26 +10,28 @@
 
 #define LOCTEXT_NAMESPACE "MetaSound"
 
-FMetaSoundFrontendDocumentConfigurationVertexMetadata* FMetaSoundFrontendDocumentVertexConfiguration::AddVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID)
+FMetaSoundFrontendDocumentConfigurationVertexMetadata* FMetaSoundFrontendDocumentVertexConfiguration::AddVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex)
 {
-	if (TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata>* Entry = VertexMetadata.Find(NodeID))
+	if (TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata>* Entry = VertexMetadata.Find(InVertex.NodeID))
 	{
 		return Entry->GetMutablePtr();
 	}
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
-	TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> NewMetadata = ConstructVertexMetadata(Builder, NodeID);
+	TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> NewMetadata = ConstructVertexMetadata(Builder, InVertex);
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	if (NewMetadata.IsValid())
 	{
-		return VertexMetadata.Add(NodeID, MoveTemp(NewMetadata)).GetMutablePtr();
+		return VertexMetadata.Add(InVertex.NodeID, MoveTemp(NewMetadata)).GetMutablePtr();
 	}
 
 	return nullptr;
 }
 
-TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> FMetaSoundFrontendDocumentVertexConfiguration::ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& NodeID) const
+TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> FMetaSoundFrontendDocumentVertexConfiguration::ConstructVertexMetadata(
+	const FMetaSoundFrontendDocumentBuilder& Builder,
+	const FMetasoundFrontendClassVertex& InVertex) const
 {
 	return { };
 }
