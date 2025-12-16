@@ -22,6 +22,7 @@
 		
 		RHICORE_API bool IsEnabled();
 		RHICORE_API bool IsShaderRegistrationEnabled();
+		RHICORE_API bool IsResourceTrackingEnabled();
 		RHICORE_API bool AreMarkersEnabled();
 
 		//

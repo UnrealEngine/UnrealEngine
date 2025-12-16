@@ -75,7 +75,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 	static TAutoConsoleVariable<int32> CVarAftermath_Resources(
 		TEXT("r.GPUCrashDebugging.Aftermath.ResourceTracking"),
-		1,
+		0,
 		TEXT("Enable resource tracking for Aftermath dumps"),
 		ECVF_ReadOnly
 	);
@@ -169,6 +169,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 	RHICORE_API bool IsEnabled() { return bEnabled; }
 	RHICORE_API bool IsShaderRegistrationEnabled() { return bEnabled && CVarAftermath_ShaderRegistration->GetInt(); }
+	RHICORE_API bool IsResourceTrackingEnabled() { return bEnabled && (Flags & GFSDK_Aftermath_FeatureFlags_EnableResourceTracking); }
 	RHICORE_API bool AreMarkersEnabled() { return bEnabled && (Flags & GFSDK_Aftermath_FeatureFlags_EnableMarkers); }
 
 	static void GFSDK_AFTERMATH_CALL Callback_GpuCrashDump    (const void* GPUCrashDumpData, const uint32_t GPUCrashDumpSize, void* UserData);

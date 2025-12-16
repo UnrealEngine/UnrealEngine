@@ -767,7 +767,7 @@ void FRHITransientResourceHeapAllocator::SetCreateMode(ERHITransientResourceCrea
 	const bool bSupportsParallelResourceCreation = GRHITransientAllocatorParallelResourceCreation
 #if NV_AFTERMATH
 		// Aftermath adds locks that serialize placed resource creation.
-		&& !UE::RHICore::Nvidia::Aftermath::IsEnabled()
+		&& !UE::RHICore::Nvidia::Aftermath::IsResourceTrackingEnabled()
 #endif
 		;
 
