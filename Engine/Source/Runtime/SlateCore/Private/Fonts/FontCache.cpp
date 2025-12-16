@@ -1455,6 +1455,8 @@ FSdfGlyphFontAtlasData FSlateFontCache::GetSdfGlyphFontAtlasData(const FShapedGl
 		}
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FSlateFontCache::GetSdfGlyphFontAtlasData_AddEntry");
+
 	// Not cached at all... create a new entry
 	FSlateSdfGenerator::FRequestDescriptor SdfRequestDescriptor = { 
 		GlyphKey.FontFace,
