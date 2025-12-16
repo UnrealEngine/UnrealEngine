@@ -1,8 +1,9 @@
 @echo off
 setlocal EnableDelayedExpansion
 
-set CONFIG=RelWithDebInfo
+if not exist "ShaderConductor" goto IncorrectWorkingDir
 
+set CONFIG=RelWithDebInfo
 REM Run build script with "-debug" argument to get debuggable shader conductor
 if "%1"=="-debug" set CONFIG=Debug
 
@@ -25,14 +26,6 @@ if /I "%PROCESSOR_ARCHITECTURE%"=="ARM64" (
 )
 echo Detected host architecture is %PROCESSOR_ARCHITECTURE% - building ShaderConductor for %HOST_ARCH%
 
-if exist ShaderConductor\lib\%TARGET_PLATFORM% goto Continue
-echo 
-echo ************************************
-echo *** Creating ShaderConductor\lib\%TARGET_PLATFORM%...
-mkdir ShaderConductor\lib
-mkdir ShaderConductor\lib\%TARGET_PLATFORM%
-
-:Continue
 set ENGINE_THIRD_PARTY_BIN=..\..\Binaries\ThirdParty\ShaderConductor\%TARGET_PLATFORM%
 set ENGINE_THIRD_PARTY_SOURCE=..\..\Source\ThirdParty\ShaderConductor
 
@@ -43,15 +36,25 @@ set MSBUILD_VS_ENTERPRISE=%VS_ROOT_DIR%\Enterprise\MSBuild\Current\Bin
 set VSPROJ_SHADERCONDUCTOR_LIB=ALL_BUILD.vcxproj
 set VSPROJ_DXCOMPILER_APP=External\DirectXShaderCompiler\tools\clang\tools\dxc\dxc.vcxproj
 
+if not exist "..\%ENGINE_THIRD_PARTY_BIN%" goto IncorrectWorkingDir
+
+if exist ShaderConductor\lib\%TARGET_PLATFORM% goto Continue
+echo 
+echo ************************************
+echo *** Creating ShaderConductor\lib\%TARGET_PLATFORM%...
+mkdir ShaderConductor\lib
+mkdir ShaderConductor\lib\%TARGET_PLATFORM%
+
+:Continue
 echo 
 echo ************************************
 echo *** Checking out files...
 pushd ..\%ENGINE_THIRD_PARTY_BIN%
-	p4 edit ..\%THIRD_PARTY_CHANGELIST% ./...
+	p4 edit ./...
 popd
 
 pushd ShaderConductor\lib\%TARGET_PLATFORM%
-	p4 edit ..\%THIRD_PARTY_CHANGELIST% ./...
+	p4 edit ./...
 popd
 
 mkdir ..\..\..\Intermediate\ShaderConductor
@@ -97,4 +100,7 @@ pushd ..\..\..\Intermediate\ShaderConductor
 	xcopy Bin\%CONFIG%\ShaderConductorCmd.exe							%ENGINE_THIRD_PARTY_BIN%\ShaderConductorCmd.exe  /F /Y
 popd
 
-:Done
+goto :EOF
+
+:IncorrectWorkingDir
+echo ERROR: This script must be run from the Engine\Source\ThirdParty\ShaderConductor directory.
