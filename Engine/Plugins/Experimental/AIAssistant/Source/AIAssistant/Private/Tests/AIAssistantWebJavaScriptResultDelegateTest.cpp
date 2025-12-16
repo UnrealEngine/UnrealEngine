@@ -75,9 +75,10 @@ bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandler::RunTest(
 		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
 
 	FString HandlerId = ResultDelegate->RegisterResultHandler(
-		[](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) -> bool
+		[](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) ->
+			UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 		{
-			return true;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 		});
 	(void)TestNotEqual(TEXT("HandlerId"), TEXT(""), HandlerId);
 	return true;
@@ -101,7 +102,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandler::RunTest(
 		FString HandlerId = ResultDelegate->RegisterResultHandler(
 			[this, &ExpectedJsonResult, bExpectedJsonResultIsError, &bCalledHandler](
 				UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&
-				ResultHandlerContext) -> bool
+				ResultHandlerContext) -> UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 			{
 				(void)TestEqual(
 					TEXT("JsonResult"), ExpectedJsonResult,
@@ -110,7 +111,7 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandler::RunTest(
 					TEXT("bJsonResultIsError"), bExpectedJsonResultIsError,
 					ResultHandlerContext.bJsonIsError);
 				bCalledHandler = true;
-				return true;
+				return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 			});
 
 		FWebJavaScriptResultDelegateAccessor::CallHandleResult(
@@ -133,10 +134,11 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerOnce::RunTest(
 
 	bool bWasCalled = false;
 	FString HandlerId = ResultDelegate->RegisterResultHandler(
-		[&bWasCalled](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) -> bool
+		[&bWasCalled](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) ->
+			UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 		{
 			bWasCalled = true;
-			return true;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 		});
 	(void)TestEqual(
 		TEXT("NumberOfHandlers"), 1,
@@ -167,10 +169,11 @@ bool FAIAssistantWebJavaScriptResultDelegateTestCallResultHandlerMultiple::RunTe
 	int NumberOfCalls = 0;
 	FString HandlerId = ResultDelegate->RegisterResultHandler(
 		[&NumberOfCalls](
-			UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) mutable -> bool
+			UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) mutable ->
+			UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 		{
 			NumberOfCalls++;
-			return false;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 		});
 
 	for (int i = 0; i < 2; ++i)
@@ -250,10 +253,11 @@ bool FAIAssistantWebJavaScriptResultDelegateTestRegisterResultHandlerForCallback
 		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
 	int CallCount = 0;
 	FString HandlerId = ResultDelegate->RegisterResultHandlerForCallback(
-		[&CallCount](UAIAssistantWebJavaScriptResultDelegate::FResult) mutable -> bool
+		[&CallCount](UAIAssistantWebJavaScriptResultDelegate::FResult) mutable ->
+			UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 		{
 			CallCount++;
-			return false;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 		});
 	const int ExpectedCalls = 3;
 	for (int i = 0; i < ExpectedCalls; ++i)
@@ -278,10 +282,11 @@ bool FAIAssistantWebJavaScriptResultDelegateTestUnregisterResultHandler::RunTest
 		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
 	bool bWasCalled = false;
 	FString HandlerId = ResultDelegate->RegisterResultHandler(
-		[&bWasCalled](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&) -> bool
+		[&bWasCalled](UAIAssistantWebJavaScriptResultDelegate::FResultHandlerContext&&)
+			-> UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 		{
 			bWasCalled = true;
-			return true;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 		});
 	ResultDelegate->UnregisterResultHandler(HandlerId);
 	(void)TestEqual(

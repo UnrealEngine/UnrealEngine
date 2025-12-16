@@ -123,7 +123,7 @@ try {
 
 	TFuture<TValueOrError<FWebApi::FConversationUpdateHandle, FString>>
 		FWebApi::RegisterOnConversationUpdate(
-		TFunction<bool(FConversationId)> OnConversationUpdate)
+		FOnConversationUpdateCallback OnConversationUpdate)
 	{
 		using FResult = UAIAssistantWebJavaScriptResultDelegate::FResult;
 		FString HandlerId = RegisterCallback(
@@ -134,7 +134,7 @@ try {
 					UE_LOG(
 						LogAIAssistant, Error, TEXT("Javascript Error running callback: %s"),
 						*Result.Json);
-					return true;
+					return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 				}
 				return OnConversationUpdate(Id);
 			});
@@ -220,7 +220,8 @@ try {
 	}
 
 	FString FWebApi::RegisterCallback(
-		TFunction<bool(UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback)
+		TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(
+			UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback)
 	{
 		return WebJavaScriptResultDelegate->RegisterResultHandlerForCallback(Callback);
 	}

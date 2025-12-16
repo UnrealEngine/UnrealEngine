@@ -671,7 +671,7 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdate::RunTest(const FString& 
 		WebApi->RegisterOnConversationUpdate([&CallCount](FConversationId ConversationId)
 		{
 			CallCount += 1;
-			return false;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 		});
 	const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
 	return
@@ -701,7 +701,7 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvoke::RunTest(
 		{
 			ActualConversationId = ConversationId.Id;
 			CallCount += 1;
-			return false;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 		});
 	const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
 	if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
@@ -747,7 +747,7 @@ bool FAIAssistantWebApiTestRegisterOnConversationUpdateAndInvokeTwice::RunTest(
 		{
 			ActualConversationIds.Push(ConversationId.Id);
 			CallCount += 1;
-			return false;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 		});
 
 	const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
@@ -799,7 +799,7 @@ bool FAIAssistantWebApiTestUnegisterOnConversationUpdateViaReturnValue::RunTest(
 		{
 			ActualConversationIds.Push(ConversationId.Id);
 			CallCount += 1;
-			return true;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
 		});
 	const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
 	if (!WebApi->TestExpectAsyncFunctionCallAndComplete(
@@ -848,7 +848,7 @@ bool FAIAssistantWebApiTestUnregisterOnConversationUpdate::RunTest(const FString
 		{
 			ActualConversationIds.Push(ConversationId.Id);
 			CallCount += 1;
-			return false;
+			return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 		});
 	const FString& HandlerId = WebApi->RegisteredCallbackHandlerIds.Last();
 	if (!WebApi->TestExpectAsyncFunctionCallAndComplete(

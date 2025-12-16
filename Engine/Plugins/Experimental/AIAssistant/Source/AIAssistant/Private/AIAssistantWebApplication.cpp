@@ -323,10 +323,15 @@ namespace UE::AIAssistant
 				if (!This) return;
 
 				WebApi.RegisterOnConversationUpdate(
-					[WeakThis](FConversationId Id) -> bool
+					[WeakThis](FConversationId Id) ->
+						UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 					{
 						auto This = WeakThis.Pin();
-						if (!This) return false;
+						if (!This)
+						{
+							return
+								UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Unregister;
+						}
 
 						This->OnConversationUpdate(Id).Next(
 							[WeakThis](const auto& Result) {
@@ -334,7 +339,7 @@ namespace UE::AIAssistant
 								return This && !This->HandleErrorResult(
 									TEXT("OnConversationUpdate"), Result);
 							});
-						return false;
+						return UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus::Continue;
 					}).Next([WeakThis](auto HandleOrError) {
 						auto This = WeakThis.Pin();
 						if (!This) return;

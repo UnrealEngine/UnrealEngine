@@ -63,21 +63,22 @@ UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerForFuture()
 	FString HandlerId = CreateHandlerId();
 	TFuture<FResult> Future = CreatePromiseAndGetFuture(HandlerId);
 	RegisterResultHandlerWithId(
-		[this](FResultHandlerContext&& ResultHandlerContext) mutable -> bool
+		[this](FResultHandlerContext&& ResultHandlerContext) mutable -> EHandlerStatus
 		{
 			TryCompletePendingPromise(MoveTemp(ResultHandlerContext));
-			return true;
+			return EHandlerStatus::Unregister;
 		},
 		HandlerId);
 	return TPair<FString, TFuture<FResult>>(MoveTemp(HandlerId), MoveTemp(Future));
 }
 
 FString UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerForCallback(
-	TFunction<bool(FResult)> Callback)
+	TFunction<EHandlerStatus(FResult)> Callback)
 {
 	FString HandlerId = CreateHandlerId();
 	RegisterResultHandlerWithId(
-		[Callback=MoveTemp(Callback)](FResultHandlerContext ResultHandlerContext) mutable -> bool
+		[Callback=MoveTemp(Callback)](FResultHandlerContext ResultHandlerContext) mutable ->
+			UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus
 		{
 			return Callback(MoveTemp(ResultHandlerContext));
 		},
@@ -95,9 +96,9 @@ void UAIAssistantWebJavaScriptResultDelegate::HandleResult(
 		if (!HandlerPtrPtr) return;
 		Handler = *HandlerPtrPtr;
 	}
-	bool RemoveHandler =
+	EHandlerStatus Result =
 		(*Handler)(FResultHandlerContext{ { ResultJson, bResultJsonIsError }, HandlerId });
-	if (RemoveHandler)
+	if (Result == EHandlerStatus::Unregister)
 	{
 		UnregisterResultHandler(HandlerId);
 	}

@@ -88,7 +88,8 @@ namespace UE::AIAssistant
 	}
 
 	FString FFakeWebApi::RegisterCallback(
-		TFunction<bool(UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback)
+		TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(
+			UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback)
 	{
 		RegisteredCallbackHandlerIds.Add(FWebApi::RegisterCallback(MoveTemp(Callback)));
 		return RegisteredCallbackHandlerIds.Last();

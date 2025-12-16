@@ -53,10 +53,17 @@ public:
 		FString HandlerId;
 	};
 
+	// Whether or not the handler should remain registered or be unregistered after running.
+	enum class EHandlerStatus
+	{
+		Continue,
+		Unregister
+	};
+
 	// Handles a JavaScript execution result.
-	// This functor should return true to unregister the handler or false to leave the handler
-	// registered for future callbacks.
-	using FResultHandler = TFunction<bool(FResultHandlerContext&&)>;
+	// This functor should return EHandlerStatus::Unregister to unregister the handler or
+	// EHandlerStatus::Continue to leave the handler registered for future callbacks.
+	using FResultHandler = TFunction<EHandlerStatus(FResultHandlerContext&&)>;
 
 public:
 	// Bind this object to a JavaScript execution environment as Name ("aiassistantresultdelegate").
@@ -78,9 +85,9 @@ public:
 	// This handler will always only be executed once.
 	TPair<FString, TFuture<FResult>> RegisterResultHandlerForFuture();
 
-	// Register a callback that may be called multiple times. Return true from the callback to
-	// unregister the handler, or explicitly call UnregisterResultHandler.
-	FString RegisterResultHandlerForCallback(TFunction<bool(FResult)> Callback);
+	// Register a callback that may be called multiple times. Return EHandlerStatus::Unregister
+	// from the callback to unregister the handler, or explicitly call UnregisterResultHandler.
+	FString RegisterResultHandlerForCallback(TFunction<EHandlerStatus(FResult)> Callback);
 
 	// Unregister a previously registered handler with the specified ID.
 	void UnregisterResultHandler(const FString& HandlerId);

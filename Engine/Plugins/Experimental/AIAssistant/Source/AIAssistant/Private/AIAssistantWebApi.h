@@ -413,10 +413,13 @@ namespace UE::AIAssistant
 		// Opaque handle to data needed to unregister conversation update callback.
 		using FConversationUpdateHandle = TTuple<FString, FString>;
 
-		// Register for conversation updates. Return true to unregister, or explicitly call
-		// UnregisterOnConversationUpdate.
+		using FOnConversationUpdateCallback = 
+			TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(FConversationId)>;
+
+		// Register for conversation updates. To unregister the callback return
+		// EHandlerStatus::Unregister or explicitly call UnregisterOnConversationUpdate.
 		TFuture<TValueOrError<FConversationUpdateHandle, FString>> RegisterOnConversationUpdate(
-			TFunction<bool(FConversationId)> OnConversationUpdate);
+			FOnConversationUpdateCallback OnConversationUpdate);
 
 		// Unregister conversation update callback using the CallbackRegistration returned from
 		// RegisterOnConversationUpdate.
@@ -443,7 +446,8 @@ namespace UE::AIAssistant
 		// times from Javascript. This is virtual so that the returned handler ID can be captured
 		// in tests.
 		virtual FString RegisterCallback(
-			TFunction<bool(UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback);
+			TFunction<UAIAssistantWebJavaScriptResultDelegate::EHandlerStatus(
+				UAIAssistantWebJavaScriptResultDelegate::FResult)> Callback);
 
 		// Execute a javascript function handling the result with the specified handler.
 		// NOTE: This is virtual so tests can capture the function, arguments and handler ID before
