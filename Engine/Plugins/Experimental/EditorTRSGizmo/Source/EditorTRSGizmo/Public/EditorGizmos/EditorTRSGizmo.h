@@ -189,10 +189,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Shared")
 	bool bUseShading = true;
 
-	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "bUseShading", ClampMin = 0.01f))
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "bUseShading", ClampMin = 0.0f, ClampMax = 2.0f))
 	float ShadingAmbient = 0.8f;
 
-	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "bUseShading", ClampMin = 0.01f))
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "bUseShading", ClampMin = 0.0f, ClampMax = 1.0f))
 	float ShadingSpecularGlossiness = 0.1f;
 
 	/* Pixel hit distance threshold - where the default is generally 7px. */
