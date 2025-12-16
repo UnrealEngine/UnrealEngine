@@ -372,7 +372,7 @@ namespace UnrealBuildTool
 				}
 
 				string NameWithoutTarget = Name;
-				if (NameWithoutTarget.EndsWith("Target"))
+				if (NameWithoutTarget.EndsWith("Target", StringComparison.Ordinal))
 				{
 					NameWithoutTarget = NameWithoutTarget.Substring(0, NameWithoutTarget.Length - 6);
 				}
@@ -773,7 +773,7 @@ namespace UnrealBuildTool
 			// Until VNI fully supports the new VM, we need the ability to have both the old and new
 			// available in some rare cases.  If we are using the old VM and the target hasn't overridden
 			// the new VM define, then set the define based on the old VM flag.
-			if (!Rules.GlobalDefinitions.Any(x => x.StartsWith("WITH_VERSE_VM=")))
+			if (!Rules.GlobalDefinitions.Any(x => x.StartsWith("WITH_VERSE_VM=", StringComparison.Ordinal)))
 			{
 				Rules.GlobalDefinitions.Add($"WITH_VERSE_VM={(Rules.bUseVerseBPVM ? 0 : 1)}");
 			}

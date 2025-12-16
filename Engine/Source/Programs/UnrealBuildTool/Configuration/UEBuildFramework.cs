@@ -95,7 +95,7 @@ namespace UnrealBuildTool
 			this.CopyBundledAssets = CopyBundledAssets;
 			this.bCopyFramework = bCopyFramework;
 			this.bLinkFramework = bLinkFramework;
-			if (this.ZipFile != null && this.ZipFile.FullName.EndsWith(".xcframework.zip"))
+			if (this.ZipFile != null && this.ZipFile.FullName.EndsWith(".xcframework.zip", System.StringComparison.Ordinal))
 			{
 				XCFrameworkVariants = LoadXCFrameworkVariantsFromZipFile(Logger);
 			}
@@ -117,7 +117,7 @@ namespace UnrealBuildTool
 			this.CopyBundledAssets = CopyBundledAssets;
 			this.bCopyFramework = bCopyFramework;
 			this.bLinkFramework = bLinkFramework;
-			if (this.FrameworkDirectory.FullName.EndsWith(".xcframework"))
+			if (this.FrameworkDirectory.FullName.EndsWith(".xcframework", System.StringComparison.Ordinal))
 			{
 				XCFrameworkVariants = LoadXCFrameworkVariants(Logger);
 			}

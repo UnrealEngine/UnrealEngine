@@ -1097,7 +1097,7 @@ namespace UnrealBuildTool
 					}
 
 					// On Windows, MakeRelativeTo can silently fail if the engine and the project are located on different drives
-					if (CrossCompiling() && RelativePath.StartsWith(Unreal.RootDirectory.FullName))
+					if (CrossCompiling() && RelativePath.StartsWith(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
 					{
 						// do not replace directly, but take care to avoid potential double slashes or missed slashes
 						string PathFromRootDir = RelativePath.Replace(Unreal.RootDirectory.FullName, "", StringComparison.Ordinal);
@@ -1140,7 +1140,7 @@ namespace UnrealBuildTool
 				}
 
 				// On Windows, MakeRelativeTo can silently fail if the engine and the project are located on different drives
-				if (CrossCompiling() && RelativePath.StartsWith(Unreal.RootDirectory.FullName))
+				if (CrossCompiling() && RelativePath.StartsWith(Unreal.RootDirectory.FullName, StringComparison.Ordinal))
 				{
 					// do not replace directly, but take care to avoid potential double slashes or missed slashes
 					string PathFromRootDir = RelativePath.Replace(Unreal.RootDirectory.FullName, "", StringComparison.Ordinal);
@@ -1212,7 +1212,7 @@ namespace UnrealBuildTool
 					}
 
 					string LibName = Path.GetFileNameWithoutExtension(AdditionalLibrary);
-					if (LibName.StartsWith("lib"))
+					if (LibName.StartsWith("lib", StringComparison.Ordinal))
 					{
 						// Remove lib prefix
 						LibName = LibName[3..];

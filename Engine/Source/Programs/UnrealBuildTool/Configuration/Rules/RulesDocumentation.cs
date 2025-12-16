@@ -49,7 +49,7 @@ namespace UnrealBuildTool
 			// First read the fields
 			foreach (FieldInfo Field in RulesType.GetFields(BindingFlags.Instance | BindingFlags.SetProperty | BindingFlags.Public))
 			{
-				if (!Field.FieldType.IsClass || !Field.FieldType.Name.EndsWith("TargetRules"))
+				if (!Field.FieldType.IsClass || !Field.FieldType.Name.EndsWith("TargetRules", StringComparison.Ordinal))
 				{
 					List<string>? Lines;
 					if (TryGetXmlComment(InputDocumentation, Field, Logger, out Lines))
@@ -70,7 +70,7 @@ namespace UnrealBuildTool
 			// ...then read all the properties
 			foreach (PropertyInfo Property in RulesType.GetProperties(BindingFlags.Instance | BindingFlags.SetProperty | BindingFlags.Public))
 			{
-				if (!Property.PropertyType.IsClass || !Property.PropertyType.Name.EndsWith("TargetRules"))
+				if (!Property.PropertyType.IsClass || !Property.PropertyType.Name.EndsWith("TargetRules", StringComparison.Ordinal))
 				{
 					List<string>? Lines;
 					if (TryGetXmlComment(InputDocumentation, Property, Logger, out Lines))
@@ -247,7 +247,7 @@ namespace UnrealBuildTool
 				List<string> NewLines = new List<string>(Node.InnerText.Trim().Split('\n').Select(x => x.Trim()));
 				for (int Idx = NewLines.Count - 1; Idx > 0; Idx--)
 				{
-					if (NewLines[Idx - 1].Length > 0 && !NewLines[Idx].StartsWith("*") && !NewLines[Idx].StartsWith("-"))
+					if (NewLines[Idx - 1].Length > 0 && !NewLines[Idx].StartsWith("*", StringComparison.Ordinal) && !NewLines[Idx].StartsWith("-", StringComparison.Ordinal))
 					{
 						NewLines[Idx - 1] += " " + NewLines[Idx];
 						NewLines.RemoveAt(Idx);
@@ -288,7 +288,7 @@ namespace UnrealBuildTool
 			Writer.WriteLine("$ {0} ({1}): {2}", Field.Name, GetPrettyTypeName(Field.Type), Lines[0]);
 			for (int Idx = 1; Idx < Lines.Count; Idx++)
 			{
-				if (Lines[Idx].StartsWith("*") || Lines[Idx].StartsWith("-"))
+				if (Lines[Idx].StartsWith("*", StringComparison.Ordinal) || Lines[Idx].StartsWith("-", StringComparison.Ordinal))
 				{
 					Writer.WriteLine("        * {0}", Lines[Idx].Substring(1).TrimStart());
 				}
@@ -359,10 +359,10 @@ namespace UnrealBuildTool
 					Writer.WriteLine("      <dd>");
 					for (int Idx = 0; Idx < Lines.Count; Idx++)
 					{
-						if (Lines[Idx].StartsWith("*") || Lines[Idx].StartsWith("-"))
+						if (Lines[Idx].StartsWith("*", StringComparison.Ordinal) || Lines[Idx].StartsWith("-", StringComparison.Ordinal))
 						{
 							Writer.WriteLine("        <ul>");
-							for (; Idx < Lines.Count && (Lines[Idx].StartsWith("*") || Lines[Idx].StartsWith("-")); Idx++)
+							for (; Idx < Lines.Count && (Lines[Idx].StartsWith("*", StringComparison.Ordinal) || Lines[Idx].StartsWith("-", StringComparison.Ordinal)); Idx++)
 							{
 								Writer.WriteLine("          <li>{0}</li>", Lines[Idx].Substring(1).TrimStart());
 							}

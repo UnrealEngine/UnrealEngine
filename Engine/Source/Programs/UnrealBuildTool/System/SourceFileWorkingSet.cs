@@ -249,7 +249,7 @@ namespace UnrealBuildTool
 					MaxIdx--;
 				}
 
-				int ArrowIdx = Args.Data.IndexOf(" -> ", MinIdx, MaxIdx - MinIdx);
+				int ArrowIdx = Args.Data.IndexOf(" -> ", MinIdx, MaxIdx - MinIdx, StringComparison.Ordinal);
 				if (ArrowIdx == -1)
 				{
 					AddPath(Args.Data.Substring(MinIdx, MaxIdx - MinIdx));
@@ -280,7 +280,7 @@ namespace UnrealBuildTool
 		/// <param name="Path">Path to be added</param>
 		void AddPath(string Path)
 		{
-			if (Path.EndsWith("/"))
+			if (Path.EndsWith('/'))
 			{
 				Directories.Add(DirectoryReference.Combine(RootDir, Path));
 			}

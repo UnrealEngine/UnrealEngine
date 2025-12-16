@@ -50,8 +50,8 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				if (FileReference.Exists(SchemeFilePath))
 				{
 					string OldContents = File.ReadAllText(SchemeFilePath.FullName);
-					int OldCommandLineArgumentsStart = OldContents.IndexOf("<CommandLineArguments>") + "<CommandLineArguments>".Length;
-					int OldCommandLineArgumentsEnd = OldContents.IndexOf("</CommandLineArguments>");
+					int OldCommandLineArgumentsStart = OldContents.IndexOf("<CommandLineArguments>", StringComparison.Ordinal) + "<CommandLineArguments>".Length;
+					int OldCommandLineArgumentsEnd = OldContents.IndexOf("</CommandLineArguments>", StringComparison.Ordinal);
 					if (OldCommandLineArgumentsStart != -1 && OldCommandLineArgumentsEnd != -1)
 					{
 						OldCommandLineArguments = OldContents.Substring(OldCommandLineArgumentsStart, OldCommandLineArgumentsEnd - OldCommandLineArgumentsStart);

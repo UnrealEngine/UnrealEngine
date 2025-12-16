@@ -432,11 +432,11 @@ namespace UnrealBuildTool
 		public static string NormalizeProjectPath(string InputPath)
 		{
 			// If the path is rooted in an environment variable, leave it be.
-			if (InputPath.StartsWith("$("))
+			if (InputPath.StartsWith("$(", StringComparison.Ordinal))
 			{
 				return InputPath;
 			}
-			else if (InputPath.EndsWith("\\") || InputPath.EndsWith("/"))
+			else if (InputPath.EndsWith('\\') || InputPath.EndsWith('/'))
 			{
 				return NormalizeProjectPath(new DirectoryReference(InputPath));
 			}

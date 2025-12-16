@@ -290,7 +290,7 @@ namespace UnrealBuildTool
 			{
 				Projects = new List<ProjectFile>(AllProjectFiles);
 			}
-			Projects.Sort((A, B) => { return A.ProjectFilePath.GetFileName().CompareTo(B.ProjectFilePath.GetFileName()); });
+			Projects.Sort((A, B) => { return string.Compare(A.ProjectFilePath.GetFileName(), B.ProjectFilePath.GetFileName(), StringComparison.Ordinal); });
 
 			ProjectData ProjectData = GatherProjectData(Projects);
 

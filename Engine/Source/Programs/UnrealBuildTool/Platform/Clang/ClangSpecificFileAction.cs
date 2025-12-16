@@ -67,7 +67,7 @@ namespace UnrealBuildTool
 			string DummyName = "SingleFile.cpp";
 			string UniqueDummyName = Filename;
 
-			int FileNameIndex = CommandArguments.IndexOf(DummyName);
+			int FileNameIndex = CommandArguments.IndexOf(DummyName, System.StringComparison.Ordinal);
 			string DummyPath = CommandArguments.Substring(2, FileNameIndex + DummyName.Length - 2);
 
 			List<string> NewRspLines = new();

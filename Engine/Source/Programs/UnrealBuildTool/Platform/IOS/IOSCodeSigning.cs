@@ -40,7 +40,7 @@ namespace UnrealBuildTool
 			foreach (string Part in NameParts)
 			{
 				string CleanPart = Part.Trim();
-				if (CleanPart.StartsWith("CN="))
+				if (CleanPart.StartsWith("CN=", StringComparison.Ordinal))
 				{
 					CommonName = CleanPart.Substring(3);
 				}
@@ -113,16 +113,16 @@ namespace UnrealBuildTool
 					{
 						string header = "-----BEGIN CERTIFICATE-----\n";
 						string footer = "-----END CERTIFICATE-----";
-						int start = CertToolData.IndexOf(header);
+						int start = CertToolData.IndexOf(header, StringComparison.Ordinal);
 						while (start != -1)
 						{
 							start += header.Length;
-							int end = CertToolData.IndexOf(footer, start);
+							int end = CertToolData.IndexOf(footer, start, StringComparison.Ordinal);
 							string base64 = CertToolData.Substring(start, (end - start));
 							byte[] certData = Convert.FromBase64String(base64);
 							X509Certificate2 cert = new X509Certificate2(certData);
 							FoundCerts.Add(cert);
-							start = CertToolData.IndexOf(header, start);
+							start = CertToolData.IndexOf(header, start, StringComparison.Ordinal);
 						}
 					}
 				}
@@ -219,8 +219,8 @@ namespace UnrealBuildTool
 
 					if (CompanyName != "*")
 					{
-						CompanyName = CompanyName.Substring(0, CompanyName.LastIndexOf("."));
-						bPassesCompanyCheck = CFBundleIdentifier.StartsWith(CompanyName);
+						CompanyName = CompanyName.Substring(0, CompanyName.LastIndexOf('.'));
+						bPassesCompanyCheck = CFBundleIdentifier.StartsWith(CompanyName, StringComparison.Ordinal);
 					}
 					else
 					{
@@ -975,8 +975,8 @@ namespace UnrealBuildTool
 							string CompanyName = TestProvision.ApplicationIdentifier.Substring(TestProvision.ApplicationIdentifierPrefix.Length + 1);
 							if (CompanyName != "*")
 							{
-								CompanyName = CompanyName.Substring(0, CompanyName.LastIndexOf("."));
-								bPassesNameCheck = CFBundleIdentifier.StartsWith(CompanyName);
+								CompanyName = CompanyName.Substring(0, CompanyName.LastIndexOf('.'));
+								bPassesNameCheck = CFBundleIdentifier.StartsWith(CompanyName, StringComparison.Ordinal);
 							}
 						}
 					}
@@ -1159,7 +1159,7 @@ namespace UnrealBuildTool
 						string UbiquityKvstoreString;
 						XCentPList.GetString("com.apple.developer.ubiquity-kvstore-identifier", out UbiquityKvstoreString);
 
-						int DotPosition = UbiquityKvstoreString.LastIndexOf("*");
+						int DotPosition = UbiquityKvstoreString.LastIndexOf('*');
 						if (DotPosition >= 0)
 						{
 							string TeamPrefix = DotPosition > 1 ? UbiquityKvstoreString.Substring(0, DotPosition - 1) : TeamIdentifier;
@@ -1175,7 +1175,7 @@ namespace UnrealBuildTool
 
 						for (int i = 0; i < UbiquityContainerIdentifiersGroups.Count; i++)
 						{
-							int DotPosition = UbiquityContainerIdentifiersGroups[i].LastIndexOf("*");
+							int DotPosition = UbiquityContainerIdentifiersGroups[i].LastIndexOf('*');
 							if (DotPosition >= 0)
 							{
 								string TeamPrefix = DotPosition > 1 ? UbiquityContainerIdentifiersGroups[i].Substring(0, DotPosition - 1) : TeamIdentifier;

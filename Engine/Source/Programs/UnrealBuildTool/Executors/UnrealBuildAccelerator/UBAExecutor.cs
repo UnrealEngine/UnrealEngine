@@ -198,7 +198,7 @@ namespace UnrealBuildTool
 				{
 					providers = [ProviderPrefix];
 				}
-				foreach (string provider in providers.Distinct().Where(x => x.StartsWith(ProviderPrefix)))
+				foreach (string provider in providers.Distinct().Where(x => x.StartsWith(ProviderPrefix, StringComparison.Ordinal)))
 				{
 					foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 					{

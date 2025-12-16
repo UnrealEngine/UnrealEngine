@@ -322,7 +322,7 @@ namespace UnrealBuildTool
 							return false;
 						}
 
-						if (item.Location.FullName.EndsWith(".i.PVS-Studio.log")) // Ignore PVS Studio intermediate items
+						if (item.Location.FullName.EndsWith(".i.PVS-Studio.log", StringComparison.Ordinal)) // Ignore PVS Studio intermediate items
 						{
 							return false;
 						}

@@ -64,12 +64,12 @@ namespace UnrealBuildTool
 			{
 				// Convoluted way of stripping first and last character and '(' in the case of $(ENV) to get to ENV
 				string EnvironmentVariable = M.ToString();
-				if (EnvironmentVariable.StartsWith("$") && EnvironmentVariable.EndsWith(")"))
+				if (EnvironmentVariable.StartsWith('$') && EnvironmentVariable.EndsWith(')'))
 				{
 					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2).Replace("(", "", StringComparison.Ordinal);
 				}
 
-				if (EnvironmentVariable.StartsWith("%") && EnvironmentVariable.EndsWith("%"))
+				if (EnvironmentVariable.StartsWith('%') && EnvironmentVariable.EndsWith('%'))
 				{
 					EnvironmentVariable = EnvironmentVariable.Substring(1, EnvironmentVariable.Length - 2);
 				}
@@ -679,13 +679,13 @@ namespace UnrealBuildTool
 				}
 
 				// Consider empty paths or paths which start with .. or /.. as invalid
-				if (LocalString.StartsWith("..") || LocalString.StartsWith(ParentDir))
+				if (LocalString.StartsWith("..", StringComparison.Ordinal) || LocalString.StartsWith(ParentDir, StringComparison.Ordinal))
 				{
 					return InPath;
 				}
 
 				// If there are no "/.."s left then we're done
-				int Index = LocalString.IndexOf(ParentDir);
+				int Index = LocalString.IndexOf(ParentDir, StringComparison.Ordinal);
 				if (Index == -1)
 				{
 					break;
@@ -695,7 +695,7 @@ namespace UnrealBuildTool
 				for (; ; )
 				{
 					// Find the previous slash
-					PreviousSeparatorIndex = Math.Max(0, LocalString.LastIndexOf("/", PreviousSeparatorIndex - 1));
+					PreviousSeparatorIndex = Math.Max(0, LocalString.LastIndexOf('/', PreviousSeparatorIndex - 1));
 
 					// Stop if we've hit the start of the string
 					if (PreviousSeparatorIndex == 0)
@@ -711,7 +711,7 @@ namespace UnrealBuildTool
 				}
 
 				// If we're attempting to remove the drive letter, that's illegal
-				int Colon = LocalString.IndexOf(":", PreviousSeparatorIndex);
+				int Colon = LocalString.IndexOf(':', PreviousSeparatorIndex);
 				if (Colon >= 0 && Colon < Index)
 				{
 					return InPath;
@@ -752,7 +752,7 @@ namespace UnrealBuildTool
 			{
 				AbsolutePath = Path.GetFullPath(SourcePath);
 			}
-			bool SourcePathEndsWithDirectorySeparator = AbsolutePath.EndsWith(Path.DirectorySeparatorChar.ToString()) || AbsolutePath.EndsWith(Path.AltDirectorySeparatorChar.ToString());
+			bool SourcePathEndsWithDirectorySeparator = AbsolutePath.EndsWith(Path.DirectorySeparatorChar) || AbsolutePath.EndsWith(Path.AltDirectorySeparatorChar);
 			if (AlwaysTreatSourceAsDirectory && !SourcePathEndsWithDirectorySeparator)
 			{
 				AbsolutePath += Path.DirectorySeparatorChar;
@@ -768,7 +768,7 @@ namespace UnrealBuildTool
 
 			// Make sure the directory has a trailing directory separator so that the relative directory that
 			// MakeRelativeUri creates doesn't include our directory -- only the directories beneath it!
-			if (!AbsoluteRelativeDirectory.EndsWith(Path.DirectorySeparatorChar.ToString()) && !AbsoluteRelativeDirectory.EndsWith(Path.AltDirectorySeparatorChar.ToString()))
+			if (!AbsoluteRelativeDirectory.EndsWith(Path.DirectorySeparatorChar) && !AbsoluteRelativeDirectory.EndsWith(Path.AltDirectorySeparatorChar))
 			{
 				AbsoluteRelativeDirectory += Path.DirectorySeparatorChar;
 			}
@@ -781,7 +781,7 @@ namespace UnrealBuildTool
 			string RelativePath = Uri.UnescapeDataString(UriRelativePath.ToString()).Replace('/', Path.DirectorySeparatorChar);
 
 			// If we added a directory separator character earlier on, remove it now
-			if (!SourcePathEndsWithDirectorySeparator && AlwaysTreatSourceAsDirectory && RelativePath.EndsWith(Path.DirectorySeparatorChar.ToString()))
+			if (!SourcePathEndsWithDirectorySeparator && AlwaysTreatSourceAsDirectory && RelativePath.EndsWith(Path.DirectorySeparatorChar))
 			{
 				RelativePath = RelativePath.Substring(0, RelativePath.Length - 1);
 			}
@@ -927,11 +927,11 @@ namespace UnrealBuildTool
 		public static bool IsFileUnderDirectory(string FilePath, string Directory)
 		{
 			string DirectoryPathPlusSeparator = Path.GetFullPath(Directory);
-			if (!DirectoryPathPlusSeparator.EndsWith(Path.DirectorySeparatorChar.ToString()))
+			if (!DirectoryPathPlusSeparator.EndsWith(Path.DirectorySeparatorChar))
 			{
 				DirectoryPathPlusSeparator += Path.DirectorySeparatorChar;
 			}
-			return Path.GetFullPath(FilePath).StartsWith(DirectoryPathPlusSeparator, StringComparison.InvariantCultureIgnoreCase);
+			return Path.GetFullPath(FilePath).StartsWith(DirectoryPathPlusSeparator, StringComparison.OrdinalIgnoreCase);
 		}
 
 		/// <summary>
@@ -1022,7 +1022,7 @@ namespace UnrealBuildTool
 				// will show up as it's own logical "cpu".  Including the socket number allows us to count multi-processor
 				// system cores correctly
 				string Output = RunLocalProcessAndReturnStdOut("lscpu", "-p='SOCKET,CPU'");
-				List<string> CPUs = Output.Split("\n").Where(x => !x.StartsWith("#")).ToList();
+				List<string> CPUs = Output.Split("\n").Where(x => !x.StartsWith('#')).ToList();
 
 				return CPUs.Count;
 			}
@@ -1093,7 +1093,7 @@ namespace UnrealBuildTool
 				// using the HashSet ensures that those duplicates are removed and we only count the first "cpu" found
 				// for each "core".  Including the socket number allows us to count multi-processor system cores correctly
 				string Output = RunLocalProcessAndReturnStdOut("lscpu", "-p='SOCKET,CORE'");
-				HashSet<string> CPUs = Output.Split("\n").Where(x => !x.StartsWith("#")).ToHashSet();
+				HashSet<string> CPUs = Output.Split("\n").Where(x => !x.StartsWith('#')).ToHashSet();
 
 				return CPUs.Count;
 			}
@@ -1514,7 +1514,7 @@ namespace UnrealBuildTool
 				List<FileReference> TargetProjectFiles = new List<FileReference>();
 				for (int Idx = 0; Idx < Arguments.Count; Idx++)
 				{
-					if (!Arguments[Idx].StartsWith("-") && Arguments[Idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+					if (!Arguments[Idx].StartsWith('-') && Arguments[Idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
 					{
 						CandidateProjectPath = Arguments[Idx];
 

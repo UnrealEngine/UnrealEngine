@@ -963,11 +963,11 @@ namespace UnrealBuildTool
 			// write the iCloud container identifier, if present in the old file
 			if (!String.IsNullOrEmpty(OldPListData))
 			{
-				int index = OldPListData.IndexOf("ICloudContainerIdentifier");
+				int index = OldPListData.IndexOf("ICloudContainerIdentifier", StringComparison.Ordinal);
 				if (index > 0)
 				{
-					index = OldPListData.IndexOf("<string>", index) + 8;
-					int length = OldPListData.IndexOf("</string>", index) - index;
+					index = OldPListData.IndexOf("<string>", index, StringComparison.Ordinal) + 8;
+					int length = OldPListData.IndexOf("</string>", index, StringComparison.Ordinal) - index;
 					string ICloudContainerIdentifier = OldPListData.Substring(index, length);
 					Text.AppendLine("\t<key>ICloudContainerIdentifier</key>");
 					Text.AppendLine(String.Format("\t<string>{0}</string>", ICloudContainerIdentifier));
@@ -1463,11 +1463,11 @@ namespace UnrealBuildTool
 			// write the iCloud container identifier, if present in the old file
 			if (!String.IsNullOrEmpty(OldPListData))
 			{
-				int index = OldPListData.IndexOf("ICloudContainerIdentifier");
+				int index = OldPListData.IndexOf("ICloudContainerIdentifier", StringComparison.Ordinal);
 				if (index > 0)
 				{
-					index = OldPListData.IndexOf("<string>", index) + 8;
-					int length = OldPListData.IndexOf("</string>", index) - index;
+					index = OldPListData.IndexOf("<string>", index, StringComparison.Ordinal) + 8;
+					int length = OldPListData.IndexOf("</string>", index, StringComparison.Ordinal) - index;
 					string ICloudContainerIdentifier = OldPListData.Substring(index, length);
 					Text.AppendLine("\t<key>ICloudContainerIdentifier</key>");
 					Text.AppendLine(String.Format("\t<string>{0}</string>", ICloudContainerIdentifier));
@@ -1507,7 +1507,7 @@ namespace UnrealBuildTool
 			}
 			else if (Target.Platform == UnrealTargetPlatform.IOS)
 			{
-				int Index = Binary.OutputFilePath.GetFileNameWithoutExtension().IndexOf("-");
+				int Index = Binary.OutputFilePath.GetFileNameWithoutExtension().IndexOf("-", StringComparison.Ordinal);
 				string OutputFile = Binary.OutputFilePath.GetFileNameWithoutExtension().Substring(0, Index > 0 ? Index : Binary.OutputFilePath.GetFileNameWithoutExtension().Length);
 				FileReference AssetFile = FileReference.Combine(Binary.OutputFilePath.Directory, "Payload", OutputFile + ".app", "Assets.car");
 				BuildProducts.Add(AssetFile, BuildProductType.RequiredResource);
@@ -1605,7 +1605,7 @@ namespace UnrealBuildTool
 						if (Framework.bCopyFramework)
 						{
 							string FrameworkDir = FrameworkDirectory.FullName;
-							if (FrameworkDir.EndsWith(".framework"))
+							if (FrameworkDir.EndsWith(".framework", StringComparison.Ordinal))
 							{
 								FrameworkDir = Path.GetDirectoryName(FrameworkDir)!;
 							}

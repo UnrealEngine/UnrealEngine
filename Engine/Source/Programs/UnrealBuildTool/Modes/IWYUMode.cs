@@ -688,7 +688,7 @@ namespace UnrealBuildTool
 
 					foreach (FileItem OutputItem in OutputItems)
 					{
-						if (OutputItem.Name.EndsWith(".iwyu"))
+						if (OutputItem.Name.EndsWith(".iwyu", StringComparison.Ordinal))
 						{
 							TocContent.Add(OutputItem.AbsolutePath);
 						}
@@ -800,7 +800,7 @@ namespace UnrealBuildTool
 							continue;
 						}
 
-						bool isHeader = !isCpp && info.File.EndsWith(".h");
+						bool isHeader = !isCpp && info.File.EndsWith(".h", StringComparison.Ordinal);
 						bool isGeneratedHeader = isHeader && (info.File.EndsWith(".generated.h", StringComparison.Ordinal) || info.File.EndsWith(".gen.h", StringComparison.Ordinal));
 
 						lock (Infos)
@@ -1104,7 +1104,9 @@ namespace UnrealBuildTool
 					}
 
 					// We don't want to remove these because they enable includes of windows headers.
-					if (Entry.Printable.StartsWith("Windows/AllowWindows") || Entry.Printable.StartsWith("Windows/HideWindows") || Entry.Printable.StartsWith("Windows/WindowsHWrapper.h"))
+					if (Entry.Printable.StartsWith("Windows/AllowWindows", StringComparison.Ordinal) ||
+						Entry.Printable.StartsWith("Windows/HideWindows", StringComparison.Ordinal) ||
+						Entry.Printable.StartsWith("Windows/WindowsHWrapper.h", StringComparison.Ordinal))
 					{
 						Info.Includes.Add(Entry);
 					}
@@ -1162,7 +1164,7 @@ namespace UnrealBuildTool
 						string fixedPath = value.File.Replace('/', '\\');
 						foreach (DirectoryReference? Dir in value.Module.PublicIncludePaths.Union(value.Module.PrivateIncludePaths).Union(value.Module.PublicSystemIncludePaths))
 						{
-							if (fixedPath.StartsWith(Dir.FullName))
+							if (fixedPath.StartsWith(Dir.FullName, StringComparison.Ordinal))
 							{
 								string printable = value.File.Substring(Dir.FullName.Length + 1);
 								IWYUIncludeEntry entry = new IWYUIncludeEntry() { Full = MissingInclude.Full, Printable = printable, System = false, Resolved = value, };
@@ -1592,13 +1594,13 @@ namespace UnrealBuildTool
 				{
 					// We never remove header with name matching cpp
 					string NameWithoutPath = Include.Printable;
-					int LastSlash = NameWithoutPath.LastIndexOf("/");
+					int LastSlash = NameWithoutPath.LastIndexOf('/');
 					if (LastSlash != -1)
 					{
 						NameWithoutPath = NameWithoutPath.Substring(LastSlash + 1);
 					}
 
-					if (IsCpp && Include.Full.EndsWith(".generated.h"))
+					if (IsCpp && Include.Full.EndsWith(".generated.h", StringComparison.Ordinal))
 					{
 						continue;
 					}
@@ -1696,7 +1698,7 @@ namespace UnrealBuildTool
 				HashSet<string> SeenIncludes = new();
 				foreach (IWYUIncludeEntry SeenInclude in Info.IncludesSeenInFile)
 				{
-					if (SeenInclude.Printable.EndsWith(".ipp")) // Abuse this to make sure we never remove .ipp includes
+					if (SeenInclude.Printable.EndsWith(".ipp", StringComparison.Ordinal)) // Abuse this to make sure we never remove .ipp includes
 					{
 						IncludesToAdd.Remove($"\"{SeenInclude.Printable}\"");
 						continue;
@@ -1931,7 +1933,7 @@ namespace UnrealBuildTool
 						NewLines.Add(OldLine);
 						++LineIndex;
 
-						if (!OldLine.TrimStart().StartsWith("#pragma"))
+						if (!OldLine.TrimStart().StartsWith("#pragma", StringComparison.Ordinal))
 						{
 							continue;
 						}
@@ -1982,7 +1984,7 @@ namespace UnrealBuildTool
 								{
 									IsInFirstIncludeBlock = false;
 								}
-								if (OldLineTrimmedStart.StartsWith("#if"))
+								if (OldLineTrimmedStart.StartsWith("#if", StringComparison.Ordinal))
 								{
 									// This logic is a bit shaky but handle the situations where file starts with #if and ends with #endif
 									if (LastSeenIncludeBeforeCode != -1)
@@ -2014,7 +2016,7 @@ namespace UnrealBuildTool
 							else if (LinesToAdd.Count != 0 && (!IsCpp || LastSeenIncludeBeforeCode != -1))
 							{
 								string LineToAdd = LinesToAdd.First();
-								if (LineToAdd.CompareTo(OldLine) < 0)
+								if (string.Compare(LineToAdd, OldLine, StringComparison.Ordinal) < 0)
 								{
 									NewLines.Add(LineToAdd);
 									LinesToAdd.Remove(LineToAdd);
@@ -2081,7 +2083,7 @@ namespace UnrealBuildTool
 				// If file is public, in engine and we have a deprecation tag set we will 
 				// add a deprecated include scope at the end of the file (unless scope already exists, then we'll add it inside that)
 				string EngineDir = Unreal.EngineDirectory.FullName.Replace('\\', '/');
-				if (!(IsPrivate || IsInternal) && Info.File.StartsWith(EngineDir) && !String.IsNullOrEmpty(HeaderDeprecationTag))
+				if (!(IsPrivate || IsInternal) && Info.File.StartsWith(EngineDir, StringComparison.Ordinal) && !String.IsNullOrEmpty(HeaderDeprecationTag))
 				{
 					Dictionary<string, string> PrintableToFull = new();
 					foreach (IWYUIncludeEntry Seen in Info.IncludesSeenInFile)
@@ -2404,7 +2406,7 @@ namespace UnrealBuildTool
 			Logger.LogInformation($"Generating transitive seen include lists...");
 			Parallel2.ForEach(Infos.Values, Info =>
 			{
-				if (!IsValidForUpdate(Info, ValidPaths, false) || Info.File.EndsWith(".h"))
+				if (!IsValidForUpdate(Info, ValidPaths, false) || Info.File.EndsWith(".h", StringComparison.Ordinal))
 				{
 					return;
 				}

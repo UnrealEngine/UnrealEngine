@@ -1256,7 +1256,7 @@ namespace UnrealBuildTool
 					// Find the argument for the metadata file
 					const string InputArgument = "-Input=";
 
-					int InputIdx = Arguments.IndexOf(InputArgument);
+					int InputIdx = Arguments.IndexOf(InputArgument, StringComparison.Ordinal);
 					if (InputIdx == -1)
 					{
 						throw new Exception("Missing -Input= argument to WriteMetadata command when patching action graph.");

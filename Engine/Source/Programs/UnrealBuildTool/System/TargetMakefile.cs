@@ -984,7 +984,7 @@ namespace UnrealBuildTool
 
 				// First collect file timestamps by caching directories. This is much faster than letting each file do a GetFileAttribute
 				List<FileItem> fileItems = new(Makefile.InternalDependencies);
-				fileItems.Sort(static (a, b) => a.Location.FullName.CompareTo(b.Location.FullName));
+				fileItems.Sort(static (a, b) => a.Location.CompareTo(b.Location));
 				List<DirectoryItem> dirs = new();
 				DirectoryItem? lastDir = null;
 				foreach (FileItem item in fileItems)

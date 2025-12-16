@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -140,7 +141,7 @@ namespace UnrealBuildTool
 			foreach (FileItem File in Directory.EnumerateFiles())
 			{
 				// Ignore Mac resource fork files on non-HFS partitions
-				if (File.Name.StartsWith("._"))
+				if (File.Name.StartsWith("._", StringComparison.Ordinal))
 				{
 					continue;
 				}
@@ -183,7 +184,7 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				if (SubDirectory.Name.StartsWith("__External"))
+				if (SubDirectory.Name.StartsWith("__External", StringComparison.Ordinal))
 				{
 					continue;
 				}

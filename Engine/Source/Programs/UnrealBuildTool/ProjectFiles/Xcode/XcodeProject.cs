@@ -1467,7 +1467,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 							// Get the source files
 							foreach (FileSystemInfo FSI in DI.EnumerateFileSystemInfos())
 							{
-								if (FSI.Name.StartsWith(".") || FSI.Name.EndsWith(".uappex"))
+								if (FSI.Name.StartsWith('.') || FSI.Name.EndsWith(".uappex", StringComparison.Ordinal))
 								{
 									continue;
 								}
@@ -1556,7 +1556,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				{
 					// make it absolute if it was relative (to Engine/Source)
 					string FixedSource = Dylib.SourcePath!;
-					if (!FixedSource.StartsWith("/"))
+					if (!FixedSource.StartsWith('/'))
 					{
 						FixedSource = $"${{UE_ENGINE_DIR}}/Source/{FixedSource}";
 					}
@@ -1877,7 +1877,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 					if (Framework.ZipFile != null)
 					{
-						if (Framework.ZipFile.FullName.EndsWith(".embeddedframework.zip"))
+						if (Framework.ZipFile.FullName.EndsWith(".embeddedframework.zip", StringComparison.Ordinal))
 						{
 							// foo.embeddedframework.zip would have foo.framework inside it, which is what we want to install
 							FinalFrameworkDir = DirectoryReference.Combine(Framework.ZipOutputDirectory!, Framework.ZipFile.GetFileNameWithoutAnyExtensions() + ".framework");
@@ -2403,7 +2403,10 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 				foreach (FileSystemInfo FSI in ExtensionPath.EnumerateFileSystemInfos())
 				{
-					if (FSI.Name.EndsWith(".h") || FSI.Name.StartsWith(".") || FSI.Name.EndsWith(".plist") || FSI.Name.EndsWith(".uappex"))
+					if (FSI.Name.EndsWith(".h", StringComparison.Ordinal) ||
+						FSI.Name.StartsWith('.') ||
+						FSI.Name.EndsWith(".plist", StringComparison.Ordinal) ||
+						FSI.Name.EndsWith(".uappex", StringComparison.Ordinal))
 					{
 						continue;
 					}
@@ -3096,7 +3099,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		/// <returns>The newly allocated source file object</returns>
 		public override SourceFile? AllocSourceFile(FileReference InitFilePath, DirectoryReference? InitProjectSubFolder)
 		{
-			if (InitFilePath.GetFileName().StartsWith("."))
+			if (InitFilePath.GetFileName().StartsWith('.'))
 			{
 				return null;
 			}

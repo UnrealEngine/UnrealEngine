@@ -27,7 +27,7 @@ namespace UnrealBuildTool
 
 		public static string GetTestedName(string Name)
 		{
-			if (Name.EndsWith(TEST_TARGETS_SUFFIX))
+			if (Name.EndsWith(TEST_TARGETS_SUFFIX, StringComparison.Ordinal))
 			{
 				return Name.Substring(0, Name.Length - TEST_TARGETS_SUFFIX.Length);
 			}

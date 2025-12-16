@@ -264,10 +264,10 @@ namespace UnrealBuildTool
 			for (string? line = process.StandardOutput.ReadLine(); line != null; line = process.StandardOutput.ReadLine())
 			{
 				line = line.Trim();
-				if (line.EndsWith(".dylib"))
+				if (line.EndsWith(".dylib", StringComparison.Ordinal))
 				{
 					const int sharingModeLength = 6;
-					int smStart = line.IndexOf("SM=");
+					int smStart = line.IndexOf("SM=", StringComparison.Ordinal);
 					if (smStart != -1)
 					{
 						int pathStart = smStart + sharingModeLength;

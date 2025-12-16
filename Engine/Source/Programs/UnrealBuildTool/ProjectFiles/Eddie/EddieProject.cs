@@ -55,7 +55,7 @@ namespace UnrealBuildTool
 
 		public override SourceFile? AllocSourceFile(FileReference InitFilePath, DirectoryReference? InitProjectSubFolder)
 		{
-			if (InitFilePath.GetFileName().StartsWith("."))
+			if (InitFilePath.GetFileName().StartsWith('.'))
 			{
 				return null;
 			}
@@ -120,7 +120,9 @@ namespace UnrealBuildTool
 				EddieFolder? Group = FindFolderByRelativePath(ref Folders, RelativeSourceDirectory);
 				if (Group != null)
 				{
-					if (FileName.EndsWith(".build.cs") || FileName.EndsWith(".Build.cs") || FileName.EndsWith(".csproj"))
+					if (FileName.EndsWith(".build.cs", System.StringComparison.Ordinal) ||
+						FileName.EndsWith(".Build.cs", System.StringComparison.Ordinal) ||
+						FileName.EndsWith(".csproj", System.StringComparison.Ordinal))
 					{
 						Group.bIsModuleFolder = true;
 						Group.WorksetPath = ProjectFilePath.FullName + "." + Group.Name + ".wkst";

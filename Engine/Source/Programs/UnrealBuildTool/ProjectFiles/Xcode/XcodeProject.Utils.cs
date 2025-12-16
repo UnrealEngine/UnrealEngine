@@ -126,7 +126,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			string Identifier = Plist($"Print :{Key}", PlistItem.File.FullName);
 
 			// handle error
-			if (String.IsNullOrEmpty(Identifier) || Identifier.StartsWith("Print:"))
+			if (String.IsNullOrEmpty(Identifier) || Identifier.StartsWith("Print:", StringComparison.Ordinal))
 			{
 				if (PlistItem.Mode == MetadataMode.UsePremade)
 				{
@@ -173,7 +173,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 			string ExistingSetting = Plist($"Print {Entry}");
 
 			// Print errors start with Print
-			if (!ExistingSetting.StartsWith("Print:") && ExistingSetting != Value)
+			if (!ExistingSetting.StartsWith("Print:", StringComparison.Ordinal) && ExistingSetting != Value)
 			{
 				Plist($"Set {Entry} {Value}");
 
@@ -218,7 +218,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 		{
 			string ExistingPath = Plist($"Print {Entry}");
 			// skip of errors, or it's an absolute path
-			if (!ExistingPath.StartsWith("Print:") && !ExistingPath.StartsWith("/"))
+			if (!ExistingPath.StartsWith("Print:", StringComparison.Ordinal) && !ExistingPath.StartsWith('/'))
 			{
 				// fixup the path to be relative to new project instead of old
 				string FixedPath = Utils.CollapseRelativeDirectories(Path.Combine(RelativeToProject, ExistingPath));

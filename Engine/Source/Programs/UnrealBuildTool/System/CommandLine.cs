@@ -108,7 +108,7 @@ namespace UnrealBuildTool
 						}
 						else
 						{
-							if (NonNullableType(FieldInfo.FieldType) != typeof(bool) && Attribute.Value == null && !Prefix.EndsWith("=") && !Prefix.EndsWith(":"))
+							if (NonNullableType(FieldInfo.FieldType) != typeof(bool) && Attribute.Value == null && !Prefix.EndsWith('=') && !Prefix.EndsWith(':'))
 							{
 								Prefix += "=";
 							}

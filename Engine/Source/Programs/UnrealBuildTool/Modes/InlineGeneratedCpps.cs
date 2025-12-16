@@ -159,7 +159,7 @@ namespace UnrealBuildTool
 
 										if (Line.Contains("//", StringComparison.InvariantCultureIgnoreCase))
 										{
-											Line = Line.Substring(0, Line.IndexOf("//"));
+											Line = Line.Substring(0, Line.IndexOf("//", StringComparison.Ordinal));
 										}
 
 										if (SameLineCommentRegex.IsMatch(Line))

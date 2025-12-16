@@ -151,11 +151,11 @@ namespace UnrealBuildTool
 				string CFBundleVersion;
 				if (!Unreal.IsBuildMachine())
 				{
-					int Index = OldPList.IndexOf("CFBundleVersion");
+					int Index = OldPList.IndexOf("CFBundleVersion", StringComparison.Ordinal);
 					if (Index != -1)
 					{
-						int Start = OldPList.IndexOf("<string>", Index) + ("<string>").Length;
-						CFBundleVersion = OldPList.Substring(Start, OldPList.IndexOf("</string>", Index) - Start);
+						int Start = OldPList.IndexOf("<string>", Index, StringComparison.Ordinal) + ("<string>").Length;
+						CFBundleVersion = OldPList.Substring(Start, OldPList.IndexOf("</string>", Index, StringComparison.Ordinal) - Start);
 						CFBundleVersion = CalculateUpdatedMinorVersionString(CFBundleVersion);
 					}
 					else

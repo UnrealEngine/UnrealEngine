@@ -144,7 +144,7 @@ namespace UnrealBuildTool
 				if (key == CppRootPathFolder.Project)
 				{
 					string projectName = value.GetDirectoryName();
-					if (!projectName.StartsWith("Clang")) // Lol, there is a project called clang.. which collides with the compiler clang causing two roots to have the same path
+					if (!projectName.StartsWith("Clang", StringComparison.Ordinal)) // Lol, there is a project called clang.. which collides with the compiler clang causing two roots to have the same path
 					{
 						AddFolderName(CppRootPathFolder.Project, value.GetDirectoryName());
 					}

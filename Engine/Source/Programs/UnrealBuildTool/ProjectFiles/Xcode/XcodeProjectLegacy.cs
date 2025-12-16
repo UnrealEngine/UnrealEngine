@@ -237,7 +237,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 				XcodeFileGroup CurrentGroup;
 				if (!CurrentSubGroups.ContainsKey(CurrentPath))
 				{
-					CurrentGroup = new XcodeFileGroup(Path.GetFileName(CurrentPath), CurrentPath, CurrentPath.EndsWith(".xcassets"));
+					CurrentGroup = new XcodeFileGroup(Path.GetFileName(CurrentPath), CurrentPath, CurrentPath.EndsWith(".xcassets", StringComparison.Ordinal));
 					CurrentSubGroups.Add(CurrentPath, CurrentGroup);
 				}
 				else
@@ -274,7 +274,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// <returns>The newly allocated source file object</returns>
 		public override SourceFile? AllocSourceFile(FileReference InitFilePath, DirectoryReference? InitProjectSubFolder)
 		{
-			if (InitFilePath.GetFileName().StartsWith("."))
+			if (InitFilePath.GetFileName().StartsWith('.'))
 			{
 				return null;
 			}
@@ -286,7 +286,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 		/// </summary>
 		private void GenerateSectionsWithSourceFiles(StringBuilder PBXBuildFileSection, StringBuilder PBXFileReferenceSection, StringBuilder PBXSourcesBuildPhaseSection, string TargetAppGuid, string TargetName, bool bIsAppBundle)
 		{
-			SourceFiles.Sort((x, y) => { return x.Reference.FullName.CompareTo(y.Reference.FullName); });
+			SourceFiles.Sort((x, y) => { return x.Reference.CompareTo(y.Reference); });
 
 			foreach (XcodeSourceFile SourceFile in SourceFiles.OfType<XcodeSourceFile>())
 			{
@@ -368,7 +368,7 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 							DirectoryInfo ResourceDir = new System.IO.DirectoryInfo(Path.Combine(DI.FullName, "Resources"));
 							foreach (FileSystemInfo FSI in ResourceDir.EnumerateFileSystemInfos())
 							{
-								if (FSI.Name.StartsWith("."))
+								if (FSI.Name.StartsWith('.'))
 								{
 									continue;
 								}
@@ -1578,8 +1578,8 @@ namespace UnrealBuildTool.XcodeProjectLegacy
 			if (FileReference.Exists(SchemeFilePath))
 			{
 				string OldContents = File.ReadAllText(SchemeFilePath.FullName);
-				int OldCommandLineArgumentsStart = OldContents.IndexOf("<CommandLineArguments>") + "<CommandLineArguments>".Length;
-				int OldCommandLineArgumentsEnd = OldContents.IndexOf("</CommandLineArguments>");
+				int OldCommandLineArgumentsStart = OldContents.IndexOf("<CommandLineArguments>", StringComparison.Ordinal) + "<CommandLineArguments>".Length;
+				int OldCommandLineArgumentsEnd = OldContents.IndexOf("</CommandLineArguments>", StringComparison.Ordinal);
 				if (OldCommandLineArgumentsStart != -1 && OldCommandLineArgumentsEnd != -1)
 				{
 					OldCommandLineArguments = OldContents.Substring(OldCommandLineArgumentsStart, OldCommandLineArgumentsEnd - OldCommandLineArgumentsStart);

@@ -558,7 +558,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the text was parsed, false otherwise</returns>
 		public static bool TryParse(string Text, out float Value)
 		{
-			if (Text.EndsWith("f"))
+			if (Text.EndsWith("f", StringComparison.Ordinal))
 			{
 				return Single.TryParse(Text.Substring(0, Text.Length - 1), out Value);
 			}
@@ -576,7 +576,7 @@ namespace UnrealBuildTool
 		/// <returns>True if the text was parsed, false otherwise</returns>
 		public static bool TryParse(string Text, out double Value)
 		{
-			if (Text.EndsWith("f"))
+			if (Text.EndsWith("f", StringComparison.Ordinal))
 			{
 				return Double.TryParse(Text.Substring(0, Text.Length - 1), out Value);
 			}
@@ -1432,7 +1432,7 @@ namespace UnrealBuildTool
 		public static Dictionary<string, string> GetStructKeyValuePairs(string Input)
 		{
 			// we expect parens around a properly encoded struct
-			if (!Input.StartsWith("(") || !Input.EndsWith(")"))
+			if (!Input.StartsWith("(", StringComparison.Ordinal) || !Input.EndsWith(")", StringComparison.Ordinal))
 			{
 				return new Dictionary<string, string>();
 			}

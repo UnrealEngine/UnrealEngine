@@ -1395,7 +1395,7 @@ namespace UnrealBuildTool
 				string Path = Match.Value;
 				foreach (RemoteMapping Mapping in Mappings)
 				{
-					if (Path.StartsWith(Mapping.RemoteDirectory))
+					if (Path.StartsWith(Mapping.RemoteDirectory, StringComparison.Ordinal))
 					{
 						Path = Mapping.LocalDirectory + Path[Mapping.RemoteDirectory.Length..].Replace('/', '\\');
 						break;

@@ -745,7 +745,7 @@ namespace UnrealBuildTool
 					foreach (FileItem File in DirItem.EnumerateFiles())
 					{
 						string FileName = File.Name;
-						if (FileName.EndsWith(".gen.cpp"))
+						if (FileName.EndsWith(".gen.cpp", System.StringComparison.Ordinal))
 						{
 							string Key = Prefix + FileName.Substring(0, FileName.Length - ".gen.cpp".Length);
 							GeneratedFiles.Add(Key, File);
@@ -794,7 +794,7 @@ namespace UnrealBuildTool
 
 						foreach (string Name in GeneratedFiles.Keys)
 						{
-							if (!Name.StartsWith("UHT/"))
+							if (!Name.StartsWith("UHT/", StringComparison.Ordinal))
 							{
 								continue;
 							}
@@ -2957,7 +2957,7 @@ namespace UnrealBuildTool
 				if (SubDirectory.Name == "Tests" && Rules.Target.SelectedTestModuleNames.Count > 0 && IsModuleDirectory(SubDirectory.GetParentDirectoryItem()))
 				{
 					// If it's one of the selected test module names, make sure to include them exclusively
-					if (!Rules.Target.SelectedTestModuleNames.Any(STM => SubDirectory.FullName.EndsWith($"{Path.DirectorySeparatorChar}{STM}{Path.DirectorySeparatorChar}Tests")))
+					if (!Rules.Target.SelectedTestModuleNames.Any(STM => SubDirectory.FullName.EndsWith($"{Path.DirectorySeparatorChar}{STM}{Path.DirectorySeparatorChar}Tests", StringComparison.Ordinal)))
 					{
 						continue;
 					}
@@ -3053,7 +3053,7 @@ namespace UnrealBuildTool
 				}
 				// some text editors will leave temp files that start with . next to a, say, .cpp file, and we do not want to compile them,
 				// but skip files like .DS_Store that don't have an extension (so, no more .'s after the first)
-				else if (InputFile.Name.StartsWith(".") && InputFile.Name.IndexOf('.', 1) != -1)
+				else if (InputFile.Name.StartsWith(".", StringComparison.Ordinal) && InputFile.Name.IndexOf('.', 1) != -1)
 				{
 					if (KnownInputFileExtensions.Contains(InputFile.Location.GetExtension()))
 					{
@@ -3187,7 +3187,7 @@ namespace UnrealBuildTool
 
 			foreach (string FilePath in Directory.EnumerateFiles(MaybeVerseDirectory.FullName, "*.v*", SearchOption.AllDirectories))
 			{
-				if (FilePath.EndsWith(".verse") || FilePath.EndsWith(".vmodule"))
+				if (FilePath.EndsWith(".verse", System.StringComparison.Ordinal) || FilePath.EndsWith(".vmodule", System.StringComparison.Ordinal))
 				{
 					return true;
 				}

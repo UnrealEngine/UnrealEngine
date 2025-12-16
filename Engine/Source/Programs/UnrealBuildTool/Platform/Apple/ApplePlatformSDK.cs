@@ -216,7 +216,7 @@ namespace UnrealBuildTool
 				foreach (DirectoryReference SubDir in DirectoryReference.EnumerateDirectories(GetPlatformSDKDirectory(AppleOSName).ParentDirectory!))
 				{
 					string SubDirName = Path.GetFileNameWithoutExtension(SubDir.GetDirectoryName());
-					if (SubDirName.StartsWith(AppleOSName))
+					if (SubDirName.StartsWith(AppleOSName, StringComparison.Ordinal))
 					{
 						// get the SDK version from the directory name
 						string SDKString = SubDirName.Replace(AppleOSName, "", StringComparison.Ordinal);

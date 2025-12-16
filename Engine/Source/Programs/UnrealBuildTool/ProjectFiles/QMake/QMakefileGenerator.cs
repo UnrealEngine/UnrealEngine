@@ -66,7 +66,7 @@ namespace UnrealBuildTool
 		{
 			string FullProjectPath = ProjectFileGenerator.PrimaryProjectPath.FullName;
 			string FullPath;
-			if (IncludeDir.StartsWith("/") && !IncludeDir.StartsWith(FullProjectPath))
+			if (IncludeDir.StartsWith('/') && !IncludeDir.StartsWith(FullProjectPath, StringComparison.Ordinal))
 			{
 				// Full path to a fulder outside of project
 				FullPath = IncludeDir;
@@ -321,9 +321,9 @@ namespace UnrealBuildTool
 								}
 							}
 						}
-						if (SourceFileRelativeToRoot.EndsWith(".h"))
+						if (SourceFileRelativeToRoot.EndsWith(".h", StringComparison.Ordinal))
 						{
-							if (!SourceFileRelativeToRoot.StartsWith("..") && !Path.IsPathRooted(SourceFileRelativeToRoot))
+							if (!SourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(SourceFileRelativeToRoot))
 							{
 								// SourceFileRelativeToRoot = "Engine/" + SourceFileRelativeToRoot;
 								QMakeHeaderFilesListBuilder.Append("\t\"" + $"$$unrealRootPath{Seperator}Engine{Seperator}" + SourceFileRelativeToRoot + "\" \\\n");
@@ -341,9 +341,9 @@ namespace UnrealBuildTool
 								}
 							}
 						}
-						if (SourceFileRelativeToRoot.EndsWith(".cs"))
+						if (SourceFileRelativeToRoot.EndsWith(".cs", StringComparison.Ordinal))
 						{
-							if (!SourceFileRelativeToRoot.StartsWith("..") && !Path.IsPathRooted(SourceFileRelativeToRoot))
+							if (!SourceFileRelativeToRoot.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(SourceFileRelativeToRoot))
 							{
 								// SourceFileRelativeToRoot = "Engine/" + SourceFileRelativeToRoot;
 								QMakeConfigFilesListBuilder.Append("\t\"" + $"$$unrealRootPath{Seperator}Engine{Seperator}" + SourceFileRelativeToRoot + "\" \\\n");

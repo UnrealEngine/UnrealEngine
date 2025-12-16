@@ -156,7 +156,7 @@ namespace UnrealBuildTool
 					"Either way, you will need to enter your Mac password.");
 			}
 
-			if (bVerbose && !XcodeDeveloperDir.FullName.StartsWith("/Applications/Xcode.app"))
+			if (bVerbose && !XcodeDeveloperDir.FullName.StartsWith("/Applications/Xcode.app", StringComparison.Ordinal))
 			{
 				Log.TraceInformationOnce("Compiling with non-standard Xcode: {0}", XcodeDeveloperDir);
 			}

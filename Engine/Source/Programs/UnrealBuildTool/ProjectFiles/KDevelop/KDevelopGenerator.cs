@@ -263,7 +263,7 @@ namespace UnrealBuildTool
 					string FullPath = "";
 
 					// need to test to see if this in the project souce tree
-					if (CurPath.StartsWith("/") && !CurPath.StartsWith(FullProjectPath))
+					if (CurPath.StartsWith('/') && !CurPath.StartsWith(FullProjectPath, StringComparison.Ordinal))
 					{
 						// Full path to a folder outside of project
 						FullPath = CurPath;
@@ -289,7 +289,7 @@ namespace UnrealBuildTool
 					string FullProjectPath = ProjectFileGenerator.PrimaryProjectPath.FullName;
 					string FullPath = "";
 
-					if (CurPath.StartsWith("/") && !CurPath.StartsWith(FullProjectPath))
+					if (CurPath.StartsWith('/') && !CurPath.StartsWith(FullProjectPath, StringComparison.Ordinal))
 					{
 						// Full path to a folder outside of project
 						FullPath = CurPath;

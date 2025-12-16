@@ -393,7 +393,7 @@ namespace UnrealBuildTool
 						return TypeA.CompareTo(TypeB);
 					}
 
-					return TargetA.Name.CompareTo(TargetB.Name);
+					return string.Compare(TargetA.Name, TargetB.Name, StringComparison.Ordinal);
 				});
 
 				foreach (XcodeProjectXcconfig.XcodeProjectFile XcodeProject in BuildableProjects)
@@ -593,7 +593,7 @@ namespace UnrealBuildTool
 							// walk over CPP and External modules looking for dylibs that need to be copied into the .app directly (not in a framework)
 							foreach (UEBuildModule Module in Binary.Modules)
 							{
-								Dylibs.AddRange(Module.Rules.RuntimeDependencies.Inner.Where(x => x.Path.StartsWith("$(BinaryOutputDir)") && Path.GetExtension(x.SourcePath) == ".dylib"));
+								Dylibs.AddRange(Module.Rules.RuntimeDependencies.Inner.Where(x => x.Path.StartsWith("$(BinaryOutputDir)", StringComparison.Ordinal) && Path.GetExtension(x.SourcePath) == ".dylib"));
 								Bundles.AddRange(Module.Rules.AdditionalBundleResources.Select(x => new UEBuildBundleResource(x)));
 							}
 						}

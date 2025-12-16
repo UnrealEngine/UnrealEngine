@@ -557,10 +557,10 @@ namespace UnrealBuildTool
 			string ResponseFilePath = "";
 			List<string> AllTokens = new List<string>();
 
-			int ResponseFileTokenIndex = Array.FindIndex(RawTokens, RawToken => RawToken.StartsWith("@\""));
+			int ResponseFileTokenIndex = Array.FindIndex(RawTokens, RawToken => RawToken.StartsWith("@\"", StringComparison.Ordinal));
 			if (ResponseFileTokenIndex == -1)
 			{
-				ResponseFileTokenIndex = Array.FindIndex(RawTokens, RawToken => RawToken.StartsWith("@"));
+				ResponseFileTokenIndex = Array.FindIndex(RawTokens, RawToken => RawToken.StartsWith("@", StringComparison.Ordinal));
 			}
 			if (ResponseFileTokenIndex > -1) //Response files are in 4.13 by default. Changing VCToolChain to not do this is probably better.
 			{
@@ -660,7 +660,7 @@ namespace UnrealBuildTool
 
 				// Defines can have escaped quotes and other strings inside them
 				// so we consume tokens until we've closed any open unescaped parentheses.
-				if ((Token.StartsWith("/D") || Token.StartsWith("-D")) && !QuotesOpened)
+				if ((Token.StartsWith("/D", StringComparison.Ordinal) || Token.StartsWith("-D", StringComparison.Ordinal)) && !QuotesOpened)
 				{
 					if (numQuotes == 0 || numQuotes == 2)
 					{
@@ -678,7 +678,7 @@ namespace UnrealBuildTool
 							{
 								PartialToken += " ";
 							}
-							else if (!NextToken.EndsWith("\\\"") && NextToken.EndsWith("\"")) //Looking for a token that ends with a non-escaped "
+							else if (!NextToken.EndsWith("\\\"", System.StringComparison.Ordinal) && NextToken.EndsWith("\"", System.StringComparison.Ordinal)) //Looking for a token that ends with a non-escaped "
 							{
 								ProcessedTokens.Add(PartialToken + " " + NextToken);
 								AddedToken = true;
@@ -793,7 +793,7 @@ namespace UnrealBuildTool
 					ProcessedTokens.RemoveAt(i);
 					i--;
 				}
-				else if (!Token.StartsWith("/") && !Token.StartsWith("-") && !Token.Contains(".framework", StringComparison.Ordinal))
+				else if (!Token.StartsWith("/", StringComparison.Ordinal) && !Token.StartsWith("-", StringComparison.Ordinal) && !Token.Contains(".framework", StringComparison.Ordinal))
 				{
 					ParsedCompilerOptions["InputFile"] = Token;
 					ProcessedTokens.RemoveAt(i);

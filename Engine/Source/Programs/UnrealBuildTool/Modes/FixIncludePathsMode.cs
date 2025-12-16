@@ -249,7 +249,7 @@ namespace UnrealBuildTool
 														string? FoundPreferredPath = PreferredPaths.FirstOrDefault(path => FullPath.Contains(path, StringComparison.Ordinal));
 														if (FoundPreferredPath != null)
 														{
-															int end = FullPath.LastIndexOf(FoundPreferredPath) + FoundPreferredPath.Length;
+															int end = FullPath.LastIndexOf(FoundPreferredPath, StringComparison.Ordinal) + FoundPreferredPath.Length;
 															PreferredInclude = FullPath.Substring(end);
 
 															// Is the current include a shortened version of the preferred include path?

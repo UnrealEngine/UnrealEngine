@@ -322,7 +322,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 				RelativePath = RelativePath,
 				FileKey = FileKey,
 				FileType = FileType,
-				SourceTree = SourceTree.StartsWith("<") ? $"\"{SourceTree}\"" : SourceTree,
+				SourceTree = SourceTree.StartsWith('<') ? $"\"{SourceTree}\"" : SourceTree,
 				GroupName = GroupName,
 			});
 
@@ -605,7 +605,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 						return null;
 					}
 
-					CurrentGroup = new XcodeFileGroup(Path.GetFileName(CurrentPath), CurrentPath, GetFileType(Path.GetExtension(CurrentPath)).StartsWith("folder"));
+					CurrentGroup = new XcodeFileGroup(Path.GetFileName(CurrentPath), CurrentPath, GetFileType(Path.GetExtension(CurrentPath)).StartsWith("folder", StringComparison.Ordinal));
 					if (Groups.Count == 0)
 					{
 						MainGroupGuid = CurrentGroup.GroupGuid;

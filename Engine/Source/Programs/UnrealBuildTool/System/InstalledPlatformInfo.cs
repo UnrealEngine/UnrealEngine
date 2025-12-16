@@ -234,7 +234,7 @@ namespace UnrealBuildTool
 		private static bool ParseSubValue(string TrimmedLine, string Match, out string Result)
 		{
 			Result = String.Empty;
-			int MatchIndex = TrimmedLine.IndexOf(Match);
+			int MatchIndex = TrimmedLine.IndexOf(Match, StringComparison.Ordinal);
 			if (MatchIndex < 0)
 			{
 				return false;
@@ -249,7 +249,7 @@ namespace UnrealBuildTool
 			// get everything up to the first comma and trim any new whitespace
 			Result = TrimmedLine.Split(',')[0];
 			Result = Result.Trim();
-			if (Result.StartsWith("\""))
+			if (Result.StartsWith('\"'))
 			{
 				// Remove quotes
 				int QuoteEnd = Result.LastIndexOf('\"');

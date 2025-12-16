@@ -222,7 +222,7 @@ namespace UnrealBuildTool
 
 		void AddFrameworkToLinkCommand(LinkEnvironment linkEnvironment, List<string> LinkArguments, string FrameworkName, string Arg = "-framework")
 		{
-			if (FrameworkName.EndsWith(".framework"))
+			if (FrameworkName.EndsWith(".framework", StringComparison.Ordinal))
 			{
 				FileReference frameworkPath = new FileReference(FrameworkName);
 				LinkArguments.Add($"-F \"{NormalizeCommandLinePath(frameworkPath.Directory, linkEnvironment.RootPaths)}\"");
@@ -321,7 +321,7 @@ namespace UnrealBuildTool
 			string ExeDir = Path.GetDirectoryName(ExeAbsolutePath)!;
 
 			// Only dylibs and frameworks, and only those that are outside of Engine/Binaries/Mac and Engine/Source/ThirdParty, and outside of the folder where the executable is need an additional RPATH entry
-			if ((Library.EndsWith("dylib") || Library.EndsWith(".framework"))
+			if ((Library.EndsWith("dylib", StringComparison.Ordinal) || Library.EndsWith(".framework", StringComparison.Ordinal))
 				&& !LibraryFullPath.Contains("/Engine/Source/ThirdParty/", StringComparison.Ordinal) && LibraryDir != ExeDir && !RPaths.Contains(LibraryDir))
 			{
 				// macOS gatekeeper erroneously complains about not seeing the CEF3 framework in the codesigned Launcher because it's only present in one of the folders specified in RPATHs.
@@ -344,7 +344,7 @@ namespace UnrealBuildTool
 					// To be safe leave the previous relative loader_path in place and add a relative engine executable path
 					if (!bIsBuildingAppBundle && LibraryDir.Contains("/Engine/Plugins/", StringComparison.Ordinal) && ExeAbsolutePath.EndsWith("dylib", StringComparison.Ordinal))
 					{
-						int EngineDirStrIndex = LibraryDir.IndexOf("Engine");
+						int EngineDirStrIndex = LibraryDir.IndexOf("Engine", StringComparison.Ordinal);
 						if (EngineDirStrIndex >= 0)
 						{
 							LinkArguments.Add("-rpath \"@executable_path/../../../../../../" + LibraryDir.Substring(EngineDirStrIndex) + "\"");
@@ -361,11 +361,11 @@ namespace UnrealBuildTool
 					// In packaged games dylibs are stored in Contents/UE subfolders, for example in GameName.app/Contents/UE/Engine/Binaries/ThirdParty/PhysX/Mac
 					string BundleUEDir = Path.GetFullPath(ExeDir + "/../../Contents/UE");
 					string? BundleLibraryDir = null;
-					if (LibraryDir.StartsWith(EngineDir + "/"))
+					if (LibraryDir.StartsWith(EngineDir + "/", StringComparison.Ordinal))
 					{
 						BundleLibraryDir = LibraryDir.Replace(EngineDir, BundleUEDir, StringComparison.Ordinal);
 					}
-					else if (ProjectDir != null && LibraryDir.StartsWith(ProjectDir + "/"))
+					else if (ProjectDir != null && LibraryDir.StartsWith(ProjectDir + "/", StringComparison.Ordinal))
 					{
 						string GameName = GetGameNameFromExecutablePath(ExeAbsolutePath);
 						BundleLibraryDir = LibraryDir.Replace(ProjectDir, BundleUEDir + "/" + GameName, StringComparison.Ordinal);
@@ -496,7 +496,7 @@ namespace UnrealBuildTool
 			{
 				AppName = DylibFilename.Substring(0, firstDash);
 			}
-			else if (DylibFilename.StartsWith("lib")) // This is expected to exist. if there is no dash involved this is the target lib itself and name is part of the name
+			else if (DylibFilename.StartsWith("lib", StringComparison.Ordinal)) // This is expected to exist. if there is no dash involved this is the target lib itself and name is part of the name
 			{
 				AppName = Path.GetFileNameWithoutExtension(DylibFilename).Substring(3);
 			}
@@ -732,7 +732,7 @@ namespace UnrealBuildTool
 				{
 					string MapFileBaseName = OutputFile.AbsolutePath;
 
-					int AppIdx = MapFileBaseName.IndexOf(".app/Contents/MacOS");
+					int AppIdx = MapFileBaseName.IndexOf(".app/Contents/MacOS", StringComparison.Ordinal);
 					if (AppIdx != -1)
 					{
 						MapFileBaseName = MapFileBaseName.Substring(0, AppIdx);
@@ -1028,7 +1028,8 @@ namespace UnrealBuildTool
 				DebugInfoFiles.Add(GenerateDebugInfo(Executable, BinaryLinkEnvironment, Graph));
 			}
 
-			if ((BinaryLinkEnvironment.bIsBuildingDLL && (Options & ClangToolChainOptions.OutputDylib) == 0) || (BinaryLinkEnvironment.bIsBuildingConsoleApplication && Executable.Name.EndsWith("-Cmd")))
+			if ((BinaryLinkEnvironment.bIsBuildingDLL && (Options & ClangToolChainOptions.OutputDylib) == 0) ||
+				(BinaryLinkEnvironment.bIsBuildingConsoleApplication && Executable.Name.EndsWith("-Cmd", StringComparison.Ordinal)))
 			{
 				return OutputFiles;
 			}

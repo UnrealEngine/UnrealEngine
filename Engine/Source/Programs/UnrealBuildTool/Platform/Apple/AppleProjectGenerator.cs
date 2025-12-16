@@ -120,21 +120,21 @@ namespace UnrealBuildTool
 				{
 					if (IsReadingIncludesSection)
 					{
-						if (Args.Data.StartsWith("End of search"))
+						if (Args.Data.StartsWith("End of search", StringComparison.Ordinal))
 						{
 							IsReadingIncludesSection = false;
 							XcrunProcess!.Kill();
 						}
 						else
 						{
-							if (!Args.Data.EndsWith("(framework directory)"))
+							if (!Args.Data.EndsWith("(framework directory)", StringComparison.Ordinal))
 							{
 								CachedIncludePaths[CurrentlyProcessedSDK].Add(Args.Data.Trim(' ', '"'));
 							}
 						}
 					}
 
-					if (Args.Data.StartsWith("#include <...>"))
+					if (Args.Data.StartsWith("#include <...>", StringComparison.Ordinal))
 					{
 						IsReadingIncludesSection = true;
 					}

@@ -59,7 +59,7 @@ namespace UnrealBuildTool
 		/// <returns>Value indicating which identifier should sort first</returns>
 		public int CompareTo(Identifier? other)
 		{
-			return other is null ? 1 : _name.CompareTo(other._name);
+			return other is null ? 1 : string.Compare(_name, other._name, StringComparison.Ordinal);
 		}
 
 		/// <summary>

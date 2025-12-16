@@ -722,7 +722,7 @@ namespace UnrealBuildTool
 			IEnumerable<string> providers = Unreal.IsBuildMachine()
 				? [.. ubaConfig.BuildMachineProviders, .. ubaConfig.IniBuildMachineProviders]
 				: [.. ubaConfig.Providers, .. ubaConfig.IniProviders];
-			providers = providers.Distinct().Where(x => !String.IsNullOrEmpty(x) && x.StartsWith(ProviderPrefix));
+			providers = providers.Distinct().Where(x => !String.IsNullOrEmpty(x) && x.StartsWith(ProviderPrefix, StringComparison.Ordinal));
 
 			if (!providers.Any())
 			{

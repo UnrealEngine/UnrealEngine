@@ -361,7 +361,7 @@ namespace UnrealBuildTool
 						return "18.0";
 					case "IOS_Minimum":
 					default:
-						if (String.IsNullOrEmpty(MinimumIOSVersion) || MinimumIOSVersion.StartsWith("IOS_"))
+						if (String.IsNullOrEmpty(MinimumIOSVersion) || MinimumIOSVersion.StartsWith("IOS_", StringComparison.Ordinal))
 						{
 							return UEBuildPlatformSDK.GetSDKForPlatform("IOS")!.GetSoftwareInfo()!.Min!;
 						}
@@ -542,45 +542,45 @@ namespace UnrealBuildTool
 					Buffer.BlockCopy(AllBytes, (int)StartIndex, TextBytes, 0, (int)(EndIndex - StartIndex));
 
 					string AllText = Encoding.UTF8.GetString(TextBytes);
-					int idx = AllText.IndexOf("<key>UUID</key>");
+					int idx = AllText.IndexOf("<key>UUID</key>", StringComparison.Ordinal);
 					if (idx > 0)
 					{
-						idx = AllText.IndexOf("<string>", idx);
+						idx = AllText.IndexOf("<string>", idx, StringComparison.Ordinal);
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							MobileProvisionUUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
+							MobileProvisionUUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx, StringComparison.Ordinal) - idx);
 						}
 					}
-					idx = AllText.IndexOf("<key>com.apple.developer.team-identifier</key>");
+					idx = AllText.IndexOf("<key>com.apple.developer.team-identifier</key>", StringComparison.Ordinal);
 					if (idx > 0)
 					{
-						idx = AllText.IndexOf("<string>", idx);
+						idx = AllText.IndexOf("<string>", idx, StringComparison.Ordinal);
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							TeamUUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
+							TeamUUID = AllText.Substring(idx, AllText.IndexOf("</string>", idx, StringComparison.Ordinal) - idx);
 						}
 					}
-					idx = AllText.IndexOf("<key>application-identifier</key>");
+					idx = AllText.IndexOf("<key>application-identifier</key>", StringComparison.Ordinal);
 					if (idx > 0)
 					{
-						idx = AllText.IndexOf("<string>", idx);
+						idx = AllText.IndexOf("<string>", idx, StringComparison.Ordinal);
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							string FullID = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
+							string FullID = AllText.Substring(idx, AllText.IndexOf("</string>", idx, StringComparison.Ordinal) - idx);
 							BundleIdentifier = FullID.Substring(FullID.IndexOf('.', StringComparison.Ordinal) + 1);
 						}
 					}
-					idx = AllText.IndexOf("<key>Name</key>");
+					idx = AllText.IndexOf("<key>Name</key>", StringComparison.Ordinal);
 					if (idx > 0)
 					{
-						idx = AllText.IndexOf("<string>", idx);
+						idx = AllText.IndexOf("<string>", idx, StringComparison.Ordinal);
 						if (idx > 0)
 						{
 							idx += "<string>".Length;
-							MobileProvisionName = AllText.Substring(idx, AllText.IndexOf("</string>", idx) - idx);
+							MobileProvisionName = AllText.Substring(idx, AllText.IndexOf("</string>", idx, StringComparison.Ordinal) - idx);
 						}
 					}
 				}

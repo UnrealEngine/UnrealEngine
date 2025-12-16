@@ -387,10 +387,10 @@ namespace UnrealBuildTool
 
 		private static string TryGetBinariesPath(string ModuleDirectory)
 		{
-			int SourceFolderIndex = ModuleDirectory.IndexOf("Source");
+			int SourceFolderIndex = ModuleDirectory.IndexOf("Source", StringComparison.Ordinal);
 			if (SourceFolderIndex < 0)
 			{
-				int PluginFolderIndex = ModuleDirectory.IndexOf("Plugins");
+				int PluginFolderIndex = ModuleDirectory.IndexOf("Plugins", StringComparison.Ordinal);
 				if (PluginFolderIndex >= 0)
 				{
 					return ModuleDirectory.Substring(0, PluginFolderIndex) + "Binaries";

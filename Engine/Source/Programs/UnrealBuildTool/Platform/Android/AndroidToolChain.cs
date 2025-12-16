@@ -699,10 +699,10 @@ namespace UnrealBuildTool
 				if (SourceFile.AbsolutePath.Equals(GetNativeGluePath(), StringComparison.Ordinal))
 				{
 					// Remove visibility settings for android native glue. Since it doesn't decorate with visibility attributes.
-					Arguments.RemoveAll(x => x.StartsWith("-fvisibility"));
+					Arguments.RemoveAll(x => x.StartsWith("-fvisibility", StringComparison.Ordinal));
 				}
 				// remove any PCH includes - mostly for the force-added .c files in Launch as those will attempt to have the PCH used that was made with .cpp language
-				Arguments.RemoveAll(x => x.StartsWith("-include-pch"));
+				Arguments.RemoveAll(x => x.StartsWith("-include-pch", StringComparison.Ordinal));
 			}
 
 			return TargetFile;
@@ -958,7 +958,7 @@ namespace UnrealBuildTool
 		{
 			// strip any absolute path
 			string Lib = Path.GetFileNameWithoutExtension(FullLib);
-			if (Lib.StartsWith("lib"))
+			if (Lib.StartsWith("lib", StringComparison.Ordinal))
 			{
 				Lib = Lib.Substring(3);
 			}
@@ -994,7 +994,7 @@ namespace UnrealBuildTool
 				if (ComboName.Key != Arch)
 				{
 					string ArchitectureName = ComboName.Key.ToString();
-					if (Lib.EndsWith(ComboName.Value) || Lib.EndsWith(ArchitectureName))
+					if (Lib.EndsWith(ComboName.Value, StringComparison.Ordinal) || Lib.EndsWith(ArchitectureName, StringComparison.Ordinal))
 					{
 						return true;
 					}
@@ -1264,7 +1264,7 @@ namespace UnrealBuildTool
 					{
 						if (String.IsNullOrEmpty(Path.GetDirectoryName(SystemLibrary)))
 						{
-							if (SystemLibrary.StartsWith("lib"))
+							if (SystemLibrary.StartsWith("lib", StringComparison.Ordinal))
 							{
 								AdditionalLibraries.Add(SystemLibrary);
 							}
@@ -1289,7 +1289,7 @@ namespace UnrealBuildTool
 					LinkAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(Library));
 
 					string Lib = Path.GetFileNameWithoutExtension(Library.FullName);
-					if (Lib.StartsWith("lib"))
+					if (Lib.StartsWith("lib", StringComparison.Ordinal))
 					{
 						AdditionalLibraries.Add(Lib);
 						if (!AdditionalLibraryPaths.Contains(AbsoluteLibraryPath))
@@ -1339,7 +1339,7 @@ namespace UnrealBuildTool
 				LinkResponseArguments += String.Format(" -Wl,--start-group");
 				foreach (string AdditionalLibrary in AdditionalLibraries)
 				{
-					if (AdditionalLibrary.StartsWith("lib"))
+					if (AdditionalLibrary.StartsWith("lib", StringComparison.Ordinal))
 					{
 						LinkResponseArguments += String.Format(" \"-l{0}\"", AdditionalLibrary.Substring(3));
 					}
@@ -1456,7 +1456,7 @@ namespace UnrealBuildTool
 			}
 
 			// fix the executable (replace the last -ar with -strip and keep any extension)
-			int ArIndex = StripExe.LastIndexOf("-ar");
+			int ArIndex = StripExe.LastIndexOf("-ar", StringComparison.Ordinal);
 			StripExe = StripExe.Substring(0, ArIndex) + "-strip" + StripExe.Substring(ArIndex + 3);
 			return StripExe;
 		}
@@ -1499,7 +1499,7 @@ namespace UnrealBuildTool
 							string[] PropertyContents = File.ReadAllLines(SourcePropFilename);
 							foreach (string PropertyLine in PropertyContents)
 							{
-								if (PropertyLine.StartsWith("Pkg.Revision="))
+								if (PropertyLine.StartsWith("Pkg.Revision=", StringComparison.Ordinal))
 								{
 									RevisionString = PropertyLine.Substring(13);
 									RevisionValue = GetRevisionValue(RevisionString);

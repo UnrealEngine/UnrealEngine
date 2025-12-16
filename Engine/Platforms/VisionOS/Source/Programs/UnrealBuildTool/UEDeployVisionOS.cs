@@ -132,11 +132,11 @@ namespace UnrealBuildTool
 			// write the iCloud container identifier, if present in the old file
 			if (!String.IsNullOrEmpty(OldPListData))
 			{
-				int index = OldPListData.IndexOf("ICloudContainerIdentifier");
+				int index = OldPListData.IndexOf("ICloudContainerIdentifier", StringComparison.Ordinal);
 				if (index > 0)
 				{
-					index = OldPListData.IndexOf("<string>", index) + 8;
-					int length = OldPListData.IndexOf("</string>", index) - index;
+					index = OldPListData.IndexOf("<string>", index, StringComparison.Ordinal) + 8;
+					int length = OldPListData.IndexOf("</string>", index, StringComparison.Ordinal) - index;
 					string ICloudContainerIdentifier = OldPListData.Substring(index, length);
 					Text.AppendLine("\t<key>ICloudContainerIdentifier</key>");
 					Text.AppendLine(String.Format("\t<string>{0}</string>", ICloudContainerIdentifier));

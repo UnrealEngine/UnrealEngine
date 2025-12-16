@@ -264,11 +264,11 @@ namespace UnrealBuildTool
 					}
 				}
 
-				if (SourceFile.Name != "SingleFile.cpp" && !SourceFile.Name.EndsWith(".gen.cpp"))
+				if (SourceFile.Name != "SingleFile.cpp" && !SourceFile.Name.EndsWith(".gen.cpp", StringComparison.Ordinal))
 				{
 					foreach (string include in CompileEnvironment.MetadataCache.GetHeaderIncludes(SourceFile))
 					{
-						if (include.EndsWith(".ipp"))
+						if (include.EndsWith(".ipp", StringComparison.Ordinal))
 						{
 							Arguments.Add($"-Xiwyu --check_also=*/{include.Replace('\\', '/')}");
 						}

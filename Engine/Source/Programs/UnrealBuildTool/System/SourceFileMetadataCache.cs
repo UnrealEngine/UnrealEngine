@@ -398,7 +398,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					int HeaderUnitIndex = Line.IndexOf("HEADER_UNIT_");
+					int HeaderUnitIndex = Line.IndexOf("HEADER_UNIT_", StringComparison.Ordinal);
 					if (HeaderUnitIndex != -1)
 					{
 						ReadOnlySpan<char> Span = Line.AsSpan(HeaderUnitIndex + "HEADER_UNIT_".Length);

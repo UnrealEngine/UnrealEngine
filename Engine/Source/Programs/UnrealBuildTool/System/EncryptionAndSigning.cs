@@ -217,7 +217,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static string ProcessSigningKeyInputStrings(string InString)
 		{
-			if (InString.StartsWith("0x"))
+			if (InString.StartsWith("0x", StringComparison.Ordinal))
 			{
 				InString = InString.Substring(2);
 			}
@@ -520,7 +520,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		private static byte[] ParseHexStringToByteArray(string InString, int InMinimumLength)
 		{
-			if (InString.StartsWith("0x"))
+			if (InString.StartsWith("0x", StringComparison.Ordinal))
 			{
 				InString = InString.Substring(2);
 			}

@@ -729,7 +729,7 @@ namespace UnrealBuildTool
 					if (Args.Data != null)
 					{
 						string Text = Args.Data;
-						if (Text.StartsWith(ProgressMarkupPrefix))
+						if (Text.StartsWith(ProgressMarkupPrefix, StringComparison.Ordinal))
 						{
 							// Code below should not need to be tested for success but if some logging from XGE is wrong we just gracefully ignore it and accept that counting might end up wrong
 							int ActionIndex = -1;
@@ -758,7 +758,7 @@ namespace UnrealBuildTool
 
 							// Strip out anything that is just an XGE timer. Some programs don't output anything except the progress text.
 							Text = Args.Data.Substring(MarkupLength);
-							if (Text.StartsWith(" (") && Text.EndsWith(")"))
+							if (Text.StartsWith(" (", StringComparison.Ordinal) && Text.EndsWith(')'))
 							{
 								// Write the progress text with the next line of output if the current doesn't have any status.
 								ProgressText = Text.Trim();

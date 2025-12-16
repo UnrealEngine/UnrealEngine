@@ -182,7 +182,7 @@ namespace UnrealBuildTool
 					{
 						// embedded frameworks have a framework inside of this directory, so we use this directory. regular frameworks need to go one up to point to the 
 						// directory containing the framework. -F gives a path to look for the -framework
-						if (FrameworkDirectory.FullName.EndsWith(".framework"))
+						if (FrameworkDirectory.FullName.EndsWith(".framework", StringComparison.Ordinal))
 						{
 							FrameworkDirectory = FrameworkDirectory.ParentDirectory;
 						}
@@ -313,7 +313,7 @@ namespace UnrealBuildTool
 
 					// embedded frameworks have a framework inside of this directory, so we use this directory. regular frameworks need to go one up to point to the 
 					// directory containing the framework. -F gives a path to look for the -framework
-					if (FrameworkDirectory.FullName.EndsWith(".framework"))
+					if (FrameworkDirectory.FullName.EndsWith(".framework", StringComparison.Ordinal))
 					{
 						FrameworkDirectory = FrameworkDirectory.ParentDirectory!;
 					}
@@ -849,7 +849,7 @@ namespace UnrealBuildTool
 
 					if (File.Exists(Image))
 					{
-						bUserImagesExist |= Image.StartsWith(BuildResourcesGraphicsDir);
+						bUserImagesExist |= Image.StartsWith(BuildResourcesGraphicsDir, StringComparison.Ordinal);
 
 						File.Copy(Image, Path.Combine(Dir, Images[Index][1], Images[Index][0]), true);
 						FileInfo DestFileInfo = new FileInfo(Path.Combine(Dir, Images[Index][1], Images[Index][0]));
@@ -907,7 +907,7 @@ namespace UnrealBuildTool
 					string Image = Path.Combine((Directory.Exists(Path.Combine(BuildDir, "Resources", "Graphics")) ? (BuildDir) : (Path.Combine(EngineDir, "Build", "IOS"))), "Resources", "Graphics", Images[Index][1]);
 					if (File.Exists(Image))
 					{
-						bUserImagesExist |= Image.StartsWith(BuildResourcesGraphicsDir);
+						bUserImagesExist |= Image.StartsWith(BuildResourcesGraphicsDir, StringComparison.Ordinal);
 
 						File.Copy(Image, Path.Combine(Dir, Images[Index][0]), true);
 						FileInfo DestFileInfo = new FileInfo(Path.Combine(Dir, Images[Index][0]));

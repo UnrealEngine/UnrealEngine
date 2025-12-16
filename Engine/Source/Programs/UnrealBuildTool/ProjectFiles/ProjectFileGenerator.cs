@@ -1637,16 +1637,16 @@ namespace UnrealBuildTool
 
 			foreach (string CurArgument in Arguments)
 			{
-				if (CurArgument.StartsWith("-"))
+				if (CurArgument.StartsWith('-'))
 				{
-					if (CurArgument.StartsWith("-Platforms=", StringComparison.InvariantCultureIgnoreCase))
+					if (CurArgument.StartsWith("-Platforms=", StringComparison.OrdinalIgnoreCase))
 					{
 						// Parse the list... will be in Foo+Bar+New format
 						string PlatformList = CurArgument.Substring(11);
 						while (PlatformList.Length > 0)
 						{
 							string PlatformString = PlatformList;
-							int PlusIdx = PlatformList.IndexOf("+");
+							int PlusIdx = PlatformList.IndexOf('+', StringComparison.Ordinal);
 							if (PlusIdx != -1)
 							{
 								PlatformString = PlatformList.Substring(0, PlusIdx);
@@ -1975,7 +1975,7 @@ namespace UnrealBuildTool
 				string Search = CleanTargetFileName;
 				if (Search.StartsWith(LocalRoot, StringComparison.InvariantCultureIgnoreCase))
 				{
-					if (LocalRoot.EndsWith("\\") || LocalRoot.EndsWith("/"))
+					if (LocalRoot.EndsWith('\\') || LocalRoot.EndsWith('/'))
 					{
 						Search = Search.Substring(LocalRoot.Length - 1);
 					}
@@ -1990,7 +1990,7 @@ namespace UnrealBuildTool
 					string ProjectRoot = OnlyGameProject.Directory.FullName;
 					if (Search.StartsWith(ProjectRoot, StringComparison.InvariantCultureIgnoreCase))
 					{
-						if (ProjectRoot.EndsWith("\\") || ProjectRoot.EndsWith("/"))
+						if (ProjectRoot.EndsWith('\\') || ProjectRoot.EndsWith('/'))
 						{
 							Search = Search.Substring(ProjectRoot.Length - 1);
 						}
@@ -2141,7 +2141,7 @@ namespace UnrealBuildTool
 			Folder.SubFolders.AddRange(SubFoldersToAdd);
 
 			// Sort subfolders to be deterministic
-			Folder.SubFolders.Sort(static (a, b) => a.FolderName.CompareTo(b.FolderName));
+			Folder.SubFolders.Sort(static (a, b) => string.Compare(a.FolderName, b.FolderName, StringComparison.Ordinal));
 
 			// Sort child projects as well while we're at it... to make .sln deterministic
 			Folder.ChildProjects.Sort(static (a, b) => a.ProjectFilePath.CompareTo(b.ProjectFilePath));
@@ -2750,7 +2750,7 @@ namespace UnrealBuildTool
 					// Find all of the source files (and other files) and add them to the project
 					List<FileReference> FoundFiles = SourceFileSearch.FindModuleSourceFiles(CurModuleFile, SearchSubdirectories: SearchSubdirectories);
 					// remove any target files, they are technically not part of the module and are explicitly added when the project is created
-					FoundFiles.RemoveAll(f => f.FullName.EndsWith(".Target.cs"));
+					FoundFiles.RemoveAll(f => f.FullName.EndsWith(".Target.cs", StringComparison.Ordinal));
 
 					lock (ModuleToAdditionalPlugin)
 					{

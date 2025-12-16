@@ -917,7 +917,7 @@ namespace UnrealBuildTool
 			bool bMustWriteFile = !bFileExists;
 
 			string AppType = "";
-			if (CookFlavor.EndsWith("Client"))
+			if (CookFlavor.EndsWith("Client", StringComparison.Ordinal))
 			{
 				//				AppType = ".Client";		// should always be empty now; fix up the name in batch file instead
 			}
@@ -1185,7 +1185,7 @@ namespace UnrealBuildTool
 			{
 				// ex:   0x0000000000000001 (NEEDED)         Shared library: [libGLESv3.so]
 				int ScanStart = 0;
-				int SharedIndex = Output.IndexOf("Shared library: [", ScanStart);
+				int SharedIndex = Output.IndexOf("Shared library: [", ScanStart, StringComparison.Ordinal);
 				while (SharedIndex >= 0)
 				{
 					ScanStart = SharedIndex + 17;
@@ -1195,12 +1195,12 @@ namespace UnrealBuildTool
 						string SharedLib = Output.Substring(ScanStart, EndIndex - ScanStart);
 
 						// strip off lib (not needed for System.loadLibrary()
-						if (SharedLib.StartsWith("lib"))
+						if (SharedLib.StartsWith("lib", StringComparison.Ordinal))
 						{
 							SharedLib = SharedLib.Substring(3);
 						}
 						// strip off .so (not needed for System.loadLibrary()
-						if (SharedLib.EndsWith(".so"))
+						if (SharedLib.EndsWith(".so", StringComparison.Ordinal))
 						{
 							SharedLib = SharedLib.Substring(0, SharedLib.Length - 3);
 						}
@@ -1213,7 +1213,7 @@ namespace UnrealBuildTool
 						break;
 					}
 					ScanStart = EndIndex + 1;
-					SharedIndex = Output.IndexOf("Shared library: [", ScanStart);
+					SharedIndex = Output.IndexOf("Shared library: [", ScanStart, StringComparison.Ordinal);
 				}
 			}
 			return DependencyList;
@@ -2010,7 +2010,7 @@ namespace UnrealBuildTool
 
 			// find the key
 			string AppNameTag = "<string name=\"app_name\">";
-			int KeyIndex = Contents.IndexOf(AppNameTag);
+			int KeyIndex = Contents.IndexOf(AppNameTag, StringComparison.Ordinal);
 
 			// if doesn't exist, need to repackage
 			if (KeyIndex < 0)
@@ -2020,7 +2020,7 @@ namespace UnrealBuildTool
 
 			// get the current value
 			KeyIndex += AppNameTag.Length;
-			int TagEnd = Contents.IndexOf("</string>", KeyIndex);
+			int TagEnd = Contents.IndexOf("</string>", KeyIndex, StringComparison.Ordinal);
 			if (TagEnd < 0)
 			{
 				return true;
@@ -2750,11 +2750,11 @@ namespace UnrealBuildTool
 
 			//figure out the app type
 			string AppType = InTargetType == TargetType.Game ? "" : InTargetType.ToString();
-			if (CookFlavor.EndsWith("Client"))
+			if (CookFlavor.EndsWith("Client", StringComparison.Ordinal))
 			{
 				CookFlavor = CookFlavor.Substring(0, CookFlavor.Length - 6);
 			}
-			if (CookFlavor.EndsWith("Server"))
+			if (CookFlavor.EndsWith("Server", StringComparison.Ordinal))
 			{
 				CookFlavor = CookFlavor.Substring(0, CookFlavor.Length - 6);
 			}
@@ -3276,14 +3276,14 @@ namespace UnrealBuildTool
 				{
 					++LineIndex;
 
-					int StartIndex = Line.IndexOf("\"app_id\">");
+					int StartIndex = Line.IndexOf("\"app_id\">", StringComparison.Ordinal);
 					if (StartIndex < 0)
 					{
 						continue;
 					}
 
 					StartIndex += 9;
-					int EndIndex = Line.IndexOf("</string>");
+					int EndIndex = Line.IndexOf("</string>", StringComparison.Ordinal);
 					if (EndIndex < 0)
 					{
 						continue;
@@ -3292,7 +3292,7 @@ namespace UnrealBuildTool
 					string XmlAppId = Line.Substring(StartIndex, EndIndex - StartIndex);
 
 					//validate that the AppId matches the .ini value for the GooglePlay AppId, assuming it's valid
-					if (!bInvalidIniAppId && IniAppId.CompareTo(XmlAppId) != 0)
+					if (!bInvalidIniAppId && !IniAppId.Equals(XmlAppId, StringComparison.Ordinal))
 					{
 						Logger.LogInformation("Replacing Google Play AppID in GooglePlayAppID.xml with AndroidRuntimeSettings .ini value");
 
@@ -3459,7 +3459,7 @@ namespace UnrealBuildTool
 				bFound = false;
 				for (int DriveIndex = AllDrives.Length - 1; DriveIndex >= 0; DriveIndex--)
 				{
-					if (AllDrives[DriveIndex].Name.ToUpper().StartsWith(UnusedDriveLetter))
+					if (AllDrives[DriveIndex].Name.StartsWith(UnusedDriveLetter, StringComparison.OrdinalIgnoreCase))
 					{
 						bFound = true;
 						break;
@@ -3899,7 +3899,7 @@ namespace UnrealBuildTool
 			GradleProperties.AppendLine(String.Format("VERSION_DISPLAY_NAME={0}", VersionDisplayName));
 
 			string NDKPath = Environment.GetEnvironmentVariable("NDKROOT")!.Replace("\\", "/", StringComparison.Ordinal);
-			int NDKVersionIndex = NDKPath.LastIndexOf("/");
+			int NDKVersionIndex = NDKPath.LastIndexOf('/');
 			string NDKVersion = NDKVersionIndex > 0 ? NDKPath.Substring(NDKVersionIndex + 1) : DEFAULT_NDK_VERSION;
 			GradleProperties.AppendLine(String.Format("NDK_VERSION={0}", NDKVersion));
 			GradleProperties.AppendLine(String.Format("NDK_PATH={0}", NDKPath));
@@ -4373,7 +4373,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				if (File.Exists(BuildSettingsCacheFile))
 				{
 					const string Key = "bEnableBundle=";
-					string? Line = File.ReadAllLines(BuildSettingsCacheFile).FirstOrDefault(Line => Line.StartsWith(Key));
+					string? Line = File.ReadAllLines(BuildSettingsCacheFile).FirstOrDefault(Line => Line.StartsWith(Key, StringComparison.Ordinal));
 					if (Line != null && !Line[Key.Length..].Equals(bEnableBundle ? "True" : "False", StringComparison.Ordinal))
 					{
 						bCreateFromScratch = true;
@@ -5061,7 +5061,7 @@ dependencies.implementation('androidx.tracing:tracing:1.2.0')
 				if (OutputDirectory != null && Path.GetRelativePath(DestApkDirectory, OutputDirectory) != OutputDirectory)
 				{
 					// only override if not UnrealGame (BluePrint project)
-					if (!Path.GetFileName(OutputPath).StartsWith("UnrealGame"))
+					if (!Path.GetFileName(OutputPath).StartsWith("UnrealGame", StringComparison.Ordinal))
 					{
 						DestApkDirectory = OutputDirectory;
 					}
@@ -5328,7 +5328,7 @@ popd
 								{
 									foreach (string Taskline in Output.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None))
 									{
-										if (Taskline.StartsWith("java.exe"))
+										if (Taskline.StartsWith("java.exe", StringComparison.Ordinal))
 										{
 											string ProcessString = Taskline.Substring(8).TrimStart();
 											ProcessString = ProcessString.Substring(0, ProcessString.IndexOf(' ', StringComparison.Ordinal));
@@ -5368,7 +5368,7 @@ popd
 									{
 										foreach (string Taskline in Output.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None))
 										{
-											if (Taskline.StartsWith("java.exe"))
+											if (Taskline.StartsWith("java.exe", StringComparison.Ordinal))
 											{
 												string ProcessString = Taskline.Substring(8).TrimStart();
 												ProcessString = ProcessString.Substring(0, ProcessString.IndexOf(' ', StringComparison.Ordinal));
@@ -5517,19 +5517,19 @@ popd
 						}
 
 						// ignore abi.gradle, we're going to generate a new one
-						if (Filename.EndsWith("abi.gradle"))
+						if (Filename.EndsWith("abi.gradle", StringComparison.Ordinal))
 						{
 							continue;
 						}
 
 						// ignore OBBData.java, we won't use it
-						if (Filename.EndsWith("OBBData.java"))
+						if (Filename.EndsWith("OBBData.java", StringComparison.Ordinal))
 						{
 							continue;
 						}
 
 						// deal with AndroidManifest.xml
-						if (Filename.EndsWith("AndroidManifest.xml"))
+						if (Filename.EndsWith("AndroidManifest.xml", StringComparison.Ordinal))
 						{
 							// only allowed to differ by versionCode
 							string[] SourceManifest = File.ReadAllLines(Filename);
@@ -5545,24 +5545,24 @@ popd
 										continue;
 									}
 
-									int SourceVersionIndex = SourceManifest[Index].IndexOf("android:versionCode=");
+									int SourceVersionIndex = SourceManifest[Index].IndexOf("android:versionCode=", StringComparison.Ordinal);
 									if (SourceVersionIndex < 0)
 									{
 										bDiffers = true;
 										break;
 									}
 
-									int DestVersionIndex = DestManifest[Index].IndexOf("android:versionCode=");
+									int DestVersionIndex = DestManifest[Index].IndexOf("android:versionCode=", StringComparison.Ordinal);
 									if (DestVersionIndex < 0)
 									{
 										bDiffers = true;
 										break;
 									}
 
-									int SourceVersionIndex2 = SourceManifest[Index].Substring(SourceVersionIndex + 22).IndexOf("\"");
+									int SourceVersionIndex2 = SourceManifest[Index].Substring(SourceVersionIndex + 22).IndexOf('\"', StringComparison.Ordinal);
 									string FixedSource = SourceManifest[Index].Substring(0, SourceVersionIndex + 21) + SourceManifest[Index].Substring(SourceVersionIndex + 22 + SourceVersionIndex2);
 
-									int DestVersionIndex2 = DestManifest[Index].Substring(DestVersionIndex + 22).IndexOf("\"");
+									int DestVersionIndex2 = DestManifest[Index].Substring(DestVersionIndex + 22).IndexOf('\"', StringComparison.Ordinal);
 									string FixedDest = SourceManifest[Index].Substring(0, DestVersionIndex + 21) + DestManifest[Index].Substring(DestVersionIndex + 22 + DestVersionIndex2);
 
 									if (FixedSource != FixedDest)
@@ -5584,7 +5584,7 @@ popd
 						}
 
 						// deal with buildAdditions.gradle
-						if (Filename.EndsWith("buildAdditions.gradle"))
+						if (Filename.EndsWith("buildAdditions.gradle", StringComparison.Ordinal))
 						{
 							// allow store filepath to differ
 							string[] SourceProperties = File.ReadAllLines(Filename);
@@ -5621,7 +5621,7 @@ popd
 						}
 
 						// deal with gradle.properties
-						if (Filename.EndsWith("gradle.properties"))
+						if (Filename.EndsWith("gradle.properties", StringComparison.Ordinal))
 						{
 							// allow STORE_VERSION and OUTPUT_FILENAME to differ
 							// only allowed to differ by versionCode
@@ -5638,32 +5638,32 @@ popd
 										continue;
 									}
 
-									if (SourceProperties[Index].StartsWith("STORE_VERSION=") && DestProperties[Index].StartsWith("STORE_VERSION="))
+									if (SourceProperties[Index].StartsWith("STORE_VERSION=", StringComparison.Ordinal) && DestProperties[Index].StartsWith("STORE_VERSION=", StringComparison.Ordinal))
 									{
 										continue;
 									}
 
-									if (SourceProperties[Index].StartsWith("STORE_FILE=") && DestProperties[Index].StartsWith("STORE_FILE="))
+									if (SourceProperties[Index].StartsWith("STORE_FILE=", StringComparison.Ordinal) && DestProperties[Index].StartsWith("STORE_FILE=", StringComparison.Ordinal))
 									{
 										continue;
 									}
 
-									if (SourceProperties[Index].StartsWith("DEBUG_STORE_FILE=") && DestProperties[Index].StartsWith("DEBUG_STORE_FILE="))
+									if (SourceProperties[Index].StartsWith("DEBUG_STORE_FILE=", StringComparison.Ordinal) && DestProperties[Index].StartsWith("DEBUG_STORE_FILE=", StringComparison.Ordinal))
 									{
 										continue;
 									}
 
-									if (SourceProperties[Index].StartsWith("OUTPUT_FILENAME=") && DestProperties[Index].StartsWith("OUTPUT_FILENAME="))
+									if (SourceProperties[Index].StartsWith("OUTPUT_FILENAME=", StringComparison.Ordinal) && DestProperties[Index].StartsWith("OUTPUT_FILENAME=", StringComparison.Ordinal))
 									{
 										continue;
 									}
 
-									if (SourceProperties[Index].StartsWith("OUTPUT_BUNDLEFILENAME=") && DestProperties[Index].StartsWith("OUTPUT_BUNDLEFILENAME="))
+									if (SourceProperties[Index].StartsWith("OUTPUT_BUNDLEFILENAME=", StringComparison.Ordinal) && DestProperties[Index].StartsWith("OUTPUT_BUNDLEFILENAME=", StringComparison.Ordinal))
 									{
 										continue;
 									}
 
-									if (SourceProperties[Index].StartsWith("OUTPUT_UNIVERSALFILENAME=") && DestProperties[Index].StartsWith("OUTPUT_UNIVERSALFILENAME="))
+									if (SourceProperties[Index].StartsWith("OUTPUT_UNIVERSALFILENAME=", StringComparison.Ordinal) && DestProperties[Index].StartsWith("OUTPUT_UNIVERSALFILENAME=", StringComparison.Ordinal))
 									{
 										continue;
 									}
@@ -5714,13 +5714,13 @@ popd
 					string[] ManifestContents = File.ReadAllLines(ManifestFilename);
 					for (int Index = 0; Index < ManifestContents.Length; Index++)
 					{
-						int ManifestVersionIndex = ManifestContents[Index].IndexOf("android:versionCode=");
+						int ManifestVersionIndex = ManifestContents[Index].IndexOf("android:versionCode=", StringComparison.Ordinal);
 						if (ManifestVersionIndex < 0)
 						{
 							continue;
 						}
 
-						int ManifestVersionIndex2 = ManifestContents[Index].Substring(ManifestVersionIndex + 22).IndexOf("\"");
+						int ManifestVersionIndex2 = ManifestContents[Index].Substring(ManifestVersionIndex + 22).IndexOf('\"', StringComparison.Ordinal);
 						ManifestContents[Index] = ManifestContents[Index].Substring(0, ManifestVersionIndex + 21) + BaseStoreVersion + ManifestContents[Index].Substring(ManifestVersionIndex + 22 + ManifestVersionIndex2);
 						break;
 					}
@@ -5988,11 +5988,11 @@ popd
 			//Logger.LogInformation("$$$$$$$$$$$$$$ PrepForUATPackageOrDeploy $$$$$$$$$$$$$$$$$");
 
 			TargetType Type = TargetType.Game;
-			if (CookFlavor.EndsWith("Client"))
+			if (CookFlavor.EndsWith("Client", StringComparison.Ordinal))
 			{
 				Type = TargetType.Client;
 			}
-			else if (CookFlavor.EndsWith("Server"))
+			else if (CookFlavor.EndsWith("Server", StringComparison.Ordinal))
 			{
 				Type = TargetType.Server;
 			}
@@ -6219,7 +6219,7 @@ import java.util.Collection;
 
 				if (!bJavaPerfettoMarkers)
 				{
-					if (SrcLine.StartsWith("Trace."))
+					if (SrcLine.StartsWith("Trace.", StringComparison.Ordinal))
 					{
 						TemplateSrc[LineIndex] = "";
 						Changed = true;
@@ -6239,13 +6239,13 @@ import java.util.Collection;
 							}
 							else
 							{
-								int TraceStartIndex = KVP.Value.IndexOf("Trace.");
+								int TraceStartIndex = KVP.Value.IndexOf("Trace.", StringComparison.Ordinal);
 								if (TraceStartIndex == 0 || (TraceStartIndex > 0 && KVP.Value[TraceStartIndex - 1] == '\n'))
 								{
 									string Addition = KVP.Value;
 									do
 									{
-										int TraceEndIndex = Addition.IndexOf("\n", TraceStartIndex);
+										int TraceEndIndex = Addition.IndexOf("\n", TraceStartIndex, StringComparison.Ordinal);
 										if (TraceEndIndex < 0)
 										{
 											Addition = Addition.Substring(0, TraceStartIndex);
@@ -6254,7 +6254,7 @@ import java.util.Collection;
 										{
 											Addition = Addition.Substring(0, TraceStartIndex) + Addition.Substring(TraceEndIndex + 1);
 										}
-										TraceStartIndex = Addition.IndexOf("Trace.", TraceStartIndex);
+										TraceStartIndex = Addition.IndexOf("Trace.", TraceStartIndex, StringComparison.Ordinal);
 									} while (TraceStartIndex >= 0);
 									SrcLine = SrcLine.Replace(KVP.Key, Addition, StringComparison.Ordinal);
 								}
@@ -6342,7 +6342,7 @@ import java.util.Collection;
 
 				if (!bJavaPerfettoMarkers)
 				{
-					if (SrcLine.StartsWith("Trace."))
+					if (SrcLine.StartsWith("Trace.", StringComparison.Ordinal))
 					{
 						TemplateSrc[LineIndex] = "";
 						Changed = true;
@@ -6362,13 +6362,13 @@ import java.util.Collection;
 							}
 							else
 							{
-								int TraceStartIndex = KVP.Value.IndexOf("Trace.");
+								int TraceStartIndex = KVP.Value.IndexOf("Trace.", StringComparison.Ordinal);
 								if (TraceStartIndex == 0 || (TraceStartIndex > 0 && KVP.Value[TraceStartIndex - 1] == '\n'))
 								{
 									string Addition = KVP.Value;
 									do
 									{
-										int TraceEndIndex = Addition.IndexOf("\n", TraceStartIndex);
+										int TraceEndIndex = Addition.IndexOf("\n", TraceStartIndex, StringComparison.Ordinal);
 										if (TraceEndIndex < 0)
 										{
 											Addition = Addition.Substring(0, TraceStartIndex);
@@ -6377,7 +6377,7 @@ import java.util.Collection;
 										{
 											Addition = Addition.Substring(0, TraceStartIndex) + Addition.Substring(TraceEndIndex + 1);
 										}
-										TraceStartIndex = Addition.IndexOf("Trace.", TraceStartIndex);
+										TraceStartIndex = Addition.IndexOf("Trace.", TraceStartIndex, StringComparison.Ordinal);
 									} while (TraceStartIndex >= 0);
 									SrcLine = SrcLine.Replace(KVP.Key, Addition, StringComparison.Ordinal);
 								}
@@ -6477,7 +6477,7 @@ import java.util.Collection;
 			{
 				string Trimmed = Line.Trim(' ', '\r');
 
-				if (Trimmed.StartsWith("repository "))
+				if (Trimmed.StartsWith("repository ", StringComparison.Ordinal))
 				{
 					string DirectoryPath = Trimmed.Substring(11).Trim(' ').TrimEnd('/', '\\');
 					DirectoryPath = DirectoryPath.Replace("$(ENGINEDIR)", EngineDir, StringComparison.Ordinal);
@@ -6485,7 +6485,7 @@ import java.util.Collection;
 					DirectoryPath = DirectoryPath.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
 					AARHandler.AddRepository(DirectoryPath, Logger);
 				}
-				else if (Trimmed.StartsWith("repositories "))
+				else if (Trimmed.StartsWith("repositories ", StringComparison.Ordinal))
 				{
 					string DirectoryPath = Trimmed.Substring(13).Trim(' ').TrimEnd('/', '\\');
 					DirectoryPath = DirectoryPath.Replace("$(ENGINEDIR)", EngineDir, StringComparison.Ordinal);

@@ -53,7 +53,7 @@ namespace UnrealBuildTool
 
 						string IncludeFile = Token.ToString();
 
-						if (!IncludeFile.EndsWith(".h\"") && !IncludeFile.EndsWith(".h>"))
+						if (!IncludeFile.EndsWith(".h\"", StringComparison.Ordinal) && !IncludeFile.EndsWith(".h>", StringComparison.Ordinal))
 						{
 							break;
 						}

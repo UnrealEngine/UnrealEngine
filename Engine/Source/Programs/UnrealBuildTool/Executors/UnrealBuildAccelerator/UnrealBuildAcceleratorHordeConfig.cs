@@ -304,7 +304,7 @@ namespace UnrealBuildTool
 				if (attribute != null)
 				{
 					string keyName = attribute.KeyName ?? property.Name;
-					object? value = TryGetValue(propertyType, keyName) ?? (keyName.StartsWith("Uba") ? TryGetValue(propertyType, keyName[3..]) : null);
+					object? value = TryGetValue(propertyType, keyName) ?? (keyName.StartsWith("Uba", StringComparison.Ordinal) ? TryGetValue(propertyType, keyName[3..]) : null);
 					if (value != null)
 					{
 						property.SetValue(config, value);

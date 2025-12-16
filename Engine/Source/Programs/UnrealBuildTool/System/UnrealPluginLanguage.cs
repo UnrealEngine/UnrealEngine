@@ -756,7 +756,7 @@ namespace UnrealBuildTool
 		private string ExpandVariables(UPLContext Context, string InputString)
 		{
 			string Result = InputString;
-			for (int Idx = Result.IndexOf("$B("); Idx != -1; Idx = Result.IndexOf("$B(", Idx))
+			for (int Idx = Result.IndexOf("$B(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$B(", Idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
 				int EndIdx = Result.IndexOf(')', Idx + 3);
@@ -782,7 +782,7 @@ namespace UnrealBuildTool
 				// Replace the variable, or skip past it
 				Result = Result.Substring(0, Idx) + Value.ToString().ToLower() + Result.Substring(EndIdx + 1);
 			}
-			for (int Idx = Result.IndexOf("$I("); Idx != -1; Idx = Result.IndexOf("$I(", Idx))
+			for (int Idx = Result.IndexOf("$I(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$I(", Idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
 				int EndIdx = Result.IndexOf(')', Idx + 3);
@@ -808,7 +808,7 @@ namespace UnrealBuildTool
 				// Replace the variable, or skip past it
 				Result = Result.Substring(0, Idx) + Value.ToString() + Result.Substring(EndIdx + 1);
 			}
-			for (int Idx = Result.IndexOf("$S("); Idx != -1; Idx = Result.IndexOf("$S(", Idx))
+			for (int Idx = Result.IndexOf("$S(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$S(", Idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
 				int EndIdx = Result.IndexOf(')', Idx + 3);
@@ -834,7 +834,7 @@ namespace UnrealBuildTool
 				// Replace the variable, or skip past it
 				Result = Result.Substring(0, Idx) + Value + Result.Substring(EndIdx + 1);
 			}
-			for (int Idx = Result.IndexOf("$E("); Idx != -1; Idx = Result.IndexOf("$E(", Idx))
+			for (int Idx = Result.IndexOf("$E(", StringComparison.Ordinal); Idx != -1; Idx = Result.IndexOf("$E(", Idx, StringComparison.Ordinal))
 			{
 				// Find the end of the variable name
 				int EndIdx = Result.IndexOf(')', Idx + 3);
@@ -870,7 +870,7 @@ namespace UnrealBuildTool
 			foreach (XAttribute Attrib in Node.Attributes())
 			{
 				string AttribStr = Attrib.ToString();
-				if (AttribStr.StartsWith("__line="))
+				if (AttribStr.StartsWith("__line=", StringComparison.Ordinal))
 				{
 					LineAttrib = Attrib;
 				}
@@ -1054,7 +1054,7 @@ namespace UnrealBuildTool
 
 		XNamespace? TrimNamespaceAliasFromName(ref string Name)
 		{
-			int Index = Name.IndexOf(":");
+			int Index = Name.IndexOf(':', StringComparison.Ordinal);
 			if (Index >= 0)
 			{
 				XNamespace? Namespace;
@@ -1348,7 +1348,7 @@ namespace UnrealBuildTool
 							string? Value = GetAttribute(CurrentContext, Node, "value");
 							if (Tag != null && Name != null && Value != null)
 							{
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
@@ -1385,7 +1385,7 @@ namespace UnrealBuildTool
 							string? Name = GetAttribute(CurrentContext, Node, "name");
 							if (Tag != null && Name != null)
 							{
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
@@ -1634,7 +1634,7 @@ namespace UnrealBuildTool
 										continue;
 									}
 								}
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
@@ -1682,7 +1682,7 @@ namespace UnrealBuildTool
 							bool bOnce = StringToBool(GetAttribute(CurrentContext, Node, "once", true, false));
 							if (Tag != null)
 							{
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									XElement? Target = CurrentElement;
 									if (Tag.Length > 1)
@@ -1989,7 +1989,7 @@ namespace UnrealBuildTool
 							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
 							if (Result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Source.StartsWith(Find);
+								CurrentContext.BoolVariables[Result] = Source.StartsWith(Find, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -2001,7 +2001,7 @@ namespace UnrealBuildTool
 							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
 							if (Result != null)
 							{
-								CurrentContext.BoolVariables[Result] = Source.EndsWith(Find);
+								CurrentContext.BoolVariables[Result] = Source.EndsWith(Find, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -2258,7 +2258,7 @@ namespace UnrealBuildTool
 							string Find = GetAttribute(CurrentContext, Node, "find", true, false, "");
 							if (Result != null)
 							{
-								CurrentContext.IntVariables[Result] = Source.IndexOf(Find);
+								CurrentContext.IntVariables[Result] = Source.IndexOf(Find, StringComparison.Ordinal);
 							}
 						}
 						break;
@@ -2311,7 +2311,7 @@ namespace UnrealBuildTool
 							if (Result != null)
 							{
 								XElement? Element = CurrentElement;
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									if (Tag.Length > 1)
 									{
@@ -2338,7 +2338,7 @@ namespace UnrealBuildTool
 							if (Result != null && Tag != null && Name != null)
 							{
 								XElement? Element = CurrentElement;
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									if (Tag.Length > 1)
 									{
@@ -2368,7 +2368,7 @@ namespace UnrealBuildTool
 							if (Result != null)
 							{
 								XElement? Element = CurrentElement;
-								if (Tag.StartsWith("$"))
+								if (Tag.StartsWith('$'))
 								{
 									if (Tag.Length > 1)
 									{
@@ -2519,7 +2519,7 @@ namespace UnrealBuildTool
 							if (Result != null)
 							{
 								string Value = DefaultVal;
-								int Index = Source.IndexOf(Find);
+								int Index = Source.IndexOf(Find, StringComparison.Ordinal);
 								if (Index != -1)
 								{
 									Index += Find.Length;
@@ -3214,16 +3214,16 @@ namespace UnrealBuildTool
 		/// </summary>
 		private ParseAction GetActionForLine(ref string Line)
 		{
-			if (String.IsNullOrEmpty(Line) || Line.StartsWith(";") || Line.StartsWith("//"))
+			if (String.IsNullOrEmpty(Line) || Line.StartsWith(';') || Line.StartsWith("//", StringComparison.Ordinal))
 			{
 				return ParseAction.None;
 			}
-			else if (Line.StartsWith("-"))
+			else if (Line.StartsWith('-'))
 			{
 				Line = Line.Substring(1).TrimStart();
 				return ParseAction.Remove;
 			}
-			else if (Line.StartsWith("+"))
+			else if (Line.StartsWith('+'))
 			{
 				Line = Line.Substring(1).TrimStart();
 				return ParseAction.Add;
@@ -3277,14 +3277,14 @@ namespace UnrealBuildTool
 					string TrimmedLine = Line.Trim();
 					// Multiline value support
 					bool bWasMultiLine = bMultiLine;
-					bMultiLine = TrimmedLine.EndsWith("\\");
+					bMultiLine = TrimmedLine.EndsWith('\\');
 					if (bMultiLine)
 					{
 						TrimmedLine = TrimmedLine.Substring(0, TrimmedLine.Length - 1).TrimEnd();
 					}
 					if (!bWasMultiLine)
 					{
-						if (TrimmedLine.StartsWith("["))
+						if (TrimmedLine.StartsWith('['))
 						{
 							CurrentSection = FindOrAddSection(TrimmedLine, Filename, LineIndex);
 							LastAction = ParseAction.None;
@@ -3374,7 +3374,7 @@ namespace UnrealBuildTool
 				throw new IniParsingException("Empty key when parsing {0}, line {1}: {2}", Filename, LineIndex, TrimmedLine);
 			}
 			Value = TrimmedLine.Substring(AssignIndex + 1).Trim();
-			if (Value.StartsWith("\""))
+			if (Value.StartsWith('\"'))
 			{
 				// Remove quotes
 				int QuoteEnd = Value.LastIndexOf('\"');

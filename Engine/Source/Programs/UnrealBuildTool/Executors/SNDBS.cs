@@ -207,7 +207,7 @@ namespace UnrealBuildTool
 			}
 
 			// Check the service is running
-			if (OperatingSystem.IsWindows() && !ServiceController.GetServices().Any(s => OperatingSystem.IsWindows() && s.ServiceName.StartsWith("SNDBS") && s.Status == ServiceControllerStatus.Running))
+			if (OperatingSystem.IsWindows() && !ServiceController.GetServices().Any(s => OperatingSystem.IsWindows() && s.ServiceName.StartsWith("SNDBS", StringComparison.Ordinal) && s.Status == ServiceControllerStatus.Running))
 			{
 				return false;
 			}
@@ -276,19 +276,22 @@ namespace UnrealBuildTool
 
 					if (a.PrerequisiteItems.Any())
 					{
-						Job["explicit_input_files"] = a.PrerequisiteItems.Where(i => !(i.AbsolutePath.EndsWith(".rsp") || i.AbsolutePath.EndsWith(".response"))).Select(i => new Dictionary<string, object>()
-						{
-							["filename"] = i.AbsolutePath
-						}).ToList();
+						Job["explicit_input_files"] = a.PrerequisiteItems
+							.Where(i => !(i.AbsolutePath.EndsWith(".rsp", System.StringComparison.Ordinal) || i.AbsolutePath.EndsWith(".response", System.StringComparison.Ordinal)))
+							.Select(i => new Dictionary<string, object>()
+								{
+									["filename"] = i.AbsolutePath
+								})
+							.ToList();
 					}
 
 					// Look for any prerequisite actions that produce .pch files and add any .cpp files they depend on
 					List<Dictionary<string, object>>? ExplicitInputFiles = Job["explicit_input_files"] as List<Dictionary<string, object>>;
 
 					ExplicitInputFiles?.AddRange(a.PrerequisiteActions
-						.Where(Prereq => Prereq.ProducedItems.Any(Produced => Produced.AbsolutePath.EndsWith(".gch") || Produced.AbsolutePath.EndsWith(".pch")))
+						.Where(Prereq => Prereq.ProducedItems.Any(Produced => Produced.AbsolutePath.EndsWith(".gch", System.StringComparison.Ordinal) || Produced.AbsolutePath.EndsWith(".pch", System.StringComparison.Ordinal)))
 						.SelectMany(Prereq => Prereq.PrerequisiteItems, (_, PrereqFile) => PrereqFile.AbsolutePath)
-						.Where(Path => Path.EndsWith(".cpp"))
+						.Where(Path => Path.EndsWith(".cpp", StringComparison.Ordinal))
 						.Select(Path => new Dictionary<string, object>()
 						{
 							["filename"] = Path
@@ -300,7 +303,7 @@ namespace UnrealBuildTool
 					//
 					// The file is tiny and harmless to include when not using clang-cl.
 					List<Dictionary<string, object>>? PrecompiledDependencies = ExplicitInputFiles?.Select(File => File["filename"].ToString())
-						.Where(Path => Path != null && Path.EndsWith(".h.pch"))
+						.Where(Path => Path != null && Path.EndsWith(".h.pch", System.StringComparison.Ordinal))
 						.Select(Path => Path!.Replace(".h.pch", ".cpp", StringComparison.Ordinal))
 						.Select(Path => new Dictionary<string, object>()
 						{
@@ -361,7 +364,7 @@ namespace UnrealBuildTool
 					if (Args.Data != null)
 					{
 						string Text = Args.Data;
-						if (Text.StartsWith(ProgressMarkupPrefix))
+						if (Text.StartsWith(ProgressMarkupPrefix, StringComparison.Ordinal))
 						{
 							Writer.Write(++NumCompletedActions, NumActions);
 

@@ -614,7 +614,7 @@ namespace UnrealBuildTool
 		public static FileReference GetAdditionalConsoleAppPath(FileReference BinaryPath)
 		{
 			DirectoryReference Directory = BinaryPath.Directory;
-			if (Directory.FullName.EndsWith(".app/Contents/MacOS"))
+			if (Directory.FullName.EndsWith(".app/Contents/MacOS", StringComparison.Ordinal))
 			{
 				Directory = Directory.ParentDirectory!.ParentDirectory!.ParentDirectory!;
 			}

@@ -100,7 +100,7 @@ namespace UnrealBuildTool
 								continue;
 							}
 
-							if (BashProfileContents[LineIndex].StartsWith("export " + kvp.Key + "="))
+							if (BashProfileContents[LineIndex].StartsWith("export " + kvp.Key + "=", StringComparison.Ordinal))
 							{
 								string PathVar = BashProfileContents[LineIndex].Split('=')[1].Replace("\"", "", StringComparison.Ordinal);
 								AndroidEnv.Add(kvp.Key, PathVar);
@@ -163,7 +163,7 @@ namespace UnrealBuildTool
 				string[] PropertyContents = File.ReadAllLines(SourcePropFilename);
 				foreach (string PropertyLine in PropertyContents)
 				{
-					if (PropertyLine.StartsWith("Pkg.Revision"))
+					if (PropertyLine.StartsWith("Pkg.Revision", StringComparison.Ordinal))
 					{
 						RevisionString = PropertyLine;
 						break;
@@ -448,11 +448,11 @@ namespace UnrealBuildTool
 			string[] JavaReleaseLines = File.ReadAllLines(JavaReleaseFile);
 			foreach (string LineContents in JavaReleaseLines)
 			{
-				if (LineContents.StartsWith("JAVA_VERSION="))
+				if (LineContents.StartsWith("JAVA_VERSION=", StringComparison.Ordinal))
 				{
 					// JAVA_VERSION="17.0.6"
-					int VersionStartIndex = LineContents.IndexOf("\"");
-					int VersionStopIndex = LineContents.IndexOf(".");
+					int VersionStartIndex = LineContents.IndexOf('\"', StringComparison.Ordinal);
+					int VersionStopIndex = LineContents.IndexOf('.', StringComparison.Ordinal);
 					_ = Int32.TryParse(LineContents.Substring(VersionStartIndex, VersionStopIndex - VersionStartIndex), out JavaVersion);
 					break;
 				}
