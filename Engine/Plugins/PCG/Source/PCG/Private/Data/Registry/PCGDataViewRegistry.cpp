@@ -5,6 +5,9 @@
 #include "Data/DataView/PCGDataView.h"
 #include "Data/DataView/PCGDataViewInterface.h"
 
+FPCGDataViewRegistry::FPCGDataViewRegistry() = default;
+FPCGDataViewRegistry::FPCGDataViewRegistry(FPCGDataViewRegistry&&) = default;
+FPCGDataViewRegistry& FPCGDataViewRegistry::operator=(FPCGDataViewRegistry&&) = default;
 FPCGDataViewRegistry::~FPCGDataViewRegistry() = default;
 
 void FPCGDataViewRegistry::RegisterPropertySelector(const TSubclassOf<UPCGData> InDataClass, TUniquePtr<const IPCGDataViewPropertySelector> PropertySelector)

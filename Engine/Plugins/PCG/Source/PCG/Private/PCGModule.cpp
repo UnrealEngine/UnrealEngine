@@ -210,14 +210,28 @@ void FPCGModule::StartupModule()
 
 	// Register onto the PreExit, because we need the class to be still valid to remove them from the mapping
 	FCoreDelegates::OnPreExit.AddRaw(this, &FPCGModule::PreExit);
-	// Also register on post init to gather all PCG types to register them
-	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPCGModule::OnPostInitEngine);
+
+	// Also register on post init to gather all PCG types to register them. Call it immediately if we already passed the PostInit phase (like in the UnitTests for example)
+	if (IPluginManager::Get().GetLastCompletedLoadingPhase() >= ELoadingPhase::PostEngineInit)
+	{
+		OnPostInitEngine();
+	}
+	else
+	{
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPCGModule::OnPostInitEngine);
+	}
 
 	TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPCGModule::Tick));
 }
 
 void FPCGModule::ShutdownModule()
 {
+	// Make sure to do the cleanup in PreExit if the module is shutdown while the engine still runs (like in the UnitTests for example)
+	if (!IsEngineExitRequested())
+	{
+		PreExit();
+	}
+
 	FTSTicker::RemoveTicker(TickDelegateHandle);
 
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);

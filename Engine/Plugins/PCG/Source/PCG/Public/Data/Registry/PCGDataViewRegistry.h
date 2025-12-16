@@ -12,11 +12,14 @@ struct FPCGDataView;
 class FPCGDataViewRegistry
 {
 public:
-	FPCGDataViewRegistry() = default;
+	FPCGDataViewRegistry();
+
+	FPCGDataViewRegistry(FPCGDataViewRegistry&&);
+	FPCGDataViewRegistry& operator=(FPCGDataViewRegistry&&);
+
 	FPCGDataViewRegistry(const FPCGDataViewRegistry&) = delete;
-	FPCGDataViewRegistry(FPCGDataViewRegistry&&) = default;
 	FPCGDataViewRegistry& operator=(const FPCGDataViewRegistry&) = delete;
-	FPCGDataViewRegistry& operator=(FPCGDataViewRegistry&&) = default;
+
 	virtual ~FPCGDataViewRegistry();
 
 	PCG_API void RegisterPropertySelector(const TSubclassOf<UPCGData> InDataClass, TUniquePtr<const IPCGDataViewPropertySelector> PropertySelector);
