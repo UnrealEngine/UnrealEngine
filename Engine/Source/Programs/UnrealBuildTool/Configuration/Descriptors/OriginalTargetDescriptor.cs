@@ -108,6 +108,7 @@ internal record class OriginalTargetDescriptor
 			ProjectFile = targetDescriptor.ProjectFile,
 			Name = targetDescriptor.Name,
 			Platform = targetDescriptor.Platform,
+			Configuration = targetDescriptor.Configuration,
 			Architectures = new(targetDescriptor.Architectures),
 			AdditionalArguments = targetDescriptor.AdditionalArguments,
 			IsTestsTarget = targetDescriptor.IsTestsTarget,
