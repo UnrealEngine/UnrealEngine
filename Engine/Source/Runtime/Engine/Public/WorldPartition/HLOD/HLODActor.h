@@ -116,6 +116,11 @@ public:
 	double GetMinVisibleDistance() const { return MinVisibleDistance; }
 	void SetMinVisibleDistance(double InMinVisibleDistance) { MinVisibleDistance = InMinVisibleDistance; }
 
+	FName GetHLODResourcesPackagePath() const { return HLODResourcesPackagePath; }
+	void SetHLODResourcesPackagePath(FName InHLODResourcesPackagePath) { HLODResourcesPackagePath = InHLODResourcesPackagePath; }
+
+	ENGINE_API UPackage* GetHLODResourcesPackage() const;
+
 	ENGINE_API bool BuildHLOD(bool bForceBuild = false);
 	ENGINE_API bool ShouldBuildHLOD() const;
 
@@ -217,6 +222,9 @@ private:
 
 	UPROPERTY(DuplicateTransient)
 	TArray<TObjectPtr<UHLODRebuildPolicyData>> HLODRebuildPolicyDataSet;
+
+	UPROPERTY()
+	FName HLODResourcesPackagePath;
 #endif
 
 	UPROPERTY()

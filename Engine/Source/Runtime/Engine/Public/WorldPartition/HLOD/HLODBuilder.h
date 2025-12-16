@@ -74,6 +74,9 @@ struct FHLODBuildContext
 
 	/** Minimum distance at which the HLOD is expected to be displayed */
 	double MinVisibleDistance;
+
+	/** Flags to set for generated assets */
+	EObjectFlags AssetsObjectFlags;
 };
 
 /**

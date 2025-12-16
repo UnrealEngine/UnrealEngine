@@ -11,6 +11,7 @@
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
 #include "WorldPartition/HLOD/CustomHLODActor.h"
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/HLODActorExternalResources.h"
 #include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODModifier.h"
@@ -236,6 +237,11 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 
 		uint64 HLODActorHash = ComputeHLODActorUniqueHash(HLODLayer, InCreationParams.CellGuid, bCustomHLOD);
 		FName HLODActorName = *FString::Printf(TEXT("%s_%016" UINT64_x_FMT), *HLODLayer->GetName(), HLODActorHash);
+		FName HLODResourcesPackagePath = NAME_None;
+		if (!InCreationParams.HLODResourcesFolder.IsNone())
+		{
+			HLODResourcesPackagePath = (FName(InCreationParams.HLODResourcesFolder.ToString() + HLODActorName.ToString()));
+		}
 
 		AWorldPartitionHLOD* HLODActor = nullptr;
 		FWorldPartitionHandle HLODActorHandle;
@@ -289,6 +295,8 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 					HLODActor->AddDataLayer(DataLayerInstance);
 				}
 			}
+
+			HLODActor->SetHLODResourcesPackagePath(HLODResourcesPackagePath);
 		}
 		else
 		{
@@ -415,6 +423,11 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 		{
 			HLODActor->SetIsStandalone(InCreationParams.bIsStandalone);
 			DirtyReason = TEXT("Standalone");
+		}
+
+		if (HLODActor->GetHLODResourcesPackagePath() != HLODResourcesPackagePath)
+		{
+			UE_LOG(LogHLODBuilder, Error, TEXT("Changing or removing HLOD's external resources package path is not supported. Please delete HLODs and try again."));
 		}
 
 		// If any change was performed, mark HLOD package as dirty
@@ -560,14 +573,16 @@ void GatherInputStats(AWorldPartitionHLOD* InHLODActor, const TArray<UActorCompo
 
 void GatherOutputStats(AWorldPartitionHLOD* InHLODActor)
 {
-	const UPackage* HLODPackage = InHLODActor->GetPackage();
+	const UPackage* HLODResourcesPackage = InHLODActor->GetHLODResourcesPackage();
+	check(HLODResourcesPackage);
 
 	// Gather relevant assets and process them outside of this ForEach as it's possible that async compilation completion
 	// triggers insertion of new objects, which would break the iteration over UObjects
 	TArray<UStaticMesh*> StaticMeshes;
 	TArray<UTexture*> Textures;
 	TArray<UMaterialInstance*> MaterialInstances;
-	ForEachObjectWithPackage(HLODPackage, [&](UObject* Object)
+
+	ForEachObjectWithPackage(HLODResourcesPackage, [&](UObject* Object)
 	{
 		if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Object))
 		{
@@ -644,7 +659,7 @@ void GatherOutputStats(AWorldPartitionHLOD* InHLODActor)
 					UTexture* Texture = nullptr;
 					MaterialInstance->GetTextureParameterValue(TextureParamName, Texture, true);
 
-					if (Texture && Texture->GetPackage() == HLODPackage)
+					if (Texture && Texture->GetPackage() == HLODResourcesPackage)
 					{
 						TexturesResourceSize += Texture->GetResourceSizeBytes(EResourceSizeMode::Exclusive);
 						return FMath::RoundToInt64(Texture->GetSurfaceWidth());
@@ -849,26 +864,31 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 	// Clear stats as we're about to refresh them
 	HLODActor->ResetStats();
 
-	// Rename previous assets found in the HLOD actor package.
+	// Rename previous assets found in the HLOD actor package or HLOD resources package.
 	// Move the previous asset(s) to the transient package, to avoid any object reuse during the build
 	{
 	    TArray<UObject*> ObjectsToRename;
-	    ForEachObjectWithOuter(HLODActor->GetPackage(), [&ObjectsToRename](UObject* Obj)
-	    {
-		    if (!Obj->IsA<AActor>() && !Obj->IsA<UWorld>())
-		    {
-			    ObjectsToRename.Add(Obj);
-		    }
-	    }, false);
+		UPackage* HLODResourcesPackage = HLODActor->GetHLODResourcesPackage();
+
+		if(HLODResourcesPackage)
+		{
+			ForEachObjectWithOuter(HLODResourcesPackage, [&ObjectsToRename](UObject* Obj)
+				{
+					if (!Obj->IsA<AActor>() && !Obj->IsA<UWorld>())
+					{
+						ObjectsToRename.Add(Obj);
+					}
+				}, false);
     
 	    
-	    for (UObject* Obj : ObjectsToRename)
-	    {
-		    // Make sure the old object is not used by anything
-		    Obj->ClearFlags(RF_Standalone | RF_Public);
-		    const FName OldRenamed = MakeUniqueObjectName(GetTransientPackage(), Obj->GetClass(), *FString::Printf(TEXT("OLD_%s"), *Obj->GetName()));
-		    Obj->Rename(*OldRenamed.ToString(), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
-	    }
+			for (UObject* Obj : ObjectsToRename)
+			{
+				// Make sure the old object is not used by anything
+				Obj->ClearFlags(RF_Standalone | RF_Public);
+				const FName OldRenamed = MakeUniqueObjectName(GetTransientPackage(), Obj->GetClass(), *FString::Printf(TEXT("OLD_%s"), *Obj->GetName()));
+				Obj->Rename(*OldRenamed.ToString(), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+			}
+		}
 	}
 
 	// Gather stats from the input to our HLOD build
@@ -886,14 +906,34 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 
 			HLODBuilder->SetHLODBuilderSettings(HLODLayer->GetHLODBuilderSettings());
 
+			UPackage* HLODResourcesPackage = nullptr;
+			UHLODActorExternalResources* HLODActorExternalResources = nullptr;
+			if (!HLODActor->GetHLODResourcesPackagePath().IsNone())
+			{
+				HLODResourcesPackage = FindPackage(nullptr, *HLODActor->GetHLODResourcesPackagePath().ToString());
+				if (!HLODResourcesPackage)
+				{
+					HLODResourcesPackage = CreatePackage(*HLODActor->GetHLODResourcesPackagePath().ToString());
+				}
+
+				FString AssetName = FPackageName::GetLongPackageAssetName(HLODActor->GetHLODResourcesPackagePath().ToString());
+				HLODActorExternalResources = FindObject<UHLODActorExternalResources>(HLODResourcesPackage, AssetName);
+				if (!HLODActorExternalResources)
+				{
+					HLODActorExternalResources = NewObject<UHLODActorExternalResources>(HLODResourcesPackage, UHLODActorExternalResources::StaticClass(), FName(AssetName), RF_Public);
+				}
+				HLODActorExternalResources->Resources.Reset();
+			}
+
 			FHLODBuildContext HLODBuildContext;
 			HLODBuildContext.TargetWorld = HLODActor->GetWorld();
 			HLODBuildContext.BuildWorld = BuildHLODWorld;
 			HLODBuildContext.SourceComponents = HLODRelevantComponents;
-			HLODBuildContext.AssetsOuter = HLODActor->GetPackage();
+			HLODBuildContext.AssetsOuter = HLODResourcesPackage ? HLODResourcesPackage : HLODActor->GetPackage();
 			HLODBuildContext.AssetsBaseName = HLODActor->GetActorLabel();
 			HLODBuildContext.MinVisibleDistance = HLODActor->GetMinVisibleDistance();
 			HLODBuildContext.WorldPosition = HLODActor->GetHLODBounds().GetCenter();
+			HLODBuildContext.AssetsObjectFlags = HLODResourcesPackage ? (RF_Public) : RF_NoFlags;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			HLODBuildContext.World = HLODBuildContext.TargetWorld;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -977,6 +1017,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					TArray<UTexture*> Textures;
 					TArray<UStaticMesh*> StaticMeshes;
+					TArray<UMaterialInterface*> Materials;
 				} HLODAssets;				
 
 				// Retrieve assets first, as some of the calls we have to perform can't be done inside of a ForEachObjectWithOuter() (ex: Rename)
@@ -991,11 +1032,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						HLODAssets.Textures.Add(Texture);
 					}
+
+					if (UMaterialInterface* Material = Cast<UMaterialInterface>(Obj))
+					{
+						HLODAssets.Materials.Add(Material);
+					}
 				});
 
 				// Static meshes
 				for (UStaticMesh* StaticMesh : HLODAssets.StaticMeshes)
 				{
+					if (HLODActorExternalResources)
+					{
+						HLODActorExternalResources->Resources.Add(StaticMesh);
+					}
+
 					// Disable navigation data on HLODs
 					StaticMesh->MarkAsNotHavingNavigationData();
 
@@ -1016,18 +1067,32 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 				
 					// Rename owned static mesh
-					StaticMesh->Rename(*MakeUniqueObjectName(StaticMesh->GetOuter(), StaticMesh->GetClass(), *FString::Printf(TEXT("StaticMesh_%s"), *HLODLayer->GetName())).ToString());
+					StaticMesh->Rename(*MakeUniqueObjectName(StaticMesh->GetOuter(), StaticMesh->GetClass(), *FString::Printf(TEXT("StaticMesh_%s"), *HLODLayer->GetName())).ToString(), nullptr, REN_DontCreateRedirectors);
 				}
 
 				// Textures
 				for (UTexture* Texture : HLODAssets.Textures)
 				{
+					if (HLODActorExternalResources)
+					{
+						HLODActorExternalResources->Resources.Add(Texture);
+					}
+
 					// Make sure all HLOD textures are assigned to the correct LODGroup
 					if (Texture->LODGroup != TEXTUREGROUP_HierarchicalLOD)
 					{
 						Texture->PreEditChange(nullptr);
 						Texture->LODGroup = TEXTUREGROUP_HierarchicalLOD;
 						Texture->PostEditChange();
+					}
+				}
+
+				// Materials
+				for (UMaterialInterface* Material : HLODAssets.Materials)
+				{
+					if (HLODActorExternalResources)
+					{
+						HLODActorExternalResources->Resources.Add(Material);
 					}
 				}
 			}

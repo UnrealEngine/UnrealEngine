@@ -43,6 +43,7 @@ struct FHLODCreationParams
 	TArray<const UDataLayerInstance*> DataLayerInstances;
 	bool bIsStandalone;
 	TArray<TSharedPtr<IHLODCreationFilter>> Filters;
+	FName HLODResourcesFolder;
 
 	const UExternalDataLayerAsset* GetExternalDataLayerAsset() const
 	{

@@ -506,6 +506,7 @@ public:
 
 	bool HasStandaloneHLOD() const { return bHasStandaloneHLOD; }
 	bool IsStandaloneHLODWorld() const { return bIsStandaloneHLODWorld; }
+	bool ShouldExternalizeHLODAssets() const { return bExternalizeHLODAssets; }
 
 public:
 	static ENGINE_API bool IsSimulating(bool bIncludeTestEnableSimulationStreamingSource = true);
@@ -645,6 +646,9 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, meta = (DisplayName = "Build Standalone HLOD", EditConditionHides, EditCondition = "IsStandaloneHLODAllowed()", HideEditConditionToggle))
 	uint8 bHasStandaloneHLOD : 1;
+
+	UPROPERTY(EditAnywhere, Category = WorldPartitionSetup, meta = (EditConditionHides, EditCondition = "bHasStandaloneHLOD", HideEditConditionToggle))
+	uint8 bExternalizeHLODAssets : 1;
 
 	UPROPERTY()
 	uint8 bIsStandaloneHLODWorld : 1;

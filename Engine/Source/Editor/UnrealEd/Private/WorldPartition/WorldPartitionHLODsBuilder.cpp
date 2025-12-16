@@ -730,17 +730,32 @@ bool UWorldPartitionHLODsBuilder::BuildHLODActors()
 	{
 		if (bSaveActors)
 		{
-			UPackage* ActorPackage = HLODActor->GetPackage();
-			if (ActorPackage->IsDirty())
+			TFunction<bool(UPackage*, const FString&)> SaveHLODPackage = [this, ActorLabel = HLODActor->GetActorLabel()](UPackage* Package, const FString& Description) -> bool
 			{
-				UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("HLOD actor %s was modified, saving..."), *HLODActor->GetActorLabel());
-
-				bool bSaved = SourceControlHelper->Save(ActorPackage);
-				if (!bSaved)
+				if (Package && Package->IsDirty())
 				{
-					UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to save %s, exiting..."), *USourceControlHelpers::PackageFilename(ActorPackage));
-					return false;
+					UE_LOG(LogWorldPartitionHLODsBuilder, Display, TEXT("%s %s was modified, saving..."), *Description, *ActorLabel);
+
+					bool bSaved = SourceControlHelper->Save(Package);
+					if (!bSaved)
+					{
+						UE_LOG(LogWorldPartitionHLODsBuilder, Error, TEXT("Failed to save %s, exiting..."), *USourceControlHelpers::PackageFilename(Package));
+						return false;
+					}
 				}
+
+				return true;
+			};
+
+			if (!SaveHLODPackage(HLODActor->GetPackage(), TEXT("HLOD Actor")))
+			{
+				return false;
+			}
+
+			// If HLOD resources are stored in a separate package, save it as well
+			if (HLODActor->GetHLODResourcesPackage() != HLODActor->GetPackage())
+			{
+				return SaveHLODPackage(HLODActor->GetHLODResourcesPackage(), TEXT("HLOD resources package"));
 			}
 		}
 

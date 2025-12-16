@@ -388,6 +388,7 @@ UWorldPartition::UWorldPartition(const FObjectInitializer& ObjectInitializer)
 
 	bHasStandaloneHLOD = false;
 	bIsStandaloneHLODWorld = false;
+	bExternalizeHLODAssets = false;
 
 #if WITH_EDITOR
 	bAllowShowingHLODsInEditor = true;

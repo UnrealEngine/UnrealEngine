@@ -267,10 +267,11 @@ static UMaterialInterface* BakeLandscapeMaterial(const FHLODBuildContext& InHLOD
 	TArray<UObject*> GeneratedAssets;
 	UMaterialInstanceConstant* LandscapeMaterialInstance = FMaterialUtilities::CreateFlattenMaterialInstance(InHLODBuildContext.AssetsOuter->GetPackage(), MaterialProxySettings, LandscapeMaterial, LandscapeFlattenMaterial, InHLODBuildContext.AssetsBaseName, InLandscapeProxy->GetName(), GeneratedAssets);
 
-	Algo::ForEach(GeneratedAssets, [](UObject* Asset) 
+	Algo::ForEach(GeneratedAssets, [&InHLODBuildContext](UObject* Asset) 
 	{
-		// We don't want any of the generate HLOD assets to be public
+		// We don't want any of the generate HLOD assets to be public, unless required by HLODBuildContext
 		Asset->ClearFlags(RF_Public | RF_Standalone);
+		Asset->SetFlags(InHLODBuildContext.AssetsObjectFlags);
 
 		// Use clamp texture addressing to avoid artifacts between tiles
 		if (UTexture2D* Texture = Cast<UTexture2D>(Asset))
@@ -312,6 +313,7 @@ TArray<UActorComponent*> ULandscapeHLODBuilder::Build(const FHLODBuildContext& I
 	for (ALandscapeProxy* LandscapeProxy : LandscapeProxies)
 	{
 		UStaticMesh* StaticMesh = NewObject<UStaticMesh>(InHLODBuildContext.AssetsOuter);
+		StaticMesh->SetFlags(InHLODBuildContext.AssetsObjectFlags);
 
 		const bool bExportNaniteEnabled = LandscapeProxy->IsNaniteEnabled() || GetDefault<UStaticMesh>()->IsNaniteForceEnabled();
 

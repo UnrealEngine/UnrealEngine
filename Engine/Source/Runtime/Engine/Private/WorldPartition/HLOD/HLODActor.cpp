@@ -35,6 +35,7 @@
 #include "WorldPartition/HLOD/HLODActorDesc.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/HLODStats.h"
+#include "WorldPartition/HLOD/HLODUtils.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
 #include "WorldPartition/HLOD/HLODSourceActorsFromCell.h"
@@ -351,16 +352,7 @@ void AWorldPartitionHLOD::PreSave(FObjectPreSaveContext ObjectSaveContext)
 					// If the HLOD process did create this static mesh
 					if (StaticMesh->GetPackage() == GetPackage())
 					{
-						if (UBodySetup* BodySetup = StaticMesh->GetBodySetup())
-						{
- 							// To ensure a deterministic cook, save the current GUID and restore it below
-							FGuid PreviousBodySetupGuid = BodySetup->BodySetupGuid;
-							BodySetup->DefaultInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-							BodySetup->bNeverNeedsCookedCollisionData = true;
-							BodySetup->bHasCookedCollisionData = false;
-							BodySetup->InvalidatePhysicsData();
-							BodySetup->BodySetupGuid = PreviousBodySetupGuid;
-						}
+						UE::Private::HLOD::RemoveCollisionData(StaticMesh);
 					}
 				}
 			}
@@ -440,7 +432,7 @@ void AWorldPartitionHLOD::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bo
 	{
 		if (!World->IsGameWorld())
 		{
-			UPackage* HLODPackage = GetPackage();
+			UPackage* HLODResourcesPackage = GetHLODResourcesPackage();
 
 			// Find all assets being edited
 			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
@@ -448,7 +440,7 @@ void AWorldPartitionHLOD::OnWorldCleanup(UWorld* InWorld, bool bSessionEnded, bo
 
 			for (UObject* Asset : AllAssets)
 			{
-				if (Asset->GetPackage() == HLODPackage)
+				if (Asset->GetPackage() == HLODResourcesPackage)
 				{
 					AssetEditorSubsystem->CloseAllEditorsForAsset(Asset);
 				}
@@ -560,6 +552,17 @@ const FBox& AWorldPartitionHLOD::GetHLODBounds() const
 void AWorldPartitionHLOD::SetHLODBounds(const FBox& InBounds)
 {
 	HLODBounds = InBounds;
+}
+
+UPackage* AWorldPartitionHLOD::GetHLODResourcesPackage() const
+{
+	if (!HLODResourcesPackagePath.IsNone())
+	{
+		// If HLODResourcesPackagePath is set, HLOD resources are in that package
+		return FindPackage(nullptr, *HLODResourcesPackagePath.ToString());
+	}
+	// If HLODResourcesPackagePath is not set, HLOD resources are in the actor's package
+	return GetPackage();
 }
 
 void AWorldPartitionHLOD::GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const

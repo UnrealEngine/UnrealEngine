@@ -102,12 +102,13 @@ TArray<UActorComponent*> UHLODBuilderMeshMerge::Build(const FHLODBuildContext& I
 	MeshMergeUtilities.MergeComponentsToStaticMesh(SourcePrimitiveComponents, InHLODBuildContext.BuildWorld, UseSettings, HLODMaterial, InHLODBuildContext.AssetsOuter->GetPackage(), InHLODBuildContext.AssetsBaseName, Assets, MergedActorLocation, 0.25f, false);
 
 	UStaticMeshComponent* Component = nullptr;
-	Algo::ForEach(Assets, [this, &Component, &MergedActorLocation](UObject* Asset)
+	Algo::ForEach(Assets, [this, &Component, &MergedActorLocation, &InHLODBuildContext](UObject* Asset)
 	{
 		Asset->ClearFlags(RF_Public | RF_Standalone);
 
 		if (Cast<UStaticMesh>(Asset))
 		{
+			Asset->SetFlags(InHLODBuildContext.AssetsObjectFlags);
 			Component = NewObject<UStaticMeshComponent>();
 			Component->SetStaticMesh(static_cast<UStaticMesh*>(Asset));
 			Component->SetWorldLocation(MergedActorLocation);

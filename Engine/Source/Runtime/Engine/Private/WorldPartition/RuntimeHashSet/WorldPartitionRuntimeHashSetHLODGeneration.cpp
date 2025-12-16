@@ -429,6 +429,15 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 							}
 						}
 					}
+
+					UWorld* SourceWorld = WorldPartition->GetWorld();
+					
+					if (WorldPartition->ShouldExternalizeHLODAssets())
+					{
+						FString FolderPath, PackagePrefix;
+						UWorldPartitionStandaloneHLODSubsystem::GetStandaloneHLODFolderPathAndPackagePrefix(SourceWorld->GetPackage()->GetName(), FolderPath, PackagePrefix);
+						HLODCreationParams.HLODResourcesFolder = FName(FString::Printf(TEXT("%s/Resources/%s%d/"), *FolderPath, *PackagePrefix, HLODLevel));
+					}
 				}
 
 				TArray<AWorldPartitionHLOD*> CellHLODActors = WPHLODUtilities->CreateHLODActors(HLODCreationContext, HLODCreationParams, ActorInstances);
@@ -574,6 +583,21 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 			{
 				if (Params.bSaveActors)
 				{
+					if (WorldPartition->ShouldExternalizeHLODAssets())
+					{
+						FWorldPartitionReference HLODActorRef = HLODActorPair.Value.ToReference();
+						if (AWorldPartitionHLOD* HLODActor = CastChecked<AWorldPartitionHLOD>(HLODActorRef.GetActor()))
+						{
+							if (UPackage* HLODResourcesPackage = HLODActor->GetHLODResourcesPackage())
+							{	
+								if (HLODResourcesPackage != HLODActor->GetPackage())
+								{
+									PrivateUtils::DeletePackage(HLODResourcesPackage, Params.SourceControlHelper);
+								}
+							}
+						}
+					}
+
 					PrivateUtils::DeletePackage(WorldPartition, HLODActorPair.Value, Params.SourceControlHelper);
 				}
 				else

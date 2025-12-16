@@ -139,6 +139,7 @@ TArray<UActorComponent*> UHLODBuilderMeshApproximate::Build(const FHLODBuildCont
 				// Rename the asset to its final destination
 				NewAsset->Rename(*AssetName, InHLODBuildContext.AssetsOuter, REN_DontCreateRedirectors | REN_NonTransactional);
 				NewAsset->ClearFlags(RF_Public | RF_Standalone);
+				NewAsset->SetFlags(InHLODBuildContext.AssetsObjectFlags);
 
 				// Clean up flags on the temp package. It is not useful anymore.
 				TempPackage->ClearDirtyFlag();
