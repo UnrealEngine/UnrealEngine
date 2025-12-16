@@ -353,6 +353,8 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 	{
 		int res = trueOpen(file, flags, mode);
 		DEBUG_LOG_TRUE(funcName, "NODETOUR%s (%s) -> %i", isWriteStr, file, res);
+		if (res != -1)
+			TrackInput(fileName);
 		return res;
 	}
 
@@ -518,6 +520,8 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 	if (fd == -1)
 		return fd;
 
+	TrackInput(fileName);
+
 	SCOPED_WRITE_LOCK(g_fileHandlesLock, lock);
 	auto insres2 = g_fileHandles.insert({ fd, DetouredHandle() });
 	UBA_ASSERTF(insres2.second, "File handle already added");
@@ -545,6 +549,8 @@ FILE* Shared_fopen(const char* funcName, const char* path, const char* mode, con
 		{
 			FILE* res = TRUE_WRAPPER(fopen)(path, mode);
 			DEBUG_LOG_TRUE(funcName, "(%s  %s) -> %p", path, mode, res);
+			if (res)
+				TrackInput(ToView(path));
 			return res;
 		}
 		//UBA_ASSERTF(false, "%s with append (%s) not implemented (%s)", funcName, mode, path);
@@ -1229,6 +1235,8 @@ UBA_EXPORT int UBA_WRAPPER(openat)(int dirfd, const char* pathname, int flags, .
 	
 	int res = TRUE_WRAPPER(openat)(dirfd, pathname, flags, mode);
 	DEBUG_LOG_TRUE("openat", "(NODETOUR) %s -> %s", pathname, res);
+	if (res)
+		TrackInput(ToView(pathname));
 	return res;
 }
 
@@ -2846,6 +2854,7 @@ namespace uba
 		UBA_ASSERTF(!g_isInitialized, "Already initialized");
 		g_isInitialized = true;
 
+		bool trackInputs = false;
 		u64 directoryTableHandle;
 		u32 directoryTableSize;
 		u32 directoryTableCount;
@@ -2865,6 +2874,7 @@ namespace uba
 
 			g_processId = reader.ReadU32();
 			g_isChild = reader.ReadBool();
+			trackInputs = reader.ReadBool();
 
 			reader.ReadString(g_virtualApplication);
 			reader.ReadString(g_virtualWorkingDir);
@@ -2929,6 +2939,11 @@ namespace uba
 			g_overlayFilesSize = overlayFilesSize;
 		}
 
+		if (trackInputs)
+			InitTrackInput();
+
+		TrackInput(g_virtualApplication);
+
 		if (g_isChild)
 			Rpc_GetWrittenFiles();
 
@@ -2977,7 +2992,9 @@ namespace uba
 				Rpc_UpdateCloseHandle(path, fo->closeId, fo->deleteOnClose, fo->newName.c_str(), memoryHandle, memoryWritten, true);
 			}
 		}
-		
+
+		SendInput();
+
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_Exit);
 		writer.WriteU32(0); // Exit code

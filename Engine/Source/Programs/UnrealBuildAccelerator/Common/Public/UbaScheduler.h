@@ -38,6 +38,7 @@ namespace uba
 		bool writeToCache = false; // Set to true in combination with setting cacheClient to populate cache
 		bool useThreadToExitRemoteProcess = false; // Set this to true to move exit process call from job to thread. 
 		bool memWatchdog = false; // Will watch memory and throttle/kill processes if needed
+		bool writeTrackedInputs = false; // Set to true to write out log files with tracked inputs
 		u32 maxRacingPercent = 0u; // If processor weights go below this percent, then we will start filling up with racing processes
 		u8 memTracingLevel = 0;
 		u8 memStartWaitPercent = 85; // When memory usage goes above this percent, no new processes will be spawned until back below
@@ -189,6 +190,7 @@ namespace uba
 		bool m_forceNative;
 		bool m_useThreadToExitRemoteProcess;
 		bool m_allowDisableRemoteExecution = false;
+		bool m_writeTrackedInputs = false;
 		bool m_cancelled = false;
 		ConfigTable* m_processConfigs = nullptr;
 

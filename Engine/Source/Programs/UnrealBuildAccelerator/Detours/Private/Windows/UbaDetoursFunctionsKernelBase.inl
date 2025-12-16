@@ -2804,7 +2804,7 @@ HMODULE Recursive_LoadLibraryExW(const StringView& filePath, LPCWSTR originalNam
 		originalName = newName.data;
 	}
 
-	TrackInput(originalName);
+	TrackInput(ToView(originalName));
 
 	DEBUG_LOG_TRUE(L"INTERNAL LoadLibraryExW", L"%ls", originalName);
 
@@ -2854,7 +2854,7 @@ HMODULE GetModuleHandleNoSyscall(const tchar* moduleName)
 
 HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags, bool& mightExist)
 {
-	if (!g_runningRemote && !g_trackInputsMem || t_disallowDetour)
+	if (!g_runningRemote && !IsTrackingInput() || t_disallowDetour)
 		return NULL;
 
 	StringBuffer<> path;

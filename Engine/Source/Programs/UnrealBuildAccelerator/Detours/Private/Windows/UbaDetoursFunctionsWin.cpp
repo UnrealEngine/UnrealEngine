@@ -129,48 +129,6 @@ bool g_isRunningWine;
 int g_uiLanguage;
 u32 g_processId;
 
-constexpr u32 TrackInputsMemCapacity = 512 * 1024;
-u8* g_trackInputsMem;
-u32 g_trackInputsBufPos;
-
-void SendInput()
-{
-	u32 left = g_trackInputsBufPos;
-	u32 reserveSize = left;
-	u32 pos = 0;
-	while (left)
-	{
-		RPC_MESSAGE(InputDependencies, log)
-		writer.Write7BitEncoded(reserveSize);
-		reserveSize = 0;
-		u32 toWrite = Min(left, u32(writer.GetCapacityLeft() - sizeof(u32)));
-		writer.WriteU32(toWrite);
-		writer.WriteBytes(g_trackInputsMem + pos, toWrite);
-		writer.Flush();
-		left -= toWrite;
-		pos += toWrite;
-	}
-	g_trackInputsBufPos = 0;
-}
-
-
-void TrackInput(const wchar_t* file)
-{
-	if (!g_trackInputsMem)
-		return;
-
-	if (g_trackInputsBufPos > TrackInputsMemCapacity - 2048)
-		SendInput();
-
-	BinaryWriter w(g_trackInputsMem, g_trackInputsBufPos, TrackInputsMemCapacity);
-	w.WriteString(file);
-	g_trackInputsBufPos = u32(w.GetPosition());
-}
-void SkipTrackInput(const wchar_t* file)
-{
-	// Just here to easily log out what we are ignoring in terms of input
-}
-
 u8 g_emptyMemoryFileMem;
 MemoryFile& g_emptyMemoryFile = *new MemoryFile(&g_emptyMemoryFileMem, true);
 
@@ -602,8 +560,7 @@ void SendExitMessage(DWORD exitCode, u64 startTime)
 	#endif
 	#endif
 
-	if (g_trackInputsMem)
-		SendInput();
+	SendInput();
 
 	g_stats.detoursMemory = g_memoryBlock.writtenSize; // + g_directoryTable.m_memorySize + g_mappedFileTable.m_memPosition;
 
@@ -962,9 +919,6 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		g_stdHandle[2] = makeDetouredHandle(new DetouredHandle(HandleType_StdIn)); // STD_IN
 	}
 
-	if (payload.trackInputs)
-		g_trackInputsMem = (u8*)g_memoryBlock.Allocate(TrackInputsMemCapacity, 1, L"TrackInputs");
-	
 	g_systemRoot.count = True_GetEnvironmentVariableW(L"SystemRoot", g_systemRoot.data, g_systemRoot.capacity);
 	g_systemRoot.MakeLower();
 	UBA_ASSERT(g_systemRoot.count);
@@ -979,6 +933,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	StringBuffer<512> applicationBuffer;
 	StringBuffer<512> workingDirBuffer;
 
+	bool trackInputs = false;
 	HANDLE sharedMemoryAllocatorHandle;
 	SharedMemoryHandle permanentFilesHandle;
 	HANDLE directoryTableHandle;
@@ -997,6 +952,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 		g_processId = reader.ReadU32();
 		g_isChild = reader.ReadBool();
+		trackInputs = reader.ReadBool();
 
 		reader.ReadString(applicationBuffer);
 		reader.ReadString(workingDirBuffer);
@@ -1021,7 +977,10 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		DEBUG_LOG_PIPE(L"Init", L"");
 	}
 
-	TrackInput(applicationBuffer.data);
+	if (trackInputs)
+		InitTrackInput();
+
+	TrackInput(applicationBuffer);
 
 	VirtualizePath(applicationBuffer);
 	VirtualizePath(workingDirBuffer);

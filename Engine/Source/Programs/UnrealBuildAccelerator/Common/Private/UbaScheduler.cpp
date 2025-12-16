@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if PLATFORM_WINDOWS
+#include <winternl.h>
+#endif
+
 #include "UbaScheduler.h"
 #include "UbaApplicationRules.h"
 #include "UbaCacheClient.h"
@@ -12,10 +16,6 @@
 #include "UbaRootPaths.h"
 #include "UbaSessionServer.h"
 #include "UbaStringBuffer.h"
-
-#if PLATFORM_WINDOWS
-#include <winternl.h>
-#endif
 
 // TODO. This is how we want scheduler to work.
 // 
@@ -163,6 +163,8 @@ namespace uba
 
 			table->GetValueAsBool(memWatchdog, TC("MemWatchdog"));
 
+			table->GetValueAsBool(writeTrackedInputs, TC("WriteTrackedInputs"));
+
 			u32 temp = 0;
 			if (table->GetValueAsU32(temp, TC("MemTracingLevel")))
 				memTracingLevel = u8(temp);
@@ -186,6 +188,7 @@ namespace uba
 	,	m_forceRemote(info.forceRemote)
 	,	m_forceNative(info.forceNative)
 	,	m_useThreadToExitRemoteProcess(info.useThreadToExitRemoteProcess)
+	,	m_writeTrackedInputs(info.writeTrackedInputs)
 	,	m_processConfigs(info.processConfigs)
 	,	m_writeToCache(info.writeToCache && info.cacheClientCount)
 	{
@@ -203,6 +206,9 @@ namespace uba
 			m_memStartKillPercent = info.memStartKillPercent;
 			m_memPagefileActivityThreshold = info.memPagefileActivityThreshold;
 		}
+
+		if (m_writeTrackedInputs)
+			DirectoryCache().CreateDirectoryW(m_session.GetLogger(), StringBuffer<>(m_session.GetSessionDir()).Append(TCV("Inputs")).data);
 
 		m_session.SetOuterScheduler(this);
 	}
@@ -361,6 +367,8 @@ namespace uba
 		bool useCache = info.cacheBucketId && !m_cacheClients.empty() && rules->IsCacheable();
 		bool canDetour = info.canDetour;
 		bool canExecuteRemotely = info.canExecuteRemotely && info.canDetour;
+
+		info2->trackInputs |= m_writeTrackedInputs;
 
 		if (m_processConfigs)
 		{
@@ -716,6 +724,28 @@ namespace uba
 
 		if (!m_useThreadToExitRemoteProcess || info->isLocal)
 		{
+			/*
+			static int counter = 0;
+			StringBuffer<> buf;
+			buf.Appendf("/Users/henrik.karlsson/access/action%u.txt", counter++);
+			FileAccessor f(m_session.GetLogger(), buf.data);
+			if (f.CreateWrite())
+			{
+				Set<TString> files;
+				auto& inputs = handle.m_process->GetTrackedInputs();
+				BinaryReader reader(inputs.data(), 0, inputs.size());
+				while (reader.GetLeft())
+					files.insert(reader.ReadString());
+
+				for (auto& input : files)
+				{
+					f.Write(input.data(), input.size());
+					f.Write("\n", 1);
+				}
+				f.Close();
+			}
+			*/
+
 			ExitProcess(*info, *handle.m_process, handle.m_process->GetExitCode(), false);
 			return;
 		}
@@ -1253,6 +1283,34 @@ namespace uba
 		{
 			if (exitCode != 0)
 				++m_errorCount;
+
+			if (m_writeTrackedInputs)
+			{
+				static int counter = 0;
+				StringBuffer<> inputsFile;
+				inputsFile.Append(m_session.GetSessionDir()).Append(TCV("inputs")).EnsureEndsWithSlash();
+				static u32 processId = 1; // TODO: This should be done in a better way.. or not at all?
+				GenerateNameForProcess(inputsFile, process.GetStartInfo().arguments, ++processId);
+				inputsFile.Append(TCV(".log"));
+				FileAccessor f(m_session.GetLogger(), inputsFile.data);
+				if (f.CreateWrite())
+				{
+					Set<TString> files;
+					auto& inputs = process.GetTrackedInputs();
+					BinaryReader reader(inputs.data(), 0, inputs.size());
+					while (reader.GetLeft())
+						files.insert(reader.ReadString());
+					for (auto& input : files)
+					{
+						u8 buffer[1024];
+						BinaryWriter writer(buffer, 0, sizeof(buffer));
+						writer.WriteUtf8String(input.data(), input.size());
+						writer.WriteByte('\n');
+						f.Write(buffer, writer.GetPosition());
+					}
+					f.Close();
+				}
+			}
 
 			FinishProcess(ph);
 			delete[] dependencies;

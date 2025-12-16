@@ -133,6 +133,11 @@ namespace uba
 	const tchar* Shared_GetFileAttributes(FileAttributes& outAttr, StringView fileName, bool checkIfDir = false);
 
 	void InitSharedVariables();
+	void InitTrackInput();
+	void TrackInput(StringView file);
+	void SkipTrackInput(StringView file);
+	bool IsTrackingInput();
+	void SendInput();
 
 	template<typename T> struct VariableMem { template<typename... Args> void Create(Args&&... args) { new (data) T(args...); }; u64 data[AlignUp(sizeof(T), sizeof(u64)) / sizeof(u64)]; };
 	#define VARIABLE_MEM(type, name) VariableMem<type> name##Mem; type& name = (type&)name##Mem.data;

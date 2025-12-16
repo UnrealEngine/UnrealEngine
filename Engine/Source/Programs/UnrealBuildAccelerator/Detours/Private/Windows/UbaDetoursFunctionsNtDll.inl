@@ -901,9 +901,9 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			return res;
 
 		if (!isSystemOrTempFile && !isWrite && !t_disallowDetour && fileName[fileName.count-1] != ':')
-			TrackInput(fileName.data);
+			TrackInput(fileName);
 		else
-			SkipTrackInput(fileName.data);
+			SkipTrackInput(fileName);
 		return res;
 	}
 
@@ -1159,12 +1159,12 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				if (!info.tracked)
 				{
 					info.tracked = true;
-					TrackInput(fileName.data);
+					TrackInput(fileName);
 				}
 			}
 			else
 			{
-				SkipTrackInput(fileName.data);
+				SkipTrackInput(fileName);
 			}
 		};
 

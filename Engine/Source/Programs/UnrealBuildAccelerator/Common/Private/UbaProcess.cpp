@@ -396,13 +396,26 @@ namespace uba
 
 		#else
 
-		if (m_parentProcess && m_parentProcess->m_nativeProcessId != 0) // Can't do wait on grandchildren on Linux.. but since we use PR_SET_CHILD_SUBREAPER we should once parent is gone and child is orphaned
-			return true;
-
-		#if PLATFORM_MAC
-		if (m_parentProcess && m_gotExitMessage) // TODO: We need a timeout here... if child crashes we will never get exit message
-			return false;
-		#endif
+		if (m_parentProcess)
+		{
+#if PLATFORM_LINUX // Can't do wait on grandchildren on Linux.. but since we use PR_SET_CHILD_SUBREAPER we should once parent is gone and child is orphaned
+			if (m_parentProcess->m_nativeProcessId != 0)
+				return true;
+#elif PLATFORM_MAC
+			if (m_gotExitMessage)
+				return false;
+			// No child should outlive the parent but there could be a bit of race here between threads
+			if (m_parentProcess->m_hasExited)
+			{
+				u64 timeSinceParentExitedMs = TimeToMs(GetTime() - m_parentProcess->m_processStats.exitTime);
+				if (timeSinceParentExitedMs > 5*1000)
+				{
+					m_session.m_logger.Info(TC("Child process %s outlived parent for 5 seconds. Will treat it as not active"), m_realApplication.c_str());
+					return false;
+				}
+			}
+#endif
+		}
 
 		siginfo_t signalInfo;
 		while (m_nativeProcessId != 0)
@@ -665,6 +678,10 @@ namespace uba
 				// We assume children are running one at the time.. this is an so-so estimation
 				childMaxPeakMemory = Max(childMaxPeakMemory, child.m_processStats.peakMemory.load());
 				childMaxDetoursMemory = Max(childMaxDetoursMemory, child.m_processStats.detoursMemory.load());
+
+				u64 size = m_trackedInputs.size();
+				m_trackedInputs.resize(size + child.m_trackedInputs.size());
+				memcpy(m_trackedInputs.data() + size, child.m_trackedInputs.data(), child.m_trackedInputs.size());
 			}
 			AtomicMax(m_processStats.peakMemory, m_processStats.peakMemory + childMaxPeakMemory);
 			AtomicMax(m_processStats.detoursMemory, m_processStats.detoursMemory + childMaxDetoursMemory);
@@ -937,6 +954,7 @@ namespace uba
 		CallSession(MessageType_Init, m_session.GetInitResponse(response, msg));
 		writer.WriteU32(m_id);
 		writer.WriteBool(m_parentProcess != nullptr);
+		writer.WriteBool(m_startInfo.trackInputs);
 		writer.WriteString(m_startInfo.application);
 		writer.WriteString(m_startInfo.workingDir);
 		writer.WriteU64(response.sharedMemoryAllocatorHandle.ToU64());
@@ -1997,7 +2015,6 @@ namespace uba
 			payload.allowDiscardVirtualMemory = m_session.m_allowDiscardVirtualMemory;
 			payload.suppressLogging = m_session.m_suppressLogging;
 			payload.isChild = m_parentProcess != nullptr;
-			payload.trackInputs = m_startInfo.trackInputs;
 			payload.useCustomAllocator = allowCustomAllocator && m_startInfo.useCustomAllocator && m_startInfo.rules->AllowMiMalloc();
 			payload.reportAllExceptions = m_startInfo.reportAllExceptions || m_startInfo.rules->ReportAllExceptions();
 			payload.isRunningWine = IsRunningWine();

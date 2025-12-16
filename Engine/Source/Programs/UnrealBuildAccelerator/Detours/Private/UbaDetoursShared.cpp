@@ -9,6 +9,8 @@
 
 namespace uba
 {
+	constexpr u32 TrackInputsMemCapacity = 512 * 1024;
+
 	VARIABLE_MEM(StringBuffer<512>, g_virtualApplication);
 	VARIABLE_MEM(StringBuffer<512>, g_virtualApplicationDir);
 	VARIABLE_MEM(ProcessStats, g_stats);
@@ -35,6 +37,8 @@ namespace uba
 	bool g_suppressLogging = false;
 	u32 g_vfsEntryCount;
 	u32 g_vfsMatchingLength;
+	u8* g_trackInputsMem;
+	u32 g_trackInputsBufPos;
 
 	void InitSharedVariables()
 	{
@@ -174,6 +178,57 @@ namespace uba
 	SuppressDetourScope::SuppressDetourScope() { ++t_disallowDetour; }
 	SuppressDetourScope::~SuppressDetourScope() { --t_disallowDetour; }
 
+	void InitTrackInput()
+	{
+		g_trackInputsMem = (u8*)g_memoryBlock.Allocate(TrackInputsMemCapacity, 1, TC("TrackInputs"));
+	}
+
+	void SendInput()
+	{
+		if (!g_trackInputsMem)
+			return;
+
+		u32 left = g_trackInputsBufPos;
+		u32 reserveSize = left;
+		u32 pos = 0;
+		while (left)
+		{
+			RPC_MESSAGE(InputDependencies, log)
+				writer.Write7BitEncoded(reserveSize);
+			reserveSize = 0;
+			u32 toWrite = Min(left, u32(writer.GetCapacityLeft() - sizeof(u32)));
+			writer.WriteU32(toWrite);
+			writer.WriteBytes(g_trackInputsMem + pos, toWrite);
+			writer.Flush();
+			left -= toWrite;
+			pos += toWrite;
+		}
+		g_trackInputsBufPos = 0;
+	}
+
+
+	void TrackInput(StringView file)
+	{
+		if (!g_trackInputsMem)
+			return;
+
+		if (g_trackInputsBufPos > TrackInputsMemCapacity - 2048)
+			SendInput();
+
+		BinaryWriter w(g_trackInputsMem, g_trackInputsBufPos, TrackInputsMemCapacity);
+		w.WriteString(file);
+		g_trackInputsBufPos = u32(w.GetPosition());
+	}
+
+	void SkipTrackInput(StringView file)
+	{
+		// Just here to easily log out what we are ignoring in terms of input
+	}
+
+	bool IsTrackingInput()
+	{
+		return g_trackInputsMem != 0;
+	}
 
 	bool FixPath(StringBufferBase& out, const tchar* path, u32 pathLen)
 	{

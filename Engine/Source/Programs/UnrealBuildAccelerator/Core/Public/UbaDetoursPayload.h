@@ -20,7 +20,6 @@ namespace uba
 		u32 version = 0;
 		u32 rulesIndex = 0;
 		bool runningRemote = false;
-		bool trackInputs = false;
 		bool useCustomAllocator = true;
 		bool isRunningWine = false;
 		bool isChild = false;
