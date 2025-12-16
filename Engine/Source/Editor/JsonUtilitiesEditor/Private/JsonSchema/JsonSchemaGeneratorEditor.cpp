@@ -87,6 +87,7 @@ public:
 			}
 		}
 
+		// Add minimum/maximum for numeric properties.
 		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
 		{
 			if (NumericProperty->HasMetaData("ClampMin"))
@@ -99,13 +100,28 @@ public:
 			}
 		}
 
+		// If function, add any parameter defaults.
 		if (PropertyOwnerFunction)
 		{
 			FString ParameterDefault;
 			UEdGraphSchema_K2::FindFunctionParameterDefaultValue(PropertyOwnerFunction, Property, ParameterDefault);
 			if (!ParameterDefault.IsEmpty())
 			{
-				PropertyMetadata->SetStringField(TEXT("defaultValue"), ParameterDefault);
+				if (Property->IsA<FNumericProperty>())
+				{
+					// Convert default string to double, ints will end up being rounded in the JSON.
+					PropertyMetadata->SetNumberField(TEXT("default"), FCString::Atod(*ParameterDefault));
+				}
+				else if (Property->IsA<FBoolProperty>())
+				{
+					// Default string will be either 'true' or 'false' only.
+					PropertyMetadata->SetBoolField(TEXT("default"), ParameterDefault.Equals("true"));
+				}
+				else
+				{
+					// Default string works for both strings and enums.
+					PropertyMetadata->SetStringField(TEXT("default"), ParameterDefault);
+				}
 			}
 		}
 

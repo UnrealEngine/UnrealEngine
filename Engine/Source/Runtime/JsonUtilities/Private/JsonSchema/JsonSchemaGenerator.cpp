@@ -150,10 +150,10 @@ public:
 	{
 		EditorMetadata.CurrentPropertyMemberPath = MemberPath;
 
-		const bool bIsUFunction = Struct->IsA(UFunction::StaticClass());
+		const bool bUseJsonRpcFormat = Struct->IsA(UFunction::StaticClass());
 
 		// Only include "type": "object" in this top-level schema if it's not a function, and so not following JSON RPC format.
-		if (!bIsUFunction)
+		if (!bUseJsonRpcFormat)
 		{
 			OutputSchema->SetStringField(TEXT("type"), TEXT("object"));
 		}
@@ -213,7 +213,7 @@ public:
 					// Property has been explicitly required.
 					RequiredPropertiesArray.Add(MakeShared<FJsonValueString>(JsonMemberName));
 				}
-				else if (!(PropertyMetadata && PropertyMetadata->HasField(TEXT("defaultValue"))) &&
+				else if (!(PropertyMetadata && PropertyMetadata->HasField(TEXT("default"))) &&
 					!Property->IsA<FOptionalProperty>())
 				{
 					// Property has not been explicitly required.
@@ -227,7 +227,7 @@ public:
 		// Properties & required.
 		// If this struct is a function, use JSON RPC format (with inputSchema/outputSchema). 
 		// Otherwise, use standard format.
-		if (bIsUFunction)
+		if (bUseJsonRpcFormat)
 		{
 			// If struct is a function, output JSON RPC -
 			// https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/schema/2025-06-18/schema.ts#L928
