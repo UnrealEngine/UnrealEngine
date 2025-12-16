@@ -904,6 +904,11 @@ public:
 	 */
 	virtual bool FindMoveAlongSurface(const FNavLocation& StartLocation, const FVector& TargetPosition, FNavLocation& OutLocation, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const PURE_VIRTUAL(ANavigationData::FindMoveAlongSurface, return false;);
 
+	/**	Batches FindMoveAlongSurface calls for efficiency.
+	 *	@note Refer to FindMoveAlongSurface function documentation for more information
+	 */
+	virtual void BatchFindMoveAlongSurface(TArray<FNavigationFindMoveAlongSurfaceWork>& Workload, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const PURE_VIRTUAL(ANavigationData::BatchFindMoveAlongSurface, );
+
 	/**	Returns the navmesh edges that touch the convex polygon. The edges are not clipped by the polygon. 
 	 *	@param StartLocation a location on the navmesh where to start searching.
 	 *	@param ConvexPolygon 2D convex polygon that describes the search area. 

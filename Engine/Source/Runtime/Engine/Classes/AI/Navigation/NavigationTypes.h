@@ -622,6 +622,25 @@ struct FNavigationRaycastWork : FRayStartEnd
 	{}
 };
 
+struct FNavigationFindMoveAlongSurfaceWork
+{
+	FNavLocation StartLocation;
+
+	/** If the move along the surface was found (ie, bResult is set to TRUE), stores the navmesh surface location and poly where it ends */
+	FNavLocation ResultNavLocation;
+
+	FVector DesiredEndLocation;
+
+	/** If set, stores the result of the underlying find surface move call
+	 *  TRUE if the underlying find surface move call succeeded -- in this case ResultNavLocation will store the navmesh surface location and poly where it ends
+	 *  FALSE if the underlying find surface move call failed */
+	TOptional<bool> bResult;
+
+	FNavigationFindMoveAlongSurfaceWork(const FNavLocation& InStartLocation = FNavLocation(), const FVector& InDesiredEndLocation = FNavigationSystem::InvalidLocation)
+		: StartLocation(InStartLocation), ResultNavLocation(), DesiredEndLocation(InDesiredEndLocation), bResult()
+	{}
+};
+
 UENUM()
 namespace ENavigationQueryResult
 {

@@ -1908,6 +1908,18 @@ bool ARecastNavMesh::FindMoveAlongSurface(const FNavLocation& StartLocation, con
 	return bSuccess;
 }
 
+void ARecastNavMesh::BatchFindMoveAlongSurface(TArray<FNavigationFindMoveAlongSurfaceWork>& Workload, FSharedConstNavQueryFilter Filter, const UObject* Querier) const
+{
+	if (RecastNavMeshImpl)
+	{
+		const FNavigationQueryFilter& FilterToUse = GetRightFilterRef(Filter);
+		for (FNavigationFindMoveAlongSurfaceWork& Work : Workload)
+		{
+			Work.bResult = RecastNavMeshImpl->FindMoveAlongSurface(Work.StartLocation, Work.DesiredEndLocation, Work.ResultNavLocation, FilterToUse, Querier);
+		}
+	}
+}
+
 bool ARecastNavMesh::FindOverlappingEdges(const FNavLocation& StartLocation, TConstArrayView<FVector> ConvexPolygon, TArray<FVector>& OutEdges, FSharedConstNavQueryFilter Filter, const UObject* Querier) const
 {
 	if (RecastNavMeshImpl == NULL || RecastNavMeshImpl->DetourNavMesh == NULL)
