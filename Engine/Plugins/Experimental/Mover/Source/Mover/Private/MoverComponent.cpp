@@ -191,6 +191,7 @@ void UMoverComponent::UninitializeComponent()
 	{
 		ModeFSM->ClearAllMovementModes();
 		ModeFSM->ClearAllGlobalTransitions();
+		ModeFSM = nullptr;
 	}
 
 	Super::UninitializeComponent();
@@ -2425,6 +2426,8 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 			}
 		}
 	}
+
+	UE_LOG(LogMover, Warning, TEXT("Cannot predict trajectory on a MoverComponent that is not initialized. Returning defaulted samples. Actor: %s  Initialized? %i BegunPlay? %i BeingDestroyed? %i"), *GetNameSafe(GetOwner()), HasBeenInitialized(), HasBegunPlay(), IsBeingDestroyed());
 
 	TArray<FTrajectorySampleInfo> BlankDefaultSamples;
 	BlankDefaultSamples.AddDefaulted(PredictionParams.NumPredictionSamples);
