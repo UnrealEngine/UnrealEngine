@@ -5,6 +5,7 @@
 #include "Misc/ScopeLock.h"
 #include "Pipeline/DataTreeTypes.h"
 #include "Pipeline/Pin.h"
+#include "Pipeline/Log.h"
 
 #define UE_API METAHUMANPIPELINECORE_API
 
@@ -80,6 +81,11 @@ public:
 		FScopeLock ScopeLock(&Mutex);
 
 		TSharedPtr<const FDataTree> Child = GetChild(InName);
+		if (!Child)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to find [%s]"), *InName);
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Tree [%s]"), *ToString());
+		}
 		checkf(Child, TEXT("Data does not exist"));
 		checkf(Child->Data.IsType<T>(), TEXT("Data is wrong type"));
 
@@ -94,6 +100,11 @@ public:
 		FScopeLock ScopeLock(&Mutex);
 
 		TSharedPtr<FDataTree> Child = GetChild(InName);
+		if (!Child)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to find [%s]"), *InName);
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Tree [%s]"), *ToString());
+		}
 		checkf(Child, TEXT("Data does not exist"));
 		checkf(Child->Data.IsType<T>(), TEXT("Data is wrong type"));
 
