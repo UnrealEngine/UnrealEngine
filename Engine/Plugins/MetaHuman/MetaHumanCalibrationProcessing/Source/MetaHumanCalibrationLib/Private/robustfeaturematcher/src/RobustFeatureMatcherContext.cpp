@@ -7,7 +7,8 @@
 
 #include <calib/BeforeOpenCvHeaders.h>
 CARBON_DISABLE_EIGEN_WARNINGS
-#include <opencv2/opencv.hpp>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 #include <opencv2/core/eigen.hpp>
 CARBON_RENABLE_WARNINGS
 #include <calib/AfterOpenCvHeaders.h>

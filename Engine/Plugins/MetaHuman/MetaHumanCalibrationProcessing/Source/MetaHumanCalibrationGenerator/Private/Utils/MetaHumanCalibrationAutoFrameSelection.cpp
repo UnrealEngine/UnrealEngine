@@ -7,7 +7,7 @@
 
 THIRD_PARTY_INCLUDES_START
 #include "PreOpenCVHeaders.h"
-#include "opencv2/opencv.hpp"
+#include "opencv2/calib3d.hpp"
 #include "PostOpenCVHeaders.h"
 THIRD_PARTY_INCLUDES_END
 
