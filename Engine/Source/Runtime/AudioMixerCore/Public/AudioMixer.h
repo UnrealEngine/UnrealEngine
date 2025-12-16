@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "AudioMixerChannel.h"
 #include "AudioMixerLog.h"
 #include "AudioMixerNullDevice.h"
 #include "AudioMixerTypes.h"
@@ -76,65 +77,6 @@ DECLARE_STATS_GROUP(TEXT("AudioMixer"), STATGROUP_AudioMixer, STATCAT_Advanced);
 // Tracks the time for the full render block 
 DECLARE_CYCLE_STAT_EXTERN(TEXT("Render Audio"), STAT_AudioMixerRenderAudio, STATGROUP_AudioMixer, AUDIOMIXERCORE_API);
 
-namespace EAudioMixerChannel
-{
-	/** Enumeration values represent sound file or speaker channel types. */
-	enum Type
-	{
-		FrontLeft,
-		FrontRight,
-		FrontCenter,
-		LowFrequency,
-		BackLeft,
-		BackRight,
-		FrontLeftOfCenter,
-		FrontRightOfCenter,
-		BackCenter,
-		SideLeft,
-		SideRight,
-		TopCenter,
-		TopFrontLeft,
-		TopFrontCenter,
-		TopFrontRight,
-		TopBackLeft,
-		TopBackCenter,
-		TopBackRight,
-		Unknown,
-		ChannelTypeCount,
-		DefaultChannel = FrontLeft
-	};
-
-	inline constexpr int32 MaxSupportedChannel = EAudioMixerChannel::TopCenter;
-
-	inline const TCHAR* ToString(EAudioMixerChannel::Type InType)
-	{
-		switch (InType)
-		{
-		case FrontLeft:				return TEXT("FrontLeft");
-		case FrontRight:			return TEXT("FrontRight");
-		case FrontCenter:			return TEXT("FrontCenter");
-		case LowFrequency:			return TEXT("LowFrequency");
-		case BackLeft:				return TEXT("BackLeft");
-		case BackRight:				return TEXT("BackRight");
-		case FrontLeftOfCenter:		return TEXT("FrontLeftOfCenter");
-		case FrontRightOfCenter:	return TEXT("FrontRightOfCenter");
-		case BackCenter:			return TEXT("BackCenter");
-		case SideLeft:				return TEXT("SideLeft");
-		case SideRight:				return TEXT("SideRight");
-		case TopCenter:				return TEXT("TopCenter");
-		case TopFrontLeft:			return TEXT("TopFrontLeft");
-		case TopFrontCenter:		return TEXT("TopFrontCenter");
-		case TopFrontRight:			return TEXT("TopFrontRight");
-		case TopBackLeft:			return TEXT("TopBackLeft");
-		case TopBackCenter:			return TEXT("TopBackCenter");
-		case TopBackRight:			return TEXT("TopBackRight");
-		case Unknown:				return TEXT("Unknown");
-
-		default:
-			return TEXT("UNSUPPORTED");
-		}
-	}
-}
 
 class FSoundWaveData;
 class FSoundWaveProxy;
