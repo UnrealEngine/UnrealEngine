@@ -49,7 +49,7 @@ FORCEINLINE FMassArchetypeEntityCollection::FArchetypeEntityRange FMassArchetype
 
 		const int32 NumEntitiesPerChunk = ArchetypeData->GetNumEntitiesPerChunk();
 		const int32 ChunkIndex = TrueIndex / NumEntitiesPerChunk;
-		const int32 SubchunkStart = TrueIndex % NumEntitiesPerChunk;
+		const int32 SubchunkStart = TrueIndex - (NumEntitiesPerChunk * ChunkIndex);
 		return FArchetypeEntityRange(ChunkIndex, SubchunkStart, 1);
 	}
 
@@ -183,7 +183,7 @@ void FMassArchetypeEntityCollection::BuildEntityRanges(TStridedView<const int32>
 			ChunkEnd = (ChunkIndex + 1) * NumEntitiesPerChunk;
 			SubchunkLen = 0;
 			// new subchunk
-			const int32 SubchunkStart = Index % NumEntitiesPerChunk;
+			const int32 SubchunkStart = Index - (NumEntitiesPerChunk * ChunkIndex);
 			SubChunkPtr = &Ranges.Add_GetRef(FArchetypeEntityRange(ChunkIndex, SubchunkStart));
 		}
 		++SubchunkLen;

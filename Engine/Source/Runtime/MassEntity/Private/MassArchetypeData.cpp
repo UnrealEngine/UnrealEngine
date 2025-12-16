@@ -191,7 +191,8 @@ void FMassArchetypeData::AddEntity(FMassEntityHandle Entity, const FMassArchetyp
 
 	// Initialize fragments
 	const int32 ChunkIndex = AbsoluteIndex / NumEntitiesPerChunk;
-	const int32 IndexWithinChunk = AbsoluteIndex % NumEntitiesPerChunk;
+	const int32 IndexWithinChunk = AbsoluteIndex - (NumEntitiesPerChunk * ChunkIndex);
+
 	FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
 	for (const FMassArchetypeFragmentConfig& FragmentConfig : FragmentConfigs)
 	{
@@ -288,7 +289,7 @@ void FMassArchetypeData::RemoveEntity(FMassEntityHandle Entity)
 
 	// Destroy fragments
 	const int32 ChunkIndex = AbsoluteIndex / NumEntitiesPerChunk;
-	const int32 IndexWithinChunk = AbsoluteIndex % NumEntitiesPerChunk;
+	const int32 IndexWithinChunk = AbsoluteIndex - (NumEntitiesPerChunk * ChunkIndex);
 	FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
 
 	for (const FMassArchetypeFragmentConfig& FragmentConfig : FragmentConfigs)
@@ -306,7 +307,7 @@ void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 	++EntityOrderVersion;
 
 	const int32 ChunkIndex = AbsoluteIndex / NumEntitiesPerChunk;
-	const int32 IndexWithinChunk = AbsoluteIndex % NumEntitiesPerChunk;
+	const int32 IndexWithinChunk = AbsoluteIndex - (NumEntitiesPerChunk * ChunkIndex);
 
 	FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
 
@@ -413,7 +414,7 @@ void FMassArchetypeData::SetSharedFragmentsData(const FMassEntityHandle Entity, 
 	// Gets the current chunk where the entity is located
 	const int32 OldAbsoluteIndex = EntityMap.FindChecked(Entity.Index);
 	const int32 OldChunkIndex = OldAbsoluteIndex / NumEntitiesPerChunk;
-	const int32 OldIndexWithinChunk = OldAbsoluteIndex % NumEntitiesPerChunk;
+	const int32 OldIndexWithinChunk = OldAbsoluteIndex - (NumEntitiesPerChunk * OldChunkIndex);
 	const FMassArchetypeChunk& OldChunk = Chunks[OldChunkIndex];
 
 	// Gets or adds a new chunk that will hold the new entity with the new shared values
@@ -491,12 +492,12 @@ void FMassArchetypeData::MoveEntityToAnotherArchetype(const FMassEntityHandle En
 
 	const int32 AbsoluteIndex = EntityMap.FindAndRemoveChecked(Entity.Index);
 	const int32 ChunkIndex = AbsoluteIndex / NumEntitiesPerChunk;
-	const int32 IndexWithinChunk = AbsoluteIndex % NumEntitiesPerChunk;
+	const int32 IndexWithinChunk = AbsoluteIndex - (NumEntitiesPerChunk * ChunkIndex);
 	FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
 
 	const int32 NewAbsoluteIndex = NewArchetype.AddEntityInternal(Entity, SharedFragmentValuesOverride ? *SharedFragmentValuesOverride : Chunk.GetSharedFragmentValues());
 	const int32 NewChunkIndex = NewAbsoluteIndex / NewArchetype.NumEntitiesPerChunk;
-	const int32 NewIndexWithinChunk = NewAbsoluteIndex % NewArchetype.NumEntitiesPerChunk;
+	const int32 NewIndexWithinChunk = NewAbsoluteIndex - (NewArchetype.NumEntitiesPerChunk * NewChunkIndex);
 	FMassArchetypeChunk& NewChunk = NewArchetype.Chunks[NewChunkIndex];
 
 	UE_TRACE_MASS_ARCHETYPE_CREATED(NewArchetype)
