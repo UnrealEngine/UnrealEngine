@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include <atomic>
+
 #include "CoreGlobals.h"
-#include "Templates/SharedPointer.h"
+#include "Delegates/Delegate.h"
+#include "Misc/CoreDelegates.h"
 
 #include "AIAssistantConfig.h"
+#include "AIAssistantDelegateHandle.h"
 
 namespace UE::AIAssistant
 {
@@ -15,10 +19,23 @@ namespace UE::AIAssistant
 	// for restricted / unrestricted and language changes but they should probably be moved
 	// into this class to make it easier to test that functionality without modifying the
 	// global state of the editor.
-	class FCurrentConfig : public TSharedFromThis<FCurrentConfig, ESPMode::ThreadSafe>
+	class FCurrentConfig
 	{
 	public:
-		FCurrentConfig(const FString& EditorIniFilename = GEditorIni);
+		// Arguments for the constructor so that the caller can override arguments without
+		// repeating default values.
+		struct FConstructorArgs
+		{
+			// Explicitly define a constructor to workaround Clang DR 1351/1397.
+			FConstructorArgs() {} // = default;
+			FString EditorIniFilename = GEditorIni;
+			// IMPORTANT: The provided delegate lifetime must be longer than this object and 
+			// FCurrentConfig constructed with this object.
+			FSimpleMulticastDelegate* OnPreExit = &FCoreDelegates::OnPreExit;
+		};
+
+	public:
+		FCurrentConfig(const FConstructorArgs& Args = FConstructorArgs());
 		~FCurrentConfig() = default;
 
 		// Load or reload the static configuration.
@@ -31,8 +48,21 @@ namespace UE::AIAssistant
 		// This is set on construction and never modified for the lifetime of this instance.
 		bool IsEnabled() const { return bIsEnabled;  }
 
+		// Multicast delegate that can be used to watch for application pre-exit events.
+		FSimpleMulticastDelegate& OnPreExit() const { return OnPreExitDelegate; }
+
+		// Returns true if the application is exiting.
+		bool IsExiting() const { return bIsExiting.load();  }
+
+	private:
+		// Handles OnPreExit event.
+		void OnPreExitHandler();
+
 	private:
 		TSharedPtr<const FConfig> Config;
+		std::atomic<bool> bIsExiting;
+		FSimpleMulticastDelegate& OnPreExitDelegate;
+		FDelegateHandleRaii OnPreExitDelegateHandle;
 		bool bIsEnabled = true;
 	};
 

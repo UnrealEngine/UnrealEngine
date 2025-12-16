@@ -9,12 +9,18 @@
 
 namespace UE::AIAssistant
 {
-	FCurrentConfig::FCurrentConfig(const FString& EditorIniFilename)
+	FCurrentConfig::FCurrentConfig(const FConstructorArgs& Args) :
+		bIsExiting(false),
+		OnPreExitDelegate(*Args.OnPreExit),
+		OnPreExitDelegateHandle(
+			FDelegateHandleRaii::Create(
+				OnPreExitDelegate,
+				OnPreExitDelegate.AddRaw(this, &FCurrentConfig::OnPreExitHandler)))
 	{
-		GConfig->GetBool(TEXT("AIAssistant"), TEXT("bIsEnabled"), bIsEnabled, EditorIniFilename);
+		GConfig->GetBool(
+			TEXT("AIAssistant"), TEXT("bIsEnabled"), bIsEnabled, Args.EditorIniFilename);
 	}
 
-	// Load or reload the static configuration.
 	TSharedPtr<const FConfig> FCurrentConfig::Load()
 	{
 		auto LoadedConfig = MakeShared<const FConfig>(FConfig::Load());
@@ -22,11 +28,12 @@ namespace UE::AIAssistant
 		return LoadedConfig;
 	}
 
-	// Get the currently loaded configuration.
 	TSharedPtr<const FConfig> FCurrentConfig::GetOrLoad()
 	{
 		auto LoadedConfig = Config;
 		if (LoadedConfig) return LoadedConfig;
 		return Load();
 	}
+
+	void FCurrentConfig::OnPreExitHandler() { bIsExiting.store(true); }
 }

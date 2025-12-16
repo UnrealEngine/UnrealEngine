@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Templates/Function.h"
@@ -112,8 +114,11 @@ void AIAssistantCurrentConfig::Define()
 					EditorIniFile.With(
 						*this,
 						[this](const FString& EditorIniFilename) -> void {
-							FCurrentConfig CurrentConfig(EditorIniFilename);
-							(void)TestTrue(TEXT("Assistant is enabled"), CurrentConfig.IsEnabled());
+							FCurrentConfig::FConstructorArgs ConstructorArgs;
+							ConstructorArgs.EditorIniFilename = EditorIniFilename;
+							FCurrentConfig CurrentConfig(ConstructorArgs);
+							(void)TestTrue(
+								TEXT("Assistant is enabled"), CurrentConfig.IsEnabled());
 						});
 				});
 
@@ -123,12 +128,54 @@ void AIAssistantCurrentConfig::Define()
 					EditorIniFile.With(
 						*this,
 						[this](const FString& EditorIniFilename) -> void {
-							FCurrentConfig CurrentConfig(EditorIniFilename);
-							(void)TestFalse(TEXT("Assistant is disable"), CurrentConfig.IsEnabled());
+							FCurrentConfig::FConstructorArgs ConstructorArgs;
+							ConstructorArgs.EditorIniFilename = EditorIniFilename;
+							FCurrentConfig CurrentConfig(ConstructorArgs);
+							(void)TestFalse(
+								TEXT("Assistant is disable"), CurrentConfig.IsEnabled());
 						});
 				});
 		});
-}
 
+	Describe(TEXT("OnPreExit"), [this]
+		{
+			It(TEXT("Should default to the application OnPreExit delegate"), [this]
+				{
+					FCurrentConfig CurrentConfig;
+					(void)TestEqual(
+						TEXT("OnPreExit"),
+						&CurrentConfig.OnPreExit(),
+						&FCoreDelegates::OnPreExit);
+				});
+			
+			It(TEXT("Should be overridable"), [this]
+				{
+					FSimpleMulticastDelegate OnTest;
+					FCurrentConfig::FConstructorArgs ConstructorArgs;
+					ConstructorArgs.OnPreExit = &OnTest;
+					FCurrentConfig CurrentConfig(ConstructorArgs);
+					(void)TestEqual(TEXT("OnPreExit"), &CurrentConfig.OnPreExit(), &OnTest);
+				});
+		});
+
+	Describe(TEXT("IsExiting"), [this]
+		{
+			It(TEXT("Should default to false"), [this]
+				{
+					FCurrentConfig CurrentConfig;
+					(void)TestFalse(TEXT("IsExiting"), CurrentConfig.IsExiting());
+				});
+
+			It(TEXT("Should be true after OnPreExit event"), [this]
+				{
+					FSimpleMulticastDelegate OnTest;
+					FCurrentConfig::FConstructorArgs ConstructorArgs;
+					ConstructorArgs.OnPreExit = &OnTest;
+					FCurrentConfig CurrentConfig(ConstructorArgs);
+					OnTest.Broadcast();
+					(void)TestTrue(TEXT("IsExiting"), CurrentConfig.IsExiting());
+				});
+		});
+}
 
 #endif
