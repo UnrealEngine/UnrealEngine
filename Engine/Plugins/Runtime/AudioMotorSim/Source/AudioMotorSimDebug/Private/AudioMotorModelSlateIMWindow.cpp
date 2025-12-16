@@ -4,6 +4,7 @@
 
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
+#include "Textures/SlateIcon.h"
 #include "SlateIM.h"
 
 
@@ -15,10 +16,10 @@ namespace AudioMotorModelSlateIMWindowPrivate
 }
 
 FAudioMotorModelSlateIMWindow::FAudioMotorModelSlateIMWindow(const TCHAR* Command, const TCHAR* CommandHelp)
-	: FSlateIMWindowBase(TEXT("Audio Motor Model Slate IM Window"), AudioMotorModelSlateIMWindowPrivate::WindowSize, Command, CommandHelp)
+	: FSlateIMNomadTabBase(TEXT("Audio Motor Model Slate IM Window"), Command, CommandHelp, FSlateIcon("CoreStyle", "Launcher.Tabs.Tools"))
 {}
 
-void FAudioMotorModelSlateIMWindow::DrawWindow(float DeltaTime)
+void FAudioMotorModelSlateIMWindow::DrawContent(float DeltaTime)
 {
 	DebugWidget.Draw();
 }
