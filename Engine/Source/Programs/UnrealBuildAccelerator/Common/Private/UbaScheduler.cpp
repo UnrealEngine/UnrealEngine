@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "UbaScheduler.h"
+
 #if PLATFORM_WINDOWS
 #include <winternl.h>
 #endif
 
-#include "UbaScheduler.h"
 #include "UbaApplicationRules.h"
 #include "UbaCacheClient.h"
 #include "UbaConfig.h"
