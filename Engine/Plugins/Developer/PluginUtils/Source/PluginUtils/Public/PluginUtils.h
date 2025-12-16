@@ -136,6 +136,14 @@ public:
 
 		/** If this plugin has Source, when should the module be loaded (may need to be earlier than default if used in blueprints) */
 		ELoadingPhase::Type LoadingPhase = ELoadingPhase::Default;
+		
+		/**
+		 * Strings used to run a python script once the plugin has been created.
+		 * If PostCreatePythonScriptPath is empty, it will not run anything.
+		 */
+		FString PostCreatePythonScriptPath;
+		FString PostCreatePythonScriptArguments;
+		FString PostCreatePythonScriptAdditionalArguments;
 	};
 
 	/**
@@ -160,6 +168,14 @@ public:
 		 * If empty, the plugin name will be used.
 		 */
 		FString NameToReplace;
+		
+		/**
+		 * Strings used to run a python script once the plugin has been created.
+		 * If PostCreatePythonScriptPath is empty, it will not run anything.
+		 */
+		FString PostCreatePythonScriptPath;
+		FString PostCreatePythonScriptArguments;
+		FString PostCreatePythonScriptAdditionalArguments;
 	};
 
 	/**

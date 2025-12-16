@@ -298,7 +298,9 @@ class FGameFeaturesEditorModule : public FDefaultModuleImpl
 					PluginTemplate.DefaultPluginName,
 					PluginTemplate.DefaultGameFeatureDataClass,
 					PluginTemplate.DefaultGameFeatureDataName,
-					PluginTemplate.bIsEnabledByDefault ? EPluginEnabledByDefault::Enabled : EPluginEnabledByDefault::Disabled)));
+					PluginTemplate.bIsEnabledByDefault ? EPluginEnabledByDefault::Enabled : EPluginEnabledByDefault::Disabled,
+					PluginTemplate.PostCreatePythonScriptPath.FilePath,
+					PluginTemplate.PostCreatePythonScriptArguments)));
 			}
 		}
 	}

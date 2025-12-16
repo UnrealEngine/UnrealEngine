@@ -7,6 +7,7 @@
 class IPluginWizardDefinition;
 class SDockTab;
 class UNewPluginDescriptorData;
+class UNewPluginPythonOptionsData;
 namespace ESelectInfo { enum Type : int; }
 struct FPluginTemplateDescription;
 
@@ -128,6 +129,9 @@ private:
 private:
 	/** Additional user-defined descriptor data */
 	TWeakObjectPtr<UNewPluginDescriptorData> DescriptorData;
+	
+	/** Additional user-defined descriptor data */
+	TWeakObjectPtr<UNewPluginPythonOptionsData> PythonOptionsData;
 
 	/** The current plugin wizard definition */
 	TSharedPtr<IPluginWizardDefinition> PluginWizardDefinition;

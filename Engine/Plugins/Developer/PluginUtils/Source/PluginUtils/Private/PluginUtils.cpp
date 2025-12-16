@@ -29,6 +29,8 @@
 #include "PluginReferenceDescriptor.h"
 #include "SourceControlHelpers.h"
 #include "SubobjectDataSubsystem.h"
+#include "UnrealEdMisc.h"
+#include "Misc/CommandLine.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "UObject/UObjectIterator.h"
@@ -554,6 +556,10 @@ namespace PluginUtils
 	{
 		ExCreationParams.PluginIconPath = CreationParams.PluginIconPath;
 		ExCreationParams.TemplateFolders = CreationParams.TemplateFolders;
+		
+		ExCreationParams.PostCreatePythonScriptPath            = CreationParams.PostCreatePythonScriptPath;
+		ExCreationParams.PostCreatePythonScriptArguments       = CreationParams.PostCreatePythonScriptArguments;
+		ExCreationParams.PostCreatePythonScriptAdditionalArguments = CreationParams.PostCreatePythonScriptAdditionalArguments;
 
 		ExCreationParams.Descriptor.FriendlyName = CreationParams.FriendlyName.Len() > 0 ? CreationParams.FriendlyName : PluginName;
 		ExCreationParams.Descriptor.Version = 1;
@@ -577,6 +583,180 @@ namespace PluginUtils
 		{
 			ExCreationParams.Descriptor.Modules.Add(FModuleDescriptor(*PluginName, CreationParams.ModuleDescriptorType, CreationParams.LoadingPhase));
 		}
+	}
+	
+	FString GetTemplatePluginNames(const TArray<FString> TemplateFolders)
+    {
+    	FString PluginNames;
+    	for (const FString& TemplateFolder : TemplateFolders)
+    	{
+        	TArray<FString> UPluginFiles;
+        	IFileManager::Get().FindFiles(UPluginFiles, *TemplateFolder, TEXT("*.uplugin"));
+    
+    		for (const FString& UPluginFile : UPluginFiles)
+    		{
+				if (!PluginNames.IsEmpty())
+				{
+					PluginNames += ",";
+				}
+				// Strip the .uplugin extension from each file
+                PluginNames += FPaths::GetBaseFilename(UPluginFile);
+			}
+    	}
+        
+        return PluginNames;
+    }
+	
+	bool RunPostCreatePythonScript(const FString& PluginName, const FString& PluginFolder, const TArray<FString> TemplateFolders, const FString& ScriptPath, const FString& TemplateArgs, const FString& AdditionalArgs, const bool IsEnginePlugin, FText& OutFailReason)
+	{
+		FString AbsScriptPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*ScriptPath);
+		if (!FPaths::FileExists(AbsScriptPath))
+		{
+			OutFailReason = FText::Format(LOCTEXT("PostCreateScriptNotFound", "Post Create Python Script not found in: {0}"), FText::FromString(AbsScriptPath));
+			return false;
+		}
+		
+		const TSharedPtr<IPlugin> PythonPlugin = IPluginManager::Get().FindPlugin(TEXT("PythonScriptPlugin"));
+		if (!PythonPlugin.IsValid() || !PythonPlugin->IsEnabled())
+		{
+			OutFailReason = LOCTEXT("PostCreatePythonNotAvailable", "PythonScriptPlugin not loaded and enabled. Post Create Python Script cannot run without it.");
+			return false;
+		}
+		
+		const FString TemplatePluginNames = GetTemplatePluginNames(TemplateFolders);
+		if (TemplatePluginNames.IsEmpty())
+		{
+			OutFailReason = LOCTEXT("PostCreateNoTemplatePluginName", "Could not find a valid Template Plugin Name.");
+			return false;
+		}
+		
+		const FString EditorExe = FUnrealEdMisc::Get().GetExecutableForCommandlets();
+		if (EditorExe.IsEmpty())
+		{
+			OutFailReason = LOCTEXT("PostCreateNoEditorExe", "Could not find commandlet executable for running the post-create Python script.");
+			return false;
+		}
+		
+		void* ReadPipe = nullptr, *WritePipe = nullptr;
+		if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
+		{
+			OutFailReason = LOCTEXT("PostCreatePipeFailed", "Failed to create pipe for post-create Python script.");
+			return false;
+		}
+
+		FString CommandLine = FCommandLine::GetOriginal();
+		
+		auto WrapInQuotes = [](const FString& In) -> FString
+			{
+				FString Out = In;
+				Out.InsertAt(0, "\"");
+				Out.Append("\"");
+				return Out;
+			};
+		
+		auto SwapToForwardSlash = [](const FString& In) -> FString
+			{
+				FString Out = In;
+				Out.ReplaceInline(TEXT("\\"), TEXT("/")); // swap backslash to forward slash for paths
+				return Out;
+			};
+		
+		auto EscapeForScript = [](const FString& In) -> FString
+			{
+				FString Out = In;
+				Out.ReplaceInline(TEXT("\'"), TEXT("\"")); // swap single for double quotes
+				Out.ReplaceInline(TEXT("\""), TEXT("\\\\\"\"\"")); // enough escapes to go through the commandlet + python command stripping 
+				return Out;
+			};
+		
+		FString TemplatePathArgs;
+		for (const FString& Folder : TemplateFolders)
+		{
+			TemplatePathArgs += FString::Printf(TEXT("--TemplatePath \"%s\" "), *SwapToForwardSlash(FPaths::ConvertRelativePathToFull(Folder)));
+		}
+		
+		CommandLine += FString::Printf(TEXT(" -stdout -FullStdOutLogOutput -redirectstderr -EnablePlugins=\"%s\" -run=pythonscript -script=\"%s --PluginName %s --PluginRoot %s --IsEnginePlugin %d %s %s %s\""), *TemplatePluginNames, *EscapeForScript(AbsScriptPath), *EscapeForScript(WrapInQuotes(PluginName)), *EscapeForScript(WrapInQuotes(SwapToForwardSlash(PluginFolder))), IsEnginePlugin ? 1 : 0, *EscapeForScript(TemplatePathArgs), *EscapeForScript(TemplateArgs), *EscapeForScript(AdditionalArgs));
+		
+		FScopedSlowTask Progress(/*InAmountOfWork=*/ 3.f, LOCTEXT("RunningPostCreatePython", "Running post-create Python script..."), /*bInEnabled=*/ true, *GWarn);
+		Progress.MakeDialog(/*bShowCancelButton=*/ false);
+		
+		FProcHandle ProcHandle = FPlatformProcess::CreateProc(*EditorExe, *CommandLine, /*bLaunchDetached*/ false, /*bLaunchHidden*/ true, /*bLaunchReallyHidden*/ true, /*OutProcessId*/ nullptr, /*PriorityModifier*/ 0, /*OptionalWorkingDirectory*/ nullptr, /*PipeWrite*/ WritePipe);
+		if (!ProcHandle.IsValid())
+		{
+			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+			OutFailReason = LOCTEXT( "PostCreateProcFailed", "Failed to create a process for the post-create Python script.");
+			return false;
+		}
+		
+		UE_LOG(LogPluginUtils, Display, TEXT("Launching new process to run python post-create script..."));
+		
+		bool bSeenRunningPython = false;
+		bool bSeenScriptCompleted = false;
+		float ProgressThisFrame = 1.0f;
+		FText CurrentStatusText = LOCTEXT( "PostCreateLaunchProc", "Launching new process to run python post-create script...");
+		
+		int32 ReturnCode = -1;
+		while (FPlatformProcess::IsProcRunning(ProcHandle))
+		{
+			FPlatformProcess::Sleep(0.1f);
+			
+			const FString STDLog = FPlatformProcess::ReadPipe(ReadPipe);
+			if (!STDLog.IsEmpty())
+			{
+				// Log the process' output to our output log
+				UE_LOG(LogPluginUtils, Display, TEXT("%s"), *STDLog);
+				
+				// Update UI Progress bar based on log entries
+				TArray<FString> Lines;
+				STDLog.ParseIntoArrayLines(Lines);
+
+				for (const FString& Line : Lines)
+				{
+					if (!bSeenRunningPython &&	
+						Line.Contains(TEXT("LogPythonScriptCommandlet: Display: Running Python script")))
+					{
+						bSeenRunningPython = true;
+						ProgressThisFrame = 1.0f;
+						CurrentStatusText = LOCTEXT( "PostCreateRunningScript", "Running Python script in process...");
+					}
+					else if (!bSeenScriptCompleted &&
+						 (Line.Contains(TEXT("LogPythonScriptCommandlet: Display: Python script executed successfully")) ||
+						  Line.Contains(TEXT("Commandlet PythonScriptCommandlet_0 finished execution")) ||
+						  Line.Contains(TEXT("Success - 0 error(s), 0 warning(s)")) ||
+						  Line.Contains(TEXT("Execution of commandlet took"))))
+					{
+						bSeenScriptCompleted = true;
+						ProgressThisFrame = 1.0f;
+						CurrentStatusText = LOCTEXT( "PostCreateScriptFinished", "Python script finished. Closing process...");
+					}
+				}
+			}
+
+			// Update UI progress bar
+			Progress.EnterProgressFrame(ProgressThisFrame, CurrentStatusText);
+			ProgressThisFrame = 0;
+		}
+		
+		UE_LOG(LogPluginUtils, Display, TEXT("Python post-create script process completed."));
+		
+		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+		
+		if (!FPlatformProcess::GetProcReturnCode(ProcHandle, &ReturnCode))
+		{
+			FPlatformProcess::CloseProc(ProcHandle);
+			OutFailReason = LOCTEXT("PostCreateFailedGetReturnCode", "Failed to get return code for post-create Python script process.");
+			return false;
+		}
+		
+		FPlatformProcess::CloseProc(ProcHandle);
+		
+		if (ReturnCode != 0)
+		{
+			OutFailReason = LOCTEXT("PostCreatePythonFailed", "Post Create Python Script failed. Check log for details.");
+			return false;
+		}
+		
+		return true;
 	}
 
 	TSharedPtr<IPlugin> CreateAndLoadNewPluginInternal(const FString& PluginName, const FString& NameToReplace, const FString& PluginLocation, const FString& PluginFilePath, const FPluginUtils::FNewPluginParamsWithDescriptor& CreationParams, FPluginUtils::FLoadPluginParams& LoadParams)
@@ -758,6 +938,35 @@ namespace PluginUtils
 				USourceControlHelpers::MarkFilesForAdd(NewFilePaths);
 				GWarn->EndSlowTask();
 			}
+			
+			if (!CreationParams.PostCreatePythonScriptPath.IsEmpty())
+			{
+				const bool bIsEnginePlugin = FPaths::IsUnderDirectory(PluginFilePath, FPaths::EnginePluginsDir());
+				
+				FText OutPythonScriptFailReason;
+				const bool bPythonOk = RunPostCreatePythonScript(
+					PluginName,
+					PluginFolder,
+					CreationParams.TemplateFolders,
+					CreationParams.PostCreatePythonScriptPath,
+					CreationParams.PostCreatePythonScriptArguments,
+					CreationParams.PostCreatePythonScriptAdditionalArguments,
+					bIsEnginePlugin,
+					OutPythonScriptFailReason
+				);
+
+				if (!bPythonOk)
+				{
+					if (LoadParams.OutFailReason)
+					{
+						*LoadParams.OutFailReason = OutPythonScriptFailReason;
+					}
+					
+					bSucceeded = false;
+					break;
+				}
+			}
+			
 		} while (false);
 
 		if (!CoreRedirectList.IsEmpty())

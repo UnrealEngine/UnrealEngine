@@ -34,6 +34,7 @@
 #include "DefaultPluginWizardDefinition.h"
 #include "PropertyEditorModule.h"
 #include "IDetailsView.h"
+#include "NewPluginPythonOptionsData.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "SourceCodeNavigation.h"
@@ -80,6 +81,9 @@ void SNewPluginWizard::Construct(const FArguments& Args, TSharedPtr<SDockTab> In
 		DetailsViewArgs.bHideSelectionTip = true;
 	}
 	TSharedPtr<IDetailsView> DescriptorDetailView = EditModule.CreateDetailView(DetailsViewArgs);
+	
+	PythonOptionsData = NewObject<UNewPluginPythonOptionsData>();
+	TSharedPtr<IDetailsView> PythonOptionsDetailView = EditModule.CreateDetailView(DetailsViewArgs);
 
 	if ( !PluginWizardDefinition.IsValid() )
 	{
@@ -176,6 +180,27 @@ void SNewPluginWizard::Construct(const FArguments& Args, TSharedPtr<SDockTab> In
 		.Padding(PaddingAmount)
 		[
 			DescriptorDetailView.ToSharedRef()
+		];
+	}
+
+	// Add the python options data object if it exists
+	if (PythonOptionsData.IsValid() && PythonOptionsDetailView.IsValid())
+	{
+		PythonOptionsDetailView->SetObject(PythonOptionsData.Get());
+
+		MainContent->AddSlot()
+		.AutoHeight()
+		.Padding(PaddingAmount)
+		[
+			SNew(SBox)
+			.Visibility_Lambda([this]()
+			{
+				FPluginTemplateDescription* Template = PluginWizardDefinition->GetSelectedTemplate().Get();
+				return ((Template != nullptr) && !Template->PostCreatePythonScriptPath.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			[
+				PythonOptionsDetailView.ToSharedRef()
+			]
 		];
 	}
 
@@ -679,6 +704,14 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 		CreationParams.Descriptor.CreatedByURL = DescriptorData->CreatedByURL;
 		CreationParams.Descriptor.Description = DescriptorData->Description;
 		CreationParams.Descriptor.bIsBetaVersion = DescriptorData->bIsBetaVersion;
+	}
+	
+	CreationParams.PostCreatePythonScriptPath = Template->PostCreatePythonScriptPath;
+	CreationParams.PostCreatePythonScriptArguments = Template->PostCreatePythonScriptArguments;
+	
+	if (PythonOptionsData.IsValid())
+	{
+		CreationParams.PostCreatePythonScriptAdditionalArguments = PythonOptionsData->AdditionalArguments;
 	}
 
 	FText FailReason;

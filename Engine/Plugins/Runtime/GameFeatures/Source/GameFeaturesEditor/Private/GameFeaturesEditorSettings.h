@@ -49,6 +49,14 @@ struct FPluginTemplateData
 	/** If true, the created plugin will be enabled by default without needing to be added to the project file. */
 	UPROPERTY(config, EditAnywhere, Category = Plugins)
 	bool bIsEnabledByDefault = false;
+	
+	/** Optional path to a post create python script that will run when new plugins are created from this template. */
+	UPROPERTY(config, EditAnywhere, Category = Plugins, meta = (RelativePath))
+	FFilePath PostCreatePythonScriptPath;
+	
+	/** Optional post create python script arguments. */
+	UPROPERTY(config, EditAnywhere, Category = Plugins)
+	FString PostCreatePythonScriptArguments;
 
 };
 
