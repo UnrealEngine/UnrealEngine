@@ -108,10 +108,10 @@ internal class ContentAddressableActionResultStore(IStorageProvider storageProvi
 
 	private IoHash GetTargetHash(OriginalTargetDescriptor targetDescriptor)
 	{
-		byte[] byteArray = ArrayPool<byte>.Shared.Rent(64 * 1024);
-		using MemoryStream memoryStream = new(byteArray);
+		const int byteEstimateForSmallTargetDescriptor = 2048;
+		using MemoryStream memoryStream = new MemoryStream(byteEstimateForSmallTargetDescriptor);
 		JsonSerializer.Serialize(memoryStream, targetDescriptor, _jsonSerializerOptions);
-		ReadOnlySpan<byte> usedStream = byteArray.AsSpan()[..(int)memoryStream.Position];
+		ReadOnlySpan<byte> usedStream = memoryStream.GetBuffer().AsSpan()[..(int)memoryStream.Position];
 		return IoHash.Compute(usedStream);
 	}
 
