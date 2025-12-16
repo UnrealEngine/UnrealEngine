@@ -348,7 +348,7 @@ namespace UE::UAF
 					}
 
 					FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FBoneTransformAnimationAttribute>();
-					TAttributeSetMap<FBoneTransformAnimationAttribute>* DefaultValues = DefaultAttributeValues->AddSetMap<FBoneTransformAnimationAttribute>(MappingKey);
+					TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultValues = DefaultAttributeValues->AddSetMap<FBoneTransformAnimationAttribute>(MappingKey);
 
 					// Set every value within our map
 					const int32 NumValues = DefaultValues->Num();

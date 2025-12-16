@@ -4,21 +4,21 @@
 
 namespace UE::UAF
 {
-	FAttributeValueTransformerList::FAttributeValueTransformerList() = default;
+	FValueTransformerList::FValueTransformerList() = default;
 
-	FAttributeValueTransformerList::FAttributeValueTransformerList(FName InTransformerName)
+	FValueTransformerList::FValueTransformerList(FName InTransformerName)
 		: TransformerName(InTransformerName)
 	{
 	}
 
-	FName FAttributeValueTransformerList::GetTransformerName() const
+	FName FValueTransformerList::GetTransformerName() const
 	{
 		return TransformerName;
 	}
 
-	bool FAttributeValueTransformerList::AddSetMapTransformer(UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
+	bool FValueTransformerList::AddBoundValueMapTransformer(UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
 	{
-		const int32 EntryIndex = Algo::LowerBound(MakeArrayView(ValueTypes.GetData(), NumSetMapTransformers()), ValueType);
+		const int32 EntryIndex = Algo::LowerBound(MakeArrayView(ValueTypes.GetData(), NumBoundValueMapTransformers()), ValueType);
 		if (EntryIndex < ValueTypes.Num() && ValueTypes[EntryIndex] == ValueType)
 		{
 			// A transformer for this value type has already been registered
@@ -27,20 +27,20 @@ namespace UE::UAF
 
 		ValueTypes.Insert(ValueType, EntryIndex);
 		Transformers.Insert(TransformerFunc, EntryIndex);
-		SetMapTransformerCount++;
+		BoundValueMapTransformerCount++;
 
 		return true;
 	}
 
-	bool FAttributeValueTransformerList::AddMapTransformer(UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
+	bool FValueTransformerList::AddUnboundValueMapTransformer(UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
 	{
-		const int32 NumSetMapEntries = NumSetMapTransformers();
-		const int32 NumMapEntries = NumMapTransformers();
+		const int32 NumBoundValueMapEntries = NumBoundValueMapTransformers();
+		const int32 NumUnboundValueMapEntries = NumUnboundValueMapTransformers();
 
-		const int32 PerContainerEntryIndex = Algo::LowerBound(MakeArrayView(ValueTypes.GetData() + NumSetMapEntries, NumMapEntries), ValueType);
+		const int32 PerContainerEntryIndex = Algo::LowerBound(MakeArrayView(ValueTypes.GetData() + NumBoundValueMapEntries, NumUnboundValueMapEntries), ValueType);
 
 		// Fixup our index
-		const int32 EntryIndex = PerContainerEntryIndex + NumSetMapEntries;
+		const int32 EntryIndex = PerContainerEntryIndex + NumBoundValueMapEntries;
 
 		if (EntryIndex < ValueTypes.Num() && ValueTypes[EntryIndex] == ValueType)
 		{

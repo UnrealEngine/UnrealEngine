@@ -98,7 +98,7 @@ bool FDecompressionTools::ShouldUseRawData(const UAnimSequence* AnimSequence, co
 namespace Private
 {
 	static void DecompressBoneTransforms(
-		TAttributeSetMap<FBoneTransformAnimationAttribute>& OutBoneTransforms,
+		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms,
 		const FCompressedAnimSequence& CompressedData,
 		const FAnimExtractContext& ExtractionContext,
 		const FEvaluationTaskContext& VMContext,
@@ -294,7 +294,7 @@ namespace Private
 				// and we have nothing to subtract it from, we should probably use the additive identity
 				const FAttributeNamedSetPtr& NamedSet = OutBoneTransforms.GetTypedSet()->GetNamedSet();
 				const FAttributeCollectionPtr ReferenceValues = NamedSet->GetDefaultAttributeValues();
-				const TAttributeSetMap<FBoneTransformAnimationAttribute>* ReferenceBoneTransforms = ReferenceValues->FindSetMap<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey());
+				const TBoundValueMap<FBoneTransformAnimationAttribute>* ReferenceBoneTransforms = ReferenceValues->FindSetMap<FBoneTransformAnimationAttribute>(OutBoneTransforms.GetMappingKey());
 				check(ReferenceBoneTransforms != nullptr && !ReferenceBoneTransforms->IsEmpty());
 
 				const FTransform& RootRefTransform = ReferenceBoneTransforms->GetData()->Value;
@@ -444,7 +444,7 @@ namespace Private
 		const UAnimSequence* AnimSequence,
 		const FAnimExtractContext& ExtractionContext,
 		const FEvaluationTaskContext& VMContext,
-		TAttributeSetMap<FBoneTransformAnimationAttribute>& OutBoneTransforms,
+		TBoundValueMap<FBoneTransformAnimationAttribute>& OutBoneTransforms,
 		bool bForceUseRawData)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_AnimSeq_GetBonePose);
@@ -609,7 +609,7 @@ void FDecompressionTools::GetAnimationPose(const UAnimSequence* AnimSequence, co
 	using namespace UE::UAF;
 
 	const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
-	TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutCollection.FindSetMap<FBoneTransformAnimationAttribute>(MappingKey);
+	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutCollection.FindSetMap<FBoneTransformAnimationAttribute>(MappingKey);
 	if (BoneTransforms == nullptr || BoneTransforms->IsEmpty())
 	{
 		// Not requesting bone transforms
@@ -817,8 +817,8 @@ void FDecompressionTools::GetAnimationCurves(const UAnimSequence* AnimSequence, 
 				ensureMsgf(Curves.IsSorted(), TEXT("Decompressed curves must be sorted"));
 
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
-				TAttributeSetMap<FFloatAnimationAttribute>* FloatAttributes = OutCollection.FindSetMap<FFloatAnimationAttribute>(MappingKey);
-				TAttributeMap<FFloatAnimationAttribute>* FloatMap = nullptr;
+				TBoundValueMap<FFloatAnimationAttribute>* FloatAttributes = OutCollection.FindSetMap<FFloatAnimationAttribute>(MappingKey);
+				TUnboundValueMap<FFloatAnimationAttribute>* FloatMap = nullptr;
 
 				if (FloatAttributes != nullptr && !FloatAttributes->IsEmpty())
 				{
@@ -962,10 +962,10 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 						{
 							// This attribute is present within the current named set
 
-							FAttributeSetMap* SetMap = OutCollection.FindSetMap(FAttributeMappingKey::MakeFromTo(AttributeType));
-							checkf(SetMap != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
+							FBoundValueMap* Map = OutCollection.FindSetMap(FAttributeMappingKey::MakeFromTo(AttributeType));
+							checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
 
-							SetMap->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
+							Map->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
 								{
 									BakedAttribute.Value.EvaluateToPtr(ValueType, ExtractionContext.CurrentTime, OutValuePtr);
 								});
@@ -978,7 +978,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 					else
 					{
 						// This attribute type is unknown within our binding, it is dynamic
-						FAttributeMap* AttributeMap = OutCollection.FindOrAddMap(AttributeType);
+						FUnboundValueMap* AttributeMap = OutCollection.FindOrAddMap(AttributeType);
 
 						AttributeMap->AddWithSetter(AttributeName, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
 							{
@@ -1004,10 +1004,10 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 					{
 						// This attribute is present within the current named set
 
-						FAttributeSetMap* SetMap = OutCollection.FindSetMap(FAttributeMappingKey::MakeFromTo(AttributeType));
-						checkf(SetMap != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
+						FBoundValueMap* Map = OutCollection.FindSetMap(FAttributeMappingKey::MakeFromTo(AttributeType));
+						checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
 
-						SetMap->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
+						Map->SetValueWithSetter(SetIndex, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
 							{
 								BakedAttribute.Value.EvaluateToPtr(ValueType, ExtractionContext.CurrentTime, OutValuePtr);
 							});
@@ -1020,7 +1020,7 @@ void FDecompressionTools::GetAnimationAttributes(const UAnimSequence* AnimSequen
 				else
 				{
 					// This attribute type is unknown within our binding, it is dynamic
-					FAttributeMap* AttributeMap = OutCollection.FindOrAddMap(AttributeType);
+					FUnboundValueMap* AttributeMap = OutCollection.FindOrAddMap(AttributeType);
 
 					AttributeMap->AddWithSetter(AttributeName, [&ExtractionContext, &BakedAttribute](UScriptStruct* ValueType, uint8* OutValuePtr)
 						{

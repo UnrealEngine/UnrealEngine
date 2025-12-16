@@ -8,9 +8,9 @@ namespace UE::UAF::Transformers
 {
 	FName FSanitize::TransformerName = TEXT("UAF::Transformers::Sanitize");
 
-	void FSanitize::Apply(const FAttributeValueTransformerMapPtr& TransformerMap, FAttributeCollection& Collection)
+	void FSanitize::Apply(const FValueTransformerMapPtr& TransformerMap, FAttributeCollection& Collection)
 	{
-		const FAttributeValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
+		const FValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
 		if (TransformerList == nullptr)
 		{
 			// No transformer implementations have been registered
@@ -19,24 +19,24 @@ namespace UE::UAF::Transformers
 
 		// Set maps
 		InnerJoinBy(
-			FAttributeValueTransformerListWithAttributeCollectionSetMapJoinOp(),
-			[](FRawTransformerFunc Transformer, FAttributeSetMap* SetMap)
+			FValueTransformerListWithBoundMapCollectionJoinOp(),
+			[](FRawTransformerFunc Transformer, FBoundValueMap* Map)
 			{
-				FTransformSetMapFunc TypedTransformer = reinterpret_cast<FTransformSetMapFunc>(Transformer);
-				(*TypedTransformer)(SetMap);
+				FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
+				(*TypedTransformer)(Map);
 			},
-			TransformerList->CreateSetMapTransformerIterator(),
+			TransformerList->CreateBoundValueMapTransformerIterator(),
 			Collection.CreateSetMapIterator());
 
 		// Name/value maps
 		InnerJoinBy(
-			FAttributeValueTransformerListWithAttributeCollectionMapJoinOp(),
-			[](FRawTransformerFunc Transformer, FAttributeMap* Map)
+			FValueTransformerListWithUnboundMapCollectionJoinOp(),
+			[](FRawTransformerFunc Transformer, FUnboundValueMap* Map)
 			{
-				FTransformMapFunc TypedTransformer = reinterpret_cast<FTransformMapFunc>(Transformer);
+				FTransformUnboundValueMapFunc TypedTransformer = reinterpret_cast<FTransformUnboundValueMapFunc>(Transformer);
 				(*TypedTransformer)(Map);
 			},
-			TransformerList->CreateMapTransformerIterator(),
+			TransformerList->CreateUnboundValueMapTransformerIterator(),
 			Collection.CreateMapIterator());
 	}
 
@@ -44,7 +44,7 @@ namespace UE::UAF::Transformers
 	{
 #if UE_UAF_VALIDATE_MAPPED_VALUES
 		// Don't inline this function to keep the stack usage down
-		static FORCENOINLINE void IsBoneTransformSetMapValid(const TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms)
+		static FORCENOINLINE void IsBoneTransformMapValid(const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms)
 		{
 			const FBoneTransformAnimationAttribute* TransformPtr = BoneTransforms->GetData();
 			const FBoneTransformAnimationAttribute* EndTransformPtr = TransformPtr + BoneTransforms->Num();
@@ -69,7 +69,7 @@ namespace UE::UAF::Transformers
 		}
 
 		// Don't inline this function to keep the stack usage down
-		static FORCENOINLINE void IsBoneTransformMapValid(const TAttributeMap<FBoneTransformAnimationAttribute>* BoneTransforms)
+		static FORCENOINLINE void IsBoneTransformMapValid(const TUnboundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms)
 		{
 			for (auto It = BoneTransforms->CreateConstIterator(); It; ++It)
 			{
@@ -89,9 +89,9 @@ namespace UE::UAF::Transformers
 		}
 #endif
 
-		void FSanitize_BoneTransformAttribute::TransformSetMap(FAttributeSetMap* SetMap)
+		void FSanitize_BoneTransformAttribute::TransformBoundValueMap(FBoundValueMap* Map)
 		{
-			TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(SetMap);
+			TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Map);
 
 			FBoneTransformAnimationAttribute* TransformPtr = BoneTransforms->GetData();
 			const FBoneTransformAnimationAttribute* TransformPtrEnd = TransformPtr + BoneTransforms->Num();
@@ -104,13 +104,13 @@ namespace UE::UAF::Transformers
 			}
 
 #if UE_UAF_VALIDATE_MAPPED_VALUES
-			IsBoneTransformSetMapValid(BoneTransforms);
+			IsBoneTransformMapValid(BoneTransforms);
 #endif
 		}
 
-		void FSanitize_BoneTransformAttribute::TransformMap(FAttributeMap* Map)
+		void FSanitize_BoneTransformAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
 		{
-			TAttributeMap<FBoneTransformAnimationAttribute>* BoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Map);
+			TUnboundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Map);
 
 			for (auto It = BoneTransforms->CreateIterator(); It; ++It)
 			{
@@ -123,9 +123,9 @@ namespace UE::UAF::Transformers
 		}
 
 #if UE_UAF_VALIDATE_MAPPED_VALUES
-		void FSanitize_FloatAttribute::TransformSetMap(FAttributeSetMap* SetMap)
+		void FSanitize_FloatAttribute::TransformBoundValueMap(FBoundValueMap* Map)
 		{
-			const TAttributeSetMap<FFloatAnimationAttribute>* Floats = CastChecked<FFloatAnimationAttribute>(SetMap);
+			const TBoundValueMap<FFloatAnimationAttribute>* Floats = CastChecked<FFloatAnimationAttribute>(Map);
 
 			const FFloatAnimationAttribute* FloatsPtr = Floats->GetData();
 			const FFloatAnimationAttribute* FloatsPtrEnd = FloatsPtr + Floats->Num();
@@ -140,9 +140,9 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		void FSanitize_FloatAttribute::TransformMap(FAttributeMap* Map)
+		void FSanitize_FloatAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
 		{
-			const TAttributeMap<FFloatAnimationAttribute>* Floats = CastChecked<FFloatAnimationAttribute>(Map);
+			const TUnboundValueMap<FFloatAnimationAttribute>* Floats = CastChecked<FFloatAnimationAttribute>(Map);
 
 			for (auto It = Floats->CreateConstIterator(); It; ++It)
 			{

@@ -9,20 +9,20 @@
 #include "AnimNextTest.h"
 #include "Animation/BuiltInAttributeTypes.h"
 #include "UAF/Attributes/EngineAttributes.h"
-#include "UAF/ValueRuntime/AttributeMap.h"
 #include "UAF/ValueRuntime/IteratorTestUtils.h"
+#include "UAF/ValueRuntime/UnboundValueMap.h"
 
 namespace UE::UAF::Tests
 {
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAttributeMapTest, "Animation.UAF.Attributes.AttributeMap", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FUnboundValueMapTest, "Animation.UAF.ValueRuntime.UnboundValueMap", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-	bool FAttributeMapTest::RunTest(const FString& InParameters)
+	bool FUnboundValueMapTest::RunTest(const FString& InParameters)
 	{
 		FReallocFun Allocator = &FAllocatorTypeTrait<FDefaultAllocator>::Realloc;
 
 		// Float value
 		{
-			TAttributeMap<FFloatAnimationAttribute>& FloatMap = *MakeAttributeMap<FFloatAnimationAttribute>(Allocator);
+			TUnboundValueMap<FFloatAnimationAttribute>& FloatMap = *MakeUnboundValueMap<FFloatAnimationAttribute>(Allocator);
 
 			AddErrorIfFalse(FloatMap.IsEmpty(), TEXT("Attribute map should be empty"));
 			AddErrorIfFalse(FloatMap.Num() == 0, TEXT("Unexpected map size"));
@@ -101,7 +101,7 @@ namespace UE::UAF::Tests
 
 			// Copy
 			{
-				TAttributeMap<FFloatAnimationAttribute>& FloatMapCopy = *MakeAttributeMap<FFloatAnimationAttribute>(Allocator);
+				TUnboundValueMap<FFloatAnimationAttribute>& FloatMapCopy = *MakeUnboundValueMap<FFloatAnimationAttribute>(Allocator);
 				FloatMap.CopyTo(FloatMapCopy);
 
 				AddErrorIfFalse(!FloatMapCopy.IsEmpty(), TEXT("Attribute map should not be empty"));
@@ -120,7 +120,7 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(FloatMapCopy.GetValue(FloatMapCopy.IndexOf(TEXT("TestValue0"))).Value == Value0.Value, TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(FloatMapCopy.GetValue(FloatMapCopy.IndexOf(TEXT("TestValue1"))).Value == Value1.Value, TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&FloatMapCopy);
+				ReleaseUnboundValueMap(&FloatMapCopy);
 			}
 
 			// Move
@@ -128,7 +128,7 @@ namespace UE::UAF::Tests
 				const int32 NumValues = FloatMap.Num();
 				const int32 MaxValues = FloatMap.Max();
 
-				TAttributeMap<FFloatAnimationAttribute>& FloatMapMoved = *MakeAttributeMap<FFloatAnimationAttribute>(Allocator);
+				TUnboundValueMap<FFloatAnimationAttribute>& FloatMapMoved = *MakeUnboundValueMap<FFloatAnimationAttribute>(Allocator);
 				FloatMap.MoveTo(FloatMapMoved);
 
 				AddErrorIfFalse(!FloatMapMoved.IsEmpty(), TEXT("Attribute map should not be empty"));
@@ -162,12 +162,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(FloatMap.Num() == NumValues, TEXT("Unexpected map size"));
 				AddErrorIfFalse(FloatMap.Max() == MaxValues, TEXT("Unexpected map capacity"));
 
-				ReleaseAttributeMap(&FloatMapMoved);
+				ReleaseUnboundValueMap(&FloatMapMoved);
 			}
 
 			// Duplicate
 			{
-				TAttributeMap<FFloatAnimationAttribute>& FloatMapCopy = *reinterpret_cast<TAttributeMap<FFloatAnimationAttribute>*>(FloatMap.Duplicate(Allocator));
+				TUnboundValueMap<FFloatAnimationAttribute>& FloatMapCopy = *reinterpret_cast<TUnboundValueMap<FFloatAnimationAttribute>*>(FloatMap.Duplicate(Allocator));
 
 				AddErrorIfFalse(!FloatMapCopy.IsEmpty(), TEXT("Attribute map should not be empty"));
 				AddErrorIfFalse(FloatMapCopy.Num() == FloatMap.Num(), TEXT("Unexpected map size"));
@@ -185,12 +185,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(FloatMapCopy.GetValue(FloatMapCopy.IndexOf(TEXT("TestValue0"))).Value == Value0.Value, TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(FloatMapCopy.GetValue(FloatMapCopy.IndexOf(TEXT("TestValue1"))).Value == Value1.Value, TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&FloatMapCopy);
+				ReleaseUnboundValueMap(&FloatMapCopy);
 			}
 
 			// Set sorted
 			{
-				TAttributeMap<FFloatAnimationAttribute>& FloatMapCopy = *MakeAttributeMap<FFloatAnimationAttribute>(Allocator);
+				TUnboundValueMap<FFloatAnimationAttribute>& FloatMapCopy = *MakeUnboundValueMap<FFloatAnimationAttribute>(Allocator);
 
 				FloatMapCopy.SetSorted(
 					FloatMap.Num(),
@@ -213,12 +213,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(FloatMapCopy.GetValue(FloatMapCopy.IndexOf(TEXT("TestValue0"))).Value == Value0.Value, TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(FloatMapCopy.GetValue(FloatMapCopy.IndexOf(TEXT("TestValue1"))).Value == Value1.Value, TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&FloatMapCopy);
+				ReleaseUnboundValueMap(&FloatMapCopy);
 			}
 
 			// Set unsorted
 			{
-				TAttributeMap<FFloatAnimationAttribute>& FloatMapCopy = *MakeAttributeMap<FFloatAnimationAttribute>(Allocator);
+				TUnboundValueMap<FFloatAnimationAttribute>& FloatMapCopy = *MakeUnboundValueMap<FFloatAnimationAttribute>(Allocator);
 
 				FloatMapCopy.SetUnsorted(
 					FloatMap.Num(),
@@ -241,12 +241,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(FloatMapCopy.GetValue(FloatMapCopy.IndexOf(TEXT("TestValue0"))).Value == Value0.Value, TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(FloatMapCopy.GetValue(FloatMapCopy.IndexOf(TEXT("TestValue1"))).Value == Value1.Value, TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&FloatMapCopy);
+				ReleaseUnboundValueMap(&FloatMapCopy);
 			}
 
 			// Append
 			{
-				TAttributeMap<FFloatAnimationAttribute>& FloatMapCopy = *MakeAttributeMap<FFloatAnimationAttribute>(Allocator);
+				TUnboundValueMap<FFloatAnimationAttribute>& FloatMapCopy = *MakeUnboundValueMap<FFloatAnimationAttribute>(Allocator);
 
 				for (int32 Index = 0; Index < FloatMap.Num(); ++Index)
 				{
@@ -269,15 +269,15 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(FloatMapCopy.GetValue(FloatMapCopy.IndexOf(TEXT("TestValue0"))).Value == Value0.Value, TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(FloatMapCopy.GetValue(FloatMapCopy.IndexOf(TEXT("TestValue1"))).Value == Value1.Value, TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&FloatMapCopy);
+				ReleaseUnboundValueMap(&FloatMapCopy);
 			}
 
 			// Iterators
 			{
-				const auto GetNameProjection = [](const typename TAttributeMap<FFloatAnimationAttribute>::FIterator& It) { return It.GetName(); };
-				const auto GetNameProjectionConst = [](const typename TAttributeMap<FFloatAnimationAttribute>::FConstIterator& It) { return It.GetName(); };
-				const auto GetValueProjection = [](const typename TAttributeMap<FFloatAnimationAttribute>::FIterator& It) { return *It.GetValue(); };
-				const auto GetValueProjectionConst = [](const typename TAttributeMap<FFloatAnimationAttribute>::FConstIterator& It) { return *It.GetValue(); };
+				const auto GetNameProjection = [](const typename TUnboundValueMap<FFloatAnimationAttribute>::FIterator& It) { return It.GetName(); };
+				const auto GetNameProjectionConst = [](const typename TUnboundValueMap<FFloatAnimationAttribute>::FConstIterator& It) { return It.GetName(); };
+				const auto GetValueProjection = [](const typename TUnboundValueMap<FFloatAnimationAttribute>::FIterator& It) { return *It.GetValue(); };
+				const auto GetValueProjectionConst = [](const typename TUnboundValueMap<FFloatAnimationAttribute>::FConstIterator& It) { return *It.GetValue(); };
 				const auto TestValuePredicate = [](const FFloatAnimationAttribute& LHS, const FFloatAnimationAttribute& RHS) { return LHS.Value == RHS.Value; };
 
 				AddErrorIfFalse(IteratorSize(FloatMap.CreateIterator()) == 5, TEXT("Iterator did not have expected size"));
@@ -311,12 +311,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(FindWithByPredicate(FloatMap.CreateConstIterator(), ValueC, GetValueProjectionConst, TestValuePredicate), TEXT("Iterator did not contain expected value"));
 			}
 
-			ReleaseAttributeMap(&FloatMap);
+			ReleaseUnboundValueMap(&FloatMap);
 		}
 
 		// Bone transform value
 		{
-			TAttributeMap<FBoneTransformAnimationAttribute>& BoneTransformMap = *MakeAttributeMap<FBoneTransformAnimationAttribute>(Allocator);
+			TUnboundValueMap<FBoneTransformAnimationAttribute>& BoneTransformMap = *MakeUnboundValueMap<FBoneTransformAnimationAttribute>(Allocator);
 
 			AddErrorIfFalse(BoneTransformMap.IsEmpty(), TEXT("Attribute map should be empty"));
 			AddErrorIfFalse(BoneTransformMap.Num() == 0, TEXT("Unexpected map size"));
@@ -395,7 +395,7 @@ namespace UE::UAF::Tests
 
 			// Copy
 			{
-				TAttributeMap<FBoneTransformAnimationAttribute>& BoneTransformMapCopy = *MakeAttributeMap<FBoneTransformAnimationAttribute>(Allocator);
+				TUnboundValueMap<FBoneTransformAnimationAttribute>& BoneTransformMapCopy = *MakeUnboundValueMap<FBoneTransformAnimationAttribute>(Allocator);
 				BoneTransformMap.CopyTo(BoneTransformMapCopy);
 
 				AddErrorIfFalse(!BoneTransformMapCopy.IsEmpty(), TEXT("Attribute map should not be empty"));
@@ -414,7 +414,7 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(BoneTransformMapCopy.GetValue(BoneTransformMapCopy.IndexOf(TEXT("TestValue0"))).Value.Equals(Value0.Value), TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(BoneTransformMapCopy.GetValue(BoneTransformMapCopy.IndexOf(TEXT("TestValue1"))).Value.Equals(Value1.Value), TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&BoneTransformMapCopy);
+				ReleaseUnboundValueMap(&BoneTransformMapCopy);
 			}
 
 			// Move
@@ -422,7 +422,7 @@ namespace UE::UAF::Tests
 				const int32 NumValues = BoneTransformMap.Num();
 				const int32 MaxValues = BoneTransformMap.Max();
 
-				TAttributeMap<FBoneTransformAnimationAttribute>& BoneTransformMapMoved = *MakeAttributeMap<FBoneTransformAnimationAttribute>(Allocator);
+				TUnboundValueMap<FBoneTransformAnimationAttribute>& BoneTransformMapMoved = *MakeUnboundValueMap<FBoneTransformAnimationAttribute>(Allocator);
 				BoneTransformMap.MoveTo(BoneTransformMapMoved);
 
 				AddErrorIfFalse(!BoneTransformMapMoved.IsEmpty(), TEXT("Attribute map should not be empty"));
@@ -456,12 +456,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(BoneTransformMap.Num() == NumValues, TEXT("Unexpected map size"));
 				AddErrorIfFalse(BoneTransformMap.Max() == MaxValues, TEXT("Unexpected map capacity"));
 
-				ReleaseAttributeMap(&BoneTransformMapMoved);
+				ReleaseUnboundValueMap(&BoneTransformMapMoved);
 			}
 
 			// Duplicate
 			{
-				TAttributeMap<FBoneTransformAnimationAttribute>& BoneTransformMapCopy = *reinterpret_cast<TAttributeMap<FBoneTransformAnimationAttribute>*>(BoneTransformMap.Duplicate(Allocator));
+				TUnboundValueMap<FBoneTransformAnimationAttribute>& BoneTransformMapCopy = *reinterpret_cast<TUnboundValueMap<FBoneTransformAnimationAttribute>*>(BoneTransformMap.Duplicate(Allocator));
 
 				AddErrorIfFalse(!BoneTransformMapCopy.IsEmpty(), TEXT("Attribute map should not be empty"));
 				AddErrorIfFalse(BoneTransformMapCopy.Num() == BoneTransformMap.Num(), TEXT("Unexpected map size"));
@@ -479,12 +479,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(BoneTransformMapCopy.GetValue(BoneTransformMapCopy.IndexOf(TEXT("TestValue0"))).Value.Equals(Value0.Value), TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(BoneTransformMapCopy.GetValue(BoneTransformMapCopy.IndexOf(TEXT("TestValue1"))).Value.Equals(Value1.Value), TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&BoneTransformMapCopy);
+				ReleaseUnboundValueMap(&BoneTransformMapCopy);
 			}
 
 			// Set sorted
 			{
-				TAttributeMap<FBoneTransformAnimationAttribute>& BoneTransformMapCopy = *MakeAttributeMap<FBoneTransformAnimationAttribute>(Allocator);
+				TUnboundValueMap<FBoneTransformAnimationAttribute>& BoneTransformMapCopy = *MakeUnboundValueMap<FBoneTransformAnimationAttribute>(Allocator);
 
 				BoneTransformMapCopy.SetSorted(
 					BoneTransformMap.Num(),
@@ -507,12 +507,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(BoneTransformMapCopy.GetValue(BoneTransformMapCopy.IndexOf(TEXT("TestValue0"))).Value.Equals(Value0.Value), TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(BoneTransformMapCopy.GetValue(BoneTransformMapCopy.IndexOf(TEXT("TestValue1"))).Value.Equals(Value1.Value), TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&BoneTransformMapCopy);
+				ReleaseUnboundValueMap(&BoneTransformMapCopy);
 			}
 
 			// Set unsorted
 			{
-				TAttributeMap<FBoneTransformAnimationAttribute>& BoneTransformMapCopy = *MakeAttributeMap<FBoneTransformAnimationAttribute>(Allocator);
+				TUnboundValueMap<FBoneTransformAnimationAttribute>& BoneTransformMapCopy = *MakeUnboundValueMap<FBoneTransformAnimationAttribute>(Allocator);
 
 				BoneTransformMapCopy.SetUnsorted(
 					BoneTransformMap.Num(),
@@ -535,12 +535,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(BoneTransformMapCopy.GetValue(BoneTransformMapCopy.IndexOf(TEXT("TestValue0"))).Value.Equals(Value0.Value), TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(BoneTransformMapCopy.GetValue(BoneTransformMapCopy.IndexOf(TEXT("TestValue1"))).Value.Equals(Value1.Value), TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&BoneTransformMapCopy);
+				ReleaseUnboundValueMap(&BoneTransformMapCopy);
 			}
 
 			// Append
 			{
-				TAttributeMap<FBoneTransformAnimationAttribute>& BoneTransformMapCopy = *MakeAttributeMap<FBoneTransformAnimationAttribute>(Allocator);
+				TUnboundValueMap<FBoneTransformAnimationAttribute>& BoneTransformMapCopy = *MakeUnboundValueMap<FBoneTransformAnimationAttribute>(Allocator);
 
 				for (int32 Index = 0; Index < BoneTransformMap.Num(); ++Index)
 				{
@@ -563,15 +563,15 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(BoneTransformMapCopy.GetValue(BoneTransformMapCopy.IndexOf(TEXT("TestValue0"))).Value.Equals(Value0.Value), TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(BoneTransformMapCopy.GetValue(BoneTransformMapCopy.IndexOf(TEXT("TestValue1"))).Value.Equals(Value1.Value), TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&BoneTransformMapCopy);
+				ReleaseUnboundValueMap(&BoneTransformMapCopy);
 			}
 
 			// Iterators
 			{
-				const auto GetNameProjection = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::FIterator& It) { return It.GetName(); };
-				const auto GetNameProjectionConst = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::FConstIterator& It) { return It.GetName(); };
-				const auto GetValueProjection = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::FIterator& It) { return *It.GetValue(); };
-				const auto GetValueProjectionConst = [](const typename TAttributeMap<FBoneTransformAnimationAttribute>::FConstIterator& It) { return *It.GetValue(); };
+				const auto GetNameProjection = [](const typename TUnboundValueMap<FBoneTransformAnimationAttribute>::FIterator& It) { return It.GetName(); };
+				const auto GetNameProjectionConst = [](const typename TUnboundValueMap<FBoneTransformAnimationAttribute>::FConstIterator& It) { return It.GetName(); };
+				const auto GetValueProjection = [](const typename TUnboundValueMap<FBoneTransformAnimationAttribute>::FIterator& It) { return *It.GetValue(); };
+				const auto GetValueProjectionConst = [](const typename TUnboundValueMap<FBoneTransformAnimationAttribute>::FConstIterator& It) { return *It.GetValue(); };
 				const auto TestValuePredicate = [](const FBoneTransformAnimationAttribute& LHS, const FBoneTransformAnimationAttribute& RHS) { return LHS.Value.Equals(RHS.Value); };
 
 				AddErrorIfFalse(IteratorSize(BoneTransformMap.CreateIterator()) == 5, TEXT("Iterator did not have expected size"));
@@ -605,12 +605,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(FindWithByPredicate(BoneTransformMap.CreateConstIterator(), ValueC, GetValueProjectionConst, TestValuePredicate), TEXT("Iterator did not contain expected value"));
 			}
 
-			ReleaseAttributeMap(&BoneTransformMap);
+			ReleaseUnboundValueMap(&BoneTransformMap);
 		}
 
 		// String value
 		{
-			TAttributeMap<FStringAnimationAttribute>& StringMap = *MakeAttributeMap<FStringAnimationAttribute>(Allocator);
+			TUnboundValueMap<FStringAnimationAttribute>& StringMap = *MakeUnboundValueMap<FStringAnimationAttribute>(Allocator);
 
 			AddErrorIfFalse(StringMap.IsEmpty(), TEXT("Attribute map should be empty"));
 			AddErrorIfFalse(StringMap.Num() == 0, TEXT("Unexpected map size"));
@@ -689,7 +689,7 @@ namespace UE::UAF::Tests
 
 			// Copy
 			{
-				TAttributeMap<FStringAnimationAttribute>& StringMapCopy = *MakeAttributeMap<FStringAnimationAttribute>(Allocator);
+				TUnboundValueMap<FStringAnimationAttribute>& StringMapCopy = *MakeUnboundValueMap<FStringAnimationAttribute>(Allocator);
 				StringMap.CopyTo(StringMapCopy);
 
 				AddErrorIfFalse(!StringMapCopy.IsEmpty(), TEXT("Attribute map should not be empty"));
@@ -708,7 +708,7 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(StringMapCopy.GetValue(StringMapCopy.IndexOf(TEXT("TestValue0"))).Value == Value0.Value, TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(StringMapCopy.GetValue(StringMapCopy.IndexOf(TEXT("TestValue1"))).Value == Value1.Value, TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&StringMapCopy);
+				ReleaseUnboundValueMap(&StringMapCopy);
 			}
 
 
@@ -717,7 +717,7 @@ namespace UE::UAF::Tests
 				const int32 NumValues = StringMap.Num();
 				const int32 MaxValues = StringMap.Max();
 
-				TAttributeMap<FStringAnimationAttribute>& StringMapMoved = *MakeAttributeMap<FStringAnimationAttribute>(Allocator);
+				TUnboundValueMap<FStringAnimationAttribute>& StringMapMoved = *MakeUnboundValueMap<FStringAnimationAttribute>(Allocator);
 				StringMap.MoveTo(StringMapMoved);
 
 				AddErrorIfFalse(!StringMapMoved.IsEmpty(), TEXT("Attribute map should not be empty"));
@@ -751,12 +751,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(StringMap.Num() == NumValues, TEXT("Unexpected map size"));
 				AddErrorIfFalse(StringMap.Max() == MaxValues, TEXT("Unexpected map capacity"));
 
-				ReleaseAttributeMap(&StringMapMoved);
+				ReleaseUnboundValueMap(&StringMapMoved);
 			}
 
 			// Duplicate
 			{
-				TAttributeMap<FStringAnimationAttribute>& StringMapCopy = *reinterpret_cast<TAttributeMap<FStringAnimationAttribute>*>(StringMap.Duplicate(Allocator));
+				TUnboundValueMap<FStringAnimationAttribute>& StringMapCopy = *reinterpret_cast<TUnboundValueMap<FStringAnimationAttribute>*>(StringMap.Duplicate(Allocator));
 
 				AddErrorIfFalse(!StringMapCopy.IsEmpty(), TEXT("Attribute map should not be empty"));
 				AddErrorIfFalse(StringMapCopy.Num() == StringMap.Num(), TEXT("Unexpected map size"));
@@ -774,12 +774,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(StringMapCopy.GetValue(StringMapCopy.IndexOf(TEXT("TestValue0"))).Value == Value0.Value, TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(StringMapCopy.GetValue(StringMapCopy.IndexOf(TEXT("TestValue1"))).Value == Value1.Value, TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&StringMapCopy);
+				ReleaseUnboundValueMap(&StringMapCopy);
 			}
 
 			// Set sorted
 			{
-				TAttributeMap<FStringAnimationAttribute>& StringMapCopy = *MakeAttributeMap<FStringAnimationAttribute>(Allocator);
+				TUnboundValueMap<FStringAnimationAttribute>& StringMapCopy = *MakeUnboundValueMap<FStringAnimationAttribute>(Allocator);
 
 				StringMapCopy.SetSorted(
 					StringMap.Num(),
@@ -802,12 +802,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(StringMapCopy.GetValue(StringMapCopy.IndexOf(TEXT("TestValue0"))).Value == Value0.Value, TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(StringMapCopy.GetValue(StringMapCopy.IndexOf(TEXT("TestValue1"))).Value == Value1.Value, TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&StringMapCopy);
+				ReleaseUnboundValueMap(&StringMapCopy);
 			}
 
 			// Set unsorted
 			{
-				TAttributeMap<FStringAnimationAttribute>& StringMapCopy = *MakeAttributeMap<FStringAnimationAttribute>(Allocator);
+				TUnboundValueMap<FStringAnimationAttribute>& StringMapCopy = *MakeUnboundValueMap<FStringAnimationAttribute>(Allocator);
 
 				StringMapCopy.SetUnsorted(
 					StringMap.Num(),
@@ -830,12 +830,12 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(StringMapCopy.GetValue(StringMapCopy.IndexOf(TEXT("TestValue0"))).Value == Value0.Value, TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(StringMapCopy.GetValue(StringMapCopy.IndexOf(TEXT("TestValue1"))).Value == Value1.Value, TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&StringMapCopy);
+				ReleaseUnboundValueMap(&StringMapCopy);
 			}
 
 			// Append
 			{
-				TAttributeMap<FStringAnimationAttribute>& StringMapCopy = *MakeAttributeMap<FStringAnimationAttribute>(Allocator);
+				TUnboundValueMap<FStringAnimationAttribute>& StringMapCopy = *MakeUnboundValueMap<FStringAnimationAttribute>(Allocator);
 
 				for (int32 Index = 0; Index < StringMap.Num(); ++Index)
 				{
@@ -858,15 +858,15 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(StringMapCopy.GetValue(StringMapCopy.IndexOf(TEXT("TestValue0"))).Value == Value0.Value, TEXT("Unexpected mapped value"));
 				AddErrorIfFalse(StringMapCopy.GetValue(StringMapCopy.IndexOf(TEXT("TestValue1"))).Value == Value1.Value, TEXT("Unexpected mapped value"));
 
-				ReleaseAttributeMap(&StringMapCopy);
+				ReleaseUnboundValueMap(&StringMapCopy);
 			}
 
 			// Iterators
 			{
-				const auto GetNameProjection = [](const typename TAttributeMap<FStringAnimationAttribute>::FIterator& It) { return It.GetName(); };
-				const auto GetNameProjectionConst = [](const typename TAttributeMap<FStringAnimationAttribute>::FConstIterator& It) { return It.GetName(); };
-				const auto GetValueProjection = [](const typename TAttributeMap<FStringAnimationAttribute>::FIterator& It) { return *It.GetValue(); };
-				const auto GetValueProjectionConst = [](const typename TAttributeMap<FStringAnimationAttribute>::FConstIterator& It) { return *It.GetValue(); };
+				const auto GetNameProjection = [](const typename TUnboundValueMap<FStringAnimationAttribute>::FIterator& It) { return It.GetName(); };
+				const auto GetNameProjectionConst = [](const typename TUnboundValueMap<FStringAnimationAttribute>::FConstIterator& It) { return It.GetName(); };
+				const auto GetValueProjection = [](const typename TUnboundValueMap<FStringAnimationAttribute>::FIterator& It) { return *It.GetValue(); };
+				const auto GetValueProjectionConst = [](const typename TUnboundValueMap<FStringAnimationAttribute>::FConstIterator& It) { return *It.GetValue(); };
 				const auto TestValuePredicate = [](const FStringAnimationAttribute& LHS, const FStringAnimationAttribute& RHS) { return LHS.Value == RHS.Value; };
 
 				AddErrorIfFalse(IteratorSize(StringMap.CreateIterator()) == 5, TEXT("Iterator did not have expected size"));
@@ -900,7 +900,7 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(FindWithByPredicate(StringMap.CreateConstIterator(), ValueC, GetValueProjectionConst, TestValuePredicate), TEXT("Iterator did not contain expected value"));
 			}
 
-			ReleaseAttributeMap(&StringMap);
+			ReleaseUnboundValueMap(&StringMap);
 		}
 
 		return true;

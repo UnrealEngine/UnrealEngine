@@ -222,7 +222,7 @@ namespace UE::UAF
 				// By default, attributes map to values of their type
 				const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo(TypedSet->GetType());
 
-				FAttributeSetMap* Copy = AddSetMap(MappingKey);
+				FBoundValueMap* Copy = AddSetMap(MappingKey);
 				Copy->FillWithIdentity(bIsAdditive);
 			}
 		}
@@ -240,13 +240,13 @@ namespace UE::UAF
 		// Free our maps but retain the arrays that contains them
 		for (int32 MapIndex = 0; MapIndex < SetMapCount; ++MapIndex)
 		{
-			ReleaseAttributeSetMap(SetMaps[MapIndex].Map);
+			ReleaseBoundValueMap(SetMaps[MapIndex].Map);
 		}
 		SetMapCount = 0;
 
 		for (int32 MapIndex = 0; MapIndex < MapCount; ++MapIndex)
 		{
-			ReleaseAttributeMap(Maps[MapIndex].Map);
+			ReleaseUnboundValueMap(Maps[MapIndex].Map);
 		}
 		MapCount = 0;
 
@@ -260,7 +260,7 @@ namespace UE::UAF
 		{
 			for (int32 MapIndex = 0; MapIndex < SetMapCount; ++MapIndex)
 			{
-				ReleaseAttributeSetMap(SetMaps[MapIndex].Map);
+				ReleaseBoundValueMap(SetMaps[MapIndex].Map);
 			}
 
 			(*ReallocFun)(reinterpret_cast<uint8*>(SetMaps), sizeof(FSetMapEntry) * SetMapCapacity, 0);
@@ -273,7 +273,7 @@ namespace UE::UAF
 		{
 			for (int32 MapIndex = 0; MapIndex < MapCount; ++MapIndex)
 			{
-				ReleaseAttributeMap(Maps[MapIndex].Map);
+				ReleaseUnboundValueMap(Maps[MapIndex].Map);
 			}
 
 			(*ReallocFun)(reinterpret_cast<uint8*>(Maps), sizeof(FMapEntry) * MapCapacity, 0);
@@ -296,7 +296,7 @@ namespace UE::UAF
 		return SetMapCount;
 	}
 
-	FAttributeSetMap* FAttributeCollection::AddSetMap(const FAttributeMappingKey& MappingKey)
+	FBoundValueMap* FAttributeCollection::AddSetMap(const FAttributeMappingKey& MappingKey)
 	{
 		if (!NamedSet)
 		{
@@ -312,15 +312,15 @@ namespace UE::UAF
 		}
 
 		// Use default construction arguments
-		const FAttributeSetMap::FConstructArgs Args(TypedSet, MappingKey.GetValueType(), ReallocFun);
+		const FBoundValueMap::FConstructArgs Args(TypedSet, MappingKey.GetValueType(), ReallocFun);
 
 		// We don't know the concrete type of the set map, use indirection to construct it
 		constexpr bool bConstructSetMap = true;
-		FAttributeSetMap** SetMap = AddSetMapImpl(Args, bConstructSetMap);
-		return SetMap != nullptr ? *SetMap : nullptr;
+		FBoundValueMap** Map = AddSetMapImpl(Args, bConstructSetMap);
+		return Map != nullptr ? *Map : nullptr;
 	}
 
-	FAttributeSetMap** FAttributeCollection::AddSetMapImpl(const FAttributeSetMap::FConstructArgs& Args, bool bConstructSetMap)
+	FBoundValueMap** FAttributeCollection::AddSetMapImpl(const FBoundValueMap::FConstructArgs& Args, bool bConstructSetMap)
 	{
 		UScriptStruct* AttributeType = Args.TypedSet->GetType();
 		UScriptStruct* ValueType = Args.ValueType;
@@ -334,12 +334,12 @@ namespace UE::UAF
 			return nullptr;
 		}
 
-		FAttributeSetMap* SetMap = nullptr;
+		FBoundValueMap* Map = nullptr;
 		if (bConstructSetMap)
 		{
-			SetMap = FValueRuntimeRegistry::Get().ConstructSetMap(Args);
+			Map = FValueRuntimeRegistry::Get().ConstructBoundValueMap(Args);
 
-			if (SetMap == nullptr)
+			if (Map == nullptr)
 			{
 				// Failed to construct a set map, the type has probably not been registered
 				return nullptr;
@@ -364,13 +364,13 @@ namespace UE::UAF
 		const int32 NumToMove = SetMapCount - MapIndex;
 		FMemory::Memmove(SetMaps + MapIndex + 1, SetMaps + MapIndex, sizeof(FSetMapEntry) * NumToMove);
 		SetMaps[MapIndex].Key = Key;
-		SetMaps[MapIndex].Map = SetMap;
+		SetMaps[MapIndex].Map = Map;
 		SetMapCount++;
 
 		return &SetMaps[MapIndex].Map;
 	}
 
-	bool FAttributeCollection::AddSetMap(FAttributeSetMap* Map)
+	bool FAttributeCollection::AddSetMap(FBoundValueMap* Map)
 	{
 		if (Map == nullptr)
 		{
@@ -416,7 +416,7 @@ namespace UE::UAF
 		return true;
 	}
 
-	bool FAttributeCollection::AppendSetMap(FAttributeSetMap* Map)
+	bool FAttributeCollection::AppendSetMap(FBoundValueMap* Map)
 	{
 		if (Map == nullptr)
 		{
@@ -459,7 +459,7 @@ namespace UE::UAF
 		return true;
 	}
 
-	bool FAttributeCollection::RemoveSetMap(FAttributeSetMap* Map)
+	bool FAttributeCollection::RemoveSetMap(FBoundValueMap* Map)
 	{
 		if (Map == nullptr)
 		{
@@ -480,7 +480,7 @@ namespace UE::UAF
 		}
 
 		// Destroy and free our set map
-		ReleaseAttributeSetMap(SetMaps[MapIndex].Map);
+		ReleaseBoundValueMap(SetMaps[MapIndex].Map);
 
 		// Remove our entry
 		const int32 NumToMove = SetMapCount - MapIndex - 1;
@@ -490,7 +490,7 @@ namespace UE::UAF
 		return true;
 	}
 
-	FAttributeSetMap* FAttributeCollection::FindSetMap(const FAttributeMappingKey& MappingKey)
+	FBoundValueMap* FAttributeCollection::FindSetMap(const FAttributeMappingKey& MappingKey)
 	{
 		const int32 MapIndex = Algo::LowerBoundBy(TArrayView<const FSetMapEntry>(SetMaps, SetMapCount), MappingKey, [](const FSetMapEntry& Entry) { return Entry.Key; });
 		if (MapIndex >= SetMapCount || SetMaps[MapIndex].Key != MappingKey)
@@ -502,7 +502,7 @@ namespace UE::UAF
 		return SetMaps[MapIndex].Map;
 	}
 
-	const FAttributeSetMap* FAttributeCollection::FindSetMap(const FAttributeMappingKey& MappingKey) const
+	const FBoundValueMap* FAttributeCollection::FindSetMap(const FAttributeMappingKey& MappingKey) const
 	{
 		const int32 MapIndex = Algo::LowerBoundBy(TArrayView<const FSetMapEntry>(SetMaps, SetMapCount), MappingKey, [](const FSetMapEntry& Entry) { return Entry.Key; });
 		if (MapIndex >= SetMapCount || SetMaps[MapIndex].Key != MappingKey)
@@ -514,9 +514,9 @@ namespace UE::UAF
 		return SetMaps[MapIndex].Map;
 	}
 
-	FAttributeSetMap* FAttributeCollection::FindOrAddSetMap(const FAttributeMappingKey& MappingKey)
+	FBoundValueMap* FAttributeCollection::FindOrAddSetMap(const FAttributeMappingKey& MappingKey)
 	{
-		if (FAttributeSetMap* SetMap = FindSetMap(MappingKey))
+		if (FBoundValueMap* SetMap = FindSetMap(MappingKey))
 		{
 			return SetMap;
 		}
@@ -529,7 +529,7 @@ namespace UE::UAF
 		return MapCount;
 	}
 
-	FAttributeMap* FAttributeCollection::AddMap(UScriptStruct* ValueType)
+	FUnboundValueMap* FAttributeCollection::AddMap(UScriptStruct* ValueType)
 	{
 		if (!NamedSet)
 		{
@@ -539,11 +539,11 @@ namespace UE::UAF
 
 		// We don't know the concrete type of the attribute map, use indirection to construct it
 		constexpr bool bConstructMap = true;
-		FAttributeMap** Map = AddMapImpl(ValueType, bConstructMap);
+		FUnboundValueMap** Map = AddMapImpl(ValueType, bConstructMap);
 		return Map != nullptr ? *Map : nullptr;
 	}
 
-	FAttributeMap** FAttributeCollection::AddMapImpl(UScriptStruct* ValueType, bool bConstructMap)
+	FUnboundValueMap** FAttributeCollection::AddMapImpl(UScriptStruct* ValueType, bool bConstructMap)
 	{
 		const int32 MapIndex = Algo::LowerBoundBy(TArrayView<const FMapEntry>(Maps, MapCount), ValueType, [](const FMapEntry& Entry) { return Entry.ValueType; });
 		if (MapIndex < MapCount && Maps[MapIndex].ValueType == ValueType)
@@ -552,10 +552,10 @@ namespace UE::UAF
 			return nullptr;
 		}
 
-		FAttributeMap* Map = nullptr;
+		FUnboundValueMap* Map = nullptr;
 		if (bConstructMap)
 		{
-			Map = FValueRuntimeRegistry::Get().ConstructMap(ValueType, ReallocFun);
+			Map = FValueRuntimeRegistry::Get().ConstructUnboundValueMap(ValueType, ReallocFun);
 
 			if (Map == nullptr)
 			{
@@ -587,7 +587,7 @@ namespace UE::UAF
 		return &Maps[MapIndex].Map;
 	}
 
-	bool FAttributeCollection::AddMap(FAttributeMap* Map)
+	bool FAttributeCollection::AddMap(FUnboundValueMap* Map)
 	{
 		if (Map == nullptr)
 		{
@@ -632,7 +632,7 @@ namespace UE::UAF
 		return true;
 	}
 
-	bool FAttributeCollection::AppendMap(FAttributeMap* Map)
+	bool FAttributeCollection::AppendMap(FUnboundValueMap* Map)
 	{
 		if (Map == nullptr)
 		{
@@ -674,7 +674,7 @@ namespace UE::UAF
 		return true;
 	}
 
-	bool FAttributeCollection::RemoveMap(FAttributeMap* Map)
+	bool FAttributeCollection::RemoveMap(FUnboundValueMap* Map)
 	{
 		if (Map == nullptr)
 		{
@@ -695,7 +695,7 @@ namespace UE::UAF
 		}
 
 		// Destroy and free our map
-		ReleaseAttributeMap(Maps[MapIndex].Map);
+		ReleaseUnboundValueMap(Maps[MapIndex].Map);
 
 		// Remove our entry
 		const int32 NumToMove = MapCount - MapIndex - 1;
@@ -705,7 +705,7 @@ namespace UE::UAF
 		return true;
 	}
 
-	FAttributeMap* FAttributeCollection::FindMap(UScriptStruct* ValueType)
+	FUnboundValueMap* FAttributeCollection::FindMap(UScriptStruct* ValueType)
 	{
 		const int32 MapIndex = Algo::LowerBoundBy(TArrayView<const FMapEntry>(Maps, MapCount), ValueType, [](const FMapEntry& Entry) { return Entry.ValueType; });
 		if (MapIndex >= MapCount || Maps[MapIndex].ValueType != ValueType)
@@ -717,7 +717,7 @@ namespace UE::UAF
 		return Maps[MapIndex].Map;
 	}
 
-	const FAttributeMap* FAttributeCollection::FindMap(UScriptStruct* ValueType) const
+	const FUnboundValueMap* FAttributeCollection::FindMap(UScriptStruct* ValueType) const
 	{
 		const int32 MapIndex = Algo::LowerBoundBy(TArrayView<const FMapEntry>(Maps, MapCount), ValueType, [](const FMapEntry& Entry) { return Entry.ValueType; });
 		if (MapIndex >= MapCount || Maps[MapIndex].ValueType != ValueType)
@@ -729,9 +729,9 @@ namespace UE::UAF
 		return Maps[MapIndex].Map;
 	}
 
-	FAttributeMap* FAttributeCollection::FindOrAddMap(UScriptStruct* ValueType)
+	FUnboundValueMap* FAttributeCollection::FindOrAddMap(UScriptStruct* ValueType)
 	{
-		if (FAttributeMap* Map = FindMap(ValueType))
+		if (FUnboundValueMap* Map = FindMap(ValueType))
 		{
 			return Map;
 		}

@@ -174,12 +174,12 @@ float FAnimNextBlendTwoKeyframesTask::GetInterpolationAlpha(const UE::UAF::FAttr
 	{
 		const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
 		const FAttributeCollection& AlphaCurveCollection = AlphaCurveInputIndex == 0 ? CollectionA : CollectionB;
-		if (const TAttributeSetMap<FFloatAnimationAttribute>* FloatSetMap = AlphaCurveCollection.FindSetMap<FFloatAnimationAttribute>(MappingKey))
+		if (const TBoundValueMap<FFloatAnimationAttribute>* FloatMap = AlphaCurveCollection.FindSetMap<FFloatAnimationAttribute>(MappingKey))
 		{
-			const FAttributeTypedSetPtr& TypedSet = FloatSetMap->GetTypedSet();
+			const FAttributeTypedSetPtr& TypedSet = FloatMap->GetTypedSet();
 			if (FAttributeSetIndex CurveIndex = TypedSet->FindIndex(AlphaSourceCurveName))
 			{
-				Alpha = (*FloatSetMap)[CurveIndex].Value;
+				Alpha = (*FloatMap)[CurveIndex].Value;
 			}
 			else
 			{

@@ -14,7 +14,7 @@ namespace UE::UAF::Transformers
 	// Attribute value transformer to overwrite values
 	// Overwrite is the initial step within an N-step interpolation: Overwrite, Accumulate0, Accumulate1, ...
 	// Make sure to also implement variations for Accumulate and Interpolate
-	struct FOverwrite final : public FAttributeValueTransformer
+	struct FOverwrite final : public FValueTransformer
 	{
 		static UE_API FName TransformerName;
 
@@ -22,19 +22,19 @@ namespace UE::UAF::Transformers
 		// Note that the input/output buffers can be the same buffer
 		// Per-value map is optional, when not present, the default weight should be used
 		// Unbound values do not support per-value weights
-		using FTransformSetMapFunc = void (*)(const FAttributeSetMap* InputSetMap, const FAttributeSetMap* PerValueWeightMap, float DefaultWeight, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
-		using FTransformMapFunc = void (*)(const FAttributeMap* InputMap, float Weight, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+		using FTransformBoundValueMapFunc = void (*)(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
+		using FTransformUnboundValueMapFunc = void (*)(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
 
 		// Overwrite attribute values
 		// Output = (A * Weight)
 		// This function supports outputting to its input
-		static UE_API void Apply(const FAttributeValueTransformerMapPtr& TransformerMap, const FAttributeCollection& Input, float Weight, FAttributeCollection& Output);
+		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FAttributeCollection& Input, float Weight, FAttributeCollection& Output);
 
 		// Overwrite attribute values using per value weights (must be of type FFloatAnimationAttribute)
 		// If a weight isn't specified, the default weight will be used
 		// Output = A * (HasValueWeight ? ValueWeight : DefaultWeight)
 		// This function supports outputting to its input
-		static UE_API void Apply(const FAttributeValueTransformerMapPtr& TransformerMap, const FAttributeCollection& Input, const FAttributeCollection& PerValueWeights, float DefaultWeight, FAttributeCollection& Output);
+		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, const FAttributeCollection& Input, const FAttributeCollection& PerValueWeights, float DefaultWeight, FAttributeCollection& Output);
 	};
 
 	//////////////////////////////////////////////////////////////////////////
@@ -47,8 +47,8 @@ namespace UE::UAF::Transformers
 			using TransformerType = FOverwrite;
 			using ValueType = FBoneTransformAnimationAttribute;
 
-			static void TransformSetMap(const FAttributeSetMap* InputSetMap, const FAttributeSetMap* PerValueWeightMap, float DefaultWeight, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
-			static void TransformMap(const FAttributeMap* InputMap, float Weight, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
 		};
 
 		struct FOverwrite_FloatAttribute
@@ -56,8 +56,8 @@ namespace UE::UAF::Transformers
 			using TransformerType = FOverwrite;
 			using ValueType = FFloatAnimationAttribute;
 
-			static void TransformSetMap(const FAttributeSetMap* InputSetMap, const FAttributeSetMap* PerValueWeightMap, float DefaultWeight, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
-			static void TransformMap(const FAttributeMap* InputMap, float Weight, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
 		};
 	}
 }

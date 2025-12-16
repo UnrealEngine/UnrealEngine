@@ -76,11 +76,11 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::UAF::FEvaluationVM& VM) cons
 						// This attribute is present within the current named set
 
 						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FTransformAnimationAttribute>();
-						TAttributeSetMap<FTransformAnimationAttribute>* SetMap = Collection.FindSetMap<FTransformAnimationAttribute>(MappingKey);
-						checkf(SetMap != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
+						TBoundValueMap<FTransformAnimationAttribute>* Map = Collection.FindSetMap<FTransformAnimationAttribute>(MappingKey);
+						checkf(Map != nullptr, TEXT("This attribute exists within our named set but isn't present in the output collection"));
 
 						const FTransform RootMotionTransform = AnimSequence->ExtractRootMotion(ExtractionContext);
-						(*SetMap)[SetIndex].Value = RootMotionTransform;
+						(*Map)[SetIndex].Value = RootMotionTransform;
 					}
 				}
 			}

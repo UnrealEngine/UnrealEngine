@@ -36,10 +36,10 @@ namespace UE::UAF
 
 	FValueRuntimeRegistry::FValueRuntimeRegistry() = default;
 
-	FAttributeSetMap* FValueRuntimeRegistry::ConstructSetMap(const FAttributeSetMap::FConstructArgs& Args) const
+	FBoundValueMap* FValueRuntimeRegistry::ConstructBoundValueMap(const FBoundValueMap::FConstructArgs& Args) const
 	{
-		FReadScopeLock Lock(SetMapInitializerLock);
-		if (const SetMapConstructorFun* ConstructorFun = SetMapInitializers.Find(Args.ValueType))
+		FReadScopeLock Lock(BoundValueMapInitializerLock);
+		if (const BoundValueMapConstructorFun* ConstructorFun = BoundValueMapInitializers.Find(Args.ValueType))
 		{
 			return (*ConstructorFun)(Args);
 		}
@@ -48,10 +48,10 @@ namespace UE::UAF
 		return nullptr;
 	}
 
-	FAttributeMap* FValueRuntimeRegistry::ConstructMap(UScriptStruct* ValueType, FReallocFun ReallocFun) const
+	FUnboundValueMap* FValueRuntimeRegistry::ConstructUnboundValueMap(UScriptStruct* ValueType, FReallocFun ReallocFun) const
 	{
-		FReadScopeLock Lock(SetMapInitializerLock);
-		if (const MapConstructorFun* ConstructorFun = MapInitializers.Find(ValueType))
+		FReadScopeLock Lock(UnboundValueMapInitializerLock);
+		if (const UnboundValueMapConstructorFun* ConstructorFun = UnboundValueMapInitializers.Find(ValueType))
 		{
 			return (*ConstructorFun)(ReallocFun);
 		}
@@ -60,44 +60,44 @@ namespace UE::UAF
 		return nullptr;
 	}
 
-	FAttributeValueTransformerMapPtr FValueRuntimeRegistry::GetTransformerMap() const
+	FValueTransformerMapPtr FValueRuntimeRegistry::GetTransformerMap() const
 	{
 		FReadScopeLock Lock(TransformerMapLock);
 		return TransformerMap;
 	}
 
-	void FValueRuntimeRegistry::RegisterSetMapInitializer(UScriptStruct* ValueType, SetMapConstructorFun Initializer)
+	void FValueRuntimeRegistry::RegisterBoundValueMapInitializer(UScriptStruct* ValueType, BoundValueMapConstructorFun Initializer)
 	{
-		FWriteScopeLock Lock(SetMapInitializerLock);
-		SetMapInitializers.Add(ValueType, Initializer);
+		FWriteScopeLock Lock(BoundValueMapInitializerLock);
+		BoundValueMapInitializers.Add(ValueType, Initializer);
 	}
 
-	void FValueRuntimeRegistry::RegisterMapInitializer(UScriptStruct* ValueType, MapConstructorFun Initializer)
+	void FValueRuntimeRegistry::RegisterUnboundValueMapInitializer(UScriptStruct* ValueType, UnboundValueMapConstructorFun Initializer)
 	{
-		FWriteScopeLock Lock(MapInitializerLock);
-		MapInitializers.Add(ValueType, Initializer);
+		FWriteScopeLock Lock(UnboundValueMapInitializerLock);
+		UnboundValueMapInitializers.Add(ValueType, Initializer);
 	}
 
-	bool FValueRuntimeRegistry::RegisterAttributeValueSetMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
+	bool FValueRuntimeRegistry::RegisterBouneValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
 	{
 		FWriteScopeLock Lock(TransformerMapLock);
 
 		// If someone is already holding a reference to our named operators, we cannot mutate
 		// When this occurs, we make a copy and swap it, keeping the old one alive until it is no longer needed
-		FAttributeValueTransformerMapPtr MutableTransformerMap = TransformerMap;
+		FValueTransformerMapPtr MutableTransformerMap = TransformerMap;
 		if (!MutableTransformerMap || MutableTransformerMap.GetSharedReferenceCount() != 2)
 		{
-			MutableTransformerMap = MakeShared<typename FAttributeValueTransformerMapPtr::ElementType>();
+			MutableTransformerMap = MakeShared<typename FValueTransformerMapPtr::ElementType>();
 		}
 
 		const uint32 TransformerNameHash = GetTypeHash(TransformerName);
-		FAttributeValueTransformerList* TransformerList = MutableTransformerMap->FindByHash(TransformerNameHash, TransformerName);
+		FValueTransformerList* TransformerList = MutableTransformerMap->FindByHash(TransformerNameHash, TransformerName);
 		if (TransformerList == nullptr)
 		{
-			TransformerList = &MutableTransformerMap->AddByHash(TransformerNameHash, TransformerName, FAttributeValueTransformerList(TransformerName));
+			TransformerList = &MutableTransformerMap->AddByHash(TransformerNameHash, TransformerName, FValueTransformerList(TransformerName));
 		}
 
-		if (!TransformerList->AddSetMapTransformer(ValueType, TransformerFunc))
+		if (!TransformerList->AddBoundValueMapTransformer(ValueType, TransformerFunc))
 		{
 			// We failed to add this transformer
 			return false;
@@ -111,26 +111,26 @@ namespace UE::UAF
 		return true;
 	}
 
-	bool FValueRuntimeRegistry::RegisterAttributeValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
+	bool FValueRuntimeRegistry::RegisterUnboundValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc)
 	{
 		FWriteScopeLock Lock(TransformerMapLock);
 
 		// If someone is already holding a reference to our named operators, we cannot mutate
 		// When this occurs, we make a copy and swap it, keeping the old one alive until it is no longer needed
-		FAttributeValueTransformerMapPtr MutableTransformerMap = TransformerMap;
+		FValueTransformerMapPtr MutableTransformerMap = TransformerMap;
 		if (!MutableTransformerMap || MutableTransformerMap.GetSharedReferenceCount() != 2)
 		{
-			MutableTransformerMap = MakeShared<typename FAttributeValueTransformerMapPtr::ElementType>();
+			MutableTransformerMap = MakeShared<typename FValueTransformerMapPtr::ElementType>();
 		}
 
 		const uint32 TransformerNameHash = GetTypeHash(TransformerName);
-		FAttributeValueTransformerList* TransformerList = MutableTransformerMap->FindByHash(TransformerNameHash, TransformerName);
+		FValueTransformerList* TransformerList = MutableTransformerMap->FindByHash(TransformerNameHash, TransformerName);
 		if (TransformerList == nullptr)
 		{
-			TransformerList = &MutableTransformerMap->AddByHash(TransformerNameHash, TransformerName, FAttributeValueTransformerList(TransformerName));
+			TransformerList = &MutableTransformerMap->AddByHash(TransformerNameHash, TransformerName, FValueTransformerList(TransformerName));
 		}
 
-		if (!TransformerList->AddMapTransformer(ValueType, TransformerFunc))
+		if (!TransformerList->AddUnboundValueMapTransformer(ValueType, TransformerFunc))
 		{
 			// We failed to add this transformer
 			return false;

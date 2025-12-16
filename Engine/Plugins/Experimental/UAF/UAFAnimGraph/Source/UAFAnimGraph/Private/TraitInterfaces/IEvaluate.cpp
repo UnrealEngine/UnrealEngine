@@ -269,10 +269,10 @@ namespace UE::UAF
 						// Set maps
 						for (auto It = Collection->CreateConstSetMapIterator(); It; ++It)
 						{
-							const FAttributeSetMap* SetMap = It.GetMap();
-							const FAttributeTypedSetPtr& TypedSet = SetMap->GetTypedSet();
+							const FBoundValueMap* Map = It.GetMap();
+							const FAttributeTypedSetPtr& TypedSet = Map->GetTypedSet();
 
-							if (const TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = Cast<FBoneTransformAnimationAttribute>(SetMap))
+							if (const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = Cast<FBoneTransformAnimationAttribute>(Map))
 							{
 								const int32 NumPoseLODBones = OutputPose.LODPose.GetNumBones();
 
@@ -294,7 +294,7 @@ namespace UE::UAF
 									}
 								}
 							}
-							else if (const TAttributeSetMap<FFloatAnimationAttribute>* Floats = Cast<FFloatAnimationAttribute>(SetMap))
+							else if (const TBoundValueMap<FFloatAnimationAttribute>* Floats = Cast<FFloatAnimationAttribute>(Map))
 							{
 								const auto GetNameFromIndex = [&TypedSet](int32 CurveIndex)
 									{
@@ -312,8 +312,8 @@ namespace UE::UAF
 							else
 							{
 								// Everything else
-								const UScriptStruct* ValueType = SetMap->GetValueType();
-								const int32 NumAttributes = SetMap->Num();
+								const UScriptStruct* ValueType = Map->GetValueType();
+								const int32 NumAttributes = Map->Num();
 
 								for (FAttributeSetIndex SetIndex(0); SetIndex < NumAttributes; ++SetIndex)
 								{
@@ -321,7 +321,7 @@ namespace UE::UAF
 
 									uint8* AttributePtr = OutputPose.Attributes.FindOrAdd(ValueType, AttributeId);
 
-									SetMap->GetValueWithGetter(SetIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
+									Map->GetValueWithGetter(SetIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
 										{
 											ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
 										});
@@ -332,7 +332,7 @@ namespace UE::UAF
 						// Name/value maps
 						for (auto It = Collection->CreateConstMapIterator(); It; ++It)
 						{
-							const FAttributeMap* Map = It.GetMap();
+							const FUnboundValueMap* Map = It.GetMap();
 							const UScriptStruct* ValueType = Map->GetValueType();
 							const int32 NumValues = Map->Num();
 

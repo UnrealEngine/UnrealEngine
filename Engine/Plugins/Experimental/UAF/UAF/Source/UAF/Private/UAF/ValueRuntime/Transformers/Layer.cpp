@@ -9,7 +9,7 @@ namespace UE::UAF::Transformers
 	FName FLayer::TransformerName = TEXT("UAF::Transformers::Layer");
 
 	void FLayer::Apply(
-		const FAttributeValueTransformerMapPtr& TransformerMap,
+		const FValueTransformerMapPtr& TransformerMap,
 		const FAttributeCollection& Base,
 		const FAttributeCollection& Layer,
 		float LayerWeight,
@@ -28,14 +28,14 @@ namespace UE::UAF::Transformers
 	}
 
 	void FLayer::Apply(
-		const FAttributeValueTransformerMapPtr& TransformerMap,
+		const FValueTransformerMapPtr& TransformerMap,
 		const FAttributeCollection& Base,
 		const FAttributeCollection& Layer,
 		const FAttributeCollection& PerValueLayerWeights,
 		float DefaultLayerWeight,
 		FAttributeCollection& Output)
 	{
-		const FAttributeValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
+		const FValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
 		if (TransformerList == nullptr)
 		{
 			// No transformer implementations have been registered
@@ -72,10 +72,10 @@ namespace UE::UAF::Transformers
 			// Our output collection matches one of our inputs, we'll modify it in place
 			FReallocFun OutputAllocator = Output.GetAllocator();
 
-			// Set maps
+			// Bound value maps
 			OuterJoinBy(
-				FAttributeValueTransformerListWithAttributeCollectionSetMapJoinOp(),
-				[&PerValueLayerWeights, LayerWeight, bIsOutputBase, FloatValueType, OutputAllocator](FRawTransformerFunc Transformer, FAttributeSetMap* BaseMap, FAttributeSetMap* LayerMap)
+				FValueTransformerListWithBoundMapCollectionJoinOp(),
+				[&PerValueLayerWeights, LayerWeight, bIsOutputBase, FloatValueType, OutputAllocator](FRawTransformerFunc Transformer, FBoundValueMap* BaseMap, FBoundValueMap* LayerMap)
 				{
 					if (BaseMap == nullptr)
 					{
@@ -129,27 +129,27 @@ namespace UE::UAF::Transformers
 							else
 							{
 								// Transform our matching pair in place
-								FAttributeSetMap* OutputSetMap = bIsOutputBase ? BaseMap : LayerMap;
+								FBoundValueMap* OutputMap = bIsOutputBase ? BaseMap : LayerMap;
 
 								// We cannot join our weights because their value type differs
 								const FAttributeMappingKey MappingKey = BaseMap->GetMappingKey().To(FloatValueType);
-								const FAttributeSetMap* PerValueWeightMap = PerValueLayerWeights.FindSetMap(MappingKey);
+								const FBoundValueMap* PerValueWeightMap = PerValueLayerWeights.FindSetMap(MappingKey);
 
-								FTransformSetMapFunc TypedTransformer = reinterpret_cast<FTransformSetMapFunc>(Transformer);
-								(*TypedTransformer)(BaseMap, LayerMap, PerValueWeightMap, LayerWeight, OutputSetMap, nullptr);
+								FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
+								(*TypedTransformer)(BaseMap, LayerMap, PerValueWeightMap, LayerWeight, OutputMap, nullptr);
 							}
 						}
 					}
 				},
-				TransformerList->CreateSetMapTransformerIterator(),
+				TransformerList->CreateBoundValueMapTransformerIterator(),
 				// Remove the const qualifier since we'll mutate one in place as our output
 				const_cast<FAttributeCollection&>(Base).CreateSetMapIterator(),
 				const_cast<FAttributeCollection&>(Layer).CreateSetMapIterator());
 
 			// Name/value maps
 			OuterJoinBy(
-				FAttributeValueTransformerListWithAttributeCollectionMapJoinOp(),
-				[LayerWeight, bIsOutputBase, OutputAllocator](FRawTransformerFunc Transformer, FAttributeMap* BaseMap, FAttributeMap* LayerMap)
+				FValueTransformerListWithUnboundMapCollectionJoinOp(),
+				[LayerWeight, bIsOutputBase, OutputAllocator](FRawTransformerFunc Transformer, FUnboundValueMap* BaseMap, FUnboundValueMap* LayerMap)
 				{
 					if (BaseMap == nullptr)
 					{
@@ -203,9 +203,9 @@ namespace UE::UAF::Transformers
 							else
 							{
 								// Transform our matching pair in a new map
-								FAttributeMap* OutputMap = nullptr;
+								FUnboundValueMap* OutputMap = nullptr;
 
-								FTransformMapFunc TypedTransformer = reinterpret_cast<FTransformMapFunc>(Transformer);
+								FTransformUnboundValueMapFunc TypedTransformer = reinterpret_cast<FTransformUnboundValueMapFunc>(Transformer);
 								(*TypedTransformer)(BaseMap, LayerMap, LayerWeight, OutputMap, OutputAllocator);
 
 								checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
@@ -215,12 +215,12 @@ namespace UE::UAF::Transformers
 								OutputMap->MoveTo(bIsOutputBase ? *BaseMap : *LayerMap);
 
 								// Destroy our temporary output map
-								ReleaseAttributeMap(OutputMap);
+								ReleaseUnboundValueMap(OutputMap);
 							}
 						}
 					}
 				},
-				TransformerList->CreateMapTransformerIterator(),
+				TransformerList->CreateUnboundValueMapTransformerIterator(),
 				// Remove the const qualifier since we'll mutate one in place as our output
 				const_cast<FAttributeCollection&>(Base).CreateMapIterator(),
 				const_cast<FAttributeCollection&>(Layer).CreateMapIterator());
@@ -231,10 +231,10 @@ namespace UE::UAF::Transformers
 			Output.Reset(Base.GetNamedSet());
 			Output.SetValueSpace(Base.GetValueSpace());
 
-			// Set maps
+			// Bound value maps
 			OuterJoinBy(
-				FAttributeValueTransformerListWithAttributeCollectionSetMapJoinOp(),
-				[&PerValueLayerWeights, LayerWeight, FloatValueType, &Output](FRawTransformerFunc Transformer, const FAttributeSetMap* BaseMap, const FAttributeSetMap* LayerMap)
+				FValueTransformerListWithBoundMapCollectionJoinOp(),
+				[&PerValueLayerWeights, LayerWeight, FloatValueType, &Output](FRawTransformerFunc Transformer, const FBoundValueMap* BaseMap, const FBoundValueMap* LayerMap)
 				{
 					if (BaseMap == nullptr)
 					{
@@ -260,45 +260,45 @@ namespace UE::UAF::Transformers
 							if (Transformer == nullptr)
 							{
 								// No transformer was found for this value type, retain the one with the largest weight
-								FAttributeSetMap* SetMapCopy;
+								FBoundValueMap* MapCopy;
 								if (LayerWeight >= 0.5f)
 								{
-									SetMapCopy = LayerMap->Duplicate(Output.GetAllocator());
+									MapCopy = LayerMap->Duplicate(Output.GetAllocator());
 								}
 								else
 								{
-									SetMapCopy = BaseMap->Duplicate(Output.GetAllocator());
+									MapCopy = BaseMap->Duplicate(Output.GetAllocator());
 								}
 
-								Output.AppendSetMap(SetMapCopy);
+								Output.AppendSetMap(MapCopy);
 							}
 							else
 							{
 								// Transform our matching pair
-								FAttributeSetMap* OutputSetMap = nullptr;
+								FBoundValueMap* OutputMap = nullptr;
 
 								// We cannot join our weights because their value type differs
 								const FAttributeMappingKey MappingKey = BaseMap->GetMappingKey().To(FloatValueType);
-								const FAttributeSetMap* PerValueWeightMap = PerValueLayerWeights.FindSetMap(MappingKey);
+								const FBoundValueMap* PerValueWeightMap = PerValueLayerWeights.FindSetMap(MappingKey);
 
-								FTransformSetMapFunc TypedTransformer = reinterpret_cast<FTransformSetMapFunc>(Transformer);
-								(*TypedTransformer)(BaseMap, LayerMap, PerValueWeightMap, LayerWeight, OutputSetMap, Output.GetAllocator());
+								FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
+								(*TypedTransformer)(BaseMap, LayerMap, PerValueWeightMap, LayerWeight, OutputMap, Output.GetAllocator());
 
-								checkf(OutputSetMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
-								checkf(OutputSetMap->GetAllocator() == Output.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
-								Output.AppendSetMap(OutputSetMap);
+								checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
+								checkf(OutputMap->GetAllocator() == Output.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
+								Output.AppendSetMap(OutputMap);
 							}
 						}
 					}
 				},
-				TransformerList->CreateSetMapTransformerIterator(),
+				TransformerList->CreateBoundValueMapTransformerIterator(),
 				Base.CreateConstSetMapIterator(),
 				LayerPtr->CreateConstSetMapIterator());
 
 			// Name/value maps
 			OuterJoinBy(
-				FAttributeValueTransformerListWithAttributeCollectionMapJoinOp(),
-				[LayerWeight, &Output](FRawTransformerFunc Transformer, const FAttributeMap* BaseMap, const FAttributeMap* LayerMap)
+				FValueTransformerListWithUnboundMapCollectionJoinOp(),
+				[LayerWeight, &Output](FRawTransformerFunc Transformer, const FUnboundValueMap* BaseMap, const FUnboundValueMap* LayerMap)
 				{
 					if (BaseMap == nullptr)
 					{
@@ -324,7 +324,7 @@ namespace UE::UAF::Transformers
 							if (Transformer == nullptr)
 							{
 								// No transformer was found for this value type, retain the one with the largest weight
-								FAttributeMap* MapCopy;
+								FUnboundValueMap* MapCopy;
 								if (LayerWeight >= 0.5f)
 								{
 									MapCopy = LayerMap->Duplicate(Output.GetAllocator());
@@ -339,9 +339,9 @@ namespace UE::UAF::Transformers
 							else
 							{
 								// Transform our matching pair in place
-								FAttributeMap* OutputMap = nullptr;
+								FUnboundValueMap* OutputMap = nullptr;
 
-								FTransformMapFunc TypedTransformer = reinterpret_cast<FTransformMapFunc>(Transformer);
+								FTransformUnboundValueMapFunc TypedTransformer = reinterpret_cast<FTransformUnboundValueMapFunc>(Transformer);
 								(*TypedTransformer)(BaseMap, LayerMap, LayerWeight, OutputMap, Output.GetAllocator());
 
 								checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
@@ -351,7 +351,7 @@ namespace UE::UAF::Transformers
 						}
 					}
 				},
-				TransformerList->CreateMapTransformerIterator(),
+				TransformerList->CreateUnboundValueMapTransformerIterator(),
 				Base.CreateConstMapIterator(),
 				LayerPtr->CreateConstMapIterator());
 		}
@@ -359,17 +359,17 @@ namespace UE::UAF::Transformers
 
 	namespace Private
 	{
-		void FLayer_BoneTransformAttribute::TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Layer, const FAttributeSetMap* PerValueWeights, float DefaultLayerWeight, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator)
+		void FLayer_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			if (OutputSetMap == nullptr)
+			if (OutputMap == nullptr)
 			{
-				const FAttributeSetMap::FConstructArgs Args(Base->GetTypedSet(), Base->GetValueType(), OutputAllocator);
-				OutputSetMap = MakeAttributeSetMap<FBoneTransformAnimationAttribute>(Args);
+				const FBoundValueMap::FConstructArgs Args(Base->GetTypedSet(), Base->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == OutputSetMap->GetTypedSet());
-			check(Base->Num() == OutputSetMap->Num());
+			check(Base->GetTypedSet() == OutputMap->GetTypedSet());
+			check(Base->Num() == OutputMap->Num());
 
 			// Our per-value weights should have the same shape as our base
 			check(PerValueWeights == nullptr || Base->GetTypedSet() == PerValueWeights->GetTypedSet());
@@ -379,10 +379,10 @@ namespace UE::UAF::Transformers
 			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
 			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
 
-			const TAttributeSetMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
-			const TAttributeSetMap<FBoneTransformAnimationAttribute>* LayerBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Layer);
-			const TAttributeSetMap<FFloatAnimationAttribute>* PerValueWeightFloats = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
-			TAttributeSetMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputSetMap);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* LayerBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Layer);
+			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightFloats = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
+			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(OutputMap);
 
 			// Use an outer join over our base, layer, and weights
 			// If a value is in the base but not the layer, use the base value
@@ -421,17 +421,17 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		void FLayer_BoneTransformAttribute::TransformMap(const FAttributeMap* Base, const FAttributeMap* Layer, float LayerWeight, FAttributeMap*& OutputMap, FReallocFun OutputAllocator)
+		void FLayer_BoneTransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Layer, float LayerWeight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
 			check(OutputMap == nullptr);
 
-			const TAttributeMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
-			const TAttributeMap<FBoneTransformAnimationAttribute>* LayerBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Layer);
+			const TUnboundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
+			const TUnboundValueMap<FBoneTransformAnimationAttribute>* LayerBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Layer);
 
-			TAttributeMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = MakeAttributeMap<FBoneTransformAnimationAttribute>(OutputAllocator);
+			TUnboundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = MakeUnboundValueMap<FBoneTransformAnimationAttribute>(OutputAllocator);
 
 			OuterJoinBy(
-				FAttributeMapJoinOp(),
+				FUnboundValueMapJoinOp(),
 				[LayerWeight, OutputBoneTransforms](FName Name, const FBoneTransformAnimationAttribute* BaseValue, const FBoneTransformAnimationAttribute* LayerValue)
 				{
 					// Mismatched pairs are ignored
@@ -449,17 +449,17 @@ namespace UE::UAF::Transformers
 			OutputMap = OutputBoneTransforms;
 		}
 
-		void FLayer_FloatAttribute::TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Layer, const FAttributeSetMap* PerValueWeights, float DefaultLayerWeight, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator)
+		void FLayer_FloatAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
-			if (OutputSetMap == nullptr)
+			if (OutputMap == nullptr)
 			{
-				const FAttributeSetMap::FConstructArgs Args(Base->GetTypedSet(), Base->GetValueType(), OutputAllocator);
-				OutputSetMap = MakeAttributeSetMap<FFloatAnimationAttribute>(Args);
+				const FBoundValueMap::FConstructArgs Args(Base->GetTypedSet(), Base->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FFloatAnimationAttribute>(Args);
 			}
 
 			// Our output should have the same shape as our base
-			check(Base->GetTypedSet() == OutputSetMap->GetTypedSet());
-			check(Base->Num() == OutputSetMap->Num());
+			check(Base->GetTypedSet() == OutputMap->GetTypedSet());
+			check(Base->Num() == OutputMap->Num());
 
 			// Our per-value weights should have the same shape as our base
 			check(PerValueWeights == nullptr || Base->GetTypedSet() == PerValueWeights->GetTypedSet());
@@ -469,10 +469,10 @@ namespace UE::UAF::Transformers
 			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
 			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
 
-			const TAttributeSetMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
-			const TAttributeSetMap<FFloatAnimationAttribute>* LayerFloats = CastChecked<FFloatAnimationAttribute>(Layer);
-			const TAttributeSetMap<FFloatAnimationAttribute>* PerValueWeightFloats = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
-			TAttributeSetMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(OutputSetMap);
+			const TBoundValueMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
+			const TBoundValueMap<FFloatAnimationAttribute>* LayerFloats = CastChecked<FFloatAnimationAttribute>(Layer);
+			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightFloats = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
+			TBoundValueMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(OutputMap);
 
 			// Use an outer join over our base, layer, and weights
 			// If a value is in the base but not the layer, use the base value
@@ -512,17 +512,17 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		void FLayer_FloatAttribute::TransformMap(const FAttributeMap* Base, const FAttributeMap* Layer, float LayerWeight, FAttributeMap*& OutputMap, FReallocFun OutputAllocator)
+		void FLayer_FloatAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Layer, float LayerWeight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
 		{
 			check(OutputMap == nullptr);
 
-			const TAttributeMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
-			const TAttributeMap<FFloatAnimationAttribute>* LayerFloats = CastChecked<FFloatAnimationAttribute>(Layer);
+			const TUnboundValueMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
+			const TUnboundValueMap<FFloatAnimationAttribute>* LayerFloats = CastChecked<FFloatAnimationAttribute>(Layer);
 
-			TAttributeMap<FFloatAnimationAttribute>* OutputFloats = MakeAttributeMap<FFloatAnimationAttribute>(OutputAllocator);
+			TUnboundValueMap<FFloatAnimationAttribute>* OutputFloats = MakeUnboundValueMap<FFloatAnimationAttribute>(OutputAllocator);
 
 			OuterJoinBy(
-				FAttributeMapJoinOp(),
+				FUnboundValueMapJoinOp(),
 				[LayerWeight, OutputFloats](FName Name, const FFloatAnimationAttribute* BaseValue, const FFloatAnimationAttribute* LayerValue)
 				{
 					// Mismatched pairs are ignored

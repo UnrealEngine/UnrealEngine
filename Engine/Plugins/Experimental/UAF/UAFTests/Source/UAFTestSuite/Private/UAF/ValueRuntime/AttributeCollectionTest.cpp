@@ -14,14 +14,14 @@
 #include "UAF/Attributes/AttributeBindingData.h"
 #include "UAF/Attributes/EngineAttributes.h"
 #include "UAF/ValueRuntime/AttributeCollection.h"
-#include "UAF/ValueRuntime/AttributeSetMap.h"
+#include "UAF/ValueRuntime/BoundValueMap.h"
 #include "UAF/ValueRuntime/IteratorTestUtils.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
 
 namespace UE::UAF::Tests
 {
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAttributeCollectionTest, "Animation.UAF.Attributes.AttributeCollection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAttributeCollectionTest, "Animation.UAF.ValueRuntime.AttributeCollection", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	bool FAttributeCollectionTest::RunTest(const FString& InParameters)
 	{
@@ -96,11 +96,11 @@ namespace UE::UAF::Tests
 			AddErrorIfFalse(Collection.GetNamedSet() == FullBodySet, TEXT("Unexpected named set"));
 
 			FAttributeMappingKey FloatToFloatKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute, FFloatAnimationAttribute>();
-			TAttributeSetMap<FFloatAnimationAttribute>* FloatToFloatMap = Collection.AddSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
+			TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMap = Collection.AddSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
 			UE_RETURN_ON_ERROR(FloatToFloatMap != nullptr, TEXT("Float->Float map should be valid"));
 
 			FAttributeMappingKey FloatToIntegerKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute, FIntegerAnimationAttribute>();
-			TAttributeSetMap<FIntegerAnimationAttribute>* FloatToIntegerMap = MakeAttributeSetMap<FIntegerAnimationAttribute>(FAttributeSetMap::FConstructArgs(FullBodySet->FindTypedSet<FFloatAnimationAttribute>(), FIntegerAnimationAttribute::StaticStruct(), Collection.GetAllocator()));
+			TBoundValueMap<FIntegerAnimationAttribute>* FloatToIntegerMap = MakeBoundValueMap<FIntegerAnimationAttribute>(FBoundValueMap::FConstructArgs(FullBodySet->FindTypedSet<FFloatAnimationAttribute>(), FIntegerAnimationAttribute::StaticStruct(), Collection.GetAllocator()));
 			UE_RETURN_ON_ERROR(FloatToIntegerMap != nullptr, TEXT("Float->Integer map should be valid"));
 			bool bAdded = Collection.AddSetMap(FloatToIntegerMap);
 			UE_RETURN_ON_ERROR(bAdded, TEXT("Float->Integer map should be added"));
@@ -110,24 +110,24 @@ namespace UE::UAF::Tests
 			AddErrorIfFalse(!bAdded, TEXT("Float->Integer map should not be added"));
 
 			FAttributeMappingKey FloatToStringKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute, FStringAnimationAttribute>();
-			TAttributeSetMap<FStringAnimationAttribute>* FloatToStringMap = Collection.AddSetMap<FStringAnimationAttribute>(FloatToStringKey);
+			TBoundValueMap<FStringAnimationAttribute>* FloatToStringMap = Collection.AddSetMap<FStringAnimationAttribute>(FloatToStringKey);
 			UE_RETURN_ON_ERROR(FloatToStringMap != nullptr, TEXT("Float->String map should be valid"));
 
 			FAttributeMappingKey TransformToTransformKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FBoneTransformAnimationAttribute>();
-			TAttributeSetMap<FBoneTransformAnimationAttribute>* TransformToTransformMap = Collection.AddSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
+			TBoundValueMap<FBoneTransformAnimationAttribute>* TransformToTransformMap = Collection.AddSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
 			UE_RETURN_ON_ERROR(TransformToTransformMap != nullptr, TEXT("Transform->Transform map should be valid"));
 
 			FAttributeMappingKey TransformToFloatKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute, FFloatAnimationAttribute>();
-			TAttributeSetMap<FFloatAnimationAttribute>* TransformToFloatMap = Cast<FFloatAnimationAttribute>(Collection.AddSetMap(TransformToFloatKey));
+			TBoundValueMap<FFloatAnimationAttribute>* TransformToFloatMap = Cast<FFloatAnimationAttribute>(Collection.AddSetMap(TransformToFloatKey));
 			UE_RETURN_ON_ERROR(TransformToFloatMap != nullptr, TEXT("Transform->Bone map should be valid"));
 
-			TAttributeMap<FFloatAnimationAttribute>* FloatMap = Collection.AddMap<FFloatAnimationAttribute>();
+			TUnboundValueMap<FFloatAnimationAttribute>* FloatMap = Collection.AddMap<FFloatAnimationAttribute>();
 			UE_RETURN_ON_ERROR(FloatMap != nullptr, TEXT("Float map should be valid"));
 
-			TAttributeMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(Collection.AddMap(FBoneTransformAnimationAttribute::StaticStruct()));
+			TUnboundValueMap<FBoneTransformAnimationAttribute>* BoneMap = Cast<FBoneTransformAnimationAttribute>(Collection.AddMap(FBoneTransformAnimationAttribute::StaticStruct()));
 			UE_RETURN_ON_ERROR(BoneMap != nullptr, TEXT("Bone map should be valid"));
 
-			TAttributeMap<FIntegerAnimationAttribute>* IntMap = MakeAttributeMap<FIntegerAnimationAttribute>(Collection.GetAllocator());
+			TUnboundValueMap<FIntegerAnimationAttribute>* IntMap = MakeUnboundValueMap<FIntegerAnimationAttribute>(Collection.GetAllocator());
 			UE_RETURN_ON_ERROR(IntMap != nullptr, TEXT("Integer map should be valid"));
 			bAdded = Collection.AddMap(IntMap);
 			UE_RETURN_ON_ERROR(bAdded, TEXT("Integer map should be added"));
@@ -212,14 +212,14 @@ namespace UE::UAF::Tests
 
 				for (auto It = Collection.CreateConstSetMapIterator(); It; ++It)
 				{
-					FAttributeSetMap* SetMapCopy = It.GetMap()->Duplicate(CollectionCopy.GetAllocator());
+					FBoundValueMap* SetMapCopy = It.GetMap()->Duplicate(CollectionCopy.GetAllocator());
 					const bool bAppended = CollectionCopy.AppendSetMap(SetMapCopy);
 					AddErrorIfFalse(bAppended, TEXT("Set map should be appended"));
 				}
 
 				for (auto It = Collection.CreateConstMapIterator(); It; ++It)
 				{
-					FAttributeMap* MapCopy = It.GetMap()->Duplicate(CollectionCopy.GetAllocator());
+					FUnboundValueMap* MapCopy = It.GetMap()->Duplicate(CollectionCopy.GetAllocator());
 					const bool bAppended = CollectionCopy.AppendMap(MapCopy);
 					AddErrorIfFalse(bAppended, TEXT("Map should be appended"));
 				}
@@ -228,25 +228,25 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(CollectionCopy.NumSetMaps() == Collection.NumSetMaps(), TEXT("Unexpected set map count"));
 				AddErrorIfFalse(CollectionCopy.NumMaps() == Collection.NumMaps(), TEXT("Unexpected map count"));
 
-				TAttributeSetMap<FFloatAnimationAttribute>* FloatToFloatMapCopy = CollectionCopy.FindSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
+				TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMapCopy = CollectionCopy.FindSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
 				UE_RETURN_ON_ERROR(FloatToFloatMapCopy != nullptr, TEXT("Float->Float map should be valid"));
 
-				TAttributeSetMap<FIntegerAnimationAttribute>* FloatToIntegerMapCopy = CollectionCopy.FindSetMap<FIntegerAnimationAttribute>(FloatToIntegerKey);
+				TBoundValueMap<FIntegerAnimationAttribute>* FloatToIntegerMapCopy = CollectionCopy.FindSetMap<FIntegerAnimationAttribute>(FloatToIntegerKey);
 				UE_RETURN_ON_ERROR(FloatToIntegerMapCopy != nullptr, TEXT("Float->Integer map should be valid"));
 
-				TAttributeSetMap<FStringAnimationAttribute>* FloatToStringMapCopy = CollectionCopy.FindSetMap<FStringAnimationAttribute>(FloatToStringKey);
+				TBoundValueMap<FStringAnimationAttribute>* FloatToStringMapCopy = CollectionCopy.FindSetMap<FStringAnimationAttribute>(FloatToStringKey);
 				UE_RETURN_ON_ERROR(FloatToStringMapCopy != nullptr, TEXT("Float->String map should be valid"));
 
-				TAttributeSetMap<FBoneTransformAnimationAttribute>* TransformToTransformMapCopy = CollectionCopy.FindSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
+				TBoundValueMap<FBoneTransformAnimationAttribute>* TransformToTransformMapCopy = CollectionCopy.FindSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
 				UE_RETURN_ON_ERROR(TransformToTransformMapCopy != nullptr, TEXT("Transform->Transform map should be valid"));
 
-				TAttributeSetMap<FFloatAnimationAttribute>* TransformToFloatMapCopy = Cast<FFloatAnimationAttribute>(CollectionCopy.FindSetMap(TransformToFloatKey));
+				TBoundValueMap<FFloatAnimationAttribute>* TransformToFloatMapCopy = Cast<FFloatAnimationAttribute>(CollectionCopy.FindSetMap(TransformToFloatKey));
 				UE_RETURN_ON_ERROR(TransformToFloatMapCopy != nullptr, TEXT("Transform->Bone map should be valid"));
 
-				TAttributeMap<FFloatAnimationAttribute>* FloatMapCopy = CollectionCopy.FindMap<FFloatAnimationAttribute>();
+				TUnboundValueMap<FFloatAnimationAttribute>* FloatMapCopy = CollectionCopy.FindMap<FFloatAnimationAttribute>();
 				UE_RETURN_ON_ERROR(FloatMapCopy != nullptr, TEXT("Float map should be valid"));
 
-				TAttributeMap<FBoneTransformAnimationAttribute>* BoneMapCopy = Cast<FBoneTransformAnimationAttribute>(CollectionCopy.FindMap(FBoneTransformAnimationAttribute::StaticStruct()));
+				TUnboundValueMap<FBoneTransformAnimationAttribute>* BoneMapCopy = Cast<FBoneTransformAnimationAttribute>(CollectionCopy.FindMap(FBoneTransformAnimationAttribute::StaticStruct()));
 				UE_RETURN_ON_ERROR(BoneMapCopy != nullptr, TEXT("Bone map should be valid"));
 
 				AddErrorIfFalse(FloatToFloatMap != FloatToFloatMapCopy, TEXT("Set map instances should be duplicated"));
@@ -272,25 +272,25 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(CollectionCopy.NumSetMaps() == Collection.NumSetMaps(), TEXT("Unexpected set map count"));
 				AddErrorIfFalse(CollectionCopy.NumMaps() == Collection.NumMaps(), TEXT("Unexpected map count"));
 
-				TAttributeSetMap<FFloatAnimationAttribute>* FloatToFloatMapCopy = CollectionCopy.FindSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
+				TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMapCopy = CollectionCopy.FindSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
 				UE_RETURN_ON_ERROR(FloatToFloatMapCopy != nullptr, TEXT("Float->Float map should be valid"));
 
-				TAttributeSetMap<FIntegerAnimationAttribute>* FloatToIntegerMapCopy = CollectionCopy.FindSetMap<FIntegerAnimationAttribute>(FloatToIntegerKey);
+				TBoundValueMap<FIntegerAnimationAttribute>* FloatToIntegerMapCopy = CollectionCopy.FindSetMap<FIntegerAnimationAttribute>(FloatToIntegerKey);
 				UE_RETURN_ON_ERROR(FloatToIntegerMapCopy != nullptr, TEXT("Float->Integer map should be valid"));
 
-				TAttributeSetMap<FStringAnimationAttribute>* FloatToStringMapCopy = CollectionCopy.FindSetMap<FStringAnimationAttribute>(FloatToStringKey);
+				TBoundValueMap<FStringAnimationAttribute>* FloatToStringMapCopy = CollectionCopy.FindSetMap<FStringAnimationAttribute>(FloatToStringKey);
 				UE_RETURN_ON_ERROR(FloatToStringMapCopy != nullptr, TEXT("Float->String map should be valid"));
 
-				TAttributeSetMap<FBoneTransformAnimationAttribute>* TransformToTransformMapCopy = CollectionCopy.FindSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
+				TBoundValueMap<FBoneTransformAnimationAttribute>* TransformToTransformMapCopy = CollectionCopy.FindSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
 				UE_RETURN_ON_ERROR(TransformToTransformMapCopy != nullptr, TEXT("Transform->Transform map should be valid"));
 
-				TAttributeSetMap<FFloatAnimationAttribute>* TransformToFloatMapCopy = Cast<FFloatAnimationAttribute>(CollectionCopy.FindSetMap(TransformToFloatKey));
+				TBoundValueMap<FFloatAnimationAttribute>* TransformToFloatMapCopy = Cast<FFloatAnimationAttribute>(CollectionCopy.FindSetMap(TransformToFloatKey));
 				UE_RETURN_ON_ERROR(TransformToFloatMapCopy != nullptr, TEXT("Transform->Bone map should be valid"));
 
-				TAttributeMap<FFloatAnimationAttribute>* FloatMapCopy = CollectionCopy.FindMap<FFloatAnimationAttribute>();
+				TUnboundValueMap<FFloatAnimationAttribute>* FloatMapCopy = CollectionCopy.FindMap<FFloatAnimationAttribute>();
 				UE_RETURN_ON_ERROR(FloatMapCopy != nullptr, TEXT("Float map should be valid"));
 
-				TAttributeMap<FBoneTransformAnimationAttribute>* BoneMapCopy = Cast<FBoneTransformAnimationAttribute>(CollectionCopy.FindMap(FBoneTransformAnimationAttribute::StaticStruct()));
+				TUnboundValueMap<FBoneTransformAnimationAttribute>* BoneMapCopy = Cast<FBoneTransformAnimationAttribute>(CollectionCopy.FindMap(FBoneTransformAnimationAttribute::StaticStruct()));
 				UE_RETURN_ON_ERROR(BoneMapCopy != nullptr, TEXT("Bone map should be valid"));
 
 				AddErrorIfFalse(FloatToFloatMap != FloatToFloatMapCopy, TEXT("Set map instances should be duplicated"));
@@ -316,25 +316,25 @@ namespace UE::UAF::Tests
 					AddErrorIfFalse(CollectionMoved.NumSetMaps() == Collection.NumSetMaps(), TEXT("Unexpected set map count"));
 					AddErrorIfFalse(CollectionMoved.NumMaps() == Collection.NumMaps(), TEXT("Unexpected map count"));
 
-					TAttributeSetMap<FFloatAnimationAttribute>* FloatToFloatMapMoved = CollectionMoved.FindSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
+					TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMapMoved = CollectionMoved.FindSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
 					UE_RETURN_ON_ERROR(FloatToFloatMapMoved != nullptr, TEXT("Float->Float map should be valid"));
 
-					TAttributeSetMap<FIntegerAnimationAttribute>* FloatToIntegerMapMoved = CollectionMoved.FindSetMap<FIntegerAnimationAttribute>(FloatToIntegerKey);
+					TBoundValueMap<FIntegerAnimationAttribute>* FloatToIntegerMapMoved = CollectionMoved.FindSetMap<FIntegerAnimationAttribute>(FloatToIntegerKey);
 					UE_RETURN_ON_ERROR(FloatToIntegerMapMoved != nullptr, TEXT("Float->Integer map should be valid"));
 
-					TAttributeSetMap<FStringAnimationAttribute>* FloatToStringMapMoved = CollectionMoved.FindSetMap<FStringAnimationAttribute>(FloatToStringKey);
+					TBoundValueMap<FStringAnimationAttribute>* FloatToStringMapMoved = CollectionMoved.FindSetMap<FStringAnimationAttribute>(FloatToStringKey);
 					UE_RETURN_ON_ERROR(FloatToStringMapMoved != nullptr, TEXT("Float->String map should be valid"));
 
-					TAttributeSetMap<FBoneTransformAnimationAttribute>* TransformToTransformMapMoved = CollectionMoved.FindSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
+					TBoundValueMap<FBoneTransformAnimationAttribute>* TransformToTransformMapMoved = CollectionMoved.FindSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
 					UE_RETURN_ON_ERROR(TransformToTransformMapMoved != nullptr, TEXT("Transform->Transform map should be valid"));
 
-					TAttributeSetMap<FFloatAnimationAttribute>* TransformToFloatMapMoved = Cast<FFloatAnimationAttribute>(CollectionMoved.FindSetMap(TransformToFloatKey));
+					TBoundValueMap<FFloatAnimationAttribute>* TransformToFloatMapMoved = Cast<FFloatAnimationAttribute>(CollectionMoved.FindSetMap(TransformToFloatKey));
 					UE_RETURN_ON_ERROR(TransformToFloatMapMoved != nullptr, TEXT("Transform->Bone map should be valid"));
 
-					TAttributeMap<FFloatAnimationAttribute>* FloatMapMoved = CollectionMoved.FindMap<FFloatAnimationAttribute>();
+					TUnboundValueMap<FFloatAnimationAttribute>* FloatMapMoved = CollectionMoved.FindMap<FFloatAnimationAttribute>();
 					UE_RETURN_ON_ERROR(FloatMapMoved != nullptr, TEXT("Float map should be valid"));
 
-					TAttributeMap<FBoneTransformAnimationAttribute>* BoneMapMoved = Cast<FBoneTransformAnimationAttribute>(CollectionMoved.FindMap(FBoneTransformAnimationAttribute::StaticStruct()));
+					TUnboundValueMap<FBoneTransformAnimationAttribute>* BoneMapMoved = Cast<FBoneTransformAnimationAttribute>(CollectionMoved.FindMap(FBoneTransformAnimationAttribute::StaticStruct()));
 					UE_RETURN_ON_ERROR(BoneMapMoved != nullptr, TEXT("Bone map should be valid"));
 
 					AddErrorIfFalse(FloatToFloatMapMoved == FloatToFloatMapCopy, TEXT("Set map instances should be moved"));
@@ -356,25 +356,25 @@ namespace UE::UAF::Tests
 				AddErrorIfFalse(CollectionCopy.NumSetMaps() == Collection.NumSetMaps(), TEXT("Unexpected set map count"));
 				AddErrorIfFalse(CollectionCopy.NumMaps() == Collection.NumMaps(), TEXT("Unexpected map count"));
 
-				TAttributeSetMap<FFloatAnimationAttribute>* FloatToFloatMapCopy = CollectionCopy.FindSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
+				TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMapCopy = CollectionCopy.FindSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
 				UE_RETURN_ON_ERROR(FloatToFloatMapCopy != nullptr, TEXT("Float->Float map should be valid"));
 
-				TAttributeSetMap<FIntegerAnimationAttribute>* FloatToIntegerMapCopy = CollectionCopy.FindSetMap<FIntegerAnimationAttribute>(FloatToIntegerKey);
+				TBoundValueMap<FIntegerAnimationAttribute>* FloatToIntegerMapCopy = CollectionCopy.FindSetMap<FIntegerAnimationAttribute>(FloatToIntegerKey);
 				UE_RETURN_ON_ERROR(FloatToIntegerMapCopy != nullptr, TEXT("Float->Integer map should be valid"));
 
-				TAttributeSetMap<FStringAnimationAttribute>* FloatToStringMapCopy = CollectionCopy.FindSetMap<FStringAnimationAttribute>(FloatToStringKey);
+				TBoundValueMap<FStringAnimationAttribute>* FloatToStringMapCopy = CollectionCopy.FindSetMap<FStringAnimationAttribute>(FloatToStringKey);
 				UE_RETURN_ON_ERROR(FloatToStringMapCopy != nullptr, TEXT("Float->String map should be valid"));
 
-				TAttributeSetMap<FBoneTransformAnimationAttribute>* TransformToTransformMapCopy = CollectionCopy.FindSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
+				TBoundValueMap<FBoneTransformAnimationAttribute>* TransformToTransformMapCopy = CollectionCopy.FindSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
 				UE_RETURN_ON_ERROR(TransformToTransformMapCopy != nullptr, TEXT("Transform->Transform map should be valid"));
 
-				TAttributeSetMap<FFloatAnimationAttribute>* TransformToFloatMapCopy = Cast<FFloatAnimationAttribute>(CollectionCopy.FindSetMap(TransformToFloatKey));
+				TBoundValueMap<FFloatAnimationAttribute>* TransformToFloatMapCopy = Cast<FFloatAnimationAttribute>(CollectionCopy.FindSetMap(TransformToFloatKey));
 				UE_RETURN_ON_ERROR(TransformToFloatMapCopy != nullptr, TEXT("Transform->Bone map should be valid"));
 
-				TAttributeMap<FFloatAnimationAttribute>* FloatMapCopy = CollectionCopy.FindMap<FFloatAnimationAttribute>();
+				TUnboundValueMap<FFloatAnimationAttribute>* FloatMapCopy = CollectionCopy.FindMap<FFloatAnimationAttribute>();
 				UE_RETURN_ON_ERROR(FloatMapCopy != nullptr, TEXT("Float map should be valid"));
 
-				TAttributeMap<FBoneTransformAnimationAttribute>* BoneMapCopy = Cast<FBoneTransformAnimationAttribute>(CollectionCopy.FindMap(FBoneTransformAnimationAttribute::StaticStruct()));
+				TUnboundValueMap<FBoneTransformAnimationAttribute>* BoneMapCopy = Cast<FBoneTransformAnimationAttribute>(CollectionCopy.FindMap(FBoneTransformAnimationAttribute::StaticStruct()));
 				UE_RETURN_ON_ERROR(BoneMapCopy != nullptr, TEXT("Bone map should be valid"));
 
 				AddErrorIfFalse(FloatToFloatMap != FloatToFloatMapCopy, TEXT("Set map instances should be duplicated"));
@@ -401,25 +401,25 @@ namespace UE::UAF::Tests
 					AddErrorIfFalse(CollectionMoved.NumSetMaps() == Collection.NumSetMaps(), TEXT("Unexpected set map count"));
 					AddErrorIfFalse(CollectionMoved.NumMaps() == Collection.NumMaps(), TEXT("Unexpected map count"));
 
-					TAttributeSetMap<FFloatAnimationAttribute>* FloatToFloatMapMoved = CollectionMoved.FindSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
+					TBoundValueMap<FFloatAnimationAttribute>* FloatToFloatMapMoved = CollectionMoved.FindSetMap<FFloatAnimationAttribute>(FloatToFloatKey);
 					UE_RETURN_ON_ERROR(FloatToFloatMapMoved != nullptr, TEXT("Float->Float map should be valid"));
 
-					TAttributeSetMap<FIntegerAnimationAttribute>* FloatToIntegerMapMoved = CollectionMoved.FindSetMap<FIntegerAnimationAttribute>(FloatToIntegerKey);
+					TBoundValueMap<FIntegerAnimationAttribute>* FloatToIntegerMapMoved = CollectionMoved.FindSetMap<FIntegerAnimationAttribute>(FloatToIntegerKey);
 					UE_RETURN_ON_ERROR(FloatToIntegerMapMoved != nullptr, TEXT("Float->Integer map should be valid"));
 
-					TAttributeSetMap<FStringAnimationAttribute>* FloatToStringMapMoved = CollectionMoved.FindSetMap<FStringAnimationAttribute>(FloatToStringKey);
+					TBoundValueMap<FStringAnimationAttribute>* FloatToStringMapMoved = CollectionMoved.FindSetMap<FStringAnimationAttribute>(FloatToStringKey);
 					UE_RETURN_ON_ERROR(FloatToStringMapMoved != nullptr, TEXT("Float->String map should be valid"));
 
-					TAttributeSetMap<FBoneTransformAnimationAttribute>* TransformToTransformMapMoved = CollectionMoved.FindSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
+					TBoundValueMap<FBoneTransformAnimationAttribute>* TransformToTransformMapMoved = CollectionMoved.FindSetMap<FBoneTransformAnimationAttribute>(TransformToTransformKey);
 					UE_RETURN_ON_ERROR(TransformToTransformMapMoved != nullptr, TEXT("Transform->Transform map should be valid"));
 
-					TAttributeSetMap<FFloatAnimationAttribute>* TransformToFloatMapMoved = Cast<FFloatAnimationAttribute>(CollectionMoved.FindSetMap(TransformToFloatKey));
+					TBoundValueMap<FFloatAnimationAttribute>* TransformToFloatMapMoved = Cast<FFloatAnimationAttribute>(CollectionMoved.FindSetMap(TransformToFloatKey));
 					UE_RETURN_ON_ERROR(TransformToFloatMapMoved != nullptr, TEXT("Transform->Bone map should be valid"));
 
-					TAttributeMap<FFloatAnimationAttribute>* FloatMapMoved = CollectionMoved.FindMap<FFloatAnimationAttribute>();
+					TUnboundValueMap<FFloatAnimationAttribute>* FloatMapMoved = CollectionMoved.FindMap<FFloatAnimationAttribute>();
 					UE_RETURN_ON_ERROR(FloatMapMoved != nullptr, TEXT("Float map should be valid"));
 
-					TAttributeMap<FBoneTransformAnimationAttribute>* BoneMapMoved = Cast<FBoneTransformAnimationAttribute>(CollectionMoved.FindMap(FBoneTransformAnimationAttribute::StaticStruct()));
+					TUnboundValueMap<FBoneTransformAnimationAttribute>* BoneMapMoved = Cast<FBoneTransformAnimationAttribute>(CollectionMoved.FindMap(FBoneTransformAnimationAttribute::StaticStruct()));
 					UE_RETURN_ON_ERROR(BoneMapMoved != nullptr, TEXT("Bone map should be valid"));
 
 					AddErrorIfFalse(FloatToFloatMapMoved == FloatToFloatMapCopy, TEXT("Set map instances should be moved"));

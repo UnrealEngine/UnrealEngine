@@ -16,16 +16,16 @@ namespace UE::UAF::Transformers
 {
 	// Attribute value transformer to sanitize values
 	// This can be used to normalize rotations and other like values as well as check for NaN/Inf values
-	struct FSanitize final : public FAttributeValueTransformer
+	struct FSanitize final : public FValueTransformer
 	{
 		static UE_API FName TransformerName;
 
-		using FTransformSetMapFunc = void (*)(FAttributeSetMap* SetMap);
-		using FTransformMapFunc = void (*)(FAttributeMap* Map);
+		using FTransformBoundValueMapFunc = void (*)(FBoundValueMap* Map);
+		using FTransformUnboundValueMapFunc = void (*)(FUnboundValueMap* Map);
 
 		// Sanitize attribute values
 		// This can be used to normalize rotations (and other like values) as well as check for NaN/Inf values
-		static UE_API void Apply(const FAttributeValueTransformerMapPtr& TransformerMap, FAttributeCollection& Collection);
+		static UE_API void Apply(const FValueTransformerMapPtr& TransformerMap, FAttributeCollection& Collection);
 	};
 
 	//////////////////////////////////////////////////////////////////////////
@@ -39,8 +39,8 @@ namespace UE::UAF::Transformers
 			using TransformerType = FSanitize;
 			using ValueType = FBoneTransformAnimationAttribute;
 
-			static void TransformSetMap(FAttributeSetMap* SetMap);
-			static void TransformMap(FAttributeMap* Map);
+			static void TransformBoundValueMap(FBoundValueMap* Map);
+			static void TransformUnboundValueMap(FUnboundValueMap* Map);
 		};
 
 #if UE_UAF_VALIDATE_MAPPED_VALUES
@@ -50,8 +50,8 @@ namespace UE::UAF::Transformers
 			using TransformerType = FSanitize;
 			using ValueType = FFloatAnimationAttribute;
 
-			static void TransformSetMap(FAttributeSetMap* SetMap);
-			static void TransformMap(FAttributeMap* Map);
+			static void TransformBoundValueMap(FBoundValueMap* Map);
+			static void TransformUnboundValueMap(FUnboundValueMap* Map);
 		};
 #endif
 	}

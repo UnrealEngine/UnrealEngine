@@ -11,7 +11,7 @@ namespace UE::UAF::Transformers
 	FName FApplyAdditiveSpace::TransformerName = TEXT("UAF::Transformers::ApplyAdditive");
 
 	void FMakeAdditiveSpace::Apply(
-		const FAttributeValueTransformerMapPtr& TransformerMap,
+		const FValueTransformerMapPtr& TransformerMap,
 		const FAttributeCollection& Base,
 		const FAttributeCollection& Input,
 		FAttributeCollection& AdditiveOutput)
@@ -21,7 +21,7 @@ namespace UE::UAF::Transformers
 		checkf(&Base != &AdditiveOutput, TEXT("Cannot output to the Base collection when making an additive space collection"));
 		checkf(&Input != &AdditiveOutput, TEXT("Cannot output to the Input collection when making an additive space collection"));
 
-		const FAttributeValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
+		const FValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
 		if (TransformerList == nullptr)
 		{
 			// No transformer implementations have been registered
@@ -39,10 +39,10 @@ namespace UE::UAF::Transformers
 		AdditiveOutput.Reset(Input.GetNamedSet());
 		AdditiveOutput.SetValueSpace(OutputSpace);
 
-		// Set maps
+		// Bound value maps
 		OuterJoinBy(
-			FAttributeValueTransformerListWithAttributeCollectionSetMapJoinOp(),
-			[&AdditiveOutput](FRawTransformerFunc Transformer, const FAttributeSetMap* BaseMap, const FAttributeSetMap* InputMap)
+			FValueTransformerListWithBoundMapCollectionJoinOp(),
+			[&AdditiveOutput](FRawTransformerFunc Transformer, const FBoundValueMap* BaseMap, const FBoundValueMap* InputMap)
 			{
 				if (InputMap == nullptr)
 				{
@@ -53,30 +53,29 @@ namespace UE::UAF::Transformers
 				if (Transformer == nullptr)
 				{
 					// No transformer was found for this value type, retain the input as-is
-					FAttributeSetMap* SetMapCopy = InputMap->Duplicate(AdditiveOutput.GetAllocator());
-					AdditiveOutput.AppendSetMap(SetMapCopy);
+					AdditiveOutput.AppendSetMap(InputMap->Duplicate(AdditiveOutput.GetAllocator()));
 					return;
 				}
 
 				// Transform our matching pair, note that the base map might be missing
 				// If it is missing, transformer specializations should use a default value
-				FAttributeSetMap* OutputSetMap = nullptr;
+				FBoundValueMap* OutputMap = nullptr;
 
-				FTransformSetMapFunc TypedTransformer = reinterpret_cast<FTransformSetMapFunc>(Transformer);
-				(*TypedTransformer)(BaseMap, InputMap, OutputSetMap, AdditiveOutput.GetAllocator());
+				FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
+				(*TypedTransformer)(BaseMap, InputMap, OutputMap, AdditiveOutput.GetAllocator());
 
-				checkf(OutputSetMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
-				checkf(OutputSetMap->GetAllocator() == AdditiveOutput.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
-				AdditiveOutput.AppendSetMap(OutputSetMap);
+				checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
+				checkf(OutputMap->GetAllocator() == AdditiveOutput.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
+				AdditiveOutput.AppendSetMap(OutputMap);
 			},
-			TransformerList->CreateSetMapTransformerIterator(),
+			TransformerList->CreateBoundValueMapTransformerIterator(),
 			Base.CreateConstSetMapIterator(),
 			Input.CreateConstSetMapIterator());
 
 		// Name/value maps
 		OuterJoinBy(
-			FAttributeValueTransformerListWithAttributeCollectionMapJoinOp(),
-			[&AdditiveOutput](FRawTransformerFunc Transformer, const FAttributeMap* BaseMap, const FAttributeMap* InputMap)
+			FValueTransformerListWithUnboundMapCollectionJoinOp(),
+			[&AdditiveOutput](FRawTransformerFunc Transformer, const FUnboundValueMap* BaseMap, const FUnboundValueMap* InputMap)
 			{
 				if (InputMap == nullptr)
 				{
@@ -87,29 +86,29 @@ namespace UE::UAF::Transformers
 				if (Transformer == nullptr)
 				{
 					// No transformer was found for this value type, retain the input as-is
-					FAttributeMap* MapCopy = InputMap->Duplicate(AdditiveOutput.GetAllocator());
+					FUnboundValueMap* MapCopy = InputMap->Duplicate(AdditiveOutput.GetAllocator());
 					AdditiveOutput.AppendMap(MapCopy);
 					return;
 				}
 
 				// Transform our matching pair, note that the base map might be missing
 				// If it is missing, transformer specializations should use a default value
-				FAttributeMap* OutputMap = nullptr;
+				FUnboundValueMap* OutputMap = nullptr;
 
-				FTransformMapFunc TypedTransformer = reinterpret_cast<FTransformMapFunc>(Transformer);
+				FTransformUnboundValueMapFunc TypedTransformer = reinterpret_cast<FTransformUnboundValueMapFunc>(Transformer);
 				(*TypedTransformer)(BaseMap, InputMap, OutputMap, AdditiveOutput.GetAllocator());
 
 				checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
 				checkf(OutputMap->GetAllocator() == AdditiveOutput.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
 				AdditiveOutput.AppendMap(OutputMap);
 			},
-			TransformerList->CreateMapTransformerIterator(),
+			TransformerList->CreateUnboundValueMapTransformerIterator(),
 			Base.CreateConstMapIterator(),
 			Input.CreateConstMapIterator());
 	}
 
 	void FApplyAdditiveSpace::Apply(
-		const FAttributeValueTransformerMapPtr& TransformerMap,
+		const FValueTransformerMapPtr& TransformerMap,
 		const FAttributeCollection& Base,
 		const FAttributeCollection& Additive,
 		float AdditiveWeight,
@@ -128,7 +127,7 @@ namespace UE::UAF::Transformers
 	}
 
 	void FApplyAdditiveSpace::Apply(
-		const FAttributeValueTransformerMapPtr& TransformerMap,
+		const FValueTransformerMapPtr& TransformerMap,
 		const FAttributeCollection& Base,
 		const FAttributeCollection& Additive,
 		const FAttributeCollection& PerValueWeights,
@@ -146,7 +145,7 @@ namespace UE::UAF::Transformers
 		checkf(AdditiveSpace.IsAdditive(), TEXT("Additive input must be in additive space"));
 		checkf(BaseSpace.GetType() == AdditiveSpace.GetType(), TEXT("Additive value space must match the base (local or mesh space additive)"));
 
-		const FAttributeValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
+		const FValueTransformerList* TransformerList = TransformerMap->Find(TransformerName);
 		if (TransformerList == nullptr)
 		{
 			// No transformer implementations have been registered
@@ -165,11 +164,11 @@ namespace UE::UAF::Transformers
 			// Set maps
 			{
 				// Keep a list of set maps that needs to be appended to our output
-				TArray<FAttributeSetMap*, TInlineAllocator<8>> PendingSetMaps;
+				TArray<FBoundValueMap*, TInlineAllocator<8>> PendingMaps;
 
 				OuterJoinBy(
-					FAttributeValueTransformerListWithAttributeCollectionSetMapJoinOp(),
-					[&PerValueWeights, DefaultWeight, bIsOutputBase, FloatValueType, OutputAllocator, &PendingSetMaps](FRawTransformerFunc Transformer, FAttributeSetMap* BaseMap, FAttributeSetMap* AdditiveMap)
+					FValueTransformerListWithBoundMapCollectionJoinOp(),
+					[&PerValueWeights, DefaultWeight, bIsOutputBase, FloatValueType, OutputAllocator, &PendingMaps](FRawTransformerFunc Transformer, FBoundValueMap* BaseMap, FBoundValueMap* AdditiveMap)
 					{
 						if (AdditiveMap == nullptr)
 						{
@@ -183,7 +182,7 @@ namespace UE::UAF::Transformers
 							if (BaseMap == nullptr)
 							{
 								// We have no base, duplicate the additive
-								PendingSetMaps.Add(AdditiveMap->Duplicate(OutputAllocator));
+								PendingMaps.Add(AdditiveMap->Duplicate(OutputAllocator));
 							}
 							else if (DefaultWeight >= 0.5f)
 							{
@@ -216,44 +215,44 @@ namespace UE::UAF::Transformers
 
 						// Transform our matching pair, note that the base map might be missing
 						// If it is missing, transformer specializations should use a default value
-						FAttributeSetMap* OutputSetMap = bIsOutputBase ? BaseMap : AdditiveMap;
-						const bool bIsOutputMissing = OutputSetMap == nullptr;
+						FBoundValueMap* OutputMap = bIsOutputBase ? BaseMap : AdditiveMap;
+						const bool bIsOutputMissing = OutputMap == nullptr;
 
 						// We cannot join our weights because their value type differs
 						const FAttributeMappingKey MappingKey = AdditiveMap->GetMappingKey().To(FloatValueType);
-						const FAttributeSetMap* PerValueWeightMap = PerValueWeights.FindSetMap(MappingKey);
+						const FBoundValueMap* PerValueWeightMap = PerValueWeights.FindSetMap(MappingKey);
 
-						FTransformSetMapFunc TypedTransformer = reinterpret_cast<FTransformSetMapFunc>(Transformer);
-						(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputSetMap, OutputAllocator);
+						FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
+						(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputMap, OutputAllocator);
 
 						if (bIsOutputMissing)
 						{
 							// Our output was missing, we should have allocated a buffer for it
-							checkf(OutputSetMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
-							checkf(OutputSetMap->GetAllocator() == OutputAllocator, TEXT("Transformer function is responsible for allocating using the output allocator"));
-							PendingSetMaps.Add(OutputSetMap);
+							checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
+							checkf(OutputMap->GetAllocator() == OutputAllocator, TEXT("Transformer function is responsible for allocating using the output allocator"));
+							PendingMaps.Add(OutputMap);
 						}
 					},
-					TransformerList->CreateSetMapTransformerIterator(),
+					TransformerList->CreateBoundValueMapTransformerIterator(),
 					// Remove the const qualifier since we'll mutate one in place as our output
 					const_cast<FAttributeCollection&>(Base).CreateSetMapIterator(),
 					const_cast<FAttributeCollection&>(Additive).CreateSetMapIterator());
 
 				// Append our pending entries
-				for (FAttributeSetMap* SetMap : PendingSetMaps)
+				for (FBoundValueMap* Map : PendingMaps)
 				{
-					Output.AddSetMap(SetMap);
+					Output.AddSetMap(Map);
 				}
 			}
 
 			// Name/value maps
 			{
 				// Keep a list of maps that needs to be appended to our output
-				TArray<FAttributeMap*, TInlineAllocator<8>> PendingMaps;
+				TArray<FUnboundValueMap*, TInlineAllocator<8>> PendingMaps;
 
 				OuterJoinBy(
-					FAttributeValueTransformerListWithAttributeCollectionMapJoinOp(),
-					[DefaultWeight, bIsOutputBase, OutputAllocator, &PendingMaps](FRawTransformerFunc Transformer, FAttributeMap* BaseMap, FAttributeMap* AdditiveMap)
+					FValueTransformerListWithUnboundMapCollectionJoinOp(),
+					[DefaultWeight, bIsOutputBase, OutputAllocator, &PendingMaps](FRawTransformerFunc Transformer, FUnboundValueMap* BaseMap, FUnboundValueMap* AdditiveMap)
 					{
 						if (AdditiveMap == nullptr)
 						{
@@ -308,9 +307,9 @@ namespace UE::UAF::Transformers
 
 						// Transform our matching pair, note that the base map might be missing
 						// If it is missing, transformer specializations should use a default value
-						FAttributeMap* OutputMap = nullptr;
+						FUnboundValueMap* OutputMap = nullptr;
 
-						FTransformMapFunc TypedTransformer = reinterpret_cast<FTransformMapFunc>(Transformer);
+						FTransformUnboundValueMapFunc TypedTransformer = reinterpret_cast<FTransformUnboundValueMapFunc>(Transformer);
 						(*TypedTransformer)(BaseMap, AdditiveMap, DefaultWeight, OutputMap, OutputAllocator);
 
 						checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
@@ -324,7 +323,7 @@ namespace UE::UAF::Transformers
 								OutputMap->MoveTo(*BaseMap);
 
 								// Destroy our temporary output map
-								ReleaseAttributeMap(OutputMap);
+								ReleaseUnboundValueMap(OutputMap);
 							}
 							else
 							{
@@ -338,16 +337,16 @@ namespace UE::UAF::Transformers
 							OutputMap->MoveTo(*AdditiveMap);
 
 							// Destroy our temporary output map
-							ReleaseAttributeMap(OutputMap);
+							ReleaseUnboundValueMap(OutputMap);
 						}
 					},
-					TransformerList->CreateMapTransformerIterator(),
+					TransformerList->CreateUnboundValueMapTransformerIterator(),
 					// Remove the const qualifier since we'll mutate one in place as our output
 					const_cast<FAttributeCollection&>(Base).CreateMapIterator(),
 					const_cast<FAttributeCollection&>(Additive).CreateMapIterator());
 
 				// Append our pending entries
-				for (FAttributeMap* Map : PendingMaps)
+				for (FUnboundValueMap* Map : PendingMaps)
 				{
 					Output.AddMap(Map);
 				}
@@ -361,8 +360,8 @@ namespace UE::UAF::Transformers
 
 			// Set maps
 			OuterJoinBy(
-				FAttributeValueTransformerListWithAttributeCollectionSetMapJoinOp(),
-				[&PerValueWeights, DefaultWeight, FloatValueType, &Output](FRawTransformerFunc Transformer, const FAttributeSetMap* BaseMap, const FAttributeSetMap* AdditiveMap)
+				FValueTransformerListWithBoundMapCollectionJoinOp(),
+				[&PerValueWeights, DefaultWeight, FloatValueType, &Output](FRawTransformerFunc Transformer, const FBoundValueMap* BaseMap, const FBoundValueMap* AdditiveMap)
 				{
 					if (AdditiveMap == nullptr)
 					{
@@ -373,7 +372,7 @@ namespace UE::UAF::Transformers
 					if (Transformer == nullptr)
 					{
 						// No transformer was found for this value type, retain the one with the largest weight
-						FAttributeSetMap* MapCopy;
+						FBoundValueMap* MapCopy;
 						if (BaseMap == nullptr || DefaultWeight >= 0.5f)
 						{
 							// Additive map has more weight or we have no base
@@ -391,27 +390,27 @@ namespace UE::UAF::Transformers
 
 					// Transform our matching pair, note that the base map might be missing
 					// If it is missing, transformer specializations should use a default value
-					FAttributeSetMap* OutputSetMap = nullptr;
+					FBoundValueMap* OutputMap = nullptr;
 
 					// We cannot join our weights because their value type differs
 					const FAttributeMappingKey MappingKey = AdditiveMap->GetMappingKey().To(FloatValueType);
-					const FAttributeSetMap* PerValueWeightMap = PerValueWeights.FindSetMap(MappingKey);
+					const FBoundValueMap* PerValueWeightMap = PerValueWeights.FindSetMap(MappingKey);
 
-					FTransformSetMapFunc TypedTransformer = reinterpret_cast<FTransformSetMapFunc>(Transformer);
-					(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputSetMap, Output.GetAllocator());
+					FTransformBoundValueMapFunc TypedTransformer = reinterpret_cast<FTransformBoundValueMapFunc>(Transformer);
+					(*TypedTransformer)(BaseMap, AdditiveMap, PerValueWeightMap, DefaultWeight, OutputMap, Output.GetAllocator());
 
-					checkf(OutputSetMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
-					checkf(OutputSetMap->GetAllocator() == Output.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
-					Output.AppendSetMap(OutputSetMap);
+					checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
+					checkf(OutputMap->GetAllocator() == Output.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
+					Output.AppendSetMap(OutputMap);
 				},
-				TransformerList->CreateSetMapTransformerIterator(),
+				TransformerList->CreateBoundValueMapTransformerIterator(),
 				Base.CreateConstSetMapIterator(),
 				Additive.CreateConstSetMapIterator());
 
 			// Name/value maps
 			OuterJoinBy(
-				FAttributeValueTransformerListWithAttributeCollectionMapJoinOp(),
-				[DefaultWeight, &Output](FRawTransformerFunc Transformer, const FAttributeMap* BaseMap, const FAttributeMap* AdditiveMap)
+				FValueTransformerListWithUnboundMapCollectionJoinOp(),
+				[DefaultWeight, &Output](FRawTransformerFunc Transformer, const FUnboundValueMap* BaseMap, const FUnboundValueMap* AdditiveMap)
 				{
 					if (AdditiveMap == nullptr)
 					{
@@ -422,7 +421,7 @@ namespace UE::UAF::Transformers
 					if (Transformer == nullptr)
 					{
 						// No transformer was found for this value type, retain the one with the largest weight
-						FAttributeMap* MapCopy;
+						FUnboundValueMap* MapCopy;
 						if (BaseMap == nullptr || DefaultWeight >= 0.5f)
 						{
 							// Additive map has more weight or we have no base
@@ -440,16 +439,16 @@ namespace UE::UAF::Transformers
 
 					// Transform our matching pair, note that the base map might be missing
 					// If it is missing, transformer specializations should use a default value
-					FAttributeMap* OutputMap = nullptr;
+					FUnboundValueMap* OutputMap = nullptr;
 
-					FTransformMapFunc TypedTransformer = reinterpret_cast<FTransformMapFunc>(Transformer);
+					FTransformUnboundValueMapFunc TypedTransformer = reinterpret_cast<FTransformUnboundValueMapFunc>(Transformer);
 					(*TypedTransformer)(BaseMap, AdditiveMap, DefaultWeight, OutputMap, Output.GetAllocator());
 
 					checkf(OutputMap != nullptr, TEXT("Transformer function is responsible for allocating an output buffer"));
 					checkf(OutputMap->GetAllocator() == Output.GetAllocator(), TEXT("Transformer function is responsible for allocating using the output allocator"));
 					Output.AppendMap(OutputMap);
 				},
-				TransformerList->CreateMapTransformerIterator(),
+				TransformerList->CreateUnboundValueMapTransformerIterator(),
 				Base.CreateConstMapIterator(),
 				Additive.CreateConstMapIterator());
 		}
@@ -460,7 +459,7 @@ namespace UE::UAF::Transformers
 		//////////////////////////////////////////////////////////////////////////
 		// MakeAdditiveSpace transformers
 
-		void FMakeAdditiveSpace_BoneTransformAttribute::TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Input, FAttributeSetMap*& Output, FReallocFun OutputAllocator)
+		void FMakeAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator)
 		{
 			if (Base == nullptr)
 			{
@@ -472,13 +471,13 @@ namespace UE::UAF::Transformers
 
 			if (Output == nullptr)
 			{
-				const FAttributeSetMap::FConstructArgs Args(Input->GetTypedSet(), Input->GetValueType(), OutputAllocator);
-				Output = MakeAttributeSetMap<FBoneTransformAnimationAttribute>(Args);
+				const FBoundValueMap::FConstructArgs Args(Input->GetTypedSet(), Input->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
 			}
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_BoneTransformAttribute::TransformSetMap: Could not transform set map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
 				Output->FillWithIdentity(true);
 				return;
 			}
@@ -491,9 +490,9 @@ namespace UE::UAF::Transformers
 			check(Base->GetTypedSet() == Input->GetTypedSet());
 			check(Base->Num() == Input->Num());
 
-			const TAttributeSetMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
-			const TAttributeSetMap<FBoneTransformAnimationAttribute>* InputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Input);
-			TAttributeSetMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Output);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* InputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Input);
+			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Output);
 
 			const FBoneTransformAnimationAttribute* BaseTransformPtr = BaseBoneTransforms->GetData();
 			const FBoneTransformAnimationAttribute* InputTransformPtr = InputBoneTransforms->GetData();
@@ -517,17 +516,17 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		void FMakeAdditiveSpace_BoneTransformAttribute::TransformMap(const FAttributeMap* Base, const FAttributeMap* Input, FAttributeMap*& Output, FReallocFun OutputAllocator)
+		void FMakeAdditiveSpace_BoneTransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
 		{
 			check(Output == nullptr);
 
-			const TAttributeMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = Cast<FBoneTransformAnimationAttribute>(Base);
-			const TAttributeMap<FBoneTransformAnimationAttribute>* InputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Input);
+			const TUnboundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = Cast<FBoneTransformAnimationAttribute>(Base);
+			const TUnboundValueMap<FBoneTransformAnimationAttribute>* InputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Input);
 
-			TAttributeMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = MakeAttributeMap<FBoneTransformAnimationAttribute>(OutputAllocator);
+			TUnboundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = MakeUnboundValueMap<FBoneTransformAnimationAttribute>(OutputAllocator);
 
 			OuterJoinBy(
-				FAttributeMapJoinOp(),
+				FUnboundValueMapJoinOp(),
 				[OutputBoneTransforms](FName Name, const FBoneTransformAnimationAttribute* BaseValue, const FBoneTransformAnimationAttribute* InputValue)
 				{
 					if (InputValue == nullptr)
@@ -551,13 +550,13 @@ namespace UE::UAF::Transformers
 
 					OutputBoneTransforms->Append(Name, Output);
 				},
-				BaseBoneTransforms != nullptr ? BaseBoneTransforms->CreateConstIterator() : TAttributeMap<FBoneTransformAnimationAttribute>::FConstIterator(),
+				BaseBoneTransforms != nullptr ? BaseBoneTransforms->CreateConstIterator() : TUnboundValueMap<FBoneTransformAnimationAttribute>::FConstIterator(),
 				InputBoneTransforms->CreateConstIterator());
 
 			Output = OutputBoneTransforms;
 		}
 
-		void FMakeAdditiveSpace_FloatAttribute::TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Input, FAttributeSetMap*& Output, FReallocFun OutputAllocator)
+		void FMakeAdditiveSpace_FloatAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator)
 		{
 			if (Base == nullptr)
 			{
@@ -569,13 +568,13 @@ namespace UE::UAF::Transformers
 
 			if (Output == nullptr)
 			{
-				const FAttributeSetMap::FConstructArgs Args(Input->GetTypedSet(), Input->GetValueType(), OutputAllocator);
-				Output = MakeAttributeSetMap<FFloatAnimationAttribute>(Args);
+				const FBoundValueMap::FConstructArgs Args(Input->GetTypedSet(), Input->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FFloatAnimationAttribute>(Args);
 			}
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_FloatAttribute::TransformSetMap: Could not transform set map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_FloatAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
 				Output->FillWithIdentity(true);
 				return;
 			}
@@ -588,9 +587,9 @@ namespace UE::UAF::Transformers
 			check(Base->GetTypedSet() == Input->GetTypedSet());
 			check(Base->Num() == Input->Num());
 
-			const TAttributeSetMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
-			const TAttributeSetMap<FFloatAnimationAttribute>* InputFloats = CastChecked<FFloatAnimationAttribute>(Input);
-			TAttributeSetMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(Output);
+			const TBoundValueMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
+			const TBoundValueMap<FFloatAnimationAttribute>* InputFloats = CastChecked<FFloatAnimationAttribute>(Input);
+			TBoundValueMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(Output);
 
 			const FFloatAnimationAttribute* BaseFloatsPtr = BaseFloats->GetData();
 			const FFloatAnimationAttribute* InputFloatsPtr = InputFloats->GetData();
@@ -607,17 +606,17 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		void FMakeAdditiveSpace_FloatAttribute::TransformMap(const FAttributeMap* Base, const FAttributeMap* Input, FAttributeMap*& Output, FReallocFun OutputAllocator)
+		void FMakeAdditiveSpace_FloatAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
 		{
 			check(Output == nullptr);
 
-			const TAttributeMap<FFloatAnimationAttribute>* BaseFloats = Cast<FFloatAnimationAttribute>(Base);
-			const TAttributeMap<FFloatAnimationAttribute>* InputFloats = CastChecked<FFloatAnimationAttribute>(Input);
+			const TUnboundValueMap<FFloatAnimationAttribute>* BaseFloats = Cast<FFloatAnimationAttribute>(Base);
+			const TUnboundValueMap<FFloatAnimationAttribute>* InputFloats = CastChecked<FFloatAnimationAttribute>(Input);
 
-			TAttributeMap<FFloatAnimationAttribute>* OutputFloats = MakeAttributeMap<FFloatAnimationAttribute>(OutputAllocator);
+			TUnboundValueMap<FFloatAnimationAttribute>* OutputFloats = MakeUnboundValueMap<FFloatAnimationAttribute>(OutputAllocator);
 
 			OuterJoinBy(
-				FAttributeMapJoinOp(),
+				FUnboundValueMapJoinOp(),
 				[OutputFloats](FName Name, const FFloatAnimationAttribute* BaseValue, const FFloatAnimationAttribute* InputValue)
 				{
 					if (InputValue == nullptr)
@@ -632,7 +631,7 @@ namespace UE::UAF::Transformers
 					const FFloatAnimationAttribute Output{ InputValue->Value - BaseFloat };
 					OutputFloats->Append(Name, Output);
 				},
-				BaseFloats != nullptr ? BaseFloats->CreateConstIterator() : TAttributeMap<FFloatAnimationAttribute>::FConstIterator(),
+				BaseFloats != nullptr ? BaseFloats->CreateConstIterator() : TUnboundValueMap<FFloatAnimationAttribute>::FConstIterator(),
 				InputFloats->CreateConstIterator());
 
 			Output = OutputFloats;
@@ -641,7 +640,7 @@ namespace UE::UAF::Transformers
 		//////////////////////////////////////////////////////////////////////////
 		// ApplyAdditiveSpace transformers
 
-		void FApplyAdditiveSpace_BoneTransformAttribute::TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, const FAttributeSetMap* PerValueWeightMap, float DefaultWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator)
+		void FApplyAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator)
 		{
 			if (Base == nullptr)
 			{
@@ -653,13 +652,13 @@ namespace UE::UAF::Transformers
 
 			if (Output == nullptr)
 			{
-				const FAttributeSetMap::FConstructArgs Args(Additive->GetTypedSet(), Additive->GetValueType(), OutputAllocator);
-				Output = MakeAttributeSetMap<FBoneTransformAnimationAttribute>(Args);
+				const FBoundValueMap::FConstructArgs Args(Additive->GetTypedSet(), Additive->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
 			}
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_BoneTransformAttribute::TransformSetMap: Could not transform set map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
 				Output->FillWithIdentity(false);
 				return;
 			}
@@ -672,16 +671,16 @@ namespace UE::UAF::Transformers
 			check(Base->GetTypedSet() == Additive->GetTypedSet());
 			check(Base->Num() == Additive->Num());
 
-			const TAttributeSetMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
-			const TAttributeSetMap<FBoneTransformAnimationAttribute>* AdditiveBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Additive);
-			TAttributeSetMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Output);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Base);
+			const TBoundValueMap<FBoneTransformAnimationAttribute>* AdditiveBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Additive);
+			TBoundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Output);
 
 			const FBoneTransformAnimationAttribute* BaseTransformPtr = BaseBoneTransforms->GetData();
 			const FBoneTransformAnimationAttribute* AdditiveTransformPtr = AdditiveBoneTransforms->GetData();
 			FBoneTransformAnimationAttribute* OutputTransformPtr = OutputBoneTransforms->GetData();
 			const FBoneTransformAnimationAttribute* BaseTransformPtrEnd = BaseTransformPtr + BaseBoneTransforms->Num();
 
-			if (const TAttributeSetMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
 				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
 				check(Base->Num() == PerValueWeights->Num());
@@ -739,14 +738,14 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		void FApplyAdditiveSpace_BoneTransformAttribute::TransformMap(const FAttributeMap* Base, const FAttributeMap* Additive, float AdditiveWeight, FAttributeMap*& Output, FReallocFun OutputAllocator)
+		void FApplyAdditiveSpace_BoneTransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
 		{
 			check(Output == nullptr);
 
-			const TAttributeMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = Cast<FBoneTransformAnimationAttribute>(Base);
-			const TAttributeMap<FBoneTransformAnimationAttribute>* AdditiveBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Additive);
+			const TUnboundValueMap<FBoneTransformAnimationAttribute>* BaseBoneTransforms = Cast<FBoneTransformAnimationAttribute>(Base);
+			const TUnboundValueMap<FBoneTransformAnimationAttribute>* AdditiveBoneTransforms = CastChecked<FBoneTransformAnimationAttribute>(Additive);
 
-			TAttributeMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = MakeAttributeMap<FBoneTransformAnimationAttribute>(OutputAllocator);
+			TUnboundValueMap<FBoneTransformAnimationAttribute>* OutputBoneTransforms = MakeUnboundValueMap<FBoneTransformAnimationAttribute>(OutputAllocator);
 
 			const ScalarRegister VAdditiveWeight(AdditiveWeight);
 
@@ -754,7 +753,7 @@ namespace UE::UAF::Transformers
 			{
 				// Our additive has full weight, no need to interpolate with identity
 				OuterJoinBy(
-					FAttributeMapJoinOp(),
+					FUnboundValueMapJoinOp(),
 					[VAdditiveWeight, OutputBoneTransforms](FName Name, const FBoneTransformAnimationAttribute* BaseValue, const FBoneTransformAnimationAttribute* AdditiveValue)
 					{
 						// Missing values are set to the identity
@@ -770,14 +769,14 @@ namespace UE::UAF::Transformers
 
 						OutputBoneTransforms->Append(Name, Output);
 					},
-					BaseBoneTransforms != nullptr ? BaseBoneTransforms->CreateConstIterator() : TAttributeMap<FBoneTransformAnimationAttribute>::FConstIterator(),
+					BaseBoneTransforms != nullptr ? BaseBoneTransforms->CreateConstIterator() : TUnboundValueMap<FBoneTransformAnimationAttribute>::FConstIterator(),
 					AdditiveBoneTransforms->CreateConstIterator());
 			}
 			else
 			{
 				// Interpolate with identity before adding
 				OuterJoinBy(
-					FAttributeMapJoinOp(),
+					FUnboundValueMapJoinOp(),
 					[VAdditiveWeight, OutputBoneTransforms](FName Name, const FBoneTransformAnimationAttribute* BaseValue, const FBoneTransformAnimationAttribute* AdditiveValue)
 					{
 						// Missing values are set to the identity
@@ -792,14 +791,14 @@ namespace UE::UAF::Transformers
 
 						OutputBoneTransforms->Append(Name, Output);
 					},
-					BaseBoneTransforms != nullptr ? BaseBoneTransforms->CreateConstIterator() : TAttributeMap<FBoneTransformAnimationAttribute>::FConstIterator(),
+					BaseBoneTransforms != nullptr ? BaseBoneTransforms->CreateConstIterator() : TUnboundValueMap<FBoneTransformAnimationAttribute>::FConstIterator(),
 					AdditiveBoneTransforms->CreateConstIterator());
 			}
 
 			Output = OutputBoneTransforms;
 		}
 
-		void FApplyAdditiveSpace_FloatAttribute::TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Additive, const FAttributeSetMap* PerValueWeightMap, float DefaultWeight, FAttributeSetMap*& Output, FReallocFun OutputAllocator)
+		void FApplyAdditiveSpace_FloatAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator)
 		{
 			if (Base == nullptr)
 			{
@@ -811,13 +810,13 @@ namespace UE::UAF::Transformers
 
 			if (Output == nullptr)
 			{
-				const FAttributeSetMap::FConstructArgs Args(Additive->GetTypedSet(), Additive->GetValueType(), OutputAllocator);
-				Output = MakeAttributeSetMap<FFloatAnimationAttribute>(Args);
+				const FBoundValueMap::FConstructArgs Args(Additive->GetTypedSet(), Additive->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FFloatAnimationAttribute>(Args);
 			}
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_FloatAttribute::TransformSetMap: Could not transform set map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_FloatAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
 				Output->FillWithIdentity(false);
 				return;
 			}
@@ -830,16 +829,16 @@ namespace UE::UAF::Transformers
 			check(Base->GetTypedSet() == Additive->GetTypedSet());
 			check(Base->Num() == Additive->Num());
 
-			const TAttributeSetMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
-			const TAttributeSetMap<FFloatAnimationAttribute>* AdditiveFloats = CastChecked<FFloatAnimationAttribute>(Additive);
-			TAttributeSetMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(Output);
+			const TBoundValueMap<FFloatAnimationAttribute>* BaseFloats = CastChecked<FFloatAnimationAttribute>(Base);
+			const TBoundValueMap<FFloatAnimationAttribute>* AdditiveFloats = CastChecked<FFloatAnimationAttribute>(Additive);
+			TBoundValueMap<FFloatAnimationAttribute>* OutputFloats = CastChecked<FFloatAnimationAttribute>(Output);
 
 			const FFloatAnimationAttribute* BaseFloatsPtr = BaseFloats->GetData();
 			const FFloatAnimationAttribute* AdditiveFloatsPtr = AdditiveFloats->GetData();
 			FFloatAnimationAttribute* OutputFloatsPtr = OutputFloats->GetData();
 			const FFloatAnimationAttribute* BaseFloatsPtrEnd = BaseFloatsPtr + BaseFloats->Num();
 
-			if (const TAttributeSetMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
 			{
 				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
 				check(Base->Num() == PerValueWeights->Num());
@@ -869,17 +868,17 @@ namespace UE::UAF::Transformers
 			}
 		}
 
-		void FApplyAdditiveSpace_FloatAttribute::TransformMap(const FAttributeMap* Base, const FAttributeMap* Additive, float AdditiveWeight, FAttributeMap*& Output, FReallocFun OutputAllocator)
+		void FApplyAdditiveSpace_FloatAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
 		{
 			check(Output == nullptr);
 
-			const TAttributeMap<FFloatAnimationAttribute>* BaseFloats = Cast<FFloatAnimationAttribute>(Base);
-			const TAttributeMap<FFloatAnimationAttribute>* AdditiveFloats = CastChecked<FFloatAnimationAttribute>(Additive);
+			const TUnboundValueMap<FFloatAnimationAttribute>* BaseFloats = Cast<FFloatAnimationAttribute>(Base);
+			const TUnboundValueMap<FFloatAnimationAttribute>* AdditiveFloats = CastChecked<FFloatAnimationAttribute>(Additive);
 
-			TAttributeMap<FFloatAnimationAttribute>* OutputFloats = MakeAttributeMap<FFloatAnimationAttribute>(OutputAllocator);
+			TUnboundValueMap<FFloatAnimationAttribute>* OutputFloats = MakeUnboundValueMap<FFloatAnimationAttribute>(OutputAllocator);
 
 			OuterJoinBy(
-				FAttributeMapJoinOp(),
+				FUnboundValueMapJoinOp(),
 				[AdditiveWeight, OutputFloats](FName Name, const FFloatAnimationAttribute* BaseValue, const FFloatAnimationAttribute* AdditiveValue)
 				{
 					// Missing values are set to 0.0
@@ -889,7 +888,7 @@ namespace UE::UAF::Transformers
 					const FFloatAnimationAttribute Output{ BaseFloat + (AdditiveWeight * AdditiveFloat) };
 					OutputFloats->Append(Name, Output);
 				},
-				BaseFloats != nullptr ? BaseFloats->CreateConstIterator() : TAttributeMap<FFloatAnimationAttribute>::FConstIterator(),
+				BaseFloats != nullptr ? BaseFloats->CreateConstIterator() : TUnboundValueMap<FFloatAnimationAttribute>::FConstIterator(),
 				AdditiveFloats->CreateConstIterator());
 
 			Output = OutputFloats;

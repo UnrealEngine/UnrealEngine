@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/ValueRuntime/AttributeMap.h"
+#include "UAF/ValueRuntime/UnboundValueMap.h"
 
 #include "UObject/Class.h"
 
 namespace UE::UAF
 {
-	FAttributeMap::FAttributeMap() = default;
+	FUnboundValueMap::FUnboundValueMap() = default;
 
-	FAttributeMap::FAttributeMap(UScriptStruct* InValueType, FReallocFun InReallocFun, int32 InContainerSize)
+	FUnboundValueMap::FUnboundValueMap(UScriptStruct* InValueType, FReallocFun InReallocFun, int32 InContainerSize)
 		: ValueTypeStruct(InValueType)
 		, NumValues(0)
 		, MaxValues(0)
@@ -19,44 +19,44 @@ namespace UE::UAF
 		check(InReallocFun != nullptr);
 	}
 
-	FAttributeMap::~FAttributeMap()
+	FUnboundValueMap::~FUnboundValueMap()
 	{
 		checkf(DataPtr == nullptr, TEXT("Derived types should handle destruction"));
 	}
 
-	bool FAttributeMap::IsEmpty() const
+	bool FUnboundValueMap::IsEmpty() const
 	{
 		return NumValues == 0;
 	}
 
-	int32 FAttributeMap::Num() const
+	int32 FUnboundValueMap::Num() const
 	{
 		return NumValues;
 	}
 
-	int32 FAttributeMap::Max() const
+	int32 FUnboundValueMap::Max() const
 	{
 		return MaxValues;
 	}
 
-	UScriptStruct* FAttributeMap::GetValueType() const
+	UScriptStruct* FUnboundValueMap::GetValueType() const
 	{
 		return ValueTypeStruct;
 	}
 
-	int32 FAttributeMap::GetAllocatedSize() const
+	int32 FUnboundValueMap::GetAllocatedSize() const
 	{
 		const int32 ValueTypeSize = ValueTypeStruct != nullptr ? ValueTypeStruct->GetStructureSize() : 0;
 		const int32 ValueTypeAlignment = ValueTypeSize >= 16 ? 16 : 8;
 		return ContainerSize + Align(sizeof(FName) * MaxValues, ValueTypeAlignment) + (ValueTypeSize * MaxValues);
 	}
 
-	FReallocFun FAttributeMap::GetAllocator() const
+	FReallocFun FUnboundValueMap::GetAllocator() const
 	{
 		return ReallocFun;
 	}
 
-	void FAttributeMap::MoveTo(FAttributeMap& Other)
+	void FUnboundValueMap::MoveTo(FUnboundValueMap& Other)
 	{
 		if (!ensureMsgf(ValueTypeStruct == Other.GetValueType(), TEXT("Value types must match to allow moving")))
 		{

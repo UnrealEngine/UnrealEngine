@@ -21,7 +21,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(FValueSpace(EValueSpaceType::Component));
 
 		// Modify in place
-		TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -66,7 +66,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(FValueSpace(EValueSpaceType::Local));
 
 		// Modify in place
-		TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -116,7 +116,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(FValueSpace(MixedSpaceFlags));
 
 		// Modify in place
-		TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -174,7 +174,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(OutputSpace);
 
 		// Modify in place
-		TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -224,7 +224,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(FValueSpace(MixedSpaceFlags));
 
 		// Modify in place
-		TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -284,7 +284,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(OutputSpace);
 
 		// Modify in place
-		TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -335,7 +335,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(FValueSpace(MixedSpaceFlags));
 
 		// Modify in place
-		TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -394,7 +394,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(OutputSpace);
 
 		// Modify in place
-		TAttributeSetMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindSetMap<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert

@@ -3,9 +3,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UAF/ValueRuntime/AttributeMap.h"
-#include "UAF/ValueRuntime/AttributeSetMap.h"
+#include "UAF/ValueRuntime/BoundValueMap.h"
 #include "UAF/ValueRuntime/Transformers/Transformer.h"
+#include "UAF/ValueRuntime/UnboundValueMap.h"
 
 #define UE_API UAF_API
 
@@ -17,55 +17,55 @@ namespace UE::UAF
 	public:
 		UE_NONCOPYABLE(FValueRuntimeRegistry);	// We disallow copy/move semantics
 
-		using SetMapConstructorFun = TFunction<FAttributeSetMap*(const FAttributeSetMap::FConstructArgs& Args)>;
-		using MapConstructorFun = TFunction<FAttributeMap*(FReallocFun ReallocFun)>;
+		using BoundValueMapConstructorFun = TFunction<FBoundValueMap*(const FBoundValueMap::FConstructArgs& Args)>;
+		using UnboundValueMapConstructorFun = TFunction<FUnboundValueMap*(FReallocFun ReallocFun)>;
 
-		// Returns the set map registry instance
+		// Returns the value runtime registry instance
 		[[nodiscard]] static UE_API FValueRuntimeRegistry& Get();
 
-		// Constructs a set map from its UStruct value type
-		[[nodiscard]] UE_API FAttributeSetMap* ConstructSetMap(const FAttributeSetMap::FConstructArgs& Args) const;
+		// Constructs a bound value map from its UStruct value type
+		[[nodiscard]] UE_API FBoundValueMap* ConstructBoundValueMap(const FBoundValueMap::FConstructArgs& Args) const;
 
 		// Constructs a name/value map from its UStruct value type
-		[[nodiscard]] UE_API FAttributeMap* ConstructMap(UScriptStruct* ValueType, FReallocFun ReallocFun) const;
+		[[nodiscard]] UE_API FUnboundValueMap* ConstructUnboundValueMap(UScriptStruct* ValueType, FReallocFun ReallocFun) const;
 
-		// Returns the map of known attribute value transformers
-		[[nodiscard]] UE_API FAttributeValueTransformerMapPtr GetTransformerMap() const;
+		// Returns the map of known value transformers
+		[[nodiscard]] UE_API FValueTransformerMapPtr GetTransformerMap() const;
 
-		// Registers a set map of the specified value type
+		// Registers a bound value map of the specified value type
 		template<class ValueType>
-		void RegisterSetMapInitializer();
+		void RegisterBoundValueMapInitializer();
 
 		// Registers a name/value map of the specified value type
 		template<class ValueType>
-		void RegisterMapInitializer();
+		void RegisterUnboundValueMapInitializer();
 
 		template<class TransformerSpecializationType>
-		bool RegisterAttributeValueTransformer();
+		bool RegisterValueTransformer();
 
 	private:
 		UE_API FValueRuntimeRegistry();
-		UE_API void RegisterSetMapInitializer(UScriptStruct* ValueType, SetMapConstructorFun Initializer);
-		UE_API void RegisterMapInitializer(UScriptStruct* ValueType, MapConstructorFun Initializer);
-		UE_API bool RegisterAttributeValueSetMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc);
-		UE_API bool RegisterAttributeValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc);
+		UE_API void RegisterBoundValueMapInitializer(UScriptStruct* ValueType, BoundValueMapConstructorFun Initializer);
+		UE_API void RegisterUnboundValueMapInitializer(UScriptStruct* ValueType, UnboundValueMapConstructorFun Initializer);
+		UE_API bool RegisterBouneValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc);
+		UE_API bool RegisterUnboundValueMapTransformer(FName TransformerName, UScriptStruct* ValueType, FRawTransformerFunc TransformerFunc);
 
 		// Initialize/destroy the global registry
 		static UE_API void Init();
 		static UE_API void Destroy();
 
-		// A map of ValueType -> Set Map constructors
+		// A map of ValueType -> Bound Value Map constructors
 		// This is used for indirect construction when we have a UScriptStruct value type
-		TMap<UScriptStruct*, SetMapConstructorFun> SetMapInitializers;
-		mutable FRWLock SetMapInitializerLock;
+		TMap<UScriptStruct*, BoundValueMapConstructorFun> BoundValueMapInitializers;
+		mutable FRWLock BoundValueMapInitializerLock;
 
 		// A map of ValueType -> Map constructors
 		// This is used for indirect construction when we have a UScriptStruct value type
-		TMap<UScriptStruct*, MapConstructorFun> MapInitializers;
-		mutable FRWLock MapInitializerLock;
+		TMap<UScriptStruct*, UnboundValueMapConstructorFun> UnboundValueMapInitializers;
+		mutable FRWLock UnboundValueMapInitializerLock;
 
 		// A shared pointer to a map of transformer name -> transformer list (a transformer per value type)
-		FAttributeValueTransformerMapPtr TransformerMap;
+		FValueTransformerMapPtr TransformerMap;
 		mutable FRWLock TransformerMapLock;
 
 		friend class FAnimNextModuleImpl;
@@ -75,43 +75,43 @@ namespace UE::UAF
 	// Implementation
 
 	template<class ValueType>
-	inline void FValueRuntimeRegistry::RegisterSetMapInitializer()
+	inline void FValueRuntimeRegistry::RegisterBoundValueMapInitializer()
 	{
-		RegisterSetMapInitializer(ValueType::StaticStruct(), [](const FAttributeSetMap::FConstructArgs& Args)
+		RegisterBoundValueMapInitializer(ValueType::StaticStruct(), [](const FBoundValueMap::FConstructArgs& Args)
 			{
-				typename TAttributeSetMap<ValueType>::FConstructArgs TypedArgs(Args.TypedSet, Args.ValueType, Args.ReallocFun);
+				typename TBoundValueMap<ValueType>::FConstructArgs TypedArgs(Args.TypedSet, Args.ValueType, Args.ReallocFun);
 
-				return MakeAttributeSetMap<ValueType>(Args);
+				return MakeBoundValueMap<ValueType>(Args);
 			});
 	}
 
 	template<class ValueType>
-	inline void FValueRuntimeRegistry::RegisterMapInitializer()
+	inline void FValueRuntimeRegistry::RegisterUnboundValueMapInitializer()
 	{
-		RegisterMapInitializer(ValueType::StaticStruct(), [](FReallocFun ReallocFun)
+		RegisterUnboundValueMapInitializer(ValueType::StaticStruct(), [](FReallocFun ReallocFun)
 			{
-				return MakeAttributeMap<ValueType>(ReallocFun);
+				return MakeUnboundValueMap<ValueType>(ReallocFun);
 			});
 	}
 
 	template<class TransformerSpecializationType>
-	inline bool FValueRuntimeRegistry::RegisterAttributeValueTransformer()
+	inline bool FValueRuntimeRegistry::RegisterValueTransformer()
 	{
 		using TransformerCppType = typename TransformerSpecializationType::TransformerType;
 		using ValueType = typename TransformerSpecializationType::ValueType;
 
-		static_assert(std::is_base_of_v<FAttributeValueTransformer, TransformerCppType>, "Specified transformer must derive from FAttributeValueTransformer and provide the necessary API");
+		static_assert(std::is_base_of_v<FValueTransformer, TransformerCppType>, "Specified transformer must derive from FValueTransformer and provide the necessary API");
 
 		const FName TransformerName = TransformerCppType::TransformerName;
 		UScriptStruct* ValueTypeStruct = ValueType::StaticStruct();
 
 		bool bSuccess = false;
 
-		if constexpr (requires { &TransformerSpecializationType::TransformSetMap; })
+		if constexpr (requires { &TransformerSpecializationType::TransformBoundValueMap; })
 		{
 			// Signature must match our transformer
-			using FTransformSetMapFunc = typename TransformerCppType::FTransformSetMapFunc;
-			FTransformSetMapFunc SpecializedTransformFunc = &TransformerSpecializationType::TransformSetMap;
+			using FTransformBoundValueMapFunc = typename TransformerCppType::FTransformBoundValueMapFunc;
+			FTransformBoundValueMapFunc SpecializedTransformFunc = &TransformerSpecializationType::TransformBoundValueMap;
 
 #ifdef _MSC_VER
 	#pragma warning(push)
@@ -126,14 +126,14 @@ namespace UE::UAF
 	#pragma warning(pop)
 #endif
 
-			bSuccess |= RegisterAttributeValueSetMapTransformer(TransformerName, ValueTypeStruct, RawSpecializedTransformFunc);
+			bSuccess |= RegisterBouneValueMapTransformer(TransformerName, ValueTypeStruct, RawSpecializedTransformFunc);
 		}
 
-		if constexpr (requires { &TransformerSpecializationType::TransformMap; })
+		if constexpr (requires { &TransformerSpecializationType::TransformUnboundValueMap; })
 		{
 			// Signature must match our transformer
-			using FTransformMapFunc = typename TransformerCppType::FTransformMapFunc;
-			FTransformMapFunc SpecializedTransformFunc = &TransformerSpecializationType::TransformMap;
+			using FTransformUnboundValueMapFunc = typename TransformerCppType::FTransformUnboundValueMapFunc;
+			FTransformUnboundValueMapFunc SpecializedTransformFunc = &TransformerSpecializationType::TransformUnboundValueMap;
 
 #ifdef _MSC_VER
 	#pragma warning(push)
@@ -148,7 +148,7 @@ namespace UE::UAF
 	#pragma warning(pop)
 #endif
 
-			bSuccess |= RegisterAttributeValueMapTransformer(TransformerName, ValueTypeStruct, RawSpecializedTransformFunc);
+			bSuccess |= RegisterUnboundValueMapTransformer(TransformerName, ValueTypeStruct, RawSpecializedTransformFunc);
 		}
 
 		// Returns true if we registered with at least one transformer type

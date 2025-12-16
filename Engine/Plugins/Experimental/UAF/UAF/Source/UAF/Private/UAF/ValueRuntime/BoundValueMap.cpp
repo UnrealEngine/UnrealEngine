@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UAF/ValueRuntime/AttributeSetMap.h"
+#include "UAF/ValueRuntime/BoundValueMap.h"
 
 namespace UE::UAF
 {
-	FAttributeSetMap::FAttributeSetMap() = default;
+	FBoundValueMap::FBoundValueMap() = default;
 
-	FAttributeSetMap::FAttributeSetMap(const FConstructArgs& Args, int32 InAllocatedSize)
+	FBoundValueMap::FBoundValueMap(const FConstructArgs& Args, int32 InAllocatedSize)
 		: TypedSet(Args.TypedSet)
 		, ValueTypeStruct(Args.ValueType)
 		, AllocatedSize(InAllocatedSize)
@@ -18,47 +18,47 @@ namespace UE::UAF
 		check(Args.ReallocFun != nullptr);
 	}
 
-	FAttributeSetMap::~FAttributeSetMap()
+	FBoundValueMap::~FBoundValueMap()
 	{
 		checkf(ValuesPtr == nullptr, TEXT("Derived types should handle destruction"));
 	}
 
-	bool FAttributeSetMap::IsEmpty() const
+	bool FBoundValueMap::IsEmpty() const
 	{
 		return ValuesPtr == nullptr;
 	}
 
-	int32 FAttributeSetMap::Num() const
+	int32 FBoundValueMap::Num() const
 	{
 		return NumValues;
 	}
 
-	const FAttributeTypedSetPtr& FAttributeSetMap::GetTypedSet() const
+	const FAttributeTypedSetPtr& FBoundValueMap::GetTypedSet() const
 	{
 		return TypedSet;
 	}
 
-	UScriptStruct* FAttributeSetMap::GetAttributeType() const
+	UScriptStruct* FBoundValueMap::GetAttributeType() const
 	{
 		return TypedSet ? TypedSet->GetType() : nullptr;
 	}
 
-	UScriptStruct* FAttributeSetMap::GetValueType() const
+	UScriptStruct* FBoundValueMap::GetValueType() const
 	{
 		return ValueTypeStruct;
 	}
 
-	FAttributeMappingKey FAttributeSetMap::GetMappingKey() const
+	FAttributeMappingKey FBoundValueMap::GetMappingKey() const
 	{
 		return TypedSet ? FAttributeMappingKey(TypedSet->GetType(), ValueTypeStruct) : FAttributeMappingKey();
 	}
 
-	int32 FAttributeSetMap::GetAllocatedSize() const
+	int32 FBoundValueMap::GetAllocatedSize() const
 	{
 		return AllocatedSize;
 	}
 
-	FReallocFun FAttributeSetMap::GetAllocator() const
+	FReallocFun FBoundValueMap::GetAllocator() const
 	{
 		return ReallocFun;
 	}

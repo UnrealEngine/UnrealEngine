@@ -12,11 +12,11 @@
 
 namespace UE::UAF
 {
-	// Untyped base class for TAttributeMap
-	class FAttributeMap
+	// Untyped base class for TUnboundValueMap
+	class FUnboundValueMap
 	{
 	public:
-		UE_NONCOPYABLE(FAttributeMap);	// We disallow copy/move semantics
+		UE_NONCOPYABLE(FUnboundValueMap);	// We disallow copy/move semantics
 
 		// Returns whether or not this map has any values
 		[[nodiscard]] UE_API bool IsEmpty() const;
@@ -37,16 +37,16 @@ namespace UE::UAF
 		[[nodiscard]] UE_API FReallocFun GetAllocator() const;
 
 		// Returns a copy of this map using the specified allocator
-		[[nodiscard]] virtual FAttributeMap* Duplicate(FReallocFun InReallocFun) const = 0;
+		[[nodiscard]] virtual FUnboundValueMap* Duplicate(FReallocFun InReallocFun) const = 0;
 
 		// Copies the content of this map into another
 		// Both must have matching value types
-		virtual void CopyTo(FAttributeMap& Other) const = 0;
+		virtual void CopyTo(FUnboundValueMap& Other) const = 0;
 
 		// Moves the content of this map to another
 		// Both must have matching value types
 		// The content of this map after the move is undefined, just like with move assignment
-		UE_API virtual void MoveTo(FAttributeMap& Other);
+		UE_API virtual void MoveTo(FUnboundValueMap& Other);
 
 		// Finds a mapping and returns its index or INDEX_NONE if not found, O(logN)
 		[[nodiscard]] int32 IndexOf(FName Name) const;
@@ -68,13 +68,13 @@ namespace UE::UAF
 
 	protected:
 		// Default construction for an empty map
-		UE_API FAttributeMap();
+		UE_API FUnboundValueMap();
 
 		// Constructs a map but does not allocate its memory, derived types are responsible for it
-		UE_API FAttributeMap(UScriptStruct* ValueType, FReallocFun ReallocFun, int32 ContainerSize);
+		UE_API FUnboundValueMap(UScriptStruct* ValueType, FReallocFun ReallocFun, int32 ContainerSize);
 
 		// Destroys the map and frees its memory
-		UE_API virtual ~FAttributeMap();
+		UE_API virtual ~FUnboundValueMap();
 
 		// Returns a pointer to the start of the names
 		[[nodiscard]] FName* GetNames();
@@ -102,12 +102,12 @@ namespace UE::UAF
 
 		friend class FAttributeCollection;
 		friend class FValueRuntimeRegistry;
-		friend void ReleaseAttributeMap(FAttributeMap* Map);
+		friend void ReleaseUnboundValueMap(FUnboundValueMap* Map);
 	};
 
-	// A iterator that iterates over all name/value pairs within an attribute map
+	// A iterator that iterates over all name/value pairs within an unbound value map
 	template<class ContainerType>
-	class TAttributeMapIterator
+	class TUnboundValueMapIterator
 	{
 	public:
 		static constexpr bool bIsContainerConst = std::is_const_v<ContainerType>;
@@ -116,13 +116,13 @@ namespace UE::UAF
 		using ValuePtrType = typename std::conditional<bIsContainerConst, const typename ContainerType::ValueType*, typename ContainerType::ValueType*>::type;
 
 		// Creates an empty iterator
-		[[nodiscard]] TAttributeMapIterator() = default;
+		[[nodiscard]] TUnboundValueMapIterator() = default;
 
-		// Creates an iterator over the name/value map entries within the specified attribute map
-		[[nodiscard]] TAttributeMapIterator(ContainerType& Map);
+		// Creates an iterator over the name/value map entries within the specified unbound value map
+		[[nodiscard]] TUnboundValueMapIterator(ContainerType& Map);
 
 		// Increments and moves the iterator to the next name/value pair
-		TAttributeMapIterator& operator++();
+		TUnboundValueMapIterator& operator++();
 
 		// Returns whether or not the iterator still contains values
 		[[nodiscard]] explicit operator bool() const;
@@ -145,18 +145,18 @@ namespace UE::UAF
 	// Encapsulates a mapping of FName to value type
 	// Value types must be a UStruct
 	template<class InValueType>
-	class TAttributeMap : public FAttributeMap
+	class TUnboundValueMap : public FUnboundValueMap
 	{
 	public:
 		// The type of values held in this map
 		using ValueType = InValueType;
 
 		// Returns a copy of this map using the specified allocator
-		[[nodiscard]] virtual FAttributeMap* Duplicate(FReallocFun InReallocFun) const override;
+		[[nodiscard]] virtual FUnboundValueMap* Duplicate(FReallocFun InReallocFun) const override;
 
 		// Copies the content of this map into another
 		// Both must have matching value types
-		virtual void CopyTo(FAttributeMap& Other) const override;
+		virtual void CopyTo(FUnboundValueMap& Other) const override;
 
 		// Adds a new mapping, sets the value using the provided setter, O(logN)
 		// Returns whether or not we inserted (we can fail if a value with that name already exists)
@@ -199,8 +199,8 @@ namespace UE::UAF
 		void SetUnsorted(int32 NumValues, GetNamePredicateType GetNamePredicate, GetValuePredicateType GetValuePredicate);
 
 		// Iterators
-		using FIterator = TAttributeMapIterator<TAttributeMap<InValueType>>;
-		using FConstIterator = TAttributeMapIterator<const TAttributeMap<InValueType>>;
+		using FIterator = TUnboundValueMapIterator<TUnboundValueMap<InValueType>>;
+		using FConstIterator = TUnboundValueMapIterator<const TUnboundValueMap<InValueType>>;
 
 		// Returns an iterator over all name/value pairs contained within, sorted by their name
 		[[nodiscard]] FIterator CreateIterator();
@@ -210,10 +210,10 @@ namespace UE::UAF
 		static const int32 ValueTypeAlignment = sizeof(InValueType) >= 16 ? 16 : 8;
 
 		// Constructs a map
-		TAttributeMap(UScriptStruct* ValueType, FReallocFun ReallocFun, int32 ContainerSize);
+		TUnboundValueMap(UScriptStruct* ValueType, FReallocFun ReallocFun, int32 ContainerSize);
 
 		// Destroys the map and frees its memory
-		virtual ~TAttributeMap() override;
+		virtual ~TUnboundValueMap() override;
 
 		void Grow();
 
@@ -222,13 +222,13 @@ namespace UE::UAF
 		const InValueType* GetValues() const;
 
 		template<class T>
-		friend TAttributeMap<T>* MakeAttributeMap(FReallocFun ReallocFun);
+		friend TUnboundValueMap<T>* MakeUnboundValueMap(FReallocFun ReallocFun);
 		friend FIterator;
 		friend FConstIterator;
 	};
 
-	// An operator structure to join attribute maps using InnerJoin/OuterJoin/etc
-	struct FAttributeMapJoinOp
+	// An operator structure to join unbound value maps using InnerJoin/OuterJoin/etc
+	struct FUnboundValueMapJoinOp
 	{
 		// We generally want the key in our predicate since the values by themselves have little meaning
 		static constexpr bool HasPredicateWithKey() { return true; }
@@ -248,41 +248,41 @@ namespace UE::UAF
 		typename IteratorType::ValuePtrType GetValue(const IteratorType& It) const { return It.GetValue(); }
 	};
 
-	// Allocates and constructs a new attribute map for the specified value type
+	// Allocates and constructs a new unbound value map for the specified value type
 	template<class ValueType>
-	TAttributeMap<ValueType>* MakeAttributeMap(FReallocFun ReallocFun);
+	TUnboundValueMap<ValueType>* MakeUnboundValueMap(FReallocFun ReallocFun);
 
-	// Releases and destroys the specified attribute map
-	void ReleaseAttributeMap(FAttributeMap* Map);
+	// Releases and destroys the specified unbound value map
+	void ReleaseUnboundValueMap(FUnboundValueMap* Map);
 
 	// Cast from an untyped name/value map to a typed name/value map
 	template<class ValueType>
-	UE_FORCEINLINE_HINT TAttributeMap<ValueType>* Cast(FAttributeMap* Src)
+	UE_FORCEINLINE_HINT TUnboundValueMap<ValueType>* Cast(FUnboundValueMap* Src)
 	{
-		return Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<TAttributeMap<ValueType>*>(Src) : nullptr;
+		return Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<TUnboundValueMap<ValueType>*>(Src) : nullptr;
 	}
 
 	// Cast from an untyped name/value map to a typed name/value map
 	template<class ValueType>
-	UE_FORCEINLINE_HINT const TAttributeMap<ValueType>* Cast(const FAttributeMap* Src)
+	UE_FORCEINLINE_HINT const TUnboundValueMap<ValueType>* Cast(const FUnboundValueMap* Src)
 	{
-		return Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<const TAttributeMap<ValueType>*>(Src) : nullptr;
+		return Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<const TUnboundValueMap<ValueType>*>(Src) : nullptr;
 	}
 
 	// Cast from an untyped name/value map to a typed name/value map with an assert if the types mismatch
 	template<class ValueType>
-	inline TAttributeMap<ValueType>* CastChecked(FAttributeMap* Src)
+	inline TUnboundValueMap<ValueType>* CastChecked(FUnboundValueMap* Src)
 	{
-		TAttributeMap<ValueType>* CastResult = Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<TAttributeMap<ValueType>*>(Src) : nullptr;
+		TUnboundValueMap<ValueType>* CastResult = Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<TUnboundValueMap<ValueType>*>(Src) : nullptr;
 		check(CastResult);
 		return CastResult;
 	}
 
 	// Cast from an untyped name/value map to a typed name/value map with an assert if the types mismatch
 	template<class ValueType>
-	inline const TAttributeMap<ValueType>* CastChecked(const FAttributeMap* Src)
+	inline const TUnboundValueMap<ValueType>* CastChecked(const FUnboundValueMap* Src)
 	{
-		const TAttributeMap<ValueType>* CastResult = Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<const TAttributeMap<ValueType>*>(Src) : nullptr;
+		const TUnboundValueMap<ValueType>* CastResult = Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<const TUnboundValueMap<ValueType>*>(Src) : nullptr;
 		check(CastResult);
 		return CastResult;
 	}
@@ -290,7 +290,7 @@ namespace UE::UAF
 	//////////////////////////////////////////////////////////////////////////
 	// Implementation
 
-	inline int32 FAttributeMap::IndexOf(FName Name) const
+	inline int32 FUnboundValueMap::IndexOf(FName Name) const
 	{
 		const FName* Names = GetNames();
 
@@ -304,37 +304,37 @@ namespace UE::UAF
 		return Index;
 	}
 
-	inline bool FAttributeMap::Contains(FName Name) const
+	inline bool FUnboundValueMap::Contains(FName Name) const
 	{
 		return IndexOf(Name) != INDEX_NONE;
 	}
 
-	inline FName FAttributeMap::GetName(int32 Index) const
+	inline FName FUnboundValueMap::GetName(int32 Index) const
 	{
 		checkf((Index >= 0) & (Index < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index, (long long)NumValues); // & for one branch
 		return GetNames()[Index];
 	}
 
-	inline FName* FAttributeMap::GetNames()
+	inline FName* FUnboundValueMap::GetNames()
 	{
 		return reinterpret_cast<FName*>(DataPtr);
 	}
 
-	inline const FName* FAttributeMap::GetNames() const
+	inline const FName* FUnboundValueMap::GetNames() const
 	{
 		return reinterpret_cast<const FName*>(DataPtr);
 	}
 
 	template<class InValueType>
-	inline TAttributeMap<InValueType>::TAttributeMap(UScriptStruct* ValueTypeStruct, FReallocFun InReallocFun, int32 InContainerSize)
-		: FAttributeMap(ValueTypeStruct, InReallocFun, InContainerSize)
+	inline TUnboundValueMap<InValueType>::TUnboundValueMap(UScriptStruct* ValueTypeStruct, FReallocFun InReallocFun, int32 InContainerSize)
+		: FUnboundValueMap(ValueTypeStruct, InReallocFun, InContainerSize)
 	{
 		check(ValueTypeStruct == InValueType::StaticStruct());
-		check(InContainerSize == sizeof(TAttributeMap<InValueType>));
+		check(InContainerSize == sizeof(TUnboundValueMap<InValueType>));
 	}
 
 	template<class InValueType>
-	inline TAttributeMap<InValueType>::~TAttributeMap()
+	inline TUnboundValueMap<InValueType>::~TUnboundValueMap()
 	{
 		if (DataPtr != nullptr)
 		{
@@ -347,9 +347,9 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline FAttributeMap* TAttributeMap<InValueType>::Duplicate(FReallocFun InReallocFun) const
+	inline FUnboundValueMap* TUnboundValueMap<InValueType>::Duplicate(FReallocFun InReallocFun) const
 	{
-		TAttributeMap<InValueType>* Copy = MakeAttributeMap<InValueType>(InReallocFun);
+		TUnboundValueMap<InValueType>* Copy = MakeUnboundValueMap<InValueType>(InReallocFun);
 
 		if (NumValues != 0)
 		{
@@ -369,11 +369,11 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TAttributeMap<InValueType>::CopyTo(FAttributeMap& Other) const
+	inline void TUnboundValueMap<InValueType>::CopyTo(FUnboundValueMap& Other) const
 	{
 		checkf(ValueTypeStruct == Other.GetValueType(), TEXT("Value types must match to allow copying"));
 
-		TAttributeMap<InValueType>& Copy = reinterpret_cast<TAttributeMap<InValueType>&>(Other);
+		TUnboundValueMap<InValueType>& Copy = reinterpret_cast<TUnboundValueMap<InValueType>&>(Other);
 
 		// Destroy old values
 		if (Copy.NumValues != 0)
@@ -403,7 +403,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline bool TAttributeMap<InValueType>::AddWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
+	inline bool TUnboundValueMap<InValueType>::AddWithSetter(FName Name, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
 	{
 		FName* Names = GetNames();
 
@@ -436,7 +436,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TAttributeMap<InValueType>::GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
+	inline void TUnboundValueMap<InValueType>::GetValueWithGetter(int32 Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
 	{
 		checkf((Index >= 0) & (Index < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index, (long long)NumValues); // & for one branch
 		const InValueType* ValuePtr = GetValues() + Index;
@@ -444,7 +444,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline bool TAttributeMap<InValueType>::Add(FName Name, const InValueType& Value)
+	inline bool TUnboundValueMap<InValueType>::Add(FName Name, const InValueType& Value)
 	{
 		FName* Names = GetNames();
 
@@ -477,7 +477,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline bool TAttributeMap<InValueType>::Append(FName Name, const InValueType& Value)
+	inline bool TUnboundValueMap<InValueType>::Append(FName Name, const InValueType& Value)
 	{
 		FName* Names = GetNames();
 
@@ -506,7 +506,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline bool TAttributeMap<InValueType>::Remove(FName Name)
+	inline bool TUnboundValueMap<InValueType>::Remove(FName Name)
 	{
 		const FName* Names = GetNames();
 
@@ -523,7 +523,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TAttributeMap<InValueType>::RemoveAt(int32 Index)
+	inline void TUnboundValueMap<InValueType>::RemoveAt(int32 Index)
 	{
 		checkf((Index >= 0) & (Index < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index, (long long)NumValues); // & for one branch
 
@@ -540,7 +540,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline InValueType* TAttributeMap<InValueType>::Find(FName Name)
+	inline InValueType* TUnboundValueMap<InValueType>::Find(FName Name)
 	{
 		const FName* Names = GetNames();
 
@@ -555,7 +555,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline const InValueType* TAttributeMap<InValueType>::Find(FName Name) const
+	inline const InValueType* TUnboundValueMap<InValueType>::Find(FName Name) const
 	{
 		const FName* Names = GetNames();
 
@@ -570,7 +570,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline InValueType& TAttributeMap<InValueType>::GetValue(int32 Index)
+	inline InValueType& TUnboundValueMap<InValueType>::GetValue(int32 Index)
 	{
 		checkf((Index >= 0) & (Index < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index, (long long)NumValues); // & for one branch
 
@@ -578,7 +578,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline const InValueType& TAttributeMap<InValueType>::GetValue(int32 Index) const
+	inline const InValueType& TUnboundValueMap<InValueType>::GetValue(int32 Index) const
 	{
 		checkf((Index >= 0) & (Index < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index, (long long)NumValues); // & for one branch
 
@@ -587,7 +587,7 @@ namespace UE::UAF
 
 	template<class InValueType>
 	template<class GetNamePredicateType, class GetValuePredicateType>
-	inline void TAttributeMap<InValueType>::SetSorted(int32 InNumValues, GetNamePredicateType GetNamePredicate, GetValuePredicateType GetValuePredicate)
+	inline void TUnboundValueMap<InValueType>::SetSorted(int32 InNumValues, GetNamePredicateType GetNamePredicate, GetValuePredicateType GetValuePredicate)
 	{
 		// Destroy old values
 		if (NumValues != 0)
@@ -616,7 +616,7 @@ namespace UE::UAF
 		for (int32 Index = 0; Index < InNumValues; ++Index)
 		{
 			const FName Name = GetNamePredicate(Index);
-			checkf(Index == 0 || Names[Index - 1].FastLess(Name), TEXT("Attempting to initialize an attribute map from unsorted data"));
+			checkf(Index == 0 || Names[Index - 1].FastLess(Name), TEXT("Attempting to initialize an unbound value map from unsorted data"));
 
 			new(Names + Index) FName(Name);
 			new(Values + Index) InValueType(GetValuePredicate(Index));
@@ -625,7 +625,7 @@ namespace UE::UAF
 
 	template<class InValueType>
 	template<class GetNamePredicateType, class GetValuePredicateType>
-	inline void TAttributeMap<InValueType>::SetUnsorted(int32 InNumValues, GetNamePredicateType GetNamePredicate, GetValuePredicateType GetValuePredicate)
+	inline void TUnboundValueMap<InValueType>::SetUnsorted(int32 InNumValues, GetNamePredicateType GetNamePredicate, GetValuePredicateType GetValuePredicate)
 	{
 		// Destroy old values
 		if (NumValues != 0)
@@ -686,19 +686,19 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline typename TAttributeMap<InValueType>::FIterator TAttributeMap<InValueType>::CreateIterator()
+	inline typename TUnboundValueMap<InValueType>::FIterator TUnboundValueMap<InValueType>::CreateIterator()
 	{
 		return FIterator(*this);
 	}
 
 	template<class InValueType>
-	inline typename TAttributeMap<InValueType>::FConstIterator TAttributeMap<InValueType>::CreateConstIterator() const
+	inline typename TUnboundValueMap<InValueType>::FConstIterator TUnboundValueMap<InValueType>::CreateConstIterator() const
 	{
 		return FConstIterator(*this);
 	}
 
 	template<class InValueType>
-	FORCENOINLINE void TAttributeMap<InValueType>::Grow()
+	FORCENOINLINE void TUnboundValueMap<InValueType>::Grow()
 	{
 		const bool bAllowQuantize = false;
 		const int32 NewCapacity = DefaultCalculateSlackGrow(MaxValues + 1, MaxValues, 1, bAllowQuantize);
@@ -737,21 +737,21 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline InValueType* TAttributeMap<InValueType>::GetValues()
+	inline InValueType* TUnboundValueMap<InValueType>::GetValues()
 	{
 		const int32 ValuesOffset = Align(MaxValues * sizeof(FName), ValueTypeAlignment);
 		return reinterpret_cast<InValueType*>(DataPtr + ValuesOffset);
 	}
 
 	template<class InValueType>
-	inline const InValueType* TAttributeMap<InValueType>::GetValues() const
+	inline const InValueType* TUnboundValueMap<InValueType>::GetValues() const
 	{
 		const int32 ValuesOffset = Align(MaxValues * sizeof(FName), ValueTypeAlignment);
 		return reinterpret_cast<const InValueType*>(DataPtr + ValuesOffset);
 	}
 
 	template<class ContainerType>
-	inline TAttributeMapIterator<ContainerType>::TAttributeMapIterator(ContainerType& Map)
+	inline TUnboundValueMapIterator<ContainerType>::TUnboundValueMapIterator(ContainerType& Map)
 		: NamePtr(Map.GetNames())
 		, ValuePtr(Map.GetValues())
 		, NameEndPtr(NamePtr + Map.Num())
@@ -759,7 +759,7 @@ namespace UE::UAF
 	}
 
 	template<class ContainerType>
-	inline TAttributeMapIterator<ContainerType>& TAttributeMapIterator<ContainerType>::operator++()
+	inline TUnboundValueMapIterator<ContainerType>& TUnboundValueMapIterator<ContainerType>::operator++()
 	{
 		++NamePtr;
 		++ValuePtr;
@@ -767,36 +767,36 @@ namespace UE::UAF
 	}
 
 	template<class ContainerType>
-	inline TAttributeMapIterator<ContainerType>::operator bool() const
+	inline TUnboundValueMapIterator<ContainerType>::operator bool() const
 	{
 		return NamePtr != NameEndPtr;
 	}
 
 	template<class ContainerType>
-	inline FName TAttributeMapIterator<ContainerType>::GetName() const
+	inline FName TUnboundValueMapIterator<ContainerType>::GetName() const
 	{
 		return *NamePtr;
 	}
 
 	template<class ContainerType>
-	inline typename TAttributeMapIterator<ContainerType>::ValuePtrType TAttributeMapIterator<ContainerType>::GetValue() const
+	inline typename TUnboundValueMapIterator<ContainerType>::ValuePtrType TUnboundValueMapIterator<ContainerType>::GetValue() const
 	{
 		return ValuePtr;
 	}
 
 	template<class ValueType>
-	inline TAttributeMap<ValueType>* MakeAttributeMap(FReallocFun ReallocFun)
+	inline TUnboundValueMap<ValueType>* MakeUnboundValueMap(FReallocFun ReallocFun)
 	{
-		const int32 ContainerSize = sizeof(TAttributeMap<ValueType>);
+		const int32 ContainerSize = sizeof(TUnboundValueMap<ValueType>);
 
 		// Allocate our map container buffer
 		uint8* Ptr = (*ReallocFun)(nullptr, 0, ContainerSize);
 
 		// Construct our map over it
-		return new(Ptr) TAttributeMap<ValueType>(ValueType::StaticStruct(), ReallocFun, ContainerSize);
+		return new(Ptr) TUnboundValueMap<ValueType>(ValueType::StaticStruct(), ReallocFun, ContainerSize);
 	}
 
-	inline void ReleaseAttributeMap(FAttributeMap* Map)
+	inline void ReleaseUnboundValueMap(FUnboundValueMap* Map)
 	{
 		if (Map == nullptr)
 		{
@@ -806,7 +806,7 @@ namespace UE::UAF
 		const int32 ContainerSize = Map->ContainerSize;
 		const FReallocFun ReallocFun = Map->ReallocFun;
 
-		Map->~FAttributeMap();
+		Map->~FUnboundValueMap();
 
 		(*ReallocFun)(reinterpret_cast<uint8*>(Map), ContainerSize, 0);
 	}

@@ -218,8 +218,8 @@ namespace UE::UAF
 		// Returns the current LOD
 		[[nodiscard]] int32 GetCurrentLOD() const { return CurrentLOD; }
 
-		// Returns the attribute value transformer map
-		[[nodiscard]] UE_API const FAttributeValueTransformerMapPtr& GetTransformerMap() const;
+		// Returns the value transformer map
+		[[nodiscard]] UE_API const FValueTransformerMapPtr& GetTransformerMap() const;
 
 	private:
 		// Disallow copy
@@ -244,8 +244,8 @@ namespace UE::UAF
 		// The internal context that controls what state we are producing
 		TArray<FEvaluationTaskContext> EvaluationContextStack;
 
-		// Shared map of attribute value transformers
-		FAttributeValueTransformerMapPtr AttributeValueTransformerMap;
+		// Shared map of value transformers
+		FValueTransformerMapPtr ValueTransformerMap;
 
 		// Current LOD we are evaluating at
 		int32 CurrentLOD = 0;

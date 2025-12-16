@@ -60,7 +60,7 @@ void FModifyCurveTask::Execute(UE::UAF::FEvaluationVM& VM) const
 			{
 				FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FFloatAnimationAttribute>();
 				
-				if (TAttributeMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->FindMap<FFloatAnimationAttribute>())
+				if (TUnboundValueMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->FindMap<FFloatAnimationAttribute>())
 				{
 					for (const FModifyCurveParameters& CurveParameters : SharedData->ModifyCurveParameters)
 					{
@@ -73,15 +73,15 @@ void FModifyCurveTask::Execute(UE::UAF::FEvaluationVM& VM) const
 					}
 				}
 
-				if (TAttributeSetMap<FFloatAnimationAttribute>*	FloatSetMap = (*Collection)->FindSetMap<FFloatAnimationAttribute>(MappingKey))
+				if (TBoundValueMap<FFloatAnimationAttribute>* FloatMap = (*Collection)->FindSetMap<FFloatAnimationAttribute>(MappingKey))
 				{
 					for (const FModifyCurveParameters& CurveParameters : SharedData->ModifyCurveParameters)
 					{
 						if (const FAttributeSetIndex RootMotionAttributeIndex = FloatTypedSet->FindIndex(CurveParameters.CurveName))
 						{
-							const float CurrentValue = (*FloatSetMap)[RootMotionAttributeIndex].Value;
+							const float CurrentValue = (*FloatMap)[RootMotionAttributeIndex].Value;
 							const float UpdatedValue = ProcessCurveOperation(CurrentValue, CurveParameters.CurveValue, InstanceData->Alpha, SharedData->ApplyMode);
-							(*FloatSetMap)[RootMotionAttributeIndex].Value = UpdatedValue;
+							(*FloatMap)[RootMotionAttributeIndex].Value = UpdatedValue;
 						}
 					}
 				}

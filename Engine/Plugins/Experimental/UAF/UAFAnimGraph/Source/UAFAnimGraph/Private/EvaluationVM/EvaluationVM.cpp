@@ -39,7 +39,7 @@ namespace UE::UAF
 	}
 
 	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const UAbstractSkeletonSetBinding& InSetBinding, FName InSetName, int32 InCurrentLOD)
-		: AttributeValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
+		: ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)
 	{
@@ -49,7 +49,7 @@ namespace UE::UAF
 	// REMOVE ME: Exclusively for testing that before/after yields the same results
 	FEvaluationVM::FEvaluationVM(EEvaluationFlags InEvaluationFlags, const FReferencePose& InReferencePose, const UAbstractSkeletonSetBinding* InSetBinding, FName InSetName, int32 InCurrentLOD)
 		: ReferencePose(&InReferencePose)
-		, AttributeValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
+		, ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
 		, EvaluationFlags(InEvaluationFlags)
 	{
@@ -168,9 +168,9 @@ namespace UE::UAF
 		return false;
 	}
 
-	const FAttributeValueTransformerMapPtr& FEvaluationVM::GetTransformerMap() const
+	const FValueTransformerMapPtr& FEvaluationVM::GetTransformerMap() const
 	{
-		return AttributeValueTransformerMap;
+		return ValueTransformerMap;
 	}
 
 	FEvaluationVMStack& FEvaluationVM::GetOrCreateStack(const FEvaluationVMStackName& StackName, uint32 TypeID)

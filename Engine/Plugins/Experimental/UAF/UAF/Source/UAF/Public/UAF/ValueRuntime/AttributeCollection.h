@@ -5,10 +5,10 @@
 #include "CoreMinimal.h"
 #include "Misc/MemStack.h"
 #include "UAF/Attributes/AttributeNamedSet.h"
-#include "UAF/ValueRuntime/AttributeMap.h"
 #include "UAF/ValueRuntime/AttributeMappingKey.h"
-#include "UAF/ValueRuntime/AttributeSetMap.h"
+#include "UAF/ValueRuntime/BoundValueMap.h"
 #include "UAF/ValueRuntime/IndirectAllocator.h"
+#include "UAF/ValueRuntime/UnboundValueMap.h"
 #include "UAF/ValueRuntime/ValueSpace.h"
 
 #include "AttributeCollection.generated.h"
@@ -25,7 +25,7 @@ namespace UE::UAF
 		static constexpr bool bIsContainerConst = std::is_const_v<ContainerType>;
 
 		using EntryPtrType = typename std::conditional<bIsContainerConst, const typename ContainerType::FSetMapEntry*, typename ContainerType::FSetMapEntry*>::type;
-		using SetMapType = typename std::conditional<bIsContainerConst, const FAttributeSetMap*, FAttributeSetMap*>::type;
+		using MapType = typename std::conditional<bIsContainerConst, const FBoundValueMap*, FBoundValueMap*>::type;
 
 		// Creates an empty iterator
 		[[nodiscard]] TAttributeCollectionSetMapIterator() = default;
@@ -49,7 +49,7 @@ namespace UE::UAF
 		[[nodiscard]] UScriptStruct* GetValueType() const;
 
 		// Returns the set map from the current entry
-		[[nodiscard]] SetMapType GetMap() const;
+		[[nodiscard]] MapType GetMap() const;
 
 	private:
 		// Current set map entry
@@ -67,7 +67,7 @@ namespace UE::UAF
 		static constexpr bool bIsContainerConst = std::is_const_v<ContainerType>;
 
 		using EntryPtrType = typename std::conditional<bIsContainerConst, const typename ContainerType::FMapEntry*, typename ContainerType::FMapEntry*>::type;
-		using MapType = typename std::conditional<bIsContainerConst, const FAttributeMap*, FAttributeMap*>::type;
+		using MapType = typename std::conditional<bIsContainerConst, const FUnboundValueMap*, FUnboundValueMap*>::type;
 
 		// Creates an empty iterator
 		[[nodiscard]] TAttributeCollectionMapIterator() = default;
@@ -111,7 +111,7 @@ namespace UE::UAF
 			FAttributeMappingKey Key;
 
 			// The set map containing our values
-			FAttributeSetMap* Map = nullptr;
+			FBoundValueMap* Map = nullptr;
 		};
 
 		struct FMapEntry
@@ -120,7 +120,7 @@ namespace UE::UAF
 			UScriptStruct* ValueType = nullptr;
 
 			// The map containing our values
-			FAttributeMap* Map = nullptr;
+			FUnboundValueMap* Map = nullptr;
 		};
 
 	public:
@@ -169,23 +169,23 @@ namespace UE::UAF
 
 		// Constructs and adds a new mapping of ValueType to a set of AttributeType to this collection.
 		// Returns nullptr if we fail to add an entry (e.g. duplicate mapping)
-		template <class ValueType, typename... TArgs> [[nodiscard]] TAttributeSetMap<ValueType>* AddSetMap(const FAttributeMappingKey& MappingKey, TArgs... Args);
+		template <class ValueType, typename... TArgs> [[nodiscard]] TBoundValueMap<ValueType>* AddSetMap(const FAttributeMappingKey& MappingKey, TArgs... Args);
 
 		// Constructs and adds a new set mapping to this collection.
 		// Returns nullptr if we fail to add an entry (e.g. duplicate mapping)
-		[[nodiscard]] UE_API FAttributeSetMap* AddSetMap(const FAttributeMappingKey& MappingKey);
+		[[nodiscard]] UE_API FBoundValueMap* AddSetMap(const FAttributeMappingKey& MappingKey);
 
 		// Adds a new set mapping to this collection.
 		// Returns false if we fail to add an entry (e.g. duplicate mapping, mismatched allocator)
-		UE_API bool AddSetMap(FAttributeSetMap* Map);
+		UE_API bool AddSetMap(FBoundValueMap* Map);
 
 		// Appends a new set mapping to this collection (the input must belong at the end of the sorted set maps).
 		// Returns false if we fail to add an entry (e.g. duplicate mapping, mismatched allocator, not sorted)
-		UE_API bool AppendSetMap(FAttributeSetMap* Map);
+		UE_API bool AppendSetMap(FBoundValueMap* Map);
 
 		// Removes the specified value set mapping from this collection
 		// Returns whether or not the entry was successfully removed
-		UE_API bool RemoveSetMap(FAttributeSetMap* Map);
+		UE_API bool RemoveSetMap(FBoundValueMap* Map);
 
 		// Removes the specified set mapping from this collection
 		// Returns whether or not the entry was successfully removed
@@ -193,27 +193,27 @@ namespace UE::UAF
 
 		// Finds the mapping of ValueType to a set of AttributeType in this collection
 		// Returns nullptr if this collection does not contain such a mapping
-		template <class ValueType> [[nodiscard]] TAttributeSetMap<ValueType>* FindSetMap(const FAttributeMappingKey& MappingKey);
+		template <class ValueType> [[nodiscard]] TBoundValueMap<ValueType>* FindSetMap(const FAttributeMappingKey& MappingKey);
 
 		// Finds the mapping of ValueType to a set of AttributeType in this collection
 		// Returns nullptr if this collection does not contain such a mapping
-		template <class ValueType> [[nodiscard]] const TAttributeSetMap<ValueType>* FindSetMap(const FAttributeMappingKey& MappingKey) const;
+		template <class ValueType> [[nodiscard]] const TBoundValueMap<ValueType>* FindSetMap(const FAttributeMappingKey& MappingKey) const;
 
 		// Finds the mapping of ValueType to a set of AttributeType in this collection
 		// Returns nullptr if this collection does not contain such a mapping
-		[[nodiscard]] UE_API FAttributeSetMap* FindSetMap(const FAttributeMappingKey& MappingKey);
+		[[nodiscard]] UE_API FBoundValueMap* FindSetMap(const FAttributeMappingKey& MappingKey);
 
 		// Finds the mapping of ValueType to a set of AttributeType in this collection
 		// Returns nullptr if this collection does not contain such a mapping
-		[[nodiscard]] UE_API const FAttributeSetMap* FindSetMap(const FAttributeMappingKey& MappingKey) const;
+		[[nodiscard]] UE_API const FBoundValueMap* FindSetMap(const FAttributeMappingKey& MappingKey) const;
 
 		// Finds or adds a mapping of ValueType to a set of AttributeType in this collection
 		// Returns nullptr if we fail to add an entry (e.g. duplicate mapping)
-		template <class ValueType, typename... TArgs> [[nodiscard]] TAttributeSetMap<ValueType>* FindOrAddSetMap(const FAttributeMappingKey& MappingKey, TArgs... Args);
+		template <class ValueType, typename... TArgs> [[nodiscard]] TBoundValueMap<ValueType>* FindOrAddSetMap(const FAttributeMappingKey& MappingKey, TArgs... Args);
 
 		// Finds or adds a mapping of ValueType to a set of AttributeType in this collection
 		// Returns nullptr if we fail to add an entry (e.g. duplicate mapping)
-		[[nodiscard]] UE_API FAttributeSetMap* FindOrAddSetMap(const FAttributeMappingKey& MappingKey);
+		[[nodiscard]] UE_API FBoundValueMap* FindOrAddSetMap(const FAttributeMappingKey& MappingKey);
 
 		// Iterators
 		using FSetMapIterator = TAttributeCollectionSetMapIterator<FAttributeCollection>;
@@ -228,23 +228,23 @@ namespace UE::UAF
 
 		// Constructs and adds a new name/value map to this collection.
 		// Returns nullptr if we fail to add an entry (e.g. duplicate mapping)
-		template <class ValueType> [[nodiscard]] TAttributeMap<ValueType>* AddMap();
+		template <class ValueType> [[nodiscard]] TUnboundValueMap<ValueType>* AddMap();
 
 		// Constructs and adds a new name/value mapping to this collection.
 		// Returns nullptr if we fail to add an entry (e.g. duplicate mapping)
-		[[nodiscard]] UE_API FAttributeMap* AddMap(UScriptStruct* ValueType);
+		[[nodiscard]] UE_API FUnboundValueMap* AddMap(UScriptStruct* ValueType);
 
 		// Adds a new name/value mapping to this collection.
 		// Returns false if we fail to add an entry (e.g. duplicate mapping, mismatched allocator)
-		UE_API bool AddMap(FAttributeMap* Map);
+		UE_API bool AddMap(FUnboundValueMap* Map);
 
 		// Appends a new name/value mapping to this collection (the input must belong at the end of the sorted maps).
 		// Returns false if we fail to add an entry (e.g. duplicate mapping, mismatched allocator, not sorted)
-		UE_API bool AppendMap(FAttributeMap* Map);
+		UE_API bool AppendMap(FUnboundValueMap* Map);
 
 		// Removes the specified name/value mapping from this collection
 		// Returns whether or not the entry was successfully removed
-		UE_API bool RemoveMap(FAttributeMap* Map);
+		UE_API bool RemoveMap(FUnboundValueMap* Map);
 
 		// Removes the specified name/value mapping from this collection
 		// Returns whether or not the entry was successfully removed
@@ -252,27 +252,27 @@ namespace UE::UAF
 
 		// Finds the name/value mapping of the specified ValueType in this collection
 		// Returns nullptr if this collection does not contain such a mapping
-		template <class ValueType> [[nodiscard]] TAttributeMap<ValueType>* FindMap();
+		template <class ValueType> [[nodiscard]] TUnboundValueMap<ValueType>* FindMap();
 
 		// Finds the name/value mapping of the specified ValueType in this collection
 		// Returns nullptr if this collection does not contain such a mapping
-		template <class ValueType> [[nodiscard]] const TAttributeMap<ValueType>* FindMap() const;
+		template <class ValueType> [[nodiscard]] const TUnboundValueMap<ValueType>* FindMap() const;
 
 		// Finds the name/value mapping of the specified ValueType in this collection
 		// Returns nullptr if this collection does not contain such a mapping
-		[[nodiscard]] UE_API FAttributeMap* FindMap(UScriptStruct* ValueType);
+		[[nodiscard]] UE_API FUnboundValueMap* FindMap(UScriptStruct* ValueType);
 
 		// Finds the name/value mapping of the specified ValueType in this collection
 		// Returns nullptr if this collection does not contain such a mapping
-		[[nodiscard]] UE_API const FAttributeMap* FindMap(UScriptStruct* ValueType) const;
+		[[nodiscard]] UE_API const FUnboundValueMap* FindMap(UScriptStruct* ValueType) const;
 
 		// Finds or adds the name/value mapping of the specified ValueType in this collection
 		// Returns nullptr if we fail to add an entry (e.g. duplicate mapping)
-		template <class ValueType> [[nodiscard]] TAttributeMap<ValueType>* FindOrAddMap();
+		template <class ValueType> [[nodiscard]] TUnboundValueMap<ValueType>* FindOrAddMap();
 
 		// Finds or adds the name/value mapping of the specified ValueType in this collection
 		// Returns nullptr if we fail to add an entry (e.g. duplicate mapping)
-		[[nodiscard]] UE_API FAttributeMap* FindOrAddMap(UScriptStruct* ValueType);
+		[[nodiscard]] UE_API FUnboundValueMap* FindOrAddMap(UScriptStruct* ValueType);
 
 		// Iterators
 		using FMapIterator = TAttributeCollectionMapIterator<FAttributeCollection>;
@@ -283,8 +283,8 @@ namespace UE::UAF
 		[[nodiscard]] FConstMapIterator CreateConstMapIterator() const;
 
 	private:
-		UE_API FAttributeSetMap** AddSetMapImpl(const FAttributeSetMap::FConstructArgs& Args, bool bConstructSetMap);
-		UE_API FAttributeMap** AddMapImpl(UScriptStruct* ValueType, bool bConstructMap);
+		UE_API FBoundValueMap** AddSetMapImpl(const FBoundValueMap::FConstructArgs& Args, bool bConstructSetMap);
+		UE_API FUnboundValueMap** AddMapImpl(UScriptStruct* ValueType, bool bConstructMap);
 
 		// The named set we are based on, every set mapping uses a typed set within it
 		FAttributeNamedSetPtr NamedSet;
@@ -355,8 +355,8 @@ namespace UE::UAF
 		const FAttributeMappingKey& GetKey(const FAttributeCollection::FSetMapIterator& It) const { return It.GetKey(); }
 		const FAttributeMappingKey& GetKey(const FAttributeCollection::FConstSetMapIterator& It) const { return It.GetKey(); }
 
-		FAttributeSetMap* GetValue(const FAttributeCollection::FSetMapIterator& It) const { return It.GetMap(); }
-		const FAttributeSetMap* GetValue(const FAttributeCollection::FConstSetMapIterator& It) const { return It.GetMap(); }
+		FBoundValueMap* GetValue(const FAttributeCollection::FSetMapIterator& It) const { return It.GetMap(); }
+		const FBoundValueMap* GetValue(const FAttributeCollection::FConstSetMapIterator& It) const { return It.GetMap(); }
 	};
 
 	// An operator structure to join attribute collections using InnerJoin/OuterJoin/etc
@@ -370,8 +370,8 @@ namespace UE::UAF
 		UScriptStruct* GetKey(const FAttributeCollection::FMapIterator& It) const { return It.GetValueType(); }
 		UScriptStruct* GetKey(const FAttributeCollection::FConstMapIterator& It) const { return It.GetValueType(); }
 
-		FAttributeMap* GetValue(const FAttributeCollection::FMapIterator& It) const { return It.GetMap(); }
-		const FAttributeMap* GetValue(const FAttributeCollection::FConstMapIterator& It) const { return It.GetMap(); }
+		FUnboundValueMap* GetValue(const FAttributeCollection::FMapIterator& It) const { return It.GetMap(); }
+		const FUnboundValueMap* GetValue(const FAttributeCollection::FConstMapIterator& It) const { return It.GetMap(); }
 	};
 }
 
@@ -399,7 +399,7 @@ struct FUAFAttributeCollection
 namespace UE::UAF
 {
 	template <class ValueType, typename... TArgs>
-	inline TAttributeSetMap<ValueType>* FAttributeCollection::AddSetMap(const FAttributeMappingKey& MappingKey, TArgs... Args)
+	inline TBoundValueMap<ValueType>* FAttributeCollection::AddSetMap(const FAttributeMappingKey& MappingKey, TArgs... Args)
 	{
 		if (!NamedSet)
 		{
@@ -421,18 +421,18 @@ namespace UE::UAF
 		}
 
 		// Forward the extra arguments
-		typename TAttributeSetMap<ValueType>::FConstructArgs ConstructArgs(TypedSet, ValueTypeStruct, ReallocFun, Args...);
+		typename TBoundValueMap<ValueType>::FConstructArgs ConstructArgs(TypedSet, ValueTypeStruct, ReallocFun, Args...);
 
 		// Don't construct the set map internally, it'll have to use indirection to do so and here we know the concrete type
 		constexpr bool bConstructSetMap = false;
 
-		FAttributeSetMap** SetMapPtr = AddSetMapImpl(ConstructArgs, bConstructSetMap);
+		FBoundValueMap** SetMapPtr = AddSetMapImpl(ConstructArgs, bConstructSetMap);
 		if (SetMapPtr == nullptr)
 		{
 			return nullptr;
 		}
 
-		TAttributeSetMap<ValueType>* SetMap = MakeAttributeSetMap<ValueType>(ConstructArgs);
+		TBoundValueMap<ValueType>* SetMap = MakeBoundValueMap<ValueType>(ConstructArgs);
 
 		check(*SetMapPtr == nullptr);
 		*SetMapPtr = SetMap;
@@ -441,7 +441,7 @@ namespace UE::UAF
 	}
 
 	template <class ValueType>
-	inline TAttributeSetMap<ValueType>* FAttributeCollection::FindSetMap(const FAttributeMappingKey& MappingKey)
+	inline TBoundValueMap<ValueType>* FAttributeCollection::FindSetMap(const FAttributeMappingKey& MappingKey)
 	{
 		UScriptStruct* ValueTypeStruct = ValueType::StaticStruct();
 		if (!ensureMsgf(ValueTypeStruct == MappingKey.GetValueType(), TEXT("Mismatch between the return value type and mapping key value type")))
@@ -453,7 +453,7 @@ namespace UE::UAF
 	}
 
 	template <class ValueType>
-	inline const TAttributeSetMap<ValueType>* FAttributeCollection::FindSetMap(const FAttributeMappingKey& MappingKey) const
+	inline const TBoundValueMap<ValueType>* FAttributeCollection::FindSetMap(const FAttributeMappingKey& MappingKey) const
 	{
 		UScriptStruct* ValueTypeStruct = ValueType::StaticStruct();
 		if (!ensureMsgf(ValueTypeStruct == MappingKey.GetValueType(), TEXT("Mismatch between the return value type and mapping key value type")))
@@ -465,7 +465,7 @@ namespace UE::UAF
 	}
 
 	template <class ValueType, typename... TArgs>
-	inline TAttributeSetMap<ValueType>* FAttributeCollection::FindOrAddSetMap(const FAttributeMappingKey& MappingKey, TArgs... Args)
+	inline TBoundValueMap<ValueType>* FAttributeCollection::FindOrAddSetMap(const FAttributeMappingKey& MappingKey, TArgs... Args)
 	{
 		UScriptStruct* ValueTypeStruct = ValueType::StaticStruct();
 		if (!ensureMsgf(ValueTypeStruct == MappingKey.GetValueType(), TEXT("Mismatch between the return value type and mapping key value type")))
@@ -473,9 +473,9 @@ namespace UE::UAF
 			return nullptr;
 		}
 
-		if (FAttributeSetMap* SetMap = FindSetMap(MappingKey))
+		if (FBoundValueMap* Map = FindSetMap(MappingKey))
 		{
-			return Cast<ValueType>(SetMap);
+			return Cast<ValueType>(Map);
 		}
 
 		return AddSetMap<ValueType>(MappingKey, Args...);
@@ -492,7 +492,7 @@ namespace UE::UAF
 	}
 
 	template <class ValueType>
-	inline TAttributeMap<ValueType>* FAttributeCollection::AddMap()
+	inline TUnboundValueMap<ValueType>* FAttributeCollection::AddMap()
 	{
 		if (!NamedSet)
 		{
@@ -505,13 +505,13 @@ namespace UE::UAF
 		// Don't construct the map internally, it'll have to use indirection to do so and here we know the concrete type
 		constexpr bool bConstructMap = false;
 
-		FAttributeMap** MapPtr = AddMapImpl(ValueTypeStruct, bConstructMap);
+		FUnboundValueMap** MapPtr = AddMapImpl(ValueTypeStruct, bConstructMap);
 		if (MapPtr == nullptr)
 		{
 			return nullptr;
 		}
 
-		TAttributeMap<ValueType>* Map = MakeAttributeMap<ValueType>(ReallocFun);
+		TUnboundValueMap<ValueType>* Map = MakeUnboundValueMap<ValueType>(ReallocFun);
 
 		check(*MapPtr == nullptr);
 		*MapPtr = Map;
@@ -520,21 +520,21 @@ namespace UE::UAF
 	}
 
 	template <class ValueType>
-	inline TAttributeMap<ValueType>* FAttributeCollection::FindMap()
+	inline TUnboundValueMap<ValueType>* FAttributeCollection::FindMap()
 	{
 		return Cast<ValueType>(FindMap(ValueType::StaticStruct()));
 	}
 
 	template <class ValueType>
-	inline const TAttributeMap<ValueType>* FAttributeCollection::FindMap() const
+	inline const TUnboundValueMap<ValueType>* FAttributeCollection::FindMap() const
 	{
 		return Cast<ValueType>(FindMap(ValueType::StaticStruct()));
 	}
 
 	template <class ValueType>
-	inline TAttributeMap<ValueType>* FAttributeCollection::FindOrAddMap()
+	inline TUnboundValueMap<ValueType>* FAttributeCollection::FindOrAddMap()
 	{
-		if (TAttributeMap<ValueType>* Map = FindMap<ValueType>())
+		if (TUnboundValueMap<ValueType>* Map = FindMap<ValueType>())
 		{
 			return Map;
 		}
@@ -611,7 +611,7 @@ namespace UE::UAF
 	}
 
 	template<class ContainerType>
-	inline typename TAttributeCollectionSetMapIterator<ContainerType>::SetMapType TAttributeCollectionSetMapIterator<ContainerType>::GetMap() const
+	inline typename TAttributeCollectionSetMapIterator<ContainerType>::MapType TAttributeCollectionSetMapIterator<ContainerType>::GetMap() const
 	{
 		return EntryPtr->Map;
 	}

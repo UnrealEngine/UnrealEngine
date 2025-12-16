@@ -12,7 +12,7 @@
 namespace UE::UAF::Transformers
 {
 	// Attribute value transformer to layer values
-	struct FLayer final : public FAttributeValueTransformer
+	struct FLayer final : public FValueTransformer
 	{
 		static UE_API FName TransformerName;
 
@@ -20,8 +20,8 @@ namespace UE::UAF::Transformers
 		// Note that the input/output buffers can be the same buffer
 		// Per-value map is optional, when not present, the default weight should be used
 		// Unbound values do not support per-value weights
-		using FTransformSetMapFunc = void (*)(const FAttributeSetMap* Base, const FAttributeSetMap* Layer, const FAttributeSetMap* PerValueWeights, float DefaultLayerWeight, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
-		using FTransformMapFunc = void (*)(const FAttributeMap* Base, const FAttributeMap* Layer, float LayerWeight, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+		using FTransformBoundValueMapFunc = void (*)(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
+		using FTransformUnboundValueMapFunc = void (*)(const FUnboundValueMap* Base, const FUnboundValueMap* Layer, float LayerWeight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
 
 		// Layer values onto a base
 		// Output = layer(Base, Layer, LayerWeight)
@@ -29,7 +29,7 @@ namespace UE::UAF::Transformers
 		// Layer values do not have to be present in the Base and extra values are dropped
 		// This function supports outputting to either input
 		static UE_API void Apply(
-			const FAttributeValueTransformerMapPtr& TransformerMap,
+			const FValueTransformerMapPtr& TransformerMap,
 			const FAttributeCollection& Base,
 			const FAttributeCollection& Layer,
 			float LayerWeight,
@@ -40,7 +40,7 @@ namespace UE::UAF::Transformers
 		// Layer values do not have to be present in the Base and extra values are dropped
 		// This function supports outputting to either input
 		static UE_API void Apply(
-			const FAttributeValueTransformerMapPtr& TransformerMap,
+			const FValueTransformerMapPtr& TransformerMap,
 			const FAttributeCollection& Base,
 			const FAttributeCollection& Layer,
 			const FAttributeCollection& PerValueLayerWeights,
@@ -58,8 +58,8 @@ namespace UE::UAF::Transformers
 			using TransformerType = FLayer;
 			using ValueType = FBoneTransformAnimationAttribute;
 
-			static void TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Layer, const FAttributeSetMap* PerValueWeights, float DefaultLayerWeight, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
-			static void TransformMap(const FAttributeMap* Base, const FAttributeMap* Layer, float LayerWeight, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Layer, float LayerWeight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
 		};
 
 		struct FLayer_FloatAttribute
@@ -67,8 +67,8 @@ namespace UE::UAF::Transformers
 			using TransformerType = FLayer;
 			using ValueType = FFloatAnimationAttribute;
 
-			static void TransformSetMap(const FAttributeSetMap* Base, const FAttributeSetMap* Layer, const FAttributeSetMap* PerValueWeights, float DefaultLayerWeight, FAttributeSetMap*& OutputSetMap, FReallocFun OutputAllocator);
-			static void TransformMap(const FAttributeMap* Base, const FAttributeMap* Layer, float LayerWeight, FAttributeMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Layer, float LayerWeight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
 		};
 	}
 }

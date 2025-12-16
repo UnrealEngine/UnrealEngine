@@ -13,11 +13,11 @@
 
 namespace UE::UAF
 {
-	// Untyped base class for TAttributeSetMap
-	class FAttributeSetMap
+	// Untyped base class for TBoundValueMap
+	class FBoundValueMap
 	{
 	public:
-		UE_NONCOPYABLE(FAttributeSetMap);	// We disallow copy/move semantics
+		UE_NONCOPYABLE(FBoundValueMap);	// We disallow copy/move semantics
 
 		struct FDefaultConstructArgs
 		{
@@ -50,24 +50,24 @@ namespace UE::UAF
 		// Returns the mapped value type
 		[[nodiscard]] UE_API UScriptStruct* GetValueType() const;
 
-		// Returns the mapping key represented by this set
+		// Returns the mapping key represented by this map
 		[[nodiscard]] UE_API FAttributeMappingKey GetMappingKey() const;
 
-		// Returns the total allocated size for this set map
+		// Returns the total allocated size for this map
 		[[nodiscard]] UE_API int32 GetAllocatedSize() const;
 
-		// Returns the allocator function this set map was initialized with
+		// Returns the allocator function this map was initialized with
 		[[nodiscard]] UE_API FReallocFun GetAllocator() const;
 
-		// Returns a copy of this set map using the specified allocator
-		[[nodiscard]] virtual FAttributeSetMap* Duplicate(FReallocFun InReallocFun) const = 0;
+		// Returns a copy of this map using the specified allocator
+		[[nodiscard]] virtual FBoundValueMap* Duplicate(FReallocFun InReallocFun) const = 0;
 
 		// Initializes every value to its identity, optionally additive
 		virtual void FillWithIdentity(bool bIsAdditive) = 0;
 
-		// Copies the content of this set map into another
+		// Copies the content of this map into another
 		// Both must have matching typed sets and value types
-		virtual void CopyTo(FAttributeSetMap& Other) const = 0;
+		virtual void CopyTo(FBoundValueMap& Other) const = 0;
 
 		// Sets a value at the specified index using a value setter function
 		// The value setter (and/or caller) is responsible for validating the value type
@@ -78,24 +78,24 @@ namespace UE::UAF
 		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const = 0;
 
 		// Sets a value at the specified index
-		// The called is responsible for validating the value type matches the one contained within this set map
+		// The called is responsible for validating the value type matches the one contained within this map
 		template <class ValueType>
 		void SetValue(FAttributeSetIndex Index, const ValueType& Value);
 
 		// Gets a value from the specified index
-		// The called is responsible for validating the value type matches the one contained within this set map
+		// The called is responsible for validating the value type matches the one contained within this map
 		template <class ValueType>
 		[[nodiscard]] ValueType GetValue(FAttributeSetIndex Index) const;
 
 	protected:
-		// Default construction for an empty set map
-		UE_API FAttributeSetMap();
+		// Default construction for an empty map
+		UE_API FBoundValueMap();
 
-		// Constructs a set map but does not allocate its memory, derived types are responsible for it
-		UE_API FAttributeSetMap(const FConstructArgs& Args, int32 AllocatedSize);
+		// Constructs a map but does not allocate its memory, derived types are responsible for it
+		UE_API FBoundValueMap(const FConstructArgs& Args, int32 AllocatedSize);
 
-		// Destroys the set map and frees its memory
-		UE_API virtual ~FAttributeSetMap();
+		// Destroys the map and frees its memory
+		UE_API virtual ~FBoundValueMap();
 
 		// Sets a value at the specified index
 		virtual void SetValueImpl(FAttributeSetIndex Index, const void* ValuePtr) = 0;
@@ -106,10 +106,10 @@ namespace UE::UAF
 		// The set whose attributes we map values to
 		FAttributeTypedSetPtr TypedSet;
 
-		// The type of values this set map contains
+		// The type of values this map contains
 		UScriptStruct* ValueTypeStruct = nullptr;
 
-		// The total allocated size of this set map
+		// The total allocated size of this map
 		int32 AllocatedSize = 0;
 
 		// The number of values allocated in our buffer
@@ -123,22 +123,22 @@ namespace UE::UAF
 
 		friend class FAttributeCollection;
 		friend class FValueRuntimeRegistry;
-		friend void ReleaseAttributeSetMap(FAttributeSetMap* SetMap);
+		friend void ReleaseBoundValueMap(FBoundValueMap* Map);
 	};
 
 	// Encapsulates a mapping of a value type to a specific attribute set (of any attribute type)
 	// Our keys are held by the attribute set we point to (keys are shared) while we hold the
-	// mapped values internally. Set maps and their values are allocated together in a contiguous buffer.
+	// mapped values internally. Bound value maps and their values are allocated together in a contiguous buffer.
 	// Value types must be a UStruct
 	template<class InValueType>
-	class TAttributeSetMap : public FAttributeSetMap
+	class TBoundValueMap : public FBoundValueMap
 	{
 	public:
 		// The type of values held in this map
 		using ValueType = InValueType;
 
-		// Returns a copy of this set map using the specified allocator
-		[[nodiscard]] virtual FAttributeSetMap* Duplicate(FReallocFun InReallocFun) const override;
+		// Returns a copy of this map using the specified allocator
+		[[nodiscard]] virtual FBoundValueMap* Duplicate(FReallocFun InReallocFun) const override;
 
 		// Initializes every value to the specified one
 		void FillWithValue(InValueType Value);
@@ -146,9 +146,9 @@ namespace UE::UAF
 		// Initializes every value to its identity, optionally additive
 		virtual void FillWithIdentity(bool bIsAdditive) override;
 
-		// Copies the content of this set map into another
+		// Copies the content of this map into another
 		// Both must have matching typed sets and value types
-		virtual void CopyTo(FAttributeSetMap& Other) const override;
+		virtual void CopyTo(FBoundValueMap& Other) const override;
 
 		// Value accessors by index
 		[[nodiscard]] InValueType& operator[](FAttributeSetIndex Index);
@@ -162,15 +162,15 @@ namespace UE::UAF
 		// Returns a pointer to the contiguous values held within
 		[[nodiscard]] const InValueType* GetData() const;
 
-		// Returns the total size required for an instance of a set map of this type
+		// Returns the total size required for an instance of a map of this type
 		[[nodiscard]] static int32 CalculateAllocationSize(int32 NumAttributes);
 
 	protected:
-		// Constructs a set map
-		TAttributeSetMap(const FConstructArgs& Args, int32 AllocatedSize);
+		// Constructs a map
+		TBoundValueMap(const FConstructArgs& Args, int32 AllocatedSize);
 
-		// Destroys the set map and frees its memory
-		virtual ~TAttributeSetMap() override;
+		// Destroys the map and frees its memory
+		virtual ~TBoundValueMap() override;
 
 		virtual void SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter) override;
 		virtual void GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const override;
@@ -178,45 +178,45 @@ namespace UE::UAF
 		virtual void GetValueImpl(FAttributeSetIndex Index, void* OutValuePtr) const override;
 
 		template<class T>
-		friend TAttributeSetMap<T>* MakeAttributeSetMap(const typename TAttributeSetMap<T>::FConstructArgs& Args);
+		friend TBoundValueMap<T>* MakeBoundValueMap(const typename TBoundValueMap<T>::FConstructArgs& Args);
 	};
 
-	// Allocates and constructs a new attribute set map for the specified value type
-	// Set maps and their values are contiguous in memory
+	// Allocates and constructs a new bound value map for the specified value type
+	// Bound value maps and their values are contiguous in memory
 	template<class ValueType>
-	TAttributeSetMap<ValueType>* MakeAttributeSetMap(const typename TAttributeSetMap<ValueType>::FConstructArgs& Args);
+	TBoundValueMap<ValueType>* MakeBoundValueMap(const typename TBoundValueMap<ValueType>::FConstructArgs& Args);
 
-	// Releases and destroys the specified attribute set map
-	void ReleaseAttributeSetMap(FAttributeSetMap* SetMap);
+	// Releases and destroys the specified bound value map
+	void ReleaseBoundValueMap(FBoundValueMap* Map);
 
-	// Cast from an untyped set map to a typed set map
+	// Cast from an untyped map to a typed map
 	template<class ValueType>
-	UE_FORCEINLINE_HINT TAttributeSetMap<ValueType>* Cast(FAttributeSetMap* Src)
+	UE_FORCEINLINE_HINT TBoundValueMap<ValueType>* Cast(FBoundValueMap* Src)
 	{
-		return Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<TAttributeSetMap<ValueType>*>(Src) : nullptr;
+		return Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<TBoundValueMap<ValueType>*>(Src) : nullptr;
 	}
 
-	// Cast from an untyped set map to a typed set map
+	// Cast from an untyped map to a typed map
 	template<class ValueType>
-	UE_FORCEINLINE_HINT const TAttributeSetMap<ValueType>* Cast(const FAttributeSetMap* Src)
+	UE_FORCEINLINE_HINT const TBoundValueMap<ValueType>* Cast(const FBoundValueMap* Src)
 	{
-		return Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<const TAttributeSetMap<ValueType>*>(Src) : nullptr;
+		return Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<const TBoundValueMap<ValueType>*>(Src) : nullptr;
 	}
 
-	// Cast from an untyped set map to a typed set map with an assert if the types mismatch
+	// Cast from an untyped map to a typed map with an assert if the types mismatch
 	template<class ValueType>
-	inline TAttributeSetMap<ValueType>* CastChecked(FAttributeSetMap* Src)
+	inline TBoundValueMap<ValueType>* CastChecked(FBoundValueMap* Src)
 	{
-		TAttributeSetMap<ValueType>* CastResult = Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<TAttributeSetMap<ValueType>*>(Src) : nullptr;
+		TBoundValueMap<ValueType>* CastResult = Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<TBoundValueMap<ValueType>*>(Src) : nullptr;
 		check(CastResult);
 		return CastResult;
 	}
 
-	// Cast from an untyped set map to a typed set map with an assert if the types mismatch
+	// Cast from an untyped map to a typed map with an assert if the types mismatch
 	template<class ValueType>
-	inline const TAttributeSetMap<ValueType>* CastChecked(const FAttributeSetMap* Src)
+	inline const TBoundValueMap<ValueType>* CastChecked(const FBoundValueMap* Src)
 	{
-		const TAttributeSetMap<ValueType>* CastResult = Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<const TAttributeSetMap<ValueType>*>(Src) : nullptr;
+		const TBoundValueMap<ValueType>* CastResult = Src != nullptr && ValueType::StaticStruct() == Src->GetValueType() ? static_cast<const TBoundValueMap<ValueType>*>(Src) : nullptr;
 		check(CastResult);
 		return CastResult;
 	}
@@ -225,16 +225,16 @@ namespace UE::UAF
 	// Implementation
 
 	template<class ValueType>
-	inline void FAttributeSetMap::SetValue(FAttributeSetIndex Index, const ValueType& Value)
+	inline void FBoundValueMap::SetValue(FAttributeSetIndex Index, const ValueType& Value)
 	{
-		checkf(ValueType::StaticStruct() == ValueTypeStruct, TEXT("Value type does not match the set map"));
+		checkf(ValueType::StaticStruct() == ValueTypeStruct, TEXT("Value type does not match the map"));
 		SetValueImpl(Index, &Value);
 	}
 
 	template<class ValueType>
-	inline ValueType FAttributeSetMap::GetValue(FAttributeSetIndex Index) const
+	inline ValueType FBoundValueMap::GetValue(FAttributeSetIndex Index) const
 	{
-		checkf(ValueType::StaticStruct() == ValueTypeStruct, TEXT("Value type does not match the set map"));
+		checkf(ValueType::StaticStruct() == ValueTypeStruct, TEXT("Value type does not match the map"));
 
 		ValueType Result;
 		GetValueImpl(Index, &Result);
@@ -243,16 +243,16 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline TAttributeSetMap<InValueType>::TAttributeSetMap(const FConstructArgs& Args, int32 InAllocatedSize)
-		: FAttributeSetMap(Args, InAllocatedSize)
+	inline TBoundValueMap<InValueType>::TBoundValueMap(const FConstructArgs& Args, int32 InAllocatedSize)
+		: FBoundValueMap(Args, InAllocatedSize)
 	{
 		const int32 NumAttributes = Args.TypedSet->Num();
 
-		check(InAllocatedSize == TAttributeSetMap<InValueType>::CalculateAllocationSize(NumAttributes));
+		check(InAllocatedSize == TBoundValueMap<InValueType>::CalculateAllocationSize(NumAttributes));
 
 		if (NumAttributes != 0)
 		{
-			ValuesPtr = Align(reinterpret_cast<uint8*>(this) + sizeof(TAttributeSetMap<InValueType>), alignof(InValueType));
+			ValuesPtr = Align(reinterpret_cast<uint8*>(this) + sizeof(TBoundValueMap<InValueType>), alignof(InValueType));
 			NumValues = NumAttributes;
 
 			DefaultConstructItems<InValueType>(ValuesPtr, NumAttributes);
@@ -260,7 +260,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline TAttributeSetMap<InValueType>::~TAttributeSetMap()
+	inline TBoundValueMap<InValueType>::~TBoundValueMap()
 	{
 		if (ValuesPtr != nullptr)
 		{
@@ -272,9 +272,9 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline FAttributeSetMap* TAttributeSetMap<InValueType>::Duplicate(FReallocFun InReallocFun) const
+	inline FBoundValueMap* TBoundValueMap<InValueType>::Duplicate(FReallocFun InReallocFun) const
 	{
-		TAttributeSetMap<InValueType>* Copy = MakeAttributeSetMap<InValueType>(FConstructArgs(TypedSet, ValueTypeStruct, InReallocFun));
+		TBoundValueMap<InValueType>* Copy = MakeBoundValueMap<InValueType>(FConstructArgs(TypedSet, ValueTypeStruct, InReallocFun));
 
 		if (NumValues != 0)
 		{
@@ -285,7 +285,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TAttributeSetMap<InValueType>::FillWithValue(InValueType Value)
+	inline void TBoundValueMap<InValueType>::FillWithValue(InValueType Value)
 	{
 		if (NumValues == 0)
 		{
@@ -303,7 +303,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TAttributeSetMap<InValueType>::FillWithIdentity(bool bIsAdditive)
+	inline void TBoundValueMap<InValueType>::FillWithIdentity(bool bIsAdditive)
 	{
 		InValueType Identity{};
 
@@ -328,44 +328,44 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TAttributeSetMap<InValueType>::CopyTo(FAttributeSetMap& Other) const
+	inline void TBoundValueMap<InValueType>::CopyTo(FBoundValueMap& Other) const
 	{
 		checkf(TypedSet == Other.GetTypedSet() && ValueTypeStruct == Other.GetValueType(), TEXT("Typed set and value type must match to allow copying"));
 		check(Other.Num() == Num());	// If the typed sets match, their sizes does too
 
-		TAttributeSetMap<InValueType>& Copy = reinterpret_cast<TAttributeSetMap<InValueType>&>(Other);
+		TBoundValueMap<InValueType>& Copy = reinterpret_cast<TBoundValueMap<InValueType>&>(Other);
 
 		CopyAssignItems<InValueType>(Copy.GetData(), GetData(), NumValues);
 	}
 
 	template<class InValueType>
-	inline InValueType& TAttributeSetMap<InValueType>::operator[](FAttributeSetIndex Index)
+	inline InValueType& TBoundValueMap<InValueType>::operator[](FAttributeSetIndex Index)
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 		return GetData()[Index.GetInt()];
 	}
 
 	template<class InValueType>
-	inline const InValueType& TAttributeSetMap<InValueType>::operator[](FAttributeSetIndex Index) const
+	inline const InValueType& TBoundValueMap<InValueType>::operator[](FAttributeSetIndex Index) const
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 		return GetData()[Index.GetInt()];
 	}
 
 	template<class InValueType>
-	inline InValueType* TAttributeSetMap<InValueType>::GetData()
+	inline InValueType* TBoundValueMap<InValueType>::GetData()
 	{
 		return reinterpret_cast<InValueType*>(ValuesPtr);
 	}
 
 	template<class InValueType>
-	inline const InValueType* TAttributeSetMap<InValueType>::GetData() const
+	inline const InValueType* TBoundValueMap<InValueType>::GetData() const
 	{
 		return reinterpret_cast<const InValueType*>(ValuesPtr);
 	}
 
 	template<class InValueType>
-	inline void TAttributeSetMap<InValueType>::SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
+	inline void TBoundValueMap<InValueType>::SetValueWithSetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, uint8* OutValuePtr)>& ValueSetter)
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 		InValueType* ValuePtr = GetData() + Index.GetInt();
@@ -373,7 +373,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TAttributeSetMap<InValueType>::GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
+	inline void TBoundValueMap<InValueType>::GetValueWithGetter(FAttributeSetIndex Index, const TFunctionRef<void(UScriptStruct* ValueType, const uint8* ValuePtr)>& ValueGetter) const
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 		const InValueType* ValuePtr = GetData() + Index.GetInt();
@@ -381,7 +381,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TAttributeSetMap<InValueType>::SetValueImpl(FAttributeSetIndex Index, const void* ValuePtr)
+	inline void TBoundValueMap<InValueType>::SetValueImpl(FAttributeSetIndex Index, const void* ValuePtr)
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 		const InValueType* Value = reinterpret_cast<const InValueType*>(ValuePtr);
@@ -389,7 +389,7 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline void TAttributeSetMap<InValueType>::GetValueImpl(FAttributeSetIndex Index, void* OutValuePtr) const
+	inline void TBoundValueMap<InValueType>::GetValueImpl(FAttributeSetIndex Index, void* OutValuePtr) const
 	{
 		checkf((Index.GetInt() >= 0) & (Index.GetInt() < NumValues), TEXT("Map index out of bounds: %lld into an map of size %lld"), (long long)Index.GetInt(), (long long)NumValues); // & for one branch
 		InValueType* OutValue = reinterpret_cast<InValueType*>(OutValuePtr);
@@ -397,38 +397,38 @@ namespace UE::UAF
 	}
 
 	template<class InValueType>
-	inline int32 TAttributeSetMap<InValueType>::CalculateAllocationSize(int32 NumAttributes)
+	inline int32 TBoundValueMap<InValueType>::CalculateAllocationSize(int32 NumAttributes)
 	{
-		return Align(sizeof(TAttributeSetMap<InValueType>), alignof(InValueType)) + sizeof(InValueType) * NumAttributes;
+		return Align(sizeof(TBoundValueMap<InValueType>), alignof(InValueType)) + sizeof(InValueType) * NumAttributes;
 	}
 
 	template<class ValueType>
-	inline TAttributeSetMap<ValueType>* MakeAttributeSetMap(const typename TAttributeSetMap<ValueType>::FConstructArgs& Args)
+	inline TBoundValueMap<ValueType>* MakeBoundValueMap(const typename TBoundValueMap<ValueType>::FConstructArgs& Args)
 	{
-		// We allocate the set map and its values in a contiguous buffer part of a single allocation
-		// As such, the set map struct ends up being a small header
-		const int32 AllocationSize = TAttributeSetMap<ValueType>::CalculateAllocationSize(Args.TypedSet->Num());
+		// We allocate the map and its values in a contiguous buffer part of a single allocation
+		// As such, the map struct ends up being a small header
+		const int32 AllocationSize = TBoundValueMap<ValueType>::CalculateAllocationSize(Args.TypedSet->Num());
 
 		// Allocate our single buffer
 		uint8* Ptr = (*Args.ReallocFun)(nullptr, 0, AllocationSize);
 
-		// Construct our set map over it, the specialized constructor is responsible for partitioning the rest of the buffer
-		return new(Ptr) TAttributeSetMap<ValueType>(Args, AllocationSize);
+		// Construct our map over it, the specialized constructor is responsible for partitioning the rest of the buffer
+		return new(Ptr) TBoundValueMap<ValueType>(Args, AllocationSize);
 	}
 
-	inline void ReleaseAttributeSetMap(FAttributeSetMap* SetMap)
+	inline void ReleaseBoundValueMap(FBoundValueMap* Map)
 	{
-		if (SetMap == nullptr)
+		if (Map == nullptr)
 		{
 			return;
 		}
 
-		const int32 AllocationSize = SetMap->AllocatedSize;
-		const FReallocFun ReallocFun = SetMap->ReallocFun;
+		const int32 AllocationSize = Map->AllocatedSize;
+		const FReallocFun ReallocFun = Map->ReallocFun;
 
-		SetMap->~FAttributeSetMap();
+		Map->~FBoundValueMap();
 
-		(*ReallocFun)(reinterpret_cast<uint8*>(SetMap), AllocationSize, 0);
+		(*ReallocFun)(reinterpret_cast<uint8*>(Map), AllocationSize, 0);
 	}
 }
 
