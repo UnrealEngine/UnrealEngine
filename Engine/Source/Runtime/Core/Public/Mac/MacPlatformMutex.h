@@ -2,8 +2,13 @@
 
 #pragma once
 
+#if PLATFORM_MAC_ARM64
+#	include "Apple/AppleRecursiveMutex.h"
+#else
+#	include "HAL/PThreadsRecursiveMutex.h"
+#endif
+
 #include "Containers/UnrealString.h"
-#include "HAL/PThreadsRecursiveMutex.h"
 #include "HAL/PThreadsSharedMutex.h"
 #include "Misc/Timespan.h"
 
@@ -37,7 +42,13 @@ private:
 	int32 FileHandle;
 };
 
+#if PLATFORM_MAC_ARM64
+using FPlatformRecursiveMutex = FAppleRecursiveMutex;
+#else
+// We don't use FAppleRecursiveMutex in Intel Apple builds as it seems
+// to trigger a bug in Rosetta2, leading to a very early segfault crash.
 using FPlatformRecursiveMutex = FPThreadsRecursiveMutex;
+#endif
 using FPlatformSharedMutex = FPThreadsSharedMutex;
 using FPlatformSystemWideMutex = FMacSystemWideMutex;
 
