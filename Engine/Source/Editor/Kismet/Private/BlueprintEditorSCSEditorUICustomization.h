@@ -22,7 +22,7 @@ public:
 	virtual bool HideBlueprintButtons(TArrayView<UObject*> Context) const override;
 
 	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const override;
-	virtual TSharedPtr<SWidget> GetControlsWidget(TSharedRef<SSubobjectEditor>& SubobjectEditor, const FSubobjectData&) const override;
+	virtual TSharedPtr<SWidget> GetControlsWidget(const FSubobjectData&) const override;
 
 	virtual EChildActorComponentTreeViewVisualizationMode GetChildActorVisualizationMode() const override;
 

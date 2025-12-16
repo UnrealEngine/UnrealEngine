@@ -76,16 +76,16 @@ const FSlateBrush* FActorDetailsSCSEditorUICustomization::GetIconBrush(const FSu
 	return ISCSEditorUICustomization::GetIconBrush(SubobjectData);
 }
 
-TSharedPtr<SWidget> FActorDetailsSCSEditorUICustomization::GetControlsWidget(TSharedRef<SSubobjectEditor>& SubobjectEditor, const FSubobjectData& SubobjectData) const
+TSharedPtr<SWidget> FActorDetailsSCSEditorUICustomization::GetControlsWidget(const FSubobjectData& SubobjectData) const
 {
 	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
 	{
-		if (TSharedPtr<SWidget> ControlsWidget = Customization->GetControlsWidget(SubobjectEditor, SubobjectData))
+		if (TSharedPtr<SWidget> ControlsWidget = Customization->GetControlsWidget(SubobjectData))
 		{
 			return ControlsWidget;
 		}
 	}
-	return ISCSEditorUICustomization::GetControlsWidget(SubobjectEditor, SubobjectData);
+	return ISCSEditorUICustomization::GetControlsWidget(SubobjectData);
 }
 
 bool FActorDetailsSCSEditorUICustomization::OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const
