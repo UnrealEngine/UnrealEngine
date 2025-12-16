@@ -659,10 +659,8 @@ void FMassLODSignificanceRange::AddBatchedTransform(const FMassEntityHandle Enti
 		{
 			SharedData->UpdateInstanceIds.Add(EntityHandle);
 
-			FTransform AdjustedTransform{SharedData->LocalTransform * Transform};
-			
-			SharedData->StaticMeshInstanceTransforms.Add(AdjustedTransform);
-			SharedData->StaticMeshInstancePrevTransforms.Add(PrevTransform);
+			SharedData->StaticMeshInstanceTransforms.Add(SharedData->LocalTransform * Transform);
+			SharedData->StaticMeshInstancePrevTransforms.Add(SharedData->LocalTransform * PrevTransform);
 		}
 	}
 }
