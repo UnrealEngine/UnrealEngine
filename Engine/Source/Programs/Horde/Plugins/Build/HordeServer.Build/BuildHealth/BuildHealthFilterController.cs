@@ -4,6 +4,7 @@ using EpicGames.Horde.BuildHealth;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Users;
 using HordeServer.Projects;
+using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -24,6 +25,7 @@ namespace HordeServer.Build.BuildHealth
 		#region -- Private Members --
 
 		readonly IBuildHealthFilterCollection _buildHealthFilterCollection;
+		readonly IUserCollection _userCollection;
 		private readonly IOptionsSnapshot<BuildConfig> _buildConfig;
 
 		#endregion -- Private Members --
@@ -34,10 +36,12 @@ namespace HordeServer.Build.BuildHealth
 		/// Constructor.
 		/// </summary>
 		/// <param name="buildHealthFilterCollection">The underyling build health filter collection.</param>
+		/// <param name="userCollection">The underlying user collection used for collating ownership details.</param>
 		/// <param name="buildConfig">Build config used in accessing relevant ACL configurations.</param>
-		public BuildHealthFilterController(IBuildHealthFilterCollection buildHealthFilterCollection, IOptionsSnapshot<BuildConfig> buildConfig)
+		public BuildHealthFilterController(IBuildHealthFilterCollection buildHealthFilterCollection, IUserCollection userCollection, IOptionsSnapshot<BuildConfig> buildConfig)
 		{
 			_buildHealthFilterCollection = buildHealthFilterCollection;
+			_userCollection = userCollection;
 			_buildConfig = buildConfig;
 		}
 
@@ -70,7 +74,7 @@ namespace HordeServer.Build.BuildHealth
 
 			if (!filterUpdateRequest.IsValidAddRequest())
 			{
-				return BadRequest($"UpdateFilterRequest was not valid. Check filter name length (Max:{BuildHealthFilterRestrictions.MaxFilterNameLength}) & filter query length (Max:{BuildHealthFilterRestrictions.MaxFilterQueryLength}).");
+				return BadRequest($"UpdateFilterRequest was not valid. Check filter name length (Max:{BuildHealthFilterRestrictions.MaxFilterNameLength}) & filter query length (Max:{BuildHealthFilterRestrictions.MaxFilterQueryLength}) & filter description length (Max:{BuildHealthFilterRestrictions.MaxFilterDescripitonLength}).");
 			}
 
 			// Validate user has access for add operation.
@@ -95,7 +99,7 @@ namespace HordeServer.Build.BuildHealth
 
 			}
 
-			return new BuildHealthFilterResponse(filter);
+			return await CreateBuildHealthFilterResponseWithOwnerAsync(filter, cancellationToken);
 		}
 
 		/// <summary>
@@ -105,7 +109,7 @@ namespace HordeServer.Build.BuildHealth
 		/// <param name="filterUpdateRequest">The update request.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
 		/// <returns>The updated filter if applicable.</returns>
-		/// <remarks>Users can only update filters that don't have an owner, or ones they are an owner of.</remarks>
+		/// <remarks>Users can only update filters that don't have an owner, ones they are an owner of, or any filter if they are an admin.</remarks>
 		[HttpPut]
 		[Route("/api/v1/buildhealth/filters/{filterId}")]
 		[ProducesResponseType(typeof(BuildHealthFilterResponse), 200)]
@@ -119,7 +123,7 @@ namespace HordeServer.Build.BuildHealth
 
 			if (!filterUpdateRequest.IsValidUpdateRequest())
 			{
-				return BadRequest($"UpdateFilterRequest was not valid. Check filter name length (Max:{BuildHealthFilterRestrictions.MaxFilterNameLength}) & filter query length (Max:{BuildHealthFilterRestrictions.MaxFilterQueryLength}).");
+				return BadRequest($"UpdateFilterRequest was not valid. Check filter name length (Max:{BuildHealthFilterRestrictions.MaxFilterNameLength}) & filter query length (Max:{BuildHealthFilterRestrictions.MaxFilterQueryLength}) & filter description length (Max:{BuildHealthFilterRestrictions.MaxFilterDescripitonLength}).");
 			}
 
 			// Validate user has access for update operation.
@@ -144,7 +148,9 @@ namespace HordeServer.Build.BuildHealth
 
 			// Verify the user is able to edit this filter.
 			UserId? requestingUser = User.GetUserId();
-			if (existingFilter.Owner != null && existingFilter.Owner != requestingUser)
+			bool canEdit = existingFilter.Owner == requestingUser || User.HasAdminClaim();
+
+			if (!canEdit)
 			{
 				return Forbid($"User is not the owner of BuildHealthFilter Id: {filterId}.");
 			}
@@ -157,7 +163,7 @@ namespace HordeServer.Build.BuildHealth
 
 			}
 
-			return new BuildHealthFilterResponse(filter);
+			return await CreateBuildHealthFilterResponseWithOwnerAsync(filter, cancellationToken);
 		}
 
 		/// <summary>
@@ -184,7 +190,7 @@ namespace HordeServer.Build.BuildHealth
 				return actionResult;
 			}
 
-			return new BuildHealthFilterResponse(filter);
+			return await CreateBuildHealthFilterResponseWithOwnerAsync(filter, cancellationToken);
 		}
 
 		/// <summary>
@@ -210,7 +216,8 @@ namespace HordeServer.Build.BuildHealth
 
 			foreach (IBuildHealthFilter filter in filters)
 			{
-				returnObjects.Add(new BuildHealthFilterResponse(filter));
+				BuildHealthFilterResponse buildHealthFilter = await CreateBuildHealthFilterResponseWithOwnerAsync(filter, cancellationToken);
+				returnObjects.Add(buildHealthFilter);
 			}
 
 			return returnObjects;
@@ -222,6 +229,7 @@ namespace HordeServer.Build.BuildHealth
 		/// <param name="filterId">The id of the filter to delete.</param>
 		/// <param name="cancellationToken">The cancellation token to use throughout the operation.</param>
 		/// <returns></returns>
+		/// <remarks>Users can only delete filters that don't have an owner, ones they are an owner of, or any filter if they are an admin.</remarks>
 		[HttpDelete]
 		[Route("/api/v1/buildhealth/filters/{filterId}")]
 		public async Task<ActionResult> DeleteBuildHealthFiltersAsync(BuildHealthFilterId filterId, CancellationToken cancellationToken = default)
@@ -249,7 +257,9 @@ namespace HordeServer.Build.BuildHealth
 
 			// Verify user is able to delete this filter.
 			UserId? requestingUser = User.GetUserId();
-			if (existingFilter.Owner != null && existingFilter.Owner != requestingUser)
+			bool canEdit = existingFilter.Owner == requestingUser || User.HasAdminClaim();
+
+			if (!canEdit)
 			{
 				return Forbid("User is not the owner of BuildHealthFilter Id: {BuildHealthFilterId}.", existingFilter.Id);
 			}
@@ -265,6 +275,21 @@ namespace HordeServer.Build.BuildHealth
 		#endregion -- Public API --
 
 		#region -- Private API --
+
+		private async Task<BuildHealthFilterResponse> CreateBuildHealthFilterResponseWithOwnerAsync(IBuildHealthFilter filter, CancellationToken cancellationToken)
+		{
+			if (filter.Owner != null)
+			{
+				GetThinUserInfoResponse? user = (await _userCollection.GetCachedUserAsync(filter.Owner.Value, cancellationToken))?.ToThinApiResponse();
+
+				if (user != null)
+				{
+					return new BuildHealthFilterResponse(filter, user);
+				}
+			}
+
+			return new BuildHealthFilterResponse(filter);
+		}
 
 		/// <summary>
 		/// Helper method to verify and authorize project.

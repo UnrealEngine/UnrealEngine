@@ -50,7 +50,7 @@ namespace HordeServer.Build.BuildHealth
 				return null;
 			}
 
-			BuildHealthFilterDocument newBuildHealthFilter = new BuildHealthFilterDocument() { Id = new BuildHealthFilterId(BinaryIdUtils.CreateNew()), Owner = owner, FilterName = filterRequest.FilterName, FilterProject = filterRequest.FilterProject, FilterQuery = filterRequest.FilterQuery, UpdateTimeUtc = DateTime.UtcNow };
+			BuildHealthFilterDocument newBuildHealthFilter = new BuildHealthFilterDocument() { Id = new BuildHealthFilterId(BinaryIdUtils.CreateNew()), Owner = owner, FilterName = filterRequest.FilterName, FilterDescription = filterRequest.FilterDescription, FilterProject = filterRequest.FilterProject, FilterQuery = filterRequest.FilterQuery, UpdateTimeUtc = DateTime.UtcNow };
 
 			await _buildHealthFilterDocuments.InsertOneAsync(newBuildHealthFilter, null, cancellationToken);
 			return newBuildHealthFilter;
@@ -71,6 +71,14 @@ namespace HordeServer.Build.BuildHealth
 			{
 				updates.Add(Builders<BuildHealthFilterDocument>.Update.Set(x => x.FilterName, filterRequest.FilterName));
 			}
+
+			// Check for an explicit null, as Empty/Whitespace is a valid erasure.
+			if (filterRequest.FilterDescription != null)
+			{
+				// If we have passed a whitespace, we will set it to null in the document.
+				updates.Add(Builders<BuildHealthFilterDocument>.Update.Set(x => x.FilterDescription, String.IsNullOrWhiteSpace(filterRequest.FilterDescription) ? null : filterRequest.FilterDescription));
+			}
+
 			if (!String.IsNullOrEmpty(filterRequest.FilterQuery))
 			{
 				updates.Add
@@ -144,6 +152,10 @@ namespace HordeServer.Build.BuildHealth
 			/// <inheritdoc/>
 			[BsonElement("fn")]
 			public string FilterName { get; set; } = default!;
+
+			/// <inheritdoc/>
+			[BsonElement("fd")]
+			public string? FilterDescription { get; set; }
 
 			/// <inheritdoc/>
 			[BsonElement("fp")]

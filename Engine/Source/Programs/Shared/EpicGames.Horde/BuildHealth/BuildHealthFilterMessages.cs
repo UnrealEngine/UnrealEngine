@@ -17,6 +17,11 @@ namespace EpicGames.Horde.BuildHealth
 		public const int MaxFilterNameLength = 250;
 
 		/// <summary>
+		/// The maximum filter description length.
+		/// </summary>
+		public const int MaxFilterDescripitonLength = 500;
+
+		/// <summary>
 		/// The maximum filter query length.
 		/// </summary>
 		public const int MaxFilterQueryLength = 4500;
@@ -38,6 +43,11 @@ namespace EpicGames.Horde.BuildHealth
 		public string FilterName { get; set; } = default!;
 
 		/// <summary>
+		/// The description of the filter.
+		/// </summary>
+		public string? FilterDescription { get; init; }
+
+		/// <summary>
 		/// The filter query.
 		/// </summary>
 		public string FilterQuery { get; set; } = default!;
@@ -49,6 +59,12 @@ namespace EpicGames.Horde.BuildHealth
 		public bool IsValidFilterName() => (FilterName != null && FilterName.Length <= BuildHealthFilterRestrictions.MaxFilterNameLength);
 
 		/// <summary>
+		/// Returns whether the filter description request is valid or not.
+		/// </summary>
+		/// <returns>True if valid, false otherwise.</returns>
+		public bool IsValidFilterDescription() => (FilterDescription == null || FilterDescription.Length <= BuildHealthFilterRestrictions.MaxFilterDescripitonLength);
+
+		/// <summary>
 		/// Returns whether the filter query request is valid or not.
 		/// </summary>
 		/// <returns>True if valid, false otherwise.</returns>
@@ -58,7 +74,7 @@ namespace EpicGames.Horde.BuildHealth
 		/// Returns whether the filter add request is valid.
 		/// </summary>
 		/// <returns>True if valid, false otherwise.</returns>
-		public bool IsValidAddRequest() => IsValidFilterQuery() && IsValidFilterName();
+		public bool IsValidAddRequest() => IsValidFilterQuery() && IsValidFilterName() && IsValidFilterDescription();
 	}
 
 	/// <summary>
@@ -72,6 +88,11 @@ namespace EpicGames.Horde.BuildHealth
 		public string? FilterName { get; set; } = default!;
 
 		/// <summary>
+		/// The description of the filter.
+		/// </summary>
+		public string? FilterDescription { get; init; }
+
+		/// <summary>
 		/// The filter query.
 		/// </summary>
 		public string? FilterQuery { get; set; } = default!;
@@ -83,6 +104,12 @@ namespace EpicGames.Horde.BuildHealth
 		public bool IsValidFilterName() => (FilterName == null || FilterName.Length <= BuildHealthFilterRestrictions.MaxFilterNameLength);
 
 		/// <summary>
+		/// Returns whether the filter description request is valid or not.
+		/// </summary>
+		/// <returns>True if valid, false otherwise.</returns>
+		public bool IsValidFilterDescription() => (FilterDescription == null || FilterDescription.Length <= BuildHealthFilterRestrictions.MaxFilterDescripitonLength);
+
+		/// <summary>
 		/// Returns whether the filter query request is valid or not.
 		/// </summary>
 		/// <returns>True if valid, false otherwise.</returns>
@@ -92,7 +119,7 @@ namespace EpicGames.Horde.BuildHealth
 		/// Returns whether the filter update request is valid.
 		/// </summary>
 		/// <returns>True if valid, false otherwise.</returns>
-		public bool IsValidUpdateRequest() => IsValidFilterQuery() && IsValidFilterName();
+		public bool IsValidUpdateRequest() => IsValidFilterQuery() && IsValidFilterName() && IsValidFilterDescription();
 	}
 
 	/// <summary>
@@ -108,7 +135,7 @@ namespace EpicGames.Horde.BuildHealth
 		/// <summary>
 		/// The owner of the filter.
 		/// </summary>
-		public UserId? Owner { get; init; } = default;
+		public GetThinUserInfoResponse? Owner { get; init; } = default;
 
 		/// <summary>
 		/// The project the filter belongs to.
@@ -119,6 +146,11 @@ namespace EpicGames.Horde.BuildHealth
 		/// The filter name.
 		/// </summary>
 		public string FilterName { get; init; }
+
+		/// <summary>
+		/// The description of the filter.
+		/// </summary>
+		public string? FilterDescription { get; init; }
 
 		/// <summary>
 		/// The filter query.
@@ -138,9 +170,26 @@ namespace EpicGames.Horde.BuildHealth
 		public BuildHealthFilterResponse(IBuildHealthFilter filter)
 		{
 			Id = filter.Id;
-			Owner = filter.Owner;
-			FilterProject = filter.FilterProject;
+			Owner = null;
 			FilterName = filter.FilterName;
+			FilterProject = filter.FilterProject;
+			FilterDescription = filter.FilterDescription;
+			FilterQuery = filter.FilterQuery;
+			UpdateTimeUtc = filter.UpdateTimeUtc;
+		}
+
+		/// <summary>
+		/// Creates a build health filter response from a provided build health filter, and the ownership object.
+		/// </summary>
+		/// <param name="filter">The source filter.</param>
+		/// <param name="owner">The owner of the filter.</param>
+		public BuildHealthFilterResponse(IBuildHealthFilter filter, GetThinUserInfoResponse owner)
+		{
+			Id = filter.Id;
+			Owner = owner;
+			FilterName = filter.FilterName;
+			FilterProject = filter.FilterProject;
+			FilterDescription = filter.FilterDescription;
 			FilterQuery = filter.FilterQuery;
 			UpdateTimeUtc = filter.UpdateTimeUtc;
 		}

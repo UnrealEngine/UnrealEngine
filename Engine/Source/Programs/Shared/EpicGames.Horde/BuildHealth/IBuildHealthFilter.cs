@@ -32,6 +32,11 @@ namespace EpicGames.Horde.BuildHealth
 		string FilterName { get; }
 
 		/// <summary>
+		/// A description of the filter.
+		/// </summary>
+		string? FilterDescription { get; }
+
+		/// <summary>
 		/// The project the filter belongs to.
 		/// </summary>
 		ProjectId FilterProject { get; }
