@@ -149,13 +149,12 @@ namespace UE::Dataflow::Private
 		}
 
 		template<typename T>
-		void TransferTypedAttributeVertexColor(FGeometryCollection& GeomCollection, FName ValueAttributeName) const
+		void TransferTypedAttributeVertexColor(FGeometryCollection& GeomCollection, const FDataflowNode::FAttributeKey& ValueAttributeKey) const
 		{
 			TManagedArray<FLinearColor>* ColorAttribute = GeomCollection.FindAttributeTyped<FLinearColor>(FGeometryCollection::ColorAttribute, FGeometryCollection::VerticesGroup);
-			const TManagedArray<T>* ValueAttribute = GeomCollection.FindAttributeTyped<T>(ValueAttributeName, FGeometryCollection::VerticesGroup);
-			if (ColorAttribute && ValueAttribute)
+			const TManagedArray<T>* ValueAttribute = GeomCollection.FindAttributeTyped<T>(ValueAttributeKey.AttributeName, ValueAttributeKey.GroupName);
+			if (ColorAttribute && ValueAttribute && ValueAttribute->Num() == ColorAttribute->Num())
 			{
-				check(ColorAttribute->Num() == ValueAttribute->Num());
 				const int32 NumVertices = ColorAttribute->Num();
 
 				T MaxValue{ 0 };
@@ -202,32 +201,32 @@ namespace UE::Dataflow::Private
 			}
 		}
 
-		void TransferAttributeToVisualizeToVertexColor(FGeometryCollection& GeomCollection, FName VertexAttributeName) const
+		void TransferAttributeToVisualizeToVertexColor(FGeometryCollection& GeomCollection, const FDataflowNode::FAttributeKey& ValueAttributeKey) const
 		{
-			if (VertexAttributeName.IsNone())
+			if (ValueAttributeKey.AttributeName.IsNone() || ValueAttributeKey.GroupName.IsNone())
 			{
 				return;
 			}
-			const FManagedArrayCollection::EArrayType AttributeType = GeomCollection.GetAttributeType(VertexAttributeName, FGeometryCollection::VerticesGroup);
+			const FManagedArrayCollection::EArrayType AttributeType = GeomCollection.GetAttributeType(ValueAttributeKey.AttributeName, ValueAttributeKey.GroupName);
 			switch (AttributeType)
 			{
 			case FManagedArrayCollection::EArrayType::FFloatType:
-				TransferTypedAttributeVertexColor<float>(GeomCollection, VertexAttributeName);
+				TransferTypedAttributeVertexColor<float>(GeomCollection, ValueAttributeKey);
 				break;
 			case FManagedArrayCollection::EArrayType::FDoubleType:
-				TransferTypedAttributeVertexColor<double>(GeomCollection, VertexAttributeName);
+				TransferTypedAttributeVertexColor<double>(GeomCollection, ValueAttributeKey);
 				break;
 			case FManagedArrayCollection::EArrayType::FVectorType:
-				TransferTypedAttributeVertexColor<FVector3f>(GeomCollection, VertexAttributeName);
+				TransferTypedAttributeVertexColor<FVector3f>(GeomCollection, ValueAttributeKey);
 				break;
 			case FManagedArrayCollection::EArrayType::FVector3dType:
-				TransferTypedAttributeVertexColor<FVector3d>(GeomCollection, VertexAttributeName);
+				TransferTypedAttributeVertexColor<FVector3d>(GeomCollection, ValueAttributeKey);
 				break;
 			case FManagedArrayCollection::EArrayType::FInt32Type:
-				TransferTypedAttributeVertexColor<int32>(GeomCollection, VertexAttributeName);
+				TransferTypedAttributeVertexColor<int32>(GeomCollection, ValueAttributeKey);
 				break;
 			case FManagedArrayCollection::EArrayType::FBoolType:
-				TransferTypedAttributeVertexColor<bool>(GeomCollection, VertexAttributeName);
+				TransferTypedAttributeVertexColor<bool>(GeomCollection, ValueAttributeKey);
 				break;
 			}
 		}

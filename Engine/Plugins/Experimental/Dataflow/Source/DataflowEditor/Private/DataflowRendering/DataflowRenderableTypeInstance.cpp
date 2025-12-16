@@ -109,13 +109,13 @@ namespace UE::Dataflow
 		return ::HashCombine(OutputCacheKey, RenderGroupHash);
 	}
 
-	const FName FRenderableTypeInstance::GetVertexAttributeToVisualize() const
+	const FDataflowNode::FAttributeKey FRenderableTypeInstance::GetVertexAttributeToVisualize() const
 	{
 		if (RenderableType && Node)
 		{
 			return Node->GetVertexAttributeToVisualize(EvaluationContext, OutputName, RenderableType->GetRenderGroup());
 		}
-		return NAME_None;
+		return {};
 	}
 
 	const void FRenderableTypeInstance::GetSelectionToVisualize(FDataflowSelection& OutSelection) const

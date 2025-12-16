@@ -81,9 +81,13 @@ void FDataflowValueSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Cont
 	}
 }
 
-FName FDataflowValueSamplerToAttributeNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
+FDataflowNode::FAttributeKey FDataflowValueSamplerToAttributeNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
 {
-	return FName(GetValue(Context, &AttributeName, AttributeName));
+	return FAttributeKey
+	{
+		.AttributeName = FName(GetValue(Context, &AttributeName, AttributeName)),
+		.GroupName = VertexGroup.Name,
+	};
 }
 
 #undef LOCTEXT_NAMESPACE 

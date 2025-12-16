@@ -171,9 +171,13 @@ void FDataflowTextureToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 	}
 }
 
-FName FDataflowTextureToAttributeNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
+FDataflowNode::FAttributeKey FDataflowTextureToAttributeNode::GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const
 {
-	return FName(GetValue(Context, &AttributeName, AttributeName));
+	return FAttributeKey
+	{
+		.AttributeName = FName(GetValue(Context, &AttributeName, AttributeName)),
+		.GroupName = VertexGroup.Name,
+	};
 }
 
 #undef LOCTEXT_NAMESPACE 

@@ -719,12 +719,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// returns true to disable node properties in its detail view when the corresponding input is connected ( default is true )
 	virtual bool MakeConnectedPropertiesReadOnly() const { return true; }
 
+	struct FAttributeKey
+	{
+		FName AttributeName;
+		FName GroupName;
+	};
+
 	/**
 	* return a vertex attribute to visualize
 	* This attribute will be used as vertex color and displayed in the viewport 
 	* this is only used for collection based visualizations
 	*/
-	virtual FName GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const { return NAME_None; }
+	virtual FAttributeKey GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const { return {}; }
 
 	/**
 	* Fills a dataflow selection object used to visualize the selection a node may output for a sepcific output and render group

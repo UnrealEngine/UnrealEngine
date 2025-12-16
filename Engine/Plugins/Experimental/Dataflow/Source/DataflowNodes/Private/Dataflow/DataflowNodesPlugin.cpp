@@ -16,6 +16,7 @@
 #include "Dataflow/DataflowSkeletonAssetTerminalNode.h"
 #include "Dataflow/DataflowTextureToAttributeNode.h"
 #include "Dataflow/DataflowVertexColorToAttributeNode.h"
+#include "Dataflow/DataflowVisualizeAttributeNode.h"
 #include "Dataflow/DataflowValueSamplerToAttributeNode.h"
 #include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
 #include "Dataflow/SamplerNodes/DataflowGradientSamplerNode.h"
@@ -56,8 +57,11 @@ void IDataflowNodesPlugin::StartupModule()
 	UE::Dataflow::RegisterStaticMeshNodes();
 	UE::Dataflow::RegisterSelectionNodes();
 	UE::Dataflow::RegisterContextOverridesNodes();
+
 	UE::Dataflow::RegisterTextureToAttributeNodes();
 	UE::Dataflow::RegisterVertexColorToAttributeNodes();
+	UE::Dataflow::RegisterVisualizeAttributeNodes();
+
 	UE::Dataflow::RegisterValueSamplerToAttributeNodes();
 	UE::Dataflow::RegisterGradientValueSamplerNodes();
 
