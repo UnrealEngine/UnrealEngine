@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 
-#include "CustomizableObjectNodeCopyMaterial.generated.h"
+#include "CONodeCopySkeletalMeshSection.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
@@ -16,7 +16,7 @@ class UObject;
 
 /** Generates a new Surface with the same connections as the Parent Material Surface, but with a different Mesh. */
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeCopyMaterial : public UCustomizableObjectNodeMaterialBase
+class UCONodeCopySkeletalMeshSection : public UCONodeSkeletalMeshSectionBase
 {
 public:
 	GENERATED_BODY()
@@ -36,7 +36,7 @@ public:
 	UE_API virtual TArray<FString> GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext = nullptr) override;
 	UE_API virtual TArray<FString>* GetEnableTagsArray() override;
 
-	// UCustomizableObjectNodeMaterialBase interface
+	// UCONodeSkeletalMeshSectionBase interface
 	UE_API virtual UMaterialInterface* GetMaterial() const override;
 	UE_API virtual UEdGraphPin* GetMaterialAssetPin() const override;
 	UE_API virtual int32 GetNumParameters(EMaterialParameterType Type) const override;
@@ -52,7 +52,7 @@ public:
 	UE_API virtual UTexture2D* GetImageReferenceTexture(int32 ImageIndex) const override;
 	UE_API virtual UTexture2D* GetImageValue(int32 ImageIndex) const override;
 	UE_API virtual int32 GetImageUVLayout(int32 ImageIndex) const override;
-	UE_API virtual UCustomizableObjectNodeMaterial* GetMaterialNode() const override;
+	UE_API virtual UCONodeSkeletalMeshSection* GetMaterialNode() const override;
 	UE_API virtual UEdGraphPin* GetMeshPin() const override;
 	UE_API virtual FPostImagePinModeChangedDelegate* GetPostImagePinModeChangedDelegate() override;
 	UE_API virtual TArray<UCustomizableObjectLayout*> GetLayouts() const override;

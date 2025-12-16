@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
+#include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 
 #include "Materials/MaterialParameters.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
@@ -8,14 +8,14 @@
 #include "MuCOE/CustomizableObjectGraph.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeCopyMaterial.h"
+#include "MuCOE/Nodes/CONodeCopySkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuCOE/CustomizableObjectPin.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierExtendMeshSection)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeModifierExtendSkeletalMeshSection)
 
 class UCustomizableObjectNode;
 class UCustomizableObjectNodeRemapPins;
@@ -23,13 +23,13 @@ class UCustomizableObjectNodeRemapPins;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-void UCustomizableObjectNodeModifierExtendMeshSection::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+void UCONodeModifierExtendSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 	
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ExtendMaterialRemoveImages)
 	{
-		const UCustomizableObjectNodeMaterialBase* ParentMaterial = GetCustomizableObjectExternalNode<UCustomizableObjectNodeMaterialBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
+		const UCONodeSkeletalMeshSectionBase* ParentMaterial = GetCustomizableObjectExternalNode<UCONodeSkeletalMeshSectionBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
 		if (ParentMaterial)
 		{
 			for (const FCustomizableObjectNodeExtendMaterialImage& Image : Images_DEPRECATED)
@@ -73,12 +73,12 @@ void UCustomizableObjectNodeModifierExtendMeshSection::BackwardsCompatibleFixup(
 			FString NewLegacyTag = MakeNodeAutoTag(ParentNode);
 			RequiredTags.Add(NewLegacyTag);
 
-			if (UCustomizableObjectNodeMaterial* MaterialParentNode = Cast<UCustomizableObjectNodeMaterial>(ParentNode))
+			if (UCONodeSkeletalMeshSection* MaterialParentNode = Cast<UCONodeSkeletalMeshSection>(ParentNode))
 			{
 				ReferenceMaterial = MaterialParentNode->GetMaterial();
 				MaterialParentNode->Tags.AddUnique(NewLegacyTag);
 			}
-			else if (UCustomizableObjectNodeModifierExtendMeshSection* ExtendParentNode = Cast<UCustomizableObjectNodeModifierExtendMeshSection>(ParentNode))
+			else if (UCONodeModifierExtendSkeletalMeshSection* ExtendParentNode = Cast<UCONodeModifierExtendSkeletalMeshSection>(ParentNode))
 			{
 				ReferenceMaterial = ExtendParentNode->ReferenceMaterial;
 				ExtendParentNode->Tags.AddUnique(NewLegacyTag);
@@ -87,7 +87,7 @@ void UCustomizableObjectNodeModifierExtendMeshSection::BackwardsCompatibleFixup(
 			{
 				// Conversion failed?
 				ensure(false);
-				UE_LOG(LogMutable, Warning, TEXT("[%s] UCustomizableObjectNodeModifierExtendMeshSection version upgrade failed."), *GetOutermost()->GetName());
+				UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierExtendSkeletalMeshSection version upgrade failed."), *GetOutermost()->GetName());
 			}
 
 			// If the tag was added to another CO, keep track of the addition to be able to repeat it in case
@@ -105,7 +105,7 @@ void UCustomizableObjectNodeModifierExtendMeshSection::BackwardsCompatibleFixup(
 		else
 		{
 			// No parent, no conversion.
-			UE_LOG(LogMutable, Log, TEXT("[%s] UCustomizableObjectNodeModifierExtendMeshSection has no parent. It will not be upgraded."), *GetOutermost()->GetName());
+			UE_LOG(LogMutable, Log, TEXT("[%s] UCONodeModifierExtendSkeletalMeshSection has no parent. It will not be upgraded."), *GetOutermost()->GetName());
 		}
 
 		ReconstructNode();
@@ -124,7 +124,7 @@ void UCustomizableObjectNodeModifierExtendMeshSection::BackwardsCompatibleFixup(
 }
 
 
-void UCustomizableObjectNodeModifierExtendMeshSection::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeModifierExtendSkeletalMeshSection::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
@@ -160,31 +160,31 @@ void UCustomizableObjectNodeModifierExtendMeshSection::AllocateDefaultPins(UCust
 }
 
 
-FText UCustomizableObjectNodeModifierExtendMeshSection::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCONodeModifierExtendSkeletalMeshSection::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("Extend_MeshSection", "Extend Mesh Section");
 }
 
 
-FString UCustomizableObjectNodeModifierExtendMeshSection::GetRefreshMessage() const
+FString UCONodeModifierExtendSkeletalMeshSection::GetRefreshMessage() const
 {
 	return TEXT("The Reference Material has changed, texture channels might have been added, removed or renamed. Please refresh to reflect those changes.");
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeModifierExtendMeshSection::AddMeshPin() const
+UEdGraphPin* UCONodeModifierExtendSkeletalMeshSection::AddMeshPin() const
 {
 	return FindPin(TEXT("Add Mesh"));
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTagsPin() const
+UEdGraphPin* UCONodeModifierExtendSkeletalMeshSection::GetEnableTagsPin() const
 {
 	return EnableTagsPinRef.Get();
 }
 
 
-TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeModifierExtendMeshSection::GetLayouts() const
+TArray<UCustomizableObjectLayout*> UCONodeModifierExtendSkeletalMeshSection::GetLayouts() const
 {
 	TArray<UCustomizableObjectLayout*> Result;
 
@@ -210,19 +210,19 @@ TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeModifierExtendMeshSect
 }
 
 
-FText UCustomizableObjectNodeModifierExtendMeshSection::GetTooltipText() const
+FText UCONodeModifierExtendSkeletalMeshSection::GetTooltipText() const
 {
 	return LOCTEXT("Extend_Material_Tooltip", "Extend a mesh section: add a new mesh fragment, and add its corresponding texture to the modified material texture parameters.");
 }
 
 
-bool UCustomizableObjectNodeModifierExtendMeshSection::IsSingleOutputNode() const
+bool UCONodeModifierExtendSkeletalMeshSection::IsSingleOutputNode() const
 {
 	return true;
 }
 
 
-bool UCustomizableObjectNodeModifierExtendMeshSection::CustomRemovePin(UEdGraphPin& Pin)
+bool UCONodeModifierExtendSkeletalMeshSection::CustomRemovePin(UEdGraphPin& Pin)
 {
 	for (TMap<FNodeMaterialParameterId, FEdGraphPinReference>::TIterator It = PinsParameterMap.CreateIterator(); It; ++It)
 	{
@@ -237,7 +237,7 @@ bool UCustomizableObjectNodeModifierExtendMeshSection::CustomRemovePin(UEdGraphP
 }
 
 
-TArray<FString> UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
+TArray<FString> UCONodeModifierExtendSkeletalMeshSection::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
 { 
 	const UEdGraphPin* TagsPin = GetEnableTagsPin();
 
@@ -274,13 +274,13 @@ TArray<FString> UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTags(
 }
 
 
-TArray<FString>* UCustomizableObjectNodeModifierExtendMeshSection::GetEnableTagsArray()
+TArray<FString>* UCONodeModifierExtendSkeletalMeshSection::GetEnableTagsArray()
 {
 	return &Tags;
 }
 
 
-FString UCustomizableObjectNodeModifierExtendMeshSection::GetInternalTagDisplayName()
+FString UCONodeModifierExtendSkeletalMeshSection::GetInternalTagDisplayName()
 {
 	UMaterialInterface* Material = ReferenceMaterial;
 	return FString::Printf(TEXT("Extend Mesh [%s]"), Material ? *Material->GetName() : TEXT("no-material"));

@@ -1,21 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialSwitch.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionSwitch.h"
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMaterialSwitch)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeSkeletalMeshSectionSwitch)
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-FName UCustomizableObjectNodeMaterialSwitch::GetCategory() const
+FName UCONodeSkeletalMeshSectionSwitch::GetCategory() const
 {
 	return UEdGraphSchema_CustomizableObject::PC_MeshSection;
 }
 
-void UCustomizableObjectNodeMaterialSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+void UCONodeSkeletalMeshSectionSwitch::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 

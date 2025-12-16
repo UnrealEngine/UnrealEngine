@@ -9,7 +9,7 @@
 
 class FString;
 class IDetailLayoutBuilder;
-class UCustomizableObjectNodeModifierEditMeshSection;
+class UCONodeModifierEditSkeletalMeshSection;
 class SCustomizableObjectLayoutEditor;
 
 
@@ -26,7 +26,7 @@ public:
 	virtual void OnRequiredTagsPropertyChanged() override;
 
 private:
-	UCustomizableObjectNodeModifierEditMeshSection* Node;
+	UCONodeModifierEditSkeletalMeshSection* Node;
 
 	// Layout block editor widget
 	TSharedPtr<SCustomizableObjectLayoutEditor> LayoutBlocksEditor;

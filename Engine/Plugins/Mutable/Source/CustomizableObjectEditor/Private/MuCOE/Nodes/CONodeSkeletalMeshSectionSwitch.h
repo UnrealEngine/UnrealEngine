@@ -4,13 +4,13 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeSwitchBase.h"
 
-#include "CustomizableObjectNodeMaterialSwitch.generated.h"
+#include "CONodeSkeletalMeshSectionSwitch.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
 
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterialSwitch : public UCustomizableObjectNodeSwitchBase
+class UCONodeSkeletalMeshSectionSwitch : public UCustomizableObjectNodeSwitchBase
 {
 public:
 	GENERATED_BODY()

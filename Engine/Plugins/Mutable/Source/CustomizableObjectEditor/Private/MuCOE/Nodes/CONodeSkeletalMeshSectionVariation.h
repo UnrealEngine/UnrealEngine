@@ -4,7 +4,7 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeVariation.h"
 
-#include "CustomizableObjectNodeMaterialVariation.generated.h"
+#include "CONodeSkeletalMeshSectionVariation.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
@@ -20,7 +20,7 @@ enum class ECustomizableObjectNodeMaterialVariationType : uint8
 
 
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterialVariation : public UCustomizableObjectNodeVariation
+class UCONodeSkeletalMeshSectionVariation : public UCustomizableObjectNodeVariation
 {
 public:
 	GENERATED_BODY()

@@ -6,9 +6,9 @@
 #include "DetailWidgetRow.h"
 #include "IDetailGroup.h"
 #include "IDetailsView.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierEditMeshSection.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialBase.h"
+#include "MuCOE/Nodes/CONodeModifierEditSkeletalMeshSection.h"
+#include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionBase.h"
 #include "MuCOE/SCustomizableObjectLayoutEditor.h"
 #include "MuCOE/PinViewer/SPinViewer.h"
 #include "MuR/MutableTrace.h"
@@ -36,7 +36,7 @@ void FCustomizableObjectNodeModifierEditMeshSectionDetails::CustomizeDetails( ID
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 	if (DetailsView && DetailsView->GetSelectedObjects().Num())
 	{
-		Node = Cast<UCustomizableObjectNodeModifierEditMeshSection>(DetailsView->GetSelectedObjects()[0].Get());
+		Node = Cast<UCONodeModifierEditSkeletalMeshSection>(DetailsView->GetSelectedObjects()[0].Get());
 	}
 
 	

@@ -11,11 +11,11 @@ struct FSlateBrush;
 
 
 /** Implements the "MUTABLE" and "PASSTHROUGH" text next to the pin name. */
-class SCustomizableObjectNodeMaterialPinImage : public SCustomizableObjectNodePin
+class SCONodeSkeletalMeshSectionPinImage : public SCustomizableObjectNodePin
 {
 public:
 
-	SLATE_BEGIN_ARGS(SCustomizableObjectNodeMaterialPinImage) {}
+	SLATE_BEGIN_ARGS(SCONodeSkeletalMeshSectionPinImage) {}
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj);

@@ -8,9 +8,9 @@
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
+#include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTextureVariation.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeFloatVariation.h"
@@ -105,7 +105,7 @@ TSharedPtr<SMutableSearchComboBox::FFilteredOption> SMutableTagComboBox::AddNode
 		}
 
 		// Is it a relevant type that we want to show in the hierarchy?
-		if (UCustomizableObjectNodeMaterial* MeshSectionNode = Cast<UCustomizableObjectNodeMaterial>(InNode))
+		if (UCONodeSkeletalMeshSection* MeshSectionNode = Cast<UCONodeSkeletalMeshSection>(InNode))
 		{
 			Option = MakeShared<SMutableSearchComboBox::FFilteredOption>();
 			Option->Parent = ParentOption;
@@ -117,7 +117,7 @@ TSharedPtr<SMutableSearchComboBox::FFilteredOption> SMutableTagComboBox::AddNode
 			TagComboOptionsSource.Add(Option.ToSharedRef());
 		}
 
-		else if (UCustomizableObjectNodeModifierExtendMeshSection* ExtendMeshSectionNode = Cast<UCustomizableObjectNodeModifierExtendMeshSection>(InNode))
+		else if (UCONodeModifierExtendSkeletalMeshSection* ExtendMeshSectionNode = Cast<UCONodeModifierExtendSkeletalMeshSection>(InNode))
 		{
 			Option = MakeShared<SMutableSearchComboBox::FFilteredOption>();
 			Option->Parent = ParentOption;

@@ -23,7 +23,7 @@
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceMacro.h"
 #include "MuCOE/GenerateMutableSource/GenerateMutableSourceTable.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterialParameter.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
@@ -134,7 +134,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> Result;
 	
-	if (UCustomizableObjectNodeMaterialBase* TypedNodeMaterialBase = Cast<UCustomizableObjectNodeMaterialBase>(Node))
+	if (UCONodeSkeletalMeshSectionBase* TypedNodeMaterialBase = Cast<UCONodeSkeletalMeshSectionBase>(Node))
 	{
 		check(MaterialOptions.SurfaceNode.get());
 

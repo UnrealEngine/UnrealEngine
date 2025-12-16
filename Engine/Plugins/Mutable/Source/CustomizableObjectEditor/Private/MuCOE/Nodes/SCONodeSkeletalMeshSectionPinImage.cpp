@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/SCustomizableObjectNodeMaterialPinImage.h"
+#include "MuCOE/Nodes/SCONodeSkeletalMeshSectionPinImage.h"
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/SToolTip.h"
@@ -16,33 +16,33 @@ struct FSlateBrush;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-void SCustomizableObjectNodeMaterialPinImage::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)
+void SCONodeSkeletalMeshSectionPinImage::Construct(const FArguments& InArgs, UEdGraphPin* InGraphPinObj)
 {
 	SCustomizableObjectNodePin::Construct(SCustomizableObjectNodePin::FArguments(), InGraphPinObj);
 
 	// Override previously defined tool tip.
 	TSharedPtr<IToolTip> TooltipWidget = SNew(SToolTip)
-		.Text(this, &SCustomizableObjectNodeMaterialPinImage::GetPinTooltipText);
+		.Text(this, &SCONodeSkeletalMeshSectionPinImage::GetPinTooltipText);
 
 	SetToolTip(TooltipWidget);
 }
 
 
-TSharedRef<SWidget>	SCustomizableObjectNodeMaterialPinImage::GetDefaultValueWidget()
+TSharedRef<SWidget>	SCONodeSkeletalMeshSectionPinImage::GetDefaultValueWidget()
 {
 	LabelAndValue->SetWrapSize(TNumericLimits<float>::Max()); // Remove warping.
 
 	return SNew(SEditableTextBox)
 		.Style(FAppStyle::Get(), "Graph.EditableTextBox")
-		.Text(this, &SCustomizableObjectNodeMaterialPinImage::GetDefaultValueText)
+		.Text(this, &SCONodeSkeletalMeshSectionPinImage::GetDefaultValueText)
 		.SelectAllTextWhenFocused(false)
-		.Visibility(this, &SCustomizableObjectNodeMaterialPinImage::GetDefaultValueVisibility)
+		.Visibility(this, &SCONodeSkeletalMeshSectionPinImage::GetDefaultValueVisibility)
 		.IsReadOnly(true)
 		.ForegroundColor(FSlateColor::UseForeground());
 }
 
 
-FText SCustomizableObjectNodeMaterialPinImage::GetPinTooltipText() const
+FText SCONodeSkeletalMeshSectionPinImage::GetPinTooltipText() const
 {
 	if (GraphPinObj->bOrphanedPin)
 	{
@@ -60,7 +60,7 @@ FText SCustomizableObjectNodeMaterialPinImage::GetPinTooltipText() const
 }
 
 
-FText SCustomizableObjectNodeMaterialPinImage::GetDefaultValueText() const
+FText SCONodeSkeletalMeshSectionPinImage::GetDefaultValueText() const
 {
 	if (GraphPinObj->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
 	{
@@ -73,7 +73,7 @@ FText SCustomizableObjectNodeMaterialPinImage::GetDefaultValueText() const
 }
 
 
-EVisibility SCustomizableObjectNodeMaterialPinImage::GetDefaultValueVisibility() const
+EVisibility SCONodeSkeletalMeshSectionPinImage::GetDefaultValueVisibility() const
 {
 	return EVisibility::Visible;
 }

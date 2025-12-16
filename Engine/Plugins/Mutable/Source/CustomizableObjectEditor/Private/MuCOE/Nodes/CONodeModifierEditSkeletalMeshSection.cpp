@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierEditMeshSection.h"
+#include "MuCOE/Nodes/CONodeModifierEditSkeletalMeshSection.h"
 
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
+#include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -14,7 +14,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "Materials/MaterialParameters.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierEditMeshSection)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeModifierEditSkeletalMeshSection)
 
 class FCustomizableObjectNodeParentedMaterial;
 class UCustomizableObjectNodeRemapPins;
@@ -22,7 +22,7 @@ class UCustomizableObjectNodeRemapPins;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-void UCustomizableObjectNodeModifierEditMeshSection::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeModifierEditSkeletalMeshSection::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 	
@@ -51,7 +51,7 @@ void UCustomizableObjectNodeModifierEditMeshSection::AllocateDefaultPins(UCustom
 }
 
 
-const UEdGraphPin* UCustomizableObjectNodeModifierEditMeshSection::GetUsedImageMaskPin(const FNodeMaterialParameterId& ImageId) const
+const UEdGraphPin* UCONodeModifierEditSkeletalMeshSection::GetUsedImageMaskPin(const FNodeMaterialParameterId& ImageId) const
 {
 	if (const UEdGraphPin* Pin = GetUsedImagePin(ImageId))
 	{
@@ -63,13 +63,13 @@ const UEdGraphPin* UCustomizableObjectNodeModifierEditMeshSection::GetUsedImageM
 }
 
 
-bool UCustomizableObjectNodeModifierEditMeshSection::IsSingleOutputNode() const
+bool UCONodeModifierEditSkeletalMeshSection::IsSingleOutputNode() const
 {
 	return true;
 }
 
 
-bool UCustomizableObjectNodeModifierEditMeshSection::CustomRemovePin(UEdGraphPin& Pin)
+bool UCONodeModifierEditSkeletalMeshSection::CustomRemovePin(UEdGraphPin& Pin)
 {
 	for (TMap<FNodeMaterialParameterId, FEdGraphPinReference>::TIterator It = PinsParameterMap.CreateIterator(); It; ++It)
 	{
@@ -84,19 +84,19 @@ bool UCustomizableObjectNodeModifierEditMeshSection::CustomRemovePin(UEdGraphPin
 }
 
 
-bool UCustomizableObjectNodeModifierEditMeshSection::HasPinViewer() const
+bool UCONodeModifierEditSkeletalMeshSection::HasPinViewer() const
 {
 	return true;
 }
 
 
-void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+void UCONodeModifierEditSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 
-	const auto GetLayouts = [](UCustomizableObjectNodeMaterialBase& ParentMaterialNode, TArray<UCustomizableObjectLayout*>& OutLayouts)
+	const auto GetLayouts = [](UCONodeSkeletalMeshSectionBase& ParentMaterialNode, TArray<UCustomizableObjectLayout*>& OutLayouts)
 		{
-			UCustomizableObjectNodeMaterial* NodeMaterial = ParentMaterialNode.GetMaterialNode();
+			UCONodeSkeletalMeshSection* NodeMaterial = ParentMaterialNode.GetMaterialNode();
 			if (!NodeMaterial)
 			{
 				return;
@@ -166,21 +166,21 @@ void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(in
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::PostLoadToCustomVersion
 		&& BlockIds_DEPRECATED.Num() < Blocks_DEPRECATED.Num())
 	{
-		UCustomizableObjectNodeMaterialBase* ParentMaterialNode = GetCustomizableObjectExternalNode<UCustomizableObjectNodeMaterialBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
+		UCONodeSkeletalMeshSectionBase* ParentMaterialNode = GetCustomizableObjectExternalNode<UCONodeSkeletalMeshSectionBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
 
 		TArray<UCustomizableObjectLayout*> Layouts;
 		GetLayouts(*ParentMaterialNode, Layouts);
 
 		if (!Layouts.IsValidIndex(ParentLayoutIndex))
 		{
-			UE_LOG(LogMutable, Warning, TEXT("[%s] UCustomizableObjectNodeModifierEditMeshSection refers to an invalid texture layout index %d. Parent node has %d layouts."), 
+			UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection refers to an invalid texture layout index %d. Parent node has %d layouts."), 
 				*GetOutermost()->GetName(), ParentLayoutIndex, Layouts.Num());
 		}
 		else
 		{
 			UCustomizableObjectLayout* ParentLayout = Layouts[ParentLayoutIndex];
 
-			if (Cast<UCustomizableObjectNodeMaterial>(ParentMaterialNode))
+			if (Cast<UCONodeSkeletalMeshSection>(ParentMaterialNode))
 			{
 				for (int32 IndexIndex = BlockIds_DEPRECATED.Num(); IndexIndex < Blocks_DEPRECATED.Num(); ++IndexIndex)
 				{
@@ -194,13 +194,13 @@ void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(in
 						}
 						else
 						{
-							UE_LOG(LogMutable, Warning, TEXT("[%s] UCustomizableObjectNodeModifierEditMeshSection refers to an valid layout block %d but that block doesn't have an id."),
+							UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection refers to an valid layout block %d but that block doesn't have an id."),
 								*GetOutermost()->GetName(), BlockIndex );
 						}
 					}
 					else
 					{
-						UE_LOG(LogMutable, Warning, TEXT("[%s] UCustomizableObjectNodeModifierEditMeshSection refers to an invalid layout block index %d. Parent node has %d blocks."),
+						UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection refers to an invalid layout block index %d. Parent node has %d blocks."),
 							*GetOutermost()->GetName(), BlockIndex, ParentLayout->Blocks.Num());
 					}
 				}
@@ -214,14 +214,14 @@ void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(in
 		// If we are here, it means this node was loaded from a version that didn't have it's own layout.
 		check(Layout->Blocks.IsEmpty());
 
-		UCustomizableObjectNodeMaterialBase* ParentMaterialNode = GetCustomizableObjectExternalNode<UCustomizableObjectNodeMaterialBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
+		UCONodeSkeletalMeshSectionBase* ParentMaterialNode = GetCustomizableObjectExternalNode<UCONodeSkeletalMeshSectionBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
 
 		TArray<UCustomizableObjectLayout*> ParentLayouts;
 		GetLayouts(*ParentMaterialNode, ParentLayouts);
 
 		if (!ParentLayouts.IsValidIndex(ParentLayoutIndex))
 		{
-			UE_LOG(LogMutable, Warning, TEXT("[%s] UCustomizableObjectNodeModifierEditMeshSection refers to an invalid texture layout index %d. Parent node has %d layouts."),
+			UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection refers to an invalid texture layout index %d. Parent node has %d layouts."),
 				*GetOutermost()->GetName(), ParentLayoutIndex, ParentLayouts.Num());
 		}
 		else
@@ -231,7 +231,7 @@ void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(in
 
 			Layout->SetGridSize(GridSize);
 
-			if (Cast<UCustomizableObjectNodeMaterial>(ParentMaterialNode))
+			if (Cast<UCONodeSkeletalMeshSection>(ParentMaterialNode))
 			{
 				for (const FGuid& BlockId : BlockIds_DEPRECATED)
 				{
@@ -241,7 +241,7 @@ void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(in
 						if (ExistingBlock.Id == BlockId)
 						{
 							bSkipBlock = true;
-							UE_LOG(LogMutable, Log, TEXT("[%s] UCustomizableObjectNodeModifierEditMeshSection has a duplicated layout block id. One has been ignored during version upgrade."), *GetOutermost()->GetName());
+							UE_LOG(LogMutable, Log, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection has a duplicated layout block id. One has been ignored during version upgrade."), *GetOutermost()->GetName());
 							break;
 						}
 					}
@@ -273,7 +273,7 @@ void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(in
 
 					if (!bFoundInParent)
 					{
-						UE_LOG(LogMutable, Warning, TEXT("[%s] UCustomizableObjectNodeModifierEditMeshSection refers to and invalid layout block. It has been ignored during version upgrade."), *GetOutermost()->GetName());
+						UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierEditSkeletalMeshSection refers to and invalid layout block. It has been ignored during version upgrade."), *GetOutermost()->GetName());
 					}
 				}
 			}
@@ -282,7 +282,7 @@ void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(in
 
 	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::AutomaticNodeMaterial)
 	{
-		UCustomizableObjectNodeMaterialBase* ParentMaterial = GetCustomizableObjectExternalNode<UCustomizableObjectNodeMaterialBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
+		UCONodeSkeletalMeshSectionBase* ParentMaterial = GetCustomizableObjectExternalNode<UCONodeSkeletalMeshSectionBase>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
 
 		if (ParentMaterial)
 		{
@@ -338,11 +338,11 @@ void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(in
 
 		UCustomizableObjectNode* ParentNode = GetCustomizableObjectExternalNode<UCustomizableObjectNode>(ParentMaterialObject_DEPRECATED.Get(), ParentMaterialNodeId_DEPRECATED);
 
-		if (UCustomizableObjectNodeMaterial* MaterialParentNode = Cast<UCustomizableObjectNodeMaterial>(ParentNode))
+		if (UCONodeSkeletalMeshSection* MaterialParentNode = Cast<UCONodeSkeletalMeshSection>(ParentNode))
 		{
 			ReferenceMaterial = MaterialParentNode->GetMaterial();
 		}
-		else if (UCustomizableObjectNodeModifierExtendMeshSection* ExtendParentNode = Cast<UCustomizableObjectNodeModifierExtendMeshSection>(ParentNode))
+		else if (UCONodeModifierExtendSkeletalMeshSection* ExtendParentNode = Cast<UCONodeModifierExtendSkeletalMeshSection>(ParentNode))
 		{
 			ReferenceMaterial = ExtendParentNode->ReferenceMaterial;
 		}
@@ -350,7 +350,7 @@ void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(in
 		{
 			// Conversion failed?
 			ensure(false);
-			UE_LOG(LogMutable, Warning, TEXT("[%s] UCustomizableObjectNodeModifierExtendMeshSection version upgrade failed."), *GetOutermost()->GetName());
+			UE_LOG(LogMutable, Warning, TEXT("[%s] UCONodeModifierExtendSkeletalMeshSection version upgrade failed."), *GetOutermost()->GetName());
 		}
 
 		ReconstructNode();
@@ -358,25 +358,25 @@ void UCustomizableObjectNodeModifierEditMeshSection::BackwardsCompatibleFixup(in
 }
 
 
-FText UCustomizableObjectNodeModifierEditMeshSection::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCONodeModifierEditSkeletalMeshSection::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("Edit_MeshSection", "Edit Mesh Section");
 }
 
 
-FString UCustomizableObjectNodeModifierEditMeshSection::GetRefreshMessage() const
+FString UCONodeModifierEditSkeletalMeshSection::GetRefreshMessage() const
 {
 	return TEXT("Source material has changed, texture channels might have been added, removed or renamed. Please refresh the parent material node to reflect those changes.");
 }
 
 
-FText UCustomizableObjectNodeModifierEditMeshSection::GetTooltipText() const
+FText UCONodeModifierEditSkeletalMeshSection::GetTooltipText() const
 {
 	return LOCTEXT("Edit_Material_Tooltip", "Modify the texture parameters of an ancestor's material partially or completely.");
 }
 
 
-void UCustomizableObjectNodeModifierEditMeshSection::SetLayoutIndex(const int32 LayoutIndex)
+void UCONodeModifierEditSkeletalMeshSection::SetLayoutIndex(const int32 LayoutIndex)
 {
 	ParentLayoutIndex = LayoutIndex;
 }

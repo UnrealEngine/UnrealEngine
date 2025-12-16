@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CustomizableObjectNodeMaterial.h"
+#include "CONodeSkeletalMeshSection.h"
 #include "IDetailCustomization.h"
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"

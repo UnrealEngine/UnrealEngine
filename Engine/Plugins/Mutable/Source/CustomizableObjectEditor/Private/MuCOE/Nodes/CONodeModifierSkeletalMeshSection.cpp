@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierWithMaterial.h"
+#include "MuCOE/Nodes/CONodeModifierSkeletalMeshSection.h"
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/CustomizableObjectPin.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
@@ -12,20 +12,20 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialInstance.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierWithMaterial)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeModifierSkeletalMeshSection)
 
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
 
-void UCustomizableObjectNodeModifierWithMaterial::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UCONodeModifierSkeletalMeshSection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	if (const FProperty* PropertyThatChanged = PropertyChangedEvent.Property)
 	{
-		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierWithMaterial, ReferenceMaterial))
+		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeModifierSkeletalMeshSection, ReferenceMaterial))
 		{
 			UCustomizableObjectNode::ReconstructNode();
 		}
@@ -33,7 +33,7 @@ void UCustomizableObjectNodeModifierWithMaterial::PostEditChangeProperty(FProper
 }
 
 
-bool UCustomizableObjectNodeModifierWithMaterial::UsesImage(const FNodeMaterialParameterId& ImageId) const
+bool UCONodeModifierSkeletalMeshSection::UsesImage(const FNodeMaterialParameterId& ImageId) const
 {
 	if (const UEdGraphPin* Pin = GetUsedImagePin(ImageId))
 	{
@@ -46,7 +46,7 @@ bool UCustomizableObjectNodeModifierWithMaterial::UsesImage(const FNodeMaterialP
 }
 
 
-const UEdGraphPin* UCustomizableObjectNodeModifierWithMaterial::GetUsedImagePin(const FNodeMaterialParameterId& ImageId) const
+const UEdGraphPin* UCONodeModifierSkeletalMeshSection::GetUsedImagePin(const FNodeMaterialParameterId& ImageId) const
 {
 	if (const FEdGraphPinReference* PinReference = PinsParameterMap.Find(ImageId))
 	{
@@ -60,7 +60,7 @@ const UEdGraphPin* UCustomizableObjectNodeModifierWithMaterial::GetUsedImagePin(
 }
 
 
-bool UCustomizableObjectNodeModifierWithMaterial::IsNodeOutDatedAndNeedsRefresh()
+bool UCONodeModifierSkeletalMeshSection::IsNodeOutDatedAndNeedsRefresh()
 {
 	const bool bOutdated = [&, this]()
 		{
@@ -69,7 +69,7 @@ bool UCustomizableObjectNodeModifierWithMaterial::IsNodeOutDatedAndNeedsRefresh(
 				const UEdGraphPin& Pin = *Pair.Value.Get();
 				if (!IsPinOrphan(Pin))
 				{
-					bool bHas = UCustomizableObjectNodeMaterial::HasParameter(ReferenceMaterial,Pair.Key);
+					bool bHas = UCONodeSkeletalMeshSection::HasParameter(ReferenceMaterial,Pair.Key);
 					if (UsesImage(Pair.Key) && !bHas)
 					{
 						return true;
@@ -91,7 +91,7 @@ bool UCustomizableObjectNodeModifierWithMaterial::IsNodeOutDatedAndNeedsRefresh(
 }
 
 
-int32 UCustomizableObjectNodeModifierWithMaterial::GetNumParameters(const EMaterialParameterType Type) const
+int32 UCONodeModifierSkeletalMeshSection::GetNumParameters(const EMaterialParameterType Type) const
 {
 	if (ReferenceMaterial)
 	{
@@ -104,7 +104,7 @@ int32 UCustomizableObjectNodeModifierWithMaterial::GetNumParameters(const EMater
 }
 
 
-FNodeMaterialParameterId UCustomizableObjectNodeModifierWithMaterial::GetParameterId(const EMaterialParameterType Type, const int32 ParameterIndex) const
+FNodeMaterialParameterId UCONodeModifierSkeletalMeshSection::GetParameterId(const EMaterialParameterType Type, const int32 ParameterIndex) const
 {
 	const FMaterialCachedExpressionData& Data = ReferenceMaterial->GetCachedExpressionData();
 
@@ -123,7 +123,7 @@ FNodeMaterialParameterId UCustomizableObjectNodeModifierWithMaterial::GetParamet
 }
 
 
-FName UCustomizableObjectNodeModifierWithMaterial::GetParameterName(const EMaterialParameterType Type, const int32 ParameterIndex) const
+FName UCONodeModifierSkeletalMeshSection::GetParameterName(const EMaterialParameterType Type, const int32 ParameterIndex) const
 {
 	check(ReferenceMaterial);
 
@@ -146,7 +146,7 @@ FName UCustomizableObjectNodeModifierWithMaterial::GetParameterName(const EMater
 }
 
 
-int32 UCustomizableObjectNodeModifierWithMaterial::GetParameterLayerIndex(const UMaterialInterface* InMaterial, const EMaterialParameterType Type, const int32 ParameterIndex)
+int32 UCONodeModifierSkeletalMeshSection::GetParameterLayerIndex(const UMaterialInterface* InMaterial, const EMaterialParameterType Type, const int32 ParameterIndex)
 {
 	check(InMaterial);
 
@@ -169,13 +169,13 @@ int32 UCustomizableObjectNodeModifierWithMaterial::GetParameterLayerIndex(const 
 }
 
 
-int32 UCustomizableObjectNodeModifierWithMaterial::GetParameterLayerIndex(const EMaterialParameterType Type, const int32 ParameterIndex) const
+int32 UCONodeModifierSkeletalMeshSection::GetParameterLayerIndex(const EMaterialParameterType Type, const int32 ParameterIndex) const
 {
 	return GetParameterLayerIndex(ReferenceMaterial.Get(), Type, ParameterIndex);
 }
 
 
-FText UCustomizableObjectNodeModifierWithMaterial::GetParameterLayerName(const EMaterialParameterType Type, const int32 ParameterIndex) const
+FText UCONodeModifierSkeletalMeshSection::GetParameterLayerName(const EMaterialParameterType Type, const int32 ParameterIndex) const
 {
 	check(ReferenceMaterial)
 

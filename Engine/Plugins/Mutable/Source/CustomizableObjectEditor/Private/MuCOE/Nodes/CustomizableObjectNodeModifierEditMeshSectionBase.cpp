@@ -2,8 +2,8 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierEditMeshSectionBase.h"
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
+#include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
@@ -80,12 +80,12 @@ UCustomizableObjectLayout* UCustomizableObjectNodeModifierEditMeshSectionBase::G
 	{
 		TArray<UCustomizableObjectLayout*> AllLayouts;
 
-		if (UCustomizableObjectNodeMaterialBase* MaterialNode = Cast<UCustomizableObjectNodeMaterialBase>(Candidate))
+		if (UCONodeSkeletalMeshSectionBase* MaterialNode = Cast<UCONodeSkeletalMeshSectionBase>(Candidate))
 		{
 			AllLayouts = MaterialNode->GetLayouts();
 		}
 
-		else if (UCustomizableObjectNodeModifierExtendMeshSection* ExtendNode = Cast<UCustomizableObjectNodeModifierExtendMeshSection>(Candidate))
+		else if (UCONodeModifierExtendSkeletalMeshSection* ExtendNode = Cast<UCONodeModifierExtendSkeletalMeshSection>(Candidate))
 		{
 			AllLayouts = ExtendNode->GetLayouts();
 		}

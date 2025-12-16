@@ -45,7 +45,7 @@ private:
 
 private:
 
-	class UCustomizableObjectNodeMaterial* Node = nullptr;
+	class UCONodeSkeletalMeshSection* Node = nullptr;
 
 	/** */
 	TSharedPtr<IPropertyHandle> TagsPropertyHandle;

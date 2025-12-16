@@ -14,7 +14,7 @@
 #include "MuCOE/CustomizableObjectEditorLogger.h"
 #include "MuCOE/ExtensionDataCompilerInterface.h"
 #include "MuCOE/PassthroughObjectFactory.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialBase.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
 #include "MuT/NodeComponentNew.h"
@@ -43,7 +43,7 @@
 #include "Tasks/Task.h"
 
 class UCustomizableObjectNodeGroupProjectorParameter;
-class UCustomizableObjectNodeMaterialBase;
+class UCONodeSkeletalMeshSectionBase;
 class UCustomizableObjectNodeModifierClipWithMesh;
 struct FCustomizableObjectClothingAssetData;
 
@@ -53,7 +53,7 @@ class UAnimInstance;
 class UCompositeDataTable;
 class UCONodeMaterialConstant;
 class UCustomizableObjectNodeMacroInstance;
-class UCustomizableObjectNodeMaterial;
+class UCONodeSkeletalMeshSection;
 class UCustomizableObjectNodeMaterialParameter;
 class UCustomizableObjectNodeMeshMorph;
 class UCustomizableObjectNodeMeshMorphStackDefinition;
@@ -434,7 +434,7 @@ struct FGroupProjectorImageInfo
 {
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode;
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageResizeNode;
-	UCustomizableObjectNodeMaterialBase* TypedNodeMat;
+	UCONodeSkeletalMeshSectionBase* TypedNodeMat;
 	FString TextureName;
 	FString RealTextureName;
 	int32 UVLayout = 0;
@@ -444,7 +444,7 @@ struct FGroupProjectorImageInfo
 		UE::Mutable::Private::NodeImagePtr InImageNode,
 		const FString& InTextureName,
 		const FString& InRealTextureName,
-		UCustomizableObjectNodeMaterialBase* InTypedNodeMat,
+		UCONodeSkeletalMeshSectionBase* InTypedNodeMat,
 		int32 InUVLayout,
 		int32 LayerIndex)
 		: TypedNodeMat(InTypedNodeMat), TextureName(InTextureName), RealTextureName(InRealTextureName), UVLayout(InUVLayout), LayerIndex(LayerIndex)
@@ -676,7 +676,7 @@ uint32 GetTypeHash(const FGeneratedMutableDataTableKey& Key);
 
 struct FSharedSurfaceKey
 {
-	FSharedSurfaceKey(const UCustomizableObjectNodeMaterialBase* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& CurrentMacroContext);
+	FSharedSurfaceKey(const UCONodeSkeletalMeshSectionBase* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& CurrentMacroContext);
 
 	bool operator==(const FSharedSurfaceKey& o) const = default;
 
@@ -1101,7 +1101,7 @@ FString GenerateAnimationInstanceTag(const int32 AnimInstanceIndex, const FName&
 
 FString GenerateGameplayTag(const FString& GameplayTag);
 
-uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectNodeMaterialBase* Material, const UE::Mutable::Private::FParameterKey& ImageKey);
+uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCONodeSkeletalMeshSectionBase* Material, const UE::Mutable::Private::FParameterKey& ImageKey);
 
 // Computes the LOD bias for a texture given the current mesh LOD and automatic LOD settings, the reference texture settings
 // and whether it's being built for a server or not

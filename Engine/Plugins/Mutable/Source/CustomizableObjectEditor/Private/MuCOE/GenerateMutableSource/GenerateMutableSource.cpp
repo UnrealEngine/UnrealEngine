@@ -18,7 +18,7 @@
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/ICustomizableObjectExtensionNode.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObjectGroup.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
@@ -1595,7 +1595,7 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 }
 
 
-uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCustomizableObjectNodeMaterialBase* Material, const UE::Mutable::Private::FParameterKey& ImageKey)
+uint32 GetBaseTextureSize(const FMutableGraphGenerationContext& GenerationContext, const UCONodeSkeletalMeshSectionBase* Material, const UE::Mutable::Private::FParameterKey& ImageKey)
 {
 	const FGeneratedImageProperties* ImageProperties = GenerationContext.ImageProperties.Find({ Material, ImageKey });
 	return ImageProperties ? ImageProperties->TextureSize : 0;
@@ -1944,7 +1944,7 @@ uint32 GetTypeHash(const FGeneratedMutableDataTableKey& Key)
 }
 
 
-FSharedSurfaceKey::FSharedSurfaceKey(const UCustomizableObjectNodeMaterialBase* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext)
+FSharedSurfaceKey::FSharedSurfaceKey(const UCONodeSkeletalMeshSectionBase* NodeMaterial, const TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext)
 {
 	check(NodeMaterial);
 

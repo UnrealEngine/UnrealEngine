@@ -14,7 +14,7 @@
 namespace ENodeTitleType { enum Type : int; }
 
 class UCustomizableObject;
-class UCustomizableObjectNodeMaterialBase;
+class UCONodeSkeletalMeshSectionBase;
 class UCustomizableObjectNodeRemapPins;
 class UObject;
 struct FPropertyChangedEvent;

@@ -11,15 +11,15 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/CustomizableObjectEditor.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialVariation.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h"
 #include "Misc/UObjectToken.h"
 #include "Logging/MessageLog.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentMeshAddTo.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialSwitch.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionSwitch.h"
 #include "Settings/EditorStyleSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeObject)
@@ -340,13 +340,13 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 				UCustomizableObjectNodeComponentMeshAddTo* NodeComponentMeshAddTo = nullptr;
 				bool bFixNode = false;
 				
-				if (UCustomizableObjectNodeMaterial* NodeMaterial = Cast<UCustomizableObjectNodeMaterial>(LinkedNode))
+				if (UCONodeSkeletalMeshSection* NodeMaterial = Cast<UCONodeSkeletalMeshSection>(LinkedNode))
 				{
 					bFixNode = true;
 
 					NodeComponentMeshAddTo = CreateNodeComponent(NodeMaterial->MeshComponentName_DEPRECATED);
 				}
-				else if (UCustomizableObjectNodeMaterialSwitch* NodeMaterialSwitch = Cast<UCustomizableObjectNodeMaterialSwitch>(LinkedNode))
+				else if (UCONodeSkeletalMeshSectionSwitch* NodeMaterialSwitch = Cast<UCONodeSkeletalMeshSectionSwitch>(LinkedNode))
 				{
 					bFixNode = true;
 
@@ -363,9 +363,9 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 						{
 							if (UEdGraphPin* ConnectedPin = FollowInputPin(*NodeMaterialSwitch->SwitchPins[ElementIndex].Get()))
 							{
-								if (UCustomizableObjectNodeMaterialBase* FirstNodeMaterialBase = Cast<UCustomizableObjectNodeMaterialBase>(ConnectedPin->GetOwningNode()))
+								if (UCONodeSkeletalMeshSectionBase* FirstNodeMaterialBase = Cast<UCONodeSkeletalMeshSectionBase>(ConnectedPin->GetOwningNode()))
 								{
-									if (UCustomizableObjectNodeMaterial* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())
+									if (UCONodeSkeletalMeshSection* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())
 									{
 										if (bFirst)
 										{
@@ -387,7 +387,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 						NodeComponentMeshAddTo = CreateNodeComponent(ComponentName);
 					}();
 				}
-				else if (UCustomizableObjectNodeMaterialVariation* NodeMaterialVariation = Cast<UCustomizableObjectNodeMaterialVariation>(LinkedNode))
+				else if (UCONodeSkeletalMeshSectionVariation* NodeMaterialVariation = Cast<UCONodeSkeletalMeshSectionVariation>(LinkedNode))
 				{
 					bFixNode = true;
 
@@ -405,9 +405,9 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 						if (ConnectedDefaultPins.Num() > 0)
 						{
 							UEdGraphPin* FirstDefaultPin = ConnectedDefaultPins[0];
-							if (UCustomizableObjectNodeMaterialBase* FirstNodeMaterialBase = Cast<UCustomizableObjectNodeMaterialBase>(FirstDefaultPin->GetOwningNode()))
+							if (UCONodeSkeletalMeshSectionBase* FirstNodeMaterialBase = Cast<UCONodeSkeletalMeshSectionBase>(FirstDefaultPin->GetOwningNode()))
 							{
-								if (UCustomizableObjectNodeMaterial* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())
+								if (UCONodeSkeletalMeshSection* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())
 								{
 									bFirst = false;
 									ComponentName = FirstNodeMaterial->MeshComponentName_DEPRECATED;
@@ -424,9 +424,9 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 								if (ConnectedPins.Num() > 0)
 								{
 									UEdGraphPin* ConnectedPin = ConnectedPins[0];
-									if (UCustomizableObjectNodeMaterialBase* FirstNodeMaterialBase = Cast<UCustomizableObjectNodeMaterialBase>(ConnectedPin->GetOwningNode()))
+									if (UCONodeSkeletalMeshSectionBase* FirstNodeMaterialBase = Cast<UCONodeSkeletalMeshSectionBase>(ConnectedPin->GetOwningNode()))
 									{
-										if (UCustomizableObjectNodeMaterial* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())
+										if (UCONodeSkeletalMeshSection* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())
 										{
 											if (bFirst)
 											{

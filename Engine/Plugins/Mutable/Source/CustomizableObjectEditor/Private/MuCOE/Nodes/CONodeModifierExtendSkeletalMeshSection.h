@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierWithMaterial.h"
+#include "MuCOE/Nodes/CONodeModifierSkeletalMeshSection.h"
 #include "MuCOE/CustomizableObjectLayout.h"
 
-#include "CustomizableObjectNodeModifierExtendMeshSection.generated.h"
+#include "CONodeModifierExtendSkeletalMeshSection.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
@@ -22,7 +22,7 @@ struct FEdGraphPinReference;
 
 
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeModifierExtendMeshSection : public UCustomizableObjectNodeModifierWithMaterial
+class UCONodeModifierExtendSkeletalMeshSection : public UCONodeModifierSkeletalMeshSection
 {
 	GENERATED_BODY()
 

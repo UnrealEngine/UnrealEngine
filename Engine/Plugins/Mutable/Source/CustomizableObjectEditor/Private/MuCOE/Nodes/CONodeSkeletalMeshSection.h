@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialBase.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionBase.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
 
-#include "CustomizableObjectNodeMaterial.generated.h"
+#include "CONodeSkeletalMeshSection.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
@@ -47,7 +47,7 @@ public:
 
 /** Base class for all Material Parameters. */
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterialPinDataParameter : public UCustomizableObjectNodePinData
+class UCONodeSkeletalMeshSectionPinDataParameter : public UCustomizableObjectNodePinData
 {
 	GENERATED_BODY()
 
@@ -102,7 +102,7 @@ enum class EUVLayoutMode
 FText EPinModeToText(EPinMode PinMode);
 
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterial : public UCustomizableObjectNodeMaterialBase
+class UCONodeSkeletalMeshSection : public UCONodeSkeletalMeshSectionBase
 {
 public:
 	GENERATED_BODY()
@@ -135,7 +135,7 @@ public:
 	UE_API virtual TArray<FString>* GetEnableTagsArray() override;
 	UE_API virtual FString GetInternalTagDisplayName() override;
 	
-	// UCustomizableObjectNodeMaterialBase interface
+	// UCONodeSkeletalMeshSectionBase interface
 	UE_API virtual TArray<UCustomizableObjectLayout*> GetLayouts() const override;
 	UE_API virtual UEdGraphPin* OutputPin() const override;
 	UE_API virtual UMaterialInterface* GetMaterial() const override;
@@ -155,7 +155,7 @@ public:
 	UE_API virtual UEdGraphPin* GetMeshPin() const override;
 	UE_API virtual UEdGraphPin* GetMaterialAssetPin() const override;
 	UE_API virtual UEdGraphPin* GetEnableTagsPin() const override;
-	UE_API virtual const UCustomizableObjectNodeMaterial* GetMaterialNode() const override;
+	UE_API virtual const UCONodeSkeletalMeshSection* GetMaterialNode() const override;
 	UE_API virtual bool RealMaterialDataHasChanged() const override;
 	UE_API virtual FPostImagePinModeChangedDelegate* GetPostImagePinModeChangedDelegate() override;
 	
@@ -207,7 +207,7 @@ private:
 	FEdGraphPinReference EnableTagsPinRef;
 	
 	/** Create the pin data of the given parameter type. */
-	UE_API UCustomizableObjectNodeMaterialPinDataParameter* CreatePinData(EMaterialParameterType Type, int32 ParameterIndex);
+	UE_API UCONodeSkeletalMeshSectionPinDataParameter* CreatePinData(EMaterialParameterType Type, int32 ParameterIndex);
 
 	/** Allocate a pin for each parameter of the given type. */
 	UE_API void AllocateDefaultParameterPins(EMaterialParameterType Type);
@@ -258,11 +258,11 @@ private:
 
 /** Additional data for a Material Texture Parameter pin. */
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterialPinDataImage : public UCustomizableObjectNodeMaterialPinDataParameter
+class UCustomizableObjectNodeMaterialPinDataImage : public UCONodeSkeletalMeshSectionPinDataParameter
 {
 	GENERATED_BODY()
 
-	friend void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
+	friend void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
 	
 public:
 	// UObject interface
@@ -281,7 +281,7 @@ public:
 
 	// Own interface
 	/** Constructor parameters. Should always be called after a NewObject. */
-	UE_API void Init(UCustomizableObjectNodeMaterial& InNodeMaterial);
+	UE_API void Init(UCONodeSkeletalMeshSection& InNodeMaterial);
 
 	UE_API EPinMode GetPinMode() const;
 
@@ -310,13 +310,13 @@ public:
 
 private:
 	UPROPERTY()
-	TObjectPtr<UCustomizableObjectNodeMaterial> NodeMaterial = nullptr;
+	TObjectPtr<UCONodeSkeletalMeshSection> NodeMaterial = nullptr;
 };
 
 
 /** Additional data for a Material Vector Parameter pin. */
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterialPinDataVector : public UCustomizableObjectNodeMaterialPinDataParameter
+class UCustomizableObjectNodeMaterialPinDataVector : public UCONodeSkeletalMeshSectionPinDataParameter
 {
 	GENERATED_BODY()
 };
@@ -324,7 +324,7 @@ class UCustomizableObjectNodeMaterialPinDataVector : public UCustomizableObjectN
 
 /** Additional data for a Material Float Parameter pin. */
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterialPinDataScalar : public UCustomizableObjectNodeMaterialPinDataParameter
+class UCustomizableObjectNodeMaterialPinDataScalar : public UCONodeSkeletalMeshSectionPinDataParameter
 {
 	GENERATED_BODY()
 };

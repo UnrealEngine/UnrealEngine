@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 
 #include "MaterialCachedData.h"
 #include "Materials/Material.h"
@@ -11,12 +11,12 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeCopyMaterial.h"
+#include "MuCOE/Nodes/CONodeCopySkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeStaticString.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
-#include "MuCOE/Nodes/SCustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/SCONodeSkeletalMeshSection.h"
 #include "ObjectEditorUtils.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Modules/ModuleManager.h"
@@ -26,7 +26,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
 #include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMaterial)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeSkeletalMeshSection)
 
 class SGraphNode;
 class SWidget;
@@ -37,7 +37,7 @@ class UObject;
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
 
-const TArray<EMaterialParameterType> UCustomizableObjectNodeMaterial::ParameterTypes = {
+const TArray<EMaterialParameterType> UCONodeSkeletalMeshSection::ParameterTypes = {
 	EMaterialParameterType::Texture,
 	EMaterialParameterType::Vector,
 	EMaterialParameterType::Scalar };
@@ -45,8 +45,8 @@ const TArray<EMaterialParameterType> UCustomizableObjectNodeMaterial::ParameterT
 
 bool UCustomizableObjectNodeMaterialRemapPinsByName::Equal(const UCustomizableObjectNode& Node, const UEdGraphPin& OldPin, const UEdGraphPin& NewPin) const
 {
-	const UCustomizableObjectNodeMaterialPinDataParameter* PinDataOldPin = Cast<UCustomizableObjectNodeMaterialPinDataParameter>(Node.GetPinData(OldPin));
-	const UCustomizableObjectNodeMaterialPinDataParameter* PinDataNewPin = Cast<UCustomizableObjectNodeMaterialPinDataParameter>(Node.GetPinData(NewPin));
+	const UCONodeSkeletalMeshSectionPinDataParameter* PinDataOldPin = Cast<UCONodeSkeletalMeshSectionPinDataParameter>(Node.GetPinData(OldPin));
+	const UCONodeSkeletalMeshSectionPinDataParameter* PinDataNewPin = Cast<UCONodeSkeletalMeshSectionPinDataParameter>(Node.GetPinData(NewPin));
 	if (PinDataOldPin && PinDataNewPin)
 	{
 		return PinDataOldPin->MaterialParameterId == PinDataNewPin->MaterialParameterId && (!OldPin.LinkedTo.Num() || OldPin.PinType == NewPin.PinType); // Pin type must match only if it was connected
@@ -94,7 +94,7 @@ void UCustomizableObjectNodeMaterialRemapPinsByName::RemapPins(const UCustomizab
 
 bool UCustomizableObjectNodeMaterialRemapPinsByName::HasSavedPinData(const UCustomizableObjectNode& Node, const UEdGraphPin &Pin) const
 {
-	if (const UCustomizableObjectNodeMaterialPinDataParameter* PinData = Cast<UCustomizableObjectNodeMaterialPinDataParameter>(Node.GetPinData(Pin)))
+	if (const UCONodeSkeletalMeshSectionPinDataParameter* PinData = Cast<UCONodeSkeletalMeshSectionPinDataParameter>(Node.GetPinData(Pin)))
 	{
 		return !PinData->IsDefault();
 	}
@@ -128,7 +128,7 @@ void UCustomizableObjectNodeMaterialPinDataImage::SetPinMode(const EPinMode InPi
 }
 
 
-void UCustomizableObjectNodeMaterialPinDataImage::Init(UCustomizableObjectNodeMaterial& InNodeMaterial)
+void UCustomizableObjectNodeMaterialPinDataImage::Init(UCONodeSkeletalMeshSection& InNodeMaterial)
 {
 	NodeMaterial = &InNodeMaterial;
 }
@@ -146,14 +146,14 @@ void UCustomizableObjectNodeMaterialPinDataImage::Copy(const UCustomizableObject
 }
 
 
-FName UCustomizableObjectNodeMaterial::GetPinName(const EMaterialParameterType Type, const int32 ParameterIndex) const
+FName UCONodeSkeletalMeshSection::GetPinName(const EMaterialParameterType Type, const int32 ParameterIndex) const
 {
 	const FString ParameterName = GetParameterName(Type, ParameterIndex).ToString();
 	return FName(GetParameterLayerIndex(Type, ParameterIndex) != INDEX_NONE ? GetParameterLayerName(Type, ParameterIndex).ToString() + " - " + ParameterName : ParameterName);
 }
 
 
-int32 UCustomizableObjectNodeMaterial::GetExpressionTextureCoordinate(UMaterial* Material, const FGuid& ImageId)
+int32 UCONodeSkeletalMeshSection::GetExpressionTextureCoordinate(UMaterial* Material, const FGuid& ImageId)
 {
 	if (const UMaterialExpressionTextureSample* TextureSample = Material->FindExpressionByGUID<UMaterialExpressionTextureSample>(ImageId))
 	{
@@ -171,7 +171,7 @@ int32 UCustomizableObjectNodeMaterial::GetExpressionTextureCoordinate(UMaterial*
 }
 
 
-FName UCustomizableObjectNodeMaterial::NodePinModeToImagePinMode(const ENodePinMode NodePinMode)
+FName UCONodeSkeletalMeshSection::NodePinModeToImagePinMode(const ENodePinMode NodePinMode)
 {
 	switch (NodePinMode)
 	{
@@ -186,7 +186,7 @@ FName UCustomizableObjectNodeMaterial::NodePinModeToImagePinMode(const ENodePinM
 }
 
 
-FName UCustomizableObjectNodeMaterial::GetImagePinMode(const EPinMode PinMode) const
+FName UCONodeSkeletalMeshSection::GetImagePinMode(const EPinMode PinMode) const
 {
 	switch (PinMode)
 	{
@@ -203,13 +203,13 @@ FName UCustomizableObjectNodeMaterial::GetImagePinMode(const EPinMode PinMode) c
 }
 
 
-FName UCustomizableObjectNodeMaterial::GetImagePinMode(const UEdGraphPin& Pin) const
+FName UCONodeSkeletalMeshSection::GetImagePinMode(const UEdGraphPin& Pin) const
 {
 	return GetImagePinMode(GetPinData<UCustomizableObjectNodeMaterialPinDataImage>(Pin).GetPinMode());
 }
 
 
-int32 UCustomizableObjectNodeMaterial::GetImageUVLayoutFromMaterial(const int32 ImageIndex) const
+int32 UCONodeSkeletalMeshSection::GetImageUVLayoutFromMaterial(const int32 ImageIndex) const
 {
 	const FNodeMaterialParameterId ImageId = GetParameterId(EMaterialParameterType::Texture, ImageIndex);
 
@@ -242,7 +242,7 @@ int32 UCustomizableObjectNodeMaterial::GetImageUVLayoutFromMaterial(const int32 
 }
 
 
-bool UCustomizableObjectNodeMaterialPinDataParameter::IsDefault() const
+bool UCONodeSkeletalMeshSectionPinDataParameter::IsDefault() const
 {
 	return true;
 }
@@ -318,7 +318,7 @@ void UCustomizableObjectNodeMaterialPinDataImage::BackwardsCompatibleFixup(int32
 }
 
 
-void UCustomizableObjectNodeMaterial::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeSkeletalMeshSection::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
@@ -357,7 +357,7 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultPins(UCustomizableObjectNod
 }
 
 
-bool UCustomizableObjectNodeMaterial::CanPinBeHidden(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshSection::CanPinBeHidden(const UEdGraphPin& Pin) const
 {
 	return Super::CanPinBeHidden(Pin) &&
 		Pin.Direction == EGPD_Input && 
@@ -365,25 +365,25 @@ bool UCustomizableObjectNodeMaterial::CanPinBeHidden(const UEdGraphPin& Pin) con
 }
 
 
-bool UCustomizableObjectNodeMaterial::HasPinViewer() const
+bool UCONodeSkeletalMeshSection::HasPinViewer() const
 {
 	return true;
 }
 
 
-FString UCustomizableObjectNodeMaterial::GetInternalTagDisplayName()
+FString UCONodeSkeletalMeshSection::GetInternalTagDisplayName()
 {
 	return FString::Printf(TEXT("Mesh Section [%s]"), Material ? *Material->GetName() : TEXT("no-material"));
 }
 
 
-UCustomizableObjectNodeRemapPinsByName* UCustomizableObjectNodeMaterial::CreateRemapPinsDefault() const
+UCustomizableObjectNodeRemapPinsByName* UCONodeSkeletalMeshSection::CreateRemapPinsDefault() const
 {
 	return NewObject<UCustomizableObjectNodeMaterialRemapPinsByName>();
 }
 
 
-void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+void UCONodeSkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 	
@@ -503,7 +503,7 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 				 Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Float) &&
 				!GetPinData(*Pin))
 			{
-				UCustomizableObjectNodeMaterialPinDataParameter* PinData = [&](UObject* Outer) -> UCustomizableObjectNodeMaterialPinDataParameter*
+				UCONodeSkeletalMeshSectionPinDataParameter* PinData = [&](UObject* Outer) -> UCONodeSkeletalMeshSectionPinDataParameter*
 				{
 					if (Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Texture)
 					{
@@ -542,7 +542,7 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 	{
 		for (const UEdGraphPin* Pin : GetAllNonOrphanPins())
 		{
-			if (const UCustomizableObjectNodeMaterialPinDataParameter* PinData = Cast<UCustomizableObjectNodeMaterialPinDataParameter>(GetPinData(*Pin)))
+			if (const UCONodeSkeletalMeshSectionPinDataParameter* PinData = Cast<UCONodeSkeletalMeshSectionPinDataParameter>(GetPinData(*Pin)))
 			{
 				PinsParameter_DEPRECATED.Add(PinData->ParameterId_DEPRECATED, FEdGraphPinReference(Pin));
 			}
@@ -739,7 +739,7 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 					continue;
 				}
 
-				if (UCustomizableObjectNodeMaterialPinDataParameter* PinData = Cast<UCustomizableObjectNodeMaterialPinDataParameter>(GenericPinData))
+				if (UCONodeSkeletalMeshSectionPinDataParameter* PinData = Cast<UCONodeSkeletalMeshSectionPinDataParameter>(GenericPinData))
 				{
 					PinData->MaterialParameterId.LayerIndex = INDEX_NONE;
 					PinData->MaterialParameterId.ParameterId = PinData->ParameterId_DEPRECATED;
@@ -807,7 +807,7 @@ void UCustomizableObjectNodeMaterial::BackwardsCompatibleFixup(int32 Customizabl
 }
 
 
-void UCustomizableObjectNodeMaterial::Serialize(FArchive& Ar)
+void UCONodeSkeletalMeshSection::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
@@ -815,17 +815,17 @@ void UCustomizableObjectNodeMaterial::Serialize(FArchive& Ar)
 }
 
 
-void UCustomizableObjectNodeMaterial::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UCONodeSkeletalMeshSection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	if (const FProperty* PropertyThatChanged = PropertyChangedEvent.Property)
 	{
-		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeMaterial, Material))
+		if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeSkeletalMeshSection, Material))
 		{
 			Super::ReconstructNode(); // Super required to avoid ambiguous call compilation error.
 		}
-		else if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeMaterial, TextureParametersMode))
+		else if (PropertyThatChanged->GetFName() == GET_MEMBER_NAME_CHECKED(UCONodeSkeletalMeshSection, TextureParametersMode))
 		{
 			Super::ReconstructNode();
 			PostImagePinModeChangedDelegate.Broadcast();
@@ -834,7 +834,7 @@ void UCustomizableObjectNodeMaterial::PostEditChangeProperty(FPropertyChangedEve
 }
 
 
-FText UCustomizableObjectNodeMaterial::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCONodeSkeletalMeshSection::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	if (TitleType == ENodeTitleType::ListView || !Material)
 	{
@@ -850,7 +850,7 @@ FText UCustomizableObjectNodeMaterial::GetNodeTitle(ENodeTitleType::Type TitleTy
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeMaterial::OutputPin() const
+UEdGraphPin* UCONodeSkeletalMeshSection::OutputPin() const
 {
 	FString PinFriendlyName = TEXT("Mesh Section");
 	FString PinName = PinFriendlyName + FString(TEXT("_Output_Pin"));
@@ -878,7 +878,7 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::OutputPin() const
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeMaterial::GetMeshPin() const
+UEdGraphPin* UCONodeSkeletalMeshSection::GetMeshPin() const
 {
 	FString PinFriendlyName = TEXT("Mesh");
 	FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
@@ -896,7 +896,7 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::GetMeshPin() const
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeMaterial::GetMaterialAssetPin() const
+UEdGraphPin* UCONodeSkeletalMeshSection::GetMaterialAssetPin() const
 {
 	const FString PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(UEdGraphSchema_CustomizableObject::PC_Material).ToString();
 	const FString PinName = PinFriendlyName + FString(TEXT("_Input_Pin"));
@@ -925,19 +925,19 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::GetMaterialAssetPin() const
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeMaterial::GetEnableTagsPin() const
+UEdGraphPin* UCONodeSkeletalMeshSection::GetEnableTagsPin() const
 {
 	return EnableTagsPinRef.Get();
 }
 
 
-const UCustomizableObjectNodeMaterial* UCustomizableObjectNodeMaterial::GetMaterialNode() const
+const UCONodeSkeletalMeshSection* UCONodeSkeletalMeshSection::GetMaterialNode() const
 {
 	return this;
 }
 
 
-bool UCustomizableObjectNodeMaterial::IsImageMutableMode(const int32 ImageIndex) const
+bool UCONodeSkeletalMeshSection::IsImageMutableMode(const int32 ImageIndex) const
 {
 	if (const UEdGraphPin* Pin = GetParameterPin(EMaterialParameterType::Texture, ImageIndex))
 	{
@@ -950,13 +950,13 @@ bool UCustomizableObjectNodeMaterial::IsImageMutableMode(const int32 ImageIndex)
 }
 
 
-bool UCustomizableObjectNodeMaterial::IsImageMutableMode(const UEdGraphPin& Pin) const
+bool UCONodeSkeletalMeshSection::IsImageMutableMode(const UEdGraphPin& Pin) const
 {
 	return GetImagePinMode(Pin) == UEdGraphSchema_CustomizableObject::PC_Texture; // The ImageMutableMode is stored in the PinData, not in the PinCategory
 }
 
 
-void UCustomizableObjectNodeMaterial::SetImagePinMode(UEdGraphPin& Pin, const EPinMode PinMode) const
+void UCONodeSkeletalMeshSection::SetImagePinMode(UEdGraphPin& Pin, const EPinMode PinMode) const
 {
 	UCustomizableObjectNodeMaterialPinDataImage& PinData = GetPinData<UCustomizableObjectNodeMaterialPinDataImage>(Pin);
 
@@ -966,7 +966,7 @@ void UCustomizableObjectNodeMaterial::SetImagePinMode(UEdGraphPin& Pin, const EP
 }
 
 
-UTexture2D* UCustomizableObjectNodeMaterial::GetImageReferenceTexture(const int32 ImageIndex) const
+UTexture2D* UCONodeSkeletalMeshSection::GetImageReferenceTexture(const int32 ImageIndex) const
 {
 	if (const UEdGraphPin* Pin = GetParameterPin(EMaterialParameterType::Texture, ImageIndex))
 	{
@@ -979,7 +979,7 @@ UTexture2D* UCustomizableObjectNodeMaterial::GetImageReferenceTexture(const int3
 }
 
 
-UTexture2D* UCustomizableObjectNodeMaterial::GetImageValue(const int32 ImageIndex) const
+UTexture2D* UCONodeSkeletalMeshSection::GetImageValue(const int32 ImageIndex) const
 {
 	FName TextureName = GetParameterName(EMaterialParameterType::Texture, ImageIndex);
 	int32 LayerIndex = GetParameterLayerIndex(EMaterialParameterType::Texture, ImageIndex);
@@ -996,7 +996,7 @@ UTexture2D* UCustomizableObjectNodeMaterial::GetImageValue(const int32 ImageInde
 }
 
 
-TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeMaterial::GetLayouts() const
+TArray<UCustomizableObjectLayout*> UCONodeSkeletalMeshSection::GetLayouts() const
 {
 	TArray<UCustomizableObjectLayout*> Result;
 
@@ -1022,7 +1022,7 @@ TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeMaterial::GetLayouts()
 }
 
 
-int32 UCustomizableObjectNodeMaterial::GetImageUVLayout(const int32 ImageIndex) const
+int32 UCONodeSkeletalMeshSection::GetImageUVLayout(const int32 ImageIndex) const
 {
 	if (const UEdGraphPin* Pin = GetParameterPin(EMaterialParameterType::Texture, ImageIndex))
 	{
@@ -1057,7 +1057,7 @@ int32 UCustomizableObjectNodeMaterial::GetImageUVLayout(const int32 ImageIndex) 
 }
 
 
-int32 UCustomizableObjectNodeMaterial::GetNumParameters(const EMaterialParameterType Type) const
+int32 UCONodeSkeletalMeshSection::GetNumParameters(const EMaterialParameterType Type) const
 {
 	if (Material)
 	{
@@ -1070,7 +1070,7 @@ int32 UCustomizableObjectNodeMaterial::GetNumParameters(const EMaterialParameter
 }
 
 
-FNodeMaterialParameterId UCustomizableObjectNodeMaterial::GetParameterId(const EMaterialParameterType Type, const int32 ParameterIndex) const
+FNodeMaterialParameterId UCONodeSkeletalMeshSection::GetParameterId(const EMaterialParameterType Type, const int32 ParameterIndex) const
 {
 	const FMaterialCachedExpressionData& Data = Material->GetCachedExpressionData();
 
@@ -1089,7 +1089,7 @@ FNodeMaterialParameterId UCustomizableObjectNodeMaterial::GetParameterId(const E
 }
 
 
-FName UCustomizableObjectNodeMaterial::GetParameterName(const EMaterialParameterType Type, const int32 ParameterIndex) const
+FName UCONodeSkeletalMeshSection::GetParameterName(const EMaterialParameterType Type, const int32 ParameterIndex) const
 {
 	check(Material);
 	
@@ -1112,7 +1112,7 @@ FName UCustomizableObjectNodeMaterial::GetParameterName(const EMaterialParameter
 }
 
 
-int32 UCustomizableObjectNodeMaterial::GetParameterLayerIndex(const UMaterialInterface* InMaterial, const EMaterialParameterType Type, const int32 ParameterIndex)
+int32 UCONodeSkeletalMeshSection::GetParameterLayerIndex(const UMaterialInterface* InMaterial, const EMaterialParameterType Type, const int32 ParameterIndex)
 {
 	check(InMaterial);
 
@@ -1135,13 +1135,13 @@ int32 UCustomizableObjectNodeMaterial::GetParameterLayerIndex(const UMaterialInt
 }
 
 
-int32 UCustomizableObjectNodeMaterial::GetParameterLayerIndex(const EMaterialParameterType Type, const int32 ParameterIndex) const
+int32 UCONodeSkeletalMeshSection::GetParameterLayerIndex(const EMaterialParameterType Type, const int32 ParameterIndex) const
 {
 	return GetParameterLayerIndex(Material.Get(), Type, ParameterIndex);
 }
 
 
-FText UCustomizableObjectNodeMaterial::GetParameterLayerName(const EMaterialParameterType Type, const int32 ParameterIndex) const
+FText UCONodeSkeletalMeshSection::GetParameterLayerName(const EMaterialParameterType Type, const int32 ParameterIndex) const
 {
 	check(Material)
 
@@ -1155,7 +1155,7 @@ FText UCustomizableObjectNodeMaterial::GetParameterLayerName(const EMaterialPara
 }
 
 
-bool UCustomizableObjectNodeMaterial::HasParameter(const UMaterialInterface* InMaterial, const FNodeMaterialParameterId& ParameterId)
+bool UCONodeSkeletalMeshSection::HasParameter(const UMaterialInterface* InMaterial, const FNodeMaterialParameterId& ParameterId)
 {
 	if (!InMaterial)
 	{
@@ -1191,13 +1191,13 @@ bool UCustomizableObjectNodeMaterial::HasParameter(const UMaterialInterface* InM
 }
 
 
-bool UCustomizableObjectNodeMaterial::HasParameter(const FNodeMaterialParameterId& ParameterId) const
+bool UCONodeSkeletalMeshSection::HasParameter(const FNodeMaterialParameterId& ParameterId) const
 {
 	return HasParameter( Material.Get(), ParameterId );
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeMaterial::GetParameterPin(const EMaterialParameterType Type, const int32 ParameterIndex) const
+UEdGraphPin* UCONodeSkeletalMeshSection::GetParameterPin(const EMaterialParameterType Type, const int32 ParameterIndex) const
 {
 	const FNodeMaterialParameterId ParameterId = GetParameterId(Type, ParameterIndex);
 	
@@ -1205,7 +1205,7 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::GetParameterPin(const EMaterialPar
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeMaterial::GetParameterPin(const FNodeMaterialParameterId& ParameterId) const
+UEdGraphPin* UCONodeSkeletalMeshSection::GetParameterPin(const FNodeMaterialParameterId& ParameterId) const
 {
 	if (const FEdGraphPinReference* Result = PinsParameterMap.Find(ParameterId))
 	{
@@ -1218,7 +1218,7 @@ UEdGraphPin* UCustomizableObjectNodeMaterial::GetParameterPin(const FNodeMateria
 }
 
 
-bool UCustomizableObjectNodeMaterial::IsNodeOutDatedAndNeedsRefresh()
+bool UCONodeSkeletalMeshSection::IsNodeOutDatedAndNeedsRefresh()
 {
 	const bool bOutdated = RealMaterialDataHasChanged();
 
@@ -1233,13 +1233,13 @@ bool UCustomizableObjectNodeMaterial::IsNodeOutDatedAndNeedsRefresh()
 }
 
 
-FString UCustomizableObjectNodeMaterial::GetRefreshMessage() const
+FString UCONodeSkeletalMeshSection::GetRefreshMessage() const
 {
 	return "Referenced material has changed, texture channels might have been added, removed or renamed. Please refresh the node material to reflect those changes.";
 }
 
 
-TSharedPtr<IDetailsView> UCustomizableObjectNodeMaterial::CustomizePinDetails(const UEdGraphPin& Pin) const
+TSharedPtr<IDetailsView> UCONodeSkeletalMeshSection::CustomizePinDetails(const UEdGraphPin& Pin) const
 {
 	if (UCustomizableObjectNodeMaterialPinDataImage* PinData = Cast<UCustomizableObjectNodeMaterialPinDataImage>(GetPinData(Pin)))
 	{
@@ -1261,7 +1261,7 @@ TSharedPtr<IDetailsView> UCustomizableObjectNodeMaterial::CustomizePinDetails(co
 }
 
 
-bool UCustomizableObjectNodeMaterial::CustomRemovePin(UEdGraphPin& Pin)
+bool UCONodeSkeletalMeshSection::CustomRemovePin(UEdGraphPin& Pin)
 {
 	for (TMap<FNodeMaterialParameterId, FEdGraphPinReference>::TIterator Iterator = PinsParameterMap.CreateIterator(); Iterator; ++Iterator)
 	{
@@ -1276,19 +1276,19 @@ bool UCustomizableObjectNodeMaterial::CustomRemovePin(UEdGraphPin& Pin)
 }
 
 
-void UCustomizableObjectNodeMaterial::SetMaterial(UMaterialInterface* InMaterial)
+void UCONodeSkeletalMeshSection::SetMaterial(UMaterialInterface* InMaterial)
 {
 	Material = InMaterial;
 }
 
 
-UMaterialInterface* UCustomizableObjectNodeMaterial::GetMaterial() const
+UMaterialInterface* UCONodeSkeletalMeshSection::GetMaterial() const
 {
 	return Material;	
 }
 
 
-TArray<FString> UCustomizableObjectNodeMaterial::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
+TArray<FString> UCONodeSkeletalMeshSection::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
 {
 	// Getting tags from linked pin
 	const UEdGraphPin* EnableTagsPin = GetEnableTagsPin();
@@ -1324,17 +1324,17 @@ TArray<FString> UCustomizableObjectNodeMaterial::GetEnableTags(TArray<const UCus
 }
 
 
-TArray<FString>* UCustomizableObjectNodeMaterial::GetEnableTagsArray()
+TArray<FString>* UCONodeSkeletalMeshSection::GetEnableTagsArray()
 {
 	return &Tags;
 }
 
 
-bool UCustomizableObjectNodeMaterial::RealMaterialDataHasChanged() const
+bool UCONodeSkeletalMeshSection::RealMaterialDataHasChanged() const
 {
 	for (const UEdGraphPin* Pin : GetAllNonOrphanPins())
 	{
-		if (const UCustomizableObjectNodeMaterialPinDataParameter* PinData = Cast<UCustomizableObjectNodeMaterialPinDataParameter>(GetPinData(*Pin)))
+		if (const UCONodeSkeletalMeshSectionPinDataParameter* PinData = Cast<UCONodeSkeletalMeshSectionPinDataParameter>(GetPinData(*Pin)))
 		{
 			if (!HasParameter(PinData->MaterialParameterId) &&
 				(FollowInputPin(*Pin) || !PinData->IsDefault()))
@@ -1348,13 +1348,13 @@ bool UCustomizableObjectNodeMaterial::RealMaterialDataHasChanged() const
 }
 
 
-FPostImagePinModeChangedDelegate* UCustomizableObjectNodeMaterial::GetPostImagePinModeChangedDelegate()
+FPostImagePinModeChangedDelegate* UCONodeSkeletalMeshSection::GetPostImagePinModeChangedDelegate()
 {
 	return &PostImagePinModeChangedDelegate;
 }
 
 
-bool UCustomizableObjectNodeMaterial::IsPinRelevant(const UEdGraphPin* Pin) const
+bool UCONodeSkeletalMeshSection::IsPinRelevant(const UEdGraphPin* Pin) const
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
@@ -1373,21 +1373,21 @@ bool UCustomizableObjectNodeMaterial::IsPinRelevant(const UEdGraphPin* Pin) cons
 }
 
 
-FText UCustomizableObjectNodeMaterial::GetTooltipText() const
+FText UCONodeSkeletalMeshSection::GetTooltipText() const
 {
 	return LOCTEXT("MeshSection_Tooltip", "Defines a Customizable Object mesh section.\nIt has a mesh section, a material assigned to it and the runtime modifiable inputs to the material asset parameters.");
 }
 
 
-TSharedPtr<SGraphNode> UCustomizableObjectNodeMaterial::CreateVisualWidget()
+TSharedPtr<SGraphNode> UCONodeSkeletalMeshSection::CreateVisualWidget()
 {
-	return SNew(SCustomizableObjectNodeMaterial, this);
+	return SNew(SCONodeSkeletalMeshSection, this);
 }
 
 
-UCustomizableObjectNodeMaterialPinDataParameter* UCustomizableObjectNodeMaterial::CreatePinData(const EMaterialParameterType Type, const int32 ParameterIndex)
+UCONodeSkeletalMeshSectionPinDataParameter* UCONodeSkeletalMeshSection::CreatePinData(const EMaterialParameterType Type, const int32 ParameterIndex)
 {
-	UCustomizableObjectNodeMaterialPinDataParameter* PinData = nullptr;
+	UCONodeSkeletalMeshSectionPinDataParameter* PinData = nullptr;
 
 	switch (Type)
 	{
@@ -1420,12 +1420,12 @@ UCustomizableObjectNodeMaterialPinDataParameter* UCustomizableObjectNodeMaterial
 	return PinData;
 }
 
-void UCustomizableObjectNodeMaterial::AllocateDefaultParameterPins(const EMaterialParameterType Type)
+void UCONodeSkeletalMeshSection::AllocateDefaultParameterPins(const EMaterialParameterType Type)
 {
 	const int32 NumParameters = GetNumParameters(Type);
 	for (int32 ParameterIndex = 0; ParameterIndex < NumParameters; ++ParameterIndex)
 	{
-		UCustomizableObjectNodeMaterialPinDataParameter* PinData = CreatePinData(Type, ParameterIndex);
+		UCONodeSkeletalMeshSectionPinDataParameter* PinData = CreatePinData(Type, ParameterIndex);
 
 		const FName PinName = GetPinName(Type, ParameterIndex);
 
@@ -1463,7 +1463,7 @@ void UCustomizableObjectNodeMaterial::AllocateDefaultParameterPins(const EMateri
 }
 
 
-void UCustomizableObjectNodeMaterial::SetDefaultMaterial()
+void UCONodeSkeletalMeshSection::SetDefaultMaterial()
 {
 	if (const UEdGraphPin* MeshPin = GetMeshPin();
 		!Material && MeshPin)
@@ -1493,7 +1493,7 @@ void UCustomizableObjectNodeMaterial::SetDefaultMaterial()
 }
 
 
-void UCustomizableObjectNodeMaterial::PinConnectionListChanged(UEdGraphPin* Pin)
+void UCONodeSkeletalMeshSection::PinConnectionListChanged(UEdGraphPin* Pin)
 {
 	Super::PinConnectionListChanged(Pin);
 	
@@ -1501,7 +1501,7 @@ void UCustomizableObjectNodeMaterial::PinConnectionListChanged(UEdGraphPin* Pin)
 	{
 		if (LastMeshNodeConnected.IsValid())
 		{
-			LastMeshNodeConnected->PostEditChangePropertyDelegate.RemoveDynamic(this, &UCustomizableObjectNodeMaterial::MeshPostEditChangeProperty);
+			LastMeshNodeConnected->PostEditChangePropertyDelegate.RemoveDynamic(this, &UCONodeSkeletalMeshSection::MeshPostEditChangeProperty);
 		}
 
 		if (const UEdGraphPin* ConnectedPin = FollowInputPin(*Pin))
@@ -1513,7 +1513,7 @@ void UCustomizableObjectNodeMaterial::PinConnectionListChanged(UEdGraphPin* Pin)
 				SetDefaultMaterial();
 
 				LastMeshNodeConnected = Cast<UCustomizableObjectNode>(MeshNode);
-				LastMeshNodeConnected->PostEditChangePropertyDelegate.AddUniqueDynamic(this, &UCustomizableObjectNodeMaterial::MeshPostEditChangeProperty);
+				LastMeshNodeConnected->PostEditChangePropertyDelegate.AddUniqueDynamic(this, &UCONodeSkeletalMeshSection::MeshPostEditChangeProperty);
 			}
 		}
 	}
@@ -1546,14 +1546,14 @@ void UCustomizableObjectNodeMaterial::PinConnectionListChanged(UEdGraphPin* Pin)
 }
 
 
-void UCustomizableObjectNodeMaterial::PostPasteNode()
+void UCONodeSkeletalMeshSection::PostPasteNode()
 {
 	Super::PostPasteNode();
 	SetDefaultMaterial();
 }
 
 
-bool UCustomizableObjectNodeMaterial::CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
+bool UCONodeSkeletalMeshSection::CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
@@ -1570,7 +1570,7 @@ bool UCustomizableObjectNodeMaterial::CanConnect(const UEdGraphPin* InOwnedInput
 }
 
 
-void UCustomizableObjectNodeMaterial::MeshPostEditChangeProperty(FPostEditChangePropertyDelegateParameters& Parameters)
+void UCONodeSkeletalMeshSection::MeshPostEditChangeProperty(FPostEditChangePropertyDelegateParameters& Parameters)
 {
 	if (const UEdGraphPin* MeshPin = FindPin(TEXT("Mesh")))
 	{
@@ -1581,7 +1581,7 @@ void UCustomizableObjectNodeMaterial::MeshPostEditChangeProperty(FPostEditChange
 		}
 		else if (UCustomizableObjectNode* MeshNode = Cast<UCustomizableObjectNode>(Parameters.Node))
 		{
-			MeshNode->PostEditChangePropertyDelegate.RemoveDynamic(this, &UCustomizableObjectNodeMaterial::MeshPostEditChangeProperty);
+			MeshNode->PostEditChangePropertyDelegate.RemoveDynamic(this, &UCONodeSkeletalMeshSection::MeshPostEditChangeProperty);
 		}
 	}
 }

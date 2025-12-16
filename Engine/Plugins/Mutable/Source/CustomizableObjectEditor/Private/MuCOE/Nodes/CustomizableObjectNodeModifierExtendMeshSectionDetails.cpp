@@ -5,8 +5,8 @@
 #include "MuCOE/CustomizableObjectEditorUtilities.h"
 #include "MuCOE/CustomizableObjectEditorStyle.h"
 #include "MuCOE/GraphTraversal.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierExtendMeshSection.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
+#include "MuCOE/Nodes/CONodeModifierExtendSkeletalMeshSection.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
 #include "MuCOE/UnrealEditorPortabilityHelpers.h"
 #include "PropertyCustomizationHelpers.h"
@@ -34,7 +34,7 @@ void FCustomizableObjectNodeModifierExtendMeshSectionDetails::CustomizeDetails( 
 	TSharedPtr<const IDetailsView> DetailsView = DetailBuilder.GetDetailsViewSharedPtr();
 	if (DetailsView && DetailsView->GetSelectedObjects().Num())
 	{
-		Node = Cast<UCustomizableObjectNodeModifierExtendMeshSection>( DetailsView->GetSelectedObjects()[0].Get() );
+		Node = Cast<UCONodeModifierExtendSkeletalMeshSection>( DetailsView->GetSelectedObjects()[0].Get() );
 	}
 
 	if (!Node)
@@ -48,7 +48,7 @@ void FCustomizableObjectNodeModifierExtendMeshSectionDetails::CustomizeDetails( 
 
 	// Add the required tags widget
 	{
-		EnableTagsPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierExtendMeshSection, Tags), UCustomizableObjectNodeModifierExtendMeshSection::StaticClass());
+		EnableTagsPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCONodeModifierExtendSkeletalMeshSection, Tags), UCONodeModifierExtendSkeletalMeshSection::StaticClass());
 		DetailBuilder.HideProperty(EnableTagsPropertyHandle);
 
 		EnableTagsPropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeModifierExtendMeshSectionDetails::OnRequiredTagsPropertyChanged));

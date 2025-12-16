@@ -4,12 +4,12 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CustomizableObjectNodeMaterialBase.generated.h"
+#include "CONodeSkeletalMeshSectionBase.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
 class UCustomizableObjectLayout;
-class UCustomizableObjectNodeMaterial;
+class UCONodeSkeletalMeshSection;
 class UEdGraphPin;
 class UObject;
 
@@ -50,18 +50,18 @@ inline uint32 GetTypeHash(const FNodeMaterialParameterId& Key)
  * WARNING: All methods in this class should be PURE_VIRTUAL!
  */
 UCLASS(MinimalAPI, abstract)
-class UCustomizableObjectNodeMaterialBase : public UCustomizableObjectNode
+class UCONodeSkeletalMeshSectionBase : public UCustomizableObjectNode
 {
 public:
 	GENERATED_BODY()
 	
 	// Own interface
-	virtual const UCustomizableObjectNodeMaterial* GetMaterialNode() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetMaterialNode, return {}; );
+	virtual const UCONodeSkeletalMeshSection* GetMaterialNode() const PURE_VIRTUAL(UCustomizableObjectNodeMaterial::GetMaterialNode, return {}; );
 
-	UCustomizableObjectNodeMaterial* GetMaterialNode()
+	UCONodeSkeletalMeshSection* GetMaterialNode()
 	{
-		const UCustomizableObjectNodeMaterialBase* ConstThis = this;
-		return const_cast<UCustomizableObjectNodeMaterial*>(ConstThis->GetMaterialNode());
+		const UCONodeSkeletalMeshSectionBase* ConstThis = this;
+		return const_cast<UCONodeSkeletalMeshSection*>(ConstThis->GetMaterialNode());
 	}
 
 	// Max LOD to propagate this section to, when using automatic LODs.

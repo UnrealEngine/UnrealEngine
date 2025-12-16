@@ -3,7 +3,7 @@
 #pragma once
 
 #include "MuCOE/Nodes/CustomizableObjectNodeParameter.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialInterface.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionInterface.h"
 
 #include "CustomizableObjectNodeMaterialParameter.generated.h"
 
@@ -15,7 +15,7 @@ class UMaterialInterface;
 
 
 UCLASS(MinimalAPI)
-class UCustomizableObjectNodeMaterialParameter : public UCustomizableObjectNodeParameter, public ICustomizableObjectNodeMaterialInterface
+class UCustomizableObjectNodeMaterialParameter : public UCustomizableObjectNodeParameter, public ICONodeSkeletalMeshSectionInterface
 {
 public:
 	GENERATED_BODY()
@@ -33,7 +33,7 @@ public:
 	// CustomizableObjectNodeParameter interface
 	UE_API virtual FName GetCategory() const override;
 
-	// ICustomizableObjectNodeMaterialInterface interface
+	// ICONodeSkeletalMeshSectionInterface interface
 	UE_API virtual TSoftObjectPtr<UMaterialInterface> GetMaterial() const override;
 	UE_API virtual UEdGraphPin* GetMaterialPin() const override;
 };

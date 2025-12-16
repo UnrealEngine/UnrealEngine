@@ -97,7 +97,7 @@ private:
 	TArray< TSharedPtr<FString> > GroupNodeComboOptions;
 
 	TArray< TSharedPtr<FString> > ParentComboOptions;
-	TArray< class UCustomizableObjectNodeMaterial* > ParentOptionNode;
+	TArray< class UCONodeSkeletalMeshSection* > ParentOptionNode;
 
 	void OnGroupNodeComboBoxSelectionChanged(TSharedPtr<FString> Selection, ESelectInfo::Type SelectInfo, TSharedRef<IPropertyHandle> ParentProperty);
 	

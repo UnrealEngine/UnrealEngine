@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MuCOE/Nodes/CustomizableObjectNodeModifierWithMaterial.h"
+#include "MuCOE/Nodes/CONodeModifierSkeletalMeshSection.h"
 
 #include "CustomizableObjectNodeModifierEditMeshSectionBase.generated.h"
 
@@ -13,7 +13,7 @@ class UEdGraphPin;
 
 
 UCLASS(MinimalAPI, Abstract)
-class UCustomizableObjectNodeModifierEditMeshSectionBase : public UCustomizableObjectNodeModifierWithMaterial
+class UCustomizableObjectNodeModifierEditMeshSectionBase : public UCONodeModifierSkeletalMeshSection
 {
 	GENERATED_BODY()
 	

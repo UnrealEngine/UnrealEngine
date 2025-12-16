@@ -38,7 +38,7 @@ private:
 
 private:
 
-	class UCustomizableObjectNodeModifierExtendMeshSection* Node = nullptr;
+	class UCONodeModifierExtendSkeletalMeshSection* Node = nullptr;
 
 	/** */
 	TSharedPtr<IPropertyHandle> EnableTagsPropertyHandle;

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CustomizableObjectNodeCopyMaterial.h"
+#include "MuCOE/Nodes/CONodeCopySkeletalMeshSection.h"
 
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
@@ -8,10 +8,10 @@
 #include "MuCOE/Nodes/CustomizableObjectNodeExternalPin.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSection.h"
 #include "MuCO/CustomizableObjectCustomVersion.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeCopyMaterial)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeCopySkeletalMeshSection)
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -28,13 +28,13 @@ namespace CustomizableObjectNodeCopyMaterial
 }
 
 
-FText UCustomizableObjectNodeCopyMaterial::GetNodeTitle(ENodeTitleType::Type TitleType) const
+FText UCONodeCopySkeletalMeshSection::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	return LOCTEXT("Copy_MeshSection", "Copy Mesh Section");
 }
 
 
-void UCustomizableObjectNodeCopyMaterial::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
+void UCONodeCopySkeletalMeshSection::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
@@ -47,7 +47,7 @@ void UCustomizableObjectNodeCopyMaterial::AllocateDefaultPins(UCustomizableObjec
 }
 
 
-void UCustomizableObjectNodeCopyMaterial::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+void UCONodeCopySkeletalMeshSection::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 
@@ -72,15 +72,15 @@ void UCustomizableObjectNodeCopyMaterial::BackwardsCompatibleFixup(int32 Customi
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetMeshPin() const
+UEdGraphPin* UCONodeCopySkeletalMeshSection::GetMeshPin() const
 {
 	return FindPin(CustomizableObjectNodeCopyMaterial::MeshPinName);
 }
 
 
-FPostImagePinModeChangedDelegate* UCustomizableObjectNodeCopyMaterial::GetPostImagePinModeChangedDelegate()
+FPostImagePinModeChangedDelegate* UCONodeCopySkeletalMeshSection::GetPostImagePinModeChangedDelegate()
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetPostImagePinModeChangedDelegate();
 	}
@@ -91,9 +91,9 @@ FPostImagePinModeChangedDelegate* UCustomizableObjectNodeCopyMaterial::GetPostIm
 }
 
 
-TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeCopyMaterial::GetLayouts() const
+TArray<UCustomizableObjectLayout*> UCONodeCopySkeletalMeshSection::GetLayouts() const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetLayouts();
 	}
@@ -104,7 +104,7 @@ TArray<UCustomizableObjectLayout*> UCustomizableObjectNodeCopyMaterial::GetLayou
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeCopyMaterial::OutputPin() const
+UEdGraphPin* UCONodeCopySkeletalMeshSection::OutputPin() const
 {
 	UEdGraphPin* Pin = FindPin(CustomizableObjectNodeCopyMaterial::OutputPinName, EEdGraphPinDirection::EGPD_Output);
 
@@ -118,9 +118,9 @@ UEdGraphPin* UCustomizableObjectNodeCopyMaterial::OutputPin() const
 }
 
 
-bool UCustomizableObjectNodeCopyMaterial::RealMaterialDataHasChanged() const
+bool UCONodeCopySkeletalMeshSection::RealMaterialDataHasChanged() const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->RealMaterialDataHasChanged();
 	}
@@ -131,9 +131,9 @@ bool UCustomizableObjectNodeCopyMaterial::RealMaterialDataHasChanged() const
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetEnableTagsPin() const
+UEdGraphPin* UCONodeCopySkeletalMeshSection::GetEnableTagsPin() const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetEnableTagsPin();
 	}
@@ -144,7 +144,7 @@ UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetEnableTagsPin() const
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetMeshSectionPin() const
+UEdGraphPin* UCONodeCopySkeletalMeshSection::GetMeshSectionPin() const
 {
 	UEdGraphPin* Pin = FindPin(CustomizableObjectNodeCopyMaterial::MeshSectionPinName, EEdGraphPinDirection::EGPD_Input);
 
@@ -158,7 +158,7 @@ UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetMeshSectionPin() const
 }
 
 
-UCustomizableObjectNodeSkeletalMesh* UCustomizableObjectNodeCopyMaterial::GetMeshNode() const
+UCustomizableObjectNodeSkeletalMesh* UCONodeCopySkeletalMeshSection::GetMeshNode() const
 {
 	UCustomizableObjectNodeSkeletalMesh* Result = nullptr;
 
@@ -176,21 +176,21 @@ UCustomizableObjectNodeSkeletalMesh* UCustomizableObjectNodeCopyMaterial::GetMes
 }
 
 
-UCustomizableObjectNodeMaterial* UCustomizableObjectNodeCopyMaterial::GetMaterialNode() const
+UCONodeSkeletalMeshSection* UCONodeCopySkeletalMeshSection::GetMaterialNode() const
 {
-	UCustomizableObjectNodeMaterial* Result = nullptr;
+	UCONodeSkeletalMeshSection* Result = nullptr;
 
 	UEdGraphPin* MaterialPin = GetMeshSectionPin();
 	if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MaterialPin))
 	{
-		return Cast<UCustomizableObjectNodeMaterial>(ConnectedPin->GetOwningNode());
+		return Cast<UCONodeSkeletalMeshSection>(ConnectedPin->GetOwningNode());
 	}
 
 	return Result;
 }
 
 
-bool UCustomizableObjectNodeCopyMaterial::CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
+bool UCONodeCopySkeletalMeshSection::CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const
 {
 	if (!Super::CanConnect(InOwnedInputPin, InOutputPin, bOutIsOtherNodeBlocklisted, bOutIsOtherNodeBlocklisted))
 	{
@@ -200,7 +200,7 @@ bool UCustomizableObjectNodeCopyMaterial::CanConnect(const UEdGraphPin* InOwnedI
 	if (InOwnedInputPin == GetMeshSectionPin())
 	{
 		const UEdGraphNode* OuputPinOwningNode = InOutputPin->GetOwningNode();
-		return (OuputPinOwningNode->IsA(UCustomizableObjectNodeMaterial::StaticClass()) && !OuputPinOwningNode->IsA(UCustomizableObjectNodeCopyMaterial::StaticClass()))
+		return (OuputPinOwningNode->IsA(UCONodeSkeletalMeshSection::StaticClass()) && !OuputPinOwningNode->IsA(UCONodeCopySkeletalMeshSection::StaticClass()))
 			|| OuputPinOwningNode->IsA(UCustomizableObjectNodeExternalPin::StaticClass());
 	}
 
@@ -208,31 +208,31 @@ bool UCustomizableObjectNodeCopyMaterial::CanConnect(const UEdGraphPin* InOwnedI
 }
 
 
-bool UCustomizableObjectNodeCopyMaterial::ShouldBreakExistingConnections(const UEdGraphPin* InputPin, const UEdGraphPin* OutputPin) const
+bool UCONodeCopySkeletalMeshSection::ShouldBreakExistingConnections(const UEdGraphPin* InputPin, const UEdGraphPin* OutputPin) const
 {
 	return true;
 }
 
 
-bool UCustomizableObjectNodeCopyMaterial::IsNodeOutDatedAndNeedsRefresh()
+bool UCONodeCopySkeletalMeshSection::IsNodeOutDatedAndNeedsRefresh()
 {
 	return false;
 }
 
 
-bool UCustomizableObjectNodeCopyMaterial::ProvidesCustomPinRelevancyTest() const
+bool UCONodeCopySkeletalMeshSection::ProvidesCustomPinRelevancyTest() const
 {
 	return true;
 }
 
 
-bool UCustomizableObjectNodeCopyMaterial::IsPinRelevant(const UEdGraphPin* Pin) const
+bool UCONodeCopySkeletalMeshSection::IsPinRelevant(const UEdGraphPin* Pin) const
 {
 	const UEdGraphNode* Node = Pin->GetOwningNode();
 
 	if (Pin->Direction == EGPD_Output)
 	{
-		return (Node->IsA(UCustomizableObjectNodeMaterial::StaticClass()) && !Node->IsA(UCustomizableObjectNodeCopyMaterial::StaticClass())) ||
+		return (Node->IsA(UCONodeSkeletalMeshSection::StaticClass()) && !Node->IsA(UCONodeCopySkeletalMeshSection::StaticClass())) ||
 			(Node->IsA(UCustomizableObjectNodeExternalPin::StaticClass()) && Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_MeshSection) ||
 			Pin->PinType.PinCategory == UEdGraphSchema_CustomizableObject::PC_Mesh;
 	}
@@ -245,9 +245,9 @@ bool UCustomizableObjectNodeCopyMaterial::IsPinRelevant(const UEdGraphPin* Pin) 
 }
 
 
-UMaterialInterface* UCustomizableObjectNodeCopyMaterial::GetMaterial() const
+UMaterialInterface* UCONodeCopySkeletalMeshSection::GetMaterial() const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetMaterial();
 	}
@@ -258,9 +258,9 @@ UMaterialInterface* UCustomizableObjectNodeCopyMaterial::GetMaterial() const
 }
 
 
-TArray<FString> UCustomizableObjectNodeCopyMaterial::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
+TArray<FString> UCONodeCopySkeletalMeshSection::GetEnableTags(TArray<const UCustomizableObjectNodeMacroInstance*>* MacroContext)
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetEnableTags(MacroContext);
 	}
@@ -269,9 +269,9 @@ TArray<FString> UCustomizableObjectNodeCopyMaterial::GetEnableTags(TArray<const 
 }
 
 
-TArray<FString>* UCustomizableObjectNodeCopyMaterial::GetEnableTagsArray()
+TArray<FString>* UCONodeCopySkeletalMeshSection::GetEnableTagsArray()
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetEnableTagsArray();
 	}
@@ -280,9 +280,9 @@ TArray<FString>* UCustomizableObjectNodeCopyMaterial::GetEnableTagsArray()
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetMaterialAssetPin() const
+UEdGraphPin* UCONodeCopySkeletalMeshSection::GetMaterialAssetPin() const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetMaterialAssetPin();
 	}
@@ -293,9 +293,9 @@ UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetMaterialAssetPin() const
 }
 
 
-int32 UCustomizableObjectNodeCopyMaterial::GetNumParameters(EMaterialParameterType Type) const
+int32 UCONodeCopySkeletalMeshSection::GetNumParameters(EMaterialParameterType Type) const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetNumParameters(Type);
 	}
@@ -306,45 +306,45 @@ int32 UCustomizableObjectNodeCopyMaterial::GetNumParameters(EMaterialParameterTy
 }
 
 
-FNodeMaterialParameterId UCustomizableObjectNodeCopyMaterial::GetParameterId(EMaterialParameterType Type, int32 ParameterIndex) const
+FNodeMaterialParameterId UCONodeCopySkeletalMeshSection::GetParameterId(EMaterialParameterType Type, int32 ParameterIndex) const
 {
-	UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode();
+	UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode();
 	check(NodeMaterial);
 
 	return NodeMaterial->GetParameterId(Type, ParameterIndex);
 }
 
 
-FName UCustomizableObjectNodeCopyMaterial::GetParameterName(EMaterialParameterType Type, int32 ParameterIndex) const
+FName UCONodeCopySkeletalMeshSection::GetParameterName(EMaterialParameterType Type, int32 ParameterIndex) const
 {
-	UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode();
+	UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode();
 	check(NodeMaterial);
 	
 	return NodeMaterial->GetParameterName(Type, ParameterIndex);
 }
 
 
-int32 UCustomizableObjectNodeCopyMaterial::GetParameterLayerIndex(EMaterialParameterType Type, int32 ParameterIndex) const
+int32 UCONodeCopySkeletalMeshSection::GetParameterLayerIndex(EMaterialParameterType Type, int32 ParameterIndex) const
 {
-	UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode();
+	UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode();
 	check(NodeMaterial);
 	
 	return NodeMaterial->GetParameterLayerIndex(Type, ParameterIndex);
 }
 
 
-FText UCustomizableObjectNodeCopyMaterial::GetParameterLayerName(EMaterialParameterType Type, int32 ParameterIndex) const
+FText UCONodeCopySkeletalMeshSection::GetParameterLayerName(EMaterialParameterType Type, int32 ParameterIndex) const
 {
-	UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode();
+	UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode();
 	check(NodeMaterial);
 	
 	return NodeMaterial->GetParameterLayerName(Type, ParameterIndex);
 }
 
 
-bool UCustomizableObjectNodeCopyMaterial::HasParameter(const FNodeMaterialParameterId& ParameterId) const
+bool UCONodeCopySkeletalMeshSection::HasParameter(const FNodeMaterialParameterId& ParameterId) const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->HasParameter(ParameterId);
 	}
@@ -355,9 +355,9 @@ bool UCustomizableObjectNodeCopyMaterial::HasParameter(const FNodeMaterialParame
 }
 
 
-const UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetParameterPin(EMaterialParameterType Type, int32 ParameterIndex) const
+const UEdGraphPin* UCONodeCopySkeletalMeshSection::GetParameterPin(EMaterialParameterType Type, int32 ParameterIndex) const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetParameterPin(Type, ParameterIndex);
 	}
@@ -368,9 +368,9 @@ const UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetParameterPin(EMateria
 }
 
 
-UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetParameterPin(const FNodeMaterialParameterId& ParameterId) const
+UEdGraphPin* UCONodeCopySkeletalMeshSection::GetParameterPin(const FNodeMaterialParameterId& ParameterId) const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetParameterPin(ParameterId);
 	}
@@ -381,27 +381,27 @@ UEdGraphPin* UCustomizableObjectNodeCopyMaterial::GetParameterPin(const FNodeMat
 }
 
 
-bool UCustomizableObjectNodeCopyMaterial::IsImageMutableMode(int32 ImageIndex) const
+bool UCONodeCopySkeletalMeshSection::IsImageMutableMode(int32 ImageIndex) const
 {
-	UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode();
+	UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode();
 	check(NodeMaterial);
 	
 	return NodeMaterial->IsImageMutableMode(ImageIndex);
 }
 
 
-bool UCustomizableObjectNodeCopyMaterial::IsImageMutableMode(const UEdGraphPin& Pin) const
+bool UCONodeCopySkeletalMeshSection::IsImageMutableMode(const UEdGraphPin& Pin) const
 {
-	UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode();
+	UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode();
 	check(NodeMaterial);
 
 	return NodeMaterial->IsImageMutableMode(Pin);
 }
 
 
-UTexture2D* UCustomizableObjectNodeCopyMaterial::GetImageReferenceTexture(int32 ImageIndex) const
+UTexture2D* UCONodeCopySkeletalMeshSection::GetImageReferenceTexture(int32 ImageIndex) const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetImageReferenceTexture(ImageIndex);
 	}
@@ -412,9 +412,9 @@ UTexture2D* UCustomizableObjectNodeCopyMaterial::GetImageReferenceTexture(int32 
 }
 
 
-UTexture2D* UCustomizableObjectNodeCopyMaterial::GetImageValue(int32 ImageIndex) const
+UTexture2D* UCONodeCopySkeletalMeshSection::GetImageValue(int32 ImageIndex) const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetImageValue(ImageIndex);
 	}
@@ -425,9 +425,9 @@ UTexture2D* UCustomizableObjectNodeCopyMaterial::GetImageValue(int32 ImageIndex)
 }
 
 
-int32 UCustomizableObjectNodeCopyMaterial::GetImageUVLayout(int32 ImageIndex) const
+int32 UCONodeCopySkeletalMeshSection::GetImageUVLayout(int32 ImageIndex) const
 {
-	if (UCustomizableObjectNodeMaterial* NodeMaterial = GetMaterialNode())
+	if (UCONodeSkeletalMeshSection* NodeMaterial = GetMaterialNode())
 	{
 		return NodeMaterial->GetImageUVLayout(ImageIndex);
 	}
@@ -438,7 +438,7 @@ int32 UCustomizableObjectNodeCopyMaterial::GetImageUVLayout(int32 ImageIndex) co
 }
 
 
-FText UCustomizableObjectNodeCopyMaterial::GetTooltipText() const
+FText UCONodeCopySkeletalMeshSection::GetTooltipText() const
 {
 	return LOCTEXT("CopyMaterial_Tooltip", "Copies a Customizable Object material.\nDuplicates all Material node input pins and properties except for the Mesh input pin.");
 }

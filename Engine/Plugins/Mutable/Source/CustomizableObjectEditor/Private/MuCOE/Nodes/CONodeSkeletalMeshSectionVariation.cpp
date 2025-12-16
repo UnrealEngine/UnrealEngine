@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialVariation.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionVariation.h"
 
 #include "MuCO/CustomizableObjectCustomVersion.h"
 #include "MuCOE/CustomizableObjectEditor_Deprecated.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeMaterialVariation)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(CONodeSkeletalMeshSectionVariation)
 
 
-void UCustomizableObjectNodeMaterialVariation::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
+void UCONodeSkeletalMeshSectionVariation::BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion)
 {
 	Super::BackwardsCompatibleFixup(CustomizableObjectCustomVersion);
 
@@ -26,19 +26,19 @@ void UCustomizableObjectNodeMaterialVariation::BackwardsCompatibleFixup(int32 Cu
 }
 
 
-FName UCustomizableObjectNodeMaterialVariation::GetCategory() const
+FName UCONodeSkeletalMeshSectionVariation::GetCategory() const
 {
 	return UEdGraphSchema_CustomizableObject::PC_MeshSection;
 }
 
 
-bool UCustomizableObjectNodeMaterialVariation::IsInputPinArray() const
+bool UCONodeSkeletalMeshSectionVariation::IsInputPinArray() const
 {
 	return true;
 }
 
 
-bool UCustomizableObjectNodeMaterialVariation::IsSingleOutputNode() const
+bool UCONodeSkeletalMeshSectionVariation::IsSingleOutputNode() const
 {
 	return true;
 }

@@ -7,7 +7,7 @@
 #include "IDetailGroup.h"
 #include "IDetailsView.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierRemoveMeshBlocks.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialBase.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionBase.h"
 #include "MuCOE/SCustomizableObjectLayoutEditor.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -38,7 +38,7 @@ void FCustomizableObjectNodeModifierRemoveMeshBlocksDetails::CustomizeDetails(ID
 	}
 
 	// This property is not relevant for this node
-	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierWithMaterial, ReferenceMaterial), UCustomizableObjectNodeModifierWithMaterial::StaticClass());
+	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UCONodeModifierSkeletalMeshSection, ReferenceMaterial), UCONodeModifierSkeletalMeshSection::StaticClass());
 
 	IDetailCategoryBuilder& LayoutCategory = DetailBuilder.EditCategory("Layout Editor");
 	LayoutCategory.SetSortOrder(10000);

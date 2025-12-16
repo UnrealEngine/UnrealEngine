@@ -3,9 +3,9 @@
 #pragma once
 
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
-#include "MuCOE/Nodes/CustomizableObjectNodeMaterialBase.h"
+#include "MuCOE/Nodes/CONodeSkeletalMeshSectionBase.h"
 
-#include "CustomizableObjectNodeModifierWithMaterial.generated.h"
+#include "CONodeModifierSkeletalMeshSection.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
@@ -13,7 +13,7 @@ class UObject;
 
 
 UCLASS(MinimalAPI, abstract)
-class UCustomizableObjectNodeModifierWithMaterial : public UCustomizableObjectNodeModifierBase
+class UCONodeModifierSkeletalMeshSection : public UCustomizableObjectNodeModifierBase
 {
 
 	GENERATED_BODY()

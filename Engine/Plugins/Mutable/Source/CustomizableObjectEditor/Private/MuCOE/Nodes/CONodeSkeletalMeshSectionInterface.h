@@ -4,19 +4,19 @@
 
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
-#include "CustomizableObjectNodeMaterialInterface.generated.h"
+#include "CONodeSkeletalMeshSectionInterface.generated.h"
 
 class UEdGraphPin;
 class UMaterialInterface;
 
 UINTERFACE(MinimalAPI)
-class UCustomizableObjectNodeMaterialInterface : public UInterface
+class UCONodeSkeletalMeshSectionInterface : public UInterface
 {
 	GENERATED_BODY()
 };
 
 
-class ICustomizableObjectNodeMaterialInterface
+class ICONodeSkeletalMeshSectionInterface
 {
 	GENERATED_BODY()
 
@@ -28,5 +28,4 @@ public:
 
 	/** Returns the output Mesh pin associated to the given LODIndex and SectionIndex. Override. */
 	virtual UEdGraphPin* GetMaterialPin() const PURE_VIRTUAL(UCustomizableObjectNodeMaterialInterface::GetMaterialPin, return {};);
-
 };
