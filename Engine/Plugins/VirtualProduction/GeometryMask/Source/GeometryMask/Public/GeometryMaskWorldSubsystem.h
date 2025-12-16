@@ -8,6 +8,8 @@
 
 #include "GeometryMaskWorldSubsystem.generated.h"
 
+#define UE_API GEOMETRYMASK_API
+
 class FGeometryMaskSceneViewExtension;
 class ULevel;
 
@@ -19,51 +21,61 @@ struct FGeometryMaskLevelState
 {
 	GENERATED_BODY()
 
+	/** All the canvases in the level */
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UGeometryMaskCanvas>> NamedCanvases;
+
+	/** The render target where the canvases in the levels draw to */
+	UPROPERTY()
+	TObjectPtr<UTextureRenderTarget2DArray> RenderTarget;
+
+	/** Returns the index to the next available slice in the render target */
+	int32 AcquireNextSliceIndex();
+
+private:
+	/** tracker for what the next available slice index is */
+	UPROPERTY()
+	int32 NextSliceIndex = 0;
 };
 
 /** Updates the canvases. */
-UCLASS()
-class GEOMETRYMASK_API UGeometryMaskWorldSubsystem
-	: public UWorldSubsystem
+UCLASS(MinimalAPI)
+class UGeometryMaskWorldSubsystem : public UWorldSubsystem
 {
 	GENERATED_BODY()
 
 public:
 	/** Retrieves a Canvas, uniquely identified by this world and the canvas name. */
-	UGeometryMaskCanvas* GetNamedCanvas(const ULevel* InLevel, FName InName);
-
-	struct FCanvasContext
-	{
-		FName CanvasName;
-		TWeakObjectPtr<const ULevel> LevelWeak;
-	};
-	/** Invokes the given function ref for each existing canvas */
-	void ForEachCanvas(TFunctionRef<void(UGeometryMaskCanvas*, const FCanvasContext&)> InFunc) const;
+	UE_API UGeometryMaskCanvas* GetNamedCanvas(const ULevel* InLevel, FName InName);
 
 	/** Returns all registered canvas names for this world. */
-	TArray<FName> GetCanvasNames(const ULevel* InLevel);
+	UE_API TArray<FName> GetCanvasNames(const ULevel* InLevel);
 	
 	/** Remove all canvases without any Readers or Writers. Return the number of canvases removed. */
-	int32 RemoveWithoutWriters();
+	UE_API int32 RemoveWithoutWriters();
 	
 	/** Called when a new canvas is created due to a unique name being requested. */
-	FOnGeometryMaskCanvasCreated& OnGeometryMaskCanvasCreated() { return OnGeometryMaskCanvasCreatedDelegate; }
+	FOnGeometryMaskCanvasCreated& OnGeometryMaskCanvasCreated()
+	{
+		return OnGeometryMaskCanvasCreatedDelegate;
+	}
 
 	/** Called when a canvas is destroyed due to having no registered writers. */
-	FOnGeometryMaskCanvasDestroyed& OnGeometryMaskCanvasDestroyed() { return OnGeometryMaskCanvasDestroyedDelegate; }
+	FOnGeometryMaskCanvasDestroyed& OnGeometryMaskCanvasDestroyed()
+	{
+		return OnGeometryMaskCanvasDestroyedDelegate;
+	}
 
 protected:
 	// ~Begin USubsystem
-	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
-	virtual void Deinitialize() override;
+	UE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	UE_API virtual void Deinitialize() override;
 	// ~End USubsystem
 
 private:
-	const FGeometryMaskLevelState* FindLevelState(const ULevel* InLevel) const;
+	UE_API const FGeometryMaskLevelState* FindLevelState(const ULevel* InLevel) const;
 
-	FGeometryMaskLevelState& FindOrAddLevelState(const ULevel* InLevel);
+	UE_API FGeometryMaskLevelState& FindOrAddLevelState(const ULevel* InLevel);
 
 	friend class UGeometryMaskSubsystem;
 
@@ -75,3 +87,5 @@ private:
 	UPROPERTY()
 	TMap<TWeakObjectPtr<const ULevel>, FGeometryMaskLevelState> LevelStates;
 };
+
+#undef UE_API

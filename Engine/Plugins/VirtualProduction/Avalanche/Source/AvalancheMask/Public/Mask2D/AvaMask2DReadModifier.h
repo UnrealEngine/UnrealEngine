@@ -43,7 +43,7 @@ class UAvaMask2DReadModifier : public UAvaMask2DBaseModifier
 {
 	GENERATED_BODY()
 
-	friend class UAvaMask2DModifierShared;
+	friend class UAvaMask2DReadModifierShared;
 	
 public:
 	//~ Begin UObject
@@ -51,6 +51,12 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~ End UObject
+
+	bool IsNestedMaskingEnabled() const
+	{
+		return bNestedMaskingEnabled;
+	}
+	UE_API void SetNestedMaskingEnabled(const bool bInNestedMaskingEnabled);
 
 	float GetBaseOpacity() const
 	{
@@ -77,6 +83,7 @@ protected:
 	UE_API EBlendMode GetBlendMode() const;
 
 	UE_API void OnBaseOpacityChanged();
+	UE_API void OnNestedMaskingEnabledChanged();
 
 	UE_DEPRECATED(5.8, "SetupMaskReadComponent is deprecated. Mask Read Modifier no longer allocates a component")
 	UE_API virtual void SetupMaskComponent(UActorComponent* InComponent) override;
@@ -84,18 +91,22 @@ protected:
 	UE_DEPRECATED(5.8, "SetupMaskReadComponent is deprecated. Mask Read Modifier no longer allocates a component")
 	UE_API void SetupMaskReadComponent(IGeometryMaskReadInterface* InMaskReader);
 
-	UE_API bool ApplyRead(TNotNull<UObject*> InMaterialContainer, TNotNull<const UGeometryMaskCanvas*> InCurrentCanvas);
+	UE_API bool ApplyRead(TNotNull<UObject*> InMaterialContainer, TConstArrayView<TNotNull<const UGeometryMaskCanvas*>> InCanvases);
 
 	void ApplyMaskState(const UE::Ava::FMaterialBridgeWriteSlotContext& InContext, UE::Ava::FMaterialBridgeWriteSlot& InSlot, const FAvaMask2DMaskState& InMaskState);
 
-	UE_DEPRECATED(5.8, "Use ApplyRead that takes in a canvas instead")
+	UE_DEPRECATED(5.8, "Use ApplyRead that takes in an array of canvas instead")
 	UE_API bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData);
 
-	UE_DEPRECATED(5.8, "Use ApplyRead that takes in a canvas instead")
+	UE_DEPRECATED(5.8, "Use ApplyRead that takes in an array of canvas instead")
 	UE_API bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData, FText& OutFailReason);
 
 	/** Stores the container and material states for a given actor */
 	void StoreActorState(AActor* InActor);
+
+	/** Whether this modifier should also take into account parent masks */
+	UPROPERTY(EditInstanceOnly, Getter = "IsNestedMaskingEnabled", Setter = "SetNestedMaskingEnabled", Category = "Mask2D", meta = (AllowPrivateAccess = "true"))
+	bool bNestedMaskingEnabled = false;
 
 	/** Base opacity/alpha to use in Read mode */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter, Setter, Category = "Mask2D", meta = (ClampMin = 0.0, ClampMax = 1.0, AllowPrivateAccess = "true"))

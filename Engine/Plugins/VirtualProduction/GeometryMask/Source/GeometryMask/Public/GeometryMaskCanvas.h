@@ -6,16 +6,14 @@
 #include "SceneView.h"
 #include "UObject/Object.h"
 #include "UObject/WeakInterfacePtr.h"
-
 #include "GeometryMaskCanvas.generated.h"
 
-class FGeometryMaskPostProcess_Blur;
+#define UE_API GEOMETRYMASK_API
+
 class IGeometryMaskWriteInterface;
-class UCanvas;
 class UCanvasRenderTarget2D;
 class UGeometryMaskCanvasResource;
-class UGeometryMaskPrimitive;
-class UGeometryMaskSubsystem;
+class UTextureRenderTarget2DArray;
 
 /** Called when Writers becomes non-empty. */
 using FOnGeometryMaskCanvasActivated = TDelegate<void()>;
@@ -24,93 +22,122 @@ using FOnGeometryMaskCanvasActivated = TDelegate<void()>;
 using FOnGeometryMaskCanvasDeactivated = TDelegate<void()>;
 
 /** A uniquely identified Canvas. */
-UCLASS(BlueprintType, Transient)
-class GEOMETRYMASK_API UGeometryMaskCanvas : public UObject
+UCLASS(MinimalAPI, BlueprintType, Transient)
+class UGeometryMaskCanvas : public UObject
 {
 	GENERATED_BODY()
 
 public:
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 
-	ULevel* GetLevel() const;
+	UE_API ULevel* GetLevel() const;
 
 	/** Returns all writers. */
-    const TArray<TWeakInterfacePtr<IGeometryMaskWriteInterface>>& GetWriters() const;
+    UE_API const TArray<TWeakInterfacePtr<IGeometryMaskWriteInterface>>& GetWriters() const;
 
 	/** Adds a Mask Writer to the canvas. */
-	void AddWriter(const TScriptInterface<IGeometryMaskWriteInterface>& InWriter);
+	UE_API void AddWriter(const TScriptInterface<IGeometryMaskWriteInterface>& InWriter);
 
 	/** Appends multiple writers to the canvas. */
-	void AddWriters(const TArray<TScriptInterface<IGeometryMaskWriteInterface>>& InWriters);
+	UE_API void AddWriters(const TArray<TScriptInterface<IGeometryMaskWriteInterface>>& InWriters);
 
 	/** Remove a writer from this canvas. */
-	void RemoveWriter(const TScriptInterface<IGeometryMaskWriteInterface>& InWriter);
+	UE_API void RemoveWriter(const TScriptInterface<IGeometryMaskWriteInterface>& InWriter);
 
 	/** Gets the number of writers for the canvas. */
-	int32 GetNumWriters() const;
+	UE_API int32 GetNumWriters() const;
 
 	/** Returns true if this is the default/blank canvas. */
-	bool IsDefaultCanvas() const;
+	UE_API bool IsDefaultCanvas() const;
 
 	/** Forcibly free the canvas - removed all writers and frees the resource. */
-	void Free();
+	UE_API void Free();
 
-	/** Get the underlying render target. */
+	UE_DEPRECATED(5.8, "GetTexture (UCanvasRenderTarget2D*) has been deprecated. Use GetRenderTarget (UTextureRenderTarget2DArray*) instead")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering", meta=(DeprecatedFunction, DeprecatedMessage="GetTexture (CanvasRenderTarget2D) has been deprecated in favor of GetRenderTarget (TextureRenderTarget2DArray)"))
+	UE_API UCanvasRenderTarget2D* GetTexture() const;
+
+	/** Returns the render target 2D array that the canvas draws to */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering")
-	UCanvasRenderTarget2D* GetTexture() const;
+	UE_API UTextureRenderTarget2DArray* GetRenderTarget() const;
+
+	/** Get the index to the render target slice the canvas draws to */
+	UE_API int16 GetRenderTargetSliceIndex() const;
 
 	/** Get the unique canvas id based on the world and canvas name. */
-	const FGeometryMaskCanvasId& GetCanvasId() const;
+	UE_API const FGeometryMaskCanvasId& GetCanvasId() const;
+
+	/** Returns the canvas name */
+	UE_API FName GetCanvasName() const;
 
 	/** Whether blur is applied or not. */
-	bool IsBlurApplied() const;
+	UE_API bool IsBlurApplied() const;
 
 	/** Sets whether blur is applied or not. */
-	void SetApplyBlur(const bool bInValue);
+	UE_API void SetApplyBlur(const bool bInValue);
 
 	/** Gets the current blur strength, if applicable. */
-	double GetBlurStrength() const;
+	UE_API double GetBlurStrength() const;
 
 	/** Sets the blur strength. 0.0 will disable blur. */
-	void SetBlurStrength(const double InValue);
+	UE_API void SetBlurStrength(const double InValue);
 
 	/** Whether feathering is applied or not. */
-	bool IsFeatherApplied() const;
+	UE_API bool IsFeatherApplied() const;
 
 	/** Sets whether feathering is applied or not. */
-	void SetApplyFeather(const bool bInValue);
+	UE_API void SetApplyFeather(const bool bInValue);
 
 	/** Gets the current outer feather radius, in pixels. */
-	int32 GetOuterFeatherRadius() const;
+	UE_API int32 GetOuterFeatherRadius() const;
 
 	/** Sets the outer feather radius, in pixels. */
-	void SetOuterFeatherRadius(const int32 InValue);
+	UE_API void SetOuterFeatherRadius(const int32 InValue);
 
 	/** Gets the current inner feather radius, in pixels. */
-	int32 GetInnerFeatherRadius() const;
+	UE_API int32 GetInnerFeatherRadius() const;
 
 	/** Sets the inner feather radius, in pixels. */
-	void SetInnerFeatherRadius(const int32 InValue);
+	UE_API void SetInnerFeatherRadius(const int32 InValue);
 
 	/** Get the color channel to write to in the texture. */
 	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering", meta=(DeprecatedFunction, DeprecationMessage="Color channel management has been deprecated as it's no longer needed"))
-	EGeometryMaskColorChannel GetColorChannel() const;
+	UE_API EGeometryMaskColorChannel GetColorChannel() const;
 
 	/** Called when Writers becomes non-empty. */
-	FOnGeometryMaskCanvasActivated& OnActivated() { return OnActivatedDelegate; }
+	FOnGeometryMaskCanvasActivated& OnActivated()
+	{
+		return OnActivatedDelegate;
+	}
 
 	/** Called when Writers becomes empty. */
-	FOnGeometryMaskCanvasDeactivated& OnDeactivated() { return OnDeactivatedDelegate; }
+	FOnGeometryMaskCanvasDeactivated& OnDeactivated()
+	{
+		return OnDeactivatedDelegate;
+	}
 
-	/** Setup with identifying info. */
-	void Initialize(const ULevel* InLevel, FName InCanvasName);
-	
+	UE_DEPRECATED(5.8, "Use the Initialize() overload with init params")
+	UE_API void Initialize(const ULevel* InLevel, FName InCanvasName);
+
+	struct FInitParams
+	{
+		/** Level that this canvas is relevant for */
+		const ULevel* Level = nullptr;
+		/** Name identifying this canvas within the level */
+		FName CanvasName;
+		/** Render target to draw to */
+		UTextureRenderTarget2DArray* RenderTarget = nullptr;
+		/** Index to the slice in the render target to draw to */
+		int32 SliceIndex = -1;
+	};
+	UE_API void Initialize(const FInitParams& InInitParams);
+
 	/** Updates the canvas, intended to be called every frame. */
-	void Update(const ULevel* InLevel, FSceneView& InView);
-	
+	UE_API void Update(const ULevel* InLevel, FSceneView& InView);
+
 	const UGeometryMaskCanvasResource* GetResource() const
 	{
 		return CanvasResource;
@@ -122,17 +149,17 @@ public:
 	}
 
 	UE_DEPRECATED(5.8, "AssignResource has been deprecated as resource management is done by the canvas itself")
-	void AssignResource(UGeometryMaskCanvasResource* InResource, EGeometryMaskColorChannel InColorChannel);
+	UE_API void AssignResource(UGeometryMaskCanvasResource* InResource, EGeometryMaskColorChannel InColorChannel);
 
 	UE_DEPRECATED(5.8, "FreeResource has been deprecated as resource management is done by the canvas itself")
-	void FreeResource();
+	UE_API void FreeResource();
 
 public:
-	static FName GetApplyBlurPropertyName();
-	static FName GetBlurStrengthPropertyName();
-	static FName GetApplyFeatherPropertyName();
-	static FName GetOuterFeatherRadiusPropertyName();
-	static FName GetInnerFeatherRadiusPropertyName();
+	UE_API static FName GetApplyBlurPropertyName();
+	UE_API static FName GetBlurStrengthPropertyName();
+	UE_API static FName GetApplyFeatherPropertyName();
+	UE_API static FName GetOuterFeatherRadiusPropertyName();
+	UE_API static FName GetInnerFeatherRadiusPropertyName();
 
 private:
 	static const FName ApplyBlurPropertyName;
@@ -164,7 +191,7 @@ private:
 	FGeometryMaskCanvasId CanvasId;
 
 	/** Uniquely identifies this canvas. */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Getter = "Auto", Category = "Canvas", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Getter, Category = "Canvas", meta = (AllowPrivateAccess = "true"))
 	FName CanvasName;
 
 	/** Optional Blur Toggle. */
@@ -194,3 +221,5 @@ private:
 	/** List of objects that write to this canvas. */
 	TArray<TWeakInterfacePtr<IGeometryMaskWriteInterface>> Writers;
 };
+
+#undef UE_API

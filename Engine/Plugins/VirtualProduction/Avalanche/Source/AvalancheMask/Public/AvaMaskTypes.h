@@ -9,6 +9,7 @@
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UTexture;
+class UTextureRenderTarget2DArray;
 
 /** Describes a component/material slot pair. */
 USTRUCT()
@@ -55,8 +56,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FName CanvasName;
 
 	/** Mask texture. */
+	UE_DEPRECATED(5.8, "Mask texture is deprecated. Use the mask texture collection member variable instead")
 	UPROPERTY()
-	TObjectPtr<UTexture> Texture = nullptr;
+	TObjectPtr<UTexture> Texture_DEPRECATED = nullptr;
+
+	/** Render target array to use for masking */
+	UPROPERTY()
+	TObjectPtr<UTextureRenderTarget2DArray> RenderTarget;
+
+	/** Indices to the mask textures array. Each component (R,G,B,A) represents an index */
+	UPROPERTY()
+	FLinearColor MaskIndices = FLinearColor(-1, -1, -1, -1);
 
 	/** Multiplies the mask texture to determine which channel to read from. */
 	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
@@ -92,15 +102,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TEnumAsByte<EBlendMode> BlendMode = EBlendMode::BLEND_Opaque;
 
+	/** Applies the current values of this struct to the given material parameters. Returns true if successful. */
 	bool ApplyToMID(UMaterialInstanceDynamic* InMaterial) const;
+
+	/** Set current values of the given material and stores it in the member variables of this struct. Returns true if successful. */
 	bool StoreFromMaterial(const UMaterialInterface* InMaterial);
-
-	/** Set current values from the input material and named parameters, return true if successful. */
-	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed. Use the overload without the Channel Parameter")
-	bool SetFromMaterial(const UMaterialInterface* InMaterial, const FMaterialParameterInfo& InTextureParameter, const FMaterialParameterInfo& InChannelParameter, const FMaterialParameterInfo& InInvertParameter, const FMaterialParameterInfo& InBaseOpacityParameter, const FMaterialParameterInfo& InPaddingParameter, const FMaterialParameterInfo& InFeatherParameter);
-
-	/** Set current values from the input material and named parameters, return true if successful. */
-	bool SetFromMaterial(const UMaterialInterface* InMaterial, const FMaterialParameterInfo& InTextureParameter, const FMaterialParameterInfo& InInvertParameter, const FMaterialParameterInfo& InBaseOpacityParameter, const FMaterialParameterInfo& InPaddingParameter, const FMaterialParameterInfo& InFeatherParameter);
 };
 
 /** Encapsulates all parameters to apply to a given modifier subject. */

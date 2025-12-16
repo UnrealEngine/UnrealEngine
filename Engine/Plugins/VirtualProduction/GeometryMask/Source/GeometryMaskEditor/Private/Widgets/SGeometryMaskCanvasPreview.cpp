@@ -6,7 +6,7 @@
 #include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
-#include "Engine/Texture.h"
+#include "Engine/TextureRenderTarget2DArray.h"
 #include "GeometryMaskCanvasResource.h"
 #include "GeometryMaskEditorLog.h"
 #include "GeometryMaskSubsystem.h"
@@ -24,13 +24,14 @@
 namespace UE::GeometryMaskEditor::Private
 {
 	constexpr const TCHAR* PreviewMaterialPath = TEXT("/GeometryMask/GeometryMask/M_GeometryMaskPreview");
-	constexpr const TCHAR* DefaultTexturePath = TEXT("/Engine/EngineResources/Black");
+	constexpr const TCHAR* DefaultTexturePath = TEXT("/GeometryMask/GeometryMask/GeometryMaskDefaultRenderTarget");
 
-	static FName TextureParameterName = TEXT("Mask_Texture");
-	static FName InvertParameterName = TEXT("Mask_Invert");
-	static FName PaddingParameterName = TEXT("Mask_Padding");
-	static FName OpacityParameterName = TEXT("OpacityMultiplier");
-	static FName FeatherParameterName = TEXT("Feather");
+	static FLazyName MaskTexturesParameterName = TEXT("Mask_Textures");
+	static FLazyName MaskIndicesParameterName = TEXT("Mask_TextureIndexVector");
+	static FLazyName InvertParameterName = TEXT("Mask_Invert");
+	static FLazyName PaddingParameterName = TEXT("Mask_Padding");
+	static FLazyName OpacityParameterName = TEXT("OpacityMultiplier");
+	static FLazyName FeatherParameterName = TEXT("Feather");
 }
 
 SGeometryMaskCanvasPreview::SGeometryMaskCanvasPreview()
@@ -74,14 +75,14 @@ void SGeometryMaskCanvasPreview::Construct(const FArguments& InArgs)
 
 	// Load DefaultTexture
 	{
-		if (DefaultTexture = Cast<UTexture>(DefaultTexturePath.TryLoad());
-			!DefaultTexture || !IsValid(DefaultTexture))
+		DefaultTexture = Cast<UTextureRenderTarget2DArray>(DefaultTexturePath.TryLoad());
+		if (!DefaultTexture)
 		{
 			UE_LOG(LogGeometryMaskEditor, Warning, TEXT("DefaultTexture could not be loaded from path: '%s'"), *DefaultTexturePath.ToString());
 		}
 	}
 
-	UpdateBrush(nullptr, DefaultTexture);
+	UpdateBrush(nullptr);
     TryResolveCanvas();
 
 	ChildSlot
@@ -114,8 +115,7 @@ void SGeometryMaskCanvasPreview::Construct(const FArguments& InArgs)
 void SGeometryMaskCanvasPreview::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	SCompoundWidget::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
-
-	UpdateBrush(CanvasWeak.Get(), nullptr);
+	UpdateBrush(CanvasWeak.Get());
 }
 
 const FGeometryMaskCanvasId& SGeometryMaskCanvasPreview::GetCanvasId() const
@@ -240,8 +240,9 @@ bool SGeometryMaskCanvasPreview::TryResolveCanvas()
 		{
 			if (UGeometryMaskWorldSubsystem* Subsystem = CanvasLevel->OwningWorld->GetSubsystem<UGeometryMaskWorldSubsystem>())
 			{
-				CanvasWeak = Subsystem->GetNamedCanvas(CanvasLevel, GetCanvasName());
-				UpdateBrush(CanvasWeak.Get(), nullptr);
+				UGeometryMaskCanvas* Canvas = Subsystem->GetNamedCanvas(CanvasLevel, GetCanvasName());
+				CanvasWeak = Canvas;
+				UpdateBrush(Canvas);
 			}
 		}
 	}
@@ -249,30 +250,26 @@ bool SGeometryMaskCanvasPreview::TryResolveCanvas()
 	return CanvasWeak != nullptr;
 }
 
-void SGeometryMaskCanvasPreview::UpdateBrush(const UGeometryMaskCanvas* InCanvas, UTexture* InTexture)
+void SGeometryMaskCanvasPreview::UpdateBrush(const UGeometryMaskCanvas* InCanvas)
 {
-	// If InTexture isn't specified, use Default/blank
-	if (!InTexture)
-	{
-		InTexture = DefaultTexture;
-	}
+	UTextureRenderTarget2DArray* Texture = DefaultTexture;
+	FLinearColor MaskIndices = FLinearColor(-1, -1, -1, -1);
 
 	const bool bHasValidMID = PreviewMID != nullptr;
-		
+
 	// When a canvas is provided, update the parameters from it, vs just from this widget
 	if (InCanvas)
 	{
-		if (UTexture* CanvasTexture = InCanvas->GetTexture())
+		if (UTextureRenderTarget2DArray* CanvasTexture = InCanvas->GetRenderTarget())
 		{
-			InTexture = CanvasTexture;
+			Texture = CanvasTexture;
+			MaskIndices.R = static_cast<float>(InCanvas->GetRenderTargetSliceIndex());
 		}
-
-		FGeometryMaskDrawingContext DrawingContext(InCanvas->GetCanvasId().Level);
 
 		FVector4f Padding(ForceInitToZero);
 		if (const UGeometryMaskCanvasResource* CanvasResource = InCanvas->GetResource())
 		{
-			FIntPoint ViewportPadding(CanvasResource->GetViewportPadding(DrawingContext));
+			FIntPoint ViewportPadding(CanvasResource->GetViewportPadding());
 			FVector2f ViewportPaddingF = FVector2f(ViewportPadding) / CanvasResource->GetMaxViewportSize();
 			Padding.X = ViewportPaddingF.X;
 			Padding.Y = ViewportPaddingF.Y;
@@ -286,22 +283,23 @@ void SGeometryMaskCanvasPreview::UpdateBrush(const UGeometryMaskCanvas* InCanvas
 			PreviewMID->SetVectorParameterValue(UE::GeometryMaskEditor::Private::PaddingParameterName, Padding);
 		}
 	}
-	
+
 	if (bHasValidMID)
 	{
-		PreviewMID->SetTextureParameterValue(UE::GeometryMaskEditor::Private::TextureParameterName, InTexture);
+		PreviewMID->SetTextureParameterValue(UE::GeometryMaskEditor::Private::MaskTexturesParameterName, Texture);
+		PreviewMID->SetVectorParameterValue(UE::GeometryMaskEditor::Private::MaskIndicesParameterName, MaskIndices);
 		PreviewMID->SetScalarParameterValue(UE::GeometryMaskEditor::Private::InvertParameterName, IsInverted() ? 1.0f : 0.0f);
 	}
 
 	if (PreviewBrush.IsValid())
 	{
 		FVector2D ImageSize(1920.f, 1080.f);
-		if (InTexture)
+		if (Texture)
 		{
-			ImageSize.X = InTexture->GetSurfaceWidth();
-			ImageSize.Y = InTexture->GetSurfaceHeight();
+			ImageSize.X = Texture->GetSurfaceWidth();
+			ImageSize.Y = Texture->GetSurfaceHeight();
 		}
-		
+
 		PreviewBrush->ImageSize = ImageSize;
 		AspectRatio.Set(ImageSize.X / ImageSize.Y);
 	}
@@ -312,6 +310,6 @@ void SGeometryMaskCanvasPreview::OnWorldCleanup(UWorld* InWorld, bool bInSession
 	const ULevel* const CanvasLevel = CanvasId.Get().Level.ResolveObjectPtr();
 	if (!CanvasLevel || CanvasLevel->GetWorld() == InWorld || CanvasLevel->GetOuter() == InWorld)
 	{
-		UpdateBrush(/*Canvas*/nullptr, /*Texture*/nullptr);
+		UpdateBrush(/*Canvas*/nullptr);
 	}
 }

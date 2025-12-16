@@ -35,8 +35,11 @@ enum class EAvaMask2DMode : uint8
 	Write		UMETA(DisplayName = "Source", ToolTip = "Use the specified Mask Channel to render this geometry to"),
 };
 
-/** Used for target actors to store essential information */
-USTRUCT()
+/**
+ * DEPRECATED for 5.8
+ * Used for target actors to store essential information 
+ */
+USTRUCT(meta=(Deprecated="5.8"))
 struct FAvaMask2DActorData
 {
 	GENERATED_BODY()
@@ -56,7 +59,7 @@ class UAvaMask2DBaseModifier : public UActorModifierArrangeBaseModifier
 {
 	GENERATED_BODY()
 
-	friend class UAvaMask2DModifierShared;
+	friend class UAvaMask2DReadModifierShared;
 	
 public:
 	//~ Begin UObject
@@ -177,6 +180,8 @@ protected:
 	UE_API bool TryResolveParentChannel();
 
 	UE_API void TryResolveCanvas();
+
+	UE_DEPRECATED(5.8, "ActorData has been deprecated. TryResolveCanvasTexture with actor data is no longer supported.")
 	UE_API UTexture* TryResolveCanvasTexture(AActor* InActor, FAvaMask2DActorData& InActorData);
 
 	UE_DEPRECATED(5.8, "Material Mask Handles have been deprecated. Material Bridge is used instead.")
@@ -246,7 +251,7 @@ protected:
 
 	/** Cached actor data to apply/restore */
 	UE_DEPRECATED(5.8, "ActorData has been deprecated. Material Container State is used instead.")
-	UPROPERTY(DuplicateTransient)
+	UPROPERTY(DuplicateTransient, meta=(DeprecatedProperty))
 	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> ActorData_DEPRECATED;
 
 	/** Reference to the last resolved canvas name, as stored in CanvasWeak */

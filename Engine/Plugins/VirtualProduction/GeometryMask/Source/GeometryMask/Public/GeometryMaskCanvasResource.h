@@ -8,23 +8,21 @@
 
 #include "GeometryMaskCanvasResource.generated.h"
 
+#define UE_API GEOMETRYMASK_API
+
+class FCanvas;
 class FGeometryMaskPostProcess_Blur;
 class FGeometryMaskPostProcess_DistanceField;
-class FGeometryMaskPostProcess_SobelTest;
-class FCanvas;
 class FSceneView;
-class IGeometryMaskPostProcess;
-class UCanvas;
 class UCanvasRenderTarget2D;
+class UTextureRenderTarget2DArray;
 enum class EGeometryMaskColorChannel : uint8;
 enum class ETextureRenderTargetSampleCount : uint8;
 
 using FOnGeometryMaskCanvasDraw = TMulticastDelegate<void(const FGeometryMaskDrawingContext&, FCanvas*)>;
 
-/**  */
-UCLASS()
-class GEOMETRYMASK_API UGeometryMaskCanvasResource
-	: public UObject
+UCLASS(MinimalAPI)
+class UGeometryMaskCanvasResource : public UObject
 {
 	GENERATED_BODY()
 
@@ -33,54 +31,77 @@ public:
 	static constexpr int32 MaxNumAvailableChannels = UE::GeometryMask::MaxNumChannels;
 	static constexpr int32 MaxTextureSize = UE::GeometryMask::MaxTextureSize;
 
-	UGeometryMaskCanvasResource();
+	UE_API UGeometryMaskCanvasResource();
 
-	virtual void BeginDestroy() override;
+	UE_API virtual void BeginDestroy() override;
+
+	void Initialize(UTextureRenderTarget2DArray* InRenderTarget, int32 InSliceIndex);
 
 	/** Will return the first available color channel without a canvas assigned. EGeometryMaskColorChannel::None if not available. */
 	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
-	const EGeometryMaskColorChannel GetNextAvailableColorChannel() const;
+	UE_API const EGeometryMaskColorChannel GetNextAvailableColorChannel() const;
 
 	/** Requests usage of the given color channel for this resource. Will return true if successful. */
 	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
-	bool Checkout(const EGeometryMaskColorChannel InColorChannel, const FGeometryMaskCanvasId& InRequestingCanvasId);
+	UE_API bool Checkout(const EGeometryMaskColorChannel InColorChannel, const FGeometryMaskCanvasId& InRequestingCanvasId);
 
 	/** Returns/frees the color channel associated with the given canvas name. Returns true if canvas name found. */
 	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
-	bool Checkin(const FGeometryMaskCanvasId& InRequestingCanvasId);
+	UE_API bool Checkin(const FGeometryMaskCanvasId& InRequestingCanvasId);
 
 	/** Re-arranges used channels such that they are used sequentially. Returns number of unused channels. */
 	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
-	int32 Compact();
+	UE_API int32 Compact();
 
 	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
-	int32 GetNumChannelsUsed() const;
+	UE_API int32 GetNumChannelsUsed() const;
 
 	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
-	bool IsAnyChannelUsed() const;
+	UE_API bool IsAnyChannelUsed() const;
 
 	/** Get the list of dependent canvases, for debug purposes. */
 	UE_DEPRECATED(5.8, "Color channel management has been deprecated as it's no longer needed")
-	TArray<FGeometryMaskCanvasId> GetDependentCanvasIds() const;
+	UE_API TArray<FGeometryMaskCanvasId> GetDependentCanvasIds() const;
 
-	void UpdateViewportSize();
+	/** 
+	 * Validates that the render target size is up-to-date with the viewport size and updating it if not
+	 * @return true if the render target size was updated
+	 */
+	UE_API bool UpdateViewportSize();
 
-	void SetViewportSize(FGeometryMaskDrawingContext& InDrawingContext, const FIntPoint& InViewportSize);
+	UE_DEPRECATED(5.8, "SetViewportSize deprecated as it's no longer needed")
+	UE_API void SetViewportSize(FGeometryMaskDrawingContext& InDrawingContext, const FIntPoint& InViewportSize);
+
+	/** Returns the maximum size that would cover all requested viewports */
+	UE_API const FIntPoint& GetMaxViewportSize() const;
+
+	UE_DEPRECATED(5.8, "GetViewportPadding requiring a drawing context has been deprecated. Use the overload without the drawing context")
+	UE_API int32 GetViewportPadding(const FGeometryMaskDrawingContext& InDrawingContext) const;
 
 	/** Returns required viewport padding, in pixels - determined by certain effects. */
-	int32 GetViewportPadding(const FGeometryMaskDrawingContext& InDrawingContext) const;
+	UE_API int32 GetViewportPadding() const;
 
-	UCanvasRenderTarget2D* GetRenderTargetTexture();
+	UE_DEPRECATED(5.8, "GetRenderTargetTexture (UCanvasRenderTarget2D) has been deprecated in favor of GetRenderTarget (UTextureRenderTarget2DArray)")
+	UE_API UCanvasRenderTarget2D* GetRenderTargetTexture();
 
-	FOnGeometryMaskCanvasDraw& OnDrawToCanvas() { return OnDrawToCanvasDelegate; }
+	/** Returns the render target the resource draws to */
+	UE_API UTextureRenderTarget2DArray* GetRenderTarget() const;
 
-	void UpdateRenderParameters(EGeometryMaskColorChannel InColorChannel, bool bInApplyBlur, double InBlurStrength, bool bInApplyFeather, int32 InOuterFeatherRadius, int32 InInnerFeatherRadius);
+	/** Get the index to the render target slice the resource draws to */
+	UE_API int16 GetRenderTargetSliceIndex() const;
+
+	FOnGeometryMaskCanvasDraw& OnDrawToCanvas()
+	{
+		return OnDrawToCanvasDelegate;
+	}
+
+	UE_API void UpdateRenderParameters(EGeometryMaskColorChannel InColorChannel, bool bInApplyBlur, double InBlurStrength, bool bInApplyFeather, int32 InOuterFeatherRadius, int32 InInnerFeatherRadius);
 
 	/** Resets the render parameters for the given channel. */
-	void ResetRenderParameters(EGeometryMaskColorChannel InColorChannel);
+	UE_API void ResetRenderParameters(EGeometryMaskColorChannel InColorChannel);
 
 	/** Updates the canvas, intended to be called every frame. */
-	void Update(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex = 0);
+	UE_API void Update(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex = 0);
 
 private:
 	ETextureRenderTargetSampleCount GetSampleCount() const;
@@ -111,12 +132,21 @@ private:
 	TSharedPtr<FCanvas> Canvas;
 
 	/** The default viewport size to use when it can't be resolved from the actual viewport. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "Auto", Category = "Rendering", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Getter = "GetMaxViewportSize", Category = "Rendering", meta = (AllowPrivateAccess = "true"))
 	FIntPoint MaxViewportSize = FIntPoint(1920, 1080);
 
 	/** The underlying Render Target texture. */
+	UE_DEPRECATED(5.8, "RenderTargetTexture (UCanvasRenderTarget2D) has been deprecated in favor of RenderTarget (UTextureRenderTarget2DArray)")
+	UPROPERTY()
+	TObjectPtr<UCanvasRenderTarget2D> RenderTargetTexture_DEPRECATED;
+
+	/** The underlying Render Target. */
 	UPROPERTY(DuplicateTransient)
-	TObjectPtr<UCanvasRenderTarget2D> RenderTargetTexture;
+	TObjectPtr<UTextureRenderTarget2DArray> RenderTarget;
+
+	/** The render target slice assigned to this resource */
+	UPROPERTY(DuplicateTransient)
+	int16 RenderTargetSliceIndex = -1;
 
 	FOnGeometryMaskCanvasDraw OnDrawToCanvasDelegate;
 
@@ -130,3 +160,5 @@ private:
 	TSharedPtr<FGeometryMaskPostProcess_Blur> PostProcess_Blur;
 	TSharedPtr<FGeometryMaskPostProcess_DistanceField> PostProcess_DistanceField;
 };
+
+#undef UE_API

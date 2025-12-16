@@ -9,7 +9,7 @@
 
 class UGeometryMaskCanvas;
 class UMaterialInstanceDynamic;
-class UTexture;
+class UTextureRenderTarget2DArray;
 
 /** Displays a named GeometryMaskCanvas. */
 class GEOMETRYMASKEDITOR_API SGeometryMaskCanvasPreview
@@ -85,7 +85,7 @@ public:
 private:
 	bool TryResolveCanvas();
 
-	void UpdateBrush(const UGeometryMaskCanvas* InCanvas, UTexture* InTexture);
+	void UpdateBrush(const UGeometryMaskCanvas* InCanvas);
 
 	/**
 	 * Called when the world is being cleaned up
@@ -99,7 +99,7 @@ private:
 	TObjectPtr<UMaterialInstanceDynamic> PreviewMID;
 
 	FSoftObjectPath DefaultTexturePath;
-	TObjectPtr<UTexture> DefaultTexture;
+	TObjectPtr<UTextureRenderTarget2DArray> DefaultTexture;
 
 	TWeakObjectPtr<UGeometryMaskCanvas> CanvasWeak;
 

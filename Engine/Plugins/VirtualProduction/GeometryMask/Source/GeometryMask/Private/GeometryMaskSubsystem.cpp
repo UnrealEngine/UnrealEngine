@@ -17,14 +17,7 @@
 
 UGeometryMaskCanvas* UGeometryMaskSubsystem::GetDefaultCanvas()
 {
-	if (!DefaultCanvas)
-	{
-		const FName DefaultCanvasObjectName = FName(TEXT("GeometryMaskCanvas_Default"));
-		DefaultCanvas = NewObject<UGeometryMaskCanvas>(this, DefaultCanvasObjectName);
-		DefaultCanvas->Initialize(nullptr, FGeometryMaskCanvasId::DefaultCanvasName);
-	}
-	
-	return DefaultCanvas;
+	return nullptr;
 }
 
 int32 UGeometryMaskSubsystem::GetNumCanvasResources() const
@@ -86,7 +79,7 @@ void UGeometryMaskSubsystem::UpdateLevel(const ULevel* InLevel, UGeometryMaskWor
 	{
 		FSceneView* MutableSceneView = const_cast<FSceneView*>(View);
 
-		TArray<UGeometryMaskCanvasResource*, TInlineAllocator<1>> UsedResources;
+		TArray<UGeometryMaskCanvasResource*, TInlineAllocator<4>> UsedResources;
 
 		if (const FGeometryMaskLevelState* LevelState = InWorldSubsystem->FindLevelState(InLevel))
 		{

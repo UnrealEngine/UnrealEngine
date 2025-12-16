@@ -2,9 +2,9 @@
 
 #include "GMECanvasItemViewModel.h"
 
-#include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Level.h"
 #include "Engine/Texture.h"
+#include "Engine/TextureRenderTarget2DArray.h"
 #include "GeometryMaskCanvas.h"
 
 TSharedRef<FGMECanvasItemViewModel> FGMECanvasItemViewModel::Create(const TWeakObjectPtr<const UGeometryMaskCanvas>& InCanvas)
@@ -24,7 +24,7 @@ FGMECanvasItemViewModel::FGMECanvasItemViewModel(
 	if (const UGeometryMaskCanvas* Canvas = InCanvas.Get())
 	{
 		CanvasId = Canvas->GetCanvasId();		
-		CanvasTextureWeak = Canvas->GetTexture();
+		CanvasTextureWeak = Canvas->GetRenderTarget();
 		KnownWriterCount = Canvas->GetWriters().Num();
 
 		UpdateInfoText();

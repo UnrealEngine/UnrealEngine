@@ -54,13 +54,7 @@ bool FAvaMaskDesignedMaterialHandle::GetMaskParameters(FAvaMask2DMaterialParamet
 {
 	if (const UMaterialInstanceDynamic* MaterialInstance = WeakMaterialInstance.Get())
 	{
-		OutParameters.SetFromMaterial(
-			MaterialInstance
-			, UE::AvaMask::Internal::TextureParameterInfo
-			, UE::AvaMask::Internal::InvertParameterInfo
-			, UE::AvaMask::Internal::BaseOpacityParameterInfo
-			, UE::AvaMask::Internal::PaddingParameterInfo
-			, UE::AvaMask::Internal::FeatherParameterInfo);
+		OutParameters.StoreFromMaterial(MaterialInstance);
 		return true;
 	}
 
@@ -78,14 +72,9 @@ bool FAvaMaskDesignedMaterialHandle::SetMaskParameters(
 {
 	if (UDynamicMaterialInstance* MaterialInstance = WeakDesignedMaterial.Get())
 	{
-		UE_LOG(LogAvaMask, VeryVerbose, TEXT("SetParameters: Texture:%s"), InTexture ? *InTexture->GetName() : TEXT("(None)"));
+		// note this does no longer deal with textures as the mask texture parameter is deprecated.
+		// and this will not deal with texture parameter collections as this mask handle system is deprecated too.
 
-		UTexture* DefaultTexture = nullptr;
-		MaterialInstance->GetTextureParameterDefaultValue(UE::AvaMask::Internal::TextureParameterInfo, DefaultTexture);
-
-		InTexture = InTexture ? InTexture : DefaultTexture;
-
-		MaterialInstance->SetTextureParameterValueByInfo(UE::AvaMask::Internal::TextureParameterInfo, InTexture);
 		MaterialInstance->SetScalarParameterValueByInfo(UE::AvaMask::Internal::InvertParameterInfo, bInInverted ? 1.0f : 0.0f);
 		MaterialInstance->SetScalarParameterValueByInfo(UE::AvaMask::Internal::BaseOpacityParameterInfo, FMath::Clamp(InBaseOpacity, 0.0f, 1.0f));
 		MaterialInstance->SetVectorParameterValueByInfo(UE::AvaMask::Internal::PaddingParameterInfo, FLinearColor(FMath::Max(0, InPadding.X), FMath::Max(0, InPadding.Y), 0, 0));
@@ -152,13 +141,7 @@ bool FAvaMaskDesignedMaterialHandle::SaveOriginalState(const FStructView& InHand
 	{
 		if (FHandleData* MaterialHandleData = InHandleData.GetPtr<FHandleData>())
 		{
-			MaterialHandleData->OriginalMaskMaterialParameters.SetFromMaterial(
-				DesignedMaterial
-				, UE::AvaMask::Internal::TextureParameterInfo
-				, UE::AvaMask::Internal::InvertParameterInfo
-				, UE::AvaMask::Internal::BaseOpacityParameterInfo
-				, UE::AvaMask::Internal::PaddingParameterInfo
-				, UE::AvaMask::Internal::FeatherParameterInfo);
+			MaterialHandleData->OriginalMaskMaterialParameters.StoreFromMaterial(DesignedMaterial);
 
 			MaterialHandleData->OriginalBlendMode = GetBlendMode();
 
@@ -182,8 +165,7 @@ bool FAvaMaskDesignedMaterialHandle::ApplyOriginalState(const FStructView& InHan
 	{
 		if (const FHandleData* MaterialHandleData = InHandleData.GetPtr<const FHandleData>())
 		{
-			SetMaskParameters(
-				MaterialHandleData->OriginalMaskMaterialParameters.Texture
+			SetMaskParameters(nullptr
 				, MaterialHandleData->OriginalMaskMaterialParameters.BaseOpacity
 				, MaterialHandleData->OriginalMaskMaterialParameters.bInvert
 				, MaterialHandleData->OriginalMaskMaterialParameters.Padding
@@ -213,8 +195,7 @@ bool FAvaMaskDesignedMaterialHandle::ApplyModifiedState(
 	{
 		if (InHandleData.GetPtr<const FHandleData>())
 		{
-			SetMaskParameters(
-				InModifiedParameters.MaterialParameters.Texture
+			SetMaskParameters(nullptr
 				, InModifiedParameters.MaterialParameters.BaseOpacity
 				, InModifiedParameters.MaterialParameters.bInvert
 				, InModifiedParameters.MaterialParameters.Padding
@@ -275,8 +256,7 @@ void FAvaMaskDesignedMaterialHandle::OnMaterialBuilt(UDynamicMaterialModelBase* 
 	check(InMaterialModel);
 	
 	// @note: parameter values get reset after build, so we need to re-apply them
-	SetMaskParameters(
-		LastAppliedParameters.MaterialParameters.Texture
+	SetMaskParameters(nullptr
 		, LastAppliedParameters.MaterialParameters.BaseOpacity
 		, LastAppliedParameters.MaterialParameters.bInvert
 		, LastAppliedParameters.MaterialParameters.Padding

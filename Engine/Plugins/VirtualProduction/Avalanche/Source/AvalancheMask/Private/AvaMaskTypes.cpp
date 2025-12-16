@@ -4,22 +4,24 @@
 
 #include "AvaMaskLog.h"
 #include "AvaMaskUtilities.h"
-#include "Engine/Texture.h"
+#include "Engine/TextureRenderTarget2DArray.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/EnumerateRange.h"
 
 bool FAvaMask2DMaterialParameters::HasSameParameters(const FAvaMask2DMaterialParameters& InOther) const
 {
 	constexpr float Tolerance = UE_SMALL_NUMBER;
 
-	return BlendMode == InOther.BlendMode
-		&& Texture == InOther.Texture
-		&& FMath::IsNearlyEqual(BaseOpacity, InOther.BaseOpacity, Tolerance)
-		&& bInvert == InOther.bInvert
-		&& Padding.Equals(InOther.Padding, Tolerance)
+	return bInvert == InOther.bInvert
 		&& bApplyFeathering == InOther.bApplyFeathering
+		&& BlendMode == InOther.BlendMode
+		&& RenderTarget == InOther.RenderTarget
+		&& MaskIndices.Equals(InOther.MaskIndices, Tolerance)
+		&& FMath::IsNearlyEqual(BaseOpacity, InOther.BaseOpacity, Tolerance)
 		&& FMath::IsNearlyEqual(InnerFeatherRadius, InOther.InnerFeatherRadius, Tolerance)
-		&& FMath::IsNearlyEqual(OuterFeatherRadius, InOther.OuterFeatherRadius, Tolerance);
+		&& FMath::IsNearlyEqual(OuterFeatherRadius, InOther.OuterFeatherRadius, Tolerance)
+		&& Padding.Equals(InOther.Padding, Tolerance);
 }
 
 bool FAvaMask2DMaterialParameters::ApplyToMID(UMaterialInstanceDynamic* InMaterial) const
@@ -33,7 +35,8 @@ bool FAvaMask2DMaterialParameters::ApplyToMID(UMaterialInstanceDynamic* InMateri
 	InMaterial->BasePropertyOverrides.bOverride_BlendMode = true;
 	InMaterial->BasePropertyOverrides.BlendMode = BlendMode;
 
-	InMaterial->SetTextureParameterValueByInfo(UE::AvaMask::Internal::TextureParameterInfo, Texture);
+	InMaterial->SetTextureParameterValueByInfo(UE::AvaMask::Internal::MaskTexturesParameterInfo, RenderTarget);
+	InMaterial->SetVectorParameterValueByInfo(UE::AvaMask::Internal::MaskIndicesParameterInfo, MaskIndices);
 	InMaterial->SetScalarParameterValueByInfo(UE::AvaMask::Internal::BaseOpacityParameterInfo, FMath::Clamp(BaseOpacity, 0.0f, 1.0f));
 	InMaterial->SetScalarParameterValueByInfo(UE::AvaMask::Internal::InvertParameterInfo, bInvert ? 1.f : 0.f);
 	InMaterial->SetVectorParameterValueByInfo(UE::AvaMask::Internal::PaddingParameterInfo, FLinearColor(FMath::Max(0, Padding.X), FMath::Max(0, Padding.Y), 0, 0));
@@ -43,36 +46,12 @@ bool FAvaMask2DMaterialParameters::ApplyToMID(UMaterialInstanceDynamic* InMateri
 
 bool FAvaMask2DMaterialParameters::StoreFromMaterial(const UMaterialInterface* InMaterial)
 {
-	return SetFromMaterial(InMaterial
-		, UE::AvaMask::Internal::TextureParameterInfo
-		, UE::AvaMask::Internal::InvertParameterInfo
-		, UE::AvaMask::Internal::BaseOpacityParameterInfo
-		, UE::AvaMask::Internal::PaddingParameterInfo
-		, UE::AvaMask::Internal::FeatherParameterInfo);
-}
-
-bool FAvaMask2DMaterialParameters::SetFromMaterial(const UMaterialInterface* InMaterial
-	, const FMaterialParameterInfo& InTextureParameter
-	, const FMaterialParameterInfo& InChannelParameter
-	, const FMaterialParameterInfo& InInvertParameter
-	, const FMaterialParameterInfo& InBaseOpacityParameter
-	, const FMaterialParameterInfo& InPaddingParameter
-	, const FMaterialParameterInfo& InFeatherParameter)
-{
-	return SetFromMaterial(InMaterial, InTextureParameter, InInvertParameter, InBaseOpacityParameter, InPaddingParameter, InFeatherParameter);
-}
-
-bool FAvaMask2DMaterialParameters::SetFromMaterial(const UMaterialInterface* InMaterial
-	, const FMaterialParameterInfo& InTextureParameter
-	, const FMaterialParameterInfo& InInvertParameter
-	, const FMaterialParameterInfo& InBaseOpacityParameter
-	, const FMaterialParameterInfo& InPaddingParameter
-	, const FMaterialParameterInfo& InFeatherParameter)
-{
 	if (!ensureAlways(InMaterial))
 	{
 		return false;
 	}
+
+	constexpr float Tolerance = UE_SMALL_NUMBER;
 
 	BlendMode = InMaterial->GetBlendMode();
 
@@ -81,23 +60,34 @@ bool FAvaMask2DMaterialParameters::SetFromMaterial(const UMaterialInterface* InM
 			UE_LOG(LogAvaMask, Warning, TEXT("Could not find parameter '%s' in material '%s'"), *InParameter.ToString(), *InMaterial->GetFullName());;
 		};
 
-	// Texture
+	// Mask Textures
 	{
 		UTexture* FoundTexture = nullptr;
-		if (!InMaterial->GetTextureParameterValue(InTextureParameter, FoundTexture))
+		if (!InMaterial->GetTextureParameterValue(UE::AvaMask::Internal::MaskTexturesParameterInfo, FoundTexture))
 		{
-			LogMissingParameter(InTextureParameter);
+			LogMissingParameter(UE::AvaMask::Internal::MaskTexturesParameterInfo);
 			return false;
 		}
-		Texture = FoundTexture;
+		RenderTarget = Cast<UTextureRenderTarget2DArray>(FoundTexture);
+	}
+
+	// Mask Indices
+	{
+		FLinearColor FoundMaskIndices;
+		if (!InMaterial->GetVectorParameterValue(UE::AvaMask::Internal::MaskIndicesParameterInfo, FoundMaskIndices))
+		{
+			LogMissingParameter(UE::AvaMask::Internal::MaskIndicesParameterInfo);
+			return false;
+		}
+		MaskIndices = FoundMaskIndices;
 	}
 
 	// Base Opacity
 	{
 		float FoundValue = 0.0f;
-		if (!InMaterial->GetScalarParameterValue(InBaseOpacityParameter, FoundValue))
+		if (!InMaterial->GetScalarParameterValue(UE::AvaMask::Internal::BaseOpacityParameterInfo, FoundValue))
 		{
-			LogMissingParameter(InTextureParameter);
+			LogMissingParameter(UE::AvaMask::Internal::BaseOpacityParameterInfo);
 			return false;
 		}
 		BaseOpacity = FoundValue;
@@ -106,20 +96,20 @@ bool FAvaMask2DMaterialParameters::SetFromMaterial(const UMaterialInterface* InM
 	// Invert
 	{
 		float FoundValue = 0.0f;
-		if (!InMaterial->GetScalarParameterValue(InInvertParameter, FoundValue))
+		if (!InMaterial->GetScalarParameterValue(UE::AvaMask::Internal::InvertParameterInfo, FoundValue))
 		{
-			LogMissingParameter(InTextureParameter);
+			LogMissingParameter(UE::AvaMask::Internal::InvertParameterInfo);
 			return false;
 		}
-		bInvert = FoundValue > 0.1;
+		bInvert = !FMath::IsNearlyZero(FoundValue, Tolerance);
 	}
 
 	// Padding
 	{
 		FLinearColor FoundValue;
-		if (!InMaterial->GetVectorParameterValue(InPaddingParameter, FoundValue))
+		if (!InMaterial->GetVectorParameterValue(UE::AvaMask::Internal::PaddingParameterInfo, FoundValue))
 		{
-			LogMissingParameter(InTextureParameter);
+			LogMissingParameter(UE::AvaMask::Internal::PaddingParameterInfo);
 			return false;			
 		}
 		Padding = FVector2f(FoundValue.R, FoundValue.G);
@@ -128,12 +118,12 @@ bool FAvaMask2DMaterialParameters::SetFromMaterial(const UMaterialInterface* InM
 	// Feathering
 	{
 		FLinearColor FoundValue;
-		if (!InMaterial->GetVectorParameterValue(InFeatherParameter, FoundValue))
+		if (!InMaterial->GetVectorParameterValue(UE::AvaMask::Internal::FeatherParameterInfo, FoundValue))
 		{
-			LogMissingParameter(InTextureParameter);
+			LogMissingParameter(UE::AvaMask::Internal::FeatherParameterInfo);
 			return false;
 		}
-		bApplyFeathering = !FMath::IsNearlyZero(FoundValue.R);
+		bApplyFeathering = !FMath::IsNearlyZero(FoundValue.R, Tolerance);
 		OuterFeatherRadius = FoundValue.G;
 		InnerFeatherRadius = FoundValue.B;
 	}

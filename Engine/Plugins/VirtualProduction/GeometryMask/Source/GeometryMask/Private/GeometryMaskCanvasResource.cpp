@@ -6,7 +6,9 @@
 #include "Engine/Canvas.h"
 #include "Engine/CanvasRenderTarget2D.h"
 #include "Engine/Level.h"
+#include "Engine/TextureRenderTarget2DArray.h"
 #include "Engine/World.h"
+#include "GeometryMaskCanvasUtils.h"
 #include "GeometryMaskModule.h"
 #include "GeometryMaskSettings.h"
 #include "GeometryMaskTypes.h"
@@ -52,6 +54,12 @@ void UGeometryMaskCanvasResource::BeginDestroy()
 {
 	Canvas.Reset();
 	Super::BeginDestroy();
+}
+
+void UGeometryMaskCanvasResource::Initialize(UTextureRenderTarget2DArray* InRenderTarget, int32 InSliceIndex)
+{
+	RenderTarget = InRenderTarget;
+	RenderTargetSliceIndex = InSliceIndex;
 }
 
 const EGeometryMaskColorChannel UGeometryMaskCanvasResource::GetNextAvailableColorChannel() const
@@ -106,11 +114,11 @@ TArray<FGeometryMaskCanvasId> UGeometryMaskCanvasResource::GetDependentCanvasIds
 	return {};
 }
 
-void UGeometryMaskCanvasResource::UpdateViewportSize()
+bool UGeometryMaskCanvasResource::UpdateViewportSize()
 {
-	if (!IsValid(RenderTargetTexture) || IsUnreachable())
+	if (!RenderTarget)
 	{
-		return;
+		return false;
 	}
 	
 	const float SizeMultiplier = GetDefault<UGeometryMaskSettings>()->GetDefaultResolutionMultiplier();
@@ -126,13 +134,13 @@ void UGeometryMaskCanvasResource::UpdateViewportSize()
 		NewViewportSize = NewViewportSize.ComponentMax(DrawingContext.ViewportSize);
 		
 		NewScaledViewportSize = NewScaledViewportSize.ComponentMax(
-			(DrawingContext.ViewportSize + GetViewportPadding(DrawingContext))
+			(DrawingContext.ViewportSize + GetViewportPadding())
 			* SizeMultiplier);
 	}
 
 	if (NewViewportSize.Size() == 0)
 	{
-		return;
+		return false;
 	}
 	
 	MaxViewportSize = NewViewportSize;
@@ -156,14 +164,16 @@ void UGeometryMaskCanvasResource::UpdateViewportSize()
 		SizeX /= RatioY;
 	}
 
-	if (RenderTargetTexture->SizeX == SizeX
-		&& RenderTargetTexture->SizeY == SizeY)
+	if (RenderTarget->SizeX == SizeX && RenderTarget->SizeY == SizeY)
 	{
-		return;
+		return false;
 	}
 
 	// Update RT size to viewport size
-	RenderTargetTexture->ResizeTarget(SizeX, SizeY);
+	RenderTarget->SizeX = SizeX;
+	RenderTarget->SizeY = SizeY;
+	UE::GeometryMask::UpdateRenderTarget(RenderTarget);
+	return true;
 }
 
 void UGeometryMaskCanvasResource::UpdateRenderParameters(
@@ -235,9 +245,6 @@ void UGeometryMaskCanvasResource::UpdateRenderParameters(
 	bApplyBlur = BlurParameters.bPerChannelApplyBlur.CountSetBits(0) > 0; // if any channels have blur
 	bApplyDF = DFParameters.bPerChannelCalculateDF.CountSetBits(0) > 0; // if any channels have DF
 
-	// create render target
-	GetRenderTargetTexture();
-
 	// Effects may have changed viewport padding
     UpdateViewportSize();
 }
@@ -256,7 +263,17 @@ void UGeometryMaskCanvasResource::SetViewportSize(FGeometryMaskDrawingContext& I
 	}
 }
 
+const FIntPoint& UGeometryMaskCanvasResource::GetMaxViewportSize() const
+{
+	return MaxViewportSize;
+}
+
 int32 UGeometryMaskCanvasResource::GetViewportPadding(const FGeometryMaskDrawingContext& InDrawingContext) const
+{
+	return GetViewportPadding();
+}
+
+int32 UGeometryMaskCanvasResource::GetViewportPadding() const
 {
 	int32 MaxFeatherRadius = 0;
 	{
@@ -287,18 +304,17 @@ int32 UGeometryMaskCanvasResource::GetViewportPadding(const FGeometryMaskDrawing
 
 UCanvasRenderTarget2D* UGeometryMaskCanvasResource::GetRenderTargetTexture()
 {
-	if (!IsValid(RenderTargetTexture))
-	{
-		const FName ObjectName = MakeUniqueObjectName(this, UCanvasRenderTarget2D::StaticClass(), FName(FString::Printf(TEXT("GeometryMaskCanvasResource_RenderTarget"))));
-		RenderTargetTexture = NewObject<UCanvasRenderTarget2D>(this, ObjectName);
-		RenderTargetTexture->bForceLinearGamma = false;
-		RenderTargetTexture->bAutoGenerateMips = false;
-		RenderTargetTexture->RenderTargetFormat = RTF_R16f; // single channel only
-		RenderTargetTexture->SetSampleCount(GetSampleCount());
-		RenderTargetTexture->InitAutoFormat(MaxViewportSize.X, MaxViewportSize.Y);
-	}
+	return nullptr;
+}
 
-	return RenderTargetTexture;
+UTextureRenderTarget2DArray* UGeometryMaskCanvasResource::GetRenderTarget() const
+{
+	return RenderTarget;
+}
+
+int16 UGeometryMaskCanvasResource::GetRenderTargetSliceIndex() const
+{
+	return RenderTargetSliceIndex;
 }
 
 void UGeometryMaskCanvasResource::Update(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex)
@@ -314,7 +330,7 @@ ETextureRenderTargetSampleCount UGeometryMaskCanvasResource::GetSampleCount() co
 
 void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView, int32 InViewIndex)
 {
-	if (!InLevel || !InLevel->OwningWorld)
+	if (!InLevel || !InLevel->OwningWorld || !RenderTarget || RenderTargetSliceIndex == -1 || !RenderTarget->GameThread_GetRenderTargetResource())
 	{
 		return;
 	}
@@ -323,79 +339,92 @@ void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView
 
 	UE_LOG(LogGeometryMask, VeryVerbose, TEXT("UGeometryMaskCanvasResource::Update Level: %s"), *InLevel->GetName());
 
-	if (UCanvasRenderTarget2D* Texture = GetRenderTargetTexture())
+	// First time initialization
+	if (!Canvas.IsValid())
 	{
-		// First time initialization
-		if (!Canvas.IsValid())
+		Canvas = MakeShared<FCanvas>(
+			RenderTarget->GameThread_GetRenderTargetResource(),
+			nullptr,
+			InLevel->OwningWorld,
+			InLevel->OwningWorld->GetFeatureLevel(),
+			// Draw immediately so that interleaved SetVectorParameter (etc) function calls work as expected
+			FCanvas::CDM_ImmediateDrawing);
+	}
+
+	// Update render target as it could've changed (e.g. when changing slice count)
+	Canvas->SetSliceIndex(RenderTargetSliceIndex);
+	Canvas->SetRenderTarget_GameThread(RenderTarget->GameThread_GetRenderTargetResource());
+
+	FGeometryMaskDrawingContext* const DrawingContext = GetDrawingContextForLevel(InLevel, InViewIndex);
+    check(DrawingContext); // Should always be valid - world was already checked
+
+	bool bViewportSizeUpdated = false;
+
+	// Begin
+	{
+		const FIntPoint ViewportSize = InView.UnconstrainedViewRect.Size();
+		if (ViewportSize.SizeSquared() > 0 && DrawingContext->ViewportSize != ViewportSize)
 		{
-			Canvas = MakeShared<FCanvas>(
-				Texture->GameThread_GetRenderTargetResource(),
-				nullptr,
-				InLevel->OwningWorld,
-				InLevel->OwningWorld->GetFeatureLevel(),
-				// Draw immediately so that interleaved SetVectorParameter (etc) function calls work as expected
-				FCanvas::CDM_ImmediateDrawing);
+			DrawingContext->ViewportSize = ViewportSize;
+			bViewportSizeUpdated = UpdateViewportSize();
 		}
 
-		FGeometryMaskDrawingContext* DrawingContextPtr = GetDrawingContextForLevel(InLevel, InViewIndex);
-        check(DrawingContextPtr); // Should always be valid - world was already checked
+		FMatrix ProjectionMatrix = InView.ViewMatrices.GetProjectionMatrix();
+		UE::GeometryMask::Private::OverscanProjectionMatrix(ProjectionMatrix, MaxViewportSize, GetViewportPadding());
 
-        FGeometryMaskDrawingContext& DrawingContextRef = *DrawingContextPtr;
+		DrawingContext->ViewProjectionMatrix = InView.ViewMatrices.GetViewMatrix() * ProjectionMatrix;
+		DrawingContext->ViewProjectionMatrix.M[2][2] = UE_KINDA_SMALL_NUMBER; // Prevents div by zero later
 
-		// Begin
+		// Update viewport size
+		if (bViewportSizeUpdated || UpdateViewportSize())
 		{
-			SetViewportSize(DrawingContextRef, InView.UnconstrainedViewRect.Size());
-			FMatrix ProjectionMatrix = InView.ViewMatrices.GetProjectionMatrix();
-			UE::GeometryMask::Private::OverscanProjectionMatrix(ProjectionMatrix, MaxViewportSize, GetViewportPadding(DrawingContextRef));
-
-			DrawingContextRef.ViewProjectionMatrix = InView.ViewMatrices.GetViewMatrix() * ProjectionMatrix;
-			DrawingContextRef.ViewProjectionMatrix.M[2][2] = UE_KINDA_SMALL_NUMBER; // Prevents div by zero later
-
-			UpdateViewportSize();
-
-			InLevel->OwningWorld->FlushDeferredParameterCollectionInstanceUpdates();
-
-			Canvas->SetParentCanvasSize(FIntPoint(Texture->SizeX, Texture->SizeY));
-			Canvas->Clear(Texture->ClearColor);
-			Texture->UpdateResourceImmediate(/** Clear */true);
+			FlushRenderingCommands();
+			Canvas->SetRenderTarget_GameThread(RenderTarget->GameThread_GetRenderTargetResource());
 		}
 
-		// Contents
-		{
-			// Store current transform
-			const FMatrix CanvasMatrix = Canvas->GetBottomTransform();
+		InLevel->OwningWorld->FlushDeferredParameterCollectionInstanceUpdates();
 
-			// Set to World->Viewport transform
-			Canvas->SetBaseTransform(DrawingContextRef.ViewProjectionMatrix);
+		Canvas->SetParentCanvasSize(FIntPoint(RenderTarget->SizeX, RenderTarget->SizeY));
+		Canvas->Clear(RenderTarget->ClearColor);
+		RenderTarget->UpdateResourceImmediate(/*Clear*/false);
+	}
+
+	// Contents
+	{
+		// Store current transform
+		const FMatrix CanvasMatrix = Canvas->GetBottomTransform();
+
+		// Set to World->Viewport transform
+		Canvas->SetBaseTransform(DrawingContext->ViewProjectionMatrix);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvasResource::Draw::OnDrawToCanvas);
+			OnDrawToCanvas().Broadcast(*DrawingContext, Canvas.Get());
+		}
+
+		// Restore original transform
+		Canvas->SetBaseTransform(CanvasMatrix);
+	}
+
+	// End
+	{
+		// Commit batch elements to the rendering thread
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvasResource::Draw::Flush);
+			Canvas->Flush_GameThread();
+		}
+
+		// Post Process
+		if (bApplyDF || bApplyBlur)
+		{
+			FRenderTarget* CanvasRenderTarget = Canvas->GetRenderTarget();
+			if (bApplyDF)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvasResource::Draw::OnDrawToCanvas);
-				OnDrawToCanvas().Broadcast(DrawingContextRef, Canvas.Get());
+				PostProcess_DistanceField->Execute(CanvasRenderTarget);
 			}
 
-			// Restore original transform
-			Canvas->SetBaseTransform(CanvasMatrix);
-		}
-
-		// End
-		{
+			if (bApplyBlur)
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvasResource::Draw::Flush);
-				Canvas->Flush_GameThread();
-			}
-
-			// Post Process
-			if (bApplyDF || bApplyBlur)
-			{
-				FRenderTarget* RenderTarget = Canvas->GetRenderTarget();
-				if (bApplyDF)
-				{
-					PostProcess_DistanceField->Execute(RenderTarget);	
-				}
-
-				if (bApplyBlur)
-				{
-					PostProcess_Blur->Execute(RenderTarget);
-				}
+				PostProcess_Blur->Execute(CanvasRenderTarget);
 			}
 		}
 	}

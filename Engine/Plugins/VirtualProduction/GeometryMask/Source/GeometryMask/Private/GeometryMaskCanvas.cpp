@@ -121,17 +121,27 @@ void UGeometryMaskCanvas::Free()
 
 UCanvasRenderTarget2D* UGeometryMaskCanvas::GetTexture() const
 {
-	if (CanvasResource)
-	{
-		return CanvasResource->GetRenderTargetTexture();
-	}
-
 	return nullptr;
+}
+
+UTextureRenderTarget2DArray* UGeometryMaskCanvas::GetRenderTarget() const
+{
+	return CanvasResource ? CanvasResource->GetRenderTarget() : nullptr;
+}
+
+int16 UGeometryMaskCanvas::GetRenderTargetSliceIndex() const
+{
+	return CanvasResource ? CanvasResource->GetRenderTargetSliceIndex() : -1;
 }
 
 const FGeometryMaskCanvasId& UGeometryMaskCanvas::GetCanvasId() const
 {
 	return CanvasId;
+}
+
+FName UGeometryMaskCanvas::GetCanvasName() const
+{
+	return CanvasName;
 }
 
 bool UGeometryMaskCanvas::IsBlurApplied() const
@@ -230,6 +240,13 @@ void UGeometryMaskCanvas::RemoveInvalidWriters()
 
 void UGeometryMaskCanvas::OnDrawToCanvas(const FGeometryMaskDrawingContext& InDrawingContext, FCanvas* InCanvas)
 {
+	if (!ensure(InCanvas))
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvas::OnDrawToCanvas);
+
 	// Sort so subtract happens after additive, etc.
 	SortWriters();
 
@@ -237,7 +254,7 @@ void UGeometryMaskCanvas::OnDrawToCanvas(const FGeometryMaskDrawingContext& InDr
 	{
 		if (Writer.IsValid())
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvas::OnDrawToCanvas);
+			TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvas::OnDrawToCanvas_Writer);
 			DECLARE_SCOPE_CYCLE_COUNTER(TEXT("UGeometryMaskCanvas::OnDrawToCanvas"), STAT_GeometryMask_Update, STATGROUP_GeometryMask);
 			Writer->DrawToCanvas(InCanvas);	
 		}
@@ -254,11 +271,16 @@ void UGeometryMaskCanvas::UpdateRenderParameters()
 
 void UGeometryMaskCanvas::Initialize(const ULevel* InLevel, FName InCanvasName)
 {
-	CanvasName = InCanvasName;
-	CanvasId = FGeometryMaskCanvasId(InLevel, CanvasName);
+}
+
+void UGeometryMaskCanvas::Initialize(const FInitParams& InInitParams)
+{
+	CanvasName = InInitParams.CanvasName;
+	CanvasId = FGeometryMaskCanvasId(InInitParams.Level, CanvasName);
 
 	CanvasResource = NewObject<UGeometryMaskCanvasResource>(this);
 	CanvasResource->OnDrawToCanvas().AddUObject(this, &UGeometryMaskCanvas::OnDrawToCanvas);
+	CanvasResource->Initialize(InInitParams.RenderTarget, InInitParams.SliceIndex);
 	UpdateRenderParameters();
 }
 

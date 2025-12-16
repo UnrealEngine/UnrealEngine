@@ -137,14 +137,15 @@ UGeometryMaskCanvasReferenceComponentBase::~UGeometryMaskCanvasReferenceComponen
 	Cleanup();
 }
 
-UCanvasRenderTarget2D* UGeometryMaskCanvasReferenceComponentBase::GetTexture()
+UCanvasRenderTarget2D* UGeometryMaskCanvasReferenceComponentBase::GetTexture() const
 {
-	if (const UGeometryMaskCanvas* Canvas = CanvasWeak.Get())
-	{
-		return Canvas->GetTexture();
-	}
-	
 	return nullptr;
+}
+
+UTextureRenderTarget2DArray* UGeometryMaskCanvasReferenceComponentBase::GetRenderTarget() const
+{
+	const UGeometryMaskCanvas* Canvas = CanvasWeak.Get();
+	return Canvas ? Canvas->GetRenderTarget() : nullptr;
 }
 
 void UGeometryMaskCanvasReferenceComponentBase::BeginPlay()

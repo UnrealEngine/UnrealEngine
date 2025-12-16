@@ -24,9 +24,14 @@ AGeometryMaskCanvasActor::AGeometryMaskCanvasActor(const FObjectInitializer& Obj
 	Canvas = nullptr;
 }
 
-UCanvasRenderTarget2D* AGeometryMaskCanvasActor::GetTexture()
+UCanvasRenderTarget2D* AGeometryMaskCanvasActor::GetTexture() const
 {
-	return Canvas ? Canvas->GetTexture() : nullptr;
+	return nullptr;
+}
+
+UTextureRenderTarget2DArray* AGeometryMaskCanvasActor::GetRenderTarget() const
+{
+	return Canvas ? Canvas->GetRenderTarget() : nullptr;
 }
 
 void AGeometryMaskCanvasActor::BeginPlay()

@@ -10,6 +10,7 @@
 
 class UCanvasRenderTarget2D;
 class UGeometryMaskCanvas;
+class UTextureRenderTarget2DArray;
 
 UENUM(BlueprintType)
 enum class EGeometryMaskColorChannel : uint8
@@ -247,9 +248,13 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, CallInEditor, Category = "Canvas", meta = (DisplayName = "Canvas Changed"))
 	void ReceiveSetCanvas(const UGeometryMaskCanvas* InCanvas);
 
-	/** Returns the Canvas Texture. */
-	UFUNCTION(BlueprintCallable, Category="Rendering")
-	UCanvasRenderTarget2D* GetTexture();
+	UE_DEPRECATED(5.8, "GetTexture (UCanvasRenderTarget2D*) has been deprecated. Use GetRenderTarget (UTextureRenderTarget2DArray*) instead")
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering", meta=(DeprecatedFunction, DeprecatedMessage="GetTexture (CanvasRenderTarget2D) has been deprecated in favor of GetRenderTarget (TextureRenderTarget2DArray)"))
+	UCanvasRenderTarget2D* GetTexture() const;
+
+	/** Returns the render target 2D array that the canvas draws to */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Rendering")
+	UTextureRenderTarget2DArray* GetRenderTarget() const;
 
 protected:
 	virtual void BeginPlay() override;

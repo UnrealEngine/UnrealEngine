@@ -97,13 +97,7 @@ bool TAvaMaskMaterialHandle<HandleDataType>::GetMaskParameters(FAvaMask2DMateria
 {
 	if (const UMaterialInstanceDynamic* MaterialInstance = GetMaterialInstance())
 	{
-		OutParameters.SetFromMaterial(
-			MaterialInstance
-			, UE::AvaMask::Internal::TextureParameterInfo
-			, UE::AvaMask::Internal::InvertParameterInfo
-			, UE::AvaMask::Internal::BaseOpacityParameterInfo
-			, UE::AvaMask::Internal::PaddingParameterInfo
-			, UE::AvaMask::Internal::FeatherParameterInfo);
+		OutParameters.StoreFromMaterial(MaterialInstance);
 		return true;
 	}
 
@@ -121,14 +115,11 @@ bool TAvaMaskMaterialHandle<HandleDataType>::SetMaskParameters(UTexture* InTextu
 {
 	if (UMaterialInstanceDynamic* MaterialInstance = GetMaterialInstance())
 	{
-		UE_LOG(LogAvaMask, Verbose, TEXT("SetParameters: Texture:%s, Material:%s"), InTexture ? *InTexture->GetName() : TEXT("(None)"), *MaterialInstance->GetName());
+		UE_LOG(LogAvaMask, Verbose, TEXT("SetParameters: Material:%s"), *MaterialInstance->GetName());
 
-		UTexture* DefaultTexture = nullptr;
-		MaterialInstance->GetTextureParameterDefaultValue(UE::AvaMask::Internal::TextureParameterInfo, DefaultTexture);
+		// note this does no longer deal with textures as the mask texture parameter is deprecated.
+		// and this will not deal with texture parameter collections as this mask handle system is deprecated too.
 
-		InTexture = InTexture ? InTexture : DefaultTexture;
-
-		MaterialInstance->SetTextureParameterValueByInfo(UE::AvaMask::Internal::TextureParameterInfo, InTexture);
 		MaterialInstance->SetScalarParameterValueByInfo(UE::AvaMask::Internal::InvertParameterInfo, bInInverted ? 1.0f : 0.0f);
 		MaterialInstance->SetScalarParameterValueByInfo(UE::AvaMask::Internal::BaseOpacityParameterInfo, FMath::Clamp(InBaseOpacity, 0.0f, 1.0f));
 		MaterialInstance->SetVectorParameterValueByInfo(UE::AvaMask::Internal::PaddingParameterInfo, FLinearColor(FMath::Max(0, InPadding.X), FMath::Max(0, InPadding.Y), 0, 0));
@@ -147,10 +138,9 @@ bool TAvaMaskMaterialHandle<HandleDataType>::HasRequiredParameters(TArray<FStrin
 	{
 		return UE::Ava::MaterialHasParameters(
 			*Material
-			, {
-				{ UE::AvaMask::Internal::TextureParameterInfo.Name, EMaterialParameterType::Texture }
-				, { UE::AvaMask::Internal::BaseOpacityParameterInfo.Name, EMaterialParameterType::Scalar }
-				, { UE::AvaMask::Internal::InvertParameterInfo.Name, EMaterialParameterType::Scalar }
+			, { 
+				{ UE::AvaMask::Internal::BaseOpacityParameterInfo.Name, EMaterialParameterType::Scalar }, 
+				{ UE::AvaMask::Internal::InvertParameterInfo.Name, EMaterialParameterType::Scalar }
 			}
 			, OutMissingParameterNames);
 	}

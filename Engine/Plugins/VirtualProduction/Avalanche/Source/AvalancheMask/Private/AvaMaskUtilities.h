@@ -16,7 +16,8 @@ class UMaterialInstance;
 namespace UE::AvaMask::Internal
 {
 	/** Note that this assumes the parameters have the same name for all materials, which they should if using the provided material function. */
-	static FMaterialParameterInfo TextureParameterInfo = { TEXT("Mask_Texture") };
+	static FMaterialParameterInfo MaskTexturesParameterInfo = { TEXT("Mask_Textures") };
+	static FMaterialParameterInfo MaskIndicesParameterInfo = { TEXT("Mask_TextureIndexVector") };
 	static FMaterialParameterInfo BaseOpacityParameterInfo = { TEXT("Mask_BaseOpacity") };
 	static FMaterialParameterInfo InvertParameterInfo = { TEXT("Mask_Invert") };
 	static FMaterialParameterInfo PaddingParameterInfo = { TEXT("Mask_Padding") };

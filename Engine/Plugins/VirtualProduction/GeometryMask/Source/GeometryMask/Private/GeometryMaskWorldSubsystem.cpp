@@ -4,7 +4,9 @@
 
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
+#include "Engine/TextureRenderTarget2DArray.h"
 #include "Engine/World.h"
+#include "GeometryMaskCanvasUtils.h"
 #include "GeometryMaskSVE.h"
 #include "SceneViewExtension.h"
 
@@ -38,35 +40,54 @@ void UGeometryMaskWorldSubsystem::Deinitialize()
 
 const FGeometryMaskLevelState* UGeometryMaskWorldSubsystem::FindLevelState(const ULevel* InLevel) const
 {
-	if (IsValid(InLevel))
-	{
-		return LevelStates.Find(InLevel);
-	}
-	return nullptr;
+	return InLevel ? LevelStates.Find(InLevel) : nullptr;
 }
 
 FGeometryMaskLevelState& UGeometryMaskWorldSubsystem::FindOrAddLevelState(const ULevel* InLevel)
 {
 	check(IsValid(InLevel));
-	return LevelStates.FindOrAdd(InLevel);
+
+	FGeometryMaskLevelState* LevelState = LevelStates.Find(InLevel);
+	if (!LevelState)
+	{
+		LevelState = &LevelStates.Add(InLevel);
+
+		const FName ObjectName = MakeUniqueObjectName(this, UTextureRenderTarget2DArray::StaticClass(), FName(FString::Printf(TEXT("GeometryMaskRenderTarget"))));
+		LevelState->RenderTarget = NewObject<UTextureRenderTarget2DArray>(this, ObjectName);
+
+		LevelState->RenderTarget->ClearColor = FLinearColor::Black;
+		LevelState->RenderTarget->bForceLinearGamma = false;
+		LevelState->RenderTarget->bTargetArraySlicesIndependently = true;
+
+		constexpr int32 Width = 1920;
+		constexpr int32 Height = 1080;
+		constexpr int32 Slices = 3;
+		LevelState->RenderTarget->Init(Width, Height, Slices, PF_R16F);
+	}
+	return *LevelState;
+}
+
+int32 FGeometryMaskLevelState::AcquireNextSliceIndex()
+{
+	if (RenderTarget)
+	{
+		const int32 SliceIndex = NextSliceIndex++;
+		if (SliceIndex >= RenderTarget->Slices)
+		{
+			// Update RT size to viewport size
+			RenderTarget->Slices = SliceIndex + 1;
+			UE::GeometryMask::UpdateRenderTarget(RenderTarget);
+		}
+		return SliceIndex;
+	}
+	return -1;
 }
 
 UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* InLevel, FName InName)
 {
-	if (!IsValid(InLevel))
+	if (InName.IsNone() || !InLevel)
 	{
 		return nullptr;
-	}
-
-	UGeometryMaskSubsystem* EngineSubsystem = GEngine->GetEngineSubsystem<UGeometryMaskSubsystem>();
-	if (!ensureAlwaysMsgf(EngineSubsystem, TEXT("UGeometryMaskSubsystem not resolved.")))
-	{
-		return nullptr;
-	}
-
-	if (InName.IsNone())
-	{
-		return EngineSubsystem->GetDefaultCanvas();
 	}
 
 	if (const FGeometryMaskLevelState* LevelState = FindLevelState(InLevel))
@@ -82,24 +103,16 @@ UGeometryMaskCanvas* UGeometryMaskWorldSubsystem::GetNamedCanvas(const ULevel* I
 	FGeometryMaskLevelState& LevelState = FindOrAddLevelState(InLevel);
 	const TObjectPtr<UGeometryMaskCanvas>& NewCanvas = LevelState.NamedCanvases.Emplace(InName, NewObject<UGeometryMaskCanvas>(this, ObjectName));
 
-	NewCanvas->Initialize(InLevel, InName);
+	UGeometryMaskCanvas::FInitParams InitParams;
+	InitParams.Level = InLevel;
+	InitParams.CanvasName = InName;
+	InitParams.RenderTarget = LevelState.RenderTarget;
+	InitParams.SliceIndex = LevelState.AcquireNextSliceIndex();
+
+	NewCanvas->Initialize(InitParams);
 	OnGeometryMaskCanvasCreatedDelegate.Broadcast(NewCanvas);
 
 	return NewCanvas;
-}
-
-void UGeometryMaskWorldSubsystem::ForEachCanvas(TFunctionRef<void(UGeometryMaskCanvas*, const FCanvasContext&)> InFunc) const
-{
-	FCanvasContext Context;
-	for (const TPair<TWeakObjectPtr<const ULevel>, FGeometryMaskLevelState>& LevelStatePair : LevelStates)
-	{
-		Context.LevelWeak = LevelStatePair.Key;
-		for (const TPair<FName, TObjectPtr<UGeometryMaskCanvas>>& CanvasPair : LevelStatePair.Value.NamedCanvases)
-		{
-			Context.CanvasName = CanvasPair.Key;
-			InFunc(CanvasPair.Value, Context);
-		}
-	}
 }
 
 TArray<FName> UGeometryMaskWorldSubsystem::GetCanvasNames(const ULevel* InLevel)

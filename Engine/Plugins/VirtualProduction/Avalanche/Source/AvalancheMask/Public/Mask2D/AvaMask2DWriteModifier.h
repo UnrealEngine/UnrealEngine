@@ -38,7 +38,7 @@ class  UAvaMask2DWriteModifier : public UAvaMask2DBaseModifier
 {
 	GENERATED_BODY()
 
-	friend class UAvaMask2DModifierShared;
+	friend class UAvaMask2DReadModifierShared;
 	
 public:
 	EGeometryMaskCompositeOperation GetWriteOperation() const

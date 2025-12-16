@@ -25,8 +25,8 @@ class UGeometryMaskSubsystem : public UEngineSubsystem
 	GENERATED_BODY()
 
 public:
-	/** Returns the default, blank canvas. */
-	UFUNCTION(BlueprintCallable, Category = "Canvas")
+	UE_DEPRECATED(5.8, "GetDefaultCanvas is deprecated. Subsystem no longer manages holds a default canvas")
+	UFUNCTION(BlueprintCallable, Category = "Canvas", meta=(DeprecatedFunction, DeprecatedMessage="GetDefaultCanvas is deprecated. Subsystem no longer manages holds a default canvas"))
 	UE_API UGeometryMaskCanvas* GetDefaultCanvas();
 
 	UE_DEPRECATED(5.8, "CanvasResources is deprecated. Subsystem no longer manages resources")
@@ -81,9 +81,6 @@ private:
 	FOnGeometryMaskResourceDestroyed OnGeometryMaskResourceDestroyedDelegate;
 
 	std::atomic<bool> bDoUpdates = true;
-
-	UPROPERTY()
-	TObjectPtr<UGeometryMaskCanvas> DefaultCanvas;
 
 	/** Pool of GPU/Texture resources used by the canvases. */
 	UE_DEPRECATED(5.8, "CanvasResources is deprecated. Subsystem no longer manages resources")

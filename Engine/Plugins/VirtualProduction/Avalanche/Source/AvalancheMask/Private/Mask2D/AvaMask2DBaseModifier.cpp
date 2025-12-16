@@ -171,17 +171,8 @@ void UAvaMask2DBaseModifier::OnCanvasChanged()
 void UAvaMask2DBaseModifier::UpdateCanvas()
 {
 	// Reset/invalidate cached
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorData_DEPRECATED)
-		{
-			ActorDataPair.Value.CanvasTextureWeak.Reset();
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		LastResolvedCanvasName = NAME_None;
-		CanvasWeak.Reset();
-	}
+	LastResolvedCanvasName = NAME_None;
+	CanvasWeak.Reset();
 
 #if WITH_EDITOR
 	if (!Channel.IsNone())
@@ -309,10 +300,10 @@ void UAvaMask2DBaseModifier::OnModifierRemoved(EActorModifierCoreDisableReason I
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ActorDataActors.Reserve(ActorData_DEPRECATED.Num());	
 	Algo::Transform(ActorData_DEPRECATED, ActorDataActors, [](const TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& InActorDataPair)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return InActorDataPair.Key.Get();
 	});
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	for (AActor* Actor : ActorDataActors)
 	{
@@ -604,18 +595,6 @@ void UAvaMask2DBaseModifier::OnUseParentChannelChanged()
 
 void UAvaMask2DBaseModifier::OnMaskSetCanvas(const UGeometryMaskCanvas* InCanvas, AActor* InActor)
 {
-	if (!InCanvas)
-	{
-		return;
-	}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (FAvaMask2DActorData* StoredActorData = ActorData_DEPRECATED.Find(InActor))
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{
-		// Cache canvas texture
-		StoredActorData->CanvasTextureWeak = InCanvas->GetTexture();
-	}
 }
 
 void UAvaMask2DBaseModifier::TryResolveCanvas()
@@ -644,39 +623,6 @@ void UAvaMask2DBaseModifier::TryResolveCanvas()
 
 UTexture* UAvaMask2DBaseModifier::TryResolveCanvasTexture(AActor* InActor, FAvaMask2DActorData& InActorData)
 {
-	if (!InActor)
-	{
-		return nullptr;
-	}
-
-	// Get cached version
-	if (UTexture* CanvasTexture = InActorData.CanvasTextureWeak.Get())
-	{
-		return CanvasTexture;
-	}
-
-	const ULevel* Level = InActor->GetLevel();
-	if (!Level || !Level->OwningWorld)
-	{
-		return nullptr;
-	}
-
-	// Try get canvas texture if already available
-	UGeometryMaskWorldSubsystem* MaskSubsystem = Level->OwningWorld->GetSubsystem<UGeometryMaskWorldSubsystem>();
-	if (!MaskSubsystem)
-	{
-		return nullptr;
-	}
-
-	if (const UGeometryMaskCanvas* Canvas = MaskSubsystem->GetNamedCanvas(Level, Channel))
-	{
-		// Cache canvas texture
-		UTexture* CanvasTexture = Canvas->GetTexture();
-		InActorData.CanvasTextureWeak = CanvasTexture;
-
-		return CanvasTexture;
-	}
-
 	return nullptr;
 }
 
