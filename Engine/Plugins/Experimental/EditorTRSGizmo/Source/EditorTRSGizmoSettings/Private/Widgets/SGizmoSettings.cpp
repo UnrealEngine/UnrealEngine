@@ -318,6 +318,23 @@ void SGizmoSettings::Construct(const FArguments& InArgs)
 					.OnClicked(this, &SGizmoSettings::LoadSettings)
 					.IsEnabled(this, &SGizmoSettings::IsGizmoEnabled)
 				]
+
+				+ SHorizontalBox::Slot()
+				.FillContentWidth(1.0f, 0.01f)
+				.HAlign(HAlign_Fill)
+				[
+					SNew(SSpacer)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				[
+					SNew(SButton)
+					.Text(FText::FromString(TEXT("Reset All Settings")))
+					.OnClicked(this, &SGizmoSettings::ResetSettings)
+					.IsEnabled(this, &SGizmoSettings::IsGizmoEnabled)
+				]
 			]
 		]
 
@@ -636,6 +653,33 @@ FReply SGizmoSettings::LoadSettings()
 	}
 
 	return FReply::Unhandled();
+}
+
+FReply SGizmoSettings::ResetSettings()
+{
+	UEditorTRSSettings* Settings = GetMutableDefault<UEditorTRSSettings>();
+
+	auto BroadcastPropertyChanged = [Settings](const FName InPropertyName)
+	{
+		FProperty* RootProperty = FindFProperty<FProperty>(UEditorTRSSettings::StaticClass(), InPropertyName);
+
+		FEditPropertyChain PropertyChain;
+		PropertyChain.AddHead(RootProperty);
+
+		FPropertyChangedEvent ChangedEvent(RootProperty, EPropertyChangeType::ValueSet);
+		FPropertyChangedChainEvent ChangedChainEvent(PropertyChain, ChangedEvent);
+		Settings->PostEditChangeChainProperty(ChangedChainEvent);
+	};
+
+	Settings->Style = FTransformGizmoStyle();
+	Settings->Interaction = FTransformGizmoInteraction();
+	// @note: we explicitly don't reset debug settings
+
+	BroadcastPropertyChanged(GET_MEMBER_NAME_CHECKED(UEditorTRSSettings, Style));
+	BroadcastPropertyChanged(GET_MEMBER_NAME_CHECKED(UEditorTRSSettings, Interaction));
+	BroadcastGizmoParametersChanged();
+
+	return FReply::Handled();
 }
 
 #undef LOCTEXT_NAMESPACE

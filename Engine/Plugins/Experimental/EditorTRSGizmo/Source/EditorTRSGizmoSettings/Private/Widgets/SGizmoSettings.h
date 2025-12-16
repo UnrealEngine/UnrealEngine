@@ -50,7 +50,10 @@ private:
 
 	FReply SaveSettings();
 	FReply LoadSettings();
-	
+
+	/** Resets style and interaction. */
+	FReply ResetSettings();
+
 private:
 	/** Switcher that controls which tab widget is currently visible */
 	TSharedPtr<SWidgetSwitcher> TabSwitcher;
