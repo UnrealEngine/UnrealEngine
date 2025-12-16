@@ -158,6 +158,7 @@ namespace Metasound::Test::Generator::Dynamic
 		FMetasoundGeneratorDynamicVertexInterfaceUpdatedTest,
 		"Audio.Metasound.Generator.Dynamic.VertexInterfaceUpdated",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FMetasoundGeneratorDynamicVertexInterfaceUpdatedTest, "Audio.Metasound.Generator.Dynamic.VertexInterfaceUpdated", "[MustPass]")
 	bool FMetasoundGeneratorDynamicVertexInterfaceUpdatedTest::RunTest(const FString& Parameters)
 	{
 		// Make a dynamic generator

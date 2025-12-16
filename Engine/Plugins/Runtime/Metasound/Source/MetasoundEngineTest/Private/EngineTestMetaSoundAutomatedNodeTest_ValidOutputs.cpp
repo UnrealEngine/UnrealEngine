@@ -25,6 +25,16 @@ void FMetasoundAutomatedNodeTest_ValidOutputs::GetTests(TArray<FString>& OutBeau
 	constexpr bool bIncludeDeprecatedNodes = false;
 	GetAllRegisteredNativeNodes(OutBeautifiedNames, OutTestCommands, bIncludeDeprecatedNodes);
 
+	FAutomationTestFramework& TestFramework = FAutomationTestFramework::Get();
+	for (const FString& ComplexTestName : OutBeautifiedNames)
+	{
+		bool Registered = TestFramework.RegisterComplexAutomationTestTags(this, ComplexTestName, TEXT("[MustPass]"));
+		if (!Registered)
+		{
+			UE_LOG(LogMetaSound, Warning, TEXT("Failed to register automation test tags for test %s"), *ComplexTestName);
+		}
+	}
+
 	UE_LOG(LogMetaSound, Verbose, TEXT("Found %d metasound nodes to test"), OutTestCommands.Num());
 }
 

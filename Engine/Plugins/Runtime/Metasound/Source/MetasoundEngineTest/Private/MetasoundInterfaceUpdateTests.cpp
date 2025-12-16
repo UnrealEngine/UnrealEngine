@@ -49,7 +49,11 @@ namespace Metasound::Test::InterfaceUpdate
 		FMetasoundInterfaceMinorUpdateTest,
 		"Audio.Metasound.Interface.MinorVersionUpdate",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-		bool FMetasoundInterfaceMinorUpdateTest::RunTest(const FString&)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMetasoundInterfaceMinorUpdateTest,
+		"Audio.Metasound.Interface.MinorVersionUpdate",
+		"[MustPass]")
+	bool FMetasoundInterfaceMinorUpdateTest::RunTest(const FString&)
 	{
 		using namespace Audio;
 		using namespace Metasound::Frontend;

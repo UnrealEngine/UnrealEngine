@@ -11,9 +11,13 @@
 namespace Metasound::Test::GeneratorOutput
 {
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FMetasoundOutputIsTypeTest,
-	"Audio.Metasound.Output.IsType",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+		FMetasoundOutputIsTypeTest,
+		"Audio.Metasound.Output.IsType",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(
+		FMetasoundOutputIsTypeTest,
+		"Audio.Metasound.Output.IsType",
+		"[MustPass]")
 	bool FMetasoundOutputIsTypeTest::RunTest(const FString&)
 	{
 		FMetaSoundOutput Output;
