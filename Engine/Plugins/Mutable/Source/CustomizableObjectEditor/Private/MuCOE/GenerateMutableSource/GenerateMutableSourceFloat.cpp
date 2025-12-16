@@ -411,7 +411,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 
 	else if (const UCONodeMaterialBreak* TypedNodeMaterialBreak = Cast<UCONodeMaterialBreak>(Node))
 	{
-		Result = new UE::Mutable::Private::NodeScalarConstant();
 		check(TypedNodeMaterialBreak->MaterialPinRef.Get());
 
 		if (const UEdGraphPin* LinkedMaterial = FollowInputPin(*TypedNodeMaterialBreak->MaterialPinRef.Get()))
@@ -419,31 +418,32 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalar> GenerateMutableSourc
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeScalarMaterialBreak> MaterialBreak = new UE::Mutable::Private::NodeScalarMaterialBreak();
 
 			FName ParameterName = TypedNodeMaterialBreak->GetPinParameterName(*Pin);
-			if (ParameterName.IsNone())
+			if (!ParameterName.IsNone())
 			{
-				GenerationContext.Log(LOCTEXT("NoneParameterName", "'None' is not a valid Material Parameter name."), Node, EMessageSeverity::Warning);
-				return MaterialBreak;
-			}
-			
-			int32 LayerIndex = TypedNodeMaterialBreak->GetPinParameterLayerIndex(*Pin);
+				int32 LayerIndex = TypedNodeMaterialBreak->GetPinParameterLayerIndex(*Pin);
 
-			// Set the name of the parameter that represents the pin
-			MaterialBreak->ParameterName = ParameterName;
-			MaterialBreak->LayerIndex = LayerIndex;
+				// Set the name of the parameter that represents the pin
+				MaterialBreak->ParameterName = ParameterName;
+				MaterialBreak->LayerIndex = LayerIndex;
 
-			// Generate the material that is going to be broken into parameters
-			GenerationContext.MaterialBreakParameterStack.Add(FMaterialBreakParameter{ ParameterName, Pin->PinType.PinCategory, LayerIndex });
-			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> LinkedNode = GenerateMutableSourceMaterial(LinkedMaterial, GenerationContext, FGenerationMaterialOptions());
-			MaterialBreak->MaterialSource = LinkedNode;
-			GenerationContext.MaterialBreakParameterStack.Pop();
+				// Generate the material that is going to be broken into parameters
+				GenerationContext.MaterialBreakParameterStack.Add(FMaterialBreakParameter{ ParameterName, Pin->PinType.PinCategory, LayerIndex });
+				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> LinkedNode = GenerateMutableSourceMaterial(LinkedMaterial, GenerationContext, FGenerationMaterialOptions());
+				MaterialBreak->MaterialSource = LinkedNode;
+				GenerationContext.MaterialBreakParameterStack.Pop();
 
-			if (LinkedNode)
-			{
-				Result = MaterialBreak;
+				if (LinkedNode)
+				{
+					Result = MaterialBreak;
+				}
+				else
+				{
+					GenerationContext.Log(LOCTEXT("MaterialBreakNodeError", "Something went wrong generation the Material Node linked to the Material Break Node."), Node);
+				}
 			}
 			else
 			{
-				GenerationContext.Log(LOCTEXT("MaterialBreakNodeError", "Something went wrong generation the Material Node linked to the Material Break Node."), Node);
+				GenerationContext.Log(LOCTEXT("NoneParameterName", "'None' is not a valid Material Parameter name."), Node, EMessageSeverity::Warning);
 			}
 		}
 		else
