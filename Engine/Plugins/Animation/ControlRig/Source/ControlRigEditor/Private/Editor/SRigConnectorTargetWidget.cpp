@@ -275,7 +275,7 @@ void SRigConnectorTargetWidget::Construct(const FArguments& InArgs)
 		DetailsViewArgs.bAllowFavoriteSystem = false;
 		DetailsViewArgs.bLockable = false;
 		DetailsViewArgs.bUpdatesFromSelection = false;
-		DetailsViewArgs.ColumnWidth = .95f;
+		DetailsViewArgs.ColumnWidth = .93f;
 
 		const TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
