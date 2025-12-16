@@ -60,7 +60,7 @@ namespace AudioWidgets
 		DECLARE_DELEGATE_TwoParams(FOnSetShowItem, const ItemType&, bool);
 		DECLARE_DELEGATE_ThreeParams(FOnReorderItems, const ItemType&/*ItemDroppedOnto*/, bool/*bInsertAfter*/, const ItemType&/*DragDropItem*/);
 
-		void Construct(const Base::FArguments& InArgs, FOnSetShowItem InOnSetShowItem, FOnReorderItems InOnReorderItems)
+		void Construct(const typename Base::FArguments& InArgs, FOnSetShowItem InOnSetShowItem, FOnReorderItems InOnReorderItems)
 		{
 			Base::Construct(InArgs);
 
