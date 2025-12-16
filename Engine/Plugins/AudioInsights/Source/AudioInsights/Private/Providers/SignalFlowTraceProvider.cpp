@@ -489,8 +489,6 @@ namespace UE::Audio::Insights
 
 			if (Msg.bIsMainSubmix)
 			{
-				MainSubmixKey = { ESignalFlowEntryType::Submix, Msg.SubmixId };
-
 				const FSignalFlowEntryKey OutputAudioDeviceKey = { ESignalFlowEntryType::AudioDevice, Msg.DeviceId };
 
 				EntryRef.Outputs.Add(OutputAudioDeviceKey);

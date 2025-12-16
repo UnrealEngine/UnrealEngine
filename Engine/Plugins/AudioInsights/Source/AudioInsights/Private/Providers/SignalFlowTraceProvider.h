@@ -39,7 +39,6 @@ namespace UE::Audio::Insights
 
 		FSignalFlowMessages TraceMessages;
 
-		TOptional<FSignalFlowEntryKey> MainSubmixKey;
 		bool bForceGraphRefresh = false;
 	};
 } // namespace UE::Audio::Insights
