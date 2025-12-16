@@ -79,7 +79,7 @@ UEnum* UMaterialInterface::SamplerTypeEnum = nullptr;
 #if WITH_EDITOR
 static TAutoConsoleVariable<bool> CVarStripUnusedDefaultTextures(
 	TEXT("r.Material.StripUnusedDefaultTextures"),
-	true,
+	false,
 	TEXT("If enabled, unused Default textures will be discarded at cook time.\n"),
 	ECVF_ReadOnly);
 #endif
