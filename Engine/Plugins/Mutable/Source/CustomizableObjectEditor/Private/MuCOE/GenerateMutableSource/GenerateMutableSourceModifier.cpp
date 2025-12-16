@@ -326,25 +326,11 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeModifier> GenerateMutableSou
 
 				if (!ImageNode) // If
 				{
-					const FString MaterialImageId = FGroupProjectorImageInfo::GenerateId(TypedNodeExt, ImageIndex);
-					const FGroupProjectorImageInfo* ProjectorInfo = GenerationContext.GroupProjectorLODCache.Find(MaterialImageId);
-
-					if (ProjectorInfo)
-					{
-						ensure(LOD > GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
-						//check(ProjectorInfo->SurfNode->Images[ImageIndex].Image == ProjectorInfo->ImageNode); TODO(Max): Review this
-						ImageNode = ProjectorInfo->ImageNode;
-					}
-				}
-
-				if (!ImageNode) // Else if
-				{
-					bool bShareProjectionTexturesBetweenLODs = false;
 					bool bIsGroupProjectorImage = false;
 					UTexture2D* GroupProjectionReferenceTexture = nullptr;
 
 					ImageNode = GenerateMutableSourceGroupProjector(LOD, ImageIndex, AddMeshNode, GenerationContext,
-						nullptr, TypedNodeExt, bShareProjectionTexturesBetweenLODs, bIsGroupProjectorImage,
+						nullptr, TypedNodeExt, bIsGroupProjectorImage,
 						GroupProjectionReferenceTexture);
 				}
 

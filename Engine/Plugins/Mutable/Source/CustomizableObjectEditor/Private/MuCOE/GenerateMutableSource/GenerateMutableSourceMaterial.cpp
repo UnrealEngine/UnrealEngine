@@ -199,165 +199,137 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			}
 			else
 			{
-				const FString MaterialImageId = FGroupProjectorImageInfo::GenerateId(TypedNodeMaterialBase, ImageIndex);
-				const FGroupProjectorImageInfo* ProjectorInfo = GenerationContext.GroupProjectorLODCache.Find(MaterialImageId);
-
-				if (!ProjectorInfo) // No previous LOD of this material generated the image.
-				{
-					bool bIsGroupProjectorImage = false;
-					bool bShareProjectionTexturesBetweenLODs = false;
+				bool bIsGroupProjectorImage = false;
 					
-					UTexture2D* GroupProjectionReferenceTexture = nullptr;
+				UTexture2D* GroupProjectionReferenceTexture = nullptr;
 
-					UE::Mutable::Private::NodeImagePtr GroupProjectionImg = GenerateMutableSourceGroupProjector(GenerationContext.CurrentLOD, ImageIndex, MaterialOptions.SurfaceNode->Mesh, GenerationContext,
-						TypedNodeMaterialBase, nullptr, bShareProjectionTexturesBetweenLODs, bIsGroupProjectorImage,
-						GroupProjectionReferenceTexture);
+				UE::Mutable::Private::NodeImagePtr GroupProjectionImg = GenerateMutableSourceGroupProjector(GenerationContext.CurrentLOD, ImageIndex, MaterialOptions.SurfaceNode->Mesh, GenerationContext,
+					TypedNodeMaterialBase, nullptr, bIsGroupProjectorImage,
+					GroupProjectionReferenceTexture);
 
-					if (GroupProjectionImg.get() || TypedNodeMaterialBase->IsImageMutableMode(ImageIndex))
+				if (GroupProjectionImg.get() || TypedNodeMaterialBase->IsImageMutableMode(ImageIndex))
+				{
+					// Get the reference texture
+					UTexture2D* ReferenceTexture = nullptr;
 					{
-						// Get the reference texture
-						UTexture2D* ReferenceTexture = nullptr;
+						const FNodeMaterialParameterId ImageId = TypedNodeMaterialBase->GetParameterId(EMaterialParameterType::Texture, ImageIndex);
+						
+						//TODO(Max) UE-220247: Add support for multilayer materials
+						GenerationContext.CurrentMaterialTableParameter = ImageName.ToString();
+						GenerationContext.CurrentMaterialParameterId = ImageId.ParameterId.ToString();
+
+						ReferenceTexture = GroupProjectionImg.get() ? GroupProjectionReferenceTexture : nullptr;
+
+						if (!ReferenceTexture)
 						{
-							const FNodeMaterialParameterId ImageId = TypedNodeMaterialBase->GetParameterId(EMaterialParameterType::Texture, ImageIndex);
-							
-							//TODO(Max) UE-220247: Add support for multilayer materials
-							GenerationContext.CurrentMaterialTableParameter = ImageName.ToString();
-							GenerationContext.CurrentMaterialParameterId = ImageId.ParameterId.ToString();
+							ReferenceTexture = TypedNodeMaterialBase->GetImageReferenceTexture(ImageIndex);
+						}
 
-							ReferenceTexture = GroupProjectionImg.get() ? GroupProjectionReferenceTexture : nullptr;
-
-							if (!ReferenceTexture)
+						// In case of group projector, don't follow the pin to find the reference texture.
+						if (!GroupProjectionImg.get() && !ReferenceTexture && ImagePin)
+						{
+							if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ImagePin))
 							{
-								ReferenceTexture = TypedNodeMaterialBase->GetImageReferenceTexture(ImageIndex);
-							}
-
-							// In case of group projector, don't follow the pin to find the reference texture.
-							if (!GroupProjectionImg.get() && !ReferenceTexture && ImagePin)
-							{
-								if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ImagePin))
-								{
-									ReferenceTexture = FindReferenceImage(ConnectedPin, GenerationContext);
-								}
-							}
-
-							if (!ReferenceTexture &&
-								ConnectedMaterialAssetPin && Cast<UCustomizableObjectNodeTable>(ConnectedMaterialAssetPin->GetOwningNode()) != nullptr)
-							{
-								ReferenceTexture = FindReferenceImage(ConnectedMaterialAssetPin, GenerationContext);
-							}
-
-							if (!ReferenceTexture)
-							{
-								ReferenceTexture = TypedNodeMaterialBase->GetImageValue(ImageIndex);
+								ReferenceTexture = FindReferenceImage(ConnectedPin, GenerationContext);
 							}
 						}
 
-						// Generate image key to identify it
-						UE::Mutable::Private::FParameterKey ImageKey = { ImageName, LayerIndex };
-						FGeneratedImageProperties Props = GenerateImageProperties(TypedNodeMaterialBase, ReferenceTexture, ImageKey, false, GenerationContext);
-
-						// Generate the texture nodes
-						UE::Mutable::Private::NodeImagePtr ImageNode = [&]()
-							{
-								if (TypedNodeMaterialBase->IsImageMutableMode(ImageIndex))
-								{
-									if (ImagePin)
-									{
-										if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ImagePin))
-										{
-											return GenerateMutableSourceImage(ConnectedPin, GenerationContext, Props.TextureSize);
-										}
-									}
-
-									// If the table material pin is linked to a table node, get all the textures of the current material parameter (CurrentMaterialTableParameter) from the Material Instances of the specified data table column.
-									// Then Generate a mutable table column with all these textures.
-									if (ConnectedMaterialAssetPin && Cast<UCustomizableObjectNodeTable>(ConnectedMaterialAssetPin->GetOwningNode()) != nullptr)
-									{
-										return GenerateMutableSourceImage(ConnectedMaterialAssetPin, GenerationContext, Props.TextureSize);
-									}
-
-									// Else
-									{
-										UTexture2D* Texture2D = TypedNodeMaterialBase->GetImageValue(ImageIndex);
-
-										if (Texture2D)
-										{
-											UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ConstImageNode = new UE::Mutable::Private::NodeImageConstant();
-											ConstImageNode->Image = GenerateImageConstant(Texture2D, GenerationContext, false);
-
-											const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *Texture2D, nullptr, Props.TextureSize);
-											UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> Result = ResizeTextureByNumMips(ConstImageNode, MipsToSkip);
-
-											const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
-											const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(Texture2D->LODGroup);
-
-											ConstImageNode->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
-											ConstImageNode->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
-											ConstImageNode->SourceDataDescriptor.NumNonOptionalLODs = GenerationContext.CompilationContext->Options.MinDiskMips;
-
-											const FString TextureName = GetNameSafe(Texture2D).ToLower();
-											ConstImageNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*TextureName), TextureName.Len() * sizeof(FString::ElementType));
-
-											return Result;
-										}
-										else
-										{
-											return UE::Mutable::Private::NodeImagePtr();
-										}
-									}
-								}
-								else
-								{
-									return UE::Mutable::Private::NodeImagePtr();
-								}
-							}();
-
-						if (GroupProjectionImg.get())
+						if (!ReferenceTexture &&
+							ConnectedMaterialAssetPin && Cast<UCustomizableObjectNodeTable>(ConnectedMaterialAssetPin->GetOwningNode()) != nullptr)
 						{
-							ImageNode = GroupProjectionImg;
+							ReferenceTexture = FindReferenceImage(ConnectedMaterialAssetPin, GenerationContext);
 						}
 
-						// NOTE: Important step to generate a texture with the correct format and size
-						ImageNode = GenerateMipMapAndFormatNodes(Node, GenerationContext, ImageNode, ReferenceTexture);
-
-						// If we are generating an implicit component (with a passthrough mesh) we don't apply any layout.
-						bool bGeneratingImplicitComponent = GenerationContext.ComponentMeshOverride.get() != nullptr;
-
-						int32 UVLayout = -1;
-						if (!bGeneratingImplicitComponent)
+						if (!ReferenceTexture)
 						{
-							UVLayout = TypedNodeMaterialBase->GetImageUVLayout(ImageIndex);
-						}
-
-						// Generate image data
-						UE::Mutable::Private::FImageParameterData Image;
-						Image.ImageNode = ImageNode;
-						Image.ImagePropertyIndex = Props.ImagePropertiesIndex;
-						Image.LayoutIndex = UVLayout;
-
-						//Store the image inside the current generated material
-						BaseMaterial->ImageParameters.Add(ImageKey, Image);
-
-						if (bShareProjectionTexturesBetweenLODs && bIsGroupProjectorImage)
-						{
-							// Add to the GroupProjectorLODCache to potentially reuse this projection texture in higher LODs
-							ensure(GenerationContext.CurrentLOD == GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
-
-							GenerationContext.GroupProjectorLODCache.Add(MaterialImageId,
-								FGroupProjectorImageInfo(ImageNode, ImageName.ToString(), ImageName.ToString(), TypedNodeMaterialBase, UVLayout, LayerIndex));
+							ReferenceTexture = TypedNodeMaterialBase->GetImageValue(ImageIndex);
 						}
 					}
-				}
-				else
-				{
-					ensure(GenerationContext.CurrentLOD > GenerationContext.FirstLODAvailable[GenerationContext.CurrentMeshComponent]);
 
-					UE::Mutable::Private::FParameterKey ImageKey = { FName(ProjectorInfo->TextureName), ProjectorInfo->LayerIndex };
+					// Generate image key to identify it
+					UE::Mutable::Private::FParameterKey ImageKey = { ImageName, LayerIndex };
+					FGeneratedImageProperties Props = GenerateImageProperties(TypedNodeMaterialBase, ReferenceTexture, ImageKey, false, GenerationContext);
+
+					// Generate the texture nodes
+					UE::Mutable::Private::NodeImagePtr ImageNode = [&]()
+						{
+							if (TypedNodeMaterialBase->IsImageMutableMode(ImageIndex))
+							{
+								if (ImagePin)
+								{
+									if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ImagePin))
+									{
+										return GenerateMutableSourceImage(ConnectedPin, GenerationContext, Props.TextureSize);
+									}
+								}
+
+								// If the table material pin is linked to a table node, get all the textures of the current material parameter (CurrentMaterialTableParameter) from the Material Instances of the specified data table column.
+								// Then Generate a mutable table column with all these textures.
+								if (ConnectedMaterialAssetPin && Cast<UCustomizableObjectNodeTable>(ConnectedMaterialAssetPin->GetOwningNode()) != nullptr)
+								{
+									return GenerateMutableSourceImage(ConnectedMaterialAssetPin, GenerationContext, Props.TextureSize);
+								}
+
+								// Else
+								{
+									UTexture2D* Texture2D = TypedNodeMaterialBase->GetImageValue(ImageIndex);
+
+									if (Texture2D)
+									{
+										UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImageConstant> ConstImageNode = new UE::Mutable::Private::NodeImageConstant();
+										ConstImageNode->Image = GenerateImageConstant(Texture2D, GenerationContext, false);
+
+										const uint32 MipsToSkip = ComputeLODBiasForTexture(GenerationContext, *Texture2D, nullptr, Props.TextureSize);
+										UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> Result = ResizeTextureByNumMips(ConstImageNode, MipsToSkip);
+
+										const UTextureLODSettings& TextureLODSettings = GenerationContext.CompilationContext->Options.TargetPlatform->GetTextureLODSettings();
+										const FTextureLODGroup& LODGroupInfo = TextureLODSettings.GetTextureLODGroup(Texture2D->LODGroup);
+
+										ConstImageNode->SourceDataDescriptor.OptionalMaxLODSize = LODGroupInfo.OptionalMaxLODSize;
+										ConstImageNode->SourceDataDescriptor.OptionalLODBias = LODGroupInfo.OptionalLODBias;
+										ConstImageNode->SourceDataDescriptor.NumNonOptionalLODs = GenerationContext.CompilationContext->Options.MinDiskMips;
+
+										const FString TextureName = GetNameSafe(Texture2D).ToLower();
+										ConstImageNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*TextureName), TextureName.Len() * sizeof(FString::ElementType));
+
+										return Result;
+									}
+									else
+									{
+										return UE::Mutable::Private::NodeImagePtr();
+									}
+								}
+							}
+							else
+							{
+								return UE::Mutable::Private::NodeImagePtr();
+							}
+						}();
+
+					if (GroupProjectionImg.get())
+					{
+						ImageNode = GroupProjectionImg;
+					}
+
+					// NOTE: Important step to generate a texture with the correct format and size
+					ImageNode = GenerateMipMapAndFormatNodes(Node, GenerationContext, ImageNode, ReferenceTexture);
+
+					// If we are generating an implicit component (with a passthrough mesh) we don't apply any layout.
+					bool bGeneratingImplicitComponent = GenerationContext.ComponentMeshOverride.get() != nullptr;
+
+					int32 UVLayout = -1;
+					if (!bGeneratingImplicitComponent)
+					{
+						UVLayout = TypedNodeMaterialBase->GetImageUVLayout(ImageIndex);
+					}
+
+					// Generate image data
 					UE::Mutable::Private::FImageParameterData Image;
+					Image.ImageNode = ImageNode;
+					Image.ImagePropertyIndex = Props.ImagePropertiesIndex;
+					Image.LayoutIndex = UVLayout;
 
-					Image.ImageNode = ProjectorInfo->ImageNode;
-					Image.LayoutIndex = ProjectorInfo->UVLayout;
-
+					//Store the image inside the current generated material
 					BaseMaterial->ImageParameters.Add(ImageKey, Image);
 				}
 			}

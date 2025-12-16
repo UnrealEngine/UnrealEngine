@@ -430,34 +430,6 @@ struct FGroupNodeIdsTempData
 	}
 };
 
-struct FGroupProjectorImageInfo
-{
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageNode;
-	UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> ImageResizeNode;
-	UCONodeSkeletalMeshSectionBase* TypedNodeMat;
-	FString TextureName;
-	FString RealTextureName;
-	int32 UVLayout = 0;
-	int32 LayerIndex = -1;
-
-	FGroupProjectorImageInfo(
-		UE::Mutable::Private::NodeImagePtr InImageNode,
-		const FString& InTextureName,
-		const FString& InRealTextureName,
-		UCONodeSkeletalMeshSectionBase* InTypedNodeMat,
-		int32 InUVLayout,
-		int32 LayerIndex)
-		: TypedNodeMat(InTypedNodeMat), TextureName(InTextureName), RealTextureName(InRealTextureName), UVLayout(InUVLayout), LayerIndex(LayerIndex)
-	{
-		ImageNode = InImageNode;
-	}
-
-	static FString GenerateId(const UCustomizableObjectNode* TypedNodeMat, int32 ImageIndex)
-	{
-		return TypedNodeMat->GetOutermost()->GetPathName() + TypedNodeMat->NodeGuid.ToString() + FString("-") + FString::FromInt(ImageIndex);
-	}
-};
-
 
 /** Struct used to store info specific to each component during compilation */
 struct FMutableComponentInfo
@@ -917,9 +889,6 @@ struct FMutableGraphGenerationContext
 	// Used to aviod Nodes with duplicated ids
 	TMap<FGuid, TArray<const UObject*>> NodeIdsMap;
 	TMultiMap<const UCustomizableObject*, FGroupNodeIdsTempData> DuplicatedGroupNodeIds;
-
-	// For a given material node (the key is node package path + node uid + image index in node) stores images generated for the same node at a higher quality LOD to reuse that image node
-	TMap<FString, FGroupProjectorImageInfo> GroupProjectorLODCache;
 	
 	uint8 FromLOD = 0; // LOD to append to the CurrentLOD when using AutomaticLODs. 
 	uint8 CurrentLOD = 0;
