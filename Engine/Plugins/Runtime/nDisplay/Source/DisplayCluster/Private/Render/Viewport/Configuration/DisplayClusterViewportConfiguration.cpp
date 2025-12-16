@@ -33,6 +33,15 @@
 
 #include "Misc/DisplayClusterGlobals.h"
 
+static bool GDisplayClusterOptimizeResourcesOnOffscreenNodes = true;
+static FAutoConsoleVariableRef CVarDisplayClusterOptimizeResourcesOnOffscreenNodes(
+	TEXT("nDisplay.OffscreenNodes.OptimizeResources"),
+	GDisplayClusterOptimizeResourcesOnOffscreenNodes,
+	TEXT("If true, optimizes resources for offscreen nDisplay nodes.\n")
+	TEXT("Unused viewports will not allocate resources and will not be rendered.\n"),
+	ECVF_RenderThreadSafe
+);
+
 namespace UE::DisplayCluster::Configuration
 {
 	static inline ADisplayClusterRootActor* ImplGetRootActor(const FDisplayClusterActorRef& InConfigurationRootActorRef)
@@ -368,6 +377,13 @@ bool FDisplayClusterViewportConfiguration::IsClusterNodeRenderingOffscreen() con
 	static const bool bIsRenderingOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
 	
 	return bIsRenderingOffscreen;
+}
+
+bool FDisplayClusterViewportConfiguration::ShouldOptimizeOutOffscreenNodeResources() const
+{
+	return GDisplayClusterOptimizeResourcesOnOffscreenNodes
+		// Exception: DCRA preview should ignore off-screen node optimizations.
+		&& !IsPreviewRendering();
 }
 
 IDisplayClusterViewportManager* FDisplayClusterViewportConfiguration::GetViewportManager() const
