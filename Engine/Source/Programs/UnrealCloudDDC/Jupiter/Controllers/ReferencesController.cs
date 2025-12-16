@@ -918,6 +918,7 @@ namespace Jupiter.Controllers
 			}
 			catch (RemoteServiceException e)
 			{
+				Tracer.CurrentSpan.RecordException(e);
 				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 
@@ -971,6 +972,7 @@ namespace Jupiter.Controllers
 			}
 			catch (RemoteServiceException e)
 			{
+				Tracer.CurrentSpan.RecordException(e);
 				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
 			}
 		}
