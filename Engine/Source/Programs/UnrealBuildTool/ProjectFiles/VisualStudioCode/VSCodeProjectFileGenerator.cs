@@ -1599,7 +1599,10 @@ namespace UnrealBuildTool
 				PreLaunchTask = "UnrealBuildTool " + HostPlatform.ToString() + " Development Build";
 			}
 
-			FileReference RunUbtPath = FileReference.Combine(ProjectRoot, "Engine", "Build", "BatchFiles", "RunUBT.bat");
+			FileReference RunUbtPath;
+			string ScriptExt = HostPlatform == UnrealTargetPlatform.Win64 ? ".bat" : ".sh";
+			RunUbtPath = FileReference.Combine(ProjectRoot, "Engine", "Build", "BatchFiles", $"RunUBT{ScriptExt}");
+
 			WriteSingleCSharpLaunchConfig(
 				OutFile,
 				"Generate Project Files",
