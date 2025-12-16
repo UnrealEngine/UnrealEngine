@@ -13,6 +13,14 @@ enum class ELeaveSandboxErrorCode : uint8
 	Success,
 	
 	/** 
+	 * There are packages with in-memory changes. Either discard them or save them out first. 
+	 * @see FileSandboxCore::GetDirtyPackages
+	 * @see FileSandboxCore::HotReloadPackages to revert changes.
+	 * @see FEditorFileUtils::SaveDirtyPackages to save all assets.
+	 */
+	InMemoryChanges,
+	
+	/** 
 	 * The engine is locked to this sandbox. Inspect the ISandboxLock for the reason.
 	 * @see ISandboxManager::GetActiveLock
 	 */
@@ -22,7 +30,7 @@ enum class ELeaveSandboxErrorCode : uint8
 /** Describes the result of the leave operation, with a reason of why it failed. */
 struct FLeaveSandboxResult
 {
-	/** Describes the result of the delete operation, with a reason of why it failed. */
+	/** Describes the result of the leave operation, with a reason of why it failed. */
 	ELeaveSandboxErrorCode ErrorCode = ELeaveSandboxErrorCode::Success;
 	
 	FLeaveSandboxResult() = default;

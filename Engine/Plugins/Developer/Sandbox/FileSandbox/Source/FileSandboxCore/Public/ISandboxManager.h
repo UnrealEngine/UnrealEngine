@@ -104,9 +104,10 @@ public:
 	 */
 	virtual ISandboxLock* GetActiveLock() const = 0;
 	
-	/** @return Info about whether a LeaveSandbox call would be successful. */
-	UE_API bool CanLeaveSandbox() const;
-	
+	/** @return Whether a LeaveSandbox call would be successful. */
+	bool CanLeaveSandbox() const { return CanLeaveSandboxWithReason() == ELeaveSandboxErrorCode::Success; }
+	/** @return Why a LeaveSandbox call would be (un-)successful. */
+	UE_API ELeaveSandboxErrorCode CanLeaveSandboxWithReason() const;
 
 	/**
 	 * Gets the currently active global sandbox instance.

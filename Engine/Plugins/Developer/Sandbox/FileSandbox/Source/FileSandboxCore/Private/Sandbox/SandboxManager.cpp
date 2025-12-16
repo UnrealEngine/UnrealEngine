@@ -121,9 +121,10 @@ FLeaveSandboxResult FSandboxManager::LeaveSandbox(const FLeaveSandboxArgs& InLea
 		return ELeaveSandboxErrorCode::Success;
 	}
 	
-	if (!CanLeaveSandbox())
+	if (const ELeaveSandboxErrorCode ErrorCode = CanLeaveSandboxWithReason()
+		; ErrorCode != ELeaveSandboxErrorCode::Success)
 	{
-		return ELeaveSandboxErrorCode::Locked;
+		return ErrorCode;
 	}
 	
 	OnPreSandboxShutdownDelegate.Broadcast(*ActiveSandboxData->Sandbox.Get());

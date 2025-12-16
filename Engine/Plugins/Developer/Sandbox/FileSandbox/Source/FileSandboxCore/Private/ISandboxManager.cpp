@@ -10,6 +10,7 @@
 #include "Types/Manager/LoadSandboxByNameArgs.h"
 #include "Types/Manager/LoadSandboxError.h"
 #include "Types/Manager/SandboxCreationResult.h"
+#include "Utils/PackageSandboxUtils.h"
 #include "Utils/SandboxDirectoryUtils.h"
 
 namespace UE::FileSandboxCore
@@ -38,15 +39,21 @@ FDeleteSandboxResult ISandboxManager::DeleteNamedSandbox(const FDeleteSandboxByN
 	return DeleteSandbox(MoveTemp(*FullPath));
 }
 
-bool ISandboxManager::CanLeaveSandbox() const
+ELeaveSandboxErrorCode ISandboxManager::CanLeaveSandboxWithReason() const
 {
-	if (!HasActiveSandbox())
+	if (HasDirtyPackages())
 	{
-		return true;
+		return ELeaveSandboxErrorCode::InMemoryChanges;
 	}
 	
 	ISandboxLock* ActiveLock = GetActiveLock();
-	return !ActiveLock || ActiveLock->CanLeaveSandbox();
+	const bool bCanLeaveDueToLock = !ActiveLock || ActiveLock->CanLeaveSandbox();
+	if (!bCanLeaveDueToLock)
+	{
+		return ELeaveSandboxErrorCode::Locked;
+	}
+	
+	return ELeaveSandboxErrorCode::Success;
 }
 
 void ISandboxManager::EnumerateFileChangesByName(

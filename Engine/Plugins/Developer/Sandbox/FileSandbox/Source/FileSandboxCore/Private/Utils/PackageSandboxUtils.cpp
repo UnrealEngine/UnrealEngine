@@ -55,7 +55,7 @@ bool ShouldReloadPersistentLevel(UPackage *PackageToReload)
 	return false;
 }
 	
-void PurgePackages(const TArray<FName>& InPackageNames)
+void PurgePackages(const TConstArrayView<FName>& InPackageNames)
 {
 	if (InPackageNames.Num() == 0)
 	{
@@ -143,11 +143,11 @@ void PurgePackages(const TArray<FName>& InPackageNames)
 
 }
 
-void HotReloadPackages(const TArray<FName>& InPackageNames)
+bool HotReloadPackages(const TConstArrayView<FName>& InPackageNames)
 {
 	if (InPackageNames.Num() == 0)
 	{
-		return;
+		return true;
 	}
 
 #if WITH_EDITOR
@@ -165,29 +165,40 @@ void HotReloadPackages(const TArray<FName>& InPackageNames)
 		}
 	}
 
-	bool bAddPersistentLevel = false;
-
 	// Find the packages in-memory to content hot-reload
 	TArray<UPackage*> ExistingPackages;
-	ExistingPackages.Reserve(InPackageNames.Num());
-
-	for (const FName& PackageName : InPackageNames)
+	Algo::Transform(InPackageNames, ExistingPackages, [](FName PackageName)
 	{
-		UPackage* ExistingPackage = FindPackage(nullptr, *PackageName.ToString());
-		if (ExistingPackage)
+		return FindPackage(nullptr, *PackageName.ToString());
+	});
+	return HotReloadPackages(ExistingPackages);
+#else
+	return true;
+#endif
+}
+
+bool HotReloadPackages(const TConstArrayView<UPackage*>& InPackages)
+{
+#if WITH_EDITOR
+	bool bAddPersistentLevel = false;
+	
+	TArray<UPackage*> FilteredPackages;
+	for (UPackage* Package : InPackages)
+	{
+		if (Package)
 		{
-			if (ExistingPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+			if (Package->HasAnyPackageFlags(PKG_NewlyCreated))
 			{
-				ExistingPackage->ClearPackageFlags(PKG_NewlyCreated);
+				Package->ClearPackageFlags(PKG_NewlyCreated);
 			}
-			if (ExistingPackage->ContainsMap())
+			if (Package->ContainsMap())
 			{
-				bAddPersistentLevel = ShouldReloadPersistentLevel(ExistingPackage);
+				bAddPersistentLevel = ShouldReloadPersistentLevel(Package);
 			}
 
-			if (!ExistingPackage->ContainsMap() || ExistingPackage->IsDirty())
+			if (Package->ContainsMap() || Package->IsDirty())
 			{
-				ExistingPackages.Add(ExistingPackage);
+				FilteredPackages.Add(Package);
 			}
 		}
 	}
@@ -196,24 +207,36 @@ void HotReloadPackages(const TArray<FName>& InPackageNames)
 	if (CurrentWorld && bAddPersistentLevel)
 	{
 		ULevel* PersistentLevel = CurrentWorld->PersistentLevel;
-		if (PersistentLevel && !ExistingPackages.Contains(PersistentLevel->GetPackage()))
+		if (PersistentLevel && !FilteredPackages.Contains(PersistentLevel->GetPackage()))
 		{
-			ExistingPackages.Add(PersistentLevel->GetPackage());
+			FilteredPackages.Add(PersistentLevel->GetPackage());
 		}
 	}
 
-	if (ExistingPackages.Num() > 0)
+	if (FilteredPackages.Num() > 0)
 	{
 		FlushRenderingCommands();
 
 		FText ErrorMessage;
-		UPackageTools::ReloadPackages(ExistingPackages, ErrorMessage, UPackageTools::EReloadPackagesInteractionMode::AssumePositive);
+		UPackageTools::ReloadPackages(FilteredPackages, ErrorMessage, UPackageTools::EReloadPackagesInteractionMode::AssumePositive);
 
 		if (!ErrorMessage.IsEmpty())
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, ErrorMessage);
+			return false;
 		}
 	}
 #endif
+	return true;
+}
+
+TArray<UPackage*> GetDirtyPackages()
+{
+	TArray<UPackage*> DirtyPackages;
+#if WITH_EDITOR
+	UEditorLoadingAndSavingUtils::GetDirtyMapPackages(DirtyPackages);
+	UEditorLoadingAndSavingUtils::GetDirtyContentPackages(DirtyPackages);
+#endif
+	return DirtyPackages;
 }
 }
