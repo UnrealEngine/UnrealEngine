@@ -218,9 +218,28 @@ namespace UE::NNERuntimeIREE
 			const FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());
 
 			bool bResult = true;
+			OutCompilerResult.Reset();
+			TArray<FString> PreviousRelativeDirPaths;
 			for (int32 i = 0; i < BuildTargets.Num(); i++)
 			{
-				FString IntermediateDirPath = FPaths::Combine(InOutputDir, BuildTargets[i].Architecture);
+				FString RelativeDirPath;
+				if (BuildTargets.Num() > 1)
+				{
+					if (!BuildTargets[i].Name.IsEmpty())
+					{
+						RelativeDirPath = FPaths::MakeValidFileName(BuildTargets[i].Name);
+						if (RelativeDirPath.StartsWith(TEXT("Target_")))
+						{
+							RelativeDirPath.Empty();
+						}
+					}
+					if (RelativeDirPath.IsEmpty() || PreviousRelativeDirPaths.Contains(RelativeDirPath))
+					{
+						RelativeDirPath = FString::Printf(TEXT("Target_%d"), i);
+					}
+					PreviousRelativeDirPaths.Add(RelativeDirPath);
+				}
+				FString IntermediateDirPath = FPaths::Combine(InOutputDir, RelativeDirPath);
 				PlatformFile.CreateDirectoryTree(*IntermediateDirPath);
 				FString IntermediateFilePathNoExt = FPaths::Combine(IntermediateDirPath, InModelName);
 				FString ObjectFilePath = IntermediateFilePathNoExt + ".o";
@@ -232,13 +251,13 @@ namespace UE::NNERuntimeIREE
 				{
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *BuildTargets[i].CompilerArguments);
 					bResult = false;
-					continue;
+					break;
 				}
 				if (!IREEUtils::ResolveSdkPaths(CompilerArguments))
 				{
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace SDK paths in %s"), *BuildTargets[i].CompilerArguments);
 					bResult = false;
-					continue;
+					break;
 				}
 				CompilerArguments.ReplaceInline(*FString("${OBJECT_PATH}"), *(FString("\"") + ObjectFilePath + "\""));
 				CompilerArguments.ReplaceInline(*FString("${VMFB_PATH}"), *(FString("\"") + VmfbFilePath + "\""));
@@ -255,7 +274,7 @@ namespace UE::NNERuntimeIREE
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to compile the model \"%s\" using the command:"), *InputFilePath);
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("\"%s\" %s"), *CompilerCommand, *CompilerArguments);
 					bResult = false;
-					continue;
+					break;
 				}
 
 				FString LinkerArguments = BuildTargets[i].LinkerArguments;
@@ -263,13 +282,13 @@ namespace UE::NNERuntimeIREE
 				{
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *BuildTargets[i].LinkerArguments);
 					bResult = false;
-					continue;
+					break;
 				}
 				if (!IREEUtils::ResolveSdkPaths(LinkerArguments))
 				{
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace SDK paths in %s"), *BuildTargets[i].LinkerArguments);
 					bResult = false;
-					continue;
+					break;
 				}
 				LinkerArguments.ReplaceInline(*FString("${OBJECT_PATH}"), *(FString("\"") + ObjectFilePath + "\""));
 				LinkerArguments.ReplaceInline(*FString("${SHARED_LIB_PATH}"), *(FString("\"") + SharedLibFilePath + "\""));
@@ -285,7 +304,7 @@ namespace UE::NNERuntimeIREE
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to link the model \"%s\" using the command:"), *InputFilePath);
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("\"%s\" %s"), *LinkerCommand, *LinkerArguments);
 					bResult = false;
-					continue;
+					break;
 				}
 
 				FString SharedLibraryEntryPointName = "";
@@ -294,26 +313,27 @@ namespace UE::NNERuntimeIREE
 				{
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not find the model header \"%s\""), *HeaderPath);
 					bResult = false;
-					continue;
+					break;
 				}
 				FString HeaderString;
 				if (!FFileHelper::LoadFileToString(HeaderString, *HeaderPath) || HeaderString.IsEmpty())
 				{
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not read the model header \"%s\""), *HeaderPath);
 					bResult = false;
-					continue;
+					break;
 				}
 				SharedLibraryEntryPointName = GetSharedLibraryEntryPointName(HeaderString);
 				if (SharedLibraryEntryPointName.IsEmpty())
 				{
 					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not find the entry point in model header \"%s\""), *HeaderPath);
 					bResult = false;
-					continue;
+					break;
 				}
 
 				FNNERuntimeIREEArchitectureInfoCPU ArchitectureInfo;
 				ArchitectureInfo.Architecture = BuildTargets[i].Architecture;
-				ArchitectureInfo.RelativeDirPath = BuildTargets[i].Architecture;
+				ArchitectureInfo.X86Features = BuildTargets[i].X86Features;
+				ArchitectureInfo.RelativeDirPath = RelativeDirPath;
 				ArchitectureInfo.SharedLibraryFileName = InModelName + SharedLibExt;
 				ArchitectureInfo.VmfbFileName = InModelName + ".vmfb";
 				ArchitectureInfo.SharedLibraryEntryPointName = SharedLibraryEntryPointName;
@@ -324,7 +344,7 @@ namespace UE::NNERuntimeIREE
 
 			if (!bResult)
 			{
-				OutCompilerResult.ArchitectureInfos.Empty();
+				OutCompilerResult.Reset();
 			}
 
 			return bResult;

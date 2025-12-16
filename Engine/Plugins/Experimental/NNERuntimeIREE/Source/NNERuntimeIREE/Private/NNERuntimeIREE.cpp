@@ -12,6 +12,7 @@
 #include "NNERuntimeIREEMetaData.h"
 #endif // WITH_EDITOR
 
+#include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/Platform.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "IREECompilerRDG.h"
@@ -133,6 +134,79 @@ namespace UE::NNERuntimeIREE::Private
 
 		return ShaderPlatforms;
 	}
+
+	bool DoesArchitectureMatch(const FString& InArchitecture)
+	{
+		if (InArchitecture.IsEmpty())
+		{
+			return true;
+		}
+
+#if PLATFORM_CPU_X86_FAMILY
+		return InArchitecture.Equals(TEXT("x86_64"));
+#elif PLATFORM_CPU_ARM_FAMILY
+		return InArchitecture.Equals(TEXT("arm64"));
+#else
+		return false;
+#endif
+	}
+
+#if PLATFORM_CPU_X86_FAMILY
+	uint32 ParseX86Feature(const FString& InFeature)
+	{
+		if (InFeature.Equals(TEXT("sse4.2")))
+		{
+			return ECPUFeatureBits_X86::SSE42;
+		}
+		if (InFeature.Equals(TEXT("avx")))
+		{
+			return ECPUFeatureBits_X86::AVX;
+		}
+		if (InFeature.Equals(TEXT("avx2")))
+		{
+			return ECPUFeatureBits_X86::AVX2;
+		}
+		if (InFeature.Equals(TEXT("avx512")))
+		{
+			return ECPUFeatureBits_X86::AVX512_NOCAVEATS;
+		}
+		if (InFeature.Equals(TEXT("f16c")))
+		{
+			return ECPUFeatureBits_X86::F16C;
+		}
+		if (InFeature.Equals(TEXT("fma")))
+		{
+			return ECPUFeatureBits_X86::FMA;
+		}
+		return 0;
+	}
+
+	bool DoX86FeaturesMatch(const TConstArrayView<FString>& InFeatures)
+	{
+		for (const FString& Feature : InFeatures)
+		{
+			const uint32 FeatureBits = ParseX86Feature(Feature);
+			if (FeatureBits)
+			{
+				if (!FGenericPlatformMisc::CheckFeatureBit_X86(FeatureBits))
+				{
+					return false;
+				}
+			}
+			else
+			{
+				UE_LOG(LogNNERuntimeIREE, Warning, TEXT("NNERuntimeIREE is going to ignore unknown x86 feature %s."), *Feature);
+			}
+		}
+		return true;
+	}
+#else
+	bool DoX86FeaturesMatch(const TArray<FString>& InFeatures)
+	{
+		return InFeatures.IsEmpty();
+	}
+#endif
+
 } // UE::NNERuntimeIREE::Private
 
 FGuid UNNERuntimeIREECpu::GUID = FGuid((int32)'I', (int32)'C', (int32)'P', (int32)'U');
@@ -296,7 +370,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 
 			const FNNERuntimeIREEArchitectureInfoCPU& Info = CompilerResult.ArchitectureInfos[i];
 			const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, Info.RelativeDirPath);
-			const FString StagingSubDirFullPath = FPaths::Combine(StagingDirFullPath, Info.Architecture);
+			const FString StagingSubDirFullPath = FPaths::Combine(StagingDirFullPath, Info.RelativeDirPath);
 			
 			const FString SharedLibraryFilePathSrc = FPaths::Combine(SharedLibrarySubDirFullPath, Info.SharedLibraryFileName);
 			const FString VmfbFilePathSrc = FPaths::Combine(SharedLibrarySubDirFullPath, Info.VmfbFileName);
@@ -352,13 +426,6 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeIREECpu::CreateModelCPU(const TObjectP
 		return TSharedPtr<UE::NNE::IModelCPU>();
 	}
 
-	FString CurrentArchitecture = "";
-#if PLATFORM_CPU_X86_FAMILY
-	CurrentArchitecture = "x86_64";
-#elif PLATFORM_CPU_ARM_FAMILY
-	CurrentArchitecture = "arm64";
-#endif
-
 	TSharedPtr<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(GetRuntimeName());
 	check(SharedData.IsValid());
 
@@ -394,22 +461,28 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeIREECpu::CreateModelCPU(const TObjectP
 		FNNERuntimeIREECompilerResultCPU::StaticStruct()->SerializeBin(Reader, &CompilerResult);
 	}
 
-	int32 ArchitectureIndex = -1;
+	int32 TargetIndex = -1;
 	for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
 	{
-		if ((CompilerResult.ArchitectureInfos[i].Architecture.IsEmpty() && ArchitectureIndex < 0) || CompilerResult.ArchitectureInfos[i].Architecture.Equals(CurrentArchitecture))
+		bool bMatches = true;
+		bMatches &= DoesArchitectureMatch(CompilerResult.ArchitectureInfos[i].Architecture);
+		bMatches &= DoX86FeaturesMatch(CompilerResult.ArchitectureInfos[i].X86Features);
+
+		if (bMatches)
 		{
-			ArchitectureIndex = i;
+			TargetIndex = i;
+			break;
 		}
 	}
 
-	if (ArchitectureIndex < 0)
+	if (TargetIndex < 0)
 	{
-		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to find a matching architecture for \'%s\'"), *CurrentArchitecture);
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to find a matching target for the current hardware"));
 		return TSharedPtr<UE::NNE::IModelCPU>();
 	}
 
-	const FNNERuntimeIREEArchitectureInfoCPU& ArchitectureInfo = CompilerResult.ArchitectureInfos[ArchitectureIndex];
+
+	const FNNERuntimeIREEArchitectureInfoCPU& ArchitectureInfo = CompilerResult.ArchitectureInfos[TargetIndex];
 
 	const FString FileIdString = IREEModelData->FileId.ToString(EGuidFormats::Digits).ToLower();
 	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(UGameplayStatics::GetPlatformName(), GetRuntimeName(), FileIdString)));
@@ -421,6 +494,7 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeIREECpu::CreateModelCPU(const TObjectP
 		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not initialize the model created from model data with id %s"), *FileIdString);
 		return TSharedPtr<UE::NNE::IModelCPU>();
 	}
+	UE_LOG(LogNNERuntimeIREE, Display, TEXT("UNNERuntimeIREECpu successfully loaded target %s"), *ArchitectureInfo.RelativeDirPath);
 
 	return Model;
 }
