@@ -11,17 +11,17 @@
 namespace gs4 {
 
 class BlendShapeRawGenes {
-    public:
-        explicit BlendShapeRawGenes(MemoryResource* memRes);
+public:
+    explicit BlendShapeRawGenes(MemoryResource* memRes);
 
-        void set(const Reader* dna);
-        void accustomize(ConstArrayView<VariableWidthMatrix<std::uint32_t> > blendShapeTargetVertexIndices);
+    void set(const Reader* dna);
+    void accustomize(ConstArrayView<VariableWidthMatrix<std::uint32_t>> blendShapeTargetVertexIndices);
 
-        const VariableWidthMatrix<RawBlendShapeTarget>& getBlendShapeTargets() const;
+    const VariableWidthMatrix<RawBlendShapeTarget>& getBlendShapeTargets() const;
 
-    private:
-        MemoryResource* memRes;
-        VariableWidthMatrix<RawBlendShapeTarget> blendShapeTargets;
+private:
+    MemoryResource* memRes;
+    VariableWidthMatrix<RawBlendShapeTarget> blendShapeTargets;
 };
 
-}
+}  // namespace gs4

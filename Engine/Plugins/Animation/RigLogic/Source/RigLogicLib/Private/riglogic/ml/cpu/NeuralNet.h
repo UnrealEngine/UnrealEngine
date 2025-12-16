@@ -3,10 +3,9 @@
 #pragma once
 
 #include "riglogic/TypeDefs.h"
-#include "riglogic/types/PaddedBlockView.h"
 #include "riglogic/types/Extent.h"
-
-#include <cstdint>
+#include "riglogic/types/PaddedBlockView.h"
+#include "riglogic/types/bpcm/FloatArray.h"
 
 namespace rl4 {
 
@@ -14,33 +13,30 @@ namespace ml {
 
 namespace cpu {
 
-template<typename T>
-struct WeightMatrix {
+struct PolyMatrix {
     Extent original;
     Extent padded;
-    PaddedBlockView rows;
+    Vector<PaddedBlockView> rows;
     PaddedBlockView cols;
-    AlignedVector<T> values;
+    FloatArray fp;
 
-    explicit WeightMatrix(MemoryResource* memRes) :
+    explicit PolyMatrix(MemoryResource* memRes) :
         original{},
         padded{},
-        rows{},
+        rows{memRes},
         cols{},
-        values{memRes} {
+        fp{memRes} {
     }
 
     template<class Archive>
     void serialize(Archive& archive) {
-        archive(original, padded, rows, cols, values);
+        archive(original, padded, rows, cols, fp);
     }
-
 };
 
-template<typename T>
 struct NeuralNetLayer {
-    WeightMatrix<T> weights;
-    AlignedVector<T> biases;
+    PolyMatrix weights;
+    PolyMatrix biases;
     Vector<float> activationFunctionParameters;
     dna::ActivationFunction activationFunction;
 
@@ -55,30 +51,26 @@ struct NeuralNetLayer {
     void serialize(Archive& archive) {
         archive(weights, biases, activationFunctionParameters, activationFunction);
     }
-
 };
 
-template<typename T>
 struct NeuralNet {
-    Vector<NeuralNetLayer<T> > layers;
-    Vector<std::uint16_t> inputIndices;
-    Vector<std::uint16_t> outputIndices;
+    Vector<NeuralNetLayer> layers;
+    std::uint32_t maskIndex;
 
-    explicit NeuralNet(MemoryResource* memRes) : layers{memRes}, inputIndices{memRes}, outputIndices{memRes} {
+    NeuralNet(MemoryResource* memRes) :
+        layers{memRes},
+        maskIndex{} {
     }
 
-    NeuralNet(Vector<NeuralNetLayer<T> >&& layers_, Vector<std::uint16_t>&& inputIndices_,
-              Vector<std::uint16_t>&& outputIndices_) :
+    NeuralNet(Vector<NeuralNetLayer>&& layers_, std::uint32_t maskIndex_) :
         layers{std::move(layers_)},
-        inputIndices{std::move(inputIndices_)},
-        outputIndices{std::move(outputIndices_)} {
+        maskIndex{maskIndex_} {
     }
 
     template<class Archive>
     void serialize(Archive& archive) {
-        archive(layers, inputIndices, outputIndices);
+        archive(layers, maskIndex);
     }
-
 };
 
 }  // namespace cpu

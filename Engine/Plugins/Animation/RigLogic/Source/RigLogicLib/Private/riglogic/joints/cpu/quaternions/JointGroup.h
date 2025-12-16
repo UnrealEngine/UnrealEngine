@@ -4,15 +4,15 @@
 
 #include "riglogic/TypeDefs.h"
 #include "riglogic/joints/cpu/utils/LODRegion.h"
+#include "riglogic/types/bpcm/FloatArray.h"
 
 #include <cstdint>
 
 namespace rl4 {
 
-template<typename TValue>
 struct JointGroup {
     // All non-zero values
-    AlignedVector<TValue> values;
+    FloatArray values;
     // Sub-matrix col -> input vector
     Vector<std::uint16_t> inputIndices;
     // Sub-matrix row -> output vector
@@ -36,7 +36,6 @@ struct JointGroup {
     void serialize(Archive& archive) {
         archive(values, inputIndices, outputIndices, lods, colCount, rowCount);
     }
-
 };
 
 }  // namespace rl4

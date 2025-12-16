@@ -58,8 +58,8 @@ private:
 	UE_API void UpdateRawControlsCached(const FPoseContext& InputContext);
 	UE_API void UpdateSparseDriverJointDrivenControlCurves(const FPoseContext& InputContext);
 	UE_API void UpdateDenseDriverJointDrivenControlCurves(const FPoseContext& InputContext);
-	UE_API void UpdateNeuralNetworkMaskCurves(const FPoseContext& InputContext);
-	UE_API void UpdateNeuralNetworkMaskCurvesCached(const FPoseContext& InputContext);
+	UE_API void UpdateMLMaskCurves(const FPoseContext& InputContext);
+	UE_API void UpdateMLMaskCurvesCached(const FPoseContext& InputContext);
 	UE_API void UpdateControlCurves(const FPoseContext& InputContext);
 	UE_API void CalculateRigLogic();
 	UE_API void UpdateJoints(FPoseContext& OutputContext);
@@ -91,10 +91,16 @@ private:
 		int32 BoneCount = -1;
 	};
 
+	template <typename T>
+	struct TArrayWrapper
+	{
+		TArray<T> Values;
+	};
+
 	struct FCurveElementControlAttributeMapping
 	{
 		TArray<int32> RawControlIndices;
-		TArray<int32> NeuralNetworkMaskIndices;
+		TArray<int32> MLMaskCurveIndices;
 	};
 
 private:

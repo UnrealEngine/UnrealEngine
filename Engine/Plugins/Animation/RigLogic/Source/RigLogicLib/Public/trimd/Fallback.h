@@ -22,17 +22,23 @@ struct T256 {
     T128 data1;
     T128 data2;
 
-    T256(const T128& d1, const T128& d2) : data1{d1}, data2{d2} {
+    T256(const T128& d1, const T128& d2) :
+        data1{d1},
+        data2{d2} {
     }
 
-    T256() : data1{}, data2{} {
+    T256() :
+        data1{},
+        data2{} {
     }
 
-    T256(value_type v1, value_type v2, value_type v3, value_type v4, value_type v5, value_type v6, value_type v7,
-         value_type v8) : data1{v1, v2, v3, v4}, data2{v5, v6, v7, v8} {
+    T256(value_type v1, value_type v2, value_type v3, value_type v4, value_type v5, value_type v6, value_type v7, value_type v8) :
+        data1{v1, v2, v3, v4},
+        data2{v5, v6, v7, v8} {
     }
 
-    explicit T256(value_type value) : T256{value, value, value, value, value, value, value, value} {
+    explicit T256(value_type value) :
+        T256{value, value, value, value, value, value, value, value} {
     }
 
     template<typename U>
@@ -150,7 +156,6 @@ struct T256 {
         // supported by TRiMD.
         return T128::alignment();
     }
-
 };
 
 template<typename T128>
@@ -225,7 +230,14 @@ inline T256<T128> operator~(const T256<T128>& rhs) {
 
 // *INDENT-OFF*
 template<typename T128>
-inline void transpose(T256<T128>& row0, T256<T128>& row1, T256<T128>& row2, T256<T128>& row3, T256<T128>& row4, T256<T128>& row5, T256<T128>& row6, T256<T128>& row7) {
+inline void transpose(T256<T128>& row0,
+                      T256<T128>& row1,
+                      T256<T128>& row2,
+                      T256<T128>& row3,
+                      T256<T128>& row4,
+                      T256<T128>& row5,
+                      T256<T128>& row6,
+                      T256<T128>& row7) {
     transpose(row0.data1, row1.data1, row2.data1, row3.data1);
     transpose(row0.data2, row1.data2, row2.data2, row3.data2);
     transpose(row4.data1, row5.data1, row6.data1, row7.data1);

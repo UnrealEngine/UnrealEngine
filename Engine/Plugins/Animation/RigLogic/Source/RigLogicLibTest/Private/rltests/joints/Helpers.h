@@ -19,11 +19,10 @@ struct RotationOutputTypeSelector<rl4::PassthroughAdapter> {
     static constexpr rl4::RotationType rotation() {
         return rl4::RotationType::Quaternions;
     }
-
 };
 
 template<typename T>
-struct RotationOutputTypeSelector<rl4::QuaternionsToEulerAngles<T, tdm::rot_seq::xyz> > {
+struct RotationOutputTypeSelector<rl4::QuaternionsToEulerAngles<T, tdm::rot_seq::xyz>> {
     static constexpr std::size_t value() {
         return 1ul;
     }
@@ -31,5 +30,4 @@ struct RotationOutputTypeSelector<rl4::QuaternionsToEulerAngles<T, tdm::rot_seq:
     static constexpr rl4::RotationType rotation() {
         return rl4::RotationType::EulerAngles;
     }
-
 };

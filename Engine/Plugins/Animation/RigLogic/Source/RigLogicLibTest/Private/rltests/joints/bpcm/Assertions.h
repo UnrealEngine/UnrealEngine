@@ -18,23 +18,24 @@ struct CPUJointsEvaluator::Accessor {
     static JointsEvaluator* getQuaternionEvaluator(CPUJointsEvaluator* parent) {
         return parent->quaternionEvaluator.get();
     }
-
 };
 
 namespace bpcm {
 
-template<typename TValue>
-struct Evaluator<TValue>::Accessor {
+struct Evaluator::Accessor {
 
-    static void assertRawDataEqual(const Evaluator<TValue>& result, const Evaluator<TValue>& expected) {
-        ASSERT_EQ(result.storage.values, expected.storage.values);
+    template<typename T>
+    static void assertRawDataEqual(const Evaluator& result, const Evaluator& expected) {
+        ASSERT_EQ(result.storage.values.size<T>(), expected.storage.values.size<T>());
+        ASSERT_ELEMENTS_EQ(result.storage.values.data<T>(), expected.storage.values.data<T>(), expected.storage.values.size<T>());
         ASSERT_EQ(result.storage.inputIndices, expected.storage.inputIndices);
         ASSERT_EQ(result.storage.outputIndices, expected.storage.outputIndices);
         ASSERT_EQ(result.storage.outputRotationIndices, expected.storage.outputRotationIndices);
         ASSERT_EQ(result.storage.outputRotationLODs, expected.storage.outputRotationLODs);
     }
 
-    static void assertJointGroupsEqual(const Evaluator<TValue>& result, const Evaluator<TValue>& expected) {
+    template<typename T>
+    static void assertJointGroupsEqual(const Evaluator& result, const Evaluator& expected) {
         ASSERT_EQ(result.storage.jointGroups.size(), expected.storage.jointGroups.size());
         for (std::size_t jgIdx = 0ul; jgIdx < expected.storage.jointGroups.size(); ++jgIdx) {
             const auto& jointGroup = result.storage.jointGroups[jgIdx];
@@ -51,7 +52,8 @@ struct Evaluator<TValue>::Accessor {
         }
     }
 
-    static void assertLODsEqual(const Evaluator<TValue>& result, const Evaluator<TValue>& expected) {
+    template<typename T>
+    static void assertLODsEqual(const Evaluator& result, const Evaluator& expected) {
         ASSERT_EQ(result.storage.lodRegions.size(), expected.storage.lodRegions.size());
         for (std::size_t lod = 0; lod < expected.storage.lodRegions.size(); ++lod) {
             const auto& lodRegion = result.storage.lodRegions[lod];
@@ -65,7 +67,6 @@ struct Evaluator<TValue>::Accessor {
                       expectedLodRegion.outputLODs.sizePaddedToSecondLastFullBlock);
         }
     }
-
 };
 
 }  // namespace bpcm

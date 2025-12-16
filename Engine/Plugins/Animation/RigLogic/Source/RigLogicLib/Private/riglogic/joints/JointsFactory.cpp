@@ -8,7 +8,7 @@
 #include "riglogic/joints/JointsEvaluator.h"
 #include "riglogic/joints/JointsNullEvaluator.h"
 #include "riglogic/riglogic/Configuration.h"
-#include "riglogic/riglogic/RigMetrics.h"
+#include "riglogic/riglogic/RigMetadata.h"
 
 #include <tdm/Quat.h>
 
@@ -37,9 +37,9 @@ static void scatter(const TSource& source, TDestination& destination, std::size_
 
 static Vector<float> copyNeutralValues(const Configuration& config, const dna::Reader* reader, MemoryResource* memRes) {
     Vector<float> neutralValues{memRes};
-    const auto numAttrsPerJoint = static_cast<std::size_t>(static_cast<std::uint8_t>(config.translationType) +
-                                                           static_cast<std::uint8_t>(config.rotationType) +
-                                                           static_cast<std::uint8_t>(config.scaleType));
+    const auto numAttrsPerJoint =
+        static_cast<std::size_t>(static_cast<std::uint8_t>(config.translationType) +
+                                 static_cast<std::uint8_t>(config.rotationType) + static_cast<std::uint8_t>(config.scaleType));
     neutralValues.resize(reader->getJointCount() * numAttrsPerJoint, 1.0f);
     scatter(reader->getNeutralJointTranslationXs(), neutralValues, numAttrsPerJoint, 0ul);
     scatter(reader->getNeutralJointTranslationYs(), neutralValues, numAttrsPerJoint, 1ul);
@@ -55,13 +55,11 @@ static Vector<float> copyNeutralValues(const Configuration& config, const dna::R
         const auto rotationZs = reader->getNeutralJointRotationZs();
         const auto rotationUnit = reader->getRotationUnit();
         auto toRad = [rotationUnit](float x) {
-                return (rotationUnit == dna::RotationUnit::radians) ? tdm::frad{x} : tdm::frad{tdm::fdeg{x}};
-            };
+            return (rotationUnit == dna::RotationUnit::radians) ? tdm::frad{x} : tdm::frad{tdm::fdeg{x}};
+        };
         for (std::size_t jointIndex = {}; jointIndex < rotationXs.size(); ++jointIndex) {
             const std::size_t absAttrIndexBase = jointIndex * numAttrsPerJoint;
-            const tdm::frad3 euler{toRad(rotationXs[jointIndex]),
-                                   toRad(rotationYs[jointIndex]),
-                                   toRad(rotationZs[jointIndex])};
+            const tdm::frad3 euler{toRad(rotationXs[jointIndex]), toRad(rotationYs[jointIndex]), toRad(rotationZs[jointIndex])};
             const tdm::fquat q{euler, static_cast<tdm::rot_seq>(config.rotationOrder)};
             neutralValues[absAttrIndexBase + 3ul] = q.x;
             neutralValues[absAttrIndexBase + 4ul] = q.y;
@@ -128,7 +126,8 @@ static Matrix<std::uint16_t> copyVariableAttributeIndices(const Configuration& c
     return variableAttributeIndices;
 }
 
-static Matrix<std::uint16_t> copyJointIndices(const Configuration&  /*unused*/, const dna::Reader* reader,
+static Matrix<std::uint16_t> copyJointIndices(const Configuration& /*unused*/,
+                                              const dna::Reader* reader,
                                               MemoryResource* memRes) {
     Matrix<std::uint16_t> jointIndices{memRes};
     jointIndices.resize(reader->getLODCount());
@@ -140,12 +139,13 @@ static Matrix<std::uint16_t> copyJointIndices(const Configuration&  /*unused*/, 
 }
 
 Joints::Pointer JointsFactory::create(const Configuration& config,
+                                      RigMetadata* meta,
                                       const dna::Reader* reader,
                                       Controls* controls,
                                       MemoryResource* memRes) {
     if (!config.loadJoints || (reader->getJointCount() == 0u)) {
         auto evaluator = UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
-        return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), memRes);
+        return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), meta, memRes);
     }
 
     JointBehaviorFilter filter{reader, memRes};
@@ -154,7 +154,7 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
     filter.include(dna::RotationRepresentation::Quaternion);
     filter.include(dna::ScaleRepresentation::Vector);
 
-    auto builder = JointsBuilder::create(config, memRes);
+    auto builder = JointsBuilder::create(config, meta, memRes);
     builder->computeStorageRequirements(filter);
     builder->allocateStorage(filter);
     builder->fillStorage(filter);
@@ -170,16 +170,16 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
                                                        filter.getJointGroupCount());
 }
 
-Joints::Pointer JointsFactory::create(const Configuration& config, const RigMetrics& metrics, MemoryResource* memRes) {
-    if (!config.loadJoints || (metrics.jointAttributeCount == 0u)) {
+Joints::Pointer JointsFactory::create(const Configuration& config, RigMetadata* meta, MemoryResource* memRes) {
+    if (!config.loadJoints || (meta->jointAttributeCount == 0u)) {
         auto evaluator = UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
-        return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), memRes);
+        return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), meta, memRes);
     }
 
-    auto builder = JointsBuilder::create(config, memRes);
-    builder->computeStorageRequirements(metrics);
+    auto builder = JointsBuilder::create(config, meta, memRes);
+    builder->computeStorageRequirements();
     auto evaluator = builder->build();
-    return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), memRes);
+    return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator), meta, memRes);
 }
 
 }  // namespace rl4

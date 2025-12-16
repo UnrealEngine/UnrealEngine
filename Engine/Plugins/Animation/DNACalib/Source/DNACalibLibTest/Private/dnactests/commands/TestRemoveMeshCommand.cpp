@@ -13,18 +13,17 @@
 namespace {
 
 class RemoveMeshCommandTest : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            MeshDNAReader fixtures;
-            output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
-        }
+protected:
+    void SetUp() override {
+        MeshDNAReader fixtures;
+        output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
+    }
 
-        void TearDown() override {
-        }
+    void TearDown() override {
+    }
 
-    protected:
-        dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader> > output;
-
+protected:
+    dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader>> output;
 };
 
 }  // namespace

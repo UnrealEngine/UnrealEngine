@@ -19,8 +19,7 @@
 
 namespace {
 
-class BlendShapesTest : public ::testing::TestWithParam<std::uint16_t> {
-};
+class BlendShapesTest : public ::testing::TestWithParam<std::uint16_t> {};
 
 }  // namespace
 
@@ -32,11 +31,8 @@ TEST_P(BlendShapesTest, Calculate) {
 
     pma::AlignedMemoryResource amr;
 
-    auto inputInstanceFactory = ControlsFactory::getInstanceFactory(0,
-                                                                    static_cast<std::uint16_t>(blendShapeInputs.size()),
-                                                                    0,
-                                                                    0,
-                                                                    0);
+    auto inputInstanceFactory =
+        ControlsFactory::getInstanceFactory(0, static_cast<std::uint16_t>(blendShapeInputs.size()), 0, 0, 0);
     rl4::Vector<rl4::ControlInitializer> initialValues;
     auto inputInstance = inputInstanceFactory(initialValues, &amr);
     auto inputBuffer = inputInstance->getInputBuffer();

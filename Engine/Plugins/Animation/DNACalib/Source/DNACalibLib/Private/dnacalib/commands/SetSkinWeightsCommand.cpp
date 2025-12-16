@@ -10,49 +10,51 @@
 namespace dnac {
 
 class SetSkinWeightsCommand::Impl : public CommandImplBase<Impl> {
-    private:
-        using Super = CommandImplBase<Impl>;
+private:
+    using Super = CommandImplBase<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) :
-            Super{memRes_},
-            weights{memRes_},
-            jointIndices{memRes_},
-            meshIndex{},
-            vertexIndex{} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_},
+        weights{memRes_},
+        jointIndices{memRes_},
+        meshIndex{},
+        vertexIndex{} {
+    }
 
-        void setMeshIndex(std::uint16_t meshIndex_) {
-            meshIndex = meshIndex_;
-        }
+    void setMeshIndex(std::uint16_t meshIndex_) {
+        meshIndex = meshIndex_;
+    }
 
-        void setVertexIndex(std::uint32_t vertexIndex_) {
-            vertexIndex = vertexIndex_;
-        }
+    void setVertexIndex(std::uint32_t vertexIndex_) {
+        vertexIndex = vertexIndex_;
+    }
 
-        void setWeights(ConstArrayView<float> weights_) {
-            weights.assign(weights_.begin(), weights_.end());
-        }
+    void setWeights(ConstArrayView<float> weights_) {
+        weights.assign(weights_.begin(), weights_.end());
+    }
 
-        void setJointIndices(ConstArrayView<std::uint16_t> jointIndices_) {
-            jointIndices.assign(jointIndices_.begin(), jointIndices_.end());
-        }
+    void setJointIndices(ConstArrayView<std::uint16_t> jointIndices_) {
+        jointIndices.assign(jointIndices_.begin(), jointIndices_.end());
+    }
 
-        void run(DNACalibDNAReaderImpl* output) {
-            output->setSkinWeightsValues(meshIndex, vertexIndex, weights.data(), static_cast<std::uint16_t>(weights.size()));
-            output->setSkinWeightsJointIndices(meshIndex, vertexIndex, jointIndices.data(),
-                                               static_cast<std::uint16_t>(jointIndices.size()));
-        }
+    void run(DNACalibDNAReaderImpl* output) {
+        output->setSkinWeightsValues(meshIndex, vertexIndex, weights.data(), static_cast<std::uint16_t>(weights.size()));
+        output->setSkinWeightsJointIndices(meshIndex,
+                                           vertexIndex,
+                                           jointIndices.data(),
+                                           static_cast<std::uint16_t>(jointIndices.size()));
+    }
 
-    private:
-        Vector<float> weights;
-        Vector<std::uint16_t> jointIndices;
-        std::uint16_t meshIndex;
-        std::uint32_t vertexIndex;
-
+private:
+    Vector<float> weights;
+    Vector<std::uint16_t> jointIndices;
+    std::uint16_t meshIndex;
+    std::uint32_t vertexIndex;
 };
 
-SetSkinWeightsCommand::SetSkinWeightsCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+SetSkinWeightsCommand::SetSkinWeightsCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 SetSkinWeightsCommand::SetSkinWeightsCommand(std::uint16_t meshIndex,

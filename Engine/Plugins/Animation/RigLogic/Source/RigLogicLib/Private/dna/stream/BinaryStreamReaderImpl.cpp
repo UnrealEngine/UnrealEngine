@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#ifdef _MSC_VER
+    #pragma warning(disable : 4503)
+#endif
+
 #include "dna/stream/BinaryStreamReaderImpl.h"
 
 #include "dna/TypeDefs.h"
@@ -89,8 +93,7 @@ bool BinaryStreamReaderImpl::isLODConstrained() const {
 }
 
 void BinaryStreamReaderImpl::unload(DataLayer layer) {
-    if ((layer == DataLayer::All) ||
-        (layer == DataLayer::Descriptor)) {
+    if ((layer == DataLayer::All) || (layer == DataLayer::Descriptor)) {
         dna = DNA{dna.layers.unknownPolicy, dna.layers.upgradePolicy, memRes};
     } else if (layer == DataLayer::TwistSwingBehavior) {
         dna.unloadTwistSwingBehavior();

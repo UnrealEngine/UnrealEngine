@@ -72,6 +72,16 @@ enum class EScaleRepresentation : uint8
 	Vector
 };
 
+UENUM(BlueprintType)
+enum class EMachineLearnedBehaviorOperationType : uint8
+{
+	Unspecified,
+	Gather,
+	Scatter,
+	MLP,
+	Average
+};
+
 /*
 UENUM(BlueprintType)
 enum class ERBFSolverType : uint8

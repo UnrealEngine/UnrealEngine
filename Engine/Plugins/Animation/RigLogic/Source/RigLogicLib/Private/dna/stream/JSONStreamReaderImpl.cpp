@@ -2,24 +2,28 @@
 
 #ifdef DNA_BUILD_WITH_JSON_SUPPORT
 
-#include "dna/stream/JSONStreamReaderImpl.h"
+    #ifdef _MSC_VER
+        #pragma warning(disable : 4503)
+    #endif
 
-#include "dna/TypeDefs.h"
-#include "dna/types/Limits.h"
+    #include "dna/stream/JSONStreamReaderImpl.h"
 
-#include <status/Provider.h>
-#include <trio/utils/StreamScope.h>
+    #include "dna/TypeDefs.h"
+    #include "dna/types/Limits.h"
 
-#ifdef _MSC_VER
-    #pragma warning(push)
-    #pragma warning(disable : 4365 4987)
-#endif
-#include <cstddef>
-#include <limits>
-#include <tuple>
-#ifdef _MSC_VER
-    #pragma warning(pop)
-#endif
+    #include <status/Provider.h>
+    #include <trio/utils/StreamScope.h>
+
+    #ifdef _MSC_VER
+        #pragma warning(push)
+        #pragma warning(disable : 4365 4987)
+    #endif
+    #include <cstddef>
+    #include <limits>
+    #include <tuple>
+    #ifdef _MSC_VER
+        #pragma warning(pop)
+    #endif
 
 namespace dna {
 
@@ -45,8 +49,7 @@ JSONStreamReaderImpl::JSONStreamReaderImpl(BoundedIOStream* stream_, MemoryResou
 }
 
 void JSONStreamReaderImpl::unload(DataLayer layer) {
-    if ((layer == DataLayer::All) ||
-        (layer == DataLayer::Descriptor)) {
+    if ((layer == DataLayer::All) || (layer == DataLayer::Descriptor)) {
         dna = DNA{dna.layers.unknownPolicy, dna.layers.upgradePolicy, memRes};
     } else if (layer == DataLayer::TwistSwingBehavior) {
         dna.unloadTwistSwingBehavior();

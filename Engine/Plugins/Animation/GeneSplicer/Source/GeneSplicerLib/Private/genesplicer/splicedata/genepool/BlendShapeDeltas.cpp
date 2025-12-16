@@ -9,49 +9,49 @@ namespace gs4 {
 
 template<std::uint16_t BlockSize>
 class BlendShapeBlockFactory {
-    public:
-        BlendShapeBlockFactory(const Reader* dna, std::uint16_t meshIndex, std::uint16_t blendShapeIndex) :
-            xs{dna->getBlendShapeTargetDeltaXs(meshIndex, blendShapeIndex)},
-            ys{dna->getBlendShapeTargetDeltaYs(meshIndex, blendShapeIndex)},
-            zs{dna->getBlendShapeTargetDeltaZs(meshIndex, blendShapeIndex)},
-            indices{dna->getBlendShapeTargetVertexIndices(meshIndex, blendShapeIndex)},
-            i{} {
-        }
+public:
+    BlendShapeBlockFactory(const Reader* dna, std::uint16_t meshIndex, std::uint16_t blendShapeIndex) :
+        xs{dna->getBlendShapeTargetDeltaXs(meshIndex, blendShapeIndex)},
+        ys{dna->getBlendShapeTargetDeltaYs(meshIndex, blendShapeIndex)},
+        zs{dna->getBlendShapeTargetDeltaZs(meshIndex, blendShapeIndex)},
+        indices{dna->getBlendShapeTargetVertexIndices(meshIndex, blendShapeIndex)},
+        i{} {
+    }
 
-        std::uint32_t vertexIndex() {
-            if (i < indices.size()) {
-                return indices[i];
-            }
-            return std::numeric_limits<std::uint32_t>::max();
+    std::uint32_t vertexIndex() {
+        if (i < indices.size()) {
+            return indices[i];
         }
+        return std::numeric_limits<std::uint32_t>::max();
+    }
 
-        void advanceTo(std::uint32_t targetIndex) {
-            while (vertexIndex() < targetIndex) {
-                ++i;
-            }
+    void advanceTo(std::uint32_t targetIndex) {
+        while (vertexIndex() < targetIndex) {
+            ++i;
         }
+    }
 
-        XYZBlock<BlockSize> makeBlock() {
-            XYZBlock<BlockSize> block{};
-            const std::uint32_t blockIndex = vertexIndex() / BlockSize;
-            const std::uint32_t minVtxIndex = blockIndex * BlockSize;
-            const std::uint32_t maxVtxIndex = (blockIndex + 1u) * BlockSize;
-            while (i < indices.size() && indices[i] < maxVtxIndex && indices[i] >= minVtxIndex) {
-                const std::uint32_t j = indices[i] - minVtxIndex;
-                block.Xs[j] = xs[i];
-                block.Ys[j] = ys[i];
-                block.Zs[j] = zs[i];
-                i++;
-            }
-            return block;
+    XYZBlock<BlockSize> makeBlock() {
+        XYZBlock<BlockSize> block{};
+        const std::uint32_t blockIndex = vertexIndex() / BlockSize;
+        const std::uint32_t minVtxIndex = blockIndex * BlockSize;
+        const std::uint32_t maxVtxIndex = (blockIndex + 1u) * BlockSize;
+        while (i < indices.size() && indices[i] < maxVtxIndex && indices[i] >= minVtxIndex) {
+            const std::uint32_t j = indices[i] - minVtxIndex;
+            block.Xs[j] = xs[i];
+            block.Ys[j] = ys[i];
+            block.Zs[j] = zs[i];
+            i++;
         }
+        return block;
+    }
 
-    private:
-        ConstArrayView<float> xs;
-        ConstArrayView<float> ys;
-        ConstArrayView<float> zs;
-        ConstArrayView<std::uint32_t> indices;
-        std::uint32_t i;
+private:
+    ConstArrayView<float> xs;
+    ConstArrayView<float> ys;
+    ConstArrayView<float> zs;
+    ConstArrayView<std::uint32_t> indices;
+    std::uint32_t i;
 };
 
 template<std::uint16_t BlockSize>
@@ -93,7 +93,7 @@ BlendShapeDeltas<BlockSize> BlendShapeDeltasFactory<BlockSize>::operator()(const
         for (std::uint16_t bsIdx = 0; bsIdx < bsCount; bsIdx++) {
             deltas.bucketOffsets[meshIdx][bsIdx] = deltas.archBlocks.size();
             BlendShapeBlockFactory<BlockSize> archBlendShapeBlockFactory{deltaArchetype, meshIdx, bsIdx};
-            Vector<BlendShapeBlockFactory<BlockSize> > dnaBlendShapeBlockFactories{memRes};
+            Vector<BlendShapeBlockFactory<BlockSize>> dnaBlendShapeBlockFactories{memRes};
             dnaBlendShapeBlockFactories.reserve(dnaCount);
             for (std::size_t dnaIdx = 0; dnaIdx < dnaCount; dnaIdx++) {
                 dnaBlendShapeBlockFactories.emplace_back(dnas[dnaIdx], meshIdx, bsIdx);
@@ -138,4 +138,4 @@ BlendShapeDeltas<BlockSize> BlendShapeDeltasFactory<BlockSize>::operator()(const
 
 template struct BlendShapeDeltasFactory<4u>;
 
-}  // gs4
+}  // namespace gs4

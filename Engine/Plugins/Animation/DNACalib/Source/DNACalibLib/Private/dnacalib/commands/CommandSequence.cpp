@@ -8,42 +8,42 @@
 namespace dnac {
 
 class CommandSequence::Impl : public CommandImplBase<Impl> {
-    private:
-        using Super = CommandImplBase<Impl>;
+private:
+    using Super = CommandImplBase<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) :
-            Super{memRes_},
-            commands{memRes_} {
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_},
+        commands{memRes_} {
+    }
+
+    void run(DNACalibDNAReader* output) {
+        for (auto& cmd : commands) {
+            cmd->run(output);
         }
+    }
 
-        void run(DNACalibDNAReader* output) {
-            for (auto& cmd : commands) {
-                cmd->run(output);
-            }
+    void add(Command* command) {
+        commands.push_back(command);
+    }
+
+    void remove(Command* command) {
+        auto it = std::find(commands.begin(), commands.end(), command);
+        if (it != commands.end()) {
+            commands.erase(it);
         }
+    }
 
-        void add(Command* command) {
-            commands.push_back(command);
-        }
+    bool contains(Command* command) const {
+        return (std::find(commands.begin(), commands.end(), command) != commands.end());
+    }
 
-        void remove(Command* command) {
-            auto it = std::find(commands.begin(), commands.end(), command);
-            if (it != commands.end()) {
-                commands.erase(it);
-            }
-        }
+    std::size_t size() const {
+        return commands.size();
+    }
 
-        bool contains(Command* command) const {
-            return (std::find(commands.begin(), commands.end(), command) != commands.end());
-        }
-
-        std::size_t size() const {
-            return commands.size();
-        }
-
-    private:
-        Vector<Command*> commands;
+private:
+    Vector<Command*> commands;
 };
 
 CommandSequence::CommandSequence(MemoryResource* memRes) :

@@ -11,11 +11,11 @@
 namespace trio {
 
 #if defined(TRIO_WINDOWS_FILE_MAPPING_AVAILABLE)
-    using MemoryMappedFileStreamImpl = MemoryMappedFileStreamWindows;
+using MemoryMappedFileStreamImpl = MemoryMappedFileStreamWindows;
 #elif defined(TRIO_MMAP_AVAILABLE)
-    using MemoryMappedFileStreamImpl = MemoryMappedFileStreamUnix;
+using MemoryMappedFileStreamImpl = MemoryMappedFileStreamUnix;
 #else
-    using MemoryMappedFileStreamImpl = MemoryMappedFileStreamFallback;
+using MemoryMappedFileStreamImpl = MemoryMappedFileStreamFallback;
 #endif
 
 MemoryMappedFileStream* MemoryMappedFileStream::create(const char* path, AccessMode accessMode, MemoryResource* memRes) {

@@ -5,9 +5,9 @@
 // *INDENT-OFF*
 #ifdef DNA_BUILD_WITH_JSON_SUPPORT
 
-#include "dnatests/Defs.h"
+    #include "dnatests/Defs.h"
 
-#include <pma/TypeDefs.h>
+    #include <pma/TypeDefs.h>
 
 namespace dna {
 

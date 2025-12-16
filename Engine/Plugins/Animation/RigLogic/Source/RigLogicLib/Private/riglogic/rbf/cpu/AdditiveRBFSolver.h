@@ -7,12 +7,12 @@
 namespace rl4 {
 
 class AdditiveRBFSolver : public RBFSolver {
-    public:
-        explicit AdditiveRBFSolver(MemoryResource* memRes);
-        AdditiveRBFSolver(const RBFSolverRecipe& recipe, MemoryResource* memRes);
+public:
+    explicit AdditiveRBFSolver(MemoryResource* memRes);
+    AdditiveRBFSolver(const RBFSolverRecipe& recipe, MemoryResource* memRes);
 
-        RBFSolverType getSolverType() const override;
-        void solve(ArrayView<float> input, ArrayView<float> intermediateWeights, ArrayView<float> outputWeights) const override;
+    RBFSolverType getSolverType() const override;
+    void solve(ArrayView<float> input, ArrayView<float> intermediateWeights, ArrayView<float> outputWeights) const override;
 };
 
 }  // namespace rl4

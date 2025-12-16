@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include <dna/DataLayer.h>
 #include <dna/BinaryStreamReader.h>
 #include <dna/BinaryStreamWriter.h>
+#include <dna/DataLayer.h>
 #include <dna/StreamReader.h>
 #include <dna/StreamWriter.h>
 #include <dna/types/Aliases.h>
@@ -23,21 +23,21 @@
 
 namespace dnac {
 
-using sc::Status;
-using trio::BoundedIOStream;
-using trio::FileStream;
-using trio::MemoryMappedFileStream;
-using trio::MemoryStream;
-using dna::DataLayer;
 using dna::BinaryStreamReader;
 using dna::BinaryStreamWriter;
+using dna::DataLayer;
 using dna::RotationUnit;
 using dna::StreamReader;
 using dna::StreamWriter;
 using dna::StringView;
 using dna::TranslationUnit;
-using dna::Vector3;
 using dna::UnknownLayerPolicy;
+using dna::Vector3;
+using sc::Status;
+using trio::BoundedIOStream;
+using trio::FileStream;
+using trio::MemoryMappedFileStream;
+using trio::MemoryStream;
 
 template<typename T>
 using ArrayView = dna::ArrayView<T>;

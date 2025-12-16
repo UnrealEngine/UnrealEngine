@@ -10,15 +10,14 @@
 namespace sc {
 
 class StatusStorage {
-    public:
-        static void set(StatusCode status);
-        static void reset();
-        static StatusCode get();
-        static bool isOk();
-        static constexpr std::size_t bufferSize();
-        static HookFunction getHook();
-        static void setHook(HookFunction hook);
-
+public:
+    static void set(StatusCode status);
+    static void reset();
+    static StatusCode get();
+    static bool isOk();
+    static constexpr std::size_t bufferSize();
+    static HookFunction getHook();
+    static void setHook(HookFunction hook);
 };
 
 }  // namespace sc

@@ -9,17 +9,16 @@
 namespace raf {
 
 class RegionAffiliationJSONStreamWriterImpl : public WriterImpl<RegionAffiliationJSONStreamWriter> {
-    public:
-        RegionAffiliationJSONStreamWriterImpl(BoundedIOStream* stream_, std::uint32_t indentWidth_, MemoryResource* memRes_);
+public:
+    RegionAffiliationJSONStreamWriterImpl(BoundedIOStream* stream_, std::uint32_t indentWidth_, MemoryResource* memRes_);
 
-        void write() override;
+    void write() override;
 
-    private:
-        static sc::StatusProvider status;
+private:
+    static sc::StatusProvider status;
 
-        BoundedIOStream* stream;
-        std::uint32_t indentWidth;
-
+    BoundedIOStream* stream;
+    std::uint32_t indentWidth;
 };
 
 }  // namespace raf

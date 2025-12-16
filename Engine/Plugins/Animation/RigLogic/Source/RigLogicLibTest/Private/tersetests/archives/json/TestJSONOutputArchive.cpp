@@ -27,15 +27,14 @@ TEST(JSONOutputArchiveTest, OutputPrimitiveStruct) {
     archive << source;
     archive.sync();
 
-    const char* expected =
-        "{\n"
-        "    \"a\": 127,\n"
-        "    \"b\": 255,\n"
-        "    \"c\": 32767,\n"
-        "    \"d\": 65535,\n"
-        "    \"e\": 2147483647,\n"
-        "    \"f\": 4294967295\n"
-        "}";
+    const char* expected = "{\n"
+                           "    \"a\": 127,\n"
+                           "    \"b\": 255,\n"
+                           "    \"c\": 32767,\n"
+                           "    \"d\": 65535,\n"
+                           "    \"e\": 2147483647,\n"
+                           "    \"f\": 4294967295\n"
+                           "}";
     const std::size_t expectedSize = std::strlen(expected);
 
     ASSERT_EQ(stream.size(), expectedSize);
@@ -58,7 +57,7 @@ TEST(JSONOutputArchiveTest, OutputVectorOfPrimitives) {
 }
 
 TEST(JSONOutputArchiveTest, OutputBlob) {
-    terse::Blob<char, pma::PolyAllocator<char> > source;
+    terse::Blob<char, pma::PolyAllocator<char>> source;
     source.setSize(5ul);
     std::memcpy(source.data(), "\x1\x2\x3\x4\xFF", source.size());
 
@@ -98,31 +97,30 @@ TEST(JSONOutputArchiveTest, OutputVectorOfStructs) {
     archive << source;
     archive.sync();
 
-    const char* expected =
-        "["
-        "{\n"
-        "    \"a\": 127,\n"
-        "    \"b\": 255,\n"
-        "    \"c\": 32767,\n"
-        "    \"d\": 65535,\n"
-        "    \"e\": 2147483647,\n"
-        "    \"f\": 4294967295\n"
-        "}, {\n"
-        "    \"a\": 127,\n"
-        "    \"b\": 255,\n"
-        "    \"c\": 32767,\n"
-        "    \"d\": 65535,\n"
-        "    \"e\": 2147483647,\n"
-        "    \"f\": 4294967295\n"
-        "}, {\n"
-        "    \"a\": 127,\n"
-        "    \"b\": 255,\n"
-        "    \"c\": 32767,\n"
-        "    \"d\": 65535,\n"
-        "    \"e\": 2147483647,\n"
-        "    \"f\": 4294967295\n"
-        "}"
-        "]";
+    const char* expected = "["
+                           "{\n"
+                           "    \"a\": 127,\n"
+                           "    \"b\": 255,\n"
+                           "    \"c\": 32767,\n"
+                           "    \"d\": 65535,\n"
+                           "    \"e\": 2147483647,\n"
+                           "    \"f\": 4294967295\n"
+                           "}, {\n"
+                           "    \"a\": 127,\n"
+                           "    \"b\": 255,\n"
+                           "    \"c\": 32767,\n"
+                           "    \"d\": 65535,\n"
+                           "    \"e\": 2147483647,\n"
+                           "    \"f\": 4294967295\n"
+                           "}, {\n"
+                           "    \"a\": 127,\n"
+                           "    \"b\": 255,\n"
+                           "    \"c\": 32767,\n"
+                           "    \"d\": 65535,\n"
+                           "    \"e\": 2147483647,\n"
+                           "    \"f\": 4294967295\n"
+                           "}"
+                           "]";
     const std::size_t expectedSize = std::strlen(expected);
 
     ASSERT_EQ(stream.size(), expectedSize);
@@ -138,29 +136,28 @@ TEST(JSONOutputArchiveTest, OutputNestedStructs) {
     archive << source;
     archive.sync();
 
-    const char* expected =
-        "{\n"
-        "    \"first\": {\n"
-        "        \"a\": 127,\n"
-        "        \"b\": 255,\n"
-        "        \"c\": 32767,\n"
-        "        \"d\": 65535,\n"
-        "        \"e\": 2147483647,\n"
-        "        \"f\": 4294967295\n"
-        "    },\n"
-        "    \"another\": {\n"
-        "        \"a\": 127,\n"
-        "        \"b\": 255,\n"
-        "        \"c\": 32767,\n"
-        "        \"d\": 65535,\n"
-        "        \"e\": 2147483647,\n"
-        "        \"f\": 4294967295\n"
-        "    },\n"
-        "    \"array\": [10, 20, 30],\n"
-        "    \"array_in_struct\": {\n"
-        "        \"nested array in struct\": [-20, -1, 0, 1, 20]\n"
-        "    }\n"
-        "}";
+    const char* expected = "{\n"
+                           "    \"first\": {\n"
+                           "        \"a\": 127,\n"
+                           "        \"b\": 255,\n"
+                           "        \"c\": 32767,\n"
+                           "        \"d\": 65535,\n"
+                           "        \"e\": 2147483647,\n"
+                           "        \"f\": 4294967295\n"
+                           "    },\n"
+                           "    \"another\": {\n"
+                           "        \"a\": 127,\n"
+                           "        \"b\": 255,\n"
+                           "        \"c\": 32767,\n"
+                           "        \"d\": 65535,\n"
+                           "        \"e\": 2147483647,\n"
+                           "        \"f\": 4294967295\n"
+                           "    },\n"
+                           "    \"array\": [10, 20, 30],\n"
+                           "    \"array_in_struct\": {\n"
+                           "        \"nested array in struct\": [-20, -1, 0, 1, 20]\n"
+                           "    }\n"
+                           "}";
 
     const std::size_t expectedSize = std::strlen(expected);
     ASSERT_EQ(stream.size(), expectedSize);
@@ -190,11 +187,10 @@ TEST(JSONOutputArchiveTest, TransparentStruct) {
     archive << source;
     archive.sync();
 
-    const char* expected =
-        "{\n"
-        "    \"a\": 10,\n"
-        "    \"b\": 20\n"
-        "}";
+    const char* expected = "{\n"
+                           "    \"a\": 10,\n"
+                           "    \"b\": 20\n"
+                           "}";
     const std::size_t expectedSize = std::strlen(expected);
 
     ASSERT_EQ(stream.size(), expectedSize);

@@ -11,8 +11,8 @@
 
 namespace gs4 {
 
-SpliceWeights::SpliceWeights(std::uint16_t dnaCount, std::uint16_t regionCount, MemoryResource* memRes)
-    : weights{dnaCount, regionCount, memRes} {
+SpliceWeights::SpliceWeights(std::uint16_t dnaCount, std::uint16_t regionCount, MemoryResource* memRes) :
+    weights{dnaCount, regionCount, memRes} {
 }
 
 ConstArrayView<float> SpliceWeights::get(std::uint16_t dnaIndex) const {

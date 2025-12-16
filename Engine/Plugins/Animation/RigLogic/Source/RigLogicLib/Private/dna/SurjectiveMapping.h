@@ -18,84 +18,81 @@ namespace dna {
 
 template<typename TFrom, typename TTo = TFrom>
 struct SurjectiveMapping {
-    public:
-        struct Pair {
-            TFrom from;
-            TTo to;
-        };
+public:
+    struct Pair {
+        TFrom from;
+        TTo to;
+    };
 
-    public:
-        explicit SurjectiveMapping(MemoryResource* memRes) :
-            from{memRes},
-            to{memRes} {
+public:
+    explicit SurjectiveMapping(MemoryResource* memRes) :
+        from{memRes},
+        to{memRes} {
+    }
+
+    Pair get(std::size_t index) const {
+        assert(index < size());
+        return {from[index], to[index]};
+    }
+
+    void add(TFrom from_, TTo to_) {
+        from.push_back(from_);
+        to.push_back(to_);
+    }
+
+    void set(std::size_t index, TFrom from_, TTo to_) {
+        if (index >= size()) {
+            from.resize(index + 1ul);
+            to.resize(index + 1ul);
         }
+        from[index] = from_;
+        to[index] = to_;
+    }
 
-        Pair get(std::size_t index) const {
-            assert(index < size());
-            return {from[index], to[index]};
-        }
+    void removeIf(std::function<bool(const TFrom&, const TTo&)> predicate) {
+        assert(from.size() == to.size());
 
-        void add(TFrom from_, TTo to_) {
-            from.push_back(from_);
-            to.push_back(to_);
-        }
+        auto itFrom = from.begin();
+        auto itTo = to.begin();
 
-        void set(std::size_t index, TFrom from_, TTo to_) {
-            if (index >= size()) {
-                from.resize(index + 1ul);
-                to.resize(index + 1ul);
+        while (itFrom != from.end()) {
+            if (predicate(*itFrom, *itTo)) {
+                itFrom = from.erase(itFrom);
+                itTo = to.erase(itTo);
+            } else {
+                ++itFrom;
+                ++itTo;
             }
-            from[index] = from_;
-            to[index] = to_;
         }
+    }
 
-        void removeIf(std::function<bool(const TFrom&, const TTo&)> predicate) {
-            assert(from.size() == to.size());
+    void updateFrom(const UnorderedMap<TFrom, TFrom>& mapping) {
+        update(from, mapping);
+    }
 
-            auto itFrom = from.begin();
-            auto itTo = to.begin();
+    void updateTo(const UnorderedMap<TTo, TTo>& mapping) {
+        update(to, mapping);
+    }
 
-            while (itFrom != from.end()) {
-                if (predicate(*itFrom, *itTo)) {
-                    itFrom = from.erase(itFrom);
-                    itTo = to.erase(itTo);
-                } else {
-                    ++itFrom;
-                    ++itTo;
-                }
-            }
-        }
+    std::size_t size() const {
+        assert(from.size() == to.size());
+        return from.size();
+    }
 
-        void updateFrom(const UnorderedMap<TFrom, TFrom>& mapping) {
-            update(from, mapping);
-        }
+    void clear() {
+        from.clear();
+        to.clear();
+    }
 
-        void updateTo(const UnorderedMap<TTo, TTo>& mapping) {
-            update(to, mapping);
-        }
+private:
+    template<typename U>
+    void update(Vector<U>& target, const UnorderedMap<U, U>& mapping) {
+        std::transform(target.begin(), target.end(), target.begin(), [&mapping](U oldValue) { return mapping.at(oldValue); });
+    }
 
-        std::size_t size() const {
-            assert(from.size() == to.size());
-            return from.size();
-        }
-
-        void clear() {
-            from.clear();
-            to.clear();
-        }
-
-    private:
-        template<typename U>
-        void update(Vector<U>& target, const UnorderedMap<U, U>& mapping) {
-            std::transform(target.begin(), target.end(), target.begin(), [&mapping](U oldValue) {
-                return mapping.at(oldValue);
-            });
-        }
-
-    protected:
-        Vector<TFrom> from;
-        Vector<TTo> to;
-
+protected:
+    Vector<TFrom> from;
+    Vector<TTo> to;
 };
 
 }  // namespace dna

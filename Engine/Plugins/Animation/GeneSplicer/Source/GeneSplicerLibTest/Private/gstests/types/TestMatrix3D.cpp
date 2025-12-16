@@ -16,10 +16,9 @@
 
 namespace gs4 {
 
-
 class TestMatrix3D : public ::testing::Test {
-    protected:
-        AlignedMemoryResource memRes;
+protected:
+    AlignedMemoryResource memRes;
 };
 
 TEST_F(TestMatrix3D, Constructor0) {
@@ -104,7 +103,6 @@ TEST_F(TestMatrix3D, CopyAssignment) {
 
     ASSERT_ELEMENTS_EQ(expectedMatrix.data(), matrix.data(), expectedSize);
 }
-
 
 TEST_F(TestMatrix3D, AccessOperator) {
     std::size_t expectedZCount = 4u;

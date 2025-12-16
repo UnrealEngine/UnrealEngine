@@ -34,10 +34,9 @@ struct OutputIndexSplicer {
                        const TiledMatrix2D<16>& outputIndicesValueBlocks,
                        std::uint8_t vBlockRemainder,
                        std::uint8_t jointOffset,
-                       ConstArrayView<VBlock<16u> > blockWeights,
+                       ConstArrayView<VBlock<16u>> blockWeights,
                        float* dest,
-                       float scale =
-                       1.0f) {
+                       float scale = 1.0f) {
         using TF256 = typename GetTF256<CT>::type;
         static constexpr auto blockSize = 16u;
         auto vBlockCount = static_cast<std::uint16_t>(outputIndicesValueBlocks.rowCount());
@@ -72,7 +71,6 @@ struct OutputIndexSplicer {
             }
         }
     }
-
 };
 
 template<>
@@ -81,10 +79,9 @@ struct OutputIndexSplicer<CalculationType::SSE> {
                        const TiledMatrix2D<16>& outputIndicesValueBlocks,
                        std::uint8_t vBlockRemainder,
                        std::uint8_t jointOffset,
-                       ConstArrayView<VBlock<16u> > blockWeights,
+                       ConstArrayView<VBlock<16u>> blockWeights,
                        float* dest,
-                       float scale =
-                       1.0f) {
+                       float scale = 1.0f) {
         using TF128 = typename GetTF128<CalculationType::SSE>::type;
         static constexpr auto blockSize = 16u;
         const auto vBlockCount = static_cast<std::uint16_t>(outputIndicesValueBlocks.rowCount());
@@ -127,7 +124,6 @@ struct OutputIndexSplicer<CalculationType::SSE> {
             }
         }
     }
-
 };
 
 }  // namespace
@@ -178,7 +174,7 @@ void JointBehaviorSplicer<CT>::splice(const SpliceDataInterface* spliceData, Gen
             auto& resultingJointGroup = resultingJointGroups[jntGroupIdx];
 
             const auto inputCount = resultingJointGroup.inputIndices.size();
-            auto vBlockRemainder = static_cast<uint8_t>(inputCount %  blockSize);
+            auto vBlockRemainder = static_cast<uint8_t>(inputCount % blockSize);
 
             auto dest = resultingJointGroup.values.data();
 

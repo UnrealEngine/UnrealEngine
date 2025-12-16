@@ -2,15 +2,15 @@
 
 #include "genesplicer/splicedata/rawgenes/RawGenes.h"
 
+#include "genesplicer/TypeDefs.h"
 #include "genesplicer/dna/Aliases.h"
 #include "genesplicer/neutraljointsplicer/JointAttribute.h"
 #include "genesplicer/splicedata/GenePool.h"
 #include "genesplicer/splicedata/genepool/GenePoolInterface.h"
 #include "genesplicer/splicedata/rawgenes/RawGenesUtils.h"
-#include "genesplicer/TypeDefs.h"
 #include "genesplicer/types/Aliases.h"
-#include "genesplicer/types/PImplExtractor.h"
 #include "genesplicer/types/BlockStorage.h"
+#include "genesplicer/types/PImplExtractor.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
 
 #ifdef _MSC_VER
@@ -91,7 +91,7 @@ ConstArrayView<RawJointGroup> RawGenes::getJointGroups() const {
     return jointBehavior.getJointGroups();
 }
 
-ConstArrayView<Vector<RawVertexSkinWeights> > RawGenes::getSkinWeights() const {
+ConstArrayView<Vector<RawVertexSkinWeights>> RawGenes::getSkinWeights() const {
     return {skinWeights.data(), skinWeights.size()};
 }
 

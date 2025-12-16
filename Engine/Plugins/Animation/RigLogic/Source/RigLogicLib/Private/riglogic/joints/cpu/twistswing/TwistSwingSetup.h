@@ -38,7 +38,6 @@ struct TwistSwingSetup {
         archive(swingOutputIndices);
         archive(swingInputIndices);
     }
-
 };
 
 }  // namespace rl4

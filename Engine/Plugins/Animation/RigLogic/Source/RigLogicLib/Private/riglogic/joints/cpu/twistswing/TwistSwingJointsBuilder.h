@@ -5,9 +5,11 @@
 #include "riglogic/TypeDefs.h"
 #include "riglogic/joints/JointBehaviorFilter.h"
 #include "riglogic/joints/JointsBuilder.h"
+#include "riglogic/joints/JointsNullEvaluator.h"
 #include "riglogic/joints/cpu/quaternions/RotationAdapters.h"
 #include "riglogic/joints/cpu/twistswing/TwistSwingJointsEvaluator.h"
 #include "riglogic/riglogic/Configuration.h"
+#include "riglogic/riglogic/RigMetadata.h"
 #include "riglogic/utils/Extd.h"
 
 namespace rl4 {
@@ -18,51 +20,54 @@ static bool containersEqual(const TContainer& lhs, const UContainer& rhs) {
         return false;
     }
 
-    #if __cplusplus >= 201402L || (defined(_MSC_VER) && _MSC_VER >= 1900)
-        return std::equal(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
-    #else
-        return std::equal(lhs.begin(), lhs.end(), rhs.begin());
-    #endif
+#if __cplusplus >= 201402L || (defined(_MSC_VER) && _MSC_VER >= 1900)
+    return std::equal(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
+#else
+    return std::equal(lhs.begin(), lhs.end(), rhs.begin());
+#endif
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
 class TwistSwingJointsBuilder : public JointsBuilder {
-    public:
-        TwistSwingJointsBuilder(const Configuration& config_, MemoryResource* memRes_);
+public:
+    TwistSwingJointsBuilder(const Configuration& config_, RigMetadata* meta_, MemoryResource* memRes_);
 
-        void computeStorageRequirements(const RigMetrics& source) override;
-        void computeStorageRequirements(const JointBehaviorFilter& source) override;
-        void allocateStorage(const JointBehaviorFilter& source) override;
-        void fillStorage(const JointBehaviorFilter& source) override;
-        void registerControls(Controls* controls) override;
-        JointsEvaluator::Pointer build() override;
+    void computeStorageRequirements() override;
+    void computeStorageRequirements(const JointBehaviorFilter& source) override;
+    void allocateStorage(const JointBehaviorFilter& source) override;
+    void fillStorage(const JointBehaviorFilter& source) override;
+    void registerControls(Controls* controls) override;
+    JointsEvaluator::Pointer build() override;
 
-    private:
-        Configuration config;
-        MemoryResource* memRes;
-        Vector<TwistSwingSetup> setups;
-        dna::RotationUnit rotationUnit;
+private:
+    Configuration config;
+    RigMetadata* meta;
+    MemoryResource* memRes;
+    Vector<TwistSwingSetup> setups;
+    dna::RotationUnit rotationUnit;
 };
 
 template<typename TValue, typename TFVec256, typename TFVec128>
 TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::TwistSwingJointsBuilder(const Configuration& config_,
+                                                                             RigMetadata* meta_,
                                                                              MemoryResource* memRes_) :
     config{config_},
+    meta{meta_},
     memRes{memRes_},
     setups{memRes_},
     rotationUnit{} {
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
-void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::computeStorageRequirements(const RigMetrics&  /*unused*/) {
+void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::computeStorageRequirements() {
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
-void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::computeStorageRequirements(const JointBehaviorFilter&  /*unused*/) {
+void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::computeStorageRequirements(const JointBehaviorFilter& /*unused*/) {
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
-void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::allocateStorage(const JointBehaviorFilter&  /*unused*/) {
+void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::allocateStorage(const JointBehaviorFilter& /*unused*/) {
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
@@ -149,8 +154,8 @@ void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::fillStorage(const Join
             };
 
         auto it = std::find_if(setups.begin(), setups.end(), [twistInputIndices](const TwistSwingSetup& setup) {
-                return containersEqual(setup.swingInputIndices, twistInputIndices);
-            });
+            return containersEqual(setup.swingInputIndices, twistInputIndices);
+        });
         if (it == setups.end()) {
             TwistSwingSetup setup{memRes};
             fillSetup(setup);
@@ -159,104 +164,111 @@ void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::fillStorage(const Join
             fillSetup(*it);
         }
     }
-
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
-void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::registerControls(Controls*  /*unused*/) {
+void TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::registerControls(Controls* /*unused*/) {
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128>
 JointsEvaluator::Pointer TwistSwingJointsBuilder<TValue, TFVec256, TFVec128>::build() {
+    const EvaluatorType type =
+        (meta->initializationMethod == InitializationMethod::Restore) ? meta->popFrontEvaluator() : EvaluatorType::Auto;
 
+    if ((type == EvaluatorType::Null) || ((type == EvaluatorType::Auto) && setups.empty())) {
+        meta->pushBackEvaluator(EvaluatorType::Null);
+        return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
+    }
+
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
     if (config.rotationType == RotationType::Quaternions) {
         using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, PassthroughAdapter>;
         return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
     }
 
-    #ifdef RL_BUILD_WITH_XYZ_ROTATION_ORDER
-        if (config.rotationOrder == RotationOrder::XYZ) {
-            if (rotationUnit == dna::RotationUnit::degrees) {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                    tdm::rot_seq::xyz> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            } else {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                    tdm::rot_seq::xyz> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            }
+#ifdef RL_BUILD_WITH_XYZ_ROTATION_ORDER
+    if (config.rotationOrder == RotationOrder::XYZ) {
+        if (rotationUnit == dna::RotationUnit::degrees) {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xyz>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
+        } else {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
         }
-    #endif  // RL_BUILD_WITH_XYZ_ROTATION_ORDER
+    }
+#endif  // RL_BUILD_WITH_XYZ_ROTATION_ORDER
 
-    #ifdef RL_BUILD_WITH_XZY_ROTATION_ORDER
-        if (config.rotationOrder == RotationOrder::XZY) {
-            if (rotationUnit == dna::RotationUnit::degrees) {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                    tdm::rot_seq::xzy> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            } else {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                    tdm::rot_seq::xzy> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            }
+#ifdef RL_BUILD_WITH_XZY_ROTATION_ORDER
+    if (config.rotationOrder == RotationOrder::XZY) {
+        if (rotationUnit == dna::RotationUnit::degrees) {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xzy>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
+        } else {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xzy>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
         }
-    #endif  // RL_BUILD_WITH_XZY_ROTATION_ORDER
+    }
+#endif  // RL_BUILD_WITH_XZY_ROTATION_ORDER
 
-    #ifdef RL_BUILD_WITH_YXZ_ROTATION_ORDER
-        if (config.rotationOrder == RotationOrder::YXZ) {
-            if (rotationUnit == dna::RotationUnit::degrees) {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                    tdm::rot_seq::yxz> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            } else {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                    tdm::rot_seq::yxz> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            }
+#ifdef RL_BUILD_WITH_YXZ_ROTATION_ORDER
+    if (config.rotationOrder == RotationOrder::YXZ) {
+        if (rotationUnit == dna::RotationUnit::degrees) {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yxz>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
+        } else {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yxz>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
         }
-    #endif  // RL_BUILD_WITH_YXZ_ROTATION_ORDER
+    }
+#endif  // RL_BUILD_WITH_YXZ_ROTATION_ORDER
 
-    #ifdef RL_BUILD_WITH_YZX_ROTATION_ORDER
-        if (config.rotationOrder == RotationOrder::YZX) {
-            if (rotationUnit == dna::RotationUnit::degrees) {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                    tdm::rot_seq::yzx> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            } else {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                    tdm::rot_seq::yzx> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            }
+#ifdef RL_BUILD_WITH_YZX_ROTATION_ORDER
+    if (config.rotationOrder == RotationOrder::YZX) {
+        if (rotationUnit == dna::RotationUnit::degrees) {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yzx>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
+        } else {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yzx>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
         }
-    #endif  // RL_BUILD_WITH_YZX_ROTATION_ORDER
+    }
+#endif  // RL_BUILD_WITH_YZX_ROTATION_ORDER
 
-    #ifdef RL_BUILD_WITH_ZXY_ROTATION_ORDER
-        if (config.rotationOrder == RotationOrder::ZXY) {
-            if (rotationUnit == dna::RotationUnit::degrees) {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                    tdm::rot_seq::zxy> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            } else {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                    tdm::rot_seq::zxy> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            }
+#ifdef RL_BUILD_WITH_ZXY_ROTATION_ORDER
+    if (config.rotationOrder == RotationOrder::ZXY) {
+        if (rotationUnit == dna::RotationUnit::degrees) {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zxy>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
+        } else {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zxy>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
         }
-    #endif  // RL_BUILD_WITH_ZXY_ROTATION_ORDER
+    }
+#endif  // RL_BUILD_WITH_ZXY_ROTATION_ORDER
 
-    #ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
-        if (config.rotationOrder == RotationOrder::ZYX) {
-            if (rotationUnit == dna::RotationUnit::degrees) {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg,
-                                                                                                                    tdm::rot_seq::zyx> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            } else {
-                using TSJEvaluator = TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                    tdm::rot_seq::zyx> >;
-                return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
-            }
+#ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
+    if (config.rotationOrder == RotationOrder::ZYX) {
+        if (rotationUnit == dna::RotationUnit::degrees) {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zyx>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
+        } else {
+            using TSJEvaluator =
+                TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>;
+            return UniqueInstance<TSJEvaluator, JointsEvaluator>::with(memRes).create(std::move(setups), nullptr, memRes);
         }
-    #endif  // RL_BUILD_WITH_ZYX_ROTATION_ORDER
+    }
+#endif  // RL_BUILD_WITH_ZYX_ROTATION_ORDER
 
     return nullptr;
 }

@@ -17,15 +17,14 @@
 namespace rl4 {
 
 class BlendShapesOutputInstance {
-    public:
-        using Pointer = UniqueInstance<BlendShapesOutputInstance>::PointerType;
-        using Factory = std::function<Pointer(MemoryResource*)>;
+public:
+    using Pointer = UniqueInstance<BlendShapesOutputInstance>::PointerType;
+    using Factory = std::function<Pointer(MemoryResource*)>;
 
-    public:
-        virtual ~BlendShapesOutputInstance();
-        virtual ArrayView<float> getOutputBuffer() = 0;
-        virtual void resetOutputBuffer() = 0;
-
+public:
+    virtual ~BlendShapesOutputInstance();
+    virtual ArrayView<float> getOutputBuffer() = 0;
+    virtual void resetOutputBuffer() = 0;
 };
 
 }  // namespace rl4

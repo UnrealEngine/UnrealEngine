@@ -9,17 +9,16 @@
 namespace raf {
 
 class RAFAPI RegionAffiliationStreamReader : public RegionAffiliationReader {
-    public:
-        static const StatusCode IOError;
-        static const StatusCode SignatureMismatchError;
-        static const StatusCode VersionMismatchError;
+public:
+    static const StatusCode IOError;
+    static const StatusCode SignatureMismatchError;
+    static const StatusCode VersionMismatchError;
 
-    protected:
-        virtual ~RegionAffiliationStreamReader();
+protected:
+    virtual ~RegionAffiliationStreamReader();
 
-    public:
-        virtual void read() = 0;
-
+public:
+    virtual void read() = 0;
 };
 
 }  // namespace raf

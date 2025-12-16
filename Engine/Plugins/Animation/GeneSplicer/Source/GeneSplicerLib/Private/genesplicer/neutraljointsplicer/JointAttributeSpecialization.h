@@ -14,14 +14,16 @@ FORCE_INLINE ConstVec3VectorView getJointAttributeValues(const Reader* const rea
 
 template<>
 FORCE_INLINE ConstVec3VectorView getJointAttributeValues<JointAttribute::Translation>(const Reader* const reader) {
-    return ConstVec3VectorView{reader->getNeutralJointTranslationXs(), reader->getNeutralJointTranslationYs(),
-                                                                       reader->getNeutralJointTranslationZs()};
+    return ConstVec3VectorView{reader->getNeutralJointTranslationXs(),
+                               reader->getNeutralJointTranslationYs(),
+                               reader->getNeutralJointTranslationZs()};
 }
 
 template<>
 FORCE_INLINE ConstVec3VectorView getJointAttributeValues<JointAttribute::Rotation>(const Reader* const reader) {
-    return ConstVec3VectorView{reader->getNeutralJointRotationXs(), reader->getNeutralJointRotationYs(),
-                                                                    reader->getNeutralJointRotationZs()};
+    return ConstVec3VectorView{reader->getNeutralJointRotationXs(),
+                               reader->getNeutralJointRotationYs(),
+                               reader->getNeutralJointRotationZs()};
 }
 
 template<JointAttribute T>

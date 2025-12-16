@@ -5,7 +5,7 @@
 #include <cstdint>
 
 #ifdef RL_BUILD_WITH_HALF_FLOATS
-    using StorageValueType = std::uint16_t;
+using StorageValueType = std::uint16_t;
 #else
-    using StorageValueType = float;
+using StorageValueType = float;
 #endif

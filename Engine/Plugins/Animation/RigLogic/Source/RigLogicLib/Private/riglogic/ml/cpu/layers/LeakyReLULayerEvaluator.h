@@ -17,22 +17,34 @@ template<typename TFVec>
 struct LeakyReLUActivationFunction {
 
     void operator()(TFVec& sum, const float* activationParams) {
-        const TFVec alpha{* activationParams};
+        const TFVec alpha{*activationParams};
         const TFVec zero{};
         const TFVec mask = (sum < zero);
         const TFVec multiplied = (sum * alpha);
         sum = trimd::andnot(mask, sum) | (multiplied & mask);
     }
 
+    void operator()(TFVec& sum1, TFVec& sum2, const float* activationParams) {
+        const TFVec alpha{*activationParams};
+        const TFVec zero{};
+        const TFVec mask1 = (sum1 < zero);
+        const TFVec mask2 = (sum2 < zero);
+        const TFVec multiplied1 = (sum1 * alpha);
+        const TFVec multiplied2 = (sum2 * alpha);
+        sum1 = trimd::andnot(mask1, sum1) | (multiplied1 & mask1);
+        sum2 = trimd::andnot(mask2, sum2) | (multiplied2 & mask2);
+    }
 };
 
 template<typename T, typename TF256, typename TF128>
 class LeakyReLULayerEvaluator : public LayerEvaluator<T> {
-    public:
-        void calculate(const NeuralNetLayer<T>& layer, ConstArrayView<float> inputs, ArrayView<float> outputs) const override {
-            calculateBlock4<TF256, TF128, LeakyReLUActivationFunction>(layer, inputs, outputs);
-        }
-
+public:
+    void calculate(const NeuralNetLayer& layer,
+                   ConstArrayView<float> inputs,
+                   ArrayView<float> outputs,
+                   std::uint16_t lod) const override {
+        calculateBlock4<T, TF256, TF128, LeakyReLUActivationFunction>(layer, inputs, outputs, lod);
+    }
 };
 
 }  // namespace cpu

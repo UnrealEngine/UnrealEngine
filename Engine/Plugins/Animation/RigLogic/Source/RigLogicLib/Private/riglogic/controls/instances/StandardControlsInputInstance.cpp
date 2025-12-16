@@ -3,9 +3,18 @@
 #include "riglogic/controls/instances/StandardControlsInputInstance.h"
 
 #include "riglogic/utils/Extd.h"
+#include "riglogic/utils/Macros.h"
 
-#include <cstdint>
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
 #include <cstddef>
+#include <cstdint>
+#include <numeric>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
 
 namespace rl4 {
 
@@ -17,11 +26,7 @@ StandardControlsInputInstance::StandardControlsInputInstance(std::uint16_t guiCo
                                                              ConstArrayView<ControlInitializer> initialValues_,
                                                              MemoryResource* memRes) :
     guiControlBuffer{guiControlCount_, {}, memRes},
-    inputBuffer{static_cast<std::size_t>(rawControlCount_) +
-                static_cast<std::size_t>(psdControlCount_) +
-                static_cast<std::size_t>(mlControlCount_) +
-                static_cast<std::size_t>(rbfControlCount_), {}, memRes},
-    clampBuffer{inputBuffer.size(), {}, memRes},
+    inputBuffer{memRes},
     initialValues{initialValues_.begin(), initialValues_.end(), memRes},
     guiControlCount{guiControlCount_},
     rawControlCount{rawControlCount_},
@@ -29,10 +34,13 @@ StandardControlsInputInstance::StandardControlsInputInstance(std::uint16_t guiCo
     mlControlCount{mlControlCount_},
     rbfControlCount{rbfControlCount_} {
 
-    resetInternalInputBuffer();
+    const auto controlCount = static_cast<std::size_t>(rawControlCount_) + static_cast<std::size_t>(psdControlCount_) +
+                              static_cast<std::size_t>(mlControlCount_) + static_cast<std::size_t>(rbfControlCount_);
+    inputBuffer.resize(controlCount);
+    resetInputBuffer();
 }
 
-void StandardControlsInputInstance::resetInternalInputBuffer() {
+void StandardControlsInputInstance::resetInputBuffer() {
     std::fill(extd::advanced(inputBuffer.begin(), rawControlCount), inputBuffer.end(), 0.0f);
     for (const auto& initializer : initialValues) {
         inputBuffer[initializer.index] = initializer.value;
@@ -44,11 +52,7 @@ ArrayView<float> StandardControlsInputInstance::getGUIControlBuffer() {
 }
 
 ArrayView<float> StandardControlsInputInstance::getInputBuffer() {
-    return ArrayView<float>{inputBuffer};
-}
-
-ArrayView<float> StandardControlsInputInstance::getClampBuffer() {
-    return ArrayView<float>{clampBuffer};
+    return inputBuffer;
 }
 
 ConstArrayView<float> StandardControlsInputInstance::getGUIControlBuffer() const {
@@ -56,11 +60,7 @@ ConstArrayView<float> StandardControlsInputInstance::getGUIControlBuffer() const
 }
 
 ConstArrayView<float> StandardControlsInputInstance::getInputBuffer() const {
-    return ConstArrayView<float>{inputBuffer};
-}
-
-ConstArrayView<float> StandardControlsInputInstance::getClampBuffer() const {
-    return ConstArrayView<float>{clampBuffer};
+    return inputBuffer;
 }
 
 std::uint16_t StandardControlsInputInstance::getGUIControlCount() const {

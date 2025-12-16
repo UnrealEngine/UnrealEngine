@@ -9,15 +9,14 @@
 namespace raf {
 
 class RegionAffiliationBinaryStreamReaderImpl : public ReaderImpl<RegionAffiliationBinaryStreamReader> {
-    public:
-        RegionAffiliationBinaryStreamReaderImpl(BoundedIOStream* stream_, MemoryResource* memRes_);
+public:
+    RegionAffiliationBinaryStreamReaderImpl(BoundedIOStream* stream_, MemoryResource* memRes_);
 
-        void read() override;
+    void read() override;
 
-    private:
-        static sc::StatusProvider status;
-        BoundedIOStream* stream;
-
+private:
+    static sc::StatusProvider status;
+    BoundedIOStream* stream;
 };
 
 }  // namespace raf

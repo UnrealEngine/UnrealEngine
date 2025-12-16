@@ -2,7 +2,7 @@
 
 #pragma once
 
-#define RL_MAJOR_VERSION 10
-#define RL_MINOR_VERSION 3
-#define RL_PATCH_VERSION 0
-#define RL_VERSION_STRING "10.3.0"
+#define RL_MAJOR_VERSION 11
+#define RL_MINOR_VERSION 1
+#define RL_PATCH_VERSION 1
+#define RL_VERSION_STRING "11.1.1"

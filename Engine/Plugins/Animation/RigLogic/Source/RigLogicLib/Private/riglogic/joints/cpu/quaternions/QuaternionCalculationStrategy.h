@@ -2,10 +2,10 @@
 
 #pragma once
 
+#include "riglogic/joints/cpu/quaternions/JointGroup.h"
 #include "riglogic/system/simd/SIMD.h"
 #include "riglogic/types/Aliases.h"
 #include "riglogic/utils/Macros.h"
-#include "riglogic/joints/cpu/quaternions/JointGroup.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -287,38 +287,42 @@ static FORCE_INLINE void blendQuaternions(const T* quaternions,
     qwBDFH.alignedStore(outbuf + TFVec::size() * 3);
 }
 
-template<typename T>
 struct JointGroupQuaternionCalculationStrategy {
-    virtual ~JointGroupQuaternionCalculationStrategy() = default;
-    virtual void calculate(const JointGroup<T>& jointGroup,
+    virtual ~JointGroupQuaternionCalculationStrategy();
+    virtual void calculate(const JointGroup& jointGroup,
                            ConstArrayView<float> inputs,
                            ArrayView<float> outputs,
                            std::uint16_t lod) = 0;
-
 };
 
 template<typename T, typename TFVec256, typename TFVec128, class TRotationAdapter>
-struct VectorizedJointGroupQuaternionCalculationStrategy : public JointGroupQuaternionCalculationStrategy<T> {
+struct VectorizedJointGroupQuaternionCalculationStrategy : public JointGroupQuaternionCalculationStrategy {
 
-    void calculate(const JointGroup<T>& jointGroup, ConstArrayView<float> inputs, ArrayView<float> outputs,
+    void calculate(const JointGroup& jointGroup,
+                   ConstArrayView<float> inputs,
+                   ArrayView<float> outputs,
                    std::uint16_t lod) override {
-        const T* quaternions = jointGroup.values.data();
+        const T* quaternions = jointGroup.values.data<T>();
         const LODRegion& lodRegion = jointGroup.lods[lod];
         ConstArrayView<std::uint16_t> inputIndices{jointGroup.inputIndices.data(), lodRegion.inputLODs.size};
         const std::uint16_t* outputIndices = jointGroup.outputIndices.data();
         const std::uint16_t* const outputIndicesEnd = outputIndices + lodRegion.outputLODs.size;
-        const std::uint16_t* const outputIndicesEndPaddedToLastFullBlock = outputIndices + lodRegion.outputLODs.sizePaddedToLastFullBlock;
-        const std::uint16_t* const outputIndicesEndPaddedToSecondLastFullBlock = outputIndices + lodRegion.outputLODs.sizePaddedToSecondLastFullBlock;
+        const std::uint16_t* const outputIndicesEndPaddedToLastFullBlock =
+            outputIndices + lodRegion.outputLODs.sizePaddedToLastFullBlock;
+        const std::uint16_t* const outputIndicesEndPaddedToSecondLastFullBlock =
+            outputIndices + lodRegion.outputLODs.sizePaddedToSecondLastFullBlock;
         const std::size_t fullBlockSize = (TFVec256::size() * 4) * jointGroup.colCount;
         const std::size_t halfBlockSize = (TFVec128::size() * 4) * jointGroup.colCount;
 
-        for (; outputIndices < outputIndicesEndPaddedToSecondLastFullBlock; outputIndices += (TFVec256::size() * 4), quaternions += fullBlockSize) {
+        for (; outputIndices < outputIndicesEndPaddedToSecondLastFullBlock;
+             outputIndices += (TFVec256::size() * 4), quaternions += fullBlockSize) {
             alignas(TFVec256::alignment()) float outbuf[TFVec256::size() * 4];
             blendQuaternions<TFVec256>(quaternions, inputIndices, inputs, static_cast<float*>(outbuf));
             TRotationAdapter::forward(outbuf, TFVec256::size(), TFVec256::size(), outputIndices, outputs);
         }
 
-        for (; outputIndices < outputIndicesEndPaddedToLastFullBlock; outputIndices += (TFVec256::size() * 4), quaternions += fullBlockSize) {
+        for (; outputIndices < outputIndicesEndPaddedToLastFullBlock;
+             outputIndices += (TFVec256::size() * 4), quaternions += fullBlockSize) {
             alignas(TFVec256::alignment()) float outbuf[TFVec256::size() * 4];
             blendQuaternions<TFVec256>(quaternions, inputIndices, inputs, static_cast<float*>(outbuf));
             // Ignore results that came from rows after the last LOD row
@@ -334,7 +338,6 @@ struct VectorizedJointGroupQuaternionCalculationStrategy : public JointGroupQuat
             TRotationAdapter::forward(outbuf, quaternionCount, TFVec128::size(), outputIndices, outputs);
         }
     }
-
 };
 
 }  // namespace rl4

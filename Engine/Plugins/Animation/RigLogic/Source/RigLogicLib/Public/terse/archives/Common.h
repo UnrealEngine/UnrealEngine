@@ -34,7 +34,7 @@ struct ValueFactory {
     static constexpr bool IsPrimitive = (!NeedsAllocator && !NeedsMemoryResource & !IsPair & !IsTuple);
 
     template<class ParentAllocator, bool IsPrimitive = IsPrimitive>
-    static typename std::enable_if<IsPrimitive, T>::type create(const ParentAllocator&  /*unused*/) {
+    static typename std::enable_if<IsPrimitive, T>::type create(const ParentAllocator& /*unused*/) {
         return T{};
     }
 
@@ -44,28 +44,27 @@ struct ValueFactory {
     }
 
     template<class ParentAllocator, bool IsPrimitive = IsPrimitive>
-    static typename std::enable_if<!IsPrimitive && !NeedsMemoryResource && NeedsAllocator, T>::type create(
-        const ParentAllocator& alloc) {
+    static typename std::enable_if<!IsPrimitive && !NeedsMemoryResource && NeedsAllocator, T>::type
+    create(const ParentAllocator& alloc) {
         using TAllocator = typename std::allocator_traits<ParentAllocator>::template rebind_alloc<typename T::value_type>;
         return T{TAllocator{alloc}};
     }
 
     template<class ParentAllocator, bool IsPrimitive = IsPrimitive>
-    static typename std::enable_if<!IsPrimitive && !NeedsMemoryResource && !NeedsAllocator && IsPair, T>::type create(
-        const ParentAllocator& alloc) {
+    static typename std::enable_if<!IsPrimitive && !NeedsMemoryResource && !NeedsAllocator && IsPair, T>::type
+    create(const ParentAllocator& alloc) {
         using K = typename T::first_type;
         using V = typename T::second_type;
         return T{ValueFactory<K>::create(alloc), ValueFactory<V>::create(alloc)};
     }
 
     template<class ParentAllocator, bool IsPrimitive = IsPrimitive>
-    static typename std::enable_if<!IsPrimitive && !NeedsMemoryResource && !NeedsAllocator && !IsPair && IsTuple, T>::type create(
-        const ParentAllocator& alloc) {
+    static typename std::enable_if<!IsPrimitive && !NeedsMemoryResource && !NeedsAllocator && !IsPair && IsTuple, T>::type
+    create(const ParentAllocator& alloc) {
         using K = typename std::tuple_element<0, T>::type;
         using V = typename std::tuple_element<0, T>::type;
         return T{ValueFactory<K>::create(alloc), ValueFactory<V>::create(alloc)};
     }
-
 };
 
 }  // namespace impl

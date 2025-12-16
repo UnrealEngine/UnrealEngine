@@ -18,27 +18,27 @@
 namespace sc {
 
 static std::unordered_set<int>& getRegistry() {
-    #ifdef __clang__
-        #pragma clang diagnostic push
-        #pragma clang diagnostic ignored "-Wexit-time-destructors"
-    #endif
+#ifdef __clang__
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wexit-time-destructors"
+#endif
     static std::unordered_set<int> registry;
-    #ifdef __clang__
-        #pragma clang diagnostic pop
-    #endif
+#ifdef __clang__
+    #pragma clang diagnostic pop
+#endif
     return registry;
 }
 
 bool StatusCodeRegistry::insert(std::initializer_list<StatusCode> statuses) {
     auto& registry = getRegistry();
-    #ifdef __clang__
-        #pragma clang diagnostic push
-        #pragma clang diagnostic ignored "-Wexit-time-destructors"
-    #endif
+#ifdef __clang__
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wexit-time-destructors"
+#endif
     static std::mutex mut;
-    #ifdef __clang__
-        #pragma clang diagnostic pop
-    #endif
+#ifdef __clang__
+    #pragma clang diagnostic pop
+#endif
     std::lock_guard<std::mutex> lock{mut};
     // Zero is a reserved code
     registry.insert(OK.code);

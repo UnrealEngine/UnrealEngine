@@ -35,37 +35,32 @@ void JointGroupOptimizer::defragment(const JointBehaviorFilter& source,
                                      float scalePruningThreshold) {
 
     auto getPruningThreshold = [&](std::uint16_t outputIndex) {
-            const std::uint16_t attrIndex = (outputIndex % 9u) / 3u;
-            const float thresholds[] = {
-                translationPruningThreshold,
-                rotationPruningThreshold,
-                scalePruningThreshold
-            };
-            return thresholds[attrIndex];
-        };
+        const std::uint16_t attrIndex = (outputIndex % 9u) / 3u;
+        const float thresholds[] = {translationPruningThreshold, rotationPruningThreshold, scalePruningThreshold};
+        return thresholds[attrIndex];
+    };
 
     auto hasNonZeroDeltasInColumnUntilRow = [&](std::uint32_t col, std::uint32_t colCount, std::uint32_t rowCount) {
-            for (std::uint32_t ri = {}; ri < rowCount; ++ri) {
-                if (std::fabs(values[ri * colCount + col]) > getPruningThreshold(outputIndices[ri])) {
-                    return true;
-                }
+        for (std::uint32_t ri = {}; ri < rowCount; ++ri) {
+            if (std::fabs(values[ri * colCount + col]) > getPruningThreshold(outputIndices[ri])) {
+                return true;
             }
-            return false;
-        };
+        }
+        return false;
+    };
 
-    auto hasNonZeroDeltasInRowUntilColumn = [&](std::uint32_t row, std::uint32_t  /*unused*/, std::uint32_t colCount) {
-            const float threshold = getPruningThreshold(outputIndices[row]);
-            for (std::uint32_t ci = {}; ci < colCount; ++ci) {
-                if (std::fabs(values[row * colCount + ci]) > threshold) {
-                    return true;
-                }
+    auto hasNonZeroDeltasInRowUntilColumn = [&](std::uint32_t row, std::uint32_t /*unused*/, std::uint32_t colCount) {
+        const float threshold = getPruningThreshold(outputIndices[row]);
+        for (std::uint32_t ci = {}; ci < colCount; ++ci) {
+            if (std::fabs(values[row * colCount + ci]) > threshold) {
+                return true;
             }
-            return false;
-        };
+        }
+        return false;
+    };
 
-    auto findNextColumnInReverseOrder = [&hasNonZeroDeltasInColumnUntilRow](std::uint32_t startColumn,
-                                                                            std::uint32_t columnCount,
-                                                                            std::uint32_t rowCountForLOD) {
+    auto findNextColumnInReverseOrder =
+        [&hasNonZeroDeltasInColumnUntilRow](std::uint32_t startColumn, std::uint32_t columnCount, std::uint32_t rowCountForLOD) {
             for (std::uint32_t column = startColumn; column != static_cast<std::uint32_t>(-1); --column) {
                 if (!hasNonZeroDeltasInColumnUntilRow(column, columnCount, rowCountForLOD)) {
                     return ColumnMatch{true, column};
@@ -75,69 +70,65 @@ void JointGroupOptimizer::defragment(const JointBehaviorFilter& source,
         };
 
     auto swapColumns = [&values, &inputIndices](std::uint32_t col1, std::uint32_t col2) {
-            const auto colCount = static_cast<std::uint32_t>(inputIndices.size());
-            const auto rowCount = static_cast<std::uint32_t>(values.size() / colCount);
-            for (std::uint32_t ri = {}; ri < rowCount; ++ri) {
-                std::swap(values[ri * colCount + col1], values[ri * colCount + col2]);
-            }
-            std::swap(inputIndices[col1], inputIndices[col2]);
-        };
+        const auto colCount = static_cast<std::uint32_t>(inputIndices.size());
+        const auto rowCount = static_cast<std::uint32_t>(values.size() / colCount);
+        for (std::uint32_t ri = {}; ri < rowCount; ++ri) {
+            std::swap(values[ri * colCount + col1], values[ri * colCount + col2]);
+        }
+        std::swap(inputIndices[col1], inputIndices[col2]);
+    };
 
     auto deleteColumn = [&values, &inputIndices](std::uint32_t column) {
-            const auto colCount = static_cast<std::uint32_t>(inputIndices.size());
-            const auto rowCount = static_cast<std::uint32_t>(values.size() / colCount);
-            std::uint32_t dstIndex = {};
-            for (std::uint32_t ri = {}; ri < rowCount; ++ri) {
-                for (std::uint32_t ci = {}; ci < colCount; ++ci) {
-                    if (ci != column) {
-                        const auto i = ri * colCount + ci;
-                        values[dstIndex++] = values[i];
-                    }
+        const auto colCount = static_cast<std::uint32_t>(inputIndices.size());
+        const auto rowCount = static_cast<std::uint32_t>(values.size() / colCount);
+        std::uint32_t dstIndex = {};
+        for (std::uint32_t ri = {}; ri < rowCount; ++ri) {
+            for (std::uint32_t ci = {}; ci < colCount; ++ci) {
+                if (ci != column) {
+                    const auto i = ri * colCount + ci;
+                    values[dstIndex++] = values[i];
                 }
             }
-            values.resize(values.size() - rowCount);
-            extd::filter(inputIndices, [column](std::uint16_t  /*unused*/, std::size_t index) {
-                return index != column;
-            });
-        };
+        }
+        values.resize(values.size() - rowCount);
+        extd::filter(inputIndices, [column](std::uint16_t /*unused*/, std::size_t index) { return index != column; });
+    };
 
     auto deleteRow = [&values, &inputIndices, &outputIndices](std::uint32_t row) {
-            const auto colCount = static_cast<std::uint32_t>(inputIndices.size());
-            for (std::uint32_t i = (row * colCount); i < (values.size() - colCount); ++i) {
-                values[i] = values[i + colCount];
-            }
-            values.resize(values.size() - colCount);
-            extd::filter(outputIndices, [row](std::uint16_t  /*unused*/, std::size_t index) {
-                return index != row;
-            });
-        };
+        const auto colCount = static_cast<std::uint32_t>(inputIndices.size());
+        for (std::uint32_t i = (row * colCount); i < (values.size() - colCount); ++i) {
+            values[i] = values[i + colCount];
+        }
+        values.resize(values.size() - colCount);
+        extd::filter(outputIndices, [row](std::uint16_t /*unused*/, std::size_t index) { return index != row; });
+    };
 
     auto purgeEmptyColumns = [&]() {
-            auto colCount = static_cast<std::uint32_t>(inputIndices.size());
-            const auto rowCount = static_cast<std::uint32_t>(values.size() / std::max(colCount, 1u));
-            for (std::uint32_t col = (colCount - 1u); col != static_cast<std::uint32_t>(-1); --col) {
-                if (!hasNonZeroDeltasInColumnUntilRow(col, colCount, rowCount)) {
-                    deleteColumn(col);
-                    --colCount;
-                }
+        auto colCount = static_cast<std::uint32_t>(inputIndices.size());
+        const auto rowCount = static_cast<std::uint32_t>(values.size() / std::max(colCount, 1u));
+        for (std::uint32_t col = (colCount - 1u); col != static_cast<std::uint32_t>(-1); --col) {
+            if (!hasNonZeroDeltasInColumnUntilRow(col, colCount, rowCount)) {
+                deleteColumn(col);
+                --colCount;
             }
-        };
+        }
+    };
 
     auto purgeEmptyRows = [&]() {
-            const auto colCount = static_cast<std::uint32_t>(inputIndices.size());
-            auto rowCount = static_cast<std::uint32_t>(values.size() / std::max(colCount, 1u));
-            for (std::uint32_t row = (rowCount - 1u); row != static_cast<std::uint32_t>(-1); --row) {
-                if (!hasNonZeroDeltasInRowUntilColumn(row, rowCount, colCount)) {
-                    deleteRow(row);
-                    --rowCount;
-                    for (std::uint16_t lod = {}; lod < static_cast<std::uint16_t>(lodRegions.size()); ++lod) {
-                        if (row < lodRegions[lod].outputLODs.size) {
-                            lodRegions[lod].outputLODs.size -= 1u;
-                        }
+        const auto colCount = static_cast<std::uint32_t>(inputIndices.size());
+        auto rowCount = static_cast<std::uint32_t>(values.size() / std::max(colCount, 1u));
+        for (std::uint32_t row = (rowCount - 1u); row != static_cast<std::uint32_t>(-1); --row) {
+            if (!hasNonZeroDeltasInRowUntilColumn(row, rowCount, colCount)) {
+                deleteRow(row);
+                --rowCount;
+                for (std::uint16_t lod = {}; lod < static_cast<std::uint16_t>(lodRegions.size()); ++lod) {
+                    if (row < lodRegions[lod].outputLODs.size) {
+                        lodRegions[lod].outputLODs.size -= 1u;
                     }
                 }
             }
-        };
+        }
+    };
 
     const auto lodCount = static_cast<std::uint32_t>(source.getLODCount());
     for (std::uint16_t lod = {}; lod < lodCount; ++lod) {

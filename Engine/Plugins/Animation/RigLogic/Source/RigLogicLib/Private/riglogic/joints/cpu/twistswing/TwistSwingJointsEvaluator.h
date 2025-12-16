@@ -11,8 +11,8 @@
 #include <tdm/Computations.h>
 #include <tdm/Quat.h>
 
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 
 namespace rl4 {
 
@@ -33,67 +33,64 @@ static inline tdm::fquat separateTwistComponentByAxisZ(const tdm::fquat& input) 
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
 class TwistSwingJointsEvaluator : public JointsEvaluator {
-    public:
-        struct Accessor;
-        friend Accessor;
+public:
+    struct Accessor;
+    friend Accessor;
 
-    public:
-        explicit TwistSwingJointsEvaluator(Vector<TwistSwingSetup>&& setups_,
-                                           JointsOutputInstance::Factory instanceFactory_,
-                                           MemoryResource* memRes);
+public:
+    explicit TwistSwingJointsEvaluator(Vector<TwistSwingSetup>&& setups_,
+                                       JointsOutputInstance::Factory instanceFactory_,
+                                       MemoryResource* memRes);
 
-        JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
-        std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t lod) const override;
-        void calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const override;
-        void calculate(const ControlsInputInstance* inputs,
-                       JointsOutputInstance* outputs,
-                       std::uint16_t lod,
-                       std::uint16_t jointGroupIndex) const override;
-        void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override;
-        void save(terse::BinaryOutputArchive<BoundedIOStream>& archive) override;
+    JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
+    std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t lod) const override;
+    void calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const override;
+    void calculate(const ControlsInputInstance* inputs,
+                   JointsOutputInstance* outputs,
+                   std::uint16_t lod,
+                   std::uint16_t jointGroupIndex) const override;
+    void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override;
+    void save(terse::BinaryOutputArchive<BoundedIOStream>& archive) override;
 
-    private:
-        Vector<TwistSwingSetup> setups;
-        JointsOutputInstance::Factory instanceFactory;
-
+private:
+    Vector<TwistSwingSetup> setups;
+    JointsOutputInstance::Factory instanceFactory;
 };
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
 TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::TwistSwingJointsEvaluator(
     Vector<TwistSwingSetup>&& setups_,
     JointsOutputInstance::Factory instanceFactory_,
-    MemoryResource*  /*unused*/) :
+    MemoryResource* /*unused*/) :
     setups{std::move(setups_)},
     instanceFactory{std::move(instanceFactory_)} {
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
-JointsOutputInstance::Pointer TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::createInstance(
-    MemoryResource* instanceMemRes) const {
+JointsOutputInstance::Pointer
+TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::createInstance(MemoryResource* instanceMemRes) const {
 
     return instanceFactory(instanceMemRes);
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
 std::uint32_t TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::getJointDeltaValueCountForLOD(
-    std::uint16_t  /*unused*/) const {
+    std::uint16_t /*unused*/) const {
     return {};
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
 void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::calculate(const ControlsInputInstance* inputs,
                                                                                         JointsOutputInstance* outputs,
-                                                                                        std::uint16_t  /*unused*/) const {
+                                                                                        std::uint16_t /*unused*/) const {
     const auto inputBuffer = inputs->getInputBuffer();
     auto outputBuffer = outputs->getOutputBuffer();
 
     const tdm::fquat identity;
 
-    static constexpr decltype(separateTwistComponentByAxisX) * separateTwistComponent[] = {
-        separateTwistComponentByAxisX,
-        separateTwistComponentByAxisY,
-        separateTwistComponentByAxisZ
-    };
+    static constexpr decltype(separateTwistComponentByAxisX)* separateTwistComponent[] = {separateTwistComponentByAxisX,
+                                                                                          separateTwistComponentByAxisY,
+                                                                                          separateTwistComponentByAxisZ};
 
     for (const auto& setup : setups) {
         tdm::fquat invTwist;
@@ -147,10 +144,10 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
-void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::calculate(const ControlsInputInstance*  /*unused*/,
-                                                                                        JointsOutputInstance*  /*unused*/,
-                                                                                        std::uint16_t  /*unused*/,
-                                                                                        std::uint16_t  /*unused*/) const {
+void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::calculate(const ControlsInputInstance* /*unused*/,
+                                                                                        JointsOutputInstance* /*unused*/,
+                                                                                        std::uint16_t /*unused*/,
+                                                                                        std::uint16_t /*unused*/) const {
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>

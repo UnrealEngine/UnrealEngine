@@ -2,11 +2,10 @@
 
 #pragma once
 
-#include "genesplicer/splicedata/SpliceDataImpl.h"
 #include "genesplicer/splicedata/PoolSpliceParamsImpl.h"
+#include "genesplicer/splicedata/SpliceDataImpl.h"
 #include "genesplicer/splicedata/rawgenes/RawGenes.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
-
 
 namespace gs4 {
 

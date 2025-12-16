@@ -10,41 +10,41 @@
 namespace dnac {
 
 class SetLODsCommand::Impl : public CommandImplBase<Impl> {
-    private:
-        using Super = CommandImplBase<Impl>;
+private:
+    using Super = CommandImplBase<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) :
-            Super{memRes_},
-            lods{memRes_} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_},
+        lods{memRes_} {
+    }
 
-        void setLODs(ConstArrayView<std::uint16_t> lods_) {
-            lods.assign(lods_.begin(), lods_.end());
-        }
+    void setLODs(ConstArrayView<std::uint16_t> lods_) {
+        lods.assign(lods_.begin(), lods_.end());
+    }
 
-        void run(DNACalibDNAReaderImpl* output) {
-            auto buffer = makeScoped<MemoryStream>(getMemoryResource());
-            auto writer = makeScoped<BinaryStreamWriter>(buffer.get(), getMemoryResource());
-            writer->setFrom(output);
-            writer->write();
-            buffer->seek(0ul);
-            auto reader = makeScoped<BinaryStreamReader>(buffer.get(),
-                                                         DataLayer::All,
-                                                         UnknownLayerPolicy::Preserve,
-                                                         lods.data(),
-                                                         static_cast<std::uint16_t>(lods.size()),
-                                                         getMemoryResource());
-            reader->read();
-            output->setFrom(reader.get());
-        }
+    void run(DNACalibDNAReaderImpl* output) {
+        auto buffer = makeScoped<MemoryStream>(getMemoryResource());
+        auto writer = makeScoped<BinaryStreamWriter>(buffer.get(), getMemoryResource());
+        writer->setFrom(output);
+        writer->write();
+        buffer->seek(0ul);
+        auto reader = makeScoped<BinaryStreamReader>(buffer.get(),
+                                                     DataLayer::All,
+                                                     UnknownLayerPolicy::Preserve,
+                                                     lods.data(),
+                                                     static_cast<std::uint16_t>(lods.size()),
+                                                     getMemoryResource());
+        reader->read();
+        output->setFrom(reader.get());
+    }
 
-    private:
-        Vector<std::uint16_t> lods;
-
+private:
+    Vector<std::uint16_t> lods;
 };
 
-SetLODsCommand::SetLODsCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+SetLODsCommand::SetLODsCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 SetLODsCommand::SetLODsCommand(ConstArrayView<std::uint16_t> lods, MemoryResource* memRes) :

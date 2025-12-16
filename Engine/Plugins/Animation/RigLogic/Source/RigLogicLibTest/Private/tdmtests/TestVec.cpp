@@ -81,20 +81,26 @@ TEST(VecTestConstruction, ConstructFromVec1) {
 }
 
 TEST(VecTestConstruction, ConstructFromVec2) {
-    tdm::vec2<long int> v{tdm::vec2<int>{1, 2}};
+    tdm::vec2<long int> v{
+        tdm::vec2<int>{1, 2}
+    };
     ASSERT_EQ(v[0], 1);
     ASSERT_EQ(v[1], 2);
 }
 
 TEST(VecTestConstruction, ConstructFromVec3) {
-    tdm::vec3<long int> v{tdm::vec3<int>{1, 2, 3}};
+    tdm::vec3<long int> v{
+        tdm::vec3<int>{1, 2, 3}
+    };
     ASSERT_EQ(v[0], 1);
     ASSERT_EQ(v[1], 2);
     ASSERT_EQ(v[2], 3);
 }
 
 TEST(VecTestConstruction, ConstructFromVec4) {
-    tdm::vec4<long int> v{tdm::vec4<int>{1, 2, 3, 4}};
+    tdm::vec4<long int> v{
+        tdm::vec4<int>{1, 2, 3, 4}
+    };
     ASSERT_EQ(v[0], 1);
     ASSERT_EQ(v[1], 2);
     ASSERT_EQ(v[2], 3);
@@ -102,7 +108,9 @@ TEST(VecTestConstruction, ConstructFromVec4) {
 }
 
 TEST(VecTestConstruction, ConstructFromVecArbitrary) {
-    tdm::vec<5, long int> v{tdm::vec<5, int>{1, 2, 3, 4, 5}};
+    tdm::vec<5, long int> v{
+        tdm::vec<5, int>{1, 2, 3, 4, 5}
+    };
     ASSERT_EQ(v[0], 1);
     ASSERT_EQ(v[1], 2);
     ASSERT_EQ(v[2], 3);
@@ -446,7 +454,7 @@ TEST(VecTestOperators, TestNonEquality) {
 TEST(VecTestMembers, TestApplyVec1) {
     tdm::vec<1, int> v{1};
     int count{};
-    v.apply([&count](int& val, tdm::dim_t  /*unused*/) {
+    v.apply([&count](int& val, tdm::dim_t /*unused*/) {
         ASSERT_EQ(val, count + 1);
         ++count;
     });
@@ -456,7 +464,7 @@ TEST(VecTestMembers, TestApplyVec1) {
 TEST(VecTestMembers, TestApplyVec2) {
     tdm::vec2<int> v{1, 2};
     int count{};
-    v.apply([&count](int& val, tdm::dim_t  /*unused*/) {
+    v.apply([&count](int& val, tdm::dim_t /*unused*/) {
         ASSERT_EQ(val, count + 1);
         ++count;
     });
@@ -466,7 +474,7 @@ TEST(VecTestMembers, TestApplyVec2) {
 TEST(VecTestMembers, TestApplyVec3) {
     tdm::vec3<int> v{1, 2, 3};
     int count{};
-    v.apply([&count](int& val, tdm::dim_t  /*unused*/) {
+    v.apply([&count](int& val, tdm::dim_t /*unused*/) {
         ASSERT_EQ(val, count + 1);
         ++count;
     });
@@ -476,7 +484,7 @@ TEST(VecTestMembers, TestApplyVec3) {
 TEST(VecTestMembers, TestApplyVec4) {
     tdm::vec4<int> v{1, 2, 3, 4};
     int count{};
-    v.apply([&count](int& val, tdm::dim_t  /*unused*/) {
+    v.apply([&count](int& val, tdm::dim_t /*unused*/) {
         ASSERT_EQ(val, count + 1);
         ++count;
     });
@@ -486,7 +494,7 @@ TEST(VecTestMembers, TestApplyVec4) {
 TEST(VecTestMembers, TestApplyVecArbirtary) {
     tdm::vec<5, int> v{1, 2, 3, 4, 5};
     int count{};
-    v.apply([&count](int& val, tdm::dim_t  /*unused*/) {
+    v.apply([&count](int& val, tdm::dim_t /*unused*/) {
         ASSERT_EQ(val, count + 1);
         ++count;
     });
@@ -513,15 +521,11 @@ TEST(VecTestMembers, TestLength) {
 TEST(VecTestMembers, TestNormalize) {
     tdm::vec4<float> v1{0.5f, -0.5f, -0.2f, 1.0f};
     v1.normalize();
-    ASSERT_VEC_NEAR(v1,
-                    tdm::vec4<float>(0.4029f, -0.4029f, -0.1611f, 0.8058f),
-                    0.0001f);
+    ASSERT_VEC_NEAR(v1, tdm::vec4<float>(0.4029f, -0.4029f, -0.1611f, 0.8058f), 0.0001f);
 
     tdm::vec4<double> v2{9.0, 24.0, 37.0, 32.0};
     v2.normalize();
-    ASSERT_VEC_NEAR(v2,
-                    tdm::vec4<double>(0.1629, 0.4345, 0.6699, 0.5794),
-                    0.0001);
+    ASSERT_VEC_NEAR(v2, tdm::vec4<double>(0.1629, 0.4345, 0.6699, 0.5794), 0.0001);
 
     v2 = {1.0, 0.0, 0.0, 0.0};
     v2.normalize();

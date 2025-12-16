@@ -155,30 +155,32 @@ TEST(MatTestConstruction, ConstructIdentityMat) {
 namespace {
 
 class MatTestOperators : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            v1 = tdm::vec4<int>{1, 2, 3, 4};
-            v2 = tdm::vec4<int>{5, 6, 7, 8};
-            v3 = tdm::vec4<int>{9, 10, 11, 12};
-            v4 = tdm::vec4<int>{13, 14, 15, 16};
+protected:
+    void SetUp() override {
+        v1 = tdm::vec4<int>{1, 2, 3, 4};
+        v2 = tdm::vec4<int>{5, 6, 7, 8};
+        v3 = tdm::vec4<int>{9, 10, 11, 12};
+        v4 = tdm::vec4<int>{13, 14, 15, 16};
 
-            m = tdm::mat4<int>{v1, v2, v3, v4};
-            m_rev = tdm::mat4<int>{v4, v3, v2, v1};
+        m = tdm::mat4<int>{v1, v2, v3, v4};
+        m_rev = tdm::mat4<int>{v4, v3, v2, v1};
 
-            invertible = tdm::mat4<int>{tdm::vec4<int>{2, 3, 1, 5},
-                                        tdm::vec4<int>{1, 0, 3, 1},
-                                        tdm::vec4<int>{0, 2, -3, 2},
-                                        tdm::vec4<int>{0, 2, 3, 1}};
-        }
+        invertible = tdm::mat4<int>{
+            tdm::vec4<int>{2, 3, 1,  5},
+            tdm::vec4<int>{1, 0, 3,  1},
+            tdm::vec4<int>{0, 2, -3, 2},
+            tdm::vec4<int>{0, 2, 3,  1}
+        };
+    }
 
-    protected:
-        tdm::vec4<int> v1;
-        tdm::vec4<int> v2;
-        tdm::vec4<int> v3;
-        tdm::vec4<int> v4;
-        tdm::mat4<int> m;
-        tdm::mat4<int> m_rev;
-        tdm::mat4<int> invertible;
+protected:
+    tdm::vec4<int> v1;
+    tdm::vec4<int> v2;
+    tdm::vec4<int> v3;
+    tdm::vec4<int> v4;
+    tdm::mat4<int> m;
+    tdm::mat4<int> m_rev;
+    tdm::mat4<int> invertible;
 };
 
 }  // namespace
@@ -304,31 +306,37 @@ TEST_F(MatTestOperators, TestCompoundAssignmentDivideScalar) {
 }
 
 TEST_F(MatTestOperators, TestCompoundAssignmentDivideInitializer) {
-    tdm::mat4<float> fm{tdm::vec4<float>{0.6f, 0.2f, 0.3f, 0.4f},
-                        tdm::vec4<float>{0.2f, 0.7f, 0.5f, 0.3f},
-                        tdm::vec4<float>{0.3f, 0.5f, 0.7f, 0.2f},
-                        tdm::vec4<float>{0.4f, 0.3f, 0.2f, 0.6f}};
+    tdm::mat4<float> fm{
+        tdm::vec4<float>{0.6f, 0.2f, 0.3f, 0.4f},
+        tdm::vec4<float>{0.2f, 0.7f, 0.5f, 0.3f},
+        tdm::vec4<float>{0.3f, 0.5f, 0.7f, 0.2f},
+        tdm::vec4<float>{0.4f, 0.3f, 0.2f, 0.6f}
+    };
     fm /= {fm[0], fm[1], fm[2], fm[3]};
-    tdm::mat4<float>
-    expected{tdm::vec4<float>{1.0f, -5.96046e-08f, 2.38419e-07f, -2.38419e-07f},
-             tdm::vec4<float>{-1.19209e-07f, 1.0f, 4.47035e-07f, -1.19209e-07f},
-             tdm::vec4<float>{-1.19209e-07f, 2.98023e-07f, 1.0f, -2.98023e-07f},
-             tdm::vec4<float>{-1.19209e-07f, 0.0f, 2.98023e-07f, 1.0f}};
+    tdm::mat4<float> expected{
+        tdm::vec4<float>{1.0f,          -5.96046e-08f, 2.38419e-07f, -2.38419e-07f},
+        tdm::vec4<float>{-1.19209e-07f, 1.0f,          4.47035e-07f, -1.19209e-07f},
+        tdm::vec4<float>{-1.19209e-07f, 2.98023e-07f,  1.0f,         -2.98023e-07f},
+        tdm::vec4<float>{-1.19209e-07f, 0.0f,          2.98023e-07f, 1.0f         }
+    };
     ASSERT_MAT_NEAR(fm, expected, 0.0001f);
 }
 
 TEST_F(MatTestOperators, TestCompoundAssignmentDivideMat) {
-    tdm::mat4<float> fm{tdm::vec4<float>{0.6f, 0.2f, 0.3f, 0.4f},
-                        tdm::vec4<float>{0.2f, 0.7f, 0.5f, 0.3f},
-                        tdm::vec4<float>{0.3f, 0.5f, 0.7f, 0.2f},
-                        tdm::vec4<float>{0.4f, 0.3f, 0.2f, 0.6f}};
+    tdm::mat4<float> fm{
+        tdm::vec4<float>{0.6f, 0.2f, 0.3f, 0.4f},
+        tdm::vec4<float>{0.2f, 0.7f, 0.5f, 0.3f},
+        tdm::vec4<float>{0.3f, 0.5f, 0.7f, 0.2f},
+        tdm::vec4<float>{0.4f, 0.3f, 0.2f, 0.6f}
+    };
     tdm::mat4<float> divisor{fm};
     fm /= divisor;
-    tdm::mat4<float>
-    expected{tdm::vec4<float>{1.0f, -5.96046e-08f, 2.38419e-07f, -2.38419e-07f},
-             tdm::vec4<float>{-1.19209e-07f, 1.0f, 4.47035e-07f, -1.19209e-07f},
-             tdm::vec4<float>{-1.19209e-07f, 2.98023e-07f, 1.0f, -2.98023e-07f},
-             tdm::vec4<float>{-1.19209e-07f, 0.0f, 2.98023e-07f, 1.0f}};
+    tdm::mat4<float> expected{
+        tdm::vec4<float>{1.0f,          -5.96046e-08f, 2.38419e-07f, -2.38419e-07f},
+        tdm::vec4<float>{-1.19209e-07f, 1.0f,          4.47035e-07f, -1.19209e-07f},
+        tdm::vec4<float>{-1.19209e-07f, 2.98023e-07f,  1.0f,         -2.98023e-07f},
+        tdm::vec4<float>{-1.19209e-07f, 0.0f,          2.98023e-07f, 1.0f         }
+    };
     ASSERT_MAT_NEAR(fm, expected, 0.0001f);
 }
 
@@ -435,17 +443,8 @@ TEST_F(MatTestOperators, TestMultiplyMat4x4Mat4x4) {
 }
 
 TEST_F(MatTestOperators, TestMultiplyMat4x3Mat3x4) {
-    tdm::mat<4, 3, int> m4x3{
-        1, 2, 3,
-        5, 6, 7,
-        9, 10, 11,
-        13, 14, 15
-    };
-    tdm::mat<3, 2, int> m3x2{
-        3, 4,
-        7, 8,
-        11, 12
-    };
+    tdm::mat<4, 3, int> m4x3{1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15};
+    tdm::mat<3, 2, int> m3x2{3, 4, 7, 8, 11, 12};
     tdm::mat<4, 2, int> res = m4x3 * m3x2;
     ASSERT_EQ(res[0], tdm::vec2<int>(50, 56));
     ASSERT_EQ(res[1], tdm::vec2<int>(134, 152));
@@ -466,12 +465,7 @@ TEST_F(MatTestOperators, TestMultiplyVecMat4x4) {
 }
 
 TEST_F(MatTestOperators, TestMultiplyMat4x3Vec) {
-    tdm::mat<4, 3, int> m4x3{
-        1, 2, 3,
-        5, 6, 7,
-        9, 10, 11,
-        13, 14, 15
-    };
+    tdm::mat<4, 3, int> m4x3{1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15};
     tdm::vec3<int> v{2, 3, 4};
     tdm::vec4<int> res = m4x3 * v;
     ASSERT_EQ(res, tdm::vec4<int>(20, 56, 92, 128));
@@ -479,12 +473,7 @@ TEST_F(MatTestOperators, TestMultiplyMat4x3Vec) {
 
 TEST_F(MatTestOperators, TestMultiplyVecMat4x3) {
     tdm::vec4<int> v{2, 3, 4, 5};
-    tdm::mat<4, 3, int> m4x3{
-        1, 2, 3,
-        5, 6, 7,
-        9, 10, 11,
-        13, 14, 15
-    };
+    tdm::mat<4, 3, int> m4x3{1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15};
     tdm::vec3<int> res = v * m4x3;
     ASSERT_EQ(res, tdm::vec3<int>(118, 132, 146));
 }
@@ -506,17 +495,20 @@ TEST_F(MatTestOperators, TestDivideMatScalar) {
 }
 
 TEST_F(MatTestOperators, TestDivideMatMat) {
-    const tdm::mat4<float> fm{tdm::vec4<float>{0.6f, 0.2f, 0.3f, 0.4f},
-                              tdm::vec4<float>{0.2f, 0.7f, 0.5f, 0.3f},
-                              tdm::vec4<float>{0.3f, 0.5f, 0.7f, 0.2f},
-                              tdm::vec4<float>{0.4f, 0.3f, 0.2f, 0.6f}};
+    const tdm::mat4<float> fm{
+        tdm::vec4<float>{0.6f, 0.2f, 0.3f, 0.4f},
+        tdm::vec4<float>{0.2f, 0.7f, 0.5f, 0.3f},
+        tdm::vec4<float>{0.3f, 0.5f, 0.7f, 0.2f},
+        tdm::vec4<float>{0.4f, 0.3f, 0.2f, 0.6f}
+    };
     const tdm::mat4<float> divisor{fm[0], fm[1], fm[2], fm[3]};
     auto res = fm / divisor;
-    tdm::mat4<float>
-    expected{tdm::vec4<float>{1.0f, -5.96046e-08f, 2.38419e-07f, -2.38419e-07f},
-             tdm::vec4<float>{-1.19209e-07f, 1.0f, 4.47035e-07f, -1.19209e-07f},
-             tdm::vec4<float>{-1.19209e-07f, 2.98023e-07f, 1.0f, -2.98023e-07f},
-             tdm::vec4<float>{-1.19209e-07f, 0.0f, 2.98023e-07f, 1.0f}};
+    tdm::mat4<float> expected{
+        tdm::vec4<float>{1.0f,          -5.96046e-08f, 2.38419e-07f, -2.38419e-07f},
+        tdm::vec4<float>{-1.19209e-07f, 1.0f,          4.47035e-07f, -1.19209e-07f},
+        tdm::vec4<float>{-1.19209e-07f, 2.98023e-07f,  1.0f,         -2.98023e-07f},
+        tdm::vec4<float>{-1.19209e-07f, 0.0f,          2.98023e-07f, 1.0f         }
+    };
     ASSERT_MAT_NEAR(res, expected, 0.0001f);
 }
 
@@ -535,21 +527,21 @@ TEST_F(MatTestOperators, TestDivideVecMat) {
 namespace {
 
 class MatTestMembers : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            v1 = tdm::vec4<int>{1, 2, 3, 4};
-            v2 = tdm::vec4<int>{5, 6, 7, 8};
-            v3 = tdm::vec4<int>{9, 10, 11, 12};
-            v4 = tdm::vec4<int>{13, 14, 15, 16};
-            m = tdm::mat4<int>{v1, v2, v3, v4};
-        }
+protected:
+    void SetUp() override {
+        v1 = tdm::vec4<int>{1, 2, 3, 4};
+        v2 = tdm::vec4<int>{5, 6, 7, 8};
+        v3 = tdm::vec4<int>{9, 10, 11, 12};
+        v4 = tdm::vec4<int>{13, 14, 15, 16};
+        m = tdm::mat4<int>{v1, v2, v3, v4};
+    }
 
-    protected:
-        tdm::vec4<int> v1;
-        tdm::vec4<int> v2;
-        tdm::vec4<int> v3;
-        tdm::vec4<int> v4;
-        tdm::mat4<int> m;
+protected:
+    tdm::vec4<int> v1;
+    tdm::vec4<int> v2;
+    tdm::vec4<int> v3;
+    tdm::vec4<int> v4;
+    tdm::mat4<int> m;
 };
 
 }  // namespace
@@ -592,10 +584,12 @@ TEST_F(MatTestMembers, TestSubMatNonSquare) {
 
 TEST_F(MatTestMembers, TestApplyMat3) {
     std::size_t count{};
-    tdm::mat3<int> m1{tdm::vec3<int>{1, 2, 3},
-                      tdm::vec3<int>{4, 5, 6},
-                      tdm::vec3<int>{7, 8, 9}};
-    m1.apply([&](tdm::mat3<int>::row_type& row, tdm::dim_t  /*unused*/) {
+    tdm::mat3<int> m1{
+        tdm::vec3<int>{1, 2, 3},
+        tdm::vec3<int>{4, 5, 6},
+        tdm::vec3<int>{7, 8, 9}
+    };
+    m1.apply([&](tdm::mat3<int>::row_type& row, tdm::dim_t /*unused*/) {
         ASSERT_EQ(row, m1[count]);
         ++count;
     });
@@ -604,7 +598,7 @@ TEST_F(MatTestMembers, TestApplyMat3) {
 
 TEST_F(MatTestMembers, TestApplyMat4) {
     std::size_t count{};
-    m.apply([&](tdm::mat4<int>::row_type& row, tdm::dim_t  /*unused*/) {
+    m.apply([&](tdm::mat4<int>::row_type& row, tdm::dim_t /*unused*/) {
         ASSERT_EQ(row, m[count]);
         ++count;
     });

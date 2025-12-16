@@ -17,17 +17,12 @@ struct RawNeutralJoints {
 
     RawNeutralJoints(const Reader* dna, MemoryResource* memRes) :
         translations{dna->getNeutralJointTranslationXs(),
-                          dna->getNeutralJointTranslationYs(),
-                          dna->getNeutralJointTranslationZs(),
-                          memRes},
-        rotations{dna->getNeutralJointRotationXs(),
-                  dna->getNeutralJointRotationYs(),
-                  dna->getNeutralJointRotationZs(),
-                  memRes} {
+                     dna->getNeutralJointTranslationYs(),
+                     dna->getNeutralJointTranslationZs(),
+                     memRes},
+        rotations{dna->getNeutralJointRotationXs(), dna->getNeutralJointRotationYs(), dna->getNeutralJointRotationZs(), memRes} {
 
-        auto toRadians = [](float& r) {
-                r = tdm::radians(r);
-            };
+        auto toRadians = [](float& r) { r = tdm::radians(r); };
         std::for_each(rotations.xs.begin(), rotations.xs.end(), toRadians);
         std::for_each(rotations.ys.begin(), rotations.ys.end(), toRadians);
         std::for_each(rotations.zs.begin(), rotations.zs.end(), toRadians);

@@ -72,7 +72,7 @@ FRigUnit_RigLogic_Data& FRigUnit_RigLogic_Data::operator=(const FRigUnit_RigLogi
 	LocalRigRuntimeContext = nullptr;
 	RigInstance = nullptr;
 	InputCurveIndices = Other.InputCurveIndices;
-	NeuralNetMaskCurveIndices = Other.NeuralNetMaskCurveIndices;
+	MLMaskCurveIndices = Other.MLMaskCurveIndices;
 	HierarchyBoneIndices = Other.HierarchyBoneIndices;
 	MorphTargetCurveIndices = Other.MorphTargetCurveIndices;
 	BlendShapeIndices = Other.BlendShapeIndices;
@@ -125,7 +125,7 @@ void FRigUnit_RigLogic_Data::InitializeRigLogic(const URigHierarchy* InHierarchy
 
 		if (RigLogicConfig.LoadMachineLearnedBehavior)
 		{
-			MapNeuralNetMaskCurveIndices(InHierarchy);
+			MapMLMaskCurveIndices(InHierarchy);
 		}
 		if (RigLogicConfig.LoadBlendShapes)
 		{
@@ -161,30 +161,27 @@ void FRigUnit_RigLogic_Data::MapInputCurveIndices(const URigHierarchy* InHierarc
 	}
 }
 
-void FRigUnit_RigLogic_Data::MapNeuralNetMaskCurveIndices(const URigHierarchy* InHierarchy)
+void FRigUnit_RigLogic_Data::MapMLMaskCurveIndices(const URigHierarchy* InHierarchy)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapInputCurveIndices);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigUnit_RigLogic_MapMLMaskCurveIndices);
 
 	const IDNAReader* DNABehavior = LocalRigRuntimeContext->DNAReader.Get();
-	const uint16 NeuralNetworkCount = DNABehavior->GetNeuralNetworkCount();
-	NeuralNetMaskCurveIndices.SetNum(NeuralNetworkCount);
+
+	MLMaskCurveIndices.Empty();
 
 	const uint16 MeshCount = DNABehavior->GetMeshCount();
 	for (uint16 MeshIndex = 0; MeshIndex < MeshCount; ++MeshIndex)
 	{
 		const uint16 MeshRegionCount = DNABehavior->GetMeshRegionCount(MeshIndex);
+		MLMaskCurveIndices.Reserve(MLMaskCurveIndices.Num() + MeshRegionCount);
 		for (uint16 RegionIndex = 0; RegionIndex < MeshRegionCount; ++RegionIndex)
 		{
 			const FString& MeshRegionName = DNABehavior->GetMeshRegionName(MeshIndex, RegionIndex);
-			TArrayView<const uint16> NeuralNetworkIndices = DNABehavior->GetNeuralNetworkIndicesForMeshRegion(MeshIndex, RegionIndex);
 			const FString MaskCurveName = TEXT("CTRL_ML_") + MeshRegionName;
 			const FName CurveFName(*MaskCurveName);
 			const int32 CurveIndex = InHierarchy ? InHierarchy->GetIndex(FRigElementKey(CurveFName, ERigElementType::Curve)) : INDEX_NONE;
-			for (const auto NeuralNetworkIndex : NeuralNetworkIndices)
-			{
-				NeuralNetMaskCurveIndices[NeuralNetworkIndex] = CurveIndex;  // Can be INDEX_NONE
-			}
+			MLMaskCurveIndices.Add(CurveIndex);
 		}
 	}
 }
@@ -404,14 +401,13 @@ void FRigUnit_RigLogic_Data::CalculateRigLogic(const URigHierarchy* InHierarchy,
 
 	if (RigLogicConfig.LoadMachineLearnedBehavior)
 	{
-		const int32 NeuralNetworkCount = RigInstance->GetNeuralNetworkCount();
-		for (int32 NeuralNetworkIndex = 0; NeuralNetworkIndex < NeuralNetworkCount; ++NeuralNetworkIndex)
+		TArrayView<float> MaskBuffer = RigInstance->GetMLMaskValues();
+		for (int32 MaskIndex = 0; MaskIndex < MLMaskCurveIndices.Num(); ++MaskIndex)
 		{
-			const uint32 CurveIndex = NeuralNetMaskCurveIndices[NeuralNetworkIndex];
+			const int32 CurveIndex = MLMaskCurveIndices[MaskIndex];
 			if (InHierarchy->IsCurveValueSetByIndex(CurveIndex))
 			{
-				const float Value = InHierarchy->GetCurveValue(CurveIndex);
-				RigInstance->SetNeuralNetworkMask(NeuralNetworkIndex, Value);
+				MaskBuffer[MaskIndex] = InHierarchy->GetCurveValue(CurveIndex);
 			}
 		}
 	}

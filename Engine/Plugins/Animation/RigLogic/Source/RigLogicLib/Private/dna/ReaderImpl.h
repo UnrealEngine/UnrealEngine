@@ -22,213 +22,236 @@ namespace dna {
 
 template<class TReaderBase>
 class ReaderImpl : public TReaderBase, public virtual BaseImpl {
-    public:
-        explicit ReaderImpl(MemoryResource* memRes_);
+public:
+    explicit ReaderImpl(MemoryResource* memRes_);
 
-        // HeaderReader methods
-        std::uint16_t getFileFormatGeneration() const override;
-        std::uint16_t getFileFormatVersion() const override;
+    // HeaderReader methods
+    std::uint16_t getFileFormatGeneration() const override;
+    std::uint16_t getFileFormatVersion() const override;
 
-        // DescriptorReader methods
-        StringView getName() const override;
-        Archetype getArchetype() const override;
-        Gender getGender() const override;
-        std::uint16_t getAge() const override;
-        std::uint32_t getMetaDataCount() const override;
-        StringView getMetaDataKey(std::uint32_t index) const override;
-        StringView getMetaDataValue(const char* key) const override;
-        TranslationUnit getTranslationUnit() const override;
-        RotationUnit getRotationUnit() const override;
-        CoordinateSystem getCoordinateSystem() const override;
-        std::uint16_t getLODCount() const override;
-        std::uint16_t getDBMaxLOD() const override;
-        StringView getDBComplexity() const override;
-        StringView getDBName() const override;
+    // DescriptorReader methods
+    StringView getName() const override;
+    Archetype getArchetype() const override;
+    Gender getGender() const override;
+    std::uint16_t getAge() const override;
+    std::uint32_t getMetaDataCount() const override;
+    StringView getMetaDataKey(std::uint32_t index) const override;
+    StringView getMetaDataValue(const char* key) const override;
+    TranslationUnit getTranslationUnit() const override;
+    RotationUnit getRotationUnit() const override;
+    CoordinateSystem getCoordinateSystem() const override;
+    std::uint16_t getLODCount() const override;
+    std::uint16_t getDBMaxLOD() const override;
+    StringView getDBComplexity() const override;
+    StringView getDBName() const override;
 
-        // DefinitionReader methods
-        std::uint16_t getGUIControlCount() const override;
-        StringView getGUIControlName(std::uint16_t index) const override;
-        std::uint16_t getRawControlCount() const override;
-        StringView getRawControlName(std::uint16_t index) const override;
-        std::uint16_t getJointCount() const override;
-        StringView getJointName(std::uint16_t index) const override;
-        std::uint16_t getJointIndexListCount() const override;
-        ConstArrayView<std::uint16_t> getJointIndicesForLOD(std::uint16_t lod) const override;
-        std::uint16_t getJointParentIndex(std::uint16_t index) const override;
-        std::uint16_t getBlendShapeChannelCount() const override;
-        StringView getBlendShapeChannelName(std::uint16_t index) const override;
-        std::uint16_t getBlendShapeChannelIndexListCount() const override;
-        ConstArrayView<std::uint16_t> getBlendShapeChannelIndicesForLOD(std::uint16_t lod) const override;
-        std::uint16_t getAnimatedMapCount() const override;
-        StringView getAnimatedMapName(std::uint16_t index) const override;
-        std::uint16_t getAnimatedMapIndexListCount() const override;
-        ConstArrayView<std::uint16_t> getAnimatedMapIndicesForLOD(std::uint16_t lod) const override;
-        std::uint16_t getMeshCount() const override;
-        StringView getMeshName(std::uint16_t index) const override;
-        std::uint16_t getMeshIndexListCount() const override;
-        ConstArrayView<std::uint16_t> getMeshIndicesForLOD(std::uint16_t lod) const override;
-        std::uint16_t getMeshBlendShapeChannelMappingCount() const override;
-        MeshBlendShapeChannelMapping getMeshBlendShapeChannelMapping(std::uint16_t index) const override;
-        ConstArrayView<std::uint16_t> getMeshBlendShapeChannelMappingIndicesForLOD(std::uint16_t lod) const override;
-        Vector3 getNeutralJointTranslation(std::uint16_t index) const override;
-        ConstArrayView<float> getNeutralJointTranslationXs() const override;
-        ConstArrayView<float> getNeutralJointTranslationYs() const override;
-        ConstArrayView<float> getNeutralJointTranslationZs() const override;
-        Vector3 getNeutralJointRotation(std::uint16_t index) const override;
-        ConstArrayView<float> getNeutralJointRotationXs() const override;
-        ConstArrayView<float> getNeutralJointRotationYs() const override;
-        ConstArrayView<float> getNeutralJointRotationZs() const override;
+    // DefinitionReader methods
+    std::uint16_t getGUIControlCount() const override;
+    StringView getGUIControlName(std::uint16_t index) const override;
+    std::uint16_t getRawControlCount() const override;
+    StringView getRawControlName(std::uint16_t index) const override;
+    std::uint16_t getJointCount() const override;
+    StringView getJointName(std::uint16_t index) const override;
+    std::uint16_t getJointIndexListCount() const override;
+    ConstArrayView<std::uint16_t> getJointIndicesForLOD(std::uint16_t lod) const override;
+    std::uint16_t getJointParentIndex(std::uint16_t index) const override;
+    std::uint16_t getBlendShapeChannelCount() const override;
+    StringView getBlendShapeChannelName(std::uint16_t index) const override;
+    std::uint16_t getBlendShapeChannelIndexListCount() const override;
+    ConstArrayView<std::uint16_t> getBlendShapeChannelIndicesForLOD(std::uint16_t lod) const override;
+    std::uint16_t getAnimatedMapCount() const override;
+    StringView getAnimatedMapName(std::uint16_t index) const override;
+    std::uint16_t getAnimatedMapIndexListCount() const override;
+    ConstArrayView<std::uint16_t> getAnimatedMapIndicesForLOD(std::uint16_t lod) const override;
+    std::uint16_t getMeshCount() const override;
+    StringView getMeshName(std::uint16_t index) const override;
+    std::uint16_t getMeshIndexListCount() const override;
+    ConstArrayView<std::uint16_t> getMeshIndicesForLOD(std::uint16_t lod) const override;
+    std::uint16_t getMeshBlendShapeChannelMappingCount() const override;
+    MeshBlendShapeChannelMapping getMeshBlendShapeChannelMapping(std::uint16_t index) const override;
+    ConstArrayView<std::uint16_t> getMeshBlendShapeChannelMappingIndicesForLOD(std::uint16_t lod) const override;
+    Vector3 getNeutralJointTranslation(std::uint16_t index) const override;
+    ConstArrayView<float> getNeutralJointTranslationXs() const override;
+    ConstArrayView<float> getNeutralJointTranslationYs() const override;
+    ConstArrayView<float> getNeutralJointTranslationZs() const override;
+    Vector3 getNeutralJointRotation(std::uint16_t index) const override;
+    ConstArrayView<float> getNeutralJointRotationXs() const override;
+    ConstArrayView<float> getNeutralJointRotationYs() const override;
+    ConstArrayView<float> getNeutralJointRotationZs() const override;
 
-        // BehaviorReader methods
-        ConstArrayView<std::uint16_t> getGUIToRawInputIndices() const override;
-        ConstArrayView<std::uint16_t> getGUIToRawOutputIndices() const override;
-        ConstArrayView<float> getGUIToRawFromValues() const override;
-        ConstArrayView<float> getGUIToRawToValues() const override;
-        ConstArrayView<float> getGUIToRawSlopeValues() const override;
-        ConstArrayView<float> getGUIToRawCutValues() const override;
-        std::uint16_t getPSDCount() const override;
-        ConstArrayView<std::uint16_t> getPSDRowIndices() const override;
-        ConstArrayView<std::uint16_t> getPSDColumnIndices() const override;
-        ConstArrayView<float> getPSDValues() const override;
-        std::uint16_t getJointRowCount() const override;
-        std::uint16_t getJointColumnCount() const override;
-        ConstArrayView<std::uint16_t> getJointVariableAttributeIndices(std::uint16_t lod) const override;
-        std::uint16_t getJointGroupCount() const override;
-        ConstArrayView<std::uint16_t> getJointGroupLODs(std::uint16_t jointGroupIndex) const override;
-        ConstArrayView<std::uint16_t> getJointGroupInputIndices(std::uint16_t jointGroupIndex) const override;
-        ConstArrayView<std::uint16_t> getJointGroupOutputIndices(std::uint16_t jointGroupIndex) const override;
-        ConstArrayView<float> getJointGroupValues(std::uint16_t jointGroupIndex) const override;
-        ConstArrayView<std::uint16_t> getJointGroupJointIndices(std::uint16_t jointGroupIndex) const override;
-        ConstArrayView<std::uint16_t> getBlendShapeChannelLODs() const override;
-        ConstArrayView<std::uint16_t> getBlendShapeChannelOutputIndices() const override;
-        ConstArrayView<std::uint16_t> getBlendShapeChannelInputIndices() const override;
-        ConstArrayView<std::uint16_t> getAnimatedMapLODs() const override;
-        ConstArrayView<std::uint16_t> getAnimatedMapInputIndices() const override;
-        ConstArrayView<std::uint16_t> getAnimatedMapOutputIndices() const override;
-        ConstArrayView<float> getAnimatedMapFromValues() const override;
-        ConstArrayView<float> getAnimatedMapToValues() const override;
-        ConstArrayView<float> getAnimatedMapSlopeValues() const override;
-        ConstArrayView<float> getAnimatedMapCutValues() const override;
+    // BehaviorReader methods
+    ConstArrayView<std::uint16_t> getGUIToRawInputIndices() const override;
+    ConstArrayView<std::uint16_t> getGUIToRawOutputIndices() const override;
+    ConstArrayView<float> getGUIToRawFromValues() const override;
+    ConstArrayView<float> getGUIToRawToValues() const override;
+    ConstArrayView<float> getGUIToRawSlopeValues() const override;
+    ConstArrayView<float> getGUIToRawCutValues() const override;
+    std::uint16_t getPSDCount() const override;
+    ConstArrayView<std::uint16_t> getPSDRowIndices() const override;
+    ConstArrayView<std::uint16_t> getPSDColumnIndices() const override;
+    ConstArrayView<float> getPSDValues() const override;
+    std::uint16_t getJointRowCount() const override;
+    std::uint16_t getJointColumnCount() const override;
+    ConstArrayView<std::uint16_t> getJointVariableAttributeIndices(std::uint16_t lod) const override;
+    std::uint16_t getJointGroupCount() const override;
+    ConstArrayView<std::uint16_t> getJointGroupLODs(std::uint16_t jointGroupIndex) const override;
+    ConstArrayView<std::uint16_t> getJointGroupInputIndices(std::uint16_t jointGroupIndex) const override;
+    ConstArrayView<std::uint16_t> getJointGroupOutputIndices(std::uint16_t jointGroupIndex) const override;
+    ConstArrayView<float> getJointGroupValues(std::uint16_t jointGroupIndex) const override;
+    ConstArrayView<std::uint16_t> getJointGroupJointIndices(std::uint16_t jointGroupIndex) const override;
+    ConstArrayView<std::uint16_t> getBlendShapeChannelLODs() const override;
+    ConstArrayView<std::uint16_t> getBlendShapeChannelOutputIndices() const override;
+    ConstArrayView<std::uint16_t> getBlendShapeChannelInputIndices() const override;
+    ConstArrayView<std::uint16_t> getAnimatedMapLODs() const override;
+    ConstArrayView<std::uint16_t> getAnimatedMapInputIndices() const override;
+    ConstArrayView<std::uint16_t> getAnimatedMapOutputIndices() const override;
+    ConstArrayView<float> getAnimatedMapFromValues() const override;
+    ConstArrayView<float> getAnimatedMapToValues() const override;
+    ConstArrayView<float> getAnimatedMapSlopeValues() const override;
+    ConstArrayView<float> getAnimatedMapCutValues() const override;
 
-        // GeometryReader methods
-        std::uint32_t getVertexPositionCount(std::uint16_t meshIndex) const override;
-        Position getVertexPosition(std::uint16_t meshIndex, std::uint32_t vertexIndex) const override;
-        ConstArrayView<float> getVertexPositionXs(std::uint16_t meshIndex) const override;
-        ConstArrayView<float> getVertexPositionYs(std::uint16_t meshIndex) const override;
-        ConstArrayView<float> getVertexPositionZs(std::uint16_t meshIndex) const override;
-        std::uint32_t getVertexTextureCoordinateCount(std::uint16_t meshIndex) const override;
-        TextureCoordinate getVertexTextureCoordinate(std::uint16_t meshIndex,
-                                                     std::uint32_t textureCoordinateIndex) const override;
-        ConstArrayView<float> getVertexTextureCoordinateUs(std::uint16_t meshIndex) const override;
-        ConstArrayView<float> getVertexTextureCoordinateVs(std::uint16_t meshIndex) const override;
-        std::uint32_t getVertexNormalCount(std::uint16_t meshIndex) const override;
-        Normal getVertexNormal(std::uint16_t meshIndex, std::uint32_t normalIndex) const override;
-        ConstArrayView<float> getVertexNormalXs(std::uint16_t meshIndex) const override;
-        ConstArrayView<float> getVertexNormalYs(std::uint16_t meshIndex) const override;
-        ConstArrayView<float> getVertexNormalZs(std::uint16_t meshIndex) const override;
-        std::uint32_t getFaceCount(std::uint16_t meshIndex) const override;
-        ConstArrayView<std::uint32_t> getFaceVertexLayoutIndices(std::uint16_t meshIndex, std::uint32_t faceIndex) const override;
-        std::uint32_t getVertexLayoutCount(std::uint16_t meshIndex) const override;
-        VertexLayout getVertexLayout(std::uint16_t meshIndex, std::uint32_t layoutIndex) const override;
-        ConstArrayView<std::uint32_t> getVertexLayoutPositionIndices(std::uint16_t meshIndex) const override;
-        ConstArrayView<std::uint32_t> getVertexLayoutTextureCoordinateIndices(std::uint16_t meshIndex) const override;
-        ConstArrayView<std::uint32_t> getVertexLayoutNormalIndices(std::uint16_t meshIndex) const override;
-        std::uint16_t getMaximumInfluencePerVertex(std::uint16_t meshIndex) const override;
-        std::uint32_t getSkinWeightsCount(std::uint16_t meshIndex) const override;
-        ConstArrayView<float> getSkinWeightsValues(std::uint16_t meshIndex, std::uint32_t vertexIndex) const override;
-        ConstArrayView<std::uint16_t> getSkinWeightsJointIndices(std::uint16_t meshIndex,
-                                                                 std::uint32_t vertexIndex) const override;
-        std::uint16_t getBlendShapeTargetCount(std::uint16_t meshIndex) const override;
-        std::uint16_t getBlendShapeChannelIndex(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override;
-        std::uint32_t getBlendShapeTargetDeltaCount(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override;
-        Delta getBlendShapeTargetDelta(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex,
-                                       std::uint32_t deltaIndex) const override;
-        ConstArrayView<float> getBlendShapeTargetDeltaXs(std::uint16_t meshIndex,
-                                                         std::uint16_t blendShapeTargetIndex) const override;
-        ConstArrayView<float> getBlendShapeTargetDeltaYs(std::uint16_t meshIndex,
-                                                         std::uint16_t blendShapeTargetIndex) const override;
-        ConstArrayView<float> getBlendShapeTargetDeltaZs(std::uint16_t meshIndex,
-                                                         std::uint16_t blendShapeTargetIndex) const override;
-        ConstArrayView<std::uint32_t> getBlendShapeTargetVertexIndices(std::uint16_t meshIndex,
-                                                                       std::uint16_t blendShapeTargetIndex) const override;
-        // MachineLearnedBehaviorReader methods
-        std::uint16_t getMLControlCount() const override;
-        StringView getMLControlName(std::uint16_t index) const override;
-        std::uint16_t getNeuralNetworkCount() const override;
-        std::uint16_t getNeuralNetworkIndexListCount() const override;
-        ConstArrayView<std::uint16_t> getNeuralNetworkIndicesForLOD(std::uint16_t lod) const override;
-        std::uint16_t getMeshRegionCount(std::uint16_t meshIndex) const override;
-        StringView getMeshRegionName(std::uint16_t meshIndex, std::uint16_t regionIndex) const override;
-        ConstArrayView<std::uint16_t> getNeuralNetworkIndicesForMeshRegion(std::uint16_t meshIndex,
-                                                                           std::uint16_t regionIndex) const override;
-        ConstArrayView<std::uint16_t> getNeuralNetworkInputIndices(std::uint16_t netIndex) const override;
-        ConstArrayView<std::uint16_t> getNeuralNetworkOutputIndices(std::uint16_t netIndex) const override;
-        std::uint16_t getNeuralNetworkLayerCount(std::uint16_t netIndex) const override;
-        ActivationFunction getNeuralNetworkLayerActivationFunction(std::uint16_t netIndex,
-                                                                   std::uint16_t layerIndex) const override;
-        ConstArrayView<float> getNeuralNetworkLayerActivationFunctionParameters(std::uint16_t netIndex,
-                                                                                std::uint16_t layerIndex) const override;
-        ConstArrayView<float> getNeuralNetworkLayerBiases(std::uint16_t netIndex, std::uint16_t layerIndex) const override;
-        ConstArrayView<float> getNeuralNetworkLayerWeights(std::uint16_t netIndex, std::uint16_t layerIndex) const override;
+    // GeometryReader methods
+    std::uint32_t getVertexPositionCount(std::uint16_t meshIndex) const override;
+    Position getVertexPosition(std::uint16_t meshIndex, std::uint32_t vertexIndex) const override;
+    ConstArrayView<float> getVertexPositionXs(std::uint16_t meshIndex) const override;
+    ConstArrayView<float> getVertexPositionYs(std::uint16_t meshIndex) const override;
+    ConstArrayView<float> getVertexPositionZs(std::uint16_t meshIndex) const override;
+    std::uint32_t getVertexTextureCoordinateCount(std::uint16_t meshIndex) const override;
+    TextureCoordinate getVertexTextureCoordinate(std::uint16_t meshIndex, std::uint32_t textureCoordinateIndex) const override;
+    ConstArrayView<float> getVertexTextureCoordinateUs(std::uint16_t meshIndex) const override;
+    ConstArrayView<float> getVertexTextureCoordinateVs(std::uint16_t meshIndex) const override;
+    std::uint32_t getVertexNormalCount(std::uint16_t meshIndex) const override;
+    Normal getVertexNormal(std::uint16_t meshIndex, std::uint32_t normalIndex) const override;
+    ConstArrayView<float> getVertexNormalXs(std::uint16_t meshIndex) const override;
+    ConstArrayView<float> getVertexNormalYs(std::uint16_t meshIndex) const override;
+    ConstArrayView<float> getVertexNormalZs(std::uint16_t meshIndex) const override;
+    std::uint32_t getFaceCount(std::uint16_t meshIndex) const override;
+    ConstArrayView<std::uint32_t> getFaceVertexLayoutIndices(std::uint16_t meshIndex, std::uint32_t faceIndex) const override;
+    std::uint32_t getVertexLayoutCount(std::uint16_t meshIndex) const override;
+    VertexLayout getVertexLayout(std::uint16_t meshIndex, std::uint32_t layoutIndex) const override;
+    ConstArrayView<std::uint32_t> getVertexLayoutPositionIndices(std::uint16_t meshIndex) const override;
+    ConstArrayView<std::uint32_t> getVertexLayoutTextureCoordinateIndices(std::uint16_t meshIndex) const override;
+    ConstArrayView<std::uint32_t> getVertexLayoutNormalIndices(std::uint16_t meshIndex) const override;
+    std::uint16_t getMaximumInfluencePerVertex(std::uint16_t meshIndex) const override;
+    std::uint32_t getSkinWeightsCount(std::uint16_t meshIndex) const override;
+    ConstArrayView<float> getSkinWeightsValues(std::uint16_t meshIndex, std::uint32_t vertexIndex) const override;
+    ConstArrayView<std::uint16_t> getSkinWeightsJointIndices(std::uint16_t meshIndex, std::uint32_t vertexIndex) const override;
+    std::uint16_t getBlendShapeTargetCount(std::uint16_t meshIndex) const override;
+    std::uint16_t getBlendShapeChannelIndex(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override;
+    std::uint32_t getBlendShapeTargetDeltaCount(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override;
+    Delta getBlendShapeTargetDelta(std::uint16_t meshIndex,
+                                   std::uint16_t blendShapeTargetIndex,
+                                   std::uint32_t deltaIndex) const override;
+    ConstArrayView<float> getBlendShapeTargetDeltaXs(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override;
+    ConstArrayView<float> getBlendShapeTargetDeltaYs(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override;
+    ConstArrayView<float> getBlendShapeTargetDeltaZs(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override;
+    ConstArrayView<std::uint32_t> getBlendShapeTargetVertexIndices(std::uint16_t meshIndex,
+                                                                   std::uint16_t blendShapeTargetIndex) const override;
+    // MachineLearnedBehaviorReader methods
+    std::uint16_t getMLControlCount() const override;
+    StringView getMLControlName(std::uint16_t index) const override;
+    std::uint16_t getNeuralNetworkCount() const override;
+    std::uint16_t getNeuralNetworkIndexListCount() const override;
+    ConstArrayView<std::uint16_t> getNeuralNetworkIndicesForLOD(std::uint16_t lod) const override;
+    std::uint16_t getMeshRegionCount(std::uint16_t meshIndex) const override;
+    StringView getMeshRegionName(std::uint16_t meshIndex, std::uint16_t regionIndex) const override;
+    ConstArrayView<std::uint16_t> getNeuralNetworkIndicesForMeshRegion(std::uint16_t meshIndex,
+                                                                       std::uint16_t regionIndex) const override;
+    ConstArrayView<std::uint16_t> getNeuralNetworkInputIndices(std::uint16_t netIndex) const override;
+    ConstArrayView<std::uint16_t> getNeuralNetworkOutputIndices(std::uint16_t netIndex) const override;
+    std::uint16_t getNeuralNetworkLayerCount(std::uint16_t netIndex) const override;
+    ActivationFunction getNeuralNetworkLayerActivationFunction(std::uint16_t netIndex, std::uint16_t layerIndex) const override;
+    ConstArrayView<float> getNeuralNetworkLayerActivationFunctionParameters(std::uint16_t netIndex,
+                                                                            std::uint16_t layerIndex) const override;
+    ConstArrayView<float> getNeuralNetworkLayerBiases(std::uint16_t netIndex, std::uint16_t layerIndex) const override;
+    ConstArrayView<float> getNeuralNetworkLayerWeights(std::uint16_t netIndex, std::uint16_t layerIndex) const override;
 
-        // RBFBehaviorReader methods
-        std::uint16_t getRBFPoseCount() const override;
-        StringView getRBFPoseName(std::uint16_t index) const override;
-        ConstArrayView<std::uint16_t> getRBFPoseJointOutputIndices(std::uint16_t poseIndex) const override;
-        ConstArrayView<std::uint16_t> getRBFPoseBlendShapeChannelOutputIndices(std::uint16_t poseIndex) const override;
-        ConstArrayView<std::uint16_t> getRBFPoseAnimatedMapOutputIndices(std::uint16_t poseIndex) const override;
-        ConstArrayView<float> getRBFPoseJointOutputValues(std::uint16_t poseIndex) const override;
-        float getRBFPoseScale(std::uint16_t poseIndex) const override;
-        std::uint16_t getRBFPoseControlCount() const override;
-        StringView getRBFPoseControlName(std::uint16_t poseControlIndex) const override;
-        ConstArrayView<std::uint16_t> getRBFPoseInputControlIndices(std::uint16_t poseIndex) const override;
-        ConstArrayView<std::uint16_t> getRBFPoseOutputControlIndices(std::uint16_t poseIndex) const override;
-        ConstArrayView<float> getRBFPoseOutputControlWeights(std::uint16_t poseIndex) const override;
-        std::uint16_t getRBFSolverCount() const override;
-        std::uint16_t getRBFSolverIndexListCount() const override;
-        ConstArrayView<std::uint16_t> getRBFSolverIndicesForLOD(std::uint16_t lod) const override;
-        StringView getRBFSolverName(std::uint16_t index) const override;
-        ConstArrayView<std::uint16_t> getRBFSolverRawControlIndices(std::uint16_t solverIndex) const override;
-        ConstArrayView<std::uint16_t> getRBFSolverPoseIndices(std::uint16_t solverIndex) const override;
-        ConstArrayView<float> getRBFSolverRawControlValues(std::uint16_t solverIndex) const override;
-        RBFSolverType getRBFSolverType(std::uint16_t solverIndex) const override;
-        float getRBFSolverRadius(std::uint16_t solverIndex) const override;
-        AutomaticRadius getRBFSolverAutomaticRadius(std::uint16_t solverIndex) const override;
-        float getRBFSolverWeightThreshold(std::uint16_t solverIndex) const override;
-        RBFDistanceMethod getRBFSolverDistanceMethod(std::uint16_t solverIndex) const override;
-        RBFNormalizeMethod getRBFSolverNormalizeMethod(std::uint16_t solverIndex) const override;
-        RBFFunctionType getRBFSolverFunctionType(std::uint16_t solverIndex) const override;
-        TwistAxis getRBFSolverTwistAxis(std::uint16_t solverIndex) const override;
+    // RBFBehaviorReader methods
+    std::uint16_t getRBFPoseCount() const override;
+    StringView getRBFPoseName(std::uint16_t index) const override;
+    ConstArrayView<std::uint16_t> getRBFPoseJointOutputIndices(std::uint16_t poseIndex) const override;
+    ConstArrayView<std::uint16_t> getRBFPoseBlendShapeChannelOutputIndices(std::uint16_t poseIndex) const override;
+    ConstArrayView<std::uint16_t> getRBFPoseAnimatedMapOutputIndices(std::uint16_t poseIndex) const override;
+    ConstArrayView<float> getRBFPoseJointOutputValues(std::uint16_t poseIndex) const override;
+    float getRBFPoseScale(std::uint16_t poseIndex) const override;
+    std::uint16_t getRBFPoseControlCount() const override;
+    StringView getRBFPoseControlName(std::uint16_t poseControlIndex) const override;
+    ConstArrayView<std::uint16_t> getRBFPoseInputControlIndices(std::uint16_t poseIndex) const override;
+    ConstArrayView<std::uint16_t> getRBFPoseOutputControlIndices(std::uint16_t poseIndex) const override;
+    ConstArrayView<float> getRBFPoseOutputControlWeights(std::uint16_t poseIndex) const override;
+    std::uint16_t getRBFSolverCount() const override;
+    std::uint16_t getRBFSolverIndexListCount() const override;
+    ConstArrayView<std::uint16_t> getRBFSolverIndicesForLOD(std::uint16_t lod) const override;
+    StringView getRBFSolverName(std::uint16_t index) const override;
+    ConstArrayView<std::uint16_t> getRBFSolverRawControlIndices(std::uint16_t solverIndex) const override;
+    ConstArrayView<std::uint16_t> getRBFSolverPoseIndices(std::uint16_t solverIndex) const override;
+    ConstArrayView<float> getRBFSolverRawControlValues(std::uint16_t solverIndex) const override;
+    RBFSolverType getRBFSolverType(std::uint16_t solverIndex) const override;
+    float getRBFSolverRadius(std::uint16_t solverIndex) const override;
+    AutomaticRadius getRBFSolverAutomaticRadius(std::uint16_t solverIndex) const override;
+    float getRBFSolverWeightThreshold(std::uint16_t solverIndex) const override;
+    RBFDistanceMethod getRBFSolverDistanceMethod(std::uint16_t solverIndex) const override;
+    RBFNormalizeMethod getRBFSolverNormalizeMethod(std::uint16_t solverIndex) const override;
+    RBFFunctionType getRBFSolverFunctionType(std::uint16_t solverIndex) const override;
+    TwistAxis getRBFSolverTwistAxis(std::uint16_t solverIndex) const override;
 
-        // JointBehaviorMetadataReader methods
-        TranslationRepresentation getJointTranslationRepresentation(std::uint16_t jointIndex) const override;
-        RotationRepresentation getJointRotationRepresentation(std::uint16_t jointIndex) const override;
-        ScaleRepresentation getJointScaleRepresentation(std::uint16_t jointIndex) const override;
+    // JointBehaviorMetadataReader methods
+    TranslationRepresentation getJointTranslationRepresentation(std::uint16_t jointIndex) const override;
+    RotationRepresentation getJointRotationRepresentation(std::uint16_t jointIndex) const override;
+    ScaleRepresentation getJointScaleRepresentation(std::uint16_t jointIndex) const override;
 
-        // TwistSwingBehaviorReader methods
-        std::uint16_t getTwistCount() const override;
-        TwistAxis getTwistSetupTwistAxis(std::uint16_t twistIndex) const override;
-        ConstArrayView<std::uint16_t> getTwistInputControlIndices(std::uint16_t twistIndex) const override;
-        ConstArrayView<std::uint16_t> getTwistOutputJointIndices(std::uint16_t twistIndex) const override;
-        ConstArrayView<float> getTwistBlendWeights(std::uint16_t twistIndex) const override;
-        std::uint16_t getSwingCount() const override;
-        TwistAxis getSwingSetupTwistAxis(std::uint16_t swingIndex) const override;
-        ConstArrayView<std::uint16_t> getSwingInputControlIndices(std::uint16_t swingIndex) const override;
-        ConstArrayView<std::uint16_t> getSwingOutputJointIndices(std::uint16_t swingIndex) const override;
-        ConstArrayView<float> getSwingBlendWeights(std::uint16_t swingIndex) const override;
+    // TwistSwingBehaviorReader methods
+    std::uint16_t getTwistCount() const override;
+    TwistAxis getTwistSetupTwistAxis(std::uint16_t twistIndex) const override;
+    ConstArrayView<std::uint16_t> getTwistInputControlIndices(std::uint16_t twistIndex) const override;
+    ConstArrayView<std::uint16_t> getTwistOutputJointIndices(std::uint16_t twistIndex) const override;
+    ConstArrayView<float> getTwistBlendWeights(std::uint16_t twistIndex) const override;
+    std::uint16_t getSwingCount() const override;
+    TwistAxis getSwingSetupTwistAxis(std::uint16_t swingIndex) const override;
+    ConstArrayView<std::uint16_t> getSwingInputControlIndices(std::uint16_t swingIndex) const override;
+    ConstArrayView<std::uint16_t> getSwingOutputJointIndices(std::uint16_t swingIndex) const override;
+    ConstArrayView<float> getSwingBlendWeights(std::uint16_t swingIndex) const override;
 
-    protected:
-        mutable DenormalizedData<TReaderBase> cache;
+    // MachineLearnedBehaviorExtReader methods
+    std::uint16_t getMLTypeCount() const override;
+    std::uint16_t getMLOperationSetCount(std::uint16_t mlTypeIndex) const override;
+    std::uint16_t getMLOperationCount(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) const override;
+    MachineLearnedBehaviorOperationType getMLOperationType(std::uint16_t mlTypeIndex,
+                                                           std::uint16_t mlOperationSetIndex,
+                                                           std::uint16_t mlOperationIndex) const override;
+    ConstArrayView<std::uint32_t> getMLOperationParameters(std::uint16_t mlTypeIndex,
+                                                           std::uint16_t mlOperationSetIndex,
+                                                           std::uint16_t mlOperationIndex) const override;
+    ConstArrayView<std::uint16_t> getMLOperationDependencyOperationSetIndices(std::uint16_t mlTypeIndex,
+                                                                              std::uint16_t mlOperationSetIndex,
+                                                                              std::uint16_t mlOperationIndex) const override;
+    ConstArrayView<std::uint16_t> getMLOperationDependencyOperationIndices(std::uint16_t mlTypeIndex,
+                                                                           std::uint16_t mlOperationSetIndex,
+                                                                           std::uint16_t mlOperationIndex) const override;
+    std::uint16_t getMLOperationIndexListCount(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) const override;
+    ConstArrayView<std::uint16_t> getMLOperationIndicesForLOD(std::uint16_t mlTypeIndex,
+                                                              std::uint16_t mlOperationSetIndex,
+                                                              std::uint16_t lod) const override;
+    ConstArrayView<std::uint16_t> getMLJointsInputIndices() const override;
+    ConstArrayView<std::uint16_t> getMLJointsOutputIndices() const override;
+    ConstArrayView<std::uint16_t> getMLJointsParameterKeys() const override;
+    ConstArrayView<std::uint16_t> getMLJointsParameterValues() const override;
 
+protected:
+    mutable DenormalizedData<TReaderBase> cache;
+
+private:
+    bool isMLExtLoaded() const;
 };
-
 
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4589)
 #endif
 template<class TReaderBase>
-inline ReaderImpl<TReaderBase>::ReaderImpl(MemoryResource* memRes_) : BaseImpl{memRes_}, cache{memRes_} {
+inline ReaderImpl<TReaderBase>::ReaderImpl(MemoryResource* memRes_) :
+    BaseImpl{memRes_},
+    cache{memRes_} {
 }
 
 #ifdef _MSC_VER
@@ -285,7 +308,7 @@ inline StringView ReaderImpl<TReaderBase>::getMetaDataKey(std::uint32_t index) c
 
 template<class TReaderBase>
 inline StringView ReaderImpl<TReaderBase>::getMetaDataValue(const char* key) const {
-    for (const auto& data: dna.descriptor.metadata) {
+    for (const auto& data : dna.descriptor.metadata) {
         if (std::get<0>(data) == key) {
             const auto& value = std::get<1>(data);
             return {value.data(), value.size()};
@@ -306,11 +329,9 @@ inline RotationUnit ReaderImpl<TReaderBase>::getRotationUnit() const {
 
 template<class TReaderBase>
 inline CoordinateSystem ReaderImpl<TReaderBase>::getCoordinateSystem() const {
-    return {
-        static_cast<Direction>(dna.descriptor.coordinateSystem.xAxis),
-        static_cast<Direction>(dna.descriptor.coordinateSystem.yAxis),
-        static_cast<Direction>(dna.descriptor.coordinateSystem.zAxis)
-    };
+    return {static_cast<Direction>(dna.descriptor.coordinateSystem.xAxis),
+            static_cast<Direction>(dna.descriptor.coordinateSystem.yAxis),
+            static_cast<Direction>(dna.descriptor.coordinateSystem.zAxis)};
 }
 
 template<class TReaderBase>
@@ -477,8 +498,8 @@ inline MeshBlendShapeChannelMapping ReaderImpl<TReaderBase>::getMeshBlendShapeCh
 }
 
 template<class TReaderBase>
-inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getMeshBlendShapeChannelMappingIndicesForLOD(std::uint16_t lod)
-const {
+inline ConstArrayView<std::uint16_t>
+ReaderImpl<TReaderBase>::getMeshBlendShapeChannelMappingIndicesForLOD(std::uint16_t lod) const {
     if (cache.meshBlendShapeMappingIndices.getLODCount() == static_cast<std::uint16_t>(0)) {
         cache.populateMeshBlendShapeMappingIndices(this);
     }
@@ -794,14 +815,18 @@ inline TextureCoordinate ReaderImpl<TReaderBase>::getVertexTextureCoordinate(std
 
 template<class TReaderBase>
 inline ConstArrayView<float> ReaderImpl<TReaderBase>::getVertexTextureCoordinateUs(std::uint16_t meshIndex) const {
-    const auto& uTextureCoordinates = dna.geometry.meshes[meshIndex].textureCoordinates.us;
-    return {uTextureCoordinates.data(), uTextureCoordinates.size()};
+    if (meshIndex < dna.geometry.meshes.size()) {
+        return dna.geometry.meshes[meshIndex].textureCoordinates.us;
+    }
+    return {};
 }
 
 template<class TReaderBase>
 inline ConstArrayView<float> ReaderImpl<TReaderBase>::getVertexTextureCoordinateVs(std::uint16_t meshIndex) const {
-    const auto& vTextureCoordinates = dna.geometry.meshes[meshIndex].textureCoordinates.vs;
-    return {vTextureCoordinates.data(), vTextureCoordinates.size()};
+    if (meshIndex < dna.geometry.meshes.size()) {
+        return dna.geometry.meshes[meshIndex].textureCoordinates.vs;
+    }
+    return {};
 }
 
 template<class TReaderBase>
@@ -898,8 +923,8 @@ inline ConstArrayView<std::uint32_t> ReaderImpl<TReaderBase>::getVertexLayoutPos
 }
 
 template<class TReaderBase>
-inline ConstArrayView<std::uint32_t> ReaderImpl<TReaderBase>::getVertexLayoutTextureCoordinateIndices(std::uint16_t meshIndex)
-const {
+inline ConstArrayView<std::uint32_t>
+ReaderImpl<TReaderBase>::getVertexLayoutTextureCoordinateIndices(std::uint16_t meshIndex) const {
     if (meshIndex < dna.geometry.meshes.size()) {
         const auto& textureCoordinated = dna.geometry.meshes[meshIndex].layouts.textureCoordinates;
         return {textureCoordinated.data(), textureCoordinated.size()};
@@ -1030,9 +1055,8 @@ inline ConstArrayView<float> ReaderImpl<TReaderBase>::getBlendShapeTargetDeltaZs
 }
 
 template<class TReaderBase>
-inline ConstArrayView<std::uint32_t> ReaderImpl<TReaderBase>::getBlendShapeTargetVertexIndices(std::uint16_t meshIndex,
-                                                                                               std::uint16_t blendShapeTargetIndex)
-const {
+inline ConstArrayView<std::uint32_t>
+ReaderImpl<TReaderBase>::getBlendShapeTargetVertexIndices(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const {
     const auto& meshes = dna.geometry.meshes;
     if ((meshIndex < meshes.size()) && (blendShapeTargetIndex < meshes[meshIndex].blendShapeTargets.size())) {
         const auto& vertexIndices = meshes[meshIndex].blendShapeTargets[blendShapeTargetIndex].vertexIndices;
@@ -1088,9 +1112,8 @@ inline StringView ReaderImpl<TReaderBase>::getMeshRegionName(std::uint16_t meshI
 }
 
 template<class TReaderBase>
-inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getNeuralNetworkIndicesForMeshRegion(std::uint16_t meshIndex,
-                                                                                                   std::uint16_t regionIndex)
-const {
+inline ConstArrayView<std::uint16_t>
+ReaderImpl<TReaderBase>::getNeuralNetworkIndicesForMeshRegion(std::uint16_t meshIndex, std::uint16_t regionIndex) const {
     if (meshIndex < dna.machineLearnedBehavior.neuralNetworkToMeshRegion.indices.size()) {
         const auto& mesh = dna.machineLearnedBehavior.neuralNetworkToMeshRegion.indices[meshIndex];
         if (regionIndex < mesh.size()) {
@@ -1139,9 +1162,9 @@ inline ActivationFunction ReaderImpl<TReaderBase>::getNeuralNetworkLayerActivati
 }
 
 template<class TReaderBase>
-inline ConstArrayView<float> ReaderImpl<TReaderBase>::getNeuralNetworkLayerActivationFunctionParameters(std::uint16_t netIndex,
-                                                                                                        std::uint16_t layerIndex)
-const {
+inline ConstArrayView<float>
+ReaderImpl<TReaderBase>::getNeuralNetworkLayerActivationFunctionParameters(std::uint16_t netIndex,
+                                                                           std::uint16_t layerIndex) const {
     const auto& neuralNets = dna.machineLearnedBehavior.neuralNetworks;
     if ((netIndex < neuralNets.size()) && (layerIndex < neuralNets[netIndex].layers.size())) {
         return ConstArrayView<float>{neuralNets[netIndex].layers[layerIndex].activationFunction.parameters};
@@ -1196,8 +1219,8 @@ inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getRBFPoseJointOut
 }
 
 template<class TReaderBase>
-inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getRBFPoseBlendShapeChannelOutputIndices(std::uint16_t poseIndex)
-const {
+inline ConstArrayView<std::uint16_t>
+ReaderImpl<TReaderBase>::getRBFPoseBlendShapeChannelOutputIndices(std::uint16_t poseIndex) const {
     const auto& poses = dna.rbfBehavior.poses;
     if (poseIndex < poses.size()) {
         if (cache.rbfBlendShapeChannelOutputIndices.size() == 0) {
@@ -1209,8 +1232,7 @@ const {
 }
 
 template<class TReaderBase>
-inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getRBFPoseAnimatedMapOutputIndices(std::uint16_t poseIndex)
-const {
+inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getRBFPoseAnimatedMapOutputIndices(std::uint16_t poseIndex) const {
     const auto& poses = dna.rbfBehavior.poses;
     if (poseIndex < poses.size()) {
         if (cache.rbfAnimatedMapOutputIndices.size() == 0) {
@@ -1248,7 +1270,7 @@ inline std::uint16_t ReaderImpl<TReaderBase>::getRBFPoseControlCount() const {
 }
 
 template<class TReaderBase>
-StringView ReaderImpl<TReaderBase>::getRBFPoseControlName(std::uint16_t poseControlIndex) const {
+inline StringView ReaderImpl<TReaderBase>::getRBFPoseControlName(std::uint16_t poseControlIndex) const {
     if (poseControlIndex < dna.rbfBehaviorExt.poseControlNames.size()) {
         const auto& poseControlName = dna.rbfBehaviorExt.poseControlNames[poseControlIndex];
         return {poseControlName.data(), poseControlName.size()};
@@ -1307,8 +1329,7 @@ inline StringView ReaderImpl<TReaderBase>::getRBFSolverName(std::uint16_t solver
 }
 
 template<class TReaderBase>
-inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getRBFSolverRawControlIndices(std::uint16_t solverIndex)
-const {
+inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getRBFSolverRawControlIndices(std::uint16_t solverIndex) const {
     if (dna.rbfBehavior.solvers.size() > solverIndex) {
         return dna.rbfBehavior.solvers[solverIndex].rawControlIndices;
     }
@@ -1491,6 +1512,220 @@ inline ConstArrayView<float> ReaderImpl<TReaderBase>::getSwingBlendWeights(std::
         return dna.twistSwingBehavior.swings[swingIndex].swingBlendWeights;
     }
     return {};
+}
+
+template<class TReaderBase>
+inline bool ReaderImpl<TReaderBase>::isMLExtLoaded() const {
+    return !dna.machineLearnedBehaviorExt.mlbTypeData.empty();
+}
+
+template<class TReaderBase>
+inline std::uint16_t ReaderImpl<TReaderBase>::getMLTypeCount() const {
+    if (!isMLExtLoaded()) {
+        return dna.machineLearnedBehavior.neuralNetworks.empty() ? 0u : 1u;
+    }
+    return static_cast<std::uint16_t>(dna.machineLearnedBehaviorExt.mlbTypeData.size());
+}
+
+template<class TReaderBase>
+inline std::uint16_t ReaderImpl<TReaderBase>::getMLOperationSetCount(std::uint16_t mlTypeIndex) const {
+    if (!isMLExtLoaded()) {
+        return dna.machineLearnedBehavior.neuralNetworks.empty() ? 0u : 3u;
+    }
+    if (dna.machineLearnedBehaviorExt.mlbTypeData.size() > mlTypeIndex) {
+        return static_cast<std::uint16_t>(dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex].operations.size());
+    }
+    return {};
+}
+
+template<class TReaderBase>
+inline std::uint16_t ReaderImpl<TReaderBase>::getMLOperationCount(std::uint16_t mlTypeIndex,
+                                                                  std::uint16_t mlOperationSetIndex) const {
+    if (!isMLExtLoaded()) {
+        return getNeuralNetworkCount();
+    }
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        const auto& mlbType = dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex];
+        if (mlOperationSetIndex < mlbType.operations.size()) {
+            return static_cast<std::uint16_t>(mlbType.operations[mlOperationSetIndex].size());
+        }
+    }
+    return {};
+}
+
+template<class TReaderBase>
+inline MachineLearnedBehaviorOperationType ReaderImpl<TReaderBase>::getMLOperationType(std::uint16_t mlTypeIndex,
+                                                                                       std::uint16_t mlOperationSetIndex,
+                                                                                       std::uint16_t mlOperationIndex) const {
+    if (!isMLExtLoaded()) {
+        static const MachineLearnedBehaviorOperationType types[] = {MachineLearnedBehaviorOperationType::Gather,
+                                                                    MachineLearnedBehaviorOperationType::MLP,
+                                                                    MachineLearnedBehaviorOperationType::Scatter};
+        if (mlOperationSetIndex < getMLOperationSetCount(mlTypeIndex)) {
+            return types[mlOperationSetIndex];
+        }
+        return {};
+    }
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        const auto& mlbType = dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex];
+        if (mlOperationSetIndex < mlbType.operations.size()) {
+            const auto& mlOperations = mlbType.operations[mlOperationSetIndex];
+            if (mlOperationIndex < mlOperations.size()) {
+                return static_cast<MachineLearnedBehaviorOperationType>(mlOperations[mlOperationIndex].operationType);
+            }
+        }
+    }
+    return {};
+}
+
+template<class TReaderBase>
+inline ConstArrayView<std::uint32_t> ReaderImpl<TReaderBase>::getMLOperationParameters(std::uint16_t mlTypeIndex,
+                                                                                       std::uint16_t mlOperationSetIndex,
+                                                                                       std::uint16_t mlOperationIndex) const {
+    if (!isMLExtLoaded()) {
+        if (cache.mlOperationParameters.empty()) {
+            cache.populateMLOperationParameters(this);
+        }
+        if (mlOperationSetIndex < cache.mlOperationParameters.size()) {
+            if (mlOperationIndex < cache.mlOperationParameters[mlOperationSetIndex].size()) {
+                return cache.mlOperationParameters[mlOperationSetIndex][mlOperationIndex];
+            }
+        }
+        return {};
+    }
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        const auto& mlbType = dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex];
+        if (mlOperationSetIndex < mlbType.operations.size()) {
+            const auto& mlOperations = mlbType.operations[mlOperationSetIndex];
+            if (mlOperationIndex < mlOperations.size()) {
+                return mlOperations[mlOperationIndex].parameters;
+            }
+        }
+    }
+    return {};
+}
+
+template<class TReaderBase>
+inline ConstArrayView<std::uint16_t>
+ReaderImpl<TReaderBase>::getMLOperationDependencyOperationSetIndices(std::uint16_t mlTypeIndex,
+                                                                     std::uint16_t mlOperationSetIndex,
+                                                                     std::uint16_t mlOperationIndex) const {
+    if (!isMLExtLoaded()) {
+        if (cache.mlDependencyOperationSetIndices.empty()) {
+            cache.populateMLDependencyOperationSetIndices(this);
+        }
+        if (mlOperationSetIndex < cache.mlDependencyOperationSetIndices.size()) {
+            if (mlOperationIndex < cache.mlDependencyOperationSetIndices[mlOperationSetIndex].size()) {
+                return cache.mlDependencyOperationSetIndices[mlOperationSetIndex][mlOperationIndex];
+            }
+        }
+        return {};
+    }
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        const auto& mlbType = dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex];
+        if (mlOperationSetIndex < mlbType.operations.size()) {
+            const auto& mlOperations = mlbType.operations[mlOperationSetIndex];
+            if (mlOperationIndex < mlOperations.size()) {
+                return mlOperations[mlOperationIndex].mlOperationSetDependencyIndices;
+            }
+        }
+    }
+    return {};
+}
+
+template<class TReaderBase>
+inline ConstArrayView<std::uint16_t>
+ReaderImpl<TReaderBase>::getMLOperationDependencyOperationIndices(std::uint16_t mlTypeIndex,
+                                                                  std::uint16_t mlOperationSetIndex,
+                                                                  std::uint16_t mlOperationIndex) const {
+    if (!isMLExtLoaded()) {
+        if (cache.mlDependencyOperationIndices.empty()) {
+            cache.populateMLDependencyOperationIndices(this);
+        }
+        if (mlOperationSetIndex < cache.mlDependencyOperationIndices.size()) {
+            if (mlOperationIndex < cache.mlDependencyOperationIndices[mlOperationSetIndex].size()) {
+                return cache.mlDependencyOperationIndices[mlOperationSetIndex][mlOperationIndex];
+            }
+        }
+        return {};
+    }
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        const auto& mlbType = dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex];
+        if (mlOperationSetIndex < mlbType.operations.size()) {
+            const auto& mlOperations = mlbType.operations[mlOperationSetIndex];
+            if (mlOperationIndex < mlOperations.size()) {
+                return mlOperations[mlOperationIndex].mlOperationDependencyIndices;
+            }
+        }
+    }
+    return {};
+}
+
+template<class TReaderBase>
+inline std::uint16_t ReaderImpl<TReaderBase>::getMLOperationIndexListCount(std::uint16_t mlTypeIndex,
+                                                                           std::uint16_t mlOperationSetIndex) const {
+    if (!isMLExtLoaded()) {
+        return getNeuralNetworkIndexListCount();
+    }
+
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        const auto& mlbType = dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex];
+        if (mlOperationSetIndex < mlbType.lodMLOperationMappings.size()) {
+            return mlbType.lodMLOperationMappings[mlOperationSetIndex].getIndexListCount();
+        }
+    }
+
+    return {};
+}
+
+template<class TReaderBase>
+inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getMLOperationIndicesForLOD(std::uint16_t mlTypeIndex,
+                                                                                          std::uint16_t mlOperationSetIndex,
+                                                                                          std::uint16_t lod) const {
+    if (!isMLExtLoaded()) {
+        return getNeuralNetworkIndicesForLOD(lod);
+    }
+
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        const auto& mlbType = dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex];
+        if (mlOperationSetIndex < mlbType.lodMLOperationMappings.size()) {
+            return mlbType.lodMLOperationMappings[mlOperationSetIndex].getIndices(lod);
+        }
+    }
+
+    return {};
+}
+
+template<class TReaderBase>
+inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getMLJointsInputIndices() const {
+    if (!isMLExtLoaded()) {
+        return {};
+    }
+    return dna.machineLearnedBehaviorExt.mlbJoints.inputIndices;
+}
+
+template<class TReaderBase>
+inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getMLJointsOutputIndices() const {
+    if (!isMLExtLoaded()) {
+        return {};
+    }
+    return dna.machineLearnedBehaviorExt.mlbJoints.outputIndices;
+}
+
+template<class TReaderBase>
+inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getMLJointsParameterKeys() const {
+    if (!isMLExtLoaded()) {
+        return {};
+    }
+    return dna.machineLearnedBehaviorExt.mlbJoints.parameterKeys;
+}
+
+template<class TReaderBase>
+inline ConstArrayView<std::uint16_t> ReaderImpl<TReaderBase>::getMLJointsParameterValues() const {
+    if (!isMLExtLoaded()) {
+        return {};
+    }
+    return dna.machineLearnedBehaviorExt.mlbJoints.parameterValues;
 }
 
 #ifdef _MSC_VER

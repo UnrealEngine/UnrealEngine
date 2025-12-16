@@ -10,13 +10,13 @@ namespace dnac {
 class DNACalibDNAReader;
 
 /**
-    @brief Command is an abstract class whose implementations are expected to modify the DNA provided in the run() method in some way.
+    @brief Command is an abstract class whose implementations are expected to modify the DNA provided in the run() method in some
+   way.
 */
 class DNACAPI Command {
-    public:
-        virtual ~Command();
-        virtual void run(DNACalibDNAReader* output) = 0;
-
+public:
+    virtual ~Command();
+    virtual void run(DNACalibDNAReader* output) = 0;
 };
 
 }  // namespace dnac

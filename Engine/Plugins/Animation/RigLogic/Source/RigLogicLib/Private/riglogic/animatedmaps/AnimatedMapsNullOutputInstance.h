@@ -8,10 +8,9 @@
 namespace rl4 {
 
 class AnimatedMapsNullOutputInstance : public AnimatedMapsOutputInstance {
-    public:
-        ArrayView<float> getOutputBuffer() override;
-        void resetOutputBuffer() override;
-
+public:
+    ArrayView<float> getOutputBuffer() override;
+    void resetOutputBuffer() override;
 };
 
 }  // namespace rl4

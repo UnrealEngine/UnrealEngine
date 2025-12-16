@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "riglogic/types/PaddedBlockView.h"
 #include "riglogic/joints/cpu/utils/LODRegion.h"
+#include "riglogic/types/PaddedBlockView.h"
 
 #include <cstdint>
 
@@ -41,7 +41,6 @@ struct JointGroup {
                 colCount,
                 rowCount);
     }
-
 };
 
 }  // namespace bpcm

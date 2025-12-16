@@ -4,10 +4,10 @@
 
 // *INDENT-OFF*
 #ifdef TRIMD_ENABLE_SSE
-#include "trimd/Fallback.h"
-#include "trimd/Polyfill.h"
+    #include "trimd/Fallback.h"
+    #include "trimd/Polyfill.h"
 
-#include <immintrin.h>
+    #include <immintrin.h>
 
 namespace trimd {
 
@@ -18,16 +18,20 @@ struct F128 {
 
     __m128 data;
 
-    F128() : data{_mm_setzero_ps()} {
+    F128() :
+        data{_mm_setzero_ps()} {
     }
 
-    explicit F128(__m128 value) : data{value} {
+    explicit F128(__m128 value) :
+        data{value} {
     }
 
-    explicit F128(float value) : F128{_mm_set1_ps(value)} {
+    explicit F128(float value) :
+        F128{_mm_set1_ps(value)} {
     }
 
-    F128(float v1, float v2, float v3, float v4) : data{_mm_set_ps(v4, v3, v2, v1)} {
+    F128(float v1, float v2, float v3, float v4) :
+        data{_mm_set_ps(v4, v3, v2, v1)} {
     }
 
     static F128 fromAlignedSource(const float* source) {
@@ -43,66 +47,66 @@ struct F128 {
     }
 
     #ifdef TRIMD_ENABLE_F16C
-        static F128 fromAlignedSource(const std::uint16_t* source) {
-            return F128{_mm_cvtph_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(source)))};
-        }
+    static F128 fromAlignedSource(const std::uint16_t* source) {
+        return F128{_mm_cvtph_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(source)))};
+    }
 
-        static F128 fromUnalignedSource(const std::uint16_t* source) {
-            return F128{_mm_cvtph_ps(_mm_loadu_si64(reinterpret_cast<const __m128i*>(source)))};
-        }
+    static F128 fromUnalignedSource(const std::uint16_t* source) {
+        return F128{_mm_cvtph_ps(_mm_loadu_si64(reinterpret_cast<const __m128i*>(source)))};
+    }
 
-        static F128 loadSingleValue(const std::uint16_t* source) {
-            return F128{_mm_cvtph_ps(_mm_loadu_si16(source))};
-        }
+    static F128 loadSingleValue(const std::uint16_t* source) {
+        return F128{_mm_cvtph_ps(_mm_loadu_si16(source))};
+    }
 
     #endif  // TRIMD_ENABLE_F16C
 
     template<typename T>
     static void prefetchT0(const T* source) {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wold-style-cast"
+    #endif
         _mm_prefetch(reinterpret_cast<const char*>(source), _MM_HINT_T0);
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
     }
 
     template<typename T>
     static void prefetchT1(const T* source) {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wold-style-cast"
+    #endif
         _mm_prefetch(reinterpret_cast<const char*>(source), _MM_HINT_T1);
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
     }
 
     template<typename T>
     static void prefetchT2(const T* source) {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wold-style-cast"
+    #endif
         _mm_prefetch(reinterpret_cast<const char*>(source), _MM_HINT_T2);
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
     }
 
     template<typename T>
     static void prefetchNTA(const T* source) {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wold-style-cast"
+    #endif
         _mm_prefetch(reinterpret_cast<const char*>(source), _MM_HINT_NTA);
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+    #if defined(__clang__) || defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
     }
 
     void alignedLoad(const float* source) {
@@ -209,7 +213,6 @@ struct F128 {
     static constexpr std::size_t alignment() {
         return alignof(decltype(data));
     }
-
 };
 
 inline F128 operator==(const F128& lhs, const F128& rhs) {
@@ -296,14 +299,14 @@ inline F128 rsqrt(const F128& rhs) {
 }
 
 using F256 = fallback::T256<F128>;
-using fallback::transpose;
 using fallback::abs;
 using fallback::andnot;
 using fallback::rsqrt;
+using fallback::transpose;
 
-} // namespace sse
+}  // namespace sse
 
-} // namespace trimd
+}  // namespace trimd
 
 #endif  // TRIMD_ENABLE_SSE
 // *INDENT-ON*

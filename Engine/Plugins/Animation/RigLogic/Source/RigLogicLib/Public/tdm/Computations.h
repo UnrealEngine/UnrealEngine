@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "tdm/Types.h"
 #include "tdm/Mat.h"
+#include "tdm/Types.h"
 #include "tdm/Vec.h"
 
 #ifdef _MSC_VER
@@ -21,11 +21,7 @@ namespace tdm {
 
 template<typename T>
 inline vec3<T> cross(const vec3<T>& lhs, const vec3<T>& rhs) {
-    return vec3<T>{
-        lhs[1] * rhs[2] - lhs[2] * rhs[1],
-        lhs[2] * rhs[0] - lhs[0] * rhs[2],
-        lhs[0] * rhs[1] - lhs[1] * rhs[0]
-    };
+    return vec3<T>{lhs[1] * rhs[2] - lhs[2] * rhs[1], lhs[2] * rhs[0] - lhs[0] * rhs[2], lhs[0] * rhs[1] - lhs[1] * rhs[0]};
 }
 
 template<dim_t L, typename T>
@@ -64,12 +60,12 @@ inline typename std::enable_if<std::is_floating_point<T>::value, T>::type length
 }
 
 template<dim_t L, typename T>
-inline typename std::enable_if<std::is_floating_point<T>::value, vec<L, T> >::type normalize(vec<L, T> v) {
+inline typename std::enable_if<std::is_floating_point<T>::value, vec<L, T>>::type normalize(vec<L, T> v) {
     return v.normalize();
 }
 
 template<typename T>
-inline typename std::enable_if<std::is_floating_point<T>::value, quat<T> >::type normalize(quat<T> q) {
+inline typename std::enable_if<std::is_floating_point<T>::value, quat<T>>::type normalize(quat<T> q) {
     return q.normalize();
 }
 
@@ -116,9 +112,7 @@ template<dim_t R, dim_t C, typename T>
 inline mat<C, R, T> transpose(const mat<R, C, T>& m) {
     using row_type = typename mat<C, R, T>::row_type;
     mat<C, R, T> ret;
-    ret.apply([&m](row_type& row, dim_t i) {
-            row = m.column(i);
-        });
+    ret.apply([&m](row_type& row, dim_t i) { row = m.column(i); });
     return ret;
 }
 

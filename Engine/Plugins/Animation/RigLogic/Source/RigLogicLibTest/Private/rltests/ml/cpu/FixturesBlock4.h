@@ -7,6 +7,7 @@
 #include "rltests/dna/FakeReader.h"
 
 #include "riglogic/TypeDefs.h"
+#include "riglogic/ml/cpu/Operation.h"
 #include "riglogic/types/LODSpec.h"
 
 #ifdef _MSC_VER
@@ -33,36 +34,37 @@ namespace unoptimized {
 extern const std::uint16_t rawControlCount;
 extern const std::uint16_t mlControlCount;
 extern const std::uint16_t lodCount;
-extern const std::uint16_t neuralNetworkCount;
-extern const Matrix<std::uint16_t> neuralNetworkIndicesPerLOD;
+extern const Vector<Matrix<dna::MachineLearnedBehaviorOperationType>> mlOperationTypes;
+extern const Matrix<Matrix<std::uint32_t>> mlOperationParameters;
+extern const Matrix<Matrix<std::uint16_t>> mlDependencyOperationSetIndices;
+extern const Matrix<Matrix<std::uint16_t>> mlDependencyOperationIndices;
+extern const Matrix<Matrix<std::uint16_t>> mlOperationIndicesPerLOD;
 
-// [neuralNetIndex][inputIndex]
-extern const Matrix<std::uint16_t> mlbNetInputIndices;
-// [neuralNetIndex][outputIndex]
-extern const Matrix<std::uint16_t> mlbNetOutputIndices;
 // [neuralNetIndex][layerIndex]
 extern const Matrix<dna::ActivationFunction> mlbNetActivationFunctions;
 // [neuralNetIndex][layerIndex][paramIndex]
-extern const Vector<Matrix<float> > mlbNetActivationFunctionParameters;
+extern const Vector<Matrix<float>> mlbNetActivationFunctionParameters;
 // [neuralNetIndex][layerIndex][weightIndex]
-extern const Vector<Matrix<float> > mlbNetWeights;
+extern const Vector<Matrix<float>> mlbNetWeights;
 // [neuralNetIndex][layerIndex][biasIndex]
-extern const Vector<Matrix<float> > mlbNetBiases;
+extern const Vector<Matrix<float>> mlbNetBiases;
 
 }  // namespace unoptimized
 
 namespace optimized {
 
-extern const Vector<AlignedMatrix<float> > mlbNetWeightsFloat;
-extern const Vector<AlignedMatrix<std::uint16_t> > mlbNetWeightsHalfFloat;
-extern const Vector<AlignedMatrix<float> > mlbNetBiasesFloat;
-extern const Vector<AlignedMatrix<std::uint16_t> > mlbNetBiasesHalfFloat;
-extern const LODSpec<std::uint32_t> lods;
+extern const Vector<Matrix<rl4::ml::cpu::OperationType>> mlOperationTypes;
+extern const Matrix<Matrix<std::uint32_t>> mlOperationParameters;
+extern const Vector<AlignedMatrix<float>> mlbNetWeightsFloat;
+extern const Vector<AlignedMatrix<std::uint16_t>> mlbNetWeightsHalfFloat;
+extern const Vector<AlignedMatrix<float>> mlbNetBiasesFloat;
+extern const Vector<AlignedMatrix<std::uint16_t>> mlbNetBiasesHalfFloat;
+extern const Matrix<LODSpec<std::uint16_t>> lods;
 
 template<typename TValue>
 struct Values {
-    static const rl4::Vector<rl4::AlignedMatrix<TValue> >& weights();
-    static const rl4::Vector<rl4::AlignedMatrix<TValue> >& biases();
+    static const rl4::Vector<rl4::AlignedMatrix<TValue>>& weights();
+    static const rl4::Vector<rl4::AlignedMatrix<TValue>>& biases();
 };
 
 }  // namespace optimized
@@ -82,52 +84,80 @@ extern const Matrix<float> valuesPerLOD;
 }  // namespace output
 
 class CanonicalReader : public dna::FakeReader {
-    public:
-        ~CanonicalReader();
+public:
+    ~CanonicalReader();
 
-        std::uint16_t getLODCount() const override {
-            return unoptimized::lodCount;
-        }
+    std::uint16_t getRawControlCount() const override {
+        return unoptimized::rawControlCount;
+    }
 
-        std::uint16_t getNeuralNetworkCount() const override {
-            return unoptimized::neuralNetworkCount;
-        }
+    std::uint16_t getLODCount() const override {
+        return unoptimized::lodCount;
+    }
 
-        ConstArrayView<std::uint16_t> getNeuralNetworkIndicesForLOD(std::uint16_t lod) const override {
-            return ConstArrayView<std::uint16_t>{unoptimized::neuralNetworkIndicesPerLOD[lod]};
-        }
+    std::uint16_t getMLTypeCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::mlOperationTypes.size());
+    }
 
-        ConstArrayView<std::uint16_t> getNeuralNetworkInputIndices(std::uint16_t neuralNetIndex) const override {
-            return ConstArrayView<std::uint16_t>{unoptimized::mlbNetInputIndices[neuralNetIndex]};
-        }
+    std::uint16_t getMLOperationSetCount(std::uint16_t mlTypeIndex) const override {
+        return static_cast<std::uint16_t>(unoptimized::mlOperationTypes[mlTypeIndex].size());
+    }
 
-        ConstArrayView<std::uint16_t> getNeuralNetworkOutputIndices(std::uint16_t neuralNetIndex) const override {
-            return ConstArrayView<std::uint16_t>{unoptimized::mlbNetOutputIndices[neuralNetIndex]};
-        }
+    std::uint16_t getMLOperationCount(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) const override {
+        return static_cast<std::uint16_t>(unoptimized::mlOperationTypes[mlTypeIndex][mlOperationSetIndex].size());
+    }
 
-        std::uint16_t getNeuralNetworkLayerCount(std::uint16_t neuralNetIndex) const override {
-            return static_cast<std::uint16_t>(unoptimized::mlbNetWeights[neuralNetIndex].size());
-        }
+    dna::MachineLearnedBehaviorOperationType getMLOperationType(std::uint16_t mlTypeIndex,
+                                                                std::uint16_t mlOperationSetIndex,
+                                                                std::uint16_t mlOperationIndex) const override {
+        return unoptimized::mlOperationTypes[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
+    }
 
-        dna::ActivationFunction getNeuralNetworkLayerActivationFunction(std::uint16_t neuralNetIndex,
-                                                                        std::uint16_t layerIndex) const override {
-            return unoptimized::mlbNetActivationFunctions[neuralNetIndex][layerIndex];
-        }
+    ConstArrayView<std::uint32_t> getMLOperationParameters(std::uint16_t mlTypeIndex,
+                                                           std::uint16_t mlOperationSetIndex,
+                                                           std::uint16_t mlOperationIndex) const override {
+        return unoptimized::mlOperationParameters[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
+    }
 
-        ConstArrayView<float> getNeuralNetworkLayerActivationFunctionParameters(std::uint16_t neuralNetIndex,
-                                                                                std::uint16_t layerIndex) const override {
-            return ConstArrayView<float>{unoptimized::mlbNetActivationFunctionParameters[neuralNetIndex][layerIndex]};
-        }
+    ConstArrayView<std::uint16_t> getMLOperationDependencyOperationSetIndices(std::uint16_t mlTypeIndex,
+                                                                              std::uint16_t mlOperationSetIndex,
+                                                                              std::uint16_t mlOperationIndex) const override {
+        return unoptimized::mlDependencyOperationSetIndices[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
+    }
 
-        ConstArrayView<float> getNeuralNetworkLayerBiases(std::uint16_t neuralNetIndex, std::uint16_t layerIndex) const override {
-            return ConstArrayView<float>{unoptimized::mlbNetBiases[neuralNetIndex][layerIndex]};
-        }
+    ConstArrayView<std::uint16_t> getMLOperationDependencyOperationIndices(std::uint16_t mlTypeIndex,
+                                                                           std::uint16_t mlOperationSetIndex,
+                                                                           std::uint16_t mlOperationIndex) const override {
+        return unoptimized::mlDependencyOperationIndices[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
+    }
 
-        ConstArrayView<float> getNeuralNetworkLayerWeights(std::uint16_t neuralNetIndex,
-                                                           std::uint16_t layerIndex) const override {
-            return ConstArrayView<float>{unoptimized::mlbNetWeights[neuralNetIndex][layerIndex]};
-        }
+    ConstArrayView<std::uint16_t> getMLOperationIndicesForLOD(std::uint16_t mlTypeIndex,
+                                                              std::uint16_t mlOperationSetIndex,
+                                                              std::uint16_t lod) const override {
+        return unoptimized::mlOperationIndicesPerLOD[mlTypeIndex][mlOperationSetIndex][lod];
+    }
 
+    std::uint16_t getNeuralNetworkLayerCount(std::uint16_t neuralNetIndex) const override {
+        return static_cast<std::uint16_t>(unoptimized::mlbNetWeights[neuralNetIndex].size());
+    }
+
+    dna::ActivationFunction getNeuralNetworkLayerActivationFunction(std::uint16_t neuralNetIndex,
+                                                                    std::uint16_t layerIndex) const override {
+        return unoptimized::mlbNetActivationFunctions[neuralNetIndex][layerIndex];
+    }
+
+    ConstArrayView<float> getNeuralNetworkLayerActivationFunctionParameters(std::uint16_t neuralNetIndex,
+                                                                            std::uint16_t layerIndex) const override {
+        return unoptimized::mlbNetActivationFunctionParameters[neuralNetIndex][layerIndex];
+    }
+
+    ConstArrayView<float> getNeuralNetworkLayerBiases(std::uint16_t neuralNetIndex, std::uint16_t layerIndex) const override {
+        return unoptimized::mlbNetBiases[neuralNetIndex][layerIndex];
+    }
+
+    ConstArrayView<float> getNeuralNetworkLayerWeights(std::uint16_t neuralNetIndex, std::uint16_t layerIndex) const override {
+        return unoptimized::mlbNetWeights[neuralNetIndex][layerIndex];
+    }
 };
 
 }  // namespace block4

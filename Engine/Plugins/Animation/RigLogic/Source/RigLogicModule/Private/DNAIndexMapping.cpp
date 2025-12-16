@@ -55,34 +55,29 @@ void FDNAIndexMapping::MapControlCurves(const IDNAReader* DNAReader, const USkel
 	UE::Anim::FNamedValueArrayUtils::RemoveByPredicate(ControlAttributeCurves, FCachedIndexedCurve{}, [](const UE::Anim::FCurveElementIndexed&, const UE::Anim::FCurveElementIndexed&) { return true; });
 }
 
-void FDNAIndexMapping::MapNeuralNetworkMaskCurves(const IDNAReader* DNAReader, const USkeleton* Skeleton)
+void FDNAIndexMapping::MapMLMaskCurves(const IDNAReader* DNAReader, const USkeleton* Skeleton)
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
-	const uint16 NeuralNetworkCount = DNAReader->GetNeuralNetworkCount();
+	MLMaskCurves.Empty();
 
-	NeuralNetworkMaskCurves.Empty();
-	NeuralNetworkMaskCurves.Reserve(NeuralNetworkCount);
-
+	uint32 MLMaskIndex = 0;
 	const uint16 MeshCount = DNAReader->GetMeshCount();
 	for (uint16 MeshIndex = 0; MeshIndex < MeshCount; ++MeshIndex)
 	{
 		const uint16 MeshRegionCount = DNAReader->GetMeshRegionCount(MeshIndex);
-		for (uint16 RegionIndex = 0; RegionIndex < MeshRegionCount; ++RegionIndex)
+		MLMaskCurves.Reserve(MLMaskCurves.Num() + MeshRegionCount);
+		for (uint16 RegionIndex = 0; RegionIndex < MeshRegionCount; ++RegionIndex, ++MLMaskIndex)
 		{
 			const FString& MeshRegionName = DNAReader->GetMeshRegionName(MeshIndex, RegionIndex);
-			TArrayView<const uint16> NeuralNetworkIndices = DNAReader->GetNeuralNetworkIndicesForMeshRegion(MeshIndex, RegionIndex);
 			const FString MaskCurveName = TEXT("CTRL_ML_") + MeshRegionName;
-			for (const auto NeuralNetworkIndex : NeuralNetworkIndices)
-			{
-				NeuralNetworkMaskCurves.Add(*MaskCurveName, NeuralNetworkIndex);
-			}
+			MLMaskCurves.Add(*MaskCurveName, MLMaskIndex);
 		}
 	}
 
 	// This has the side-effect of sorting the NamedValueArray, which is necessary to avoid it happening at
 	// runtime, which would cause concurrent mutation of the data structure, not guarded by any locking mechanism
-	UE::Anim::FNamedValueArrayUtils::RemoveByPredicate(NeuralNetworkMaskCurves, FCachedIndexedCurve{}, [](const UE::Anim::FCurveElementIndexed&, const UE::Anim::FCurveElementIndexed&) { return true; });
+	UE::Anim::FNamedValueArrayUtils::RemoveByPredicate(MLMaskCurves, FCachedIndexedCurve{}, [](const UE::Anim::FCurveElementIndexed&, const UE::Anim::FCurveElementIndexed&) { return true; });
 }
 
 void FDNAIndexMapping::MapDriverJoints(const IDNAReader* DNAReader, const USkeletalMesh* SkeletalMesh)
@@ -248,7 +243,7 @@ void FDNAIndexMapping::Init(const IDNAReader* DNAReader, const USkeleton* Skelet
 {
 	SkeletonGuid = Skeleton->GetGuid();
 	MapControlCurves(DNAReader, Skeleton);
-	MapNeuralNetworkMaskCurves(DNAReader, Skeleton);
+	MapMLMaskCurves(DNAReader, Skeleton);
 	MapJoints(DNAReader, SkeletalMesh);
 	MapDriverJoints(DNAReader, SkeletalMesh);
 	MapMorphTargets(DNAReader, Skeleton, SkeletalMesh);

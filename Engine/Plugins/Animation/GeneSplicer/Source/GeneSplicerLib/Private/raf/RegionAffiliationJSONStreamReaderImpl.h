@@ -9,15 +9,14 @@
 namespace raf {
 
 class RegionAffiliationJSONStreamReaderImpl : public ReaderImpl<RegionAffiliationJSONStreamReader> {
-    public:
-        RegionAffiliationJSONStreamReaderImpl(BoundedIOStream* stream_, MemoryResource* memRes_);
+public:
+    RegionAffiliationJSONStreamReaderImpl(BoundedIOStream* stream_, MemoryResource* memRes_);
 
-        void read() override;
+    void read() override;
 
-    private:
-        static sc::StatusProvider status;
-        BoundedIOStream* stream;
-
+private:
+    static sc::StatusProvider status;
+    BoundedIOStream* stream;
 };
 
 }  // namespace raf

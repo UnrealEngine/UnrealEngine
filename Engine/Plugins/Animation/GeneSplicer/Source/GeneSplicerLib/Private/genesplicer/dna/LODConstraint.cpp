@@ -17,14 +17,15 @@
 
 namespace gs4 {
 
-LODConstraint::LODConstraint(std::uint16_t maxLOD, std::uint16_t minLOD, MemoryResource* memRes) : lods{memRes} {
+LODConstraint::LODConstraint(std::uint16_t maxLOD, std::uint16_t minLOD, MemoryResource* memRes) :
+    lods{memRes} {
     assert(maxLOD <= minLOD);
     lods.resize(static_cast<std::size_t>(minLOD - maxLOD) + 1ul);
     std::iota(lods.begin(), lods.end(), maxLOD);
 }
 
-LODConstraint::LODConstraint(ConstArrayView<std::uint16_t> lods_, MemoryResource* memRes) : lods{lods_.begin(), lods_.end(),
-                                                                                                 memRes} {
+LODConstraint::LODConstraint(ConstArrayView<std::uint16_t> lods_, MemoryResource* memRes) :
+    lods{lods_.begin(), lods_.end(), memRes} {
     std::sort(lods.begin(), lods.end());
 }
 
@@ -49,9 +50,7 @@ std::uint16_t LODConstraint::getLODCount() const {
 }
 
 void LODConstraint::clampTo(std::uint16_t lodCount) {
-    extd::filter(lods, [lodCount](std::uint16_t lod, std::size_t  /*unused*/) {
-            return lod < lodCount;
-        });
+    extd::filter(lods, [lodCount](std::uint16_t lod, std::size_t /*unused*/) { return lod < lodCount; });
 }
 
 void LODConstraint::applyTo(Vector<std::uint16_t>& unconstrainedLODs) const {

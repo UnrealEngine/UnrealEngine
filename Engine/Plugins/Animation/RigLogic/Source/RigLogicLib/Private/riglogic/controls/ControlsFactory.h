@@ -8,12 +8,14 @@
 namespace rl4 {
 
 struct Configuration;
-struct RigMetrics;
+struct RigMetadata;
 
 struct ControlsFactory {
-    static Controls::Pointer create(const Configuration& config, const dna::Reader* reader, MemoryResource* memRes);
-    static Controls::Pointer create(const Configuration& config, const RigMetrics& metrics, MemoryResource* memRes);
-
+    static Controls::Pointer create(const Configuration& config,
+                                    RigMetadata* meta,
+                                    const dna::Reader* reader,
+                                    MemoryResource* memRes);
+    static Controls::Pointer create(const Configuration& config, RigMetadata* meta, MemoryResource* memRes);
 };
 
 }  // namespace rl4

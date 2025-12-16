@@ -5,13 +5,11 @@
 
 namespace gs4 {
 
-namespace  {
+namespace {
 
 fmat4 getTransformationMatrix(const RawNeutralJoints& neutralJoints, std::uint16_t jointIndex) {
     const auto& translations = neutralJoints.translations;
-    const tdm::fvec3 translation{translations.xs[jointIndex],
-                                 translations.ys[jointIndex],
-                                 translations.zs[jointIndex]};
+    const tdm::fvec3 translation{translations.xs[jointIndex], translations.ys[jointIndex], translations.zs[jointIndex]};
     const auto& rotations = neutralJoints.rotations;
     const tdm::frad3 rotation{tdm::frad{rotations.xs[jointIndex]},
                               tdm::frad{rotations.ys[jointIndex]},
@@ -71,4 +69,4 @@ void toLocalSpace(std::function<std::uint16_t(std::uint16_t)> getJointParentInde
     }
 }
 
-}
+}  // namespace gs4

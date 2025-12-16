@@ -890,6 +890,71 @@ TArrayView<const float> FSkelMeshDNAReader::GetSwingBlendWeights(uint16 SwingInd
 	return DNAReader->GetSwingBlendWeights(SwingIndex);
 }
 
+uint16 FSkelMeshDNAReader::GetMLTypeCount() const
+{
+	return DNAReader->GetMLTypeCount();
+}
+
+uint16 FSkelMeshDNAReader::GetMLOperationSetCount(uint16 MLTypeIndex) const
+{
+	return DNAReader->GetMLOperationSetCount(MLTypeIndex);
+}
+
+uint16 FSkelMeshDNAReader::GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+{
+	return DNAReader->GetMLOperationCount(MLTypeIndex, MLOperationSetIndex);
+}
+
+EMachineLearnedBehaviorOperationType FSkelMeshDNAReader::GetMLOperationType(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return static_cast<EMachineLearnedBehaviorOperationType>(DNAReader->GetMLOperationType(MLTypeIndex, MLOperationSetIndex, MLOperationIndex));
+}
+
+TArrayView<const uint32> FSkelMeshDNAReader::GetMLOperationParameters(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return DNAReader->GetMLOperationParameters(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+}
+
+TArrayView<const uint16> FSkelMeshDNAReader::GetMLOperationDependencyOperationSetIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return DNAReader->GetMLOperationDependencyOperationSetIndices(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+}
+
+TArrayView<const uint16> FSkelMeshDNAReader::GetMLOperationDependencyOperationIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return DNAReader->GetMLOperationDependencyOperationIndices(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+}
+
+uint16 FSkelMeshDNAReader::GetMLOperationIndexListCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+{
+	return DNAReader->GetMLOperationIndexListCount(MLTypeIndex, MLOperationSetIndex);
+}
+
+TArrayView<const uint16> FSkelMeshDNAReader::GetMLOperationIndicesForLOD(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 LOD) const
+{
+	return DNAReader->GetMLOperationIndicesForLOD(MLTypeIndex, MLOperationSetIndex, LOD);
+}
+
+TArrayView<const uint16> FSkelMeshDNAReader::GetMLJointsInputIndices() const
+{
+	return DNAReader->GetMLJointsInputIndices();
+}
+
+TArrayView<const uint16> FSkelMeshDNAReader::GetMLJointsOutputIndices() const
+{
+	return DNAReader->GetMLJointsOutputIndices();
+}
+
+TArrayView<const uint16> FSkelMeshDNAReader::GetMLJointsParameterKeys() const
+{
+	return DNAReader->GetMLJointsParameterKeys();
+}
+
+TArrayView<const uint16> FSkelMeshDNAReader::GetMLJointsParameterValues() const
+{
+	return DNAReader->GetMLJointsParameterValues();
+}
+
 void FSkelMeshDNAReader::Unload(EDNADataLayer Layer)
 {
 	ensureMsgf(false, TEXT("Assest are not unloadable"));

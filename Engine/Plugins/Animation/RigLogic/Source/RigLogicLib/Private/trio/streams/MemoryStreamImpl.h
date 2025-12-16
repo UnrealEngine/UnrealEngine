@@ -22,26 +22,26 @@
 namespace trio {
 
 class MemoryStreamImpl : public MemoryStream {
-    public:
-        MemoryStreamImpl(std::size_t initialSize, MemoryResource* memRes_);
+public:
+    MemoryStreamImpl(std::size_t initialSize, MemoryResource* memRes_);
 
-        void open() override;
-        void close() override;
-        std::uint64_t tell() override;
-        void seek(std::uint64_t position_) override;
-        std::uint64_t size() override;
-        std::size_t read(char* destination, std::size_t size) override;
-        std::size_t read(Writable* destination, std::size_t size) override;
-        std::size_t write(const char* source, std::size_t size) override;
-        std::size_t write(Readable* source, std::size_t size) override;
+    void open() override;
+    void close() override;
+    std::uint64_t tell() override;
+    void seek(std::uint64_t position_) override;
+    std::uint64_t size() override;
+    std::size_t read(char* destination, std::size_t size) override;
+    std::size_t read(Writable* destination, std::size_t size) override;
+    std::size_t write(const char* source, std::size_t size) override;
+    std::size_t write(Readable* source, std::size_t size) override;
 
-        MemoryResource* getMemoryResource();
+    MemoryResource* getMemoryResource();
 
-    private:
-        StreamStatus status;
-        Vector<char> data;
-        std::size_t position;
-        MemoryResource* memRes;
+private:
+    StreamStatus status;
+    Vector<char> data;
+    std::size_t position;
+    MemoryResource* memRes;
 };
 
 }  // namespace trio

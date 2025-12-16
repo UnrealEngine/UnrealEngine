@@ -2,10 +2,10 @@
 
 #include "gstests/splicedata/rawgenes/TestRawGenes.h"
 
+#include "gstests/Assertions.h"
 #include "gstests/Defs.h"
 #include "gstests/FixtureReader.h"
 #include "gstests/Fixtures.h"
-#include "gstests/Assertions.h"
 
 #include "genesplicer/splicedata/rawgenes/JointBehaviorRawGenes.h"
 #include "genesplicer/types/Aliases.h"
@@ -25,7 +25,6 @@
     #pragma warning(pop)
 #endif
 namespace gs4 {
-
 
 TEST_F(TestRawGenes, JointBehaviorRawGenesSet) {
     JointBehaviorRawGenes jointBehaviorRawGenes{&memRes};
@@ -52,7 +51,7 @@ TEST_F(TestRawGenes, AccustomizeJointGroup) {
 
     std::uint16_t jointGroupIdx = 0u;
     ConstArrayView<std::uint16_t> outputIndicesOther{canonical::jointGroupOutputIndices[4u][jointGroupIdx]};
-    ConstArrayView<std::uint16_t> LODsOther {canonical::jointGroupLODs[4u][jointGroupIdx]};
+    ConstArrayView<std::uint16_t> LODsOther{canonical::jointGroupLODs[4u][jointGroupIdx]};
 
     jointBehaviorRawGenes.accustomizeJointGroup(outputIndicesOther, LODsOther, jointGroupIdx);
     auto jointGroups = jointBehaviorRawGenes.getJointGroups();
@@ -75,8 +74,8 @@ TEST_F(TestRawGenes, AccustomizeJointGroup) {
 TEST_F(TestRawGenes, Accustomize) {
     JointBehaviorRawGenes jointBehaviorRawGenes{&memRes};
 
-    VariableWidthMatrix<std::uint16_t>  outputIndicesOther{&memRes};
-    VariableWidthMatrix<std::uint16_t>  LODsOther{&memRes};
+    VariableWidthMatrix<std::uint16_t> outputIndicesOther{&memRes};
+    VariableWidthMatrix<std::uint16_t> LODsOther{&memRes};
     std::uint16_t expectedJointGroupCount = arch->getJointGroupCount();
     for (std::uint16_t jointGroupIdx = 0u; jointGroupIdx < expectedJointGroupCount; jointGroupIdx++) {
         outputIndicesOther.appendRow(ConstArrayView<std::uint16_t>{canonical::jointGroupOutputIndices[4u][jointGroupIdx]});

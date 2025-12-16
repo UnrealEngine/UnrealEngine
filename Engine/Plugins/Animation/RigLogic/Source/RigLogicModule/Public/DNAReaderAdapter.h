@@ -179,6 +179,20 @@ public:
 	TArrayView<const uint16> GetSwingInputControlIndices(uint16 SwingIndex) const override;
 	TArrayView<const uint16> GetSwingOutputJointIndices(uint16 SwingIndex) const override;
 	TArrayView<const float> GetSwingBlendWeights(uint16 SwingIndex) const override;
+	// MachineLearnedBehaviorExtReader
+	uint16 GetMLTypeCount() const override;
+	uint16 GetMLOperationSetCount(uint16 MLTypeIndex) const override;
+	uint16 GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const override;
+	EMachineLearnedBehaviorOperationType GetMLOperationType(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	TArrayView<const uint32> GetMLOperationParameters(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	TArrayView<const uint16> GetMLOperationDependencyOperationSetIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	TArrayView<const uint16> GetMLOperationDependencyOperationIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const override;
+	uint16 GetMLOperationIndexListCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const override;
+	TArrayView<const uint16> GetMLOperationIndicesForLOD(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 LOD) const override;
+	TArrayView<const uint16> GetMLJointsInputIndices() const override;
+	TArrayView<const uint16> GetMLJointsOutputIndices() const override;
+	TArrayView<const uint16> GetMLJointsParameterKeys() const override;
+	TArrayView<const uint16> GetMLJointsParameterValues() const override;
 
 	void Unload(EDNADataLayer Layer) override;
 
@@ -1219,4 +1233,90 @@ TArrayView<const float> FDNAReader<TWrappedReader>::GetSwingBlendWeights(uint16 
 {
 	const auto Values = ReaderPtr->getSwingBlendWeights(SwingIndex);
 	return TArrayView<const float>(Values.data(), static_cast<int32>(Values.size()));
+}
+
+template <class TWrappedReader>
+uint16 FDNAReader<TWrappedReader>::GetMLTypeCount() const
+{
+	return ReaderPtr->getMLTypeCount();
+}
+
+template <class TWrappedReader>
+uint16 FDNAReader<TWrappedReader>::GetMLOperationSetCount(uint16 MLTypeIndex) const
+{
+	return ReaderPtr->getMLOperationSetCount(MLTypeIndex);
+}
+
+template <class TWrappedReader>
+uint16 FDNAReader<TWrappedReader>::GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+{
+	return ReaderPtr->getMLOperationCount(MLTypeIndex, MLOperationSetIndex);
+}
+
+template <class TWrappedReader>
+EMachineLearnedBehaviorOperationType FDNAReader<TWrappedReader>::GetMLOperationType(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return static_cast<EMachineLearnedBehaviorOperationType>(ReaderPtr->getMLOperationType(MLTypeIndex, MLOperationSetIndex, MLOperationIndex));
+}
+
+template <class TWrappedReader>
+TArrayView<const uint32> FDNAReader<TWrappedReader>::GetMLOperationParameters(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	const auto Values = ReaderPtr->getMLOperationParameters(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+	return TArrayView<const uint32>(Values.data(), static_cast<int32>(Values.size()));
+}
+
+template <class TWrappedReader>
+TArrayView<const uint16> FDNAReader<TWrappedReader>::GetMLOperationDependencyOperationSetIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	const auto Values = ReaderPtr->getMLOperationDependencyOperationSetIndices(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+	return TArrayView<const uint16>(Values.data(), static_cast<int32>(Values.size()));
+}
+
+template <class TWrappedReader>
+TArrayView<const uint16> FDNAReader<TWrappedReader>::GetMLOperationDependencyOperationIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	const auto Values = ReaderPtr->getMLOperationDependencyOperationIndices(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+	return TArrayView<const uint16>(Values.data(), static_cast<int32>(Values.size()));
+}
+
+template <class TWrappedReader>
+uint16 FDNAReader<TWrappedReader>::GetMLOperationIndexListCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+{
+	return ReaderPtr->getMLOperationIndexListCount(MLTypeIndex, MLOperationSetIndex);
+}
+
+template <class TWrappedReader>
+TArrayView<const uint16> FDNAReader<TWrappedReader>::GetMLOperationIndicesForLOD(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 LOD) const
+{
+	const auto Values = ReaderPtr->getMLOperationIndicesForLOD(MLTypeIndex, MLOperationSetIndex, LOD);
+	return TArrayView<const uint16>(Values.data(), static_cast<int32>(Values.size()));
+}
+
+template <class TWrappedReader>
+TArrayView<const uint16> FDNAReader<TWrappedReader>::GetMLJointsInputIndices() const
+{
+	const auto Values = ReaderPtr->getMLJointsInputIndices();
+	return TArrayView<const uint16>(Values.data(), static_cast<int32>(Values.size()));
+}
+
+template <class TWrappedReader>
+TArrayView<const uint16> FDNAReader<TWrappedReader>::GetMLJointsOutputIndices() const
+{
+	const auto Values = ReaderPtr->getMLJointsOutputIndices();
+	return TArrayView<const uint16>(Values.data(), static_cast<int32>(Values.size()));
+}
+
+template <class TWrappedReader>
+TArrayView<const uint16> FDNAReader<TWrappedReader>::GetMLJointsParameterKeys() const
+{
+	const auto Values = ReaderPtr->getMLJointsParameterKeys();
+	return TArrayView<const uint16>(Values.data(), static_cast<int32>(Values.size()));
+}
+
+template <class TWrappedReader>
+TArrayView<const uint16> FDNAReader<TWrappedReader>::GetMLJointsParameterValues() const
+{
+	const auto Values = ReaderPtr->getMLJointsParameterValues();
+	return TArrayView<const uint16>(Values.data(), static_cast<int32>(Values.size()));
 }

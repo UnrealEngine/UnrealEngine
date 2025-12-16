@@ -21,20 +21,21 @@ namespace rbf {
 namespace cpu {
 
 class OutputInstance : public RBFBehaviorOutputInstance {
-    public:
-        using Factory = std::function<Pointer(std::uint16_t, std::uint16_t, MemoryResource*)>;
+public:
+    using Factory = std::function<Pointer(ConstArrayView<std::uint16_t>, ConstArrayView<std::uint16_t>, MemoryResource*)>;
 
-    public:
-        OutputInstance(std::uint16_t maximumInputCount, std::uint16_t maximumTargetCount, MemoryResource* memRes);
-        ArrayView<float> getInputBuffer() override;
-        ArrayView<float> getIntermediateWeightsBuffer() override;
-        ArrayView<float> getOutputWeightsBuffer() override;
+public:
+    OutputInstance(ConstArrayView<std::uint16_t> inputCountPerSolver,
+                   ConstArrayView<std::uint16_t> targetCountPerSolver,
+                   MemoryResource* memRes);
+    ArrayView<float> getInputBuffer(std::uint16_t solverIndex) override;
+    ArrayView<float> getIntermediateWeightsBuffer(std::uint16_t solverIndex) override;
+    ArrayView<float> getOutputWeightsBuffer(std::uint16_t solverIndex) override;
 
-    private:
-        AlignedVector<float> inputBuffer;
-        AlignedVector<float> intermediateWeightsBuffer;
-        AlignedVector<float> outputWeightsBuffer;
-
+private:
+    Vector<AlignedVector<float>> inputBuffers;
+    Vector<AlignedVector<float>> intermediateWeightsBuffers;
+    Vector<AlignedVector<float>> outputWeightsBuffers;
 };
 
 }  // namespace cpu

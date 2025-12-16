@@ -9,10 +9,9 @@
 namespace sc {
 
 class StatusCodeRegistry {
-    public:
-        static bool insert(std::initializer_list<StatusCode> statuses);
-        static bool contains(StatusCode status);
-
+public:
+    static bool insert(std::initializer_list<StatusCode> statuses);
+    static bool contains(StatusCode status);
 };
 
 }  // namespace sc

@@ -2,10 +2,9 @@
 
 #include "riglogic/joints/JointBehaviorFilter.h"
 
+#include "riglogic/utils/Extd.h"
+
 #include <cstdint>
-#if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938) && (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
-    #include <span>
-#endif
 
 namespace rl4 {
 
@@ -25,10 +24,8 @@ JointBehaviorFilter::JointBehaviorFilter(const dna::Reader* reader_, MemoryResou
 }
 
 JointBehaviorFilter& JointBehaviorFilter::include(dna::TranslationRepresentation translationType) {
-    const FilterType includable{
-        static_cast<std::uint8_t>(JointFilterAttributeType::Translation),
-        static_cast<std::uint8_t>(translationType)
-    };
+    const FilterType includable{static_cast<std::uint8_t>(JointFilterAttributeType::Translation),
+                                static_cast<std::uint8_t>(translationType)};
     if (std::find(filters.begin(), filters.end(), includable) == filters.end()) {
         filters.push_back(includable);
     }
@@ -36,10 +33,8 @@ JointBehaviorFilter& JointBehaviorFilter::include(dna::TranslationRepresentation
 }
 
 JointBehaviorFilter& JointBehaviorFilter::include(dna::RotationRepresentation rotationType) {
-    const FilterType includable{
-        static_cast<std::uint8_t>(JointFilterAttributeType::Rotation),
-        static_cast<std::uint8_t>(rotationType)
-    };
+    const FilterType includable{static_cast<std::uint8_t>(JointFilterAttributeType::Rotation),
+                                static_cast<std::uint8_t>(rotationType)};
     if (std::find(filters.begin(), filters.end(), includable) == filters.end()) {
         filters.push_back(includable);
     }
@@ -47,10 +42,7 @@ JointBehaviorFilter& JointBehaviorFilter::include(dna::RotationRepresentation ro
 }
 
 JointBehaviorFilter& JointBehaviorFilter::include(dna::ScaleRepresentation scaleType) {
-    const FilterType includable{
-        static_cast<std::uint8_t>(JointFilterAttributeType::Scale),
-        static_cast<std::uint8_t>(scaleType)
-    };
+    const FilterType includable{static_cast<std::uint8_t>(JointFilterAttributeType::Scale), static_cast<std::uint8_t>(scaleType)};
     if (std::find(filters.begin(), filters.end(), includable) == filters.end()) {
         filters.push_back(includable);
     }
@@ -58,10 +50,8 @@ JointBehaviorFilter& JointBehaviorFilter::include(dna::ScaleRepresentation scale
 }
 
 JointBehaviorFilter& JointBehaviorFilter::exclude(dna::TranslationRepresentation translationType) {
-    const FilterType excludable{
-        static_cast<std::uint8_t>(JointFilterAttributeType::Translation),
-        static_cast<std::uint8_t>(translationType)
-    };
+    const FilterType excludable{static_cast<std::uint8_t>(JointFilterAttributeType::Translation),
+                                static_cast<std::uint8_t>(translationType)};
     auto it = std::find(filters.begin(), filters.end(), excludable);
     if (it != filters.end()) {
         filters.erase(it);
@@ -70,10 +60,8 @@ JointBehaviorFilter& JointBehaviorFilter::exclude(dna::TranslationRepresentation
 }
 
 JointBehaviorFilter& JointBehaviorFilter::exclude(dna::RotationRepresentation rotationType) {
-    const FilterType excludable{
-        static_cast<std::uint8_t>(JointFilterAttributeType::Rotation),
-        static_cast<std::uint8_t>(rotationType)
-    };
+    const FilterType excludable{static_cast<std::uint8_t>(JointFilterAttributeType::Rotation),
+                                static_cast<std::uint8_t>(rotationType)};
     auto it = std::find(filters.begin(), filters.end(), excludable);
     if (it != filters.end()) {
         filters.erase(it);
@@ -82,10 +70,7 @@ JointBehaviorFilter& JointBehaviorFilter::exclude(dna::RotationRepresentation ro
 }
 
 JointBehaviorFilter& JointBehaviorFilter::exclude(dna::ScaleRepresentation scaleType) {
-    const FilterType excludable{
-        static_cast<std::uint8_t>(JointFilterAttributeType::Scale),
-        static_cast<std::uint8_t>(scaleType)
-    };
+    const FilterType excludable{static_cast<std::uint8_t>(JointFilterAttributeType::Scale), static_cast<std::uint8_t>(scaleType)};
     auto it = std::find(filters.begin(), filters.end(), excludable);
     if (it != filters.end()) {
         filters.erase(it);
@@ -129,6 +114,14 @@ std::uint16_t JointBehaviorFilter::getLODCount() const {
     return reader->getLODCount();
 }
 
+std::uint16_t JointBehaviorFilter::getControlCount() const {
+    std::size_t controlCount = reader->getRawControlCount();
+    controlCount += reader->getPSDCount();
+    controlCount += reader->getMLControlCount();
+    controlCount += reader->getRBFPoseControlCount();
+    return static_cast<std::uint16_t>(controlCount);
+}
+
 std::uint16_t JointBehaviorFilter::getJointCount() const {
     return reader->getJointCount();
 }
@@ -147,19 +140,7 @@ std::uint16_t JointBehaviorFilter::getJointGroupCount() const {
 
 void JointBehaviorFilter::copyInputIndices(std::uint16_t jointGroupIndex, ArrayView<std::uint16_t> dest) const {
     const auto inputIndices = reader->getJointGroupInputIndices(jointGroupIndex);
-    #if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938)
-        #if (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
-            std::copy(inputIndices.begin(),
-                      inputIndices.end(),
-                      std::span{dest.data(), dest.size()}.begin());
-        #else
-            std::copy(inputIndices.begin(),
-                      inputIndices.end(),
-                      stdext::make_checked_array_iterator(dest.data(), dest.size()));
-        #endif
-    #else
-        std::copy(inputIndices.begin(), inputIndices.end(), dest.begin());
-    #endif
+    extd::copy(inputIndices, dest);
 }
 
 void JointBehaviorFilter::copyOutputIndices(std::uint16_t jointGroupIndex, ArrayView<std::uint16_t> dest) const {
@@ -181,19 +162,7 @@ void JointBehaviorFilter::copyValues(std::uint16_t jointGroupIndex, ArrayView<fl
     for (std::size_t row = {}; row < rowCount; ++row) {
         if (isAttributeEnabled(outputIndices[row])) {
             const auto rowOfValues = values.subview(row * colCount, colCount);
-            #if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938)
-                #if (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
-                    std::copy(rowOfValues.begin(),
-                              rowOfValues.end(),
-                              std::span{pDst, rowOfValues.size()}.begin());
-                #else
-                    std::copy(rowOfValues.begin(),
-                              rowOfValues.end(),
-                              stdext::make_checked_array_iterator(pDst, rowOfValues.size()));
-                #endif
-            #else
-                std::copy(rowOfValues.begin(), rowOfValues.end(), pDst);
-            #endif
+            extd::copy(rowOfValues, ArrayView<float>(pDst, colCount));
             pDst += rowOfValues.size();
         }
     }

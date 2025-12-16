@@ -41,245 +41,291 @@ ensureHasSize(TContainer& target, std::size_t size) {
 }
 
 template<class TContainer, typename U>
-typename std::enable_if<std::is_integral<U>::value, typename TContainer::value_type&>::type
-getAt(TContainer& target, U index) {
+typename std::enable_if<std::is_integral<U>::value, typename TContainer::value_type&>::type getAt(TContainer& target, U index) {
     ensureHasSize(target, index + 1ul);
     return target[index];
 }
 
 template<class TContainer, typename TSize, typename TValue>
-typename std::enable_if<std::is_integral<TSize>::value>::type
-setAt(TContainer& target,
-      TSize index,
-      const TValue& value) {
+typename std::enable_if<std::is_integral<TSize>::value>::type setAt(TContainer& target, TSize index, const TValue& value) {
     getAt(target, index) = value;
 }
 
 template<class TWriterBase>
 class WriterImpl : public TWriterBase, public virtual BaseImpl {
-    public:
-        explicit WriterImpl(MemoryResource* memRes_);
+public:
+    explicit WriterImpl(MemoryResource* memRes_);
 
-        // HeaderWriter methods
-        void setFileFormatGeneration(std::uint16_t generation) override;
-        void setFileFormatVersion(std::uint16_t version) override;
+    // HeaderWriter methods
+    void setFileFormatGeneration(std::uint16_t generation) override;
+    void setFileFormatVersion(std::uint16_t version) override;
 
-        // DescriptorWriter methods
-        void setName(const char* name) override;
-        void setArchetype(Archetype archetype) override;
-        void setGender(Gender gender) override;
-        void setAge(std::uint16_t age) override;
-        void clearMetaData() override;
-        void setMetaData(const char* key, const char* value) override;
-        void setTranslationUnit(TranslationUnit unit) override;
-        void setRotationUnit(RotationUnit unit) override;
-        void setCoordinateSystem(CoordinateSystem system) override;
-        void setLODCount(std::uint16_t lodCount) override;
-        void setDBMaxLOD(std::uint16_t lod) override;
-        void setDBComplexity(const char* name) override;
-        void setDBName(const char* name) override;
+    // DescriptorWriter methods
+    void setName(const char* name) override;
+    void setArchetype(Archetype archetype) override;
+    void setGender(Gender gender) override;
+    void setAge(std::uint16_t age) override;
+    void clearMetaData() override;
+    void setMetaData(const char* key, const char* value) override;
+    void setTranslationUnit(TranslationUnit unit) override;
+    void setRotationUnit(RotationUnit unit) override;
+    void setCoordinateSystem(CoordinateSystem system) override;
+    void setLODCount(std::uint16_t lodCount) override;
+    void setDBMaxLOD(std::uint16_t lod) override;
+    void setDBComplexity(const char* name) override;
+    void setDBName(const char* name) override;
 
-        // DefinitionWriter methods
-        void clearGUIControlNames() override;
-        void setGUIControlName(std::uint16_t index, const char* name) override;
-        void clearRawControlNames() override;
-        void setRawControlName(std::uint16_t index, const char* name) override;
-        void clearJointNames() override;
-        void setJointName(std::uint16_t index, const char* name) override;
-        void clearJointIndices() override;
-        void setJointIndices(std::uint16_t index, const std::uint16_t* jointIndices, std::uint16_t count) override;
-        void clearLODJointMappings() override;
-        void setLODJointMapping(std::uint16_t lod, std::uint16_t index) override;
-        void clearBlendShapeChannelNames() override;
-        void setJointHierarchy(const std::uint16_t* jointIndices, std::uint16_t count) override;
-        void setBlendShapeChannelName(std::uint16_t index, const char* name) override;
-        void clearBlendShapeChannelIndices() override;
-        void setBlendShapeChannelIndices(std::uint16_t index, const std::uint16_t* blendShapeChannelIndices,
-                                         std::uint16_t count) override;
-        void clearLODBlendShapeChannelMappings() override;
-        void setLODBlendShapeChannelMapping(std::uint16_t lod, std::uint16_t index) override;
-        void clearAnimatedMapNames() override;
-        void setAnimatedMapName(std::uint16_t index, const char* name) override;
-        void clearAnimatedMapIndices() override;
-        void setAnimatedMapIndices(std::uint16_t index, const std::uint16_t* animatedMapIndices, std::uint16_t count) override;
-        void clearLODAnimatedMapMappings() override;
-        void setLODAnimatedMapMapping(std::uint16_t lod, std::uint16_t index) override;
-        void clearMeshNames() override;
-        void setMeshName(std::uint16_t index, const char* name) override;
-        void clearMeshIndices() override;
-        void setMeshIndices(std::uint16_t index, const std::uint16_t* meshIndices, std::uint16_t count) override;
-        void clearLODMeshMappings() override;
-        void setLODMeshMapping(std::uint16_t lod, std::uint16_t index) override;
-        void clearMeshBlendShapeChannelMappings() override;
-        void setMeshBlendShapeChannelMapping(std::uint32_t index, std::uint16_t meshIndex,
-                                             std::uint16_t blendShapeChannelIndex) override;
-        void setNeutralJointTranslations(const Vector3* translations, std::uint16_t count) override;
-        void setNeutralJointRotations(const Vector3* rotations, std::uint16_t count) override;
+    // DefinitionWriter methods
+    void clearGUIControlNames() override;
+    void setGUIControlName(std::uint16_t index, const char* name) override;
+    void clearRawControlNames() override;
+    void setRawControlName(std::uint16_t index, const char* name) override;
+    void clearJointNames() override;
+    void setJointName(std::uint16_t index, const char* name) override;
+    void clearJointIndices() override;
+    void setJointIndices(std::uint16_t index, const std::uint16_t* jointIndices, std::uint16_t count) override;
+    void clearLODJointMappings() override;
+    void setLODJointMapping(std::uint16_t lod, std::uint16_t index) override;
+    void clearBlendShapeChannelNames() override;
+    void setJointHierarchy(const std::uint16_t* jointIndices, std::uint16_t count) override;
+    void setBlendShapeChannelName(std::uint16_t index, const char* name) override;
+    void clearBlendShapeChannelIndices() override;
+    void setBlendShapeChannelIndices(std::uint16_t index,
+                                     const std::uint16_t* blendShapeChannelIndices,
+                                     std::uint16_t count) override;
+    void clearLODBlendShapeChannelMappings() override;
+    void setLODBlendShapeChannelMapping(std::uint16_t lod, std::uint16_t index) override;
+    void clearAnimatedMapNames() override;
+    void setAnimatedMapName(std::uint16_t index, const char* name) override;
+    void clearAnimatedMapIndices() override;
+    void setAnimatedMapIndices(std::uint16_t index, const std::uint16_t* animatedMapIndices, std::uint16_t count) override;
+    void clearLODAnimatedMapMappings() override;
+    void setLODAnimatedMapMapping(std::uint16_t lod, std::uint16_t index) override;
+    void clearMeshNames() override;
+    void setMeshName(std::uint16_t index, const char* name) override;
+    void clearMeshIndices() override;
+    void setMeshIndices(std::uint16_t index, const std::uint16_t* meshIndices, std::uint16_t count) override;
+    void clearLODMeshMappings() override;
+    void setLODMeshMapping(std::uint16_t lod, std::uint16_t index) override;
+    void clearMeshBlendShapeChannelMappings() override;
+    void setMeshBlendShapeChannelMapping(std::uint32_t index,
+                                         std::uint16_t meshIndex,
+                                         std::uint16_t blendShapeChannelIndex) override;
+    void setNeutralJointTranslations(const Vector3* translations, std::uint16_t count) override;
+    void setNeutralJointRotations(const Vector3* rotations, std::uint16_t count) override;
 
-        // BehaviorWriter methods
-        void setGUIToRawInputIndices(const std::uint16_t* inputIndices, std::uint16_t count) override;
-        void setGUIToRawOutputIndices(const std::uint16_t* outputIndices, std::uint16_t count) override;
-        void setGUIToRawFromValues(const float* fromValues, std::uint16_t count) override;
-        void setGUIToRawToValues(const float* toValues, std::uint16_t count) override;
-        void setGUIToRawSlopeValues(const float* slopeValues, std::uint16_t count) override;
-        void setGUIToRawCutValues(const float* cutValues, std::uint16_t count) override;
-        void setPSDCount(std::uint16_t count) override;
-        void setPSDRowIndices(const std::uint16_t* rowIndices, std::uint16_t count) override;
-        void setPSDColumnIndices(const std::uint16_t* columnIndices, std::uint16_t count) override;
-        void setPSDValues(const float* weights, std::uint16_t count) override;
-        void setJointRowCount(std::uint16_t rowCount) override;
-        void setJointColumnCount(std::uint16_t columnCount) override;
-        void clearJointGroups() override;
-        void deleteJointGroup(std::uint16_t jointGroupIndex) override;
-        void setJointGroupLODs(std::uint16_t jointGroupIndex, const std::uint16_t* lods, std::uint16_t count) override;
-        void setJointGroupInputIndices(std::uint16_t jointGroupIndex, const std::uint16_t* inputIndices,
-                                       std::uint16_t count) override;
-        void setJointGroupOutputIndices(std::uint16_t jointGroupIndex, const std::uint16_t* outputIndices,
-                                        std::uint16_t count) override;
-        void setJointGroupValues(std::uint16_t jointGroupIndex, const float* values, std::uint32_t count) override;
-        void setJointGroupJointIndices(std::uint16_t jointGroupIndex, const std::uint16_t* jointIndices,
-                                       std::uint16_t count) override;
-        void setBlendShapeChannelLODs(const std::uint16_t* lods, std::uint16_t count) override;
-        void setBlendShapeChannelInputIndices(const std::uint16_t* inputIndices, std::uint16_t count) override;
-        void setBlendShapeChannelOutputIndices(const std::uint16_t* outputIndices, std::uint16_t count) override;
-        void setAnimatedMapLODs(const std::uint16_t* lods, std::uint16_t count) override;
-        void setAnimatedMapInputIndices(const std::uint16_t* inputIndices, std::uint16_t count) override;
-        void setAnimatedMapOutputIndices(const std::uint16_t* outputIndices, std::uint16_t count) override;
-        void setAnimatedMapFromValues(const float* fromValues, std::uint16_t count) override;
-        void setAnimatedMapToValues(const float* toValues, std::uint16_t count) override;
-        void setAnimatedMapSlopeValues(const float* slopeValues, std::uint16_t count) override;
-        void setAnimatedMapCutValues(const float* cutValues, std::uint16_t count) override;
+    // BehaviorWriter methods
+    void setGUIToRawInputIndices(const std::uint16_t* inputIndices, std::uint16_t count) override;
+    void setGUIToRawOutputIndices(const std::uint16_t* outputIndices, std::uint16_t count) override;
+    void setGUIToRawFromValues(const float* fromValues, std::uint16_t count) override;
+    void setGUIToRawToValues(const float* toValues, std::uint16_t count) override;
+    void setGUIToRawSlopeValues(const float* slopeValues, std::uint16_t count) override;
+    void setGUIToRawCutValues(const float* cutValues, std::uint16_t count) override;
+    void setPSDCount(std::uint16_t count) override;
+    void setPSDRowIndices(const std::uint16_t* rowIndices, std::uint16_t count) override;
+    void setPSDColumnIndices(const std::uint16_t* columnIndices, std::uint16_t count) override;
+    void setPSDValues(const float* weights, std::uint16_t count) override;
+    void setJointRowCount(std::uint16_t rowCount) override;
+    void setJointColumnCount(std::uint16_t columnCount) override;
+    void clearJointGroups() override;
+    void deleteJointGroup(std::uint16_t jointGroupIndex) override;
+    void setJointGroupLODs(std::uint16_t jointGroupIndex, const std::uint16_t* lods, std::uint16_t count) override;
+    void setJointGroupInputIndices(std::uint16_t jointGroupIndex,
+                                   const std::uint16_t* inputIndices,
+                                   std::uint16_t count) override;
+    void setJointGroupOutputIndices(std::uint16_t jointGroupIndex,
+                                    const std::uint16_t* outputIndices,
+                                    std::uint16_t count) override;
+    void setJointGroupValues(std::uint16_t jointGroupIndex, const float* values, std::uint32_t count) override;
+    void setJointGroupJointIndices(std::uint16_t jointGroupIndex,
+                                   const std::uint16_t* jointIndices,
+                                   std::uint16_t count) override;
+    void setBlendShapeChannelLODs(const std::uint16_t* lods, std::uint16_t count) override;
+    void setBlendShapeChannelInputIndices(const std::uint16_t* inputIndices, std::uint16_t count) override;
+    void setBlendShapeChannelOutputIndices(const std::uint16_t* outputIndices, std::uint16_t count) override;
+    void setAnimatedMapLODs(const std::uint16_t* lods, std::uint16_t count) override;
+    void setAnimatedMapInputIndices(const std::uint16_t* inputIndices, std::uint16_t count) override;
+    void setAnimatedMapOutputIndices(const std::uint16_t* outputIndices, std::uint16_t count) override;
+    void setAnimatedMapFromValues(const float* fromValues, std::uint16_t count) override;
+    void setAnimatedMapToValues(const float* toValues, std::uint16_t count) override;
+    void setAnimatedMapSlopeValues(const float* slopeValues, std::uint16_t count) override;
+    void setAnimatedMapCutValues(const float* cutValues, std::uint16_t count) override;
 
-        // GeometryWriter methods
-        void clearMeshes() override;
-        void deleteMesh(std::uint16_t meshIndex) override;
-        void setVertexPositions(std::uint16_t meshIndex, const Position* positions, std::uint32_t count) override;
-        void setVertexTextureCoordinates(std::uint16_t meshIndex, const TextureCoordinate* textureCoordinates,
-                                         std::uint32_t count) override;
-        void setVertexNormals(std::uint16_t meshIndex, const Normal* normals, std::uint32_t count) override;
-        void setVertexLayouts(std::uint16_t meshIndex, const VertexLayout* layouts, std::uint32_t count) override;
-        void clearFaceVertexLayoutIndices(std::uint16_t meshIndex) override;
-        void setFaceVertexLayoutIndices(std::uint16_t meshIndex,
-                                        std::uint32_t faceIndex,
-                                        const std::uint32_t* layoutIndices,
-                                        std::uint32_t count) override;
-        void setMaximumInfluencePerVertex(std::uint16_t meshIndex, std::uint16_t maxInfluenceCount) override;
-        void clearSkinWeights(std::uint16_t meshIndex) override;
-        void setSkinWeightsValues(std::uint16_t meshIndex, std::uint32_t vertexIndex, const float* weights,
-                                  std::uint16_t count) override;
-        void setSkinWeightsJointIndices(std::uint16_t meshIndex,
-                                        std::uint32_t vertexIndex,
-                                        const std::uint16_t* jointIndices,
-                                        std::uint16_t count) override;
-        void clearBlendShapeTargets(std::uint16_t meshIndex) override;
-        void setBlendShapeChannelIndex(std::uint16_t meshIndex,
-                                       std::uint16_t blendShapeTargetIndex,
-                                       std::uint16_t blendShapeChannelIndex) override;
-        void setBlendShapeTargetDeltas(std::uint16_t meshIndex,
-                                       std::uint16_t blendShapeTargetIndex,
-                                       const Delta* deltas,
-                                       std::uint32_t count) override;
-        void setBlendShapeTargetVertexIndices(std::uint16_t meshIndex,
-                                              std::uint16_t blendShapeTargetIndex,
-                                              const std::uint32_t* vertexIndices,
-                                              std::uint32_t count) override;
-
-        // MachineLearnedBehaviorWriter methods
-        void clearMLControlNames() override;
-        void setMLControlName(std::uint16_t index, const char* name) override;
-        void clearNeuralNetworks() override;
-        void clearNeuralNetworkIndices() override;
-        void setNeuralNetworkIndices(std::uint16_t index, const std::uint16_t* netIndices, std::uint16_t count) override;
-        void clearMeshRegionNames() override;
-        void clearMeshRegionNames(std::uint16_t meshIndex) override;
-        void setMeshRegionName(std::uint16_t meshIndex, std::uint16_t regionIndex, const char* name) override;
-        void clearLODNeuralNetworkMappings() override;
-        void setLODNeuralNetworkMapping(std::uint16_t lod, std::uint16_t index) override;
-        void clearNeuralNetworkIndicesPerMeshRegion() override;
-        void setNeuralNetworkIndicesForMeshRegion(std::uint16_t meshIndex,
-                                                  std::uint16_t regionIndex,
-                                                  const std::uint16_t* netIndices,
-                                                  std::uint16_t count) override;
-        void deleteNeuralNetwork(std::uint16_t netIndex) override;
-        void setNeuralNetworkInputIndices(std::uint16_t netIndex, const std::uint16_t* inputIndices,
-                                          std::uint16_t count) override;
-        void setNeuralNetworkOutputIndices(std::uint16_t netIndex, const std::uint16_t* outputIndices,
-                                           std::uint16_t count) override;
-        void clearNeuralNetworkLayers(std::uint16_t netIndex) override;
-        void setNeuralNetworkLayerActivationFunction(std::uint16_t netIndex, std::uint16_t layerIndex,
-                                                     ActivationFunction function) override;
-        void setNeuralNetworkLayerActivationFunctionParameters(std::uint16_t netIndex,
-                                                               std::uint16_t layerIndex,
-                                                               const float* activationFunctionParameters,
-                                                               std::uint16_t count) override;
-        void setNeuralNetworkLayerBiases(std::uint16_t netIndex,
-                                         std::uint16_t layerIndex,
-                                         const float* biases,
-                                         std::uint32_t count) override;
-        void setNeuralNetworkLayerWeights(std::uint16_t netIndex,
-                                          std::uint16_t layerIndex,
-                                          const float* weights,
+    // GeometryWriter methods
+    void clearMeshes() override;
+    void deleteMesh(std::uint16_t meshIndex) override;
+    void setVertexPositions(std::uint16_t meshIndex, const Position* positions, std::uint32_t count) override;
+    void setVertexTextureCoordinates(std::uint16_t meshIndex,
+                                     const TextureCoordinate* textureCoordinates,
+                                     std::uint32_t count) override;
+    void setVertexNormals(std::uint16_t meshIndex, const Normal* normals, std::uint32_t count) override;
+    void setVertexLayouts(std::uint16_t meshIndex, const VertexLayout* layouts, std::uint32_t count) override;
+    void clearFaceVertexLayoutIndices(std::uint16_t meshIndex) override;
+    void setFaceVertexLayoutIndices(std::uint16_t meshIndex,
+                                    std::uint32_t faceIndex,
+                                    const std::uint32_t* layoutIndices,
+                                    std::uint32_t count) override;
+    void setMaximumInfluencePerVertex(std::uint16_t meshIndex, std::uint16_t maxInfluenceCount) override;
+    void clearSkinWeights(std::uint16_t meshIndex) override;
+    void setSkinWeightsValues(std::uint16_t meshIndex,
+                              std::uint32_t vertexIndex,
+                              const float* weights,
+                              std::uint16_t count) override;
+    void setSkinWeightsJointIndices(std::uint16_t meshIndex,
+                                    std::uint32_t vertexIndex,
+                                    const std::uint16_t* jointIndices,
+                                    std::uint16_t count) override;
+    void clearBlendShapeTargets(std::uint16_t meshIndex) override;
+    void setBlendShapeChannelIndex(std::uint16_t meshIndex,
+                                   std::uint16_t blendShapeTargetIndex,
+                                   std::uint16_t blendShapeChannelIndex) override;
+    void setBlendShapeTargetDeltas(std::uint16_t meshIndex,
+                                   std::uint16_t blendShapeTargetIndex,
+                                   const Delta* deltas,
+                                   std::uint32_t count) override;
+    void setBlendShapeTargetVertexIndices(std::uint16_t meshIndex,
+                                          std::uint16_t blendShapeTargetIndex,
+                                          const std::uint32_t* vertexIndices,
                                           std::uint32_t count) override;
 
-        // RBFBehaviorWriter methods
-        void clearRBFPoses() override;
-        void setRBFPoseName(std::uint16_t poseIndex, const char* name) override;
-        void setRBFPoseScale(std::uint16_t poseIndex, float scale) override;
-        void clearRBFPoseControlNames() override;
-        void setRBFPoseControlName(std::uint16_t poseControlIndex, const char* name) override;
-        void setRBFPoseInputControlIndices(std::uint16_t poseIndex,
-                                           const std::uint16_t* controlIndices,
-                                           std::uint16_t controlIndexCount) override;
-        void setRBFPoseOutputControlIndices(std::uint16_t poseIndex,
-                                            const std::uint16_t* controlIndices,
-                                            std::uint16_t controlIndexCount) override;
-        void setRBFPoseOutputControlWeights(std::uint16_t poseIndex, const float* controlWeights,
-                                            std::uint16_t controlWeightCount) override;
-        void clearRBFSolvers() override;
-        void clearRBFSolverIndices() override;
-        void setRBFSolverIndices(std::uint16_t index, const std::uint16_t* solverIndices, std::uint16_t count) override;
-        void clearLODRBFSolverMappings() override;
-        void setLODRBFSolverMapping(std::uint16_t lod, std::uint16_t index) override;
-        void setRBFSolverName(std::uint16_t solverIndex, const char* name) override;
-        void setRBFSolverRawControlIndices(std::uint16_t solverIndex, const std::uint16_t* inputIndices,
-                                           std::uint16_t count) override;
-        void setRBFSolverPoseIndices(std::uint16_t solverIndex, const std::uint16_t* poseIndices, std::uint16_t count) override;
-        void setRBFSolverRawControlValues(std::uint16_t solverIndex, const float* values, std::uint16_t count) override;
-        void setRBFSolverType(std::uint16_t solverIndex, RBFSolverType type) override;
-        void setRBFSolverRadius(std::uint16_t solverIndex, float radius) override;
-        void setRBFSolverAutomaticRadius(std::uint16_t solverIndex, AutomaticRadius automaticRadius) override;
-        void setRBFSolverWeightThreshold(std::uint16_t solverIndex, float weightThreshold) override;
-        void setRBFSolverDistanceMethod(std::uint16_t solverIndex, RBFDistanceMethod distanceMethod) override;
-        void setRBFSolverNormalizeMethod(std::uint16_t solverIndex, RBFNormalizeMethod normalizeMethod) override;
-        void setRBFSolverFunctionType(std::uint16_t solverIndex, RBFFunctionType functionType) override;
-        void setRBFSolverTwistAxis(std::uint16_t solverIndex, TwistAxis twistAxis) override;
+    // MachineLearnedBehaviorWriter methods
+    void clearMLControlNames() override;
+    void setMLControlName(std::uint16_t index, const char* name) override;
+    void clearNeuralNetworks() override;
+    void clearNeuralNetworkIndices() override;
+    void setNeuralNetworkIndices(std::uint16_t index, const std::uint16_t* netIndices, std::uint16_t count) override;
+    void clearMeshRegionNames() override;
+    void clearMeshRegionNames(std::uint16_t meshIndex) override;
+    void setMeshRegionName(std::uint16_t meshIndex, std::uint16_t regionIndex, const char* name) override;
+    void clearLODNeuralNetworkMappings() override;
+    void setLODNeuralNetworkMapping(std::uint16_t lod, std::uint16_t index) override;
+    void clearNeuralNetworkIndicesPerMeshRegion() override;
+    void setNeuralNetworkIndicesForMeshRegion(std::uint16_t meshIndex,
+                                              std::uint16_t regionIndex,
+                                              const std::uint16_t* netIndices,
+                                              std::uint16_t count) override;
+    void deleteNeuralNetwork(std::uint16_t netIndex) override;
+    void setNeuralNetworkInputIndices(std::uint16_t netIndex, const std::uint16_t* inputIndices, std::uint16_t count) override;
+    void setNeuralNetworkOutputIndices(std::uint16_t netIndex, const std::uint16_t* outputIndices, std::uint16_t count) override;
+    void clearNeuralNetworkLayers(std::uint16_t netIndex) override;
+    void setNeuralNetworkLayerActivationFunction(std::uint16_t netIndex,
+                                                 std::uint16_t layerIndex,
+                                                 ActivationFunction function) override;
+    void setNeuralNetworkLayerActivationFunctionParameters(std::uint16_t netIndex,
+                                                           std::uint16_t layerIndex,
+                                                           const float* activationFunctionParameters,
+                                                           std::uint16_t count) override;
+    void setNeuralNetworkLayerBiases(std::uint16_t netIndex,
+                                     std::uint16_t layerIndex,
+                                     const float* biases,
+                                     std::uint32_t count) override;
+    void setNeuralNetworkLayerWeights(std::uint16_t netIndex,
+                                      std::uint16_t layerIndex,
+                                      const float* weights,
+                                      std::uint32_t count) override;
 
-        // JointBehaviorMetadataWriter
-        void clearJointRepresentations() override;
-        void setJointTranslationRepresentation(std::uint16_t jointIndex, TranslationRepresentation representation) override;
-        void setJointRotationRepresentation(std::uint16_t jointIndex, RotationRepresentation representation) override;
-        void setJointScaleRepresentation(std::uint16_t jointIndex, ScaleRepresentation representation) override;
+    // RBFBehaviorWriter methods
+    void clearRBFPoses() override;
+    void setRBFPoseName(std::uint16_t poseIndex, const char* name) override;
+    void setRBFPoseScale(std::uint16_t poseIndex, float scale) override;
+    void clearRBFPoseControlNames() override;
+    void setRBFPoseControlName(std::uint16_t poseControlIndex, const char* name) override;
+    void setRBFPoseInputControlIndices(std::uint16_t poseIndex,
+                                       const std::uint16_t* controlIndices,
+                                       std::uint16_t controlIndexCount) override;
+    void setRBFPoseOutputControlIndices(std::uint16_t poseIndex,
+                                        const std::uint16_t* controlIndices,
+                                        std::uint16_t controlIndexCount) override;
+    void setRBFPoseOutputControlWeights(std::uint16_t poseIndex,
+                                        const float* controlWeights,
+                                        std::uint16_t controlWeightCount) override;
+    void clearRBFSolvers() override;
+    void clearRBFSolverIndices() override;
+    void setRBFSolverIndices(std::uint16_t index, const std::uint16_t* solverIndices, std::uint16_t count) override;
+    void clearLODRBFSolverMappings() override;
+    void setLODRBFSolverMapping(std::uint16_t lod, std::uint16_t index) override;
+    void setRBFSolverName(std::uint16_t solverIndex, const char* name) override;
+    void setRBFSolverRawControlIndices(std::uint16_t solverIndex,
+                                       const std::uint16_t* inputIndices,
+                                       std::uint16_t count) override;
+    void setRBFSolverPoseIndices(std::uint16_t solverIndex, const std::uint16_t* poseIndices, std::uint16_t count) override;
+    void setRBFSolverRawControlValues(std::uint16_t solverIndex, const float* values, std::uint16_t count) override;
+    void setRBFSolverType(std::uint16_t solverIndex, RBFSolverType type) override;
+    void setRBFSolverRadius(std::uint16_t solverIndex, float radius) override;
+    void setRBFSolverAutomaticRadius(std::uint16_t solverIndex, AutomaticRadius automaticRadius) override;
+    void setRBFSolverWeightThreshold(std::uint16_t solverIndex, float weightThreshold) override;
+    void setRBFSolverDistanceMethod(std::uint16_t solverIndex, RBFDistanceMethod distanceMethod) override;
+    void setRBFSolverNormalizeMethod(std::uint16_t solverIndex, RBFNormalizeMethod normalizeMethod) override;
+    void setRBFSolverFunctionType(std::uint16_t solverIndex, RBFFunctionType functionType) override;
+    void setRBFSolverTwistAxis(std::uint16_t solverIndex, TwistAxis twistAxis) override;
 
-        // TwistSwingBehaviorWriter
-        void clearTwists() override;
-        void deleteTwist(std::uint16_t twistIndex) override;
-        void setTwistSetupTwistAxis(std::uint16_t twistIndex, TwistAxis twistAxis) override;
-        void setTwistInputControlIndices(std::uint16_t twistIndex,
-                                         const std::uint16_t* controlIndices,
-                                         std::uint16_t controlIndexCount) override;
-        void setTwistOutputJointIndices(std::uint16_t twistIndex, const std::uint16_t* jointIndices,
-                                        std::uint16_t jointIndexCount) override;
-        void setTwistBlendWeights(std::uint16_t twistIndex, const float* blendWeights, std::uint16_t blendWeightCount) override;
-        void clearSwings() override;
-        void deleteSwing(std::uint16_t swingIndex) override;
-        void setSwingSetupTwistAxis(std::uint16_t swingIndex, TwistAxis twistAxis) override;
-        void setSwingInputControlIndices(std::uint16_t swingIndex,
-                                         const std::uint16_t* controlIndices,
-                                         std::uint16_t controlIndexCount) override;
-        void setSwingOutputJointIndices(std::uint16_t swingIndex, const std::uint16_t* jointIndices,
-                                        std::uint16_t jointIndexCount) override;
-        void setSwingBlendWeights(std::uint16_t swingIndex, const float* blendWeights, std::uint16_t blendWeightCount) override;
+    // JointBehaviorMetadataWriter
+    void clearJointRepresentations() override;
+    void setJointTranslationRepresentation(std::uint16_t jointIndex, TranslationRepresentation representation) override;
+    void setJointRotationRepresentation(std::uint16_t jointIndex, RotationRepresentation representation) override;
+    void setJointScaleRepresentation(std::uint16_t jointIndex, ScaleRepresentation representation) override;
 
+    // TwistSwingBehaviorWriter
+    void clearTwists() override;
+    void deleteTwist(std::uint16_t twistIndex) override;
+    void setTwistSetupTwistAxis(std::uint16_t twistIndex, TwistAxis twistAxis) override;
+    void setTwistInputControlIndices(std::uint16_t twistIndex,
+                                     const std::uint16_t* controlIndices,
+                                     std::uint16_t controlIndexCount) override;
+    void setTwistOutputJointIndices(std::uint16_t twistIndex,
+                                    const std::uint16_t* jointIndices,
+                                    std::uint16_t jointIndexCount) override;
+    void setTwistBlendWeights(std::uint16_t twistIndex, const float* blendWeights, std::uint16_t blendWeightCount) override;
+    void clearSwings() override;
+    void deleteSwing(std::uint16_t swingIndex) override;
+    void setSwingSetupTwistAxis(std::uint16_t swingIndex, TwistAxis twistAxis) override;
+    void setSwingInputControlIndices(std::uint16_t swingIndex,
+                                     const std::uint16_t* controlIndices,
+                                     std::uint16_t controlIndexCount) override;
+    void setSwingOutputJointIndices(std::uint16_t swingIndex,
+                                    const std::uint16_t* jointIndices,
+                                    std::uint16_t jointIndexCount) override;
+    void setSwingBlendWeights(std::uint16_t swingIndex, const float* blendWeights, std::uint16_t blendWeightCount) override;
+
+    // MachineLearnedBehaviorExtWriter methods
+    void clearMLExtData() override;
+    void clearMLOperationSets(std::uint16_t mlTypeIndex) override;
+    void clearMLOperations(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) override;
+    void setMLOperationType(std::uint16_t mlTypeIndex,
+                            std::uint16_t mlOperationSetIndex,
+                            std::uint16_t mlOperationIndex,
+                            MachineLearnedBehaviorOperationType operationType) override;
+    void setMLOperationParameters(std::uint16_t mlTypeIndex,
+                                  std::uint16_t mlOperationSetIndex,
+                                  std::uint16_t mlOperationIndex,
+                                  const std::uint32_t* parameters,
+                                  std::uint16_t count) override;
+    void setMLOperationDependencyOperationSetIndices(std::uint16_t mlTypeIndex,
+                                                     std::uint16_t mlOperationSetIndex,
+                                                     std::uint16_t mlOperationIndex,
+                                                     const std::uint16_t* indices,
+                                                     std::uint16_t count) override;
+    void setMLOperationDependencyOperationIndices(std::uint16_t mlTypeIndex,
+                                                  std::uint16_t mlOperationSetIndex,
+                                                  std::uint16_t mlOperationIndex,
+                                                  const std::uint16_t* indices,
+                                                  std::uint16_t count) override;
+    void clearMLOperationIndicesAndLODMappings() override;
+    void clearMLOperationIndices(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) override;
+    void clearLODMLOperationMappings(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) override;
+    void setMLOperationIndices(std::uint16_t mlTypeIndex,
+                               std::uint16_t mlOperationSetIndex,
+                               std::uint16_t index,
+                               const std::uint16_t* mlOperationIndices,
+                               std::uint16_t count) override;
+    void setLODMLOperationMapping(std::uint16_t mlTypeIndex,
+                                  std::uint16_t mlOperationSetIndex,
+                                  std::uint16_t lod,
+                                  std::uint16_t index) override;
+    void setMLJointsParameterKeys(const std::uint16_t* parameterKeys, std::uint16_t count) override;
+    void setMLJointsParameterValues(const std::uint16_t* parameterValues, std::uint16_t count) override;
+    void setMLJointsInputIndices(const std::uint16_t* inputIndices, std::uint16_t count) override;
+    void setMLJointsOutputIndices(const std::uint16_t* outputIndices, std::uint16_t count) override;
 };
 
 #ifdef _MSC_VER
@@ -287,7 +333,8 @@ class WriterImpl : public TWriterBase, public virtual BaseImpl {
     #pragma warning(disable : 4589)
 #endif
 template<class TWriterBase>
-WriterImpl<TWriterBase>::WriterImpl(MemoryResource* memRes_) : BaseImpl{memRes_} {
+WriterImpl<TWriterBase>::WriterImpl(MemoryResource* memRes_) :
+    BaseImpl{memRes_} {
 }
 
 #ifdef _MSC_VER
@@ -335,11 +382,11 @@ inline void WriterImpl<TWriterBase>::clearMetaData() {
 
 template<class TWriterBase>
 inline void WriterImpl<TWriterBase>::setMetaData(const char* key, const char* value) {
-    using CharStringPair = std::tuple<String<char>, String<char> >;
+    using CharStringPair = std::tuple<String<char>, String<char>>;
     auto it = std::find_if(dna.descriptor.metadata.begin(), dna.descriptor.metadata.end(), [&key](const CharStringPair& kv) {
-            auto& k = std::get<0>(kv);
-            return (std::strlen(key) == k.size() && std::strncmp(k.data(), key, k.size()) == 0);
-        });
+        auto& k = std::get<0>(kv);
+        return (std::strlen(key) == k.size() && std::strncmp(k.data(), key, k.size()) == 0);
+    });
     if (it == dna.descriptor.metadata.end()) {
         if (value != nullptr) {
             dna.descriptor.metadata.emplace_back(String<char>{key, memRes}, String<char>{value, memRes});
@@ -426,7 +473,8 @@ inline void WriterImpl<TWriterBase>::clearJointIndices() {
 }
 
 template<class TWriterBase>
-inline void WriterImpl<TWriterBase>::setJointIndices(std::uint16_t index, const std::uint16_t* jointIndices,
+inline void WriterImpl<TWriterBase>::setJointIndices(std::uint16_t index,
+                                                     const std::uint16_t* jointIndices,
                                                      std::uint16_t count) {
     dna.definition.lodJointMapping.clearIndices(index);
     dna.definition.lodJointMapping.addIndices(index, jointIndices, count);
@@ -664,7 +712,8 @@ inline void WriterImpl<TWriterBase>::setJointGroupOutputIndices(std::uint16_t jo
 }
 
 template<class TWriterBase>
-inline void WriterImpl<TWriterBase>::setJointGroupValues(std::uint16_t jointGroupIndex, const float* values,
+inline void WriterImpl<TWriterBase>::setJointGroupValues(std::uint16_t jointGroupIndex,
+                                                         const float* values,
                                                          std::uint32_t count) {
     auto& jointGroup = getAt(dna.behavior.joints.jointGroups, jointGroupIndex);
     jointGroup.values.assign(values, values + count);
@@ -1276,6 +1325,146 @@ inline void WriterImpl<TWriterBase>::setSwingBlendWeights(std::uint16_t swingInd
                                                           std::uint16_t blendWeightCount) {
     auto& swing = getAt(dna.twistSwingBehavior.swings, swingIndex);
     swing.swingBlendWeights.assign(blendWeights, blendWeights + blendWeightCount);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::clearMLExtData() {
+    dna.machineLearnedBehaviorExt.mlbTypeData.clear();
+    dna.machineLearnedBehaviorExt.mlbJoints.parameterKeys.clear();
+    dna.machineLearnedBehaviorExt.mlbJoints.parameterValues.clear();
+    dna.machineLearnedBehaviorExt.mlbJoints.inputIndices.clear();
+    dna.machineLearnedBehaviorExt.mlbJoints.outputIndices.clear();
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::clearMLOperationSets(std::uint16_t mlTypeIndex) {
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex].operations.clear();
+    }
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::clearMLOperations(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) {
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        auto& mlbTypeData = dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex];
+        if (mlOperationSetIndex < mlbTypeData.operations.size()) {
+            mlbTypeData.operations[mlOperationSetIndex].clear();
+        }
+    }
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setMLOperationType(std::uint16_t mlTypeIndex,
+                                                        std::uint16_t mlOperationSetIndex,
+                                                        std::uint16_t mlOperationIndex,
+                                                        MachineLearnedBehaviorOperationType operationType) {
+    auto& mlbTypeData = getAt(dna.machineLearnedBehaviorExt.mlbTypeData, mlTypeIndex);
+    auto& operationSet = getAt(mlbTypeData.operations, mlOperationSetIndex);
+    auto& operation = getAt(operationSet, mlOperationIndex);
+    operation.operationType = static_cast<std::uint16_t>(operationType);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setMLOperationParameters(std::uint16_t mlTypeIndex,
+                                                              std::uint16_t mlOperationSetIndex,
+                                                              std::uint16_t mlOperationIndex,
+                                                              const std::uint32_t* parameters,
+                                                              std::uint16_t count) {
+    auto& mlbTypeData = getAt(dna.machineLearnedBehaviorExt.mlbTypeData, mlTypeIndex);
+    auto& operationSet = getAt(mlbTypeData.operations, mlOperationSetIndex);
+    auto& operation = getAt(operationSet, mlOperationIndex);
+    operation.parameters.assign(parameters, parameters + count);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setMLOperationDependencyOperationSetIndices(std::uint16_t mlTypeIndex,
+                                                                                 std::uint16_t mlOperationSetIndex,
+                                                                                 std::uint16_t mlOperationIndex,
+                                                                                 const std::uint16_t* indices,
+                                                                                 std::uint16_t count) {
+    auto& mlbTypeData = getAt(dna.machineLearnedBehaviorExt.mlbTypeData, mlTypeIndex);
+    auto& operationSet = getAt(mlbTypeData.operations, mlOperationSetIndex);
+    auto& operation = getAt(operationSet, mlOperationIndex);
+    operation.mlOperationSetDependencyIndices.assign(indices, indices + count);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setMLOperationDependencyOperationIndices(std::uint16_t mlTypeIndex,
+                                                                              std::uint16_t mlOperationSetIndex,
+                                                                              std::uint16_t mlOperationIndex,
+                                                                              const std::uint16_t* indices,
+                                                                              std::uint16_t count) {
+    auto& mlbTypeData = getAt(dna.machineLearnedBehaviorExt.mlbTypeData, mlTypeIndex);
+    auto& operationSet = getAt(mlbTypeData.operations, mlOperationSetIndex);
+    auto& operation = getAt(operationSet, mlOperationIndex);
+    operation.mlOperationDependencyIndices.assign(indices, indices + count);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::clearMLOperationIndicesAndLODMappings() {
+    for (auto& typeData : dna.machineLearnedBehaviorExt.mlbTypeData) {
+        typeData.lodMLOperationMappings.clear();
+    }
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::clearMLOperationIndices(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) {
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        if (mlOperationSetIndex < dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex].lodMLOperationMappings.size()) {
+            dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex].lodMLOperationMappings[mlOperationSetIndex].resetIndices();
+        }
+    }
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::clearLODMLOperationMappings(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) {
+    if (mlTypeIndex < dna.machineLearnedBehaviorExt.mlbTypeData.size()) {
+        if (mlOperationSetIndex < dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex].lodMLOperationMappings.size()) {
+            dna.machineLearnedBehaviorExt.mlbTypeData[mlTypeIndex].lodMLOperationMappings[mlOperationSetIndex].resetLODs();
+        }
+    }
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setMLOperationIndices(std::uint16_t mlTypeIndex,
+                                                           std::uint16_t mlOperationSetIndex,
+                                                           std::uint16_t index,
+                                                           const std::uint16_t* mlOperationIndices,
+                                                           std::uint16_t count) {
+    auto& mlbTypeData = getAt(dna.machineLearnedBehaviorExt.mlbTypeData, mlTypeIndex);
+    auto& mapping = getAt(mlbTypeData.lodMLOperationMappings, mlOperationSetIndex);
+    mapping.clearIndices(index);
+    mapping.addIndices(index, mlOperationIndices, count);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setLODMLOperationMapping(std::uint16_t mlTypeIndex,
+                                                              std::uint16_t mlOperationSetIndex,
+                                                              std::uint16_t lod,
+                                                              std::uint16_t index) {
+    auto& mlbTypeData = getAt(dna.machineLearnedBehaviorExt.mlbTypeData, mlTypeIndex);
+    auto& mapping = getAt(mlbTypeData.lodMLOperationMappings, mlOperationSetIndex);
+    mapping.associateLODWithIndices(lod, index);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setMLJointsParameterKeys(const std::uint16_t* parameterKeys, std::uint16_t count) {
+    dna.machineLearnedBehaviorExt.mlbJoints.parameterKeys.assign(parameterKeys, parameterKeys + count);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setMLJointsParameterValues(const std::uint16_t* parameterValues, std::uint16_t count) {
+    dna.machineLearnedBehaviorExt.mlbJoints.parameterValues.assign(parameterValues, parameterValues + count);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setMLJointsInputIndices(const std::uint16_t* inputIndices, std::uint16_t count) {
+    dna.machineLearnedBehaviorExt.mlbJoints.inputIndices.assign(inputIndices, inputIndices + count);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setMLJointsOutputIndices(const std::uint16_t* outputIndices, std::uint16_t count) {
+    dna.machineLearnedBehaviorExt.mlbJoints.outputIndices.assign(outputIndices, outputIndices + count);
 }
 
 #ifdef _MSC_VER

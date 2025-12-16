@@ -8,25 +8,27 @@ namespace dnac {
 
 using dna::ActivationFunction;
 using dna::Archetype;
-using dna::Gender;
-using dna::TranslationUnit;
-using dna::RotationUnit;
-using dna::Direction;
-using dna::CoordinateSystem;
-using dna::MeshBlendShapeChannelMapping;
-using dna::Position;
-using dna::TextureCoordinate;
-using dna::Normal;
-using dna::VertexLayout;
-using dna::Delta;
-using dna::TranslationRepresentation;
-using dna::RotationRepresentation;
-using dna::ScaleRepresentation;
-using dna::RBFSolverType;
-using dna::RBFFunctionType;
-using dna::RBFDistanceMethod;
-using dna::RBFNormalizeMethod;
 using dna::AutomaticRadius;
+using dna::CoordinateSystem;
+using dna::Delta;
+using dna::Direction;
+using dna::Gender;
+using dna::MachineLearnedBehaviorOperationType;
+using dna::MachineLearnedBehaviorParameterKey;
+using dna::MeshBlendShapeChannelMapping;
+using dna::Normal;
+using dna::Position;
+using dna::RBFDistanceMethod;
+using dna::RBFFunctionType;
+using dna::RBFNormalizeMethod;
+using dna::RBFSolverType;
+using dna::RotationRepresentation;
+using dna::RotationUnit;
+using dna::ScaleRepresentation;
+using dna::TextureCoordinate;
+using dna::TranslationRepresentation;
+using dna::TranslationUnit;
 using dna::TwistAxis;
+using dna::VertexLayout;
 
 }  // namespace dnac

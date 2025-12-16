@@ -235,7 +235,10 @@ TEST(QuatTestConstruction, ToEulerAnglesZYX2) {
 
 TEST(QuatTestConstruction, FromAxisAngle) {
     using namespace tdm::ang_literals;
-    const tdm::axis_angle<float> aa{{0.7319547f, 0.5350516f, 0.4218555f}, 0.6416255_frad};
+    const tdm::axis_angle<float> aa{
+        {0.7319547f, 0.5350516f, 0.4218555f},
+        0.6416255_frad
+    };
     const tdm::fquat q{aa};
     ASSERT_NEAR(q.x, 0.230813f, 1e-4f);
     ASSERT_NEAR(q.y, 0.168722f, 1e-4f);

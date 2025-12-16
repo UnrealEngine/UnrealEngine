@@ -44,10 +44,10 @@ namespace optimized {
 
 extern const std::uint16_t setupCount;
 extern const pma::Matrix<float> swingBlendWeights;
-extern const pma::Vector<pma::Matrix<std::uint16_t> > swingOutputIndices;
+extern const pma::Vector<pma::Matrix<std::uint16_t>> swingOutputIndices;
 extern const pma::Matrix<std::uint16_t> swingInputIndices;
 extern const pma::Matrix<float> twistBlendWeights;
-extern const pma::Vector<pma::Matrix<std::uint16_t> > twistOutputIndices;
+extern const pma::Vector<pma::Matrix<std::uint16_t>> twistOutputIndices;
 extern const pma::Matrix<std::uint16_t> twistInputIndices;
 
 }  // namespace optimized
@@ -62,54 +62,53 @@ extern const Vector<float> values;
 namespace output {
 
 // Calculation output values
-extern const Vector<Matrix<float> > valuesPerLODPerConfig;
+extern const Vector<Matrix<float>> valuesPerLODPerConfig;
 
 }  // namespace output
 
 class TwistSwingReader : public dna::FakeReader {
-    public:
-        ~TwistSwingReader();
+public:
+    ~TwistSwingReader();
 
-        std::uint16_t getTwistCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::twistBlendWeights.size());
-        }
+    std::uint16_t getTwistCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::twistBlendWeights.size());
+    }
 
-        dna::TwistAxis getTwistSetupTwistAxis(std::uint16_t twistIndex) const override {
-            return unoptimized::twistTwistAxes[twistIndex];
-        }
+    dna::TwistAxis getTwistSetupTwistAxis(std::uint16_t twistIndex) const override {
+        return unoptimized::twistTwistAxes[twistIndex];
+    }
 
-        ConstArrayView<std::uint16_t> getTwistInputControlIndices(std::uint16_t twistIndex) const override {
-            return unoptimized::twistInputControlIndices[twistIndex];
-        }
+    ConstArrayView<std::uint16_t> getTwistInputControlIndices(std::uint16_t twistIndex) const override {
+        return unoptimized::twistInputControlIndices[twistIndex];
+    }
 
-        ConstArrayView<std::uint16_t> getTwistOutputJointIndices(std::uint16_t twistIndex) const override {
-            return unoptimized::twistOutputJointIndices[twistIndex];
-        }
+    ConstArrayView<std::uint16_t> getTwistOutputJointIndices(std::uint16_t twistIndex) const override {
+        return unoptimized::twistOutputJointIndices[twistIndex];
+    }
 
-        ConstArrayView<float> getTwistBlendWeights(std::uint16_t twistIndex) const override {
-            return unoptimized::twistBlendWeights[twistIndex];
-        }
+    ConstArrayView<float> getTwistBlendWeights(std::uint16_t twistIndex) const override {
+        return unoptimized::twistBlendWeights[twistIndex];
+    }
 
-        std::uint16_t getSwingCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::swingBlendWeights.size());
-        }
+    std::uint16_t getSwingCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::swingBlendWeights.size());
+    }
 
-        dna::TwistAxis getSwingSetupTwistAxis(std::uint16_t swingIndex) const override {
-            return unoptimized::swingTwistAxes[swingIndex];
-        }
+    dna::TwistAxis getSwingSetupTwistAxis(std::uint16_t swingIndex) const override {
+        return unoptimized::swingTwistAxes[swingIndex];
+    }
 
-        ConstArrayView<std::uint16_t> getSwingInputControlIndices(std::uint16_t swingIndex) const override {
-            return unoptimized::swingInputControlIndices[swingIndex];
-        }
+    ConstArrayView<std::uint16_t> getSwingInputControlIndices(std::uint16_t swingIndex) const override {
+        return unoptimized::swingInputControlIndices[swingIndex];
+    }
 
-        ConstArrayView<std::uint16_t> getSwingOutputJointIndices(std::uint16_t swingIndex) const override {
-            return unoptimized::swingOutputJointIndices[swingIndex];
-        }
+    ConstArrayView<std::uint16_t> getSwingOutputJointIndices(std::uint16_t swingIndex) const override {
+        return unoptimized::swingOutputJointIndices[swingIndex];
+    }
 
-        ConstArrayView<float> getSwingBlendWeights(std::uint16_t swingIndex) const override {
-            return unoptimized::swingBlendWeights[swingIndex];
-        }
-
+    ConstArrayView<float> getSwingBlendWeights(std::uint16_t swingIndex) const override {
+        return unoptimized::swingBlendWeights[swingIndex];
+    }
 };
 
 }  // namespace twsw

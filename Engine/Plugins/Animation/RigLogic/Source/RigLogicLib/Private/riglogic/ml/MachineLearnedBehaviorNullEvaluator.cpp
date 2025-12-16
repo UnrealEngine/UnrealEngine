@@ -6,32 +6,43 @@
 
 namespace rl4 {
 
-MachineLearnedBehaviorOutputInstance::Pointer MachineLearnedBehaviorNullEvaluator::createInstance(MemoryResource* instanceMemRes)
-const {
-    return UniqueInstance<MachineLearnedBehaviorNullOutputInstance,
-                          MachineLearnedBehaviorOutputInstance>::with(instanceMemRes).create();
+MachineLearnedBehaviorOutputInstance::Pointer MachineLearnedBehaviorNullEvaluator::createInstance(
+    MemoryResource* instanceMemRes) const {
+    return UniqueInstance<MachineLearnedBehaviorNullOutputInstance, MachineLearnedBehaviorOutputInstance>::with(instanceMemRes)
+        .create();
 }
 
-ConstArrayView<std::uint32_t> MachineLearnedBehaviorNullEvaluator::getNeuralNetworkIndicesForLOD(std::uint16_t  /*unused*/) const
-{
+std::uint16_t MachineLearnedBehaviorNullEvaluator::getMLOperationSetCount(std::uint16_t /*unused*/) const {
     return {};
 }
 
-void MachineLearnedBehaviorNullEvaluator::calculate(ControlsInputInstance*  /*unused*/,
-                                                    MachineLearnedBehaviorOutputInstance*  /*unused*/,
-                                                    std::uint16_t  /*unused*/) const {
+std::uint16_t MachineLearnedBehaviorNullEvaluator::getMLOperationCount(std::uint16_t /*unused*/, std::uint16_t /*unused*/) const {
+    return {};
 }
 
-void MachineLearnedBehaviorNullEvaluator::calculate(ControlsInputInstance*  /*unused*/,
-                                                    MachineLearnedBehaviorOutputInstance*  /*unused*/,
-                                                    std::uint16_t  /*unused*/,
-                                                    std::uint16_t  /*unused*/) const {
+ConstArrayView<std::uint16_t> MachineLearnedBehaviorNullEvaluator::getMLOperationIndicesForLOD(std::uint16_t /*unused*/,
+                                                                                               std::uint16_t /*unused*/,
+                                                                                               std::uint16_t /*unused*/) const {
+    return {};
 }
 
-void MachineLearnedBehaviorNullEvaluator::load(terse::BinaryInputArchive<BoundedIOStream>&  /*unused*/) {
+void MachineLearnedBehaviorNullEvaluator::calculate(ControlsInputInstance* /*unused*/,
+                                                    MachineLearnedBehaviorOutputInstance* /*unused*/,
+                                                    std::uint16_t /*unused*/) const {
 }
 
-void MachineLearnedBehaviorNullEvaluator::save(terse::BinaryOutputArchive<BoundedIOStream>&  /*unused*/) {
+void MachineLearnedBehaviorNullEvaluator::calculate(ControlsInputInstance* /*unused*/,
+                                                    MachineLearnedBehaviorOutputInstance* /*unused*/,
+                                                    std::uint16_t /*unused*/,
+                                                    std::uint16_t /*unused*/,
+                                                    std::uint16_t /*unused*/,
+                                                    std::uint16_t /*unused*/) const {
+}
+
+void MachineLearnedBehaviorNullEvaluator::load(terse::BinaryInputArchive<BoundedIOStream>& /*unused*/) {
+}
+
+void MachineLearnedBehaviorNullEvaluator::save(terse::BinaryOutputArchive<BoundedIOStream>& /*unused*/) {
 }
 
 }  // namespace rl4

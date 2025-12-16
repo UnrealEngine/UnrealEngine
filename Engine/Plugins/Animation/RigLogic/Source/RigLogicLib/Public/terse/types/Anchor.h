@@ -28,7 +28,10 @@ struct Anchor {
     OnMoveCallback onMoveCallback;
     void* onMoveCallbackData;
 
-    Anchor() : value{}, onMoveCallback{nullptr}, onMoveCallbackData{nullptr} {
+    Anchor() :
+        value{},
+        onMoveCallback{nullptr},
+        onMoveCallbackData{nullptr} {
     }
 
     ~Anchor() = default;
@@ -36,7 +39,10 @@ struct Anchor {
     Anchor(const Anchor&) = delete;
     Anchor& operator=(const Anchor&) = delete;
 
-    Anchor(Anchor&& rhs) : value{}, onMoveCallback{nullptr}, onMoveCallbackData{nullptr} {
+    Anchor(Anchor&& rhs) :
+        value{},
+        onMoveCallback{nullptr},
+        onMoveCallbackData{nullptr} {
         std::swap(value, rhs.value);
         std::swap(onMoveCallback, rhs.onMoveCallback);
         std::swap(onMoveCallbackData, rhs.onMoveCallbackData);
@@ -59,7 +65,6 @@ struct Anchor {
         onMoveCallback = callback;
         onMoveCallbackData = data;
     }
-
 };
 
 }  // namespace terse

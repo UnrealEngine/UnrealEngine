@@ -15,11 +15,11 @@ namespace bpcm {
 
 struct NoopAdapter {
 
-    template<typename T>
-    static FORCE_INLINE void adapt(const JointGroupView<T>&  /*unused*/, ArrayView<float>  /*unused*/,
-                                   std::uint16_t  /*unused*/) {
+    static FORCE_INLINE void forward(const JointGroupView& /*unused*/, ArrayView<float> /*unused*/, std::uint16_t /*unused*/) {
     }
 
+    static FORCE_INLINE void reverse(const JointGroupView& /*unused*/, ArrayView<float> /*unused*/, std::uint16_t /*unused*/) {
+    }
 };
 
 template<typename TAngle, tdm::rot_seq Order>
@@ -28,8 +28,7 @@ struct EulerAnglesToQuaternions {
     static_assert(std::is_same<TAngle, tdm::fdeg>::value || std::is_same<TAngle, tdm::frad>::value,
                   "TAngle must be either tdm::fdeg or tdm::frad.");
 
-    template<typename T>
-    static FORCE_INLINE void adapt(const JointGroupView<T>& jointGroup, ArrayView<float> outputs, std::uint16_t lod) {
+    static FORCE_INLINE void forward(const JointGroupView& jointGroup, ArrayView<float> outputs, std::uint16_t lod) {
         for (std::size_t row = {}; row < jointGroup.outputRotationLODs[lod]; ++row) {
             const auto rotationStartIndex = jointGroup.outputRotationIndices[row];
             tdm::frad3 euler{tdm::frad{TAngle{outputs[rotationStartIndex + 0ul]}},
@@ -43,6 +42,19 @@ struct EulerAnglesToQuaternions {
         }
     }
 
+    static FORCE_INLINE void reverse(const JointGroupView& jointGroup, ArrayView<float> outputs, std::uint16_t lod) {
+        for (std::size_t row = {}; row < jointGroup.outputRotationLODs[lod]; ++row) {
+            const auto rotationStartIndex = jointGroup.outputRotationIndices[row];
+            const tdm::fquat q{outputs[rotationStartIndex + 0ul],
+                               outputs[rotationStartIndex + 1ul],
+                               outputs[rotationStartIndex + 2ul],
+                               outputs[rotationStartIndex + 3ul]};
+            const tdm::frad3 e = q.euler<Order>();
+            outputs[rotationStartIndex + 0ul] = TAngle{e[0]}.value;
+            outputs[rotationStartIndex + 1ul] = TAngle{e[1]}.value;
+            outputs[rotationStartIndex + 2ul] = TAngle{e[2]}.value;
+        }
+    }
 };
 
 }  // namespace bpcm

@@ -20,8 +20,8 @@ namespace gs4 {
 
 class TestAlgorithm : public ::testing::Test {
 
-    protected:
-        pma::AlignedMemoryResource memRes;
+protected:
+    pma::AlignedMemoryResource memRes;
 };
 
 TEST_F(TestAlgorithm, MergeIndices) {
@@ -39,4 +39,4 @@ TEST_F(TestAlgorithm, MergeIndices) {
     ASSERT_ELEMENTS_AND_SIZE_EQ(resultIndices, expectedIndices);
 }
 
-}
+}  // namespace gs4

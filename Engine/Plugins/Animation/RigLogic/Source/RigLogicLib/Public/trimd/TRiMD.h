@@ -12,38 +12,38 @@
 namespace trimd {
 
 #if defined(TRIMD_ENABLE_AVX)
-    using F256 = avx::F256;
-    using avx::abs;
-    using avx::transpose;
-    using avx::andnot;
-    using avx::rsqrt;
+using F256 = avx::F256;
+using avx::abs;
+using avx::andnot;
+using avx::rsqrt;
+using avx::transpose;
 #elif defined(TRIMD_ENABLE_SSE)
-    using F256 = sse::F256;
+using F256 = sse::F256;
 #elif defined(TRIMD_ENABLE_NEON)
-    using F256 = neon::F256;
+using F256 = neon::F256;
 #else
-    using F256 = scalar::F256;
+using F256 = scalar::F256;
 #endif  // TRIMD_ENABLE_AVX
 
 #if defined(TRIMD_ENABLE_SSE)
-    using F128 = sse::F128;
-    using sse::abs;
-    using sse::transpose;
-    using sse::andnot;
-    using sse::rsqrt;
+using F128 = sse::F128;
+using sse::abs;
+using sse::andnot;
+using sse::rsqrt;
+using sse::transpose;
 #elif defined(TRIMD_ENABLE_NEON)
-    using F128 = neon::F128;
-    using neon::abs;
-    using neon::transpose;
-    using neon::andnot;
-    using neon::rsqrt;
+using F128 = neon::F128;
+using neon::abs;
+using neon::andnot;
+using neon::rsqrt;
+using neon::transpose;
 #else
-    using F128 = scalar::F128;
+using F128 = scalar::F128;
 #endif  // TRIMD_ENABLE_SSE
 
 using scalar::abs;
-using scalar::transpose;
 using scalar::andnot;
 using scalar::rsqrt;
+using scalar::transpose;
 
 }  // namespace trimd

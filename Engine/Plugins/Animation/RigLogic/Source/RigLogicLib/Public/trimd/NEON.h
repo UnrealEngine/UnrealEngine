@@ -4,11 +4,11 @@
 
 // *INDENT-OFF*
 #ifdef TRIMD_ENABLE_NEON
-#include "trimd/Fallback.h"
+    #include "trimd/Fallback.h"
 
-#include <arm_neon.h>
+    #include <arm_neon.h>
 
-#include <cstring>
+    #include <cstring>
 
 namespace trimd {
 
@@ -19,18 +19,21 @@ struct F128 {
 
     float32x4_t data;
 
-    F128() : data{vdupq_n_f32(0)} {
+    F128() :
+        data{vdupq_n_f32(0)} {
     }
 
-    explicit F128(float32x4_t value) : data{value} {
+    explicit F128(float32x4_t value) :
+        data{value} {
     }
 
-    explicit F128(float value) : F128{vdupq_n_f32(value)} {
+    explicit F128(float value) :
+        F128{vdupq_n_f32(value)} {
     }
 
     F128(float v1, float v2, float v3, float v4) {
-		const float source[4] = {v1, v2, v3, v4};
-		data = vld1q_f32(source);
+        const float source[] = {v1, v2, v3, v4};
+        data = vld1q_f32(source);
     }
 
     static F128 fromAlignedSource(const float* source) {
@@ -46,36 +49,36 @@ struct F128 {
     }
 
     #ifdef TRIMD_ENABLE_NEON_FP16
-        static F128 fromAlignedSource(const std::uint16_t* source) {
-            return F128{vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)))};
-        }
+    static F128 fromAlignedSource(const std::uint16_t* source) {
+        return F128{vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)))};
+    }
 
-        static F128 fromUnalignedSource(const std::uint16_t* source) {
-            return F128{vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)))};
-        }
+    static F128 fromUnalignedSource(const std::uint16_t* source) {
+        return F128{vcvt_f32_f16(vld1_f16(reinterpret_cast<const float16_t*>(source)))};
+    }
 
-        static F128 loadSingleValue(const std::uint16_t* source) {
-            float16_t value;
-            std::memcpy(&value, source, sizeof(float16_t));
-            return F128{vcvt_f32_f16(vset_lane_f16(value, vdup_n_f16(0), 0))};
-        }
+    static F128 loadSingleValue(const std::uint16_t* source) {
+        float16_t value;
+        std::memcpy(&value, source, sizeof(float16_t));
+        return F128{vcvt_f32_f16(vset_lane_f16(value, vdup_n_f16(0), 0))};
+    }
 
     #endif  // TRIMD_ENABLE_NEON_FP16
 
     template<typename T>
-    static void prefetchT0(const T*  /*unused*/) {
+    static void prefetchT0(const T* /*unused*/) {
     }
 
     template<typename T>
-    static void prefetchT1(const T*  /*unused*/) {
+    static void prefetchT1(const T* /*unused*/) {
     }
 
     template<typename T>
-    static void prefetchT2(const T*  /*unused*/) {
+    static void prefetchT2(const T* /*unused*/) {
     }
 
     template<typename T>
-    static void prefetchNTA(const T*  /*unused*/) {
+    static void prefetchNTA(const T* /*unused*/) {
     }
 
     void alignedLoad(const float* source) {
@@ -167,7 +170,6 @@ struct F128 {
     static constexpr std::size_t alignment() {
         return alignof(decltype(data));
     }
-
 };
 
 inline F128 operator==(const F128& lhs, const F128& rhs) {
@@ -265,14 +267,14 @@ inline F128 rsqrt(const F128& rhs) {
 }
 
 using F256 = fallback::T256<F128>;
-using fallback::transpose;
 using fallback::abs;
 using fallback::andnot;
 using fallback::rsqrt;
+using fallback::transpose;
 
-} // namespace neon
+}  // namespace neon
 
-} // namespace trimd
+}  // namespace trimd
 
 #endif  // TRIMD_ENABLE_NEON
 // *INDENT-ON*

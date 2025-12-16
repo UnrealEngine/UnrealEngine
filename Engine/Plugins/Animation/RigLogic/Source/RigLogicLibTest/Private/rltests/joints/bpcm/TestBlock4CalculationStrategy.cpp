@@ -12,8 +12,8 @@
 #include "rltests/joints/bpcm/Helpers.h"
 
 #include "riglogic/TypeDefs.h"
+#include "riglogic/joints/cpu/bpcm/BPCMCalculationStrategy.h"
 #include "riglogic/joints/cpu/bpcm/BPCMJointsEvaluator.h"
-#include "riglogic/joints/cpu/bpcm/CalculationStrategy.h"
 #include "riglogic/joints/cpu/bpcm/RotationAdapters.h"
 #include "riglogic/system/simd/SIMD.h"
 #include "riglogic/utils/Extd.h"
@@ -22,107 +22,129 @@ namespace {
 
 template<typename TTestTypes>
 class Block4JointCalculationStrategyTest : public ::testing::TestWithParam<StrategyTestParams> {
-    protected:
-        void SetUp() override {
-            Block4JointCalculationStrategyTest::SetUpImpl();
-        }
+protected:
+    void SetUp() override {
+        Block4JointCalculationStrategyTest::SetUpImpl();
+    }
 
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value != 0ul, void>::type SetUpImpl() {
-            using T = typename std::tuple_element<0, TestTypes>::type;
-            using TFVec = typename std::tuple_element<1, TestTypes>::type;
-            using TStrategyTestParams = typename std::tuple_element<2, TestTypes>::type;
-            using TRotationAdapter = typename std::tuple_element<3, TestTypes>::type;
-            params.lod = TStrategyTestParams::lod();
+    template<typename TestTypes = TTestTypes>
+    typename std::enable_if<std::tuple_size<TestTypes>::value != 0ul, void>::type SetUpImpl() {
+        using T = typename std::tuple_element<0, TestTypes>::type;
+        using TFVec = typename std::tuple_element<1, TestTypes>::type;
+        using TStrategyTestParams = typename std::tuple_element<2, TestTypes>::type;
+        using TRotationAdapter = typename std::tuple_element<3, TestTypes>::type;
+        params.lod = TStrategyTestParams::lod();
 
-            using CalculationStrategyBase = rl4::bpcm::JointGroupLinearCalculationStrategy<T>;
-            using CalculationStrategy = rl4::bpcm::VectorizedJointGroupLinearCalculationStrategy<T, TFVec, TRotationAdapter>;
-            strategy = pma::UniqueInstance<CalculationStrategy, CalculationStrategyBase>::with(&memRes).create();
+        using CalculationStrategyBase = rl4::bpcm::JointGroupLinearCalculationStrategy;
+        using CalculationStrategy = rl4::bpcm::VectorizedJointGroupLinearCalculationStrategy<T, TFVec, TRotationAdapter>;
+        strategy = pma::UniqueInstance<CalculationStrategy, CalculationStrategyBase>::with(&memRes).create();
 
-            rotationSelectorIndex = BPCMRotationOutputTypeSelector<TRotationAdapter>::value();
-            rotationType = BPCMRotationOutputTypeSelector<TRotationAdapter>::rotation();
-        }
+        rotationSelectorIndex = BPCMRotationOutputTypeSelector<TRotationAdapter>::value();
+        rotationType = BPCMRotationOutputTypeSelector<TRotationAdapter>::rotation();
+    }
 
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value == 0ul, void>::type SetUpImpl() {
-            GTEST_SKIP();
-        }
+    template<typename TestTypes = TTestTypes>
+    typename std::enable_if<std::tuple_size<TestTypes>::value == 0ul, void>::type SetUpImpl() {
+        GTEST_SKIP();
+    }
 
-        template<typename TArray>
-        void execute(const rl4::bpcm::Evaluator<StorageValueType>& joints, const TArray& expected, OutputScope scope) {
-            auto outputInstance = joints.createInstance(&memRes);
-            outputInstance->resetOutputBuffer();
-            auto outputBuffer = outputInstance->getOutputBuffer();
+    template<typename TArray>
+    void execute(const rl4::bpcm::Evaluator& joints, const TArray& expected, OutputScope scope) {
+        auto outputInstance = joints.createInstance(&memRes);
+        outputInstance->resetOutputBuffer();
+        auto outputBuffer = outputInstance->getOutputBuffer();
 
-            auto inputInstanceFactory =
-                ControlsFactory::getInstanceFactory(0, static_cast<std::uint16_t>(block4::input::values.size()), 0, 0, 0);
-            rl4::Vector<rl4::ControlInitializer> initialValues;
-            auto inputInstance = inputInstanceFactory(initialValues, &memRes);
-            auto inputBuffer = inputInstance->getInputBuffer();
-            std::copy(block4::input::values.begin(), block4::input::values.end(), inputBuffer.begin());
+        auto inputInstanceFactory =
+            ControlsFactory::getInstanceFactory(0, static_cast<std::uint16_t>(block4::input::values.size()), 0, 0, 0);
+        rl4::Vector<rl4::ControlInitializer> initialValues;
+        auto inputInstance = inputInstanceFactory(initialValues, &memRes);
+        auto inputBuffer = inputInstance->getInputBuffer();
+        std::copy(block4::input::values.begin(), block4::input::values.end(), inputBuffer.begin());
 
-            rl4::ConstArrayView<float> expectedView{expected[scope.lod].data() + scope.offset, scope.size};
-            rl4::ConstArrayView<float> outputView{outputBuffer.data() + scope.offset, scope.size};
-            joints.calculate(inputInstance.get(), outputInstance.get(), scope.lod);
-            ASSERT_ELEMENTS_NEAR(outputView, expectedView, expectedView.size(), 0.002f);
-        }
+        rl4::ConstArrayView<float> expectedView{expected[scope.lod].data() + scope.offset, scope.size};
+        rl4::ConstArrayView<float> outputView{outputBuffer.data() + scope.offset, scope.size};
+        joints.calculate(inputInstance.get(), outputInstance.get(), scope.lod);
+        ASSERT_ELEMENTS_NEAR(outputView, expectedView, expectedView.size(), 0.002f);
+    }
 
-    protected:
-        pma::AlignedMemoryResource memRes;
-        block4::OptimizedStorage<StorageValueType>::StrategyPtr strategy;
-        StrategyTestParams params;
-        std::size_t rotationSelectorIndex;
-        rl4::RotationType rotationType;
-
+protected:
+    pma::AlignedMemoryResource memRes;
+    block4::OptimizedStorage<StorageValueType>::StrategyPtr strategy;
+    StrategyTestParams params;
+    std::size_t rotationSelectorIndex;
+    rl4::RotationType rotationType;
 };
 
 }  // namespace
 
 using Block4JointCalculationTypeList = ::testing::Types<
 #if defined(RL_BUILD_WITH_AVX) || defined(RL_BUILD_WITH_SSE)
-        std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<0>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<0>, rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg,
-                                                                                                                   tdm::rot_seq::xyz> >,
-        std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<1>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<1>, rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg,
-                                                                                                                   tdm::rot_seq::xyz> >,
-        std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<2>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<2>, rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg,
-                                                                                                                   tdm::rot_seq::xyz> >,
-        std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<3>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<3>, rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg,
-                                                                                                                   tdm::rot_seq::xyz> >,
+    std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<0>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::sse::F128,
+               TStrategyTestParams<0>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<1>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::sse::F128,
+               TStrategyTestParams<1>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<2>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::sse::F128,
+               TStrategyTestParams<2>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<3>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::sse::F128,
+               TStrategyTestParams<3>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
 #endif  // RL_BUILD_WITH_AVX || RL_BUILD_WITH_SSE
 #if defined(RL_BUILD_WITH_NEON)
-        std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<0>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<0>, rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg,
-                                                                                                                    tdm::rot_seq::xyz> >,
-        std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<1>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<1>, rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg,
-                                                                                                                    tdm::rot_seq::xyz> >,
-        std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<2>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<2>, rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg,
-                                                                                                                    tdm::rot_seq::xyz> >,
-        std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<3>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<3>, rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg,
-                                                                                                                    tdm::rot_seq::xyz> >,
+    std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<0>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::neon::F128,
+               TStrategyTestParams<0>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<1>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::neon::F128,
+               TStrategyTestParams<1>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<2>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::neon::F128,
+               TStrategyTestParams<2>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<3>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::neon::F128,
+               TStrategyTestParams<3>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
 #endif  // RL_BUILD_WITH_NEON
 #if !defined(RL_BUILD_WITH_HALF_FLOATS)
-        std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<0>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<0>,
-                   rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz> >,
-        std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<1>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<1>,
-                   rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz> >,
-        std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<2>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<2>,
-                   rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz> >,
-        std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<3>, rl4::bpcm::NoopAdapter>,
-        std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<3>,
-                   rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz> >,
+    std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<0>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::scalar::F128,
+               TStrategyTestParams<0>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<1>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::scalar::F128,
+               TStrategyTestParams<1>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<2>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::scalar::F128,
+               TStrategyTestParams<2>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<3>, rl4::bpcm::NoopAdapter>,
+    std::tuple<StorageValueType,
+               trimd::scalar::F128,
+               TStrategyTestParams<3>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
 #endif  // RL_BUILD_WITH_HALF_FLOATS
-    std::tuple<>
-    >;
+    std::tuple<>>;
 
 TYPED_TEST_SUITE(Block4JointCalculationStrategyTest, Block4JointCalculationTypeList, );
 

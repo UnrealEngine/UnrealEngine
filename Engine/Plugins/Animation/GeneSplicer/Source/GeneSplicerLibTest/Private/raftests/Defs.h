@@ -36,13 +36,13 @@
     #define INSTANTIATE_TYPED_TEST_SUITE_P INSTANTIATE_TYPED_TEST_CASE_P
 #endif
 
-#define ASSERT_ELEMENTS_EQ(result, expected, count)   \
-    for (std::size_t i = 0ul; i < count; ++i) {         \
-        ASSERT_EQ(result[i], expected[i]);              \
+#define ASSERT_ELEMENTS_EQ(result, expected, count)                                                                              \
+    for (std::size_t i = 0ul; i < count; ++i) {                                                                                  \
+        ASSERT_EQ(result[i], expected[i]);                                                                                       \
     }
 
-#define ASSERT_ELEMENTS_NEAR(lhs, rhs, threshold)       \
-    ASSERT_EQ(lhs.size(), rhs.size());                  \
-    for (std::size_t i = 0ul; i < lhs.size(); ++i) {    \
-        ASSERT_NEAR(lhs[i], rhs[i], threshold);         \
+#define ASSERT_ELEMENTS_NEAR(lhs, rhs, threshold)                                                                                \
+    ASSERT_EQ(lhs.size(), rhs.size());                                                                                           \
+    for (std::size_t i = 0ul; i < lhs.size(); ++i) {                                                                             \
+        ASSERT_NEAR(lhs[i], rhs[i], threshold);                                                                                  \
     }

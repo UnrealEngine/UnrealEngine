@@ -1,9 +1,9 @@
 {
 	"FileVersion": 3,
-	"Version": 10.3,
-	"VersionName": "10.3.0",
-	"FriendlyName": "RigLogic Plugin v10.3.0",
-	"Description": "RigLogic Plugin for Facial Animation v10.3.0",
+	"Version": 11.1,
+	"VersionName": "11.1.1",
+	"FriendlyName": "RigLogic Plugin",
+	"Description": "RigLogic Plugin for Facial Animation",
 	"Category": "Animation",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",

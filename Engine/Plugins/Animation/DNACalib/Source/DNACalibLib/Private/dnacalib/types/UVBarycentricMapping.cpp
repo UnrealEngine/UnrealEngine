@@ -29,9 +29,9 @@ UVBarycentricMapping::UVBarycentricMapping(const std::function<ConstArrayView<st
                         const auto vli0 = face[i];
                         const auto vli1 = face[j];
                         const auto vli2 = face[k];
-                        const std::array<std::uint32_t, 3> positionIndices {vertexPositionIndices[vli0],
-                                                                            vertexPositionIndices[vli1],
-                                                                            vertexPositionIndices[vli2]};
+                        const std::array<std::uint32_t, 3> positionIndices{vertexPositionIndices[vli0],
+                                                                           vertexPositionIndices[vli1],
+                                                                           vertexPositionIndices[vli2]};
                         const auto uvIndex0 = textureCoordinateUVIndices[vli0];
                         const auto uvIndex1 = textureCoordinateUVIndices[vli1];
                         const auto uvIndex2 = textureCoordinateUVIndices[vli2];
@@ -54,8 +54,8 @@ UVBarycentricMapping::UVBarycentricMapping(const std::function<ConstArrayView<st
 
 UVBarycentricMapping::BarycentricPositionIndicesPair UVBarycentricMapping::getBarycentric(fvec2 uv) const {
     const auto isPointInsideTriangle = [](const fvec3& barycentricPoint) {
-            return barycentricPoint[0] > 0.0f && barycentricPoint[1] > 0.0f && barycentricPoint[2] > 0.0f;
-        };
+        return barycentricPoint[0] > 0.0f && barycentricPoint[1] > 0.0f && barycentricPoint[2] > 0.0f;
+    };
     for (std::uint32_t i = 0; i < triangles.size(); i++) {
         const auto& triangle = triangles[i];
         // we check if point is inside triangle (all barycentric coordinates are positive)

@@ -13,18 +13,17 @@
 namespace {
 
 class RemoveAnimatedMapCommandTest : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            AnimatedMapDNAReader fixtures;
-            output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
-        }
+protected:
+    void SetUp() override {
+        AnimatedMapDNAReader fixtures;
+        output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
+    }
 
-        void TearDown() override {
-        }
+    void TearDown() override {
+    }
 
-    protected:
-        dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader> > output;
-
+protected:
+    dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader>> output;
 };
 
 }  // namespace
@@ -53,18 +52,16 @@ TEST_F(RemoveAnimatedMapCommandTest, RemoveSingleAnimatedMap) {
     const std::array<std::uint16_t, 12u> initialOutputIndices = {0u, 0u, 0u, 0u, 1u, 1u, 1u, 2u, 2u, 2u, 3u, 4u};
     ASSERT_EQ(output->getAnimatedMapOutputIndices().size(), initialOutputIndices.size());
     ASSERT_ELEMENTS_EQ(output->getAnimatedMapOutputIndices(), initialOutputIndices, initialOutputIndices.size());
-    const std::array<float,
-                     12u> initialCutValues =
-    {0.0f, 0.0f, 0.0f, -0.066667f, 0.0f, 0.0f, -0.1f, 0.0f, 0.0f, -0.1f, -0.333333f, -0.333333f};
+    const std::array<float, 12u> initialCutValues =
+        {0.0f, 0.0f, 0.0f, -0.066667f, 0.0f, 0.0f, -0.1f, 0.0f, 0.0f, -0.1f, -0.333333f, -0.333333f};
     ASSERT_EQ(output->getAnimatedMapCutValues().size(), initialCutValues.size());
     ASSERT_ELEMENTS_NEAR(output->getAnimatedMapCutValues(), initialCutValues, initialCutValues.size(), 1e-5f);
-    const std::array<float,
-                     12u> initialSlopeValues =
-    {1.0f, -1.0f, 1.0f, 0.266667f, 1.0f, 0.5f, 0.4f, 1.0f, 0.5f, 0.4f, 1.333333f, 1.333333f};
+    const std::array<float, 12u> initialSlopeValues =
+        {1.0f, -1.0f, 1.0f, 0.266667f, 1.0f, 0.5f, 0.4f, 1.0f, 0.5f, 0.4f, 1.333333f, 1.333333f};
     ASSERT_EQ(output->getAnimatedMapSlopeValues().size(), initialSlopeValues.size());
     ASSERT_ELEMENTS_NEAR(output->getAnimatedMapSlopeValues(), initialSlopeValues, initialSlopeValues.size(), 1e-5f);
-    const std::array<float,
-                     12u> initialFromValues = {0.0f, 0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 0.25f, 0.25f, 0.25f};
+    const std::array<float, 12u> initialFromValues =
+        {0.0f, 0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 0.25f, 0.25f, 0.25f};
     ASSERT_EQ(output->getAnimatedMapFromValues().size(), initialFromValues.size());
     ASSERT_ELEMENTS_NEAR(output->getAnimatedMapFromValues(), initialFromValues, initialFromValues.size(), 1e-5f);
     const std::array<float, 12u> initialToValues = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
@@ -134,18 +131,16 @@ TEST_F(RemoveAnimatedMapCommandTest, RemoveMultipleAnimatedMaps) {
     const std::array<std::uint16_t, 12u> initialOutputIndices = {0u, 0u, 0u, 0u, 1u, 1u, 1u, 2u, 2u, 2u, 3u, 4u};
     ASSERT_EQ(output->getAnimatedMapOutputIndices().size(), initialOutputIndices.size());
     ASSERT_ELEMENTS_EQ(output->getAnimatedMapOutputIndices(), initialOutputIndices, initialOutputIndices.size());
-    const std::array<float,
-                     12u> initialCutValues =
-    {0.0f, 0.0f, 0.0f, -0.066667f, 0.0f, 0.0f, -0.1f, 0.0f, 0.0f, -0.1f, -0.333333f, -0.333333f};
+    const std::array<float, 12u> initialCutValues =
+        {0.0f, 0.0f, 0.0f, -0.066667f, 0.0f, 0.0f, -0.1f, 0.0f, 0.0f, -0.1f, -0.333333f, -0.333333f};
     ASSERT_EQ(output->getAnimatedMapCutValues().size(), initialCutValues.size());
     ASSERT_ELEMENTS_NEAR(output->getAnimatedMapCutValues(), initialCutValues, initialCutValues.size(), 1e-5f);
-    const std::array<float,
-                     12u> initialSlopeValues =
-    {1.0f, -1.0f, 1.0f, 0.266667f, 1.0f, 0.5f, 0.4f, 1.0f, 0.5f, 0.4f, 1.333333f, 1.333333f};
+    const std::array<float, 12u> initialSlopeValues =
+        {1.0f, -1.0f, 1.0f, 0.266667f, 1.0f, 0.5f, 0.4f, 1.0f, 0.5f, 0.4f, 1.333333f, 1.333333f};
     ASSERT_EQ(output->getAnimatedMapSlopeValues().size(), initialSlopeValues.size());
     ASSERT_ELEMENTS_NEAR(output->getAnimatedMapSlopeValues(), initialSlopeValues, initialSlopeValues.size(), 1e-5f);
-    const std::array<float,
-                     12u> initialFromValues = {0.0f, 0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 0.25f, 0.25f, 0.25f};
+    const std::array<float, 12u> initialFromValues =
+        {0.0f, 0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 0.25f, 0.0f, 0.0f, 0.25f, 0.25f, 0.25f};
     ASSERT_EQ(output->getAnimatedMapFromValues().size(), initialFromValues.size());
     ASSERT_ELEMENTS_NEAR(output->getAnimatedMapFromValues(), initialFromValues, initialFromValues.size(), 1e-5f);
     const std::array<float, 12u> initialToValues = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};

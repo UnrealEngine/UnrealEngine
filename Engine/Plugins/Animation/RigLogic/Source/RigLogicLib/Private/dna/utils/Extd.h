@@ -4,20 +4,26 @@
 
 // *INDENT-OFF*
 #ifndef EXTD_GUARD
-#define EXTD_GUARD
-#ifdef _MSC_VER
-    #pragma warning(push)
-    #pragma warning(disable : 4365 4987)
-#endif
-#include <cstddef>
-#include <algorithm>
-#include <functional>
-#include <iterator>
-#include <set>
-#include <vector>
-#ifdef _MSC_VER
-    #pragma warning(pop)
-#endif
+    #define EXTD_GUARD
+
+    #include <arrayview/ArrayView.h>
+
+    #ifdef _MSC_VER
+        #pragma warning(push)
+        #pragma warning(disable : 4365 4987)
+    #endif
+    #include <algorithm>
+    #include <cstddef>
+    #include <functional>
+    #include <iterator>
+    #include <set>
+    #if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938) && (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
+        #include <span>
+    #endif
+    #include <vector>
+    #ifdef _MSC_VER
+        #pragma warning(pop)
+    #endif
 
 namespace extd {
 
@@ -51,15 +57,18 @@ inline bool contains(const std::set<T>& container, const T& value) {
     return container.find(value) != container.end();
 }
 
-template<class T, class Predicate, typename ... Args>
+template<class T, class Predicate, typename... Args>
 inline void filter(std::vector<T, Args...>& source, Predicate pred) {
-    source.erase(std::remove_if(std::begin(source), std::end(source), [&source, &pred](const T& value) {
-        const auto index = static_cast<std::size_t>(&value - &(source.front()));
-        return !pred(value, index);
-    }), source.end());
+    source.erase(std::remove_if(std::begin(source),
+                                std::end(source),
+                                [&source, &pred](const T& value) {
+                                    const auto index = static_cast<std::size_t>(&value - &(source.front()));
+                                    return !pred(value, index);
+                                }),
+                 source.end());
 }
 
-template<class TContainer, class Predicate, typename ... Args>
+template<class TContainer, class Predicate, typename... Args>
 inline void filter(TContainer& source, Predicate pred) {
     using value_type = typename TContainer::value_type;
     auto newEnd = std::remove_if(std::begin(source), std::end(source), [&source, &pred](const value_type& value) {
@@ -80,15 +89,19 @@ enum class LUTStrategy {
 template<typename TLUT, LUTStrategy Strategy>
 class LUTFilter {
 public:
-    explicit LUTFilter(const TLUT& lut_) : lut{lut_} {}
+    explicit LUTFilter(const TLUT& lut_) :
+        lut{lut_} {
+    }
 
     template<typename T, LUTStrategy ChosenStrategy = Strategy>
-    typename std::enable_if<ChosenStrategy == LUTStrategy::ByValue, bool>::type operator()(const T& value, std::size_t /*unused*/) {
+    typename std::enable_if<ChosenStrategy == LUTStrategy::ByValue, bool>::type operator()(const T& value,
+                                                                                           std::size_t /*unused*/) {
         return contains(lut, value);
     }
 
     template<typename T, LUTStrategy ChosenStrategy = Strategy>
-    typename std::enable_if<ChosenStrategy == LUTStrategy::ByPosition, bool>::type operator()(const T& /*unused*/, std::size_t index) {
+    typename std::enable_if<ChosenStrategy == LUTStrategy::ByPosition, bool>::type operator()(const T& /*unused*/,
+                                                                                              std::size_t index) {
         return contains(lut, index);
     }
 
@@ -118,9 +131,7 @@ inline typename TContainer::value_type minOf(const TContainer& container, TCompa
 template<class TContainer>
 inline typename TContainer::value_type minOf(const TContainer& container) {
     using ValueType = typename TContainer::value_type;
-    const auto compare = [](const ValueType& lhs, const ValueType& rhs) {
-            return lhs < rhs;
-        };
+    const auto compare = [](const ValueType& lhs, const ValueType& rhs) { return lhs < rhs; };
     return minOf(container, compare);
 }
 
@@ -134,15 +145,28 @@ inline typename TContainer::value_type maxOf(const TContainer& container, TCompa
 template<class TContainer>
 inline typename TContainer::value_type maxOf(const TContainer& container) {
     using ValueType = typename TContainer::value_type;
-    const auto compare = [](const ValueType& lhs, const ValueType& rhs) {
-            return lhs < rhs;
-        };
+    const auto compare = [](const ValueType& lhs, const ValueType& rhs) { return lhs < rhs; };
     return maxOf(container, compare);
 }
 
 template<class TSource, class TDestination>
 inline void copy(const TSource& source, TDestination& destination) {
     std::copy(std::begin(source), std::end(source), std::back_inserter(destination));
+}
+
+template<class T, class U>
+inline void copy(av::ArrayView<T> source, av::ArrayView<U> destination) {
+    #if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938)
+        #if (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
+    std::copy(source.begin(), source.end(), std::span{destination.data(), destination.size()}.begin());
+        #else
+    if ((source.data() != nullptr) || (destination.data() != nullptr)) {
+        std::copy(source.begin(), source.end(), stdext::make_checked_array_iterator(destination.data(), destination.size()));
+    }
+        #endif
+    #else
+    std::copy(source.begin(), source.end(), destination.begin());
+    #endif
 }
 
 template<class TIterator, typename TDistance>

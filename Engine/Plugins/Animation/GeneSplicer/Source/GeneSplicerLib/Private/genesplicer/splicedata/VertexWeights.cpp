@@ -38,7 +38,8 @@ void VertexWeights::clear() {
     weights.clear();
 }
 
-void VertexWeights::compute(const SpliceWeights& spliceWeights, ConstArrayView<std::uint16_t> meshIndices,
+void VertexWeights::compute(const SpliceWeights& spliceWeights,
+                            ConstArrayView<std::uint16_t> meshIndices,
                             ConstArrayView<std::uint16_t> dnaIndices) {
     clear();
     auto meshCount = static_cast<std::uint16_t>(regionAffiliations.rowCount());
@@ -89,7 +90,7 @@ void VertexWeights::compute(const SpliceWeights& spliceWeights, ConstArrayView<s
     @brief [meshIdx][dnaIdx][vertexPositionIdx]
     @note
 */
-const Vector<TiledMatrix2D<16u> >& VertexWeights::getData() const {
+const Vector<TiledMatrix2D<16u>>& VertexWeights::getData() const {
     return weights;
 }
 

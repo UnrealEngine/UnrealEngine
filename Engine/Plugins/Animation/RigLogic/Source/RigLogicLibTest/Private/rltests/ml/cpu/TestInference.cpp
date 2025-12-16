@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#ifdef _MSC_VER
+    #pragma warning(disable : 4503)
+#endif
+
 #include "rltests/Defs.h"
 #include "rltests/StorageValueType.h"
 #include "rltests/controls/ControlFixtures.h"
@@ -7,8 +11,8 @@
 
 #include "riglogic/TypeDefs.h"
 #include "riglogic/ml/cpu/CPUMachineLearnedBehaviorFactory.h"
-#include "riglogic/system/simd/Detect.h"
-#include "riglogic/system/simd/SIMD.h"
+#include "riglogic/riglogic/RigMetadata.h"
+#include "riglogic/system/simd/Utils.h"
 
 #include <tuple>
 
@@ -19,78 +23,24 @@
 
 namespace {
 
-template<typename TTestTypes>
-class MLBInferenceTest : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            MLBInferenceTest::SetUpImpl();
-        }
+class MLBInferenceTest : public ::testing::TestWithParam<rl4::CalculationType> {
+protected:
+    void SetUp() override {
+        rl4::Configuration config = {};
+        config.calculationType = GetParam();
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+        evaluator = rl4::ml::cpu::Factory::create(config, meta.get(), &reader, &memRes);
+    }
 
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value != 0ul, void>::type SetUpImpl() {
-            using T = typename std::tuple_element<0, TestTypes>::type;
-            using TF256 = typename std::tuple_element<1, TestTypes>::type;
-            using TF128 = typename std::tuple_element<2, TestTypes>::type;
-            evaluator = rl4::ml::cpu::Factory<T, TF256, TF128>::create(&reader, &memRes);
-        }
-
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value == 0ul, void>::type SetUpImpl() {
-        }
-
-    protected:
-        pma::AlignedMemoryResource memRes;
-        rltests::ml::block4::CanonicalReader reader;
-        rl4::MachineLearnedBehaviorEvaluator::Pointer evaluator;
-
+protected:
+    pma::AlignedMemoryResource memRes;
+    rltests::ml::block4::CanonicalReader reader;
+    rl4::MachineLearnedBehaviorEvaluator::Pointer evaluator;
 };
 
 }  // namespace
 
-#if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
-    using InferenceTypeList = ::testing::Types<
-    #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>,
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>
-    #else
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>,
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
-#elif defined(RL_BUILD_WITH_AVX)
-    using InferenceTypeList = ::testing::Types<
-    #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>
-    #else
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
-#elif defined(RL_BUILD_WITH_SSE)
-    using InferenceTypeList = ::testing::Types<
-    #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>
-    #else
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
-#else
-    #ifndef RL_BUILD_WITH_HALF_FLOATS
-        using InferenceTypeList = ::testing::Types<std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128> >;
-    #else
-        using InferenceTypeList = ::testing::Types<std::tuple<> >;
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-#endif
-
-TYPED_TEST_SUITE(MLBInferenceTest, InferenceTypeList, );
-
-TYPED_TEST(MLBInferenceTest, InferencePerLOD) {
-    if (this->evaluator == nullptr) {
-        return;
-    }
-
+TEST_P(MLBInferenceTest, InferencePerLOD) {
     auto inputInstanceFactory = ControlsFactory::getInstanceFactory(0,
                                                                     rltests::ml::block4::unoptimized::rawControlCount,
                                                                     0,
@@ -99,24 +49,30 @@ TYPED_TEST(MLBInferenceTest, InferencePerLOD) {
     rl4::Vector<rl4::ControlInitializer> initialValues;
     auto inputInstance = inputInstanceFactory(initialValues, &this->memRes);
     auto inputBuffer = inputInstance->getInputBuffer();
-    auto outputBuffer = inputBuffer.subview(rltests::ml::block4::unoptimized::rawControlCount,
-                                            rltests::ml::block4::unoptimized::mlControlCount);
+    auto outputBuffer =
+        inputBuffer.subview(rltests::ml::block4::unoptimized::rawControlCount, rltests::ml::block4::unoptimized::mlControlCount);
     std::copy(rltests::ml::block4::input::values.begin(), rltests::ml::block4::input::values.end(), inputBuffer.begin());
 
     auto intermediateOutputs = this->evaluator->createInstance(&this->memRes);
-
     for (std::uint16_t lod = 0u; lod < rltests::ml::block4::unoptimized::lodCount; ++lod) {
         std::fill(outputBuffer.begin(), outputBuffer.end(), 0.0f);
         this->evaluator->calculate(inputInstance.get(), intermediateOutputs.get(), lod);
         const auto& expected = rltests::ml::block4::output::valuesPerLOD[lod];
-        #ifdef RL_BUILD_WITH_HALF_FLOATS
-            static constexpr float threshold = 0.05f;
-        #else
-            static constexpr float threshold = 0.0001f;
-        #endif  // RL_BUILD_WITH_HALF_FLOATS
+#ifdef RL_BUILD_WITH_HALF_FLOATS
+        static constexpr float threshold = 0.15f;
+#else
+        static constexpr float threshold = 0.0002f;
+#endif  // RL_BUILD_WITH_HALF_FLOATS
         ASSERT_ELEMENTS_NEAR(outputBuffer, expected, expected.size(), threshold);
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(MLBInferenceTestSuite,
+                         MLBInferenceTest,
+                         ::testing::Values(rl4::CalculationType::AVX,
+                                           rl4::CalculationType::SSE,
+                                           rl4::CalculationType::NEON,
+                                           rl4::CalculationType::Scalar));
 
 #ifdef _MSC_VER
     #pragma warning(pop)

@@ -4,38 +4,37 @@
 
 #include "trimd/TRiMD.h"
 
-using T128Types = ::testing::Types<
-    trimd::scalar::F128
+using T128Types = ::testing::Types<trimd::scalar::F128
 #ifdef TRIMD_ENABLE_SSE
-        , trimd::sse::F128
+                                   ,
+                                   trimd::sse::F128
 #endif  // TRIMD_ENABLE_SSE
 #ifdef TRIMD_ENABLE_NEON
-        , trimd::neon::F128
+                                   ,
+                                   trimd::neon::F128
 #endif  // TRIMD_ENABLE_NEON
-    >;
+                                   >;
 
 #ifdef TRIMD_ENABLE_SSE
-    bool equal(const trimd::sse::F128& lhs, const trimd::sse::F128& rhs) {
-        return (std::memcmp(&lhs.data, &rhs.data, sizeof(lhs.data)) == 0);
-    }
+bool equal(const trimd::sse::F128& lhs, const trimd::sse::F128& rhs) {
+    return (std::memcmp(&lhs.data, &rhs.data, sizeof(lhs.data)) == 0);
+}
 
 #endif  // TRIMD_ENABLE_SSE
 
 #ifdef TRIMD_ENABLE_NEON
-    bool equal(const trimd::neon::F128& lhs, const trimd::neon::F128& rhs) {
-        return (std::memcmp(&lhs.data, &rhs.data, sizeof(lhs.data)) == 0);
-    }
+bool equal(const trimd::neon::F128& lhs, const trimd::neon::F128& rhs) {
+    return (std::memcmp(&lhs.data, &rhs.data, sizeof(lhs.data)) == 0);
+}
 
 #endif  // TRIMD_ENABLE_NEON
 
 template<typename TF128>
 static TF128 frombits(uint32_t bits0, uint32_t bits1, uint32_t bits2, uint32_t bits3) {
-    return TF128{
-        trimd::bitcast<float>(bits0),
-        trimd::bitcast<float>(bits1),
-        trimd::bitcast<float>(bits2),
-        trimd::bitcast<float>(bits3)
-    };
+    return TF128{trimd::bitcast<float>(bits0),
+                 trimd::bitcast<float>(bits1),
+                 trimd::bitcast<float>(bits2),
+                 trimd::bitcast<float>(bits3)};
 }
 
 static bool equal(const trimd::scalar::F128& lhs, const trimd::scalar::F128& rhs) {
@@ -44,9 +43,8 @@ static bool equal(const trimd::scalar::F128& lhs, const trimd::scalar::F128& rhs
 
 template<typename T>
 class T128Test : public ::testing::Test {
-    protected:
-        using T128 = T;
-
+protected:
+    using T128 = T;
 };
 
 TYPED_TEST_SUITE(T128Test, T128Types, );
@@ -392,206 +390,206 @@ TEST(T128Test, RsqrtScalar) {
     trimd::scalar::F128 v{1.0f, 2.0f, 3.0f, 9.0f};
     v = trimd::scalar::rsqrt(v);
     trimd::scalar::F128 e{1.0f, 0.70710678f, 0.57735026f, 0.33333333f};
-    #ifdef TRIMD_ENABLE_FAST_INVERSE_SQRT
-        static constexpr float threshold = 0.0004f;
-    #else
-        static constexpr float threshold = 0.0002f;
-    #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
+#ifdef TRIMD_ENABLE_FAST_INVERSE_SQRT
+    static constexpr float threshold = 0.0004f;
+#else
+    static constexpr float threshold = 0.0002f;
+#endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
     ASSERT_TRUE(near(v, e, threshold));
 }
 
 #ifdef TRIMD_ENABLE_SSE
-    TEST(T128Test, TransposeSquareSSE) {
-        trimd::sse::F128 v1{1.0f, 2.0f, 3.0f, 4.0f};
-        trimd::sse::F128 v2{1.0f, 2.0f, 3.0f, 4.0f};
-        trimd::sse::F128 v3{1.0f, 2.0f, 3.0f, 4.0f};
-        trimd::sse::F128 v4{1.0f, 2.0f, 3.0f, 4.0f};
+TEST(T128Test, TransposeSquareSSE) {
+    trimd::sse::F128 v1{1.0f, 2.0f, 3.0f, 4.0f};
+    trimd::sse::F128 v2{1.0f, 2.0f, 3.0f, 4.0f};
+    trimd::sse::F128 v3{1.0f, 2.0f, 3.0f, 4.0f};
+    trimd::sse::F128 v4{1.0f, 2.0f, 3.0f, 4.0f};
 
-        trimd::sse::transpose(v1, v2, v3, v4);
+    trimd::sse::transpose(v1, v2, v3, v4);
 
-        trimd::sse::F128 e1{1.0f, 1.0f, 1.0f, 1.0f};
-        trimd::sse::F128 e2{2.0f, 2.0f, 2.0f, 2.0f};
-        trimd::sse::F128 e3{3.0f, 3.0f, 3.0f, 3.0f};
-        trimd::sse::F128 e4{4.0f, 4.0f, 4.0f, 4.0f};
+    trimd::sse::F128 e1{1.0f, 1.0f, 1.0f, 1.0f};
+    trimd::sse::F128 e2{2.0f, 2.0f, 2.0f, 2.0f};
+    trimd::sse::F128 e3{3.0f, 3.0f, 3.0f, 3.0f};
+    trimd::sse::F128 e4{4.0f, 4.0f, 4.0f, 4.0f};
 
-        ASSERT_TRUE(equal(v1, e1));
-        ASSERT_TRUE(equal(v2, e2));
-        ASSERT_TRUE(equal(v3, e3));
-        ASSERT_TRUE(equal(v4, e4));
-    }
+    ASSERT_TRUE(equal(v1, e1));
+    ASSERT_TRUE(equal(v2, e2));
+    ASSERT_TRUE(equal(v3, e3));
+    ASSERT_TRUE(equal(v4, e4));
+}
 
-    TEST(T128Test, AbsSSE) {
-        trimd::sse::F128 v{-1.0f, 2.0f, -3.0f, 0.0f};
-        v = trimd::sse::abs(v);
-        trimd::sse::F128 e{1.0f, 2.0f, 3.0f, 0.0f};
-        ASSERT_TRUE(equal(v, e));
-    }
+TEST(T128Test, AbsSSE) {
+    trimd::sse::F128 v{-1.0f, 2.0f, -3.0f, 0.0f};
+    v = trimd::sse::abs(v);
+    trimd::sse::F128 e{1.0f, 2.0f, 3.0f, 0.0f};
+    ASSERT_TRUE(equal(v, e));
+}
 
-    TEST(T128Test, AndNotSSE) {
-        trimd::sse::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
-        trimd::sse::F128 mask1 = frombits<trimd::sse::F128>(0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u);
-        trimd::sse::F128 mask2 = frombits<trimd::sse::F128>(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu);
-        trimd::sse::F128 result1 = trimd::sse::andnot(mask1, v);
-        trimd::sse::F128 result2 = trimd::sse::andnot(mask2, v);
-        trimd::sse::F128 e1{1.0f, 2.0f, 3.0f, 4.0f};
-        trimd::sse::F128 e2{0.0f, 0.0f, 0.0f, 0.0f};
-        ASSERT_TRUE(equal(result1, e1));
-        ASSERT_TRUE(equal(result2, e2));
-    }
+TEST(T128Test, AndNotSSE) {
+    trimd::sse::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
+    trimd::sse::F128 mask1 = frombits<trimd::sse::F128>(0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u);
+    trimd::sse::F128 mask2 = frombits<trimd::sse::F128>(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu);
+    trimd::sse::F128 result1 = trimd::sse::andnot(mask1, v);
+    trimd::sse::F128 result2 = trimd::sse::andnot(mask2, v);
+    trimd::sse::F128 e1{1.0f, 2.0f, 3.0f, 4.0f};
+    trimd::sse::F128 e2{0.0f, 0.0f, 0.0f, 0.0f};
+    ASSERT_TRUE(equal(result1, e1));
+    ASSERT_TRUE(equal(result2, e2));
+}
 
-    TEST(T128Test, RsqrtSSE) {
-        trimd::sse::F128 v{1.0f, 2.0f, 3.0f, 9.0f};
-        v = trimd::sse::rsqrt(v);
-        trimd::sse::F128 e{1.0f, 0.70710678f, 0.57735026f, 0.33333333f};
-        #ifdef TRIMD_ENABLE_FAST_INVERSE_SQRT
-            static constexpr float threshold = 0.0004f;
-        #else
-            static constexpr float threshold = 0.0003f;
-        #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
-        ASSERT_TRUE(near(v, e, threshold));
-    }
+TEST(T128Test, RsqrtSSE) {
+    trimd::sse::F128 v{1.0f, 2.0f, 3.0f, 9.0f};
+    v = trimd::sse::rsqrt(v);
+    trimd::sse::F128 e{1.0f, 0.70710678f, 0.57735026f, 0.33333333f};
+    #ifdef TRIMD_ENABLE_FAST_INVERSE_SQRT
+    static constexpr float threshold = 0.0004f;
+    #else
+    static constexpr float threshold = 0.0003f;
+    #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
+    ASSERT_TRUE(near(v, e, threshold));
+}
 
     #ifdef TRIMD_ENABLE_F16C
-        TEST(T128Test, LoadAlignedHalfFloatsSSE) {
-            alignas(trimd::sse::F128::alignment()) const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
-            trimd::sse::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
+TEST(T128Test, LoadAlignedHalfFloatsSSE) {
+    alignas(trimd::sse::F128::alignment()) const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
+    trimd::sse::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
 
-            auto v = trimd::sse::F128::fromAlignedSource(halfFloats);
-            ASSERT_TRUE(equal(v, expected));
+    auto v = trimd::sse::F128::fromAlignedSource(halfFloats);
+    ASSERT_TRUE(equal(v, expected));
 
-            trimd::sse::F128 v2;
-            v2.alignedLoad(halfFloats);
-            ASSERT_TRUE(equal(v2, expected));
-        }
+    trimd::sse::F128 v2;
+    v2.alignedLoad(halfFloats);
+    ASSERT_TRUE(equal(v2, expected));
+}
 
-        TEST(T128Test, LoadUnalignedHalfFloatsSSE) {
-            const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
-            trimd::sse::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
+TEST(T128Test, LoadUnalignedHalfFloatsSSE) {
+    const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
+    trimd::sse::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
 
-            auto v = trimd::sse::F128::fromUnalignedSource(halfFloats);
-            ASSERT_TRUE(equal(v, expected));
+    auto v = trimd::sse::F128::fromUnalignedSource(halfFloats);
+    ASSERT_TRUE(equal(v, expected));
 
-            trimd::sse::F128 v2;
-            v2.unalignedLoad(halfFloats);
-            ASSERT_TRUE(equal(v2, expected));
-        }
+    trimd::sse::F128 v2;
+    v2.unalignedLoad(halfFloats);
+    ASSERT_TRUE(equal(v2, expected));
+}
 
-        TEST(T128Test, StoreAlignedHalfFloatsSSE) {
-            const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
+TEST(T128Test, StoreAlignedHalfFloatsSSE) {
+    const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
 
-            alignas(trimd::sse::F128::alignment()) std::uint16_t halfFloats[4ul] = {};
-            const trimd::sse::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
-            v.alignedStore(halfFloats);
+    alignas(trimd::sse::F128::alignment()) std::uint16_t halfFloats[4ul] = {};
+    const trimd::sse::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
+    v.alignedStore(halfFloats);
 
-            ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
-        }
+    ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
+}
 
-        TEST(T128Test, StoreUnalignedHalfFloatsSSE) {
-            const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
+TEST(T128Test, StoreUnalignedHalfFloatsSSE) {
+    const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
 
-            std::uint16_t halfFloats[4ul] = {};
-            const trimd::sse::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
-            v.unalignedStore(halfFloats);
+    std::uint16_t halfFloats[4ul] = {};
+    const trimd::sse::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
+    v.unalignedStore(halfFloats);
 
-            ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
-        }
+    ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
+}
     #endif  // TRIMD_ENABLE_F16C
-#endif  // TRIMD_ENABLE_SSE
+#endif      // TRIMD_ENABLE_SSE
 
 #ifdef TRIMD_ENABLE_NEON
-    TEST(T128Test, TransposeSquareNEON) {
-        trimd::neon::F128 v1{1.0f, 2.0f, 3.0f, 4.0f};
-        trimd::neon::F128 v2{1.0f, 2.0f, 3.0f, 4.0f};
-        trimd::neon::F128 v3{1.0f, 2.0f, 3.0f, 4.0f};
-        trimd::neon::F128 v4{1.0f, 2.0f, 3.0f, 4.0f};
+TEST(T128Test, TransposeSquareNEON) {
+    trimd::neon::F128 v1{1.0f, 2.0f, 3.0f, 4.0f};
+    trimd::neon::F128 v2{1.0f, 2.0f, 3.0f, 4.0f};
+    trimd::neon::F128 v3{1.0f, 2.0f, 3.0f, 4.0f};
+    trimd::neon::F128 v4{1.0f, 2.0f, 3.0f, 4.0f};
 
-        trimd::neon::transpose(v1, v2, v3, v4);
+    trimd::neon::transpose(v1, v2, v3, v4);
 
-        trimd::neon::F128 e1{1.0f, 1.0f, 1.0f, 1.0f};
-        trimd::neon::F128 e2{2.0f, 2.0f, 2.0f, 2.0f};
-        trimd::neon::F128 e3{3.0f, 3.0f, 3.0f, 3.0f};
-        trimd::neon::F128 e4{4.0f, 4.0f, 4.0f, 4.0f};
+    trimd::neon::F128 e1{1.0f, 1.0f, 1.0f, 1.0f};
+    trimd::neon::F128 e2{2.0f, 2.0f, 2.0f, 2.0f};
+    trimd::neon::F128 e3{3.0f, 3.0f, 3.0f, 3.0f};
+    trimd::neon::F128 e4{4.0f, 4.0f, 4.0f, 4.0f};
 
-        ASSERT_TRUE(equal(v1, e1));
-        ASSERT_TRUE(equal(v2, e2));
-        ASSERT_TRUE(equal(v3, e3));
-        ASSERT_TRUE(equal(v4, e4));
-    }
+    ASSERT_TRUE(equal(v1, e1));
+    ASSERT_TRUE(equal(v2, e2));
+    ASSERT_TRUE(equal(v3, e3));
+    ASSERT_TRUE(equal(v4, e4));
+}
 
-    TEST(T128Test, AbsNEON) {
-        trimd::neon::F128 v{-1.0f, 2.0f, -3.0f, 0.0f};
-        v = trimd::neon::abs(v);
-        trimd::neon::F128 e{1.0f, 2.0f, 3.0f, 0.0f};
-        ASSERT_TRUE(equal(v, e));
-    }
+TEST(T128Test, AbsNEON) {
+    trimd::neon::F128 v{-1.0f, 2.0f, -3.0f, 0.0f};
+    v = trimd::neon::abs(v);
+    trimd::neon::F128 e{1.0f, 2.0f, 3.0f, 0.0f};
+    ASSERT_TRUE(equal(v, e));
+}
 
-    TEST(T128Test, AndNotNEON) {
-        trimd::neon::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
-        trimd::neon::F128 mask1 = frombits<trimd::neon::F128>(0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u);
-        trimd::neon::F128 mask2 = frombits<trimd::neon::F128>(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu);
-        trimd::neon::F128 result1 = trimd::neon::andnot(mask1, v);
-        trimd::neon::F128 result2 = trimd::neon::andnot(mask2, v);
-        trimd::neon::F128 e1{1.0f, 2.0f, 3.0f, 4.0f};
-        trimd::neon::F128 e2{0.0f, 0.0f, 0.0f, 0.0f};
-        ASSERT_TRUE(equal(result1, e1));
-        ASSERT_TRUE(equal(result2, e2));
-    }
+TEST(T128Test, AndNotNEON) {
+    trimd::neon::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
+    trimd::neon::F128 mask1 = frombits<trimd::neon::F128>(0x00000000u, 0x00000000u, 0x00000000u, 0x00000000u);
+    trimd::neon::F128 mask2 = frombits<trimd::neon::F128>(0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu);
+    trimd::neon::F128 result1 = trimd::neon::andnot(mask1, v);
+    trimd::neon::F128 result2 = trimd::neon::andnot(mask2, v);
+    trimd::neon::F128 e1{1.0f, 2.0f, 3.0f, 4.0f};
+    trimd::neon::F128 e2{0.0f, 0.0f, 0.0f, 0.0f};
+    ASSERT_TRUE(equal(result1, e1));
+    ASSERT_TRUE(equal(result2, e2));
+}
 
-    TEST(T128Test, RsqrtNEON) {
-        trimd::neon::F128 v{1.0f, 2.0f, 3.0f, 9.0f};
-        v = trimd::neon::rsqrt(v);
-        trimd::neon::F128 e{1.0f, 0.70710678f, 0.57735026f, 0.33333333f};
-        #ifdef TRIMD_ENABLE_FAST_INVERSE_SQRT
-            static constexpr float threshold = 0.0004f;
-        #else
-            static constexpr float threshold = 0.0002f;
-        #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
-        ASSERT_TRUE(near(v, e, threshold));
-    }
+TEST(T128Test, RsqrtNEON) {
+    trimd::neon::F128 v{1.0f, 2.0f, 3.0f, 9.0f};
+    v = trimd::neon::rsqrt(v);
+    trimd::neon::F128 e{1.0f, 0.70710678f, 0.57735026f, 0.33333333f};
+    #ifdef TRIMD_ENABLE_FAST_INVERSE_SQRT
+    static constexpr float threshold = 0.0004f;
+    #else
+    static constexpr float threshold = 0.0002f;
+    #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
+    ASSERT_TRUE(near(v, e, threshold));
+}
 
     #ifdef TRIMD_ENABLE_NEON_FP16
-        TEST(T128Test, LoadAlignedHalfFloatsNEON) {
-            alignas(trimd::neon::F128::alignment()) const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
-            trimd::neon::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
+TEST(T128Test, LoadAlignedHalfFloatsNEON) {
+    alignas(trimd::neon::F128::alignment()) const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
+    trimd::neon::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
 
-            auto v = trimd::neon::F128::fromAlignedSource(halfFloats);
-            ASSERT_TRUE(equal(v, expected));
+    auto v = trimd::neon::F128::fromAlignedSource(halfFloats);
+    ASSERT_TRUE(equal(v, expected));
 
-            trimd::neon::F128 v2;
-            v2.alignedLoad(halfFloats);
-            ASSERT_TRUE(equal(v2, expected));
-        }
+    trimd::neon::F128 v2;
+    v2.alignedLoad(halfFloats);
+    ASSERT_TRUE(equal(v2, expected));
+}
 
-        TEST(T128Test, LoadUnalignedHalfFloatsNEON) {
-            const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
-            trimd::neon::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
+TEST(T128Test, LoadUnalignedHalfFloatsNEON) {
+    const std::uint16_t halfFloats[] = {15360, 16384, 16896, 17408};
+    trimd::neon::F128 expected{1.0f, 2.0f, 3.0f, 4.0f};
 
-            auto v = trimd::neon::F128::fromUnalignedSource(halfFloats);
-            ASSERT_TRUE(equal(v, expected));
+    auto v = trimd::neon::F128::fromUnalignedSource(halfFloats);
+    ASSERT_TRUE(equal(v, expected));
 
-            trimd::neon::F128 v2;
-            v2.unalignedLoad(halfFloats);
-            ASSERT_TRUE(equal(v2, expected));
-        }
+    trimd::neon::F128 v2;
+    v2.unalignedLoad(halfFloats);
+    ASSERT_TRUE(equal(v2, expected));
+}
 
-        TEST(T128Test, StoreAlignedHalfFloatsNEON) {
-            const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
+TEST(T128Test, StoreAlignedHalfFloatsNEON) {
+    const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
 
-            alignas(trimd::neon::F128::alignment()) std::uint16_t halfFloats[4ul] = {};
-            const trimd::neon::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
-            v.alignedStore(halfFloats);
+    alignas(trimd::neon::F128::alignment()) std::uint16_t halfFloats[4ul] = {};
+    const trimd::neon::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
+    v.alignedStore(halfFloats);
 
-            ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
-        }
+    ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
+}
 
-        TEST(T128Test, StoreUnalignedHalfFloatsNEON) {
-            const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
+TEST(T128Test, StoreUnalignedHalfFloatsNEON) {
+    const std::uint16_t expected[] = {15360, 16384, 16896, 17408};
 
-            std::uint16_t halfFloats[4ul] = {};
-            const trimd::neon::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
-            v.unalignedStore(halfFloats);
+    std::uint16_t halfFloats[4ul] = {};
+    const trimd::neon::F128 v{1.0f, 2.0f, 3.0f, 4.0f};
+    v.unalignedStore(halfFloats);
 
-            ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
-        }
+    ASSERT_ELEMENTS_EQ(halfFloats, expected, 4ul);
+}
     #endif  // TRIMD_ENABLE_NEON_FP16
-#endif  // TRIMD_ENABLE_NEON
+#endif      // TRIMD_ENABLE_NEON

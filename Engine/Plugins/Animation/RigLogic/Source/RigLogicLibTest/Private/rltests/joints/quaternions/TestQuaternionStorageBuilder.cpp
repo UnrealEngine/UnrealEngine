@@ -7,6 +7,8 @@
 
 #include "riglogic/TypeDefs.h"
 #include "riglogic/joints/cpu/quaternions/QuaternionJointsBuilder.h"
+#include "riglogic/joints/cpu/quaternions/QuaternionJointsEvaluator.h"
+#include "riglogic/riglogic/RigMetadata.h"
 #include "riglogic/system/simd/Detect.h"
 
 #include <tuple>
@@ -18,18 +20,19 @@
 
 namespace rl4 {
 
-template<typename T>
-struct QuaternionJointsEvaluator<T>::Accessor {
+template<typename T, typename TF256, typename TF128>
+struct QuaternionJointGroupVerifier {
 
-    static void assertRawDataEqual(const QuaternionJointsEvaluator<T>& result, std::size_t rotationSelectorIndex) {
-        ASSERT_EQ(result.jointGroups.size(), rltests::qs::unoptimized::subMatrices.size());
+    void operator()(const Vector<JointGroup>& jointGroups, rl4::RotationType rotationType) {
+        ASSERT_EQ(jointGroups.size(), rltests::qs::unoptimized::subMatrices.size());
         const auto& values = rltests::qs::optimized::Values<T>::get();
         const auto& inputIndices = rltests::qs::optimized::inputIndices;
+        const auto rotationSelectorIndex = (rotationType == RotationType::EulerAngles) ? 1ul : 0ul;
         const auto& outputIndices = rltests::qs::optimized::outputIndices[rotationSelectorIndex];
         const auto& lods = rltests::qs::optimized::lodRegions;
-        for (std::size_t jgi = {}; jgi < result.jointGroups.size(); ++jgi) {
-            const auto& jointGroup = result.jointGroups[jgi];
-            ASSERT_ELEMENTS_NEAR(jointGroup.values, values[jgi], values[jgi].size(), 0.0002f);
+        for (std::size_t jgi = {}; jgi < jointGroups.size(); ++jgi) {
+            const auto& jointGroup = jointGroups[jgi];
+            ASSERT_ELEMENTS_NEAR(jointGroup.values.data<T>(), values[jgi], values[jgi].size(), 0.0002f);
             ASSERT_ELEMENTS_EQ(jointGroup.inputIndices, inputIndices[jgi], inputIndices[jgi].size());
             ASSERT_ELEMENTS_EQ(jointGroup.outputIndices, outputIndices[jgi], outputIndices[jgi].size());
             ASSERT_EQ(jointGroup.lods.size(), lods[jgi].size());
@@ -44,121 +47,67 @@ struct QuaternionJointsEvaluator<T>::Accessor {
             }
         }
     }
+};
 
+struct QuaternionJointsEvaluator::Accessor {
+
+    static void assertRawDataEqual(const QuaternionJointsEvaluator& result,
+                                   rl4::RotationType rotationType,
+                                   const Configuration& config) {
+        RuntimeTemplateInstantiator rti{&config};
+        rti.invoke<QuaternionJointGroupVerifier, void>(result.jointGroups, rotationType);
+    }
 };
 
 }  // namespace rl4
 
 namespace {
 
-template<typename TTestTypes>
-class QuaternionJointStorageBuilderTest : public ::testing::Test {
-    protected:
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value != 0ul, void>::type buildStorage() {
-            using T = typename std::tuple_element<0, TTestTypes>::type;
-            using TF256 = typename std::tuple_element<1, TTestTypes>::type;
-            using TF128 = typename std::tuple_element<2, TTestTypes>::type;
-            using TRotationAdapter = typename std::tuple_element<3, TTestTypes>::type;
-            using QJEvaluator = rl4::QuaternionJointsEvaluator<T>;
+struct QuaternionJointTestParam {
+    rl4::CalculationType calculationType;
+    rl4::RotationType rotationType;
+};
 
-            rl4::Configuration config{};
-            config.rotationType = RotationOutputTypeSelector<TRotationAdapter>::rotation();
-            rl4::QuaternionJointsBuilder<T, TF256, TF128> builder(config, &memRes);
-
-            rl4::JointBehaviorFilter filter{&reader, &memRes};
-            filter.include(dna::RotationRepresentation::Quaternion);
-
-            builder.computeStorageRequirements(filter);
-            builder.allocateStorage(filter);
-            builder.fillStorage(filter);
-            auto joints = builder.build();
-
-            const auto rotationSelectorIndex = RotationOutputTypeSelector<TRotationAdapter>::value();
-            rl4::QuaternionJointsEvaluator<T>::Accessor::assertRawDataEqual(*static_cast<QJEvaluator*>(joints.get()),
-                                                                            rotationSelectorIndex);
-        }
-
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value == 0ul, void>::type buildStorage() {
-        }
-
-    protected:
-        pma::AlignedMemoryResource memRes;
-        rltests::qs::QuaternionReader reader;
-
+class QuaternionJointStorageBuilderTest : public ::testing::TestWithParam<QuaternionJointTestParam> {
+protected:
+    pma::AlignedMemoryResource memRes;
+    rltests::qs::QuaternionReader reader;
 };
 
 }  // namespace
 
-#if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
-    using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                           tdm::rot_seq::xyz> >,
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                           tdm::rot_seq::xyz> >
-    #else
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                           tdm::rot_seq::xyz> >,
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                           tdm::rot_seq::xyz> >,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                 tdm::rot_seq::xyz> >
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
-#elif defined(RL_BUILD_WITH_AVX)
-    using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                           tdm::rot_seq::xyz> >
-    #else
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                           tdm::rot_seq::xyz> >,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                 tdm::rot_seq::xyz> >
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
-#elif defined(RL_BUILD_WITH_SSE)
-    using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                           tdm::rot_seq::xyz> >
-    #else
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                           tdm::rot_seq::xyz> >,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                 tdm::rot_seq::xyz> >
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
-#else
-    #ifndef RL_BUILD_WITH_HALF_FLOATS
-        using StorageValueTypeList = ::testing::Types<
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                                 tdm::rot_seq::xyz> >
-            >;
-    #else
-        using StorageValueTypeList = ::testing::Types<std::tuple<> >;
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-#endif
+TEST_P(QuaternionJointStorageBuilderTest, LayoutOptimization) {
+    const auto params = GetParam();
+    rl4::Configuration config{};
+    config.rotationType = params.rotationType;
+    config.calculationType = params.calculationType;
+    auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+    rl4::QuaternionJointsBuilder builder(config, meta.get(), &memRes);
 
-TYPED_TEST_SUITE(QuaternionJointStorageBuilderTest, StorageValueTypeList, );
+    rl4::JointBehaviorFilter filter{&reader, &memRes};
+    filter.include(dna::RotationRepresentation::Quaternion);
 
-TYPED_TEST(QuaternionJointStorageBuilderTest, LayoutOptimization) {
-    this->buildStorage();
+    builder.computeStorageRequirements(filter);
+    builder.allocateStorage(filter);
+    builder.fillStorage(filter);
+    auto joints = builder.build();
+
+    rl4::QuaternionJointsEvaluator::Accessor::assertRawDataEqual(*static_cast<rl4::QuaternionJointsEvaluator*>(joints.get()),
+                                                                 params.rotationType,
+                                                                 config);
 }
+
+INSTANTIATE_TEST_SUITE_P(QuaternionJointStorageBuilderTestSuite,
+                         QuaternionJointStorageBuilderTest,
+                         ::testing::Values(QuaternionJointTestParam{rl4::CalculationType::AVX, rl4::RotationType::EulerAngles},
+                                           QuaternionJointTestParam{rl4::CalculationType::AVX, rl4::RotationType::Quaternions},
+                                           QuaternionJointTestParam{rl4::CalculationType::SSE, rl4::RotationType::EulerAngles},
+                                           QuaternionJointTestParam{rl4::CalculationType::SSE, rl4::RotationType::Quaternions},
+                                           QuaternionJointTestParam{rl4::CalculationType::NEON, rl4::RotationType::EulerAngles},
+                                           QuaternionJointTestParam{rl4::CalculationType::NEON, rl4::RotationType::Quaternions},
+                                           QuaternionJointTestParam{rl4::CalculationType::Scalar, rl4::RotationType::EulerAngles},
+                                           QuaternionJointTestParam{rl4::CalculationType::Scalar,
+                                                                    rl4::RotationType::Quaternions}));
 
 #ifdef _MSC_VER
     #pragma warning(pop)

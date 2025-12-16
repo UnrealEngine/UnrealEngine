@@ -15,10 +15,10 @@ namespace pma {
         signatures and types involved.
 */
 class PMAAPI MemoryResource {
-    public:
-        virtual ~MemoryResource();
-        virtual void* allocate(std::size_t size, std::size_t alignment) = 0;
-        virtual void deallocate(void* ptr, std::size_t size, std::size_t alignment) = 0;
+public:
+    virtual ~MemoryResource();
+    virtual void* allocate(std::size_t size, std::size_t alignment) = 0;
+    virtual void deallocate(void* ptr, std::size_t size, std::size_t alignment) = 0;
 };
 
 }  // namespace pma

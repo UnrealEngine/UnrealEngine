@@ -15,32 +15,33 @@ namespace dnac {
     #pragma clang diagnostic ignored "-Wweak-vtables"
 #endif
 class RenameAnimatedMapCommand::Impl : public RenameResourceCommand<Impl> {
-    private:
-        using Super = RenameResourceCommand<Impl>;
+private:
+    using Super = RenameResourceCommand<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) : Super{memRes_} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_} {
+    }
 
-    private:
-        std::uint16_t getNameCount(const dna::Reader* input) const override {
-            return input->getAnimatedMapCount();
-        }
+private:
+    std::uint16_t getNameCount(const dna::Reader* input) const override {
+        return input->getAnimatedMapCount();
+    }
 
-        StringView getNameByIndex(const dna::Reader* input, std::uint16_t index_) const override {
-            return input->getAnimatedMapName(index_);
-        }
+    StringView getNameByIndex(const dna::Reader* input, std::uint16_t index_) const override {
+        return input->getAnimatedMapName(index_);
+    }
 
-        void setNameByIndex(dna::Writer* output, std::uint16_t index_, const char* name) override {
-            output->setAnimatedMapName(index_, name);
-        }
-
+    void setNameByIndex(dna::Writer* output, std::uint16_t index_, const char* name) override {
+        output->setAnimatedMapName(index_, name);
+    }
 };
 #ifdef __clang__
     #pragma clang diagnostic pop
 #endif
 
-RenameAnimatedMapCommand::RenameAnimatedMapCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+RenameAnimatedMapCommand::RenameAnimatedMapCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 RenameAnimatedMapCommand::RenameAnimatedMapCommand(std::uint16_t animatedMapIndex, const char* newName, MemoryResource* memRes) :

@@ -9,8 +9,9 @@
 namespace rl4 {
 
 struct TwistSwingJointsBuilderFactory {
-    static UniqueInstance<JointsBuilder>::PointerType create(const Configuration& config, MemoryResource* memRes);
-
+    static UniqueInstance<JointsBuilder>::PointerType create(const Configuration& config,
+                                                             RigMetadata* meta,
+                                                             MemoryResource* memRes);
 };
 
 }  // namespace rl4

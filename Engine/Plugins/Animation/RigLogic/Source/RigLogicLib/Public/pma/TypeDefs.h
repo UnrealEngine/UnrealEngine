@@ -22,28 +22,28 @@
 
 namespace pma {
 
-template<typename T, typename Allocator = PolyAllocator<T> >
+template<typename T, typename Allocator = PolyAllocator<T>>
 using String = std::basic_string<T, std::char_traits<T>, Allocator>;
 
-template<typename T, typename Allocator = PolyAllocator<T> >
+template<typename T, typename Allocator = PolyAllocator<T>>
 using Vector = std::vector<T, Allocator>;
 
-template<typename T, typename Allocator = PolyAllocator<Vector<T> > >
+template<typename T, typename Allocator = PolyAllocator<Vector<T>>>
 using Matrix = Vector<Vector<T>, Allocator>;
 
-template<typename T, typename Allocator = PolyAllocator<T> >
+template<typename T, typename Allocator = PolyAllocator<T>>
 using List = std::list<T, Allocator>;
 
-template<typename T, typename Allocator = PolyAllocator<T> >
+template<typename T, typename Allocator = PolyAllocator<T>>
 using Set = std::set<T, std::less<T>, Allocator>;
 
-template<typename T, typename Allocator = PolyAllocator<T> >
+template<typename T, typename Allocator = PolyAllocator<T>>
 using UnorderedSet = std::unordered_set<T, std::hash<T>, std::equal_to<T>, Allocator>;
 
-template<typename K, typename V, typename Allocator = PolyAllocator<std::pair<const K, V> > >
+template<typename K, typename V, typename Allocator = PolyAllocator<std::pair<const K, V>>>
 using Map = std::map<K, V, std::less<K>, Allocator>;
 
-template<typename K, typename V, typename Allocator = PolyAllocator<std::pair<const K, V> > >
+template<typename K, typename V, typename Allocator = PolyAllocator<std::pair<const K, V>>>
 using UnorderedMap = std::unordered_map<K, V, std::hash<K>, std::equal_to<K>, Allocator>;
 
 }  // namespace pma

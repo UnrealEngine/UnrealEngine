@@ -11,13 +11,11 @@ GenePoolMask operator~(GenePoolMask a) {
 }
 
 GenePoolMask operator|(GenePoolMask a, GenePoolMask b) {
-    return static_cast<GenePoolMask>(static_cast<std::uint32_t>(a) |
-                                     static_cast<std::uint32_t>(b));
+    return static_cast<GenePoolMask>(static_cast<std::uint32_t>(a) | static_cast<std::uint32_t>(b));
 }
 
 GenePoolMask operator&(GenePoolMask a, GenePoolMask b) {
-    return static_cast<GenePoolMask>(static_cast<std::uint32_t>(a) &
-                                     static_cast<std::uint32_t>(b));
+    return static_cast<GenePoolMask>(static_cast<std::uint32_t>(a) & static_cast<std::uint32_t>(b));
 }
 
 }  // namespace gs4

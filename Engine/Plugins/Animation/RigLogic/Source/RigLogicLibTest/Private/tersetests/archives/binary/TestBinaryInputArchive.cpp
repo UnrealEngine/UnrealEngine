@@ -48,11 +48,11 @@ TEST(BinaryInputArchiveTest, ArchiveOffset) {
         0x00, 0x00, 0x00, 0x19,  // first offset
         0x00, 0x00, 0x00, 0x1d,  // second offset
         0x00, 0x00, 0x04, 0xd2,  // a = 1234
-        0x78,  // b = 'x'
+        0x78,                    // b = 'x'
         0x00, 0x00, 0x00, 0x04,  // c size = 4
         0x61, 0x62, 0x63, 0x64,  // c = 'abcd'
         0x00, 0x00, 0x01, 0x00,  // firstInt = 256
-        0x00, 0x00, 0x04, 0x00  // secondInt = 1024
+        0x00, 0x00, 0x04, 0x00   // secondInt = 1024
 
     };
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
@@ -77,16 +77,18 @@ struct IgnoredSection {
     std::string b;
     std::uint16_t c;
 
-    IgnoredSection() : a{}, b{}, c{} {
+    IgnoredSection() :
+        a{},
+        b{},
+        c{} {
     }
 
     template<class Archive>
-    void serialize(Archive&  /*unused*/) {
+    void serialize(Archive& /*unused*/) {
         // This layer controls it's own serialization and decides
         // during runtime for some reason not to deserialize it's data,
         // although it is present in the stream
     }
-
 };
 
 struct SectionSkipper {
@@ -106,7 +108,6 @@ struct SectionSkipper {
     void serialize(Archive& archive) {
         archive(afterValueOffset, ignored, afterValueMarker, afterValue);
     }
-
 };
 
 TEST(BinaryInputArchiveTest, ArchiveOffsetRepositionsStream) {
@@ -116,8 +117,8 @@ TEST(BinaryInputArchiveTest, ArchiveOffsetRepositionsStream) {
         0x00, 0x00, 0x04, 0xd2,  // a = 1234
         0x00, 0x00, 0x00, 0x04,  // b size = 4
         0x61, 0x62, 0x63, 0x64,  // b = 'abcd'
-        0x01, 0x00,  // c = 256
-        0x00, 0x00, 0x04, 0x00  // afterValue = 1024
+        0x01, 0x00,              // c = 256
+        0x00, 0x00, 0x04, 0x00   // afterValue = 1024
 
     };
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
@@ -160,7 +161,6 @@ struct Wrapped {
     void serialize(Archive& archive) {
         archive(someValue, size, size2, base, ignored, sizeMarker, terse::proxy(size2, base));
     }
-
 };
 
 TEST(BinaryInputArchiveTest, ArchiveSizeIsRelativeToOffset) {
@@ -172,7 +172,7 @@ TEST(BinaryInputArchiveTest, ArchiveSizeIsRelativeToOffset) {
         0x00, 0x00, 0x04, 0xd2,  // a = 1234
         0x00, 0x00, 0x00, 0x04,  // b size = 4
         0x61, 0x62, 0x63, 0x64,  // b = 'abcd'
-        0x01, 0x00  // c = 256
+        0x01, 0x00               // c = 256
     };
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
     stream.seek(0ul);
@@ -220,10 +220,18 @@ TEST(BinaryInputArchiveTest, ComplexTypeDeserialization) {
     unsigned char bytes[14ul] = {
         0x7f,  // 127
         0xff,  // 255
-        0x7f, 0xff,  // 32767
-        0xff, 0xff,  // 65535
-        0x7f, 0xff, 0xff, 0xff,  // 2147483647
-        0xff, 0xff, 0xff, 0xff  // 4294967295
+        0x7f,
+        0xff,  // 32767
+        0xff,
+        0xff,  // 65535
+        0x7f,
+        0xff,
+        0xff,
+        0xff,  // 2147483647
+        0xff,
+        0xff,
+        0xff,
+        0xff  // 4294967295
     };
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
     stream.seek(0ul);
@@ -243,8 +251,12 @@ TEST(BinaryInputArchiveTest, ComplexTypeDeserialization) {
 TEST(BinaryInputArchiveTest, FreeSerialize) {
     tersetests::FakeStream stream;
     unsigned char bytes[6ul] = {
-        0xff, 0xff, 0xff, 0xff,  // 4294967295
-        0xff, 0xff  // 65535
+        0xff,
+        0xff,
+        0xff,
+        0xff,  // 4294967295
+        0xff,
+        0xff  // 65535
     };
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
     stream.seek(0ul);
@@ -260,8 +272,12 @@ TEST(BinaryInputArchiveTest, FreeSerialize) {
 TEST(BinaryInputArchiveTest, FreeLoad) {
     tersetests::FakeStream stream;
     unsigned char bytes[6ul] = {
-        0xff, 0xff, 0xff, 0xff,  // 4294967295
-        0xff, 0xff  // 65535
+        0xff,
+        0xff,
+        0xff,
+        0xff,  // 4294967295
+        0xff,
+        0xff  // 65535
     };
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
     stream.seek(0ul);
@@ -285,7 +301,7 @@ TEST(BinaryInputArchiveTest, StringDeserialization) {
         0x65,  // 'e'
         0x66,  // 'f'
         0x67,  // 'g'
-        0x68  // 'h'
+        0x68   // 'h'
     };
     stream.write(reinterpret_cast<char*>(size), sizeof(size));
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
@@ -308,13 +324,13 @@ TEST(BinaryInputArchiveTest, BlobDeserialization) {
         0x65,  // 'e'
         0x66,  // 'f'
         0x67,  // 'g'
-        0x68  // 'h'
+        0x68   // 'h'
     };
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
     stream.seek(0ul);
 
     terse::BinaryInputArchive<tersetests::FakeStream> archive(&stream);
-    terse::Blob<char, pma::PolyAllocator<char> > dest;
+    terse::Blob<char, pma::PolyAllocator<char>> dest;
     dest.setSize(4ul);  // This dictates the number of bytes that will be read
     archive(dest);
 
@@ -331,7 +347,7 @@ TEST(BinaryInputArchiveTest, VectorOfInt8TypeDeserialization) {
         0x9c,  // -100
         0xff,  // -1
         0x0f,  // 15
-        0x7f  // 127
+        0x7f   // 127
     };
     stream.write(reinterpret_cast<char*>(size), sizeof(size));
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
@@ -349,11 +365,16 @@ TEST(BinaryInputArchiveTest, VectorOfInt16TypeDeserialization) {
     tersetests::FakeStream stream;
     unsigned char size[sizeof(std::uint32_t)] = {0x00, 0x00, 0x00, 0x05};  // 5
     unsigned char bytes[5ul * sizeof(std::uint16_t)] = {
-        0x80, 0x00,  // -32768
-        0xff, 0xf9,  // -7
-        0x00, 0x0f,  // 15
-        0x00, 0xff,  // 255
-        0x7f, 0xff  // 32767
+        0x80,
+        0x00,  // -32768
+        0xff,
+        0xf9,  // -7
+        0x00,
+        0x0f,  // 15
+        0x00,
+        0xff,  // 255
+        0x7f,
+        0xff  // 32767
     };
     stream.write(reinterpret_cast<char*>(size), sizeof(size));
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
@@ -363,7 +384,10 @@ TEST(BinaryInputArchiveTest, VectorOfInt16TypeDeserialization) {
     std::vector<std::int16_t> dest;
     archive(dest);
 
-    std::vector<std::int16_t> expected{std::numeric_limits<std::int16_t>::min(), -7, 15, 255,
+    std::vector<std::int16_t> expected{std::numeric_limits<std::int16_t>::min(),
+                                       -7,
+                                       15,
+                                       255,
                                        std::numeric_limits<std::int16_t>::max()};
     ASSERT_EQ(dest, expected);
 }
@@ -379,7 +403,7 @@ TEST(BinaryInputArchiveTest, VectorOfInt32TypeDeserialization) {
         0x00, 0x00, 0x10, 0x00,  // 4096
         0x00, 0x01, 0x00, 0x00,  // 65536
         0x00, 0x02, 0x00, 0x00,  // 131072
-        0x7f, 0xff, 0xff, 0xff  // 2147483647
+        0x7f, 0xff, 0xff, 0xff   // 2147483647
     };
     stream.write(reinterpret_cast<char*>(size), sizeof(size));
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
@@ -389,7 +413,13 @@ TEST(BinaryInputArchiveTest, VectorOfInt32TypeDeserialization) {
     std::vector<std::int32_t> dest;
     archive(dest);
 
-    std::vector<std::int32_t> expected{std::numeric_limits<std::int32_t>::min(), -16, 128, 256, 4096, 65536, 131072,
+    std::vector<std::int32_t> expected{std::numeric_limits<std::int32_t>::min(),
+                                       -16,
+                                       128,
+                                       256,
+                                       4096,
+                                       65536,
+                                       131072,
                                        std::numeric_limits<std::int32_t>::max()};
     ASSERT_EQ(dest, expected);
 }
@@ -402,7 +432,7 @@ TEST(BinaryInputArchiveTest, VectorOfInt64TypeDeserialization) {
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00,  // -256
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,  // -1
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff,  // 255
-        0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff  // 9223372036854775807
+        0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff   // 9223372036854775807
     };
     stream.write(reinterpret_cast<char*>(size), sizeof(size));
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
@@ -412,7 +442,10 @@ TEST(BinaryInputArchiveTest, VectorOfInt64TypeDeserialization) {
     std::vector<std::int64_t> dest;
     archive(dest);
 
-    std::vector<std::int64_t> expected{std::numeric_limits<std::int64_t>::min(), -256, -1, 255,
+    std::vector<std::int64_t> expected{std::numeric_limits<std::int64_t>::min(),
+                                       -256,
+                                       -1,
+                                       255,
                                        std::numeric_limits<std::int64_t>::max()};
     ASSERT_EQ(dest, expected);
 }
@@ -425,7 +458,7 @@ TEST(BinaryInputArchiveTest, VectorOfFloatTypeDeserialization) {
         0x40, 0x48, 0xf5, 0xc3,  // 3.14f
         0x3d, 0x4c, 0xcc, 0xcd,  // 0.05f
         0x3f, 0x3d, 0x70, 0xa4,  // 0.74f
-        0x43, 0x2, 0xe6, 0x66,  // 130.9f
+        0x43, 0x2,  0xe6, 0x66,  // 130.9f
     };
     stream.write(reinterpret_cast<char*>(size), sizeof(size));
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
@@ -443,12 +476,8 @@ TEST(BinaryInputArchiveTest, VectorOfDoubleTypeDeserialization) {
     tersetests::FakeStream stream;
     unsigned char size[sizeof(std::uint32_t)] = {0x00, 0x00, 0x00, 0x05};  // 5
     unsigned char bytes[5ul * sizeof(double)] = {
-        0xc0, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x40, 0x09, 0x1e, 0xb8, 0x51, 0xeb, 0x85, 0x1f,
-        0x3f, 0xa9, 0x99, 0x99, 0x99, 0x99, 0x99, 0x9a,
-        0x3f, 0xe7, 0xae, 0x14, 0x7a, 0xe1, 0x47, 0xae,
-        0x40, 0x60, 0x5c, 0xcc, 0xcc, 0xcc, 0xcc, 0xcd
-    };
+        0xc0, 0x24, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x09, 0x1e, 0xb8, 0x51, 0xeb, 0x85, 0x1f, 0x3f, 0xa9, 0x99, 0x99,
+        0x99, 0x99, 0x99, 0x9a, 0x3f, 0xe7, 0xae, 0x14, 0x7a, 0xe1, 0x47, 0xae, 0x40, 0x60, 0x5c, 0xcc, 0xcc, 0xcc, 0xcc, 0xcd};
     stream.write(reinterpret_cast<char*>(size), sizeof(size));
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
     stream.seek(0ul);
@@ -465,18 +494,18 @@ TEST(BinaryInputArchiveTest, VectorOfComplexTypeDeserialization) {
     tersetests::FakeStream stream;
     unsigned char size[sizeof(std::uint32_t)] = {0x00, 0x00, 0x00, 0x02};  // 2
     unsigned char bytes[28ul] = {
-        0x7f,  // 127
-        0xff,  // 255
-        0x7f, 0xff,  // 32767
-        0xff, 0xff,  // 65535
+        0x7f,                    // 127
+        0xff,                    // 255
+        0x7f, 0xff,              // 32767
+        0xff, 0xff,              // 65535
         0x7f, 0xff, 0xff, 0xff,  // 2147483647
         0xff, 0xff, 0xff, 0xff,  // 4294967295
-        0x7f,  // 127
-        0xff,  // 255
-        0x7f, 0xff,  // 32767
-        0xff, 0xff,  // 65535
+        0x7f,                    // 127
+        0xff,                    // 255
+        0x7f, 0xff,              // 32767
+        0xff, 0xff,              // 65535
         0x7f, 0xff, 0xff, 0xff,  // 2147483647
-        0xff, 0xff, 0xff, 0xff  // 4294967295
+        0xff, 0xff, 0xff, 0xff   // 4294967295
     };
     stream.write(reinterpret_cast<char*>(size), sizeof(size));
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
@@ -501,25 +530,25 @@ TEST(BinaryInputArchiveTest, DynArrayOfPrimitiveStructsDeserialization) {
     tersetests::FakeStream stream;
     unsigned char size[sizeof(std::uint32_t)] = {0x00, 0x00, 0x00, 0x02};  // 2
     unsigned char bytes[28ul] = {
-        0x7f,  // 127
-        0xff,  // 255
-        0x7f, 0xff,  // 32767
-        0xff, 0xff,  // 65535
+        0x7f,                    // 127
+        0xff,                    // 255
+        0x7f, 0xff,              // 32767
+        0xff, 0xff,              // 65535
         0x7f, 0xff, 0xff, 0xff,  // 2147483647
         0xff, 0xff, 0xff, 0xff,  // 4294967295
-        0x7f,  // 127
-        0xff,  // 255
-        0x7f, 0xff,  // 32767
-        0xff, 0xff,  // 65535
+        0x7f,                    // 127
+        0xff,                    // 255
+        0x7f, 0xff,              // 32767
+        0xff, 0xff,              // 65535
         0x7f, 0xff, 0xff, 0xff,  // 2147483647
-        0xff, 0xff, 0xff, 0xff  // 4294967295
+        0xff, 0xff, 0xff, 0xff   // 4294967295
     };
     stream.write(reinterpret_cast<char*>(size), sizeof(size));
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
     stream.seek(0ul);
 
     terse::BinaryInputArchive<tersetests::FakeStream> archive(&stream);
-    terse::DynArray<ComplexType, pma::PolyAllocator<ComplexType> > dest;
+    terse::DynArray<ComplexType, pma::PolyAllocator<ComplexType>> dest;
     archive(dest);
 
     ASSERT_EQ(dest.size(), 2ul);
@@ -534,7 +563,9 @@ TEST(BinaryInputArchiveTest, DynArrayOfPrimitiveStructsDeserialization) {
 }
 
 struct INeedAMemoryResource {
-    INeedAMemoryResource(pma::MemoryResource* memRes) : pMemRes{memRes}, number{} {
+    INeedAMemoryResource(pma::MemoryResource* memRes) :
+        pMemRes{memRes},
+        number{} {
     }
 
     template<class Archive>
@@ -557,8 +588,8 @@ TEST(BinaryInputArchiveTest, VectorOfTypeConstructibleFromMemoryResourceDeserial
 
     terse::BinaryInputArchive<tersetests::FakeStream> archive(&stream);
     pma::AlignedMemoryResource memRes;
-    std::vector<INeedAMemoryResource,
-                pma::PolyAllocator<INeedAMemoryResource> > dest{pma::PolyAllocator<INeedAMemoryResource>{&memRes}};
+    std::vector<INeedAMemoryResource, pma::PolyAllocator<INeedAMemoryResource>> dest{
+        pma::PolyAllocator<INeedAMemoryResource>{&memRes}};
     archive(dest);
 
     ASSERT_EQ(dest.size(), 1ul);
@@ -580,7 +611,7 @@ TEST(BinaryInputArchiveTest, VectorOfStringDeserialization) {
         0x65,  // 'e'
         0x66,  // 'f'
         0x67,  // 'g'
-        0x68  // 'h'
+        0x68   // 'h'
     };
     stream.write(reinterpret_cast<char*>(vectorSize), sizeof(vectorSize));
     // Write first string
@@ -606,8 +637,8 @@ TEST(BinaryInputArchiveTest, VectorOfPairOfStringsDeserialization) {
     tersetests::FakeStream stream;
     unsigned char vectorSize[sizeof(std::uint32_t)] = {0x00, 0x00, 0x00, 0x02};  // 2
     unsigned char stringSize[sizeof(std::uint32_t)] = {0x00, 0x00, 0x00, 0x04};  // 4
-    unsigned char keyBytes[4ul] = {0x61, 0x62, 0x63, 0x64};  // "abcd"
-    unsigned char valueBytes[4ul] = {0x65, 0x66, 0x67, 0x68};  // "efgh"
+    unsigned char keyBytes[4ul] = {0x61, 0x62, 0x63, 0x64};                      // "abcd"
+    unsigned char valueBytes[4ul] = {0x65, 0x66, 0x67, 0x68};                    // "efgh"
     stream.write(reinterpret_cast<char*>(vectorSize), sizeof(vectorSize));
     // Write key
     stream.write(reinterpret_cast<char*>(stringSize), sizeof(stringSize));
@@ -625,7 +656,7 @@ TEST(BinaryInputArchiveTest, VectorOfPairOfStringsDeserialization) {
     stream.seek(0ul);
 
     terse::BinaryInputArchive<tersetests::FakeStream> archive(&stream);
-    std::vector<std::pair<std::string, std::string> > dest;
+    std::vector<std::pair<std::string, std::string>> dest;
     archive(dest);
 
     ASSERT_EQ(dest.size(), 2ul);
@@ -640,10 +671,14 @@ TEST(BinaryInputArchiveTest, VectorOfVectorOfPrimitiveTypeDeserialization) {
     unsigned char outerVectorSize[sizeof(std::uint32_t)] = {0x00, 0x00, 0x00, 0x02};  // 2
     unsigned char innerVectorSize[sizeof(std::uint32_t)] = {0x00, 0x00, 0x00, 0x04};  // 4
     unsigned char innerVectorBytes[4ul * sizeof(std::uint16_t)] = {
-        0x00, 0x04,  // 4
-        0x00, 0x10,  // 16
-        0x01, 0x00,  // 256
-        0x10, 0x00  // 4096
+        0x00,
+        0x04,  // 4
+        0x00,
+        0x10,  // 16
+        0x01,
+        0x00,  // 256
+        0x10,
+        0x00  // 4096
     };
     stream.write(reinterpret_cast<char*>(outerVectorSize), sizeof(outerVectorSize));
     // Write first inner vector
@@ -656,7 +691,7 @@ TEST(BinaryInputArchiveTest, VectorOfVectorOfPrimitiveTypeDeserialization) {
 
     pma::AlignedMemoryResource memRes;
     terse::BinaryInputArchive<tersetests::FakeStream> archive(&stream);
-    pma::Vector<pma::Vector<std::uint16_t> > outer{&memRes};
+    pma::Vector<pma::Vector<std::uint16_t>> outer{&memRes};
     archive(outer);
 
     // Make sure values and structure is what's expected
@@ -679,18 +714,18 @@ TEST(BinaryInputArchiveTest, VectorOfVectorOfPrimitiveTypeDeserialization) {
 TEST(BinaryInputArchiveTest, MixedNestedTypes) {
     tersetests::FakeStream stream;
     unsigned char bytes[68ul] = {
-        0x00, 0x00, 0x00, 0x01,  // 1
-        0x00, 0x00, 0x00, 0x04,  // 4
-        0x72, 0x6f, 0x6f, 0x74,  // "root"
-        0x00, 0x00, 0x00, 0x02,  // 2
-        0x00, 0x00, 0x00, 0x03,  // 3
-        0x00, 0x01, 0x00, 0x02, 0x00, 0x03,  // 1, 2, 3
-        0x00, 0x00, 0x00, 0x03,  // 3
+        0x00, 0x00, 0x00, 0x01,                                                  // 1
+        0x00, 0x00, 0x00, 0x04,                                                  // 4
+        0x72, 0x6f, 0x6f, 0x74,                                                  // "root"
+        0x00, 0x00, 0x00, 0x02,                                                  // 2
+        0x00, 0x00, 0x00, 0x03,                                                  // 3
+        0x00, 0x01, 0x00, 0x02, 0x00, 0x03,                                      // 1, 2, 3
+        0x00, 0x00, 0x00, 0x03,                                                  // 3
         0x3c, 0x23, 0xd7, 0x0a, 0x3f, 0x7d, 0x70, 0xa4, 0x40, 0x48, 0xf5, 0xc3,  // 0.01f, 0.99f, 3.14f
-        0x00, 0x00, 0x00, 0x03,  // 3
-        0x00, 0x01, 0x00, 0x02, 0x00, 0x03,  // 1, 2, 3
-        0x00, 0x00, 0x00, 0x03,  // 3
-        0x3c, 0x23, 0xd7, 0x0a, 0x3f, 0x7d, 0x70, 0xa4, 0x40, 0x48, 0xf5, 0xc3  // 0.01f, 0.99f, 3.14f
+        0x00, 0x00, 0x00, 0x03,                                                  // 3
+        0x00, 0x01, 0x00, 0x02, 0x00, 0x03,                                      // 1, 2, 3
+        0x00, 0x00, 0x00, 0x03,                                                  // 3
+        0x3c, 0x23, 0xd7, 0x0a, 0x3f, 0x7d, 0x70, 0xa4, 0x40, 0x48, 0xf5, 0xc3   // 0.01f, 0.99f, 3.14f
     };
     stream.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
     stream.seek(0ul);
@@ -731,7 +766,7 @@ TEST(BinaryInputArchiveTest, AttachUserData) {
 }
 
 TEST(BinaryInputArchiveTest, LoadVersionedType) {
-    unsigned char bytesv1[] = {0x00, 0x00, 0x04, 0xd2};  // 1234
+    unsigned char bytesv1[] = {0x00, 0x00, 0x04, 0xd2};              // 1234
     unsigned char bytesv2[] = {0x00, 0x00, 0x04, 0xd2, 0x00, 0xff};  // 1234, 255
 
     tersetests::FakeStream stream;

@@ -18,7 +18,6 @@ TEST(TestAlgorithm, ExtractTranslationMatrix) {
     }
 }
 
-
 TEST(TestAlgorithm, ExtractRotationMatrix) {
     using namespace tdm::ang_literals;
     tdm::frad3 r{1.5_frad, 0.6_frad, -0.2_frad};

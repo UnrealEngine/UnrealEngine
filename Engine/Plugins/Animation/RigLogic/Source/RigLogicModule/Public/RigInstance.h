@@ -36,14 +36,14 @@ public:
 	UE_API uint16 GetGUIControlCount() const;
 	UE_API float GetGUIControl(uint16 Index) const;
 	UE_API void SetGUIControl(uint16 Index, float Value);
+	UE_API TArrayView<float> GetGUIControlValues();
 	UE_API TArrayView<const float> GetGUIControlValues() const;
-	UE_API void SetGUIControlValues(const float* Values);
 
 	UE_API uint16 GetRawControlCount() const;
 	UE_API float GetRawControl(uint16 Index) const;
 	UE_API void SetRawControl(uint16 Index, float Value);
+	UE_API TArrayView<float> GetRawControlValues();
 	UE_API TArrayView<const float> GetRawControlValues() const;
-	UE_API void SetRawControlValues(const float* Values);
 
 	UE_API uint16 GetPSDControlCount() const;
 	UE_API float GetPSDControl(uint16 Index) const;
@@ -53,9 +53,11 @@ public:
 	UE_API float GetMLControl(uint16 Index) const;
 	UE_API TArrayView<const float> GetMLControlValues() const;
 
-	UE_API uint16 GetNeuralNetworkCount() const;
-	UE_API float GetNeuralNetworkMask(uint16 NeuralNetIndex) const;
-	UE_API void SetNeuralNetworkMask(uint16 NeuralNetIndex, float Value);
+	UE_API uint16 GetMLTypeCount() const;
+	UE_API uint16 GetMLOperationSetCount(uint16 MLTypeIndex) const;
+	UE_API uint16 GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const;
+	UE_API TArrayView<float> GetMLMaskValues();
+	UE_API TArrayView<const float> GetMLMaskValues() const;
 
 	UE_API uint16 GetRBFControlCount() const;
 	UE_API float GetRBFControl(uint16 Index) const;

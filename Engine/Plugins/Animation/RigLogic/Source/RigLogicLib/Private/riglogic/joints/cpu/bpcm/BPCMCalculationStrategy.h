@@ -49,8 +49,7 @@ static FORCE_INLINE void processBlocks8x1(const std::uint16_t* inputIndicesEndAl
                                           const T* values,
                                           TFVec& sum1,
                                           TFVec& sum2) {
-    for (const std::uint16_t* inputIndices = inputIndicesEndAlignedTo4;
-         inputIndices < inputIndicesEnd;
+    for (const std::uint16_t* inputIndices = inputIndicesEndAlignedTo4; inputIndices < inputIndicesEnd;
          ++inputIndices, values += (2ul * TFVec::size())) {
         const TFVec inputVec{inputs[*inputIndices]};
         const TFVec blk1 = TFVec::fromAlignedSource(values);
@@ -100,8 +99,7 @@ static FORCE_INLINE void processBlocks8x4(const std::uint16_t* inputIndicesStart
     TFVec sum6{};
     TFVec sum7{};
     TFVec sum8{};
-    for (const std::uint16_t* inputIndices = inputIndicesStart;
-         inputIndices < inputIndicesEndAlignedTo4;
+    for (const std::uint16_t* inputIndices = inputIndicesStart; inputIndices < inputIndicesEndAlignedTo4;
          inputIndices += 4ul, values += (8ul * TFVec::size())) {
         const TFVec inputVec1{inputs[inputIndices[0]]};
         const TFVec inputVec2{inputs[inputIndices[1]]};
@@ -170,8 +168,7 @@ static FORCE_INLINE void processBlocks4x1(const std::uint16_t* inputIndicesEndAl
                                           ConstArrayView<float> inputs,
                                           const T* values,
                                           TFVec& sum1) {
-    for (const std::uint16_t* inputIndices = inputIndicesEndAlignedTo8;
-         inputIndices < inputIndicesEnd;
+    for (const std::uint16_t* inputIndices = inputIndicesEndAlignedTo8; inputIndices < inputIndicesEnd;
          ++inputIndices, values += TFVec::size()) {
         const TFVec inputVec{inputs[*inputIndices]};
         const TFVec blk = TFVec::fromAlignedSource(values);
@@ -222,8 +219,7 @@ static FORCE_INLINE void processBlocks4x8(const std::uint16_t* inputIndicesStart
     TFVec sum6{};
     TFVec sum7{};
     TFVec sum8{};
-    for (const std::uint16_t* inputIndices = inputIndicesStart;
-         inputIndices < inputIndicesEndAlignedTo8;
+    for (const std::uint16_t* inputIndices = inputIndicesStart; inputIndices < inputIndicesEndAlignedTo8;
          inputIndices += 8ul, values += (TFVec::size() * 8ul)) {
         const TFVec inputVec1{inputs[inputIndices[0]]};
         const TFVec inputVec2{inputs[inputIndices[1]]};
@@ -268,9 +264,11 @@ static FORCE_INLINE void processBlocks4x8(const std::uint16_t* inputIndicesStart
  * Orchestrate the execution of the needed block processors for a given joint group
  */
 template<typename TFVec, typename T>
-static FORCE_INLINE void processJointGroupBlock4(const JointGroupView<T>& jointGroup, ConstArrayView<float> inputs,
-                                                 ArrayView<float> outputs, std::uint16_t lod) {
-    const T* values = jointGroup.values;
+static FORCE_INLINE void processJointGroupBlock4(const JointGroupView& jointGroup,
+                                                 ConstArrayView<float> inputs,
+                                                 ArrayView<float> outputs,
+                                                 std::uint16_t lod) {
+    const T* values = static_cast<const T*>(jointGroup.values);
     const LODRegion& lodRegion = jointGroup.lods[lod];
     const std::uint16_t* const inputIndices = jointGroup.inputIndices;
     const std::uint16_t* const inputIndicesEnd = inputIndices + lodRegion.inputLODs.size;
@@ -278,16 +276,23 @@ static FORCE_INLINE void processJointGroupBlock4(const JointGroupView<T>& jointG
     const std::uint16_t* const inputIndicesEndAlignedTo8 = inputIndices + lodRegion.inputLODs.sizeAlignedTo8;
     const std::uint16_t* outputIndices = jointGroup.outputIndices;
     const std::uint16_t* const outputIndicesEnd = outputIndices + lodRegion.outputLODs.size;
-    const std::uint16_t* const outputIndicesEndPaddedToLastFullBlock = outputIndices + lodRegion.outputLODs.sizePaddedToLastFullBlock;
-    const std::uint16_t* const outputIndicesEndPaddedToSecondLastFullBlock = outputIndices + lodRegion.outputLODs.sizePaddedToSecondLastFullBlock;
+    const std::uint16_t* const outputIndicesEndPaddedToLastFullBlock =
+        outputIndices + lodRegion.outputLODs.sizePaddedToLastFullBlock;
+    const std::uint16_t* const outputIndicesEndPaddedToSecondLastFullBlock =
+        outputIndices + lodRegion.outputLODs.sizePaddedToSecondLastFullBlock;
     constexpr std::size_t halfBlockHeight = TFVec::size();
     constexpr std::size_t fullBlockHeight = 2ul * TFVec::size();
     const std::size_t halfBlockSize = jointGroup.colCount * halfBlockHeight;
     const std::size_t fullBlockSize = jointGroup.colCount * fullBlockHeight;
     // Process portion of matrix that's partitionable into 8x4 blocks
-    for (; outputIndices < outputIndicesEndPaddedToSecondLastFullBlock; outputIndices += fullBlockHeight, values += fullBlockSize) {
+    for (; outputIndices < outputIndicesEndPaddedToSecondLastFullBlock;
+         outputIndices += fullBlockHeight, values += fullBlockSize) {
         alignas(TFVec::alignment()) float outbuf[fullBlockHeight];
-        processBlocks8x4<TFVec>(inputIndices, inputIndicesEndAlignedTo4, inputIndicesEnd, inputs, values,
+        processBlocks8x4<TFVec>(inputIndices,
+                                inputIndicesEndAlignedTo4,
+                                inputIndicesEnd,
+                                inputs,
+                                values,
                                 static_cast<float*>(outbuf));
         for (std::size_t i = 0ul; i < fullBlockHeight; ++i) {
             outputs[outputIndices[i]] = outbuf[i];
@@ -297,48 +302,53 @@ static FORCE_INLINE void processJointGroupBlock4(const JointGroupView<T>& jointG
     // the output values need to be masked-off because of LODs
     for (; outputIndices < outputIndicesEndPaddedToLastFullBlock; outputIndices += fullBlockHeight, values += fullBlockSize) {
         alignas(TFVec::alignment()) float outbuf[fullBlockHeight];
-        processBlocks8x4<TFVec>(inputIndices, inputIndicesEndAlignedTo4, inputIndicesEnd, inputs, values,
+        processBlocks8x4<TFVec>(inputIndices,
+                                inputIndicesEndAlignedTo4,
+                                inputIndicesEnd,
+                                inputs,
+                                values,
                                 static_cast<float*>(outbuf));
         // Ignore results that came from rows after the last LOD row
         for (std::size_t i = 0ul; i < (lodRegion.outputLODs.size % fullBlockHeight); ++i) {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
             outputs[outputIndices[i]] = outbuf[i];
         }
     }
     // Process vertical remainder portion of matrix that's partitionable into 4x8 blocks
     for (; outputIndices < outputIndicesEnd; outputIndices += halfBlockHeight, values += halfBlockSize) {
         alignas(TFVec::alignment()) float outbuf[halfBlockHeight];
-        processBlocks4x8<TFVec>(inputIndices, inputIndicesEndAlignedTo8, inputIndicesEnd, inputs, values,
+        processBlocks4x8<TFVec>(inputIndices,
+                                inputIndicesEndAlignedTo8,
+                                inputIndicesEnd,
+                                inputs,
+                                values,
                                 static_cast<float*>(outbuf));
         // Ignore results that came from rows after the last LOD row
         auto maskOffStart = static_cast<std::size_t>(outputIndicesEnd - outputIndices);
         for (std::size_t i = 0; i < maskOffStart; ++i) {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
             outputs[outputIndices[i]] = outbuf[i];
         }
     }
 }
 
-template<typename T>
 struct JointGroupLinearCalculationStrategy {
-    virtual ~JointGroupLinearCalculationStrategy() = default;
+    virtual ~JointGroupLinearCalculationStrategy();
 
-    virtual void calculate(const JointGroupView<T>& jointGroup,
+    virtual void calculate(const JointGroupView& jointGroup,
                            ConstArrayView<float> inputs,
                            ArrayView<float> outputs,
                            std::uint16_t lod) const = 0;
-
 };
 
 template<typename T, typename TFVec, class TRotationAdapter>
-struct VectorizedJointGroupLinearCalculationStrategy : public JointGroupLinearCalculationStrategy<T> {
+struct VectorizedJointGroupLinearCalculationStrategy : public JointGroupLinearCalculationStrategy {
 
-    void calculate(const JointGroupView<T>& jointGroup, ConstArrayView<float> inputs, ArrayView<float> outputs,
+    void calculate(const JointGroupView& jointGroup,
+                   ConstArrayView<float> inputs,
+                   ArrayView<float> outputs,
                    std::uint16_t lod) const override {
-        processJointGroupBlock4<TFVec>(jointGroup, inputs, outputs, lod);
-        TRotationAdapter::adapt(jointGroup, outputs, lod);
+        processJointGroupBlock4<TFVec, T>(jointGroup, inputs, outputs, lod);
+        TRotationAdapter::forward(jointGroup, outputs, lod);
     }
-
 };
 
 }  // namespace bpcm

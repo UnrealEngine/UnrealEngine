@@ -21,35 +21,34 @@ namespace av {
 
 template<typename T>
 class TestArrayView : public ::testing::Test {
-    public:
-        template<std::size_t size>
-        std::array<T, size> initArray() {
-            std::array<T, size> array{{}};
-            for (std::size_t i = 0; i < array.size(); ++i) {
-                array.at(i) = static_cast<T>(i);
-            }
-            return array;
+public:
+    template<std::size_t size>
+    std::array<T, size> initArray() {
+        std::array<T, size> array{{}};
+        for (std::size_t i = 0; i < array.size(); ++i) {
+            array.at(i) = static_cast<T>(i);
         }
+        return array;
+    }
 
-        template<std::size_t size>
-        void initArray(T* ptr) {
-            for (std::size_t i = 0; i < size; ++i) {
-                *(ptr + i) = static_cast<T>(i);
-            }
+    template<std::size_t size>
+    void initArray(T* ptr) {
+        for (std::size_t i = 0; i < size; ++i) {
+            *(ptr + i) = static_cast<T>(i);
         }
+    }
 
-        template<std::size_t size>
-        std::vector<T> initVector() {
-            std::array<T, size> array = initArray<size>();
-            return std::vector<T>(array.begin(), array.end());
-        }
+    template<std::size_t size>
+    std::vector<T> initVector() {
+        std::array<T, size> array = initArray<size>();
+        return std::vector<T>(array.begin(), array.end());
+    }
 
-        template<typename U>
-        bool equal(const ArrayView<U>& arr, T* ptr, const std::size_t size) {
-            assert(nullptr != ptr);
-            return (arr == std::vector<T>(ptr, ptr + size));
-        }
-
+    template<typename U>
+    bool equal(const ArrayView<U>& arr, T* ptr, const std::size_t size) {
+        assert(nullptr != ptr);
+        return (arr == std::vector<T>(ptr, ptr + size));
+    }
 };
 
 template<>

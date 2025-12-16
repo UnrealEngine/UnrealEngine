@@ -8,6 +8,7 @@
 #include "RigLogicModule.h"
 #include "Stats/Stats.h"
 #include "Stats/StatsHierarchical.h"
+#include "Runtime/Core/Public/Async/ParallelFor.h"
 
 #include "riglogic/RigLogic.h"
 
@@ -19,7 +20,7 @@ DEFINE_STAT(STAT_RigLogic_CalculationType);
 DEFINE_STAT(STAT_RigLogic_FloatingPointType);
 DEFINE_STAT(STAT_RigLogic_LOD);
 DEFINE_STAT(STAT_RigLogic_RBFSolverCount);
-DEFINE_STAT(STAT_RigLogic_NeuralNetworkCount);
+DEFINE_STAT(STAT_RigLogic_MLOperationCount);
 DEFINE_STAT(STAT_RigLogic_PSDCount);
 DEFINE_STAT(STAT_RigLogic_JointCount);
 DEFINE_STAT(STAT_RigLogic_JointDeltaValueCount);
@@ -29,7 +30,7 @@ DEFINE_STAT(STAT_RigLogic_MapGUIToRawControlsTime);
 DEFINE_STAT(STAT_RigLogic_MapRawToGUIControlsTime);
 DEFINE_STAT(STAT_RigLogic_CalculateRBFControlsTime);
 DEFINE_STAT(STAT_RigLogic_CalculateMLControlsTime);
-DEFINE_STAT(STAT_RigLogic_CalculateControlsTime);
+DEFINE_STAT(STAT_RigLogic_CalculatePSDControlsTime);
 DEFINE_STAT(STAT_RigLogic_CalculateJointsTime);
 DEFINE_STAT(STAT_RigLogic_CalculateBlendShapesTime);
 DEFINE_STAT(STAT_RigLogic_CalculateAnimatedMapsTime);
@@ -100,31 +101,31 @@ uint16 FRigLogic::GetLODCount() const
 	return RigLogic->getLODCount();
 }
 
-TArrayView<const uint16> FRigLogic::GetRBFSolverIndicesForLOD(uint16_t LOD) const
+TArrayView<const uint16> FRigLogic::GetRBFSolverIndicesForLOD(uint16 LOD) const
 {
 	rl4::ConstArrayView<uint16> Indices = RigLogic->getRBFSolverIndicesForLOD(LOD);
 	return TArrayView<const uint16>{Indices.data(), static_cast<int32>(Indices.size())};
 }
 
-TArrayView<const uint32> FRigLogic::GetNeuralNetworkIndicesForLOD(uint16_t LOD) const
+TArrayView<const uint16> FRigLogic::GetMLOperationIndicesForLOD(uint16 LOD, uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
 {
-	rl4::ConstArrayView<uint32> Indices = RigLogic->getNeuralNetworkIndicesForLOD(LOD);
-	return TArrayView<const uint32>{Indices.data(), static_cast<int32>(Indices.size())};
+	rl4::ConstArrayView<uint16> Indices = RigLogic->getMLOperationIndicesForLOD(LOD, MLTypeIndex, MLOperationSetIndex);
+	return TArrayView<const uint16>{Indices.data(), static_cast<int32>(Indices.size())};
 }
 
-TArrayView<const uint16> FRigLogic::GetBlendShapeChannelIndicesForLOD(uint16_t LOD) const
+TArrayView<const uint16> FRigLogic::GetBlendShapeChannelIndicesForLOD(uint16 LOD) const
 {
 	rl4::ConstArrayView<uint16> Indices = RigLogic->getBlendShapeChannelIndicesForLOD(LOD);
 	return TArrayView<const uint16>{Indices.data(), static_cast<int32>(Indices.size())};
 }
 
-TArrayView<const uint16> FRigLogic::GetAnimatedMapIndicesForLOD(uint16_t LOD) const
+TArrayView<const uint16> FRigLogic::GetAnimatedMapIndicesForLOD(uint16 LOD) const
 {
 	rl4::ConstArrayView<uint16> Indices = RigLogic->getAnimatedMapIndicesForLOD(LOD);
 	return TArrayView<const uint16>{Indices.data(), static_cast<int32>(Indices.size())};
 }
 
-TArrayView<const uint16> FRigLogic::GetJointIndicesForLOD(uint16_t LOD) const
+TArrayView<const uint16> FRigLogic::GetJointIndicesForLOD(uint16 LOD) const
 {
 	rl4::ConstArrayView<uint16> Indices = RigLogic->getJointIndicesForLOD(LOD);
 	return TArrayView<const uint16>{Indices.data(), static_cast<int32>(Indices.size())};
@@ -147,11 +148,6 @@ uint16 FRigLogic::GetJointGroupCount() const
 	return RigLogic->getJointGroupCount();
 }
 
-uint16 FRigLogic::GetNeuralNetworkCount() const
-{
-	return RigLogic->getNeuralNetworkCount();
-}
-
 uint16 FRigLogic::GetRBFSolverCount() const
 {
 	return RigLogic->getRBFSolverCount();
@@ -167,10 +163,19 @@ uint16 FRigLogic::GetMeshRegionCount(uint16 MeshIndex) const
 	return RigLogic->getMeshRegionCount(MeshIndex);
 }
 
-TArrayView<const uint16> FRigLogic::GetNeuralNetworkIndices(uint16 MeshIndex, uint16 RegionIndex) const
+uint16 FRigLogic::GetMLTypeCount() const
 {
-	rl4::ConstArrayView<uint16> Indices = RigLogic->getNeuralNetworkIndices(MeshIndex, RegionIndex);
-	return TArrayView<const uint16>{Indices.data(), static_cast<int32>(Indices.size())};
+	return RigLogic->getMLTypeCount();
+}
+
+uint16 FRigLogic::GetMLOperationSetCount(uint16 MLTypeIndex) const
+{
+	return RigLogic->getMLOperationSetCount(MLTypeIndex);
+}
+
+uint16 FRigLogic::GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+{
+	return RigLogic->getMLOperationCount(MLTypeIndex, MLOperationSetIndex);
 }
 
 void FRigLogic::MapGUIToRawControls(FRigInstance* Instance) const
@@ -198,43 +203,43 @@ void FRigLogic::MapRawToGUIControls(FRigInstance* Instance) const
 	RigLogic->mapRawToGUIControls(Instance->Unwrap());
 }
 
-void FRigLogic::CalculateControls(FRigInstance* Instance) const
-{
-#if STATS
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateControlsTime);
-#endif  // STATS
-#if CPUPROFILERTRACE_ENABLED
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateControls");
-#endif  // CPUPROFILERTRACE_ENABLED
-
-	RigLogic->calculateControls(Instance->Unwrap());
-}
-
-void FRigLogic::CalculateMachineLearnedBehaviorControls(FRigInstance* Instance) const
+void FRigLogic::CalculateMLControls(FRigInstance* Instance) const
 {
 #if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateMLControlsTime);
 #endif  // STATS
 #if CPUPROFILERTRACE_ENABLED
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateMachineLearnedBehaviorControls");
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateMLControls");
 #endif  // CPUPROFILERTRACE_ENABLED
 
-	RigLogic->calculateMachineLearnedBehaviorControls(Instance->Unwrap());
+	const uint16 MLTypeCount = RigLogic->getMLTypeCount();
+	const uint16 LOD = Instance->GetLOD();
+	for (uint16 MLTypeIndex = {}; MLTypeIndex < MLTypeCount; ++MLTypeIndex)
+	{
+		const uint16 MLOperationSetCount = RigLogic->getMLOperationSetCount(MLTypeIndex);
+		for (uint16 MLOperationSetIndex = {}; MLOperationSetIndex < MLOperationSetCount; ++MLOperationSetIndex)
+		{
+			rl4::ConstArrayView<uint16> MLOperationIndices = RigLogic->getMLOperationIndicesForLOD(LOD, MLTypeIndex, MLOperationSetIndex);
+			ParallelFor(MLOperationIndices.size(), [this, Instance, MLTypeIndex, MLOperationSetIndex, MLOperationIndices](int32 i)
+			{
+				RigLogic->calculateMLControls(Instance->Unwrap(), MLTypeIndex, MLOperationSetIndex, MLOperationIndices[i]);
+			});
+		}
+	}
 }
 
-void FRigLogic::CalculateMachineLearnedBehaviorControls(FRigInstance* Instance, uint16 NeuralNetIndex) const
+void FRigLogic::CalculateMLControls(FRigInstance* Instance, uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
 {
 #if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculateMLControlsTime);
 #endif  // STATS
 #if CPUPROFILERTRACE_ENABLED
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateMachineLearnedBehaviorControls");
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculateMLControls");
 #endif  // CPUPROFILERTRACE_ENABLED
 
-	RigLogic->calculateMachineLearnedBehaviorControls(Instance->Unwrap(), NeuralNetIndex);
+	RigLogic->calculateMLControls(Instance->Unwrap(), MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
 }
 
 void FRigLogic::CalculateRBFControls(FRigInstance* Instance) const
@@ -261,6 +266,19 @@ void FRigLogic::CalculateRBFControls(FRigInstance* Instance, uint16 SolverIndex)
 #endif  // CPUPROFILERTRACE_ENABLED
 
 	RigLogic->calculateRBFControls(Instance->Unwrap(), SolverIndex);
+}
+
+void FRigLogic::CalculatePSDControls(FRigInstance* Instance) const
+{
+#if STATS
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	SCOPE_CYCLE_COUNTER(STAT_RigLogic_CalculatePSDControlsTime);
+#endif  // STATS
+#if CPUPROFILERTRACE_ENABLED
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FRigLogic::CalculatePSDControls");
+#endif  // CPUPROFILERTRACE_ENABLED
+
+	RigLogic->calculatePSDControls(Instance->Unwrap());
 }
 
 void FRigLogic::CalculateJoints(FRigInstance* Instance) const
@@ -337,7 +355,7 @@ void FRigLogic::CollectCalculationStats(FRigInstance* Instance) const
 	SET_DWORD_STAT(STAT_RigLogic_FloatingPointType, Stats.floatingPointType);
 	SET_DWORD_STAT(STAT_RigLogic_LOD, Instance->GetLOD());
 	SET_DWORD_STAT(STAT_RigLogic_RBFSolverCount, Stats.rbfSolverCount);
-	SET_DWORD_STAT(STAT_RigLogic_NeuralNetworkCount, Stats.neuralNetworkCount);
+	SET_DWORD_STAT(STAT_RigLogic_MLOperationCount, Stats.mlOperationCount);
 	SET_DWORD_STAT(STAT_RigLogic_PSDCount, Stats.psdCount);
 	SET_DWORD_STAT(STAT_RigLogic_JointCount, Stats.jointCount);
 	SET_DWORD_STAT(STAT_RigLogic_JointDeltaValueCount, Stats.jointDeltaValueCount);

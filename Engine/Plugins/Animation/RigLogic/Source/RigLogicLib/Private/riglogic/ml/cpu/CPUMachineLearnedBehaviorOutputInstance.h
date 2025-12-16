@@ -21,21 +21,22 @@ namespace ml {
 namespace cpu {
 
 class OutputInstance : public MachineLearnedBehaviorOutputInstance {
-    public:
-        using Factory = std::function<Pointer(ConstArrayView<std::uint32_t>, MemoryResource*)>;
+public:
+    using Factory = std::function<Pointer(const Vector<Matrix<std::uint16_t>>&, std::uint32_t, MemoryResource*)>;
 
-    public:
-        OutputInstance(ConstArrayView<std::uint32_t> maxLayerOutputCounts, MemoryResource* memRes);
-        ArrayView<float> getOutputBuffer1(std::uint32_t neuralNetIndex);
-        ArrayView<float> getOutputBuffer2(std::uint32_t neuralNetIndex);
-        ArrayView<float> getMaskBuffer() override;
-        ConstArrayView<float> getMaskBuffer() const override;
+public:
+    OutputInstance(const Vector<Matrix<std::uint16_t>>& bufferSizes, std::uint32_t meshRegionCount, MemoryResource* memRes);
+    ArrayView<float> getMaskBuffer() override;
+    ConstArrayView<float> getMaskBuffer() const override;
+    ArrayView<float> getOutputBuffer(std::uint16_t mlTypeIndex,
+                                     std::uint16_t mlOperationSetIndex,
+                                     std::uint16_t mlOperationIndex);
+    std::uint16_t getMLOperationSetCount(std::uint16_t mlTypeIndex) const override;
+    std::uint16_t getMLOperationCount(std::uint16_t mlTypeIndex, std::uint16_t mlOperationSetIndex) const override;
 
-    private:
-        Vector<AlignedVector<float> > outputBuffer1;
-        Vector<AlignedVector<float> > outputBuffer2;
-        Vector<float> maskBuffer;
-
+private:
+    Vector<Matrix<AlignedVector<float>>> outputBuffers;
+    Vector<float> maskBuffer;
 };
 
 }  // namespace cpu

@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "genesplicer/types/Aliases.h"
 #include "genesplicer/system/SIMD.h"
+#include "genesplicer/types/Aliases.h"
 
 #include <pma/PolyAllocator.h>
 #include <pma/TypeDefs.h>
@@ -12,9 +12,9 @@
 #include <pma/utils/ManagedInstance.h>
 #include <status/Provider.h>
 #include <tdm/TDM.h>
+#include <terse/types/ArchiveOffset.h>
 #include <terse/types/Blob.h>
 #include <terse/types/DynArray.h>
-#include <terse/types/ArchiveOffset.h>
 
 namespace gs4 {
 
@@ -26,19 +26,19 @@ template<typename T>
 using AlignedAllocator = PolyAllocator<T, trimd::F256::alignment(), AlignedMemoryResource>;
 
 template<typename T>
-using AlignedVector = Vector<T, AlignedAllocator<T> >;
+using AlignedVector = Vector<T, AlignedAllocator<T>>;
 
 template<typename T>
-using Blob = terse::Blob<T, PolyAllocator<T> >;
+using Blob = terse::Blob<T, PolyAllocator<T>>;
 
 template<typename T>
-using DynArray = terse::DynArray<T, PolyAllocator<T> >;
+using DynArray = terse::DynArray<T, PolyAllocator<T>>;
 
 template<typename T>
-using AlignedDynArray = terse::DynArray<T, AlignedAllocator<T> >;
+using AlignedDynArray = terse::DynArray<T, AlignedAllocator<T>>;
 
 template<typename T>
-using AlignedMatrix = Vector<AlignedVector<T> >;
+using AlignedMatrix = Vector<AlignedVector<T>>;
 
 static constexpr auto cFalse = static_cast<char>(0);
 static constexpr auto cTrue = static_cast<char>(1);

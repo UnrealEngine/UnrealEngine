@@ -823,6 +823,73 @@ public:
 		return {};
 	}
 
+	// IMachineLearnedBehaviorExtReader methods
+
+	uint16 GetMLTypeCount() const
+	{
+		return {};
+	}
+
+	uint16 GetMLOperationSetCount(uint16 MLTypeIndex) const
+	{
+		return {};
+	}
+
+	uint16 GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+	{
+		return {};
+	}
+
+	EMachineLearnedBehaviorOperationType GetMLOperationType(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+	{
+		return {};
+	}
+
+	TArrayView<const uint32> GetMLOperationParameters(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+	{
+		return {};
+	}
+
+	TArrayView<const uint16> GetMLOperationDependencyOperationSetIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+	{
+		return {};
+	}
+
+	TArrayView<const uint16> GetMLOperationDependencyOperationIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+	{
+		return {};
+	}
+
+	uint16 GetMLOperationIndexListCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+	{
+		return {};
+	}
+
+	TArrayView<const uint16> GetMLOperationIndicesForLOD(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 LOD) const
+	{
+		return {};
+	}
+
+	TArrayView<const uint16> GetMLJointsInputIndices() const
+	{
+		return {};
+	}
+
+	TArrayView<const uint16> GetMLJointsOutputIndices() const
+	{
+		return {};
+	}
+
+	TArrayView<const uint16> GetMLJointsParameterKeys() const
+	{
+		return {};
+	}
+
+	TArrayView<const uint16> GetMLJointsParameterValues() const
+	{
+		return {};
+	}
+
 	uint16 LODCount;
 
 	TArray<FString> rawControls;

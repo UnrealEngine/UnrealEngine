@@ -10,23 +10,23 @@ namespace rl4 {
 
 class Controls;
 class JointBehaviorFilter;
-struct RigMetrics;
+struct RigMetadata;
 
 class JointsBuilder {
-    public:
-        using Pointer = UniqueInstance<JointsBuilder>::PointerType;
+public:
+    using Pointer = UniqueInstance<JointsBuilder>::PointerType;
 
-    public:
-        virtual ~JointsBuilder();
+public:
+    virtual ~JointsBuilder();
 
-        static Pointer create(const Configuration& config, MemoryResource* memRes);
+    static Pointer create(const Configuration& config, RigMetadata* meta, MemoryResource* memRes);
 
-        virtual void computeStorageRequirements(const RigMetrics& source) = 0;
-        virtual void computeStorageRequirements(const JointBehaviorFilter& source) = 0;
-        virtual void allocateStorage(const JointBehaviorFilter& source) = 0;
-        virtual void fillStorage(const JointBehaviorFilter& source) = 0;
-        virtual void registerControls(Controls* controls) = 0;
-        virtual JointsEvaluator::Pointer build() = 0;
+    virtual void computeStorageRequirements() = 0;
+    virtual void computeStorageRequirements(const JointBehaviorFilter& source) = 0;
+    virtual void allocateStorage(const JointBehaviorFilter& source) = 0;
+    virtual void fillStorage(const JointBehaviorFilter& source) = 0;
+    virtual void registerControls(Controls* controls) = 0;
+    virtual JointsEvaluator::Pointer build() = 0;
 };
 
 }  // namespace rl4

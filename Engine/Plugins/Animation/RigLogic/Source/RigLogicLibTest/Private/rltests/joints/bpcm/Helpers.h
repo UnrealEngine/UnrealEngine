@@ -24,7 +24,6 @@ struct TStrategyTestParams {
     static constexpr std::uint16_t lod() {
         return LOD;
     }
-
 };
 
 template<rl4::CalculationType CalcType>
@@ -33,7 +32,6 @@ struct TCalculationType {
     static constexpr rl4::CalculationType get() {
         return CalcType;
     }
-
 };
 
 template<class TRotationAdapter>
@@ -48,11 +46,10 @@ struct BPCMRotationOutputTypeSelector<rl4::bpcm::NoopAdapter> {
     static constexpr rl4::RotationType rotation() {
         return rl4::RotationType::EulerAngles;
     }
-
 };
 
 template<typename T>
-struct BPCMRotationOutputTypeSelector<rl4::bpcm::EulerAnglesToQuaternions<T, tdm::rot_seq::xyz> > {
+struct BPCMRotationOutputTypeSelector<rl4::bpcm::EulerAnglesToQuaternions<T, tdm::rot_seq::xyz>> {
     static constexpr std::size_t value() {
         return 0ul;
     }
@@ -60,5 +57,4 @@ struct BPCMRotationOutputTypeSelector<rl4::bpcm::EulerAnglesToQuaternions<T, tdm
     static constexpr rl4::RotationType rotation() {
         return rl4::RotationType::Quaternions;
     }
-
 };

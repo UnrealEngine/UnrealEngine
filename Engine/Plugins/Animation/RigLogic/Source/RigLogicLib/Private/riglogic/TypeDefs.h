@@ -3,6 +3,7 @@
 #pragma once
 
 #include "riglogic/types/Aliases.h"
+#include "riglogic/utils/Macros.h"
 
 #include <pma/PolyAllocator.h>
 #include <pma/TypeDefs.h>
@@ -25,9 +26,9 @@ template<typename T>
 using AlignedAllocator = PolyAllocator<T, cacheLineAlignment, AlignedMemoryResource>;
 
 template<typename T>
-using AlignedVector = Vector<T, AlignedAllocator<T> >;
+using AlignedVector = Vector<T, AlignedAllocator<T>>;
 
 template<typename T>
-using AlignedMatrix = Vector<AlignedVector<T> >;
+using AlignedMatrix = Vector<AlignedVector<T>>;
 
 }  // namespace rl4

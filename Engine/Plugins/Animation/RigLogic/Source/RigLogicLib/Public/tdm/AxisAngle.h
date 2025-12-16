@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "tdm/Types.h"
 #include "tdm/Ang.h"
-#include "tdm/Mat.h"
 #include "tdm/Computations.h"
+#include "tdm/Mat.h"
 #include "tdm/Transforms.h"
+#include "tdm/Types.h"
 
 namespace tdm {
 
@@ -15,7 +15,9 @@ struct axis_angle {
     vec3<T> axis;
     rad<T> angle;
 
-    axis_angle(vec3<T> axis_, rad<T> angle_) : axis{axis_}, angle{angle_} {
+    axis_angle(vec3<T> axis_, rad<T> angle_) :
+        axis{axis_},
+        angle{angle_} {
     }
 
     axis_angle(rad<T> x, rad<T> y, rad<T> z, handedness h = handedness::right) {
@@ -27,10 +29,9 @@ struct axis_angle {
         axis[2] = factor * (m(1, 0) - m(0, 1));
     }
 
-    axis_angle(const rad3<T>& angles, handedness h = handedness::right) : axis_angle{angles[0], angles[1], angles[2], h} {
+    axis_angle(const rad3<T>& angles, handedness h = handedness::right) :
+        axis_angle{angles[0], angles[1], angles[2], h} {
     }
-
 };
-
 
 }  // namespace tdm

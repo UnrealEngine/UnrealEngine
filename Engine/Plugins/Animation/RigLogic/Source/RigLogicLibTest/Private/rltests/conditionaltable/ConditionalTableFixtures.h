@@ -15,9 +15,7 @@
     #pragma warning(pop)
 #endif
 
-static const std::array<float, 9ul> conditionalTableInputs = {
-    0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f
-};
+static const std::array<float, 9ul> conditionalTableInputs = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.8f, 0.9f};
 
 struct ConditionalTableFactory {
 
@@ -31,5 +29,4 @@ struct ConditionalTableFactory {
     static rl4::ConditionalTable withSingleIODefaults(rl4::MemoryResource* memRes);
     static rl4::ConditionalTable withMultipleIODefaults(rl4::MemoryResource* memRes);
     static rl4::ConditionalTable withInterleavedIO(rl4::MemoryResource* memRes);
-
 };

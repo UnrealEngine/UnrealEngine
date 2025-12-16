@@ -2,8 +2,8 @@
 
 #include "dna/Writer.h"
 
-#include "dna/Reader.h"
 #include "dna/DataLayerBitmask.h"
+#include "dna/Reader.h"
 #include "dna/TypeDefs.h"
 #include "dna/types/Vector3.h"
 
@@ -35,6 +35,7 @@ MachineLearnedBehaviorWriter::~MachineLearnedBehaviorWriter() = default;
 RBFBehaviorWriter::~RBFBehaviorWriter() = default;
 TwistSwingBehaviorWriter::~TwistSwingBehaviorWriter() = default;
 JointBehaviorMetadataWriter::~JointBehaviorMetadataWriter() = default;
+MachineLearnedBehaviorExtWriter::~MachineLearnedBehaviorExtWriter() = default;
 Writer::~Writer() = default;
 
 template<typename TVector, typename TGetter>
@@ -47,12 +48,12 @@ static TVector collect_n(std::size_t count, TGetter getter, MemoryResource* memR
     return retval;
 }
 
-static void copyHeader(const HeaderReader* source, HeaderWriter* destination, MemoryResource*  /*unused*/) {
+static void copyHeader(const HeaderReader* source, HeaderWriter* destination, MemoryResource* /*unused*/) {
     destination->setFileFormatGeneration(source->getFileFormatGeneration());
     destination->setFileFormatVersion(source->getFileFormatVersion());
 }
 
-static void copyDescriptor(const DescriptorReader* source, DescriptorWriter* destination, MemoryResource*  /*unused*/) {
+static void copyDescriptor(const DescriptorReader* source, DescriptorWriter* destination, MemoryResource* /*unused*/) {
     destination->setName(source->getName());
     destination->setArchetype(source->getArchetype());
     destination->setGender(source->getGender());
@@ -86,8 +87,8 @@ static std::pair<bool, std::uint16_t> findIndices(const Matrix<std::uint16_t>& s
 }
 
 using IndicesGetter = std::function<ConstArrayView<std::uint16_t>(std::uint16_t)>;
-using IndicesSetter = std::function<void (std::uint16_t, const std::uint16_t*, std::uint16_t)>;
-using LODMappingSetter = std::function<void (std::uint16_t, std::uint16_t)>;
+using IndicesSetter = std::function<void(std::uint16_t, const std::uint16_t*, std::uint16_t)>;
+using LODMappingSetter = std::function<void(std::uint16_t, std::uint16_t)>;
 
 static void copyLODIndices(IndicesGetter getIndices,
                            IndicesSetter setIndices,
@@ -157,30 +158,26 @@ static void copyDefinition(const DefinitionReader* source, DefinitionWriter* des
     }
 
     using namespace std::placeholders;
-    copyLODIndices(
-        std::bind(&DefinitionReader::getJointIndicesForLOD, source, _1),
-        std::bind(&DefinitionWriter::setJointIndices, destination, _1, _2, _3),
-        std::bind(&DefinitionWriter::setLODJointMapping, destination, _1, _2),
-        lodCount,
-        memRes);
-    copyLODIndices(
-        std::bind(&DefinitionReader::getBlendShapeChannelIndicesForLOD, source, _1),
-        std::bind(&DefinitionWriter::setBlendShapeChannelIndices, destination, _1, _2, _3),
-        std::bind(&DefinitionWriter::setLODBlendShapeChannelMapping, destination, _1, _2),
-        lodCount,
-        memRes);
-    copyLODIndices(
-        std::bind(&DefinitionReader::getAnimatedMapIndicesForLOD, source, _1),
-        std::bind(&DefinitionWriter::setAnimatedMapIndices, destination, _1, _2, _3),
-        std::bind(&DefinitionWriter::setLODAnimatedMapMapping, destination, _1, _2),
-        lodCount,
-        memRes);
-    copyLODIndices(
-        std::bind(&DefinitionReader::getMeshIndicesForLOD, source, _1),
-        std::bind(&DefinitionWriter::setMeshIndices, destination, _1, _2, _3),
-        std::bind(&DefinitionWriter::setLODMeshMapping, destination, _1, _2),
-        lodCount,
-        memRes);
+    copyLODIndices(std::bind(&DefinitionReader::getJointIndicesForLOD, source, _1),
+                   std::bind(&DefinitionWriter::setJointIndices, destination, _1, _2, _3),
+                   std::bind(&DefinitionWriter::setLODJointMapping, destination, _1, _2),
+                   lodCount,
+                   memRes);
+    copyLODIndices(std::bind(&DefinitionReader::getBlendShapeChannelIndicesForLOD, source, _1),
+                   std::bind(&DefinitionWriter::setBlendShapeChannelIndices, destination, _1, _2, _3),
+                   std::bind(&DefinitionWriter::setLODBlendShapeChannelMapping, destination, _1, _2),
+                   lodCount,
+                   memRes);
+    copyLODIndices(std::bind(&DefinitionReader::getAnimatedMapIndicesForLOD, source, _1),
+                   std::bind(&DefinitionWriter::setAnimatedMapIndices, destination, _1, _2, _3),
+                   std::bind(&DefinitionWriter::setLODAnimatedMapMapping, destination, _1, _2),
+                   lodCount,
+                   memRes);
+    copyLODIndices(std::bind(&DefinitionReader::getMeshIndicesForLOD, source, _1),
+                   std::bind(&DefinitionWriter::setMeshIndices, destination, _1, _2, _3),
+                   std::bind(&DefinitionWriter::setLODMeshMapping, destination, _1, _2),
+                   lodCount,
+                   memRes);
 
     Vector<std::uint16_t> jointHierarchy{memRes};
     jointHierarchy.reserve(source->getJointCount());
@@ -196,18 +193,20 @@ static void copyDefinition(const DefinitionReader* source, DefinitionWriter* des
 
     auto jointCount = source->getJointCount();
 
-    auto translations = collect_n<Vector3Vector>(jointCount, [source](std::size_t index) {
-            return source->getNeutralJointTranslation(static_cast<std::uint16_t>(index));
-        }, memRes);
+    auto translations = collect_n<Vector3Vector>(
+        jointCount,
+        [source](std::size_t index) { return source->getNeutralJointTranslation(static_cast<std::uint16_t>(index)); },
+        memRes);
     destination->setNeutralJointTranslations(translations.data(), static_cast<std::uint16_t>(translations.size()));
 
-    auto rotations = collect_n<Vector3Vector>(jointCount, [source](std::size_t index) {
-            return source->getNeutralJointRotation(static_cast<std::uint16_t>(index));
-        }, memRes);
+    auto rotations = collect_n<Vector3Vector>(
+        jointCount,
+        [source](std::size_t index) { return source->getNeutralJointRotation(static_cast<std::uint16_t>(index)); },
+        memRes);
     destination->setNeutralJointRotations(rotations.data(), static_cast<std::uint16_t>(rotations.size()));
 }
 
-static void copyBehavior(const BehaviorReader* source, BehaviorWriter* destination, MemoryResource*  /*unused*/) {
+static void copyBehavior(const BehaviorReader* source, BehaviorWriter* destination, MemoryResource* /*unused*/) {
     destination->clearJointGroups();
 
     auto guiToRawInputIndices = source->getGUIToRawInputIndices();
@@ -242,8 +241,7 @@ static void copyBehavior(const BehaviorReader* source, BehaviorWriter* destinati
     destination->setJointRowCount(source->getJointRowCount());
     destination->setJointColumnCount(source->getJointColumnCount());
 
-    for (std::uint16_t jointGroupIndexPlusOne = source->getJointGroupCount();
-         jointGroupIndexPlusOne > 0u;
+    for (std::uint16_t jointGroupIndexPlusOne = source->getJointGroupCount(); jointGroupIndexPlusOne > 0u;
          --jointGroupIndexPlusOne) {
         const auto jointGroupIndex = static_cast<std::uint16_t>(jointGroupIndexPlusOne - 1u);
 
@@ -251,19 +249,23 @@ static void copyBehavior(const BehaviorReader* source, BehaviorWriter* destinati
         destination->setJointGroupLODs(jointGroupIndex, jointGroupLODs.data(), static_cast<std::uint16_t>(jointGroupLODs.size()));
 
         auto jointGroupInputIndices = source->getJointGroupInputIndices(jointGroupIndex);
-        destination->setJointGroupInputIndices(jointGroupIndex, jointGroupInputIndices.data(),
+        destination->setJointGroupInputIndices(jointGroupIndex,
+                                               jointGroupInputIndices.data(),
                                                static_cast<std::uint16_t>(jointGroupInputIndices.size()));
 
         auto jointGroupOutputIndices = source->getJointGroupOutputIndices(jointGroupIndex);
-        destination->setJointGroupOutputIndices(jointGroupIndex, jointGroupOutputIndices.data(),
+        destination->setJointGroupOutputIndices(jointGroupIndex,
+                                                jointGroupOutputIndices.data(),
                                                 static_cast<std::uint16_t>(jointGroupOutputIndices.size()));
 
         auto jointGroupValues = source->getJointGroupValues(jointGroupIndex);
-        destination->setJointGroupValues(jointGroupIndex, jointGroupValues.data(),
+        destination->setJointGroupValues(jointGroupIndex,
+                                         jointGroupValues.data(),
                                          static_cast<std::uint32_t>(jointGroupValues.size()));
 
         auto jointGroupJointIndices = source->getJointGroupJointIndices(jointGroupIndex);
-        destination->setJointGroupJointIndices(jointGroupIndex, jointGroupJointIndices.data(),
+        destination->setJointGroupJointIndices(jointGroupIndex,
+                                               jointGroupJointIndices.data(),
                                                static_cast<std::uint16_t>(jointGroupJointIndices.size()));
     }
 
@@ -333,35 +335,49 @@ static void copyGeometry(const GeometryReader* source, GeometryWriter* destinati
     for (std::uint16_t meshIndexPlusOne = source->getMeshCount(); meshIndexPlusOne > 0u; --meshIndexPlusOne) {
         const auto meshIndex = static_cast<std::uint16_t>(meshIndexPlusOne - 1u);
         auto vertexCount = source->getVertexPositionCount(meshIndex);
-        auto positions = collect_n<Vector3Vector>(vertexCount, [source, meshIndex](std::size_t index) {
+        auto positions = collect_n<Vector3Vector>(
+            vertexCount,
+            [source, meshIndex](std::size_t index) {
                 return source->getVertexPosition(meshIndex, static_cast<std::uint32_t>(index));
-            }, memRes);
+            },
+            memRes);
         destination->setVertexPositions(meshIndex, positions.data(), static_cast<std::uint32_t>(positions.size()));
 
         auto textureCoordinateCount = source->getVertexTextureCoordinateCount(meshIndex);
-        auto textureCoordinates = collect_n<TextureCoordinateVector>(textureCoordinateCount,
-                                                                     [source, meshIndex](std::size_t index) {
+        auto textureCoordinates = collect_n<TextureCoordinateVector>(
+            textureCoordinateCount,
+            [source, meshIndex](std::size_t index) {
                 return source->getVertexTextureCoordinate(meshIndex, static_cast<std::uint32_t>(index));
-            }, memRes);
-        destination->setVertexTextureCoordinates(meshIndex, textureCoordinates.data(),
+            },
+            memRes);
+        destination->setVertexTextureCoordinates(meshIndex,
+                                                 textureCoordinates.data(),
                                                  static_cast<std::uint32_t>(textureCoordinates.size()));
 
         auto normalCount = source->getVertexNormalCount(meshIndex);
-        auto normals = collect_n<Vector3Vector>(normalCount, [source, meshIndex](std::size_t index) {
+        auto normals = collect_n<Vector3Vector>(
+            normalCount,
+            [source, meshIndex](std::size_t index) {
                 return source->getVertexNormal(meshIndex, static_cast<std::uint32_t>(index));
-            }, memRes);
+            },
+            memRes);
         destination->setVertexNormals(meshIndex, normals.data(), static_cast<std::uint32_t>(normals.size()));
 
         auto layoutCount = source->getVertexLayoutCount(meshIndex);
-        auto layouts = collect_n<VertexLayoutVector>(layoutCount, [source, meshIndex](std::size_t index) {
+        auto layouts = collect_n<VertexLayoutVector>(
+            layoutCount,
+            [source, meshIndex](std::size_t index) {
                 return source->getVertexLayout(meshIndex, static_cast<std::uint32_t>(index));
-            }, memRes);
+            },
+            memRes);
         destination->setVertexLayouts(meshIndex, layouts.data(), static_cast<std::uint32_t>(layouts.size()));
 
         for (std::uint32_t faceIndexPlusOne = source->getFaceCount(meshIndex); faceIndexPlusOne > 0u; --faceIndexPlusOne) {
             const auto faceIndex = faceIndexPlusOne - 1u;
             auto faceVertices = source->getFaceVertexLayoutIndices(meshIndex, faceIndex);
-            destination->setFaceVertexLayoutIndices(meshIndex, faceIndex, faceVertices.data(),
+            destination->setFaceVertexLayoutIndices(meshIndex,
+                                                    faceIndex,
+                                                    faceVertices.data(),
                                                     static_cast<std::uint32_t>(faceVertices.size()));
         }
 
@@ -371,11 +387,15 @@ static void copyGeometry(const GeometryReader* source, GeometryWriter* destinati
         for (std::uint32_t skinWeightsIndexPlusOne = skinWeightsCount; skinWeightsIndexPlusOne > 0u; --skinWeightsIndexPlusOne) {
             const auto skinWeightsIndex = skinWeightsIndexPlusOne - 1u;
             auto skinWeights = source->getSkinWeightsValues(meshIndex, skinWeightsIndex);
-            destination->setSkinWeightsValues(meshIndex, skinWeightsIndex, skinWeights.data(),
+            destination->setSkinWeightsValues(meshIndex,
+                                              skinWeightsIndex,
+                                              skinWeights.data(),
                                               static_cast<std::uint16_t>(skinWeights.size()));
 
             auto skinWeightsJoints = source->getSkinWeightsJointIndices(meshIndex, skinWeightsIndex);
-            destination->setSkinWeightsJointIndices(meshIndex, skinWeightsIndex, skinWeightsJoints.data(),
+            destination->setSkinWeightsJointIndices(meshIndex,
+                                                    skinWeightsIndex,
+                                                    skinWeightsJoints.data(),
                                                     static_cast<std::uint16_t>(skinWeightsJoints.size()));
         }
     }
@@ -406,15 +426,21 @@ static void copyBlendShapeTargets(const GeometryReader* source, GeometryWriter* 
             auto channelIndex = source->getBlendShapeChannelIndex(meshIndex, blendShapeTargetIndex);
             destination->setBlendShapeChannelIndex(meshIndex, blendShapeTargetIndex, channelIndex);
             auto deltaCount = source->getBlendShapeTargetDeltaCount(meshIndex, blendShapeTargetIndex);
-            auto deltas = collect_n<Vector3Vector>(deltaCount, [source, meshIndex, blendShapeTargetIndex](std::size_t index) {
-                    return source->getBlendShapeTargetDelta(meshIndex, blendShapeTargetIndex,
-                                                            static_cast<std::uint32_t>(index));
-                }, memRes);
-            destination->setBlendShapeTargetDeltas(meshIndex, blendShapeTargetIndex, deltas.data(),
+            auto deltas = collect_n<Vector3Vector>(
+                deltaCount,
+                [source, meshIndex, blendShapeTargetIndex](std::size_t index) {
+                    return source->getBlendShapeTargetDelta(meshIndex, blendShapeTargetIndex, static_cast<std::uint32_t>(index));
+                },
+                memRes);
+            destination->setBlendShapeTargetDeltas(meshIndex,
+                                                   blendShapeTargetIndex,
+                                                   deltas.data(),
                                                    static_cast<std::uint32_t>(deltas.size()));
 
             auto deltasVertices = source->getBlendShapeTargetVertexIndices(meshIndex, blendShapeTargetIndex);
-            destination->setBlendShapeTargetVertexIndices(meshIndex, blendShapeTargetIndex, deltasVertices.data(),
+            destination->setBlendShapeTargetVertexIndices(meshIndex,
+                                                          blendShapeTargetIndex,
+                                                          deltasVertices.data(),
                                                           static_cast<std::uint32_t>(deltasVertices.size()));
         }
     }
@@ -445,12 +471,11 @@ static void copyMachineLearnedBehavior(const MachineLearnedBehaviorReader* sourc
     }
 
     using namespace std::placeholders;
-    copyLODIndices(
-        std::bind(&MachineLearnedBehaviorReader::getNeuralNetworkIndicesForLOD, source, _1),
-        std::bind(&MachineLearnedBehaviorWriter::setNeuralNetworkIndices, destination, _1, _2, _3),
-        std::bind(&MachineLearnedBehaviorWriter::setLODNeuralNetworkMapping, destination, _1, _2),
-        source->getLODCount(),
-        memRes);
+    copyLODIndices(std::bind(&MachineLearnedBehaviorReader::getNeuralNetworkIndicesForLOD, source, _1),
+                   std::bind(&MachineLearnedBehaviorWriter::setNeuralNetworkIndices, destination, _1, _2, _3),
+                   std::bind(&MachineLearnedBehaviorWriter::setLODNeuralNetworkMapping, destination, _1, _2),
+                   source->getLODCount(),
+                   memRes);
 
     for (std::uint16_t meshIndexPlusOne = source->getMeshCount(); meshIndexPlusOne > 0u; --meshIndexPlusOne) {
         const auto meshIndex = static_cast<std::uint16_t>(meshIndexPlusOne - 1u);
@@ -469,11 +494,11 @@ static void copyMachineLearnedBehavior(const MachineLearnedBehaviorReader* sourc
     for (std::uint16_t netIndexPlusOne = source->getNeuralNetworkCount(); netIndexPlusOne > 0u; --netIndexPlusOne) {
         const auto netIndex = static_cast<std::uint16_t>(netIndexPlusOne - 1u);
         const auto inputIndices = source->getNeuralNetworkInputIndices(netIndex);
-        destination->setNeuralNetworkInputIndices(netIndex, inputIndices.data(),
-                                                  static_cast<std::uint16_t>(inputIndices.size()));
+        destination->setNeuralNetworkInputIndices(netIndex, inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
 
         const auto outputIndices = source->getNeuralNetworkOutputIndices(netIndex);
-        destination->setNeuralNetworkOutputIndices(netIndex, outputIndices.data(),
+        destination->setNeuralNetworkOutputIndices(netIndex,
+                                                   outputIndices.data(),
                                                    static_cast<std::uint16_t>(outputIndices.size()));
 
         const auto layerCount = source->getNeuralNetworkLayerCount(netIndex);
@@ -483,13 +508,12 @@ static void copyMachineLearnedBehavior(const MachineLearnedBehaviorReader* sourc
             const auto activationFunction = source->getNeuralNetworkLayerActivationFunction(netIndex, layerIndex);
             destination->setNeuralNetworkLayerActivationFunction(netIndex, layerIndex, activationFunction);
 
-            const auto activationFunctionParams = source->getNeuralNetworkLayerActivationFunctionParameters(netIndex,
-                                                                                                            layerIndex);
-            destination->setNeuralNetworkLayerActivationFunctionParameters(netIndex,
-                                                                           layerIndex,
-                                                                           activationFunctionParams.data(),
-                                                                           static_cast<std::uint16_t>(activationFunctionParams.
-                                                                                                      size()));
+            const auto activationFunctionParams = source->getNeuralNetworkLayerActivationFunctionParameters(netIndex, layerIndex);
+            destination->setNeuralNetworkLayerActivationFunctionParameters(
+                netIndex,
+                layerIndex,
+                activationFunctionParams.data(),
+                static_cast<std::uint16_t>(activationFunctionParams.size()));
 
             const auto biases = source->getNeuralNetworkLayerBiases(netIndex, layerIndex);
             destination->setNeuralNetworkLayerBiases(netIndex,
@@ -498,7 +522,9 @@ static void copyMachineLearnedBehavior(const MachineLearnedBehaviorReader* sourc
                                                      static_cast<std::uint32_t>(biases.size()));
 
             const auto weights = source->getNeuralNetworkLayerWeights(netIndex, layerIndex);
-            destination->setNeuralNetworkLayerWeights(netIndex, layerIndex, weights.data(),
+            destination->setNeuralNetworkLayerWeights(netIndex,
+                                                      layerIndex,
+                                                      weights.data(),
                                                       static_cast<std::uint32_t>(weights.size()));
         }
     }
@@ -520,12 +546,11 @@ static void copyRBFBehavior(const RBFBehaviorReader* source, RBFBehaviorWriter* 
     }
 
     using namespace std::placeholders;
-    copyLODIndices(
-        std::bind(&RBFBehaviorReader::getRBFSolverIndicesForLOD, source, _1),
-        std::bind(&RBFBehaviorWriter::setRBFSolverIndices, destination, _1, _2, _3),
-        std::bind(&RBFBehaviorWriter::setLODRBFSolverMapping, destination, _1, _2),
-        source->getLODCount(),
-        memRes);
+    copyLODIndices(std::bind(&RBFBehaviorReader::getRBFSolverIndicesForLOD, source, _1),
+                   std::bind(&RBFBehaviorWriter::setRBFSolverIndices, destination, _1, _2, _3),
+                   std::bind(&RBFBehaviorWriter::setLODRBFSolverMapping, destination, _1, _2),
+                   source->getLODCount(),
+                   memRes);
 
     for (std::uint16_t pciPlusOne = source->getRBFPoseControlCount(); pciPlusOne > 0u; --pciPlusOne) {
         const auto pci = static_cast<std::uint16_t>(pciPlusOne - 1u);
@@ -537,13 +562,16 @@ static void copyRBFBehavior(const RBFBehaviorReader* source, RBFBehaviorWriter* 
         destination->setRBFPoseName(pi, source->getRBFPoseName(pi).data());
         destination->setRBFPoseScale(pi, source->getRBFPoseScale(pi));
         const auto inputControlIndices = source->getRBFPoseInputControlIndices(pi);
-        destination->setRBFPoseInputControlIndices(pi, inputControlIndices.data(),
+        destination->setRBFPoseInputControlIndices(pi,
+                                                   inputControlIndices.data(),
                                                    static_cast<std::uint16_t>(inputControlIndices.size()));
         const auto outputControlIndices = source->getRBFPoseOutputControlIndices(pi);
-        destination->setRBFPoseOutputControlIndices(pi, outputControlIndices.data(),
+        destination->setRBFPoseOutputControlIndices(pi,
+                                                    outputControlIndices.data(),
                                                     static_cast<std::uint16_t>(outputControlIndices.size()));
         const auto outputControlWeights = source->getRBFPoseOutputControlWeights(pi);
-        destination->setRBFPoseOutputControlWeights(pi, outputControlWeights.data(),
+        destination->setRBFPoseOutputControlWeights(pi,
+                                                    outputControlWeights.data(),
                                                     static_cast<std::uint16_t>(outputControlWeights.size()));
     }
 
@@ -551,12 +579,14 @@ static void copyRBFBehavior(const RBFBehaviorReader* source, RBFBehaviorWriter* 
         const auto si = static_cast<std::uint16_t>(solverPlusOne - 1u);
         destination->setRBFSolverName(si, source->getRBFSolverName(si).data());
         const auto rawControlIndices = source->getRBFSolverRawControlIndices(si);
-        destination->setRBFSolverRawControlIndices(si, rawControlIndices.data(),
+        destination->setRBFSolverRawControlIndices(si,
+                                                   rawControlIndices.data(),
                                                    static_cast<std::uint16_t>(rawControlIndices.size()));
         const auto poseIndices = source->getRBFSolverPoseIndices(si);
         destination->setRBFSolverPoseIndices(si, poseIndices.data(), static_cast<std::uint16_t>(poseIndices.size()));
         const auto rawControlValues = source->getRBFSolverRawControlValues(si);
-        destination->setRBFSolverRawControlValues(si, rawControlValues.data(),
+        destination->setRBFSolverRawControlValues(si,
+                                                  rawControlValues.data(),
                                                   static_cast<std::uint16_t>(rawControlValues.size()));
         destination->setRBFSolverType(si, source->getRBFSolverType(si));
         destination->setRBFSolverRadius(si, source->getRBFSolverRadius(si));
@@ -571,7 +601,7 @@ static void copyRBFBehavior(const RBFBehaviorReader* source, RBFBehaviorWriter* 
 
 static void copyJointBehaviorMetaData(const JointBehaviorMetadataReader* source,
                                       JointBehaviorMetadataWriter* destination,
-                                      MemoryResource*  /*unused*/) {
+                                      MemoryResource* /*unused*/) {
     destination->clearJointRepresentations();
 
     for (std::uint16_t jointPlusOne = source->getJointCount(); jointPlusOne > 0u; --jointPlusOne) {
@@ -587,8 +617,9 @@ static bool hasTwistSwingBehavior(const TwistSwingBehaviorReader* source) {
     return (source->getTwistCount() != 0u) || (source->getSwingCount() != 0u);
 }
 
-static void copyTwistSwingBehavior(const TwistSwingBehaviorReader* source, TwistSwingBehaviorWriter* destination,
-                                   MemoryResource*  /*unused*/) {
+static void copyTwistSwingBehavior(const TwistSwingBehaviorReader* source,
+                                   TwistSwingBehaviorWriter* destination,
+                                   MemoryResource* /*unused*/) {
     destination->clearTwists();
     destination->clearSwings();
 
@@ -601,31 +632,127 @@ static void copyTwistSwingBehavior(const TwistSwingBehaviorReader* source, Twist
         const auto ti = static_cast<std::uint16_t>(twistIndexPlusOne - 1u);
         destination->setTwistSetupTwistAxis(ti, source->getTwistSetupTwistAxis(ti));
         const auto twistInputControlIndices = source->getTwistInputControlIndices(ti);
-        destination->setTwistInputControlIndices(ti, twistInputControlIndices.data(),
+        destination->setTwistInputControlIndices(ti,
+                                                 twistInputControlIndices.data(),
                                                  static_cast<std::uint16_t>(twistInputControlIndices.size()));
         const auto twistOutputJointIndices = source->getTwistOutputJointIndices(ti);
-        destination->setTwistOutputJointIndices(ti, twistOutputJointIndices.data(),
+        destination->setTwistOutputJointIndices(ti,
+                                                twistOutputJointIndices.data(),
                                                 static_cast<std::uint16_t>(twistOutputJointIndices.size()));
         const auto twistBlendWeights = source->getTwistBlendWeights(ti);
-        destination->setTwistBlendWeights(ti, twistBlendWeights.data(),
-                                          static_cast<std::uint16_t>(twistBlendWeights.size()));
+        destination->setTwistBlendWeights(ti, twistBlendWeights.data(), static_cast<std::uint16_t>(twistBlendWeights.size()));
     }
 
     for (std::uint16_t swingIndexPlusOne = source->getSwingCount(); swingIndexPlusOne > 0u; --swingIndexPlusOne) {
         const auto si = static_cast<std::uint16_t>(swingIndexPlusOne - 1u);
         destination->setSwingSetupTwistAxis(si, source->getSwingSetupTwistAxis(si));
         const auto swingInputControlIndices = source->getSwingInputControlIndices(si);
-        destination->setSwingInputControlIndices(si, swingInputControlIndices.data(),
+        destination->setSwingInputControlIndices(si,
+                                                 swingInputControlIndices.data(),
                                                  static_cast<std::uint16_t>(swingInputControlIndices.size()));
         const auto swingOutputJointIndices = source->getSwingOutputJointIndices(si);
-        destination->setSwingOutputJointIndices(si, swingOutputJointIndices.data(),
+        destination->setSwingOutputJointIndices(si,
+                                                swingOutputJointIndices.data(),
                                                 static_cast<std::uint16_t>(swingOutputJointIndices.size()));
         const auto swingBlendWeights = source->getSwingBlendWeights(si);
         destination->setSwingBlendWeights(si, swingBlendWeights.data(), static_cast<std::uint16_t>(swingBlendWeights.size()));
     }
 }
 
-void Writer::setFrom(const Reader* source, DataLayer layer, UnknownLayerPolicy  /*unused*/, MemoryResource* memRes) {
+static bool hasMachineLearnedBehaviorExt(const MachineLearnedBehaviorExtReader* source) {
+    // Heuristic for determining whether source DNA actually has any ML behavior ext data
+    const auto mlTypeCount = source->getMLTypeCount();
+    const auto neuralNetCount = source->getNeuralNetworkCount();
+
+    // Check if this is the old ML layer accessed through the new API
+    if (mlTypeCount == 1u) {
+        const auto mlOperationSetCount = source->getMLOperationSetCount(0u);
+        if (mlOperationSetCount == 3u) {
+            const auto mlOperationCount1 = source->getMLOperationCount(0u, 0u);
+            const auto mlOperationCount2 = source->getMLOperationCount(0u, 1u);
+            const auto mlOperationCount3 = source->getMLOperationCount(0u, 2u);
+            if ((mlOperationCount1 == neuralNetCount) && (mlOperationCount2 == neuralNetCount) &&
+                (mlOperationCount3 == neuralNetCount)) {
+                return false;
+            }
+        }
+    }
+
+    return (mlTypeCount > 0u);
+}
+
+static void copyMachineLearnedBehaviorExt(const MachineLearnedBehaviorExtReader* source,
+                                          MachineLearnedBehaviorExtWriter* destination,
+                                          MemoryResource* memRes) {
+    destination->clearMLExtData();
+    if (!hasMachineLearnedBehaviorExt(source)) {
+        // Source DNA was loaded without machine learned behavior extension layer
+        return;
+    }
+
+    using namespace std::placeholders;
+    for (std::uint16_t mlTypeIndex = 0; mlTypeIndex < source->getMLTypeCount(); ++mlTypeIndex) {
+        for (std::uint16_t i = source->getMLOperationSetCount(mlTypeIndex); i > 0u; --i) {
+            const auto opSetIdx = static_cast<std::uint16_t>(i - 1u);
+
+            copyLODIndices(
+                std::bind(&MachineLearnedBehaviorExtReader::getMLOperationIndicesForLOD, source, mlTypeIndex, opSetIdx, _1),
+                std::bind(&MachineLearnedBehaviorExtWriter::setMLOperationIndices,
+                          destination,
+                          mlTypeIndex,
+                          opSetIdx,
+                          _1,
+                          _2,
+                          _3),
+                std::bind(&MachineLearnedBehaviorExtWriter::setLODMLOperationMapping, destination, mlTypeIndex, opSetIdx, _1, _2),
+                source->getLODCount(),
+                memRes);
+
+            for (std::uint16_t j = source->getMLOperationCount(mlTypeIndex, opSetIdx); j > 0u; --j) {
+                const auto opIdx = static_cast<std::uint16_t>(j - 1u);
+                destination->setMLOperationType(mlTypeIndex,
+                                                opSetIdx,
+                                                opIdx,
+                                                source->getMLOperationType(mlTypeIndex, opSetIdx, opIdx));
+
+                const auto parameters = source->getMLOperationParameters(mlTypeIndex, opSetIdx, opIdx);
+                destination->setMLOperationParameters(mlTypeIndex,
+                                                      opSetIdx,
+                                                      opIdx,
+                                                      parameters.data(),
+                                                      static_cast<std::uint16_t>(parameters.size()));
+
+                const auto depOpSetIndices = source->getMLOperationDependencyOperationSetIndices(mlTypeIndex, opSetIdx, opIdx);
+                destination->setMLOperationDependencyOperationSetIndices(mlTypeIndex,
+                                                                         opSetIdx,
+                                                                         opIdx,
+                                                                         depOpSetIndices.data(),
+                                                                         static_cast<std::uint16_t>(depOpSetIndices.size()));
+
+                const auto depOpIndices = source->getMLOperationDependencyOperationIndices(mlTypeIndex, opSetIdx, opIdx);
+                destination->setMLOperationDependencyOperationIndices(mlTypeIndex,
+                                                                      opSetIdx,
+                                                                      opIdx,
+                                                                      depOpIndices.data(),
+                                                                      static_cast<std::uint16_t>(depOpIndices.size()));
+            }
+        }
+    }
+
+    const auto parameterKeys = source->getMLJointsParameterKeys();
+    destination->setMLJointsParameterKeys(parameterKeys.data(), static_cast<std::uint16_t>(parameterKeys.size()));
+
+    const auto parameterValues = source->getMLJointsParameterValues();
+    destination->setMLJointsParameterValues(parameterValues.data(), static_cast<std::uint16_t>(parameterValues.size()));
+
+    const auto inputIndices = source->getMLJointsInputIndices();
+    destination->setMLJointsInputIndices(inputIndices.data(), static_cast<std::uint16_t>(inputIndices.size()));
+
+    const auto outputIndices = source->getMLJointsOutputIndices();
+    destination->setMLJointsOutputIndices(outputIndices.data(), static_cast<std::uint16_t>(outputIndices.size()));
+}
+
+void Writer::setFrom(const Reader* source, DataLayer layer, UnknownLayerPolicy /*unused*/, MemoryResource* memRes) {
     // Unknown layers are inaccessible when copying through the public API
     if (source == nullptr) {
         return;
@@ -648,6 +775,7 @@ void Writer::setFrom(const Reader* source, DataLayer layer, UnknownLayerPolicy  
     }
     if (contains(bitmask, DataLayerBitmask::MachineLearnedBehavior)) {
         copyMachineLearnedBehavior(source, this, memRes);
+        copyMachineLearnedBehaviorExt(source, this, memRes);
     }
     if (contains(bitmask, DataLayerBitmask::RBFBehavior)) {
         copyRBFBehavior(source, this, memRes);

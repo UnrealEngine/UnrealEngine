@@ -20,15 +20,14 @@
 #endif
 
 TEST(JSONInputArchiveTest, InputPrimitiveStruct) {
-    const char data[] =
-        "{\n"
-        "    \"a\": 127,\n"
-        "    \"b\": 255,\n"
-        "    \"c\": 32767,\n"
-        "    \"d\": 65535,\n"
-        "    \"e\": 2147483647,\n"
-        "    \"f\": 4294967295\n"
-        "}";
+    const char data[] = "{\n"
+                        "    \"a\": 127,\n"
+                        "    \"b\": 255,\n"
+                        "    \"c\": 32767,\n"
+                        "    \"d\": 65535,\n"
+                        "    \"e\": 2147483647,\n"
+                        "    \"f\": 4294967295\n"
+                        "}";
     JSONStruct expected = {127, 255, 32767, 65535, 2147483647, 4294967295};
 
     tersetests::FakeStream stream;
@@ -84,7 +83,7 @@ TEST(JSONInputArchiveTest, InputBlob) {
     stream.seek(0ul);
 
     terse::JSONInputArchive<tersetests::FakeStream> archive{&stream};
-    terse::Blob<char, pma::PolyAllocator<char> > dest;
+    terse::Blob<char, pma::PolyAllocator<char>> dest;
     dest.setSize(5ul);
 
     archive >> dest;
@@ -111,31 +110,30 @@ TEST(JSONInputArchiveTest, InputCharArray) {
 }
 
 TEST(JSONInputArchiveTest, InputVectorOfStructs) {
-    const char data[] =
-        "["
-        "{\n"
-        "    \"a\": 127,\n"
-        "    \"b\": 255,\n"
-        "    \"c\": 32767,\n"
-        "    \"d\": 65535,\n"
-        "    \"e\": 2147483647,\n"
-        "    \"f\": 4294967295\n"
-        "}, {\n"
-        "    \"a\": 127,\n"
-        "    \"b\": 255,\n"
-        "    \"c\": 32767,\n"
-        "    \"d\": 65535,\n"
-        "    \"e\": 2147483647,\n"
-        "    \"f\": 4294967295\n"
-        "}, {\n"
-        "    \"a\": 127,\n"
-        "    \"b\": 255,\n"
-        "    \"c\": 32767,\n"
-        "    \"d\": 65535,\n"
-        "    \"e\": 2147483647,\n"
-        "    \"f\": 4294967295\n"
-        "}"
-        "]";
+    const char data[] = "["
+                        "{\n"
+                        "    \"a\": 127,\n"
+                        "    \"b\": 255,\n"
+                        "    \"c\": 32767,\n"
+                        "    \"d\": 65535,\n"
+                        "    \"e\": 2147483647,\n"
+                        "    \"f\": 4294967295\n"
+                        "}, {\n"
+                        "    \"a\": 127,\n"
+                        "    \"b\": 255,\n"
+                        "    \"c\": 32767,\n"
+                        "    \"d\": 65535,\n"
+                        "    \"e\": 2147483647,\n"
+                        "    \"f\": 4294967295\n"
+                        "}, {\n"
+                        "    \"a\": 127,\n"
+                        "    \"b\": 255,\n"
+                        "    \"c\": 32767,\n"
+                        "    \"d\": 65535,\n"
+                        "    \"e\": 2147483647,\n"
+                        "    \"f\": 4294967295\n"
+                        "}"
+                        "]";
     JSONStruct strukt = {127, 255, 32767, 65535, 2147483647, 4294967295};
     std::vector<JSONStruct> expected{strukt, strukt, strukt};
 
@@ -152,29 +150,28 @@ TEST(JSONInputArchiveTest, InputVectorOfStructs) {
 }
 
 TEST(JSONInputArchiveTest, InputNestedStructs) {
-    const char data[] =
-        "{\n"
-        "    \"first\": {\n"
-        "        \"a\": 127,\n"
-        "        \"b\": 255,\n"
-        "        \"c\": 32767,\n"
-        "        \"d\": 65535,\n"
-        "        \"e\": 2147483647,\n"
-        "        \"f\": 4294967295\n"
-        "    },\n"
-        "    \"another\": {\n"
-        "        \"a\": 127,\n"
-        "        \"b\": 255,\n"
-        "        \"c\": 32767,\n"
-        "        \"d\": 65535,\n"
-        "        \"e\": 2147483647,\n"
-        "        \"f\": 4294967295\n"
-        "    },\n"
-        "    \"array\": [10, 20, 30],\n"
-        "    \"array_in_struct\": {\n"
-        "        \"nested array in struct\": [-20, -1, 0, 1, 20]\n"
-        "    }\n"
-        "}";
+    const char data[] = "{\n"
+                        "    \"first\": {\n"
+                        "        \"a\": 127,\n"
+                        "        \"b\": 255,\n"
+                        "        \"c\": 32767,\n"
+                        "        \"d\": 65535,\n"
+                        "        \"e\": 2147483647,\n"
+                        "        \"f\": 4294967295\n"
+                        "    },\n"
+                        "    \"another\": {\n"
+                        "        \"a\": 127,\n"
+                        "        \"b\": 255,\n"
+                        "        \"c\": 32767,\n"
+                        "        \"d\": 65535,\n"
+                        "        \"e\": 2147483647,\n"
+                        "        \"f\": 4294967295\n"
+                        "    },\n"
+                        "    \"array\": [10, 20, 30],\n"
+                        "    \"array_in_struct\": {\n"
+                        "        \"nested array in struct\": [-20, -1, 0, 1, 20]\n"
+                        "    }\n"
+                        "}";
     JSONStruct strukt = {127, 255, 32767, 65535, 2147483647, 4294967295};
     NestedJSONStruct expected{strukt, strukt, {10, 20, 30}, {{-20, -1, 0, 1, 20}}};
 
@@ -191,11 +188,10 @@ TEST(JSONInputArchiveTest, InputNestedStructs) {
 }
 
 TEST(JSONInputArchiveTest, TransparentStruct) {
-    const char data[] =
-        "{\n"
-        "    \"a\": 10,\n"
-        "    \"b\": 20\n"
-        "}";
+    const char data[] = "{\n"
+                        "    \"a\": 10,\n"
+                        "    \"b\": 20\n"
+                        "}";
 
     tersetests::FakeStream stream;
     stream.write(reinterpret_cast<const char*>(&data), sizeof(data));

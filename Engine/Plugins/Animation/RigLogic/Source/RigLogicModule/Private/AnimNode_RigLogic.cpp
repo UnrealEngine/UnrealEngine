@@ -11,7 +11,9 @@
 #include "Engine/SkeletalMesh.h"
 #include "RigLogic.h"
 #include "RigInstance.h"
+#include "RigLogicModule.h"
 #include "SharedRigRuntimeContext.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Animation/MorphTarget.h"
@@ -20,6 +22,12 @@
 
 LLM_DEFINE_TAG(Animation_RigLogic);
 DEFINE_LOG_CATEGORY(LogRigLogicAnimNode);
+
+#if STATS
+
+DEFINE_STAT(STAT_RigLogic_VertexCount);
+
+#endif  // STATS
 
 static constexpr uint16 ATTR_COUNT_PER_JOINT = 10;
 
@@ -128,19 +136,22 @@ void FAnimNode_RigLogic::CachePoseCurvesToRigLogicControlsMap(const FPoseContext
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
 	Indices.Init(INDEX_NONE, InputContext.Curve.Num());
-
+	// As long as there is only one raw control or ML mask associated with a curve, this works.
+	// If this no longer holds true, Indices[CurveIndex] should become another list of indices,
+	// and each driven control / ML mask index should be added to that (instead of assigning a
+	// single one as it is done now).
 	int32 CurveIndex = 0;
 	InputContext.Curve.ForEachElement([&](const UE::Anim::FCurveElement& InCurveElement)
-	{
-		IndexedCurves.ForEachElement([&](const UE::Anim::FCurveElementIndexed& InControlAttributeCurveElement)
 		{
-			if (InCurveElement.Name == InControlAttributeCurveElement.Name)
-			{
-				Indices[CurveIndex] = InControlAttributeCurveElement.Index;
-			}
+			IndexedCurves.ForEachElement([&](const UE::Anim::FCurveElementIndexed& InControlAttributeCurveElement)
+				{
+					if (InCurveElement.Name == InControlAttributeCurveElement.Name)
+					{
+						Indices[CurveIndex] = InControlAttributeCurveElement.Index;
+					}
+				});
+			++CurveIndex;
 		});
-		++CurveIndex;
-	});
 }
 
 void FAnimNode_RigLogic::CacheBones_AnyThread(const FAnimationCacheBonesContext& Context)
@@ -302,6 +313,10 @@ void FAnimNode_RigLogic::Evaluate_AnyThread(FPoseContext& OutputContext)
 
 #if STATS
 	LocalRigRuntimeContext->RigLogic->CollectCalculationStats(RigInstance);
+	USkeletalMeshComponent* SkeletalMeshComponent = OutputContext.AnimInstanceProxy->GetSkelMeshComponent();
+	const int32 LODIndex = SkeletalMeshComponent->GetPredictedLODLevel();
+	const FSkeletalMeshLODRenderData& LODData = SkeletalMeshComponent->GetSkeletalMeshRenderData()->LODRenderData[LODIndex];
+	SET_DWORD_STAT(STAT_RigLogic_VertexCount, LODData.GetNumVertices());
 #endif  // STATS
 }
 
@@ -322,12 +337,13 @@ void FAnimNode_RigLogic::UpdateRawControls(const FPoseContext& InputContext)
 
 	// Combine control attribute curve with input curve to get indexed curve to apply to rig
 	// Curve elements that dont have a control mapping will have INDEX_NONE as their index
+	TArrayView<float> RawControlBuffer = RigInstance->GetRawControlValues();
 	UE::Anim::FNamedValueArrayUtils::Union(InputContext.Curve, LocalDNAIndexMapping->ControlAttributeCurves,
-		[this](const UE::Anim::FCurveElement& InCurveElement, const UE::Anim::FCurveElementIndexed& InControlAttributeCurveElement, UE::Anim::ENamedValueUnionFlags InFlags)
+		[this, RawControlBuffer](const UE::Anim::FCurveElement& InCurveElement, const UE::Anim::FCurveElementIndexed& InControlAttributeCurveElement, UE::Anim::ENamedValueUnionFlags InFlags)
 		{
 			if (InControlAttributeCurveElement.Index != INDEX_NONE)
 			{
-				RigInstance->SetRawControl(InControlAttributeCurveElement.Index, FMath::Clamp(InCurveElement.Value, 0.0, 1.0));
+				RawControlBuffer[InControlAttributeCurveElement.Index] = FMath::Clamp(InCurveElement.Value, 0.0, 1.0);
 			}
 		});
 }
@@ -350,12 +366,13 @@ void FAnimNode_RigLogic::UpdateRawControlsCached(const FPoseContext& InputContex
 	}
 
 	int32 CurveIndex = 0;
+	TArrayView<float> RawControlBuffer = RigInstance->GetRawControlValues();
 	InputContext.Curve.ForEachElement([&](const UE::Anim::FCurveElement& InCurveElement)
 		{
 			const int32 ControlIndex = RawControlIndices[CurveIndex];
 			if (ControlIndex != INDEX_NONE)
 			{
-				RigInstance->SetRawControl(ControlIndex, FMath::Clamp(InCurveElement.Value, 0.0, 1.0));
+				RawControlBuffer[ControlIndex] = FMath::Clamp(InCurveElement.Value, 0.0, 1.0);
 			}
 			++CurveIndex;
 		});
@@ -374,6 +391,7 @@ void FAnimNode_RigLogic::UpdateSparseDriverJointDrivenControlCurves(const FPoseC
 	const uint16 CurrentLOD = RigInstance->GetLOD();
 	const auto& SparseDriverJointsToControlAttributesMap = LocalJointMappingsPerLOD[CurrentLOD].SparseDriverJointsToControlAttributesMap;
 	TArrayView<const FQuat> InverseNeutralJointRotations = LocalRigRuntimeContext->InverseNeutralJointRotations;
+	TArrayView<float> RawControlBuffer = RigInstance->GetRawControlValues();
 	// The sparse mapping is NOT guaranteed to supply all quaternion attributes, so checks for each attribute mapping are present
 	for (int32 MappingIndex = 0; MappingIndex < SparseDriverJointsToControlAttributesMap.Num(); ++MappingIndex)
 	{
@@ -387,19 +405,19 @@ void FAnimNode_RigLogic::UpdateSparseDriverJointDrivenControlCurves(const FPoseC
 
 		if (Mapping.RotationX != INDEX_NONE)
 		{
-			RigInstance->SetRawControl(Mapping.RotationX, DeltaPoseRotation.X);
+			RawControlBuffer[Mapping.RotationX] = DeltaPoseRotation.X;
 		}
 		if (Mapping.RotationY != INDEX_NONE)
 		{
-			RigInstance->SetRawControl(Mapping.RotationY, DeltaPoseRotation.Y);
+			RawControlBuffer[Mapping.RotationY] = DeltaPoseRotation.Y;
 		}
 		if (Mapping.RotationZ != INDEX_NONE)
 		{
-			RigInstance->SetRawControl(Mapping.RotationZ, DeltaPoseRotation.Z);
+			RawControlBuffer[Mapping.RotationZ] = DeltaPoseRotation.Z;
 		}
 		if (Mapping.RotationW != INDEX_NONE)
 		{
-			RigInstance->SetRawControl(Mapping.RotationW, DeltaPoseRotation.W);
+			RawControlBuffer[Mapping.RotationW] = DeltaPoseRotation.W;
 		}
 	}
 }
@@ -417,6 +435,7 @@ void FAnimNode_RigLogic::UpdateDenseDriverJointDrivenControlCurves(const FPoseCo
 	const uint16 CurrentLOD = RigInstance->GetLOD();
 	const auto& DenseDriverJointsToControlAttributesMap = LocalJointMappingsPerLOD[CurrentLOD].DenseDriverJointsToControlAttributesMap;
 	TArrayView<const FQuat> InverseNeutralJointRotations = LocalRigRuntimeContext->InverseNeutralJointRotations;
+	TArrayView<float> RawControlBuffer = RigInstance->GetRawControlValues();
 	// The dense mapping is guaranteed to supply all quaternion attributes, so NO checks for each attribute mapping are present
 	for (int32 MappingIndex = 0; MappingIndex < DenseDriverJointsToControlAttributesMap.Num(); ++MappingIndex)
 	{
@@ -427,62 +446,65 @@ void FAnimNode_RigLogic::UpdateDenseDriverJointDrivenControlCurves(const FPoseCo
 		const FQuat AbsPoseRotation = CompactPose.GetRotation();
 		const FQuat InvNeutralRotation = InverseNeutralJointRotations[Mapping.DNAJointIndex];
 		const FQuat DeltaPoseRotation = InvNeutralRotation * AbsPoseRotation;
-		RigInstance->SetRawControl(Mapping.RotationX, DeltaPoseRotation.X);
-		RigInstance->SetRawControl(Mapping.RotationY, DeltaPoseRotation.Y);
-		RigInstance->SetRawControl(Mapping.RotationZ, DeltaPoseRotation.Z);
-		RigInstance->SetRawControl(Mapping.RotationW, DeltaPoseRotation.W);
+		RawControlBuffer[Mapping.RotationX] = DeltaPoseRotation.X;
+		RawControlBuffer[Mapping.RotationY] = DeltaPoseRotation.Y;
+		RawControlBuffer[Mapping.RotationZ] = DeltaPoseRotation.Z;
+		RawControlBuffer[Mapping.RotationW] = DeltaPoseRotation.W;
 	}
 }
 
-void FAnimNode_RigLogic::UpdateNeuralNetworkMaskCurves(const FPoseContext& InputContext)
+void FAnimNode_RigLogic::UpdateMLMaskCurves(const FPoseContext& InputContext)
 {
 #if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_AnimNode_RigLogic_UpdateNeuralNetworkMaskCurves);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_AnimNode_RigLogic_UpdateMLMaskCurves);
 #endif  // STATS
 #if CPUPROFILERTRACE_ENABLED
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FAnimNode_RigLogic::UpdateNeuralNetworkMaskCurves");
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FAnimNode_RigLogic::UpdateMLMaskCurves");
 #endif  // CPUPROFILERTRACE_ENABLED
 
-	if (RigInstance->GetNeuralNetworkCount() != 0)
+	if (LocalDNAIndexMapping->MLMaskCurves.Num() != 0)
 	{
-		UE::Anim::FNamedValueArrayUtils::Union(InputContext.Curve, LocalDNAIndexMapping->NeuralNetworkMaskCurves,
-			[this](const UE::Anim::FCurveElement& InCurveElement, const UE::Anim::FCurveElementIndexed& InControlAttributeCurveElement, UE::Anim::ENamedValueUnionFlags InFlags)
+		TArrayView<float> MaskBuffer = RigInstance->GetMLMaskValues();
+		UE::Anim::FNamedValueArrayUtils::Union(InputContext.Curve, LocalDNAIndexMapping->MLMaskCurves,
+			[this, MaskBuffer](const UE::Anim::FCurveElement& InCurveElement, const UE::Anim::FCurveElementIndexed& InControlAttributeCurveElement, UE::Anim::ENamedValueUnionFlags InFlags)
 			{
 				if (InControlAttributeCurveElement.Index != INDEX_NONE)
 				{
-					RigInstance->SetNeuralNetworkMask(InControlAttributeCurveElement.Index, InCurveElement.Value);
+					MaskBuffer[InControlAttributeCurveElement.Index] = InCurveElement.Value;
 				}
 			});
 	}
 }
 
-void FAnimNode_RigLogic::UpdateNeuralNetworkMaskCurvesCached(const FPoseContext& InputContext)
+void FAnimNode_RigLogic::UpdateMLMaskCurvesCached(const FPoseContext& InputContext)
 {
 #if STATS
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_AnimNode_RigLogic_UpdateNeuralNetworkMaskCurvesCached);
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_AnimNode_RigLogic_UpdateMLMaskCurvesCached);
 #endif  // STATS
 #if CPUPROFILERTRACE_ENABLED
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FAnimNode_RigLogic::UpdateNeuralNetworkMaskCurvesCached");
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("FAnimNode_RigLogic::UpdateMLMaskCurvesCached");
 #endif  // CPUPROFILERTRACE_ENABLED
 
-	if (RigInstance->GetNeuralNetworkCount() != 0)
+	const uint16 CurrentLOD = RigInstance->GetLOD();
+	const auto& MLMaskCurves = LocalDNAIndexMapping->MLMaskCurves;
+	auto& MLMaskCurveIndices = PoseCurvesToRigLogicControlsMap[CurrentLOD].MLMaskCurveIndices;
+	if ((MLMaskCurves.Num() != 0) && (MLMaskCurveIndices.Num() != InputContext.Curve.Num()))
 	{
-		const uint16 CurrentLOD = RigInstance->GetLOD();
-		auto& NeuralNetworkMaskIndices = PoseCurvesToRigLogicControlsMap[CurrentLOD].NeuralNetworkMaskIndices;
-		if (NeuralNetworkMaskIndices.Num() != InputContext.Curve.Num())
-		{
-			CachePoseCurvesToRigLogicControlsMap(InputContext, LocalDNAIndexMapping->NeuralNetworkMaskCurves, NeuralNetworkMaskIndices);
-		}
+		CachePoseCurvesToRigLogicControlsMap(InputContext, MLMaskCurves, MLMaskCurveIndices);
+	}
 
+	if (MLMaskCurveIndices.Num() != 0)
+	{
 		int32 CurveIndex = 0;
+		TArrayView<float> MaskBuffer = RigInstance->GetMLMaskValues();
 		InputContext.Curve.ForEachElement([&](const UE::Anim::FCurveElement& InCurveElement)
 			{
-				const int32 ControlIndex = NeuralNetworkMaskIndices[CurveIndex];
-				if (ControlIndex != INDEX_NONE)
+				const int32 MaskIndex = MLMaskCurveIndices[CurveIndex];
+				if (MaskIndex != INDEX_NONE)
 				{
-					RigInstance->SetNeuralNetworkMask(ControlIndex, InCurveElement.Value);
+					MaskBuffer[MaskIndex] = InCurveElement.Value;
 				}
 				++CurveIndex;
 			});
@@ -506,7 +528,7 @@ void FAnimNode_RigLogic::UpdateControlCurves(const FPoseContext& InputContext)
 		UpdateRawControlsCached(InputContext);
 		if (RigLogicConfig.LoadMachineLearnedBehavior)
 		{
-			UpdateNeuralNetworkMaskCurvesCached(InputContext);
+			UpdateMLMaskCurvesCached(InputContext);
 		}
 	}
 	else
@@ -514,7 +536,7 @@ void FAnimNode_RigLogic::UpdateControlCurves(const FPoseContext& InputContext)
 		UpdateRawControls(InputContext);
 		if (RigLogicConfig.LoadMachineLearnedBehavior)
 		{
-			UpdateNeuralNetworkMaskCurves(InputContext);
+			UpdateMLMaskCurves(InputContext);
 		}
 	}
 
@@ -538,9 +560,9 @@ void FAnimNode_RigLogic::CalculateRigLogic()
 	FRigLogic* RigLogic = LocalRigRuntimeContext->RigLogic.Get();
 	// RigLogic has Null evaluators for each class of computations, so no explicit checks are necessary here
 	// based on the chosen configuration, as no extra work will be performed if not needed.
-	RigLogic->CalculateMachineLearnedBehaviorControls(RigInstance);
+	RigLogic->CalculateMLControls(RigInstance);
 	RigLogic->CalculateRBFControls(RigInstance);
-	RigLogic->CalculateControls(RigInstance);
+	RigLogic->CalculatePSDControls(RigInstance);
 	RigLogic->CalculateJoints(RigInstance);
 	RigLogic->CalculateBlendShapes(RigInstance);
 	RigLogic->CalculateAnimatedMaps(RigInstance);

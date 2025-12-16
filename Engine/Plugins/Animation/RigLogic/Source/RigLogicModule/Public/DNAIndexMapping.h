@@ -37,7 +37,7 @@ struct FDNAIndexMapping
 
 	// all the control attributes that we will need to extract, alongside their control index
 	FCachedIndexedCurve ControlAttributeCurves;
-	FCachedIndexedCurve NeuralNetworkMaskCurves;
+	FCachedIndexedCurve MLMaskCurves;
 	TArray<FMeshPoseBoneControlAttributeMapping> DriverJointsToControlAttributesMap;
 	TArray<FMeshPoseBoneIndex> JointsMapDNAIndicesToMeshPoseBoneIndices;
 	TArray<FCachedIndexedCurve> MorphTargetCurvesPerLOD;
@@ -46,7 +46,7 @@ struct FDNAIndexMapping
 	UE_API void Init(const IDNAReader* DNAReader, const USkeleton* Skeleton, const USkeletalMesh* SkeletalMesh);
 
 	UE_API void MapControlCurves(const IDNAReader* DNAReader, const USkeleton* Skeleton);
-	UE_API void MapNeuralNetworkMaskCurves(const IDNAReader* DNAReader, const USkeleton* Skeleton);
+	UE_API void MapMLMaskCurves(const IDNAReader* DNAReader, const USkeleton* Skeleton);
 	UE_API void MapDriverJoints(const IDNAReader* DNAReader, const USkeletalMesh* SkeletalMesh);
 	UE_API void MapJoints(const IDNAReader* DNAReader, const USkeletalMesh* SkeletalMesh);
 	UE_API void MapMorphTargets(const IDNAReader* DNAReader, const USkeleton* Skeleton, const USkeletalMesh* SkeletalMesh);

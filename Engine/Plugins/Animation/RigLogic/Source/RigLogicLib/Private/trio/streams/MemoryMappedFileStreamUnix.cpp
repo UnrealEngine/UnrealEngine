@@ -3,37 +3,37 @@
 // *INDENT-OFF*
 #ifdef TRIO_MMAP_AVAILABLE
 
-#ifdef TRIO_LARGE_FILE_SUPPORT_AVAILABLE
-    #define _FILE_OFFSET_BITS 64
-#endif  // TRIO_LARGE_FILE_SUPPORT
+    #ifdef TRIO_LARGE_FILE_SUPPORT_AVAILABLE
+        #define _FILE_OFFSET_BITS 64
+    #endif  // TRIO_LARGE_FILE_SUPPORT
 
-#include "trio/streams/MemoryMappedFileStreamUnix.h"
-#include "trio/utils/NativeString.h"
-#include "trio/utils/ScopedEnumEx.h"
+    #include "trio/streams/MemoryMappedFileStreamUnix.h"
+    #include "trio/utils/NativeString.h"
+    #include "trio/utils/ScopedEnumEx.h"
 
-#include <pma/PolyAllocator.h>
+    #include <pma/PolyAllocator.h>
 
-#include <fcntl.h>
-#include <unistd.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <sys/types.h>
+    #include <fcntl.h>
+    #include <sys/mman.h>
+    #include <sys/stat.h>
+    #include <sys/types.h>
+    #include <unistd.h>
 
-#ifdef _MSC_VER
-    #pragma warning(push)
-    #pragma warning(disable : 4365 4987)
-#endif
-#include <algorithm>
-#include <cassert>
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
-#include <ios>
-#include <limits>
-#include <type_traits>
-#ifdef _MSC_VER
-    #pragma warning(pop)
-#endif
+    #ifdef _MSC_VER
+        #pragma warning(push)
+        #pragma warning(disable : 4365 4987)
+    #endif
+    #include <algorithm>
+    #include <cassert>
+    #include <cstdint>
+    #include <cstdio>
+    #include <cstring>
+    #include <ios>
+    #include <limits>
+    #include <type_traits>
+    #ifdef _MSC_VER
+        #pragma warning(pop)
+    #endif
 
 namespace trio {
 
@@ -64,7 +64,9 @@ inline std::uint64_t alignOffsetUnix(std::uint64_t offset) {
 
 class MemoryReaderUnix : public Readable {
 public:
-    explicit MemoryReaderUnix(const char* source_) : source{source_} {}
+    explicit MemoryReaderUnix(const char* source_) :
+        source{source_} {
+    }
 
     std::size_t read(char* destination, std::size_t size) override {
         std::memcpy(destination, source, size);
@@ -84,7 +86,9 @@ private:
 
 class MemoryWriterUnix : public Writable {
 public:
-    explicit MemoryWriterUnix(char* destination_) : destination{destination_} {}
+    explicit MemoryWriterUnix(char* destination_) :
+        destination{destination_} {
+    }
 
     std::size_t write(const char* source, std::size_t size) override {
         std::memcpy(destination, source, size);
@@ -239,15 +243,15 @@ std::size_t MemoryMappedFileStreamUnix::read(Writable* destination, std::size_t 
 
     while (bytesRead != bytesToRead) {
         const std::size_t bytesRemaining = bytesToRead - bytesRead;
-        #if !defined(__clang__) && defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wuseless-cast"
-        #endif
+    #if !defined(__clang__) && defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wuseless-cast"
+    #endif
         std::size_t viewPosition = static_cast<std::size_t>(position - viewOffset);
         std::size_t bytesReadable = static_cast<std::size_t>(viewSize - viewPosition);
-        #if !defined(__clang__) && defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+    #if !defined(__clang__) && defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
         // If the view is exhausted during reading, remap a new view till the end of file if possible,
         // starting at the current position
         if (bytesReadable == 0ul) {
@@ -258,15 +262,15 @@ std::size_t MemoryMappedFileStreamUnix::read(Writable* destination, std::size_t 
                 status->set(ReadError, filePath.c_str());
                 break;
             }
-            #if !defined(__clang__) && defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wuseless-cast"
-            #endif
+    #if !defined(__clang__) && defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wuseless-cast"
+    #endif
             viewPosition = static_cast<std::size_t>(position - viewOffset);
             bytesReadable = static_cast<std::size_t>(viewSize - viewPosition);
-            #if !defined(__clang__) && defined(__GNUC__)
-            #pragma GCC diagnostic pop
-            #endif
+    #if !defined(__clang__) && defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
         }
 
         const std::size_t chunkSize = std::min(bytesRemaining, bytesReadable);
@@ -315,15 +319,15 @@ std::size_t MemoryMappedFileStreamUnix::write(Readable* source, std::size_t size
 
     while (bytesWritten != size) {
         const std::size_t bytesRemaining = size - bytesWritten;
-        #if !defined(__clang__) && defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wuseless-cast"
-        #endif
+    #if !defined(__clang__) && defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wuseless-cast"
+    #endif
         std::size_t viewPosition = static_cast<std::size_t>(position - viewOffset);
         std::size_t bytesWritable = static_cast<std::size_t>(viewSize - viewPosition);
-        #if !defined(__clang__) && defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
+    #if !defined(__clang__) && defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
         // If the view is exhausted during writing, remap a new view till the end of file if possible,
         // starting at the current position
         if (bytesWritable == 0ul) {
@@ -338,15 +342,15 @@ std::size_t MemoryMappedFileStreamUnix::write(Readable* source, std::size_t size
                 status->set(WriteError, filePath.c_str());
                 break;
             }
-            #if !defined(__clang__) && defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wuseless-cast"
-            #endif
+    #if !defined(__clang__) && defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wuseless-cast"
+    #endif
             viewPosition = static_cast<std::size_t>(position - viewOffset);
             bytesWritable = static_cast<std::size_t>(viewSize - viewPosition);
-            #if !defined(__clang__) && defined(__GNUC__)
-            #pragma GCC diagnostic pop
-            #endif
+    #if !defined(__clang__) && defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
         }
 
         const std::size_t chunkSize = std::min(bytesRemaining, bytesWritable);
@@ -433,7 +437,8 @@ void MemoryMappedFileStreamUnix::mapFile(std::uint64_t offset, std::uint64_t siz
         #pragma GCC diagnostic ignored "-Wuseless-cast"
     #endif
     // Make sure size does not exceed system limits
-    std::size_t safeSize = static_cast<std::size_t>(std::min(static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()), size));
+    std::size_t safeSize =
+        static_cast<std::size_t>(std::min(static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()), size));
     // Increase to-be-mapped size by the difference caused by alignment (guard against wrap-around on overflow)
     safeSize = std::max(static_cast<std::size_t>(safeSize + (offset - alignedOffset)), safeSize);
     #if !defined(__clang__) && defined(__GNUC__)
@@ -449,8 +454,7 @@ void MemoryMappedFileStreamUnix::mapFile(std::uint64_t offset, std::uint64_t siz
             break;
         }
         nextSize = safeSize / 2ul;
-    }
-    while (nextSize > minViewSizeUnix);
+    } while (nextSize > minViewSizeUnix);
 
     if (data != reinterpret_cast<void*>(-1)) {
         viewOffset = alignedOffset;

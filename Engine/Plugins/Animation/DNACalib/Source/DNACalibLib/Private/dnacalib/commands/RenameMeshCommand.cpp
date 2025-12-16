@@ -15,32 +15,33 @@ namespace dnac {
     #pragma clang diagnostic ignored "-Wweak-vtables"
 #endif
 class RenameMeshCommand::Impl : public RenameResourceCommand<Impl> {
-    private:
-        using Super = RenameResourceCommand<Impl>;
+private:
+    using Super = RenameResourceCommand<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) : Super{memRes_} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_} {
+    }
 
-    private:
-        std::uint16_t getNameCount(const dna::Reader* input) const override {
-            return input->getMeshCount();
-        }
+private:
+    std::uint16_t getNameCount(const dna::Reader* input) const override {
+        return input->getMeshCount();
+    }
 
-        StringView getNameByIndex(const dna::Reader* input, std::uint16_t index_) const override {
-            return input->getMeshName(index_);
-        }
+    StringView getNameByIndex(const dna::Reader* input, std::uint16_t index_) const override {
+        return input->getMeshName(index_);
+    }
 
-        void setNameByIndex(dna::Writer* output, std::uint16_t index_, const char* name) override {
-            output->setMeshName(index_, name);
-        }
-
+    void setNameByIndex(dna::Writer* output, std::uint16_t index_, const char* name) override {
+        output->setMeshName(index_, name);
+    }
 };
 #ifdef __clang__
     #pragma clang diagnostic pop
 #endif
 
-RenameMeshCommand::RenameMeshCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+RenameMeshCommand::RenameMeshCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 RenameMeshCommand::RenameMeshCommand(std::uint16_t meshIndex, const char* newName, MemoryResource* memRes) :

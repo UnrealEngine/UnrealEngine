@@ -12,31 +12,31 @@
 namespace {
 
 class LODsDNAReader : public dna::FakeDNACReader {
-    public:
-        LODsDNAReader(std::uint16_t lodCount_) : lodCount{lodCount_} {
-        }
+public:
+    LODsDNAReader(std::uint16_t lodCount_) :
+        lodCount{lodCount_} {
+    }
 
-        std::uint16_t getLODCount() const override {
-            return lodCount;
-        }
+    std::uint16_t getLODCount() const override {
+        return lodCount;
+    }
 
-    private:
-        std::uint16_t lodCount;
+private:
+    std::uint16_t lodCount;
 };
 
 class SetLODsCommandTest : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            LODsDNAReader fixtures{8u};
-            output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
-        }
+protected:
+    void SetUp() override {
+        LODsDNAReader fixtures{8u};
+        output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
+    }
 
-        void TearDown() override {
-        }
+    void TearDown() override {
+    }
 
-    protected:
-        dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader> > output;
-
+protected:
+    dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader>> output;
 };
 
 }  // namespace

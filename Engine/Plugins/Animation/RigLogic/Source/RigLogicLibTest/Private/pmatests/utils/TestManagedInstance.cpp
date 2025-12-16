@@ -14,28 +14,29 @@ struct Stats {
 };
 
 class BaseType {
-    public:
-        virtual ~BaseType() = default;
+public:
+    virtual ~BaseType() = default;
 };
 
-class ManagableType : public BaseType {
-    public:
-        ManagableType(Stats& stats_) : stats{&stats_} {
-            stats->constructed += 1;
-        }
+class ManageableType : public BaseType {
+public:
+    ManageableType(Stats& stats_) :
+        stats{&stats_} {
+        stats->constructed += 1;
+    }
 
-        ~ManagableType() {
-            stats->destructed += 1;
-        }
+    ~ManageableType() {
+        stats->destructed += 1;
+    }
 
-        ManagableType(const ManagableType&) = default;
-        ManagableType& operator=(const ManagableType&) = default;
+    ManageableType(const ManageableType&) = default;
+    ManageableType& operator=(const ManageableType&) = default;
 
-        ManagableType(ManagableType&&) = default;
-        ManagableType& operator=(ManagableType&&) = default;
+    ManageableType(ManageableType&&) = default;
+    ManageableType& operator=(ManageableType&&) = default;
 
-    private:
-        Stats* stats;
+private:
+    Stats* stats;
 };
 
 }  // namespace
@@ -48,7 +49,7 @@ TEST(ManagedInstanceTest, UniqueInstance) {
     ASSERT_EQ(stats.constructed, 0);
     ASSERT_EQ(stats.destructed, 0);
     {
-        auto ptr = pma::UniqueInstance<pmatests::ManagableType, pmatests::BaseType>::with(&memRes).create(stats);
+        auto ptr = pma::UniqueInstance<pmatests::ManageableType, pmatests::BaseType>::with(&memRes).create(stats);
         ASSERT_EQ(stats.constructed, 1);
         ASSERT_EQ(stats.destructed, 0);
     }
@@ -64,7 +65,7 @@ TEST(ManagedInstanceTest, SharedInstance) {
     {
         std::shared_ptr<pmatests::BaseType> ptr;
         {
-            auto ptr2 = pma::SharedInstance<pmatests::ManagableType, pmatests::BaseType>::with(&memRes).create(stats);
+            auto ptr2 = pma::SharedInstance<pmatests::ManageableType, pmatests::BaseType>::with(&memRes).create(stats);
             ptr = ptr2;
             ASSERT_EQ(stats.constructed, 1);
             ASSERT_EQ(stats.destructed, 0);

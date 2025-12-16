@@ -4,11 +4,11 @@
 
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/splicedata/genepool/SingleJointBehavior.h"
-#include "genesplicer/splicedata/rawgenes/RawGenesUtils.h"
 #include "genesplicer/splicedata/rawgenes/JointGroupOutputIndicesMerger.h"
+#include "genesplicer/splicedata/rawgenes/RawGenesUtils.h"
 #include "genesplicer/types/Aliases.h"
-#include "genesplicer/types/Matrix.h"
 #include "genesplicer/types/BlockStorage.h"
+#include "genesplicer/types/Matrix.h"
 #include "genesplicer/types/VariableWidthMatrix.h"
 
 #ifdef _MSC_VER
@@ -45,7 +45,7 @@ JointBehaviorPool::JointBehaviorPool(const Reader* deltaArchetype, ConstArrayVie
     if (jointGroupCount == 0) {
         return;
     }
-    LODs.reserve(jointGroupCount, jointGroupCount *  deltaArchetype->getDBMaxLOD());
+    LODs.reserve(jointGroupCount, jointGroupCount * deltaArchetype->getDBMaxLOD());
     const auto rawControlCount = static_cast<std::size_t>(deltaArchetype->getRawControlCount());
     const auto psdCount = static_cast<std::size_t>(deltaArchetype->getPSDCount());
     inIndices.reserve(jointGroupCount, rawControlCount + psdCount);
@@ -59,27 +59,24 @@ JointBehaviorPool::JointBehaviorPool(const Reader* deltaArchetype, ConstArrayVie
     for (std::uint16_t jntGroupIdx = 0; jntGroupIdx < jointGroupCount; jntGroupIdx++) {
         inIndices.appendRow(deltaArchetype->getJointGroupInputIndices(jntGroupIdx));
         LODs.appendRow(deltaArchetype->getJointGroupLODs(jntGroupIdx).size());
-        JointGroupOutputIndicesMerger merger{deltaArchetype->getJointGroupJointIndices(jntGroupIdx),
-                                             memRes};
-        for (auto dna: dnas) {
+        JointGroupOutputIndicesMerger merger{deltaArchetype->getJointGroupJointIndices(jntGroupIdx), memRes};
+        for (auto dna : dnas) {
             merger.add(dna->getJointGroupOutputIndices(jntGroupIdx), dna->getJointGroupLODs(jntGroupIdx));
         }
         merger.add(deltaArchetype->getJointGroupOutputIndices(jntGroupIdx), deltaArchetype->getJointGroupLODs(jntGroupIdx));
         merger.merge(outputIndicesHolder.begin(), LODs[jntGroupIdx].end());
         outIndices.appendRow({outputIndicesHolder.data(), LODs[jntGroupIdx][0u]});
 
-
         for (auto outIdx : outIndices[jntGroupIdx]) {
             auto archValues = getJointValuesForOutputIndex(deltaArchetype, jntGroupIdx, outIdx);
-            Vector<ConstArrayView<float> > dnaBlock{dnas.size(), {}, memRes};
+            Vector<ConstArrayView<float>> dnaBlock{dnas.size(), {}, memRes};
             std::transform(dnas.begin(), dnas.end(), dnaBlock.begin(), [jntGroupIdx, outIdx](const Reader* dna) {
-                    return getJointValuesForOutputIndex(dna, jntGroupIdx, outIdx);
-                });
+                return getJointValuesForOutputIndex(dna, jntGroupIdx, outIdx);
+            });
             auto inputCount = static_cast<std::uint16_t>(inIndices[jntGroupIdx].size());
             auto outPos = static_cast<std::uint8_t>(outIdx % 9);
             auto jointIndex = static_cast<std::uint16_t>(outIdx / 9);
-            jointValues[jointIndex].setValues(inputCount, outPos, archValues,
-                                              {dnaBlock.data(), dnaBlock.size()});
+            jointValues[jointIndex].setValues(inputCount, outPos, archValues, {dnaBlock.data(), dnaBlock.size()});
         }
     }
 
@@ -88,7 +85,7 @@ JointBehaviorPool::JointBehaviorPool(const Reader* deltaArchetype, ConstArrayVie
     outIndices.shrinkToFit();
 }
 
-ConstArrayView<SingleJointBehavior>  JointBehaviorPool::getJointValues() const {
+ConstArrayView<SingleJointBehavior> JointBehaviorPool::getJointValues() const {
     return {jointValues.data(), jointValues.size()};
 }
 

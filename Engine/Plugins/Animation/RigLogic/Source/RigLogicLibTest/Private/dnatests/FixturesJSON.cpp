@@ -2,12 +2,11 @@
 
 #ifdef DNA_BUILD_WITH_JSON_SUPPORT
 
-#include "dnatests/FixturesJSON.h"
+    #include "dnatests/FixturesJSON.h"
 
 namespace dna {
 
-const char* jsonDNA =
-    "{\n\
+const char* jsonDNA = "{\n\
     \"signature\": {\n\
         \"data\": {\n\
             \"value\": [\"D\", \"N\", \"A\"]\n\
@@ -15,7 +14,7 @@ const char* jsonDNA =
     },\n\
     \"version\": {\n\
         \"generation\": 2,\n\
-        \"version\": 5\n\
+        \"version\": 6\n\
     },\n\
     \"index\": {\n\
         \"entries\": [{\n\
@@ -60,6 +59,11 @@ const char* jsonDNA =
             \"size\": 0\n\
         }, {\n\
             \"id\": 1953985399,\n\
+            \"version\": 65536,\n\
+            \"offset\": 0,\n\
+            \"size\": 0\n\
+        }, {\n\
+            \"id\": 1835819621,\n\
             \"version\": 65536,\n\
             \"offset\": 0,\n\
             \"size\": 0\n\
@@ -219,6 +223,15 @@ const char* jsonDNA =
     \"twsw1.0\": {\n\
         \"twists\": [],\n\
         \"swings\": []\n\
+    },\n\
+    \"mlbe1.0\": {\n\
+        \"mlbTypeData\": [],\n\
+        \"mlbJoints\": {\n\
+            \"parameterKeys\": [],\n\
+            \"parameterValues\": [],\n\
+            \"inputIndices\": [],\n\
+            \"outputIndices\": []\n\
+        }\n\
     }\n\
 }";
 

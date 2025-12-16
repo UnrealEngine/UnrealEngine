@@ -25,25 +25,27 @@ inline typename std::enable_if<std::is_floating_point<T>::value, T>::type radian
 
 template<typename T>
 inline typename std::enable_if<std::is_floating_point<T>::value, T>::type fastasin(T value) {
-    constexpr float FASTASIN_HALF_PI = 1.5707963050f;
+    constexpr T FASTASIN_HALF_PI = static_cast<T>(1.5707963050); 
     // Clamp input to [-1,1].
-    const bool nonnegative = (value >= 0.0f);
+    const bool nonnegative = (value >= static_cast<T>(0.0));
     value = std::abs(value);
-    float omx = 1.0f - value;
-    if (omx < 0.0f) {
-        omx = 0.0f;
+    T omx = static_cast<T>(1.0) - value;
+    if (omx < static_cast<T>(0.0)) {
+        omx = static_cast<T>(0.0);
     }
-    const float root = std::sqrt(omx);
+    const T root = std::sqrt(omx);
     // 7-degree minimax approximation
-    float result =
-        ((((((-0.0012624911f
-              * value + 0.0066700901f)
-             * value - 0.0170881256f)
-            * value + 0.0308918810f)
-           * value - 0.0501743046f)
-          * value + 0.0889789874f)
-         * value - 0.2145988016f)
+    // clang-format off
+    T result =
+        ((((((-static_cast<T>(0.0012624911)
+              * value + static_cast<T>(0.0066700901))
+             * value - static_cast<T>(0.0170881256))
+            * value + static_cast<T>(0.0308918810))
+           * value - static_cast<T>(0.0501743046))
+          * value + static_cast<T>(0.0889789874))
+         * value - static_cast<T>(0.2145988016))
         * value + FASTASIN_HALF_PI;
+    // clang-format on
 
     result *= root;  // acos(|x|)
     // acos(x) = pi - acos(-x) when x < 0, asin(x) = pi/2 - acos(x)
@@ -149,9 +151,7 @@ inline mat4<T> rotate(const mat4<T>& m, const rad3<T>& rotation, handedness h = 
 template<dim_t L, typename T>
 inline mat<L + 1, L + 1, T> scale(const vec<L, T>& factors) {
     vec<L + 1, T> diagonal{static_cast<T>(1)};
-    factors.apply([&diagonal](const T& value, dim_t i) {
-                diagonal[i] = value;
-            });
+    factors.apply([&diagonal](const T& value, dim_t i) { diagonal[i] = value; });
     return mat<L + 1, L + 1, T>::diagonal(diagonal);
 }
 
@@ -173,9 +173,7 @@ inline mat<L, L, T> scale(const mat<L, L, T>& m, T factor) {
 template<dim_t L, typename T>
 inline mat<L + 1, L + 1, T> translate(const vec<L, T>& position) {
     auto m = mat<L + 1, L + 1, T>::identity();
-    position.apply([&m](const T& value, dim_t i) {
-                m(L, i) = value;
-            });
+    position.apply([&m](const T& value, dim_t i) { m(L, i) = value; });
     return m;
 }
 

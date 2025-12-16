@@ -26,7 +26,6 @@ using namespace rl4;
 
 namespace unoptimized {
 
-
 extern const std::uint16_t rawControlCount;
 extern const std::uint16_t lodCount;
 extern const pma::Matrix<std::uint16_t> solverIndicesPerLOD;
@@ -50,22 +49,19 @@ extern const pma::Matrix<float> solverRawControlValues;
 
 }  // namespace unoptimized
 
-
 namespace optimized {
 
 extern const LODSpec<std::uint16_t> lods;
 extern const Matrix<std::uint16_t> solverRawControlInputIndices;
-extern const std::uint16_t maximumInputCount;
-extern const std::uint16_t maxTargetCount;
+extern const Vector<std::uint16_t> inputCountPerSolver;
+extern const Vector<std::uint16_t> targetCountPerSolver;
 
-extern const Vector<Matrix<float> > targetValues;
-extern const Vector<Matrix<float> > coefficients;
+extern const Vector<Matrix<float>> targetValues;
+extern const Vector<Matrix<float>> coefficients;
 extern const pma::Vector<float> solverRadius;
 extern const pma::Matrix<float> solverPoseScales;
 
-
 }  // namespace optimized
-
 
 namespace input {
 
@@ -82,93 +78,92 @@ extern const Matrix<float> valuesPerLOD;
 }  // namespace output
 
 class RBFReader : public dna::FakeReader {
-    public:
-        ~RBFReader();
+public:
+    ~RBFReader();
 
-        std::uint16_t getLODCount() const override {
-            return unoptimized::lodCount;
-        }
+    std::uint16_t getLODCount() const override {
+        return unoptimized::lodCount;
+    }
 
-        std::uint16_t getRawControlCount() const override {
-            return unoptimized::rawControlCount;
-        }
+    std::uint16_t getRawControlCount() const override {
+        return unoptimized::rawControlCount;
+    }
 
-        std::uint16_t getRBFPoseCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::poseScales.size());
-        }
+    std::uint16_t getRBFPoseCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::poseScales.size());
+    }
 
-        float getRBFPoseScale(std::uint16_t poseIndex) const override {
-            return unoptimized::poseScales[poseIndex];
-        }
+    float getRBFPoseScale(std::uint16_t poseIndex) const override {
+        return unoptimized::poseScales[poseIndex];
+    }
 
-        std::uint16_t getRBFSolverCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::solverTypes.size());
-        }
+    std::uint16_t getRBFSolverCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::solverTypes.size());
+    }
 
-        ConstArrayView<std::uint16_t> getRBFSolverIndicesForLOD(std::uint16_t lod) const override {
-            return unoptimized::solverIndicesPerLOD[lod];
-        }
+    ConstArrayView<std::uint16_t> getRBFSolverIndicesForLOD(std::uint16_t lod) const override {
+        return unoptimized::solverIndicesPerLOD[lod];
+    }
 
-        ConstArrayView<std::uint16_t> getRBFSolverRawControlIndices(std::uint16_t solverIndex) const override {
-            return unoptimized::solverRawControlIndices[solverIndex];
-        }
+    ConstArrayView<std::uint16_t> getRBFSolverRawControlIndices(std::uint16_t solverIndex) const override {
+        return unoptimized::solverRawControlIndices[solverIndex];
+    }
 
-        ConstArrayView<std::uint16_t> getRBFSolverPoseIndices(std::uint16_t solverIndex) const override {
-            return unoptimized::solverPoseIndices[solverIndex];
-        }
+    ConstArrayView<std::uint16_t> getRBFSolverPoseIndices(std::uint16_t solverIndex) const override {
+        return unoptimized::solverPoseIndices[solverIndex];
+    }
 
-        ConstArrayView<float> getRBFSolverRawControlValues(std::uint16_t solverIndex) const override {
-            return unoptimized::solverRawControlValues[solverIndex];
-        }
+    ConstArrayView<float> getRBFSolverRawControlValues(std::uint16_t solverIndex) const override {
+        return unoptimized::solverRawControlValues[solverIndex];
+    }
 
-        dna::RBFSolverType getRBFSolverType(std::uint16_t solverIndex) const override {
-            return unoptimized::solverTypes[solverIndex];
-        }
+    dna::RBFSolverType getRBFSolverType(std::uint16_t solverIndex) const override {
+        return unoptimized::solverTypes[solverIndex];
+    }
 
-        float getRBFSolverRadius(std::uint16_t solverIndex) const override {
-            return unoptimized::solverRadius[solverIndex];
-        }
+    float getRBFSolverRadius(std::uint16_t solverIndex) const override {
+        return unoptimized::solverRadius[solverIndex];
+    }
 
-        dna::AutomaticRadius getRBFSolverAutomaticRadius(std::uint16_t solverIndex) const override {
-            return unoptimized::solverAutomaticRadius[solverIndex];
-        }
+    dna::AutomaticRadius getRBFSolverAutomaticRadius(std::uint16_t solverIndex) const override {
+        return unoptimized::solverAutomaticRadius[solverIndex];
+    }
 
-        float getRBFSolverWeightThreshold(std::uint16_t solverIndex) const override {
-            return unoptimized::solverWeightThreshold[solverIndex];
-        }
+    float getRBFSolverWeightThreshold(std::uint16_t solverIndex) const override {
+        return unoptimized::solverWeightThreshold[solverIndex];
+    }
 
-        dna::RBFDistanceMethod getRBFSolverDistanceMethod(std::uint16_t solverIndex) const override {
-            return unoptimized::solverDistanceMethods[solverIndex];
-        }
+    dna::RBFDistanceMethod getRBFSolverDistanceMethod(std::uint16_t solverIndex) const override {
+        return unoptimized::solverDistanceMethods[solverIndex];
+    }
 
-        dna::RBFNormalizeMethod getRBFSolverNormalizeMethod(std::uint16_t solverIndex) const override {
-            return unoptimized::solverNormalizeMethods[solverIndex];
-        }
+    dna::RBFNormalizeMethod getRBFSolverNormalizeMethod(std::uint16_t solverIndex) const override {
+        return unoptimized::solverNormalizeMethods[solverIndex];
+    }
 
-        dna::RBFFunctionType getRBFSolverFunctionType(std::uint16_t solverIndex) const override {
-            return unoptimized::solverFunctionType[solverIndex];
-        }
+    dna::RBFFunctionType getRBFSolverFunctionType(std::uint16_t solverIndex) const override {
+        return unoptimized::solverFunctionType[solverIndex];
+    }
 
-        dna::TwistAxis getRBFSolverTwistAxis(std::uint16_t solverIndex) const override {
-            return unoptimized::solverTwistAxis[solverIndex];
-        }
+    dna::TwistAxis getRBFSolverTwistAxis(std::uint16_t solverIndex) const override {
+        return unoptimized::solverTwistAxis[solverIndex];
+    }
 
-        std::uint16_t getRBFPoseControlCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::poseControlCount);
-        }
+    std::uint16_t getRBFPoseControlCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::poseControlCount);
+    }
 
-        ConstArrayView<std::uint16_t> getRBFPoseInputControlIndices(std::uint16_t poseIndex) const override {
-            return unoptimized::poseInputControlIndices[poseIndex];
-        }
+    ConstArrayView<std::uint16_t> getRBFPoseInputControlIndices(std::uint16_t poseIndex) const override {
+        return unoptimized::poseInputControlIndices[poseIndex];
+    }
 
-        ConstArrayView<std::uint16_t> getRBFPoseOutputControlIndices(std::uint16_t poseIndex) const override {
-            return unoptimized::poseOutputControlIndices[poseIndex];
-        }
+    ConstArrayView<std::uint16_t> getRBFPoseOutputControlIndices(std::uint16_t poseIndex) const override {
+        return unoptimized::poseOutputControlIndices[poseIndex];
+    }
 
-        ConstArrayView<float> getRBFPoseOutputControlWeights(std::uint16_t poseIndex) const override {
-            return unoptimized::poseOutputControlWeights[poseIndex];
-        }
-
+    ConstArrayView<float> getRBFPoseOutputControlWeights(std::uint16_t poseIndex) const override {
+        return unoptimized::poseOutputControlWeights[poseIndex];
+    }
 };
 
 }  // namespace rbf

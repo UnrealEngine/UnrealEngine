@@ -16,7 +16,8 @@ struct vec {
 
     value_type values[L];
 
-    vec() : values{} {
+    vec() :
+        values{} {
     }
 
     ~vec() = default;
@@ -38,16 +39,17 @@ struct vec {
         return *this;
     }
 
-    template<typename ... Vs, typename std::enable_if<(sizeof...(Vs) == L) || (sizeof...(Vs) == 0)>::type* = nullptr>
-    vec(Vs... vs) : values{vs ...} {
+    template<typename... Vs, typename std::enable_if<(sizeof...(Vs) == L) || (sizeof...(Vs) == 0)>::type* = nullptr>
+    vec(Vs... vs) :
+        values{vs...} {
     }
 
-    template<typename U, typename ..., typename std::enable_if<std::is_convertible<U, T>::value && (L > 1)>::type * = nullptr>
+    template<typename U, typename..., typename std::enable_if<std::is_convertible<U, T>::value && (L > 1)>::type* = nullptr>
     explicit vec(U v) {
         std::fill_n(values, dimensions(), v);
     }
 
-    template<typename U, typename ..., typename std::enable_if<std::is_convertible<U, T>::value>::type* = nullptr>
+    template<typename U, typename..., typename std::enable_if<std::is_convertible<U, T>::value>::type* = nullptr>
     explicit vec(U* pv) {
         std::copy_n(pv, dimensions(), std::begin(values));
     }
@@ -79,122 +81,95 @@ struct vec {
     }
 
     vec& operator++() {
-        return apply([](T& v, dim_t  /*unused*/) {
-                ++v;
-            });
+        return apply([](T& v, dim_t /*unused*/) { ++v; });
     }
 
     vec& operator--() {
-        return apply([](T& v, dim_t  /*unused*/) {
-                --v;
-            });
+        return apply([](T& v, dim_t /*unused*/) { --v; });
     }
 
     template<typename U>
     vec& operator+=(U rhs) {
-        return apply([rhs](T& v, dim_t  /*unused*/) {
-                v += rhs;
-            });
+        return apply([rhs](T& v, dim_t /*unused*/) { v += rhs; });
     }
 
     template<typename U>
     vec& operator+=(const vec<L, U>& rhs) {
-        return apply([&rhs](T& v, dim_t i) {
-                v += rhs[i];
-            });
+        return apply([&rhs](T& v, dim_t i) { v += rhs[i]; });
     }
 
     vec& operator+=(const vec& rhs) {
-        return operator+=<T>(rhs);
+        return operator+= <T>(rhs);
     }
 
     template<typename U>
     vec& operator-=(U rhs) {
-        return apply([rhs](T& v, dim_t  /*unused*/) {
-                v -= rhs;
-            });
+        return apply([rhs](T& v, dim_t /*unused*/) { v -= rhs; });
     }
 
     template<typename U>
     vec& operator-=(const vec<L, U>& rhs) {
-        return apply([&rhs](T& v, dim_t i) {
-                v -= rhs[i];
-            });
+        return apply([&rhs](T& v, dim_t i) { v -= rhs[i]; });
     }
 
     vec& operator-=(const vec& rhs) {
-        return operator-=<T>(rhs);
+        return operator-= <T>(rhs);
     }
 
     template<typename U>
     vec& operator*=(U rhs) {
-        return apply([rhs](T& v, dim_t  /*unused*/) {
-                v *= rhs;
-            });
+        return apply([rhs](T& v, dim_t /*unused*/) { v *= rhs; });
     }
 
     template<typename U>
     vec& operator*=(const vec<L, U>& rhs) {
-        return apply([&rhs](T& v, dim_t i) {
-                v *= rhs[i];
-            });
+        return apply([&rhs](T& v, dim_t i) { v *= rhs[i]; });
     }
 
     vec& operator*=(const vec& rhs) {
-        return operator*=<T>(rhs);
+        return operator*= <T>(rhs);
     }
 
     template<typename U>
     vec& operator/=(U rhs) {
-        return apply([rhs](T& v, dim_t  /*unused*/) {
-                v /= rhs;
-            });
+        return apply([rhs](T& v, dim_t /*unused*/) { v /= rhs; });
     }
 
     template<typename U>
     vec& operator/=(const vec<L, U>& rhs) {
-        return apply([&rhs](T& v, dim_t i) {
-                v /= rhs[i];
-            });
+        return apply([&rhs](T& v, dim_t i) { v /= rhs[i]; });
     }
 
     vec& operator/=(const vec& rhs) {
-        return operator/=<T>(rhs);
+        return operator/= <T>(rhs);
     }
 
-    template<typename ..., typename V = T>
+    template<typename..., typename V = T>
     typename std::enable_if<std::is_floating_point<V>::value, V>::type length() const {
         const auto& v = *this;
         return std::sqrt((v * v).sum());
     }
 
-    template<typename ..., typename V = T>
+    template<typename..., typename V = T>
     typename std::enable_if<std::is_floating_point<V>::value, vec&>::type normalize() {
         return operator/=(length());
     }
 
     vec& negate() {
-        return apply([](T& v, dim_t  /*unused*/) {
-                v = -v;
-            });
+        return apply([](T& v, dim_t /*unused*/) { v = -v; });
     }
 
     T sum() const {
         T retval{};
-        apply([&retval](const T& v, dim_t  /*unused*/) {
-                retval += v;
-            });
+        apply([&retval](const T& v, dim_t /*unused*/) { retval += v; });
         return retval;
     }
-
 };
 
 template<dim_t L, typename T>
 inline bool operator==(const vec<L, T>& lhs, const vec<L, T>& rhs) {
     bool equal = true;
-    lhs.apply([&equal, &rhs](const T& v, dim_t i) {
-            equal = equal && (v == rhs[i]);
-        });
+    lhs.apply([&equal, &rhs](const T& v, dim_t i) { equal = equal && (v == rhs[i]); });
     return equal;
 }
 
@@ -249,12 +224,12 @@ inline vec<L, T> operator*(const vec<L, T>& lhs, const vec<L, U>& rhs) {
 }
 
 template<dim_t L, typename T, typename U>
-inline typename std::enable_if<std::is_arithmetic<U>::value, vec<L, T> >::type operator*(const vec<L, T>& lhs, U rhs) {
+inline typename std::enable_if<std::is_arithmetic<U>::value, vec<L, T>>::type operator*(const vec<L, T>& lhs, U rhs) {
     return vec<L, T>(lhs) *= rhs;
 }
 
 template<dim_t L, typename T, typename U>
-inline typename std::enable_if<std::is_arithmetic<T>::value, vec<L, T> >::type operator*(T lhs, const vec<L, U>& rhs) {
+inline typename std::enable_if<std::is_arithmetic<T>::value, vec<L, T>>::type operator*(T lhs, const vec<L, U>& rhs) {
     return vec<L, T>(lhs) *= rhs;
 }
 
@@ -264,12 +239,12 @@ inline vec<L, T> operator/(const vec<L, T>& lhs, const vec<L, U>& rhs) {
 }
 
 template<dim_t L, typename T, typename U>
-inline typename std::enable_if<std::is_arithmetic<U>::value, vec<L, T> >::type operator/(const vec<L, T>& lhs, U rhs) {
+inline typename std::enable_if<std::is_arithmetic<U>::value, vec<L, T>>::type operator/(const vec<L, T>& lhs, U rhs) {
     return vec<L, T>(lhs) /= rhs;
 }
 
 template<dim_t L, typename T, typename U>
-inline typename std::enable_if<std::is_arithmetic<T>::value, vec<L, T> >::type operator/(T lhs, const vec<L, U>& rhs) {
+inline typename std::enable_if<std::is_arithmetic<T>::value, vec<L, T>>::type operator/(T lhs, const vec<L, U>& rhs) {
     return vec<L, T>(lhs) /= rhs;
 }
 

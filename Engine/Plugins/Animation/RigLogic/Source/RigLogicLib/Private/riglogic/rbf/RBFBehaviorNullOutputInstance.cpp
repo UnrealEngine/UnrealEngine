@@ -4,15 +4,15 @@
 
 namespace rl4 {
 
-ArrayView<float> RBFBehaviorNullOutputInstance::getInputBuffer() {
+ArrayView<float> RBFBehaviorNullOutputInstance::getInputBuffer(std::uint16_t /*unused*/) {
     return {};
 }
 
-ArrayView<float> RBFBehaviorNullOutputInstance::getIntermediateWeightsBuffer() {
+ArrayView<float> RBFBehaviorNullOutputInstance::getIntermediateWeightsBuffer(std::uint16_t /*unused*/) {
     return {};
 }
 
-ArrayView<float> RBFBehaviorNullOutputInstance::getOutputWeightsBuffer() {
+ArrayView<float> RBFBehaviorNullOutputInstance::getOutputWeightsBuffer(std::uint16_t /*unused*/) {
     return {};
 }
 

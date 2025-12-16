@@ -4,8 +4,8 @@
 
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/types/Aliases.h"
-#include "genesplicer/types/Matrix.h"
 #include "genesplicer/types/BlockStorage.h"
+#include "genesplicer/types/Matrix.h"
 #include "genesplicer/types/Vec3.h"
 #include "genesplicer/utils/Algorithm.h"
 
@@ -54,7 +54,7 @@ void SkinWeightPool::initializeJointIndices(ConstArrayView<const Reader*> dnas, 
     const std::uint32_t skinWeightsCount = dnas[0]->getSkinWeightsCount(meshIndex);
 
     Vector<std::uint16_t> jIndices{jointCount, 0u, memRes};
-    Vector<ConstArrayView<std::uint16_t> > jointIndicesPerDNA{dnas.size(), {}, memRes};
+    Vector<ConstArrayView<std::uint16_t>> jointIndicesPerDNA{dnas.size(), {}, memRes};
 
     for (std::uint32_t vtxIdx = 0u; vtxIdx < skinWeightsCount; vtxIdx++) {
         for (std::size_t dnaIdx = 0u; dnaIdx < dnas.size(); dnaIdx++) {
@@ -93,16 +93,16 @@ void SkinWeightPool::generateBlock(ConstArrayView<const Reader*> dnas,
     std::uint32_t vtxIdx = blockIdx * TiledMatrix2D<16u>::value_type::size();
     // This function returns maximum influence count per vertex in a block, also maps joint indices to rows
     auto mapBlockJointIndices = [this, blockSize, meshIndex, vtxIdx](Matrix2D<std::uint16_t>& jointIndexToTargetIndex) {
-            std::uint8_t maximumJointCount = 0u;
-            for (std::uint16_t vtxOffset = 0; vtxOffset < blockSize; vtxOffset++) {
-                const auto vtxJntIndices = jointIndices[meshIndex][vtxIdx + vtxOffset];
-                inverseMapping<std::uint16_t>(vtxJntIndices, jointIndexToTargetIndex[vtxOffset]);
-                if (maximumJointCount < vtxJntIndices.size()) {
-                    maximumJointCount = static_cast<std::uint8_t>(vtxJntIndices.size());
-                }
+        std::uint8_t maximumJointCount = 0u;
+        for (std::uint16_t vtxOffset = 0; vtxOffset < blockSize; vtxOffset++) {
+            const auto vtxJntIndices = jointIndices[meshIndex][vtxIdx + vtxOffset];
+            inverseMapping<std::uint16_t>(vtxJntIndices, jointIndexToTargetIndex[vtxOffset]);
+            if (maximumJointCount < vtxJntIndices.size()) {
+                maximumJointCount = static_cast<std::uint8_t>(vtxJntIndices.size());
             }
-            return maximumJointCount;
-        };
+        }
+        return maximumJointCount;
+    };
 
     MemoryResource* memRes = weights.getAllocator().getMemoryResource();
     Matrix2D<std::uint16_t> jointIndexToTargetIndex{blockSize, dnas[0]->getJointCount(), memRes};
@@ -122,11 +122,11 @@ void SkinWeightPool::generateBlock(ConstArrayView<const Reader*> dnas,
     }
 }
 
-const VariableWidthMatrix<TiledMatrix2D<16u> >& SkinWeightPool::getWeights() const {
+const VariableWidthMatrix<TiledMatrix2D<16u>>& SkinWeightPool::getWeights() const {
     return weights;
 }
 
-ConstArrayView<VariableWidthMatrix<std::uint16_t> > SkinWeightPool::getJointIndices() const {
+ConstArrayView<VariableWidthMatrix<std::uint16_t>> SkinWeightPool::getJointIndices() const {
     return {jointIndices.data(), jointIndices.size()};
 }
 

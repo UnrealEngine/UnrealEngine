@@ -5,40 +5,38 @@
 #include "riglogic/TypeDefs.h"
 #include "riglogic/conditionaltable/ConditionalTable.h"
 #include "riglogic/controls/ControlsInputInstance.h"
-#include "riglogic/controls/psdnet/PSDNet.h"
 
 #include <cstdint>
 
 namespace rl4 {
 
 class Controls {
-    public:
-        using Pointer = UniqueInstance<Controls>::PointerType;
+public:
+    using Pointer = UniqueInstance<Controls>::PointerType;
 
-    public:
-        Controls(ConditionalTable&& guiToRawMapping_,
-                 PSDNet&& psds_,
-                 Vector<ControlInitializer>&& initialValues_,
-                 ControlsInputInstance::Factory instanceFactory_);
+public:
+    Controls(ConditionalTable&& guiToRawMapping_,
+             Vector<ControlInitializer>&& initialValues_,
+             ControlsInputInstance::Factory instanceFactory_,
+             std::uint16_t lodCount,
+             MemoryResource* memRes);
 
-        ControlsInputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const;
-        void registerControls(std::uint16_t lod, ConstArrayView<std::uint16_t> controlIndices);
-        ConstArrayView<std::uint16_t> getPSDIndicesForLOD(std::uint16_t lod) const;
-        void mapGUIToRaw(ControlsInputInstance* instance) const;
-        void mapRawToGUI(ControlsInputInstance* instance) const;
-        void calculate(ControlsInputInstance* instance, std::uint16_t lod) const;
+    ControlsInputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const;
+    void registerControls(std::uint16_t lod, ConstArrayView<std::uint16_t> controlIndices);
+    ConstArrayView<std::uint16_t> getRegisteredControls(std::uint16_t lod) const;
+    void mapGUIToRaw(ControlsInputInstance* instance) const;
+    void mapRawToGUI(ControlsInputInstance* instance) const;
 
-        template<class Archive>
-        void serialize(Archive& archive) {
-            archive(guiToRawMapping, psds, initialValues);
-        }
+    template<class Archive>
+    void serialize(Archive& archive) {
+        archive(registeredControls, guiToRawMapping, initialValues);
+    }
 
-    private:
-        ConditionalTable guiToRawMapping;
-        PSDNet psds;
-        Vector<ControlInitializer> initialValues;
-        ControlsInputInstance::Factory instanceFactory;
-
+private:
+    Matrix<std::uint16_t> registeredControls;
+    ConditionalTable guiToRawMapping;
+    Vector<ControlInitializer> initialValues;
+    ControlsInputInstance::Factory instanceFactory;
 };
 
 }  // namespace rl4

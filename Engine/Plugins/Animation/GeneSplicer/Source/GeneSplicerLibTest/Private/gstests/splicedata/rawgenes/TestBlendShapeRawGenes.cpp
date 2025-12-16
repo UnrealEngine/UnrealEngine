@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #include "gstests/Assertions.h"
 #include "gstests/FixtureReader.h"
 #include "gstests/Fixtures.h"
@@ -12,7 +11,6 @@
 #include "genesplicer/types/VariableWidthMatrix.h"
 
 namespace gs4 {
-
 
 TEST_F(TestRawGenes, BlendShapeRawGenesSet) {
     BlendShapeRawGenes blendShapeRawGenes{&memRes};
@@ -35,7 +33,7 @@ TEST_F(TestRawGenes, BlendShapeRawGenesSetSet) {
 TEST_F(TestRawGenes, BlendShapeRawGenesAccustomize) {
     BlendShapeRawGenes blendShapeRawGenes{&memRes};
 
-    Vector<VariableWidthMatrix<std::uint32_t> > blendShapeIndices{&memRes};
+    Vector<VariableWidthMatrix<std::uint32_t>> blendShapeIndices{&memRes};
     blendShapeIndices.resize(arch->getMeshCount());
     for (std::uint16_t meshIdx = 0u; meshIdx < arch->getMeshCount(); meshIdx++) {
         for (std::uint16_t bsIdx = 0u; bsIdx < arch->getBlendShapeTargetCount(meshIdx); bsIdx++) {
@@ -43,7 +41,7 @@ TEST_F(TestRawGenes, BlendShapeRawGenesAccustomize) {
             blendShapeIndices[meshIdx].appendRow(indices);
         }
     }
-    ConstArrayView<VariableWidthMatrix<std::uint32_t> > blendShapeIndicesAV{blendShapeIndices};
+    ConstArrayView<VariableWidthMatrix<std::uint32_t>> blendShapeIndicesAV{blendShapeIndices};
     blendShapeRawGenes.accustomize(blendShapeIndicesAV);
     ASSERT_EQ(blendShapeRawGenes.getBlendShapeTargets().size(), 0u);
 

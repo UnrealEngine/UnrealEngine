@@ -16,15 +16,14 @@
 namespace rl4 {
 
 class AnimatedMapsOutputInstance {
-    public:
-        using Pointer = UniqueInstance<AnimatedMapsOutputInstance>::PointerType;
-        using Factory = std::function<Pointer(MemoryResource*)>;
+public:
+    using Pointer = UniqueInstance<AnimatedMapsOutputInstance>::PointerType;
+    using Factory = std::function<Pointer(MemoryResource*)>;
 
-    public:
-        virtual ~AnimatedMapsOutputInstance();
-        virtual ArrayView<float> getOutputBuffer() = 0;
-        virtual void resetOutputBuffer() = 0;
-
+public:
+    virtual ~AnimatedMapsOutputInstance();
+    virtual ArrayView<float> getOutputBuffer() = 0;
+    virtual void resetOutputBuffer() = 0;
 };
 
 }  // namespace rl4

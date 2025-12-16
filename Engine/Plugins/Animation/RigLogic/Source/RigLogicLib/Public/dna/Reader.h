@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "dna/Defs.h"
 #include "dna/DataLayer.h"
+#include "dna/Defs.h"
 #include "dna/layers/GeometryReader.h"
 #include "dna/layers/JointBehaviorMetadataReader.h"
-#include "dna/layers/MachineLearnedBehaviorReader.h"
+#include "dna/layers/MachineLearnedBehaviorExtReader.h"
 #include "dna/layers/RBFBehaviorReader.h"
 #include "dna/layers/TwistSwingBehaviorReader.h"
 
@@ -21,16 +21,19 @@ namespace dna {
         selectively loaded, it might be convenient to slice-off interfaces which layers were
         not loaded.
 */
-class DNAAPI Reader : public RBFBehaviorReader, public GeometryReader, public MachineLearnedBehaviorReader,
-    public JointBehaviorMetadataReader, public TwistSwingBehaviorReader  {
-    public:
-        ~Reader() override;
-        /**
-            @brief Unload all data of the specified layer and all layers dependent on it.
-            @param layer
-                Layer whose data should be unloaded.
-        */
-        virtual void unload(DataLayer layer) = 0;
+class DNAAPI Reader : public RBFBehaviorReader,
+                      public GeometryReader,
+                      public MachineLearnedBehaviorExtReader,
+                      public JointBehaviorMetadataReader,
+                      public TwistSwingBehaviorReader {
+public:
+    ~Reader() override;
+    /**
+        @brief Unload all data of the specified layer and all layers dependent on it.
+        @param layer
+            Layer whose data should be unloaded.
+    */
+    virtual void unload(DataLayer layer) = 0;
 };
 
 }  // namespace dna

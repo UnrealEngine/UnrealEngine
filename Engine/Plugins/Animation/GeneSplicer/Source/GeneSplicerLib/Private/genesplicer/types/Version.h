@@ -25,6 +25,5 @@ struct ExpectedVersion {
     bool matches() const {
         return (generation.matches() && version.matches());
     }
-
 };
 }  // namespace gs4

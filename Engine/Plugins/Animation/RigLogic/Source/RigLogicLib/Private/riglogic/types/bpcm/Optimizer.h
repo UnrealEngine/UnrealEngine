@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "riglogic/system/simd/SIMD.h"
 #include "riglogic/types/Extent.h"
 #include "riglogic/utils/Extd.h"
 #include "riglogic/utils/Macros.h"
-#include "riglogic/system/simd/SIMD.h"
 
 #include <cstdint>
 
@@ -65,14 +65,13 @@ struct Optimizer {
                     }
                 }
 
-                for (std::uint32_t blkOffset = {};
-                     blkOffset < BlockHeight;
+                for (std::uint32_t blkOffset = {}; blkOffset < BlockHeight;
                      blkOffset += static_cast<std::uint32_t>(TFVec::size())) {
-                    #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ < 7)
-                        TFVec::fromAlignedSource(input + blkOffset).unalignedStore(output + blkOffset);
-                    #else
-                        TFVec::fromAlignedSource(input + blkOffset).alignedStore(output + blkOffset);
-                    #endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ < 7)
+                    TFVec::fromAlignedSource(input + blkOffset).unalignedStore(output + blkOffset);
+#else
+                    TFVec::fromAlignedSource(input + blkOffset).alignedStore(output + blkOffset);
+#endif
                 }
 
                 for (std::uint32_t blkIdx = {}; blkIdx < BlockHeight; ++blkIdx, ++offset) {
@@ -94,14 +93,13 @@ struct Optimizer {
                     inIdx += (paddedBlockHeight - remainder) / Stride;
                 }
 
-                for (std::uint32_t blkOffset = {};
-                     blkOffset < BlockHeight;
+                for (std::uint32_t blkOffset = {}; blkOffset < BlockHeight;
                      blkOffset += static_cast<std::uint32_t>(TFVec::size())) {
-                    #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ < 7)
-                        TFVec::fromAlignedSource(input + blkOffset).unalignedStore(output + blkOffset);
-                    #else
-                        TFVec::fromAlignedSource(input + blkOffset).alignedStore(output + blkOffset);
-                    #endif
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ < 7)
+                    TFVec::fromAlignedSource(input + blkOffset).unalignedStore(output + blkOffset);
+#else
+                    TFVec::fromAlignedSource(input + blkOffset).alignedStore(output + blkOffset);
+#endif
                 }
 
                 // GCC-7 has a bug in its `array-bounds` check, and incorrectly warns about OOB access in the
@@ -118,7 +116,6 @@ struct Optimizer {
 
         return offset;
     }
-
 };
 
 }  // namespace bpcm

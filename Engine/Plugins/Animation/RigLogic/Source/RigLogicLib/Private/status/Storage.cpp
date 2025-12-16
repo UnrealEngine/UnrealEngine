@@ -21,11 +21,11 @@ struct StatusCodeStorage {
 };
 
 void strcopy(char* destination, const char* source, std::size_t bufferSize) {
-    #ifdef _MSC_VER
-        strncpy_s(destination, bufferSize, source, bufferSize - 1ul);
-    #else
-        std::strncpy(destination, source, bufferSize - 1ul);
-    #endif
+#ifdef _MSC_VER
+    strncpy_s(destination, bufferSize, source, bufferSize - 1ul);
+#else
+    std::strncpy(destination, source, bufferSize - 1ul);
+#endif
 }
 
 }  // namespace

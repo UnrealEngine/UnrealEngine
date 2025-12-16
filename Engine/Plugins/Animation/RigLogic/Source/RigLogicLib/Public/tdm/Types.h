@@ -99,10 +99,10 @@ template<typename T>
 using rad = ang<T, impl::radians>;
 
 template<typename T>
-using deg3 = vec3<deg<T> >;
+using deg3 = vec3<deg<T>>;
 
 template<typename T>
-using rad3 = vec3<rad<T> >;
+using rad3 = vec3<rad<T>>;
 
 using fdeg = deg<float>;
 using fdeg3 = deg3<float>;

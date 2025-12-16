@@ -12,24 +12,23 @@
 namespace gs4 {
 
 class TestJointGroupOutputIndicesMerger : public ::testing::Test {
-    protected:
-        using ReaderVector = Vector<const dna::Reader*>;
+protected:
+    using ReaderVector = Vector<const dna::Reader*>;
 
-    protected:
-        void SetUp() override {
-            arch = makeScoped<FixtureReader>(static_cast<std::uint16_t>(FixtureReader::archetype));
-            dna0 = makeScoped<FixtureReader>(static_cast<std::uint16_t>(0u));
-            dna1 = makeScoped<FixtureReader>(static_cast<std::uint16_t>(1u));
-            expectedDNA = makeScoped<FixtureReader>(static_cast<std::uint16_t>(FixtureReader::expected));
-        }
+protected:
+    void SetUp() override {
+        arch = makeScoped<FixtureReader>(static_cast<std::uint16_t>(FixtureReader::archetype));
+        dna0 = makeScoped<FixtureReader>(static_cast<std::uint16_t>(0u));
+        dna1 = makeScoped<FixtureReader>(static_cast<std::uint16_t>(1u));
+        expectedDNA = makeScoped<FixtureReader>(static_cast<std::uint16_t>(FixtureReader::expected));
+    }
 
-    protected:
-        AlignedMemoryResource memRes;
-        ScopedPtr<FixtureReader> expectedDNA;
-        ScopedPtr<FixtureReader> arch;
-        ScopedPtr<FixtureReader> dna0;
-        ScopedPtr<FixtureReader> dna1;
-
+protected:
+    AlignedMemoryResource memRes;
+    ScopedPtr<FixtureReader> expectedDNA;
+    ScopedPtr<FixtureReader> arch;
+    ScopedPtr<FixtureReader> dna0;
+    ScopedPtr<FixtureReader> dna1;
 };
 
 TEST_F(TestJointGroupOutputIndicesMerger, merge) {

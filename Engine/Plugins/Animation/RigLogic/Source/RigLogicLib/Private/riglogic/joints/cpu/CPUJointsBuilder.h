@@ -15,23 +15,24 @@
 namespace rl4 {
 
 class CPUJointsBuilder : public JointsBuilder {
-    public:
-        CPUJointsBuilder(const Configuration& config_, MemoryResource* memRes_);
-        void computeStorageRequirements(const RigMetrics& source) override;
-        void computeStorageRequirements(const JointBehaviorFilter& source) override;
-        void allocateStorage(const JointBehaviorFilter& source) override;
-        void fillStorage(const JointBehaviorFilter& source) override;
-        void registerControls(Controls* controls) override;
-        JointsEvaluator::Pointer build() override;
+public:
+    CPUJointsBuilder(const Configuration& config_, RigMetadata* meta_, MemoryResource* memRes_);
+    void computeStorageRequirements() override;
+    void computeStorageRequirements(const JointBehaviorFilter& source) override;
+    void allocateStorage(const JointBehaviorFilter& source) override;
+    void fillStorage(const JointBehaviorFilter& source) override;
+    void registerControls(Controls* controls) override;
+    JointsEvaluator::Pointer build() override;
 
-    private:
-        MemoryResource* memRes;
-        Configuration config;
-        UniqueInstance<JointsBuilder>::PointerType bpcmBuilder;
-        UniqueInstance<JointsBuilder>::PointerType quaternionBuilder;
-        UniqueInstance<JointsBuilder>::PointerType twistSwingBuilder;
-        std::uint16_t numAttrsPerJoint;
-        std::uint16_t jointAttributeCount;
+private:
+    MemoryResource* memRes;
+    Configuration config;
+    RigMetadata* meta;
+    UniqueInstance<JointsBuilder>::PointerType bpcmBuilder;
+    UniqueInstance<JointsBuilder>::PointerType quaternionBuilder;
+    UniqueInstance<JointsBuilder>::PointerType twistSwingBuilder;
+    UniqueInstance<JointsBuilder>::PointerType mlBuilder;
+    std::uint16_t numAttrsPerJoint;
 };
 
 }  // namespace rl4

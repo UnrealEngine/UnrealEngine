@@ -8,7 +8,6 @@
 #include "genesplicer/types/Aliases.h"
 #include "genesplicer/types/BlockStorage.h"
 
-
 namespace gs4 {
 
 JointWeights::JointWeights(const JointRegionAffiliationReader* regionAffiliationReader, MemoryResource* memRes) :
@@ -63,7 +62,6 @@ void JointWeights::compute(const SpliceWeights& spliceWeights, ConstArrayView<st
                 block[i + 2u] = regionAffiliations[targetIndex + 2u].totalWeightAcrossRegions(spliceWeightsPerRegion);
                 block[i + 3u] = regionAffiliations[targetIndex + 3u].totalWeightAcrossRegions(spliceWeightsPerRegion);
             }
-
         }
     }
     auto lastBlock = weights[blockCount - 1u];

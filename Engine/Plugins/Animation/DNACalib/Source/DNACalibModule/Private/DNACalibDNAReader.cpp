@@ -782,6 +782,71 @@ TArrayView<const float> FDNACalibDNAReader::GetSwingBlendWeights(uint16 SwingInd
 	return ReaderPtr->GetSwingBlendWeights(SwingIndex);
 }
 
+uint16 FDNACalibDNAReader::GetMLTypeCount() const
+{
+	return ReaderPtr->GetMLTypeCount();
+}
+
+uint16 FDNACalibDNAReader::GetMLOperationSetCount(uint16 MLTypeIndex) const
+{
+	return ReaderPtr->GetMLOperationSetCount(MLTypeIndex);
+}
+
+uint16 FDNACalibDNAReader::GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+{
+	return ReaderPtr->GetMLOperationCount(MLTypeIndex, MLOperationSetIndex);
+}
+
+EMachineLearnedBehaviorOperationType FDNACalibDNAReader::GetMLOperationType(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return static_cast<EMachineLearnedBehaviorOperationType>(ReaderPtr->GetMLOperationType(MLTypeIndex, MLOperationSetIndex, MLOperationIndex));
+}
+
+TArrayView<const uint32> FDNACalibDNAReader::GetMLOperationParameters(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return ReaderPtr->GetMLOperationParameters(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+}
+
+TArrayView<const uint16> FDNACalibDNAReader::GetMLOperationDependencyOperationSetIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return ReaderPtr->GetMLOperationDependencyOperationSetIndices(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+}
+
+TArrayView<const uint16> FDNACalibDNAReader::GetMLOperationDependencyOperationIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const
+{
+	return ReaderPtr->GetMLOperationDependencyOperationIndices(MLTypeIndex, MLOperationSetIndex, MLOperationIndex);
+}
+
+uint16 FDNACalibDNAReader::GetMLOperationIndexListCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
+{
+	return ReaderPtr->GetMLOperationIndexListCount(MLTypeIndex, MLOperationSetIndex);
+}
+
+TArrayView<const uint16> FDNACalibDNAReader::GetMLOperationIndicesForLOD(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 LOD) const
+{
+	return ReaderPtr->GetMLOperationIndicesForLOD(MLTypeIndex, MLOperationSetIndex, LOD);
+}
+
+TArrayView<const uint16> FDNACalibDNAReader::GetMLJointsInputIndices() const
+{
+	return ReaderPtr->GetMLJointsInputIndices();
+}
+
+TArrayView<const uint16> FDNACalibDNAReader::GetMLJointsOutputIndices() const
+{
+	return ReaderPtr->GetMLJointsOutputIndices();
+}
+
+TArrayView<const uint16> FDNACalibDNAReader::GetMLJointsParameterKeys() const
+{
+	return ReaderPtr->GetMLJointsParameterKeys();
+}
+
+TArrayView<const uint16> FDNACalibDNAReader::GetMLJointsParameterValues() const
+{
+	return ReaderPtr->GetMLJointsParameterValues();
+}
+
 void FDNACalibDNAReader::Unload(EDNADataLayer Layer) {
 	return ReaderPtr->Unload(Layer);
 }

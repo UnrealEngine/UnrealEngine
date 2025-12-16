@@ -10,26 +10,23 @@
 namespace {
 
 class BoundingBoxTest : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            figureA = {tdm::fvec2{-34.2f, 15.0f},
-                       tdm::fvec2{0.0f, 0.0f},
-                       tdm::fvec2{16.2f, -2.0f},
-                       tdm::fvec2{11.0f, 3.0f},
-                       tdm::fvec2{10.0f, -30.0f}};
+protected:
+    void SetUp() override {
+        figureA = {tdm::fvec2{-34.2f, 15.0f},
+                   tdm::fvec2{0.0f, 0.0f},
+                   tdm::fvec2{16.2f, -2.0f},
+                   tdm::fvec2{11.0f, 3.0f},
+                   tdm::fvec2{10.0f, -30.0f}};
 
-            figureB = {tdm::fvec2{1.0f, 0.0f},
-                       tdm::fvec2{0.0f, 1.0f},
-                       tdm::fvec2{-1.0f, 0.0f},
-                       tdm::fvec2{0.0f, -1.0f}};
-        }
+        figureB = {tdm::fvec2{1.0f, 0.0f}, tdm::fvec2{0.0f, 1.0f}, tdm::fvec2{-1.0f, 0.0f}, tdm::fvec2{0.0f, -1.0f}};
+    }
 
-        void TearDown() override {
-        }
+    void TearDown() override {
+    }
 
-    protected:
-        std::array<tdm::fvec2, 5> figureA;
-        dnac::Vector<tdm::fvec2> figureB;
+protected:
+    std::array<tdm::fvec2, 5> figureA;
+    dnac::Vector<tdm::fvec2> figureB;
 };
 
 }  // namespace

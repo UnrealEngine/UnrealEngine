@@ -50,9 +50,9 @@ bool PoolSpliceParamsImpl::compatible(const RegionAffiliationReader* regionAffil
     }
 
     auto addReport = [memRes](String<char>& message, std::uint32_t genePoolCount, std::uint32_t rafCount) {
-            message += String<char>{" GenePool has ", memRes} + String<char>{std::to_string(genePoolCount).c_str(), memRes}
-            + String<char>{", RegionAffilation has ", memRes} + String<char>{std::to_string(rafCount).c_str(), memRes};
-        };
+        message += String<char>{" GenePool has ", memRes} + String<char>{std::to_string(genePoolCount).c_str(), memRes} +
+                   String<char>{", RegionAffilation has ", memRes} + String<char>{std::to_string(rafCount).c_str(), memRes};
+    };
     const std::uint16_t genePoolMeshCount = genePool->getMeshCount();
     const std::uint16_t rafMeshCount = regionAffiliationReader->getMeshCount();
     if (genePoolMeshCount != rafMeshCount) {
@@ -127,7 +127,7 @@ void PoolSpliceParamsImpl::setSpliceWeights(std::uint16_t dnaStartIndex, const f
 /**
         @brief [meshIdx][dnaIdx][vertexPositionIdx]
 */
-const Vector<TiledMatrix2D<16u> >& PoolSpliceParamsImpl::getVertexWeightsData() const {
+const Vector<TiledMatrix2D<16u>>& PoolSpliceParamsImpl::getVertexWeightsData() const {
     if (vertexWeights.empty()) {
         vertexWeights.compute(spliceWeights, getMeshIndices(), getDNAIndices());
     }

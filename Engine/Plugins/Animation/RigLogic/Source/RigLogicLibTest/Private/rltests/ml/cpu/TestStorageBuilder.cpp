@@ -1,14 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#ifdef _MSC_VER
+    #pragma warning(disable : 4503)
+#endif
+
 #include "rltests/Defs.h"
 #include "rltests/StorageValueType.h"
 #include "rltests/ml/cpu/FixturesBlock4.h"
 
 #include "riglogic/TypeDefs.h"
+#include "riglogic/ml/cpu/CPUMachineLearnedBehaviorEvaluator.h"
 #include "riglogic/ml/cpu/CPUMachineLearnedBehaviorFactory.h"
-#include "riglogic/system/simd/Detect.h"
-
-#include <tuple>
+#include "riglogic/riglogic/RigMetadata.h"
+#include "riglogic/system/simd/Utils.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
@@ -22,36 +26,65 @@ namespace ml {
 namespace cpu {
 
 template<typename T, typename TF256, typename TF128>
-struct Evaluator<T, TF256, TF128>::Accessor {
+struct MLPVerifier {
 
-    static void assertRawDataEqual(const Evaluator<T, TF256, TF128>& result) {
-        ASSERT_EQ(result.lods.indicesPerLOD, rltests::ml::block4::optimized::lods.indicesPerLOD);
-        ASSERT_EQ(result.lods.count, rltests::ml::block4::optimized::lods.count);
-        ASSERT_EQ(result.neuralNets.size(), rltests::ml::block4::optimized::lods.count);
-        for (std::uint16_t netIndex = {}; netIndex < rltests::ml::block4::unoptimized::neuralNetworkCount; ++netIndex) {
-            const auto& inference = result.neuralNets[netIndex];
-            ASSERT_EQ(inference.layerEvaluators.size(),
-                      rltests::ml::block4::unoptimized::mlbNetActivationFunctions[netIndex].size());
-            ASSERT_EQ(inference.neuralNet.layers.size(),
-                      rltests::ml::block4::unoptimized::mlbNetActivationFunctions[netIndex].size());
-            for (std::uint16_t layerIndex = {}; layerIndex < inference.neuralNet.layers.size(); ++layerIndex) {
-                const auto& layer = inference.neuralNet.layers[layerIndex];
-                using OptimizedValues = typename rltests::ml::block4::optimized::Values<T>;
-                ASSERT_EQ(layer.weights.values, OptimizedValues::weights()[netIndex][layerIndex]);
-                ASSERT_EQ(layer.biases, OptimizedValues::biases()[netIndex][layerIndex]);
-                ASSERT_EQ(layer.activationFunction,
-                          rltests::ml::block4::unoptimized::mlbNetActivationFunctions[netIndex][layerIndex]);
-                ASSERT_EQ(layer.activationFunctionParameters,
-                          rltests::ml::block4::unoptimized::mlbNetActivationFunctionParameters[netIndex][
-                              layerIndex]);
-            }
-            ASSERT_EQ(inference.neuralNet.inputIndices,
-                      rltests::ml::block4::unoptimized::mlbNetInputIndices[netIndex]);
-            ASSERT_EQ(inference.neuralNet.outputIndices,
-                      rltests::ml::block4::unoptimized::mlbNetOutputIndices[netIndex]);
+    void operator()(const Operation::Pointer& result, std::uint16_t netIndex) {
+        const auto mlp = static_cast<rl4::ml::cpu::MLPOperation<T, TF256, TF128>*>(result.get());
+        ASSERT_EQ(mlp->layerEvaluators.size(), rltests::ml::block4::unoptimized::mlbNetActivationFunctions[netIndex].size());
+        ASSERT_EQ(mlp->neuralNet.layers.size(), rltests::ml::block4::unoptimized::mlbNetActivationFunctions[netIndex].size());
+        for (std::uint16_t layerIndex = {}; layerIndex < mlp->neuralNet.layers.size(); ++layerIndex) {
+            const auto& layer = mlp->neuralNet.layers[layerIndex];
+            using OptimizedValues = typename rltests::ml::block4::optimized::Values<T>;
+            rl4::ConstArrayView<T> weights(layer.weights.fp.template data<T>(), layer.weights.fp.template size<T>());
+            rl4::ConstArrayView<T> biases(layer.biases.fp.template data<T>(), layer.biases.fp.template size<T>());
+            ASSERT_EQ(weights, OptimizedValues::weights()[netIndex][layerIndex]);
+            ASSERT_EQ(biases, OptimizedValues::biases()[netIndex][layerIndex]);
+            ASSERT_EQ(layer.activationFunction,
+                      rltests::ml::block4::unoptimized::mlbNetActivationFunctions[netIndex][layerIndex]);
+            ASSERT_EQ(layer.activationFunctionParameters,
+                      rltests::ml::block4::unoptimized::mlbNetActivationFunctionParameters[netIndex][layerIndex]);
         }
     }
+};
 
+struct Evaluator::Accessor {
+
+    static void assertRawDataEqual(const Evaluator& result, const Configuration& config) {
+        const auto mlTypeCount = rltests::ml::block4::unoptimized::mlOperationTypes.size();
+        ASSERT_EQ(result.lods.size(), mlTypeCount);
+        ASSERT_EQ(result.mlOperations.size(), mlTypeCount);
+        ASSERT_EQ(result.bufferSizes.size(), mlTypeCount);
+
+        for (std::uint16_t mlTypeIndex = {}; mlTypeIndex < mlTypeCount; ++mlTypeIndex) {
+            const auto mlOperationSetCount = rltests::ml::block4::optimized::mlOperationTypes[mlTypeIndex].size();
+            ASSERT_EQ(result.mlOperations[mlTypeIndex].size(), mlOperationSetCount);
+
+            for (std::uint16_t mlOperationSetIndex = {}; mlOperationSetIndex < mlOperationSetCount; ++mlOperationSetIndex) {
+                ASSERT_EQ(result.lods[mlTypeIndex][mlOperationSetIndex].indicesPerLOD,
+                          rltests::ml::block4::optimized::lods[mlTypeIndex][mlOperationSetIndex].indicesPerLOD);
+                ASSERT_EQ(result.lods[mlTypeIndex][mlOperationSetIndex].count,
+                          rltests::ml::block4::optimized::lods[mlTypeIndex][mlOperationSetIndex].count);
+
+                const auto mlOperationCount =
+                    rltests::ml::block4::optimized::mlOperationTypes[mlTypeIndex][mlOperationSetIndex].size();
+                ASSERT_EQ(result.mlOperations[mlTypeIndex][mlOperationSetIndex].size(), mlOperationCount);
+
+                for (std::uint16_t mlOperationIndex = {}; mlOperationIndex < mlOperationCount; ++mlOperationIndex) {
+                    const auto& operation = result.mlOperations[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
+                    const auto type =
+                        rltests::ml::block4::optimized::mlOperationTypes[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
+                    ASSERT_EQ(operation->getOperationType(), type);
+                    const auto& params =
+                        rltests::ml::block4::optimized::mlOperationParameters[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
+                    if (operation->getOperationType() == rl4::ml::cpu::OperationType::MLP) {
+                        const auto neuralNetIndex = static_cast<std::uint16_t>(params[0]);
+                        RuntimeTemplateInstantiator rti{&config};
+                        rti.invoke<MLPVerifier, void>(operation, neuralNetIndex);
+                    }
+                }
+            }
+        }
+    }
 };
 
 }  // namespace cpu
@@ -62,73 +95,27 @@ struct Evaluator<T, TF256, TF128>::Accessor {
 
 namespace {
 
-template<typename TTestTypes>
-class MLBSStorageBuilderTest : public ::testing::Test {
-    protected:
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value != 0ul, void>::type buildStorage() {
-            using T = typename std::tuple_element<0, TTestTypes>::type;
-            using TF256 = typename std::tuple_element<1, TTestTypes>::type;
-            using TF128 = typename std::tuple_element<2, TTestTypes>::type;
-            auto evaluator = rl4::ml::cpu::Factory<T, TF256, TF128>::create(&reader, &memRes);
-            auto evaluatorImpl = static_cast<rl4::ml::cpu::Evaluator<T, TF256, TF128>*>(evaluator.get());
-            rl4::ml::cpu::Evaluator<T, TF256, TF128>::Accessor::assertRawDataEqual(*evaluatorImpl);
-        }
-
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value == 0ul, void>::type buildStorage() {
-        }
-
-    protected:
-        pma::AlignedMemoryResource memRes;
-        rltests::ml::block4::CanonicalReader reader;
-
-};
+class MLBSStorageBuilderTest : public ::testing::TestWithParam<rl4::CalculationType> {};
 
 }  // namespace
 
-#if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
-    using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>,
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>
-    #else
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>,
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
-#elif defined(RL_BUILD_WITH_AVX)
-    using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>
-    #else
-            std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
-#elif defined(RL_BUILD_WITH_SSE)
-    using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>
-    #else
-            std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>,
-            std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
-#else
-    #ifndef RL_BUILD_WITH_HALF_FLOATS
-        using StorageValueTypeList = ::testing::Types<std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128> >;
-    #else
-        using StorageValueTypeList = ::testing::Types<std::tuple<> >;
-    #endif  // RL_BUILD_WITH_HALF_FLOATS
-#endif
-
-TYPED_TEST_SUITE(MLBSStorageBuilderTest, StorageValueTypeList, );
-
-TYPED_TEST(MLBSStorageBuilderTest, LayoutOptimization) {
-    this->buildStorage();
+TEST_P(MLBSStorageBuilderTest, LayoutOptimization) {
+    pma::AlignedMemoryResource memRes;
+    rltests::ml::block4::CanonicalReader reader;
+    rl4::Configuration config = {};
+    config.calculationType = GetParam();
+    auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+    auto evaluator = rl4::ml::cpu::Factory::create(config, meta.get(), &reader, &memRes);
+    auto evaluatorImpl = static_cast<rl4::ml::cpu::Evaluator*>(evaluator.get());
+    rl4::ml::cpu::Evaluator::Accessor::assertRawDataEqual(*evaluatorImpl, config);
 }
+
+INSTANTIATE_TEST_SUITE_P(MLBSStorageBuilderTestSuite,
+                         MLBSStorageBuilderTest,
+                         ::testing::Values(rl4::CalculationType::AVX,
+                                           rl4::CalculationType::SSE,
+                                           rl4::CalculationType::NEON,
+                                           rl4::CalculationType::Scalar));
 
 #ifdef _MSC_VER
     #pragma warning(pop)

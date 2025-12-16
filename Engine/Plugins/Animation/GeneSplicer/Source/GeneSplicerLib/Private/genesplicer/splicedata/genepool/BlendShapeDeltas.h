@@ -58,11 +58,11 @@ struct BlendShapeDeltas {
     // [bucketOffset]
     Vector<std::uint32_t> bucketVertexIndices;
     Vector<std::size_t> bucketDNABlockOffsets;
-    AlignedVector<XYZBlock<BlockSize> > archBlocks;
+    AlignedVector<XYZBlock<BlockSize>> archBlocks;
 
     // [blockOffset]
     Vector<std::uint16_t> dnaIndices;
-    AlignedVector<XYZBlock<BlockSize> > dnaBlocks;
+    AlignedVector<XYZBlock<BlockSize>> dnaBlocks;
 };
 
 template<std::uint16_t BlockSize>
@@ -72,4 +72,4 @@ struct BlendShapeDeltasFactory {
                                            MemoryResource* memRes);
 };
 
-}  // gs4
+}  // namespace gs4

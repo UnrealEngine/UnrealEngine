@@ -68,7 +68,7 @@ void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 				UpdateControlCurves(RigInstance,
 					Curves,
 					DNAIndexMapping->ControlAttributeCurves,
-					DNAIndexMapping->NeuralNetworkMaskCurves,
+					DNAIndexMapping->MLMaskCurves,
 					NeutralJointValues,
 					PoolInstanceData->SparseDriverJointsToControlAttributesMapPerLOD[LODLevel],
 					PoolInstanceData->DenseDriverJointsToControlAttributesMapPerLOD[LODLevel],
@@ -102,7 +102,7 @@ void FUAFRigLogicTask::Execute(UE::UAF::FEvaluationVM& VM) const
 void FUAFRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	const FBlendedCurve& Curves,
 	const FCachedIndexedCurve& ControlAttributeCurves,
-	const FCachedIndexedCurve& NeuralNetworkMaskCurves,
+	const FCachedIndexedCurve& MLMaskCurves,
 	const TArrayView<const float> NeutralJointValues,
 	const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap,
 	const TArrayView<const UE::UAF::FPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap,
@@ -190,14 +190,15 @@ void FUAFRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 		InRigInstance->SetRawControl(Mapping.RotationW, DeltaPoseRotation.w);
 	}
 
-	if (InRigInstance->GetNeuralNetworkCount() != 0)
+	if (MLMaskCurves.Num() != 0)
 	{
-		UE::Anim::FNamedValueArrayUtils::Union(Curves, NeuralNetworkMaskCurves,
-			[this, InRigInstance](const UE::Anim::FCurveElement& InCurveElement, const UE::Anim::FCurveElementIndexed& InControlAttributeCurveElement, UE::Anim::ENamedValueUnionFlags InFlags)
+		TArrayView<float> MaskBuffer = InRigInstance->GetMLMaskValues();
+		UE::Anim::FNamedValueArrayUtils::Union(Curves, MLMaskCurves,
+			[this, MaskBuffer](const UE::Anim::FCurveElement& InCurveElement, const UE::Anim::FCurveElementIndexed& InControlAttributeCurveElement, UE::Anim::ENamedValueUnionFlags InFlags)
 			{
 				if (InControlAttributeCurveElement.Index != INDEX_NONE)
 				{
-					InRigInstance->SetNeuralNetworkMask(InControlAttributeCurveElement.Index, InCurveElement.Value);
+					MaskBuffer[InControlAttributeCurveElement.Index] = InCurveElement.Value;
 				}
 			});
 	}

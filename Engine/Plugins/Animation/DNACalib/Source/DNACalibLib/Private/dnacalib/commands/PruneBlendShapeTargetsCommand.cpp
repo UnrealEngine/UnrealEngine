@@ -10,29 +10,29 @@
 namespace dnac {
 
 class PruneBlendShapeTargetsCommand::Impl : public CommandImplBase<Impl> {
-    private:
-        using Super = CommandImplBase<Impl>;
+private:
+    using Super = CommandImplBase<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) :
-            Super{memRes_},
-            threshold{} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_},
+        threshold{} {
+    }
 
-        void setThreshold(float threshold_) {
-            threshold = threshold_;
-        }
+    void setThreshold(float threshold_) {
+        threshold = threshold_;
+    }
 
-        void run(DNACalibDNAReaderImpl* output) {
-            output->pruneBlendShapeTargets(threshold);
-        }
+    void run(DNACalibDNAReaderImpl* output) {
+        output->pruneBlendShapeTargets(threshold);
+    }
 
-    private:
-        float threshold;
-
+private:
+    float threshold;
 };
 
-PruneBlendShapeTargetsCommand::PruneBlendShapeTargetsCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+PruneBlendShapeTargetsCommand::PruneBlendShapeTargetsCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 PruneBlendShapeTargetsCommand::PruneBlendShapeTargetsCommand(float threshold, MemoryResource* memRes) :

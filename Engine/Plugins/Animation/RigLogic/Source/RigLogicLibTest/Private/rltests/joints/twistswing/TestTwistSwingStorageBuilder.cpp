@@ -6,6 +6,7 @@
 
 #include "riglogic/TypeDefs.h"
 #include "riglogic/joints/cpu/twistswing/TwistSwingJointsBuilder.h"
+#include "riglogic/riglogic/RigMetadata.h"
 #include "riglogic/system/simd/Detect.h"
 
 #include <tuple>
@@ -53,10 +54,8 @@ struct TwistSwingJointsEvaluator<T, TF256, TF128, TRotationAdapter>::Accessor {
             ASSERT_ELEMENTS_EQ(result.setups[si].twistOutputIndices,
                                rltests::twsw::optimized::twistOutputIndices[rotationSelectorIndex][si],
                                rltests::twsw::optimized::twistOutputIndices[rotationSelectorIndex][si].size());
-
         }
     }
-
 };
 
 }  // namespace rl4
@@ -65,93 +64,88 @@ namespace {
 
 template<typename TTestTypes>
 class TwistSwingJointStorageBuilderTest : public ::testing::Test {
-    protected:
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value != 0ul, void>::type buildStorage() {
-            using T = typename std::tuple_element<0, TTestTypes>::type;
-            using TF256 = typename std::tuple_element<1, TTestTypes>::type;
-            using TF128 = typename std::tuple_element<2, TTestTypes>::type;
-            using TRotationAdapter = typename std::tuple_element<3, TTestTypes>::type;
-            using TSJEvaluator = rl4::TwistSwingJointsEvaluator<T, TF256, TF128, TRotationAdapter>;
+protected:
+    template<typename TestTypes = TTestTypes>
+    typename std::enable_if<std::tuple_size<TestTypes>::value != 0ul, void>::type buildStorage() {
+        using T = typename std::tuple_element<0, TTestTypes>::type;
+        using TF256 = typename std::tuple_element<1, TTestTypes>::type;
+        using TF128 = typename std::tuple_element<2, TTestTypes>::type;
+        using TRotationAdapter = typename std::tuple_element<3, TTestTypes>::type;
+        using TSJEvaluator = rl4::TwistSwingJointsEvaluator<T, TF256, TF128, TRotationAdapter>;
 
-            rl4::Configuration config{};
-            config.rotationType = RotationOutputTypeSelector<TRotationAdapter>::rotation();
-            rl4::TwistSwingJointsBuilder<T, TF256, TF128> builder(config, &memRes);
+        rl4::Configuration config{};
+        config.rotationType = RotationOutputTypeSelector<TRotationAdapter>::rotation();
+        auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);
+        rl4::TwistSwingJointsBuilder<T, TF256, TF128> builder(config, meta.get(), &memRes);
 
-            rl4::JointBehaviorFilter filter{&reader, &memRes};
+        rl4::JointBehaviorFilter filter{&reader, &memRes};
 
-            builder.computeStorageRequirements(filter);
-            builder.allocateStorage(filter);
-            builder.fillStorage(filter);
-            auto joints = builder.build();
-            rl4::TwistSwingJointsEvaluator<T, TF256, TF128,
-                                           TRotationAdapter>::Accessor::assertRawDataEqual(*static_cast<TSJEvaluator*>(joints.get()));
-        }
+        builder.computeStorageRequirements(filter);
+        builder.allocateStorage(filter);
+        builder.fillStorage(filter);
+        auto joints = builder.build();
+        rl4::TwistSwingJointsEvaluator<T, TF256, TF128, TRotationAdapter>::Accessor::assertRawDataEqual(
+            *static_cast<TSJEvaluator*>(joints.get()));
+    }
 
-        template<typename TestTypes = TTestTypes>
-        typename std::enable_if<std::tuple_size<TestTypes>::value == 0ul, void>::type buildStorage() {
-        }
+    template<typename TestTypes = TTestTypes>
+    typename std::enable_if<std::tuple_size<TestTypes>::value == 0ul, void>::type buildStorage() {
+    }
 
-    protected:
-        pma::AlignedMemoryResource memRes;
-        rltests::twsw::TwistSwingReader reader;
-
+protected:
+    pma::AlignedMemoryResource memRes;
+    rltests::twsw::TwistSwingReader reader;
 };
 
 }  // namespace
 
 #if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
-    using StorageValueTypeList = ::testing::Types<
+using StorageValueTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >,
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>
     #else
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >,
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >,
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                      tdm::rot_seq::xyz> >
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
+    >;
 #elif defined(RL_BUILD_WITH_AVX)
-    using StorageValueTypeList = ::testing::Types<
+using StorageValueTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>
     #else
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >,
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                      tdm::rot_seq::xyz> >
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
+    >;
 #elif defined(RL_BUILD_WITH_SSE)
-    using StorageValueTypeList = ::testing::Types<
+using StorageValueTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>
     #else
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >,
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                      tdm::rot_seq::xyz> >
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
-        >;
+    >;
 #else
     #ifndef RL_BUILD_WITH_HALF_FLOATS
-        using StorageValueTypeList = ::testing::Types<
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
-            std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
-                                                                                                      tdm::rot_seq::xyz> >
-            >;
+using StorageValueTypeList = ::testing::Types<
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>>;
     #else
-        using StorageValueTypeList = ::testing::Types<std::tuple<> >;
+using StorageValueTypeList = ::testing::Types<std::tuple<>>;
     #endif  // RL_BUILD_WITH_HALF_FLOATS
 #endif
 

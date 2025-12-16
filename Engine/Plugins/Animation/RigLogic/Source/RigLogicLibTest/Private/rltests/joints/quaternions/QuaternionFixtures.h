@@ -46,7 +46,7 @@ extern const AlignedMatrix<float> floatValues;
 extern const AlignedMatrix<std::uint16_t> halfFloatValues;
 extern const Vector<Extent> subMatrices;
 extern const Matrix<std::uint16_t> inputIndices;
-extern const Matrix<Vector<std::uint16_t> > outputIndices;
+extern const Matrix<Vector<std::uint16_t>> outputIndices;
 extern const Matrix<LODRegion> lodRegions;
 
 template<typename TValue>
@@ -57,7 +57,6 @@ struct Values<float> {
     static const AlignedMatrix<float>& get() {
         return floatValues;
     }
-
 };
 
 template<>
@@ -65,7 +64,6 @@ struct Values<std::uint16_t> {
     static const AlignedMatrix<std::uint16_t>& get() {
         return halfFloatValues;
     }
-
 };
 
 }  // namespace optimized
@@ -80,50 +78,49 @@ extern const Vector<float> values;
 namespace output {
 
 // Calculation output values
-extern const Vector<Matrix<float> > valuesPerLODPerConfig;
+extern const Vector<Matrix<float>> valuesPerLODPerConfig;
 
 }  // namespace output
 
 class QuaternionReader : public dna::FakeReader {
-    public:
-        ~QuaternionReader();
+public:
+    ~QuaternionReader();
 
-        std::uint16_t getLODCount() const override {
-            return unoptimized::lodCount;
-        }
+    std::uint16_t getLODCount() const override {
+        return unoptimized::lodCount;
+    }
 
-        std::uint16_t getJointRowCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::dimensions.rows);
-        }
+    std::uint16_t getJointRowCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::dimensions.rows);
+    }
 
-        std::uint16_t getJointColumnCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::dimensions.cols);
-        }
+    std::uint16_t getJointColumnCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::dimensions.cols);
+    }
 
-        std::uint16_t getJointGroupCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::subMatrices.size());
-        }
+    std::uint16_t getJointGroupCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::subMatrices.size());
+    }
 
-        ConstArrayView<std::uint16_t> getJointGroupLODs(std::uint16_t jointGroupIndex) const override {
-            return ConstArrayView<std::uint16_t>{unoptimized::lods[jointGroupIndex]};
-        }
+    ConstArrayView<std::uint16_t> getJointGroupLODs(std::uint16_t jointGroupIndex) const override {
+        return ConstArrayView<std::uint16_t>{unoptimized::lods[jointGroupIndex]};
+    }
 
-        ConstArrayView<std::uint16_t> getJointGroupInputIndices(std::uint16_t jointGroupIndex) const override {
-            return ConstArrayView<std::uint16_t>{unoptimized::inputIndices[jointGroupIndex]};
-        }
+    ConstArrayView<std::uint16_t> getJointGroupInputIndices(std::uint16_t jointGroupIndex) const override {
+        return ConstArrayView<std::uint16_t>{unoptimized::inputIndices[jointGroupIndex]};
+    }
 
-        ConstArrayView<std::uint16_t> getJointGroupOutputIndices(std::uint16_t jointGroupIndex) const override {
-            return ConstArrayView<std::uint16_t>{unoptimized::outputIndices[jointGroupIndex]};
-        }
+    ConstArrayView<std::uint16_t> getJointGroupOutputIndices(std::uint16_t jointGroupIndex) const override {
+        return ConstArrayView<std::uint16_t>{unoptimized::outputIndices[jointGroupIndex]};
+    }
 
-        ConstArrayView<float> getJointGroupValues(std::uint16_t jointGroupIndex) const override {
-            return ConstArrayView<float>{unoptimized::values[jointGroupIndex]};
-        }
+    ConstArrayView<float> getJointGroupValues(std::uint16_t jointGroupIndex) const override {
+        return ConstArrayView<float>{unoptimized::values[jointGroupIndex]};
+    }
 
-        dna::RotationRepresentation getJointRotationRepresentation(std::uint16_t jointIndex) const override {
-            return unoptimized::jointRotationRepresentations[jointIndex];
-        }
-
+    dna::RotationRepresentation getJointRotationRepresentation(std::uint16_t jointIndex) const override {
+        return unoptimized::jointRotationRepresentations[jointIndex];
+    }
 };
 
 }  // namespace qs

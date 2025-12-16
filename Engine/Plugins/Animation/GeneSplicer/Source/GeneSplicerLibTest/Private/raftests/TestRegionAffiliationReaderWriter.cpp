@@ -17,10 +17,9 @@
     #pragma warning(disable : 6326)
 #endif
 
-using TReaderWriterPairs = ::testing::Types<std::tuple<raf::RegionAffiliationBinaryStreamReaderImpl,
-                                                       raf::RegionAffiliationBinaryStreamWriterImpl>,
-                                            std::tuple<raf::RegionAffiliationJSONStreamReaderImpl,
-                                                       raf::RegionAffiliationJSONStreamWriterImpl> >;
+using TReaderWriterPairs =
+    ::testing::Types<std::tuple<raf::RegionAffiliationBinaryStreamReaderImpl, raf::RegionAffiliationBinaryStreamWriterImpl>,
+                     std::tuple<raf::RegionAffiliationJSONStreamReaderImpl, raf::RegionAffiliationJSONStreamWriterImpl>>;
 TYPED_TEST_SUITE(RegionAffiliationReaderWriterTest, TReaderWriterPairs, );
 
 TYPED_TEST(RegionAffiliationReaderWriterTest, JointRegionIndices) {
@@ -54,13 +53,17 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, ClearJointRegionAffiliations) {
     std::uint16_t jointIndex1 = 3U;
     std::uint16_t jointIndex2 = 5U;
 
-    this->writer->setJointRegionAffiliation(jointIndex1, expectedAffiliations1.data(),
+    this->writer->setJointRegionAffiliation(jointIndex1,
+                                            expectedAffiliations1.data(),
                                             static_cast<std::uint16_t>(expectedAffiliations1.size()));
-    this->writer->setJointRegionIndices(jointIndex1, expectedRegionIndices1.data(),
+    this->writer->setJointRegionIndices(jointIndex1,
+                                        expectedRegionIndices1.data(),
                                         static_cast<std::uint16_t>(expectedRegionIndices1.size()));
-    this->writer->setJointRegionAffiliation(jointIndex2, expectedAffiliations2.data(),
+    this->writer->setJointRegionAffiliation(jointIndex2,
+                                            expectedAffiliations2.data(),
                                             static_cast<std::uint16_t>(expectedAffiliations2.size()));
-    this->writer->setJointRegionIndices(jointIndex2, expectedRegionIndices2.data(),
+    this->writer->setJointRegionIndices(jointIndex2,
+                                        expectedRegionIndices2.data(),
                                         static_cast<std::uint16_t>(expectedRegionIndices2.size()));
     this->writer->clearJointAffiliations();
     this->writer->write();
@@ -81,13 +84,17 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, DeleteJointRegionAffiliations) {
     std::uint16_t jointIndex2 = 5U;
     std::uint16_t jointCount = 6u;
 
-    this->writer->setJointRegionAffiliation(jointIndex1, expectedAffiliations1.data(),
+    this->writer->setJointRegionAffiliation(jointIndex1,
+                                            expectedAffiliations1.data(),
                                             static_cast<std::uint16_t>(expectedAffiliations1.size()));
-    this->writer->setJointRegionIndices(jointIndex1, expectedRegionIndices1.data(),
+    this->writer->setJointRegionIndices(jointIndex1,
+                                        expectedRegionIndices1.data(),
                                         static_cast<std::uint16_t>(expectedRegionIndices1.size()));
-    this->writer->setJointRegionAffiliation(jointIndex2, expectedAffiliations2.data(),
+    this->writer->setJointRegionAffiliation(jointIndex2,
+                                            expectedAffiliations2.data(),
                                             static_cast<std::uint16_t>(expectedAffiliations2.size()));
-    this->writer->setJointRegionIndices(jointIndex2, expectedRegionIndices2.data(),
+    this->writer->setJointRegionIndices(jointIndex2,
+                                        expectedRegionIndices2.data(),
                                         static_cast<std::uint16_t>(expectedRegionIndices2.size()));
     this->writer->deleteJointAffiliation(jointIndex1);
     this->writer->write();
@@ -124,7 +131,9 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, VertexRegionAffiliation) {
     std::vector<float> expectedValues{0.1F, 0.5F, 0.4F};
     std::uint16_t meshIndex = 0U;
     std::uint32_t vertexIndex = 3U;
-    this->writer->setVertexRegionAffiliation(meshIndex, vertexIndex, expectedValues.data(),
+    this->writer->setVertexRegionAffiliation(meshIndex,
+                                             vertexIndex,
+                                             expectedValues.data(),
                                              static_cast<std::uint16_t>(expectedValues.size()));
     this->writer->write();
 
@@ -143,13 +152,21 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, ClearVertexRegionAffiliations) {
     std::uint32_t vertexIndex1 = 3U;
     std::uint32_t vertexIndex2 = 5U;
 
-    this->writer->setVertexRegionAffiliation(meshIndex1, vertexIndex1, expectedAffiliations1.data(),
+    this->writer->setVertexRegionAffiliation(meshIndex1,
+                                             vertexIndex1,
+                                             expectedAffiliations1.data(),
                                              static_cast<std::uint16_t>(expectedAffiliations1.size()));
-    this->writer->setVertexRegionIndices(meshIndex1, vertexIndex1, expectedRegionIndices1.data(),
+    this->writer->setVertexRegionIndices(meshIndex1,
+                                         vertexIndex1,
+                                         expectedRegionIndices1.data(),
                                          static_cast<std::uint16_t>(expectedRegionIndices1.size()));
-    this->writer->setVertexRegionAffiliation(meshIndex2, vertexIndex2, expectedAffiliations2.data(),
+    this->writer->setVertexRegionAffiliation(meshIndex2,
+                                             vertexIndex2,
+                                             expectedAffiliations2.data(),
                                              static_cast<std::uint16_t>(expectedAffiliations2.size()));
-    this->writer->setVertexRegionIndices(meshIndex2, vertexIndex2, expectedRegionIndices2.data(),
+    this->writer->setVertexRegionIndices(meshIndex2,
+                                         vertexIndex2,
+                                         expectedRegionIndices2.data(),
                                          static_cast<std::uint16_t>(expectedRegionIndices2.size()));
     this->writer->clearVertexAffiliations();
     this->writer->write();
@@ -171,13 +188,21 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, ClearVertexRegionAffiliationsByMes
     std::uint32_t vertexIndex1 = 3U;
     std::uint32_t vertexIndex2 = 5U;
 
-    this->writer->setVertexRegionAffiliation(meshIndex1, vertexIndex1, expectedAffiliations1.data(),
+    this->writer->setVertexRegionAffiliation(meshIndex1,
+                                             vertexIndex1,
+                                             expectedAffiliations1.data(),
                                              static_cast<std::uint16_t>(expectedAffiliations1.size()));
-    this->writer->setVertexRegionIndices(meshIndex1, vertexIndex1, expectedRegionIndices1.data(),
+    this->writer->setVertexRegionIndices(meshIndex1,
+                                         vertexIndex1,
+                                         expectedRegionIndices1.data(),
                                          static_cast<std::uint16_t>(expectedRegionIndices1.size()));
-    this->writer->setVertexRegionAffiliation(meshIndex2, vertexIndex2, expectedAffiliations2.data(),
+    this->writer->setVertexRegionAffiliation(meshIndex2,
+                                             vertexIndex2,
+                                             expectedAffiliations2.data(),
                                              static_cast<std::uint16_t>(expectedAffiliations2.size()));
-    this->writer->setVertexRegionIndices(meshIndex2, vertexIndex2, expectedRegionIndices2.data(),
+    this->writer->setVertexRegionIndices(meshIndex2,
+                                         vertexIndex2,
+                                         expectedRegionIndices2.data(),
                                          static_cast<std::uint16_t>(expectedRegionIndices2.size()));
     this->writer->clearVertexAffiliations(meshIndex1);
     this->writer->write();
@@ -206,13 +231,21 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, DeleteVertexRegionAffiliations) {
     std::uint32_t vertexIndex2 = 5U;
     std::uint32_t vertexCount = 6U;
 
-    this->writer->setVertexRegionAffiliation(meshIndex, vertexIndex1, expectedAffiliations1.data(),
+    this->writer->setVertexRegionAffiliation(meshIndex,
+                                             vertexIndex1,
+                                             expectedAffiliations1.data(),
                                              static_cast<std::uint16_t>(expectedAffiliations1.size()));
-    this->writer->setVertexRegionIndices(meshIndex, vertexIndex1, expectedRegionIndices1.data(),
+    this->writer->setVertexRegionIndices(meshIndex,
+                                         vertexIndex1,
+                                         expectedRegionIndices1.data(),
                                          static_cast<std::uint16_t>(expectedRegionIndices1.size()));
-    this->writer->setVertexRegionAffiliation(meshIndex, vertexIndex2, expectedAffiliations2.data(),
+    this->writer->setVertexRegionAffiliation(meshIndex,
+                                             vertexIndex2,
+                                             expectedAffiliations2.data(),
                                              static_cast<std::uint16_t>(expectedAffiliations2.size()));
-    this->writer->setVertexRegionIndices(meshIndex, vertexIndex2, expectedRegionIndices2.data(),
+    this->writer->setVertexRegionIndices(meshIndex,
+                                         vertexIndex2,
+                                         expectedRegionIndices2.data(),
                                          static_cast<std::uint16_t>(expectedRegionIndices2.size()));
     this->writer->deleteVertexAffiliation(meshIndex, vertexIndex1);
     this->writer->write();
@@ -230,7 +263,6 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, DeleteVertexRegionAffiliations) {
     ASSERT_ELEMENTS_EQ(this->reader->getVertexRegionIndices(meshIndex, vertexIndex2),
                        expectedRegionIndices2,
                        expectedRegionIndices2.size());
-
 }
 
 TYPED_TEST(RegionAffiliationReaderWriterTest, RegionNames) {
@@ -278,13 +310,21 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, SetFrom) {
     std::uint32_t vertexIndex1 = 3U;
     std::uint32_t vertexIndex2 = 5U;
 
-    this->writer->setVertexRegionAffiliation(meshIndex1, vertexIndex1, expectedAffiliations1.data(),
+    this->writer->setVertexRegionAffiliation(meshIndex1,
+                                             vertexIndex1,
+                                             expectedAffiliations1.data(),
                                              static_cast<std::uint16_t>(expectedAffiliations1.size()));
-    this->writer->setVertexRegionIndices(meshIndex1, vertexIndex1, expectedRegionIndices1.data(),
+    this->writer->setVertexRegionIndices(meshIndex1,
+                                         vertexIndex1,
+                                         expectedRegionIndices1.data(),
                                          static_cast<std::uint16_t>(expectedRegionIndices1.size()));
-    this->writer->setVertexRegionAffiliation(meshIndex2, vertexIndex2, expectedAffiliations2.data(),
+    this->writer->setVertexRegionAffiliation(meshIndex2,
+                                             vertexIndex2,
+                                             expectedAffiliations2.data(),
                                              static_cast<std::uint16_t>(expectedAffiliations2.size()));
-    this->writer->setVertexRegionIndices(meshIndex2, vertexIndex2, expectedRegionIndices2.data(),
+    this->writer->setVertexRegionIndices(meshIndex2,
+                                         vertexIndex2,
+                                         expectedRegionIndices2.data(),
                                          static_cast<std::uint16_t>(expectedRegionIndices2.size()));
     std::vector<std::uint16_t> expectedJointRegionIndices1{1U, 3U, 4U};
     std::vector<float> expectedJointAffiliations1{0.3F, 0.4F, 0.3F};
@@ -293,13 +333,17 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, SetFrom) {
     std::uint16_t jointIndex1 = 3U;
     std::uint16_t jointIndex2 = 5U;
 
-    this->writer->setJointRegionAffiliation(jointIndex1, expectedJointAffiliations1.data(),
+    this->writer->setJointRegionAffiliation(jointIndex1,
+                                            expectedJointAffiliations1.data(),
                                             static_cast<std::uint16_t>(expectedJointAffiliations1.size()));
-    this->writer->setJointRegionIndices(jointIndex1, expectedJointRegionIndices1.data(),
+    this->writer->setJointRegionIndices(jointIndex1,
+                                        expectedJointRegionIndices1.data(),
                                         static_cast<std::uint16_t>(expectedJointRegionIndices1.size()));
-    this->writer->setJointRegionAffiliation(jointIndex2, expectedJointAffiliations2.data(),
+    this->writer->setJointRegionAffiliation(jointIndex2,
+                                            expectedJointAffiliations2.data(),
                                             static_cast<std::uint16_t>(expectedJointAffiliations2.size()));
-    this->writer->setJointRegionIndices(jointIndex2, expectedJointRegionIndices2.data(),
+    this->writer->setJointRegionIndices(jointIndex2,
+                                        expectedJointRegionIndices2.data(),
                                         static_cast<std::uint16_t>(expectedJointRegionIndices2.size()));
 
     this->writer->write();
@@ -310,15 +354,15 @@ TYPED_TEST(RegionAffiliationReaderWriterTest, SetFrom) {
     auto actualWriter = pma::makeScoped<StreamWriterType>(actualStream.get());
     actualWriter->setFrom(this->reader.get());
     actualWriter->write();
-    #if !defined(__clang__) && defined(__GNUC__)
-        #pragma GCC diagnostic push
-        #pragma GCC diagnostic ignored "-Wuseless-cast"
-    #endif
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wuseless-cast"
+#endif
     const auto expectedStreamSize = static_cast<std::size_t>(this->stream->size());
     ASSERT_EQ(static_cast<std::size_t>(actualStream->size()), expectedStreamSize);
-    #if !defined(__clang__) && defined(__GNUC__)
-        #pragma GCC diagnostic pop
-    #endif
+#if !defined(__clang__) && defined(__GNUC__)
+    #pragma GCC diagnostic pop
+#endif
 
     std::vector<char> expectedValues{};
     std::vector<char> actualValues{};

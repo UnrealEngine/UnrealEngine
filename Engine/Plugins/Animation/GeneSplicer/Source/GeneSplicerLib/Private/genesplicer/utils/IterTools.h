@@ -36,16 +36,16 @@ typename TIterator::difference_type advanceWhile(TIterator& it, const TIterator&
 
 template<class TInputIterator, class TOutputIterator>
 inline void safeCopy(const TInputIterator& start, const TInputIterator& end, TOutputIterator destination, std::size_t size) {
-    #if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938)
-        #if (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
-            std::copy(start, end, std::span{destination, size}.begin());
-        #else
-            std::copy(start, end, stdext::make_checked_array_iterator(destination, size));
-        #endif
+#if defined(_MSC_VER) && !defined(__clang__) && (_MSC_VER < 1938)
+    #if (_MSC_VER >= 1900) && (__cplusplus >= 202002L)
+    std::copy(start, end, std::span{destination, size}.begin());
     #else
-        UNUSED(size);
-        std::copy(start, end, destination);
+    std::copy(start, end, stdext::make_checked_array_iterator(destination, size));
     #endif
+#else
+    UNUSED(size);
+    std::copy(start, end, destination);
+#endif
 }
 
 }  // namespace gs4

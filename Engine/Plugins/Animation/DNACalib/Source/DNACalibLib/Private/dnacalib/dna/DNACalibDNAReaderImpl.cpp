@@ -68,7 +68,8 @@ void DNACalibDNAReaderImpl::setNeutralJointTranslation(std::uint16_t index, cons
     dna.definition.neutralJointTranslations.zs[index] = translation.z;
 }
 
-void DNACalibDNAReaderImpl::setNeutralJointRotations(ConstArrayView<float> xs, ConstArrayView<float> ys,
+void DNACalibDNAReaderImpl::setNeutralJointRotations(ConstArrayView<float> xs,
+                                                     ConstArrayView<float> ys,
                                                      ConstArrayView<float> zs) {
     dna.definition.neutralJointRotations.xs.assign(xs.begin(), xs.end());
     dna.definition.neutralJointRotations.ys.assign(ys.begin(), ys.end());
@@ -145,9 +146,8 @@ void DNACalibDNAReaderImpl::pruneBlendShapeTargets(float threshold) {
         for (auto& bst : mesh.blendShapeTargets) {
             std::size_t di{};
             for (std::size_t si{}; si < bst.deltas.size(); ++si) {
-                const float magnitude2 = (bst.deltas.xs[si] * bst.deltas.xs[si]) +
-                    (bst.deltas.ys[si] * bst.deltas.ys[si]) +
-                    (bst.deltas.zs[si] * bst.deltas.zs[si]);
+                const float magnitude2 = (bst.deltas.xs[si] * bst.deltas.xs[si]) + (bst.deltas.ys[si] * bst.deltas.ys[si]) +
+                                         (bst.deltas.zs[si] * bst.deltas.zs[si]);
                 if (magnitude2 > threshold2) {
                     bst.deltas.xs[di] = bst.deltas.xs[si];
                     bst.deltas.ys[di] = bst.deltas.ys[si];
@@ -164,9 +164,8 @@ void DNACalibDNAReaderImpl::pruneBlendShapeTargets(float threshold) {
 
 void DNACalibDNAReaderImpl::removeMeshes(ConstArrayView<std::uint16_t> meshIndices) {
     // Filter and remap mesh names and indices
-    dna.definition.lodMeshMapping.filterIndices([meshIndices](std::uint16_t value) {
-            return (!extd::contains(meshIndices, value));
-        });
+    dna.definition.lodMeshMapping.filterIndices(
+        [meshIndices](std::uint16_t value) { return (!extd::contains(meshIndices, value)); });
 
     // Collect all distinct element position indices that are referenced by the present LODs
     UnorderedSet<std::uint16_t> allowedMeshIndices = dna.definition.lodMeshMapping.getCombinedDistinctIndices(memRes);
@@ -175,9 +174,9 @@ void DNACalibDNAReaderImpl::removeMeshes(ConstArrayView<std::uint16_t> meshIndic
     meshFilter.configure(static_cast<std::uint16_t>(dna.definition.meshNames.size()), std::move(allowedMeshIndices));
     meshFilter.apply(dna.definition);
     // Remove mesh geometry
-    extd::filter(dna.geometry.meshes, [&meshFilter](const RawMesh&  /*unused*/, std::size_t index) {
-            return meshFilter.passes(static_cast<std::uint16_t>(index));
-        });
+    extd::filter(dna.geometry.meshes, [&meshFilter](const RawMesh& /*unused*/, std::size_t index) {
+        return meshFilter.passes(static_cast<std::uint16_t>(index));
+    });
     // Repopulate cache of (mesh, blend shape) mapping per LOD
     cache.meshBlendShapeMappingIndices.reset();
     cache.populateMeshBlendShapeMappingIndices(this);
@@ -198,9 +197,8 @@ void DNACalibDNAReaderImpl::removeJoints(ConstArrayView<std::uint16_t> jointIndi
         }
     }
     // Filter and remap joint names and indices
-    dna.definition.lodJointMapping.filterIndices([jointIndices](std::uint16_t value) {
-            return (!extd::contains(jointIndices, value));
-        });
+    dna.definition.lodJointMapping.filterIndices(
+        [jointIndices](std::uint16_t value) { return (!extd::contains(jointIndices, value)); });
     // Collect all distinct element position indices that are referenced by the present LODs
     UnorderedSet<std::uint16_t> allowedJointIndices = dna.definition.lodJointMapping.getCombinedDistinctIndices(memRes);
 
@@ -237,9 +235,8 @@ void DNACalibDNAReaderImpl::removeJointAnimations(ConstArrayView<std::uint16_t> 
 
 void DNACalibDNAReaderImpl::removeBlendShapes(ConstArrayView<std::uint16_t> blendShapeIndices) {
     // Filter blend shapes from LOD blend shape mapping
-    dna.definition.lodBlendShapeMapping.filterIndices([blendShapeIndices](std::uint16_t value) {
-            return (!extd::contains(blendShapeIndices, value));
-        });
+    dna.definition.lodBlendShapeMapping.filterIndices(
+        [blendShapeIndices](std::uint16_t value) { return (!extd::contains(blendShapeIndices, value)); });
 
     Vector<std::uint16_t> blendShapeLODs{dna.definition.lodBlendShapeMapping.getLODCount(), 0u, memRes};
     for (std::uint16_t lodIndex = 0; lodIndex < static_cast<std::uint16_t>(blendShapeLODs.size()); ++lodIndex) {
@@ -249,7 +246,8 @@ void DNACalibDNAReaderImpl::removeBlendShapes(ConstArrayView<std::uint16_t> blen
     UnorderedSet<std::uint16_t> allowedBlendShapeIndices = dna.definition.lodBlendShapeMapping.getCombinedDistinctIndices(memRes);
     BlendShapeFilter blendShapeFilter{memRes};
     blendShapeFilter.configure(static_cast<std::uint16_t>(dna.definition.blendShapeChannelNames.size()),
-                               std::move(allowedBlendShapeIndices), std::move(blendShapeLODs));
+                               std::move(allowedBlendShapeIndices),
+                               std::move(blendShapeLODs));
 
     // Remove blend shape from definition
     blendShapeFilter.apply(dna.definition);
@@ -271,9 +269,8 @@ void DNACalibDNAReaderImpl::removeAnimatedMaps(ConstArrayView<std::uint16_t> ani
         lodIndices[lodIndex].assign(indices.begin(), indices.end());
     }
     // Filter and remap animated map names and indices
-    dna.definition.lodAnimatedMapMapping.filterIndices([animatedMapIndices](std::uint16_t value) {
-            return (!extd::contains(animatedMapIndices, value));
-        });
+    dna.definition.lodAnimatedMapMapping.filterIndices(
+        [animatedMapIndices](std::uint16_t value) { return (!extd::contains(animatedMapIndices, value)); });
 
     // Collect all distinct element position indices that are referenced by the present LODs
     UnorderedSet<std::uint16_t> allowedAnimatedMapIndices =
@@ -281,7 +278,8 @@ void DNACalibDNAReaderImpl::removeAnimatedMaps(ConstArrayView<std::uint16_t> ani
 
     AnimatedMapFilter animatedMapFilter{memRes};
     animatedMapFilter.configure(static_cast<std::uint16_t>(dna.definition.animatedMapNames.size()),
-                                std::move(allowedAnimatedMapIndices), std::move(lodIndices));
+                                std::move(allowedAnimatedMapIndices),
+                                std::move(lodIndices));
     animatedMapFilter.apply(dna.definition);
     animatedMapFilter.apply(dna.behavior);
 }
@@ -294,16 +292,16 @@ void DNACalibDNAReaderImpl::convertToTranslationUnit(TranslationUnit translation
 
     constexpr std::size_t unitCount = 2ul;
     // Unit conversion matrix, indexed by [from][to] units
-    static const float multipliers[unitCount][unitCount] = {
-        {  // from cm
-            1.0f,  // to cm
-            0.01f  // to m
-        },
-        {  // from m
-            100.0f,  // to cm
-            1.0f,  // to m
-        }
-    };
+    static const float multipliers[unitCount][unitCount] = {{
+                                                                // from cm
+                                                                1.0f,  // to cm
+                                                                0.01f  // to m
+                                                            },
+                                                            {
+                                                                // from m
+                                                                100.0f,  // to cm
+                                                                1.0f,    // to m
+                                                            }};
 
     const auto fromIndex = static_cast<std::size_t>(currentTranslationUnit);
     const auto toIndex = static_cast<std::size_t>(translationUnit);
@@ -359,16 +357,16 @@ void DNACalibDNAReaderImpl::convertToRotationUnit(RotationUnit rotationUnit) {
 
     constexpr std::size_t unitCount = 2ul;
     // Unit conversion matrix, indexed by [from][to] units
-    static const float multipliers[unitCount][unitCount] = {
-        {  // from degrees
-            1.0f,  // to degrees
-            0.0174533f  // to radians
-        },
-        {  // from radians
-            57.2958f,  // to degrees
-            1.0f,  // to radians
-        }
-    };
+    static const float multipliers[unitCount][unitCount] = {{
+                                                                // from degrees
+                                                                1.0f,       // to degrees
+                                                                0.0174533f  // to radians
+                                                            },
+                                                            {
+                                                                // from radians
+                                                                57.2958f,  // to degrees
+                                                                1.0f,      // to radians
+                                                            }};
 
     const auto fromIndex = static_cast<std::size_t>(currentRotationUnit);
     const auto toIndex = static_cast<std::size_t>(rotationUnit);
@@ -399,8 +397,7 @@ void DNACalibDNAReaderImpl::convertToRotationUnit(RotationUnit rotationUnit) {
 }
 
 void DNACalibDNAReaderImpl::unload(DataLayer layer) {
-    if ((layer == DataLayer::All) ||
-        (layer == DataLayer::Descriptor)) {
+    if ((layer == DataLayer::All) || (layer == DataLayer::Descriptor)) {
         dna = DNA{dna.layers.unknownPolicy, dna.layers.upgradePolicy, memRes};
     } else if (layer == DataLayer::TwistSwingBehavior) {
         dna.unloadTwistSwingBehavior();

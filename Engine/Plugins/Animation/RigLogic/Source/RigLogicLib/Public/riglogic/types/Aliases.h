@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include <dna/DataLayer.h>
 #include <dna/BinaryStreamReader.h>
 #include <dna/BinaryStreamWriter.h>
+#include <dna/DataLayer.h>
 #include <dna/types/Aliases.h>
 #include <dna/types/Vector3.h>
 #include <pma/MemoryResource.h>
@@ -21,19 +21,19 @@
 
 namespace rl4 {
 
+using dna::BinaryStreamReader;
+using dna::BinaryStreamWriter;
+using dna::DataLayer;
+using dna::StringView;
+using dna::UnknownLayerPolicy;
+using dna::Vector3;
 using sc::Status;
+using tdm::fquat;
+using tdm::fvec3;
 using trio::BoundedIOStream;
 using trio::FileStream;
 using trio::MemoryMappedFileStream;
 using trio::MemoryStream;
-using dna::DataLayer;
-using dna::BinaryStreamReader;
-using dna::BinaryStreamWriter;
-using dna::StringView;
-using dna::UnknownLayerPolicy;
-using dna::Vector3;
-using tdm::fvec3;
-using tdm::fquat;
 
 template<typename T>
 using ArrayView = dna::ArrayView<T>;

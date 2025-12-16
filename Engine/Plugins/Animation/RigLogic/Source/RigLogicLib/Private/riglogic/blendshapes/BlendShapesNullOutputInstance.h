@@ -8,10 +8,9 @@
 namespace rl4 {
 
 class BlendShapesNullOutputInstance : public BlendShapesOutputInstance {
-    public:
-        ArrayView<float> getOutputBuffer() override;
-        void resetOutputBuffer() override;
-
+public:
+    ArrayView<float> getOutputBuffer() override;
+    void resetOutputBuffer() override;
 };
 
 }  // namespace rl4

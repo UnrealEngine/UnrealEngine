@@ -8,23 +8,22 @@
 #include <pma/TypeDefs.h>
 #include <pma/resources/AlignedMemoryResource.h>
 
-
 TEST(DynArrayTest, CreateEmpty) {
-    terse::DynArray<int, pma::PolyAllocator<int> > arr;
+    terse::DynArray<int, pma::PolyAllocator<int>> arr;
     ASSERT_TRUE(arr.empty());
     ASSERT_EQ(arr.size(), 0ul);
     ASSERT_EQ(arr.data(), nullptr);
 }
 
 TEST(DynArrayTest, CreateUninitialized) {
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{10ul};
     ASSERT_FALSE(arr.empty());
     ASSERT_EQ(arr.size(), 10ul);
     ASSERT_NE(arr.data(), nullptr);
 }
 
 TEST(DynArrayTest, CreateInitialized) {
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{10ul, 2};
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{10ul, 2};
     ASSERT_FALSE(arr.empty());
     ASSERT_EQ(arr.size(), 10ul);
     ASSERT_NE(arr.data(), nullptr);
@@ -36,7 +35,7 @@ TEST(DynArrayTest, CreateInitialized) {
 
 TEST(DynArrayTest, CreateFromRange) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, values + 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, values + 10ul};
     ASSERT_FALSE(arr.empty());
     ASSERT_EQ(arr.size(), 10ul);
     ASSERT_NE(arr.data(), nullptr);
@@ -49,13 +48,13 @@ TEST(DynArrayTest, CreateFromRange) {
 
 TEST(DynArrayTest, CreateFromEmptyRange) {
     pma::Vector<int> values;
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values.begin(), values.end()};
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values.begin(), values.end()};
     ASSERT_TRUE(arr.empty());
 }
 
 TEST(DynArrayTest, CreateFromPointerSize) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, 10ul};
     ASSERT_FALSE(arr.empty());
     ASSERT_EQ(arr.size(), 10ul);
     ASSERT_NE(arr.data(), nullptr);
@@ -68,8 +67,8 @@ TEST(DynArrayTest, CreateFromPointerSize) {
 
 TEST(DynArrayTest, CopyConstruct) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, 10ul};
-    terse::DynArray<int, pma::PolyAllocator<int> > arrCopy = arr;
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arrCopy = arr;
 
     ASSERT_EQ(arr.size(), 10ul);
     ASSERT_EQ(arr.size(), arrCopy.size());
@@ -83,8 +82,8 @@ TEST(DynArrayTest, CopyConstruct) {
 
 TEST(DynArrayTest, CopyAssign) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, 10ul};
-    terse::DynArray<int, pma::PolyAllocator<int> > arrCopy;
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arrCopy;
     arrCopy = arr;
 
     ASSERT_EQ(arr.size(), 10ul);
@@ -99,17 +98,17 @@ TEST(DynArrayTest, CopyAssign) {
 
 TEST(DynArrayTest, MoveConstruct) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, 10ul};
-    terse::DynArray<int, pma::PolyAllocator<int> > arrCopy = std::move(arr);
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arrCopy = std::move(arr);
 
-    // Hide these assertions from clang static analyzer, as move operations for DynArrays are
-    // well defined, but clang doesn't know that, so it will always warn about accessing
-    // moved-from objects.
-    #ifndef __clang_analyzer__
-        ASSERT_TRUE(arr.empty());
-        ASSERT_EQ(arr.size(), 0ul);
-        ASSERT_EQ(arr.data(), nullptr);
-    #endif  // __clang_analyzer__
+// Hide these assertions from clang static analyzer, as move operations for DynArrays are
+// well defined, but clang doesn't know that, so it will always warn about accessing
+// moved-from objects.
+#ifndef __clang_analyzer__
+    ASSERT_TRUE(arr.empty());
+    ASSERT_EQ(arr.size(), 0ul);
+    ASSERT_EQ(arr.data(), nullptr);
+#endif  // __clang_analyzer__
 
     ASSERT_EQ(arrCopy.size(), 10ul);
     for (std::size_t i{}; i < arrCopy.size(); ++i) {
@@ -121,18 +120,18 @@ TEST(DynArrayTest, MoveConstruct) {
 
 TEST(DynArrayTest, MoveAssign) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, 10ul};
-    terse::DynArray<int, pma::PolyAllocator<int> > arrCopy;
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arrCopy;
     arrCopy = std::move(arr);
 
-    // Hide these assertions from clang static analyzer, as move operations for DynArrays are
-    // well defined, but clang doesn't know that, so it will always warn about accessing
-    // moved-from objects.
-    #ifndef __clang_analyzer__
-        ASSERT_TRUE(arr.empty());
-        ASSERT_EQ(arr.size(), 0ul);
-        ASSERT_EQ(arr.data(), nullptr);
-    #endif  // __clang_analyzer__
+// Hide these assertions from clang static analyzer, as move operations for DynArrays are
+// well defined, but clang doesn't know that, so it will always warn about accessing
+// moved-from objects.
+#ifndef __clang_analyzer__
+    ASSERT_TRUE(arr.empty());
+    ASSERT_EQ(arr.size(), 0ul);
+    ASSERT_EQ(arr.data(), nullptr);
+#endif  // __clang_analyzer__
 
     ASSERT_EQ(arrCopy.size(), 10ul);
     for (std::size_t i{}; i < arrCopy.size(); ++i) {
@@ -144,7 +143,7 @@ TEST(DynArrayTest, MoveAssign) {
 
 TEST(DynArrayTest, SubscriptOperator) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, 10ul};
 
     auto raw = arr.data();
     for (std::size_t i{}; i < 10ul; ++i) {
@@ -154,7 +153,7 @@ TEST(DynArrayTest, SubscriptOperator) {
 
 TEST(DynArrayTest, ResizeToSmaller) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, 10ul};
 
     ASSERT_EQ(arr.size(), 10ul);
 
@@ -171,7 +170,7 @@ TEST(DynArrayTest, ResizeToSmaller) {
 
 TEST(DynArrayTest, ResizeToLarger) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, 10ul};
 
     ASSERT_EQ(arr.size(), 10ul);
 
@@ -192,7 +191,7 @@ TEST(DynArrayTest, ResizeToLarger) {
 
 TEST(DynArrayTest, ResizeUninitializedToSmaller) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, 10ul};
 
     ASSERT_EQ(arr.size(), 10ul);
 
@@ -209,7 +208,7 @@ TEST(DynArrayTest, ResizeUninitializedToSmaller) {
 
 TEST(DynArrayTest, ResizeUninitializedToLarger) {
     int values[10] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-    terse::DynArray<int, pma::PolyAllocator<int> > arr{values, 10ul};
+    terse::DynArray<int, pma::PolyAllocator<int>> arr{values, 10ul};
 
     ASSERT_EQ(arr.size(), 10ul);
 

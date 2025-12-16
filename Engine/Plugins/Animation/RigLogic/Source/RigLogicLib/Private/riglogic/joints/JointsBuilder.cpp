@@ -9,8 +9,8 @@ namespace rl4 {
 
 JointsBuilder::~JointsBuilder() = default;
 
-JointsBuilder::Pointer JointsBuilder::create(const Configuration& config, MemoryResource* memRes) {
-    return UniqueInstance<CPUJointsBuilder, JointsBuilder>::with(memRes).create(config, memRes);
+JointsBuilder::Pointer JointsBuilder::create(const Configuration& config, RigMetadata* meta, MemoryResource* memRes) {
+    return UniqueInstance<CPUJointsBuilder, JointsBuilder>::with(memRes).create(config, meta, memRes);
 }
 
 }  // namespace rl4

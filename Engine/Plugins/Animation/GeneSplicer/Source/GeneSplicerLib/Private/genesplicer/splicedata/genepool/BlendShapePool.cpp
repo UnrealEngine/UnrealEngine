@@ -5,9 +5,9 @@
 #include "genesplicer/CalculationType.h"
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/types/Block.h"
+#include "genesplicer/types/BlockStorage.h"
 #include "genesplicer/types/Matrix.h"
 #include "genesplicer/types/PImplExtractor.h"
-#include "genesplicer/types/BlockStorage.h"
 #include "genesplicer/types/Vec3.h"
 
 #include <cstdint>
@@ -34,7 +34,7 @@ void BlendShapePool::fillVertexIndices(const Reader* deltaArchetype, ConstArrayV
         const std::uint16_t bsCount = deltaArchetype->getBlendShapeTargetCount(meshIdx);
         vertexIndices[meshIdx].reserve(bsCount, bsCount * vertexCount);
         for (std::uint16_t bsIdx = 0; bsIdx < bsCount; bsIdx++) {
-            Vector<char> containsVertexIndex {vertexCount, cFalse, memRes};
+            Vector<char> containsVertexIndex{vertexCount, cFalse, memRes};
             Vector<std::uint32_t> blendShapeVertexIndices{vertexCount, {}, memRes};
             for (std::size_t dnaIdx = 0; dnaIdx < dnaCount; dnaIdx++) {
                 for (const auto vertexIndex : dnas[dnaIdx]->getBlendShapeTargetVertexIndices(meshIdx, bsIdx)) {
@@ -58,7 +58,7 @@ const BlendShapeDeltas<4u>& BlendShapePool::getBlendShapeTargetDeltas() const {
     return deltas;
 }
 
-ConstArrayView<VariableWidthMatrix<std::uint32_t> > BlendShapePool::getVertexIndices() const {
+ConstArrayView<VariableWidthMatrix<std::uint32_t>> BlendShapePool::getVertexIndices() const {
     return {vertexIndices.data(), vertexIndices.size()};
 }
 

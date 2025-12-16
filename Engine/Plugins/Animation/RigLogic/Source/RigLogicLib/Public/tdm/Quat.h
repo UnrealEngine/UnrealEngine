@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "tdm/Types.h"
 #include "tdm/Ang.h"
 #include "tdm/AxisAngle.h"
 #include "tdm/Transforms.h"
+#include "tdm/Types.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
@@ -27,13 +27,9 @@ template<typename T>
 struct Euler2Quat<T, rot_seq::xyz> {
 
     quat<T> operator()(const rad3<T>& rot) {
-        rad3<T> h{rot* static_cast<T>(0.5)};
-        rad3<T> c = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::cos(angle.value)};
-                });
-        rad3<T> s = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::sin(angle.value)};
-                });
+        rad3<T> h{rot * static_cast<T>(0.5)};
+        rad3<T> c = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::cos(angle.value)}; });
+        rad3<T> s = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::sin(angle.value)}; });
 
         const auto sx = s[0].value;
         const auto sy = s[1].value;
@@ -50,20 +46,15 @@ struct Euler2Quat<T, rot_seq::xyz> {
 
         return quat<T>{x, y, z, w};
     }
-
 };
 
 template<typename T>
 struct Euler2Quat<T, rot_seq::xzy> {
 
     quat<T> operator()(const rad3<T>& rot) {
-        rad3<T> h{rot* static_cast<T>(0.5)};
-        rad3<T> c = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::cos(angle.value)};
-                });
-        rad3<T> s = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::sin(angle.value)};
-                });
+        rad3<T> h{rot * static_cast<T>(0.5)};
+        rad3<T> c = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::cos(angle.value)}; });
+        rad3<T> s = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::sin(angle.value)}; });
 
         const auto sx = s[0].value;
         const auto sy = s[1].value;
@@ -80,20 +71,15 @@ struct Euler2Quat<T, rot_seq::xzy> {
 
         return quat<T>{x, y, z, w};
     }
-
 };
 
 template<typename T>
 struct Euler2Quat<T, rot_seq::yxz> {
 
     quat<T> operator()(const rad3<T>& rot) {
-        rad3<T> h{rot* static_cast<T>(0.5)};
-        rad3<T> c = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::cos(angle.value)};
-                });
-        rad3<T> s = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::sin(angle.value)};
-                });
+        rad3<T> h{rot * static_cast<T>(0.5)};
+        rad3<T> c = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::cos(angle.value)}; });
+        rad3<T> s = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::sin(angle.value)}; });
 
         const auto sx = s[0].value;
         const auto sy = s[1].value;
@@ -110,20 +96,15 @@ struct Euler2Quat<T, rot_seq::yxz> {
 
         return quat<T>{x, y, z, w};
     }
-
 };
 
 template<typename T>
 struct Euler2Quat<T, rot_seq::yzx> {
 
     quat<T> operator()(const rad3<T>& rot) {
-        rad3<T> h{rot* static_cast<T>(0.5)};
-        rad3<T> c = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::cos(angle.value)};
-                });
-        rad3<T> s = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::sin(angle.value)};
-                });
+        rad3<T> h{rot * static_cast<T>(0.5)};
+        rad3<T> c = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::cos(angle.value)}; });
+        rad3<T> s = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::sin(angle.value)}; });
 
         const auto sx = s[0].value;
         const auto sy = s[1].value;
@@ -140,20 +121,15 @@ struct Euler2Quat<T, rot_seq::yzx> {
 
         return quat<T>{x, y, z, w};
     }
-
 };
 
 template<typename T>
 struct Euler2Quat<T, rot_seq::zxy> {
 
     quat<T> operator()(const rad3<T>& rot) {
-        rad3<T> h{rot* static_cast<T>(0.5)};
-        rad3<T> c = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::cos(angle.value)};
-                });
-        rad3<T> s = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::sin(angle.value)};
-                });
+        rad3<T> h{rot * static_cast<T>(0.5)};
+        rad3<T> c = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::cos(angle.value)}; });
+        rad3<T> s = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::sin(angle.value)}; });
 
         const auto sx = s[0].value;
         const auto sy = s[1].value;
@@ -170,20 +146,15 @@ struct Euler2Quat<T, rot_seq::zxy> {
 
         return quat<T>{x, y, z, w};
     }
-
 };
 
 template<typename T>
 struct Euler2Quat<T, rot_seq::zyx> {
 
     quat<T> operator()(const rad3<T>& rot) {
-        rad3<T> h{rot* static_cast<T>(0.5)};
-        rad3<T> c = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::cos(angle.value)};
-                });
-        rad3<T> s = applied(h, [](rad<T>& angle, dim_t  /*unused*/) {
-                    angle = rad<T>{std::sin(angle.value)};
-                });
+        rad3<T> h{rot * static_cast<T>(0.5)};
+        rad3<T> c = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::cos(angle.value)}; });
+        rad3<T> s = applied(h, [](rad<T>& angle, dim_t /*unused*/) { angle = rad<T>{std::sin(angle.value)}; });
 
         const auto sx = s[0].value;
         const auto sy = s[1].value;
@@ -200,7 +171,6 @@ struct Euler2Quat<T, rot_seq::zyx> {
 
         return quat<T>{x, y, z, w};
     }
-
 };
 
 template<typename T, rot_seq Order>
@@ -239,7 +209,6 @@ struct Quat2Euler<T, rot_seq::xyz> {
         }
         return angles;
     }
-
 };
 
 template<typename T>
@@ -275,7 +244,6 @@ struct Quat2Euler<T, rot_seq::xzy> {
         }
         return angles;
     }
-
 };
 
 template<typename T>
@@ -311,7 +279,6 @@ struct Quat2Euler<T, rot_seq::yxz> {
         }
         return angles;
     }
-
 };
 
 template<typename T>
@@ -347,7 +314,6 @@ struct Quat2Euler<T, rot_seq::yzx> {
         }
         return angles;
     }
-
 };
 
 template<typename T>
@@ -383,7 +349,6 @@ struct Quat2Euler<T, rot_seq::zxy> {
         }
         return angles;
     }
-
 };
 
 template<typename T>
@@ -419,24 +384,23 @@ struct Quat2Euler<T, rot_seq::zyx> {
         }
         return angles;
     }
-
 };
 
 template<typename T>
 quat<T> euler2quat(const rad3<T>& rot, rot_seq order) {
     switch (order) {
-        case rot_seq::xyz:
-            return Euler2Quat<T, rot_seq::xyz>()(rot);
-        case rot_seq::xzy:
-            return Euler2Quat<T, rot_seq::xzy>()(rot);
-        case rot_seq::yxz:
-            return Euler2Quat<T, rot_seq::yxz>()(rot);
-        case rot_seq::yzx:
-            return Euler2Quat<T, rot_seq::yzx>()(rot);
-        case rot_seq::zxy:
-            return Euler2Quat<T, rot_seq::zxy>()(rot);
-        case rot_seq::zyx:
-            return Euler2Quat<T, rot_seq::zyx>()(rot);
+    case rot_seq::xyz:
+        return Euler2Quat<T, rot_seq::xyz>()(rot);
+    case rot_seq::xzy:
+        return Euler2Quat<T, rot_seq::xzy>()(rot);
+    case rot_seq::yxz:
+        return Euler2Quat<T, rot_seq::yxz>()(rot);
+    case rot_seq::yzx:
+        return Euler2Quat<T, rot_seq::yzx>()(rot);
+    case rot_seq::zxy:
+        return Euler2Quat<T, rot_seq::zxy>()(rot);
+    case rot_seq::zyx:
+        return Euler2Quat<T, rot_seq::zyx>()(rot);
     }
     return {};
 }
@@ -444,18 +408,18 @@ quat<T> euler2quat(const rad3<T>& rot, rot_seq order) {
 template<typename T>
 rad3<T> quat2euler(const quat<T>& q, rot_seq order) {
     switch (order) {
-        case rot_seq::xyz:
-            return Quat2Euler<T, rot_seq::xyz>()(q);
-        case rot_seq::xzy:
-            return Quat2Euler<T, rot_seq::xzy>()(q);
-        case rot_seq::yxz:
-            return Quat2Euler<T, rot_seq::yxz>()(q);
-        case rot_seq::yzx:
-            return Quat2Euler<T, rot_seq::yzx>()(q);
-        case rot_seq::zxy:
-            return Quat2Euler<T, rot_seq::zxy>()(q);
-        case rot_seq::zyx:
-            return Quat2Euler<T, rot_seq::zyx>()(q);
+    case rot_seq::xyz:
+        return Quat2Euler<T, rot_seq::xyz>()(q);
+    case rot_seq::xzy:
+        return Quat2Euler<T, rot_seq::xzy>()(q);
+    case rot_seq::yxz:
+        return Quat2Euler<T, rot_seq::yxz>()(q);
+    case rot_seq::yzx:
+        return Quat2Euler<T, rot_seq::yzx>()(q);
+    case rot_seq::zxy:
+        return Quat2Euler<T, rot_seq::zxy>()(q);
+    case rot_seq::zyx:
+        return Quat2Euler<T, rot_seq::zyx>()(q);
     }
     return {};
 }
@@ -471,10 +435,18 @@ struct quat {
     value_type z;
     value_type w;
 
-    quat() : x{}, y{}, z{}, w{static_cast<value_type>(1.0)} {
+    quat() :
+        x{},
+        y{},
+        z{},
+        w{static_cast<value_type>(1.0)} {
     }
 
-    quat(value_type x_, value_type y_, value_type z_, value_type w_) : x{x_}, y{y_}, z{z_}, w{w_} {
+    quat(value_type x_, value_type y_, value_type z_, value_type w_) :
+        x{x_},
+        y{y_},
+        z{z_},
+        w{w_} {
     }
 
     template<rot_seq Order>
@@ -482,7 +454,8 @@ struct quat {
         return impl::Euler2Quat<value_type, Order>()(rot);
     }
 
-    explicit quat(const rad3<value_type>& rot, rot_seq order) : quat{impl::euler2quat(rot, order)} {
+    explicit quat(const rad3<value_type>& rot, rot_seq order) :
+        quat{impl::euler2quat(rot, order)} {
     }
 
     explicit quat(const axis_angle<value_type>& rot) {
@@ -572,7 +545,6 @@ struct quat {
         w *= il;
         return *this;
     }
-
 };
 
 template<typename T>

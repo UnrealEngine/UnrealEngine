@@ -4,6 +4,7 @@
 
 #include "riglogic/TypeDefs.h"
 #include "riglogic/joints/cpu/bpcm/JointGroup.h"
+#include "riglogic/types/bpcm/FloatArray.h"
 
 #include <cstdint>
 
@@ -11,10 +12,9 @@ namespace rl4 {
 
 namespace bpcm {
 
-template<typename TValue>
 struct JointStorage {
     // All non-zero values
-    AlignedVector<TValue> values;
+    FloatArray values;
     // Sub-matrix col -> input vector
     AlignedVector<std::uint16_t> inputIndices;
     // Sub-matrix row -> output vector
@@ -42,12 +42,10 @@ struct JointStorage {
     void serialize(Archive& archive) {
         archive(values, inputIndices, outputIndices, lodRegions, outputRotationIndices, outputRotationLODs, jointGroups);
     }
-
 };
 
-template<typename TValue>
 struct JointGroupView {
-    TValue* values;
+    void* values;
     std::uint32_t colCount;
     std::uint32_t rowCount;
     std::uint16_t* inputIndices;
@@ -57,22 +55,25 @@ struct JointGroupView {
     LODRegion* lods;
 };
 
-template<typename TValue>
-Vector<JointGroupView<TValue> > takeStorageSnapshot(JointStorage<TValue>& storage, MemoryResource* memRes) {
-    Vector<JointGroupView<TValue> > snapshot{storage.jointGroups.size(), {}, memRes};
-    for (std::size_t i = 0ul; i < storage.jointGroups.size(); ++i) {
-        const auto& jointGroup = storage.jointGroups[i];
-        snapshot[i].values = storage.values.data() + jointGroup.valuesOffset;
-        snapshot[i].colCount = jointGroup.colCount;
-        snapshot[i].rowCount = jointGroup.rowCount;
-        snapshot[i].inputIndices = storage.inputIndices.data() + jointGroup.inputIndicesOffset;
-        snapshot[i].outputIndices = storage.outputIndices.data() + jointGroup.outputIndicesOffset;
-        snapshot[i].outputRotationIndices = storage.outputRotationIndices.data() + jointGroup.outputRotationIndicesOffset;
-        snapshot[i].outputRotationLODs = storage.outputRotationLODs.data() + jointGroup.outputRotationLODsOffset;
-        snapshot[i].lods = storage.lodRegions.data() + jointGroup.lodsOffset;
+template<typename T, typename TF256, typename TF128>
+struct StorageSnapshot {
+
+    Vector<JointGroupView> operator()(JointStorage& storage, MemoryResource* memRes) {
+        Vector<JointGroupView> snapshot{storage.jointGroups.size(), {}, memRes};
+        for (std::size_t i = 0ul; i < storage.jointGroups.size(); ++i) {
+            const auto& jointGroup = storage.jointGroups[i];
+            snapshot[i].values = storage.values.data<T>() + jointGroup.valuesOffset;
+            snapshot[i].colCount = jointGroup.colCount;
+            snapshot[i].rowCount = jointGroup.rowCount;
+            snapshot[i].inputIndices = storage.inputIndices.data() + jointGroup.inputIndicesOffset;
+            snapshot[i].outputIndices = storage.outputIndices.data() + jointGroup.outputIndicesOffset;
+            snapshot[i].outputRotationIndices = storage.outputRotationIndices.data() + jointGroup.outputRotationIndicesOffset;
+            snapshot[i].outputRotationLODs = storage.outputRotationLODs.data() + jointGroup.outputRotationLODsOffset;
+            snapshot[i].lods = storage.lodRegions.data() + jointGroup.lodsOffset;
+        }
+        return snapshot;
     }
-    return snapshot;
-}
+};
 
 }  // namespace bpcm
 

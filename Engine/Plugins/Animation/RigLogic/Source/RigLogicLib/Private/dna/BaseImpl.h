@@ -9,38 +9,37 @@
 namespace dna {
 
 class BaseImpl {
-    protected:
-        explicit BaseImpl(MemoryResource* memRes_) :
-            memRes{memRes_},
-            dna{UnknownLayerPolicy::Preserve, UpgradeFormatPolicy::Allowed, memRes} {
-        }
+protected:
+    explicit BaseImpl(MemoryResource* memRes_) :
+        memRes{memRes_},
+        dna{UnknownLayerPolicy::Preserve, UpgradeFormatPolicy::Allowed, memRes} {
+    }
 
-        BaseImpl(UnknownLayerPolicy unknownPolicy, UpgradeFormatPolicy upgradePolicy, MemoryResource* memRes_) :
-            memRes{memRes_},
-            dna{unknownPolicy, upgradePolicy, memRes} {
-        }
+    BaseImpl(UnknownLayerPolicy unknownPolicy, UpgradeFormatPolicy upgradePolicy, MemoryResource* memRes_) :
+        memRes{memRes_},
+        dna{unknownPolicy, upgradePolicy, memRes} {
+    }
 
-        ~BaseImpl() = default;
+    ~BaseImpl() = default;
 
-        BaseImpl(const BaseImpl&) = delete;
-        BaseImpl& operator=(const BaseImpl&) = delete;
+    BaseImpl(const BaseImpl&) = delete;
+    BaseImpl& operator=(const BaseImpl&) = delete;
 
-        BaseImpl(BaseImpl&& rhs) = delete;
-        BaseImpl& operator=(BaseImpl&&) = delete;
+    BaseImpl(BaseImpl&& rhs) = delete;
+    BaseImpl& operator=(BaseImpl&&) = delete;
 
-    public:
-        MemoryResource* getMemoryResource() {
-            return memRes;
-        }
+public:
+    MemoryResource* getMemoryResource() {
+        return memRes;
+    }
 
-        void rawCopyInto(DNA& destination, DataLayer layer, UnknownLayerPolicy policy, MemoryResource* memRes_) {
-            copy(dna, destination, layer, policy, memRes_);
-        }
+    void rawCopyInto(DNA& destination, DataLayer layer, UnknownLayerPolicy policy, MemoryResource* memRes_) {
+        copy(dna, destination, layer, policy, memRes_);
+    }
 
-    protected:
-        MemoryResource* memRes;
-        mutable DNA dna;
-
+protected:
+    MemoryResource* memRes;
+    mutable DNA dna;
 };
 
 }  // namespace dna

@@ -10,12 +10,15 @@
 
 namespace rl4 {
 
-Joints::Joints(JointsEvaluator::Pointer evaluator_, MemoryResource* memRes) :
+Joints::Joints(JointsEvaluator::Pointer evaluator_, RigMetadata* meta, MemoryResource* memRes) :
     evaluator{std::move(evaluator_)},
     neutralValues{memRes},
     variableAttributeIndices{memRes},
     jointIndices{memRes},
     jointGroupCount{} {
+
+    variableAttributeIndices.resize(meta->lodCount);
+    jointIndices.resize(meta->lodCount);
 }
 
 Joints::Joints(JointsEvaluator::Pointer evaluator_,
@@ -63,9 +66,8 @@ std::uint16_t Joints::getJointGroupCount() const {
 }
 
 ConstArrayView<std::uint16_t> Joints::getVariableAttributeIndices(std::uint16_t lod) const {
-    return (lod < variableAttributeIndices.size()
-            ? ConstArrayView<std::uint16_t>{variableAttributeIndices[lod]}
-            : ConstArrayView<std::uint16_t>{});
+    assert(lod < variableAttributeIndices.size());
+    return variableAttributeIndices[lod];
 }
 
 }  // namespace rl4

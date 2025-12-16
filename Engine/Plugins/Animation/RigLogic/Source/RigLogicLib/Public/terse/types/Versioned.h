@@ -16,7 +16,6 @@ struct Version {
     static constexpr std::uint64_t value() {
         return V;
     }
-
 };
 
 // This is a wrapper type that is able to alter the serialization behavior, as in, it bundles
@@ -30,7 +29,7 @@ struct Versioned {
 };
 
 template<typename T, typename V>
-Versioned<T, V> versioned(T& dest, V  /*unused*/) {
+Versioned<T, V> versioned(T& dest, V /*unused*/) {
     return Versioned<T, V>{dest};
 }
 

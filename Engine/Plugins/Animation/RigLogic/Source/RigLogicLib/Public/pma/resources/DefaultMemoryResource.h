@@ -14,9 +14,9 @@ namespace pma {
     @see MemoryResource
 */
 class PMAAPI DefaultMemoryResource : public MemoryResource {
-    public:
-        void* allocate(std::size_t size, std::size_t alignment) override;
-        void deallocate(void* ptr, std::size_t size, std::size_t alignment) override;
+public:
+    void* allocate(std::size_t size, std::size_t alignment) override;
+    void deallocate(void* ptr, std::size_t size, std::size_t alignment) override;
 };
 
 }  // namespace pma

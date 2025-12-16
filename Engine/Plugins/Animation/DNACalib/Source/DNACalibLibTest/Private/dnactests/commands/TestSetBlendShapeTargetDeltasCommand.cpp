@@ -13,177 +13,171 @@
 namespace {
 
 class SetBlendShapeTargetDeltasDNAReader : public dna::FakeDNACReader {
-    public:
-        explicit SetBlendShapeTargetDeltasDNAReader(dnac::MemoryResource* memRes = nullptr) :
-            blendShapeNames{memRes},
-            meshNames{memRes},
-            bsChannelIndices{memRes},
-            bsTargetDeltas{memRes},
-            bsTargetVertexIndices{memRes},
-            vertexCounts{memRes} {
+public:
+    explicit SetBlendShapeTargetDeltasDNAReader(dnac::MemoryResource* memRes = nullptr) :
+        blendShapeNames{memRes},
+        meshNames{memRes},
+        bsChannelIndices{memRes},
+        bsTargetDeltas{memRes},
+        bsTargetVertexIndices{memRes},
+        vertexCounts{memRes} {
 
-            blendShapeNames.assign({{"blendshape1", memRes}, {"blendshape2", memRes}, {"blendshape3", memRes}, {"blendshape4",
-                                                                                                                memRes}});
-            meshNames.assign({{"mesh1", memRes}, {"mesh2", memRes}});
+        blendShapeNames.assign(
+            {{"blendshape1", memRes}, {"blendshape2", memRes}, {"blendshape3", memRes}, {"blendshape4", memRes}});
+        meshNames.assign({{"mesh1", memRes}, {"mesh2", memRes}});
 
-            bsChannelIndices.assign({{0u, 1u, 2u}, {3u}});
+        bsChannelIndices.assign({{0u, 1u, 2u}, {3u}});
 
-            const auto meshCount = SetBlendShapeTargetDeltasDNAReader::getMeshCount();
-            bsTargetDeltas.resize(meshCount);
-            bsTargetDeltas[0].resize(3u, dnac::RawVector3Vector{memRes});
-            bsTargetDeltas[1].resize(1u, dnac::RawVector3Vector{memRes});
+        const auto meshCount = SetBlendShapeTargetDeltasDNAReader::getMeshCount();
+        bsTargetDeltas.resize(meshCount);
+        bsTargetDeltas[0].resize(3u, dnac::RawVector3Vector{memRes});
+        bsTargetDeltas[1].resize(1u, dnac::RawVector3Vector{memRes});
 
-            bsTargetVertexIndices.resize(meshCount);
-            bsTargetVertexIndices[0].resize(3u);
-            bsTargetVertexIndices[1].resize(1u);
+        bsTargetVertexIndices.resize(meshCount);
+        bsTargetVertexIndices[0].resize(3u);
+        bsTargetVertexIndices[1].resize(1u);
 
-            vertexCounts = {10u, 6u};
+        vertexCounts = {10u, 6u};
+    }
+
+    std::uint16_t getMeshCount() const override {
+        return static_cast<std::uint16_t>(meshNames.size());
+    }
+
+    dnac::StringView getMeshName(std::uint16_t index) const override {
+        return dnac::StringView{meshNames[index]};
+    }
+
+    std::uint16_t getBlendShapeChannelCount() const override {
+        return static_cast<std::uint16_t>(blendShapeNames.size());
+    }
+
+    dnac::StringView getBlendShapeChannelName(std::uint16_t index) const override {
+        return dnac::StringView{blendShapeNames[index]};
+    }
+
+    std::uint16_t getBlendShapeTargetCount(std::uint16_t meshIndex) const override {
+        if (meshIndex < getMeshCount()) {
+            return static_cast<std::uint16_t>(bsChannelIndices[meshIndex].size());
         }
+        return {};
+    }
 
-        std::uint16_t getMeshCount() const override {
-            return static_cast<std::uint16_t>(meshNames.size());
-        }
-
-        dnac::StringView getMeshName(std::uint16_t index) const override {
-            return dnac::StringView{meshNames[index]};
-        }
-
-        std::uint16_t getBlendShapeChannelCount() const override {
-            return static_cast<std::uint16_t>(blendShapeNames.size());
-        }
-
-        dnac::StringView getBlendShapeChannelName(std::uint16_t index) const override {
-            return dnac::StringView{blendShapeNames[index]};
-        }
-
-        std::uint16_t getBlendShapeTargetCount(std::uint16_t meshIndex) const override {
-            if (meshIndex < getMeshCount()) {
-                return static_cast<std::uint16_t>(bsChannelIndices[meshIndex].size());
+    std::uint16_t getBlendShapeChannelIndex(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override {
+        if (meshIndex < getMeshCount()) {
+            if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
+                return bsChannelIndices[meshIndex][blendShapeTargetIndex];
             }
-            return {};
         }
+        return {};
+    }
 
-        std::uint16_t getBlendShapeChannelIndex(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override {
-            if (meshIndex < getMeshCount()) {
-                if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
-                    return bsChannelIndices[meshIndex][blendShapeTargetIndex];
+    std::uint32_t getBlendShapeTargetDeltaCount(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override {
+        if (meshIndex < getMeshCount()) {
+            if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
+                return static_cast<std::uint32_t>(bsTargetDeltas[meshIndex][blendShapeTargetIndex].size());
+            }
+        }
+        return {};
+    }
+
+    dnac::Vector3 getBlendShapeTargetDelta(std::uint16_t meshIndex,
+                                           std::uint16_t blendShapeTargetIndex,
+                                           std::uint32_t deltaIndex) const override {
+        if (meshIndex < getMeshCount()) {
+            if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
+                if (deltaIndex < getBlendShapeTargetDeltaCount(meshIndex, blendShapeTargetIndex)) {
+                    return dnac::Vector3{bsTargetDeltas[meshIndex][blendShapeTargetIndex].xs[deltaIndex],
+                                         bsTargetDeltas[meshIndex][blendShapeTargetIndex].ys[deltaIndex],
+                                         bsTargetDeltas[meshIndex][blendShapeTargetIndex].zs[deltaIndex]};
                 }
             }
-            return {};
         }
+        return {};
+    }
 
-        std::uint32_t getBlendShapeTargetDeltaCount(std::uint16_t meshIndex, std::uint16_t blendShapeTargetIndex) const override {
-            if (meshIndex < getMeshCount()) {
-                if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
-                    return static_cast<std::uint32_t>(bsTargetDeltas[meshIndex][blendShapeTargetIndex].size());
-                }
+    dnac::ConstArrayView<float> getBlendShapeTargetDeltaXs(std::uint16_t meshIndex,
+                                                           std::uint16_t blendShapeTargetIndex) const override {
+        if (meshIndex < getMeshCount()) {
+            if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
+                return dnac::ConstArrayView<float>{bsTargetDeltas[meshIndex][blendShapeTargetIndex].xs};
             }
-            return {};
         }
+        return {};
+    }
 
-        dnac::Vector3 getBlendShapeTargetDelta(std::uint16_t meshIndex,
-                                               std::uint16_t blendShapeTargetIndex,
-                                               std::uint32_t deltaIndex) const override {
-            if (meshIndex < getMeshCount()) {
-                if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
-                    if (deltaIndex < getBlendShapeTargetDeltaCount(meshIndex, blendShapeTargetIndex)) {
-                        return dnac::Vector3{
-                            bsTargetDeltas[meshIndex][blendShapeTargetIndex].xs[deltaIndex],
-                            bsTargetDeltas[meshIndex][blendShapeTargetIndex].ys[deltaIndex],
-                            bsTargetDeltas[meshIndex][blendShapeTargetIndex].zs[deltaIndex]
-                        };
-                    }
-                }
+    dnac::ConstArrayView<float> getBlendShapeTargetDeltaYs(std::uint16_t meshIndex,
+                                                           std::uint16_t blendShapeTargetIndex) const override {
+        if (meshIndex < getMeshCount()) {
+            if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
+                return dnac::ConstArrayView<float>{bsTargetDeltas[meshIndex][blendShapeTargetIndex].ys};
             }
-            return {};
         }
+        return {};
+    }
 
-        dnac::ConstArrayView<float> getBlendShapeTargetDeltaXs(std::uint16_t meshIndex,
-                                                               std::uint16_t blendShapeTargetIndex) const override {
-            if (meshIndex < getMeshCount()) {
-                if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
-                    return dnac::ConstArrayView<float>{bsTargetDeltas[meshIndex][blendShapeTargetIndex].xs};
-                }
+    dnac::ConstArrayView<float> getBlendShapeTargetDeltaZs(std::uint16_t meshIndex,
+                                                           std::uint16_t blendShapeTargetIndex) const override {
+        if (meshIndex < getMeshCount()) {
+            if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
+                return dnac::ConstArrayView<float>{bsTargetDeltas[meshIndex][blendShapeTargetIndex].zs};
             }
-            return {};
         }
+        return {};
+    }
 
-        dnac::ConstArrayView<float> getBlendShapeTargetDeltaYs(std::uint16_t meshIndex,
-                                                               std::uint16_t blendShapeTargetIndex) const override {
-            if (meshIndex < getMeshCount()) {
-                if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
-                    return dnac::ConstArrayView<float>{bsTargetDeltas[meshIndex][blendShapeTargetIndex].ys};
-                }
+    dnac::ConstArrayView<std::uint32_t> getBlendShapeTargetVertexIndices(std::uint16_t meshIndex,
+                                                                         std::uint16_t blendShapeTargetIndex) const override {
+        if (meshIndex < getMeshCount()) {
+            if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
+                return dnac::ConstArrayView<std::uint32_t>{bsTargetVertexIndices[meshIndex][blendShapeTargetIndex]};
             }
-            return {};
         }
+        return {};
+    }
 
-        dnac::ConstArrayView<float> getBlendShapeTargetDeltaZs(std::uint16_t meshIndex,
-                                                               std::uint16_t blendShapeTargetIndex) const override {
-            if (meshIndex < getMeshCount()) {
-                if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
-                    return dnac::ConstArrayView<float>{bsTargetDeltas[meshIndex][blendShapeTargetIndex].zs};
-                }
-            }
-            return {};
+    std::uint32_t getVertexPositionCount(std::uint16_t meshIndex) const override {
+        if (meshIndex < getMeshCount()) {
+            return vertexCounts[meshIndex];
         }
+        return {};
+    }
 
-        dnac::ConstArrayView<std::uint32_t> getBlendShapeTargetVertexIndices(std::uint16_t meshIndex,
-                                                                             std::uint16_t blendShapeTargetIndex) const override {
-            if (meshIndex < getMeshCount()) {
-                if (blendShapeTargetIndex < getBlendShapeTargetCount(meshIndex)) {
-                    return dnac::ConstArrayView<std::uint32_t>{bsTargetVertexIndices[meshIndex][blendShapeTargetIndex]};
-                }
-            }
-            return {};
-        }
+private:
+    dnac::Vector<dnac::String<char>> blendShapeNames;
+    dnac::Vector<dnac::String<char>> meshNames;
 
-        std::uint32_t getVertexPositionCount(std::uint16_t meshIndex) const override {
-            if (meshIndex < getMeshCount()) {
-                return vertexCounts[meshIndex];
-            }
-            return {};
-        }
+    dnac::Matrix<std::uint16_t> bsChannelIndices;
 
-    private:
-        dnac::Vector<dnac::String<char> > blendShapeNames;
-        dnac::Vector<dnac::String<char> > meshNames;
+    dnac::Matrix<dnac::RawVector3Vector> bsTargetDeltas;
+    dnac::Matrix<dnac::Vector<std::uint32_t>> bsTargetVertexIndices;
 
-        dnac::Matrix<std::uint16_t> bsChannelIndices;
-
-        dnac::Matrix<dnac::RawVector3Vector> bsTargetDeltas;
-        dnac::Matrix<dnac::Vector<std::uint32_t> > bsTargetVertexIndices;
-
-        dnac::Vector<std::uint32_t> vertexCounts;
+    dnac::Vector<std::uint32_t> vertexCounts;
 };
 
 class SetBlendShapeTargetDeltasCommandTest : public ::testing::Test {
-    protected:
-        void SetUp() override {
-            sc::StatusProvider provider{};
-            provider.reset();
-            ASSERT_TRUE(dnac::Status::isOk());
-            meshIndex = 0u;
-            blendShapeTargetIndex = 0u;
-            SetBlendShapeTargetDeltasDNAReader fixtures;
-            output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
-            deltas = {
-                {0.0f, 0.0f, 0.0f},
-                {1.0f, 1.0f, 1.0f},
-                {2.0f, 2.0f, 2.0f}
-            };
-            vertexIndices = {0u, 1u, 2u};
-        }
+protected:
+    void SetUp() override {
+        sc::StatusProvider provider{};
+        provider.reset();
+        ASSERT_TRUE(dnac::Status::isOk());
+        meshIndex = 0u;
+        blendShapeTargetIndex = 0u;
+        SetBlendShapeTargetDeltasDNAReader fixtures;
+        output = dnac::makeScoped<dnac::DNACalibDNAReader>(&fixtures);
+        deltas = {{0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}};
+        vertexIndices = {0u, 1u, 2u};
+    }
 
-        void TearDown() override {
-        }
+    void TearDown() override {
+    }
 
-    protected:
-        std::uint16_t meshIndex;
-        std::uint16_t blendShapeTargetIndex;
-        dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader> > output;
-        dnac::Vector<dnac::Vector3> deltas;
-        dnac::Vector<std::uint32_t> vertexIndices;
+protected:
+    std::uint16_t meshIndex;
+    std::uint16_t blendShapeTargetIndex;
+    dnac::ScopedPtr<dnac::DNACalibDNAReader, dnac::FactoryDestroy<dnac::DNACalibDNAReader>> output;
+    dnac::Vector<dnac::Vector3> deltas;
+    dnac::Vector<std::uint32_t> vertexIndices;
 };
 
 }  // namespace
@@ -218,11 +212,7 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, InterpolateDeltas) {
                        expectedVtxIndicesOnEmpty,
                        expectedVtxIndicesOnEmpty.size());
 
-    dnac::Vector<dnac::Vector3> deltasOther = {
-        {1.0f, 1.0f, 1.0f},
-        {2.0f, 2.0f, 2.0f},
-        {3.0f, 3.0f, 3.0f}
-    };
+    dnac::Vector<dnac::Vector3> deltasOther = {{1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}, {3.0f, 3.0f, 3.0f}};
     dnac::Vector<float> masks = {0.5f, 0.5f, 0.5f};
     // Interpolate deltas on non-empty output
     dnac::SetBlendShapeTargetDeltasCommand interpolateCmd(meshIndex,
@@ -396,13 +386,10 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, MultiplyDeltas) {
                        expectedVtxIndicesOnEmpty,
                        expectedVtxIndicesOnEmpty.size());
 
-    dnac::Vector<dnac::Vector3> deltasOther = {
-        {2.0f, 2.0f, 2.0f},
-        {4.0f, 4.0f, 4.0f},
-        {6.0f, 6.0f, 6.0f}
-    };
+    dnac::Vector<dnac::Vector3> deltasOther = {{2.0f, 2.0f, 2.0f}, {4.0f, 4.0f, 4.0f}, {6.0f, 6.0f, 6.0f}};
     // Multiply deltas on non-empty output
-    dnac::SetBlendShapeTargetDeltasCommand mulCmd(meshIndex, blendShapeTargetIndex,
+    dnac::SetBlendShapeTargetDeltasCommand mulCmd(meshIndex,
+                                                  blendShapeTargetIndex,
                                                   dnac::ConstArrayView<dnac::Vector3>{deltasOther},
                                                   dnac::ConstArrayView<std::uint32_t>{vertexIndices},
                                                   dnac::VectorOperation::Multiply);
@@ -450,13 +437,10 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, OverwriteDeltas) {
                        expectedVtxIndices,
                        expectedVtxIndices.size());
 
-    dnac::Vector<dnac::Vector3> deltasOther = {
-        {1.0f, 1.0f, 1.0f},
-        {2.0f, 2.0f, 2.0f},
-        {3.0f, 3.0f, 3.0f}
-    };
+    dnac::Vector<dnac::Vector3> deltasOther = {{1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}, {3.0f, 3.0f, 3.0f}};
     // Overwrite deltas on non-empty output
-    dnac::SetBlendShapeTargetDeltasCommand overwriteCmd(meshIndex, blendShapeTargetIndex,
+    dnac::SetBlendShapeTargetDeltasCommand overwriteCmd(meshIndex,
+                                                        blendShapeTargetIndex,
                                                         dnac::ConstArrayView<dnac::Vector3>{deltasOther},
                                                         dnac::ConstArrayView<std::uint32_t>{vertexIndices},
                                                         dnac::VectorOperation::Interpolate);
@@ -513,10 +497,7 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, SetFewerDeltas) {
                        expectedVtxIndicesOnEmpty,
                        expectedVtxIndicesOnEmpty.size());
 
-    dnac::Vector<dnac::Vector3> deltasOther = {
-        {1.0f, 1.0f, 1.0f},
-        {2.0f, 2.0f, 2.0f}
-    };
+    dnac::Vector<dnac::Vector3> deltasOther = {{1.0f, 1.0f, 1.0f}, {2.0f, 2.0f, 2.0f}};
     dnac::Vector<std::uint32_t> vertexIndicesOther = {0u, 2u};
     dnac::Vector<float> masks = {1.0f, 1.0f};
 
@@ -583,10 +564,7 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, NonAscendingVertexIndices) {
                        expectedVtxIndicesOnEmpty.size());
 
     vertexIndices = {7u, 2u, 0u, 1u};
-    deltas = {{3.0f, 3.0f, 3.0f},
-        {0.0f, 0.0f, 0.0f},
-        {1.0f, 1.0f, 1.0f},
-        {-1.0f, -1.0f, -1.0f}};
+    deltas = {{3.0f, 3.0f, 3.0f}, {0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, {-1.0f, -1.0f, -1.0f}};
     cmd.setVertexIndices(dnac::ConstArrayView<std::uint32_t>{vertexIndices});
     cmd.setDeltas(dnac::ConstArrayView<dnac::Vector3>{deltas});
     // Add deltas on non-empty output
@@ -642,12 +620,10 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, EmptyVertexIndices) {
                        expectedVtxIndicesOnEmpty,
                        expectedVtxIndicesOnEmpty.size());
 
-    dnac::Vector<dnac::Vector3> deltasOther = {
-        {4.0f, 4.0f, 4.0f},
-        {6.0f, 6.0f, 6.0f}
-    };
+    dnac::Vector<dnac::Vector3> deltasOther = {{4.0f, 4.0f, 4.0f}, {6.0f, 6.0f, 6.0f}};
     // Multiply deltas on non-empty output
-    dnac::SetBlendShapeTargetDeltasCommand mulCmd(meshIndex, blendShapeTargetIndex,
+    dnac::SetBlendShapeTargetDeltasCommand mulCmd(meshIndex,
+                                                  blendShapeTargetIndex,
                                                   dnac::ConstArrayView<dnac::Vector3>{deltasOther},
                                                   dnac::ConstArrayView<std::uint32_t>{},
                                                   dnac::VectorOperation::Multiply);
@@ -675,15 +651,15 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, EmptyVertexIndices) {
 
 TEST_F(SetBlendShapeTargetDeltasCommandTest, SetDeltasForAllVertices) {
     deltas = {{1.0f, 1.0f, 1.0f},
-        {2.0f, 2.0f, 2.0f},
-        {3.0f, 3.0f, 3.0f},
-        {4.0f, 4.0f, 4.0f},
-        {5.0f, 5.0f, 5.0f},
-        {6.0f, 6.0f, 6.0f},
-        {7.0f, 7.0f, 7.0f},
-        {8.0f, 8.0f, 8.0f},
-        {9.0f, 9.0f, 9.0f},
-        {10.0f, 10.0f, 10.0f}};
+              {2.0f, 2.0f, 2.0f},
+              {3.0f, 3.0f, 3.0f},
+              {4.0f, 4.0f, 4.0f},
+              {5.0f, 5.0f, 5.0f},
+              {6.0f, 6.0f, 6.0f},
+              {7.0f, 7.0f, 7.0f},
+              {8.0f, 8.0f, 8.0f},
+              {9.0f, 9.0f, 9.0f},
+              {10.0f, 10.0f, 10.0f}};
     vertexIndices = {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u};
     // Set deltas on empty output
     dnac::SetBlendShapeTargetDeltasCommand cmd(meshIndex,
@@ -723,9 +699,7 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, VertexIndexOutOfBounds) {
                                                dnac::ConstArrayView<std::uint32_t>{vertexIndices},
                                                dnac::VectorOperation::Add);
     vertexIndices = {0u, 1u, 10u};
-    deltas = {{3.0f, 3.0f, 3.0f},
-        {1.0f, 1.0f, 1.0f},
-        {-1.0f, -1.0f, -1.0f}};
+    deltas = {{3.0f, 3.0f, 3.0f}, {1.0f, 1.0f, 1.0f}, {-1.0f, -1.0f, -1.0f}};
     cmd.setVertexIndices(dnac::ConstArrayView<std::uint32_t>{vertexIndices});
     cmd.setDeltas(dnac::ConstArrayView<dnac::Vector3>{deltas});
     cmd.run(output.get());
@@ -745,7 +719,8 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, NoVertexIndicesSet) {
     const auto error = dnac::Status::get();
     ASSERT_EQ(error, dnac::SetBlendShapeTargetDeltasCommand::NoVertexIndicesSetError);
     ASSERT_STREQ(error.message,
-                 "No vertex indices set. Current vertex indices in DNA will not be used, as their number (0) differs from the number of set deltas (3).");
+                 "No vertex indices set. Current vertex indices in DNA will not be used, as their number (0) differs from the "
+                 "number of set deltas (3).");
 }
 
 TEST_F(SetBlendShapeTargetDeltasCommandTest, DeltasVertexIndicesCountMismatch) {
@@ -756,9 +731,7 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, DeltasVertexIndicesCountMismatch) {
                                                dnac::ConstArrayView<std::uint32_t>{vertexIndices},
                                                dnac::VectorOperation::Add);
     vertexIndices = {0u, 1u};
-    deltas = {{3.0f, 3.0f, 3.0f},
-        {1.0f, 1.0f, 1.0f},
-        {-1.0f, -1.0f, -1.0f}};
+    deltas = {{3.0f, 3.0f, 3.0f}, {1.0f, 1.0f, 1.0f}, {-1.0f, -1.0f, -1.0f}};
     cmd.setVertexIndices(dnac::ConstArrayView<std::uint32_t>{vertexIndices});
     cmd.setDeltas(dnac::ConstArrayView<dnac::Vector3>{deltas});
     cmd.run(output.get());
@@ -775,9 +748,7 @@ TEST_F(SetBlendShapeTargetDeltasCommandTest, DeltasMasksCountMismatch) {
                                                dnac::ConstArrayView<std::uint32_t>{vertexIndices},
                                                dnac::VectorOperation::Add);
     vertexIndices = {0u, 1u, 2u};
-    deltas = {{3.0f, 3.0f, 3.0f},
-        {1.0f, 1.0f, 1.0f},
-        {-1.0f, -1.0f, -1.0f}};
+    deltas = {{3.0f, 3.0f, 3.0f}, {1.0f, 1.0f, 1.0f}, {-1.0f, -1.0f, -1.0f}};
     dnac::Vector<float> masks = {0.5f, 0.5f, 0.5f, 0.7f};
     cmd.setVertexIndices(dnac::ConstArrayView<std::uint32_t>{vertexIndices});
     cmd.setDeltas(dnac::ConstArrayView<dnac::Vector3>{deltas});

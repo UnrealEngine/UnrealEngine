@@ -202,6 +202,21 @@ namespace dna
 		virtual ConstArrayView<std::uint16_t> getSwingOutputJointIndices(std::uint16_t swingIndex) const override { return DNAReader->getSwingOutputJointIndices(swingIndex); }
 		virtual ConstArrayView<float> getSwingBlendWeights(std::uint16_t swingIndex) const override { return DNAReader->getSwingBlendWeights(swingIndex); }
 
+		// MachineLearnedBehaviorExtReader methods
+		virtual uint16 getMLTypeCount() const override { return DNAReader->getMLTypeCount(); }
+		uint16 getMLOperationSetCount(uint16 mlTypeIndex) const override { return DNAReader->getMLOperationSetCount(mlTypeIndex); }
+		uint16 getMLOperationCount(uint16 mlTypeIndex, uint16 mlOperationSetIndex) const override { return DNAReader->getMLOperationCount(mlTypeIndex, mlOperationSetIndex); }
+		dna::MachineLearnedBehaviorOperationType getMLOperationType(uint16 mlTypeIndex, uint16 mlOperationSetIndex, uint16 mlOperationIndex) const override { return DNAReader->getMLOperationType(mlTypeIndex, mlOperationSetIndex, mlOperationIndex); }
+		dna::ConstArrayView<uint32> getMLOperationParameters(uint16 mlTypeIndex, uint16 mlOperationSetIndex, uint16 mlOperationIndex) const override { return DNAReader->getMLOperationParameters(mlTypeIndex, mlOperationSetIndex, mlOperationIndex); }
+		dna::ConstArrayView<uint16> getMLOperationDependencyOperationSetIndices(uint16 mlTypeIndex, uint16 mlOperationSetIndex, uint16 mlOperationIndex) const override { return DNAReader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex); }
+		dna::ConstArrayView<uint16> getMLOperationDependencyOperationIndices(uint16 mlTypeIndex, uint16 mlOperationSetIndex, uint16 mlOperationIndex) const override { return DNAReader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex); }
+		uint16 getMLOperationIndexListCount(uint16 mlTypeIndex, uint16 mlOperationSetIndex) const override { return DNAReader->getMLOperationIndexListCount(mlTypeIndex, mlOperationSetIndex); }
+		dna::ConstArrayView<uint16> getMLOperationIndicesForLOD(uint16 mlTypeIndex, uint16 mlOperationSetIndex, uint16 lod) const override { return DNAReader->getMLOperationIndicesForLOD(mlTypeIndex, mlOperationSetIndex, lod); }
+		dna::ConstArrayView<uint16> getMLJointsInputIndices() const override { return DNAReader->getMLJointsInputIndices(); }
+		dna::ConstArrayView<uint16> getMLJointsOutputIndices() const override { return DNAReader->getMLJointsOutputIndices(); }
+		dna::ConstArrayView<uint16> getMLJointsParameterKeys() const override { return DNAReader->getMLJointsParameterKeys(); }
+		dna::ConstArrayView<uint16> getMLJointsParameterValues() const override { return DNAReader->getMLJointsParameterValues(); }
+
 		// Reader
 		virtual void unload(dna::DataLayer Layer) override { ensureMsgf(false, TEXT("Assest are not unloadable")); }
 

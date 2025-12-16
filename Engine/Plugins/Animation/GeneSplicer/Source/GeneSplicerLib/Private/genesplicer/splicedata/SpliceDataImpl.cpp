@@ -10,7 +10,6 @@
 #include "genesplicer/types/Aliases.h"
 #include "genesplicer/types/PImplExtractor.h"
 
-
 #ifdef _MSC_VER
     #pragma warning(push)
     #pragma warning(disable : 4365 4987)

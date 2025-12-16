@@ -41,7 +41,6 @@ struct PassthroughAdapter {
             quaternions[stride * 3 + qi] = outputs[outputIndices[qi * 4 + 3]];  // w
         }
     }
-
 };
 
 template<typename TAngle, tdm::rot_seq Order>
@@ -86,7 +85,6 @@ struct QuaternionsToEulerAngles {
             quaternions[stride * 3 + qi] = q.w;
         }
     }
-
 };
 
 }  // namespace rl4

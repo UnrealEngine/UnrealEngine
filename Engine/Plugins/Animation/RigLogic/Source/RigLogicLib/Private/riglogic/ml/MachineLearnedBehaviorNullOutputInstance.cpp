@@ -12,4 +12,13 @@ ConstArrayView<float> MachineLearnedBehaviorNullOutputInstance::getMaskBuffer() 
     return {};
 }
 
+std::uint16_t MachineLearnedBehaviorNullOutputInstance::getMLOperationSetCount(std::uint16_t /*unused*/) const {
+    return {};
+}
+
+std::uint16_t MachineLearnedBehaviorNullOutputInstance::getMLOperationCount(std::uint16_t /*unused*/,
+                                                                            std::uint16_t /*unused*/) const {
+    return {};
+}
+
 }  // namespace rl4

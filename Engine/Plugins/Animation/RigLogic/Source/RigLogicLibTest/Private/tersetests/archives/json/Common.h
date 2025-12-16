@@ -38,7 +38,6 @@ struct JSONStruct {
         archive.label("f");
         archive(f);
     }
-
 };
 
 inline bool operator==(const JSONStruct& lhs, const JSONStruct& rhs) {
@@ -58,7 +57,6 @@ struct NestedJSONStruct {
             archive.label("nested array in struct");
             archive(cc);
         }
-
     };
 
     NestedVector d;
@@ -74,7 +72,6 @@ struct NestedJSONStruct {
         archive.label("array_in_struct");
         archive(d);
     }
-
 };
 
 inline bool operator==(const NestedJSONStruct::NestedVector& lhs, const NestedJSONStruct::NestedVector& rhs) {
@@ -96,7 +93,6 @@ struct InnerOpaque {
         archive.label("b");
         archive(b);
     }
-
 };
 
 struct OuterTransparent {
@@ -106,5 +102,4 @@ struct OuterTransparent {
     void serialize(Archive& archive) {
         archive(terse::transparent(inner));
     }
-
 };

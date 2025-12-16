@@ -3,18 +3,19 @@
 // *INDENT-OFF*
 #if !defined(TRIO_WINDOWS_FILE_MAPPING_AVAILABLE) && !defined(TRIO_MMAP_AVAILABLE)
 
-#include "trio/streams/MemoryMappedFileStreamFallback.h"
+    #include "trio/streams/MemoryMappedFileStreamFallback.h"
 
-#include "trio/utils/ScopedEnumEx.h"
+    #include "trio/utils/ScopedEnumEx.h"
 
-#include <pma/ScopedPtr.h>
+    #include <pma/ScopedPtr.h>
 
-#include <cstddef>
-#include <cstdint>
+    #include <cstddef>
+    #include <cstdint>
 
 namespace trio {
 
-MemoryMappedFileStreamFallback::MemoryMappedFileStreamFallback(const char* path_, AccessMode accessMode_,
+MemoryMappedFileStreamFallback::MemoryMappedFileStreamFallback(const char* path_,
+                                                               AccessMode accessMode_,
                                                                MemoryResource* memRes_) :
     stream{pma::makeScoped<FileStream>(path_, accessMode_, OpenMode::Binary, memRes_)},
     memRes{memRes_} {
@@ -60,7 +61,7 @@ void MemoryMappedFileStreamFallback::flush() {
     // Unbuffered, so noop
 }
 
-void MemoryMappedFileStreamFallback::resize(std::uint64_t  /*unused*/) {
+void MemoryMappedFileStreamFallback::resize(std::uint64_t /*unused*/) {
     // No-op, as it's written to disk directly
 }
 

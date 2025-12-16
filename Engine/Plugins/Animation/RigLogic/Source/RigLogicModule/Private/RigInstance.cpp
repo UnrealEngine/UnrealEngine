@@ -35,15 +35,16 @@ void FRigInstance::SetGUIControl(uint16 Index, float Value)
 	RigInstance->setGUIControl(Index, Value);
 }
 
+TArrayView<float> FRigInstance::GetGUIControlValues()
+{
+	rl4::ArrayView<float> Values = RigInstance->getGUIControlValues();
+	return TArrayView<float>{Values.data(), static_cast<int32>(Values.size())};
+}
+
 TArrayView<const float> FRigInstance::GetGUIControlValues() const
 {
 	rl4::ConstArrayView<float> Values = RigInstance->getGUIControlValues();
 	return TArrayView<const float>{Values.data(), static_cast<int32>(Values.size())};
-}
-
-void FRigInstance::SetGUIControlValues(const float* Values)
-{
-	RigInstance->setGUIControlValues(Values);
 }
 
 uint16 FRigInstance::GetRawControlCount() const
@@ -61,15 +62,16 @@ void FRigInstance::SetRawControl(uint16 Index, float Value)
 	RigInstance->setRawControl(Index, Value);
 }
 
+TArrayView<float> FRigInstance::GetRawControlValues()
+{
+	rl4::ArrayView<float> Values = RigInstance->getRawControlValues();
+	return TArrayView<float>{Values.data(), static_cast<int32>(Values.size())};
+}
+
 TArrayView<const float> FRigInstance::GetRawControlValues() const
 {
 	rl4::ConstArrayView<float> Values = RigInstance->getRawControlValues();
 	return TArrayView<const float>{Values.data(), static_cast<int32>(Values.size())};
-}
-
-void FRigInstance::SetRawControlValues(const float* Values)
-{
-	RigInstance->setRawControlValues(Values);
 }
 
 uint16 FRigInstance::GetPSDControlCount() const
@@ -104,19 +106,31 @@ TArrayView<const float> FRigInstance::GetMLControlValues() const
 	return TArrayView<const float>{Values.data(), static_cast<int32>(Values.size())};
 }
 
-uint16 FRigInstance::GetNeuralNetworkCount() const
+uint16 FRigInstance::GetMLTypeCount() const
 {
-	return RigInstance->getNeuralNetworkCount();
+	return RigInstance->getMLTypeCount();
 }
 
-float FRigInstance::GetNeuralNetworkMask(uint16 NeuralNetIndex) const
+uint16 FRigInstance::GetMLOperationSetCount(uint16 MLTypeIndex) const
 {
-	return RigInstance->getNeuralNetworkMask(NeuralNetIndex);
+	return RigInstance->getMLOperationSetCount(MLTypeIndex);
 }
 
-void FRigInstance::SetNeuralNetworkMask(uint16 NeuralNetIndex, float Value)
+uint16 FRigInstance::GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const
 {
-	RigInstance->setNeuralNetworkMask(NeuralNetIndex, Value);
+	return RigInstance->getMLOperationCount(MLTypeIndex, MLOperationSetIndex);
+}
+
+TArrayView<float> FRigInstance::GetMLMaskValues()
+{
+	rl4::ArrayView<float> Values = RigInstance->getMLMaskValues();
+	return TArrayView<float>{Values.data(), static_cast<int32>(Values.size())};
+}
+
+TArrayView<const float> FRigInstance::GetMLMaskValues() const
+{
+	rl4::ConstArrayView<float> Values = RigInstance->getMLMaskValues();
+	return TArrayView<const float>{Values.data(), static_cast<int32>(Values.size())};
 }
 
 uint16 FRigInstance::GetRBFControlCount() const

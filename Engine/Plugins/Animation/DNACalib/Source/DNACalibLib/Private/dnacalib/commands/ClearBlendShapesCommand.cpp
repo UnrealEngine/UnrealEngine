@@ -10,31 +10,31 @@
 namespace dnac {
 
 class ClearBlendShapesCommand::Impl : public CommandImplBase<Impl> {
-    private:
-        using Super = CommandImplBase<Impl>;
+private:
+    using Super = CommandImplBase<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) :
-            Super{memRes_} {
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_} {
+    }
+
+    void run(DNACalibDNAReaderImpl* output) {
+        output->clearBlendShapeChannelNames();
+        output->clearBlendShapeChannelIndices();
+        output->clearLODBlendShapeChannelMappings();
+        output->clearMeshBlendShapeChannelMappings();
+        for (std::uint16_t i = 0; i < output->getMeshCount(); ++i) {
+            output->clearBlendShapeTargets(i);
         }
-
-        void run(DNACalibDNAReaderImpl* output) {
-            output->clearBlendShapeChannelNames();
-            output->clearBlendShapeChannelIndices();
-            output->clearLODBlendShapeChannelMappings();
-            output->clearMeshBlendShapeChannelMappings();
-            for (std::uint16_t i = 0; i < output->getMeshCount(); ++i) {
-                output->clearBlendShapeTargets(i);
-            }
-            Vector<std::uint16_t> lods{output->getLODCount(), 0u, getMemoryResource()};
-            output->setBlendShapeChannelLODs(lods.data(), static_cast<std::uint16_t>(lods.size()));
-            output->setBlendShapeChannelInputIndices(nullptr, 0);
-            output->setBlendShapeChannelOutputIndices(nullptr, 0);
-        }
-
+        Vector<std::uint16_t> lods{output->getLODCount(), 0u, getMemoryResource()};
+        output->setBlendShapeChannelLODs(lods.data(), static_cast<std::uint16_t>(lods.size()));
+        output->setBlendShapeChannelInputIndices(nullptr, 0);
+        output->setBlendShapeChannelOutputIndices(nullptr, 0);
+    }
 };
 
-ClearBlendShapesCommand::ClearBlendShapesCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+ClearBlendShapesCommand::ClearBlendShapesCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 ClearBlendShapesCommand::~ClearBlendShapesCommand() = default;

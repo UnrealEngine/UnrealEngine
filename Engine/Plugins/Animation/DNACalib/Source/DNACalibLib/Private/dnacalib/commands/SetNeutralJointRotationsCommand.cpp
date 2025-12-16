@@ -10,37 +10,37 @@
 namespace dnac {
 
 class SetNeutralJointRotationsCommand::Impl : public CommandImplBase<Impl> {
-    private:
-        using Super = CommandImplBase<Impl>;
+private:
+    using Super = CommandImplBase<Impl>;
 
-    public:
-        explicit Impl(MemoryResource* memRes_) :
-            Super{memRes_},
-            rotations{memRes_} {
-        }
+public:
+    explicit Impl(MemoryResource* memRes_) :
+        Super{memRes_},
+        rotations{memRes_} {
+    }
 
-        void setRotations(ConstArrayView<Vector3> rotations_) {
-            rotations.assign(rotations_.begin(), rotations_.end());
-        }
+    void setRotations(ConstArrayView<Vector3> rotations_) {
+        rotations.assign(rotations_.begin(), rotations_.end());
+    }
 
-        void setRotations(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs) {
-            rotations.xs.assign(xs.begin(), xs.end());
-            rotations.ys.assign(ys.begin(), ys.end());
-            rotations.zs.assign(zs.begin(), zs.end());
-        }
+    void setRotations(ConstArrayView<float> xs, ConstArrayView<float> ys, ConstArrayView<float> zs) {
+        rotations.xs.assign(xs.begin(), xs.end());
+        rotations.ys.assign(ys.begin(), ys.end());
+        rotations.zs.assign(zs.begin(), zs.end());
+    }
 
-        void run(DNACalibDNAReaderImpl* output) {
-            output->setNeutralJointRotations(ConstArrayView<float>{rotations.xs},
-                                             ConstArrayView<float>{rotations.ys},
-                                             ConstArrayView<float>{rotations.zs});
-        }
+    void run(DNACalibDNAReaderImpl* output) {
+        output->setNeutralJointRotations(ConstArrayView<float>{rotations.xs},
+                                         ConstArrayView<float>{rotations.ys},
+                                         ConstArrayView<float>{rotations.zs});
+    }
 
-    private:
-        RawVector3Vector rotations;
-
+private:
+    RawVector3Vector rotations;
 };
 
-SetNeutralJointRotationsCommand::SetNeutralJointRotationsCommand(MemoryResource* memRes) : pImpl{makeScoped<Impl>(memRes)} {
+SetNeutralJointRotationsCommand::SetNeutralJointRotationsCommand(MemoryResource* memRes) :
+    pImpl{makeScoped<Impl>(memRes)} {
 }
 
 SetNeutralJointRotationsCommand::SetNeutralJointRotationsCommand(ConstArrayView<Vector3> rotations, MemoryResource* memRes) :

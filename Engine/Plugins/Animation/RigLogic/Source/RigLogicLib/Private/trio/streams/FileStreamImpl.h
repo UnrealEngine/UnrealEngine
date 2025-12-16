@@ -24,30 +24,30 @@
 namespace trio {
 
 class FileStreamImpl : public FileStream {
-    public:
-        FileStreamImpl(const char* path_, AccessMode accessMode_, OpenMode openMode_, MemoryResource* memRes_);
+public:
+    FileStreamImpl(const char* path_, AccessMode accessMode_, OpenMode openMode_, MemoryResource* memRes_);
 
-        void open() override;
-        void close() override;
-        std::uint64_t tell() override;
-        void seek(std::uint64_t position) override;
-        std::uint64_t size() override;
-        std::size_t read(char* destination, std::size_t size) override;
-        std::size_t read(Writable* destination, std::size_t size) override;
-        std::size_t write(const char* source, std::size_t size) override;
-        std::size_t write(Readable* source, std::size_t size) override;
+    void open() override;
+    void close() override;
+    std::uint64_t tell() override;
+    void seek(std::uint64_t position) override;
+    std::uint64_t size() override;
+    std::size_t read(char* destination, std::size_t size) override;
+    std::size_t read(Writable* destination, std::size_t size) override;
+    std::size_t write(const char* source, std::size_t size) override;
+    std::size_t write(Readable* source, std::size_t size) override;
 
-        MemoryResource* getMemoryResource();
+    MemoryResource* getMemoryResource();
 
-    private:
-        std::fstream file;
-        NativeString filePath;
-        AccessMode fileAccessMode;
-        OpenMode fileOpenMode;
-        std::uint64_t fileSize;
-        std::uint64_t filePos;
-        MemoryResource* memRes;
-        StreamStatus status;
+private:
+    std::fstream file;
+    NativeString filePath;
+    AccessMode fileAccessMode;
+    OpenMode fileOpenMode;
+    std::uint64_t fileSize;
+    std::uint64_t filePos;
+    MemoryResource* memRes;
+    StreamStatus status;
 };
 
 }  // namespace trio

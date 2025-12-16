@@ -28,31 +28,22 @@ TEST(OutputIndexTargetOffsets, Constructor) {
     }
 }
 
-
 TEST(OutputIndexTargetOffsets, MapJointGroup) {
     AlignedMemoryResource memRes;
     std::uint16_t jointCount = 17u;
     OutputIndexTargetOffsets outputIndexTargetOffsets{jointCount, &memRes};
 
-    Vector<std::uint16_t> outputIndices       {2u, 3u, 5u, 12u, 19u, 148u, 149u};
-    Vector<std::uint16_t> targetOutputIndices {1u, 2u, 3u, 5u, 11u, 12u, 19u, 147u, 148, 149u};
-    outputIndexTargetOffsets.mapJointGroup(
-        ConstArrayView<std::uint16_t>{outputIndices},
-        ConstArrayView<std::uint16_t> {targetOutputIndices});
+    Vector<std::uint16_t> outputIndices{2u, 3u, 5u, 12u, 19u, 148u, 149u};
+    Vector<std::uint16_t> targetOutputIndices{1u, 2u, 3u, 5u, 11u, 12u, 19u, 147u, 148, 149u};
+    outputIndexTargetOffsets.mapJointGroup(ConstArrayView<std::uint16_t>{outputIndices},
+                                           ConstArrayView<std::uint16_t>{targetOutputIndices});
 
     struct expected {
         std::uint16_t joint, outputPos;
         std::uint8_t value;
     };
-    Vector<expected> expectedValues{
-        {0u, 2u, 1u},
-        {0u, 3u, 2u},
-        {0u, 5u, 3u},
-        {1u, 3u, 5u},
-        {2u, 1u, 6u},
-        {16u, 4u, 8u},
-        {16u, 5u, 9u}
-    };
+    Vector<expected>
+        expectedValues{{0u, 2u, 1u}, {0u, 3u, 2u}, {0u, 5u, 3u}, {1u, 3u, 5u}, {2u, 1u, 6u}, {16u, 4u, 8u}, {16u, 5u, 9u}};
 
     auto targetOffsets = outputIndexTargetOffsets.get();
     for (const auto& expected : expectedValues) {
@@ -60,13 +51,13 @@ TEST(OutputIndexTargetOffsets, MapJointGroup) {
     }
 
     auto expectNonZero = [&expectedValues](std::uint16_t jntIdx, std::uint16_t outPos) {
-            for (const auto& expected : expectedValues) {
-                if ((expected.joint == jntIdx) && (expected.outputPos == outPos)) {
-                    return true;
-                }
+        for (const auto& expected : expectedValues) {
+            if ((expected.joint == jntIdx) && (expected.outputPos == outPos)) {
+                return true;
             }
-            return false;
-        };
+        }
+        return false;
+    };
 
     for (std::uint16_t jntIdx = 0; jntIdx < targetOffsets.rowCount(); jntIdx++) {
         for (std::uint16_t outputPos = 0; outputPos < targetOffsets.columnCount(); outputPos++) {
@@ -79,4 +70,4 @@ TEST(OutputIndexTargetOffsets, MapJointGroup) {
     }
 }
 
-}  // namespace g4
+}  // namespace gs4

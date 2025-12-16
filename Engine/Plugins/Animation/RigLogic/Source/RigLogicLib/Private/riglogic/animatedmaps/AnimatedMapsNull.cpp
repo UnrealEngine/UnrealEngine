@@ -10,18 +10,19 @@ AnimatedMapsOutputInstance::Pointer AnimatedMapsNull::createInstance(MemoryResou
     return UniqueInstance<AnimatedMapsNullOutputInstance, AnimatedMapsOutputInstance>::with(instanceMemRes).create();
 }
 
-ConstArrayView<std::uint16_t> AnimatedMapsNull::getAnimatedMapIndicesForLOD(std::uint16_t  /*unused*/) const {
+ConstArrayView<std::uint16_t> AnimatedMapsNull::getAnimatedMapIndicesForLOD(std::uint16_t /*unused*/) const {
     return {};
 }
 
-void AnimatedMapsNull::calculate(const ControlsInputInstance*  /*unused*/, AnimatedMapsOutputInstance*  /*unused*/,
-                                 std::uint16_t  /*unused*/) const {
+void AnimatedMapsNull::calculate(const ControlsInputInstance* /*unused*/,
+                                 AnimatedMapsOutputInstance* /*unused*/,
+                                 std::uint16_t /*unused*/) const {
 }
 
-void AnimatedMapsNull::load(terse::BinaryInputArchive<BoundedIOStream>&  /*unused*/) {
+void AnimatedMapsNull::load(terse::BinaryInputArchive<BoundedIOStream>& /*unused*/) {
 }
 
-void AnimatedMapsNull::save(terse::BinaryOutputArchive<BoundedIOStream>&  /*unused*/) {
+void AnimatedMapsNull::save(terse::BinaryOutputArchive<BoundedIOStream>& /*unused*/) {
 }
 
 }  // namespace rl4

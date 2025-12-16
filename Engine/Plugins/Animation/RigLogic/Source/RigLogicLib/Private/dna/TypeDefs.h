@@ -19,12 +19,12 @@ template<typename T>
 using AlignedAllocator = PolyAllocator<T, 64ul, AlignedMemoryResource>;
 
 template<typename T>
-using Blob = terse::Blob<T, PolyAllocator<T> >;
+using Blob = terse::Blob<T, PolyAllocator<T>>;
 
 template<typename T>
-using DynArray = terse::DynArray<T, PolyAllocator<T> >;
+using DynArray = terse::DynArray<T, PolyAllocator<T>>;
 
 template<typename T>
-using AlignedDynArray = terse::DynArray<T, AlignedAllocator<T> >;
+using AlignedDynArray = terse::DynArray<T, AlignedAllocator<T>>;
 
 }  // namespace dna

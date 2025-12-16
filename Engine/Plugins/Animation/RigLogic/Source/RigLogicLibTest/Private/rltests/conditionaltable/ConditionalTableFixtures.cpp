@@ -61,14 +61,30 @@ I: 8 O: 16 F: 0.66 T: 1    S: 2.94118  C: -1.94118
 const std::uint16_t inputIndices[] = {0, 1, 2, 3, 2, 3, 4, 5, 6, 7, 4, 5, 6, 7, 8, 8, 8, 8, 8};
 const std::uint16_t outputIndices[] = {0, 1, 4, 5, 2, 3, 10, 11, 12, 13, 6, 7, 8, 9, 14, 14, 15, 15, 16};
 const float fromValues[] =
-{0.0f, 0.0f, -1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f, 0.0f, 0.33f, 0.33f, 0.66f, 0.66f};
+    {0.0f, 0.0f, -1.0f, -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f, 0.0f, 0.33f, 0.33f, 0.66f, 0.66f};
 const float toValues[] =
-{1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.33f, 0.66f, 0.66f, 1.0f, 1.0f};
-const float slopeValues[] =
-{1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, -1.0f, -1.0f, -1.0f, -1.0f, 3.0303f, -3.0303f, 3.0303f,
- -2.94118f, 2.94118f};
+    {1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.33f, 0.66f, 0.66f, 1.0f, 1.0f};
+const float slopeValues[] = {1.0f,
+                             1.0f,
+                             -1.0f,
+                             -1.0f,
+                             1.0f,
+                             1.0f,
+                             1.0f,
+                             1.0f,
+                             1.0f,
+                             1.0f,
+                             -1.0f,
+                             -1.0f,
+                             -1.0f,
+                             -1.0f,
+                             3.0303f,
+                             -3.0303f,
+                             3.0303f,
+                             -2.94118f,
+                             2.94118f};
 const float cutValues[] =
-{0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, -1.0f, 2.94118f, -1.94118f};
+    {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, -1.0f, 2.94118f, -1.94118f};
 const std::uint16_t size = 19ul;
 const std::uint16_t distinctInputs = 9ul;
 const std::uint16_t distinctOutputs = 17ul;
@@ -79,17 +95,15 @@ rl4::ConditionalTable ConditionalTableFactory::withSingleIO(rl4::Vector<float>&&
                                                             rl4::Vector<float>&& toValues,
                                                             rl4::Vector<float>&& cutValues,
                                                             rl4::MemoryResource* memRes) {
-    return rl4::ConditionalTable{
-        rl4::Vector<std::uint16_t>{single::inputIndices, single::inputIndices + single::size, memRes},
-        rl4::Vector<std::uint16_t>{single::outputIndices, single::outputIndices + single::size, memRes},
-        std::move(fromValues),
-        std::move(toValues),
-        rl4::Vector<float>{single::slopeValues, single::slopeValues + single::size, memRes},
-        std::move(cutValues),
-        single::distinctInputs,
-        single::distinctOutputs,
-        memRes
-    };
+    return rl4::ConditionalTable{rl4::Vector<std::uint16_t>{single::inputIndices, single::inputIndices + single::size, memRes},
+                                 rl4::Vector<std::uint16_t>{single::outputIndices, single::outputIndices + single::size, memRes},
+                                 std::move(fromValues),
+                                 std::move(toValues),
+                                 rl4::Vector<float>{single::slopeValues, single::slopeValues + single::size, memRes},
+                                 std::move(cutValues),
+                                 single::distinctInputs,
+                                 single::distinctOutputs,
+                                 memRes};
 }
 
 rl4::ConditionalTable ConditionalTableFactory::withMultipleIO(rl4::Vector<float>&& fromValues,
@@ -104,25 +118,20 @@ rl4::ConditionalTable ConditionalTableFactory::withMultipleIO(rl4::Vector<float>
         rl4::Vector<float>{multiple::cutValues, multiple::cutValues + multiple::size, memRes},
         multiple::distinctInputs,
         multiple::distinctOutputs,
-        memRes
-    };
+        memRes};
 }
 
 rl4::ConditionalTable ConditionalTableFactory::withSingleIODefaults(rl4::MemoryResource* memRes) {
-    return withSingleIO(
-        rl4::Vector<float>{single::fromValues, single::fromValues + single::size, memRes},
-        rl4::Vector<float>{single::toValues, single::toValues + single::size, memRes},
-        rl4::Vector<float>{single::cutValues, single::cutValues + single::size, memRes},
-        memRes
-        );
+    return withSingleIO(rl4::Vector<float>{single::fromValues, single::fromValues + single::size, memRes},
+                        rl4::Vector<float>{single::toValues, single::toValues + single::size, memRes},
+                        rl4::Vector<float>{single::cutValues, single::cutValues + single::size, memRes},
+                        memRes);
 }
 
 rl4::ConditionalTable ConditionalTableFactory::withMultipleIODefaults(rl4::MemoryResource* memRes) {
-    return withMultipleIO(
-        rl4::Vector<float>{multiple::fromValues, multiple::fromValues + multiple::size, memRes},
-        rl4::Vector<float>{multiple::toValues, multiple::toValues + multiple::size, memRes},
-        memRes
-        );
+    return withMultipleIO(rl4::Vector<float>{multiple::fromValues, multiple::fromValues + multiple::size, memRes},
+                          rl4::Vector<float>{multiple::toValues, multiple::toValues + multiple::size, memRes},
+                          memRes);
 }
 
 rl4::ConditionalTable ConditionalTableFactory::withInterleavedIO(rl4::MemoryResource* memRes) {
@@ -135,6 +144,5 @@ rl4::ConditionalTable ConditionalTableFactory::withInterleavedIO(rl4::MemoryReso
         rl4::Vector<float>{interleaved::cutValues, interleaved::cutValues + interleaved::size, memRes},
         interleaved::distinctInputs,
         interleaved::distinctOutputs,
-        memRes
-    };
+        memRes};
 }

@@ -19,19 +19,18 @@
 namespace rl4 {
 
 class CPUJointsOutputInstance : public JointsOutputInstance {
-    public:
-        CPUJointsOutputInstance(std::uint16_t jointAttributeCount,
-                                TranslationType translationType,
-                                RotationType rotationType,
-                                ScaleType scaleType,
-                                MemoryResource* memRes);
-        ArrayView<float> getOutputBuffer() override;
-        void resetOutputBuffer() override;
+public:
+    CPUJointsOutputInstance(std::uint16_t jointAttributeCount,
+                            TranslationType translationType,
+                            RotationType rotationType,
+                            ScaleType scaleType,
+                            MemoryResource* memRes);
+    ArrayView<float> getOutputBuffer() override;
+    void resetOutputBuffer() override;
 
-    private:
-        AlignedVector<float> outputBuffer;
-        std::function<void(ArrayView<float>)> resetBuffer;
-
+private:
+    AlignedVector<float> outputBuffer;
+    std::function<void(ArrayView<float>)> resetBuffer;
 };
 
 }  // namespace rl4

@@ -1,8 +1,8 @@
 {
 	"FileVersion": 3,
-	"Version": 9.8,
-	"VersionName": "9.8.2",
-	"FriendlyName": "GeneSplicer Plugin v9.8.2",
+	"Version": 9.10,
+	"VersionName": "9.10.0",
+	"FriendlyName": "GeneSplicer Plugin",
 	"Description": "GeneSplicer plugin for facial animation",
 	"Category": "Animation",
 	"CreatedBy": "Epic Games, Inc.",

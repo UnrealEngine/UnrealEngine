@@ -13,10 +13,10 @@ TEST(PolyAllocIntegrationTest, InstantiateTypes) {
     pma::String<char> str;
     pma::Vector<int> vec;
     pma::Matrix<int> mat;
-    #ifndef PMA_OLD_CLANG_NEW_LIBSTDCPP
+#ifndef PMA_OLD_CLANG_NEW_LIBSTDCPP
     pma::Set<int> set;
     pma::Map<int, int> map;
-    #endif  // PMA_OLD_CLANG_NEW_LIBSTDCPP
+#endif  // PMA_OLD_CLANG_NEW_LIBSTDCPP
     pma::UnorderedSet<int> uset;
     pma::UnorderedMap<int, int> umap;
     ASSERT_TRUE(true);

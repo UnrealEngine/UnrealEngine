@@ -13,43 +13,45 @@ namespace terse {
 // For text-based serializers, binary blobs are Base64 encoded/decoded.
 template<typename T, typename TAllocator>
 class Blob {
-    public:
-        static_assert(sizeof(T) == sizeof(char), "Blob supports only native byte-sized types.");
+public:
+    static_assert(sizeof(T) == sizeof(char), "Blob supports only native byte-sized types.");
 
-        using value_type = T;
-        using allocator_type = TAllocator;
+    using value_type = T;
+    using allocator_type = TAllocator;
 
-    public:
-        Blob() = default;
+public:
+    Blob() = default;
 
-        explicit Blob(const allocator_type& alloc) : bytes{alloc} {
-        }
+    explicit Blob(const allocator_type& alloc) :
+        bytes{alloc} {
+    }
 
-        Blob(std::size_t size, const allocator_type& alloc) : bytes{size, alloc} {
-        }
+    Blob(std::size_t size, const allocator_type& alloc) :
+        bytes{size, alloc} {
+    }
 
-        allocator_type get_allocator() const noexcept {
-            return bytes.get_allocator();
-        }
+    allocator_type get_allocator() const noexcept {
+        return bytes.get_allocator();
+    }
 
-        value_type* data() {
-            return bytes.data();
-        }
+    value_type* data() {
+        return bytes.data();
+    }
 
-        const value_type* data() const {
-            return bytes.data();
-        }
+    const value_type* data() const {
+        return bytes.data();
+    }
 
-        std::size_t size() const {
-            return bytes.size();
-        }
+    std::size_t size() const {
+        return bytes.size();
+    }
 
-        void setSize(std::size_t newSize) {
-            bytes.resize_uninitialized(newSize);
-        }
+    void setSize(std::size_t newSize) {
+        bytes.resize_uninitialized(newSize);
+    }
 
-    private:
-        DynArray<value_type, allocator_type> bytes;
+private:
+    DynArray<value_type, allocator_type> bytes;
 };
 
 }  // namespace terse

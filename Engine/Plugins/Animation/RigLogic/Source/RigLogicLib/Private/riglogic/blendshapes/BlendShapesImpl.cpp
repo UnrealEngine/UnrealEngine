@@ -30,7 +30,8 @@ ConstArrayView<std::uint16_t> BlendShapesImpl::getBlendShapeChannelIndicesForLOD
     return {outputIndices.data(), lods[lod]};
 }
 
-void BlendShapesImpl::calculate(const ControlsInputInstance* inputs, BlendShapesOutputInstance* outputs,
+void BlendShapesImpl::calculate(const ControlsInputInstance* inputs,
+                                BlendShapesOutputInstance* outputs,
                                 std::uint16_t lod) const {
     assert(lod < lods.size());
     const auto inputBuffer = inputs->getInputBuffer();

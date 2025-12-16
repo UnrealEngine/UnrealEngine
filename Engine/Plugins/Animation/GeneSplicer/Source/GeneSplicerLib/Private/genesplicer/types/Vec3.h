@@ -24,9 +24,7 @@ struct Vec3VectorView {
         Xs{vec.xs},
         Ys{vec.ys},
         Zs{vec.zs} {
-
     }
-
 };
 
 }  // namespace gs4

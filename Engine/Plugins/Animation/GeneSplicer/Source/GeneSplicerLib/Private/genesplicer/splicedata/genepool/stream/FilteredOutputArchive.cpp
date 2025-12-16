@@ -20,7 +20,6 @@
 
 namespace gs4 {
 
-
 FilteredOutputArchive::FilteredOutputArchive(BoundedIOStream* stream_, GenePoolMask mask_, MemoryResource* memRes_) :
     BaseArchive{this, stream_},
     stream{stream_},
@@ -73,4 +72,4 @@ void FilteredOutputArchive::process(JointBehaviorPool& source) {
     BaseArchive::process(source);
 }
 
-}  // namespace dna
+}  // namespace gs4

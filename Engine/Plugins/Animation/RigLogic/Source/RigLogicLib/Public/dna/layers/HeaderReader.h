@@ -14,12 +14,12 @@ namespace dna {
         Implementors should inherit from Reader itself and not this class.
 */
 class DNAAPI HeaderReader {
-    protected:
-        virtual ~HeaderReader();
+protected:
+    virtual ~HeaderReader();
 
-    public:
-        virtual std::uint16_t getFileFormatGeneration() const = 0;
-        virtual std::uint16_t getFileFormatVersion() const = 0;
+public:
+    virtual std::uint16_t getFileFormatGeneration() const = 0;
+    virtual std::uint16_t getFileFormatVersion() const = 0;
 };
 
 }  // namespace dna

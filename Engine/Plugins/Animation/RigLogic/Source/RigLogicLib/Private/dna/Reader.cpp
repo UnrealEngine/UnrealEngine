@@ -13,6 +13,7 @@ MachineLearnedBehaviorReader::~MachineLearnedBehaviorReader() = default;
 RBFBehaviorReader::~RBFBehaviorReader() = default;
 TwistSwingBehaviorReader::~TwistSwingBehaviorReader() = default;
 JointBehaviorMetadataReader::~JointBehaviorMetadataReader() = default;
+MachineLearnedBehaviorExtReader::~MachineLearnedBehaviorExtReader() = default;
 Reader::~Reader() = default;
 
 }  // namespace dna

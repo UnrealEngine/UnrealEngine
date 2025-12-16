@@ -10,16 +10,16 @@ namespace gs4 {
 
 GeneSplicer::GeneSplicer(CalculationType calculationType, MemoryResource* memRes) {
     switch (calculationType) {
-        case CalculationType::SSE:
-            pImpl = ScopedPtr<Impl, FactoryDestroy<Impl> >(Impl::create<CalculationType::SSE>(memRes));
-            break;
-        case CalculationType::AVX:
-            pImpl = ScopedPtr<Impl, FactoryDestroy<Impl> >(Impl::create<CalculationType::AVX>(memRes));
-            break;
-        case CalculationType::Scalar:
-        default:
-            pImpl = ScopedPtr<Impl, FactoryDestroy<Impl> >(Impl::create<CalculationType::Scalar>(memRes));
-            break;
+    case CalculationType::SSE:
+        pImpl = ScopedPtr<Impl, FactoryDestroy<Impl>>(Impl::create<CalculationType::SSE>(memRes));
+        break;
+    case CalculationType::AVX:
+        pImpl = ScopedPtr<Impl, FactoryDestroy<Impl>>(Impl::create<CalculationType::AVX>(memRes));
+        break;
+    case CalculationType::Scalar:
+    default:
+        pImpl = ScopedPtr<Impl, FactoryDestroy<Impl>>(Impl::create<CalculationType::Scalar>(memRes));
+        break;
     }
 }
 

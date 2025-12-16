@@ -16,17 +16,16 @@
 namespace rl4 {
 
 class JointsOutputInstance {
-    public:
-        using Pointer = UniqueInstance<JointsOutputInstance>::PointerType;
-        using Factory = std::function<Pointer(MemoryResource*)>;
+public:
+    using Pointer = UniqueInstance<JointsOutputInstance>::PointerType;
+    using Factory = std::function<Pointer(MemoryResource*)>;
 
-    protected:
-        virtual ~JointsOutputInstance();
+protected:
+    virtual ~JointsOutputInstance();
 
-    public:
-        virtual ArrayView<float> getOutputBuffer() = 0;
-        virtual void resetOutputBuffer() = 0;
-
+public:
+    virtual ArrayView<float> getOutputBuffer() = 0;
+    virtual void resetOutputBuffer() = 0;
 };
 
 }  // namespace rl4

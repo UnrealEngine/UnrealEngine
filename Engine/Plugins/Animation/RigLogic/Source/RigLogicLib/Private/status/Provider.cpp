@@ -2,9 +2,9 @@
 
 #include "status/Provider.h"
 
+#include "status/Registry.h"
 #include "status/StatusCode.h"
 #include "status/Storage.h"
-#include "status/Registry.h"
 
 #include <cassert>
 

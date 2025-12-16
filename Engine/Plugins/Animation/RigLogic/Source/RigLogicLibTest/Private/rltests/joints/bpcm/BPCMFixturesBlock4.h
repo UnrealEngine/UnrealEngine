@@ -30,6 +30,7 @@ using namespace rl4;
 namespace unoptimized {
 
 extern const std::uint16_t lodCount;
+extern const std::uint16_t rawControlCount;
 extern const Extent dimensions;
 extern const Matrix<float> values;
 extern const Matrix<std::uint16_t> inputIndices;
@@ -50,10 +51,10 @@ extern const Extent dimensions;
 extern const AlignedMatrix<float> floatValues;
 extern const AlignedMatrix<std::uint16_t> halfFloatValues;
 extern const AlignedMatrix<std::uint16_t> inputIndices;
-extern const Vector<Vector<AlignedVector<std::uint16_t> > > outputIndices;
-extern const Vector<Vector<AlignedVector<std::uint16_t> > > outputRotationIndices;
-extern const Vector<Vector<AlignedVector<std::uint16_t> > > outputRotationLODs;
-extern const Vector<Vector<bpcm::JointGroup> > jointGroups;
+extern const Vector<Vector<AlignedVector<std::uint16_t>>> outputIndices;
+extern const Vector<Vector<AlignedVector<std::uint16_t>>> outputRotationIndices;
+extern const Vector<Vector<AlignedVector<std::uint16_t>>> outputRotationLODs;
+extern const Vector<Vector<bpcm::JointGroup>> jointGroups;
 extern const Matrix<LODRegion> lodRegions;
 
 }  // namespace optimized
@@ -68,91 +69,93 @@ extern const Vector<float> values;
 namespace output {
 
 // Calculation output values
-extern const Vector<Matrix<float> > valuesPerLOD;
+extern const Vector<Matrix<float>> valuesPerLOD;
 
 }  // namespace output
 
 class CanonicalReader : public dna::FakeReader {
-    public:
-        ~CanonicalReader();
+public:
+    ~CanonicalReader();
 
-        std::uint16_t getLODCount() const override {
-            return unoptimized::lodCount;
-        }
+    std::uint16_t getLODCount() const override {
+        return unoptimized::lodCount;
+    }
 
-        std::uint16_t getJointCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::neutralJointTranslationXs.size());
-        }
+    std::uint16_t getRawControlCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::rawControlCount);
+    }
 
-        ConstArrayView<float> getNeutralJointTranslationXs() const override {
-            return ConstArrayView<float>{unoptimized::neutralJointTranslationXs};
-        }
+    std::uint16_t getJointCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::neutralJointTranslationXs.size());
+    }
 
-        ConstArrayView<float> getNeutralJointTranslationYs() const override {
-            return ConstArrayView<float>{unoptimized::neutralJointTranslationYs};
-        }
+    ConstArrayView<float> getNeutralJointTranslationXs() const override {
+        return ConstArrayView<float>{unoptimized::neutralJointTranslationXs};
+    }
 
-        ConstArrayView<float> getNeutralJointTranslationZs() const override {
-            return ConstArrayView<float>{unoptimized::neutralJointTranslationZs};
-        }
+    ConstArrayView<float> getNeutralJointTranslationYs() const override {
+        return ConstArrayView<float>{unoptimized::neutralJointTranslationYs};
+    }
 
-        ConstArrayView<float> getNeutralJointRotationXs() const override {
-            return ConstArrayView<float>{unoptimized::neutralJointRotationXs};
-        }
+    ConstArrayView<float> getNeutralJointTranslationZs() const override {
+        return ConstArrayView<float>{unoptimized::neutralJointTranslationZs};
+    }
 
-        ConstArrayView<float> getNeutralJointRotationYs() const override {
-            return ConstArrayView<float>{unoptimized::neutralJointRotationYs};
-        }
+    ConstArrayView<float> getNeutralJointRotationXs() const override {
+        return ConstArrayView<float>{unoptimized::neutralJointRotationXs};
+    }
 
-        ConstArrayView<float> getNeutralJointRotationZs() const override {
-            return ConstArrayView<float>{unoptimized::neutralJointRotationZs};
-        }
+    ConstArrayView<float> getNeutralJointRotationYs() const override {
+        return ConstArrayView<float>{unoptimized::neutralJointRotationYs};
+    }
 
-        std::uint16_t getJointRowCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::dimensions.rows);
-        }
+    ConstArrayView<float> getNeutralJointRotationZs() const override {
+        return ConstArrayView<float>{unoptimized::neutralJointRotationZs};
+    }
 
-        std::uint16_t getJointColumnCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::dimensions.cols);
-        }
+    std::uint16_t getJointRowCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::dimensions.rows);
+    }
 
-        std::uint16_t getJointGroupCount() const override {
-            return static_cast<std::uint16_t>(unoptimized::values.size());
-        }
+    std::uint16_t getJointColumnCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::dimensions.cols);
+    }
 
-        ConstArrayView<std::uint16_t> getJointGroupLODs(std::uint16_t jointGroupIndex) const override {
-            return ConstArrayView<std::uint16_t>{unoptimized::lods[jointGroupIndex]};
-        }
+    std::uint16_t getJointGroupCount() const override {
+        return static_cast<std::uint16_t>(unoptimized::values.size());
+    }
 
-        ConstArrayView<std::uint16_t> getJointGroupInputIndices(std::uint16_t jointGroupIndex) const override {
-            return ConstArrayView<std::uint16_t>{unoptimized::inputIndices[jointGroupIndex]};
-        }
+    ConstArrayView<std::uint16_t> getJointGroupLODs(std::uint16_t jointGroupIndex) const override {
+        return ConstArrayView<std::uint16_t>{unoptimized::lods[jointGroupIndex]};
+    }
 
-        ConstArrayView<std::uint16_t> getJointGroupOutputIndices(std::uint16_t jointGroupIndex) const override {
-            return ConstArrayView<std::uint16_t>{unoptimized::outputIndices[jointGroupIndex]};
-        }
+    ConstArrayView<std::uint16_t> getJointGroupInputIndices(std::uint16_t jointGroupIndex) const override {
+        return ConstArrayView<std::uint16_t>{unoptimized::inputIndices[jointGroupIndex]};
+    }
 
-        ConstArrayView<float> getJointGroupValues(std::uint16_t jointGroupIndex) const override {
-            return ConstArrayView<float>{unoptimized::values[jointGroupIndex]};
-        }
+    ConstArrayView<std::uint16_t> getJointGroupOutputIndices(std::uint16_t jointGroupIndex) const override {
+        return ConstArrayView<std::uint16_t>{unoptimized::outputIndices[jointGroupIndex]};
+    }
 
+    ConstArrayView<float> getJointGroupValues(std::uint16_t jointGroupIndex) const override {
+        return ConstArrayView<float>{unoptimized::values[jointGroupIndex]};
+    }
 };
 
 template<typename TValue>
 struct OptimizedStorage {
-    using StrategyPtr = std::unique_ptr<bpcm::JointGroupLinearCalculationStrategy<TValue>,
-                                        std::function<void (bpcm::JointGroupLinearCalculationStrategy<TValue>*)> >;
+    using StrategyPtr = std::unique_ptr<bpcm::JointGroupLinearCalculationStrategy,
+                                        std::function<void(bpcm::JointGroupLinearCalculationStrategy*)>>;
 
-    static bpcm::Evaluator<TValue> create(StrategyPtr strategy,
-                                          std::size_t rotationSelectorIndex,
-                                          rl4::RotationType rotationType,
-                                          MemoryResource* memRes);
-    static bpcm::Evaluator<TValue> create(StrategyPtr strategy,
-                                          std::size_t rotationSelectorIndex,
-                                          rl4::RotationType rotationType,
-                                          std::uint16_t jointGroupIndex,
-                                          MemoryResource* memRes);
-
+    static bpcm::Evaluator create(StrategyPtr strategy,
+                                  std::size_t rotationSelectorIndex,
+                                  rl4::RotationType rotationType,
+                                  MemoryResource* memRes);
+    static bpcm::Evaluator create(StrategyPtr strategy,
+                                  std::size_t rotationSelectorIndex,
+                                  rl4::RotationType rotationType,
+                                  std::uint16_t jointGroupIndex,
+                                  MemoryResource* memRes);
 };
 
 }  // namespace block4

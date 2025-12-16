@@ -10,7 +10,7 @@
 #include "riglogic/conditionaltable/ConditionalTable.h"
 #include "riglogic/controls/Controls.h"
 #include "riglogic/riglogic/Configuration.h"
-#include "riglogic/riglogic/RigMetrics.h"
+#include "riglogic/riglogic/RigMetadata.h"
 #include "riglogic/utils/Extd.h"
 
 #include <cstddef>
@@ -18,33 +18,39 @@
 
 namespace rl4 {
 
-static AnimatedMapsOutputInstance::Factory createAnimatedMapsOutputInstanceFactory(const Configuration&  /*unused*/,
+static AnimatedMapsOutputInstance::Factory createAnimatedMapsOutputInstanceFactory(const Configuration& /*unused*/,
                                                                                    std::uint16_t animatedMapCount) {
-    return [ = ](MemoryResource* memRes) {
-               return UniqueInstance<AnimatedMapsImplOutputInstance, AnimatedMapsOutputInstance>::with(memRes).create(
-                   animatedMapCount,
-                   memRes);
+    return [=](MemoryResource* memRes) {
+        return UniqueInstance<AnimatedMapsImplOutputInstance, AnimatedMapsOutputInstance>::with(memRes).create(animatedMapCount,
+                                                                                                               memRes);
     };
 }
 
-AnimatedMaps::Pointer AnimatedMapsFactory::create(const Configuration& config, const RigMetrics& metrics,
-                                                  MemoryResource* memRes) {
-    if (!config.loadAnimatedMaps || (metrics.animatedMapCount == 0u)) {
+AnimatedMaps::Pointer AnimatedMapsFactory::create(const Configuration& config, RigMetadata* meta, MemoryResource* memRes) {
+    const EvaluatorType type = meta->popFrontEvaluator();
+
+    if (type == EvaluatorType::Null) {
+        meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<AnimatedMapsNull, AnimatedMaps>::with(memRes).create();
     }
-    auto instanceFactory = createAnimatedMapsOutputInstanceFactory(config, metrics.animatedMapCount);
+
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
+    auto instanceFactory = createAnimatedMapsOutputInstanceFactory(config, meta->animatedMapCount);
     auto moduleFactory = UniqueInstance<AnimatedMapsImpl, AnimatedMaps>::with(memRes);
     return moduleFactory.create(Vector<std::uint16_t>{memRes}, ConditionalTable{memRes}, instanceFactory);
 }
 
 AnimatedMaps::Pointer AnimatedMapsFactory::create(const Configuration& config,
-                                                  const dna::BehaviorReader* reader,
+                                                  RigMetadata* meta,
+                                                  const dna::Reader* reader,
                                                   Controls* controls,
                                                   MemoryResource* memRes) {
-    if (!config.loadAnimatedMaps || (reader->getAnimatedMapCount() == 0u)) {
+    if (!config.loadAnimatedMaps || (reader->getAnimatedMapLODs().size() == 0u)) {
+        meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<AnimatedMapsNull, AnimatedMaps>::with(memRes).create();
     }
 
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
     Vector<std::uint16_t> lods{memRes};
     Vector<std::uint16_t> inputIndices{memRes};
     Vector<std::uint16_t> outputIndices{memRes};

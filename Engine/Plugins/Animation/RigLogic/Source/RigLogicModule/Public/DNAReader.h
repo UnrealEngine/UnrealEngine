@@ -259,10 +259,32 @@ public:
 
 };
 
+class IMachineLearnedBehaviorExtReader : public virtual IMachineLearnedBehaviorReader
+{
+protected:
+	virtual ~IMachineLearnedBehaviorExtReader() = default;
+
+public:
+	virtual uint16 GetMLTypeCount() const = 0;
+	virtual uint16 GetMLOperationSetCount(uint16 MLTypeIndex) const = 0;
+	virtual uint16 GetMLOperationCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const = 0;
+	virtual EMachineLearnedBehaviorOperationType GetMLOperationType(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const = 0;
+	virtual TArrayView<const uint32> GetMLOperationParameters(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const = 0;
+	virtual TArrayView<const uint16> GetMLOperationDependencyOperationSetIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const = 0;
+	virtual TArrayView<const uint16> GetMLOperationDependencyOperationIndices(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 MLOperationIndex) const = 0;
+	virtual uint16 GetMLOperationIndexListCount(uint16 MLTypeIndex, uint16 MLOperationSetIndex) const = 0;
+	virtual TArrayView<const uint16> GetMLOperationIndicesForLOD(uint16 MLTypeIndex, uint16 MLOperationSetIndex, uint16 LOD) const = 0;
+	virtual TArrayView<const uint16> GetMLJointsInputIndices() const = 0;
+	virtual TArrayView<const uint16> GetMLJointsOutputIndices() const = 0;
+	virtual TArrayView<const uint16> GetMLJointsParameterKeys() const = 0;
+	virtual TArrayView<const uint16> GetMLJointsParameterValues() const = 0;
+
+};
+
 /**
 	@brief UE interface for DNA Reader wrappers.
 */
-class IDNAReader : public IRBFBehaviorReader, public IGeometryReader, public IMachineLearnedBehaviorReader, public IJointBehaviorMetadataReader, public ITwistSwingBehaviorReader
+class IDNAReader : public IRBFBehaviorReader, public IGeometryReader, public IMachineLearnedBehaviorExtReader, public IJointBehaviorMetadataReader, public ITwistSwingBehaviorReader
 {
 public:
 	virtual ~IDNAReader() = default;

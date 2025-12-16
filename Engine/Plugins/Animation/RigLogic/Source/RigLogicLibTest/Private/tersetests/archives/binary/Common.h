@@ -29,7 +29,6 @@ struct ComplexType {
     void serialize(Archive& archive) {
         archive(a, b, c, d, e, f);
     }
-
 };
 
 struct Child {
@@ -45,21 +44,20 @@ struct Child {
     void serialize(Archive& archive) {
         archive(integers, floats);
     }
-
 };
 
 struct Root {
     std::string name;
     pma::Vector<Child> children;
 
-    explicit Root(pma::MemoryResource* memRes) : children{memRes} {
+    explicit Root(pma::MemoryResource* memRes) :
+        children{memRes} {
     }
 
     template<class Archive>
     void serialize(Archive& archive) {
         archive(name, children);
     }
-
 };
 
 struct OffsetUtilizer {
@@ -77,24 +75,16 @@ struct OffsetUtilizer {
     terse::ArchiveOffset<std::uint32_t>::Proxy secondMarker;
     std::int32_t secondInt;
 
-    OffsetUtilizer() : layerMarker{layerStart}, firstMarker{first}, secondMarker{second} {
+    OffsetUtilizer() :
+        layerMarker{layerStart},
+        firstMarker{first},
+        secondMarker{second} {
     }
 
     template<class Archive>
     void serialize(Archive& archive) {
-        archive(layerStart,
-                first,
-                second,
-                a,
-                b,
-                c,
-                layerMarker,
-                firstMarker,
-                firstInt,
-                secondMarker,
-                secondInt);
+        archive(layerStart, first, second, a, b, c, layerMarker, firstMarker, firstInt, secondMarker, secondInt);
     }
-
 };
 
 struct SerializableByFreeSerialize {
@@ -127,23 +117,22 @@ struct UpgradedSerializableType {
     std::uint16_t b;
 
     template<class Archive>
-    void load(Archive& archive, terse::Version<1>  /*unused*/) {
+    void load(Archive& archive, terse::Version<1> /*unused*/) {
         archive(a);
     }
 
     template<class Archive>
-    void load(Archive& archive, terse::Version<2>  /*unused*/) {
+    void load(Archive& archive, terse::Version<2> /*unused*/) {
         archive(a, b);
     }
 
     template<class Archive>
-    void save(Archive& archive, terse::Version<1>  /*unused*/) {
+    void save(Archive& archive, terse::Version<1> /*unused*/) {
         archive(a);
     }
 
     template<class Archive>
-    void save(Archive& archive, terse::Version<2>  /*unused*/) {
+    void save(Archive& archive, terse::Version<2> /*unused*/) {
         archive(a, b);
     }
-
 };

@@ -3,14 +3,14 @@
 #include "riglogic/blendshapes/BlendShapesFactory.h"
 
 #include "riglogic/TypeDefs.h"
-#include "riglogic/utils/Extd.h"
 #include "riglogic/blendshapes/BlendShapesImpl.h"
 #include "riglogic/blendshapes/BlendShapesImplOutputInstance.h"
 #include "riglogic/blendshapes/BlendShapesNull.h"
 #include "riglogic/blendshapes/BlendShapesOutputInstance.h"
 #include "riglogic/controls/Controls.h"
 #include "riglogic/riglogic/Configuration.h"
-#include "riglogic/riglogic/RigMetrics.h"
+#include "riglogic/riglogic/RigMetadata.h"
+#include "riglogic/utils/Extd.h"
 
 #ifdef _MSC_VER
     #pragma warning(push)
@@ -24,20 +24,24 @@
 
 namespace rl4 {
 
-static BlendShapesOutputInstance::Factory createBlendShapesOutputInstanceFactory(const Configuration&  /*unused*/,
+static BlendShapesOutputInstance::Factory createBlendShapesOutputInstanceFactory(const Configuration& /*unused*/,
                                                                                  std::uint16_t blendShapeCount) {
-    return [ = ](MemoryResource* memRes) {
-               return UniqueInstance<BlendShapesImplOutputInstance, BlendShapesOutputInstance>::with(memRes).create(
-                   blendShapeCount,
-                   memRes);
+    return [=](MemoryResource* memRes) {
+        return UniqueInstance<BlendShapesImplOutputInstance, BlendShapesOutputInstance>::with(memRes).create(blendShapeCount,
+                                                                                                             memRes);
     };
 }
 
-BlendShapes::Pointer BlendShapesFactory::create(const Configuration& config, const RigMetrics& metrics, MemoryResource* memRes) {
-    if (!config.loadBlendShapes || (metrics.blendShapeCount == 0u)) {
+BlendShapes::Pointer BlendShapesFactory::create(const Configuration& config, RigMetadata* meta, MemoryResource* memRes) {
+    const EvaluatorType type = meta->popFrontEvaluator();
+
+    if (type == EvaluatorType::Null) {
+        meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<BlendShapesNull, BlendShapes>::with(memRes).create();
     }
-    auto instanceFactory = createBlendShapesOutputInstanceFactory(config, metrics.blendShapeCount);
+
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
+    auto instanceFactory = createBlendShapesOutputInstanceFactory(config, meta->blendShapeCount);
     auto moduleFactory = UniqueInstance<BlendShapesImpl, BlendShapes>::with(memRes);
     return moduleFactory.create(Vector<std::uint16_t>{memRes},
                                 Vector<std::uint16_t>{memRes},
@@ -46,13 +50,16 @@ BlendShapes::Pointer BlendShapesFactory::create(const Configuration& config, con
 }
 
 BlendShapes::Pointer BlendShapesFactory::create(const Configuration& config,
-                                                const dna::BehaviorReader* reader,
+                                                RigMetadata* meta,
+                                                const dna::Reader* reader,
                                                 Controls* controls,
                                                 MemoryResource* memRes) {
-    if (!config.loadBlendShapes || (reader->getBlendShapeChannelCount() == 0u)) {
+    if (!config.loadBlendShapes || (reader->getBlendShapeChannelLODs().size() == 0u)) {
+        meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<BlendShapesNull, BlendShapes>::with(memRes).create();
     }
 
+    meta->pushBackEvaluator(EvaluatorType::Concrete);
     Vector<std::uint16_t> lods{memRes};
     Vector<std::uint16_t> inputIndices{memRes};
     Vector<std::uint16_t> outputIndices{memRes};
