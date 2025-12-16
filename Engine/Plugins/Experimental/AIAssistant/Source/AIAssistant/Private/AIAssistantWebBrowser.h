@@ -10,7 +10,7 @@
 #include "SWebBrowser.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
-#include "AIAssistantConfig.h"
+#include "AIAssistantCurrentConfig.h"
 #include "AIAssistantWebApplication.h"
 #include "AIAssistantWebConnectionWidget.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
@@ -47,6 +47,8 @@ class SAIAssistantWebBrowser :
 {
 public:
 	SLATE_BEGIN_ARGS(SAIAssistantWebBrowser) {}
+		// This *must* be set to construct this widget.
+		SLATE_ARGUMENT(TSharedPtr<UE::AIAssistant::FCurrentConfig>, CurrentConfig);
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<class SDockTab>& InParentTab);
@@ -110,7 +112,7 @@ private:
 	TSharedPtr<SWidgetSwitcher> WebBrowserOrWebConnectionSwitcherWidget;
 	
 	// Configuration.
-	UE::AIAssistant::FConfig Config;
+	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
 
 	// Guards MaybeWebApplication.
 	mutable UE::FRecursiveMutex WebApplicationMutex;

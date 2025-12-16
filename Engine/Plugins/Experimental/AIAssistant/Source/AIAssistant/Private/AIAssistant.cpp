@@ -14,6 +14,7 @@
 #include "Widgets/Docking/SDockTab.h"
 
 #include "AIAssistantCommands.h"
+#include "AIAssistantCurrentConfig.h"
 #include "AIAssistantInputProcessor.h"
 #include "AIAssistantSlateQuerier.h"
 #include "AIAssistantStyle.h"
@@ -38,13 +39,8 @@ static const FName AIAssistantTabName("AIAssistant");
 
 /*virtual*/ void FAIAssistantModule::StartupModule()
 {
-	GConfig->GetBool(TEXT("AIAssistant"), TEXT("bIsEnabled"), bIsAIAssistantEnabled, GEditorIni);
-
-	if (!bIsAIAssistantEnabled)
-	{
-		return;
-	}
-	
+	CurrentConfig = MakeShared<UE::AIAssistant::FCurrentConfig>();
+	if (!CurrentConfig->IsEnabled()) return;
 
 	FAIAssistantStyle::Initialize();
 	FAIAssistantStyle::ReloadTextures();
@@ -104,11 +100,7 @@ static const FName AIAssistantTabName("AIAssistant");
 
 /*virtual*/ void FAIAssistantModule::ShutdownModule()
 {
-	if (!bIsAIAssistantEnabled)
-	{
-		return;
-	}
-
+	if (!CurrentConfig->IsEnabled()) return;
 	
 	if (FSlateApplication::IsInitialized())
 	{
@@ -317,7 +309,8 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 
 	// Work around for the web browser drawing out of bounds while doing the on demand clipping
 	AIAssistantWebBrowserWidget = SNew(SAIAssistantWebBrowser, DockTabWidget)
-		.Clipping(EWidgetClipping::ClipToBounds);
+		.Clipping(EWidgetClipping::ClipToBounds)
+		.CurrentConfig(CurrentConfig);
 
 	DockTabWidget->SetContent(AIAssistantWebBrowserWidget.ToSharedRef());
 

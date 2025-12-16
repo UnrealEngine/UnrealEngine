@@ -28,7 +28,10 @@ using namespace UE::AIAssistant;
 
 void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& InParentTab)
 {
-	Config = UE::AIAssistant::FConfig::Load();
+	verify(InArgs._CurrentConfig.IsValid());  // Configuration must be set.
+	CurrentConfig = InArgs._CurrentConfig;
+
+	auto Config = CurrentConfig->Load();
 	
 	// Web connection widget.	
 	SAssignNew(WebConnectionWidget, SAIAssistantWebConnectionWidget)
@@ -38,14 +41,14 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 			{
 				return GetConnectionState();
 			})
-		.OnReconnect_Lambda([this]() -> void
+		.OnReconnect_Lambda([this, Config]() -> void
 			{
 				if (WebBrowserWidget.IsValid())
 				{
 					// Must reload to (1) clear any error page, (2) make sure the correct page is
 					// actually loaded.
 					InitializeWebApplication();
-					LoadUrl(Config.MainUrl, EOpenBrowserMode::Embedded);
+					LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
 				}
 			});
 
@@ -76,7 +79,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 	// Web Browser.
 	SAssignNew(WebBrowserWidget, SWebBrowser, /*passed to SWebBrowser ctr..*/ WebBrowserWindow)
 #if UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
-		.InitialURL(Config.MainUrl) 
+		.InitialURL(Config->MainUrl) 
 #endif
 		.ShowControls(false)
 		.ShowErrorMessage(false) // ..suppress showing error pages
@@ -193,7 +196,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 	InitializeWebApplication();
-	LoadUrl(Config.MainUrl, EOpenBrowserMode::Embedded);
+	LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
 #endif
 }
 
