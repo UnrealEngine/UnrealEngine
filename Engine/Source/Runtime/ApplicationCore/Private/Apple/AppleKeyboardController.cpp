@@ -25,12 +25,34 @@ namespace Apple::Cvars
 				TEXT("If set to false, the implementation for GCKeyboard support will tell the rest of the system that no keyboard is connected"));
 }
 
-FAppleKeyboardController::FAppleKeyboardController(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) : MessageHandler(InMessageHandler)
+void FAppleKeyboardController::RegisterGCKeyboardModifierKeyMappings() 
+{
+	constexpr int32 GCKeysToMapNum = 9;
+	IncreaseModifierKeyMapAllocation(GCKeysToMapNum);
+
+	ModifierKeysKeymap.Emplace(GCKeyCodeCapsLock, EModifierKeyFlags::CapsLocked);
+	ModifierKeysKeymap.Emplace(GCKeyCodeLeftAlt, EModifierKeyFlags::LeftAltDown);
+	ModifierKeysKeymap.Emplace(GCKeyCodeLeftGUI, EModifierKeyFlags::LeftCommandDown);
+	ModifierKeysKeymap.Emplace(GCKeyCodeLeftControl, EModifierKeyFlags::LeftControlDown);
+	ModifierKeysKeymap.Emplace(GCKeyCodeLeftShift, EModifierKeyFlags::LeftShiftDown);
+	ModifierKeysKeymap.Emplace(GCKeyCodeRightAlt, EModifierKeyFlags::RightAltDown);
+	ModifierKeysKeymap.Emplace(GCKeyCodeRightGUI, EModifierKeyFlags::RightCommandDown);
+	ModifierKeysKeymap.Emplace(GCKeyCodeRightControl, EModifierKeyFlags::RightControlDown);
+	ModifierKeysKeymap.Emplace(GCKeyCodeRightShift, EModifierKeyFlags::RightShiftDown);
+}
+
+FAppleKeyboardController::FAppleKeyboardController(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, EInitFlags InitFlags) : 
+	InitializationFlags(InitFlags),
+	MessageHandler(InMessageHandler)
 {
 	if (@available(macOS 11.0, iOS 14.0, tvOS 14.0, *))
 	{
-		RegisterNonPrintableKeys();
-		
+
+		if (!EnumHasAnyFlags(InitFlags, EInitFlags::GCKeyboardKeyHandlerDisabled))
+		{
+			RegisterGCKeyboardModifierKeyMappings();
+		}
+
 		ConnectedEventObserverID = [[NSNotificationCenter defaultCenter] addObserverForName:GCKeyboardDidConnectNotification 
 																		object:nil
 																		queue:[NSOperationQueue mainQueue]
@@ -85,59 +107,13 @@ void FAppleKeyboardController::SetMessageHandler(const TSharedRef<FGenericApplic
 	MessageHandler = InMessageHandler;
 }
 
-bool FAppleKeyboardController::IsPrintableKey(uint32 KeyCode) const
-{
-	return !NonPrintableKeys.Contains(KeyCode);
-}
-
 bool FAppleKeyboardController::IsPrintableChar(TCHAR InChar) const
 {
 	const bool bIsPrintableASCII = InChar >= 32 && InChar <= 126;
 	const bool bIsPrintableUnicode = InChar > 160;
 	const bool bIsBackspace = InChar == '\b';
-	return bIsPrintableASCII || bIsPrintableUnicode || bIsBackspace;
-}
-
-void FAppleKeyboardController::RegisterNonPrintableKeys()
-{
-	// If more keys are added, increase this number to match
-	constexpr int32 NonPrintableKeysNum = 35;
-	NonPrintableKeys.Reserve(NonPrintableKeysNum);
-	
-	NonPrintableKeys.Emplace(GCKeyCodeF1);
-	NonPrintableKeys.Emplace(GCKeyCodeF2);
-	NonPrintableKeys.Emplace(GCKeyCodeF3);
-	NonPrintableKeys.Emplace(GCKeyCodeF4);
-	NonPrintableKeys.Emplace(GCKeyCodeF5);
-	NonPrintableKeys.Emplace(GCKeyCodeF6);
-	NonPrintableKeys.Emplace(GCKeyCodeF7);
-	NonPrintableKeys.Emplace(GCKeyCodeF8);
-	NonPrintableKeys.Emplace(GCKeyCodeF9);
-	NonPrintableKeys.Emplace(GCKeyCodeF10);
-	NonPrintableKeys.Emplace(GCKeyCodeF11);
-	NonPrintableKeys.Emplace(GCKeyCodeF12);
-	NonPrintableKeys.Emplace(GCKeyCodePause);
-	NonPrintableKeys.Emplace(GCKeyCodeInsert);
-	NonPrintableKeys.Emplace(GCKeyCodeHome);
-	NonPrintableKeys.Emplace(GCKeyCodePageUp);
-	NonPrintableKeys.Emplace(GCKeyCodeEnd);
-	NonPrintableKeys.Emplace(GCKeyCodePageDown);
-	NonPrintableKeys.Emplace(GCKeyCodeRightArrow);
-	NonPrintableKeys.Emplace(GCKeyCodeLeftArrow);
-	NonPrintableKeys.Emplace(GCKeyCodeDownArrow);
-	NonPrintableKeys.Emplace(GCKeyCodeUpArrow);
-	NonPrintableKeys.Emplace(GCKeyCodeDeleteForward);
-	NonPrintableKeys.Emplace(GCKeyCodeLeftShift);
-	NonPrintableKeys.Emplace(GCKeyCodeRightShift);
-	NonPrintableKeys.Emplace(GCKeyCodeLeftAlt);
-	NonPrintableKeys.Emplace(GCKeyCodeRightAlt);
-	NonPrintableKeys.Emplace(GCKeyCodeRightGUI);
-	NonPrintableKeys.Emplace(GCKeyCodeLeftGUI);
-	NonPrintableKeys.Emplace(GCKeyCodeRightControl);
-	NonPrintableKeys.Emplace(GCKeyCodeLeftControl);
-	NonPrintableKeys.Emplace(GCKeyCodeReturnOrEnter);
-	NonPrintableKeys.Emplace(GCKeyCodeEscape);
-	NonPrintableKeys.Emplace(GCKeyCodeCapsLock);
+	const bool bIsEnter = InChar == '\n';
+	return bIsPrintableASCII || bIsPrintableUnicode || bIsBackspace || bIsEnter;
 }
 
 void FAppleKeyboardController::SendControllerEvents()
@@ -161,13 +137,6 @@ void FAppleKeyboardController::SendControllerEvents()
 void FAppleKeyboardController::HandleKeyChangeEvent(GCKeyCode keyCode, BOOL pressed) 
 { 
 	if (bIsKeyboardInhibited)
-	{
-		return;
-	}
-	
-	// Currently character related Key Down and Key Up events are processed from UI Kit
-	// because GC Keyboard API does not provided the required keyboard layout and character translation information
-	if (IsPrintableKey(keyCode))
 	{
 		return;
 	}
@@ -230,15 +199,19 @@ void FAppleKeyboardController::SetGCKeyCodeToCharTranslator(const FKeyCodeTransl
 
 void FAppleKeyboardController::ProcessModifierKeyEvent(const FDeferredEvent& InDeferredEvent)
 {
-	UpdateModifierKeyState(CurrentModifierKeys.bAreCapsLocked, GCKeyCodeCapsLock, InDeferredEvent);
-	UpdateModifierKeyState(CurrentModifierKeys.bIsLeftAltDown, GCKeyCodeLeftAlt, InDeferredEvent);
-	UpdateModifierKeyState(CurrentModifierKeys.bIsLeftCommandDown, GCKeyCodeLeftGUI, InDeferredEvent);
-	UpdateModifierKeyState(CurrentModifierKeys.bIsLeftControlDown, GCKeyCodeLeftControl, InDeferredEvent);
-	UpdateModifierKeyState(CurrentModifierKeys.bIsLeftShiftDown, GCKeyCodeLeftShift, InDeferredEvent);
-	UpdateModifierKeyState(CurrentModifierKeys.bIsRightAltDown, GCKeyCodeRightAlt, InDeferredEvent);
-	UpdateModifierKeyState(CurrentModifierKeys.bIsRightCommandDown, GCKeyCodeRightGUI, InDeferredEvent);
-	UpdateModifierKeyState(CurrentModifierKeys.bIsRightControlDown, GCKeyCodeRightControl, InDeferredEvent);
-	UpdateModifierKeyState(CurrentModifierKeys.bIsRightShiftDown, GCKeyCodeRightShift, InDeferredEvent);
+	
+	if (EModifierKeyFlags* MappedModifierFlag = ModifierKeysKeymap.Find(InDeferredEvent.TranslatedKeyCode))
+	{
+		EModifierKeyFlags ModifiedFlagRef = *MappedModifierFlag;
+		if (InDeferredEvent.KeyEventType == EKeyEvent::KeyDown)
+		{
+			EnumAddFlags(CurrentModifierKeys.ModifierFlags, ModifiedFlagRef);
+		}
+		else
+		{
+			EnumRemoveFlags(CurrentModifierKeys.ModifierFlags, ModifiedFlagRef);
+		}
+	}
 }
 
 FAppleKeyboardController::EKeyEvent FAppleKeyboardController::GetUpdatedKeyStateForKey(const FDeferredEvent& InDeferredEvent)
@@ -260,14 +233,6 @@ FAppleKeyboardController::EKeyEvent FAppleKeyboardController::GetUpdatedKeyState
 	GCControllerButtonInput* KeyInput = [KeyboardInput buttonForKeyCode: *InDeferredEvent.GCKeyCode];
 
 	return KeyInput && KeyInput.pressed ? EKeyEvent::KeyDown : EKeyEvent::KeyUp;
-}
-
-void FAppleKeyboardController::UpdateModifierKeyState(bool& OutModifierKeyFlag, GCKeyCode ModifierKeyCode, const FDeferredEvent& InKeyEvent)
-{
-	if (InKeyEvent.GCKeyCode.IsSet() && *InKeyEvent.GCKeyCode == ModifierKeyCode)
-	{
-		OutModifierKeyFlag = InKeyEvent.KeyEventType == EKeyEvent::KeyDown;
-	}
 }
 
 void FAppleKeyboardController::DispatchEvent(const FDeferredEvent& InDeferredEvent)
@@ -294,7 +259,9 @@ void FAppleKeyboardController::DispatchEvent(const FDeferredEvent& InDeferredEve
 			MessageHandler->OnKeyDown(InDeferredEvent.TranslatedKeyCode, InDeferredEvent.CharCode, InDeferredEvent.bIsRepeat);
 			
 			// Mimic how CMD is handled in MacApplication
-			const bool IsCMDPressed = CurrentModifierKeys.bIsLeftCommandDown || CurrentModifierKeys.bIsRightCommandDown;
+			const bool IsCMDPressed = EnumHasAnyFlags(CurrentModifierKeys.ModifierFlags, EModifierKeyFlags::LeftCommandDown) || 
+										EnumHasAnyFlags(CurrentModifierKeys.ModifierFlags, EModifierKeyFlags::RightCommandDown);
+
 			if (!IsCMDPressed && IsPrintableChar((TCHAR)InDeferredEvent.CharCode))
 			{
 				MessageHandler->OnKeyChar((TCHAR) InDeferredEvent.CharCode, InDeferredEvent.bIsRepeat);
@@ -390,11 +357,13 @@ void FAppleKeyboardController::HandleKeyboardConnected()
 	
 	if (ensure(KeyboardInput))
 	{
-
-		KeyboardInput.keyChangedHandler = ^(GCKeyboardInput* keyboard, GCDeviceButtonInput* key, GCKeyCode keyCode, BOOL pressed)
+		if (!EnumHasAnyFlags(InitializationFlags, EInitFlags::GCKeyboardKeyHandlerDisabled))
 		{
-			this->HandleKeyChangeEvent(keyCode, pressed); 
-		};
+			KeyboardInput.keyChangedHandler = ^(GCKeyboardInput* keyboard, GCDeviceButtonInput* key, GCKeyCode keyCode, BOOL pressed)
+			{
+				this->HandleKeyChangeEvent(keyCode, pressed); 
+			};
+		}
 		
 		OnAvailabilityChanged().Broadcast();
 
@@ -443,3 +412,19 @@ bool FAppleKeyboardController::IsAnyKeyboardConnected() const
 		return false;
 	}
 }
+
+void FAppleKeyboardController::IncreaseModifierKeyMapAllocation(int32 ElementCount)
+{
+	if (ElementCount < 0)
+	{
+		return;
+	}
+	
+	ModifierKeysKeymap.Reserve(ModifierKeysKeymap.Num() + ElementCount);
+}
+
+void FAppleKeyboardController::AddModifierKeyMapping(uint32 KeyCode, EModifierKeyFlags ModifierFlag) 
+{ 
+	ModifierKeysKeymap.Emplace(KeyCode, ModifierFlag);
+}
+

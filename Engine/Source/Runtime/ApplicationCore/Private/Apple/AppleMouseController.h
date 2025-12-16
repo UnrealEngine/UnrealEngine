@@ -28,8 +28,33 @@ public:
 	
 	/** Process and dispatches all queued key events to UE's input system */
 	void SendControllerEvents();
+	
+	bool IsAnyMouseConnected() const;
+	
+	DECLARE_MULTICAST_DELEGATE(FAvailabilityChanged)
+
+	/**
+	 * Delegate that is executed if a mouse  is connected or disconnected
+	 */
+	FAvailabilityChanged& OnAvailabilityChanged()
+	{
+		return AvailabilityChangedDelegate;
+	}
+	
+	DECLARE_MULTICAST_DELEGATE_OneParam(FMouseMovementDispatched, FIntVector2)
+
+	/**
+	 * Delegate that is executed every time a movement event is processed in the game thread
+	 */
+	FMouseMovementDispatched& OnMovementDispatched()
+	{
+		return MovementDispatchedDelegate;
+	}
 
 protected:
+	
+	FAvailabilityChanged AvailabilityChangedDelegate;
+	FMouseMovementDispatched MovementDispatchedDelegate;
 	
 	enum class EKeyEventType
 	{
@@ -57,6 +82,9 @@ protected:
 		std::atomic<float> MouseDeltaX = 0.0f;
 		std::atomic<float> MouseDeltaY = 0.0f;
 		std::atomic<float> ScrollDelta = 0.0f;
+		
+		/** The UE API only takes integer values. This property accumulates fractional delta (if any) to be consumed in the next iteration*/
+		FVector2D PendingDeltaXY = FVector2D::ZeroVector;
 	};
 	
 	FMouseMovementState CurrentMovementState;

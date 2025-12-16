@@ -120,6 +120,8 @@ void FAppleMouseController::HandleMouseConnected(GCMouse* Mouse)
 			};
 		}
 	}
+	
+	AvailabilityChangedDelegate.Broadcast();
 }
 
 void FAppleMouseController::HandleKeyEvent(bool bIsPressed, EMouseButtons::Type Button)
@@ -132,8 +134,22 @@ void FAppleMouseController::HandleKeyEvent(bool bIsPressed, EMouseButtons::Type 
 
 void FAppleMouseController::DispatchMovementUpdates()
 {
-	MessageHandler->OnRawMouseMove(FMath::TruncToInt(CurrentMovementState.MouseDeltaX.exchange(0.0f)), FMath::TruncToInt(CurrentMovementState.MouseDeltaY.exchange(0.0f)));
+	FVector2D RawMovementDelta(CurrentMovementState.MouseDeltaX.exchange(0.0f), CurrentMovementState.MouseDeltaY.exchange(0.0f));
+	
+	// UE API only takes integer values as that is the unity most usb mouses report, but some devices like trackpads can return fractional, subpixel, movement deltas
+	// To no lose that fractional delta value, we store it in a pending delta property, and apply it in the next loop
+	RawMovementDelta += CurrentMovementState.PendingDeltaXY;
+	CurrentMovementState.PendingDeltaXY.X = FMath::Fractional(RawMovementDelta.X);
+	CurrentMovementState.PendingDeltaXY.Y = FMath::Fractional(RawMovementDelta.Y);
+	
+	FIntVector2 MovementDelta(FMath::TruncToInt(RawMovementDelta.X), FMath::TruncToInt(RawMovementDelta.Y));
+	
+	MessageHandler->OnRawMouseMove(MovementDelta.X, MovementDelta.Y);
+	MessageHandler->OnMouseMove();
+	MessageHandler->OnCursorSet();
 	MessageHandler->OnMouseWheel(CurrentMovementState.ScrollDelta.exchange(0.0f));
+	
+	MovementDispatchedDelegate.Broadcast(MovementDelta);
 }
 
 void FAppleMouseController::DispatchKeyUpdates()
@@ -168,6 +184,8 @@ void FAppleMouseController::DispatchKeyUpdate(const FDeferredKeyEvent& Event)
 
 void FAppleMouseController::HandleMouseDisconnected()
 {
+	AvailabilityChangedDelegate.Broadcast();
+
 	UE_LOG(LogAppleController, Log, TEXT("[%hs] Handling physical mouse disconnection..."), __func__);
 }
 
@@ -185,4 +203,14 @@ void FAppleMouseController::SendControllerEvents()
 
 	DispatchMovementUpdates();
 	DispatchKeyUpdates();
+}
+
+bool FAppleMouseController::IsAnyMouseConnected() const
+{
+	if (@available(macOS 11.0, iOS 14.0, *))
+	{
+		return GCMouse.mice.count > 0;
+	}
+
+	return false;
 }

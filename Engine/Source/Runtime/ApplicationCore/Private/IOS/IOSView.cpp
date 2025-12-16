@@ -11,8 +11,11 @@
 #import "IOS/IOSAsyncTask.h"
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIGeometry.h>
+#import <UIKit/UIKeyConstants.h>
 
 #include "IOS/IOSCommandLineHelper.h"
+#include "IOS/IOSInputDefinitions.h"
+#include "IOS/IOSInputUtils.h"
 
 #if WITH_ACCESSIBILITY
 #include "IOS/Accessibility/IOSAccessibilityCache.h"
@@ -683,7 +686,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 		if (Char == '\n')
 		{
 			// send the enter keypress
-			KeyEvent.TranslatedKeyCode = KEYCODE_ENTER;
+			KeyEvent.TranslatedKeyCode = static_cast<uint32>(IOS::EUnrealKeyCode::Enter);
 			
 			// hide the keyboard
 			if (!bIsUsingIntegratedKeyboard)
@@ -716,7 +719,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	
 	FAppleKeyboardController::FDeferredEvent KeyEvent;
 	KeyEvent.CharCode = '\b';
-	KeyEvent.TranslatedKeyCode = KEYCODE_BACKSPACE;
+	KeyEvent.TranslatedKeyCode = static_cast<uint32>(IOS::EUnrealKeyCode::Backspace);
 	
 	KeyboardController->QueueOneOffExternalKeyEvent(KeyEvent);
 }
@@ -823,7 +826,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 		{
 			FAppleKeyboardController::FDeferredEvent KeyEvent;
 			KeyEvent.CharCode = 0;
-			KeyEvent.TranslatedKeyCode = KEYCODE_ESCAPE;
+			KeyEvent.TranslatedKeyCode = static_cast<uint32>(IOS::EUnrealKeyCode::Escape);
 
 			// tell the console to close itself
 			KeyboardController->QueueOneOffExternalKeyEvent(KeyEvent);
@@ -1340,23 +1343,54 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 		{
 			if (UIKey* PressedKey = Press ? Press.key : nil)
 			{
-				// Sequences like backspace or new lines are handled by the controller internally using GC Key events
-				// So it is safe (and desired) ignore them here
 
+				// This can contain escape secuences, or descriptive strings like Left Arrow. We only care about single characters, 
+				// we handle specific escape secuences we support manually
 				unichar Char = [PressedKey.characters length] == 1 ? [PressedKey.characters characterAtIndex:0] : 0;
-				if (KeyboardController->IsPrintableChar((TCHAR) Char))
+
+				// Anything in the unicode private area range is non printable
+				bool bNonPrintable = Char >= 0xF700 && Char <= 0xF8FF;
+
+				FAppleKeyboardController::FDeferredEvent KeyEvent;
+				KeyEvent.KeyEventType = eventType;
+				
+				// Unreal has two key input handling paths, one for keycodes and other for characters. for characters , the keycode needs to be the character
+				// for non character key events, we need to forward the translated unreal keycode, and no character... except for escape secuences for backspace and new line
+				// otherwise some UMG widgets will execute these actions.
+				
+				using namespace IOS;
+
+				EUnrealKeyCode TranslateKeycode = IOS::TranslateUSBHIDToUnrealKeycode(PressedKey.keyCode);
+				if (TranslateKeycode == EUnrealKeyCode::Unknown)
 				{
-					FAppleKeyboardController::FDeferredEvent KeyEvent;
-					KeyEvent.KeyEventType = eventType;
-
-					// Backspaces are currently considered printable characters becasue UMG widgets perform the delete based on the char code
-					// but its key code needs to be the mapped HID codese, otherwise the backspace will not work in other slate widgets
-					KeyEvent.TranslatedKeyCode = Char == '\b' ? KEYCODE_BACKSPACE : Char;
-
-					KeyEvent.CharCode = Char;
+					if (bNonPrintable)
+					{
+						// The event if from a key that is not printable or a mapped hid code, we can't handle this event
+						// so allow the responder chain to handle it
+						return false;
+					}
 					
-					KeyboardController->QueueExternalKeyChangeEvent(KeyEvent);
+					KeyEvent.TranslatedKeyCode = Char;
+					KeyEvent.CharCode = Char;
 				}
+				else
+				{
+					KeyEvent.TranslatedKeyCode = static_cast<uint32>(TranslateKeycode);
+					
+					switch (PressedKey.keyCode) {
+						case UIKeyboardHIDUsageKeyboardDeleteOrBackspace:
+							KeyEvent.CharCode = '\b';
+							break;
+						case UIKeyboardHIDUsageKeyboardReturnOrEnter:
+							KeyEvent.CharCode = '\n';
+							break;
+						default:
+							KeyEvent.CharCode = bNonPrintable ? 0 : Char;
+							break;
+					}
+				}
+				
+				KeyboardController->QueueExternalKeyChangeEvent(KeyEvent);
 			}
 		}
 		

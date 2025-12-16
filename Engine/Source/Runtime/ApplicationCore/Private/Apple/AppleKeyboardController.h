@@ -18,7 +18,21 @@ class FGenericApplicationMessageHandler;
 class FAppleKeyboardController
 {
 public:
-	explicit FAppleKeyboardController(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler);
+	
+	/** Set of flags used to determine how keyboard input events are handled */
+	enum class EInitFlags : uint8
+	{
+		/** Default option where the internal GC Keyboard key change handler will be initialized */
+		None = 0,
+		/** If set, the GC keyboard Key Change handler will not be initialized, and this controller will only work with external input events.
+		 * GC Keyboard will still be used to report if a physical keyboard is connected or not
+		 */
+		GCKeyboardKeyHandlerDisabled = 1 << 0, 
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EInitFlags)
+
+	
+	explicit FAppleKeyboardController(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, EInitFlags InitFlags = EInitFlags::None);
 	~FAppleKeyboardController();
 
 	/**
@@ -99,13 +113,13 @@ public:
 	};
 	
 	/**
-	 * Queues a a key event built externally  to be dispatched in the game thread
+	 * Queues a key event built externally  to be dispatched in the game thread
 	 * @param Event to queue
 	 */
 	void QueueExternalKeyChangeEvent(const FDeferredEvent& InExternalKeyEvent);
 	
 	/**
-	 * Queues a a key event built externally to be dispatched in the game thread. The event will be transformed in its respective key up and key down events, to act as a one off key event
+	 * Queues a key event built externally to be dispatched in the game thread. The event will be transformed in its respective key up and key down events, to act as a one off key event
 	 * @param Event to queue
 	 */
 	void QueueOneOffExternalKeyEvent(const FDeferredEvent& InExternalKeyEvent);
@@ -115,8 +129,39 @@ public:
 	 * @return true if the character is printable
 	 */
 	bool IsPrintableChar(TCHAR InChar) const;
+	
+	enum class EModifierKeyFlags : uint16
+	{
+		None = 				0,
+		LeftShiftDown = 	1 << 0,
+		RightShiftDown = 	1 << 1,
+		LeftControlDown = 	1 << 2,
+		RightControlDown = 	1 << 3,
+		LeftAltDown = 		1 << 4,
+		RightAltDown = 		1 << 5,
+		LeftCommandDown = 	1 << 6,
+		RightCommandDown =	1 << 7,
+		CapsLocked = 		1 << 8,
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EModifierKeyFlags);
+
+	/**
+	 * Increases the memory allocation of the modifier keys map container
+	 * by the specified number of elements. Use this if you expect to a known elements of mappings in a row
+	 * @param ElementCount Number of elements you need room for
+	 */
+	void IncreaseModifierKeyMapAllocation(int32 ElementCount);
+	
+	/**
+	 * Maps a specific key code to a key modifier flag
+	 * @param KeyCode Key code to map
+	 * @param ModifierFlag Modifier flag to map
+	 */
+	void AddModifierKeyMapping(uint32 KeyCode, EModifierKeyFlags ModifierFlag);
 
 protected:
+	
+	EInitFlags InitializationFlags;
 	
 	FKeyboardAvailabilityChanged AvailabilityChangedDelegate;
 	
@@ -127,21 +172,19 @@ protected:
 	
 	struct FInternalModifierKeyState
 	{
-		bool bIsLeftShiftDown = false;
-		bool bIsRightShiftDown = false;
-		bool bIsLeftControlDown = false;
-		bool bIsRightControlDown = false;
-		bool bIsLeftAltDown = false;
-		bool bIsRightAltDown = false;
-		bool bIsLeftCommandDown = false;
-		bool bIsRightCommandDown = false;
-		bool bAreCapsLocked = false;
+		EModifierKeyFlags ModifierFlags = EModifierKeyFlags::None;
 		
 		FModifierKeysState ToUEModifierKeyStates() const
 		{
-			return FModifierKeysState(bIsLeftShiftDown, bIsRightShiftDown, bIsLeftControlDown, bIsRightControlDown, bIsLeftAltDown, bIsRightAltDown, bIsLeftCommandDown, bIsRightCommandDown, bAreCapsLocked);
+			return FModifierKeysState(EnumHasAnyFlags(ModifierFlags, EModifierKeyFlags::LeftShiftDown), EnumHasAnyFlags(ModifierFlags, EModifierKeyFlags::RightShiftDown),
+									  EnumHasAnyFlags(ModifierFlags, EModifierKeyFlags::LeftControlDown), EnumHasAnyFlags(ModifierFlags, EModifierKeyFlags::RightControlDown), 
+									  EnumHasAnyFlags(ModifierFlags, EModifierKeyFlags::LeftAltDown), EnumHasAnyFlags(ModifierFlags, EModifierKeyFlags::RightAltDown), 
+									  EnumHasAnyFlags(ModifierFlags, EModifierKeyFlags::LeftCommandDown), EnumHasAnyFlags(ModifierFlags, EModifierKeyFlags::RightCommandDown),
+									  EnumHasAnyFlags(ModifierFlags, EModifierKeyFlags::CapsLocked));
 		}
 	};
+	
+	void RegisterGCKeyboardModifierKeyMappings();
 	
 	void HandleKeyboardConnected();
 	void HandleKeyboardDisconnected();
@@ -149,16 +192,10 @@ protected:
 	
 	EKeyEvent GetUpdatedKeyStateForKey(const FDeferredEvent& InDeferredEvent);
 	
-	void UpdateModifierKeyState(bool& OutModifierKeyFlag, GCKeyCode ModifierKeyCode, const FDeferredEvent& InKeyEvent);
-	
 	void ProcessModifierKeyEvent(const FDeferredEvent& InDeferredEvent);
 	void DispatchEvent(const FDeferredEvent& InDeferredEvent);
 	void UpdateAndDispatchRepeatEvents();
 	void UpdateEventTracking(const FDeferredEvent& InDeferredEvent, double CurrentTime);
-	
-	bool IsPrintableKey(uint32 KeyCode) const;
-	
-	void RegisterNonPrintableKeys();
 
 	FInternalModifierKeyState CurrentModifierKeys;
 	
@@ -176,5 +213,5 @@ protected:
 	id ConnectedEventObserverID = nil;
 	id DisconnectedEventObserverID = nil;
 	
-	TSet<uint32> NonPrintableKeys;
+	TMap<uint32, EModifierKeyFlags> ModifierKeysKeymap;
 };

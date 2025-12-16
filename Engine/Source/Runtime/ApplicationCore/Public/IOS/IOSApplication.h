@@ -22,7 +22,13 @@ public:
 	
 	void HandlePhysicalKeyboardConnectionChanged();
 	
+	void HandlePhysicalMouseConnectionChanged();
+	
+	void HandleMouseMovement(FIntVector2 MovementDelta);
+	
 	virtual FModifierKeysState GetModifierKeys() const override;
+	
+	virtual bool IsMouseAttached() const override;
 
 	void SetMessageHandler( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler );
 #if WITH_ACCESSIBILITY
@@ -56,7 +62,6 @@ protected:
 	virtual void InitializeWindow( const TSharedRef< FGenericWindow >& Window, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FGenericWindow >& InParent, const bool bShowImmediately ) override;
 
 private:
-
 	FIOSApplication();
 #if WITH_ACCESSIBILITY
 	void OnAccessibleEventRaised(const FAccessibleEventArgs& Args);
@@ -83,6 +88,8 @@ private:
 	
 	static FCriticalSection CriticalSection;
 	static bool bOrientationChanged;
+	
+	std::atomic<bool> bIsMouseAttached = false;
 
 #if !PLATFORM_TVOS
 	void CacheDisplayMetrics(UIInterfaceOrientation Orientation);

@@ -13,6 +13,7 @@
 
 #include "Apple/AppleControllerInterface.h"
 #include "Apple/AppleMouseController.h"
+#include "IOS/IOSInputDefinitions.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogIOSInput, Log, All);
 
@@ -23,120 +24,6 @@ static TAutoConsoleVariable<float> CVarHapticsKickMedium(TEXT("ios.VibrationHapt
 static TAutoConsoleVariable<float> CVarHapticsKickLight(TEXT("ios.VibrationHapticsKickLightValue"), 0.3f, TEXT("Vibation values higher than this will kick a haptics light Impact"));
 static TAutoConsoleVariable<float> CVarHapticsRest(TEXT("ios.VibrationHapticsRestValue"), 0.2f, TEXT("Vibation values lower than this will allow haptics to Kick again when going over ios.VibrationHapticsKickValue"));
 static TAutoConsoleVariable<int32> CVarUnifyMotionSpace(TEXT("ios.UnifyMotionSpace"), 1, TEXT("If set to non-zero, acceleration, gravity, and rotation rate will all be in the same coordinate space. 0 for legacy behaviour. 1 (default as of 5.5) will match Unreal's coordinate space (left-handed, z-up, etc). 2 will be right-handed by swapping x and y. Non-zero also forces rotation rate units to be radians/s and acceleration units to be g."));
-
-uint32 TranslateGCKeyCodeToASCII(GCKeyCode KeyCode)
-{
-    uint32 c = '?';
-
-    if ( KeyCode <= GCKeyCodeNonUSBackslash ) // Only implemented up to '§' GCKeyCode 100
-    {
-        if (KeyCode == GCKeyCodeKeyA) { c = 'A';}
-        else if (KeyCode == GCKeyCodeKeyB) { c = 'B';}
-        else if (KeyCode == GCKeyCodeKeyC) { c = 'C';}
-        else if (KeyCode == GCKeyCodeKeyD) { c = 'D';}
-        else if (KeyCode == GCKeyCodeKeyE) { c = 'E';}
-        else if (KeyCode == GCKeyCodeKeyF) { c = 'F';}
-        else if (KeyCode == GCKeyCodeKeyG) { c = 'G';}
-        else if (KeyCode == GCKeyCodeKeyH) { c = 'H';}
-        else if (KeyCode == GCKeyCodeKeyI) { c = 'I';}
-        else if (KeyCode == GCKeyCodeKeyJ) { c = 'J';}
-        else if (KeyCode == GCKeyCodeKeyK) { c = 'K';}
-        else if (KeyCode == GCKeyCodeKeyL) { c = 'L';}
-        else if (KeyCode == GCKeyCodeKeyM) { c = 'M';}
-        else if (KeyCode == GCKeyCodeKeyN) { c = 'N';}
-        else if (KeyCode == GCKeyCodeKeyO) { c = 'O';}
-        else if (KeyCode == GCKeyCodeKeyP) { c = 'P';}
-        else if (KeyCode == GCKeyCodeKeyQ) { c = 'Q';}
-        else if (KeyCode == GCKeyCodeKeyR) { c = 'R';}
-        else if (KeyCode == GCKeyCodeKeyS) { c = 'S';}
-        else if (KeyCode == GCKeyCodeKeyT) { c = 'T';}
-        else if (KeyCode == GCKeyCodeKeyU) { c = 'U';}
-        else if (KeyCode == GCKeyCodeKeyV) { c = 'V';}
-        else if (KeyCode == GCKeyCodeKeyW) { c = 'W';}
-        else if (KeyCode == GCKeyCodeKeyX) { c = 'X';}
-        else if (KeyCode == GCKeyCodeKeyY) { c = 'Y';}
-        else if (KeyCode == GCKeyCodeKeyZ) { c = 'Z';}
-        else if (KeyCode == GCKeyCodeOne) { c = '1';}
-        else if (KeyCode == GCKeyCodeTwo) { c = '2';}
-        else if (KeyCode == GCKeyCodeThree) { c = '3';}
-        else if (KeyCode == GCKeyCodeFour) { c = '4';}
-        else if (KeyCode == GCKeyCodeFive) { c = '5';}
-        else if (KeyCode == GCKeyCodeSix) { c = '6';}
-        else if (KeyCode == GCKeyCodeSeven) { c = '7';}
-        else if (KeyCode == GCKeyCodeEight) { c = '8';}
-        else if (KeyCode == GCKeyCodeNine) { c = '9';}
-        else if (KeyCode == GCKeyCodeZero) { c = '0';}
-        else if (KeyCode == GCKeyCodeReturnOrEnter) { c = 10;}
-        else if (KeyCode == GCKeyCodeEscape) { c = 27;}
-        else if (KeyCode == GCKeyCodeDeleteOrBackspace) { c = 8;}
-        else if (KeyCode == GCKeyCodeTab) { c = '\t';}
-        else if (KeyCode == GCKeyCodeSpacebar) { c = ' ';}
-        else if (KeyCode == GCKeyCodeHyphen) { c = '-';}
-        else if (KeyCode == GCKeyCodeEqualSign) { c = '=';}
-        else if (KeyCode == GCKeyCodeOpenBracket) { c = '[';}
-        else if (KeyCode == GCKeyCodeCloseBracket) { c = ']';}
-        else if (KeyCode == GCKeyCodeBackslash) { c = '\\';}
-        else if (KeyCode == GCKeyCodeSemicolon) { c = ';';}
-        else if (KeyCode == GCKeyCodeQuote) { c = '\'';}
-        else if (KeyCode == GCKeyCodeGraveAccentAndTilde) { c = '`';}
-        else if (KeyCode == GCKeyCodeComma) { c = ',';}
-        else if (KeyCode == GCKeyCodePeriod) { c = '.';}
-        else if (KeyCode == GCKeyCodeSlash) { c = '/';}
-        else if (KeyCode == GCKeyCodeNonUSBackslash) { c = 167;} // Section (§) in FGenericPlatformInput::GetStandardPrintableKeyMap
-        
-        UE_LOG(LogIOS, Verbose, TEXT("char: %c - GCKeycode: %d"), TCHAR(c), KeyCode);
-	}
-
-    return c;
-}
-
-uint32 TranslateNonCharKeys(GCKeyCode KeyCode)
-{
-	uint32 c = '?';
-	if (KeyCode == GCKeyCodeReturnOrEnter) { c = KEYCODE_ENTER;}
-	else if (KeyCode == GCKeyCodeEscape) { c = KEYCODE_ESCAPE;}
-	else if (KeyCode == GCKeyCodeDeleteOrBackspace) { c = KEYCODE_BACKSPACE;}
-	else if (KeyCode == GCKeyCodeTab) { c = KEYCODE_TAB;}
-	else if (KeyCode == GCKeyCodeLeftArrow) { c = KEYCODE_LEFT;}
-	else if (KeyCode == GCKeyCodeRightArrow) { c = KEYCODE_RIGHT;}
-	else if (KeyCode == GCKeyCodeDownArrow) { c = KEYCODE_DOWN;}
-	else if (KeyCode == GCKeyCodeUpArrow) { c = KEYCODE_UP;}
-	else if (KeyCode == GCKeyCodeLeftControl) { c = KEYCODE_LEFT_CONTROL;}
-	else if (KeyCode == GCKeyCodeLeftShift) { c = KEYCODE_LEFT_SHIFT;}
-	else if (KeyCode == GCKeyCodeLeftAlt) { c = KEYCODE_LEFT_ALT;}
-	else if (KeyCode == GCKeyCodeCapsLock) {c = KEYCODE_CAPS_LOCK;}
-	else if (KeyCode == GCKeyCodeLeftGUI) { c = KEYCODE_LEFT_COMMAND;}
-	else if (KeyCode == GCKeyCodeRightControl) { c = KEYCODE_RIGHT_CONTROL;}
-	else if (KeyCode == GCKeyCodeRightShift) { c = KEYCODE_RIGHT_SHIFT;}
-	else if (KeyCode == GCKeyCodeRightAlt) { c = KEYCODE_RIGHT_ALT;}
-	else if (KeyCode == GCKeyCodeRightGUI) { c = KEYCODE_RIGHT_COMMAND;}
-	else if (KeyCode == GCKeyCodeF1) { c = KEYCODE_F1;}
-	else if (KeyCode == GCKeyCodeF2) { c = KEYCODE_F2;}
-	else if (KeyCode == GCKeyCodeF3) { c = KEYCODE_F3;}
-	else if (KeyCode == GCKeyCodeF4) { c = KEYCODE_F4;}
-	else if (KeyCode == GCKeyCodeF5) { c = KEYCODE_F5;}
-	else if (KeyCode == GCKeyCodeF6) { c = KEYCODE_F6;}
-	else if (KeyCode == GCKeyCodeF7) { c = KEYCODE_F7;}
-	else if (KeyCode == GCKeyCodeF8) { c = KEYCODE_F8;}
-	else if (KeyCode == GCKeyCodeF9) { c = KEYCODE_F9;}
-	else if (KeyCode == GCKeyCodeF10) { c = KEYCODE_F10;}
-	else if (KeyCode == GCKeyCodeF11) { c = KEYCODE_F11;}
-	else if (KeyCode == GCKeyCodeF12) { c = KEYCODE_F12;}
-	else if (KeyCode == GCKeyCodeF13) { c = KEYCODE_F13;}
-	else if (KeyCode == GCKeyCodeF14) { c = KEYCODE_F14;}
-	else if (KeyCode == GCKeyCodeF15) { c = KEYCODE_F15;}
-	else if (KeyCode == GCKeyCodeF16) { c = KEYCODE_F16;}
-	else if (KeyCode == GCKeyCodeF17) { c = KEYCODE_F17;}
-	else if (KeyCode == GCKeyCodeF18) { c = KEYCODE_F18;}
-	else if (KeyCode == GCKeyCodeF19) { c = KEYCODE_F19;}
-	else if (KeyCode == GCKeyCodeF20) { c = KEYCODE_F20;}
-	else { c = TranslateGCKeyCodeToASCII(KeyCode); }
-
-	UE_LOG(LogIOS, Verbose, TEXT("KeyCode: %d - GCKeycode: %d"), c, KeyCode);
-
-	return c;
-}
-
 
 constexpr EIOSEventType operator+(EIOSEventType type, int Index) { return (EIOSEventType)((int)type + Index); }
 // protects the input stack used on 2 threads
@@ -151,26 +38,34 @@ TSharedRef< FIOSInputInterface > FIOSInputInterface::Create(  const TSharedRef< 
     return MakeShareable( new FIOSInputInterface( InMessageHandler ) );
 }
 
+void FIOSInputInterface::MapKeyboardModifierKeys()
+{
+	constexpr int32 GCKeysToMapNum = 9;
+	KeyboardController->IncreaseModifierKeyMapAllocation(GCKeysToMapNum);
+	
+	using namespace IOS;
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::CapsLock), FAppleKeyboardController::EModifierKeyFlags::CapsLocked);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::LeftAlt), FAppleKeyboardController::EModifierKeyFlags::LeftAltDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::LeftCommand), FAppleKeyboardController::EModifierKeyFlags::LeftCommandDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::LeftControl), FAppleKeyboardController::EModifierKeyFlags::LeftControlDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::LeftShift), FAppleKeyboardController::EModifierKeyFlags::LeftShiftDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::RightAlt), FAppleKeyboardController::EModifierKeyFlags::RightAltDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::RightCommand), FAppleKeyboardController::EModifierKeyFlags::RightCommandDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::RightControl), FAppleKeyboardController::EModifierKeyFlags::RightControlDown);
+	KeyboardController->AddModifierKeyMapping(static_cast<uint32>(EUnrealKeyCode::RightShift), FAppleKeyboardController::EModifierKeyFlags::RightShiftDown);
+}
+
 FIOSInputInterface::FIOSInputInterface( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler )
 	: FAppleControllerInterface( InMessageHandler )
 	, bAllowRemoteRotation(false)
 	, bGameSupportsMultipleActiveControllers(false)
     , LastHapticValue(0.0f)
-	, KeyboardController(MakeShared<FAppleKeyboardController>(InMessageHandler))
+	, KeyboardController(MakeShared<FAppleKeyboardController>(InMessageHandler, FAppleKeyboardController::EInitFlags::GCKeyboardKeyHandlerDisabled))
 	, MouseController(MakeShared<FAppleMouseController>(InMessageHandler))
 {
     SCOPED_BOOT_TIMING("FIOSInputInterface::FIOSInputInterface");
 	
-	KeyboardController->SetGCKeyCodeToCharTranslator(FAppleKeyboardController::FKeyCodeTranslator::CreateLambda([](uint32 KeyCode)
-	{
-		// Currently character events and injected to the controller using UIKit Events as these have the layout and character translation we need.
-		return 0;
-	}));
-
-	KeyboardController->SetGCKeyCodeToPlatformCodeTranslator(FAppleKeyboardController::FKeyCodeTranslator::CreateLambda([](uint32 KeyCode)
-	{
-		return TranslateNonCharKeys(KeyCode);
-	}));
+	MapKeyboardModifierKeys();
 
 #if !PLATFORM_TVOS
     MotionManager = nil;
@@ -479,6 +374,11 @@ bool FIOSInputInterface::IsMotionDataEnabled() const
 TWeakPtr<FAppleKeyboardController> FIOSInputInterface::GetKeyboardController()
 {
 	return KeyboardController;
+}
+
+TWeakPtr<FAppleMouseController> FIOSInputInterface::GetMouseController()
+{
+	return MouseController;
 }
 
 void FIOSInputInterface::SetKeyboardControllerInhibited(bool bInhibited)

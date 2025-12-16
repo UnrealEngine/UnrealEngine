@@ -10,6 +10,7 @@
 #include "IInputDeviceModule.h"
 #include "GenericPlatform/IInputInterface.h"
 #include "IInputDevice.h"
+#include "Apple/AppleMouseController.h"
 #include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
 #include "IOS/IOSAsyncTask.h"
@@ -44,6 +45,17 @@ FIOSApplication::FIOSApplication()
 			HandlePhysicalKeyboardConnectionChanged();
 		}
 	}
+	
+	if (TSharedPtr<FAppleMouseController> MouseController = InputInterface->GetMouseController().Pin())
+	{
+		MouseController->OnAvailabilityChanged().AddRaw(this, &FIOSApplication::HandlePhysicalMouseConnectionChanged);
+		MouseController->OnMovementDispatched().AddRaw(this, &FIOSApplication::HandleMouseMovement);
+		
+		if (MouseController->IsAnyMouseConnected())
+		{
+			HandlePhysicalMouseConnectionChanged();
+		}
+	}
 }
 
 FIOSApplication::~FIOSApplication()
@@ -61,6 +73,12 @@ FIOSApplication::~FIOSApplication()
 	if (TSharedPtr<FAppleKeyboardController> KeyboardController = InputInterface->GetKeyboardController().Pin())
 	{
 		KeyboardController->OnAvailabilityChanged().RemoveAll(this);
+	}
+	
+	if (TSharedPtr<FAppleMouseController> MouseController = InputInterface->GetMouseController().Pin())
+	{
+		MouseController->OnAvailabilityChanged().RemoveAll(this);
+		MouseController->OnMovementDispatched().RemoveAll(this);
 	}
 }
 
@@ -88,6 +106,34 @@ void FIOSApplication::HandlePhysicalKeyboardConnectionChanged()
 	}
 }
 
+void FIOSApplication::HandlePhysicalMouseConnectionChanged()
+{
+	bool bWasAttached = bIsMouseAttached;
+	TSharedPtr<FAppleMouseController> MouseController = InputInterface->GetMouseController().Pin();
+	if (MouseController && MouseController->IsAnyMouseConnected())
+	{	
+		bIsMouseAttached = true;
+		UE_LOG(LogIOS, Log, TEXT("[%hs] External Mouse connected."), __func__);
+	}
+	else
+	{
+		bIsMouseAttached = false;
+		UE_LOG(LogIOS, Log, TEXT("[%hs] All external mice disconnected"), __func__);
+	}
+	
+	if (bWasAttached != bIsMouseAttached)
+	{
+		Cursor->Show(bIsMouseAttached);
+		MessageHandler->OnCursorSet();
+	}
+}
+
+void FIOSApplication::HandleMouseMovement(FIntVector2 MovementDelta)
+{
+	const FVector2D TargetPos = Cursor->GetPosition() + FVector2D(MovementDelta);
+	Cursor->SetPosition(FMath::TruncToInt(TargetPos.X), FMath::TruncToInt(TargetPos.Y));
+}
+
 FModifierKeysState FIOSApplication::GetModifierKeys() const
 { 
 	if (TSharedPtr<FAppleKeyboardController> KeyboardController = InputInterface->GetKeyboardController().Pin())
@@ -96,6 +142,11 @@ FModifierKeysState FIOSApplication::GetModifierKeys() const
 	}
 
 	return FModifierKeysState(); 
+}
+
+bool FIOSApplication::IsMouseAttached() const
+{
+	return bIsMouseAttached;
 }
 
 void FIOSApplication::InitializeWindow( const TSharedRef< FGenericWindow >& InWindow, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FGenericWindow >& InParent, const bool bShowImmediately )
