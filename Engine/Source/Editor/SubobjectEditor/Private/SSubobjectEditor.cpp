@@ -1769,7 +1769,8 @@ TSharedRef<SWidget> SSubobject_RowWidget::GetInheritedLinkWidget()
 	{
 		if (const ISCSEditorUICustomization* UICustomization = PinnedSubobjectEditor->GetUICustomization())
 		{
-			if (TSharedPtr<SWidget> ControlsWidget = UICustomization->GetControlsWidget(*Data))
+			TSharedRef<SSubobjectEditor> SubobjectEditorRef = PinnedSubobjectEditor.ToSharedRef();
+			if (TSharedPtr<SWidget> ControlsWidget = UICustomization->GetControlsWidget(SubobjectEditorRef, *Data))
 			{
 				return ControlsWidget.ToSharedRef();
 			}

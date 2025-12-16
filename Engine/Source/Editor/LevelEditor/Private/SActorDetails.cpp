@@ -236,7 +236,7 @@ public:
 	virtual bool HideComponentsTree(TArrayView<UObject*> Context) const override;
 	virtual bool HideComponentsFilterBox(TArrayView<UObject*> Context) const override;
 	virtual const FSlateBrush* GetIconBrush(const FSubobjectData&) const override;
-	virtual TSharedPtr<SWidget> GetControlsWidget(const FSubobjectData&) const override;
+	virtual TSharedPtr<SWidget> GetControlsWidget(TSharedRef<SSubobjectEditor>& InSubobjectEditor, const FSubobjectData&) const override;
 	virtual bool OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const override;
 	virtual EChildActorComponentTreeViewVisualizationMode GetChildActorVisualizationMode() const override;
 	virtual TSubclassOf<UActorComponent> GetComponentTypeFilter(TArrayView<UObject*> Context) const override;
@@ -304,14 +304,14 @@ const FSlateBrush* SActorDetails::FInternalSubobjectCustomization::GetIconBrush(
 	return ISCSEditorUICustomization::GetIconBrush(SubobjectData);
 }
 
-TSharedPtr<SWidget> SActorDetails::FInternalSubobjectCustomization::GetControlsWidget(const FSubobjectData& SubobjectData) const
+TSharedPtr<SWidget> SActorDetails::FInternalSubobjectCustomization::GetControlsWidget(TSharedRef<SSubobjectEditor>& InSubobjectEditor, const FSubobjectData& SubobjectData) const
 {
 	if (ParentCustomization)
 	{
-		return ParentCustomization->GetControlsWidget(SubobjectData);
+		return ParentCustomization->GetControlsWidget(InSubobjectEditor, SubobjectData);
 	}
 
-	return ISCSEditorUICustomization::GetControlsWidget(SubobjectData);
+	return ISCSEditorUICustomization::GetControlsWidget(InSubobjectEditor, SubobjectData);
 }
 
 bool SActorDetails::FInternalSubobjectCustomization::OverrideDesiredVisibility(const UE::Editor::FSubobjectEditorContext& Context, EVisibility& VisibilityOut) const
