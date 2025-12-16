@@ -977,9 +977,16 @@ void UGameplayAbility::PreActivate(const FGameplayAbilitySpecHandle Handle, cons
 	// We could set off a chain that results in calling functions on this ability that rely on the current info being set.
 	SetCurrentInfo(Handle, ActorInfo, ActivationInfo);
 
-	if (TriggerEventData && IsInstantiated())
+	if (IsInstantiated())
 	{
-		CurrentEventData = *TriggerEventData;
+		if (TriggerEventData)
+		{
+			CurrentEventData = *TriggerEventData;
+		}
+		else
+		{
+			CurrentEventData = FGameplayEventData();
+		}
 	}
 
 	Comp->HandleChangeAbilityCanBeCanceled(GetAssetTags(), this, true);
