@@ -3763,9 +3763,21 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType>
-	FOpResult UnifyFieldImpl(OpType& Op)
+	template <typename OpType, typename GetFailureContextType>
+	FOpResult UnifyFieldImpl(
+		OpType& Op,
+		FOp*& NextPC,
+		const VValue& IncomingEffectToken,
+		GetFailureContextType GetFailureContext,
+		VTask* CurrentTask,
+		EExecutionLoopKind ExecutionLoopKind)
 	{
+		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		{
+			BumpEffectEpoch();
+			REQUIRE_CONCRETE(IncomingEffectToken);
+		}
+
 		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
 		VUniqueString& FieldName = *Op.Name.Get();
@@ -3794,7 +3806,10 @@ class AUTORTFM_DISABLE FInterpreter
 				case EFieldType::FProperty:
 				{
 					checkSlow(Wrapper && Object->IsA<VNativeStruct>());
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, Object->GetData(*EmergentType->CppClassInfo), Field.UProperty, ValueOperand);
+					void* ObjectData = Object->GetData(*EmergentType->CppClassInfo);
+					FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
+										 ? VNativeRef::Set<false>(Context, nullptr, ObjectData, Field.UProperty, ValueOperand)
+										 : VNativeRef::Set<true>(Context, nullptr, ObjectData, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -3829,7 +3844,9 @@ class AUTORTFM_DISABLE FInterpreter
 				// NOTE: VNativeRef::Set only makes sense here because UnifyField is only used for initialization.
 				case EFieldType::FProperty:
 				{
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
+					FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
+										 ? VNativeRef::Set<false>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand)
+										 : VNativeRef::Set<true>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -3848,7 +3865,15 @@ class AUTORTFM_DISABLE FInterpreter
 					}
 					else
 					{
-						DEF(Slot, ValueOperand);
+						if (CVarUObjectLeniency.GetValueOnAnyThread())
+						{
+							DEF(Slot, ValueOperand);
+						}
+						else
+						{
+							V_DIE_UNLESS(Slot.CanDefQuickly());
+							Slot.SetTransactionally(Context, ValueOperand);
+						}
 					}
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -3870,6 +3895,11 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 
 		DEF(Op.Dest, GlobalFalse());
+
+		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		{
+			DEF(EffectToken, IncomingEffectToken);
+		}
 		return {FOpResult::Return};
 	}
 
@@ -3881,8 +3911,15 @@ class AUTORTFM_DISABLE FInterpreter
 		GetFailureContextType GetFailureContext,
 		VTask* CurrentTask,
 		FOp* CurrentAwaitPC,
-		VBatchedRefs* CurrentBatchedRefs)
+		VBatchedRefs* CurrentBatchedRefs,
+		EExecutionLoopKind ExecutionLoopKind)
 	{
+		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		{
+			BumpEffectEpoch();
+			REQUIRE_CONCRETE(IncomingEffectToken);
+		}
+
 		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
 		VUniqueString& FieldName = *Op.Name.Get();
@@ -3990,7 +4027,9 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				case EFieldType::FPropertyVar:
 				{
-					FOpResult Result = VNativeRef::Set<false>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
+					FOpResult Result = CVarUObjectLeniency.GetValueOnAnyThread()
+										 ? VNativeRef::Set<false>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand)
+										 : VNativeRef::Set<true>(Context, nullptr, NativeObject, Field.UProperty, ValueOperand);
 					OP_RESULT_HELPER(Result);
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -4011,7 +4050,15 @@ class AUTORTFM_DISABLE FInterpreter
 					}
 					else
 					{
-						DEF(Slot, Var);
+						if (CVarUObjectLeniency.GetValueOnAnyThread())
+						{
+							DEF(Slot, Var);
+						}
+						else
+						{
+							V_DIE_UNLESS(Slot.CanDefQuickly());
+							Slot.SetTransactionally(Context, Var);
+						}
 					}
 					if (VValue Placeholder = Wrapper->UnifyField(Context, FieldIndex))
 					{
@@ -5224,8 +5271,8 @@ class AUTORTFM_DISABLE FInterpreter
 	OP_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
 	OP_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
 	OP_WITH_IMPL(CreateFieldICUObject, CreateFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
-	OP(UnifyField)
-	OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, AwaitPC, BatchedRefs)
+	OP_WITH_IMPL(UnifyField, UnifyFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
+	OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, AwaitPC, BatchedRefs, EExecutionLoopKind::Main)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject, AwaitPC, BatchedRefs)
 	OP(UnwrapNativeConstructorWrapper)
 
@@ -6024,8 +6071,8 @@ class AUTORTFM_DISABLE FInterpreter
 						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICValueObjectField, CreateFieldSuspensionImpl)
 						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICNativeStruct, CreateFieldSuspensionImpl)
 						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(CreateFieldICUObject, CreateFieldSuspensionImpl)
-						OP(UnifyField)
-						OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, Op.AwaitPC, Op.BatchedRefs.Get())
+						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(UnifyField, UnifyFieldImpl, EExecutionLoopKind::Suspension)
+						OP_IMPL_CAPTURES_EFFECT_TOKENS(InitializeVar, Op.AwaitPC, Op.BatchedRefs.Get(), EExecutionLoopKind::Suspension)
 						OP_IMPL_CAPTURES_EFFECT_TOKENS(UnifyNativeObject, Op.AwaitPC, Op.BatchedRefs.Get())
 						OP(UnwrapNativeConstructorWrapper)
 

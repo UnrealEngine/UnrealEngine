@@ -1268,6 +1268,7 @@ namespace UnrealBuildTool
 				.Arg("Object", Role.Use)
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Arg("Value", Role.Use)
+				.CapturesReturnEffectToken()
 				.Suspends();
 			Inst("InitializeVar")
 				.Arg("Dest", Role.UnifyDef)
