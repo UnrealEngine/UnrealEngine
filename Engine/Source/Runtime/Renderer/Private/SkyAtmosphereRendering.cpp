@@ -25,6 +25,8 @@
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 
+DEFINE_LOG_CATEGORY(LogSkyAtmosphereRendering)
+
 
 //PRAGMA_DISABLE_OPTIMIZATION
 
@@ -231,6 +233,14 @@ static TAutoConsoleVariable<int32> CVarSkyAtmosphereAsyncCompute(
 	TEXT("SkyAtmosphere on async compute (default: false). When running on the async pipe, SkyAtmosphere LUT generation will overlap with the occlusion pass.\n When enabled, opaque shadow map sampling on atmosphere will be disabled to avoid race conditions because these textures can be created in an overlaping parallel thread."),
 	ECVF_RenderThreadSafe);
 
+////////////////////////////////////////////////////////////////////////// Memory Stomp Diagnostics
+
+static bool GSkyAtmosphereStompFatalLog = true;
+FAutoConsoleVariableRef CVarSkyAtmosphereStompFatalLog(
+	TEXT("r.SkyAtmosphere.StompFatalLog"), 
+	GSkyAtmosphereStompFatalLog,
+	TEXT("Log memory stomps as fatal errors for diagnostics purposes."),
+	ECVF_Default);
 
 DECLARE_GPU_STAT(SkyAtmosphereLUTs);
 DECLARE_GPU_STAT(SkyAtmosphere);
@@ -571,6 +581,9 @@ FSkyAtmosphereRenderSceneInfo::FSkyAtmosphereRenderSceneInfo(FSkyAtmosphereScene
 
 FSkyAtmosphereRenderSceneInfo::~FSkyAtmosphereRenderSceneInfo()
 {
+#if SKY_ATMOSPHERE_STOMP_GUARDS
+	MagicValue = DeletedMagicValue;
+#endif
 }
 
 void FSkyAtmosphereRenderSceneInfo::CreateDistantSkyLightLutBufferAndSRV(FRDGBuilder& GraphBuilder)
@@ -656,6 +669,28 @@ void FScene::RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereScenePro
 			{
 				FPlatformAtomics::InterlockedDecrement(&Scene->NumUncachedStaticLightingInteractions);
 			}
+
+#if SKY_ATMOSPHERE_STOMP_GUARDS
+			if (SkyAtmosphereSceneProxy->RenderSceneInfo->WasDeleted())
+			{
+				if (GSkyAtmosphereStompFatalLog)
+				{
+					UE_LOG(LogSkyAtmosphereRendering, Fatal, TEXT("SkyAtmosphereSceneProxy's RenderSceneInfo was previously deleted. Use after free detected!"));
+				}
+				ensureMsgf(0, TEXT("SkyAtmosphereSceneProxy's RenderSceneInfo was previously deleted. Use after free detected!"));
+				return;
+			}
+			else if (!SkyAtmosphereSceneProxy->RenderSceneInfo->IsValid())
+			{
+				if (GSkyAtmosphereStompFatalLog)
+				{
+					UE_LOG(LogSkyAtmosphereRendering, Fatal, TEXT("SkyAtmosphereSceneProxy's RenderSceneInfo memory stomp detected!"));
+				}
+				ensureMsgf(0, TEXT("SkyAtmosphereSceneProxy's RenderSceneInfo memory stomp detected!"));
+				return;
+			}
+#endif
+
 			delete SkyAtmosphereSceneProxy->RenderSceneInfo;
 			Scene->SkyAtmosphereStack.RemoveSingle(SkyAtmosphereSceneProxy);
 
