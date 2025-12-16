@@ -1254,7 +1254,15 @@ bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)
 	}
 	else if (Value.IsUObject())
 	{
-		InputType = CastChecked<UVerseClass>(Value.AsUObject()->GetClass())->Class.Get();
+		UClass* UEClass = Value.AsUObject()->GetClass();
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(UEClass))
+		{
+			InputType = VerseClass->Class.Get();
+		}
+		else
+		{
+			InputType = &GlobalProgram->LookupImport(Context, UEClass)->StaticCast<VClass>();
+		}
 	}
 	else
 	{
