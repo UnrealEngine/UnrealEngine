@@ -10,6 +10,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMVerseClassInline.h"
 #include "VerseVM/VVMCVars.h"
+#include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMValue.h"
 
@@ -31,12 +32,16 @@ inline bool VNativeConstructorWrapper::CreateFieldCached(FAllocationContext Cont
 				SetEmergentType(Context, FHeap::EmergentTypeOffsetToPtr(Cache.NextEmergentTypeOffset));
 				if (Field.IsProperty())
 				{
-					void* Data = NativeStruct.GetData(*NativeStruct.GetEmergentType()->CppClassInfo);
-					Field.UProperty->InitializeValue_InContainer(Data);
-					if (Field.Type == EFieldType::FVerseProperty)
-					{
-						Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Reset(0);
-					}
+					const bool bClose = !CVarUObjectLeniency.GetValueOnAnyThread();
+					FOpResult Result = Context.CloseIf(bClose, [&] {
+						void* Data = NativeStruct.GetData(*NativeStruct.GetEmergentType()->CppClassInfo);
+						Field.UProperty->InitializeValue_InContainer(Data);
+						if (Field.Type == EFieldType::FVerseProperty)
+						{
+							Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Reset(0);
+						}
+					});
+					V_DIE_UNLESS(Result.IsReturn());
 				}
 			}
 			break;
@@ -52,11 +57,15 @@ inline bool VNativeConstructorWrapper::CreateFieldCached(FAllocationContext Cont
 				SetEmergentType(Context, FHeap::EmergentTypeOffsetToPtr(Cache.NextEmergentTypeOffset));
 				if (Field.IsProperty())
 				{
-					Field.UProperty->InitializeValue_InContainer(UEObject);
-					if (Field.Type == EFieldType::FVerseProperty)
-					{
-						Field.UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);
-					}
+					const bool bClose = !CVarUObjectLeniency.GetValueOnAnyThread();
+					FOpResult Result = Context.CloseIf(bClose, [&] {
+						Field.UProperty->InitializeValue_InContainer(UEObject);
+						if (Field.Type == EFieldType::FVerseProperty)
+						{
+							Field.UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);
+						}
+					});
+					V_DIE_UNLESS(Result.IsReturn());
 				}
 			}
 			break;
@@ -96,12 +105,16 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 
 				if (Field.IsProperty())
 				{
-					void* Data = NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo);
-					Field.UProperty->InitializeValue_InContainer(Data);
-					if (Field.Type == EFieldType::FVerseProperty)
-					{
-						Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Reset(0);
-					}
+					const bool bClose = !CVarUObjectLeniency.GetValueOnAnyThread();
+					FOpResult Result = Context.CloseIf(bClose, [&] {
+						void* Data = NativeStruct->GetData(*NativeStruct->GetEmergentType()->CppClassInfo);
+						Field.UProperty->InitializeValue_InContainer(Data);
+						if (Field.Type == EFieldType::FVerseProperty)
+						{
+							Field.UProperty->ContainerPtrToValuePtr<VRestValue>(Data)->Reset(0);
+						}
+					});
+					V_DIE_UNLESS(Result.IsReturn());
 				}
 				return true;
 			}
@@ -137,22 +150,15 @@ inline bool VNativeConstructorWrapper::CreateField(FAllocationContext Context, V
 
 				if (Field.IsProperty())
 				{
-					if (CVarUObjectLeniency.GetValueOnAnyThread())
-					{
+					const bool bClose = !CVarUObjectLeniency.GetValueOnAnyThread();
+					FOpResult Result = Context.CloseIf(bClose, [&] {
 						Field.UProperty->InitializeValue_InContainer(UEObject);
-					}
-					else
-					{
-						AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
-							Field.UProperty->InitializeValue_InContainer(UEObject);
-						});
-						V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
-					}
-
-					if (Field.Type == EFieldType::FVerseProperty)
-					{
-						Field.UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);
-					}
+						if (Field.Type == EFieldType::FVerseProperty)
+						{
+							Field.UProperty->ContainerPtrToValuePtr<VRestValue>(UEObject)->Reset(0);
+						}
+					});
+					V_DIE_UNLESS(Result.IsReturn());
 				}
 				return true;
 			}

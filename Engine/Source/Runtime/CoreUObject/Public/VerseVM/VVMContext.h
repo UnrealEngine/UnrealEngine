@@ -8,7 +8,10 @@
 #include "Misc/ScopeExit.h"
 #include "VVMContextImpl.h"
 #include "VVMHeap.h"
+#include "VVMOpResult.h"
 #include "VVMSubspace.h"
+
+#include <type_traits>
 
 namespace Verse
 {
@@ -521,6 +524,49 @@ struct FAccessContext : FContext
 	// that is not OnTrack. This function will handle the failure based on the
 	// failure kind.
 	COREUOBJECT_API FOpResult HandleAutoRTFMFailure(AutoRTFM::EContextStatus Status);
+
+	// Calls Functor in the closed.
+	// If the transaction fails, then the failure status is translated to an
+	// FOpResult and is returned.
+	// Functor must either return void or FOpResult.
+	// If Functor returns FOpResult then this will be returned by Close() (on
+	// transaction success).
+	template <typename FunctorType, typename FunctorReturnType = decltype(std::declval<FunctorType>()())>
+		requires(std::is_same_v<FunctorReturnType, void> || std::is_same_v<FunctorReturnType, FOpResult>)
+	[[nodiscard]] FOpResult Close(FunctorType&& Functor)
+	{
+		FOpResult Result{FOpResult::Return};
+		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
+			if constexpr (std::is_same_v<FunctorReturnType, FOpResult>)
+			{
+				Result = Functor();
+			}
+			else
+			{
+				Functor();
+			}
+		});
+		if (Status != AutoRTFM::EContextStatus::OnTrack)
+		{
+			return {HandleAutoRTFMFailure(Status)};
+		}
+		return Result;
+	}
+
+	// If bCondition is true, then Functor is passed to FAccessContext::Close()
+	// and its result is returned, otherwise the function is called immediately
+	// in the open and FOpResult::Return is returned.
+	template <typename FunctorType>
+	[[nodiscard]] FOpResult CloseIf(bool bCondition, FunctorType&& Functor)
+	{
+		if (bCondition)
+		{
+			return Close(Functor);
+		}
+
+		Functor();
+		return {FOpResult::Return};
+	}
 
 	uint64 GetWriteEpoch()
 	{
