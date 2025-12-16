@@ -1756,6 +1756,12 @@ class DeviceUnreal(Device):
         project_cl: Optional[int | str],
         puuid_dependency: Optional[uuid.UUID] = None
     ) -> Optional[uuid.UUID]:
+        if engine_cl == '':
+            engine_cl = None
+
+        if project_cl == '':
+            project_cl = None
+
         if not engine_cl and not project_cl:
             LOGGER.warning(
                 "Neither project nor engine changelist is selected. "
