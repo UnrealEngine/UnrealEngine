@@ -16,8 +16,8 @@ UWorldPartitionStreamingSourceComponent::UWorldPartitionStreamingSourceComponent
 	, TargetBehavior(EStreamingSourceTargetBehavior::Include)
 	, DebugColor(FColor::MakeRedToGreenColorFromScalar(FRandomStream(GetFName()).GetFraction()))
 	, Priority(EStreamingSourcePriority::Normal)
-	, bStreamingSourceEnabled(true)
 	, TargetState(EStreamingSourceTargetState::Activated)
+	, bStreamingSourceEnabled(true)
 {
 	PrimaryComponentTick.bCanEverTick = false;
 }

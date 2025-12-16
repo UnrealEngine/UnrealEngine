@@ -213,7 +213,7 @@ public:
 /**
  * Streaming Source Target State
  */
-UENUM()
+UENUM(BlueprintType)
 enum class EStreamingSourceTargetState : uint8
 {
 	Loaded,
