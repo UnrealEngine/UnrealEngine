@@ -637,7 +637,8 @@ void FAssetPackageNameMap::Empty(int32 ReservedSize)
 
 void FAssetPackageNameMap::Shrink()
 {
-	AssetOrArrayByPackageName->ResizeToTargetSize();
+	// There is no means to shrink FAssetPackageNameSet.
+	// Do nothing as any change without reducing the HashSize will only cause growth
 }
 
 void FAssetPackageNameMap::Add(FName PackageName, FAssetDataPtrIndex AssetIndex)
