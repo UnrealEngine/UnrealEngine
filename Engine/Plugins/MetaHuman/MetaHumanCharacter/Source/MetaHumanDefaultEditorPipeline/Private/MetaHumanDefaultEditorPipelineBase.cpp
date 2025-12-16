@@ -375,6 +375,14 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 				PipelineData.FaceMaterialChangesPerLOD.AddZeroed(PipelineData.FaceMesh->GetLODNum());
 			}
+			else
+			{
+				FMessageLog(UE::MetaHuman::MessageLogName).Error()
+					->AddToken(FTextToken::Create(LOCTEXT("FailedGeneratePreviewCharacterAssets", "Failed to generate preview assets for Character")));
+
+				OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+				return;
+			}
 		}
 		else
 		{
@@ -461,6 +469,17 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					{
 						UE::MetaHuman::Private::WriteSkinMaterialValueToLODArray(PipelineData.FaceMaterialChangesPerLOD, Slot, 0);
 					});
+			}
+			else
+			{
+				FFormatNamedArguments Arguments;
+				Arguments.Add(TEXT("Character"), FText::FromString(Character->GetName()));
+
+				FMessageLog(UE::MetaHuman::MessageLogName).Error()
+					->AddToken(FTextToken::Create(FText::Format(LOCTEXT("FailedGenerateCharacterAssets", "Failed to generate assets for Character {Character}"), Arguments)));
+
+				OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+				return;
 			}
 		}
 	}
