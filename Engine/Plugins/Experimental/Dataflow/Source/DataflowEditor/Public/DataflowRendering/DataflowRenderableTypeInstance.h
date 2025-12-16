@@ -10,6 +10,7 @@
 
 class UPrimitiveComponent;
 class AActor;
+struct FDataflowSelection;
 
 #define UE_API DATAFLOWEDITOR_API
 
@@ -78,7 +79,8 @@ namespace UE::Dataflow
 
 		const FName GetVertexAttributeToVisualize() const;
 
-	private:
+		const void GetSelectionToVisualize(FDataflowSelection& OutSelection) const;
+
 		template <typename T>
 		const T& GetOutputValue(FName Name, const T& Default = T()) const
 		{
@@ -95,7 +97,41 @@ namespace UE::Dataflow
 			}
 			return Default;
 		}
+		/** Find the first output of a specific match type and return its value - non-anytype version */
+		template <typename T UE_REQUIRES(!std::is_base_of_v<FDataflowAnyType, T>)>
+		const T& GetOutputValueByType(const T& Default) const
+		{
+			if (Node)
+			{
+				for (const FDataflowOutput* Output : Node->GetOutputs())
+				{
+					if (Output && Output->GetType() == TDataflowPolicyTypeName<T>::GetName())
+					{
+						return GetOutputValue<T>(Output->GetName(), Default);
+					}
+				}
+			}
+			return Default;
+		}
 
+		/** Find the first output of a specific match type and return its value - anytype version */
+		template <typename T UE_REQUIRES(std::is_base_of_v<FDataflowAnyType, T>)>
+		const T::FStorageType& GetOutputValueByType(const T::FStorageType& Default) const
+		{
+			if (Node)
+			{
+				for (const FDataflowOutput* Output : Node->GetOutputs())
+				{
+					if (Output && T::FPolicyType::SupportsTypeStatic(Output->GetType()))
+					{
+						return GetOutputValue<typename T::FStorageType>(Output->GetName(), Default);
+					}
+				}
+			}
+			return Default;
+		}
+
+	private:
 		UE_API FContextCacheKey ComputeCacheKey() const;
 
 		FRenderableTypeInstance(FContext& InContext, const TSharedPtr<const FDataflowNode>& InNode, const FName InOutputName, const IRenderableType* InRenderableType)

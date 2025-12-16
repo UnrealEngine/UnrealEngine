@@ -117,4 +117,12 @@ namespace UE::Dataflow
 		}
 		return NAME_None;
 	}
+
+	const void FRenderableTypeInstance::GetSelectionToVisualize(FDataflowSelection& OutSelection) const
+	{
+		if (RenderableType && Node)
+		{
+			return Node->GetSelectionToVisualize(EvaluationContext, OutputName, RenderableType->GetRenderGroup(), OutSelection);
+		}
+	}
 }

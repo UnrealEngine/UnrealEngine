@@ -726,6 +726,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	*/
 	virtual FName GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const { return NAME_None; }
 
+	/**
+	* Fills a dataflow selection object used to visualize the selection a node may output for a sepcific output and render group
+	*/
+	virtual void GetSelectionToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup, FDataflowSelection& OutSelection) const { }
+
 	// this method is called when the construction viewport render a specific output in the viewport 
 	// this allow the node to be able to set extra properties on the component or set it up differently 
 	virtual void OnRenderOutput(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup, const TArray<UPrimitiveComponent*>& RenderComponents) const {};

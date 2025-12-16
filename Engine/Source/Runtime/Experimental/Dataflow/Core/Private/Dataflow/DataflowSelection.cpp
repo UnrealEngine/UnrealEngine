@@ -149,6 +149,11 @@ void FDataflowSelection::Subtract(const FDataflowSelection& Other, FDataflowSele
 	Result.SelectionArray = TBitArray<>::BitwiseAND(SelectionArray, InvSelectionArray, EBitwiseOperatorFlags::MaxSize);
 }
 
+bool FDataflowSelection::IsValid() const
+{
+	return (!GroupName.IsNone() && SelectionArray.Num() > 0);
+}
+
 int32 FDataflowSelection::NumSelected() const
 {
 	return SelectionArray.CountSetBits(0, SelectionArray.Num());
@@ -197,7 +202,7 @@ void FDataflowSelection::SetSelected(TArray<int32> Indices)
 
 bool FDataflowSelection::IsValidForCollection(const FManagedArrayCollection& InCollection) const
 {
-	return Num() == InCollection.NumElements(GroupName);
+	return !GroupName.IsNone() && Num() == InCollection.NumElements(GroupName);
 }
 
 bool FDataflowSelection::InitFromArray(const FManagedArrayCollection& InCollection, const TArray<int32>& InSelectionArr)

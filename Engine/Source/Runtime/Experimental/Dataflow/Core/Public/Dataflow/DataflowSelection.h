@@ -27,6 +27,9 @@ struct FDataflowSelection
 	int32 Num() const { return SelectionArray.Num(); }
 	DATAFLOWCORE_API int32 NumSelected() const;
 	DATAFLOWCORE_API bool AnySelected() const;
+
+	bool IsValid() const;
+
 	inline bool IsValidIndex(int32 Idx) const
 	{
 		return SelectionArray.IsValidIndex(Idx);
@@ -74,6 +77,8 @@ struct FDataflowSelection
 	* "Selected Transforms: 23 of 34" format;
 	*/
 	DATAFLOWCORE_API FString ToString();
+
+	FName GetGroupName() const { return GroupName; }
 
 private:
 	FName GroupName;

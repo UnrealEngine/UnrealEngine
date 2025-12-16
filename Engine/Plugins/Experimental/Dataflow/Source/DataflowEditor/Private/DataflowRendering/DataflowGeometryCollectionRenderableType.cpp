@@ -18,6 +18,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 
 #include "GeometryCollection/Facades/CollectionCurveFacade.h"
+#include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
 
 #include "UObject/ObjectPtr.h"
 
@@ -96,6 +97,13 @@ namespace UE::Dataflow::Private
 					}
 					Instance.CacheValue(DynamicMeshes);
 				}
+
+				FDataflowSelection Selection;
+				GetSelection(Instance, Collection, Selection);
+				const bool bIsValidTransformSelection = (Selection.GetGroupName() == FTransformCollection::TransformGroup && Selection.IsValidForCollection(Collection));
+
+				UMaterialInterface* SelectionMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EditorMaterials/Dataflow/DataflowSelection"));
+
 				// only create components for the one that have vertices
 				for (int32 TransformIndex = 0; TransformIndex < TransformAttribute->Num(); ++TransformIndex)
 				{
@@ -108,10 +116,35 @@ namespace UE::Dataflow::Private
 						{
 							Component->SetCastShadow(false);
 							Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
-							Component->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().VertexMaterial);
+
+							if (bIsValidTransformSelection && Selection.IsSelected(TransformIndex))
+							{
+								Component->SetOverrideRenderMaterial(SelectionMaterial);
+							}
+							else
+							{
+								Component->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().VertexMaterial);
+							}
 						}
 					}
 				}
+			}
+		}
+
+		void GetSelection(const FRenderableTypeInstance& Instance, const FManagedArrayCollection& Collection, FDataflowSelection& OutSelection) const
+		{
+			Instance.GetSelectionToVisualize(OutSelection);
+			if (!OutSelection.IsValidForCollection(Collection))
+			{
+				FDataflowSelection DefaultValue;
+				OutSelection = Instance.GetOutputValueByType<FDataflowSelectionTypes>(DefaultValue);
+			}
+			if (OutSelection.GetGroupName() == FTransformCollection::TransformGroup && OutSelection.AnySelected())
+			{
+				GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(Collection);
+				TArray<int32> SelectionToConvert = OutSelection.AsArray();
+				SelectionFacade.ConvertSelectionToRigidNodes(SelectionToConvert);
+				OutSelection.SetFromArray(SelectionToConvert);
 			}
 		}
 
