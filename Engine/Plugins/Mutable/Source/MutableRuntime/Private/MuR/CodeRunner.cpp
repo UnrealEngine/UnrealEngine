@@ -5605,12 +5605,8 @@ namespace UE::Mutable::Private
 				const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
 				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
 				const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
-				
-				if (!ImageParameterData)
-				{
-					StoreImage(Item, nullptr);
-				}
-				else
+
+				if (ImageParameterData)
 				{
 					const TVariant<OP::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
 
@@ -5627,6 +5623,40 @@ namespace UE::Mutable::Private
 						StoreImage(Item, ImageParameter.Get<TManagedPtr<const FImage>>());
 					}
 				}
+				else if (Material->PassthroughObject.IsResolved())
+				{
+					UTexture* ParameterValue = nullptr;
+
+					if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+					{
+						FHashedMaterialParameterInfo ParameterInfo;
+						ParameterInfo.Name = FScriptName(FName(ParameterName));
+						ParameterInfo.Index = ParameterKey.LayerIndex;
+						ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+						// Find image using the parameter info
+						MaterialInterface->GetTextureParameterValue(ParameterInfo, ParameterValue);
+					}
+
+					if (ParameterValue)
+					{
+						TPassthroughObjectPtr<UTexture> ExternalObject(ParameterValue);
+						TManagedPtr<FImage> Result = FImage::CreateAsReference(ExternalObject, FImageDesc(), false);
+
+						StoreImage(Item, Result);
+					}
+					else
+					{
+						AbortRun();
+						UE_LOG(LogMutableCore, Warning, TEXT("Expected Passthrough Texture parameter [%s] not found in Break Material node."), *ParameterName);
+					}
+				}
+				else
+				{
+					check(false);
+					StoreImage(Item, nullptr);
+				}
+
 				break;
 			}
 			case 2:
@@ -6122,7 +6152,41 @@ namespace UE::Mutable::Private
 				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
 				const float* Value = Material->ScalarParameters.Find(ParameterKey);
 
-				StoreScalar(Item, Value ? *Value : 0.0f);
+				if (Value)
+				{
+					StoreScalar(Item, *Value);
+				}
+				else if (Material->PassthroughObject.IsResolved())
+				{
+					bool bParameterFound = false;
+					float ParameterValue = 0.0f;
+
+					if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+					{
+						FHashedMaterialParameterInfo ParameterInfo;
+						ParameterInfo.Name = FScriptName(FName(ParameterName));
+						ParameterInfo.Index = ParameterKey.LayerIndex;
+						ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+						// Find float using the parameter info
+						bParameterFound = MaterialInterface->GetScalarParameterValue(ParameterInfo, ParameterValue);
+					}
+
+					if (bParameterFound)
+					{
+						StoreScalar(Item, ParameterValue);
+					}
+					else
+					{
+						AbortRun();
+						UE_LOG(LogMutableCore, Warning, TEXT("Expected Scalar parameter [%s] not found in Break Material node."), *ParameterName);
+					}
+				}
+				else
+				{
+					check(false);
+					StoreScalar(Item, 0.0f);
+				}
 
 				break;
 			}
@@ -6437,7 +6501,41 @@ namespace UE::Mutable::Private
 				const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
 				const FVector4f* Value = Material->ColorParameters.Find(ParameterKey);
 
-				StoreColor(Item, Value ? *Value : FVector4f::Zero());
+				if (Value)
+				{
+					StoreColor(Item, *Value);
+				}
+				else if (Material->PassthroughObject.IsResolved())
+				{
+					bool bParameterFound = false;
+					FLinearColor ParameterValue;
+
+					if (const UMaterialInterface* MaterialInterface = Material->PassthroughObject.Get())
+					{
+						FHashedMaterialParameterInfo ParameterInfo;
+						ParameterInfo.Name = FScriptName(FName(ParameterName));
+						ParameterInfo.Index = ParameterKey.LayerIndex;
+						ParameterInfo.Association = ParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
+
+						// Find float using the parameter info
+						bParameterFound = MaterialInterface->GetVectorParameterValue(ParameterInfo, ParameterValue);
+					}
+
+					if (bParameterFound)
+					{
+						StoreColor(Item, ParameterValue);
+					}
+					else
+					{
+						AbortRun();
+						UE_LOG(LogMutableCore, Warning, TEXT("Expected Color parameter [%s] not found in Break Material node."), *ParameterName);
+					}
+				}
+				else
+				{
+					check(false);
+					StoreColor(Item, FVector4f::Zero());
+				}
 
 				break;
 			}
@@ -6555,69 +6653,10 @@ namespace UE::Mutable::Private
 				//Images
 				const TArray<uint32>& ImageParameterNames = Program.ConstantUInt32Lists[Args.ImageParameterNames];
 				const TArray<uint32>& ImageParameterOperations = Program.ConstantUInt32Lists[Args.ImageParameterAddress];
-				// Scalars
-				const TArray<uint32>& ScalarParameterNames = Program.ConstantUInt32Lists[Args.ScalarParameterNames];
-				// Vectors
-				const TArray<uint32>& ColorParameterNames = Program.ConstantUInt32Lists[Args.ColorParameterNames];
 
 				// Get Parameter layers from program bytecode
 				const uint8* Data = Program.GetOpArgsPointer(Item.At);
 				Data += sizeof(OP::MaterialParameterArgs);
-
-				// Get parameter values from the material. Order maters since we store layer indexes directly to the program (Scalar, Colors, Textures)
-				// Scalars
-				for (int32 ParameterIndex = 0; ParameterIndex < ScalarParameterNames.Num(); ++ParameterIndex)
-				{
-					// Get Scalar Parameter Name
-					const FString& ParameterName = Program.ConstantStrings[ScalarParameterNames[ParameterIndex]];
-
-					// Get Scalar Parameter Layer
-					int32 LayerIndex;
-					FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
-					Data += sizeof(int32);
-
-					// Construct Scalar parameter info
-					FHashedMaterialParameterInfo ScalarParameterInfo;
-					ScalarParameterInfo.Name = FScriptName(FName(ParameterName));
-					ScalarParameterInfo.Index = LayerIndex;
-					ScalarParameterInfo.Association = ScalarParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
-
-					// Find Texture using the parameter info
-					float ScalarValue;
-					bool bParameterFound = MaterialInterface->GetScalarParameterValue(ScalarParameterInfo, ScalarValue);
-
-					if (bParameterFound)
-					{
-						Material->ScalarParameters.Add({ FName(ScalarParameterInfo.Name), ScalarParameterInfo.Index }, ScalarValue);
-					}
-				}
-
-				// Colors
-				for (int32 ParameterIndex = 0; ParameterIndex < ColorParameterNames.Num(); ++ParameterIndex)
-				{
-					// Get Color Parameter Name
-					const FString& ParameterName = Program.ConstantStrings[ColorParameterNames[ParameterIndex]];
-
-					// Get Color Parameter Layer
-					int32 LayerIndex;
-					FMemory::Memcpy(&LayerIndex, Data, sizeof(int32));
-					Data += sizeof(int32);
-
-					// Construct Scalar parameter info
-					FHashedMaterialParameterInfo ColorParameterInfo;
-					ColorParameterInfo.Name = FScriptName(FName(ParameterName));
-					ColorParameterInfo.Index = LayerIndex;
-					ColorParameterInfo.Association = ColorParameterInfo.Index == INDEX_NONE ? GlobalParameter : LayerParameter;
-
-					// Find Texture using the parameter info
-					FLinearColor VectorValue;
-					bool bParameterFound = MaterialInterface->GetVectorParameterValue(ColorParameterInfo, VectorValue);
-
-					if (bParameterFound)
-					{
-						Material->ColorParameters.Add({FName(ColorParameterInfo.Name), ColorParameterInfo.Index}, VectorValue);
-					}
-				}
 
 				// Textures
 				for (int32 ParameterIndex = 0; ParameterIndex < ImageParameterNames.Num(); ++ParameterIndex)

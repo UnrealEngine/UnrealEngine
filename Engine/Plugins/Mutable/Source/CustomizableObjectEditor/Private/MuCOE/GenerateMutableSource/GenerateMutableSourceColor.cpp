@@ -401,8 +401,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeColour> GenerateMutableSourc
 				int32 LayerIndex = TypedNodeMaterialBreak->GetPinParameterLayerIndex(*Pin);
 
 				// Set the name of the parameter that represents the pin
-				MaterialBreak->ParameterName = ParameterName;
-				MaterialBreak->LayerIndex = LayerIndex;
+				MaterialBreak->ParameterKey = {ParameterName, LayerIndex};
 
 				// Generate the material that is going to be broken into parameters
 				GenerationContext.MaterialBreakParameterStack.Add(FMaterialBreakParameter{ ParameterName, Pin->PinType.PinCategory, LayerIndex });

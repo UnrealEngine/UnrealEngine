@@ -29,10 +29,6 @@ namespace UE::Mutable::Private
 		//** Ranges adding dimensions to this parameter. */
 		TArray<FRangeData> Ranges;
 
-		/** List of all the parameters that this material can be broken into. */
-		TArray<FParameterKey> ScalarParameterKeys;
-		TArray<FParameterKey> ColorParameterKeys;
-
 		/** Image Parameters are evaluated at runtime. */
 		TMap<FParameterKey, ASTChild> ImageOperations;
 

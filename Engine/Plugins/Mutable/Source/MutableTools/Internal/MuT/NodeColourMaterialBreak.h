@@ -6,6 +6,7 @@
 #include "MuT/NodeColour.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeMaterial.h"
+#include "MuR/Material.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -17,8 +18,7 @@ namespace UE::Mutable::Private
 	public:
 
 		Ptr<NodeMaterial> MaterialSource;
-		FName ParameterName;
-		int32 LayerIndex;
+		FParameterKey ParameterKey;
 
 	public:
 

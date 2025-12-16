@@ -98,7 +98,7 @@ namespace UE::Mutable::Private
 		TSet<FCacheAddressInline> IndexOther;
 	};
 	
-	using FStackValue = TVariant<bool, int32, float, TManagedPtr<const String>, TManagedPtr<const FExtensionData>, TManagedPtr<const FInstance>>;
+	using FStackValue = TVariant<bool, int32, float, TManagedPtr<const String>, TManagedPtr<const FExtensionData>, TManagedPtr<const FInstance>, TManagedPtr<const FMaterial>> ;
 
 	class FStack : public TArray<FStackValue, TInlineAllocator<32>>
 	{
@@ -142,6 +142,8 @@ namespace UE::Mutable::Private
 
 		void StoreNone(const FCacheAddressInline& To);
 
+		void StoreMaterial(const FCacheAddressInline& To, const TManagedPtr<const FMaterial>& Value);
+
 		int32 LoadInt(const FCacheAddressInline& To);
 
 		float LoadFloat(const FCacheAddressInline& To);
@@ -153,6 +155,8 @@ namespace UE::Mutable::Private
 		TManagedPtr<const String> LoadString(const FCacheAddressInline& To);
 
 		TManagedPtr<const FExtensionData> LoadExtensionData(const FCacheAddressInline& To);
+
+		TManagedPtr<const FMaterial> LoadMaterial(const FCacheAddressInline& To);
 		
 		TSharedPtr<const FModel> Model;
 		TSharedPtr<const FParameters> Params;
@@ -173,6 +177,7 @@ namespace UE::Mutable::Private
 		TMap<FCacheAddressInline, TManagedPtr<const FInstance>> ResultsInstance;
 		TMap<FCacheAddressInline, TManagedPtr<const String>> ResultsString;
 		TMap<FCacheAddressInline, TManagedPtr<const FExtensionData>> ResultsExtensionData;
+		TMap<FCacheAddressInline, TManagedPtr<const FMaterial>> ResultsMaterial;
 
 		TSharedPtr<FProgramCache> ProgramCache;
 

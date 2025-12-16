@@ -503,8 +503,6 @@ namespace UE::Mutable::Private
 		{
 			PARAMETER Variable;
 
-			LIST_UINT32_ADDRESS ScalarParameterNames;
-			LIST_UINT32_ADDRESS ColorParameterNames;
 			LIST_UINT32_ADDRESS ImageParameterNames;
 			LIST_UINT32_ADDRESS ImageParameterAddress;
 		};

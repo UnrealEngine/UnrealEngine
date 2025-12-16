@@ -230,6 +230,23 @@ namespace UE::Mutable::Private
 	}
 
 
+	void CodeRunnerBegin::StoreMaterial(const FCacheAddressInline& To, const TManagedPtr<const FMaterial>& Value)
+	{
+		if (!To.At)
+		{
+			return;
+		}
+		
+		Executed.Add(To);
+
+		FStackValue StackValue;
+		StackValue.Set<TManagedPtr<const FMaterial>>(Value);
+		Stack.Push(StackValue);
+
+		ResultsMaterial.Add(To, Value);
+	}
+
+
 	int32 CodeRunnerBegin::LoadInt(const FCacheAddressInline& To)
 	{
 		if (!To.At)
@@ -293,6 +310,17 @@ namespace UE::Mutable::Private
 		}
 		
 		return Stack.Pop().Get<TManagedPtr<const FExtensionData>>();
+	}
+
+
+	TManagedPtr<const FMaterial> CodeRunnerBegin::LoadMaterial(const FCacheAddressInline& To)
+	{
+		if (!To.At)
+		{
+			return nullptr;	
+		}
+		
+		return Stack.Pop().Get<TManagedPtr<const FMaterial>>();
 	}
 
 
@@ -433,13 +461,20 @@ namespace UE::Mutable::Private
 						
 						break;
 					}
+				case EDataType::Material:
+					{
+						FStackValue Value;
+						Value.Set<TManagedPtr<const FMaterial>>(ResultsMaterial[Item]);
+
+						Stack.Push(Value);
+						break;
+					}
 					
 				case EDataType::Color:		
 				case EDataType::Projector:	
 				case EDataType::Mesh:		
 				case EDataType::Image:		
 				case EDataType::Layout:		
-				case EDataType::Material:		
 				case EDataType::InstancedStruct:		
 				case EDataType::SkeletalMesh:		
 					break;
@@ -466,13 +501,18 @@ namespace UE::Mutable::Private
 			case EOpType::PR_PARAMETER:
 			case EOpType::SK_PARAMETER:
 			case EOpType::IM_PARAMETER:
-			case EOpType::MI_PARAMETER:
 			case EOpType::IM_PARAMETER_FROM_MATERIAL:
 			case EOpType::IS_PARAMETER:
 				{
 					check(!Item.bEvaluate);
 
 					StoreNone(Item);
+					break;
+				}
+
+			case EOpType::MI_PARAMETER:
+				{
+					StoreMaterial(Item,MakeManaged<const FMaterial>());
 					break;
 				}
 			
@@ -541,13 +581,16 @@ namespace UE::Mutable::Private
 								case EDataType::Scalar:		
 									StoreFloat(Item, LoadFloat(Item.CustomState));
 									break;
+							
+								case EDataType::Material:
+									StoreMaterial(Item, LoadMaterial(Item.CustomState));
+									break;
 
 								case EDataType::Color:		
 								case EDataType::Projector:	
 								case EDataType::Mesh:		
 								case EDataType::Image:		
 								case EDataType::Layout:		
-								case EDataType::Material:		
 									StoreNone(Item);
 									break;
 
@@ -635,13 +678,16 @@ namespace UE::Mutable::Private
 									case EDataType::Scalar:
 										StoreFloat(Item, 0.0f);
 										break;
+
+									case EDataType::Material:
+										StoreMaterial(Item, MakeManaged<const FMaterial>());
+										break;
 									
 									case EDataType::Color:			
 									case EDataType::Projector:		
 									case EDataType::Mesh:			
 									case EDataType::Image:			
 									case EDataType::Layout:			
-									case EDataType::Material:			
 										StoreNone(Item);
 										break;
 								
@@ -746,13 +792,16 @@ namespace UE::Mutable::Private
 								case EDataType::Scalar:
 									StoreFloat(Item, LoadFloat(Item.CustomState));
 									break;
-								
-								case EDataType::Color:		
-								case EDataType::Projector:	
-								case EDataType::Mesh:		
-								case EDataType::Image:		
-								case EDataType::Layout:		
-								case EDataType::Material:		
+
+								case EDataType::Material:
+									StoreMaterial(Item, LoadMaterial(Item.CustomState));
+									break;
+
+								case EDataType::Color:
+								case EDataType::Projector:
+								case EDataType::Mesh:
+								case EDataType::Image:
+								case EDataType::Layout:
 									StoreNone(Item);
 									break;
 
@@ -762,7 +811,6 @@ namespace UE::Mutable::Private
 							}
 							else
 							{
-								StoreNone(Item);
 							}
 
 							break;
@@ -868,6 +916,8 @@ namespace UE::Mutable::Private
 							{
         						FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, Model, Params.Get(), Args.Material);
 								Instance->SetMaterialId(0, 0, 0, MaterialId);
+
+								LoadMaterial(Args.Material);
 							}
 							
 							StoreInstance( Item, Instance);
@@ -919,6 +969,9 @@ namespace UE::Mutable::Private
 							{
         						FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, Model, Params.Get(), Args.Material);
 								Instance->SetOverlayMaterialId(0, MaterialId);
+
+								// Pop Material
+								LoadMaterial(Args.Material);
 							}
 							
 							StoreInstance( Item, Instance);
@@ -969,6 +1022,9 @@ namespace UE::Mutable::Private
 								FMaterialId MaterialId = FSystem::GetMaterialId(MaterialIdRegistry, Model, Params.Get(), Args.Material);
 								const FString& SlotName = Program.ConstantStrings[Args.SlotName];
 								Instance->AddOverrideMaterial(0, FName(SlotName), MaterialId);
+
+								// Pop Material
+								LoadMaterial(Args.Material);
 							}
 							
 							StoreInstance( Item, Instance);
@@ -2716,29 +2772,76 @@ namespace UE::Mutable::Private
 					OP::MaterialConstantArgs Args = Program.GetOpArgs<OP::MaterialConstantArgs>(Item.At);
 					PassthroughObjectLoader->Add<UMaterialInterface>(Args.ID);
 
-					StoreNone(Item);
+					TManagedPtr<const FMaterial> Material = Program.ConstantMaterials[Args.Value];
+					check(Material);
+
+					StoreMaterial(Item, Material);
 					break;
 				}
-		
+
 			case EOpType::SC_MATERIAL_BREAK:
-			{
-				OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
-				PushOp(FScheduledOpInline(Args.Material, Item));
-
-				// Hack: we need to store any value here. TODO GMT: remove this.
-				StoreFloat(Item, 0.0f);
-				break;
-			}
-
 			case EOpType::IM_MATERIAL_BREAK:
 			case EOpType::CO_MATERIAL_BREAK:
 				{
-					check(!Item.bEvaluate);
-					
 					OP::MaterialBreakArgs Args = Program.GetOpArgs<OP::MaterialBreakArgs>(Item.At);
-					PushOp(FScheduledOpInline(Args.Material, Item));
 
-					StoreNone(Item);
+					switch (Item.Stage)
+					{
+						case 0:
+						{
+							// Push next stage
+							PushOp(FScheduledOpInline(Item, 1));
+
+							// Push Material Op
+							PushOp(FScheduledOpInline(Args.Material, Item));
+
+							break;
+						}
+						case 1:
+						{
+							TManagedPtr<const FMaterial> Material = LoadMaterial(Args.Material);
+
+							check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
+							const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
+							const FParameterKey ParameterKey = { FName(ParameterName), Args.LayerIndex };
+							const EOpType InputOpType = Program.GetOpType(Item.At);
+							const EDataType InputDataType = GetOpDataType(InputOpType);
+
+							switch (InputDataType)
+							{
+								case EDataType::Image:
+								{
+									const FMaterial::FImageParameterData* ImageParameterData = Material->ImageParameters.Find(ParameterKey);
+
+									if (ImageParameterData)
+									{
+										const TVariant<OP::ADDRESS, TManagedPtr<const FImage>> ImageParameter = ImageParameterData->ImageParameter;
+
+										if (ImageParameter.IsType<OP::ADDRESS>())
+										{
+											PushOp(FScheduledOpInline(ImageParameter.Get<OP::ADDRESS>(), Item));
+										}
+									}
+
+									StoreNone(Item);
+									break;
+								}
+
+								case EDataType::Scalar:
+								case EDataType::Color:
+								{
+									StoreNone(Item);
+									break;
+								}
+
+								default:
+									unimplemented();
+							}
+
+							break;
+						}
+					}
+
 					break;
 				}
 
@@ -2805,15 +2908,15 @@ namespace UE::Mutable::Private
 								case EDataType::Color:
 								case EDataType::Image:
 								case EDataType::Mesh:
-								case EDataType::Material:
 								case EDataType::InstancedStruct:
+								case EDataType::Scalar:
 									// Nothing
 									break;
-									
-								case EDataType::Scalar:
-									LoadFloat(OperantAt);
+
+								case EDataType::Material:
+									LoadMaterial(OperantAt);
 									break;
-									
+
 								default: 
 									unimplemented();
 								}
@@ -2835,8 +2938,9 @@ namespace UE::Mutable::Private
 					const OP::MaterialSkeletalMeshBreakArgs Args = Program.GetOpArgs<OP::MaterialSkeletalMeshBreakArgs>(Item.At);
 					PushOp(FScheduledOpInline(Args.SlotNameStringIndex, Item));
 					PushOp(FScheduledOpInline(Args.SkeletalMesh, Item));
-					StoreNone(Item);
 					
+					StoreMaterial(Item, MakeManaged<const FMaterial>());
+
 					break;
 				}
 			
@@ -2900,6 +3004,9 @@ namespace UE::Mutable::Private
 						//Material
 						Data += sizeof(OP::MaterialModifyArgs);
 
+						// Pop Material Value
+						TManagedPtr<const FMaterial> Material = LoadMaterial(Args.Material);
+
 						// Store parameter names and schedule the parameter operations
 						for (int32 ParameterIndex = 0; ParameterIndex < ParameterCount; ++ParameterIndex)
 						{
@@ -2932,7 +3039,8 @@ namespace UE::Mutable::Private
 							}
 						}
 
-						StoreNone(Item);
+						// Push material value
+						StoreMaterial(Item, Material);
 						break;
 					}
 				}

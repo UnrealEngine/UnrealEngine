@@ -31,8 +31,6 @@ namespace UE::Mutable::Private
 		/** Ranges for the parameter in case it is multidimensional. */
 		TArray<Ptr<NodeRange>> Ranges;
 
-		TArray<FParameterKey> ColorParametersToCompile;
-		TArray<FParameterKey> ScalarParametersToCompile;
 		TMap<FParameterKey, Ptr<NodeImage>> ImageParametersToCompile;
 
 	public:

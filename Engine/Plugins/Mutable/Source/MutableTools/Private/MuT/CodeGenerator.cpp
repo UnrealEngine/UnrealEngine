@@ -2562,9 +2562,7 @@ namespace UE::Mutable::Private
 		const void* ErrorContext)
 	{
 		Ptr<ASTOp> LastImageOp = BaseImageOp;
-
 		int32 CurrentLOD = Options.LODIndex;
-		check(CurrentLOD >= 0);
 
 		// Process patch image modifiers (from edit modifiers)
 		for (const FirstPassGenerator::FModifier& Modifier : Modifiers)

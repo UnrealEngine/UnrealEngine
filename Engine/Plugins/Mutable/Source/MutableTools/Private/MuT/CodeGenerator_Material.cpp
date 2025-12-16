@@ -106,6 +106,12 @@ namespace UE::Mutable::Private
 		default: 
 			check(false);
 		}
+
+		// Cache the result
+		{
+			UE::TUniqueLock Lock(GeneratedMaterials.Mutex);
+			GeneratedMaterials.Map.Add(Key, Result);
+		}
 	}
 
 
@@ -312,10 +318,6 @@ namespace UE::Mutable::Private
 			GenerateRange(RangeResult, InOptions, RangeNode);
 			MaterialOp->Ranges.Emplace(MaterialOp.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
 		}
-		
-		// Copy Scalar and Color Names
-		MaterialOp->ColorParameterKeys = InNode->ColorParametersToCompile;
-		MaterialOp->ScalarParameterKeys = InNode->ScalarParametersToCompile;
 
 		// Generate Image Nodes
 		FImageGenerationResult ImageResult;
@@ -549,7 +551,6 @@ namespace UE::Mutable::Private
 				box< FIntVector2 > RectInCells;
 				RectInCells.min = { 0,0 };
 				RectInCells.size = { FakeLayoutSize ,FakeLayoutSize };
-
 
 				imageAd = ApplyImageBlockModifiers(Modifiers, ImageOptions, imageAd, ImageData.Key, GridSize, LayoutBlockDesc, RectInCells, ErrorContext);
 

@@ -440,7 +440,7 @@ namespace UE::Mutable::Private
 		Ptr<ASTOpMaterialBreak> MaterialOp = new ASTOpMaterialBreak();
 
 		// Set the key that identifies the break node parameter
-		MaterialOp->ParameterKey = { Node->ParameterName, Node->LayerIndex };
+		MaterialOp->ParameterKey = Node->ParameterKey;
 
 		// Generate Material Source
 		FMaterialGenerationOptions MaterialSourceOptions;

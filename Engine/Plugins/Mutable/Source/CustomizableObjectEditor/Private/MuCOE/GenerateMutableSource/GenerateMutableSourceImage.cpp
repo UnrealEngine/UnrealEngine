@@ -1235,8 +1235,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeImage> GenerateMutableSource
 				int32 LayerIndex = TypedNodeMaterialBreak->GetPinParameterLayerIndex(*Pin);
 
 				// Set the name of the parameter that represents the pin
-				MaterialBreak->ParameterName = ParameterName;
-				MaterialBreak->LayerIndex = LayerIndex;
+				MaterialBreak->ParameterKey = {ParameterName, LayerIndex};
 
 				// Store the reference texture into the material generation options to generate all the textures with the correct size
 				FGenerationMaterialOptions GenerationOptions;

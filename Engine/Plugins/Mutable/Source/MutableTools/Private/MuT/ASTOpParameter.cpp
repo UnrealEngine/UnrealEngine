@@ -41,8 +41,6 @@ namespace UE::Mutable::Private
 			return Type == Other->Type &&
 				Parameter == Other->Parameter &&
 				Ranges == Other->Ranges &&
-				ColorParameterKeys == Other->ColorParameterKeys &&
-				ScalarParameterKeys == Other->ScalarParameterKeys &&
 				ImageOperations == Other->ImageOperations;
 		}
 		return false;
@@ -59,9 +57,6 @@ namespace UE::Mutable::Private
 		{
 			n->Ranges.Emplace(n.get(), MapChild(c.rangeSize.child()), c.rangeName, c.rangeUID);
 		}
-
-		n->ColorParameterKeys = ColorParameterKeys;
-		n->ScalarParameterKeys = ScalarParameterKeys;
 		
 		for (const TPair<FParameterKey, ASTChild>& ImageOperation : ImageOperations)
 		{
@@ -116,23 +111,6 @@ namespace UE::Mutable::Private
 				FMemory::Memzero(Args);
 				Args.Variable = (OP::ADDRESS)LinkedParameterIndex;
 				
-				// Material Parameters
-				// Scalars
-				TArray<FString> ScalarParameterNames;
-				for (const FParameterKey& ParameterKey : ScalarParameterKeys)
-				{
-					ScalarParameterNames.Add(ParameterKey.ParameterName.ToString());
-				}
-				Args.ScalarParameterNames = Program.AddConstant(ScalarParameterNames);
-
-				// Colors
-				TArray<FString> ColorParameterNames;
-				for (const FParameterKey& ParameterKey : ColorParameterKeys)
-				{
-					ColorParameterNames.Add(ParameterKey.ParameterName.ToString());
-				}
-				Args.ColorParameterNames = Program.AddConstant(ColorParameterNames);
-
 				// Images
 				TArray<FString> ImageParameterNames;
 				TArray<uint32> ImageParameterOperations;
@@ -140,7 +118,7 @@ namespace UE::Mutable::Private
 				{
 					ImageParameterNames.Add(Element.Key.ParameterName.ToString());
 					ImageParameterOperations.Add(Element.Value->linkedAddress);
-				}
+		 		}
 
 				Args.ImageParameterNames = Program.AddConstant(ImageParameterNames);
 				Args.ImageParameterAddress = Program.AddConstant(ImageParameterOperations);
@@ -155,17 +133,6 @@ namespace UE::Mutable::Private
 				}
 
 				AppendCode(Program.ByteCode, Args);
-
-				// Store layer indexes
-				for (const FParameterKey& ParameterKey : ScalarParameterKeys)
-				{
-					AppendCode(Program.ByteCode, ParameterKey.LayerIndex);
-				}
-
-				for (const FParameterKey& ParameterKey : ColorParameterKeys)
-				{
-					AppendCode(Program.ByteCode, ParameterKey.LayerIndex);
-				}
 
 				for (const TPair<FParameterKey, ASTChild>& Element : ImageOperations)
 				{
