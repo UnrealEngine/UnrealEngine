@@ -200,7 +200,7 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 		// Iterate all of the keys and their values
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
-			Map.Add(Pair.Key, Pair.Value->AsString());
+			Map.Add(FString(Pair.Key), Pair.Value->AsString());
 		}
 	}
 }
@@ -214,7 +214,7 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
 			const int32 Value = (int32)Pair.Value->AsNumber();
-			Map.Add(Pair.Key, Value);
+			Map.Add(FString(Pair.Key), Value);
 		}
 	}
 }
@@ -236,7 +236,7 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 					TempArray.Add(IntValue);
 				}
 			}
-			Map.Add(Pair.Key, TempArray);
+			Map.Add(FString(Pair.Key), TempArray);
 		}
 	}
 }
@@ -250,7 +250,7 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
 			const int64 Value = (int64)Pair.Value->AsNumber();
-			Map.Add(Pair.Key, Value);
+			Map.Add(FString(Pair.Key), Value);
 		}
 	}
 }
@@ -264,7 +264,7 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyV
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonMap->Values)
 		{
 			const float Value = (float)Pair.Value->AsNumber();
-			Map.Add(Pair.Key, Value);
+			Map.Add(FString(Pair.Key), Value);
 		}
 	}
 }
@@ -279,7 +279,7 @@ void FJsonSerializerReader::SerializeMap(FStringView Name, FJsonSerializableKeyS
 		{
 			if (Pair.Value.IsValid())
 			{
-				Map.Add(Pair.Key, UE::Json::ToSimpleJsonVariant(*Pair.Value));
+				Map.Add(FString(Pair.Key), UE::Json::ToSimpleJsonVariant(*Pair.Value));
 			}
 		}
 	}
@@ -293,7 +293,7 @@ void FJsonSerializerReader::SerializeSimpleMap(FJsonSerializableKeyValueMap& Map
 		FString Value;
 		if (KeyValueIt.Value()->TryGetString(Value))
 		{
-			Map.Add(KeyValueIt.Key(), MoveTemp(Value));
+			Map.Add(FString(KeyValueIt.Key()), MoveTemp(Value));
 		}
 	}
 }
@@ -309,7 +309,7 @@ void FJsonSerializerReader::SerializeMapSafe(FStringView Name, FJsonSerializable
 			FString Value;
 			if (Pair.Value->TryGetString(Value))
 			{
-				Map.Add(Pair.Key, MoveTemp(Value));
+				Map.Add(FString(Pair.Key), MoveTemp(Value));
 			}
 		}
 	}

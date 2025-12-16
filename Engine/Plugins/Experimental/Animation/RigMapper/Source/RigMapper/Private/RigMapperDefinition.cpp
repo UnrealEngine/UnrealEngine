@@ -533,13 +533,13 @@ bool URigMapperDefinition::LoadFeaturesFromJsonObject(const TSharedPtr<FJsonObje
 			continue;
 		}
 
-		if (!Features.AddFromJsonObject(FeatureInfo.Key, FeatureInfo.Value->AsObject()))
+		if (!Features.AddFromJsonObject(FString(FeatureInfo.Key), FeatureInfo.Value->AsObject()))
 		{
 			SetDefinitionValid(false);
 			continue;
 		}
 
-		FeatureNames.Add(FeatureInfo.Key);
+		FeatureNames.Add(FString(FeatureInfo.Key));
 	}
 	return WasDefinitionValidated();
 }
@@ -574,7 +574,7 @@ bool URigMapperDefinition::LoadOutputsFromJsonObject(const TSharedPtr<FJsonObjec
 				SetDefinitionValid(false);
 			}
 		}
-		Outputs.Add(OutputAttr.Key, OutputValue);
+		Outputs.Add(FString(OutputAttr.Key), OutputValue);
 	}
 	if (Outputs.IsEmpty())
 	{

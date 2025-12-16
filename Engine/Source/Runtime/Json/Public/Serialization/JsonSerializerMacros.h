@@ -234,7 +234,7 @@
 				{ \
 					ElementType NewEntry; \
 					NewEntry.FromJson(MapIt.Value()->AsObject()); \
-					JsonMap.Add(MapIt.Key(), NewEntry); \
+					JsonMap.Add(FString(MapIt.Key()), NewEntry); \
 				} \
 			} \
 		} \
@@ -263,7 +263,7 @@
 					{ \
 						NewEntry.Add_GetRef(ElementType()).FromJson(ArrayIt->AsObject()); \
 					} \
-					JsonMap.Add(MapIt.Key(), NewEntry); \
+					JsonMap.Add(FString(MapIt.Key()), NewEntry); \
 				} \
 			} \
 		} \

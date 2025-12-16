@@ -190,7 +190,7 @@ void FImaginaryFiBData::ParseAllChildData_Internal(ESearchableValueStatus InSear
 		if (InSearchabilityOverride & ESearchableValueStatus::Searchable)
 		{
 			TSharedPtr< FJsonObject > MetaDataField;
-			for (auto MapValues : UnparsedJsonObject->Values)
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& MapValues : UnparsedJsonObject->Values)
 			{
 				FText KeyText = FindInBlueprintsHelpers::AsFText(FCString::Atoi(*MapValues.Key), *LookupTablePtr);
 				if (!KeyText.CompareTo(FFindInBlueprintSearchTags::FiBMetaDataTag))
@@ -216,7 +216,7 @@ void FImaginaryFiBData::ParseAllChildData_Internal(ESearchableValueStatus InSear
 			}
 		}
 
-		for( auto MapValues : UnparsedJsonObject->Values )
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& MapValues : UnparsedJsonObject->Values )
 		{
 			FText KeyText = FindInBlueprintsHelpers::AsFText(FCString::Atoi(*MapValues.Key), *LookupTablePtr);
 			TSharedPtr< FJsonValue > JsonValue = MapValues.Value;
@@ -580,7 +580,7 @@ void FCategorySectionHelper::ParseAllChildData_Internal(ESearchableValueStatus I
 		bool bHasOneOtherItem = false;
 		if (UnparsedJsonObject.IsValid() && UnparsedJsonObject->Values.Num() == 2)
 		{
-			for( auto MapValues : UnparsedJsonObject->Values )
+			for(const TPair<FString, TSharedPtr<FJsonValue>>& MapValues : UnparsedJsonObject->Values )
 			{
 				FText KeyText = FindInBlueprintsHelpers::AsFText(FCString::Atoi(*MapValues.Key), *LookupTablePtr);
 				if (!KeyText.CompareTo(FFindInBlueprintSearchTags::FiBMetaDataTag))
@@ -721,7 +721,7 @@ bool FImaginaryBlueprint::TrySpecialHandleJsonValue(FText InKey, TSharedPtr< FJs
 	{
 		TArray<TSharedPtr< FJsonValue > > ComponentList = InJsonValue->AsArray();
 		TSharedPtr< FJsonObject > ComponentsWrapperObject(new FJsonObject);
-		ComponentsWrapperObject->Values.Add(FFindInBlueprintSearchTags::FiB_Components.ToString(), InJsonValue);
+		ComponentsWrapperObject->SetField(FFindInBlueprintSearchTags::FiB_Components.ToString(), InJsonValue);
 		ParsedChildData.Add(MakeShareable(new FCategorySectionHelper(AsShared(), ComponentsWrapperObject, &LookupTable, FFindInBlueprintSearchTags::FiB_Components, /*bIsTagAndValueCategory=*/false, FCategorySectionHelper::FCategorySectionHelperCallback::CreateRaw(this, &FImaginaryBlueprint::ParseComponents))));
 		bResult = true;
 	}
@@ -924,7 +924,7 @@ void FImaginaryGraphNode::ParseAllChildData_Internal(ESearchableValueStatus InSe
 	{
 		TSharedPtr< FJsonObject > JsonObject = UnparsedJsonObject;
 		// Very important to get the schema first, other bits of data depend on it
-		for (auto MapValues : UnparsedJsonObject->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& MapValues : UnparsedJsonObject->Values)
 		{
 			FText KeyText = FindInBlueprintsHelpers::AsFText(FCString::Atoi(*MapValues.Key), *LookupTablePtr);
 			if (!KeyText.CompareTo(FFindInBlueprintSearchTags::FiB_SchemaName))

@@ -987,7 +987,7 @@ void FTiledStringPair::ParsePropertyBag(TArray<FTiledStringPair>& OutProperties,
 	OutProperties.Reserve(Tree->Values.Num());
 	for (auto KV : Tree->Values)
 	{
-		OutProperties.Add(FTiledStringPair(KV.Key, KV.Value->AsString()));
+		OutProperties.Add(FTiledStringPair(FString(KV.Key), KV.Value->AsString()));
 	}
 }
 

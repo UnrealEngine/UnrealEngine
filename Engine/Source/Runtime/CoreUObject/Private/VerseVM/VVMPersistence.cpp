@@ -22,7 +22,7 @@ TOptional<TMap<FString, TSharedPtr<FJsonValue>>> MapFromPersistentJson(const FJs
 		{
 			return {};
 		}
-		JsonValues.Emplace(::MoveTemp(*ShortName), FieldJsonValue);
+		JsonValues.Emplace(FString(*ShortName), FieldJsonValue);
 	}
 	return JsonValues;
 }

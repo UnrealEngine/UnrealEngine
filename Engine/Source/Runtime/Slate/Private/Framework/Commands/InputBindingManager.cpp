@@ -192,11 +192,11 @@ void FUserDefinedChords::LoadChords()
 			{
 				for(const auto& BindingContextInfo : ChordsObj->Values)
 				{
-					const FName BindingContext = *BindingContextInfo.Key;
+					const FName BindingContext(BindingContextInfo.Key);
 					TSharedPtr<FJsonObject> BindingContextObj = BindingContextInfo.Value->AsObject();
 					for (const auto& CommandInfo : BindingContextObj->Values)
 					{
-						const FName CommandName = *CommandInfo.Key;
+						const FName CommandName(CommandInfo.Key);
 						TSharedPtr<FJsonObject> CommandObj = CommandInfo.Value->AsObject();
 						for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
 						{

@@ -688,7 +688,7 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 					UE_LOG(LogIoStoreOnDemand, Display, TEXT("-> \t'%s'"), *Package);
 				}
 
-				Settings.PackageSets.Add(Pair.Key, MoveTemp(Packages));
+				Settings.PackageSets.Add(FString(Pair.Key), MoveTemp(Packages));
 			}
 		}
 	}

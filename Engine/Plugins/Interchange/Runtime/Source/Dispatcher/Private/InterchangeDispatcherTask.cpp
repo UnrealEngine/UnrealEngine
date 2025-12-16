@@ -420,7 +420,7 @@ namespace UE
 
 			for (const TPair<FString, TSharedPtr<FJsonValue>>& Value : ResultObject->Values)
 			{
-				HashToFilenames.Add(Value.Key, Value.Value->AsString());
+				HashToFilenames.Add(FString(Value.Key), Value.Value->AsString());
 			}
 
 			return true;

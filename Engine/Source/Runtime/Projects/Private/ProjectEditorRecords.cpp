@@ -156,7 +156,7 @@ void FProjectEditorRecord::PruneOldEntries(const TSharedPtr<FJsonObject>& JsonOb
 		|| (Timestamp - FDateTime::UtcNow()).GetTotalDays() > DaysToKeepRecords)
 		{
 			// If it's not valid, mark it for pruning
-			KeysToRemove.Add(Field.Key);
+			KeysToRemove.Add(FString(Field.Key));
 		}
 		else
 		{

@@ -63,11 +63,11 @@ bool FLandmarkConfigIdentityHelper::LoadCurvesAndLandmarksFromJson(const FString
 
 	if (FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid())
 	{
-		TMap<FString, TSharedPtr<FJsonValue>> TopLevelValues = JsonObject->Values;
+		const TMap<FString, TSharedPtr<FJsonValue>>& TopLevelValues = JsonObject->Values;
 
-		if (TSharedPtr<FJsonValue>* ConfigDataEntry = TopLevelValues.Find("data"))
+		if (const TSharedPtr<FJsonValue>* ConfigDataEntry = TopLevelValues.Find(TEXT("data")))
 		{
-			TMap<FString, TSharedPtr<FJsonValue>> ConfigCurveDataMap = (*ConfigDataEntry)->AsObject()->Values;
+			const TMap<FString, TSharedPtr<FJsonValue>>& ConfigCurveDataMap = (*ConfigDataEntry)->AsObject()->Values;
 			PopulateMarkerDataFromConfig(ConfigCurveDataMap);
 		}
 		else
@@ -97,11 +97,11 @@ bool FLandmarkConfigIdentityHelper::LoadGroupsFromJson(const FString& InFileName
 
 	if (FJsonSerializer::Deserialize(JsonReader, RootJsonObject) && RootJsonObject.IsValid())
 	{
-		TMap<FString, TSharedPtr<FJsonValue>> Values = RootJsonObject->Values;
+		const TMap<FString, TSharedPtr<FJsonValue>>& Values = RootJsonObject->Values;
 		MarkerDefs->GroupNames.Empty();
 		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Values)
 		{
-			FString GroupName = Pair.Key;
+			const FString GroupName(Pair.Key);
 			MarkerDefs->GroupNames.Add(GroupName);
 
 			const TSharedPtr<FJsonValue> JsonValue = Pair.Value;
@@ -139,7 +139,7 @@ void FLandmarkConfigIdentityHelper::PopulateMarkerDataFromConfig(const TMap<FStr
 	MarkerDefs = MakeShared<FMarkerDefs>();
 	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : InConfigContourData)
 	{
-		FString Name = Pair.Key;
+		FString Name(Pair.Key);
 		TSharedPtr<FJsonValue> JsonValue = Pair.Value;
 		TSharedPtr<FJsonObject> SubObject = JsonValue->AsObject();
 		FString SubObjectType = SubObject->GetStringField(TEXT("type"));

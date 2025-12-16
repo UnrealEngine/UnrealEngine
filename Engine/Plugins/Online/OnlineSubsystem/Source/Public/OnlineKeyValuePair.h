@@ -529,7 +529,7 @@ public:
 	* @param OutName returns the name with the type suffix stripped
 	* @return true if conversion was successful
 	*/
-	UE_API bool FromJsonValue(const FString& Name, const TSharedRef<class FJsonValue>& JsonValue, FString& OutName);
+	UE_API bool FromJsonValue(FStringView Name, const TSharedRef<class FJsonValue>& JsonValue, FString& OutName);
 
 	/**
 	 * Comparison of two settings data classes

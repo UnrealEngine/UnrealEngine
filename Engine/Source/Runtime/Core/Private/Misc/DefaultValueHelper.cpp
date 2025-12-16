@@ -606,14 +606,15 @@ bool FDefaultValueHelper::ParseRotator(const FString& Source, FRotator3d& OutVal
 }
 
 
-bool FDefaultValueHelper::ParseInt(const FString& Source, int32& OutVal)
+bool FDefaultValueHelper::ParseInt(const TCHAR* Source, int32& OutVal)
 {
 	int32 Base;
-	if( !Source.IsEmpty() && IsStringValidInteger( StartOf(Source), EndOf(Source), Base ) )
+	const int32 Len = (Source && *Source) ? FCString::Strlen(Source) : 0;
+	if( Len > 0 && IsStringValidInteger( Source, Source + Len, Base ) )
 	{
 		const bool bHasWhitespace = HasWhitespaces(Source);
 		const FString NoWhitespace = bHasWhitespace ? RemoveWhitespaces(Source) : FString();
-		OutVal = FCString::Strtoi( bHasWhitespace ? *NoWhitespace : *Source , NULL, Base );
+		OutVal = FCString::Strtoi( bHasWhitespace ? *NoWhitespace : Source , NULL, Base );
 		return true;
 	}
 	return false;

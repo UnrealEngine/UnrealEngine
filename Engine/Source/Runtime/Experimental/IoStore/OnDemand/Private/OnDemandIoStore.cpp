@@ -508,7 +508,7 @@ FIoStatus FOnDemandIoStore::InitializePostHotfix()
 			MountArgs.GetValue().Options = EOnDemandMountOptions::InstallOnDemand;
 			MountArgs.GetValue().TocRelativeUrl = Config.TocPath;
 
-			static FOnDemandContentHandle ContentHandle = FOnDemandContentHandle::Create(TEXT("AllContent"));
+			static FOnDemandContentHandle ContentHandle = FOnDemandContentHandle::Create(FStringView(TEXT("AllContent")));
 			InstallArgs.Emplace();
 			InstallArgs->MountId = MountArgs.GetValue().MountId;
 			InstallArgs->ContentHandle = ContentHandle;

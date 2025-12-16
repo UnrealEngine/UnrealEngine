@@ -2232,7 +2232,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				for (const auto& KeyPairs : (*CustomPropertiesObject)->Values)
 				{
-					CustomStringProperties.Add(KeyPairs.Key, KeyPairs.Value->AsString());
+					CustomStringProperties.Add(FString(KeyPairs.Key), KeyPairs.Value->AsString());
 				}
 			}
 
@@ -2241,7 +2241,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				for (const auto& KeyPairs : (*CustomPropertiesObject)->Values)
 				{
-					CustomBoolProperties.Add(KeyPairs.Key, KeyPairs.Value->AsBool());
+					CustomBoolProperties.Add(FString(KeyPairs.Key), KeyPairs.Value->AsBool());
 				}
 			}
 		}

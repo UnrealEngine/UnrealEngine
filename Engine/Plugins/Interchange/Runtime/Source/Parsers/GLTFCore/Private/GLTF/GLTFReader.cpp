@@ -141,7 +141,8 @@ namespace GLTF
 				{
 					for (TPair<FString, TSharedPtr<FJsonValue>>& Pair : Extras->Values)
 					{
-						if (KeyExceptions.Contains(Pair.Key))
+						FString KeyStr(Pair.Key);
+						if (KeyExceptions.Contains(KeyStr))
 						{
 							continue;
 						}
@@ -149,7 +150,7 @@ namespace GLTF
 						FString ExtraString;
 						if (Pair.Value->TryGetString(ExtraString))
 						{
-							StorageForExtras.Add(Pair.Key, ExtraString);
+							StorageForExtras.Add(MoveTemp(KeyStr), ExtraString);
 						}
 					}
 				}
@@ -160,7 +161,7 @@ namespace GLTF
 						FString ExtraString;
 						if (Pair.Value->TryGetString(ExtraString))
 						{
-							StorageForExtras.Add(Pair.Key, ExtraString);
+							StorageForExtras.Add(FString(Pair.Key), ExtraString);
 						}
 					}
 				}
@@ -1004,7 +1005,7 @@ namespace GLTF
 		for (const auto& ValuePair : Extras->Values)
 		{
 			const TSharedPtr<FJsonValue>& JsonValue = ValuePair.Value;
-			OutAsset.Metadata.Extras.Emplace(FMetadata::FExtraData {ValuePair.Key, JsonValue->AsString()});
+			OutAsset.Metadata.Extras.Emplace(FMetadata::FExtraData {FString(ValuePair.Key), JsonValue->AsString()});
 		}
 	}
 

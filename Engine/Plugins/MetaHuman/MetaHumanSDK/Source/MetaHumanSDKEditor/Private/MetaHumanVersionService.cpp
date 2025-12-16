@@ -96,7 +96,7 @@ namespace UE::MetaHuman
 				ReleaseNotes.Reset();
 				for (const TTuple<FString, TSharedPtr<FJsonValue>>& ReleaseNoteEntry : Data->AsObject()->Values)
 				{
-					const FString& MHCVersion = ReleaseNoteEntry.Key;
+					const FString MHCVersion(ReleaseNoteEntry.Key);
 					const TSharedPtr<FJsonObject>& ReleaseNote = ReleaseNoteEntry.Value->AsObject();
 					ReleaseNotes.Add(MakeShared<FReleaseNoteData>(FReleaseNoteData{
 						FText::FromString(ReleaseNote->GetStringField(TEXT("title"))),

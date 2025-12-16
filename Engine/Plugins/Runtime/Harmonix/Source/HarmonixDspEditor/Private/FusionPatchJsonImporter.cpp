@@ -66,7 +66,6 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 
 		for (const auto& Pair : PresetObject->Values)
 		{
-			const FString& Key = Pair.Key;
 			TSharedPtr<FJsonValue> Value = Pair.Value;
 
 			TSharedPtr<FJsonObject> PresetJson = nullptr;

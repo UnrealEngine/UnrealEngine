@@ -200,7 +200,7 @@ static bool ParseFramesFromSpriteHash(TSharedPtr<FJsonObject> ObjectBlock, TArra
 		bool bReadFrameSuccessfully = true;
 
 		FSpriteFrame Frame;
-		Frame.FrameName = *FrameIt.Key();
+		Frame.FrameName = FName(FrameIt.Key());
 
 		if (FrameNames.Contains(Frame.FrameName))
 		{

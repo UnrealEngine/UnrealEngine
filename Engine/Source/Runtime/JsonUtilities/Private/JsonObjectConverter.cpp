@@ -693,14 +693,14 @@ namespace
 					{
 						int32 NewIndex = Helper.AddDefaultValue_Invalid_NeedsRehash();
 
-						TSharedPtr<FJsonValueString> TempKeyValue = MakeShared<FJsonValueString>(Entry.Key);
+						TSharedPtr<FJsonValueString> TempKeyValue = MakeShared<FJsonValueString>(FString(Entry.Key));
 
 						if (!JsonValueToFPropertyWithContainer(TempKeyValue, MapProperty->KeyProp, Helper.GetKeyPtr(NewIndex), ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb))
 						{
 							UE_LOG(LogJson, Error, TEXT("JsonValueToUProperty - Unable to import Map element %s key for property %s"), *Entry.Key, *Property->GetAuthoredName());
 							if (OutFailReason)
 							{
-								*OutFailReason = FText::Format(LOCTEXT("FailImportMapElementKey", "Unable to import Map element {0} key for property {1}\n{2}"), FText::FromString(Entry.Key), FText::FromString(Property->GetAuthoredName()), *OutFailReason);
+								*OutFailReason = FText::Format(LOCTEXT("FailImportMapElementKey", "Unable to import Map element {0} key for property {1}\n{2}"), FText::FromString(FString(Entry.Key)), FText::FromString(Property->GetAuthoredName()), *OutFailReason);
 							}
 							return false;
 						}
@@ -710,7 +710,7 @@ namespace
 							UE_LOG(LogJson, Error, TEXT("JsonValueToUProperty - Unable to import Map element %s value for property %s"), *Entry.Key, *Property->GetAuthoredName());
 							if (OutFailReason)
 							{
-								*OutFailReason = FText::Format(LOCTEXT("FailImportMapElementValue", "Unable to import Map element {0} value for property {1}\n{2}"), FText::FromString(Entry.Key), FText::FromString(Property->GetAuthoredName()), *OutFailReason);
+								*OutFailReason = FText::Format(LOCTEXT("FailImportMapElementValue", "Unable to import Map element {0} value for property {1}\n{2}"), FText::FromString(FString(Entry.Key)), FText::FromString(Property->GetAuthoredName()), *OutFailReason);
 							}
 							return false;
 						}
@@ -1313,9 +1313,10 @@ FFormatNamedArguments FJsonObjectConverter::ParseTextArgumentsFromJson(const TSh
 		for (const auto& It : JsonObject->Values)
 		{
 			FText TextValue;
-			if (GetTextFromField(It.Key, It.Value, TextValue))
+			FString KeyStr(It.Key);
+			if (GetTextFromField(KeyStr, It.Value, TextValue))
 			{
-				NamedArgs.Emplace(It.Key, TextValue);
+				NamedArgs.Emplace(MoveTemp(KeyStr), TextValue);
 			}
 		}
 	}

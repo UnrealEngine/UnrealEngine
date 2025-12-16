@@ -690,7 +690,7 @@ bool FBuildPatchAppManifest::DeserializeFromJSON( const FString& JSONInput )
 		TSharedPtr< FJsonObject > JsonCustomFieldsObj = JsonCustomFields->AsObject();
 		for( auto CustomFieldIt = JsonCustomFieldsObj->Values.CreateConstIterator(); CustomFieldIt && bSuccess; ++CustomFieldIt )
 		{
-			CustomFields.Fields.Add(CustomFieldIt.Key(), CustomFieldIt.Value()->AsString());
+			CustomFields.Fields.Add(FString(CustomFieldIt.Key()), CustomFieldIt.Value()->AsString());
 		}
 	}
 

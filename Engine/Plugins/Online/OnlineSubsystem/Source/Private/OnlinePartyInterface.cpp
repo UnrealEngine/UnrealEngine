@@ -112,7 +112,7 @@ void FOnlinePartyData::FromJson(const FString& JsonString)
 			{
 				FString PropertyName;
 				FVariantData PropertyData;
-				if (PropertyData.FromJsonValue(JsonProperty.Key, JsonProperty.Value.ToSharedRef(), PropertyName))
+				if (PropertyData.FromJsonValue(FString(JsonProperty.Key), JsonProperty.Value.ToSharedRef(), PropertyName))
 				{
 					KeyValAttrs.Add(PropertyName, PropertyData);
 				}

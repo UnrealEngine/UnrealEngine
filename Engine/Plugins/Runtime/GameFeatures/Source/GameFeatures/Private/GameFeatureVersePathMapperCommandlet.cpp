@@ -826,10 +826,10 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 				},
 				[&TempGfpVersePathMap, GfpVersePathMap](FName OutPlugin, const FString& OutGfpUri)
 				{
-					GfpVersePathMap->Values.Add(OutPlugin.ToString(), TempGfpVersePathMap.FindChecked(OutPlugin));
+					GfpVersePathMap->SetField(OutPlugin.ToString(), TempGfpVersePathMap.FindChecked(OutPlugin));
 				});
 
-			OutJsonObject->Values.Add(TEXT("GfpVersePathMap"), MakeShared<FJsonValueObject>(GfpVersePathMap));
+			OutJsonObject->SetField(TEXT("GfpVersePathMap"), MakeShared<FJsonValueObject>(GfpVersePathMap));
 		}
 
 		{
@@ -837,17 +837,17 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 			for (TPair<FName, GameFeatureVersePathMapper::FGameFeaturePluginInfo>& Pair : Lookup.GfpInfoMap)
 			{
 				TSharedRef<FJsonObject> GfpInfo = MakeShared<FJsonObject>();
-				GfpInfo->Values.Add(TEXT("GfpUri"), MakeShared<FJsonValueString>(MoveTemp(Pair.Value.GfpUri)));
+				GfpInfo->SetField(TEXT("GfpUri"), MakeShared<FJsonValueString>(MoveTemp(Pair.Value.GfpUri)));
 
 				TArray<TSharedPtr<FJsonValue>> Dependencies;
 				Dependencies.Reserve(Pair.Value.Dependencies.Num());
 				Algo::Transform(Pair.Value.Dependencies, Dependencies, [](FName Name) { return MakeShared<FJsonValueString>(Name.ToString()); });
-				GfpInfo->Values.Add(TEXT("Dependencies"), MakeShared<FJsonValueArray>(MoveTemp(Dependencies)));
+				GfpInfo->SetField(TEXT("Dependencies"), MakeShared<FJsonValueArray>(MoveTemp(Dependencies)));
 
-				GfpInfoMap->Values.Add(Pair.Key.ToString(), MakeShared<FJsonValueObject>(GfpInfo));
+				GfpInfoMap->SetField(Pair.Key.ToString(), MakeShared<FJsonValueObject>(GfpInfo));
 			}
 
-			OutJsonObject->Values.Add(TEXT("GfpInfoMap"), MakeShared<FJsonValueObject>(GfpInfoMap));
+			OutJsonObject->SetField(TEXT("GfpInfoMap"), MakeShared<FJsonValueObject>(GfpInfoMap));
 		}
 	}
 

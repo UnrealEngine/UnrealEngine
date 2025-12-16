@@ -762,9 +762,9 @@ namespace GLTF
 		const FJsonObject& ExtensionsObj = *Object.GetObjectField(TEXT("extensions"));
 		for (const auto& StrValuePair : ExtensionsObj.Values)
 		{
-			if (ExtensionsSupported.Find(StrValuePair.Get<0>()) == INDEX_NONE)
+			if (ExtensionsSupported.Find(*StrValuePair.Key) == INDEX_NONE)
 			{
-				Messages.Emplace(RuntimeWarningSeverity(), FText::Format(LOCTEXT("UnsupportedExtension", "Extension is not supported: {0}"), FText::FromString(StrValuePair.Get<0>())));
+				Messages.Emplace(RuntimeWarningSeverity(), FText::Format(LOCTEXT("UnsupportedExtension", "Extension is not supported: {0}"), FText::FromString(*StrValuePair.Key)));
 			}
 		}
 	}

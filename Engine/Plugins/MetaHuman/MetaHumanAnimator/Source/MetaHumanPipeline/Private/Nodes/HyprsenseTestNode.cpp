@@ -54,7 +54,7 @@ namespace UE::MetaHuman::Pipeline
 								Curve.DensePoints.Add(CurrentPoint);
 							}
 
-							FrameContours.TrackingContours.Add(CurveName, Curve);
+							FrameContours.TrackingContours.Add(FString(CurveName), Curve);
 						}
 
 						ContourByFrame.Add(FrameContours);

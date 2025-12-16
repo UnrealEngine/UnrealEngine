@@ -450,13 +450,13 @@ namespace UE
 					if (ApplyDeltaOperationsToArray(*OverrideObject, DestArray))
 					{
 						// was an array, DestArray is populated
-						Dest->SetArrayField(Override.Key, DestArray);
+						Dest->SetArrayField(FString(Override.Key), DestArray);
 					}
 					else
 					{
 						TSharedPtr<FJsonObject> DestObject = MakeShared<FJsonObject>();
 						ApplyOverridesToObject(*OverrideObject, DestObject);
-						Dest->SetObjectField(Override.Key, DestObject);
+						Dest->SetObjectField(FString(Override.Key), DestObject);
 					}
 				}
 				else
@@ -474,7 +474,7 @@ namespace UE
 						if (Override.Value->TryGetBool(OverrideBool) && 
 							DestValue->TryGetBool(DestBool))
 						{
-							Dest->SetBoolField(Override.Key, OverrideBool);
+							Dest->SetBoolField(FString(Override.Key), OverrideBool);
 						}
 						continue;
 					}
@@ -484,7 +484,7 @@ namespace UE
 						if (Override.Value->TryGetNumber(OverrideNumber) &&
 							DestValue->TryGetNumber(DestNumber))
 						{
-							Dest->SetNumberField(Override.Key, OverrideNumber);
+							Dest->SetNumberField(FString(Override.Key), OverrideNumber);
 						}
 						continue;
 					}
@@ -494,7 +494,7 @@ namespace UE
 						if (Override.Value->TryGetString(OverrideString) &&
 							DestValue->TryGetString(DestString))
 						{
-							Dest->SetStringField(Override.Key, OverrideString);
+							Dest->SetStringField(FString(Override.Key), OverrideString);
 						}
 						continue;
 					}

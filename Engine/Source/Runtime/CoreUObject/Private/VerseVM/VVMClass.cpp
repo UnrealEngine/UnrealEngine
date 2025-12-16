@@ -1340,10 +1340,11 @@ TSharedPtr<FJsonValue> VClass::ToJSONImpl(FRunningContext Context, EValueJSONFor
 
 	for (auto& [Key, Value] : Properties->Values)
 	{
-		if (IsStruct() || !Defaults.Find(Key))
+		const FString KeyStr(Key);
+		if (IsStruct() || !Defaults.Find(KeyStr))
 		{
 			// we've no default or this is a struct... thus its 'required' to make a valid object
-			RequiredProperties.Add(MakeShared<FJsonValueString>(Key));
+			RequiredProperties.Add(MakeShared<FJsonValueString>(KeyStr));
 		}
 	}
 

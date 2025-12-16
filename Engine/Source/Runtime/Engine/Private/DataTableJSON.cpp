@@ -774,12 +774,12 @@ bool FDataTableImporterJSON::ReadRow(const TSharedRef<FJsonObject>& InParsedTabl
 				continue;
 			}
 
-			FName PropName = DataTableUtils::MakeValidName(ParsedPropertyKeyValuePair.Key);
+			FName PropName = DataTableUtils::MakeValidName(FString(ParsedPropertyKeyValuePair.Key));
 			FProperty* ColumnProp = FindFProperty<FProperty>(DataTable->RowStruct, PropName);
 			for (TFieldIterator<FProperty> It(DataTable->RowStruct); It && !ColumnProp; ++It)
 			{
 				DataTableUtils::GetPropertyImportNames(*It, TempPropertyImportNames);
-				ColumnProp = TempPropertyImportNames.Contains(ParsedPropertyKeyValuePair.Key) ? *It : nullptr;
+				ColumnProp = TempPropertyImportNames.Contains(FString(ParsedPropertyKeyValuePair.Key)) ? *It : nullptr;
 			}
 
 			if (!ColumnProp)
@@ -1007,7 +1007,7 @@ bool FDataTableImporterJSON::ReadStructEntry(const TSharedRef<FJsonValue>& InPar
 			uint8* MapValueData = MapHelper.GetValuePtr(NewEntryIndex);
 
 			// JSON object keys are always strings
-			const FString KeyError = DataTableUtils::AssignStringToPropertyDirect(PropertyValuePair.Key, MapHelper.GetKeyProperty(), MapKeyData);
+			const FString KeyError = DataTableUtils::AssignStringToPropertyDirect(*PropertyValuePair.Key, MapHelper.GetKeyProperty(), MapKeyData);
 			if (KeyError.Len() > 0)
 			{
 				MapHelper.RemoveAt(NewEntryIndex);

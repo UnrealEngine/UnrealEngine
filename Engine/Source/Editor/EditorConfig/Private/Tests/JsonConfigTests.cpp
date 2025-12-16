@@ -1148,10 +1148,10 @@ R"_JSON({
 
 	TSharedPtr<FJsonValue> FooValue, BarValue;
 
-	FooValue = Object->Values["Foo"];
+	FooValue = Object->Values[TEXT("Foo")];
 	TestEqual(TEXT("Before Set"), FooValue->AsNumber(), 1.0);
 
-	BarValue = Object->Values["Bar"];
+	BarValue = Object->Values[TEXT("Bar")];
 	TestEqual(TEXT("Before Set"), BarValue->AsBool(), false);
 
 	TSharedPtr<FJsonObject> NewObject = MakeShared<FJsonObject>();
@@ -1164,10 +1164,10 @@ R"_JSON({
 		return false;
 	}
 
-	FooValue = Object->Values["Foo"];
+	FooValue = Object->Values[TEXT("Foo")];
 	TestEqual(TEXT("After Set"), FooValue->AsNumber(), 2.0);
 
-	BarValue = Object->Values["Bar"];
+	BarValue = Object->Values[TEXT("Bar")];
 	TestEqual(TEXT("After Set"), BarValue->AsBool(), false);
 
 	const FString ExpectedOverrideString1 = 
@@ -1187,10 +1187,10 @@ R"_JSON({
 
 	ChildConfig.SetJsonObject(TEXT("Object"), NewObject);
 
-	FooValue = Object->Values["Foo"];
+	FooValue = Object->Values[TEXT("Foo")];
 	TestEqual(TEXT("After Set"), FooValue->AsNumber(), 1.0);
 
-	BarValue = Object->Values["Bar"];
+	BarValue = Object->Values[TEXT("Bar")];
 	TestEqual(TEXT("After Set"), BarValue->AsBool(), true);
 
 	const FString ExpectedOverrideString2 = 

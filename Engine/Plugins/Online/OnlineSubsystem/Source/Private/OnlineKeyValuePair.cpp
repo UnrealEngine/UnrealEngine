@@ -1106,10 +1106,9 @@ void FVariantData::AddToJsonObject(const TSharedRef<FJsonObject>& JsonObject, co
 	}
 }
 
-bool FVariantData::FromJsonValue(const FString& JsonPropertyName, const TSharedRef<class FJsonValue>& JsonValue, FString& OutName)
+bool FVariantData::FromJsonValue(FStringView JsonPropertyName, const TSharedRef<class FJsonValue>& JsonValue, FString& OutName)
 {
 	bool bResult = false;
-	const TCHAR* Separator = FCString::Strrchr(*JsonPropertyName, TEXT('_'));
 	int32 Index;
 	if (JsonPropertyName.FindLastChar(TEXT('_'), Index) && Index + 1 < JsonPropertyName.Len())
 	{

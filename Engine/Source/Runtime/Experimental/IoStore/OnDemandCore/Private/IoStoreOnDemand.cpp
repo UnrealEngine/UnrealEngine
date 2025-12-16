@@ -337,7 +337,7 @@ static void InstallPackage(const TArray<FString>& Args)
 		return;
 	}
 
-	static FOnDemandContentHandle DefaultContentHandle = FOnDemandContentHandle::Create(TEXT("ConsoleCommand"));
+	static FOnDemandContentHandle DefaultContentHandle = FOnDemandContentHandle::Create(FStringView(TEXT("ConsoleCommand")));
 
 	FOnDemandInstallArgs InstallArgs;
 	InstallArgs.PackageIds.Add(PackageId);

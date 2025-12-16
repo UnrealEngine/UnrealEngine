@@ -1178,7 +1178,7 @@ public:
 							}
 
 							// now put whatever string we made into the map
-							Helper.Parameters.Add(It.Key, ValueString);
+							Helper.Parameters.Add(FString(It.Key), ValueString);
 						}
 					}
 

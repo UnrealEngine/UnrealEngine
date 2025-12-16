@@ -74,7 +74,7 @@ bool FJsonTitanTrackerNode::Start(const TSharedPtr<FPipelineData>& InPipelineDat
 
 							for (const auto& Curve : (*Curves)->Values)
 							{
-								Contour.TrackingContours.Add(Curve.Key);
+								Contour.TrackingContours.Add(FString(Curve.Key));
 
 								const TArray<TSharedPtr<FJsonValue>>* Indices = nullptr;
 								if (Curve.Value->TryGetArray(Indices))
@@ -82,14 +82,14 @@ bool FJsonTitanTrackerNode::Start(const TSharedPtr<FPipelineData>& InPipelineDat
 									for (const TSharedPtr<FJsonValue>& Index : *Indices)
 									{
 										int32 IndexInt = Index->AsNumber();
-										Contour.TrackingContours[Curve.Key].DensePoints.Add(PointList[IndexInt]);
+										Contour.TrackingContours[FString(Curve.Key)].DensePoints.Add(PointList[IndexInt]);
 									}
 								}
 							}
 
 							for (const auto& Landmark : (*Landmarks)->Values)
 							{
-								Contour.TrackingContours.Add(Landmark.Key);
+								Contour.TrackingContours.Add(FString(Landmark.Key));
 
 								const TArray<TSharedPtr<FJsonValue>>* Indices = nullptr;
 								if (Landmark.Value->TryGetArray(Indices))
@@ -97,7 +97,7 @@ bool FJsonTitanTrackerNode::Start(const TSharedPtr<FPipelineData>& InPipelineDat
 									for (const TSharedPtr<FJsonValue>& Index : *Indices)
 									{
 										int32 IndexInt = Index->AsNumber();
-										Contour.TrackingContours[Landmark.Key].DensePoints.Add(PointList[IndexInt]);
+										Contour.TrackingContours[FString(Landmark.Key)].DensePoints.Add(PointList[IndexInt]);
 									}
 								}
 							}
@@ -199,7 +199,7 @@ bool FJsonTrackerNode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 							Curve.DensePoints.Add(CurrentPoint);
 						}
 
-						FrameContours.TrackingContours.Add(CurveName, Curve);
+						FrameContours.TrackingContours.Add(*CurveName, Curve);
 					}
 
 					Contours.Add(FrameContours);

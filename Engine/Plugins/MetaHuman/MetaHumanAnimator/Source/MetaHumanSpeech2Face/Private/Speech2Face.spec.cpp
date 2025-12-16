@@ -149,7 +149,7 @@ bool TSpeech2FaceTest::LoadValidationDataFromJsonFile(const FString& InPathToJso
 		FSpeech2Face::FAnimationFrame AnimFrame;
 		for (const FString& Key : FrameObjectKeys)
 		{
-			AnimFrame.Add(Key, static_cast<float>(FrameObject->GetNumberField(Key)));
+			AnimFrame.Add(FString(Key), static_cast<float>(FrameObject->GetNumberField(Key)));
 		}
 		OutValidationData.Emplace(MoveTemp(AnimFrame));
 	}
