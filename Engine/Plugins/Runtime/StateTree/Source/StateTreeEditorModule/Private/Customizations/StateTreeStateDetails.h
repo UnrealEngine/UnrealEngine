@@ -14,6 +14,7 @@ class IPropertyHandle;
 class IPropertyUtilities;
 class SWidget;
 class SComboButton;
+struct EVisibility;
 
 class FStateTreeStateDetails : public IDetailCustomization, FSelfRegisteringEditorUndoClient
 {
@@ -33,6 +34,9 @@ protected:
 	//~ FEditorUndoClient
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
+
+private:
+	EVisibility HandleLinkedAssetVisibility() const;
 
 protected:
 	TWeakPtr<IPropertyUtilities> WeakPropertyUtilities;
