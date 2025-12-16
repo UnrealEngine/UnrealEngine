@@ -81,7 +81,7 @@ namespace uba
 				tr.left += line.left;
 				tr.top += line.top;
 				context.SetTextColor(line.color);
-				context.Text(tr.left, tr.top, nullptr, line.str);
+				context.Text(tr.left, tr.top, line.str, nullptr);
 			}
 		}
 
@@ -109,6 +109,35 @@ namespace uba
 		bool isFirst = true;
 		using Logger::Log;
 	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void DrawCenteredText(VisualizerBackend::PaintContext& context, const StringBuffer<>* rows, u32 rowCount, HBRUSH backgroundBrush)
+	{
+		SIZE clientSize = context.GetClientSize();
+		for (u32 i=0; i!=rowCount; ++i)
+		{ 
+			SIZE textSize = context.GetTextSize(rows[i]);
+
+			RECT rect = { 0, 0, 0, 0 };
+			int top = (clientSize.cy - textSize.cy)/2 + i*20;
+			rect.left = (clientSize.cx - textSize.cx)/2;
+			rect.right = (clientSize.cx + textSize.cx)/2;
+			rect.bottom = top + textSize.cy;
+			rect.top = top;
+
+			if (backgroundBrush)
+			{
+				RECT r = rect;
+				r.left -= 4;
+				r.right += 4;
+				r.top -= 2;
+				r.bottom += 2;
+				context.FillRect(r, backgroundBrush);
+			}
+			context.Text(rect.left, rect.top, rows[i], nullptr);
+		}
+	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -140,6 +169,113 @@ namespace uba
 	,	m_trace(logger)
 	,	m_backend(backend)
 	{
+	}
+
+	void Visualizer::InitBrushes()
+	{
+		auto CreateBrush = [&](u8 r, u8 g, u8 b) { return m_backend.CreateSolidBrush(RGB(r, g, b)); };
+
+		if (m_config.DarkMode)
+		{
+			m_textColor = RGB(190, 190, 190);
+			m_textWarningColor = RGB(190, 190, 0);
+			m_textErrorColor = RGB(190, 0, 0);
+
+			m_processBrushes[0].inProgress = CreateBrush(70, 70, 70);
+			m_processBrushes[1].inProgress = CreateBrush(130, 130, 130);
+			m_processBrushes[0].inProgressRace = CreateBrush(50, 50, 50);
+			m_processBrushes[1].inProgressRace = CreateBrush(120, 120, 120);
+
+			m_processBrushes[0].error = CreateBrush(140, 0, 0);
+			m_processBrushes[1].error = CreateBrush(190, 0, 0);
+
+			m_processBrushes[0].returned = CreateBrush(50, 50, 120);
+			m_processBrushes[1].returned = CreateBrush(70, 70, 160);
+
+			m_processBrushes[0].recv = CreateBrush(10, 92, 10);
+			m_processBrushes[1].recv = CreateBrush(10, 130, 10);
+			m_processBrushes[0].success = CreateBrush(10, 100, 10);
+			m_processBrushes[1].success = CreateBrush(10, 140, 10);
+			m_processBrushes[0].send = CreateBrush(10, 115, 10);
+			m_processBrushes[1].send = CreateBrush(10, 145, 10);
+			m_processBrushes[0].cacheFetchTest = CreateBrush(24, 120, 110);
+			m_processBrushes[1].cacheFetchTest = CreateBrush(31, 150, 138);
+			m_processBrushes[0].cacheFetchDownload = CreateBrush(24, 112, 110);
+			m_processBrushes[1].cacheFetchDownload = CreateBrush(31, 143, 138);
+			m_processBrushes[0].warning = CreateBrush(100, 100, 0);
+			m_processBrushes[1].warning = CreateBrush(100, 100, 0);
+
+			m_backgroundBrush = CreateBrush(38, 37, 37);
+			m_separatorPen = m_backend.CreatePen(RGB(50, 50, 50));
+			m_tooltipBackgroundBrush = CreateBrush(64, 64, 64);
+			m_checkboxPen = m_backend.CreatePen(RGB(130, 130, 130));
+
+			m_sendColor = RGB(0, 170, 0);
+			m_recvColor = RGB(0, 170, 255);
+			m_cpuColor = RGB(170, 170, 0);
+			m_memColor = RGB(170, 0, 255);
+			m_driveColor = RGB(170, 65, 55);
+			m_activeProcColor = RGB(0, 170, 170);
+		}
+		else
+		{
+			#if PLATFORM_WINDOWS
+			m_textColor = GetSysColor(COLOR_INFOTEXT);
+			COLORREF backgroundColor = GetSysColor(0);
+			COLORREF tooltipBackgroundColor = GetSysColor(COLOR_INFOBK);
+			#else
+			m_textColor = RGB(0, 0, 0);
+			COLORREF backgroundColor = RGB(220,220,220);
+			COLORREF tooltipBackgroundColor = RGB(200,200,200);
+			#endif
+
+			m_textWarningColor = RGB(170, 130, 0);
+			m_textErrorColor = RGB(190, 0, 0);
+
+			m_processBrushes[0].inProgress = CreateBrush(150, 150, 150);
+			m_processBrushes[1].inProgress = CreateBrush(180, 180, 180);
+			m_processBrushes[0].inProgressRace = CreateBrush(130, 130, 130);
+			m_processBrushes[1].inProgressRace = CreateBrush(170, 170, 170);
+
+			m_processBrushes[0].error = CreateBrush(255, 70, 70);
+			m_processBrushes[1].error = CreateBrush(255, 100, 70);
+
+			m_processBrushes[0].returned = CreateBrush(150, 150, 200);
+			m_processBrushes[1].returned = CreateBrush(170, 170, 200);
+
+			m_processBrushes[0].recv = CreateBrush(10, 190, 10);
+			m_processBrushes[1].recv = CreateBrush(20, 210, 20);
+			m_processBrushes[0].success = CreateBrush(10, 200, 10);
+			m_processBrushes[1].success = CreateBrush(20, 220, 20);
+			m_processBrushes[0].send = CreateBrush(80, 210, 80);
+			m_processBrushes[1].send = CreateBrush(90, 250, 90);
+			m_processBrushes[0].cacheFetchTest = CreateBrush(150, 150, 200);
+			m_processBrushes[1].cacheFetchTest = CreateBrush(170, 170, 200);
+			m_processBrushes[0].cacheFetchDownload = CreateBrush(150, 150, 200);
+			m_processBrushes[1].cacheFetchDownload = CreateBrush(170, 170, 200);
+			m_processBrushes[0].warning = CreateBrush(170, 170, 0);
+			m_processBrushes[1].warning = CreateBrush(170, 170, 0);
+
+			m_separatorPen = m_backend.CreatePen(RGB(180, 180, 180));
+			m_backgroundBrush = m_backend.CreateSolidBrush(backgroundColor);
+			m_tooltipBackgroundBrush = m_backend.CreateSolidBrush(tooltipBackgroundColor);
+			m_checkboxPen = m_backend.CreatePen(RGB(130, 130, 130));
+
+			m_sendColor = RGB(0, 170, 0); // Green
+			m_recvColor = RGB(63, 72, 204); // Blue
+			m_cpuColor = RGB(200, 130, 0); // Orange
+			m_memColor = RGB(170, 0, 255); // Purple
+			m_driveColor = RGB(255, 115, 96);
+			m_activeProcColor = RGB(0, 170, 170);
+		}
+
+		m_textPen = m_backend.CreatePen(m_textColor);
+		m_sendPen = m_backend.CreatePen(m_sendColor);
+		m_recvPen = m_backend.CreatePen(m_recvColor);
+		m_cpuPen = m_backend.CreatePen(m_cpuColor);
+		m_memPen = m_backend.CreatePen(m_memColor);
+		m_drivePen = m_backend.CreatePen(m_driveColor);
+		m_activeProcPen = m_backend.CreatePen(m_activeProcColor);
 	}
 
 	u64 Visualizer::GetPlayTime()
@@ -200,7 +336,7 @@ namespace uba
 		out.Clear();
 		out.Append(TC("UbaVisualizer"));
 		#if UBA_DEBUG
-		out.Append(TC(" (DEBUG)"));
+		out.Appendf(TC(" (DEBUG, %s)"), m_backend.GetName());
 		#endif
 		out.Append(TC(" - "));
 		return out;
@@ -639,9 +775,8 @@ namespace uba
 	{
 		u64 playTime = GetPlayTime();
 
-		context.SetBkMode(TRANSPARENT);
 		context.SetTextColor(m_textColor);
-
+		context.SetPen(m_textPen);
 
 		if (m_traceView.sessions.empty())
 		{
@@ -656,7 +791,7 @@ namespace uba
 				StringBuffer<> str;
 				str.Appendf(TC("Unsupported trace version %u (Versions supported are %u to %u)"), m_traceView.version, TraceReadCompatibilityVersion, TraceVersion);
 				context.SetTextColor(m_textWarningColor);
-				context.DrawCenteredText(&str, 1, nullptr);
+				DrawCenteredText(context, &str, 1, nullptr);
 			}
 			else
 			{
@@ -691,19 +826,13 @@ namespace uba
 				rect.bottom = posY + activeFont.height + 2;
 				context.SetTextColor(type == LogEntryType_Info ? m_textColor : (type == LogEntryType_Error ? m_textErrorColor : m_textWarningColor));
 
-				u32 align = TA_LEFT;
 				if (centered)
-				{
-					posX += (endX - posX)/2;
-					align = context.SetTextAlign(TA_CENTER);
-				}
+					posX += ((endX - posX) - context.GetTextSize(text).cx)/2;
 				if (underlined)
 					context.SetFont(activeFont, true);
-				context.Text(posX, posY, &rect, text);
+				context.Text(posX, posY, text, &rect);
 				if (underlined)
 					context.SetFont(activeFont);
-				if (centered)
-					context.SetTextAlign(align);
 				if (moveY)
 					posY = rect.bottom;
 			};
@@ -856,7 +985,7 @@ namespace uba
 					time += 0.25f;
 				}
 				if (line.size() > 1)
-					context.Polyline(line);
+					context.Polyline(0, line);
 			}
 			posY += GraphHeight;
 		}
@@ -952,7 +1081,7 @@ namespace uba
 		u32 visibleBoxes = 0;
 
 		TraceView::ProcessLocation processLocation { 0, 0, 0 };
-		for (u64 sessionIt = 0, sessionEnd = m_traceView.sessions.size(); sessionIt != sessionEnd; ++sessionIt)
+		for (u32 sessionIt = 0, sessionEnd = u32(m_traceView.sessions.size()); sessionIt != sessionEnd; ++sessionIt)
 		{
 			bool isFirst = sessionIt == 0;
 			auto& session = *sortedSessions[sessionIt].session;
@@ -1011,15 +1140,18 @@ namespace uba
 					rect.top = posY;
 					rect.bottom = textBottom;
 
+					context.SetTextColor(m_textColor);
 					if (selected)
-						context.SetBkMode(OPAQUE);
+					{
+						RECT r2 = rect;
+						r2.right = r2.left + context.GetTextSize(text).cx;
+						context.FillRect(r2, m_tooltipBackgroundBrush);
+					}
 
 					SIZE textSize = context.GetTextSize(text);
 					if (textSize.cx)
 						session.fullNameWidth = u32(textSize.cx);
-					context.Text(5, posY+2, &rect, text);
-					if (selected)
-						context.SetBkMode(TRANSPARENT);
+					context.Text(5, posY+2, text, &rect);
 				}
 				posY += m_sessionStepY;
 			}
@@ -1035,7 +1167,7 @@ namespace uba
 
 					Vector<POINT> line;
 
-					auto drawGraph = [&](auto& values, auto maxValue, double scale, HPEN pen, bool accumulatingValue, int offsetY = 0)
+					auto drawGraph = [&](u32 id, auto& values, auto maxValue, double scale, HPEN pen, bool accumulatingValue, int offsetY = 0)
 						{
 							bool loop = true;
 							u32 reconnectIndex = 0;
@@ -1117,27 +1249,27 @@ namespace uba
 									prevTime = updateTime;
 								}
 								if (line.size() > 1)
-									context.Polyline(line);
+									context.Polyline(id + sessionIt*10, line);
 								++reconnectIndex;
 							}
 						};
 
 					if (m_config.showNetworkStats && session.highestSendPerS != 0 && session.highestRecvPerS != 0)
 					{
-						drawGraph(session.networkSend, 100000000000000ull, double(session.highestSendPerS) / graphHeight, m_sendPen, true);
-						drawGraph(session.networkRecv, 100000000000000ull, double(session.highestRecvPerS) / graphHeight, m_recvPen, true, 1);
+						drawGraph(1, session.networkSend, 100000000000000ull, double(session.highestSendPerS) / graphHeight, m_sendPen, true);
+						drawGraph(2, session.networkRecv, 100000000000000ull, double(session.highestRecvPerS) / graphHeight, m_recvPen, true, 1);
 					}
 
 					if (m_config.showCpuMemStats)
 					{
-						drawGraph(session.cpuLoad, 0.0f, -1.0, m_cpuPen, false);
-						drawGraph(session.memAvail, session.memTotal, 1.0, m_memPen, false);
+						drawGraph(3, session.cpuLoad, 0.0f, -1.0, m_cpuPen, false);
+						drawGraph(4, session.memAvail, session.memTotal, 1.0, m_memPen, false);
 					}
 
 					if (m_config.showDriveStats)
 						for (auto& pair : session.drives)
 							if (pair.second.busyHighest)
-								drawGraph(pair.second.busyPercent, 0, -0.01, m_drivePen, false);
+								drawGraph(5, pair.second.busyPercent, 0, -0.01, m_drivePen, false);
 
 				}
 				posY += GraphHeight;
@@ -1151,16 +1283,18 @@ namespace uba
 							return;
 						bool selected = m_fetchedFilesSelected == processLocation.sessionIndex && text.StartsWith(TC("Fetched Files"));
 						if (selected)
-							context.SetBkMode(OPAQUE);
+						{
+							RECT r2 = rect;
+							r2.right = r2.left + context.GetTextSize(text).cx;
+							context.FillRect(r2, m_tooltipBackgroundBrush);
+						}
 						if (rect.bottom > progressRect.bottom)
 						{
 							rect.bottom = progressRect.bottom;
-							context.Text(rect.left, rect.top, &rect, text);
+							context.Text(rect.left, rect.top, text, &rect);
 						}
 						else
-							context.Text(rect.left, rect.top, nullptr, text);
-						if (selected)
-							context.SetBkMode(TRANSPARENT);
+							context.Text(rect.left, rect.top, text, nullptr);
 						if (outWidth)
 							*outWidth = u32(context.GetTextSize(text).cx);
 					};
@@ -1257,12 +1391,12 @@ namespace uba
 											textCacheContext.SetTextColor(RGB(5, 60, 5));
 											++rect2.left;
 											++textY;
-											textCacheContext.Text(rect2.left, textY, &rect2, process.description);
+											textCacheContext.Text(rect2.left, textY, process.description, &rect2);
 											--rect2.left;
 											--textY;
 										}
 										textCacheContext.SetTextColor(m_textColor);
-										textCacheContext.Text(rect2.left, textY, &rect2, process.description);
+										textCacheContext.Text(rect2.left, textY, process.description, &rect2);
 
 										if (!selected)
 											process.bitmapDirty = false;
@@ -1280,7 +1414,7 @@ namespace uba
 
 							StringBuffer<> buf;
 							buf.AppendValue(u64(processLocation.processorIndex) + 1);
-							context.Text(5, posY + offsetY, &rect, buf);
+							context.Text(5, posY + offsetY, buf, &rect);
 						}
 					}
 
@@ -1329,7 +1463,7 @@ namespace uba
 
 							StringBuffer<> buf;
 							buf.AppendValue(u64(trackIndex) + 1);
-							context.Text(5, posY + offsetY, &rect, buf);
+							context.Text(5, posY + offsetY, buf, &rect);
 						}
 
 						int lastDrawnRight = 0;
@@ -1430,7 +1564,7 @@ namespace uba
 									{
 										RECT rect2{ 0,int(work.bitmapOffset), 256, int(work.bitmapOffset) + m_processFont.height };
 										textCacheContext.FillRect(rect2, brush);
-										textCacheContext.Text(rect2.left, rect2.top, &rect2, ToView(work.description));
+										textCacheContext.Text(rect2.left, rect2.top, ToView(work.description), &rect2);
 										if (!selected)
 											work.bitmapDirty = false;
 									});
@@ -1466,7 +1600,7 @@ namespace uba
 					if (int(x) >= progressRect.right)
 						break;
 
-					context.Text(x, y, nullptr, ToView(item));
+					context.Text(x, y, ToView(item), nullptr);
 
 					++rowIndex;
 					if (rowIndex > table.rowMaxCount || int(y) >= progressRect.bottom)
@@ -1495,7 +1629,7 @@ namespace uba
 			str[1].Appendf(TC("Box Count: %u"), visibleBoxes);
 
 			context.SetFont(m_popupFont);
-			context.DrawCenteredText(str, 2, m_tooltipBackgroundBrush);
+			DrawCenteredText(context, str, 2, m_tooltipBackgroundBrush);
 		}
 
 		if (m_config.showCursorLine && m_mouseOverWindow)
@@ -1583,7 +1717,7 @@ namespace uba
 				{
 					context.SetTextColor(color);
 					left -= (context.GetTextSize(text).cx) + 5;
-					context.Text(left, top, nullptr, text);
+					context.Text(left, top, text, nullptr);
 				};
 
 			if (m_config.showDriveStats)
@@ -2195,7 +2329,7 @@ namespace uba
 					textRect.bottom = textRect.top + m_timelineFont.height;
 					textRect.right = pos + s.cx/2;
 					textRect.left = pos - s.cx/2;
-					context.Text(textRect.left, textRect.top, nullptr, buffer);
+					context.Text(textRect.left, textRect.top, buffer, nullptr);
 				}
 			}
 			if (!(number % lineStepSize))
@@ -2491,6 +2625,24 @@ namespace uba
 
 	void Visualizer::PaintEmptyScreen(PaintContext& context)
 	{
+		StringBuffer<> str[2];
+		if (!m_fileName.IsEmpty())
+		{
+			str[0].Append(TCV("Loading trace file"));
+		}
+		else
+		{
+			str[1].Append(TCV("Click here to open trace file"));
+			if (m_listenChannel.count)
+			{
+				str[0].Appendf(TC("Listening for new sessions on channel '%s'"), m_listenChannel.data);
+				str[1].Append(TCV(" instead"));
+			}
+			else
+				str[0].Append(TCV("No trace active"));
+		}
+		context.SetFont(m_popupFont);
+		DrawCenteredText(context, str, 2, nullptr);
 	}
 
 	void Visualizer::FinishIncompatible()
@@ -2630,7 +2782,7 @@ namespace uba
 
 	void Visualizer::Reset()
 	{
-		m_backend.ResetCaches();
+		m_backend.Reset();
 		m_contentWidth = 0;
 		m_contentHeight = 0;
 		//m_autoScroll = true;

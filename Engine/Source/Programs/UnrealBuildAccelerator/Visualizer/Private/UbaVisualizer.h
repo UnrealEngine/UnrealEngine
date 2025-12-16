@@ -14,8 +14,8 @@ namespace uba
 	{
 	public:
 		Visualizer(VisualizerConfig& config, Logger& logger, VisualizerBackend& backend);
+		void InitBrushes();
 
-	protected:
 		u64 GetPlayTime();
 		int GetTimelineHeight();
 		int GetTimelineTop();

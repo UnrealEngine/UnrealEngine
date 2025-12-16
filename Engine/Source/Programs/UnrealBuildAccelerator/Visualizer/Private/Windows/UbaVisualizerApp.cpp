@@ -90,6 +90,8 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	u32 replay = 0;
 	u64 parent = 0;
 	bool copyAndLaunch = true;
+	bool useGDI = false;
+	bool useD2D = false;
 
 	int argc;
 	auto argv = CommandLineToArgvW(GetCommandLine(), &argc);
@@ -187,6 +189,14 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 		else if (name.Equals(TCV("-nocopy")))
 		{
 			copyAndLaunch = false;
+		}
+		else if (name.Equals(TCV("-gdi")))
+		{
+			useGDI = true;
+		}
+		else if (name.Equals(TCV("-d2d")))
+		{
+			useD2D = true;
 		}
 		else if (name.Equals(TCV("-ownerPid")))
 		{
@@ -312,6 +322,10 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 	visualizerConfig.parent = parent;
 	visualizerConfig.ShowAllTraces = showAllTraces;
 	visualizerConfig.Load(logger);
+	if (useGDI)
+		visualizerConfig.useD2D = false;
+	if (useD2D)
+		visualizerConfig.useD2D = true;
 
 	NetworkBackendTcp networkBackend(logWriter);
 	VisualizerWin visualizer(visualizerConfig, logger);

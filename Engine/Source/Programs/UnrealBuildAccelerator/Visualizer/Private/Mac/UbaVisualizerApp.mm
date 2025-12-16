@@ -25,12 +25,10 @@ namespace uba
             {
                 return clientSize;
             }
-			virtual void SetBkMode(int mode) override {}
 			virtual void SetPen(HPEN pen) override {}
 			virtual void SetBrush(HBRUSH b) override {}
 			virtual void SetFont(const Font& font, bool underlined = false) override { activeFont = font; }
 			virtual void SetTextColor(COLORREF color) override {}
-			virtual u32 SetTextAlign(u32 align) override { return 0; }
 
             int textOffsetX = 0;
             int textOffsetY = 0;
@@ -79,7 +77,7 @@ namespace uba
             }
 			virtual void Rectangle(int left, int top, int right, int bottom) {}
 			virtual void Line(int fromX, int fromY, int toX, int toY) {}
-			virtual void Polyline(const Vector<POINT>& polyLine) {}
+			virtual void Polyline(u32 cacheId, const Vector<POINT>& polyLine) {}
 			virtual void PolyPolyline(const POINT* points, const u32* lines, u32 lineCount) {}
 			virtual void DrawCenteredText(const StringBuffer<>* rows, u32 rowCount, HBRUSH backgroundBrush) {}
 			virtual SIZE GetTextSize(StringView str)

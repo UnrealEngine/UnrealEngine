@@ -25,9 +25,8 @@ namespace uba
 		HWND GetHwnd();
 		void Lock(bool lock);
 
-	private:
+	//private:
 		bool StartHwndThread();
-		void PaintClient(const Function<void(HDC hdc, HDC memDC)>& paintFunc);
 		virtual void PaintEmptyScreen(PaintContext& context) override;
 		virtual void FinishIncompatible() override;
 
@@ -35,7 +34,6 @@ namespace uba
 		void UnselectAndRedraw();
 		virtual bool UpdateSelection() override;
 		virtual void UpdateScrollbars(bool redraw) override;
-		void InitBrushes();
 		void ThreadLoop();
 		void Pause(bool pause);
 		void StartDragToScroll(const POINT& anchor);
@@ -50,7 +48,7 @@ namespace uba
 		virtual void StopUpdate() override;
 		void UpdateTheme();
 
-		u64 m_lastPaintTimeMs;
+		u64 m_lastPaintTimeMs = 0;
 
 		Atomic<bool> m_looping = false;
 		HWND m_hwnd = 0;
@@ -63,9 +61,6 @@ namespace uba
 		bool m_showPopup = false;
 		bool m_locked = false;
 		bool m_handlingTimer = false;
-
-		HBITMAP m_cachedBitmap = 0;
-		SIZE m_cachedBitmapSize = { INT_MIN, INT_MIN };
 
 		POINT m_mouseAnchor = {};
 		float m_scrollAtAnchorX = 0;

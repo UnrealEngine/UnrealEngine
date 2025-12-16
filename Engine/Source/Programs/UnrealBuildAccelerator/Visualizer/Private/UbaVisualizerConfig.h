@@ -55,6 +55,7 @@ namespace uba
 		u32 maxActiveProcessHeight = 16;
 		u32 boxHeight = 12;
 		float horizontalScaleValue = 0.5f;
+		bool useD2D = false;
 
 		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) bool show##name = defaultValue;
 		UBA_VISUALIZER_FLAGS1

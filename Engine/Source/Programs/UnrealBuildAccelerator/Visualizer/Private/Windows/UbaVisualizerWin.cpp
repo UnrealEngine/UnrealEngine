@@ -2,7 +2,7 @@
 
 #include "UbaVisualizerWin.h"
 #include "UbaConfig.h"
-#include "UbaVisualizerBackendGDI.h"
+#include "UbaVisualizerBackendD2D.h"
 
 #include <algorithm>
 #include <uxtheme.h>
@@ -56,8 +56,20 @@ namespace uba
 		TString& m_out;
 	};
 
+	VisualizerBackend& CreateBackend(VisualizerConfig& config, VisualizerWin& v)
+	{
+		if (config.useD2D)
+		{
+			auto d2d = new VisualizerBackendD2D(v);
+			if (d2d->Create())
+				return *d2d;
+			delete d2d;
+		}
+		return *new VisualizerBackendGDI(v);
+	}
+
 	VisualizerWin::VisualizerWin(VisualizerConfig& config, Logger& logger)
-	:	Visualizer(config, logger, *new VisualizerBackendGDI())
+	:	Visualizer(config, logger, CreateBackend(config, *this))
 	{
 		memset(m_activeProcessFont, 0, sizeof(m_activeProcessFont));
 		memset(m_activeProcessCountHistory, 0, sizeof(m_activeProcessCountHistory));
@@ -253,114 +265,12 @@ namespace uba
 		m_locked = lock;
 	}
 
-	void VisualizerWin::InitBrushes()
-	{
-		if (m_config.DarkMode)
-		{
-			m_textColor = RGB(190, 190, 190);
-			m_textWarningColor = RGB(190, 190, 0);
-			m_textErrorColor = RGB(190, 0, 0);
-
-			m_processBrushes[0].inProgress = CreateSolidBrush(RGB(70, 70, 70));
-			m_processBrushes[1].inProgress = CreateSolidBrush(RGB(130, 130, 130));
-			m_processBrushes[0].inProgressRace = CreateSolidBrush(RGB(50, 50, 50));
-			m_processBrushes[1].inProgressRace = CreateSolidBrush(RGB(120, 120, 120));
-
-			m_processBrushes[0].error = CreateSolidBrush(RGB(140, 0, 0));
-			m_processBrushes[1].error = CreateSolidBrush(RGB(190, 0, 0));
-
-			m_processBrushes[0].returned = CreateSolidBrush(RGB(50, 50, 120));
-			m_processBrushes[1].returned = CreateSolidBrush(RGB(70, 70, 160));
-
-			m_processBrushes[0].recv = CreateSolidBrush(RGB(10, 92, 10));
-			m_processBrushes[1].recv = CreateSolidBrush(RGB(10, 130, 10));
-			m_processBrushes[0].success = CreateSolidBrush(RGB(10, 100, 10));
-			m_processBrushes[1].success = CreateSolidBrush(RGB(10, 140, 10));
-			m_processBrushes[0].send = CreateSolidBrush(RGB(10, 115, 10));
-			m_processBrushes[1].send = CreateSolidBrush(RGB(10, 145, 10));
-			m_processBrushes[0].cacheFetchTest = CreateSolidBrush(RGB(24, 120, 110));
-			m_processBrushes[1].cacheFetchTest = CreateSolidBrush(RGB(31, 150, 138));
-			m_processBrushes[0].cacheFetchDownload = CreateSolidBrush(RGB(24, 112, 110));
-			m_processBrushes[1].cacheFetchDownload = CreateSolidBrush(RGB(31, 143, 138));
-			m_processBrushes[0].warning = CreateSolidBrush(RGB(100, 100, 0));
-			m_processBrushes[1].warning = CreateSolidBrush(RGB(100, 100, 0));
-
-			m_backgroundBrush = CreateSolidBrush(0x00252526);
-			m_separatorPen = CreatePen(PS_SOLID, 1, RGB(50, 50, 50));
-			m_tooltipBackgroundBrush = CreateSolidBrush(0x00404040);
-			m_checkboxPen = CreatePen(PS_SOLID, 1, RGB(130, 130, 130));
-
-			m_sendColor = RGB(0, 170, 0);
-			m_recvColor = RGB(0, 170, 255);
-			m_cpuColor = RGB(170, 170, 0);
-			m_memColor = RGB(170, 0, 255);
-			m_driveColor = RGB(170, 65, 55);
-			m_activeProcColor = RGB(0, 170, 170);
-		}
-		else
-		{
-			m_textColor = GetSysColor(COLOR_INFOTEXT);
-			m_textWarningColor = RGB(170, 130, 0);
-			m_textErrorColor = RGB(190, 0, 0);
-
-			m_processBrushes[0].inProgress = CreateSolidBrush(RGB(150, 150, 150));
-			m_processBrushes[1].inProgress = CreateSolidBrush(RGB(180, 180, 180));
-			m_processBrushes[0].inProgressRace = CreateSolidBrush(RGB(130, 130, 130));
-			m_processBrushes[1].inProgressRace = CreateSolidBrush(RGB(170, 170, 170));
-
-			m_processBrushes[0].error = CreateSolidBrush(RGB(255, 70, 70));
-			m_processBrushes[1].error = CreateSolidBrush(RGB(255, 100, 70));
-
-			m_processBrushes[0].returned = CreateSolidBrush(RGB(150, 150, 200));
-			m_processBrushes[1].returned = CreateSolidBrush(RGB(170, 170, 200));
-
-			m_processBrushes[0].recv = CreateSolidBrush(RGB(10, 190, 10));
-			m_processBrushes[1].recv = CreateSolidBrush(RGB(20, 210, 20));
-			m_processBrushes[0].success = CreateSolidBrush(RGB(10, 200, 10));
-			m_processBrushes[1].success = CreateSolidBrush(RGB(20, 220, 20));
-			m_processBrushes[0].send = CreateSolidBrush(RGB(80, 210, 80));
-			m_processBrushes[1].send = CreateSolidBrush(RGB(90, 250, 90));
-			m_processBrushes[0].cacheFetchTest = CreateSolidBrush(RGB(150, 150, 200));
-			m_processBrushes[1].cacheFetchTest = CreateSolidBrush(RGB(170, 170, 200));
-			m_processBrushes[0].cacheFetchDownload = CreateSolidBrush(RGB(150, 150, 200));
-			m_processBrushes[1].cacheFetchDownload = CreateSolidBrush(RGB(170, 170, 200));
-			m_processBrushes[0].warning = CreateSolidBrush(RGB(170, 170, 0));
-			m_processBrushes[1].warning = CreateSolidBrush(RGB(170, 170, 0));
-
-			m_backgroundBrush = GetSysColorBrush(0);
-			m_separatorPen = CreatePen(PS_SOLID, 1, RGB(180, 180, 180));
-			m_tooltipBackgroundBrush = GetSysColorBrush(COLOR_INFOBK);
-			m_checkboxPen = CreatePen(PS_SOLID, 1, RGB(130, 130, 130));
-
-			m_sendColor = RGB(0, 170, 0); // Green
-			m_recvColor = RGB(63, 72, 204); // Blue
-			m_cpuColor = RGB(200, 130, 0); // Orange
-			m_memColor = RGB(170, 0, 255); // Purple
-			m_driveColor = RGB(255, 115, 96);
-			m_activeProcColor = RGB(0, 170, 170);
-		}
-
-		m_textPen = CreatePen(PS_SOLID, 1, m_textColor);
-		m_sendPen = CreatePen(PS_SOLID, 1, m_sendColor);
-		m_recvPen = CreatePen(PS_SOLID, 1, m_recvColor);
-		m_cpuPen = CreatePen(PS_SOLID, 1, m_cpuColor);
-		m_memPen = CreatePen(PS_SOLID, 1, m_memColor);
-		m_drivePen = CreatePen(PS_SOLID, 1, m_driveColor);
-		m_activeProcPen = CreatePen(PS_SOLID, 1, m_activeProcColor);
-	}
-
 	void VisualizerWin::ThreadLoop()
 	{
 		if (m_config.parent)
 		{
 			SetProcessDpiAwareness(PROCESS_SYSTEM_DPI_AWARE);
 		}
-
-		InitBrushes();
-
-		LOGBRUSH br = { 0 };
-		GetObject(m_backgroundBrush, sizeof(br), &br);
-		m_processUpdatePen = CreatePen(PS_SOLID, 2, RGB(GetRValue(br.lbColor), GetGValue(br.lbColor), GetBValue(br.lbColor)));
 
 		HINSTANCE hInstance = GetModuleHandle(NULL);
 		int winPosX = m_config.x;
@@ -401,8 +311,10 @@ namespace uba
 
 		UpdateProcessFont();
 
-		const TCHAR* fontName = TEXT("Consolas");
-		m_popupFont.handle = CreateFontW(-12, 0, 0, 0, FW_NORMAL, false, false, false, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, fontName);
+		//const TCHAR* fontName = TEXT("Consolas");
+		//m_popupFont.handle = CreateFontW(-12, 0, 0, 0, FW_NORMAL, false, false, false, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, fontName);
+
+		m_popupFont.handle = m_backend.CreateFont(TEXT("Consolas"), 16, false);
 		m_popupFont.height = 14;
 		//m_popupFont = (HFONT)GetStockObject(SYSTEM_FIXED_FONT);
 
@@ -424,7 +336,6 @@ namespace uba
 		GetTitlePrefix(title).Append(L"Initializing...");
 
 		HWND hwnd = CreateWindowEx(exStyle, windowClassName, title.data, windowStyle, winPosX, winPosY, winWidth, winHeight, NULL, NULL, hInstance, this);
-		SetWindowLongPtr(hwnd, GWLP_USERDATA, (LONG_PTR)this);
 		m_hwnd = hwnd;
 
 		auto destroyWin = [&]()
@@ -450,10 +361,17 @@ namespace uba
 		m_clientWidth = r.right;
 		m_clientHeight = r.bottom;
 
+		m_backend.Init(m_hwnd);
+
+		LOGBRUSH br = { 0 };
+		GetObject(m_backgroundBrush, sizeof(br), &br);
+		m_processUpdatePen = CreatePen(PS_SOLID, 2, RGB(GetRValue(br.lbColor), GetGValue(br.lbColor), GetBValue(br.lbColor)));
+
 		{
-			VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, { m_clientWidth, m_clientHeight });
+			PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
 			HitTestResult res;
-			HitTest(res, context, { -1, -1 });
+			HitTest(res, *context, { -1, -1 });
+			m_backend.DeleteContext(context);
 		}
 
 		if (m_config.parent)
@@ -601,7 +519,7 @@ namespace uba
 		if (!full)
 			return;
 
-		m_backend.ResetCaches();
+		m_backend.Reset();
 	}
 
 	void Visualizer::UpdateFont(Font& font, int height, bool createUnderline)
@@ -622,23 +540,23 @@ namespace uba
 		if (height <= 8)
 			++fh;
 		if (height <= 6)
+		{
 			++fh;
+			--font.offset;
+		}
 		if (height <= 4)
 			--font.offset;
 
 		if (font.handle)
-			DeleteObject(font.handle);
+			m_backend.DeleteFont(font.handle);
+		font.handle = 0;
 		if (font.handleUnderlined)
-			DeleteObject(font.handleUnderlined);
+			m_backend.DeleteFont(font.handleUnderlined);
+		font.handleUnderlined = 0;
 
-		//NONCLIENTMETRICS nonClientMetrics;
-		//nonClientMetrics.cbSize = sizeof(nonClientMetrics);
-		//SystemParametersInfo(SPI_GETNONCLIENTMETRICS, sizeof(nonClientMetrics), &nonClientMetrics, 0);
-		//m_font = (HFONT)CreateFontIndirect(&nonClientMetrics.lfMessageFont);
-
-		font.handle = CreateFontW(4 - fh, 0, 0, 0, FW_NORMAL, 0, 0, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, m_config.fontName.c_str());
+		font.handle = m_backend.CreateFont(m_config.fontName.c_str(), fh, false);
 		if (createUnderline)
-			font.handleUnderlined = CreateFontW(4 - fh, 0, 0, 0, FW_NORMAL, 0, 1, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, m_config.fontName.c_str());
+			font.handleUnderlined = m_backend.CreateFont(m_config.fontName.c_str(), fh, true);
 	}
 
 	void VisualizerWin::UpdateDefaultFont()
@@ -683,57 +601,10 @@ namespace uba
 		KillTimer(m_hwnd, 0);
 	}
 
-	void VisualizerWin::PaintClient(const Function<void(HDC hdc, HDC memDC)>& paintFunc)
-	{
-		HDC hdc = GetDC(m_hwnd);
-
-		HDC memDC = CreateCompatibleDC(hdc);
-
-		if (m_cachedBitmapSize.cx != m_clientWidth || m_cachedBitmapSize.cy != m_clientHeight)
-		{
-			if (m_cachedBitmap)
-				DeleteObject(m_cachedBitmap);
-			m_cachedBitmap = CreateCompatibleBitmap(hdc, m_clientWidth, m_clientHeight);
-			m_cachedBitmapSize = { m_clientWidth, m_clientHeight };
-		}
-		HGDIOBJ oldBmp = SelectObject(memDC, m_cachedBitmap);
-
-		if (!m_isInPaint)
-		{
-			m_isInPaint = true;
-			paintFunc(hdc, memDC);
-			m_isInPaint = false;
-		}
-
-		SelectObject(memDC, oldBmp);
-		DeleteDC(memDC);
-
-		ReleaseDC(m_hwnd, hdc);
-	}
-
 	void VisualizerWin::PaintEmptyScreen(PaintContext& context)
 	{
-		if (m_parentHwnd)
-			return;
-
-		StringBuffer<> str[2];
-		if (!m_fileName.IsEmpty())
-		{
-			str[0].Append(TCV("Loading trace file"));
-		}
-		else
-		{
-			str[1].Append(TCV("Click here to open trace file"));
-			if (m_listenChannel.count)
-			{
-				str[0].Appendf(TC("Listening for new sessions on channel '%s'"), m_listenChannel.data);
-				str[1].Append(TCV(" instead"));
-			}
-			else
-				str[0].Append(TCV("No trace active"));
-		}
-		context.SetFont(m_popupFont);
-		context.DrawCenteredText(str, 2, nullptr);
+		if (!m_parentHwnd)
+			Visualizer::PaintEmptyScreen(context);
 	}
 
 	void VisualizerWin::FinishIncompatible()
@@ -775,8 +646,9 @@ namespace uba
 
 		HitTestResult res;
 		{
-			VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, { m_clientWidth, m_clientHeight });
-			HitTest(res, context, pos);
+			PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
+			HitTest(res, *context, pos);
+			m_backend.DeleteContext(context);
 		}
 		m_activeSection = res.section;
 
@@ -933,29 +805,16 @@ namespace uba
 		case WM_PAINT:
 		{
 			u64 start = GetTime();
-			PaintClient([&](HDC hdc, HDC memDC)
+			m_backend.Paint([&](PaintContext& context, RECT rect)
 				{
-					RECT rect = { 0, 0, m_clientWidth, m_clientHeight };
-					FillRect(memDC, &rect, m_backgroundBrush);
-					SetBkColor(memDC, m_config.DarkMode ? RGB(70, 70, 70) : RGB(180, 180, 180));
-
-					HDC textDC = CreateCompatibleDC(memDC);
-					SetTextColor(textDC, m_textColor);
-					SelectObject(textDC, m_processFont.handle);
-					SelectObject(textDC, GetStockObject(NULL_BRUSH));
-					SetBkMode(textDC, TRANSPARENT);
-
-					HBITMAP nullBmp = CreateCompatibleBitmap(memDC, 1, 1);
-					HBITMAP oldBmp = (HBITMAP)SelectObject(textDC, nullBmp);
-
-					VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, m_hwnd, memDC, { m_clientWidth, m_clientHeight }, textDC);
 					PaintAll(context, rect);
-
-					SelectObject(textDC, oldBmp);
-					DeleteObject(nullBmp);
-					DeleteDC(textDC);
-
-					BitBlt(hdc, 0, 0, rect.right - rect.left, rect.bottom - rect.top, memDC, 0, 0, SRCCOPY);
+#if UBA_DEBUG
+					StringBuffer<32> buf;
+					buf.Appendf(TC("%llums"), m_lastPaintTimeMs);
+					context.SetFont(m_defaultFont);
+					context.SetTextColor(m_textColor);
+					context.Text(m_clientWidth - 50, m_clientHeight - 50, buf, nullptr);
+#endif
 				});
 			m_lastPaintTimeMs = TimeToMs(GetTime() - start);
 			break;
@@ -972,6 +831,7 @@ namespace uba
 			GetClientRect(m_hwnd, &r);
 			m_clientWidth = r.right;
 			m_clientHeight = r.bottom;
+			m_backend.Resize(m_clientWidth, m_clientHeight);
 			UpdateScrollbars(true);
 			break;
 		}
@@ -1245,8 +1105,9 @@ namespace uba
 					}
 
 					HitTestResult res;
-					VisualizerBackendGDI::PaintContextGDI context((VisualizerBackendGDI&)m_backend, NULL, NULL, { m_clientWidth, m_clientHeight });
-					HitTest(res, context, { -1, -1 });
+					PaintContext* context = m_backend.CreateContext(m_clientWidth, m_clientHeight);
+					HitTest(res, *context, { -1, -1 });
+					m_backend.DeleteContext(context);
 
 					m_scrollPosX = Min(Max(m_scrollPosX, float(m_clientWidth - m_contentWidth)), 0.0f);
 					m_scrollPosY = Min(0.0f, Max(m_scrollPosY, float(m_clientHeight - m_contentHeight)));
@@ -1439,8 +1300,7 @@ namespace uba
 			case Popup_DarkMode:
 			{
 				m_config.DarkMode = !m_config.DarkMode;
-				DirtyBitmaps(false);
-				InitBrushes();
+				DirtyBitmaps(true);
 				UpdateTheme();
 				Redraw(true);
 				break;
@@ -1673,8 +1533,9 @@ namespace uba
 		VisualizerWin* thisPtr;
 		if (Msg == WM_CREATE)
 		{
-			thisPtr = (VisualizerWin*)lParam;
-			SetWindowLongPtr(hWnd, GWLP_USERDATA, lParam);
+			LPCREATESTRUCT pcs = (LPCREATESTRUCT)lParam;
+			thisPtr = (VisualizerWin*)pcs->lpCreateParams;
+			SetWindowLongPtr(hWnd, GWLP_USERDATA, (LONG_PTR)thisPtr);
 			//EnableNonClientDpiScaling(hWnd);
 		}
 		else
