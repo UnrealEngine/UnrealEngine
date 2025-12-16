@@ -2,34 +2,33 @@
 
 #pragma once
 
-#include "PCGPoint.h"
+#include "Data/PCGBasePointData.h"
 #include "Math/Vector.h"
-
-class UPCGPointData;
 
 namespace PCGSpatialAlgo::AStar
 {
-struct FNode
+struct FPointDescription
 {
-	explicit FNode(const FPCGPoint* InPCGPoint, const int32 InPreviousNodeIndex, const double InLocalCost, const double InEstimatedGoalCost)
-		: PCGPoint(InPCGPoint)
-		, PreviousNodeIndex(InPreviousNodeIndex)
-		, LocalCost(InLocalCost)
-		, EstimatedGoalCost(InEstimatedGoalCost)
-	{}
+	FPCGPointInputRange SrcPointRange;
+	int32 PointIndexInRange = 0;
+	FVector CachedLocation;
+	
+	FPointDescription() = default;
+	FPointDescription(const FPCGPointInputRange& InSrcPointRange, int32 InPointIndexInRange):
+		SrcPointRange(InSrcPointRange),
+		PointIndexInRange(InPointIndexInRange),
+		CachedLocation(SrcPointRange.PointData->GetTransform(SrcPointRange.RangeStartIndex + PointIndexInRange).GetLocation()) {}
+	
 
-	const FPCGPoint* PCGPoint = nullptr;
-	/** The currently assigned parent node with the least cost. */
-	int32 PreviousNodeIndex = INDEX_NONE;
-	/** Concrete cost from start to this node. */
-	double LocalCost = 0.0;
-	/** Current total cost when heuristic is added to the local cost. */
-	double EstimatedGoalCost = 0.0;
+	const FVector& GetLocation() const
+	{
+		return CachedLocation;
+	}
 };
-
+	
 namespace Cost
 {
-	double CalculateCost_EuclideanDistance(const double PreviousNodeCost, const FPCGPoint* PreviousNodePoint, const double DistanceToPreviousNodeSquared, const FPCGPoint* CurrentPoint);
+	double CalculateCost_EuclideanDistance(const FPointDescription& PreviousNodePoint, const double DistanceToPreviousNodeSquared, const FPointDescription& CurrentPoint);
 }
 
 namespace Heuristic
@@ -51,30 +50,23 @@ struct FSearchSettings
 
 struct FSearchState
 {
-	static uint32 constexpr PreAllocNodeCount = 1024u;
-	/** Keep track of the point data for the octree search. */
-	const UPCGPointData* OriginatingPointData = nullptr;
+	FSearchState();
+	~FSearchState();
+	/** Keep track of the point data for the search. */
+	const UPCGBasePointData* OriginatingPointData = nullptr;
+	
+	/** Keep the goal point range to index them with FPointDescription */
+	FPCGPointInputRange GoalPoints{};
 	/** Cost function */
-	TFunction<double(const double /*PreviousNodeCost*/, const FPCGPoint* /*PreviousNodePoint*/, const double /*DistanceToPreviousNodeSquared*/, const FPCGPoint* /*CurrentPoint*/)> CostFunction = Cost::CalculateCost_EuclideanDistance;
+	TFunction<double(const FPointDescription& /*PreviousNodePoint*/, const double /*DistanceToPreviousNodeSquared*/, const FPointDescription& /*CurrentPoint*/)> CostFunction = Cost::CalculateCost_EuclideanDistance;
 	/** Heuristic function */
 	TFunction<double(const FVector& /*CurrentLocation*/, const FVector& /*GoalLocation*/)> HeuristicFunction = Heuristic::CalculateHeuristic_EuclideanDistance;
 
-	/** Storage of the current known node. Source of truth for the nodes, so it should not be resized after its initial reserve. */
-	TArray<FNode, TInlineAllocator<PreAllocNodeCount>> NodeList;
-	/** Used as a priority list of nodes, sorted by cost. */
-	TArray<int32, TInlineAllocator<PreAllocNodeCount>> OpenIndexList;
-	/** Nodes that are no longer viable. */
-	TArray<int32, TInlineAllocator<PreAllocNodeCount>> ClosedIndexList;
-	/** To track nodes to their corresponding points. */
-	TMap<const FPCGPoint*, int32> PointToNodeIndexMap;
+	struct FInternalSearchData;
+	TUniquePtr<FInternalSearchData> InternalSearchData;
 };
 
-namespace Helpers
-{
-	bool CompareNodes(const FNode& Node1, const FNode& Node2);
-	void BuildFinalPath(const FSearchState& SearchState, const FNode& FinalNode, bool bCopyOriginatingPoints, TArray<FPCGPoint>& OutPath);
-}
-
+	
 enum class ESearchResult
 {
 	Invalid = 0,
@@ -84,8 +76,8 @@ enum class ESearchResult
 };
 
 /** Initialize the search state for AStar. Must be called before ExecuteSearchIteration. */
-void Initialize(const FPCGPoint* const StartPoint, FSearchState& OutSearchState);
+void Initialize(const FPCGPointInputRange& StartPoint, const FPCGPointInputRange& GoalPoints, FSearchState& OutSearchState);
 
 /** Runs a single iteration of the A* algorithm. Intended to be called multiple times, whereupon it will return true when the algorithm is finished. */
-ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSearchState& SearchState, TConstArrayView<FPCGPoint> GoalPoints, TArray<FPCGPoint>& OutPath);
+ESearchResult ExecuteSearchIteration(const FSearchSettings& SearchSettings, FSearchState& SearchState, TArray<FPointDescription>& OutPath);
 }

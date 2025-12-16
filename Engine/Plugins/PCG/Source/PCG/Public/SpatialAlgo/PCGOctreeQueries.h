@@ -84,15 +84,16 @@ void UPCGOctreeQueries::ForEachPointInsideSphere(const UPCGBasePointData* InPoin
 	// To support previous callback
 	const UPCGPointData* PointData = Cast<UPCGPointData>(InPointData);
 	const TArray<FPCGPoint>* Points = PointData ? &PointData->GetPoints() : nullptr;
+	const FPCGPointTransform::ConstValueRange TransformValueRange = InPointData->GetConstTransformValueRange();
 		
-	InPointData->GetPointOctree().FindElementsWithBoundsTest(SearchBounds, [InPointData, Points, &InCenter, SquaredRadius, Callback = std::move(Callback)](const PCGPointOctree::FPointRef& PointRef)
+	InPointData->GetPointOctree().FindElementsWithBoundsTest(SearchBounds, [InPointData, Points, &TransformValueRange, &InCenter, SquaredRadius, Callback = std::move(Callback)](const PCGPointOctree::FPointRef& PointRef)
 	{
 		if (!InPointData->IsValidRef(PointRef))
 		{
 			return;
 		}
 
-		const double SquaredDistance = FVector::DistSquared(InCenter, Points ? (*Points)[PointRef.Index].Transform.GetLocation() : InPointData->GetTransform(PointRef.Index).GetLocation());
+		const double SquaredDistance = FVector::DistSquared(InCenter, TransformValueRange[PointRef.Index].GetLocation());
 		if (SquaredDistance <= SquaredRadius)
 		{
 			if constexpr (std::is_invocable_v<Func, const FPCGPoint&, double>)

@@ -137,9 +137,10 @@ namespace PCGPathfindingElement
 	struct FExecutionState
 	{
 		/** The starting points of the paths to search. One search iteration will happen for each starting point. */
-		TArray<FPCGPoint> StartPoints;
+		FPCGPointInputRange StartPoints;
 		/** The goal points of the paths to search for. If more than one goal exists, the heuristic will be ignored. */
-		TArray<FPCGPoint> GoalPoints;
+		FPCGPointInputRange GoalPoints;
+
 		/** The total number of paths to find. */
 		int32 IterationCount = 0;
 		PCGSpatialAlgo::AStar::FSearchSettings Settings;
@@ -151,6 +152,12 @@ namespace PCGPathfindingElement
 		int32 PathIterationIndex = 0;
 		/** To compare against PathIterationIndex to know if the iteration has changed, for re-initialization of the search. */
 		int32 LastPathIterationIndex = INDEX_NONE;
+
+		/** The starting points for the current iteration. needs to stay alive until the end of iteration */
+		FPCGPointInputRange StartPoints;
+		/** The goal points for the current iteration. needs to stay alive until the end of iteration */
+		FPCGPointInputRange GoalPoints;
+
 		PCGSpatialAlgo::AStar::FSearchState SearchState;
 	};
 }
@@ -163,4 +170,7 @@ public:
 protected:
 	virtual bool PrepareDataInternal(FPCGContext* InContext) const override;
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const { return true; }
+
 };

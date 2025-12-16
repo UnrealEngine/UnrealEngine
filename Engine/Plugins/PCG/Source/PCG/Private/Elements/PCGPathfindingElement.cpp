@@ -5,12 +5,12 @@
 #include "PCGContext.h"
 #include "PCGComponent.h"
 #include "PCGParamData.h"
-#include "Data/PCGPointData.h"
+#include "Data/PCGBasePointData.h"
 #include "Data/PCGSplineData.h"
 #include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
-#include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
+#include "Metadata/Accessors/PCGCustomAccessor.h"
 #include "SpatialAlgo/PCGAStar.h"
 
 #include "Components/SplineComponent.h"
@@ -33,8 +33,9 @@ namespace PCGPathfindingElement
 
 	namespace Helpers
 	{
-		TArray<FSplinePoint> ConvertPathToSplinePoints(const TArrayView<const FPCGPoint> Path, const EPCGPathfindingSplineMode SplineMode)
+		TArray<FSplinePoint> ConvertPathToSplinePoints(const PCGSpatialAlgo::AStar::FSearchState& SearchState, const TArrayView<PCGSpatialAlgo::AStar::FPointDescription> Path, const EPCGPathfindingSplineMode SplineMode)
 		{
+			using namespace PCGSpatialAlgo::AStar;
 			ESplinePointType::Type SplineCurveMode = ESplinePointType::Type::Constant;
 			switch (SplineMode)
 			{
@@ -51,11 +52,11 @@ namespace PCGPathfindingElement
 			SplinePoints.Reserve(Path.Num());
 
 			int Index = 0;
-			Algo::Transform(Path, SplinePoints, [&Index, SplineCurveMode](const FPCGPoint& Point)
+			Algo::Transform(Path, SplinePoints, [&SearchState, &Index, SplineCurveMode](const FPointDescription& Point)
 			{
 				return FSplinePoint(
 						Index++, // Spline points must be indexed in ascending order
-						Point.Transform.GetLocation(),
+						Point.GetLocation(),
 						FVector::ZeroVector,
 						FVector::ZeroVector,
 						FRotator::ZeroRotator,
@@ -165,7 +166,7 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 		return true;
 	}
 
-	const EPCGTimeSliceInitResult ExecResult = Context->InitializePerExecutionState([&PointInputs, &FilterActorInputData, Settings](const ContextType* SlicedContext, ExecStateType& OutState)
+	const EPCGTimeSliceInitResult ExecResult = Context->InitializePerExecutionState([&Context = InContext, &PointInputs, &FilterActorInputData, Settings](ContextType* SlicedContext, ExecStateType& OutState)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGClusterElement::PrepareData::InitializePerExecutionState);
 
@@ -204,57 +205,97 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 			return LocationsInputData[0].Data;
 		};
 
-		auto PopulateArray = [SlicedContext](const UPCGData* Data, const FPCGAttributePropertyInputSelector& InSelector, TArray<FPCGPoint>& OutPointArray)
+		bool bShouldCopyAllAttributesFromStartAndGoal = Settings->bCopyOriginatingPoints || Settings->CostFunctionMode==EPCGPathfindingCostFunctionMode::CostMultiplier || Settings->CostFunctionMode==EPCGPathfindingCostFunctionMode::FitnessScore;
+		auto PopulateArray = [&Context, SlicedContext, bShouldCopyAllAttributesFromStartAndGoal](const UPCGData* Data, const FPCGAttributePropertyInputSelector& InSelector) -> FPCGPointInputRange
 		{
 			const FPCGAttributePropertyInputSelector Selector = InSelector.CopyAndFixLast(Data);
+
+			bool AccessorIsPosition = (Selector.GetSelection() == EPCGAttributePropertySelection::Property && Selector.GetPointProperty() == EPCGPointProperties::Position);
+			const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(Data);
+
+			// Simple case, reuse the original PointData.
+			if (PointData && AccessorIsPosition)
+			{
+				return FPCGPointInputRange{PointData, 0, PointData->GetNumPoints()};
+			}
+
 			const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Data, Selector);
 			const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Data, Selector);
+		
 			if (!Accessor || !Keys)
 			{
 				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, SlicedContext);
-				return;
+				return {};
 			}
 
-			if (const UPCGPointData* PointData = Cast<UPCGPointData>(Data))
+			UPCGBasePointData* OutPointData = nullptr; 
+			if (PointData)
 			{
-				OutPointArray = PointData->GetPointsCopy();
+				if (!PointData->IsEmpty())
+				{
+					OutPointData = FPCGContext::NewPointData_AnyThread(Context);
+					UPCGBasePointData::SetPoints(PointData, OutPointData, /* InDataIndices=*/{}, /* bCopyAll=*/true);
+				}
+			}
+			else if (Keys->GetNum() > 0)
+			{
+				OutPointData = FPCGContext::NewPointData_AnyThread(Context);
+				OutPointData->SetNumPoints(Keys->GetNum());
+			}
+
+			if (OutPointData == nullptr)
+			{
+				return {};
+			}
+				
+			SlicedContext->TrackObject(OutPointData);
+			if (bShouldCopyAllAttributesFromStartAndGoal && PointData)
+			{
+				// We will want to copy properties from Start/Goal into final result, so it should follow.
+				OutPointData->AllocateProperties(PointData->GetAllocatedProperties()|EPCGPointNativeProperties::Transform|EPCGPointNativeProperties::Seed);
+				FPCGInitializeFromDataParams InitParams(PointData);
+				InitParams.bInheritSpatialData = false;
+				OutPointData->InitializeFromDataWithParams(InitParams);
 			}
 			else
 			{
-				OutPointArray.SetNum(Keys->GetNum());
-			}
-
-			// For Points with $Position as the selection, nothing is needed. For all other conditions, set the position based on the selected attribute/property.
-			if (OutPointArray.IsEmpty() || (Selector.GetSelection() == EPCGAttributePropertySelection::Property && Selector.GetPointProperty() != EPCGPointProperties::Position))
-			{
-				return;
+				OutPointData->AllocateProperties(EPCGPointNativeProperties::Transform|EPCGPointNativeProperties::Seed);
 			}
 
 			TArray<FVector> Locations;
 			Locations.SetNumUninitialized(Keys->GetNum());
 			Accessor->GetRange(TArrayView<FVector>(Locations), 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 
-			check(Locations.Num() == OutPointArray.Num());
-			for (int i = 0; i < OutPointArray.Num(); ++i)
+			check(Locations.Num() == OutPointData->GetNumPoints());
+			TPCGValueRange<FTransform> TransformRange = OutPointData->GetTransformValueRange();
+			TPCGValueRange<int32> SeedRange = OutPointData->GetSeedValueRange();
+			for (int i = 0; i < OutPointData->GetNumPoints(); ++i)
 			{
-				OutPointArray[i].Transform.SetLocation(Locations[i]);
-				OutPointArray[i].Seed = PCGHelpers::ComputeSeedFromPosition(Locations[i]);
+				TransformRange[i] = FTransform{Locations[i]};
+				SeedRange[i] = PCGHelpers::ComputeSeedFromPosition(Locations[i]);
 			}
+			
+			return FPCGPointInputRange{OutPointData, 0, OutPointData->GetNumPoints()};
 		};
 
 		if (Settings->bStartLocationsAsInput)
 		{
 			if (const UPCGData* Data = GetLocationsFromInput(PCGPathfindingElement::Constants::StartLocationsInputPinLabel))
 			{
-				PopulateArray(Data, Settings->StartLocationAttribute, OutState.StartPoints);
+				OutState.StartPoints = PopulateArray(Data, Settings->StartLocationAttribute);
 			}
 		}
 		else
 		{
-			OutState.StartPoints = {FPCGPoint(FTransform(Settings->Start), /*InDensity=*/1, PCGHelpers::ComputeSeedFromPosition(Settings->Start))};
+			UPCGBasePointData* StartPoints = FPCGContext::NewPointData_AnyThread(Context);
+			SlicedContext->TrackObject(StartPoints);
+			StartPoints->SetNumPoints(1);
+			StartPoints->SetTransform(FTransform(Settings->Start));
+			OutState.StartPoints = FPCGPointInputRange{StartPoints, 0, StartPoints->GetNumPoints()};
+			
 		}
 
-		if (OutState.StartPoints.IsEmpty())
+		if (!OutState.StartPoints.PointData || OutState.StartPoints.RangeSize == 0)
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
@@ -263,28 +304,32 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 		{
 			if (const UPCGData* Data = GetLocationsFromInput(PCGPathfindingElement::Constants::GoalLocationsInputPinLabel))
 			{
-				PopulateArray(Data, Settings->GoalLocationAttribute, OutState.GoalPoints);
+				OutState.GoalPoints = PopulateArray(Data, Settings->GoalLocationAttribute);
 			}
 		}
 		else
 		{
-			OutState.GoalPoints = {FPCGPoint(FTransform(Settings->Goal), /*InDensity=*/1, PCGHelpers::ComputeSeedFromPosition(Settings->Goal))};
+			UPCGBasePointData* GoalPoints = FPCGContext::NewPointData_AnyThread(Context);
+			SlicedContext->TrackObject(GoalPoints);
+			GoalPoints->SetNumPoints(1);
+			GoalPoints->SetTransform(FTransform(Settings->Goal));
+			OutState.GoalPoints = FPCGPointInputRange{GoalPoints, 0, GoalPoints->GetNumPoints()};
 		}
 
-		if (OutState.GoalPoints.IsEmpty())
+		if (!OutState.GoalPoints.PointData || OutState.GoalPoints.RangeSize == 0)
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
 
 		OutState.IterationCount = Settings->GoalMappingMode == EPCGPathfindingGoalMappingMode::EachStartToEachGoal
-			? OutState.StartPoints.Num() * OutState.GoalPoints.Num()
-			: OutState.StartPoints.Num();
+			? OutState.StartPoints.RangeSize * OutState.GoalPoints.RangeSize
+			: OutState.StartPoints.RangeSize;
 
 		// Validate that if in N:N -> Start:Goal mode, the inputs are the correct cardinality. All other cases were validated in PrepareData and are acceptable.
-		if (Settings->GoalMappingMode == EPCGPathfindingGoalMappingMode::EachStartToPairwiseGoal && OutState.StartPoints.Num() != OutState.GoalPoints.Num())
+		if (Settings->GoalMappingMode == EPCGPathfindingGoalMappingMode::EachStartToPairwiseGoal && OutState.StartPoints.RangeSize != OutState.GoalPoints.RangeSize)
 		{
 			PCGLog::LogErrorOnGraph(FText::Format(
-		LOCTEXT("EachStartToPairwiseGoalInvalidMapping", "For 'Each Start To Pairwise Goal' pathfinding mode, there must be a one-to-one mapping between start locations and goal locations. The current input was {0}:{1} Start->Goal locations."), OutState.StartPoints.Num(), OutState.GoalPoints.Num()), SlicedContext);
+				LOCTEXT("EachStartToPairwiseGoalInvalidMapping", "For 'Each Start To Pairwise Goal' pathfinding mode, there must be a one-to-one mapping between start locations and goal locations. The current input was {0}:{1} Start->Goal locations."), OutState.StartPoints.RangeSize, OutState.GoalPoints.RangeSize), SlicedContext);
 			return EPCGTimeSliceInitResult::AbortExecution;
 		}
 
@@ -300,7 +345,7 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGClusterElement::PrepareData::InitializePerIterationStates);
 
-		const UPCGPointData* PointData = Cast<UPCGPointData>(PointInputs[IterationIndex].Data);
+		const UPCGBasePointData* PointData = Cast<UPCGBasePointData>(PointInputs[IterationIndex].Data);
 		if (!PointData || PointData->IsEmpty())
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
@@ -313,10 +358,11 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 
 		if (Settings->CostFunctionMode != EPCGPathfindingCostFunctionMode::Distance)
 		{
+			//@todo_pcg The accessor will only work for PointData (It will not work on goal or start point data), we need to fix this without affecting the perf (i.e.: constructing an accessor every time we check the cost)
 			const FPCGAttributePropertyInputSelector Selector = Settings->CostAttribute.CopyAndFixLast(PointData);
 			CostAccessor = MakeShareable(PCGAttributeAccessorHelpers::CreateConstAccessor(PointData, Selector).Release());
 
-			FPCGAttributeAccessorKeysPoints Keys(PointData->GetPoints());
+			FPCGPointTransform::ConstValueRange Keys = PointData->GetConstTransformValueRange();
 
 			if (!CostAccessor)
 			{
@@ -336,7 +382,7 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 			const UPCGData* FilterActorsData = !FilterActorInputData.IsEmpty() ? FilterActorInputData[IterationIndex % FilterActorInputData.Num()].Data : nullptr;
 
 			// Accept only point or param data
-			if (FilterActorsData && !FilterActorsData->IsA<UPCGPointData>() && !FilterActorsData->IsA<UPCGParamData>())
+			if (FilterActorsData && !FilterActorsData->IsA<UPCGBasePointData>() && !FilterActorsData->IsA<UPCGParamData>())
 			{
 				PCGLog::InputOutput::LogTypedDataNotFoundWarning(EPCGDataType::PointOrParam, PCGWorldRayHitConstants::FilterActorPinLabel, Context);
 				return EPCGTimeSliceInitResult::NoOperation;
@@ -381,38 +427,38 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 			{
 				const double MaxFitnessPenaltyFactor = FMath::Max(Settings->MaximumFitnessPenaltyFactor, 1.0);
 
-				OutState.SearchState.CostFunction = [FitnessAccessor = CostAccessor, MaxFitnessPenaltyFactor, PathTraceTest = MoveTemp(LineTraceTest)](const double PreviousNodeCost, const FPCGPoint* PreviousNodePoint, const double DistanceToCurrentSquared, const FPCGPoint* CurrentNodePoint)
+				OutState.SearchState.CostFunction = [&SearchState = OutState.SearchState, FitnessAccessor = CostAccessor, MaxFitnessPenaltyFactor, PathTraceTest = MoveTemp(LineTraceTest)](const PCGSpatialAlgo::AStar::FPointDescription& PreviousNodePoint, const double DistanceToCurrentSquared, const PCGSpatialAlgo::AStar::FPointDescription& CurrentNodePoint)
 				{
-					if (!PathTraceTest(PreviousNodePoint->Transform.GetLocation(), CurrentNodePoint->Transform.GetLocation()))
+					if (!PathTraceTest(PreviousNodePoint.GetLocation(), CurrentNodePoint.GetLocation()))
 					{
 						return std::numeric_limits<double>::max();
 					}
 
 					double FitnessScore = 1.0;
-					FPCGAttributeAccessorKeysPoints Key(*CurrentNodePoint);
+					FPCGAttributeAccessorKeysPointIndices Key(CurrentNodePoint.SrcPointRange.PointData);
 
-					FitnessAccessor->Get(FitnessScore, Key, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
+					FitnessAccessor->Get(FitnessScore, CurrentNodePoint.SrcPointRange.RangeStartIndex + CurrentNodePoint.PointIndexInRange, Key, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 					FitnessScore = FMath::Clamp(FitnessScore, 0.0, 1.0);
 
-					return PreviousNodeCost + (1.0 - FitnessScore) * MaxFitnessPenaltyFactor * FMath::Sqrt(DistanceToCurrentSquared);
+					return (1.0 - FitnessScore) * MaxFitnessPenaltyFactor * FMath::Sqrt(DistanceToCurrentSquared);
 				};
 			}
 			else if (Settings->CostFunctionMode == EPCGPathfindingCostFunctionMode::CostMultiplier)
 			{
-				OutState.SearchState.CostFunction = [MultiplierAccessor = CostAccessor, PathTraceTest = MoveTemp(LineTraceTest)](const double PreviousNodeCost, const FPCGPoint* PreviousNodePoint, const double DistanceToCurrentSquared, const FPCGPoint* CurrentNodePoint)
+				OutState.SearchState.CostFunction = [&SearchState = OutState.SearchState, MultiplierAccessor = CostAccessor, PathTraceTest = MoveTemp(LineTraceTest)](const PCGSpatialAlgo::AStar::FPointDescription& PreviousNodePoint, const double DistanceToCurrentSquared, const PCGSpatialAlgo::AStar::FPointDescription& CurrentNodePoint)
 				{
-					if (!PathTraceTest(PreviousNodePoint->Transform.GetLocation(), CurrentNodePoint->Transform.GetLocation()))
+					if (!PathTraceTest(PreviousNodePoint.GetLocation(), CurrentNodePoint.GetLocation()))
 					{
 						return std::numeric_limits<double>::max();
 					}
 
 					double Multiplier = 1.0;
-					const FPCGAttributeAccessorKeysPoints Key(*CurrentNodePoint);
+					FPCGAttributeAccessorKeysPointIndices Key(CurrentNodePoint.SrcPointRange.PointData);
 
-					MultiplierAccessor->Get(Multiplier, Key, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
+					MultiplierAccessor->Get(Multiplier, CurrentNodePoint.SrcPointRange.RangeStartIndex + CurrentNodePoint.PointIndexInRange, Key, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 					Multiplier = FMath::Max(Multiplier, 1.0);
 
-					return PreviousNodeCost + Multiplier * FMath::Sqrt(DistanceToCurrentSquared);
+					return Multiplier * FMath::Sqrt(DistanceToCurrentSquared);
 				};
 			}
 			else
@@ -423,15 +469,15 @@ bool FPCGPathfindingElement::PrepareDataInternal(FPCGContext* InContext) const
 		else if (Settings->bUsePathTraces)
 		{
 			// Use distance but with line trace
-			OutState.SearchState.CostFunction = [PathTraceTest = MoveTemp(LineTraceTest)](const double PreviousNodeCost, const FPCGPoint* PreviousNodePoint, const double DistanceToCurrentSquared, const FPCGPoint* CurrentNodePoint)
+			OutState.SearchState.CostFunction = [&SearchState = OutState.SearchState, PathTraceTest = MoveTemp(LineTraceTest)](const PCGSpatialAlgo::AStar::FPointDescription& PreviousNodePoint, const double DistanceToCurrentSquared, const PCGSpatialAlgo::AStar::FPointDescription& CurrentNodePoint)
 			{
-				if (!PathTraceTest(PreviousNodePoint->Transform.GetLocation(), CurrentNodePoint->Transform.GetLocation()))
+				if (!PathTraceTest(PreviousNodePoint.GetLocation(), CurrentNodePoint.GetLocation()))
 				{
 					return std::numeric_limits<double>::max();
 				}
 				else
 				{
-					return PCGSpatialAlgo::AStar::Cost::CalculateCost_EuclideanDistance(PreviousNodeCost, PreviousNodePoint, DistanceToCurrentSquared, CurrentNodePoint);
+					return PCGSpatialAlgo::AStar::Cost::CalculateCost_EuclideanDistance(PreviousNodePoint, DistanceToCurrentSquared, CurrentNodePoint);
 				}
 			};
 		}
@@ -469,36 +515,39 @@ bool FPCGPathfindingElement::ExecuteInternal(FPCGContext* InContext) const
 		while (IterationState.PathIterationIndex < ExecutionState.IterationCount)
 		{
 			using PCGSpatialAlgo::AStar::ESearchResult;
-			TArray<FPCGPoint> FinalPath;
+			TArray<PCGSpatialAlgo::AStar::FPointDescription> FinalPath;
 
 			// Initialize the next iteration.
 			if (IterationState.PathIterationIndex != IterationState.LastPathIterationIndex)
 			{
 				// Per start, per goal. GoalPoints was validated as not empty (0) in PrepareData.
 				const int32 StartPointIndex = bCartesianMapping
-					? IterationState.PathIterationIndex / ExecutionState.GoalPoints.Num()
+					? IterationState.PathIterationIndex / ExecutionState.GoalPoints.RangeSize
 					: IterationState.PathIterationIndex;
-				PCGSpatialAlgo::AStar::Initialize(&ExecutionState.StartPoints[StartPointIndex], IterationState.SearchState);
+				IterationState.StartPoints = FPCGPointInputRange{ExecutionState.StartPoints.PointData, ExecutionState.StartPoints.RangeStartIndex + StartPointIndex, 1};
+
+
+				if (Settings->GoalMappingMode == EPCGPathfindingGoalMappingMode::EachStartToNearestGoal)
+				{
+					IterationState.GoalPoints = ExecutionState.GoalPoints;
+				}
+				else // Other mapping modes will do a one-to-one comparison of a single start and single goal.
+				{
+					const int32 GoalPointIndex = bCartesianMapping
+						? IterationState.PathIterationIndex % ExecutionState.GoalPoints.RangeSize
+						: IterationState.PathIterationIndex;
+					IterationState.GoalPoints = FPCGPointInputRange{ExecutionState.GoalPoints.PointData, ExecutionState.GoalPoints.RangeStartIndex + GoalPointIndex, 1};
+				}
+
+				PCGSpatialAlgo::AStar::Initialize(IterationState.StartPoints,IterationState.GoalPoints, IterationState.SearchState);
 				IterationState.LastPathIterationIndex = IterationState.PathIterationIndex;
 			}
 
-			TConstArrayView<FPCGPoint> GoalPointsView;
-			if (Settings->GoalMappingMode == EPCGPathfindingGoalMappingMode::EachStartToNearestGoal)
-			{
-				GoalPointsView = MakeConstArrayView<FPCGPoint>(ExecutionState.GoalPoints.GetData(), ExecutionState.GoalPoints.Num());
-			}
-			else // Other mapping modes will do a one-to-one comparison of a single start and single goal.
-			{
-				const int32 GoalPointIndex = bCartesianMapping
-					? IterationState.PathIterationIndex % ExecutionState.GoalPoints.Num()
-					: IterationState.PathIterationIndex;
-				GoalPointsView = MakeConstArrayView<FPCGPoint>(ExecutionState.GoalPoints.GetData() + GoalPointIndex, /*Size=*/1);
-			}
 
 			ESearchResult SearchResult;
 			do
 			{
-				SearchResult = ExecuteSearchIteration(ExecutionState.Settings, IterationState.SearchState, GoalPointsView, FinalPath);
+				SearchResult = ExecuteSearchIteration(ExecutionState.Settings, IterationState.SearchState, FinalPath);
 
 				if (SearchResult == ESearchResult::Processing && Context->ShouldStop())
 				{
@@ -525,20 +574,35 @@ bool FPCGPathfindingElement::ExecuteInternal(FPCGContext* InContext) const
 			// Output the path as either a spline or points.
 			if (Settings->bOutputAsSpline)
 			{
-				const TArray<FSplinePoint> SplinePoints = PCGPathfindingElement::Helpers::ConvertPathToSplinePoints(FinalPath, Settings->SplineMode);
+				const TArray<FSplinePoint> SplinePoints = PCGPathfindingElement::Helpers::ConvertPathToSplinePoints(IterationState.SearchState, FinalPath, Settings->SplineMode);
 				UPCGSplineData* SplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 				SplineData->Initialize(SplinePoints, /*bInClosedLoop=*/false, FTransform::Identity);
 				OutputData.Data = SplineData;
 			}
 			else
 			{
-				UPCGPointData* OutputPointData = FPCGContext::NewObject_AnyThread<UPCGPointData>(Context);
+				UPCGBasePointData* OutputPointData = FPCGContext::NewPointData_AnyThread(Context);
 				if (ExecutionState.Settings.bCopyOriginatingPoints)
 				{
-					OutputPointData->InitializeFromData(IterationState.SearchState.OriginatingPointData);
+					FPCGInitializeFromDataParams InitParams(IterationState.SearchState.OriginatingPointData);
+					InitParams.bInheritSpatialData = false;
+					OutputPointData->InitializeFromDataWithParams(InitParams);
+
+					InitParams.Source = IterationState.SearchState.GoalPoints.PointData;
+					OutputPointData->InitializeFromDataWithParams(InitParams);
+
+					InitParams.Source = IterationState.StartPoints.PointData;
+					OutputPointData->InitializeFromDataWithParams(InitParams);
 				}
 
-				OutputPointData->GetMutablePoints() = std::move(FinalPath);
+				OutputPointData->SetNumPoints(FinalPath.Num());
+				const EPCGPointNativeProperties PropertiesToCopy = ExecutionState.Settings.bCopyOriginatingPoints ? EPCGPointNativeProperties::All : EPCGPointNativeProperties::AllProperties;
+				for (int i = 0; i < FinalPath.Num(); i++)
+				{
+					const PCGSpatialAlgo::AStar::FPointDescription& Point = FinalPath[i];
+					Point.SrcPointRange.PointData->CopyPropertiesTo(OutputPointData, Point.SrcPointRange.RangeStartIndex + Point.PointIndexInRange, i, 1, PropertiesToCopy);
+				}
+
 				OutputData.Data = OutputPointData;
 			}
 

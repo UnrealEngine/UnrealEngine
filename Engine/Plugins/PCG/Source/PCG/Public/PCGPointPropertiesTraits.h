@@ -20,6 +20,7 @@ enum class EPCGPointNativeProperties : uint32
 	Seed = 1 << 6,
 	MetadataEntry = 1 << 7,
 	All = Transform | Density | BoundsMin | BoundsMax | Color | Steepness | Seed | MetadataEntry,
+	AllProperties = All & (~MetadataEntry),
 };
 ENUM_CLASS_FLAGS(EPCGPointNativeProperties);
 
