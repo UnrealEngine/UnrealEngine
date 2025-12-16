@@ -1,5 +1,5 @@
-import { DirectionalHint, Dropdown, IconButton, IDropdownOption, ISelectableOption, Label, Stack, TooltipHost } from "@fluentui/react";
-import { GetBuildHealthFilterResponse } from "horde/backend/Api";
+import { DirectionalHint, IconButton, IDropdownOption, ISelectableOption, Label, Stack, TooltipHost } from "@fluentui/react";
+import { GetBuildHealthFilterResponse, GetThinUserInfoResponse } from "horde/backend/Api";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { BuildHealthOptionsController } from "./BuildHealthOptionsController";
 import { useState } from "react";
@@ -7,6 +7,8 @@ import { observer } from "mobx-react-lite";
 import { BuildHealthFilterModal, BuildHealthFilterModalProps } from "./BuildHealthFilterModal";
 import { parseBuildHealthQueryParams, upgradeBuildHealthQueryParams, loadBuildHealthOptionsFromParams, toNavigationQuery } from "./BuildHealthOptions";
 import { getHordeStyling } from "horde/styles/Styles";
+import { SearchableDropdown } from "./SearchableDropdown";
+import { getDateTimeString } from "./stepoutcome/StepOutcomeUtilities";
 
 // #region -- Helper Functions --
 
@@ -49,6 +51,9 @@ export class EditableBuildHealthFilter {
     /// The name of the filter.
     filterName: string;
 
+    /// The description of the filter.
+    filterDescription?: string;
+
     /// The query of the filter. If null, there is no prior state (new filter).
     oldFilterQuery: string;
 
@@ -59,7 +64,7 @@ export class EditableBuildHealthFilter {
     lastUpdated: Date | null;
 
     /// The filter owner. If null, there is no prior state (new filter).
-    filterOwner: string | null;
+    filterOwner: GetThinUserInfoResponse | null;
 
     /// The old query, in human readable form. If null, there is no prior state (new filter).
     oldHumanReadableQuery: string | null;
@@ -67,15 +72,16 @@ export class EditableBuildHealthFilter {
     /// The new query, in human readable form.
     newHumanReadableQuery: string;
 
-    private constructor(filterName: string, filterQuery: string, newFilterQuery: string, oldHumanReadableQuery: string | null, newHumanReadableQuery: string, filterId: string | null, filterProject: string, ownerId: string | null, lastUpdated: Date | string | null) {
+    private constructor(filterName: string, filterQuery: string, newFilterQuery: string, oldHumanReadableQuery: string | null, newHumanReadableQuery: string, filterId: string | null, filterProject: string, owner: GetThinUserInfoResponse | null, lastUpdated: Date | string | null, filterDescription?: string) {
         this.filterName = filterName;
+        this.filterDescription = filterDescription;
         this.oldFilterQuery = filterQuery;
         this.newFilterQuery = newFilterQuery;
         this.filterId = filterId;
         this.oldHumanReadableQuery = oldHumanReadableQuery;
         this.newHumanReadableQuery = newHumanReadableQuery;
         this.filterProjectId = filterProject;
-        this.filterOwner = ownerId;
+        this.filterOwner = owner;
         this.lastUpdated = lastUpdated === null ? null : new Date(lastUpdated);
     }
 
@@ -88,7 +94,7 @@ export class EditableBuildHealthFilter {
      * @returns The editable form of the existing filter.
      */
     static produceFromExisting(existingFilter: GetBuildHealthFilterResponse, newFilterQuery: string, oldHumanReadableQuery: string, newHumanReadableQuery: string): EditableBuildHealthFilter {
-        return new EditableBuildHealthFilter(existingFilter.filterName, existingFilter.filterQuery, newFilterQuery, oldHumanReadableQuery, newHumanReadableQuery, existingFilter.id, existingFilter.filterProject, existingFilter.owner, existingFilter.updateTimeUtc);
+        return new EditableBuildHealthFilter(existingFilter.filterName, existingFilter.filterQuery, newFilterQuery, oldHumanReadableQuery, newHumanReadableQuery, existingFilter.id, existingFilter.filterProject, existingFilter.owner, existingFilter.updateTimeUtc, existingFilter.filterDescription);
     }
 
     /**
@@ -111,7 +117,6 @@ type BuildHealthFilterOptionData = {
     id: string,
     text: string,
     query: string,
-    owner?: string,
     underylingObject: GetBuildHealthFilterResponse | undefined
 }
 
@@ -123,6 +128,32 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
     let selectedFilterId = buildHealthOptions.getBuildHealthFilterId();
     let selectedFilter: GetBuildHealthFilterResponse | null = null;
     let selectedProject: string | null = buildHealthOptions.getCurrentProject();
+
+    let generateToolTip = (castedOption: IDropdownOption<BuildHealthFilterOptionData>): JSX.Element | undefined => {
+        if (!castedOption.data || castedOption.data.underylingObject === undefined) {
+            return handler.hasBuildHealthFilterWriteAccess ? (
+                <div>
+                    Select to make a new filter.
+                </div>
+            ) : undefined;
+        }
+
+        const owner = castedOption.data.underylingObject.owner?.name ?? "N/A";
+        const description = castedOption.data.underylingObject.filterDescription ?? "N/A";
+        const lastUpdated = getDateTimeString(new Date(castedOption.data.underylingObject.updateTimeUtc));
+
+        return (
+            <div>
+                <b>Owner</b>: {owner}
+                <br />
+                <b>Description</b>: {description}
+                <br />
+                <b>Last Updated</b>: {lastUpdated}
+                <br />
+            </div>
+        );
+    };
+
     if (selectedProject === null) {
         return (null);
     }
@@ -132,10 +163,12 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
         return (null)
     }
 
+    buildHealthFilters.sort((a, b) => a.filterName.localeCompare(b.filterName));
+
     const doptions: IDropdownOption<BuildHealthFilterOptionData>[] = [];
     doptions.push({
         key: "empty",
-        text: "(New)",
+        text: handler.hasBuildHealthFilterWriteAccess ? "(New)" : "Select a Filter",
         data: undefined
     });
 
@@ -164,12 +197,12 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
     return (
         <Stack>
             <TooltipHost
-                content="Saved filters for the selected project."
+                content="Saved filters for the selected project. Write access required to create new filters."
                 calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
                 <Label>Project Filters</Label>
             </TooltipHost>
             <Stack horizontal tokens={{ childrenGap: 8 }}>
-                <Dropdown
+                <SearchableDropdown
                     options={doptions}
                     styles={{ dropdown: { width: 300 } }}
                     selectedKey={computedSelectedKey}
@@ -188,7 +221,7 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
                         }
 
                         return (
-                            <TooltipHost content={"Last Updated: " + (castedOption.data?.underylingObject !== undefined ? castedOption.data?.underylingObject?.updateTimeUtc : "N/A")}
+                            <TooltipHost content={generateToolTip(castedOption)}
                                 calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
                                 <div
                                     style={{
@@ -216,7 +249,7 @@ const ProjectFilterDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, b
                         buildHealthOptions.setBuildHealthFilterId(option.data!.underylingObject!.id);
                         requestFilterApplication(query, buildHealthOptions, handler);
                     }}>
-                </Dropdown>
+                </SearchableDropdown>
                 {/* Only show the button if the user has write access for Build Health Filters. */}
                 {
                     handler.hasBuildHealthFilterWriteAccess

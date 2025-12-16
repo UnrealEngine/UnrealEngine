@@ -5430,6 +5430,9 @@ export type AddBuildHealthFiltersRequest = {
 	/// The filter name.
 	filterName: string;
 
+	/// The filter description.
+	filterDescription?: string;
+
 	/// The filter query.
 	filterQuery: string;
 }
@@ -5440,6 +5443,9 @@ export type AddBuildHealthFiltersRequest = {
 export type UpdateBuildHealthFiltersRequest = {
 	/// The filter name.
 	filterName: string;
+
+	/// The filter description.
+	filterDescription?: string;
 
 	/// The filter query.
 	filterQuery: string;
@@ -5457,13 +5463,16 @@ export type GetBuildHealthFilterResponse = {
 	id: string;
 
 	/// The owner of the filter.
-	owner: string;
+	owner: GetThinUserInfoResponse;
 
 	/// The project the filter belongs to.
 	filterProject: string;
 
 	/// The name of the filter.
 	filterName: string;
+
+	/// The filter description.
+	filterDescription?: string;
 
 	/// The query of the filter.
 	filterQuery: string;

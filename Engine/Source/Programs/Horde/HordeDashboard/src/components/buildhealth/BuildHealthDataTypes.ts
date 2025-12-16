@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import { mergeStyleSets } from "@fluentui/react";
 import { GetLabelStateResponse, GetStepResponse, GetTemplateRefResponse } from "horde/backend/Api";
 
 export const QUERY_SCHEMA_PARAM_NAME: string = "query_schema";
@@ -24,6 +25,25 @@ export const LABELS_URL_PARAM_ALL_LABELS: string = "labels_AllKnownValues";
 export const STEPS_URL_PARAM_ALL_STEPS: string = "stepNames_AllKnownValues";
 export const STATES_URL_PARAM_ALL_STATES: string = "stateNames_AllKnownValues";
 export const JOB_START_URL_PARAM_ALL_NAMES: string = "jobStart_akv";
+
+// #region -- Styles --
+
+export const dropdownNavigationButtons = mergeStyleSets({
+    base: {
+        marginLeft: 4,
+        padding: "2px 6px",
+        fontSize: 12,
+        cursor: "pointer",
+    }
+});
+
+export const dropdownOptions = mergeStyleSets({
+    base: {
+        padding: "4px 8px",
+    }
+});
+
+// #endregion -- Styles --
 
 /**
  * Convenience type to fold in extra metadata relevant for the Template. 

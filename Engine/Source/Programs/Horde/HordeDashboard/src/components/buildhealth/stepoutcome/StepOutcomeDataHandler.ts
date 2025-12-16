@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { GetJobResponse, GetJobStepRefResponse, IssueQuery, JobState, JobStepOutcome, JobStepState, JobStreamQuery, LabelState } from "horde/backend/Api";
+import { GetJobResponse, GetJobStepRefResponse, IssueQuery, JobStepOutcome, JobStepState, JobStreamQuery, LabelState } from "horde/backend/Api";
 import { PollBase } from "horde/backend/PollBase";
 import { GetJobStepRefResponseWrapper, GetStepResponseWrapper, JobResponseData, LabelOutcomeTableEntry, StepOutcomeTable, StepOutcomeTableEntry, UpdatedChangeSummaryData } from "./StepOutcomeDataTypes";
 import backend from "horde/backend";
-import { decodeLabelKey, decodeStepKey, decodeTemplateKey, encodeLabelKeyFromStrings, encodeStepNameFromStrings, encodeStepNameFromStringsPreserveCase, encodeTemplateKeyFromStrings } from "../BuildHealthUtilities";
+import { decodeLabelKey, decodeStepKey, decodeTemplateKey, encodeLabelKeyFromStrings, encodeStepNameFromStringsPreserveCase, encodeTemplateKeyFromStrings } from "../BuildHealthUtilities";
 import { action, computed, makeObservable, observable, runInAction } from "mobx";
 import { summarizeJob, summarizeJobFromJobStepRef } from "./StepOutcomeUtilities";
 
@@ -242,7 +242,7 @@ export class StepOutcomeDataHandler extends PollBase {
                             if (templateStepSet &&
                                 templateStepSet.size >= 0 &&
                                 templateStepSet.has(fullyQualifiedStepName)) {
-                                this.stepOutcomeTableData.addEntry(new StepOutcomeTableEntry(new GetStepResponseWrapper(step), jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change, this.changeData.get(jobResponse.change!)?.dateUtc));
+                                this.stepOutcomeTableData.addEntry(new StepOutcomeTableEntry(new GetStepResponseWrapper(step), jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change, this.changeData.get(jobResponse.change!)?.dateUtc, batch));
                             }
                         }
                     }

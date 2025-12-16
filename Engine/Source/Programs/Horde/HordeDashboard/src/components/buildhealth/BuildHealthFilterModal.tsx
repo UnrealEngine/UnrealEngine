@@ -6,7 +6,6 @@ import { AddBuildHealthFiltersRequest, GetBuildHealthFilterResponse, UpdateBuild
 import { useState } from "react";
 import dashboard from "horde/backend/Dashboard";
 import { EditableBuildHealthFilter } from "./BuildHealthFilterComponent";
-import { getHordeStyling } from "horde/styles/Styles";
 import { getHordeTheme } from "horde/styles/theme";
 import { getDateTimeString } from "./stepoutcome/StepOutcomeUtilities";
 
@@ -58,7 +57,7 @@ export type BuildHealthFilterModalProps = {
     onRevert?: () => any;
 
     // The delegate to execute when the Build Health Filter has been deleted.
-    onDeleteSuccess?: (oldFilterProjectId? : string) => any;
+    onDeleteSuccess?: (oldFilterProjectId?: string) => any;
 };
 
 // #endregion -- Private Types --
@@ -77,22 +76,22 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
         return;
     }
 
-    const [state, setState] = useState<{ filterName: string }>(buildHealthFilter !== null && buildHealthFilter.filterName !== undefined ? { filterName: buildHealthFilter.filterName } : { filterName: "" });
+    const [state, setState] = useState<{ filterName: string, filterDescription?: string }>(buildHealthFilter !== null && (buildHealthFilter.filterName !== undefined || buildHealthFilter.filterDescription !== undefined) ? { filterName: buildHealthFilter.filterName, filterDescription: buildHealthFilter.filterDescription } : { filterName: "", filterDescription: undefined });
     const isNewFilter: boolean = buildHealthFilter.filterId === null;
-    const isEditorOwner: boolean = buildHealthFilter.filterOwner !== null && buildHealthFilter.filterOwner == dashboard.userId;
-    const isOldAndNewDiff: boolean = buildHealthFilter.oldHumanReadableQuery !== buildHealthFilter.newHumanReadableQuery || buildHealthFilter.filterName !== state.filterName;
+    const isEditorOwner: boolean = (buildHealthFilter.filterOwner !== null && buildHealthFilter.filterOwner.id == dashboard.userId) || dashboard.hordeAdmin;
+    const isOldAndNewDiff: boolean = buildHealthFilter.oldHumanReadableQuery !== buildHealthFilter.newHumanReadableQuery || buildHealthFilter.filterName !== state.filterName || buildHealthFilter.filterDescription !== state.filterDescription;
     const hasHumanReadanbleOldQuery: boolean = buildHealthFilter.oldHumanReadableQuery !== null;
 
     // #region -- Action Handlers --
 
     async function Save(): Promise<GetBuildHealthFilterResponse | null> {
         if (buildHealthFilter?.filterId === null) {
-            let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, filterProject: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.oldFilterQuery };
+            let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, filterDescription: state.filterDescription, filterProject: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.oldFilterQuery };
             let response: GetBuildHealthFilterResponse = await backend.addBuildHealthProjectFilter(request);
 
             return response;
         } else {
-            let request: UpdateBuildHealthFiltersRequest = { filterName: state.filterName, filterQuery: buildHealthFilter!.newFilterQuery };
+            let request: UpdateBuildHealthFiltersRequest = { filterName: state.filterName, filterDescription: state.filterDescription, filterQuery: buildHealthFilter!.newFilterQuery };
             let response: GetBuildHealthFilterResponse = await backend.updateBuildHealthProjectFilter(buildHealthFilter?.filterId!, request);
             return response;
         }
@@ -103,7 +102,7 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
             return null;
         }
 
-        let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, filterProject: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.newFilterQuery };
+        let request: AddBuildHealthFiltersRequest = { filterName: state.filterName, filterDescription: state.filterDescription, filterProject: buildHealthFilter.filterProjectId, filterQuery: buildHealthFilter.newFilterQuery };
         let response: GetBuildHealthFilterResponse = await backend.addBuildHealthProjectFilter(request);
 
         return response;
@@ -137,7 +136,7 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
         }
     };
 
-    const handleDeleteClick = async (oldFilterProjectId? : string) => {
+    const handleDeleteClick = async (oldFilterProjectId?: string) => {
         const savedFilter = await Delete();
         if (savedFilter) {
             onDeleteSuccess?.(oldFilterProjectId);
@@ -181,9 +180,25 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
             />
             <TextField
                 label="Filter Name"
+                maxLength={250}
                 value={state.filterName}
                 onChange={(_, newValue) => {
                     setState({ ...state, filterName: newValue ?? "" })
+                }}
+            />
+            <TextField
+                label="Owner"
+                value={buildHealthFilter.filterOwner !== null ? buildHealthFilter.filterOwner.name : dashboard.username}
+                readOnly
+            />
+            <TextField
+                label="Description"
+                multiline
+                rows={5}
+                maxLength={500}
+                value={state.filterDescription ?? ""}
+                onChange={(_, newValue) => {
+                    setState({ ...state, filterDescription: newValue ?? undefined })
                 }}
             />
             <Stack horizontal tokens={{ childrenGap: 16 }}>
@@ -238,7 +253,7 @@ export const BuildHealthFilterModal: React.FC<BuildHealthFilterModalProps> = ({ 
             {(isNewFilter || isEditorOwner) && <PrimaryButton disabled={(!isNewFilter && !isOldAndNewDiff)} onClick={() => { handleSaveClick(); }} text="Save" />}
             {!isNewFilter && <PrimaryButton onClick={() => { handleSaveAsCopyClick(); }} text="Save As Copy" />}
             {!isNewFilter && isOldAndNewDiff && <PrimaryButton onClick={() => { handleRevertClick(); }} text="Revert" />}
-            {!isNewFilter && <PrimaryButton disabled={buildHealthFilter.filterOwner !== null && buildHealthFilter.filterOwner !== dashboard.userId} onClick={() => { handleDeleteClick(buildHealthFilter?.filterProjectId); }} text="Delete" />}
+            {!isNewFilter && <PrimaryButton disabled={buildHealthFilter.filterOwner !== null && buildHealthFilter.filterOwner.id !== dashboard.userId} onClick={() => { handleDeleteClick(buildHealthFilter?.filterProjectId); }} text="Delete" />}
         </Dialog >
     );
 };

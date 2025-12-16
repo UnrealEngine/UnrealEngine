@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ChangeSummaryData, GetJobResponse, GetJobStepRefResponse, GetLabelStateResponse, GetStepResponse, IssueData, JobStepOutcome, JobStepState, LabelOutcome, LabelState } from "horde/backend/Api";
+import { ChangeSummaryData, GetBatchResponse, GetJobResponse, GetJobStepRefResponse, GetLabelStateResponse, GetStepResponse, IssueData, JobStepBatchError, JobStepOutcome, JobStepState, LabelOutcome, LabelState } from "horde/backend/Api";
 import { computeDuration, DURATION_NOT_SET, formatDurationFromMs, toDate } from "./StepOutcomeUtilities";
 import { StepOutcomeDataHandler, StepOutcomeViewOptions } from "./StepOutcomeDataHandler";
 import { action, computed, makeObservable, observable } from "mobx";
@@ -515,6 +515,7 @@ export class GetStepResponseWrapper implements IJobStepAdapter {
 export class StepOutcomeTableEntry extends OutcomeTableEntry {
     // #region -- Private Members --
 
+    private synthesizedStepOutcome: JobStepOutcome | undefined;
     private stepResponse: IJobStepAdapter;
     private stepDurationMs: number;
 
@@ -531,10 +532,11 @@ export class StepOutcomeTableEntry extends OutcomeTableEntry {
      * @param jobCreateTime The owning job's create time.
      * @param change The change associated with the table entry.
      * @param changeDate The change submit date associated with the table entry.
+     * @param batch The batch associated with the step.
      */
-    constructor(stepResponse: IJobStepAdapter, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number, changeDate?: Date | string) {
+    constructor(stepResponse: IJobStepAdapter, jobId: string, jobName: string, streamId: string, jobCreateTime: string, change?: number, changeDate?: Date | string, batch?: GetBatchResponse) {
         super(jobId, jobName, streamId, jobCreateTime, change, changeDate);
-
+        this.synthesizedStepOutcome = batch !== undefined && batch.error !== JobStepBatchError.None ? JobStepOutcome.Failure : undefined;
         this.stepResponse = stepResponse;
         this.stepDurationMs = computeDuration(stepResponse.getBase().startTime, stepResponse.getBase().finishTime)
     }
@@ -568,7 +570,7 @@ export class StepOutcomeTableEntry extends OutcomeTableEntry {
      * @inheritdoc
      */
     get outcome(): JobStepOutcome {
-        return this.stepResponse.getBase().outcome!;
+        return this.synthesizedStepOutcome !== undefined ? this.synthesizedStepOutcome : this.stepResponse.getBase().outcome!;
     }
 
     /**
@@ -949,7 +951,6 @@ export class StepOutcomeTable {
                 if (cell.state == SkippedStr) {
                     summaryTableEntry.stepsSkipped++;
                 }
-
 
                 if (cell.outcome == WarningStr) {
                     summaryTableEntry.stepsWarning++;
