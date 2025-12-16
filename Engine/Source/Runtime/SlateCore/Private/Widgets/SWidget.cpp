@@ -845,6 +845,13 @@ void SWidget::SetFastPathProxyHandle(const FWidgetProxyHandle& Handle, FSlateInv
 	check(this != &SNullWidget::NullWidget.Get());
 
 	FastPathProxyHandle = Handle;
+	if (FSlateInvalidationRoot* Root = FastPathProxyHandle.GetInvalidationRootHandle().GetInvalidationRoot())
+	{
+		if (FHittestGrid* HittestGrid = Root->GetHittestGrid())
+		{
+			HittestGrid->UpdateWidget(this, Handle.GetWidgetSortOrder());
+		}
+	}
 
 	bInheritedVolatility = bParentVolatile;
 
