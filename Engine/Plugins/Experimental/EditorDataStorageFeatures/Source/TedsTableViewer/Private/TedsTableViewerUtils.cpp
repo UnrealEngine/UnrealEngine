@@ -195,6 +195,21 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 		return FString::Printf(TEXT("%s.%llu"), *HierarchyIdentifier.ToString(), Item);
 	}
 	
+	RowHandle GetTableViewerRowUiRow(const ICoreProvider* DataStorage, const RowHandle ChildWidgetRow)
+	{
+		const FHierarchyHandle WidgetHierarchy = DataStorage->FindHierarchyByName(GetWidgetHierarchyName());
+		RowHandle ParentRow = ChildWidgetRow;
+		while (ParentRow != InvalidRowHandle)
+		{
+			ParentRow = DataStorage->GetParentRow(WidgetHierarchy, ParentRow);
+			if (DataStorage->HasColumns<FTableViewerRowTag>(ParentRow))
+			{
+				break;
+			}
+		}
+		return ParentRow;
+	}
+
 	RowHandle GetTableViewerUiRow(const ICoreProvider* DataStorage, const RowHandle ChildWidgetRow)
 	{
 		const FHierarchyHandle WidgetHierarchy = DataStorage->FindHierarchyByName(GetWidgetHierarchyName());
