@@ -603,6 +603,14 @@ public:
 	inline FIntPoint GetParentCanvasSize() const { return ParentSize; }
 
 	float GetDPIScale() const { return  bStereoRendering ? 1.0f : DPIScale; }
+
+	int16 GetSliceIndex() const
+	{
+		return SliceIndex;
+	}
+
+	ENGINE_API void SetSliceIndex(int16 InSliceIndex);
+
 public:
 	/** Private class for handling word wrapping behavior. */
 	TSharedPtr<FCanvasWordWrapper> WordWrapper;
@@ -650,6 +658,8 @@ private:
 	ECanvasDrawMode DrawMode;
 
 	float DPIScale;
+
+	int16 SliceIndex = -1;
 
 	/** 
 	* Shared construction function

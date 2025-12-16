@@ -576,11 +576,12 @@ bool FCanvasBatchedElementRenderItem::Render_GameThread(const FCanvas* Canvas, F
 	return bDirty;
 }
 
-FCanvasRenderContext::FCanvasRenderContext(FRDGBuilder& InGraphBuilder, const FRenderTarget* InRenderTarget, FIntRect InViewportRect, FIntRect InScissorRect, bool bScaledToRenderTarget)
+FCanvasRenderContext::FCanvasRenderContext(FRDGBuilder& InGraphBuilder, const FRenderTarget* InRenderTarget, FIntRect InViewportRect, FIntRect InScissorRect, bool bScaledToRenderTarget, int16 InSliceIndex)
 	: GraphBuilder(InGraphBuilder)
 	, RenderTarget(InRenderTarget->GetRenderTargetTexture(InGraphBuilder))
 	, ViewportRect(InViewportRect)
 	, ScissorRect(InScissorRect)
+	, SliceIndex(InSliceIndex)
 {
 	if (ViewportRect.Area() <= 0 || bScaledToRenderTarget)
 	{
@@ -599,11 +600,11 @@ FCanvasRenderThreadScope::~FCanvasRenderThreadScope()
 	RenderCommandFunctionArray* RenderCommandArray = RenderCommands;
 
 	ENQUEUE_RENDER_COMMAND(DispatchCanvasRenderCommands)(
-		[RenderCommandArray, RenderTarget = Canvas.RenderTarget, ViewRect = Canvas.ViewRect, ScissorRect = Canvas.ScissorRect, bScaledToRenderTarget = Canvas.bScaledToRenderTarget](FRHICommandListImmediate& RHICmdList) mutable
+		[RenderCommandArray, RenderTarget = Canvas.RenderTarget, ViewRect = Canvas.ViewRect, ScissorRect = Canvas.ScissorRect, bScaledToRenderTarget = Canvas.bScaledToRenderTarget, SliceIndex = Canvas.SliceIndex](FRHICommandListImmediate& RHICmdList) mutable
 	{
 		GetRendererModule().InitializeSystemTextures(RHICmdList);
 		FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("CanvasRenderThreadScope"));
-		FCanvasRenderContext RenderContext(GraphBuilder, RenderTarget, ViewRect, ScissorRect, bScaledToRenderTarget);
+		FCanvasRenderContext RenderContext(GraphBuilder, RenderTarget, ViewRect, ScissorRect, bScaledToRenderTarget, SliceIndex);
 
 		for (uint32 Index = 0, Count = RenderCommandArray->Num(); Index < Count; ++Index)
 		{
@@ -618,7 +619,9 @@ FCanvasRenderThreadScope::~FCanvasRenderThreadScope()
 			PassParameters->RenderTargets[0] = FRenderTargetBinding(
 				RenderTarget->GetRenderTargetTexture(GraphBuilder),
 				ResolveTexture,
-				ERenderTargetLoadAction::ELoad
+				ERenderTargetLoadAction::ELoad,
+				/*MipIndex*/0,
+				SliceIndex
 			);
 
 			GraphBuilder.AddPass(RDG_EVENT_NAME("MSAAResolveCanvas"), PassParameters, ERDGPassFlags::Raster, [](FRDGAsyncTask, FRHICommandList&) {});
@@ -819,12 +822,18 @@ void FCanvas::Flush_RenderThread(FRDGBuilder& GraphBuilder, bool bForce)
 
 	GetRendererModule().InitializeSystemTextures(GraphBuilder.RHICmdList);
 
-	FCanvasRenderContext RenderContext(GraphBuilder, RenderTarget, ViewRect, ScissorRect, bScaledToRenderTarget);
+	FCanvasRenderContext RenderContext(GraphBuilder, RenderTarget, ViewRect, ScissorRect, bScaledToRenderTarget, SliceIndex);
 
 	// Set the RHI render target.
 	if (IsUsingInternalTexture())
 	{
-		AddClearRenderTargetPass(GraphBuilder, RenderContext.GetRenderTarget());
+		FRDGTextureClearInfo ClearInfo;
+		if (RenderContext.GetSliceIndex() != -1)
+		{
+			ClearInfo.FirstSliceIndex = RenderContext.GetSliceIndex();
+			ClearInfo.NumSlices = 1;
+		}
+		AddClearRenderTargetPass(GraphBuilder, RenderContext.GetRenderTarget(), ClearInfo);
 	}
 
 	// Disable depth test & writes
@@ -1067,7 +1076,7 @@ void FCanvas::Clear(const FLinearColor& ClearColor)
 {
 	FRenderTarget* CanvasRenderTarget = GetRenderTarget();
 	ENQUEUE_RENDER_COMMAND(ClearCommand)(
-		[ClearColor, CanvasRenderTarget](FRHICommandList& RHICmdList)
+		[ClearColor, CanvasRenderTarget, SliceIndex=SliceIndex](FRHICommandList& RHICmdList)
 		{
 			SCOPED_DRAW_EVENT(RHICmdList, CanvasClear);
 			if (CanvasRenderTarget)
@@ -1076,14 +1085,14 @@ void FCanvas::Clear(const FLinearColor& ClearColor)
 				if (CanvasRenderTarget->GetRenderTargetTexture() && CanvasRenderTarget->GetRenderTargetTexture()->GetClearBinding() == FClearValueBinding(ClearColor))
 				{
 					// do fast clear
-					FRHIRenderPassInfo RPInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERenderTargetActions::Clear_Store);
+					FRHIRenderPassInfo RPInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERenderTargetActions::Clear_Store, nullptr, /*MipIndex*/0, SliceIndex);
 					RHICmdList.Transition(FRHITransitionInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERHIAccess::Unknown, ERHIAccess::RTV));
 					RHICmdList.BeginRenderPass(RPInfo, TEXT("ClearCanvas"));
 					RHICmdList.EndRenderPass();					
 				}
 				else if(CanvasRenderTarget->GetRenderTargetTexture())
 				{
-					FRHIRenderPassInfo RPInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERenderTargetActions::DontLoad_Store);
+					FRHIRenderPassInfo RPInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERenderTargetActions::DontLoad_Store, nullptr, /*MipIndex*/0, SliceIndex);
 					RHICmdList.Transition(FRHITransitionInfo(CanvasRenderTarget->GetRenderTargetTexture(), ERHIAccess::Unknown, ERHIAccess::RTV));
 					RHICmdList.BeginRenderPass(RPInfo, TEXT("ClearCanvas"));
 					RHICmdList.SetViewport(0, 0, 0.0f, CanvasRenderTarget->GetSizeXY().X, CanvasRenderTarget->GetSizeXY().Y, 1.0f);
@@ -2119,6 +2128,11 @@ void FCanvas::DrawItem(FCanvasItem& Item, float X, float Y)
 EShaderPlatform FCanvas::GetShaderPlatform() const
 {
 	return GShaderPlatformForFeatureLevel[FeatureLevel];
+}
+
+void FCanvas::SetSliceIndex(int16 InSliceIndex)
+{
+	SliceIndex = InSliceIndex;
 }
 
 void FScreenMessageWriter::DrawLine(const FText& Message, int32 X, const FLinearColor& Color)

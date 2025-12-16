@@ -8,7 +8,7 @@
 class FCanvasRenderContext
 {
 public:
-	ENGINE_API FCanvasRenderContext(FRDGBuilder& InGraphBuilder, const FRenderTarget* RenderTarget, FIntRect InViewportRect, FIntRect InScissorRect, bool bScaledToRenderTarget);
+	ENGINE_API FCanvasRenderContext(FRDGBuilder& InGraphBuilder, const FRenderTarget* InRenderTarget, FIntRect InViewportRect, FIntRect InScissorRect, bool bScaledToRenderTarget, int16 InSliceIndex = -1);
 
 	template <typename ExecuteLambdaType, typename ParameterStructType>
 	void AddPass(FRDGEventName&& PassName, const ParameterStructType* PassParameters, ExecuteLambdaType&& ExecuteLambda)
@@ -31,7 +31,7 @@ public:
 	void AddPass(FRDGEventName&& PassName, ExecuteLambdaType&& ExecuteLambda)
 	{
 		FRenderTargetParameters* PassParameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
-		PassParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::ELoad);
+		PassParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::ELoad, /*MipIndex*/0, SliceIndex);
 		AddPass(Forward<FRDGEventName&&>(PassName), PassParameters, Forward<ExecuteLambdaType&&>(ExecuteLambda));
 	}
 
@@ -83,12 +83,18 @@ public:
 		return ScissorRect;
 	}
 
+	int16 GetSliceIndex() const
+	{
+		return SliceIndex;
+	}
+
 	FRDGBuilder& GraphBuilder;
 
 private:
 	FRDGTextureRef RenderTarget;
 	FIntRect ViewportRect;
 	FIntRect ScissorRect;
+	int16 SliceIndex;
 };
 
 class FCanvasRenderThreadScope
