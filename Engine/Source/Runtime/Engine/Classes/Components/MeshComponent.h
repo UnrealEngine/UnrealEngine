@@ -233,8 +233,6 @@ public:
 	virtual void GetDefaultMaterialSlotsOverlayMaterial(TArray<TObjectPtr<UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const { return; }
 
 protected:
-	ENGINE_API void SetParameterValueOnMaterials(const FName ParameterName, const TFunction<void(UMaterialInstanceDynamic* DynamicMaterial)>& SetParameterFunction);
-
 	//~ Begin UObject Interface.
 	ENGINE_API virtual void BeginDestroy() override;
 	//~ End UObject Interface.
@@ -263,6 +261,10 @@ protected:
 		 * This data is used for animation system to set default back to it*/
 		float ScalarParameterDefaultValue = 0.f;
 	};
+
+	ENGINE_API void SetParameterValueOnMaterials(const FName ParameterName
+		, const TFunction<void(UMaterialInstanceDynamic* DynamicMaterial)>& SetParameterFunction
+		, const TFunction<const TArray<int32>& (const FMaterialParameterCache* ParameterCache)>& GetMaterialIndicesFromCacheFunction);
 
 public:
 

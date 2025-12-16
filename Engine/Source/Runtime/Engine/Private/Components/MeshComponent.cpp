@@ -479,7 +479,9 @@ TArray<class UMaterialInterface*> UMeshComponent::GetMaterials() const
 	return OutMaterials;
 }
 
-void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName, const TFunction<void(UMaterialInstanceDynamic* DynamicMaterial)>& SetParameterFunction)
+void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName
+												, const TFunction<void(UMaterialInstanceDynamic* DynamicMaterial)>& SetParameterFunction
+												, const TFunction<const TArray<int32>& (const FMaterialParameterCache* ParameterCache)>& GetMaterialIndicesFromCacheFunction)
 {
 	bool bDynamicSlotOverlayMaterialCreated = false;
 
@@ -539,7 +541,7 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName, con
 		auto GetMaterialAtIndex = [this](int32 MaterialIndex) { return GetMaterial(MaterialIndex); };
 		auto GetMaterialSlotOverlayMaterialAtIndex = [RetrievedMaterialSlotsOverlayMaterials](int32 MaterialIndex) { return RetrievedMaterialSlotsOverlayMaterials[MaterialIndex]; };
 
-		auto SetParameterValueOnMaterials_Internal = [&SetParameterFunction, ParameterName, this]
+		auto SetParameterValueOnMaterials_Internal = [&SetParameterFunction, &GetMaterialIndicesFromCacheFunction, ParameterName, this]
 			(FMaterialParameterCache* ParameterCache
 			, const TFunction<UMaterialInterface*(int32 MaterialIndex)>& GetMaterialFunction
 			, const TFunction<UMaterialInstanceDynamic* (UMaterialInterface* MaterialInterface, int32 MaterialIndex)>& CreateDynamicMaterialInstanceFunction
@@ -547,7 +549,7 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName, con
 			{
 				if (ParameterCache != nullptr)
 				{
-					const TArray<int32>& MaterialIndices = ParameterCache->ScalarParameterMaterialIndices;
+					const TArray<int32>& MaterialIndices = GetMaterialIndicesFromCacheFunction(ParameterCache);
 					// Loop over all the material indices and update set the parameter value on the corresponding materials		
 					for (int32 MaterialIndex : MaterialIndices)
 					{
@@ -582,7 +584,9 @@ void UMeshComponent::SetParameterValueOnMaterials(const FName ParameterName, con
 
 void UMeshComponent::SetScalarParameterValueOnMaterials(const FName ParameterName, const float ParameterValue)
 {
-	SetParameterValueOnMaterials(ParameterName, [ParameterName, ParameterValue](UMaterialInstanceDynamic* DynamicMaterial) { DynamicMaterial->SetScalarParameterValue(ParameterName, ParameterValue); });
+	SetParameterValueOnMaterials(ParameterName
+								, [ParameterName, ParameterValue](UMaterialInstanceDynamic* DynamicMaterial) { DynamicMaterial->SetScalarParameterValue(ParameterName, ParameterValue); }
+								, [](const FMaterialParameterCache* ParameterCache) -> const TArray<int32>& { return ParameterCache->ScalarParameterMaterialIndices; });
 }
 
 void UMeshComponent::SetVectorParameterValueOnMaterials(const FName ParameterName, const FVector ParameterValue)
@@ -592,7 +596,9 @@ void UMeshComponent::SetVectorParameterValueOnMaterials(const FName ParameterNam
 
 void UMeshComponent::SetColorParameterValueOnMaterials(const FName ParameterName, const FLinearColor ParameterValue)
 {
-	SetParameterValueOnMaterials(ParameterName, [ParameterName, ParameterValue](UMaterialInstanceDynamic* DynamicMaterial) { DynamicMaterial->SetVectorParameterValue(ParameterName, ParameterValue); });
+	SetParameterValueOnMaterials(ParameterName
+								, [ParameterName, ParameterValue](UMaterialInstanceDynamic* DynamicMaterial) { DynamicMaterial->SetVectorParameterValue(ParameterName, ParameterValue); }
+								, [](const FMaterialParameterCache* ParameterCache) -> const TArray<int32>& { return ParameterCache->VectorParameterMaterialIndices; });
 }
 
 void UMeshComponent::MarkCachedMaterialParameterNameIndicesDirty()
