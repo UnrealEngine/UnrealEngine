@@ -105,11 +105,11 @@ private:
 	TWeakObjectPtr<class APhysicsVolume> PhysicsVolume;
 
 	/** What we are currently attached to. If valid, RelativeLocation etc. are used relative to this object */
-	UPROPERTY(ReplicatedUsing = OnRep_AttachParent)
+	UPROPERTY(ReplicatedUsing = OnRep_AttachParent, meta=(DisableLevelInstancePropertyOverride))
 	TObjectPtr<USceneComponent> AttachParent;
 
 	/** Optional socket name on AttachParent that we are attached to. */
-	UPROPERTY(ReplicatedUsing = OnRep_AttachSocketName)
+	UPROPERTY(ReplicatedUsing = OnRep_AttachSocketName, meta = (DisableLevelInstancePropertyOverride))
 	FName AttachSocketName;
 
 	FName NetOldAttachSocketName;

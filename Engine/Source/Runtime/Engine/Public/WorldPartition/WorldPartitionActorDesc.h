@@ -342,6 +342,7 @@ public:
 	inline FName GetFolderPath() const { return FolderPath; }
 	inline const FGuid& GetFolderGuid() const { return FolderGuid; }
 	inline const FTransform& GetActorTransform() const { return ActorTransform; }
+	inline const FTransform& GetActorTransformRelative() const { return ActorTransformRelative; }
 
 	ENGINE_API FBox GetEditorBounds() const;
 	ENGINE_API FBox GetRuntimeBounds() const;
@@ -513,7 +514,7 @@ public:
 		Container = InContainer;
 	}
 
-	ENGINE_API virtual void UpdateActorToWorld();
+	ENGINE_API virtual void UpdateActorToWorld(FTransform* InParentTransform = nullptr);
 
 	enum class EToStringMode : uint8
 	{

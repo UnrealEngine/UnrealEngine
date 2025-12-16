@@ -147,6 +147,8 @@ public:
 	void RegisterActorDescriptor(FWorldPartitionActorDesc* ActorDesc, UWorld* InWorldContext) {}
 	//~ End Deprecation
 
+	void ForEachChildActorDesc(const FGuid& InActorGuid, TFunctionRef<void(const FGuid&)> InFunc);
+
 protected:
 	FNameActorDescMap ActorsByName;
 
@@ -174,7 +176,6 @@ private:
 	void RemoveChildActorFromParentMap(FWorldPartitionActorDesc* ActorDesc);
 
 	void PropagateActorToWorldUpdate(FWorldPartitionActorDesc* ActorDesc);
-	void PropagateActorToWorldUpdateInternal(FWorldPartitionActorDesc* ActorDesc, TSet<FGuid>& CycleDetector);
 
 	static FUObjectAnnotationSparse<FDeletedObjectPlaceholderAnnotation, true> DeletedObjectPlaceholdersAnnotation;
 

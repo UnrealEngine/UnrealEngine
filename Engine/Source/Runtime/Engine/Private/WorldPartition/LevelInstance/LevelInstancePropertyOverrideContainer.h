@@ -5,6 +5,7 @@
 #include "CoreFwd.h"
 #include "Misc/Optional.h"
 #include "WorldPartition/ActorDescContainer.h"
+#include "WorldPartition/WorldPartitionActorContainerID.h"
 #include "LevelInstancePropertyOverrideContainer.generated.h"
 
 class FLevelInstancePropertyOverrideDesc;
@@ -48,6 +49,7 @@ private:
 	friend class ULevelInstanceContainerInstance;
 
 	FWorldPartitionActorDesc* GetOverrideActorDesc(const FGuid& InActorGuid, const FActorContainerPath& InContainerPath = FActorContainerPath()) const;
+	FWorldPartitionActorDesc* GetTransientOverrideActorDesc(const FGuid& InActorGuid, const FActorContainerPath& InContainerPath = FActorContainerPath()) const;
 
 	void SetPropertyOverrideDesc(const TSharedPtr<FLevelInstancePropertyOverrideDesc>& InPropertyOverrideDesc);
 	const FLevelInstancePropertyOverrideDesc* GetPropertyOverrideDesc() const { return PropertyOverrideDesc.Get(); }
@@ -67,5 +69,7 @@ private:
 	UActorDescContainer* GetBaseContainer() const;
 
 	TSharedPtr<FLevelInstancePropertyOverrideDesc> PropertyOverrideDesc;
+
+	TMap<FActorContainerPath, TMap<FGuid, TUniquePtr<FWorldPartitionActorDesc>>> PerContainerTransientOverrideActorDescs;
 #endif
 };

@@ -30,6 +30,108 @@ void ULevelInstancePropertyOverrideContainer::Initialize(const FInitializeParams
 	ContentBundleGuid = GetBaseContainer()->GetContentBundleGuid();
 	ExternalDataLayerAsset = GetBaseContainer()->GetExternalDataLayerAsset();
 
+	auto CloneActorDesc = [this](FWorldPartitionActorDesc* InActorDesc, const FActorContainerPath& InContainerPath)
+	{
+		if (!GetOverrideActorDesc(InActorDesc->GetGuid(), InContainerPath))
+		{
+			// Clone actordesc
+			UClass* ActorNativeClass = InActorDesc->GetActorNativeClass();
+			if (ensure(ActorNativeClass))
+			{
+				TUniquePtr<FWorldPartitionActorDesc> NewActorDesc(AActor::StaticCreateClassActorDesc(ActorNativeClass));
+				FWorldPartitionActorDescInitData ActorDescInitData = FWorldPartitionActorDescInitData()
+					.SetNativeClass(ActorNativeClass)
+					.SetPackageName(InActorDesc->GetActorPackage())
+					.SetActorPath(InActorDesc->GetActorSoftPath());
+				InActorDesc->SerializeTo(ActorDescInitData.GetSerializedData());
+				NewActorDesc->Init(ActorDescInitData);
+				check(NewActorDesc->Equals(InActorDesc));
+
+				// Set Container
+				check(!NewActorDesc->GetContainer());
+				NewActorDesc->SetContainer(this);
+
+				TMap<FGuid, TUniquePtr<FWorldPartitionActorDesc>>& TransientOverridesMap = PerContainerTransientOverrideActorDescs.FindOrAdd(InContainerPath);
+				TransientOverridesMap.Emplace(NewActorDesc->GetGuid(), MoveTemp(NewActorDesc));
+			}
+		}
+	};
+
+	TMap<FActorContainerPath, UActorDescContainer*> BaseContainers;
+	for (const auto& ActorDescsPerContainerElement : PropertyOverrideDesc->ActorDescsPerContainer)
+	{
+		const FActorContainerPath& ContainerPath = ActorDescsPerContainerElement.Key;
+		UActorDescContainer* BaseContainer = const_cast<UActorDescContainer *>(PropertyOverrideDesc->GetBaseContainer(GetBaseContainer(), ContainerPath));
+		if (ensure(BaseContainer))
+		{
+			check(BaseContainer->IsInitialized());
+			BaseContainers.Emplace(ContainerPath, BaseContainer);
+
+			for (const auto& ActorDescsMapElement : ActorDescsPerContainerElement.Value)
+			{
+				const TSharedPtr<FWorldPartitionActorDesc>& OverrideActorDesc = ActorDescsMapElement.Value;
+				FWorldPartitionActorDesc* BaseActorDesc = BaseContainer->GetActorDesc(OverrideActorDesc->GetGuid());
+				if (ensure(BaseActorDesc))
+				{
+					// Check if override actordesc actor transform is different
+					if (!OverrideActorDesc->GetActorTransformRelative().Equals(BaseActorDesc->GetActorTransformRelative()))
+					{
+						// Create transient override actordescs for all children of this override actordesc (if they are not already part of the override actordesc). 
+						// This will allow mutate their world editor and runtime bounds using UpdateActorToWorld. 
+						// Note that GetOverrideActorDesc now also searches in the transient overrides.
+						BaseContainer->ForEachChildActorDesc(OverrideActorDesc->GetGuid(), [this, &CloneActorDesc, &ContainerPath, BaseContainer](const FGuid& ChildActorGuid)
+						{
+							if (FWorldPartitionActorDesc* ChildActorDesc = BaseContainer->GetActorDesc(ChildActorGuid))
+							{
+								CloneActorDesc(ChildActorDesc, ContainerPath);
+							}
+						});
+					}
+				}
+			}
+		}
+	}
+
+	auto UpdateActorToWorld = [this](const FGuid& InActorGuid, const FActorContainerPath& InContainerPath)
+	{
+		if (FWorldPartitionActorDesc* MutableActorDesc = GetOverrideActorDesc(InActorGuid, InContainerPath))
+		{
+			FTransform ParentTransform = FTransform::Identity;
+			if (MutableActorDesc->GetParentActor().IsValid())
+			{
+				const FWorldPartitionActorDesc* ParentActorDesc = GetOverrideActorDesc(MutableActorDesc->GetParentActor(), InContainerPath);
+				if (ensure(ParentActorDesc))
+				{
+					ParentTransform = ParentActorDesc->GetActorTransform();
+				}
+			}
+			// Always pass parent transform (even when Identity) because we don't want UpdateActorToWorld to resolve
+			// the parent by itself, as it misses the context (InContainerPath) to properly resolve the actordesc.
+			OnActorDescUpdating(MutableActorDesc);
+			MutableActorDesc->UpdateActorToWorld(&ParentTransform);
+			OnActorDescUpdated(MutableActorDesc);
+		}
+	};
+
+	for (const auto& BaseContainerElement : BaseContainers)
+	{
+		const FActorContainerPath& ContainerPath = BaseContainerElement.Key;
+		UActorDescContainer* BaseContainer = BaseContainerElement.Value;
+
+		// Update the world bounds of all overrides and transient overrides starting from the root actordescs.
+		for (FActorDescList::TIterator<> ActorDescIterator(BaseContainer); ActorDescIterator; ++ActorDescIterator)
+		{
+			FWorldPartitionActorDesc* ActorDesc = *ActorDescIterator;
+			if (!ActorDesc->GetParentActor().IsValid())
+			{
+				UpdateActorToWorld(ActorDesc->GetGuid(), ContainerPath);
+				BaseContainer->ForEachChildActorDesc(ActorDesc->GetGuid(), [this, &UpdateActorToWorld, &ContainerPath](const FGuid& ChildActorGuid)
+				{
+					UpdateActorToWorld(ChildActorGuid, ContainerPath);
+				});
+			}
+		}
+	}
 	bContainerInitialized = true;
 }
 
@@ -41,6 +143,7 @@ void ULevelInstancePropertyOverrideContainer::Uninitialize()
 		// nothing to do except unregister delegates this class is a proxy to the PropertyOverrideDesc Base Container + Override Descs
 		UnregisterBaseContainerDelegates();
 		PropertyOverrideDesc = nullptr;
+		PerContainerTransientOverrideActorDescs.Reset();
 		bContainerInitialized = false;
 	}
 }
@@ -193,7 +296,24 @@ const FWorldPartitionActorDesc* ULevelInstancePropertyOverrideContainer::GetActo
 FWorldPartitionActorDesc* ULevelInstancePropertyOverrideContainer::GetOverrideActorDesc(const FGuid& InActorGuid, const FActorContainerPath& InContainerPath) const
 {
 	check(PropertyOverrideDesc);
-	return PropertyOverrideDesc->GetOverrideActorDesc(InActorGuid, InContainerPath);
+	FWorldPartitionActorDesc* Desc = PropertyOverrideDesc->GetOverrideActorDesc(InActorGuid, InContainerPath);
+	if (!Desc)
+	{
+		Desc = GetTransientOverrideActorDesc(InActorGuid, InContainerPath);
+	}
+	return Desc;
+}
+
+FWorldPartitionActorDesc* ULevelInstancePropertyOverrideContainer::GetTransientOverrideActorDesc(const FGuid& InActorGuid, const FActorContainerPath& InContainerPath) const
+{
+	if (const TMap<FGuid, TUniquePtr<FWorldPartitionActorDesc>>* ActorDescs = PerContainerTransientOverrideActorDescs.Find(InContainerPath))
+	{
+		if (const TUniquePtr<FWorldPartitionActorDesc>* ActorDesc = ActorDescs->Find(InActorGuid))
+		{
+			return ActorDesc->Get();
+		}
+	}
+	return nullptr;
 }
 
 #endif

@@ -703,40 +703,51 @@ void UActorDescContainer::RemoveChildActorFromParentMap(FWorldPartitionActorDesc
 	}
 }
 
-void UActorDescContainer::PropagateActorToWorldUpdate(FWorldPartitionActorDesc* ActorDesc)
+void UActorDescContainer::ForEachChildActorDesc(const FGuid& InActorGuid, TFunctionRef<void(const FGuid&)> InFunc)
 {
 	TSet<FGuid> CycleDetector;
-	PropagateActorToWorldUpdateInternal(ActorDesc, CycleDetector);
-}
 
-void UActorDescContainer::PropagateActorToWorldUpdateInternal(FWorldPartitionActorDesc* ActorDesc, TSet<FGuid>& CycleDetector)
-{
-	bool bAlreadyVisited = false;
-	CycleDetector.Add(ActorDesc->GetGuid(), &bAlreadyVisited);
-	if (bAlreadyVisited)
+	TFunction<void(const FGuid&)> ForEachChildActorDescInternal = [&ForEachChildActorDescInternal, Func = InFunc, &CycleDetector, this](const FGuid& ActorGuid)
 	{
-		// Each actor can have at most one parent, which means that it can appear on at most one Children list in ParentActorToChildrenMap.
-		// Because of that, reaching the same actor twice, in one series of PropagateActorToWorldUpdate calls, means that we found a cycle.
-		// That can happen when the actor currently being saved becomes a descendant of one of its ex-descendants
-		// and that ex-descendant actor is not saved yet. In that case we can break the cycle here and stop propagating updates. 
-		// They'll be properly propagated once the "ex-descendant" actor mentioned above gets saved.
-		return;
-	}
-
-	if (const TSet<FGuid>* Children = ParentActorToChildrenMap.Find(ActorDesc->GetGuid()))
-	{
-		for (const FGuid& ChildGuid : *Children)
+		bool bAlreadyVisited = false;
+		CycleDetector.Add(ActorGuid, &bAlreadyVisited);
+		if (bAlreadyVisited)
 		{
-			if (FWorldPartitionActorDesc* ChildActor = GetActorDesc(ChildGuid))
-			{
-				OnActorDescUpdating(ChildActor);
-				ChildActor->UpdateActorToWorld();
-				OnActorDescUpdated(ChildActor);
+			// Each actor can have at most one parent, which means that it can appear on at most one Children list in ParentActorToChildrenMap.
+			// Because of that, reaching the same actor twice, in one series of PropagateActorToWorldUpdate calls, means that we found a cycle.
+			// That can happen when the actor currently being saved becomes a descendant of one of its ex-descendants
+			// and that ex-descendant actor is not saved yet. In that case we can break the cycle here and stop propagating updates. 
+			// They'll be properly propagated once the "ex-descendant" actor mentioned above gets saved.
+			return;
+		}
 
-				PropagateActorToWorldUpdateInternal(ChildActor, CycleDetector);
+		if (const TSet<FGuid>* Children = ParentActorToChildrenMap.Find(ActorGuid))
+		{
+			for (const FGuid& ChildGuid : *Children)
+			{
+				if (ensure(ChildGuid.IsValid()))
+				{
+					Func(ChildGuid);
+					ForEachChildActorDescInternal(ChildGuid);
+				}
 			}
 		}
-	}
+	};
+
+	ForEachChildActorDescInternal(InActorGuid);
+}
+
+void UActorDescContainer::PropagateActorToWorldUpdate(FWorldPartitionActorDesc* ActorDesc)
+{
+	ForEachChildActorDesc(ActorDesc->GetGuid(), [this](const FGuid& ChildActorGuid)
+	{
+		if (FWorldPartitionActorDesc* ChildActor = GetActorDesc(ChildActorGuid))
+		{
+			OnActorDescUpdating(ChildActor);
+			ChildActor->UpdateActorToWorld();
+			OnActorDescUpdated(ChildActor);
+		}
+	});
 }
 #endif
 

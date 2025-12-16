@@ -1065,10 +1065,11 @@ bool FWorldPartitionActorDesc::IsRuntimeRelevant(const FWorldPartitionActorDescI
 	return !IsMainWorldOnly() || InActorDescInstance->GetContainerInstance()->GetContainerID().IsMainContainer();
 }
 
-void FWorldPartitionActorDesc::UpdateActorToWorld()
+void FWorldPartitionActorDesc::UpdateActorToWorld(FTransform* InParentTransform)
 {
-	FTransform ParentTransform = FTransform::Identity;
-	if (ParentActor.IsValid())
+	// If set, use provided parent transform, else get it from ParentActor
+	FTransform ParentTransform = InParentTransform ? *InParentTransform : FTransform::Identity;
+	if (ParentActor.IsValid() && !InParentTransform)
 	{
 		if (FWorldPartitionActorDesc* ParentActorDesc = Container->GetActorDesc(ParentActor))
 		{
