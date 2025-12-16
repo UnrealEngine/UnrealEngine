@@ -120,7 +120,7 @@ public:
 #pragma region Shared
 	/** Applies to axis lengths and radii. Use the GetModifiedAxisSizeMultiplier to account for various other project/editor settings. */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.1f, DisplayPriority = -1))
-	float AxisSizeMultiplier = 0.5f;
+	float AxisSizeMultiplier = 1.0f;
 
 	/** Applies to arrow heads, planar and uniform handles. */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f, DisplayPriority = -1))
@@ -128,14 +128,14 @@ public:
 
 	/** Applies to both translate and scale planar handles. */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f, DisplayPriority = -1))
-	float PlanarAxisOffsetFromOrigin = 40.0f;
+	float PlanarAxisOffsetFromOrigin = 50.0f;
 
 	/** Used to prevent sub-pixel line sizes. */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f))
 	float MinLineThickness = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f))
-	float LineThicknessMultiplier = 0.5f;
+	float LineThicknessMultiplier = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f))
 	float HoverLineThicknessMultiplier = 1.5f;
@@ -147,7 +147,7 @@ public:
 
 	/** The color to use on hover. */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
-	FLinearColor HoverColor = FLinearColor(1.0f, 1.0f, 0.0f);
+	FLinearColor HoverColor = FLinearColor(1.0f, 0.552619f, 0.024453f);
 
 	/** The color to use on hover. */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
@@ -168,32 +168,32 @@ public:
 	FLinearColor WhiteColor = FLinearColor(0.9f, 0.9f, 0.9f);
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (InlineEditConditionToggle))
-	bool bUseAxisColorOverrideX = false;
+	bool bUseAxisColorOverrideX = true;
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (DisplayName = "Axis Color (X)", EditCondition = "bUseAxisColorOverrideX", HideAlphaChannel))
-	FLinearColor AxisColorOverrideX;
+	FLinearColor AxisColorOverrideX = FLinearColor(0.594f, 0.0197f, 0.0f);
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (InlineEditConditionToggle))
-	bool bUseAxisColorOverrideY = false;
+	bool bUseAxisColorOverrideY = true;
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (DisplayName = "Axis Color (Y)", EditCondition = "bUseAxisColorOverrideY", HideAlphaChannel))
-	FLinearColor AxisColorOverrideY;
+	FLinearColor AxisColorOverrideY = FLinearColor(0.184372f, 0.541088f, 0.0f);
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (InlineEditConditionToggle))
 	bool bUseAxisColorOverrideZ = true;
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (DisplayName = "Axis Color (Z)", EditCondition = "bUseAxisColorOverrideZ", HideAlphaChannel))
-	FLinearColor AxisColorOverrideZ = FLinearColor(0.0f, 0.203284f, 0.921875f);
+	FLinearColor AxisColorOverrideZ = FLinearColor(0.029529f, 0.243529f, 1.0f);
 
-	/** */
+	/** Whether to show shading on the gizmo, or unlit (if false). */
 	UPROPERTY(EditAnywhere, Category = "Shared")
 	bool bUseShading = true;
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "bUseShading", ClampMin = 0.01f))
-	float ShadingAmbient = 0.65f;
+	float ShadingAmbient = 0.8f;
 
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "bUseShading", ClampMin = 0.01f))
-	float ShadingSpecularGlossiness = 0.6f;
+	float ShadingSpecularGlossiness = 0.1f;
 
 	/* Pixel hit distance threshold - where the default is generally 7px. */
 	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.1f))
@@ -933,6 +933,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> AxisMaterialZSubdued;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInstanceDynamic> UniformScaleMaterial;
 
 	TSharedPtr<UE::GizmoRenderingUtil::IViewBasedTransformAdjuster> TransformAdjuster = nullptr;
 

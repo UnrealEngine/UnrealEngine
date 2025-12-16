@@ -465,7 +465,7 @@ namespace UE::Editor::InteractiveToolsFramework
 				ElementStyle.AxisStyle = MakeScaleAxisStyle(InParentStyle, InVertexColorMaterial, InSizeCoefficient);
 				ElementStyle.PlanarStyle = MakeScalePlanarStyle(InParentStyle, InVertexColorMaterial, InSizeCoefficient);
 				ElementStyle.UniformStyle.SizeMultiplier = InParentStyle.HandleSizeMultiplier;
-				ElementStyle.UniformStyle.Materials.Default = FGizmoMaterialVariant{ InGizmo.GreyMaterial, { } };
+				ElementStyle.UniformStyle.Materials.Default = FGizmoMaterialVariant{ InGizmo.UniformScaleMaterial, { } };
 
 				return ElementStyle;
 			}
@@ -696,9 +696,20 @@ namespace UE::Editor::InteractiveToolsFramework
 
 FTransformGizmoStyle::FTransformGizmoStyle()
 {
-	AxisColorOverrideX = AxisDisplayInfo::GetAxisColor(EAxisList::X);
-	AxisColorOverrideY = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
-	AxisColorOverrideZ = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
+	if (!bUseAxisColorOverrideX)
+	{
+		AxisColorOverrideX = AxisDisplayInfo::GetAxisColor(EAxisList::X);
+	}
+
+	if (!bUseAxisColorOverrideY)
+	{
+		AxisColorOverrideY = AxisDisplayInfo::GetAxisColor(EAxisList::Y);
+	}
+
+	if (!bUseAxisColorOverrideZ)
+	{
+		AxisColorOverrideZ = AxisDisplayInfo::GetAxisColor(EAxisList::Z);
+	}
 }
 
 void FTransformGizmoStyle::MakeValid()
@@ -3201,6 +3212,7 @@ void UEditorTRSGizmo::UpdateMaterials()
 	CreateMIDIfNeeded(SubdueAxisMaterial, AxisMaterialTranslucent);
 
 	CreateMIDIfNeeded(OpaquePlaneMaterialXY, AxisMaterialSolid);
+	CreateMIDIfNeeded(UniformScaleMaterial, AxisMaterialSolid);
 
 	SetShadingParameters(GreyMaterial);
 	SetShadingParameters(WhiteMaterial);
@@ -3208,12 +3220,14 @@ void UEditorTRSGizmo::UpdateMaterials()
 	SetShadingParameters(CurrentAxisMaterial);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SetShadingParameters(OpaquePlaneMaterialXY);
+	SetShadingParameters(UniformScaleMaterial);
 
 	GreyMaterial->SetVectorParameterValue(GizmoColorParameterName, Style.GreyColor);
 	WhiteMaterial->SetVectorParameterValue(GizmoColorParameterName, Style.WhiteColor);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CurrentAxisMaterial->SetVectorParameterValue(GizmoColorParameterName, Style.CurrentColor);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UniformScaleMaterial->SetVectorParameterValue(GizmoColorParameterName, Style.ScaleStyle.UniformStyle.Colors.GetDefaultValue());
 
 	SetCommonParametersWithColor(HoverAxisMaterial, Style.HoverColor);
 	SetCommonParametersWithColor(InteractAxisMaterial, Style.InteractColor);
@@ -3224,6 +3238,7 @@ void UEditorTRSGizmo::UpdateMaterials()
 	SetShadingParameters(InteractAxisMaterial);
 	SetShadingParameters(SelectAxisMaterial);
 	SetShadingParameters(SubdueAxisMaterial);
+	SetShadingParameters(UniformScaleMaterial);
 
 	OpaquePlaneMaterialXY->SetVectorParameterValue(GizmoColorParameterName, FLinearColor::White);
 

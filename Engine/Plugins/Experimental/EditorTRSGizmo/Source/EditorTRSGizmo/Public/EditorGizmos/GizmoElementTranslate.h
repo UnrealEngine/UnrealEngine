@@ -16,7 +16,7 @@ struct FGizmoElementTranslateAxisStyle : public FGizmoStyleBase
 	UE_API FGizmoElementTranslateAxisStyle();
 
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 1.0f))
-	float AxisLength = 70.0f;
+	float AxisLength = 49.0f;
 
 	UPROPERTY()
 	float AxisLengthMultiplier = 1.0f;
@@ -28,7 +28,7 @@ struct FGizmoElementTranslateAxisStyle : public FGizmoStyleBase
 	float HandleSizeMultiplier = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
-	float LineThickness = 3.0f;
+	float LineThickness = 1.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
 	float ArrowSizeMultiplier = 1.0f;
@@ -37,7 +37,7 @@ struct FGizmoElementTranslateAxisStyle : public FGizmoStyleBase
 	float ArrowHeight = 20.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
-	float ArrowRadius = 6.0f;
+	float ArrowRadius = 5.0f;
 
 	/** Background color/alpha of the text box. */
 	UPROPERTY(EditAnywhere, Category = "Translate")
@@ -79,11 +79,11 @@ struct FGizmoElementTranslatePlanarStyle : public FGizmoStyleBase
 	UE_API FGizmoElementTranslatePlanarStyle();
 
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
-	float OffsetFromOrigin = 40.0f;
+	float OffsetFromOrigin = 50.0f;
 
 	/** Width & Height */
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
-	float Size = 12.0f;
+	float Size = 10.0f;
 
 	/** Usually derived from a user setting, similar to AxisLengthMultiplier */
 	UPROPERTY()
@@ -91,7 +91,7 @@ struct FGizmoElementTranslatePlanarStyle : public FGizmoStyleBase
 
 	/** Thickness/Depth */
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
-	float Thickness = 1.5f;
+	float Thickness = 0.75f;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> VertexColorMaterial;
@@ -105,14 +105,14 @@ struct FGizmoElementTranslateUniformStyle : public FGizmoStyleBase
 	UE_API FGizmoElementTranslateUniformStyle();
 
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
-	float Size = 14.0f;
+	float Size = 12.0f;
 
 	/** Usually derived from a user setting, similar to AxisLengthMultiplier */
 	UPROPERTY()
 	float SizeMultiplier = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ClampMin = 0.1f))
-	float LineThickness = 3.0f;
+	float LineThickness = 1.5f;
 };
 
 USTRUCT(MinimalAPI)

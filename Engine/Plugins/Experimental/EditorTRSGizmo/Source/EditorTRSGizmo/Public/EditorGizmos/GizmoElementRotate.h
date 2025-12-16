@@ -17,13 +17,13 @@ struct FGizmoElementRotateAxisStyle : public FGizmoStyleBase
 	UE_API FGizmoElementRotateAxisStyle();
 
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 1.0f))
-	float Radius = 85.0f;
+	float Radius = 70.0f;
 
 	UPROPERTY()
 	float RadiusMultiplier = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.1f))
-	float LineThickness = 1.25f;
+	float LineThickness = 0.625f;
 
 	/** Origin Sphere radius. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.1f))
@@ -31,19 +31,19 @@ struct FGizmoElementRotateAxisStyle : public FGizmoStyleBase
 
 	/** Origin Sphere outline thickness. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.1f))
-	float OriginLineThickness = 0.5f;
+	float OriginLineThickness = 0.25f;
 
 	/** Thickness of the line connecting the Origin to cursor location. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.1f))
-	float OriginToCursorLineThickness = 0.5f;
+	float OriginToCursorLineThickness = 0.25f;
 
 	/** Dash length of the line connecting the Origin to cursor location. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.1f))
-	float OriginToCursorLineDashSpacing = 4.0f;
+	float OriginToCursorLineDashSpacing = 2.0f;
 
 	/** Dash gap length of the line connecting the Origin to cursor location. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.1f))
-	float OriginToCursorLineDashGapSpacing = 4.0f;
+	float OriginToCursorLineDashGapSpacing = 2.0f;
 
 	/** Color of the line connecting the Origin to cursor location. */
 	UPROPERTY(EditAnywhere, Category = "Rotate")
@@ -118,7 +118,7 @@ struct FGizmoElementRotateArcballStyle : public FGizmoStyleBase
 	UE_API FGizmoElementRotateArcballStyle();
 
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 1.0f))
-	float Radius = 85.0f;
+	float Radius = 70.0f;
 };
 
 USTRUCT(MinimalAPI)
@@ -134,7 +134,7 @@ struct FGizmoElementRotateStyle : public FGizmoStyleBase
 
 	/** Offset from RotateCircleRadius. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.01f))
-	float ScreenSpaceRadiusOffset = 18.0f;
+	float ScreenSpaceRadiusOffset = 12.6f;
 
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (HideAlphaChannel))
 	FLinearColor ScreenSpaceCircleColor = FLinearColor(0.9f, 0.9f, 0.9f);

@@ -14,6 +14,6 @@ FGizmoElementTranslatePlanarStyle::FGizmoElementTranslatePlanarStyle()
 
 FGizmoElementTranslateUniformStyle::FGizmoElementTranslateUniformStyle()
 {
-	Colors.Default = FLinearColor(0.296875f, 0.296875f, 0.296875f);
+	Colors.Default = FLinearColor(0.418984f, 0.745564f, 0.835069f);
 	PixelHitDistanceThreshold = 30.0f;
 }

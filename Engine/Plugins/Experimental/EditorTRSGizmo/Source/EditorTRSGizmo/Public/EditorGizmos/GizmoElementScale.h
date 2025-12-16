@@ -17,7 +17,7 @@ struct FGizmoElementScaleAxisStyle : public FGizmoStyleBase
 	UE_API FGizmoElementScaleAxisStyle();
 
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 1.0f))
-	float AxisLength = 70.0f;
+	float AxisLength = 62.0f;
 
 	UPROPERTY()
 	float AxisLengthMultiplier = 1.0f;
@@ -29,10 +29,10 @@ struct FGizmoElementScaleAxisStyle : public FGizmoStyleBase
 	float HandleSizeMultiplier = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
-	float LineThickness = 3.0f;
+	float LineThickness = 1.5f;
 
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
-	float HeadSize = 11.0f;
+	float HeadSize = 8.0f;
 	
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
 	float UniformSize = 12.0f;
@@ -114,11 +114,11 @@ struct FGizmoElementScalePlanarStyle : public FGizmoStyleBase
 	UE_API FGizmoElementScalePlanarStyle();
 
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
-	float OffsetFromOrigin = 40.0f;
+	float OffsetFromOrigin = 50.0f;
 
 	/** Width & Height */
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
-	float Size = 12.0f;
+	float Size = 10.0f;
 
 	/** Usually derived from a user setting, similar to AxisLengthMultiplier */
 	UPROPERTY()
@@ -126,7 +126,7 @@ struct FGizmoElementScalePlanarStyle : public FGizmoStyleBase
 
 	/** Thickness/Depth */
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
-	float Thickness = 1.5f;
+	float Thickness = 0.75f;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> VertexColorMaterial;
@@ -140,14 +140,11 @@ struct FGizmoElementScaleUniformStyle : public FGizmoStyleBase
 	UE_API FGizmoElementScaleUniformStyle();
 
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
-	float Size = 12.0f;
+	float Size = 10.0f;
 	
 	/** Usually derived from a user setting, similar to AxisLengthMultiplier */
 	UPROPERTY()
 	float SizeMultiplier = 1.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ClampMin = 0.1f))
-	float LineThickness = 1.0f;
 };
 
 USTRUCT(MinimalAPI)
