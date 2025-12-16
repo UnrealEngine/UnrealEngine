@@ -6,6 +6,9 @@
 #include "Math/NumericLimits.h"
 #include "Misc/CString.h"
 
+#include <limits>
+#include <cmath>
+
 namespace UE
 {
 namespace TraceAnalyzer
@@ -81,6 +84,82 @@ void FTextSerializer::WriteValueUInt64Auto(uint64 Value)
 	else
 	{
 		WriteValueUInt64(Value);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTextSerializer::WriteValueFloatAuto(float Value)
+{
+	if (Value == std::numeric_limits<float>::min())
+	{
+		Append("MIN_flt");
+	}
+	else if (Value == std::numeric_limits<float>::max())
+	{
+		Append("MAX_flt");
+	}
+	else if (Value == std::numeric_limits<float>::lowest())
+	{
+		Append("LOWEST_flt");
+	}
+	else if (Value == std::numeric_limits<float>::denorm_min())
+	{
+		Append("DENORM_MIN_flt");
+	}
+	else if (Value == -std::numeric_limits<float>::infinity())
+	{
+		Append("-INF_flt");
+	}
+	else if (Value == std::numeric_limits<float>::infinity())
+	{
+		Append("INF_flt");
+	}
+	else if (std::isnan(Value))
+	{
+		Append("NAN_flt");
+	}
+	else
+	{
+		Appendf("%g", Value);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTextSerializer::WriteValueDoubleAuto(double Value)
+{
+	if (Value == std::numeric_limits<double>::min())
+	{
+		Append("MIN_dbl");
+	}
+	else if (Value == std::numeric_limits<double>::max())
+	{
+		Append("MAX_dbl");
+	}
+	else if (Value == std::numeric_limits<double>::lowest())
+	{
+		Append("LOWEST_dbl");
+	}
+	else if (Value == std::numeric_limits<double>::denorm_min())
+	{
+		Append("DENORM_MIN_dbl");
+	}
+	else if (Value == -std::numeric_limits<double>::infinity())
+	{
+		Append("-INF_dbl");
+	}
+	else if (Value == std::numeric_limits<double>::infinity())
+	{
+		Append("INF_dbl");
+	}
+	else if (std::isnan(Value))
+	{
+		Append("NAN_dbl");
+	}
+	else
+	{
+		Appendf("%g", Value);
 	}
 }
 
