@@ -909,7 +909,8 @@ namespace Jupiter.Controllers
 			{
 				return BadRequest(new ProblemDetails
 				{
-					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\""
+					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\"",
+					Type = ProblemTypes.HashMismatchError
 				});
 			}
 			catch (ClientSendSlowException e)
@@ -1026,7 +1027,8 @@ namespace Jupiter.Controllers
 			{
 				return BadRequest(new ProblemDetails
 				{
-					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\""
+					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\"",
+					Type = ProblemTypes.HashMismatchError
 				});
 			}
 			catch (RemoteServiceException e)
@@ -1204,8 +1206,8 @@ namespace Jupiter.Controllers
 			{
 				return BadRequest(new ProblemDetails
 				{
-					Title =
-						$"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\""
+					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\"",
+					Type = ProblemTypes.HashMismatchError
 				});
 			}
 			catch (ResourceHasToManyRequestsException)
