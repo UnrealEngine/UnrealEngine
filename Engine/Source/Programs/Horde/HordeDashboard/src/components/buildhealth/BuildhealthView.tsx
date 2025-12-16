@@ -20,7 +20,7 @@ import { BuildHealthOptionsController, StreamDescriptor, TemplateDescriptor } fr
 import { StepOutcomeLegend } from "./stepoutcome/StepOutcomeLegend";
 import { StepOutcomeDataHandler, StepOutcomeFilters } from "./stepoutcome/StepOutcomeDataHandler";
 import { BuildHealthFilterComponent } from "./BuildHealthFilterComponent";
-import { SearchableDropdown } from "./SearchableDropdown";
+import { SearchableDropdown } from "./SearchableDropdownComponent";
 
 // #region -- Dropdown Components --
 

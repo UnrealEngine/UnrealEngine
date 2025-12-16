@@ -7,8 +7,8 @@ import { observer } from "mobx-react-lite";
 import { BuildHealthFilterModal, BuildHealthFilterModalProps } from "./BuildHealthFilterModal";
 import { parseBuildHealthQueryParams, upgradeBuildHealthQueryParams, loadBuildHealthOptionsFromParams, toNavigationQuery } from "./BuildHealthOptions";
 import { getHordeStyling } from "horde/styles/Styles";
-import { SearchableDropdown } from "./SearchableDropdown";
 import { getDateTimeString } from "./stepoutcome/StepOutcomeUtilities";
+import { SearchableDropdown } from "./SearchableDropdownComponent";
 
 // #region -- Helper Functions --
 
