@@ -39,7 +39,7 @@ public:
 	FNaniteInstancedSkinnedMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData);
 
 #if RHI_RAYTRACING
-	virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override
+	virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags() override
 	{
 		static const auto RayTracingInstancedSkeletalMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"));
 
@@ -48,7 +48,7 @@ public:
 			return ERayTracingPrimitiveFlags::Exclude;
 		}
 
-		return Super::GetCachedRayTracingInstance(RayTracingInstance);
+		return Super::GetRayTracingPrimitiveFlags();
 	}
 #endif
 
@@ -91,7 +91,7 @@ public:
 	FInstancedSkinnedMeshSceneProxy(const FInstancedSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData);
 
 #if RHI_RAYTRACING
-	virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance) override
+	virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags() override
 	{
 		static const auto RayTracingInstancedSkeletalMeshesCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.RayTracing.Geometry.InstancedSkeletalMeshes"));
 
@@ -100,7 +100,7 @@ public:
 			return ERayTracingPrimitiveFlags::Exclude;
 		}
 
-		return Super::GetCachedRayTracingInstance(RayTracingInstance);
+		return Super::GetRayTracingPrimitiveFlags();
 	}
 
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override

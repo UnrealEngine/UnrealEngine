@@ -124,3 +124,13 @@ struct FRayTracingInstance
 	~FRayTracingInstance() = default;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
+
+struct FStaticRayTracingInstancesLOD
+{
+	TArray<FRayTracingInstance, TInlineAllocator<1>> Instances;
+};
+
+struct FStaticRayTracingInstances
+{
+	TArray<FStaticRayTracingInstancesLOD, TInlineAllocator<1>> LODs;
+};

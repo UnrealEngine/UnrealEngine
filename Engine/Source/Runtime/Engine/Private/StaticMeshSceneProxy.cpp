@@ -2035,61 +2035,53 @@ TArray<FRayTracingGeometry*> FStaticMeshSceneProxy::GetStaticRayTracingGeometrie
 	return {};
 }
 
-ERayTracingPrimitiveFlags FStaticMeshSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance)
+void FStaticMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances)
 {
-	const ERayTracingPrimitiveFlags Flags = FPrimitiveSceneProxy::GetCachedRayTracingInstance(OutRayTracingInstance);
+	const int32 NumBatches = GetNumMeshBatches();
+	const ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
 
-	// the following flags cause ray tracing mesh command caching to be disabled
-	static const ERayTracingPrimitiveFlags DisableCacheMeshCommandsFlags = ERayTracingPrimitiveFlags::Dynamic
-		| ERayTracingPrimitiveFlags::Exclude
-		| ERayTracingPrimitiveFlags::Skip
-		| ERayTracingPrimitiveFlags::UnsupportedProxyType;
+	const FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
+	const int32 NumLODs = RayTracingLODs.Num();
+	const int32 RayTracingMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
 
-	if (!EnumHasAnyFlags(Flags, DisableCacheMeshCommandsFlags))
+	OutRayTracingInstances.LODs.SetNum(NumLODs);
+
+	for (int32 LODIndex = RayTracingMinLOD; LODIndex < NumLODs; ++LODIndex)
 	{
-		const int32 NumBatches = GetNumMeshBatches();
-		const ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
+		const FStaticMeshRayTracingProxyLOD& RayTracingLOD = RayTracingLODs[LODIndex];
 
-		const FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
-		const int32 NumLODs = RayTracingLODs.Num();
-		const int32 RayTracingMinLOD = RenderData->RayTracingProxy->bUsingRenderingLODs ? ClampedMinLOD : 0;
+		FRayTracingInstance& OutRayTracingInstance = OutRayTracingInstances.LODs[LODIndex].Instances.AddDefaulted_GetRef();
+		OutRayTracingInstance.Geometry = RayTracingLOD.RayTracingGeometry;
 
-		for (int32 LODIndex = RayTracingMinLOD; LODIndex < NumLODs; ++LODIndex)
+		for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
 		{
-			const FStaticMeshRayTracingProxyLOD& RayTracingLOD = RayTracingLODs[LODIndex];
-
-			for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
+			for (int32 SectionIndex = 0; SectionIndex < RayTracingLOD.Sections->Num(); SectionIndex++)
 			{
-				for (int32 SectionIndex = 0; SectionIndex < RayTracingLOD.Sections->Num(); SectionIndex++)
+				FMeshBatch MeshBatch;
+
+				bool bResult;
+				if (RenderData->RayTracingProxy->bUsingRenderingLODs)
 				{
-					FMeshBatch MeshBatch;
+					// when using rendering LODs we can reuse the main GetMeshElement(...)
+					bResult = GetMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, false, false, MeshBatch);
+				}
+				else
+				{
+					// otherwise initialize MeshBatch using ray tracing proxy VB/IB/Section data
+					bResult = GetRayTracingMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, MeshBatch);
+				}
 
-					bool bResult;
-					if (RenderData->RayTracingProxy->bUsingRenderingLODs)
-					{
-						// when using rendering LODs we can reuse the main GetMeshElement(...)
-						bResult = GetMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, false, false, MeshBatch);
-					}
-					else
-					{
-						// otherwise initialize MeshBatch using ray tracing proxy VB/IB/Section data
-						bResult = GetRayTracingMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, MeshBatch);
-					}
+				if (bResult)
+				{
+					MeshBatch.ReverseCulling = bReverseCulling; // overwrite what came from GetMeshElement as DXR only needs the user driven flag, not the flipping implied by the transform
+					MeshBatch.SegmentIndex = SectionIndex;
+					MeshBatch.MeshIdInPrimitive = SectionIndex;
 
-					if (bResult)
-					{
-						MeshBatch.ReverseCulling = bReverseCulling; // overwrite what came from GetMeshElement as DXR only needs the user driven flag, not the flipping implied by the transform
-						MeshBatch.SegmentIndex = SectionIndex;
-						MeshBatch.MeshIdInPrimitive = SectionIndex;
-
-						OutRayTracingInstance.Materials.Add(MeshBatch);
-					}
+					OutRayTracingInstance.Materials.Add(MeshBatch);
 				}
 			}
 		}
 	}
-
-	return Flags;
 }
 
 RayTracing::FGeometryGroupHandle FStaticMeshSceneProxy::GetRayTracingGeometryGroupHandle() const

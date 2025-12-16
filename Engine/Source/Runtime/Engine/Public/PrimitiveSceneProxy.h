@@ -464,10 +464,14 @@ public:
 
 	virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const { return {}; }
 
+	ENGINE_API virtual ERayTracingPrimitiveFlags GetRayTracingPrimitiveFlags();
+	ENGINE_API virtual void GetStaticRayTracingInstances(struct FStaticRayTracingInstances& OutRayTracingInstances);
+
 	/** 
 	 * Gathers static ray tracing primitives from this proxy. 
 	 * Fields of the instances can be partially filled, depending on what is desired to be cached, which is described in the returned flags
 	 */
+	UE_DEPRECATED(5.8, "Use GetRayTracingPrimitiveFlags() and GetStaticRayTracingInstances() instead.")
 	ENGINE_API virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(struct FRayTracingInstance& OutRayTracingInstance);
 
 	/**

@@ -1860,7 +1860,7 @@ void FPrimitiveSceneProxy::SetPSORequestsToBoostOnDraw(const TArray<FMaterialPSO
 #endif // UE_WITH_PSO_PRECACHING
 
 #if RHI_RAYTRACING
-ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance)
+ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetRayTracingPrimitiveFlags()
 {
 	if (!IsRayTracingRelevant())
 	{
@@ -1924,6 +1924,30 @@ ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRay
 	}
 
 	return ResultFlags;
+}
+
+void FPrimitiveSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances)
+{
+#if DO_CHECK
+	ERayTracingPrimitiveFlags Flags = GetRayTracingPrimitiveFlags();
+
+	if (EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances))
+	{
+		checkf(false, TEXT("Proxy classes returning ERayTracingPrimitiveFlags::CacheInstances must override GetStaticRayTracingInstances(...)"));
+	}
+#endif
+}
+
+ERayTracingPrimitiveFlags FPrimitiveSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance)
+{
+	ERayTracingPrimitiveFlags Flags = GetRayTracingPrimitiveFlags();
+	FStaticRayTracingInstances StaticRayTracingInstances;
+	GetStaticRayTracingInstances(StaticRayTracingInstances);
+	if (StaticRayTracingInstances.LODs.Num() > 0 && StaticRayTracingInstances.LODs[0].Instances.Num() > 0)
+	{
+		OutRayTracingInstance = StaticRayTracingInstances.LODs[0].Instances[0];
+	}
+	return Flags;
 }
 
 ERayTracingProxyType FPrimitiveSceneProxy::GetRayTracingProxyType() const

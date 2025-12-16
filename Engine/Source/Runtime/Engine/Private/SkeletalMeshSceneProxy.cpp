@@ -1023,9 +1023,9 @@ TArray<FRayTracingGeometry*> FSkeletalMeshSceneProxy::GetStaticRayTracingGeometr
 	return {};
 }
 
-ERayTracingPrimitiveFlags FSkeletalMeshSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance)
+void FSkeletalMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances)
 {
-	const ERayTracingPrimitiveFlags Flags = FPrimitiveSceneProxy::GetCachedRayTracingInstance(OutRayTracingInstance);
+	const ERayTracingPrimitiveFlags Flags = FPrimitiveSceneProxy::GetRayTracingPrimitiveFlags();
 
 	// the following flags cause ray tracing mesh command caching to be disabled
 	static const ERayTracingPrimitiveFlags DisableCacheMeshCommandsFlags = ERayTracingPrimitiveFlags::Dynamic
@@ -1038,12 +1038,17 @@ ERayTracingPrimitiveFlags FSkeletalMeshSceneProxy::GetCachedRayTracingInstance(F
 		const ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
 		const bool bIgnorePreviewFilter = true;
 
+		OutRayTracingInstances.LODs.SetNum(NumLODs);
+
 		for (int32 LODIndex = ClampedLODIndex; LODIndex < NumLODs; ++LODIndex)
 		{
 			const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 			if (LODSections.Num() > 0 && LODData.GetNumVertices() > 0)
 			{
+				FRayTracingInstance& OutRayTracingInstance = OutRayTracingInstances.LODs[LODIndex].Instances.AddDefaulted_GetRef();
+				OutRayTracingInstance.Geometry = &LODData.StaticRayTracingGeometry;
+
 				const FLODSectionElements& LODSection = LODSections[LODIndex];
 				check(LODSection.SectionElements.Num() == LODData.RenderSections.Num());
 
@@ -1084,8 +1089,6 @@ ERayTracingPrimitiveFlags FSkeletalMeshSceneProxy::GetCachedRayTracingInstance(F
 			}
 		}
 	}
-
-	return Flags;
 }
 
 void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)

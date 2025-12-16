@@ -1858,7 +1858,7 @@ void FSceneProxy::SetEvaluateWorldPositionOffsetInRayTracing(FRHICommandListBase
 #if RHI_RAYTRACING
 bool FSceneProxy::HasRayTracingRepresentation() const
 {
-	// TODO: check CVarRayTracingNaniteProxyMeshes here instead of during GetCachedRayTracingInstance(...)
+	// TODO: check CVarRayTracingNaniteProxyMeshes here instead of during GetRayTracingPrimitiveFlags(...)
 	// would avoid unnecessarily including proxy in Lumen Scene
 	return bHasRayTracingRepresentation;
 }
@@ -2182,12 +2182,12 @@ void FSceneProxy::GetDynamicRayTracingInstances_Internal(FRayTracingInstanceColl
 	}
 }
 
-ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance)
+ERayTracingPrimitiveFlags FSceneProxy::GetRayTracingPrimitiveFlags()
 {
 	if (bDynamicRayTracingGeometry)
 	{
 		// Skip Nanite implementation and use base implementation instead
-		return Super::GetCachedRayTracingInstance(RayTracingInstance);
+		return Super::GetRayTracingPrimitiveFlags();
 	}
 
 	if (!(IsVisibleInRayTracing() && ShouldRenderInMainPass() && (IsDrawnInGame() || AffectsIndirectLightingWhileHidden()|| CastsHiddenShadow())) && !IsRayTracingFarField())
@@ -2227,11 +2227,11 @@ ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingIn
 		return ERayTracingPrimitiveFlags::Exclude;
 	}
 
-	const bool bUsingNaniteRayTracing = GetRayTracingMode() != ERayTracingMode::Fallback;
+	const ERayTracingMode NaniteRayTracingMode = GetRayTracingMode();
 	const bool bIsRayTracingFarField = IsRayTracingFarField();
 
 	// try and find the first valid RT geometry index
-	const int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex(GetRayTracingMode());
+	const int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex(NaniteRayTracingMode);
 	if (ValidLODIndex == INDEX_NONE)
 	{
 		// Use Skip flag here since Excluded primitives don't get cached ray tracing state updated even if it's marked dirty.
@@ -2253,31 +2253,6 @@ ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingIn
 		return ResultFlags;
 	}
 
-	FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
-
-	if (bUsingNaniteRayTracing)
-	{
-		RayTracingInstance.Geometry = nullptr;
-		RayTracingInstance.bApplyLocalBoundsTransform = false;
-	}
-	else
-	{
-		RayTracingInstance.Geometry = RenderData->RayTracingProxy->LODs[ValidLODIndex].RayTracingGeometry;
-		RayTracingInstance.bApplyLocalBoundsTransform = false;
-	}
-
-	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
-	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
-
-	if (bUsingNaniteRayTracing)
-	{
-		SetupRayTracingMaterials(RayTracingInstance.Materials);
-	}
-	else
-	{
-		SetupFallbackRayTracingMaterials(ValidLODIndex, RayTracingInstance.Materials);
-	}
-
 	// setup the flags
 	ERayTracingPrimitiveFlags ResultFlags = ERayTracingPrimitiveFlags::CacheInstances;
 
@@ -2292,6 +2267,43 @@ ERayTracingPrimitiveFlags FSceneProxy::GetCachedRayTracingInstance(FRayTracingIn
 	}
 
 	return ResultFlags;
+}
+
+void FSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances)
+{
+	const ERayTracingMode NaniteRayTracingMode = GetRayTracingMode();
+	const bool bUsingNaniteRayTracing = NaniteRayTracingMode != ERayTracingMode::Fallback;
+
+	// try and find the first valid RT geometry index
+	const int32 ValidLODIndex = GetFirstValidRaytracingGeometryLODIndex(NaniteRayTracingMode);
+	if (ValidLODIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	FRayTracingInstance& RayTracingInstance = OutRayTracingInstances.LODs.AddDefaulted_GetRef().Instances.AddDefaulted_GetRef();
+
+	if (bUsingNaniteRayTracing)
+	{
+		RayTracingInstance.Geometry = nullptr;
+	}
+	else
+	{
+		FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
+		RayTracingInstance.Geometry = RayTracingLODs[ValidLODIndex].RayTracingGeometry;
+	}
+
+	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
+	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
+
+	if (bUsingNaniteRayTracing)
+	{
+		SetupRayTracingMaterials(RayTracingInstance.Materials);
+	}
+	else
+	{
+		SetupFallbackRayTracingMaterials(ValidLODIndex, RayTracingInstance.Materials);
+	}
 }
 
 RayTracing::FGeometryGroupHandle FSceneProxy::GetRayTracingGeometryGroupHandle() const
@@ -3019,7 +3031,7 @@ void FSkinnedSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollec
 	}
 }
 
-ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& RayTracingInstance)
+ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetRayTracingPrimitiveFlags()
 {
 	if (CVarRayTracingNaniteSkinnedProxyMeshes.GetValueOnRenderThread() == 0 || CVarRayTracingNaniteProxyMeshes.GetValueOnRenderThread() == 0)
 	{
@@ -3029,7 +3041,7 @@ ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetCachedRayTracingInstance(FRayTr
 	if (bDynamicRayTracingGeometry)
 	{
 		// Skip Nanite implementation and use base implementation instead
-		return Super::GetCachedRayTracingInstance(RayTracingInstance);
+		return Super::GetRayTracingPrimitiveFlags();
 	}
 
 	if (!HasRayTracingRepresentation())
@@ -3063,7 +3075,6 @@ ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetCachedRayTracingInstance(FRayTr
 	if (bUsingNaniteRayTracing)
 	{
 		LODIndex = 0;
-		RayTracingInstance.Geometry = nullptr;
 	}
 	else
 	{
@@ -3084,21 +3095,6 @@ ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetCachedRayTracingInstance(FRayTr
 
 			return ResultFlags;
 		}
-
-		RayTracingInstance.Geometry = &RenderData->LODRenderData[LODIndex].StaticRayTracingGeometry;
-	}
-
-	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
-	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
-
-	// TODO: check if fallback materials should when !bUsingNaniteRayTracing
-	if (bUsingNaniteRayTracing)
-	{
-		SetupRayTracingMaterials(RayTracingInstance.Materials);
-	}
-	else
-	{
-		SetupFallbackRayTracingMaterials(LODIndex, /*bUseStaticRayTracingGeometry*/ true, /*bWillCacheInstance*/ true, RayTracingInstance.Materials);
 	}
 
 	// setup the flags
@@ -3110,6 +3106,53 @@ ERayTracingPrimitiveFlags FSkinnedSceneProxy::GetCachedRayTracingInstance(FRayTr
 	}
 
 	return ResultFlags;
+}
+
+void FSkinnedSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRayTracingInstances)
+{
+	if (bDynamicRayTracingGeometry)
+	{
+		// Skip Nanite implementation and use base implementation instead
+		Super::GetStaticRayTracingInstances(OutRayTracingInstances);
+		return;
+	}
+
+	const bool bUsingNaniteRayTracing = GetRayTracingMode() != ERayTracingMode::Fallback;
+
+	int32 LODIndex = INDEX_NONE;
+	const FRayTracingGeometry* StaticRayTracingGeometry = nullptr;
+
+	if (bUsingNaniteRayTracing)
+	{
+		LODIndex = 0;
+		StaticRayTracingGeometry = nullptr;
+	}
+	else
+	{
+		// try and find the first valid RT geometry index
+		LODIndex = GetFirstValidStaticRayTracingGeometryLODIndex();
+
+		if (LODIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		StaticRayTracingGeometry = &RenderData->LODRenderData[LODIndex].StaticRayTracingGeometry;
+	}
+
+	FRayTracingInstance& RayTracingInstance = OutRayTracingInstances.LODs.AddDefaulted_GetRef().Instances.AddDefaulted_GetRef();
+	RayTracingInstance.Geometry = StaticRayTracingGeometry;
+	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
+
+	// TODO: check if fallback materials should when !bUsingNaniteRayTracing
+	if (bUsingNaniteRayTracing)
+	{
+		SetupRayTracingMaterials(RayTracingInstance.Materials);
+	}
+	else
+	{
+		SetupFallbackRayTracingMaterials(LODIndex, /*bUseStaticRayTracingGeometry*/ true, /*bWillCacheInstance*/ true, RayTracingInstance.Materials);
+	}
 }
 
 RayTracing::FGeometryGroupHandle FSkinnedSceneProxy::GetRayTracingGeometryGroupHandle() const

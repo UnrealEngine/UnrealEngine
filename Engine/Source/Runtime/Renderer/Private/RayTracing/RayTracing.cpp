@@ -1440,63 +1440,63 @@ namespace RayTracing
 					check(!EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::ComputeLOD));
 					LODIndex = 0;
 
-					if (bUsingNaniteRayTracing)
+					if (bUsingNaniteRayTracing && !SceneInfo->bIsCachedRayTracingInstanceValid)
 					{
-						if (!SceneInfo->bIsCachedRayTracingInstanceValid)
-						{
-							// Nanite ray tracing geometry not ready yet, doesn't include primitive in ray tracing scene
-							return;
-						}
+						// Nanite ray tracing geometry not ready yet, doesn't include primitive in ray tracing scene
+						return;
 					}
-					else
-					{
-						// Currently IsCachedRayTracingGeometryValid() can only be called for non-nanite geometries
-						checkf(SceneInfo->IsCachedRayTracingGeometryValid(LODIndex), TEXT("Cached ray tracing instance is expected to be valid. Was mesh LOD streamed but cached data was not invalidated?"));
-					}
-
-					checkf(SceneInfo->bIsCachedRayTracingInstanceValid, TEXT("Cached ray tracing instance must be valid."));
 
 					const FPrimitiveSceneInfo::FRayTracingLODData& RTLODData = SceneInfo->GetRayTracingLODData(LODIndex);
 
-					if (bExcludeDecals && RTLODData.CachedMeshCommandFlags.bAllSegmentsDecal)
+					for (int32 InstanceIndex = 0; InstanceIndex < RTLODData.Instances.Num(); ++InstanceIndex)
 					{
-						return;
+						const FPrimitiveSceneInfo::FRayTracingInstanceData& RTInstanceData = RTLODData.Instances[InstanceIndex];
+
+						if (!bUsingNaniteRayTracing)
+						{
+							// Currently IsCachedRayTracingGeometryValid() can only be called for non-nanite geometries
+							checkf(SceneInfo->IsCachedRayTracingGeometryValid(LODIndex, InstanceIndex), TEXT("Cached ray tracing instance is expected to be valid. Was mesh LOD streamed but cached data was not invalidated?"));
+						}
+
+						checkf(SceneInfo->bIsCachedRayTracingInstanceValid, TEXT("Cached ray tracing instance must be valid."));
+
+						if (bExcludeDecals && RTInstanceData.CachedMeshCommandFlags.bAllSegmentsDecal)
+						{
+							continue;
+						}
+
+						check(RTInstanceData.RayTracingInstanceIndexMain == UINT32_MAX || !RTInstanceData.CachedMeshCommandFlags.bAllSegmentsDecal);
+
+						if (RTInstanceData.RayTracingInstanceIndexMain == UINT32_MAX && RTInstanceData.RayTracingInstanceIndexDecal == UINT32_MAX)
+						{
+							continue;
+						}
+
+						ensure(RTInstanceData.SBTAllocation);
+						if (RTInstanceData.SBTAllocation == nullptr)
+						{
+							continue;
+						}
+
+						Context.bUsesLightingChannels |= PrimitiveRayTracingData.bUsesLightingChannels;
+
+						// if primitive has mixed decal and non-decal segments we need to have two ray tracing instances
+						// one containing non-decal segments and the other with decal segments
+						// masking of segments is done using "hidden" hitgroups
+						// TODO: Debug Visualization to highlight primitives using this?
+
+						FRelevantCachedPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantCachedPrimitive();
+						RelevantPrimitive->CachedShaderBindingDataBase = RTInstanceData.CachedShaderBindingDataBase;
+						RelevantPrimitive->CachedShaderBindingDataDecal = RTInstanceData.CachedShaderBindingDataDecal;
+						RelevantPrimitive->SBTAllocationUniqueId = RTInstanceData.SBTAllocationUniqueId;
+						RelevantPrimitive->MainRayTracingInstanceIndex = RTInstanceData.RayTracingInstanceIndexMain;
+						RelevantPrimitive->DecalRayTracingInstanceIndex = RTInstanceData.RayTracingInstanceIndexDecal;
+
+						const int32 NumBindings = RTInstanceData.CachedShaderBindingDataBase.Num() + RTInstanceData.CachedShaderBindingDataDecal.Num();
+
+						Context.NumCachedStaticVisibleShaderBindings += NumBindings;
+						checkSlow(NumBindings <= RTInstanceData.SBTAllocation->GetSegmentCount());
 					}
-
-					const uint32 MainRayTracingInstanceIndex = SceneInfo->GetMainRayTracingInstanceIndex();
-					const uint32 DecalRayTracingInstanceIndex = SceneInfo->GetDecalRayTracingInstanceIndex();
-
-					check(MainRayTracingInstanceIndex == UINT32_MAX || !RTLODData.CachedMeshCommandFlags.bAllSegmentsDecal);
-
-					if (MainRayTracingInstanceIndex == UINT32_MAX && DecalRayTracingInstanceIndex == UINT32_MAX)
-					{
-						return;
-					}
-
-					ensure(RTLODData.SBTAllocation);
-					if (RTLODData.SBTAllocation == nullptr)
-					{
-						return;
-					}
-
-					Context.bUsesLightingChannels |= PrimitiveRayTracingData.bUsesLightingChannels;
-
-					// if primitive has mixed decal and non-decal segments we need to have two ray tracing instances
-					// one containing non-decal segments and the other with decal segments
-					// masking of segments is done using "hidden" hitgroups
-					// TODO: Debug Visualization to highlight primitives using this?
-
-					FRelevantCachedPrimitive* RelevantPrimitive = new (Context.CachedStaticPrimitives) FRelevantCachedPrimitive();
-					RelevantPrimitive->CachedShaderBindingDataBase = RTLODData.CachedShaderBindingDataBase;
-					RelevantPrimitive->CachedShaderBindingDataDecal = RTLODData.CachedShaderBindingDataDecal;
-					RelevantPrimitive->SBTAllocationUniqueId = RTLODData.SBTAllocationUniqueId;
-					RelevantPrimitive->MainRayTracingInstanceIndex = MainRayTracingInstanceIndex;
-					RelevantPrimitive->DecalRayTracingInstanceIndex = DecalRayTracingInstanceIndex;
-
-					const int32 NumBindings = RTLODData.CachedShaderBindingDataBase.Num() + RTLODData.CachedShaderBindingDataDecal.Num();
-
-					Context.NumCachedStaticVisibleShaderBindings += NumBindings;
-					checkSlow(NumBindings <= RTLODData.SBTAllocation->GetSegmentCount());
 				}
 				// - DirtyCachedRayTracingPrimitives are only processed after StaticPrimitiveIndices is filled
 				// so we can end up with primitives that should be skipped here
@@ -1507,55 +1507,83 @@ namespace RayTracing
 #if DO_CHECK
 					if (bUsingReferenceBasedResidency)
 					{
-						const FRayTracingGeometry* TargetRayTracingGeometry = SceneInfo->GetStaticRayTracingGeometry(LODIndex);
+						const FPrimitiveSceneInfo::FRayTracingLODData& RTLODData = SceneInfo->GetRayTracingLODData(LODIndex);
 
-						// TODO: Should have an assert here but disabled it due to UE-112448
-						if (TargetRayTracingGeometry != nullptr)
+						for (const FPrimitiveSceneInfo::FRayTracingInstanceData& RTInstanceData : RTLODData.Instances)
 						{
-							// It is not safe to directly call FRayTracingGeometryManager::IsGeometryGroupReferenced(...) here since other threads might be modifying it.
-							// Instead we gather the group handles to validate later.
-							Context.ReferencedGeometryGroupsToCheck.Add(TargetRayTracingGeometry->GroupHandle);
+							// TODO: Should have an assert here but disabled it due to UE-112448
+							if (RTInstanceData.RayTracingGeometry != nullptr)
+							{
+								// It is not safe to directly call FRayTracingGeometryManager::IsGeometryGroupReferenced(...) here since other threads might be modifying it.
+								// Instead we gather the group handles to validate later.
+								Context.ReferencedGeometryGroupsToCheck.Add(RTInstanceData.RayTracingGeometry->GroupHandle);
+							}
 						}
 					}
 #endif
 
-					const FRayTracingGeometry* RayTracingGeometry = SceneInfo->GetValidStaticRayTracingGeometry(LODIndex);
+					const uint32 NumRayTracingLODs = SceneInfo->GetRayTracingLODDataNum();
 
-					if (LODIndex < 0)
+					// find highest LOD whose instances all have a valid RayTracingGeometry
+					for (; LODIndex < int8(NumRayTracingLODs); ++LODIndex)
 					{
-						// TODO: check if this actually ever happens
-						return;
-					}
+						const FPrimitiveSceneInfo::FRayTracingLODData& RTLODData = SceneInfo->GetRayTracingLODData(LODIndex);
 
-					if (RayTracingGeometry == nullptr)
-					{
-						return;
-					}
+						bool bAllInstancesValid = true;
+						for (const FPrimitiveSceneInfo::FRayTracingInstanceData& RTInstanceData : RTLODData.Instances)
+						{
+							const FRayTracingGeometry* RayTracingGeometry = RTInstanceData.RayTracingGeometry;
 
-					check(RayTracingGeometry->LODIndex == LODIndex);
+							if (RayTracingGeometry->HasPendingBuildRequest())
+							{
+								RayTracingGeometry->BoostBuildPriority();
+								bAllInstancesValid = false;
+								break;
+							}
+							else if (!RayTracingGeometry->IsValid() || RayTracingGeometry->IsEvicted())
+							{
+								bAllInstancesValid = false;
+								break;
+							}
+						}
+
+						if (bAllInstancesValid)
+						{
+							break;
+						}
+					}
 
 					// Sometimes LODIndex is out of range because it is clamped by ClampToFirstLOD, like the requested LOD is being streamed in and hasn't been available
 					// According to InitViews, we should hide the static mesh instance
-					if (SceneInfo->GetRayTracingLODDataNum() > uint32(LODIndex))
+					if (LODIndex >= int8(NumRayTracingLODs))
 					{
-						const FPrimitiveSceneInfo::FRayTracingLODData& RTLODData = SceneInfo->GetRayTracingLODData(LODIndex);
-						if (RTLODData.SBTAllocation == nullptr)
+						return;
+					}
+
+					const FPrimitiveSceneInfo::FRayTracingLODData& RTLODData = SceneInfo->GetRayTracingLODData(LODIndex);
+
+					for (const FPrimitiveSceneInfo::FRayTracingInstanceData& RTInstanceData : RTLODData.Instances)
+					{
+						check(RTInstanceData.RayTracingGeometry->LODIndex == LODIndex);
+
+						if (RTInstanceData.SBTAllocation == nullptr)
 						{
 							// No SBT allocation if no valid segments (see logic FRayTracingShaderBindingTable::AllocateStaticRange)
-							ensure(RTLODData.CachedMeshCommandFlags.bAllSegmentsDecal && !(RTLODData.CachedMeshCommandFlags.bAnySegmentsDecal && !bExcludeDecals));
-							return;
+							ensure(RTInstanceData.CachedMeshCommandFlags.bAllSegmentsDecal && !(RTInstanceData.CachedMeshCommandFlags.bAnySegmentsDecal && !bExcludeDecals));
+							continue;
 						}
+
 						Context.bUsesLightingChannels |= PrimitiveRayTracingData.bUsesLightingChannels;
 
 						FRelevantPrimitive* RelevantPrimitive = new (Context.StaticPrimitives) FRelevantPrimitive();
 						RelevantPrimitive->PrimitiveIndex = PrimitiveIndex;
-						RelevantPrimitive->SBTAllocationUniqueId = RTLODData.SBTAllocationUniqueId;
-						RelevantPrimitive->RayTracingGeometry = RayTracingGeometry;
-						RelevantPrimitive->CachedMeshCommandFlags = RTLODData.CachedMeshCommandFlags;
-						RelevantPrimitive->InstanceContributionToHitGroupIndexBase = RTLODData.InstanceContributionToHitGroupIndexBase;
-						RelevantPrimitive->InstanceContributionToHitGroupIndexDecal = RTLODData.InstanceContributionToHitGroupIndexDecal;
-						RelevantPrimitive->CachedShaderBindingDataBase = RTLODData.CachedShaderBindingDataBase;
-						RelevantPrimitive->CachedShaderBindingDataDecal = RTLODData.CachedShaderBindingDataDecal;
+						RelevantPrimitive->RayTracingGeometry = RTInstanceData.RayTracingGeometry;
+						RelevantPrimitive->SBTAllocationUniqueId = RTInstanceData.SBTAllocationUniqueId;
+						RelevantPrimitive->CachedMeshCommandFlags = RTInstanceData.CachedMeshCommandFlags;
+						RelevantPrimitive->InstanceContributionToHitGroupIndexBase = RTInstanceData.InstanceContributionToHitGroupIndexBase;
+						RelevantPrimitive->InstanceContributionToHitGroupIndexDecal = RTInstanceData.InstanceContributionToHitGroupIndexDecal;
+						RelevantPrimitive->CachedShaderBindingDataBase = RTInstanceData.CachedShaderBindingDataBase;
+						RelevantPrimitive->CachedShaderBindingDataDecal = RTInstanceData.CachedShaderBindingDataDecal;
 						RelevantPrimitive->bUsesLightingChannels = PrimitiveRayTracingData.bUsesLightingChannels;
 					}
 				}

@@ -62,11 +62,7 @@ struct FRayTracingInstanceDescriptor
 	uint32 InstanceId;
 	uint32 InstanceMaskAndFlags;
 	uint32 InstanceContributionToHitGroupIndex;
-	union
-	{
-		uint32 SceneInstanceIndexAndApplyLocalBoundsTransform;
-		uint32 bApplyLocalBoundsTransform;
-	};
+	uint32 SceneInstanceIndexAndApplyLocalBoundsTransform;
 };
 
 struct FRayTracingInstanceGroup
