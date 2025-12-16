@@ -21,6 +21,9 @@ void FControlRigModule::StartupModule()
 	ManipulatorMaterial = LoadObject<UMaterial>(nullptr, TEXT("/ControlRig/M_Manip.M_Manip"));
 
 	RegisterTransformableCustomization();
+	
+	FShapeProxyComponentProviderRegistry& ProviderRegistry = FShapeProxyComponentProviderRegistry::Get();
+	ProviderRegistry.RegisterDefaultProviders();
 }
 
 void FControlRigModule::ShutdownModule()

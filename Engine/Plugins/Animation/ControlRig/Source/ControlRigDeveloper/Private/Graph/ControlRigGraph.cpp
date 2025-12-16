@@ -124,30 +124,33 @@ void UControlRigGraph::CacheNameLists(URigHierarchy* InHierarchy, const FRigVMDr
 		LibraryNameMap = ControlRig->ShapeLibraryNameMap;
 	}
 
-	for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : ShapeLibraries)
+	for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrarySoftPtr : ShapeLibraries)
 	{
-		if(ShapeLibrary.IsNull() || !ShapeLibrary.IsValid())
+		if(ShapeLibrarySoftPtr.IsNull() || !ShapeLibrarySoftPtr.IsValid())
 		{
-			ShapeLibrary.LoadSynchronous();
+			(void)ShapeLibrarySoftPtr.LoadSynchronous();
 		}
 
-		if(ShapeLibrary.IsNull() || !ShapeLibrary.IsValid())
+		UControlRigShapeLibrary* ShapeLibrary = ShapeLibrarySoftPtr.Get();
+		if (!ShapeLibrary)
 		{
 			continue;
 		}
-
-		const bool bUseNameSpace = ShapeLibraries.Num() > 1;
-		FString LibraryName = ShapeLibrary->GetName();
-		if(const FString* RemappedName = LibraryNameMap.Find(LibraryName))
-		{
-			LibraryName = *RemappedName;
-		}
 		
-		const FString NameSpace = bUseNameSpace ? LibraryName + TEXT(".") : FString();
-		ShapeNameList.Add(MakeShared<FRigVMStringWithTag>(UControlRigShapeLibrary::GetShapeName(ShapeLibrary.Get(), bUseNameSpace, LibraryNameMap, ShapeLibrary->DefaultShape)));
+		const bool bUseNameSpace = ShapeLibraries.Num() > 1;
+		auto AddShapeDefinition = [&ShapeNameListRef = ShapeNameList, ShapeLibrary, bUseNameSpace, &LibraryNameMap](const FControlRigShapeDefinition& ShapeDefinition)
+		{
+			if (!ShapeDefinition.ShapeProxy.IsNull())
+			{
+				const FString ShapeName = UControlRigShapeLibrary::GetShapeName(ShapeLibrary, bUseNameSpace, LibraryNameMap, ShapeDefinition);
+				ShapeNameListRef.Add(MakeShared<FRigVMStringWithTag>(ShapeName));
+			}
+		};
+		
+		AddShapeDefinition(ShapeLibrary->DefaultShape);		
 		for (const FControlRigShapeDefinition& Shape : ShapeLibrary->Shapes)
 		{
-			ShapeNameList.Add(MakeShared<FRigVMStringWithTag>(UControlRigShapeLibrary::GetShapeName(ShapeLibrary.Get(), bUseNameSpace, LibraryNameMap, Shape)));
+			AddShapeDefinition(Shape);
 		}
 	}
 }

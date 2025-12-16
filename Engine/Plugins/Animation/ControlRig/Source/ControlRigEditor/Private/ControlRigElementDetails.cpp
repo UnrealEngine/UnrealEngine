@@ -5012,15 +5012,23 @@ void FRigControlElementDetails::CustomizeShape(IDetailLayoutBuilder& DetailBuild
 			{
 				if (!ShapeLibrary.IsValid())
 				{
-					ShapeLibrary.LoadSynchronous();
+					(void)ShapeLibrary.LoadSynchronous();
 				}
 				if (ShapeLibrary.IsValid())
 				{
 					const FString NameSpace = bUseNameSpace ? ShapeLibrary->GetName() + TEXT(".") : FString();
-					ShapeNameList.Add(MakeShared<FRigVMStringWithTag>(NameSpace + ShapeLibrary->DefaultShape.ShapeName.ToString()));
+					auto AddShapeDefinition = [&ShapeNameListRef = ShapeNameList, NameSpace](const FControlRigShapeDefinition& ShapeDefinition)
+					{
+						if (!ShapeDefinition.ShapeProxy.IsNull())
+						{
+							ShapeNameListRef.Add(MakeShared<FRigVMStringWithTag>(NameSpace + ShapeDefinition.ShapeName.ToString()));
+						}
+					};
+					
+					AddShapeDefinition(ShapeLibrary->DefaultShape);
 					for (const FControlRigShapeDefinition& Shape : ShapeLibrary->Shapes)
 					{
-						ShapeNameList.Add(MakeShared<FRigVMStringWithTag>(NameSpace + Shape.ShapeName.ToString()));
+						AddShapeDefinition(Shape);
 					}
 				}
 			}

@@ -103,7 +103,7 @@ void AControlRigControlActor::Clear()
 			}
 		}
 
-		for (UStaticMeshComponent* Component : Components)
+		for (USceneComponent* Component : Components)
 		{
 			if (IsValid(Component))
 			{
@@ -187,8 +187,9 @@ void AControlRigControlActor::Refresh()
 			ShapeLibrary->DefaultMaterial.LoadSynchronous();
 		}
 
+		const FShapeProxyComponentProviderRegistry& ProviderRegistry = FShapeProxyComponentProviderRegistry::Get();
 		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
-		Hierarchy->ForEach<FRigControlElement>([this, ShapeLibraries, Hierarchy](FRigControlElement* ControlElement) -> bool
+		Hierarchy->ForEach<FRigControlElement>([this, ShapeLibraries, Hierarchy, &ProviderRegistry](FRigControlElement* ControlElement) -> bool
         {
 			if (!ControlElement->Settings.SupportsShape())
 			{
@@ -234,25 +235,33 @@ void AControlRigControlActor::Refresh()
 							ColorParameterName = ShapeDef->Library->MaterialColorParameter;
 						}
 
-						UStaticMesh* StaticMesh = ShapeDef->StaticMesh.LoadSynchronous();
-						UStaticMeshComponent* Component = NewObject< UStaticMeshComponent>(ActorRootComponent);
-						Component->SetStaticMesh(StaticMesh);
-						Component->SetupAttachment(ActorRootComponent);
-						Component->RegisterComponent();
-
-						Component->bCastStaticShadow = bCastShadows;
-						Component->bCastDynamicShadow = bCastShadows;
-
-						UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(BaseMaterial, Component);
-						for (int32 i=0; i<Component->GetNumMaterials(); ++i)
+						UPrimitiveComponent* Component = [ShapeDef, Outer = ActorRootComponent, &ProviderRegistry]() -> UPrimitiveComponent*
 						{
-							Component->SetMaterial(i, MaterialInstance);
-						}
+							if (UObject* Proxy = ShapeDef->GetShapeProxy())
+							{
+								return ProviderRegistry.GetNewProxyComponent(Proxy, Outer);	
+							}
+							return nullptr;
+						}();
+						
+						if (Component)
+						{
+							Component->SetupAttachment(ActorRootComponent);
+							Component->RegisterComponent();
+							Component->bCastStaticShadow = bCastShadows;
+							Component->bCastDynamicShadow = bCastShadows;
 
-						ControlNames.Add(ControlElement->GetFName());
-						ShapeTransforms.Add(ShapeDef->Transform * Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal));
-						Components.Add(Component);
-						Materials.Add(MaterialInstance);
+							UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(BaseMaterial, Component);
+							for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
+							{
+								Component->SetMaterial(Index, MaterialInstance);
+							}
+
+							ControlNames.Add(ControlElement->GetFName());
+							ShapeTransforms.Add(ShapeDef->Transform * Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal));
+							Components.Add(Component);
+							Materials.Add(MaterialInstance);
+						}
 					}
 				}
 				default:
@@ -268,7 +277,7 @@ void AControlRigControlActor::Refresh()
 	{
 		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
 
-		UStaticMeshComponent* Component = Components[GizmoIndex];
+		USceneComponent* Component = Components[GizmoIndex];
 		const FRigElementKey ControlKey(ControlNames[GizmoIndex], ERigElementType::Control);
 		const FRigControlElement* ControlElement = Hierarchy->Find<FRigControlElement>(ControlKey);
 		const bool bVisible = ControlElement && ControlElement->Settings.IsVisible();

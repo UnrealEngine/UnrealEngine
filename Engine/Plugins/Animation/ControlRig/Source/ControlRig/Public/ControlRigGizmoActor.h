@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Engine/StaticMesh.h"
 #include "IViewportSelectableObject.h"
+#include "Components/PrimitiveComponent.h"
 #include "Materials/Material.h"
 #include "Rigs/RigControlHierarchy.h"
 #include "ControlRigGizmoActor.generated.h"
@@ -29,7 +30,6 @@ struct FControlShapeActorCreationParam
 		, SpawnTransform(FTransform::Identity)
 		, ShapeTransform(FTransform::Identity)
 		, MeshTransform(FTransform::Identity)
-		, StaticMesh(nullptr)
 		, Material(nullptr)
 		, ColorParameterName(NAME_None)
 		, Color(FLinearColor::Red)
@@ -45,11 +45,21 @@ struct FControlShapeActorCreationParam
 	FTransform	SpawnTransform;
 	FTransform  ShapeTransform;
 	FTransform  MeshTransform;
-	TSoftObjectPtr<UStaticMesh> StaticMesh;
+	TSoftObjectPtr<UObject> Proxy = nullptr;
 	TSoftObjectPtr<UMaterial> Material;
 	FName ColorParameterName;
 	FLinearColor Color;
 	bool bSelectable;
+	TFunction<void(UObject*)> PostSetupFunction;
+};
+
+/** Defines the proxy component update type when calling GetProxyComponent. */
+enum class EProxyUpdateType : uint8
+{
+	None, // no update happened
+	Created, // a new proxy component has been created
+	Modified, // the proxy component has been modified 
+	Removed // the proxy component has been removed 
 };
 
 /** An actor used to represent a rig control */
@@ -66,8 +76,8 @@ public:
 	TObjectPtr<class USceneComponent> ActorRootComponent;
 
 	// this is visual representation of the transform
-	UPROPERTY(Category = StaticMesh, VisibleAnywhere, BlueprintReadOnly, meta = (ExposeFunctionCategories = "Mesh,Rendering,Physics,Components|StaticMesh", AllowPrivateAccess = "true"))
-	TObjectPtr<class UStaticMeshComponent> StaticMeshComponent;
+	UPROPERTY(Category = Proxy, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UPrimitiveComponent> ProxyComponent = nullptr;
 
 	// the name of the control this actor is referencing
 	UPROPERTY()
@@ -171,6 +181,19 @@ public:
 
 	UPROPERTY()
 	FCachedRigElement CachedIndex;
+
+	// Returns the proxy component for the form proxy object provided.
+	// The component will be either created, updated, or removed depending on current component's type/state. (use OutUpdate to track changes)
+	template<typename ComponentType = UPrimitiveComponent>
+	ComponentType* GetProxyComponent(UObject* InShapeProxy, EProxyUpdateType* OutUpdate = nullptr)
+	{
+		const EProxyUpdateType& ProxyUpdate = EnsureProxyComponent(InShapeProxy);
+		if (OutUpdate)
+		{
+			(*OutUpdate) = ProxyUpdate;
+		}
+		return Cast<ComponentType>(ProxyComponent.Get());
+	}
 	
 private:
 
@@ -187,6 +210,19 @@ private:
 
 	/** Current color used to avoid color updates when unnecessary */
 	FLinearColor CurrentColor;
+
+	// Create or update a shape proxy component given the provided shape proxy object.
+	// If the shape proxy object is not supported, the current proxy component will be removed.
+	UE_API EProxyUpdateType EnsureProxyComponent(UObject* InShapeProxy);
+	
+	// Removes the current shape proxy component.
+	EProxyUpdateType RemoveProxyComponent();
+
+	// Allocate a new shape proxy component.
+	EProxyUpdateType AllocateProxyComponent(UObject* InShapeProxy);
+	
+	// Updates the current shape proxy component.
+	EProxyUpdateType UpdateProxyComponent(UObject* InShapeProxy) const;
 };
 
 /**

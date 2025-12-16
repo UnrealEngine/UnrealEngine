@@ -32,6 +32,6 @@ class UControlRigThumbnailRenderer : public USkeletalMeshThumbnailRenderer
 
 protected:
 	FControlRigAssetInterfacePtr RigBlueprint;
-	TMap<FName, AStaticMeshActor*> ShapeActors;
+	TMap<FName, AActor*> ShapeActors;
 };
 

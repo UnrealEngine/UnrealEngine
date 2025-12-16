@@ -31,7 +31,6 @@ bool UControlRigThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 			return true;
 		}
 		
-		USkeletalMesh* SkeletalMesh = InRigBlueprint->GetPreviewSkeletalMesh().Get();
 		int32 MissingMeshCount = 0;
 
 		for(const TSoftObjectPtr<UControlRigShapeLibrary>& ShapeLibrary : InRigBlueprint->GetShapeLibraries())
@@ -42,8 +41,8 @@ bool UControlRigThumbnailRenderer::CanVisualizeAsset(UObject* Object)
 				{
 					if (const FControlRigShapeDefinition* ShapeDef = ShapeLibrary->GetShapeByName(ControlElement->Settings.ShapeName))
 					{
-						UStaticMesh* StaticMesh = ShapeDef->StaticMesh.Get();
-						if (StaticMesh == nullptr) // not yet loaded
+						constexpr bool bDoNotLoad = false;
+						if (!ShapeDef->GetShapeProxy(bDoNotLoad)) // not yet loaded
 						{
 							MissingMeshCount++;
 						}
@@ -143,44 +142,86 @@ void UControlRigThumbnailRenderer::AddAdditionalPreviewSceneContent(UObject* Obj
 					{
 						if (const FControlRigShapeDefinition* ShapeDef = RigBlueprint->GetControlShapeByName(ControlElement->Settings.ShapeName))
 						{
-							UStaticMesh* StaticMesh = ShapeDef->StaticMesh.Get();
-							if (StaticMesh == nullptr) // not yet loaded
+							constexpr bool bDoNotLoad = false;
+							UObject* Proxy = ShapeDef->GetShapeProxy(bDoNotLoad);
+							if (Proxy == nullptr) // not yet loaded
 							{
 								return true;
 							}
 
-							const FTransform ShapeGlobalTransform = ControlRig->GetHierarchy()->GetGlobalControlShapeTransform(ControlElement->GetKey());
-
-							FActorSpawnParameters SpawnInfo;
-							SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-							SpawnInfo.bNoFail = true;
-							SpawnInfo.ObjectFlags = RF_Transient;
-							AStaticMeshActor* ShapeActor = PreviewWorld->SpawnActor<AStaticMeshActor>(SpawnInfo);
-							ShapeActor->SetActorEnableCollision(false);
-
-							if (!ShapeDef->Library.IsValid())
+							AActor* ShapeActor = [Proxy, PreviewWorld]() -> AActor*
 							{
-								return true;
-							}
+								FActorSpawnParameters SpawnInfo;
+								SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+								SpawnInfo.bNoFail = true;
+								SpawnInfo.ObjectFlags = RF_Transient;
 
-							UMaterial* DefaultMaterial = ShapeDef->Library.Get()->DefaultMaterial.Get();
-							if (DefaultMaterial == nullptr) // not yet loaded
+								if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Proxy))
+								{
+									AStaticMeshActor* StaticMeshActor = PreviewWorld->SpawnActor<AStaticMeshActor>(SpawnInfo);
+									StaticMeshActor->GetStaticMeshComponent()->SetStaticMesh(StaticMesh);
+									return StaticMeshActor;
+								}
+
+								if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Proxy))
+								{
+									ASkeletalMeshActor* SkeletalMeshActor = PreviewWorld->SpawnActor<ASkeletalMeshActor>(SpawnInfo);
+									SkeletalMeshActor->GetSkeletalMeshComponent()->SetSkeletalMesh(SkeletalMesh);
+									return SkeletalMeshActor;
+								}
+
+								ensure(false);
+								return nullptr;
+							}();
+
+							if (ShapeActor)
 							{
-								return true;
+								ShapeActor->SetActorEnableCollision(false);
+								
+								UControlRigShapeLibrary* ShapeLibrary = ShapeDef->Library.Get();
+								if (!ShapeLibrary) // not yet loaded
+								{
+									return true;
+								}
+
+								UMaterial* DefaultMaterial = ShapeLibrary->DefaultMaterial.Get();
+								if (!DefaultMaterial) // not yet loaded
+								{
+									return true;
+								}
+
+								UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(DefaultMaterial, ShapeActor);
+								MaterialInstance->SetVectorParameterValue(ShapeLibrary->MaterialColorParameter, FVector(ControlElement->Settings.ShapeColor));
+
+								UPrimitiveComponent* Component = [ShapeActor]() -> UPrimitiveComponent*
+								{
+									if (AStaticMeshActor* StaticMeshActor = Cast<AStaticMeshActor>(ShapeActor))
+									{
+										return StaticMeshActor->GetStaticMeshComponent();
+									}
+
+									if (ASkeletalMeshActor* SkeletalMeshActor = Cast<ASkeletalMeshActor>(ShapeActor))
+									{
+										return SkeletalMeshActor->GetSkeletalMeshComponent();
+									}
+
+									ensure(false);
+									return nullptr;
+								}();
+
+								if (Component)
+								{
+									for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
+									{
+										Component->SetMaterial(Index, MaterialInstance);
+									}
+								}
+
+								const FTransform ShapeGlobalTransform = Hierarchy->GetGlobalControlShapeTransform(ControlElement->GetKey());
+								ShapeActor->SetActorTransform(ShapeDef->Transform * ShapeGlobalTransform);
+								
+								ShapeActors.Add(ControlElement->GetFName(), ShapeActor);
 							}
-
-							UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(DefaultMaterial, ShapeActor);
-							MaterialInstance->SetVectorParameterValue(ShapeDef->Library.Get()->MaterialColorParameter,FVector(ControlElement->Settings.ShapeColor));
-							UStaticMeshComponent* MeshComponent = ShapeActor->GetStaticMeshComponent();
-							for (int32 i=0; i<MeshComponent->GetNumMaterials(); ++i)
-							{
-								MeshComponent->SetMaterial(i, MaterialInstance);
-							}
-
-							ShapeActors.Add(ControlElement->GetFName(), ShapeActor);
-
-							ShapeActor->GetStaticMeshComponent()->SetStaticMesh(StaticMesh);
-							ShapeActor->SetActorTransform(ShapeDef->Transform * ShapeGlobalTransform);
 						}
 						break;
 					}

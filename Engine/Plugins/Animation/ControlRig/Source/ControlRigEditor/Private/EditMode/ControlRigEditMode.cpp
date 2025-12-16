@@ -4584,7 +4584,7 @@ bool FControlRigEditMode::TryUpdatingControlsShapes(UControlRig* InControlRig)
 	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>>& ShapeLibraries = InControlRig->GetShapeLibraries();
 	for (int32 ShapeActorIndex = 0; ShapeActorIndex < NumShapes; ShapeActorIndex++)
 	{
-		const AControlRigShapeActor* ShapeActor = Shapes[ShapeActorIndex].Get();
+		AControlRigShapeActor* ShapeActor = Shapes[ShapeActorIndex].Get();
 		FRigControlElement* ControlElement = ControlPerShapeActor[ShapeActorIndex];
 		if (ShapeActor && ControlElement)
 		{
@@ -4592,18 +4592,26 @@ bool FControlRigEditMode::TryUpdatingControlsShapes(UControlRig* InControlRig)
 			if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlElement->Settings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap))
 			{
 				const FTransform& MeshTransform = ShapeDef->Transform;
-				if (UStaticMesh* ShapeMesh = ShapeDef->StaticMesh.LoadSynchronous())
+				if (UObject* ShapeProxy = ShapeDef->GetShapeProxy())
 				{
-					if(ShapeActor->StaticMeshComponent->GetStaticMesh() != ShapeMesh)
+					UPrimitiveComponent* Component = ShapeActor->GetProxyComponent(ShapeProxy);	
+					if (Component && ShapeDef->PostSetupFunction)
 					{
-						ShapeActor->StaticMeshComponent->SetStaticMesh(ShapeMesh);
+						ShapeDef->PostSetupFunction(Component);
 					}
 				}
-				ShapeActor->StaticMeshComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
+
+				if (UPrimitiveComponent* ProxyComponent = ShapeActor->ProxyComponent.Get())
+				{
+					ProxyComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
+				}
 			}
 			else
 			{
-				ShapeActor->StaticMeshComponent->SetRelativeTransform(ShapeTransform);
+				if (UPrimitiveComponent* ProxyComponent = ShapeActor->ProxyComponent.Get())
+				{
+					ProxyComponent->SetRelativeTransform(ShapeTransform);
+				}
 			}
 		}
 	}
@@ -4716,6 +4724,7 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 	TArray<AControlRigShapeActor*> NewShapeActors;
 	NewShapeActors.Reserve(Controls.Num());
 
+	TArray<const FControlRigShapeDefinition*> ShapeDefinitions;
 	for (FRigControlElement* ControlElement : Controls)
 	{
 		const FRigControlSettings& ControlSettings = ControlElement->Settings;
@@ -4730,10 +4739,11 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 		Param.ShapeTransform = Hierarchy->GetControlShapeTransform(ControlElement, ERigTransformType::CurrentLocal);
 		Param.bSelectable = ControlSettings.IsSelectable(false);
 
-		if (const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlSettings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap))
+		const FControlRigShapeDefinition* ShapeDef = UControlRigShapeLibrary::GetShapeByName(ControlSettings.ShapeName, ShapeLibraries, InControlRig->ShapeLibraryNameMap);
+		if (ShapeDef)
 		{
 			Param.MeshTransform = ShapeDef->Transform;
-			Param.StaticMesh = ShapeDef->StaticMesh;
+			Param.Proxy = ShapeDef->GetShapeProxy();
 			Param.Material = ShapeDef->Library->DefaultMaterial;
 			if (bShowControlsAsOverlay)
 			{
@@ -4748,6 +4758,7 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 				}
 			}
 			Param.ColorParameterName = ShapeDef->Library->MaterialColorParameter;
+			Param.PostSetupFunction = ShapeDef->PostSetupFunction;
 		}
 
 		Param.Color = ControlSettings.ShapeColor;
@@ -4759,6 +4770,7 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 			//not drawn in game or in game view.
 			NewShapeActor->SetActorHiddenInGame(true);
 			NewShapeActors.Add(NewShapeActor);
+			ShapeDefinitions.Add(ShapeDef);
 		}
 	}
 
@@ -4781,17 +4793,28 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 		const USceneComponent* Component = GetHostingSceneComponent(InControlRig);
 		if (AActor* PreviewActor = Component ? Component->GetOwner() : nullptr)
 		{
-			for (AControlRigShapeActor* ShapeActor : *ShapeActors)
+			for (int32 Index = 0; Index < ShapeActors->Num(); Index++)
 			{
-				// attach to preview actor, so that we can communicate via relative transform from the preview actor
-				ShapeActor->AttachToActor(PreviewActor, FAttachmentTransformRules::KeepWorldTransform);
-
-				TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents;
-				ShapeActor->GetComponents(PrimitiveComponents, true);
-				for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
+				if (AControlRigShapeActor* ShapeActor = ShapeActors->operator[](Index))
 				{
-					PrimitiveComponent->SelectionOverrideDelegate = UPrimitiveComponent::FSelectionOverride::CreateRaw(this, &FControlRigEditMode::ShapeSelectionOverride);
-					PrimitiveComponent->PushSelectionToProxy();
+					// attach to preview actor, so that we can communicate via relative transform from the preview actor
+					ShapeActor->AttachToActor(PreviewActor, FAttachmentTransformRules::KeepWorldTransform);
+
+					TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents;
+					ShapeActor->GetComponents(PrimitiveComponents, true);
+					for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
+					{
+						PrimitiveComponent->SelectionOverrideDelegate = UPrimitiveComponent::FSelectionOverride::CreateRaw(this, &FControlRigEditMode::ShapeSelectionOverride);
+						PrimitiveComponent->PushSelectionToProxy();
+					}
+
+					if (const FControlRigShapeDefinition* ShapeDefinition = ShapeDefinitions[Index])
+					{
+						if (ShapeDefinition->PostSetupFunction)
+						{
+							ShapeDefinition->PostSetupFunction(ShapeActor->ProxyComponent.Get());
+						}
+					}
 				}
 			}
 		}
@@ -5727,7 +5750,7 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 	// Get the global transform from shape actor to avoid drifting
 	FTransform CurrentTransform;
 	FRigControlElement* ControlElement = ControlRig->FindControl(ShapeActor->ControlName);
-	if (ShapeActor->StaticMeshComponent && ShapeActor->StaticMeshComponent->GetStaticMesh())
+	if (ShapeActor->ProxyComponent.Get())
 	{
 		// Update ShapeActor in case we are moving multiple shapes, which affect one another
 		const FTransform Transform = ControlRig->GetHierarchy()->GetTransform(ControlElement, ERigTransformType::CurrentGlobal);
@@ -5745,7 +5768,7 @@ void FControlRigEditMode::MoveControlShape( AControlRigShapeActor* ShapeActor,
 	}
 	else
 	{
-		// If the static mesh is not valid, we cannot rely on the shape's transform.
+		// If the shape proxy is not valid, we cannot rely on the shape's transform.
 		// This happens for FKControlRigs (and other control types)
 		// We will need to rely on the information we have in the rig hierarchy
 		CurrentTransform = GetControlShapeTransform(ShapeActor) * ToWorldTransform;
@@ -5992,7 +6015,11 @@ void FControlRigEditMode::ChangeControlShapeTransform(AControlRigShapeActor* InS
 	{
 		MeshTransform = Gizmo->Transform;
 	}
-	InShapeActor->StaticMeshComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
+	
+	if (UPrimitiveComponent* ProxyComponent = InShapeActor->ProxyComponent.Get())
+	{
+		ProxyComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
+	}
 }
 
 

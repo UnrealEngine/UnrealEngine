@@ -37,7 +37,10 @@ FMetaHumanPerformanceViewportClient::FMetaHumanPerformanceViewportClient(FPrevie
 			// See the comment on GetHiddenComponentsForView for why this is necessary
 			for (AControlRigShapeActor* ShapeActor : ControlRigComponent.Get()->ShapeActors)
 			{
-				Components.Add(ShapeActor->StaticMeshComponent);
+				if (UPrimitiveComponent* Primitive = ShapeActor->ProxyComponent.Get())
+				{
+					Components.Add(Primitive);
+				}
 			}
 
 			Components.Add(ControlRigComponent.Get());
@@ -76,7 +79,10 @@ TArray<UPrimitiveComponent*> FMetaHumanPerformanceViewportClient::GetHiddenCompo
 			// of scene captures so we explicitly add all components that form the active control rig to be hidden
 			for (AControlRigShapeActor* ShapeActor : ControlRigComponent.Get()->ShapeActors)
 			{
-				HiddenComponents.Add(ShapeActor->StaticMeshComponent);
+				if (UPrimitiveComponent* Primitive = ShapeActor->ProxyComponent.Get())
+				{
+					HiddenComponents.Add(Primitive);
+				}
 			}
 
 			HiddenComponents.Add(ControlRigComponent.Get());

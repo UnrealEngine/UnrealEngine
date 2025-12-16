@@ -24,7 +24,7 @@ class AControlRigControlActor : public AActor
 public:
 
 	UE_API AControlRigControlActor(const FObjectInitializer& ObjectInitializer);
-	UE_API ~AControlRigControlActor();
+	UE_API virtual ~AControlRigControlActor() override;
 	// AACtor overrides
 	UE_API virtual void Tick(float DeltaSeconds) override;
 	virtual void BeginPlay() override { Clear(); }
@@ -82,7 +82,7 @@ private:
 	TArray<FTransform> ShapeTransforms;
 
 	UPROPERTY(transient)
-	TArray<TObjectPtr<UStaticMeshComponent>> Components;
+	TArray<TObjectPtr<USceneComponent>> Components;
 
 	UPROPERTY(transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> Materials;

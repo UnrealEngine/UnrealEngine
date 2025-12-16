@@ -7,6 +7,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/SkeletalMesh.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigGizmoActor)
 
@@ -24,24 +25,85 @@ AControlRigShapeActor::AControlRigShapeActor(const FObjectInitializer& ObjectIni
 	, CurrentColor(FLinearColor::Red)
 {
 	ActorRootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("SceneComponent0"));
-	StaticMeshComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticMeshComponent0"));
-	StaticMeshComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-	StaticMeshComponent->Mobility = EComponentMobility::Movable;
-	StaticMeshComponent->SetGenerateOverlapEvents(false);
-	StaticMeshComponent->bUseDefaultCollision = false;
+	RootComponent = ActorRootComponent;
+}
+
+EProxyUpdateType AControlRigShapeActor::EnsureProxyComponent(UObject* InProxy)
+{
+	const FShapeProxyComponentProviderRegistry& ProviderRegistry = FShapeProxyComponentProviderRegistry::Get();
+	if (InProxy && ProviderRegistry.IsShapeProxySupported(InProxy->GetClass()))
+	{
+		const UClass* ExpectedComponentClass = ProviderRegistry.GetProxyComponentClass(InProxy->GetClass());
+		if (!ProxyComponent)
+		{
+			return AllocateProxyComponent(InProxy);
+		}
+		
+		if (ProxyComponent->GetClass() != ExpectedComponentClass)
+		{
+			RemoveProxyComponent();
+			return AllocateProxyComponent(InProxy);
+		}
+		
+		return UpdateProxyComponent(InProxy);
+	}
+	
+	return RemoveProxyComponent();
+}
+
+EProxyUpdateType AControlRigShapeActor::RemoveProxyComponent()
+{
+	if (ProxyComponent.Get())
+	{
+		ProxyComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
+		ProxyComponent->UnregisterComponent();
+		ProxyComponent->SetVisibility(false);		
+		ProxyComponent->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+		ProxyComponent->MarkAsGarbage();
+		ProxyComponent = nullptr;
+		return EProxyUpdateType::Removed;
+	}
+	return EProxyUpdateType::None;
+}
+
+EProxyUpdateType AControlRigShapeActor::AllocateProxyComponent(UObject* InShapeProxy)
+{
+	ensure(!ProxyComponent.Get());
+	
+	const FShapeProxyComponentProviderRegistry& ProviderRegistry = FShapeProxyComponentProviderRegistry::Get();
+	ProxyComponent = ProviderRegistry.GetNewProxyComponent(InShapeProxy, this);
+	
+	if (ensure(IsValid(ProxyComponent)))
+	{
+		ProxyComponent->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		ProxyComponent->Mobility = EComponentMobility::Movable;
+		ProxyComponent->SetGenerateOverlapEvents(false);
 #if WITH_EDITORONLY_DATA
-	StaticMeshComponent->HitProxyPriority = HPP_Wireframe;
+		ProxyComponent->HitProxyPriority = HPP_Wireframe;
 #endif
 
 #if WITH_EDITOR
-	StaticMeshComponent->bAlwaysAllowTranslucentSelect = true;
+		ProxyComponent->bAlwaysAllowTranslucentSelect = true;
 #endif
+		ProxyComponent->SetupAttachment(RootComponent);
+		ProxyComponent->bCastStaticShadow = false;
+		ProxyComponent->bCastDynamicShadow = false;
+		ProxyComponent->bSelectable = true;
+		ProxyComponent->RegisterComponent();
+		return EProxyUpdateType::Created;
+	}
+	return EProxyUpdateType::None;
+}
 
-	RootComponent = ActorRootComponent;
-	StaticMeshComponent->SetupAttachment(RootComponent);
-	StaticMeshComponent->bCastStaticShadow = false;
-	StaticMeshComponent->bCastDynamicShadow = false;
-	StaticMeshComponent->bSelectable = true;
+EProxyUpdateType AControlRigShapeActor::UpdateProxyComponent(UObject* InShapeProxy) const
+{
+	const FShapeProxyComponentProviderRegistry& ProviderRegistry = FShapeProxyComponentProviderRegistry::Get();
+	if (InShapeProxy && ProviderRegistry.IsShapeProxySupported(InShapeProxy->GetClass()))
+	{
+		ProviderRegistry.UpdateProxyComponent(InShapeProxy, ProxyComponent.Get());
+		return EProxyUpdateType::Modified;
+	}
+	return EProxyUpdateType::None;
 }
 
 //client should check to see if it's seletable based upon how the selection occurs (viewport or outliner,etc..)
@@ -102,11 +164,11 @@ bool AControlRigShapeActor::IsHovered() const
 
 void AControlRigShapeActor::SetShapeColor(const FLinearColor& InColor, const bool bForce)
 {
-	if (StaticMeshComponent && !ColorParameterName.IsNone())
+	if (ProxyComponent && !ColorParameterName.IsNone())
 	{
 		if (bForce || InColor != CurrentColor)
 		{
-			if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(StaticMeshComponent->GetMaterial(0)))
+			if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(ProxyComponent->GetMaterial(0)))
 			{
 				MaterialInstance->SetVectorParameterValue(ColorParameterName, FVector(InColor));
 			}
@@ -148,25 +210,42 @@ bool AControlRigShapeActor::UpdateControlSettings(
 
 			if(bShapeNameUpdated)
 			{
-				if (!ShapeDef->StaticMesh.IsValid())
+				if (UObject* ShapeProxy = ShapeDef->GetShapeProxy())
 				{
-					ShapeDef->StaticMesh.LoadSynchronous();
-				}
-
-				if(ShapeDef->StaticMesh.IsValid())
-				{
-					if(UStaticMesh* StaticMesh = ShapeDef->StaticMesh.Get())
-					{
-						if(StaticMesh != StaticMeshComponent->GetStaticMesh())
-						{
-							StaticMeshComponent->SetStaticMesh(StaticMesh);
-							bShapeTransformChanged = true;
-							ShapeName = ControlSettings.ShapeName;
-						}
-					}
-					else
+					EProxyUpdateType UpdateType = EProxyUpdateType::None;
+					UPrimitiveComponent* NewProxyComponent = GetProxyComponent(ShapeProxy, &UpdateType);
+					if (!NewProxyComponent || UpdateType == EProxyUpdateType::Removed)
 					{
 						return false;
+					}
+					
+					if (UpdateType == EProxyUpdateType::Created || UpdateType == EProxyUpdateType::Modified)
+					{
+						bShapeTransformChanged = true;
+						ShapeName = ControlSettings.ShapeName;	
+					}
+					
+					if (UpdateType == EProxyUpdateType::Created)
+					{
+						if (ShapeDef->Library.Get())
+						{
+							(void)ShapeDef->Library->DefaultMaterial.LoadSynchronous();
+						}
+					
+						if (UMaterial* Material = ShapeDef->Library->DefaultMaterial.Get())
+						{
+							UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, this);
+							MaterialInstance->SetVectorParameterValue(ShapeDef->Library->MaterialColorParameter, FVector(ControlSettings.ShapeColor));
+							for (int32 Index = 0; Index < NewProxyComponent->GetNumMaterials(); ++Index)
+							{
+								NewProxyComponent->SetMaterial(Index, MaterialInstance);
+							}
+						}
+						
+						if (ShapeDef->PostSetupFunction)
+						{
+							ShapeDef->PostSetupFunction(NewProxyComponent);
+						}
 					}
 				}
 				else
@@ -178,10 +257,10 @@ bool AControlRigShapeActor::UpdateControlSettings(
 	}
 
 	// update the shape transform
-	if(bShapeTransformChanged)
+	if(bShapeTransformChanged && ProxyComponent.Get())
 	{
 		const FTransform ShapeTransform = InControlElement->GetShapeTransform().Get(ERigTransformType::CurrentLocal);
-		StaticMeshComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
+		ProxyComponent->SetRelativeTransform(MeshTransform * ShapeTransform);
 	}
 	
 	// update the shape color
@@ -212,12 +291,11 @@ namespace FControlRigShapeHelper
 		if (InWorld)
 		{
 			AControlRigShapeActor* ShapeActor = CreateDefaultShapeActor(InWorld, CreationParam);
-
 			if (ShapeActor)
 			{
 				if (InStaticMesh)
 				{
-					ShapeActor->StaticMeshComponent->SetStaticMesh(InStaticMesh);
+					ensure(ShapeActor->GetProxyComponent<UStaticMeshComponent>(InStaticMesh));
 				}
 
 				return ShapeActor;
@@ -255,33 +333,44 @@ namespace FControlRigShapeHelper
 			ShapeActor->SetActorLabel(CreationParam.ControlName.ToString(), false);
 #endif // WITH_EDITOR
 
-			UStaticMeshComponent* MeshComponent = ShapeActor->StaticMeshComponent;
-
-			if (!CreationParam.StaticMesh.IsValid())
+			UObject* ProxyObject = [&CreationParam]()
 			{
-				CreationParam.StaticMesh.LoadSynchronous();
-			}
-
-			if (CreationParam.StaticMesh.IsValid())
-			{
-				MeshComponent->SetStaticMesh(CreationParam.StaticMesh.Get());
-				MeshComponent->DestroyPhysicsState();
-				MeshComponent->SetRelativeTransform(CreationParam.MeshTransform * CreationParam.ShapeTransform);
-			}
-
-			if (!CreationParam.Material.IsValid())
-			{
-				CreationParam.Material.LoadSynchronous();
-			}
-			if (CreationParam.StaticMesh.IsValid())
-			{
-				ShapeActor->ColorParameterName = CreationParam.ColorParameterName;
-				UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(CreationParam.Material.Get(), ShapeActor);
-				MaterialInstance->SetVectorParameterValue(CreationParam.ColorParameterName, FVector(CreationParam.Color));
-
-				for (int32 i=0; i<MeshComponent->GetNumMaterials(); ++i)
+				if (!CreationParam.Proxy.IsValid())
 				{
-					MeshComponent->SetMaterial(i, MaterialInstance);
+					(void)CreationParam.Proxy.LoadSynchronous();
+				}
+				return CreationParam.Proxy.Get();
+			}();
+			
+			if (ProxyObject)
+			{
+				UPrimitiveComponent* Component = ShapeActor->GetProxyComponent(ProxyObject);
+				if (ensure(Component))
+				{
+					Component->DestroyPhysicsState();
+					Component->SetRelativeTransform(CreationParam.MeshTransform * CreationParam.ShapeTransform);
+					
+					// update materials
+					UMaterial* Material = [&CreationParam]()
+					{
+						if (!CreationParam.Material.IsValid())
+						{
+							(void)CreationParam.Material.LoadSynchronous();
+						}
+						return CreationParam.Material.Get();
+					}();
+					
+					if (Material)
+					{
+						ShapeActor->ColorParameterName = CreationParam.ColorParameterName;
+						UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, ShapeActor);
+						MaterialInstance->SetVectorParameterValue(CreationParam.ColorParameterName, FVector(CreationParam.Color));
+		
+						for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
+						{
+							Component->SetMaterial(Index, MaterialInstance);
+						}
+					}
 				}
 			}
 			return ShapeActor;

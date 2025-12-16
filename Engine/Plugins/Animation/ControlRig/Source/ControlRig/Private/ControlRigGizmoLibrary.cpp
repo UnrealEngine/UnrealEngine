@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ControlRigGizmoLibrary.h"
+
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigGizmoLibrary)
@@ -12,6 +17,26 @@ UControlRigShapeLibrary::UControlRigShapeLibrary()
 #if WITH_EDITOR
 	XRayMaterial = LoadObject<UMaterial>(nullptr, TEXT("/ControlRig/Controls/ControlRigXRayMaterial.ControlRigXRayMaterial"));
 #endif
+}
+
+void UControlRigShapeLibrary::PostLoad()
+{
+	Super::PostLoad();
+	
+	if (!DefaultShape.StaticMesh_DEPRECATED.IsNull())
+	{
+		DefaultShape.ShapeProxy = DefaultShape.StaticMesh_DEPRECATED;
+		DefaultShape.StaticMesh_DEPRECATED.Reset();		
+	}
+	
+	for (FControlRigShapeDefinition& Shape : Shapes)
+	{
+		if (!Shape.StaticMesh_DEPRECATED.IsNull())
+		{
+			Shape.ShapeProxy = Shape.StaticMesh_DEPRECATED;
+			Shape.StaticMesh_DEPRECATED.Reset();
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -195,6 +220,165 @@ const TArray<FName> UControlRigShapeLibrary::GetUpdatedNameList(bool bReset)
 	}
 
 	return NameList;
+}
+
+UObject* FControlRigShapeDefinition::GetShapeProxyObject(const bool bLoadPending) const
+{
+	if (bLoadPending)
+	{
+		(void)ShapeProxy.LoadSynchronous();
+	}
+	return ShapeProxy.Get();	
+}
+
+FShapeProxyComponentProviderRegistry& FShapeProxyComponentProviderRegistry::Get()
+{
+	static FShapeProxyComponentProviderRegistry Singleton;
+	return Singleton;
+}
+
+void FShapeProxyComponentProviderRegistry::RegisterDefaultProviders()
+{
+	FShapeProxyComponentProviderRegistry& Registry = Get();
+	
+	// static mesh
+	Registry.RegisterProvider<UStaticMesh, UStaticMeshComponent>(
+		[](UObject* Proxy, UObject* Outer) -> UPrimitiveComponent*
+		{
+			if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Proxy))
+			{
+				UStaticMeshComponent* StaticMeshComponent = NewObject<UStaticMeshComponent>(Outer, TEXT("StaticMeshComponent_CtrlProxy0"));
+				StaticMeshComponent->bUseDefaultCollision = false;
+				StaticMeshComponent->SetStaticMesh(StaticMesh);
+				return StaticMeshComponent;
+			}
+			return nullptr;
+		},
+		[](UObject* Proxy, UObject* Component)
+		{
+			UStaticMesh* StaticMesh = Cast<UStaticMesh>(Proxy);
+			UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Component);
+			if (StaticMesh && StaticMeshComponent && StaticMeshComponent->GetStaticMesh() != StaticMesh)
+			{
+				StaticMeshComponent->SetStaticMesh(StaticMesh);
+				return true;
+			}
+			return false;
+		});
+	
+	// skeletal mesh
+	Registry.RegisterProvider<USkeletalMesh, USkeletalMeshComponent>(
+		[](UObject* Proxy, UObject* Outer) -> UPrimitiveComponent*
+		{
+			if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Proxy))
+			{
+				USkeletalMeshComponent* SkeletalMeshComponent = NewObject<USkeletalMeshComponent>(Outer, TEXT("SkeletalMeshComponent_CtrlProxy0"));
+				SkeletalMeshComponent->SetSkeletalMesh(SkeletalMesh);
+				return SkeletalMeshComponent;
+			}
+			return nullptr; 
+		},
+		[](UObject* Proxy, UObject* Component)
+		{
+			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Proxy);
+			USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component);
+			if (SkeletalMesh && SkeletalMeshComponent && SkeletalMeshComponent->GetSkeletalMeshAsset() != SkeletalMesh)
+			{
+				SkeletalMeshComponent->SetSkeletalMesh(SkeletalMesh);
+				return true;
+			}
+			return false;
+		});
+}
+
+bool FShapeProxyComponentProviderRegistry::IsShapeProxySupported(const UClass* InProxyClass) const
+{
+	if (!InProxyClass)
+	{
+		LogNull();
+		return false;
+	}
+	
+	const bool bSupported = ShapeProxyToComponent.Contains(InProxyClass) && ProxyComponentFunctions.Contains(InProxyClass);
+	if (!bSupported)
+	{
+		LogOnce(InProxyClass);
+		return false;
+	}
+	
+	return true;
+}
+
+const UClass* FShapeProxyComponentProviderRegistry::GetProxyComponentClass(const UClass* InProxyClass) const
+{
+	if (!InProxyClass)
+	{
+		LogNull();
+		return nullptr;
+	}
+	
+	UClass* const* ComponentClass =ShapeProxyToComponent.Find(InProxyClass);
+	if (!ComponentClass)
+	{
+		LogOnce(InProxyClass);
+		return nullptr;
+	}
+	
+	return *ComponentClass;
+}
+
+UPrimitiveComponent* FShapeProxyComponentProviderRegistry::GetNewProxyComponent(UObject* InProxy, UObject* InOuter) const
+{
+	if (!InProxy)
+	{
+		LogNull();
+		return nullptr;
+	}
+	
+	const FProxyFunctions* ProxyFunctions = ProxyComponentFunctions.Find(InProxy->GetClass());
+	if (!(ProxyFunctions && ProxyFunctions->CreateFunction))
+	{
+		LogOnce(InProxy->GetClass());
+		return nullptr;
+	}
+	
+	return ProxyFunctions->CreateFunction(InProxy, InOuter);
+}
+
+bool FShapeProxyComponentProviderRegistry::UpdateProxyComponent(UObject* InProxy, UObject* InComponent) const
+{
+	if (!InProxy || !InComponent)
+	{
+		LogNull();
+		return false;
+	}
+	
+	const FProxyFunctions* ProxyFunctions = ProxyComponentFunctions.Find(InProxy->GetClass());
+	if (!(ProxyFunctions && ProxyFunctions->UpdateFunction))
+	{
+		LogOnce(InProxy->GetClass());
+		return false;
+	}
+	return ProxyFunctions->UpdateFunction(InProxy, InComponent);
+}
+
+void FShapeProxyComponentProviderRegistry::LogOnce(const UClass* InClass) const
+{
+	if (!InClass)
+	{
+		return LogNull();
+	}
+	
+	if (!QueriedUnregisteredClass.Contains(InClass))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("No shape proxy provider found for class %s. Did you call RegisterProvider for that class?"), *InClass->GetName());
+		QueriedUnregisteredClass.Add(InClass);
+	}
+}
+
+void FShapeProxyComponentProviderRegistry::LogNull()
+{
+	UE_LOG(LogTemp, Warning, TEXT("Null proxy provided."));
 }
 
 #undef LOCTEXT_NAMESPACE
