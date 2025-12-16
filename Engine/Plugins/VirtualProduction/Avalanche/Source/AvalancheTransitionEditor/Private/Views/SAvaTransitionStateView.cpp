@@ -92,7 +92,7 @@ void SAvaTransitionStateView::Construct(const FArguments& InArgs, const TSharedR
 			];
 	}
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	// Debug Info
 	RowContent->AddSlot()
 		.HAlign(HAlign_Left)

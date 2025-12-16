@@ -18,10 +18,6 @@
 #include "ViewModels/AvaTransitionEditorViewModel.h"
 #include "Widgets/Layout/SBox.h"
 
-#if WITH_STATETREE_DEBUGGER
-#include "Debugger/AvaTransitionTraceModule.h"
-#endif
-
 #define LOCTEXT_NAMESPACE "AvaTransitionEditorModule"
 
 DEFINE_LOG_CATEGORY(LogAvaEditorTransition)
@@ -30,10 +26,6 @@ IMPLEMENT_MODULE(FAvaTransitionEditorModule, AvalancheTransitionEditor)
 
 void FAvaTransitionEditorModule::StartupModule()
 {
-#if WITH_STATETREE_DEBUGGER
-	FAvaTransitionTraceModule::Startup();
-#endif
-
 	FAvaTransitionEditorCommands::Register();
 
 	IAvaTransitionModule::Get().GetOnValidateTransitionTree().BindRaw(this, &FAvaTransitionEditorModule::ValidateStateTree);
@@ -44,10 +36,6 @@ void FAvaTransitionEditorModule::StartupModule()
 void FAvaTransitionEditorModule::ShutdownModule()
 {
 	FAvaTransitionEditorCommands::Unregister();
-
-#if WITH_STATETREE_DEBUGGER
-	FAvaTransitionTraceModule::Shutdown();
-#endif
 
 	IAvaTransitionModule::Get().GetOnValidateTransitionTree().Unbind();
 

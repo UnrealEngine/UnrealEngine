@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AvaTransitionEditorEnums.h"
+#include "Debugger/AvaTransitionDebugDefinitions.h"
 #include "Templates/SharedPointer.h"
 
 class FAvaTransitionEditorViewModel;
@@ -10,7 +11,7 @@ class FAvaTransitionSelection;
 class FAvaTransitionViewModel;
 class FAvaTransitionViewModelRegistryCollection;
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 class FAvaTransitionDebugger;
 #endif
 
@@ -42,7 +43,7 @@ public:
 		return Selection;
 	}
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	TSharedRef<FAvaTransitionDebugger> GetDebugger() const
 	{
 		return Debugger;
@@ -74,7 +75,7 @@ private:
 
 	TSharedRef<FAvaTransitionSelection> Selection;
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	TSharedRef<FAvaTransitionDebugger> Debugger;
 #endif
 

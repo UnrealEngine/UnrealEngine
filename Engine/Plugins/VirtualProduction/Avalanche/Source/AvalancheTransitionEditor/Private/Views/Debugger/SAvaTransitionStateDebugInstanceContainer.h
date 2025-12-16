@@ -2,7 +2,9 @@
 
 #pragma once
 
-#if WITH_STATETREE_DEBUGGER
+#include "Debugger/AvaTransitionDebugDefinitions.h"
+
+#if UE_AVA_WITH_TRANSITION_DEBUG
 
 #include "StateTreeExecutionTypes.h"
 #include "Widgets/SCompoundWidget.h"
@@ -30,4 +32,4 @@ private:
 	TWeakPtr<FAvaTransitionStateViewModel> StateViewModelWeak;
 };
 
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG

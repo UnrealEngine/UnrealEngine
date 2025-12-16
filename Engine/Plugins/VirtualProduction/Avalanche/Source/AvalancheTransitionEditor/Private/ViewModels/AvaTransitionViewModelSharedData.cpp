@@ -8,7 +8,7 @@
 FAvaTransitionViewModelSharedData::FAvaTransitionViewModelSharedData()
 	: RegistryCollection(MakeShared<FAvaTransitionViewModelRegistryCollection>())
 	, Selection(MakeShared<FAvaTransitionSelection>())
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	, Debugger(MakeShared<FAvaTransitionDebugger>())
 #endif
 {
@@ -18,7 +18,7 @@ void FAvaTransitionViewModelSharedData::Initialize(const TSharedRef<FAvaTransiti
 {
 	EditorViewModelWeak = InEditorViewModel;
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	Debugger->Initialize(InEditorViewModel);
 #endif
 }

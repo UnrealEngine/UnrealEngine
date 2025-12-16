@@ -128,7 +128,7 @@ FText FAvaTransitionTransitionViewModel::GetDescription() const
 
 EVisibility FAvaTransitionTransitionViewModel::GetBreakpointVisibility() const
 {
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	const UAvaTransitionTreeEditorData* EditorData = GetEditorData();
 	if (EditorData && EditorData->HasBreakpoint(TransitionId, EStateTreeBreakpointType::OnTransition))
 	{

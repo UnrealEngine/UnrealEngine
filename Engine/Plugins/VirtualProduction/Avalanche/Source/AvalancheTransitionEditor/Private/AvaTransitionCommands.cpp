@@ -82,7 +82,7 @@ void FAvaTransitionEditorCommands::RegisterCommands()
 		, EUserInterfaceActionType::RadioButton
 		, FInputChord());
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	UI_COMMAND(ToggleDebug
 		, "Debug"
 		, "Enables the debugger to analyze how each instance of the State Tree is run"

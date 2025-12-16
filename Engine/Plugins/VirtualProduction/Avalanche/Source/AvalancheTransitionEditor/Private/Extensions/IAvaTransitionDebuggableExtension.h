@@ -2,9 +2,10 @@
 
 #pragma once
 
+#include "Debugger/AvaTransitionDebugDefinitions.h"
 #include "AvaType.h"
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 struct FAvaTransitionDebugInfo;
 #endif
 
@@ -14,7 +15,7 @@ class IAvaTransitionDebuggableExtension
 public:
 	UE_AVA_TYPE(IAvaTransitionDebuggableExtension)
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	virtual void DebugEnter(const FAvaTransitionDebugInfo& InDebugInfo) = 0;
 
 	virtual void DebugExit(const FAvaTransitionDebugInfo& InDebugInfo) = 0;

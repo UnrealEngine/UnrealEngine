@@ -10,7 +10,8 @@
 #include "StateTreeEditorData.h"
 #include "AvaTransitionTreeEditorData.generated.h"
 
-class UAvaTransitionTreeEditorData;
+#define UE_API AVALANCHETRANSITIONEDITOR_API
+
 class UStateTreeState;
 
 namespace UE::AvaTransitionEditor
@@ -28,7 +29,10 @@ class UAvaTransitionTreeEditorData : public UStateTreeEditorData
 public:
 	UAvaTransitionTreeEditorData();
 
-	AVALANCHETRANSITIONEDITOR_API UStateTreeState& CreateState(const UStateTreeState& InSiblingState, bool bInAfter);
+	UE_API UStateTreeState& CreateState(const UStateTreeState& InSiblingState, bool bInAfter);
+
+	/** Returns true if this has the same data as the given editor data */
+	UE_API bool Compare(const UAvaTransitionTreeEditorData* InEditorData) const;
 
 	FAvaTagHandle GetTransitionLayer() const
 	{
@@ -71,3 +75,5 @@ private:
 
 	FSimpleMulticastDelegate OnTreeRequestRefresh;
 };
+
+#undef UE_API

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Debugger/AvaTransitionDebugDefinitions.h"
 #include "AvaTransitionActions.h"
 
 class UAvaTransitionTree;
@@ -27,7 +28,7 @@ protected:
 
 	void ImportTransitionTree(UAvaTransitionTree* InTemplateTree);
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	void ToggleDebugger();
 
 	bool IsDebuggerActive() const;

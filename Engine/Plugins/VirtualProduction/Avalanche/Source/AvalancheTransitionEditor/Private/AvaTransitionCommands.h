@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Debugger/AvaTransitionDebugDefinitions.h"
 #include "Framework/Commands/Commands.h"
 
 class FAvaTransitionEditorCommands : public TCommands<FAvaTransitionEditorCommands>
@@ -28,7 +29,7 @@ public:
 	TSharedPtr<FUICommandInfo> SaveOnCompile_SuccessOnly;
 	TSharedPtr<FUICommandInfo> SaveOnCompile_Always;
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	TSharedPtr<FUICommandInfo> ToggleDebug;
 #endif
 };

@@ -12,7 +12,7 @@
 #include "ViewModels/AvaTransitionEditorViewModel.h"
 #include "ViewModels/AvaTransitionViewModelSharedData.h"
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 #include "Debugger/AvaTransitionDebugger.h"
 #endif
 
@@ -46,7 +46,7 @@ void FAvaTransitionTreeActions::BindCommands(const TSharedRef<FUICommandList>& I
 		, FCanExecuteAction()
 		, FIsActionChecked::CreateStatic(&FAvaTransitionCompiler::HasSaveOnCompile, EStateTreeSaveOnCompile::SuccessOnly));
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 	InCommandList->MapAction(Commands.ToggleDebug
 		, FExecuteAction::CreateSP(this, &FAvaTransitionTreeActions::ToggleDebugger)
 		, FCanExecuteAction()
@@ -140,7 +140,7 @@ void FAvaTransitionTreeActions::ImportTransitionTree(UAvaTransitionTree* InTempl
 	}
 }
 
-#if WITH_STATETREE_DEBUGGER
+#if UE_AVA_WITH_TRANSITION_DEBUG
 void FAvaTransitionTreeActions::ToggleDebugger()
 {
 	TSharedRef<FAvaTransitionDebugger> Debugger = Owner.GetSharedData()->GetDebugger();
@@ -159,6 +159,6 @@ bool FAvaTransitionTreeActions::IsDebuggerActive() const
 	TSharedRef<FAvaTransitionDebugger> Debugger = Owner.GetSharedData()->GetDebugger();
 	return Debugger->IsActive();
 }
-#endif // WITH_STATETREE_DEBUGGER
+#endif // UE_AVA_WITH_TRANSITION_DEBUG
 
 #undef LOCTEXT_NAMESPACE

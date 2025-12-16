@@ -58,3 +58,10 @@ UStateTreeState& UAvaTransitionTreeEditorData::CreateState(const UStateTreeState
 	Children.Insert(State, ChildIndex);
 	return *State;
 }
+
+bool UAvaTransitionTreeEditorData::Compare(const UAvaTransitionTreeEditorData* InEditorData) const
+{
+	// Root Parameters guids are unique per tree.
+	// When duplicating trees, even though the parameter itself isn't duplicate transient, it will assign a new guid in UStateTreeEditorData::DuplicateIDs
+	return InEditorData && (this == InEditorData || GetRootParametersGuid() == InEditorData->GetRootParametersGuid());
+}
