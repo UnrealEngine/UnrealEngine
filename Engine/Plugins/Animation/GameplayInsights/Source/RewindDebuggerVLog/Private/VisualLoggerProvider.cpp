@@ -42,7 +42,7 @@ void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTi
 {
 	Session.WriteAccessCheck();
 
-	TSharedPtr<TraceServices::TPointTimeline<FVisualLogEntry>> Timeline;
+	TSharedPtr<TraceServices::TPointTimeline<FVisualLogEntry, FVLogTimelineSettings>> Timeline;
 	uint32* IndexPtr = ObjectIdToLogEntryTimelines.Find(InObjectId);
 	if(IndexPtr != nullptr)
 	{
@@ -50,7 +50,7 @@ void  FVisualLoggerProvider::AppendVisualLogEntry(uint64 InObjectId, double InTi
 	}
 	else
 	{
-		Timeline = MakeShared<TraceServices::TPointTimeline<FVisualLogEntry>>(Session.GetLinearAllocator());
+		Timeline = MakeShared<TraceServices::TPointTimeline<FVisualLogEntry, FVLogTimelineSettings>>(Session.GetLinearAllocator());
 		ObjectIdToLogEntryTimelines.Add(InObjectId, LogEntryTimelines.Num());
 		LogEntryTimelines.Add(Timeline.ToSharedRef());
 	}

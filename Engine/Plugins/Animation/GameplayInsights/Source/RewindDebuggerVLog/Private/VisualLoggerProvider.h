@@ -10,6 +10,14 @@
 
 namespace TraceServices { class IAnalysisSession; }
 
+struct FVLogTimelineSettings
+{
+	enum
+	{
+		EventsPerPage = 4096
+	};
+};
+
 class FVisualLoggerProvider : public IVisualLoggerProvider
 {
 public:
@@ -29,6 +37,6 @@ private:
 	TraceServices::IAnalysisSession& Session;
 
 	TMap<uint64, uint32> ObjectIdToLogEntryTimelines;
-	TArray<TSharedRef<TraceServices::TPointTimeline<FVisualLogEntry>>> LogEntryTimelines;
+	TArray<TSharedRef<TraceServices::TPointTimeline<FVisualLogEntry, FVLogTimelineSettings>>> LogEntryTimelines;
 	TArray<FName> Categories;
 };
