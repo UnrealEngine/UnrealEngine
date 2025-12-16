@@ -68,7 +68,7 @@ namespace UE::Zen {
 #endif //PLATFORM_WINDOWS
 	};
 
-	FZenHttpRequest::FZenHttpRequest(const FZenServiceEndpoint& InEndpoint, bool bInLogErrors, uint32 TimeoutMS)
+	FZenHttpRequest::FZenHttpRequest(const FZenServiceEndpoint& InEndpoint, bool bInLogErrors, uint32 ConnectTimeoutMS)
 		: bLogErrors(bInLogErrors)
 		, Domain(InEndpoint.GetURL())
 		, Endpoint(InEndpoint)
@@ -80,9 +80,9 @@ namespace UE::Zen {
 		}
 		Curl = curl_easy_init();
 		Reset();
-		if (TimeoutMS != 0)
+		if (ConnectTimeoutMS != 0)
 		{
-			curl_easy_setopt(Curl, CURLOPT_TIMEOUT_MS, TimeoutMS);
+			curl_easy_setopt(Curl, CURLOPT_CONNECTTIMEOUT_MS, ConnectTimeoutMS);
 		}
 	}
 

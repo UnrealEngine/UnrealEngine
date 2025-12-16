@@ -1554,7 +1554,6 @@ FServiceSettings::TryApplyAutoLaunchOverride()
 
 uint16 FZenServiceInstance::AutoLaunchedPort = 0;
 uint32 FZenServiceInstance::AutoLaunchedPid = 0;
-const uint32 FZenServiceInstance::DefaultSmallOperationTimeoutMS = 500;
 
 static bool
 IsZenProcessUsingEffectivePort(uint16 EffectiveListenPort)
@@ -2332,7 +2331,7 @@ FZenServiceInstance::PingService(uint32_t AttemptCount, bool Silent)
 	{
 		Attempt++;
 
-		Zen::FZenHttpRequest Request(Endpoint, false, DefaultSmallOperationTimeoutMS);
+		Zen::FZenHttpRequest Request(Endpoint, false, 500);
 		Zen::FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("health/ready"), nullptr, Zen::EContentType::Text);
 		
 		if (Result == Zen::FZenHttpRequest::Result::Success && Zen::IsSuccessCode(Request.GetResponseCode()))
@@ -4062,7 +4061,7 @@ FZenServiceInstance::GetCacheStats(FZenCacheStats& Stats)
 		// We've not got any requests in flight and we've met a given time requirement for requests
 	CacheStatsRequest = Async(ThreadPool, [&Endpoint = Endpoint]
 		{
-			UE::Zen::FZenHttpRequest Request(Endpoint, false, DefaultSmallOperationTimeoutMS);
+			UE::Zen::FZenHttpRequest Request(Endpoint, false, 500);
 
 			TArray64<uint8> GetBuffer;
 			FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/stats/z$"), &GetBuffer, Zen::EContentType::CbObject);
@@ -4116,7 +4115,7 @@ FZenServiceInstance::GetProjectStats(FZenProjectStats& Stats)
 			// We've not got any requests in flight and we've met a given time requirement for requests
 	ProjectStatsRequest = Async(ThreadPool, [&Endpoint = Endpoint]
 		{
-			UE::Zen::FZenHttpRequest Request(Endpoint, false, DefaultSmallOperationTimeoutMS);
+			UE::Zen::FZenHttpRequest Request(Endpoint, false, 500);
 
 			TArray64<uint8> GetBuffer;
 			FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/stats/prj"), &GetBuffer, Zen::EContentType::CbObject);
@@ -4169,7 +4168,7 @@ FZenServiceInstance::GetGCStatus(FGCStatus& Status)
 		// We've not got any requests in flight and we've met a given time requirement for requests
 		GCStatusRequest = Async(ThreadPool, [this]
 			{
-				UE::Zen::FZenHttpRequest Request(Endpoint, false, DefaultSmallOperationTimeoutMS);
+				UE::Zen::FZenHttpRequest Request(Endpoint, false, 500);
 
 				TArray64<uint8> GetBuffer;
 				FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/admin/gc"), &GetBuffer, Zen::EContentType::CbObject);
@@ -4194,7 +4193,7 @@ FZenServiceInstance::GetGCStatus(FGCStatus& Status)
 bool 
 FZenServiceInstance::RequestGC(const bool* OverrideCollectSmallObjects, const uint32* OverrideMaxCacheDuration)
 {
-	UE::Zen::FZenHttpRequest Request(Endpoint, /*bLogErrors*/ false, DefaultSmallOperationTimeoutMS);
+	UE::Zen::FZenHttpRequest Request(Endpoint, /*bLogErrors*/ false);
 
 	TCHAR Separators[] = {TEXT('?'), TEXT('&')};
 	int32 SeparatorIndex = 0;
@@ -4489,7 +4488,7 @@ FZenServiceInstance::GetWorkspaces(FZenWorkspaces& Workspaces) const
 
 	WorkspacesRequest = Async(ThreadPool, [&Endpoint = Endpoint]
 	{
-		UE::Zen::FZenHttpRequest Request(Endpoint, false, DefaultSmallOperationTimeoutMS);
+		UE::Zen::FZenHttpRequest Request(Endpoint, false, 500);
 
 		FZenHttpRequest::Result Result = Request.PerformBlockingDownload(TEXTVIEW("/ws"), nullptr, Zen::EContentType::CbObject);
 
