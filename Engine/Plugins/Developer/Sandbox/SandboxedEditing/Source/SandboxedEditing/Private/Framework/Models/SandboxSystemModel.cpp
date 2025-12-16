@@ -153,8 +153,7 @@ bool FSandboxSystemModel::IsAllowedToLeaveSandbox(FText* OutReason) const
 	}
 	
 	const ELeaveSandboxErrorCode LeaveReason = SandboxManager.CanLeaveSandboxWithReason();
-	return LeaveReason == ELeaveSandboxErrorCode::InMemoryChanges  // The user is able to leave the sandbox - the app will handle the dirty packages.
-		|| LeaveReason == ELeaveSandboxErrorCode::Success;
+	return LeaveReason == ELeaveSandboxErrorCode::Success;
 }
 #undef SET_REASON
 

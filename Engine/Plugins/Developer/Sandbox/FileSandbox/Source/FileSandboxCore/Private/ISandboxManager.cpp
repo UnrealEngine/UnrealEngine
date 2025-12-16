@@ -41,11 +41,6 @@ FDeleteSandboxResult ISandboxManager::DeleteNamedSandbox(const FDeleteSandboxByN
 
 ELeaveSandboxErrorCode ISandboxManager::CanLeaveSandboxWithReason() const
 {
-	if (HasDirtyPackages())
-	{
-		return ELeaveSandboxErrorCode::InMemoryChanges;
-	}
-	
 	ISandboxLock* ActiveLock = GetActiveLock();
 	const bool bCanLeaveDueToLock = !ActiveLock || ActiveLock->CanLeaveSandbox();
 	if (!bCanLeaveDueToLock)

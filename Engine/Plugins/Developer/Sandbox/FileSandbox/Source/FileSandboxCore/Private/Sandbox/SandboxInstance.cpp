@@ -11,6 +11,7 @@
 #include "Types/Manager/SandboxInitArgs.h"
 #include "Types/Sandbox/DiscardResult.h"
 #include "Types/SandboxFileChange.h"
+#include "UObject/Package.h"
 #include "Utils/PackageSandboxUtils.h"
 #include "Utils/SandboxFileUtils.h"
 #include "Utils/SandboxDirectoryUtils.h"
@@ -31,6 +32,21 @@ static void TrackRevertedFileChangeInManifest(FFileSandboxCore_ManifestData& Out
 	case EFileChangeAction::Removed: OutManifestData.AddedFiles.Add(InChange.Filename); break;
 	default: break;
 	}
+}
+
+/** 
+ * Adds packages with in-memory changes. 
+ * 
+ * These packages must be reverted in order to discard their in-memory changed.
+ * Revert effectively happens by doing a hot reload.
+ */
+static void AppendPackagesWithInMemoryChanges(TArray<FName>& OutPackagesPendingHotReload)
+{
+	const TArray<UPackage*> DirtyPackages = GetDirtyPackages();
+	Algo::TransformIf(DirtyPackages, OutPackagesPendingHotReload, 
+		[&](UPackage* Package) { return !OutPackagesPendingHotReload.Contains(Package->GetFName()); },
+		[&](UPackage* Package) { return Package->GetFName(); }
+		);
 }
 }
 	
@@ -91,6 +107,8 @@ FSandboxInstance::~FSandboxInstance()
 
 	if (!IsEngineExitRequested())
 	{
+		Private::AppendPackagesWithInMemoryChanges(PackagesPendingHotReload);
+		
 		// Hot reload after unregistering from most delegates to prevent events triggered by hot-reloading (such as asset deleted) to be recorded as transaction.
 		PurgePackages(PackagesPendingPurge);
 		HotReloadPackages(PackagesPendingHotReload);
@@ -144,7 +162,8 @@ FDiscardResult FSandboxInstance::DiscardSandbox(const FDiscardArgs& InArgs)
 	
 	ManifestContent.Empty();
 	SaveManifest();
-
+	
+	Private::AppendPackagesWithInMemoryChanges(Result.PackagesPendingHotReload);
 	return Result;
 }
 
