@@ -2,6 +2,7 @@
 
 #include "ChaosMover/Character/Modes/ChaosFallingMode.h"
 
+#include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/Character/ChaosCharacterInputs.h"
@@ -173,6 +174,37 @@ void UChaosFallingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 	else
 	{
 		UMovementUtils::SetGravityVerticalComponent(OutProposedMove.LinearVelocity, VelocityWithGravity.Dot(DefaultSimInputs->UpDir), DefaultSimInputs->UpDir);
+	}
+
+
+	if (!UE::ChaosMover::CVars::bEnablePreSimGroundCheck)
+	{
+		UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
+		if (SimBlackboard)
+		{
+			FFloorCheckResult FloorResult;
+			FWaterCheckResult WaterResult;
+
+			UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
+				.ResponseParams = DefaultSimInputs->CollisionResponseParams,
+				.QueryParams = DefaultSimInputs->CollisionQueryParams,
+				.Location = StartingSyncState->GetLocation_WorldSpace(),
+				.DeltaPos = OutProposedMove.LinearVelocity * DeltaSeconds,
+				.UpDir = DefaultSimInputs->UpDir,
+				.World = DefaultSimInputs->World,
+				.QueryDistance = 1.5f * GetTargetHeight(),
+				.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(DefaultSimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
+				.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
+				.TargetHeight = GetTargetHeight(),
+				.CollisionChannel = DefaultSimInputs->CollisionChannel
+			};
+
+			UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+
+			SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+			SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
+			SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
+		}
 	}
 }
 

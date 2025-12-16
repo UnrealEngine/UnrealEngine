@@ -379,8 +379,11 @@ void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMove
 		}
 	}
 
-	// Update the floor before we run any update.
-	CharacterMode.UpdateCurrentFloor(TimeStep);
+	if (UE::ChaosMover::CVars::bEnablePreSimGroundCheck)
+	{
+		// Update the floor before we run any update.
+		CharacterMode.UpdateCurrentFloor(TimeStep);
+	}
 }
 
 void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& PrevSyncState)

@@ -51,6 +51,9 @@ namespace UE::ChaosMover
 		FAutoConsoleVariableRef CVarChaosMoverFallingCheckRelativeSpeedLimit(TEXT("ChaosMover.FallingCheckRelativeSpeedLimit"),
 			FallingCheckRelativeSpeedLimit, TEXT("Above this limit the falling check will consider the character to be lifting off the surface.\n"));
 
+		bool bEnablePreSimGroundCheck = false;
+		FAutoConsoleVariableRef CVarChaosMoverEnablePreSimGroundCheck(TEXT("ChaosMover.EnablePreSimGroundCheck"),
+			bEnablePreSimGroundCheck, TEXT(""));
 
 		static FAutoConsoleCommandWithWorld TeleportOnlyClientCommand
 		(

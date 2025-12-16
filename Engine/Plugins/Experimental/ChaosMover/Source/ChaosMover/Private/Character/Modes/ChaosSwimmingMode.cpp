@@ -2,6 +2,7 @@
 
 #include "ChaosMover/Character/Modes/ChaosSwimmingMode.h"
 
+#include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "ChaosMover/Character/Settings/SharedChaosCharacterMovementSettings.h"
@@ -56,28 +57,40 @@ void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	FVector Velocity = StartingSyncState->GetVelocity_WorldSpace();
 	
 	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
-	SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
-	SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
 	FFloorCheckResult FloorResult;
 	FWaterCheckResult WaterResult;
+	
+	if (UE::ChaosMover::CVars::bEnablePreSimGroundCheck)
+	{
+		SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard->TryGet(CommonBlackboard::LastWaterResult, WaterResult);
+	}
+	else
+	{
+		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
+		SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
 
-	const float QueryDistance = 2.0f * HalfHeight;
-	FVector DeltaPos = Velocity * DeltaSeconds;
-	UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
-		.ResponseParams = DefaultSimInputs->CollisionResponseParams,
-		.QueryParams = DefaultSimInputs->CollisionQueryParams,
-		.Location = StartingSyncState->GetLocation_WorldSpace(),
-		.DeltaPos = DeltaPos,
-		.UpDir = DefaultSimInputs->UpDir,
-		.World = DefaultSimInputs->World,
-		.QueryDistance = QueryDistance,
-		.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(DefaultSimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
-		.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
-		.TargetHeight = GetTargetHeight(),
-		.CollisionChannel = DefaultSimInputs->CollisionChannel
-	};
+		const float QueryDistance = 2.0f * HalfHeight;
+		FVector DeltaPos = Velocity * DeltaSeconds;
+		UE::ChaosMover::Utils::FFloorSweepParams SweepParams{
+			.ResponseParams = DefaultSimInputs->CollisionResponseParams,
+			.QueryParams = DefaultSimInputs->CollisionQueryParams,
+			.Location = StartingSyncState->GetLocation_WorldSpace(),
+			.DeltaPos = DeltaPos,
+			.UpDir = DefaultSimInputs->UpDir,
+			.World = DefaultSimInputs->World,
+			.QueryDistance = QueryDistance,
+			.QueryRadius = FMath::Min(GetGroundQueryRadius(), FMath::Max(DefaultSimInputs->PawnCollisionRadius - 5.0f, 0.0f)),
+			.MaxWalkSlopeCosine = GetMaxWalkSlopeCosine(),
+			.TargetHeight = GetTargetHeight(),
+			.CollisionChannel = DefaultSimInputs->CollisionChannel
+		};
 
-	UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+		UE::ChaosMover::Utils::FloorSweep_Internal(SweepParams, FloorResult, WaterResult);
+
+		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, UE::ChaosMover::FGroundDynamicsInfo(FloorResult));
+	}
 
 	if (WaterResult.IsSwimmableVolume())
 	{
@@ -92,7 +105,6 @@ void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 		UWaterMovementUtils::UpdateWaterSplineData(SplineParams, WaterResult);
 	}
 
-	SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
 	SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
 	
 	// Buoyancy Bobbing

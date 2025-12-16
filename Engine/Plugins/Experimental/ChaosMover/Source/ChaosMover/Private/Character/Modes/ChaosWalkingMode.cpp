@@ -192,8 +192,23 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& S
 		{
 			OutProposedMove.LinearVelocity = FVector::ZeroVector;
 		}
-
 	}
+
+	if (SimBlackboard)
+	{
+		// Update the floor result and check the proposed move to prevent movement onto unwalkable surfaces
+		FVector OutDeltaPos = FVector::ZeroVector;
+		FFloorCheckResult FloorResult;
+		FWaterCheckResult WaterResult;
+		GetFloorAndCheckMovement(*StartingSyncState, OutProposedMove, *DefaultSimInputs, DeltaSeconds, FloorResult, WaterResult, OutDeltaPos);
+
+		OutProposedMove.LinearVelocity = (DeltaSeconds > 0.0f) ? (OutDeltaPos / DeltaSeconds) : FVector::ZeroVector;
+
+		GroundDynamicsInfo = UE::ChaosMover::FGroundDynamicsInfo(FloorResult);
+		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+		SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
+	};
 }
 
 void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
@@ -223,24 +238,16 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 	// Update the ground based on the proposed move
 	const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
-	FVector DeltaPos;
-	FFloorCheckResult FloorResult;
-	FWaterCheckResult WaterResult;
-	GetFloorAndCheckMovement(OutputSyncState, ProposedMove, *DefaultSimInputs, DeltaSeconds, FloorResult, WaterResult, DeltaPos);
-
-	ProposedMove.LinearVelocity = (DeltaSeconds > 0.0f) ? (DeltaPos / DeltaSeconds) : FVector::ZeroVector;
-
-	UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo(FloorResult);
-
-	if (UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable())
-	{
-		SimBlackboard->Set(CommonBlackboard::LastFloorResult, FloorResult);
-		SimBlackboard->Set(CommonBlackboard::LastWaterResult, WaterResult);
-		SimBlackboard->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
-	}
-
 	const FVector UpDirection = DefaultSimInputs->UpDir;
 	FVector GroundNormal = UpDirection;
+
+	FFloorCheckResult FloorResult;
+	UE::ChaosMover::FGroundDynamicsInfo GroundDynamicsInfo;
+	if (const UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard())
+	{
+		SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorResult);
+		SimBlackboard->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundDynamicsInfo);
+	}
 
 	if (FloorResult.IsWalkableFloor())
 	{

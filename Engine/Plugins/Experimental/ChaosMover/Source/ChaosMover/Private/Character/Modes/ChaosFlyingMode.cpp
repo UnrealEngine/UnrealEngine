@@ -91,11 +91,11 @@ void UChaosFlyingMode::GenerateMove_Implementation(const FMoverTickStartData& St
 	OutProposedMove = UAirMovementUtils::ComputeControlledFreeMove(Params);
 
 	// Don't do floor checks in flying mode so just clear any previous results from the blackboard
-	UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable();
-	if (SimBlackboard)
+	if (UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable())
 	{
 		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);
 		SimBlackboard->Invalidate(CommonBlackboard::LastWaterResult);
+		SimBlackboard->Invalidate(UE::ChaosMover::Blackboard::GroundDynamicsInfo);
 	}
 }
 
@@ -140,14 +140,8 @@ void UChaosFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 		ProposedMove.AngularVelocityDegrees);
 }
 
-void UChaosFlyingMode::UpdateCurrentFloor(const FMoverTimeStep&) const
+void UChaosFlyingMode::UpdateCurrentFloor(const FMoverTimeStep& TimeStep) const
 {
-	if (!Simulation)
-	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosFlyingMode"));
-		return;
-	}
-
 	if (UMoverBlackboard* SimBlackboard = Simulation->GetBlackboard_Mutable())
 	{
 		SimBlackboard->Invalidate(CommonBlackboard::LastFloorResult);

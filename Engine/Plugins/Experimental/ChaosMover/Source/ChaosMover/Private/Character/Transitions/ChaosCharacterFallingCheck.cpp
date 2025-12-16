@@ -77,8 +77,7 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 				const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 				const FVector ProjectedVelocity = StartingSyncState->GetVelocity_WorldSpace() + SimInputs->Gravity * DeltaSeconds;
 				FVector ProjectedGroundVelocity = GroundDynamicsInfo.LinearVelocity;
-				const Chaos::FPBDRigidParticleHandle* GroundParticle = UChaosGroundMovementUtils::GetRigidParticleHandleFromFloorResult_Internal(FloorResult);
-				if (GroundParticle && GroundParticle->IsDynamic() && GroundParticle->GravityEnabled())
+				if (GroundDynamicsInfo.bIsDynamic && GroundDynamicsInfo.bIsGravityEnabled)
 				{
 					// This might not be correct if different physics objects have different gravity but is saves having to go
 					// to the component to get the gravity on the physics volume.

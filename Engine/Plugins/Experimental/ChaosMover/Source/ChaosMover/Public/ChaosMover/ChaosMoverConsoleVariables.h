@@ -17,5 +17,8 @@ namespace UE::ChaosMover
 		CHAOSMOVER_API extern int32 InstantMovementEffectIDHistorySize;
 		CHAOSMOVER_API extern int32 FrameDifferenceLeniencyForEventTimeComparison;
 		CHAOSMOVER_API extern float FallingCheckRelativeSpeedLimit;
+
+		// Temporary
+		CHAOSMOVER_API extern bool bEnablePreSimGroundCheck;
 	}
 };
