@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 
+#import <UIKit/UIKit.h>
 #import <UIKit/UIKeyConstants.h>
 
 namespace IOS
