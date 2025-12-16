@@ -1231,6 +1231,89 @@ void FTraceWriter::WriteAuxDataSegment(uint32 Index, const void* SegmentData, ui
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FTraceWriter::WriteEnterScopeEvent()
+{
+	BeginEvent();
+	using namespace Private::WriterProtocol;
+	WriteScopeEventPrivate(uint8(EKnownEventUids::EnterScope << EKnownEventUids::_UidShift));
+	EndEvent();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceWriter::WriteLeaveScopeEvent()
+{
+	BeginEvent();
+	using namespace Private::WriterProtocol;
+	WriteScopeEventPrivate(uint8(EKnownEventUids::LeaveScope << EKnownEventUids::_UidShift));
+	EndEvent();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceWriter::WriteStampedEnterScopeEvent()
+{
+	BeginEvent();
+	using namespace Private::WriterProtocol;
+	constexpr uint8 Uid = uint8(EKnownEventUids::EnterScope_TB << EKnownEventUids::_UidShift);
+	WriteStampedScopeEventPrivate(Uid);
+	EndEvent();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceWriter::WriteStampedLeaveScopeEvent()
+{
+	BeginEvent();
+	using namespace Private::WriterProtocol;
+	constexpr uint8 Uid = uint8(EKnownEventUids::LeaveScope_TB << EKnownEventUids::_UidShift);
+	WriteStampedScopeEventPrivate(Uid);
+	EndEvent();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceWriter::WriteScopeEventPrivate(uint8 Uid)
+{
+	uint8* Buffer = GetBuffer(1);
+	if (!Buffer)
+	{
+		SetError(TEXT("Failed to write *Scope event!"));
+		return;
+	}
+
+	*Buffer = Uid;
+
+	AdvanceBuffer(1);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FTraceWriter::WriteStampedScopeEventPrivate(uint8 Uid)
+{
+	constexpr uint32 Size = sizeof(uint64); // 1 byte (Uid) + 7 bytes (timestamp)
+
+	uint8* Buffer = GetBuffer(Size);
+	if (!Buffer)
+	{
+		SetError(TEXT("Failed to write *Scope_TB event!"));
+		return;
+	}
+
+	const uint64 RelativeTimestamp = GetTimeCycles64() - GetStartTimeCycles64();
+	if ((RelativeTimestamp >> 56) != 0)
+	{
+		SetError(TEXT("Relative timestamp is too large!"));
+	}
+
+	const uint64 Pack = (RelativeTimestamp << 8) + Uid;
+	FMemory::Memcpy(Buffer, &Pack, sizeof(uint64));
+
+	AdvanceBuffer(Size);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 uint16 FTraceWriter::GetByteSizeForFieldType(ETraceWriterFieldType Type)
 {
 	if (EnumHasAnyFlags(Type, ETraceWriterFieldType::ArrayFlag))
@@ -1300,7 +1383,7 @@ uint8 FTraceWriter::GetProtocolFieldType(ETraceWriterFieldType Type)
 
 	if (EnumHasAnyFlags(Type, ETraceWriterFieldType::ArrayFlag))
 	{
-		return uint8(EFieldType::Array);
+		return uint8(EFieldType::Array) | GetProtocolFieldType(Type & ~ETraceWriterFieldType::ArrayFlag);
 	}
 
 	if (EnumHasAnyFlags(Type, ETraceWriterFieldType::ReferenceFlag))

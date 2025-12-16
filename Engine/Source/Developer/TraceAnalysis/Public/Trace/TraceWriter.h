@@ -69,17 +69,17 @@ enum class ETraceWriterFieldType : uint8
 	Uint8               = 2,
 	Uint16              = 3,
 	Uint32              = 4,
-	//Uint32_7bit         = 5, // variable size, 1 to 5 bytes
+	//VarUInt32           = 5, // variable size, 1 to 5 bytes
 	Uint64              = 6,
-	//Uint64_7bit         = 7, // variable size, 1 to 10 bytes
+	//VarUInt64           = 7, // variable size, 1 to 9 bytes
 
 	// Signed integer types
 	Int8                = 8,
 	Int16               = 9,
 	Int32               = 10,
-	//Int32_7bit          = 11, // variable size, 1 to 5 bytes
+	//VarInt32            = 11, // variable size, 1 to 5 bytes
 	Int64               = 12,
-	//Int64_7bit          = 13, // variable size, 1 to 10 bytes
+	//VarInt64            = 13, // variable size, 1 to 9 bytes
 
 	// Floating-point number types
 	Float32             = 14, // float
@@ -204,6 +204,8 @@ public:
 	[[nodiscard]] inline uint8 GetProtocolFieldFamily() const;
 	[[nodiscard]] inline uint8 GetProtocolFieldType() const;
 
+	bool IsArray() const { return EnumHasAnyFlags(Type, ETraceWriterFieldType::ArrayFlag); }
+
 private:
 	FAnsiString Name;
 	ETraceWriterFieldType Type = ETraceWriterFieldType::None;
@@ -238,6 +240,12 @@ public:
 	[[nodiscard]] const FTraceWriterEventFieldInfo& GetField(uint32 InFieldIndex) const { return Fields[InFieldIndex]; }
 	[[nodiscard]] const TArray<FTraceWriterEventFieldInfo>& GetFields() const { return Fields; }
 	[[nodiscard]] UE_API uint32 GetFieldIndex(FAnsiStringView InFieldName) const;
+
+	bool IsNoSync() const { return EnumHasAnyFlags(Flags, ETraceWriterEventFlags::NoSync); }
+	bool IsSync() const { return !EnumHasAnyFlags(Flags, ETraceWriterEventFlags::NoSync); }
+	bool IsImportant() const { return EnumHasAnyFlags(Flags, ETraceWriterEventFlags::Important); }
+	bool MaybeHasAux() const { return EnumHasAnyFlags(Flags, ETraceWriterEventFlags::MaybeHasAux); }
+	bool IsDefinition() const { return EnumHasAnyFlags(Flags, ETraceWriterEventFlags::Definition); }
 
 private:
 	uint32 Id = 0;
@@ -650,7 +658,7 @@ public:
 
 	/**
 	 * Declares a new trace event.
-	 * Changes the current thread to be the "Events" thread.
+	 * The End() call for the returned builder will change the current thread to be the "Events" thread.
 	 *
 	 * \details
 	 * Declares: the new trace event
@@ -695,6 +703,15 @@ public:
 	 *          User needs to call the builder's End() to complete the event.
 	 */
 	[[nodiscard]] UE_API FTraceWriterEventBuilder& WriteEvent(uint32 EventId);
+
+	//////////////////////////////////////////////////
+	// Scoped Events
+
+	UE_API void WriteEnterScopeEvent();
+	UE_API void WriteLeaveScopeEvent();
+
+	UE_API void WriteStampedEnterScopeEvent();
+	UE_API void WriteStampedLeaveScopeEvent();
 
 	//////////////////////////////////////////////////
 	// Event Flags
@@ -788,6 +805,9 @@ private:
 	void WriteEvent(const FTraceWriterEventBuilder& Builder, const FTraceWriterEventInfo& EventInfo);
 	void WriteAuxData(uint32 Index, const void* Data, uint32 Size, bool bIsImportant);
 	void WriteAuxDataSegment(uint32 Index, const void* SegmentData, uint32 SegmentSize, bool bIsImportant);
+
+	void WriteScopeEventPrivate(uint8 Uid);
+	void WriteStampedScopeEventPrivate(uint8 Uid);
 
 	uint8* GetBuffer(uint32 RequiredDataSize);
 	void AdvanceBuffer(uint32 DataSize);
