@@ -1,0 +1,110 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#pragma once
+
+#include "Messages/SignalFlowEntryKey.h"
+#include "Templates/SharedPointer.h"
+#include "Views/SSignalFlowGraph.h"
+#include "Views/TableDashboardViewFactory.h"
+#include "Widgets/Views/SListView.h"
+
+#define UE_API AUDIOINSIGHTS_API
+
+namespace UE::Audio::Insights
+{
+	class FSignalFlowTraceProvider;
+	class FSignalFlowEntryNode;
+	class FDummyConnectionNode;
+	class ISignalFlowNode;
+
+	struct FSignalFlowDashboardEntry;
+	struct TreeDepthPair;
+
+	class FSignalFlowDashboardViewFactory : public FTraceDashboardViewFactoryBase, public TSharedFromThis<FSignalFlowDashboardViewFactory>
+	{
+	public:
+		UE_API FSignalFlowDashboardViewFactory();
+		UE_API virtual ~FSignalFlowDashboardViewFactory();
+
+		UE_API virtual FName GetName() const override;
+		UE_API virtual FText GetDisplayName() const override;
+		UE_API virtual FSlateIcon GetIcon() const override;
+		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
+		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+
+	private:
+		struct SRowWidget : public STableRow<TSharedPtr<FSignalFlowDashboardEntry>>
+		{
+			SLATE_BEGIN_ARGS(SRowWidget)
+				: _Style(nullptr)
+				{
+				}
+				SLATE_STYLE_ARGUMENT(FTableRowStyle, Style)
+			SLATE_END_ARGS()
+
+			void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable, TSharedPtr<FSignalFlowDashboardEntry> InData);
+
+			TSharedPtr<FSignalFlowDashboardEntry> RowEntry;
+		};
+
+		const FTableRowStyle* GetRowStyle() const;
+
+		TSharedRef<SWidget> CreateSelectionPanel();
+		TSharedRef<SWidget> CreateGraphSection();
+		TSharedRef<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> CreateSelectableList(const FText& HeadingText, const TArray<TSharedPtr<FSignalFlowDashboardEntry>>& ListSource);
+
+		void OnSelectionChanged(TSharedPtr<FSignalFlowDashboardEntry> SelectedItem, ESelectInfo::Type SelectInfo);
+
+		virtual void ProcessEntries(EProcessReason Reason) override;
+		void BuildSelectionMenus(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, const EProcessReason Reason);
+
+		virtual void RefreshFilteredEntriesListView() override;
+		void OnRequestGraphRefresh();
+		void CreateFilteredNodeGraph(const FSignalFlowTraceProvider& Provider, TSharedPtr<FSignalFlowDashboardEntry> FilterFromEntry);
+		
+		void AddAllNodesToGraph();
+		void AddFilteredInputsRecursive(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, TSharedPtr<FSignalFlowDashboardEntry> ChildEntry, int32 TreeDepth);
+		void AddFilteredOutputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, int32 TreeDepth);
+		void AddFilteredOutputsRecursive(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, TSharedPtr<FSignalFlowDashboardEntry> ParentEntry, int32 TreeDepth);
+
+		void CalculateFilteredGraphDepthStructure(TOptional<FSignalFlowEntryKey>& OutRootEntryKey, TArray<TreeDepthPair>& OutSortedTreeDepths) const;
+
+		void CreateDummyInputs(const TArray<TreeDepthPair>& TreeDepthStructure);
+		TSharedPtr<FDummyConnectionNode> CreateDummyConnectionNode(const TSharedPtr<FSignalFlowEntryNode>& InputNode, const TSharedPtr<ISignalFlowNode>& OutputNode, const TreeDepthPair& TreeDepthPair, const FSignalFlowEntryKey& ConnectionOutputNodeKey);
+		
+		void AssignNodeOrderRecursive(TSharedPtr<ISignalFlowNode> OutNode, const int32 Depth, int32& OutNodeProcessingOrder);
+		void SortNodeInputs(TSharedPtr<ISignalFlowNode> OutNode);
+		TreeDepthPair GetOriginTreeDepthForNode(const TSharedPtr<ISignalFlowNode>& Node) const;
+		void GetMinTreeDepthAndTimestamps(const TArray<FSignalFlowEntryKey>& NodeKeys, TreeDepthPair& OutMinTreeDepth, double& OutMinTimestamp) const;
+
+		void FixUnassignedNodeOrders();
+		void SortNodeOrder();
+
+		void CalcXPositions();
+		void CalcXPositionsForRows(const TArray<TArray<int32>>& NodeIndexRows, int32& OutGraphWidth);
+		void PositionRowAroundOrigin(const TArray<int32>& NodeIndexRow);
+		void CalcXPositionForNode(const TSharedPtr<ISignalFlowNode>& Node, const TArray<FSignalFlowEntryKey>& NodesToPositionRelativeTo, const TArray<TSharedPtr<ISignalFlowNode>>& PrevPositionedNodes, const int32 NumNodesInRow);
+		void MakeSpaceForNodeInRow(const TSharedPtr<ISignalFlowNode>& Node, const TArray<TSharedPtr<ISignalFlowNode>>& PrevPositionedNodes, const int32 NumNodesInRow);
+
+		TSharedPtr<FSignalFlowTraceProvider> SignalFlowProvider;
+		TSharedPtr<SWidget> DashboardWidget;
+
+		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveSourcesListView;
+		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveSources;
+
+		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveBusesListView;
+		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveBuses;
+
+		TSharedPtr<SListView<TSharedPtr<FSignalFlowDashboardEntry>>> ActiveSubmixesListView;
+		TArray<TSharedPtr<FSignalFlowDashboardEntry>> ActiveSubmixes;
+
+		TSortedMap<FSignalFlowEntryKey, TSharedPtr<ISignalFlowNode>> FilteredEntries;
+		TArray<TSharedPtr<ISignalFlowNode>> FilteredGraphNodes;
+		TSharedPtr<SSignalFlowGraph> GraphWidgetContents;
+
+		TSharedPtr<FSignalFlowDashboardEntry> SelectedItem;
+
+		bool bGraphRequiresRefresh = false;
+	};
+} // namespace UE::Audio::Insights
+
+#undef UE_API
