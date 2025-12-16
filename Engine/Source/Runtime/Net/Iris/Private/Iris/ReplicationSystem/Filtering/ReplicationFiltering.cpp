@@ -1270,12 +1270,18 @@ void FReplicationFiltering::PreUpdateDynamicFiltering()
 	}
 }
 
-void FReplicationFiltering::UpdateCreationDependentParent(uint32 ChildIndex, const FNetBitArrayView ObjectsWithCreationDependencies,  FNetBitArrayView OutConnectionObjectsInScope, bool bRecursive) const
+void FReplicationFiltering::UpdateCreationDependentParent(uint32 ChildIndex, const FNetBitArrayView ObjectsWithCreationDependencies, FNetBitArrayView OutConnectionObjectsInScope, FNetBitArrayView ProcessedObjects, bool bRecursive) const
 {
 	const bool bStartedRelevant = OutConnectionObjectsInScope.IsBitSet(ChildIndex);
 	if (!bStartedRelevant)
 	{
 		// No need to check it's parents, the object must be relevant by itself first.
+		return;
+	}
+
+	const bool bAlreadyProcessed = ProcessedObjects.IsBitSet(ChildIndex);
+	if (bAlreadyProcessed)
+	{
 		return;
 	}
 
@@ -1286,11 +1292,10 @@ void FReplicationFiltering::UpdateCreationDependentParent(uint32 ChildIndex, con
 		const bool bHasCreationDependency = ObjectsWithCreationDependencies.IsBitSet(ParentIndex);
 					
 		// If the parent is a dependent AND relevant check his status first
-		//TODO: Optimize this by flagging which parents were processed already or not
 		if (bHasCreationDependency && OutConnectionObjectsInScope.IsBitSet(ParentIndex))
 		{
 			constexpr bool bIsRecursiveCall = true;
-			UpdateCreationDependentParent(ParentIndex, ObjectsWithCreationDependencies, OutConnectionObjectsInScope, bIsRecursiveCall);
+			UpdateCreationDependentParent(ParentIndex, ObjectsWithCreationDependencies, OutConnectionObjectsInScope, ProcessedObjects, bIsRecursiveCall);
 		}
 
 		const bool bIsParentRelevant = OutConnectionObjectsInScope.IsBitSet(ParentIndex);
@@ -1306,6 +1311,9 @@ void FReplicationFiltering::UpdateCreationDependentParent(uint32 ChildIndex, con
 			OutConnectionObjectsInScope.ClearBit(SubObjectIndex);
 		}
 	}
+
+	// Mark the object as processed so we don't process it again if it's another object's parent.
+	ProcessedObjects.SetBit(ChildIndex);
 };
 
 /**
@@ -1592,12 +1600,17 @@ void FReplicationFiltering::UpdateDynamicFiltering()
 		// Update dependent objects that can only be relevant if their parent also is
 		{
 			IRIS_PROFILER_SCOPE(FReplicationFiltering_UpdateCreationDependencies);
-			FNetBitArrayView ConnectionObjectsInScope = MakeNetBitArrayView(ConnectionInfo.ObjectsInScope);
-			FNetBitArrayView::ForAllSetBits(ObjectsWithCreationDependencies, ConnectionObjectsInScope, FNetBitArrayView::AndOp, [&](uint32 ChildIndex)
+			if (ObjectsWithCreationDependencies.IsAnyBitSet())
 			{
-				constexpr bool bIsNotRecursive = false;
-				this->UpdateCreationDependentParent(ChildIndex, ObjectsWithCreationDependencies, ConnectionObjectsInScope, bIsNotRecursive);
-			});
+				FNetBitArrayView ConnectionObjectsInScope = MakeNetBitArrayView(ConnectionInfo.ObjectsInScope);
+				FNetBitArray ProcessedObjects(ConnectionInfo.ObjectsInScope.GetNumBits());
+				FNetBitArrayView ProcessedObjectsView = MakeNetBitArrayView(ProcessedObjects);
+				FNetBitArrayView::ForAllSetBits(ObjectsWithCreationDependencies, ConnectionObjectsInScope, FNetBitArrayView::AndOp, [ & ](uint32 ChildIndex)
+				{
+					constexpr bool bIsNotRecursive = false;
+					this->UpdateCreationDependentParent(ChildIndex, ObjectsWithCreationDependencies, ConnectionObjectsInScope, ProcessedObjectsView, bIsNotRecursive);
+				});
+			}
 		}
 
 		// The scope for the connection is now fully updated, apart from disabled dependent objects.
