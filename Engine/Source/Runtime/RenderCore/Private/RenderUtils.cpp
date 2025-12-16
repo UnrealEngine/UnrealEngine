@@ -902,9 +902,7 @@ RENDERCORE_API void RenderUtilsInit()
 					{
 						uint32 ShaderPlatformIndex = static_cast<uint32>(ShaderPlatform);
 						GRayTracingPlatformMask[ShaderPlatformIndex] = true;
-						GRayTracingShadersPlatformMask[ShaderPlatformIndex] = FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(ShaderPlatform)
-							? true
-							: bRayTracingShadersEnabled;
+						GRayTracingShadersPlatformMask[ShaderPlatformIndex] = bRayTracingShadersEnabled;
 					}
 				}
 			}
