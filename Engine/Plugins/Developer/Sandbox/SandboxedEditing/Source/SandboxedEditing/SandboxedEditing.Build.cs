@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"AssetTools",
 					"FileSandboxCore",
 					"FileSandboxUI",
 					"InputCore",
@@ -24,7 +25,7 @@ namespace UnrealBuildTool.Rules
 					"SlateCore", 
 					"ToolMenus", 
 					"ToolWidgets", 
-					"WorkspaceMenuStructure",
+					"WorkspaceMenuStructure", 
 				}
 			);
 		}

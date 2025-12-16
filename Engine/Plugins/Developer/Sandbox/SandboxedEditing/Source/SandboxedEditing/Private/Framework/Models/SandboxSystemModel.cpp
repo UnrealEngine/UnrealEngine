@@ -2,6 +2,7 @@
 
 #include "SandboxSystemModel.h"
 
+#include "AssetViewUtils.h"
 #include "Containers/UnrealString.h"
 #include "Data/SandboxMetaData.h"
 #include "Framework/Models/CreateSandboxArgs.h"
@@ -20,6 +21,7 @@
 #include "Types/Manager/DeleteSandboxResult.h"
 #include "Types/Manager/LoadSandboxByDirectoryArgs.h"
 #include "Types/Manager/NewSandboxArgs.h"
+#include "Utils/PackageSandboxUtils.h"
 
 #define LOCTEXT_NAMESPACE "FSandboxSystemModel"
 
@@ -88,7 +90,7 @@ bool FSandboxSystemModel::CanCreateNewSandbox(const FString& InName, FText* Reas
 		*Reason = FileSandboxCore::FormatDirectorySuitabilityAsReason(Suitability, InName);
 	}
 	
-	if (HasActiveSandbox() && !CanLeaveSandbox(Reason))
+	if (HasActiveSandbox() && !IsAllowedToLeaveSandbox(Reason))
 	{
 		return false;
 	}
@@ -131,7 +133,7 @@ void FSandboxSystemModel::LeaveSandbox() const
 }
 
 #define SET_REASON(ReasonText) if (OutReason){ *OutReason = ReasonText; }
-bool FSandboxSystemModel::CanLeaveSandbox(FText* OutReason) const
+bool FSandboxSystemModel::IsAllowedToLeaveSandbox(FText* OutReason) const
 {
 	using namespace FileSandboxCore;
 	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
@@ -146,19 +148,37 @@ bool FSandboxSystemModel::CanLeaveSandbox(FText* OutReason) const
 	if (ISandboxLock* Lock = SandboxManager.GetActiveLock()
 		; Lock && !Lock->CanLeaveSandbox(OutReason))
 	{
+		SET_REASON(LOCTEXT("LeaveReason.Locked", "The engine is locked to be sandboxed."));
 		return false;
 	}
 	
-	// If this happens, we should investigate why the sandbox cannot be left even though the lock said it's fine. Return a proper a reason.
-	if (!ensure(SandboxManager.CanLeaveSandbox()))
-	{
-		SET_REASON(LOCTEXT("LeaveReason.OtherReason", "Cannot leave sandbox: no further info available."));
-		return false;
-	}
-	
-	return true;
+	const ELeaveSandboxErrorCode LeaveReason = SandboxManager.CanLeaveSandboxWithReason();
+	return LeaveReason == ELeaveSandboxErrorCode::InMemoryChanges  // The user is able to leave the sandbox - the app will handle the dirty packages.
+		|| LeaveReason == ELeaveSandboxErrorCode::Success;
 }
 #undef SET_REASON
+
+bool FSandboxSystemModel::CanLeaveSandboxWithoutFurtherActions() const
+{
+	return IsAllowedToLeaveSandbox() && GetInMemoryChanges().IsEmpty();
+}
+
+TArray<UPackage*> FSandboxSystemModel::GetInMemoryChanges() const
+{
+	return FileSandboxCore::GetDirtyPackages();
+}
+
+bool FSandboxSystemModel::RevertDirtyPackages()
+{
+	return HasActiveSandbox() && FileSandboxCore::HotReloadPackages(
+		FileSandboxCore::GetDirtyPackages()
+		);
+}
+
+bool FSandboxSystemModel::SaveDirtyPackages()
+{
+	return HasActiveSandbox() && AssetViewUtils::SaveDirtyPackages();
+}
 
 void FSandboxSystemModel::DeleteSandbox(const FString& InSandboxRoot) const
 {

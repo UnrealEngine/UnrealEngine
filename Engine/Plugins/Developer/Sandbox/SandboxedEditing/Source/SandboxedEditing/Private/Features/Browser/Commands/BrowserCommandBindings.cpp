@@ -12,7 +12,7 @@ namespace UE::SandboxedEditing
 {
 FBrowserCommandBindings::FBrowserCommandBindings(const FBrowserViewModels& InViewModels)
 	: ControlsViewModel(InViewModels.ControlsViewModel)
-	, ActiveSandboxViewModel(InViewModels.ActiveSandboxDetailsViewModel)
+	, LeaveSandboxViewModel(InViewModels.LeaveViewModel)
 	, CommandList(MakeShared<FUICommandList>())
 {
 	FBrowserCommands::Register();
@@ -46,12 +46,12 @@ void FBrowserCommandBindings::HandleLeaveSandbox()
 {
 	if (CanLeaveSandbox())
 	{
-		ActiveSandboxViewModel->LeaveSandbox();
+		LeaveSandboxViewModel->LeaveSandbox();
 	}
 }
 
 bool FBrowserCommandBindings::CanLeaveSandbox()
 {
-	return ActiveSandboxViewModel->CanLeaveSandbox();
+	return LeaveSandboxViewModel->CanLeaveSandbox();
 }
 }

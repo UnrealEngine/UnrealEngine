@@ -26,7 +26,7 @@ FStatusBarCommandMappings::FStatusBarCommandMappings(const TSharedRef<FSandboxSy
 	CommandList->MapAction(
 		Commands.LeaveSandbox,
 		FExecuteAction::CreateRaw(this, &FStatusBarCommandMappings::HandleLeaveSandbox),
-		FCanExecuteAction::CreateSP(InSandboxViewModel, &FSandboxSystemModel::CanLeaveSandbox)
+		FCanExecuteAction::CreateSP(InSandboxViewModel, &FSandboxSystemModel::IsAllowedToLeaveSandbox)
 		);
 
 	CommandList->MapAction(

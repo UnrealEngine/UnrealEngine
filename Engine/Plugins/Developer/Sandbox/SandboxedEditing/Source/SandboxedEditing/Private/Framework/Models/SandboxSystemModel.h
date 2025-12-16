@@ -8,6 +8,7 @@
 
 namespace UE::FileSandboxCore
 {
+struct FGatheredFileChanges;
 class ISandboxInstance;
 }
 
@@ -19,7 +20,7 @@ struct FCreateSandboxArgs;
 struct FSandboxInfo;
 	
 /**
- * View model for creating, loading, and querying the active sandbox.
+ * Model for creating, loading, and querying the active sandbox.
  * 
  * Bridges the sandbox system without exposing it directly.
  * Members added here should have direct corresponding UI elements.
@@ -46,9 +47,18 @@ public:
 	/** Leaves the current sandbox. */
 	void LeaveSandbox() const;
 	/** @return Whether the sandbox can be left (false if there is no active one). */
-	bool CanLeaveSandbox() const { return CanLeaveSandbox(nullptr); }
+	bool IsAllowedToLeaveSandbox() const { return IsAllowedToLeaveSandbox(nullptr); }
 	/** @return Whether the sandbox can be left (false if there is no active one). */
-	bool CanLeaveSandbox(FText* OutReason) const;
+	bool IsAllowedToLeaveSandbox(FText* OutReason) const;
+	/** @return Whether the engine is in a valid state to leave the sandbox, i.e. no other clean up actions need to be performed. */
+	bool CanLeaveSandboxWithoutFurtherActions() const;
+	
+	/** @return The in-memory changes preventing the sandbox from being left. */
+	TArray<UPackage*> GetInMemoryChanges() const;
+	/** Reverts in-memory changes on the given packages, and performs related actions, such as reloading the underlying asset editors, etc. */
+	bool RevertDirtyPackages();
+	/** Saves the in-memory changes of the given packages, so the packages are no longer dirty. */
+	bool SaveDirtyPackages();
 	
 	/** Deletes the sandbox. */
 	void DeleteSandbox(const FString& InSandboxRoot) const;
@@ -71,7 +81,7 @@ public:
 	FString GetActiveSandboxName() const;
 	/** @return Whether there is an active sandbox */
 	bool HasActiveSandbox() const;
-
+	
 	/** Enumerates all known sandboxes. */
 	void ForEachSandbox(TFunctionRef<void(const FSandboxInfo& InRoot)> InProcess) const;
 	/** @return The sandboxes we know of. */

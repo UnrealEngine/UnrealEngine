@@ -72,7 +72,7 @@ TSharedRef<SWidget> SSandboxStatusBarWidget::CreateStatusBarMenu()
 		const TAttribute<FText> LeaveToolTipOverride = TAttribute<FText>::CreateLambda([Model = ViewModel]
 		{
 			FText Reason;
-			return Model->CanLeaveSandbox(&Reason) ? FStatusBarCommands::Get().LeaveSandbox->GetDescription() : Reason;
+			return Model->IsAllowedToLeaveSandbox(&Reason) ? FStatusBarCommands::Get().LeaveSandbox->GetDescription() : Reason;
 		});
 		
 		Section.AddMenuEntry(FStatusBarCommands::Get().OpenCreateNewSandboxDialog);

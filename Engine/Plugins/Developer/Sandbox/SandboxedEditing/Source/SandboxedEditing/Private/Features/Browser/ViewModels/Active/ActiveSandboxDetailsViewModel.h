@@ -8,6 +8,7 @@
 
 namespace UE::SandboxedEditing
 {
+class FLeaveSandboxViewModel;
 class FSandboxSystemModel;
 
 /** Information about the active sandbox. */
@@ -15,10 +16,10 @@ class FActiveSandboxDetailsViewModel : public FNoncopyable
 {
 public:
 	
-	explicit FActiveSandboxDetailsViewModel(const TSharedRef<FSandboxSystemModel>& InModel);
-	
-	/** @return Whether currently in an active sandbox */
-	bool HasActiveSandbox() const;
+	explicit FActiveSandboxDetailsViewModel(
+		const TSharedRef<FSandboxSystemModel>& InModel, 
+		const TSharedRef<FLeaveSandboxViewModel>& InLeaveSandboxViewModel
+		);
 	
 	/** Leaves the active sandbox. */
 	void LeaveSandbox();
@@ -29,11 +30,14 @@ public:
 	FString GetSandboxName() const;
 	/** @return Path to active sandbox root. */
 	FString GetSandboxPath() const;
-
+	
 private:
 	
 	/** The model used to interact with the sandbox system. */
 	const TSharedRef<FSandboxSystemModel> Model;
+	
+	/** Handles leave logic. */
+	const TSharedRef<FLeaveSandboxViewModel> LeaveSandboxViewModel;
 };
 }
 

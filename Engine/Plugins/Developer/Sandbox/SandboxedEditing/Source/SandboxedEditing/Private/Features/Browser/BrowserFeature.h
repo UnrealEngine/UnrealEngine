@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Commands/BrowserCommandBindings.h"
+#include "NotificationViews/LeaveWithDirtyPackagesNotificationView.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
 #include "ViewModels/BrowserViewModels.h"
@@ -14,10 +15,10 @@ namespace UE::SandboxedEditing
 {
 class FActiveSandboxDetailsViewModel;
 class FActiveSandboxTrackerViewModel;
-class SSandboxedEditingRoot;
 class FSandboxControlsViewModel;
 class FSandboxListViewModel;
 class FSandboxSystemModel;
+class SSandboxedEditingRoot;
 
 /** Summons a nomad tab through which the user can browse sandboxes. */
 class FBrowserFeature : public FNoncopyable
@@ -49,6 +50,9 @@ private:
 	
 	/** Binds user commands to models.*/
 	const TSharedRef<FBrowserCommandBindings> CommandBindings;
+	
+	/** Displays editor notifications (toaster, dialogue, etc.) for when the user tries to leave the sandbox with in-memory changes. */
+	FLeaveWithDirtyPackagesNotificationView LeaveWithDirtyPackagesView;
 	
 	void RegisterTabSpawner();
 	void UnregisterTabSpawner();

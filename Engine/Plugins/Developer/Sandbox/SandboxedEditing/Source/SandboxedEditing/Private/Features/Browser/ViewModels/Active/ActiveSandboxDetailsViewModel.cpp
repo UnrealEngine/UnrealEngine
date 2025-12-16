@@ -2,27 +2,28 @@
 
 #include "ActiveSandboxDetailsViewModel.h"
 
+#include "LeaveSandboxViewModel.h"
 #include "Framework/Models/SandboxSystemModel.h"
+#include "Types/GatheredFileChanges.h"
 
 namespace UE::SandboxedEditing
 {
-FActiveSandboxDetailsViewModel::FActiveSandboxDetailsViewModel(const TSharedRef<FSandboxSystemModel>& InModel)
+FActiveSandboxDetailsViewModel::FActiveSandboxDetailsViewModel(
+	const TSharedRef<FSandboxSystemModel>& InModel, 
+	const TSharedRef<FLeaveSandboxViewModel>& InLeaveSandboxViewModel
+	)
 	: Model(InModel)
+	, LeaveSandboxViewModel(InLeaveSandboxViewModel)
 {}
-
-bool FActiveSandboxDetailsViewModel::HasActiveSandbox() const
-{
-	return Model->HasActiveSandbox();
-}
 
 void FActiveSandboxDetailsViewModel::LeaveSandbox()
 {
-	Model->LeaveSandbox();
+	LeaveSandboxViewModel->LeaveSandbox();
 }
 
 bool FActiveSandboxDetailsViewModel::CanLeaveSandbox(FText* OutReason) const
 {
-	return Model->CanLeaveSandbox(OutReason);
+	return LeaveSandboxViewModel->CanLeaveSandbox(OutReason);
 }
 
 FString FActiveSandboxDetailsViewModel::GetSandboxName() const
