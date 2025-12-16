@@ -113,7 +113,9 @@ bool FMassEntityTemplateBuildContext::BuildFromTraits(TConstArrayView<UMassEntit
 	ensureMsgf(bBuildInProgress == false, TEXT("Unexpected occurrence - it suggests FMassEntityTemplateBuildContext::BuildFromTraits "
 		"has been called as a consequence of some UMassEntityTraitBase::BuildTemplate call. Check the callstack."));
 
-	const EProcessorExecutionFlags WorldProcessingFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(&World);
+	const EProcessorExecutionFlags WorldProcessingFlags = World.IsGameWorld()
+		? UE::Mass::Utils::DetermineProcessorExecutionFlags(&World)
+		: EProcessorExecutionFlags::All;
 
 	bBuildInProgress = true;
 	for (const UMassEntityTraitBase* Trait : Traits)
