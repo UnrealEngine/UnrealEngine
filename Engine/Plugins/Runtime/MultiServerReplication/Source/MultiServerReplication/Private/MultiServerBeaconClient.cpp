@@ -112,7 +112,7 @@ void AMultiServerBeaconClient::ConnectToServer(const FString& ConnectInfo)
 
 	if (!bSuccess)
 	{
-		OnFailure();
+		AOnlineBeacon::OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_multiserverclient_init_beacon_failure"));
 	}
 }
 

@@ -81,7 +81,7 @@ void AOnlineBeacon::HandleNetworkFailure(UWorld *World, UNetDriver *InNetDriver,
 	if (InNetDriver && InNetDriver->NetDriverName == NetDriverName)
 	{
 		UE_LOG(LogBeacon, Verbose, TEXT("NetworkFailure %s: %s"), *GetName(), ENetworkFailure::ToString(FailureType));
-		OnFailure();
+		OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_network_failure"));
 	}
 }
 
@@ -89,6 +89,14 @@ void AOnlineBeacon::OnFailure()
 {
 	GEngine->OnNetworkFailure().Remove(HandleNetworkFailureDelegateHandle);
 	CleanupNetDriver();
+}
+
+void AOnlineBeacon::OnFailure(EBeaconFailureReason Reason, FStringView ErrorMessage)
+{
+	UE_LOG(LogBeacon, Verbose, TEXT("Online Beacon Failure: %s. %s"), LexToString(Reason), ErrorMessage.IsEmpty() ? TEXT("") : ErrorMessage.GetData());
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnFailure();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void AOnlineBeacon::OnActorChannelOpen(FInBunch& Bunch, UNetConnection* Connection)

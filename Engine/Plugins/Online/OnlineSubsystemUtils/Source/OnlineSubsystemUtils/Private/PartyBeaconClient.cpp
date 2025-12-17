@@ -163,7 +163,7 @@ bool APartyBeaconClient::RequestReservation(const FString& ConnectInfoStr, const
 
 	if (!bSuccess)
 	{
-		OnFailure();
+		AOnlineBeacon::OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_party_init_failure"));
 	}
 
 	return bSuccess;
@@ -172,8 +172,6 @@ bool APartyBeaconClient::RequestReservation(const FString& ConnectInfoStr, const
 bool APartyBeaconClient::RequestReservation(const FOnlineSessionSearchResult& DesiredHost, const FUniqueNetIdRepl& RequestingPartyLeader, const TArray<FPlayerReservation>& PartyMembers)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_PartyBeaconClient_RequestReservation_ThreeParams);
-
-	bool bSuccess = false;
 
 	if (DesiredHost.IsValid())
 	{
@@ -195,12 +193,10 @@ bool APartyBeaconClient::RequestReservation(const FOnlineSessionSearchResult& De
 		}
 	}
 
-	if (!bSuccess)
-	{
-		OnFailure();
-	}
+	
+	AOnlineBeacon::OnFailure(EBeaconFailureReason::ApplicationError, TEXTVIEW("beacon_party_request_reservation_failure"));
 
-	return bSuccess;
+	return false;
 }
 
 bool APartyBeaconClient::RequestReservationUpdate(const FUniqueNetIdRepl& RequestingPartyLeader, const TArray<FPlayerReservation>& PlayersToModify, bool bRemovePlayers)
@@ -302,7 +298,7 @@ bool APartyBeaconClient::RequestAddOrUpdateReservation(const FString& ConnectInf
 
 	if (!bSuccess)
 	{
-		OnFailure();
+		AOnlineBeacon::OnFailure(EBeaconFailureReason::ApplicationError, TEXTVIEW("beacon_party_update_reservation_failure"));
 	}
 
 	return bSuccess;
@@ -374,7 +370,7 @@ void APartyBeaconClient::OnConnected()
 		else
 		{
 			UE_LOG(LogPartyBeacon, Warning, TEXT("Failed to handle reservation request type %s"), ToString(RequestType));
-			OnFailure();
+			AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_party_reservation_failure"));
 		}
 	}
 	else

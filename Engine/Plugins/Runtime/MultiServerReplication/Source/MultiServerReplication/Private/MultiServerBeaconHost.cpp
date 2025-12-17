@@ -53,7 +53,7 @@ bool AMultiServerBeaconHost::InitHost()
 			{
 				// error initializing the network stack...
 				UE_LOG(LogBeacon, Log, TEXT("AMultiServerBeaconHost::InitHost failed"));
-				OnFailure();
+				OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_multiserverhost_init_host_failure"));
 			}
 		}
 	}

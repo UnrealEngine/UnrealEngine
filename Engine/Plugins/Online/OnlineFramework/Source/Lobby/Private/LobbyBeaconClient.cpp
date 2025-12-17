@@ -87,7 +87,7 @@ void ALobbyBeaconClient::ConnectToLobby(const FOnlineSessionSearchResult& Desire
 
 	if (!bSuccess)
 	{
-		OnFailure();
+		AOnlineBeacon::OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_lobbyclient_init_failure"));
 	}
 }
 

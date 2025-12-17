@@ -64,8 +64,10 @@ void AOnlineBeaconUnitTestHost::OnFailure()
 	{
 		++TestStats->Host.OnFailure.InvokeCount;
 	}
-
+	
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Super::OnFailure();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #endif /* WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR */

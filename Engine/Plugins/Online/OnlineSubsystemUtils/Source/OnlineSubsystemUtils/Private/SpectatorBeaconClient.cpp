@@ -144,7 +144,7 @@ bool ASpectatorBeaconClient::RequestReservation(const FString& ConnectInfoStr, c
 
 	if (!bSuccess)
 	{
-		OnFailure();
+		AOnlineBeacon::OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_spectator_init_failure"));
 	}
 
 	return bSuccess;
@@ -152,7 +152,6 @@ bool ASpectatorBeaconClient::RequestReservation(const FString& ConnectInfoStr, c
 
 bool ASpectatorBeaconClient::RequestReservation(const FOnlineSessionSearchResult& DesiredHost, const FUniqueNetIdRepl& RequestingSpectator, const FPlayerReservation& Spectator)
 {
-	bool bSuccess = false;
 
 	if (DesiredHost.IsValid())
 	{
@@ -174,12 +173,9 @@ bool ASpectatorBeaconClient::RequestReservation(const FOnlineSessionSearchResult
 		}
 	}
 
-	if (!bSuccess)
-	{
-		OnFailure();
-	}
-
-	return bSuccess;
+	AOnlineBeacon::OnFailure(EBeaconFailureReason::ApplicationError, TEXTVIEW("beacon_spectator_request_reservation_failure"));
+	
+	return false;
 }
 
 void ASpectatorBeaconClient::CancelReservation()
@@ -230,7 +226,7 @@ void ASpectatorBeaconClient::OnConnected()
 		else
 		{
 			UE_LOG(LogSpectatorBeacon, Warning, TEXT("Failed to handle reservation request type %s"), ToString(RequestType));
-			OnFailure();
+			AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_spectator_reservation_failure"));
 		}
 	}
 	else

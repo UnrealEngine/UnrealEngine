@@ -117,7 +117,7 @@ bool AOnlineBeaconHost::InitHost()
 			{
 				// error initializing the network stack...
 				UE_LOG(LogBeacon, Log, TEXT("%s: AOnlineBeaconHost::InitHost failed"), *GetName());
-				OnFailure();
+				OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_host_init_failure"));
 			}
 		}
 	}
