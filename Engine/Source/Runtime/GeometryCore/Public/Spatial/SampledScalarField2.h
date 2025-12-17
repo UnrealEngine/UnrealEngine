@@ -71,7 +71,7 @@ public:
 
 	int64 Num() const
 	{
-		return GridValues.Size();
+		return GridValues.Num();
 	}
 
 	/**
