@@ -900,8 +900,22 @@ void FRigPhysicsSimulation::InstantiateControls(
 		{
 			if (FRigBodyRecord* ChildBodyRecord = BodyRecords.Find(ControlRecord.ChildBodyComponentKey))
 			{
-				// this can be nullptr - just means a global control
 				FRigBodyRecord* ParentBodyRecord = BodyRecords.Find(ControlRecord.ParentBodyComponentKey);
+
+				// ParentBodyRecord being nullptr just means to create a sim-space control. However,
+				// we never want to make a sim-space control if the user has set
+				// bUseParentBodyAsDefault, because that flag implies the user wanted a parent-space
+				// control. Note that when creating chains etc it's quite easy to "accidentally"
+				// create a parent-space control for the first body in the chain, even when one
+				// isn't actually required. In fact, this can happen very easily with modular rigs
+				// because chains may be created independently, and we'll only find out we want a
+				// parent-space control on the arm (say) after the spine has been created.
+				if (!ParentBodyRecord && ControlComponent->bUseParentBodyAsDefault)
+				{
+					// We will have a control in the component, but it will do nothing as there will
+					// be no physics joint/constraint.
+					continue;
+				}
 
 				ImmediatePhysics::FActorHandle* const ChildBodyHandle = ChildBodyRecord->ActorHandle;
 				ImmediatePhysics::FActorHandle* const ParentBodyHandle = 

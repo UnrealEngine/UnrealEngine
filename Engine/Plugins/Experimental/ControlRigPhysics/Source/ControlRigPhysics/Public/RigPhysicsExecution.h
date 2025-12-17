@@ -453,6 +453,14 @@ struct FRigUnit_HierarchyInstantiateFromPhysicsAsset : public FRigUnit_PhysicsBa
 	UPROPERTY(meta = (Input))
 	bool bAddParentSpaceControl = false;
 
+	// If true, and BonesToUse is being used to create a subset of the physics asset, then helper
+	// bodies will be created when needed: Kinematic bodies on bones that are connected by a physics
+	// joint to those in BonesToUse. This is used so that (a) instantiating individual chains can be
+	// done without explicitly including the parent (in the physics joint sense) body, and (b)
+	// entire physics assets can be made from multiple calls to instantiate individual chains.
+	UPROPERTY(meta = (Input))
+	bool bMakeHelperBodies = true;
+
 	// Data for the simulation space control
 	UPROPERTY(meta = (Input))
 	FPhysicsControlData SimSpaceControlData;
