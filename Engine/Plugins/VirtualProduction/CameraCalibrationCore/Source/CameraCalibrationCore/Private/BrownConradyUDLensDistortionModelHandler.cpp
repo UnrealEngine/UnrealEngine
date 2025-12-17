@@ -40,6 +40,7 @@ class FBrownConradyUDDistortionCS : public FGlobalShader
 		SHADER_PARAMETER(float, CameraOverscan)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FBrownConradyUDDistortionParams, BrownConradyUDDistortionParams)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutDistortionMap)
+		SHADER_PARAMETER(int32, bIsUD)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -65,7 +66,8 @@ FVector2D UBrownConradyUDLensDistortionModelHandler::ComputeDistortedUV(const FV
 		return InScreenUV;
 	}
 
-	FVector2D X = (InScreenUV - CxCy) / FxFy; // normalized coords (undistorted)
+	// @todo distortion offset to replace the 0.5 below
+	FVector2D X = (InScreenUV - FVector2D(0.5f, 0.5f)) / FxFy; // normalized coords (undistorted)
 
 	const float R2 = X.X * X.X + X.Y * X.Y;
 	const float R4 = R2 * R2;
@@ -136,7 +138,9 @@ FVector2D UBrownConradyUDLensDistortionModelHandler::ComputeUndistortedUV(const 
 
 		P = (Pd - Tangential) * InvRadial;
 	}
-	return P * FxFy + CxCy; // undistorted UV
+
+	// @todo distortion offset to replace the 0.5 below
+	return P * FxFy + FVector2D(0.5f, 0.5f); // undistorted UV
 }
 
 void UBrownConradyUDLensDistortionModelHandler::InitDistortionMaterials()
@@ -225,6 +229,7 @@ void UBrownConradyUDLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuil
 
 	ShaderParams->BrownConradyUDDistortionParams.ImageCenter = FVector2f(InCurrentState.ImageCenter.PrincipalPoint);
 	ShaderParams->BrownConradyUDDistortionParams.FocalLength = FVector2f(InCurrentState.FocalLengthInfo.FxFy);
+	ShaderParams->bIsUD = (GetClass() == UBrownConradyUDLensDistortionModelHandler::StaticClass());
 	
 	// Brown-Conrady U-D model requires exactly 8 parameters (K1, K2, K3, K4, K5, K6, P1, P2)
 	if (InCurrentState.DistortionInfo.Parameters.Num() == 8)

@@ -24,8 +24,10 @@ float P2;
 
 float2 SphericalDistort(float2 InputUV)
 {
-	float x_prime = (InputUV.x - ImageCenter.x) / FocalLength.x;
-	float y_prime = (InputUV.y - ImageCenter.y) / FocalLength.y;
+	// @todo Distortion offset to replace the 0.5 below
+
+	float x_prime = (InputUV.x - 0.5) / FocalLength.x;
+	float y_prime = (InputUV.y - 0.5) / FocalLength.y;
 
 	float x_prime2 = x_prime * x_prime;
 	float y_prime2 = y_prime * y_prime;

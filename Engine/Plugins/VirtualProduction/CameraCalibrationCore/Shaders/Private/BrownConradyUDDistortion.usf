@@ -13,6 +13,7 @@ float2 ThreadIdToUV;
 float InverseOverscan;
 float CameraOverscan;
 RWTexture2D<float2> OutDistortionMap;
+int bIsUD;
 
 // Brown-Conrady U-D distortion parameters (polynomial division model)
 float2 FocalLength;
@@ -28,8 +29,13 @@ float P2;
 
 float2 BrownConradyUDDistort(float2 InputUV)
 {
-	float x_prime = (InputUV.x - ImageCenter.x) / FocalLength.x;
-	float y_prime = (InputUV.y - ImageCenter.y) / FocalLength.y;
+	// @todo Distortion offset parameter to replace the 0.5 at the beginning and at the end.
+
+	float input_offset_x = bIsUD ? 0.5 : ImageCenter.x;
+	float input_offset_y = bIsUD ? 0.5 : ImageCenter.y;
+	
+	float x_prime = (InputUV.x - input_offset_x) / FocalLength.x;
+	float y_prime = (InputUV.y - input_offset_y) / FocalLength.y;
 
 	float x_prime2 = x_prime * x_prime;
 	float y_prime2 = y_prime * y_prime;
@@ -51,8 +57,11 @@ float2 BrownConradyUDDistort(float2 InputUV)
 	float x_double_prime = (x_prime * dr) + dtx;
 	float y_double_prime = (y_prime * dr) + dty;
 
-	float x_undistort = (FocalLength.x * x_double_prime) + ImageCenter.x;
-	float y_undistort = (FocalLength.y * y_double_prime) + ImageCenter.y;
+	float output_offset_x = bIsUD ? ImageCenter.x : 0.5;
+	float output_offset_y = bIsUD ? ImageCenter.y : 0.5;
+
+	float x_undistort = (FocalLength.x * x_double_prime) + output_offset_x;
+	float y_undistort = (FocalLength.y * y_double_prime) + output_offset_y;
 
 	float2 result;
 	result.x = x_undistort;

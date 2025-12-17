@@ -129,11 +129,11 @@ namespace LiveLinkOpenTrackIOConversions
 			{
 				// Cx Cy
 				{
-					// OpenTrackIO DistortionOffset is in mm, Unreal PrincipalPoint is normalized 0..1, centered at 0.5.
-					// We normalize DistortionOffset in mm by the filmback dimensions that are also in mm.
+					// OpenTrackIO ProjectionOffset is in mm, Unreal PrincipalPoint is normalized 0..1, centered at 0.5.
+					// We normalize ProjectionOffset in mm by the filmback dimensions that are also in mm.
 
-					OutUnrealLensData.PrincipalPoint.X = 0.5 + InLensData->DistortionOffset.X / Width_mm;
-					OutUnrealLensData.PrincipalPoint.Y = 0.5 + InLensData->DistortionOffset.Y / Height_mm;
+					OutUnrealLensData.PrincipalPoint.X = 0.5 + InLensData->ProjectionOffset.X / Width_mm;
+					OutUnrealLensData.PrincipalPoint.Y = 0.5 + InLensData->ProjectionOffset.Y / Height_mm;
 				}
 
 				// FxFy

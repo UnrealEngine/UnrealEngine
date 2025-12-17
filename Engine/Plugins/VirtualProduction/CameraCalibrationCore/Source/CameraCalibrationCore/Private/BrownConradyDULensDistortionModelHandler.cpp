@@ -30,28 +30,27 @@ FVector2D UBrownConradyDULensDistortionModelHandler::ComputeUndistortedUV(const 
 
 void UBrownConradyDULensDistortionModelHandler::InitDistortionMaterials()
 {
-	// Initialize materials using the parent class since DU uses the same materials as UD
+	// Initialize materials
 	if (DistortionPostProcessMID == nullptr)
 	{
-		UMaterialInterface* DistortionMaterialParent = GetDefault<UCameraCalibrationSettings>()->GetDefaultDistortionMaterial(UBrownConradyUDLensDistortionModelHandler::StaticClass());
+		UMaterialInterface* DistortionMaterialParent = GetDefault<UCameraCalibrationSettings>()->GetDefaultDistortionMaterial(UBrownConradyDULensDistortionModelHandler::StaticClass());
 		DistortionPostProcessMID = UMaterialInstanceDynamic::Create(DistortionMaterialParent, this);
 	}
 
 	if (UndistortionDisplacementMapMID == nullptr)
 	{
-		UMaterialInterface* MaterialParent = GetDefault<UCameraCalibrationSettings>()->GetDefaultUndistortionDisplacementMaterial(UBrownConradyUDLensDistortionModelHandler::StaticClass());
+		UMaterialInterface* MaterialParent = GetDefault<UCameraCalibrationSettings>()->GetDefaultUndistortionDisplacementMaterial(UBrownConradyDULensDistortionModelHandler::StaticClass());
 		UndistortionDisplacementMapMID = UMaterialInstanceDynamic::Create(MaterialParent, this);
 	}
 
 	if (DistortionDisplacementMapMID == nullptr)
 	{
-		UMaterialInterface* MaterialParent = GetDefault<UCameraCalibrationSettings>()->GetDefaultDistortionDisplacementMaterial(UBrownConradyUDLensDistortionModelHandler::StaticClass());
+		UMaterialInterface* MaterialParent = GetDefault<UCameraCalibrationSettings>()->GetDefaultDistortionDisplacementMaterial(UBrownConradyDULensDistortionModelHandler::StaticClass());
 		DistortionDisplacementMapMID = UMaterialInstanceDynamic::Create(MaterialParent, this);
 	}
 
-	// For DU model, swap the texture assignments since our direction is reversed
-	DistortionPostProcessMID->SetTextureParameterValue("UndistortionDisplacementMap", DistortionDisplacementMapRT);
-	DistortionPostProcessMID->SetTextureParameterValue("DistortionDisplacementMap", UndistortionDisplacementMapRT);
+	DistortionPostProcessMID->SetTextureParameterValue("UndistortionDisplacementMap", UndistortionDisplacementMapRT);
+	DistortionPostProcessMID->SetTextureParameterValue("DistortionDisplacementMap", DistortionDisplacementMapRT);
 
 	SetDistortionState(CurrentState);
 }
