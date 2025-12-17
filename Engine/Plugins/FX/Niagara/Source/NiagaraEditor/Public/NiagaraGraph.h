@@ -280,10 +280,10 @@ public:
 	NIAGARAEDITOR_API bool GetPropertyMetadata(FName PropertyName, FString& OutValue) const;
 
 	/** Signal to listeners that the graph has changed */
-	void NotifyGraphNeedsRecompile();
+	NIAGARAEDITOR_API void NotifyGraphNeedsRecompile();
 		
 	/** Notifies the graph that a contained data interface has changed. */
-	void NotifyGraphDataInterfaceChanged();
+	NIAGARAEDITOR_API void NotifyGraphDataInterfaceChanged();
 
 	/** Get all referenced graphs in this specified graph, including this graph. */
 	void GetAllReferencedGraphs(TArray<const UNiagaraGraph*>& Graphs) const;
@@ -295,7 +295,7 @@ public:
 	bool IsOtherSynchronized(const FGuid& InChangeId) const;
 
 	/** Identify that this graph has undergone changes that will require synchronization with a compiled script.*/
-	void MarkGraphRequiresSynchronization(FString Reason);
+	NIAGARAEDITOR_API void MarkGraphRequiresSynchronization(FString Reason);
 
 	/** A change was made to the graph that external parties should take note of. The ChangeID will be updated.*/
 	virtual void NotifyGraphChanged() override;

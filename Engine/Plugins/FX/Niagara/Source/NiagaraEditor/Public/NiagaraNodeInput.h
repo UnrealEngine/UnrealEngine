@@ -110,8 +110,8 @@ public:
 	bool IsDataInterface() const;
 	bool IsObjectAsset() const;
 
-	UNiagaraDataInterface* GetDataInterface() const;
-	void SetDataInterface(UNiagaraDataInterface* InDataInterface);
+	NIAGARAEDITOR_API UNiagaraDataInterface* GetDataInterface() const;
+	NIAGARAEDITOR_API void SetDataInterface(UNiagaraDataInterface* InDataInterface);
 	
 	TObjectPtr<UObject> GetObjectAsset() const;
 	void SetObjectAsset(TObjectPtr<UObject> Object);
