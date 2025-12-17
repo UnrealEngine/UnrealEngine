@@ -6,6 +6,8 @@
 #include "Containers/Utf8String.h"
 #include "Templates/SharedPointer.h"
 
+#include <type_traits>
+
 namespace Verse
 {
 class FNativeString;
@@ -142,8 +144,8 @@ public:
 
 	template <
 		typename CharRangeType,
-		typename CharRangeElementType = TElementType_T<CharRangeType>
-			UE_REQUIRES(TIsContiguousContainer<CharRangeType>::Value&& TIsCharType_V<CharRangeElementType>)>
+		typename CharRangeElementType = TElementType_T<CharRangeType>>
+		requires(!std::is_same_v<std::decay_t<CharRangeType>, FNativeString> && TIsContiguousContainer<CharRangeType>::Value && TIsCharType_V<CharRangeElementType>)
 	UE_FORCEINLINE_HINT explicit FNativeString(CharRangeType&& Range)
 		: Payload(FUtf8String(Forward<CharRangeType>(Range)))
 	{
@@ -151,8 +153,8 @@ public:
 
 	template <
 		typename CharRangeType,
-		typename CharRangeElementType = TElementType_T<CharRangeType>
-			UE_REQUIRES(TIsContiguousContainer<CharRangeType>::Value&& std::is_same_v<ElementType, CharRangeElementType>)>
+		typename CharRangeElementType = TElementType_T<CharRangeType>>
+		requires(!std::is_same_v<std::decay_t<CharRangeType>, FNativeString> && TIsContiguousContainer<CharRangeType>::Value && TIsCharType_V<CharRangeElementType>)
 	inline FNativeString& operator=(CharRangeType&& Range)
 	{
 		Payload = FUtf8String(Forward<CharRangeType>(Range));
