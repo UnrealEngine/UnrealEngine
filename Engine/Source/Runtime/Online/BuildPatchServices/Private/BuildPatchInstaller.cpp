@@ -880,6 +880,11 @@ namespace BuildPatchServices
 					CorruptFiles.Empty();
 					bProcessSuccess = bInstallSuccess && RunVerification(CorruptFiles);
 
+					// Set if we can retry
+					--InstallRetries;
+					bCanRetry = InstallRetries > 0 && !InstallerError->IsCancelled() && InstallerError->CanRetry();
+					const bool bWillRetry = !bProcessSuccess && bCanRetry;
+
 					// Clean staging if INSTALL success, we still do cleanup if we failed at the verify stage.
 					if (bInstallSuccess && 
 						!Configuration.bInstallToMemory)
@@ -894,16 +899,14 @@ namespace BuildPatchServices
 						{
 							UE_LOG(LogBuildPatchServices, Log, TEXT("Deleting staging area."));
 							IFileManager::Get().DeleteDirectory(*Configuration.StagingDirectory, false, true);
-							CleanupEmptyDirectories(Configuration.InstallDirectory);
+							if (!bWillRetry)
+							{
+								CleanupEmptyDirectories(Configuration.InstallDirectory);
+							}
 						}
 						CleanUpTimer.Stop();
 					}
 					BuildProgress.SetStateProgress(EBuildPatchState::CleanUp, 1.0f);
-
-					// Set if we can retry
-					--InstallRetries;
-					bCanRetry = InstallRetries > 0 && !InstallerError->IsCancelled() && InstallerError->CanRetry();
-					const bool bWillRetry = !bProcessSuccess && bCanRetry;
 
 					// If successful or we will retry, remove the moved files marker
 					if (!Configuration.bInstallToMemory)
