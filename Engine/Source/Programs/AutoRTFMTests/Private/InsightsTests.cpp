@@ -4,6 +4,8 @@
 #include "AutoRTFM/Testing.h"
 #include "Catch2Includes.h"
 #include "CoreTypes.h"
+#include "ProfilingDebugging/CallstackTrace.h"
+#include "ProfilingDebugging/CallstackTracePrivate.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Trace/Trace.h"
 #include "Trace/Trace.inl"
@@ -536,4 +538,16 @@ TEST_CASE("Insights")
 		});
 	}
 #endif
+
+	SECTION("CallstackTrace")
+	{
+		AutoRTFMInsightsDeferer Callstack(CallstackChannel);
+		REQUIRE(UE_TRACE_CHANNELEXPR_IS_ENABLED(CallstackChannel));
+
+		const int OutwithTransactionId = CallstackTrace_GetCurrentId();
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(OutwithTransactionId != CallstackTrace_GetCurrentId());
+		});
+	}
 }

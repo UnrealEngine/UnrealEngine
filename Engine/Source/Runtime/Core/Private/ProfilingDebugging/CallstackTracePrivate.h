@@ -31,7 +31,7 @@
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
-UE_TRACE_CHANNEL_EXTERN(CallstackChannel)
+UE_TRACE_CHANNEL_EXTERN(CallstackChannel, CORE_API)
 
 UE_TRACE_EVENT_BEGIN_EXTERN(Memory, CallstackSpec, NoSync)
 	UE_TRACE_EVENT_FIELD(uint32, CallstackId)

@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
+
+#include "AutoRTFM/Defines.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformTLS.h"
 #include "Containers/ArrayView.h"
@@ -50,7 +52,7 @@ bool CallstackTrace_FilterModule(FStringView ModuleName);
  * can be used in trace events and be resolved in analysis.
  * @return Unique id identifying the current callstack.
  */
-CORE_API uint32 CallstackTrace_GetCurrentId();
+AUTORTFM_OPEN CORE_API uint32 CallstackTrace_GetCurrentId();
 
  /**
   * Callstack Trace Scoped Macro to avoid resolving the full callstack
@@ -76,7 +78,7 @@ inline void* CallstackTrace_GetFallbackPlatformReturnAddressData()
 /**
 * @return Needs full callstack resolve
 */
-inline bool  CallstackTrace_ResolveFullCallStack()
+inline bool CallstackTrace_ResolveFullCallStack()
 {
 	return CallstackTrace_GetFallbackPlatformReturnAddressData() == nullptr;
 }
@@ -108,7 +110,7 @@ public:
 
 inline void CallstackTrace_Create(class FMalloc* Malloc) {}
 inline void CallstackTrace_Initialize() {}
-inline uint32 CallstackTrace_GetCurrentId() { return 0; }
+AUTORTFM_OPEN inline uint32 CallstackTrace_GetCurrentId() { return 0; }
 inline void* CallstackTrace_GetCurrentReturnAddressData() { return nullptr; }
 inline void* CallstackTrace_GetFallbackPlatformReturnAddressData() { return nullptr; }
 inline bool  CallstackTrace_ResolveFullCallStack() { return true; }
