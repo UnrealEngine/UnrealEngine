@@ -59,6 +59,8 @@ FCaptureManagerPanelController::FCaptureManagerPanelController(FPrivateToken InP
 	Subsystem->OnDeviceAdded().AddRaw(this, &FCaptureManagerPanelController::OnDeviceAdded);
 	Subsystem->OnDeviceRemoved().AddRaw(this, &FCaptureManagerPanelController::OnDeviceRemoved);
 
+	UpdateTakeListManager = FUpdateTakeListManager::Create();
+
 	UnrealEndpointManager->Start();
 }
 
@@ -70,6 +72,8 @@ FCaptureManagerPanelController::~FCaptureManagerPanelController()
 	IngestJobProcessorWidget->OnJobsRemoved().Unbind();
 	IngestJobProcessorWidget->OnProcessingStateChanged().Unbind();
 	IngestJobProcessorWidget->OnSelectionChanged().Unbind();
+
+	UpdateTakeListManager = nullptr;
 
 	UnrealEndpointManager->Stop();
 }
@@ -190,6 +194,11 @@ TArray<TObjectPtr<ULiveLinkDevice>> FCaptureManagerPanelController::GetCaptureDe
 	}
 
 	return CaptureDevices;
+}
+
+TSharedRef<FUpdateTakeListManager> FCaptureManagerPanelController::GetUpdateTakeListManager() const
+{
+	return UpdateTakeListManager.ToSharedRef();
 }
 
 void FCaptureManagerPanelController::OnDeviceAdded(FGuid InDeviceId, ULiveLinkDevice* InDevice)

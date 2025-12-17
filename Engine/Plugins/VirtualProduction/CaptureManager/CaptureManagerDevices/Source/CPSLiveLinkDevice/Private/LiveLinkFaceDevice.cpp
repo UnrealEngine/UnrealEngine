@@ -76,7 +76,7 @@ FString ULiveLinkFaceDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeI
 	return FString();
 }
 
-void ULiveLinkFaceDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
+void ULiveLinkFaceDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
 	using namespace UE::CaptureManager;
 

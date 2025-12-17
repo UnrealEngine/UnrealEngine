@@ -170,58 +170,51 @@ int32 UStereoVideoIngestDevice::FTakeWithComponents::CountComponents(UStereoVide
 	return Count;
 }
 
-void UStereoVideoIngestDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
+void UStereoVideoIngestDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
-	auto Task = [WeakThis = TWeakObjectPtr<UStereoVideoIngestDevice>(this), Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]()
+	RemoveAllTakes();
+
+	FString StoragePath = GetSettings()->TakeDirectory.Path;
+
+	TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents> TakesWithComponentsCandidates = DiscoverTakes(StoragePath);
+
+	TArray<FString> SlateNames;
+	TakesWithComponentsCandidates.GetKeys(SlateNames);
+
+	for (const FString& SlateName : SlateNames)
+	{
+		if (IsUpdateTakeListAbortRequested())
 		{
-			TStrongObjectPtr<UStereoVideoIngestDevice> This = WeakThis.Pin();
+			ExecuteUpdateTakeListCallback(InCallback, TArray<int32>());
+			return;
+		}
 
-			if (!This.IsValid())
-			{
-				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to update take list, the device has been destroyed"));
-				return;
-			}
+		FTakeWithComponents& TakeWithComponents = TakesWithComponentsCandidates[SlateName];
 
-			This->RemoveAllTakes();
+		bool TakeAsExpected = ((TakeWithComponents.CountComponents(ETakeComponentType::VIDEO) == UE::StereoVideoLiveLinkDevice::Private::MaximumVideoFilesCountPerTake && TakeWithComponents.CountComponents(ETakeComponentType::IMAGE_SEQUENCE) == 0) ||
+							   (TakeWithComponents.CountComponents(ETakeComponentType::VIDEO) == 0 && TakeWithComponents.CountComponents(ETakeComponentType::IMAGE_SEQUENCE) == UE::StereoVideoLiveLinkDevice::Private::MaximumVideoFilesCountPerTake)) &&
+			TakeWithComponents.CountComponents(ETakeComponentType::AUDIO) <= UE::StereoVideoLiveLinkDevice::Private::MaximumAudioFilesCountPerTake;
 
-			FString StoragePath = This->GetSettings()->TakeDirectory.Path;
+		if (!TakeAsExpected)
+		{
+			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Invalid take at '%s'. Take should have exactly two video files or two image sequences. Optionally, one audio file."), *TakeWithComponents.TakePath);
+			continue;
+		}
 
-			TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents> TakesWithComponentsCandidates = This->DiscoverTakes(StoragePath);
+		TOptional<FTakeMetadata> TakeInfoResult = CreateTakeMetadata(TakeWithComponents);
 
-			TArray<FString> SlateNames;
-			TakesWithComponentsCandidates.GetKeys(SlateNames);
+		if (TakeInfoResult.IsSet())
+		{
+			FTakeMetadata TakeMetadata = TakeInfoResult.GetValue();
 
-			for (const FString& SlateName : SlateNames)
-			{
-				FTakeWithComponents& TakeWithComponents = TakesWithComponentsCandidates[SlateName];
+			int32 TakeId = AddTake(MoveTemp(TakeMetadata));
+			FullTakePaths.Add(TakeId, TakeWithComponents.TakePath);
 
-				bool TakeAsExpected = ((TakeWithComponents.CountComponents(ETakeComponentType::VIDEO) == UE::StereoVideoLiveLinkDevice::Private::MaximumVideoFilesCountPerTake && TakeWithComponents.CountComponents(ETakeComponentType::IMAGE_SEQUENCE) == 0) ||
-					(TakeWithComponents.CountComponents(ETakeComponentType::VIDEO) == 0 && TakeWithComponents.CountComponents(ETakeComponentType::IMAGE_SEQUENCE) == UE::StereoVideoLiveLinkDevice::Private::MaximumVideoFilesCountPerTake)) &&
-					TakeWithComponents.CountComponents(ETakeComponentType::AUDIO) <= UE::StereoVideoLiveLinkDevice::Private::MaximumAudioFilesCountPerTake;
+			PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
+		}
+	}
 
-				if (!TakeAsExpected)
-				{
-					UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Invalid take at '%s'. Take should have exactly two video files or two image sequences. Optionally, one audio file."), *TakeWithComponents.TakePath);
-					continue;
-				}
-
-				TOptional<FTakeMetadata> TakeInfoResult = This->CreateTakeMetadata(TakeWithComponents);
-
-				if (TakeInfoResult.IsSet())
-				{
-					FTakeMetadata TakeMetadata = TakeInfoResult.GetValue();
-
-					int32 TakeId = This->AddTake(MoveTemp(TakeMetadata));
-					This->FullTakePaths.Add(TakeId, TakeWithComponents.TakePath);
-
-					This->PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
-				}
-			}
-
-			This->ExecuteUpdateTakeListCallback(Callback.Get(), Execute_GetTakeIdentifiers(This.Get()));
-		};
-
-	UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
+	ExecuteUpdateTakeListCallback(InCallback, Execute_GetTakeIdentifiers(this));
 }
 
 TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents> UStereoVideoIngestDevice::DiscoverTakes(FString StoragePath)
@@ -232,6 +225,11 @@ TMap<FString, UStereoVideoIngestDevice::FTakeWithComponents> UStereoVideoIngestD
 
 	const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InPath, bool bInIsDirectory)
 		{
+			if (IsUpdateTakeListAbortRequested())
+			{
+				return false;
+			}
+
 			if (bInIsDirectory)
 			{
 				if (++DirectoriesInterrogatedCount > UE::StereoVideoLiveLinkDevice::Private::DirectoriesCountToIterateForTakesSearch)

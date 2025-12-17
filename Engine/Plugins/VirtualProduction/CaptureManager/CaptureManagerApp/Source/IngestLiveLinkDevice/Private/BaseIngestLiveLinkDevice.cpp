@@ -430,6 +430,8 @@ void UBaseIngestLiveLinkDevice::OnDeviceAdded()
 
 void UBaseIngestLiveLinkDevice::OnDeviceRemoved()
 {
+	Execute_RequestAbortUpdateTakeList(this);
+
 	Impl->OnDeviceRemoved(Execute_GetTakeIdentifiers(this));
 
 	RemoveAllTakes();

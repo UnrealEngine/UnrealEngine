@@ -479,29 +479,35 @@ void FTakesView::Refresh()
 
 	if (SelectedItem.IsValid() && SelectedItem->Implements<ULiveLinkDeviceCapability_Ingest>())
 	{
-		RefreshSingleTake(SelectedItem.Get());
+		RefreshSingleDevice(SelectedItem.Get());
 	}
 	else
 	{
-		RefreshAllTakes();
+		RefreshAllDevices();
 	}
 }
 
-void FTakesView::RefreshSingleTake(TObjectPtr<ULiveLinkDevice> InDevice)
+void FTakesView::RefreshSingleDevice(TObjectPtr<ULiveLinkDevice> InDevice)
 {
 	ResetTakesCache(InDevice->GetDeviceId());
+
+	TSharedPtr<FCaptureManagerPanelController> Controller = PanelController.Pin();
+
+	if (!Controller)
+	{
+		return;
+	}
+
+	TakesTileView->UpdateTakeListStarted();
 
 	FIngestUpdateTakeListCallback Callback =
 		FIngestUpdateTakeListCallback::Type::CreateRaw(this, &FTakesView::UpdateTakeListCallback, InDevice->GetDeviceId());
 
-	UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback = NewObject<UIngestCapability_UpdateTakeListCallback>();
-	UpdateTakeListCallback->Callback = MoveTemp(Callback);
-
-	TakesTileView->UpdateTakeListStarted();
-	ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(InDevice, UpdateTakeListCallback);
+	TSharedRef<FUpdateTakeListManager> UpdateTakeListManager = Controller->GetUpdateTakeListManager();
+	UpdateTakeListManager->UpdateTakeListForDevice(InDevice->GetDeviceId(), MoveTemp(Callback));
 }
 
-void FTakesView::RefreshAllTakes()
+void FTakesView::RefreshAllDevices()
 {
 	TSharedPtr<FCaptureManagerPanelController> Controller = PanelController.Pin();
 
@@ -512,7 +518,7 @@ void FTakesView::RefreshAllTakes()
 
 	for (const TObjectPtr<ULiveLinkDevice>& Device : Controller->GetCaptureDevices())
 	{
-		RefreshSingleTake(Device);
+		RefreshSingleDevice(Device);
 	}
 }
 
@@ -645,17 +651,7 @@ void FTakesView::CaptureDeviceStarted(FGuid InCaptureDeviceId)
 				return;
 			}
 
-			ResetTakesCache(InCaptureDeviceId);
-
-			FIngestUpdateTakeListCallback Callback = 
-				FIngestUpdateTakeListCallback::Type::CreateRaw(this, &FTakesView::UpdateTakeListCallback, InCaptureDeviceId);
-
-			UIngestCapability_UpdateTakeListCallback* UpdateTakeListCallback = NewObject<UIngestCapability_UpdateTakeListCallback>();
-			UpdateTakeListCallback->Callback = MoveTemp(Callback);
-
-			TakesTileView->UpdateTakeListStarted();
-
-			ILiveLinkDeviceCapability_Ingest::Execute_UpdateTakeList(Device, UpdateTakeListCallback);
+			RefreshSingleDevice(Device);
 		});
 }
 

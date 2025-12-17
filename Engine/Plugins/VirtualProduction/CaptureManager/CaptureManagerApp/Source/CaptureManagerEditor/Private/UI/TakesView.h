@@ -104,8 +104,8 @@ private:
 	EImageRotation ConvertOrientation(TOptional<FTakeMetadata::FVideo::EOrientation> InOrientation) const;
 	void AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettings& InJobPreset);
 	void Refresh();
-	void RefreshSingleTake(TObjectPtr<ULiveLinkDevice> InDevice);
-	void RefreshAllTakes();
+	void RefreshSingleDevice(TObjectPtr<ULiveLinkDevice> InDevice);
+	void RefreshAllDevices();
 	void UpdateTakeListCallback(TArray<UE::CaptureManager::FTakeId> InTakeIds, FGuid InCaptureDeviceId);
 	void ResetTakesCache(FGuid InCaptureDeviceId);
 

@@ -110,62 +110,60 @@ void UTakeArchiveIngestDevice::RunConvertAndUploadTake(const UIngestCapability_P
 	UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
 }
 
-void UTakeArchiveIngestDevice::UpdateTakeList_Implementation(UIngestCapability_UpdateTakeListCallback* InCallback)
+void UTakeArchiveIngestDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
-	auto Task = [WeakThis = TWeakObjectPtr<UTakeArchiveIngestDevice>(this), Callback = TStrongObjectPtr<UIngestCapability_UpdateTakeListCallback>(InCallback)]()
-		{
-			TStrongObjectPtr<UTakeArchiveIngestDevice> This = WeakThis.Pin();
+	RemoveAllTakes();
 
-			if (!This.IsValid())
+	FString StoragePath = GetSettings()->TakeDirectory.Path;
+
+	TArray<FString> TakeMetadataFiles;
+	const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
+		{
+			if (IsUpdateTakeListAbortRequested())
 			{
-				UE_LOG(LogTakeArchiveIngestDevice, Warning, TEXT("Failed to update take list, the device has been destroyed"));
-				return;
+				return false;
 			}
 
-			This->RemoveAllTakes();
-
-			FString StoragePath = This->GetSettings()->TakeDirectory.Path;
-
-			TArray<FString> TakeMetadataFiles;
-			const bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*StoragePath, [&](const TCHAR* InFileNameOrDirectory, bool bInIsDirectory)
-				{
-					if (!bInIsDirectory)
-					{
-						const FString CurrentFileName = FPaths::GetCleanFilename(InFileNameOrDirectory);
-						if (CurrentFileName == TEXT("take.json"))
-						{
-							TakeMetadataFiles.Add(InFileNameOrDirectory);
-						}
-						else if (FPaths::GetExtension(CurrentFileName) == FTakeMetadata::FileExtension)
-						{
-							TakeMetadataFiles.Add(InFileNameOrDirectory);
-						}
-					}
-
-					return true;
-				});
-
-			for (const FString& CurrentTakeFile : TakeMetadataFiles)
+			if (!bInIsDirectory)
 			{
-				TOptional<FTakeMetadata> TakeInfoResult = ReadTake(CurrentTakeFile);
-
-				if (TakeInfoResult.IsSet())
+				const FString CurrentFileName = FPaths::GetCleanFilename(InFileNameOrDirectory);
+				if (CurrentFileName == TEXT("take.json"))
 				{
-					int32 TakeId = This->AddTake(TakeInfoResult.GetValue());
-					FString CurrentDirectory = FPaths::GetPath(CurrentTakeFile);
-
-					FString TakePath = CurrentDirectory.Right(CurrentDirectory.Len() - StoragePath.Len());
-					FPaths::NormalizeDirectoryName(TakePath); // Removes trailing slash
-					This->RelativeTakePaths.Add(TakeId, MoveTemp(TakePath));
-
-					This->PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
+					TakeMetadataFiles.Add(InFileNameOrDirectory);
+				}
+				else if (FPaths::GetExtension(CurrentFileName) == FTakeMetadata::FileExtension)
+				{
+					TakeMetadataFiles.Add(InFileNameOrDirectory);
 				}
 			}
 
-			This->ExecuteUpdateTakeListCallback(Callback.Get(), Execute_GetTakeIdentifiers(This.Get()));
-		};
+			return true;
+		});
 
-	UE::Tasks::Launch(UE_SOURCE_LOCATION, MoveTemp(Task), UE::Tasks::ETaskPriority::BackgroundNormal);
+	for (const FString& CurrentTakeFile : TakeMetadataFiles)
+	{
+		if (IsUpdateTakeListAbortRequested())
+		{
+			ExecuteUpdateTakeListCallback(InCallback, TArray<int32>());
+			return;
+		}
+
+		TOptional<FTakeMetadata> TakeInfoResult = ReadTake(CurrentTakeFile);
+
+		if (TakeInfoResult.IsSet())
+		{
+			int32 TakeId = AddTake(TakeInfoResult.GetValue());
+			FString CurrentDirectory = FPaths::GetPath(CurrentTakeFile);
+
+			FString TakePath = CurrentDirectory.Right(CurrentDirectory.Len() - StoragePath.Len());
+			FPaths::NormalizeDirectoryName(TakePath); // Removes trailing slash
+			RelativeTakePaths.Add(TakeId, MoveTemp(TakePath));
+
+			PublishEvent<FIngestCapability_TakeAddedEvent>(TakeId);
+		}
+	}
+
+	ExecuteUpdateTakeListCallback(InCallback, Execute_GetTakeIdentifiers(this));
 }
 
 ELiveLinkDeviceConnectionStatus UTakeArchiveIngestDevice::GetConnectionStatus_Implementation() const
