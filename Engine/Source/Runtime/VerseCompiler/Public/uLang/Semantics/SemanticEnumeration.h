@@ -76,6 +76,7 @@ public:
     virtual bool IsExplicitlyCastable() const override { return false; }
     virtual bool IsExplicitlyConcrete() const override { return false; }
     virtual bool CanBeCustomAccessorDataType() const override { return true; };
+    virtual bool CanBePredictsVarDataType() const override { return true; }
 
     // CNominalType interface.
     virtual const CDefinition* Definition() const override { return this; }
