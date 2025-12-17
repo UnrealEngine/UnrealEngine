@@ -12818,12 +12818,9 @@ private:
                  && _Context._Package->_EffectiveVerseVersion >= Verse::Version::LocalQualifiers)
         {
             MaybeAppendAttributesNotAllowedError(Identifier);
-            // This is a depressing test, need better condition for when (local:) is legal.
-            if (!_Context._Function 
-                && !_Context._ClassBlockClause 
-                // Needed for ValueWithCode<public>:int={(local:)Value:=1; (local:)Value+1}
-                && _Context._EnclosingDefinitions.Num() > 0 && _Context._EnclosingDefinitions[_Context._EnclosingDefinitions.Num() - 1]->GetKind() != CDefinition::EKind::Data
-                )
+            if (!_Context._Function
+                && !_Context._ClassBlockClause
+                && _Context._Scope->GetKind() != Cases<CScope::EKind::Function, CScope::EKind::ControlScope>)
             {
                 AppendGlitch(Identifier, EDiagnostic::ErrSemantic_InvalidQualifier, CUTF8String("You can only use (%s:) in a function.", _LocalName.AsCString()));
                 return ReplaceMapping(Identifier, TSRef<CExprError>::New());

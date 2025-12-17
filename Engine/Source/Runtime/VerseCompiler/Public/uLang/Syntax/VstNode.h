@@ -1704,6 +1704,13 @@ namespace Vst
                 && (GetChildren()[1]->GetTag<Op>() == Pointer);
         }
 
+        bool IsPreQMark() const
+        {
+            return (GetChildCount() == 2)
+                && (GetChildren()[0]->GetTag<Op>() == Option)
+                && (GetChildren()[1]->GetTag<Op>() == Expression);
+        }
+
         VERSECOMPILER_API
         TSRef<Clause> PrependQMark(const SLocus& Whence);
 
@@ -2083,6 +2090,17 @@ enum class EPrettyPrintBehaviour : uint32_t
     UseVerticalFormForEnumerations   = 1 << 3
 };
 ULANG_ENUM_BIT_FLAGS(EPrettyPrintBehaviour, inline);
+
+/**
+ * Appends the text code version of this syntax snippet as compilable source. 
+ * @param Source string to append to
+ * @see VstSnippetAsCodeSourceChain(), VstSnippetAsCodeSource(), VstAsCodeSourceAppend()
+ **/
+VERSECOMPILER_API void VstPrintAppend(const TSRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source);
+ULANG_FORCEINLINE CUTF8String PrintVst(const TSRef<Vst::Node>& VstNode)
+{
+    CUTF8StringBuilder Source; VstPrintAppend(VstNode, Source); return Source.MoveToString();
+}
 
 /**
  * Appends the text code version of this syntax snippet as closely as possible to how it

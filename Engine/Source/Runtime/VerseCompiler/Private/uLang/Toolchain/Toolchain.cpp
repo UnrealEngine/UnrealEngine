@@ -392,10 +392,6 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
 
     if (!BuildResults.HasFailure())
     {
-
-        // Restore to original value after this code, since the code might change it to point to a local variable.  
-        TGuardValue<uLang::TMap<uLang::CUTF8String, uLang::CUTF8String>*>(_PathToSource, _PathToSource);
-
         if (BuildContext._Params._bQualifyIdentifiers)
         {
             // Not nice, but we don't need more than semanic analysis for auto qualification.
@@ -418,17 +414,27 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                     const TArray<TSRef<Verse::Vst::Node>> FailedIdentification = QualifyAllAnalyzedIdentifiers(BuildContext._Params._bVerbose, PreQualifyProgramContext._Program, Child);
                     if (FailedIdentification.Num() != 0)
                     {
+#if 1                            
+                        BuildContext._Diagnostics->AppendGlitch(
+                        SGlitchResult(EDiagnostic::WarnSemantic_StricterErrorCheck,
+                            CUTF8String("Found %d not qualified identifiers", FailedIdentification.Num())),
+                            SGlitchLocus(FailedIdentification[0]));
+#else
+
                         for (TSRef<Verse::Vst::Node> VstNode : FailedIdentification)
                         {
                             Verse::Vst::CAtom* Atom = VstNode.As<Verse::Vst::CAtom>();
                             BuildContext._Diagnostics->AppendGlitch(
-                                SGlitchResult(EDiagnostic::ErrSemantic_Internal,
+                                SGlitchResult(EDiagnostic::WarnSemantic_StricterErrorCheck,
                                     CUTF8String("Not qualified: %s", Atom ? Atom->GetSourceCStr() : "(unknown source)")),
                                 SGlitchLocus(VstNode));
                         }
+#endif
                     }
                 }
                 // Create qualified source code
+                // Restore to original value since it might be set to local storage.  
+                TGuardValue<uLang::TMap<uLang::CUTF8String, uLang::CUTF8String>*> GuardPath(_PathToSource, _PathToSource);
                 uLang::TMap<uLang::CUTF8String, uLang::CUTF8String> PathToSource;
                 if (!_PathToSource)
                 {
@@ -440,38 +446,65 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                     {
                         for (const TSRef<Verse::Vst::Node>& Descendant : Child->GetChildren())
                         {
-                            if (Descendant->IsA<Verse::Vst::Snippet>())
-                            {
-                                const uLang::CUTF8String PrettyPrintedDescendant = Verse::PrettyPrintVst(Descendant);
-                                (*_PathToSource)[Descendant->As<Verse::Vst::Snippet>().GetSnippetPath()] = PrettyPrintedDescendant;
+                            const uLang::CUTF8String PrettyPrintedDescendant = Verse::PrintVst(Descendant);
 
-                                // Print qualified source code
-                                if (BuildContext._Params._bPrintQualifiedCode)
-                                {
-                                    if (Descendant->IsA<Verse::Vst::Snippet>())
-                                    {
-                                        ULANG_LOGF(Display,
-                                            "# Qualified snippet:\n# %s\n# pretty-printed as:\n%s\n\n",
-                                            Descendant->As<Verse::Vst::Snippet>().GetSnippetPath().AsCString(),
-                                            PrettyPrintedDescendant.AsCString());
-                                    }
-                                    else if (Descendant->IsA<Verse::Vst::Module>())
-                                    {
-                                        ULANG_LOGF(Display,
-                                            "# Qualified module: %s (%s : %s)\n# pretty-printed as:\n%s\n\n",
-                                            Descendant->As<Verse::Vst::Module>()._Name.AsCString(),
-                                            Descendant->As<Verse::Vst::Module>()._FilePath.AsCString(),
-                                            Descendant->As<Verse::Vst::Module>().GetSnippetPath().AsCString(),
-                                            PrettyPrintedDescendant.AsCString());
-                                    }
-                                    else
-                                    {
-                                        ULANG_LOGF(Error,
-                                            "Unexpected node type in VST package generated: %s, expected a "
-                                            "snippet/module instead.",
-                                            Descendant->GetElementName());
-                                    }
+                            CUTF8StringView Path = Descendant->IsA<Verse::Vst::Snippet>()
+                                ? Descendant->As<Verse::Vst::Snippet>().GetSnippetPath().ToStringView()
+                                : Descendant->IsA<Verse::Vst::Module>()
+                                ? Descendant->As<Verse::Vst::Module>()._FilePath.ToStringView()
+                                : CUTF8StringView("");
+
+                            // Print qualified source code
+                            if (BuildContext._Params._bPrintQualifiedCode)
+                            {
+                                // Print with line numbers, since it makes it much easier to find what went wrong.
+                                const char* str = PrettyPrintedDescendant.AsCString();
+                                CUTF8StringBuilder WithLineNumbers;
+                                int Line = 1;
+                                for (int Ix = 0; str[Ix]; ) {
+                                    int PrevIx = Ix;
+                                    while (str[Ix] && str[Ix] != '\n') { ++Ix; }
+                                    WithLineNumbers.Append(CUTF8String("%8d:", Line));
+                                    Line++;
+                                    WithLineNumbers.Append(CUTF8StringView(str + PrevIx, Ix - PrevIx));
+                                    WithLineNumbers.Append(str[Ix] == '\n' ? "\n" : "!!no eol!!\n");
+                                    if (str[Ix]) { ++Ix; }
                                 }
+
+                                if (Descendant->IsA<Verse::Vst::Snippet>())
+                                {
+                                    ULANG_LOGF(Display,
+                                        "# Qualified snippet:\n# %s\n# pretty-printed as:\n%s",
+                                        Descendant->As<Verse::Vst::Snippet>().GetSnippetPath().AsCString(),
+                                        WithLineNumbers.AsCString());
+                                }
+                                else if (Descendant->IsA<Verse::Vst::Module>())
+                                {
+                                    ULANG_LOGF(Display,
+                                        "# Qualified module: %s (%s : %s)\n# pretty-printed as:\n%s\n\n",
+                                        Descendant->As<Verse::Vst::Module>()._Name.AsCString(),
+                                        Descendant->As<Verse::Vst::Module>()._FilePath.AsCString(),
+                                        Descendant->As<Verse::Vst::Module>().GetSnippetPath().AsCString(),
+                                        WithLineNumbers.AsCString());
+                                }
+                                else
+                                {
+                                    ULANG_LOGF(Error,
+                                        "Unexpected node type in VST package generated: %s, expected a "
+                                        "snippet/module instead.",
+                                        Descendant->GetElementName());
+                                }
+                            }
+                            if (Path.IsFilled())
+                            {
+                                    (*_PathToSource)[Path] = PrettyPrintedDescendant;
+                            }
+                            else
+                            {
+                                ULANG_LOGF(Error,
+                                    "Unexpected node type in VST package generated: %s, expected a "
+                                    "module/(nippet instead.",
+                                    Descendant->GetElementName());
                             }
                         }
                     }

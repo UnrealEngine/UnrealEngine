@@ -121,6 +121,18 @@ struct SQualifierResult
         return {EStatus::Failed, {}};
     }
 
+    static SQualifierResult Local(bool bUseLocal)
+    {
+        if (bUseLocal)
+        {
+            return SQualifierResult::Qualified("local");
+        }
+        else
+        {
+            return SQualifierResult::NotRequired(); // It's required but uploaded version is to old for (local:)
+        }
+    }
+
     EStatus Status = EStatus::Failed;
     CUTF8String String;
 };
@@ -151,7 +163,7 @@ EContains ContainsExpr(const CExpressionBase* Argument, const CExprIdentifierUnr
         }
     } 
     // X:int
-    else if (auto Definition = AsNullable<CExprDefinition>(Argument))
+    else if (const CExprDefinition* Definition = AsNullable<CExprDefinition>(Argument))
     {
         if (Definition->GetName() == Expr->_Symbol)
         {
@@ -160,7 +172,7 @@ EContains ContainsExpr(const CExpressionBase* Argument, const CExprIdentifierUnr
         return ContainsExpr(Definition->Element(), Expr);
     } 
     // X(...):int
-    else if (auto Invocation = AsNullable<CExprInvocation>(Argument))
+    else if (const CExprInvocation* Invocation = AsNullable<CExprInvocation>(Argument))
     {
         if (Invocation->GetCallee().Get() == Expr)
         {
@@ -175,28 +187,75 @@ EContains ContainsExpr(const CExpressionBase* Argument, const CExprIdentifierUnr
     return EContains::No;
 }
 
-static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Identifier* VstIdentifier, const CSemanticProgram& Program)
+static SQualifierResult QualifierOf(bool bUseLocal, const CExpressionBase* Expr, Verse::Vst::Identifier* VstIdentifier, const CSemanticProgram& Program)
 {
-    static auto GetScopePath = [](const CScope& Scope)
-    {
-        CUTF8String Result = Scope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-        return Result;
-    };
-    auto GetQualifierPath = [Expr, VstIdentifier](const SQualifier& Qualifier) -> SQualifierResult
+    // If the LogicalScope is a function then this is a parametric class/interface definition.
+    // Need to look inside to find the "real" LogicalScope.
+    static auto FixIfParametric = [](const CLogicalScope& LogicalScope) -> const CLogicalScope&
+        {
+            if (LogicalScope.GetKind() == CScope::EKind::Function)
+            {
+                const CExpressionBase* FunctionExpressionBase = LogicalScope.ScopeAsDefinition()->GetAstNode();
+                const CExprFunctionDefinition* ExprFunctionDefinition = AsNullable<CExprFunctionDefinition>(FunctionExpressionBase);
+                const CExpressionBase* ValueExpr = ExprFunctionDefinition->Value().Get();
+                if (const CExprClassDefinition* Class = AsNullable<CExprClassDefinition>(ValueExpr))
+                {
+                    return Class->_Class;
+                }
+                else if (const CExprInterfaceDefinition* Interface = AsNullable<CExprInterfaceDefinition>(ValueExpr))
+                {
+                    return Interface->_Interface;
+                } 
+                else if (const CExprModuleDefinition* Module = AsNullable<CExprModuleDefinition>(ValueExpr)) // In case we start with parametric modules
+                {
+                    return *Module->_SemanticModule->GetModule();
+                }
+            }
+            return LogicalScope;
+        };
+
+    // Not enough to use the path of the scope, since this can be an overridden definition.
+    // Have to search the scope and fetch the path of the definition.
+    // This code branch should only execute for an unqualified single identifier.For multiple qualified identifiers,
+// it executes a different code branch.
+    static auto GetBaseOverriddenDefinitionScopePath = [](const CUTF8StringView& Name, const CLogicalScope& LogicalScope)
+        {
+            const CLogicalScope& EffectiveScope = FixIfParametric(LogicalScope);
+            for (const TSRef<CDefinition>& Definition : EffectiveScope.GetDefinitions())
+            {
+                if (Definition->AsNameStringView() == Name)
+                {
+                    const CDefinition& BaseDefinition = Definition->GetBaseOverriddenDefinition();
+                    return BaseDefinition._EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+                }
+            }
+            ULANG_UNREACHABLE(); // Don't expect to end up here 
+            // return LogicalScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+        };
+
+    static auto GetScopePath = [](const CLogicalScope& LogicalScope)
+        {
+            const CLogicalScope& EffectiveScope = FixIfParametric(LogicalScope);
+            return EffectiveScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+        };
+
+    auto GetBaseOverriddenDefinitionQualifierPath = [bUseLocal, Expr](const CUTF8StringView& Name, const SQualifier& Qualifier) -> SQualifierResult
     {
         switch (Qualifier._Type)
         {
         case SQualifier::EType::Local:
-            return SQualifierResult::Qualified("local");
+        {
+            return SQualifierResult::Local(bUseLocal);
+        }
         case SQualifier::EType::LogicalScope:
         {
-            return SQualifierResult::Qualified(GetScopePath(*Qualifier.GetLogicalScope()));
+            return SQualifierResult::Qualified(GetBaseOverriddenDefinitionScopePath(Name, *Qualifier.GetLogicalScope()));
         }
         case SQualifier::EType::NominalType:
             {
-                auto* Scope = Qualifier.GetNominalType()->Definition()->DefinitionAsLogicalScopeNullable();
+                const CLogicalScope* Scope = Qualifier.GetNominalType()->Definition()->DefinitionAsLogicalScopeNullable();
                 ULANG_ASSERT(Scope);
-                return SQualifierResult::Qualified(GetScopePath(*Scope));
+                return SQualifierResult::Qualified(GetBaseOverriddenDefinitionScopePath(Name, *Scope));
             }
         case SQualifier::EType::Unknown:
             return SQualifierResult::Failed();
@@ -204,6 +263,31 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
             ULANG_UNREACHABLE();
         };
     };
+
+    auto GetQualifierPath = [bUseLocal, Expr](const SQualifier& Qualifier) -> SQualifierResult
+        {
+            switch (Qualifier._Type)
+            {
+            case SQualifier::EType::Local:
+            {
+                return SQualifierResult::Local(bUseLocal);
+            }
+            case SQualifier::EType::LogicalScope:
+            {
+                return SQualifierResult::Qualified(GetScopePath(*Qualifier.GetLogicalScope()));
+            }
+            case SQualifier::EType::NominalType:
+            {
+                const CLogicalScope* Scope = Qualifier.GetNominalType()->Definition()->DefinitionAsLogicalScopeNullable();
+                ULANG_ASSERT(Scope);
+                return SQualifierResult::Qualified(GetScopePath(*Scope));
+            }
+            case SQualifier::EType::Unknown:
+                return SQualifierResult::Failed();
+            default:
+                ULANG_UNREACHABLE();
+            };
+        };
 
     auto GetDefinitionQualifier = [&](const CDefinition& Definition) -> SQualifierResult
     {
@@ -239,7 +323,7 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
     case EAstNodeType::Identifier_Function:
     {
         // TODO: should this be here, or in the implementation of "GetImplicitQualifier"?
-        auto Fun = AsNullable<CExprIdentifierFunction>(Expr);
+        const CExprIdentifierFunction* Fun = AsNullable<CExprIdentifierFunction>(Expr);
         if (Fun->_Function._ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::ExtensionMethod)
         {
             return SQualifierResult::NotRequired();
@@ -304,29 +388,26 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
         }
         for (const Verse::Vst::Node* It = VstIdentifier; It; It = It->GetParent())
         {
-            auto ItAst = It->GetMappedAstNode();
+            if (const Verse::Vst::PrePostCall* PrePostCall = It->AsNullable<Verse::Vst::PrePostCall>(); PrePostCall && PrePostCall->IsPreQMark())
+            {
+                // TODO: This is not true, but how to qualify named parameters is not resolved yet.
+                return SQualifierResult::NotRequired();
+            }
+
+            const CAstNode* ItAst = It->GetMappedAstNode();
             if (!ItAst)
             {
                 continue;
             }
             if (ItAst->GetNodeType() == EAstNodeType::Context_Package) 
             {
-                auto Package = static_cast<const CAstPackage*>(ItAst);
+                const CAstPackage* Package = static_cast<const CAstPackage*>(ItAst);
                 return  SQualifierResult::Qualified(*Package->_VersePath);
             }
-            auto ItExpr = ItAst->AsExpression();
+            const CExpressionBase* ItExpr = ItAst->AsExpression();
             if (AsNullable<CExprIdentifierUnresolved>(ItExpr))
             {
                 continue; // Still not enough information
-            }
-            if (auto MakeNamed = AsNullable<CExprMakeNamed>(ItExpr))
-            {
-                if (MakeNamed->GetNameIdentifier().Get() == Expr)
-                {
-                    // TODO: This is not true, but how to qualify named parameters is not resolved yet.
-                    return SQualifierResult::NotRequired();
-                }
-                continue;
             }
             if (AsNullable<CExprInvocation>(ItExpr))
             {
@@ -334,45 +415,43 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
             }
             if (AsNullable<CExprWhere>(ItExpr))
             {
-                return SQualifierResult::Qualified("local");
+                return SQualifierResult::Local(bUseLocal);
             }
-            if (auto Def = AsNullable<CExprDefinition>(ItExpr))
+            if (const CExprDefinition* Def = AsNullable<CExprDefinition>(ItExpr))
             {
                 if (Def->ValueDomain())
                 {
                     continue;
                 }
                 ULANG_ASSERT(Def->Value());
-                if (auto Module = AsNullable<CExprModuleDefinition>(Def->Value()))
+                if (const CExprModuleDefinition* Module = AsNullable<CExprModuleDefinition>(Def->Value()))
                 {
                     return GetDefinitionQualifier(*Module->_SemanticModule->GetModule());
                 }
-                else if (auto Class = AsNullable<CExprClassDefinition>(Def->Value()))
+                else if (const CExprClassDefinition* Class = AsNullable<CExprClassDefinition>(Def->Value()))
                 {
                     return GetDefinitionQualifier(*Class->_Class._Definition);
                 }
-                else if (auto Interface = AsNullable<CExprInterfaceDefinition>(Def->Value()))
+                else if (const CExprInterfaceDefinition* Interface = AsNullable<CExprInterfaceDefinition>(Def->Value()))
                 {
                     return GetDefinitionQualifier(Interface->_Interface);
                 }
-                else if (auto Enum = AsNullable<CExprEnumDefinition>(Def->Value()))
+                else if (const CExprEnumDefinition* Enum = AsNullable<CExprEnumDefinition>(Def->Value()))
                 {
                     return GetDefinitionQualifier(Enum->_Enum);
                 }
-                else if (auto Scoped = AsNullable<CExprScopedAccessLevelDefinition>(Def->Value()))
+                else if (const CExprScopedAccessLevelDefinition* Scoped = AsNullable<CExprScopedAccessLevelDefinition>(Def->Value()))
                 {
                     return GetDefinitionQualifier(*Scoped->_AccessLevelDefinition);
                 }
 
                 return SQualifierResult::Failed();
             }
-
-            if (auto ClassDef = AsNullable<CExprClassDefinition>(ItExpr))
+            if (const CExprClassDefinition* ClassDef = AsNullable<CExprClassDefinition>(ItExpr))
             {
-                return  GetQualifierPath(ClassDef->_Class.AsQualifier());
+                return GetBaseOverriddenDefinitionQualifierPath(VstIdentifier->GetSourceText(), ClassDef->_Class.AsQualifier());
             }
-
-            if (auto DataDef = AsNullable<CExprDataDefinition>(ItExpr))
+            if (const CExprDataDefinition* DataDef = AsNullable<CExprDataDefinition>(ItExpr))
             {
                 if (DataDef->Element() == Expr)
                 {
@@ -383,7 +462,7 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
                     }
                     return GetDefinitionQualifier(*DataDef->_DataMember);
                 }
-                else if (auto Var = AsNullable<CExprVar>(DataDef->Element()))
+                else if (const CExprVar* Var = AsNullable<CExprVar>(DataDef->Element()))
                 {
                     if (Var->Operand() == Expr)
                     {
@@ -393,9 +472,9 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
                 return SQualifierResult::Failed();
             }
 
-            if (auto FuncDef = AsNullable<CExprFunctionDefinition>(ItExpr))
+            if (const CExprFunctionDefinition* FuncDef = AsNullable<CExprFunctionDefinition>(ItExpr))
             {
-                auto Invocation = AsNullable<CExprInvocation>(FuncDef->Element());
+                const CExprInvocation* Invocation = AsNullable<CExprInvocation>(FuncDef->Element());
                 if (!Invocation)
                 {
                     return SQualifierResult::Failed();
@@ -408,7 +487,7 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
                 {
                     switch (Contains)
                     {
-                    case EContains::Local: return SQualifierResult::Qualified("local");
+                    case EContains::Local: return SQualifierResult::Local(bUseLocal);
                     case EContains::Path: return SQualifierResult::Failed();// Need to implement for qualified named parameters
                     case EContains::NotYet: return SQualifierResult::NotRequired();
                     case EContains::No: return SQualifierResult::Failed();
@@ -416,12 +495,11 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
                 }
                 return SQualifierResult::Failed();
             }
-
-            if (auto ModuleDef = AsNullable<CExprModuleDefinition>(ItExpr))
+            if (const CExprModuleDefinition* ModuleDef = AsNullable<CExprModuleDefinition>(ItExpr))
             {
-                return GetQualifierPath(ModuleDef->_SemanticModule->GetModule()->AsQualifier());
+                return GetBaseOverriddenDefinitionQualifierPath(VstIdentifier->GetSourceText(), ModuleDef->_SemanticModule->GetModule()->AsQualifier());
             }
-            if (auto TypeAliasDef = AsNullable<CExprTypeAliasDefinition>(ItExpr))
+            if (const CExprTypeAliasDefinition* TypeAliasDef = AsNullable<CExprTypeAliasDefinition>(ItExpr))
             {
                 return  GetDefinitionQualifier(*TypeAliasDef->_TypeAlias);
             }
@@ -435,10 +513,10 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
         return SQualifierResult::NotRequired();
 
     case EAstNodeType::Invoke_ReferenceToValue:
-        return QualifierOf(AsNullable<CExprReferenceToValue>(Expr)->Operand(), VstIdentifier, Program);
+        return QualifierOf(bUseLocal, AsNullable<CExprReferenceToValue>(Expr)->Operand(), VstIdentifier, Program);
 
     case EAstNodeType::Invoke_PointerToReference:
-        return QualifierOf(AsNullable<CExprPointerToReference>(Expr)->Operand(), VstIdentifier, Program);
+        return QualifierOf(bUseLocal, AsNullable<CExprPointerToReference>(Expr)->Operand(), VstIdentifier, Program);
 
     case EAstNodeType::Noop_:
     case EAstNodeType::Error_:
@@ -531,21 +609,30 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
     }
 }
 
-TArray<VstSharedRef> QualifyAllAnalyzedIdentifiers(bool bVerbose, const TSRef<CSemanticProgram>& Program, VstSharedRef& Root)
+void QualifyAllAnalyzedIdentifiers(TArray<VstSharedRef>& IdentifiersFailed, bool bUseLocal, const TSRef<CSemanticProgram>& Program, VstSharedRef& Root)
 {
-    TArray<VstSharedRef> IdentifiersFailed;
-
     uLang::TArray<VstSharedRef> Stack;
     Stack.Add(Root);
     while (!Stack.IsEmpty())
     {
         VstSharedRef CurrentNode = Stack.Pop();
+        if (const Verse::Vst::Package* VstPackage = CurrentNode->AsNullable<Verse::Vst::Package>())
+        {
+            bool bNewUseLocal = VerseFN::UploadedAtFNVersion::ImprovedCheckForIncorrectUseOfLocal(VstPackage->_UploadedAtFNVersion)
+                && (!VstPackage->_VerseVersion.IsSet() || *VstPackage->_VerseVersion >= 1);
+            if (bUseLocal != bNewUseLocal)
+            {
+                QualifyAllAnalyzedIdentifiers(IdentifiersFailed, bNewUseLocal, Program, CurrentNode);
+                continue;
+            }
+        }
+
         for (const VstSharedRef& Child : CurrentNode->GetChildren())
         {
             Stack.Add(Child);
         }
 
-        auto VstIdentifier = CurrentNode->AsNullable<Verse::Vst::Identifier>();
+        Verse::Vst::Identifier* VstIdentifier = CurrentNode->AsNullable<Verse::Vst::Identifier>();
         if (!VstIdentifier || !VstIdentifier->CanBeQualified())
         {
             continue;
@@ -562,7 +649,7 @@ TArray<VstSharedRef> QualifyAllAnalyzedIdentifiers(bool bVerbose, const TSRef<CS
         }
 
         const CExpressionBase* Expr = AstNode->AsExpression();
-        const SQualifierResult& Qualifier = QualifierOf(Expr, VstIdentifier, *Program);
+        const SQualifierResult& Qualifier = QualifierOf(bUseLocal, Expr, VstIdentifier, *Program);
         switch (Qualifier.Status)
         {
         case SQualifierResult::EStatus::Qualified:
@@ -579,11 +666,16 @@ TArray<VstSharedRef> QualifyAllAnalyzedIdentifiers(bool bVerbose, const TSRef<CS
             ULANG_UNREACHABLE();
         }
     }
+}
+
+TArray<VstSharedRef> QualifyAllAnalyzedIdentifiers(bool bVerbose, const TSRef<CSemanticProgram>& Program, VstSharedRef& Root)
+{
+    TArray<VstSharedRef> IdentifiersFailed;
+    QualifyAllAnalyzedIdentifiers(IdentifiersFailed, true, Program, Root);
     if (IdentifiersFailed.Num() && bVerbose)
     {
         ULANG_LOGF(Display, "# Identifiers left to qualify: %d", IdentifiersFailed.Num());
     }
-
     return IdentifiersFailed;
 }
 
