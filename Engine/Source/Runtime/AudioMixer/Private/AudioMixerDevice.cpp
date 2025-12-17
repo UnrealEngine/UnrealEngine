@@ -2394,6 +2394,12 @@ namespace Audio
 		}
 
 		Submixes.Remove(InSoundSubmix.GetUniqueID());
+		
+		if (InSoundSubmix.IsRooted())
+		{
+			USoundSubmixBase& MutableSubmix = const_cast<USoundSubmixBase&>(InSoundSubmix);
+			MutableSubmix.RemoveFromRoot();
+		}
 	}
 
 	FMixerSubmixPtr FMixerDevice::FindSubmixInstanceByObjectId(uint32 InObjectId)
