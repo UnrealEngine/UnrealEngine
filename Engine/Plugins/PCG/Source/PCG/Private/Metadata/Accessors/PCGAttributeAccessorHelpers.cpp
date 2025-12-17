@@ -19,6 +19,7 @@
 
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/EnumProperty.h"
+#include "VerseVM/VVMVerseClass.h"
 
 namespace PCGAttributeAccessorHelpers
 {
@@ -104,15 +105,7 @@ namespace PCGAttributeAccessorHelpers
 			const FProperty* Property = nullptr;
 			const FName PropertyName = InPropertyNames[i];
 
-			// Try to get the property. If it is coming from a user struct, we need to have a special search because the property name might be mangled.
-			if (const UUserDefinedStruct* UserDefinedStruct = Cast<UUserDefinedStruct>(CurrentStruct))
-			{
-				Property = PCGPropertyHelpers::FindPropertyInUserDefinedStruct(UserDefinedStruct, PropertyName);
-			}
-			else
-			{
-				Property = FindFProperty<FProperty>(CurrentStruct, PropertyName);
-			}
+			Property = PCGPropertyHelpers::FindPropertyByName(CurrentStruct, PropertyName);
 
 			if (!Property)
 			{

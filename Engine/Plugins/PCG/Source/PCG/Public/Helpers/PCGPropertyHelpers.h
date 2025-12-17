@@ -121,10 +121,10 @@ namespace PCGPropertyHelpers
 	PCG_API const FProperty* FindPropertyByName(const UStruct* InStruct, const FName InName);
 
 	/**
-	* More permissive search for a property name in a UserDefinedStruct.
-	* Since the names in editor and at runtime can be different for the properties defined in a UserDefinedStruct, the search will also look for sanitized version of the name if it is not a valid name.
+	* More permissive search for a property name in a UserDefinedStruct/UVerseClass.
+	* Since the names in editor and at runtime can be different for the properties defined in a UserDefinedStruct/VerseClass, the search will also look for sanitized version of the name if it is not a valid name.
 	*/
-	const FProperty* FindPropertyInUserDefinedStruct(const UUserDefinedStruct* InStruct, const FName InName);
+	const FProperty* FindPropertyByNameEx(const UStruct* InStruct, const FName InName);
 
 	namespace Constants
 	{

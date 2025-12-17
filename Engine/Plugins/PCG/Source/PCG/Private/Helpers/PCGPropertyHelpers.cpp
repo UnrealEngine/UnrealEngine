@@ -14,6 +14,7 @@
 #include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Field.h"
 #include "UObject/UnrealType.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #define LOCTEXT_NAMESPACE "PCGPropertyHelpers"
 
@@ -21,6 +22,8 @@ namespace PCGPropertyHelpers
 {
 	static constexpr uint64 ExcludePropertyFlags = CPF_DisableEditOnInstance;
 	static constexpr uint64 IncludePropertyFlags = CPF_BlueprintVisible;
+
+	static constexpr uint64 VerseIncludePropertyFlags = CPF_BlueprintReadOnly | CPF_Edit;
 
 	/**
 	* Expands container locations to their contents when the property passed in is an array or a set.
@@ -79,7 +82,23 @@ namespace PCGPropertyHelpers
 		}
 
 		// Make sure the property is visible, if requested
-		if (bNeedsToBeVisible && (Property->HasAnyPropertyFlags(ExcludePropertyFlags) || !Property->HasAnyPropertyFlags(IncludePropertyFlags)))
+		bool bVisible = true;
+		if (bNeedsToBeVisible)
+		{
+			if (CurrentClass->IsA<UVerseClass>())
+			{
+				if (!Property->HasAnyPropertyFlags(VerseIncludePropertyFlags))
+				{
+					bVisible = false;
+				}
+			}
+			else if (Property->HasAnyPropertyFlags(ExcludePropertyFlags) || !Property->HasAnyPropertyFlags(IncludePropertyFlags))
+			{
+				bVisible = false;
+			}
+		}
+
+		if (!bVisible)
 		{
 			if (!bQuiet)
 			{
@@ -567,9 +586,9 @@ const FProperty* PCGPropertyHelpers::FindPropertyByName(const UStruct* InStruct,
 	{
 		return nullptr;
 	}
-	else if (const UUserDefinedStruct* UserStruct = Cast<UUserDefinedStruct>(InStruct))
+	else if (InStruct->IsA<UUserDefinedStruct>() || InStruct->IsA<UVerseClass>())
 	{
-		return FindPropertyInUserDefinedStruct(UserStruct, InName); 
+		return FindPropertyByNameEx(InStruct, InName);
 	}
 	else
 	{
@@ -577,7 +596,7 @@ const FProperty* PCGPropertyHelpers::FindPropertyByName(const UStruct* InStruct,
 	}
 }
 
-const FProperty* PCGPropertyHelpers::FindPropertyInUserDefinedStruct(const UUserDefinedStruct* InStruct, const FName InName)
+const FProperty* PCGPropertyHelpers::FindPropertyByNameEx(const UStruct* InStruct, const FName InName)
 {
 	if (!InStruct)
 	{
