@@ -88,7 +88,7 @@ inline FStringView GetMimeType(EContentType Type)
 class FZenHttpRequest
 {
 public:
-	ZEN_API FZenHttpRequest(const FZenServiceEndpoint& InDomain, bool bInLogErrors, uint32 ConnectTimeoutMS = 0);
+	ZEN_API FZenHttpRequest(const FZenServiceEndpoint& InDomain, bool bInLogErrors, uint32 InConnectTimeoutMS = 0, uint32 InTimeoutMS = 0);
 	ZEN_API ~FZenHttpRequest();
 
 	/**
@@ -220,6 +220,8 @@ private:
 	size_t					BytesReceived = 0;
 	bool					bLogErrors = false;
 	bool					bResponseFormatValid = false;
+	uint32				ConnectTimeoutMS = 0;
+	uint32				TimeoutMS = 0;
 
 	const FCompositeBuffer*	ReadDataView = nullptr;
 	TArray64<uint8>*		WriteDataBufferPtr = nullptr;
