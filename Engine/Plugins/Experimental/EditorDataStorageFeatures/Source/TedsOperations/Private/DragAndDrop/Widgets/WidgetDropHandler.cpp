@@ -2,7 +2,6 @@
 
 #include "DragAndDrop/Widgets/WidgetDropHandler.h"
 
-#include "Containers/Ticker.h"
 #include "DataStorage/Features.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "DragAndDrop/DropOperationSystem.h"
@@ -11,14 +10,48 @@
 #include "Elements/Framework/EngineElementsLibrary.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Input/DragAndDrop.h"
+#include "Logging/LogMacros.h"
 #include "ScopedTransaction.h"
 #include "TedsOperationInput.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "WidgetDropHandler"
 
+DEFINE_LOG_CATEGORY_STATIC(LogWidgetDropHandler, Log, All);
+
 namespace UE::Editor
 {
+void FWidgetDropHandler::ShowErrorNotifications(const DataStorage::ICoreProvider& Storage, DataStorage::FRowHandleArrayView InputRows)
+{
+	using namespace UE::Editor::DataStorage;
+
+	FNotificationInfo NotificationInfo(LOCTEXT("ErrorTitle", "Drop Operation Error"));
+	NotificationInfo.FadeInDuration = 2.0f;
+	NotificationInfo.FadeOutDuration = 2.0f;
+	NotificationInfo.ExpireDuration = 5.0f;
+	NotificationInfo.bUseSuccessFailIcons = false;
+	NotificationInfo.Image = FAppStyle::GetBrush("Icons.WarningWithColor");
+	
+	for (RowHandle InputRow : InputRows)
+	{
+		if (!Storage.HasColumns<Operations::FResultColumn>(InputRow))
+		{
+			if (const FText* Reason = Operations::Utilities::GetDescriptionPtr(Storage, InputRow); Reason && !Reason->IsEmpty())
+			{
+				UE_LOG(LogWidgetDropHandler, Warning, TEXT("Drop operation failed: %s"), *Reason->ToString());
+				
+				NotificationInfo.SubText = *Reason;
+				if (TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(NotificationInfo))
+				{
+					Notification->SetCompletionState(SNotificationItem::CS_Fail);
+					Notification->ExpireAndFadeout();
+				}
+			}
+		}
+	}
+}
 
 FWidgetDropHandler::FWidgetDropHandler(TWeakObjectPtr<UTypedElementSelectionSet> SelectionSet)
 	: SelectionSet(MoveTemp(SelectionSet))
@@ -261,7 +294,10 @@ void FWidgetDropHandler::Drop(DataStorage::ICoreProvider& Storage, UDropOperatio
 		}
 		
 		FScopedTransaction Transaction(LOCTEXT("Drop_Transaction", "Drop on widget."));
-		(void)DropSystem.Apply(InputRows.GetRows());
+		if (DropSystem.Apply(InputRows.GetRows()) != InputRows.Num())
+		{
+			ShowErrorNotifications(Storage, InputRows.GetRows());
+		}
 
 		// Now we select the roots of all captured actors.
 		if (SelectionSetPtr)

@@ -43,6 +43,8 @@ protected:
 	};
 
 public:
+	UE_API static void ShowErrorNotifications(const DataStorage::ICoreProvider& Storage, DataStorage::FRowHandleArrayView InputRows);
+	
 	UE_API FWidgetDropHandler(TWeakObjectPtr<UTypedElementSelectionSet> SelectionSet);
 	UE_API virtual ~FWidgetDropHandler();
 

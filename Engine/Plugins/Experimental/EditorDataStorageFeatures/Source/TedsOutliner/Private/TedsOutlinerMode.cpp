@@ -12,6 +12,7 @@
 #include "TedsOutlinerHierarchy.h"
 #include "TedsOutlinerItem.h"
 #include "ToolMenus.h"
+#include "DragAndDrop/Widgets/WidgetDropHandler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsOutlinerMode)
 
@@ -218,7 +219,10 @@ void FTedsOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneO
 				FRowHandleArray InputRows;
 				if (DropSystem->CreateInputRows(InputRows, DraggedRowHandles.GetRows(), TedsItem->GetRowHandle(), true))
 				{
-					(void)DropSystem->Apply(InputRows.GetRows());
+					if (DropSystem->Apply(InputRows.GetRows()) != InputRows.Num())
+					{
+						FWidgetDropHandler::ShowErrorNotifications(*Storage, InputRows.GetRows());
+					}
 					DropSystem->RemoveInputRows(InputRows.GetRows());
 				}
 			}
