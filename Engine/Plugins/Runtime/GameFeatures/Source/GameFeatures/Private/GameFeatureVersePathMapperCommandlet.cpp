@@ -102,6 +102,41 @@ namespace GameFeatureVersePathMapper
 		}
 	};
 
+	static const TMap<FString, TArray<FString>> GetImplicitDependenciesConfig()
+	{
+		TMap<FString, TArray<FString>> Result;
+
+		TArray<FString> ConfigLines;
+		GConfig->GetArray(
+			TEXT("/Script/DependentPluginsEditor.DependentPluginsSettings"),
+			TEXT("DependentPlugins"),
+			ConfigLines,
+			TEXT("DefaultDependentPlugins"));
+
+		for (const FString& ConfigLine : ConfigLines)
+		{
+			FString PluginName;
+			if (FParse::Value(*ConfigLine, TEXT("Plugin="), PluginName))
+			{
+				PluginName = PluginName.Replace(TEXT("\""), TEXT(""));
+
+				FString DependenciesString;
+				if (FParse::Value(*ConfigLine, TEXT("DependentPlugins="), DependenciesString))
+				{
+					DependenciesString.RemoveFromStart(TEXT("("));
+					DependenciesString.RemoveFromEnd(TEXT(")"));
+
+					TArray<FString> Dependencies;
+					DependenciesString.ParseIntoArray(Dependencies, TEXT(","), true);
+
+					Result.FindOrAdd(PluginName).Append(Dependencies);
+				}
+			}
+		}
+
+		return Result;
+	}
+
 	FString GetVerseAppDomain()
 	{
 		FString AppDomain;
@@ -718,6 +753,7 @@ namespace GameFeatureVersePathMapper
 		FGameFeatureVersePathLookup Output;
 		Output.VersePathToGfpMap.Reserve(GFPToChunkOrBundle.Num());
 		Output.GfpInfoMap.Reserve(GFPToChunkOrBundle.Num());
+		const TMap<FString, TArray<FString>> ImplicitDependenciesConfig = GetImplicitDependenciesConfig();
 		for (TPair<FString, FGFPBundleInfo>& Pair : GFPToChunkOrBundle)
 		{
 			const FString& PluginName = Pair.Key;
@@ -749,6 +785,13 @@ namespace GameFeatureVersePathMapper
 				}
 
 				FGameFeaturePluginInfo& GfpInfo = Output.GfpInfoMap.FindOrAdd(VirtualGFPName);
+
+				const TArray<FString>* ImplicitDependencies = ImplicitDependenciesConfig.Find(PluginName);
+				if (ImplicitDependencies && !ImplicitDependencies->IsEmpty())
+				{
+					GfpInfo.ImplicitDependencies.Append(*ImplicitDependencies);
+				}
+
 				GfpInfo.Dependencies.Add(PluginFName);
 			}
 
@@ -843,6 +886,11 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 				Dependencies.Reserve(Pair.Value.Dependencies.Num());
 				Algo::Transform(Pair.Value.Dependencies, Dependencies, [](FName Name) { return MakeShared<FJsonValueString>(Name.ToString()); });
 				GfpInfo->SetField(TEXT("Dependencies"), MakeShared<FJsonValueArray>(MoveTemp(Dependencies)));
+
+				TArray<TSharedPtr<FJsonValue>> ImplicitDependencies;
+				ImplicitDependencies.Reserve(Pair.Value.ImplicitDependencies.Num());
+				Algo::Transform(Pair.Value.ImplicitDependencies, ImplicitDependencies, [](FName Name) { return MakeShared<FJsonValueString>(Name.ToString()); });
+				GfpInfo->SetField(TEXT("ImplicitDependencies"), MakeShared<FJsonValueArray>(MoveTemp(ImplicitDependencies)));
 
 				GfpInfoMap->SetField(Pair.Key.ToString(), MakeShared<FJsonValueObject>(GfpInfo));
 			}

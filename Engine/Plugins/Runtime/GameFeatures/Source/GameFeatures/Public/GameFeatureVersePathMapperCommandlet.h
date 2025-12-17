@@ -32,6 +32,7 @@ namespace GameFeatureVersePathMapper
 	{
 		FString GfpUri;
 		TArray<FName> Dependencies;
+		TArray<FName> ImplicitDependencies;
 	};
 
 	struct FGameFeatureVersePathLookup
