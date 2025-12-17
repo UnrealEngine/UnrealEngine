@@ -2050,8 +2050,7 @@ void FStaticMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstan
 	{
 		const FStaticMeshRayTracingProxyLOD& RayTracingLOD = RayTracingLODs[LODIndex];
 
-		FRayTracingInstance& OutRayTracingInstance = OutRayTracingInstances.LODs[LODIndex].Instances.AddDefaulted_GetRef();
-		OutRayTracingInstance.Geometry = RayTracingLOD.RayTracingGeometry;
+		TArray<FMeshBatch> RayTracingMaterials;
 
 		for (int32 BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
 		{
@@ -2077,10 +2076,19 @@ void FStaticMeshSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstan
 					MeshBatch.SegmentIndex = SectionIndex;
 					MeshBatch.MeshIdInPrimitive = SectionIndex;
 
-					OutRayTracingInstance.Materials.Add(MeshBatch);
+					RayTracingMaterials.Add(MeshBatch);
 				}
 			}
 		}
+
+		if (RayTracingMaterials.IsEmpty())
+		{
+			continue;
+		}
+
+		FRayTracingInstance& OutRayTracingInstance = OutRayTracingInstances.LODs[LODIndex].Instances.AddDefaulted_GetRef();
+		OutRayTracingInstance.Geometry = RayTracingLOD.RayTracingGeometry;
+		OutRayTracingInstance.Materials = MoveTemp(RayTracingMaterials);
 	}
 }
 

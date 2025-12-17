@@ -2281,29 +2281,34 @@ void FSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances& OutRa
 		return;
 	}
 
-	FRayTracingInstance& RayTracingInstance = OutRayTracingInstances.LODs.AddDefaulted_GetRef().Instances.AddDefaulted_GetRef();
+	FStaticRayTracingInstancesLOD& StaticRayTracingInstancesLOD = OutRayTracingInstances.LODs.AddDefaulted_GetRef();
 
+	const FRayTracingGeometry* StaticRayTracingGeometry = nullptr;
+	TArray<FMeshBatch> RayTracingMaterials;
 	if (bUsingNaniteRayTracing)
 	{
-		RayTracingInstance.Geometry = nullptr;
+		StaticRayTracingGeometry = nullptr;
+
+		SetupRayTracingMaterials(RayTracingMaterials);
 	}
 	else
 	{
 		FStaticMeshRayTracingProxyLODArray& RayTracingLODs = RenderData->RayTracingProxy->LODs;
-		RayTracingInstance.Geometry = RayTracingLODs[ValidLODIndex].RayTracingGeometry;
+		StaticRayTracingGeometry = RayTracingLODs[ValidLODIndex].RayTracingGeometry;
+
+		SetupFallbackRayTracingMaterials(ValidLODIndex, RayTracingMaterials);
 	}
 
+	if (RayTracingMaterials.IsEmpty())
+	{
+		return; // don't output an instance if it has no materials
+	}
+
+	FRayTracingInstance& RayTracingInstance = StaticRayTracingInstancesLOD.Instances.AddDefaulted_GetRef();
+	RayTracingInstance.Geometry = StaticRayTracingGeometry;
+	RayTracingInstance.Materials = MoveTemp(RayTracingMaterials);
 	// Instance transforms are copied from GPUScene while building ray tracing instance buffer.
 	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
-
-	if (bUsingNaniteRayTracing)
-	{
-		SetupRayTracingMaterials(RayTracingInstance.Materials);
-	}
-	else
-	{
-		SetupFallbackRayTracingMaterials(ValidLODIndex, RayTracingInstance.Materials);
-	}
 }
 
 RayTracing::FGeometryGroupHandle FSceneProxy::GetRayTracingGeometryGroupHandle() const
@@ -3121,11 +3126,14 @@ void FSkinnedSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances
 
 	int32 LODIndex = INDEX_NONE;
 	const FRayTracingGeometry* StaticRayTracingGeometry = nullptr;
+	TArray<FMeshBatch> RayTracingMaterials;
 
+	// TODO: check if fallback materials should when !bUsingNaniteRayTracing
 	if (bUsingNaniteRayTracing)
 	{
 		LODIndex = 0;
 		StaticRayTracingGeometry = nullptr;
+		SetupRayTracingMaterials(RayTracingMaterials);
 	}
 	else
 	{
@@ -3138,21 +3146,21 @@ void FSkinnedSceneProxy::GetStaticRayTracingInstances(FStaticRayTracingInstances
 		}
 
 		StaticRayTracingGeometry = &RenderData->LODRenderData[LODIndex].StaticRayTracingGeometry;
+
+		SetupFallbackRayTracingMaterials(LODIndex, /*bUseStaticRayTracingGeometry*/ true, /*bWillCacheInstance*/ true, RayTracingMaterials);
 	}
 
-	FRayTracingInstance& RayTracingInstance = OutRayTracingInstances.LODs.AddDefaulted_GetRef().Instances.AddDefaulted_GetRef();
+	FStaticRayTracingInstancesLOD& StaticRayTracingInstancesLOD = OutRayTracingInstances.LODs.AddDefaulted_GetRef();
+
+	if (RayTracingMaterials.IsEmpty())
+	{
+		return; // don't output an instance if it has no materials
+	}
+
+	FRayTracingInstance& RayTracingInstance = StaticRayTracingInstancesLOD.Instances.AddDefaulted_GetRef();
 	RayTracingInstance.Geometry = StaticRayTracingGeometry;
+	RayTracingInstance.Materials = MoveTemp(RayTracingMaterials);
 	RayTracingInstance.NumTransforms = GetPrimitiveSceneInfo()->GetNumInstanceSceneDataEntries();
-
-	// TODO: check if fallback materials should when !bUsingNaniteRayTracing
-	if (bUsingNaniteRayTracing)
-	{
-		SetupRayTracingMaterials(RayTracingInstance.Materials);
-	}
-	else
-	{
-		SetupFallbackRayTracingMaterials(LODIndex, /*bUseStaticRayTracingGeometry*/ true, /*bWillCacheInstance*/ true, RayTracingInstance.Materials);
-	}
 }
 
 RayTracing::FGeometryGroupHandle FSkinnedSceneProxy::GetRayTracingGeometryGroupHandle() const
