@@ -34,6 +34,9 @@ namespace UnrealBuildTool.Rules
 
 			// This is used to reference the EAudioMixerChannel enumeration.
             PrivateIncludePathModuleNames.Add("AudioMixerCore");
-        }
+
+			// This is used to reference the EAudioSpeakers enumeration.
+			PrivateIncludePathModuleNames.Add("Engine");
+		}
 	}
 }
