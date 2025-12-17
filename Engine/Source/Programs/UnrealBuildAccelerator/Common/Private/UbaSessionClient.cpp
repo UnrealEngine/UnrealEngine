@@ -1131,10 +1131,16 @@ namespace uba
 			if (res)
 				return item.success;
 
+			UpdateError(first);
+			
+			if (client.m_directoryTableError)
+				return false;
+			client.m_directoryTableError = true;
+
 			u32 activeCount = 0;
 			for (auto i = first; i; i = i->next)
 				++activeCount;
-			return client.m_logger.Error(TC("Timed out after 5 minutes waiting for update directory message to reach read position %u  (%u active in %s wait)"), readPos, activeCount, hint);
+			return client.m_logger.Warning(TC("Timed out after 5 minutes waiting for update directory message to reach read position %u  (%u active in %s wait)"), readPos, activeCount, hint);
 		}
 
 		static void UpdateReadPosMatching(ActiveUpdateDirectoryEntry*& first, u32 readPos)
