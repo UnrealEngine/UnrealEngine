@@ -10,6 +10,7 @@ class UEditorInteractiveToolsContext;
 class SDataflowConstructionViewport;
 class SDataflowSimulationViewport;
 class SBaseCharacterFXEditorViewport;
+class UDataflowRenderableTypeSettings;
 
 /** Tool pallete data for the dataflow mode toolkit */
 struct FDataflowEditorModeToolPalette
@@ -56,6 +57,8 @@ public:
 	UE_API void SetConstructionViewportWidget(TWeakPtr<SDataflowConstructionViewport>);
 	UE_API void SetSimulationViewportWidget(TWeakPtr<SDataflowSimulationViewport>);
 
+	void OnRenderSettingsUpdated(const TArray<UDataflowRenderableTypeSettings*>& RenderSettings);
+
 private:
 
 	/** Register the toolkit builder palettes */
@@ -66,6 +69,8 @@ private:
 
 	/** Update the active tool properties */
 	void UpdateActiveToolProperties(UInteractiveTool* Tool);
+
+	void UpdateModeDetailsView();
 
 	/** Invalidate the cache state */
 	void InvalidateCachedDetailPanelState(UObject* ChangedObject);
@@ -80,6 +85,10 @@ private:
 	/** Current tool context used to create nodes */
 	UE_API UEditorInteractiveToolsContext* GetCurrentToolsContext();
 
+	void OnSettingsPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent);
+
+	void RefreshConstructionScene();
+
 	/** Construction viewport */
 	TWeakPtr<SDataflowConstructionViewport> ConstructionViewportWidget;
 
@@ -88,6 +97,8 @@ private:
 
 	/** Dataflow toolkit mode tool palette data */
 	FDataflowEditorModeToolPalette ModeToolPallete;
+
+	TArray<UDataflowRenderableTypeSettings*> RenderSettings;
 };
 
 #undef UE_API

@@ -6,6 +6,8 @@
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "DataflowRendering/DataflowRenderableType.h"
 #include "DataflowRendering/DataflowRenderableTypeRegistry.h"
+#include "DataflowRendering/DataflowRenderableTypeSettings.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace UE::Dataflow
 {
@@ -107,6 +109,24 @@ namespace UE::Dataflow
 		}
 		const uint32 RenderGroupHash = GetTypeHash(RenderableType? RenderableType->GetRenderGroup(): NAME_None);
 		return ::HashCombine(OutputCacheKey, RenderGroupHash);
+	}
+
+	UDataflowRenderableTypeSettings* FRenderableTypeInstance::GetRenderSettings() const
+	{
+		if (RenderableType && Node)
+		{
+			if (const UClass* SettingsClass = RenderableType->GetSettingsClass())
+			{
+				const FContextCacheKey RenderSettingsKey = ::GetTypeHash(SettingsClass);
+				if (!EvaluationContext.HasData(RenderSettingsKey))
+				{
+					TObjectPtr<UDataflowRenderableTypeSettings> NewRenderSettings = NewObject<UDataflowRenderableTypeSettings>(GetTransientPackageAsObject(), SettingsClass);
+					EvaluationContext.SetData(RenderSettingsKey, nullptr, NewRenderSettings, Node->GetGuid(), /*Node->GetValueHash()*/0, Node->GetTimestamp());
+				}
+				return EvaluationContext.GetData<TObjectPtr<UDataflowRenderableTypeSettings>>(RenderSettingsKey, nullptr, {}).Get();
+			}
+		}
+		return nullptr;
 	}
 
 	const FDataflowNode::FAttributeKey FRenderableTypeInstance::GetVertexAttributeToVisualize() const

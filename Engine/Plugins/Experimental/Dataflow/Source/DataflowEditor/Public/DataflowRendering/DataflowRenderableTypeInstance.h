@@ -11,6 +11,7 @@
 class UPrimitiveComponent;
 class AActor;
 struct FDataflowSelection;
+class UDataflowRenderableTypeSettings;
 
 #define UE_API DATAFLOWEDITOR_API
 
@@ -80,6 +81,14 @@ namespace UE::Dataflow
 		const FDataflowNode::FAttributeKey GetVertexAttributeToVisualize() const;
 
 		const void GetSelectionToVisualize(FDataflowSelection& OutSelection) const;
+
+		UDataflowRenderableTypeSettings* GetRenderSettings() const;
+
+		template <typename T UE_REQUIRES(std::is_base_of_v<UDataflowRenderableTypeSettings, T>)>
+		const T* GetTypedRenderSettings() const
+		{
+			return Cast<T>(GetRenderSettings());
+		}
 
 		template <typename T>
 		const T& GetOutputValue(FName Name, const T& Default = T()) const

@@ -15,6 +15,7 @@ class UDynamicMeshComponent;
 class UMeshElementsVisualizer;
 class UDataflowEdNode;
 class UInteractiveToolPropertySet;
+class UDataflowRenderableTypeSettings;
 
 namespace UE
 {
@@ -77,10 +78,19 @@ public:
 	/** Array of all DynamicMeshComponents in the scene */
 	UE_API TArray<TObjectPtr<UDynamicMeshComponent>> GetDynamicMeshComponents() const;
 
+	/** Get the render settings for the selected nodes */
+	UE_API TArray<UObject*> GetRenderSettings() const;
+
 	/** select only the components that are relates to a specific node */
 	UE_API void SelectNodeComponents(const UDataflowEdNode* EdNode);
 
 	FDebugMesh DebugMesh;
+
+	/** Get the render settings for matching the selected nodes */
+	UE_API TArray<UDataflowRenderableTypeSettings*> GetRenderableTypeSettings() const;
+
+	DECLARE_MULTICAST_DELEGATE(FOnConstructionSceneUpdated)
+	FOnConstructionSceneUpdated OnConstructionSceneUpdated;
 
 private:
 

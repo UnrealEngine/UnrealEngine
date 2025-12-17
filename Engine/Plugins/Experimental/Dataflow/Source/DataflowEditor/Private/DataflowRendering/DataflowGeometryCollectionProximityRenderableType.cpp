@@ -31,6 +31,7 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_IRENDERABLE_PRIMARY_TYPE(FManagedArrayCollection, Collection);
 		UE_DATAFLOW_IRENDERABLE_RENDER_GROUP(Proximity);
 		UE_DATAFLOW_IRENDERABLE_VIEW_MODE(FDataflowConstruction3DViewMode);
+		UE_DATAFLOW_IRENDERABLE_SETTINGS(UDataflowGeometryCollectionProximityRenderSettings);
 
 	public:
 		FGeometryCollectionProximityRenderableType()
@@ -51,56 +52,72 @@ namespace UE::Dataflow::Private
 
 		virtual void GetPrimitiveComponents(const FRenderableTypeInstance& Instance, FRenderableComponents& OutComponents) const override
 		{
+			const UDataflowGeometryCollectionProximityRenderSettings* Settings = Instance.GetTypedRenderSettings<UDataflowGeometryCollectionProximityRenderSettings>();
+			
+			const bool bShowCenters = Settings ? Settings->bShowCenters : true;
+			const bool bShowConnections = Settings ? Settings->bShowConnections : true;
+
 			const FManagedArrayCollection& Collection = GetCollection(Instance);
 
 			if (Collection.HasAttribute(ProximityAttributeName, FGeometryCollection::GeometryGroup) &&
 				Collection.HasAttribute(BoundingBoxAttributeName, FGeometryCollection::GeometryGroup))
 			{
-				static const FName PointComponentName = TEXT("Connectivity_Points");
-				UPointSetComponent* PointComponent = OutComponents.AddNewComponent<UPointSetComponent>(PointComponentName);
-				static const FName LineComponentName = TEXT("Connectivity_Lines");
-				ULineSetComponent* LineComponent = OutComponents.AddNewComponent<ULineSetComponent>(LineComponentName);
+				const TManagedArray<TSet<int32>>& Proximity = Collection.GetAttribute<TSet<int32>>(ProximityAttributeName, FGeometryCollection::GeometryGroup);
+				const TManagedArray<FBox>& BoundingBox = Collection.GetAttribute<FBox>(BoundingBoxAttributeName, FGeometryCollection::GeometryGroup);
+				const TManagedArray<FTransform3f>* Transform = Collection.FindAttributeTyped<FTransform3f>(FGeometryCollection::TransformAttribute, FGeometryCollection::TransformGroup);
+				const TManagedArray<int32>* Parent = Collection.FindAttributeTyped<int32>(FGeometryCollection::ParentAttribute, FGeometryCollection::TransformGroup);
+				const TManagedArray<int32>* GeometryToTransformIndex = Collection.FindAttributeTyped<int32>(FGeometryCollection::TransformIndexAttribute, FGeometryCollection::GeometryGroup);
 
-				if (PointComponent && LineComponent)
+				// compute transforms in collection space 
+				TArray<FTransform> GlobalTransformArray;
+				if (Transform && Parent)
 				{
-					const TManagedArray<TSet<int32>>& Proximity = Collection.GetAttribute<TSet<int32>>(ProximityAttributeName, FGeometryCollection::GeometryGroup);
-					const TManagedArray<FBox>& BoundingBox = Collection.GetAttribute<FBox>(BoundingBoxAttributeName, FGeometryCollection::GeometryGroup);
-					const TManagedArray<FTransform3f>* Transform = Collection.FindAttributeTyped<FTransform3f>(FGeometryCollection::TransformAttribute, FGeometryCollection::TransformGroup);
-					const TManagedArray<int32>* Parent = Collection.FindAttributeTyped<int32>(FGeometryCollection::ParentAttribute, FGeometryCollection::TransformGroup);
-					const TManagedArray<int32>* GeometryToTransformIndex = Collection.FindAttributeTyped<int32>(FGeometryCollection::TransformIndexAttribute, FGeometryCollection::GeometryGroup);
+					GeometryCollectionAlgo::GlobalMatrices(*Transform, *Parent, GlobalTransformArray);
+				}
 
-					// compute transforms in collection space 
-					TArray<FTransform> GlobalTransformArray;
-					if (Transform && Parent)
+				auto GetGeometryTransform =
+					[&GeometryToTransformIndex, &GlobalTransformArray](int32 GeoIndex) -> FTransform
 					{
-						GeometryCollectionAlgo::GlobalMatrices(*Transform, *Parent, GlobalTransformArray);
-					}
-
-					auto GetGeometryTransform =
-						[&GeometryToTransformIndex, &GlobalTransformArray](int32 GeoIndex) -> FTransform
+						if (GeometryToTransformIndex && GeometryToTransformIndex->IsValidIndex(GeoIndex))
 						{
-							if (GeometryToTransformIndex && GeometryToTransformIndex->IsValidIndex(GeoIndex))
+							const int32 TransformIndex = (*GeometryToTransformIndex)[GeoIndex];
+							if (GlobalTransformArray.IsValidIndex(TransformIndex))
 							{
-								const int32 TransformIndex = (*GeometryToTransformIndex)[GeoIndex];
-								if (GlobalTransformArray.IsValidIndex(TransformIndex))
-								{
-									return GlobalTransformArray[TransformIndex];
-								}
+								return GlobalTransformArray[TransformIndex];
 							}
-							return FTransform::Identity;
-						};
+						}
+						return FTransform::Identity;
+					};
 
-					const int32 NumGeometry = Collection.NumElements(FGeometryCollection::GeometryGroup);
-					TArray<FVector> Centers;
-					for (int32 GeoIndex = 0; GeoIndex < NumGeometry; ++GeoIndex)
+				const int32 NumGeometry = Collection.NumElements(FGeometryCollection::GeometryGroup);
+				TArray<FVector> Centers;
+				if (bShowCenters)
+				{
+					Centers.Reserve(NumGeometry);
+				}
+				TArray<FVector> LineStarts;
+				TArray<FVector> LineEnds;
+				if (bShowConnections)
+				{
+					// rough estimate of number of connection
+					LineStarts.Reserve(NumGeometry * 2);
+					LineEnds.Reserve(NumGeometry * 2);
+				}
+
+				for (int32 GeoIndex = 0; GeoIndex < NumGeometry; ++GeoIndex)
+				{
+					if (Proximity[GeoIndex].Num() > 0)
 					{
-						if (Proximity[GeoIndex].Num() > 0)
+						const FTransform GeometryTransform = GetGeometryTransform(GeoIndex);
+						const FVector Center = GeometryTransform.TransformPosition(BoundingBox[GeoIndex].GetCenter());
+
+						if (bShowCenters)
 						{
-							const FTransform GeometryTransform = GetGeometryTransform(GeoIndex);
-							const FVector Center = GeometryTransform.TransformPosition(BoundingBox[GeoIndex].GetCenter());
+							Centers.Add(Center);
+						}
 
-							PointComponent->AddPoint(FRenderablePoint(Center, FColor::Blue, 15.0f));
-
+						if (bShowConnections)
+						{
 							for (const int32 OtherGeoIndex : Proximity[GeoIndex])
 							{
 								if (OtherGeoIndex > GeoIndex)
@@ -108,14 +125,39 @@ namespace UE::Dataflow::Private
 									const FTransform OtherGeometryTransform = GetGeometryTransform(OtherGeoIndex);
 									const FVector OtherCenter = OtherGeometryTransform.TransformPosition(BoundingBox[OtherGeoIndex].GetCenter());
 
-									LineComponent->AddLine(FRenderableLine(Center, OtherCenter, FColor::Yellow, 2.0f));
+									LineStarts.Add(Center);
+									LineEnds.Add(OtherCenter);
+
 								}
 							}
 						}
 					}
+				}
 
-					PointComponent->SetPointMaterial(Material);
-					LineComponent->SetLineMaterial(Material);
+				if (bShowCenters && Centers.Num())
+				{
+					static const FName PointComponentName = TEXT("Connectivity_Points");
+					if (UPointSetComponent* PointComponent = OutComponents.AddNewComponent<UPointSetComponent>(PointComponentName))
+					{
+						const float PointSize = Settings ? Settings->PointSize : 15.0f;
+						const FColor PointColor = Settings ? Settings->PointColor : FColor::Blue;
+
+						PointComponent->AddPoints(Centers, PointColor, PointSize);
+						PointComponent->SetPointMaterial(Material);
+					}
+				}
+
+				if (bShowConnections && LineStarts.Num() && LineStarts.Num() == LineEnds.Num())
+				{
+					static const FName LineComponentName = TEXT("Connectivity_Lines");
+					if (ULineSetComponent* LineComponent = OutComponents.AddNewComponent<ULineSetComponent>(LineComponentName))
+					{
+						const float LineThickness = Settings? Settings->LineThickness: 4.0f;
+						const FColor LineColor = Settings ? Settings->LineColor: FColor::Yellow;
+
+						LineComponent->AddLines(LineStarts, LineEnds, LineColor, LineThickness);
+						LineComponent->SetLineMaterial(Material);
+					}
 				}
 			}
 		}

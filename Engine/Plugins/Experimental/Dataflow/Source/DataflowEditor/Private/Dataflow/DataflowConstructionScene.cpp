@@ -45,6 +45,19 @@ TArray<TObjectPtr<UDynamicMeshComponent>> FDataflowConstructionScene::GetDynamic
 	return MoveTemp(OutValues);
 }
 
+TArray<UDataflowRenderableTypeSettings*> FDataflowConstructionScene::GetRenderableTypeSettings() const
+{
+	TArray<UDataflowRenderableTypeSettings*> RenderSettingsArray;
+	for (const UE::Dataflow::FRenderableTypeInstance& RenderableInstance : RenderableTypeInstances)
+	{
+		if (UDataflowRenderableTypeSettings* RenderSettings = RenderableInstance.GetRenderSettings())
+		{
+			RenderSettingsArray.Add(RenderSettings);
+		}
+	}
+	return RenderSettingsArray;
+}
+
 /** Hide all or a single component */
 void FDataflowConstructionScene::SetVisibility(bool bVisibility, UActorComponent* InComponent)
 {
@@ -472,6 +485,11 @@ void FDataflowConstructionScene::UpdateConstructionScene()
 	{
 		TerminalContent->SetConstructionDirty(false);
 	}
+
+	if (OnConstructionSceneUpdated.IsBound())
+	{
+		OnConstructionSceneUpdated.Broadcast();
+	}
 }
 
 void FDataflowConstructionScene::SelectNodeComponents(const UDataflowEdNode* EdNode)
@@ -690,7 +708,7 @@ void FDataflowConstructionScene::UpdateComponentsFromNode(const UDataflowEdNode*
 						UE::Dataflow::FRenderableTypeInstance::GetRenderableInstancesForNode(*DataflowContext, *ConstructionViewMode, *DataflowNode, NodeRenderableTypeInstances);
 					}
 				}
-				NodeRenderableTypeInstances.Append(RenderableTypeInstances);
+				RenderableTypeInstances.Append(NodeRenderableTypeInstances);
 
 				// extract components from instances
 				const float RenderableTypeProgress = (NodeRenderableTypeInstances.Num() > 0) ? (1.f / (float)NodeRenderableTypeInstances.Num()) : 0;

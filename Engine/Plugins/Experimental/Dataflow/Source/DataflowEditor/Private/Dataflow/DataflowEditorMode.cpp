@@ -506,6 +506,12 @@ void UDataflowEditorMode::Exit()
 
 void UDataflowEditorMode::SetDataflowConstructionScene(TWeakPtr<FDataflowConstructionScene> InConstructionScene)
 {
+	// Remove previous delegate
+	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
+	{
+		ConstructionScenePtr->OnConstructionSceneUpdated.RemoveAll(this);
+	}
+
 	ConstructionScene = InConstructionScene;
 
 	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
@@ -526,6 +532,20 @@ void UDataflowEditorMode::SetDataflowConstructionScene(TWeakPtr<FDataflowConstru
 
 		PreviewToolManager->OnToolStarted.AddSP(DataflowModeToolkit, &FDataflowEditorModeToolkit::OnToolStarted);
 		PreviewToolManager->OnToolEnded.AddSP(DataflowModeToolkit, &FDataflowEditorModeToolkit::OnToolEnded);
+
+		ConstructionScenePtr->OnConstructionSceneUpdated.AddUObject(this, &UDataflowEditorMode::OnConstructionSceneUpdated);
+	}
+}
+
+void UDataflowEditorMode::OnConstructionSceneUpdated()
+{
+	if (FDataflowEditorModeToolkit* const DataflowModeToolkit = static_cast<FDataflowEditorModeToolkit*>(Toolkit.Get()))
+	{
+		if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
+		{
+			TArray<UDataflowRenderableTypeSettings*> RenderSettings = ConstructionScenePtr->GetRenderableTypeSettings();
+			DataflowModeToolkit->OnRenderSettingsUpdated(RenderSettings);
+		}
 	}
 }
 

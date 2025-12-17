@@ -9,6 +9,7 @@
 #include "Dataflow/DataflowConstructionViewport.h"
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowConstructionScene.h"
+#include "DataflowRendering/DataflowRenderableTypeSettings.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InteractiveToolManager.h"
@@ -107,8 +108,18 @@ void FDataflowEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitToolki
 		Context->OnToolWarningMessage.AddSP(this, &FBaseCharacterFXEditorModeToolkit::PostWarning);
 	}
 
+	ModeDetailsView->OnFinishedChangingProperties().AddSP(this, &FDataflowEditorModeToolkit::OnSettingsPropertiesChanged);
+
 	// add viewport overlay widget to accept / cancel tool
 	MakeToolAcceptCancelWidget();
+}
+
+void FDataflowEditorModeToolkit::OnSettingsPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (ActiveToolName.IsEmpty())
+	{
+		RefreshConstructionScene();
+	}
 }
 
 void FDataflowEditorModeToolkit::MakeToolAcceptCancelWidget()
@@ -365,22 +376,8 @@ void FDataflowEditorModeToolkit::OnToolStarted(UInteractiveToolManager* Manager,
 
 void FDataflowEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
 {
-	auto GetConstructionScene = [this]() -> TWeakPtr<FDataflowConstructionScene>
-		{
-			constexpr bool bEvenIfPendingKill = false;
-			if (OwningEditorMode.IsValid(bEvenIfPendingKill))
-			{
-				UEdMode* const Mode = OwningEditorMode.Get();
-				if (UDataflowEditorMode* const DataflowEdMode = Cast<UDataflowEditorMode>(Mode))
-				{
-					return DataflowEdMode->GetDataflowConstructionScene();
-				}
-			}
-			return nullptr;
-		};
-
 	ModeToolPallete.ModeHeaderArea->SetVisibility(EVisibility::Visible);
-	ModeDetailsView->SetObject(nullptr);
+	UpdateModeDetailsView();
 	ActiveToolName = FText::GetEmpty();
 	ClearNotification();
 	ClearWarning();
@@ -395,6 +392,25 @@ void FDataflowEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, U
 		CurTool->OnPropertySetsModified.RemoveAll(this);
 		CurTool->OnPropertyModifiedDirectlyByTool.RemoveAll(this);
 	}
+
+	RefreshConstructionScene();
+}
+
+void FDataflowEditorModeToolkit::RefreshConstructionScene()
+{
+	auto GetConstructionScene = [this]() -> TWeakPtr<FDataflowConstructionScene>
+		{
+			constexpr bool bEvenIfPendingKill = false;
+			if (OwningEditorMode.IsValid(bEvenIfPendingKill))
+			{
+				UEdMode* const Mode = OwningEditorMode.Get();
+				if (UDataflowEditorMode* const DataflowEdMode = Cast<UDataflowEditorMode>(Mode))
+				{
+					return DataflowEdMode->GetDataflowConstructionScene();
+				}
+			}
+			return nullptr;
+		};
 
 	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScene = GetConstructionScene().Pin())
 	{
@@ -415,15 +431,34 @@ void FDataflowEditorModeToolkit::SetSimulationViewportWidget(TWeakPtr<SDataflowS
 	SimulationViewportWidget = InSimulationViewportWidget;
 }
 
+void FDataflowEditorModeToolkit::OnRenderSettingsUpdated(const TArray<UDataflowRenderableTypeSettings*>& InRenderSettings)
+{
+	RenderSettings = InRenderSettings; 
+	UpdateModeDetailsView();
+}
+
+void FDataflowEditorModeToolkit::UpdateModeDetailsView()
+{
+	if (ModeDetailsView)
+	{
+		TArray<UObject*> ObjectsToSet;
+		if (UInteractiveTool* CurTool = GetScriptableEditorMode()->GetToolManager(EToolsContextScope::EdMode)->GetActiveTool(EToolSide::Left))
+		{
+			ObjectsToSet.Append(CurTool->GetToolProperties(true));
+		}
+		else
+		{
+			// if a tool is up , it has its own settings, so we only display the selection render settings when the tool is not up 
+			ObjectsToSet.Append(RenderSettings);
+		}
+
+		ModeDetailsView->SetObjects(ObjectsToSet);
+	}
+}
+
 void FDataflowEditorModeToolkit::UpdateActiveToolProperties(UInteractiveTool* Tool)
 {
-	UInteractiveTool* CurTool = GetScriptableEditorMode()->GetToolManager(EToolsContextScope::EdMode)->GetActiveTool(EToolSide::Left);
-	if (CurTool == nullptr)
-	{
-		return;
-	}
-		
-	ModeDetailsView->SetObjects(CurTool->GetToolProperties(true));
+	UpdateModeDetailsView();
 }
 
 void FDataflowEditorModeToolkit::InvalidateCachedDetailPanelState(UObject* ChangedObject)

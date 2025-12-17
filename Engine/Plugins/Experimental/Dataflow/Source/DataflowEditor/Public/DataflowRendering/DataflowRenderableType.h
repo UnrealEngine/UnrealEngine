@@ -23,6 +23,9 @@ namespace UE::Dataflow
 		/** Returns the supported render group, useful when rendering a specific type in a particular way (ie : "Surface" may render the geometry related groups ) */
 		virtual FName GetRenderGroup() const { return NAME_None; }
 
+		/** returns the class of the settings object if any */
+		virtual const UClass* GetSettingsClass() const { return nullptr; }
+
 		/** return true if the ViewMode is supported for rendering this */
 		virtual bool IsViewModeSupported(const IDataflowConstructionViewMode& ViewMode) const = 0;
 
@@ -52,4 +55,7 @@ namespace UE::Dataflow
 	virtual bool IsViewModeSupported(const UE::Dataflow::IDataflowConstructionViewMode& InViewMode) const override \
 		{ return (InViewMode.GetName() == ViewModeClass::Name); }
 
+#define UE_DATAFLOW_IRENDERABLE_SETTINGS(RenderSettingsClass) \
+	virtual const UClass* GetSettingsClass() const override \
+		{ return RenderSettingsClass::StaticClass(); }
 
