@@ -3,7 +3,6 @@
 #include "MuCO/CustomizableObjectInstance.h"
 
 #include "Algo/Find.h"
-#include "Algo/MaxElement.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/Skeleton.h"
@@ -951,9 +950,7 @@ void UCustomizableInstancePrivate::TickUpdateCloseCustomizableObjects(UCustomiza
 		{
 			const EQueuePriorityType Priority = SystemPrivate->GetUpdatePriority(Public, false);
 
-			FMutableUpdateCandidate* UpdateCandidate = InOutRequestedUpdates.Find(&Public);
-
-			if (UpdateCandidate)
+			if (FMutableUpdateCandidate* UpdateCandidate = InOutRequestedUpdates.Find(&Public))
 			{
 				ensure(HasCOInstanceFlags(PendingLODsUpdate | PendingLODsDowngrade));
 
@@ -1950,10 +1947,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 	if (!CustomizableObject)
 	{
 		UE_LOG(LogMutable, Warning, TEXT("Failed to generate SkeletalMesh for CO Instance %s. It does not have a CO."), *Instance->GetName());
-		
-		InvalidateGeneratedData();
 		Context->UpdateResult = EUpdateResult::Error;
-
 		return false;
 	}
 
@@ -1961,10 +1955,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 	if (bHasInvalidMesh)
 	{
 		UE_LOG(LogMutable, Warning, TEXT("Failed to generate SkeletalMesh for CO Instance %s. CO [%s]"), *Instance->GetName(), *GetNameSafe(CustomizableObject));
-
-		InvalidateGeneratedData();
 		Context->UpdateResult = EUpdateResult::Error;
-
 		return false;
 	}
 	
@@ -2145,8 +2136,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		if (!ComponentData)
 		{
 			ensure(false);
-			
-			InvalidateGeneratedData();
+			Context->UpdateResult = EUpdateResult::Error;
 			return false;
 		}
 
@@ -2208,7 +2198,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		if (!ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex.GetValue()))
 		{
-			InvalidateGeneratedData();
+			Context->UpdateResult = EUpdateResult::Error;
 			return false;
 		}
 
@@ -2269,7 +2259,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		const bool bBuildSkeletonDataSuccess = BuildSkeletonData(Context, *SkeletalMesh, FCustomizableObjectInstanceComponentIndex(InstanceComponentIndex) );
 		if (!bBuildSkeletonDataSuccess)
 		{
-			InvalidateGeneratedData();
+			Context->UpdateResult = EUpdateResult::Error;
 			return false;
 		}
 
@@ -2340,7 +2330,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		bool const bCopyRenderDataSuccess = BuildOrCopyRenderData(Context, SkeletalMesh, Instance, InstanceComponentIndex);
 		if (!bCopyRenderDataSuccess)
 		{
-			InvalidateGeneratedData();
+			Context->UpdateResult = EUpdateResult::Error;
 			return false;
 		}
 
@@ -4934,323 +4924,330 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 	const bool bUpdateMeshes = DoComponentsNeedUpdate(Context, bHasInvalidMesh);
 
 	// Load assets coming from SubMeshes of the newly generated Mesh
-	if (Context->InstanceUpdateData.LODs.Num())
+	for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Context->InstanceUpdateData.Components.Num(); ++InstanceComponentIndex)
 	{
-		for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Context->InstanceUpdateData.Components.Num(); ++InstanceComponentIndex)
+		const TSharedRef<const FInstanceUpdateData::FComponent>& Component = Components[InstanceComponentIndex];
+		FCustomizableInstanceComponentData* ComponentData = InstancePrivate->GetComponentData(Component->Id);
+		
+		if (!ComponentData)
+        {
+            UE_LOG(LogMutable, Error, TEXT("ComponentData is null: ComponentIDIndex : '%i', COIName :'%s'."), Component->Id.GetValue(), *Instance->GetName());
+			Context->UpdateResult = EUpdateResult::Error;
+			
+			return UE::Tasks::FTask{};
+        }
+        
+		
+		if (Component->SkeletalMesh->PassthroughObject)
 		{
-			const TSharedRef<const FInstanceUpdateData::FComponent>& Component = Components[InstanceComponentIndex];
-			FCustomizableInstanceComponentData* ComponentData = InstancePrivate->GetComponentData(Component->Id);
-			
-			if (Component->SkeletalMesh->PassthroughObject)
-			{
-				// Pass-through components don't have a Reference Mesh so don't access it
-				continue;
-			}
-			
-			const FCustomizableObjectComponentIndex ObjectComponentIndex = Component->Id;
-			const FMutableRefSkeletalMeshData& RefSkeletalMeshData = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex.GetValue()];
+			// Pass-through components don't have a Reference Mesh so don't access it
+			continue;
+		}
+		
+		const FCustomizableObjectComponentIndex ObjectComponentIndex = Component->Id;
+		const FMutableRefSkeletalMeshData& RefSkeletalMeshData = ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex.GetValue()];
 
-			for (int32 AssetUserDataIndex : RefSkeletalMeshData.AssetUserDataIndices)
-			{
+		for (int32 AssetUserDataIndex : RefSkeletalMeshData.AssetUserDataIndices)
+		{
 #if !WITH_EDITOR
-				Context->StreamedResourceIndex.AddUnique(AssetUserDataIndex); // Used to hold/release streamed resources in non-editor builds.
+			Context->StreamedResourceIndex.AddUnique(AssetUserDataIndex); // Used to hold/release streamed resources in non-editor builds.
 #endif
-				ComponentData->StreamedResourceIndex.AddUnique(AssetUserDataIndex);
-			}
+			ComponentData->StreamedResourceIndex.AddUnique(AssetUserDataIndex);
+		}
 
-			const FName ComponentName = Context->ComponentNames[Component->Id.GetValue()];
+		const FName ComponentName = Context->ComponentNames[Component->Id.GetValue()];
 
-			if (bUpdateMeshes)
+		if (bUpdateMeshes)
+		{
+			// Morphs
 			{
-				// Morphs
+				// Data
+				for (int32 LODIndex = Context->GetFirstRequestedLOD()[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 				{
-					// Data
-					for (int32 LODIndex = Context->GetFirstRequestedLOD()[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
+					const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+
+					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
+					if (!MutableMesh)
 					{
-						const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-						UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-						if (!MutableMesh)
-						{
-							continue;
-						}
-
-						LoadMorphTargetsData(StreamRequest, MutableMesh.ToStrongRef(), Context->InstanceUpdateData.RealTimeMorphTargetMeshData);
+						continue;
 					}
 
-					// Metadata
-					const int32 FirstLOD = Context->bStreamMeshLODs ?
-						Context->FirstResidentLOD[ComponentName] :
-						Context->GetFirstRequestedLOD()[ComponentName];
-				
-					for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
-					{
-						const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-						UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-						if (!MutableMesh)
-						{
-							continue;
-						}
-
-						LoadMorphTargetsMetadata(StreamRequest, MutableMesh.ToStrongRef(), Context->InstanceUpdateData.RealTimeMorphTargetMeshData);
-					}
+					LoadMorphTargetsData(StreamRequest, MutableMesh.ToStrongRef(), Context->InstanceUpdateData.RealTimeMorphTargetMeshData);
 				}
 
-				// Cloth
-				{
-					// Data
-					// From FirstResidentLOD instead of FirstRequestedLOD since clothing we generate all LODs, even the hacky streaming copied ones.
-					for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-					{
-						const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-						UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-						if (!MutableMesh)
-						{
-							continue;
-						}
-
-						if (bUpdateMeshes)
-						{
-							LoadClothing(StreamRequest, MutableMesh.ToStrongRef(), Context->InstanceUpdateData.ClothingMeshData);
-						}
-					}
-
-					// Metadata
-					for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
-					{
-						const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-						UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-						if (!MutableMesh)
-						{
-							continue;
-						}
-					
-						const TArray<uint64>& StreamedResources = MutableMesh->GetStreamedResources();
-
-						for (uint64 ResourceId : StreamedResources)
-						{
-							FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
-
-							if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::Clothing)
-							{
-								check(TypedResourceId.Id != 0 && TypedResourceId.Id <= TNumericLimits<uint32>::Max());
-
-								const TMap<uint32, FClothingStreamable>& ClothingStreamables = ModelStreamableBulkData->ClothingStreamables;
-								if (const FClothingStreamable* ClothingStreamable = ClothingStreamables.Find(TypedResourceId.Id))
-								{
-									FClothingMeshData& ReadDestData = Context->InstanceUpdateData.ClothingMeshData.FindOrAdd(TypedResourceId.Id);
-									ReadDestData.ClothingAssetIndex = ClothingStreamable->ClothingAssetIndex;
-									ReadDestData.ClothingAssetLOD = ClothingStreamable->ClothingAssetLOD;
- 								
-									// TODO: Add async loading of ClothingAsset Data. This could be loaded as an streamead resource similar to and the asset user data.
-									int32 ClothingAssetIndex = ClothingStreamable->ClothingAssetIndex; 
-									int32 PhysicsAssetIndex = ClothingStreamable->PhysicsAssetIndex;					
-									const TSoftObjectPtr<UPhysicsAsset>& PhysicsAsset = ModelResources.PhysicsAssets.IsValidIndex(PhysicsAssetIndex) 
-											? ModelResources.PhysicsAssets[PhysicsAssetIndex] 
-											: nullptr;
-
-									// The entry should always be in the map
-									if (!PhysicsAsset.IsNull())
-									{
-										if (PhysicsAsset.Get())
-										{
-											if (InstancePrivate->ClothingPhysicsAssets.IsValidIndex(ClothingAssetIndex))
-											{
-												InstancePrivate->ClothingPhysicsAssets[ClothingAssetIndex] = PhysicsAsset.Get();
-											}
-										}
-										else
-										{
-											ComponentData->ClothingPhysicsAssetsToStream.Emplace(ClothingAssetIndex, PhysicsAssetIndex);
-											AssetsToStream.AddUnique(PhysicsAsset.ToSoftObjectPath());
-										}
-									}
-								}
-								else
-								{
-									UE_LOG(LogMutable, Error, TEXT("Invalid streamed clothing data block [%llu] found."), TypedResourceId.Id);
-								}
-							}
-						}
-					}
-				}
-			}
+				// Metadata
+				const int32 FirstLOD = Context->bStreamMeshLODs ?
+					Context->FirstResidentLOD[ComponentName] :
+					Context->GetFirstRequestedLOD()[ComponentName];
 			
-			for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
+				for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount; ++LODIndex)
+				{
+					const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+
+					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
+					if (!MutableMesh)
+					{
+						continue;
+					}
+
+					LoadMorphTargetsMetadata(StreamRequest, MutableMesh.ToStrongRef(), Context->InstanceUpdateData.RealTimeMorphTargetMeshData);
+				}
+			}
+
+			// Cloth
 			{
-				const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
-
-				UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
-				if (!MutableMesh)
+				// Data
+				// From FirstResidentLOD instead of FirstRequestedLOD since clothing we generate all LODs, even the hacky streaming copied ones.
+				for (int32 LODIndex = Context->FirstResidentLOD[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
 				{
-					continue;
+					const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+
+					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
+					if (!MutableMesh)
+					{
+						continue;
+					}
+
+					if (bUpdateMeshes)
+					{
+						LoadClothing(StreamRequest, MutableMesh.ToStrongRef(), Context->InstanceUpdateData.ClothingMeshData);
+					}
 				}
+
+				// Metadata
+				for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
+				{
+					const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+
+					UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
+					if (!MutableMesh)
+					{
+						continue;
+					}
 				
-				const TArray<uint64>& StreamedResources = MutableMesh->GetStreamedResources();
+					const TArray<uint64>& StreamedResources = MutableMesh->GetStreamedResources();
 
-				for (uint64 ResourceId : StreamedResources)
-				{
-					FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
-
-					if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::AssetUserData)
+					for (uint64 ResourceId : StreamedResources)
 					{
-						const uint32 ResourceIndex = TypedResourceId.Id;
-#if !WITH_EDITOR
-						Context->StreamedResourceIndex.AddUnique(ResourceIndex); // Used to hold/release streamed resources in non-editor builds.
-#endif
-						ComponentData->StreamedResourceIndex.AddUnique(ResourceIndex);
-					}
-				}
+						FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
 
-				// Add AssetUserData from Mesh Parameters
-				for (const TStrongObjectPtr<USkeletalMesh>& StrongMesh : MutableMesh->SkeletalMeshes)
-				{
-					if (USkeletalMesh* SkeletalMesh = StrongMesh.Get())
-					{
-						if (const TArray<UAssetUserData*>* AssetUserDataArray = SkeletalMesh->GetAssetUserDataArray())
+						if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::Clothing)
 						{
-							for (UAssetUserData* AssetUserData : *AssetUserDataArray)
+							check(TypedResourceId.Id != 0 && TypedResourceId.Id <= TNumericLimits<uint32>::Max());
+
+							const TMap<uint32, FClothingStreamable>& ClothingStreamables = ModelStreamableBulkData->ClothingStreamables;
+							if (const FClothingStreamable* ClothingStreamable = ClothingStreamables.Find(TypedResourceId.Id))
 							{
-								// No need to load since the SKM is a StrongObjectPtr
-								if (AssetUserData)
+								FClothingMeshData& ReadDestData = Context->InstanceUpdateData.ClothingMeshData.FindOrAdd(TypedResourceId.Id);
+								ReadDestData.ClothingAssetIndex = ClothingStreamable->ClothingAssetIndex;
+								ReadDestData.ClothingAssetLOD = ClothingStreamable->ClothingAssetLOD;
+ 							
+								// TODO: Add async loading of ClothingAsset Data. This could be loaded as an streamead resource similar to and the asset user data.
+								int32 ClothingAssetIndex = ClothingStreamable->ClothingAssetIndex; 
+								int32 PhysicsAssetIndex = ClothingStreamable->PhysicsAssetIndex;					
+								const TSoftObjectPtr<UPhysicsAsset>& PhysicsAsset = ModelResources.PhysicsAssets.IsValidIndex(PhysicsAssetIndex) 
+										? ModelResources.PhysicsAssets[PhysicsAssetIndex] 
+										: nullptr;
+
+								// The entry should always be in the map
+								if (!PhysicsAsset.IsNull())
 								{
-									ComponentData->AssetUserDataArray.Add(AssetUserData);
-								}
-							}
-						}
-					}
-				}
-				
-				for (int32 TagIndex = 0; TagIndex < MutableMesh->GetTagCount(); ++TagIndex)
-				{
-					FString Tag = MutableMesh->GetTag(TagIndex);
-					if (Tag.RemoveFromStart("__PA:"))
-					{
-						const int32 AssetIndex = FCString::Atoi(*Tag);
-						const TSoftObjectPtr<UPhysicsAsset>& PhysicsAsset = ModelResources.PhysicsAssets.IsValidIndex(AssetIndex) ? ModelResources.PhysicsAssets[AssetIndex] : nullptr;
-
-						if (!PhysicsAsset.IsNull())
-						{
-							if (UPhysicsAsset* LoadedPhysicsAssetPtr = PhysicsAsset.Get())
-							{
-								ComponentData->PhysicsAssets.PhysicsAssetsToMerge.Add(LoadedPhysicsAssetPtr);
-							}
-							else
-							{
-								ComponentData->PhysicsAssets.PhysicsAssetToLoad.Add(AssetIndex);
-								AssetsToStream.AddUnique(PhysicsAsset.ToSoftObjectPath());
-							}
-						}
-					}
-					
-					if (Tag.RemoveFromStart("__AnimBP:"))
-					{
-						FString SlotIndexString, AnimBpIndexString;
-
-						if (Tag.Split(TEXT("_Slot_"), &SlotIndexString, &AnimBpIndexString))
-						{
-							if (SlotIndexString.IsEmpty() || AnimBpIndexString.IsEmpty())
-							{
-								continue;
-							}
-
-							const int32 AnimBpIndex = FCString::Atoi(*AnimBpIndexString);
-							if (!ModelResources.AnimBPs.IsValidIndex(AnimBpIndex))
-							{
-								continue;
-							}
-
-							FName SlotIndex = *SlotIndexString;
-
-							const TSoftClassPtr<UAnimInstance>& AnimBPAsset = ModelResources.AnimBPs[AnimBpIndex];
-
-							if (!AnimBPAsset.IsNull())
-							{
-								const TSoftClassPtr<UAnimInstance>* FoundAnimBpSlot = ComponentData->AnimSlotToBP.Find(SlotIndex);
-								bool bIsSameAnimBp = FoundAnimBpSlot && AnimBPAsset == *FoundAnimBpSlot;
-								if (!FoundAnimBpSlot)
-								{
-									ComponentData->AnimSlotToBP.Add(SlotIndex, AnimBPAsset);
-
-									if (AnimBPAsset.Get())
+									if (PhysicsAsset.Get())
 									{
-										InstancePrivate->GatheredAnimBPs.Add(AnimBPAsset.Get());
+										if (InstancePrivate->ClothingPhysicsAssets.IsValidIndex(ClothingAssetIndex))
+										{
+											InstancePrivate->ClothingPhysicsAssets[ClothingAssetIndex] = PhysicsAsset.Get();
+										}
 									}
 									else
 									{
-										AssetsToStream.AddUnique(AnimBPAsset.ToSoftObjectPath());
+										ComponentData->ClothingPhysicsAssetsToStream.Emplace(ClothingAssetIndex, PhysicsAssetIndex);
+										AssetsToStream.AddUnique(PhysicsAsset.ToSoftObjectPath());
 									}
 								}
-								else if (!bIsSameAnimBp)
-								{
-									// Two submeshes should not have the same animation slot index
-									Context->UpdateResult = EUpdateResult::Warning;
-
-									FString WarningMessage = FString::Printf(TEXT("Two submeshes have the same anim slot index [%s] in a Mutable Instance."), *SlotIndex.ToString());
-									UE_LOG(LogMutable, Warning, TEXT("%s"), *WarningMessage);
-#if WITH_EDITOR
-									FMessageLog MessageLog("Mutable");
-									MessageLog.Notify(FText::FromString(WarningMessage), EMessageSeverity::Warning, true);
-#endif
-								}
+							}
+							else
+							{
+								UE_LOG(LogMutable, Error, TEXT("Invalid streamed clothing data block [%llu] found."), TypedResourceId.Id);
 							}
 						}
 					}
-					else if (Tag.RemoveFromStart("__AnimBPTag:"))
-					{
-						InstancePrivate->AnimBPGameplayTags.AddTag(FGameplayTag::RequestGameplayTag(*Tag));
-					}
-#if WITH_EDITORONLY_DATA
-					else if (Tag.RemoveFromStart("__MeshPath:"))
-					{
-						ComponentData->MeshPartPaths.Add(Tag);
-					}
-#endif
 				}
-
-				const int32 AdditionalPhysicsNum = MutableMesh->AdditionalPhysicsBodies.Num();
-				for (int32 I = 0; I < AdditionalPhysicsNum; ++I)
-				{
-					const int32 ExternalId = MutableMesh->AdditionalPhysicsBodies[I]->CustomId;
-					
-					ComponentData->PhysicsAssets.AdditionalPhysicsAssetsToLoad.Add(ExternalId);
-					AssetsToStream.Add(ModelResources.AnimBpOverridePhysiscAssetsInfo[ExternalId].SourceAsset.ToSoftObjectPath());
-				}
-			}
-
-
-			for (int32 ResourceIndex : ComponentData->StreamedResourceIndex)
-			{
-#if WITH_EDITOR
-				if (!ModelResources.StreamedResourceDataEditor.IsValidIndex(ResourceIndex))
-				{
-					UE_LOG(LogMutable, Error, TEXT("Invalid streamed resource index. Max Index [%d]. Resource Index [%d]."), ModelResources.StreamedResourceDataEditor.Num(), ResourceIndex);
-					continue;
-				}
-
-				if (const FCustomizableObjectAssetUserData* AUDResource = ModelResources.StreamedResourceDataEditor[ResourceIndex].Data.GetPtr<FCustomizableObjectAssetUserData>())
-				{
-					AssetsToStream.AddUnique(AUDResource->AssetUserDataEditor.ToSoftObjectPath());
-				}
-#else
-				if (!ModelResources.StreamedResourceData.IsValidIndex(ResourceIndex))
-				{
-					UE_LOG(LogMutable, Error, TEXT("Invalid streamed resource index. Max Index [%d]. Resource Index [%d]."), ModelResources.StreamedResourceData.Num(), ResourceIndex);
-					continue;
-				}
-
-				const FCustomizableObjectStreamedResourceData& StreamedResource = ModelResources.StreamedResourceData[ResourceIndex];
-				if (!StreamedResource.IsLoaded())
-				{
-					AssetsToStream.AddUnique(StreamedResource.GetPath().ToSoftObjectPath());
-				}
-#endif
 			}
 		}
+		
+		for (int32 LODIndex = Context->FirstLODAvailable[ComponentName]; LODIndex < Component->LODCount; ++LODIndex)
+		{
+			const TSharedRef<FInstanceUpdateData::FLOD>& LOD = Context->InstanceUpdateData.LODs[Component->FirstLOD + LODIndex];
+
+			UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMesh> MutableMesh = LOD->Mesh;
+			if (!MutableMesh)
+			{
+				continue;
+			}
+			
+			const TArray<uint64>& StreamedResources = MutableMesh->GetStreamedResources();
+
+			for (uint64 ResourceId : StreamedResources)
+			{
+				FCustomizableObjectStreameableResourceId TypedResourceId = BitCast<FCustomizableObjectStreameableResourceId>(ResourceId);
+
+				if (TypedResourceId.Type == (uint8)FCustomizableObjectStreameableResourceId::EType::AssetUserData)
+				{
+					const uint32 ResourceIndex = TypedResourceId.Id;
+#if !WITH_EDITOR
+					Context->StreamedResourceIndex.AddUnique(ResourceIndex); // Used to hold/release streamed resources in non-editor builds.
+#endif
+					ComponentData->StreamedResourceIndex.AddUnique(ResourceIndex);
+				}
+			}
+
+			// Add AssetUserData from Mesh Parameters
+			for (const TStrongObjectPtr<USkeletalMesh>& StrongMesh : MutableMesh->SkeletalMeshes)
+			{
+				if (USkeletalMesh* SkeletalMesh = StrongMesh.Get())
+				{
+					if (const TArray<UAssetUserData*>* AssetUserDataArray = SkeletalMesh->GetAssetUserDataArray())
+					{
+						for (UAssetUserData* AssetUserData : *AssetUserDataArray)
+						{
+							// No need to load since the SKM is a StrongObjectPtr
+							if (AssetUserData)
+							{
+								ComponentData->AssetUserDataArray.Add(AssetUserData);
+							}
+						}
+					}
+				}
+			}
+			
+			for (int32 TagIndex = 0; TagIndex < MutableMesh->GetTagCount(); ++TagIndex)
+			{
+				FString Tag = MutableMesh->GetTag(TagIndex);
+				if (Tag.RemoveFromStart("__PA:"))
+				{
+					const int32 AssetIndex = FCString::Atoi(*Tag);
+					const TSoftObjectPtr<UPhysicsAsset>& PhysicsAsset = ModelResources.PhysicsAssets.IsValidIndex(AssetIndex) ? ModelResources.PhysicsAssets[AssetIndex] : nullptr;
+
+					if (!PhysicsAsset.IsNull())
+					{
+						if (UPhysicsAsset* LoadedPhysicsAssetPtr = PhysicsAsset.Get())
+						{
+							ComponentData->PhysicsAssets.PhysicsAssetsToMerge.Add(LoadedPhysicsAssetPtr);
+						}
+						else
+						{
+							ComponentData->PhysicsAssets.PhysicsAssetToLoad.Add(AssetIndex);
+							AssetsToStream.AddUnique(PhysicsAsset.ToSoftObjectPath());
+						}
+					}
+				}
+				
+				if (Tag.RemoveFromStart("__AnimBP:"))
+				{
+					FString SlotIndexString, AnimBpIndexString;
+
+					if (Tag.Split(TEXT("_Slot_"), &SlotIndexString, &AnimBpIndexString))
+					{
+						if (SlotIndexString.IsEmpty() || AnimBpIndexString.IsEmpty())
+						{
+							continue;
+						}
+
+						const int32 AnimBpIndex = FCString::Atoi(*AnimBpIndexString);
+						if (!ModelResources.AnimBPs.IsValidIndex(AnimBpIndex))
+						{
+							continue;
+						}
+
+						FName SlotIndex = *SlotIndexString;
+
+						const TSoftClassPtr<UAnimInstance>& AnimBPAsset = ModelResources.AnimBPs[AnimBpIndex];
+
+						if (!AnimBPAsset.IsNull())
+						{
+							const TSoftClassPtr<UAnimInstance>* FoundAnimBpSlot = ComponentData->AnimSlotToBP.Find(SlotIndex);
+							bool bIsSameAnimBp = FoundAnimBpSlot && AnimBPAsset == *FoundAnimBpSlot;
+							if (!FoundAnimBpSlot)
+							{
+								ComponentData->AnimSlotToBP.Add(SlotIndex, AnimBPAsset);
+
+								if (AnimBPAsset.Get())
+								{
+									InstancePrivate->GatheredAnimBPs.Add(AnimBPAsset.Get());
+								}
+								else
+								{
+									AssetsToStream.AddUnique(AnimBPAsset.ToSoftObjectPath());
+								}
+							}
+							else if (!bIsSameAnimBp)
+							{
+								// Two submeshes should not have the same animation slot index
+								Context->UpdateResult = EUpdateResult::Warning;
+
+								FString WarningMessage = FString::Printf(TEXT("Two submeshes have the same anim slot index [%s] in a Mutable Instance."), *SlotIndex.ToString());
+								UE_LOG(LogMutable, Warning, TEXT("%s"), *WarningMessage);
+#if WITH_EDITOR
+								FMessageLog MessageLog("Mutable");
+								MessageLog.Notify(FText::FromString(WarningMessage), EMessageSeverity::Warning, true);
+#endif
+							}
+						}
+					}
+				}
+				else if (Tag.RemoveFromStart("__AnimBPTag:"))
+				{
+					InstancePrivate->AnimBPGameplayTags.AddTag(FGameplayTag::RequestGameplayTag(*Tag));
+				}
+#if WITH_EDITORONLY_DATA
+				else if (Tag.RemoveFromStart("__MeshPath:"))
+				{
+					ComponentData->MeshPartPaths.Add(Tag);
+				}
+#endif
+			}
+
+			const int32 AdditionalPhysicsNum = MutableMesh->AdditionalPhysicsBodies.Num();
+			for (int32 I = 0; I < AdditionalPhysicsNum; ++I)
+			{
+				const int32 ExternalId = MutableMesh->AdditionalPhysicsBodies[I]->CustomId;
+				
+				ComponentData->PhysicsAssets.AdditionalPhysicsAssetsToLoad.Add(ExternalId);
+				AssetsToStream.Add(ModelResources.AnimBpOverridePhysiscAssetsInfo[ExternalId].SourceAsset.ToSoftObjectPath());
+			}
+		}
+
+
+		for (int32 ResourceIndex : ComponentData->StreamedResourceIndex)
+		{
+#if WITH_EDITOR
+			if (!ModelResources.StreamedResourceDataEditor.IsValidIndex(ResourceIndex))
+			{
+				UE_LOG(LogMutable, Error, TEXT("Invalid streamed resource index. Max Index [%d]. Resource Index [%d]."), ModelResources.StreamedResourceDataEditor.Num(), ResourceIndex);
+				continue;
+			}
+
+			if (const FCustomizableObjectAssetUserData* AUDResource = ModelResources.StreamedResourceDataEditor[ResourceIndex].Data.GetPtr<FCustomizableObjectAssetUserData>())
+			{
+				AssetsToStream.AddUnique(AUDResource->AssetUserDataEditor.ToSoftObjectPath());
+			}
+#else
+			if (!ModelResources.StreamedResourceData.IsValidIndex(ResourceIndex))
+			{
+				UE_LOG(LogMutable, Error, TEXT("Invalid streamed resource index. Max Index [%d]. Resource Index [%d]."), ModelResources.StreamedResourceData.Num(), ResourceIndex);
+				continue;
+			}
+
+			const FCustomizableObjectStreamedResourceData& StreamedResource = ModelResources.StreamedResourceData[ResourceIndex];
+			if (!StreamedResource.IsLoaded())
+			{
+				AssetsToStream.AddUnique(StreamedResource.GetPath().ToSoftObjectPath());
+			}
+#endif
+		}
 	}
+	
 
 	Context->PassthroughObjectLoader->Load(ModelResources.PassthroughObjects, AssetsToStream);
 	

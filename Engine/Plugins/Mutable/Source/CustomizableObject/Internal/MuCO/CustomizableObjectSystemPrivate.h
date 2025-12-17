@@ -3,7 +3,6 @@
 #pragma once
 
 #include "LogBenchmarkUtil.h"
-#include "Containers/Queue.h"
 #include "MuCO/DescriptorHash.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
@@ -20,12 +19,8 @@
 #include "MuR/Image.h"
 #include "MuR/Material.h"
 #include "MuR/ResourceID.h"
-#include "UObject/GCObject.h"
-#include "WorldCollision.h"
-#include "Engine/StreamableManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "MuCO/FMutableTaskGraph.h"
-#include "AssetRegistry/AssetData.h"
 #include "ContentStreaming.h"
 #include "Animation/MorphTarget.h"
 #include "MuCO/MutableStreamableManager.h"
@@ -909,7 +904,7 @@ public:
 	/** Mutable TaskGraph system (Mutable Thread). */
 	FMutableTaskGraph MutableTaskGraph;
 
-	/** Last Mutable task from the previous update. The next update can not start until this task has has completed. */
+	/** Last Mutable task from the previous update. The next update can not start until this task has been completed. */
 	UE::Tasks::FTask LastUpdateMutableTask = UE::Tasks::MakeCompletedTask<void>();
 	
 #if WITH_EDITORONLY_DATA

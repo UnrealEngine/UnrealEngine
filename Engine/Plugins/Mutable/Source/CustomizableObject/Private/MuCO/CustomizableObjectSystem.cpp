@@ -37,7 +37,6 @@
 #include "MuCO/ICustomizableObjectEditorModule.h"
 #include "MuT/UnrealPixelFormatOverride.h"
 #include "MuR/Parameters.h"
-#include "MuR/Types.h"
 #else
 #include "Engine/Engine.h"
 #endif
@@ -1002,9 +1001,8 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	check(IsInGameThread())
 
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
-
-	UCustomizableObject* Object = Instance ? Instance->GetCustomizableObject() : nullptr;
-	UModelResources* ModelResources = Object ? Object->GetPrivate()->GetModelResources() : nullptr;
+	UCustomizableObject* Object = IsValid(Instance) ? Instance->GetCustomizableObject() : nullptr;
+	UModelResources* ModelResources = IsValid(Object) ? Object->GetPrivate()->GetModelResources() : nullptr;
 
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 	UCustomizableObjectSystemPrivate* SystemPrivate = System ? System->GetPrivate() : nullptr;
@@ -1016,7 +1014,7 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 		SystemPrivate->CurrentMutableOperation = nullptr;
 	}
 	
-	if (Instance)
+	if (IsValid(Instance))
 	{
 		UCustomizableInstancePrivate* PrivateInstance = Instance->GetPrivate();
 		
@@ -1044,7 +1042,16 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 
 		case EUpdateResult::Error: 
 		case EUpdateResult::Error16BitBoneIndex:
-			PrivateInstance->SkeletalMeshStatus = ESkeletalMeshStatus::Error;
+			{
+				UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
+				check(InstancePrivate)
+				if (InstancePrivate)
+				{
+					InstancePrivate->InvalidateGeneratedData();
+				}
+				
+				PrivateInstance->SkeletalMeshStatus = ESkeletalMeshStatus::Error;
+			}
 			break;
 			
 		case EUpdateResult::ErrorReplaced:
@@ -1979,7 +1986,7 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Subtask_Mutable_PrepareSkeletonData);
 
-		int32 NumInstanceComponents = OperationData->InstanceUpdateData.Components.Num();
+		const int32 NumInstanceComponents = OperationData->InstanceUpdateData.Components.Num();
 		OperationData->InstanceUpdateData.SkeletonsPerInstanceComponent.SetNum(NumInstanceComponents);
 
 		for (int32 InstanceComponentIndex = 0; InstanceComponentIndex< NumInstanceComponents; ++InstanceComponentIndex)
@@ -2735,30 +2742,30 @@ namespace impl
 		check(IsInGameThread());
 
 		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-		if (!System || !System->IsValidLowLevel() || System->HasAnyFlags(RF_BeginDestroyed))
+		if (!IsValid(System))
+		{
+			Context->UpdateResult = EUpdateResult::Error;
+			FinishUpdateGlobal(Context);
+			return;
+		}
+		
+		UCustomizableObjectInstance* CustomizableObjectInstance = Context->Instance.Get();
+		if (!IsValid(CustomizableObjectInstance))
 		{
 			Context->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(Context);
 			return;
 		}
 
-		UCustomizableObjectInstance* Instance = Context->Instance.Get();
-		if (!Instance)
+		UCustomizableObject* CustomizableObject = CustomizableObjectInstance->GetCustomizableObject();
+		if (!IsValid(CustomizableObject))
 		{
 			Context->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(Context);
 			return;
 		}
-
-		UCustomizableObject* Object = Instance->GetCustomizableObject();
-		if (!Object)
-		{
-			Context->UpdateResult = EUpdateResult::Error;
-			FinishUpdateGlobal(Context);
-			return;
-		}
-
-		Instance->GetPrivate()->RelevantParameters = MoveTemp(Context->RelevantParameters);
+		
+		CustomizableObjectInstance->GetPrivate()->RelevantParameters = MoveTemp(Context->RelevantParameters);
 
 		// Actual work
 		// TODO MTBL-391: Review This hotfix
@@ -2777,7 +2784,7 @@ namespace impl
 		check(IsInGameThread());
 
 		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-		if (!System || !System->IsValidLowLevel() || System->HasAnyFlags(RF_BeginDestroyed))
+		if (!IsValid(System))
 		{
 			OperationData->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(OperationData);
@@ -2801,8 +2808,7 @@ namespace impl
 		UCustomizableObjectInstance* CustomizableObjectInstance = OperationData->Instance.Get();
 
 		// Actual work
-		// TODO: Review checks.
-		const bool bInstanceInvalid = !CustomizableObjectInstance || !CustomizableObjectInstance->IsValidLowLevel();
+		const bool bInstanceInvalid = !IsValid(CustomizableObjectInstance);
 		if (!bInstanceInvalid)
 		{
 			UCustomizableInstancePrivate* CustomizableInstancePrivateData = CustomizableObjectInstance->GetPrivate();
@@ -2833,6 +2839,12 @@ namespace impl
 			}
 		} // if (!bInstanceValid)
 
+		if (OperationData->UpdateResult == EUpdateResult::Error)
+		{
+			FinishUpdateGlobal(OperationData);
+			return;
+		}
+		
 		if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())
 		{
 			// Memory used in the context of this the update of mesh
@@ -2885,7 +2897,7 @@ namespace impl
 		check(IsInGameThread());
 
 		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-		if (!System)
+		if (!IsValid(System))
 		{
 			OperationData->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(OperationData);
@@ -2895,7 +2907,7 @@ namespace impl
 		UCustomizableObjectSystemPrivate* SystemPrivate = System->GetPrivate();
 
 		UCustomizableObject* CustomizableObject = OperationData->Object.Get(); 
-		if (!CustomizableObject)
+		if (!IsValid(CustomizableObject))
 		{
 			OperationData->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(OperationData);
@@ -2903,7 +2915,7 @@ namespace impl
 		}
 		
 		UCustomizableObjectInstance* ObjectInstance = OperationData->Instance.Get();
-		if (!ObjectInstance)
+		if (!IsValid(ObjectInstance))
 		{
 			OperationData->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(OperationData);
@@ -2979,6 +2991,12 @@ namespace impl
 		// Next Task: Load Unreal Assets
 		//-------------------------------------------------------------
 		UE::Tasks::FTask Game_LoadUnrealAssets = LoadAdditionalAssetsAndData(OperationData);
+		if (!Game_LoadUnrealAssets.IsValid())
+		{
+			OperationData->UpdateResult = EUpdateResult::Error;
+			FinishUpdateGlobal(OperationData);
+			return;
+		}
 
 		// Next-next Task: Convert Resources
 		//-------------------------------------------------------------
@@ -3037,7 +3055,7 @@ namespace impl
 		
 		Operation->StartUpdateTime = FPlatformTime::Seconds();
 
-		if (!System)
+		if (!IsValid(System))
 		{
 			Operation->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(Operation);
@@ -3047,19 +3065,17 @@ namespace impl
 		UCustomizableObjectSystemPrivate* SystemPrivate = System->GetPrivate();
 		
 		UCustomizableObject* Object = Operation->Object.Get();
-		if (!Object)
+		if (!IsValid(Object))
 		{
 			Operation->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(Operation);
 			return;
 		}
-
-		UCustomizableObjectPrivate* ObjectPrivate = Object->GetPrivate();
-
+		
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Object->GetName()); // So that we know what we are currently updating.
 
 		UCustomizableObjectInstance* Instance = Operation->Instance.Get();
-		if (!Instance) // Only start if it hasn't been already destroyed (i.e. GC after finish PIE)
+		if (!IsValid(Instance)) // Only start if it hasn't been already destroyed (i.e. GC after finish PIE)
 		{
 			Operation->UpdateResult = EUpdateResult::Error;
 			FinishUpdateGlobal(Operation);
@@ -3084,6 +3100,8 @@ namespace impl
 			FinishUpdateGlobal(Operation);
 			return;
 		}
+		
+		UCustomizableObjectPrivate* ObjectPrivate = Object->GetPrivate();
 		
 		// If the object is locked (for instance, compiling) we skip any instance update.
 		if (ObjectPrivate->bLocked)
@@ -3493,7 +3511,7 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 	return 0;
 #else // !UE_SERVER
 
-	if (!Private)
+	if (!IsValid(this) || !IsValid(Private))
 	{
 		return 0;
 	}
@@ -3508,7 +3526,7 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 		return 0;
 	}
 
-	if (GWorld)
+	if (IsValid(GWorld))
 	{
 		const EWorldType::Type WorldType = GWorld->WorldType;
 
@@ -3525,7 +3543,7 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 	for ( TArray<TObjectPtr<UCustomizableObject>>::TIterator It = GetPrivate()->ObjectsPendingLoad.CreateIterator(); It; ++It )
 	{
 		UCustomizableObject* CO = (*It);
-		if (!CO)
+		if (!IsValid(CO))
 		{
 			It.RemoveCurrent();
 			continue;
@@ -3538,9 +3556,9 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 			TSet<UCustomizableObject*> RelatedCustomizableObjects;
 			Module->GetRelatedObjects(CO, RelatedCustomizableObjects);
 
-			for (const UObject* CustObject : RelatedCustomizableObjects)
+			for (const UObject* CustomizableObject : RelatedCustomizableObjects)
 			{
-				if (CustObject && !CustObject->HasAnyFlags(EObjectFlags::RF_LoadCompleted))
+				if (CustomizableObject && !CustomizableObject->HasAnyFlags(EObjectFlags::RF_LoadCompleted))
 				{
 					bReady = false;
 					break;
@@ -3708,13 +3726,10 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 			// Look for a higher priority LOD update
 			for (TPair<const UCustomizableObjectInstance*, FMutableUpdateCandidate>& LODUpdateTuple : RequestedLODUpdates)
 			{
-				const UCustomizableObjectInstance* Instance = LODUpdateTuple.Key;
-
-				if (Instance)
+				if (const UCustomizableObjectInstance* Instance = LODUpdateTuple.Key)
 				{
 					if (UCustomizableObject* Object = Instance->GetCustomizableObject())
 					{
-
 						FMutableUpdateCandidate& LODUpdateCandidate = LODUpdateTuple.Value;
 						ensure(LODUpdateCandidate.HasBeenIssued());
 
@@ -3763,9 +3778,7 @@ int32 UCustomizableObjectSystem::TickInternal(const bool bBlocking)
 				check(PendingInstance);
 				
 				// Maybe there's a LODUpdate that has the same instance, merge both updates as an optimization
-				FMutableUpdateCandidate* LODUpdateWithSameInstance = RequestedLODUpdates.Find(PendingInstance);
-				
-				if (LODUpdateWithSameInstance)
+				if (FMutableUpdateCandidate* LODUpdateWithSameInstance = RequestedLODUpdates.Find(PendingInstance))
 				{
 					LODUpdateWithSameInstance->ApplyLODUpdateParamsToInstance(PendingInstanceUpdateFound->Context.Get());
 				}
