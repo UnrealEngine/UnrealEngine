@@ -4087,6 +4087,26 @@ int32 UControlRigSequencerEditorLibrary::AddAnimLayerFromSelection()
 
 }
 
+bool UControlRigSequencerEditorLibrary::ReorderAnimLayers(int32 OldIndex, int32 NewIndex)
+{
+	TWeakPtr<ISequencer> WeakSequencer = GetSequencerFromAsset();
+	if (WeakSequencer.IsValid() == false)
+	{
+		UE_LOG(LogControlRig, Error, TEXT("ReorderAnimLayers: Need open Sequencer"));
+		return false;
+	}
+	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
+	if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
+	{
+		return AnimLayers->ReorderAnimLayers(SequencerPtr.Get(), OldIndex, NewIndex);
+	}
+	else
+	{
+		UE_LOG(LogControlRig, Error, TEXT("ReorderAnimLayers: No Anim Layers on Level Sequence"));
+	}
+	return false;
+}
+
 //remove after 5.7
 bool UControlRigSequencerEditorLibrary::MergeAnimLayers(const TArray<int32>& Indices)
 {

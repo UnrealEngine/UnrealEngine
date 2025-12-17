@@ -284,6 +284,11 @@ public:
 	static MOVIESCENE_API const UClass* GetBoundObjectClass(UMovieSceneSequence* Sequence, const FGuid& ObjectId, int32 BindingIndex = 0);
 #endif
 
+	/*  Will set the track with this order of sections. Will return false if unsuccessful, with the operation failing. This can happen if sections
+	are not owned by the track or if there are any duplicates or if there are any missing sections. This function will not allow adding or removing
+	sections, just re-ordering them*/
+	static bool MOVIESCENE_API ResetSectionOrder(UMovieSceneTrack* Track, const TArray<UMovieSceneSection*>& NewSections);
+
 	/* Returns a sorted list of all custom binding type classes currently known. Slow, may desire to cache result*/
 	static void MOVIESCENE_API GetPrioritySortedCustomBindingTypes(TArray<const TSubclassOf<UMovieSceneCustomBinding>>& OutCustomBindingTypes);
 

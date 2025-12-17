@@ -2,6 +2,7 @@
 #include "SAnimLayers.h"
 #include "AnimLayers.h"
 #include "Templates/SharedPointer.h"
+#include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STreeView.h"
@@ -45,6 +46,37 @@ struct FAnimLayerSourceUIEntry;
 
 typedef TSharedPtr<FAnimLayerSourceUIEntry> FAnimLayerSourceUIEntryPtr;
 
+namespace UE::AIE
+{
+
+	bool bBaseLayerOnBottom = false;
+	FAutoConsoleVariableRef CVarUseLegacyControlRigTemplate(
+		TEXT("ControlRig.Sequencer.BaseAnimLayerOnBottom"),
+		bBaseLayerOnBottom,
+		TEXT("(Default: false) Puts Base Anim Layer on bottom of stack, if false(default) it puts base layer on top."),
+		ECVF_Default
+	);
+
+	int32 ConvertUIIndexIntoAnimIndex(int32 Index, int32 Num)
+	{
+		if (bBaseLayerOnBottom)
+		{
+			return (Num - 1) - Index;
+		}
+		return Index;
+	}
+
+	void SetAnimLayerIndices(TArray<int32>& Indices, int32 Num)
+	{
+		Indices.SetNum(Num);
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			Indices[Index] = UE::AIE::ConvertUIIndexIntoAnimIndex(Index, Num);
+		}
+	}
+
+}
+
 namespace AnimLayerSourceListUI
 {
 	static const FName LayerColumnName(TEXT("Layer"));
@@ -53,6 +85,7 @@ namespace AnimLayerSourceListUI
 	static const FName WeightColumnName(TEXT("Weight"));
 	static const FName TypeColumnName(TEXT("Type"));
 };
+
 
 // Structure that defines a single entry in the source UI
 struct FAnimLayerSourceUIEntry
@@ -98,7 +131,7 @@ public:
 
 	UObject* GetWeightObject() const;
 
-	int32 GetAnimLayerIndex(UAnimLayers* AnimLayers) const;
+	int32 GetAnimLayerIndex() const;
 	void ClearCaches() const { bSelectionStateValid = false; bKeyedStateIsValid = false; }
 private:
 	//cached values
@@ -110,11 +143,11 @@ private:
 	UAnimLayer* AnimLayer = nullptr;
 };
 
-int32 FAnimLayerSourceUIEntry::GetAnimLayerIndex(UAnimLayers* AnimLayers) const
+int32 FAnimLayerSourceUIEntry::GetAnimLayerIndex() const
 {
-	if (AnimLayers && AnimLayer)
+	if (AnimLayer)
 	{
-		return AnimLayers->AnimLayers.Find(AnimLayer);
+		return AnimLayer->GetAnimLayerIndex();
 	}
 	return INDEX_NONE;
 }
@@ -163,7 +196,7 @@ void FAnimLayerSourceUIEntry::DeleteAnimLayer() const
 		{
 			if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 			{
-				int32 Index = AnimLayers->GetAnimLayerIndex(AnimLayer);
+				int32 Index = GetAnimLayerIndex();
 				if (Index != INDEX_NONE)
 				{
 					AnimLayers->DeleteAnimLayer(SequencerPtr.Get(), Index);
@@ -181,7 +214,7 @@ void FAnimLayerSourceUIEntry::Duplicate() const
 		{
 			if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 			{
-				int32 Index = AnimLayers->GetAnimLayerIndex(AnimLayer);
+				int32 Index = GetAnimLayerIndex();
 				if (Index != INDEX_NONE)
 				{
 					AnimLayers->DuplicateAnimLayer(SequencerPtr.Get(), Index);
@@ -200,7 +233,7 @@ void FAnimLayerSourceUIEntry::SetPassthroughKey() const
 		{
 			if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 			{
-				int32 Index = AnimLayers->GetAnimLayerIndex(AnimLayer);
+				int32 Index = GetAnimLayerIndex();
 				if (Index != INDEX_NONE)
 				{
 					AnimLayers->SetPassthroughKey(SequencerPtr.Get(), Index);
@@ -219,7 +252,7 @@ void FAnimLayerSourceUIEntry::SetKey() const
 		{
 			if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 			{
-				int32 Index = AnimLayers->GetAnimLayerIndex(AnimLayer);
+				int32 Index = GetAnimLayerIndex();
 				if (Index != INDEX_NONE)
 				{
 					AnimLayers->SetKey(SequencerPtr.Get(), Index);
@@ -460,7 +493,7 @@ public:
 	// Gather information about all sources and update the list view 
 	void RefreshSourceData(bool bRefreshUI);
 	// Handler that creates a widget row for a given ui entry
-	TSharedRef<ITableRow> MakeSourceListViewWidget(FAnimLayerSourceUIEntryPtr Entry, const TSharedRef<STableViewBase>& OwnerTable) const;
+	TSharedRef<ITableRow> MakeSourceListViewWidget(FAnimLayerSourceUIEntryPtr Entry, const TSharedRef<STableViewBase>& OwnerTable);
 	// Handles constructing a context menu for the sources
 	TSharedPtr<SWidget> OnSourceConstructContextMenu();;
 	// Handle selection change, triggering the OnSourceSelectionChangedDelegate delegate.
@@ -474,6 +507,19 @@ public:
 	void AddController(FAnimLayerController* InController);
 
 	void RenameItem(int32 Index) const;
+
+	//drag and drop
+	FReply OnDragDetected(
+		const FGeometry& MyGeometry,
+		const FPointerEvent& MouseEvent);
+	TOptional<EItemDropZone> OnCanAcceptDrop(
+		const FDragDropEvent& DragDropEvent,
+		EItemDropZone DropZone,
+		FAnimLayerSourceUIEntryPtr TargetElement);
+	FReply OnAcceptDrop(
+		const FDragDropEvent& DragDropEvent,
+		EItemDropZone DropZone,
+		FAnimLayerSourceUIEntryPtr TargetElement);
 private:
 	// Create the sources list view
 	void CreateSourcesListView();
@@ -490,6 +536,7 @@ private:
 	void DeleteAnimLayer();
 	void Rename();
 
+
 public:
 	// Holds the data that will be displayed in the list view
 	TArray<FAnimLayerSourceUIEntryPtr> SourceData;
@@ -497,6 +544,7 @@ public:
 	TSharedPtr<SAnimLayerListView> SourcesListView;
 	//pointer to controller safe to be raw since it's the parent.
 	FAnimLayerController* Controller = nullptr;
+
 
 };
 
@@ -531,6 +579,33 @@ public:
 	mutable bool bSelectionChangedGuard = false;
 };
 
+class FAnimLayersSourceViewDragDropOp : public FDecoratedDragDropOp
+{
+public:
+	DRAG_DROP_OPERATOR_TYPE(FAnimLayersSourceViewDragDropOp, FDecoratedDragDropOp)
+		static TSharedRef<FAnimLayersSourceViewDragDropOp> New(TWeakPtr<FAnimLayerSourceUIEntry> InElement);
+	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
+	TWeakPtr<FAnimLayerSourceUIEntry> Element;
+};
+
+TSharedRef<FAnimLayersSourceViewDragDropOp> FAnimLayersSourceViewDragDropOp::New(TWeakPtr<FAnimLayerSourceUIEntry> InElement)
+{
+	TSharedRef<FAnimLayersSourceViewDragDropOp> Operation = MakeShared<FAnimLayersSourceViewDragDropOp>();
+	Operation->Element = InElement;
+	Operation->Construct();
+	return Operation;
+}
+
+TSharedPtr<SWidget> FAnimLayersSourceViewDragDropOp::GetDefaultDecorator() const
+{
+	return SNew(SBorder)
+		.Visibility(EVisibility::Visible)
+		.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+		[
+			SNew(STextBlock)
+				.Text(Element.Pin()->GetName())
+		];
+}
 
 class SAnimLayerSourcesRow : public SMultiColumnTableRow<FAnimLayerSourceUIEntryPtr>
 {
@@ -538,16 +613,21 @@ public:
 	SLATE_BEGIN_ARGS(SAnimLayerSourcesRow) {}
 	/** The list item for this row */
 	SLATE_ARGUMENT(FAnimLayerSourceUIEntryPtr, Entry)
+	SLATE_ARGUMENT(TSharedPtr<FAnimLayerSourcesView>, ListView)
 	SLATE_END_ARGS()
 
 
 	void Construct(const FArguments& Args, const TSharedRef<STableViewBase>& OwnerTableView)
 	{
 		EntryPtr = Args._Entry;
+		ListViewPtr = Args._ListView;
 		LayerTypeTextList.Emplace(new FText(LOCTEXT("Additive", "Additive")));
 		LayerTypeTextList.Emplace(new FText(LOCTEXT("Override", "Override")));
 		SMultiColumnTableRow<FAnimLayerSourceUIEntryPtr>::Construct(
 			FSuperRowType::FArguments()
+			.OnDragDetected(ListViewPtr.Get(), &FAnimLayerSourcesView::OnDragDetected)
+			.OnCanAcceptDrop(ListViewPtr.Get(), &FAnimLayerSourcesView::OnCanAcceptDrop)
+			.OnAcceptDrop(ListViewPtr.Get(), &FAnimLayerSourcesView::OnAcceptDrop)
 			.Padding(2.f),
 			OwnerTableView
 		);
@@ -926,6 +1006,7 @@ private:
 
 private:
 	FAnimLayerSourceUIEntryPtr EntryPtr;
+	TSharedPtr<FAnimLayerSourcesView> ListViewPtr;
 	TSharedPtr<SInlineEditableTextBlock> LayerNameTextBlock;
 	mutable TArray<TSharedPtr<FText>> LayerTypeTextList;
 	TSharedPtr<SComboBox<TSharedPtr<FText>>> LayerTypeCombo;
@@ -933,8 +1014,6 @@ private:
 	TSharedPtr< SAnimWeightDetails> WeightDetails;
 	TSharedPtr<SButton> MuteButton;
 	TSharedPtr<SButton> LockButton;
-
-
 };
 
 FAnimLayerSourcesView::FAnimLayerSourcesView()
@@ -947,7 +1026,7 @@ void FAnimLayerSourcesView::AddController(FAnimLayerController* InController)
 	Controller = InController;
 }
 
-TSharedRef<ITableRow> FAnimLayerSourcesView::MakeSourceListViewWidget(FAnimLayerSourceUIEntryPtr Entry, const TSharedRef<STableViewBase>& OwnerTable) const
+TSharedRef<ITableRow> FAnimLayerSourcesView::MakeSourceListViewWidget(FAnimLayerSourceUIEntryPtr Entry, const TSharedRef<STableViewBase>& OwnerTable) 
 {
 	if (FocusOnIndex != INDEX_NONE)
 	{
@@ -962,9 +1041,10 @@ TSharedRef<ITableRow> FAnimLayerSourcesView::MakeSourceListViewWidget(FAnimLayer
 						for (int32 Index = 0; Index < SourceData.Num(); ++Index)
 						{
 							const FAnimLayerSourceUIEntryPtr& Item = SourceData[Index];
-							if (Item->GetAnimLayerIndex(AnimLayers) == NextIndex)
+							if (Item->GetAnimLayerIndex() == NextIndex) //mz to fix
 							{
-								RenameItem(Index);
+								int32 RenameIndex = UE::AIE::ConvertUIIndexIntoAnimIndex(Item->GetAnimLayerIndex(), AnimLayers->AnimLayers.Num());
+								RenameItem(RenameIndex);
 								FocusOnIndex = INDEX_NONE;
 							}
 						}
@@ -973,7 +1053,8 @@ TSharedRef<ITableRow> FAnimLayerSourcesView::MakeSourceListViewWidget(FAnimLayer
 			});
 	}
 	return SNew(SAnimLayerSourcesRow, OwnerTable)
-		.Entry(Entry);
+		.Entry(Entry)
+		.ListView(AsShared());
 }
 
 void FAnimLayerSourcesView::RenameItem(int32 Index) const
@@ -1110,13 +1191,116 @@ void FAnimLayerSourcesView::AdjustmentBlend()
 			{
 				return;
 			}
-			int32 Index = Selected[0]->GetAnimLayerIndex(AnimLayers);
+			int32 Index = Selected[0]->GetAnimLayerIndex();
 			if (Index != INDEX_NONE && Index != 0) //not base
 			{
 				AnimLayers->AdjustmentBlendLayers(SequencerPtr.Get(), Index);
 			}
 		}
 	}
+}
+
+
+FReply FAnimLayerSourcesView::OnDragDetected(
+	const FGeometry& MyGeometry,
+	const FPointerEvent& MouseEvent)
+{
+	TArray<FAnimLayerSourceUIEntryPtr> Selected;
+	SourcesListView->GetSelectedItems(Selected);
+	if (Selected.Num() != 1)
+	{
+		return FReply::Unhandled();
+	}
+
+	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		const FAnimLayerSourceUIEntryPtr DraggedElement = Selected[0];
+		const TSharedRef<FAnimLayersSourceViewDragDropOp> DragDropOp = FAnimLayersSourceViewDragDropOp::New(DraggedElement);
+		return FReply::Handled().BeginDragDrop(DragDropOp);
+	}
+
+	return FReply::Unhandled();
+}
+
+TOptional<EItemDropZone> FAnimLayerSourcesView::OnCanAcceptDrop(
+	const FDragDropEvent& DragDropEvent,
+	EItemDropZone DropZone,
+	FAnimLayerSourceUIEntryPtr TargetItem)
+{
+	TOptional<EItemDropZone> ReturnedDropZone;
+
+	const TSharedPtr<FAnimLayersSourceViewDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FAnimLayersSourceViewDragDropOp>();
+	if (DragDropOp.IsValid())
+	{
+		ReturnedDropZone = DropZone == EItemDropZone::BelowItem ? EItemDropZone::BelowItem : EItemDropZone::AboveItem;
+	}
+
+	return ReturnedDropZone;
+}
+
+FReply FAnimLayerSourcesView::OnAcceptDrop(
+	const FDragDropEvent& DragDropEvent,
+	EItemDropZone DropZone,
+	FAnimLayerSourceUIEntryPtr TargetItem)
+{
+	TSharedPtr<ISequencer> SequencerPtr = UAnimLayers::GetSequencerFromAsset();
+	if (SequencerPtr.IsValid() == false)
+	{
+		return FReply::Handled();
+	}
+	UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get());
+	if (AnimLayers == nullptr)
+	{
+		return FReply::Handled();
+	}
+	const TSharedPtr<FAnimLayersSourceViewDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FAnimLayersSourceViewDragDropOp>();
+	if (!DragDropOp.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	if (Controller == nullptr)
+	{
+		return FReply::Handled();
+	}
+	
+	FAnimLayerSourceUIEntryPtr DraggedElement = DragDropOp.Get()->Element.Pin();
+	if (DraggedElement.IsValid() == false)
+	{
+		return FReply::Handled();
+	}
+
+	if (DraggedElement->GetAnimLayerIndex() == TargetItem->GetAnimLayerIndex() || 
+		DraggedElement->GetAnimLayerIndex() == 0)
+	{
+		return FReply::Handled();
+	}
+
+	//put into correct space
+	int32 TargetIndex = UE::AIE::ConvertUIIndexIntoAnimIndex(TargetItem->GetAnimLayerIndex(), AnimLayers->AnimLayers.Num());
+	const int32 DraggedIndex = UE::AIE::ConvertUIIndexIntoAnimIndex(DraggedElement->GetAnimLayerIndex(), AnimLayers->AnimLayers.Num());
+
+	if (DropZone == EItemDropZone::BelowItem)
+	{
+		if (TargetIndex < DraggedIndex)
+		{
+			TargetIndex++;
+		}
+	}
+	else if (DropZone == EItemDropZone::AboveItem)
+	{
+		if (TargetIndex > DraggedIndex)
+		{
+			TargetIndex--;
+		}
+	}
+
+	//put target back out
+	TargetIndex = UE::AIE::ConvertUIIndexIntoAnimIndex(TargetIndex, AnimLayers->AnimLayers.Num());
+
+	AnimLayers->ReorderAnimLayers(SequencerPtr.Get(), DraggedElement->GetAnimLayerIndex(), TargetIndex);
+
+	return FReply::Handled();
 }
 //////////////////////////////////////////////////////////////
 /// SMergeAnimLayersWidget
@@ -1326,7 +1510,7 @@ void FAnimLayerSourcesView::MergeLayers()
 			TArray<int32> LayersToMerge;
 			for (const FAnimLayerSourceUIEntryPtr& Ptr : Selected)
 			{
-				int32 Index = Ptr->GetAnimLayerIndex(AnimLayers);
+				int32 Index = Ptr->GetAnimLayerIndex();
 				if (Index != INDEX_NONE)
 				{
 					LayersToMerge.Add(Index);
@@ -1399,7 +1583,7 @@ TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 			SourcesListView->GetSelectedItems(Selected);
 			int32 BaseLayerIndex = Algo::IndexOfByPredicate(Selected, [AnimLayers](const FAnimLayerSourceUIEntryPtr& Key)
 				{
-					return (Key.IsValid() && Key->GetAnimLayerIndex(AnimLayers) == 0);
+					return (Key.IsValid() && Key->GetAnimLayerIndex() == 0);
 				});
 			//if we have a base layer selected only show Merge 
 			if (BaseLayerIndex != INDEX_NONE)
@@ -1461,7 +1645,7 @@ TSharedPtr<SWidget> FAnimLayerSourcesView::OnSourceConstructContextMenu()
 					MenuBuilder.AddMenuEntry(Label, ToolTipText, FSlateIcon(), Action);
 				}
 				//adjustment blending 
-				if (Selected.Num() == 1 && Selected[0]->GetAnimLayerIndex(AnimLayers) != 0)
+				if (Selected.Num() == 1 && Selected[0]->GetAnimLayerIndex() != 0)
 				{
 					FUIAction Action = FUIAction(FExecuteAction::CreateRaw((this), &FAnimLayerSourcesView::AdjustmentBlend));
 					const FText Label = LOCTEXT("AdjustmentBlend", "Adjustment Blend");
@@ -1532,8 +1716,13 @@ void FAnimLayerSourcesView::RefreshSourceData(bool bRefreshUI)
 	{
 		if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(SequencerPtr.Get()))
 		{
-			for (UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
+			TArray<int32> Indices;
+			UE::AIE::SetAnimLayerIndices(Indices, AnimLayers->AnimLayers.Num());
+			for (int32 I = 0; I < AnimLayers->AnimLayers.Num(); ++I)
 			{
+				int32 Index = Indices[I];
+				UAnimLayer* AnimLayer = AnimLayers->AnimLayers[Index];
+
 				if (Controller == nullptr || Controller->IsSelectionFilterActive() == false
 					|| AnimLayer->GetSelected() != ECheckBoxState::Unchecked)
 				{
@@ -1610,7 +1799,7 @@ void FAnimLayerController::SelectItem(const FAnimLayersScopedSelection& ScopedSe
 		int32 Count = 0;
 		for (const FAnimLayerSourceUIEntryPtr& Item : SourcesView->SourceData)
 		{
-			if (Count == Index)
+			if (Item->GetAnimLayerIndex() == Index)
 			{
 				Item->SetSelectedInList(ScopedSelection, true);
 				Selected.Add(Item);
@@ -2150,7 +2339,6 @@ SAnimWeightDetails::~SAnimWeightDetails()
 
 
 #undef LOCTEXT_NAMESPACE
-
 
 
 

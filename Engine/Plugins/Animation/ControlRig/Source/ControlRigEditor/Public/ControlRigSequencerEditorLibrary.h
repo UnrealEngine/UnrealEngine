@@ -1313,6 +1313,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers")
 	static UE_API int32 AddAnimLayerFromSelection();
 
+	/**
+	* Move Anim Layer to new index, this will also change evaluation order
+	* @param OldIndex The old index where the anim layer exists, can not be zero, can not move the base layer
+	* @param NewIndex The new where the anim layer exists, can not be zero, can not move into the base layer.
+	* @return Returns true if successful, false if not, for example if the indices are invalid, or if you are trying to move the base layer
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | Animation Layers")
+	static UE_API bool ReorderAnimLayers(int32 OldIndex, int32 NewIndex);
+
 
 	UE_DEPRECATED(5.6, "Use MergeAnimLayersWithSettings that takes FMergeAnimLayerSettings")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Sequencer Tools | Control Rig | AnimationLayers", meta = (DeprecatedFunction, DeprecationMessage = "Use MergeAnimLayersWithSettings that takes FMergeAnimLayerSettings"))

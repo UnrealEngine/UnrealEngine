@@ -1149,6 +1149,46 @@ const UClass* MovieSceneHelpers::GetBoundObjectClass(UMovieSceneSequence* Sequen
 
 #endif
 
+bool MovieSceneHelpers::ResetSectionOrder(UMovieSceneTrack* Track, const TArray<UMovieSceneSection*>& NewSections)
+{
+	if (Track)
+	{
+		const TArray<UMovieSceneSection*>& OldSections = Track->GetAllSections();
+		//make sure the sections are equivalent but maybe not in same order
+		if (NewSections.Num() != OldSections.Num())
+		{
+			return false;
+		}
+		//make sure new section have the right track parent and no nullptrs
+		for (UMovieSceneSection* NewSection : NewSections)
+		{
+			if (NewSection == nullptr || NewSection->GetTypedOuter<UMovieSceneTrack>() != Track)
+			{
+				return false;
+			}
+		}
+		//use set here to handle both duplicates and checking equivalency
+		TSet<UMovieSceneSection*> NewSet(NewSections);
+		TSet<UMovieSceneSection*> OldSet(OldSections);
+		
+		if (NewSet.Num() == OldSet.Num() && NewSet.Includes(OldSet))
+		{
+			//remove all existing
+			int32 NumSections = OldSections.Num();
+			for (int32 Index = NumSections - 1; Index >= 0; --Index)
+			{
+				Track->RemoveSectionAt(UMovieSceneTrack::FSectionIndexParameter(Index));
+			}
+			//add back new copy in order
+			for (UMovieSceneSection* Section : NewSections)
+			{
+				Track->AddSection(UMovieSceneTrack::FSectionParameter(*Section));
+			}
+			return true;
+		}
+	}
+	return false;
+}
 
 void MovieSceneHelpers::GetPrioritySortedCustomBindingTypes(TArray<const TSubclassOf<UMovieSceneCustomBinding>>& OutCustomBindingTypes)
 {
