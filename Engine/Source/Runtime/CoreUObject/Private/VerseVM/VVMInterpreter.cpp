@@ -4236,7 +4236,10 @@ class AUTORTFM_DISABLE FInterpreter
 		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
 		{
 			BumpEffectEpoch();
-			REQUIRE_CONCRETE(IncomingEffectToken);
+			if (UNLIKELY(IncomingEffectToken.IsPlaceholder()))
+			{
+				return SuspendOnLeniencyIndicator(Op, IncomingEffectToken);
+			}
 		}
 
 		VValue TokenOperand = GetOperand(Op.Token);
