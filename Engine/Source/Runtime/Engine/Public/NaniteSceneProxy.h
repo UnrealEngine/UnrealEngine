@@ -625,7 +625,7 @@ protected:
 	ENGINE_API void CreateDynamicRayTracingGeometries(FRHICommandListBase& RHICmdList);
 	ENGINE_API void ReleaseDynamicRayTracingGeometries();
 
-	TArray<FRayTracingGeometry, TInlineAllocator<MAX_MESH_LOD_COUNT>> DynamicRayTracingGeometries;
+	TArray<FRayTracingGeometry> DynamicRayTracingGeometries;
 	Nanite::CoarseMeshStreamingHandle CoarseMeshStreamingHandle = INDEX_NONE;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;

@@ -287,7 +287,7 @@ protected:
 	bool bDynamicRayTracingGeometry : 1;
 	bool bCreateDynamicRayTracingGeometries : 1;
 
-	TArray<FRayTracingGeometry, TInlineAllocator<MAX_MESH_LOD_COUNT>> DynamicRayTracingGeometries;
+	TArray<FRayTracingGeometry> DynamicRayTracingGeometries;
 	TArray<FMeshBatch> CachedRayTracingMaterials;
 	int16 CachedRayTracingMaterialsLODIndex = INDEX_NONE;
 
