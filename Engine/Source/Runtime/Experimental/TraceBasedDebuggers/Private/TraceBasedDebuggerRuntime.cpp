@@ -385,7 +385,7 @@ void FRuntimeModule::GenerateRecordingFileName(FString& OutFileName) const
 	{
 		DebuggerName,
 		FString(FApp::GetProjectName())
-		, LexToString(FApp::GetBuildTargetType())
+		, LexToString(GetBuildTargetType())
 		, FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S%s"))
 	};
 

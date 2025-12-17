@@ -108,9 +108,9 @@ public:
 	template <typename DataType>
 	void SetDebuggerData(DataType&& NewSessionData)
 	{
-		if (DataType* ChaosData = GetDebuggerData<DataType>())
+		if (DataType* DebuggerData = GetDebuggerData<DataType>())
 		{
-			*ChaosData = MoveTemp(NewSessionData);
+			*DebuggerData = MoveTemp(NewSessionData);
 		}
 		else
 		{

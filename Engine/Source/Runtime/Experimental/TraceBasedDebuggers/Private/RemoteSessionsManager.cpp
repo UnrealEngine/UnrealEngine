@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RemoteSessionsManager.h"
 
@@ -403,7 +403,9 @@ void FRemoteSessionsManager::SendPong(const FSessionPing& InMessage)
 	{
 		PongMessage->InstanceId = FApp::GetInstanceId();
 		PongMessage->SessionId = FApp::GetSessionId();
-		PongMessage->BuildTargetType = static_cast<uint8>(FApp::GetBuildTargetType());
+
+		const EBuildTargetType TargetType = GetBuildTargetType();
+		PongMessage->BuildTargetType = static_cast<uint8>(TargetType);
 
 		if (InMessage.ControllerInstanceId == PongMessage->InstanceId)
 		{
@@ -415,7 +417,7 @@ void FRemoteSessionsManager::SendPong(const FSessionPing& InMessage)
 			PongMessage->SessionName = AppSessionName == TEXT("None") || AppSessionName.IsEmpty()
 				? FString::Format(TEXT("{0} {1} {2}"),
 						{FApp::GetProjectName()
-						, FString(LexToString(FApp::GetBuildTargetType()))
+						, FString(LexToString(TargetType))
 						, FString::FromInt(FPlatformProcess::GetCurrentProcessId())})
 				: AppSessionName;
 		}
