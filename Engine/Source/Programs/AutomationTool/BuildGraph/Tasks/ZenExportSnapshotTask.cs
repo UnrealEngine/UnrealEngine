@@ -440,10 +440,10 @@ namespace AutomationTool.Tasks
 
 		private static bool TryExportOplogCommand(string app, string commandLine)
 		{
-			int attemptLimit = 2;
 			int attempt = 0;
 			// increasingly long time to wait before retrying
-			int[] waitDurationWebSeconds = [60, 300, 900];
+			int[] waitDurationWebSeconds = [60, 300, 900, 3600];
+			int attemptLimit = waitDurationWebSeconds.Length;
 
 			while (attempt < attemptLimit)
 			{
