@@ -41,6 +41,7 @@
 #include "UObject/PropertyPortFlags.h"
 #include "UObject/PropertyStateTracking.h"
 #include "UObject/UnrealType.h"
+#include "UObject/StructPostLoadContext.h"
 #include "UObject/ObjectInstancingGraph.h"
 #include "UObject/ObjectRedirector.h"
 #include "UObject/ObjectSaveContext.h"
@@ -477,6 +478,10 @@ void UObject::PostLoad()
 		LoadConfig();
 	}
 	CheckDefaultSubobjects();
+
+#if WITH_EDITOR
+	UE::FStructPostLoadContext::Get().OnPostLoad(this);
+#endif
 }
 
 #if WITH_EDITOR

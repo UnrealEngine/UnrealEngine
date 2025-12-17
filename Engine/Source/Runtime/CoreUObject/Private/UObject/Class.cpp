@@ -3335,6 +3335,11 @@ void UScriptStruct::PrepareCppStructOps()
 		UE_LOG(LogClass, Verbose, TEXT("Native struct %s has native CanEditChange."), *GetName());
 		StructFlags = EStructFlags(StructFlags | STRUCT_CanEditChange);
 	}
+	if (CppStructOps->HasPostLoad())
+	{
+		UE_LOG(LogClass, Verbose, TEXT("Native struct %s has native PostLoad."), *GetName());
+		StructFlags = EStructFlags(StructFlags | STRUCT_PostLoad);
+	}
 #endif
 
 	if (CppStructOps->HasVisitor())

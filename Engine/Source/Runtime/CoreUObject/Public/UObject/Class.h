@@ -1125,6 +1125,9 @@ enum EStructFlags
 
 	/** If set, this struct will have Visit on it to allow custom property visiting implementation */
 	STRUCT_Visitor = 0x04000000,
+
+	/** If set, this struct will have PostLoad on it in the editor. */
+	STRUCT_PostLoad UE_INTERNAL = 0x08000000,
 	
 	/** Struct flags that are automatically inherited */
 	STRUCT_Inherit				= STRUCT_HasInstancedReference|STRUCT_Atomic,
@@ -1193,6 +1196,7 @@ namespace UE::CoreUObject::Private
 		bool ClearOnFinishDestroy : 1;
 #if WITH_EDITOR
 		bool HasCanEditChange : 1;
+		/*UE_INTERNAL*/ bool HasPostLoad : 1;
 #endif
 		bool HasVisitor : 1;
 		bool HasGetPreloadDependencies : 1;
@@ -1238,6 +1242,9 @@ namespace UE::CoreUObject::Private
 			.ClearOnFinishDestroy						= TraitsType::WithClearOnFinishDestroy,
 #if WITH_EDITOR
 			.HasCanEditChange							= TraitsType::WithCanEditChange,
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			.HasPostLoad								= TraitsType::WithPostLoad,
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
 #endif
 			.HasVisitor									= TraitsType::WithVisitor,
 			.HasGetPreloadDependencies					= TraitsType::WithGetPreloadDependencies,
@@ -1518,6 +1525,12 @@ namespace UE::CoreUObject::Private
 	{
 		return ((const CppStruct*)Data)->CanEditChange(PropertyChain);
 	}
+	template <typename CppStruct>
+		requires (!!TStructOpsTypeTraits<CppStruct>::WithPostLoad)
+	UE_INTERNAL void PostLoad(void* Data)
+	{
+		((CppStruct*)Data)->PostLoad();
+	}
 	#define UE_FOREACH_FAKE_VTABLE_FUNC_EDITOR_ONLY(...) __VA_ARGS__
 #else
 	#define UE_FOREACH_FAKE_VTABLE_FUNC_EDITOR_ONLY(...)
@@ -1569,11 +1582,12 @@ namespace UE::CoreUObject::Private
 		IndexNameFunctype(19,	InitializeIntrusiveUnsetOptionalValue,	void(void* Data)) \
 		IndexNameFunctype(20,	IsIntrusiveOptionalValueSet,			bool(const void* Data)) \
 		IndexNameFunctype(21,	ClearIntrusiveOptionalValue,			void(void* Data)) \
+		IndexNameFunctype(22,	Visit,									EPropertyVisitorControlFlow(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& Context)> InFunc)) \
+		IndexNameFunctype(23,	ResolveVisitedPathInfo,					void*(void* Data, const FPropertyVisitorInfo& Info)) \
 		UE_FOREACH_FAKE_VTABLE_FUNC_EDITOR_ONLY( \
-		IndexNameFunctype(22,	CanEditChange,							bool(const FEditPropertyChain& PropertyChain, const void* Data)) \
-		) \
-		IndexNameFunctype(23,	Visit,									EPropertyVisitorControlFlow(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& Context)> InFunc)) \
-		IndexNameFunctype(24,	ResolveVisitedPathInfo,					void*(void* Data, const FPropertyVisitorInfo& Info))
+		IndexNameFunctype(24,	CanEditChange,							bool(const FEditPropertyChain& PropertyChain, const void* Data)) \
+		IndexNameFunctype(25,	PostLoad,								void(void* Data)) \
+		)
 
 	// These represent one function per optional function in the fake vtable.
 	enum class EStructOpsFakeVTableFlags : uint32
@@ -2154,6 +2168,23 @@ public:
 		bool CanEditChange(const FEditPropertyChain& PropertyChain, const void* Data) const
 		{
 			return HasCanEditChange() && FakeVPtr->GetHandlingFunc<UE::CoreUObject::Private::EStructOpsFakeVTableFlags::CanEditChange>()(PropertyChain, Data);
+		}
+
+		/** Returns true if this struct support post load. */
+		UE_INTERNAL bool HasPostLoad() const
+		{
+			return GetCapabilities().HasPostLoad;
+		}
+
+		/** PostLoad property PostLoad signature. */
+		UE_INTERNAL void PostLoad(void* Data) const
+		{
+			PRAGMA_DISABLE_INTERNAL_WARNINGS
+			if (HasPostLoad())
+			{
+				FakeVPtr->GetHandlingFunc<UE::CoreUObject::Private::EStructOpsFakeVTableFlags::PostLoad>()(Data);
+			}
+			PRAGMA_ENABLE_INTERNAL_WARNINGS
 		}
 #endif
 
