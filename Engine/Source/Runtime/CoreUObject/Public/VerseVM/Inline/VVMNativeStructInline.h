@@ -4,6 +4,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "AutoRTFM.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMEmergentType.h"
 #include "VerseVM/VVMNativeStruct.h"
@@ -58,13 +59,16 @@ inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& I
 	using StructType = typename TDecay<CppStructType>::Type;
 	checkSlow(sizeof(StructType) == GetUScriptStruct(InEmergentType)->GetStructureSize());
 
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	SetIsStruct();
 	void* Data = GetData(*InEmergentType.CppClassInfo);
 
-	AutoRTFM::EContextStatus Status = AutoRTFM::CloseIfTransactional([&] {
+	bool const bCopyInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
+	FOpResult Result = Context.CloseIf(bCopyInClosed, [&] {
 		new (Data) StructType(Forward<CppStructType>(InStruct));
 	});
-	V_DIE_IF(Status != AutoRTFM::EContextStatus::OnTrack);
+	V_DIE_UNLESS(Result.IsReturn());
 }
 
 inline VNativeStruct::VNativeStruct(FAllocationContext Context, VEmergentType& InEmergentType)

@@ -1194,6 +1194,7 @@ namespace UnrealBuildTool
 				.Arg("Object", Role.Use)
 				.Arg("FieldInitialized", Role.Use)
 				.Arg("FieldValue", Role.Use)
+				.CapturesReturnEffectToken()
 				.Suspends();
 			Inst("MoveConcreteDefaultObject")
 				.Arg("Dest", Role.UnifyDef)

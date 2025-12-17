@@ -1,7 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if !WITH_VERSE_BPVM || defined(__INTELLISENSE__)
+
 #include "VerseVM/VVMNativeRef.h"
+
+#include "AutoRTFM.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/VerseClassProperty.h"
@@ -14,8 +17,10 @@
 #include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/VBPVMRuntimeType.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMNativeRational.h"
+#include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMRuntimeError.h"
 #include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMVerseEnum.h"
@@ -432,7 +437,11 @@ VValue VNativeRef::PeekStruct(FAllocationContext Context, const void* Data, UScr
 	{
 		VEmergentType& EmergentType = Class->GetOrCreateEmergentTypeForNativeStruct(Context);
 		VNativeStruct& NativeStruct = VNativeStruct::NewUninitialized(Context, EmergentType);
-		Struct->CopyScriptStruct(NativeStruct.GetStruct(), Data);
+		bool const bCopyInClosed = AutoRTFM::IsTransactional() && !CVarUObjectLeniency.GetValueOnAnyThread();
+		FOpResult Result = Context.CloseIf(bCopyInClosed, [&] {
+			Struct->CopyScriptStruct(NativeStruct.GetStruct(), Data);
+		});
+		V_DIE_UNLESS(Result.IsReturn());
 		return NativeStruct;
 	}
 

@@ -3110,9 +3110,27 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType>
-	FOpResult RequireConcreteDefaultFieldImpl(OpType& Op)
+	template <typename OpType, typename GetFailureContextType>
+	FOpResult RequireConcreteDefaultFieldImpl(
+		OpType& Op,
+		FOp*& NextPC,
+		const VValue& IncomingEffectToken,
+		GetFailureContextType GetFailureContext,
+		VTask* CurrentTask,
+		EExecutionLoopKind ExecutionLoopKind)
 	{
+		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		{
+			// VObject::LoadField() can call into VNativeRef::PeekStruct(), which
+			// can switch to the closed. See SOL-8852.
+			// TODO(SOL-8863): The call to VObject::LoadField() could be avoided
+			// by recursively walking the fields in-place and just looking for
+			// VValue-based properties. This could avoid the call into the closed
+			// and remove the need to require a concrete effect token.
+			BumpEffectEpoch();
+			REQUIRE_CONCRETE(IncomingEffectToken);
+		}
+
 		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
 
@@ -3147,6 +3165,12 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 
 		DEF(Op.Dest, ObjectOperand);
+
+		if (ExecutionLoopKind == EExecutionLoopKind::Main && !CVarUObjectLeniency.GetValueOnAnyThread())
+		{
+			DEF(EffectToken, IncomingEffectToken);
+		}
+
 		return {FOpResult::Return};
 	}
 
@@ -5153,7 +5177,7 @@ class AUTORTFM_DISABLE FInterpreter
 	OP(NewClass)
 	OP(BindNativeClass)
 	OP_IMPL_CAPTURES_EFFECT_TOKENS(ConstructNativeDefaultObject, AwaitPC, BatchedRefs)
-	OP(RequireConcreteDefaultField)
+	OP_WITH_IMPL(RequireConcreteDefaultField, RequireConcreteDefaultFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
 	OP(MoveConcreteDefaultObject)
 	OP(EndModuleData)
 
@@ -6059,7 +6083,7 @@ class AUTORTFM_DISABLE FInterpreter
 						OP(BindNativeClass)
 						OP_IMPL_CAPTURES_EFFECT_TOKENS(ConstructNativeDefaultObject, Op.AwaitPC, Op.BatchedRefs.Get())
 						OP(EndDefaultConstructor)
-						OP(RequireConcreteDefaultField)
+						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(RequireConcreteDefaultField, RequireConcreteDefaultFieldImpl, EExecutionLoopKind::Suspension)
 						OP(MoveConcreteDefaultObject)
 						OP(EndModuleData)
 

@@ -1421,7 +1421,7 @@ struct VField
 using VFields = TArray<VField>;
 } // namespace
 
-static bool SetFieldsAndConstruct(
+AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 	FRunningContext Context,
 	VClass& Class,
 	VValueObject& Object,
@@ -1461,7 +1461,7 @@ static bool SetFieldsAndConstruct(
 	return true;
 }
 
-static bool SetFieldsAndConstruct(
+AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 	FRunningContext Context,
 	VClass& Class,
 	VNativeConstructorWrapper& Wrapper,
@@ -1502,7 +1502,7 @@ static bool SetFieldsAndConstruct(
 	return true;
 }
 
-static bool SetFieldsAndConstruct(
+AUTORTFM_DISABLE static bool SetFieldsAndConstruct(
 	FRunningContext Context,
 	VClass& Class,
 	VNativeConstructorWrapper& Wrapper,
@@ -1510,8 +1510,6 @@ static bool SetFieldsAndConstruct(
 	const VFields& Fields,
 	EValueJSONFormat Format)
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
 	UVerseClass* VerseClass = CastChecked<UVerseClass>(Object->GetClass());
 	VShape& Shape = VerseClass->Shape.Get(Context).StaticCast<VShape>();
 	for (auto&& [FieldName, FieldValue, FieldValueDomain, bIsVar] : Fields)
@@ -1561,6 +1559,8 @@ static bool SetFieldsAndConstruct(
 
 VValue VClass::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format, FFromJsonCallback Callback)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	if (VValue Result = Callback(Context, JsonValue, *this))
 	{
 		return Result;

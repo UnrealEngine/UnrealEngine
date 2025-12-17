@@ -533,7 +533,7 @@ struct FAccessContext : FContext
 	// transaction success).
 	template <typename FunctorType, typename FunctorReturnType = decltype(std::declval<FunctorType>()())>
 		requires(std::is_same_v<FunctorReturnType, void> || std::is_same_v<FunctorReturnType, FOpResult>)
-	[[nodiscard]] FOpResult Close(FunctorType&& Functor)
+	[[nodiscard]] AUTORTFM_DISABLE FOpResult Close(AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
 	{
 		FOpResult Result{FOpResult::Return};
 		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
@@ -557,7 +557,7 @@ struct FAccessContext : FContext
 	// and its result is returned, otherwise the function is called immediately
 	// in the open and FOpResult::Return is returned.
 	template <typename FunctorType>
-	[[nodiscard]] FOpResult CloseIf(bool bCondition, FunctorType&& Functor)
+	[[nodiscard]] AUTORTFM_DISABLE FOpResult CloseIf(bool bCondition, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Functor)
 	{
 		if (bCondition)
 		{
