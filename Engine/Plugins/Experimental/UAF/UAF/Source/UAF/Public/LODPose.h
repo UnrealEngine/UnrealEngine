@@ -199,6 +199,18 @@ struct FLODPose
 
 	}
 
+	const TArrayView<const FBoneIndexType> GetMeshBoneIndexToParentMeshBoneIndexMap() const
+	{
+		if (RefPose != nullptr)
+		{
+			return RefPose->GetMeshBoneIndexToParentMeshBoneIndexMap();
+		}
+		else
+		{
+			return TArrayView<const FBoneIndexType>();
+		}
+	}
+
 	const TArrayView<const FBoneIndexType> GetSkeletonBoneIndexToLODBoneIndexMap() const
 	{
 		if (RefPose != nullptr)
