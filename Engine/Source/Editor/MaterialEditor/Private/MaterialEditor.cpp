@@ -248,7 +248,7 @@ static bool MarkSubstrateAutoConversionSaved(UMaterial* Material)
 ///////////////////////////
 
 FMatExpressionPreview::FMatExpressionPreview()
-	: FEditorMaterialResourceBase()
+	: FMaterial()
 	, FMaterialRenderProxy(TEXT("FMatExpressionPreview"))
 	, UnrelatedNodesOpacity(1.0f)
 {
@@ -258,7 +258,7 @@ FMatExpressionPreview::FMatExpressionPreview()
 }
 
 FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression)
-	: FEditorMaterialResourceBase()
+	: FMaterial()
 	, FMaterialRenderProxy(GetPathNameSafe(InExpression->Material))
 	, UnrelatedNodesOpacity(1.0f)
 	, Expression(InExpression)
@@ -270,7 +270,7 @@ FMatExpressionPreview::FMatExpressionPreview(UMaterialExpression* InExpression)
 	SetQualityLevelProperties(GMaxRHIShaderPlatform);
 
 	UMaterial* BaseMaterial = InExpression->Material;
-	ReferencedTextures = InExpression->Material->GetDefaultTextures();
+	ReferencedTextures = InExpression->Material->GetReferencedTextures();
 	ReferencedTextureCollections = InExpression->Material->GetReferencedTextureCollections();
 }
 
@@ -282,6 +282,10 @@ void FMatExpressionPreview::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(ReferencedTextures);
 	Collector.AddReferencedObjects(ReferencedTextureCollections);
+	if (CachedExpressionData)
+	{
+		CachedExpressionData->AddReferencedObjects(Collector);
+	}
 }
 
 bool FMatExpressionPreview::ShouldCache(const FShaderType* ShaderType, const FVertexFactoryType* VertexFactoryType) const
@@ -415,6 +419,30 @@ bool FMatExpressionPreview::IsUsingNewHLSLGenerator() const
 		return Expression->Material->IsUsingNewHLSLGenerator();
 	}
 	return false;
+}
+
+TArrayView<const TObjectPtr<UObject>> FMatExpressionPreview::GetReferencedTextures() const
+{
+	if (CachedExpressionData)
+	{
+		// Path for new HLSL translator
+		return MakeArrayView(CachedExpressionData->ReferencedTextures);
+	}
+
+	// Legacy path
+	return MakeArrayView(ReferencedTextures);
+}
+
+TConstArrayView<TObjectPtr<UTextureCollection>> FMatExpressionPreview::GetReferencedTextureCollections() const
+{
+	if (CachedExpressionData)
+	{
+		// Path for new HLSL translator
+		return MakeArrayView(CachedExpressionData->ReferencedTextureCollections);
+	}
+
+	// Legacy path
+	return MakeArrayView(ReferencedTextureCollections);
 }
 
 bool FMatExpressionPreview::CheckInValidStateForCompilation(FMaterialCompiler* Compiler) const

@@ -238,11 +238,7 @@ void UMaterialInstanceConstant::UpdateCachedData()
 			EditorOnlyData->CachedExpressionData = CachedExpressionData->EditorOnlyData;
 		}
 
-		UpdateReferencedDefaultTextures();
-
-#if WITH_EDITOR
 		FObjectCacheEventSink::NotifyReferencedTextureChanged_Concurrent(this);
-#endif
 	}
 }
 
