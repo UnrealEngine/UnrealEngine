@@ -4,6 +4,7 @@
 #include "Components/ActorComponent.h"
 #include "Evaluation/IMovieSceneCustomClockSource.h"
 #include "Harmonix/MusicalTimebase.h"
+#include "HarmonixMetasound/MusicClock/MusicClockState.h"
 #include "HarmonixMidi/MidiSongPos.h"
 #include "HarmonixMidi/SongMaps.h"
 #include "MusicEnvironmentClockSource.h"
@@ -20,14 +21,6 @@ namespace Metasound { class FMetasoundGenerator; }
 struct FMusicalTimeSpan;
 class UAudioComponent;
 class FMusicClockDriverBase;
-
-UENUM(BlueprintType)
-enum class EMusicClockState : uint8
-{
-	Stopped,
-	Paused,
-	Running,
-};
 
 UENUM(BlueprintType)
 enum class EMusicClockDriveMethod : uint8
