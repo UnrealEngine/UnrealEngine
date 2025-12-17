@@ -11,16 +11,12 @@ namespace uba
 	struct SIZE { int cx; int cy; };
 	struct RECT { int left; int top; int right; int bottom; };
 	using COLORREF = u32;
-	using HFONT = void*;
-	using HPEN = void*;
-	using HBRUSH = void*;
-	#define TRANSPARENT  1
-	#define OPAQUE       2
-	#define TA_LEFT      0
-	#define TA_RIGHT     2
-	#define TA_CENTER    6
-	#define RGB(r,g,b)          ((COLORREF)((u8(r)|(u16(u8(g))<<8))|(u32(u8(b))<<16)))
+	#define RGB(r,g,b) ((COLORREF)((u8(r)|(u16(u8(g))<<8))|(u32(u8(b))<<16)))
 	#endif
+
+	using BrushHandle = void*;
+	using PenHandle = void*;
+	using FontHandle = void*;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -29,8 +25,8 @@ namespace uba
 	public:
 		struct Font
 		{
-			HFONT handle = 0;
-			HFONT handleUnderlined = 0;
+			FontHandle handle = 0;
+			FontHandle handleUnderlined = 0;
 			int height = 0;
 			int offset = 0;
 		};
@@ -38,14 +34,14 @@ namespace uba
 		struct PaintContext
 		{
 			virtual SIZE GetClientSize() = 0;
-			virtual void SetPen(HPEN pen) = 0;
-			virtual void SetBrush(HBRUSH b) = 0;
+			virtual void SetPen(PenHandle pen) = 0;
+			virtual void SetBrush(BrushHandle b) = 0;
 			virtual void SetFont(const Font& font, bool underlined = false) = 0;
 			virtual void SetTextColor(COLORREF color) = 0;
 			virtual void Text(int x, int y, StringView str, const RECT* clipRect) = 0;
 			virtual COLORREF GetTextColor() = 0;
 			virtual Font& GetFont() = 0;
-			virtual void FillRect(const RECT& r, HBRUSH b) = 0;
+			virtual void FillRect(const RECT& r, BrushHandle b) = 0;
 			virtual void Rectangle(int left, int top, int right, int bottom) = 0;
 			virtual void Line(int fromX, int fromY, int toX, int toY) = 0;
 			virtual void Polyline(u32 cacheId, const Vector<POINT>& polyLine) = 0;
@@ -66,11 +62,11 @@ namespace uba
 		virtual PaintContext* CreateContext(int clientWidth, int clientHeight) = 0;
 		virtual void DeleteContext(PaintContext*) = 0;
 
-		virtual HBRUSH CreateSolidBrush(COLORREF color) = 0;
-		virtual HPEN CreatePen(COLORREF color) = 0;
+		virtual BrushHandle CreateSolidBrush(COLORREF color) = 0;
+		virtual PenHandle CreatePen(COLORREF color) = 0;
 
-		virtual HFONT CreateFont(const tchar* font, int height, bool createUnderline) = 0;
-		virtual void DeleteFont(HFONT font) = 0;
+		virtual FontHandle CreateFont(const tchar* font, int height, bool createUnderline) = 0;
+		virtual void DeleteFont(FontHandle font) = 0;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

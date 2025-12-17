@@ -316,7 +316,7 @@ namespace uba
 
 		m_popupFont.handle = m_backend.CreateFont(TEXT("Consolas"), 16, false);
 		m_popupFont.height = 14;
-		//m_popupFont = (HFONT)GetStockObject(SYSTEM_FIXED_FONT);
+		//m_popupFont = (FontHandle)GetStockObject(SYSTEM_FIXED_FONT);
 
 		DWORD scrollbarFlags = 0;
 		m_verticalScrollBarEnabled = !ActiveProcessesShouldFillHeight();

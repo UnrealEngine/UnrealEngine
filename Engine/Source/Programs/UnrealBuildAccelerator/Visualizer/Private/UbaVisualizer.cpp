@@ -18,7 +18,7 @@ namespace uba
 
 	struct Visualizer::DrawTextLogger : public Logger
 	{
-		DrawTextLogger(PaintContext& c, int fh, HBRUSH bb)
+		DrawTextLogger(PaintContext& c, int fh, BrushHandle bb)
 			:	context(c)
 			,	fontHeight(fh)
 			,	backgroundBrush(bb)
@@ -104,7 +104,7 @@ namespace uba
 
 		PaintContext& context;
 		int fontHeight;
-		HBRUSH backgroundBrush;
+		BrushHandle backgroundBrush;
 		COLORREF textColor;
 		bool isFirst = true;
 		using Logger::Log;
@@ -112,7 +112,7 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	void DrawCenteredText(VisualizerBackend::PaintContext& context, const StringBuffer<>* rows, u32 rowCount, HBRUSH backgroundBrush)
+	void DrawCenteredText(VisualizerBackend::PaintContext& context, const StringBuffer<>* rows, u32 rowCount, BrushHandle backgroundBrush)
 	{
 		SIZE clientSize = context.GetClientSize();
 		for (u32 i=0; i!=rowCount; ++i)
@@ -202,6 +202,8 @@ namespace uba
 			m_processBrushes[1].cacheFetchTest = CreateBrush(31, 150, 138);
 			m_processBrushes[0].cacheFetchDownload = CreateBrush(24, 112, 110);
 			m_processBrushes[1].cacheFetchDownload = CreateBrush(31, 143, 138);
+			m_processBrushes[0].cacheMiss = CreateBrush(90, 90, 90);
+			m_processBrushes[1].cacheMiss = CreateBrush(130, 130, 130);
 			m_processBrushes[0].warning = CreateBrush(100, 100, 0);
 			m_processBrushes[1].warning = CreateBrush(100, 100, 0);
 
@@ -232,10 +234,10 @@ namespace uba
 			m_textWarningColor = RGB(170, 130, 0);
 			m_textErrorColor = RGB(190, 0, 0);
 
-			m_processBrushes[0].inProgress = CreateBrush(150, 150, 200);
-			m_processBrushes[1].inProgress = CreateBrush(170, 170, 200);
-			m_processBrushes[0].inProgressRace = CreateBrush(130, 130, 130);
-			m_processBrushes[1].inProgressRace = CreateBrush(170, 170, 170);
+			m_processBrushes[0].inProgress = CreateBrush(100, 150, 200);
+			m_processBrushes[1].inProgress = CreateBrush(120, 170, 200);
+			m_processBrushes[0].inProgressRace = CreateBrush(100, 130, 180);
+			m_processBrushes[1].inProgressRace = CreateBrush(130, 180, 210);
 
 			m_processBrushes[0].error = CreateBrush(255, 70, 70);
 			m_processBrushes[1].error = CreateBrush(255, 100, 70);
@@ -253,6 +255,8 @@ namespace uba
 			m_processBrushes[1].cacheFetchTest = CreateBrush(170, 170, 200);
 			m_processBrushes[0].cacheFetchDownload = CreateBrush(150, 150, 200);
 			m_processBrushes[1].cacheFetchDownload = CreateBrush(170, 170, 200);
+			m_processBrushes[0].cacheMiss = CreateBrush(150, 150, 150);
+			m_processBrushes[1].cacheMiss = CreateBrush(180, 180, 180);
 			m_processBrushes[0].warning = CreateBrush(170, 170, 0);
 			m_processBrushes[1].warning = CreateBrush(170, 170, 0);
 
@@ -878,7 +882,7 @@ namespace uba
 				const tchar* killReason = m_traceView.lastKillReason;
 				if (!killReason)
 					killReason = TC("mem");
-				HBRUSH brush = TCV("mem").Equals(killReason) ? m_processBrushes[0].error : m_processBrushes[0].returned;
+				BrushHandle brush = TCV("mem").Equals(killReason) ? m_processBrushes[0].error : m_processBrushes[0].returned;
 				context.FillRect(rect, brush);
 				StringBuffer<128> text;
 				text.Appendf(TC("Killing (%s)"), killReason);
@@ -1173,7 +1177,7 @@ namespace uba
 
 					Vector<POINT> line;
 
-					auto drawGraph = [&](u32 id, auto& values, auto maxValue, double scale, HPEN pen, bool accumulatingValue, int offsetY = 0)
+					auto drawGraph = [&](u32 id, auto& values, auto maxValue, double scale, PenHandle pen, bool accumulatingValue, int offsetY = 0)
 						{
 							bool loop = true;
 							u32 reconnectIndex = 0;
@@ -1500,7 +1504,7 @@ namespace uba
 									continue;
 							}
 
-							HBRUSH brush;
+							BrushHandle brush;
 
 							u64 stop = work.stop;
 
@@ -2110,9 +2114,9 @@ namespace uba
 		auto clampRect = [&](RECT& r) { r.left = Min(Max(r.left, progressRect.left), progressRect.right); r.right = Max(Min(r.right, progressRect.right), progressRect.left); };
 		bool done = process.stop != ~u64(0);
 
-		HBRUSH brush = m_processBrushes[selected].success;
+		BrushHandle brush = m_processBrushes[selected].success;
 		if (!process.returnedReason.empty())
-			brush = m_processBrushes[selected].returned;
+			brush = process.type == TraceView::ProcessType_CacheFetchTest ? m_processBrushes[selected].cacheMiss : m_processBrushes[selected].returned;
 		else if (!done)
 			brush = process.isRacing ? m_processBrushes[selected].inProgressRace : m_processBrushes[selected].inProgress;
 		else if (process.type == TraceView::ProcessType_CacheFetchTest)

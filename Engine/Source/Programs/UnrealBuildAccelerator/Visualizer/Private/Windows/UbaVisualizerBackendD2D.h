@@ -40,11 +40,11 @@ namespace uba
 			{
 				return clientSize;
 			}
-			virtual void SetPen(HPEN pen) override
+			virtual void SetPen(PenHandle pen) override
 			{
 				activePen = pen;
 			}
-			virtual void SetBrush(HBRUSH b) override
+			virtual void SetBrush(BrushHandle b) override
 			{
 				activeBrush = b;
 			}
@@ -85,7 +85,7 @@ namespace uba
 				if (clipRect)
 					renderTarget.PushAxisAlignedClip(layoutRect, D2D1_ANTIALIAS_MODE_ALIASED);
 
-				if ((HFONT)activeFontHandle == activeFont.handleUnderlined)
+				if ((FontHandle)activeFontHandle == activeFont.handleUnderlined)
 				{
 					IDWriteTextLayout* layout = nullptr;
 					owner.m_dwFactory->CreateTextLayout(str.data, str.count, activeFontHandle, 10000.0f, 1000.0f, &layout);
@@ -112,7 +112,7 @@ namespace uba
 			{
 				return activeFont;
 			}
-			virtual void FillRect(const RECT& r, HBRUSH b) override
+			virtual void FillRect(const RECT& r, BrushHandle b) override
 			{
 				D2D1_RECT_F rect = D2D1::RectF(float(r.left), float(r.top), float(r.right), float(r.bottom));
 				renderTarget.FillRectangle(rect, (ID2D1SolidColorBrush*)b);
@@ -258,8 +258,8 @@ namespace uba
 			VisualizerBackendD2D& owner;
 			ID2D1RenderTarget& renderTarget;
 			SIZE clientSize;
-			HPEN activePen = 0;
-			HBRUSH activeBrush = 0;
+			PenHandle activePen = 0;
+			BrushHandle activeBrush = 0;
 			Font activeFont;
 			IDWriteTextFormat* activeFontHandle = nullptr;
 			COLORREF activeTextColor = 0;
@@ -356,20 +356,20 @@ namespace uba
 			delete (PaintContextD2D*)context;
 		}
 
-		virtual HBRUSH CreateSolidBrush(COLORREF color) override
+		virtual BrushHandle CreateSolidBrush(COLORREF color) override
 		{
 			ID2D1SolidColorBrush* brush;
 			m_d2dRenderTarget->CreateSolidColorBrush(ToRgbD2D(color), &brush);
 			m_brushes.push_back(brush);
-			return (HBRUSH)brush;
+			return (BrushHandle)brush;
 		}
 
-		virtual HPEN CreatePen(COLORREF color) override
+		virtual PenHandle CreatePen(COLORREF color) override
 		{
-			return (HPEN)CreateSolidBrush(color);
+			return (PenHandle)CreateSolidBrush(color);
 		}
 
-		virtual HFONT CreateFont(const tchar* font, int height, bool createUnderline) override
+		virtual FontHandle CreateFont(const tchar* font, int height, bool createUnderline) override
 		{
 			auto weight = DWRITE_FONT_WEIGHT_NORMAL;
 			auto style = DWRITE_FONT_STYLE_NORMAL;
@@ -379,10 +379,10 @@ namespace uba
 				return 0;
 			textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
 			textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-			return (HFONT)textFormat;
+			return (FontHandle)textFormat;
 		}
 
-		virtual void DeleteFont(HFONT font)
+		virtual void DeleteFont(FontHandle font)
 		{
 			((IDWriteTextFormat*)font)->Release();
 		}

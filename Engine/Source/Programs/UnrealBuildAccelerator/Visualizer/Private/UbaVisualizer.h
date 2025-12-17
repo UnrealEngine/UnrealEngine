@@ -106,16 +106,17 @@ namespace uba
 
 		struct ProcessBrushes
 		{
-			HBRUSH inProgress = 0;
-			HBRUSH inProgressRace = 0;
-			HBRUSH success = 0;
-			HBRUSH error = 0;
-			HBRUSH returned = 0;
-			HBRUSH recv = 0;
-			HBRUSH send = 0;
-			HBRUSH cacheFetchTest = 0;
-			HBRUSH cacheFetchDownload = 0;
-			HBRUSH warning = 0;
+			BrushHandle inProgress = 0;
+			BrushHandle inProgressRace = 0;
+			BrushHandle success = 0;
+			BrushHandle error = 0;
+			BrushHandle returned = 0;
+			BrushHandle recv = 0;
+			BrushHandle send = 0;
+			BrushHandle cacheFetchTest = 0;
+			BrushHandle cacheFetchDownload = 0;
+			BrushHandle cacheMiss = 0;
+			BrushHandle warning = 0;
 		};
 
 		Logger& m_logger;
@@ -150,18 +151,18 @@ namespace uba
 		COLORREF m_memColor = {};
 		COLORREF m_driveColor = {};
 		COLORREF m_activeProcColor = {};
-		HBRUSH m_backgroundBrush = 0;
-		HBRUSH m_tooltipBackgroundBrush = 0;
-		HPEN m_textPen = 0;
-		HPEN m_separatorPen = 0;
-		HPEN m_sendPen = 0;
-		HPEN m_recvPen = 0;
-		HPEN m_cpuPen = 0;
-		HPEN m_memPen = 0;
-		HPEN m_drivePen = 0;
-		HPEN m_activeProcPen = 0;
-		HPEN m_processUpdatePen = 0;
-		HPEN m_checkboxPen = 0;
+		BrushHandle m_backgroundBrush = 0;
+		BrushHandle m_tooltipBackgroundBrush = 0;
+		PenHandle m_textPen = 0;
+		PenHandle m_separatorPen = 0;
+		PenHandle m_sendPen = 0;
+		PenHandle m_recvPen = 0;
+		PenHandle m_cpuPen = 0;
+		PenHandle m_memPen = 0;
+		PenHandle m_drivePen = 0;
+		PenHandle m_activeProcPen = 0;
+		PenHandle m_processUpdatePen = 0;
+		PenHandle m_checkboxPen = 0;
 		int m_sessionStepY = 0;
 
 		int m_processFontOffsetY = 0;
@@ -208,7 +209,7 @@ namespace uba
 
 		TString m_filterString;
 
-		UnorderedMap<Color, HBRUSH> m_coloredBrushes;
+		UnorderedMap<Color, BrushHandle> m_coloredBrushes;
 
 		bool m_workSelected = false;
 		u32 m_workTrack = ~0u;

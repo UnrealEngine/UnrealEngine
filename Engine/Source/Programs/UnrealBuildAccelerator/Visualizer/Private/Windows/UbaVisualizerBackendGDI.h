@@ -20,7 +20,7 @@ namespace uba
 			virtual SIZE GetClientSize() override { return clientSize; }
 			virtual void SetTextColor(COLORREF color) override { ::SetTextColor(hdc, color); }
 			virtual COLORREF GetTextColor() override { return ::GetTextColor(hdc); }
-			virtual void SetPen(HPEN pen) override { ::SelectObject(hdc, pen); }
+			virtual void SetPen(PenHandle pen) override { ::SelectObject(hdc, pen); }
 			virtual void Text(int x, int y, StringView str, const RECT* clipRect) override
 			{
 				::ExtTextOutW(hdc, x, y, clipRect ? ETO_CLIPPED : 0, clipRect, str.data, str.count, NULL);
@@ -48,7 +48,7 @@ namespace uba
 				return activeFont;
 			}
 
-			virtual void SetBrush(HBRUSH b) override
+			virtual void SetBrush(BrushHandle b) override
 			{
 				if (lastSelectedBrush != b)
 				{
@@ -57,7 +57,7 @@ namespace uba
 				}
 			}
 
-			virtual void FillRect(const RECT& r, HBRUSH b) override
+			virtual void FillRect(const RECT& r, BrushHandle b) override
 			{
 				SetBrush(b);
 				PatBlt(hdc, r.left, r.top, r.right - r.left, r.bottom - r.top, PATCOPY);
@@ -65,7 +65,7 @@ namespace uba
 
 			virtual void Rectangle(int left, int top, int right, int bottom) override
 			{
-				SetBrush((HBRUSH)GetStockObject(NULL_BRUSH));
+				SetBrush((BrushHandle)GetStockObject(NULL_BRUSH));
 				::Rectangle(hdc, left, top, right, bottom);
 			}
 
@@ -171,10 +171,10 @@ namespace uba
 			SIZE clientSize;
 
 			Font activeFont;
-			HFONT activeFontHandle;
+			FontHandle activeFontHandle;
 
 			HDC textDC = NULL;
-			HBRUSH lastSelectedBrush = 0;
+			BrushHandle lastSelectedBrush = 0;
 			HBITMAP lastSelectedBitmap = 0;
 		};
 
@@ -224,7 +224,7 @@ namespace uba
 			HGDIOBJ oldBmp = SelectObject(memDC, m_cachedBitmap);
 
 			RECT rect = { 0, 0, clientWidth, clientHeight };
-			FillRect(memDC, &rect, m_owner.m_backgroundBrush);
+			FillRect(memDC, &rect, (HBRUSH)m_owner.m_backgroundBrush);
 			SetBkColor(memDC, m_owner.m_config.DarkMode ? RGB(70, 70, 70) : RGB(180, 180, 180));
 			SetBkMode(memDC, TRANSPARENT);
 
@@ -263,23 +263,23 @@ namespace uba
 			delete (PaintContextGDI*)context;
 		}
 
-		virtual HBRUSH CreateSolidBrush(COLORREF color) override
+		virtual BrushHandle CreateSolidBrush(COLORREF color) override
 		{
 			return ::CreateSolidBrush(color);
 		}
 
-		virtual HPEN CreatePen(COLORREF color) override
+		virtual PenHandle CreatePen(COLORREF color) override
 		{
 			return ::CreatePen(PS_SOLID, 1, color);
 		}
 
-		HFONT CreateFont(const tchar* font, int height, bool createUnderline) override
+		FontHandle CreateFont(const tchar* font, int height, bool createUnderline) override
 		{
 			DWORD underline = createUnderline ? 1 : 0;
 			return ::CreateFontW(4 - height, 0, 0, 0, FW_NORMAL, 0, underline, 0, ANSI_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, font);
 		}
 
-		void DeleteFont(HFONT font)
+		void DeleteFont(FontHandle font)
 		{
 			::DeleteObject(font);
 		}
