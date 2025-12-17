@@ -83,19 +83,7 @@ void FSoftObjectProperty::SerializeItem( FStructuredArchive::FSlot Slot, void* V
 	// Allow persistent archives so they can keep track of string references. (e.g. FArchiveSaveTagImports)
 	if( !UnderlyingArchive.IsObjectReferenceCollector() || UnderlyingArchive.IsModifyingWeakAndStrongReferences() || UnderlyingArchive.IsPersistent() )
 	{
-		FSoftObjectPtr OldValue = *(FSoftObjectPtr*)Value;
 		Slot << *(FSoftObjectPtr*)Value;
-
-		// Check for references to instances of wrong types and null them out 
-#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING) 
-		if (UnderlyingArchive.IsLoading() || UnderlyingArchive.IsModifyingWeakAndStrongReferences())
-		{
-			if (OldValue.GetUniqueID() != ((FSoftObjectPtr*)Value)->GetUniqueID())
-			{
-				CheckValidObject(Value, nullptr, Defaults); // FSoftObjectProperty is never non-nullable at this point so it's ok to pass null as the current value
-			}
-		}
-#endif
 	}
 	else
 	{
