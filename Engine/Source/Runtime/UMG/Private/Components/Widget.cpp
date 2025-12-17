@@ -43,6 +43,8 @@
 #include "Extensions/UIComponent.h"
 #include "Extensions/UIComponentUserWidgetExtension.h"
 #include "Types/InvisibleToWidgetReflectorMetaData.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Styling/AppStyle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Widget)
 
@@ -531,7 +533,25 @@ void UWidget::SetToolTipText(const FText& InToolTipText)
 	TSharedPtr<SWidget> SafeWidget = GetCachedWidget();
 	if (SafeWidget.IsValid())
 	{
-		SafeWidget->SetToolTipText(InToolTipText);
+		if (!ToolTipText.IsEmpty())
+		{
+			// Match legacy tooltip style with white background
+			const TSharedRef<SToolTip> ToolTip = SNew(SToolTip)
+				.BorderImage(FAppStyle::Get().GetBrush("ToolTip.BrightBackground"))
+				[
+					SNew(STextBlock)
+					.Text(ToolTipText)
+					.Font(FAppStyle::Get().GetFontStyle("ToolTip.Font"))
+					.ColorAndOpacity(FLinearColor::Black)
+					.WrapTextAt_Static(&SToolTip::GetToolTipWrapWidth)
+				];
+
+			SafeWidget->SetToolTip(ToolTip);
+		}
+		else
+		{
+			SafeWidget->SetToolTip(TSharedPtr<IToolTip>());
+		}
 	}
 }
 
@@ -549,9 +569,9 @@ void UWidget::SetToolTip(UWidget* InToolTipWidget)
 	{
 		if ( ToolTipWidget )
 		{
+			// Match legacy tooltip style with white background
 			TSharedRef<SToolTip> ToolTip = SNew(SToolTip)
-				.TextMargin(FMargin(0))
-				.BorderImage(nullptr)
+				.BorderImage(FAppStyle::Get().GetBrush("ToolTip.BrightBackground"))
 				[
 					ToolTipWidget->TakeWidget()
 				];
@@ -1526,8 +1546,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	else if ( ToolTipWidget != nullptr )
 	{
 		TSharedRef<SToolTip> ToolTip = SNew(SToolTip)
-			.TextMargin(FMargin(0))
-			.BorderImage(nullptr)
+			// Match legacy tooltip style with white background
+			.BorderImage(FAppStyle::Get().GetBrush("ToolTip.BrightBackground"))
 			[
 				ToolTipWidget->TakeWidget()
 			];
@@ -1536,7 +1556,18 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 	else if ( !ToolTipText.IsEmpty() || ToolTipTextDelegate.IsBound() )
 	{
-		SafeWidget->SetToolTipText(PROPERTY_BINDING(FText, ToolTipText));
+		// Match legacy tooltip style with white background
+		const TSharedRef<SToolTip> ToolTip = SNew(SToolTip)
+			.BorderImage(FAppStyle::Get().GetBrush("ToolTip.BrightBackground"))
+			[
+				SNew(STextBlock)
+				.Text(PROPERTY_BINDING(FText, ToolTipText))
+				.Font(FAppStyle::Get().GetFontStyle("ToolTip.Font"))
+				.ColorAndOpacity(FLinearColor::Black)
+				.WrapTextAt_Static(&SToolTip::GetToolTipWrapWidth)
+			];
+
+		SafeWidget->SetToolTip(ToolTip);
 	}
 
 #if WITH_ACCESSIBILITY

@@ -2,15 +2,14 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Misc/Attribute.h"
 #include "Layout/Margin.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Styling/SlateColor.h"
 #include "Widgets/SWidget.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Styling/AppStyle.h"
 #include "Widgets/SCompoundWidget.h"
-#include "Styling/CoreStyle.h"
 #include "Widgets/IToolTip.h"
 
 /**
@@ -26,9 +25,11 @@ public:
 	SLATE_BEGIN_ARGS( SToolTip )
 		: _Text()
 		, _Content()
-		, _Font(FCoreStyle::Get().GetFontStyle("ToolTip.Font"))
+		, _Font(FAppStyle::Get().GetFontStyle("ToolTip.Font"))
 		, _TextMargin(FMargin(8.0f))
-		, _BorderImage(FCoreStyle::Get().GetBrush("ToolTip.Background"))
+		, _TextColor(FAppStyle::Get().GetSlateColor("ToolTip.TextColor"))
+		, _TextBorderImage(FAppStyle::Get().GetBrush("ToolTip.TextBackground"))
+		, _BorderImage(FAppStyle::Get().GetBrush("ToolTip.Background"))
 		, _IsInteractive(false)
 		, _OnSetInteractiveWindowLocation()
 	{ }
@@ -44,6 +45,12 @@ public:
 		
 		/** Margin between the tool tip border and the text content */
 		SLATE_ATTRIBUTE(FMargin, TextMargin)
+
+		/** The color of the text displayed in this tool tip */
+		SLATE_ATTRIBUTE(FSlateColor, TextColor)
+
+		/** The background/border image to display for text tooltips */
+		SLATE_ATTRIBUTE(const FSlateBrush*, TextBorderImage)
 
 		/** The background/border image to display */
 		SLATE_ATTRIBUTE(const FSlateBrush*, BorderImage)
@@ -62,8 +69,6 @@ public:
 	 * @param	InArgs	The declaration data for this widget
 	 */
 	SLATE_API void Construct( const FArguments& InArgs );
-
-public:
 
 	// IToolTip interface
 
@@ -91,12 +96,9 @@ public:
 		return TextContent.Get();
 	}
 
-public:
-
 	static SLATE_API float GetToolTipWrapWidth();
 
 private:
-
 	// Text block widget.
 	TAttribute<FText> TextContent;
 
@@ -111,8 +113,14 @@ private:
 
 	// Margin between the tool tip border and the text content
 	TAttribute<FMargin> TextMargin;
+	
+	/** Color used for the text displayed */
+	TAttribute<FSlateColor> TextColor;
+	
+	/** The background/border image to display for text tooltips */
+	TAttribute<const FSlateBrush*> TextBorderImage;
 
-	// The background/border image to display
+	/** The background/border image to display for custom content */
 	TAttribute<const FSlateBrush*> BorderImage;
 	
 	// Whether the tooltip should be considered interactive.

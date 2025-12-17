@@ -116,11 +116,9 @@ FOptimusEditorStyle::FOptimusEditorStyle() :
 
 		Set( "Node.ToolTipLabel", FTextBlockStyle(NormalText)
 			.SetFont( DEFAULT_FONT( "Bold", 9 ))
-			.SetColorAndOpacity(FLinearColor::Black)
 			);
 		Set( "Node.ToolTipContent", FTextBlockStyle(NormalText)
 			.SetFont( DEFAULT_FONT( "Regular", 9))
-			.SetColorAndOpacity(FLinearColor::Black)
 			);
 		
 		

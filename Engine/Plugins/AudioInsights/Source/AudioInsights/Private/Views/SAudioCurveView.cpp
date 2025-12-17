@@ -102,7 +102,6 @@ TSharedRef<SToolTip> SAudioCurveView::CreateCurveTooltip()
 		{ 
 			return MetadataPerCurve == nullptr ? EVisibility::Collapsed : EVisibility::Visible; 
 		})
-		.BorderImage(FCoreStyle::Get().GetBrush("ToolTip.BrightBackground"))
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -110,28 +109,24 @@ TSharedRef<SToolTip> SAudioCurveView::CreateCurveTooltip()
 				SNew(STextBlock)
 				.Text(this, &SAudioCurveView::GetCurveToolTipDisplayNameText)
 				.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
-				.ColorAndOpacity(FLinearColor::Black)
 			]
 			+ SVerticalBox::Slot()
 			[
 				SNew(STextBlock)
 				.Text(this, &SAudioCurveView::GetCurveToolTipXValueText)
 				.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
-				.ColorAndOpacity(FLinearColor::Black)
 			]
 			+ SVerticalBox::Slot()
 			[
 				SNew(STextBlock)
 				.Text(this, &SAudioCurveView::GetCurveToolTipYValueText)
 				.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
-				.ColorAndOpacity(FLinearColor::Black)
 			]
 			+ SVerticalBox::Slot()
 			[
 				SNew(STextBlock)
 				.Text(AdditionalToolTipText)
 				.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
-				.ColorAndOpacity(FLinearColor::Black)
 				.Visibility_Lambda([this]() { return AdditionalToolTipText.IsSet() && !AdditionalToolTipText.Get().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
 			]
 		];

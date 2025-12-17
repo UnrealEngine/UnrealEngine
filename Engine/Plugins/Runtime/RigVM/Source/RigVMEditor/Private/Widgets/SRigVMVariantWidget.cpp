@@ -24,7 +24,6 @@ void SRigVMVariantToolTipWithTags::Construct(const FArguments& InArgs)
 	SToolTip::Construct(
 	SuperClassArgs
 		.TextMargin(11.0f)
-		.BorderImage( FCoreStyle::Get().GetBrush("ToolTip.BrightBackground") )
 	);
 }
 
@@ -53,7 +52,6 @@ void SRigVMVariantToolTipWithTags::OnOpening()
 		SNew( STextBlock )
 		.Text( SuperClassArgs._Text )
 		.Font( SuperClassArgs._Font )
-		.ColorAndOpacity( FLinearColor::Black )
 		.WrapTextAt_Static( &SToolTip::GetToolTipWrapWidth )
 	];
 
