@@ -110,6 +110,13 @@ static FAutoConsoleVariableRef CVar_HttpIoDispatcherMaxRangeKiB(
 	ECVF_Default
 );
 
+int32 GIaxHttpSortRequestsByType = -1;
+static FAutoConsoleVariableRef CVar_IaxHttpSortRequestsByType(
+	TEXT("iax.HttpSortRequestsByType"),
+	GIaxHttpSortRequestsByType,
+	TEXT("-1 = Favor IAS Request, 0 = Treat all requests equally, 1 = Favor IAD requests")
+);
+
 float GHttpIoDispatcherShutdownTimeoutSeconds = 5.0;
 static FAutoConsoleVariableRef CVar_HttpIoDispatcherShutdownTimeoutSeconds(
 	TEXT("iax.HttpIoDispatcherShutdownTimeoutSeconds"),
@@ -484,6 +491,21 @@ FReturnedRefCountValue FHttpRequest::Release() const
 ////////////////////////////////////////////////////////////////////////////////
 static bool HttpRequestSortPredicate(const FHttpRequest& LHS, const FHttpRequest& RHS)
 {
+	// 'iax.HttpSortRequestsByType' must be enabled and the requests need to be of different types
+	// Note this assumes that all requests in the chain have the same type which is currently true.
+	if (GIaxHttpSortRequestsByType != 0 && LHS.GetHttpRequestType() != RHS.GetHttpRequestType())
+	{
+		if (GIaxHttpSortRequestsByType < 0) // Negative value favors streaming (IAS)
+		{
+			return LHS.GetHttpRequestType() == EHttpRequestType::Streaming;
+		}
+
+		if (GIaxHttpSortRequestsByType > 0) // Positive value favors installed (IAD)
+		{
+			return LHS.GetHttpRequestType() == EHttpRequestType::Installed;
+		}
+	}
+
 	if (LHS.Options.GetPriority() == RHS.Options.GetPriority())
 	{
 		return LHS.SeqNo < RHS.SeqNo;
