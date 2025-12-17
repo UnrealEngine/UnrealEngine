@@ -875,7 +875,12 @@ void UPCGGraph::BeginDestroy()
 		InputNode->OnNodeChangedDelegate.RemoveAll(this);
 	}
 
-	FPCGModule::GetPCGModuleChecked().NotifyGraphChanged(this, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
+	// BeginDestroy can happen when the module is already trying to unload, so make sure we only notify if the module is actually loaded.
+	if (FPCGModule::IsPCGModuleLoaded())
+	{
+		FPCGModule::GetPCGModuleChecked().NotifyGraphChanged(this, EPCGChangeType::Structural | EPCGChangeType::GenerationGrid);
+	}
+
 #endif
 
 	Super::BeginDestroy();
