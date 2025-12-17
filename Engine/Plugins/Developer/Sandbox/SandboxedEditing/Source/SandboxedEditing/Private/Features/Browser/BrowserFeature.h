@@ -7,6 +7,7 @@
 #include "Templates/UnrealTemplate.h"
 #include "ViewModels/BrowserViewModels.h"
 #include "Views/AskUserAboutDirtyPackagesView.h"
+#include "Views/BrowserViews.h"
 
 class SDockTab;
 class FSpawnTabArgs;
@@ -47,12 +48,11 @@ private:
 	const FSandboxColumnRegistry SandboxColumns;
 	/** Holds all view models relevant for the browser. */
 	const FBrowserViewModels ViewModels;
+	/** Holds all explicit views. */
+	const FBrowserViews Views;
 	
 	/** Binds user commands to models.*/
 	const TSharedRef<FBrowserCommandBindings> CommandBindings;
-	
-	/** Displays editor notifications (toaster, dialogue, etc.) for when the user tries to leave the sandbox with in-memory changes. */
-	FAskUserAboutDirtyPackagesView LeaveWithDirtyPackagesView;
 	
 	void RegisterTabSpawner();
 	void UnregisterTabSpawner();

@@ -67,8 +67,13 @@ public:
 
 	/** Persists all changes */
 	void PersistAllChanges() const;
+	/** Persists given files. */
+	void PersistFiles(TConstArrayView<FString> InFiles) const;
 	/** @return Whether all changes can be persisted */
 	bool CanPersistAllChanges() const;
+	
+	/** @return The file changes that were performed by the sandbox. */
+	FileSandboxCore::FGatheredFileChanges GatherFileChanges() const;
 
 	/** Discards all changes */
 	void DiscardAllChanges() const;

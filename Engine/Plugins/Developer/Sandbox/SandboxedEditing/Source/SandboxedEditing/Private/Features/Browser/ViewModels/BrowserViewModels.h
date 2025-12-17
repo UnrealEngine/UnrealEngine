@@ -7,15 +7,13 @@
 #include "Leaving/LeaveSandboxViewModel.h"
 #include "List/FilterSandboxViewModel.h"
 #include "List/SandboxListViewModel.h"
+#include "Persist/PersistSandboxViewModel.h"
 #include "SandboxControlsViewModel.h"
 #include "SandboxMetaDataViewModel.h"
 #include "List/SandboxColumnRegistry.h"
 #include "Templates/SharedPointer.h"
 
-namespace UE::FileSandboxUI
-{
-class IExternalSandboxActiveViewModel;
-}
+namespace UE::FileSandboxUI { class IExternalSandboxActiveViewModel; }
 
 namespace UE::SandboxedEditing
 {
@@ -34,8 +32,11 @@ struct FBrowserViewModels
 	/** Handles changing metadata of a sandbox. */
 	const TSharedRef<FSandboxMetaDataViewModel> MetaDataViewModel;
 	
+	/** Handles persisting the active sandbox. */
+	const TSharedRef<FPersistSandboxViewModel> PersistViewModel;
 	/** Handles leaving an active sandbox. */
 	const TSharedRef<FLeaveSandboxViewModel> LeaveViewModel;
+	
 	/** Used for widgets to switch states when the active sandbox changes. */
 	const TSharedRef<FActiveSandboxTrackerViewModel> ActiveSandboxTrackerViewModel;
 	/** Used for widgets that display info about the currently active sandbox. */
@@ -52,7 +53,8 @@ struct FBrowserViewModels
 		, ListViewModel(MakeShared<FSandboxListViewModel>(InModel, FilterSandboxViewModel, InSandboxColumns.ColumnBehaviors))
 		, ControlsViewModel(MakeShared<FSandboxControlsViewModel>(InModel))
 		, MetaDataViewModel(MakeShared<FSandboxMetaDataViewModel>(InModel))
-		, LeaveViewModel(MakeShared<FLeaveSandboxViewModel>(InModel))
+		, PersistViewModel(MakeShared<FPersistSandboxViewModel>(InModel))
+		, LeaveViewModel(MakeShared<FLeaveSandboxViewModel>(InModel, PersistViewModel))
 		, ActiveSandboxTrackerViewModel(MakeShared<FActiveSandboxTrackerViewModel>(InModel))
 		, ActiveSandboxDetailsViewModel(MakeShared<FActiveSandboxDetailsViewModel>(InModel, LeaveViewModel))
 		, ExternalSandboxViewModel(InExternalSandboxViewModel)

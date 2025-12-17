@@ -65,6 +65,13 @@ public:
 	 * @see ISandboxManager::EnumerateFileChanges.
 	 */
 	virtual void EnumerateFileChanges(TFunctionRef<FProcessFileChangeSignature> InProcess) const = 0;
+	
+	/** 
+	 * @return Whether any changes have to any files.
+	 * @note This does not include packages with in-memory changes only.
+	 * @see GetDirtyPackages
+	 */
+	UE_API bool HasFileChanges() const;
 
 	
 	/** @return Whether the given package file exists on non sandbox path, i.e. whether the file was deleted in sandbox mode. */

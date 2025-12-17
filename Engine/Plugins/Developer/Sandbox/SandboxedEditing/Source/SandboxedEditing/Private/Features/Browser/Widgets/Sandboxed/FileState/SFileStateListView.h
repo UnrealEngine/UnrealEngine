@@ -1,0 +1,48 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Features/Browser/ViewModels/FileState/FileStateColumns.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/SListView.h"
+
+class STableViewBase;
+class ITableRow;
+class SHeaderRow;
+
+namespace UE::SandboxedEditing
+{
+class IFileStateViewModel;
+
+/** Displays a list view FFileStateItem provided by IFileStateViewModel. */
+class SFileStateListView : public SCompoundWidget
+{
+public:
+	
+	SLATE_BEGIN_ARGS(SFileStateListView) {}
+		/** Used to build the columns. */
+		SLATE_ARGUMENT(FFileStateColumnFactoryMap, ColumnFactories)
+	SLATE_END_ARGS()
+	
+	void Construct(const FArguments& InArgs, const TSharedRef<IFileStateViewModel>& InViewModel);
+	
+private:
+	
+	/** The view model being displayed */
+	TSharedPtr<IFileStateViewModel> ViewModel;
+	
+	/** The list view displaying the items. */
+	TSharedPtr<SListView<TSharedPtr<FFileStateItem>>> ListView;
+	
+	/** Used to build the columns. */
+	TMap<FName, TSharedRef<IFileStateColumnWidgetFactory>> ColumnFactories;
+	
+	/** @return The header row to display at the top of the table */
+	TSharedRef<SHeaderRow> MakeHeaderRow();
+	
+	/** @return Widget for the items */
+	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FFileStateItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable) const;
+};
+}
+

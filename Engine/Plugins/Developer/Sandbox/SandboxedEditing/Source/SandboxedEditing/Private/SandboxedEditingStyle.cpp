@@ -42,6 +42,7 @@ void FSandboxedEditingStyle::RegisterBrowserStyle()
 	Set("SandboxedEditing.Browser.DeleteSandbox", new IMAGE_BRUSH("DeleteSandbox_48", Icon24x24, IconColorAndOpacity));
 	Set("SandboxedEditing.Browser.LeaveSandbox", new IMAGE_BRUSH("LeaveSandbox_48", Icon24x24, IconColorAndOpacity));
 	
+	// Sandbox browser
 	Set("SandboxedEditing.Browser.RowPadding", FMargin(0.f, 4.f));
 	Set("SandboxedEditing.Browser.NameColumn.Padding", FMargin(16.f, 0.f, 0.f, 0.f));
 	Set("SandboxedEditing.Browser.NameColumn.FillWidth", 2.f);
@@ -50,6 +51,13 @@ void FSandboxedEditingStyle::RegisterBrowserStyle()
 	Set("SandboxedEditing.Browser.LastModifiedColumn.Padding", FMargin(8.f, 0.f, 0.f, 0.f));
 	Set("SandboxedEditing.Browser.LastModifiedColumn.FillWidth", 1.f);
 	
+	Set("SandboxedEditing.FileActions.RowPadding", FMargin(0.f, 4.f));
+	Set("SandboxedEditing.FileActions.PathColumn.Padding", FMargin(16.f, 0.f, 0.f, 0.f));
+	Set("SandboxedEditing.FileActions.PathColumn.FillWidth", 2.f);
+	Set("SandboxedEditing.FileActions.PersistCheckbox.Padding", FMargin(2.f, 0.f, 0.f, 0.f));
+	Set("SandboxedEditing.FileActions.PersistCheckbox.FixedWidth", 23.f);
+	Set("SandboxedEditing.FileActions.FileActionColumn.Padding", FMargin(0.f, 0.f, 0.f, 0.f));
+	Set("SandboxedEditing.FileActions.FileActionColumn.FixedWidth", 23.f);
 }
 
 void FSandboxedEditingStyle::RegisterSharedStyle()

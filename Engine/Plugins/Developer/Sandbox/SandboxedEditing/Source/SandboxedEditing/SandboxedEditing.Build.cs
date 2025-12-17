@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"Slate", 
 					"SlateCore", 
+					"SourceControl",
 					"ToolMenus", 
 					"ToolWidgets", 
 					"WorkspaceMenuStructure", 

@@ -159,7 +159,14 @@ bool FSandboxSystemModel::IsAllowedToLeaveSandbox(FText* OutReason) const
 
 bool FSandboxSystemModel::CanLeaveSandboxWithoutFurtherActions() const
 {
-	return IsAllowedToLeaveSandbox() && GetInMemoryChanges().IsEmpty();
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxManager& SandboxManager = Module.GetSandboxManager();
+	ISandboxInstance* Instance = SandboxManager.GetActiveSandboxInstance();
+	
+	const bool bHasSandboxedChanges = Instance && !Instance->HasFileChanges();
+	const bool bHasInMemoryChanges = GetInMemoryChanges().IsEmpty();
+	return IsAllowedToLeaveSandbox() && bHasSandboxedChanges && bHasInMemoryChanges;
 }
 
 TArray<UPackage*> FSandboxSystemModel::GetInMemoryChanges() const
@@ -222,9 +229,29 @@ void FSandboxSystemModel::PersistAllChanges() const
 	}
 }
 
+void FSandboxSystemModel::PersistFiles(TConstArrayView<FString> InFiles) const
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxManager& SandboxManager = Module.GetSandboxManager();
+	if (ISandboxInstance* Instance = SandboxManager.GetActiveSandboxInstance())
+	{
+		Instance->PersistSandbox(FPersistArgs{ InFiles });
+	}
+}
+
 bool FSandboxSystemModel::CanPersistAllChanges() const
 {
 	return HasActiveSandbox();
+}
+
+FileSandboxCore::FGatheredFileChanges FSandboxSystemModel::GatherFileChanges() const
+{
+	using namespace FileSandboxCore;
+	IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
+	ISandboxManager& SandboxManager = Module.GetSandboxManager();
+	ISandboxInstance* Instance = SandboxManager.GetActiveSandboxInstance();
+	return Instance ? Instance->GatherChangedFiles() : FGatheredFileChanges{};
 }
 
 void FSandboxSystemModel::DiscardAllChanges() const

@@ -38,4 +38,15 @@ FGatheredFileChanges ISandboxInstance::GatherChangedFiles(EFileChangeGatherFlags
 	});
 	return Result;
 }
+
+bool ISandboxInstance::HasFileChanges() const
+{
+	bool bHasChanges = false;
+	EnumerateFileChanges([&bHasChanges](const FString& InFile, ESandboxFileChange InChange)
+	{
+		bHasChanges = true;
+		return EBreakBehavior::Break;
+	});
+	return bHasChanges;
+}
 }

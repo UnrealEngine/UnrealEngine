@@ -1,0 +1,20 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Features/Browser/ViewModels/FileState/IFileStateColumnBehavior.h"
+#include "Features/Browser/ViewModels/FileState/IFileStateColumnWidgetFactory.h"
+
+namespace UE::SandboxedEditing
+{
+class FActionFileStateColumn : public IFileStateColumnBehavior, public IFileStateColumnWidgetFactory
+{
+public:
+	
+	//~ Begin IFileStateWidgetFactory Interface
+	virtual SHeaderRow::FColumn::FArguments MakeColumnArguments() override;
+	virtual TSharedRef<SWidget> MakeColumnWidget(const FMakeFileStateColumnWidgetArgs& InArgs) override;
+	//~ End IFileStateWidgetFactory Interface
+};
+}
+

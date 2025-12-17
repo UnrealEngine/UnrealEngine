@@ -56,8 +56,8 @@ FBrowserFeature::FBrowserFeature(
 	: SandboxModel(InSandboxModel)
 	, SandboxColumns(BrowserDetail::MakeSandboxColumnRegistry())
 	, ViewModels(SandboxColumns, SandboxModel, InExternalSandboxViewModel)
+	, Views(ViewModels.PersistViewModel, ViewModels.LeaveViewModel)
 	, CommandBindings(MakeShared<FBrowserCommandBindings>(ViewModels))
-	, LeaveWithDirtyPackagesView(ViewModels.LeaveViewModel)
 {
 	RegisterTabSpawner();
 }

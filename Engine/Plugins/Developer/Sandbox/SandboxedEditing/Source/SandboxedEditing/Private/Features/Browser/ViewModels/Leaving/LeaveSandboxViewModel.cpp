@@ -2,16 +2,25 @@
 
 #include "LeaveSandboxViewModel.h"
 
+#include "Features/Browser/ViewModels/Persist/PersistWorkflowUserChoice.h"
+#include "Features/Browser/ViewModels/Persist/PersistSandboxViewModel.h"
 #include "Framework/Models/SandboxSystemModel.h"
 #include "Types/GatheredFileChanges.h"
 
 namespace UE::SandboxedEditing
 {
 FLeaveSandboxViewModel::FLeaveSandboxViewModel(
-	const TSharedRef<FSandboxSystemModel> InModel
+	const TSharedRef<FSandboxSystemModel> InModel, 
+	const TSharedRef<FPersistSandboxViewModel> InPersistViewModel
 	)
 	: Model(InModel)
+	, PersistViewModel(InPersistViewModel)
 {}
+
+FLeaveSandboxViewModel::~FLeaveSandboxViewModel()
+{
+	PersistViewModel->OnEndPersistWorkflow().RemoveAll(this);
+}
 
 void FLeaveSandboxViewModel::LeaveSandbox()
 {
@@ -36,11 +45,20 @@ void FLeaveSandboxViewModel::LeaveSandbox()
 		OnCreateLeaveWithDirtyPackageWorkflowDelegate.Broadcast(*LeaveWithDirtyPackagesWorkflow);
 		return;
 	}
+	
+	const FileSandboxCore::FGatheredFileChanges FileChanges = Model->GatherFileChanges();
+	if (FileChanges.HasChanges())
+	{
+		AskUserToPersistWorkflow = MakeUnique<FAskUserToPersistWorkflow>(
+			FAskUserToPersistWorkflow::FCleanupWorkflow::CreateRaw(this, &FLeaveSandboxViewModel::OnUserDecidedWhetherToPersist)
+			);
+		AskUserToPersistWorkflowDelegate.Broadcast(*AskUserToPersistWorkflow);
+	}
 }
 
 bool FLeaveSandboxViewModel::CanLeaveSandbox(FText* OutReason) const
 {
-	return !LeaveWithDirtyPackagesWorkflow && Model->IsAllowedToLeaveSandbox(OutReason);
+	return !LeaveWithDirtyPackagesWorkflow && !PersistViewModel->GetPersistWorkflow() && Model->IsAllowedToLeaveSandbox(OutReason);
 }
 
 void FLeaveSandboxViewModel::OnDirtyPackagesHandled(FAskUserAboutDirtyPackagesWorkflow::EWorkflowResult InResult)
@@ -52,5 +70,39 @@ void FLeaveSandboxViewModel::OnDirtyPackagesHandled(FAskUserAboutDirtyPackagesWo
 		// Proceed with the leave operation.
 		LeaveSandbox();
 	}
+}
+
+void FLeaveSandboxViewModel::OnUserDecidedWhetherToPersist(EAskUserToPersistResult InResult)
+{
+	AskUserToPersistWorkflow.Reset();
+
+	switch (InResult)
+	{
+	case EAskUserToPersistResult::ProceedToPersist: 
+		// Subscribe before starting the workflow because it can complete "immediately" (due to modal window).
+		PersistViewModel->OnEndPersistWorkflow().AddRaw(this, &FLeaveSandboxViewModel::OnPersistOperationEnded);
+		
+		PersistViewModel->StartPersistWorkflow(Model->GatherFileChanges());
+		
+		// If the workflow immediately ends (due to modal window) or fails, unsubscribe again
+		if (!PersistViewModel->GetPersistWorkflow())
+		{
+			PersistViewModel->OnEndPersistWorkflow().RemoveAll(this);
+		}
+		break;
+	case EAskUserToPersistResult::LeaveWithoutPersist: Model->LeaveSandbox(); break;
+	case EAskUserToPersistResult::Cancelled: break;
+	default: break;
+	}
+}
+
+void FLeaveSandboxViewModel::OnPersistOperationEnded(EPersistWorkflowAction InAction) const
+{
+	if (InAction != EPersistWorkflowAction::Cancelled)
+	{
+		Model->LeaveSandbox();
+	}
+	
+	PersistViewModel->OnEndPersistWorkflow().RemoveAll(this);
 }
 }
