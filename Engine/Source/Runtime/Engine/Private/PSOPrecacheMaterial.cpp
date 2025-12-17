@@ -541,6 +541,30 @@ public:
 		return FindResult->PSOPrecachaData;
 	}
 
+	uint64 GetCompileTime(const TCHAR* InPassName, const TCHAR* InVertexFactoryName)
+	{
+		uint64 TotalCompileTime = 0;
+#if PSO_PRECACHING_VALIDATE
+		FRWScopeLock ReadLock(RWLock, SLT_ReadOnly);
+
+		EShadingPath ShadingPath = GetFeatureLevelShadingPath(GMaxRHIFeatureLevel);
+		for (auto Iter : TrackingMaterialPSORequestData)
+		{
+			uint64 PSOPrecacheHash = Iter.Key;
+			const FTrackingMaterialPSOPrecacheParams& PrecacheParams = Iter.Value;				
+			const TCHAR* PassName = FPSOCollectorCreateManager::GetName(ShadingPath, PrecacheParams.PSOCollectorIndex);
+			const TCHAR* VertexFactoryName = PrecacheParams.VertexFactoryData.VertexFactoryType ? PrecacheParams.VertexFactoryData.VertexFactoryType->GetName() : TEXT("None");
+
+			if ((InPassName == nullptr || FCString::Stricmp(InPassName, PassName) == 0) && (InVertexFactoryName == nullptr || FCString::Stricmp(InVertexFactoryName, VertexFactoryName) == 0))
+			{
+				uint64 PSOCompilationTime = PipelineStateCache::GetPrecachePSOCompilationTime(PrecacheParams.bGraphics, PSOPrecacheHash);
+				TotalCompileTime += PSOCompilationTime;
+			}
+		}
+#endif // PSO_PRECACHING_VALIDATE
+		return TotalCompileTime;
+	}
+
 	void DumpPSOPrecacheMaterialStats()
 	{		
 #if PSO_PRECACHING_VALIDATE
@@ -1044,6 +1068,11 @@ void DumpPSOPrecacheMaterialStats()
 	GMaterialPSORequestManager.DumpPSOPrecacheMaterialStats();
 }
 
+uint64 GetPSOPrecacheMaterialCompileTime(const TCHAR* InPassName, const TCHAR* InVertexFactoryName)
+{
+	return GMaterialPSORequestManager.GetCompileTime(InPassName, InVertexFactoryName);
+}
+
 static FAutoConsoleCommand GDumpPSOPrecacheMaterialStatsCmd(
 	TEXT("r.PSOPrecache.DumpMaterialStats"),
 	TEXT("Dumps all currently collected material based PSO precache data to csv file"),
@@ -1067,6 +1096,11 @@ FPSOPrecacheDataArray GetMaterialPSOPrecacheData(FMaterialPSOPrecacheRequestID R
 void DumpPSOPrecacheMaterialStats()
 {
 	// Do nothing
+}
+
+uint64 GetPSOPrecacheMaterialCompileTime(const TCHAR* InPassName, const TCHAR* InVertexFactoryName)
+{
+	return 0;
 }
 
 #endif // PSO_PRECACHING_TRACKING
