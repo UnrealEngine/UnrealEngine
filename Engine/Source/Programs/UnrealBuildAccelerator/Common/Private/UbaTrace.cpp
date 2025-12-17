@@ -644,10 +644,12 @@ namespace uba
 		writer.WriteBool(spawnPaused);
 	}
 
-	void Trace::SchedulerKillProcess(u32 processId)
+	void Trace::SchedulerKillProcess(u32 processId, StringView reason)
 	{
+		u32 stringIndex = AddString(reason);
 		BEGIN_TRACE_ENTRY(SchedulerKillProcess);
 		writer.WriteU32(processId);
+		writer.Write7BitEncoded(stringIndex);
 	}
 
 	void Trace::CacheBeginFetch(u32 fetchId, const tchar* description)

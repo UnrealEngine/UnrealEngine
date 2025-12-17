@@ -1390,7 +1390,7 @@ namespace uba
 				return;
 		}
 
-		m_session.GetTrace().SchedulerKillProcess(ph.GetId());
+		m_session.GetTrace().SchedulerKillProcess(ph.GetId(), reason);
 
 		u64 startTime = GetTime();
 		if (ProcessReturned(*ph.m_process, true))
@@ -1716,7 +1716,7 @@ namespace uba
 					if (i->HasExited())
 						continue;
 					ProcessHandle ph = *i;
-					m_session.GetTrace().SchedulerKillProcess(ph.GetId());
+					m_session.GetTrace().SchedulerKillProcess(ph.GetId(), TCV("race"));
 					u64 startTime = GetTime();
 					if (!ProcessReturned(*ph.m_process, true))
 						continue;

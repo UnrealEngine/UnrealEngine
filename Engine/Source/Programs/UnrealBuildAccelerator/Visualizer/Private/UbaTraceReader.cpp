@@ -75,6 +75,7 @@ namespace uba
 		progressProcessesDone = 0;
 		progressErrorCount = 0;
 		lastKillProcessTime = 0;
+		lastKillReason = nullptr;
 		lastSpawningDelayStartTime = 0;
 		lastSpawningDelayEndTime = 0;
 		remoteExecutionDisabled = false;
@@ -1501,7 +1502,20 @@ namespace uba
 		case TraceType_SchedulerKillProcess:
 		{
 			u32 processId = reader.ReadU32();(void)processId;
+
+			const tchar* killReason = nullptr;
+			if (out.version >= 52)
+				killReason = out.strings[reader.Read7BitEncoded()];
 			out.lastKillProcessTime = time;
+			out.lastKillReason = killReason;
+
+			auto findIt = m_activeProcesses.find(processId);
+			if (findIt != m_activeProcesses.end())
+			{
+				auto& active = findIt->second;
+				TraceView::Process& process = GetSession(out, active.sessionIndex).processors[active.processorIndex].processes[active.processIndex];
+				process.killReason = killReason;
+			}
 			break;
 		}
 		default:

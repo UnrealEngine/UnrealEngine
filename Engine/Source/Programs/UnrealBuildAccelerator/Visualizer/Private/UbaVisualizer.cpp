@@ -875,8 +875,14 @@ namespace uba
 			{
 				rect.left = start + width + 20;
 				rect.right = rect.left + activeFont.height * 7;
-				context.FillRect(rect, m_processBrushes[0].error);
-				drawStatusText(TCV("Killing (mem)"), LogEntryType_Info, rect.left, rect.right, 0, false, true);
+				const tchar* killReason = m_traceView.lastKillReason;
+				if (!killReason)
+					killReason = TC("mem");
+				HBRUSH brush = TCV("mem").Equals(killReason) ? m_processBrushes[0].error : m_processBrushes[0].returned;
+				context.FillRect(rect, brush);
+				StringBuffer<128> text;
+				text.Appendf(TC("Killing (%s)"), killReason);
+				drawStatusText(text, LogEntryType_Info, rect.left, rect.right, 0, false, true);
 			}
 			else if (m_traceView.lastSpawningDelayStartTime && playTime >= m_traceView.lastSpawningDelayStartTime && playTime < m_traceView.lastSpawningDelayEndTime + MsToTime(500))
 			{
@@ -1799,7 +1805,7 @@ namespace uba
 			if (hasExited && process.exitCode != 0)
 			{
 				if (process.exitCode == ProcessCancelExitCode)
-					logger.Info(TC("  ExitCode: Cancelled"));
+					logger.Info(TC("  ExitCode: Cancelled%s"), process.isRacing ? TC(" (Lost race)") : TC(""));
 				else if (process.exitCode >= 0xC0000000u)
 					logger.Info(TC("  ExitCode: 0x%x"), process.exitCode);
 				else

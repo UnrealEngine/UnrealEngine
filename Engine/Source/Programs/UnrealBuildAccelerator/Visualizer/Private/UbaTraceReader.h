@@ -43,6 +43,7 @@ namespace uba
 			u64 writeFilesTime = 0;
 			Vector<u8> stats;
 			Vector<ProcessLogLine> logLines;
+			const tchar* killReason = nullptr;
 		};
 
 		struct Processor
@@ -209,6 +210,7 @@ namespace uba
 		u64 frequency = 0;
 		double timeMultiplier = 0;
 		u64 lastKillProcessTime = 0;
+		const tchar* lastKillReason = nullptr;
 		u64 lastSpawningDelayStartTime = 0;
 		u64 lastSpawningDelayEndTime = 0;
 		u32 totalProcessActiveCount = 0;
