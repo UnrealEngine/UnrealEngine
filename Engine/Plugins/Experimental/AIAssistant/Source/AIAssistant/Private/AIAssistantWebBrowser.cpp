@@ -214,8 +214,11 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 void SAIAssistantWebBrowser::InitializeWebApplication()
 {
 	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
-	MaybeWebApplication = MakeShared<FWebApplication>(
-		FWebApplication::CreateWebApiFactory(*this, *this));
+	if (!CurrentConfig->IsExiting())
+	{
+		MaybeWebApplication = MakeShared<FWebApplication>(
+			FWebApplication::CreateWebApiFactory(*this, *this, CurrentConfig->OnPreExit()));
+	}
 }
 
 void SAIAssistantWebBrowser::EnsureWebApplication()
@@ -229,13 +232,14 @@ void SAIAssistantWebBrowser::WithWebApplication(
 	bool bCheckUsingWebApplicationIsCalled) const
 {
 	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
-	if (MaybeWebApplication.IsValid())
+	bool bIsExiting = CurrentConfig->IsExiting();
+	if (!bIsExiting && MaybeWebApplication.IsValid())
 	{
 		UsingWebApplication(MaybeWebApplication.ToSharedRef());
 	}
 	else
 	{
-		check(!bCheckUsingWebApplicationIsCalled);
+		check(!bCheckUsingWebApplicationIsCalled || bIsExiting);
 	}
 }
 

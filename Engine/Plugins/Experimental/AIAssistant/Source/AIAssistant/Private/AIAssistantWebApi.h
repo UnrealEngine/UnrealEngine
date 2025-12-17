@@ -4,6 +4,7 @@
 #include "Async/Future.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
 #include "Misc/DateTime.h"
 #include "Misc/Optional.h"
 #include "Misc/Variant.h"
@@ -375,8 +376,10 @@ namespace UE::AIAssistant
 		friend class FWebApiAccessor;
 
 	public:
-		FWebApi(IWebJavaScriptExecutor& JavaScriptExecutor,
-				IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder);
+		FWebApi(
+			IWebJavaScriptExecutor& JavaScriptExecutor,
+			IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder,
+			FSimpleMulticastDelegate& UnbindDelegate);
 
 		// Prevent copy.
 		FWebApi(const FWebApi&) = delete;

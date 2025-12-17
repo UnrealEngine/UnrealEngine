@@ -2,6 +2,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
 #include "Internationalization/Culture.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/AutomationTest.h"
@@ -18,6 +19,7 @@
 #include "AIAssistantToolResponse.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebApplication.h"
+#include "AIAssistantWebJavaScriptResultDelegate.h"
 #include "Tests/AIAssistantFakeToolsetHandler.h"
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
@@ -61,12 +63,14 @@ namespace UE::AIAssistant
 	struct FFakeWebApiWithFakeJavaScriptEnvironment
 	{
 		FFakeWebApiWithFakeJavaScriptEnvironment() :
-			WebApi(MakeShared<FFakeWebApi>(JavaScriptExecutor, JavaScriptDelegateBinder))
+			WebApi(MakeShared<FFakeWebApi>(
+				JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate))
 		{
 		}
 
 		FFakeWebJavaScriptExecutor JavaScriptExecutor;
 		FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
+		FSimpleMulticastDelegate UnbindDelegate;
 		TSharedPtr<FFakeWebApi> WebApi;
 	};
 
@@ -292,34 +296,74 @@ namespace UE::AIAssistant
 }
 
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+BEGIN_DEFINE_SPEC(
 	FAIAssistantWebApplicationTestCreateWebApiFactory,
 	"AI.Assistant.WebApplication.CreateWebApiFactory",
-	AIAssistantTest::Flags);
+	AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantWebApplicationTestCreateWebApiFactory)
 
-bool FAIAssistantWebApplicationTestCreateWebApiFactory::RunTest(const FString& UnusedParameters)
+void FAIAssistantWebApplicationTestCreateWebApiFactory::Define()
 {
-	FFakeWebJavaScriptExecutor JavaScriptExecutor;
-	FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
-	auto Factory = FWebApplication::CreateWebApiFactory(
-		JavaScriptExecutor, JavaScriptDelegateBinder);
-	if (!TestTrue(TEXT("FactoryIsSet"), Factory.IsSet())) return false;
+	It(TEXT("should create a WebApi"), [this]
+		{
+			FFakeWebJavaScriptExecutor JavaScriptExecutor;
+			FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
+			FSimpleMulticastDelegate UnbindDelegate;
+			auto Factory = FWebApplication::CreateWebApiFactory(
+				JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
+			if (!TestTrue(TEXT("FactoryIsSet"), Factory.IsSet())) return;
 
-	auto WebApi = Factory();
-	if (!TestTrue(TEXT("FactoryCreatedWebApi"), WebApi.IsValid())) return false;
+			auto WebApi = Factory();
+			if (!TestTrue(TEXT("FactoryCreatedWebApi"), WebApi.IsValid())) return;
 
-	// Ensure the web API is bound to the JavaScript environment.
-	(void)TestEqual(
-		TEXT("BoundApiToJavaScriptEnvironment"),
-		JavaScriptDelegateBinder.BoundObjects.Num(), 1);
-	// Make sure the web API is using the supplied executor.
-	WebApi->UpdateGlobalLocale(TEXT("us-en"));
-	(void)TestNotEqual(
-		TEXT("ExecutedFunction"), JavaScriptExecutor.ExecutedJavaScriptText.Num(), 0);
+			// Ensure the web API is bound to the JavaScript environment.
+			(void)TestEqual(
+				TEXT("BoundApiToJavaScriptEnvironment"),
+				JavaScriptDelegateBinder.BoundObjects.Num(), 1);
+			// Make sure the web API is using the supplied executor.
+			WebApi->UpdateGlobalLocale(TEXT("us-en"));
+			(void)TestNotEqual(
+				TEXT("ExecutedFunction"), JavaScriptExecutor.ExecutedJavaScriptText.Num(), 0);
+		});
 
-	auto AnotherWebApi = Factory();
-	if (!TestNotEqual(TEXT("FactoryCreatesNewWebApis"), WebApi, AnotherWebApi)) return false;
-	return true;
+	It(TEXT("should create a unique WebApi"), [this]
+		{
+			FFakeWebJavaScriptExecutor JavaScriptExecutor;
+			FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
+			FSimpleMulticastDelegate UnbindDelegate;
+			auto Factory = FWebApplication::CreateWebApiFactory(
+				JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
+			if (!TestTrue(TEXT("FactoryIsSet"), Factory.IsSet())) return;
+
+			auto WebApi = Factory();
+			(void)TestTrue(TEXT("FactoryCreatedWebApi"), WebApi.IsValid());
+
+			auto AnotherWebApi = Factory();
+			(void)TestTrue(TEXT("FactoryCreatedNewWebApi"), AnotherWebApi.IsValid());
+			(void)TestNotEqual(TEXT("FactoryCreatesNewWebApis"), WebApi, AnotherWebApi);
+		});
+
+	It(TEXT("should create a WebApi with callbacks that can be canceled"), [this]
+		{
+			FFakeWebJavaScriptExecutor JavaScriptExecutor;
+			FFakeWebJavaScriptDelegateBinder JavaScriptDelegateBinder;
+			FSimpleMulticastDelegate UnbindDelegate;
+			auto Factory = FWebApplication::CreateWebApiFactory(
+				JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
+			if (!TestTrue(TEXT("FactoryIsSet"), Factory.IsSet())) return;
+
+			auto WebApi = Factory();
+			if (!TestTrue(TEXT("FactoryCreatedWebApi"), WebApi.IsValid())) return;
+
+			auto Result = WebApi->CreateConversation();
+			UnbindDelegate.Broadcast();
+
+			auto NothingOrError = Result.Consume();
+			if (!TestTrue(TEXT("HasError"), NothingOrError.HasError())) return;
+			(void)TestEqual(
+				TEXT("Canceled"), NothingOrError.GetError(),
+				UAIAssistantWebJavaScriptResultDelegate::CanceledError);
+		});
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(

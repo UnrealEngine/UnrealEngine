@@ -52,12 +52,13 @@ try {
 
 	FWebApi::FWebApi(
 		IWebJavaScriptExecutor& JavaScriptExecutor,
-		IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder) :
+		IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder,
+		FSimpleMulticastDelegate& UnbindDelegate) :
 		WebJavaScriptExecutor(JavaScriptExecutor),
 		WebJavaScriptDelegateBinder(JavaScriptDelegateBinder),
 		WebJavaScriptResultDelegate(NewObject<UAIAssistantWebJavaScriptResultDelegate>())
 	{
-		WebJavaScriptResultDelegate->Bind(*this);
+		WebJavaScriptResultDelegate->Bind(*this, UnbindDelegate);
 	}
 
 	FWebApi::~FWebApi()

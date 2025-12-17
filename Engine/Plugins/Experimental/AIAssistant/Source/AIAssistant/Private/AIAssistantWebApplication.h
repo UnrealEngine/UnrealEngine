@@ -5,6 +5,7 @@
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
@@ -187,6 +188,7 @@ namespace UE::AIAssistant
 		// Create a factory for web API instances.
 		static TFunction<TSharedPtr<FWebApi>()> CreateWebApiFactory(
 			IWebJavaScriptExecutor& JavaScriptExecutor,
-			IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder);
+			IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder,
+			FSimpleMulticastDelegate& UnbindDelegate);
 	};
 }

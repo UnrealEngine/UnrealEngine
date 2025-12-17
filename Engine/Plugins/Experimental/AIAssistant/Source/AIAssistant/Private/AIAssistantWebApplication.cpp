@@ -413,11 +413,14 @@ namespace UE::AIAssistant
 
 	TFunction<TSharedPtr<FWebApi>()> FWebApplication::CreateWebApiFactory(
 		IWebJavaScriptExecutor& JavaScriptExecutor,
-		IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder)
+		IWebJavaScriptDelegateBinder& JavaScriptDelegateBinder,
+		FSimpleMulticastDelegate& UnbindDelegate)
 	{
-		return [&JavaScriptExecutor, &JavaScriptDelegateBinder]() -> TSharedPtr<FWebApi>
+		return [&JavaScriptExecutor, &JavaScriptDelegateBinder, 
+				&UnbindDelegate]() -> TSharedPtr<FWebApi>
 			{
-				return MakeShared<FWebApi>(JavaScriptExecutor, JavaScriptDelegateBinder);
+				return MakeShared<FWebApi>(
+					JavaScriptExecutor, JavaScriptDelegateBinder, UnbindDelegate);
 			};
 	}
 

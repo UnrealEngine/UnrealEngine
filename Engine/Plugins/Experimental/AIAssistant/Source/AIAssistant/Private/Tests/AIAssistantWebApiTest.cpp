@@ -2,6 +2,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Delegates/Delegate.h"
 #include "Internationalization/Regex.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/JsonReader.h"
@@ -24,10 +25,12 @@ namespace UE::AIAssistant
 {
 	struct FFakeWebApiContainer
 	{
-		FFakeWebApiContainer() : WebApi(WebJavaScriptExecutor, WebJavaScriptDelegateBinder) {}
+		FFakeWebApiContainer() :
+			WebApi(WebJavaScriptExecutor, WebJavaScriptDelegateBinder, UnbindDelegate) {}
 
 		FFakeWebJavaScriptExecutor WebJavaScriptExecutor;
 		FFakeWebJavaScriptDelegateBinder WebJavaScriptDelegateBinder;
+		FSimpleMulticastDelegate UnbindDelegate;
 		FFakeWebApi WebApi;
 
 		FFakeWebApi& operator*() { return WebApi; }
@@ -567,6 +570,22 @@ void FAIAssistantWebApiTest::Define()
 						TEXT(R"json(null)json"), Result, *Conversation.ToJson(false), false);
 				});
 		});
+
+	Describe(TEXT("UnbindDelegate"), [this]
+		{
+			It(TEXT("Should cancel callbacks on broadcast"), [this]
+				{
+					FFakeWebApiContainer WebApi;					
+					auto Result = WebApi->CreateConversation();
+					WebApi.UnbindDelegate.Broadcast();
+					auto NothingOrError = Result.Consume();
+					if (!TestTrue(TEXT("HasError"), NothingOrError.HasError())) return;
+					(void)TestEqual(
+						TEXT("Canceled"), NothingOrError.GetError(),
+						UAIAssistantWebJavaScriptResultDelegate::CanceledError);
+				});
+		}
+	);
 }
 
 
