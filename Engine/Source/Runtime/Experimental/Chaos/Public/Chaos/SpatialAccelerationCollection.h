@@ -16,9 +16,19 @@ namespace Chaos
 {
 
 // Bucket inner indices define for specific use cases		
-enum ESpatialAccelerationCollectionBucketInnerIdx
+enum class ESpatialAccelerationCollectionBucketInnerIndex
 {
 	Default = 0, // If acceleration structures are not split up by body type, they end up in this bucket, otherwise static bodies will go here
+	Dynamic = 1, // For dynamic bodies if they use a separate acceleration structure
+	DefaultQueryOnly = 2, // Query only bodies if they are separated
+	DynamicQueryOnly = 3 // Dynamic Query only bodies if they are separated
+};
+
+// Bucket inner indices define for specific use cases		
+enum UE_DEPRECATED(5.8, "Use ESpatialAccelerationCollectionBucketInnerIndex instead")
+ESpatialAccelerationCollectionBucketInnerIdx
+{
+	Default_Renamed_To_Avoid_Compile_Errors = 0, // If acceleration structures are not split up by body type, they end up in this bucket, otherwise static bodies will go here
 	Dynamic = 1, // For dynamic bodies if they use a separate acceleration structure
 	DefaultQueryOnly = 2, // Query only bodies if they are separated
 	DynamicQueryOnly = 3 // Dynamic Query only bodies if they are separated
@@ -538,7 +548,10 @@ public:
 			int BucketInnerIdx = 0;
 			for (const BucketEntryType& BucketEntry : Bucket.Objects)
 			{
-				if (BucketInnerIdx != ESpatialAccelerationCollectionBucketInnerIdx::DefaultQueryOnly && BucketInnerIdx != ESpatialAccelerationCollectionBucketInnerIdx::DynamicQueryOnly)
+				constexpr auto DefaultQueryOnlyAsUInt16 = static_cast<std::underlying_type_t<ESpatialAccelerationCollectionBucketInnerIndex>>(ESpatialAccelerationCollectionBucketInnerIndex::DefaultQueryOnly);
+				constexpr auto DynamicQueryOnlyAsUInt16 = static_cast<std::underlying_type_t<ESpatialAccelerationCollectionBucketInnerIndex>>(ESpatialAccelerationCollectionBucketInnerIndex::DynamicQueryOnly);			
+				
+				if (BucketInnerIdx != DefaultQueryOnlyAsUInt16 && BucketInnerIdx != DynamicQueryOnlyAsUInt16)
 				{
 					auto AccelStructure = static_cast<Chaos::TAABBTree<TPayloadType, Chaos::TAABBTreeLeafArray<Chaos::FAccelerationStructureHandle, true, T>, true, T>*>(BucketEntry.Acceleration.Get());
 					AccelStructure->OverlapFast(QueryBounds, Visitor);

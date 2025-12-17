@@ -2447,29 +2447,29 @@ void FChaosEngineInterface::CreateActor(const FActorCreationParams& InParams,FPh
 
 	// Set the particle acceleration structure spatial index here
 	{
-		FSpatialAccelerationIdx SpatialIndex{0, ESpatialAccelerationCollectionBucketInnerIdx::Default };
+		FSpatialAccelerationIdx SpatialIndex{0, static_cast<std::underlying_type_t<ESpatialAccelerationCollectionBucketInnerIndex>>(ESpatialAccelerationCollectionBucketInnerIndex::Default) };
 		if (AccelerationStructureSplitStaticAndDynamic == 1)
 		{
 			if (AccelerationStructureIsolateQueryOnlyObjects == 1)
 			{
 				if (InParams.bStatic && InParams.bQueryOnly)
 				{
-					SpatialIndex = FSpatialAccelerationIdx{0, ESpatialAccelerationCollectionBucketInnerIdx::DefaultQueryOnly};
+					SpatialIndex = FSpatialAccelerationIdx{0, static_cast<std::underlying_type_t<ESpatialAccelerationCollectionBucketInnerIndex>>(ESpatialAccelerationCollectionBucketInnerIndex::DefaultQueryOnly)};
 				}
 				else if (!InParams.bStatic && InParams.bQueryOnly)
 				{
-					SpatialIndex = FSpatialAccelerationIdx{ 0, ESpatialAccelerationCollectionBucketInnerIdx::DynamicQueryOnly};
+					SpatialIndex = FSpatialAccelerationIdx{ 0, static_cast<std::underlying_type_t<ESpatialAccelerationCollectionBucketInnerIndex>>(ESpatialAccelerationCollectionBucketInnerIndex::DynamicQueryOnly)};
 				}
 				else if (!InParams.bStatic && !InParams.bQueryOnly)
 				{
-					SpatialIndex = FSpatialAccelerationIdx{ 0, ESpatialAccelerationCollectionBucketInnerIdx::Dynamic };
+					SpatialIndex = FSpatialAccelerationIdx{ 0, static_cast<std::underlying_type_t<ESpatialAccelerationCollectionBucketInnerIndex>>(ESpatialAccelerationCollectionBucketInnerIndex::Dynamic) };
 				}
 			}
 			else
 			{
 				if (!InParams.bStatic)
 				{
-					SpatialIndex = FSpatialAccelerationIdx{ 0, ESpatialAccelerationCollectionBucketInnerIdx::Dynamic };
+					SpatialIndex = FSpatialAccelerationIdx{ 0, static_cast<std::underlying_type_t<ESpatialAccelerationCollectionBucketInnerIndex>>(ESpatialAccelerationCollectionBucketInnerIndex::Dynamic) };
 				}				
 			}
 		}
@@ -2479,7 +2479,7 @@ void FChaosEngineInterface::CreateActor(const FActorCreationParams& InParams,FPh
 			{
 				if (InParams.bQueryOnly)
 				{
-					SpatialIndex = FSpatialAccelerationIdx{ 0, ESpatialAccelerationCollectionBucketInnerIdx::DefaultQueryOnly };
+					SpatialIndex = FSpatialAccelerationIdx{ 0, static_cast<std::underlying_type_t<ESpatialAccelerationCollectionBucketInnerIndex>>(ESpatialAccelerationCollectionBucketInnerIndex::DefaultQueryOnly) };
 				}
 			}		
 		}
