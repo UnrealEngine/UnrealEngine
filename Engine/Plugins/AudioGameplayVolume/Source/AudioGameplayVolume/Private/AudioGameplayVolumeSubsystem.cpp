@@ -109,28 +109,27 @@ void FAudioProxyMutatorSearchObject::SearchVolumes(const TArray<UAudioGameplayVo
 			continue;
 		}
 		
-#if !UE_BUILD_SHIPPING
 		{
+#if !UE_BUILD_SHIPPING
 			const uint64 StartTime = FPlatformTime::Cycles64();
+			ON_SCOPE_EXIT{
+				const double DurationMicroSecs = FTimespan(FPlatformTime::Cycles64() - StartTime).GetTotalMicroseconds();
+				if (DurationMicroSecs >= AudioGameplayVolumeConsoleVariables::MicroSecsBeforeWarnContainsPositionTooLong)
+				{
+					// Some AGV proxies might just have costly ContainsPosition() checks, or Brush-based volumes might just have a shape that's too 
+					// complex. This allows to find outliers.
+					// Note: With WorldPartition enabled and its UAID_ actor names, you can still search your level in the Editor
+					//       Outliner for that string and the volume actor will show up.
+					UE_LOGFMT(AudioGameplayVolumeLog, Verbose, "{AGV} ContainsPosition() took {Duration} µs", ProxyVolume->GetOwnerName(), DurationMicroSecs);
+				}
+			};
 #endif
 
 			if (!ProxyVolume->ContainsPosition(Location))
 			{
 				continue;
 			}
-			
-#if !UE_BUILD_SHIPPING
-			const double DurationMicroSecs = FTimespan(FPlatformTime::Cycles64() - StartTime).GetTotalMicroseconds();
-			if (DurationMicroSecs >= AudioGameplayVolumeConsoleVariables::MicroSecsBeforeWarnContainsPositionTooLong)
-			{
-				// Some AGV proxies might just have costly ContainsPosition() checks, or Brush-based volumes might just have a shape that's too 
-				// complex. This allows to find outliers.
-				// Note: With WorldPartition enabled and its UAID_ actor names, you can still search your level in the Editor
-				//       Outliner for that string and the volume actor will show up.
-				UE_LOGFMT(AudioGameplayVolumeLog, Verbose, "{AGV} ContainsPosition() took {Duration} µs", ProxyVolume->GetOwnerHumanReadableName(), DurationMicroSecs);
-			}
 		}
-#endif
 
 		if (bCollectMutators)
 		{

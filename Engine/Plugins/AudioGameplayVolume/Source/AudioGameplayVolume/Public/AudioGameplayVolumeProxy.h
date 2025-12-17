@@ -61,7 +61,7 @@ protected:
 
 #if !UE_BUILD_SHIPPING
 public:
-	FString GetOwnerHumanReadableName() const;
+	FName GetOwnerName() const;
 	
 private:
 	// Only for profiling use

@@ -50,10 +50,7 @@ namespace AudioGameplayVolumeUtils
 		}
 
 		// Early distance culling
-		const float BoundsRadiusSq = FMath::Square(PrimitiveComponent->Bounds.SphereRadius);
-		const float DistanceSq = FVector::DistSquared(PrimitiveComponent->Bounds.Origin, Position);
-
-		return DistanceSq <= BoundsRadiusSq;
+		return PrimitiveComponent->Bounds.GetBox().IsInsideOrOn(Position);
 	}
 
 } // namespace AudioGameplayVolumeUtils
@@ -131,9 +128,9 @@ uint32 UAudioGameplayVolumeProxy::GetWorldID() const
 }
 
 #if !UE_BUILD_SHIPPING
-FString UAudioGameplayVolumeProxy::GetOwnerHumanReadableName() const
+FName UAudioGameplayVolumeProxy::GetOwnerName() const
 {
-	return GetNameSafe(AGVOwnerKey.ResolveObjectPtr());
+	return GetFNameSafe(AGVOwnerKey.ResolveObjectPtr());
 }
 #endif
 
