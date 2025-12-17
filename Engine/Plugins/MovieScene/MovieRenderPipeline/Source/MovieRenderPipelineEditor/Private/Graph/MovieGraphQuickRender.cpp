@@ -1116,7 +1116,7 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 {
 	// Adds the specified camera to the Camera Cut track in the given level sequence.
 	// If there's already a camera cut section within the Camera Cut track, a new one will be added immediately after.
-	// Each section is only one frame long.
+	// The added section is only one frame long unless OptionalFrameRangeOverride is provided.
 	auto AddCameraToLevelSequence = [](ACameraActor* InCameraToAdd, const ULevelSequence* InDestLevelSequence, const TRange<FFrameNumber> OptionalFrameRangeOverride = TRange<FFrameNumber>::Empty())
 	{
 		FMovieGraphTransactionBlocker TransactionBlocker;
@@ -1327,7 +1327,7 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 	{
 		// Adding a camera will tweak the length of the utility sequence's playback range
 		ACameraActor* NewCamera = DuplicateViewportCamera();
-		AddCameraToLevelSequence(NewCamera, UtilityLevelSequence.Get());
+		AddCameraToLevelSequence(NewCamera, UtilityLevelSequence.Get(), RenderingMovieScene->GetPlaybackRange());
 
 		RenderingFrameRange = UtilityLevelSequence->GetMovieScene()->GetPlaybackRange();
 	}
