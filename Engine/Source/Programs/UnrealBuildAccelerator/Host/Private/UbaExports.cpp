@@ -411,6 +411,11 @@ extern "C"
 		return handle->GetExitCode();
 	}
 
+	bool ProcessHandle_IsCancelled(const uba::ProcessHandle* handle)
+	{
+		return handle->GetExitCode() == uba::ProcessCancelExitCode;
+	}
+
 	uba::u8 ProcessHandle_GetExecutionType(const uba::ProcessHandle* handle)
 	{
 		return handle->GetExecutionType();
