@@ -48,8 +48,8 @@ bool FMetaHumanCoreTest::RunTest(const FString& InTestCommand)
 		// Test that fails if any dependency of the MetaHuman plugin is not a plugin or engine dependency, or were created with incompatible engine version
 		// This can be used to make sure we don't depend on assets that will not be available with the Marketplace build of the plugin
 
-		// This is the latest 5.7.0 release CL
-		FEngineVersionBase EngineVersionPluginTargets = FEngineVersionBase(5, 7, 0, 44444137); // TODO this is not a product version of UE 5.7.0 yet as still in development
+		// This is the latest 5.8.0 release CL
+		FEngineVersionBase EngineVersionPluginTargets = FEngineVersionBase(5, 8, 0, 49329208); // TODO this is not a product version of UE 5.8.0 yet as still in development
 
 		for (const FAssetData& AssetData : AssetDataList)
 		{
