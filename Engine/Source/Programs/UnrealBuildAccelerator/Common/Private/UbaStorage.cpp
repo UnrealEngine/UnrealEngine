@@ -1919,7 +1919,7 @@ namespace uba
 
 	void StorageImpl::ReleaseCasEntryNoLock(CasEntry& casEntry, bool dropIfZero)
 	{
-		UBA_ASSERT(casEntry.refCount > 0);
+		UBA_ASSERTF(casEntry.refCount > 0, TC("Reducing ref count on cas entry that already has ref count zero (%s)"), CasKeyString(casEntry.key).str);
 		if (--casEntry.refCount)
 			return;
 		if (!casEntry.dropped || !dropIfZero)

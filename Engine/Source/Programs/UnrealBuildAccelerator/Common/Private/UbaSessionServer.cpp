@@ -1362,6 +1362,12 @@ namespace uba
 			if (!rules.IsInvisible(destination))
 				if (!m_storage.FakeCopy(casKey, destination.data, 0, 0, file.attributes))
 					return m_logger.Error(TC("Failed to fake copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, startInfo.GetDescription());
+
+			// We need to transfer ref count to this list
+			// and release the one inside StorageServer
+			m_storage.AddRef(casKey);
+			m_storage.SkipWrite(casKey, clientId);
+
 			SCOPED_WRITE_LOCK(m_receivedFilesLock, lock);
 			m_receivedFiles.try_emplace(file.destinationKey, casKey);
 		}

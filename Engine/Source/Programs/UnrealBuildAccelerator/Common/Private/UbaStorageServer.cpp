@@ -657,7 +657,7 @@ namespace uba
 
 						if (AsCompressed(checkedCasKey, m_storeCompressed) != casKey)
 						{
-							m_logger.Error(TC("FetchBegin failed for cas file %s (%s). File on disk has different cas %s"), CasKeyString(casKey).str, hint.data, CasKeyString(checkedCasKey).str);
+							m_logger.Error(TC("FetchBegin failed for cas file %s (%s) requested by client %u. File on disk has different cas %s"), CasKeyString(casKey).str, hint.data, connectionInfo.GetId(), CasKeyString(checkedCasKey).str);
 							writer.WriteU16(0);
 							return false;
 						}
@@ -665,7 +665,7 @@ namespace uba
 						bool deferCreation = false;
 						if (!AddCasFile(fileNameKey, hint.data, casKey, deferCreation, InvalidValue, 0, nullptr))
 						{
-							m_logger.Error(TC("FetchBegin failed for cas file %s (%s). Can't add cas file to database"), CasKeyString(casKey).str, hint.data);
+							m_logger.Error(TC("FetchBegin failed for cas file %s (%s) requested by client %u. Can't add cas file to database"), CasKeyString(casKey).str, hint.data, connectionInfo.GetId());
 							writer.WriteU16(0);
 							return true;
 						}
