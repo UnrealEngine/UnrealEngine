@@ -6498,7 +6498,7 @@ public:
 		}
 		else if (VNativeFunction* NativeCallee = CalleeValue.DynamicCast<VNativeFunction>())
 		{
-			V_DIE_IF(NamedArgs && !NamedArgs->IsEmpty());
+			V_DIE_IF(NamedArgs);
 
 			Task->Suspend(Context); // So that Call.Return invokes Task->Resume()
 			Task->SetResumePCTransactionally(CallerSpec.PC);
