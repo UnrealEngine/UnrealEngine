@@ -334,7 +334,6 @@ namespace UnrealBuildTool
 		[CommandLine("-UBAMaxRacingPercent")]
 		public int MaxRacingPercent { get; set; } = 0;
 
-
 		/// <summary>
 		/// Max number of cache download tasks that can execute in parallel
 		/// </summary>
