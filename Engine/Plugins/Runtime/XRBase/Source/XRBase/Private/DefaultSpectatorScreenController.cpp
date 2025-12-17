@@ -164,11 +164,11 @@ void FDefaultSpectatorScreenController::RenderSpectatorScreen_RenderThread(FRHIC
 	SCOPED_NAMED_EVENT_TEXT("RenderSocialScreen_RenderThread()", FColor::Magenta);
 
 	check(IsInRenderingThread());
-
+	
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	StereoLayersTexture = LayersTexture;
 
-	if (SpectatorScreenDelegate_RenderThread.IsBound())
+	if (SpectatorScreenDelegate_RenderThread.IsBound() && SpectatorScreenTexture_RenderThread)
 	{
 		SCOPED_DRAW_EVENT(RHICmdList, SpectatorScreen)
 		SpectatorScreenDelegate_RenderThread.Execute(RHICmdList, BackBuffer, SrcTexture, SpectatorScreenTexture_RenderThread->GetTextureRHI(), WindowSize);
