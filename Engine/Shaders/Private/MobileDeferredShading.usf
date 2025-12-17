@@ -41,6 +41,14 @@
 #define RADIAL_LIGHT_TYPE 0
 #endif
 
+#ifndef SUPPORT_RADIAL_LIGHT_SHADOW
+#define SUPPORT_RADIAL_LIGHT_SHADOW 0
+#endif 
+
+#define SUPPORT_SPOTLIGHTS_SHADOW	SUPPORT_RADIAL_LIGHT_SHADOW && RADIAL_LIGHT_TYPE==LIGHT_TYPE_SPOT
+#define SUPPORT_POINTLIGHTS_SHADOW	SUPPORT_RADIAL_LIGHT_SHADOW && RADIAL_LIGHT_TYPE==LIGHT_TYPE_POINT
+
+
 float4x4 TranslatedWorldToLight;
 float2 LightFunctionParameters2;
 
@@ -300,6 +308,11 @@ FDeferredLightData InitDeferredLightFromLightParameters(FLightShaderParameters I
 
 void MobileRadialLightPS(
 	float4 InScreenPosition : TEXCOORD0,
+#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
+	in nointerpolation uint EyeIndex : VIEW_ID,
+#elif MOBILE_MULTI_VIEW
+	in nointerpolation uint ViewId : SV_ViewID,
+#endif
 	float4 SVPos			: SV_POSITION,
 #if USE_GLES_FBF_DEFERRED
 	out HALF4_TYPE OutProxyAdditive : SV_Target0,
@@ -311,7 +324,16 @@ void MobileRadialLightPS(
 #endif
 )
 {
+#if INSTANCED_STEREO && MOBILE_MULTI_VIEW
+	ResolvedView = ResolveView(EyeIndex);
+#elif MOBILE_MULTI_VIEW
+	ResolvedView = ResolveView(ViewId);
+	const uint EyeIndex = ViewId;
+#else
 	ResolvedView = ResolveView();
+	const uint EyeIndex = 0;
+#endif
+
 
 	float2 ScreenUV = InScreenPosition.xy / InScreenPosition.w * View.ScreenPositionScaleBias.xy + View.ScreenPositionScaleBias.wz;
 	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(ScreenUV, SVPos.xy);
@@ -383,7 +405,12 @@ void MobileRadialLightPS(
 		GBuffer.SpecularColor * LightData.SpecularScale,
 		GBuffer.Roughness, SimpleLightData);
 #else
+#if SUPPORT_POINTLIGHTS_SHADOW
+	half4 LightAttenuation = SampleScreenSpaceShadowMask(ScreenUV, EyeIndex);
+#else
 	half4 LightAttenuation = half4(1, 1, Shadow, Shadow);
+#endif
+
 	float SurfaceShadow = 0;
 	const float Dither = InterleavedGradientNoise(SVPos.xy, View.StateFrameIndexMod8);
 	DirectLighting = AccumulateDynamicLighting(TranslatedWorldPosition, CameraVector, GBuffer, 1, LightData, LightAttenuation, Dither, uint2(0, 0), SurfaceShadow);

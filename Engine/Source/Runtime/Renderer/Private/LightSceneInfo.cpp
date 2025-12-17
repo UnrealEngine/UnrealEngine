@@ -311,15 +311,32 @@ FLightPrimitiveInteraction* FLightSceneInfo::GetDynamicInteractionStaticPrimitiv
 	return DynamicInteractionStaticPrimitiveList;
 }
 
-bool FLightSceneInfo::SetupMobileMovableLocalLightShadowParameters(const FViewInfo& View, TConstArrayView<FVisibleLightInfo> VisibleLightInfos, FMobileMovableLocalLightShadowParameters& MobileMovableLocalLightShadowParameters) const
+bool FLightSceneInfo::IsAValidShadowPointLight(const FViewInfo& View, const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos, EShaderPlatform ShaderPlatform) const
+{
+	if (Proxy->GetLightType() != LightType_Point)
+	{
+		return false;
+	}
+
+	if (!FReadOnlyCVARCache::EnablePointLightShadows(ShaderPlatform))
+	{
+		return false;
+	}
+
+	bool bShouldCastPointShadow = View.Family->EngineShowFlags.DynamicShadows
+		&& GetShadowQuality() > 0
+		&& VisibleLightInfos[GetPersistentIndex()].AllProjectedShadows.Num() > 0
+		&& VisibleLightInfos[GetPersistentIndex()].AllProjectedShadows.Last()->bAllocated;
+
+	return bShouldCastPointShadow;
+}
+
+bool FLightSceneInfo::SetupMobileMovableLocalSpotLightShadowParameters(const FViewInfo& View, TConstArrayView<FVisibleLightInfo> VisibleLightInfos, FMobileMovableLocalLightShadowParameters& MobileMovableLocalLightShadowParameters) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FLightSceneProxy_SetupMobileMovableLocalLightShadowParameters);
 
 	check(Proxy->IsLocalLight());
 	const uint8 LightType = Proxy->GetLightType();
-
-	FLightRenderParameters LightParameters;
-	Proxy->GetLightShaderParameters(LightParameters);
 
 	bool bShouldCastShadow = View.Family->EngineShowFlags.DynamicShadows
 		&& GetShadowQuality() > 0
@@ -341,6 +358,9 @@ bool FLightSceneInfo::SetupMobileMovableLocalLightShadowParameters(const FViewIn
 		MobileMovableLocalLightShadowParameters.SpotLightShadowSharpenAndFadeFractionAndReceiverDepthBiasAndSoftTransitionScale = FVector4f(Proxy->GetShadowSharpen() * 7.0f + 1.0f, ShadowFadeFraction, ProjectedShadowInfo->GetShaderReceiverDepthBias(), SoftTransitionScale);
 
 		const FMatrix WorldToShadowMatrix = ProjectedShadowInfo->GetWorldToShadowMatrix(MobileMovableLocalLightShadowParameters.SpotLightShadowmapMinMax);
+		FLightRenderParameters LightParameters;
+		Proxy->GetLightShaderParameters(LightParameters);
+
 		MobileMovableLocalLightShadowParameters.SpotLightShadowWorldToShadowMatrix = FMatrix44f(FTranslationMatrix(LightParameters.WorldPosition) * WorldToShadowMatrix);
 
 		const FIntPoint ShadowBufferResolution = ProjectedShadowInfo->GetShadowBufferResolution();

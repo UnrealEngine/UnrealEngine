@@ -2641,16 +2641,59 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 
 		const EMobileSSRQuality MobileSSRQuality = ActiveMobileSSRQuality(View, bShouldRenderVelocities);
 
-		GraphBuilder.AddPass(
-			RDG_EVENT_NAME("LightingAndFog"),
-			PassParameters,
-			ERDGPassFlags::Raster,
-			[this, PassParameters, ViewContext, MobileSSRQuality, &SortedLightSet](FRHICommandList& RHICmdList)
+		// Determine if a shadow point light is present.
+		TArray<int32, TInlineAllocator<8>> ShadowPointLightIndexes;
+		GatherShadowPointLights(View, SortedLightSet, ShadowPointLightIndexes);
+		const bool bSeparateShadowPointLights = (ShadowPointLightIndexes.Num() > 0);
+
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "LightingAndFog", ViewIndex);
+
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("Lighting"),
+				PassParameters,
+				ERDGPassFlags::Raster,
+				[this, PassParameters, ViewContext, MobileSSRQuality, &SortedLightSet](FRHICommandList& RHICmdList)
+				{
+					FViewInfo& View = *ViewContext.ViewInfo;
+					MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->BentNormalAOTexture);
+				});
+
+
+			if (bSeparateShadowPointLights)
 			{
-				FViewInfo& View = *ViewContext.ViewInfo;
-				MobileDeferredShadingPass(RHICmdList, ViewContext.ViewIndex, Views.Num(), View, *Scene, SortedLightSet, VisibleLightInfos, MobileSSRQuality, PassParameters->BentNormalAOTexture);
-				RenderFog(RHICmdList, View);
-			});
+				for (int32 Index = 0; Index < ShadowPointLightIndexes.Num(); ++Index)
+				{
+					const FSortedLightSceneInfo& SortedLight = SortedLightSet.SortedLights[ShadowPointLightIndexes[Index]];
+					const FLightSceneInfo& LightSceneInfo = *SortedLight.LightSceneInfo;
+
+					RDG_EVENT_SCOPE(GraphBuilder, "PointLightShadow_%s", LightSceneInfo.Proxy->GetOwnerNameOrLabel());
+					{
+						ClearMobileScreenSpaceShadows(GraphBuilder, View, LightSceneInfo.Proxy, BasePassTextures.ScreenSpaceShadowMaskTexture);
+						RenderShadowProjections(GraphBuilder, SceneTextures, BasePassTextures.ScreenSpaceShadowMaskTexture, nullptr, &LightSceneInfo, false);
+
+						GraphBuilder.AddPass(
+							RDG_EVENT_NAME("PointLightShadowPass"),
+							PassParameters,
+							ERDGPassFlags::Raster,
+							[this, &View, LightSceneInfo](FRHICommandList& RHICmdList)
+							{
+								MobileDeferredRenderLocalLight(RHICmdList, *Scene, View, LightSceneInfo, VisibleLightInfos);
+							});
+					}
+				}
+			}
+
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("Fog"),
+				PassParameters,
+				ERDGPassFlags::Raster,
+				[this, &View](FRHICommandList& RHICmdList)
+				{
+					RenderFog(RHICmdList, View);
+				});
+		}
+
 
 		if (bShouldRenderSingleLayerWater 
 			&& View.bHasSingleLayerWaterMaterial
