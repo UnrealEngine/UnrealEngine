@@ -98,7 +98,6 @@ void SPluginReferenceNode::UpdateGraphNode()
 			];
 	}
 
-	ContentScale.Bind(this, &SPluginReferenceNode::GetContentScale);
 	GetOrAddSlot(ENodeZone::Center)
 	.HAlign(HAlign_Center)
 	.VAlign(VAlign_Center)

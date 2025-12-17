@@ -169,7 +169,6 @@ void SGraphNodeComment::UpdateGraphNode()
 	CommentStyle.EditableTextBoxStyle.TextStyle.Font.Size = static_cast<float>(CachedFontSize);
 	CommentStyle.TextStyle.Font.Size = static_cast<float>(CachedFontSize);
 
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 	this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)

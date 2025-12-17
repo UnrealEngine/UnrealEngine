@@ -76,8 +76,6 @@ void SReferencedPropertiesNode::UpdateGraphNode()
 	RightNodeBox.Reset();
 	LeftNodeBox.Reset();
 
-	ContentScale.Bind(this, &SReferencedPropertiesNode::GetContentScale);
-
 	TSharedPtr<SWidget> MainWidget;
 
 	if (const UEdGraphNode_ReferencedProperties* ReferencedProperties = Cast<UEdGraphNode_ReferencedProperties>(GraphNode))

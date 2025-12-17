@@ -211,8 +211,6 @@ void SGraphNodeK2Base::UpdateCompactNode()
 	//            |       |      | T (>) |
 	//            |_______|______|_______|
 	//
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
-	
 	TSharedRef<SVerticalBox> InnerVerticalBox =
 		SNew(SVerticalBox)
 		+SVerticalBox::Slot()

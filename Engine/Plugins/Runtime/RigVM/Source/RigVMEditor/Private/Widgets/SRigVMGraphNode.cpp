@@ -527,8 +527,6 @@ void SRigVMGraphNode::UpdateCompactNode()
 		CreateNodeContentArea()
 	];
 
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
-
 	InnerVerticalBox->AddSlot()
 		.AutoHeight()
 		.Padding( FMargin(5.0f, 1.0f) )

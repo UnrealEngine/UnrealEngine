@@ -165,8 +165,6 @@ void SPCGEditorGraphNodeCompact::UpdateGraphNode()
 
 	check(ContentOverlay);
 
-	this->ContentScale.Bind(this, &SGraphNode::GetContentScale);
-
 	// First add the body overlay
 	const TSharedRef<SOverlay> NodeContentOverlay =
 		SNew(SOverlay)

@@ -251,7 +251,6 @@ void SGraphNodeAnimTransition::UpdateGraphNode()
 	}));
 	DirectionImage->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
 
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 	this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)

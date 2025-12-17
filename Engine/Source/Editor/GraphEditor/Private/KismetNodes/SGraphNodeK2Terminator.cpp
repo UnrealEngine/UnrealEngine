@@ -77,7 +77,6 @@ void SGraphNodeK2Terminator::UpdateGraphNode()
 	//            |       |      | T (>) |
 	//            |_______|______|_______|
 	//
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 	this->GetOrAddSlot( ENodeZone::Center )
 	.HAlign(HAlign_Fill)
 	.VAlign(VAlign_Center)

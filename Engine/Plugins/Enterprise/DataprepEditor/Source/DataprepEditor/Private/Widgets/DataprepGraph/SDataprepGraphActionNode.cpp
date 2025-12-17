@@ -51,7 +51,6 @@ public:
 	// SGraphNode interface
 	virtual void UpdateGraphNode() override
 	{
-		this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 		this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Center)
@@ -481,8 +480,6 @@ void SDataprepGraphActionNode::UpdateGraphNode()
 	RightNodeBox.Reset();
 	LeftNodeBox.Reset();
 
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
-
 	if(!DataprepActionPtr.IsValid())
 	{
 		this->GetOrAddSlot( ENodeZone::Center )
@@ -689,8 +686,6 @@ FReply SDataprepGraphActionNode::OnMouseButtonDown(const FGeometry& MyGeometry, 
 
 	if ( !Reply.IsEventHandled() )
 	{
-		BorderBackgroundColor.Set(FDataprepEditorStyle::GetColor("DataprepActionStep.DragAndDrop"));
-
 		if( MouseEvent.GetEffectingButton() ==  EKeys::LeftMouseButton )
 		{
 			GetOwnerPanel()->SelectionManager.ClickedOnNode( GraphNode, MouseEvent );
@@ -1243,8 +1238,6 @@ FReply SDataprepGraphActionGroupNode::OnMouseButtonDown(const FGeometry& MyGeome
 
 	if ( !Reply.IsEventHandled() )
 	{
-		BorderBackgroundColor.Set(FDataprepEditorStyle::GetColor("DataprepActionStep.DragAndDrop"));
-
 		if( MouseEvent.GetEffectingButton() ==  EKeys::LeftMouseButton )
 		{
 			GetOwnerPanel()->SelectionManager.ClickedOnNode( GraphNode, MouseEvent );

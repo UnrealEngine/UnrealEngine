@@ -41,7 +41,6 @@ const FSlateBrush* SScribbleGraphNode::GetShadowBrush(bool bSelected) const
 
 void SScribbleGraphNode::UpdateGraphNode()
 {
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 }
 
 FReply SScribbleGraphNode::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

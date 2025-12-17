@@ -348,8 +348,6 @@ void SGraphNodeKnot::UpdateGraphNode()
 		.IsReadOnly(this, &SGraphNodeKnot::IsNameReadOnly)
 		.IsSelected(this, &SGraphNodeKnot::IsSelectedExclusively);
 
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
-
 	SetupErrorReporting();
 
 	this->GetOrAddSlot( ENodeZone::Center )

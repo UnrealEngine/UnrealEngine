@@ -174,7 +174,6 @@ void SGraphNode_EnvironmentQuery::UpdateGraphNode()
 		return FMath::Max(22.0f, DesiredHeight);
 	};
 
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 	this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Center)

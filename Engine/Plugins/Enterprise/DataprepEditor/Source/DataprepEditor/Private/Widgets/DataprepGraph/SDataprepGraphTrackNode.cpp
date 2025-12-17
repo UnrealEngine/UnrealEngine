@@ -424,8 +424,6 @@ void SDataprepGraphTrackNode::UpdateGraphNode()
 		}
 	}
 
-	ContentScale.Bind( this, &SGraphNode::GetContentScale );
-
 	GetOrAddSlot( ENodeZone::Center )
 	.HAlign(HAlign_Fill)
 	.VAlign(VAlign_Center)

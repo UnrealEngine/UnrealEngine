@@ -753,9 +753,7 @@ public:
 
 	protected:
 		SNode()
-		: BorderImage( FCoreStyle::Get().GetBrush( "NoBorder" ) )
-		, BorderBackgroundColor( FAppStyle::GetColor("Graph.ForegroundColor"))
-		, DesiredSizeScale(FVector2f::UnitVector)
+		: DesiredSizeScale(FVector2f::UnitVector)
 		, Children(this)
 		{
 			bHasRelativeLayoutScale = true;
@@ -763,26 +761,38 @@ public:
 
 	protected:
 
-		// SBorder Begin
-		TAttribute<const FSlateBrush*> BorderImage;
-		TAttribute<FSlateColor> BorderBackgroundColor;
 		TAttribute<FDeprecateSlateVector2D> DesiredSizeScale;
+
+		// SBorder Begin
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<const FSlateBrush*> BorderImage;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<FSlateColor> BorderBackgroundColor;
+
 		/** Whether or not to show the disabled effect when this border is disabled */
-		TAttribute<bool> ShowDisabledEffect;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<bool> ShowDisabledEffect;
 		/** Mouse event handlers */
+		UE_DEPRECATED(5.8, "The EventHandler was unused and can be removed.")
 		FPointerEventHandler MouseButtonDownHandler;
+		UE_DEPRECATED(5.8, "The EventHandler was unused and can be removed.")
 		FPointerEventHandler MouseButtonUpHandler;
+		UE_DEPRECATED(5.8, "The EventHandler was unused and can be removed.")
 		FPointerEventHandler MouseMoveHandler;
+		UE_DEPRECATED(5.8, "The EventHandler was unused and can be removed.")
 		FPointerEventHandler MouseDoubleClickHandler;
 		// SBorder End
 
 		// SPanel Begin
 		/** The layout scale to apply to this widget's contents; useful for animation. */
-		TAttribute<FDeprecateSlateVector2D> ContentScale;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<FDeprecateSlateVector2D> ContentScale;
 		/** The color and opacity to apply to this widget and all its descendants. */
-		TAttribute<FLinearColor> ColorAndOpacity;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<FLinearColor> ColorAndOpacity;
 		/** Optional foreground color that will be inherited by all of this widget's contents */
-		TAttribute<FSlateColor> ForegroundColor;
+		UE_DEPRECATED(5.8, "The attribute was unused and can be removed.")
+		TSlateDeprecatedTAttribute<FSlateColor> ForegroundColor;
 		// SPanel End
 
 	private:

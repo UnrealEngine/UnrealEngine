@@ -354,7 +354,6 @@ void SGraphNode_BehaviorTree::UpdateGraphNode()
 		.OnHoverStateChanged(this, &SGraphNode_BehaviorTree::OnIndexHoverStateChanged)
 		.OnGetIndexColor(this, &SGraphNode_BehaviorTree::GetIndexColor);
 
-	this->ContentScale.Bind( this, &SGraphNode::GetContentScale );
 	this->GetOrAddSlot( ENodeZone::Center )
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Center)

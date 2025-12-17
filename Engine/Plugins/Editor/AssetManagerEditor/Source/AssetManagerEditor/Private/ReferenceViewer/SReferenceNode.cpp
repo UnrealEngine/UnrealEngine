@@ -130,7 +130,6 @@ void SReferenceNode::UpdateGraphNode()
 			];
 	}
 
-	ContentScale.Bind( this, &SReferenceNode::GetContentScale );
 	GetOrAddSlot( ENodeZone::Center )
 	.HAlign(HAlign_Center)
 	.VAlign(VAlign_Center)
