@@ -264,6 +264,7 @@
 		if constexpr (std::is_void_v<decltype(Ar << (T&)Val)>)
 		{
 			Ar << (T&)Val;
+#if DO_CHECK
 			if constexpr (UE::Core::Private::TSupportsNotOperator_V<T>)
 			{
 				if (!(T&)Val)
@@ -271,10 +272,12 @@
 					UE::Core::Private::CheckLoadingNotNullPtr(Ar);
 				}
 			}
+#endif
 		}
 		else
 		{
 			decltype(auto) Result = Ar << (T&)Val;
+#if DO_CHECK
 			if constexpr (UE::Core::Private::TSupportsNotOperator_V<T>)
 			{
 				if (!(T&)Val)
@@ -282,6 +285,7 @@
 					UE::Core::Private::CheckLoadingNotNullPtr(Ar);
 				}
 			}
+#endif
 			return Result;
 		}
 	}
