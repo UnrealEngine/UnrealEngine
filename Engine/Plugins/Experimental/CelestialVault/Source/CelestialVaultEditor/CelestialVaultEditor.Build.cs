@@ -11,7 +11,7 @@ public class CelestialVaultEditor : ModuleRules
         PublicDependencyModuleNames.AddRange(
             new string[]
             {
-                "Core",
+                "Core"
             }
         );
 
@@ -21,7 +21,8 @@ public class CelestialVaultEditor : ModuleRules
                 "CoreUObject",
                 "Engine",
                 "Slate",
-                "SlateCore"
+                "SlateCore",
+                "UnrealEd", "CelestialVault"
             }
         );
     }

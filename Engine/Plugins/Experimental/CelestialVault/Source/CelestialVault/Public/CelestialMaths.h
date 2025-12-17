@@ -31,32 +31,44 @@ class CELESTIALVAULT_API UCelestialMaths : public UBlueprintFunctionLibrary
 public:
 
 #pragma region Colors
-    
+
     /** Returns the RGB normalized components [0..1] from the Color Index (B-V) Value **/
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Color")
     static FLinearColor BVtoLinearColor(float BV);
 
+	/** return the illumination factor (0..1) of a Body, considering his normalized age and the crescent effects */
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Color")
+	static double GetIlluminationPercentage(double NormalizedAge);
+
 #pragma endregion
 
-#pragma region Planetary Bodies
+#pragma region VSOP87
 
-    /**
-     * Returns the location of a specific Planetary body, in the FK5 J2000 Coordinate System
+	    /**
+     * Returns the location of a specific Solar System body, in the VSOP Coordinate system
      * 
-     *   The FK5 is an equatorial coordinate system (coordinate system linked to the Earth) based on its J2000 position.
-     *   As any equatorial frame, the FK5-based follows the long-term Earth motion (precession).
-     *       
+     *   The VSOP frame is a "heliocentric ecliptic frame of the J2000 equinox"
+     *     Origin = Sun (Heliocentric)
+     *     Coordinates Axes = Mean ecliptic & equinox of J2000.0
+	 *        XY-plane: the mean ecliptic plane at epoch J2000.0
+     *        X-axis: pointing toward mean equinox at J2000.0
+     *        Z-axis: perpendicular to the ecliptic
+     *        
      *   The returned location is expressed in Astronomical Units (AU)
      *   The relativistic effects are ignored (See GetBodyLocation_FK5J2000_AU_Relativistic )
      */
-    UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
-    static FVector GetBodyLocation_FK5J2000_AU(FPlanetaryBodyInputData PlanetaryBody, double JulianDate);
+    UFUNCTION(BlueprintCallable, Category="Celestial Vault|VSOP87")
+    static void GetSolarSystemBodyLocationVelocity_VSOP87_AU(EVSOP87BodyType VSOP87BodyType, double JulianDate, FVector& LocationAU, FVector& Velocity);
 
     /**
-     * Returns the location of a specific Planetary body, in the FK5 J2000 Coordinate System
+     * Returns the location of a specific  Solar System Body, in the VSOP Coordinate system
      * 
-     *   The FK5 is an equatorial coordinate system (coordinate system linked to the Earth) based on its J2000 position.
-     *   As any equatorial frame, the FK5-based follows the long-term Earth motion (precession).
+	 *   The VSOP frame is a "heliocentric ecliptic frame of the J2000 equinox"
+	 *     Origin = Sun (Heliocentric)
+	 *     Coordinates Axes = Mean ecliptic & equinox of J2000.0
+	 *        XY-plane: the mean ecliptic plane at epoch J2000.0
+	 *        X-axis: pointing toward mean equinox at J2000.0
+	 *        Z-axis: perpendicular to the ecliptic
      *       
      *   The returned location is expressed in Astronomical Units (AU)
      *       
@@ -64,32 +76,25 @@ public:
      * The relativistic effects are considered (time taken for the light to reach the Observer body location)
      * This function therefore returns the location of the Planetary Body as if it was seen from the Observer Body Location
     */
-    UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
-    static FVector GetBodyLocation_FK5J2000_AU_Relativistic(FVector ObserverBodyFK5J2000LocationAU, FPlanetaryBodyInputData PlanetaryBody, double JulianDate);
+    UFUNCTION(BlueprintCallable, Category="Celestial Vault|VSOP87")
+    static FVector GetSolarSystemBodyLocation_VSOP87_Relativistic(FVector ReferenceBodyLocation_Heliocentric_AU, EVSOP87BodyType VSOP87BodyType, double JulianDate);
+
+	
+#pragma endregion
+
+#pragma region Celestial Bodies
 
     /** Return the location of a Planetary Body relative to the Earth, expressed in Celestial Coordinates (RA, DEC, Distance)
      * It requires the Observer location on Earth for more precise computations
-     * This function also returns the distance to the Sun, as it can help for Magnitude computations
+     * This function also returns the distance between bodies, as it can help for Magnitude computations
      * **/
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
-    static void GetBodyCelestialCoordinatesAU(double JulianDate, FPlanetaryBodyInputData PlanetaryBody, double ObserverLatitude, double ObserverLongitude, double& RAHours, double& DECDegrees,
-        double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU);
+    static void GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude,
+    	double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU);
 
     /** Return the Magnitude of a Planetary Body as seen from the Earth **/
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
-    static double GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData PlanetaryBody, double DistanceToSunAU, double DistanceToEarthAU, double DistanceEarthToSunAU, double& PhaseAngle);
-
-    /** Returns the Moon Phase for a specific Date
-     * 
-     *  This is an approximate computation using a number of lunar cycles with a synodic month equals to 29.53059 days
-     *  Not very precise over more than 1 centuries before of after 2025
-     */
-    UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
-    static double GetMoonNormalizedAgeSimple(double JulianDate);
-
-	/** return the illumination factor (0..1) of a Body, considering his normalized age and the crescent effects */
-	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
-	static double GetIlluminationPercentage(double NormalizedAge);
+    static double GetPlanetaryBodyMagnitude(EVSOP87BodyType VSOP87BodyType, double DistanceToSunAU, double DistanceToEarthAU, double DistanceEarthToSunAU, double& PhaseAngle);
 
 #pragma endregion
 
@@ -99,7 +104,7 @@ public:
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Time")
     static FDateTime LocalTimeToUTCTime(FDateTime LocalTime, double TimeZoneOffset, bool IsDst);
 
-    /** Return the UTC for a specific Time, using the TimeZone and Daylight Saving Information **/
+    /** Return the Local Time for a specific UTC Time, using the TimeZone and Daylight Saving Information **/
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Time")
     static FDateTime UTCTimeToLocalTime(FDateTime UTCTime, double TimeZoneOffset, bool IsDst);
     
@@ -167,12 +172,24 @@ public:
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Time")
     static double JulianDateToInternationalAtomicTime(double JulianDate);
 
+	/** Converts Seconds to Decimal Days */
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Time")
     static inline double SecondsToDay(double Seconds) { return Seconds / 86400.0; }
 
+	/** Converts decimal Days to Seconds */
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Time")
     static inline double DaysToSeconds(double Days) { return Days * 86400.0; }
 
+    /** Converts a Julian Date to a proper VSOP87Time, suitable for the VSOP87 computations
+     * 
+	 * In the VSOP87 equations, Time is not Julian centuries!
+	 *  > Given a Julian date JD expressed in dynamical time T = (TAI+32.184s), the VSOP equations exprect a Time = (T-2451545)/365250
+	 *	> The denominator is 365250, not 36525.
+	 *	> That’s because VSOP87 expresses time in units of 10,000 Julian years (1 Julian millennium = 100 centuries = 36,525 × 100 days).
+     */
+    UFUNCTION(BlueprintCallable, Category="Celestial Vault|Time")
+    static double JulianDateToVSOP87Time(double JulianDate);
+	
 #pragma endregion
 
 #pragma region Angles
@@ -247,22 +264,58 @@ public:
 
     /** Approximation of the IAU2000A/B nutation model used in the Equation Of The Equinoxes, accurate enough for VSOP87 computations  */
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Earth")
-    static void Nutation2000BTruncated(double JulianDate, double& DeltaPsi, double& DeltaEpsilon);
+    static void Nutation2000BTruncated(double JulianDate, double& DeltaPsiDegrees, double& DeltaEpsilonDegrees);
 
     /** Return the Transformation to apply to a WGS84 Ellipsoid model so that its location in Lat,long,Altitude is tangent to the Origin
-     * It's used to locate the Rotating Celestial Vault for a specific UE Origin
+     *  The Transform is expressed in the ECEF Frame (Location units are meters, right-handed ECEF Frame)
      */
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Earth")
-    static FTransform GetPlanetCenterTransform(double Latitude, double Longitude, double Altitude);
-    
+    static FTransform GetEarthCenterTransformECEF(double Latitude, double Longitude, double Altitude);
+
+	/** Return the Transformation to apply to a WGS84 Ellipsoid model so that its location in Lat,long,Altitude is tangent to the Origin
+	 * It's used to locate the Rotating Celestial Vault for a specific UE Origin
+	 * The Transform is expressed in the UE Frame (Location units are UE Units, left-handed Unreal Frame)
+	 */
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Earth")
+	static FTransform GetEarthCenterTransformUEFrame(double Latitude, double Longitude, double Altitude);
+
+	/** Return the Precession Matrix 
+	 *    The Precession matrix transforms coordinates from one equatorial reference epoch to another by accounting for Earth’s long-term, secular drift of its rotation axis (precession of the equinox).
+	 *    It's used to compute RA, DEC between the J2000 Epoch and a specific date. (Earth’s rotation axis slowly traces a ~26,000-year cone because of gravitational torques from the Moon and Sun.)
+	 */
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Earth")
+	static FMatrix GetPrecessionMatrix(double JulianDate);
+
+	/** Return the Nutation Matrix 
+	 *   The Nutation matrix accounts for Nutation, the small, periodic wobble of Earth’s rotation axis – when transforming between “mean” and “true” celestial coordinate frames.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Earth")
+	static FMatrix GetNutationMatrix(double JulianDate);
+
+    /* Compute the Aberration of an object located far from the Earth.
+	 *   In astronomy, Aberration is an apparent shift in the observed position of a celestial object caused by the finite speed of light combined with the motion of the observer.
+     *   It is not an optical distortion — it’s a relativistic effect due to the fact that light takes time to reach you while you are moving.
+     */
+    UFUNCTION(BlueprintCallable, Category="Celestial Vault|Earth")
+	static FVector ComputeAberration(const FVector& TopocentricTargetLocationAU, const FVector& EarthVelocity);
+
+	
 #pragma endregion
     
-#pragma region Sun
+#pragma region Sun & Moon
 
-    /** Compute all Sun Properties for a speficic JulianDate */ 
+    /** Compute all Sun Properties for a specific JulianDate */ 
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Sun")
-    static FSunInfo GetSunInformation(double JulianDate, double ObserverLatitude, double ObserverLongitude);
-        
+    static FStellarBody GetSunInformation(double JulianDate, double ObserverLatitude, double ObserverLongitude);
+
+	/** Returns the Moon Phase for a specific Date
+	 * 
+	 *  This is an approximate computation using a number of lunar cycles with a synodic month equals to 29.53059 days
+	 *  Not very precise over more than 1 centuries before of after 2025
+	 */
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Planetary bodies")
+	static double GetMoonNormalizedAgeSimple(double JulianDate);
+	
 #pragma endregion
 
 #pragma region Utilities
@@ -270,7 +323,6 @@ public:
     /** Returns the Speed of Light 299 792 458 (m/s) **/
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Utilities")
     static double GetSpeedOfLight() { return UCelestialMaths::SpeedOfLightMetersPerSeconds; }
-
     
     /** Convert Astronomical Unit (UA) to meters
      *
@@ -286,6 +338,20 @@ public:
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Utilities")
     static double MetersToAstronomicalUnits(double Meters) {return Meters / AstronomicalUnitsMeters; };
 
+	/** Convert Parsecs to Astronomical Unit (UA)
+	 *
+	 * 1 Parsec = 206 264.806 AU
+	 */
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Utilities")
+	static double ParsecsToAstronomicalUnits(double Parsecs) {return Parsecs * ParsecAstronomicalUnits; };
+
+	/** Convert Astronomical Unit (UA) to Parsecs
+	 *
+	 * 1 Parsec = 206 264.806 AU
+	 */
+	UFUNCTION(BlueprintCallable, Category="Celestial Vault|Utilities")
+	static double AstronomicalUnitsToParsec(double AU) {return AU / ParsecAstronomicalUnits; };
+
     /** Convert Cartesian Coordinates to Polar Coordinates, using a Righ-Handed Frame */
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Utilities")
     static void XYZToRADEC_RH(FVector XYZ, double& RADegrees, double& DECDegrees, double& Radius);
@@ -298,17 +364,17 @@ public:
     UFUNCTION(BlueprintCallable, Category="Celestial Vault|Utilities")
     static FString GetPreciseVectorString(FVector Vector, int32 MinimumFractionalDigits = 10);
 
-    /** StarInfo String Builder */
-    UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (StarInfo)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Celestial|Utilities")
-    static FString Conv_StarInfoToString(const FStarInfo& StarInfo);
+    /** Celestial Body String Builder */
+    UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (CelestialBody)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Celestial|Utilities")
+    static FString Conv_CelestialBodyToString(const FCelestialBody& CelestialBody); 
 
-    /** PlanetaryBodyInfo String Builder */
-    UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (PlanetaryBodyInfo)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Celestial|Utilities")
-    static FString Conv_PlanetaryBodyInfoToString(const FPlanetaryBodyInfo& PlanetaryBodyInfo);
+    /** Planetary Body String Builder */
+    UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (PlanetaryBody)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Celestial|Utilities")
+    static FString Conv_PlanetaryBodyToString(const FPlanetaryBody& PlanetaryBody);
 
-    /** SunInfo ToString String Builder */
-    UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (SunInfo)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Celestial|Utilities")
-    static FString Conv_SunInfoToString(const FSunInfo& SunInfo);
+    /** Stellar Body ToString String Builder */
+    UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (StellarBody)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Celestial|Utilities")
+    static FString Conv_StellarBodyToString(const FStellarBody& StellarBody); 
 	
     /** Right Ascension String Builder */ 
     UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (Right Ascension in hours)"), Category = "Celestial|Utilities")
@@ -325,11 +391,19 @@ public:
     /** DMS String Builder */
     UFUNCTION(BlueprintPure, meta = (DisplayName = "To String (Signed Angle in Degrees, Minutes, Seconds )"), Category = "Celestial|Utilities")
     static FString Conv_DMSToString(bool Sign, int32 Degrees, int32 Minutes, double Seconds);
+
+	/** HMS String Builder */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "To HMS String (Angle in Degrees)"), Category = "Celestial|Utilities")
+	static FString Conv_DegreesToHMSString(double Degrees);
+	
+	/** DMS String Builder */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "To DMS String (Angle in Degrees)"), Category = "Celestial|Utilities")
+	static FString Conv_DegreesToDMSString(double Degrees);
     
 #pragma endregion
-public:
-    static double SynodicMonthAverage;
-    
+
+#pragma region Private Functions and variables
+	
 private:
 
     /** Because the Dates are expressed around Jan 1, 4713 BC, we need a special Floor function to have the right years continuity
@@ -338,11 +412,24 @@ private:
      */
     static int32 FloorForJulianDate(double JulianDate);
 
+	/* Return a Rotation Matrix around X, for Precession/Nutation computations */ 
+	static FMatrix GetRotationXMatrix(double AngleRadians);
+
+	/* Return a Rotation Matrix around Y, for Precession/Nutation computations */
+	static FMatrix GetRotationYMatrix(double AngleRadians);
+
+	/* Return a Rotation Matrix around Z, for Precession/Nutation computations */
+	static FMatrix GetRotationZMatrix(double AngleRadians);
+	
+
 private:
     // Static const Members
-    static FMatrix VSOPToJ2000;
-    static double SpeedOfLightMetersPerSeconds;
-    static double AstronomicalUnitsMeters;
-    static double NewMoonReferenceJulianDate;
-    
+	static const double SynodicMonthAverage ;
+    static const FMatrix VSOPEclipticToFK5Equatorial;
+    static const double SpeedOfLightMetersPerSeconds;
+    static const double AstronomicalUnitsMeters;
+    static const double ParsecAstronomicalUnits;
+	static const double NewMoonReferenceJulianDate;
+
+	#pragma endregion
 };

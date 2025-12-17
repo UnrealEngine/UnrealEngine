@@ -1,54 +1,48 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #include "CelestialDataTypes.h"
 #include "CelestialMaths.h"
+#include "CelestialVault.h"
 
-// Earth Preset
-FPlanetaryBodyInputData FPlanetaryBodyInputData::Earth(TEXT("Earth"), EOrbitType::Earth, 6378.0);
-// Moon Preset
-FPlanetaryBodyInputData FPlanetaryBodyInputData::Moon(TEXT("Moon"), EOrbitType::Moon, 1737.4);
-
-
-FString FPlanetaryBodyInfo::ToString() const
+FString FCelestialBody::ToString() const
 {
-	FString PlanetaryBodyOrbitTypeName = FString("Invalid");
-	if (UEnum* EnumClass = StaticEnum<EOrbitType>())
-	{
-		PlanetaryBodyOrbitTypeName = EnumClass->GetNameStringByValue(static_cast<int64>(OrbitType));
-	}
-
 	return FString::Printf(TEXT(
-			"Planetary Body: %s\n"
-			"Orbit Type: %s\n"
-			"RightAscensionHours: %s\n"
-			"Declination: %s\n"
-			"Distance: %.0f AU\n"
+			"Name: %s\n"
+			"RA J2000: %s\n"
+			"DEC J2000: %s\n"
+			"RA of Date: %s\n"
+			"DEC of Date: %s\n"
+			"Distance: %.0f AU (%.0f Parsecs)\n"
 			"Radius: %.0f km\n"
-			"Apparent Diameter: %s / %.8f°\n"
-			"Apparent Magnitude: %.2f\n"
-			"Age: %.2f (%.2f days) since last New Moon\n"
-			"IlluminationPercentage: %.2f\n"
-			"-------\n"
-			"Scaled Apparent Diameter: %.8f°\n"
-			),
-			*Name,
-			*PlanetaryBodyOrbitTypeName,
-			*UCelestialMaths::Conv_RightAscensionToString(RA),
-			*UCelestialMaths::Conv_DeclinationToString(DEC),
-			DistanceInAU,
-			Radius,
-			*UCelestialMaths::Conv_DeclinationToString(ApparentDiameterDegrees), ApparentDiameterDegrees,
-			ApparentMagnitude,
-			Age, UCelestialMaths::SynodicMonthAverage * Age, 
-			IlluminationPercentage,
-			ScaledApparentDiameterDegrees
-		); 
-	
+			"Magnitude: %.2f\n"),
+		*Name,
+		*UCelestialMaths::Conv_RightAscensionToString(RAJ2000),
+		*UCelestialMaths::Conv_DeclinationToString(DECJ2000),
+		*UCelestialMaths::Conv_RightAscensionToString(RA),
+		*UCelestialMaths::Conv_DeclinationToString(DEC),
+		DistanceInAU, UCelestialMaths::AstronomicalUnitsToParsec(DistanceInAU),
+		Radius,
+		Magnitude
+	);
 }
 
-void FPlanetaryBodyInfo::ComputeTranform(double UEDistance, double BodyScale)
+void FCelestialBody::ComputeUELocalTransform(double ExtraScale, double UEDistanceOverride)
 {
+	if (DistanceInAU <= 0)
+	{
+		UE_LOG(LogCelestialVault, Error, TEXT("Invalid DistanceInAU (%f <= 0) for Celestial Body %s - Check your inputs"), DistanceInAU, *Name);
+		UELocalTransform = FTransform::Identity;
+		DirectionTowardEarth = -FVector::XAxisVector;
+		return; 
+	}
+	
+	// What Distance to use
+	double UEDistance = UCelestialMaths::AstronomicalUnitsToMeters(DistanceInAU) * 100.0; // We want UE Units there
+	if (UEDistanceOverride > 0.0)
+	{
+		UEDistance = UEDistanceOverride;
+	}
+
 	// Location
 	FVector BodyLocation = UCelestialMaths::RADECToXYZ_RH(RA * 15, DEC, UEDistance);
 	BodyLocation.Y *= -1; // Convert to UE Frame by inverting Y
@@ -59,43 +53,93 @@ void FPlanetaryBodyInfo::ComputeTranform(double UEDistance, double BodyScale)
 	FQuat BodyRotation = FQuat(BodyToEarth.Rotation());
 
 	// Scale
-	// The mesh plane is 100 UE Units (1m), and located at PlanetMeshDistanceKm. Use Thales theorem to compute its effective scale at this distance to ensure the right apparent diameter
-	double UERadius = (UEDistance * Radius * 1000.0) / UCelestialMaths::AstronomicalUnitsToMeters(DistanceInAU);
-	double Scale = UERadius * BodyScale / 50.0; // The plane half-length is 50 UE Units
+	// The mesh plane is 100 UE Units (1m), and located at UEDistance. Use Thales theorem to compute its effective scale at this distance to ensure the right apparent diameter
+	//                                                                             Body
+	//                                                                             |
+	//                                    UEObject                                 |  Body Radius
+	//                                     |  UE Radius                            |
+	//   Earth ----------------------------|---------------------------------------/
+	//                                    UE Distance                             Body Distance
+	//
+	//    Body Radius (m)        UE Radius (UE units) 
+	// => ------------------ = -------------------------
+	//    Body Distance (m)      UE Distance (UE Units)
+	//
+	
+	double UERadius = (UEDistance * Radius * 1000.0) / UCelestialMaths::AstronomicalUnitsToMeters(DistanceInAU);  // * 1000 is to transform the Body Radius (km) into (m)
+	double Scale = UERadius / 50.0 * ExtraScale; // The plane half-length is 50 UE Units
 	FVector BodyScale3D = FVector(Scale, Scale, Scale);
 
-	UETransform = FTransform(BodyRotation, BodyLocation, BodyScale3D);
+	// Build Transform
+	UELocalTransform = FTransform(BodyRotation, BodyLocation, BodyScale3D);
 
 	// Direction
 	DirectionTowardEarth = BodyToEarth;
 }
 
-FString FSunInfo::ToString() const
+FString FStellarBody::ToString() const
 {
+	FString BaseString = Super::ToString();
+
 	return FString::Printf(TEXT(
-			"RightAscensionHours: %s\n"
-			"Declination: %s\n"
-			),
-			*UCelestialMaths::Conv_RightAscensionToString(RA),
-			*UCelestialMaths::Conv_DeclinationToString(DEC)
-		);
+			"%s"
+			"-----------------\n"
+			"ColorIndex: %.2f\n"
+			"HipparcosID %d\n"
+			"HenryDraperID %d\n"
+			"YaleBrightStarID %d\n"),
+		*BaseString,
+		ColorIndex,
+		HipparcosID,
+		HenryDraperID,
+		YaleBrightStarID
+	);
 }
 
 
-FString FStarInfo::ToString() const
+FString FPlanetaryBody::ToString() const
 {
+	FString BaseString = Super::ToString();
+
+	FString OrbitInfoString = "";
+	if (OrbitType == EOrbitType::VSOP87)
+	{
+		FString VSOP87BodyTypeName = FString("Unknown");
+		if (UEnum* EnumClass = StaticEnum<EVSOP87BodyType>())
+		{
+			VSOP87BodyTypeName = EnumClass->GetNameStringByValue(static_cast<int64>(VSOP87BodyType));
+		}
+
+		OrbitInfoString = FString::Printf(TEXT("VSOP87BodyType: %s"), *VSOP87BodyTypeName);
+	}
+	else if (OrbitType == EOrbitType::Elliptic)
+	{
+		// TODO
+		OrbitInfoString = "Elliptic Orbit";
+	}
+
+
 	return FString::Printf(TEXT(
-			"Name: %s\n"
-			"RightAscensionHours: %s\n"
-			"Declination: %s\n"
-			"Distance: %.0f PC\n"
-			"Magnitude: %.2f\n"
-			),
-			*Name,
-			*UCelestialMaths::Conv_RightAscensionToString(RA),
-			*UCelestialMaths::Conv_DeclinationToString(DEC),
-			DistanceInPC,
-			Magnitude
-		);
-	
+			"%s"
+			"-----------------\n"
+			"%s\n"
+			"ApparentDiameterDegrees: %s / %.8f°\n"
+			"ScaledApparentDiameterDegrees: %.8f°\n"
+			"Age: %.2f\n"
+			"IlluminationPercentage: %.2f\n"),
+		*BaseString,
+		*OrbitInfoString,
+		*UCelestialMaths::Conv_DeclinationToString(ApparentDiameterDegrees), ApparentDiameterDegrees,
+		ScaledApparentDiameterDegrees,
+		Age,
+		IlluminationPercentage
+	);
+}
+
+void FPlanetaryBody::ComputeUELocalTransform(double ExtraScale, double UEDistanceOverride)
+{
+	FCelestialBody::ComputeUELocalTransform(ExtraScale, UEDistanceOverride);
+
+	// We need to scale the Apparent diameter too here. 
+	ScaledApparentDiameterDegrees = ApparentDiameterDegrees * ExtraScale;
 }

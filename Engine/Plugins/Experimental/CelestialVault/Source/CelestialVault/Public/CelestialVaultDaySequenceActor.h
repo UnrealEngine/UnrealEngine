@@ -4,8 +4,17 @@
 
 #include "CoreMinimal.h"
 #include "CelestialDataTypes.h"
+#include "CelestialInputDataTypes.h"
 #include "DaySequenceActor.h"
 #include "CelestialVaultDaySequenceActor.generated.h"
+
+#ifndef CELESTIAL_VAULT_ENABLE_DRAW_DEBUG
+	#define CELESTIAL_VAULT_ENABLE_DRAW_DEBUG !UE_BUILD_SHIPPING
+#endif
+
+#if CELESTIAL_VAULT_ENABLE_DRAW_DEBUG
+	// class ;
+#endif
 
 // Celestial Classes
 class UStarsDataTable;
@@ -159,7 +168,7 @@ public: // Properties
 	
 	/** Array of the created Stars information - Only populated if KeepStarsInfo is true */ 
 	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Stars")
-	TArray<FStarInfo> StarsInfo;
+	TArray<FStellarBody> Stars;
 	
 #pragma endregion
 	
@@ -179,7 +188,7 @@ public: // Properties
 	
 	/** Array of the created planetary bodies, with all their computed information - Only populated if KeepPlanetsInfos is true */ 
 	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Planets")
-	TArray<FPlanetaryBodyInfo> PlanetsInfos;
+	TArray<FPlanetaryBody> Planets;
 
 #pragma endregion
 
@@ -191,7 +200,7 @@ public: // Properties
 
 	/** Celestial Info for the Moon, at the beginning of the Day */  
 	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Moons")
-	FPlanetaryBodyInfo MoonBodyInfo;
+	FPlanetaryBody Moon;
 
 	/** If true, the moon Age (Phase) and location can be overriden */  
 	UPROPERTY(EditAnywhere, Category="Celestial Vault|Moons")
@@ -219,7 +228,7 @@ public: // Properties
 
 	/** Celestial Info for the Sun, at the beginning of the Day */  
 	UPROPERTY(BlueprintReadOnly, Category="Celestial Vault|Sun")
-	FSunInfo SunInfo; 
+	FStellarBody Sun; 
 
 	/** Base Sun Intensity
 	 * Typically 120000 Lux
@@ -232,8 +241,6 @@ public: // Properties
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Celestial Vault", meta=( ForceUnits="Lux", ClampMin = "0", ClampMax = "200000"))
 	float MoonLightIntensity = 0.1f;
-
-	
 #pragma endregion 
 
 protected: // Functions
@@ -241,6 +248,10 @@ protected: // Functions
 	/** BeginPlay and OnConstruction overrides auto-register this actor with the DaySequenceSubsystem. */
 	virtual void BeginPlay() override;
 	virtual void OnConstruction(const FTransform& Transform) override;
+
+public:
+	virtual void PostRegisterAllComponents() override;
+	virtual void UnregisterAllComponents(bool bForReregister = false) override;
 	
 public: // Functions
 
@@ -250,11 +261,11 @@ public: // Functions
 
 	/** Returns the Celestial Info for the Sun, at a specific Julian Date */  
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Sun")
-	FSunInfo GetSunInfo(double JulianDate);
+	FStellarBody GetSun(double JulianDate) const; 
 	
 	/** Returns the Celestial Info for the Moon, at a specific Julian Date */  
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Queries")
-	FPlanetaryBodyInfo GetMoonInfo(double JulianDate);
+	FPlanetaryBody GetMoon(double JulianDate) const;
 
 	/** Manually set the Moon Age (Phase) */  
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Moons")
@@ -264,15 +275,15 @@ public: // Functions
 	
 	/** Return the Celestial Information of the Star closest to a specific direction, within an angle threshold */
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Queries")
-	bool GetClosestStarInfo(FVector ObserverLocation, FVector LookupDirection, double ThresholdAngleDegree, FStarInfo& FoundStarInfo, FTransform& StarTransform);
+	bool GetClosestStar(FVector ObserverLocation, FVector LookupDirection, double ThresholdAngleDegree, FStellarBody& FoundStarInfo, FTransform& StarTransform);
 	
 	/** Return the Celestial Information of the Planetary Body (moon, planet) closest to a specific direction, within an angle threshold */
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Queries")
-	bool GetClosestPlanetaryBody(FVector StartPosition, FVector LookupDirection, double ThresholdAngleDegree, FPlanetaryBodyInfo& FoundPlanetaryBodyInfo, FTransform& BodyTransform);
+	bool GetClosestPlanetaryBody(FVector StartPosition, FVector LookupDirection, double ThresholdAngleDegree, FPlanetaryBody& FoundPlanetaryBodyInfo, FTransform& BodyTransform);
 
 	/** Return the Celestial Information of a specific Planetary Body (by its orbit type) */
 	UFUNCTION(BlueprintCallable, Category = "Celestial Vault|Queries")
-	bool GetPlanetaryBodyByOrbitType(EOrbitType OrbitType, FPlanetaryBodyInfo& FoundPlanetaryBodyInfo, FTransform& BodyTransform);
+	bool GetPlanetaryBodyByVSOP87Type(EVSOP87BodyType VSOP87Type, FPlanetaryBody& FoundPlanetaryBodyInfo, FTransform& BodyTransform);
 
 	/** Returns the Celestial vault rotation angle for the current Date at t=0 midnight */
 	double GetDayCelestialVaultAngle() const;
@@ -285,10 +296,15 @@ public: // Functions
 private:
 	void InitStars();
 	void InitPlanetaryBodies();
-	FPlanetaryBodyInfo GetPlanetaryBodyInfo(const FPlanetaryBodyInputData& InputPlanetaryBody, double JulianDay, double UEDistance, double BodyScale) const;
+	FPlanetaryBody GetPlanetaryBodyInfo(const FPlanetaryBodyInputData& InputPlanetaryBody, double JulianDay) const;
 
 	UFUNCTION(BlueprintCallable, CallInEditor, Category= "Celestial Vault")
 	void RebuildAll();
 
-	FDelegateHandle DrawDebugDelegateHandle;
+#if CELESTIAL_VAULT_ENABLE_DRAW_DEBUG
+	const FString CelestialVaultSF = TEXT("CelestialVault");
+	FDelegateHandle DrawDebugDelegateHandle ;
+	void DebugDrawCallback(UCanvas* Canvas, APlayerController* PC) const;
+#endif
+	
 };

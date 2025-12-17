@@ -18,7 +18,7 @@ void FCelestialVaultSequence::BuildSequence(UProceduralDaySequenceBuilder* InBui
 	ACelestialVaultDaySequenceActor* EarthDaySequenceActor = Cast<ACelestialVaultDaySequenceActor>(WeakTargetActor.Get());
 	if (!EarthDaySequenceActor)
 	{
-		UE_LOG(LogCelestialVault, Warning, TEXT("This ProceduralDaySequence applies only on AEarthDaySequenceActors"));
+		UE_LOG(LogCelestialVault, Warning, TEXT("This ProceduralDaySequence applies only on ACelestialVaultDaySequenceActor"));
 		return;
 	}
 
@@ -31,7 +31,7 @@ void FCelestialVaultSequence::BuildSequence(UProceduralDaySequenceBuilder* InBui
 	{
 		InBuilder->SetActiveBoundObject(CelestialVaultComponent);
 		
-		const double NormalizedTimeIncrement = 1.0 / FMath::Max(KeyCount - 1, static_cast<unsigned>(1));
+		const double NormalizedTimeIncrement = 1.0 / FMath::Max(static_cast<signed>(KeyCount) - 1, 1);
 		for (unsigned int Key = 0; Key < KeyCount; ++Key)
 		{
 			double CelestialVaultAngleAtMidnight = EarthDaySequenceActor->GetDayCelestialVaultAngle(); 
@@ -47,7 +47,7 @@ void FCelestialVaultSequence::BuildSequence(UProceduralDaySequenceBuilder* InBui
 
 	if (MoonDiscComponent && MoonLightComponent)
 	{
-		const double NormalizedTimeIncrement = 1.0 / FMath::Max(KeyCount - 1, static_cast<unsigned>(1));
+		const double NormalizedTimeIncrement = 1.0 / FMath::Max(static_cast<signed>(KeyCount) - 1, 1);
 		for (unsigned int Key = 0; Key < KeyCount; ++Key)
 		{
 			const double KeyTime = Key * NormalizedTimeIncrement;
@@ -57,7 +57,7 @@ void FCelestialVaultSequence::BuildSequence(UProceduralDaySequenceBuilder* InBui
 				EarthDaySequenceActor->bIsDaylightSavings);
 			double JulianDay = UCelestialMaths::UTCDateTimeToJulianDate(UTCTime);
 
-			FPlanetaryBodyInfo MoonInfo = EarthDaySequenceActor->GetMoonInfo(JulianDay);
+			FPlanetaryBody  MoonInfo = EarthDaySequenceActor->GetMoon(JulianDay);
 
 			if (Key == 0)
 			{
@@ -67,7 +67,7 @@ void FCelestialVaultSequence::BuildSequence(UProceduralDaySequenceBuilder* InBui
 
 			// Animate Disc
 			InBuilder->SetActiveBoundObject(MoonDiscComponent);
-			InBuilder->AddTransformKey(KeyTime, MoonInfo.UETransform);
+			InBuilder->AddTransformKey(KeyTime, MoonInfo.UELocalTransform);
 
 			// Animate Light
 			InBuilder->SetActiveBoundObject(MoonLightComponent);
@@ -79,8 +79,8 @@ void FCelestialVaultSequence::BuildSequence(UProceduralDaySequenceBuilder* InBui
 	if (UDirectionalLightComponent* SunLightComponent = EarthDaySequenceActor->SunLightComponent)
 	{
 		InBuilder->SetActiveBoundObject(SunLightComponent);
-
-		const double NormalizedTimeIncrement = 1.0 / FMath::Max(KeyCount - 1, static_cast<unsigned>(1));
+		
+		const double NormalizedTimeIncrement = 1.0 / FMath::Max(static_cast<signed>(KeyCount) - 1, 1);
 		for (unsigned int Key = 0; Key < KeyCount; ++Key)
 		{
 			const double KeyTime = Key * NormalizedTimeIncrement;
@@ -90,7 +90,7 @@ void FCelestialVaultSequence::BuildSequence(UProceduralDaySequenceBuilder* InBui
 				EarthDaySequenceActor->bIsDaylightSavings);
 			double JulianDay = UCelestialMaths::UTCDateTimeToJulianDate(UTCTime);
 
-			FSunInfo SunInfo = EarthDaySequenceActor->GetSunInfo(JulianDay);
+			FStellarBody SunInfo = EarthDaySequenceActor->GetSun(JulianDay);
 			// Animate Light
 			InBuilder->AddRotationKey(KeyTime, FRotationMatrix::MakeFromX(SunInfo.DirectionTowardEarth).Rotator());
 		}

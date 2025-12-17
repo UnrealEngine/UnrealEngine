@@ -4,8 +4,7 @@
 #include "CelestialMaths.h"
 #include "CelestialVault.h"
 #include "MathUtil.h"
-#include "vsop87a_milli.h"
-#include "vsop87a_full_EarthMoon.h"
+#include "VSOP87.h"
 
 #pragma region Static Members
 
@@ -25,18 +24,17 @@
 //   Y     =  -0.000000479966  +0.917482137087  -0.397776982902   Y
 //   Z FK5     0.000000000000  +0.397776982902  +0.917482137087   Z VSOP87A
 // 
-FMatrix UCelestialMaths::VSOPToJ2000 = FMatrix( 
+FMatrix const UCelestialMaths::VSOPEclipticToFK5Equatorial = FMatrix( 
 		FVector(+1.000000000000, +0.000000440360, -0.000000190919),	
 		FVector(-0.000000479966, +0.917482137087, -0.397776982902),	
 		FVector(+0.000000000000, +0.397776982902, +0.917482137087),		 
-		FVector(+0.000000000000, 0.000000000000, +0.000000000000)).GetTransposed();	// No Origin offset
+		FVector(+0.000000000000, 0.000000000000, +0.000000000000)).GetTransposed(); 	// No Origin offset
 
-double UCelestialMaths::SpeedOfLightMetersPerSeconds = 299792458.0;
-
-double UCelestialMaths::AstronomicalUnitsMeters = 149597870700.0;
-
-double UCelestialMaths::NewMoonReferenceJulianDate = 2460705.025196759; // Known new Moon was January 29th, 2025, at 12:36:17 UTC
-double UCelestialMaths::SynodicMonthAverage = 29.530588853;
+double const UCelestialMaths::SpeedOfLightMetersPerSeconds = 299792458.0;
+double const UCelestialMaths::AstronomicalUnitsMeters = 149597870700.0;
+double const UCelestialMaths::ParsecAstronomicalUnits = 206264.80624709636;
+double const UCelestialMaths::NewMoonReferenceJulianDate = 2460705.025196759; // Known new Moon was January 29th, 2025, at 12:36:17 UTC
+double const UCelestialMaths::SynodicMonthAverage = 29.530588853;
 
 #pragma endregion
 
@@ -58,138 +56,171 @@ FLinearColor UCelestialMaths::BVtoLinearColor(float BV)
 	return FLinearColor::MakeFromColorTemperature( Temperature);;
 }
 
-#pragma endregion
-
-#pragma region Planetary Bodies
-
-FVector UCelestialMaths::GetBodyLocation_FK5J2000_AU(FPlanetaryBodyInputData PlanetaryBody, double JulianDate)
+double UCelestialMaths::GetIlluminationPercentage(double NormalizedAge)
 {
-	// From VSOP87.doc
-	//   Being given a Julian date JD expressed in dynamical time (TAI+32.184s) and a body (planets, Earth-Moon Barycenter, or Sun) associated to a version of the theory VSOP87 :
-	//     1/ select the file corresponding to the body and the version,
-	//     2/ read sequentially the terms of the series in the records of the file,
-	//     3/ apply for each term the formulae (1) or (2) with T=(JD-2451545)/365250,
-	//     4/ add up the terms so computed for every one coordinate.
-
-	// Convert time, because, the VSOP87 coordinates expect the time in TerrestrialTime
-	double TAI = JulianDateToInternationalAtomicTime(JulianDate); 
-	double TT = InternationalAtomicTimeToTerrestrialTime(TAI); // adds the 32.184s
-	double Time = JulianDateToJulianCenturies(SecondsToDay(TT)) / 10.0; // We divide by 10 because VSOP expects T : time expressed in Thousands of Julian Years (tjy) elapsed from J2000 (JD2451545.0).
-
-	
-	// Get the body coordinates in the inertial frame defined by the dynamical equinox and ecliptic J2000 (JD2451545.0).
-	double BodyXYZ[3] = { 0.0, 0.0, 0.0 }; 
-	switch (PlanetaryBody.OrbitType)
-	{
-	case EOrbitType::Mercury:
-		vsop87a_milli::getMercury(Time, BodyXYZ);
-		break;
-	case EOrbitType::Venus:
-		vsop87a_milli::getVenus(Time, BodyXYZ);
-		break;
-	case EOrbitType::Earth:
-		vsop87a_full::getEarth(Time, BodyXYZ);
-		break;
-	case EOrbitType::Mars:
-		vsop87a_milli::getMars(Time, BodyXYZ);
-		break;
-	case EOrbitType::Jupiter:
-		vsop87a_milli::getJupiter(Time, BodyXYZ);
-		break;
-	case EOrbitType::Saturn:
-		vsop87a_milli::getSaturn(Time, BodyXYZ);
-		break;
-	case EOrbitType::Uranus:
-		vsop87a_milli::getUranus(Time, BodyXYZ);
-		break;
-	case EOrbitType::Neptune:
-		vsop87a_milli::getNeptune(Time, BodyXYZ);
-		break;
-	case EOrbitType::Moon:
-		{
-			// Special case for the Moon. VSOP Works by getting the Earth/Moon barycenter, and combine it with the earth XYZ
-			double EarthXYZ[3] = { 0.0, 0.0, 0.0 }; 
-			vsop87a_full::getEarth(Time, EarthXYZ);
-			double EMBXYZ[3] = { 0.0, 0.0, 0.0 };
-			vsop87a_full::getEmb(Time, EMBXYZ); 
-			vsop87a_full::getMoon(EarthXYZ, EMBXYZ, BodyXYZ);	
-		}
-	case EOrbitType::Elliptic:
-		{
-			// TODO - Use ellipsoid equation to compute locations
-		}
-		break;
-	}
-
-	// Transform these VSOP coordinates into Equatorial Rectangular Coordinates (X, Y, Z)
-	// The FK5 is an equatorial coordinate system (coordinate system linked to the Earth) based on its J2000 position.
-	return VSOPToJ2000.TransformVector(FVector(BodyXYZ[0], BodyXYZ[1], BodyXYZ[2]));
+	return 0.5 * (1.0-FMath::Cos(2.0*UE_PI * NormalizedAge));
 }
 
-FVector UCelestialMaths::GetBodyLocation_FK5J2000_AU_Relativistic(FVector ObserverBodyFK5J2000LocationAU, FPlanetaryBodyInputData PlanetaryBody, double JulianDate)
+#pragma endregion
+
+#pragma region VSOP87
+
+void UCelestialMaths::GetSolarSystemBodyLocationVelocity_VSOP87_AU(EVSOP87BodyType VSOP87BodyType, double JulianDate, FVector& LocationAU, FVector& Velocity)
+{
+	// Warning - We need to use VSOP 87 Time for these functions! 
+	double VSOPTime = JulianDateToVSOP87Time(JulianDate);
+
+	// Get the body coordinates in the inertial frame defined by the dynamical equinox and ecliptic J2000 (JD2451545.0).
+	Velocity = FVector::ZeroVector;
+	LocationAU = FVector::ZeroVector;
+	
+	switch (VSOP87BodyType)
+	{
+	case EVSOP87BodyType::Mercury:
+		LocationAU = UVSOP87::GetMercuryLocation(VSOPTime, EVSOP87Accuracy::Milli);
+		break;
+	case EVSOP87BodyType::Venus:
+		LocationAU = UVSOP87::GetVenusLocation(VSOPTime, EVSOP87Accuracy::Milli);
+		break;
+	case EVSOP87BodyType::Earth:
+		LocationAU = UVSOP87::GetEarthLocation(VSOPTime, EVSOP87Accuracy::Full);
+		Velocity = UVSOP87::GetEarthVelocity(VSOPTime, EVSOP87Accuracy::Full);
+		break;
+	case EVSOP87BodyType::Mars:
+		LocationAU = UVSOP87::GetMarsLocation(VSOPTime, EVSOP87Accuracy::Milli);
+		break;
+	case EVSOP87BodyType::Jupiter:
+		LocationAU = UVSOP87::GetJupiterLocation(VSOPTime, EVSOP87Accuracy::Milli);
+		break;
+	case EVSOP87BodyType::Saturn:
+		LocationAU = UVSOP87::GetSaturnLocation(VSOPTime, EVSOP87Accuracy::Milli);
+		break;
+	case EVSOP87BodyType::Uranus:
+		LocationAU = UVSOP87::GetUranusLocation(VSOPTime, EVSOP87Accuracy::Milli);
+		break;
+	case EVSOP87BodyType::Neptune:
+		LocationAU = UVSOP87::GetNeptuneLocation(VSOPTime, EVSOP87Accuracy::Milli);
+		break;
+	case EVSOP87BodyType::Moon:
+		LocationAU = UVSOP87::GetMoonLocation(VSOPTime, EVSOP87Accuracy::Full);
+		break;
+	case EVSOP87BodyType::Sun:
+		// Sun is at Origin, so returning 0 is what we want! 
+		break;
+	}
+}
+
+FVector UCelestialMaths::GetSolarSystemBodyLocation_VSOP87_Relativistic(FVector ReferenceBodyLocation_Heliocentric_AU, EVSOP87BodyType VSOP87BodyType, double JulianDate)
 {
 	double JulianDateLightAdjusted = JulianDate;
 	FVector BodyPositionAU = FVector::ZeroVector;
 
 	for (int32 i = 0; i < 3; i++) // 3 iterations are good enough to converge
 	{
-		BodyPositionAU = GetBodyLocation_FK5J2000_AU(PlanetaryBody, JulianDateLightAdjusted);
-		double PlanetaryBodyDistanceAU = FVector::Distance(ObserverBodyFK5J2000LocationAU, BodyPositionAU);
+		FVector Velocities;
+		GetSolarSystemBodyLocationVelocity_VSOP87_AU(VSOP87BodyType, JulianDateLightAdjusted, BodyPositionAU, Velocities);
+		double PlanetaryBodyDistanceAU = FVector::Distance(ReferenceBodyLocation_Heliocentric_AU, BodyPositionAU);
 		double lightPropagationTimeInDays = SecondsToDay( AstronomicalUnitsToMeters(PlanetaryBodyDistanceAU) / SpeedOfLightMetersPerSeconds);
 		JulianDateLightAdjusted = JulianDate - lightPropagationTimeInDays;
 	}
 	return BodyPositionAU;
 }
 
-void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, FPlanetaryBodyInputData PlanetaryBody, double ObserverLatitude, double ObserverLongitude, double& RAHours, double& DECDegrees,
-	double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU)
+#pragma endregion
+
+
+#pragma region Celestial Bodies
+
+void UCelestialMaths::GetBodyCelestialCoordinatesAU(double JulianDate, EVSOP87BodyType VSOP87BodyType, double ObserverLatitude, double ObserverLongitude,
+	double& RAJ2000Hours, double& DECJ2000Degrees, double& RAHours, double& DECDegrees, double& DistanceBodyToEarthAU, double& DistanceBodyToSunAU, double& DistanceEarthToSunAU) 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UCelestialMaths::GetBodyCelestialCoordinatesAU);
 
-	
-	RAHours = 0.0;
-	DECDegrees = 0.0;
-	DistanceBodyToEarthAU = 0.0; 
-	
-	if (PlanetaryBody.OrbitType == EOrbitType::Earth)
-	{
-		// It makes no sense to ask for Earth location relative to the Earth, but handle the case anyway...
-		DistanceBodyToSunAU = AstronomicalUnitsMeters; 
-		return;
-	}
+	// Compute the Precession and Nutation Matrices - The formulas expect a Date in Terrestrial Time
+	double TAISeconds = JulianDateToInternationalAtomicTime(JulianDate);
+	double TTSeconds = InternationalAtomicTimeToTerrestrialTime(TAISeconds);
+	double JulianDateTT = SecondsToDay(TTSeconds);
+	FMatrix PrecessionMatrix = GetPrecessionMatrix(JulianDateTT);
+	FMatrix NutationMatrix = GetNutationMatrix(JulianDateTT);
 
-	// TODO-Beta
-	// Take into account the Nutation and Precession effect, for better precisions, and also to have the right Heliocentric coordinates, otherwise the Phase Angle computations are wrong.
-	// (Not too important for Moon Phase yet)
-	
-	// Get Earth Location in FK5J2000 Rectangular Coordinates (X, Y, Z)
-	FVector EarthLocationFK5J2000AU = GetBodyLocation_FK5J2000_AU(FPlanetaryBodyInputData::Earth, JulianDate);
-	UE_LOG(LogCelestialVault, Verbose, TEXT("Earth Location : FK5J2000 = %s"), *GetPreciseVectorString(EarthLocationFK5J2000AU));
+	// Note about Coordinates systems
 
+	// The VSOP frame is a "heliocentric ecliptic frame of the J2000 equinox"
+	//    Origin = Sun (Heliocentric)
+	//    Coordinates Axes = Mean ecliptic & equinox of J2000.0
+	//       XY-plane: the mean ecliptic plane at epoch J2000.0
+	//       X-axis: pointing toward mean equinox at J2000.0
+	//       Z-axis: perpendicular to the ecliptic
+
+	// The FK5 system is a geocentric celestial reference frame:
+	//    Origin = Earth (GeoCentric)
+	//    Coordinates Axes = Mean equator and mean equinox of J2000.0.
+	//       X-axis Points toward the mean equinox of J2000.0 (intersection of Earth’s equator with the ecliptic at J2000).
+	//       Z-axis Points toward the mean north celestial pole at J2000.0 (Earth’s spin axis direction).
+	//       Y-axis Completes the right-handed coordinate system (90° east of X along the equator).
+	//    FK5 does not rotate with Earth’s daily rotation → the frame is fixed in space
+
+	// When getting the coordinates from any VSOP87 Call, it's important to change the axis frame to FK5J2000 using the VSOPEclipticToFK5Equatorial Matrix
+	// All the locations hereby defined will be using the FK5J2000 Frame, with HelioCentric or GeoCentric to precise the offset due to the Earth location
+	
+	// Get Earth Location in VSOP Rectangular Coordinates (X, Y, Z)
+	FVector EarthVelocity_VSOP87 = FVector::ZeroVector;
+	FVector EarthLocation_VSOP87 = FVector::ZeroVector;
+	GetSolarSystemBodyLocationVelocity_VSOP87_AU(EVSOP87BodyType::Earth, JulianDate, EarthLocation_VSOP87, EarthVelocity_VSOP87);
+	
+	// Transform to the FK5 J2000 Frame 
+	FVector EarthLocation_Heliocentric_FK5J2000 = VSOPEclipticToFK5Equatorial.TransformVector(EarthLocation_VSOP87); 
+	FVector EarthVelocity_FK5J2000 = VSOPEclipticToFK5Equatorial.TransformVector(EarthVelocity_VSOP87);
+	
 	// Get Body Location in FK5J2000 Rectangular Coordinates (X, Y, Z)
-	FVector BodyLocationFK5J2000AU = GetBodyLocation_FK5J2000_AU_Relativistic(EarthLocationFK5J2000AU, PlanetaryBody, JulianDate);
-	DistanceBodyToSunAU = BodyLocationFK5J2000AU.Length();
-	UE_LOG(LogCelestialVault, Verbose, TEXT("%s Location : FK5J2000 = %s"), *PlanetaryBody.Name, *GetPreciseVectorString(BodyLocationFK5J2000AU));
+	FVector BodyLocation_VSOP87 = GetSolarSystemBodyLocation_VSOP87_Relativistic(EarthLocation_VSOP87, VSOP87BodyType, JulianDate);
+	FVector BodyLocation_Heliocentric_FK5J2000_AU = VSOPEclipticToFK5Equatorial.TransformVector(BodyLocation_VSOP87);
 
-	FVector BodyLocationGeoCentricAU = BodyLocationFK5J2000AU - EarthLocationFK5J2000AU;
-	FVector ObserverLocationGeocentricAU = GetObserverGeocentricLocationAU(ObserverLatitude, ObserverLongitude, 0, JulianDate );
-	FVector TopoCentricTargetAU = BodyLocationGeoCentricAU - ObserverLocationGeocentricAU;
-	DistanceEarthToSunAU = (ObserverLocationGeocentricAU-EarthLocationFK5J2000AU).Length();
+	// Compute the Observer Location in the same, applying the effects of Precession matrix. 
+	FVector ObserverLocationGeoCentric_FK5J2000AU = GetObserverGeocentricLocationAU(ObserverLatitude, ObserverLongitude, 0, JulianDate );
+	ObserverLocationGeoCentric_FK5J2000AU = NutationMatrix.TransformPosition(ObserverLocationGeoCentric_FK5J2000AU);
+	ObserverLocationGeoCentric_FK5J2000AU = PrecessionMatrix.TransformPosition(ObserverLocationGeoCentric_FK5J2000AU); 
+
+	// In the FK5J2000AU Frame (S = Sun, B = Body, E = Earth, O = Observer
+	//   B
+	//
+	//
+	//            O
+	//  S        E
+	//
+	//  // Compute the OB vector
+	// OB = OE + EB
+	// OB = EB - EO
+	// OB = B-E - EO
+	// OB = BodyLocation_Heliocentric_FK5J2000_AU - EarthLocation_Heliocentric_FK5J2000 - ObserverLocationGeoCentric_FK5J2000AU
+	//
+	// From the above formula, it looks like some values are expressed in different frames (Heliocentric/GeoCentric), which still share the same axes. 
+	// It fine to do so, because we subtract the Body and Earth location, therefore the origin doesn't matter.
+	// The last argument, ObserverLocation GeoCentric is also expressed as a difference between the Observer location and the Earth center.    
+
+	// Convert the XYZ Coordinates to RA, DEC - This will be the J2000 ones!
+	// Topocentric means “from the point of view of a specific location on Earth.” TopoCentric is not Geocentric! 
+	FVector BodyLocation_TopoCentric_FK5J2000_AU = BodyLocation_Heliocentric_FK5J2000_AU - EarthLocation_Heliocentric_FK5J2000 - ObserverLocationGeoCentric_FK5J2000AU;
+	double RAJ2000Degrees; 
+	XYZToRADEC_RH(BodyLocation_TopoCentric_FK5J2000_AU, RAJ2000Degrees, DECJ2000Degrees, DistanceBodyToEarthAU);
+    RAJ2000Hours = RAJ2000Degrees / 15.0;
+
+	// Compute the RA and DEC of Date
+	// Transform the Body Topographic location with the Precession and Nutation Matrices at Date. 
+	FVector BodyLocation_TopoCentric_FK5J2000_Aberrated_AU = ComputeAberration(BodyLocation_TopoCentric_FK5J2000_AU, EarthVelocity_FK5J2000);
+	FVector BodyLocation_TopoCentric_FK5J2000_Precessed_AU = PrecessionMatrix.InverseTransformVector(BodyLocation_TopoCentric_FK5J2000_Aberrated_AU);
+	FVector BodyLocation_TopoCentric_FK5J2000_OfDate_AU = NutationMatrix.InverseTransformVector(BodyLocation_TopoCentric_FK5J2000_Precessed_AU);
 	
 	double RADegrees = 0.0;
-	XYZToRADEC_RH(TopoCentricTargetAU, RADegrees, DECDegrees, DistanceBodyToEarthAU);
+	XYZToRADEC_RH(BodyLocation_TopoCentric_FK5J2000_OfDate_AU, RADegrees, DECDegrees, DistanceBodyToEarthAU);
 	RAHours = RADegrees / 15.0;
 
-	// Debug Log...
-	UE_LOG(LogCelestialVault, Verbose,
-		TEXT("Planetary Body %s Location : RA = %s, DEC = %s, Radius = %f UA"),
-		*PlanetaryBody.Name,
-		*Conv_RightAscensionToString(RAHours),
-		*Conv_DeclinationToString(DECDegrees),
-		DistanceBodyToEarthAU );
+	DistanceBodyToEarthAU = (BodyLocation_Heliocentric_FK5J2000_AU - EarthLocation_Heliocentric_FK5J2000).Length();
+	DistanceBodyToSunAU = BodyLocation_Heliocentric_FK5J2000_AU.Length();
+	DistanceEarthToSunAU = EarthLocation_Heliocentric_FK5J2000.Length();
 }
 
-double UCelestialMaths::GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData PlanetaryBody, double DistanceToSunAU, double DistanceToEarthAU, double DistanceEarthToSunAU, double& PhaseAngle)
+double UCelestialMaths::GetPlanetaryBodyMagnitude(EVSOP87BodyType VSOP87BodyType, double DistanceToSunAU, double DistanceToEarthAU, double DistanceEarthToSunAU, double& PhaseAngle)
 {
 	// From Computing Apparent Planetary Magnitudes for The Astronomical Almanac
 	// James L. Hilton US Naval Observatory
@@ -210,24 +241,21 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData Planet
 	double PhaseAngle4 = PhaseAngle3 * PhaseAngle;
 	double PhaseAngle5 = PhaseAngle4 * PhaseAngle;
 	double PhaseAngle6 = PhaseAngle5 * PhaseAngle;
-	double PhaseFunction = 0.0; 
-	
-	switch (PlanetaryBody.OrbitType)
+	double PhaseFunction = 0.0;
+
+
+	switch (VSOP87BodyType)
 	{
-	case EOrbitType::Elliptic:
-		// Fictional Body. Return dummy magnitude
-		return 0.0;
-		break;
-	
-	case EOrbitType::Mercury:
+	case EVSOP87BodyType::Mercury:
 		ApparentMagnitude = -0.613;
-		PhaseFunction = 6.3280E-02 * PhaseAngle - 1.6336E-03 * PhaseAngle2 + 3.3644E-05 * PhaseAngle3 - 3.4265E-07 * PhaseAngle4 + 1.6893E-09 * PhaseAngle5 - 3.0334E-12 *PhaseAngle6;
+		PhaseFunction = 6.3280E-02 * PhaseAngle - 1.6336E-03 * PhaseAngle2 + 3.3644E-05 * PhaseAngle3 - 3.4265E-07 * PhaseAngle4 + 1.6893E-09 *
+			PhaseAngle5 - 3.0334E-12 * PhaseAngle6;
 		break;
-	case EOrbitType::Venus:
-		if ( PhaseAngle < 163.7)
+	case EVSOP87BodyType::Venus:
+		if (PhaseAngle < 163.7)
 		{
 			ApparentMagnitude = -4.384;
-			PhaseFunction = -1.044E-03 * PhaseAngle + 3.687E-04 * PhaseAngle2  - 2.814E-06 * PhaseAngle3 + 8.938E-09 * PhaseAngle4;
+			PhaseFunction = -1.044E-03 * PhaseAngle + 3.687E-04 * PhaseAngle2 - 2.814E-06 * PhaseAngle3 + 8.938E-09 * PhaseAngle4;
 		}
 		else // 163.7 <  α < 179 - let's go to 180...
 		{
@@ -235,84 +263,74 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(FPlanetaryBodyInputData Planet
 			PhaseFunction = -2.81914 * PhaseAngle + 8.39034E-03 * PhaseAngle2;
 		}
 		break;
-	case EOrbitType::Earth:
+	case EVSOP87BodyType::Earth:
 		ApparentMagnitude = -3.99;
 		PhaseFunction = -1.060E-3 * PhaseAngle + 2.054E-4 * PhaseAngle2;
 		break;
-	case EOrbitType::Mars:
-		if ( PhaseAngle < 50.0)
+	case EVSOP87BodyType::Mars:
+		if (PhaseAngle < 50.0)
 		{
 			ApparentMagnitude = -1.601;
-			PhaseFunction =  0.02267 * PhaseAngle - 0.0001302 * PhaseAngle2;
+			PhaseFunction = 0.02267 * PhaseAngle - 0.0001302 * PhaseAngle2;
 		}
-		else 
+		else
 		{
 			ApparentMagnitude = -0.367;
-			PhaseFunction = - 0.02573 * PhaseAngle + 0.0003445 * PhaseAngle2;
+			PhaseFunction = -0.02573 * PhaseAngle + 0.0003445 * PhaseAngle2;
 		}
 		break;
-	case EOrbitType::Jupiter:
-		if ( PhaseAngle < 12.0)
+	case EVSOP87BodyType::Jupiter:
+		if (PhaseAngle < 12.0)
 		{
-			ApparentMagnitude =  -9.395;
-			PhaseFunction =  -3.7E-04 * PhaseAngle - 6.16E-04 * PhaseAngle2;
+			ApparentMagnitude = -9.395;
+			PhaseFunction = -3.7E-04 * PhaseAngle - 6.16E-04 * PhaseAngle2;
 		}
-		else // 12 < α < 130 - The phase curve of Jupiter as seen from Earth cannot exceed α = 12 so we should be good. Add this one just in case...
+		else
+		// 12 < α < 130 - The phase curve of Jupiter as seen from Earth cannot exceed α = 12 so we should be good. Add this one just in case...
 		{
 			ApparentMagnitude = -9.428;
 			PhaseFunction = -2.5 * FMath::LogX(10.0,
 				1.0
-				-1.507 * (PhaseAngle/180.0)
-				-0.363 * FMath::Pow(PhaseAngle / 180.0, 2.0)
-				-0.062 * FMath::Pow(PhaseAngle / 180.0, 3.0)
-				+2.809 * FMath::Pow(PhaseAngle / 180.0, 4.0)
-				-1.876 * FMath::Pow(PhaseAngle / 180.0, 5.0)); 
+				- 1.507 * (PhaseAngle / 180.0)
+				- 0.363 * FMath::Pow(PhaseAngle / 180.0, 2.0)
+				- 0.062 * FMath::Pow(PhaseAngle / 180.0, 3.0)
+				+ 2.809 * FMath::Pow(PhaseAngle / 180.0, 4.0)
+				- 1.876 * FMath::Pow(PhaseAngle / 180.0, 5.0));
 		}
 		break;
-	case EOrbitType::Saturn:
+	case EVSOP87BodyType::Saturn:
 		// Keep it simple and ignore the ring effects
-		if ( PhaseAngle < 6.0)
+		if (PhaseAngle < 6.0)
 		{
-			ApparentMagnitude =  -8.95;
-			PhaseFunction =  - 3.7E-04 * PhaseAngle + 6.16E-04 * PhaseAngle2;
+			ApparentMagnitude = -8.95;
+			PhaseFunction = -3.7E-04 * PhaseAngle + 6.16E-04 * PhaseAngle2;
 		}
 		else // 6 < α < 150 -
 		{
-			ApparentMagnitude = - 8.94;
+			ApparentMagnitude = -8.94;
 			PhaseFunction = 2.446E-4 * PhaseAngle + 2.672E-4 * PhaseAngle2 - 1.505E-6 * PhaseAngle3 + 4.767E-9 * PhaseAngle4;
 		}
 		break;
-	case EOrbitType::Uranus:
+	case EVSOP87BodyType::Uranus:
 		ApparentMagnitude = -7.19;
-		PhaseFunction =  -8.4E-04 * 82.0;  // PhaseAngle doesn't have any impact, and 82 is the most important planetographic latitude
+		PhaseFunction = -8.4E-04 * 82.0; // PhaseAngle doesn't have any impact, and 82 is the most important planetographic latitude
 		break;
-	case EOrbitType::Neptune:
+	case EVSOP87BodyType::Neptune:
 		ApparentMagnitude = -7.00;
-		PhaseFunction =  7.944E-3 * PhaseAngle + 9.617E-5 * PhaseAngle2;
+		PhaseFunction = 7.944E-3 * PhaseAngle + 9.617E-5 * PhaseAngle2;
 		break;
-	case EOrbitType::Moon:
+	case EVSOP87BodyType::Moon:
 		ApparentMagnitude = -12.73;
 		PhaseFunction = 0.026 * PhaseAngle + 4E-9 * PhaseAngle4;
+		break;
+	case EVSOP87BodyType::Sun:
+		return -26.74;
 		break;
 	default: ;
 	}
 
 	return DistanceFactor + ApparentMagnitude + PhaseFunction;
 }
-
-double UCelestialMaths::GetMoonNormalizedAgeSimple(double JulianDate)
-{
-	double DeltaDays = JulianDate - NewMoonReferenceJulianDate;
-	double MoonAgeDays = ModPositive(DeltaDays, SynodicMonthAverage);
-
-	return MoonAgeDays / SynodicMonthAverage;
-}
-
-double UCelestialMaths::GetIlluminationPercentage(double NormalizedAge)
-{
-	return 0.5 * (1.0-FMath::Cos(2.0*UE_PI * NormalizedAge));
-}
-
 
 #pragma endregion
 
@@ -325,7 +343,7 @@ FDateTime UCelestialMaths::LocalTimeToUTCTime(FDateTime LocalTime, double TimeZo
 		TimeZoneOffset += 1.0;
 	}
 
-	return LocalTime - FTimespan(TimeZoneOffset,0,0);
+	return LocalTime - FTimespan::FromHours(TimeZoneOffset);
 }
 
 FDateTime UCelestialMaths::UTCTimeToLocalTime(FDateTime UTCTime, double TimeZoneOffset, bool IsDst)
@@ -335,7 +353,7 @@ FDateTime UCelestialMaths::UTCTimeToLocalTime(FDateTime UTCTime, double TimeZone
 		TimeZoneOffset += 1.0;
 	}
 
-	return UTCTime + FTimespan(TimeZoneOffset,0,0);
+	return UTCTime + FTimespan::FromHours(TimeZoneOffset);
 }
 
 double UCelestialMaths::UTCDateTimeToJulianDate(FDateTime UTCDateTime)
@@ -403,7 +421,7 @@ FDateTime UCelestialMaths::JulianDateToUTCDateTime(double JulianDate)
 	int32 D = FloorForJulianDate(365.25 * C);
 	int32 E = FloorForJulianDate((B - D) / 30.6001);
 
-	int32 day = B - D - static_cast<int32>(30.6001 * E) + FractionalPart;
+	int32 day = B - D - static_cast<int32>(30.6001 * E);
 	int32 month = E - 1;
 	if (E > 13)
 	{
@@ -429,10 +447,10 @@ FDateTime UCelestialMaths::JulianDateToUTCDateTime(double JulianDate)
 
 double UCelestialMaths::DateTimeToGreenwichMeanSiderealTime(FDateTime UTCDateTime)
 {
-	double JulianDate = UTCDateTime.GetJulianDay();
+	double JulianDate = UTCDateTimeToJulianDate(UTCDateTime);
 	double JulianCentury = JulianDateToJulianCenturies(JulianDate);
-	double SideralTimeAt0h = 100.46061837 + 36000.770053608 * JulianCentury + 0.000387933 * JulianCentury * JulianCentury + 1.0/38710000.0 * JulianCentury * JulianCentury * JulianCentury;
-	return ModPositive(SideralTimeAt0h, 360.0);
+	double SideralTime = 280.46061837 + 360.98564736629*(JulianDate-2451545.0) + 0.000387933 * JulianCentury * JulianCentury - 1.0/38710000.0 * JulianCentury * JulianCentury * JulianCentury;
+	return ModPositive(SideralTime, 360.0);
 }
 
 double UCelestialMaths::JulianDateToGreenwichMeanSiderealTime(double JulianDate) {
@@ -457,7 +475,7 @@ double UCelestialMaths::JulianDateToGreenwichMeanSiderealTime(double JulianDate)
 
 double UCelestialMaths::LocalSideralTime(double LongitudeDegrees, double GreenwichMeanSideralTime)
 {
-	return GreenwichMeanSideralTime + LongitudeDegrees;
+	return ModPositive(GreenwichMeanSideralTime + LongitudeDegrees, 360.0);
 }
 
 double UCelestialMaths::JulianDateToGreenwichApparentSiderealTime(double JulianDate)
@@ -539,6 +557,18 @@ double UCelestialMaths::InternationalAtomicTimeToTerrestrialTime(double TAI)
 double UCelestialMaths::JulianDateToInternationalAtomicTime(double JulianDate)
 {
 	return GetLeapSeconds(JulianDate) + DaysToSeconds(JulianDate);
+}
+
+double UCelestialMaths::JulianDateToVSOP87Time(double JulianDate)
+{
+	// Convert time, because, the VSOP87 coordinates expect the time in TerrestrialTime
+	double TAI = JulianDateToInternationalAtomicTime(JulianDate); 
+	double TT = InternationalAtomicTimeToTerrestrialTime(TAI); // adds the 32.184s
+
+	// Caution here. In the VSOP87 equations, Time is not Julian centuries! 
+	// The denominator is 365250, not 36525.
+	// That’s because VSOP87 expresses time in units of 10,000 Julian years (1 Julian millennium = 100 centuries = 36,525 × 100 days).
+	return (SecondsToDay(TT)-2451545.0) / 365250.0; // We divide by 10 because VSOP expects T : time expressed in Thousands of Julian Years (tjy) elapsed from J2000 (JD2451545.0).
 }
 
 #pragma endregion
@@ -632,19 +662,9 @@ FVector UCelestialMaths::GetObserverGeocentricLocationAU(double Latitude,double 
 	const FVector ObserverECEF = GeodeticLatLonToECEFXYZAU(Latitude, Longitude, Altitude);
 	const double GreenwichApparentSiderealTime = JulianDateToGreenwichApparentSiderealTime(JulianDate);
 
-	// Compute cosine and sine of the angle
-	float CosTheta = FMath::Cos(-FMath::DegreesToRadians(GreenwichApparentSiderealTime));
-	float SinTheta = FMath::Sin(-FMath::DegreesToRadians(GreenwichApparentSiderealTime));
-	
-	// Construct the 3x3 rotation matrix to rotate the ECEF position around the Earth axis, depending on the GAST
-	FMatrix RotationMatrix = FMatrix(
-			FPlane(CosTheta, -SinTheta, 0.0f, 0.0f), // Row 1
-			FPlane(SinTheta,  CosTheta, 0.0f, 0.0f), // Row 2
-			FPlane(0.0f,      0.0f,     1.0f, 0.0f), // Row 3
-			FPlane(0.0f,      0.0f,     0.0f, 1.0f)  // Row 4 (required for FMatrix, but ignored here)
-		);
-	
-	return RotationMatrix.TransformVector(ObserverECEF);
+	// Construct the 4x4 rotation matrix to rotate the ECEF position around the Earth axis, depending on the GAST
+	FMatrix RotationMatrix = GetRotationZMatrix(-FMath::DegreesToRadians(GreenwichApparentSiderealTime));
+	return RotationMatrix.InverseTransformPosition(ObserverECEF);
 }
 
 double UCelestialMaths::EquationOfTheEquinoxes(double JulianDate) {
@@ -665,19 +685,19 @@ double UCelestialMaths::EquationOfTheEquinoxes(double JulianDate) {
 			-0.000000576 * JulianCenturies * JulianCenturies * JulianCenturies * JulianCenturies +
 			-0.0000000434 * JulianCenturies * JulianCenturies * JulianCenturies * JulianCenturies * JulianCenturies);
 
-	double DeltaPsi;
-	double DeltaEpsilon; 
-	Nutation2000BTruncated(JulianDate, DeltaPsi, DeltaEpsilon);
-	return DeltaPsi * FMath::Cos(FMath::DegreesToRadians(MeanObliquity + DeltaEpsilon));
+	double DeltaPsiDegrees;
+	double DeltaEpsilonDegrees; 
+	Nutation2000BTruncated(JulianCenturies, DeltaPsiDegrees, DeltaEpsilonDegrees);
+	return DeltaPsiDegrees * FMath::Cos(FMath::DegreesToRadians(MeanObliquity + DeltaEpsilonDegrees));
 }
 
-void UCelestialMaths::Nutation2000BTruncated(double JulianDate, double& DeltaPsi, double& DeltaEpsilon)
+void UCelestialMaths::Nutation2000BTruncated(double JulianCenturies, double& DeltaPsiDegrees, double& DeltaEpsilonDegrees)
 {
 	//The IAU Resolutions on Astronomical Reference Systems, Time Scales, and Earth Rotation Models Explanation and Implementation (George H. Kaplan)
 	//https://arxiv.org/pdf/astro-ph/0602086.pdf
 	//IAU 2000B Nutation truncated to 6 terms
 
-	const double JC = JulianDateToJulianCenturies(JulianDate);
+	const double JC = JulianCenturies;
 	const double JC2 = JC * JC;
 	const double JC3 = JC * JC2;
 	const double JC4 = JC * JC3;
@@ -728,11 +748,11 @@ void UCelestialMaths::Nutation2000BTruncated(double JulianDate, double& DeltaPsi
 	DeltaPsiArcSeconds += (-172064161.0 + -174666.0 * JC) * FMath::Sin(Omega) + 33386.0 * FMath::Cos(Omega);
 	DeltaEpsilonArcSeconds += (92052331.0 + 9086.0 * JC) * FMath::Cos(Omega) + 15377.0 * FMath::Sin(Omega);
 
-	DeltaPsi = ArcsecondsToDegrees(DeltaPsiArcSeconds / 10000000.0);
-	DeltaEpsilon = ArcsecondsToDegrees(DeltaEpsilonArcSeconds / 10000000.0);
+	DeltaPsiDegrees = ArcsecondsToDegrees(DeltaPsiArcSeconds / 10000000.0);
+	DeltaEpsilonDegrees = ArcsecondsToDegrees(DeltaEpsilonArcSeconds / 10000000.0);
 }
 
-FTransform UCelestialMaths::GetPlanetCenterTransform(double Latitude, double Longitude, double Altitude)
+FTransform UCelestialMaths::GetEarthCenterTransformECEF(double Latitude, double Longitude, double Altitude)
 {
 	// Compute the Location part 
 	FVector ECEFLocation = GeodeticLatLonToECEFXYZAU(Latitude, Longitude, Altitude) * AstronomicalUnitsMeters;
@@ -787,154 +807,169 @@ FTransform UCelestialMaths::GetPlanetCenterTransform(double Latitude, double Lon
 	return FTransform(AxisMatrix.Inverse());
 }
 
+FTransform UCelestialMaths::GetEarthCenterTransformUEFrame(double Latitude, double Longitude, double Altitude)
+{
+	// Get the transformation in proper Celestial World units (meters, right handed)
+	FTransform ECEFFrameToWorldFrame = GetEarthCenterTransformECEF(Latitude, Longitude, 0);
+
+	// UE Frame are expressed in Left-handed coordinates, and units are in meters - Convert to UE Transform 
+	FMatrix WorldFrameToUEFrame = FMatrix( 
+		FVector(1.0, 0.0, 0.0),			// Easting (X) is UE World X
+		FVector(0.0, -1.0, 0.0),			// Northing (Y) is UE World -Y because of left-handed convention
+		FVector(0.0, 0.0, 1.0),			// Up (Z) is UE World Z 
+		FVector(0.0, 0.0, 0.0));	// No Origin offset
+	FMatrix UEFrameToWorldFrame = WorldFrameToUEFrame.Inverse();
+
+	// Update the rotation part
+	FMatrix TransformMatrix = UEFrameToWorldFrame * ECEFFrameToWorldFrame.ToMatrixNoScale() * WorldFrameToUEFrame;
+	// Get Origin, and convert UE units to meters
+	FVector UEOrigin = TransformMatrix.GetOrigin() * FVector(100.0, 100.0, 100.0);
+	TransformMatrix.SetOrigin(UEOrigin);
+
+	// Apply the transform
+	return FTransform(TransformMatrix);
+}
+
+FMatrix UCelestialMaths::GetPrecessionMatrix(double JulianDate)
+{
+	// Fukushima-Williams IAU 2006
+	double t =  (JulianDate - 2451545.5) / 36525.0; // We don't use the Julian Centuries because precession expects JD TT
+
+	double gamma = ArcsecondsToRadians(
+		-0.052928 +
+		10.556378 * t +
+		0.4932044 * t * t -
+		0.00031238 * t * t * t -
+		0.000002788 * t * t * t * t +
+		0.000000026 * t * t * t * t * t);
+	double phi = ArcsecondsToRadians(
+		84381.412819 -
+		46.811016 * t +
+		0.0511268 * t * t +
+		0.00053289 * t * t * t -
+		0.00000044 * t * t * t * t -
+		0.0000000176 * t * t * t * t * t);
+	double psi = ArcsecondsToRadians(
+		-0.041775 +
+		5038.481484 * t +
+		1.5584175 * t * t -
+		0.00018522 * t * t * t -
+		0.000026452 * t * t * t * t -
+		0.0000000148 * t * t * t * t * t);
+	double eps = ArcsecondsToRadians(
+		84381.406 -
+		46.836769 * t -
+		0.0001831 * t * t +
+		0.0020034 * t * t * t -
+		0.000000576 * t * t * t * t -
+		0.0000000434 * t * t * t * t * t);
+
+	FMatrix a = GetRotationZMatrix(gamma);
+	FMatrix a2 = FRotationMatrix::Make(FRotator(0, FMath::RadiansToDegrees(gamma), 0));
+	
+	FMatrix Mphi = GetRotationXMatrix(phi);
+	FMatrix Mphi2 = FRotationMatrix::Make(FRotator(FMath::RadiansToDegrees(phi), 0, 0));
+	
+	FMatrix b = Mphi * a;
+	FMatrix b2 = Mphi2 * a2;
+	FMatrix Mpsi = GetRotationZMatrix(-psi);
+	FMatrix c = Mpsi * b;
+	FMatrix Meps = GetRotationXMatrix(-eps);
+	FMatrix d = Meps * c;
+	
+	return d;
+}
+
+FMatrix UCelestialMaths::GetNutationMatrix(double JulianDate)
+{
+	double t =  (JulianDate - 2451545.5) / 36525.0; // We don't use the Julian Centuries because precession expects JD TT
+
+	double DeltaPsiDegrees = 0.0;
+	double DeltaEpsilonDegrees = 0.0;
+	Nutation2000BTruncated(t, DeltaPsiDegrees, DeltaEpsilonDegrees);
+	double DeltaPsiRadians = FMath::DegreesToRadians(DeltaPsiDegrees);
+	double DeltaEpsilonRadians = FMath::DegreesToRadians(DeltaEpsilonDegrees);
+	
+	double eps = ArcsecondsToRadians(
+		84381.406 -
+		46.836769 * t -
+		0.0001831 * t * t +
+		0.0020034 * t * t * t -
+		0.000000576 * t * t * t * t -
+		0.0000000434 * t * t * t * t * t);
+
+	FMatrix a = GetRotationXMatrix(eps);
+	FMatrix b = GetRotationZMatrix(-DeltaPsiRadians) * a;
+	FMatrix c = GetRotationXMatrix(-(eps + DeltaEpsilonRadians)) * b;
+
+	return c;
+}
+
+FVector UCelestialMaths::ComputeAberration(const FVector& TopocentricTargetLocationAU, const FVector& EarthVelocity)
+{
+	//"MEAN AND APPARENT PLACE COMPUTATIONS IN THE NEW IAU SYSTEM. III. APPARENT, TOPOCENTRIC, AND ASTROMETRIC PLACES OF PLANETS AND STARS"
+	//G. H. Kaplan, J. A. Hughes, P. K. Seidelmann, and C. A. Smith
+	//U. S. Naval Observatory, Washington, DC 20392
+
+	//http://articles.adsabs.harvard.edu/pdf/1989AJ.....97.1197K
+
+	double C = 173.1446326846693; //Speed of light in AU per Day
+
+	//Eq 16
+	double t = TopocentricTargetLocationAU.Length() / C;
+	double B = EarthVelocity.Length() / C;
+	double cosD = TopocentricTargetLocationAU.Dot(EarthVelocity) / (TopocentricTargetLocationAU.Length() * EarthVelocity.Length());
+	double y = FMath::Sqrt(1 - B * B);
+	double f1 = B * cosD;
+	double f2 = (1 + f1 / (1 + y)) * t;
+
+	//Eq 17
+	FVector AberrationLocation = ( y * TopocentricTargetLocationAU + f2 * EarthVelocity) / (1+f1);
+	return AberrationLocation;
+}
+
 #pragma endregion
 
-#pragma region Sun
+#pragma region Sun & Moon
 
-FSunInfo UCelestialMaths::GetSunInformation(double JulianDate, double ObserverLatitude, double ObserverLongitude)
+FStellarBody UCelestialMaths::GetSunInformation(double JulianDate, double ObserverLatitude, double ObserverLongitude)
 {
-    	FSunInfo SunInfo;
+	// Get the Celestial Body Coordinates
+	double RAJ2000Hours;
+	double DECJ2000Degrees;
+	double RAHours;
+	double DECDegrees;
+	double DistanceBodyToEarthAU;
+	double DistanceBodyToSunAU;
+	double DistanceEarthToSunAU;
+	GetBodyCelestialCoordinatesAU(JulianDate, EVSOP87BodyType::Sun, ObserverLatitude, ObserverLongitude, RAJ2000Hours, DECJ2000Degrees, RAHours, DECDegrees, DistanceBodyToEarthAU, DistanceBodyToSunAU, DistanceEarthToSunAU);  
 
-		// TODO_Beta
-		// This code comes from the former SunPosition Plugin. Add the missing properties but it will require Time Zone, DST, and such... 
+	// Set the Sun properties. Some properties can be hardcoded for the Sun (CI, Magnitude, Radius) 
+	FStellarBody SunInfo;
+	SunInfo.ColorIndex = 0.656;
+	SunInfo.Color = UCelestialMaths::BVtoLinearColor(SunInfo.ColorIndex);
+	SunInfo.OrbitType = EOrbitType::VSOP87;
+	SunInfo.RAJ2000 = RAJ2000Hours;
+	SunInfo.DECJ2000 = DECJ2000Degrees;
+	SunInfo.RA = RAHours;
+	SunInfo.DEC = DECDegrees;
+	SunInfo.DistanceInAU = DistanceEarthToSunAU;
+	SunInfo.Magnitude = -26.74;
+	SunInfo.Radius = 695700;
+
+	// Make sure we build the UE Transformation Cache
+	SunInfo.ComputeUELocalTransform(); // No change in scale or distance for the Sun - Default arguments
 	
+	return SunInfo;
+}
 
-	
-		// if (!FDateTime::Validate(Year, Month, Day, Hours, Minutes, Seconds, Milliseconds))
-		// {
-		// 	return SunInfo;
-		// }
-		//
-		// FDateTime CalcTime(Year, Month, Day, Hours, Minutes, Seconds, Milliseconds);
-		//
-		// double TimeOffset = TimeZone;
-		// if (bIsDaylightSavingTime)
-		// {
-		// 	TimeOffset += 1.0;
-		// }
+double UCelestialMaths::GetMoonNormalizedAgeSimple(double JulianDate)
+{
+	double DeltaDays = JulianDate - NewMoonReferenceJulianDate;
+	double MoonAgeDays = ModPositive(DeltaDays, SynodicMonthAverage);
 
-	    double LatitudeRad = FMath::DegreesToRadians(ObserverLatitude);
-
-	    // Get the julian day (number of days since Jan 1st of the year 4713 BC)
-	    double JulianDay = JulianDate;
-	    double JulianCentury = JulianDateToJulianCenturies(JulianDate);
-
-	    // Get the sun's mean longitude , referred to the mean equinox of julian date
-	    double GeomMeanLongSunDeg = FMath::Fmod(280.46646 + JulianCentury * (36000.76983 + JulianCentury * 0.0003032), 360.0);
-	    double GeomMeanLongSunRad = FMath::DegreesToRadians(GeomMeanLongSunDeg);
-
-	    // Get the sun's mean anomaly
-	    double GeomMeanAnomSunDeg = 357.52911 + JulianCentury * (35999.05029 - 0.0001537 * JulianCentury);
-	    double GeomMeanAnomSunRad = FMath::DegreesToRadians(GeomMeanAnomSunDeg);
-
-	    // Get the earth's orbit eccentricity
-	    double EccentEarthOrbit = 0.016708634 - JulianCentury * (0.000042037 + 0.0000001267 * JulianCentury);
-
-	    // Get the sun's equation of the center
-	    double SunEqOfCtr = FMath::Sin(GeomMeanAnomSunRad) * (1.914602 - JulianCentury * (0.004817 + 0.000014 * JulianCentury))
-		    + FMath::Sin(2.0 * GeomMeanAnomSunRad) * (0.019993 - 0.000101 * JulianCentury)
-		    + FMath::Sin(3.0 * GeomMeanAnomSunRad) * 0.000289;
-		
-		// Get the sun's true longitude
-		double SunTrueLongDeg = GeomMeanLongSunDeg + SunEqOfCtr;
-
-		// Get the sun's true anomaly
-		//	double SunTrueAnomDeg = GeomMeanAnomSunDeg + SunEqOfCtr;
-		//	double SunTrueAnomRad = FMath::DegreesToRadians(SunTrueAnomDeg);
-
-		// Get the earth's distance from the sun
-		//	double SunRadVectorAUs = (1.000001018*(1.0 - EccentEarthOrbit*EccentEarthOrbit)) / (1.0 + EccentEarthOrbit*FMath::Cos(SunTrueAnomRad));
-		
-		// Get the sun's apparent longitude
-		double SunAppLongDeg = SunTrueLongDeg - 0.00569 - 0.00478*FMath::Sin(FMath::DegreesToRadians(125.04 - 1934.136*JulianCentury));
-		double SunAppLongRad = FMath::DegreesToRadians(SunAppLongDeg);
-
-		// Get the earth's mean obliquity of the ecliptic
-		double MeanObliqEclipticDeg = 23.0 + (26.0 + ((21.448 - JulianCentury*(46.815 + JulianCentury*(0.00059 - JulianCentury*0.001813)))) / 60.0) / 60.0;
-		
-		// Get the oblique correction
-		double ObliqCorrDeg = MeanObliqEclipticDeg + 0.00256*FMath::Cos(FMath::DegreesToRadians(125.04 - 1934.136*JulianCentury));
-		double ObliqCorrRad = FMath::DegreesToRadians(ObliqCorrDeg);
-
-		// Get the sun's right ascension
-		double SunRtAscenRad = FMath::Atan2(FMath::Cos(ObliqCorrRad)*FMath::Sin(SunAppLongRad), FMath::Cos(SunAppLongRad));
-		double SunRtAscenDeg = FMath::RadiansToDegrees(SunRtAscenRad);
-		
-		// Get the sun's declination
-		double SunDeclinRad = FMath::Asin(FMath::Sin(ObliqCorrRad)*FMath::Sin(SunAppLongRad));
-		double SunDeclinDeg = FMath::RadiansToDegrees(SunDeclinRad);
-
-		double VarY = FMath::Pow(FMath::Tan(ObliqCorrRad / 2.0), 2.0);
-		
-		// Get the equation of time
-		double EqOfTimeMinutes = 4.0 * FMath::RadiansToDegrees(VarY*FMath::Sin(2.0 * GeomMeanLongSunRad) - 2.0 * EccentEarthOrbit*FMath::Sin(GeomMeanAnomSunRad) + 4.0 * EccentEarthOrbit*VarY*FMath::Sin(GeomMeanAnomSunRad)*FMath::Cos(2.0 * GeomMeanLongSunRad) - 0.5*VarY*VarY*FMath::Sin(4.0 * GeomMeanLongSunRad) - 1.25*EccentEarthOrbit*EccentEarthOrbit*FMath::Sin(2.0 * GeomMeanAnomSunRad));
-
-		// Get the hour angle of the sunrise
-		double HASunriseDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Cos(FMath::DegreesToRadians(90.833)) / (FMath::Cos(LatitudeRad)*FMath::Cos(SunDeclinRad)) - FMath::Tan(LatitudeRad)*FMath::Tan(SunDeclinRad)));
-		//	double SunlightDurationMinutes = 8.0 * HASunriseDeg;
-
-		// // Get the local time of the sun's rise and set
-		// double SolarNoonLST = (720.0 - 4.0 * ObserverLongitude - EqOfTimeMinutes + TimeOffset * 60.0) / 1440.0;
-		// double SunriseTimeLST = SolarNoonLST - HASunriseDeg * 4.0 / 1440.0;
-		// double SunsetTimeLST = SolarNoonLST + HASunriseDeg * 4.0 / 1440.0;
-		//
-		// // Get the true solar time
-		// double TrueSolarTimeMinutes = FMath::Fmod(CalcTime.GetTimeOfDay().GetTotalMinutes() + EqOfTimeMinutes + 4.0 * ObserverLongitude - 60.0 * TimeOffset, 1440.0);
-		//
-		// // Get the hour angle of current time
-		// double HourAngleDeg = TrueSolarTimeMinutes < 0 ? TrueSolarTimeMinutes / 4.0 + 180 : TrueSolarTimeMinutes / 4.0 - 180.0;
-		// double HourAngleRad = FMath::DegreesToRadians(HourAngleDeg);
-		//
-		// // Get the solar zenith angle
-		// double SolarZenithAngleRad = FMath::Acos(FMath::Sin(LatitudeRad)*FMath::Sin(SunDeclinRad) + FMath::Cos(LatitudeRad)*FMath::Cos(SunDeclinRad)*FMath::Cos(HourAngleRad));
-		// double SolarZenithAngleDeg = FMath::RadiansToDegrees(SolarZenithAngleRad);
-		//
-		// // Get the sun elevation
-		// double SolarElevationAngleDeg = 90.0 - SolarZenithAngleDeg;
-		// double SolarElevationAngleRad = FMath::DegreesToRadians(SolarElevationAngleDeg);
-		// double TanOfSolarElevationAngle = FMath::Tan(SolarElevationAngleRad);
-		//
-		// // Get the approximated atmospheric refraction
-		// double ApproxAtmosphericRefractionDeg = 0.0;
-		// if (SolarElevationAngleDeg <= 85.0)
-		// {
-		// 	if (SolarElevationAngleDeg > 5.0)
-		// 	{
-		// 		ApproxAtmosphericRefractionDeg = 58.1 / TanOfSolarElevationAngle - 0.07 / FMath::Pow(TanOfSolarElevationAngle, 3) + 0.000086 / FMath::Pow(TanOfSolarElevationAngle, 5) / 3600.0;
-		// 	}
-		// 	else
-		// 	{
-		// 		if (SolarElevationAngleDeg > -0.575)
-		// 		{
-		// 			ApproxAtmosphericRefractionDeg = 1735.0 + SolarElevationAngleDeg * (-518.2 + SolarElevationAngleDeg * (103.4 + SolarElevationAngleDeg * (-12.79 + SolarElevationAngleDeg * 0.711)));
-		// 		}
-		// 		else
-		// 		{
-		// 			ApproxAtmosphericRefractionDeg = -20.772 / TanOfSolarElevationAngle;
-		// 		}
-		// 	}
-		// 	ApproxAtmosphericRefractionDeg /= 3600.0;
-		// }
-		//◘
-		// // Get the corrected solar elevation
-		// double SolarElevationcorrectedforatmrefractionDeg = SolarElevationAngleDeg + ApproxAtmosphericRefractionDeg;
-		//
-		// // Get the solar azimuth 
-		// double tmp = FMath::RadiansToDegrees(FMath::Acos(((FMath::Sin(LatitudeRad)*FMath::Cos(SolarZenithAngleRad)) - FMath::Sin(SunDeclinRad)) / (FMath::Cos(LatitudeRad)*FMath::Sin(SolarZenithAngleRad))));
-		// double SolarAzimuthAngleDegcwfromN = HourAngleDeg > 0.0 ? FMath::Fmod(tmp + 180.0, 360.0) : FMath::Fmod(540.0 - tmp, 360.0);
-
-
-		// offset elevation angle to fit with UE coords system
-    	SunInfo.RA = SunRtAscenDeg / 15.0;
-		SunInfo.DEC = SunDeclinDeg; 
-		// SunInfo.Elevation = 180.0 + SolarElevationAngleDeg;
-		// SunInfo.CorrectedElevation = 180.0 + SolarElevationcorrectedforatmrefractionDeg;
-		// SunInfo.Azimuth = SolarAzimuthAngleDegcwfromN;
-		// SunInfo.SolarNoon = FTimespan::FromDays(SolarNoonLST);
-		// SunInfo.SunriseTime = FTimespan::FromDays(SunriseTimeLST);
-		// SunInfo.SunsetTime = FTimespan::FromDays(SunsetTimeLST);
-    	return SunInfo;
-	}
+	return MoonAgeDays / SynodicMonthAverage;
+}
 
 #pragma endregion
 
@@ -942,6 +977,15 @@ FSunInfo UCelestialMaths::GetSunInformation(double JulianDate, double ObserverLa
 
 void UCelestialMaths::XYZToRADEC_RH(FVector XYZ, double& RADegrees, double& DECDegrees, double& Radius)
 {
+	if (XYZ.IsNearlyZero())
+	{
+		UE_LOG(LogCelestialVault, Error, TEXT("Zero-length XYZ vector in XYZToRADEC_RH - Check your inputs"));
+		RADegrees = 0.0;
+		DECDegrees = 0.0;
+		Radius = 0.0;
+		return;
+	}
+
 	//Convert from Cartesian to polar coordinates
 	Radius = XYZ.Length();
 	double l = FMath::Atan2(XYZ.Y, XYZ.X);
@@ -981,19 +1025,19 @@ FString UCelestialMaths::GetPreciseVectorString(FVector Vector, int32 MinimumFra
 		);
 }
 
-FString UCelestialMaths::Conv_StarInfoToString(const FStarInfo& StarInfo)
+FString UCelestialMaths::Conv_CelestialBodyToString(const FCelestialBody& CelestialBody) 
 {
-	return StarInfo.ToString();
+	return CelestialBody.ToString();
 }
 
-FString UCelestialMaths::Conv_PlanetaryBodyInfoToString(const FPlanetaryBodyInfo& PlanetaryBodyInfo)
+FString UCelestialMaths::Conv_PlanetaryBodyToString(const FPlanetaryBody& PlanetaryBody)
 {
-	return PlanetaryBodyInfo.ToString();
+	return PlanetaryBody.ToString();
 }
 
-FString UCelestialMaths::Conv_SunInfoToString(const FSunInfo& SunInfo)
+FString UCelestialMaths::Conv_StellarBodyToString(const FStellarBody& StellarBody)
 {
-	return SunInfo.ToString();
+	return StellarBody.ToString();
 }
 
 FString UCelestialMaths::Conv_RightAscensionToString(const double& RightAscensionHours)
@@ -1026,9 +1070,28 @@ FString UCelestialMaths::Conv_DMSToString(bool Sign, int32 Degrees, int32 Minute
 	return FString::Printf(TEXT("%c%d°%02d\'%05.2f\""), Sign? '+' : '-' , Degrees, Minutes, Seconds); 
 }
 
+FString UCelestialMaths::Conv_DegreesToHMSString(double Degrees)
+{
+	int32 H = 0;
+	int32 M = 0;
+	double S = 0.0;
+	DegreesToHMS(Degrees, H, M,S);
+	return Conv_HMSToString(H,M,S); 
+}
+
+FString UCelestialMaths::Conv_DegreesToDMSString(double Degrees)
+{
+	int32 D = 0;
+	int32 M = 0;
+	double S = 0.0;
+	bool Sign = false;
+	DegreesToDMS(Degrees, Sign, D, M, S  );
+	return Conv_DMSToString(Sign, D, M, S);
+}
+
 #pragma endregion
 
-// Private
+#pragma region Private Functions and variables
 
 int32 UCelestialMaths::FloorForJulianDate(double JulianDate)
 {
@@ -1042,3 +1105,50 @@ int32 UCelestialMaths::FloorForJulianDate(double JulianDate)
 	}
 	return StaticCast<int32>(FMath::Floor(JulianDate)-1);
 }
+
+FMatrix UCelestialMaths::GetRotationXMatrix(double AngleRadians)
+{
+	// Compute cosine and sine of the angle
+	double CosTheta = FMath::Cos(AngleRadians);
+	double SinTheta = FMath::Sin(AngleRadians);
+	
+	// Construct the 4x4 rotation matrix manually
+	return FMatrix(
+			FPlane(1.0, 0.0,      0.0,      0.0), // Row 1
+			FPlane(0.0, CosTheta, SinTheta,0.0), // Row 2
+			FPlane(0.0, -SinTheta, CosTheta, 0.0), // Row 3
+			FPlane(0.0, 0.0,      0.0,      1.0)  // Row 4 (required for FMatrix, but ignored here)
+		);
+}
+
+FMatrix UCelestialMaths::GetRotationYMatrix(double AngleRadians)
+{
+	// Compute cosine and sine of the angle
+	double CosTheta = FMath::Cos(AngleRadians);
+	double SinTheta = FMath::Sin(AngleRadians);
+	
+	// Construct the 4x4 rotation matrix manually
+	return FMatrix(
+		FPlane(CosTheta, 0.0, -SinTheta,0.0), // Row 1
+		FPlane(0.0,      1.0, 0.0,     0.0), // Row 2
+		FPlane(SinTheta,0.0, CosTheta,0.0), // Row 3
+		FPlane(0.0,      0.0, 0.0,     1.0)  // Row 4 (required for FMatrix, but ignored here)
+		);
+}
+
+FMatrix UCelestialMaths::GetRotationZMatrix(double AngleRadians)
+{
+	// Compute cosine and sine of the angle
+	double CosTheta = FMath::Cos(AngleRadians);
+	double SinTheta = FMath::Sin(AngleRadians);
+	
+	// Construct the 4x4 rotation matrix manually
+	return FMatrix(
+			FPlane(CosTheta, SinTheta, 0.0, 0.0), // Row 1
+			FPlane(-SinTheta,  CosTheta, 0.0, 0.0), // Row 2
+			FPlane(0.0,      0.0,       1.0, 0.0), // Row 3
+			FPlane(0.0,      0.0,       0.0, 1.0)  // Row 4 (required for FMatrix, but ignored here)
+		);
+}
+
+#pragma endregion
