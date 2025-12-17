@@ -116,6 +116,12 @@ namespace MontageCVars
 		TEXT("a.Montage.FlushCompletedMontagesOnPlay"),
 		bFlushCompletedMontagesOnPlay,
 		TEXT("Whether we should flush all completed montages IMMEDIATELY when a new montage stomps the group. Use this to prevent accumulating montages when animation tick is paused, and firing all at once when we unpause."));
+
+	static bool bCleanupMontageInstancesOnDestroy = true;
+	static FAutoConsoleVariableRef CVarCleanupMontageInstancesOnDestroy(
+		TEXT("a.Montage.CleanupMontageInstancesOnDestroy"),
+		bCleanupMontageInstancesOnDestroy,
+		TEXT("Whether any montages still alive on BeginDestroy should be cleaned up."));
 }
 
 namespace UE::Anim::Private
@@ -1631,6 +1637,25 @@ void UAnimInstance::BeginDestroy()
 		FCoreUObjectDelegates::OnObjectsReinstanced.RemoveAll(this);
 	}
 #endif // WITH_EDITOR
+
+	if (MontageCVars::bCleanupMontageInstancesOnDestroy)
+	{
+		if (MontageInstances.Num() > 0)
+		{
+			for (int32 Index = 0; Index < MontageInstances.Num(); ++Index)
+			{
+				FAnimMontageInstance* MontageInstance = MontageInstances[Index];
+				if (ensure(MontageInstance != nullptr))
+				{
+					ClearMontageInstanceReferences(*MontageInstance);
+					delete MontageInstance;
+				}
+			}
+
+			MontageInstances.Empty();
+			ActiveMontagesMap.Empty();
+		}
+	}
 
 	Super::BeginDestroy();
 	

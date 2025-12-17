@@ -86,6 +86,12 @@ static TAutoConsoleVariable<int32> CVarHiPriSkinnedMeshesTicks(
 	1,
 	TEXT("If > 0, then schedule the skinned component ticks in a tick group before other ticks."));
 
+static bool bCVarUninitializeInstanceOnNewSingleNodeInstance = true;
+static FAutoConsoleVariableRef CVarUninitializeSingleNodeInstanceOnNewInstance(
+	TEXT("a.UninitializeSingleNodeInstanceOnNewInstance"),
+	bCVarUninitializeInstanceOnNewSingleNodeInstance,
+	TEXT("Whether the current anim instance (if any) should be uninitialized before being assigned a new instance."));
+
 // Deprecated. Please switch to ANIM_SKINNED_ASSET_ISPC_ENABLED_DEFAULT and "a.SkinnedAsset.ISPC", see SkinnedAsset.cpp.
 #if !defined(ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT)
 #define ANIM_SKELETAL_MESH_ISPC_ENABLED_DEFAULT 1
@@ -1238,6 +1244,11 @@ bool USkeletalMeshComponent::InitializeAnimScriptInstance(bool bForceReinit, boo
 				if (!bForceReinit)
 				{
 					OldInstance = Cast<UAnimSingleNodeInstance>(AnimScriptInstance);
+				}
+
+				if (bCVarUninitializeInstanceOnNewSingleNodeInstance && AnimScriptInstance)
+				{
+					AnimScriptInstance->UninitializeAnimation();
 				}
 
 				AnimScriptInstance = NewObject<UAnimSingleNodeInstance>(this);
