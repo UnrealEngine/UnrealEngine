@@ -45,6 +45,15 @@ public:
 	/** Paste module settings */
 	TSharedPtr< FUICommandInfo > PasteModuleSettings;
 
+	/** Toggle visibility of secondary connectors */
+	TSharedPtr< FUICommandInfo > ToggleShowSecondaryContectors;
+
+	/** Toggle visibility of optional connectors */
+	TSharedPtr< FUICommandInfo > ToggleShowOptionalContectors;
+
+	/** Toggle visibility of unresolved connectors */
+	TSharedPtr< FUICommandInfo > ToggleShowUnresolvedContectors;
+
 	/**
 	 * Initialize commands
 	 */

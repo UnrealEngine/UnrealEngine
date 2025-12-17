@@ -93,6 +93,12 @@ private:
 	bool CanPasteModuleSettings() const;
 	void HandlePasteModuleSettings();
 
+	/** Toggles visibility of specified connector visiblity flags */
+	void ToggleConnectorVisibilityFlags(const EModularRigHierarchyEditorConnectorVisibilityFlags ConnectorVisibilityFlags);
+
+	/** Returns true if any of the provided connector visiblity flags are set */
+	bool AreAnyConnectorVisibilityFlagsSet(const EModularRigHierarchyEditorConnectorVisibilityFlags ConnectorVisibilityFlags) const;
+
 	/** Resolve connector */
 	void HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets);
 

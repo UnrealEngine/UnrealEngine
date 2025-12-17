@@ -39,31 +39,6 @@
 
 ///////////////////////////////////////////////////////////
 
-namespace UE::ControlRigEditor::Private
-{
-	// Toggles a connector visibility flag and store it in settings
-	void ToggleConnectorVisibilityFlag(const EModularRigHierarchyEditorConnectorVisibilityFlags Flag)
-	{
-		UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
-		if (Settings->HasAnyModularRigHierarchyConnectorVisibilityFlags(Flag))
-		{
-			EModularRigHierarchyEditorConnectorVisibilityFlags Flags = Settings->GetModularRigHierarchyConnectorVisibilityFlags();
-			EnumRemoveFlags(Flags, Flag);
-
-			Settings->SetModularRigHierarchyConnectorVisibilityFlags(Flags);
-		}
-		else
-		{
-			EModularRigHierarchyEditorConnectorVisibilityFlags Flags = Settings->GetModularRigHierarchyConnectorVisibilityFlags();
-			EnumAddFlags(Flags, Flag);
-
-			Settings->SetModularRigHierarchyConnectorVisibilityFlags(Flags);
-		}
-
-		Settings->SaveConfig();
-	}
-}
-
 const FName SModularRigHierarchy::ContextMenuName = TEXT("ControlRigEditor.ModularRigModel.ContextMenu");
 
 void SModularRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<IControlRigBaseEditor> InControlRigEditor, const FName& InViewName)
@@ -328,6 +303,24 @@ void SModularRigHierarchy::BindCommands()
 	CommandList->MapAction(Commands.PasteModuleSettings,
 		FExecuteAction::CreateSP(this, &SModularRigHierarchy::HandlePasteModuleSettings),
 		FCanExecuteAction::CreateSP(this, &SModularRigHierarchy::CanPasteModuleSettings));
+
+	CommandList->MapAction(Commands.ToggleShowSecondaryContectors,
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::ToggleConnectorVisibilityFlags, EModularRigHierarchyEditorConnectorVisibilityFlags::ShowSecondaryConnectors),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SModularRigHierarchy::AreAnyConnectorVisibilityFlagsSet, EModularRigHierarchyEditorConnectorVisibilityFlags::ShowSecondaryConnectors)
+	);
+
+	CommandList->MapAction(Commands.ToggleShowOptionalContectors,
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::ToggleConnectorVisibilityFlags, EModularRigHierarchyEditorConnectorVisibilityFlags::ShowOptionalConnectors),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SModularRigHierarchy::AreAnyConnectorVisibilityFlagsSet, EModularRigHierarchyEditorConnectorVisibilityFlags::ShowOptionalConnectors)
+	);
+
+	CommandList->MapAction(Commands.ToggleShowUnresolvedContectors,
+		FExecuteAction::CreateSP(this, &SModularRigHierarchy::ToggleConnectorVisibilityFlags, EModularRigHierarchyEditorConnectorVisibilityFlags::ShowUnresolvedConnectors),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SModularRigHierarchy::AreAnyConnectorVisibilityFlagsSet, EModularRigHierarchyEditorConnectorVisibilityFlags::ShowUnresolvedConnectors)
+	);
 }
 
 FReply SModularRigHierarchy::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -455,78 +448,41 @@ void SModularRigHierarchy::HandleSetObjectBeingDebugged(UObject* InObject)
 
 TSharedRef<SWidget> SModularRigHierarchy::OnGetOptionsMenu()
 {
-	using namespace UE::ControlRigEditor::Private;
-
-	FMenuBuilder MenuBuilder(true, nullptr);
+	constexpr bool bShouldCloseMenuAfterSelection = true;
+	FMenuBuilder MenuBuilder(bShouldCloseMenuAfterSelection, CommandList);
 
 	const FCanExecuteAction CanExecuteAction = FCanExecuteAction::CreateLambda([]() { return true; });
 
 	MenuBuilder.BeginSection("FilterOptions", LOCTEXT("FilterOptions", "Filter Options"));
 	{
-		MenuBuilder.AddMenuEntry(
-			LOCTEXT("SecondaryConnectors", "Secondary Connectors"),
-			LOCTEXT("SecondaryConnectorsToolTip", "Toggle the display of secondary connectors"),
-			FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), TEXT("ControlRig.ConnectorSecondary")),
-			FUIAction(
-				FExecuteAction::CreateLambda([this]()
-					{
-						ToggleConnectorVisibilityFlag(EModularRigHierarchyEditorConnectorVisibilityFlags::ShowSecondaryConnectors);
+		const FControlRigModularRigCommands& Commands = FControlRigModularRigCommands::Get();
 
-						RefreshTreeView(true);
-					}),
-				CanExecuteAction,
-				FIsActionChecked::CreateLambda([this]()
-					{
-						const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>();
-						return Settings->HasAnyModularRigHierarchyConnectorVisibilityFlags(EModularRigHierarchyEditorConnectorVisibilityFlags::ShowSecondaryConnectors);
-					})
-			),
-			NAME_None,
-			EUserInterfaceActionType::Check
+		const FName NoExtensionHook = NAME_None;
+		const TAttribute<FText> NoLabelOverride;
+		const TAttribute<FText> NoTooltipOverride;
+
+		MenuBuilder.AddMenuEntry(
+			Commands.ToggleShowSecondaryContectors,
+			NoExtensionHook,
+			NoLabelOverride,
+			NoTooltipOverride,
+			FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), TEXT("ControlRig.ConnectorSecondary"))
 		);
 
 		MenuBuilder.AddMenuEntry(
-			LOCTEXT("OptionalConnectors", "Optional Connectors"),
-			LOCTEXT("OptionalConnectorsToolTip", "Toggle the display of secondary connectors"),
-			FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), TEXT("ControlRig.ConnectorOptional")),
-			FUIAction(
-				FExecuteAction::CreateLambda([this]()
-					{
-						ToggleConnectorVisibilityFlag(EModularRigHierarchyEditorConnectorVisibilityFlags::ShowOptionalConnectors);
-
-						RefreshTreeView(true);
-					}),
-				CanExecuteAction,
-				FIsActionChecked::CreateLambda([this]()
-					{
-						const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>();
-						return Settings->HasAnyModularRigHierarchyConnectorVisibilityFlags(EModularRigHierarchyEditorConnectorVisibilityFlags::ShowOptionalConnectors);		
-					})
-			),
-			NAME_None,
-			EUserInterfaceActionType::Check
+			Commands.ToggleShowOptionalContectors,
+			NoExtensionHook,
+			NoLabelOverride,
+			NoTooltipOverride,
+			FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), TEXT("ControlRig.ConnectorOptional"))
 		);
 
 		MenuBuilder.AddMenuEntry(
-			LOCTEXT("UnresolvedConnectors", "Unresolved Connectors"),
-			LOCTEXT("UnresolvedConnectorsToolTip", "Toggle the display of unresolved connectors"),
-			FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), TEXT("ControlRig.ConnectorWarning")),
-			FUIAction(
-				FExecuteAction::CreateLambda([this]()
-					{
-						ToggleConnectorVisibilityFlag(EModularRigHierarchyEditorConnectorVisibilityFlags::ShowUnresolvedConnectors);
-
-						RefreshTreeView(true);
-					}),
-				CanExecuteAction,
-				FIsActionChecked::CreateLambda([this]()
-					{
-						const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>();
-						return Settings->HasAnyModularRigHierarchyConnectorVisibilityFlags(EModularRigHierarchyEditorConnectorVisibilityFlags::ShowUnresolvedConnectors);
-					})
-			),
-			NAME_None,
-			EUserInterfaceActionType::Check
+			Commands.ToggleShowUnresolvedContectors,
+			NoExtensionHook,
+			NoLabelOverride,
+			NoTooltipOverride,
+			FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), TEXT("ControlRig.ConnectorWarning"))
 		);
 	}
 	MenuBuilder.EndSection();
@@ -1008,6 +964,38 @@ void SModularRigHierarchy::HandlePasteModuleSettings()
 
 		ViewModel->ClipboardPasteModuleSettings(SelectedModuleNames);
 	}
+}
+
+void SModularRigHierarchy::ToggleConnectorVisibilityFlags(const EModularRigHierarchyEditorConnectorVisibilityFlags ConnectorVisibilityFlags)
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	if (Settings->HasAnyModularRigHierarchyConnectorVisibilityFlags(ConnectorVisibilityFlags))
+	{
+		EModularRigHierarchyEditorConnectorVisibilityFlags Flags = Settings->GetModularRigHierarchyConnectorVisibilityFlags();
+		EnumRemoveFlags(Flags, ConnectorVisibilityFlags);
+
+		Settings->SetModularRigHierarchyConnectorVisibilityFlags(Flags);
+	}
+	else
+	{
+		EModularRigHierarchyEditorConnectorVisibilityFlags Flags = Settings->GetModularRigHierarchyConnectorVisibilityFlags();
+		EnumAddFlags(Flags, ConnectorVisibilityFlags);
+
+		Settings->SetModularRigHierarchyConnectorVisibilityFlags(Flags);
+	}
+
+	Settings->SaveConfig();
+
+	if (TreeView.IsValid())
+	{
+		TreeView->RefreshTreeView();
+	}
+}
+
+bool SModularRigHierarchy::AreAnyConnectorVisibilityFlagsSet(const EModularRigHierarchyEditorConnectorVisibilityFlags ConnectorVisibilityFlags) const
+{
+	const UControlRigEditorSettings* Settings = GetDefault<UControlRigEditorSettings>();
+	return EnumHasAnyFlags(Settings->GetModularRigHierarchyConnectorVisibilityFlags(), ConnectorVisibilityFlags);
 }
 
 void SModularRigHierarchy::HandleConnectorResolved(const FRigElementKey& InConnector, const TArray<FRigElementKey>& InTargets)
