@@ -56,9 +56,6 @@ class UMeshTarget3DKeyPointMechanic : public UInteractionMechanic
 {
 	GENERATED_BODY()
 public:
-	DECLARE_DELEGATE_OneParam(FOnTargetKeyPointsModified, const FMetaHumanCharacterTargetKeyPoints&);
-	FOnTargetKeyPointsModified OnTargetKeyPointsModifiedDelegate;
-	
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FOnIsManipulatorOccluded, const FVector& /*Origin*/, const FVector& /*ManipulatorPosition*/);
 	FOnIsManipulatorOccluded OnIsManipulatorOccludedDelegate;
 	
@@ -66,10 +63,14 @@ public:
 	virtual void Setup(UInteractiveTool* InParentTool) override;
 	virtual void Shutdown() override;
 	
-	void Initialize(const FMetaHumanCharacterTargetKeyPoints& InCharacterTargetKeyPoints,
+	void Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter,
+		const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
 		const FTransform& InComponentTransform,
 		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
  		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
+	
+	void RebuildKeyPointData(TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
+	 TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
 	
 	void RecreateManipulators();
 	
@@ -90,9 +91,6 @@ public:
 	void UpdateCharacterManipulatorPositions(const TArray<FVector3f>& InBodyVertices, 
 		const TArray<FVector3f>& InFaceVertices,
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
-	
-	void UpdateManipulatorPositions(TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
-		 TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
 
 protected:
 	virtual void CreateManipulator(const FVector& InPosition, bool bInIsCharacter);
@@ -100,13 +98,21 @@ protected:
 	virtual UMaterialInterface* GetManipulatorMaterial(bool bInIsCharacterMaterial) const;
 	virtual float GetManipulatorScale() const;
 	
-	virtual bool IsManipulatorVisible(const FSceneView* InSceneView, int32 InManipulatorIndex) const;
-	virtual void SelectManipulator(int32 InManipulatorIndex);
+	bool IsManipulatorVisible(const FSceneView* InSceneView, int32 InManipulatorIndex) const;
+	void SelectManipulator(int32 InManipulatorIndex);
+	void SetHoveredManipulator(int32 InManipulatorIndex);
+	void SetDraggingManipulator(int32 InManipulatorIndex);
 	
 	void UpdateManipulatorPosition(const FMetaHumanTargetHitResult& InHitResult, int32 InManipulatorIndex);
-
+	
 protected:
-	UPROPERTY(EditAnywhere, Category = "Key Points")
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacter> MetaHumanCharacter = nullptr;
+		
+	UPROPERTY()
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+	
+	UPROPERTY()
 	FKeyPointData KeyPointData;
 	
 	UPROPERTY()
@@ -126,7 +132,8 @@ protected:
 	TObjectPtr<class UMetaHumanCharacterEditorMeshEditingToolProperties> MeshEditingToolProperties;
 	
 	bool bCtrlToggledOnBeginDrag = false;
-	
+	FMetaHumanCharacterTargetKeyPoints BeginDragTargetKeyPoints;
+
 	// Index of the manipulator hovering
 	int32 HoveredManipulator = INDEX_NONE;
 	

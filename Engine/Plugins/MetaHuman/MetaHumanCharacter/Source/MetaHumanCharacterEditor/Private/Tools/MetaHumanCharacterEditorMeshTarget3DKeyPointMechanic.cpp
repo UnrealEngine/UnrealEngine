@@ -12,6 +12,7 @@
 #include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterTargetKeyPoints.h"
 #include "PrimitiveDrawInterface.h"
 #include "SceneView.h"
 #include "Chaos/Convex.h"
@@ -23,6 +24,74 @@
 #include "Materials/MaterialInterface.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterMeshTarget3DKeyPointMechanic"
+
+namespace UE::MetaHuman
+{
+	FMetaHumanCharacterTargetKeyPoints GetCharacterTargetKeyPoints(UMetaHumanCharacter* MetaHumanCharacter, FMetaHumanCharacterTargetMeshKey TargetMeshKey)
+	{
+		FMetaHumanCharacterTargetKeyPoints TargetKeyPoints;
+		if (FMetaHumanCharacterTargetKeyPoints* KeyPoints = MetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.Find(TargetMeshKey))
+		{
+			TargetKeyPoints = *KeyPoints;
+		}
+		return TargetKeyPoints;
+	}
+}
+
+// ---------------------------------------------------------------
+// FMetaHumanCharacterEditorChangeTargetKeyPointCommandChange ------
+// ---------------------------------------------------------------
+
+class FMetaHumanCharacterEditorChangeTargetKeyPointCommandChange : public FToolCommandChange
+{
+public:
+	FMetaHumanCharacterEditorChangeTargetKeyPointCommandChange(
+		const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
+		const FName& InKeyPointName,
+		FMetaHumanCharacterTargetKeyPoints InOldTargetKeyPoints,
+		FMetaHumanCharacterTargetKeyPoints InNewTargetKeyPoints,
+		TNotNull<UInteractiveToolManager*> InToolManager)
+		: TargetMeshKey(InTargetMeshKey)
+		, KeyPointName(InKeyPointName)
+		, OldTargetKeyPoints(InOldTargetKeyPoints)
+		, NewTargetKeyPoints(InNewTargetKeyPoints)
+		, ToolManager(InToolManager)
+	{
+	}
+
+	virtual void Apply(UObject* InObject) override
+	{
+		ApplyChange(InObject, NewTargetKeyPoints);
+	}
+
+	virtual void Revert(UObject* InObject) override
+	{
+		ApplyChange(InObject, OldTargetKeyPoints);
+	}
+
+	virtual bool HasExpired(UObject* InObject) const override
+	{
+		// If the ToolManager is not valid anymore it means the asset editor was closed so mark the transaction as expired
+		return !ToolManager.IsValid();
+	}
+	
+protected:
+	virtual void ApplyChange(UObject* InObject, const FMetaHumanCharacterTargetKeyPoints& InTargetKeyPoints)
+	{
+		if (UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject))
+		{
+			UMetaHumanCharacterEditorSubsystem::Get()->CommitTargetMeshKeypoints(Character, TargetMeshKey, InTargetKeyPoints);
+		}
+	}
+
+private:
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+	FName KeyPointName;
+	FMetaHumanCharacterTargetKeyPoints OldTargetKeyPoints;
+	FMetaHumanCharacterTargetKeyPoints NewTargetKeyPoints;
+
+	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
+};
 
 // -----------------------------------------------------
 // FKeyPointData implementation ------------------------
@@ -312,14 +381,43 @@ void UMeshTarget3DKeyPointMechanic::Shutdown()
 	}
 }
 
-void UMeshTarget3DKeyPointMechanic::Initialize(const FMetaHumanCharacterTargetKeyPoints& InCharacterTargetKeyPoints,
+void UMeshTarget3DKeyPointMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter,
+	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
 	const FTransform& InComponentTransform,
 	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
 {
+	MetaHumanCharacter = InMetaHumanCharacter;
+	TargetMeshKey = InTargetMeshKey;
 	ComponentTransform = InComponentTransform;
-	KeyPointData.Initialize(InCharacterTargetKeyPoints);
-	UpdateManipulatorPositions(InBodyState, InFaceState);
+	RebuildKeyPointData(InBodyState, InFaceState);
+}
+
+void UMeshTarget3DKeyPointMechanic::RebuildKeyPointData(TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
+		 TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
+{
+	FName SelectedName;
+	EHitMeshType SelectedMeshType = EHitMeshType::None; 
+	if (SelectedManipulator != INDEX_NONE)
+	{
+		// Keep existing selected manipulator
+		SelectedName = KeyPointData.ManipulatorIDToKeyPointName[SelectedManipulator];
+		SelectedMeshType = KeyPointData.ManipulatorIDHitType[SelectedManipulator];
+	}
+		
+
+	SetHoveredManipulator(INDEX_NONE);
+	SetDraggingManipulator(INDEX_NONE);
+	SelectedManipulator = INDEX_NONE;	
+	KeyPointData.Initialize(UE::MetaHuman::GetCharacterTargetKeyPoints(MetaHumanCharacter, TargetMeshKey));
+	KeyPointData.RebuildManipulatorPositions(ComponentTransform, InBodyState, InFaceState);
+	RecreateManipulators();
+
+	if (SelectedMeshType != EHitMeshType::None)
+	{
+		const int32 NewSelectedIndex = (SelectedMeshType == EHitMeshType::TargetMesh) ? KeyPointData.GetTargetManipulatorIndex(SelectedName) : KeyPointData.GetCharacterManipulatorIndex(SelectedName);
+		SelectManipulator(NewSelectedIndex);
+	}
 }
 
 void UMeshTarget3DKeyPointMechanic::RecreateManipulators()
@@ -420,7 +518,7 @@ bool UMeshTarget3DKeyPointMechanic::HitTest(const FRay& InRay, FHitResult& OutHi
 	const FVector StartPoint = InRay.Origin;
 	const FVector EndPoint = InRay.PointAt(HALF_WORLD_MAX);
 	
-	HoveredManipulator = INDEX_NONE;
+	int32 NewHoveredManipulatorIndex = INDEX_NONE;
 	float Distance = -1;
 	
 	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
@@ -434,19 +532,21 @@ bool UMeshTarget3DKeyPointMechanic::HitTest(const FRay& InRay, FHitResult& OutHi
 			// used to calculate the movement delta of the gizmo translation
 			if(Distance == -1 || OutHit.Distance < Distance)
 			{
-				HoveredManipulator = ManipulatorIndex;
+				NewHoveredManipulatorIndex = ManipulatorIndex;
 				Distance = OutHit.Distance;
 			}
 		}
 	}
 	
-	return HoveredManipulator != INDEX_NONE;
+	SetHoveredManipulator(NewHoveredManipulatorIndex);	
+	return NewHoveredManipulatorIndex != INDEX_NONE;
 }
 
 void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier)
 {
 	bCtrlToggledOnBeginDrag = bCtrlModifier;
-	DraggingManipulator = HoveredManipulator;;
+	SetDraggingManipulator(HoveredManipulator);
+	BeginDragTargetKeyPoints = KeyPointData.TargetKeyPoints;
 
 	if (!bCtrlToggledOnBeginDrag)
 	{
@@ -456,11 +556,15 @@ void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier)
 
 bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& InHitResult)
 {
+	bool bCommitCommandChange = false;
+	FText CommandChangeDescription;
+	FName KeyPointName;
+	
 	if (bCtrlToggledOnBeginDrag)
 	{
 		if (DraggingManipulator != INDEX_NONE)
 		{
-			const FName KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[DraggingManipulator];
+			KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[DraggingManipulator];
 			if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::TargetMesh)
 			{
 				KeyPointData.TargetKeyPoints.TargetPositions.Remove(KeyPointName);
@@ -479,10 +583,13 @@ bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& I
 			KeyPointData.ManipulatorPositions.RemoveAt(DraggingManipulator);
 			
 			RecreateManipulators();
+			
+			//Remove key point command change
+			CommandChangeDescription = LOCTEXT("AddTargetKeyPointCommandChange", "Remove Key Point");
+			bCommitCommandChange = true;
 		}
 		else
 		{
-			FName KeyPointName;
 			if (SelectedManipulator != INDEX_NONE)
 			{
 				bool SelectedIsCharacter = KeyPointData.ManipulatorIDHitType[SelectedManipulator] == EHitMeshType::CharacterBody || KeyPointData.ManipulatorIDHitType[SelectedManipulator] == EHitMeshType::CharacterHead;
@@ -494,8 +601,13 @@ bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& I
 			}
 			if (KeyPointName.IsNone())
 			{
-				static int32 UniqueCounter = 0;
-				KeyPointName = FName(FString::FromInt(++UniqueCounter));
+				int32 MaxNumber = 0;
+				for (const FName& OtherName : KeyPointData.ManipulatorIDToKeyPointName)
+				{
+					int32 OtherNum = FCString::Atoi(*OtherName.ToString());
+					MaxNumber = FMath::Max(MaxNumber, OtherNum);
+				}
+				KeyPointName = FName(FString::FromInt(MaxNumber + 1));
 			}
 			
 			if (InHitResult.HitMeshType == EHitMeshType::TargetMesh)
@@ -530,15 +642,38 @@ bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& I
 					SelectManipulator(AddedIndex);
 				}
 			}
+			
+			//Add key point command change
+			CommandChangeDescription = LOCTEXT("AddTargetKeyPointCommandChange", "Add Key Point");
+			bCommitCommandChange = true;
 		}
+	}
+	else if (DraggingManipulator != INDEX_NONE)
+	{
+		if (BeginDragTargetKeyPoints != KeyPointData.TargetKeyPoints)
+		{
+			//Move key point command change
+			CommandChangeDescription = LOCTEXT("MoveTargetKeyPointCommandChange", "Move Key Point");
+			KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[DraggingManipulator];
+			bCommitCommandChange = true;
+		}
+	}
+
+	if (bCommitCommandChange)
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitTargetMeshKeypoints(MetaHumanCharacter, TargetMeshKey, KeyPointData.TargetKeyPoints);
 		
-		DraggingManipulator = INDEX_NONE;
-		OnTargetKeyPointsModifiedDelegate.ExecuteIfBound(KeyPointData.TargetKeyPoints);
-		return true;
+		UInteractiveToolManager* ToolManager = GetParentTool()->GetToolManager();
+		TUniquePtr<FMetaHumanCharacterEditorChangeTargetKeyPointCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorChangeTargetKeyPointCommandChange>(TargetMeshKey, 
+			KeyPointName, 
+			BeginDragTargetKeyPoints,
+			KeyPointData.TargetKeyPoints,
+			ToolManager);
+		ToolManager->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
 	}
 	
-	DraggingManipulator = INDEX_NONE;
-	return false;
+	SetDraggingManipulator(INDEX_NONE);
+	return true;
 }
 
 bool UMeshTarget3DKeyPointMechanic::IsDraggingManipulator() const
@@ -614,8 +749,6 @@ void UMeshTarget3DKeyPointMechanic::UpdateManipulatorPosition(const FMetaHumanTa
 		
 		KeyPointData.ManipulatorPositions[InManipulatorIndex] = InHitResult.HitResult.Location;
 		ManipulatorComponents[InManipulatorIndex]->SetWorldLocation(InHitResult.HitResult.Location);
-		
-		OnTargetKeyPointsModifiedDelegate.ExecuteIfBound(KeyPointData.TargetKeyPoints);
 }
 
 void UMeshTarget3DKeyPointMechanic::UpdateComponentTransform(const FTransform& InTransform)
@@ -649,16 +782,6 @@ void UMeshTarget3DKeyPointMechanic::UpdateCharacterManipulatorPositions(const TA
 	{
 		ManipulatorComponents[ManipulatorIndex]->SetWorldLocation(KeyPointData.ManipulatorPositions[ManipulatorIndex]);
 	}
-}
-
-void UMeshTarget3DKeyPointMechanic::UpdateManipulatorPositions(TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
-		 TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
-{
-	HoveredManipulator = INDEX_NONE;
-	DraggingManipulator = INDEX_NONE;
-	SelectedManipulator = INDEX_NONE;	
-	KeyPointData.RebuildManipulatorPositions(ComponentTransform, InBodyState, InFaceState);
-	RecreateManipulators();	
 }
 
 void UMeshTarget3DKeyPointMechanic::CreateManipulator(const FVector& InPosition, bool bInIsCharacter)
@@ -796,5 +919,28 @@ void UMeshTarget3DKeyPointMechanic::SelectManipulator(int32 InManipulatorIndex)
 		ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Marked"), MarkedValue);
 	}
 }
+
+void UMeshTarget3DKeyPointMechanic::SetHoveredManipulator(int32 InManipulatorIndex)
+{
+	HoveredManipulator = InManipulatorIndex;
+	for (int32 Index = 0; Index < ManipulatorComponents.Num(); ++Index)
+	{
+		float HoveredValue = (Index == HoveredManipulator) ? 1.0f : 0.0f;		
+		UMaterialInstanceDynamic* ManipulatorMaterialInstance = CastChecked<UMaterialInstanceDynamic>(ManipulatorComponents[Index]->GetMaterial(0));
+		ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Hover"), HoveredValue);
+	}
+}
+
+void UMeshTarget3DKeyPointMechanic::SetDraggingManipulator(int32 InManipulatorIndex)
+{
+	DraggingManipulator = InManipulatorIndex;
+	for (int32 Index = 0; Index < ManipulatorComponents.Num(); ++Index)
+	{
+		float DraggedValue = (Index == DraggingManipulator) ? 1.0f : 0.0f;		
+		UMaterialInstanceDynamic* ManipulatorMaterialInstance = CastChecked<UMaterialInstanceDynamic>(ManipulatorComponents[Index]->GetMaterial(0));
+		ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Drag"), DraggedValue);
+	}
+}
+
 
 #undef LOCTEXT_NAMESPACE

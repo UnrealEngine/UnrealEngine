@@ -315,15 +315,11 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 	MeshImportProperties->RestoreProperties(this);
 	
 	MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	UMetaHumanCharacterEditorSubsystem* MetaHumanSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	
 	KeyPointsMechanic3D = NewObject<UMeshTarget3DKeyPointMechanic>(this);
 	KeyPointsMechanic3D->Setup(this);
-	KeyPointsMechanic3D->OnTargetKeyPointsModifiedDelegate.BindWeakLambda(this, [this](const FMetaHumanCharacterTargetKeyPoints& TargetKeyPoints)
-	{
-		FMetaHumanCharacterTargetMeshKey TargetMeshKey;
-		TargetMeshKey.CombinedMesh = MeshImportProperties->Mesh;
-		UMetaHumanCharacterEditorSubsystem::Get()->CommitTargetMeshKeypoints(MetaHumanCharacter, TargetMeshKey, TargetKeyPoints);
-	});
+
 	KeyPointsMechanic3D->OnIsManipulatorOccludedDelegate.BindWeakLambda(this,[this](const FVector& InOrigin, const FVector& InPosition)
 	{
 		FVector Direction = (InPosition - InOrigin).GetSafeNormal();
@@ -345,7 +341,7 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		return false;
 	});
 	
-	OnAsyncConformIterationDelegateHandle = UMetaHumanCharacterEditorSubsystem::Get()->OnAsyncMeshConformIteration(MetaHumanCharacter).AddWeakLambda(this, [this] (const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals)
+	OnAsyncConformIterationDelegateHandle = MetaHumanSubsystem->OnAsyncMeshConformIteration(MetaHumanCharacter).AddWeakLambda(this, [this] (const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals)
 	{
 		RebuildCharacterDynamicMeshes(InBodyVerticesAndNormals.Vertices, InFaceVerticesAndNormals.Vertices);
 
@@ -354,15 +350,15 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 			UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter));
 	});
 
-	OnAsyncConformCompleteDelegateHandle = UMetaHumanCharacterEditorSubsystem::Get()->OnAsyncMeshConformCompleted(MetaHumanCharacter).AddWeakLambda(this, [this] (bool bSuccess)
+	OnAsyncConformCompleteDelegateHandle = MetaHumanSubsystem->OnAsyncMeshConformCompleted(MetaHumanCharacter).AddWeakLambda(this, [this] (bool bSuccess)
 	{
 		MeshImportProperties->OnAsyncConformComplete(bSuccess);
-		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = UMetaHumanCharacterEditorSubsystem::Get()->GetBodyState(MetaHumanCharacter);
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter);
-
-		RebuildCharacterDynamicMeshes(BodyState->GetVerticesAndVertexNormals().Vertices, FaceState->Evaluate().Vertices);
-
-		KeyPointsMechanic3D->UpdateManipulatorPositions(BodyState, FaceState);
+		OnCharacterStateChanged();		
+	});
+	
+	OnBodyStateChangedDelegateHandle = MetaHumanSubsystem->OnBodyStateChanged(MetaHumanCharacter).AddWeakLambda(this, [this]
+	{
+		OnCharacterStateChanged();
 	});
 	
 	if (TStrongObjectPtr<UWorld> TargetWorldPtr = TargetWorld.Pin())
@@ -405,6 +401,11 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 	{
 		UMetaHumanCharacterEditorSubsystem::Get()->OnAsyncMeshConformCompleted(MetaHumanCharacter).Remove(OnAsyncConformCompleteDelegateHandle);
 	}
+	
+	if (OnBodyStateChangedDelegateHandle.IsValid())
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->OnBodyStateChanged(MetaHumanCharacter).Remove(OnBodyStateChangedDelegateHandle);
+	}
 
 	MeshImportProperties->SaveProperties(this);
 	
@@ -420,6 +421,27 @@ void UMetaHumanCharacterEditorMeshImportTool::UpdateMeshLocationFromOffset() con
 		DynamicMeshComponent->SetWorldLocation(MeshImportProperties->MeshOffset);		
 		KeyPointsMechanic3D->UpdateComponentTransform(DynamicMeshComponent->GetComponentTransform());
 	}
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::OnCharacterStateChanged()
+{
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = UMetaHumanCharacterEditorSubsystem::Get()->GetBodyState(MetaHumanCharacter);
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter);
+	
+	RebuildCharacterDynamicMeshes(BodyState->GetVerticesAndVertexNormals().Vertices, FaceState->Evaluate().Vertices);
+	Initialize3DKeyPoints();
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::Initialize3DKeyPoints()
+{
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+	TargetMeshKey.CombinedMesh = MeshImportProperties->Mesh;
+
+	KeyPointsMechanic3D->Initialize(MetaHumanCharacter,
+		TargetMeshKey,
+		DynamicMeshComponent->GetComponentTransform(), 
+		UMetaHumanCharacterEditorSubsystem::Get()->GetBodyState(MetaHumanCharacter),
+		UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter));
 }
 
 bool UMetaHumanCharacterEditorMeshImportTool::HitTest(const FRay& InRay, FHitResult& OutHit)
@@ -664,20 +686,7 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshChange()
 		}
 	}
 
-	// Initialize 3d points
-	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
-	TargetMeshKey.CombinedMesh = Mesh;
-	
-	FMetaHumanCharacterTargetKeyPoints CharacterTargetKeyPoints;
-	if (FMetaHumanCharacterTargetKeyPoints* KeyPoints = MetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.Find(TargetMeshKey))
-	{
-		CharacterTargetKeyPoints = *KeyPoints;
-	}
-
-	KeyPointsMechanic3D->Initialize(CharacterTargetKeyPoints, 
-		DynamicMeshComponent->GetComponentTransform(), 
-		UMetaHumanCharacterEditorSubsystem::Get()->GetBodyState(MetaHumanCharacter),
-		UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter));
+	Initialize3DKeyPoints();
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::RebuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices)
@@ -709,7 +718,6 @@ void UMetaHumanCharacterEditorMeshImportTool::RebuildCharacterDynamicMeshes(cons
 		CharacterBodyAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(CharacterBodyDynamicMesh.Get());
 	}
 	
-	//if (UMetaHumanCharacterEditorSubsystem::Get()->CopyFaceToDynamicMesh(MetaHumanCharacter, *CharacterFaceDynamicMesh))
 	{
 		CharacterFaceDynamicMesh->Clear();
 		

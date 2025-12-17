@@ -6792,6 +6792,9 @@ void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(TNotNull<UMet
 	FMetaHumanCharacterTargetKeyPoints& TargetKeyPoints = InMetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.FindOrAdd(InTargetMeshKey);
 	TargetKeyPoints = InTargetMeshKeyPoints;
 	InMetaHumanCharacter->MarkPackageDirty();
+	
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+	CharacterData->OnBodyStateChangedDelegate.Broadcast();
 }
 
 bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)

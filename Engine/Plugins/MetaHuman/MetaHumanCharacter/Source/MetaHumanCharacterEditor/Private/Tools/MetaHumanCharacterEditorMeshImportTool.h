@@ -94,6 +94,8 @@ protected:
 private:
 	void OnTargetMeshChange();
 	void UpdateMeshLocationFromOffset() const;
+	void OnCharacterStateChanged();
+	void Initialize3DKeyPoints();
 	
 	bool HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, FMetaHumanTargetHitResult& OutHitResult);
 	
@@ -124,6 +126,7 @@ private:
 	
 	FDelegateHandle OnAsyncConformIterationDelegateHandle;
 	FDelegateHandle OnAsyncConformCompleteDelegateHandle;
+	FDelegateHandle OnBodyStateChangedDelegateHandle;
 	
 	FMetaHumanTargetHitResult LastHitResult;
 };
