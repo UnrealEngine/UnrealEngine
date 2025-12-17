@@ -201,7 +201,7 @@ public:
 			if (!bWasFound && InstancedPackageMapFunc)
 			{
 				RemappedPackageName = InstancedPackageMapFunc(PackageName);
-				bAddPackageMapping = true; 
+				bAddPackageMapping = RemappedPackageName != PackageName; 
 			}
 		}
 
