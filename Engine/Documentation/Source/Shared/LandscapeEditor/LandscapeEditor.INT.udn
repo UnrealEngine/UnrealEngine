@@ -31,12 +31,19 @@ Engine/Landscape/Creation
 [/VAR]
 [/EXCERPT:NewLandscape]
 
-[EXCERPT:SelectComponentTool]
-The Selection tool will allow you to select individual Landscape Components one at a time or multiple ones if you holding down the CRTL key while selecting. 
+[EXCERPT:NewLandscape]
+The will create a new Landscape in your level from scratch. However if needed, you can also import a heightmap that was created using external tools to create a Landscape based off of that heightmap data. 
 [VAR:ToolTipFullLink]
-Engine/Landscape/Editing/ManageMode
+Engine/Landscape/Creation
 [/VAR]
-[/EXCERPT:SelectComponentTool]
+[/EXCERPT:NewLandscape]
+
+[EXCERPT:ImportExportTool]
+The Import/Export tool will allow you to import or export the landscape's heightmaps (Sculpt) and/or weightmaps (Paint and Visibility) to a single or a set of image files (png, raw...)
+[VAR:ToolTipFullLink]
+Engine/Landscape/Creation
+[/VAR]
+[/EXCERPT:ImportExportTool]
 
 [EXCERPT:AddComponentTool]
 The Add Component tool will allow you to create new components for the current Landscape. When the Add Landscape Components is active, the cursor shows a green wireframe where a new Landscape component can be added. 
@@ -47,7 +54,7 @@ Engine/Landscape/Editing/ManageMode
 [/EXCERPT:AddComponentTool]
 
 [EXCERPT:DeleteComponentTool]
-The Delete Component tool will allow you to delete components from the current Landscape. To delete a Landscape component, simply CRTL+Click on the Landscape component that you wish to delete. 
+The Delete Component tool will allow you to delete components from the current Landscape. To delete a Landscape component, simply click on the Landscape component that you wish to delete. 
 [VAR:ToolTipFullLink]
 Engine/Landscape/Editing/ManageMode
 [/VAR]
@@ -61,28 +68,35 @@ Engine/Landscape/Editing/ManageMode
 [/EXCERPT:MoveToLevelTool]
 
 [EXCERPT:ResizeLandscape]
-The **Change Component Size** Landscape tool allows you to change the size of the entire Landscape. Keep in mind that this does not work on individual components but on the entire Landscape as a whole. With this tool you can change the size of the Landscape components and adjust how many sections each component has in the Change Component Size section.
+The Resize Landscape tool allows you to change the size of the entire Landscape. Keep in mind that this does not work on individual components but on the entire Landscape as a whole. With this tool you can change the size of the Landscape components and adjust how many sections each component has in the Change Component Size section.
 [VAR:ToolTipFullLink]
 Engine/Landscape/Editing/ManageMode
 [/VAR]
 [/EXCERPT:ResizeLandscape]
 
 [EXCERPT:SplineTool]
-The Landscape Splines tool is a flexible system for creating linear features that need to conform to the Landscape such as paths or roads. Landscape Splines can even push or pull the terrain underneath them so that the Splines will better sit on the Landscape.  
+The Landscape Splines tool is a flexible system for creating linear features that need to conform to the Landscape such as paths or roads. Landscape Splines can even push or pull the terrain underneath them so that the Splines will better sit on the Landscape. Hold down CTRL and use the Left Mouse button to create spline points. Holding down CTRL and selecting another spline while a spline is selected allows to join the 2 splines. Holding down CTRL and using the Left Mouse button on an existing spline segment will split the spline in 2. Holding down ALT and using Left Mouse dragging on a given spline point will also split the spline segment in the direction of the drag operation. 
 [VAR:ToolTipFullLink]
 Engine/Landscape/Editing/Splines
 [/VAR]
 [/EXCERPT:SplineTool]
 
+[EXCERPT:BlueprintBrushTool]
+The Blueprint Tool allows to setup Blueprint-based brushes on the landscape edit layers in order to procedurally affect the landscape's heightmaps and/or weightmaps.
+[VAR:ToolTipFullLink]
+Engine/Landscape/Editing/ManageMode
+[/VAR]
+[/EXCERPT:BlueprintBrushTool]
+
 [EXCERPT:SculptTool]
-The Sculpt Tool allows you to raise or lower the height of the Landscape height map. To raise the height of the Landscape heightmap, use CRTL + Left Mouse Button. To lower the height of the Landscape height map, use CRTL+SHIFT+Left Mouse Button.  
+The Sculpt Tool allows you to raise or lower the height of the Landscape height map. To raise the height of the Landscape heightmap, use Left Mouse Button. To lower the height of the Landscape height map, hold down SHIFT and use the Left Mouse Button.  
 [VAR:ToolTipFullLink]
 Engine/Landscape/Editing/SculptMode
 [/VAR]
 [/EXCERPT:SculptTool]
 
 [EXCERPT:SmoothTool]
-The Smooth tool helps to smooth the heightmap, getting rid of jagged artifacts that can sometimes arise after using the Sculpting or Erosion tools. The Smooth tool also works with Painting mode to help smooth the transitions between different Landscape materials. To use the Smoothing tool, simply hold down the CRTL key and use the Left Button of your Mouse to smooth out the area under the Brush. 
+The Smooth tool helps to smooth the heightmap, getting rid of jagged artifacts that can sometimes arise after using the Sculpting or Erosion tools. The Smooth tool also works with Painting mode to help smooth the transitions between different Landscape materials. To use the Smoothing tool, simply use the Left Button of your Mouse to smooth out the area under the Brush. 
 ![](Smoothing_Before_And_After_00.png)
 Left is before using the Smoothing tool. Right is after using the Smoothing tool.
 [VAR:ToolTipFullLink]
@@ -91,7 +105,7 @@ Engine/Landscape/Editing/SculptMode
 [/EXCERPT:SmoothTool]
 
 [EXCERPT:FlattenTool]
-The Flatten tool flattens the Landscape to the level that is currently under the mouse when you first active the tool. To use the Flatten tool, simply hold down the CRTL key and use the Left Button of your Mouse to Flatten the area under the Brush.
+The Flatten tool flattens the Landscape to the level that is currently under the mouse when you first active the tool. To use the Flatten tool, simply use the Left Button of your Mouse to Flatten the area under the Brush.
 ![](Flatten_Before_And_After_00.png)
 Left is before using the Flatten Tool. Right is after using the Flatten tool.
 [VAR:ToolTipFullLink]
@@ -100,7 +114,7 @@ Engine/Landscape/Editing/SculptMode
 [/EXCERPT:FlattenTool]
 
 [EXCERPT:RampTool]
-The Ramp Tool enables you to make a ramp between two points on your Landscape. You can even specify a fall off for the sides of the Ramp that determines how sharply the sides of the Ramp will falloff. To use the Ramp tool, simply hold down the CRTL key and use the Left Mouse Button to place where you want the first point to be located on the Landscape. To place the 2nd Ramp point, keep the CTRL key held down and simply click, using the Left Mouse Button, anywhere else on the Landscape. Once your Ramp points are set you can adjust their location by selecting either icon and moving them using the Gizmo. Once you are happy with the location of your Ramp, you can add the Ramp to the Landscape by using the Add Ramp Button from the Tool Settings menu. If you want to undo the Ramp, simply press the Reset Button to remove the Ramp.
+The Ramp Tool enables you to make a ramp between two points on your Landscape. You can even specify a fall off for the sides of the Ramp that determines how sharply the sides of the Ramp will falloff. To use the Ramp tool, simply hold down the CTRL key and use the Left Mouse Button to place where you want the first point to be located on the Landscape. To place the 2nd Ramp point, keep the CTRL key held down and simply click, using the Left Mouse Button, anywhere else on the Landscape. Once your Ramp points are set you can adjust their location by selecting either icon and moving them using the Gizmo. Once you are happy with the location of your Ramp, you can add the Ramp to the Landscape by using the Add Ramp Button from the Tool Settings menu. If you want to undo the Ramp, simply press the Reset Button to remove the Ramp.
 ![](Ramp_Before_And_After_00.png)
 Left is before using the Ramp Tool. Right is after using the Ramp tool.
 [VAR:ToolTipFullLink]
@@ -109,7 +123,7 @@ Engine/Landscape/Editing/SculptMode
 [/EXCERPT:RampTool]
 
 [EXCERPT:ErosionTool]
-The Erosion tool uses a thermal erosion simulation to adjust the height of the heightmap. This simulates the transfer of soil from higher elevations to lower elevations. The larger the difference in elevation, the more erosion will occur. This tool also applies a noise effect on top of the erosion, if desired, to provide a more natural random appearance. To use the Erosion tool, simply hold down the CRTL key and use the Left Mouse Button to apply the Erosion in the area under the Brush.
+The Erosion tool uses a thermal erosion simulation to adjust the height of the heightmap. This simulates the transfer of soil from higher elevations to lower elevations. The larger the difference in elevation, the more erosion will occur. This tool also applies a noise effect on top of the erosion, if desired, to provide a more natural random appearance. To use the Erosion tool, simply use the Left Mouse Button to apply the Erosion in the area under the Brush.
 ![](Erosion_Before_And_After_00.png)
 Left is before using the Erosion Tool. Right is after using the Erosion tool.
 [VAR:ToolTipFullLink]
@@ -118,7 +132,7 @@ Engine/Landscape/Editing/SculptMode
 [/EXCERPT:ErosionTool]
 
 [EXCERPT:HydroErosionTool]
-The Hydro Erosion tool uses a hydraulic erosion simulation, i.e. erosion from water, to adjust the height of the heightmap. A noise filter is used to determine where the initial rain is distributed. Then the simulation is calculated to determine water flow from that initial rain as well as dissolving, water transfer, and evaporation. The result of that calculation provides the actual value used to lower the heightmap. To use the Hydro Erosion tool, simply hold down the CRTL key and use the Left Mouse Button to apply the Hydro Erosion to the area under the Brush.
+The Hydro Erosion tool uses a hydraulic erosion simulation, i.e. erosion from water, to adjust the height of the heightmap. A noise filter is used to determine where the initial rain is distributed. Then the simulation is calculated to determine water flow from that initial rain as well as dissolving, water transfer, and evaporation. The result of that calculation provides the actual value used to lower the heightmap. To use the Hydro Erosion tool, simply use the Left Mouse Button to apply the Hydro Erosion to the area under the Brush.
 ![](Hydro_Erosion_Before_And_After_00.png)
 Left is before using the Hydro Erosion Tool. Right is after using the Hydro Erosion tool.
 [VAR:ToolTipFullLink]
@@ -127,7 +141,7 @@ Engine/Landscape/Editing/SculptMode
 [/EXCERPT:HydroErosionTool]
 
 [EXCERPT:NoiseTool]
-The Noise tool applies a noise filter to the heightmap or layer weight. The strength determines the amount of noise to apply to the heightmap or layer weight. To use the Noise tool, simply hold down the CRTL key and use the Left Mouse Button to apply the noise to the area under the Brush.
+The Noise tool applies a noise filter to the heightmap or layer weight. The strength determines the amount of noise to apply to the heightmap or layer weight. To use the Noise tool, simply use the Left Mouse Button to apply the noise to the area under the Brush.
 ![](Noise_Types_00.png)
 Left Additive Noise, Middle Additive and Subtractive Noise, Right Subtractive Noise.
 [VAR:ToolTipFullLink]
@@ -135,15 +149,8 @@ Engine/Landscape/Editing/SculptMode
 [/VAR]
 [/EXCERPT:NoiseTool]
 
-[EXCERPT:RetopologizeTool]
-The Retopologize tool automatically adjusts Landscape vertices with an X/Y offset map to improve vertex density on cliffs, reducing texture stretching. An X/Y offset map makes the Landscape slower to render and paint on with other tools, so only use the Retopologize tool if needed. To use the Retopologize tool, simply hold down the CRTL key and use the Left Mouse Button to Retopologize the area under the Brush.
-[VAR:ToolTipFullLink]
-Engine/Landscape/Editing/SculptMode
-[/VAR]
-[/EXCERPT:RetopologizeTool]
-
 [EXCERPT:VisibilityTool]
-The Visibility tool allows you to create holes in your Landscape. This is good if you would like to create a hole in your Landscape for something like a cave. To use the Visibility tool, simply hold down the CRTL key and use the Left Mouse Button to change the Visibility to the area under the Brush.
+The Visibility tool allows you to create holes in your Landscape. This is good if you would like to create a hole in your Landscape for something like a cave. To use the Visibility tool, simply use the Left Mouse Button to change the Visibility to the area under the Brush. Hold down SHIFT and use the Left Mouse button to remove the holes. 
 ![](Visibility_Hole_00.png)
 Left: Before the Landscape Visibility is toggled. Right: After the Landscape Visibility is toggled.
 [VAR:ToolTipFullLink]
@@ -152,7 +159,7 @@ Engine/Landscape/Editing/SculptMode
 [/EXCERPT:VisibilityTool]
 
 [EXCERPT:RegionSelectTool]
-The Region Selection tool selects regions of the Landscape using the current brush settings and tool strength to be used to fit a Landscape gizmo to a specific area or to act as a mask for copying data to, or pasting data from, a gizmo. You can also use the Region Selection tool to mask off certain areas of the Landscape so that they are not affected when using other tools such as the Sculpt tool or the Smoothing tool. To use the Region Selection tool, simply paint the area that you want to mask by holding down CRTL and using the Left Mouse Button to paint. To remove the masked area, simply hold down CRTL + SHIFT and Left Mouse Button to erase the mask that was just painted. 
+The Region Selection tool selects regions of the Landscape using the current brush settings and tool strength to be used to fit a Landscape gizmo to a specific area or to act as a mask for copying data to, or pasting data from, a gizmo. You can also use the Region Selection tool to mask off certain areas of the Landscape so that they are not affected when using other tools such as the Sculpt tool or the Smoothing tool. To use the Region Selection tool, simply paint the area that you want to mask by using the Left Mouse Button to paint. To remove the masked area, simply hold down SHIFT and use the Left Mouse Button to erase the mask that was just painted. 
 [VAR:ToolTipFullLink]
 Engine/Landscape/Editing/SculptMode
 [/VAR]
@@ -229,7 +236,7 @@ Engine/Landscape/Editing/Brushes
 [/EXCERPT:CircleBrush_Tip]
 
 [EXCERPT:PaintTool]
-Paint mode enables you to modify the appearance of your Landscape by selectively applying different Material Layers to different parts of your Landscape. To apply different materials to your landscape, simply select the material you wish to paint from the Target Layers and paint by hold down the CRTL key and using the Left Mouse Button to apply the selected material to the area under the Brush. Holding CRTL + SHIFT will erase the material that was just painted. Keep in mind that you can only erase if there is another Material Layer on that texel of the Landscape. This means that areas that are 100% painted over cannot be erased and have to painted over. 
+Paint mode enables you to modify the appearance of your Landscape by selectively applying different Material Layers to different parts of your Landscape. To apply different materials to your landscape, simply select the material you wish to paint from the Target Layers and paint using the Left Mouse Button to apply the selected material to the area under the Brush. Holding SHIFT and using the Left Mouse button will erase the Target Layer that is currently selected. On weight-blended Target Layers, holding CTRL and using the Left Mouse button will deactivate Exclusive Paint Mode, allowing you to affect only the selected target layer (rather than all the layers from the blending group).
 [VAR:ToolTipFullLink]
 Engine/Landscape/Editing/PaintMode
 [/VAR]

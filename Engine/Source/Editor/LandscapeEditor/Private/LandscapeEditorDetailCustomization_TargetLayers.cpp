@@ -85,7 +85,7 @@ void FLandscapeEditorStructCustomization_FTargetLayerAssetPath::CustomizeHeader(
 				.FillWidth(1)
 				.HAlign(HAlign_Fill)
 				[
-					PropertyHandle_TargetLayerDirectoryPath->CreatePropertyNameWidget(LOCTEXT("TargetLayerAssetPath", "Default Layer Asset Path"), LOCTEXT("TargetLayerAssetPath_ToolTip", "Set the default Target Layer asset folder"))
+					PropertyHandle_TargetLayerDirectoryPath->CreatePropertyNameWidget(LOCTEXT("TargetLayerAssetPath", "Default Layer Asset Path"), LOCTEXT("TargetLayerAssetPath_ToolTip", "Asset folder where Landscape Layer Info assets will be searched when auto-populating landscape target layers"))
 				]
 		]
 		.ValueContent()
@@ -1675,12 +1675,14 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 							[
 								SNew(STextBlock)
 								.Text(LOCTEXT("SubtractiveBlend", "Subtractive Blend"))
+								.ToolTipText(LOCTEXT("SubtractiveBlendTooltip", "If enabled, this target layer's effect on this edit layer will be inverted, "
+									"allowing a given edit layer to effectively decrease the target layer's weight from edit layers underneath."))
 								.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetTextColor, Target)
 							]
 						]
 					]
-						+ SVerticalBox::Slot()
-						.AutoHeight()
+					+ SVerticalBox::Slot()
+					.AutoHeight()
 					[
 						SNew(SHorizontalBox)
 						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeColorChannelVisibility, Target)

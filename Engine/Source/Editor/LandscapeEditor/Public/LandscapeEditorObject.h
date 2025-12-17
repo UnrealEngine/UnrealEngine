@@ -508,6 +508,7 @@ class ULandscapeEditorObject : public UObject
 	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, Transient, meta=(ShowForTools="ImportExport,CopyPaste"))
 	TWeakObjectPtr<ALandscapeGizmoActiveActor> CurrentGizmoActor;
 
+	// Allows to snap the copied/imported data to a grid
 	UPROPERTY(Category="Tool Settings", EditAnywhere, NonTransactional, meta=(DisplayName="Snap Gizmo to Landscape grid", ShowForTools="CopyPaste,ImportExport"))
 	ELandscapeGizmoSnapType SnapMode;
 
@@ -620,6 +621,7 @@ class ULandscapeEditorObject : public UObject
 	UPROPERTY(NonTransactional)
 	FIntPoint ImportLandscape_GizmoLocalPosition;
 
+	// Describes the transform that should be applied to the import data 
 	UPROPERTY(Category = "Import / Export", EditAnywhere, NonTransactional, meta =(ShowForTools = "ImportExport"))
 	ELandscapeImportTransformType ImportType;
 		

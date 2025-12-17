@@ -49,11 +49,11 @@ UENUM()
 enum class ELandscapeImportTransformType : int8
 {
 
-	None UMETA(DisplayName="Original", ToolTip="Will Import the data at the gizmo location in the original size"),
-	ExpandOffset UMETA(DisplayName="Expand", ToolTip="Will Import the data at the gizmo location and expand the data to fill the landscape") ,
+	None UMETA(DisplayName="Original", ToolTip="Import the data at the gizmo location in the original size"),
+	ExpandOffset UMETA(DisplayName="Expand", ToolTip="Import the data at the gizmo location and expand the data to fill the landscape") ,
 	ExpandCentered UMETA(Hidden), 
-	Resample UMETA(ToolTip="Will resample Import data to fit landscape"),
-	Subregion UMETA(ToolTip="Import Sub-region of the Image to Landscape")
+	Resample UMETA(ToolTip="Resample import data to fit landscape"),
+	Subregion UMETA(ToolTip="Import sub-region of the image to landscape")
 };
 
 FORCEINLINE bool operator==(const FLandscapeImportResolution& Lhs, const FLandscapeImportResolution& Rhs)

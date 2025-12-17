@@ -293,6 +293,7 @@ void FLandscapeEditorDetailCustomization_ImportExport::CustomizeDetails(IDetailL
 				SNew(STextBlock)
 				.Font(DetailBuilder.GetDetailFont())
 				.Text(LOCTEXT("ImportResolution", "Import Resolution"))
+				.ToolTipText(LOCTEXT("ImportResolutionTooltip", "Possible resolutions for the selected image"))
 			]
 		]
 		.ValueContent()
