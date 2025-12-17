@@ -10,10 +10,13 @@ public class PCGTestsTarget : TestTargetRules
 		bCompileAgainstApplicationCore = true;
 		bCompileAgainstEngine = true;
 		bCompileAgainstCoreUObject = true;
-		bMockEngineDefaults = true;
-		bUsePlatformFileStub = true;
 
+		bMockEngineDefaults = true;
 		bTestsRequireEngine = true;
+
+		// Necessary for Regex. ICU needs platform file access.
+		bCompileICU = true;
+		bUsePlatformFileStub = false;
 
 		// If we add tests that are in the PCG Module (because they use functionality that is not exposed) we can enable this option.
 		// Note that it will gather ALL the tests that are in the engine by default, and if we execute the PCGTests program without any filter
