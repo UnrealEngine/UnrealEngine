@@ -100,6 +100,8 @@ struct FChooserEvaluationContext
 
 	// storage for Object Params, call AddObjectParam to allocate one FChooserEvaluationInputObject in this array and then add a StructView of it to the Params array
 	TArray<FChooserEvaluationInputObject, TFixedAllocator<4>> ObjectParams;
+
+	FRandomStream* RandomStream = nullptr;
 };
 
 USTRUCT()

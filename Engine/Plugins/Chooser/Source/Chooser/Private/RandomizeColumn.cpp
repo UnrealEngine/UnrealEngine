@@ -108,7 +108,7 @@ void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooser
 			}
 
 			// pick a random float from 0-total weight
-			float RandomNumber = FMath::FRandRange(0.0f, TotalWeight);
+			const float RandomNumber = Context.RandomStream ? Context.RandomStream->RandRange(0.f, TotalWeight) : FMath::FRandRange(0.0f, TotalWeight);
 			float Weight = 0;
 
 			// add up the weights again, and select the index where our sum clears the random float
@@ -160,7 +160,7 @@ void FRandomizeColumn::Filter(FChooserEvaluationContext& Context, const FChooser
 			}
 
 			// pick a random float from 0-total weight
-			float RandomNumber = FMath::FRandRange(0.0f, TotalWeight);
+			const float RandomNumber = Context.RandomStream ? Context.RandomStream->RandRange(0.f, TotalWeight) : FMath::FRandRange(0.0f, TotalWeight);
 			float Weight = 0;
 
 			// add up the weights again, and select the index where our sum clears the random float
