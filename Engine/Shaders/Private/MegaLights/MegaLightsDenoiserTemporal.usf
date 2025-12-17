@@ -210,14 +210,6 @@ void GetNeighborhood(
 	Neighborhood.Extent = half(TemporalNeighborhoodClampScale) * StdDev;
 }
 
-half ShadingConfidenceWeight(half ShadingConfidence)
-{
-	// #ml_todo: expose as CVars
-	half Edge0 = 0.75;
-	half Edge1 = 0.25;
-	return saturate((ShadingConfidence - Edge0) / (Edge1 - Edge0));
-}
-
 #ifdef DenoiserTemporalCS
 
 /**
@@ -440,7 +432,7 @@ void DenoiserTemporalCS(
 							}
 
 							half ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
-							half MaxConfidenceFrames = lerp(half(MinFramesAccumulatedForHighConfidence), half(TemporalMaxFramesAccumulated), ShadingConfidenceWeight(ShadingConfidence));
+							half MaxConfidenceFrames = lerp(half(TemporalMaxFramesAccumulated), half(MinFramesAccumulatedForHighConfidence), ShadingConfidence);
 							half MaxDiffuseFrames = min(lerp(half(MinFramesAccumulatedForHistoryMiss), half(TemporalMaxFramesAccumulated), DiffuseConfidence), MaxConfidenceFrames);
 							half MaxSpecularFrames = min(lerp(half(MinFramesAccumulatedForHistoryMiss), half(TemporalMaxFramesAccumulated), SpecularConfidence), MaxConfidenceFrames);
 

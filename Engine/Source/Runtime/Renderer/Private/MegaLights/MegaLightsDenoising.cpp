@@ -78,7 +78,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsSpatialNumSamples(
 
 static TAutoConsoleVariable<int32> CVarMegaLightsSpatialMaxDisocclusionFrames(
 	TEXT("r.MegaLights.Spatial.MaxDisocclusionFrames"),
-	3,
+	2,
 	TEXT("Number of of history frames to boost spatial filtering in order to minimize noise after disocclusion."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );

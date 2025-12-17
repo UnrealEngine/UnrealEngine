@@ -67,16 +67,12 @@ void DenoiserSpatialCS(
 			{
 				float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
 
-				float4 CenterLightingMoments = LightingMomentsTexture[ScreenCoord];
-				float CenterDiffuseStdDev = sqrt(max(CenterLightingMoments.y - Pow2(CenterLightingMoments.x), 0.0f));
-	
 				// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
 				float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
-				float DisocclusionFactor = 0.0f;
-				if (TemporalMaxFramesAccumulated > 1 && ShadingConfidence <= 0.25f && SpatialFilterMaxDisocclusionFrames > 0.0f)
+				float DisocclusionFactor = 0.0;
+				if (TemporalMaxFramesAccumulated > 1 && SpatialFilterMaxDisocclusionFrames > 0.0 && ShadingConfidence <= 0.0)
 				{
-					DisocclusionFactor = 1.0f - saturate((NumFramesAccumulated - 1.0f) / (SpatialFilterMaxDisocclusionFrames - 1.0f));
-					CenterDiffuseStdDev = lerp(CenterDiffuseStdDev, 1.0f, DisocclusionFactor);
+					DisocclusionFactor = 1.0 - saturate((NumFramesAccumulated - 1.0) / SpatialFilterMaxDisocclusionFrames);
 				}
 
 				float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLighting, DisocclusionFactor);
@@ -138,40 +134,33 @@ void DenoiserSpatialCS(
 		{
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
 
-			float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
-
 			float4 CenterLightingMoments = LightingMomentsTexture[ScreenCoord];
 			float CenterDiffuseStdDev = sqrt(max(CenterLightingMoments.y - Pow2(CenterLightingMoments.x), 0.0f));
 			float CenterSpecularStdDev = sqrt(max(CenterLightingMoments.w - Pow2(CenterLightingMoments.z), 0.0f));
 	
-			// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
 			float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
-			float DisocclusionFactor = 0.0f;
-			if (TemporalMaxFramesAccumulated > 1 && ShadingConfidence <= 0.25f && SpatialFilterMaxDisocclusionFrames > 0.0f)
-			{
-				DisocclusionFactor = 1.0f - saturate((NumFramesAccumulated - 1.0f) / (SpatialFilterMaxDisocclusionFrames - 1.0f));
-				CenterDiffuseStdDev = lerp(CenterDiffuseStdDev, 1.0f, DisocclusionFactor);
-			}
+			float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
 
-			float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLighting, DisocclusionFactor);
-			float3 SpecularLightingSum = TonemapLighting(CenterSpecularLighting, DisocclusionFactor);
-			float DiffuseLightingWeightSum = 1.0f;
-			float SpecularLightingWeightSum = 1.0f;
+			// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
+			float DisocclusionFactor = 0.0;
+			if (TemporalMaxFramesAccumulated > 1 && SpatialFilterMaxDisocclusionFrames > 0.0 && ShadingConfidence <= 0.0)
+			{
+				DisocclusionFactor = 1.0 - saturate((NumFramesAccumulated - 1.0) / SpatialFilterMaxDisocclusionFrames);
+			}
 
 			bool bFilterDiffuse = false;
 			bool bFilterSpecular = false;
 
-			// #ml_todo: expose as CVars
-			if (ShadingConfidence <= 0.2f)
-			{
-				// Don't run any filtering if relative error isn't big enough. TSR can clean it up without adding extra blur.
-				bFilterDiffuse = CenterDiffuseStdDev / max(Luminance(CenterDiffuseLighting), 0.1f) > 0.5f;
-				bFilterSpecular = CenterSpecularStdDev / max(Luminance(CenterSpecularLighting), 0.1f) > 0.5f;
-			}
-
-			if (DisocclusionFactor > 0.01f)
+			if (DisocclusionFactor > 0.01)
 			{
 				bFilterDiffuse = true;
+				bFilterSpecular = true;
+			}
+			else if (ShadingConfidence <= 0.0)
+			{
+				// Don't run any filtering if relative error isn't big enough. TSR can clean it up without adding extra blur
+				bFilterDiffuse = CenterDiffuseStdDev / max(Luminance(CenterDiffuseLighting), 0.1) > 0.5;
+				bFilterSpecular = CenterSpecularStdDev / max(Luminance(CenterSpecularLighting), 0.1) > 0.5;
 			}
 
 			if (DebugContext.bIsActive)
@@ -191,12 +180,17 @@ void DenoiserSpatialCS(
 				Print(DebugContext, DisocclusionFactor, FontValue);
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("ShadingConfidence     : "));
-				Print(DebugContext, ShadingConfidence, Select(ShadingConfidence > 0.75f, FontYellow, Select(ShadingConfidence > 0.25f, FontWhite, FontGrey)));
+				Print(DebugContext, ShadingConfidence, Select(ShadingConfidence > 0.0f, FontYellow, Select(ShadingConfidence >= 1.0, FontWhite, FontGrey)));
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("Filter                : "));
 				Print(DebugContext, bFilterDiffuse ? 1u : 0u, FontValue);
 				Print(DebugContext, bFilterSpecular ? 1u : 0u, FontValue);
 			}
+
+			float3 DiffuseLightingSum = TonemapLighting(CenterDiffuseLighting, DisocclusionFactor);
+			float3 SpecularLightingSum = TonemapLighting(CenterSpecularLighting, DisocclusionFactor);
+			float DiffuseLightingWeightSum = 1.0f;
+			float SpecularLightingWeightSum = 1.0f;
 
 			const uint NumSamples = lerp(SpatialFilterNumSamples, 2 * SpatialFilterNumSamples, DisocclusionFactor);
 
@@ -236,7 +230,8 @@ void DenoiserSpatialCS(
 							if (IsLightingValid(NeighborDiffuseLighting))
 							{
 								float LuminanceDelta = abs(Luminance(CenterDiffuseLighting) - Luminance(NeighborDiffuseLighting));
-								float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterDiffuseStdDev, 0.001f)) * saturate(1.0f - DisocclusionFactor));
+								float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterDiffuseStdDev, 0.001)));
+								LuminanceWeight = lerp(LuminanceWeight, 1.0, DisocclusionFactor);
 
 								const float DiffuseNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
 								DiffuseLightingSum += TonemapLighting(NeighborDiffuseLighting, DisocclusionFactor) * DiffuseNeighborWeight;
@@ -252,7 +247,8 @@ void DenoiserSpatialCS(
 							if (IsLightingValid(NeighborSpecularLighting))
 							{
 								float LuminanceDelta = abs(Luminance(CenterSpecularLighting) - Luminance(NeighborSpecularLighting));
-								float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterSpecularStdDev, 0.001f)) * saturate(1.0f - DisocclusionFactor));
+								float LuminanceWeight = exp2(-(LuminanceDelta / max(CenterSpecularStdDev, 0.001)));
+								LuminanceWeight = lerp(LuminanceWeight, 1.0, DisocclusionFactor);
 
 								const float SpecularNeighborWeight = DepthWeight * NormalWeight * LuminanceWeight;
 								SpecularLightingSum += TonemapLighting(NeighborSpecularLighting, DisocclusionFactor) * SpecularNeighborWeight;
