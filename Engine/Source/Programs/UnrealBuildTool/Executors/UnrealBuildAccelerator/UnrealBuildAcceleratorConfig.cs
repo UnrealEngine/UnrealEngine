@@ -325,6 +325,17 @@ namespace UnrealBuildTool
 		public string SharedMemoryTempFile { get; set; } = String.Empty;
 
 		/// <summary>
+		/// With this enabled local machine will start local processes to race remotes when utilization goes under percent number
+		/// So if local machine can run 20 actions and only run 10, that means that it is 50% utilized. If MaxRacingPercent
+		/// is set to 70%, local machine will look at what actions remotes are running and start running them too until it reaches
+		/// 70% utilization
+		/// </summary>
+		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "MaxRacingPercent")]
+		[CommandLine("-UBAMaxRacingPercent")]
+		public int MaxRacingPercent { get; set; } = 0;
+
+
+		/// <summary>
 		/// Max number of cache download tasks that can execute in parallel
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator", Name = "CacheMaxWorkers")]
