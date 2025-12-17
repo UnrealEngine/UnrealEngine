@@ -81,17 +81,17 @@ const FSlateBrush* FFBlueprintEditorSCSEditorUICustomization::GetIconBrush(const
 	return ISCSEditorUICustomization::GetIconBrush(SubobjectData);
 }
 
-TSharedPtr<SWidget> FFBlueprintEditorSCSEditorUICustomization::GetControlsWidget(const FSubobjectData& SubobjectData) const
+TSharedPtr<SWidget> FFBlueprintEditorSCSEditorUICustomization::GetControlsWidget(TSharedRef<SSubobjectEditor>& SubobjectEditor, const FSubobjectData& SubobjectData) const
 {
 	for (const TSharedPtr<ISCSEditorUICustomization>& Customization : Customizations)
 	{
-		if (TSharedPtr<SWidget> ControlsWidget = Customization->GetControlsWidget(SubobjectData))
+		if (TSharedPtr<SWidget> ControlsWidget = Customization->GetControlsWidget(SubobjectEditor, SubobjectData))
 		{
 			return ControlsWidget;
 		}
 	}
 
-	return ISCSEditorUICustomization::GetControlsWidget(SubobjectData);
+	return ISCSEditorUICustomization::GetControlsWidget(SubobjectEditor, SubobjectData);
 }
 
 EChildActorComponentTreeViewVisualizationMode FFBlueprintEditorSCSEditorUICustomization::GetChildActorVisualizationMode() const

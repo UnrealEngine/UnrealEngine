@@ -51,7 +51,23 @@ public:
 	 * Returning nullptr will cause built-in behaviour to be used, indicating that the UICustomization does not customize this
 	 * UI element. To override existing behaviour and actually show nothing, return a single null widget
 	 */
+	UE_DEPRECATED(5.8, "Use GetControlsWidget(TSharedRef<SSubobjectEditor>&, const FSubobjectData&")
 	virtual TSharedPtr<SWidget> GetControlsWidget(const FSubobjectData&) const { return {}; }
+	
+	/** Allows customizer to inject a right-side justified widget on the subobject editor
+	 * Typically these widgets would convey actions that can be taken and may optionally provide
+	 * status information through their visualization.
+	 * As an example, a subobject that is a non-native ActorComponent may provide a button via these widgets
+	 * to open a code editor to the C++ version of that type.
+	 * Returning nullptr will cause built-in behaviour to be used, indicating that the UICustomization does not customize this
+	 * UI element. To override existing behaviour and actually show nothing, return a single null widget
+	 */
+	virtual TSharedPtr<SWidget> GetControlsWidget(TSharedRef<SSubobjectEditor>& SubobjectEditor, const FSubobjectData& Data) const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return GetControlsWidget(Data);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	/**
 	 * When it returns true, overrides the value returned by SSubobjectEditor::GetDesiredVisibility().
