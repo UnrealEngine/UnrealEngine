@@ -35,20 +35,6 @@ struct FNavigationOctreeElement
 	FBoxSphereBounds Bounds;
 	TSharedRef<FNavigationRelevantData, ESPMode::ThreadSafe> Data;
 
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "ID no longer used.")
-	uint32 OwnerUniqueId = INDEX_NONE;
-#endif // WITH_EDITORONLY_DATA
-
-	UE_DEPRECATED(5.5, "Use the constructor taking a FNavigationElement instead.")
-	explicit FNavigationOctreeElement(UObject& SourceObject)
-		: Data(MakeShared<FNavigationRelevantData>(MakeShared<const FNavigationElement>(SourceObject)))
-#if WITH_EDITORONLY_DATA
-		, OwnerUniqueId(SourceObject.GetUniqueID())
-#endif // WITH_EDITORONLY_DATA
-	{
-	}
-
 	explicit FNavigationOctreeElement(const TSharedRef<const FNavigationElement>& SourceObject)
 		: Bounds(SourceObject.Get().GetBounds())
 		, Data(MakeShared<FNavigationRelevantData>(SourceObject))
@@ -98,9 +84,9 @@ struct FNavigationOctreeElement
 	}
 
 	/** 
-	 *	retrieves Modifier, if it doesn't contain any "Meta Navigation Areas". 
-	 *	If it does then retrieves a copy with meta areas substituted with
-	 *	appropriate non-meta areas, depending on NavAgent
+	 *	Retrieves Modifier if it doesn't contain any "Meta Navigation Areas". 
+	 *	If it does, then retrieves a copy with meta areas substituted with
+	 *	appropriate non-meta areas, depending on NavAgent.
 	 */
 	FORCEINLINE FCompositeNavModifier GetModifierForAgent(const FNavAgentProperties* NavAgent = nullptr) const
 	{ 
@@ -125,12 +111,6 @@ struct FNavigationOctreeElement
 	FORCEINLINE void ValidateAndShrink()
 	{
 		Data->ValidateAndShrink();
-	}
-
-	UE_DEPRECATED(5.5, "Use GetSourceElement instead.")
-	FORCEINLINE UObject* GetOwner(bool bEvenIfPendingKill = false) const
-	{
-		return const_cast<UObject*>(Data.Get().SourceElement.Get().GetWeakUObject().Get());
 	}
 
 	const TSharedRef<const FNavigationElement>& GetSourceElement() const
@@ -172,12 +152,6 @@ struct FNavigationOctreeSemantics
 class FNavigationOctree : public TOctree2<FNavigationOctreeElement, FNavigationOctreeSemantics>, public TSharedFromThis<FNavigationOctree, ESPMode::ThreadSafe>
 {
 public:
-	UE_DEPRECATED(5.5, "Use FGeometryExportDelegate.")
-	DECLARE_DELEGATE_TwoParams(FNavRelevantGeometryExportDelegate, INavRelevantInterface&, FNavigationRelevantData&);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FNavRelevantGeometryExportDelegate NavRelevantGeometryExportDelegate;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	DECLARE_DELEGATE_TwoParams(FGeometryExportDelegate, const FNavigationElement&, FNavigationRelevantData&);
     FGeometryExportDelegate GeometryExportDelegate;
 
@@ -221,13 +195,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Add new node and fill it with navigation export data */
 	NAVIGATIONSYSTEM_API void AddNode(const FBox& Bounds, FNavigationOctreeElement& OctreeElement);
-	UE_DEPRECATED(5.5, "Use the overloaded version with only FBox and FNavigationOctreeElement instead.")
-	NAVIGATIONSYSTEM_API void AddNode(UObject* ElementOb, INavRelevantInterface* NavElement, const FBox& Bounds, FNavigationOctreeElement& Data);
 
 	/** Append new data to existing node */
 	NAVIGATIONSYSTEM_API void AppendToNode(const FOctreeElementId2& Id, const TSharedRef<const FNavigationElement>& ElementRef, const FBox& Bounds, FNavigationOctreeElement& Data);
-	UE_DEPRECATED(5.5, "Use the overloaded version with FNavigationElement instead.")
-	NAVIGATIONSYSTEM_API void AppendToNode(const FOctreeElementId2& Id, INavRelevantInterface* NavElement, const FBox& Bounds, FNavigationOctreeElement& Data);
 
 	/** Updates element bounds remove/add operation */
 	NAVIGATIONSYSTEM_API void UpdateNode(const FOctreeElementId2& Id, const FBox& NewBounds);
@@ -250,20 +220,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Lazy data gathering methods
 	NAVIGATIONSYSTEM_API bool IsLazyGathering(const FNavigationElement& NavigationElement) const;
-	UE_DEPRECATED(5.5, "Use the overloaded version with FNavigationElement instead.")
-	NAVIGATIONSYSTEM_API bool IsLazyGathering(const INavRelevantInterface& ChildNavInterface) const;
 
 	NAVIGATIONSYSTEM_API void DemandLazyDataGathering(FNavigationRelevantData& ElementData);
 
 	NAVIGATIONSYSTEM_API void DemandChildLazyDataGathering(FNavigationRelevantData& ElementData, const FNavigationElement& ChildElement) const;
-	UE_DEPRECATED(5.5, "Use the overloaded version with FNavigationElement instead.")
-	NAVIGATIONSYSTEM_API void DemandChildLazyDataGathering(FNavigationRelevantData& ElementData, INavRelevantInterface& ChildNavInterface);
-
-	UE_DEPRECATED(5.5, "This method is no longer used by the navigation system.")
-	FORCEINLINE static uint32 HashObject(const UObject& Object)
-	{
-		return Object.GetUniqueID();
-	}
 
 #if !UE_BUILD_SHIPPING
 	NAVIGATIONSYSTEM_API void SetGatheringNavModifiersTimeLimitWarning(const float Threshold);
@@ -272,14 +232,8 @@ protected:
 	friend struct FNavigationOctreeController;
 	friend struct FNavigationOctreeSemantics;
 
-	UE_DEPRECATED(5.5, "Use the version taking a FNavigationElementHandle instead.")
-	NAVIGATIONSYSTEM_API void SetElementIdImpl(const uint32 OwnerUniqueId, FOctreeElementId2 Id);
 	NAVIGATIONSYSTEM_API void SetElementIdImpl(FNavigationElementHandle ElementHandle, FOctreeElementId2 Id);
 
-#if WITH_EDITORONLY_DATA
-	UE_DEPRECATED(5.5, "Use ElementToOctreeId instead.")
-	TMap<uint32, FOctreeElementId2> ObjectToOctreeId;
-#endif // WITH_EDITORONLY_DATA
 	TMap<FNavigationElementHandle, FOctreeElementId2> ElementToOctreeId;
 	ENavDataGatheringMode DefaultGeometryGatheringMode;
 	uint32 bGatherGeometry : 1;

@@ -3324,25 +3324,6 @@ bool UNavigationSystemV1::ShouldCreateNavigationSystemInstance(const UWorld* Wor
 		&& (ShouldAllowClientSideNavigation() || (World->GetNetMode() != NM_Client));
 }
 
-// Deprecated
-UNavigationSystemV1* UNavigationSystemV1::CreateNavigationSystem(UWorld* WorldOwner)
-{
-	UNavigationSystemV1* NavSys = nullptr;
-
-	// create navigation system for editor and server targets, but remove it from game clients
-	if (GetDefault<UNavigationSystemV1>()->ShouldCreateNavigationSystemInstance(WorldOwner))
-	{
-		AWorldSettings* WorldSettings = WorldOwner->GetWorldSettings();
-		if (WorldSettings == nullptr || WorldSettings->IsNavigationSystemEnabled())
-		{
-			NavSys = NewObject<UNavigationSystemV1>(WorldOwner, GEngine->NavigationSystemClass);
-			WorldOwner->SetNavigationSystem(NavSys);
-		}
-	}
-
-	return NavSys;
-}
-
 void UNavigationSystemV1::InitializeForWorld(UWorld& World, FNavigationSystemRunMode Mode)
 {
 	OnWorldInitDone(Mode);
@@ -3488,24 +3469,6 @@ void UNavigationSystemV1::UnregisterComponentToNavOctree(UActorComponent* Comp)
 	}
 }
 
-// Deprecated
-void UNavigationSystemV1::AddDirtyArea(const FBox& NewArea, int32 Flags, const FName& DebugReason)
-{
-	DefaultDirtyAreasController.AddArea(NewArea, static_cast<ENavigationDirtyFlag>(Flags), /*ElementProvideFunc*/ nullptr, /*DirtyElement*/nullptr, DebugReason);
-}
-
-// Deprecated
-void UNavigationSystemV1::AddDirtyArea(const FBox& NewArea, int32 Flags, const TFunction<UObject*()>&, const FName& DebugReason /*= NAME_None*/)
-{
-	DefaultDirtyAreasController.AddArea(NewArea, static_cast<ENavigationDirtyFlag>(Flags), /*ElementProvideFunc*/ nullptr, /*DirtyElement*/nullptr, DebugReason);
-}
-
-// Deprecated
-void UNavigationSystemV1::AddDirtyAreas(const TArray<FBox>& NewAreas, int32 Flags, const FName& DebugReason /*= NAME_None*/)
-{ 
-	AddDirtyAreas(NewAreas, static_cast<ENavigationDirtyFlag>(Flags), DebugReason);
-}
-
 void UNavigationSystemV1::AddDirtyArea(const FBox& NewArea, const ENavigationDirtyFlag Flags, const FName& DebugReason /*= NAME_None*/)
 {
 	DefaultDirtyAreasController.AddArea(NewArea, Flags, nullptr, nullptr, DebugReason);
@@ -3544,14 +3507,6 @@ FSetElementId UNavigationSystemV1::RegisterNavigationElementWithNavOctree(const 
 	return FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).RegisterElementWithNavOctree(Element, UpdateFlags);
 }
 
-// Deprecated
-FSetElementId UNavigationSystemV1::RegisterNavOctreeElement(UObject* ElementOwner, INavRelevantInterface* ElementInterface, int32 UpdateFlags)
-{
-	return (ElementOwner && ElementInterface) 
-		? FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).RegisterElementWithNavOctree(FNavigationElement::CreateFromNavRelevantInterface(*ElementInterface), UpdateFlags)
-		: FSetElementId();
-}
-
 void UNavigationSystemV1::AddElementToNavOctree(const FNavigationDirtyElement& DirtyElement)
 {
 	FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).AddElementToNavOctree(DirtyElement);
@@ -3562,39 +3517,9 @@ bool UNavigationSystemV1::GetNavOctreeElementData(const FNavigationElementHandle
 	return DefaultOctreeController.GetNavOctreeElementData(Element, OutDirtyFlags, OutDirtyBounds);
 }
 
-// Deprecated
-bool UNavigationSystemV1::GetNavOctreeElementData(const UObject& NodeOwner, int32& DirtyFlags, FBox& DirtyBounds)
-{
-	ENavigationDirtyFlag TmpDirtyFlags = ENavigationDirtyFlag::None;
-	const bool bSuccess = GetNavOctreeElementData(FNavigationElementHandle(&NodeOwner), TmpDirtyFlags, DirtyBounds);
-	DirtyFlags = static_cast<int32>(TmpDirtyFlags);
-	return bSuccess;
-}
-
-// Deprecated
-void UNavigationSystemV1::UnregisterNavOctreeElement(UObject* ElementOwner, INavRelevantInterface* ElementInterface, int32 UpdateFlags)
-{
-	if (ElementOwner && ElementInterface)
-	{
-		UnregisterNavRelevantObjectInternal(*ElementOwner);
-	}
-}
-
 void UNavigationSystemV1::UnregisterNavigationElementWithOctree(const TSharedRef<const FNavigationElement>& Element, const int32 UpdateFlags)
 {
 	FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).UnregisterElementWithNavOctree(Element, UpdateFlags);
-}
-
-// Deprecated
-void UNavigationSystemV1::RemoveObjectsNavOctreeId(const UObject& Object)
-{
-	// doing nothing since we don't want external calls to remove a mapping without properly update the nodes
-}
-
-// Deprecated
-void UNavigationSystemV1::RemoveNavOctreeElementId(const FOctreeElementId2& ElementId, const int32 UpdateFlags)
-{
-	RemoveFromNavOctree(ElementId, UpdateFlags);
 }
 
 void UNavigationSystemV1::RemoveFromNavOctree(const FOctreeElementId2& ElementId, const int32 UpdateFlags)
@@ -3605,18 +3530,6 @@ void UNavigationSystemV1::RemoveFromNavOctree(const FOctreeElementId2& ElementId
 void UNavigationSystemV1::DemandLazyDataGathering(FNavigationRelevantData& ElementData)
 {
 	FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).DemandLazyDataGathering(ElementData);
-}
-
-// Deprecated
-const FNavigationRelevantData* UNavigationSystemV1::GetDataForObject(const UObject& Object) const
-{
-	return GetDataForElement(FNavigationElementHandle(&Object));
-}
-
-// Deprecated
-FNavigationRelevantData* UNavigationSystemV1::GetMutableDataForObject(const UObject& Object)
-{
-	return GetMutableDataForElement(FNavigationElementHandle(&Object));
 }
 
 const FNavigationRelevantData* UNavigationSystemV1::GetDataForElement(const FNavigationElementHandle Element) const
@@ -3996,26 +3909,6 @@ void UNavigationSystemV1::ClearNavOctreeAll(AActor* Actor)
 	}
 }
 
-// Deprecated
-void UNavigationSystemV1::UpdateNavOctreeElement(UObject* ElementOwner, INavRelevantInterface* ElementInterface, int32 UpdateFlags)
-{
-	if (IsNavigationSystemStatic())
-	{
-		return;
-	}
-
-	if (ElementOwner && ElementInterface)
-	{
-		if (const FNavigationElementHandle Handle = GetNavigationElementHandleForUObject(ElementOwner))
-		{
-			FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).UpdateNavOctreeElement(
-				Handle,
-				FNavigationElement::CreateFromNavRelevantInterface(*ElementInterface),
-				UpdateFlags);
-		}
-	}
-}
-
 void UNavigationSystemV1::UpdateNavOctreeElement(const FNavigationElementHandle Handle, const TSharedRef<const FNavigationElement>& Element, const int32 UpdateFlags)
 {
 	if (IsNavigationSystemStatic())
@@ -4024,34 +3917,6 @@ void UNavigationSystemV1::UpdateNavOctreeElement(const FNavigationElementHandle 
 	}
 
 	FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).UpdateNavOctreeElement(Handle, Element, UpdateFlags);
-}
-
-// Deprecated
-void UNavigationSystemV1::UpdateNavOctreeParentChain(UObject* ElementOwner, bool bSkipElementOwnerUpdate)
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (ElementOwner)
-	{
-		FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).UpdateNavOctreeParentChain(*ElementOwner, bSkipElementOwnerUpdate);
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-// Deprecated
-bool UNavigationSystemV1::UpdateNavOctreeElementBounds(UObject& Object, const FBox& NewBounds, TConstArrayView<FBox> DirtyAreas)
-{
-	if (Repository == nullptr)
-	{
-		return false;
-	}
-
-	const FNavigationElementHandle Handle = Repository->GetNavigationElementHandleForUObject(&Object);
-	if (Handle.IsValid())
-	{
-		return UpdateNavOctreeElementBounds(Handle, NewBounds, DirtyAreas);
-	}
-
-	return false;
 }
 
 bool UNavigationSystemV1::UpdateNavOctreeElementBounds(const FNavigationElementHandle Handle, const FBox& NewBounds, const TConstArrayView<FBox> DirtyAreas)
@@ -4067,22 +3932,6 @@ bool UNavigationSystemV1::UpdateNavOctreeElementBounds(const FNavigationElementH
 	}
 
 	return FNavigationDataHandler(DefaultOctreeController, DefaultDirtyAreasController).UpdateNavOctreeElementBounds(Handle, NewBounds, DirtyAreas);
-}
-
-// Deprecated
-bool UNavigationSystemV1::ReplaceAreaInOctreeData(const UObject& Object, TSubclassOf<UNavArea> OldArea, TSubclassOf<UNavArea> NewArea, bool bReplaceChildClasses)
-{
-	if (Repository == nullptr)
-	{
-		return false;
-	}
-
-	if (const FNavigationElementHandle Handle = Repository->GetNavigationElementHandleForUObject(&Object))
-	{
-		return ReplaceAreaInOctreeData(Handle, OldArea, NewArea, bReplaceChildClasses);
-	}
-
-	return false;
 }
 
 bool UNavigationSystemV1::ReplaceAreaInOctreeData(const FNavigationElementHandle Handle, const TSubclassOf<UNavArea> OldArea, const TSubclassOf<UNavArea> NewArea, const bool bReplaceChildClasses)
@@ -6456,30 +6305,5 @@ void UNavigationSystemModuleConfig::PostEditChangeProperty(FPropertyChangedEvent
 	}
 }
 #endif // WITH_EDITOR
-
-//----------------------------------------------------------------------//
-// Deprecated methods
-//----------------------------------------------------------------------//
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// Deprecated
-uint32 UNavigationSystemV1::HashObject(const UObject& Object)
-{
-	return FNavigationOctree::HashObject(Object);
-}
-
-// Deprecated
-const FOctreeElementId2* UNavigationSystemV1::GetObjectsNavOctreeId(const UObject& Object) const
-{
-	return GetNavOctreeIdForElement(FNavigationElementHandle(&Object));
-}
-
-// Deprecated
-bool UNavigationSystemV1::HasPendingObjectNavOctreeId(UObject* Object) const
-{
-	return HasPendingUpdateForElement(FNavigationElementHandle(Object));
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

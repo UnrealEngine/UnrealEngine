@@ -122,13 +122,6 @@ void FNavigationOctree::DemandLazyDataGathering(FNavigationRelevantData& Element
 	INC_MEMORY_STAT_BY(STAT_Navigation_CollisionTreeMemory, ElementMemoryChange);
 }
 
-// Deprecated
-void FNavigationOctree::DemandChildLazyDataGathering(FNavigationRelevantData& ElementData, INavRelevantInterface& ChildNavInterface)
-{
-	const TSharedRef<const FNavigationElement> TmpElement = FNavigationElement::CreateFromNavRelevantInterface(ChildNavInterface);
-	DemandChildLazyDataGathering(ElementData, TmpElement.Get());
-}
-
 void FNavigationOctree::DemandChildLazyDataGathering(FNavigationRelevantData& ElementData, const FNavigationElement& ChildElement) const
 {
 	LLM_SCOPE_BYTAG(NavigationOctree);
@@ -149,13 +142,6 @@ void FNavigationOctree::SetGatheringNavModifiersTimeLimitWarning(const float Thr
 }
 #endif // !UE_BUILD_SHIPPING
 
-// Deprecated
-bool FNavigationOctree::IsLazyGathering(const INavRelevantInterface& ChildNavInterface) const
-{
-	const TSharedRef<const FNavigationElement> TmpElement = FNavigationElement::CreateFromNavRelevantInterface(ChildNavInterface);
-	return IsLazyGathering(TmpElement.Get());
-}
-
 bool FNavigationOctree::IsLazyGathering(const FNavigationElement& NavigationElement) const
 {
 	const ENavDataGatheringMode GatheringMode = NavigationElement.GetGeometryGatheringMode();
@@ -163,15 +149,6 @@ bool FNavigationOctree::IsLazyGathering(const FNavigationElement& NavigationElem
 		|| GatheringMode == ENavDataGatheringMode::Instant);
 
 	return !bDoInstantGathering;
-}
-
-// Deprecated
-void FNavigationOctree::AddNode(UObject* ElementOb, INavRelevantInterface* NavElement, const FBox& Bounds, FNavigationOctreeElement& Element)
-{
-	if (NavElement)
-	{
-		AddNode(Bounds, Element);
-	}
 }
 
 void FNavigationOctree::AddNode(const FBox& Bounds, FNavigationOctreeElement& OctreeElement)
@@ -276,15 +253,6 @@ void FNavigationOctree::AddNode(const FBox& Bounds, FNavigationOctreeElement& Oc
 	INC_MEMORY_STAT_BY(STAT_Navigation_CollisionTreeMemory, ElementMemory);
 
 	AddElement(OctreeElement);
-}
-
-// Deprecated
-void FNavigationOctree::AppendToNode(const FOctreeElementId2& Id, INavRelevantInterface* NavElement, const FBox& Bounds, FNavigationOctreeElement& Element)
-{
-	if (NavElement)
-	{
-		AppendToNode(Id, FNavigationElement::CreateFromNavRelevantInterface(*NavElement), Bounds, Element);
-	}
 }
 
 void FNavigationOctree::AppendToNode(const FOctreeElementId2& Id, const TSharedRef<const FNavigationElement>& ElementRef, const FBox& Bounds, FNavigationOctreeElement& Element)

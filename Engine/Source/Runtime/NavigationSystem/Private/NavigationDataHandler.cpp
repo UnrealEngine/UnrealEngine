@@ -41,12 +41,6 @@ void FNavigationDataHandler::ConstructNavOctree(const FVector& Origin, const dou
 #endif // !UE_BUILD_SHIPPING
 }
 
-// Deprecated
-void FNavigationDataHandler::RemoveNavOctreeElementId(const FOctreeElementId2& ElementId, const int32 UpdateFlags)
-{
-	RemoveFromNavOctree(ElementId, UpdateFlags);
-}
-
 void FNavigationDataHandler::RemoveFromNavOctree(const FOctreeElementId2& ElementId, const int32 UpdateFlags)
 {
 	if (ensure(OctreeController.IsValidElement(ElementId)))
@@ -69,13 +63,6 @@ void FNavigationDataHandler::RemoveFromNavOctree(const FOctreeElementId2& Elemen
 
 		OctreeController.RemoveNode(ElementId, ElementData.Data.Get().SourceElement.Get().GetHandle());
 	}
-}
-
-// Deprecated
-FSetElementId FNavigationDataHandler::RegisterNavOctreeElement(UObject& ElementOwner, INavRelevantInterface& ElementInterface, int32 UpdateFlags)
-{
-	check(false);
-	return RegisterElementWithNavOctree(FNavigationElement::CreateFromNavRelevantInterface(ElementInterface), UpdateFlags);
 }
 
 FSetElementId FNavigationDataHandler::RegisterElementWithNavOctree(const TSharedRef<const FNavigationElement>& ElementRef, const int32 UpdateFlags)
@@ -245,12 +232,6 @@ void FNavigationDataHandler::AddElementToNavOctree(const FNavigationDirtyElement
 	}
 }
 
-// Deprecated
-bool FNavigationDataHandler::UnregisterNavOctreeElement(UObject& ElementOwner, INavRelevantInterface& ElementInterface, int32 UpdateFlags)
-{
-	return UnregisterElementWithNavOctree(FNavigationElement::CreateFromNavRelevantInterface(ElementInterface), UpdateFlags);
-}
-
 bool FNavigationDataHandler::UnregisterElementWithNavOctree(const TSharedRef<const FNavigationElement>& ElementRef, const int32 UpdateFlags)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Navigation_UnregisterNavOctreeElement);
@@ -320,12 +301,6 @@ bool FNavigationDataHandler::UnregisterElementWithNavOctree(const TSharedRef<con
 	return bUnregistered;
 }
 
-// Deprecated
-void FNavigationDataHandler::UpdateNavOctreeElement(UObject& ElementOwner, INavRelevantInterface& ElementInterface, int32 UpdateFlags)
-{
-	UpdateNavOctreeElement(FNavigationElementHandle(&ElementOwner), FNavigationElement::CreateFromNavRelevantInterface(ElementInterface), UpdateFlags);
-}
-
 void FNavigationDataHandler::UpdateNavOctreeElement(FNavigationElementHandle ElementHandle, const TSharedRef<const FNavigationElement>& UpdatedElement, int32 UpdateFlags)
 {
 	INC_DWORD_STAT(STAT_Navigation_UpdateNavOctree);
@@ -385,15 +360,6 @@ void FNavigationDataHandler::UpdateNavOctreeElement(FNavigationElementHandle Ele
 	UpdateNavOctreeParentChain(UpdatedElement, /*bSkipElementOwnerUpdate=*/ true);
 }
 
-// Deprecated
-void FNavigationDataHandler::UpdateNavOctreeParentChain(UObject& ElementOwner, bool bSkipElementOwnerUpdate)
-{
-	if (const INavRelevantInterface* NavRelevantInterface = Cast<INavRelevantInterface>(&ElementOwner))
-	{
-		UpdateNavOctreeParentChain(FNavigationElement::CreateFromNavRelevantInterface(*NavRelevantInterface), bSkipElementOwnerUpdate);
-	}
-}
-
 void FNavigationDataHandler::UpdateNavOctreeParentChain(const TSharedRef<const FNavigationElement>& Element, const bool bSkipElementOwnerUpdate)
 {
 	constexpr int32 UpdateFlags = FNavigationOctreeController::OctreeUpdate_ParentChain | FNavigationOctreeController::OctreeUpdate_Refresh;
@@ -444,12 +410,6 @@ void FNavigationDataHandler::UpdateNavOctreeParentChain(const TSharedRef<const F
 			RegisterElementWithNavOctree(ChildNode, UpdateFlags);
 		}
 	}
-}
-
-// Deprecated
-bool FNavigationDataHandler::UpdateNavOctreeElementBounds(UObject& ElementOwner, const FBox& NewBounds, const TConstArrayView<FBox> DirtyAreas)
-{
-	return UpdateNavOctreeElementBounds(FNavigationElementHandle(&ElementOwner), NewBounds, DirtyAreas);
 }
 
 bool FNavigationDataHandler::UpdateNavOctreeElementBounds(const FNavigationElementHandle ElementHandle, const FBox& NewBounds, const TConstArrayView<FBox> DirtyAreas)
@@ -513,12 +473,6 @@ void FNavigationDataHandler::FindElementsInNavOctree(const FBox& QueryBox, const
 			Elements.Add(Element);
 		}
 	});
-}
-
-// Deprecated
-bool FNavigationDataHandler::ReplaceAreaInOctreeData(const UObject& Object, TSubclassOf<UNavArea> OldArea, TSubclassOf<UNavArea> NewArea, bool bReplaceChildClasses)
-{
-	return ReplaceAreaInOctreeData(FNavigationElementHandle(&Object), OldArea, NewArea, bReplaceChildClasses);
 }
 
 bool FNavigationDataHandler::ReplaceAreaInOctreeData(
