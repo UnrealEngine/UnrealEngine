@@ -103,7 +103,9 @@ private:
 	// If the the exposed TickMontagesBeforeEventName does not provide an override, it will fall back to DefaultTickDependencyEventName
 	UPROPERTY(Transient)
 	FName TickDependencyEventName = NAME_None;
-
+	
+	bool bHasTickDependencyRegistered = false;
+	
 	// The event name to fall back to for the module event tick function that the montage tick function will be enqueued as prerequisite for
 	static inline const FLazyName DefaultTickDependencyEventName = FLazyName("PrePhysics");
 

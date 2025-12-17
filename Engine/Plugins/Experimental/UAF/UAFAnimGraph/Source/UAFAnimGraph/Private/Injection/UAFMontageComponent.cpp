@@ -91,20 +91,20 @@ FName FUAFUpdateMontageTickFunction::DiagnosticContext(bool bDetailed)
 
 FUAFMontageComponent::~FUAFMontageComponent()
 {
-	// This component should only ever get destroyed from the game thread
-	// If this changes in the future we will need to revisit how to safely remove the tick prerequisite
-	check(IsInGameThread());
-
-	if (FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr())
+	if (bHasTickDependencyRegistered && IsInGameThread())
 	{
-		if (UAnimNextComponent* UAFComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject()))
+		if (FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr())
 		{
-			for (UE::UAF::FModuleEventTickFunction& TickFunction : ModuleInstance->GetTickFunctions())
+			if (UAnimNextComponent* UAFComponent = Cast<UAnimNextComponent>(ModuleInstance->GetObject()))
 			{
-				if (TickFunction.Event.GetEventName() == TickDependencyEventName)
+				for (UE::UAF::FModuleEventTickFunction& TickFunction : ModuleInstance->GetTickFunctions())
 				{
-					TickFunction.RemovePrerequisite(UAFComponent, MontageTickFunction);
-					break;
+					if (TickFunction.Event.GetEventName() == TickDependencyEventName)
+					{
+						TickFunction.RemovePrerequisite(UAFComponent, MontageTickFunction);
+						bHasTickDependencyRegistered = false;
+						break;
+					}
 				}
 			}
 		}
@@ -212,6 +212,7 @@ void FUAFMontageComponent::OnBindToInstance()
 				MontageComponent->MontageTickFunction.RegisterTickFunction(Level);
 
 				ModuleEventTickFunction->AddPrerequisite(UAFComponent, MontageComponent->MontageTickFunction);
+				MontageComponent->bHasTickDependencyRegistered = true;
 			}
 			else
 			{
