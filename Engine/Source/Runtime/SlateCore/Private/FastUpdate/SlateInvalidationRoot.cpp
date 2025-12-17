@@ -219,6 +219,7 @@ FSlateInvalidationRoot::FSlateInvalidationRoot()
 	, bProcessingPostUpdate(false)
 	, bBuildingWidgetList(false)
 	, bProcessingChildOrderInvalidation(false)
+	, bDeferInvalidateAllWidgetsAndClearResources(TOptional<bool>{})
 #if WITH_SLATE_DEBUGGING
 	, LastPaintType(ESlateInvalidationPaintType::None)
 	, PerformanceStat()
@@ -1367,7 +1368,13 @@ bool FSlateInvalidationRoot::ProcessInvalidation()
 
 		bWidgetsNeedRepaint = ProcessPostUpdate();
 	}
-	
+
+	if (bDeferInvalidateAllWidgetsAndClearResources.IsSet())
+	{
+		HandleInvalidateAllWidgets(bDeferInvalidateAllWidgetsAndClearResources.GetValue());
+		bDeferInvalidateAllWidgetsAndClearResources = {};
+	}
+
 	if (bNeedsSlowPath)
 	{
 		WidgetsNeedingPreUpdate->Reset(true);
@@ -1438,8 +1445,15 @@ void FSlateInvalidationRoot::SetNeedsSlowPath(bool InNeedsSlowPath)
 
 void FSlateInvalidationRoot::HandleInvalidateAllWidgets(bool bClearResourcesImmediately)
 {
-	Advanced_ResetInvalidation(bClearResourcesImmediately);
-	OnRootInvalidated();
+	if (bProcessingPreUpdate | bProcessingAttributeUpdate | bProcessingPrepassUpdate | bProcessingPostUpdate)
+	{
+		bDeferInvalidateAllWidgetsAndClearResources = bClearResourcesImmediately;
+	}
+	else
+	{
+		Advanced_ResetInvalidation(bClearResourcesImmediately);
+		OnRootInvalidated();
+	}
 }
 
 void FSlateInvalidationRoot::Advanced_ResetInvalidation(bool bClearResourcesImmediately)

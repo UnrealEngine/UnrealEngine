@@ -228,6 +228,12 @@ private:
 	bool bBuildingWidgetList;
 	bool bProcessingChildOrderInvalidation;
 
+	/**
+	 * If set, HandleInvalidateAllWidgets will be called at the end of ProcessInvalidation when it is safe to do so.
+	 * The value of this variable will be passed as the `bClearResourcesImmediately` parameter for HandleInvalidateAllWidgets
+	 */
+	TOptional<bool> bDeferInvalidateAllWidgetsAndClearResources;
+
 #if WITH_SLATE_DEBUGGING
 	ESlateInvalidationPaintType LastPaintType;
 	FPerformanceStat PerformanceStat;
