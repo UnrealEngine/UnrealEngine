@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "Columns/SandboxColumns.h"
+
+#include "Features/Browser/ViewModels/List/SandboxColumns.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"

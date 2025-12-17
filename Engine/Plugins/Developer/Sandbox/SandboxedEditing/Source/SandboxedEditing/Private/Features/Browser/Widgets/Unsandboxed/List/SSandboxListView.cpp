@@ -2,6 +2,7 @@
 
 #include "SSandboxListView.h"
 
+#include "Features/Browser/ViewModels/List/ISandboxColumnWidgetFactory.h"
 #include "Features/Browser/ViewModels/List/SandboxListItem.h"
 #include "Features/Browser/ViewModels/List/SandboxListViewModel.h"
 #include "Features/Browser/ViewModels/SandboxControlsViewModel.h"
@@ -9,7 +10,6 @@
 #include "SSandboxListRow.h"
 #include "SandboxedEditingStyle.h"
 #include "Utils/BreakBehavior.h"
-#include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 
 #define LOCTEXT_NAMESPACE "SSandboxListView"
@@ -78,7 +78,7 @@ TSharedRef<SHeaderRow> SSandboxListView::MakeHeaderRow()
 		
 	for (FName ColumnId : ListViewModel->GetDisplayedColumns())
 	{
-		if (const TSharedRef<ISandboxWidgetFactory>* Factory = ColumnFactoryMap.Find(ColumnId))
+		if (const TSharedRef<ISandboxColumnWidgetFactory>* Factory = ColumnFactoryMap.Find(ColumnId))
 		{
 			HeaderRow->AddColumn(Factory->Get().MakeColumnArguments());
 		}

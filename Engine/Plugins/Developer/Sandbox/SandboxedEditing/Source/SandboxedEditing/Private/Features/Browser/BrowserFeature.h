@@ -43,8 +43,8 @@ private:
 	/** The shared sandbox model. */
 	const TSharedRef<FSandboxSystemModel> SandboxModel;
 	
-	/** The columns used by the browser widget. */
-	const TMap<FName, FSandboxColumnInfo> BrowserColumns;
+	/** The columns that are displayed in the browser. */
+	const FSandboxColumnRegistry SandboxColumns;
 	/** Holds all view models relevant for the browser. */
 	const FBrowserViewModels ViewModels;
 	

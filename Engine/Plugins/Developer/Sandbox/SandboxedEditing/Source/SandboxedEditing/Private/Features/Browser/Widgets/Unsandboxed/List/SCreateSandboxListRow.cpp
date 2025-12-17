@@ -2,7 +2,7 @@
 
 #include "SCreateSandboxListRow.h"
 
-#include "Columns/SandboxColumns.h"
+#include "Features/Browser/ViewModels/List/SandboxColumns.h"
 #include "Features/Browser/ViewModels/SandboxCreationWorkflow.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Utils/WidgetUtils.h"

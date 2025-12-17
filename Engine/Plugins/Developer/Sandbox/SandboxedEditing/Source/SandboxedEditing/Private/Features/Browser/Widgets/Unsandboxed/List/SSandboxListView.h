@@ -3,8 +3,8 @@
 #pragma once
 
 #include "DummySandboxItem.h"
+#include "Features/Browser/ViewModels/List/SandboxColumns.h"
 #include "Features/Browser/ViewModels/SandboxCreationWorkflow.h"
-#include "Columns/SandboxColumns.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 

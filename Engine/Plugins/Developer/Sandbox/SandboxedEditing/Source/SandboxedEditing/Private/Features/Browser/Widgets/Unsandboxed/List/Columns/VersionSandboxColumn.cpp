@@ -2,6 +2,7 @@
 
 #include "VersionSandboxColumn.h"
 
+#include "Features/Browser/ViewModels/List/SandboxColumns.h"
 #include "Features/Browser/ViewModels/List/SandboxListItem.h"
 #include "Framework/Models/SandboxInfo.h"
 #include "SandboxedEditingStyle.h"
@@ -20,7 +21,7 @@ static FText FormatVersion(const FSandboxInfo& InRowData)
 	return FText::AsCultureInvariant(InRowData.EngineVersion.ToString());
 }
 }
-void FVersionSandboxColumn::PopulateSearchTerms(const TSharedRef<FSandboxListItem>& InRowData, TArray<FString>& OutSearchTerms) const
+void FVersionSandboxColumn::PopulateSearchTerms(const TSharedPtr<FSandboxListItem>& InRowData, TArray<FString>& OutSearchTerms) const
 {
 	OutSearchTerms.Add(
 		VersionDetail::FormatVersion(InRowData->SandboxInfo).ToString()
@@ -36,7 +37,7 @@ SHeaderRow::FColumn::FArguments FVersionSandboxColumn::MakeColumnArguments()
 		.ToolTipText(LOCTEXT("Version.Description", "The engine version this sandbox had when it was created."));
 }
 
-TSharedRef<SWidget> FVersionSandboxColumn::MakeColumnWidget(const FMakeColumnWidgetArgs& InArgs)
+TSharedRef<SWidget> FVersionSandboxColumn::MakeColumnWidget(const FMakeSandboxColumnWidgetArgs& InArgs)
 {
 	return SNew(SBox)
 		.VAlign(VAlign_Center)

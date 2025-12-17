@@ -3,8 +3,6 @@
 #pragma once
 
 #include "Containers/Array.h"
-#include "Features/Browser/ViewModels/Columns/IColumnBehavior.h"
-#include "Features/Browser/Widgets/Unsandboxed/List/Columns/SandboxColumns.h"
 #include "Framework/Models/SandboxSystemModel.h"
 #include "Templates/UnrealTemplate.h"
 #include "Widgets/Views/SHeaderRow.h"
@@ -13,6 +11,7 @@ namespace UE::SandboxedEditing
 {
 class FFilterSandboxViewModel;
 class FSandboxListItem;
+class ISandboxColumnBehavior;
 
 /** Decides what is displayed in SSandboxListView. */
 class FSandboxListViewModel : public FNoncopyable

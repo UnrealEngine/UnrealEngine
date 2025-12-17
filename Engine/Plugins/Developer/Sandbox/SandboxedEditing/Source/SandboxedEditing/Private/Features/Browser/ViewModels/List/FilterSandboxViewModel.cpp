@@ -2,7 +2,7 @@
 
 #include "FilterSandboxViewModel.h"
 
-#include "Framework/Models/SandboxInfo.h"
+#include "ISandboxColumnBehavior.h"
 
 namespace UE::SandboxedEditing
 {

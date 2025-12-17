@@ -2,6 +2,7 @@
 
 #include "SSandboxListRow.h"
 
+#include "Features/Browser/ViewModels/List/ISandboxColumnWidgetFactory.h"
 #include "Features/Browser/ViewModels/List/SandboxListItem.h"
 
 namespace UE::SandboxedEditing
@@ -22,10 +23,10 @@ void SSandboxListRow::Construct(const FArguments& InArgs, const TSharedRef<FSand
 
 TSharedRef<SWidget> SSandboxListRow::GenerateWidgetForColumn(const FName& InColumnName)
 {
-	if (TSharedRef<ISandboxWidgetFactory>* Factory = ColumnFactoryMap.Find(InColumnName))
+	if (TSharedRef<ISandboxColumnWidgetFactory>* Factory = ColumnFactoryMap.Find(InColumnName))
 	{
 		return Factory->Get().MakeColumnWidget(
-			ISandboxWidgetFactory::FMakeColumnWidgetArgs(
+			FMakeSandboxColumnWidgetArgs(
 				Item.ToSharedRef(), HighlightTextAttr,
 				FIsSelected::CreateLambda([this]{ return IsSelectedAttr.Get(); })
 			)

@@ -9,12 +9,13 @@
 
 namespace UE::SandboxedEditing
 {
+class FSandboxListItem;
+
 /** Args for making a column widget in a row. */
-template<typename TRowData>
-struct TMakeColumnWidgetArgs
+struct FMakeSandboxColumnWidgetArgs
 {
 	/** The row data for this column widget */
-	const TRowData& RowData;
+	TSharedPtr<FSandboxListItem> RowData;
 		
 	/** Text that is being searched */
 	TAttribute<FText> HighlightText;
@@ -22,27 +23,24 @@ struct TMakeColumnWidgetArgs
 	/** Whether the row is currently selected in the SListView. Required for some widgets, e.g. SInlineEditableTextBlock. */
 	FIsSelected IsSelectedDelegate;
 
-	explicit TMakeColumnWidgetArgs(const TRowData& InRowData, TAttribute<FText> InHighlightText, FIsSelected InIsSelectedDelegate)
-		: RowData(InRowData)
+	explicit FMakeSandboxColumnWidgetArgs(TSharedPtr<FSandboxListItem> InRowData, TAttribute<FText> InHighlightText, FIsSelected InIsSelectedDelegate)
+		: RowData(MoveTemp(InRowData))
 		, HighlightText(MoveTemp(InHighlightText))
 		, IsSelectedDelegate(MoveTemp(InIsSelectedDelegate))
 	{}
 };
 
 /** Interface for creating Slate widgets for a column. */
-template<typename TRowData, typename TMakeColumnArgs = TMakeColumnWidgetArgs<TRowData>>
-class IColumnWidgetFactory
+class ISandboxColumnWidgetFactory
 {
 public:
-	
-	using FMakeColumnWidgetArgs = TMakeColumnArgs;
 	
 	/** @return Info required to construct the column. */
 	virtual SHeaderRow::FColumn::FArguments MakeColumnArguments() = 0;
 	
 	/** @return Widget that should be put into the row for this column */
-	virtual TSharedRef<SWidget> MakeColumnWidget(const FMakeColumnWidgetArgs& InArgs) = 0;
+	virtual TSharedRef<SWidget> MakeColumnWidget(const FMakeSandboxColumnWidgetArgs& InArgs) = 0;
 
-	virtual ~IColumnWidgetFactory() = default;
+	virtual ~ISandboxColumnWidgetFactory() = default;
 };
 }

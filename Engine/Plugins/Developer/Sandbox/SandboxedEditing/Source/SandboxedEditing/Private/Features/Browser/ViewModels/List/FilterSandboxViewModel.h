@@ -2,13 +2,14 @@
 
 #pragma once
 
-#include "Features/Browser/Widgets/Unsandboxed/List/Columns/SandboxColumns.h"
+#include "SandboxListItem.h"
 #include "Misc/Attribute.h"
 #include "Misc/TextFilter.h"
 #include "Templates/UnrealTemplate.h"
 
 namespace UE::SandboxedEditing
 {
+class ISandboxColumnBehavior;
 struct FSandboxInfo;
 
 /** Knows of all filters for filtering sandbox items. */

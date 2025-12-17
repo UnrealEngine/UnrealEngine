@@ -9,6 +9,7 @@
 #include "List/SandboxListViewModel.h"
 #include "SandboxControlsViewModel.h"
 #include "SandboxMetaDataViewModel.h"
+#include "List/SandboxColumnRegistry.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::FileSandboxUI
@@ -18,12 +19,11 @@ class IExternalSandboxActiveViewModel;
 
 namespace UE::SandboxedEditing
 {
+class ISandboxColumnBehavior;
+
 /** Holds all view models used by the root UI. Make sharing view models easier. */
 struct FBrowserViewModels
 {
-	/** The columns used by the browser widget. */
-	const TMap<FName, TArray<FSandboxColumnInfo>> BrowserColumns;
-	
 	/** Knows how to filter sandbox items. */
 	const TSharedRef<FFilterSandboxViewModel> FilterSandboxViewModel;
 	/** Knows about the items that are displayed in the browser. */
@@ -44,17 +44,12 @@ struct FBrowserViewModels
 	const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel> ExternalSandboxViewModel;
 	
 	explicit FBrowserViewModels(
-		TMap<FName, TSharedRef<ISandboxColumnBehavior>> InColumns, 
+		const FSandboxColumnRegistry& InSandboxColumns, 
 		const TSharedRef<FSandboxSystemModel>& InModel,
 		const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel
 		)
-		: FilterSandboxViewModel(MakeShared<FFilterSandboxViewModel>([&InColumns]
-			{
-				TArray<TSharedRef<ISandboxColumnBehavior>> Columns;
-				InColumns.GenerateValueArray(Columns);
-				return Columns;
-			}()))
-		, ListViewModel(MakeShared<FSandboxListViewModel>(InModel, FilterSandboxViewModel, MoveTemp(InColumns)))
+		: FilterSandboxViewModel(MakeShared<FFilterSandboxViewModel>(InSandboxColumns.GetBehaviorArray()))
+		, ListViewModel(MakeShared<FSandboxListViewModel>(InModel, FilterSandboxViewModel, InSandboxColumns.ColumnBehaviors))
 		, ControlsViewModel(MakeShared<FSandboxControlsViewModel>(InModel))
 		, MetaDataViewModel(MakeShared<FSandboxMetaDataViewModel>(InModel))
 		, LeaveViewModel(MakeShared<FLeaveSandboxViewModel>(InModel))

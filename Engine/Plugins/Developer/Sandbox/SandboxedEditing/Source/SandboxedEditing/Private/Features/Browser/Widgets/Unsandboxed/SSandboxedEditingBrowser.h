@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "List/Columns/SandboxColumns.h"
+#include "Features/Browser/ViewModels/List/SandboxColumns.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 

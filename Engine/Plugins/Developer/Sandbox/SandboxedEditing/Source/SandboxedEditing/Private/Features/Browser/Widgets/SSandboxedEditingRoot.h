@@ -2,9 +2,8 @@
 
 #pragma once
 
-#include "Features/Browser/ViewModels/Active/ActiveSandboxDetailsViewModel.h"
+#include "Features/Browser/ViewModels/List/SandboxColumns.h"
 #include "Sandboxed/SActiveSandbox.h"
-#include "Unsandboxed/List/Columns/SandboxColumns.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 

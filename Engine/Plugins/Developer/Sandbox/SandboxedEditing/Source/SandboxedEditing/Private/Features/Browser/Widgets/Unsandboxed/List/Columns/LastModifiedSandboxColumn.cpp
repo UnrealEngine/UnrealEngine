@@ -2,6 +2,7 @@
 
 #include "LastModifiedSandboxColumn.h"
 
+#include "Features/Browser/ViewModels/List/SandboxColumns.h"
 #include "Features/Browser/ViewModels/List/SandboxListItem.h"
 #include "Framework/Models/SandboxInfo.h"
 #include "SandboxedEditingStyle.h"
@@ -20,7 +21,7 @@ static FText FormatLastModified(const FSandboxInfo& InRowData)
 	return FText::AsDateTime(InRowData.LastModified);
 }
 }
-void FLastModifiedSandboxColumn::PopulateSearchTerms(const TSharedRef<FSandboxListItem>& InRowData, TArray<FString>& OutSearchTerms) const
+void FLastModifiedSandboxColumn::PopulateSearchTerms(const TSharedPtr<FSandboxListItem>& InRowData, TArray<FString>& OutSearchTerms) const
 {
 	OutSearchTerms.Add(
 		LastModifiedDetail::FormatLastModified(InRowData->SandboxInfo).ToString()
@@ -36,7 +37,7 @@ SHeaderRow::FColumn::FArguments FLastModifiedSandboxColumn::MakeColumnArguments(
 		.ToolTipText(LOCTEXT("LastModified.Description", "When this sandbox was last modified"));
 }
 
-TSharedRef<SWidget> FLastModifiedSandboxColumn::MakeColumnWidget(const FMakeColumnWidgetArgs& InArgs)
+TSharedRef<SWidget> FLastModifiedSandboxColumn::MakeColumnWidget(const FMakeSandboxColumnWidgetArgs& InArgs)
 {
 	return SNew(SBox)
 		.VAlign(VAlign_Center)

@@ -2,15 +2,17 @@
 
 #include "BrowserFeature.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "SandboxedEditingStyle.h"
-#include "ViewModels/List/SandboxListViewModel.h"
+#include "ViewModels/SandboxControlsViewModel.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SSandboxedEditingRoot.h"
+#include "Widgets/Unsandboxed/List/Columns/LastModifiedSandboxColumn.h"
+#include "Widgets/Unsandboxed/List/Columns/NameSandboxColumn.h"
+#include "Widgets/Unsandboxed/List/Columns/VersionSandboxColumn.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
-#include "Framework/Application/SlateApplication.h"
-#include "ViewModels/SandboxControlsViewModel.h"
 
 #define LOCTEXT_NAMESPACE "FBrowserFeature"
 
@@ -20,24 +22,30 @@ namespace BrowserDetail
 {
 const FLazyName SandboxedEditingTabName(TEXT("SandboxedEditingTab"));
 
-static TMap<FName, TSharedRef<ISandboxColumnBehavior>> TransformToBehaviours(const TMap<FName, FSandboxColumnInfo>& InColumns)
+static void MakeSandboxColumns(TMap<FName, TSharedRef<ISandboxColumnBehavior>>& OutBehaviors, TMap<FName, TSharedRef<ISandboxColumnWidgetFactory>>& OutFactories)
 {
-	TMap<FName, TSharedRef<ISandboxColumnBehavior>> Result;
-	Algo::Transform(InColumns, Result, [](const TPair<FName, FSandboxColumnInfo>& Pair)
+	const TSharedRef<FNameSandboxColumn> Name = MakeShared<FNameSandboxColumn>();
+	const TSharedRef<FVersionSandboxColumn> Version = MakeShared<FVersionSandboxColumn>();
+	const TSharedRef<FLastModifiedSandboxColumn> LastModified = MakeShared<FLastModifiedSandboxColumn>();
+	OutBehaviors = TMap<FName, TSharedRef<ISandboxColumnBehavior>>
 	{
-		return TPair<FName, TSharedRef<ISandboxColumnBehavior>>{ Pair.Key, Pair.Value.Behavior };
-	});
-	return Result;
+		{ NameSandboxColumn, Name },
+		{ VersionSandboxNameColumn, Version },
+		{ LastModifiedSandboxColumn, LastModified }
+	};
+	OutFactories = TMap<FName, TSharedRef<ISandboxColumnWidgetFactory>>
+	{
+		{ NameSandboxColumn, Name },
+		{ VersionSandboxNameColumn, Version },
+		{ LastModifiedSandboxColumn, LastModified }
+	};
 }
 
-static TMap<FName, TSharedRef<ISandboxWidgetFactory>> TransformToWidgetFactories(const TMap<FName, FSandboxColumnInfo>& InColumns)
+static FSandboxColumnRegistry MakeSandboxColumnRegistry()
 {
-	TMap<FName, TSharedRef<ISandboxWidgetFactory>> Result;
-	Algo::Transform(InColumns, Result, [](const TPair<FName, FSandboxColumnInfo>& Pair)
-	{
-		return TPair<FName, TSharedRef<ISandboxWidgetFactory>>{ Pair.Key, Pair.Value.WidgetFactory };
-	});
-	return Result;
+	FSandboxColumnRegistry Registry;
+	MakeSandboxColumns(Registry.ColumnBehaviors, Registry.ColumnFactories);
+	return Registry;
 }
 }
 	
@@ -46,8 +54,8 @@ FBrowserFeature::FBrowserFeature(
 	const TSharedRef<FileSandboxUI::IExternalSandboxActiveViewModel>& InExternalSandboxViewModel
 	)
 	: SandboxModel(InSandboxModel)
-	, BrowserColumns(MakeBuiltInColumns())
-	, ViewModels(BrowserDetail::TransformToBehaviours(BrowserColumns), SandboxModel, InExternalSandboxViewModel)
+	, SandboxColumns(BrowserDetail::MakeSandboxColumnRegistry())
+	, ViewModels(SandboxColumns, SandboxModel, InExternalSandboxViewModel)
 	, CommandBindings(MakeShared<FBrowserCommandBindings>(ViewModels))
 	, LeaveWithDirtyPackagesView(ViewModels.LeaveViewModel)
 {
@@ -91,7 +99,7 @@ TSharedRef<SDockTab> FBrowserFeature::SpawnBrowserTab(const FSpawnTabArgs& InArg
 		[
 			SNew(SSandboxedEditingRoot, ViewModels)
 			.CommandList(CommandBindings->GetCommandList())
-			.ColumnFactories(BrowserDetail::TransformToWidgetFactories(BrowserColumns))
+			.ColumnFactories(SandboxColumns.ColumnFactories)
 		];
 }
 }

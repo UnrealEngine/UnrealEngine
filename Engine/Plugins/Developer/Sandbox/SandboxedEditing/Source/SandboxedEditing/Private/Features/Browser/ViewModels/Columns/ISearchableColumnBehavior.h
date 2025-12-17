@@ -6,15 +6,15 @@
 
 namespace UE::SandboxedEditing
 {
-/** API for the presentation layer to represent a layer, i.e. its view-model functionality, like sorting, search terms, etc. */
+/** Interface for a column that can be searched */
 template<typename TRowData>
-class IColumnBehavior
+class ISearchableColumnBehavior
 {
 public:
 
 	/** Search terms for this column */
 	virtual void PopulateSearchTerms(const TRowData& InRowData, TArray<FString>& OutSearchTerms) const = 0;
 
-	virtual ~IColumnBehavior() = default;
+	virtual ~ISearchableColumnBehavior() = default;
 };
 }

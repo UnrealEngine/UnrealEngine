@@ -2,6 +2,7 @@
 
 #include "NameSandboxColumn.h"
 
+#include "Features/Browser/ViewModels/List/SandboxColumns.h"
 #include "Features/Browser/ViewModels/List/SandboxListItem.h"
 #include "Framework/Models/SandboxInfo.h"
 #include "SandboxedEditingStyle.h"
@@ -13,7 +14,7 @@
 
 namespace UE::SandboxedEditing
 {
-void FNameSandboxColumn::PopulateSearchTerms(const TSharedRef<FSandboxListItem>& InRowData, TArray<FString>& OutSearchTerms) const
+void FNameSandboxColumn::PopulateSearchTerms(const TSharedPtr<FSandboxListItem>& InRowData, TArray<FString>& OutSearchTerms) const
 {
 	OutSearchTerms.Add(InRowData->SandboxInfo.Name);
 }
@@ -28,7 +29,7 @@ SHeaderRow::FColumn::FArguments FNameSandboxColumn::MakeColumnArguments()
 		.ShouldGenerateWidget(true);
 }
 
-TSharedRef<SWidget> FNameSandboxColumn::MakeColumnWidget(const FMakeColumnWidgetArgs& InArgs)
+TSharedRef<SWidget> FNameSandboxColumn::MakeColumnWidget(const FMakeSandboxColumnWidgetArgs& InArgs)
 {
 	return SNew(SBox)
 		.VAlign(VAlign_Center)
