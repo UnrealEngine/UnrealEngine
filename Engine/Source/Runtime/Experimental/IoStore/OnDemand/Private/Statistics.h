@@ -168,7 +168,7 @@ public:
 	static void OnFlush(const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
 	static void OnJournalCommit(EIoErrorCode ErrorCode, int64 ByteCount) IAS_STATISTICS_IMPL()
 	static void OnJournalCommit(const FResult& Result, int64 ByteCount) IAS_STATISTICS_IMPL()
-	static void OnCasVerificationError(int32 RemoveChunks) IAS_STATISTICS_IMPL()
+	static void OnCasVerification(const FResult& Result, int32 RemovedChunkCount, uint64 BlockBytesOverBudget) IAS_STATISTICS_IMPL()
 	static void OnPurge(
 		const FResult& Result,	
 		uint64 MaxCacheSize,

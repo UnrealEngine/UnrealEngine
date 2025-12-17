@@ -1655,10 +1655,16 @@ void FOnDemandInstallCacheStats::OnJournalCommit(const FResult& Result, int64 By
 	InstallCacheAnalytics.JournalCommitCount++;
 }
 
-void FOnDemandInstallCacheStats::OnCasVerificationError(int32 RemoveChunks)
+void FOnDemandInstallCacheStats::OnCasVerification(const FResult& Result, int32 RemovedChunkCount, uint64 BlockBytesOverBudget)
 {
+	FOnDemandImmediateAnalytic Event = MakeAnalyticsEventFromResult(TEXT("IadCasVerification"), Result);
+	AppendAnalyticsEventAttributeArray(Event.AnalyticsArray,
+		TEXT("RemovedChunkCount"), RemovedChunkCount,
+		TEXT("BlockBytesOverBudget"), BlockBytesOverBudget);
+	SendImmediateAnalytic(MoveTemp(Event));
+
 	UE::TUniqueLock Lock(InstallCacheAnalytics);
-	InstallCacheAnalytics.VerificationRemovedBlockCount += RemoveChunks;
+	InstallCacheAnalytics.VerificationRemovedBlockCount += RemovedChunkCount;
 }
 
 void FOnDemandInstallCacheStats::OnPurge(

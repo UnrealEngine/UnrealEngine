@@ -714,7 +714,7 @@ struct FCas
 	uint64						GetTotalBlockSize() const;
 	FBlockFileSizes				FindAllBlockFiles() const;
 	void						Compact();
-	FResult						Verify(TArray<FCasAddr>& OutAddrs);
+	FResult						Verify(TArray<FCasAddr>& OutRemovedChunksAddrs, TMap<FCasBlockId, uint64>& OutOverBudgetBlocks);
 	void						LoadSnapshot(FCasSnapshot&& Snapshot);
 	void						ApplyJournalEntry(const FCasJournal::FEntry& JournalEntry);
 	FLastAccess					ConsumeLastAcccess()
@@ -1300,7 +1300,7 @@ void FCas::Compact()
 	LastAccess.Compact();
 }
 
-FResult FCas::Verify(TArray<FCasAddr>& OutAddrs)
+FResult FCas::Verify(TArray<FCasAddr>& OutRemovedChunksAddrs, TMap<FCasBlockId, uint64>& OutOverBudgetBlocks)
 {
 	using namespace UE::UnifiedError::IoStoreOnDemand;
 
@@ -1361,6 +1361,11 @@ FResult FCas::Verify(TArray<FCasAddr>& OutAddrs)
 				}
 			}
 
+			if (*FileSize > FCas::GetMaxBlockSize())
+			{
+				OutOverBudgetBlocks.Add(BlockId, *FileSize);
+			}
+
 			if (*FileSize <= std::numeric_limits<uint32>::max())
 			{
 				BlockState.Size = uint32(*FileSize);
@@ -1411,7 +1416,7 @@ FResult FCas::Verify(TArray<FCasAddr>& OutAddrs)
 			FString ErrorMessage	= FString::Printf(TEXT("Missing CAS block '%s'"), *Filename);
 			MissingReferencedBlocks.Add(MoveTemp(Filename));
 
-			OutAddrs.Add(It->Key);
+			OutRemovedChunksAddrs.Add(It->Key);
 			It.RemoveCurrent();
 
 			Result = MakeCasError<void>(ECasErrorCode::VerifyFailed, EIoErrorCode::NotFound, MoveTemp(ErrorMessage));
@@ -2158,7 +2163,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		UE_LOGFMT(LogIoStoreOnDemand, Error, "Resetting install cache, reason: {Error}", InitResult.GetError());
 
 		FOnDemandInstallCacheStats::OnStartupError(InitResult);
-		InitResult = InitialVerify();
+		InitResult = Reset();
 	}
 
 	if (InitResult.HasValue())
@@ -3039,10 +3044,22 @@ FResult FOnDemandInstallCache::InitialVerify()
 	// Verify the blocks on disk with the current state of the CAS
 	{
 		TArray<FCasAddr> RemovedChunks;
-		if (FResult Verify = Cas.Verify(RemovedChunks); Verify.HasError())
-		{
-			FOnDemandInstallCacheStats::OnCasVerificationError(RemovedChunks.Num());
+		TMap<FCasBlockId, uint64> OverBudgetBlocks;
+		FResult Verify = Cas.Verify(RemovedChunks, OverBudgetBlocks);
 
+		uint64 TotalBlockBytesOverBudget = 0;
+		for (const TPair<FCasBlockId, uint64>& Kv : OverBudgetBlocks)
+		{
+			if (ensure(Kv.Value > FCas::GetMaxBlockSize()))
+			{
+				TotalBlockBytesOverBudget += (Kv.Value - FCas::GetMaxBlockSize());
+			}
+		}
+
+		FOnDemandInstallCacheStats::OnCasVerification(Verify, RemovedChunks.Num(), TotalBlockBytesOverBudget);
+
+		if (Verify.HasError())
+		{
 			// Remove all entries that doesn't have a valid cache block 
 			FCasJournal::FTransaction Transaction = FCasJournal::Begin(GetJournalFilename());
 			for (const FCasAddr& Addr : RemovedChunks)
