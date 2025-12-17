@@ -159,6 +159,8 @@ namespace UE
 					UnrealNode->SetCustomIsSceneRoot(true);
 				}
 
+				UnrealNode->SetCustomActorVisibility(Node->GetVisibility());
+
 				auto GetConvertedTransform = [Node](FbxAMatrix& NewFbxMatrix)
 				{
 					FTransform Transform = FFbxConvert::ConvertTransform<FTransform, FVector, FQuat>(NewFbxMatrix);
