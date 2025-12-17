@@ -474,12 +474,12 @@ public:
         _SubExprs.Reserve(ReserveSubExprNum);
     }
 
-    explicit CExprCompoundBase(TSPtrArray<CExpressionBase>&& SubExprs, EVstMappingType VstMappingType = EVstMappingType::Ast)
+    explicit CExprCompoundBase(TArray<TSRef<CExpressionBase>>&& SubExprs, EVstMappingType VstMappingType = EVstMappingType::Ast)
         : CExpressionBase(VstMappingType)
         , _SubExprs(Move(SubExprs))
     {}
 
-    explicit CExprCompoundBase(TSPtr<CExpressionBase>&& SubExpr1, TSPtr<CExpressionBase>&& SubExpr2)
+    explicit CExprCompoundBase(TSRef<CExpressionBase>&& SubExpr1, TSRef<CExpressionBase>&& SubExpr2)
         : CExprCompoundBase(2)
     {
         AppendSubExpr(Move(SubExpr1));
@@ -490,17 +490,17 @@ public:
 
     bool IsEmpty() const                                               { return _SubExprs.IsEmpty(); }
     int32_t SubExprNum() const                                         { return _SubExprs.Num(); }
-    const uLang::CExpressionBase*      GetLastSubExpr() const          { return _SubExprs.Last(); }
-    const TSPtrArray<CExpressionBase>& GetSubExprs() const             { return _SubExprs; }
-    TSPtrArray<CExpressionBase>&       GetSubExprs()                   { return _SubExprs; }
-    TSPtrArray<CExpressionBase>&&      TakeSubExprs()                  { return Move(_SubExprs); }
-    void AppendSubExpr(TSPtr<CExpressionBase> SubExpr)               { _SubExprs.Add(Move(SubExpr)); }
-    void PrependSubExpr(TSPtr<CExpressionBase> SubExpr)              { _SubExprs.Insert(Move(SubExpr), 0); }
-    void SetSubExprs(TSPtrArray<CExpressionBase> AnalyzedExprs)      { _SubExprs = Move(AnalyzedExprs); }
-    void ReplaceSubExpr(TSPtr<CExpressionBase> SubExpr, int32_t Index)
+    const uLang::CExpressionBase*         GetLastSubExpr() const       { return _SubExprs.Last(); }
+    const TArray<TSRef<CExpressionBase>>& GetSubExprs() const          { return _SubExprs; }
+    TArray<TSRef<CExpressionBase>>&       GetSubExprs()                { return _SubExprs; }
+    TArray<TSRef<CExpressionBase>>&&      TakeSubExprs()               { return Move(_SubExprs); }
+    void AppendSubExpr(TSRef<CExpressionBase> SubExpr)               { _SubExprs.Add(Move(SubExpr)); }
+    void PrependSubExpr(TSRef<CExpressionBase> SubExpr)              { _SubExprs.Insert(Move(SubExpr), 0); }
+    void SetSubExprs(TArray<TSRef<CExpressionBase>>&& AnalyzedExprs) { _SubExprs = Move(AnalyzedExprs); }
+    void ReplaceSubExpr(TSRef<CExpressionBase> SubExpr, int32_t Index)
     {
         ULANG_ASSERTF(Index >= 0 && Index < _SubExprs.Num(), "Replacing invalid subexpression index");
-        _SubExprs.ReplaceAt(Move(SubExpr), Index);
+        _SubExprs[Index] = Move(SubExpr);
     }
 
     UE_API virtual bool CanFail(const CAstPackage* Package) const override;
@@ -511,7 +511,7 @@ protected:
 
     // Internal data
 
-    TSPtrArray<CExpressionBase> _SubExprs;
+    TArray<TSRef<CExpressionBase>> _SubExprs;
 };
 
 
@@ -1452,9 +1452,9 @@ public:
     TSPtr<CExpressionBase>&& TakeCallee()           { return Move(_Callee); }
     void SetCallee(TSPtr<CExpressionBase>&& Callee) { _Callee = Move(Callee); }
 
-    const TSPtr<CExpressionBase>& GetArgument() const { return _Argument; }
-    TSPtr<CExpressionBase>&& TakeArgument() { return Move(_Argument); }
-    void SetArgument(TSPtr<CExpressionBase>&& Arguments) { _Argument = Move(Arguments); }
+    const TSRef<CExpressionBase>& GetArgument() const { return _Argument; }
+    TSRef<CExpressionBase>&& TakeArgument() { return Move(_Argument); }
+    void SetArgument(TSRef<CExpressionBase>&& Arguments) { _Argument = Move(Arguments); }
     
     UE_API const CFunctionType* GetResolvedCalleeType() const;
     void SetResolvedCalleeType(const CFunctionType* ResolvedCalleeType) { _ResolvedCalleeType = ResolvedCalleeType; }
@@ -1490,7 +1490,7 @@ private:
     TSPtr<CExpressionBase> _Callee;
 
     // Argument - possibly a tuple of expressions, included named expressions
-    TSPtr<CExpressionBase> _Argument;
+    TSRef<CExpressionBase> _Argument;
     
     // More often than not, the function type could be inferred from _Callee, but in the case of generics,
     // you want to store the function type of the resolved generic.
@@ -1541,19 +1541,19 @@ class AUTORTFM_DISABLE CExprAssignment : public CExpressionBase
 public:
     using EOp = Verse::Vst::Assignment::EOp;
 
-    CExprAssignment(EOp Op, TSPtr<CExpressionBase>&& Lhs, TSPtr<CExpressionBase>&& Rhs)
+    CExprAssignment(EOp Op, TSRef<CExpressionBase>&& Lhs, TSRef<CExpressionBase>&& Rhs)
         : _Op(Op), _Lhs(Move(Lhs)), _Rhs(Move(Rhs))
     {}
 
     EOp Op() const { return _Op; }
-    const TSPtr<CExpressionBase>& Lhs() const { return _Lhs; }
-    const TSPtr<CExpressionBase>& Rhs() const { return _Rhs; }
+    const TSRef<CExpressionBase>& Lhs() const { return _Lhs; }
+    const TSRef<CExpressionBase>& Rhs() const { return _Rhs; }
 
-    TSPtr<CExpressionBase>&& TakeLhs() { return Move(_Lhs); }
-    TSPtr<CExpressionBase>&& TakeRhs() { return Move(_Rhs); }
+    TSRef<CExpressionBase>&& TakeLhs() { return Move(_Lhs); }
+    TSRef<CExpressionBase>&& TakeRhs() { return Move(_Rhs); }
 
-    void SetLhs(TSPtr<CExpressionBase>&& Lhs) { _Lhs = Move(Lhs); }
-    void SetRhs(TSPtr<CExpressionBase>&& Rhs) { _Rhs = Move(Rhs); }
+    void SetLhs(TSRef<CExpressionBase>&& Lhs) { _Lhs = Move(Lhs); }
+    void SetRhs(TSRef<CExpressionBase>&& Rhs) { _Rhs = Move(Rhs); }
 
     //~ Begin CExpressionBase interface
     virtual const CExpressionBase* FindFirstAsyncSubExpr(const CSemanticProgram& Program) const override { const CExpressionBase* AsyncExpr = _Lhs->FindFirstAsyncSubExpr(Program); return AsyncExpr ? AsyncExpr : _Rhs->FindFirstAsyncSubExpr(Program); }
@@ -1567,8 +1567,8 @@ public:
 
 private:
     const EOp _Op;
-    TSPtr<CExpressionBase> _Lhs;
-    TSPtr<CExpressionBase> _Rhs;
+    TSRef<CExpressionBase> _Lhs;
+    TSRef<CExpressionBase> _Rhs;
 };
 
 struct SAssignmentLhsIdentifier
@@ -1620,9 +1620,9 @@ public:
     {
     }
 
-    TSRef<CExpressionBase> Operand() const { return GetArgument().AsRef(); }
-    void SetOperand(TSPtr<CExpressionBase>&& NewOperand) { SetArgument(Move(NewOperand)); }
-    TSPtr<CExpressionBase>&& TakeOperand() { return TakeArgument(); }
+    TSRef<CExpressionBase> Operand() const { return GetArgument(); }
+    void SetOperand(TSRef<CExpressionBase>&& NewOperand) { SetArgument(Move(NewOperand)); }
+    TSRef<CExpressionBase>&& TakeOperand() { return TakeArgument(); }
 
     EOp Op() const { return _Op; }
 

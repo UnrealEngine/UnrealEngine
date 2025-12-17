@@ -141,7 +141,7 @@ EContains ContainsExpr(const CExpressionBase* Argument, const CExprIdentifierUnr
     // (X:int, ...)
     else if (const CExprMakeTuple* Args = AsNullable<CExprMakeTuple>(Argument))
     {
-        for (const TSPtr<CExpressionBase>& Arg : Args->GetSubExprs())
+        for (const TSRef<CExpressionBase>& Arg : Args->GetSubExprs())
         {
             EContains Contains = ContainsExpr(Arg, Expr);
             if (Contains != EContains::No)

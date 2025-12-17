@@ -6671,21 +6671,19 @@ private:
             return ReplaceMapping(MacroCallAst, TSRef<CExprError>::New());
         }
 
-        TSPtr<CExpressionBase> IsRunningOnServerCall;
-        {
-            auto Callee = TSRef<CExprIdentifierFunction>::New(*IsRunningOnServerFunc, IsRunningOnServerFunc->_Signature.GetFunctionType());
-            IsRunningOnServerCall = TSRef<CExprInvocation>::New(
-                CExprInvocation::EBracketingStyle::SquareBrackets,
-                Move(Callee),
-                TSRef<CExprMakeTuple>::New()
-            );
+        TSRef<CExprIdentifierFunction> Callee = TSRef<CExprIdentifierFunction>::New(*IsRunningOnServerFunc, IsRunningOnServerFunc->_Signature.GetFunctionType());
+        TSRef<CExpressionBase> IsRunningOnServerCall = TSRef<CExprInvocation>::New(
+            CExprInvocation::EBracketingStyle::SquareBrackets,
+            Move(Callee),
+            TSRef<CExprMakeTuple>::New()
+        );
 
-            MapVSTNodeTo(IsRunningOnServerCall);
-            IsRunningOnServerCall = AnalyzeInPlace(IsRunningOnServerCall,
-                                                   &CSemanticAnalyzerImpl::AnalyzeExpressionAst,
-                                                   ExprCtx.WithDecides().WithResultIsIgnored(),
-                                                   SExprArgs{});
-        }
+        MapVSTNodeTo(IsRunningOnServerCall);
+        IsRunningOnServerCall = AnalyzeInPlace(IsRunningOnServerCall,
+            &CSemanticAnalyzerImpl::AnalyzeExpressionAst,
+            ExprCtx.WithDecides().WithResultIsIgnored(),
+            SExprArgs{});
+
 
         TSPtr<CExpressionBase> ThenClause;
         {
@@ -6705,9 +6703,9 @@ private:
         }
 
 
-        TSPtr<CExprCodeBlock> IfConditionBlock = MakeCodeBlock();
+        TSRef<CExprCodeBlock> IfConditionBlock = MakeCodeBlock();
         IfConditionBlock->AppendSubExpr(IsRunningOnServerCall);
-        return TSRef<CExprIf>::New(Move(IfConditionBlock.AsRef()), Move(ThenClause))
+        return TSRef<CExprIf>::New(Move(IfConditionBlock), Move(ThenClause))
             .Map(&CExpressionBase::SetResultType, &_Program->_voidType);
     }
 
@@ -7710,7 +7708,7 @@ private:
         const CExprMakeTuple& ParamAst,
         const SExprCtx& ExprCtx)
     {
-        for (const TSPtr<CExpressionBase>& SubExpr : ParamAst.GetSubExprs())
+        for (const TSRef<CExpressionBase>& SubExpr : ParamAst.GetSubExprs())
         {
             AddParamDefinitionsFromExpression(ParamsInfo, *SubExpr, ExprCtx);
         }
@@ -8019,7 +8017,7 @@ private:
         CExprMakeTuple& ParamAst,
         SParamsInfo& ParamsInfo)
     {
-        const TSPtrArray<CExpressionBase>& SubExprs = ParamAst.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = ParamAst.GetSubExprs();
         int32_t NumSubExprs = SubExprs.Num();
         CTupleType::ElementArray NegativeElementTypes;
         NegativeElementTypes.Reserve(NumSubExprs);
@@ -8028,7 +8026,7 @@ private:
         int32_t FirstNamedIndex = NumSubExprs;
         for (int32_t SubExprIndex = 0; SubExprIndex < SubExprs.Num(); ++SubExprIndex)
         {
-            TSRef<CExpressionBase> SubExpr = SubExprs[SubExprIndex].AsRef();
+            TSRef<CExpressionBase> SubExpr = SubExprs[SubExprIndex];
             SParamType ElementType = AnalyzeParamExpression(SubExpr, ParamsInfo);
             NegativeElementTypes.Add(ElementType._NegativeType);
             PositiveElementTypes.Add(ElementType._PositiveType);
@@ -8103,7 +8101,7 @@ private:
             SParamsInfo InvocationParamsInfo(nullptr, false);
             InvocationParamsInfo._ExplicitParams = Move(ExplicitParam.InvocationExplicitParams);
             InvocationParamsInfo._FirstNamedIndex = ExplicitParam.InvocationFirstNamedIndex;
-            SParamType ParamsType = AnalyzeParamExpression(ExplicitParam.ExprInvocation->GetArgument().AsRef(), InvocationParamsInfo);
+            SParamType ParamsType = AnalyzeParamExpression(ExplicitParam.ExprInvocation->GetArgument(), InvocationParamsInfo);
             ExplicitParam.InvocationExplicitParams = Move(InvocationParamsInfo._ExplicitParams);
             const CTypeBase* NegativeReturnType = NegativeParamType;
             const CTypeBase* PositiveReturnType = PositiveParamType;
@@ -8607,7 +8605,7 @@ private:
             {
                 TGuardValue<CScope*> FunctionScopeGuard(_Context._Scope, Function);
                 ParamsInfo.ResetIndices();
-                SParamType ParamType = AnalyzeParamExpression(DefinitionInvocation.GetArgument().AsRef(), ParamsInfo);
+                SParamType ParamType = AnalyzeParamExpression(DefinitionInvocation.GetArgument(), ParamsInfo);
                 NegativeParamType = ParamType._NegativeType;
                 PositiveParamType = ParamType._PositiveType;
             }
@@ -10244,10 +10242,10 @@ private:
         {
             const bool bIsLastExpression = StatementIndex == CodeBlock.GetSubExprs().Num() - 1;
             if (TSPtr<CExpressionBase> NewStatement = AnalyzeExpressionAst(
-                CodeBlock.GetSubExprs()[StatementIndex].AsRef(),
+                CodeBlock.GetSubExprs()[StatementIndex],
                 bIsLastExpression ? LastStatementExprCtx : LeadingStatementExprCtx))
             {
-                CodeBlock.ReplaceSubExpr(Move(NewStatement), StatementIndex);
+                CodeBlock.ReplaceSubExpr(Move(NewStatement.AsRef()), StatementIndex);
             }
         }
 
@@ -10269,7 +10267,7 @@ private:
         //       `FindFirstAsyncSubExpr()`
     }
 
-    TSRef<CExprMakeTuple> WrapExpressionListAsTuple(TSRefArray<CExpressionBase>&& Expressions, const Vst::Node* NonReciprocalVstNode)
+    TSRef<CExprMakeTuple> WrapExpressionListAsTuple(TArray<TSRef<CExpressionBase>>&& Expressions, const Vst::Node* NonReciprocalVstNode)
     {
         TSRef<CExprMakeTuple> Tuple = TSRef<CExprMakeTuple>::New(Expressions.Num());
         Tuple->SetSubExprs(Move(Expressions));
@@ -10277,7 +10275,7 @@ private:
         return Tuple;
     }
 
-    TSRef<CExprCodeBlock> WrapExpressionListAsCodeBlock(TSRefArray<CExpressionBase>&& Expressions, const Vst::Node* NonReciprocalVstNode)
+    TSRef<CExprCodeBlock> WrapExpressionListAsCodeBlock(TArray<TSRef<CExpressionBase>>&& Expressions, const Vst::Node* NonReciprocalVstNode)
     {
         TSRef<CExprCodeBlock> Block = TSRef<CExprCodeBlock>::New(Expressions.Num());
         Block->SetSubExprs(Move(Expressions));
@@ -10291,7 +10289,7 @@ private:
         const SExprCtx& ExprCtx,
         const bool bIsClassBlockClause = false)
     {
-        TSRefArray<CExpressionBase> Expressions;
+        TArray<TSRef<CExpressionBase>> Expressions;
         for (TSRef<CExpressionBase>& Expression : Clause.Exprs())
         {
             Expressions.Add(Move(Expression));
@@ -10317,7 +10315,7 @@ private:
 
     TSRef<CExpressionBase> InterpretMacroClauseAsExpression(CExprMacroCall::CClause& Clause, const Vst::Node* NonReciprocalVstNode)
     {
-        TSRefArray<CExpressionBase> Expressions;
+        TArray<TSRef<CExpressionBase>> Expressions;
         for (TSRef<CExpressionBase>& Expression : Clause.Exprs())
         {
             Expressions.Add(Move(Expression));
@@ -10720,8 +10718,8 @@ private:
             Vst::BinaryOpCompare::op Comparator = ComparisonAst->Op();
             ULANG_ASSERTF(Tuple->GetNodeType() == EAstNodeType::Invoke_MakeTuple && Tuple->GetSubExprs().Num() == 2, "Comparison should be invoked with a tuple of size 2");
 
-            TSRef<CExpressionBase> CompareLhs = Tuple->GetSubExprs()[0].AsRef();
-            TSRef<CExpressionBase> CompareRhs = Tuple->GetSubExprs()[1].AsRef();
+            TSRef<CExpressionBase> CompareLhs = Tuple->GetSubExprs()[0];
+            TSRef<CExpressionBase> CompareRhs = Tuple->GetSubExprs()[1];
             BoundType Bound;
 
             if (CompareLhs->GetNodeType() != EAstNodeType::Identifier_Unresolved)
@@ -11644,12 +11642,11 @@ private:
             {},
             /*bImplicitlySpecialized*/ true);
 
-        TSPtr<CExpressionBase> SelfID = Context;
-        if (!SelfID)
+        if (!Context)
         {
             ULANG_ASSERT(_Context._Self);
-            SelfID = TSRef<CExprSelf>::New(_Context._Self);
         }
+        TSRef<CExpressionBase> SelfID = Context ? Context.AsRef() : TSRef<CExprSelf>::New(_Context._Self);
 
         return
             // PredictsGetData[Value, Ref](SelfID, "FieldName")
@@ -11892,7 +11889,7 @@ private:
                 {
                     // The expression is being ignored, so lack of support doesn't matter.
                     // Replace the unsupported expression with an empty code block.
-                    return ReplaceMapping(Identifier, MakeCodeBlock().AsRef());
+                    return ReplaceMapping(Identifier, MakeCodeBlock());
                 }
                 else
                 {
@@ -13075,7 +13072,7 @@ private:
         }
 
         // Convert the CExprInvocation to a CExprGeneratorTypeFormer.
-        TSRef<CExprGeneratorTypeFormer> GeneratorAstRef = TSRef<CExprGeneratorTypeFormer>::New(Invocation.TakeArgument().AsRef());
+        TSRef<CExprGeneratorTypeFormer> GeneratorAstRef = TSRef<CExprGeneratorTypeFormer>::New(Invocation.TakeArgument());
         CExprGeneratorTypeFormer& GeneratorAst = *GeneratorAstRef;
 
         Invocation.GetMappedVstNode()->AddMapping(&GeneratorAst);
@@ -13216,7 +13213,7 @@ private:
         if (Argument->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
         {
             const CExprMakeTuple& Arguments = static_cast<const CExprMakeTuple&>(*Argument);
-            const TSPtrArray<CExpressionBase>& SubExprs = Arguments.GetSubExprs();
+            const TArray<TSRef<CExpressionBase>>& SubExprs = Arguments.GetSubExprs();
             TupleTypeExprPtr = TSRef<CExprTupleType>::New(SubExprs.Num());
             TupleTypeExpr = TupleTypeExprPtr.Get();
             TypeExprs = &TupleTypeExpr->GetElementTypeExprs();
@@ -13389,7 +13386,7 @@ private:
         }
 
         // Convert the CExprInvocation to a CExprSubtype.
-        TSRef<CExprSubtype> SubtypeAstRef = TSRef<CExprSubtype>::New(Invocation.TakeArgument().AsRef());
+        TSRef<CExprSubtype> SubtypeAstRef = TSRef<CExprSubtype>::New(Invocation.TakeArgument());
         CExprSubtype&       SubtypeAst    = *SubtypeAstRef;
 
         Invocation.GetMappedVstNode()->AddMapping(&SubtypeAst);
@@ -13862,7 +13859,7 @@ private:
                     TSPtr<CExpressionBase>(), // Context is used as first argument
                     OverloadedCallee.TakeQualifier(),
                     false)));
-                Invocation.SetArgument(Move(ExtensionArgument));
+                Invocation.SetArgument(Move(ExtensionArgument.AsRef()));
             }
             return ResolvedOverload._FunctionType;
         }
@@ -14063,10 +14060,10 @@ private:
 
     //-------------------------------------------------------------------------------------------------
 
-    TSPtr<CExpressionBase> CreateExtensionArguments(CExprInvocation& Invocation, TSPtr<CExpressionBase> ExtensionArgument)
+    TSPtr<CExpressionBase> CreateExtensionArguments(CExprInvocation& Invocation, TSRef<CExpressionBase> ExtensionArgument)
     {
         // a0.callee(a1, a2, ..) => callee(a0, (a1, a2, ..))
-        TSPtr<CExpressionBase> Argument = Invocation.GetArgument();
+        TSRef<CExpressionBase> Argument = Invocation.GetArgument();
 
         TSPtr<CExprMakeTuple> NewArgument = TSRef<CExprMakeTuple>::New();
         NewArgument->SetNonReciprocalMappedVstNode(Invocation.GetMappedVstNode());
@@ -14088,7 +14085,7 @@ private:
             {
                 Context = DecayedContext;
             }
-            return CreateExtensionArguments(Invocation, Context);
+            return CreateExtensionArguments(Invocation, Context.AsRef());
         }
         return nullptr;
     }
@@ -14111,7 +14108,7 @@ private:
     {
         CTupleType::ElementArray ElementTypes;
         ElementTypes.Reserve(Tuple.SubExprNum());
-        for (const TSPtr<CExpressionBase>& SubExpr : Tuple.GetSubExprs())
+        for (const TSRef<CExpressionBase>& SubExpr : Tuple.GetSubExprs())
         {
             ElementTypes.Add(SubExpr->GetResultType(*_Program));
         }
@@ -14240,9 +14237,9 @@ private:
             && !DecayedCalleeType->GetNormalType().IsA<CFunctionType>())
         {
             TSPtr<CExpressionBase> Callee = Invocation->TakeCallee();
-            TSPtr<CExpressionBase> Argument = Invocation->TakeArgument();
-            Invocation->SetArgument(TSPtr<CExprMakeTuple>::New(
-                Move(Callee),
+            TSRef<CExpressionBase> Argument = Invocation->TakeArgument();
+            Invocation->SetArgument(TSRef<CExprMakeTuple>::New(
+                Move(Callee.AsRef()),
                 Move(Argument)));
             ArgumentArgs.AnalysisContext = EAnalysisContext::FirstTupleElementAlreadyAnalyzed;
 
@@ -14274,7 +14271,7 @@ private:
 
             const CTypeBase* ParamsType = FunctionType ? &FunctionType->GetParamsType() : nullptr;
             if (TSPtr<CExpressionBase> NewArgument = AnalyzeExpressionAst(
-                Invocation->GetArgument().AsRef(),
+                Invocation->GetArgument(),
                 ExprCtx
                   .WithResultIsUsed(ParamsType)
                   .WithAllowNonInvokedReferenceToOverloadedFunction(
@@ -14283,7 +14280,7 @@ private:
                   ),
                 ArgumentArgs))
             {
-                Invocation->SetArgument(Move(NewArgument));
+                Invocation->SetArgument(Move(NewArgument.AsRef()));
             }
         }
 
@@ -14423,7 +14420,7 @@ private:
                 CExprIdentifierFunction* ExprFunction = static_cast<CExprIdentifierFunction*>(Invocation->GetCallee().Get());
                 if (ExprFunction->_Function._ExtensionFieldAccessorKind == EExtensionFieldAccessorKind::ExtensionMethod)
                 {
-                    Invocation->SetArgument(Move(ExtensionArgument));
+                    Invocation->SetArgument(Move(ExtensionArgument.AsRef()));
                     if (bExplicitExtensionArgument)
                     {
                         ExprFunction->SetContext(TSPtr<CExpressionBase>()); // Context is the explicit extension argument, and is now in the arguments
@@ -14450,7 +14447,7 @@ private:
         }
 
         ConstrainExpressionToType(
-            Invocation->GetArgument().AsRef(),
+            Invocation->GetArgument(),
             FunctionType->GetParamsType(),
             EDiagnostic::ErrSemantic_IncompatibleArgument,
             "This function parameter expects", "this argument");
@@ -14698,7 +14695,7 @@ private:
         return &_Program->GetOrCreateTupleType(Move(NegativeElementTypes));
     }
 
-    const CTupleType* GetRequiredTupleType(const CTypeBase& RequiredType, const TSPtrArray<CExpressionBase>& Elements, int32_t FirstNamedIndex)
+    const CTupleType* GetRequiredTupleType(const CTypeBase& RequiredType, const TArray<TSRef<CExpressionBase>>& Elements, int32_t FirstNamedIndex)
     {
         int32_t NumElements = Elements.Num();
         CTupleType::ElementArray NegativeElementTypes;
@@ -14738,7 +14735,7 @@ private:
             FirstNamedIndex);
     }
 
-    int32_t GetFirstNamedIndex(const TSPtrArray<CExpressionBase>& Elements)
+    int32_t GetFirstNamedIndex(const TArray<TSRef<CExpressionBase>>& Elements)
     {
         auto First = Elements.begin();
         auto Last = Elements.end();
@@ -14792,7 +14789,7 @@ private:
         const SExprCtx& ExprCtx,
         const SExprArgs& ExprArgs)
     {
-        TSPtrArray<CExpressionBase>& Elements = TupleExpr.GetSubExprs();
+        TArray<TSRef<CExpressionBase>>& Elements = TupleExpr.GetSubExprs();
         int32_t NumElements = Elements.Num();
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -14824,9 +14821,9 @@ private:
             const CTypeBase* RequiredType = (RequiredTypeCount > Idx) ? (*RequiredTypes)[Idx] : nullptr;
             if ((ExprArgs.AnalysisContext != EAnalysisContext::FirstTupleElementAlreadyAnalyzed) || Idx != 0)
             {
-                if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(Elements[Idx].AsRef(), ExprCtx.WithResultIsUsed(RequiredType)))
+                if (TSPtr<CExpressionBase> NewSubExpr = AnalyzeExpressionAst(Elements[Idx], ExprCtx.WithResultIsUsed(RequiredType)))
                 {
-                    TupleExpr.ReplaceSubExpr(Move(NewSubExpr), Idx);
+                    TupleExpr.ReplaceSubExpr(Move(NewSubExpr.AsRef()), Idx);
                 }
             }
 
@@ -15139,7 +15136,7 @@ private:
                     return false;
                 };
 
-            auto FillDanglingElse = [&OwnerOfDanglingElse, &ResultAst] (TSPtr<CExpressionBase>&& Expr)
+            auto FillDanglingElse = [&OwnerOfDanglingElse, &ResultAst] (TSRef<CExpressionBase>&& Expr)
             {
                 if (OwnerOfDanglingElse)
                 {
@@ -15161,7 +15158,7 @@ private:
                     return ReplaceNodeWithError(MacroCallAst);
                 }
 
-                TSPtr<CExpressionBase> PatternRange = Callback->Range();
+                TSRef<CExpressionBase> PatternRange = Callback->Range();
 
                 if (IsWildcardCase(Callback))
                 {
@@ -15924,7 +15921,7 @@ private:
         }
         else if (auto MakeArray = AsNullable<CExprMakeArray>(Value))
         {
-            for (const TSPtr<CExpressionBase>& Element : MakeArray->GetSubExprs())
+            for (const TSRef<CExpressionBase>& Element : MakeArray->GetSubExprs())
             {
                 MaybeAppendUnsupportedAttributeValueErrors(Element);
             }
@@ -19289,7 +19286,7 @@ private:
         _Context._EnclosingDefinitions.Add(ModuleAlias.Get());
 
         // Defer analysis of the path to a deferred task
-        TSRef<CExpressionBase> Argument = Invocation.GetArgument().AsRef();
+        TSRef<CExpressionBase> Argument = Invocation.GetArgument();
         CExprPath& Path = static_cast<CExprPath&>(*Argument);
         EnqueueDeferredTask(Deferred_Import, [this, LhsIdentifier, &Path, ExprCtx, ModuleAlias]()
             {
@@ -19421,13 +19418,13 @@ private:
                             // operator'.Name'(lhs, (...rhs)) : T = E 
 
                             TSPtr<CExpressionBase> Context = ResidualIdentifier->TakeContext();
-                            TSPtr<CExpressionBase> Argument = Invocation->TakeArgument();
+                            TSRef<CExpressionBase> Argument = Invocation->TakeArgument();
 
                             ULANG_ASSERTF(DefinitionAst.GetMappedVstNode(), "Cannot process extension method due to missing VstNode (will fail later).");
 
-                            TSPtr<CExprMakeTuple> NewArgument = TSRef<CExprMakeTuple>::New();
+                            TSRef<CExprMakeTuple> NewArgument = TSRef<CExprMakeTuple>::New();
                             NewArgument->SetNonReciprocalMappedVstNode(Argument->GetMappedVstNode());
-                            NewArgument->AppendSubExpr(Move(Context));
+                            NewArgument->AppendSubExpr(Move(Context.AsRef()));
                             NewArgument->AppendSubExpr(Move(Argument)); // this may be an empty CExprMakeTuple... we append this still to accommodate named args - JIRA #SOL-6937
                             Invocation->SetArgument(Move(NewArgument));
                         }
@@ -19665,7 +19662,7 @@ private:
         return TSRef<CExprPointerToReference>::New(Identifier);
     }
 
-    TSPtr<CExprCodeBlock> MakeCodeBlock()
+    TSRef<CExprCodeBlock> MakeCodeBlock()
     {
         TSRef<CExprCodeBlock> Block = TSRef<CExprCodeBlock>::New(2);
         Block->_AssociatedScope = _Context._Scope->CreateNestedControlScope();
@@ -19679,18 +19676,18 @@ private:
     }
 
     template <typename TValue, typename TAnalyze, typename... TArgs>
-    TSPtr<CExpressionBase> AnalyzeInPlace(TSRef<TValue> Expr, TAnalyze Analyze, TArgs&&... Args)
+    TSRef<CExpressionBase> AnalyzeInPlace(TSRef<TValue> Expr, TAnalyze Analyze, TArgs&&... Args)
     {
         if constexpr (std::is_invocable_v<TAnalyze, CSemanticAnalyzerImpl*, TSRef<TValue>, TArgs...>)
         {
             auto Replacement = (this->*Analyze)(Expr, std::forward<TArgs>(Args)...);
-            return Replacement ? Replacement : Expr;
+            return Replacement ? Replacement.AsRef() : Expr;
         }
         else
         {
             static_assert(std::is_invocable_v<TAnalyze, CSemanticAnalyzerImpl*, TValue&, TArgs...>);
             auto Replacement = (this->*Analyze)(*Expr, std::forward<TArgs>(Args)...);
-            return Replacement ? Replacement : Expr;
+            return Replacement ? Replacement.AsRef() : Expr;
         }
     }
   
@@ -19795,9 +19792,9 @@ private:
                 ExprArgs.AnalysisContext = EAnalysisContext::ContextAlreadyAnalyzed;
                 HookCall = AnalyzeInPlace(HookCall, &CSemanticAnalyzerImpl::AnalyzeExpressionAst, ExprCtx, ExprArgs);
             }
-            Block->AppendSubExpr(HookCall);
+            Block->AppendSubExpr(HookCall.AsRef());
 
-            Block->AppendSubExpr(Result);                                                 //     R
+            Block->AppendSubExpr(Result.AsRef());                                                 //     R
         }
 
         return Block;
@@ -19864,9 +19861,9 @@ private:
             // Analyze the RHS subexpression.
             {
                 TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, bIsLive ? &Assignment : _Context._Breakable};
-                if (TSPtr<CExpressionBase> NewRhs = AnalyzeExpressionAst(Assignment.Rhs().AsRef(), RightExprCtx.WithResultIsUsed(LhsReferenceType->NegativeValueType())))
+                if (TSPtr<CExpressionBase> NewRhs = AnalyzeExpressionAst(Assignment.Rhs(), RightExprCtx.WithResultIsUsed(LhsReferenceType->NegativeValueType())))
                 {
-                    Assignment.SetRhs(Move(NewRhs));
+                    Assignment.SetRhs(Move(NewRhs.AsRef()));
                 }
             }
 
@@ -19887,11 +19884,11 @@ private:
             // Apply the LHS pointer's value type to the RHS value.
             if (TSPtr<CExpressionBase> NewRhs = ApplyTypeToExpression(
                 *LhsReferenceType->NegativeValueType(),
-                Assignment.Rhs().AsRef(),
+                Assignment.Rhs(),
                 EDiagnostic::ErrSemantic_IncompatibleArgument,
                 "This assignment expects", "the assigned value"))
             {
-                Assignment.SetRhs(Move(NewRhs));
+                Assignment.SetRhs(Move(NewRhs.AsRef()));
             }
 
             if (bIsLive)
@@ -19926,7 +19923,7 @@ private:
                     "`set live` may only be used with `=`.");
             }
 
-            auto SynthesizeAssignOpCall = [this, &Assignment, &ExprCtx](TSPtr<CExpressionBase> Lhs, TSPtr<CExpressionBase> Rhs) -> TSPtr<CExpressionBase> {
+            auto SynthesizeAssignOpCall = [this, &Assignment, &ExprCtx](TSRef<CExpressionBase> Lhs, TSRef<CExpressionBase> Rhs) -> TSRef<CExpressionBase> {
                 // Determine the name of the function to call for this assignment op.
                 CSymbol OpFunctionName = _Program->_IntrinsicSymbols.GetAssignmentOpName(Assignment.Op());
 
@@ -19947,7 +19944,7 @@ private:
                 InvocationArgs.AnalysisContext = EAnalysisContext::FirstTupleElementAlreadyAnalyzed;
                 if (TSPtr<CExpressionBase> Result = AnalyzeInvocation(InvocationAst, ExprCtx, InvocationArgs))
                 {
-                    return Result;
+                    return Result.AsRef();
                 }
                 return InvocationAst;
             };
@@ -19991,15 +19988,15 @@ private:
                     LhsReferenceType->PositiveValueType(),
                     ToValue(ClassVarLhs->PointerToReference.AsRef()));
 
-                TSPtr<CExprSet> OpLhs = TSPtr<CExprSet>::New(false, AssignOpResult);
+                TSRef<CExprSet> OpLhs = TSRef<CExprSet>::New(false, AssignOpResult);
                 OpLhs->SetResultType(LhsReferenceType);
                 Block->AppendSubExpr(SynthesizeAssignOpCall(OpLhs, Assignment.Rhs()));
 
                 {
-                    TSPtr<CExpressionBase> Lhs = Assignment.Lhs();
-                    TSPtr<CExpressionBase> Rhs = TSRef<CExprReferenceToValue>::New(AssignOpResult);
+                    TSRef<CExpressionBase> Lhs = Assignment.Lhs();
+                    TSRef<CExpressionBase> Rhs = TSRef<CExprReferenceToValue>::New(AssignOpResult);
                     Rhs->SetResultType(LhsReferenceType->PositiveValueType());
-                    auto AssignmentExpr = TSPtr<CExprAssignment>::New(CExprAssignment::EOp::assign, Move(Lhs), Move(Rhs));
+                    TSRef<CExprAssignment> AssignmentExpr = TSRef<CExprAssignment>::New(CExprAssignment::EOp::assign, Move(Lhs), Move(Rhs));
                     AssignmentExpr->SetResultType(LhsReferenceType->PositiveValueType());
                     Block->AppendSubExpr(AssignmentExpr);
                 }

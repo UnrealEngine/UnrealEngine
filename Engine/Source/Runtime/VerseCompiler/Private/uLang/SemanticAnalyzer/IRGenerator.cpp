@@ -623,7 +623,7 @@ private:
             if (!bBindElementsToTemporary && Expr->GetNodeType() == EAstNodeType::Invoke_MakeTuple)
             {
                 CExprMakeTuple& MakeTuple = static_cast<CExprMakeTuple&>(*Expr);
-                for (const TSPtr<CExpressionBase>& SubExpr : MakeTuple.GetSubExprs())
+                for (const TSRef<CExpressionBase>& SubExpr : MakeTuple.GetSubExprs())
                 {
                     Elements.Add(SubExpr);
                 }
@@ -646,7 +646,7 @@ private:
                 {
                     return nullptr;
                 }
-                CodeBlock->AppendSubExpr(Move(Result));
+                CodeBlock->AppendSubExpr(Move(Result.AsRef()));
                 return CodeBlock;
             }
         }
@@ -675,7 +675,7 @@ private:
             {
                 return nullptr;
             }
-            MakeTuple->AppendSubExpr(Move(CoercedElement));
+            MakeTuple->AppendSubExpr(Move(CoercedElement.AsRef()));
             ++I;
         }
         SourceBinding.CodeBlock->AppendSubExpr(Move(MakeTuple));
@@ -713,7 +713,7 @@ private:
                         {
                             return nullptr;
                         }
-                        MakeTuple->AppendSubExpr(Move(CoercedElement));
+                        MakeTuple->AppendSubExpr(Move(CoercedElement.AsRef()));
                     }
                 }
                 else
@@ -730,7 +730,7 @@ private:
                     {
                         return nullptr;
                     }
-                    MakeTuple->AppendSubExpr(Move(CoercedElement));
+                    MakeTuple->AppendSubExpr(Move(CoercedElement.AsRef()));
                     ++ResultIndex;
                 }
             }
@@ -840,7 +840,7 @@ private:
                     {
                         return nullptr;
                     }
-                    MakeArray->AppendSubExpr(Move(CoercedElement));
+                    MakeArray->AppendSubExpr(Move(CoercedElement.AsRef()));
                     ++I;
                 }
                 SourceBinding.CodeBlock->AppendSubExpr(Move(MakeArray));
@@ -1750,7 +1750,7 @@ private:
         }
         const CFunctionType& CalleeType = AstCallee->GetResultType(_Program)->GetNormalType().AsChecked<CFunctionType>();
         TSRef<CExpressionBase> IrCallee = GenNode(*AstCallee);
-        TSRef<CExpressionBase> IrArgument = CoerceToType(GenNode(AstNode.GetArgument().AsRef()), &CalleeType.GetParamsType());
+        TSRef<CExpressionBase> IrArgument = CoerceToType(GenNode(AstNode.GetArgument()), &CalleeType.GetParamsType());
         TSRef<CExprInvocation> IrNode = NewIrNode<CExprInvocation>(
             AstNode._CallsiteBracketStyle,
             Move(IrCallee),
@@ -1817,9 +1817,9 @@ private:
     TSRef<CExprMakeArray> GenMakeArray(CExprMakeArray& AstNode)
     {
         const CTypeBase* ElementType = AstNode.GetArrayType(_Program)->GetElementType();
-        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprMakeArray> IrNode = NewIrNode<CExprMakeArray>(SubExprs.Num());
-        for (const TSPtr<CExpressionBase>& ElementAst : AstNode.GetSubExprs())
+        for (const TSRef<CExpressionBase>& ElementAst : AstNode.GetSubExprs())
         {
             IrNode->AppendSubExpr(CoerceToType(GenNode(*ElementAst), ElementType));
         }
@@ -1831,9 +1831,9 @@ private:
         const CMapType* MapType = AstNode.GetMapType(_Program);
         const CTypeBase* KeyType = MapType->GetKeyType();
         const CTypeBase* ValueType = MapType->GetValueType();
-        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprMakeMap> IrNode = NewIrNode<CExprMakeMap>(SubExprs.Num());
-        for (const TSPtr<CExpressionBase>& PairAst : AstNode.GetSubExprs())
+        for (const TSRef<CExpressionBase>& PairAst : AstNode.GetSubExprs())
         {
             ULANG_ASSERTF(PairAst->GetNodeType() == EAstNodeType::Literal_Function, "CExprMakeMap subexpressions must be function literals");
             const CExprFunctionLiteral& PairLiteralAst = static_cast<const CExprFunctionLiteral&>(*PairAst);
@@ -1847,7 +1847,7 @@ private:
     TSRef<CExprMakeTuple> GenMakeTuple(CExprMakeTuple& AstNode)
     {
         const CTupleType* TupleType = AstNode.GetTupleType(_Program);
-        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprMakeTuple> IrNode = NewIrNode<CExprMakeTuple>(SubExprs.Num());
         ULANG_ASSERTF(AstNode.GetSubExprs().Num() == TupleType->GetElements().Num(), "Mismatched number of elements");
         for (int32_t ElementIndex = 0; ElementIndex < AstNode.GetSubExprs().Num(); ++ElementIndex)
@@ -2037,9 +2037,9 @@ private:
         TGuardValue<CScope*> ScopeGuard(_Scope, AstNode._AssociatedScope.Get());
         ULANG_ASSERT(_Scope);
 
-        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprCodeBlock> IrNode = NewIrNode<CExprCodeBlock>(SubExprs.Num());
-        for (const TSPtr<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
+        for (const TSRef<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
         {
             IrNode->AppendSubExpr(GenNode(*SubExpr));
         }
@@ -2048,9 +2048,9 @@ private:
 
     TSRef<CExprLet> GenLet(CExprLet& AstNode)
     {
-        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprLet> IrNode = NewIrNode<CExprLet>(SubExprs.Num());
-        for (const TSPtr<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
+        for (const TSRef<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
         {
             IrNode->AppendSubExpr(GenNode(*SubExpr));
         }
@@ -2210,9 +2210,9 @@ private:
 
     TSRef<CExprSync> GenSync(CExprSync& AstNode)
     {
-        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprSync> IrNode = NewIrNode<CExprSync>();
-        for (const TSPtr<CExpressionBase>& SubExpr : SubExprs)
+        for (const TSRef<CExpressionBase>& SubExpr : SubExprs)
         {
             IrNode->AppendSubExpr(GenNode(*SubExpr));
         }
@@ -2222,9 +2222,9 @@ private:
     TSRef<CExprRush> GenRush(CExprRush& AstNode)
     {
         const CTypeBase* ResultType = AstNode.GetResultType(_Program);
-        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprRush> IrNode = NewIrNode<CExprRush>();
-        for (const TSPtr<CExpressionBase>& SubExpr : SubExprs)
+        for (const TSRef<CExpressionBase>& SubExpr : SubExprs)
         {
             IrNode->AppendSubExpr(CoerceToType(GenNode(*SubExpr), ResultType));
         }
@@ -2234,9 +2234,9 @@ private:
     TSRef<CExprRace> GenRace(CExprRace& AstNode)
     {
         const CTypeBase* ResultType = AstNode.GetResultType(_Program);
-        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprRace> IrNode = NewIrNode<CExprRace>();
-        for (const TSPtr<CExpressionBase>& SubExpr : SubExprs)
+        for (const TSRef<CExpressionBase>& SubExpr : SubExprs)
         {
             IrNode->AppendSubExpr(CoerceToType(GenNode(*SubExpr), ResultType));
         }
@@ -2298,9 +2298,9 @@ private:
 
     TSRef<CExprAwait> GenAwait(CExprAwait& AstNode)
     {
-        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprAwait> IrNode = NewIrNode<CExprAwait>(SubExprs.Num());
-        for (const TSPtr<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
+        for (const TSRef<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
         {
             IrNode->AppendSubExpr(GenNode(*SubExpr));
         }
@@ -2309,9 +2309,9 @@ private:
 
     TSRef<CExprBatch> GenBatch(CExprBatch& AstNode)
     {
-        const TSPtrArray<CExpressionBase>& SubExprs = AstNode.GetSubExprs();
+        const TArray<TSRef<CExpressionBase>>& SubExprs = AstNode.GetSubExprs();
         TSRef<CExprBatch> IrNode = NewIrNode<CExprBatch>(SubExprs.Num());
-        for (const TSPtr<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
+        for (const TSRef<CExpressionBase>& SubExpr : AstNode.GetSubExprs())
         {
             IrNode->AppendSubExpr(GenNode(*SubExpr));
         }
@@ -2467,9 +2467,9 @@ private:
                     CSymbol NewName = _SemanticProgram->GetSymbols()->AddChecked(CUTF8String("%s_defun_%x", DataMember->GetName().AsCString(), Crc), true);
 
                     // V_defun_XXXXX()
-                    TSPtr<CExprIdentifierUnresolved> ElementCallee = TSRef<CExprIdentifierUnresolved>::New(NewName);
+                    TSRef<CExprIdentifierUnresolved> ElementCallee = TSRef<CExprIdentifierUnresolved>::New(NewName);
                     ElementCallee->SetIrMappedVstNode(MappedVstNode);
-                    TSPtr<CExprMakeTuple> ElementArgument = TSRef<CExprMakeTuple>::New();
+                    TSRef<CExprMakeTuple> ElementArgument = TSRef<CExprMakeTuple>::New();
                     ElementArgument->SetIrMappedVstNode(MappedVstNode);
                     CTupleType::ElementArray ElementArray;
                     const CTypeBase& ArgumentType = _SemanticProgram->GetOrCreateTupleType(Move(ElementArray));
@@ -2477,7 +2477,7 @@ private:
                     const CFunctionType* FunctionType = &_SemanticProgram->GetOrCreateFunctionType(
                         ArgumentType,
                         *DataMember->GetType());
-                    TSPtr<CExprInvocation> Element = TSRef<CExprInvocation>::New(CExprInvocation::EBracketingStyle::Parentheses, Move(ElementCallee), Move(ElementArgument), FunctionType, DataMember->GetType());
+                    TSRef<CExprInvocation> Element = TSRef<CExprInvocation>::New(CExprInvocation::EBracketingStyle::Parentheses, Move(ElementCallee), Move(ElementArgument), FunctionType, DataMember->GetType());
                     Element->SetIrMappedVstNode(MappedVstNode);
 
                     // V_defun_XXXXX() := e
@@ -2498,9 +2498,9 @@ private:
 
                     // Create a call to default function, used by classes that implements this interface
                     // V_defun_XXXX()
-                    TSPtr<CExprIdentifierFunction> Callee = TSRef<CExprIdentifierFunction>::New(*Function, FunctionType);
+                    TSRef<CExprIdentifierFunction> Callee = TSRef<CExprIdentifierFunction>::New(*Function, FunctionType);
                     Callee->SetIrMappedVstNode(MappedVstNode);
-                    TSPtr<CExprMakeTuple> Argument = TSRef<CExprMakeTuple>::New();
+                    TSRef<CExprMakeTuple> Argument = TSRef<CExprMakeTuple>::New();
                     Argument->SetIrMappedVstNode(MappedVstNode);
                     Argument->SetResultType(&ArgumentType);
                     TSRef<CExprInvocation> DefaultValue = TSRef<CExprInvocation>::New(CExprInvocation::EBracketingStyle::Parentheses, Move(Callee), Move(Argument), FunctionType, DataMember->GetType());

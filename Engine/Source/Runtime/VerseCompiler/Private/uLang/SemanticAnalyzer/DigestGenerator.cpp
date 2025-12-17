@@ -1029,7 +1029,7 @@ private:
         {
             TSRef<Parens> Result = TSRef<Parens>::New(NullWhence(), Clause::EForm::NoSemicolonOrNewline);
             const CExprMakeTuple& ExprMakeTuple = static_cast<const CExprMakeTuple&>(Expression);
-            for (const TSPtr<CExpressionBase>& SubExpr : ExprMakeTuple.GetSubExprs())
+            for (const TSRef<CExpressionBase>& SubExpr : ExprMakeTuple.GetSubExprs())
             {
                 Result->AppendChild(GenerateForParameter(*SubExpr, ParamDefinitionIterator));
             }
